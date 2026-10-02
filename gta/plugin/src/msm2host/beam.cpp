@@ -362,7 +362,7 @@ struct HostBeam::Impl {
         void ActorF32780() override {}
         void SetGraphFloat(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
         float EventTime(uint64_t inst, uint32_t tag) override { return eventTime(m.graph, m.instance(inst), tag); }
-        void HandIk() override {}  // STAND-IN: hand IK
+        void FootIk() override {}  // STAND-IN: perch foot IK (flat ledges: no visible change, docs/re/ik.md)
         void MoverFlags(uint32_t bits) override { m.moverFlags(0, bits); }
         void Fbb0a0(uint32_t) override {}
         void Q115ca20(uint8_t) override {}
@@ -538,7 +538,7 @@ struct HostBeam::Impl {
         void Q115ca20(uint8_t) override {}
         void CameraHint(uint32_t) override {}
         void BaseEnter() override {}  // the ref is set by the Local's base OnEnter
-        void HandIk() override {}     // STAND-IN: hand IK
+        void FootIk() override {}     // STAND-IN: perch foot IK (flat ledges: no visible change, docs/re/ik.md)
         void AnimRemove(uint32_t hash) override { m.graph.Remove(hash); }
         void BaseExit() override {}
         bool Read(uint32_t hash, void* out, uint32_t size) override {

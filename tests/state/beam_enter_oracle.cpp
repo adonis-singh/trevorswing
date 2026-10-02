@@ -299,7 +299,7 @@ struct PortEnv final : BeamIdleUpdateEnv {
     log(kEvent, inst, tag);
     return g_a.events[(inst == kReqInst ? 2 : 0) + (tag == 0x3bff28c9)];
   }
-  void HandIk() override { log(kIk); }
+  void FootIk() override { log(kIk); }
   void MoverFlags(uint32_t bits) override { moverBits |= bits; }
   void Fbb0a0(uint32_t hash) override { log(kFbb0a0, hash); }
   void Q115ca20(uint8_t v) override { log(kCa20, v); }
@@ -653,7 +653,7 @@ int main(int argc, char** argv) {
     }
   }
   std::printf("beam idle / charge jump processor: %ld cases (%ld ChargeJump OnEnter, %ld charge, %ld clip requests, %ld with an instance, "
-              "%ld hand IK, %ld perch mode 7/8, %ld crouch loops, %ld intros done in phase 1/4; anim update: %ld fidgets, %ld "
+              "%ld foot IK, %ld perch mode 7/8, %ld crouch loops, %ld intros done in phase 1/4; anim update: %ld fidgets, %ld "
               "stances, phases set 0-5 %ld/%ld/%ld/%ld/%ld/%ld; OnExit: %ld tag resets, %ld macro clears), %ld mismatches\n", cases, chargeEnters, charge, clips,
               requested, ik, modes78, loops, intros, fidgets, stances, phaseSets[0], phaseSets[1], phaseSets[2],
               phaseSets[3], phaseSets[4], phaseSets[5], exitPairs, macroClears, failed);

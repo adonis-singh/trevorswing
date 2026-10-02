@@ -484,7 +484,7 @@ void BeamIdleOnEnter(BeamIdleProc& p, const BeamIdleRequest& q, BeamIdleEnterEnv
     p.eventA = EventOr1e30(env.EventTime(inst, 0x372bbe14));
     p.eventEnd = EventOr1e30(env.EventTime(inst, 0x3bff28c9));
   }
-  if (!(p.flags & 8) && 0.03f > p.holdDist) env.HandIk();
+  if (!(p.flags & 8) && 0.03f > p.holdDist) env.FootIk();
   env.MoverFlags(4u | (q.f44 ? 1u << 26 : 0u));
   env.Fbb0a0((p.flags & 8) ? 0xcebd9429 : 0xa037459e);
   env.Q115ca20(3);

@@ -51,7 +51,7 @@ struct Rng {
 };
 
 enum Id {
-  kBaseInit = 1, kQ115ca20, kBaseEnter, kHandIk, kAnimRemove, kBaseExit, kRead, kMoverMove, kGraphInt, kGraphReset,
+  kBaseInit = 1, kQ115ca20, kBaseEnter, kFootIk, kAnimRemove, kBaseExit, kRead, kMoverMove, kGraphInt, kGraphReset,
   kTis, kPair, kSetVar, kSetFloat, kSetRate, kActorEvent, kF328e0, kRequest, kEvents, kRootSpeed,
   kBaseUpdate, kF3514aa0, kPhaseT, kInstance, kInstVar, kInstFlag
 };
@@ -136,7 +136,7 @@ MSABI void s_baseEnter(const void* p, const void* req) {
 }
 MSABI void s_handIk(const void* p) {
   need(p == g_proc);
-  log(kHandIk);
+  log(kFootIk);
 }
 MSABI void s_animRemove(const void* g, uint32_t h) {
   need(g == g_graph);
@@ -309,7 +309,7 @@ struct PortProc final : BeamMoveProcEnv {
     if (camera()) std::memcpy(camera() + 0x6c, &h, 4);
   }
   void BaseEnter() override { log(kBaseEnter); }
-  void HandIk() override { log(kHandIk); }
+  void FootIk() override { log(kFootIk); }
   void AnimRemove(uint32_t h) override { log(kAnimRemove, h); }
   void BaseExit() override { log(kBaseExit); }
   bool Read(uint32_t h, void* out, uint32_t size) override { return readVar(h, out, size); }
@@ -564,7 +564,7 @@ int main(int argc, char** argv) {
     p.speed = r.chance(5) ? r.any(5) : r.uni(-5.0f, 5.0f);
     p.rateNow = r.chance(5) ? r.any(2) : r.chance(30) ? -1.0f : r.uni(0.0f, 2.0f);
     p.landTime = r.chance(5) ? r.any(1) : r.chance(30) ? 1e30f : r.chance(20) ? -1.0f : r.uni(0.0f, 1.0f);
-    p.noHandIk = r.chance(50) ? 0 : 1;
+    p.footIkOn = r.chance(50) ? 0 : 1;
     frameDt = r.chance(5) ? 0.0 : double(r.uni(0.001f, 0.05f)) + double(r.uni(0.0f, 1.0f)) * 1e-9;
     for (int i = 0; i < kNumVars; i++) {
       g_a.vars[i].present = r.chance(85);

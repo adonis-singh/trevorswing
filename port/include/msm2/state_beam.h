@@ -396,7 +396,9 @@ struct BeamIdleEnterEnv {
   virtual void ActorF32780() = 0;               // 0xf32780(actor)
   virtual void SetGraphFloat(uint32_t hash, float v) = 0;  // 0x28cebc0(graph, hash, v)
   virtual float EventTime(uint64_t inst, uint32_t tag) = 0;  // EntityConfig_Range 0x3257000(actor, inst, tag)
-  virtual void HandIk() = 0;                    // 0x12031f0(proc)
+  // 0x12031f0(proc): once (+0x160): both leg target records on (0x325e780: locator 0, align, 0.45 m probes), pelvis
+  // state on (0x3260850), the leg entries' +0x5e cleared (0x3260310). docs/re/ik.md.
+  virtual void FootIk() = 0;
   virtual void MoverFlags(uint32_t bits) = 0;   // mover +0x154 |= bits
   virtual void Fbb0a0(uint32_t hash) = 0;       // 0xfbb0a0([cache+0x1f0], hash)
   virtual void Q115ca20(uint8_t v) = 0;         // 0x115ca20([cache+0xd0], v)

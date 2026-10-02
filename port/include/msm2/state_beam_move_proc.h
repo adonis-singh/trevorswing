@@ -11,7 +11,7 @@ namespace msm2::state {
 
 struct BeamMoveProc {
   uint8_t base[0x160];
-  uint8_t noHandIk;       // +0x160 (HeroStateBeamBase)
+  uint8_t footIkOn;       // +0x160 (HeroStateBeamBase) set by FootIk
   uint8_t f161[7];
   float landTime;         // +0x168 clip event 0x305e5717 kind 0: 0xf2f3e0(actor) once the phase time reaches it, then 1e30
   float turnFrom;         // +0x16c kind 1 (-1 without)
@@ -52,7 +52,7 @@ struct BeamMoveProcEnv {
   virtual void Q115ca20(uint8_t v) = 0;        // 0x115ca20([cache+0xd0], v)
   virtual void CameraHint(uint32_t hash) = 0;  // [cache+0x98] +0x6c = hash (when present)
   virtual void BaseEnter() = 0;                // HeroStateBeamBase vf11 0x1202d90(proc, request)
-  virtual void HandIk() = 0;                   // 0x12031f0(proc)
+  virtual void FootIk() = 0;                   // 0x12031f0(proc), see state_beam.h
   virtual void AnimRemove(uint32_t hash) = 0;  // 0x28cae60(graph, hash)
   virtual void BaseExit() = 0;                 // 0x1202e50
   // ---- the messages vf16 0x120b8c0 (graph) and 0x120c410 (from the Local)
@@ -100,7 +100,7 @@ struct BeamMoveProcEnv {
 // vf11 0x120b720: base init, the events and rates reset, gait hold and clip 0, mover +0x154 bit 2, 0x115ca20(1),
 // camera hint 0x78d96fd9.
 void BeamMoveProcInit(BeamMoveProc& p, BeamMoveProcEnv& env);
-// 0x120b7f0(proc, request): base enter; the hand IK unless request +0x42.
+// 0x120b7f0(proc, request): base enter; the foot IK unless request +0x42.
 void BeamMoveProcEnter(BeamMoveProc& p, bool f42, BeamMoveProcEnv& env);
 // 0x120b820: mover +0x154 bit 2 off, camera hint 0, the anims 0x184c2554 / 0x6908b4a removed, base exit.
 void BeamMoveProcExit(BeamMoveProc& p, BeamMoveProcEnv& env);
@@ -122,7 +122,7 @@ void BeamMoveProcMessage(BeamMoveProc& p, BeamMoveProcEnv& env);
 // 0x120ccd0: anims 0x184c2554 / 0x6908b4a at rate |speed| / 3 (at least 0.5 once the first is 0.4 s in) within
 // +/-20 when finite.
 void BeamMoveProcRates(const BeamMoveProc& p, BeamMoveProcEnv& env);
-// 0x120cc40(proc, dt): base update, mover 0x3514aa0 unless +0x150, hand IK after 0.2 s unless noHandIk, rates, the
+// 0x120cc40(proc, dt): base update, mover 0x3514aa0 unless +0x150, foot IK after 0.2 s unless footIkOn, rates, the
 // landing event once the phase time reaches landTime.
 void BeamMoveProcUpdate(BeamMoveProc& p, float dt, BeamMoveProcEnv& env);
 // vf24 0x120bb00: layer 0's instance gets vars 0x65df552d, 0xbcb74ebf, 0xb9381d66, 0x9de5bef1, 0x18f48f09,

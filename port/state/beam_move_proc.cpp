@@ -36,7 +36,7 @@ void BeamMoveProcInit(BeamMoveProc& p, BeamMoveProcEnv& env) {
 
 void BeamMoveProcEnter(BeamMoveProc&, bool f42, BeamMoveProcEnv& env) {
   env.BaseEnter();
-  if (!f42) env.HandIk();
+  if (!f42) env.FootIk();
 }
 
 void BeamMoveProcExit(BeamMoveProc&, BeamMoveProcEnv& env) {
@@ -188,7 +188,7 @@ void BeamMoveProcRates(const BeamMoveProc& p, BeamMoveProcEnv& env) {
 void BeamMoveProcUpdate(BeamMoveProc& p, float dt, BeamMoveProcEnv& env) {
   env.BaseUpdate(dt);
   if (!env.MoverF150()) env.MoverF3514aa0();
-  if (!p.noHandIk && env.TimeInState() > 0.2f) env.HandIk();
+  if (!p.footIkOn && env.TimeInState() > 0.2f) env.FootIk();
   BeamMoveProcRates(p, env);
   const float t = env.TimeInPhase();
   if (p.landTime >= 0.0f && t >= p.landTime) {
