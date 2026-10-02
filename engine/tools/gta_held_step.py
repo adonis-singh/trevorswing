@@ -2,7 +2,8 @@
 TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` and reads the pages the
 original code needs on it (rounds of `<replay> <rec> --missing`, each with two levels of the heap pages the new
 pages point to), reads them all again into pre.bin (other threads write while the call is held), then holds the
-same call at its return and reads the same pages again (post.bin). <rec>
+same call at its return and reads the same pages again (post.bin). The replay's serial job flags (`<replay> --serial`,
+held_step.h Call.serial) are set in the game for the call, as the replay sets them, and restored after. <rec>
 also gets the recording of the held call. `trigger` (optional) runs on another thread once the hold is set, for a
 call that a command has to start and that blocks the command's reply until the release (a native)."""
 import struct
@@ -58,10 +59,19 @@ def capture(rec, hook, replay, trigger=None):
         have |= peek_pages(want, have, pre, DEPTH)
     else:
         raise RuntimeError(f"{hook} still needs pages after {ROUNDS} rounds")
+    serial = rec / "serial.txt"
+    subprocess.run([str(replay), str(rec), "--serial", str(serial)], check=True, timeout=60)
+    restore = []
+    for count, flag in (line.split() for line in serial.read_text().splitlines()):
+        for rva, value in ((count, "00000000"), (flag, "01")):
+            restore.append((rva, ctl.send("poke", f"img+0x{rva}", value).split()[2]))
+    print("serial", " ".join(f"{rva}={old}" for rva, old in restore), flush=True)
     pre.write_bytes(b"")
     peek_pages(have, set(), pre, 0)
     print("held", hook, "at its return", ctl.send("hold_return", timeout=120), flush=True)
     peek_pages(have, set(), post, 0)
+    for rva, old in restore:
+        ctl.send("poke", f"img+0x{rva}", old)
     ctl.send("release")
     if started:
         started.join()

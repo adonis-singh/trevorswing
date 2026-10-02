@@ -27,6 +27,10 @@ animated one 0x1b56f90. Only the CPed constructor and destructor (0x1b39980, 0x1
   that velocity minus angular x offset, then copies the link's velocities into its joint (0x1ca0b10);
 - calls ped vf +0xe0 (SetMatrix) with the ragdoll inst's matrix, and ends in 0x1b46020(ped, 1).
 
+The switch is the second entry of the simulator step's translation (`tse::physics::ragdollSwitch`, below), lifted
+along `tse_ragswitch_replay --trace` on a switch held inside SET_PED_TO_RAGDOLL (`gta_ragdoll_session.py`,
+rag_switch). From RAGE it calls into Euphoria at 11 functions, among them the activation 0x2114060 (`euphoria.md`).
+
 ## The articulated body
 
 `[[ragdoll inst +0x68] + 0x190]` (the fragment cache entry, then its body) and the articulated collider's +0x278
@@ -92,6 +96,8 @@ The simulator `[0x44696c0]` (constructor 0x10786f0, vtable 0x2658410) has Update
 The step is translated whole (`engine/src/physics/simulator`, `tse::physics::simulatorStep`) on the serial path:
 the six job count / inline flag pairs at 0x4ef09b8..0x4ef09f4 (count 0, flag 1) make every job run on the calling
 thread. `tse_simulator_replay` checks it against the original on a step held in GTA (`gta_ragdoll_session.py`).
+The game runs the same jobs on its worker threads, so the capture sets those flags in the game for the held call
+(`gta_held_step.py`, from the replay's `--serial`).
 
 0x1cada60 walks the collider list (0x481fac8 count) and, for each articulated collider in the solver set
 (+0x265 bit 7), writes each link's point velocity to collider +0x350 and its angular velocity to +0x360, then

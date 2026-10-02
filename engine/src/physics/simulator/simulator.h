@@ -1,5 +1,6 @@
-// rage phSimulator step (docs/re-gta/ragdoll.md, "The simulator step"), translated by engine/tools/lift.py into
-// 1080ae0.inc along the instructions tse_simulator_replay --trace saw execute: collider jobs, manifold refresh,
+// rage phSimulator step (docs/re-gta/ragdoll.md, "The simulator step") and the ragdoll switch, translated by
+// engine/tools/lift.py into 1080ae0.inc along the instructions tse_simulator_replay and tse_ragswitch_replay --trace
+// saw execute (data/recordings/gta/rag_step/trace.txt, rag_switch/trace.txt): collider jobs, manifold refresh,
 // contact solver, collision iterations; any other path stops in liftUnreached. It works on GTA-layout
 // simulator memory: the translated functions read and write it at GTA's offsets.
 #pragma once
@@ -15,5 +16,9 @@ namespace tse::physics {
 // calling thread and nothing is queued (the enqueue 0x141e70 traps). Locks and the QueryPerformanceCounter
 // wrappers are cut (one thread; the timer reads give 0).
 void simulatorStep(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlice);
+
+// 0x1b44430(ped), the switch of ped +0x30 to the ragdoll instance (docs/re-gta/ragdoll.md), at entry rsp `rsp` as
+// above. rand is crtRand, timeGetTime reads 0 and WakeAllConditionVariable (thread-safe static init) wakes nobody.
+void ragdollSwitch(uint64_t rsp, uint64_t ped);
 
 }  // namespace tse::physics

@@ -359,19 +359,26 @@ struct Call {
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s <dir> [--missing out] [--trace out]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <dir> [--missing out] [--trace out] [--serial out]\n", argv[0]);
         return 2;
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string dir = argv[1];
-    const char *missingOut = nullptr, *traceOut = nullptr;
+    const char *missingOut = nullptr, *traceOut = nullptr, *serialOut = nullptr;
     for (int i = 2; i + 1 < argc; i += 2) {
         if (!std::strcmp(argv[i], "--missing")) missingOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--trace")) traceOut = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--serial")) serialOut = argv[i + 1];
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
         }
+    }
+    if (serialOut) {
+        FILE* f = std::fopen(serialOut, "w");
+        for (auto [count, flag] : call.serial) std::fprintf(f, "%lx %lx\n", (unsigned long)count, (unsigned long)flag);
+        std::fclose(f);
+        return 0;
     }
     auto rec = ts::Recording::load(dir);
     auto calls = rec.calls(call.hook);

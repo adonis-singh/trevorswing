@@ -129,3 +129,26 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   simulator tree exports 0x1077ec0/0x10768f0/0x10767e0 with engine-vehicle's exec files (271 functions);
   rag_step translation 0 of 6,350 words. A scratch importer (0x1080800 with --extern 1077ec0) compiles to an
   undefined lift_1077ec0, which simulator.cpp.o defines.
+
+## 10-02 02:10
+
+- simd.h: the native add/sub/mul/div/hadd (packed and scalar, float and double) are strict inline asm with
+  `{vex3}`. Strict asm alone still lost the NaN order: LLVM's assembler re-encodes inline asm and swaps the
+  operands of commutative VEX instructions when src2 is xmm8-15, to reach the 2-byte VEX prefix (seen at
+  1cb491d `addps xmm12, xmm2` compiled to `vaddps %xmm5, %xmm13, %xmm9`; MIR after every pass had the right order,
+  the swap is in the MC layer; reproduced on 15 lines of IR). held_step.h targets link with -z now: the lazy PLT
+  resolver wrote on the game stack below the call. rag_step: translation vs original 98 -> 35 -> 1 -> 0 diffs.
+- The simulator tree has the switch 0x1b44430 as a second --entry (611 functions; 34 --export: engine-vehicle's
+  3 and euphoria's 31). Traces moved next to their captures: data/recordings/gta/rag_step/trace.txt (merged with
+  the earlier one), rag_switch/trace.txt (29,683 instructions, 174 sites after the 8 `jmp [rsp-8]`). The switch
+  path needs crtRand (rand), timeGetTime 0, WakeAllConditionVariable and the critical sections as no-ops, and
+  `bsf` (lift.py). tse_simulator / tse_ragswitch_replay link one library.
+- rag_switch: the original now writes a heap page outside pre.bin (allocator split at 0x13ab7d writing the
+  remainder header at 0x13ea21a0); the capture ran with the lazily bound binary. Recapture.
+- rag_step original vs game 148: words the original clears that the game keeps (0x78d6318), counters reset by the
+  original and counted on in the game (0x7d04fe4 0x54 -> 0x69a), pointers. The game ran the step's jobs on its
+  workers; the replay runs them serially. The hook gains `poke <expr> <hex>`; gta_held_step.capture sets the
+  replay's serial flags (`<replay> --serial`, held_step.h) in the game before the last page read and restores
+  them after the post read.
+- Euphoria and this tree share 171 functions: their 31 RAGE entry points are exported; the 11 NM functions this
+  tree calls (0x2112cc0 .. 0x211b390, the activation 0x2114060) proposed as their exports.

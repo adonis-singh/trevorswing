@@ -1,7 +1,7 @@
 // The rage simulator step 0x1080ae0 (tse::physics::simulatorStep, src/physics/simulator) against GTA on a held step
 // (held_step.h): engine/tools/gta_ragdoll_session.py holds the step (ragdoll.spec sim_step) at its entry and its return.
 // QueryPerformanceCounter reads 0 in both runs, as in the translation.
-//   tse_simulator_replay <dir> [--missing out] [--trace out]
+//   tse_simulator_replay <dir> [--missing out] [--trace out] [--serial out]
 #include "held_step.h"
 #include "../src/core/lifted/teb.h"
 #include "../src/physics/simulator/simulator.h"

@@ -270,3 +270,16 @@ std::string peek(const std::string& expr, uint32_t size) {
     }
     return r;
 }
+
+std::string poke(const std::string& expr, const std::string& hex) {
+    static const Ctx zero{};
+    uint64_t a;
+    std::vector<Term>* e = parse_expr(expr);
+    if (hex.empty() || hex.size() % 2) return "err usage: poke <expr> <hex bytes>";
+    std::vector<uint8_t> v(hex.size() / 2);
+    for (size_t i = 0; i < v.size(); i++) v[i] = (uint8_t)strtoul(hex.substr(2 * i, 2).c_str(), nullptr, 16);
+    if (!eval_expr(*e, zero, zero, &a) || !readable(a, (uint32_t)v.size())) return "err unreadable";
+    std::string r = peek(expr, (uint32_t)v.size());
+    memcpy((void*)a, v.data(), v.size());
+    return r;
+}

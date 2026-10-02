@@ -16,6 +16,7 @@
 //   natives <rva> <hash file> <out file>  -> ok <in image>/<total>   (calls InitNativeTables with a fake program)
 //   crc <rva> <size>                      -> ok <fnv1a64>    (checksum of mapped bytes)
 //   peek <expr> <size>                    -> ok <addr> <hex>  (expression syntax as in specs, no spaces)
+//   poke <expr> <hex>                     -> ok <addr> <previous hex>  (writes the bytes)
 //   base                                  -> ok <image base> <image size>
 //   watchw|watchrw <expr> <len> <ms>      -> ok addr= threads= hits=rva <rip>:<count>:t<tid>:<value>,...
 //                                            (DR0 write / read-write breakpoint on all threads for <ms>)
@@ -113,6 +114,11 @@ static std::string handle(const std::string& line) {
         std::string expr, size;
         if (!(ls >> expr >> size)) return "err usage: peek <expr without spaces> <size>";
         return peek(expr, (uint32_t)strtoul(size.c_str(), nullptr, 0));
+    }
+    if (cmd == "poke") {
+        std::string expr, hex;
+        if (!(ls >> expr >> hex)) return "err usage: poke <expr without spaces> <hex bytes>";
+        return poke(expr, hex);
     }
     if (cmd == "peek_pages") {
         std::string in, out, depth, max;

@@ -191,20 +191,22 @@ add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURC
 target_link_libraries(tse_ped_dump_trace tsrec tse_winemath)
 target_include_directories(tse_ped_dump_trace PRIVATE include)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)
-# tse_simulator_replay: the simulator step translation (src/physics/simulator) and the original code on a held GTA step.
-add_executable(tse_simulator_replay tests/simulator_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
-                                    src/physics/simulator/simulator.cpp)
+# The simulator step 0x1080ae0 and the ragdoll switch 0x1b44430, one translation (src/physics/simulator).
+add_library(tse_simulator STATIC src/physics/simulator/simulator.cpp)
+target_link_libraries(tse_simulator PUBLIC tse_winemath)
+target_compile_options(tse_simulator PRIVATE -g)
+# tse_simulator_replay: the simulator step translation and the original code on a held GTA step.
+add_executable(tse_simulator_replay tests/simulator_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_simulator_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_simulator_replay PRIVATE include)
-target_link_libraries(tse_simulator_replay tsrec tse_winemath)
-target_compile_options(tse_simulator_replay PRIVATE -g)
-# tse_ragswitch_replay: the ragdoll switch 0x1b44430 on a held GTA call (capture and trace for its lift).
+target_link_libraries(tse_simulator_replay tsrec tse_simulator)
+# tse_ragswitch_replay: the ragdoll switch translation and the original code on a held GTA call.
 add_executable(tse_ragswitch_replay tests/ragswitch_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_ragswitch_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_ragswitch_replay PRIVATE include)
-target_link_libraries(tse_ragswitch_replay tsrec tse_winemath)
+target_link_libraries(tse_ragswitch_replay tsrec tse_simulator)
 # tse_nm_replay: the Euphoria translations (src/euphoria) and the original code on a held GTA call.
 add_executable(tse_nm_replay tests/nm_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
                              src/euphoria/nm.cpp)
@@ -219,6 +221,10 @@ target_compile_definitions(tse_camera_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_camera_replay PRIVATE include)
 target_link_libraries(tse_camera_replay tsrec tse_winemath)
+# held_step.h runs GTA code on the game's stack: a lazily bound host import would leave the resolver's frame there.
+foreach(t tse_simulator_replay tse_ragswitch_replay tse_nm_replay tse_camera_replay)
+    target_link_options(${t} PRIVATE -Wl,-z,now)
+endforeach()
 target_compile_options(tse_camera_replay PRIVATE -g)
 # tse_ped_host_replay: the translations on an engine-built ped (mapGtaImage + tse::GtaCapture), no dump.
 add_executable(tse_ped_host_replay tests/ped_host_replay.cpp src/physics/gta_capture.cpp
