@@ -297,6 +297,12 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   matches in every condition, the open floor (same dt1_13_build1 normal_spec_tnt, dt1_13_rsn_mc_groundz_tint) is
   +6 % sRGB in every condition (1930 all shaded too), uniform over red bands and tiles (blue +7 %). The open-floor
   ambient or occlusion differs; GTA's exposure equals the engine's.
-- RenderDoc capture of GTA (layer enabled per session through tmux update-environment): the layer loads in the game,
-  which then stops with "Failed to initialize thread. Please reboot and restart the game." (device creation under
-  the layer). Parked; needs vkd3d-proton options that avoid what the layer does not support.
+- RenderDoc capture of GTA (layer enabled per session through tmux update-environment): device creation under the
+  layer succeeds; "Failed to initialize thread" is vkd3d-proton's "dxgi_vk_swap_chain_create_surface: Surface is not
+  supported for presentation" (VKD3D_DEBUG=warn), the gamescope WSI layer under RenderDoc. DISABLE_GAMESCOPE_WSI=1
+  gets the swapchain, then the game recompiles its pipelines (7059 pipeline library misses) and passes boot.py's
+  300 s menu deadline; the next try (1500 s deadlines) stalled in PlayGTAV.exe at RenderDoc frame 1 for 13 min
+  (the game exe never started). Parked: each try holds gta5 10-25 min.
+- Engine with ao = 1 in lighting.frag (gta_raycast_car/traffic): open floor changes < 1 % (car 1300 OVERCAST floorR
+  .666 -> .669, GTA .627), so the engine's occlusion is not what makes the open floor brighter. GTA with
+  SSAOType 0 is darker on the floor (.627 -> .515) and brighter on walls (+11 %): not AO = 1, no conclusion.
