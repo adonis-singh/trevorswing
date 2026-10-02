@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 #include "contour.h"
+#include "graph_facing.h"
 #include "ledgegrab.h"
 #include "ledgeworld.h"
 #include "msm2/animgraph.h"
@@ -27,17 +28,6 @@ namespace st = msm2::state;
 namespace lg = msm2::ledge;
 namespace ag = msm2::animgraph;
 namespace L = msm2::launch;
-
-// Graph +0x538 record: layer 0's root motion over this frame's step. STAND-IN past a loop wrap: the two pieces'
-// translations are summed and the rotation is the second piece's.
-inline ag::Graph::RootPose Layer0FrameRoot(const SwingAnim& anim, const ag::Graph& graph) {
-    const ag::Instance* c = graph.Current(0);
-    if (!c) throw std::logic_error("frame root: no clip on layer 0");
-    const float t0 = c->prevPhase * c->duration, t1 = c->Time();
-    if (t1 >= t0) return anim.rootMotion(*c, t0, t1);
-    const ag::Graph::RootPose a = anim.rootMotion(*c, t0, c->duration), b = anim.rootMotion(*c, 0.0f, t1);
-    return {b.q, a.t + b.t};
-}
 
 struct ScaledLedgeBase {
     static constexpr uint32_t kSyncBone = 0xbc899af4;
