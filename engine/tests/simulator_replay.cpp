@@ -1,6 +1,6 @@
 // The rage simulator step 0x1080ae0 (tse::physics::simulatorStep, src/physics/simulator) against GTA on a held step
 // (held_step.h): engine/tools/gta_ragdoll_session.py holds the step (ragdoll.spec sim_step) at its entry and its return.
-// QueryPerformanceCounter reads 0 in both runs, as in the translation.
+// Both runs read the game's QueryPerformanceCounter values of the step (ragdoll.spec step_counter, <dir>/run).
 //   tse_simulator_replay <dir> [--missing out] [--trace out] [--serial out]
 #include "held_step.h"
 #include "../src/core/lifted/teb.h"
@@ -10,10 +10,14 @@ namespace {
 
 constexpr uint64_t kQpcSlot = 0x512162c;
 
-MSABI int qpcZero(uint64_t* counter) {
-    *counter = 0;
+MSABI int qpc(uint64_t* counter) {
+    *counter = held::counter();
     return 1;
 }
+
+struct RecordedTimer : tse::timer::TimerHost {
+    uint64_t counter() override { return held::counter(); }
+};
 
 float dtOf(const ts::Regs& r) {
     float dt;
@@ -30,12 +34,17 @@ int main(int argc, char** argv) {
                     {{0x4ef09b8, 0x4ef09bc}, {0x4ef09c8, 0x4ef09cc}, {0x4ef09d4, 0x4ef09d8},
                      {0x4ef09dc, 0x4ef09e0}, {0x4ef09e4, 0x4ef09e8}, {0x4ef09f0, 0x4ef09f4}},
                     [](const ts::Regs& r) {
-                        *(uint64_t*)(gd::g_exe.base + kQpcSlot) = (uint64_t)&qpcZero;
+                        *(uint64_t*)(gd::g_exe.base + kQpcSlot) = (uint64_t)&qpc;
                         useTls(held::g_tlsBlock);
                         std::printf("step: simulator %#lx dt %g last slice %u\n", (unsigned long)r.rcx, dtOf(r),
                                     (uint32_t)r.r8);
                     },
                     0x1080ae0,
-                    [](const ts::Regs& r) { tse::physics::simulatorStep(r.rsp, r.rcx, dtOf(r), (uint32_t)r.r8); }};
+                    [](const ts::Regs& r) {
+                        RecordedTimer timer;
+                        tse::physics::simulatorStep(r.rsp, r.rcx, dtOf(r), (uint32_t)r.r8, timer);
+                    },
+                    {},
+                    "step_counter"};
     return held::heldStepMain(argc, argv, step);
 }

@@ -8,11 +8,13 @@
 // differ between the two came from stack memory the call read before writing. Reported: the words where the
 // translation's memory differs from the original's on the same fill, and the original's other writes that differ
 // from post.bin.
-//   <test> <dir> [--missing out] [--trace out]
+//   <test> <dir> [--missing out] [--trace out] [--serial out]
 // <dir>: the recording (its last call of the hook is the held one), pre.bin and post.bin ({u64 live page, u64 1 if
-// unreadable in the game, 4096 bytes} each). --missing out: only the original run; the pages it needed outside
-// pre.bin (live addresses) to out. --trace out: only the original run, single-stepped; executed RVAs to out, indirect
-// call targets in the image to out.icalls ("SITE rva TARGET", for engine/tools/traffic/icall_sites.py).
+// unreadable in the game, 4096 bytes} each), and run/, the recording made while the game ran the held call (from
+// the release at its entry to the hold at its return). --missing out: only the original run; the pages it needed
+// outside pre.bin (live addresses) to out. --trace out: only the original run, single-stepped; executed RVAs to out,
+// indirect call targets in the image to out.icalls ("SITE rva TARGET", for engine/tools/traffic/icall_sites.py).
+// --serial out: the Call.serial pairs to out ("count flag", hex rvas).
 // One test per binary: it defines the lift.py runtime hooks (G, liftCode, liftBadTarget, liftUnreached).
 #pragma once
 #include <cerrno>
@@ -68,6 +70,16 @@ inline std::set<std::pair<uint64_t, uint64_t>> g_icalls;
 inline uint64_t g_prev = 0;
 inline sigjmp_buf g_callJmp;
 inline uint64_t g_faultRip = 0, g_faultAddr = 0, g_liftSite = 0, g_liftTarget = 0;
+inline std::vector<uint64_t> g_counter;  // the game's QueryPerformanceCounter reads in the call (Call.counter)
+inline size_t g_counterNext = 0;
+inline bool g_counterZero = false;  // --missing: the pages are read before the game runs the call
+
+// The next QueryPerformanceCounter read of the call, for the original's import and the translation's host.
+inline uint64_t counter() {
+    if (g_counterZero) return 0;
+    if (g_counterNext == g_counter.size()) siglongjmp(g_callJmp, 6);
+    return g_counter[g_counterNext++];
+}
 inline uint64_t g_tlsBlock = 0;  // the held thread's TLS block, a live address
 inline uint64_t g_faultCaller = 0;  // a call outside the image: its return address
 
@@ -87,7 +99,9 @@ inline void on_segv(int, siginfo_t* si, void* ctx) {
         g_faultCaller = *(const uint64_t*)uc->uc_mcontext.gregs[REG_RSP];
         siglongjmp(g_callJmp, 4);
     }
-    bool heap = a >= 0x10000 && a < 0x800000000000ull && !in_image(a) && !g_unreadable.count(page);
+    // A live image address comes from a .data page the run has not been given yet (the dump's copy holds live
+    // pointers): the run stops there instead of asking the game for image pages.
+    bool heap = a >= 0x10000 && a < 0x800000000000ull && !in_image(a) && !in_live(a) && !g_unreadable.count(page);
     if (si->si_code == SEGV_MAPERR && heap &&
         mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
             (void*)page) {
@@ -210,6 +224,7 @@ inline std::string stopReason(int code) {
     else if (code == 5 && in_image(g_faultRip))
         std::snprintf(b, sizeof b, "timed out at rva %#lx", (unsigned long)(g_faultRip - g_exe.base));
     else if (code == 5) std::snprintf(b, sizeof b, "timed out at %#lx", (unsigned long)g_faultRip);
+    else if (code == 6) std::snprintf(b, sizeof b, "read the counter more than the game's %zu times", g_counter.size());
     else std::snprintf(b, sizeof b, "bad target rva %#lx at %#lx", (unsigned long)g_liftTarget,
                        (unsigned long)g_liftSite);
     return b;
@@ -355,6 +370,9 @@ struct Call {
     uint64_t rva;
     std::function<void(const ts::Regs&)> translation;
     std::function<void()> placed;  // after the pages are placed for each run (code of other modules in pre.bin)
+    // optional: the hook in <dir>/run (recorded while the game ran the held call) whose returns are the call's
+    // QueryPerformanceCounter reads, in order; held::counter() gives them to both runs
+    const char* counter = nullptr;
 };
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
@@ -394,6 +412,12 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     }
     std::memcpy(&g_tlsBlock, tls.data(), 8);
     g_serial = call.serial;
+    g_counterZero = missingOut != nullptr;
+    if (call.counter && !missingOut) {
+        const auto run = ts::Recording::load(dir + "/run");
+        for (const auto& c : run.calls(call.counter))
+            if (c.pre->tid == calls.back().pre->tid) g_counter.push_back(c.post_regs().rax);
+    }
     load_images(TSE_GTA_DUMP);
     g_live = rec.image_base;
     std::vector<Page> pre = loadPages(dir + "/pre.bin");
@@ -427,12 +451,17 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         place(pre);
         if (call.placed) call.placed();
         fillStack(seed);
+        g_counterNext = 0;
         int code = sigsetjmp(g_callJmp, 1);
         if (code == 0) {
             alarm(traceOut ? kTraceCallSeconds : kCallSeconds);
             body();
         }
         alarm(0);
+        if (!code && !g_counterZero && g_counterNext != g_counter.size()) {
+            std::printf("the run read the counter %zu times, the game %zu\n", g_counterNext, g_counter.size());
+            std::exit(1);
+        }
         return code;
     };
     auto original = [&] {
