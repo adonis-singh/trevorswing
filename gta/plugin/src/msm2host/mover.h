@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "msm2/mover.h"
+#include "surface.h"
 #include "traversal.h"
 
 namespace msm2host {
@@ -15,11 +16,14 @@ class HostMover final : public msm2::mover::MoverWorld {
 public:
     World* world = nullptr;
     msm2::mover::MoverStandard* mover = nullptr;
+    HostSurfaces* surfaces = nullptr;  // the +0x740 rider, its vehicles already updated for this frame
     msm2::mover::GroundProc proc{};
     Mat4 actor{};  // hero transform this frame, rows X, Y, Z, position
 
     // One frame for the hero moving from the mover position to the actor position, with the states' queued move
-    // `move` (+0x2bc, over dt): the move is queued (target = actor position, probes issued from it by vf13), then the mover job: collect, ground state, move end, publish,
+    // `move` (+0x2bc, over dt): the rider step of vf25 0x350fb60 on last frame's ground (MoveSubmit 0x3515f60 ->
+    // vf20 runs it after the states and before the mover job, dev/vf25-order-1), the move is queued (target =
+    // actor position, probes issued from it by vf13), then the mover job: collect, ground state, move end, publish,
     // snapshot. The recorded ground point lies under the frame's own target (868 of 868 grounded falls_landings
     // frames), so the probes are read in the frame they are issued in. The host's motion stands in for the move
     // vf24 0x350f4c0: the mover ends at the actor position.
@@ -68,7 +72,7 @@ public:
     void LeftGround() override {}
     void Landed(uint32_t) override {}
     Vec3 ActorPosition() override { return {actor.r[3].x, actor.r[3].y, actor.r[3].z}; }
-    Vec3 Velocity() override { return {}; }  // no platform
+    Vec3 Velocity() override { return surfaces->displacement(); }
     uint32_t FrameId() override { return frame_; }
 
 private:

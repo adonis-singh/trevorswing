@@ -680,6 +680,8 @@ private:
         std::memcpy(mover_, airTun_->mover, sizeof airTun_->mover);
         hostMover_.world = world_;
         hostMover_.mover = &moverFull();
+        surfaces_.reset();
+        hostMover_.surfaces = &surfaces_;
         hostMover_.proc = {};
         hostMover_.place(pos_);
     }
@@ -689,6 +691,7 @@ private:
     // probe), groundValid_ the ground record's found byte (+0x24c).
     void moverFrame() {
         msm2::mover::MoverStandard& m = moverFull();
+        surfaces_.frame(*world_, m.position, moverDt_);
         hostMover_.actor = xf_;
         hostMover_.step(pos_ - m.position, moverDt_);
         std::memcpy(mover_ + 0x680, &forward_, 12);
@@ -1042,15 +1045,17 @@ private:
         return true;
     }
 
-    // STAND-IN: GTA vehicles are not MSM2 platforms; the zip does not move with what it targets.
-    struct FixedPlatform final : msm2::zip::ZipPlatform {
-        Quat PlatformYaw() override { return {0, 0, 0, 1}; }
-        Vec3 PlatformPoint(const Vec3& p) override { return p; }
+    // The zip's platform is the mover's rider (0x35139d0: MoverStandard +0x740) as last frame's step left it.
+    struct RiderPlatform final : msm2::zip::ZipPlatform {
+        HostSurfaces& s;
+        explicit RiderPlatform(HostSurfaces& s) : s(s) {}
+        Quat PlatformYaw() override { return s.yaw(); }
+        Vec3 PlatformPoint(const Vec3& p) override { return s.point(p); }
     };
 
     void zipFrame() {
         jumpReq_ = nullptr;
-        FixedPlatform platform;
+        RiderPlatform platform(surfaces_);
         zip_.platformMoved(platform);
         if (zip_.check(zipFrameIn(), zipHost_)) {
             if (crestReq_) {
@@ -2527,6 +2532,7 @@ private:
     alignas(16) uint8_t drv_[0x730];
     alignas(16) uint8_t proc_[0x2f0];
     alignas(16) uint8_t mover_[0x780] = {};
+    HostSurfaces surfaces_;
     HostMover hostMover_;
     alignas(16) uint8_t camMgr_[0x160] = {};
     uint8_t obj248_[8] = {};

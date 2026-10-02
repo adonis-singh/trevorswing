@@ -84,9 +84,11 @@ int main(int argc, char** argv) {
             m.groundOffset = want.groundOffset;
             m.up = want.up;
             m.offset = want.offset;
+            msm2host::HostSurfaces surfaces;
             msm2host::HostMover host;
             host.world = &world;
             host.mover = &m;
+            host.surfaces = &surfaces;
             host.actor.r[0] = {1, 0, 0, 0};
             host.actor.r[1] = {0, 1, 0, 0};
             host.actor.r[2] = {0, 0, 1, 0};

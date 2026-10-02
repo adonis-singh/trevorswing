@@ -69,6 +69,7 @@ void HostMover::step(const Vec3& move, float dt) {
     mv::MoverStandard& m = *mover;
     dt_ = dt;
     ++frame_;
+    surfaces->step(m);
     m.move = move;
     m.moveTime = dt;
     m.target = ActorPosition();

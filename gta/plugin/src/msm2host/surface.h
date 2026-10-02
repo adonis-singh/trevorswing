@@ -1,29 +1,34 @@
-// MSM2's moving surfaces over GTA vehicles (docs/re/moving-surface.md). Every vehicle the world sees gets a
+// MSM2's moving surfaces over GTA vehicles (docs/re/moving-surface.md). Every vehicle near the hero gets a
 // MovingSurface built from its transform last frame and this frame; the hero's MovingSurfaceRider (MoverStandard
 // +0x740) rides them through the port's msm2::surface.
 #pragma once
 #include <vector>
 
+#include "msm2/mover.h"
 #include "msm2/moving_surface.h"
+#include "traversal.h"
 
 namespace msm2host {
-
-using msm2::Vec3;
 
 class HostSurfaces final : public msm2::surface::RiderWorld {
 public:
     // MovingSurface +0x218 of MSM2's traffic vehicles: kParentMode, kApplyFirstContact, kCameraAdjustAll
     // (dev/surface-street-2: the 5 cars of a lane 16-45 m from the hero, all 0xc0).
     static constexpr uint8_t kVehicleFlags = 0xc0;
+    // MSM2 traffic keeps its MovingSurfaces within DisableRange of the hero (system_land_vehicle_perfspec).
+    static constexpr float kRange = 30.0f;
 
     HostSurfaces();
-    // Once per frame before the states run, then vehicle() for each vehicle the world sees this frame
-    // (GtaWorld::vehicles(), entityTransform()). A vehicle seen for the first time has not moved.
-    void beginFrame(float dt);
-    void vehicle(int handle, const msm2::Mat4& m);
-    // The rider step of MoverStandard vf25 0x350fb60: Update 0x3534930 with this frame's contact (`vehicle` the
-    // GTA handle under the hero, or 0). True while the hero rides a surface.
-    bool update(Vec3 point, int vehicle, bool grounded, bool near);
+    HostSurfaces(const HostSurfaces&) = delete;  // the rider points at hero_
+    // Mode entry: no vehicles, the rider reset (vf0 0x35339c0).
+    void reset();
+    // Once per frame before the rider step: the vehicle volumes World::gather finds within kRange of `hero`, at
+    // World::entityTransform. A vehicle not seen the frame before has not moved.
+    void frame(World& w, const Vec3& hero, float dt);
+    // The rider step of MoverStandard vf25 0x350fb60, its +0x744: Update 0x3534930 with the contact point +0x110,
+    // the ground entity +0x1b0 when +0x24d, grounded +0x5e4 < +0x6dc, near +0x460 && +0x444 < 0, part +0x248.
+    // Without +0x24d and without an attach there is no update and the rider keeps its surface.
+    bool step(const msm2::mover::MoverStandard& m);
 
     Vec3 point(const Vec3& p) { return msm2::surface::RiderPoint(rider_, p, *this); }
     Vec3 dir(const Vec3& d) { return msm2::surface::RiderDir(rider_, d, *this); }
@@ -51,8 +56,10 @@ private:
         msm2::surface::MovingSurface ms;
     };
     Vehicle* find(uint32_t id);
+    void vehicle(int handle, const Mat4& m);
 
     std::vector<Vehicle> vehicles_, last_;
+    std::vector<Volume> volumes_;
     Vehicle hero_{};  // the rider's owner
     msm2::surface::Rider rider_{};
     float dt_ = 0;

@@ -160,7 +160,8 @@ add_library(tse_traversal STATIC src/traversal/engine_world.cpp ${TSE_MSM2HOST}/
                                  ${TSE_MSM2HOST}/launch.cpp ${TSE_MSM2HOST}/perch.cpp ${TSE_MSM2HOST}/swing_anim_graph.cpp
                                  ${TSE_MSM2HOST}/wallrun.cpp ${TSE_MSM2HOST}/wallprobe.cpp ${TSE_MSM2HOST}/contour.cpp
                                  ${TSE_MSM2HOST}/wallcrawl.cpp ${TSE_MSM2HOST}/wallcorner.cpp ${TSE_MSM2HOST}/overledge.cpp
-                                 ${TSE_MSM2HOST}/swingkick.cpp ${TSE_MSM2HOST}/anim.cpp ${TSE_MSM2HOST}/mover.cpp)
+                                 ${TSE_MSM2HOST}/swingkick.cpp ${TSE_MSM2HOST}/anim.cpp ${TSE_MSM2HOST}/mover.cpp
+                                 ${TSE_MSM2HOST}/surface.cpp)
 target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${CMAKE_CURRENT_SOURCE_DIR}/../volumes/runtime
                                                 ${CMAKE_CURRENT_SOURCE_DIR}/../port)
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)

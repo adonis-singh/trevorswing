@@ -5,7 +5,12 @@ namespace msm2host {
 namespace sfc = msm2::surface;
 using msm2::Quat;
 
-HostSurfaces::HostSurfaces() {
+HostSurfaces::HostSurfaces() { reset(); }
+
+void HostSurfaces::reset() {
+    vehicles_.clear();
+    last_.clear();
+    rider_ = {};
     rider_.owner = &hero_;
     sfc::Reset(rider_, *this);
 }
@@ -16,13 +21,16 @@ HostSurfaces::Vehicle* HostSurfaces::find(uint32_t id) {
     return nullptr;
 }
 
-void HostSurfaces::beginFrame(float dt) {
+void HostSurfaces::frame(World& w, const Vec3& hero, float dt) {
     dt_ = dt;
     last_.swap(vehicles_);
     vehicles_.clear();
+    w.gather(hero, kRange, volumes_);
+    for (const Volume& v : volumes_)
+        if (v.entity) vehicle(v.entity, w.entityTransform(v.entity));
 }
 
-void HostSurfaces::vehicle(int handle, const msm2::Mat4& m) {
+void HostSurfaces::vehicle(int handle, const Mat4& m) {
     const Vec3 r0{m.r[0].x, m.r[0].y, m.r[0].z}, r1{m.r[1].x, m.r[1].y, m.r[1].z}, r2{m.r[2].x, m.r[2].y, m.r[2].z},
         t{m.r[3].x, m.r[3].y, m.r[3].z};
     Vehicle v{};
@@ -41,12 +49,16 @@ void HostSurfaces::vehicle(int handle, const msm2::Mat4& m) {
     vehicles_.push_back(v);
 }
 
-bool HostSurfaces::update(Vec3 point, int vehicle, bool grounded, bool near) {
+bool HostSurfaces::step(const msm2::mover::MoverStandard& m) {
+    const bool ground = m.ground.sweepValid;
+    if (!ground && !Entity(rider_.attach)) return false;
     sfc::Contact c{};
-    c.point = point;
-    c.entity = vehicle ? Entity(uint32_t(vehicle)) : nullptr;
-    c.grounded = grounded;
-    c.near = near;
+    c.point = m.position;
+    // HostMover::cast's entity id: GTA handle | generation 1 << 20.
+    c.entity = ground && m.ground.entity ? Entity(m.ground.entity & 0xfffff) : nullptr;
+    c.grounded = m.f5e4 < m.contactTime;
+    c.near = m.pubValidB && 0.0f > m.heightB;
+    c.part = m.ground.f9c;
     return sfc::Update(rider_, c, *this);
 }
 
