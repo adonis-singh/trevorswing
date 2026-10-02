@@ -303,7 +303,9 @@ reaches ProcessPhysics through 0x1049898 -> 0x1047feb -> 0xc7f824. vf +0x210 is 
 adds the mover object's `[ped+0x50]` +0x0..+0x8 (the extracted root motion, allocated 0x70 bytes when missing) to
 ped +0x320..+0x328, or with +0x1092 bit 2 stores it and +0xc to +0x32c and clears the bit, then calls 0x1b49430,
 0x1b49ae0 and 0xc15d50. ProcessPhysics turns +0x320 into the desired velocity. `pedphys.spec` hook `pp_mover`
-records it (from 56add769).
+records it (from 56add769). `[ped+0x50]` +0x0 is written by the mover extraction 0x15c7340 (at 0x15c7429, from the
+animation update 0x15c6eab; ported exactly, PENDING 3a) and cleared by 0xc15d50 (0xc15de6) after vf +0x210 used it,
+so the engine host's physics input from animation is the extraction's output.
 
 The ground update's argument is not an input: 0x1049b30 copies the ped matrix +0x60..+0x9f to its stack just
 before the call (0x104aa0e) and passes that (+0x30 = position); +0x40/+0x44 are stale stack bytes a 16-byte load
