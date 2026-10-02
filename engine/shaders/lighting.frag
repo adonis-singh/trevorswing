@@ -4,10 +4,11 @@
 // data/engine/shaders_glsl/*PS_directional_standard*). Inputs are the G-buffer targets written by gbuffer.frag.
 // Reproduced: GTA's specular exponent remap, Schlick-style fresnel on N.V and L.H, normalised Blinn-Phong,
 // natural / artificial ambient with the push/scale on N.z and the directional ambient term, emissive, the 4-tap
-// depth-aware shadow filter, the SSAO target (x) on both ambient occlusions when gb3.a > 0.5 (raytracingFlags.y 1).
+// depth-aware shadow filter, the SSAO target (x) on both ambient occlusions when gb3.a > 0.5 (raytracingFlags.y 1),
+// and for gb3.a <= 0.5 (trees) the SSAO and its multi-bounce fit on the ambient instead.
 // Not reproduced (documented in docs/engine/RENDER_VERIFICATION.md): ray-traced
-// shadows/AO/reflections, indirect light, the multi-bounce AO fit (taken only when gb3.a <= 0.5, never for world
-// shaders), the reflection probe (paraboloid reflection map; black until it is rendered), interiors (stencil bit 8).
+// shadows/AO/reflections, indirect light, the reflection probe (paraboloid reflection map; black until it is
+// rendered), interiors (stencil bit 8).
 #include "globals.glsl"
 
 layout(set = 2, binding = 0) uniform texture2D gbuf0;
@@ -51,8 +52,10 @@ void main() {
     float fres = g2.z;
     float shadow = gb2Shadow(p, depth);
 
-    float reflFlag = g3.w > 0.5 ? clamp((g3.w - 0.5) * 2.0, 0.0, 1.0) : clamp(g3.w * 2.0, 0.0, 1.0);
-    float ao = g3.w > 0.5 ? texelFetch(aoTex, p, 0).x : 1.0;
+    bool foliage = g3.w <= 0.5;
+    float reflFlag = foliage ? clamp(g3.w * 2.0, 0.0, 1.0) : clamp((g3.w - 0.5) * 2.0, 0.0, 1.0);
+    float ssao = texelFetch(aoTex, p, 0).x;
+    float ao = foliage ? 1.0 : ssao;
     float natA = g3.x * ao, artA = g3.y * ao;
     float nat = (natA * natA * 2.0) * (natA * natA * 2.0);
     float art = (artA * artA * 2.0) * (artA * artA * 2.0);
@@ -78,6 +81,12 @@ void main() {
     vec3 natural = G.gLightNaturalAmbient0.xyz * up + G.gLightNaturalAmbient1.xyz + G.gDirectionalAmbientColour.xyz * dirAmb;
     vec3 artificial = G.gLightArtificialExtAmbient0.xyz * up + G.gLightArtificialExtAmbient1.xyz;  // exterior (stencil bit 8 clear)
     vec3 ambient = (1.0 - fresV) * a2 * (natural * nat + artificial * art);
+    if (foliage) {
+        // multi-bounce fit of ssao^4 on the albedo, times ssao (raytracingFlags.y = 1)
+        float x = ssao * ssao;
+        x *= x;
+        ambient *= ssao * max(vec3(x), ((a2 * 2.7552 + 0.6903) + ((0.6417 - a2 * 4.7951) + x * (a2 * 2.0404 - 0.3324)) * x) * x);
+    }
 
     vec3 emissive = g3.z * 16.0 * NdotV * a2;
     vec3 direct = shadow * G.deferredLightParams3.xyz * (spec + diff * a2);
