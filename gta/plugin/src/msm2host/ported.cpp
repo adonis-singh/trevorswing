@@ -1137,6 +1137,7 @@ private:
         data.start = start;
         s().enterTime = now_;
         camTarget_.stateChange();
+        st::SwingProcActivate(p(), p().cache, p().phaseActorHandle, animIn(), anim_.selection());
         st::SwingOnEnter(s(), data, *this);
         p().enterTime = now_;
         st::SwingProcEnterObjects o{&xf_, mover_, tun_->trk730, tun_->g632[0], tun_->g632[1], counters_,

@@ -49,6 +49,7 @@ public:
     void frameStart(float dt) override;
     const std::vector<msm2::animgraph::Graph::Event>& events() const override { return events_; }
     void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) override;
+    msm2::anim::SwingAnimSelectState& selection() override { return select_; }
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
     msm2::animgraph::Graph& heroGraph() override { return graph_; }
     void airEnter(const msm2::state::FallData& d, uint32_t trackerState) override;

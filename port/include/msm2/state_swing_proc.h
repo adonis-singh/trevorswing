@@ -3,6 +3,7 @@
 // HeroStateSwing::OnExit 0x1328fd0.
 #pragma once
 #include "msm2/anim.h"
+#include "msm2/anim_initanim.h"
 #include "msm2/state_enter.h"
 
 namespace msm2::state {
@@ -146,6 +147,12 @@ struct SwingProcEnterEnv {
   virtual bool AttachEntity() = 0;      // 0x28a8970(proc +0x15c) != null
   virtual void AttachEvent() = 0;       // 0x29ba890(proc, OnHeroSwingAttachEvent, proc +0x15c)
 };
+
+// Activation HeroStateSwing vf10 0x1328370 (with HeroState_InitProcessor 0x119deb0); the state machine runs it
+// before OnEnter on every entry, on the processor that persists across entries. actorHandle: 0x29ba730(proc), the
+// phase clock's entity. The message subscription 0x29b9ef0 writes no state the port models.
+void SwingProcActivate(SwingAnimProc& p, uint64_t cache, uint32_t actorHandle, const anim::SwingAnimIn& in,
+                       anim::SwingAnimSelectState& select);
 
 // 0x1328600 HeroStateSwing::OnEnter(proc, data) with State::OnEnter 0x3673ab0 inlined. The three
 // subscriptions 0x29b9ef0 at the end write no state the port models.

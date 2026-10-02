@@ -1,5 +1,5 @@
-// HeroStateSwing processor OnEnter 0x1328600 and OnExit 0x1328fd0 (docs/re/swing-state-machine.md, "Swing
-// state entry and exit").
+// HeroStateSwing processor activation vf10 0x1328370, OnEnter 0x1328600 and OnExit 0x1328fd0
+// (docs/re/swing-state-machine.md, "Swing state entry and exit").
 #include <cstring>
 #include <initializer_list>
 
@@ -25,6 +25,7 @@ void And32(uint8_t* base, size_t off, uint32_t bits) {
   v &= bits;
   std::memcpy(base + off, &v, 4);
 }
+void Set32(uint8_t* base, size_t off, uint32_t v) { std::memcpy(base + off, &v, 4); }
 
 }  // namespace
 
@@ -53,6 +54,59 @@ Vec3 SwingProcTangent(const SwingAnimProc& p, const Vec3& v, bool fixDown) {
   if (!(dy >= 0.0f)) return {0.0f, -Len(v), 0.0f};
   if (out.y > 0.0f) out = {-out.x, -out.y, -out.z};
   return out;
+}
+
+void SwingProcActivate(SwingAnimProc& p, uint64_t cache, uint32_t actorHandle, const anim::SwingAnimIn& in,
+                       anim::SwingAnimSelectState& select) {
+  uint8_t* b = B(p);
+  b[0xe8] |= 2;  // State::vf10 0x3673aa0
+  Set32(b, 0xf8, 0x41);  // 0x119deb0 clears the processor flags, 0x119e120 sets 0x41
+  p.cache = cache;
+  p.phaseActorHandle = actorHandle;
+  p.phase.flags = (p.phase.flags & 0xf9) | 8;
+  p.attach = 0;
+  p.attachXf = {};
+  p.attachXf.r[0].x = p.attachXf.r[1].y = p.attachXf.r[2].z = p.attachXf.r[3].w = 1.0f;
+  p.pointA = p.pointB = p.handLocal = {};
+  std::memset(b + 0x1d0, 0, 0x1f6 - 0x1d0);
+  std::memset(b + 0x288, 0, 8);
+  for (size_t off : {size_t(0x290), size_t(0x2a4), size_t(0x2ac), size_t(0x2b4), size_t(0x2bc), size_t(0x2c4)}) {
+    Set32(b, off, 0x3f000000);  // 0.5
+    if (off != 0x290) Set32(b, off + 4, 0);
+  }
+  Set32(b, 0x29c, 0x3f800000);
+  Set32(b, 0x298, 0);
+  Set32(b, 0x2a0, 0);
+  for (size_t off : {size_t(0x24c), size_t(0x248), size_t(0x2d8), size_t(0x2dc), size_t(0x2d4), size_t(0x210),
+                     size_t(0x214), size_t(0x218), size_t(0x21c), size_t(0x240)})
+    Set32(b, off, 0x7149f2ca);  // 1e30
+  Set32(b, 0x2cc, 0);
+  Set32(b, 0x258, 0);
+  b[0x2d0] = 0;
+  std::memset(b + 0x2e3, 0, 4);
+  b[0x2ea] = 0;
+  b[0x2eb] = 1;
+  b[0x255] = 0;
+  p.webLine = 0;
+  p.webTimer = 0.0f;
+  p.handSwap = 1;
+  p.anim = 0;
+  p.animRise = 0;
+  p.animRelease = p.animLoop = 0;
+  std::memset(b + 0x230, 0, 8);
+  Set32(b, 0x238, 0xbf800000);  // -1
+  Set32(b, 0x23c, 0xbf800000);
+  std::memset(b + 0x269, 0, 2);
+  std::memset(b + 0x244, 0, 2);
+  b[0x2e9] = 1;
+  b[0x268] = 0;
+  b[0x2e7] = 0;
+  std::memset(b + 0x2ed, 0, 3);
+  anim::SetPhase(p.phase, 0, in);
+  if (select.frame == 0) {
+    std::memset(select.lastPick, 0, sizeof select.lastPick);
+    select.frame = 100;
+  }
 }
 
 void SwingProcOnEnter(SwingAnimProc& p, const SwingEnterData& d, const SwingProcEnterObjects& o,

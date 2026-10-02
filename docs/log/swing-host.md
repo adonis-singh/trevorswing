@@ -266,3 +266,14 @@
   MSM2: peter_jump_zips 211 -> 212 (212), peter_fall_rt140 113 -> 114 (114), high_swings 110 -> 111 (111),
   swing_jump_chain 114 -> 115 (115), corners_turns 110 -> 111 (111); the Fall entry data (+0x58 vy, +0x6c, +0x70)
   now equal on both first two. rt140's mover +0x2d4.y and hunter min dy first differ at 141 (was 114).
+- Swing processor activation (lead 15:09, sbs-20261002-144240 seeded rt140 held fall_land 0xF7D9C7F9 through the
+  swing). The host never ran HeroStateSwing vf10 0x1328370, which MSM2 runs before OnEnter on every entry, so the
+  persistent processor kept +0x1f8 (requested anim) and phase from the last swing; SwingRequest requests only when
+  want != +0x1f8, so a swing released in its rise left the next swing's identical rise class unrequested. Offline
+  repro: tse_game swing_jump_chain, the swing after the ground re-entry kept the jump clip 0x40a66ef2 (anim
+  4dbd642a phase 2). Ported as SwingProcActivate (also resets the select counter 0xb24b668 to 100 when 0), run in
+  Ported::startSwing before the driver's OnEnter; SwingAnim::selection() exposes the select globals.
+  state_swing_activate_oracle: 100000 random processors, 300000 checks, 0 mismatches (processor 0x2f0 bytes and
+  0xb24b668/0xb24b670 byte for byte). After: that swing requests intro 0x96d8236f (phase 1) and loops 0xea6ee521 at
+  101. tse_game frames.csv and answer_diff identical to head a8f86b6e on swing_jump_chain and peter_fall_rt140 (the
+  graph clip has no effect on motion there).

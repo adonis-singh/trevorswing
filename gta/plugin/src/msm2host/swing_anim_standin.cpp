@@ -86,8 +86,9 @@ public:
     const std::vector<msm2::animgraph::Graph::Event>& events() const override {
         throw std::logic_error("swing anim stand-in has no clip events");
     }
-    // The processor's animation fields keep their snapshot values.
+    // InitAnim is not run: the processor's animation fields keep what activation and the snapshot left.
     void initAnim(an::SwingAnimProc&, const an::SwingAnimIn&, const InitAnimHero&) override {}
+    an::SwingAnimSelectState& selection() override { return select_; }
     void tag(uint32_t, uint32_t) override {}
     void airEnter(const msm2::state::FallData&, uint32_t) override {}
     msm2::animgraph::Graph& heroGraph() override { throw std::logic_error("swing anim stand-in has no hero graph"); }
@@ -101,6 +102,7 @@ public:
 private:
     Graph graph_;
     Engine engine_;
+    an::SwingAnimSelectState select_{};
 };
 
 }  // namespace

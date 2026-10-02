@@ -775,6 +775,18 @@ processor's OnEnter 0x1328600; on exit the driver's OnExit 0x1330b80 runs before
 7. With `next`: TM +0xa28 = frame value 0xc10e708 (unless `[tm+0x50]+0xe38`), TM +0xa90 = now + 0.25.
 8. Event 0xcdd16db5 to 0xbb51c20 with the actor handle.
 
+### Processor activation vf10 0x1328370
+
+The state machine calls it before the OnEnters on every entry; the processor persists across entries, so this is
+what clears the last swing's animation state (port `SwingProcActivate`, oracle test
+`state_swing_activate_oracle`). HeroState_InitProcessor 0x119deb0: +0xe8 |= 2, +0xf8 = 0, +0xf0 =
+GetHeroPointerCache, message subscription 0x29b9ef0; then +0xf8 |= 0x41, +0x108 = actor handle 0x29ba730, phase
+flags `(f & 0xf9) | 8`, the attach (+0x15c..+0x1c8: handle 0, transform identity, points zero), +0x1d0..+0x1f5,
+the anim and handle slots (+0x1f8 requested anim, rise/release/loop, +0x2a8..+0x2c8), timers 1e30 / -1 / 0.5,
+web line and timer 0, hand swap 1, then SetPhase(+0x100, 0) 0x3676910. When the select counter 0xb24b668 is 0 it
+clears the last-pick table 0xb24b670 and sets the counter to 100. Without it a swing released during its rise
+keeps +0x1f8 and phase 2, and the next swing's rise class (often the same) is never requested.
+
 ### Processor OnEnter 0x1328600
 
 Writes the processor (SwingAnimProc, 0x2f0 bytes), the mover and the swing globals:

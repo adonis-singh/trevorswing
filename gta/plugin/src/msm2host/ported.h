@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "msm2/anim.h"
+#include "msm2/anim_initanim.h"
 #include "msm2/animgraph.h"
 #include "traversal.h"
 
@@ -53,6 +54,8 @@ public:
     virtual const std::vector<msm2::animgraph::Graph::Event>& events() const = 0;
     // 0x132b040 at processor OnEnter: the swing's classes and timings from the SwingAnimList.
     virtual void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) = 0;
+    // MSM2 globals 0xb24b668 (selection) and 0xc149df8 (InitAnim's xorshift128).
+    virtual msm2::anim::SwingAnimSelectState& selection() = 0;
     // 0x28f3b50: the hero's animation tag `key` (e.g. the fall mode 0xcf48f8a7 from the tracker) set to `value`.
     virtual void tag(uint32_t key, uint32_t value) = 0;
     // The hero graph runtime (HostLaunch requests, probes and reads its instances and clip events).
