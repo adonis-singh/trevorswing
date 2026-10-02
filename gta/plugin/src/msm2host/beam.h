@@ -127,6 +127,10 @@ public:
     // TransitionBeamIdle (HTM +0x6d8) on LS path entity (path index + 1) at t: true when BeamIdle was requested and
     // entered, and its batches ran this frame.
     bool idleEntry(const BeamFrame& f, uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40, BeamHost& h);
+    // idleEntry in two steps, for a caller whose OnExits run between them: idleRequest is TransitionBeamIdle alone
+    // (true: requested); requestedEntry then enters it and runs its batches this frame.
+    bool idleRequest(const BeamFrame& f, uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40, BeamHost& h);
+    void requestedEntry(const BeamFrame& f, BeamHost& h);
     // The LedgeRef on the LS point perch (perch type 4) closest to p, for a start perched there (the recorded openings
     // take off from point perches: jump type 0x1c without a charge); throws when none is within 5 m.
     msm2::ledge::Entry nearestPointPerch(Vec3 p) const;

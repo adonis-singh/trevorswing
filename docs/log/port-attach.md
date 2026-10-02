@@ -455,3 +455,14 @@ and SprintMount 0xa0 requests; scaledledge_host mislabelled them "point launch")
 and 1.2 m up. Only this request sets ScaledLedgeData +0x60 (ledgeBasis), so ScaledLedge's BeamIdle exit is
 unreachable too. I had ported both (request data 0x121c460 + 0x12189b0; BeamIdle data 0x1209010) and dropped them
 unmerged; launch.cpp RequestLedge now fails fast instead of declining.
+
+## 10-02 14:30 SprintMount -> BeamIdle (TM +0x6d8)
+
+SprintMount's driver (sprint_mount.cpp CheckTransitions) rests onto a beam when the mounted path's kind is not 0,
+3 or 6, RT is released and the stick is under 0.05: TransitionBeamIdle 0x112e540(ledge entity, t, anim, 0x10, 0).
+The host answers through HostBeam, split (abilities OK 14:01) into idleRequest (TransitionBeamIdle alone) and
+requestedEntry, so Ported runs SprintMount's OnExit between them (MountNext::Perch). sprint_mount_host now also
+releases everything after the mount: 8,856 runs, 432 rest into BeamIdle, all on the mounted path (entity = path
+index + 1). tse_game (data/scratch/attach-port/plreq/rail.py, LS kind 4 perches within 40 m of high_swings, 3 m
+back, 0.3 m above): p10535_b sprint_mount 30, beam_idle 56-188 on the perch midpoint, 1 m above it; the other 41
+starts fall, swing or wall run. Sheet data/scratch/attach-port/plreq/perch_render/sheet.png.

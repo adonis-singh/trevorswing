@@ -340,8 +340,7 @@ struct HostSprintMount::Impl {
             return m.h->jump(a, b, dir, jd);
         }
         bool Tm3e0(uint32_t flags) override { return m.h->webZip(flags); }
-        // STAND-IN: HeroStateBeamIdle (+0x6d8) is not hosted with this state.
-        bool Tm6d8(float, uint32_t) override { return false; }
+        bool Tm6d8(float t, uint32_t anim) override { return m.h->beamIdle(b().ledgeHandle(), t, anim); }
         // STAND-IN: HeroStateStrafeStand (+0x6f0) and HeroStateStrafe (+0x6e8) are not hosted.
         bool Tm6f0() override { return false; }
         bool Tm68(uint32_t anim) override { return m.h->idle(anim); }

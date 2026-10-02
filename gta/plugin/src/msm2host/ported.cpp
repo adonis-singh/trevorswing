@@ -2204,6 +2204,10 @@ private:
             case MountNext::Down:
                 downEnter(true);
                 return;
+            case MountNext::Perch:
+                beam_.requestedEntry(beamFrameIn(), beamHost_);
+                perchEntered();
+                return;
             case MountNext::None: break;
         }
         throw std::runtime_error("sprint mount left for a state the host does not run");
@@ -2528,6 +2532,11 @@ private:
         bool webZip(uint32_t flags) override {
             if (!o->webZipLaunch(flags)) return false;
             o->mountNext_ = MountNext::PointLaunch;
+            return true;
+        }
+        bool beamIdle(uint64_t ledge, float t, uint32_t anim) override {
+            if (!o->beam_.idleRequest(o->beamFrameIn(), ledge, t, anim, 0x10, 0.0f, o->beamHost_)) return false;
+            o->mountNext_ = MountNext::Perch;
             return true;
         }
     };
@@ -3863,7 +3872,7 @@ private:
     bool pivotEntry_ = false;  // the pivot was entered from the ground this frame: step() runs its motion only
     HostPivotDismount::Motion pivotEntryMotion_{};
     PivotDismountHostImpl pivotHost_;
-    enum class MountNext { None, Ground, Fall, Jump, Mount, PointLaunch, Down };  // the exit SprintMount's CheckTransitions took
+    enum class MountNext { None, Ground, Fall, Jump, Mount, PointLaunch, Down, Perch };  // the exit SprintMount's CheckTransitions took
     MountNext mountNext_ = MountNext::None;
     Vec3 mountFallVel_{};
     HostBeam beam_;

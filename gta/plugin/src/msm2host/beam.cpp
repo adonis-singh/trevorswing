@@ -1054,15 +1054,26 @@ bool HostBeam::perchEntry(const BeamFrame& f, const msm2::launch::PerchRecord* r
 
 bool HostBeam::idleEntry(const BeamFrame& f, uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40,
                          BeamHost& h) {
+    if (!idleRequest(f, entity, t, anim, flags, f40, h)) return false;
+    requestedEntry(f, h);
+    return true;
+}
+
+bool HostBeam::idleRequest(const BeamFrame& f, uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40,
+                           BeamHost& h) {
     Impl& m = *m_;
     m.begin(f, h);
-    if (!m.transitionIdle(entity, t, anim, flags, f40)) return false;
+    return m.transitionIdle(entity, t, anim, flags, f40);
+}
+
+void HostBeam::requestedEntry(const BeamFrame& f, BeamHost& h) {
+    Impl& m = *m_;
+    m.begin(f, h);
     m.pose = f.hero;
     m.enterRequested();
     m.batches();
     m.issueSides();
     st::BeamFinderUpdate(m.finder, m.finderEnv);
-    return true;
 }
 
 bool HostBeam::frame(const BeamFrame& f, BeamHost& h) {

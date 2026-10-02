@@ -1,7 +1,8 @@
 // GTA host HeroStateSprintMount / SprintMountToVault (gta/plugin/src/msm2host/sprintmount.{h,cpp}) on Linux.
 // Runs: every 97th LS LedgePath (data/gta/ledgepaths/gta_ledgepaths.tslp) at t = 0.5, both sides, the hero 1 m out
 // along the ledge side facing the wall, its feet `dy` below the ledge point, sprinting (graph entry clip 0xdfaef7c8,
-// a running entry), with the stick released and held forward. The request is HostMount's: TransitionLedgeGrab's
+// a running entry), with the stick released and held forward, and with stick and sprint released after the entry
+// frame ("rest"). The request is HostMount's: TransitionLedgeGrab's
 // mount (HostMount::mount(LedgeMountData)) on that ledge requests SprintMount; the same request as a vault (sprint
 // clips 0xb687045a / 0x1f511a29, variant 0x22, animVars from the tuning snapshot) enters ToVault. Frames at 30 Hz:
 // enter() on the first, then graph frameStart and frame() until the state leaves or 6 s pass. The test's host takes
@@ -9,7 +10,8 @@
 // 0.02 m below the hero's start and the roof at the ledge height past the edge (rays and sweeps hit where they cross
 // either plane).
 // Checked: every run leaves through an exit within 6 s with no host query throwing; the hero ends within 2 m of the
-// ledge point; camera motion vf19 (request +0x66) aims the camera every run, within 10 m of the ledge point.
+// ledge point; camera motion vf19 (request +0x66) aims the camera every run, within 10 m of the ledge point; a
+// BeamIdle exit (TM +0x6d8) is requested on the mounted path.
 // Printed: the exits per kind, the run lengths, the camera targets.
 // Usage: sprint_mount_host <file.tslp> <ledgegrab.tslg> <freerun.tsfr> <buttons.tbc> <tuning.tst> <data/anim/graph>
 #include <cmath>
@@ -175,6 +177,12 @@ struct Exits final : msm2host::SprintMountHost {
     return true;
   }
   bool webZip(uint32_t) override { return false; }
+  uint64_t beamLedge = 0;
+  bool beamIdle(uint64_t ledge, float, uint32_t) override {
+    beamLedge = ledge;
+    taken = "BeamIdle";
+    return true;
+  }
 };
 
 // MoverStandard +0x154 bit 0 and +0x77c bits 0xa0.
@@ -227,7 +235,8 @@ int main(int argc, char** argv) {
     for (uint8_t flag : {0, 1}) {
       for (float dy : {0.6f, 1.2f, 2.0f}) {
         for (bool vault : {false, true}) {
-          for (bool stick : {false, true}) {
+          for (int hold : {0, 1, 2}) {
+            const bool stick = hold == 1;
             ledge::Entry e{};
             ledge::SetRef(e, i + 1, 0.5f, flag, nullptr, ledges);
             Vec3 hero{e.point.x + e.side.x, e.point.y - dy, e.point.z + e.side.z};
@@ -242,6 +251,7 @@ int main(int argc, char** argv) {
             freeRun.reset();
             now += 10.0;
             const msm2host::RawPad pad{0, 0, 255, 0, int16_t(stick ? 32767 : 0), 0, 0};
+            const msm2host::RawPad after = hold == 2 ? msm2host::RawPad{} : pad;
             input.frame(pad, now, dt);
             float a98 = 0.0f;
             msm2host::MountFrame mf{};
@@ -333,7 +343,7 @@ int main(int argc, char** argv) {
                 if (m.facing.x != 0.0f || m.facing.z != 0.0f) facing = m.facing;
                 now += dt;
                 frame++;
-                input.frame(pad, now, dt);
+                input.frame(after, now, dt);
                 mountFrame();
                 anim.frameStart(dt);
                 fill();
@@ -352,11 +362,16 @@ int main(int argc, char** argv) {
             camFar = std::max(camFar, cam.far);
             minFrames = std::min(minFrames, n);
             maxFrames = std::max(maxFrames, n);
-            exits[std::string(vault ? "vault" : "mount") + (stick ? " stick " : " ") +
+            exits[std::string(vault ? "vault" : "mount") + (stick ? " stick " : hold == 2 ? " rest " : " ") +
                   (out.taken.empty() ? "none" : out.taken)]++;
             if (MoverFlags(mover) != std::pair<uint32_t, uint32_t>{0, 0}) {
               std::fprintf(stderr, "path %u flag %u dy %.1f %s: mover +0x154/+0x77c flags still set after the exit\n",
                            i + 1, flag, dy, vault ? "vault" : "mount");
+              fails++;
+            }
+            if (out.taken == "BeamIdle" && out.beamLedge != i + 1) {
+              std::fprintf(stderr, "path %u flag %u dy %.1f %s: BeamIdle requested on path %llu\n", i + 1, flag, dy,
+                           vault ? "vault" : "mount", (unsigned long long)out.beamLedge);
               fails++;
             }
             if (out.taken.empty() || !(d < 2.0f) || cam.targets == 0 || !(cam.far < 10.0f)) {
