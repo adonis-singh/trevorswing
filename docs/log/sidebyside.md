@@ -23,21 +23,28 @@
   say the shown segment starts at the takeoff with MSM2's recorded request.
 - MSM2 caches (data/scratch/sidebyside, keyed by session.json hash): export, `_cam.csv` + `_takeoff.txt` + `_dt.csv`
   (one `sbs_host.py msm2rec` load).
-- Time base: MSM2 recordings run at 35-55 fps (rt140 rows 93-189: 26 ms/row), GTA at 60, so per row Peter covers up
-  to 1.6x the time. Every pad sbs plays carries the row's MSM2 frame time as an 8th column; swing-host makes the host
-  step each row with it (lead approved 01:33). Until then sbs paths split by that ratio. Build them before a GTA cycle: `python3 data/scratch/sidebyside/prep.py <cfgs>`
-  (detached); otherwise run() waits for the heavy lock while holding gta5.
+- Time base: MSM2 recordings run at 35-55 fps (rt140 rows 93-189: 26 ms/row), GTA at 60. Every pad sbs plays carries
+  the row's MSM2 frame time as an 8th column and the host steps each row with it (swing-host 7369788e). Build the
+  caches before a GTA cycle: `python3 data/scratch/sidebyside/prep.py <cfgs>` (detached); otherwise run() waits for
+  the heavy lock while holding gta5.
+- Camera start: GTA's camera is placed so that after the opening turn it sits as far from the spot heading as
+  MSM2's camera (FollowCameraMover row 2) is from Peter's path at the first stick row (`msm2_cam_off`, _cam.csv yaw).
+- Spots: sbs_spot.py ranks on the 1 m heightmap (air states need 2 m clearance); the heightmap misses thin props, so
+  `run` refuses a spot whose path up to the RT cuts GTA collision, and `sbs_host.py probe <cfg> <sbs_spot output>`
+  (a session script) tests candidates. Run sessions from main's sbs_host (a worktree has no plugin DLL to hash).
 - Cycle: `NOW=1 setsid nohup bash data/scratch/sidebyside/watch.sh > data/scratch/sidebyside/cycle.log 2>&1 < /dev/null & disown`
   (without NOW=1 it first waits for a gta/plugin/src commit + 15 min). It refreshes `gtalock.py want sidebyside` while
   waiting, runs the configs in one session (stops at the first failure), renders each. Always detached; no
   AwaitShell over 5 min. The run plays the pad only to the window end.
-- Render checks (user 01:50): the render fails unless, on traversal frames, a clip plays (anim_playing on frame
-  + 1) on >= 90%, the root bone yaw steps <= 60 deg, and fall lines start in a fall and stop on landing; it writes
-  `sbs_<cfg>_sheet.png` (9 frames). Every RESULT names the checks and says what the sheet shows (look at it).
+- Render checks (user 01:50): `gta/harness/feelcheck.py` (gta-host's; sbs_host calls it): on traversal frames a clip
+  plays (anim_playing on frame + 1) on >= 90%, root bone yaw steps <= 60 deg, fall lines start in a fall and stop on
+  landing; the render fails otherwise and writes `sbs_<cfg>_sheet.png` (9 frames). Every RESULT names the checks and
+  says what the sheet shows (look at it).
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
-- Next: swing-host's plugin steps on the pad's dt and adds swing_exit (call it between configs in run()); the
-  watcher cycles on the plugin commit; READY candidate peter_fall_rt140 first. high_swings' re-recording no longer
-  swings at RT (asked msm2-harness). Other open gaps: TopCrest exit 47 m/s up; camera mode 2 (camera-port).
+- Next: rt140 opening matches at its clear spot (032358: Jump/Fall/Swing 93/115/141 vs 93/114/141). Left before
+  READY: swing-host's root yaw (one-frame 150 deg spike inside web_swing_kick at 249-250, 64 deg at the fall entry)
+  and feelcheck's in_fall on host_fall (asked gta-host 03:50). The watcher renders all 4 on the next plugin commit.
+  high_swings' recording does not swing at the RT (msm2-harness); point_launch is launch-port's.
 
 ## 2026-10-01 01:40 — Pipeline
 
