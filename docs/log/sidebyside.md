@@ -487,3 +487,21 @@
   frame 5540, no class in peter.tsag) and on sbs_diff's missing wall_run state; fixed a6f6a8b1. sbs_diff: states
   match to 141 (Peter JumpOverLedge, host still on the wall), camera distance off from 91 (roof edge, Peter's at
   95), velocity from 99 (attach at 98). Split 91.
+
+## 10-03 00:00-01:20
+
+- sbs_spot rejects: camera (1ed2fe51, db8e2b9b): tse_game camera to pivot on the first compared row (first host row,
+  or the window start after a perch) within 0.5 m of MSM2's; charge_jump perch 7.82,-939.58 is 2.79 vs 4.43 at row 1
+  and 4.46 vs 4.27 at 170. attach (ee09ffa0): each tse_game swing attach within 2 rows of Peter's; rt140's spot passes.
+- played rows (4c515418) are the rows tse_game plays: without a launch the pad ends at the window, so Peter's zip at
+  312 (wallrun_side, window 290) had rejected every spot on land.
+- sbs-20261003-002051 wallrun_side 134.5,-835.5 h3.1: checks pass (anim 155/164, root 19.2 at 225), sbs_diff FAIL at
+  146: the hunter has a GTA point at 135 (Peter none), Trevor attaches at 146, Peter at 153; then position 152.
+  rt140 in the same session: checks and sbs_diff pass.
+- sbs-20261003-003232: rt140 after charge_jump died on the plugin fatal "InitAnim 1: MSM2 ran it 1 times" (asked
+  gta-host); rt140 now runs first. charge_jump could not render: its pad has no right-stick row.
+- 7903e864: render's display latency comes from a probe before placement (30 still rows, 30 rows right stick); on
+  rt140 sbs-004239 the probe gives 84.2 ms, the in-run turn 84.6 ms. Perch starts no longer calibrate the camera
+  distance (db8e2b9b); sbs_diff's cam_dist judges the compared rows.
+- charge_jump in tse_game: the host hands back at 143 (landing) and Peter's IdleChargeJump at 176 runs on the ground
+  path; the jump at 223 starts from a 3.8 m camera, MSM2's 2.98.
