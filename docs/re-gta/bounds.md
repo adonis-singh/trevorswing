@@ -38,6 +38,29 @@ through `.data 0x28de4e8` / `0x28de4f0` around the placement (vf +0x350 / +0x358
 touch the bounds and are left out; the placement of types above 15 (`[.data 0x481fb40]`) and the on-demand TLS
 initialisation 0x241a7bc are fatal in the translation.
 
+## Instances
+
+After the placement the store's vf 44 `0x93a450(store, index, root)` stores the root in the slot (slot pool
+`+0x40`, flag bytes `+0x48`, stride `+0x54`), grows the slot's box (`store +0xd8`, 0x20 bytes per slot) by the
+composite's children, and calls `0x93b0e0(store, index, root)`. For a composite (type 10) that function allocates a
+record {instances, u16 count `+8`, u16 index `+0xa`} and, for each child (`+0x70`, count `+0xa2`), calls the
+store's instance factory `[store+0x1c0]` vf1 with the child, the index, its type and include flags (`+0x90`, 8
+bytes per child) and bits 13 and 14 of the slot's u16 `+0xe`. The factory is a static object at `.data 0x28d4b48`
+(vtable `0x2656f70`: vf1 create `0x1055050`, vf2 destroy `0x10553d0`), stored at `store+0x1c0` by the init code
+at `0x10467f7`.
+
+`0x1055050` makes a phArchetype (vtable `0x2658420`; `0x1081960`: `+0x18` the type name "Static" `img+0x27fbecb`,
+`+0x20` the bound through `0x1081bd0`, `+0x28`/`+0x2c` type and include flags) and a phInst from the phInst pool
+(`0x15a7c0`, constructor `0x15ace0`, vtable `0x2656870`: `+0x10` archetype, u16 `+0x18` level index, `+0x20..+0x60`
+matrix through `0x1084730`). When the type flags are nonzero and the slot's bit 14 is clear it inserts the instance into the physics world
+through the phSimulator `[.data 0x44696c0]` (`0x107f1b0`) and makes the game entity (0xd0 bytes, `0xc0b9a0` type
+0xb, the store index in `+0xc8` bits 8..23) that owns the instance (`0xc1c170`). vf2 removes the level object
+(`0x1079980`) and releases the entity.
+
+`engine/tools/bounds/lift.sh` translates vf 44 with the placement (one file, 51 functions; the factory call site
+`0x93b22e` has the one target `0x1055050`). `tse_bound_held_replay` runs it against GTA on a held call
+(`bounds.spec` sb_set, `gta_ew_session.py --bounds`).
+
 ## Verification
 
 `tse_bound_place_oracle`: the file's pages at the addresses GTA had them at in a memory dump

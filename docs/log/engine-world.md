@@ -19,6 +19,23 @@
   world bounds in GTA layout (the .ybn resources are memory images of phBound) for the narrow phase.
 - **Engine-only build:** `cmake --build build --target <t>` in the worktree.
 
+## 2026-10-02 09:40 — Held ped calls pass, static-bounds instancing translated
+
+- Session 08:52 (gta5b) held calls `ewh_*` during run_stop: pp_process, pp_impacts, pp_post and pp_ground equal
+  (translation = original = game in every word written; rand seed too). The three nf_pair calls took the tree's
+  cache-hit branch 0x1c524c3, which no recording reached; `--trace` on the held calls added 184 instructions and the
+  site 0x1c57bfa (merged into `exec_nf_pair.txt` / `sites_nf_pair.txt`), re-lifted (742faf2e): 0 differ on all
+  three (37, 95 and 96 words written).
+- The session's ew_* nf_pair regression must wait for its snapshot (the fetch rewrote ew_snapshot.bin at 09:09
+  while the regression ran on the 09:01 one, so its fault counts are not results).
+- Static-bounds instancing located and translated (`docs/re-gta/bounds.md` Instances): store vf 44 0x93a450 ->
+  0x93b0e0 -> factory `[store+0x1c0]` (.data 0x28d4b48, vtable 0x2656f70) vf1 0x1055050 -> archetype, phInst,
+  simulator insert 0x107f1b0, entity. `engine/tools/bounds/lift.sh` lifts it with the placement (one file; the 18
+  placement functions are unchanged). `tse_bound_held_replay` + `bounds.spec` sb_set + `gta_ew_session.py --bounds`
+  (queued on gta5b).
+- The import with `ybnresources` died at the end on `outfit_save.json` (Ped.cs refuses its glasses prop) before
+  `collision.Finish()`; rerun with `outfit_default.json`.
+
 ## 2026-10-02 08:30 — Narrow phase translated, translations on a caller-owned stack, held ped calls
 
 - Session 06:20 (gta5b): ew_* re-recorded with hook `nf_pair`, then `dump_memory` (ew_memory.bin); the snapshot is
