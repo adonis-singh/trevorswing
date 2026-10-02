@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A whole NM agent life as consecutive held calls for tse_nm_replay (docs/re-gta/euphoria.md): under the gta5 lock,
-boots GTA with the TrevorSwingRE hook, loads the frame and euphoria specs, sets up a scenario at Legion Square, holds
-the activation 0x2114060 its trigger starts, then holds every call of the message post 0x2112c50, the pre-step
-0x2116e00 and the step 0x2116fd0 after it, back to back (the game stays held and frozen between them), until the
-engine has no active character. Each call is captured (engine/tools/gta_held_step.py) into
+boots GTA with the TrevorSwingRE hook, loads the frame, euphoria and simulator specs, sets up a scenario at Legion
+Square, holds the activation 0x2114060 its trigger starts, then holds every call of the message post 0x2112c50, the
+pre-step 0x2116e00, the step 0x2116fd0 and the simulator step 0x1080ae0 after it, back to back (the game stays held
+and frozen between them), until the engine has no active character. Each call is captured (engine/tools/gta_held_step.py) into
 data/recordings/gta/nm_life_<scenario>/<nnn>, the activation as 000. Then it stops the game.
 
 Scenarios (Trevor invincible, wanted level off):
@@ -46,7 +46,7 @@ import nm_tables  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "euphoria"
-CALLS = "nm_post,nm_prestep,nm_step"
+CALLS = "nm_post,nm_prestep,nm_step,sim_step"
 MAX_CALLS = 900  # in the fall the agent is active for 13 frames: 67 calls
 ACTIVE = "[img+0x4f45dd8]+0x1b8"  # engine: active character count (u32)
 PED_MODEL = "a_m_y_business_01"
@@ -125,7 +125,7 @@ def main(name, replay):
     life = REPO / f"data/recordings/gta/nm_life_{name}"
     try:
         session.start(False)
-        for s in ("frame", "euphoria"):
+        for s in ("frame", "euphoria", "simulator"):
             ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec"))
         session.reset()
         send("god 1")

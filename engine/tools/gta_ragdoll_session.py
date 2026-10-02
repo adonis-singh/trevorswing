@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """engine-ambient's GTA probe of the RAGE side of the player's ragdoll (docs/re-gta/ragdoll.md): under the gta5 lock,
-boots GTA with the TrevorSwingRE hook and loads the frame and ragdoll specs. Trevor (invincible) at Legion Square
+boots GTA with the TrevorSwingRE hook and loads the frame, ragdoll and simulator specs. Trevor (invincible) at Legion Square
 gets SET_PED_TO_RAGDOLL for 20 s. Each part named on the command line runs, in this order: drop first drops Trevor
 25.5 m (the drop that starts an NM agent, gta_nm_session.py) and captures the DROP_STEPS consecutive simulator steps
 from when his origin is IMPACT m over the ground (rag_drop_0.., the ragdoll's landing); switch captures the
@@ -66,7 +66,7 @@ def main(parts):
     try:
         subprocess.run([str(REPO / "gta/plugin/tools/build.sh")], check=True)
         session.start(False)
-        for s in ("frame", "ragdoll"):
+        for s in ("frame", "ragdoll", "simulator"):
             ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec"))
         session.reset()
         gtactl.send("god 1")

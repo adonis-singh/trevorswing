@@ -6,7 +6,7 @@ Spawns a Sultan, seats Trevor, puts the car on the road node near (260,-990), th
 data/recordings/gta/<session name>/ (with sheet.png, 9 game screenshots across the drive) and dumps the game's
 memory right after it (memory.bin, for fetch_snapshot.py).
 Then, with the throttle held for 60 frames, captures one simulator step 0x1080ae0 with the car driving
-(gta_held_step.py, ragdoll.spec sim_step) into data/recordings/gta/<session name>-sim for tse_simulator_replay.
+(gta_held_step.py, simulator.spec sim_step) into data/recordings/gta/<session name>-sim for tse_simulator_replay.
 """
 import subprocess
 import sys
@@ -54,5 +54,5 @@ print(re("rec_stop"))
 print("dump_memory", re(f"dump_memory {rec}/memory.bin", timeout=600))
 re("live 0 0 255 0 0 0 0")
 re("wait_frames 60")
-print("ragdoll", re(f"load {REPO}/gta-re/hook/specs/ragdoll.spec"))
+print("simulator", re(f"load {REPO}/gta-re/hook/specs/simulator.spec"))
 gta_held_step.capture(REPO / f"data/recordings/gta/{name}-sim", "sim_step", REPO / "build/engine/tse_simulator_replay")

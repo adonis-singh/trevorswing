@@ -1,16 +1,15 @@
 // The Euphoria translations (tse::euphoria, src/euphoria) against GTA on a held call (held_step.h): the activation
 // 0x2114060, the pre-step 0x2116e00, the step 0x2116fd0 and the message post 0x2112c50.
-// engine/tools/gta_nm_session.py holds euphoria.spec's nm_activate in the drop, then nm_post, nm_prestep and nm_step
-// while the agent is active, each with its return; the replay's entry is the held call's hook (the last entry record
-// of the four in the directory's recording).
+// engine/tools/gta_nm_session.py holds euphoria.spec's nm_activate in the drop, then nm_post, nm_prestep, nm_step and
+// the simulator step between them (sim_step_call.h) while the agent is active, each with its return; the replay's
+// entry is the held call's hook (the last entry record of the five in the directory's recording).
 // timeGetTime (the agent's random seed on its first activation, 0x2120eeb) reads the game's values (euphoria.spec
 // nm_time). RAGE tasks (dynamicBalancer's NmRsCBU_DBMBalanceSolve) run when they are queued, on the calling thread: the
 // enqueue 0x141f70(task +0x150) runs the worker's 0x141e20 instead, so the call's own waits 0x142280 and 0x142360 find
 // them done; the words the game's worker writes in the task slots are left out of the game diff. The CRT's
 // WakeAllConditionVariable (thread-safe static init, injuredOnGround's first step) wakes nobody, the replay runs one thread.
 //   tse_nm_replay <dir> [--missing out] [--trace out] [--poison seed]
-#include "body_residue.h"
-#include "../src/core/lifted/teb.h"
+#include "sim_step_call.h"
 #include "../src/euphoria/nm.h"
 
 uint32_t liftTimeGetTime() { return held::timeRead(); }
@@ -136,6 +135,7 @@ int main(int argc, char** argv) {
          placed, nullptr, stepResidue, taskWorkerWord},
         {"nm_post", {}, setup, 0x2112c50,
          [](const ts::Regs& r) { tse::euphoria::nmPost(r.rsp, r.rcx, r.rdx, r.r8); }, placed},
+        sim_step::call(),
     };
     if (argc < 2) {
         std::fprintf(stderr, "usage: %s <dir> [--missing out] [--trace out] [--poison seed]\n", argv[0]);
@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
         for (const held::Call& c : calls)
             if (cr.phase == 0 && rec.hook_by_name(c.hook) && cr.hook == rec.hook_by_name(c.hook)->id) held = &c;
     if (!held) {
-        std::fprintf(stderr, "%s: no held Euphoria call\n", argv[1]);
+        std::fprintf(stderr, "%s: no held Euphoria or simulator call\n", argv[1]);
         return 2;
     }
     return held::heldStepMain(argc, argv, *held);

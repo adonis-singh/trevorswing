@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/physics/simulator/1080ae0.inc, translated by engine/tools/lift.py: the simulator step
-# 0x1080ae0 (ragdoll.spec sim_step) and the ragdoll switch 0x1b44430 (rag_switch; trace_build.txt the first switch
+# 0x1080ae0 (simulator.spec sim_step) and the ragdoll switch 0x1b44430 (rag_switch; trace_build.txt the first switch
 # after boot; rag_step_1..4 the steps after rag_step, trace_0715.txt an earlier step, rag_drop_0..7 the landing of a
 # drop), along the instructions their held-call traces saw execute (tse_simulator_replay / tse_ragswitch_replay
 # --trace, data/recordings/gta/rag_*), with the virtual calls those traces saw (their .icalls, engine/tools/traffic/icall_sites.py). One thread: the locks are
