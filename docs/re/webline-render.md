@@ -195,5 +195,15 @@ skinning).
 - Global programs in Spider-Man2.exe (index = DXBC container order, the SM5 half; its DXIL is index + 1):
   #770 CS skinning (g_SkinMatsView, g_MainVBSkinClusterView, g_ModelSkinning -> g_ModelStdVertexOutput, 185 KB);
   #54/58/60/66 vertex morph / deform / smooth, #92-96 vertex tension (drives the wrinkle masks), #106 Ziva
-  deformer apply (zrtInputBuffer); #804/808/837/841 CS deferred lighting "GBufferApply" (BRDF lookup, lights,
-  probes, shadows, skin profiles, ray-traced shadows), #68 skin SSS, #70-74 skin fuzz.
+  deformer apply (zrtInputBuffer); #68 CS_SkinSSSBlur, #70-74 skin fuzz.
+- Program names: .data holds 32-byte entries {u64 hash, IGSH record pointer, u32 size, u32 hash, name pointer}
+  (CS_ApplyGBufferLighting_Skin at file 0x9f60020); an IGSH record is {"IGSH", u32 SM5 size, u32 DXIL size, SM5
+  container}. msm2_decompile.py exe names its output files from it.
+- Deferred lighting is one compute program per lighting model: CS_ApplyGBufferLighting_ Cloth #796, DualAniso
+  #798, Foliage #800, Hair #802, Skin #804, Std #806, Subsurface #808, Uber #810; the _Rect twins #829-843 (same
+  order). CS_GenerateGBufferFlags #618 ORs a per-pixel u32 flag texture over 4x4 pixels (plus bit 128 of the
+  ring around it) into a tile texture; CS_GenerateGBufferWorkQueue #620 appends each 8x8 tile whose flags AND
+  MiscIntCBuffer.m_C is non-zero as two entries {x 11 bits | y << 12 | tile flags << 22}, the second | 2048 (lower
+  half). Each lighting program runs 32 threads per entry. All but Std read T4 (t120), each with its own layout;
+  DualAniso decodes exactly the suit_aniso T4 (9+9 octahedral, sign bit 18, 6-bit angle * pi/63 at 19, 7 bits at
+  25), so Peter's suit pixels are lit by #798. The flag texture is not a G-buffer PS output.

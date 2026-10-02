@@ -6,16 +6,18 @@ the resources) followed by the same program as SM6.6 DXIL. A material graph hold
 decompile.annotate rewrites each `_X._m0[Ku].c` access to `cbuffer.member.c` from the SM5 twin's RDEF.
 
 Program index = DXBC container order in the graph section or the exe (the SM5 half; the DXIL is index + 1), as in
-docs/re/webline-render.md.
+docs/re/webline-render.md. The exe names its programs in a .data table (exe_names).
 
-Usage: msm2_decompile.py <material graph asset path | exe> <out_dir> [index_regex]
-       (run with data/venv/bin/python; writes <out_dir>/<index:04d>_<stage>.glsl)
+Usage: msm2_decompile.py <material graph asset path | exe> <out_dir> [regex on the file stem]
+       (run with data/venv/bin/python; writes <out_dir>/<index:04d>_<stage>[_<exe program name>].glsl)
 """
 import re
 import struct
 import subprocess
 import sys
 from pathlib import Path
+
+import pefile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "assets"))
 from decompile import DXIL_SPIRV, annotate  # noqa: E402
@@ -39,8 +41,33 @@ def containers(b):
         n = struct.unpack_from("<I", b, m.start() + 24)[0]
         c = b[m.start():m.start() + n]
         if len(c) == n and n >= 64 and any(k in chunks(c) for k in ("SHEX", "SHDR", "DXIL")):
-            out.append(c)
+            out.append((m.start(), c))
     return out
+
+
+def exe_names(b):
+    """Names of the exe's programs by file offset of their SM5 container. Spider-Man2.exe's .data holds 32-byte
+    entries {u64 hash, IGSH record pointer, u32 size, u32 hash, name pointer ("ComputeShaders/CS_..." etc.)}; the
+    IGSH record is {"IGSH", u32 SM5 size, u32 DXIL size} followed by the SM5 container."""
+    pe = pefile.PE(data=b, fast_load=True)
+    base = pe.OPTIONAL_HEADER.ImageBase
+
+    def offset(va):
+        rva = va - base
+        for s in pe.sections:
+            if s.VirtualAddress <= rva < s.VirtualAddress + s.SizeOfRawData:
+                return s.PointerToRawData + rva - s.VirtualAddress
+        return None
+
+    data = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".data")
+    names = {}
+    for q in range(data.PointerToRawData, data.PointerToRawData + data.SizeOfRawData - 32, 8):
+        record, name = struct.unpack_from("<Q", b, q + 8)[0], struct.unpack_from("<Q", b, q + 24)[0]
+        ro, no = offset(record), offset(name)
+        if ro is None or no is None or b[ro:ro + 4] != b"IGSH" or not b[no:no + 1].isalpha():
+            continue
+        names[ro + 12] = cstr(b, no).rsplit("/", 1)[-1]
+    return names
 
 
 def cstr(b, o):
@@ -111,18 +138,19 @@ def main():
         d = core.extract_by_name(src)
         o, size = core.read_dat1_sections(d, 16)[1][GRAPH_PROGRAMS]
         b = d[o:o + size]
+    names = exe_names(b) if src == "exe" else {}
     out.mkdir(parents=True, exist_ok=True)
     cs = containers(b)
-    for i, c in enumerate(cs):
+    for i, (at, c) in enumerate(cs):
         info = chunks(c)
-        if "RDEF" not in info or i + 1 == len(cs) or "DXIL" not in chunks(cs[i + 1]):
+        if "RDEF" not in info or i + 1 == len(cs) or "DXIL" not in chunks(cs[i + 1][1]):
             continue
         stage = STAGES[struct.unpack_from("<I", info.get("SHEX") or info["SHDR"], 0)[0] >> 16]
-        stem = f"{i:04d}_{stage}"
+        stem = f"{i:04d}_{stage}" + (f"_{names[at]}" if at in names else "")
         if not pattern.search(stem):
             continue
         dxil = out / f"{stem}.dxil"
-        dxil.write_bytes(cs[i + 1])
+        dxil.write_bytes(cs[i + 1][1])
         r = subprocess.run([str(DXIL_SPIRV), str(dxil), "--glsl", "--output", "/dev/stdout"], capture_output=True, text=True)
         dxil.unlink()
         if r.returncode != 0:
