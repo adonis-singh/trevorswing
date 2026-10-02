@@ -1031,7 +1031,8 @@ private:
     void airMotion() {
         AirDriver::Motion m = air_.motion(airFrame());
         disp_ = m.disp;
-        forward_ = m.facing;
+        moverFull().facingRates = m.rates;
+        moverFacing(m.facing, m.turn);
         setActor(pos_, forward_);
     }
 
@@ -1325,11 +1326,16 @@ private:
     // the snap, is never set), whose facing spring turns the hero toward the zip.
     void zipMotion() {
         disp_ = zip_.motion(zipFrameIn(), *world_);
+        moverFacing(zip_.processor().dir, false);
+    }
+
+    // MoverStandard_Move's facing part: the facing, then its turn (at once with `turn`, else the spring +0x5c8).
+    void moverFacing(const Vec3& facing, bool turn) {
         msm2::mover::MoverStandard& m = moverFull();
         hostMover_.actor = xf_;
         hostMover_.frameDt(dt_);
-        msm2::mover::SetFacing(m, zip_.processor().dir);
-        msm2::mover::FacingTurn(m, false, hostMover_);
+        msm2::mover::SetFacing(m, facing);
+        msm2::mover::FacingTurn(m, turn, hostMover_);
         for (int i = 0; i < 3; ++i) xf_.r[i] = hostMover_.actor.r[i];
         forward_ = pedForward(xf_);
     }

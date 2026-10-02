@@ -836,6 +836,7 @@ bool HostAirMotionEnv::TmAssist() { return !(0.0001f >= TmGet<float>(tm_, 0xaf8)
 void HostAirMotionEnv::MsgSet(uint32_t key, const void* v, uint32_t size) {
     if (key == 0xcb86ef8f) std::memcpy(&res, v, size);
     if (key == 0xb37847ee) std::memcpy(&facing, v, size);
+    if (key == 0x7a248ff0) std::memcpy(&turn, v, size);
 }
 
 Vec3 HostAirMotionEnv::MoverDisp() {
@@ -1333,7 +1334,9 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
         // STAND-IN: the batch's anim time 0x28cc750 is the time in state; driver +0x18 is 1.
         const Vec3 disp = msm2::airdive::Motion(dive_, f.dt, 1.0f, static_cast<float>(f.now - diveEnter_));
         const Vec3 fwd = row(f.xf, 2);
-        return {disp, normalized(Vec3{fwd.x, 0, fwd.z})};
+        Vec3 rates;
+        std::memcpy(&rates, f.mover + 0x5c8, sizeof rates);
+        return {disp, normalized(Vec3{fwd.x, 0, fwd.z}), true, rates};
     }
     ag_.stickMin = t_.stickMin;
     ag_.stickDeadzone = t_.stickDeadzone;
@@ -1358,7 +1361,7 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
         jumpRate(p, f);
     }
     if (tricking_) trick_.frame(proc_, tm_, trickFrame(f), trickAnim_);
-    return {air.res, air.facing};
+    return {air.res, air.facing, air.turn != 0, windup_ ? MeleeAirFacingRates() : JumpFacingRates(p)};
 }
 
 }  // namespace msm2host

@@ -196,6 +196,7 @@ public:
         : t_(t), k_(k), f_(f), tm_(tm), proc_(proc), enterTime_(enterTime), anim_(anim) {}
 
     Vec3 res{}, facing{};  // message 0xcb86ef8f (displacement this frame) and 0xb37847ee
+    uint8_t turn = 0;      // message 0x7a248ff0: MoverStandard_Move's turn (the facing at once)
 
     void Enter(uint32_t) override {}
     void Leave(uint32_t, const void*, uint32_t) override {}
@@ -278,9 +279,13 @@ public:
         None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, Perch, SwingKick, SprintMount,
         LedgeGrab
     };
+    // The processor's motion message handler vf15 0x12dc5e0: vf41's facing spring rates, then MoverStandard_Move
+    // with the driver's displacement, facing and turn.
     struct Motion {
         Vec3 disp;    // displacement this frame
-        Vec3 facing;  // horizontal, unit
+        Vec3 facing;
+        bool turn;
+        Vec3 rates;   // MoverStandard +0x5c8
     };
 
     // animVars: the anim variable table [[0x9e9ba70]+0x20]+0x88 (64 entries).
