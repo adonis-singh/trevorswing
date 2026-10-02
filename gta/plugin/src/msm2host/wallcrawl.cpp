@@ -92,11 +92,6 @@ wc::SurfaceProbe newProbe() {
     return p;
 }
 
-// GTA walls have no entity transform: entity space is world space, and only handle 0 occurs.
-void noEntity(uint32_t h) {
-    if (h) unreachable("a wall entity with a transform");
-}
-
 }  // namespace
 
 std::unique_ptr<WallCrawlTuning> loadWallCrawlTuning(const std::string& path) {
@@ -425,10 +420,9 @@ struct TransW final : wc::TransCalls {
     bool PerchVelocity(Vec3*) override { return false; }  // no WallCrawlPerchToWallCrawlCustomIKTargets
     uint32_t EntityHandle(uint32_t e) override { return e; }
     uint32_t CrawlEntity() override { return m.entity; }
-    bool EntityMatrix(uint32_t h, Mat4*) override {
-        noEntity(h);
-        return false;
-    }
+    // GTA walls, map and props alike, have no entity transform (as the wall run's): every handle gets MSM2's answer
+    // for an entity without one.
+    bool EntityMatrix(uint32_t, Mat4*) override { return false; }
     uint32_t ResolveHandle(uint32_t h) override { return h; }
     bool Tracker(float* f50) override {
         *f50 = 0.0f;  // STAND-IN: WallCrawlTracker +0x50
@@ -465,22 +459,15 @@ struct TransW final : wc::TransCalls {
     float HeroGravity() override { return m.h->heroGravity(); }
     bool SwingJump(float gravity) override { return m.hostExit(m.h->swingJump(gravity)); }
     bool PerchNormal(Vec3*) override { return false; }
-    Vec3 EntityPoint(uint32_t h, const Vec3& p) override {
-        noEntity(h);
-        return p;
-    }
-    Vec3 EntityDir(uint32_t h, const Vec3& d) override {
-        noEntity(h);
-        return d;
-    }
+    Vec3 EntityPoint(uint32_t, const Vec3& p) override { return p; }
+    Vec3 EntityDir(uint32_t, const Vec3& d) override { return d; }
     const wc::CornerRecord& Corner(uint32_t id) override { return m.corner.record(int(id), m.f->frame); }
     Vec3 CornerUp() override { return m.corner.state().prevUp; }
     float CornerMaxDeg() override { return m.corner.maxAngleDeg(); }
     bool Tm568() override { return false; }                       // no MSM2 rails in Los Santos
     bool CornerVolume(const Vec3&) override { return false; }     // no MSM2 volumes in Los Santos
     bool PromptBusy() override { return false; }                  // no interaction prompts on the host
-    uint32_t EdgeEntity(uint32_t e, bool* moving) override {
-        noEntity(e);
+    uint32_t EdgeEntity(uint32_t, bool* moving) override {
         *moving = false;
         return 0;
     }
@@ -507,10 +494,7 @@ struct TransW final : wc::TransCalls {
     bool RequestEnter(const wc::CrawlEnterRequest&) override { unreachable("a crawl entry from the crawl"); }
     bool NoCrawlVolumeAt(const Vec3&) override { return false; }
     bool ShaftLane(const Vec3&) override { return false; }  // no WallRunShaftLane volumes in Los Santos
-    bool HandleMatrix(uint32_t h, Mat4*) override {
-        noEntity(h);
-        return false;
-    }
+    bool HandleMatrix(uint32_t, Mat4*) override { return false; }
     bool RequestFromWallRun(const wc::FromWallRunData& q) override {
         m.pend.fromWallRun = q;
         return m.request(State::FromWallRun, q.entity);
@@ -545,14 +529,8 @@ struct EntryW final : wc::CrawlEntryCalls {
     bool Pressed(uint32_t hash) override { return m.pressed(hash, 0.2f); }
     void Consume(uint32_t hash) override { m.consume(hash); }
     float MoverF6dc() override { return m.mover.f6dc; }
-    Vec3 EntityPoint(uint32_t e, const Vec3& p) override {
-        noEntity(e);
-        return p;
-    }
-    Vec3 EntityDir(uint32_t e, const Vec3& d) override {
-        noEntity(e);
-        return d;
-    }
+    Vec3 EntityPoint(uint32_t, const Vec3& p) override { return p; }
+    Vec3 EntityDir(uint32_t, const Vec3& d) override { return d; }
     bool Cylinder(const Vec3&, Vec3*, Vec3*) override { return false; }  // no crawl cylinders in Los Santos
     bool RequestEnter(const wc::CrawlEnterRequest& q) override {
         if (q.cylinder) unreachable("a crawl cylinder");
@@ -572,30 +550,12 @@ struct EnterW final : wc::EnterWorld {
     uint32_t HandleCopy(uint32_t h) override { return h; }
     Mat4 ActorTransform() override { return m.pose; }
     Vec3 ActorPosition() override { return m.mover.pos; }
-    Mat4 EntityMatrix(uint32_t h) override {
-        noEntity(h);
-        return kI4;
-    }
-    Mat4 EntityLocal(uint32_t h, const Mat4& mm) override {
-        noEntity(h);
-        return mm;
-    }
-    Vec3 EntityPoint(uint32_t h, const Vec3& p) override {
-        noEntity(h);
-        return p;
-    }
-    Vec3 EntityDir(uint32_t h, const Vec3& d) override {
-        noEntity(h);
-        return d;
-    }
-    Vec3 WorldPoint(uint32_t h, const Vec3& p) override {
-        noEntity(h);
-        return p;
-    }
-    Vec3 WorldDir(uint32_t h, const Vec3& d) override {
-        noEntity(h);
-        return d;
-    }
+    Mat4 EntityMatrix(uint32_t) override { return kI4; }
+    Mat4 EntityLocal(uint32_t, const Mat4& mm) override { return mm; }
+    Vec3 EntityPoint(uint32_t, const Vec3& p) override { return p; }
+    Vec3 EntityDir(uint32_t, const Vec3& d) override { return d; }
+    Vec3 WorldPoint(uint32_t, const Vec3& p) override { return p; }
+    Vec3 WorldDir(uint32_t, const Vec3& d) override { return d; }
     void MoverFlags(bool set) override {
         if (set) {
             m.mover.f77c |= 0xa0;
@@ -703,10 +663,7 @@ struct SharedW final : wc::SharedWorld {
     void StateOnEnter() override {}
     void StateOnExit() override {}
     uint32_t HandleCopy(uint32_t h) override { return h; }
-    Mat4 EntityMatrix(uint32_t h) override {
-        noEntity(h);
-        return kI4;
-    }
+    Mat4 EntityMatrix(uint32_t) override { return kI4; }
     void Platform(uint32_t, bool) override {}
     void EnsureTracker() override {}
     bool NextIsA(uint64_t cls) override { return isA(m.nextShared, cls); }
@@ -1041,7 +998,7 @@ struct SurfaceW final : wc::SurfaceWorld {
     uint32_t Ray(const Vec3& from, const Vec3& to) override {
         RayHit hit{};
         Core::Ray r{m.world.ray(from, to, hit), {}};
-        if (r.hit) r.r = {hit.pos, hit.normal, hit.entity ? kVehicleHitFlags : kMapHitFlags};
+        if (r.hit) r.r = {hit.pos, hit.normal, hit.vehicle ? kVehicleHitFlags : kMapHitFlags};
         m.rays.push_back(r);
         return uint32_t(m.rays.size());
     }
@@ -1054,10 +1011,7 @@ struct SurfaceW final : wc::SurfaceWorld {
     Vec3 MoverForward() override { return m.mover.fwd; }
     Vec3 ActorPosition() override { return m.mover.pos; }
     float MaxAngleDeg() override { return m.corner.maxAngleDeg(); }
-    const void* Cylinder(uint32_t h) override {
-        noEntity(h);
-        return nullptr;
-    }
+    const void* Cylinder(uint32_t) override { return nullptr; }
     Vec3 CurveClosest(const void*, const Vec3&, float*) override { unreachable("a crawl cylinder"); }
     float CurveAdvance(const void*, float, float) override { unreachable("a crawl cylinder"); }
     Vec3 CurvePoint(const void*, float) override { unreachable("a crawl cylinder"); }
@@ -1085,10 +1039,7 @@ struct ExitW : Base {
     Mat4 ActorTransform() override { return m.pose; }
     Vec3 ActorPosition() override { return m.mover.pos; }
     bool PrevIsPerch() override { return false; }
-    Mat4 EntityMatrix(uint32_t h) override {
-        noEntity(h);
-        return kI4;
-    }
+    Mat4 EntityMatrix(uint32_t) override { return kI4; }
     void MoverJumpFlags() override { m.mover.f77c |= 0xa0; }
     void SetPlatform(uint32_t) override {}
     bool SelectClip(uint32_t hash) override { return m.selectClip(hash); }
@@ -1133,7 +1084,7 @@ struct ToStandW final : ExitW<wc::ToStandWorld> {
     uint32_t GraphId() override { return 1; }
     uint32_t MoverId() override { return 2; }
     void MoverHold() override { m.mover.f154 |= 1; }
-    void MoverPlatform(uint32_t h) override { noEntity(h); }
+    void MoverPlatform(uint32_t) override {}  // the wall has no transform to follow
     bool RequestClip(uint32_t anim) override {
         m.clip = m.graph.ByHandle(m.graph.Request(anim, -1.0f));
         m.clipProbe = false;
@@ -1168,11 +1119,8 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     explicit ToWallRunW(Core& c) : m(c) {}
     // ---- wall run base
     uint32_t ResolveHandle(uint64_t ref) override { return uint32_t(ref); }
-    bool WallTransform(uint32_t h, Mat4*, Vec3*) override {
-        noEntity(h);
-        return false;
-    }
-    void MoverWallAttach(uint32_t h) override { noEntity(h); }
+    bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
+    void MoverWallAttach(uint32_t) override {}  // the wall has no transform to follow
     void MoverFlagsSet() override {}  // STAND-IN: no MSM2 mover attach or flags on the host
     void ExitA8() override {}
     void MoverWallDetach() override {}
