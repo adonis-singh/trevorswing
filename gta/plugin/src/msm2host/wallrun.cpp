@@ -908,8 +908,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         void Cache2d8Exit() override {}
         void TimedLock(float t) override { m.h->timedLock(t); }
         void ExitSound() override {}
-        bool MoverOnGround() override { return false; }  // STAND-IN: the host's frame has no mover ground flag
-        uint32_t MoverGroundEntity() override { return 0; }
+        bool MoverOnGround() override { return m.f->mover->pub1a8 != 0; }
+        uint32_t MoverGroundEntity() override { return m.f->mover->pubEntity[0]; }
         float MoverGroundDist() override { unreachable("idle ground platform"); }
         int32_t ContactCount() override { return 0; }
         const void* Platform(uint32_t) override { return nullptr; }
