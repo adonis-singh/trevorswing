@@ -337,3 +337,19 @@ data/msm2/asset_list.txt, characters\*\animations\vehicle\*.animclip:
   back, vehicle_car_driver_idle/pistolfire_thug, vehicle_car_driver_idle_civ_male, boxtruck_front_passenger_exit).
   No steering loop (21 asset names contain "steer", none a driver clip), no bikes, no aircraft.
 Options posted on the board 23:15.
+
+## 10-02 23:55 Exit side-by-side on the accepted fall_rt140 take (row 166, diagnostic)
+
+GTA sbs-20261002-215521 (user ACCEPTED 22:46) vs tse_game fadfea89 (head 23:13) on the same pad and logged start:
+`sbs_host.py engine` then `render --left engine` -> sbs_peter_fall_rt140_engine.mp4, _engine_render.json, _sheet.png.
+- States and frames identical: jump 93, fall 114, swing 141, swing_release 310, fall 372; speeds equal; checks pass.
+- Pivot difference 0 to 120, then grows 1 cm per ~30 frames to 0.12 m at 390. Entity heading within 0.1 deg (300-345).
+- Camera eye: 7.0 m at 0-30 (the engine's on-foot camera is the stand-in), 0.12-0.72 m in traversal.
+- Bone pose (relative to bone 0): the json's max is IK_L_Foot / IK_R_Foot (GTA's leg IK targets, 1.2-1.8 m), not
+  the pose. Median bone: 0.27 m at 0 (feet: engine's on-foot stand-in vs GTA's idle), 0.033 at 100-150, 5-14 mm at
+  200-300, then the release: same class 0xD2D6F17C and clip web_swing_release_high both sides, the host at x100
+  weight 1 (X 1.00); p90 0.15 m at 310 -> 1.46 m at 325 -> 0.08 m at 349. Body up axis (pelvis->head) within 24 deg,
+  hand line (L hand - R hand) up to 139 deg apart at 321-327: the engine's Trevor turns about his long axis
+  differently in the release flip and ends in the same place (frames 312/318/324/330: data/gta/sessions/sbs-20261002-215521/
+  sbs_peter_fall_rt140_engine_release.png; engine shows his back where the host shows his front). tse_game logs no clip weights, so which X it
+  plays is not visible.
