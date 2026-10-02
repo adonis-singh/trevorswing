@@ -1259,6 +1259,7 @@ private:
         f.dt = dt_;
         f.hero = xf_;
         f.moverVel = moverVel(true);
+        f.moverUp = moverFull().surfaceNormal;
         f.camera = cam_;
         f.cameraFinal = camRendered_;
         f.fovRad = std::fmin(fov_ * 0.0174532925f, 2.44346f);
@@ -1342,11 +1343,13 @@ private:
         zipMotion();
     }
 
-    // Batch A 0x1392450: the motion vf25, then MoverStandard_Move with the facing vf26 (processor +0x150; +0x1bc,
-    // the snap, is never set), whose facing spring turns the hero toward the zip.
+    // Batch A 0x1392450: the motion vf25, the mover up, then MoverStandard_Move with the facing vf26 (processor
+    // +0x150; +0x1bc, the snap, is never set), whose facing spring turns the hero toward the zip.
     void zipMotion() {
         animAdvance();
-        disp_ = zip_.motion(zipFrameIn(), *world_);
+        const ZipFrame f = zipFrameIn();
+        disp_ = zip_.motion(f, *world_);
+        msm2::mover::SetUp(moverFull(), zip_.moverUp(f));
         moverFacing(zip_.processor().dir, false);
     }
 

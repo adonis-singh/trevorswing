@@ -151,4 +151,8 @@ void ProcPlatformMoved(WebZipProc& p, ZipPlatform& w) {
   p.vel = Rotate(p.vel, q);
 }
 
+Vec3 BatchUp(const WebZipProc& p, float time_in_state) {
+  return SlerpDir(p.up0, Vec3{0.0f, 1.0f, 0.0f}, fmin_sse(fmax_sse(time_in_state * 4.0f, 0.0f), 1.0f));
+}
+
 }  // namespace msm2::zip

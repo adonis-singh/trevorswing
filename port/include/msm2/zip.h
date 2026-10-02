@@ -155,6 +155,9 @@ void SetupMotion(WebZipProc& p, const HeroSlingData& s, const Vec3& hero_pos);
 // vf25 0x1391b30: per-frame motion, returns the world displacement. root_motion (the animation's
 // root displacement, local space) and hero_xform (rows 0..2 used) are only read when +0x1bd.
 Vec3 Motion(WebZipProc& p, float dt, const GroundClamp* ground, const Vec3& root_motion, const Mat4& hero_xform);
+// Batch A 0x1392450's mover up before the move (0x3509be0): SlerpDir 0x3129880 from the entry up +0x138 to (0, 1, 0)
+// by clamp(TimeInState * 4, 0, 1).
+Vec3 BatchUp(const WebZipProc& p, float time_in_state);
 
 // The mover's platform (0x35139d0(mover)) in the per-frame batch callbacks.
 struct ZipPlatform {

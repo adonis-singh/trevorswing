@@ -48,6 +48,13 @@ hook zip_motion 1391b30
   pre  gtol   img+0x99e7a98 4
   post proc   @rcx 0x1c0
   post disp   @rdx 12
+# Batch A 0x1392450 after vf25: TimeInState 0x3673d70 (xmm0), then the mover up SetUp 0x3509be0(mover+0x5f4, up).
+hook zip_up_tis 3673d70
+  callers 1392519-139251a
+  post regs
+hook zip_up 3509be0
+  callers 139256e-139256f
+  pre  up     rdx 12
 # Per-frame batch callbacks (states* rcx, count edx): processor HeroStateWebZip_BatchB and driver
 # HeroStateWebZipLocal_BatchB move the zip with the mover's platform, through its yaw 0x3534300 and
 # Platform_TransformPoint 0x3533c10.

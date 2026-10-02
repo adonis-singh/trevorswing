@@ -653,7 +653,7 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     z::ProcInit(m.p, false);
     putEnter(data, f);
     ++m.zips;
-    z::ProcEnter(m.p, data, f.hero, Vec3{0, 1, 0}, f.moverVel);
+    z::ProcEnter(m.p, data, f.hero, f.moverUp, f.moverVel);
     z::RequestAnim(m.p, data, m.anim->heroGraph());
     z::SetDuration(m.p, m.tun->sling);
     z::SetupMotion(m.p, m.tun->sling, hp);
@@ -681,7 +681,7 @@ void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
     z::ProcInit(p, true);
     putEnter(data, *f);
     ++zips;
-    z::ProcEnter(p, data, f->hero, Vec3{0, 1, 0}, f->moverVel);
+    z::ProcEnter(p, data, f->hero, f->moverUp, f->moverVel);
     z::RequestAnim(p, data, anim->heroGraph());
     z::SetDurationAutoLaunchSling(p);
     z::SetupMotion(p, tun->sling, hp);
@@ -750,6 +750,8 @@ Vec3 HostZip::motion(const ZipFrame& f, World& w) {
     // No root displacement: nothing in MSM2 sets +0x1bd (docs/re/webzip.md 2.1).
     return z::Motion(m.p, f.dt, &g, Vec3{0, 0, 0}, f.hero);
 }
+
+Vec3 HostZip::moverUp(const ZipFrame& f) const { return z::BatchUp(m_->p, static_cast<float>(f.now - m_->enter)); }
 
 const z::TargetingCtx& HostZip::targeting() const { return m_->ctx; }
 const z::TargetingFlags& HostZip::targetingFlags() const { return m_->fl; }

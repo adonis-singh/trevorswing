@@ -56,6 +56,7 @@ struct ZipFrame {
     float dt;
     Mat4 hero;                        // hero world matrix (feet origin)
     Vec3 moverVel;                    // MoverStandard velocity without platform motion (HTM +0x7b4 too)
+    Vec3 moverUp;                     // MoverStandard +0x600, the zip's entry up (processor +0x138)
     Mat4 camera;                      // gameplay camera (HeroCameraManager vf16)
     Mat4 cameraFinal;                 // HeroCameraManager vf17 0x1059220 (flag 1): the camera system's final camera
                                       // (list +0x78 of .data 0x9efee10: with shake and roll), else as 'camera'
@@ -308,6 +309,8 @@ public:
     bool check(const ZipFrame& f, ZipHost& host);
     // Zip frame (also the entry frame): probes 0x1396a30, then the motion vf25: the hero's world displacement.
     Vec3 motion(const ZipFrame& f, World& w);
+    // Batch A's mover up this frame (BatchUp), set before the move.
+    Vec3 moverUp(const ZipFrame& f) const;
 
     const msm2::zip::TargetingCtx& targeting() const;
     const msm2::zip::TargetingFlags& targetingFlags() const;  // targeting +0x15020
