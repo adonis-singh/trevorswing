@@ -482,3 +482,22 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
 - Tests: testset.1002-1507 input_stick 2.79M and input_pad 5.12M checks, 0 mismatches (msm2-harness); mover_host
   1.11M checks, 0 mismatches (testset-verify 9481c549); gta_mv_network 148,388 checks, 13 -> 2 mismatches
   (engine-world).
+
+## 2026-10-02 20:00 (lead) demo38 passes street and launch; web line port started; no side-by-side ready
+- Feel: no READY accepted. sbs-175741 launch and fall_rt140 were posted READY at 18:04 and held at 18:14 (swing
+  intro one- vs two-handed at the attach; launch perch on a path end, launch 9.4 deg off the ledge). Causes were
+  the spots: sbs_spot now rejects class, wall, perch kind/path end, launch bearing, wall gap and aborts
+  (sidebyside 31bbfcbf, launch-port). Searches so far: launch 0/156, wallrun_side 0/392 (rerunning).
+- demo38-20261002-185919: street and launch pass every check incl. the new swing_body_backward rule (user
+  18:31; gta-host 73ec56ec); air_zip fails one root step 67.1 deg at a zip -> airpose cut (anim-blend).
+- Fixed since 16:45: air swings refused after a downward zip exit (tracker EnableSwingEvent 0xf30aa0, oracle
+  339,583 checks, 0 mismatches; swing-host); swing-jump clip rate 0.61 -> 0.87 via the full HeroStateJump
+  OnEnter (abilities 3040c584, user 18:37 item 2); zip position steps = MSM2's within 0.09 mm (mover flags +
+  PairRandom, zip-port 70037687); InitAnim pick seeded from MSM2's RNG in sbs runs (anim-blend 54ced0b5);
+  host tracker no longer in air+exertion while GTA holds the ped (gta-host 9a0ad29c, 04e50959); wall run
+  gravity off (swing-port 63b67d09); crawl camera follows the climb (camera-port 03d3f03e, e215ca89).
+- Web line (user 18:37 item 3), new row: webline's rope update 0xaafef0 oracle 200,000 cases, 0 failed
+  (45bbc2b9); webline-render's tube builder 0x2b1c760 oracle 20,000 ropes, 0 mismatches, MSM2 assets read
+  at runtime (776e48a4). Not yet drawn in either game.
+- Open: user 18:31 first-swing facing and 18:37 (1) forward lean (swing-host: vf15 0x1328ec0 not hosted);
+  crawl reference take at full rate (two takes ran at 31 ms/frame under load; quiet lock in progress).
