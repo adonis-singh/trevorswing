@@ -276,6 +276,7 @@ int Network::find(uint32_t name) const {
 struct SyncTarget {
   Instance::Inst* clip;
   uint64_t serial;       // of the clip instance
+  uint64_t since;        // g_message when it started observing the clip
   float weight = 0;      // +0x30
   bool isNew;            // +0x36: joined after the first synchronize; follows, does not lead
   bool fresh = true;     // +0x38: not synchronized yet
@@ -323,6 +324,7 @@ struct Instance::Inst {
   float time = 0, duration = 0;
   float advance = 0;   // +0x38: seconds moved this update
   float tagStart = 0;  // +0x34: tags are reported from here to `time`
+  uint64_t ended = 0;  // g_message of its last end without looping (0x22e18b0 sends 0xf000a to its observers)
   bool phaseSet = false;
   float phase = 0;
   std::unique_ptr<Synchronizer> sync;  // Blend, AddSubtract, Merge, BlendN with Tag sync
@@ -351,6 +353,9 @@ static float lit(const Value& v, float def) { return v.kind == Value::Literal ? 
 // Clip serials identify synchronizer targets, which can come from a network and its sub-networks.
 static uint64_t g_serial = 0;
 static uint64_t g_update = 0;  // top-level updates
+// Orders a clip's end message against the synchronizer targets observing it: a target created after the message
+// never gets it.
+static uint64_t g_message = 0;
 static bool g_settled = false;  // the last top-level update was settle(): the next one keeps its outputs
 struct Eval {
   Instance& I;
@@ -648,7 +653,7 @@ struct Eval {
             wrapped = true;
             event(in, 0);
           } else {
-            if (in.time < D) event(in, 1);
+            if (in.time < D) event(in, 1), in.ended = ++g_message;
             t = D;
             float a = adv - m;
             in.advance = a > 0 ? a : 0.f;
@@ -820,6 +825,7 @@ struct Eval {
     SyncTarget t;
     t.clip = &clip;
     t.serial = clip.serial;
+    t.since = ++g_message;
     t.weight = w;
     t.isNew = f.isNew;
     t.setStart = f.setStart;
@@ -881,7 +887,10 @@ struct Eval {
     endCollect(s);
   }
 
-  static bool skip(const SyncTarget& t) { return t.clip->clip.kind != Asset::Literal || !t.clip->data; }
+  // +0x35: no clip, or its clip ended while observed (0x22cff90 on message 0xf000a).
+  static bool skip(const SyncTarget& t) {
+    return t.clip->clip.kind != Asset::Literal || !t.clip->data || t.clip->ended > t.since;
+  }
   static const ClipData& clipData(const Instance::Inst& c) { return *c.data; }
 
   // 0x22d0490

@@ -419,11 +419,45 @@ std::vector<In> inputs(const ts::Recording& rec) {
   return out;
 }
 
-// Frames with an onfoothuman insert, where GTA settles the ped's tree after the task (Instance::settle).
-std::set<uint64_t> insertFrames(const std::vector<In>& in) {
+// Frames where GTA updates the ped's tree a second time after the tasks, with dt 0 (Instance::settle): a tag
+// synchronizer (sync_pf 0x22d1e10) steps at dt 0 after the frame's first input, one that stepped earlier in the frame
+// or, in a frame that inserts a network, a new one. Aiming does it every frame from the aiming networks' insert on
+// (sync_strafe_armed 4904-5324, gate_strafe_armed 5052-5472), a jump landing in its insert frame (gate_jump 610,
+// 819); the other inserts have none (sync_strafe_armed 4786 and 5325, gate_jump 84 and 469).
+std::set<uint64_t> settleFrames(const ts::Recording& rec, const std::vector<In>& in) {
+  std::map<uint64_t, size_t> firstInput;
+  std::set<uint64_t> inserts;
+  for (auto& x : in) {
+    firstInput.try_emplace(x.frame, x.index);
+    if (x.kind == 10) inserts.insert(x.frame);
+  }
+  const ts::HookDef* hook = rec.hook_by_name("sync_pf");
+  if (!hook) {
+    std::fprintf(stderr, "%s: no sync_pf hook (mvsync.spec)\n", rec.path.c_str());
+    std::abort();
+  }
+  uint16_t sync = 0, n0 = 0, n1 = 0;
+  for (auto& d : hook->dumps) {
+    if (d.label == "sync") sync = d.id;
+    if (d.label == "n0" && d.phase == 0) n0 = d.id;
+    if (d.label == "n1" && d.phase == 0) n1 = d.id;
+  }
   std::set<uint64_t> out;
-  for (auto& x : in)
-    if (x.kind == 10) out.insert(x.frame);
+  std::set<std::pair<uint64_t, uint64_t>> stepped;  // (frame, synchronizer)
+  for (auto& c : rec.calls("sync_pf")) {
+    uint64_t s = 0;
+    float d0 = -1, d1 = 0;  // the first two targets' clip deltas (+0x38); a synchronizer has at least one
+    for (auto& x : c.pre->dumps) {
+      if (x.id == sync) s = x.addr;
+      if (x.id == n0 && x.ok) d0 = ts::at<float>(x.data, 0x38);
+      if (x.id == n1 && x.ok) d1 = ts::at<float>(x.data, 0x38);
+    }
+    auto fi = firstInput.find(c.frame);
+    const bool again = !stepped.insert({c.frame, s}).second;
+    if (fi != firstInput.end() && size_t(c.pre - rec.records.data()) > fi->second && d0 == 0 && d1 == 0 &&
+        (again || inserts.count(c.frame)))
+      out.insert(c.frame);
+  }
   return out;
 }
 
@@ -538,7 +572,7 @@ int main(int argc, char** argv) {
     for (int i = 6; i < argc; i++) shown.push_back(std::stoul(argv[i], nullptr, 16));
     Player p(nets, clips);
     auto in = inputs(rec);
-    const auto inserts = insertFrames(in);
+    const auto settles = settleFrames(rec, in);
     std::vector<uint32_t> prev;
     std::map<uint32_t, bool> flags;
     size_t i = 0;
@@ -571,7 +605,7 @@ int main(int argc, char** argv) {
         if (x.pm && x.kind != 10) line += " pm";
         line += buf;
       }
-      if (inserts.count(f)) p.ped.settle();
+      if (settles.count(f)) p.ped.settle();
       p.ped.update(frameDt(rec, f));
       auto states = p.ped.activeStates();
       if (f < a || f > b) continue;
@@ -588,10 +622,10 @@ int main(int argc, char** argv) {
   }
 
   gtatest::Coverage cov;
-  int rc = gtatest::run("mv_network", "mv_getflag", argc, argv, [&](const ts::Recording& rec, ts::Checker& chk) {
+  int rc = gtatest::run("mv_network", "sync_pf", argc, argv, [&](const ts::Recording& rec, ts::Checker& chk) {
     Player p(nets, clips);
     auto in = inputs(rec);
-    const auto inserts = insertFrames(in);
+    const auto settles = settleFrames(rec, in);
     uint64_t updated = ~0ull;
     std::map<std::pair<uint32_t, float>, int> tally;  // mismatches by (id, GTA's value)
     for (size_t i = 0; i < in.size();) {
@@ -617,7 +651,7 @@ int main(int argc, char** argv) {
           }
         }
       }
-      if (inserts.count(f)) p.ped.settle();
+      if (settles.count(f)) p.ped.settle();
       p.ped.update(frameDt(rec, f));
       updated = f;
     }
