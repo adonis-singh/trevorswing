@@ -162,6 +162,10 @@ public:
     virtual bool wallRun(uint32_t flags) = 0;
     // HTM +0x658 0x112bed0(&vel), the wall crawl air entry; true when HeroStateWallCrawlEnter was entered.
     virtual bool wallCrawl(const Vec3& vel) = 0;
+    // HTM +0x668 TransitionWallGrasp 0x112c300(a, 0, -0.9, 0): the state it requested (HeroStateWallGrasp entered,
+    // HeroStateWallRunMove, or a ledge grab's state).
+    enum class GraspResult { None, Grasp, WallRun, LedgeGrab };
+    virtual GraspResult wallGrasp(float a) = 0;
     // HTM +0x308 TransitionFreeRun 0x1112f90(0, &fwd, 0.785398, 1, apex); true when HeroStateSprintMount was
     // requested.
     virtual bool freeRun(const Vec3& fwd, bool apex) = 0;

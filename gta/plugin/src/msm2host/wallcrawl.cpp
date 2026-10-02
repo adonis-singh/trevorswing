@@ -16,6 +16,7 @@
 #include "msm2/wallcrawl_surfaceprobe.h"
 #include "msm2/wallcrawl_exit.h"
 #include "msm2/wallcrawl_fromwallrun.h"
+#include "msm2/wallcrawl_grasp.h"
 #include "msm2/wallcrawl_surface.h"
 #include "msm2/wallcrawl_tofall.h"
 #include "msm2/wallcrawl_tojump.h"
@@ -39,6 +40,7 @@ constexpr uint32_t kBaseLocal = 0xb259fe0, kEnterLocal = 0xb25a4e0, kIdleLocal =
 constexpr uint32_t kCrawlBase = 0xb259ed0, kEnter = 0xb25a3d0, kIdle = 0xb25aa00, kMove = 0xb25ac30,
                    kToFall = 0xb25bea0, kToJump = 0xb25c0a0, kToStand = 0xb25c2a0, kToWallRun = 0xb25cda0,
                    kFromWallRun = 0xb25c8a0, kCorner = 0xb25a1d0;
+constexpr uint32_t kGraspLocal = 0xb24bf40, kGrasp = 0xb24be40;  // HeroStateWallGraspLocal, HeroStateWallGrasp
 // Next state of an exit the host takes over (air, ground): no crawl class is-a it.
 constexpr uint32_t kOutside = 1;
 constexpr uint32_t kClipVar = 0xddb2b88c;
@@ -61,6 +63,8 @@ void tmSet(msm2::state::TransitionManager& tm, uint32_t off, const T& v) {
 Vec3 row(const Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
 
 const Mat4 kI4 = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+// WallGrasp's entity rows (0x13402c0, 0x13418b0) of a wall without an entity transform.
+const wc::EntityRows kRowsI = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 
 // IsA over the crawl classes the host runs: Idle, Move, WallRunToWallCrawl and Corner derive from the crawl bases,
 // the rest from nothing here.
@@ -98,8 +102,9 @@ std::unique_ptr<WallCrawlTuning> loadWallCrawlTuning(const std::string& path) {
     for (size_t n; (n = fread(chunk, 1, sizeof chunk, f)) > 0;) b.insert(b.end(), chunk, chunk + n);
     fclose(f);
     auto t = std::make_unique<WallCrawlTuning>();
-    constexpr size_t kSize = 8 + sizeof t->air + sizeof t->crawl + sizeof t->speed + 4 + 4 + 4 + 4 + sizeof t->speedEnum;
-    if (b.size() != kSize || std::memcmp(b.data(), "TSWC0003", 8) != 0)
+    constexpr size_t kSize =
+        8 + sizeof t->air + sizeof t->crawl + sizeof t->speed + 4 + 4 + 4 + 4 + sizeof t->speedEnum + sizeof t->grasp;
+    if (b.size() != kSize || std::memcmp(b.data(), "TSWC0004", 8) != 0)
         throw std::runtime_error("bad wall crawl tuning file " + path + " (gta/plugin/tools/wallcrawl_tuning.py)");
     size_t o = 8;
     auto take = [&](void* dst, size_t n) {
@@ -115,6 +120,7 @@ std::unique_ptr<WallCrawlTuning> loadWallCrawlTuning(const std::string& path) {
     take(&t->speedCount, 4);
     take(&t->speedBefore, 4);
     take(t->speedEnum, sizeof t->speedEnum);
+    take(&t->grasp, sizeof t->grasp);
     return t;
 }
 
@@ -159,6 +165,12 @@ struct Core {
     wc::BaseLocal fromD{};
     wc::CornerShared cornerS{};
     wc::CornerLocal cornerD{};
+    wc::GraspShared graspS{};
+    wc::GraspLocal graspD{};
+    // WallGrasp's contact tests: handle -> found something, issued by one batch and read by the next.
+    std::unordered_map<uint32_t, bool> graspTests;
+    uint32_t graspTestNext = 0;
+    std::vector<RayHit> overlapHits;
     HostWallCorner corner;
     // The crawl body's and surface probes' view of the hunter: its records in the frame of the crawl states.
     struct Corners final : CrawlCorners {
@@ -181,6 +193,7 @@ struct Core {
         wc::ToWallRunRequest toWallRun{};
         wc::FromWallRunData fromWallRun{};
         wc::CornerData corner{};
+        wc::GraspRequest grasp{};
         uint32_t entity = 0;
     } pend;
 
@@ -296,6 +309,23 @@ struct Core {
                 tmGet<Vec3>(m, 0x6f0),
                 m.facing,
                 tmGet<Vec3>(m, 0x710)};
+    }
+    // What the crawl entry 0x1122ad0 reads from the HTM.
+    wc::CrawlEntryInput entryInput() {
+        const auto& m = tm();
+        return {uint32_t(m.f7c0),
+                tmGet<uint32_t>(m, 0x7c8),
+                m.f7d4,
+                m.f7ff,
+                m.f802,
+                m.facing,
+                tmGet<Vec3>(m, 0x710),
+                tmGet<Vec3>(m, 0x76c),
+                tmGet<float>(m, 0xa8c),
+                tmGet<float>(m, 0xaf0),
+                reinterpret_cast<const wc::VelSample*>(reinterpret_cast<const uint8_t*>(&m) + 0xb0),
+                tmGet<int32_t>(m, 0x650),
+                f->input->now()};
     }
     wc::MoveEnv env() {
         const auto& m = tm();
@@ -503,7 +533,8 @@ struct EntryW final : wc::CrawlEntryCalls {
     Vec3 Mover88() override { return row(m.hm.actor, 1); }  // STAND-IN: mover vf+0x88 as the hero's up
     bool NoCrawlVolume(const Vec3&, const Vec3&) override { return false; }
     bool HasState() override { return true; }
-    bool StateIsA(uint32_t) override { return false; }  // the host's air states are none of the special ones
+    // The host's air states are none of the special ones; WallGrasp's shared state is HeroStateWallGrasp.
+    bool StateIsA(uint32_t cls) override { return m.st == State::Grasp && cls == kGrasp; }
     bool Tm538() override { unreachable("the wall tunnel entry"); }
     bool Tm530() override { unreachable("the wall tunnel entry"); }
     bool HasPerchObj() override { unreachable("the perch entry"); }
@@ -1323,6 +1354,82 @@ struct CornerW final : wc::CornerWorld {
 
 using namespace wcdetail;
 
+// TransitionWallGrasp 0x112c300 from the air checks.
+struct GraspTransW final : wc::GraspTransitionCalls {
+    Core& m;
+    explicit GraspTransW(Core& c) : m(c) {}
+    void TrackerArm() override {}
+    bool WallRun(const Vec3& dir) override { return m.hostExit(m.h->wallRun(0x101, &dir)); }
+    bool LedgeGrab() override { return m.hostExit(m.h->ledgeGrab(6)); }
+    bool Fall() override { unreachable("a grasp contact without flag bit 7 (GTA map hits report 0x6bf)"); }
+    bool NoWallStick(uint32_t) override { return false; }  // no ModifyWallStick components in Los Santos
+    Vec3 EntityPoint(uint32_t, const Vec3& p) override { return p; }
+    Vec3 EntityDir(uint32_t, const Vec3& d) override { return d; }
+    bool Request(const wc::GraspRequest& q) override {
+        m.pend.grasp = q;
+        return m.request(State::Grasp, q.entity);
+    }
+};
+
+// HeroStateWallGrasp's batch and HeroStateWallGraspLocal's CheckTransitions with HTM vf161 0x1122a00.
+struct GraspW final : wc::GraspHunterCalls, wc::GraspBatchCalls, wc::GraspCheckCalls {
+    Core& m;
+    EntryW& entry;
+    GraspW(Core& c, EntryW& e) : m(c), entry(e) {}
+    // ---- HTM vf161
+    bool HunterSurface(Vec3* point, Vec3* normal, uint32_t* entity) override {
+        return entry.HunterSurface(point, normal, entity);
+    }
+    bool Enter(const Vec3& point, const Vec3& normal, uint32_t e, const Vec3& up, uint32_t u5c, float f58) override {
+        return wc::TransitionEnter(m.entryInput(), point, normal, e, up, u5c, f58, entry);
+    }
+    // ---- batch
+    bool TestHit(uint32_t handle) override {
+        if (!handle) return false;
+        auto it = m.graspTests.find(handle);
+        if (it == m.graspTests.end()) unreachable("a contact test read twice");
+        const bool hit = it->second;
+        m.graspTests.erase(it);
+        return hit;
+    }
+    uint32_t IssueTest(const Vec3& at) override {
+        m.world.overlap(at, 0.4f, m.overlapHits);
+        const uint32_t h = ++m.graspTestNext;
+        m.graspTests[h] = !m.overlapHits.empty();
+        return h;
+    }
+    void GraphRequest(uint32_t id) override { m.graph.Request(id, -1.0f); }
+    bool ClipNearEnd() override { return m.graph.NearEnd(0.05f, 0); }
+    void Move(const Vec3& disp, const Vec3& facing, float) override {
+        msm2::mover::Move(m.mv(), disp, facing, false, false, m.hm);  // 0x119e880 passes turn 0, snap 0
+    }
+    float FeetReach() override { return 0.0f; }  // no HeroMoverManager feet
+    void Feet(const Vec3&) override {}
+    void Push(const Vec3&) override {}
+    // ---- CheckTransitions
+    const wc::GraspConfig& Config() override { return m.t->grasp; }
+    wc::EntityRows Entity() override { return kRowsI; }
+    float TimeInState() override { return m.timeInState(); }
+    bool Hands() override { return m.graspS.hands != 0; }
+    float Stick(Vec3* dir) override {  // 0x1136cb0: TM +0x7d4, 0x1136c70: TM +0x760
+        *dir = tmGet<Vec3>(m.tm(), 0x760);
+        return m.tm().f7d4;
+    }
+    bool LedgeGrab() override { return m.hostExit(m.h->ledgeGrab(0)); }
+    bool WallRun() override { return m.hostExit(m.h->wallRun(0x80, nullptr)); }
+    bool Tm1c0() override { return false; }
+    bool Tm1f8() override { return false; }
+    bool Tm170(float) override { return false; }
+    bool Tm260() override { return false; }
+    bool CrawlEnter() override { return wc::HunterCrawlEnter(0xad8ebbfe, 0.24f, *this); }
+    bool Tm2c8(const Vec3&) override { return false; }
+    bool Tm158(const Vec3&, float) override { return false; }
+    bool HasButtons() override { return true; }
+    bool Pressed(uint32_t hash) override { return m.pressed(hash, 0.2f); }
+    void Consume(uint32_t hash) override { m.consume(hash); }
+    bool Fall(const Vec3& vel, const msm2::state::FallRequest& r) override { return m.hostExit(m.h->fall(vel, &r)); }
+};
+
 struct HostWallCrawl::Impl : Core {
     TransW trans{*this};
     EntryW entry{*this};
@@ -1336,6 +1443,8 @@ struct HostWallCrawl::Impl : Core {
     ToWallRunW towW{*this};
     FromWallRunW fromW{*this, trans, moveW, sharedW};
     CornerW cornerW{*this, trans, moveW, sharedW};
+    GraspTransW graspTrans{*this};
+    GraspW graspW{*this, entry};
     using Core::Core;
 
     void begin(const WallCrawlFrame& fr, WallCrawlHost& host) {
@@ -1359,6 +1468,7 @@ struct HostWallCrawl::Impl : Core {
             case State::ToWallRun: return wc::ToWallRunLocalCheckTransitions(towD, towW);
             case State::FromWallRun: return wc::FromWallRunLocalCheckTransitions(fromS, fromW);
             case State::Corner: return wc::CornerLocalCheckTransitions(cornerS, cornerW);
+            case State::Grasp: return wc::GraspCheckTransitions(graspD, graspW);
             case State::None: break;
         }
         unreachable("a check without a crawl state");
@@ -1375,8 +1485,12 @@ struct HostWallCrawl::Impl : Core {
             case State::ToWallRun: nextLocal = kToWallRunLocal, nextShared = kToWallRun; break;
             case State::Corner: nextLocal = kCornerLocal, nextShared = kCorner; break;
             case State::None: nextLocal = nextShared = kOutside; break;
-            case State::Enter: unreachable("a crawl entry from the crawl");
+            case State::Enter:
+                if (st != State::Grasp) unreachable("a crawl entry from the crawl");
+                nextLocal = kEnterLocal, nextShared = kEnter;
+                break;
             case State::FromWallRun: unreachable("a wall run entry from the crawl");
+            case State::Grasp: unreachable("a wall grasp from the crawl");
         }
         const wc::ExitArgs x{nextLocal, 0};
         const wc::SharedExit sx{true, 0, 0};
@@ -1416,6 +1530,13 @@ struct HostWallCrawl::Impl : Core {
             case State::Corner:
                 wc::CornerLocalOnExit(cornerD, cornerW);
                 wc::CornerOnExit(cornerS, cornerW);
+                break;
+            case State::Grasp:
+                // HeroStateWallGraspLocal OnExit 0x1341740: the wall hunter's wanted direction cleared (0xf5dfe0).
+                hunter.setWanted({0, 0, 0});
+                // HeroStateWallGrasp OnExit 0x1340030: HeroMacroState 0x20000 off, mover +0x77c 0xa0 off (0x119e210).
+                macro &= ~0x20000u;
+                mv().flags2 &= ~0xa0u;
                 break;
             case State::None: unreachable("an exit without a crawl state");
         }
@@ -1496,6 +1617,32 @@ struct HostWallCrawl::Impl : Core {
                 wc::SharedActivate(cornerS.base, sharedW);
                 wc::CornerOnEnter(cornerS, pend.corner, cornerW);
                 break;
+            case State::Grasp: {
+                const wc::GraspRequest& q = pend.grasp;
+                // HeroStateWallGraspLocal OnEnter 0x1340f70: the request's normal, flags and bytes, the wall hunter's
+                // wanted direction 0xf640c0(-normal), TM +0x9c = max(0.2, .data 0x99e7ab4 = 0.4) (0x113a470).
+                graspD = {q.normal, q.flags, q.b45, q.b46};
+                hunter.setWanted(-q.normal);
+                tmSet<float>(tm(), 0x9c, 0.4f);
+                // HeroStateWallGrasp OnEnter 0x133fb70: the request, HeroMacroState 0x20000, clip 0x2eb2f752 with
+                // the clip variable 0.5, mover +0x77c 0xa0 (0x119e1c0) and facing rates, the actor's forward and the
+                // approach speed.
+                graspS = {};
+                graspS.entity = kRowsI;
+                graspS.localPoint = graspS.point = q.point;
+                graspS.localNormal = graspS.normal = q.normal;
+                graspS.useNormal = q.b44;
+                graspS.keepClip = q.b45;
+                macro |= 0x20000;
+                graph.Request(0x2eb2f752, -1.0f);
+                graph.SetVar(kClipVar, 0.5f);
+                mv().flags2 |= 0xa0;
+                mv().facingRates = {-8.0f, -15.0f, 12.566371f};
+                graspS.fwd = graspS.localFwd = row(hm.actor, 2);
+                graspS.speed = wc::GraspSpeed(moverVelocity(false));
+                graspTests.clear();
+                break;
+            }
             case State::None: unreachable("entering no state");
         }
     }
@@ -1573,6 +1720,10 @@ struct HostWallCrawl::Impl : Core {
                 wc::PhaseB(cornerD.b, f->dt, hm.actor, moveW);
                 wc::CornerFrameB(cornerS, cornerW);
                 break;
+            case State::Grasp:  // batch 0x1340c30 from 0x13400d0 (dt times the processor's time scale, 1)
+                wc::GraspBatch(graspS, hm.actor, f->dt, graspW);
+                moverPhase();
+                break;
             case State::None: unreachable("a frame without a crawl state");
         }
         corner.end(pw);
@@ -1583,24 +1734,30 @@ struct HostWallCrawl::Impl : Core {
         if (st != State::None) unreachable("the air entry while crawling");
         hm.actor = fr.hero;
         begin(fr, host);
-        const auto& m = tm();
-        const wc::CrawlEntryInput in{uint32_t(m.f7c0),
-                                     tmGet<uint32_t>(m, 0x7c8),
-                                     m.f7d4,
-                                     m.f7ff,
-                                     m.f802,
-                                     m.facing,
-                                     tmGet<Vec3>(m, 0x710),
-                                     tmGet<Vec3>(m, 0x76c),
-                                     tmGet<float>(m, 0xa8c),
-                                     tmGet<float>(m, 0xaf0),
-                                     reinterpret_cast<const wc::VelSample*>(reinterpret_cast<const uint8_t*>(&m) + 0xb0),
-                                     tmGet<int32_t>(m, 0x650),
-                                     fr.input->now()};
-        if (!wc::AirEntry(in, fr.moverVel, entry)) return false;
+        if (!wc::AirEntry(entryInput(), fr.moverVel, entry)) return false;
         if (pend.to != State::Enter) unreachable("an air entry without the enter request");
         enter();
         batches();
+        return true;
+    }
+
+    bool airGrasp(const WallCrawlFrame& fr, WallCrawlHost& host, float a) {
+        if (st != State::None) unreachable("the wall grasp while crawling");
+        hm.actor = fr.hero;
+        begin(fr, host);
+        const auto& m = tm();
+        const msm2::mover::MoverStandard& v = mv();
+        // The hero mover's body contact of the last job. STAND-IN: vehicles are not grasped.
+        const wc::GraspContact k{v.f1a8 != 0 && v.contactEntity == 0, v.contactEntity, v.contact160, v.contact16c,
+                                 v.contactFlags, v.move, v.moveTime};
+        // [cache+0x1c0] is null on every recorded frame (perch-issue-1).
+        const wc::GraspInput in{uint32_t(m.f7c0), m.f7d4, tmGet<Vec3>(m, 0x760), m.f802, tmGet<float>(m, 0x714),
+                                false, k};
+        if (!wc::TransitionWallGrasp(in, a, false, -0.9f, 0, graspTrans)) return false;
+        if (pend.to == State::Grasp) {
+            enter();
+            batches();
+        }
         return true;
     }
 
@@ -1679,6 +1836,7 @@ bool HostWallCrawl::wallBasis(const WallCrawlFrame& f, WallCrawlHost& h, msm2::w
     return true;
 }
 bool HostWallCrawl::airEntry(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->airEntry(f, h); }
+bool HostWallCrawl::airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a) { return m_->airGrasp(f, h, a); }
 bool HostWallCrawl::requestFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& point, const Vec3& normal,
                                        uint32_t entity, const Vec3& dir) {
     return m_->requestFromWallRun(f, h, point, normal, entity, dir);

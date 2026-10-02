@@ -758,6 +758,18 @@ without hands, with velocity n x (hands ? 3 : -0.1), y - 0.01, anim hands ? 0xdc
 
 The oracle runs all five functions in the exe with their callees patched to recorders (1M random cases, 0 mismatches).
 
+Host: HostWallCrawl State::Grasp. The air drivers' Vf33 calls AirHooks::wallGrasp -> HostWallCrawl::airGrasp on the
+hero mover's body contact (GTA map hits report flags 0x6bf, so bit 7 is set and the fall branch is not reached;
+vehicles are not grasped). The grasp's TransitionWallRun and TransitionLedgeGrab go to the host's wall run and ledge
+grab. The two OnEnters and OnExits are host code: the request fields, identity entity rows, the wall hunter's
+wantedOverride (-n, cleared on exit), TM +0x9c 0.4, HeroMacroState 0x20000, clip 0x2eb2f752 with the clip variable
+0.5, mover +0x77c 0xa0, facing rates (-8, -15, 4pi), forward and approach speed. HeroState_Move 0x119e880 passes turn 0
+and snap 0 to MoverStandard_Move. The contact tests are World::overlap spheres, read by the next batch. CrawlEnter
+runs TransitionEnter with StateIsA(0xb24be40) true (type 5), then Enter, Move. The attacks, perch and wall jumps
+decline. WallGraspConfig comes from the TSWC0004 snapshot (dev/ground_jump's HeroTraversalConfig dump: 1.0, 0.2, 0.2,
+0.5). Box world (wallcrawl_host): a 12 m/s flight 20 degrees off square is held 0.4 m off the face, turned square,
+for 20 frames, then Enter, Move and the climb to the roof.
+
 ## Not ported yet
 
 The other states (Perch, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).

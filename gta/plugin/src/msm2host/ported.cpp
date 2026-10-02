@@ -1041,14 +1041,20 @@ private:
             return;
         }
         if (r == AirDriver::Result::LedgeGrab) {
-            switch (grabExit_) {
-                case GrabExit::ScaledLedge: scaledLedgeEnter(ledgeGrab_->request(), ledgeGrab_->jump()); return;
-                case GrabExit::Mount: sprintMountEnter(); return;
-                case GrabExit::WallRun: wallRunEnter(true); return;
-            }
-            throw std::logic_error("ledge grab exit");
+            ledgeGrabEnter();
+            return;
         }
         airMotion();
+    }
+
+    // The state the last TransitionLedgeGrab requested.
+    void ledgeGrabEnter() {
+        switch (grabExit_) {
+            case GrabExit::ScaledLedge: scaledLedgeEnter(ledgeGrab_->request(), ledgeGrab_->jump()); return;
+            case GrabExit::Mount: sprintMountEnter(); return;
+            case GrabExit::WallRun: wallRunEnter(true); return;
+        }
+        throw std::logic_error("ledge grab exit");
     }
 
     void airMotion() {
@@ -1080,6 +1086,20 @@ private:
         WallCrawlFrame f = crawlFrameIn();
         f.moverVel = vel;
         return crawl_->airEntry(f, crawlHost_);
+    }
+    // TransitionWallGrasp over HostWallCrawl; its wall run and ledge grab come back through crawlHost_.
+    GraspResult wallGrasp(float a) override {
+        crawlNext_ = CrawlNext::None;
+        if (!crawl_->airGrasp(crawlFrameIn(), crawlHost_, a)) return GraspResult::None;
+        const CrawlNext next = crawlNext_;
+        crawlNext_ = CrawlNext::None;
+        switch (next) {
+            case CrawlNext::None: return GraspResult::Grasp;
+            case CrawlNext::WallRunStart: return GraspResult::WallRun;
+            case CrawlNext::LedgeGrab: return GraspResult::LedgeGrab;
+            default: break;
+        }
+        throw std::logic_error("wall grasp exit");
     }
     bool freeRun(const Vec3& fwd, bool apex) override {
         return mount_.transitionFreeRun(false, &fwd, 0.785398f, true, apex);
@@ -2116,6 +2136,12 @@ private:
             case CrawlNext::PointLaunch:
                 launchEnter();
                 return;
+            case CrawlNext::WallRunStart:
+                wallRunEnter(false);
+                return;
+            case CrawlNext::LedgeGrab:
+                ledgeGrabEnter();
+                return;
             case CrawlNext::WallRun: {
                 move_ = Move::WallRun;
                 zip_.stateChanged(ZipState::WallRun);
@@ -2909,6 +2935,7 @@ private:
             case HostWallCrawl::State::ToWallRun: return ZipState::WallCrawlToWallRun;
             case HostWallCrawl::State::FromWallRun: return ZipState::WallRunToWallCrawl;
             case HostWallCrawl::State::Corner: return ZipState::WallCrawlCorner;
+            case HostWallCrawl::State::Grasp: return ZipState::WallGrasp;
             case HostWallCrawl::State::None: break;
         }
         throw std::logic_error("wall crawl state");
@@ -2984,6 +3011,16 @@ private:
             o->wallRun_->probeWall(normal, disp, timed);
         }
         const msm2::WallRunConfig& wallRunConfig() override { return o->wallRun_->tuning().run; }
+        bool wallRun(uint32_t flags, const Vec3* dir) override {
+            if (!o->wallRun_->request(flags, dir, 0, 0.0f, o->wallRunFrameIn(), o->wallRunHost_)) return false;
+            o->crawlNext_ = CrawlNext::WallRunStart;
+            return true;
+        }
+        bool ledgeGrab(uint32_t flags) override {
+            if (!o->ledgeGrab(flags)) return false;
+            o->crawlNext_ = CrawlNext::LedgeGrab;
+            return true;
+        }
         void trackerWallInfo(const Vec3& normal, const Vec3& dir) override {
             o->wallRunHost_.trackerWallInfo(normal, dir, nullptr);
         }
@@ -3172,7 +3209,7 @@ private:
         ci.ownerX = d().actor_xf.r[3].x;
         ci.ownerZ = d().actor_xf.r[3].z;
         ci.attach = msm2::Swing_WorldAttachB(d());
-        ci.wallPlant = false;  // wall plant rays only feed WallGrasp, which the host does not run
+        ci.wallPlant = false;  // wall plant rays only feed the swing's WallGrasp, which the host does not run
         ci.moverVel = moverVel(false);
         ci.timeInState = timeInState();
         return ci;
@@ -3992,7 +4029,8 @@ private:
     std::unique_ptr<HostWallCrawl> crawl_;  // built at the first mode entry, after wallRun_ (it shares its hunter)
     CrawlHostImpl crawlHost_;
     HostWallCrawl::State crawlState_ = HostWallCrawl::State::None;  // the crawl state the zip manager last saw
-    enum class CrawlNext { None, Jump, Fall, SwingJump, Ground, PointLaunch, WallRun };  // the exit the crawl took
+    // The exit the crawl took; WallRun is the re-entry from ToWallRun, WallRunStart WallGrasp's TransitionWallRun.
+    enum class CrawlNext { None, Jump, Fall, SwingJump, Ground, PointLaunch, WallRun, WallRunStart, LedgeGrab };
     CrawlNext crawlNext_ = CrawlNext::None;
     st::FallData crawlJump_{};  // the crawl jump's HeroStateJump request
     st::FallRequest crawlFall_{};
@@ -4068,7 +4106,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct4", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
-                                    dir + "wallrun.tswr7", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
+                                    dir + "wallrun.tswr7", dir + "wallcrawl.twc4", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
                                     dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm3", dir + "charge.tscj", anim);
 }

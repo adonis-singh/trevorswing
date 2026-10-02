@@ -17,6 +17,7 @@
 #include "msm2/state_jump_exit.h"
 #include "msm2/tm_update.h"
 #include "msm2/tracker_timers.h"
+#include "msm2/wallcrawl_grasp.h"
 #include "msm2/zip_target.h"
 #include "perks.h"
 #include "ported.h"
@@ -156,7 +157,19 @@ public:
         trickRequested = true;
         return true;
     }
-    bool Vf33() override { return false; }
+    // HeroStateJumpLocal vf33 0x12ea880 (the fall drivers' too).
+    bool Vf33() override {
+        float a;
+        if (!msm2::wallcrawl::JumpGraspArg(d_.type, reinterpret_cast<const uint8_t*>(&d_)[0x36a] != 0, TimeInState(), &a))
+            return false;
+        switch (h_.wallGrasp(a)) {
+            case AirHooks::GraspResult::None: return false;
+            case AirHooks::GraspResult::Grasp: result = AirDriver::Result::WallCrawl; return true;
+            case AirHooks::GraspResult::WallRun: result = AirDriver::Result::WallRun; return true;
+            case AirHooks::GraspResult::LedgeGrab: result = AirDriver::Result::LedgeGrab; return true;
+        }
+        throw std::logic_error("wall grasp result");
+    }
     // HeroStateJumpLocal vf34 0x12ea910.
     bool Vf34() override {
         if (d_.swingHeld || reinterpret_cast<const uint8_t*>(&d_)[0x374]) return false;

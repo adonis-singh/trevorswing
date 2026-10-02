@@ -13,7 +13,9 @@
 // through TransitionWallCrawl; the crawl must run WallRunToWallCrawl onto the face, hand over to Move and climb to
 // the roof through Corner. A sixth climbs 3 m below a camera pitched up the face, then holds the stick sideways; the
 // crawl must turn toward it within 1 s, crawl level to the face's side edge and turn round it through Corner onto the
-// side face.
+// side face. A seventh flies into the face 20 degrees off square at 12 m/s; TransitionWallGrasp must take the hero
+// mover's body contact (HeroStateWallGrasp), hold the hero 0.4 m off the face turned square to it, and after 0.65 s
+// with the stick toward the face enter the crawl (HTM vf161) and climb.
 // Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir> <hero_mover.tmv>   (WC_DEBUG=1 prints the crawl state per frame)
 #include <cmath>
 #include <cstdio>
@@ -211,6 +213,8 @@ struct Host final : WallCrawlHost {
     return true;
   }
   bool webZip(uint32_t) override { return false; }
+  bool wallRun(uint32_t, const Vec3*) override { return false; }
+  bool ledgeGrab(uint32_t) override { return false; }
   // The face's wall point level with the hero, normal -z, running up.
   bool wallRunFromCrawl(const Vec3&, msm2::wallcorner::Hunter&, msm2::wallcrawl::ToWallRunRequest* q) override {
     if (!grantWallRun) return false;
@@ -247,7 +251,7 @@ Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
 }
 
 const char* name(HostWallCrawl::State s) {
-  static const char* n[] = {"None", "Enter", "Idle", "Move", "ToJump", "ToFall", "ToStand", "ToWallRun", "FromWallRun", "Corner"};
+  static const char* n[] = {"None", "Enter", "Idle", "Move", "ToJump", "ToFall", "ToStand", "ToWallRun", "FromWallRun", "Corner", "Grasp"};
   return n[int(s)];
 }
 
@@ -266,23 +270,29 @@ struct Run {
         bendY = 0.0f;
   Mat4 exitPose{};
   HostWallCrawl::State exitState = HostWallCrawl::State::None;
+  int graspFrames = 0;
+  HostWallCrawl::State graspNext = HostWallCrawl::State::None;
+  Mat4 graspPose{};  // hero in the last Grasp frame
 };
 
 // One jump at the face; pressJumpAfter > 0 taps A, downAfter > 0 pulls the stick down and wallRunAfter > 0 lets the
 // host's wall run side take Move's TransitionWallRun that many frames after Move starts. fromWallRun starts in the
 // host's wall run up the face instead of the jump: its TransitionWallCrawl hands over in the first frame. inputNow is
-// the input clock, which keeps running across runs (the button cache keeps its times).
+// the input clock, which keeps running across runs (the button cache keeps its times). grasp flies into the face for
+// the wall grasp instead of jumping at it.
 Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& heroMover, HostWallHunter& hunter,
         WallProbeWorld& pw, HostTmInput& input, double& inputNow, SwingAnim& anim, Host& h, int pressJumpAfter,
         int downAfter, int wallRunAfter, bool fromWallRun, float startX = 0.0f, int sideAfter = 0,
-        const Mat4& cam = kCamera) {
+        const Mat4& cam = kCamera, bool grasp = false) {
   InputHost ih;
   ih.cam = &cam;
   st::TransitionManager tm{};
   wc.reset();
   hunter.reset();
-  Vec3 pos = fromWallRun ? Vec3{startX, 5.0f, -0.4f} : Vec3{startX, 2.0f, -3.0f};
-  Vec3 vel = fromWallRun ? Vec3{0.0f, 6.0f, 0.0f} : Vec3{0.0f, 6.0f, 5.0f}, fwd = {0, 0, 1};
+  Vec3 pos = fromWallRun ? Vec3{startX, 5.0f, -0.4f} : grasp ? Vec3{startX, 5.0f, -3.0f} : Vec3{startX, 2.0f, -3.0f};
+  Vec3 vel = fromWallRun ? Vec3{0.0f, 6.0f, 0.0f} : grasp ? Vec3{4.104242f, 0.0f, 11.276311f} : Vec3{0.0f, 6.0f, 5.0f};
+  Vec3 fwd = grasp ? Norm(vel) : Vec3{0, 0, 1};
+  bool contact = false;
   Mat4 hero = heroMatrix(pos, fwd);
   *mover.mover = heroMover;
   mover.actor = hero;
@@ -344,7 +354,13 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
       r.entryY = pos.y;
       crawling = true;
     } else if (!wc.active()) {
-      if (r.exitFrame < 0 && wc.airEntry(f, h)) {
+      if (grasp) {
+        if (r.exitFrame < 0 && contact && wc.airGrasp(f, h, -1.0f)) {
+          r.entryFrame = i;
+          r.entryY = pos.y;
+          crawling = true;
+        }
+      } else if (r.exitFrame < 0 && wc.airEntry(f, h)) {
         r.entryFrame = i;
         r.entryY = pos.y;
         crawling = true;
@@ -376,6 +392,12 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
       r.standFrames += e.roomToStand;
     }
     if (crawling) {
+      if (wc.state() == HostWallCrawl::State::Grasp) {
+        r.graspFrames++;
+        r.graspPose = wc.pose();
+      } else if (r.graspFrames > 0 && r.graspNext == HostWallCrawl::State::None) {
+        r.graspNext = wc.state();
+      }
       if (wc.state() == HostWallCrawl::State::FromWallRun) {
         r.fromFrames++;
         r.fromPose = wc.pose();
@@ -419,9 +441,24 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
       break;
     } else {
       vel.y -= 20.0f * dt;
-      pos = pos + vel * dt;
+      const Vec3 step = vel * dt;
+      pos = pos + step;
       // The hero stops 0.55 m off the face: inside the entry's 0.66 m, outside the hunter's 0.3 m shape sweep.
-      if (pos.z > -0.55f) pos.z = -0.55f, vel.z = 0.0f;
+      if (pos.z > -0.55f) {
+        pos.z = -0.55f, vel.z = 0.0f;
+        if (grasp && !contact) {
+          // The body contact the hero mover's sweep reports for the face (MoveProcessorBodyStandard, GTA map flags).
+          msm2::mover::MoverStandard& m = *mover.mover;
+          m.f1a8 = 1;
+          m.contactEntity = 0;
+          m.contact160 = {pos.x, pos.y + 1.0f, 0.0f};
+          m.contact16c = {0, 0, -1};
+          m.contactFlags = kMapHitFlags;
+          m.move = step;
+          m.moveTime = dt;
+          contact = true;
+        }
+      }
       if (pos.y < 0.0f) pos.y = 0.0f, vel.y = 0.0f;
       hero = heroMatrix(pos, fwd);
       // The host's air states move the hero; the mover follows.
@@ -568,5 +605,20 @@ int main(int argc, char** argv) {
   k.eq_u32(std::fabs(cp.r[3].x + 20.0f) < 0.01f && cp.r[3].z > 0.0f && cp.r[3].z < 4.0f && cp.r[1].x < -0.99f, 1,
            "on the side face, up along its normal", 0);
   k.eq_u32(s.falls, 0, "no fall", 0);
+
+  Host gh;
+  const Run gr = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, gh, 0, 0, 0, false, 0.0f, 0, kCamera, true);
+  const Mat4& gp = gr.graspPose;
+  std::printf("grasp: entry frame %d at y %.2f, %d Grasp frames, then %s, last Grasp pos (%.3f %.3f %.3f) fwd (%.2f "
+              "%.2f %.2f), Move from frame %d, top y %.2f, %d frames off the face, exit %s, falls %d, locks %d\n",
+              gr.entryFrame, gr.entryY, gr.graspFrames, name(gr.graspNext), gp.r[3].x, gp.r[3].y, gp.r[3].z, gp.r[2].x,
+              gp.r[2].y, gp.r[2].z, gr.moveFrame, gr.topY, gr.farFrames, name(gr.exitState), gh.falls, gh.locks);
+  k.eq_u32(gr.entryFrame >= 0 && gr.graspFrames > 0, 1, "TransitionWallGrasp takes the body contact", 0);
+  k.eq_u32(gr.graspFrames >= 19 && gr.graspFrames <= 22, 1, "Grasp holds until the 0.65 s stick test", 0);
+  k.eq_u32(std::fabs(gp.r[3].z + 0.4f) < 0.01f, 1, "held 0.4 m off the face", 0);
+  k.eq_u32(gp.r[2].z > 0.995f, 1, "turned square to the face", 0);
+  k.eq_u32(gr.graspNext == HostWallCrawl::State::Enter && gr.moveFrame > gr.entryFrame, 1,
+           "enters the crawl (HTM vf161), then Move", 0);
+  k.eq_u32(gr.topY > gr.entryY + 2.0f && gr.farFrames == 0 && gh.falls == 0, 1, "then climbs the face", 0);
   return k.report();
 }
