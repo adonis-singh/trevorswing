@@ -123,3 +123,30 @@ board 22:14).
   sinf leaves depends on the path (prologue push rbp/rbx, [rbp-8] on the tiny path, the reduction 0x20080 and the
   kernels 0x1c2e0/0x20340 with their own frames). Exact fix: lift Wine's ucrtbase math with lift.py (a second PE) so
   it runs on the emulated stack; the simulator tree's CRT calls have the same property.
+- 04:14 recapture on gta5 with the capture fix (the re-read pre.bin is replayed until a round misses nothing):
+  nm_activate 14,394 pages, nm_prestep 5,181, nm_step 8,581, nm_post 2,906 (again setCharacterHealth). nm_prestep 405
+  words and nm_step 621 words (2 from stack the original never wrote): 0 diffs. nm_post 0 diffs (writes nothing).
+- The activation needed three lift.py fixes (only this tree uses --vtables-global): a .rdata vtable whose first entry
+  is a leaf without .pdata (0x26583a0 starts with 0x10a3b80) was copied instead of being the game's address, so the
+  object's vf 0x50 at 0x1075216 went to a dump-base pointer; now any table whose first qword points into .text is a
+  vtable. 0x2120f40 has two switches whose bases are hoisted into r15 (leas 0x2120fd4, 0x21210e5): the last lea
+  before the jump, with no other write of r15 between, is the base. 'xor ebx, ebx' sits between add and jmp.
+- The activation then runs to its end: 19,700 words, the translation differs from the original in 46 and the original
+  from the game in 11,520. The 46 (20 printed) are high dwords 0x00000001 (translation) vs 0x00006fff (original) of
+  qwords whose low dwords match (e.g. 0x120120f8: 0x00006fff3d63d01e, a float with a stale high half). The 11,520
+  original vs game diffs printed are heap pointers (e.g. 0x13dc9d40 vs 0x13dca280), probably other game threads
+  allocating while the call is held (not checked yet).
+- Correction (05:20): the 46 are not Wine's. This boot's exe is at 0x6ffff6ca0000 and the replay maps it there, so
+  0x6ffff8dd17f2 is game code (rva 0x21317f2) and the 0x00006fff halves are return addresses the original's calls
+  push. lift.py pushed the dump-base constant (0x1_4...). Now a call pushes G(rva), and a call replaced by a statement
+  (--call, import slots) writes G(rva) at rsp-8 as the original's call leaves it: 39 of the 46 match.
+- The other 7 are the w lanes of the articulated link at 0x13e9a0d0: +0x150/+0x160 copied by 0x1ca5850 (0x1ca5ffc,
+  0x1ca6007) from its alloca'd stack array, whose w lanes accumulate other links' w lanes (the two original runs give
+  0xc03f1ae4 / 0xc03f1ad2 there: stack bytes); +0x250..+0x270, +0x3f0, +0x400 computed from those by 0x1cb46f0. The
+  game's post.bin holds 7fffffff / 00006fff in them. They are Call.residue (nm_replay.cpp, tied to instance
+  0x78d12c00). With them left out the activation is 0 diffs over 19,700 words; prestep/step/post 0 as before.
+- tse_nm_replay --poison (held_step.h; the original single-stepped, every write of a residue word replaced by xorshift
+  values): 9 writes replaced each run; other words changed: seed 1 138, seed 2 0, seed 3 146, every one a w lane
+  (address = c mod 16), none an x/y/z lane or scalar. The translation matches all of them in the plain run.
+- Stage 3 (engine-ambient's stage 2 938d4c4c on main): --extern the 88 RAGE functions of rage_externs.txt; the tree
+  is 781 functions, the simulator tree 371, none in common; tse_nm_replay links tse_simulator (which builds nm.cpp).

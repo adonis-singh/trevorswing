@@ -14,7 +14,8 @@
 // the release at its entry to the hold at its return). --missing out: only the original run; the pages it needed
 // outside pre.bin (live addresses) to out. --trace out: only the original run, single-stepped; executed RVAs to out,
 // indirect call targets in the image to out.icalls ("SITE rva TARGET", for engine/tools/traffic/icall_sites.py).
-// --serial out: the Call.serial pairs to out ("count flag", hex rvas).
+// --serial out: the Call.serial pairs to out ("count flag", hex rvas). --poison seed: only the original, single-stepped
+// with every write of a Call.residue word replaced by a random value from seed, against the original.
 // One test per binary: it defines the lift.py runtime hooks (G, liftCode, liftBadTarget, liftUnreached).
 #pragma once
 #include <cerrno>
@@ -67,6 +68,10 @@ inline std::vector<uint8_t> g_dataPristine;  // .data of the mapped dump
 inline std::vector<std::pair<uint64_t, uint64_t>> g_serial;
 inline uint8_t* g_trace = nullptr;
 inline std::set<std::pair<uint64_t, uint64_t>> g_icalls;
+inline std::vector<uint32_t*> g_poisonWords;  // --poison: Call.residue, their last values, the xorshift state
+inline std::vector<uint32_t> g_poisonLast;
+inline uint64_t g_poisonState = 0;
+inline size_t g_poisoned = 0;
 inline uint64_t g_prev = 0;
 inline sigjmp_buf g_callJmp;
 inline uint64_t g_faultRip = 0, g_faultAddr = 0, g_liftSite = 0, g_liftTarget = 0;
@@ -130,6 +135,13 @@ inline bool indirect_call(uint64_t at) {
 }
 
 inline void on_trap(int, siginfo_t*, void* ctx) {
+    for (size_t i = 0; i < g_poisonWords.size(); i++)
+        if (*g_poisonWords[i] != g_poisonLast[i]) {
+            g_poisonState ^= g_poisonState << 13, g_poisonState ^= g_poisonState >> 7, g_poisonState ^= g_poisonState << 17;
+            *g_poisonWords[i] = g_poisonLast[i] = (uint32_t)g_poisonState;
+            g_poisoned++;
+        }
+    if (!g_trace) return;
     uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
     bool in = in_image(rip);
     if (in) g_trace[(rip - g_exe.base) >> 3] |= 1 << ((rip - g_exe.base) & 7);
@@ -371,20 +383,25 @@ struct Call {
     // optional: the hook in <dir>/run (recorded while the game ran the held call) whose returns are the call's
     // QueryPerformanceCounter reads, in order; held::counter() gives them to both runs
     const char* counter = nullptr;
+    // optional: the words (live addresses of 4 bytes) of this capture computed from stack bytes the calls the
+    // translation replaces (the locks, ntdll, ucrt) left, each with its source: not game behaviour, so left out of the
+    // translation's diff; --poison shows that nothing reads them
+    std::vector<std::pair<uint64_t, const char*>> residue = {};
 };
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s <dir> [--missing out] [--trace out] [--serial out]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <dir> [--missing out] [--trace out] [--serial out] [--poison seed]\n", argv[0]);
         return 2;
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string dir = argv[1];
-    const char *missingOut = nullptr, *traceOut = nullptr, *serialOut = nullptr;
+    const char *missingOut = nullptr, *traceOut = nullptr, *serialOut = nullptr, *poison = nullptr;
     for (int i = 2; i + 1 < argc; i += 2) {
         if (!std::strcmp(argv[i], "--missing")) missingOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--trace")) traceOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--serial")) serialOut = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--poison")) poison = argv[i + 1];
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
@@ -458,7 +475,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         g_counterNext = 0;
         int code = sigsetjmp(g_callJmp, 1);
         if (code == 0) {
-            alarm(traceOut ? kTraceCallSeconds : kCallSeconds);
+            alarm(traceOut || poison ? kTraceCallSeconds : kCallSeconds);
             body();
         }
         alarm(0);
@@ -507,6 +524,45 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         std::printf("the original needs %zu pages outside pre.bin\n", g_missing.size());
         return 1;
     }
+    // a residue word as the original left it, into m
+    auto keepResidue = [&](Memory& m, uint64_t live, const char* what) {
+        uint64_t a = (uint64_t)mapped(live);
+        auto im = m.find(a & ~0xfffull);
+        auto io = orig.find(a & ~0xfffull);
+        if (im == m.end() || io == orig.end()) {
+            std::fprintf(stderr, "residue word %#lx (%s) is not in the call's pages\n", (unsigned long)live, what);
+            std::exit(2);
+        }
+        bool differs = std::memcmp(im->second.data() + (a & 0xfff), io->second.data() + (a & 0xfff), 4) != 0;
+        std::memcpy(im->second.data() + (a & 0xfff), io->second.data() + (a & 0xfff), 4);
+        return differs;
+    };
+    if (poison) {
+        g_poisonState = std::strtoull(poison, nullptr, 0) << 1 | 1;
+        code = run(2, [&] {
+            for (auto [live, what] : call.residue) {
+                g_poisonWords.push_back((uint32_t*)mapped(live));
+                g_poisonLast.push_back(*g_poisonWords.back());
+            }
+            asm volatile("pushfq\n orq $0x100, (%%rsp)\n popfq" ::: "cc", "memory");
+            heldEnter(&entry, g_exe.base + call.rva);
+            asm volatile("pushfq\n andq $-0x101, (%%rsp)\n popfq" ::: "cc", "memory");
+        });
+        g_poisonWords.clear();
+        g_poisonLast.clear();
+        Memory poisoned = takeDown(pre);
+        if (code) {
+            std::printf("poisoned original: %s\n", stopReason(code).c_str());
+            return 1;
+        }
+        size_t kept = 0;
+        for (auto [a, what] : call.residue) kept += keepResidue(poisoned, a, what);
+        size_t other = diff("poisoned vs original", poisoned, orig, nullptr, 20);
+        std::printf("%s: poison %s: %zu writes of the %zu residue words replaced, %zu of the words end poisoned; the "
+                    "original differs from the unpoisoned one in %zu other words\n",
+                    call.hook, poison, g_poisoned, call.residue.size(), kept, other);
+        return other ? 1 : 0;
+    }
 
     code = run(1, original);
     const Memory otherStack = takeDown(pre);
@@ -515,7 +571,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         return 1;
     }
     code = run(2, [&] { call.translation(entry); });
-    const Memory lifted = takeDown(pre);
+    Memory lifted = takeDown(pre);
     if (code) {
         std::printf("translation: %s\n", stopReason(code).c_str());
         return 1;
@@ -530,6 +586,8 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     }
     size_t written = diff("written", orig, before, nullptr, 0);
     size_t fromStack = diff("from the stack", orig, otherStack, nullptr, 0);
+    size_t residue = 0;
+    for (auto [a, what] : call.residue) residue += keepResidue(lifted, a, what);
     size_t liftDiff = diff("translation vs original", lifted, orig, nullptr, 20);
     size_t gameDiff = diff("original vs game, written", orig, post, &before, 20, &otherStack);
     size_t elsewhere = 0;
@@ -546,9 +604,9 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
             }
     }
     std::printf("%s: original wrote %zu words, %zu of them from stack memory it had not written; translation differs "
-                "from the original in %zu, the original from the game in %zu of its other writes; the game changed "
-                "%zu words the original did not write\n",
-                call.hook, written, fromStack, liftDiff, gameDiff, elsewhere);
+                "from the original in %zu (and in %zu of the %zu residue words left out), the original from the "
+                "game in %zu of its other writes; the game changed %zu words the original did not write\n",
+                call.hook, written, fromStack, liftDiff, residue, call.residue.size(), gameDiff, elsewhere);
     return liftDiff || gameDiff ? 1 : 0;
 }
 
