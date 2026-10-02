@@ -104,7 +104,9 @@ def street() -> None:
 
 
 def air_zip() -> None:
-    send(f"tp {LX} {LY} {LZ + 29} 200", 60)
+    # heading 210: at 200 the line to the first anchor passes an oak's branches and MSM2's line-blocked rule
+    # releases the swing at 110 frames (swing-host, demo27-20261002-111336)
+    send(f"tp {LX} {LY} {LZ + 29} 210", 60)
     send("gamecam 0 0")
     seqs["air_zip"] = []
     mark("air_zip")
