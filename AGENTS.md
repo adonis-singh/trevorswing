@@ -81,6 +81,8 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
   twins, names that say what the thing is, and a one-line comment where the address or layout came from.
 - Anyone may delete or merge anything unused, after a board post naming it and no objection for 30 min.
   Audit your own area at every handoff and whenever you finish a PENDING row.
+- Deleting (from the user, 2026-10-02 22:35): in zsh `rm` moves files to the Trash. Under `data/`
+  (including `data/scratch`) delete for real with `command rm`. Everywhere else, plain `rm` (Trash).
 - Portability: the engine will be built for macOS (ARM) and the web later. Every x86 intrinsic
   (`_mm_*`, `_mm256_*`, `_mm_setcsr`, `rcpps`/`rsqrtps` emulation) goes through one header,
   `engine/include/tse/simd.h`, never directly in ported or lifted code. `lift.py` emits calls to it.
