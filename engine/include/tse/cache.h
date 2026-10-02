@@ -36,6 +36,7 @@ public:
     void release(const void* p, size_t n) const;
 
 private:
+    void check();  // magic, version, strings section
     const fmt::SectionEntry& entry(std::string_view name) const;
     std::string path_;
     const uint8_t* base_ = nullptr;

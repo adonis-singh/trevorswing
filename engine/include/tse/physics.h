@@ -103,7 +103,7 @@ private:
     // Instances whose world AABB meets the box, and an instance's primitives (passing the probe) whose node boxes
     // meet a box in bound space.
     template <class F>
-    void near(const float* mn, const float* mx, F&& visit) const;
+    void instancesNear(const float* mn, const float* mx, F&& visit) const;
     template <class F>
     void nearPrims(const Instance& in, const float* mn, const float* mx, const Probe& probe, F&& visit) const;
 

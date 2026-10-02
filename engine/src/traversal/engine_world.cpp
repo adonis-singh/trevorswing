@@ -50,17 +50,19 @@ bool EngineWorld::ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit)
     return true;
 }
 
-bool EngineWorld::capsuleCast(msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move, msm2host::RayHit& hit) {
+bool hostCapsuleCast(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move,
+                     msm2host::RayHit& hit) {
     CollisionHit h;
-    if (!collision_.capsule(gta(a), gta(b), radius, gta(move), kProbe, h)) return false;
+    if (!w.capsule(gta(a), gta(b), radius, gta(move), kProbe, h)) return false;
     hit = hostHit(h, h.t * msm2host::length(move));
     return true;
 }
 
-void EngineWorld::overlap(msm2host::Vec3 c, float radius, std::vector<msm2host::RayHit>& out) {
-    collision_.overlap(gta(c), radius, kProbe, contacts_);
+void hostOverlap(const CollisionWorld& w, msm2host::Vec3 c, float radius, std::vector<CollisionHit>& scratch,
+                 std::vector<msm2host::RayHit>& out) {
+    w.overlap(gta(c), radius, kProbe, scratch);
     out.clear();
-    for (const CollisionHit& h : contacts_) out.push_back(hostHit(h, h.t));
+    for (const CollisionHit& h : scratch) out.push_back(hostHit(h, h.t));
 }
 
 msm2host::Mat4 EngineWorld::entityTransform(int entity) {

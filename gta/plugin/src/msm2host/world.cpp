@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "coords.h"
+#include "engine_world.h"
 #include "mxcsr.h"
 #include "natives.h"
 #include "shv.h"
@@ -232,6 +233,21 @@ size_t GtaWorld::spheresBrute(Vec3 c, float r) const {
 bool GtaWorld::ray(Vec3 a, Vec3 b, RayHit& hit) { return probe(a, b, 0, hit); }
 
 bool GtaWorld::sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) { return probe(a, b, radius, hit); }
+
+void GtaWorld::loadCollision(const std::string& cacheDir, const std::string& iplActive) {
+    auto groups = tse::readIplGroups(iplActive);
+    cache_ = std::make_unique<tse::Cache>(cacheDir);
+    view_ = std::make_unique<tse::WorldView>(*cache_, groups);
+    collision_ = std::make_unique<tse::CollisionWorld>(*cache_, *view_, groups);
+}
+
+bool GtaWorld::capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) {
+    return tse::hostCapsuleCast(*collision_, a, b, radius, move, hit);
+}
+
+void GtaWorld::overlap(Vec3 c, float radius, std::vector<RayHit>& out) {
+    tse::hostOverlap(*collision_, c, radius, contacts_, out);
+}
 
 bool GtaWorld::probe(Vec3 a, Vec3 b, float grow, RayHit& hit) {
     HostMxcsr host;

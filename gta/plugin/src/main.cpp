@@ -896,6 +896,26 @@ void handle(long id, const std::vector<std::string>& a) {
                    g_host.world().storageIndex(reinterpret_cast<const tsvol::Record*>(y));
         });
         reply(id, "ok", fmt("query=%d brute=%zu ordered=%d", cnt, g_host.world().spheresBrute(q, f(a, 4)), ordered));
+    } else if (c == "hostcapsule" || c == "hostoverlap") {
+        // hostcapsule ax ay az bx by bz r mx my mz | hostoverlap x y z r (GTA coordinates): the host World's capsule
+        // cast and overlap (map collision from the engine cache)
+        using namespace msm2host;
+        auto at = [&](int i) { return toMsm2({f(a, i), f(a, i + 1), f(a, i + 2)}); };
+        auto hit = [](const RayHit& h) {
+            GVec hp = toGta(h.pos), hn = toGta(h.normal);
+            return fmt("pos=%.4f,%.4f,%.4f normal=%.4f,%.4f,%.4f dist=%.5f", hp.x, hp.y, hp.z, hn.x, hn.y, hn.z, h.dist);
+        };
+        if (c == "hostcapsule") {
+            RayHit h;
+            bool any = g_host.world().capsuleCast(at(1), at(4), f(a, 7), at(8), h);
+            reply(id, "ok", any ? "hit=1 " + hit(h) : std::string("hit=0"));
+        } else {
+            std::vector<RayHit> out;
+            g_host.world().overlap(at(1), f(a, 4), out);
+            std::string s = fmt("n=%d", static_cast<int>(out.size()));
+            for (const RayHit& h : out) s += " | " + hit(h);
+            reply(id, "ok", s);
+        }
     } else if (c == "hostray" || c == "gather") {
         // hostray x1 y1 z1 x2 y2 z2 | gather x y z r (GTA coordinates): the host World's queries
         using namespace msm2host;
@@ -1060,7 +1080,8 @@ extern "C" __declspec(dllexport) void core_init() {
             std::replace(p.begin(), p.end(), '/', '\\');
             return p;
         };
-        g_host.init(winPath("TREVORSWING_VOLUMES"), winPath("TREVORSWING_TUNING"), winPath("TREVORSWING_ANIMGRAPH"));
+        g_host.init(winPath("TREVORSWING_VOLUMES"), winPath("TREVORSWING_TUNING"), winPath("TREVORSWING_ANIMGRAPH"),
+                    winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_IPL"));
     } catch (const std::exception& e) {
         reply(0, "evt", std::string("init_error ") + e.what());
         std::abort();

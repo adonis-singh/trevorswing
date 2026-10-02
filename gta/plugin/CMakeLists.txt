@@ -27,9 +27,14 @@ add_library(TrevorSwing SHARED src/stub.cpp src/shv.cpp)
 set_target_properties(TrevorSwing PROPERTIES PREFIX "" SUFFIX ".asi")
 
 file(GLOB HOST_SOURCES CONFIGURE_DEPENDS src/msm2host/*.cpp)
-add_library(TrevorSwingCore SHARED src/main.cpp src/shv.cpp ${GEN}/native_table.cpp ${HOST_SOURCES})
+# The engine's collision world (GtaWorld's capsule cast and overlap over collision.tsc, the same query as tse_game).
+set(ENGINE ${PROJECT_SOURCE_DIR}/engine)
+set(ENGINE_COLLISION ${ENGINE}/src/core/cache.cpp ${ENGINE}/src/core/world.cpp ${ENGINE}/src/physics/collision.cpp
+                     ${ENGINE}/src/traversal/engine_world.cpp)
+add_library(TrevorSwingCore SHARED src/main.cpp src/shv.cpp ${GEN}/native_table.cpp ${HOST_SOURCES} ${ENGINE_COLLISION})
 set_target_properties(TrevorSwingCore PROPERTIES PREFIX "")
 target_link_libraries(TrevorSwingCore PRIVATE msm2port)
+target_include_directories(TrevorSwingCore PRIVATE ${ENGINE}/include ${ENGINE}/src/traversal src/msm2host)
 
 foreach(t TrevorSwing TrevorSwingCore)
   # src/ first so our nativeCaller.h replaces the SDK's; types.h comes from the SDK.

@@ -677,7 +677,7 @@ bool CollisionWorld::segment(Vec3 a, Vec3 b, const Probe& probe, CollisionHit& h
 }
 
 template <class F>
-void CollisionWorld::near(const float* qmn, const float* qmx, F&& visit) const {
+void CollisionWorld::instancesNear(const float* qmn, const float* qmx, F&& visit) const {
     if (top_.empty()) return;
     uint32_t stack[64];
     int sp = 0;
@@ -722,7 +722,7 @@ bool CollisionWorld::capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& pr
     pointsBox(wpts, 4, r, qmn, qmx);
     double tBest = 1;
     bool any = false;
-    near(qmn, qmx, [&](uint32_t ii) {
+    instancesNear(qmn, qmx, [&](uint32_t ii) {
         const Instance& in = inst_[ii];
         const float* L = in.toLocal.m.data();
         const V la = xpoint(L, v(a)), lb = xpoint(L, v(b)), lm = xdir(L, v(move));
@@ -747,7 +747,7 @@ void CollisionWorld::overlap(Vec3 c, float r, const Probe& probe, std::vector<Co
     float qmn[3], qmx[3];
     const V wc = v(c);
     pointsBox(&wc, 1, r, qmn, qmx);
-    near(qmn, qmx, [&](uint32_t ii) {
+    instancesNear(qmn, qmx, [&](uint32_t ii) {
         const Instance& in = inst_[ii];
         const V lc = xpoint(in.toLocal.m.data(), wc);
         float lmn[3], lmx[3];

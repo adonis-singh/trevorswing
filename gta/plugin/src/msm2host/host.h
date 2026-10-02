@@ -33,7 +33,8 @@ struct Frame {  // last frame, for status and CSV logging
 
 class Host {
 public:
-    void init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir);
+    void init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir,
+              const std::string& engineCacheDir, const std::string& iplActive);
     void tick();
     void shutdown();
     // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space),

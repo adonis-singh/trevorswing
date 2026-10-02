@@ -60,9 +60,11 @@ constexpr float kHoldLead = 0.1f;
 
 }  // namespace
 
-void Host::init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir) {
+void Host::init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir,
+                const std::string& engineCacheDir, const std::string& iplActive) {
     g_hostMxcsr = simd::getcsr();
     world_.load(volumesPath);
+    world_.loadCollision(engineCacheDir, iplActive);
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir);
     trav_ = makePorted(tuningPath, *swingAnim_);
     anim_.load();

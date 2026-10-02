@@ -41,6 +41,7 @@ case "${1:-}" in
        TREVORSWING_VOLUMES='$ROOT/data/gta/volumes/gta_swing_volumes_v1.tsvol' \
        TREVORSWING_TUNING='$ROOT/data/gta/tuning/high_swings.tst' \
        TREVORSWING_ANIMGRAPH='$ROOT/data/anim/graph' \
+       TREVORSWING_ENGINE_CACHE='$ROOT/data/engine/cache' TREVORSWING_IPL='$ROOT/data/engine/ipl_active.txt' \
        '$ROOT/gta/harness/run-gta5.sh' 2>&1 | tee '$STATE/console.log'"
     # The pane runs a pipeline; the gamescope process is the pane shell's child.
     for _ in $(seq 50); do

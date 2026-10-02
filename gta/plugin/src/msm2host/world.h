@@ -3,10 +3,11 @@
 // shape test does not see (GTA's dummy traffic has no collision; a box is wrong for rays where the shape test works:
 // a flatbed's box is cab-high over the bed).
 #pragma once
-#include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "tse/physics.h"
 #include "traversal.h"
 
 namespace msm2host {
@@ -19,6 +20,9 @@ public:
     // Loads a .tsvol file (Windows path). Aborts through std::runtime_error on a malformed file or a
     // gta_to_msm2 transform that differs from coords.h.
     void load(const std::string& path);
+    // Maps the engine cache's collision (tse::CollisionWorld over collision.tsc and world.tsc, the IPL groups in
+    // `iplActive`): the map collision capsuleCast and overlap answer from, as in tse_game.
+    void loadCollision(const std::string& cacheDir, const std::string& iplActive);
     // Rebuilds vehicle volumes for vehicles within `radius` metres (GTA units) of `centerGta`.
     void beginFrame(Vec3 centerMsm2, float radius, int ignorePed);
 
@@ -26,9 +30,10 @@ public:
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override;
     // GTA's synchronous probe is a line: the map part ignores the radius; vehicle boxes are grown by it.
     bool sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) override;
-    // No GTA query answers these (gta-host: tse::CollisionWorld over collision.tsc in the DLL); nothing calls them yet.
-    bool capsuleCast(Vec3, Vec3, float, Vec3, RayHit&) override { std::abort(); }
-    void overlap(Vec3, float, std::vector<RayHit>&) override { std::abort(); }
+    // Map collision from the engine cache (no GTA native gives a synchronous capsule cast or closest points); no
+    // vehicles.
+    bool capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) override;
+    void overlap(Vec3 c, float radius, std::vector<RayHit>& out) override;
     Mat4 entityTransform(int entity) override;
     void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
 
@@ -60,6 +65,10 @@ private:
     std::vector<int> vehEntities_;
     std::vector<bool> vehRayBox_;  // rays hit the vehicle's box (the shape test does not see the vehicle)
     int ignorePed_ = 0;
+    std::unique_ptr<tse::Cache> cache_;
+    std::unique_ptr<tse::WorldView> view_;
+    std::unique_ptr<tse::CollisionWorld> collision_;
+    std::vector<tse::CollisionHit> contacts_;
 };
 
 }  // namespace msm2host
