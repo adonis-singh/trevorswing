@@ -6,10 +6,19 @@ endif()
 find_package(Vulkan REQUIRED)
 find_library(DXIL_SPIRV dxil-spirv-c-shared PATHS $ENV{HOME}/Games/tools/dxil-spirv/build NO_DEFAULT_PATH REQUIRED)
 
-add_executable(msm2_skin_test msm2_skin_test.cpp vk_oracle.cpp)
-add_dependencies(msm2_skin_test tse_shaders)
-target_include_directories(msm2_skin_test PRIVATE ${CMAKE_BINARY_DIR}/engine/shaders $ENV{HOME}/Games/tools/dxil-spirv)
-# Vulkan create-info structs are initialised with only their sType.
-target_compile_options(msm2_skin_test PRIVATE -Wno-missing-field-initializers)
-target_link_libraries(msm2_skin_test PRIVATE msm2port Vulkan::Vulkan ${DXIL_SPIRV})
-add_test(NAME msm2_skin_test COMMAND msm2_skin_test)
+add_custom_command(
+  OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/msm2_gbuffer_test.vert.inc
+  COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -o ${CMAKE_CURRENT_BINARY_DIR}/msm2_gbuffer_test.vert.inc
+          ${CMAKE_CURRENT_SOURCE_DIR}/msm2_gbuffer_test.vert
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/msm2_gbuffer_test.vert
+  COMMENT "glslc msm2_gbuffer_test.vert")
+foreach(t msm2_skin_test msm2_gbuffer_test)
+  add_executable(${t} ${t}.cpp vk_oracle.cpp)
+  add_dependencies(${t} tse_shaders)
+  target_include_directories(${t} PRIVATE ${CMAKE_BINARY_DIR}/engine/shaders ${CMAKE_CURRENT_BINARY_DIR} $ENV{HOME}/Games/tools/dxil-spirv)
+  # Vulkan create-info structs are initialised with only their sType.
+  target_compile_options(${t} PRIVATE -Wno-missing-field-initializers)
+  target_link_libraries(${t} PRIVATE msm2port Vulkan::Vulkan ${DXIL_SPIRV})
+  add_test(NAME ${t} COMMAND ${t})
+endforeach()
+target_sources(msm2_gbuffer_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/msm2_gbuffer_test.vert.inc)

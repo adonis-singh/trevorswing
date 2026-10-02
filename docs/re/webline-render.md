@@ -158,8 +158,9 @@ skinning).
   Vertex data come from bindless views (SkinVBPosView, SkinVBNrmTanView, MainVBPosView, ModelSubsetView,
   MaterialView), per-draw g_MaterialDraw_Insts; material constants in MultiCustomMaterialCB.
 - G-buffer encoding (PS 05 via dxil-spirv): T0 float, T1 vec2 (screen-space velocity), T2 uvec2 {normal
-  octahedral 12+12 bits (scale 5791.2), sign bit 24, roughness 7 bits << 25; albedo sqrt 8/7/7 bits, flags},
-  T3 uvec2 {specular colour sqrt 8/8/7 bits, a fresnel-like 8-bit term, flags}, T4 uint {anisotropy tangent 9+9
+  octahedral 12+12 bits (scale 5791.2), sign bit 24, roughness 7 bits << 25; specular colour (F0, 0.04 where
+  torn) sqrt 7/8/7 bits, flags}, T3 uvec2 {albedo sqrt 8/8/7 bits (+ fresnel sheen and rim), 8-bit
+  anchor / (anchor + sheen) term, bit 31 no sheen; subset bits}, T4 uint {anisotropy tangent 9+9
   bits, 6-bit rotation angle, 7-bit anisotropy}. Only MSM2's deferred lighting decodes it, so the suit's look is
   PS 05 + MSM2's deferred BRDF; PS 15 is the same material lit forward and holds that BRDF and light loop.
 - Vertex decode (VS 09): the 16 B vertex is {i16 x, y; i16 z, w; u32 n; i16 u, v}: position i16 * the mesh's
