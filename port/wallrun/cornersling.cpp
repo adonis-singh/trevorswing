@@ -150,8 +150,8 @@ void CornerSlingOnEnter(WallRunCornerSling& p, const WallRunCornerSlingData& q, 
   c.A8Enter();
   c.MoverFlagsSet();
   CornerSlingSetup(p, c);
-  const float fov = c.CameraFov();
-  if (c.HasCamera180()) c.CameraCorner(-fov);
+  const float amount = c.MeterAmount();
+  if (c.HasMeter()) c.Meter(-amount);
   c.SoundEvent(0x533f85e1u);
 }
 

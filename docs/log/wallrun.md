@@ -473,3 +473,8 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
 - wallrun_host places the camera on the hero at each run start (GtaCameraWorld::place, as Ported::placeCamera).
   AnimTo case: the target moves on 16 of 18 frames (the first two at the curve start) from (0, 6, -5) to 0.10 m
   off the hero at (0, 12.12, -2.00). 105 checks, 0 mismatches.
+- CornerSling's "180 camera" [cache+0x180] is a segmented meter: 0x10ece70 walks slots of 0x80 from +0x58 (count
+  +0x658; value +0x50, segment size +0x5c, segments +0x75 of +0x76) and touches no camera. The same call is
+  "Swing Jump Exit", "Dive" and "Wingsuit Glide" elsewhere. Renamed HasMeter / MeterAmount / Meter; the host
+  answers no meter. Oracle 6,800,000 checks, replay on swing_walls, web_wings, web_zip (1002-1507) 3,043 checks,
+  0 mismatches. The wall-run sub-states have no camera stand-ins left.

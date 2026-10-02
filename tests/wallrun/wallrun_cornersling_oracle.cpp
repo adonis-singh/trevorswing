@@ -98,7 +98,7 @@ Vec3 sling_of(Rng& r) {
 enum Call : uint32_t {
   kResolve, kEntity, kFromEntity, kToEnt, kResolveRef, kInputFind, kAnalog, kPressed, kRequest, kConsume,
   kAttach, kArm, kAnimReq, kMoverVel, kRate, kA8Enter, kA8Exit, kFlagsSet, kFlagsClear, kRange, kRoot, kPos,
-  kTravCfg, kCamCorner, kSound, kLayer, kSwingCfg, kLineStart, kLineTarget, kLineRelease, kFacing, kMove,
+  kTravCfg, kMeter, kSound, kLayer, kSwingCfg, kLineStart, kLineTarget, kLineRelease, kFacing, kMove,
   kBaseExit, kDetach, kTip, kNearEnd, kWallRun, kConfig, kGravity, kComp, kPlatVel, kJump, kBaseLocalExit, kTis,
   kPhase, kHint, kUnschedule
 };
@@ -109,7 +109,7 @@ struct Ctx {
   alignas(16) uint8_t cache[0x300] = {}, actor[0x100] = {}, tm[0x800] = {}, tm48[0x60] = {}, tm658[0x110] = {},
                       tm100[0x90] = {}, tm50[0xe40] = {}, input[0x10] = {}, entry[0x10] = {}, buttons[0x10] = {},
                       went[0x10] = {}, graph[0x560] = {}, clip[0x410] = {}, a8[0x10] = {}, mover[0x10] = {},
-                      cam180[0x10] = {}, cache80[0x10] = {}, trav[0x2000] = {}, wrcfg[0x160] = {},
+                      meter[0x10] = {}, cache80[0x10] = {}, trav[0x2000] = {}, wrcfg[0x160] = {},
                       swingcfg[0x800] = {}, lines[0x10] = {}, camera[0xe70] = {}, comp_obj[0x410] = {},
                       plat_ent[0x10] = {};
   alignas(16) float xform[0x20] = {};
@@ -125,7 +125,7 @@ struct Ctx {
   uint32_t wall_h = 0, arm_hash = 0, line_next = 0, actor_id = 0;
   uint64_t wall_ref = 0;
   bool has_wall_ent = true, has_graph = true, has_a8 = true, has_lines = true, has_cache80 = true,
-       has_camera = true, has_cam180 = true, has_actor_m = true, has_entry = true, r_analog = false,
+       has_camera = true, has_meter = true, has_actor_m = true, has_entry = true, r_analog = false,
        r_pressed = false, r_request = false, r_wallrun = false, r_jump = false, near_end = false, comp = false,
        ent_resolves = false;
   uint8_t facing = 0, cam_e64 = 0;
@@ -270,12 +270,12 @@ struct Port final : Common<WallRunCornerSlingCalls> {
   void AnimRate(float rate) override { call(0, kRate), val(0, rate), val(0, 0u); }
   void A8Enter() override { call(0, kA8Enter), val(0, 4u); }
   void MoverFlagsSet() override { call(0, kFlagsSet); }
-  bool HasCamera180() override { return c.has_cam180; }
-  float CameraFov() override {
+  bool HasMeter() override { return c.has_meter; }
+  float MeterAmount() override {
     call(0, kTravCfg);
     return get<float>(c.trav + 0x1fb4);
   }
-  void CameraCorner(float fov) override { call(0, kCamCorner), val(0, fov), val(0, uint8_t(0x1a)); }
+  void Meter(float amount) override { call(0, kMeter), val(0, amount), val(0, uint8_t(0x1a)); }
   const void* PlayingClip() override { return c.clip; }
   float ClipLength(const void* clip) override { return get<float>(static_cast<const uint8_t*>(clip) + 0x400); }
   float ConfigRange(const void* clip, uint32_t hash) override {
@@ -497,9 +497,9 @@ MSABI const uint8_t* s_trav(const void* p) {
   call(1, kTravCfg);
   return c.trav;
 }
-MSABI void s_cam_corner(const void* cam, float fov, uint8_t k, const char*) {
-  need(cam == c.cam180);
-  call(1, kCamCorner), val(1, fov), val(1, k);
+MSABI void s_meter(const void* meter, float amount, uint8_t k, const char*) {
+  need(meter == c.meter);
+  call(1, kMeter), val(1, amount), val(1, k);
 }
 MSABI uint32_t* s_actor_id(const void* self, uint32_t* out) {
   need(self == c.proc_self || self == c.drv_self);
@@ -675,13 +675,13 @@ void random_engine(Rng& r, const WallRunCornerSling& p) {
   c.has_graph = true, c.has_a8 = true, c.has_camera = true;
   c.has_lines = r.chance(85);
   c.has_cache80 = r.chance(90);
-  c.has_cam180 = r.chance(80);
+  c.has_meter = r.chance(80);
   c.has_actor_m = r.chance(90);
   put_ptr(c.cache + 0x50, c.graph);
   put_ptr(c.cache + 0x80, c.cache80);
   put_ptr(c.cache + 0xa8, c.a8);
   put_ptr(c.cache + 0x108, c.camera);
-  put_ptr(c.cache + 0x180, c.has_cam180 ? c.cam180 : nullptr);
+  put_ptr(c.cache + 0x180, c.has_meter ? c.meter : nullptr);
   put_ptr(c.cache + 0x2e8, c.has_lines ? c.lines : nullptr);
   c.actor_m = rot(r);
   put_ptr(c.actor, c.has_actor_m ? &c.actor_m : nullptr);
@@ -741,7 +741,7 @@ int main(int argc, char** argv) {
       {0x119e210, (const void*)&s_flags_clear}, {0x28d2480, (const void*)&s_handle_get},
       {0x28b6720, (const void*)&s_registry},    {0x3257000, (const void*)&s_range},
       {0x28ccad0, (const void*)&s_root},        {0x29ba760, (const void*)&s_actor_pos},
-      {0x107e070, (const void*)&s_trav},        {0x10ece70, (const void*)&s_cam_corner},
+      {0x107e070, (const void*)&s_trav},        {0x10ece70, (const void*)&s_meter},
       {0x29ba730, (const void*)&s_actor_id},    {0x2a3eea0, (const void*)&s_sound},
       {0x28cc750, (const void*)&s_layer},       {0x107dd00, (const void*)&s_swingcfg},
       {0xaac7a0, (const void*)&s_line_start},   {0xab5290, (const void*)&s_line_target},

@@ -679,8 +679,8 @@ vel_dir +0x2c, dir +0x38, sling +0x44, all in the wall entity's space (0x3535ac0
   vf+0x50(4), mover flags 0x119e1c0. Setup 0x1342010: line_from / line_to = StartWebLineEvent / StopWebLineEvent
   (0.2 / 0.8 of the clip length when negative), anim_end = AllowEarlyTransitionEvent (1e30 when negative); the clip
   root translation in the BasisFromDir(vel_dir, up) frame gives gain_vel = min(5 / |root . vel_dir|, 5) and gain_dir
-  likewise; point = actor + 2.5 up - dir - vel_dir / 2. With the 180 camera [cache+0x180], 0x10ece70(-fov 0x1fb4,
-  0x1a, "Wall Run Corner"). Event 0x533f85e1 (HeroWallRunCornerSlingEvent).
+  likewise; point = actor + 2.5 up - dir - vel_dir / 2. With the segmented meter [cache+0x180] (not a camera),
+  0x10ece70(-config 0x1fb4, 0x1a, "Wall Run Corner"). Event 0x533f85e1 (HeroWallRunCornerSlingEvent).
 - Motion 0x1342a50 (batch 0x1341e40): the frame's root translation (graph +0x54c) to world; its part along dir,
   scaled by gain_dir, is turned onto sling with the opposite sign of its dir component; plus its part along vel_dir
   scaled by gain_vel. Facing: 0x28c8f30 turns a copy of sling toward {sling, 100000, 0, 1e30, 1, 1, 1}, and that

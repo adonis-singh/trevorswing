@@ -149,12 +149,12 @@ struct Replay final : WallRunCornerSlingCalls, WallRunCornerSlingLocalCalls {
   }
   void A8Enter() override {}
   void MoverFlagsSet() override {}
-  bool HasCamera180() override { return cache_ptr(0x180); }
-  float CameraFov() override { return post_at<float>(take("wrcsx_trav"), "fov"); }
-  void CameraCorner(float fov) override {
+  bool HasMeter() override { return cache_ptr(0x180); }
+  float MeterAmount() override { return post_at<float>(take("wrcsx_trav"), "fov"); }
+  void Meter(float amount) override {
     const ts::Regs& r = take("wrcsx_camc").pre_regs();
-    eq_f(fov, r.xmm_f(1), "camera corner fov");
-    eq_u32(0x1a, uint8_t(r.r8), "camera corner kind");
+    eq_f(amount, r.xmm_f(1), "meter amount");
+    eq_u32(0x1a, uint8_t(r.r8), "meter kind");
   }
   const void* PlayingClip() override {
     const ts::Call& c = take("wrcsx_clip");

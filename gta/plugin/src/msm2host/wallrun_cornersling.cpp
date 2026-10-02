@@ -85,10 +85,10 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     // HeroMacroState vf10 / vf11 with bit 2, which the wall run states hold on the host (HostWallRun::probeFrame).
     void A8Enter() override {}
     void MoverFlagsSet() override {}
-    // STAND-IN: no 180 camera [cache+0x180] on the host, so its fov is not read.
-    bool HasCamera180() override { return false; }
-    float CameraFov() override { return 0.0f; }
-    void CameraCorner(float) override { unreachable("the 180 camera"); }
+    // GTA has no meter [cache+0x180].
+    bool HasMeter() override { return false; }
+    float MeterAmount() override { return 0.0f; }
+    void Meter(float) override { unreachable("the meter [cache+0x180]"); }
     const void* PlayingClip() override { return &clip(); }
     float ClipLength(const void* c) override { return static_cast<const ag::Instance*>(c)->duration; }
     float ConfigRange(const void* c, uint32_t hash) override {

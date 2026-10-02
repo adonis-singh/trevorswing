@@ -118,10 +118,11 @@ struct WallRunCornerSlingCalls {
   virtual void AnimRate(float rate) = 0;  // 0x28ce590(graph, rate, 0)
   virtual void A8Enter() = 0;  // [cache+0xa8] vf+0x50(o, 4), not null-checked
   virtual void MoverFlagsSet() = 0;  // 0x119e1c0(actor)
-  virtual bool HasCamera180() = 0;  // [cache+0x180]
-  virtual float CameraFov() = 0;  // GetHeroTraversalConfig 0x107e070([cache+0x80]) +0x1fb4
-  // 0x10ece70([cache+0x180], -fov, 0x1a, "Wall Run Corner").
-  virtual void CameraCorner(float fov) = 0;
+  // [cache+0x180], a segmented meter (0x10ece70: slots of 0x80 from +0x58, count +0x658; value +0x50, segment size
+  // +0x5c, segments +0x75 of +0x76).
+  virtual bool HasMeter() = 0;
+  virtual float MeterAmount() = 0;  // GetHeroTraversalConfig 0x107e070([cache+0x80]) +0x1fb4
+  virtual void Meter(float amount) = 0;  // 0x10ece70([cache+0x180], amount, 0x1a, "Wall Run Corner")
   virtual void SoundEvent(uint32_t hash) = 0;  // 0x2a3eea0(0xbb51c20, hash, 0x29ba730(this) actor id, ...)
   // The clip playing on layer 0: graph +0x70 handle through EntityRegistry_Lookup 0x28b6720(0xba9da60, id); null
   // without.

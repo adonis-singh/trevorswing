@@ -8,7 +8,7 @@
 //          the jump (WallRunHost::jump, type 0x14), both OnExits ran] -> motion() [processor motion batch] ->
 //          batch() [processor frames batch, driver camera batch]
 // STAND-INs: no MSM2 mover flags or wall attach, no web line system ([cache+0x2e8]: the line at the corner is never
-// shot), no 180 camera [cache+0x180], no event system (0x2a3eea0).
+// shot), no event system (0x2a3eea0).
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
