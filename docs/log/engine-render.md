@@ -253,3 +253,17 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   (fog_hdr 0.055, haze_hdr 0), so not the timecycle fog. Candidates: bloom from street lights (BloomParams 0.075 / 0.75
   / 6.68 live), something unported. Needs a GTA render-target capture to split.
 - Towers lit in GTA but dark in the engine (crop night/street_top_crop.jpg): recheck on the story-mode cache.
+
+## 10-02 emissive-only decals
+- Dark towers at night: the window overlays are their own LOD tree of time archetypes (dt1_xx_dt1_emissive_* ->
+  *_emissive_lod -> *_emissive_slod -> dt1_lod_emissive_5_20 -> proxy, hours 20-05). The engine's LOD walk had the
+  right levels (tse_occlusion_dump --ipl), but decal_emissive_only / decal_emissivenight_only were in the skip set.
+- 06836 / 06872 (effects.py): gb0 = (1 - wet/2) diffuse, a = diffuse.a COLOR.a gs.x (x gs2.y night); gb3.b = clamp(COLOR.b/16
+  diffuse.a emissiveMultiplier gs.w (x gs2.y) lum(diffuse)). Blend state 0 of the effect record (fxrec.py: 3 states,
+  8 RTs of enable/src/dst/op/srcA/dstA/opA/mask): RT0 mask 7 and RT3 mask 4 by SRC_ALPHA/INV_SRC_ALPHA, RT1/RT2 0.
+  decal_amb_only writes RT3 mask 3, which agrees with GB3 = (nat amb, art amb, emissive, a).
+- 132 shots (story-mode cache, after 11:30): oracle_fograys_all (old map) -> oracle_sp_all: mae .0257 -> .0231, ssim
+  .9214 -> .9283, psnr 28.81 -> 30.12 (104 better, 17 worse). oracle_sp_all -> oracle_emdecal_all: mae .0231 -> .0216,
+  ssim .9283 -> .9369, psnr 30.12 -> 30.79, 27 better / 0 worse (all night; street 2300 OVERCAST .0548 -> .0388).
+  EV street 2300 OVERCAST 2.01 -> 1.76 (GTA 1.53), mazebank 2300 1.00 -> 0.95 (GTA 0.957).
+  Sheet data/scratch/engine-render/emdecal_sheet.jpg.
