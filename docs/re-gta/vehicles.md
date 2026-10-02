@@ -132,7 +132,9 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   on the dump with the session snapshot (snap.bin: engine/tools/vehicle/fetch_snapshot.py takes the pages the
   calls miss from memory.bin, the game's whole memory written by the hook's dump_memory right after the drive), the
   call's dumps over it, the writable sections reset per call, the TLS slots on the call's `tls` dump and the job enqueue stubbed.
-  --port compares the translation with the original on all memory; --missing (pages to fetch), --trace (executed
+  --port compares the translation with the original on all memory; --missing (pages to fetch; with --memory every
+  page the snapshot lacks holds memory.bin's bytes, so one run lists all of them: veh-drive-18 961 pages, 2 runs per
+  hook, where the earlier pointer-following fetch had 8,919 after 9 rounds and still grew), --trace (executed
   instructions, indirect-call targets), --touched (heap pages read, first instruction, source dump); --bindings
   checks subHandlingType against every vtable's slot 2 and the lifted runtime's CRT functions against ucrtbase, NaN payloads
   included.

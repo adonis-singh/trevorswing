@@ -9,14 +9,17 @@
 // recording. Words another thread writes during the call are named with --concurrent label:+off,... and counted apart
 // when only one side changed them; any other difference fails.
 // --missing out: heap pages no dump or snapshot page covers (mapped zeroed) and image .data pages a call touched that
-// neither covers, as live addresses, for fetch_snapshot.py.
+// neither covers, as live addresses, for fetch_snapshot.py. With --memory FILE (the drive's memory.bin, the hook's
+// dump_memory) every heap and .data page the snapshot lacks holds FILE's bytes under the dumps, and the ones a call
+// used are listed, so a snapshot of what one run lists gives the same run.
 // --trace out: every call (with --loop: every event of --hook) is single-stepped; the image instructions (RVAs,
 // lift.py --executed) and the targets of indirect calls and memory-indirect jumps of the calls that ran to the end are
 // written to out and out.icalls.
 // --touched out: heap and .data pages the calls that ran to the end accessed: page (live address), calls, first
 // instruction RVA, source (snapshot, snapshot-data, or the pre dump label). Pages from the snapshot are later than the
 // call; the ones that change while driving belong in per-call dumps.
-//   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--hook NAME --rva RVA] [--skip K] [--calls N] [--missing out]
+//   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--hook NAME --rva RVA] [--skip K] [--calls N] [--missing out
+//                      [--memory FILE]]
 //                      [--trace out]
 //                      [--touched out]
 //                      [--concurrent label:+off,...] [--port] [--loop out [--lifted] [--watch "hook label +off"]
@@ -26,6 +29,7 @@
 // mapped heap page and the writable sections must then equal what the original left.
 // Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded. A call still running after 0.3 s (120 s with --trace) is stopped
 // and reported as a fault at address ~0 (loops over stale snapshot data).
+#include <fcntl.h>
 #include <setjmp.h>
 #include <sys/time.h>
 #include <signal.h>
@@ -158,6 +162,38 @@ std::vector<SnapPage> load_snap(const std::string& path) {
   return v;
 }
 
+// memory.bin (TSMEM001: u64 image base, u64 image size, then {u64 address, u64 size, bytes} per page-aligned chunk)
+struct GameMemory {
+  int fd = -1;
+  std::vector<uint64_t> start, size, offset;
+};
+GameMemory g_memory;
+
+void load_memory(const char* path) {
+  g_memory.fd = open(path, O_RDONLY);
+  char magic[8];
+  if (g_memory.fd < 0 || pread(g_memory.fd, magic, 8, 0) != 8 || std::memcmp(magic, "TSMEM001", 8)) {
+    std::fprintf(stderr, "%s: not a TSMEM001 memory dump\n", path);
+    std::exit(2);
+  }
+  uint64_t head[2];
+  for (uint64_t o = 24; pread(g_memory.fd, head, 16, o) == 16; o += 16 + head[1]) {
+    g_memory.start.push_back(head[0]);
+    g_memory.size.push_back(head[1]);
+    g_memory.offset.push_back(o + 16);
+  }
+}
+
+// The live page `live` from memory.bin into the mapped page `page` (rebased); false when the game had none there.
+bool fill_from_memory(uint64_t page, uint64_t live) {
+  if (g_memory.fd < 0) return false;
+  size_t i = std::upper_bound(g_memory.start.begin(), g_memory.start.end(), live) - g_memory.start.begin();
+  if (i == 0 || live + 0x1000 > g_memory.start[i - 1] + g_memory.size[i - 1]) return false;
+  if (pread(g_memory.fd, (void*)page, 0x1000, g_memory.offset[i - 1] + live - g_memory.start[i - 1]) != 0x1000) _exit(2);
+  rebase((uint8_t*)page, 0x1000, live);
+  return true;
+}
+
 struct Writable {
   uint64_t lo, hi;
   std::vector<uint8_t> pristine;
@@ -207,6 +243,7 @@ void on_fault(int sig, siginfo_t* si, void* ctx) {
           (void*)page) {
     g_extra.push_back({page, page + 0x1000});
     g_missing_call.insert(page);
+    fill_from_memory(page, page);
     access_track(page);
     return;
   }
@@ -316,7 +353,8 @@ void patch_jump(uint64_t rva, const void* to) {
   p[11] = 0xe0;
 }
 
-// Heap pages of the snapshot and of the dumps, mapped once per call: snapshot bytes first, the dumps over them.
+// Heap pages of the snapshot and of the dumps, mapped once per call: snapshot bytes first (with --memory, memory.bin's
+// for the pages the dumps cover in part and the snapshot lacks, which are then missing), the dumps over them.
 struct Memory {
   std::vector<std::pair<uint64_t, uint64_t>> runs;
   void map(const std::vector<SnapPage>& snap, const std::vector<const ts::Dump*>& dumps) {
@@ -340,7 +378,14 @@ struct Memory {
       if (!in_live(s.addr)) {
         std::memcpy((void*)s.addr, s.data.data(), 0x1000);
         rebase((uint8_t*)s.addr, 0x1000, s.addr);
+        pages.erase(s.addr);
       }
+    std::map<uint64_t, uint64_t> dumped;  // page -> bytes the dumps cover
+    for (auto* d : dumps)
+      for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000)
+        dumped[p] += std::min(p + 0x1000, d->addr + d->data.size()) - std::max(p, d->addr);
+    for (uint64_t p : pages)
+      if (dumped[p] < 0x1000 && fill_from_memory(p, p)) g_missing_call.insert(p);
     for (auto* d : dumps) {
       std::memcpy((void*)d->addr, d->data.data(), d->data.size());
       rebase((uint8_t*)d->addr, d->data.size(), d->addr);
@@ -789,6 +834,7 @@ int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IOLBF, 0);
   size_t max_calls = SIZE_MAX, skip = 0;
   const char* missing_out = nullptr;
+  const char* memory_in = nullptr;
   std::string hook = "veh_physics";
   std::set<std::pair<std::string, uint32_t>> concurrent_words;
   uint64_t rva = 0xdb8a00;
@@ -822,6 +868,7 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--skip")) skip = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
+    else if (!std::strcmp(argv[i], "--memory")) memory_in = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--loop")) loop_out = argv[i + 1];
@@ -841,6 +888,11 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
+  if (memory_in && (!missing_out || port || loop_out || touched_out)) {
+    std::fprintf(stderr, "--memory goes with --missing only (it changes what the calls read)\n");
+    return 2;
+  }
+  if (memory_in) load_memory(memory_in);
   auto rec = ts::Recording::load(argv[1]);
   load_images(argv[2]);
   g_live = rec.image_base;
@@ -854,6 +906,8 @@ int main(int argc, char** argv) {
   g_writable = writable_sections(argv[2]);
   auto& writable = g_writable;
   std::set<uint64_t> snap_data;  // .data pages the snapshot holds (mapped addresses)
+  for (auto& w : writable)
+    for (uint64_t p = w.lo & ~0xfffull; p < w.hi; p += 0x1000) fill_from_memory(p, p - g_exe.base + g_live);
   for (auto& w : writable) w.pristine.assign((const uint8_t*)w.lo, (const uint8_t*)w.hi);
   for (auto& s : snap)
     if (in_live(s.addr)) {
@@ -930,12 +984,12 @@ int main(int argc, char** argv) {
     auto heap = place_pre(c);
     std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
     Memory m;
+    g_missing_call.clear();
     m.map(snap, heap);
     g_runs = &m.runs;
     g_touched_call.clear();
     g_jobs.clear();
     reset_arena();
-    g_missing_call.clear();
     for (auto* d : memory_dumps(*c.pre))
       if (label_of(c, d->id) == "crt") std::memcpy(&wine_rand_seed(), d->data.data() + 0x1c, 4);
     uint32_t seed_before = wine_rand_seed();
@@ -944,7 +998,7 @@ int main(int argc, char** argv) {
     g_data_call.clear();
     std::set<uint64_t> covered = g_touch ? std::set<uint64_t>{} : snap_data;
     for (auto* d : memory_dumps(*c.pre))
-      if (in_live(d->addr))
+      if (in_live(d->addr) && g_memory.fd < 0)
         for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000)
           covered.insert(p - g_live + g_exe.base);
     for (auto& w : writable)
