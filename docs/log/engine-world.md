@@ -19,6 +19,26 @@
   world bounds in GTA layout (the .ybn resources are memory images of phBound) for the narrow phase.
 - **Engine-only build:** `cmake --build build --target <t>` in the worktree.
 
+## 2026-10-02 11:00 — Importer mounts story mode's RPFs; placement equal on every dumped resource
+
+- The 10-02 10:00 oracle differences (49 words; 4 resources left out for overlapping pages) were wrong files. The
+  importer used CodeWalker's DLC set: InitDlc skips patchday27ng ("hack to fix map getting completely broken")
+  and applies every content change set of every pack. setup2.xml puts every MP map change set (86, all with
+  mapChangeSetData: MPHEIST_GTA5_CITYE_DOWNTOWN_01, the dlc_patch-only kt1_08 RPFs, MPLOWRIDER sc1, ...) in
+  GROUP_MAP; GROUP_STARTUP and GROUP_UPDATE_STREAMING only enable RPFs. Story mode does not run GROUP_MAP. The
+  10-01 "patch-only RPFs" rule in Collision.cs was this group rule seen from one side.
+- `engine/importer/StoryMode.cs`: base RPFs, each pack's RPF dataFiles not disabled, then the groups except
+  GROUP_MAP / GROUP_ON_DEMAND for all packs in setup2.xml order. Items whose `platform` attribute lacks x64 are
+  skipped (console `_bvh` RPFs; CodeWalker's parser drops the attribute). `<device>CRC:` is the same pack. Every
+  `executionConditions` is `$level=MO_JIM_L11` (the main map). CodeWalker's dicts are rebuilt from that set by its
+  own private Init* (reflection), with AllRpfs cut to RPFs outside the packs plus the mounted ones in mount order.
+- Region import (cache_sp): 1517 ymaps (1759), 143,562 entities (148,891), 727 static ybns (751), failures 372.
+  The 39 entities placed by two ymaps are patchday27ng's scripted atriumglcut / atriumglmission pair and
+  patchday ymaps' own duplicates.
+- Oracle: ew_memory 76 of 76 resources equal in every word, ewb_memory 83 of 83; `bound_pages.py` lost the
+  overlap and best-score workarounds, the oracle its "file data" count. Seven page-address votes still split:
+  file words in the pointer range that are data.
+
 ## 2026-10-02 09:40 — Held ped calls pass, static-bounds instancing translated
 
 - Session 08:52 (gta5b) held calls `ewh_*` during run_stop: pp_process, pp_impacts, pp_post and pp_ground equal
