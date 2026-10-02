@@ -52,6 +52,30 @@ WallCrawlCustomIKTargets 0x5427428 (+ perch variants), MeleeParkourCustomIKChain
    0x28ea350: 0x28e9c60 (setup), 0x28e9500 (relax with end weights; the leg chains 0x6c8e2082 / 0x96811de1 retry
    after a pole push), 0x28eb360 (write back). All ported (`msm2::ik::SolveActor`, `SolveChain`).
 
+## Ground foot targets (chain-target component update)
+
+0x325e330 (batched per-component update) calls 0x3260a80(comp, dt) for every enabled component. Component: +0x10
+owner, +0x50 records (0xd0 bytes, count +0x58), +0x5c up vector (from a virtual +0x88 of the owner's component at
++0xc4), +0x68 mode, +0x70 pelvis offset, +0x74 offset rate, +0x78 pelvis rate (JumpLand 0.5), +0x7c surface flag
+mask, +0x80 / +0x84 / +0x88 / +0x8c fit limits, +0x90 / +0x94 / +0x98 pelvis timer, timer and state (0-6), +0x9c snap,
++0xa0 pelvis offset vector (applied to the pose root by 0x2cf6a30). Per record:
+
+1. +0x10 = world matrix of the locator named by the chain hash (+0x80; 0x2b15fe0 then 0x31151c0); +0x8a and +0x87
+   cleared, then each target provider of the owner (component list +0xa0, count +0xa8) may set +0x10 through its
+   virtual +0x50(hash, &matrix, &flag87); a provider answering sets +0x8a.
+2. Enabled (+0x84, +0x85): with +0x8a, 0x325f3f0 fits +0x10 to the ground when +0x87 is set; with +0x86, the target is
+   the locator named by +0x70 (JumpLand: 0x1b8547c2 / 0xa0d49c6e), latched into +0x8c once when +0xcc is set, then
+   fitted. The weight goes to the manager entry: driven (+0x89, 0x325e410) or target weight with blend time
+   (0x325e480); the target matrix is written into the entry with kind 1 (0x3260f5d). Disabled: 0x325e670.
+3. Pelvis: the lowest fitted offset over the records (arrays of count floats), moved toward by state +0x98 and timer
+   +0x94, scaled by +0x78 per second; +0xa0 = +0x70 * up, added to the pose root.
+
+0x325f3f0(comp, record, &target, &reference, dt) walks up to three surface handles in the record (+0x0..+0xc, 0xffff
+when empty; 0x2beea10 / 0x2bf1620 iterators, points through 0x2bf1a60 and an object's virtual +0x50, flags masked by
+comp +0x7c, normals 0x2bf1980), picks the closest point along the up vector within the component's +0x80 / +0x84
+limits, rotates the target onto the surface normal (clamped by record +0x78 / +0x7c), smooths the offset (record
++0x5c / +0x60 / +0x64, MoveTowards 0x3112660 at comp +0x74 per second) and returns the offset for the pelvis.
+
 ## Rig data (model section 0x9a434b29)
 
 Peter's hero_spiderman_body.model: header {u32 size 0x480, u32 chains 0x20, u32 joint params 0x1d0, u32 0x3e0 (8 x
