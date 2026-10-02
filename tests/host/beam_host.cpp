@@ -271,7 +271,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
       bool crouchLoop = false;
       float walk = 0.0f;
       msm2host::HostBeam::State last = msm2host::HostBeam::State::None;
-      msm2host::HostAim aim;
+      msm2host::HostAim aim(anim);
       const int frames = kind == Kind::Crouch ? 260 : kind == Kind::Move ? 230 : 200;
       for (int f = 0; f < frames; f++, now += dt) {
         inputNow += dt;

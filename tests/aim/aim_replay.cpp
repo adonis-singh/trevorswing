@@ -40,7 +40,7 @@ struct World final : msm2::anim::AimWorld {
   }
   Vec3 BoundsPoint() override { std::abort(); }
   bool LookJoint(Vec3* p) override {
-    *p = post.jointLocal;
+    *p = post.jointWorld;
     return true;
   }
   float YawLimit() override { return yawLimit; }

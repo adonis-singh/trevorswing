@@ -17,6 +17,7 @@
 // No GTA natives here: the standalone engine links this file too.
 #pragma once
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,10 @@ public:
     // Model-space position of joint `hash` in a heroGraph() instance at its time (Graph::JointPosition over the
     // baked joint tracks). Throws when the instance has no clip to pose or the joint is not baked.
     virtual msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const = 0;
+    // Model-space matrix of joint `hash` in the layer-0 pose before frameStart's advance (the posed model matrix
+    // entity+0xd8 that Anim_JointMatrix 0x2b15dc0 reads), rotation identity (only positions are baked); nullopt while
+    // layer 0 was empty. Throws on a joint frameStart does not pose.
+    virtual std::optional<msm2::Mat4> posedJoint(uint32_t hash) const = 0;
 };
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim);

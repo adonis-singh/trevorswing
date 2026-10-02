@@ -297,7 +297,7 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
   InputHost ih;
   ih.cam = &cam;
   st::TransitionManager tm{};
-  HostAim aim;
+  HostAim aim(anim);
   wc.reset();
   hunter.reset();
   shakes->reset();

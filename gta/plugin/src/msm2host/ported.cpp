@@ -4221,7 +4221,7 @@ private:
     bool crestReq_ = false;   // vf129 or the sling requested HeroStateLedgeCrest (td in crestHost_)
     st::FallData crestJump_{};  // the ledge crest's HeroStateJump request
     HostShakes shakes_;
-    HostAim aim_;
+    HostAim aim_{anim_};
     msm2::camerashake::Shaker shaker_{};
     ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;

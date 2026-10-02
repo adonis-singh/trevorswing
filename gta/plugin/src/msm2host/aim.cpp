@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "ported.h"
 #include "tminput.h"
 
 namespace msm2host {
@@ -12,18 +13,31 @@ using msm2::FloatFromBits;
 using msm2::Mat4;
 using msm2::Vec3;
 
-struct World final : msm2::anim::AimWorld {
+// Joints by the hash 0xf699f0 asks for: head (0xd3491188 first, which neither hero's skeleton has) and aimTarget.
+constexpr uint32_t kHead = 0x37519912, kAimTarget = 0x78d9813a;
+
+struct AimW final : msm2::anim::AimWorld {
     const AimIn& in;
-    explicit World(const AimIn& i) : in(i) {}
+    const SwingAnim& anim;
+    AimW(const AimIn& i, const SwingAnim& a) : in(i), anim(a) {}
     float Dt() override { return in.dt; }
     float FrameTime() override { return in.dt; }
     Mat4 ActorTransform() override { return in.hero; }
     Mat4 Camera() override { return in.camera; }
-    // STAND-IN: no head joint (0xd3491188 / 0x37519912) or body joint 0x78d9813a read; the origin is the hero origin.
-    // Only the point sources (LookAt, CameraTarget), which decline here, aim from it.
-    bool HeadPoint(Vec3*) override { return false; }
+    bool HeadPoint(Vec3* p) override {
+        const std::optional<Mat4> j = anim.posedJoint(kHead);
+        if (j) *p = {j->r[3].x, j->r[3].y, j->r[3].z};
+        return j.has_value();
+    }
+    // STAND-IN: Entity_WorldBounds +0 as the hero origin; read only on frames whose layer-0 pose was empty.
     Vec3 BoundsPoint() override { return {in.hero.r[3].x, in.hero.r[3].y, in.hero.r[3].z}; }
-    bool LookJoint(Vec3*) override { return false; }
+    bool LookJoint(Vec3* p) override {
+        const std::optional<Mat4> j = anim.posedJoint(kAimTarget);
+        if (!j) return false;
+        const Mat4 m = msm2::Mul(*j, in.hero);
+        *p = {m.r[3].x, m.r[3].y, m.r[3].z};
+        return true;
+    }
     float YawLimit() override { return FloatFromBits(0x40278d36); }       // .data 0x99c9898 (150 deg)
     float StickMin() override { return FloatFromBits(0x3d23d70a); }       // .data 0x99c181c (0.04)
     float StickDeadZone() override { return FloatFromBits(0x3df5c28f); }  // .data 0x99c1824 (0.12)
@@ -47,7 +61,7 @@ struct World final : msm2::anim::AimWorld {
 
 // AimAngleGeneratorLocal vf0 0xf67330: source 8, all sources allowed, flags bit 3, origin (0, 1.5, 0) in actor space,
 // springs (-1.35, -35, 360 deg/s), +0x174 = -1, +0x1ac / +0x1b0 = 0x7149f2ca, the rest 0.
-HostAim::HostAim() : g_{} {
+HostAim::HostAim(const SwingAnim& anim) : anim_(anim), g_{} {
     g_.source = 8;
     g_.flags = 8;
     g_.originLocal = {0.0f, 1.5f, 0.0f};
@@ -61,7 +75,7 @@ HostAim::HostAim() : g_{} {
 }
 
 void HostAim::update(const AimIn& in) {
-    World w(in);
+    AimW w(in, anim_);
     msm2::anim::AimUpdate(g_, 0, w);
 }
 

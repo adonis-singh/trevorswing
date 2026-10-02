@@ -10,6 +10,10 @@ Joints, by the hash the game queries:
              on Peter it is the aimTarget joint with an identity offset.
   0xbc899af4 sync: 0x28da300 (a clip's joint at a time), the hero origin in the wall crawl Corner setup.
   0x6fa4c3e9 cameraTarget: 0x28da300, the SprintMount camera target (OnEnter 0x1318650, camera motion 0x131c500).
+  0x78d9813a aimTarget, 0x37519912 head: JointA 0x2b15dc0, the wall crawl Idle head share (0x1459690) and the
+             AimAngleGenerator's look joint and look origin (0xf699f0).
+  0x0b11bab9 a_body, 0x5cdc16fb / 0xc5acb805 wrists, 0x5b19cd33 / 0x22e68930 feet (and chest): JointA, the wall crawl
+             camera fade (vf20 0x13dc060).
 Positions are forward kinematics of the clip's local tracks over the skeleton (bind locals where a clip has no
 track), row-vector, y up, z forward. Additive clips are not baked (the graph pose takes the base of additive blends).
 
@@ -36,6 +40,9 @@ CHEST = 0x23D65072
 AIM_LOCATOR = 0xE3A5E47F
 SYNC = 0xBC899AF4
 CAMERA_TARGET = 0x6FA4C3E9
+AIM_TARGET = 0x78D9813A
+HEAD = 0x37519912
+FADE_BONES = (0x0B11BAB9, 0x5CDC16FB, 0xC5ACB805, 0x5B19CD33, 0x22E68930)
 S_LOCATOR_INDEX = 0x731CBC2E
 S_LOCATORS = 0x9F614FAB
 
@@ -84,6 +91,7 @@ def main():
     sk = Skeleton(model)
     joints = [(CHEST, sk.hashes.index(CHEST)), (AIM_LOCATOR, locator_joint(model, AIM_LOCATOR)),
               (SYNC, sk.hashes.index(SYNC)), (CAMERA_TARGET, sk.hashes.index(CAMERA_TARGET))]
+    joints += [(h, sk.hashes.index(h)) for h in (AIM_TARGET, HEAD) + FADE_BONES]
     print("joints:", [(f"{h:#010x}", sk.names[j]) for h, j in joints])
     out = {}
     for animset in STACKS[hero]:

@@ -60,8 +60,8 @@ void Prelude(AimGenerator& a, float dt, AimWorld& w) {
   a.origin = ToWorld(a.actor, a.originLocal);
   Vec3 j{0.0f, 0.0f, 0.0f};
   w.LookJoint(&j);
-  a.jointLocal = j;
-  a.joint = ToWorld(a.actor, a.jointLocal);
+  a.jointWorld = j;
+  a.joint = ToWorld(a.actor, a.jointWorld);
   a.camera = w.Camera();
 }
 
@@ -136,7 +136,7 @@ void AimUpdate(AimGenerator& a, uint8_t snap, AimWorld& w) {
     a.timer = 0.0f;
   }
   if (a.flags & 0x10) return;
-  // Source 0x400 (look at jointLocal) tests +0x1b8 bit 0 as a signed 1-bit field for > 0 (shl 31, jle): never.
+  // Source 0x400 (look at jointWorld) tests +0x1b8 bit 0 as a signed 1-bit field for > 0 (shl 31, jle): never.
 
   sf c1 = FloatFromBits(0xbfaccccd), c2 = FloatFromBits(0xc20c0000), rateDeg = FloatFromBits(0x43b40000);
   const Vec3 pos = Row(a.actor.r[3]);

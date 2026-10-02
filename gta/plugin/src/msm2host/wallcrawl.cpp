@@ -822,7 +822,11 @@ struct SharedW final : wc::SharedWorld {
     void ReleaseHandle(uint32_t* h) override { *h = 0; }
     void CustomIkHold(bool) override {}
     void TraversalTrackerClear() override {}
-    bool AimBone(Vec3*) override { return false; }  // STAND-IN: no skeleton
+    bool AimBone(Vec3* p) override {
+        const std::optional<Mat4> j = m.anim.posedJoint(0x78d9813a);
+        if (j) *p = row(*j, 3);
+        return j.has_value();
+    }
     bool GraphAnimTime(uint32_t a, float* phase, float* len) override {
         const ag::Instance* c = m.findAnim(a);
         if (!c) return false;
@@ -891,7 +895,7 @@ struct MoveW final : wc::MoveWorld {
     }
     void SetLook(const Vec3&) override {}
     Mat4 ViewXform() override { return m.f->camera; }
-    Mat4 Bone(uint32_t) override { return m.hm.actor; }  // STAND-IN: no skeleton, every bone at the hero origin
+    Mat4 Bone(uint32_t h) override { return m.anim.posedJoint(h).value(); }
     int16_t Fade() override { return m.fade; }
     void SetFade(int16_t v) override { m.fade = v; }
     void SetFacing(const Vec3& v) override { m.hm.crawlForward = v; }

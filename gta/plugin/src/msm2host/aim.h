@@ -2,8 +2,8 @@
 // and the update 0xf68eb0(aim, 0) its component batches run each frame, and the update the states call again, over
 // the hero matrix, the host camera and the left stick.
 // The states send yaw() / pitch() to the hero graph as head-look variables (crawl Idle 0x3cb31d7d / 0x3ecc7218).
-// Not MSM2 here (STAND-IN in aim.cpp): the look origin is the hero origin (no head joint read) and the sources other
-// than the stick and the camera decline; in traversal states MSM2 took only those two (dev/aim-crawl1, 1224 updates).
+// Not MSM2 here (STAND-IN in aim.cpp): the sources other than the stick and the camera decline; in traversal states
+// MSM2 took only those two (dev/aim-crawl2, 1329 updates).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 
@@ -12,6 +12,7 @@
 namespace msm2host {
 
 class HostTmInput;
+class SwingAnim;
 class TmInputHost;
 
 // What one update reads.
@@ -25,7 +26,7 @@ struct AimIn {
 
 class HostAim {
 public:
-    HostAim();
+    explicit HostAim(const SwingAnim& anim);
     // The batch 0xf67600: `crawl` = macro bit 0x4000, `up` the mover's reference up.
     void frame(bool crawl, const msm2::Vec3& up) { msm2::anim::AimFrame(g_, crawl, up); }
     void update(const AimIn& in);
@@ -35,6 +36,7 @@ public:
     float pitch() const { return g_.pitch; }  // vf10 +0x180
 
 private:
+    const SwingAnim& anim_;
     msm2::anim::AimGenerator g_;
 };
 

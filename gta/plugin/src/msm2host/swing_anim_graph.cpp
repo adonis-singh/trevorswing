@@ -25,6 +25,8 @@ namespace ag = msm2::animgraph;
 constexpr uint32_t kFallMode = 0xcf48f8a7, kFallModeAirPose = 0xc2b934e1, kIndex = 0x6db5aa73,
                    kIndexOne = 0x0434dc07;
 constexpr uint32_t kChest = 0x23d65072, kLocator = 0xe3a5e47f;  // SwingVars' joints
+// The wall crawl's and the AimAngleGenerator's: aimTarget, head, a_body, the wrists and the feet.
+constexpr uint32_t kPosed[] = {0x78d9813a, 0x37519912, 0x0b11bab9, 0x5cdc16fb, 0xc5acb805, 0x5b19cd33, 0x22e68930};
 
 msm2::Mat4 atPosition(const msm2::Vec3& p) {
     msm2::Mat4 m{};
@@ -122,6 +124,7 @@ void GraphSwingAnim::reset() {
     graph_ = ag::Graph(data_, picker());
     events_.clear();
     entityPose_ = {{kChest, std::nullopt}, {kLocator, std::nullopt}};
+    for (uint32_t h : kPosed) entityPose_[h] = std::nullopt;
     select_ = {};
     select_.rng[0] = 123456789;  // without initAnimRng() the game's generator is not known; Marsaglia's seed
     select_.rng[1] = 362436069;
@@ -188,6 +191,12 @@ msm2::Vec3 GraphSwingAnim::jointPosition(const ag::Instance& in, uint32_t hash) 
 
 ag::Graph::JointSample GraphSwingAnim::jointSample(uint32_t joint) const {
     return [this, joint](uint32_t key, float time) { return joints_.At(graph_.data(), key, joint, time); };
+}
+
+std::optional<msm2::Mat4> GraphSwingAnim::posedJoint(uint32_t hash) const {
+    const std::optional<msm2::Vec3>& p = entityPose_.at(hash);
+    if (!p) return std::nullopt;
+    return atPosition(*p);
 }
 
 void GraphSwingAnim::frameStart(float dt) {

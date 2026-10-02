@@ -19,8 +19,8 @@ struct AimGenerator {
   uint8_t padf4[0x24];
   Vec3 origin;          // +0x118 look origin, world
   Vec3 originLocal;     // +0x124 look origin, actor space, springed
-  Vec3 joint;           // +0x130 jointLocal through the actor
-  Vec3 jointLocal;      // +0x13c joint 0x78d9813a
+  Vec3 joint;           // +0x130 jointWorld through the actor once more
+  Vec3 jointWorld;      // +0x13c joint 0x78d9813a, world
   uint8_t pad148[0x14];
   uint32_t source;      // +0x15c source of the last update
   uint32_t mask;        // +0x160 allowed sources, 0 = all

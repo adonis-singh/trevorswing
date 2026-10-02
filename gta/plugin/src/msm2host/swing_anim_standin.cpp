@@ -98,6 +98,7 @@ public:
     msm2::Vec3 jointPosition(const msm2::animgraph::Instance&, uint32_t) const override {
         throw std::logic_error("swing anim stand-in has no joint tracks");
     }
+    std::optional<msm2::Mat4> posedJoint(uint32_t) const override { return std::nullopt; }
 
 private:
     Graph graph_;
