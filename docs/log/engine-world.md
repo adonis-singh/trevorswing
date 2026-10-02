@@ -25,6 +25,31 @@
   clip time mapping and the motion-tree compose, waiting for gta-re's clipeval recordings.
 - **Engine-only build:** `cmake --build build/ew --target <t>` (configured from the top level).
 
+## 2026-10-02 03:30 — the ped's ground contacts, pp_impacts translated
+
+- **Who writes the ped's ground manifold** (write watchpoints, 00:14 gta5b session, manifold 0xbd74f40 between
+  the map inst and the ped inst, `data/engine/re/pedwatch.txt`): the narrow phase on worker threads,
+  0x10a5376 -> 0x10a6136 -> 0x10a40ae / 0x10a3f79 -> 0x1074743 / 0x1071416 -> contact adders 0x105e7a0 /
+  0x105e610 (count +0xfc at 0x105e9ab / 0x105e58c, normal +0x50 at 0x105e962 / 0x105e8bc); a main-thread refresh
+  in the simulator update, 0x1080bf8 -> 0x107c88d -> 0x1066b07 / 0x1066aef (count 0x105d0b2, normal 0x105d039 /
+  0x105f98e); the ped itself removes the contacts it consumed (0x10734e9 from 0x1b5e5a9 <- 0x1b534b9).
+- **pp_impacts (CPed vf +0x3d8 0x1b53480):** traced on the 00:14 recordings (942 / 213 / 182 / 1048 / 625 calls,
+  all return; executed set 1259 -> 2603 instructions) and translated, 39 functions
+  (`.agent/swarm/engine-world/impactslift.sh`). `tse_ped_dump_trace --hook pp_impacts --lifted`: walk_stop
+  942/942, run_stop 213/213, sprint_stop 182/182, turns 1048/1048, terrain 625/625 equal (3010/3010).
+- **The exe on the recorded dumps vs the recording:** the ground differs in 37/213 (run_stop) to 417/625
+  (terrain) calls: the traced run finds no ground (+0x15b4 stays -1e6, normal 0) where the game found z 29.69,
+  normal z 1. 0x1b56f90 walks list A[0..+0x2c) then list B[0..+0x30) of the iterator; the recorded counts reach
+  A 1, B 2, and in the differing calls the composite manifold is B[0], whose sub-manifolds (+0xfb of them, array
+  [m+0x90]+0xa8) the spec did not dump. bf738cdf dumps A[0], B[0], B[1] each with insts, contacts c0..c3, the
+  composite and sub-manifolds s0..s3 (recorded maxima: 4 sub-manifolds, 3 contacts). Re-record queued on gta5b.
+- **pp_mover (vf +0x210 0x1b49250):** its tail 0xc15d50 -> 0x15c6d50 calls vf +0x20 of each anim director
+  component, which pushes onto the anim job ring (0x141fb5 spins on .data 0x2e70f08 in the tracer). The
+  translation stops at 0xc15d50: the engine's anim side does that part. The fetch no longer runs it.
+- **Next: the narrow phase.** Hook `nf_pair` 0x106f530 (b43311da), the per-pair narrow phase the worker chain
+  runs, for pairs whose manifold holds the player's inst: pair, both bounds with composite children and matrices,
+  manifold group pre and post. Recorded in the queued gta5b session, then traced and lifted like pp_impacts.
+
 ## 2026-10-01 — rage clip evaluation, lifter
 
 - `engine/importer/Clips.cs` writes raw crAnimation sequences (32-byte header + data) and the 6-byte channel ops
