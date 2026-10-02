@@ -144,55 +144,13 @@ constexpr uint64_t kDrain = 0xf7a350, kJobCreate = 0x141e70, kJobEnqueue = 0x141
 constexpr uint64_t kQueues[] = {0x443beb8, 0x4440828, 0x4437478, 0x4445198};
 constexpr uint64_t kQueueCount = 0x3008, kQueueWorkers = 0x4968;
 
-// A memory dump: "TSMEM001", u64 image base, u64 image size, then {u64 address, u64 size, bytes} chunks,
-// page-aligned, in address order (the hook's dump_memory).
-struct GameMemory {
-  int fd = -1;
-  uint64_t image_base = 0;
-  std::vector<uint64_t> starts, ends, offsets;
-  void open(const std::string& path) {
-    if (fd >= 0) ::close(fd);
-    starts.clear(), ends.clear(), offsets.clear();
-    fd = ::open(path.c_str(), O_RDONLY);
-    char magic[8];
-    uint64_t hdr[2];
-    if (fd < 0 || pread(fd, magic, 8, 0) != 8 || std::memcmp(magic, "TSMEM001", 8) || pread(fd, hdr, 16, 8) != 16) {
-      std::fprintf(stderr, "%s: not a TSMEM001 memory dump\n", path.c_str());
-      std::exit(2);
-    }
-    image_base = hdr[0];
-    for (uint64_t o = 24; pread(fd, hdr, 16, o) == 16; o += 16 + hdr[1]) {
-      starts.push_back(hdr[0]);
-      ends.push_back(hdr[0] + hdr[1]);
-      offsets.push_back(o + 16);
-    }
-  }
-  bool has(uint64_t page) const {
-    auto i = std::upper_bound(starts.begin(), starts.end(), page) - starts.begin() - 1;
-    return i >= 0 && page + 0x1000 <= ends[i];
-  }
-  // The page at live address page, rebased, into dst (async-signal-safe).
-  void read(uint64_t page, uint8_t* dst) const {
-    auto i = std::upper_bound(starts.begin(), starts.end(), page) - starts.begin() - 1;
-    if (pread(fd, dst, 0x1000, offsets[i] + page - starts[i]) != 0x1000) _exit(2);
-    rebase(dst, 0x1000, page);
-  }
-};
 GameMemory g_mem;
-
-struct Writable {
-  uint64_t lo, hi;
-  std::vector<uint8_t> pristine;
-};
 
 std::vector<uint64_t> g_loaded;               // heap pages read from the memory dump in this call (reserved, kMaxLoaded)
 constexpr size_t kMaxLoaded = 1 << 16;
 // --touched: such page -> the first instruction to access it (an RVA in the image, else its address: ucrtbase's memcpy)
 std::map<uint64_t, uint64_t> g_touched_call;
 bool g_touch = false;
-sigjmp_buf g_call_jmp;
-bool g_in_call = false;
-uint64_t g_fault_rip = 0, g_fault_addr = 0;
 void on_segv(int, siginfo_t* si, void* ctx) {
   uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
   uint64_t a = (uint64_t)si->si_addr, page = a & ~0xfffull;
@@ -252,87 +210,16 @@ void on_unresolved(const char* import) {
   stop_call(~2ull);
 }
 
-std::vector<uint64_t> g_steps;                          // image RVAs single-stepped in this call
-std::set<std::pair<uint64_t, uint64_t>> g_icalls_call;  // (site RVA, target address) in this call
-std::set<uint64_t> g_patched_jumps;                     // RVAs of the jmp rax that patch_jump writes
-uint64_t g_prev = 0;
-
-// Indirect call (ff /2) or jump (ff /4: jump tables and virtual tail calls).
-bool indirect_call(uint64_t at) {
-  const uint8_t* p = (const uint8_t*)at;
-  if ((p[0] & 0xf0) == 0x40) p++;
-  return p[0] == 0xff && (((p[1] >> 3) & 7) == 2 || ((p[1] >> 3) & 7) == 4);
-}
-
-void on_alarm(int, siginfo_t*, void* ctx) {
-  if (!g_in_call) return;
-  g_fault_rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
-  g_fault_addr = ~0ull;
-  siglongjmp(g_call_jmp, 1);
-}
-
 void on_trap(int, siginfo_t*, void* ctx) {
-  uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
-  bool in = rip >= g_exe.base && rip < g_exe.base + g_exe.size;
-  if (in) g_steps.push_back(rip - g_exe.base);
-  if (g_prev && indirect_call(g_prev) && !g_patched_jumps.count(g_prev - g_exe.base))
-    g_icalls_call.insert({g_prev - g_exe.base, rip});
-  g_prev = in ? rip : 0;
+  trace_step(((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP]);
 }
 
-struct Args {
-  uint64_t rcx, rdx, r8, r9;
-  uint64_t fn, trace, xmm2;
-  uint64_t rsp = entry_rsp() + 8;  // rsp before the call
-};
-
-uint64_t g_host_rsp = 0, g_call_target = 0;
-
-// ms_abi call with the recorded argument registers (xmm2: its low float) on the replay stack and every other
-// register zero, as a translation's entry starts (Cpu c{}); with a->trace, EFLAGS.TF is set across the call.
-__attribute__((noinline)) void invoke(Args* a) {
-  g_call_target = a->fn;
-  asm volatile(
-      "push %%rbx\n"
-      "push %%rbp\n"
-      "mov %%rsp, %1\n"
-      "mov %0, %%rbx\n"
-      "vzeroall\n"
-      "mov 0x00(%%rbx), %%rcx\n"
-      "mov 0x08(%%rbx), %%rdx\n"
-      "mov 0x10(%%rbx), %%r8\n"
-      "mov 0x18(%%rbx), %%r9\n"
-      "movd 0x30(%%rbx), %%xmm2\n"
-      "mov 0x38(%%rbx), %%rsp\n"
-      "cmpq $0, 0x28(%%rbx)\n"
-      "je 1f\n"
-      "pushfq\n"
-      "orq $0x100, (%%rsp)\n"
-      "popfq\n"
-      "1:\n"
-      "xor %%eax, %%eax\n"
-      "xor %%ebx, %%ebx\n"
-      "xor %%esi, %%esi\n"
-      "xor %%edi, %%edi\n"
-      "xor %%ebp, %%ebp\n"
-      "xor %%r10d, %%r10d\n"
-      "xor %%r11d, %%r11d\n"
-      "xor %%r12d, %%r12d\n"
-      "xor %%r13d, %%r13d\n"
-      "xor %%r14d, %%r14d\n"
-      "xor %%r15d, %%r15d\n"
-      "call *%2\n"
-      "pushfq\n"
-      "andq $-0x101, (%%rsp)\n"
-      "popfq\n"
-      "mov %1, %%rsp\n"
-      "pop %%rbp\n"
-      "pop %%rbx\n"
-      :
-      : "r"(a), "m"(g_host_rsp), "m"(g_call_target)
-      : "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "xmm0", "xmm1",
-        "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
-        "xmm15", "memory", "cc");
+// An entry's call on the replay stack: its float argument in xmm2's low lane, the fifth argument slot kept as
+// placed.
+Args call_args(const ts::Regs& r, uint64_t fn, bool trace) {
+  Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, fn, trace, *(const uint64_t*)(entry_rsp() + 0x28), entry_rsp()};
+  std::memcpy(a.xmm[2], r.xmm[2], 4);
+  return a;
 }
 
 // 0x141e70 reached: the call stops and is counted as a fault at its return address, address 0.
@@ -372,17 +259,6 @@ MSABI uint64_t exe_qpc(uint64_t* counter) {
 constexpr uint64_t kStricmpSlot = 0x51227f4;
 MSABI uint64_t exe_stricmp(uint64_t a, uint64_t b) { return liftStricmp(a, b); }
 
-void patch_jump(uint64_t rva, const void* to) {
-  g_patched_jumps.insert(rva + 10);
-  uint8_t* p = (uint8_t*)(g_exe.base + rva);
-  mprotect((void*)((uint64_t)p & ~0xfffull), 0x2000, PROT_READ | PROT_WRITE | PROT_EXEC);
-  p[0] = 0x48;
-  p[1] = 0xb8;
-  std::memcpy(p + 2, &to, 8);
-  p[10] = 0xff;
-  p[11] = 0xe0;
-}
-
 // The heap pages of a call's pre dumps, mapped once per call: the memory dump's bytes (0xcd where the game had nothing),
 // the dumps over them.
 struct Memory {
@@ -414,45 +290,6 @@ struct Memory {
     runs.clear();
   }
 };
-
-std::vector<uint8_t> pe_header(const std::string& exe) {
-  FILE* f = std::fopen(exe.c_str(), "rb");
-  std::vector<uint8_t> h(0x1000);
-  if (!f || std::fread(h.data(), 1, h.size(), f) != h.size()) std::exit(2);
-  std::fclose(f);
-  return h;
-}
-
-// The import address table (data directory 12) as bound by load_images; the live game's values (dumps, memory.bin
-// pages of .data) point into the game process's DLLs.
-std::pair<uint64_t, std::vector<uint8_t>> bound_iat(const std::string& exe) {
-  auto h = pe_header(exe);
-  uint32_t lfanew, rva, size;
-  std::memcpy(&lfanew, &h[0x3c], 4);
-  std::memcpy(&rva, &h[lfanew + 24 + 0x70 + 12 * 8], 4);
-  std::memcpy(&size, &h[lfanew + 24 + 0x70 + 12 * 8 + 4], 4);
-  const uint8_t* p = (const uint8_t*)(g_exe.base + rva);
-  return {g_exe.base + rva, std::vector<uint8_t>(p, p + size)};
-}
-
-// Writable sections (.data/.bss) from the exe's section table.
-std::vector<Writable> writable_sections(const std::string& exe) {
-  auto h = pe_header(exe);
-  uint32_t lfanew, rva, vsize, flags;
-  uint16_t nsec, opt;
-  std::memcpy(&lfanew, &h[0x3c], 4);
-  std::memcpy(&nsec, &h[lfanew + 6], 2);
-  std::memcpy(&opt, &h[lfanew + 20], 2);
-  std::vector<Writable> v;
-  for (uint16_t i = 0; i < nsec; i++) {
-    const uint8_t* sh = &h[lfanew + 24 + opt + 40 * i];
-    std::memcpy(&vsize, sh + 8, 4);
-    std::memcpy(&rva, sh + 12, 4);
-    std::memcpy(&flags, sh + 36, 4);
-    if (flags & 0x80000000u) v.push_back({g_exe.base + rva, g_exe.base + rva + vsize, {}});
-  }
-  return v;
-}
 
 }  // namespace
 
@@ -728,14 +565,14 @@ int main(int argc, char** argv) {
     bool faulted = sigsetjmp(g_call_jmp, 1) != 0;
     if (!faulted) {
       setitimer(ITIMER_REAL, &watchdog, nullptr);
-      Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(entry->rva), trace_out != nullptr, r.xmm_u(2)};
+      Args a = call_args(r, g_exe.va(entry->rva), trace_out != nullptr);
       invoke(&a);
       for (size_t i = 0; i < posts.size(); i++) {
         const uint64_t at = in_live(posts[i]->addr) ? g_exe.base + (posts[i]->addr - g_live) : posts[i]->addr;
         gots[i].assign((const uint8_t*)at, (const uint8_t*)at + posts[i]->data.size());
       }
       stepped = true;
-      Args d = {0, 0, 0, 0, g_exe.va(kDrain), trace_out != nullptr, 0};
+      Args d = call_args({}, g_exe.va(kDrain), trace_out != nullptr);
       invoke(&d);
     }
     setitimer(ITIMER_REAL, &off, nullptr);
@@ -816,9 +653,9 @@ int main(int argc, char** argv) {
             entry->lifted(r.rcx, r.rdx, r.xmm_u(2));
             tse::traffic::DeferredDrain(entry_rsp());
           } else {
-            Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(entry->rva), 0, r.xmm_u(2)};
+            Args a = call_args(r, g_exe.va(entry->rva), false);
             invoke(&a);
-            Args d = {0, 0, 0, 0, g_exe.va(kDrain), 0, 0};
+            Args d = call_args({}, g_exe.va(kDrain), false);
             invoke(&d);
           }
         }

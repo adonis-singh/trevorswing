@@ -170,42 +170,15 @@ std::vector<SnapPage> load_snap(const std::string& path) {
   return v;
 }
 
-// memory.bin (TSMEM001: u64 image base, u64 image size, then {u64 address, u64 size, bytes} per page-aligned chunk)
-struct GameMemory {
-  int fd = -1;
-  std::vector<uint64_t> start, size, offset;
-};
-GameMemory g_memory;
+GameMemory g_memory;  // --memory
 
-void load_memory(const char* path) {
-  g_memory.fd = open(path, O_RDONLY);
-  char magic[8];
-  if (g_memory.fd < 0 || pread(g_memory.fd, magic, 8, 0) != 8 || std::memcmp(magic, "TSMEM001", 8)) {
-    std::fprintf(stderr, "%s: not a TSMEM001 memory dump\n", path);
-    std::exit(2);
-  }
-  uint64_t head[2];
-  for (uint64_t o = 24; pread(g_memory.fd, head, 16, o) == 16; o += 16 + head[1]) {
-    g_memory.start.push_back(head[0]);
-    g_memory.size.push_back(head[1]);
-    g_memory.offset.push_back(o + 16);
-  }
-}
-
-// The live page `live` from memory.bin into the mapped page `page` (rebased); false when the game had none there.
+// The live page `live` from the memory dump into the mapped page `page`; false when the game had none there.
 bool fill_from_memory(uint64_t page, uint64_t live) {
-  if (g_memory.fd < 0) return false;
-  size_t i = std::upper_bound(g_memory.start.begin(), g_memory.start.end(), live) - g_memory.start.begin();
-  if (i == 0 || live + 0x1000 > g_memory.start[i - 1] + g_memory.size[i - 1]) return false;
-  if (pread(g_memory.fd, (void*)page, 0x1000, g_memory.offset[i - 1] + live - g_memory.start[i - 1]) != 0x1000) _exit(2);
-  rebase((uint8_t*)page, 0x1000, live);
+  if (g_memory.fd < 0 || !g_memory.has(live)) return false;
+  g_memory.read(live, (uint8_t*)page);
   return true;
 }
 
-struct Writable {
-  uint64_t lo, hi;
-  std::vector<uint8_t> pristine;
-};
 std::vector<Writable> g_writable;
 bool in_writable(uint64_t a) {
   for (auto& w : g_writable)
@@ -218,9 +191,6 @@ std::set<uint64_t> g_missing_call, g_data_call;  // heap pages (live = mapped ad
 bool g_touch = false;
 std::vector<std::pair<uint64_t, uint64_t>>* g_runs = nullptr;  // the current call's mapped heap
 std::map<uint64_t, uint64_t> g_touched_call;                    // page -> first rip RVA
-sigjmp_buf g_call_jmp;
-bool g_in_call = false;
-uint64_t g_fault_rip = 0, g_fault_addr = 0;
 const char* g_unresolved = nullptr;  // the unbound import the faulted call reached
 // pe's stub for an unbound import: inside a call, a fault of that call.
 void on_unresolved(const char* import) {
@@ -269,26 +239,7 @@ void on_fault(int sig, siginfo_t* si, void* ctx) {
   _exit(2);
 }
 
-void on_alarm(int, siginfo_t*, void* ctx) {
-  if (!g_in_call) return;
-  g_fault_rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
-  g_fault_addr = ~0ull;
-  siglongjmp(g_call_jmp, 1);
-}
-
-std::vector<uint64_t> g_steps;                      // image RVAs single-stepped in this call
-std::set<std::pair<uint64_t, uint64_t>> g_icalls_call;  // (site RVA, target address) in this call
-uint64_t g_prev = 0;
 bool g_tracing = false;  // the current call is single-stepped for --trace
-
-// call through a register or memory, or jmp through memory (virtual tail calls)
-std::set<uint64_t> g_patched_jumps;  // the jmp rax of each patch_jump (RVA), not the game's code
-
-bool indirect_call(uint64_t at) {
-  const uint8_t* p = (const uint8_t*)at;
-  if ((p[0] & 0xf0) == 0x40) p++;
-  return p[0] == 0xff && (((p[1] >> 3) & 7) == 2 || ((p[1] >> 3) & 7) == 4);  // call / jmp through r/m
-}
 
 void on_trap(int, siginfo_t*, void* ctx) {
   auto& gr = ((ucontext_t*)ctx)->uc_mcontext.gregs;
@@ -296,91 +247,13 @@ void on_trap(int, siginfo_t*, void* ctx) {
     gr[REG_EFL] &= ~0x100ll;
     return;
   }
-  uint64_t rip = gr[REG_RIP];
-  bool in = rip >= g_exe.base && rip < g_exe.base + g_exe.size;
-  if (in) g_steps.push_back(rip - g_exe.base);
-  if (g_prev && indirect_call(g_prev) && !g_patched_jumps.count(g_prev - g_exe.base))
-    g_icalls_call.insert({g_prev - g_exe.base, rip});
-  g_prev = in ? rip : 0;
-}
-
-struct Args {
-  uint64_t rcx, rdx, r8, r9;
-  uint8_t xmm[4][16];
-  uint64_t fn, trace, arg5, rsp;
-};
-
-uint64_t g_host_rsp = 0, g_call_target = 0;
-
-// ms_abi call with the recorded argument registers on the stack at a->rsp (the callee's entry rsp, arg5 at
-// [rsp+0x28]) and every other register zero, as a translation's entry starts (Cpu c{}); with a->trace, EFLAGS.TF is
-// set across the call.
-__attribute__((noinline)) void invoke(Args* a) {
-  g_call_target = a->fn;
-  asm volatile(
-      "push %%rbx\n"
-      "push %%rbp\n"
-      "mov %%rsp, %1\n"
-      "mov %0, %%rbx\n"
-      "vzeroall\n"
-      "movdqu 0x20(%%rbx), %%xmm0\n"
-      "movdqu 0x30(%%rbx), %%xmm1\n"
-      "movdqu 0x40(%%rbx), %%xmm2\n"
-      "movdqu 0x50(%%rbx), %%xmm3\n"
-      "mov 0x00(%%rbx), %%rcx\n"
-      "mov 0x08(%%rbx), %%rdx\n"
-      "mov 0x10(%%rbx), %%r8\n"
-      "mov 0x18(%%rbx), %%r9\n"
-      "mov 0x78(%%rbx), %%rsp\n"
-      "add $8, %%rsp\n"
-      "mov 0x70(%%rbx), %%rax\n"
-      "mov %%rax, 0x20(%%rsp)\n"
-      "cmpq $0, 0x68(%%rbx)\n"
-      "je 1f\n"
-      "pushfq\n"
-      "orq $0x100, (%%rsp)\n"
-      "popfq\n"
-      "1:\n"
-      "xor %%eax, %%eax\n"
-      "xor %%ebx, %%ebx\n"
-      "xor %%esi, %%esi\n"
-      "xor %%edi, %%edi\n"
-      "xor %%ebp, %%ebp\n"
-      "xor %%r10d, %%r10d\n"
-      "xor %%r11d, %%r11d\n"
-      "xor %%r12d, %%r12d\n"
-      "xor %%r13d, %%r13d\n"
-      "xor %%r14d, %%r14d\n"
-      "xor %%r15d, %%r15d\n"
-      "call *%2\n"
-      "pushfq\n"
-      "andq $-0x101, (%%rsp)\n"
-      "popfq\n"
-      "mov %1, %%rsp\n"
-      "pop %%rbp\n"
-      "pop %%rbx\n"
-      :
-      : "r"(a), "m"(g_host_rsp), "m"(g_call_target)
-      : "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "xmm0", "xmm1",
-        "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
-        "xmm15", "memory", "cc");
+  trace_step(gr[REG_RIP]);
 }
 
 std::vector<uint64_t> g_jobs;
 MSABI uint64_t stub_enqueue(uint64_t job) {
   g_jobs.push_back(job);
   return 0;
-}
-
-void patch_jump(uint64_t rva, const void* to) {
-  g_patched_jumps.insert(rva + 10);
-  uint8_t* p = (uint8_t*)(g_exe.base + rva);
-  mprotect((void*)((uint64_t)p & ~0xfffull), 0x2000, PROT_READ | PROT_WRITE | PROT_EXEC);
-  p[0] = 0x48;
-  p[1] = 0xb8;
-  std::memcpy(p + 2, &to, 8);
-  p[10] = 0xff;
-  p[11] = 0xe0;
 }
 
 // Heap pages of the snapshot and of the dumps, mapped once per call: snapshot bytes first (with --memory, memory.bin's
@@ -428,45 +301,6 @@ struct Memory {
     runs.clear();
   }
 };
-
-std::vector<uint8_t> pe_header(const std::string& exe) {
-  FILE* f = std::fopen(exe.c_str(), "rb");
-  std::vector<uint8_t> h(0x1000);
-  if (!f || std::fread(h.data(), 1, h.size(), f) != h.size()) std::exit(2);
-  std::fclose(f);
-  return h;
-}
-
-// The import address table (data directory 12) as bound by load_images; the live game's values (dumps, snapshot
-// pages of .data) point into the game process's DLLs.
-std::pair<uint64_t, std::vector<uint8_t>> bound_iat(const std::string& exe) {
-  auto h = pe_header(exe);
-  uint32_t lfanew, rva, size;
-  std::memcpy(&lfanew, &h[0x3c], 4);
-  std::memcpy(&rva, &h[lfanew + 24 + 0x70 + 12 * 8], 4);
-  std::memcpy(&size, &h[lfanew + 24 + 0x70 + 12 * 8 + 4], 4);
-  const uint8_t* p = (const uint8_t*)(g_exe.base + rva);
-  return {g_exe.base + rva, std::vector<uint8_t>(p, p + size)};
-}
-
-// Writable sections (.data/.bss) from the exe's section table.
-std::vector<Writable> writable_sections(const std::string& exe) {
-  auto h = pe_header(exe);
-  uint32_t lfanew, rva, vsize, flags;
-  uint16_t nsec, opt;
-  std::memcpy(&lfanew, &h[0x3c], 4);
-  std::memcpy(&nsec, &h[lfanew + 6], 2);
-  std::memcpy(&opt, &h[lfanew + 20], 2);
-  std::vector<Writable> v;
-  for (uint16_t i = 0; i < nsec; i++) {
-    const uint8_t* sh = &h[lfanew + 24 + opt + 40 * i];
-    std::memcpy(&vsize, sh + 8, 4);
-    std::memcpy(&rva, sh + 12, 4);
-    std::memcpy(&flags, sh + 36, 4);
-    if (flags & 0x80000000u) v.push_back({g_exe.base + rva, g_exe.base + rva + vsize, {}});
-  }
-  return v;
-}
 
 // --loop out: the vehicle's physics step on persistent memory, in recorded order: ProcessControl 0xdbbf90 (with its AI
 // step), ProcessPhysics, the integrator job,
@@ -925,7 +759,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "--memory goes with --missing only (it changes what the calls read)\n");
     return 2;
   }
-  if (memory_in) load_memory(memory_in);
+  if (memory_in) g_memory.open(memory_in);
   auto rec = ts::Recording::load(argv[1]);
   load_images(argv[2]);
   g_live = rec.image_base;
