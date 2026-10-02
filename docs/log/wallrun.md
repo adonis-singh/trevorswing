@@ -570,3 +570,14 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   - high_swings: both scrape a roof at 250-256 and hand back at 257; base re-takes with a jump at 258 (zip,
     swing_jump 308), sweep stays gta until fall 323. MSM2 swings on to SwingJump 289.
   - swing_jump_chain: wall_run 459 vs 458, swing 555 vs 556.
+- PredictTrajectory's 0.3 m (HeroStateJump batch A 0x12df410) is a sweep in the exe (0x2c00900 when radius > 0),
+  so swing_launch's 126 is the port; the spot's roof edge differs.
+
+## 10-02 21:35 Wall run lines on WebRopes (8c925dc7)
+- WallRunFrame::webs; every sub-state's line calls go to WebRopes with MSM2's args and keep the real handles.
+  wallrun_host builds a WebRopes from high_swings.tst + webline.tswl per flight and reads shot ropes (flags 1,
+  not 0x22) by slot: 113/0, line frames one more than before (the rope is read after the frame's update).
+
+## 10-02 21:50 Wall run tuning per hero
+- data/scratch/swing-port/hero_cfg.py over testset.1002-1507 (5 Peter, 18 Miles): run, corner, speed pairs,
+  angles, engage configs, wall jump and batch period are byte-equal between heroes except pointer fields.
