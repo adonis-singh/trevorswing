@@ -5,16 +5,15 @@ gets SET_PED_TO_RAGDOLL for 20 s. Each part named on the command line runs, in t
 native's switch to the ragdoll inst for tse_ragswitch_replay (data/recordings/gta/rag_switch: the recording with
 the held call, pre.bin, post.bin); step records 20 ragdolled frames (rag_probe) and captures one simulator step for
 tse_simulator_replay (rag_step), and with chain the four simulator steps after it (rag_step_1..4, for
-tse_simulator_replay --chain: each seeded with the pages of the one before); watch sets one hardware write watchpoint
-at a time on the articulated body (link velocities, link 0, joint 0 and the joints' muscle fields, the ragdoll inst's
-matrix) and writes the writers with their callers to data/recordings/gta/rag_probe/watch.txt. Then it stops the game.
+tse_simulator_replay --chain); watch sets one hardware write watchpoint at a time on the articulated body (link
+velocities, link 0, joint 0 and the joints' muscle fields, the ragdoll inst's matrix) and writes the writers with their
+callers to data/recordings/gta/rag_probe/watch.txt. Then it stops the game.
 
   python3 engine/tools/gta_ragdoll_session.py switch|step|chain|watch ...
 
 Needs build/engine/tse_simulator_replay and tse_ragswitch_replay. Exit code 3 if another agent holds the lock.
 """
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -78,16 +77,11 @@ def main(parts):
             ctl.send("rec_start", NAME)
             ctl.send("wait_frames", "20")
             print(NAME, ctl.send("rec_stop"), flush=True)
-            gta_held_step.capture(STEP, "sim_step", REPLAY)
+            # the chain's captures are of consecutive steps: the game stays held between them
+            gta_held_step.capture(STEP, "sim_step", REPLAY, keep="chain" in parts)
         if "chain" in parts:
-            last = STEP
             for k in range(1, CHAIN + 1):
-                rec = STEP.with_name(f"{STEP.name}_{k}")
-                rec.mkdir(parents=True, exist_ok=True)
-                for f in ("pre.bin", "base.txt"):
-                    shutil.copyfile(last / f, rec / f)
-                gta_held_step.capture(rec, "sim_step", REPLAY)
-                last = rec
+                gta_held_step.capture(STEP.with_name(f"{STEP.name}_{k}"), "sim_step", REPLAY, keep=k < CHAIN)
         if "watch" not in parts:
             return
         ctl.send("rec_start", NAME + "_watch")
