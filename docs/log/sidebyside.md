@@ -48,8 +48,10 @@
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
 - Spot ranking: `sbs_spot.py` plays its --top heightmap spots in tse_game (as `run` starts Trevor) and sorts by mean
   distance from Peter's path; rope_m is the rope at Peter's first Swing frame (tse_game, MSM2). Probe the best in GTA.
-- Next: rt140 (sbs-20261002-093906) passes and matches Peter's beats; READY waits on camera-port's placeCamera fix.
-  Rerun then (one.sh on main's config + render). swing_jump_chain: the best tse_game spot is 10.7 m mean off Peter
+- Next: rt140 (sbs-20261002-105703) passes the checks; sbs_diff before the attach split (141) is off only in camera
+  distance (+0.5 m from the hand-over, a 2 m cut at 134; camera-port). The watcher is armed on port/camera and
+  camera_world.*; READY when a run shows no channel off before 141. peter_swing_launch config once msm2-harness takes
+  launch-port's pad (rt140's with msm2 dev/peter_swing_launch, window 0-300). swing_jump_chain: the best tse_game spot is 10.7 m mean off Peter
   (heightmap matches only to 276 of 560); not a candidate as recorded.
   swing_launch (050931): the host hands back to GTA at the landing 120 and Trevor lies on the roof where Peter
   SprintMounts (asked attach-port/swing-host). high_swings' recording does not swing at the RT (msm2-harness);
@@ -389,3 +391,16 @@
   on every row while Peter's goes to +28; release 312 vs 307 (state).
 - feelcheck fails rows 0-92 on fall_line_on_ground: the voice column still says SUPER_HIGH_FALL from the lead run's
   scream (speech_any 0 on all those rows).
+
+## 2026-10-02 11:10 — answer_diff in sbs_diff; pitch seed (sbs-20261002-104440, 105703)
+
+- sbs_diff runs tse_game --answers from the run's start and the lead's answer_diff (e770f073); the sheet band lists
+  the differing answers.
+- The lead pass arms the takeoff seed (4a8fce0c): the host's own ground jump in 102831's lead left at 150 m/s and
+  put Trevor 5.5 m back, so he landed on the start roof.
+- GTA's camera pitch: SET_GAMEPLAY_CAM_RELATIVE_PITCH is relative to a rest pitch (-3 on foot): relative -10
+  rendered -13 in 104440/105703. The plugin now sets it against the rest pitch and holds it until the traversal
+  takes over (4900adf7).
+- 105703 (main e1858f9b): checks pass (263/272, root 16.4); before 141 only camera distance is off (5.01 vs 4.47 at 93,
+  +0.3..+0.5 to 132, cut to 3.7 m at 134 while Peter pulls in to 1.96 over 134-140). Velocity at the hand-over row
+  itself includes GTA's walk (0.5 m/s), so velocity and energy compare from the next row.
