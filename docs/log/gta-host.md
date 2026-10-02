@@ -260,3 +260,9 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - pathint-20261002-171701: GET_INTERIOR_AT_COORDS on every row 150-300 of 164322 and perch2 is 112386 throughout (perch2 leaves it at 242): no box crossing at the spike row.
 - Not a hitch: dt 0.017 at the spike in all three runs. Normal hosted rows: drift = v(s-1) * dt(s) to 1 mm (p50 residual 2.6 mm over 19.5k rows).
 - Residual > 0.3 m elsewhere is mostly contact (wall crawl, landings, height < 3.5 m). Free-air ones: rt140_perch 222 (h 12.9, +1.23 z) and demo32 3732 (h 10, +0.61 z); in both GTA reports in_air 0 while 10+ m up, and demo32 3732 is the frame in_air flips 1 -> 0. Suspect a ped-only (mover) bound that LOS probes miss; the collided/material columns will say on the next spike.
+
+## 10-02 17:45 demo34
+- demo34-20261002-172344 (main b85e5a3d, perch-issue's crawl fix): all 4 segments pass every feelcheck check (street root 48.7, air_zip 44.7, launch 39.6, camera 0 over). Sheet looked: street swing and wall run, air_zip zips and crouch landing in the alley, launch to a perch, truck ride.
+- Street fix in GTA: the warm-up pass crawled and turned to a wall run at 3922 with z 46.07, 46.01, 45.95, 46.01 (no drop). The marked street pass has no crawl (swing, wall run 77, jump, swing, release).
+- Warm-up street (not shown): after the crawl, ~20 bounces of wall_run 1 frame / jump ~12 frames, then one-frame hand-backs and ground jumps: A held against the wall.
+- air_zip hand-back at 6828 at vz -52.5: Trevor stands upright ~0.2 s, then drops into land_tocrouch (data/scratch/gta-host/d34/landing_seq.png, every 3rd video frame 1452-1523).
