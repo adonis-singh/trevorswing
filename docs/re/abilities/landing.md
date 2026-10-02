@@ -62,12 +62,18 @@ All of these are ported (port/state/jump_land.cpp, jump_land_idle.cpp) and check
 state_jump_land_oracle and state_jump_land_idle_oracle (random objects and callee answers, 0 mismatches), except
 vf40, which is Run's.
 
-RollLand: processor enter 0x12c4760, exit 0x12fc340, reset 0x12fc160; driver enter 0x12fc560, transitions vf12
-0x12c4ee0 (requests JumpLand at the roll's end), exit 0x12fc6b0, vf19..vf23 0x12fc6c0..0x12fc810.
+RollLand is HeroStateAnimMotion with overrides: processor reset 0x12fc160 (flag 0x400, land effect 0xaf820ebb,
+graph restart, 0x16753237 = 1.0), exit 0x12fc340 (Strafe / StrafeStand next: anim 0x79a7f509 at the graph's time,
+event 0x9cb6188b); driver reset 0x12fc530, enter 0x12fc560 (camera mode 1, subscriptions 0x12fc9e0 / 0x12fca00),
+vf19 0x12fc6c0 (+0x189: the clip has the 0x2d62526c range), vf20..vf23 0x12fc710..0x12fc810 (the 0x2d62526c event's
+jump type 0x33, WebYank, Idle). The AnimMotion base: processor enter 0x12c4760 (data graph variables, the anim or
+rate 1, mover flags), driver enter 0x12c4bc0, transitions vf12 0x12c4ee0 (Death, Swim, vf21, JumpLand with the
+speed along the mover's up, Fall, vf22, Run mode 1/2/6, vf23 Idle or StrafeStand from the 0x372bbe14 range), vf19
+0x12c53a0 (end 0x3bff28c9, run 0x4e54fa8f and idle 0x372bbe14 ranges with their transition events). Ported in
+port/state/anim_motion.cpp, checked by state_anim_motion_oracle (0 mismatches).
 
 ## Next
 
-RollLand runs on HeroStateAnimMotion (processor 0x12c4760 / driver 0x12c4bc0, transitions 0x12c4ee0), which is not
-ported and has no test-set entries. The replays state_jump_land / state_jump_land_idle run on recordings with the
-22:30 land_states.spec. Hosting: FallLanding / JumpLanding in place of air.cpp's Result::Land once Idle/Run are
-hosted.
+The replays state_jump_land / state_jump_land_idle run on recordings with the 22:30 land_states.spec; RollLand's
+(rl_dcheck) once a set has RollLand landings. Hosting: FallLanding / JumpLanding in place of air.cpp's Result::Land
+once Idle/Run are hosted.
