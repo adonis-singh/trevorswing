@@ -1,0 +1,11 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/testset/beam_launch.pad",
+  "hero": "miles",
+  "expect_states": {
+    "HeroStateBeamIdle": 1,
+    "HeroStateZipToPointLaunch": 2
+  },
+  "covers": "Miles: point_launch's opening to its first beam, then point launches from the beam (LT+RT, camera ahead, right, left): the launch start from a perch.",
+  "pad_ms": [421, 206, 369, 731, 152, 1078, 1987, 197, 84, 1025, 936, 283, 604, 1090, 604, 2000, 936, 283, 604, 2000, 936, 283, 604, 2000]
+}

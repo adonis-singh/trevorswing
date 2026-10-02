@@ -1,0 +1,27 @@
+# Miles (save midtown): point_launch's opening to its first beam (BeamIdle at pad line 13), then LT+RT on the
+# beam three times (ahead, camera right, camera left): point launches from a perch.
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+20 - 255 255 0 0 0 0
+40 - 0 0 0 0 0 0
+8 A 0 0 8000 0 0 0
+55 - 0 0 8000 32767 0 0
+90 - 0 255 8000 32767 0 0
+8 A 0 255 8000 32767 0 0
+4 - 0 0 8000 32767 0 0
+40 - 0 0 8000 0 0 0
+30 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+20 - 255 255 0 0 0 0
+40 - 0 0 0 0 0 0
+20 - 255 255 0 0 0 0
+60 - 0 0 0 0 0 0
+30 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+20 - 255 255 0 0 0 0
+60 - 0 0 0 0 0 0
+30 - 0 0 0 0 -32767 0
+10 - 0 0 0 0 0 0
+20 - 255 255 0 0 0 0
+60 - 0 0 0 0 0 0
