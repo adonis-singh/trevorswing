@@ -234,7 +234,10 @@ struct HostPerch::Impl {
             *radius = m.f->heroRadius;
             return true;
         }
-        bool SphereOk(const Vec3&, float) override { return true; }  // STAND-IN: 0x1464c50 not ported
+        // STAND-IN: no space reservations on the host. 0x1464c50 fails when an entity other than the hero holds a
+        // reservation (sphere list 0x99e9d40 +0x10, ManualSpaceReservation 0x14650b0) touching the sphere; true on
+        // all 106,415 recorded calls of testset.1002-1507.
+        bool SphereOk(const Vec3&, float) override { return true; }
     };
 
     struct GatherQ final : L::GatherQueries {

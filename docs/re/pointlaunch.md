@@ -617,7 +617,10 @@ gets `t = Sat(x / (n - !closed))`; LedgePath flag bit 3 and the side dot < 0 set
 side, Dir = ledge tangent. On the ground (view `+0x1e6`): records with `Dist(stand, Target) <= 2|t.Dir| + 3`
 (t = standing ledge tangent from `[[T+0x48]+0x250]+0x54`) that 0xfa9840(&ledge, {0x81}, stand handle, 4, 1, 0)
 reports on the standing ledge are deselected. Every selected record must pass 0x1464c50(0x99e9d40,
-{Target, max|hero scale| * hero radius}, hero id).
+{Target, max|hero scale| * hero radius}, hero id). 0x1464c50 queries the space reservation sphere list (0x99e9d40 +0x10, query
+0x3159a10, at most 8) and fails when a resolved entity other than the hero id holds one; the launch's own
+ManualSpaceReservation (+0x244) writes there through 0x14650b0 / 0x14650e0. True on all 106,415 calls of
+testset.1002-1507.
 
 0x10c2440: per record d = Target - view `+0x70`: {Norm(d) (m = max(max|y|,|z|),|x|)), d.view+0x40, d.y,
 d.view+0x60}. With a current target at index i < count - 1, i not priority (PathFlags bit 20), i + 1
