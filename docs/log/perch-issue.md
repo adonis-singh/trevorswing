@@ -552,3 +552,15 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   identical to head on peter_fall_rt140, corners_turns, high_swings and swing_launch (data/scratch/perch-issue/body_paths.py).
 - Still not MSM2: the wall run's queued position gets vf22 gravity (no recording dumps the mover in a wall run; the
   path does not depend on it today), and the jump processor's batch A writes (clear 0x80, set bit 28 when falling).
+
+## 10-02 09:35 crawl body drawn inside the wall (camera-port 09:03)
+
+- The crawl's hero matrix was right (up = wall normal, forward up the wall), but Output carried only forward, so
+  tse_game drew the ped upright facing the wall: the crawl clips lie along the hero's forward, 0.5-1.1 m below the
+  GTA ped origin, so half the body sat in the wall and only the feet showed.
+- Output now has up and front: the hero matrix's rows in the states that pose it (crawl, perch, launch pull), else
+  world up and forward. tse_game draws the ped with that rotation, origin kPedOrigin along up from the feet
+  (kPedOrigin moved to traversal.h). fbf64ba3.
+- Checks: bones.csv from air.pad at 145.888,-1208.345,33.244 h1.7 identical to the previous build on gta, fall,
+  wall_run and jump frames (1e-4, print rounding); sheet data/scratch/perch-issue/crawl_drawn.jpg: Trevor on the
+  wall, back to the camera, climbing, frames 24-44. Plugin still sets heading only (gta-host).
