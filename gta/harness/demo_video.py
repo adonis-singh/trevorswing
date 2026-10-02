@@ -59,22 +59,28 @@ def mark(name: str) -> None:
     print("mark", marks[-1], flush=True)
 
 
+def landed(seg: str) -> bool:
+    return seqs[seg][-1] == "gta" and any(x != "gta" for x in seqs[seg])
+
+
 def pad(seg: str, cmd: str, n: int) -> None:
     """Holds cmd for n frames, or until Trevor has landed (back in GTA after a hosted state): the rest of the script
-    is for the air, and on the ground it only shows him standing (demo34 street: 5 s)."""
+    is for the air, and on the ground it only shows him standing (demo34 street: 5 s) or jumps on A (demo36)."""
+    if seqs[seg] and landed(seg):
+        return
     send(cmd)
     end = int(parse(send("ping"))["frame"]) + n
     while int(parse(send("ping"))["frame"]) < end:
         s = parse(send("swing"))["state"]
         if not seqs[seg] or seqs[seg][-1] != s:
             seqs[seg].append(s)
-        if s == "gta" and any(x != "gta" for x in seqs[seg]):
+        if landed(seg):
             return
         time.sleep(0.01)
 
 
 def until_grounded(seg: str, cmd: str) -> dict:
-    send(cmd)
+    send("pad off" if landed(seg) else cmd)
     t = time.time()
     while time.time() - t < 20:
         s = parse(send("swing"))
