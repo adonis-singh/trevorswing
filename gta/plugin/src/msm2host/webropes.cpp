@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "coords.h"
+#include "msm2/ledge.h"
 
 namespace msm2host {
 
@@ -39,6 +40,7 @@ struct WebRopes::Impl final : wl::RopeCalls {
     };
 
     const uint8_t* swing;
+    msm2::ledge::RefLookup& entities;
     bool swayOn = false;
     wl::SwayBlock swayDefault{};
     std::vector<Sway> sways;
@@ -51,7 +53,8 @@ struct WebRopes::Impl final : wl::RopeCalls {
     uint32_t bridge[2]{};
     Vec3 bridgeAnchor[2]{};
 
-    Impl(const uint8_t* swingConfig, const std::string& path) : swing(swingConfig) {
+    Impl(const uint8_t* swingConfig, const std::string& path, msm2::ledge::RefLookup& ledges)
+        : swing(swingConfig), entities(ledges) {
         const std::vector<uint8_t> b = readFile(path);
         size_t o = 0;
         auto take = [&](void* dst, size_t n) {
@@ -114,9 +117,17 @@ struct WebRopes::Impl final : wl::RopeCalls {
         }
     }
     uint8_t OwnerKind() override { return 0; }  // dev/webline-3: [[mgr+0x10]]+0x5f is 0 on every rope update
-    bool Entity(uint32_t handle, wl::EntityRef*) override {
-        if (handle != 0) unreachable("a far end on an entity");
-        return false;
+    // The host's entities are the LedgePaths (handle = index + 1); the entity's transform is its curve xform
+    // (0x34d2d20), so pos (entity +0x30) is its row 3 and the kind byte (+0x5f) the top byte of +0x5c.
+    bool Entity(uint32_t handle, wl::EntityRef* e) override {
+        Vec3 jointOffset;
+        const msm2::ledge::CurveXform* x = entities.resolve(handle, &jointOffset);
+        if (!x) return false;
+        e->present = true;
+        e->kind = uint8_t(x->f5c >> 24);
+        e->world = x->m;
+        e->pos = {x->m.r[3].x, x->m.r[3].y, x->m.r[3].z};
+        return true;
     }
     void Splat(wl::RopeManager&, wl::Rope&, float) override {}
     bool Instance(uint32_t) override { return false; }
@@ -165,8 +176,8 @@ struct WebRopes::Impl final : wl::RopeCalls {
     void Effects(wl::Rope&) override {}
 };
 
-WebRopes::WebRopes(const uint8_t* swingConfig, const std::string& tuningPath)
-    : m_(std::make_unique<Impl>(swingConfig, tuningPath)) {}
+WebRopes::WebRopes(const uint8_t* swingConfig, const std::string& tuningPath, msm2::ledge::RefLookup& ledges)
+    : m_(std::make_unique<Impl>(swingConfig, tuningPath, ledges)) {}
 
 WebRopes::~WebRopes() = default;
 

@@ -1,7 +1,7 @@
 // The GTA host's web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's tuning: a swing line (kind 2,
 // HeroSwingConfig +0x280) and a zip line (kind 3, +0x448) shot from a moving hand at a fixed point reach it, stay
-// finite and leave the hand; released, they die; the corner line (kind 1, +0x7d8) reaches its point; a config that
-// is not one of webline.tswl's fails.
+// finite and leave the hand; released, they die; the corner line (kind 1, +0x7d8) reaches its point; a far end on a
+// moving LedgePath entity follows it; a config that is not one of webline.tswl's fails.
 //   webropes_host <high_swings.tst> <webline.tswl>
 #include <cmath>
 #include <cstdio>
@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "coords.h"
+#include "msm2/ledge.h"
 #include "webropes.h"
 
 using namespace msm2host;
@@ -26,6 +27,15 @@ void check(bool ok, const char* what, int frame) {
     std::printf("FAIL %s (frame %d)\n", what, frame);
     ++g_fail;
 }
+
+// One LedgePath entity, handle 5.
+struct Ledges final : msm2::ledge::RefLookup {
+    msm2::ledge::CurveXform x{};
+    const msm2::ledge::CurveXform* resolve(uint64_t handle, Vec3* jointOffset) override {
+        *jointOffset = {0, 0, 0};
+        return handle == 5 ? &x : nullptr;
+    }
+};
 
 WebRopes::Hand handAt(Vec3 p) { return {p, p + Vec3{0.1f, 0, 0}, p + Vec3{0, 0.01f, 0}}; }
 
@@ -97,7 +107,8 @@ int main(int argc, char** argv) {
         throw std::runtime_error(std::string("not a TSTUNE02 tuning file: ") + argv[1]);
     const uint8_t* swing = tst.data() + 8 + 0x780;  // HeroSwingConfig, after the magic and the tracker
 
-    WebRopes w(swing, argv[2]);
+    Ledges ledges;
+    WebRopes w(swing, argv[2], ledges);
     line(w, true, 1, {4, 30, 12}, 60);
     line(w, false, 0, {-6, 3, 25}, 40);
 
@@ -117,6 +128,27 @@ int main(int argc, char** argv) {
     check(arrived >= 0, "corner line reaches its point", arrived);
     std::printf("corner line: far end at the point from frame %d\n", arrived);
     w.release(&h, true, false);
+
+    // The point launch's line: a far end on a LedgePath entity (handle 5, turned 90 deg about up) that moves
+    // follows it.
+    ledges.x.m = {{{0, 0, -1, 0}, {0, 1, 0, 0}, {1, 0, 0, 0}, {10, 2, 5, 1}}};
+    ledges.x.f5c = 4u << 24;
+    const Vec3 target{12, 6, 9}, origin{10, 2, 5};
+    uint32_t zip = 0;
+    check(w.acquire(&zip, 3, 0, 0, 0, 0), "launch line acquired", 0);
+    w.farEntity(zip, 5, target, false);
+    float off = 1;
+    for (int f = 0; f < 30; f++) {
+        ledges.x.m.r[3].x = 10 + 0.1f * f;
+        w.update(hands, 1.0f / 30.0f);
+        const Live l = live(w);
+        const Vec3 moved{ledges.x.m.r[3].x, ledges.x.m.r[3].y, ledges.x.m.r[3].z};
+        off = length(l.last - (target + (moved - origin)));
+        check(l.finite && l.ropes == 1, "one finite launch line", f);
+    }
+    check(off < 0.01f, "launch line's far end follows its entity", 30);
+    std::printf("launch line: far end %.4f m from the moved entity point\n", off);
+    w.release(&zip, true, false);
 
     uint32_t bad = 0;
     w.acquire(&bad, 1, 1, w.config(0x0), 0, 0);

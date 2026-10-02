@@ -281,7 +281,7 @@ public:
           ledgeGrabTun_(loadLedgeGrabTuning(ledgeGrabPath)),
           beam_(beamPath, *ledges_, anim, rng_),
           charge_(chargePath),
-          webs_(tun_->cfg, weblinePath),
+          webs_(tun_->cfg, weblinePath, *ledges_),
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
         jumpEnv_.o = this;

@@ -14,12 +14,17 @@
 #include "msm2/webline.h"
 #include "traversal.h"
 
+namespace msm2::ledge {
+struct RefLookup;
+}
+
 namespace msm2host {
 
 class WebRopes {
 public:
-    // swingConfig: HeroSwingConfig, 0x10a0 bytes, outliving this.
-    WebRopes(const uint8_t* swingConfig, const std::string& tuningPath);
+    // swingConfig: HeroSwingConfig, 0x10a0 bytes, outliving this. ledges: the far ends' entities (LedgePath
+    // handles), outliving this.
+    WebRopes(const uint8_t* swingConfig, const std::string& tuningPath, msm2::ledge::RefLookup& ledges);
     ~WebRopes();
 
     // A RopeConfig inside HeroSwingConfig, for acquire's config (e.g. +0x7d8 WallRunCornerRopeConfig).
