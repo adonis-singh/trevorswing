@@ -222,6 +222,15 @@ Done:
   (123 jobs in 3,621 ProcessPhysics calls). Its held simulator step stopped at unreached 0x1f1c9c1; its trace (940 new
   instructions) is in exec_sim_1080ae0.txt. Two earlier boots on the pre-rebase plugin (bf76a084) died loading STORY.
 
+## 10-03 01:13 tse_vehphys_replay: guard page under the fallback stack (0745f109, merged 4aecd7ac)
+
+- fetch_snapshot veh-traffic-1 sat 1 h in veh_ai (dd2140; its spec dumps 'stack', not 'stk', so the calls run on
+  g_stack). One call ran past the 128 KB g_stack, a .bss array, through main::altstack into the globals, and left
+  -1 in g_icalls_call's tree; the clear() after sigsetjmp then faulted, longjmp'd to the same sigsetjmp, and looped.
+  perf showed it: user ip in _Rb_tree::_M_erase with r14 = -1, the rest sigprocmask and on_fault.
+- g_stack is now an mmap with a PROT_NONE page below. veh_ai on veh-traffic-1: 906 calls in ~20 min, the overflow
+  is one fault (address 0x7fe43bf72fe0, the guard), 820 unrecorded heap and 168 .data pages for the fetch.
+
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
 - veh_control --port on drive-17 (after engine-traffic's CRT change, one rand seed); veh_control in --loop and the
