@@ -401,7 +401,8 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     run.mkdir()
     rows = sbs_host.pad_rows(cfg)
     pad = out / "script.pad"
-    sbs_host.write_pad(rows[:cfg["window"][1] + (PERCH_RUN if launch is not None else 0)], sbs_host.msm2_dts(cfg), pad)
+    rows = rows[:cfg["window"][1] + (PERCH_RUN if launch is not None else 0)]
+    sbs_host.write_pad(rows, sbs_host.msm2_dts(cfg), pad)
     ex, _ = sbs_host.gta_turn(cfg)
     s0 = sbs_host.msm2_export(ROOT / cfg["msm2"])[1]
     mgraph = {f - s0: cls for f, (cls, _) in graph_trace.msm2_graph(ROOT / cfg["msm2"]).items()}
@@ -416,7 +417,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     cam_off = sbs_host.msm2_cam_off(cfg, yaw_row)
     cam_pitch = sbs_host.msm2_cam(cfg, pitch_row, "pitch")
     msm2_bearing = None if launch is None else round(msm2_launch_bearing(cfg, launch), 1)
-    played = range(1, len(rows[:cfg["window"][1] + PERCH_RUN]))
+    played = range(1, len(rows))
     hand = 0 if cfg.get("start_perch") else sbs_host.entry_row(cfg)
     m_cam = sbs_host.msm2_cam(cfg, hand + 1, "dist")
     m_launches = sum(ex[s]["state"] == "HeroStateZipToPointLaunch" != ex[s - 1]["state"] for s in played)

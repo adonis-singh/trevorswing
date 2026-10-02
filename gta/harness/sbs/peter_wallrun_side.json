@@ -3,12 +3,12 @@
   "pad": "harness/pads/testset/peter_zip_wings.pad",
   "hero": "peter",
   "spot": {
-    "x": -975.5,
-    "y": -1283.5,
-    "z": 49.63,
-    "heading": 275.0
+    "x": 134.5,
+    "y": -835.5,
+    "z": 89.26,
+    "heading": 3.1
   },
-  "spot_source": "sbs_spot.py --top 40 --refine 16, rank 1 (turned 5 deg): matched to 219, path 4.15 m mean (max 22.1), height 0.71 m; tse_game head: jump 115, fall 132, swing 152, wall_run 236-255 sideways 8.8 m, jump 256, wall_run 264-277 sideways 5.7 m, jump 278 (Peter: 115, 132, 153, WallRunMove 218 sideways 5 m, AnimToWallRun 224, WallRunMove 261-278 sideways 10 m, Jump 279). GTA collision not probed yet",
+  "spot_source": "sbs_spot.py --top 60 --refine 8 on head 1ed2fe51, the one spot of 156 that passes class, camera, wall and wall_gap: path 4.8 m mean, height 4.0 m, wall gap 0.4 m; tse_game jump 115, fall 132, swing 146, wall_run 217, jump 279 (Peter 115, 132, 153, WallRunMove 218, Jump 279)",
   "clock": [
     14,
     0
