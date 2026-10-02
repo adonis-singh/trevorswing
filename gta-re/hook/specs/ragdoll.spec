@@ -19,7 +19,12 @@ hook rag_switch 1b44430
   pre crt crt 0x40
   post crt crt 0x40
   pre stack rsp 0x400
+  keep switch_thread [teb+0x48]
   max_calls_per_frame 4
+# 0x12c880: the timeGetTime thunk (jmp [img+0x5121f0c]) on the switch's thread; the NM agent's random seed (0x2120eeb).
+hook switch_time 12c880
+  when [teb+0x48] in switch_thread
+  post regs
 # 0x1080ae0(simulator, dt, last slice): phSimulator::Update's step (vtable 0x2658410 vf1 0x1080dd0).
 hook sim_step 1080ae0
   pre regs

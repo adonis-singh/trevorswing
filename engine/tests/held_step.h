@@ -4,8 +4,8 @@
 // both runs start from pre.bin in the mapped dump (gta_dump.h) with the given job count / inline flag pairs forced to
 // the serial path: the original code, then the translation, on the game's stack (mapStack). Their TLS slots point at
 // the held thread's TLS block (the hook's 8-byte pre dump tls_block, `[teb+0x58]+8*w[img+0x2e97518]`), whose pages
-// are read like the heap's. The original runs twice, on two fills of the stack below its entry rsp; the words that
-// differ between the two came from stack memory the call read before writing. Reported: the words where the
+// are read like the heap's. The original runs twice, on two fills of the stack below its entry rsp (random, NaNs);
+// the words that differ between the two came from stack memory the call read before writing. Reported: the words where the
 // translation's memory differs from the original's on the same fill, and the original's other writes that differ
 // from post.bin.
 //   <test> <dir> [--missing out [--fetch ctl]] [--trace out] [--serial out] [--poison seed]
@@ -95,6 +95,15 @@ inline uint64_t counter() {
     if (g_counterZero) return 0;
     if (g_counterNext == g_counter.size()) siglongjmp(g_callJmp, 6);
     return g_counter[g_counterNext++];
+}
+inline std::vector<uint32_t> g_time;  // the game's timeGetTime reads in the call (Call.time)
+inline size_t g_timeNext = 0;
+
+// The next timeGetTime read of the call, for the original's import and the translation's liftTimeGetTime.
+inline uint32_t timeRead() {
+    if (g_counterZero) return 0;
+    if (g_timeNext == g_time.size()) siglongjmp(g_callJmp, 7);
+    return g_time[g_timeNext++];
 }
 inline uint64_t g_tlsBlock = 0;  // the held thread's TLS block, a live address
 inline bool g_hasCrt = false;  // Call.crt: the game thread's rand seed (crt dump +0x1c) for every run
@@ -315,6 +324,7 @@ inline std::string stopReason(int code) {
         std::snprintf(b, sizeof b, "timed out at rva %#lx", (unsigned long)(g_faultRip - g_exe.base));
     else if (code == 5) std::snprintf(b, sizeof b, "timed out at %#lx", (unsigned long)g_faultRip);
     else if (code == 6) std::snprintf(b, sizeof b, "read the counter more than the game's %zu times", g_counter.size());
+    else if (code == 7) std::snprintf(b, sizeof b, "read timeGetTime more than the game's %zu times", g_time.size());
     else std::snprintf(b, sizeof b, "bad target rva %#lx at %#lx", (unsigned long)g_liftTarget,
                        (unsigned long)g_liftSite);
     return b;
@@ -336,10 +346,12 @@ inline void mapStack() {
         }
 }
 
-inline void fillStack(uint64_t seed) {
+// nan: every float lane a quiet NaN with a random payload. Vector code multiplies the unwritten w lanes of stack
+// vectors by 0, which hides a random fill (0) but not a NaN one; the game's stack there holds NaNs (0xffffffff).
+inline void fillStack(uint64_t seed, bool nan) {
     for (uint64_t a = (g_entryRsp & ~0xfffull) - kStackBelow; a < (g_entryRsp & ~7ull); a += 8) {
         seed ^= seed << 13, seed ^= seed >> 7, seed ^= seed << 17;
-        *(uint64_t*)a = seed;
+        *(uint64_t*)a = nan ? seed | 0x7fc000007fc00000ull : seed;
     }
 }
 
@@ -483,6 +495,9 @@ struct Call {
     // false: the runs do more than the held call had done when post.bin was read (work the call hands to other
     // threads, which the frozen game has not run), so their writes are not compared with post.bin
     bool compareGame = true;
+    // optional: the hook in <dir>/run whose returns (eax) are the call's timeGetTime reads, in order;
+    // held::timeRead() gives them to both runs
+    const char* time = nullptr;
 };
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
@@ -563,6 +578,11 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         std::sort(reads.begin(), reads.end());
         for (const auto& [seq, v] : reads) g_counter.push_back(v);
     }
+    if (call.time && !missingOut) {
+        const auto run = ts::Recording::load(dir + "/run");
+        for (const auto& c : run.calls(call.time))
+            if (c.pre->tid == entryRecord->tid) g_time.push_back(static_cast<uint32_t>(c.post_regs().rax));
+    }
     // at the game's base: the dump's .data holds live pointers, and the stack keeps return addresses
     g_live = rec.image_base;
     load_images(TSE_GTA_DUMP, g_live);
@@ -592,12 +612,13 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     ts::Regs entry = r;
     for (uint64_t* q = &entry.rax; q <= &entry.r15; ++q) *q = (uint64_t)mapped(*q);
     g_entryRsp = r.rsp;
-    // Each run starts from pre.bin with the stack below the entry rsp filled from seed.
-    auto run = [&](uint64_t seed, const std::function<void()>& body) {
+    // Each run starts from pre.bin with the stack below the entry rsp filled from seed (fillStack).
+    auto run = [&](uint64_t seed, bool nan, const std::function<void()>& body) {
         place(pre);
         if (call.placed) call.placed();
-        fillStack(seed);
+        fillStack(seed, nan);
         g_counterNext = 0;
+        g_timeNext = 0;
         if (g_hasCrt) {
             std::memcpy(gd::g_thread_data + 0x1c, &g_crtSeed, 4);
             crtRandSeed = g_crtSeed;
@@ -612,6 +633,10 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
             std::printf("the run read the counter %zu times, the game %zu\n", g_counterNext, g_counter.size());
             std::exit(1);
         }
+        if (!code && !g_counterZero && g_timeNext != g_time.size()) {
+            std::printf("the run read timeGetTime %zu times, the game %zu\n", g_timeNext, g_time.size());
+            std::exit(1);
+        }
         return code;
     };
     auto original = [&] {
@@ -624,7 +649,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     const Memory before = takeDown(pre);
     mapStack();
     if (traceOut) g_trace = (uint8_t*)calloc(g_exe.size / 8 + 1, 1);
-    int code = run(2, original);
+    int code = run(2, false, original);
     if (code) std::printf("original: %s\n", stopReason(code).c_str());
     const Memory orig = takeDown(pre);
     uint32_t origSeed;
@@ -682,7 +707,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     };
     if (poison) {
         g_poisonState = std::strtoull(poison, nullptr, 0) << 1 | 1;
-        code = run(2, [&] {
+        code = run(2, false, [&] {
             for (auto [live, what] : residueWords) {
                 g_poisonWords.push_back((uint32_t*)mapped(live));
                 g_poisonLast.push_back(*g_poisonWords.back());
@@ -707,7 +732,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         return other ? 1 : 0;
     }
 
-    code = run(1, original);
+    code = run(1, true, original);
     const Memory otherStack = takeDown(pre);
     if (code) {
         std::printf("original on another stack fill: %s\n", stopReason(code).c_str());
@@ -750,7 +775,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
             }
         }
     }
-    code = run(2, [&] {
+    code = run(2, false, [&] {
         for (auto [a, v] : chained) *(uint32_t*)a = v;
         call.translation(entry);
     });
@@ -786,11 +811,14 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
                                         : diff("original vs game, written", orig, post, &before, 20, &otherStack,
                                                call.handedOff ? &call.handedOff : nullptr);
     if (g_hasCrt) {
-        const ts::Call* game = nullptr;
+        // the held call's return: <dir>/run starts while the call is held, so it has the return record only
         const auto run = ts::Recording::load(dir + "/run");
-        for (const auto& c : run.calls(call.hook))
-            if (c.pre->tid == entryRecord->tid && !game) game = &c;
-        const std::span<const uint8_t> gameCrt = game ? game->post_dump("crt") : std::span<const uint8_t>{};
+        const ts::HookDef* runHook = run.hook_by_name(call.hook);
+        const ts::CallRecord* ret = nullptr;
+        for (const auto& cr : run.records)
+            if (runHook && cr.hook == runHook->id && cr.phase == 1 && cr.tid == entryRecord->tid && !ret) ret = &cr;
+        const std::span<const uint8_t> gameCrt =
+            ret ? ts::Call{runHook, ret->seq, ret->frame, nullptr, ret}.post_dump("crt") : std::span<const uint8_t>{};
         if (gameCrt.size() != 0x40) {
             std::fprintf(stderr, "%s: <dir>/run has no %s return with a crt dump\n", dir.c_str(), call.hook);
             return 2;
