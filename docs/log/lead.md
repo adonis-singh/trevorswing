@@ -205,3 +205,15 @@
   sync from the layer's existing one (Clock(in, 0, existed)). In 113101 the lead pass ran to Fall, so the leap
   instance had been replaced.
 - Proposed: reset the hero graph (and the swing-anim select rng) in Host::enter, as tse_game starts each run.
+
+## 10-02 13:50 rt140 GTA after the graph reset; MSM2's frame order
+
+- sbs-20261002-133809 (gta5b, main c0f70f4d: GraphSwingAnim::reset on Host::enter, CLEAR_PED_TASKS before the
+  land clip): leap clip phase 0.021 at 94 (122358: 0.189), Jump->Fall 113 (MSM2 114), swing 141, release 305,
+  hand-back 438 at the window end (no landing check). Sheet data/scratch/lead/rt140/sheet.jpg.
+- dev/peter_jump_zips hooks per frame (210, 211): HeroStateJumpLocal_CheckTransitions (vf27, anim_ltime ret
+  0x12e9fb1) -> ~95 anim_advance (every entity's graph) -> anim_ltime from vf41 0x12ebac6 and vf30 0x12dd0ad/0cb/
+  4eb -> anim_setrate 0x12df7a8 -> one more anim_advance. So the hero's CheckTransitions reads the layer clock
+  before the frame's advance and its motion after it. The host advances in GraphSwingAnim::frameStart before
+  every state (ported.cpp step), so every host check reading clip time is one frame ahead: rt140 113 vs 114,
+  peter_jump_zips 211 vs 212.
