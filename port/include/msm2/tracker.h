@@ -1,5 +1,6 @@
 // HeroTraversalTracker ([cache+0x250]): fall mode 0xf329f0 / 0xf2fcd0, release blend 0xf33110, momentum
-// reward 0xf37ca0 / boost 0xf37bf0, aero reward 0xf2d830 and FallMomentum 0xf2d8d0. The fall speed update 0xf34660 is in tracker_fall.h.
+// reward 0xf37ca0 / boost 0xf37bf0, aero reward 0xf2d830, FallMomentum 0xf2d8d0, the swing carry 0xf30120 / 0xf32690
+// and the stick assist setters 0xf33090 / 0xf330b0. The fall speed update 0xf34660 is in tracker_fall.h.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -28,7 +29,12 @@ struct Tracker {
   uint8_t pending;       // +0x145 2 when an event is held
   uint8_t pad_146[0x1b6];
   float charge;          // +0x2fc the charged jump's build-up 0..1 (0xf34cb0)
-  uint8_t pad_300[0x38];
+  uint8_t pad_300[0x10];
+  float assistDelay;     // +0x310 stick assist (0xf310d0) waits while above 1e-4
+  float assistTime;      // +0x314 stick assist on while above 1e-4
+  float assistTime2;     // +0x318
+  uint8_t pad_31c[0x18];
+  float fallMomentum;    // +0x334
   float momentum;        // +0x338
   float momentumMin;     // +0x33c
   float momentumWait;    // +0x340 the reward's FallMomentum runs while < 1e-4
@@ -54,7 +60,9 @@ struct Tracker {
 };
 static_assert(sizeof(Tracker) == 0x780 && offsetof(Tracker, target) == 0x50 &&
               offsetof(Tracker, standLedge) == 0x54 && offsetof(Tracker, standTime) == 0x98 &&
-              offsetof(Tracker, fallMode) == 0x130 && offsetof(Tracker, charge) == 0x2fc && offsetof(Tracker, momentum) == 0x338 &&
+              offsetof(Tracker, fallMode) == 0x130 && offsetof(Tracker, charge) == 0x2fc &&
+              offsetof(Tracker, assistDelay) == 0x310 && offsetof(Tracker, assistTime2) == 0x318 &&
+              offsetof(Tracker, fallMomentum) == 0x334 && offsetof(Tracker, momentum) == 0x338 &&
               offsetof(Tracker, boostWait) == 0x360 && offsetof(Tracker, aero) == 0x398 &&
               offsetof(Tracker, blend3bc) == 0x3bc && offsetof(Tracker, blendMin) == 0x3c8 &&
               offsetof(Tracker, fall3e8) == 0x3e8 && offsetof(Tracker, flags76c) == 0x76c &&
@@ -134,6 +142,21 @@ void MomentumReward(Tracker& t, TrackerHost& h, const MomentumConfig& c, const V
 // negative boost, then +0x360 = retrigger.
 void MomentumBoost(Tracker& t, TrackerHost& h, const MomentumConfig& c, float boost, float cap, float decay,
                    float retrigger);
+// 0xf30120(trk, &momentum, &fall, &rate, full): the momentum and fall momentum a state carries over, and the rate
+// that scales them: capHighLong when full, else the +0xc bonus cap (0xf30000).
+struct Carry {
+  float momentum, fallMomentum, rate;
+};
+Carry SwingCarry(const Tracker& t, TrackerHost& h, const MomentumConfig& c, bool full);
+// 0xf32690(trk): unless momentum >= fallMomentum, momentum = max(min(fallMomentum, +0xc cap), momentum) and
+// momentumMin = max(momentumMin, fallMomentum > +8 cap ? minHigh : minLow). minLow, minHigh: HeroSwingConfig +0xf88,
+// +0xf8c.
+void MomentumFromFall(Tracker& t, TrackerHost& h, const MomentumConfig& c, float minLow, float minHigh);
+// 0xf33090(trk, delay, time): assistDelay = delay, assistTime = assistTime2 = max(delay, time).
+void SetStickAssist(Tracker& t, float delay, float time);
+// 0xf330b0(trk): SetStickAssist(max(0.5 time, 0.1), time) with time = HeroSwingConfig +0x1098 (nothing happens without
+// the config).
+void DefaultStickAssist(Tracker& t, float time);
 // 0xf2d830(trk, add, max, delay): the aero meter +0x398 grows by at most add toward min(meterMax, max), +0x39c keeps
 // the longest delay. meterMax: HeroSwingConfig (0x107dd00) +0x1028.
 void AeroReward(Tracker& t, float meterMax, float add, float max, float delay);

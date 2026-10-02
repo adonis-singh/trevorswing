@@ -90,6 +90,14 @@ void SetF3d8(uint8_t* trk, TimersHost& h, float x) {
   trk[0x76f] |= 8;
 }
 
+void SetF3dc(uint8_t* trk, TimersHost& h, float x) {
+  const float eps = FloatFromBits(0x38d1b717);
+  S(trk, 0x3dc, fmax_sse(x, eps));
+  if ((trk[0x76f] & 2) || !(x > eps)) return;
+  h.LockAdd(0x3e);
+  trk[0x76f] |= 2;
+}
+
 void SetJumpBlend(uint8_t* trk, TimersHost& h, float a, float b) {
   S(trk, 0x3e0, a);
   S(trk, 0x3e4, b);

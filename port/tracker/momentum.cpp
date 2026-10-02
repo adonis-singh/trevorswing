@@ -63,6 +63,31 @@ void MomentumBoost(Tracker& t, TrackerHost& h, const MomentumConfig& c, float bo
   t.boostWait = retrigger;
 }
 
+Carry SwingCarry(const Tracker& t, TrackerHost& h, const MomentumConfig& c, bool full) {
+  const float rate = full ? c.capHighLong : float(BonusCap(h, 0xc, c.capLowLong, c.capHighLong));
+  return {t.momentum, t.fallMomentum, rate};
+}
+
+void MomentumFromFall(Tracker& t, TrackerHost& h, const MomentumConfig& c, float minLow, float minHigh) {
+  if (t.momentum >= t.fallMomentum) return;
+  const sf cap8 = BonusCap(h, 8, c.capLow, c.capHigh);
+  const sf capC = BonusCap(h, 0xc, c.capLowLong, c.capHighLong);
+  const sf fall = t.fallMomentum;
+  t.momentum = float(fmax_sse(fmin_sse(fall, capC), sf(t.momentum)));
+  t.momentumMin = float(fmax_sse(sf(t.momentumMin), sf(fall > cap8 ? minHigh : minLow)));
+}
+
+void SetStickAssist(Tracker& t, float delay, float time) {
+  const float v = fmax_sse(delay, time);
+  t.assistTime = v;
+  t.assistTime2 = v;
+  t.assistDelay = delay;
+}
+
+void DefaultStickAssist(Tracker& t, float time) {
+  SetStickAssist(t, float(fmax_sse(sf(time) * 0.5f, sf(FloatFromBits(0x3dcccccd)))), time);
+}
+
 void AeroReward(Tracker& t, float meterMax, float add, float max, float delay) {
   const sf m = t.aero;
   const sf room = fmax_sse(fmin_sse(sf(meterMax), sf(max)) - m, sf(0.0f));
