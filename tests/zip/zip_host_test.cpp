@@ -10,7 +10,7 @@
 // HostZip's constructor and is chained.
 //
 // Host inputs the GTA host does not produce yet (macro bits of unhosted states, the tracker state, wall plane,
-// mover plane, aim assist, mover mode 1, slingshot aim, the mover wall contact height, the registered zip points
+// mover plane, aim assist, mover mode 1, slingshot aim and lockout, the mover wall contact height, the registered zip points
 // the cone search finds, the camera modes at entry; vf129's swing held query, perch record and point launch) come from the recording and are counted. Inputs HostZip does not model are counted, not
 // skipped (a mismatch after one of them is expected): hits the fallback rejects (flags 0 or bit 8), hits with an
 // entity id, the HTM and AirTrick2 context queries, volume heights, manager state classes outside
@@ -67,7 +67,7 @@ void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> w
 
 struct Unmodelled {
   uint64_t rng_moved = 0, water = 0, entity = 0, macro = 0, mover_plane = 0, htm = 0, aim_assist = 0, cam68 = 0, m716 = 0, comp = 0, tracker = 0, contact = 0, volume = 0, state_class = 0, zip_points = 0, zip_comp = 0,
-           mgr_args = 0, lock = 0, floor = 0, numeric = 0, camera = 0, skip = 0;
+           mgr_args = 0, lock = 0, floor = 0, numeric = 0, camera = 0, skip = 0, lockout = 0;
 };
 
 struct RecWorld final : msm2host::World {
@@ -341,7 +341,7 @@ int main(int argc, char** argv) {
                                          "ctx_fov", "ctx_lock", "fn_1138620", "fn_f2fcd0", "hero_request_transition",
                                          "stick_world_dir", "stk_set", "stk_set_stick", "swing_volume", "zip_aim", "zip_cam_mod2",
                                          "zip_cam_mode", "zip_check",
-                                         "zip_cone", "zip_cq_id", "zip_cq_ray", "zip_cq_result", "zip_cq_sweep",
+                                         "zip_cone", "zip_lockout", "zip_cq_id", "zip_cq_ray", "zip_cq_result", "zip_cq_sweep",
                                          "zip_crest", "zip_crest_held", "zip_crest_perch", "zip_crest_pl", "zip_ctx",
                                          "zip_ctx_387d0", "zip_ctx_389b0", "zip_ctx_btn", "zip_ctx_comp", "zip_d_enter",
                                          "zip_dbatch", "zip_effects", "zip_exitvel", "zip_fallback", "zip_fan", "zip_lc_entity",
@@ -427,6 +427,17 @@ int main(int argc, char** argv) {
       dbatches = rec.calls("zip_dbatch"), pbatches = rec.calls("zip_pbatch");
       plat_yaws = rec.calls("zip_plat_yaw"), plat_pts = rec.calls("zip_plat_pt");
       for (auto& c : dbatches) ev.push_back({11, &c});
+    }
+    // Zip lockouts from outside the zip (abilities_slingshot.spec hooks 0x1162150 without zip.spec's callers): event 12.
+    std::vector<ts::Call> lockouts;
+    if (rec.hook_by_name("zip_lockout")) {
+      lockouts = rec.calls("zip_lockout");
+      for (auto& c : lockouts) {
+        const uint64_t r = zt::ret_rva(rec, c);
+        const bool zip = (r >= 0x1394750 && r < 0x1394ae3) || (r >= 0x1395990 && r < 0x13959e8) ||
+                         (r >= 0x1380170 && r < 0x1380400);
+        if (!zip) ev.push_back({12, &c});
+      }
     }
     std::sort(ev.begin(), ev.end(),
               [&](auto& x, auto& y) { return zt::idx(rec, x.second->pre) < zt::idx(rec, y.second->pre); });
@@ -604,6 +615,10 @@ int main(int argc, char** argv) {
           }
           break;
         }
+        case 12:  // 0x1162150 from a state the host does not run (slingshot launch 0x1311f20)
+          z.lockout(c.pre_regs().xmm_f(1), c.pre_regs().r8 & 0xff);
+          um.lockout++;
+          break;
         case 11: {  // platform callbacks: the driver batch 0x1395ad0 and the frame's processor batch 0x1392610
           if (!zipping) break;
           const ts::Call* pb = nullptr;
@@ -819,11 +834,12 @@ int main(int argc, char** argv) {
               (unsigned long long)nsling_td);
   std::printf("recorded, not produced by the GTA host yet: context macro bits %llu, aim assist %llu, tracker state "
               "%llu, mover mode 1 %llu, slingshot aim %llu, mover plane %llu, mover wall contact %llu, zip points %llu, "
-              "AirTrick2 driver %llu frames; entry camera modes %llu, zips attached to an entity %llu\n",
+              "AirTrick2 driver %llu frames, zip lockouts %llu; entry camera modes %llu, zips attached to an entity "
+              "%llu\n",
               (unsigned long long)um.macro, (unsigned long long)um.aim_assist, (unsigned long long)um.tracker,
               (unsigned long long)um.m716, (unsigned long long)um.cam68, (unsigned long long)um.mover_plane,
               (unsigned long long)um.contact, (unsigned long long)um.zip_points, (unsigned long long)um.comp,
-              (unsigned long long)um.camera, (unsigned long long)nattach);
+              (unsigned long long)um.lockout, (unsigned long long)um.camera, (unsigned long long)nattach);
   std::printf("context head/tail checked on %llu frames; ability lock held %llu, height actor %llu, beam exit skips "
               "%llu\n",
               (unsigned long long)um.numeric, (unsigned long long)um.lock, (unsigned long long)um.floor,

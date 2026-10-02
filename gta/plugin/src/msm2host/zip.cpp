@@ -465,6 +465,8 @@ HostStickLock& HostZip::stickLock() { return m_->stickLock; }
 
 void HostZip::frameStart(float dt) { z::ManagerUpdate(m_->mgr, 1, 1.0f, dt); }
 
+void HostZip::lockout(float t, bool inc) { z::ManagerSetLockout(m_->mgr, t, inc); }
+
 void HostZip::stateChanged(ZipState s) {
     Impl& m = *m_;
     m.stickLock.stateChanged();
