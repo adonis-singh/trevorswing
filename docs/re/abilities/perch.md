@@ -251,12 +251,30 @@ batches (World::sweep at once, answered the next frame); `beam_host` walk scenar
 +side and the stick pushed there all walk off (type 0x18, speed 0.4, skip 1.25 s) after sideWalkoffInputTime; pushed
 to the -side (no ground) none does.
 
+## Move along the beam (0x1204860, `BeamMove`)
+
+BeamIdle's CheckTransitions calls 0x1204860(this, inputMotionAngle, mode, ref, hash). False on TM +0x7c4 bit 1. A side
+is "along" when 0x1204470 holds for it and the BeamPathFinder length that way (+0x1b0 for +tangent, +0x1b4 for
+-tangent) exceeds 0.255 (.data 0x99c18fc 0.25 + 0.005; NaN passes, `jb` / `jae`). 0x1204470(this, angle, 0.2, neg):
+the stick magnitude +0x198 not below 0.2 (NaN passes), and the ref tangent (+0x1c, negated by sign flip for neg) with
+y = 0, normalized max-scaled (m = vmaxss(vmaxss(0, |z|), |x|); unchanged when !(m > 0)), within angle of the stick
++0x18c (AngleBetween 0x31272c0 in degrees; NaN fails, `seta`). Unless mode & 0x18: along or mode bit 1 is needed, and
+the TM gate 0x1138380: stick magnitude +0x7d4 above 0.02 (.data 0x99c1820; NaN passes) and 0x144ec00(actor, &+0x760),
+which is true unless the actor's HeroEnvironmentManagerLocal (0xb220880) has an active entity whose forward is outside
+its angle limit (the host has none). The request (0x120be30, typeId u32 0xb237e0c, size 0x44; 0x12189b0 copies ref, or
+the perch ref when null) has +0x3c hash, +0x40 mode bit 0, +0x41 !along, +0x42 mode bit 2, +0x43 mode bit 3; it asks
+for HeroStateDynamicSplineMove 0xb2380e0 when the ref entity's LedgePath component 0xb1f8b70 has +0x87 == 6, else
+HeroStateBeamMove 0xb237d90.
+
+`state_beam_move_oracle` (tests/state, exe vs port): 1,000,000 cases, 722,422 stick tests true, 567,867 requests
+(151,023 dynamic spline), 0 mismatches; mutations 12/14 (data/scratch/abilities/mut_move.sh; survivors: the m max order
+and the sum order, equivalent without two different NaN payloads).
+
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
 processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove
 (processor 0xb237d90: OnEnter 0x120b7f0, update 0x120ccd0, OnExit 0x120b820; Local 0xb237e90: OnEnter 0x120cf90,
-CheckTransitions 0x120d250, OnExit 0x120d920, batches 0x12101d0 / 0x120f370; entered by 0x1204860, which asks for
-HeroStateDynamicSplineMove 0xb2380e0 on perch type 6), HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
+CheckTransitions 0x120d250, OnExit 0x120d920, batches 0x12101d0 / 0x120f370), HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
 0x1204be0 (TM vf102 TransitionGroundFreeRun) / TM vf104 0x1114df0 (vf105 free-run launch search) / vf99 0x1113e10 (vf100
 TransitionJumpDownFromLedge), BeamIdleChargeJump vf12.

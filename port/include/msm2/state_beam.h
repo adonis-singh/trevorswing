@@ -351,6 +351,28 @@ struct TransitionBeamIdleEnv {
 bool TransitionBeamIdle(uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40, uint32_t typeId,
                         TransitionBeamIdleEnv& env);
 
+// ---- BeamIdle's move along the beam 0x1204860 and its stick test 0x1204470 ---------------------------------------
+
+// 0x1204470(this, angle, minMag, neg): the stick (magnitude at least minMag, NaN passes) is within angle degrees of
+// ref's tangent (negated for neg), flattened to XZ.
+bool BeamStickAlong(const BeamBaseLocal& L, const ledge::Entry& ref, float angle, float minMag, bool neg);
+
+struct BeamMoveEnv {
+  // 0x144ec00(actor, &tm +0x760): the hero's HeroEnvironmentManagerLocal 0xb220880 allows the stick (true without
+  // one).
+  virtual bool EnvironmentAllows() = 0;
+  // 0x34d2d20(handle) and its LedgePath component 0xb1f8b70 (0x29bd860 / 0x29bea20 by +0x88): its +0x87 is 6.
+  virtual bool DynamicSpline(uint64_t handle) = 0;
+  // 0x119fac0(this, classInfo, &d): d is a BeamMoveRequest.
+  virtual bool Request(uint32_t classInfo, const LedgeRequestHead& d) = 0;
+};
+
+// The BeamMove (or HeroStateDynamicSplineMove 0xb2380e0 on a kind-6 path) request onto ref (the perch ref when
+// null), typeId = u32 global 0xb237e0c. Needs the stick along a side whose finder length exceeds 0.255, or mode
+// bit 1, and the TM stick gate 0x1138380 (stick above 0.02); mode & 0x18 skips both. False on TM +0x7c4 bit 1.
+bool BeamMove(const BeamBaseLocal& L, uint32_t tmF7c4, float tmStickMag, float angle, uint32_t mode,
+              const ledge::Entry* ref, uint32_t hash, uint32_t typeId, BeamMoveEnv& env);
+
 // ---- HeroStateBeamIdle processor OnEnter 0x1208350 and its clip request 0x1209140 --------------------------------
 
 // The engine calls of both, in the order they make them. graph = [cache+0x50]; an instance is an anim graph

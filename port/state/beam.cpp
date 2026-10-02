@@ -256,6 +256,42 @@ LedgeRequestHead RefHead(uint32_t typeId, uint8_t size, const ledge::Entry& ref,
 
 }  // namespace
 
+bool BeamStickAlong(const BeamBaseLocal& L, const ledge::Entry& ref, float angle, float minMag, bool neg) {
+  if (minMag > L.stickMag) return false;
+  const float x = neg ? -ref.tangent.x : ref.tangent.x, z = neg ? -ref.tangent.z : ref.tangent.z;
+  Vec3 d{x, 0.0f, z};
+  const float m = fmax_sse(fmax_sse(0.0f, std::fabs(z)), std::fabs(x));
+  if (m > 0.0f) {
+    const float s = 1.0f / m;
+    const float xs = s * x, ys = s * 0.0f, zs = s * z;
+    const float k = 1.0f / std::sqrt((ys * ys + xs * xs) + zs * zs);
+    d = {k * xs, k * ys, k * zs};
+  }
+  return angle > AngleBetween(d, L.stickDir) * 57.2957764f;
+}
+
+bool BeamMove(const BeamBaseLocal& L, uint32_t tmF7c4, float tmStickMag, float angle, uint32_t mode,
+              const ledge::Entry* ref, uint32_t hash, uint32_t typeId, BeamMoveEnv& env) {
+  if ((tmF7c4 >> 1) & 1) return false;
+  const ledge::Entry& cur = *reinterpret_cast<const ledge::Entry*>(L.ref);
+  const float side = 0.25f + 0.005f;  // .data 0x99c18fc (0.25)
+  const bool along = (BeamStickAlong(L, cur, angle, 0.2f, false) && !(side >= L.finderAhead)) ||
+                     (BeamStickAlong(L, cur, angle, 0.2f, true) && !(side >= L.finderBehind));
+  if (!(mode & 0x18)) {
+    if (!along && !((mode >> 1) & 1)) return false;
+    if (0.02f >= tmStickMag || !env.EnvironmentAllows()) return false;  // .data 0x99c1820
+  }
+  const ledge::Entry& to = ref ? *ref : cur;
+  BeamMoveRequest d{};
+  d.head = RefHead(typeId, 0x44, to, to.t);
+  d.anim = hash;
+  d.f40 = mode & 1;
+  d.f41 = !along;
+  d.f42[0] = (mode >> 2) & 1;
+  d.f42[1] = (mode >> 3) & 1;
+  return env.Request(env.DynamicSpline(to.handle) ? 0xb2380e0 : 0xb237d90, d.head);
+}
+
 bool TransitionPerch(bool force, const PerchTmInput& tm, const PerchTypeIds& ids, TransitionPerchEnv& env) {
   const launch::PerchRecord* r = env.Selected();
   if (!r || r->Type != 3) return false;
