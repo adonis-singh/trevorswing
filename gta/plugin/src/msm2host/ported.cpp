@@ -1287,6 +1287,7 @@ private:
         const ZipFrame f = zipFrameIn();
         if (!zip_.start(flags, type, f, zipHost_, *world_)) return false;
         move_ = Move::Zip;
+        moverFull().facingRates = zip_.facingRates();
         air_.stateChanged(now_);
         zip_.stateChanged(ZipState::WebZip);
         return true;
@@ -1320,7 +1321,18 @@ private:
         zipMotion();
     }
 
-    void zipMotion() { disp_ = zip_.motion(zipFrameIn(), *world_); }
+    // Batch A 0x1392450: the motion vf25, then MoverStandard_Move with the facing vf26 (processor +0x150; +0x1bc,
+    // the snap, is never set), whose facing spring turns the hero toward the zip.
+    void zipMotion() {
+        disp_ = zip_.motion(zipFrameIn(), *world_);
+        msm2::mover::MoverStandard& m = moverFull();
+        hostMover_.actor = xf_;
+        hostMover_.frameDt(dt_);
+        msm2::mover::SetFacing(m, zip_.processor().dir);
+        msm2::mover::FacingTurn(m, false, hostMover_);
+        for (int i = 0; i < 3; ++i) xf_.r[i] = hostMover_.actor.r[i];
+        forward_ = pedForward(xf_);
+    }
 
     // The targeting runs after this frame's motion, from the moved hero.
     void zipTarget(const Mat4& moved) {
@@ -1343,6 +1355,7 @@ private:
         const HostZip::Crest r = zip_.crest(c, zipFrameIn(), crestHost_, *world_);
         if (r == HostZip::Crest::Sling) {
             move_ = Move::Zip;
+            moverFull().facingRates = zip_.facingRates();
             air_.stateChanged(now_);
             zip_.stateChanged(ZipState::Sling);
         }

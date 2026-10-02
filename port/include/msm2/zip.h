@@ -128,8 +128,12 @@ uint32_t AnimClass(const WebZipProc& p, const uint8_t* td);
 // set when the requested instance's transform 0x28ccad0 is not identity) is not ported: no recorded enter sets it.
 void RequestAnim(const WebZipProc& p, const uint8_t* td, animgraph::Graph& g);
 // OnEnter after vf23 (0x1390daf): with the sling data's ScaleAnim, layer 0 plays at max(min(its duration, 0.35)
-// / T, 1) (0x28ce590); tag 0xb7f0930d = 0x5d36fbe1 with td+0x83 bit 11, else 0xfac72791.
-void AnimRate(const WebZipProc& p, const uint8_t* td, const HeroSlingData& s, animgraph::Graph& g);
+// / T, 1) (0x28ce590); tag 0xb7f0930d = 0x5d36fbe1 with td+0x83 bit 11, else 0xfac72791. Returns min(duration,
+// 0.35), OnEnter's argument to vf21.
+float AnimRate(const WebZipProc& p, const uint8_t* td, const HeroSlingData& s, animgraph::Graph& g);
+// vf21 0x1391600(p, x), OnEnter's last call: the hero mover's facing spring (MoverStandard +0x5c8, 0x3514e50) =
+// (-2 x / T, -30, 4 pi x / T).
+Vec3 FacingRates(const WebZipProc& p, float x);
 
 // Ground clamp inputs of the per-frame motion: MoverStandard +0x460 (flag) and +0x398 (height), hero
 // position y. Absent when the hero has no MoverStandard.

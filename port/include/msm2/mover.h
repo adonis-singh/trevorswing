@@ -94,7 +94,9 @@ static_assert(sizeof(Capsule) == 0x40);
 
 // MoverStandard (0x780 bytes, vtable 0x83cb718), the fields the ground processor uses.
 struct MoverStandard {
-  uint8_t pad0[0x4c];
+  uint8_t pad0[0x18];
+  float timeScale;      // +0x18 the mover's dt is the frame's times this (0x29ba820)
+  uint8_t pad1c[0x30];
   Capsule capsule;      // +0x4c
   Vec3 offset;          // +0x8c probe offset, actor space unless worldOffset
   Vec3 actorOffset;     // +0x98 second offset, actor space, when actorOffsetOn
@@ -267,7 +269,8 @@ static_assert(sizeof(MoverStandard) == 0x780 && offsetof(MoverStandard, ground) 
               offsetof(MoverStandard, pubSteep) == 0x462 && offsetof(MoverStandard, turnC1) == 0x5e8 &&
               offsetof(MoverStandard, turnVel) == 0x618 && offsetof(MoverStandard, actorMode) == 0x628 &&
               offsetof(MoverStandard, constraint) == 0x634 && offsetof(MoverStandard, turn) == 0x71c &&
-              offsetof(MoverStandard, yawTurn) == 0x72c && offsetof(MoverStandard, capsule) == 0x4c &&
+              offsetof(MoverStandard, yawTurn) == 0x72c && offsetof(MoverStandard, timeScale) == 0x18 &&
+              offsetof(MoverStandard, capsule) == 0x4c &&
               offsetof(MoverStandard, offset) == 0x8c && offsetof(MoverStandard, bodyOff) == 0x67c &&
               offsetof(MoverStandard, facingTurned) == 0x438 && offsetof(MoverStandard, facingRates) == 0x5c8 &&
               offsetof(MoverStandard, down) == 0x5f4 && offsetof(MoverStandard, facing) == 0x680 &&
@@ -583,8 +586,8 @@ void SetFacing(MoverStandard& m, const Vec3& f);
 void QueueMove(MoverStandard& m, const Vec3& p);
 // 0x3511d80(m, force), unless +0x77c bit 1, or bit 11 without force: the actor's forward turned to the facing within
 // the plane of its up axis (refUp when the two are within 0.999), at once with +0x77c bit 0 or within 0.005 rad
-// (+0x69c and +0x438 = 0). The spring turn with +0x5c8 and the rider's turn (+0x744) abort: no hosted state reaches
-// them.
+// (+0x69c and +0x438 = 0); otherwise by the spring 0x3113380 on the signed angle (at most 3.11) with +0x5c8 scaled by
+// min(+0x18, 1), +0x69c its speed and +0x438 the turn. The rider's turn (+0x744) aborts: no hosted state reaches it.
 void FacingTurn(MoverStandard& m, bool force, MoverWorld& w);
 // MoverStandard_Move 0x35145b0(m, &disp, &facing, turn, snap), unless +0x77c bit 31: turn sets +0x77c bit 0, the
 // facing, position = actor position, snap: +0x140 = disp with +0x154 0x20000000, the facing turn, and the queued

@@ -313,6 +313,8 @@ public:
     const msm2::zip::TargetingFlags& targetingFlags() const;  // targeting +0x15020
     const msm2::zip::WebZipDrv& driver() const;
     const msm2::zip::WebZipProc& processor() const;
+    // The hero mover's facing spring (MoverStandard +0x5c8) the running zip's OnEnter set (vf21 FacingRates).
+    Vec3 facingRates() const;
     // The current target entry (targeting +0x14a30) when valid, else null.
     const msm2::zip::ZipEntry* entry() const;
     // 0x1161fd0: the re-zip count (manager +0x50 + +0x4c + +0x48), read by the air states' motion.

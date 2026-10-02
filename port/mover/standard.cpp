@@ -600,6 +600,20 @@ Vec4 Normalize4(const Vec4& v) {
   return {x * k, y * k, z * k, w * k};
 }
 
+// 0x8a2460: the rows of a times b, in its operand order (row 1 sums its x and z terms the other way round).
+Mat3 MulRows(const Mat3& a, const Mat3& b) {
+  const Vec3 &b0 = b.r[0], &b1 = b.r[1], &b2 = b.r[2];
+  Mat3 o;
+  for (int i = 0; i < 3; ++i) {
+    const sf x(a.r[i].x), y(a.r[i].y), z(a.r[i].z);
+    const sf ox = i == 1 ? sf(b1.x) * y + sf(b0.x) * x : sf(b0.x) * x + sf(b1.x) * y;
+    const sf oz = i == 1 ? sf(b1.z) * y + x * b0.z : sf(b0.z) * x + sf(b1.z) * y;
+    o.r[i] = {float(ox + z * b2.x), float((sf(b0.y) * x + sf(b1.y) * y) + sf(b2.y) * z),
+              float(oz + (i == 0 ? sf(b2.z) * z : z * b2.z))};
+  }
+  return o;
+}
+
 }  // namespace
 
 void SetUp(MoverStandard& m, const Vec3& up) {
@@ -635,11 +649,32 @@ void FacingTurn(MoverStandard& m, bool force, MoverWorld& w) {
   const float j = r2.x * up.x + r2.y * up.y + r2.z * up.z;
   const Vec3 c = Normalize(r2.x - up.x * j, r2.y - up.y * j, r2.z - up.z * j);
   const float ang = AngleBetween(c, d);
-  if (!(m.flags2 & 1) && ang > 0.005f) std::abort();
-  const Mat4 b = BasisFromDirPos({a.r[3].x, a.r[3].y, a.r[3].z}, d, up);
-  w.SetActorRotation({{{b.r[0].x, b.r[0].y, b.r[0].z}, {b.r[1].x, b.r[1].y, b.r[1].z}, {b.r[2].x, b.r[2].y, b.r[2].z}}});
-  m.facingSpeed = 0.0f;
-  m.facingTurned = 0.0f;
+  if ((m.flags2 & 1) || !(ang > FloatFromBits(0x3ba3d70a))) {  // 0.005
+    const Mat4 b = BasisFromDirPos({a.r[3].x, a.r[3].y, a.r[3].z}, d, up);
+    w.SetActorRotation({{{b.r[0].x, b.r[0].y, b.r[0].z}, {b.r[1].x, b.r[1].y, b.r[1].z}, {b.r[2].x, b.r[2].y, b.r[2].z}}});
+    m.facingSpeed = 0.0f;
+    m.facingTurned = 0.0f;
+    return;
+  }
+  // The spring turn about up; the side is c x d unless +0x68c is set and the turn is past +0x698, where the side
+  // keeps c x +0x68c's sense.
+  Vec3 n = Normalize(sf(c.y) * d.z - sf(c.z) * d.y, sf(c.z) * d.x - sf(c.x) * d.z, sf(c.x) * d.y - sf(c.y) * d.x);
+  const Vec3& s = m.facingAxis;
+  if ((fabs_bits(s.x) > kTiny || fabs_bits(s.y) > kTiny || fabs_bits(s.z) > kTiny) && ang > m.facingAxisMin) {
+    const sf side = ((sf(c.y) * s.z - sf(c.z) * s.y) * n.x + (sf(c.z) * s.x - sf(c.x) * s.z) * n.y) +
+                    (sf(c.x) * s.y - sf(c.y) * s.x) * n.z;
+    if (!(side >= kZero)) n = {-n.x, -n.y, -n.z};
+  }
+  const sf along = (sf(n.x) * up.x + sf(n.y) * up.y) + sf(n.z) * up.z;
+  const sf signedAng = (kZero <= along ? kOne : sf(-1.0f)) * ang;
+  const float dt = w.Dt();
+  const sf scale = fmin_sse(m.timeScale, 1.0f);
+  const float r = AngleSpringStep(0.0f, float(fmin_sse(signedAng, sf(FloatFromBits(0x40470d23)))), &m.facingSpeed,
+                                  float(scale * m.facingRates.x), float(scale * m.facingRates.y),
+                                  float(scale * m.facingRates.z), dt);  // 3.11
+  const Mat3 rows{{{a.r[0].x, a.r[0].y, a.r[0].z}, {a.r[1].x, a.r[1].y, a.r[1].z}, {a.r[2].x, a.r[2].y, a.r[2].z}}};
+  w.SetActorRotation(MulRows(rows, QuatToMat(AxisAngle(up, r))));
+  m.facingTurned = r;
 }
 
 void Move(MoverStandard& m, const Vec3& disp, const Vec3& facing, bool turn, bool snap, MoverWorld& w) {

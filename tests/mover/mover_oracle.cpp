@@ -4,7 +4,7 @@
 // placement 0x3515440 (vf19 0x350f070 through it; the actor position it sets is logged), submit vf25 0x350fb60 (with
 // 0x3511140 and vf22 0x350f230; the rider and 0x3511840 answered, no CVCResolver), orient vf24 0x350f4c0 (the
 // actor rotation it sets is logged; the rider's turn 0x35342e0 is an answer), rider motion vf27 0x3510e30, move
-// end vf23 0x350f490 and
+// end vf23 0x350f490, the facing turn 0x3511d80 (snap and spring; the actor rotation it sets is logged) and
 // publish 0x3513d10 from Spider-Man2.exe (mapped at 0x140000000), with 0x352b260,
 // RotateAxisAngle 0x3129160, AngleBetween 0x31272c0, Normalize 0x38a3d0, MoveTowards 0x3113c10, the record clear
 // 0x350a890 and ucrtbase cosf/powf real and every engine call patched to a recorder answering from the step's
@@ -507,6 +507,15 @@ MSABI void o_setrot(void* e, const Mat3* rows) {
   if (e != g_body) std::abort();
   g_olog.add(kSetRot, W(*rows));
 }
+// 0x2cf6980(entity, &xform): the facing turn sets the actor's rotation with its own translation.
+MSABI void o_setxform(void* e, const Mat4* xf) {
+  if (e != g_body) std::abort();
+  for (int i = 0; i < 3; ++i)
+    if (xf->r[i].w != 0.0f) std::abort();
+  if (std::memcmp(&xf->r[3], &g_a.xform.r[3], 12) || xf->r[3].w != 1.0f) std::abort();
+  const Mat3 rows{{{xf->r[0].x, xf->r[0].y, xf->r[0].z}, {xf->r[1].x, xf->r[1].y, xf->r[1].z}, {xf->r[2].x, xf->r[2].y, xf->r[2].z}}};
+  g_olog.add(kSetRot, W(rows));
+}
 
 void install() {
   struct P {
@@ -560,6 +569,9 @@ void install() {
       {0x350fc0b, (void*)&o_rider}, {0x3510e7d, (void*)&o_rider}, {0x350fc3b, (void*)&o_attachent}, {0x350fc60, (void*)&o_groundent},
       {0x350fcb2, (void*)&o_update}, {0x350fd0d, (void*)&o_dt}, {0x350fd85, (void*)&o_slide},
       {0x350fda5, (void*)&o_cvc},
+      // facing turn 0x3511d80
+      {0x3511e21, (void*)&o_xform}, {0x3512355, (void*)&o_dt}, {0x3512473, (void*)&o_setxform},
+      {0x351249d, (void*)&o_setxform},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
   g_vtbl[10] = (void*)RVA(0x3529830);
@@ -1006,7 +1018,7 @@ int main(int argc, char** argv) {
   for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
   for (uint32_t& t : g_table) t = uint32_t(r.next());
-  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, submits = 0, fell = 0, shaped = 0, lifted = 0, orients = 0, turned = 0, rotations = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0, rides = 0, carried = 0, clears = 0;
+  long modes[3] = {}, publishes = 0, snapped = 0, states = 0, rollbacks = 0, eased = 0, bad = 0, issues = 0, aims = 0, ends = 0, places = 0, submits = 0, fell = 0, shaped = 0, lifted = 0, orients = 0, turned = 0, rotations = 0, facings = 0, springs = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0, rides = 0, carried = 0, clears = 0;
   mover::GroundProc ps;
   mover::MoverStandard pm;
   FakeResult pres[10];
@@ -1025,7 +1037,7 @@ int main(int argc, char** argv) {
       PortWorld pw(g_a, &pm, pres, &pcomp, ps.req);
       g_olog.calls.clear();
       const int pick = int(r.next() % 100);
-      const bool collect = pick < 35, ride = pick >= 35 && pick < 40, clear = pick == 54, aim = pick >= 55 && pick < 58, end = pick == 58, place = pick >= 59 && pick < 62, mode = pick >= 62 && pick < 67,
+      const bool collect = pick < 35, ride = pick >= 35 && pick < 40, facing = pick >= 40 && pick < 46, clear = pick == 54, aim = pick >= 55 && pick < 58, end = pick == 58, place = pick >= 59 && pick < 62, mode = pick >= 62 && pick < 67,
                  submit = pick >= 67 && pick < 72, orient = pick >= 72 && pick < 78, state = pick >= 78 && pick < 90, publish = pick >= 90;
       const bool as = r.chance(60);
       int omode = 0, pmode = 0;
@@ -1123,6 +1135,43 @@ int main(int argc, char** argv) {
         mover::RiderMotion(pm, pw);
         ++rides;
         carried += M[0x744] && !(f2 & 0x600) && g_a.rider;
+      } else if (facing) {
+        uint8_t* M = g_mover;
+        M[0x744] = 0;
+        uint32_t f2 = rd<uint32_t>(M, 0x77c) & ~0x803u;
+        if (r.chance(20)) f2 |= 1;
+        if (r.chance(5)) f2 |= 2;
+        if (r.chance(10)) f2 |= 0x800;
+        wr(M, 0x77c, f2);
+        if (r.chance(80)) {  // an orthonormal actor, up the reference up or not
+          const Vec3 u = r.chance(60) ? pm.refUp : r.unit(), v = r.unit();
+          Vec3 x{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+          const float l = std::sqrt(x.x * x.x + x.y * x.y + x.z * x.z);
+          x = {x.x / l, x.y / l, x.z / l};
+          const Vec3 z{x.y * u.z - x.z * u.y, x.z * u.x - x.x * u.z, x.x * u.y - x.y * u.x};
+          g_a.xform.r[0] = {x.x, x.y, x.z, r.f(1.0f)};
+          g_a.xform.r[1] = {u.x, u.y, u.z, r.f(1.0f)};
+          g_a.xform.r[2] = {z.x, z.y, z.z, r.f(1.0f)};
+        }
+        const Vec3 fw{g_a.xform.r[2].x, g_a.xform.r[2].y, g_a.xform.r[2].z};
+        switch (r.next() % 6) {
+          case 0: wr(M, 0x680, Vec3{fw.x + r.uni(-4e-3f, 4e-3f), fw.y + r.uni(-4e-3f, 4e-3f), fw.z + r.uni(-4e-3f, 4e-3f)}); break;
+          case 1: wr(M, 0x680, Vec3{g_a.xform.r[1].x, g_a.xform.r[1].y, g_a.xform.r[1].z}); break;
+          case 2: wr(M, 0x680, Vec3{-fw.x + r.uni(-0.1f, 0.1f), -fw.y, -fw.z + r.uni(-0.1f, 0.1f)}); break;
+          default: wr(M, 0x680, r.dir()); break;
+        }
+        wr(M, 0x5c8, Vec3{r.chance(90) ? r.uni(-10.0f, 0.0f) : r.f(10.0f), r.chance(90) ? r.uni(-60.0f, 0.0f) : r.f(10.0f),
+                          r.chance(80) ? r.uni(0.0f, 30.0f) : r.chance(50) ? 0.0f : r.f(10.0f)});
+        wr(M, 0x18, r.chance(70) ? 1.0f : r.chance(90) ? r.uni(0.1f, 2.0f) : r.f(1.0f));
+        wr(M, 0x68c, r.chance(50) ? Vec3{0, 0, 0} : r.chance(20) ? Vec3{r.uni(-1e-4f, 1e-4f), 0, r.uni(-2e-4f, 2e-4f)} : r.dir());
+        wr(M, 0x698, r.chance(90) ? r.uni(0.0f, 3.0f) : r.f(1.0f));
+        wr(M, 0x69c, r.chance(30) ? 0.0f : r.chance(90) ? r.uni(-10.0f, 10.0f) : r.f(10.0f));
+        const bool force = r.chance(50);
+        std::memcpy(&pm, M, sizeof pm);
+        ((MSABI void (*)(void*, uint64_t))RVA(0x3511d80))(g_mover, force);
+        mover::FacingTurn(pm, force, pw);
+        ++facings;
+        springs += pm.facingTurned != 0.0f;
       } else if (clear) {
         ((MSABI void (*)(void*))RVA(0x3509060))(g_mover);
         mover::ClearRecords(pm);
@@ -1152,7 +1201,7 @@ int main(int argc, char** argv) {
         continue;
       ++bad;
       std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x, mode %d/%d\n", i, k,
-                   collect ? "collect" : ride ? "rider motion" : clear ? "clear records" : aim ? "aim" : end ? "end move" : place ? "place" : submit ? "submit" : orient ? "orient" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
+                   collect ? "collect" : ride ? "rider motion" : clear ? "clear records" : aim ? "aim" : end ? "end move" : place ? "place" : submit ? "submit" : orient ? "orient" : facing ? "facing turn" : publish ? "publish" : state ? "state" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
                    rd<uint32_t>(g_comp, 0x24c), pcomp, omode, pmode);
       dump_diff("proc", g_P, (const uint8_t*)&ps, sizeof ps);
       dump_diff("mover", g_mover, (const uint8_t*)&pm, sizeof pm);
@@ -1165,9 +1214,9 @@ int main(int argc, char** argv) {
   std::printf("mover_oracle: %ld cases, %ld issues, %ld aims, %ld collects (%ld found ground, %ld sweep normals replaced, "
               "%ld move target snaps, %ld platform finds), modes %ld standing %ld unstandable %ld airborne, "
               "%ld ground states (%ld rollbacks, %ld eased), %ld move ends, %ld placements, %ld submits (%ld with the mover's fall, %ld moves bent onto "
-              "the ground, %ld lifted), %ld rider motions (%ld carried), %ld orients (%ld turned, %ld actor rotations), "
+              "the ground, %ld lifted), %ld rider motions (%ld carried), %ld orients (%ld turned, %ld actor rotations), %ld facing turns (%ld sprung), "
               "%ld publishes (%ld snapped), %ld record clears, %ld mismatches\n",
               n, issues, aims, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], states, rollbacks, eased,
-              ends, places, submits, fell, shaped, lifted, rides, carried, orients, turned, rotations, publishes, snapped, clears, bad);
+              ends, places, submits, fell, shaped, lifted, rides, carried, orients, turned, rotations, facings, springs, publishes, snapped, clears, bad);
   return bad ? 1 : 0;
 }

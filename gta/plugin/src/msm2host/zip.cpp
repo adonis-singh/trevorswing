@@ -248,6 +248,7 @@ struct HostZip::Impl final : z::FanWorld,
     uint32_t* rng;  // the host's engine RNG state (.data 0xc149df8)
     std::string hands;  // HostZip::hands
     size_t zips = 0;    // zip entries since hands()
+    Vec3 rates{};       // FacingRates of the last entry
     msm2::tracker::Tracker* trk;
     msm2::tracker::TrackerHost* trackerHost;
     const msm2::tracker::MomentumConfig* momentum;
@@ -656,7 +657,7 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     z::RequestAnim(m.p, data, m.anim->heroGraph());
     z::SetDuration(m.p, m.tun->sling);
     z::SetupMotion(m.p, m.tun->sling, hp);
-    z::AnimRate(m.p, data, m.tun->sling, m.anim->heroGraph());
+    m.rates = z::FacingRates(m.p, z::AnimRate(m.p, data, m.tun->sling, m.anim->heroGraph()));
     m.enter = f.now;
     m.sling = false;
     return true;
@@ -684,7 +685,7 @@ void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
     z::RequestAnim(p, data, anim->heroGraph());
     z::SetDurationAutoLaunchSling(p);
     z::SetupMotion(p, tun->sling, hp);
-    z::AnimRate(p, data, tun->sling, anim->heroGraph());
+    rates = z::FacingRates(p, z::AnimRate(p, data, tun->sling, anim->heroGraph()));
     enter = f->now;
     sling = true;
 }
@@ -754,6 +755,7 @@ const z::TargetingCtx& HostZip::targeting() const { return m_->ctx; }
 const z::TargetingFlags& HostZip::targetingFlags() const { return m_->fl; }
 const z::WebZipDrv& HostZip::driver() const { return m_->d; }
 const z::WebZipProc& HostZip::processor() const { return m_->p; }
+Vec3 HostZip::facingRates() const { return m_->rates; }
 const z::ZipEntry* HostZip::entry() const { return m_->entry.valid ? &m_->entry : nullptr; }
 uint32_t HostZip::speedStacks() const { return m_->mgr.c50 + m_->mgr.c4c + m_->mgr.c48; }
 

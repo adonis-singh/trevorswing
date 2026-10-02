@@ -97,10 +97,16 @@ void RequestAnim(const WebZipProc& p, const uint8_t* td, animgraph::Graph& g) {
   if (!p.b1b5) g.Request(AnimClass(p, td), -1.0f);
 }
 
-void AnimRate(const WebZipProc& p, const uint8_t* td, const HeroSlingData& s, animgraph::Graph& g) {
+float AnimRate(const WebZipProc& p, const uint8_t* td, const HeroSlingData& s, animgraph::Graph& g) {
   const float dur = fmin_sse(g.LayerDuration(0), 0.35f);
   if (s.ScaleAnim) g.SetRate(fmax_sse(dur / p.T, 1.0f), 0);
   g.SetTag(0xb7f0930d, (rd<uint32_t>(td, 0x83) >> 11) & 1 ? 0x5d36fbe1 : 0xfac72791);
+  return dur;
+}
+
+Vec3 FacingRates(const WebZipProc& p, float x) {
+  const float k = x / p.T;
+  return {k * FloatFromBits(0xc0000000), FloatFromBits(0xc1f00000), k * FloatFromBits(0x41490fdb)};
 }
 
 }  // namespace msm2::zip
