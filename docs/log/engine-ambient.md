@@ -312,3 +312,29 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   stored after the push). engine/tools/boot/init_list.py finds them by following lea constants through registers
   and rip-relative stores; they are roots. Tree 4864 functions, boot.inc 54 MB.
 - zsh does not split unquoted variables: loops over "$slots" in zsh produced one merged --icall; scripts run in bash.
+- 10-02 afternoon: init list has 2315 functions (next chains), all run. 0x4f8660 needed vswprintf, the BitLocker
+  query (fails under Wine, so SHCreateItemFromParsingName fails) and Documents. The mount 0x4f72f0 is obfuscated:
+  both .text sections are encrypted on disk (gta_code.bin from the dump, mapped RW); guards rewrite return
+  addresses (lift.py --return-rewrites), read .text constant pools (--text-pool), rdtsc, cpuid (AMD values, so
+  GTA's software AES); aesdec/aesdeclast/aesimc/aeskeygenassist added to simd.h (simd_test 2434 ops 0 mism).
+- One unlifted guard target per 12-min rebuild was too slow: engine/tools/boot/guards.py emulates each of the 946
+  tree calls into the protection .text on the dump (python-unicorn, 30 s); 25 targets, fixpoint after one pass.
+  The guard 0x53f3486 writes 9406 .text values, all equal to the dump.
+- The mount always sets the packfile name (common.rpf, x64.rpf, x64/audio/audio_rel.rpf at 0x4f7382..): GTA's
+  working directory is now --gta; the importer's loose common/ export goes once the packfile reads work.
+  MessageBoxW (GTA's error report 0x100480) is a fatal with its text.
+- rpf.cache failed the version check (0x3adbdbf3): the versions at 0x286b720 / 0x286b724 come from the exe's version
+  resource in GTA's startup 0xff7c0, which runs on the main thread WinMain creates. boot now runs WinMain 0x1970
+  (to the thread's creation), the thread wrapper 0x138660 (TLS, FTZ via 0x1c47840, routine 0x1940 to 0x1003f0, stop
+  at the routine's return 0x13871e) on its own TLS block and 4 MB stack, then 0x509bf0. MXCSR 0x1f80 at each thread
+  start; main.cpp no longer sets kGtaMxcsr itself (boot checks GTA leaves it).
+- 0xff7c0's Win32 answers measured, not guessed: engine/tools/boot/wine_probe.c (mingw, run under GE-Proton 11-3 in a
+  prefix with the reference's x: -> home): HARDWARE registry keys (volatile, from wineboot), GetFinalPathNameByHandleW,
+  GetVolumeNameForVolumeMountPointW 123, \\.\X: storage query 50, GetProcessGroupAffinity 120 (so 0x141990 with
+  GetLogicalProcessorInformation: 68 entries, generated in boot.cpp, byte-equal), DLL and export addresses, admin
+  membership 1. Fixed: RegOpenKeyExA was "not found" for keys that exist under Wine; OpenProcessToken failed.
+- Not taken under the reference (traps): DirectStorage 0x107700 (-forceds, or build >= 22000), Breakpad's crash server
+  client (no pipe), GetLogicalProcessorInformationEx / CallNtPowerInformation (after a group affinity success).
+- Agent processes run in swarm.slice on CPUs 8-15,24-31 (probe: process mask 0xff00ff00); gamescope and the games
+  get 0-31, so the host's process mask is 0xffffffff, to confirm with the watcher on the next GTA launch
+  (data/scratch/engine-ambient/cmdline: argv, environ, affinity).
