@@ -9,7 +9,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 
 // G(rva): address of GTA .data/.bss/.idata at rva (operands without a --global): in replay tests the game's own
 // address (image base of the recording + rva, found in the recorded dumps), in the engine its copy of that state.
@@ -88,6 +91,84 @@ inline uint64_t liftStrlen(uint64_t s) {
 inline uint64_t liftTolower(uint64_t c) {
     int32_t v = static_cast<int32_t>(c);
     return static_cast<uint32_t>(v >= 'A' && v <= 'Z' ? v - 'A' + 'a' : v);
+}
+// Wine msvcrt _stricmp in the "C" locale: signed chars, ASCII letters folded, the first difference.
+inline uint64_t liftStricmp(uint64_t a, uint64_t b) {
+    int32_t c1, c2;
+    do {
+        c1 = static_cast<int8_t>(rd<uint8_t>(a++));
+        c2 = static_cast<int8_t>(rd<uint8_t>(b++));
+        if (c1 >= 'A' && c1 <= 'Z') c1 += 'a' - 'A';
+        if (c2 >= 'A' && c2 <= 'Z') c2 += 'a' - 'A';
+    } while (c1 && c1 == c2);
+    return static_cast<uint32_t>(c1 - c2);
+}
+// ucrtbase __stdio_common_vsprintf(options, buf, count, fmt, locale, va) with count -1 (sprintf), on a Windows va_list
+// (8-byte slots): %c %s %d %i %u %x %X %o with flags, width and precision and the h, l, ll, I64 sizes, each formatted
+// by snprintf, which prints those as Wine does. Any other conversion aborts. The count of characters written.
+inline uint64_t liftVsprintf(uint64_t buf, uint64_t count, uint64_t fmt, uint64_t va) {
+    if (count != ~0ull) {
+        std::fprintf(stderr, "liftVsprintf: count %#lx\n", (unsigned long)count);
+        std::abort();
+    }
+    std::string out;
+    char tmp[512];
+    for (uint64_t p = fmt;;) {
+        char ch = rd<char>(p++);
+        if (!ch) break;
+        if (ch != '%') {
+            out += ch;
+            continue;
+        }
+        std::string spec = "%";
+        while (std::strchr("-+ #0", ch = rd<char>(p)) && ch) spec += ch, p++;
+        while ((ch = rd<char>(p)) >= '0' && ch <= '9') spec += ch, p++;
+        if (rd<char>(p) == '.')
+            for (spec += '.', p++; (ch = rd<char>(p)) >= '0' && ch <= '9'; p++) spec += ch;
+        int bits = 32;
+        if (rd<char>(p) == 'h') bits = 16, p++;
+        else if (rd<char>(p) == 'l' && rd<char>(p + 1) == 'l') bits = 64, p += 2;
+        else if (rd<char>(p) == 'l') p++;
+        else if (rd<char>(p) == 'I' && rd<char>(p + 1) == '6' && rd<char>(p + 2) == '4') bits = 64, p += 3;
+        const char conv = rd<char>(p++);
+        const uint64_t arg = conv == '%' ? 0 : rd<uint64_t>(va);
+        if (conv != '%') va += 8;
+        int n;
+        switch (conv) {
+        case '%': n = std::snprintf(tmp, sizeof tmp, "%%"); break;
+        case 'c': n = std::snprintf(tmp, sizeof tmp, (spec + 'c').c_str(), static_cast<int>(static_cast<uint8_t>(arg))); break;
+        case 's': {
+            std::string s;
+            if (!arg) s = "(null)";
+            for (uint64_t q = arg; arg && rd<char>(q); q++) s += rd<char>(q);
+            n = std::snprintf(tmp, sizeof tmp, (spec + 's').c_str(), s.c_str());
+            break;
+        }
+        case 'd': case 'i': {
+            const long long v = bits == 64 ? static_cast<int64_t>(arg) : bits == 16 ? static_cast<int16_t>(arg)
+                                                                                    : static_cast<int32_t>(arg);
+            n = std::snprintf(tmp, sizeof tmp, (spec + "lld").c_str(), v);
+            break;
+        }
+        case 'u': case 'x': case 'X': case 'o': {
+            const unsigned long long v = bits == 64 ? arg : bits == 16 ? static_cast<uint16_t>(arg)
+                                                                       : static_cast<uint32_t>(arg);
+            n = std::snprintf(tmp, sizeof tmp, (spec + "ll" + conv).c_str(), v);
+            break;
+        }
+        default:
+            std::fprintf(stderr, "liftVsprintf: conversion %%%c\n", conv);
+            std::abort();
+        }
+        if (n < 0 || n >= static_cast<int>(sizeof tmp)) {
+            std::fprintf(stderr, "liftVsprintf: %%%c is %d characters\n", conv, n);
+            std::abort();
+        }
+        out.append(tmp, n);
+    }
+    for (size_t k = 0; k < out.size(); k++) wr<char>(buf + k, out[k]);
+    wr<char>(buf + out.size(), 0);
+    return static_cast<uint32_t>(out.size());
 }
 
 // qsort as Wine msvcrt misc.c quick_sort / small_sort (ucrtbase qsort -> qsort_s): the same comparisons in the same

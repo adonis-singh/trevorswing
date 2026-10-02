@@ -4,7 +4,7 @@
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_OR_JMP_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
       [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE ...] [--qsort CMP_RVA ...]
-      [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] [--export RVA ...] [--extern RVA ...] > out.inc
+      [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] [--rdata-global] [--export RVA ...] [--extern RVA ...] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -39,6 +39,9 @@ register file (differential debugging against a single-stepped original; not for
 --entry RVA=NAME=SIGNATURE: another entry of the same translation (its functions lifted once with the root's).
 --vtables-global: an address taken with lea in .rdata whose first qword points into .text (a vtable the code stores
 into objects; its first function may be a leaf without .pdata) is the game's address G(rva), not a copy of the constant.
+--rdata-global: every .rdata address is the game's address G(rva) in the mapped player's exe (tse/gta_image.h), for
+trees whose static initializers store .rdata addresses next to the exe's own. An access to a range written at run time
+(RDATA_RUNTIME) does not translate.
 --qsort CMP_RVA: a comparator the qsort import is passed (r9). Calls through the qsort import become liftQsort (Wine's
 algorithm, runtime.h) comparing with whichever of these lifted functions r9 is (any other is fatal).
 --dispatch TABLE_RVA=COUNT: an interpreter's opcode table (jumps through it with the index fetched as a byte and no
@@ -59,6 +62,11 @@ from capstone import x86  # noqa: E402
 from gta5 import BASE, img  # noqa: E402
 
 RDATA_WINDOW = 0x1000
+# .rdata ranges where the player's GTA5_Enhanced.exe (1.0.1158.13) differs from the dump: strings the protection
+# decrypts at run time, two relocated pointers, and the resolved IAT 0x283c720-0x283ddd0
+RDATA_RUNTIME = [(0x247d0a0, 0x247d2e0), (0x247e140, 0x247e178), (0x2664c10, 0x2664c68), (0x267e370, 0x267e3a8),
+                 (0x271e320, 0x271e330), (0x273ebb0, 0x273ebc0), (0x27beaf0, 0x27beb50), (0x283c720, 0x283ddd0),
+                 (0x2869c48, 0x2869e00)]
 
 GPR64 = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi"] + [f"r{i}" for i in range(8, 16)]
 GPR = {}
@@ -90,6 +98,8 @@ CRT["strcpy"] = "g[0] = liftStrcpy(g[1], g[2]);"
 CRT["strncpy"] = "g[0] = liftStrncpy(g[1], g[2], g[8]);"
 CRT["strlen"] = "g[0] = liftStrlen(g[1]);"
 CRT["tolower"] = "g[0] = liftTolower(g[1]);"
+CRT["_stricmp"] = "g[0] = liftStricmp(g[1], g[2]);"
+CRT["__stdio_common_vsprintf"] = "g[0] = liftVsprintf(g[2], g[8], g[9], rd<uint64_t>(g[4] + 0x28));"
 
 _imports = None
 
@@ -206,6 +216,9 @@ def jump_table(im, seen, jmp, dispatch):
             break
         if ja.mnemonic == "lea" and ops[0].reg == mm.base and lea is None:
             lea = ja
+        elif (lea is not None and ja.mnemonic == "mov" and ops[0].type == x86.X86_OP_REG
+              and GPR[ja.reg_name(ops[0].reg)][0] == GPR[ja.reg_name(mm.base)][0]):
+            pass  # the base register's earlier value, before its lea (0x94f62a)
         elif not ((ja.mnemonic == "mov" and all(o.type == x86.X86_OP_REG for o in ops))
                   or (ja.mnemonic in ("mov", "movzx", "lea") and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_MEM
                       and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(mm.base)][0],
@@ -214,7 +227,7 @@ def jump_table(im, seen, jmp, dispatch):
                   or (ja.mnemonic == "add" and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_IMM
                       and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(mm.base)][0],
                                                                  GPR[ja.reg_name(mm.index)][0]))
-                  or (ja.mnemonic in ("movss", "movsd", "movaps", "movups") and ops[0].type == x86.X86_OP_REG
+                  or (ja.mnemonic in ("movss", "movsd", "movaps", "movups", "shufps") and ops[0].type == x86.X86_OP_REG
                       and ja.reg_name(ops[0].reg).startswith("xmm"))):
             raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
         ja = before(ja)
@@ -254,7 +267,7 @@ def jump_table(im, seen, jmp, dispatch):
         bound = dispatch[tb] - 1
     elif bound is None:
         cmp = before(ja)
-        while cmp.mnemonic == "mov":  # stores and moves between cmp and ja leave the flags alone
+        while cmp.mnemonic in ("mov", "ja"):  # stores, moves and a second ja (0x94f61b) leave the flags alone
             cmp = before(cmp)
         if not (cmp.mnemonic == "cmp" and cmp.operands[1].type == x86.X86_OP_IMM):
             raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
@@ -397,6 +410,13 @@ class Lifter:
             if self.im.section_of(target) != ".rdata":
                 return f"G({target:#x}ull)"
             if taken and self.prog.vtables_global and self.im.section_of((self.im.u64(target) - BASE) % 2**64) == ".text":
+                return f"G({target:#x}ull)"
+            if self.prog.rdata_global:
+                end = target + (0x10 if taken else op.size)
+                for lo, hi in RDATA_RUNTIME:
+                    if lo < end and target < hi:
+                        raise SystemExit(f".rdata 0x{target:x} at 0x{i.address - BASE:x} is written at run time "
+                                         f"(0x{lo:x}-0x{hi:x}); the player's exe holds other bytes there")
                 return f"G({target:#x}ull)"
             # an address taken with lea is indexed (tables): copy the RDATA_WINDOW bytes from it, not the operand size
             size = min(RDATA_WINDOW, self.im.section_end(target) - target) if taken else op.size
@@ -555,7 +575,7 @@ class Lifter:
             return
         shifts = {"pslld": "simd::slli_epi32", "psrld": "simd::srli_epi32", "psrad": "simd::srai_epi32",
                   "psllq": "simd::slli_epi64", "psrlq": "simd::srli_epi64", "psllw": "simd::slli_epi16",
-                  "psrlw": "simd::srli_epi16"}
+                  "psrlw": "simd::srli_epi16", "psraw": "simd::srai_epi16"}
         if m in shifts:
             d, s = ops
             if s.type != x86.X86_OP_IMM:
@@ -1232,7 +1252,7 @@ def main():
     k = 3
     while k < len(args):
         flag = args[k]
-        if flag in ("--follow", "--check", "--open-sites", "--vtables-global"):
+        if flag in ("--follow", "--check", "--open-sites", "--vtables-global", "--rdata-global"):
             setattr(prog, flag[2:].replace("-", "_"), True)
             k += 1
             continue
@@ -1378,6 +1398,7 @@ class Program:
         self.todo, self.order = [], []
         self.open_sites = False  # --open-sites: unmapped indirect calls become liftBadTarget (fatal at run time)
         self.vtables_global = False  # --vtables-global: lea of a .rdata vtable is the game's address G(rva)
+        self.rdata_global = False  # --rdata-global: every .rdata address is the game's address G(rva)
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
 
