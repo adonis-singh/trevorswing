@@ -64,7 +64,6 @@ using msm2::Quat;
 using msm2::Vec4;
 
 constexpr Vec3 kUp{0, 1, 0};
-constexpr float kPedOrigin = 1.0f;  // GTA ped origin above the feet; MSM2's hero origin is at the feet
 // Input actions (HeroButtonCache hashes).
 constexpr uint32_t kActSwing = 0x0cd07a28, kActJump = 0xd69724b0, kActDash = 0x775e96e1;
 
@@ -515,6 +514,9 @@ public:
         o.pos = obs.pos + carry_ + disp_;
         o.vel = (carry_ + disp_) * (1.0f / dt);
         o.forward = forward_;
+        const bool posed = move_ == Move::WallCrawl || move_ == Move::Perch || move_ == Move::LaunchPull;
+        o.up = posed ? xyz(xf_.r[1]) : kUp;
+        o.front = posed ? xyz(xf_.r[2]) : forward_;
         o.line = move_ == Move::Swing;
         if (o.line) o.lineAnchor = attachWorld(p().handLocal);
         // The point launch's web lines run from the intro's shot to the plant (testset point_launch video 668-680).

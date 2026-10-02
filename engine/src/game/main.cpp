@@ -225,6 +225,7 @@ int main(int argc, char** argv) {
                 jumpRow = -1;
             }
         }
+        const bool stepped = active;
         if (active) {
             {
                 mh::GameMxcsr game;
@@ -268,8 +269,13 @@ int main(int argc, char** argv) {
             char name[64];
             std::snprintf(name, sizeof name, "/frames/%05zu.png", f / every);
             Camera c{ce, {ce.x + cf.x, ce.y + cf.y, ce.z + cf.z}, fov, 1280, 720};
-            float h = ped.heading * 3.14159265f / 180.0f, ch = std::cos(h), sh = std::sin(h);
-            Mat34 toWorld{{ch, -sh, 0, ped.pos.x, sh, ch, 0, ped.pos.y, 0, 0, 1, ped.pos.z}};
+            const float h = ped.heading * 3.14159265f / 180.0f;
+            const Vec3 up = stepped ? g(o.up) : Vec3{0, 0, 1};
+            const Vec3 fw = stepped ? g(o.front) : Vec3{-std::sin(h), std::cos(h), 0};
+            const Vec3 rt{fw.y * up.z - fw.z * up.y, fw.z * up.x - fw.x * up.z, fw.x * up.y - fw.y * up.x};
+            const Vec3 o0{ped.pos.x + up.x * mh::kPedOrigin, ped.pos.y + up.y * mh::kPedOrigin,
+                          ped.pos.z + (up.z - 1) * mh::kPedOrigin};
+            Mat34 toWorld{{rt.x, fw.x, up.x, o0.x, rt.y, fw.y, up.y, o0.y, rt.z, fw.z, up.z, o0.z}};
             pose = pedModel->restPose();
             clipSink.player.pose(*pedModel, pose);
             std::vector<Mat34> bones = pedModel->boneWorld(pose, toWorld);

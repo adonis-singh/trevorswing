@@ -17,6 +17,8 @@ namespace msm2host {
 using msm2::Mat4;
 using msm2::Vec3;
 
+constexpr float kPedOrigin = 1.0f;  // GTA ped origin above the feet; MSM2's hero origin is at the feet
+
 // MSM2 pad, as the hook's pad injection names it (harness/msm2.py BUTTONS). Sticks in [-1, 1], +y = up/forward,
 // +x = right; triggers in [0, 1]. MSM2's swing trigger is RT (analog; pressed > 0.12, released < 0.09).
 struct Pad {
@@ -70,7 +72,10 @@ struct AnimState {
 
 struct Output {
     Vec3 pos, vel;   // pos: where the traversal wants the ped (host sets velocity; GTA collides)
-    Vec3 forward;    // facing, unit
+    Vec3 forward;    // facing, unit, horizontal: the GTA ped's heading
+    Vec3 up, front;  // the drawn body's up axis and facing, orthonormal: the hero matrix's in the states that pose it
+                     // (crawl, perch, launch pull: the crawl clips lie along front), else world up and forward.
+                     // The body's origin is kPedOrigin along up from the feet (pos is kPedOrigin above them).
     Mat4 camera;     // rows X, Y (up), Z (forward), translation
     float cameraFov;
     bool grounded;   // traversal reached a ground state: hand back to GTA locomotion
