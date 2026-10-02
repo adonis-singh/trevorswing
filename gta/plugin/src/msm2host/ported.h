@@ -25,10 +25,6 @@
 #include "msm2/animgraph.h"
 #include "traversal.h"
 
-namespace msm2::state {
-struct FallData;
-}
-
 namespace msm2host {
 
 // Hero answers of SwingProc_InitAnim 0x132b040 (msm2/anim_initanim.h).
@@ -60,10 +56,6 @@ public:
     virtual void tag(uint32_t key, uint32_t value) = 0;
     // The hero graph runtime (HostLaunch requests, probes and reads its instances and clip events).
     virtual msm2::animgraph::Graph& heroGraph() = 0;
-    // HeroStateJump_OnEnter 0x12db620's hero graph part (port/state/fall_proc_enter.cpp), at every Jump and Fall
-    // entry: the request's flag variables, then its class (FallVf40 0x12d1d10: d.anim, else Fall_Cycle or Dive by
-    // the tracker's jump state) on layer 0 unless layer 0 plays it.
-    virtual void airEnter(const msm2::state::FallData& d, uint32_t trackerState) = 0;
     // RootDelta 0x28cbdd0 of a heroGraph() instance between instance times t0 and t1 (Graph::RootMotion over the
     // clips' root tracks). Throws on a clip with no root track.
     virtual msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,

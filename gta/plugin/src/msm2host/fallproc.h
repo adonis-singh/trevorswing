@@ -38,6 +38,9 @@ public:
     // The state machine's vf10 then OnEnter, on the processor image that persists across Fall entries.
     void enter(msm2::state::FallProc& p, const msm2::state::FallData& d, const AirFrame& f,
                const msm2::state::TransitionManager& tm);
+    // HeroStateJump_OnEnter for the Jump states, on the processor image of the state's snapshot.
+    void jumpEnter(msm2::state::FallProc& p, const msm2::state::FallData& d, const AirFrame& f,
+                   const msm2::state::TransitionManager& tm, const msm2::state::JumpClass& c);
     // One Fall frame after the driver's Motion: batch A (dt = frame dt x +0x18), then batch B.
     void update(msm2::state::FallProc& p, const AirFrame& f, const msm2::state::TransitionManager& tm);
     // next: a ClassInfo above; nextData: the next Fall's transition data (read only when next is Fall).

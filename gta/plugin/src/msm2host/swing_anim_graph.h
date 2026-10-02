@@ -65,7 +65,6 @@ public:
     msm2::anim::SwingAnimSelectState& selection() override { return select_; }
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
     msm2::animgraph::Graph& heroGraph() override { return graph_; }
-    void airEnter(const msm2::state::FallData& d, uint32_t trackerState) override;
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
     // The newest layer-0 instance (the current request). Throws when layer 0 is empty, on a class with no baked clip

@@ -1,6 +1,6 @@
 // Plays the retargeted MSM2 clips (trevorswing@* dictionaries, installed by anim/pack.py) on the player. While the
 // traversal swings or is in a Jump / Fall state until the landing clip, the ported hero graph decides: its newest
-// layer-0 instance (the swing's classes; the class every Jump / Fall entry requests, SwingAnim::airEnter) plays as a
+// layer-0 instance (the swing's classes; the class every Jump / Fall entry requests in HeroStateJump_OnEnter) plays as a
 // blend of its class's baked grid clips (trevorswing@class, anim/bake_classes.py) weighted by the graph's
 // variables, crossfading in over the instance's blend time from the graph's blend rule, held at the instance's
 // phase every frame. Zip / launch pull / land clips are one-shots started on state changes, blended in over 0.25 s,

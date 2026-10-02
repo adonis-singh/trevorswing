@@ -74,8 +74,7 @@ Runtime in the host (`gta/plugin/src/msm2host/anim.cpp`, docs/anim.md section 5)
   the wall crawl: the ported hero graph's newest
   layer-0 instance plays as up to three baked grid clips of its class from `trevorswing@class`
   (TASK_SCRIPTED_ANIMATION with the graph's weights), crossfaded in over the instance's blend time and held at the
-  instance's phase every frame. Jump and Fall get their class from SwingAnim::airEnter (HeroStateJump_OnEnter's
-  request).
+  instance's phase every frame. Jump and Fall get their class from HeroStateJump_OnEnter's request (HostFallProc).
 - One-shot on entering Zip, blended in over 0.25 s, running on time: web_zip_fwd.
 - land_tocrouch: at the grounded handback. GTA locomotion takes over when it ends.
 - A new anim task is forced to start on the frame it is requested (FORCE_PED_AI_AND_ANIMATION_UPDATE), so GTA's

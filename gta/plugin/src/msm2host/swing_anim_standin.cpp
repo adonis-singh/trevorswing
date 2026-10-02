@@ -90,7 +90,6 @@ public:
     void initAnim(an::SwingAnimProc&, const an::SwingAnimIn&, const InitAnimHero&) override {}
     an::SwingAnimSelectState& selection() override { return select_; }
     void tag(uint32_t, uint32_t) override {}
-    void airEnter(const msm2::state::FallData&, uint32_t) override {}
     msm2::animgraph::Graph& heroGraph() override { throw std::logic_error("swing anim stand-in has no hero graph"); }
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance&, float, float) const override {
         throw std::logic_error("swing anim stand-in has no root tracks");

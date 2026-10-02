@@ -169,6 +169,7 @@ public:
     // +0x168 (dodge, camera target, weapon manager, macro state); their calls are left out.
     uint64_t FindComponent(uint32_t) override { return 0; }
     uint32_t ComponentHandle(uint64_t) override { unreached("a component handle"); }
+    float ComponentF60(uint64_t) override { unreached("a component"); }
     void CreateStatsComponent(uint8_t) override {}
     bool TypeF3c960(uint32_t type) override { return typeF3c960(type); }
     bool TypeF3c920(uint32_t type) override { return typeF3c920(type); }
@@ -302,6 +303,13 @@ void HostFallProc::enter(st::FallProc& p, const st::FallData& d, const AirFrame&
     p.enterTime = f.now;
     st::FallActivate(p, env);
     st::FallOnEnter(p, reinterpret_cast<const st::FallEnterData&>(d), g_, env);
+}
+
+void HostFallProc::jumpEnter(st::FallProc& p, const st::FallData& d, const AirFrame& f,
+                             const st::TransitionManager& tm, const st::JumpClass& c) {
+    Env env(*this, p, f, tm);
+    p.enterTime = f.now;
+    st::JumpOnEnter(p, reinterpret_cast<const st::FallEnterData&>(d), g_, env, c);
 }
 
 void HostFallProc::update(st::FallProc& p, const AirFrame& f, const st::TransitionManager& tm) {

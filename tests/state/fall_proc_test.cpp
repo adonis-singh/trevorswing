@@ -439,6 +439,7 @@ struct RecordedEnv final : FallProcEnv {
     std::fprintf(stderr, "component 0xb215ce0 is beyond probe slot 1 at frame %llu\n", (unsigned long long)c.frame);
     std::abort();
   }
+  float ComponentF60(uint64_t) override { std::abort(); }  // HeroStateJump vf40 only
   uint64_t ClassInfo(uint32_t rva) override { return img + rva; }
   uint32_t TrackerHandle(uint64_t trk) override {
     chk.eq_u32(trk == x.trkp, 1, "tracker is cache+0x250", c.frame);

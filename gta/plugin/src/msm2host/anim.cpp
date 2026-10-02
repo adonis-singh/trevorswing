@@ -13,7 +13,7 @@ constexpr float kBlend = 0.25f;   // one-shots
 constexpr float kRegrid = 0.1f;   // crossfade when the graph's variables move into another grid triangle
 
 // The moves whose ported states request their classes on the hero graph's layer 0: the swing, the Jump and Fall
-// states of the air driver (SwingAnim::airEnter), the point launch (HostLaunch), the wall run (HostWallRun) and
+// states of the air driver (HostFallProc), the point launch (HostLaunch), the wall run (HostWallRun) and
 // the wall crawl (HostWallCrawl), the sprint mount (HostSprintMount), the pivot before a ledge drop
 // (HostPivotDismount), the perch (HostBeam), the ledge grab (HostScaledLedge, HostLedgeVault), the web zip (HostZip),
 // the ledge crest (HostLedgeCrest), the slingshot (HostSlingshot) and the vault dismount (HostVaultDismount).

@@ -1,4 +1,6 @@
 // HeroStateFall processor per-frame updates (docs/re/swing-state-machine.md, "HeroStateFall processor").
+#include <cstring>
+
 #include "msm2/state_fall_proc.h"
 
 namespace msm2::state {
@@ -29,6 +31,51 @@ uint32_t FallVf40(FallProc& p, uint32_t hash, FallProcEnv& env) {
   uint32_t s = env.TrackerState(env.Lookup(p.trkHandle));
   if (In24(s)) return kFallAnimB;
   return s == 5 ? kFallAnimB : kFallAnimA;
+}
+
+uint32_t JumpVf40(FallProc& p, uint32_t hash, FallProcEnv& env) {
+  constexpr uint32_t kHang = 0x2dd17594, kHandsWall = 0x21cab2dc, kHandsOff = 0x76f6a41f;
+  if (!(p.flags474 & 0x20)) return hash;
+  const FallMover& m = env.Mover();
+  uint64_t comp = env.FindComponent(0xb1f3ec0);
+  float wall = comp ? env.ComponentF60(comp) : 0.0f;
+  const Mat4& x = env.Transform();
+  bool facing = p.f418.z * x.r[2].z + p.f418.x * x.r[2].x > 0.0f;
+  auto horizontal = [&] {
+    float mx = fmax_sse(fabs_bits(p.f418.x), fabs_bits(p.f418.z));
+    float i = 1.0f / mx;
+    float sx = p.f418.x * i, sz = p.f418.z * i;
+    return 0.0f < mx ? simd::sqrt_ss(sz * sz + sx * sx) * mx : 0.0f;
+  };
+  float dt = narrow(sd(env.FrameDt())).v;
+  float hang = 0.0f;
+  if (2.0f > m.f448 && p.vy / p.f3b8 > 0.1f && env.TimeInState() >= (p.type == 0x19 ? 0.2f : 0.0f)) {
+    hang = p.f404 += dt;
+  } else {
+    p.f404 = 0.0f;
+  }
+  float hands = 0.0f;
+  if ((p.flags474 & 8) && !(horizontal() > 1.0f) && facing && (!m.f461 || !(p.f418.y + 0.25f >= m.f448))) {
+    hands = p.f408 += dt;
+  } else {
+    p.f408 = 0.0f;
+  }
+  if (!(narrow(sd(env.FrameNow())).v - p.f3e8 >= 0.1f)) return hash;
+  bool handsOn = hands > 0.1f;
+  if (hang > 0.1f) return kHang;
+  if (hash == kHang && !(2.1f >= m.f448)) return handsOn ? kHandsWall : kHandsOff;
+  if (handsOn) return kHandsWall;
+  if (hash != kHandsWall || !(wall > 0.2f)) return hash;
+  if (!(p.flags474 & 8) || !facing) return kHandsOff;
+  return horizontal() > 1.0f ? kHandsOff : hash;
+}
+
+uint32_t AirTrickVf40(FallProc&, uint32_t, FallProcEnv&) { return 0; }
+
+uint32_t MeleeAirVf40(FallProc& p, uint32_t, FallProcEnv&) {
+  uint32_t h;
+  std::memcpy(&h, reinterpret_cast<const uint8_t*>(&p) + 0x4dc, 4);
+  return h;
 }
 
 void FallLean(FallProc& p, float dt, FallProcEnv& env) {

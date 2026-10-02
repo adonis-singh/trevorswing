@@ -914,6 +914,14 @@ uint32_t jumpClass(uint32_t type) {
         default: return kStateJump;
     }
 }
+
+const msm2::state::JumpClass& jumpProcClass(uint32_t type) {
+    switch (jumpClass(type)) {
+        case kStateAirTrick2: return msm2::state::kHeroStateAirTrick2;
+        case kStateMeleeAir: return msm2::state::kHeroStateMeleeAir;
+        default: return msm2::state::kHeroStateJump;
+    }
+}
 }  // namespace
 
 void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFrame& f) {
@@ -964,17 +972,8 @@ void AirDriver::onEnter(const FallData& d, const AirFrame& f) {
 }
 
 void AirDriver::jumpProcEnter(const FallData& d, const AirFrame& f) {
-    // The processor's HeroStateJumpBase OnEnter: mover +0x77c |= 0xa0, +0x154 |= 0x1000000.
-    moverFlags(f.mover, ~0u, 0xa0);
-    uint32_t f154;
-    std::memcpy(&f154, f.mover + 0x154, 4);
-    f154 |= 0x1000000;
-    std::memcpy(f.mover + 0x154, &f154, 4);
     inJump_ = true;
-    anim_.airEnter(d, static_cast<uint32_t>(msm2::tracker::JumpState(*f.tracker)));
-    // HeroStateJump_OnEnter 0x12db620: 0x1456130(proc +0x108, 1).
-    predict_.reset(true);
-    std::memcpy(proc_ + 0x108, &predict_.result(), sizeof(msm2::predict::TrajectoryResult));
+    fallProc_.jumpEnter(*reinterpret_cast<FallProc*>(proc_), d, f, tm_, jumpProcClass(d.type));
 }
 
 void AirDriver::loadCfg39() {

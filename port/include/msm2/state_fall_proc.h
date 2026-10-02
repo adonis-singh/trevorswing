@@ -122,17 +122,19 @@ struct FallMover {
   uint32_t f424;       // +0x424 vf21 landing surface argument
   uint8_t pad428[0x440 - 0x428];
   float f440, f444;    // +0x440 vf21: |f440| - f444 selects the landing type
-  uint8_t pad448[0x45d - 0x448];
+  float f448;          // +0x448
+  uint8_t pad44c[0x45d - 0x44c];
   uint8_t onGround;    // +0x45d
   uint8_t pad45e[0x460 - 0x45e];
-  uint8_t f460;        // +0x460
-  uint8_t pad461[0x680 - 0x461];
+  uint8_t f460, f461;  // +0x460
+  uint8_t pad462[0x680 - 0x462];
   Vec3 f680;           // +0x680 vf31 lean reference direction
   uint8_t pad68c[0x77c - 0x68c];
   uint32_t flags77c;   // +0x77c
 };
 static_assert(offsetof(FallMover, groundNormal) == 0x3f4 && offsetof(FallMover, f424) == 0x424 && offsetof(FallMover, f440) == 0x440 &&
-              offsetof(FallMover, onGround) == 0x45d && offsetof(FallMover, f460) == 0x460 && offsetof(FallMover, f680) == 0x680 &&
+              offsetof(FallMover, f448) == 0x448 && offsetof(FallMover, onGround) == 0x45d && offsetof(FallMover, f460) == 0x460 &&
+              offsetof(FallMover, f461) == 0x461 && offsetof(FallMover, f680) == 0x680 &&
               offsetof(FallMover, flags77c) == 0x77c && sizeof(FallMover) == 0x780);
 
 // Anim instance from 0x28b6720(0xba9da60, handle), fields read.
@@ -244,6 +246,7 @@ struct FallProcEnv {
   virtual uint32_t TrackerHandle(uint64_t trk) = 0;  // trk+0x1c
   virtual uint64_t FindComponent(uint32_t classRva) = 0;  // Actor_FindComponent 0x29bd860(actor+0x80, class)
   virtual uint32_t ComponentHandle(uint64_t comp) = 0;    // comp+0x1c
+  virtual float ComponentF60(uint64_t comp) = 0;          // comp+0x60
   virtual void CreateStatsComponent(uint8_t type) = 0;  // 0x28a42c0(actor, 0xb1f3cd0, 0) +0x48 = type
   virtual bool TypeF3c960(uint32_t type) = 0;
   virtual bool TypeF3c920(uint32_t type) = 0;
@@ -361,6 +364,21 @@ void FallActivate(FallProc& p, FallProcEnv& env);
 // OnEnter 0x12d1540 (with HeroStateJump_OnEnter 0x12db620 and State::OnEnter 0x3673ab0) and OnExit 0x12d1740
 // (with HeroStateJump_OnExit 0x12dc930). next: ClassInfo of the next state or 0; nextData +0x2c, +0x94 read.
 void FallOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, FallProcEnv& env);
+// The state class's virtuals HeroStateJump_OnEnter calls: vf40 (+0x140) entry anim, vf45 (+0x168) +0x474 bit 6,
+// vf46 (+0x170) whether the playing layer instance counts as the entry anim.
+struct JumpClass {
+  uint32_t (*vf40)(FallProc& p, uint32_t hash, FallProcEnv& env);
+  bool vf45, vf46;
+};
+uint32_t JumpVf40(FallProc& p, uint32_t hash, FallProcEnv& env);  // 0x12de130 wall hand target anim
+uint32_t AirTrickVf40(FallProc& p, uint32_t hash, FallProcEnv& env);  // 0x12c2780
+uint32_t MeleeAirVf40(FallProc& p, uint32_t hash, FallProcEnv& env);  // 0x1243bd0 [proc+0x4dc]
+constexpr JumpClass kHeroStateJump{JumpVf40, true, true};  // also SwingJump, JumpOverLedge, JumpDismount
+constexpr JumpClass kHeroStateFall{FallVf40, false, true};
+constexpr JumpClass kHeroStateAirTrick2{AirTrickVf40, false, false};
+constexpr JumpClass kHeroStateMeleeAir{MeleeAirVf40, true, true};
+// HeroStateJump_OnEnter 0x12db620 (with State::OnEnter 0x3673ab0), which every Jump state's vf11 calls first.
+void JumpOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, FallProcEnv& env, const JumpClass& c);
 void FallOnExit(FallProc& p, uint64_t next, const uint8_t* nextData, FallGlobals& g, FallProcEnv& env);
 void JumpBaseVf20(FallProc& p, const FallGlobals& g, FallProcEnv& env);  // 0x12dfb60
 

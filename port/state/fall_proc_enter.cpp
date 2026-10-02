@@ -10,7 +10,9 @@ namespace {
 
 constexpr uint32_t kAirHeadAim = 0xc10f3dee;  // crc32_name("Air_HeadAim"), 0x307b620
 
-void JumpOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, FallProcEnv& env) {
+}  // namespace
+
+void JumpOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, FallProcEnv& env, const JumpClass& c) {
   p.stateFlags |= 4;  // 0x3673ab0 State::OnEnter
   p.stateE9 = d.f21;
   FallMover& m = env.Mover();
@@ -97,7 +99,7 @@ void JumpOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, Fall
   p.fallDist = y;
   p.flags475 &= ~0x10;
   p.anim454 = d.anim;
-  p.anim454 = FallVf40(p, d.anim, env);
+  p.anim454 = c.vf40(p, d.anim, env);
   if (p.flags475 & 4) {
     uint32_t h = env.Anim28ce180(p.anim454, true);
     if (const FallAnimInstance* e = env.Instance(h)) {
@@ -112,8 +114,7 @@ void JumpOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, Fall
     env.Anim28cc150(h);
   }
   uint32_t lh = env.LayerHandle();
-  // vf46 (+0x170) is 0x12210a0 (true) for HeroStateFall.
-  const FallAnimInstance* e = env.Instance(lh);
+  const FallAnimInstance* e = c.vf46 ? env.Instance(lh) : nullptr;
   bool playing = e && e->hash == p.anim454;
   if (p.anim454 != 0 && ((p.flags475 & 1) || !playing)) {
     float v = d.f84;
@@ -141,8 +142,7 @@ void JumpOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, Fall
   }
   uint32_t* gf = env.GraphFlags();
   *gf = (*gf & ~0x100u) | 4;
-  // vf45 (+0x168) is 0x12d2560 (false) for HeroStateFall.
-  p.flags474 &= ~0x40;
+  p.flags474 = (p.flags474 & ~0x40) | (c.vf45 ? 0x40 : 0);
   if (e) {
     p.f3c0 = e->f400 * 0.5f;
     if (const float* r = env.CfgEvent(0x4ca735f3)) {
@@ -206,8 +206,6 @@ void JumpOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, Fall
   env.Subscribe(p, 0xc2750c8, 0x10101);
 }
 
-}  // namespace
-
 void FallActivate(FallProc& p, FallProcEnv& env) {
   p.stateFlags |= 2;  // State::vf10 0x3673aa0
   p.procFlags = 0;
@@ -253,7 +251,7 @@ void FallOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, Fall
   p.b4d9 = 0;
   p.msgDir = {0.0f, 0.0f, 0.0f};
   if (uint64_t c = env.FindComponent(0xb215ce0)) p.h4a0 = env.ComponentHandle(c);
-  JumpOnEnter(p, d, g, env);
+  JumpOnEnter(p, d, g, env, kHeroStateFall);
   p.f498 = d.subtype;
   p.t4a4 = 0.0f;
   p.phaseLimit = -1.0f;
