@@ -73,8 +73,9 @@ struct SwingEnterEnv : SwingInitVelEnv {
   virtual Vec3 TangentVel(const Vec3& vel, const Vec3& pos) = 0;
   virtual uint64_t MessageType(const char* name) = 0;  // 0x3505f00(name)
   virtual void ColliderInit() = 0;                // 0x1466c90(drv+0x140, drv)
-  // 0xf2ed10(trk, HeroSwingConfig +0xeb8, +0xebc, 0.5f, 1), called when driver +0x729 is set.
-  virtual void TrackerSwingConfig() = 0;
+  // 0xf2ed10(trk, HeroSwingConfig +0xeb8, +0xebc, 0.5f, 1) (tracker::MomentumPenalty, then MomentumUpdate at dt 0),
+  // called when driver +0x729 is set.
+  virtual void TrackerEntryPenalty() = 0;
   virtual void TrackerSwingEnter() = 0;           // 0xf32690(trk); trk+0x76e |= 0x10
   virtual const SwingMotionSpeedParams& SpeedParams() = 0;  // *(drv+0x3a0) (set by UpdateInputAndConfig)
   virtual const SwingDragItem& DragItem() = 0;               // *(drv+0x3a8)

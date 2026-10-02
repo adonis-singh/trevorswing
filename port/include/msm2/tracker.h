@@ -142,6 +142,10 @@ void MomentumReward(Tracker& t, TrackerHost& h, const MomentumConfig& c, const V
 // negative boost, then +0x360 = retrigger.
 void MomentumBoost(Tracker& t, TrackerHost& h, const MomentumConfig& c, float boost, float cap, float decay,
                    float retrigger);
+// 0xf2ed10(trk, scale, max, min, update): momentum -= min(max(momentum - 1, 0), momentum * scale), then
+// momentum = min(momentum, max), momentumMin = min(momentumMin, min); with update the caller runs 0xf359b0(trk, 0)
+// (tracker_update.h MomentumUpdate).
+void MomentumPenalty(Tracker& t, float scale, float max, float min);
 // 0xf30120(trk, &momentum, &fall, &rate, full): the momentum and fall momentum a state carries over, and the rate
 // that scales them: capHighLong when full, else the +0xc bonus cap (0xf30000).
 struct Carry {

@@ -1,6 +1,7 @@
 // Oracle test of the tracker's swing carry and stick assist setters (port/tracker momentum.cpp SwingCarry 0xf30120,
-// MomentumFromFall 0xf32690, SetStickAssist 0xf33090, DefaultStickAssist 0xf330b0; timers.cpp SetF3dc 0xf33500): the
-// originals from Spider-Man2.exe on random trackers against the port. HeroSwingConfig (0x107dd00) is a random buffer;
+// MomentumFromFall 0xf32690, MomentumPenalty 0xf2ed10, SetStickAssist 0xf33090, DefaultStickAssist 0xf330b0;
+// timers.cpp SetF3dc 0xf33500): the originals from Spider-Man2.exe on random trackers against the port. 0xf2ed10's
+// momentum update 0xf359b0 (tracker_update's) is a stub that records its dt. HeroSwingConfig (0x107dd00) is a random buffer;
 // the bonus caps 0xf2fe00 / 0xf30000 run as they are, over a fake component list (iterator 0x29be8a0 / 0x29be600,
 // data 0x15969b0) whose floats +8 / +0xc the port's BonusSum adds the same way. The tracker's lock object
 // ([[trk+0x48]+0x60]) records its add calls (vf10). Compares the tracker (0x780 bytes) byte for byte, the outputs
@@ -77,6 +78,9 @@ std::vector<uint32_t> g_exeAdds;
 MSABI void s_add(void*, uint32_t index, uint32_t set, float) { g_exeAdds.push_back(index << 8 | set); }
 MSABI void s_other(void*) { std::abort(); }
 
+std::vector<float> g_updates;
+MSABI void s_update(void*, float dt) { g_updates.push_back(dt); }
+
 struct Host : tracker::TrackerHost, tracker::TimersHost {
   std::vector<uint32_t> adds;
   void FallModeTag(uint32_t) override { std::abort(); }
@@ -115,6 +119,7 @@ int main(int argc, char** argv) {
   const std::pair<uint32_t, const void*> patches[] = {
       {0x29be8a0, (const void*)&s_begin}, {0x29be600, (const void*)&s_next},
       {0x15969b0, (const void*)&s_data},  {0x107dd00, (const void*)&s_config},
+      {0xf359b0, (const void*)&s_update},
   };
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
   auto o_carry = o.fn<MSABI void (*)(void*, float*, float*, float*, bool)>(0xf30120);
@@ -122,6 +127,7 @@ int main(int argc, char** argv) {
   auto o_f3dc = o.fn<MSABI void (*)(void*, float)>(0xf33500);
   auto o_assist = o.fn<MSABI void (*)(void*, float, float)>(0xf33090);
   auto o_defaultAssist = o.fn<MSABI void (*)(void*)>(0xf330b0);
+  auto o_penalty = o.fn<MSABI void (*)(void*, float, float, float, bool)>(0xf2ed10);
 
   void* vtable[16];
   for (void*& v : vtable) v = (void*)&s_other;
@@ -161,8 +167,9 @@ int main(int argc, char** argv) {
     const tracker::MomentumConfig c = Config();
     Host h;
     g_exeAdds.clear();
+    g_updates.clear();
 
-    switch (i % 5) {
+    switch (i % 6) {
       case 0: {
         const bool full = r.chance(50);
         float a = 0, b = 0, rate = 0;
@@ -190,6 +197,15 @@ int main(int argc, char** argv) {
         const float a = r.value(), b = r.value();
         o_assist(orig, a, b);
         tracker::SetStickAssist(t, a, b);
+        break;
+      }
+      case 5: {
+        const float scale = r.value(), max = r.value(), min = r.value();
+        const bool update = r.chance(50);
+        o_penalty(orig, scale, max, min, update);
+        tracker::MomentumPenalty(t, scale, max, min);
+        k.eq_u32(uint32_t(g_updates.size()), update, "0xf359b0 calls", i);
+        if (!g_updates.empty()) k.eq_f32(g_updates[0], 0.0f, "0xf359b0 dt", i);
         break;
       }
       default:

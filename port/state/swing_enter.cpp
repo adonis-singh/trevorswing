@@ -150,7 +150,7 @@ void SwingOnEnter(SwingLocal& s, const SwingEnterData& d, SwingEnterEnv& env) {
   s.msgUpdate = env.MessageType("HeroStateSwingUpdate");
   s.msgAction = env.MessageType("HeroStateSwingAction");
   env.ColliderInit();
-  if (s.f729) env.TrackerSwingConfig();
+  if (s.f729) env.TrackerEntryPenalty();
   env.TrackerSwingEnter();
 
   const SwingMotionSpeedParams& sp = env.SpeedParams();

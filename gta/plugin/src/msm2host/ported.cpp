@@ -963,8 +963,15 @@ private:
     // HeroTraversalTracker update 0xf2f120, run after the mover with the mover's dt. The HTM fields are last frame's
     // tmInput's: MSM2 runs it late in the frame, after the states and the mover job.
     void trackerFrame() {
+        const msm2::tracker::UpdateIn in = trackerUpdateIn(moverDt_);
+        const answers::TrackerUpdate a = answers::trackerUpdate(in, tun_->trk, mover_);
+        answers::put(answers::Kind::TrackerUpdate, &a, sizeof a);
+        msm2::tracker::Update(tun_->trk, trackerUpdateHost_, in);
+    }
+
+    msm2::tracker::UpdateIn trackerUpdateIn(float dt) {
         msm2::tracker::UpdateIn in{};
-        in.dt = moverDt_;
+        in.dt = dt;
         in.momentum.config = tun_->cfg;
         for (int i = 0; i < 4; i++) in.momentum.decay[i] = tun_->decay[i].data();
         in.momentum.stages = tun_->stages.data();
@@ -989,9 +996,7 @@ private:
         in.tm740 = st::TmGet<Vec3>(t, 0x740);
         in.tm802b5 = (tb[0x802] >> 5) & 1;
         in.tmAe0 = st::TmGet<uint32_t>(t, 0xae0) != 0;
-        const answers::TrackerUpdate a = answers::trackerUpdate(in, tun_->trk, mover_);
-        answers::put(answers::Kind::TrackerUpdate, &a, sizeof a);
-        msm2::tracker::Update(tun_->trk, trackerUpdateHost_, in);
+        return in;
     }
 
     uint8_t moverMode716() const { return mover_[0x716]; }
@@ -3274,6 +3279,12 @@ private:
     bool graphBlending() override { return false; }
     bool graphNearEnd(float) override { return false; }
     size_t clipVariant(uint32_t, std::span<const msm2::abilities::WingsFrameEnv::AnimClip>) override { return 0; }
+    void fallMomentum(float rate, float limit, float min) override {
+        msm2::tracker::FallMomentum(tracker(), trackerHost_, momentumCfg(), rate, limit, min);
+    }
+    void aeroReward(float add, float max, float delay) override {
+        msm2::tracker::AeroReward(tracker(), cfgF(0x1028), add, max, delay);
+    }
     void swingEnd() override {
         msm2::tracker::SetFallMode(tracker(), trackerHost_, 1, 0, false);
         msm2::tracker::MomentumFromFall(tracker(), trackerHost_, momentumCfg(), cfgF(0xf88), cfgF(0xf8c));
@@ -3528,7 +3539,10 @@ private:
         c.lineBlockedTime = 0;
         c.lineFraction = -1.0f;
     }
-    void TrackerSwingConfig() override {}  // 0xf2ed10: tracker not ported
+    void TrackerEntryPenalty() override {
+        msm2::tracker::MomentumPenalty(tracker(), cfgF(0xeb8), cfgF(0xebc), 0.5f);
+        msm2::tracker::MomentumUpdate(tun_->trk, trackerUpdateHost_, trackerUpdateIn(0.0f));
+    }
     void TrackerSwingEnter() override {
         msm2::tracker::MomentumFromFall(tracker(), trackerHost_, momentumCfg(), cfgF(0xf88), cfgF(0xf8c));
         tun_->trk[0x76e] |= 0x10;

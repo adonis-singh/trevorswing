@@ -146,7 +146,7 @@ struct RecordedEnv final : SwingEnterEnv {
     arg(k, k->pre_regs().rdx, drvAddr, "rdx");
     copy_post(k, 0x140, 0x391);
   }
-  void TrackerSwingConfig() override {
+  void TrackerEntryPenalty() override {
     if (auto k = take("fn_f2ed10")) chk.eq_f32(k->pre_regs().xmm_f(3), 0.5f, "0xf2ed10 xmm3", c.frame);
   }
   void TrackerSwingEnter() override { take("fn_f32690"); }

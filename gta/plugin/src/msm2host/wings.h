@@ -80,6 +80,9 @@ public:
     // OnEnter; at OnExit +0x771 = (x & ~8) | 0x10, 0xf33500(carry), then 0xf33090(0.5, 1.25) when flag20 else
     // 0xf330b0.
     virtual void swingEnd() = 0;
+    // The glide's swing exit 0x1441160 on the same component: FallMomentum 0xf2d8d0, AeroReward 0xf2d830.
+    virtual void fallMomentum(float rate, float limit, float min) = 0;
+    virtual void aeroReward(float add, float max, float delay) = 0;
     virtual void swingCarry(float* a, float* b, float* rate) = 0;
     virtual void swingHandoff(float carry, bool flag20) = 0;
     // Swing tracker landing prediction: 0xf30f70, 0xf37b80(t, x), 0xf2f010(t, x).

@@ -11,13 +11,14 @@ sf BonusCap(TrackerHost& h, uint32_t off, float lo, float hi) {
   return s * (sf(hi) - lo) + lo;
 }
 
-void Penalty(Tracker& t, float scale, float max, float min) {
+}  // namespace
+
+void MomentumPenalty(Tracker& t, float scale, float max, float min) {
   const sf m = t.momentum;
   const sf cut = fmin_sse(fmax_sse(m - 1.0f, sf(0.0f)), m * scale);
   t.momentum = float(fmin_sse(m - cut, sf(max)));
   t.momentumMin = fmin_sse(t.momentumMin, min);
 }
-}  // namespace
 
 void FallMomentum(Tracker& t, TrackerHost& h, const MomentumConfig& c, float rate, float limit, float min) {
   const float eps = FloatFromBits(0x38d1b717);
@@ -48,8 +49,8 @@ void MomentumReward(Tracker& t, TrackerHost& h, const MomentumConfig& c, const V
   if (speed > fmax_sse(sf(c.speedMin), sf(0.5f))) {
     const sf d = sf(Atan2(vel.x, vel.z)) - Atan2(vin.x, vin.z);
     const sf deg = fabs_bits(sf(WrapPi(float(d))) * FloatFromBits(0x42652ee0));
-    if (deg > c.turnLarge) return Penalty(t, c.turnLargeScale, c.turnLargeMax, c.turnLargeMin);
-    if (deg > c.turnSmall) return Penalty(t, c.turnSmallScale, c.turnSmallMax, c.turnSmallMin);
+    if (deg > c.turnLarge) return MomentumPenalty(t, c.turnLargeScale, c.turnLargeMax, c.turnLargeMin);
+    if (deg > c.turnSmall) return MomentumPenalty(t, c.turnSmallScale, c.turnSmallMax, c.turnSmallMin);
   }
   if (!(FloatFromBits(0x38d1b717) > t.momentumWait)) return;
   FallMomentum(t, h, c, c.rewardRate, c.rewardLimit, c.rewardMin);

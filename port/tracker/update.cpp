@@ -62,56 +62,6 @@ float DecayValue(const uint8_t* items, uint32_t n, float m, uint32_t off) {
   return Lerp(lo, hi, off, t);
 }
 
-// 0xf359b0(trk, dt): momentum +0x338 (capped, decayed after the delay +0x33c), fall momentum +0x334 and the
-// HeroMomentumStage +0x370 at max(+0x338, +0x334).
-void Momentum(uint8_t* trk, UpdateHost& h, const UpdateIn& in) {
-  const uint8_t* cfg = in.momentum.config;
-  const float capC = BonusCap(h, cfg, 0xc);
-  const float cap8 = BonusCap(h, cfg, 8);
-  const float fallCap = BonusCap(h, cfg, 0xc) / G(cfg, 0xc0c) * G(cfg, 0xc10);
-  const float diveCap = BonusCap(h, cfg, 0xc) / G(cfg, 0xc0c) * G(cfg, 0xc14);
-  const float limit = G(trk, 0x1b4) == FloatFromBits(0x7149f2ca) ? capC : G(trk, 0x1b4);
-
-  uint32_t n;
-  const uint8_t* decay = DecayList(trk, in, &n);
-  const float delayScale = DecayValue(decay, n, G(trk, 0x338), 0x10);
-  const float cap = fmin_sse(fmax_sse(limit, 0.0f), capC);
-  const float floor = fmin_sse(G(trk, 0x1b8), cap);
-  const float m = fmax_sse(fmin_sse(G(trk, 0x338), cap), floor);
-  S(trk, 0x338, m);
-  const float delay = fmax_sse(G(trk, 0x33c) - delayScale * in.dt, 0.0f);
-  S(trk, 0x33c, delay);
-  const bool hold = (trk[0x76e] & 0x10) && !(m > cap8);
-  if (!(delay >= kEps) && !hold) {
-    decay = DecayList(trk, in, &n);
-    S(trk, 0x338, fmax_sse(m - DecayValue(decay, n, m, 0xc) * in.dt, floor));
-  }
-
-  const float t = Ramp(fabs_bits(fmin_sse(in.tm7a8.y, 0.0f)), G(cfg, 0xf98), G(cfg, 0xf9c));
-  float fall = crt_powf(t, G(cfg, 0xfa0)) * (int8_t(trk[0x770]) < 0 ? diveCap : fallCap);
-  if (trk[0x76e] & 0x10) fall = fmax_sse(G(trk, 0x334), fall);
-  S(trk, 0x334, fall);
-
-  uint8_t base[0x28] = {};  // HeroMomentumStage defaults (0x1f97500)
-  for (uint32_t off = 0x14; off <= 0x20; off += 4) S(base, off, 1.0f);
-  const float mm = fmax_sse(G(trk, 0x338), G(trk, 0x334));
-  const uint8_t *lo = base, *hi = base;
-  float s = 0.0f;
-  const uint32_t stages = U(cfg, 0xc60);
-  for (uint32_t i = 0; i < stages; i++) {
-    const uint8_t* it = in.momentum.stages + i * 0x28;
-    if (G(it, 8) > mm) {
-      lo = hi;
-      hi = it;
-      s = Ramp(mm, G(lo, 8), G(hi, 8));
-      break;
-    }
-    lo = hi = it;
-    s = 1.0f;
-  }
-  S(trk, 0x378, mm);
-  for (uint32_t off = 0xc; off <= 0x20; off += 4) S(trk, 0x370 + off, Lerp(lo, hi, off, s));
-}
 
 // Fields of a SwingSetupConfig block that the reflected copies (0x1f92760, 0x1f924c0, 0x1f92bc0 with 0x1f92d20)
 // and the blends (0xf2e810, 0xf2e430 with 0xf2dcc0, 0xf2ec10, 0xf2e340) touch: [first, last] dword offsets.
@@ -236,9 +186,60 @@ FallSpeed LoadFall(const uint8_t* trk) {
 
 }  // namespace
 
+// 0xf359b0(trk, dt): momentum +0x338 (capped, decayed after the delay +0x33c), fall momentum +0x334 and the
+// HeroMomentumStage +0x370 at max(+0x338, +0x334).
+void MomentumUpdate(uint8_t* trk, UpdateHost& h, const UpdateIn& in) {
+  const uint8_t* cfg = in.momentum.config;
+  const float capC = BonusCap(h, cfg, 0xc);
+  const float cap8 = BonusCap(h, cfg, 8);
+  const float fallCap = BonusCap(h, cfg, 0xc) / G(cfg, 0xc0c) * G(cfg, 0xc10);
+  const float diveCap = BonusCap(h, cfg, 0xc) / G(cfg, 0xc0c) * G(cfg, 0xc14);
+  const float limit = G(trk, 0x1b4) == FloatFromBits(0x7149f2ca) ? capC : G(trk, 0x1b4);
+
+  uint32_t n;
+  const uint8_t* decay = DecayList(trk, in, &n);
+  const float delayScale = DecayValue(decay, n, G(trk, 0x338), 0x10);
+  const float cap = fmin_sse(fmax_sse(limit, 0.0f), capC);
+  const float floor = fmin_sse(G(trk, 0x1b8), cap);
+  const float m = fmax_sse(fmin_sse(G(trk, 0x338), cap), floor);
+  S(trk, 0x338, m);
+  const float delay = fmax_sse(G(trk, 0x33c) - delayScale * in.dt, 0.0f);
+  S(trk, 0x33c, delay);
+  const bool hold = (trk[0x76e] & 0x10) && !(m > cap8);
+  if (!(delay >= kEps) && !hold) {
+    decay = DecayList(trk, in, &n);
+    S(trk, 0x338, fmax_sse(m - DecayValue(decay, n, m, 0xc) * in.dt, floor));
+  }
+
+  const float t = Ramp(fabs_bits(fmin_sse(in.tm7a8.y, 0.0f)), G(cfg, 0xf98), G(cfg, 0xf9c));
+  float fall = crt_powf(t, G(cfg, 0xfa0)) * (int8_t(trk[0x770]) < 0 ? diveCap : fallCap);
+  if (trk[0x76e] & 0x10) fall = fmax_sse(G(trk, 0x334), fall);
+  S(trk, 0x334, fall);
+
+  uint8_t base[0x28] = {};  // HeroMomentumStage defaults (0x1f97500)
+  for (uint32_t off = 0x14; off <= 0x20; off += 4) S(base, off, 1.0f);
+  const float mm = fmax_sse(G(trk, 0x338), G(trk, 0x334));
+  const uint8_t *lo = base, *hi = base;
+  float s = 0.0f;
+  const uint32_t stages = U(cfg, 0xc60);
+  for (uint32_t i = 0; i < stages; i++) {
+    const uint8_t* it = in.momentum.stages + i * 0x28;
+    if (G(it, 8) > mm) {
+      lo = hi;
+      hi = it;
+      s = Ramp(mm, G(lo, 8), G(hi, 8));
+      break;
+    }
+    lo = hi = it;
+    s = 1.0f;
+  }
+  S(trk, 0x378, mm);
+  for (uint32_t off = 0xc; off <= 0x20; off += 4) S(trk, 0x370 + off, Lerp(lo, hi, off, s));
+}
+
 void Update(uint8_t* trk, UpdateHost& h, const UpdateIn& in) {
   const float dt = in.dt;
-  Momentum(trk, h, in);
+  MomentumUpdate(trk, h, in);
   const float aero = fmax_sse(G(trk, 0x39c) - dt, 0.0f);
   S(trk, 0x39c, aero);
   if (!(aero >= kEps)) S(trk, 0x398, MoveTowards(G(trk, 0x398), 0.0f, G(in.momentum.config, 0x102c), dt));

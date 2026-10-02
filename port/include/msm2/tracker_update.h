@@ -68,6 +68,8 @@ class UpdateHost {
 
 // 0xf2f120(trk, dt).
 void Update(uint8_t* trk, UpdateHost& h, const UpdateIn& in);
+// 0xf359b0(trk, in.dt), Update's momentum step; 0xf2ed10 also runs it with dt 0.
+void MomentumUpdate(uint8_t* trk, UpdateHost& h, const UpdateIn& in);
 
 // SetMomentum 0xf33650(trk, a, b, c, d), the release momentum of the swing's OnExit: FallMomentum(a, b, c) and
 // +0x348 = d when +0x348 < 1e-4 or a < 0.

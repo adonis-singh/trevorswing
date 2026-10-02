@@ -242,8 +242,8 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
     void Move(const Vec3& disp, const Vec3& facing) override { o.motion = {disp, facing}; }
 
     const ab::WingsSwingMomentumConfig& SwingMomentumConfig() override { return o.tun->swingMomentum; }
-    void FallMomentum(float, float, float) override {}       // STAND-IN: traversal tracker momentum not ported
-    void FallMomentumBoost(float, float, float) override {}  // STAND-IN
+    void FallMomentum(float a, float b, float c) override { o.host->fallMomentum(a, b, c); }
+    void FallMomentumBoost(float a, float b, float c) override { o.host->aeroReward(a, b, c); }
     const ab::WingsRewardConfig& RewardConfig() override { return o.tun->reward; }
     void GlideReward(float) override {}  // STAND-IN: rewards
     void GlideMeter(float) override {}   // STAND-IN
