@@ -87,12 +87,11 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Owner in parentheses.
 - RAM: 62 GB + 62 GB zram swap, 20-25 GB swap in use all day, swappiness 150. The cgroup cap works
   (0 earlyoom kills today). Fine.
 - GPU0 (5090): 57 C, 20-40 % busy, 15 of 32 GB. Both games and the engine run here. Fine.
-- [~] H1. GPU1 (8df14e0c pins both launchers to the 5090: gamescope --prefer-vk-device + DXVK/VKD3D filter; verify no NVRM NO_MEMORY after the next boots; 22:20:10 one burst on both GPUs from system_mem.c, i.e. host RAM
-      at 17-21 GB swap, not VRAM) (3060, 12 GB): NVRM out-of-memory 13 times today (19:29-21:13), always when both games
-      plus an engine job start together. Something is landing on the 3060 by default (no process is
-      pinned to it now; the errors come in bursts at session starts). Pin everything to GPU0
-      (VK_ICD / gamescope --prefer-vk-device 10de:2b85 in run-gta5.sh, run-msm2.sh, tse_game) or use
-      the 3060 deliberately for the second MSM2 instance. (gta-host, engine-render)
+- [x] H1. GPU1 (3060) NVRM NO_MEMORY: both launchers render on the 5090 (8df14e0c: gamescope --prefer-vk-device +
+      DXVK/VKD3D filter). What is left is a burst of 3-8 kernel lines (system_mem.c / mem_desc.c / nv_gpu_ops.c) at every
+      Wine game boot, GTA and MSM2 alike, when Wine's explorer.exe and the game open /dev/nvidia* (10-02 18:44:04,
+      18:46:48). Not xalia, and Mesa device_select does not stop it (tested 10-02 18:43, reverted). Every session passes;
+      nothing fails on it. Closed as harmless. (gta-host)
 - [ ] H2. UFW is logging LAN multicast blocks to the kernel log every few seconds (noise in journalctl).
       Not harmful; a `ufw` rule to drop 224.0.0.252 silently needs the user (firewall is off-limits
       to agents).
