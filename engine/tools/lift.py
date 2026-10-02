@@ -290,6 +290,7 @@ def jump_table(im, seen, jmp, dispatch):
     # alone, immediate adds and moves to other registers (0x1054464, 0x1a678ae) and anything writing an xmm register (0x2219e6a); without a lea there, the base is the
     # function's one lea of it
     # or, instead of cmp / ja, the index capped by 'mov I, N; cmovCC I, R' (0x183e5d): cases 0..N, others abort
+    # or masked by 'and I, 2^k - 1' (zlib's inflate block type 0x11fff1): cases 0..2^k - 1
     # or, instead of a bound, the index fetched as a byte (an interpreter's opcode, 'movzx I, byte ptr [P]; inc P'):
     # the cases are the --dispatch count of that table
     lea = None
@@ -306,6 +307,11 @@ def jump_table(im, seen, jmp, dispatch):
                 GPR[ja.reg_name(mm.base)][0], GPR[ja.reg_name(mm.index)][0]):
             ja = before(ja)
             continue
+        if (ja.mnemonic == "and" and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_IMM
+                and GPR[ja.reg_name(ops[0].reg)][0] == GPR[ja.reg_name(mm.index)][0]
+                and ops[1].imm > 0 and (ops[1].imm + 1) & ops[1].imm == 0):
+            bound = ops[1].imm
+            break
         if ja.mnemonic.startswith("cmov") and GPR[ja.reg_name(ops[0].reg)][0] == GPR[ja.reg_name(mm.index)][0]:
             cap = before(ja)
             if not (cap.mnemonic == "mov" and cap.operands[0].reg == ops[0].reg
