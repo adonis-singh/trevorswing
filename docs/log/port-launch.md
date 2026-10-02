@@ -399,3 +399,16 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   macro() never sets (Perch 0x20 STAND-IN), so the branch is not reached on the host yet. tse_game beam_chord.pad
   (ground chord to the plaza beam, jump off, chord again): identical to main frame for frame; TrackerLedge fires
   once (handle 7150, t 0.5).
+
+10-02 10:57 dev/peter_swing_launch and the webzip TM's point launch. The rt140 opening lands on the lower roof at
+  script 135-149 (testset.1002-0256 136, dev 135), so RT at 140 can come after the landing (first dev take: Jump,
+  JumpLand, ground jump, two point launches, no swing). RT moved to 120: Fall 118, Swing 123, ZipToPointLaunch 180,
+  BeamIdle 230, WebZip 298 (sheet data/scratch/launch-port/psl_msm2_sheet.jpg). tse_game at rt140's spot with its
+  takeoff seed: swing 122, point_launch 180, launch_jump 289. answer_diff kind LaunchStart (3aed1e62): MSM2 calls
+  0x111cb10 from inside TM_TransitionWebZip 0x111b670 (zip_tm_webzip encloses it at 110 and 125), which calls
+  +0x400(edx = its flags, r8 = 0) at 0x111ba0e after +0x450/+0x458/+0x3d8/+0x430/+0x440/+0x3f8 and before the zip
+  branch; the host's air, beam, glide and early-swing webzip went straight to HostZip::start. 6198cdab: Ported::
+  webZip = webZipLaunch then zipStart, AirHooks::webZip returns None/Zip/PointLaunch. After it the jump (type 0x1c,
+  104-122) and fall (333-393) frames call the TM as in MSM2; rt140 and air_zip.pad frames.csv byte-identical to
+  head. TM +0x7c4 (MSM2 0x08000200) and +0x7ff (1) are 0 on the host; the port reads +0x7c4 bits 0/1/2/10 and
+  +0x7ff bits 2/4, all 0 in both.
