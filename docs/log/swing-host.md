@@ -349,3 +349,10 @@
   checks, 0 mismatches (cap8 -> capC mutation: 81 mismatches). Host: the glide OnEnter's SwingEnd (0xf329f0(1, 0, 0),
   0xf32690) and SwingCarry, the glide OnExit's handoff, the swing entry (0xf32690, +0x76e |= 0x10) and the ground
   jump's stick assist now run these; the four stand-ins are gone. TrackerStickCone renamed TrackerStickAssist.
+- Swing entry penalty 0xf2ed10(trk, scale, max, min, update): MomentumPenalty (momentum -= min(max(m - 1, 0), m *
+  scale), then min(m, max); momentumMin = min(momentumMin, min); MomentumReward's turn penalty is the same code) and
+  with update 0xf359b0(trk, 0), now tracker_update's MomentumUpdate. The swing entry 0x132f260 calls it when driver
+  +0x729 is set with HeroSwingConfig +0xeb8, +0xebc, 0.5, 1 (env TrackerSwingConfig renamed TrackerEntryPenalty); the
+  host runs both with its frame update's input at dt 0. tracker_carry_oracle adds it (0xf359b0 a stub recording dt):
+  120000 cases, 334314 checks, 0. The glide's swing exit 0x1441160 FallMomentum 0xf2d8d0 / AeroReward 0xf2d830 run
+  on the host tracker (were no-ops); abilities_wings_host checks their arguments through the host.
