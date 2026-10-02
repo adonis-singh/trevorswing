@@ -323,3 +323,23 @@ It compares the whole mover (0x3d8 bytes) after the call.
 - tse_game from demo30's spot (data/scratch/camera-port/dive/run_air.py: rt140 takeoff request at row 5, RT held):
   head airdive 41-69 camera z 83.1 fixed, 18.4 m, 48 deg off axis, 16.4 -> 4.5 m at the swing (89); 10f31dad 5.2 m,
   6-7 deg throughout. No-dive rt140 run: same camera as head within 3 cm.
+
+## 10-02 15:00 wall-run camera calls on HostCamera (for swing-port's msm2host/wallrun_*.cpp)
+
+cm = [cache+0x108]. Hosted, with the HostCamera call:
+- +0x80 / +0x84 (TopMount, RangedEntry CameraEnter, AnimTo CameraFollow 3/2, CameraHold 1/2): targetMode(mode, release).
+- +0xd0 |= 0xa0 / &= 0x5f: targetState().src.flags.
+- +0x3a8 0xf7bfc0(1) (RangedEntry CameraExit): clearMode(1).
+- 0x1061090(cm, 0, &p, flags) (CameraFollow 0x18, CameraMove 0): targetAt(0, p, flags, world).
+- 0x105f0e0(cm, -1, 0) after AnimTo CameraMove (host camera active): reset(world).
+- 0x105fce0(cm, &out, 0, &hint) (CornerHook / CornerSling CameraHint): WallRunCornerCameraHint is a
+  cam::CameraSettleDesc (dir, acc 180, dec 90, vmax 120, tolerance 3, ..., flags 0xc, mode 0): settleSlot(0, desc, time).
+- AnimTo CameraEnter's SwingCam calls: 0xf74590(sc, 0) is controller().swingcam.aim_height_on = 0, 0xf745a0(sc, 40)
+  is air_dist_ovr = clamp(40, 2, 90) (-1 when negative).
+- cm+0x1f0 (AnimTo CameraPosition): targetLastPos(). cm+0x130 (CameraPivot), +0x13c Vec3 and u16 +0x148
+  (CameraBack, CameraHintClear +0x13c..+0x147): managerBytes() at those offsets.
+- vf+0x120 0x1059a40 -> +0x30 (AnimEntry CameraPoint): row 3 of target().mat (the CameraTargetManual matrix).
+- vf+0x80 0x1059030 HeroCameraManager_GetCurrentMatrix (CornerHook CameraMatrix): matrix().
+Not hosted: cm+0xe64 (no reader found yet), the 180 camera [cache+0x180], the AnimTo camera curve registry
+(0x2cf5d60 / 0x2cf5f70: curves, not the camera manager). CornerSling's CameraFov is the traversal config +0x1fb4,
+not a camera read.
