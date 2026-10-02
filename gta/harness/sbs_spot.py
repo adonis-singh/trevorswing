@@ -27,7 +27,8 @@ unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one f
 sbs_host.py probe still checks GTA's own collision on the chosen spots.
 
 A start_perch config is tried on every LS point perch (data/gta/ledgepaths/gta_ledgepaths.tslp, perch type 4, first
-point, on a heightmap cell within 1 m of it) instead of the roof cells, without the ground checks before MSM2's takeoff (the hero is on the perch), and
+point, on a heightmap cell within 1 m of it) instead of the roof cells, at the two headings that put the perch
+tangent where MSM2's was (tangent + perch_takeoff_deg, either way along it; no heading refinement), without the ground checks before MSM2's takeoff (the hero is on the perch), and
 tse_game starts it perched (--enter-perch 0) with the camera at MSM2's row-0 pose.
 """
 import argparse
@@ -59,20 +60,23 @@ def to_gta(m: np.ndarray) -> np.ndarray:
     return np.array([m[0], -m[2], m[1]])
 
 
-def point_perches() -> np.ndarray:
-    """(n, 3) GTA positions of the first point of every LS point perch (perch type 4, at least 2 points); layout as
-    data/scratch/abilities/pointperch.py reads gta_ledgepaths.tslp (header, 3x4 GTA -> MSM2 transform at 36, path and
-    point offsets at 96, paths 56 bytes, points 24)."""
+def point_perches() -> tuple[np.ndarray, np.ndarray]:
+    """(n, 3) GTA positions of the first point of every LS point perch (perch type 4, at least 2 points) and the GTA
+    heading of its first-to-last tangent; layout as data/scratch/abilities/pointperch.py reads gta_ledgepaths.tslp
+    (header, 3x4 GTA -> MSM2 transform at 36, path and point offsets at 96, paths 56 bytes, points 24)."""
     d = (ROOT / "data/gta/ledgepaths/gta_ledgepaths.tslp").read_bytes()
     paths_n = struct.unpack_from("<8sIIII", d, 0)[3]
     r = np.array(struct.unpack_from("<12f", d, 36)).reshape(3, 4)
     po, pto = struct.unpack_from("<II", d, 96)
-    out = []
+    gta = lambda k: np.linalg.solve(r[:, :3], np.array(struct.unpack_from("<3f", d, pto + 24 * k)) - r[:, 3])
+    pos, tangent = [], []
     for i in range(paths_n):
         _, _, fp, pc, _, _, pt = struct.unpack_from("<QQIIHBB", d, po + 56 * i)
         if pt == 4 and pc >= 2:
-            out.append(np.linalg.solve(r[:, :3], np.array(struct.unpack_from("<3f", d, pto + 24 * fp)) - r[:, 3]))
-    return np.array(out)
+            a, b = gta(fp), gta(fp + pc - 1)
+            pos.append(a)
+            tangent.append(math.degrees(math.atan2(a[0] - b[0], b[1] - a[1])) % 360)
+    return np.array(pos), np.array(tangent)
 
 
 def path_checks(cfg: dict) -> list[tuple[int, str, np.ndarray]]:
@@ -132,27 +136,32 @@ def main() -> None:
     near = [(i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
     w5 = win(5)
     if cfg.get("start_perch"):
-        pp = point_perches()
+        pp, tangent = point_perches()
         cx, cy = np.round(pp[:, 0] - x0).astype(int) + reach, np.round(pp[:, 1] - y0).astype(int) + reach
         inside = (cx >= reach) & (cy >= reach) & (cx < zp.shape[1] - reach) & (cy < zp.shape[0] - reach)
-        cx, cy, pp = cx[inside], cy[inside], pp[inside]
+        cx, cy, pp, tangent = cx[inside], cy[inside], pp[inside], tangent[inside]
         stand = np.abs(zp[cy, cx] - pp[:, 2]) <= 1  # GTA keeps Trevor there until the script starts
-        cx, cy, start = cx[stand], cy[stand], pp[stand]
+        cx, cy, start, tangent = cx[stand], cy[stand], pp[stand], tangent[stand]
         zc = start[:, 2]
-        where = "point perches"
+        groups: dict[float, list[int]] = {}
+        for i, t in enumerate(tangent):
+            for side in (0, 180):
+                groups.setdefault(round((t + side + cfg["perch_takeoff_deg"]) % 360, 1), []).append(i)
+        groups = {h: np.array(ix) for h, ix in groups.items()}
+        where = "point perches x 2 tangent sides"
     else:
         flat = (w5.max(axis=(2, 3)) - w5.min(axis=(2, 3)) < 0.3) & (zp > NO_DATA / 2)
         cy, cx = np.nonzero(flat[reach:-reach:2, reach:-reach:2])
         cy, cx = cy * 2 + reach, cx * 2 + reach
         zc = zp[cy, cx]
         start = np.column_stack([x0 + cx - reach, y0 + cy - reach, zc])
-        where = "roof cells"
-    print(f"{len(checks)} checks over script frames {cfg['window']}, {len(cy)} {where} x 64 headings", flush=True)
+        groups = {k * 360 / 64: np.arange(len(cy)) for k in range(64)}
+        where = "roof cells x 64 headings"
+    print(f"{len(checks)} checks over script frames {cfg['window']}, {len(cy)} {where}", flush=True)
     best = []
-    for k in range(64):
-        heading = k * 360 / 64
+    for heading, alive in groups.items():
         off = turned(checks, heading)
-        alive = np.arange(len(cy))
+        idx = alive
         misses = np.zeros(len(cy), int)
         tight = np.zeros(len(cy), int)
         fail3 = np.full(len(cy), cfg["window"][1])
@@ -173,7 +182,7 @@ def main() -> None:
             out = alive[misses[alive] >= 3]
             fail3[out] = fr
             alive = alive[misses[alive] < 3]
-        order = np.lexsort((-tight, misses, -fail3))[:200]
+        order = idx[np.lexsort((-tight[idx], misses[idx], -fail3[idx]))][:200]
         best += [(int(fail3[i]), int(misses[i]), int(tight[i]), int(i), heading) for i in order]
     best.sort(key=lambda b: (-b[0], b[1], -b[2]))
     seen, spots = [], []
@@ -187,8 +196,9 @@ def main() -> None:
         if len(seen) >= a.top:
             break
     ranked = sorted(engine_paths(cfg, spots), key=lambda r: r["height_err_m"])
-    variants = [{**r, "spot": {**r["spot"], "heading": round((r["spot"]["heading"] + d) % 360, 1)}, "turned_deg": d}
-                for r in ranked[:a.refine] for d in TURNS_DEG]
+    variants = [] if cfg.get("start_perch") else [  # a perched start's heading is set by the perch tangent
+        {**r, "spot": {**r["spot"], "heading": round((r["spot"]["heading"] + d) % 360, 1)}, "turned_deg": d}
+        for r in ranked[:a.refine] for d in TURNS_DEG]
     for r in sorted(ranked + engine_paths(cfg, variants), key=lambda r: r["height_err_m"]):
         print(json.dumps(r), flush=True)
 
@@ -214,7 +224,7 @@ def engine_paths(cfg: dict, spots: list[dict]) -> list[dict]:
         cs = {**cfg, "spot": sp}
         ex, turn = sbs_host.gta_turn(cs)
         swing = next(s for s in range(*cfg["window"]) if ex[s]["state"] == "HeroStateSwing") + 1
-        sbs_host.run_tse_game([str(TSE_GAME)], cs, pad, run, [sp["x"], sp["y"], sp["z"] + 1, sp["heading"]],
+        sbs_host.run_tse_game([str(TSE_GAME)], cs, pad, run, [sp["x"], sp["y"], sp["z"] + 1, sbs_host.start_facing(cs)],
                               (cam_pitch, sp["heading"] + cam_off), [])
         q = {int(r["frame"]): r for r in csv.DictReader(open(run / "frames.csv"))}
         pos = lambda s, ks="xyz": np.array([float(q[s][k]) for k in ks])  # noqa: E731

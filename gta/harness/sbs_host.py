@@ -157,6 +157,14 @@ def spot_ground(send, parse, sp: dict, d: float) -> dict:
     return {"x": x, "y": y, "z": float(r["pos"].split(",")[2]), "heading": sp["heading"]}
 
 
+def start_facing(cfg: dict) -> float:
+    """Trevor's heading on the spot: the path heading, less MSM2's takeoff angle from the hero's forward for a perched
+    start (`perch_takeoff_deg`, answer_diff JumpEnter +0x34 msm2): the perch jump leaves along the perch tangent turned
+    toward the stick (JumpDir 0x1203da0, abilities 10-02 12:15), so Trevor faces along it as Peter did."""
+    h = cfg["spot"]["heading"]
+    return (h - cfg["perch_takeoff_deg"]) % 360 if cfg.get("start_perch") else h
+
+
 def entry_row(cfg: dict) -> int:
     """Script frame the hero's own motion starts: MSM2's takeoff for a seed_takeoff or start_perch config, else the
     first RT row."""
@@ -245,7 +253,8 @@ def run(cfg_path: Path) -> None:
     def place(cam_rel: float, pitch: float | None = None) -> float:
         """Trevor on the start, camera yaw at spot heading + cam_rel (read back and corrected), and the camera pitch
         if given (relative pitch is added to GTA's rest pitch). Returns the yaw error."""
-        send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
+        face = start_facing(cfg)
+        send(f"tp {s['x']} {s['y']} {s['z'] + 1} {face}", 60)
         frames(90)
         for _ in range(21):  # the camera follows a long teleport over a few seconds
             rendering = send("native IS_GAMEPLAY_CAM_RENDERING b")
@@ -257,7 +266,7 @@ def run(cfg_path: Path) -> None:
         else:
             raise RuntimeError(f"gameplay camera not on Trevor: rendering={rendering}, {dist:.1f} m away")
         want = s["heading"] + cam_rel
-        arg = cam_rel
+        arg = (want - face + 540) % 360 - 180
         for _ in range(4):
             send(f"native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:{arg}")
             send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")

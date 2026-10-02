@@ -3,12 +3,12 @@
  "pad": "harness/pads/testset/peter_fall_rt140.pad",
  "hero": "peter",
  "spot": {
-  "x": -795.22,
-  "y": -544.21,
-  "z": 34.49,
-  "heading": 76.9
+  "x": 100.44,
+  "y": -702.54,
+  "z": 57.23,
+  "heading": 162.9
  },
- "spot_source": "perched start (abilities 0259a6fa): sbs_spot on 3551 standable LS point perches, tse_game path 1.87 m mean / 7.8 max from Peter over 0-420, height 1.07 (data/scratch/sidebyside/spot_perch.log); trial before it replaces peter_fall_rt140 seed_takeoff",
+ "spot_source": "sbs_spot.py on 3551 standable LS point perches at tangent + perch_takeoff_deg (72.9: answer_diff JumpEnter +0x34 msm2, sbs-20261002-123246): tse_game path 3.63 m mean / 7.8 max from Peter over 0-420, height 1.78; trial before it replaces peter_fall_rt140 seed_takeoff",
  "clock": [
   14,
   0
@@ -18,5 +18,6 @@
   0,
   420
  ],
- "start_perch": true
+ "start_perch": true,
+ "perch_takeoff_deg": 72.9
 }
