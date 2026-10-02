@@ -260,3 +260,16 @@ It compares the whole mover (0x3d8 bytes) after the call.
   now 50 -> 39.7 over 22 frames); hero direction turn at 93 3.6 deg (before 9.4). The 2.1 m pull-in at 130 is on
   both builds. camera_host place 4308: gap at 9910 0.10 m (before 1.12), 0.25 m at 9920, late 2.4 m at 10270
   unchanged. Sheet vf36/sheet_ho.png.
+- 11:55: the host swing camera never turned (its rotation stayed at the hand-over's on every frame; sidebyside
+  10:09 pitch -3 on every row). Two causes. (1) The Follower from the tuning held the recording's mover reset
+  0x999f60 time (+0x4fc = time + 0.001 = 48.508) as its block time, so on the host clock every frame counted as
+  stick input; a Follower made by the settings apply 0x9884b0 has the constructor 0x9aa400's zeros there.
+  (2) The tuning's controller is the first update of dev/camera-set7, where the swing module had never run
+  (swing_state_time +0xd4 and half of +0x5c..+0x104 NaN); MSM2 clears them on its first activation in a jump
+  (camera-set7 3472), the host activates it first in a swing, so `st` stayed NaN and the module never saw the
+  swing. camera_tuning now takes the module from its first deactivation. tse_game 093906 rt140 (vf36/ho2):
+  pitch in the swing host/MSM2 -15.2/-13.8 at 165, 11.7/10.6 at 210, 23.7/21.3 at 240, 26.0/27.9 at 270,
+  1.3/2.6 at 300, fall -4.9/-4.9 at 375; yaw follows the path. Before the swing the host keeps GTA's -3 (MSM2
+  -10, the hand-over pose). Sheet vf36/sheet_follow.png. camera_host test set with the new tuning: the same
+  failures as head with the old one (falls_landings, zip_back gta_ctrl 4b8; peter_zip_wings, web_wings
+  host_camq: recorded Followers made at the apply, input time 0).
