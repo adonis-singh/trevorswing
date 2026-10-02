@@ -7,7 +7,7 @@ full-screen quad fn_304240(effect, technique edx, pass r8d). The spec hooks both
 call order and prints the cbuffer (field layout from the header of PS_CompositeMBHighDOFExtraFX, 09492) at every draw
 of postfx technique 1 pass 49 (09492 = 9443 + 49, docs/engine/LIGHTING_CONSTANTS.md). The cbuffer base is the
 destination of the DistortionParams copy (return 0x2f53f6) minus its offset 1104. Fields never copied in the recording
-are printed as None.
+are printed as None. Per shot the output JSON also has the live timecycle frame (TC_FRAME).
 
   gta_postfx_peek.py --out data/scratch/engine-render/postfx/peek.json [--shots persp_street_level:1300:EXTRASUNNY,...]
   gta_postfx_peek.py --read <recording dir under data/recordings/gta>
@@ -25,6 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gta_lights_peek as L  # noqa: E402
 
 COMPOSITE_PASS = 49
+# The frame the post chain reads, in timecycle var table order (fn_2e06b0 copies DistortionParams from 0x14481bff4 =
+# var 197 lens_dist_coeff).
+TC_FRAME, TC_VARS = 0x481bce0, 0x1ad
 ANCHOR_RET, ANCHOR_OFFSET = 0x2f53f6, 1104
 CB_SIZE = 1520
 SPEC = """# written by engine/tools/gta_postfx_peek.py: postfx variable copies and full-screen quad draws
@@ -53,6 +56,7 @@ def capture(shots, frames, out):
     send, parse = L.gtactl.send, L.gtactl.parse
     spec = out.with_suffix(".spec")
     spec.write_text(SPEC)
+    L.ctl.send("load", str(L.ROOT / "gta-re/hook/specs/frame.spec"))
     L.ctl.send("load", str(spec))
     for c in ("swing 0", "hud 0", "god 1", "freeze 1"):
         send(c)
@@ -75,7 +79,8 @@ def capture(shots, frames, out):
         L.ctl.send("rec_start", rec)
         L.ctl.send("wait_frames", str(frames))
         L.ctl.send("rec_stop")
-        record["shots"].append({"shot": s, "recording": rec, "screenshot": png.name})
+        frame = struct.unpack(f"<{TC_VARS}f", L.peek(f"img+{TC_FRAME:#x}", TC_VARS * 4))
+        record["shots"].append({"shot": s, "recording": rec, "screenshot": png.name, "tc_frame": frame})
         print(s, rec, flush=True)
         out.write_text(json.dumps(record, indent=1))
     send("oracle_cam off")

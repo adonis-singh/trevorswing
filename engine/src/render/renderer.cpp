@@ -227,6 +227,7 @@ struct Globals {
     Vec4f VignettingParams, VignettingColor, ColorCorrectHighLum, ColorShiftLowLum;
     Vec4f DesaturateGamma;
     Vec4f BloomParams;
+    Vec4f DistortionParams;
     Vec4f ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
     float shadowMat[4][16];
     float shadowParams[4];
@@ -956,7 +957,7 @@ struct Renderer::Impl {
         g.DarkTonemapParams0 = L.DarkTonemapParams0, g.DarkTonemapParams1 = L.DarkTonemapParams1;
         g.VignettingParams = L.VignettingParams, g.VignettingColor = L.VignettingColor;
         g.ColorCorrectHighLum = L.ColorCorrectHighLum, g.ColorShiftLowLum = L.ColorShiftLowLum, g.DesaturateGamma = L.DesaturateGamma;
-        g.BloomParams = L.BloomParams;
+        g.BloomParams = L.BloomParams, g.DistortionParams = L.DistortionParams;
         g.ExposureParams0 = L.ExposureParams0, g.ExposureParams1 = L.ExposureParams1, g.ExposureParams2 = L.ExposureParams2, g.ExposureParams3 = L.ExposureParams3;
         g.azimuthEastColor = L.azimuthEastColor, g.azimuthWestColor = L.azimuthWestColor, g.azimuthTransitionColor = L.azimuthTransitionColor;
         g.zenithColor = L.zenithColor, g.zenithTransitionColor = L.zenithTransitionColor, g.zenithConstants = L.zenithConstants;

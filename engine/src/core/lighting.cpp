@@ -472,12 +472,17 @@ LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f
     // ExposureParams: visualsettings Exposure.curve (scale, power, offset) plus the timecycle exposure offset and range.
     L.ExposureParams0 = {tc.visual("Exposure.curve.scale"), tc.visual("Exposure.curve.power"), tc.visual("Exposure.curve.offset"), k("postfx_exposure")};
     L.ExposureParams1 = {k("postfx_exposure_min"), k("postfx_exposure_max"), 0.0f, 0.0f};
-    // postfx colour terms straight from the timecycle; vignette off.
-    L.VignettingParams = {1.0f, 1.0f, 1.0f, 0.0f};
+    // postfx colour terms straight from the timecycle. fn_2ebd10 @0x2f4956 builds VignettingParams from vars 112..114
+    // (.w is unused by the composite).
+    float vr = k("postfx_vignetting_radius");
+    L.VignettingParams = {1.0f - k("postfx_vignetting_intensity"), vr, (vr - 1.0f) * k("postfx_vignetting_contrast") + 1.0f, 0.0f};
     L.VignettingColor = rgb("postfx_vignetting_col", 1.0f, 0.0f);
     L.ColorCorrectHighLum = rgb("postfx_correct_col", 1.0f, k("postfx_correct_cutoff"));
     L.ColorShiftLowLum = rgb("postfx_shift_col", 1.0f, k("postfx_shift_cutoff"));
-    L.DesaturateGamma = {k("postfx_desaturation"), 1.0f / 2.2f, 0.0f, 0.0f};
+    // fn_2e06b0 @0x2e2616 writes 1 / [.data 0x2884d84] (2.36) to postfx block +0x94, uploaded as Gamma (live 0.42373).
+    L.DesaturateGamma = {k("postfx_desaturation"), 1.0f / 2.36f, 0.0f, 0.0f};
+    // fn_2e06b0 copies timecycle vars 197..200 (frame 0x14481bff4) to the postfx block +0x3c0, uploaded as DistortionParams.
+    L.DistortionParams = {k("lens_dist_coeff"), k("lens_dist_cube_coeff"), k("chrom_aberration_coeff"), k("chrom_aberration_coeff2")};
     // fn_2c8530: (x, z) maps the bright pass threshold +- width / 2 to 0..1; y is the composite's bloom intensity
     float thresh = k("postfx_bright_pass_thresh"), width = k("postfx_bright_pass_thresh_width");
     L.BloomParams = {thresh, k("postfx_intensity_bloom"), 1.0f, 0.0f};

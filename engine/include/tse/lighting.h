@@ -100,6 +100,7 @@ struct LightingConstants {
     Vec4f VignettingParams, VignettingColor, ColorCorrectHighLum, ColorShiftLowLum;
     Vec4f DesaturateGamma;
     Vec4f BloomParams;
+    Vec4f DistortionParams;
     Vec4f ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
     Vec4f gAmbientOcclusionEffect;
     float gGlobalFogIntensity;

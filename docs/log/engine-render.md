@@ -116,3 +116,19 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   lawn_crop.jpg: the Legion Square lawn goes from the pale flat shell texture to GTA's green (the shells are past
   25 m, so only the base mesh shows, as in GTA).
 - Terrain (oracle_terrain, 132 shots against oracle_taa): unchanged except gta_raycast_overview psnr 20.46 -> 20.51.
+
+## 10-02 composite 09492
+
+- GTA draws postfx technique 1 pass 49 = PS_CompositeMBHighDOFExtraFX (09492), not PS_Composite (09453). The image
+  scale mismatch against the oracle (SIFT: GTA content 2.6-3.1 px off, radial) is its lens distortion.
+- engine/tools/gta_postfx_peek.py (pfx_set 0x2479f10 copies replayed into the 1520-byte cbuffer, printed at the
+  pass-49 quad; tc frame 0x14481bce0 dumped per shot). Live, persp_street_level 1300/0800/2300 EXTRASUNNY:
+  DistortionParams (-0.04, -0.02, 0.01, -0.005) = frame vars 197..200 = tc_constants.py's frame (table defaults;
+  DefaultColorCode is not applied, the 0.2 x DefaultColorCode fit was a coincidence); Gamma 0.42373 =
+  1 / [.data 0x2884d84] = 1 / 2.36 (fn_2e06b0 @0x2e2616; 1 / 2.2 only on the fn_d10a40 branch); VignettingParams
+  (1, 10, 1, 2) = (1 - var112, var113, (var113 - 1) var114 + 1, unused) (fn_2ebd10 @0x2f4956); currentDOFTechnique
+  1 (high DOF skipped); NoiseParams.z 0; sslrParams.z 0; ScanlineFilterParams.x 0; DitheringParams_Enabled 1;
+  LensArtefactsParams0 (-3.5, 0.1176, 2.25, 0.2), P2.w 0.125 (ghost target binding 29, not ported). Tonemap and
+  bloom cbuffer values equal tc_constants.py's.
+- Experiment with fitted k (-0.034, -0.029) on 3 cameras x 12 (oracle_dist vs oracle_fur): every shot better,
+  mean psnr +2.22, ssim +0.100, grad_corr +0.277.
