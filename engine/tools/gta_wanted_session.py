@@ -18,6 +18,8 @@ from Legion Square with the player invincible:
                 memory tse_wind_replay misses
   audio_clock   standing: write watchpoints on the audio clock 0x3fa02a0 and on 0x3f508d8 (audio variable
                 0x8be286cd), writers with their callers into data/recordings/gta/audio_clock/watch.txt
+  wanted_step   2 stars standing for 10 s, then CWanted::Update held (gta_held_step.capture, tse_wanted_step_replay;
+                its own recording)
 
 into data/recordings/gta/<name>, then stops the game. Before the recordings it runs engine/tools/audio_peek.py.
 Exit code 3 if another agent holds the lock, 4 if the replays do not build (before taking the lock).
@@ -38,11 +40,15 @@ import ctl  # noqa: E402
 import gtactl  # noqa: E402
 import session  # noqa: E402
 
+sys.path.insert(0, str(REPO / "engine/tools"))
+import gta_held_step  # noqa: E402
+
 OWNER = "engine-ambient"
 SPECS = ["frame", "wanted", "timer", "clockweather"]
 BUILD = REPO / "build"
 AMBIENT_REPLAY = BUILD / "engine/tse_ambient_replay"
 WIND_REPLAY = BUILD / "engine/tse_wind_replay"
+STEP_REPLAY = BUILD / "engine/tse_wanted_step_replay"
 HEIGHTMAP = REPO / "data/engine/cache/heightmap.tsc"
 RUN = REPO / "gta-re/pads/wanted/run_curves.pad"
 SHOOT = REPO / "gta-re/pads/wanted/shoot.pad"
@@ -153,6 +159,12 @@ def fetch_snapshot(name, replay, args=(), rounds=40):
         print(f"snapshot round {r}: fetched {len(want)} pages, {len(have)} in the snapshot", flush=True)
 
 
+def wanted_step():
+    print("  wanted 2 ->", gtactl.send("wanted 2"), flush=True)
+    ctl.send("wait_frames", "600", timeout=120)
+    gta_held_step.capture(REPO / "data/recordings/gta/wanted_step", "wanted_update", STEP_REPLAY)
+
+
 # name -> (wanted level, body, spec loaded before the recording, run after it while the game is up)
 SCENARIOS = {"wanted_run1": (1, run_pad, None, None), "wanted_run3": (3, run_pad, None, None),
              "wanted_still": (2, still, None, None), "wanted_crime": (0, crime, None, None),
@@ -160,10 +172,12 @@ SCENARIOS = {"wanted_run1": (1, run_pad, None, None), "wanted_run3": (3, run_pad
              "weather_cycle": (0, weather_cycle, None, None), "audio_clock": (0, audio_clock, None, None),
              "audio_walk": (0, audio_walk, "audio", lambda n: fetch_snapshot(n, AMBIENT_REPLAY, [HEIGHTMAP])),
              "wind_walk": (0, wind_walk, "wind", lambda n: fetch_snapshot(n, WIND_REPLAY))}
+# name -> body that makes its own recording
+HELD = {"wanted_step": wanted_step}
 
 
 def main():
-    names = sys.argv[1:] or list(SCENARIOS)
+    names = sys.argv[1:] or list(SCENARIOS) + list(HELD)
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
     try:
@@ -176,11 +190,14 @@ def main():
         print("god 1 ->", gtactl.send("god 1"), flush=True)
         print("maxwanted 5 ->", gtactl.send("maxwanted 5"), flush=True)
         for n in names:
-            level, body, spec, after = SCENARIOS[n]
             session.reset()
             print(n, "wanted 0 ->", gtactl.send("wanted 0"), flush=True)
             ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
             ctl.send("wait_frames", "30")
+            if n in HELD:
+                HELD[n]()
+                continue
+            level, body, spec, after = SCENARIOS[n]
             if spec:
                 load(spec)
             ctl.send("rec_start", n)
@@ -198,7 +215,8 @@ def main():
 
 
 if __name__ == "__main__":
-    replays = ["tse_ambient_replay", "tse_wind_replay", "tse_timer_replay", "tse_clock_weather_replay"]
+    replays = ["tse_ambient_replay", "tse_wind_replay", "tse_timer_replay", "tse_clock_weather_replay",
+               "tse_wanted_step_replay"]
     if subprocess.run(["cmake", "--build", str(BUILD), "--target", *replays]).returncode != 0:
         sys.exit(4)
     lock = subprocess.run([sys.executable, str(REPO / "gta/harness/gtalock.py"), "lock", OWNER])

@@ -4,6 +4,7 @@
 # Calls of the callees made inside Update/0x12c89f0/0x12cb8e0 lie between the enclosing pre and post records.
 hook wanted_update 12c8eb0
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre args rsp+0x28 8
   pre wanted rcx 0x4f0
   pre pos rdx 0x10
