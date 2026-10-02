@@ -131,9 +131,10 @@
   request's parameters and face its direction. With a looping clip before the request the rate is 0 and the clip
   never ends: the pivot follows SprintMount's clip at its end. The three pivot clips have no baked root track.
 
-## 10-02 08:40 rt140 reel-in: GTA volumes lack anchorMode
+## 10-02 08:55 rt140 reel-in: attach point push and lift
 - MSM2 swing A1 -> A2 at frame 142 (sidebyside 08:20) is SwingHand 0x132ea40 writing proc+0x1ac (handLocal), which
   Swing_UpdateMotion copies to driver attach A each frame; the line is clamped to the distance to A, so A2 pulls it in.
-- SwingHand blends from pointA = data.localP (hunter point) toward pointB = data.localA (hunter pivot). The host
-  sets pivot = selected.anchor only for volumes with anchorMode (source flag bit 3), else pivot = point
-  (port/attach/point.cpp:13). GTA volume #5875 at rt140 has flags 2, so no blend and no reel-in.
+- SwingHand blends from pointA = data.localP toward pointB = data.localA. 0xf475b0 sets pivot = selected.p (no
+  volume has anchorMode, gta-host 08:40), then pushes point along the face (<= 1 + 5 setting5b) and adds
+  selected.lift. Peter rt140 OnEnter 4356: pointA (157.2, 126.46, -47.2), pointB (151.2, 122.0, -47.2): 6 m push,
+  4.46 m lift. tse_game's A never moves, so its push and lift are 0 at that spot.
