@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "tse/anim.h"
@@ -33,6 +35,16 @@ using tse::simd::Flags;
 #include "22d4580.inc"
 #include "22d6c00.inc"
 #include "22d5b90.inc"
+#include "22d4f60.inc"
+
+// The only image addresses these translations take are the expression interpreter's opcode handlers, which its
+// dispatch leaves in the jump register; nothing reads through them.
+uint64_t G(uint64_t rva) { return rva; }
+void liftBadTarget(uint64_t site, uint64_t target) {
+    std::fprintf(stderr, "compose: bad jump target %#llx at 0x%llx\n", static_cast<unsigned long long>(target),
+                 static_cast<unsigned long long>(site));
+    std::abort();
+}
 
 }  // namespace lifted
 
@@ -46,5 +58,6 @@ void addFill(const uint8_t* cmd) { lifted::f22d5000::liftedFrameAddFill(cmd); }
 void sample(const uint8_t* cmd) { lifted::f22d4580::liftedFrameSample(cmd); }
 void toSkeleton(const uint8_t* cmd) { lifted::f22d6c00::liftedFrameToSkeleton(cmd); }
 void fromMatrices(const uint8_t* cmd) { lifted::f22d5b90::liftedFrameFromMatrices(cmd); }
+void expressions(const uint8_t* cmd) { lifted::f22d4f60::liftedFrameExpressions(cmd); }
 
 }  // namespace tse::compose

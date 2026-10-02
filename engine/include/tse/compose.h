@@ -53,4 +53,10 @@ void toSkeleton(const uint8_t* cmd);
 // frame is invalidated over +0x70 bytes; then the map's DOFs are read out of the locals.
 void fromMatrices(const uint8_t* cmd);
 
+// Expression command 0x22d4f60 (emitter 0x22dcbc0, one per expression of an Expression node): runs the crExpressions
+// bytecode at +0x18 (sizes at +4/+8/+0xc, opcodes in interpreter 0x1c6c680) on frame +0; +8 the layout's DOFs,
+// +0x10 the skeleton's, +0x20/+0x28 two more frames (+0x30 of a frame object, or null), +0x30/+0x38/+0x40 the node's
+// parameters.
+void expressions(const uint8_t* cmd);
+
 }  // namespace tse::compose
