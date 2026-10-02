@@ -216,16 +216,14 @@ std::vector<In> inputs(const ts::Recording& rec) {
         if (x.id == def.id && def.phase == 0 && def.label == "npo") return x.addr;
     std::abort();
   };
-  std::map<uint64_t, uint64_t> taskHelper;  // task network player -> helper
   for (auto& c : rec.calls("mv_float"))
-    nps[c.pre_regs().rcx][ix(c)] = npo(c), taskHelper[npo(c)] = c.pre_regs().rcx;
-  // The insert's request is the helper; it holds the new network player from then on (gate_jump 4652: the forced
-  // state sent after the insert, before the frame's first SetFloat, starts the new network).
-  for (auto& c : rec.calls("mv_insert")) nps[c.pre_regs().rcx][ix(c)] = ts::at<uint64_t>(c.pre_dump("req"), 0x10);
-  // Likewise a task's helper holds its new network player from the task network set on (gate_jump 595: the flags
-  // that pick the launch state come before the frame's first SetFloat).
-  for (auto& c : rec.calls("mv_tasknet"))
-    if (auto it = taskHelper.find(c.pre_regs().rdx); it != taskHelper.end()) nps[it->second][ix(c)] = it->first;
+    nps[c.pre_regs().rcx][ix(c)] = npo(c);
+  // A helper holds the network player it creates from the creation on (gate_jump 4652: the forced state sent after
+  // the insert, before the frame's first SetFloat, starts the new network; gate_jump 595: the flags that pick the
+  // launch state come before the frame's first SetFloat; ts_jump 816: a flag between the creation and the insert, on a
+  // helper address whose last SetFloat, at 71, went to another network player).
+  for (const char* h : {"mv_create", "mv_create_generic"})
+    for (auto& c : rec.calls(h)) nps[c.pre_regs().rcx][ix(c)] = ts::at<uint64_t>(c.post_dump("np"), 0);
   auto np = [&](const ts::Call& c, uint64_t helper) {
     auto h = nps.find(helper);
     if (h == nps.end()) {
