@@ -13,6 +13,7 @@ namespace {
 #include "1b50640.inc"
 #include "1b53480.inc"
 #include "1b67620.inc"
+#include "106f530.inc"
 
 }  // namespace
 
@@ -34,6 +35,11 @@ void groundUpdate(uint64_t ped, uint64_t arg) {
 void impacts(uint64_t ped, uint64_t iterator) {
     tebOnce();
     f1b53480::liftedImpacts(reinterpret_cast<const void*>(ped), iterator);
+}
+
+void narrowPair(uint64_t rsp, uint64_t pair) {
+    tebOnce();
+    f106f530::liftedPair(rsp, 0, reinterpret_cast<const void*>(pair));
 }
 
 }  // namespace tse::pedphys

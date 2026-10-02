@@ -23,6 +23,12 @@ void groundUpdate(uint64_t ped, uint64_t arg);
 // the ground (ped +0x340, +0x390..+0x3ac, +0x15b4, +0x1090) from the contact manifolds 0x1b56f90 walks; removes the
 // contacts it consumed (manifold +0xfc).
 void impacts(uint64_t ped, uint64_t iterator);
+// rage narrow phase of one collision pair 0x106f530(pair) on the simulator's worker threads (rcx is not read): pair
+// +0x00..+0xbf the two matrices, +0x100/+0x108 the bounds, +0x110..+0x11c type/include masks, +0x120 the manifold;
+// BVH 0x10a4160, composite 0x1070030/0x1070380 and convex 0x1c50460/0x1c52250 paths add the contacts (0x105e7a0).
+// Runs at entry rsp `rsp` (the return address slot) on a stack the caller owns, with 0x1000 bytes above it: the
+// contacts keep an address on that stack.
+void narrowPair(uint64_t rsp, uint64_t pair);
 
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).
 simd::f32x4 cameraHeading(uint64_t ped);  // 0x15f120: heading of the camera that follows the ped (xmm0)

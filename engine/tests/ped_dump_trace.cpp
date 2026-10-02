@@ -181,9 +181,21 @@ struct Args {
     uint8_t xmm[4][16];
     uint64_t fn, trace, ret;
     uint8_t xmmHi[12][16];  // xmm4..xmm15: the callee-saved ones reach memory through prologue saves
+    uint64_t stack;         // rsp before the call (invoke sets it)
 };
+static_assert(offsetof(Args, stack) == 0x138);
+
+// The stack the original and the --rsp-arg translations run on, zeroed before each run, so stack addresses the code
+// stores (the narrow phase keeps one in its contacts) and stack bytes it reads unwritten are the same in both.
+alignas(16) uint8_t g_callStack[0x40000];
+// The entry rsp (return address slot), 0x1000 below the top for the callee's home and argument slots.
+uint64_t freshStack() {
+    std::memset(g_callStack, 0, sizeof g_callStack);
+    return (uint64_t)g_callStack + sizeof g_callStack - 0x1000 - 8;
+}
 
 __attribute__((noinline)) void invoke(Args* a) {
+    a->stack = freshStack() + 8;
     asm volatile(
         "push %%rbx\n"
         "mov %0, %%rbx\n"
@@ -208,8 +220,7 @@ __attribute__((noinline)) void invoke(Args* a) {
         "mov 0x10(%%rbx), %%r8\n"
         "mov 0x18(%%rbx), %%r9\n"
         "mov %%rsp, %%r12\n"
-        "and $-16, %%rsp\n"
-        "sub $0x40, %%rsp\n"
+        "mov 0x138(%%rbx), %%rsp\n"
         "cmpq $0, 0x68(%%rbx)\n"
         "je 1f\n"
         "pushfq\n"
@@ -455,6 +466,7 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         if (code == 0 && h == "pp_post") tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
         if (code == 0 && h == "pp_ground") tse::pedphys::groundUpdate(r.rcx, r.rdx);
         if (code == 0 && h == "pp_impacts") tse::pedphys::impacts(r.rcx, r.rdx);
+        if (code == 0 && h == "nf_pair") tse::pedphys::narrowPair(freshStack(), r.rdx);
         if (code == 0 && !post) al = tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
         alarm(0);
         auto got = code == 0 ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
