@@ -230,7 +230,8 @@ void Host::tick() {
 
     // GTA's physics step after this set moves the ped from obs.pos by v times the next frame's GET_FRAME_TIME.
     GVec at = toGta(obs.pos), v = toGta((o.pos - obs.pos) * (1.0f / frameTime));
-    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, at.x, at.y, at.z, false, false, false);
+    // keepTasks, keepIK: 0 makes the ped setter 0x1b742a0 flush the tasks (the clip's TASK_PLAY_ANIM) and reset IK.
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, at.x, at.y, at.z, true, true, false);
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
     state_ = {o.pos, o.vel};
     cmdPrev_ = v;
