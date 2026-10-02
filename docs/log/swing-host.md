@@ -292,8 +292,9 @@
   motion (HostBeam::batches, HostSlingshot::frame, HostWallCrawl::batches, HostSprintMount::batches,
   HostPivotDismount enter/frame). Ported's animAdvanced_ is now per frame: ground() or a non-entry step() starts it,
   and reset() marks it done so a seeded enter() does not advance (the old per-step reset let a ground entry advance
-  twice, or skip with a stale flag). STAND-IN left: sprint mount enter still advances before its OnEnter, since
-  ground frames do not run the host graph and a first sprint mount from the ground would find layer 0 empty.
+  twice, or skip with a stale flag). Sprint mount from the ground: Request makes Move 0xdfaef7c8 current on layer 0
+  at once, so the ground mount and the ledge jump-down's mount (groundRunLayer, both STAND-IN for Run's layer) need
+  no advance before the OnEnter.
   beam_host: the Move window is 230 frames (path 1585's stop clip ends one frame later, BeamIdle at f200); vs head
   drops 25 -> 26 and moves back 495 -> 494, other counts equal. pivot_host, sprint_mount_host, wallcrawl_host pass.
   tse_game vs head 2e01cb30: rt140_perch and charge_jump frames.csv bit-identical, slingshot state runs identical

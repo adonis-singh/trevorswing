@@ -397,15 +397,14 @@ public:
         }
         if (downNext_ != DownNext::None) {
             placeCamera(s);
+            if (downNext_ == DownNext::Mount) groundRunLayer();
             downEnter(false);
             return;
         }
         if (groundMountReq_) {
             groundMountReq_ = false;
             placeCamera(s);
-            // STAND-IN for HeroStateRun's layer 0: the ground is GTA's. Run plays Move (0xdfaef7c8), the class the
-            // mount's clip pick reads (SprintMountPick::prev).
-            anim_.heroGraph().Request(0xdfaef7c8, 0.0f);
+            groundRunLayer();
             sprintMountEnter();
             return;
         }
@@ -2241,15 +2240,16 @@ private:
         return f;
     }
 
+    // STAND-IN for HeroStateRun's layer 0: the ground is GTA's. Run plays Move (0xdfaef7c8), the class the mount's
+    // clip pick reads (SprintMountPick::prev).
+    void groundRunLayer() { anim_.heroGraph().Request(0xdfaef7c8, 0.0f); }
+
     // The request frame: the air OnExit is not hosted; SprintMount's OnEnters and batches run this frame.
     void sprintMountEnter() {
         move_ = Move::SprintMount;
         afterZip_ = false;
         air_.stateChanged(now_);
         mountNext_ = MountNext::None;
-        // STAND-IN: the host graph does not run on ground frames, so a sprint mount from the ground can find layer 0
-        // empty at its OnEnter; MSM2 advances after the OnEnters.
-        animAdvance();
         if (sprintMountVault_) {
             zip_.stateChanged(ZipState::SprintMountToVault);
             ledgeMotion(sprintMount_->enter(vaultReq_, sprintMountFrameIn(), sprintMountHost_, sprintMountCam_));
