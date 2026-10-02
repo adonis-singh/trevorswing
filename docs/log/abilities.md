@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-03 00:40)
+## Handoff (10-03 01:00)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -38,8 +38,16 @@ RunEnterData for the processor's and driver's OnEnter block) and OnExit vf13 (Ru
 in state_run_frame_oracle, 400k/0 (3.6M checks), 150/150 mutants (phaseFlags fully random in activation; vf170's current-clip
 path avoided in OnEnter as in the frame). Ground exits vf 0xd8 0x1304320 (RunGroundTransitions, RunGroundEnv; Run
 vf37 0x13054f0 and 0x1307bd0 inside) and vf12 0x1302b90 (RunTransitions): state_run_transition_oracle 1M/0 (4M
-checks), 42/42 mutants. The Run driver is ported whole. Idle is zip-port's. Next: a Run replay difftest on the test
-set (ground_move.spec), then hosting.
+checks), 42/42 mutants. The Run driver is ported whole. Idle is zip-port's.
+Replay (10-03 01:00): ground_move.spec has the Run driver's engine callees as rn_* hooks (callers 0x12ff6f0-0x130a500)
+and the memory they read on run_dmotion / run_denter / run_dcheck / run_dphaseb / run_dexit (cache slots, graph +0xa0,
+avoid list, tracker, globals, restart globals). tests/state/run_test.cpp (state_run) replays RunMotion, RunFrame,
+RunTransitions, RunPhaseB, RunEnter and RunExit from them in recorded call order. Tonight's set (old spec) has only
+run_motion's callees: RunMotion on abilities_ground, air_dodge, air_tricks, corners_turns: 2,209 calls, 4,421
+checks, 0 mismatches; one call needs rn_movervel. The replay found that SteerCfg is 0x107c820, then walk 0x107cfe0,
+then sprint 0x107ccc0 (the port already used the right result). The rest needs a recording with the new spec
+(dev session after the set ends, or tomorrow's set). Next: processor callee hooks for run_paction / penter /
+pexit, then hosting.
 
 ## State (10-02 00:30)
 
