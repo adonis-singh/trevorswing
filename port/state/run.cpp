@@ -36,7 +36,7 @@ float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSp
   int32_t g = cur;
   if (ph == 2 || ph == 3) {
     if (want < cur) {
-      const float t = dt + d.slowTime;
+      const float t = float(sf(dt) + sf(d.slowTime));
       d.slowTime = t;
       d.slowStop = t > 0.3f && !(stickMin >= d.stick);
     } else {
@@ -73,7 +73,7 @@ float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSp
     walk = false;
   } else {
     g = cur;
-    if (d.phase != 2 && d.phase != 3) d.walkTime = want == kGaitWalk ? dt + d.walkTime : 0.0f;
+    if (d.phase != 2 && d.phase != 3) d.walkTime = want == kGaitWalk ? float(sf(dt) + sf(d.walkTime)) : 0.0f;
     walk = g == kGaitWalk;
   }
   float speed;
@@ -83,21 +83,21 @@ float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSp
     if (fabs_bits(w) > 0.0001f) t = Sat(d.stick / w);
     else if (!(d.stick >= 0.0f)) t = 0;
     else t = 0.0f < d.stick ? 1.0f : 0.5f;
-    speed = (s.walkMax - s.walkMin) * t + s.walkMin;
+    speed = float((sf(s.walkMax) - sf(s.walkMin)) * sf(t) + sf(s.walkMin));
   } else if (g == kGaitRun) {
     const float w = s.walkStick, rest = 1.0f - w;
     float t;
     if (fabs_bits(rest) > 0.0001f) t = Sat((d.stick - w) / rest);
     else if (!(d.stick >= w)) t = 0;
     else t = w < d.stick ? 1.0f : 0.5f;
-    speed = (s.runMax - s.runMin) * t + s.runMin;
+    speed = float((sf(s.runMax) - sf(s.runMin)) * sf(t) + sf(s.runMin));
   } else {
     float t = Sat((d.stick - 0.3f) * 0x1.89d89ep+0f);
     if (!(0.0f >= d.forcedTime)) t = Sat(d.forcedSprint);
-    speed = (s.sprintMax - s.sprintMin) * t + s.sprintMin;
+    speed = float((sf(s.sprintMax) - sf(s.sprintMin)) * sf(t) + sf(s.sprintMin));
     d.gait = kGaitSprint;
   }
-  if (d.phase == 2) speed = speed * (1.0f - Sat((d.startFade - 0.03f) * 0x1.c92492p+3f));
+  if (d.phase == 2) speed = float(sf(speed) * (sf(1.0f) - sf(Sat((d.startFade - 0.03f) * 0x1.c92492p+3f))));
   return speed;
 }
 
@@ -173,6 +173,41 @@ Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, mover::MoverStandard& m
       !(fabs_bits(sf(s.z) - sf(out.z)) > 0.001f))
     d.flags150 = (fl | 2) & ~4u;
   return out;
+}
+
+void RunInput(RunDriver& d, RunSpeeds& o, float dt, const mover::MoverStandard& mv, RunInputEnv& env) {
+  const RunSpeedTable& t = env.SpeedTable();
+  const Mat4 xf = env.ActorXform();
+  const sf a = AngleBetweenXZ({xf.r[2].x, xf.r[2].y, xf.r[2].z}, mv.facing);
+  const sf straight =
+      sf(1.0f) - fmin_sse(fmax_sse(a * sf(0x1.e8ec8ap+0f) - sf(0x1.111112p-2f), sf(0.0f)), sf(1.0f));
+  const sf b = d.straightBlend;
+  if (straight > b) {
+    const sf rate = fmax_sse(fmin_sse(sf(dt) * sf(6.0f) + sf(d.straightRate), sf(0x1.851eb8p-2f)), sf(0.25f));
+    d.straightRate = float(rate);
+    d.straightBlend = float(fmin_sse(rate * sf(dt) + b, sf(1.0f)));
+  } else {
+    d.straightRate = 0.25f;
+    d.straightBlend = float(fmax_sse(b - sf(dt) * sf(1.5f), straight));
+  }
+  const bool full = env.WalkStickFull();
+  const sf bl = d.straightBlend;
+  const auto lerp = [&](const float* v) { return float((sf(v[1]) - sf(v[0])) * bl + sf(v[0])); };
+  o.walkMin = t.walkMin, o.walkMax = t.walkMax, o.runMin = t.runMin;
+  o.runMax = lerp(t.runMax);
+  o.walkStick = float(fmin_sse(sf(t.walkStick), sf(0x1.00418ap+0f)));
+  o.sprintMin = lerp(t.sprintMin);
+  sf bonus = env.TrackerSprintBonus();
+  if (d.f17c) bonus = fmax_sse(bonus, sf(1.0f));
+  o.sprintMax = float(sf(lerp(t.sprintMax)) + bonus);
+  if (full) o.walkStick = 0x1.028f5cp+0f;
+  const sf rm = fmax_sse(sf(o.runMax) - sf(env.RunSpeedCut()), sf(o.walkMax));
+  o.runMin = float(fmin_sse(rm, sf(o.runMin)));
+  o.runMax = float(rm);
+  if (d.phase == 8) {
+    o.walkMin = float(sf(o.walkMin) * sf(0.5f));
+    o.walkMax = float(sf(o.walkMax) * sf(0.4f));
+  }
 }
 
 static bool Small(const Vec3& v) {
@@ -487,7 +522,7 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
   env.Vf140();
   env.Vf148();
   RunSpeeds sp;
-  env.Input(&sp, dt);
+  RunInput(d, sp, dt, m, env);
   const sf ramp = (d.f34c & 1) ? sf(1.0f)
                                : fmin_sse(fmax_sse((sf(env.TimeInState()) - sf(0.1f)) * sf(0x1.1c71c8p+0f), sf(0.0f)),
                                           sf(1.0f));

@@ -73,7 +73,8 @@ struct RunDriver {
   float sprintCooldown;   // +0x244 0.5 after the sprint changes; it can change again below 0.0001
   float sprintHold;       // +0x248 0.2 when the sprint starts; it stays on while above 0.0001
   Vec3 momentum;          // +0x24c sprint momentum along the motion, length 0..1
-  uint8_t pad258[8];
+  float straightBlend;    // +0x258 0 turned .. 1 facing the mover's wanted forward: blends the run / sprint speeds
+  float straightRate;     // +0x25c the blend's rate toward 1, 0.25 .. 0.38 per second, growing 6 per second
   Vec3 wallNormal;        // +0x260 the wall the motion slides along, flattened off the mover's up
   float wallTime;         // +0x26c 0.15 when the motion pushes into a wall, counts down by the frame time; above
                           // 0.0001 the acceleration is 300 x the ramp (at least 0.05)
@@ -124,7 +125,7 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, sprintArmed) == 0x242 && offsetof(RunDriver, sprintHold) == 0x248 &&
               offsetof(RunDriver, backTime) == 0x278 && offsetof(RunDriver, forcedDir) == 0x280 &&
               offsetof(RunDriver, avoidPush) == 0x32c && offsetof(RunDriver, wallNormal) == 0x260 &&
-              offsetof(RunDriver, wallSide) == 0x271 &&
+              offsetof(RunDriver, wallSide) == 0x271 && offsetof(RunDriver, straightBlend) == 0x258 &&
               sizeof(RunDriver) == 0x358);
 
 // The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
@@ -185,14 +186,36 @@ struct RunMotionIn {
 struct RunStateEnv {
   virtual Vec3 MoverVelocity() = 0;                  // [cache+0xf8] vf+0x80(excludePlatform = 1)
   virtual float TimeInState() = 0;                   // State_TimeInState 0x3673d70(driver)
+  virtual Mat4 ActorXform() = 0;                     // 0x3967b0([driver+0x10])
 };
 
 struct RunMotionEnv : virtual RunStateEnv {
   virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
   virtual const RunSpeedCfg& SpeedCfg(int32_t gait) = 0;
   virtual const RunSteerCfg& SteerCfg(int32_t gait, bool sprint) = 0;  // walk's, then sprint's when sprinting
-  virtual Mat4 ActorXform() = 0;                     // 0x3967b0([driver+0x10])
 };
+
+// Driver vf 0x98 0x1302e50 (vf20 0x1302df0 passes 0x107ca30([cache+0x80]), the table for the speed index): the
+// frame's speed table, run / sprint blended by how straight the actor faces the mover's wanted forward.
+struct RunSpeedTable {
+  uint8_t pad[0x20];
+  float walkStick;         // +0x20
+  float walkMin, walkMax;  // +0x24
+  float runMin;            // +0x2c
+  float runMax[2];         // +0x30 turned, straight
+  float sprintMin[2];      // +0x38
+  float sprintMax[2];      // +0x40
+};
+static_assert(offsetof(RunSpeedTable, sprintMax) == 0x40);
+
+struct RunInputEnv : virtual RunStateEnv {
+  virtual const RunSpeedTable& SpeedTable() = 0;     // 0x1452450(actor), else 0x10bac20([cache+0xf0]), else 0x107ca30
+  virtual bool WalkStickFull() = 0;                  // 0x10badb0([cache+0xf0]): walkStick 1.01
+  virtual float TrackerSprintBonus() = 0;            // [cache+0x250] +0x32c
+  virtual float RunSpeedCut() = 0;                   // 0x10a7a00([cache+0x98])
+};
+
+void RunInput(RunDriver& d, RunSpeeds& out, float dt, const mover::MoverStandard& m, RunInputEnv& env);
 
 // 0x1309840: the stick direction and magnitude, reversal and back-stick holds, input mode, sprint latch.
 struct RunStickIn {
@@ -295,12 +318,11 @@ struct RunFrameIn {
   RunAvoidIn avoid;
 };
 
-struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv, RunWallEnv {
+struct RunFrameEnv : RunSpeedEnv, RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv, RunWallEnv, RunInputEnv {
   virtual void ComponentTick(float dt) = 0;           // 0x29ba030(driver, 0xb2488c0, 0, dt)
   virtual void LiftFeet(const Vec3& lift) = 0;        // HeroMoverManager_LiftFeet([cache+0xf0], &lift, 0, 2, 1, 0)
   virtual void Vf140() = 0;                           // 0x13055c0
   virtual void Vf148() = 0;                           // 0x13057d0
-  virtual void Input(RunSpeeds* in, float dt) = 0;    // vf20 0x1302df0
   virtual bool IsMaryJane() = 0;                      // [cache+0x78] +0x98 == 0x1069310(it, crc32 "MaryJane")
   virtual void Vf110(float dt) = 0;                   // 0x1304ca0
   virtual bool GotoActive() = 0;                      // 0x10981d0([cache+0x2c8]): +0x2d4 != 0

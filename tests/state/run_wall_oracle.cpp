@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 #include "msm2/mover.h"
@@ -33,8 +34,8 @@ struct Rng {
 };
 
 float val(Rng& r, float a, float b) {
-  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.1f, 0.15f, 0.6f, 2.0f, 1e30f, INFINITY, NAN};
-  return r.chance(3) ? k[r.next() % 12] : r.uni(a, b);
+  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.1f, 0.15f, 0.6f, 2.0f, 1e30f, INFINITY, -INFINITY, NAN, -NAN};
+  return r.chance(3) ? k[r.next() % std::size(k)] : r.uni(a, b);
 }
 
 Vec3 unit(Rng& r) {

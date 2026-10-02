@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 #include "msm2/state_run.h"
@@ -33,8 +34,8 @@ struct Rng {
 };
 
 float val(Rng& r, float a, float b) {
-  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.001f, 0.01f, 0.3f, 0.7f, 1e30f, INFINITY, NAN};
-  return r.chance(5) ? k[r.next() % 12] : r.uni(a, b);
+  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.001f, 0.01f, 0.3f, 0.7f, 1e30f, INFINITY, -INFINITY, NAN, -NAN};
+  return r.chance(5) ? k[r.next() % std::size(k)] : r.uni(a, b);
 }
 
 Vec3 unit(Rng& r) {
@@ -132,6 +133,7 @@ struct Env : RunStickEnv {
   explicit Env(RunDriver& drv) : d(drv) {}
   Vec3 MoverVelocity() override { return c.log.add(eVel), c.vel; }
   float TimeInState() override { return c.log.add(eTis), c.tis; }
+  Mat4 ActorXform() override { std::abort(); }
   bool HasRawStickComponent() override { return c.log.add(eComp), c.rawComp; }
   Vec3 StickDir(float t) override { return c.log.add(eStick, t), c.stick[c.stickCalls++ & 1]; }
   float StickMagnitude() override { return c.log.add(eMag), c.mag; }

@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 #include "msm2/state_run.h"
@@ -41,8 +42,8 @@ struct Rng {
 };
 
 float val(Rng& r, float a, float b) {
-  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.001f, 0.01f, 0.2f, 1e30f, INFINITY, NAN};
-  return r.chance(4) ? k[r.next() % 11] : r.uni(a, b);
+  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.001f, 0.01f, 0.2f, 1e30f, INFINITY, -INFINITY, NAN, -NAN};
+  return r.chance(4) ? k[r.next() % std::size(k)] : r.uni(a, b);
 }
 
 Vec3 vec(Rng& r, float l) {
@@ -60,7 +61,7 @@ Vec3 unit(Rng& r) {
 enum Ev : uint8_t {
   eTick = 1, eLift, e140, e148, eInput, eTis, eMj, eTip, eAge, e110, eGoto, eGate, eEntity, eAngles, e198,
   eBump, eWallComp, eWallOk, eWallPoint, eWallEnded, eVf24, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel,
-  eComp, eStick, eMag, eHalf, eMod, eMode, e150, eBtn, eTracker
+  eComp, eStick, eMag, eHalf, eMod, eMode, e150, eBtn, eTracker, eTblOverride, eTblMgr, eFull, eCut
 };
 
 struct Log {
@@ -82,7 +83,9 @@ struct Ctx {
   uint8_t* drv = nullptr;
   Log log;
   Mat4 m{};
-  RunSpeeds speeds{};
+  alignas(16) RunSpeedTable tbl[3]{};
+  bool tblOverride = false, tblMgr = false, full = false;
+  float cut = 0;
   float tis = 0, tip = 0, age = 0, gtime = 0, lo = 0, hi = 0, stickMin = 0;
   uint32_t mjId = 0;
   bool gotoActive = false, gate = false, entity = false, push = false, want = false, camOk = false, reqOk = false;
@@ -134,10 +137,11 @@ MSABI void vt148(uint8_t* d) {
   c.log.add(e148);
   std::memcpy(d + 0x190, &c.f190, 4);
 }
-MSABI void vtInput(void*, RunSpeeds* in, float dt) {
-  c.log.add(eInput, dt);
-  *in = c.speeds;
-}
+MSABI const void* s_inputTbl(const void*) { return c.log.add(eInput), &c.tbl[2]; }
+MSABI const void* s_tblOverride(const void*) { return c.log.add(eTblOverride), c.tblOverride ? &c.tbl[0] : nullptr; }
+MSABI const void* s_tblMgr(const void*) { return c.log.add(eTblMgr), c.tblMgr ? &c.tbl[1] : nullptr; }
+MSABI bool s_full(const void*) { return c.log.add(eFull), c.full; }
+MSABI float s_cut(const void*) { return c.log.add(eCut), c.cut; }
 MSABI float s_tis(const void*) { return c.log.add(eTis), c.tis; }
 MSABI uint32_t s_mj(const void*, uint32_t) { return c.log.add(eMj), c.mjId; }
 MSABI float s_tip(const void*, uint32_t idx) {
@@ -313,7 +317,17 @@ struct Env : RunFrameEnv {
   void LiftFeet(const Vec3& lift) override { log.add(eLift, lift); }
   void Vf140() override { log.add(e140); }
   void Vf148() override { log.add(e148), d.f190 = c.f190; }
-  void Input(RunSpeeds* in, float dt) override { log.add(eInput, dt), *in = c.speeds; }
+  const RunSpeedTable& SpeedTable() override {
+    log.add(eInput), log.add(eTblOverride), log.add(eTblMgr);
+    return c.tblOverride ? c.tbl[0] : c.tblMgr ? c.tbl[1] : c.tbl[2];
+  }
+  bool WalkStickFull() override { return log.add(eFull), c.full; }
+  float TrackerSprintBonus() override {
+    float f;
+    std::memcpy(&f, g_tracker + 0x32c, 4);
+    return f;
+  }
+  float RunSpeedCut() override { return log.add(eCut), c.cut; }
   bool IsMaryJane() override {
     log.add(eMj);
     return c.mjId == 0x77;
@@ -444,6 +458,11 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x28d2480, (const void*)&s_handle);
   o.exe.patch_jump(0x28b6720, (const void*)&s_lookup);
   o.exe.patch_jump(0x107ddd0, (const void*)&s_root);
+  o.exe.patch_jump(0x107ca30, (const void*)&s_inputTbl);
+  o.exe.patch_jump(0x1452450, (const void*)&s_tblOverride);
+  o.exe.patch_jump(0x10bac20, (const void*)&s_tblMgr);
+  o.exe.patch_jump(0x10badb0, (const void*)&s_full);
+  o.exe.patch_jump(0x10a7a00, (const void*)&s_cut);
   o.exe.patch_jump(0x107c810, (const void*)&s_speedCfg<0>);
   o.exe.patch_jump(0x107cfb0, (const void*)&s_speedCfg<1>);
   o.exe.patch_jump(0x107ccb0, (const void*)&s_speedCfg<2>);
@@ -460,7 +479,8 @@ int main(int argc, char** argv) {
 
   static void* drvVt[0x60];
   for (auto& p : drvVt) p = (void*)&std::abort;
-  drvVt[0xa0 / 8] = (void*)&vtInput;
+  drvVt[0x98 / 8] = (void*)(o.exe.base + 0x1302e50);
+  drvVt[0xa0 / 8] = (void*)(o.exe.base + 0x1302df0);
   drvVt[0xa8 / 8] = (void*)&s_noop;
   drvVt[0xb0 / 8] = (void*)(o.exe.base + 0x13030c0);
   drvVt[0xb8 / 8] = (void*)(o.exe.base + 0x1303ab0);
@@ -555,6 +575,7 @@ int main(int argc, char** argv) {
     put(cache, 0x50, graph);
     put(cache, 0x78, misc);
     put(cache, 0x80, misc);
+    put(cache, 0x98, misc);
     put(cache, 0xa8, forcedObj);
     put(cache, 0xf0, misc);
     put(cache, 0xf8, moverE);
@@ -577,7 +598,18 @@ int main(int argc, char** argv) {
     // case data
     for (int j = 0; j < 4; ++j) c.m.r[j] = {val(r, -1, 1), val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
     c.m.r[2] = r.chance(50) ? Vec4{0, 0, 1, 0} : c.m.r[2];
-    c.speeds = {val(r, 0, 2), val(r, 1, 3), val(r, 2, 4), val(r, 3, 6), val(r, 5, 7), val(r, 6, 9), val(r, 0, 1)};
+    for (auto& t : c.tbl) {
+      t.walkStick = r.chance(80) ? 0.5f : val(r, 0, 1);
+      t.walkMin = val(r, 0, 2), t.walkMax = val(r, 1, 3), t.runMin = val(r, 2, 4);
+      t.runMax[0] = val(r, 3, 6), t.runMax[1] = val(r, 3, 6);
+      t.sprintMin[0] = val(r, 5, 7), t.sprintMin[1] = val(r, 5, 7);
+      t.sprintMax[0] = val(r, 6, 9), t.sprintMax[1] = val(r, 6, 9);
+    }
+    c.tblOverride = r.chance(10), c.tblMgr = r.chance(10), c.full = r.chance(10);
+    c.cut = r.chance(70) ? 0.0f : val(r, 0, 2);
+    const float sprintBonus = r.chance(70) ? 0.0f : val(r, 0, 1);
+    std::memcpy(g_tracker + 0x32c, &sprintBonus, 4);
+    d.straightBlend = val(r, 0, 1), d.straightRate = r.uni(0.25f, 0.38f);
     c.tis = val(r, -0.2f, 2), c.tip = val(r, -0.2f, 2), c.age = val(r, -0.1f, 0.5f), c.gtime = val(r, -0.5f, 1.5f);
     c.stickMin = r.chance(90) ? 0.02f : val(r, 0, 0.5f);
     c.mjId = r.chance(20) ? 0x77 : 0x78;
@@ -620,7 +652,6 @@ int main(int argc, char** argv) {
     if (r.chance(5)) c.tip = d.f204;
     if (r.chance(30)) c.stick2[0].y = c.stick2[1].y = 0.0f;
     if (r.chance(10)) c.m.r[0] = {0, 1, 0, 0};
-    c.speeds.walkStick = r.chance(80) ? 0.5f : c.speeds.walkStick;
     const float walkBand = r.chance(80) ? 0.05f : val(r, 0, 0.2f);
     const double frameDt = r.chance(80) ? 1.0 / 60 : double(val(r, -0.01f, 0.1f));
     if (r.chance(20)) {
@@ -633,7 +664,9 @@ int main(int argc, char** argv) {
     if (r.chance(10) && g_entObj[0]) {
       alignas(16) RunDriver t = d;
       Env te(t);
-      RunStick(t, dt, c.speeds, {hasXf ? xf : nullptr, c.stickMin, walkBand, frameDt}, te);
+      RunSpeeds sp;
+      RunInput(t, sp, dt, me, te);
+      RunStick(t, dt, sp, {hasXf ? xf : nullptr, c.stickMin, walkBand, frameDt}, te);
       c.hi = AngleBetweenUnnorm(t.dir, ActorForward(g_entXf));
     }
     std::memset(c.msg, 0, sizeof c.msg);

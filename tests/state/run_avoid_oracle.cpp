@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include "msm2/state_run.h"
 #include "oracle.h"
@@ -36,8 +37,8 @@ struct Rng {
 };
 
 float val(Rng& r, float a, float b) {
-  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.1f, 0.25f, 0.5f, 2.0f, 1e30f, INFINITY, NAN};
-  return r.chance(3) ? k[r.next() % 12] : r.uni(a, b);
+  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.1f, 0.25f, 0.5f, 2.0f, 1e30f, INFINITY, -INFINITY, NAN, -NAN};
+  return r.chance(3) ? k[r.next() % std::size(k)] : r.uni(a, b);
 }
 
 alignas(16) uint8_t g_teb[0x2000];
