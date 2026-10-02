@@ -100,6 +100,9 @@ profiler calls are no-ops, and a .rdata constant whose first qword is a function
 objects) is the game's address (`lift.py --vtables-global`). `tse_nm_replay <capture>` runs the held call the
 capture's name starts with (nm_activate, nm_prestep, nm_step, nm_post) against the original;
 `engine/tools/gta_nm_session.py` captures them in one drop. The calls out of Euphoria into RAGE (shape tests, the
-level, the articulated body) are inside the tree until the simulator tree exports them (56 functions, `--extern`).
-Wine's ucrt math leaves stack bytes the step reads (sinf saves x at entry rsp - 0x34 for |x| > 7.07); the
-translation's CRT copies run on the host stack and do not.
+level, the articulated body) are the simulator tree's (`engine/src/physics/simulator`): the 88 functions of
+`rage_externs.txt` are imported (`--extern`), so each function has one copy; both trees build into `tse_simulator`.
+Wine's ucrt and ntdll code and the locks the translation replaces leave stack bytes the original reads into w lanes
+(the fourth float of vectors built from three); the translation's CRT copies run on the host stack and do not. Those
+words are listed per capture in `nm_replay.cpp` (`held::Call.residue`), and `tse_nm_replay --poison` checks that
+changing them changes only other w lanes.
