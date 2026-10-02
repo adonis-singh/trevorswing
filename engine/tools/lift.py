@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mechanical translation of one GTA5_Enhanced function (x86-64, SSE subset) into C++ with SSE intrinsics.
+"""Mechanical translation of one GTA5_Enhanced function (x86-64, SSE and 128-bit AVX subset) into C++ with SSE intrinsics.
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_OR_JMP_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
@@ -55,6 +55,7 @@ import re
 import shlex
 import struct
 import sys
+import types
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "gta-re"))
 import capstone  # noqa: E402
@@ -84,6 +85,19 @@ HIGH8 = {"ah": 0, "ch": 1, "dh": 2, "bh": 3}
 MASK = {8: "0xffull", 16: "0xffffull", 32: "0xffffffffull", 64: "~0ull"}
 UTYPE = {8: "uint8_t", 16: "uint16_t", 32: "uint32_t", 64: "uint64_t"}
 STYPE = {8: "int8_t", 16: "int16_t", 32: "int32_t", 64: "int64_t"}
+
+
+class VexInsn:
+    """An AVX instruction presented to Lifter.one as its SSE twin (same address, size and operands)."""
+
+    def __init__(self, mnemonic, operands, i):
+        self.mnemonic, self.operands, self.address, self.size, self.op_str = mnemonic, operands, i.address, i.size, i.op_str
+
+    def group(self, g):
+        return False
+
+
+VEX_DEST = types.SimpleNamespace(type=x86.X86_OP_REG, reg=-1, size=16)  # Lifter.vex's copy of the vvvv source
 
 
 # Wine builtin ucrtbase math (the reference runs under GE-Proton), as statements over the register file.
@@ -513,6 +527,8 @@ class Lifter:
         return f"wr<{UTYPE[op.size * 8]}>({self.addr(i, op)}, static_cast<{UTYPE[op.size * 8]}>({val}));"
 
     def xreg(self, op):
+        if op is VEX_DEST:
+            return "vt"
         n = self.reg(op.reg)
         if not n.startswith("xmm"):
             raise SystemExit(f"expected xmm, got {n}")
@@ -595,6 +611,9 @@ class Lifter:
             return
         if m in ("int3", "ud2"):
             E("std::abort();")
+            return
+        if m.startswith("v"):
+            self.vex(i)
             return
         if m in ("movaps", "movups", "movdqa", "movdqu", "movapd", "movupd"):
             d, s = ops
@@ -1269,6 +1288,48 @@ class Lifter:
             return
         raise SystemExit(f"unsupported instruction at 0x{rva:x}: {m} {i.op_str}")
 
+    def vex(self, i):
+        """AVX encodings. A 128-bit form with a second source register (vvvv) is its SSE twin on a copy of that
+        source; the upper ymm halves exist only for whole-ymm moves, in the function-local xh[16] (Win64 does not
+        keep them across calls), so any other ymm operation does not translate."""
+        m, ops = i.mnemonic[1:], i.operands
+        E = self.emit
+        if m == "zeroupper":
+            return
+        if any(o.type == x86.X86_OP_REG and self.reg(o.reg).startswith("ymm") for o in ops):
+            if m not in ("movups", "movaps", "movdqu", "movdqa"):
+                raise SystemExit(f"ymm {i.mnemonic} at 0x{i.address - BASE:x}")
+            d, s = ops
+            if d.type == x86.X86_OP_REG and s.type == x86.X86_OP_REG:
+                n, k = int(self.reg(d.reg)[3:]), int(self.reg(s.reg)[3:])
+                E(f"x[{n}] = x[{k}]; xh[{n}] = xh[{k}];")
+            elif d.type == x86.X86_OP_REG:
+                n, a = int(self.reg(d.reg)[3:]), self.addr(i, s)
+                E(f"x[{n}] = ld128({a}); xh[{n}] = ld128({a} + 16);")
+            else:
+                n, a = int(self.reg(s.reg)[3:]), self.addr(i, d)
+                E(f"st128({a}, x[{n}]); st128({a} + 16, xh[{n}]);")
+            return
+        if m == "permilps":
+            d, s, k = ops
+            if k.type != x86.X86_OP_IMM:
+                raise SystemExit(f"vpermilps by register at 0x{i.address - BASE:x}")
+            E(f"{{ simd::f32x4 vt = {self.xsrc128(i, s)}; {self.xreg(d)} = simd::shuffle_ps<{k.imm}>(vt, vt); }}")
+            return
+        if m == "blendvps":
+            d, a, b, k = ops
+            E(f"{self.xreg(d)} = simd::blendv_ps({self.xreg(a)}, {self.xsrc128(i, b)}, {self.xreg(k)});")
+            return
+        legacy = VexInsn(m, ops, i)
+        if len(ops) == 2 or m in ("pshufd", "pshuflw", "pshufhw"):
+            self.one(legacy)
+            return
+        d, a = ops[0], ops[1]
+        E(f"{{ simd::f32x4 vt = {self.xreg(a)};")
+        legacy.operands = (VEX_DEST,) + tuple(ops[2:])
+        self.one(legacy)
+        E(f"{self.xreg(d)} = vt; }}")
+
     def icall(self, slot, rva):
         """Call through an import slot: its --icall statement, or the engine's copy of the Wine ucrtbase function."""
         if slot in self.icalls:
@@ -1394,6 +1455,8 @@ def main():
         print("    simd::f32x4* x = c.x;")
         print("    uint64_t* g = c.g;")
         print("    bool zf = false, sf = false, cf = false, of = false, pf = false;")
+        if any("xh[" in line for line in body):
+            print("    simd::f32x4 xh[16] = {};")
         for line in body:
             print(line)
         print("Lret:")
