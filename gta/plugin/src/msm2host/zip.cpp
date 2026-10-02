@@ -246,6 +246,8 @@ struct HostZip::Impl final : z::FanWorld,
     HostStickLock stickLock;
     bool exitTweak = false;  // vf21 reached its SwingCam Z override (ZipCamera::exit does it with the mode clear)
     uint32_t* rng;  // the host's engine RNG state (.data 0xc149df8)
+    std::string hands;  // HostZip::hands
+    size_t zips = 0;    // zip entries since hands()
     msm2::tracker::Tracker* trk;
     msm2::tracker::TrackerHost* trackerHost;
     const msm2::tracker::MomentumConfig* momentum;
@@ -279,6 +281,8 @@ struct HostZip::Impl final : z::FanWorld,
         std::memcpy(&d, tun->drv, sizeof d);
         std::memcpy(&p, tun->proc, sizeof p);
         stickLock = {};
+        hands.clear();
+        zips = 0;
     }
 
     // ---- FanWorld (0x114c900)
@@ -317,7 +321,14 @@ struct HostZip::Impl final : z::FanWorld,
     msm2::abilities::EntityTransform AttachEntity(uint32_t) override {
         throw std::runtime_error("attach entity transform on the host");
     }
-    uint32_t Random() override { return z::Rand(rng); }
+    // Only the two-sided hand pick draws here ((r >> 15) & 1 keeps the left hand).
+    uint32_t Random() override {
+        if (hands.empty()) return z::Rand(rng);
+        if (zips >= hands.size()) throw std::runtime_error("zip " + std::to_string(zips) + ": no recorded hand");
+        if (hands[zips] == 'L') return 1u << 15;
+        if (hands[zips] == 'R') return 0;
+        throw std::runtime_error("zip " + std::to_string(zips) + ": hand pick where MSM2 zipped with '" + hands[zips] + "'");
+    }
 
     // ---- EffectsWorld (0x1394c10) over the ZipCameraHost.
     void CameraForcedMode() override { cam->entry(); }
@@ -484,6 +495,8 @@ HostZip::~HostZip() = default;
 
 void HostZip::reset() { m_->reset(); }
 
+void HostZip::hands(const std::string& h) { m_->hands = h; }
+
 HostStickLock& HostZip::stickLock() { return m_->stickLock; }
 
 void HostZip::frameStart(float dt) { z::ManagerUpdate(m_->mgr, 1, 1.0f, dt); }
@@ -618,6 +631,7 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     z::EntryEffects(m.d, m);
     z::ProcInit(m.p, false);
     putEnter(data, f);
+    ++m.zips;
     z::ProcEnter(m.p, data, f.hero, Vec3{0, 1, 0}, f.moverVel);
     z::RequestAnim(m.p, data, m.anim->heroGraph());
     z::SetDuration(m.p, m.tun->sling);
@@ -645,6 +659,7 @@ void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
     z::EntryEffects(d, *this);
     z::ProcInit(p, true);
     putEnter(data, *f);
+    ++zips;
     z::ProcEnter(p, data, f->hero, Vec3{0, 1, 0}, f->moverVel);
     z::RequestAnim(p, data, anim->heroGraph());
     z::SetDurationAutoLaunchSling(p);

@@ -249,6 +249,9 @@ public:
     // snapshot images; MSM2 constructs both on every zip entry, so only the fields neither the constructors nor
     // OnEnter write keep image values (old memory in MSM2, never read).
     void reset();
+    // The side-by-side's recorded hands (Seed::zipHands): the two-sided pick of the n-th zip entry since reset()
+    // keeps hand hands[n] ('L' left, 'R' right) instead of drawing from the RNG; empty: the draw.
+    void hands(const std::string& h);
     // Start of every frame: HeroWebZipManager update 0x1161e50 (time scale 1).
     void frameStart(float dt);
     // Every hero state change the host makes (also the stick lock's).

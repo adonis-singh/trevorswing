@@ -444,6 +444,7 @@ public:
         dropoff_.reset(xf_);
         air_.reset();
         zip_.reset();
+        zip_.hands(s.zipHands);
         afterZip_ = false;
         wings_.reset();
         glideStart_ = false;

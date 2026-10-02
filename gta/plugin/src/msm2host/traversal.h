@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "msm2/math.h"
@@ -38,6 +39,7 @@ struct Seed {
     float airTime;  // seconds GTA's ped has been falling before the mode switch (0 when it was on the ground)
     const uint8_t* jump = nullptr;  // a HeroStateJump request (FallData, 0xb0 bytes, MSM2 space) to start, or none
     bool perch = false;  // start in HeroStateBeamIdle on the LS point perch closest to pos (the perched openings)
+    std::string zipHands;  // MSM2's hand per zip of a side-by-side script (HostZip::hands), or empty
 };
 
 // Per-frame observation of the ped after GTA's own collision resolved last frame's motion.

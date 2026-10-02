@@ -18,7 +18,9 @@ HeroStateJump at the MSM2 hero's takeoff row with his recorded request, plugin `
 ruling 10-01 21:37, for the perch jump the host does not have), or `start_perch` (true: the host starts in
 HeroStateBeamIdle on the GTA point perch at the spot from script frame 0, plugin `swing_enter_perch 0`; the spot is a
 perch from sbs_spot.py, and GTA's camera starts at MSM2's row-0 yaw and pitch: there is no turn calibration and no
-lead pass, the host plays the whole script).
+lead pass, the host plays the whole script). Every run also gives the host MSM2's hand per web zip (plugin
+`zip_hands`, from the recording's zip_p_enter): where both hands can attach, MSM2 drops one by a random draw from the
+game's RNG, which the host's RNG does not reproduce.
 
 run: Trevor stands on the spot facing its heading (GTA turns a moving ped towards the stick direction gradually, so
 he must already face it). The MSM2 hero path up to the first RT row must be clear of GTA's collision there (rays at
@@ -210,6 +212,7 @@ def run(cfg_path: Path) -> None:
     cam_off = msm2_cam_off(cfg, first)
     name = cfg_path.stem
     seed = takeoff_seed(cfg) if cfg.get("seed_takeoff") else None
+    hands = zip_hands(cfg)
     perch = cfg.get("start_perch")
     dts = msm2_dts(cfg)
     turn_pad = sdir / f"turn_{name}.pad"
@@ -335,6 +338,8 @@ def run(cfg_path: Path) -> None:
         if seed:
             send(f"swing_enter_jump {seed[0]} {seed[1]}")
         send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
+    if hands:
+        send(f"zip_hands {hands}")
     pos = gtactl.out_size()
     crash = None
     try:
@@ -437,30 +442,36 @@ FALL_DATA_DIR = 0x34  # horizontal direction, MSM2 world
 FALL_DATA_UNTURNED = (0x40, 0x4c)  # f40, f4c: zero in every recorded takeoff; their frame is not known
 
 
-def msm2_rec(sdir: Path) -> tuple[Path, Path, Path]:
-    """The recording's camera distance (_cam.csv), takeoff request (_takeoff.txt) and frame time per script frame
-    (_dt.csv), cached next to its export; one recording load through tools/heavy.sh writes all three."""
+def msm2_rec(sdir: Path) -> tuple[Path, Path, Path, Path]:
+    """The recording's camera distance (_cam.csv), takeoff request (_takeoff.txt), frame time per script frame
+    (_dt.csv) and zip hands (_hands.txt), cached next to its export; one recording load through tools/heavy.sh
+    writes all four."""
     export, _ = msm2_export(sdir)
-    out = [export.with_name(export.name.replace("_game.csv", s)) for s in ("_cam.csv", "_takeoff.txt", "_dt.csv")]
+    out = [export.with_name(export.name.replace("_game.csv", s))
+           for s in ("_cam.csv", "_takeoff.txt", "_dt.csv", "_hands.txt")]
     if not all(p.exists() for p in out):
         subprocess.run([HEAVY, sys.executable, __file__, "msm2rec", str(sdir), *map(str, out)], check=True)
     return tuple(out)
 
 
-def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path) -> None:
+def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path) -> None:
     """camf, per recording frame: distance from MSM2's camera eye (mover_frame_b post 'cam' row 3 on the hero's
     FollowCameraMover) to the pitch_pivot joint the camera follows (fc_pivot_m pre 'm' row 3), camera.spec, and the
     camera's yaw (degrees, atan2 in (x, z) of the same matrix's row 2, its forward) and pitch (degrees up).
     takeoff: script frame and hex of the first HeroStateJumpLocal_OnEnter request (pre 'data', the FallData the
     Jump enters with, state-machine.spec) at or after script frame 0.
-    dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds)."""
+    dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds).
+    handsf: per web zip entry from script frame 0 (zip_p_enter pre 'td', zip.spec), the hand it attached with: L
+    (td +0x83 bit 0x1000), R (0x2000), - (neither or both); the plugin's zip_hands."""
     sys.path.insert(0, str(ROOT / "harness"))
     import recording
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
-    rec = recording.load(sdir, {"mover_frame_b", "fc_pivot_m", "HeroStateJumpLocal_OnEnter"})
+    rec = recording.load(sdir, {"mover_frame_b", "fc_pivot_m", "HeroStateJumpLocal_OnEnter", "zip_p_enter"})
+    if "zip_p_enter" not in {h.name for h in rec.hooks.values()}:
+        raise RuntimeError(f"{sdir}: no zip_p_enter hook (zip.spec)")
     label = {d.id: (d.phase, d.label) for h in rec.hooks.values() for d in h.dumps}
     m4 = lambda b: np.frombuffer(b[:64], np.float32).reshape(4, 4).astype(float)
-    follow, eye, piv, jump = set(), {}, {}, None
+    follow, eye, piv, jump, hands = set(), {}, {}, None, ""
     for c in rec.calls:
         dumps = {label[d.id]: d for d in c.dumps}
         hook = rec.hooks[c.hook].name
@@ -469,6 +480,10 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path) -> None:
         elif hook == "HeroStateJumpLocal_OnEnter":
             if jump is None and c.phase == 0 and c.frame >= s0:
                 jump = (c.frame - s0, dumps[(0, "data")].data)
+        elif hook == "zip_p_enter":
+            if c.phase == 0 and c.frame >= s0:
+                hand = struct.unpack_from("<I", dumps[(0, "td")].data, 0x83)[0] & 0x3000
+                hands += {0x1000: "L", 0x2000: "R"}.get(hand, "-")
         elif c.phase == 0:
             if struct.unpack_from("<Q", dumps[(0, "mv")].data)[0] - rec.image_base == FOLLOW_MOVER_VT:
                 follow.add(c.seq)
@@ -483,6 +498,7 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path) -> None:
     if jump is None:
         raise RuntimeError(f"{sdir}: no HeroStateJumpLocal_OnEnter after script frame 0")
     takeoff.write_text(f"{jump[0]}\n{jump[1].hex()}\n")
+    handsf.write_text(hands + "\n")
     with open(dtf, "w") as f:
         f.write("script_frame,dt\n")
         for fr in rec.frames:
@@ -513,6 +529,11 @@ def msm2_cam_pitch(cfg: dict, s: int) -> float:
     sdir = ROOT / cfg["msm2"]
     s0 = msm2_export(sdir)[1]
     return next(float(r["pitch"]) for r in csv.DictReader(open(msm2_rec(sdir)[0])) if int(r["frame"]) == s0 + s)
+
+
+def zip_hands(cfg: dict) -> str:
+    """MSM2's hand per web zip of the script (msm2rec handsf), which the host's zip hand pick keeps."""
+    return msm2_rec(ROOT / cfg["msm2"])[3].read_text().strip()
 
 
 def takeoff_seed(cfg: dict) -> tuple[int, str]:
@@ -548,10 +569,12 @@ def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
 
 def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, camera: tuple, extra: list[str]) -> None:
     """tse_game (`cmd`) on `pad` from start (x, y, z, heading) with the plugin's volumes, tuning and anim graph, the
-    config's clock, weather and start (takeoff seed or perch), and GTA's camera rotation (rx, rz) at the hand-over."""
+    config's clock, weather, start (takeoff seed or perch) and MSM2's zip hands, and GTA's camera rotation (rx, rz) at the hand-over."""
     cond = f"{cfg['clock'][0]:02d}{cfg['clock'][1]:02d}_{cfg['weather']}"
     seed = ["--enter-jump", *map(str, takeoff_seed(cfg))] if cfg.get("seed_takeoff") else \
         ["--enter-perch", "0"] if cfg.get("start_perch") else []
+    hands = zip_hands(cfg)
+    seed += ["--zip-hands", hands] if hands else []
     subprocess.run([*cmd, "data/engine/cache", "data/engine/ipl_active.txt", "data/gta/volumes/gta_swing_volumes_v1.tsvol",
                     str(pad), str(out), *map(str, start), "--gta", str(Path.home() / "Games/GTAV"),
                     "--tuning", "data/gta/tuning/high_swings.tst", "--anim-graph", "data/anim/graph", "--cond", cond, *seed,
@@ -795,19 +818,20 @@ def main() -> None:
     p = sub.add_parser("probe", help="GTA collision on the hero path for sbs_spot.py's spots (a session script)")
     p.add_argument("config")
     p.add_argument("spots", type=Path)
-    c = sub.add_parser("msm2rec", help="MSM2 camera distance, takeoff request and frame times (msm2_rec runs it via "
-                                       "tools/heavy.sh)")
+    c = sub.add_parser("msm2rec", help="MSM2 camera distance, takeoff request, frame times and zip hands (msm2_rec "
+                                       "runs it via tools/heavy.sh)")
     c.add_argument("session")
     c.add_argument("cam", type=Path)
     c.add_argument("takeoff", type=Path)
     c.add_argument("dt", type=Path)
+    c.add_argument("hands", type=Path)
     a = ap.parse_args()
     if a.cmd == "run":
         run(Path(a.config).resolve())
     elif a.cmd == "probe":
         probe(Path(a.config).resolve(), a.spots.resolve())
     elif a.cmd == "msm2rec":
-        msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt)
+        msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt, a.hands)
     elif a.cmd == "engine":
         engine(a.tse_game, Path(a.session).resolve(), a.config, a.s_to)
     else:

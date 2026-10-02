@@ -89,6 +89,7 @@ Seed Host::seed(const float* velGta) const {
     s.camera = gameplayCamera();
     s.cameraFov = CAMERA::GET_GAMEPLAY_CAM_FOV();
     s.airTime = airTime_;
+    s.zipHands = zipHands;
     return s;
 }
 
