@@ -180,3 +180,22 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   mapped image, unchanged for the replays at 0x140000000): the dump's .data keeps the live pointers the game wrote
   at run time, and the stack's return addresses match the game's (the 0x13e3edfc word). The live-address stop
   above is gone with it (a live address is a mapped one now).
+
+## 10-02 04:10
+
+- Captures: gta_held_step.capture re-reads every page once a round misses none and goes on until a round on the
+  re-read pages misses none and the original returns (euphoria's 03:29 handoff; rag_switch 03:57 stopped on a null
+  part pointer at 0x1ca0bcc with no page missing: pages read in different rounds disagreed). The serial pokes come
+  before the rounds. held_step.h takes the hook's last entry record as the held call (Recording::calls drops calls
+  without a post record, and a held call has none when the hook has post dumps).
+- CWanted::Update 0x12c8eb0 lifted whole (engine/tools/ambient/lift_wanted.sh -> src/ambient/lifted/12c8eb0.inc,
+  25 functions, tse_cwanted). wanted_step (gta5 04:00, 2 stars standing, 6,962 pages, 12 rounds): translation vs
+  original 0, original vs game 0 of its 5 words. More held frames queued: wanted_step_chase (3 stars, run pad),
+  wanted_step_hidden (1 star, teleported away), wanted_step_crime (REPORT_CRIME, no stars). When those pass, the
+  hand port wanted.cpp, WantedHost, tse_wanted_oracle and tse_wanted_replay go.
+- Euphoria split stage 2: engine/tools/ambient/lift_simulator.sh replaces the command kept only on 1080ae0.inc's
+  line 2. --extern the 11 NM exports; --export the vehicle list and engine/tools/euphoria/rage_externs.txt, now the
+  88 functions both trees had (euphoria's 56 + 32 RAGE helpers both reach); --executed adds nm_*/trace.txt. Sites
+  come from icall_sites.py over the current traces only (the old list kept targets of earlier captures whose code
+  is no longer executed). 1080ae0.inc: 371 functions, 150,950 lines (210,564 with the NM copies). tse_simulator
+  builds src/euphoria/nm.cpp; timeGetTime is liftTimeGetTime (0 in the replays) on both sides.
