@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""GTA's postfx_cbuffer at its composite draw, live, at oracle cameras.
+
+The post chain (fn_2ebd10 and the postfx helpers in 0x2c0000-0x310000) sets each effect variable by copying its value
+into the effect's per-context cbuffer memory with fn_2479f10(dst rcx, src rdx, size r8), and draws each pass with the
+full-screen quad fn_304240(effect, technique edx, pass r8d). The spec hooks both; the reader replays the copies in
+call order and prints the cbuffer (field layout from the header of PS_CompositeMBHighDOFExtraFX, 09492) at every draw
+of postfx technique 1 pass 49 (09492 = 9443 + 49, docs/engine/LIGHTING_CONSTANTS.md). The cbuffer base is the
+destination of the DistortionParams copy (return 0x2f53f6) minus its offset 1104. Fields never copied in the recording
+are printed as None.
+
+  gta_postfx_peek.py --out data/scratch/engine-render/postfx/peek.json [--shots persp_street_level:1300:EXTRASUNNY,...]
+  gta_postfx_peek.py --read <recording dir under data/recordings/gta>
+"""
+import argparse
+import json
+import re
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gta_lights_peek as L  # noqa: E402
+
+COMPOSITE_PASS = 49
+ANCHOR_RET, ANCHOR_OFFSET = 0x2f53f6, 1104
+CB_SIZE = 1520
+SPEC = """# written by engine/tools/gta_postfx_peek.py: postfx variable copies and full-screen quad draws
+hook pfx_set 2479f10
+  callers 2c0000-310000
+  max_calls_per_frame 4096
+  pre regs
+  pre ret rsp 8
+  pre src rdx 0x40
+hook quad 304240
+  max_calls_per_frame 1024
+  pre regs
+  pre ret rsp 8
+"""
+
+
+def fields():
+    src = next((L.ROOT / "data/engine/shaders_glsl").glob("09492_*.glsl")).read_text()
+    line = next(x for x in src.splitlines() if x.startswith("// cbuffer postfx_cbuffer"))
+    out = [(m[1], int(m[2])) for m in re.finditer(r"(\w+)(?:\[\d+\])?@(\d+)", line.split(":", 1)[1])]
+    return [(n, o, (out[i + 1][1] if i + 1 < len(out) else CB_SIZE) - o) for i, (n, o) in enumerate(out)]
+
+
+def capture(shots, frames, out):
+    cams = L.read_cameras()
+    send, parse = L.gtactl.send, L.gtactl.parse
+    spec = out.with_suffix(".spec")
+    spec.write_text(SPEC)
+    L.ctl.send("load", str(spec))
+    for c in ("swing 0", "hud 0", "god 1", "freeze 1"):
+        send(c)
+    record = {"shots": []}
+    weather = None
+    for s in shots:
+        name, hhmm, w = s.split(":")
+        cam = cams[name]
+        if w != weather:
+            send(f"weather {w}")
+            time.sleep(20)
+            weather = w
+        e, t = cam["eye"], cam["target"]
+        parse(send(f"time {int(hhmm[:2])} {int(hhmm[2:])} 0 freeze"))
+        send(f"oracle_cam look {e[0]} {e[1]} {e[2]} {t[0]} {t[1]} {t[2]} {cam['vfov']}", 60)
+        time.sleep(4)
+        png = out.with_name(f"{out.stem}_{name}_{hhmm}_{w}.png")
+        subprocess.run([str(L.HARNESS / "gta.sh"), "shot", str(png)], check=True, env=L.ENV)
+        rec = f"postfx_{time.strftime('%m%d%H%M')}_{name}_{hhmm}_{w}"
+        L.ctl.send("rec_start", rec)
+        L.ctl.send("wait_frames", str(frames))
+        L.ctl.send("rec_stop")
+        record["shots"].append({"shot": s, "recording": rec, "screenshot": png.name})
+        print(s, rec, flush=True)
+        out.write_text(json.dumps(record, indent=1))
+    send("oracle_cam off")
+    send("freeze 0")
+
+
+def read(name):
+    sys.path.insert(0, str(L.ROOT / "harness"))
+    import recording as R
+    rec = R.load(str(L.ROOT / "data/recordings/gta" / name), {"pfx_set", "quad"})
+    labels = {h.id: (h.name, {d.id: d.label for d in h.dumps}) for h in rec.hooks.values()}
+    calls = []
+    for c in rec.calls:
+        hook, lab = labels[c.hook]
+        d = {lab[x.id]: x.data for x in c.dumps}
+        calls.append((c.frame, hook, R.regs(d["regs"]), struct.unpack("<Q", d["ret"])[0] - rec.image_base, d.get("src")))
+    base = next(r["rcx"] - ANCHOR_OFFSET for _, hook, r, ret, _ in calls if hook == "pfx_set" and ret == ANCHOR_RET)
+    cb = [None] * CB_SIZE
+    layout = fields()
+    for frame, hook, r, ret, src in calls:
+        if hook == "pfx_set":
+            off, n = r["rcx"] - base, r["r8"] & 0xffffffff
+            if 0 <= off < CB_SIZE:
+                cb[off:off + n] = src[:n]
+            continue
+        if (r["rdx"] & 0xffffffff) != 1 or (r["r8"] & 0xffffffff) != COMPOSITE_PASS:
+            continue
+        print(f"frame {frame} composite draw ret {ret:#x}")
+        for field, off, n in layout:
+            b = cb[off:off + n]
+            if None in b:
+                print(f"  {field}@{off} None" if all(x is None for x in b) else f"  {field}@{off} partial")
+                continue
+            raw = bytes(b)
+            f = struct.unpack(f"<{n // 4}f", raw)
+            u = struct.unpack(f"<{n // 4}I", raw)
+            print(f"  {field}@{off}", " ".join(f"{v:.7g}" for v in f), "| u", " ".join(f"{v:#x}" for v in u))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out")
+    ap.add_argument("--shots", default="persp_street_level:1300:EXTRASUNNY,persp_from_south:0800:EXTRASUNNY,"
+                                       "persp_street_level:2300:EXTRASUNNY")
+    ap.add_argument("--frames", type=int, default=3)
+    ap.add_argument("--read")
+    a = ap.parse_args()
+    if a.read:
+        read(a.read)
+        return
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with L.game():
+        capture(a.shots.split(","), a.frames, out)
+
+
+if __name__ == "__main__":
+    main()
