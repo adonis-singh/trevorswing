@@ -1,6 +1,8 @@
-// HeroTransitionManager free-run mount 0x1113130 and TransitionFreeRun 0x1112f90
+// HeroTransitionManager free-run mount 0x1113130, TransitionFreeRun 0x1112f90 and the free-run launch 0x1114e70
 // (docs/re/abilities/free-run.md).
 #include "msm2/state_mount.h"
+
+#include <cstring>
 
 namespace msm2::state {
 namespace {
@@ -75,7 +77,7 @@ bool Mount(const MountTarget& d, bool a, bool b, bool alt, const MountInput& in,
   if (Bit(in.f7c4, 8) && !mk) return false;
 
   const MountTarget* res = w.HunterResult();
-  const MountTarget* other = res && res->id == d.id ? w.HunterNext() : w.HunterTarget();
+  const MountTarget* other = res && res->id == d.id ? w.HunterNext() : w.HunterTarget(false);
   const bool hasOther = other && other->id != d.id;
 
   Vec3 dir{float(dx), float(dirY), float(dz)};
@@ -145,6 +147,87 @@ bool TransitionFreeRun(bool a, const Vec3* dir, float maxAngle, bool b, bool ape
     if (AngleBetween(*dir, {float(to.x), 0.0f, float(to.z)}) > maxAngle) return false;
   }
   return Mount(*res, a, b, high, in, st, w);
+}
+
+bool FreeRunLaunch(bool forced, bool trackerForced, bool needFlagB, bool timed, const MountMarkup* ledgeMarkup,
+                   bool withFlag42, const MountInput& in, float& a98, MountWorld& w) {
+  if (Bit(in.f7c0, 18) || Bit(in.f7c4, 4) || in.f1c0 || !in.hunter) return false;
+  const MountTarget* t = w.HunterTarget(withFlag42);
+  if (!t) return false;
+  Vec3 dir = Norm({float(sf(t->point.x) - in.pos.x), 0.0f, float(sf(t->point.z) - in.pos.z)});
+  Vec3 offset;
+  std::memcpy(&offset, t->f1c, sizeof offset);
+
+  // The point launch clip by which joint is further along TM +0x700.
+  const Mat4 actor = w.ActorMatrix();
+  const Vec4 j6c = Mul(w.JointMatrix(0x6c8e2082), actor).r[3];
+  const Vec4 j96 = Mul(w.JointMatrix(0x96811de1), actor).r[3];
+  auto along = [&](const Vec4& p) {
+    return ((sf(p.x) - in.pos.x) * in.f700.x + (sf(p.y) - in.pos.y) * in.f700.y) + (sf(p.z) - in.pos.z) * in.f700.z;
+  };
+  bool second = along(j96) > along(j6c);
+  if (in.f7ff & 1) second = !(sf(0.0f) >= sf(in.f7e8));
+  uint32_t anim = second ? 0xdb318ed2 : 0xf57f8c6e;
+  bool scaleRate = true;
+
+  const MountMarkup* mk = w.TrackerMarkup();
+  if (mk && mk->facing) {
+    const sf nx = t->flag ? -sf(t->normal.x) : sf(t->normal.x), ny = t->flag ? -sf(t->normal.y) : sf(t->normal.y);
+    const sf nz = t->flag ? -sf(t->normal.z) : sf(t->normal.z);
+    if ((ny * dir.y + nx * dir.x) + nz * dir.z > sf(0.0f)) mk = nullptr;
+  }
+  bool animSet = false;
+  uint32_t lead = 0, exit = 0, turn = 0;
+  if (mk) {
+    if (!w.MarkupHas(*mk, t->entity)) return false;
+    if (const uint32_t a = w.MarkupAnim(*mk, t->entity)) {
+      anim = a;
+      scaleRate = !mk->fixedRate;
+      if (t->entity == mk->entity) lead = mk->lead, exit = mk->exit, turn = mk->turn;
+      animSet = true;
+    }
+  }
+
+  bool go = trackerForced && mk;
+  if (!go) go = forced;
+  if (!go && in.g181c > in.f7d4) return false;
+  if (!t->ready && !go && !(in.f802 & 0x40)) return false;
+  bool proceed = go;
+  if (t->needPress) {
+    const bool pressed = w.Pressed();
+    if (!go && !pressed) return false;
+  }
+  if (!proceed && !animSet) {
+    const bool flagB = t->f3d[2];
+    if (!flagB && needFlagB) return false;
+    if (!withFlag42 && !(flagB && needFlagB)) {
+      const bool edge = w.DropEdge();
+      const MountTarget* launch = w.HunterLaunch();
+      if (!edge && launch) return false;
+    }
+  }
+
+  if (mk && !mk->e8) dir = {float(-sf(t->normal.x)), float(-sf(t->normal.y)), float(-sf(t->normal.z))};
+  const MountMarkup* own = w.Markup(t->entity);
+  if (!mk && ((own && own->blocks) || (ledgeMarkup && ledgeMarkup->blocks))) return false;
+  if (t->needPress && !w.KeepButton()) w.Consume();
+  const bool markup = mk || own;
+  if (Bit(in.f7c4, 8) && !markup) return false;
+
+  SprintMountRequest r{};
+  r.entity = t->entity, r.t = t->t, r.flag = t->flag;
+  r.dir = dir, r.offset = offset;
+  r.anim = anim;
+  r.cfg28 = in.cfg28;
+  r.markup = markup;
+  r.animSet = animSet;
+  r.a = timed;
+  r.markup139 = animSet && mk && mk->b139;
+  r.scaleRate = scaleRate;
+  r.lead = lead, r.exit = exit, r.turn = turn;
+  if (!w.RequestSprintMount(r)) return false;
+  if (!w.KeepButton()) a98 = fmax_sse(a98, F(0x3dcccccd));
+  return true;
 }
 
 }  // namespace msm2::state

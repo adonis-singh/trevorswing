@@ -1,11 +1,12 @@
-// Oracle test of the free-run mount 0x1113130 and TransitionFreeRun 0x1112f90 (port/state/mount.cpp) against
-// the original in Spider-Man2.exe, with Normalize, AngleBetween, the markup getters and the request data
-// constructors running for real and the engine calls (button cache, mode, entity and component lookups, ledge
-// shape, sprint tag, option 0x59, anim check, HeroFreeRunTargeting queries, variant lists, Xorshift128,
+// Oracle test of the free-run mount 0x1113130, TransitionFreeRun 0x1112f90 and the free-run launch 0x1114e70
+// (port/state/mount.cpp) against the original in Spider-Man2.exe, with Normalize, AngleBetween, Mat4_Mul, the
+// markup getters and the request data constructors running for real and the engine calls (button cache, mode,
+// entity and component lookups, ledge shape, sprint tag, option 0x59, anim check, HeroFreeRunTargeting queries,
+// variant lists, Xorshift128, joint matrices, the drop edge 0xf0c660, the markup entity walks 0xf0f250 / 0xf0f0b0,
 // RequestTransition) patched to logging stubs. The port runs on the same inputs with a MountWorld that logs the
-// same way and builds the request bytes with the same constructors. Compares the result, the TM variant counts
-// and the ordered call logs with the request bytes (those the constructors and the mount write), on random
-// states, half through 0x1112f90.
+// same way and builds the request bytes with the same constructors. Compares the result, the TM variant counts,
+// TM +0xa98 and the ordered call logs with the request bytes (those the constructors and the callers write), on
+// random states: a third each through 0x1113130, 0x1112f90 and 0x1114e70.
 // Needs the game files. Usage: state_mount_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -51,7 +52,7 @@ uint8_t flagbyte(Rng& r) { return r.chance(50) ? 0 : r.chance(80) ? 1 : uint8_t(
 
 enum Call : uint32_t {
   kMode, kPressed, kConsume, kMarkup, kShape, kSprint, kOption, kAnim, kResult, kTarget, kNext, kVariants,
-  kRandom, kRequest
+  kRandom, kRequest, kLaunch, kJoint, kEdge, kHas, kMarkupAnim
 };
 
 struct Ctx {
@@ -60,7 +61,12 @@ struct Ctx {
   alignas(16) uint8_t cfg[0x80] = {}, ent[0x100] = {}, comp[0x140] = {}, shapeRef[0x10] = {}, shape[0x80] = {};
   alignas(16) uint8_t hunter[0x10] = {}, graph[0x10] = {}, actor[0x60] = {}, sprintComp[0x10] = {};
   alignas(16) uint8_t modeObj[0x10] = {}, f1c0[0x10] = {}, dummy[0x40] = {};
-  alignas(16) MountTarget res{}, target{}, nextT{};
+  alignas(16) uint8_t tracker[0x60] = {}, ent2[0x100] = {}, comp2[0x140] = {}, ent3[0x100] = {}, comp3[0x140] = {};
+  alignas(16) uint8_t amat[0x60] = {};
+  alignas(16) MountTarget res{}, target{}, nextT{}, launchT{};
+  Mat4 joints[2] = {};
+  bool trackEntity = false, trackComp = false, ledgeComp = false, hasLaunch = false, edge = false, has = false;
+  uint32_t markupAnim = 0;
   const void* tmVt[0x70] = {};
   const void* machineVt[0x10] = {};
   const void* cls[2] = {};
@@ -138,16 +144,18 @@ MSABI void s_consume(void* b, uint32_t hash, float t, uint64_t r9, uint64_t b20)
 MSABI void* s_cfg(void*) { return c.cfg; }
 MSABI void* s_entity(const uint32_t* d) {
   call(1, kMarkup), val(1, *d);
+  if (d == reinterpret_cast<const uint32_t*>(c.tracker + 0x50)) return c.trackEntity ? c.ent2 : nullptr;
   return c.entity ? c.ent : nullptr;
 }
-MSABI void* s_findcomp(void* list, const void* cls) {
-  need(list == c.ent + 0x80 && cls == c.cls[1]);
-  return c.component ? c.comp : nullptr;
+void* component(const uint8_t* list, int off, const void* cls) {
+  need(cls == c.cls[1]);
+  if (list == c.ent + off) return c.component ? c.comp : nullptr;
+  if (list == c.ent2 + off) return c.trackComp ? c.comp2 : nullptr;
+  need(list == c.ent3 + off);
+  return c.ledgeComp ? c.comp3 : nullptr;
 }
-MSABI void* s_listcomp(void* list, const void* cls) {
-  need(list == c.ent + 0x58 && cls == c.cls[1]);
-  return c.component ? c.comp : nullptr;
-}
+MSABI void* s_findcomp(void* list, const void* cls) { return component(static_cast<uint8_t*>(list), 0x80, cls); }
+MSABI void* s_listcomp(void* list, const void* cls) { return component(static_cast<uint8_t*>(list), 0x58, cls); }
 MSABI Vec3* s_shape(void* shape, Vec3* out, float t) {
   need(shape == c.shape);
   call(1, kShape), val(1, t);
@@ -181,8 +189,34 @@ MSABI const MountTarget* s_result(void* h) {
   return query(1, kResult, c.hasRes, c.res);
 }
 MSABI const MountTarget* s_target(void* h, uint64_t a, uint64_t b) {
-  need(h == get<void*>(c.cache, 0x240) && (a & 0xff) == 0 && (b & 0xff) == 1);
+  need(h == get<void*>(c.cache, 0x240) && (a & 0xff) <= 1 && (b & 0xff) == 1);
+  val(1, uint8_t(a));
   return query(1, kTarget, c.hasTarget, c.target);
+}
+MSABI const MountTarget* s_launch(void* h) {
+  need(h == get<void*>(c.cache, 0x240));
+  return query(1, kLaunch, c.hasLaunch, c.launchT);
+}
+MSABI Mat4* s_joint(void* actor, Mat4* out, uint32_t hash) {
+  need(actor == c.amat && (hash == 0x6c8e2082 || hash == 0x96811de1));
+  call(1, kJoint), val(1, hash);
+  *out = c.joints[hash == 0x96811de1];
+  return out;
+}
+MSABI bool s_edge(void* actor, float* dist, float* h, float maxDist, float minHeight) {
+  need(actor == c.graph && dist && h && maxDist == 1.0f && minHeight == 0.5f);
+  call(1, kEdge);
+  return c.edge;
+}
+MSABI bool s_has(void* comp, uint32_t entity) {
+  need(comp == c.comp2);
+  call(1, kHas), val(1, entity);
+  return c.has;
+}
+MSABI uint32_t s_markupanim(void* comp, uint32_t entity) {
+  need(comp == c.comp2);
+  call(1, kMarkupAnim), val(1, entity);
+  return c.markupAnim;
 }
 MSABI const MountTarget* s_next(void* h, uint64_t a) {
   need(h == get<void*>(c.cache, 0x240) && (a & 0xff) == 0);
@@ -231,6 +265,8 @@ void build_sprint(const SprintMountRequest& r, uint8_t* d, uint8_t fill) {
   d[0x60] = 0, d[0x66] = 1;
   d[0x89] = r.b;
   put(d, 0x6c, r.next);
+  d[0x64] = r.scaleRate;
+  put(d, 0x78, r.lead), put(d, 0x7c, r.exit), put(d, 0x80, r.turn);
 }
 void build_vault(const VaultRequest& v, uint8_t* d, uint8_t fill) {
   uint8_t base[kVaultSize];
@@ -252,6 +288,23 @@ void port_request(int kind, const R& r, B build) {
   log_request(0, kind, a);
 }
 
+MountMarkup& markup_of(const uint8_t* comp, MountMarkup& m) {
+  m.facing = comp[0x132];
+  void* ref = get<void*>(comp, 0x10);
+  void* shape = ref ? get<void*>(static_cast<uint8_t*>(ref), 0) : nullptr;
+  m.shape = comp[0x135] && shape && static_cast<uint8_t*>(shape)[0x5f] == 4;
+  m.vault = comp[0x136];
+  m.b138 = comp[0x138], m.b139 = comp[0x139];
+  m.e8 = get<uint32_t>(comp, 0xe8);
+  m.a108 = get<uint32_t>(comp, 0x108), m.a10c = get<uint32_t>(comp, 0x10c);
+  m.a110 = get<uint32_t>(comp, 0x110), m.a114 = get<uint32_t>(comp, 0x114);
+  m.fixedRate = comp[0x12d];
+  m.blocks = comp[0x134];
+  m.entity = get<uint32_t>(comp, 0x128);
+  m.lead = get<uint32_t>(comp, 0x11c), m.exit = get<uint32_t>(comp, 0x120), m.turn = get<uint32_t>(comp, 0x124);
+  return m;
+}
+
 struct Port final : MountWorld {
   bool LowMode() override {
     if (!get<void*>(c.cache, 0x78)) return false;
@@ -268,17 +321,32 @@ struct Port final : MountWorld {
     call(0, kMarkup), val(0, entity);
     if (!c.entity || !c.component) return nullptr;
     static MountMarkup m;
-    m.facing = c.comp[0x132];
-    void* ref = get<void*>(c.comp, 0x10);
-    void* shape = ref ? get<void*>(static_cast<uint8_t*>(ref), 0) : nullptr;
-    m.shape = c.comp[0x135] && shape && static_cast<uint8_t*>(shape)[0x5f] == 4;
-    m.vault = c.comp[0x136];
-    m.b138 = c.comp[0x138], m.b139 = c.comp[0x139];
-    m.e8 = get<uint32_t>(c.comp, 0xe8);
-    m.a108 = get<uint32_t>(c.comp, 0x108), m.a10c = get<uint32_t>(c.comp, 0x10c);
-    m.a110 = get<uint32_t>(c.comp, 0x110), m.a114 = get<uint32_t>(c.comp, 0x114);
-    return &m;
+    return &markup_of(c.comp, m);
   }
+  const MountMarkup* TrackerMarkup() override {
+    call(0, kMarkup), val(0, get<uint32_t>(c.tracker, 0x50));
+    if (!c.trackEntity || !c.trackComp) return nullptr;
+    static MountMarkup m;
+    return &markup_of(c.comp2, m);
+  }
+  bool MarkupHas(const MountMarkup&, uint32_t entity) override {
+    call(0, kHas), val(0, entity);
+    return c.has;
+  }
+  uint32_t MarkupAnim(const MountMarkup&, uint32_t entity) override {
+    call(0, kMarkupAnim), val(0, entity);
+    return c.markupAnim;
+  }
+  Mat4 ActorMatrix() override { return get<Mat4>(c.amat, 0); }
+  Mat4 JointMatrix(uint32_t hash) override {
+    call(0, kJoint), val(0, hash);
+    return c.joints[hash == 0x96811de1];
+  }
+  bool DropEdge() override {
+    call(0, kEdge);
+    return c.edge;
+  }
+  const MountTarget* HunterLaunch() override { return query(0, kLaunch, c.hasLaunch, c.launchT); }
   Vec3 MarkupShape(float t) override {
     call(0, kShape), val(0, t);
     return c.shapeOut;
@@ -297,7 +365,10 @@ struct Port final : MountWorld {
     return c.anim;
   }
   const MountTarget* HunterResult() override { return query(0, kResult, c.hasRes, c.res); }
-  const MountTarget* HunterTarget() override { return query(0, kTarget, c.hasTarget, c.target); }
+  const MountTarget* HunterTarget(bool withFlag42) override {
+    val(0, uint8_t(withFlag42));
+    return query(0, kTarget, c.hasTarget, c.target);
+  }
   const MountTarget* HunterNext() override { return query(0, kNext, c.hasNext, c.nextT); }
   int Variants(uint32_t hash, uint8_t out[0x14]) override {
     const int k = hash == 0x51afbda8;
@@ -367,7 +438,9 @@ int main(int argc, char** argv) {
       {0x10a0730, (const void*)&s_result},   {0x10a0920, (const void*)&s_target},
       {0x10a1260, (const void*)&s_next},     {0x32574a0, (const void*)&s_variants},
       {0x307ec20, (const void*)&s_random},   {0x34d2ae0, (const void*)&s_handle},
-      {0x34d2d20, (const void*)&s_resolve},
+      {0x34d2d20, (const void*)&s_resolve},  {0x10a11c0, (const void*)&s_launch},
+      {0x2b15fe0, (const void*)&s_joint},    {0xf0c660, (const void*)&s_edge},
+      {0xf0f250, (const void*)&s_has},       {0xf0f0b0, (const void*)&s_markupanim},
   };
   for (const auto& s : stubs) o.exe.patch_jump(s.rva, s.fn);
   c.cls[0] = &o.exe.ref<uint8_t>(0xb24a1f0);
@@ -382,6 +455,7 @@ int main(int argc, char** argv) {
   const float g181c0 = g181c;
   auto o_mount = o.fn<MSABI bool (*)(void*, const void*, uint64_t, uint64_t, uint64_t)>(0x1113130);
   auto o_freerun = o.fn<MSABI bool (*)(void*, uint64_t, const Vec3*, float, uint64_t, uint64_t)>(0x1112f90);
+  auto o_launch = o.fn<MSABI bool (*)(void*, uint64_t, uint64_t, uint64_t, uint64_t, void*, uint64_t)>(0x1114e70);
 
   // Request masks: the bytes a request built over 0x00 and over 0xff agree on.
   {
@@ -398,7 +472,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "request bytes compared: sprint %d/%zu, vault %d/%zu\n", m0, kSprintSize, m1, kVaultSize);
   }
 
-  int n_true = 0, n_markup = 0, n_freerun = 0;
+  int n_true = 0, n_markup = 0, n_freerun = 0, n_launch = 0, n_launchTrue = 0, n_launchMarkup = 0;
   for (int i = 0; i < n; ++i) {
     std::memset(c.tm, 0, sizeof c.tm);
     p = c.tmVt, put(c.tm, 0, p);
@@ -407,6 +481,7 @@ int main(int argc, char** argv) {
     p = c.machine, put(c.tm, 0x50, p);
     p = c.buttons, put(c.tm, 0x60, p);
     p = c.cache, put(c.tm, 0x658, p);
+    p = c.amat, put(c.graph, 0, p);
     const Vec3 pos{r.uni(-50, 50), r.chance(30) ? 0.0f : r.uni(-5, 30), r.uni(-50, 50)};
     put(c.tm, 0x710, pos);
     put(c.tm, 0x7c0, r.chance(85) ? 0u : uint32_t(r.next()));
@@ -419,12 +494,29 @@ int main(int argc, char** argv) {
     const bool counted = r.chance(30);
     put(c.tm, 0xb14, counted ? int32_t(r.next() % 6) : -1);
     put(c.tm, 0xb18, counted ? int32_t(r.next() % 6) : -1);
-
+    put(c.tm, 0x700, flat_dir(r));
+    put(c.tm, 0x7e8, r.chance(30) ? 0.0f : pick(r, -1, 1));
+    c.tm[0x7ff] = uint8_t(r.next());
+    put(c.tm, 0xa98, r.chance(20) ? 0.1f : pick(r, -1, 1));
+    for (size_t b = 0; b < sizeof c.amat; ++b) c.amat[b] = uint8_t(r.next());
+    {
+      const Vec3 f = flat_dir(r);
+      const Mat4 m{{{f.z, 0, -f.x, 0}, {0, 1, 0, 0}, {f.x, 0, f.z, 0}, {pos.x, pos.y, pos.z, 1}}};
+      if (r.chance(95)) std::memcpy(c.amat, &m, sizeof m);
+      c.amat[0x5f] = 0;
+    }
+    for (Mat4& j : c.joints) {
+      for (size_t b = 0; b < sizeof j; ++b) reinterpret_cast<uint8_t*>(&j)[b] = uint8_t(r.next());
+      if (r.chance(95)) j.r[3] = {pick(r, -0.4f, 0.4f), pick(r, 0, 0.3f), pick(r, -0.4f, 0.4f), 1.0f};
+    }
+    if (r.chance(5)) c.joints[1].r[3] = c.joints[0].r[3];
     std::memset(c.cache, 0, sizeof c.cache);
     p = c.dummy, put(c.cache, 0x50, p);
     p = r.chance(50) ? (void*)c.modeObj : nullptr, put(c.cache, 0x78, p);
     p = r.chance(15) ? (void*)c.f1c0 : nullptr, put(c.cache, 0x1c0, p);
     p = r.chance(95) ? (void*)c.hunter : nullptr, put(c.cache, 0x240, p);
+    p = c.tracker, put(c.cache, 0x250, p);
+    put(c.tracker, 0x50, uint32_t(r.next()));
     p = r.chance(80) ? (void*)c.sprintComp : nullptr, put(c.actor, 0x50, p);
     put(c.cfg, 0x28, pick(r, 0, 5));
     c.mode = int(r.next() % 4);
@@ -435,13 +527,19 @@ int main(int argc, char** argv) {
     MountTarget d;
     random_target(r, d, pos, id);
     random_target(r, c.res, pos, id), random_target(r, c.target, pos, id), random_target(r, c.nextT, pos, id);
-    c.hasRes = r.chance(70), c.hasTarget = r.chance(60), c.hasNext = r.chance(60);
+    random_target(r, c.launchT, pos, id);
+    c.hasRes = r.chance(70), c.hasTarget = r.chance(60), c.hasNext = r.chance(60), c.hasLaunch = r.chance(50);
     c.entity = r.chance(30), c.component = r.chance(70);
-    put(c.ent, 0x88, uint16_t(r.chance(50) ? 0 : 1 + r.next() % 3));
-    for (size_t b = 0; b < sizeof c.comp; ++b) c.comp[b] = uint8_t(r.next());
-    for (int off : {0x132, 0x135, 0x136, 0x138, 0x139}) c.comp[off] = flagbyte(r);
-    for (int off : {0xe8, 0x108, 0x10c, 0x110, 0x114}) put(c.comp, off, r.chance(40) ? 0u : uint32_t(r.next()));
-    p = c.shapeRef, put(c.comp, 0x10, p);
+    c.trackEntity = r.chance(30), c.trackComp = r.chance(70), c.ledgeComp = r.chance(50);
+    c.edge = r.chance(50), c.has = r.chance(80), c.markupAnim = r.chance(40) ? 0u : uint32_t(r.next());
+    for (uint8_t* e : {c.ent, c.ent2, c.ent3}) put(e, 0x88, uint16_t(r.chance(50) ? 0 : 1 + r.next() % 3));
+    for (uint8_t* comp : {c.comp, c.comp2, c.comp3}) {
+      for (size_t b = 0; b < sizeof c.comp; ++b) comp[b] = uint8_t(r.next());
+      for (int off : {0x12d, 0x132, 0x134, 0x135, 0x136, 0x138, 0x139}) comp[off] = flagbyte(r);
+      for (int off : {0xe8, 0x108, 0x10c, 0x110, 0x114}) put(comp, off, r.chance(40) ? 0u : uint32_t(r.next()));
+      if (r.chance(50)) put(comp, 0x128, c.target.entity);
+      p = c.shapeRef, put(comp, 0x10, p);
+    }
     p = r.chance(85) ? (void*)c.shape : nullptr, put(c.shapeRef, 0, p);
     c.shape[0x5f] = r.chance(70) ? 4 : uint8_t(r.next() % 6);
     c.shapeOut = r.chance(5) ? Vec3{0, pick(r, -1, 1), 0} : Vec3{pick(r, -3, 3), pick(r, -3, 3), pick(r, -3, 3)};
@@ -456,7 +554,10 @@ int main(int argc, char** argv) {
     c.reqOk[0] = r.chance(70), c.reqOk[1] = r.chance(70);
 
     const bool a = r.chance(50), b = r.chance(30), alt = r.chance(30);
-    const bool viaFreeRun = r.chance(50);
+    const int via = int(r.next() % 3);
+    const bool viaFreeRun = via == 1, viaLaunch = via == 2;
+    const bool forced = r.chance(30), trackerForced = r.chance(30), needFlagB = r.chance(30), timed = r.chance(50);
+    const bool withFlag42 = r.chance(30), withLedge = r.chance(50);
     const bool hasDir = r.chance(80);
     const Vec3 dir = flat_dir(r);
     float maxAngle = r.chance(80) ? 0.785398f : pick(r, 0, 3.2f);
@@ -470,6 +571,9 @@ int main(int argc, char** argv) {
     for (int who = 0; who < 2; ++who) c.log[who].clear(), c.nReq[who] = 0;
     MountInput in{};
     in.pos = pos;
+    in.f700 = get<Vec3>(c.tm, 0x700);
+    in.f7e8 = get<float>(c.tm, 0x7e8);
+    in.f7ff = c.tm[0x7ff];
     in.f7c0 = get<uint32_t>(c.tm, 0x7c0), in.f7c4 = get<uint32_t>(c.tm, 0x7c4);
     in.f7d4 = get<float>(c.tm, 0x7d4);
     in.f802 = c.tm[0x802];
@@ -481,8 +585,17 @@ int main(int argc, char** argv) {
     MountState st{get<int32_t>(c.tm, 0xb14), get<int32_t>(c.tm, 0xb18)};
 
     bool re, rp;
+    float a98 = get<float>(c.tm, 0xa98);
     Port port;
-    if (viaFreeRun) {
+    if (viaLaunch) {
+      re = o_launch(c.tm, forced, trackerForced, needFlagB, timed, withLedge ? c.ent3 : nullptr, withFlag42);
+      MountMarkup lm;
+      const MountMarkup* ledge = withLedge && c.ledgeComp ? &markup_of(c.comp3, lm) : nullptr;
+      rp = FreeRunLaunch(forced, trackerForced, needFlagB, timed, ledge, withFlag42, in, a98, port);
+      n_launch++;
+      n_launchTrue += re;
+      n_launchMarkup += c.trackEntity && c.trackComp;
+    } else if (viaFreeRun) {
       re = o_freerun(c.tm, a, hasDir ? &dir : nullptr, maxAngle, b, alt);
       rp = TransitionFreeRun(a, hasDir ? &dir : nullptr, maxAngle, b, alt, in, st, port);
     } else {
@@ -494,6 +607,7 @@ int main(int argc, char** argv) {
     const int32_t counts[2] = {st.sprintVariants, st.walkVariants};
     k.eq_bytes({reinterpret_cast<const uint8_t*>(counts), 8}, {c.tm + 0xb14, 8}, "variant counts", i);
     k.eq_bytes(c.log[0], c.log[1], "calls", i);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&a98), 4}, {c.tm + 0xa98, 4}, "TM +0xa98", i);
     n_true += re;
     n_markup += c.entity && c.component;
     n_freerun += viaFreeRun;
@@ -502,5 +616,9 @@ int main(int argc, char** argv) {
                "(%d vault), randoms %d, variants %d, shapes %d, consumes %d\n", n, n_freerun, n_markup, n_true,
                g_calls[kRequest], g_vaults, g_calls[kRandom], g_calls[kVariants], g_calls[kShape],
                g_calls[kConsume]);
+  std::fprintf(stderr, "0x1114e70: %d cases (%d with a tracker markup), %d true; original calls: joints %d, drop "
+               "edges %d, launch targets %d, markup entities %d, markup anims %d\n", n_launch, n_launchMarkup,
+               n_launchTrue, g_calls[kJoint], g_calls[kEdge], g_calls[kLaunch], g_calls[kHas],
+               g_calls[kMarkupAnim]);
   return k.report();
 }

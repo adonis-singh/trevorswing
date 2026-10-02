@@ -22,7 +22,7 @@ static_assert(sizeof(fr::FitTarget) == sizeof(st::MountTarget));
 
 struct HostMount::World final : st::MountWorld {
     HostMount& m;
-    st::MountTarget slots[3];
+    st::MountTarget slots[4];
 
     explicit World(HostMount& m) : m(m) {}
 
@@ -44,8 +44,29 @@ struct HostMount::World final : st::MountWorld {
     bool Option59() override { return m.f_.input->setting(0x59) == 1; }
     bool AnimAvailable(uint32_t) override { throw std::logic_error("HostMount: markup anim without a markup"); }
     const st::MountTarget* HunterResult() override { return copy(m.freeRun_.stepUpTarget(), 0); }
-    const st::MountTarget* HunterTarget() override { return copy(m.freeRun_.firstTarget(false, true), 1); }
+    const st::MountTarget* HunterTarget(bool withFlag42) override {
+        return copy(m.freeRun_.firstTarget(withFlag42, true), 1);
+    }
     const st::MountTarget* HunterNext() override { return copy(m.freeRun_.firstStepTarget(false), 2); }
+    const st::MountTarget* HunterLaunch() override { return copy(m.freeRun_.runLaunchTarget(), 3); }
+    const st::MountMarkup* TrackerMarkup() override { return nullptr; }
+    bool MarkupHas(const st::MountMarkup&, uint32_t) override {
+        throw std::logic_error("HostMount: markup entities without a markup");
+    }
+    uint32_t MarkupAnim(const st::MountMarkup&, uint32_t) override {
+        throw std::logic_error("HostMount: markup launch anim without a markup");
+    }
+    msm2::Mat4 ActorMatrix() override { return m.f_.hero; }
+    msm2::Mat4 JointMatrix(uint32_t hash) override {
+        if (hash != 0x6c8e2082 && hash != 0x96811de1) throw std::logic_error("HostMount: joint of another hash");
+        const msm2::Vec3 p = hash == 0x6c8e2082 ? m.f_.footL : m.f_.footR;
+        return {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {p.x, p.y, p.z, 1}}};
+    }
+    bool DropEdge() override {
+        const msm2::Vec4 h = m.f_.hero.r[3];
+        float dist, height;
+        return msm2::dropoff::drop_edge(*m.f_.dropoff, {h.x, h.y, h.z}, 1.0f, 0.5f, &dist, &height);
+    }
     int Variants(uint32_t hash, uint8_t out[0x14]) override { return m.host_.vaultVariants(hash, out); }
     uint32_t Random() override { return st::Xorshift128(m.f_.rng); }
     bool RequestVault(const st::VaultRequest& r) override { return m.host_.requestVault(r); }
@@ -69,6 +90,11 @@ bool HostMount::transitionFreeRun(bool a, const msm2::Vec3* dir, float maxAngle,
 bool HostMount::mount(const st::MountTarget& d, bool a, bool b, bool alt) {
     World w(*this);
     return st::Mount(d, a, b, alt, f_.in, state_, w);
+}
+
+bool HostMount::freeRunLaunch(bool forced, bool trackerForced, bool needFlagB, bool timed, bool withFlag42) {
+    World w(*this);
+    return st::FreeRunLaunch(forced, trackerForced, needFlagB, timed, nullptr, withFlag42, f_.in, *f_.a98, w);
 }
 
 // TransitionLedgeGrab writes only these fields of a stack MountTarget. STAND-IN: the rest are stack bytes in

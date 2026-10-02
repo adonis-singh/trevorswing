@@ -162,6 +162,14 @@ struct Exits final : msm2host::SprintMountHost {
   bool jump(uint8_t, uint32_t, const Vec3&, const st::SwingJumpData*) override { taken = "Jump"; return true; }
   bool jumpLand(uint32_t, float, float) override { taken = "JumpLand"; return true; }
   bool ledgeVault(uint32_t, float, uint8_t, const Vec3*) override { taken = "LedgeVault"; return true; }
+  msm2host::HostMount* mount = nullptr;
+  int launches = 0;
+  bool freeRunLaunch(bool a, bool b) override {
+    launches++;
+    if (!mount->freeRunLaunch(false, a, b, true, false)) return false;
+    taken = "SprintMount";
+    return true;
+  }
 };
 
 Mat4 Facing(Vec3 p, Vec3 f) {
@@ -199,7 +207,7 @@ int main(int argc, char** argv) {
   uint32_t frame = 1000;
 
   std::map<std::string, int> exits;
-  int runs = 0, fails = 0, camTargets = 0, minFrames = 1 << 30, maxFrames = 0;
+  int runs = 0, fails = 0, camTargets = 0, launches = 0, minFrames = 1 << 30, maxFrames = 0;
   float farthest = 0.0f, camFar = 0.0f;
   const uint32_t paths = ledges.view().header->path_count;
   for (uint32_t i = 0; i < paths; i += 97) {
@@ -222,14 +230,24 @@ int main(int argc, char** argv) {
             now += 10.0;
             const msm2host::RawPad pad{0, 0, 255, 0, int16_t(stick ? 32767 : 0), 0, 0};
             input.frame(pad, now, dt);
+            float a98 = 0.0f;
             msm2host::MountFrame mf{};
-            mf.in.pos = hero;
             mf.in.f7d4 = 1.0f;
             mf.in.g181c = 0.04f;
             mf.in.hunter = true;
             mf.input = &input;
             mf.rng = rng;
-            mount.frame(mf, dt);
+            mf.footL = {0.1f, 0.05f, 0.1f};
+            mf.footR = {-0.1f, 0.05f, -0.1f};
+            mf.dropoff = &dropHunter;
+            mf.a98 = &a98;
+            auto mountFrame = [&] {
+              mf.in.pos = hero;
+              mf.in.f700 = facing;
+              mf.hero = Facing(hero, facing);
+              mount.frame(mf, dt);
+            };
+            mountFrame();
             requests.mounts = requests.vaults = 0;
             const st::LedgeMountData md{i + 1, e.side, e.point, 0.5f, flag};
             if (!mount.mount(md) || requests.mounts != 1) {
@@ -246,6 +264,7 @@ int main(int argc, char** argv) {
             cam.ledge = e.point;
             Exits out;
             out.stick = stick;
+            out.mount = &mount;
             msm2host::SprintMountFrame f{};
             f.dt = dt;
             f.frameDt = dt;
@@ -291,6 +310,7 @@ int main(int argc, char** argv) {
                 now += dt;
                 frame++;
                 input.frame(pad, now, dt);
+                mountFrame();
                 anim.frameStart(dt);
                 fill();
                 if (!host.frame(f, out, cam, &m)) break;
@@ -304,6 +324,7 @@ int main(int argc, char** argv) {
             const float d = len(sub(hero, e.point));
             farthest = std::max(farthest, d);
             camTargets += cam.targets;
+            launches += out.launches;
             camFar = std::max(camFar, cam.far);
             minFrames = std::min(minFrames, n);
             maxFrames = std::max(maxFrames, n);
@@ -324,7 +345,8 @@ int main(int argc, char** argv) {
   for (auto& [k, c] : exits) line += " " + k + " " + std::to_string(c) + ";";
   std::fprintf(stderr, "runs: %d, %d..%d frames; exits:%s hero at most %.2f m from the ledge point\n", runs, minFrames,
                maxFrames, line.c_str(), farthest);
-  std::fprintf(stderr, "camera motion: %d targets, at most %.2f m from the ledge point\n", camTargets, camFar);
+  std::fprintf(stderr, "camera motion: %d targets, at most %.2f m from the ledge point; chained mount tries %d\n",
+               camTargets, camFar, launches);
   std::fprintf(stderr, "%s: %d failures\n", fails ? "FAIL" : "PASS", fails);
   return fails ? 1 : 0;
 }

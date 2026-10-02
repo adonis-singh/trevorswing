@@ -281,6 +281,37 @@ vault, +0x49 / +0x4a copied to the request, +0x4b vault allowed). In order:
 TransitionLedgeGrab builds the target in place and writes only +0, +4, +0x10, +0x28, +0x3c and +0x44..+0x46, so
 the mount reads stack bytes at +0x38 and +0x48..+0x4b on that path.
 
+## The free-run launch 0x1114e70 (HTM +0x348, vf105)
+
+`(tm, forced, trackerForced, needFlagB, timed, ledge, withFlag42)`; ledge is an entity pointer. Callers:
+JumpDownFromLedge (0, 0, 0, b, null, c), SprintMount's CheckTransitions for the chained mount (0, a, b, 1, ledge
+entity, 0), ScaledAnimToLedge (1, 0, 0, 0, null, 0). Port `FreeRunLaunch`; it shares `state_mount_oracle`. In order:
+
+1. TM +0x7c0 bit 18, +0x7c4 bit 4, [cache+0x1c0] or no hunter fail. t = 0x10a0920(hunter, withFlag42, 1), none
+   fails. dir = Normalize 0x38a3d0 of the XZ offset from TM +0x710 to t's point; offset = t +0x1c..+0x27 (bytes
+   the hunter's stack copies leave, see above).
+2. The clip: the model locators 0x6c8e2082 (on LF_foot) and 0x96811de1 (on RT_foot), Anim_JointMatrix 0x2b15fe0
+   times the actor matrix [[tm+0x10]] (Mat4_Mul 0x31151c0), measured along TM +0x700 from +0x710: 0xdb318ed2 when
+   the right is further, else 0xf57f8c6e; with TM +0x7ff bit 0 instead 0xdb318ed2 when 0 < TM +0x7e8 (NaN too).
+   These are the point launch clips. scaleRate (request +0x64) 1.
+3. The tracker's markup: component 0xb1f0c00 of the entity at HeroTraversalTracker +0x50 (0xf2fde0([cache+0x250])),
+   dropped when its +0x132 is set and the (flag-negated) target normal faces along dir. With it: 0xf0f250(m, t
+   entity) false fails; when 0xf0f0b0(m, entity) gives an anim, that is the clip, scaleRate = +0x12d == 0 (0xf0f040),
+   the lead / exit / turn clips +0x11c / +0x120 / +0x124 when the entity is +0x128 (0xf0f1f0, else 0), anim set.
+4. go = trackerForced with that markup, or forced. Without go: .data 0x99c181c (0.04) > TM +0x7d4 fails; without
+   go and t +0x44, TM +0x802 bit 6 is needed. t +0x45: HeroButtonCache_Pressed(jump, 0.3) is read; unpressed fails
+   without go.
+5. Without go and without the markup anim: t +0x3f (flagB) clear with needFlagB fails; then unless withFlag42 or
+   (flagB and needFlagB): edge = 0xf0c660(actor, 1, 0.5) (drop_edge 0xf0bdd0 on the actor's DropoffHunter) and the
+   run launch target 0x10a11c0; a launch target without an edge fails.
+6. With the markup and its +0xe8 == 0, dir = -normal. The target entity's markup (0x28a8970) and the ledge's:
+   without the tracker's markup, either one's +0x134 fails. t +0x45 consumes the jump unless SSM +0xe38. TM +0x7c4
+   bit 8 without any markup fails.
+7. The SprintMount request (0x131a140) as the mount's (handle, t, flag, dir and offset in the ledge frame, +0x5c
+   config +0x28, +0x60 0, +0x66 1, +0x67 1) with +0x54 the clip, +0x64 scaleRate, +0x78 / +0x7c / +0x80 the
+   markup clips, +0x84 any markup, +0x85 anim set, +0x86 timed, +0x8a anim set and the tracker markup's +0x139,
+   no next target. RequestTransition(0xb24a1f0); on success TM +0xa98 = vmaxss(+0xa98, 0.1) unless SSM +0xe38.
+
 ## The states
 
 HeroStateSprintMount (ClassInfo 0xb24a1f0, vtable 0x5459d58, Local driver 0x5459ed8) and

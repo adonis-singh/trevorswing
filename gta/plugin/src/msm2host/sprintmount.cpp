@@ -344,10 +344,10 @@ struct HostSprintMount::Impl {
         // STAND-IN: HeroStateStrafeStand (+0x6f0) and HeroStateStrafe (+0x6e8) are not hosted.
         bool Tm6f0() override { return false; }
         bool Tm68(uint32_t anim) override { return m.h->idle(anim); }
-        // STAND-IN: TransitionFreeRunChainToWall (+0x358), the chained HeroStateSprintMount (+0x348),
-        // HeroStateCustomParkourExit (+0x350) and +0x310 (0x1113b30) are not hosted.
+        // STAND-IN: TransitionFreeRunChainToWall (+0x358), HeroStateCustomParkourExit (+0x350) and +0x310
+        // (0x1113b30) are not hosted.
         bool Tm358(uint32_t) override { return false; }
-        bool Tm348(uint8_t, bool) override { return false; }
+        bool Tm348(uint8_t a, bool b) override { return m.h->freeRunLaunch(a, b); }
         bool Tm350() override { return false; }
         bool Tm310(const Vec3&) override { return false; }
         bool Tm6e8() override { return false; }
@@ -361,7 +361,8 @@ struct HostSprintMount::Impl {
         }
     } drv;
 
-    // The request's transition data (SprintMount 0x131a140, ToVault 0x131dbb0, filled by the mount 0x1113130): the
+    // The request's transition data (SprintMount 0x131a140, ToVault 0x131dbb0, filled by the mount 0x1113130 or the
+    // free-run launch 0x1114e70): the
     // ScaledAnimToLedge data 0x121c460 with dir and offset in the ledge frame (0x121d180 / 0x121d260), +0x66 and
     // +0x67 set. An LS path's entity handle is the entity: low dword path index + 1, high dword 0.
     st::SprintMountData data(const st::SprintMountRequest& r, bool toVault) {
@@ -377,9 +378,13 @@ struct HostSprintMount::Impl {
         d.localPos = ScaledLedgeBase::inFrame(frame, r.offset);
         d.anim = r.anim;
         d.rate = r.cfg28;
+        d.scaleRate = r.scaleRate;
         d.f66 = 1;
         d.f67 = 1;
         q.next = r.next;
+        q.leadAnim = r.lead;
+        q.exitAnim = r.exit;
+        q.turnAnim = r.turn;
         q.markup = r.markup;
         q.animSet = r.animSet;
         q.timed = r.a;

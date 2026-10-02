@@ -12,9 +12,9 @@
 // instance the port reads (AnimClip) is a copy of the ag::Instance, and the rate the port writes to it goes to the
 // graph when that instance is layer 0's current one.
 // Not MSM2 here (each marked STAND-IN in sprintmount.cpp): the entry clip's phase window (+0x3d0..+0x3dc), the
-// button histories' state words, the transitions the host does not run (web zip, strafe, beam idle, chained mount,
-// custom parkour exit, chain to wall, dismount jumps and 0x1113b30) decline, and the hero systems the host does not
-// keep (traversal component, game events, ability lock, head look, collision ignore list, mover flags).
+// button histories' state words, the transitions the host does not run (web zip, strafe, beam idle, custom parkour
+// exit, chain to wall, dismount jumps and 0x1113b30) decline, and the hero systems the host does not keep
+// (traversal component, game events, ability lock, head look, collision ignore list, mover flags).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -87,6 +87,9 @@ public:
     virtual bool jumpLand(uint32_t anim, float var, float speed) = 0;
     // RequestTransition HeroStateLedgeVault 0xb24ba40 (data 0x133d560: +0x30 anim, +0x34 f, +0x38 bits, +0x24 dir).
     virtual bool ledgeVault(uint32_t anim, float f, uint8_t bits, const Vec3* dir) = 0;
+    // TM +0x348 (0, a, b, 1, ledge entity, 0), the chained mount: HostMount::freeRunLaunch(false, a, b, true,
+    // false); its request enters this state again after the exit.
+    virtual bool freeRunLaunch(bool a, bool b) = 0;
 };
 
 class HostSprintMount {

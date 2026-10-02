@@ -1,8 +1,9 @@
 // MSM2 HeroTransitionManager free-run mount: TransitionFreeRun 0x1112f90 (HTM slot +0x308) takes the
 // HeroFreeRunTargeting result and calls the mount 0x1113130 (slot +0x300), which TransitionLedgeGrab also calls.
 // The mount checks the button and the TM bits, reads the target entity's markup component, and requests
-// HeroStateSprintMountToVault (ClassInfo 0xb24a4e0) or HeroStateSprintMount (0xb24a1f0). RE notes:
-// docs/re/abilities/free-run.md.
+// HeroStateSprintMountToVault (ClassInfo 0xb24a4e0) or HeroStateSprintMount (0xb24a1f0). The free-run launch
+// 0x1114e70 (slot +0x348) requests HeroStateSprintMount on the first listed target with a point launch clip.
+// RE notes: docs/re/abilities/free-run.md.
 #pragma once
 #include <cstdint>
 
@@ -42,6 +43,10 @@ struct MountMarkup {
   uint32_t e8;          // +0xe8 (0xf0f1c0): 0 approaches along the normal
   uint32_t a108, a10c;  // anims (0xf0f1b0 / 0xf0f1d0)
   uint32_t a110, a114;  // without sprint, when set (0xf0f230 / 0xf0f240)
+  bool fixedRate;       // +0x12d (0xf0f040: the launch's scaleRate is +0x12d == 0)
+  bool blocks;          // +0x134: the free-run launch fails on this target or ledge without the tracker's markup
+  uint32_t entity;      // +0x128: the entity the launch clips are for (0xf0f1f0)
+  uint32_t lead, exit, turn;  // +0x11c / +0x120 / +0x124 launch clips
 };
 
 // HeroStateSprintMount request (0x131a140: the ScaledAnimToLedge data 0x121c460 grown to 0x8c). dir and offset
@@ -61,6 +66,8 @@ struct SprintMountRequest {
   uint8_t f49, f4a;     // +0x87 / +0x88
   uint8_t b;            // +0x89 caller argument
   uint8_t markup139;    // +0x8a
+  uint8_t scaleRate;    // +0x64 the free-run launch's
+  uint32_t lead, exit, turn;  // +0x78 / +0x7c / +0x80 the free-run launch's markup clips
 };
 
 // HeroStateSprintMountToVault request (0x131dbb0, 0xa0): the SprintMount request and these.
@@ -75,9 +82,12 @@ struct VaultRequest {
 
 struct MountInput {
   Vec3 pos;             // TM +0x710
+  Vec3 f700;            // TM +0x700: the free-run launch compares the joints along it
   uint32_t f7c0;        // bit 18 blocks
   uint32_t f7c4;        // bit 4 blocks, bit 8 blocks without a markup
   float f7d4;
+  float f7e8;           // with f7ff bit 0, the free-run launch's clip is 0xdb318ed2 when 0 < f7e8
+  uint8_t f7ff;
   uint8_t f802;         // bit 6: the alternate entry
   double fa0;           // TM +0xa0
   double now;           // .data 0xc10e6e0
@@ -104,10 +114,19 @@ struct MountWorld {
   virtual bool Option59() = 0;              // 0x3603cd0(.data 0xb6c9270, 0x59) == 1
   virtual bool AnimAvailable(uint32_t anim) = 0;  // 0x28cd810([cache+0x50], anim)
   // HeroFreeRunTargeting queries (each first runs the result update 0x109ff00): the result 0x10a0730, the
-  // first valid target 0x10a0920(0, 1) and the first next target 0x10a1260(0).
+  // first valid target 0x10a0920(withFlag42, 1), the first next target 0x10a1260(0) and the run launch target
+  // 0x10a11c0.
   virtual const MountTarget* HunterResult() = 0;
-  virtual const MountTarget* HunterTarget() = 0;
+  virtual const MountTarget* HunterTarget(bool withFlag42) = 0;
   virtual const MountTarget* HunterNext() = 0;
+  virtual const MountTarget* HunterLaunch() = 0;
+  // The free-run launch's calls.
+  virtual const MountMarkup* TrackerMarkup() = 0;  // 0xf2fde0([cache+0x250]): the entity of tracker +0x50
+  virtual bool MarkupHas(const MountMarkup& m, uint32_t entity) = 0;        // 0xf0f250
+  virtual uint32_t MarkupAnim(const MountMarkup& m, uint32_t entity) = 0;   // 0xf0f0b0
+  virtual Mat4 ActorMatrix() = 0;                  // [[tm+0x10]]
+  virtual Mat4 JointMatrix(uint32_t hash) = 0;     // Anim_JointMatrix 0x2b15fe0([[tm+0x10]], &m, hash)
+  virtual bool DropEdge() = 0;                     // 0xf0c660([tm+0x10], &dist, &h, 1, 0.5): drop_edge
   // 0x32574a0([tm+0x10], hash, out, 0x14): the number of variant bytes written.
   virtual int Variants(uint32_t hash, uint8_t out[0x14]) = 0;
   virtual uint32_t Random() = 0;            // Xorshift128 0x307ec20
@@ -121,5 +140,12 @@ bool Mount(const MountTarget& d, bool a, bool b, bool alt, const MountInput& in,
 // 0x1112f90(tm, a, dir, maxAngle, b, apex): dir may be null.
 bool TransitionFreeRun(bool a, const Vec3* dir, float maxAngle, bool b, bool apex, const MountInput& in,
                        MountState& st, MountWorld& w);
+
+// 0x1114e70(tm, forced, trackerForced, needFlagB, timed, ledge, withFlag42): ledgeMarkup is the markup component
+// of the caller's ledge entity (null without either). a98: TM +0xa98, raised to 0.1 after a request unless SSM
+// +0xe38. Callers: JumpDown (0, 0, 0, b, null, c), SprintMount (0, a, b, 1, ledge, 0), ScaledAnimToLedge
+// (1, 0, 0, 0, null, 0).
+bool FreeRunLaunch(bool forced, bool trackerForced, bool needFlagB, bool timed, const MountMarkup* ledgeMarkup,
+                   bool withFlag42, const MountInput& in, float& a98, MountWorld& w);
 
 }  // namespace msm2::state
