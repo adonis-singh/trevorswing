@@ -295,3 +295,16 @@ It compares the whole mover (0x3d8 bytes) after the call.
   abilities_wings_leveling: the 3 recorded requests (web_wings 2, peter_zip_wings 1) byte-equal; a 1201 mutant fails.
   Hosted: HostWings DeployLeveling -> WingsHost::cameraLeveling -> HostCamera settleSlot(0) + followerInputClear;
   camera_host's GTA pass hosts the call from the host camera's matrix. The deploy shake stays a STAND-IN.
+
+## 10-02 13:55 hand-back ease and the launch exit camera (user 13:05 items 5 and 11)
+
+- Hand-back (Host::exit, 30aa1d63): demo30 cut 2.1 m at 4079 and 1.9 m at 4964 because exit switched
+  RENDER_SCRIPT_CAMS off without an ease and set the gameplay pitch to 0. Now the gameplay camera gets the
+  traversal camera's heading and pitch and RENDER_SCRIPT_CAMS(false, true, 1000) eases from the script camera
+  (kept alive 1 s, then destroyed; a re-entry ends it first). Host::seed and enter read
+  GET_FINAL_RENDERED_CAM_* so an entry during the ease starts from the camera on screen.
+- Launch OnExit 0x13a6ba0 (625b096a): ExitFxQ::CameraManager was false, so the whole camera block was skipped:
+  the flight shake (F37c[0]) was never stopped and forced mode slot 1 (cm+0x790 = ctrl+0x3e8) never cleared.
+  Disassembled: 0xf73880 SwingCam +0x108 &= ~0xc; 0xf73920 SwingCam +0x220..+0x22c = 0; 0xf714b0 / 0xf71630
+  module 0x4c0 +0xe7 / +0xeb = 0; +0x830..+0x83b is ctrl+0x488 m2_b_local. All on HostCamera through LaunchHost.
+  0xf7e040 (+0x3a8 bit 2, the zip-to-wall driver's) throws; TrackerPerch (0xf329e0, 0xf32d20) is a STAND-IN.
