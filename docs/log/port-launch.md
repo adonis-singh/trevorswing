@@ -316,3 +316,23 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   velocity test no longer reads the momentum array of sets without entries (low_swings abort).
 - 02:10 Run of 00:50: all six launch tests pass on testset.new/point_launch (0 mismatches), including
   launch_enter and launch_select on the test set for the first time.
+
+### 2026-10-02 (launch-port)
+
+- 02:45 HeroMoverManager history (push 0x350e240, speed vf26 0x350bac0) ported, `port/mover/history.cpp`;
+  history_oracle 1M speed cases (813,714 past the window, 67,141 zero) and 250k push cases (3,982 wraps), 0
+  mismatches; breaking before the accumulation gives 8 mismatch lines. The host pushes from the mover image after
+  HostMover::step (actorDelta +0x2d4, pub178 +0x3c4, velocity +0x304; HostMover queues a move every frame, so
+  +0x2b8 is set). The launch's moverSpeed is now AverageSpeed(1 s). Offline ground launch
+  (ground_launch.pad, 170 -835 31 h200): 258 frames, same path as before (standing start, both speeds ~0).
+- 03:20 HeroTraversalCameraShaker hosted (`Ported::shakerFrame`, before HostShakes::update). HostShakes::spawn
+  takes 0x1059ff0's stopPrev: stop the shake in HeroCameraManager +0x218 with 0x298a130 (Stop keeping its own
+  fadeout), and +0x218 = the new handle when it loops (0x2989f40: 0 > Duration). Spawn args: "Dive Shake"
+  (+0x174, stopPrev 0, flag 0), "Dive To Swing" (+0x18c, stopPrev 1, flag 0). Inputs: velocity MoverStandard
+  vf16 with r8 = 0 (platform included: moverVel(false)); the swing angle 0x1339460 with keepSign 0 (only the
+  tilt depends on it, so the camera's arc is the same); tracker +0x76f bit 5 is the in-traversal bit, field
+  renamed Fast -> Traversal. Offline swing run (swing_run.pad from 170 -835 90 h200) vs head 0403d6ca:
+  hero path identical (386 frames), rendered camera rotated in swing 0.388 deg max (85 of 98 frames > 0.01)
+  and swing jump 0.146 deg; zero in fall, air dive and gta frames. The swing-fail air dive is
+  HeroStateAirDive, which does not set the dive flag (only the Fall sites 0x12d2e89 / 0x12d4e4e call
+  0xf81160). The player dive (LS in the fall) aborts offline on the unhosted air dodge, in head too.
