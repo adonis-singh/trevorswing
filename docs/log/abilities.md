@@ -131,3 +131,19 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
 - Host checks on the rebased branch: zip_host counts equal to head (start 2 mismatches on both), beam_host passes,
   mingw DLL builds.
 - Next: host BeamMove in HostBeam (Local batches, CheckTransitions, processor; the mover move as HostBeam's move()).
+
+## 10-02 07:30 BeamMove hosted in HostBeam
+
+- Local init vf10 0x120cdf0 (`BeamMoveLocalInit`) found when the host walked with gait 0: the Local's gait starts at -1
+  there, not in OnEnter. Oracle op in `state_beam_move_local_oracle`: 1M cases, 0 mismatches; mutations 32/33
+  (mut_init.py + mut_init2.py; survivor equivalent). BeamIdle and PerchEnter Locals have only the base vf10 0x1218fb0
+  (+0x140 = the hero's ledge ref).
+- HostBeam: IdleCheckQ::Move -> st::BeamMove; BeamMove processor env (messages delivered when sent, gait pair from the
+  speed enum's names 0x17..0x19, clip events with DriverName / BeamAction kinds), Local envs (stick through
+  HostTmInput::stickWorld with BeamFrame::inputHost), MoveCheckQ sharing BeamCheckEnv answers with IdleCheckQ
+  (CheckQ<Env>). Requests: charge jump and dynamic spline decline, unknown classes throw.
+- Tuning TSBM0002 = beam.tsbm2 (+ kBeam speeds). Graph::SetInstancePhase for 0x120c860's loop/phase set.
+- beam_host move scenario: 1,525 line perches, 1,134 walk 0.05-5.12 m and return to BeamIdle; 389 short (<= 0.255 m
+  both sides, finder sides) stay; 2 drops. Path 2245 trace: start clip 0x3311fa8, walk 0xc3cac8ca, stop 0xb693a96 at
+  the path end, BeamIdle 15 frames after the release.
+- Checks: full build, ctest beam/perch/state_beam*/zip_perch* 13/13, mingw TrevorSwing + Core built.

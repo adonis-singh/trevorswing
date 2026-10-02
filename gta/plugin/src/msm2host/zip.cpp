@@ -506,6 +506,7 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::SprintMount: m.rva = 0xb24a1f0, m.base = 0; break;  // HeroStateSprintMount
         case ZipState::PerchEnter: m.rva = 0xb24d180, m.base = 0; break;  // HeroStatePerchEnter
         case ZipState::BeamIdle: m.rva = 0xb237840, m.base = 0; break;    // HeroStateBeamIdle
+        case ZipState::BeamMove: m.rva = 0xb237d90, m.base = 0; break;    // HeroStateBeamMove
     }
     z::ManagerStateChange(m.mgr, m);
 }

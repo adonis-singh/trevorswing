@@ -35,11 +35,11 @@ target_include_directories(mover_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/vo
 target_link_libraries(mover_host PRIVATE msm2port tsrec)
 add_test(NAME mover_host COMMAND mover_host ${TS_RECORDINGS_DIR} ${TS_TESTSET})
 
-# GTA host perching (gta/plugin/src/msm2host/beam.cpp) over the LS LedgePaths with the snapshot data/gta/tuning/beam.tsbm
+# GTA host perching (gta/plugin/src/msm2host/beam.cpp) over the LS LedgePaths with the snapshot data/gta/tuning/beam.tsbm2
 # (gta/plugin/tools/beam_tuning.py) and the hero graph.
 add_executable(beam_host beam_host.cpp ${MSM2HOST}/beam.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/tminput.cpp)
 target_include_directories(beam_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(beam_host PRIVATE msm2port tsrec)
 add_test(NAME beam_host COMMAND beam_host ${CMAKE_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
-                                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/beam.tsbm
+                                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/beam.tsbm2
                                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${CMAKE_SOURCE_DIR}/data/anim/graph)

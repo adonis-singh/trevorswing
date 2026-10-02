@@ -100,7 +100,7 @@ struct ZipFrame {
 enum class ZipState {
     Jump, Fall, SwingJump, Swing, WebZip, Sling, Ground, Glide, AirDive, PointLaunch, LedgeCrest, WallRun, WallRunJump,
     WallCrawlEnter, WallCrawlIdle, WallCrawlMove, WallCrawlToJump, WallCrawlToFall, WallCrawlToStand, WallCrawlToWallRun,
-    WallRunToWallCrawl, WallCrawlCorner, JumpOverLedge, TopCrest, SprintMount, PerchEnter, BeamIdle
+    WallRunToWallCrawl, WallCrawlCorner, JumpOverLedge, TopCrest, SprintMount, PerchEnter, BeamIdle, BeamMove
 };
 
 // HTM vf129 0x111d9d0's HTM fields (the rest come from ZipFrame).

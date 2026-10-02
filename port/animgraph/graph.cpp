@@ -185,6 +185,14 @@ void Graph::SetLayerTime(int layer, float t) {
   in->prevPhase = in->phase;
 }
 
+void Graph::SetInstancePhase(uint32_t handle, uint16_t loops, float phase) {
+  Instance* in = Find(handle);
+  if (!in) Fail("SetInstancePhase on an instance that is not live", handle);
+  in->loops = loops;
+  in->phase = phase;
+  in->prevPhase = phase;
+}
+
 void Graph::SetInstanceTag(const Instance& probe, uint32_t key, uint32_t value) {
   auto it = std::find_if(probes_.begin(), probes_.end(), [&](auto& p) { return p.get() == &probe; });
   if (it == probes_.end()) Fail("SetInstanceTag on an instance that is not a live probe", key);

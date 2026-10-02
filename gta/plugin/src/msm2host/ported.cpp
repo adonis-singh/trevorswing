@@ -2100,7 +2100,7 @@ private:
     };
 
     // ---- perch (HostBeam: TransitionPerch from the air checks, TransitionBeamIdle from the point launch,
-    // HeroStatePerchEnter and HeroStateBeamIdle)
+    // HeroStatePerchEnter, HeroStateBeamIdle and HeroStateBeamMove)
 
     BeamFrame beamFrameIn() {
         const bool on = beam_.active();
@@ -2113,6 +2113,7 @@ private:
         // STAND-IN: HeroCameraManager vf+0x90 / +0x98 and the AimAngleGenerator angles (the BeamIdle look) are 0.
         f.tm = &tm();
         f.input = input_.get();
+        f.inputHost = this;
         f.world = world_;
         return f;
     }
@@ -2167,7 +2168,9 @@ private:
     void perchPose() {
         const HostBeam::State st = beam_.state();
         if (st != beamState_) {
-            zip_.stateChanged(st == HostBeam::State::PerchEnter ? ZipState::PerchEnter : ZipState::BeamIdle);
+            zip_.stateChanged(st == HostBeam::State::PerchEnter ? ZipState::PerchEnter
+                              : st == HostBeam::State::BeamIdle ? ZipState::BeamIdle
+                                                                : ZipState::BeamMove);
             beamState_ = st;
         }
         const Mat4& p = beam_.pose();
@@ -2578,7 +2581,14 @@ private:
             case Move::WallCrawl: return "wall_crawl";
             case Move::SwingKick: return "swing_kick";
             case Move::SprintMount: return "sprint_mount";
-            case Move::Perch: return beam_.state() == HostBeam::State::PerchEnter ? "perch_enter" : "beam_idle";
+            case Move::Perch:
+                switch (beam_.state()) {
+                    case HostBeam::State::PerchEnter: return "perch_enter";
+                    case HostBeam::State::BeamIdle: return "beam_idle";
+                    case HostBeam::State::BeamMove: return "beam_move";
+                    case HostBeam::State::None: break;
+                }
+                throw std::logic_error("perch move without a perch state");
             default: return "?";
         }
     }
@@ -3215,7 +3225,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
                                     dir + "wallrun.tswr6", dir + "wallcrawl.twc", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
-                                    dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm", anim);
+                                    dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm2", anim);
 }
 
 }  // namespace msm2host

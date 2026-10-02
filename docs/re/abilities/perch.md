@@ -204,15 +204,25 @@ of OnEnter / batches / OnExit with fresh answers per step): 1,000,000 cases, 0 m
 
 ## Host (`gta/plugin/src/msm2host/beam.{h,cpp}`, HostBeam)
 
-HostBeam runs TransitionPerch (on the record HostZip's near-ledge selection gives), TransitionBeamIdle, PerchEnter and
-BeamIdle over the LS LedgePaths and the hero graph. Per frame: CheckTransitions, then on a hand-off the old Local
-OnExit and the new processor and Local OnEnter, then PerchEnter's update and batch, or BeamIdle's batch A, motion and
-batch B (order assumed, as HostWallCrawl). PhaseDone 0x3673dc0 is the anim component's layer-0 end test (HostLaunch's
+HostBeam runs TransitionPerch (on the record HostZip's near-ledge selection gives), TransitionBeamIdle, PerchEnter,
+BeamIdle and BeamMove over the LS LedgePaths and the hero graph. Per frame: CheckTransitions, then on a hand-off the old
+Local OnExit (BeamMove: then its processor OnExit) and the new processor and Local OnEnter (BeamMove: Local init
+0x120cdf0 and processor vf11 first), then PerchEnter's update and batch, BeamIdle's batch A, motion and batch B, or
+BeamMove's batch A, processor update and batch B (order assumed, as HostWallCrawl). BeamMove's two messages are
+delivered when sent: batch A's graph message to the processor's vf16 (and through it the mover move), vf21's to
+0x120c410. PhaseDone 0x3673dc0 is the anim component's layer-0 end test (HostLaunch's
 LayerDone): Perch_Enter_AirPose_Over_Short has no 0x3bff28c9 event, so its hand-off waits for the clip's end. The
 hero takes the states' displacement and orientation at once (STAND-IN for the mover); the transitions to states the
-host does not run decline (BeamMove, side exits, next beam, perch-to-perch). The snapshot
-data/gta/tuning/beam.tsbm (`beam_tuning.py`): BeamWalkConfig 1.25, 60, 1.5, 35, 1.35, 0.4, 0.3 and the type ids
-0xb7c20bd6 / 0x84d889bb / 0x33388a76 (BeamMove / BeamIdle / PerchEnter), equal in every call of dev/abilities-perch1/3.
+host does not run decline (BeamIdleChargeJump, DynamicSplineMove, side exits, beam hop, next beam, perch-to-perch).
+The BeamPathFinder queries of BeamMove are stand-ins (nothing 3 m ahead, never past the end; FinderForward reads the
+Local's walk direction, which the finder's refresh copies). The snapshot data/gta/tuning/beam.tsbm2 (`beam_tuning.py`,
+TSBM0002): BeamWalkConfig 1.25, 60, 1.5, 35, 1.35, 0.4, 0.3, the type ids 0xb7c20bd6 / 0x84d889bb / 0x33388a76
+(BeamMove / BeamIdle / PerchEnter), equal in every call of dev/abilities-perch1/3, and the kBeam HeroSpeedConfig
+0.9, 0.8, 1.5, 2, 3, 3, 6, 6, 6 (Peter has none of his own: the shared Motion.SpeedItemList of
+data/msm2/configs/core/traversal.txt). The gait pair takes [[0x9e9ba70]+0x20][gait] for walk / jog / run
+(0x588b006a / 0xfee3bf73 / 0x25270fc4, .data 0x9e9c6c0 entries 0x17..0x19); the processor's event kinds are the
+AllowIdleTransitionEvent's DriverName (a clip class hash; at most two per clip in the pack) and the
+HeroSetBeamModeEvent's BeamAction (absent from the pack).
 The perch jump's (type 0x1c) JumpMotionConfig 2, 0.35, 0.3 (0xf3c0d0 case 0x1c: HeroTraversalConfig +0x14d8 + 8, the
 config at +0x28 = +0x1500) and GroundJumpSpeed 7, 0, -1 (0xf3c610 case 0x1c: +0x1ae0 + 8, fields +0x1af8 / +0x1b10)
 come from dev/ground_jump's whole config (air tuning perchMotion / perchSpeed). The recorded type-0x1c jump (high_swings.tsair) has rise gravity 32.653 = 2 * 2 /
@@ -237,6 +247,10 @@ stick along the path) leave PerchEnter when it is ready (frame 34) with type 0x1
 PerchEnter's entry (its window TimeInState - 0.05, at most 0.75 s, never reaches further back); a press on frames 2-3
 is out of the window and also gives the charge jump. A hero starting below the point is snapped up to it by PerchEnterUpdate's height floor
 and the flight, aimed at a climb, overshoots: TransitionPerch's entries come from above.
+Move scenario: 1,525 line perches entered at curve parameter 0.5 with the stick along the path for 100 frames, then
+released. 1,134 walk (BeamIdle -> BeamMove: start clip, walk 0xc3cac8ca, stop clip 0xb693a96 at the end of the path or
+after the release) 0.05 to 5.12 m with the hero on the path point and back to BeamIdle by frame 200; 389 paths with at
+most 0.255 m of ledge on both sides stay in BeamIdle (0x1204860's rule); 2 drop (the short-ledge fall).
 
 ## Walk-off (HeroBeamCollision 0xb1f12f0 and 0x1204a40)
 
@@ -287,7 +301,7 @@ and the sum order, equivalent without two different NaN payloads).
 ## BeamMove Local (ported, `port/state/beam_move.cpp`, `state_beam_move.h`)
 
 The walk along a beam. Phases (+0x1c8, StateValue): 0 pick the start clip, 1 start, 2 walk, 3 stop.
-- Inputs 0x1210620: stick (dead zone 0.14, raw, then lastDir), walk direction bits +0x2ad from the stick within
+- Inputs 0x1210620: stick (averaged over 0.14 s, unaveraged, then lastDir), walk direction bits +0x2ad from the stick within
   inputMotionAngle + 5 of the tangent, the next ref while blending, a path point up to 3 m ahead, timers, stop bit.
 - Clip events 0x120f500, gait and speed 0x120ee00, motion 0x120e520 (offset decay, start / stop root speed, the ref
   moved by MoveRef 0xfa54e0 at 91 degrees, blending onto next), facing 0x120dd90, phases 0x120f740 with Play 0x12110e0,
@@ -306,6 +320,12 @@ The walk along a beam. Phases (+0x1c8, StateValue): 0 pick the start clip, 1 sta
   [cache+0x2d8]+0x240 = -1; message defs 0x3505f00; vf20 0x120d950 (inputs and gait with dt 0, RefreshSides, phases).
 - vf21 0x120d990: the processor's message (0x120c410): speed, gait, clip, variant, 0x5263ab89 = !(+0x2ae bit 7),
   turnStart. OnExit 0x120d920: base exit 0x1219040, +0x2ac bit 4 off, camera alignment.
+- vf10 0x120cdf0 (the Local's init before OnEnter; BeamIdle / PerchEnter Locals have only the base 0x1218fb0, which
+  sets +0x140 = [cache+0x278]+0x48, the ref): base init; speed, clip, anim, pitch, turnStart, accel, lastDir, nextBlend,
+  slowTime and the side / idle / turn / camera timers 0; variant, gait, f294 and the five clip event times -1; gaitTime
+  9, rootScale 1; startFacing = graphFacing = the actor's forward; +0x2ac & 0x40, +0x2ad & 0x39 | 1, +0x2ae & 0x50 | 9,
+  +0x2af | 1; phase 0 (StateValue_Set) on the actor's clock 0x29ba730 with clock source bits 4. Same oracle, 1,000,000
+  cases, 0 mismatches; mutations 32/33 (the survivor, & 0xf1 for & 0xf9 before | 8, is equivalent).
 
 `state_beam_move_local_oracle` (tests/state, exe vs port, every engine leaf stubbed and logged): 1,000,000 cases per
 section, 0 mismatches (inputs 172,340 stops; motion 235,213 finished blends; phases 259,388 restarts; batch A 249,057

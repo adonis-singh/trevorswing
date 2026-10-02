@@ -6,9 +6,12 @@
 HeroTraversalConfig.BeamWalkConfig (0x107e070([cache+0x80]) + 0x158..+0x173, hook pc_travcfg) and the transition
 data type ids of HeroStateBeamMove / BeamIdle / PerchEnter (u32 globals 0xb237e0c / 0xb2378bc / 0xb24d1fc, hook
 pc_tm6d0) come from recordings made with harness/hook/specs/testset/perch.spec, and must be the same in every
-call of every session.
+call of every session. The BeamMove speeds (0x107cb80([cache+0x80], 10): the SpeedData of SpeedType 10, kBeam, from
+the hero's UniqueHeroConfig UniqueMotion list, else the SharedHeroConfig Motion list) come from
+data/msm2/configs/core/traversal.txt (assets/core_configs.py); Peter's UniqueHeroConfig has no kBeam item.
 
-File (little endian): "TSBM0001", BeamWalkConfig (7 f32), the three type ids (u32).
+File (little endian): "TSBM0002", BeamWalkConfig (7 f32), the three type ids (u32), HeroSpeedConfig +0x20..+0x40
+(9 f32: WalkRunStickThreshold, WalkSpeedMin/Max, RunSpeedMin/MaxMin/MaxMax, SprintSpeedMinMin/MinMax/MaxMin).
 """
 import struct
 import sys
@@ -19,6 +22,33 @@ sys.path.insert(0, str(ROOT / "harness"))
 import recording  # noqa: E402
 
 HOOKS = {"pc_travcfg", "pc_tm6d0"}
+ASSET = ROOT / "data/msm2/configs/core/traversal.txt"
+SPEED_FIELDS = ["WalkRunStickThreshold", "WalkSpeedMin", "WalkSpeedMax", "RunSpeedMin", "RunSpeedMaxMin",
+                "RunSpeedMaxMax", "SprintSpeedMinMin", "SprintSpeedMinMax", "SprintSpeedMaxMin"]
+
+
+def beam_speeds():
+    """kBeam SpeedData of SharedHeroConfig Motion.SpeedItemList; fails when Peter's UniqueHeroConfig has one."""
+    sections, cur = {}, None
+    for line in ASSET.read_text().splitlines():
+        if line.startswith("### "):
+            cur = line[4:].split()[0]
+            sections[cur] = {}
+        elif cur and " = " in line:
+            key, rest = line.split(" = ", 1)
+            sections[cur][key] = rest.split("\t")[0].strip('"')
+
+    def item(sec, prefix):
+        for key, v in sec.items():
+            if key.startswith(prefix) and key.endswith("].SpeedType") and v == "kBeam":
+                return key[:-len("SpeedType")]
+        return None
+
+    if item(sections["configs/hero/hero_uniqueheroconfig_peterparker.config"], "UniqueMotion.SpeedItemList["):
+        raise SystemExit("Peter's UniqueHeroConfig has a kBeam speed item")
+    shared = sections["configs/heroconfigshared/heroconfigshared.config"]
+    base = item(shared, "Motion.SpeedItemList[")
+    return [float(shared[f"{base}SpeedData.{f}"]) for f in SPEED_FIELDS]
 
 
 def calls(path):
@@ -55,10 +85,12 @@ def main():
     if missing:
         raise SystemExit(f"no {', '.join(missing)} in the sessions")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(b"TSBM0001" + got["cfg"] + got["ids"])
+    speeds = beam_speeds()
+    out.write_bytes(b"TSBM0002" + got["cfg"] + got["ids"] + struct.pack("<9f", *speeds))
     cfg = struct.unpack("<7f", got["cfg"])
     print(f"{out}: BeamWalkConfig {', '.join(f'{v:g}' for v in cfg)}; type ids "
-          f"{', '.join(f'{v:#x}' for v in struct.unpack('<3I', got['ids']))}")
+          f"{', '.join(f'{v:#x}' for v in struct.unpack('<3I', got['ids']))}; kBeam speeds "
+          f"{', '.join(f'{v:g}' for v in speeds)}")
 
 
 if __name__ == "__main__":

@@ -1,26 +1,37 @@
 // MSM2 perching on the host, all port code (port/state/beam.cpp, state_beam.h): the air states' perch enter
 // TransitionPerch (HTM vf218 0x112e110, +0x6d0) over the near-ledge record HostZip selects, TransitionBeamIdle
 // (HTM vf219 0x112e540, +0x6d8), HeroStatePerchEnter (processor OnEnter 0x134ca10 and update 0x134d700, Local
-// OnEnter / batch 0x134ea20 / OnExit and CheckTransitions 0x134e2e0) and HeroStateBeamIdle (processor OnEnter
+// OnEnter / batch 0x134ea20 / OnExit and CheckTransitions 0x134e2e0), HeroStateBeamIdle (processor OnEnter
 // 0x1208350 and the motion 0x12099b0 of its update 0x1209580, Local OnEnter / batches 0x1204d00 and 0x120b370 /
-// OnExit and CheckTransitions 0x120a530). RE notes: docs/re/abilities/perch.md.
+// OnExit and CheckTransitions 0x120a530) and HeroStateBeamMove, the walk along the perch that BeamIdle's move
+// request 0x1204860 starts (processor state_beam_move_proc.h, Local state_beam_move.h). RE notes:
+// docs/re/abilities/perch.md.
 //
 // Frame order (assumed, as HostWallCrawl): HeroBeamCollision's results 0xf11e00 (its batch A); CheckTransitions of
-// the current state; a transition taken runs the old state's Local OnExit (the processor OnExits are not ported) and
-// the new state's processor, then Local, OnEnter; then the processor update and the Local batches (PerchEnter:
-// update, batch; BeamIdle: batch A, motion, batch B); then HeroBeamCollision's side sweeps 0xf11820 from the ref
-// (its batch B). The sweeps run at once on World and their hits answer the next frame's results.
+// the current state; a transition taken runs the old state's Local OnExit (then BeamMove's processor OnExit; the
+// other processor OnExits are not ported) and the new state's processor, then Local, OnEnter (BeamMove: the Local's
+// init 0x120cdf0 and the processor's 0x120b720 first); then the processor update and the Local batches (PerchEnter:
+// update, batch; BeamIdle: batch A, motion, batch B; BeamMove: batch A, processor update, batch B); then
+// HeroBeamCollision's side sweeps 0xf11820 from the ref (its batch B). The sweeps run at once on World and their hits
+// answer the next frame's results. BeamMove's messages reach its processor when sent (batch A's graph message: vf16
+// and the mover move; vf21's: 0x120c410).
 //
 // The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the perch
-// classes and the event payload types the states query (0x3bff28c9, 0xfaac5e2, 0x372bbe14). Not MSM2 here (each
+// classes and the event payload types the states query (0x3bff28c9, 0xfaac5e2, 0x372bbe14 with its DriverName). Not
+// MSM2 here (each
 // marked STAND-IN in beam.cpp): the hero moves by the states' displacement and takes their orientation at once (no
-// mover or capsule), the camera's look-at layer floats, impact effect and jump blend, the hand IK, sounds, the
-// processor OnExits and vfa0 (hand pose), the source state bit 0x29deee0 tests (0 here), HeroBeamCollision's
-// charge-jump arc tests 0xf11bc0 / 0xf120d0, and the BeamIdle perch mode of [cache+0x278] (-1). The transitions to
-// states the host does not run decline: BeamMove (TransitionPerch kind 2 with the stick held, the BeamIdle moves
-// 0x1204860), the side exits to free run and jump-down (0x1204be0, TM +0x340 / +0x318), the beam hop 0x12045f0, the
-// next beam 0x1203f70, the perch-to-perch launch and the other TM slots. LS ledges have no platform and no 0xae9d900
-// component.
+// mover or capsule; BeamMove's MoverStandard_Move turn flag is ignored), the camera's look-at layer floats, impact
+// effect and jump blend, the hand IK, sounds, the processor OnExits of PerchEnter / BeamIdle and vfa0 (hand pose),
+// the source state bit 0x29deee0 tests (0 here), HeroBeamCollision's charge-jump arc tests 0xf11bc0 / 0xf120d0, the
+// BeamIdle perch mode of [cache+0x278] (-1), BeamMove's BeamPathFinder queries (no link ahead 0xf93d70 / 0xf93c60,
+// never past the path's end 0xf97850), the [cache+0xe8] points (none near), its camera alignment (no camera
+// manager), mover mode / camera flag writes, the actor events 0xf2f3e0 / 0xf328e0 and mover 0x3514aa0, the clip
+// variant variable of its clip start (not set), its driver batch 0x29ba030 and update message (stamped only), the
+// entity clock (0: the phase clock is the game clock) and the traversal tracker's charge (none: no charge jump from
+// the walk). The transitions to states the host does not run
+// decline: BeamIdleChargeJump, DynamicSplineMove, the side exits to free run and jump-down (0x1204be0, TM +0x340 /
+// +0x318), the beam hop 0x12045f0, the next beam 0x1203f70, the perch-to-perch launch and the other TM slots. LS
+// ledges have no platform and no 0xae9d900 component.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -30,6 +41,7 @@
 #include "msm2/launch_tm.h"
 #include "msm2/state.h"
 #include "msm2/state_beam.h"
+#include "msm2/state_beam_move.h"
 #include "tminput.h"
 #include "traversal.h"
 
@@ -43,8 +55,9 @@ class SwingAnim;
 
 // tools/beam_tuning.py snapshot.
 struct BeamTuning {
-    msm2::state::BeamWalkConfig walk;  // HeroTraversalConfig.BeamWalkConfig
-    msm2::state::PerchTypeIds ids;     // u32 globals 0xb237e0c, 0xb2378bc, 0xb24d1fc
+    msm2::state::BeamWalkConfig walk;    // HeroTraversalConfig.BeamWalkConfig
+    msm2::state::PerchTypeIds ids;       // u32 globals 0xb237e0c, 0xb2378bc, 0xb24d1fc
+    msm2::state::BeamMoveSpeeds speeds;  // the kBeam HeroSpeedConfig (0x107cb80([cache+0x80], 10))
 };
 std::unique_ptr<BeamTuning> loadBeamTuning(const std::string& path);
 
@@ -59,6 +72,7 @@ struct BeamFrame {
     float aimYaw, aimPitch;     // AimAngleGeneratorLocal vf+0x58 / vf+0x50
     msm2::state::TransitionManager* tm;  // after the HTM input update 0x113d250 of this frame
     HostTmInput* input;                  // after HostTmInput::frame of this frame
+    TmInputHost* inputHost;              // StickWorldDirection's hero reads
     World* world;                        // HeroBeamCollision's side sweeps
 };
 
@@ -86,7 +100,7 @@ public:
 
 class HostBeam {
 public:
-    enum class State { None, PerchEnter, BeamIdle };
+    enum class State { None, PerchEnter, BeamIdle, BeamMove };
 
     HostBeam(const std::string& tuningPath, tslp::LedgeWorld& ledges, SwingAnim& anim);
     ~HostBeam();

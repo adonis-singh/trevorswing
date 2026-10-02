@@ -157,6 +157,9 @@ class Graph final : public anim::AnimGraph {
   // a looping instance takes loops int(u) and phase u - floor(u), others loops 0 and phase u; previous phase =
   // phase. STAND-IN: the engine also sets +0x8 bit 0, which the port has no field for.
   void SetLayerTime(int layer, float t);
+  // An instance's clock set directly (HeroStateBeamMove 0x120c860): loops +0x3fc, phase +0x3f4 and previous phase
+  // +0x3f0. STAND-IN: +0x8 bit 0, as SetLayerTime. Aborts on a handle that is not live.
+  void SetInstancePhase(uint32_t handle, uint16_t loops, float phase);
   // 0x28f3b50 on a probe's own tag set (value 0 removes the tag), then 0x28d7b40: its clip groups re-resolved with
   // it and its durations re-evaluated at its phase (no advance). Aborts on an instance that is not a live probe.
   void SetInstanceTag(const Instance& probe, uint32_t key, uint32_t value);

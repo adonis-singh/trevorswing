@@ -1,5 +1,5 @@
 // GTA host perching (gta/plugin/src/msm2host/beam.{h,cpp}) on Linux over the LS LedgePaths
-// (data/gta/ledgepaths/gta_ledgepaths.tslp) with the snapshot data/gta/tuning/beam.tsbm (gta/plugin/tools/beam_tuning.py),
+// (data/gta/ledgepaths/gta_ledgepaths.tslp) with the snapshot data/gta/tuning/beam.tsbm2 (gta/plugin/tools/beam_tuning.py),
 // the pad through HostTmInput (data/gta/tuning/buttons.tbc) and the hero graph of GraphSwingAnim(data/anim/graph).
 //
 // Scenarios on every 5th path with a perch type, at the path point closest to its middle point:
@@ -16,6 +16,10 @@
 //           +side and the stick pushed fully that way: HeroBeamCollision finds the +side clear and BeamIdle walks off
 //           into HeroStateRun (type 0x18, speed 0.4, toward the stick) after sideWalkoffInputTime, unless the path
 //           has no side exit (flags bit 8), where the hero stays perched for the 200 frames.
+//   move:   line perches (types other than 4), idleEntry at curve parameter 0.5 with the stick (TM and pad, the camera
+//           looking along the path) along the path for 100 frames, then released: BeamIdle requests BeamMove, the hero
+//           walks along the path and, once the stick is released, stops and goes back to BeamIdle. Paths with at most
+//           0.255 m of ledge on both sides (BeamFinderSides) stay in BeamIdle, as BeamMove 0x1204860 requires.
 // Frames at 30 Hz: pad, graph Advance, then perchEntry / idleEntry or frame(); the hero takes pose().
 // The world has no geometry except the walk scenario's ground.
 // Checked: no host query throws; every air entry hands over to BeamIdle within 3 s with the hero within 0.5 m of
@@ -23,8 +27,10 @@
 // the jump; the BeamIdle jump is type 3 (0x1c on point perches) with flags 0x104 (| 2 for type 3); jump leaves
 // PerchEnter with type 0x1e flags 5, charge with type 0x1c flags 0x104; walk leaves through run() with the request
 // above and skips the perched path for 1.25 s, not before sideWalkoffInputTime in BeamIdle; the poses are finite and two runs give the
-// same pose bytes. Printed: scenarios per kind, hand-offs, drops to fall, jumps, the largest hold distance.
-// Usage: beam_host <file.tslp> <beam.tsbm> <buttons.tbc> <data/anim/graph>
+// same pose bytes; move enters BeamMove (except on short paths) and is back in BeamIdle by the last frame, the hero
+// within 0.01 m of the path's point (ref) from frame 15 on and the ref never past the path's ends. Printed: scenarios per kind, hand-offs, drops to fall, jumps, the largest
+// hold distance, BeamMove entries, the longest walk.
+// Usage: beam_host <file.tslp> <beam.tsbm2> <buttons.tbc> <data/anim/graph>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -34,6 +40,7 @@
 #include <vector>
 
 #include "beam.h"
+#include "ledgesnap.h"
 #include "ledgeworld.h"
 #include "msm2/ledge.h"
 #include "msm2/zip_perch.h"
@@ -106,12 +113,31 @@ struct Host final : msm2host::BeamHost {
   }
 };
 
-enum class Kind { Air, Jump, Charge, Idle, Walk };
+// The camera looks along cam; nothing else of the hero is asked for.
+struct Pad final : msm2host::TmInputHost {
+  msm2::Mat3 cam = msm2::BasisFromDir({0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f});
+  msm2::Mat3 camera() override { return cam; }
+  Vec3 up() override { return {0.0f, 1.0f, 0.0f}; }
+  uint32_t macroFlags() override { return 0; }
+  bool macroF82() override { return false; }
+  void lockMask(uint32_t out[4]) override { std::memset(out, 0, 16); }
+  void addLock(uint32_t, uint32_t, float) override {}
+  bool localF134Clear() override { return true; }
+  bool cacheF1c0() override { return false; }
+  bool gate() override { return true; }
+  bool wingsuitInputTest() override { return false; }
+  bool abilityBusy(uint32_t) override { return false; }
+  int32_t moverMode() override { return 0; }
+  bool inAirTrick() override { return false; }
+};
+
+enum class Kind { Air, Jump, Charge, Idle, Walk, Move };
 
 struct Stats {
-  uint64_t runs[5] = {}, handoffs = 0, falls = 0, jumps = 0, walkoffs = 0, noSideExit = 0;
+  uint64_t runs[6] = {}, handoffs = 0, falls = 0, jumps = 0, walkoffs = 0, noSideExit = 0, moves = 0, moveEntries = 0;
+  uint64_t shortPaths = 0;
   uint64_t kinds[8] = {};
-  float worstHold = 0.0f;
+  float worstHold = 0.0f, longestWalk = 0.0f, shortestWalk = 1e30f;
 };
 
 [[noreturn]] void fail(uint32_t path, const char* what, const char* msg) {
@@ -124,6 +150,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
   const tslp::View& v = world.view();
   msm2host::GraphSwingAnim anim(graphDir);
   msm2host::HostBeam beam(tuning, world, anim);
+  msm2host::LedgeSnapWorld snap(world);
   const st::BeamWalkConfig tuningWalk = msm2host::loadBeamTuning(tuning)->walk;
   Stats s;
   const float dt = 1.0f / 30.0f;
@@ -138,20 +165,24 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
       lg::ClosestPolylineWorld(x, {mid.pos[0], mid.pos[1], mid.pos[2]}, &t, &d);
     else
       lg::ClosestSplineWorld(x, {mid.pos[0], mid.pos[1], mid.pos[2]}, &t, &d, 1);
-    lg::Entry e{};
-    lg::SetRef(e, i + 1, t, 0, nullptr, world);
-    const Vec3 point = e.point;
-    const float tl = std::hypot(e.tangent.x, e.tangent.z);
-    const Vec3 along{e.tangent.x / tl, 0.0f, e.tangent.z / tl};
-    for (const Kind kind : {Kind::Air, Kind::Jump, Kind::Charge, Kind::Idle, Kind::Walk}) {
-      if (kind != Kind::Idle && kind != Kind::Walk && path.perch_type != 4) continue;
-      static const char* const names[] = {"air", "jump", "charge", "idle", "walk"};
+    for (const Kind kind : {Kind::Air, Kind::Jump, Kind::Charge, Kind::Idle, Kind::Walk, Kind::Move}) {
+      if (kind == Kind::Move ? path.perch_type == 4 : kind != Kind::Idle && kind != Kind::Walk && path.perch_type != 4)
+        continue;
+      if (kind == Kind::Move) t = 0.5f;
+      lg::Entry e{};
+      lg::SetRef(e, i + 1, t, 0, nullptr, world);
+      const Vec3 point = e.point;
+      const float tl = std::hypot(e.tangent.x, e.tangent.z);
+      const Vec3 along{e.tangent.x / tl, 0.0f, e.tangent.z / tl};
+      static const char* const names[] = {"air", "jump", "charge", "idle", "walk", "move"};
       const char* what = names[int(kind)];
       const bool shallow = kind == Kind::Jump || kind == Kind::Charge;
       s.runs[int(kind)]++;
       s.kinds[path.perch_type & 7]++;
       beam.reset();
       Host h;
+      Pad pad;
+      pad.cam = msm2::BasisFromDir(along, {0.0f, 1.0f, 0.0f});
       msm2host::HostTmInput input(buttons);
       double inputNow = input.startTime();
       st::TransitionManager tm{};
@@ -175,11 +206,17 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
       }
       Mat4 H = msm2::BasisFromDirPos(hero, {e.tangent.x, 0.0f, e.tangent.z}, {0.0f, 1.0f, 0.0f});
       double idleSince = -1.0;
-      bool left = false;
+      bool left = false, moved = false;
+      int moveEntries = 0;
+      float walk = 0.0f;
+      msm2host::HostBeam::State last = msm2host::HostBeam::State::None;
       for (int f = 0; f < 200; f++, now += dt) {
         inputNow += dt;
         const uint16_t a = kind == Kind::Jump && (f == 20 || f == 21) ? 0x1000 : 0;
-        input.frame(msm2host::RawPad{a, 0, 0, 0, 0, 0, 0}, inputNow, dt);
+        const bool push = kind == Kind::Move && f < 100;
+        tm.stick = push ? along : kind == Kind::Move ? Vec3{0.0f, 0.0f, 0.0f} : tm.stick;
+        tm.f7d4 = push ? 1.0f : kind == Kind::Move ? 0.0f : tm.f7d4;
+        input.frame(msm2host::RawPad{a, 0, 0, 0, int16_t(push ? 32767 : 0), 0, 0}, inputNow, dt);
         anim.frameStart(dt);
         tm.pos = pos(H);
         msm2host::BeamFrame bf{};
@@ -190,11 +227,12 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         bf.moverVel = vel;
         bf.tm = &tm;
         bf.input = &input;
+        bf.inputHost = &pad;
         bf.world = &ground;
         h.takeJump = shallow || (idleSince >= 0.0 && now - idleSince >= 2.0);
         if (f == 0) {
           bool entered;
-          if (kind != Kind::Idle && kind != Kind::Walk) {
+          if (kind != Kind::Idle && kind != Kind::Walk && kind != Kind::Move) {
             msm2::launch::PerchRecord rec{};
             rec.Type = 3;
             rec.Kind = path.perch_type;
@@ -214,7 +252,20 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) fail(i, what, "pose not finite");
         const auto* b = reinterpret_cast<const uint8_t*>(&H);
         out.insert(out.end(), b, b + sizeof H);
-        if (beam.state() == msm2host::HostBeam::State::BeamIdle) {
+        const msm2host::HostBeam::State state = beam.state();
+        if (state == msm2host::HostBeam::State::BeamMove && last != state) moveEntries++;
+        last = state;
+        if (kind == Kind::Move) {
+          if (state != msm2host::HostBeam::State::BeamIdle && state != msm2host::HostBeam::State::BeamMove)
+            fail(i, what, "left BeamIdle / BeamMove");
+          const lg::Entry& r = beam.ref();
+          if (dist(p, r.point) > 0.01f && f >= 15) fail(i, what, "hero off the path point");
+          if (!(r.t >= 0.0f && r.t <= 1.0f)) fail(i, what, "ref past the path's ends");
+          walk = std::fmax(walk, dist(p, point));
+          moved |= state == msm2host::HostBeam::State::BeamMove;
+          continue;
+        }
+        if (state == msm2host::HostBeam::State::BeamIdle) {
           if (shallow) fail(i, what, "PerchEnter handed over to BeamIdle instead of jumping");
           if (idleSince < 0.0) {
             idleSince = now;
@@ -231,6 +282,27 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         } else if (f >= 90) {
           fail(i, what, "no hand-off to BeamIdle or jump within 3 s");
         }
+      }
+      if (kind == Kind::Move) {
+        if (left) {
+          if (h.falls != 1 || h.runs || h.jumps) fail(i, what, "left the perch other than by a drop");
+          s.falls++;
+          continue;
+        }
+        float ahead, behind;
+        st::BeamFinderSides(e, snap, &ahead, &behind);
+        if (!(ahead > 0.255f) && !(behind > 0.255f)) {
+          if (moved) fail(i, what, "BeamMove on a short path");
+          s.shortPaths++;
+          continue;
+        }
+        if (!moved) fail(i, what, "no BeamMove");
+        if (last != msm2host::HostBeam::State::BeamIdle) fail(i, what, "not back in BeamIdle");
+        s.moves++;
+        s.moveEntries += moveEntries;
+        s.longestWalk = std::fmax(s.longestWalk, walk);
+        s.shortestWalk = std::fmin(s.shortestWalk, walk);
+        continue;
       }
       if (kind == Kind::Walk) {
         const bool noSide = (path.flags >> 8) & 1;
@@ -276,14 +348,17 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "two runs differ\n");
     std::abort();
   }
-  std::printf("beam_host: %llu air, %llu jump, %llu charge, %llu idle and %llu walk scenarios (kinds 1/3/4: "
-              "%llu/%llu/%llu), %llu hand-offs to BeamIdle, %llu drops to fall, %llu jumps, %llu walk-offs (%llu paths "
-              "without side exit stay), hero at most %.4f m from the perch point in BeamIdle, pose bytes equal over "
-              "two runs\n",
+  std::printf("beam_host: %llu air, %llu jump, %llu charge, %llu idle, %llu walk and %llu move scenarios (kinds "
+              "1/3/4: %llu/%llu/%llu), %llu hand-offs to BeamIdle, %llu drops to fall, %llu jumps, %llu walk-offs (%llu "
+              "paths without side exit stay), hero at most %.4f m from the perch point in BeamIdle, %llu moves back "
+              "in BeamIdle with %llu BeamMove entries (walks %.2f..%.2f m), %llu short paths stay, pose bytes equal "
+              "over two runs\n",
               (unsigned long long)s.runs[0], (unsigned long long)s.runs[1], (unsigned long long)s.runs[2],
-              (unsigned long long)s.runs[3], (unsigned long long)s.runs[4], (unsigned long long)s.kinds[1],
-              (unsigned long long)s.kinds[3], (unsigned long long)s.kinds[4], (unsigned long long)s.handoffs,
-              (unsigned long long)s.falls, (unsigned long long)s.jumps, (unsigned long long)s.walkoffs,
-              (unsigned long long)s.noSideExit, s.worstHold);
+              (unsigned long long)s.runs[3], (unsigned long long)s.runs[4], (unsigned long long)s.runs[5],
+              (unsigned long long)s.kinds[1], (unsigned long long)s.kinds[3], (unsigned long long)s.kinds[4],
+              (unsigned long long)s.handoffs, (unsigned long long)s.falls, (unsigned long long)s.jumps,
+              (unsigned long long)s.walkoffs, (unsigned long long)s.noSideExit, s.worstHold,
+              (unsigned long long)s.moves, (unsigned long long)s.moveEntries, s.shortestWalk, s.longestWalk,
+              (unsigned long long)s.shortPaths);
   return 0;
 }
