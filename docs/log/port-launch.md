@@ -345,3 +345,15 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   the driver's BatchB (order not measured; both read only the target and phase); SlingSweep = World::sweep;
   IntroProbeHit reads both results and releases the handles. launch_host 1294/1294; offline swr80 timeline
   unchanged. vf36 (sounds) is an engine call, empty on the host. OnExit 0x139a7a0 decoded in the RE doc.
+
+10-02 05:00 Processor OnExit 0x139a7a0 ported (ProcOnExit, port/launch/proc.cpp; ProcExitEngine in launch.h).
+  launch_proc_oracle runs the original with its 29 calls patched to loggers (fake [cache] objects present or
+  null at random, next state none / HeroStateFall / HeroStateJump, handles that resolve or not) and compares call
+  logs, processor bytes, mover 0x800 bytes, [cache+0x2a8] and the message: 300,000 cases, 0 mismatches.
+  Mutations (0x40000 bit, F517 inverted, +0x244 not cleared) give 114,407 / 254,641 / 187,231 mismatches.
+  The exe does not null-check component 0xbe27550 before passing +0x3bc (the hero always has it).
+  HostLaunch::check runs it after the driver OnExit, as swing does (swing-state-machine.md): ExitTo::Fall when
+  TmFall took the transition, else Other; up (0, 1, 0) (base vf40). Real: graph Restart(0), SetVarInt(0x4548da6,
+  0xfe3ea8d6), tracker +0x13a = 1 (new LaunchHost::TrackerExit, ported.cpp). STAND-IN: mover (the host makes
+  none of the enter-side mover writes, so Mover() is null), listener signals, [cache+0xa8]/[cache+0x2a8], the
+  exit message. launch_host 1294/1294.

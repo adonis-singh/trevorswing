@@ -320,7 +320,8 @@ struct ZipToPointLaunch {
   uint8_t F511;
   uint8_t RootBackward;      // +0x512 FollowRoot in PhaseApproach2: back along the target forward
   uint8_t F513, F514, F515, F516;  // +0x513..+0x516
-  uint8_t pad517[0x520 - 0x517];
+  uint8_t F517;                    // +0x517 OnExit also releases hero signal 1
+  uint8_t pad518[0x520 - 0x518];
   // Clip events (vf29 0x139b950, 0x139ed80).
   float EventTime;           // +0x520 event 0xc2b52c3b time (0.1)
   uint32_t EventClip;        // +0x524 instance id of the clip with that event
@@ -522,6 +523,37 @@ void BatchStep(ZipToPointLaunch& p, float dt, anim::AnimGraph& g, ProcEngine& e)
 // 0), moved toward the hero across XZ by max(d.y / |d|, 0.5) when the target is more than 0.2 above A (d = target
 // - A).
 void AirSlingValidation(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEngine& e);
+
+// Engine calls of the processor OnExit 0x139a7a0. Each call that reads a cache pointer or resolves a handle does
+// nothing when it is null or does not resolve.
+struct ProcExitEngine {
+  virtual void BaseExit() = 0;          // StateProcessorBase::vf13 0x3674a80 (its vf+0x90 is empty here)
+  virtual uint8_t* Mover() = 0;         // [[p+0xf0]+0xf8] MoverStandard bytes, null without one
+  virtual void MoverFlagsClear() = 0;   // 0x119e210: hero component 0xc22b320 +0x77c &= ~0xa0
+  virtual void MoverTimeScales() = 0;   // hero component 0xc22b210 setters 0x350c8e0/cab0/c7e0/cbb0 with 3.0
+  virtual void MoverUp(const Vec3& up) = 0;  // 0x3509be0(mover +0x5f4, &up)
+  virtual void RiderRelease() = 0;      // 0x3533ce0(0x35139d0(mover), 0)
+  virtual void TargetExit() = 0;        // entity +0x100 (0x28a8970), its component 0xae9d900: 0xba4280(comp, hero id)
+  virtual void MoverManagerExit() = 0;  // 0x350cd30([cache+0xf0])
+  virtual void TrackerExit() = 0;       // 0xf2f430([cache+0x250]): +0x13a = 1
+  virtual void GraphRestart() = 0;      // 0x28cb150([cache+0x50], 0)
+  virtual void Signal(uint32_t id) = 0;  // [cache+0x60] vf+0x58(id, 2)
+  virtual void PhaseSounds(bool stop) = 0;  // vf36 0x139cf50
+  virtual bool WebLineRelease() = 0;    // 0x29bd7b0(+0x244) resolves: 0x1465100(h, 1), 0x1465110(h, 0); true then
+  virtual void CustomActorExit() = 0;   // +0x23c (0x28a8970): 0x2bd7300(hero component 0xbe27550 +0x3bc, entity)
+  virtual void ObjClear(uint32_t flags) = 0;  // [cache+0xa8] vf+0x58(flags)
+  virtual void Flag2a8() = 0;           // [cache+0x2a8] +0x88 |= 8
+  virtual void GraphHash(uint32_t var, uint32_t value) = 0;  // 0x28ce990([cache+0x50], var, value)
+  // 0x2a3eea0(0xbb51c20, 0x7a29b704, hero id, ...) with +0x138 = target, +8 and +0x18 |= 0x200.
+  virtual void ExitMessage(uint32_t target) = 0;
+};
+enum class ExitTo { None, Fall, Other };  // OnExit's next state: none, HeroStateFall 0xb244ea0, any other
+// vf13 OnExit 0x139a7a0(p, next, arg). With a mover: +0x154 bit 0 and +0x77c bit 0x200 cleared, MoverFlagsClear,
+// F50f: +0x154 |= 0x40000, F500: MoverTimeScales, +0x104 = up (vf40; the base 0x139d2a0 gives (0, 1, 0)),
+// MoverUp, RiderRelease. Then TargetExit, MoverManagerExit, F507: TrackerExit, into a fall GraphRestart, F517:
+// Signal(1), Signal(0x27), PhaseSounds(stop), WebLineRelease (HeroComp1c = 0 when it resolved), CustomActorExit,
+// ObjClear(ObjFlags), Flag2a8, direction tag 0x4548da6 = any, and with a next state ExitMessage(TargetHandle).
+void ProcOnExit(ZipToPointLaunch& p, ExitTo next, const Vec3& up, ProcExitEngine& e);
 
 // ---- processor queries (called by the driver) -----------------------------------------------------
 

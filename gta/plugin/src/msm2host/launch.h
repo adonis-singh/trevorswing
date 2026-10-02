@@ -93,6 +93,7 @@ public:
     // power).
     virtual void TrackerLaunch(float stick, float power) = 0;
     virtual void TrackerReset() = 0;                      // OnExit: 0xf32fd0(tracker, 0), tracker +0x76e &= 0xef
+    virtual void TrackerExit() = 0;                       // processor OnExit with +0x507: 0xf2f430, tracker +0x13a = 1
     // 0x144c390 (on) / 0x144c5b0 (off): HeroAbilityLock vf10(0x25, 2, 0) / vf11(0x25, 2), and HeroAttackImmunity
     // +0x50 += 1 / -= 1 (floored at 0), which nothing on the host reads.
     virtual void AbilityLock(bool on) = 0;

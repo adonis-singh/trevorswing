@@ -354,6 +354,7 @@ struct HostLaunch::Impl {
         Impl& m;
         L::QueryEngine& qe;
         bool left = false;  // a host transition was taken (CheckTransitions may still return 0)
+        bool fell = false;  // that transition went to HeroStateFall
         ExitQ(Impl& i, L::QueryEngine& e) : m(i), qe(e) {}
         bool took(bool t) {
             left |= t;
@@ -363,7 +364,10 @@ struct HostLaunch::Impl {
         bool ProcE890() override { return L::ApproachDone(m.p, qe); }
         uint8_t ProcFfe0() override { return L::ProcF509(m.p); }
         bool TmToTarget(uint8_t arg) override { return took(m.host->ToTarget(arg)); }
-        bool TmFall(const Vec3& v) override { return took(m.host->Fall(v)); }
+        bool TmFall(const Vec3& v) override {
+            fell = m.host->Fall(v);
+            return took(fell);
+        }
         bool DodgeResult() override { return m.result(m.d.DodgeHandle) != nullptr; }
         bool PathResult(int i) override { return m.result(m.d.PathHandle[i]) != nullptr; }
         float PathFrac0() override { return m.result(m.d.PathHandle[0])->frac; }
@@ -428,6 +432,32 @@ struct HostLaunch::Impl {
         void RumbleB(float) override {}
         const uint8_t* PointLaunchConfig() override { return reinterpret_cast<const uint8_t*>(&m.tun->cfg); }
         void CameraShake(uint64_t shake) override { m.shakes.spawn(shake, false, false); }
+    };
+
+    // ---- processor OnExit ----------------------------------------------------------------------------------
+    struct ProcExitQ final : L::ProcExitEngine {
+        Impl& m;
+        explicit ProcExitQ(Impl& i) : m(i) {}
+        void BaseExit() override {}
+        uint8_t* Mover() override { return nullptr; }  // STAND-IN: the host makes none of the enter-side mover writes
+        void MoverFlagsClear() override { unreachable("processor OnExit mover"); }
+        void MoverTimeScales() override { unreachable("processor OnExit mover"); }
+        void MoverUp(const Vec3&) override { unreachable("processor OnExit mover"); }
+        void RiderRelease() override { unreachable("processor OnExit mover"); }
+        void TargetExit() override {}        // STAND-IN: no target path component 0xae9d900
+        void MoverManagerExit() override {}  // STAND-IN: HeroMoverManager velocity offsets not hosted
+        void TrackerExit() override { m.host->TrackerExit(); }
+        void GraphRestart() override { m.graph.Restart(0); }
+        void Signal(uint32_t) override {}  // STAND-IN: no listener
+        void PhaseSounds(bool) override {}  // STAND-IN: no sounds
+        bool WebLineRelease() override { return false; }  // vf36 is not ported, so +0x244 never holds a line
+        void CustomActorExit() override {
+            if (m.p.CustomActor != 0) unreachable("CustomPointLaunch actor");
+        }
+        void ObjClear(uint32_t) override {}  // STAND-IN: [cache+0xa8] object not on the host
+        void Flag2a8() override {}           // STAND-IN: [cache+0x2a8] object not on the host
+        void GraphHash(uint32_t var, uint32_t value) override { m.graph.SetVarInt(var, int32_t(value)); }
+        void ExitMessage(uint32_t) override {}  // STAND-IN: no message list 0xbb51c20
     };
 
     // ---- driver batch B, exit probe, sounds, fade ------------------------------------------------------
@@ -750,6 +780,7 @@ struct HostLaunch::Impl {
     GraphQ graphQ{*this};
     EnterQ enterQ{*this};
     ExitFxQ exitFx{*this};
+    ProcExitQ pexitQ{*this};
     BatchQ batchQ{*this, enterQ};
     MotionQ motionQ{*this};
     ProcQ procQ{*this};
@@ -859,6 +890,7 @@ bool HostLaunch::check(const LaunchFrame& f, LaunchHost& h) {
     }
     if (left) {
         L::OnExit(m.d, 0, m.exitFx);
+        L::ProcOnExit(m.p, q.fell ? L::ExitTo::Fall : L::ExitTo::Other, {0.0f, 1.0f, 0.0f}, m.pexitQ);
         m.live = false;
     }
     m.end();

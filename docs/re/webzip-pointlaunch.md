@@ -198,7 +198,7 @@ vf36 0x139cf50(p, stop) with `+0x516` (1 from the constructor 0x1399c10, cleared
 0xab5230 / 0xab5290, stop 0xab25e0 / 0x10ebec0) started when TimeInPhase passes `+0x520` / `+0x528` in phase
 `+0x524` / `+0x52c` (then 1e30), and the web line handle `+0x244` (0x14650b0 / 0x14650e0). Not ported.
 
-OnEnter 0x1399e70. OnExit 0x139a7a0(p, next class, arg), not ported: base 0x3674a80; with the mover
+OnEnter 0x1399e70. OnExit 0x139a7a0(p, next class, arg), ported as ProcOnExit (launch_proc_oracle): base 0x3674a80; with the mover
 `[[p+0xf0]+0xf8]`: `+0x154 &= ~1`, `+0x77c &= ~0x200`, 0x119e210 (hero mover component 0xc22b320 `+0x77c &=
 ~0xa0`), `+0x50f`: `+0x154 |= 0x40000`, `+0x500`: the 0xc22b210 setters with 3.0, up = vf40 (base 0x139d2a0:
 (0, 1, 0)) into `+0x104` and 0x3509be0(`+0x5f4`), rider release 0x3533ce0(0x35139d0(mover), 0). Then the

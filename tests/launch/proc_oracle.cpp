@@ -208,6 +208,12 @@ uint64_t compare_logs(uint64_t& bad, const char* name, uint64_t i, const std::ve
 }
 
 template <class T>
+T at(const uint8_t* b, size_t o) {
+  T v;
+  std::memcpy(&v, b + o, sizeof v);
+  return v;
+}
+template <class T>
 void put(uint8_t* b, size_t o, const T& v) {
   std::memcpy(b + o, &v, sizeof v);
 }
@@ -310,6 +316,139 @@ void random_sling(Rng& r, uint8_t* raw, float* dt, Mat4* hero) {
   std::memcpy(raw, &p, sizeof p);
 }
 
+// ---- OnExit 0x139a7a0 ------------------------------------------------------------------------------------
+
+// The objects behind the cache pointers; each is null in some cases. Handles 7 (target), 9 (custom actor) and 5
+// (web line) resolve.
+alignas(16) uint8_t g_cache[0x300], g_hero[0x100], g_mover[0x800], g_hmm[0x10], g_tracker[0x10], g_graph[0x10],
+    g_rider[0x10], g_pathc[0x10], g_exclc[0x400], g_ent[0x10], g_cact[0x10], g_wl[0x10], g_2a8[0x100], g_msg[0x140];
+void* g_vtable[0x60];
+struct FakeObj {
+  void** vt;
+} g_sig, g_obj;
+void* g_sigvt[16];
+void* g_objvt[16];
+bool g_hasPath;
+const uint32_t kHeroId = 0x1234567;
+
+MSABI void o_base(void*, void*, void*) { elog(0x3674a80, 0, 0); }
+MSABI void o_mflags(void* hero) {
+  elog(0x119e210, hero == g_hero);
+  g_mover[0x77c] &= 0x5f;
+}
+MSABI void* o_comp(void*, void* cls) {
+  if (cls == (void*)RVA(0xc22b210)) return g_hmm;
+  if (cls == (void*)RVA(0xae9d900)) return g_hasPath ? g_pathc : nullptr;
+  if (cls == (void*)RVA(0xbe27550)) return g_exclc;
+  std::abort();
+}
+MSABI void o_set1(void* c, float v) { elog(0x350c8e0, c == g_hmm, bits(v)); }
+MSABI void o_set2(void* c, float v) { elog(0x350cab0, c == g_hmm, bits(v)); }
+MSABI void o_set3(void* c, float v) { elog(0x350c7e0, c == g_hmm, bits(v)); }
+MSABI void o_set4(void* c, float v) { elog(0x350cbb0, c == g_hmm, bits(v)); }
+MSABI void o_up(void* dst, const Vec3* up) { elog(0x3509be0, dst == g_mover + 0x5f4, vbits(*up) ^ bits(up->z)); }
+MSABI void* o_rider(void* m) { return m == g_mover ? g_rider : nullptr; }
+MSABI void o_release(void* r, uint32_t keep) { elog(0x3533ce0, r == g_rider, keep); }
+MSABI void* o_resolve(const uint32_t* h) { return *h == 7 ? g_ent : *h == 9 ? g_cact : nullptr; }
+MSABI uint32_t* o_heroid(void*, uint32_t* out) {
+  *out = kHeroId;
+  return out;
+}
+MSABI void o_texit(void* c, uint32_t id) { elog(0xba4280, c == g_pathc, id); }
+MSABI void o_mmexit(void* h) { elog(0x350cd30, h == g_hmm); }
+MSABI void o_trk(void* t) { elog(0xf2f430, t == g_tracker); }
+MSABI void o_restart(void* g, uint32_t layer) { elog(0x28cb150, g == g_graph, layer); }
+MSABI void o_sig(void* o, uint32_t id, uint32_t b) { elog(0x60058, o == &g_sig, id | uint64_t(b) << 32); }
+MSABI void o_vf36(void*, uint8_t stop) { elog(0x139cf50, stop); }
+MSABI void* o_wl(const uint32_t* h) { return *h == 5 ? g_wl : nullptr; }
+MSABI void o_wl1(void* h, uint32_t a) { elog(0x1465100, h == g_wl, a); }
+MSABI void o_wl2(void* h, uint32_t a) { elog(0x1465110, h == g_wl, a); }
+MSABI void o_cact(void* dst, void* ent) { elog(0x2bd7300, dst == g_exclc + 0x3bc, ent == g_cact); }
+MSABI void o_obj(void* o, uint32_t flags) { elog(0xa8058, o == &g_obj, flags); }
+MSABI void o_hash(void* g, uint32_t var, uint32_t val) { elog(0x28ce990, g == g_graph, var | uint64_t(val) << 32); }
+MSABI void* o_msg(void* list, uint32_t type, uint32_t id) {
+  elog(0x2a3eea0, list == (void*)RVA(0xbb51c20), type | uint64_t(id) << 32);
+  return g_msg;
+}
+
+struct PortExit final : ProcExitEngine {
+  static void* cache(size_t o) { return at<void*>(g_cache, o); }
+  static bool resolves(uint32_t h) { return h == 7 || h == 9; }
+  void BaseExit() override { elog(0x3674a80, 0, 0); }
+  uint8_t* Mover() override { return (uint8_t*)cache(0xf8); }
+  void MoverFlagsClear() override { o_mflags(g_hero); }
+  void MoverTimeScales() override {
+    for (uint64_t f : {0x350c8e0, 0x350cab0, 0x350c7e0, 0x350cbb0}) elog(f, 1, bits(3.0f));
+  }
+  void MoverUp(const Vec3& up) override { elog(0x3509be0, 1, vbits(up) ^ bits(up.z)); }
+  void RiderRelease() override { elog(0x3533ce0, 1, 0); }
+  void TargetExit() override {
+    if (resolves(target) && g_hasPath) elog(0xba4280, 1, kHeroId);
+  }
+  void MoverManagerExit() override {
+    if (cache(0xf0)) elog(0x350cd30, 1);
+  }
+  void TrackerExit() override {
+    if (cache(0x250)) elog(0xf2f430, 1);
+  }
+  void GraphRestart() override {
+    if (cache(0x50)) elog(0x28cb150, 1, 0);
+  }
+  void Signal(uint32_t id) override {
+    if (cache(0x60)) elog(0x60058, 1, id | 2ull << 32);
+  }
+  void PhaseSounds(bool stop) override { elog(0x139cf50, stop); }
+  bool WebLineRelease() override {
+    if (webLine != 5) return false;
+    elog(0x1465100, 1, 1);
+    elog(0x1465110, 1, 0);
+    return true;
+  }
+  void CustomActorExit() override {
+    if (resolves(custom)) elog(0x2bd7300, 1, custom == 9);
+  }
+  void ObjClear(uint32_t flags) override {
+    if (cache(0xa8)) elog(0xa8058, 1, flags);
+  }
+  void Flag2a8() override {
+    if (uint8_t* o = (uint8_t*)cache(0x2a8)) o[0x88] |= 8;
+  }
+  void GraphHash(uint32_t var, uint32_t value) override {
+    if (cache(0x50)) elog(0x28ce990, 1, var | uint64_t(value) << 32);
+  }
+  void ExitMessage(uint32_t t) override {
+    elog(0x2a3eea0, 1, 0x7a29b704 | uint64_t(kHeroId) << 32);
+    put(g_msg, 0x138, t);
+    put(g_msg, 8, at<uint64_t>(g_msg, 8) | 0x200);
+    put(g_msg, 0x18, at<uint64_t>(g_msg, 0x18) | 0x200);
+  }
+  uint32_t target = 0, custom = 0, webLine = 0;
+};
+
+void random_exit(Rng& r, uint8_t* raw, void** next) {
+  for (size_t o = 0; o < sizeof(ZipToPointLaunch); o += 4) put(raw, o, (uint32_t)r.next());
+  put(raw, 0, (void*)g_vtable);
+  put(raw, 0x10, (void*)g_hero);
+  put(raw, 0xf0, (void*)g_cache);
+  for (size_t o : {0x4fd, 0x500, 0x507, 0x50f, 0x517})
+    raw[o] = r.chance(40) ? 0 : r.chance(50) ? 1 : (uint8_t)r.next();
+  put(raw, 0x100, uint32_t(r.chance(60) ? 7 : r.next() % 16));
+  put(raw, 0x23c, uint32_t(r.chance(60) ? 9 : r.next() % 16));
+  put(raw, 0x244, uint32_t(r.chance(60) ? 5 : r.next() % 16));
+  for (size_t o = 0; o < sizeof g_hero; o += 4) put(g_hero, o, (uint32_t)r.next());
+  put(g_hero, 0x88, uint16_t(r.chance(50) ? 0 : r.next()));
+  for (size_t o = 0; o < sizeof g_mover; o += 4) put(g_mover, o, (uint32_t)r.next());
+  for (size_t o = 0; o < sizeof g_2a8; o += 4) put(g_2a8, o, (uint32_t)r.next());
+  for (size_t o = 0; o < sizeof g_msg; o += 4) put(g_msg, o, (uint32_t)r.next());
+  std::memset(g_cache, 0, sizeof g_cache);
+  const std::pair<size_t, void*> ptrs[] = {{0xf8, g_mover}, {0xf0, g_hmm},  {0x250, g_tracker}, {0x50, g_graph},
+                                           {0x60, &g_sig},  {0xa8, &g_obj}, {0x2a8, g_2a8}};
+  for (auto [o, ptr] : ptrs) put(g_cache, o, r.chance(85) ? ptr : nullptr);
+  g_hasPath = r.chance(70);
+  const uint64_t k = r.next() % 4;
+  *next = k == 0 ? nullptr : k == 1 ? (void*)RVA(0xb244ea0) : (void*)RVA(0xb245e90);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -354,6 +493,65 @@ int main(int argc, char** argv) {
       fails += f;
     }
     result("IssueAirSlingValidation 0x13a00d0", N, bad, " (" + std::to_string(pulled) + " ends moved toward the hero)");
+  }
+
+  {
+    const std::pair<uint64_t, void*> sites[] = {
+        {0x139a7c4, (void*)&o_base},    {0x139a7f5, (void*)&o_mflags},  {0x139a838, (void*)&o_comp},
+        {0x139a843, (void*)&o_comp},    {0x139a85a, (void*)&o_set1},    {0x139a866, (void*)&o_set2},
+        {0x139a872, (void*)&o_set3},    {0x139a87e, (void*)&o_set4},    {0x139a8c7, (void*)&o_up},
+        {0x139a8cf, (void*)&o_rider},   {0x139a8d9, (void*)&o_release}, {0x139a8e5, (void*)&o_resolve},
+        {0x139a907, (void*)&o_comp},    {0x139a912, (void*)&o_comp},    {0x139a92a, (void*)&o_heroid},
+        {0x139a934, (void*)&o_texit},   {0x139a94c, (void*)&o_mmexit},  {0x139a96d, (void*)&o_trk},
+        {0x139a995, (void*)&o_restart}, {0x139a9ec, (void*)&o_wl},      {0x139aa03, (void*)&o_wl1},
+        {0x139aa0d, (void*)&o_wl2},     {0x139aa20, (void*)&o_resolve}, {0x139aa4e, (void*)&o_comp},
+        {0x139aa59, (void*)&o_comp},    {0x139aa68, (void*)&o_cact},    {0x139aac9, (void*)&o_hash},
+        {0x139aae6, (void*)&o_heroid},  {0x139ab30, (void*)&o_msg}};
+    for (auto [s, f] : sites) patch_call(s, f);
+    std::memcpy(g_vtable, (void*)RVA(0x5464540), sizeof g_vtable);
+    g_vtable[0x120 / 8] = (void*)&o_vf36;
+    g_sigvt[0x58 / 8] = (void*)&o_sig;
+    g_objvt[0x58 / 8] = (void*)&o_obj;
+    g_sig.vt = g_sigvt;
+    g_obj.vt = g_objvt;
+    using Fn = MSABI void (*)(void*, void*, void*);
+    auto fn = (Fn)RVA(0x139a7a0);
+    Rng r(2);
+    uint64_t bad = 0, msgs = 0;
+    PortExit e;
+    for (uint64_t i = 0; i < N; i++) {
+      alignas(16) uint8_t raw[sizeof(ZipToPointLaunch)];
+      void* next;
+      random_exit(r, raw, &next);
+      ZipToPointLaunch p;
+      std::memcpy(&p, raw, sizeof p);
+      uint8_t mover0[sizeof g_mover], a2a8[sizeof g_2a8], msg0[sizeof g_msg];
+      std::memcpy(mover0, g_mover, sizeof g_mover);
+      std::memcpy(a2a8, g_2a8, sizeof g_2a8);
+      std::memcpy(msg0, g_msg, sizeof g_msg);
+      g_log.clear();
+      fn(raw, next, nullptr);
+      const std::vector<Ev> want = g_log;
+      uint8_t moverW[sizeof g_mover], a2a8W[sizeof g_2a8], msgW[sizeof g_msg];
+      std::memcpy(moverW, g_mover, sizeof g_mover);
+      std::memcpy(a2a8W, g_2a8, sizeof g_2a8);
+      std::memcpy(msgW, g_msg, sizeof g_msg);
+      std::memcpy(g_mover, mover0, sizeof g_mover);
+      std::memcpy(g_2a8, a2a8, sizeof g_2a8);
+      std::memcpy(g_msg, msg0, sizeof g_msg);
+      g_log.clear();
+      e.target = p.TargetHandle, e.custom = p.CustomActor, e.webLine = p.HeroComp1c;
+      const ExitTo to = !next ? ExitTo::None : next == (void*)RVA(0xb244ea0) ? ExitTo::Fall : ExitTo::Other;
+      ProcOnExit(p, to, {0.0f, 1.0f, 0.0f}, e);
+      msgs += to != ExitTo::None;
+      uint64_t f = compare_logs(bad, "ProcOnExit", i, g_log, want);
+      if (!f) f = report_first(bad, "ProcOnExit processor", i, &p, raw, sizeof p);
+      if (!f) f = report_first(bad, "ProcOnExit mover", i, g_mover, moverW, sizeof g_mover);
+      if (!f) f = report_first(bad, "ProcOnExit [cache+0x2a8]", i, g_2a8, a2a8W, sizeof g_2a8);
+      if (!f) f = report_first(bad, "ProcOnExit message", i, g_msg, msgW, sizeof g_msg);
+      fails += f;
+    }
+    result("OnExit 0x139a7a0", N, bad, " (" + std::to_string(msgs) + " with a next state)");
   }
   return fails ? 1 : 0;
 }

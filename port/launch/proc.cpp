@@ -626,4 +626,40 @@ void AirSlingValidation(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEng
   std::memcpy(p.Probe[1], &hb, 4);
 }
 
+void ProcOnExit(ZipToPointLaunch& p, ExitTo next, const Vec3& up, ProcExitEngine& e) {
+  e.BaseExit();
+  if (uint8_t* m = e.Mover()) {
+    uint32_t f154, f77c;
+    std::memcpy(&f154, m + 0x154, 4);
+    std::memcpy(&f77c, m + 0x77c, 4);
+    f154 &= ~1u;
+    f77c &= ~0x200u;
+    std::memcpy(m + 0x154, &f154, 4);
+    std::memcpy(m + 0x77c, &f77c, 4);
+    e.MoverFlagsClear();
+    if (p.F50f) {
+      std::memcpy(&f154, m + 0x154, 4);
+      f154 |= 0x40000u;
+      std::memcpy(m + 0x154, &f154, 4);
+    }
+    if (p.F500) e.MoverTimeScales();
+    std::memcpy(m + 0x104, &up, 12);
+    e.MoverUp(up);
+    e.RiderRelease();
+  }
+  e.TargetExit();
+  e.MoverManagerExit();
+  if (p.F507) e.TrackerExit();
+  if (next == ExitTo::Fall) e.GraphRestart();
+  if (p.F517) e.Signal(1);
+  e.Signal(0x27);
+  e.PhaseSounds(true);
+  if (e.WebLineRelease()) p.HeroComp1c = 0;
+  e.CustomActorExit();
+  e.ObjClear(p.ObjFlags);
+  e.Flag2a8();
+  e.GraphHash(0x4548da6, 0xfe3ea8d6);
+  if (next != ExitTo::None) e.ExitMessage(p.TargetHandle);
+}
+
 }  // namespace msm2::launch

@@ -126,6 +126,7 @@ struct Host final : msm2host::LaunchHost {
   void TrackerFallMode0() override {}
   void TrackerLaunch(float, float) override {}
   void TrackerReset() override {}
+  void TrackerExit() override {}
   int locks = 0;
   bool locked = false;
   void AbilityLock(bool on) override {

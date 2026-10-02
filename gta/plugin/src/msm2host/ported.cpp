@@ -1512,6 +1512,7 @@ private:
             o->tun_->trk[0x3ad] = 0;  // 0xf32fd0(tracker, 0)
             o->tun_->trk[0x76e] &= 0xef;
         }
+        void TrackerExit() override { o->tun_->trk[0x13a] = 1; }  // 0xf2f430(tracker)
         void AbilityLock(bool on) override {
             if (on)
                 o->lockAdd(0x25);
