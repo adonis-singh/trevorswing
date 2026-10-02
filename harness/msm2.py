@@ -137,6 +137,17 @@ def lock_owner():
 
 QUEUE = REPO / f"data/locks/{INSTANCE}.queue"
 QUEUE_STALE_S = 180
+TESTSET_RUN = REPO / "data/recordings/testset.run"  # record_testset's run lock: file "run" = "<pid> <instance>"
+
+
+def testset_run_instance():
+    """Instance a live record_testset run records on, else None. While it runs, the other instance takes no
+    new session (lead 10-01 23:28: two games at once cost the recording its frame rate)."""
+    try:
+        pid, instance = (TESTSET_RUN / "run").read_text().split()
+    except FileNotFoundError:
+        return None
+    return instance if Path(f"/proc/{pid}").exists() else None
 
 
 def second_in_line():
@@ -177,6 +188,10 @@ def try_lock(owner, second=False):
     ahead = queue_ahead(owner, second)
     if ahead:
         print(f"{INSTANCE} lock: waiting behind {ahead}")
+        return False
+    run = testset_run_instance()
+    if run not in (None, INSTANCE):
+        print(f"{INSTANCE} lock: waiting, the test set records on {run}")
         return False
     try:
         LOCK.mkdir()

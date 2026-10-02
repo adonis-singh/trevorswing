@@ -30,7 +30,8 @@ deterministic; one bad session should not throw away the others). Hooks never ca
 in any session and dumps unreadable in every call are listed under "problems" in summary.json and printed.
 The MSM2 lock is taken for each recording and released after it, so other workstreams can get in between;
 each session joins the lock queue right behind its head (msm2.queue_ahead second=True), so test set
-sessions alternate with other workstreams' sessions.
+sessions alternate with other workstreams' sessions. While a run is active, the other MSM2 instance takes
+no new session (msm2.testset_run_instance).
 """
 import json
 import os
@@ -211,21 +212,24 @@ def main():
     record_set(sources)
 
 
-RUN_LOCK = REC / "testset.run"
+RUN_LOCK = msm2.TESTSET_RUN
 
 
 def run_lock():
     """One full test set run at a time (a second one would delete the first one's testset.new). The lock
-    directory holds the PID; it is released at exit and taken over only if that PID is gone."""
+    directory's file "run" holds the PID and the instance (msm2.testset_run_instance keeps the other instance
+    free meanwhile); it is released at exit and taken over only if that PID is gone."""
     import atexit
     try:
         RUN_LOCK.mkdir()
     except FileExistsError:
-        pid = int((RUN_LOCK / "pid").read_text())
+        pid = int((RUN_LOCK / "run").read_text().split()[0])
         assert not Path(f"/proc/{pid}").exists(), f"another test set run is active (pid {pid})"
         shutil.rmtree(RUN_LOCK)
         RUN_LOCK.mkdir()
-    (RUN_LOCK / "pid").write_text(f"{os.getpid()}\n")
+    tmp = RUN_LOCK / ".run"
+    tmp.write_text(f"{os.getpid()} {msm2.INSTANCE}\n")
+    os.replace(tmp, RUN_LOCK / "run")
     atexit.register(shutil.rmtree, RUN_LOCK)
 
 
