@@ -31,7 +31,7 @@
 //           0.255 m of ledge on both sides (the BeamPathFinder's sides after the entry) stay in BeamIdle, as BeamMove
 //           0x1204860 requires.
 // Frames at 30 Hz: pad, graph Advance, the hero's LedgePathHunter, then perchEntry / idleEntry or frame(); the hero
-// takes pose(). The world has no geometry except the walk scenario's ground; the hero capsule's radius is 0.4
+// takes pose(). BeamMove's camera alignment writes a FollowController nothing reads. The world has no geometry except the walk scenario's ground; the hero capsule's radius is 0.4
 // (data/gta/tuning/hero_mover.tmv +0x78).
 // Checked: no host query throws; every air entry hands over to BeamIdle within 3 s with the hero within 0.5 m of the
 // perch point, and every air and idle scenario holds the hero within 0.01 m of it from 0.5 s in BeamIdle until the jump
@@ -147,6 +147,8 @@ struct Host final : msm2host::BeamHost {
     skipHandle = handle;
     skipTime = time;
   }
+  // No mover here: the hero takes the facing at once.
+  msm2::Mat3 turn(const Mat4&, const Vec3& facing, bool) override { return msm2::BasisFromDir(facing, {0.0f, 1.0f, 0.0f}); }
 };
 
 // The camera looks along cam; nothing else of the hero is asked for.
@@ -191,6 +193,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
   msm2::tracker::Tracker trk{};
   alignas(16) uint8_t mover[0x780] = {};
   auto hunter = std::make_unique<lg::Hunter>();
+  auto camera = std::make_unique<msm2::camera::FollowController>();
   const st::BeamWalkConfig tuningWalk = msm2host::loadBeamTuning(tuning)->walk;
   Stats s;
   const float dt = 1.0f / 30.0f;
@@ -280,6 +283,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         bf.moverRadius = 0.4f;
         bf.tracker = &trk;
         bf.moverImage = mover;
+        bf.camera = camera.get();
         trk.charge = kind != Kind::Crouch     ? 0.0f
                      : f >= 100              ? std::fmin(float(f - 99) / 30.0f, 1.0f)
                      : f >= 40 && f < 75     ? std::fmin(float(f - 39) / 30.0f, 1.0f)

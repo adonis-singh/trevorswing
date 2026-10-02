@@ -24,8 +24,8 @@
 // The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the perch
 // classes and the event payload types the states query (0x3bff28c9, 0xfaac5e2, 0x372bbe14 with its DriverName). Not
 // MSM2 here (each
-// marked STAND-IN in beam.cpp): the hero moves by the states' displacement and takes their orientation at once (no
-// mover or capsule; BeamMove's MoverStandard_Move turn flag is ignored), the camera's look-at layer floats, impact
+// marked STAND-IN in beam.cpp): the hero moves by the states' displacement (no mover or capsule; the facing turns
+// through BeamHost::turn), the camera's look-at layer floats, impact
 // effect and jump blend, the hand IK, sounds, the processor OnExits of PerchEnter / BeamIdle and vfa0 (hand pose),
 // the source state bit 0x29deee0 tests (0 here), HeroBeamCollision's charge-jump arc tests 0xf11bc0 / 0xf120d0, the
 // BeamIdle perch mode of [cache+0x278] (-1), the [cache+0xe8] points (none near), mover mode / camera flag writes, the actor events 0xf2f3e0 / 0xf328e0 and mover 0x3514aa0, the clip
@@ -109,6 +109,10 @@ public:
     virtual bool run(const msm2::state::BeamRunRequest& r) = 0;
     // 0x114f520 on the zip targeting [cache+0x258]: the perch gather skips the entity of handle for time seconds.
     virtual void skipPerched(uint64_t handle, float time) = 0;
+    // MoverStandard_Move 0x35145b0's facing part on the hero at `hero`: `snap` (the turn argument) sets mover +0x77c
+    // bit 0, the facing at once; else the spring with the mover's +0x5c8 rates turns toward `facing`. The perch states
+    // never set the rates (0x3514e50 has no caller in them). Returns the hero's rotation after.
+    virtual msm2::Mat3 turn(const Mat4& hero, const Vec3& facing, bool snap) = 0;
 };
 
 class HostBeam {

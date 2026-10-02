@@ -2717,6 +2717,12 @@ private:
         }
         // An LS path entity's packed id (index 0, serial = path index + 1) is its handle.
         void skipPerched(uint64_t handle, float time) override { o->zip_.skipTarget(uint32_t(handle), time); }
+        // The mover keeps the rates of the state before the perch.
+        msm2::Mat3 turn(const Mat4& hero, const Vec3& facing, bool snap) override {
+            for (int i = 0; i < 3; ++i) o->xf_.r[i] = hero.r[i];
+            o->moverFacing(facing, snap);
+            return {xyz(o->xf_.r[0]), xyz(o->xf_.r[1]), xyz(o->xf_.r[2])};
+        }
     };
 
     // ---- swing kick (HeroStateMeleeTweakSync, HostSwingKick), entered from the AirDriver windup

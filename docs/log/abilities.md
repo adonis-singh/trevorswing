@@ -295,3 +295,15 @@ the f1c0 test as `0.5 < x ||`; the asm tail-calls 0x1203c30 and tests `0.5 >= x 
   The line fire time (LineEvent on the sling clip) is not hosted: the lines show from the state's first frame.
 - Peter dev takes queued (msm2 waits for the test set to publish): dev/peter_slingshot, dev/peter_charge_jump (rt140
   opening without RT onto the lower roof, then the ability). Pads/json untracked in this worktree until they pass.
+
+## 10-02 15:20 wings snapshot; perch facing spring
+
+- abilities_wings_host aborted on testset.1002-1015/web_wings: AnimGraph_Request picked a 4th variant of 0xe959fe1e
+  (vars 0x3f1998ab). data/gta/tuning/wings.twt = the 10-01 13:42 file + that variant (configs, params, ranges
+  byte-identical; clip 0x78502754 is in no session on disk, so a regeneration would drop it). Test passes on the
+  10:15 set (226 s). Old file: data/scratch/abilities/wings/wings_1001.twt.
+- HostBeam: BeamIdle HeroMove (turn 0) and BeamMove MoverMove (graph turn flag) turn through BeamHost::turn =
+  Ported::moverFacing (spring with the previous state's +0x5c8 rates). tse_game rt140_perch (stick pushed while
+  perched) and launch_swing arrival: heading per frame identical to head (the host never asks BeamIdle for a
+  different facing there). beam_host passes (also fixed: BeamFrame::camera was unset since 22331d5c, a segfault in
+  BeamMove's CameraAlign).

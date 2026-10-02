@@ -326,7 +326,9 @@ Linux). Frame order measured in dev wings6 (874 glide frames):
   transforms differ from the update's).
 
 Host answers: configs, clip data, anim params and settings from `data/gta/tuning/wings.twt`
-(`gta/plugin/tools/wings_tuning.py`, format TSWNG004, snapshot of dev wings7 + wings6); perks and their data from
+(`gta/plugin/tools/wings_tuning.py`, format TSWNG004, snapshot of dev wings7 + wings6 and a session since deleted
+(clip 0x78502754), plus 0xe959fe1e's vars-0x3f1998ab variant from testset.1002-1015/web_wings; AnimGraph_Request
+0x28c7080 picks a variant per request, so a new take can need a new one); perks and their data from
 the host's selected perk set (`msm2host/perks.h`); updraft, push and view
 volumes, wind and the high-altitude zone are absent; the slipstream sample 0x102c870 returns its input (it
 did on all 2622 calls in wings6); the TM writes 0x113a530, 0x113a610, 0x113a520 go to the shared HTM; the

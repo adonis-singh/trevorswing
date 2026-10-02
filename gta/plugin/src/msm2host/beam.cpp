@@ -114,7 +114,7 @@ struct HostBeam::Impl {
         const auto e = g.FirstEvent(in, tag);
         return e ? e->time : -1.0f;
     }
-    // STAND-IN for the mover: the hero moves by disp and takes rot at once.
+    // STAND-IN for the mover's move: the hero moves by disp (no capsule) and takes rot.
     void move(const Vec3& disp, const msm2::Mat3& rot) {
         const Vec3 p = pos(pose) + disp;
         for (int i = 0; i < 3; i++) pose.r[i] = {rot.r[i].x, rot.r[i].y, rot.r[i].z, 0.0f};
@@ -404,10 +404,8 @@ struct HostBeam::Impl {
         Vec3 PlatformMotion(uint64_t, const Vec3&) override { return {0.0f, 0.0f, 0.0f}; }
         bool PlatformTurn(uint64_t, const Vec3&, msm2::Quat*) override { return false; }
         Mat4 Actor() override { return m.pose; }
-        // STAND-IN for HeroState_Move 0x119e880: the displacement and the facing at once.
-        void HeroMove(const Vec3& disp, const Vec3& facing) override {
-            m.move(disp, msm2::BasisFromDir(facing, {0.0f, 1.0f, 0.0f}));
-        }
+        // HeroState_Move 0x119e880(proc, &disp, &facing, 0): MoverStandard_Move with turn 0.
+        void HeroMove(const Vec3& disp, const Vec3& facing) override { m.move(disp, m.h->turn(m.pose, facing, false)); }
     } idleMotion;
 
     // ---- CheckTransitions -----------------------------------------------------------------------------------------
@@ -553,9 +551,8 @@ struct HostBeam::Impl {
             return false;
         }
         Vec3 MoverFacing() override { return row(m.pose, 2); }
-        // STAND-IN for MoverStandard_Move 0x35145b0: the displacement and the facing at once, turn ignored.
-        void MoverMove(const Vec3& move, const Vec3& facing, uint8_t) override {
-            m.move(move, msm2::BasisFromDir(facing, {0.0f, 1.0f, 0.0f}));
+        void MoverMove(const Vec3& move, const Vec3& facing, uint8_t turn) override {
+            m.move(move, m.h->turn(m.pose, facing, turn != 0));
         }
         uint32_t LayerClass() override {
             const ag::Instance* in = m.graph.Current(0);
