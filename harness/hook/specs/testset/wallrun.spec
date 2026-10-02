@@ -1680,7 +1680,7 @@ hook wrix_winfo f331d0
   pre  regs
   pre  n      rdx 12
   pre  v      r8 12
-  callers 1418f80-1419214
+  callers 1417f90-14182c3 1418800-141896b 1419350-14197bf
 
 hook wri_ct 14182d0
   pre  regs
