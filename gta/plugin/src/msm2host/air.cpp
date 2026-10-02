@@ -974,6 +974,7 @@ const msm2::state::JumpClass& jumpProcClass(uint32_t type) {
 void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFrame& f) {
     if (inJump_) {
         moverFlags(f.mover, 0xefffff5f, 0);  // HeroStateJumpBase vf13 (HeroStateJump_OnExit 0x12dc930)
+        f.lines->ReleaseDelayed();            // HeroStateJump_OnExit's 0x10ebec0
         inJump_ = false;
     }
     if (!inFall_) return;
@@ -1064,10 +1065,34 @@ void AirDriver::enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2:
     onEnter(d, f);
     OverLedgeEnter calls(ledges, camera, *f.camTarget, camMgr, f.now);
     msm2::state::OverLedgeEnterTail(as<FallDriver>(), overLedgeTail(), req, calls);
+    const uint32_t entity = calls.ResolveHandle(req.handle);
+    overLedgeLine() = msm2::state::OverLedgeLineEnter(calls.BuildLedgeRef(req.handle, req.t, req.flag != 0), entity,
+                                                      calls.PlatformTransform(entity));
+    ledges_ = &ledges;
     if (ol.kind() == HostOverLedge::Kind::TopCrest)
         msm2::state::TopCrestEnterTail(overLedgeTail(), *reinterpret_cast<msm2::state::TopCrestTail*>(drv_ + 0x498));
     overLedge_ = true;
     camMgr_ = camMgr;
+}
+
+void AirDriver::jumpLines(const AirFrame& f) {
+    struct Far final : msm2::state::JumpFarEnd {
+        AirDriver& d;
+        const AirFrame& f;
+        Far(AirDriver& d, const AirFrame& f) : d(d), f(f) {}
+        void FarEnd(Vec3* at, uint32_t* entity) override {
+            if (!d.overLedge_) {
+                *at = msm2::state::JumpFarEndPoint(f.xf);
+                *entity = 0;
+                return;
+            }
+            const msm2::state::OverLedgeLine& l = d.overLedgeLine();
+            msm2::state::EntityTransform t;
+            *at = msm2::state::OverLedgeFarEndPoint(l, LedgeEntityTransform(*d.ledges_, l.entity, t));
+            *entity = l.entity;
+        }
+    } far(*this, f);
+    msm2::state::JumpVf35(*reinterpret_cast<FallProc*>(proc_), anim_.heroGraph().LayerTime(0), *f.lines, far);
 }
 
 void AirDriver::enterDismount(const FallData& req, const AirFrame& f, msm2::abilitylock::Lock& lock) {
@@ -1409,6 +1434,7 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     } else {
         predict_.air(*f.world, f.mover, p, row(f.xf, 3), air.res, f.dt);
         jumpRate(p, f);
+        if (jumpClass(p.type) != kStateMeleeAir) jumpLines(f);
     }
     if (tricking_) trick_.frame(proc_, tm_, trickFrame(f), trickAnim_);
     const Vec3 rates = windup_ ? MeleeAirFacingRates() : fall_ ? FallFacingRates(p, air.rateScale) : JumpFacingRates(p);

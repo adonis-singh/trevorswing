@@ -19,6 +19,8 @@
 #include <vector>
 
 #include "msm2/abilities_slingshot.h"
+#include "msm2/state_air_crest.h"
+#include "msm2/state_fall_proc.h"
 #include "msm2/webline.h"
 #include "msm2/zip.h"
 #include "msm2/zip_ledge_crest.h"
@@ -196,8 +198,9 @@ MSABI Vec3* s_velGet(void* obj, Vec3* out) {
   *out = g_vel;
   return out;
 }
-MSABI const Vec3* s_actorPos(const RopeManager* m) {
-  if (m != &g_m) std::abort();
+const void* g_actorPosProc;
+MSABI const Vec3* s_actorPos(const void* m) {
+  if (m != &g_m && m != g_actorPosProc) std::abort();
   return &g_actorPos;
 }
 MSABI uint32_t* s_actorId(const void*, uint32_t* out) {
@@ -343,11 +346,13 @@ void* g_crestActorSlot = g_crestActor;
 zip::LedgeRef g_ledge;
 bool g_crestJoints;
 
+uint64_t g_ledgeH;
+float g_ledgeT;
+bool g_ledgeFlag;
+
 MSABI void* s_ledgeRef(uint8_t* out, uint64_t handle, float t, bool flag, uint64_t z) {
-  uint64_t h;
-  std::memcpy(&h, g_crest.ledge_h, 8);
-  if (handle != h || __builtin_bit_cast(uint32_t, t) != __builtin_bit_cast(uint32_t, g_crest.ledge_t) ||
-      flag != (g_crest.ledge_flag != 0) || z != 0)
+  if (handle != g_ledgeH || __builtin_bit_cast(uint32_t, t) != __builtin_bit_cast(uint32_t, g_ledgeT) ||
+      flag != g_ledgeFlag || z != 0)
     std::abort();
   std::memcpy(out + 4, &g_ledge.point, 12);
   std::memcpy(out + 0x10, &g_ledge.dir, 12);
@@ -363,6 +368,40 @@ const void* g_jumpClass;
 MSABI bool s_isA(const void* c, const void* base) {
   if (c != g_nextClass || base != g_jumpClass) std::abort();
   return g_nextIsJump;
+}
+
+state::FallProc g_jump;
+void* g_jumpVt[0x30];
+Vec3 g_far;
+uint32_t g_farEntity;
+long g_farCalls;
+MSABI void s_farEnd(const void* p, Vec3* at, uint32_t* entity) {
+  if (p != &g_jump || *entity != 0) std::abort();
+  g_farCalls++;
+  *at = g_far;
+  *entity = g_farEntity;
+}
+struct Far final : state::JumpFarEnd {
+  void FarEnd(Vec3* at, uint32_t* entity) override {
+    if (*entity != 0) std::abort();
+    g_farCalls++;
+    *at = g_far;
+    *entity = g_farEntity;
+  }
+} g_farEnd;
+
+alignas(16) uint8_t g_overLedge[0x4e8];
+Mat4 g_jumpActor;
+const Mat4* g_jumpActorSlot;
+uint32_t g_ledgeEntity;
+MSABI uint32_t* s_ledgeEntity(const uint64_t* h, uint32_t* out) {
+  if (*h != g_ledgeH) std::abort();
+  *out = g_ledgeEntity;
+  return out;
+}
+// The entity transform 0x3967b0 reads through 0x28a8970's slot (s_slotOf).
+const state::EntityTransform* platformOf(uint32_t h) {
+  return h - 0x101 < 3 ? static_cast<const state::EntityTransform*>(g_slot[h - 0x101]) : nullptr;
 }
 
 struct CrestWorld final : zip::LedgeCrestWorld {
@@ -396,6 +435,7 @@ struct StateCalls final : StateLineCalls {
   void Release(uint32_t* h) override { ReleaseHandle(g_m, h, false, false, g_calls); }
   void DropTogether(uint32_t h0, uint32_t h1, float t) override { DelayRelease(g_m, h0, h1, t, g_calls); }
   void TakeDelayed(uint32_t* h0, uint32_t* h1) override { webline::TakeDelayed(g_m, h0, h1); }
+  void ReleaseDelayed() override { webline::ReleaseDelayed(g_m, g_calls); }
 } g_stateCalls;
 
 float wild(Rng& r, float a, float b) {
@@ -726,6 +766,10 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x12171e0, (const void*)&s_void);
   o.exe.patch_jump(0x12dfb20, (const void*)&s_void);
   o.exe.patch_jump(0x29ba530, (const void*)&s_isA);
+  o.exe.patch_jump(0x12db620, (const void*)&s_void);
+  o.exe.patch_jump(0x34d2e50, (const void*)&s_ledgeEntity);
+  o.exe.patch_jump(0x119f190, (const void*)&s_void);
+  g_jumpVt[0x120 / 8] = (void*)&s_farEnd;
   g_jumpClass = &o.exe.ref<uint8_t>(0xb245e90);
   for (uint64_t rva : {0x394bc0ull, 0x3108c00ull, 0x2b16f60ull, 0x2b16f20ull, 0x2cf5b80ull, 0x2cf66b0ull,
                        0x2cf6a30ull, 0x2b1aaa0ull, 0x2afb180ull, 0x2af35f0ull, 0x2af3660ull, 0x2af4490ull, 0x310b7f0ull,
@@ -756,12 +800,17 @@ int main(int argc, char** argv) {
   const auto slingLines = o.fn<void(MSABI*)(abilities::SlingshotProc*)>(0x1310fa0);
   const auto crestBatch = o.fn<void(MSABI*)(zip::LedgeCrestProc* const*, int32_t, float)>(0x1216670);
   const auto crestExit = o.fn<void(MSABI*)(zip::LedgeCrestProc*, const void*)>(0x1216580);
+  const auto jumpLines = o.fn<void(MSABI*)(state::FallProc*)>(0x12dddb0);
+  const auto jumpFarEnd = o.fn<void(MSABI*)(const void*, Vec3*, uint32_t*)>(0x12ddf90);
+  const auto overLedgeFarEnd = o.fn<void(MSABI*)(const void*, Vec3*, uint32_t*)>(0x12f3170);
+  const auto overLedgeEnter = o.fn<void(MSABI*)(void*, const state::OverLedgeData*)>(0x12f2f90);
 
   long failed = 0, killed = 0, hand = 0, strandUpd = 0, swayed = 0, arrived = 0, fixed = 0, released = 0;
   long created = 0, reused = 0, acquiredNew = 0, fades = 0, dissolves = 0, callbacks = 0, delayed = 0;
   long zipShots = 0, zipLinesShot = 0, zipAsset = 0, slingShots = 0, slingJoints = 0;
   long crestShots = 0, crestTaken = 0, crestStops = 0, crestDrops = 0;
-  long unitFailed[14] = {};
+  long jumpShots = 0, jumpReleases = 0, overLedgeEnters = 0;
+  long unitFailed[16] = {};
   static Rope r0, rExe, pool0[kPool], poolExe[kPool];
   static RopeManager m0, mExe;
   static HeroRope rec0[kRecords], recExe[kRecords];
@@ -1062,6 +1111,9 @@ int main(int argc, char** argv) {
     for (uint32_t& h : g_m.delayed) h = rng.chance(60) ? pool_handle(rng) : 0;
     g_m.delay_timer = rng.chance(30) ? -1.0f : rng.uni(0, 2);
     g_ledge = {rng.vec(30), rng.chance(10) ? Vec3{0, 1, 0} : rng.dir()};
+    std::memcpy(&g_ledgeH, lc.ledge_h, 8);
+    g_ledgeT = lc.ledge_t;
+    g_ledgeFlag = lc.ledge_flag != 0;
     fill_floats(rng, g_crestActor, sizeof g_crestActor, 5);
     g_crestActor[0x5f] = 0;
     fill_floats(rng, &g_jointMat, sizeof g_jointMat, 2);
@@ -1103,6 +1155,98 @@ int main(int argc, char** argv) {
     crestDrops += hasNext && g_nextIsJump;
     resetPool();
 
+    std::memset(&g_jump, 0, sizeof g_jump);
+    state::FallProc& jp = g_jump;
+    jp.vtable = reinterpret_cast<uint64_t>(g_jumpVt);
+    jp.cache = cache;
+    const auto timer = [&] { return rng.chance(30) ? -1.0f : rng.chance(5) ? NAN : rng.uni(0, 1.2f); };
+    jp.webTimer1 = timer();
+    jp.webTimer2 = timer();
+    jp.webCfg = rng.chance(50) ? (rng.chance(80) ? g_assetRef : assetRef())
+                               : (rng.chance(50) ? 0 : rng.next() & 0x7fffffffffffffffull);
+    g_phaseTime = rng.chance(5) ? NAN : rng.uni(0, 1.2f);
+    g_phaseOwner = &g_jump;
+    g_far = rng.vec(40);
+    g_farEntity = kHandles[rng.next() % 5];
+    for (uint32_t& h : g_m.delayed) h = rng.chance(60) ? pool_handle(rng) : 0;
+    g_m.delay_timer = rng.chance(30) ? -1.0f : rng.uni(0, 2);
+    const state::FallProc jStart = jp;
+    static state::FallProc jExe;
+    long farExe = 0, farPort = 0;
+    if (unitFailed[14] < 4 &&
+        (!check("jump lines", n, true,
+                [&] { g_jump = jStart, g_farCalls = 0, jumpLines(&g_jump), farExe = g_farCalls, jExe = g_jump; },
+                [&] {
+                  g_jump = jStart, g_farCalls = 0;
+                  JumpVf35(g_jump, g_phaseTime, g_stateCalls, g_farEnd);
+                  farPort = g_farCalls;
+                }) ||
+         farExe != farPort || std::memcmp(&jExe, &g_jump, sizeof g_jump) != 0)) {
+      diff("jump", &jExe, &g_jump, sizeof g_jump, 8);
+      unitFailed[14]++;
+    }
+    jumpShots += farExe;
+    jumpReleases += jStart.webTimer2 >= 0.0f && g_phaseTime >= jStart.webTimer2;
+    resetPool();
+
+    fill_floats(rng, &g_jumpActor, sizeof g_jumpActor, 30);
+    g_jumpActorSlot = rng.chance(10) ? nullptr : &g_jumpActor;
+    const uint64_t actorSlot = reinterpret_cast<uint64_t>(&g_jumpActorSlot);
+    std::memcpy(g_overLedge + 0x10, &actorSlot, 8);
+    {
+      Vec3 at{};
+      uint32_t entity = 0x5a5a5a5a;
+      jumpFarEnd(g_overLedge, &at, &entity);
+      static const Mat4 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+      const Vec3 want = state::JumpFarEndPoint(g_jumpActorSlot ? *g_jumpActorSlot : kIdentity);
+      if (entity != 0 || std::memcmp(&at, &want, sizeof at) != 0) {
+        if (unitFailed[15]++ < 4)
+          std::printf("case %ld jump far end mismatch: exe %a %a %a port %a %a %a\n", n, at.x, at.y, at.z, want.x,
+                      want.y, want.z);
+      }
+    }
+
+    state::OverLedgeLine ol{kHandles[rng.next() % 5], rng.vec(10)};
+    std::memcpy(g_overLedge + 0x498, &ol, sizeof ol);
+    {
+      Vec3 at{};
+      uint32_t entity = 0;
+      overLedgeFarEnd(g_overLedge, &at, &entity);
+      const Vec3 want = state::OverLedgeFarEndPoint(ol, platformOf(ol.entity));
+      if (entity != ol.entity || std::memcmp(&at, &want, sizeof at) != 0) {
+        if (unitFailed[15]++ < 4)
+          std::printf("case %ld over-ledge far end mismatch: exe %a %a %a port %a %a %a\n", n, at.x, at.y, at.z,
+                      want.x, want.y, want.z);
+      }
+    }
+
+    state::OverLedgeData od{};
+    g_ledgeH = rng.next();
+    g_ledgeT = rng.uni(0, 1);
+    g_ledgeFlag = rng.chance(50);
+    std::memcpy(od.handle, &g_ledgeH, 8);
+    od.t = g_ledgeT;
+    od.flag = g_ledgeFlag ? uint8_t(1 + rng.next() % 255) : 0;
+    g_ledgeEntity = 0x101 + uint32_t(rng.next() % 3);  // 0x12f2f90 does not check 0x28a8970 for null
+    g_ledge = {rng.vec(30), rng.dir()};
+    g_actorPos = rng.vec(30);
+    g_actorPosProc = g_overLedge;
+    std::memset(g_overLedge + 0x498, 0xcd, 0x10);
+    overLedgeEnter(g_overLedge, &od);
+    g_actorPosProc = nullptr;
+    {
+      state::LedgeRef r{};
+      r.point = g_ledge.point;
+      const state::OverLedgeLine want = state::OverLedgeLineEnter(r, g_ledgeEntity, platformOf(g_ledgeEntity));
+      if (std::memcmp(g_overLedge + 0x498, &want, sizeof want) != 0) {
+        if (unitFailed[15]++ < 4) {
+          std::printf("case %ld over-ledge enter mismatch\n", n);
+          diff("over-ledge", g_overLedge + 0x498, &want, sizeof want, 4);
+        }
+      }
+    }
+    overLedgeEnters++;
+
     if (unitFailed[7] < 4 && !check("manager update", n, true, [&] { updateManager(&g_m, dt); },
                                     [&] { UpdateManager(g_m, dt, g_calls); }))
       unitFailed[7]++;
@@ -1121,5 +1265,7 @@ int main(int argc, char** argv) {
   std::printf("sling lines: %ld shots, %ld with a joint far end\n", slingShots, slingJoints);
   std::printf("ledge crest lines: %ld shots, %ld delayed pairs taken, %ld stops; exit: %ld drops into a jump\n", crestShots, crestTaken, crestStops,
               crestDrops);
+  std::printf("jump lines: %ld shots, %ld delayed releases; far ends and %ld over-ledge enters checked\n", jumpShots,
+              jumpReleases, overLedgeEnters);
   return failed ? 1 : 0;
 }

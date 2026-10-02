@@ -299,7 +299,7 @@ void FallOnExit(FallProc& p, uint64_t next, const uint8_t* nextData, FallGlobals
     if (uint64_t cam = env.Cache108()) env.Camera105c6b0(cam, p.f468);
   for (uint32_t cls : {0xb1f3dd0u, 0xb1f3ec0u})
     if (uint64_t c = env.FindComponent(cls)) env.Component29ba570(c);
-  if (env.Cache2e8()) env.WebLineRelease();
+  if (env.Cache2e8()) env.Lines().ReleaseDelayed();
   if (p.flags475 & 8 && next) {
     uint16_t fl;
     std::memcpy(&fl, nextData + 0x94, 2);

@@ -205,4 +205,18 @@ struct OverLedgeExitCalls {
 };
 void OverLedgeOnExit(OverLedgeTail& t, OverLedgeExitCalls& c);
 
+// HeroStateJumpOverLedge processor fields after the HeroStateJump processor's 0x498 bytes (the top crest's processor
+// derives from it): what its vf36 needs.
+struct OverLedgeLine {
+  uint32_t entity;  // +0x498 the ledge's entity (0x34d2e50 of the ledge handle)
+  Vec3 local;       // +0x49c the ledge point in the entity's frame
+};
+// Processor OnEnter 0x12f2f90 after HeroStateJump_OnEnter (the top crest's 0x1433d60 runs it): r = LedgeRef_Build
+// 0xfa5300(d.handle, d.t, d.flag), entity = 0x34d2e50(d.handle), plat = [0x28a8970(&entity)]. Not ported: +0x4a8
+// max(ledge.y - actor.y, 0), which no virtual of either processor reads, and 0x119f190, the mover's link to the
+// entity's moving platform component (no ledge entity on the host has one).
+OverLedgeLine OverLedgeLineEnter(const LedgeRef& r, uint32_t entity, const EntityTransform* plat);
+// vf36 0x12f3170: the local point back through the entity's matrix (0x3967b0, identity without one); entity +0x498.
+Vec3 OverLedgeFarEndPoint(const OverLedgeLine& l, const EntityTransform* plat);
+
 }  // namespace msm2::state

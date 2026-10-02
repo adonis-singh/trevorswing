@@ -1039,7 +1039,8 @@ private:
                 input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), false, &lock_, input_.get(), world_,
-                &camera_.blender(), tun_->cfg, &zip_.stickLock(), &surfaces_, &camTarget_};
+                &camera_.blender(), tun_->cfg, &zip_.stickLock(), &surfaces_, &camTarget_,
+                &stateLines_};
     }
 
     void airFrame(float dt) {
@@ -4316,7 +4317,7 @@ private:
         void WebGrip(uint32_t line, float t) override { o->webs_.grabTime(line, t); }
     };
     SwingEngine swingEngine_;
-    // The zip's, the slingshot's and the ledge crest's web lines on webs_.
+    // The zip's, the slingshot's, the ledge crest's and the jumps' web lines on webs_.
     struct StateLines final : msm2::webline::StateLineCalls {
         Ported* o = nullptr;
         bool Entity(uint32_t handle) override { return o->webs_.entity(handle); }
@@ -4334,6 +4335,7 @@ private:
         void Release(uint32_t* handle) override { o->webs_.release(handle, false, false); }
         void DropTogether(uint32_t h0, uint32_t h1, float t) override { o->webs_.delayRelease(h0, h1, t); }
         void TakeDelayed(uint32_t* h0, uint32_t* h1) override { o->webs_.takeDelayed(h0, h1); }
+        void ReleaseDelayed() override { o->webs_.releaseDelayed(); }
     };
     StateLines stateLines_;
     BeamHostImpl beamHost_;

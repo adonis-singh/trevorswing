@@ -120,15 +120,18 @@ st::LedgeRef OverLedgeEnter::BuildLedgeRef(const uint8_t (&handle)[8], float t, 
 
 uint32_t OverLedgeEnter::ResolveHandle(const uint8_t (&handle)[8]) { return static_cast<uint32_t>(Handle(handle)); }
 
-// The LS LedgePath entity's transform: its world matrix with unit scale (MSM2's building ledge entities in
-// dev/corners_turns: rotation identity, scale 1).
-const st::EntityTransform* OverLedgeEnter::PlatformTransform(uint32_t platform) {
+const st::EntityTransform* LedgeEntityTransform(msm2::ledge::RefLookup& ledges, uint32_t entity,
+                                                st::EntityTransform& out) {
     Vec3 joint;
-    const msm2::ledge::CurveXform* x = ledges_.resolve(platform, &joint);
+    const msm2::ledge::CurveXform* x = ledges.resolve(entity, &joint);
     if (!x) return nullptr;
-    plat_.m = x->m;
-    plat_.scale = {1.0f, 1.0f, 1.0f};
-    return &plat_;
+    out.m = x->m;
+    out.scale = {1.0f, 1.0f, 1.0f};
+    return &out;
+}
+
+const st::EntityTransform* OverLedgeEnter::PlatformTransform(uint32_t platform) {
+    return LedgeEntityTransform(ledges_, platform, plat_);
 }
 
 void OverLedgeEnter::CameraHold() { target_.at(target_.last(), 0x18); }

@@ -420,7 +420,8 @@ f2d780	HTT_LoopBonus	void(trk): +0x398 toward min(cfg +0x1028, +0x1054) by at mo
 12dd330	HeroStateJump_AirLean	vf31: air lean spring and head aim layer
 12dda00	HeroStateJump_SoundParams	vf33: VerticalSpeed, FallTime, FallDistanceToLanding, HeroFallTimeToLand
 12ddc80	HeroStateJump_LeanDirVar	vf34: anim variable from the +0x418 direction
-12dddb0	HeroStateJump_WebTimers	vf35: +0x448/+0x44c web line timers
+12dddb0	HeroStateJump_WebLine	vf35: kind 1 line at +0x44c, delayed release at +0x448
+12ddf90	HeroStateJump_WebFarEnd	vf36: actor (r1*20 + r3) + r2*5, entity 0
 12dfbc0	HeroStateJumpBase_LandType	vf21(proc, vy, force): landing type to [cache+0x320] once (+0x100)
 12dfb60	HeroStateJumpBase_GroundLand	vf20: landing type when the mover is on the ground (+0x460, +0x444 <= 0x993a5ec)
 12dfb20	HeroStateJumpBase_Deactivate	vf13: StateProcessorBase vf13
@@ -477,3 +478,5 @@ f30000	Tracker_BonusCapC	float(trk): lerp(cfg+0xc04, cfg+0xc0c, Sat(sum +0xc of 
 1388550	HeroStateTraversalDodgeLocal_vf50	driver vf50: JumpLocal vf50 minus half the dodge velocity
 1388670	HeroStateTraversalDodgeLocal_AirDisplacement	driver vf56: JumpLocal vf56 plus the dodge velocity (MoveTowards speed)
 13888e0	HeroStateTraversalDodgeLocal_Gravity	driver vf60: JumpLocal vf60 through 0x145a970; vy -1e-4 when stopped falling
+12f3170	HeroStateJumpOverLedge_WebFarEnd	vf36: platform matrix of +0x498 times local +0x49c
+12f2f90	HeroStateJumpOverLedge_ProcOnEnter	processor vf11: ledge entity +0x498, platform-local point +0x49c

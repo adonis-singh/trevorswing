@@ -405,19 +405,28 @@ struct RecordedEnv final : FallProcEnv {
     chk.eq_bytes({(const uint8_t*)&dir, 12}, k->pre_dump("d"), "fn_3533ae0 direction", c.frame);
     return st::load<Vec3>(k->post_dump("out"));
   }
-  uint64_t WebLineConfig(uint64_t) override {
-    fail("web line config lookup is not recorded");
-    return 0;
-  }
-  bool WebLine(uint32_t*, uint64_t) override {
-    fail("web line request is not recorded");
-    return false;
-  }
-  void WebLineAttach(FallProc&, uint32_t) override { fail("web line attach is not recorded"); }
-  void WebLineRelease() override {
-    auto k = take("fn_10ebec0");
-    if (k && !x.cache.empty()) arg(k, R(k).rcx, x.ptr(0x2e8), "rcx");
-  }
+  // Of the rope manager's calls only 0x10ebec0 (OnExit) is recorded.
+  struct RecordedLines final : webline::StateLineCalls {
+    RecordedEnv& e;
+    explicit RecordedLines(RecordedEnv& e) : e(e) {}
+    bool Entity(uint32_t) override { return e.fail("web line entity is not recorded"), false; }
+    uint64_t RopeAsset(uint64_t) override { return e.fail("web line config lookup is not recorded"), 0; }
+    bool Acquire(uint32_t*, int32_t, int32_t, uint64_t, uint32_t, uint32_t) override {
+      return e.fail("web line request is not recorded"), false;
+    }
+    void FarJoint(uint32_t, uint32_t, uint32_t) override { e.fail("web line far joint is not recorded"); }
+    void FarEntity(uint32_t, uint32_t, const Vec3&, bool) override { e.fail("web line far end is not recorded"); }
+    void FarPoint(uint32_t, const Vec3&) override { e.fail("web line far point is not recorded"); }
+    void Release(uint32_t*) override { e.fail("web line release is not recorded"); }
+    void DropTogether(uint32_t, uint32_t, float) override { e.fail("web line drop is not recorded"); }
+    void TakeDelayed(uint32_t*, uint32_t*) override { e.fail("web line take is not recorded"); }
+    void ReleaseDelayed() override {
+      auto k = e.take("fn_10ebec0");
+      if (k && !e.x.cache.empty()) e.arg(k, e.R(k).rcx, e.x.ptr(0x2e8), "rcx");
+    }
+  } lines{*this};
+  webline::StateLineCalls& Lines() override { return lines; }
+  void FarEnd(Vec3*, uint32_t*) override { fail("web line far end is not recorded"); }
 
   // Actor_FindComponent 0x29bd860 on the dumped table [actor+0x80] (u16 size at actor+0x88): linear probe
   // from the home slot until the key or an empty slot.
@@ -770,7 +779,9 @@ int main(int argc, char** argv) {
        }},
       {"HeroStateJump_vf33", [](FallProc& p, FallGlobals& g, RecordedEnv& e, const st::Node&) { JumpVf33(p, g, e); }},
       {"HeroStateJump_vf34", [](FallProc& p, FallGlobals&, RecordedEnv& e, const st::Node&) { JumpVf34(p, e); }},
-      {"HeroStateJump_vf35", [](FallProc& p, FallGlobals&, RecordedEnv& e, const st::Node&) { JumpVf35(p, e); }},
+      {"HeroStateJump_vf35", [](FallProc& p, FallGlobals&, RecordedEnv& e, const st::Node&) {
+         JumpVf35(p, e.TimeInPhase(), e.Lines(), e);
+       }},
       {"HeroStateJumpBase_vf21", [](FallProc& p, FallGlobals& g, RecordedEnv& e, const st::Node& c) {
          JumpBaseVf21(p, c.pre_regs().xmm_f(1), c.pre_regs().r8 & 0xff, g, e);
        }},

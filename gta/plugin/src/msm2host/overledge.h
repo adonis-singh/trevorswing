@@ -34,6 +34,10 @@ std::unique_ptr<OverLedgeTuning> loadOverLedgeTuning(const std::string& path);
 
 // LedgeRef_Build(handle, t, flag) on an LS LedgePath handle.
 msm2::state::LedgeRef BuildLedgeRef(msm2::ledge::RefLookup& ledges, uint64_t handle, float t, bool flag);
+// [0x28a8970(&entity)] on an LS LedgePath entity: its world matrix with unit scale (MSM2's building ledge entities in
+// dev/corners_turns: rotation identity, scale 1), in out; null when the entity does not resolve.
+const msm2::state::EntityTransform* LedgeEntityTransform(msm2::ledge::RefLookup& ledges, uint32_t entity,
+                                                         msm2::state::EntityTransform& out);
 
 // The hero-side answers of the two request transitions: the jump button (HeroButtonCache [tm+0x60]) and the
 // traversal tracker [[tm+0x658]+0x250].

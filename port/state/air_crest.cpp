@@ -231,6 +231,25 @@ void OverLedgeEnterTail(const FallDriver& s, OverLedgeTail& t, const OverLedgeDa
   }
 }
 
+OverLedgeLine OverLedgeLineEnter(const LedgeRef& r, uint32_t entity, const EntityTransform* plat) {
+  const Mat4 m = PlatformMatrix(plat);
+  const sf dx = sf(r.point.x) - m.r[3].x, dy = sf(r.point.y) - m.r[3].y, dz = sf(r.point.z) - m.r[3].z;
+  const Mat4 inv = Inverse(m);
+  const Vec4* I = inv.r;
+  return {entity,
+          {float((dx * I[0].x + dy * I[1].x) + dz * I[2].x), float((dx * I[0].y + dy * I[1].y) + dz * I[2].y),
+           float((dx * I[0].z + dy * I[1].z) + dz * I[2].z)}};
+}
+
+Vec3 OverLedgeFarEndPoint(const OverLedgeLine& l, const EntityTransform* plat) {
+  const Mat4 m = PlatformMatrix(plat);
+  const Vec4* r = m.r;
+  const sf x = l.local.x, y = l.local.y, z = l.local.z;
+  return {float(((x * r[0].x + y * r[1].x) + z * r[2].x) + r[3].x),
+          float(((x * r[0].y + y * r[1].y) + z * r[2].y) + r[3].y),
+          float(((x * r[0].z + y * r[1].z) + z * r[2].z) + r[3].z)};
+}
+
 camera::CameraSettleDesc OverLedgeCameraSettle(const Mat4& camera) {
   const sf zero = 0.0f, one = 1.0f;
   const sf fx = camera.r[2].x, fy = camera.r[2].y, fz = camera.r[2].z;

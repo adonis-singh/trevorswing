@@ -326,6 +326,10 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x12161a0 | LedgeCrestProc_OnEnter | HeroStateLedgeCrest processor vf11: td copy, clip event times, arc solve, clip rate | high |
 | 0x1216580 | LedgeCrestProc_OnExit | processor vf13: web lines dropped into a jump or released | high |
 | 0x1216fc0 | LedgeCrestProc_OnClipEvent | Start/StopWebLineEvent HandType into +0x178 / +0x179 | high |
+| 0x12dddb0 | HeroStateJump_WebLine | vf35: kind 1 line at +0x44c, delayed release at +0x448 | high |
+| 0x12ddf90 | HeroStateJump_WebFarEnd | vf36: actor (r1*20 + r3) + r2*5, entity 0 | high |
+| 0x12f3170 | HeroStateJumpOverLedge_WebFarEnd | vf36: platform matrix of +0x498 times local +0x49c | high |
+| 0x12f2f90 | HeroStateJumpOverLedge_ProcOnEnter | processor vf11: ledge entity +0x498, platform-local point +0x49c | high |
 | 0x1216670 | LedgeCrest_BatchMotion | batch: 0x12171e0(p, dt*p+0x18) for active processors | high |
 | 0x1216d30 | LedgeCrest_EndBasis | (p, out, flag): BasisFromDirPos(ledge point + 0.8 dir (+ yoff), p+0x17c, up) | high |
 | 0x1216e50 | LedgeCrest_TimeToEnd | time until the arc reaches the end height; 0 below it, FLT_MAX without a root | high |

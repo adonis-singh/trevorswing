@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "msm2/state.h"
+#include "msm2/webline.h"
 
 namespace msm2::state {
 
@@ -175,9 +176,14 @@ struct FallEvent {
   float f48, f50;      // [rsp+0x48], [rsp+0x50]
 };
 
+// The state class's vf36 (+0x120): the far end of the web line JumpVf35 shoots.
+struct JumpFarEnd {
+  virtual void FarEnd(Vec3* point, uint32_t* entity) = 0;
+};
+
 // Everything the processor obtains from other systems. Comments: the MSM2 call and its arguments; `graph`
-// is [cache+0x50].
-struct FallProcEnv {
+// is [cache+0x50]. As a JumpFarEnd it answers the class's vf36.
+struct FallProcEnv : JumpFarEnd {
   virtual const Mat4& Transform() = 0;          // [actor]: rows X, Y, Z basis, translation (+0x70 scale)
   virtual float TransformScale() = 0;           // [actor]+0x70 (row 0)
   virtual float TransformScaleZ() = 0;          // [actor]+0x78 (row 2)
@@ -235,11 +241,7 @@ struct FallProcEnv {
   virtual uint64_t Platform() = 0;              // 0x35139d0(mover)
   virtual void PlatformRelease(uint64_t plat) = 0;  // 0x3533ce0(plat, 1)
   virtual Vec3 PlatformDir(uint64_t plat, const Vec3& pos, const Vec3& dir) = 0;  // *0x3533ae0(plat, &out, &pos, &dir)
-  // vf35 web line (not reached in the recordings).
-  virtual uint64_t WebLineConfig(uint64_t handle) = 0;  // 0x3093c20 lookup of [+0x46c]: [obj+0x30] of type 4
-  virtual bool WebLine(uint32_t* line, uint64_t cfg) = 0;  // 0xaac7a0(rope, &line, 1, 1, cfg, 0, 0)
-  virtual void WebLineAttach(FallProc& p, uint32_t line) = 0;  // vf36 0x12ddf90 + 0xab5290 + 0x10ebbc0(rope, 0, line, 0.5f)
-  virtual void WebLineRelease() = 0;            // 0x10ebec0(rope)
+  virtual webline::StateLineCalls& Lines() = 0;  // the web line calls on [cache+0x2e8] (vf35, OnExit)
 
   // OnEnter / OnExit.
   virtual uint64_t ClassInfo(uint32_t rva) = 0;     // image address of a ClassInfo
@@ -349,7 +351,12 @@ void FallVf30(FallProc& p, float dt, FallProcEnv& env);               // 0x12d22
 void JumpVf31(FallProc& p, float dt, FallGlobals& g, FallProcEnv& env);  // 0x12dd330 air lean
 void JumpVf33(FallProc& p, const FallGlobals& g, FallProcEnv& env);                     // 0x12dda00 sound parameters
 void JumpVf34(FallProc& p, FallProcEnv& env);                         // 0x12ddc80 lean direction variable
-void JumpVf35(FallProc& p, FallProcEnv& env);                         // 0x12dddb0 web line timers
+// 0x12dddb0 web line timers: at webTimer1 a kind-1 slot-1 line (the StartWebLineEvent's RopeConfig) to the class's
+// far end, handed to the delayed pair with 0.5 s; at webTimer2 the delayed pair is released.
+void JumpVf35(FallProc& p, float timeInPhase, webline::StateLineCalls& c, JumpFarEnd& far);
+// vf36 0x12ddf90 (HeroStateJump, HeroStateFall and 15 more): 20 along the actor's row 1 and 5 along its row 2 from
+// its translation ([[p+0x10]], identity without an actor); entity 0.
+Vec3 JumpFarEndPoint(const Mat4& actor);
 void JumpBaseVf21(FallProc& p, float vy, bool force, FallGlobals& g, FallProcEnv& env);  // 0x12dfbc0
 void JumpVf47(FallProc& p, FallProcEnv& env);                         // 0x12de780
 uint32_t FallVf40(FallProc& p, uint32_t hash, FallProcEnv& env);      // 0x12d24b0 fall anim hash

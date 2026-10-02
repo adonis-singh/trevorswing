@@ -1424,3 +1424,15 @@ Unrecorded branches (the port aborts or the env call has no recorded answer): co
 subscription when `[cfg+8]` resolves (0x29d8a00), the release above, the web line in vf35 (0x3093c20,
 0xaac7a0, vf36), the 0x12deef0 start and the weapon manager vf 0xd8 (0x115a8f0) in OnEnter, vf43's camera
 call (0x105c6b0), 0x10b4640 and 0x29ba570 in OnExit.
+
+Jump web line (vf35 0x12dddb0, `JumpVf35`; checked against the exe in webline_oracle "jump lines"). When phase
+time reaches `+0x44c` (from the clip's StartWebLineEvent), 0xaac7a0 acquires kind 1 slot 1 with the event's
+RopeConfig when `+0x470` < 0, then vf36 (+0x120) gives the far end, 0xab5290 sets it, 0x10ebbc0(0, line, 0.5)
+and `+0x44c = -1`. At `+0x448`, 0x10ebec0 and `+0x448 = -1`. vf36 0x12ddf90 (17 classes): actor `[[p+0x10]]`
+(identity without one) `(r1*20 + r3) + r2*5`, entity 0. HeroStateMeleeAir has that vf36 but an empty vf35
+0x1243c40. vf36 0x12f3170 (JumpOverLedge, WallRunTopCrest): the platform matrix of entity `+0x498`
+(0x3967b0(0x28a8970), identity when the slot is empty) times the local point `+0x49c`. Both are written by the
+OverLedge processor vf11 0x12f2f90 (TopCrest vf11 0x1433d60 runs it): JumpOnEnter 0x12db620, LedgeRef_Build
+(td +0x9c handle, +0xa4 t, +0xa8 flag), `+0x498` = 0x34d2e50(handle), `+0x4a8` = max(point.y - actor.y, 0)
+(no processor virtual reads it), `+0x49c` = (point - M.r3) times Inverse(M) rows 0..2, then the platform attach
+0x119f190 (not ported). HeroStateJump_OnExit 0x12dc930 runs 0x10ebec0 when `[cache+0x2e8]` exists.

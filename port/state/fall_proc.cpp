@@ -431,20 +431,30 @@ void JumpVf34(FallProc& p, FallProcEnv& env) {
   env.AnimSetVar(0x1f45b9f2, fmin_sse(fmax_sse(x * F(0x3f22f983), -1.0f), 1.0f));
 }
 
-void JumpVf35(FallProc& p, FallProcEnv& env) {
-  float t = env.TimeInPhase();
+void JumpVf35(FallProc& p, float timeInPhase, webline::StateLineCalls& c, JumpFarEnd& far) {
+  const float t = timeInPhase;
   if (p.webTimer1 >= 0.0f && t >= p.webTimer1) {
-    uint64_t cfg = (int32_t)(p.webCfg >> 32) < 0 ? env.WebLineConfig(p.webCfg) : 0;
-    uint32_t line;
-    if (env.WebLine(&line, cfg)) {
-      env.WebLineAttach(p, line);
+    const uint64_t cfg = int32_t(p.webCfg >> 32) < 0 ? c.RopeAsset(p.webCfg) : 0;
+    uint32_t line = 0;  // MSM2 passes an uninitialised stack slot
+    if (c.Acquire(&line, 1, 1, cfg, 0, 0)) {
+      Vec3 at;
+      uint32_t entity = 0;
+      far.FarEnd(&at, &entity);
+      c.FarEntity(line, entity, at, false);
+      c.DropTogether(0, line, 0.5f);
       p.webTimer1 = -1.0f;
     }
   }
   if (p.webTimer2 >= 0.0f && t >= p.webTimer2) {
-    env.WebLineRelease();
+    c.ReleaseDelayed();
     p.webTimer2 = -1.0f;
   }
+}
+
+Vec3 JumpFarEndPoint(const Mat4& actor) {
+  const Vec4* r = actor.r;
+  return {(r[1].x * 20.0f + r[3].x) + r[2].x * 5.0f, (r[1].y * 20.0f + r[3].y) + r[2].y * 5.0f,
+          (r[1].z * 20.0f + r[3].z) + r[2].z * 5.0f};
 }
 
 void JumpBaseVf21(FallProc& p, float vy, bool force, FallGlobals& g, FallProcEnv& env) {
@@ -525,7 +535,7 @@ void FallUpdateA(FallProc& p, float dt, FallGlobals& g, FallProcEnv& env) {
   }
   JumpBaseVf21(p, p.vy, false, g, env);
   JumpVf34(p, env);
-  JumpVf35(p, env);
+  JumpVf35(p, env.TimeInPhase(), env.Lines(), env);
   if (!(p.procFlags & 8)) {
     bool set = p.type == 2;
     if (!set) {

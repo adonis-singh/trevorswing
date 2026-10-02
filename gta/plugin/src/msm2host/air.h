@@ -137,6 +137,7 @@ struct AirFrame {
     const HostStickLock* stickLock;       // the hero's HeroInputWorldLockToAngle (HostZip::stickLock)
     HostSurfaces* platform;               // the mover's rider (0x35139d0: MoverStandard +0x740)
     CameraTargetCalls* camTarget;         // the hero camera target (state OnEnter calls)
+    msm2::webline::StateLineCalls* lines;  // the state web line calls on the hero's rope manager [cache+0x2e8]
 };
 
 // What the swing side provides to the checks.
@@ -366,6 +367,10 @@ private:
     void enterWindup(const AirFrame& f);
     Result checkWindup(const AirFrame& f, AirHooks& hooks);
     msm2::state::OverLedgeTail& overLedgeTail() { return *reinterpret_cast<msm2::state::OverLedgeTail*>(drv_ + 0x3a0); }
+    msm2::state::OverLedgeLine& overLedgeLine() { return *reinterpret_cast<msm2::state::OverLedgeLine*>(proc_ + 0x498); }
+    // The jump processor's vf35 0x12dddb0 with its class's vf36 (OverLedge 0x12f3170 in JumpOverLedge and the top
+    // crest, else 0x12ddf90); MeleeAir's vf35 0x1243c40 is empty.
+    void jumpLines(const AirFrame& f);
     // HeroStateJumpOverLedgeLocal OnExit 0x12f39d0.
     void exitOverLedge();
     msm2::state::JumpDismountTail& dismountTail() {
@@ -401,6 +406,7 @@ private:
     bool overLedge_ = false;
     msm2::abilitylock::Lock* dismountLock_ = nullptr;  // set while in HeroStateJumpDismount
     uint8_t* camMgr_ = nullptr;
+    msm2::ledge::RefLookup* ledges_ = nullptr;  // enterOverLedge's, for the OverLedge far end
     bool windup_ = false;
     HostFallProc fallProc_;
     // The HeroStateFall processor between Fall entries; proc_ while in Fall.

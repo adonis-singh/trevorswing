@@ -70,9 +70,13 @@ polyline, waves, sway, hand curve and strands. RE notes: `docs/re/webline.md`; s
   far end tested on leftBone) each fail 4 of 3000.
 - WebRopes::lines, Output::hands and WebLine deleted once the point launch called WebRopes itself (96f89ffd);
   webropes_host's zip line now uses acquire / farPoint / release.
-- Jump web line (port/state/fall_proc.cpp JumpVf35: kind 1 slot 1 at the clip's StartWebLineEvent, far end
-  vf36 0x12ddf90 = hero pos + 20 up + 5 forward, entity 0, then 0x10ebbc0(0, line, 0.5)): the host's FallProcEnv
-  answers WebLine false; no test-set jump reached it. Next after the asset configs.
+- Jump web lines (port/state/fall_proc.cpp JumpVf35 on webline::StateLineCalls, RE swing-state-machine.md):
+  kind 1 slot 1 at the clip's StartWebLineEvent, far end from the class's vf36 (JumpFarEnd): 0x12ddf90 hero pos
+  + 20 up + 5 forward, or OverLedge/TopCrest 0x12f3170 on the ledge entity's platform (OverLedgeLineEnter from
+  processor vf11 0x12f2f90, port/state/air_crest.cpp), then 0x10ebbc0(0, line, 0.5). Delayed release at +0x448
+  and in HeroStateJump_OnExit. webline_oracle "jump lines" runs the exe's vf35, both vf36 and 0x12f2f90 (ledge
+  entity and its platform stubbed). Host: AirDriver::jumpLines each jump frame (not MeleeAir, whose vf35 is
+  empty), AirFrame::lines = Ported's StateLines; leaveFall's jump branch releases the delayed pair.
 - Ledge crest lines (port/zip/ledge_crest.cpp, RE docs/re/webzip.md 1.3): the zip's delayed pair becomes the
   crest's lines (0x10ebfb0), StartWebLineEvent shoots a kind-3 line at the ledge point, StopWebLineEvent releases
   both, OnExit 0x1216580 drops them together after 0.5 s into the Jump. LedgeCrestProc +0x170..+0x179 were named

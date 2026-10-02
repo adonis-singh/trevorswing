@@ -154,10 +154,12 @@ public:
     uint64_t Platform() override { return 0; }
     void PlatformRelease(uint64_t) override {}
     Vec3 PlatformDir(uint64_t, const Vec3&, const Vec3& dir) override { return dir; }
-    uint64_t WebLineConfig(uint64_t) override { return 0; }
-    bool WebLine(uint32_t*, uint64_t) override { return false; }
-    void WebLineAttach(st::FallProc&, uint32_t) override { unreached("the web line"); }
-    void WebLineRelease() override {}
+    msm2::webline::StateLineCalls& Lines() override { return *f_.lines; }
+    // HeroStateFall's vf36 0x12ddf90.
+    void FarEnd(Vec3* at, uint32_t* entity) override {
+        *at = st::JumpFarEndPoint(f_.xf);
+        *entity = 0;
+    }
 
     uint64_t ClassInfo(uint32_t rva) override { return rva; }
     uint32_t TrackerHandle(uint64_t trk) override {
