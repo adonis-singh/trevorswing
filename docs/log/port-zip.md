@@ -568,3 +568,17 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
   read +0xa7c = 0 at every transition (-2: 1,160). The test-set takes of the same pad have it 1 at 55 (19:57) and
   32 (testset.new) transitions, so the value depends on the take; its writer is still unknown. It only picks the
   exit jump anim (JumpAnimId 0x1392d20) at those starts.
+
+## 2026-10-02 15:45 — Zip mover up
+
+- The host entered the zip with up (0, 1, 0) instead of MSM2's mover +0x600 (zip_enter compares up0 against
+  +0x600), and skipped batch A 0x1392450's SetUp 0x3509be0(mover+0x5f4, SlerpDir 0x3129880(+0x138, Y,
+  clamp(TimeInState * 4, 0, 1))) between vf25 and MoverStandard_Move. Ported as `zip::BatchUp`; the host's
+  ZipFrame carries `moverUp` and zipMotion sets it before the facing.
+- New zip.spec hooks zip_up_tis (0x3673d70 from 0x1392514, post xmm0) and zip_up (0x3509be0 from 0x1392569, up)
+  and test zip_up. Dev session dev/zip_wall (record_testset --dev zip_wall zip.spec, game-time pads):
+  132 checks, 0 mismatches, 44 zip frames. Call seq numbers are per hook, so the test pairs by frame.
+- No zip in the test set enters with a tilted up (zip_p_enter mover +0x600: zip_wall 2, web_zip 24, zip_fan 25,
+  zip_back 3, swing_walls 4, hitches 5 enters, all y >= 0.999), so the lerp is the identity on everything
+  recorded. zip_up reports 0 checks (FAIL) at head until the next test set records the hooks.
+- Offline tse_game peter_jump_zips after the change: ZipEnter / ZipExit / swing jump requests unchanged.
