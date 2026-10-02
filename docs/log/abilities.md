@@ -1,5 +1,19 @@
 # abilities: perch landing chain (MSM2 side)
 
+## Handoff (10-02 21:10)
+
+Working on row 10 ground locomotion, Run/Idle (RE map docs/re/abilities/ground-locomotion.md). Branch abilities,
+not merged: ground_move.spec (34 Run/Idle hooks) and the Run ports in `port/state/run.cpp`:
+- RunSpeed 0x1307780: state_run_speed_oracle 200k cases, 800k checks, 0 mismatches, 3/4 mutants (survivor equivalent).
+- RunFacing vf23 0x1303ab0: state_run_facing_oracle 200k cases, 1.2M checks, 0 mismatches, 11/11 mutants.
+- RunMotion vf22 0x13030c0: state_run_motion_oracle 200k cases, 1.8M checks, 0 mismatches, 12/13 mutants (survivor
+  swaps a commutative add).
+Dev take dev/falls_landings with ground_move.spec queued on msm2b (tmux abilities-dev, script and log in
+data/scratch/abilities/ground/dev_ground.*): if every hook installs and fires, merge the branch so the spec is in the
+00:05 test set. Next: phase A 0x1308910 (disassembly data/scratch/abilities/ground/phaseA.asm) as RunFrame, with an
+env for the unported callees (input vf20, desired direction vf 0x100, 0x1309840, crowd vf 0x110, goto 0x10981d0
+block, 0x1306c60, 0x1306610, vf24, obstacle push 0xf31e30, vf 0xa8 message extras).
+
 ## State (10-02 00:30)
 
 Ported in `port/state/beam.cpp` / `port/include/msm2/state_beam.h`, RE notes in `docs/re/abilities/perch.md`:
