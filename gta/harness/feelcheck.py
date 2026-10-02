@@ -1,9 +1,9 @@
 """The user's failure checks on a plugin log (board 10-02 01:50) and the contact sheet every RESULT shows.
 
 On traversal frames a clip plays (anim_playing, read on frame + 1: it reports one tick late, anim-blend 14:59) on at
-least 90% and the root bone turns at most 60 deg per frame; a fall line (voice *FALL* while speech_any or pain) starts
-only in a fall (host_fall: the host's fall-task flag the voice uses, bc9d8faa; or GTA's own) and is not playing once
-Trevor is on the ground. From the user's 13:05 rule: for LANDING_S after a hand-back GTA's ped neither falls nor
+least 90% and the root bone turns at most 60 deg per frame, the hand-over step included; a fall line (voice *FALL*
+while speech_any or pain) starts only in a fall (host_fall: the host's fall-task flag the voice uses, bc9d8faa; or
+GTA's own) and is not playing once Trevor is on the ground. From the user's 13:05 rule: for LANDING_S after a hand-back GTA's ped neither falls nor
 ragdolls and its root bone stays upright; and the camera's offset from Trevor and its view direction change per frame
 no more than MSM2's camera in that state on the test set (camlimits.py), on traversal frames and for LANDING_S after
 a hand-back (held to the handing-back state), and on a frame where the state changes or hands back, no more than the
@@ -97,7 +97,8 @@ def camera_steps(rows: dict[int, dict], s: int) -> tuple[float, float]:
 def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> dict:
     trav = [s for s in frames if rows[s]["host"] != "gta" and s + 1 in rows]
     playing = sum(rows[s + 1]["anim_playing"] == "1" for s in trav)
-    steps = [(turn_deg(root[s], root[s + 1]), s) for s in trav]
+    steps = [(turn_deg(root[s], root[s + 1]), s) for s in frames
+             if s + 1 in rows and (rows[s]["host"], rows[s + 1]["host"]) != ("gta", "gta")]
     # voice keeps the last line's name after it ends (sbs-20261002-101652: SUPER_HIGH_FALL with speech_any 0)
     fall_line = lambda r: "FALL" in r["voice"] and "1" in (r["speech_any"], r["pain"])  # noqa: E731
     in_fall = lambda r: r["host_fall"] == "1" or (r["host"] == "gta" and r["falling"] == "1")  # noqa: E731
