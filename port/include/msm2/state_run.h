@@ -16,7 +16,11 @@ enum RunGait : int32_t { kGaitWalk = 0x17, kGaitRun = 0x18, kGaitSprint = 0x19 }
 struct RunDriver {
   uint8_t base[0x144];
   uint8_t phase;          // +0x144 phase timer (0x3676890 on it): the phase id; 2 start, 3 stop, 5, 6, 9 platform
-  uint8_t phaseTimer[0xb];
+  uint8_t prevPhase;      // +0x145 the phase before the last change
+  uint8_t phaseFlags;     // +0x146 1 set once; 2, 4, 8 pick the clock (0x3676910)
+  uint8_t pad147;
+  float phaseStart;       // +0x148 clock at the last SetPhase
+  uint8_t phaseClock[4];  // +0x14c the entity clock's handle (flag 8)
   uint32_t flags150;      // +0x150
   uint8_t f154;           // +0x154
   uint8_t pad155[3];
@@ -57,7 +61,7 @@ struct RunDriver {
   float phase5Hold;       // +0x208 in phase 5 the gait holds until this time in phase
   uint8_t pad20c[4];
   int32_t allowIdleValue; // +0x210 the AllowIdleTransition event's +0x144
-  uint8_t pad214[4];
+  float f214;             // +0x214 the stop ends once time in state passes this, when positive
   uint8_t slowStop;       // +0x218
   uint8_t quickStart;     // +0x219 a faster gait came within 0.15 s of the phase start
   uint8_t f21a;           // +0x21a
@@ -132,7 +136,8 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, avoidPush) == 0x32c && offsetof(RunDriver, wallNormal) == 0x260 &&
               offsetof(RunDriver, wallSide) == 0x271 && offsetof(RunDriver, straightBlend) == 0x258 &&
               offsetof(RunDriver, phaseEventTime) == 0x1f8 && offsetof(RunDriver, allowIdleValue) == 0x210 &&
-              offsetof(RunDriver, f21c) == 0x21c &&
+              offsetof(RunDriver, f21c) == 0x21c && offsetof(RunDriver, phaseStart) == 0x148 &&
+              offsetof(RunDriver, f214) == 0x214 &&
               sizeof(RunDriver) == 0x358);
 
 // The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
@@ -174,6 +179,27 @@ struct RunPhaseEventsEnv : virtual RunStateEnv {
   virtual float EventTime(uint32_t hash) = 0;                                // 0x3256ed0([driver+0x10], hash, 0)
   virtual RunIdleEvents AllowIdleEvents() = 0;
 };
+
+struct RunPhaseEnv : virtual RunStateEnv {
+  virtual float PhaseClock() = 0;                    // 0x3676910's clock, picked by +0x146
+  virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
+  virtual bool GraphEnding() = 0;                    // 0x28cb900(graph, 0.05, 0) && !0x28cb8c0(graph, 0)
+  virtual bool ClipAvailable(uint32_t hash) = 0;     // 0x32580f0([driver+0x10], hash, 1)
+  // 0x28d7b40(0x28b6720(0xba9da60, 0x28ce180(graph, hash)), 0) != 0, false without the clip; 0x28cc150 releases.
+  virtual bool ClipReady(uint32_t hash) = 0;
+};
+
+// 0x3676910(driver +0x144, phase).
+void SetPhase(RunDriver& d, uint8_t phase, RunPhaseEnv& env);
+// Driver vf 0x190 0x13062d0: the stop has ended. [cache+0x50] is never null here.
+bool RunStopEnded(RunDriver& d, RunPhaseEnv& env);
+// 0x1308390: the run <-> walk gait index switch (+0x190 / +0x194 1 and 2) starts its clip in phase 6.
+bool RunGaitSwitch(RunDriver& d, RunPhaseEnv& env);
+// Driver vf 0x160 0x1305850 (vf 0x158 is 1 for Run): the walk <-> run gait switch starts its clip in phase 5, unless
+// the avoid list blocks it.
+bool RunWalkRunSwitch(RunDriver& d, bool avoidBlocks, RunPhaseEnv& env);
+// 0x1308250: phase 4 with clip 0xafd5ec47 when it is ready, else phase 7.
+void RunStopClip(RunDriver& d, RunPhaseEnv& env);
 
 // Driver vf 0x140 0x13055c0 with its tail 0x1307f40: the start / stop event times, read once per phase.
 void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env);

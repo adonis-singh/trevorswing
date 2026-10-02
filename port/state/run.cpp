@@ -175,6 +175,53 @@ Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, mover::MoverStandard& m
   return out;
 }
 
+void SetPhase(RunDriver& d, uint8_t phase, RunPhaseEnv& env) {
+  const float now = env.PhaseClock();
+  if (d.phase != phase) d.prevPhase = d.phase;
+  d.phaseFlags |= 1;
+  d.phaseStart = now;
+  d.phase = phase;
+}
+
+bool RunStopEnded(RunDriver& d, RunPhaseEnv& env) {
+  const bool ending = env.GraphEnding();
+  const float t = env.GraphTime();
+  const bool event = d.phaseEventTime >= 0.0f && t > d.phaseEventTime;
+  const bool timed = !(0.0f >= d.f214) && env.TimeInState() > d.f214;
+  const bool slow = d.slowStop && t >= d.phase5Hold;
+  return ending || event || timed || slow;
+}
+
+static bool StartClip(RunDriver& d, uint32_t clip, uint8_t phase, RunPhaseEnv& env) {
+  if (!env.ClipAvailable(clip)) return false;
+  d.f1e8 = int32_t(clip);
+  d.phaseEventTime = -1.0f;
+  d.phase5Hold = -1.0f;
+  SetPhase(d, phase, env);
+  return true;
+}
+
+bool RunGaitSwitch(RunDriver& d, RunPhaseEnv& env) {
+  if (d.f190 == 1 && d.prevF190 == 2) return StartClip(d, 0x604b2bb7, 6, env);
+  if (d.f190 == 2 && d.prevF190 == 1) return StartClip(d, 0x319829a6, 6, env);
+  return false;
+}
+
+bool RunWalkRunSwitch(RunDriver& d, bool avoidBlocks, RunPhaseEnv& env) {
+  if (avoidBlocks) return false;
+  if (d.gait == kGaitRun && d.prevGait == kGaitWalk) return StartClip(d, 0x76742f5b, 5, env);
+  if (d.gait == kGaitWalk && d.prevGait == kGaitRun) return StartClip(d, 0xf28a7c75, 5, env);
+  return false;
+}
+
+void RunStopClip(RunDriver& d, RunPhaseEnv& env) {
+  const bool ready = env.ClipReady(0xafd5ec47);
+  d.f1e8 = ready ? int32_t(0xafd5ec47) : 0;
+  d.phaseEventTime = -1.0f;
+  d.phase5Hold = -1.0f;
+  SetPhase(d, ready ? 4 : 7, env);
+}
+
 void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env) {
   if (uint8_t(d.phase - 2) > 4) {
     d.f34f |= 8;

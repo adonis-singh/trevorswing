@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-02 21:55)
+## Handoff (10-02 22:40)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -10,8 +10,12 @@ branches, NaN-free operands of commutative min/max). The Run oracles' special va
 found plain float adds in RunSpeed whose operands clang may swap (NaN sign), now sf.
 state_run_frame_oracle runs the exe phase A with the real 0x1309840, 0x1306c60, 0x1306610, vf20/vf98, vf22, vf23.
 Mutation script: data/scratch/abilities/ground/mut.py <oracle target> <mutants file> (old@new lines, \n escapes).
-Next: vf110 0x1304ca0, vf140, vf148, vf198, vf24, obstacle push 0xf31e30, then phase B 0x1307c20, processor
-vf22/vf23/lean, Idle; then a difftest of the Run frame on the test set.
+Since then: vf148/vf198/vf24 and vf140+0x1307f40 (RunPhaseEvents, state_run_phase_events_oracle) in RunFrame.
+vf110 0x1304ca0 is the Run phase machine (not crowd). Ported so far, state_run_phase_oracle 1M/0, 16/16 mutants:
+SetPhase 0x3676910, RunStopEnded vf190, RunGaitSwitch 0x1308390, RunWalkRunSwitch vf160, RunStopClip 0x1308250.
+Next: turn-around start 0x13084c0 and start vf170 0x1305c20 (clip handle + graph vars 0xe2e03384 / 0xbcb74ebf /
+0x4548da6, direction 0x301da0), then vf110 itself (game mode global 0xb2488a4, 0x307b620 crc names, 0x115c720),
+obstacle push 0xf31e30, phase B 0x1307c20, processor vf22/vf23/lean, Idle; then a Run difftest on the test set.
 
 ## State (10-02 00:30)
 
