@@ -92,7 +92,7 @@ struct WebLine {
 };
 
 struct Output {
-    Vec3 pos, vel;   // pos: the mover's placement plus the state's move, as the ped's origin (kPedOrigin along up
+    Vec3 pos, vel;   // pos: the mover's placement after the state's move, as the ped's origin (kPedOrigin along up
                      // from the feet; the host sets the ped there); vel: the state's move plus the ridden surface's
                      // carry per second (GTA gets it at the hand-back)
     Vec3 forward;    // facing, unit, horizontal: the ped's heading in tse_game's ped

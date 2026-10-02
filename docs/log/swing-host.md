@@ -277,3 +277,12 @@
   0xb24b668/0xb24b670 byte for byte). After: that swing requests intro 0x96d8236f (phase 1) and loops 0xea6ee521 at
   101. tse_game frames.csv and answer_diff identical to head a8f86b6e on swing_jump_chain and peter_fall_rt140 (the
   graph clip has no effect on motion there).
+- Mover job after the states (gta-host 14:3x, land4 4570: ped 1.17 m under its landing height at vz -58, popped up at
+  the hand-back). The host ran the mover job at the start of the next step and output placement + the state's move,
+  so each frame showed the move uncollided. MSM2 (moving-surface.md "Frame order", dev/vf25-order-1): states,
+  MoveSubmit, tracker frame, mover job, then the readers (camera target 0x1064344). Ported::step now runs the job
+  after the states and probe issues, before the camera, and outputs its placement; the tracker, TM input and hunters
+  still start the step and read the same job. A seeded entry runs one job at the seed first (MSM2's frame before).
+  tse_game vs head 0475cafb on rt140, jump_zips, swing_jump_chain, high_swings, corners_turns: state runs identical;
+  last host frame before the hand-back vs the GTA frame: jump_zips -0.179 -> 0.000 m (vz -34), corners_turns -0.096
+  -> 0.000 (vz -28); answer_diff 4-16 changed lines per config (counts +-1, perch target y up to 5 cm).

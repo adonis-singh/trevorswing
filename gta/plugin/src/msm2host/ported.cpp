@@ -517,9 +517,7 @@ public:
         if (!entry) {
             dt_ = dt;
             now_ += dt;
-            // A seeded entry has no host step before it; the surfaces and the mover divide by their dt (surface
-            // velocity 0x352f6f0), so the first steps with this frame's.
-            if (++frame_ == 1) moverDt_ = dt;
+            ++frame_;
             prevPos_ = pos_;
             pos_ = obs.pos - drawnUp_ * kPedOrigin;
             inputNow_ += dt;
@@ -540,9 +538,13 @@ public:
         cameraRemoveEffects();
         if (!entry) {
             setActorPos(pos_);
-            moverFrame();
-            if (move_ != Move::WallCrawl) pos_ = hostMover_.ActorPosition();  // the crawl's pose is the mover's actor
-            setActorPos(pos_);
+            // A seeded entry has no host frame before it: the mover job of MSM2's frame before runs here, at the seed.
+            if (frame_ == 1) {
+                moverDt_ = dt;
+                moverFrame();
+                pos_ = hostMover_.ActorPosition();
+                setActorPos(pos_);
+            }
             trackerFrame();
             tmInput();
             mount_.frame(mountFrameIn(), dt);
@@ -591,7 +593,14 @@ public:
         zipTarget(moved);
         perch_.issue(pf, *world_);
         if (move_ == Move::LaunchPull) launch_.batchB(launchIn_, *world_);
-        cameraFrame(dt, moved, wasSwing);
+        // The mover job runs after the states' MoveSubmit and before the camera reads the actor (moving-surface.md
+        // "Frame order"); the next step starts from its placement.
+        pos_ = xyz(moved.r[3]);
+        setActorPos(pos_);
+        moverFrame();
+        if (move_ != Move::WallCrawl) pos_ = hostMover_.ActorPosition();  // the crawl's pose is the mover's actor
+        setActorPos(pos_);
+        cameraFrame(dt, xf_, wasSwing);
 
         Output o{};
         o.grounded = grounded_;
@@ -600,7 +609,7 @@ public:
         const bool posed = move_ == Move::WallCrawl || move_ == Move::Perch || move_ == Move::LaunchPull;
         o.up = posed ? xyz(xf_.r[1]) : kUp;
         o.front = posed ? xyz(xf_.r[2]) : forward_;
-        o.pos = pos_ + o.up * kPedOrigin + disp_;
+        o.pos = pos_ + o.up * kPedOrigin;
         o.vel = (carry_ + disp_) * (1.0f / dt);
         drawnUp_ = o.up;
         o.line = move_ == Move::Swing;
