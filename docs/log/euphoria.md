@@ -193,3 +193,31 @@ board 22:14).
   active in all. Activation 19,543 words: translation 0 diffs (7 joint-18 residue words), original vs game 0 (was 424:
   the agent's random seed 0x2120eeb from timeGetTime). nm_post 15 words, nm_post_2 0, pre-step 413, steps 687, 688,
   1,228, 1,173, 1,747 words: translation = original = game in every word. --chain over all nine: 0 words carried.
+- Agent life (08:25 session, gta5): hook `hold a,b,c` holds the next call of any of the hooks (reply names it);
+  tse_nm_replay takes its entry from the recording's last entry record. The session holds the activation, then every
+  nm_post / nm_prestep / nm_step call back to back until the active count is 0: 67 calls (data/recordings/gta/nm_life/
+  000-066), counters consecutive (posts 1-25, pre-steps 638-658, steps 636-655), ~10 frames. The activation frame's
+  posts reached 18 new Euphoria functions (behaviour activations and ticks; 781 -> 799) and 46 RAGE ones in the
+  simulator tree (traces unioned into data/recordings/gta/nm_*/trace.txt, sites in traces/nm_life_0829.icalls).
+- Two findings on the chained run: (1) the pre-step's entry rsp (0x4801cee8) is below the step's (0x4801cf98), so
+  the step translation's dead stack was carried as the pre-step's caller frames (2 words in every second pre-step).
+  --chain-out now takes the game's value on the writing call's dead stack. (2) steps 013/019 write the pool
+  [img+0x4f46398] entry (0x60 B, 0x5a of them from +0x10; allocated by 0x1083640 from Euphoria's 0x2172236) whose
+  first vector's w lane (+0x1c) comes from a stack vector's unwritten lane: game 0x00006fff (Wine's lock frames),
+  original 0x5e00 (the replay's stubs), translation 0 (locks are no-ops). nm_step's Call.residue lists those 90 lanes;
+  residue words outside the call's pages are dropped and residue words are left out of the game diff too. --poison
+  1/2/3 on 013: 0 other words.
+- Agent life (08:25 session, gta5): hook `hold a,b,c` holds the next call of any of the hooks (reply names it);
+  tse_nm_replay takes its entry from the recording's last entry record. The session holds the activation, then every
+  nm_post / nm_prestep / nm_step call back to back until the active count is 0: 67 calls (data/recordings/gta/nm_life/
+  000-066), counters consecutive (posts 1-25, pre-steps 638-658, steps 636-655), ~10 frames. The activation frame's
+  posts reached 18 new Euphoria functions (behaviour activations and ticks; 781 -> 799) and 46 RAGE ones in the
+  simulator tree (traces unioned into data/recordings/gta/nm_*/trace.txt, sites in traces/nm_life_0829.icalls).
+- Two findings on the chained run: (1) the pre-step's entry rsp (0x4801cee8) is below the step's (0x4801cf98), so
+  the step translation's dead stack was carried as the pre-step's caller frames (2 words in every second pre-step).
+  --chain-out now takes the game's value on the writing call's dead stack. (2) steps 013/019 write the pool
+  [img+0x4f46398] entry (0x60 B, 0x5a of them from +0x10; allocated by 0x1083640 from Euphoria's 0x2172236) whose
+  first vector's w lane (+0x1c) comes from a stack vector's unwritten lane: game 0x00006fff (Wine's lock frames),
+  original 0x5e00 (the replay's stubs), translation 0 (locks are no-ops). nm_step's Call.residue lists those 90 lanes;
+  residue words outside the call's pages are dropped and residue words are left out of the game diff too. --poison
+  1/2/3 on 013: 0 other words.
