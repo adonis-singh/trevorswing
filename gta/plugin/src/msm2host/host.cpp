@@ -180,6 +180,10 @@ void Host::tick() {
     applyInjection();
     cross_.frame();
     Ped p = player();
+    if (p != ped_) {
+        ped_ = p;
+        teleported();
+    }
     const float frameTime = MISC::GET_FRAME_TIME();
     const float dt = padScriptDt(MISC::GET_FRAME_COUNT(), clock_.step(frameTime));
     if (easeCam_ && (easeLeft_ -= frameTime) <= 0) endEase();

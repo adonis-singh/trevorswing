@@ -95,6 +95,7 @@ private:
     bool fallHold_ = false;  // GTA mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)
     bool airPrev_ = false;  // airborne last frame (GTA's fall or the traversal)
     bool groundPrev_ = false;  // GTA mode: last frame was a Traversal::ground frame
+    int ped_ = 0;              // the player's Ped handle last tick; a new one (character switch) is a teleport
     int pack_[3] = {};  // component 8 drawable, texture, palette while the parachute state was -1 (host.cpp kPackComponent)
     int cam_ = 0;
     int easeCam_ = 0;       // the last traversal camera, while GTA's camera eases out of it after the hand-back
