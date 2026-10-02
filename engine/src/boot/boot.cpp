@@ -1226,6 +1226,57 @@ uint64_t hostVswprintf(uint64_t options, uint64_t buffer, uint64_t count, uint64
     wr<uint16_t>(buffer + 2 * out.size(), 0);
     return out.size();
 }
+// __stdio_common_vsscanf(options, buffer, count, format, locale, va_list) for the conversions GTA's version parsing
+// uses, %d and %s without widths (the version.txt values, 0x31110; "%d.%d.%d.%d", 0x509270), as ucrtbase: format
+// whitespace skips any input whitespace, both conversions skip leading whitespace, and the result is the number of
+// fields assigned, or EOF when the input ends before the first one
+uint64_t hostVsscanf(uint64_t options, uint64_t buffer, uint64_t count, uint64_t format, uint64_t rsp) {
+    constexpr uint64_t kSecureScanf = 1;
+    constexpr int32_t kEof = -1;
+    if (options & kSecureScanf || count != ~0ull) fatal("boot: vsscanf options " + std::to_string(options));
+    const std::string in = readString(buffer), f = readString(format);
+    uint64_t arg = rd<uint64_t>(rsp + 0x28);
+    auto next = [&] { const uint64_t v = rd<uint64_t>(arg); arg += 8; return v; };
+    auto space = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
+    size_t at = 0;
+    int32_t assigned = 0;
+    auto ended = [&] { return result(assigned ? assigned : kEof); };
+    for (size_t i = 0; i < f.size(); ++i) {
+        if (space(f[i])) {
+            while (at < in.size() && space(in[at])) ++at;
+            continue;
+        }
+        if (f[i] != '%') {
+            if (at == in.size()) return ended();
+            if (in[at] != f[i]) break;
+            ++at;
+            continue;
+        }
+        const char c = f[++i];
+        if (c != 'd' && c != 's') fatal(std::string("boot: vsscanf conversion %") + c);
+        while (at < in.size() && space(in[at])) ++at;
+        if (at == in.size()) return ended();
+        if (c == 's') {
+            const uint64_t out = next();
+            size_t n = 0;
+            for (; at < in.size() && !space(in[at]); ++at, ++n) wr<uint8_t>(out + n, static_cast<uint8_t>(in[at]));
+            wr<uint8_t>(out + n, 0);
+        } else {
+            const size_t start = at;
+            if (in[at] == '+' || in[at] == '-') ++at;
+            const size_t digits = at;
+            int64_t v = 0;
+            for (; at < in.size() && in[at] >= '0' && in[at] <= '9'; ++at) {
+                v = v * 10 + (in[at] - '0');
+                if (v > INT32_MAX) fatal("boot: vsscanf %d overflow: " + in);
+            }
+            if (at == digits) break;
+            wr<int32_t>(next(), static_cast<int32_t>(in[start] == '-' ? -v : v));
+        }
+        ++assigned;
+    }
+    return result(assigned);
+}
 
 uint64_t hostStrcat(uint64_t d, uint64_t s) {
     uint64_t at = d;

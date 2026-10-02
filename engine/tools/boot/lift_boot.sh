@@ -28,7 +28,7 @@ host=(
   --icall '5122904=g[0]=hostWcsncpyS(g[1],g[2],g[8],g[9]);' --icall '51228f4=g[0]=hostWcsncatS(g[1],g[2],g[8],g[9]);'
   --icall '512276c=g[0]=hostItowS(g[1],g[2],g[8],g[9]);'
   --icall '51215f4=g[0]=hostMultiByteToWideChar(g[1],g[2],g[8],g[9],g[4]);'
-  --icall '512244c=g[0]=hostVsprintf(g[1],g[2],g[8],g[9],g[4]);' --icall '512245c=__builtin_trap();'
+  --icall '512244c=g[0]=hostVsprintf(g[1],g[2],g[8],g[9],g[4]);' --icall '512245c=g[0]=hostVsscanf(g[1],g[2],g[8],g[9],g[4]);'
   --icall '512171c=(void)0;'
   --icall '5121c3c=__builtin_trap();' --icall '5121334=g[0]=hostCreateThread(g[8],g[9],g[4]);'
   --icall '481fb40=__builtin_trap();'

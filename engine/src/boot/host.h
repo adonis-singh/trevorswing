@@ -130,6 +130,7 @@ uint64_t hostMultiByteToWideChar(uint64_t, uint64_t, uint64_t s, uint64_t bytes,
 uint64_t hostWideCharToMultiByte(uint64_t s, uint64_t chars, uint64_t rsp);
 uint64_t hostVsprintf(uint64_t, uint64_t buffer, uint64_t count, uint64_t format, uint64_t rsp);
 uint64_t hostVswprintf(uint64_t options, uint64_t buffer, uint64_t count, uint64_t format, uint64_t rsp);
+uint64_t hostVsscanf(uint64_t options, uint64_t buffer, uint64_t count, uint64_t format, uint64_t rsp);
 uint64_t hostStrcat(uint64_t d, uint64_t s);
 uint64_t hostStrspn(uint64_t s, uint64_t accept);
 uint64_t hostStrncat(uint64_t d, uint64_t s, uint64_t n);
