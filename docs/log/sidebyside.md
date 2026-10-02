@@ -308,3 +308,12 @@
 - 032358 (rt140 only, run from the worktree, so no plugin hash and no render): Jump 93/93, Fall 115/114, Swing
   141/141, SwingJump 287/312, Fall 358/374; anim 319/327; fall lines start only in falls. Root yaw 150 deg out and
   back at rows 249-250 inside web_swing_kick_2rh_a_x50_l50 (ped heading steady), 64 deg at the Fall entry 358.
+
+## 2026-10-02 05:45 — First passing render (sbs-20261002-053840, plugin f0fcf862)
+
+- rt140: anim 301/310, root max 16.9 deg (968f23dd: a new blend starts at the graph's phase), fall lines clean.
+  Sheet: clears the roof, falls past a facade, swings, swing-jumps inverted, falls; animated throughout. Opening
+  93/115/141 vs 93/114/141; swing_jump 289 vs 312 at 47.8 vs 15.0 m/s (swing too fast, posted 05:0x).
+- Not READY: the 23:13 stand-in audit covers air.h only; asked lead/swing-host about ported.cpp's stand-ins on the
+  path. A session at 05:28 failed at boot (gta.sh shot); the retry ran.
+- The watcher runs one cycle and exits: re-arm it after each CYCLE_DONE (check with pgrep -af '^bash data/scratch/...').
