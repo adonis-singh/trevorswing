@@ -574,9 +574,11 @@ int main(int argc, char** argv) {
       if (inserts.count(f)) p.ped.settle();
       p.ped.update(frameDt(rec, f));
       auto states = p.ped.activeStates();
-      if (f < a || f > b || (states == prev && line.empty())) continue;
+      if (f < a || f > b) continue;
+      std::printf("%llu%s\n", (unsigned long long)f, line.c_str());
+      if (states == prev && line.empty()) continue;
       prev = states;
-      std::printf("%llu%s\n  states:", (unsigned long long)f, line.c_str());
+      std::printf("  states:");
       for (uint32_t s : states) std::printf(" %08x", s);
       std::printf("\n  clips:");
       for (const auto& c : p.ped.activeClips()) std::printf(" %08x@%.7f", c.clip, c.phase);

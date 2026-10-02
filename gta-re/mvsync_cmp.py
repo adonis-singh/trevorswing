@@ -4,9 +4,11 @@
   mvsync_cmp.py <session> [tolerance]
 
 Runs `MV_DEBUG=1 gta_mv_network trace` on gta/<session> and pairs each GTA target of the player's syncs at frame F
-(gta-re/mvsync_rec.py) with the evaluator's targets of the same clip in update F-1 (the update fed by frame F-1's
-parameters runs in GTA's frame F). Phases are compared before the synchronizer moves the clips. Prints per frame
-the GTA targets whose closest evaluator phase is more than `tolerance` (default 1e-4) away, then a summary.
+(gta-re/mvsync_rec.py) with the evaluator's targets of the same clip duration in update F-1 (the update fed by frame
+F-1's parameters runs in GTA's frame F; mvsync_rec names clips by duration and heel phases, so equal-length clips of
+one set get one name). Phases are compared before the synchronizer moves the clips; GTA's second pass of a sync in a
+frame (dt 0, after the frame's tasks) starts from the first pass's result and is skipped. Prints per frame the GTA
+targets whose closest evaluator phase is more than `tolerance` (default 1e-4) away, then a summary.
 """
 import re
 import subprocess
@@ -22,35 +24,37 @@ def ours(session):
     merged = subprocess.run(f"stdbuf -o0 build/tests/gta/gta_mv_network data/recordings trace gta/{session} "
                             f"0 {1 << 40} 2>&1", shell=True, cwd=REPO, env={"MV_DEBUG": "1", "PATH": "/usr/bin:/bin"},
                             capture_output=True, text=True).stdout
-    by = defaultdict(lambda: defaultdict(list))  # update -> clip hash -> phases
+    by = defaultdict(lambda: defaultdict(list))  # update -> clip duration -> phases
     pending = []
     for l in merged.splitlines():
-        m = re.match(r"(\d+) ", l)
+        m = re.match(r"(\d+)( |$)", l)
         if m:
-            for h, ph in pending:
-                by[int(m[1])][h].append(ph)
+            for d, ph in pending:
+                by[int(m[1])][d].append(ph)
             pending = []
             continue
-        m = re.match(r"  ([0-9a-f]{8}) ph=(\S+)", l)
+        m = re.match(r"  [0-9a-f]{8} ph=(\S+) .* dur=(\S+)", l)
         if m:
-            pending.append((m[1], float(m[2])))
+            pending.append((round(float(m[2]), 3), float(m[1])))
     return by
 
 
 def gta(session):
     out = subprocess.run([sys.executable, "gta-re/mvsync_rec.py", session], cwd=REPO, capture_output=True,
                          text=True, check=True).stdout
-    by = defaultdict(list)  # frame -> (clip hash, name, pre phase)
-    f = None
+    by = defaultdict(list)  # frame -> (clip duration, name, pre phase)
+    f, seen, again = None, set(), False
     for l in out.splitlines():
-        m = re.match(r"(\d+) sync", l)
+        m = re.match(r"(\d+) sync (\S+)", l)
         if m:
             f = int(m[1])
+            again = (f, m[2]) in seen
+            seen.add((f, m[2]))
             continue
         # Immutable targets were moved by an earlier synchronizer of the frame; they repeat its result.
-        m = re.match(r"  ([0-9a-f]{8}) (\S+)\s+ph (\S+)->\S+ d \S+ w=\S+ (\S*)->", l)
-        if m and "I" not in m[4]:
-            by[f].append((m[1], m[2], float(m[3])))
+        m = re.match(r"  [0-9a-f]{8} (\S+)\s+ph (\S+)->\S+ d \S+ w=\S+ (\S*)->.* dur=(\S+)", l)
+        if m and not again and "I" not in m[3]:
+            by[f].append((round(float(m[4]), 3), m[1], float(m[2])))
     return by
 
 
@@ -61,15 +65,14 @@ def main():
     n = bad = missing = 0
     for f in sorted(g):
         lines = []
-        for h, name, ph in g[f]:
+        for d, name, ph in g[f]:
             n += 1
-            cand = o.get(f - 1, {}).get(h)
+            cand = o.get(f - 1, {}).get(d)
             if not cand:
                 missing += 1
                 lines.append(f"  {name:28} gta {ph:.5f} ours -")
                 continue
-            d = min(abs(ph - x) for x in cand)
-            if d > tol:
+            if min(abs(ph - x) for x in cand) > tol:
                 bad += 1
                 lines.append(f"  {name:28} gta {ph:.5f} ours {' '.join(f'{x:.5f}' for x in cand)}")
         if lines:
