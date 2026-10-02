@@ -1,6 +1,6 @@
 // MSM2 HeroStateParkourPivotToDismountJump (processor 0xb247bb0 + Local driver 0xb247cb0) on the host, all port code
 // (port/state/pivot_dismount.cpp, docs/re/swing-state-machine.md): the turn on the spot before a ledge drop that
-// TransitionJumpDownFromLedge 0x1113f00 requests (3 times on the test set, all in corners_turns). Frame order as in
+// TransitionJumpDownFromLedge 0x1113f00 requests (11 times in 7 sessions of the test set). Frame order as in
 // MSM2's state machine:
 //   request frame: enter() = driver OnEnter 0x12f6730, processor OnEnter 0x12f63a0, then the driver batch
 //   later frames:  frame() = CheckTransitions 0x12f6830 (an exit runs the processor OnExit 0x12f6520), else the
