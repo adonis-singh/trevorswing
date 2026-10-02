@@ -832,3 +832,12 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - ToJump (442-449): the host's frames.csv origin moves about 1.4 m while Peter's position is flat. That is the origin
   convention (feet + up x 1 m, up turning from the wall normal to world up), not feet motion. The jump that follows
   matches per frame (0.036 m horizontal, 0.082 / 0.078 / 0.076 m up), one frame early (host 450, Peter 451).
+- Where the start sync comes from (AnimGraph_BlendTime 0x28cff60, the request's blend and first clock): [rsp+0x38]
+  is the request parameter's +0x20 record, null for the hero's requests (0x28c7080 called with r9 0 and no
+  parameter). When it is set and its phase >= 0 it is copied into the layer slot's record +0x1c..+0x2f (phase < 0:
+  +0x1c = -1). Either way, unless parameter word bit 0 ([rsp+0x30]), r14 = slot + 0x1c (0x28d0429) and the first
+  clock fn_28db140(in, 0, 0, 0.0, src = r14, skip) runs with that record as the sync source. skip (0x28d04d0..0x28d0525) =
+  1 xor (src && src->phase >= 0 && graph +4 bit 8 && !(class flags 0x200) && (flags 0xc00 || !byte [rsp+0xd0])).
+  So a new instance syncs to the layer slot's record whenever it holds a phase. Open: where slot +0x1c is written
+  (the layer's current window each frame?). 0x28d03af writes the previous current instance's phase into the new
+  instance +0x3f8 (the 0.3295 at 4051).
