@@ -72,6 +72,19 @@ bool JumpLandProcVf25(float* out, JumpLandProcEnv& env) {
   return true;
 }
 
+void JumpLandDriverReset(JumpLandDriver& d, JumpLandEnterEnv& env) {
+  env.RunReset();
+  d.run.f34f |= 4;
+  d.run.pad243 = 0;
+  d.run.gaitHold = 1;
+  d.eventJump = d.events = d.f372 = d.f373 = 0;
+  d.eventAnim = 0;
+  d.camLand = d.sprint = 0;
+  d.f368 = -1.0f;
+  d.noFall = 0;
+  d.fallFrom = -1.0f;
+}
+
 void JumpLandDriverOnEnter(JumpLandDriver& d, const JumpLandData& data, JumpLandEnterEnv& env) {
   env.RunOnEnter(data);
   d.type = data.type;

@@ -138,6 +138,7 @@ struct JumpLandCheckEnv : LandTmEnv {
 
 struct JumpLandEnterEnv {
   virtual void RunOnEnter(const JumpLandData& d) = 0;  // HeroStateRunLocal 0x13027c0
+  virtual void RunReset() = 0;                         // HeroStateRunLocal vf10 0x13022e0
   virtual int32_t CameraMode() = 0;                    // [cache+0x108] +0x788, 0 without the camera
   virtual void CameraLandBlend() = 0;                  // 0xf7dec0(camera +0x3a8, 1.0)
   // 0x29b9ef0 subscriptions of the event handler 0x12e6e70 (JumpLandEvent) to the keys at .data 0xba80238 and
@@ -145,7 +146,9 @@ struct JumpLandEnterEnv {
   virtual void SubscribeEvents() = 0;
 };
 
+void JumpLandDriverReset(JumpLandDriver& d, JumpLandEnterEnv& env);  // vf10 0x12e6010
 void JumpLandDriverOnEnter(JumpLandDriver& d, const JumpLandData& data, JumpLandEnterEnv& env);  // vf11 0x12e6080
+inline void JumpLandVf51(JumpLandDriver& d) { d.run.f34f |= 4; }      // vf51 0x12e6a70
 // 0x12e6e70: an event of `type` with its +0x144 and +0x138.
 void JumpLandEvent(JumpLandDriver& d, uint32_t type, uint32_t e144, uint8_t e138);
 bool JumpLandCheckTransitions(JumpLandDriver& d, JumpLandCheckEnv& env);  // vf12 0x12e61d0

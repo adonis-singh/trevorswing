@@ -2,7 +2,8 @@
 // Driver: transitions vf12 0x12e61d0 with its own vf52 0x12e69f0 and 0x1134ec0 real; every other callee is a
 // logging stub (the processor component and its anim, the clip lookup, ranges and release, the graph's handle,
 // time and event, 0x115e000, the time in state, the mover velocity, driver vf37 and vf45, and the 24
-// HeroTransitionManager slots with their arguments). OnEnter 0x12e6080 and the event handler 0x12e6e70.
+// HeroTransitionManager slots with their arguments). OnEnter 0x12e6080, reset 0x12e6010, vf51 0x12e6a70 and the
+// event handler 0x12e6e70.
 // Processor: OnEnter 0x12e5cf0, reset 0x12e5cb0, OnExit 0x12e5e80, vf21 0x12e5ef0, vf25 0x12e5ec0, with the Run
 // base, the flag component, the combat check, the run-landing limits and the graph as logging stubs.
 // Compares the results, the call logs and the object bytes.
@@ -268,6 +269,7 @@ MSABI void s_runEnterD(uint8_t* d, const uint8_t* data) {
   need(d == c.drv && data == c.data);
   call(1, kRunEnter), d[0x241] = c.runByte;
 }
+MSABI void s_runResetD(uint8_t* d) { need(d == c.drv), call(1, kRunReset), d[0x243] = c.runByte, d[0x34f] = c.runByte; }
 MSABI void s_camBlend(uint8_t* at, float w) {
   need(at == c.cam + 0x3a8);
   call(1, kCamBlend), val(1, w);
@@ -388,6 +390,7 @@ struct PortProc final : JumpLandProcEnv {
 
 struct PortEnter final : JumpLandEnterEnv {
   void RunOnEnter(const JumpLandData&) override { call(0, kRunEnter), c.portObj[0x241] = c.runByte; }
+  void RunReset() override { call(0, kRunReset), c.portObj[0x243] = c.runByte, c.portObj[0x34f] = c.runByte; }
   int32_t CameraMode() override {
     const uint8_t* cam = get<uint8_t*>(c.cache + 0x108);
     return cam ? get<int32_t>(cam + 0x788) : 0;
@@ -525,6 +528,7 @@ int main(int argc, char** argv) {
       {0x1300fb0, (const void*)&s_runVf25},    {0x115dd50, (const void*)&s_combat},
       {0x144c000, (const void*)&s_limits},     {0x28ce990, (const void*)&s_graphVar},
       {0x28cd810, (const void*)&s_graphHas},   {0x13027c0, (const void*)&s_runEnterD},
+      {0x13022e0, (const void*)&s_runResetD},
       {0xf7dec0, (const void*)&s_camBlend},    {0x29b9ef0, (const void*)&s_subscribe},
       {0x113a4d0, (const void*)&s_setA58},     {0x11389b0, (const void*)&s_indoors},
       {0xf32200, (const void*)&s_trkJumped},   {0x1305920, (const void*)&s_runJump},
@@ -578,6 +582,8 @@ int main(int argc, char** argv) {
   auto o_denter = o.fn<MSABI void (*)(void*, void*)>(0x12e6080);
   auto o_event = o.fn<MSABI void (*)(void*, void*)>(0x12e6e70);
   auto o_jump = o.fn<MSABI bool (*)(void*)>(0x12e6910);
+  auto o_dreset = o.fn<MSABI void (*)(void*)>(0x12e6010);
+  auto o_vf51 = o.fn<MSABI void (*)(void*)>(0x12e6a70);
   static PortJump pj;
   static PortProc pp;
   static PortEnter pe;
@@ -645,6 +651,21 @@ int main(int argc, char** argv) {
     std::memcpy(c.drv, d0, sizeof d0);
     JumpLandEvent(*reinterpret_cast<JumpLandDriver*>(c.drv), c.evType, get<uint32_t>(c.ev + 0x144), c.ev[0x138]);
     k.eq_bytes({c.drv, sizeof c.drv}, {dW, sizeof dW}, "0x12e6e70 driver", i);
+
+    std::memcpy(c.drv, d0, sizeof d0);
+    for (auto& l : c.log) l.clear();
+    o_dreset(c.drv);
+    std::memcpy(dW, c.drv, sizeof dW);
+    std::memcpy(c.drv, d0, sizeof d0);
+    JumpLandDriverReset(*reinterpret_cast<JumpLandDriver*>(c.drv), pe);
+    k.eq_bytes(c.log[0], c.log[1], "0x12e6010 calls", i);
+    k.eq_bytes({c.drv, sizeof c.drv}, {dW, sizeof dW}, "0x12e6010 driver", i);
+    std::memcpy(c.drv, d0, sizeof d0);
+    o_vf51(c.drv);
+    std::memcpy(dW, c.drv, sizeof dW);
+    std::memcpy(c.drv, d0, sizeof d0);
+    JumpLandVf51(*reinterpret_cast<JumpLandDriver*>(c.drv));
+    k.eq_bytes({c.drv, sizeof c.drv}, {dW, sizeof dW}, "0x12e6a70 driver", i);
 
     std::memcpy(c.drv, d0, sizeof d0);
     for (auto& l : c.log) l.clear();
