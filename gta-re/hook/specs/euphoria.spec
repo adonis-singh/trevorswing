@@ -11,7 +11,12 @@ hook nm_activate 2114060
   pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre inst rcx 0x100
   pre stack rsp 0x800
+  keep nm_thread [teb+0x48]
   max_calls_per_frame 4
+# 0x12c880: the timeGetTime thunk (jmp [img+0x5121f0c]) on the activation's thread; the agent's random seed (0x2120eeb).
+hook nm_time 12c880
+  when [teb+0x48] in nm_thread
+  post regs
 # 0x2112cc0(inst, skeleton): the animated pose into the character's incoming transforms (from CPed ProcessPhysics).
 hook nm_incoming 2112cc0
   pre regs
