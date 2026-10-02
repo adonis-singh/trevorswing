@@ -14,6 +14,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/stick.h"
 #include "msm2/wallcrawl_corner.h"
+#include "msm2/wallcrawl_corner_camera.h"
 #include "msm2/wallcrawl_enterstate.h"
 #include "msm2/wallcrawl_surfaceprobe.h"
 #include "msm2/wallcrawl_exit.h"
@@ -1411,6 +1412,27 @@ struct CornerW final : wc::CornerWorld {
     bool Tm530() override { return wc::TransitionIdle(m.transInput(), -1.0f, 0, nullptr, 0, false, false, tr); }
 };
 
+struct CornerCameraW final : wc::CornerCameraWorld {
+    Core& m;
+    explicit CornerCameraW(Core& c) : m(c) {}
+    bool CameraCurrent() override { return true; }  // the hero camera is the host's only camera
+    Vec3 CameraUp() override { return m.cam().mover().basis.r[1]; }
+    void VolumeUp(const Mat4&, Vec3*) override {}  // GTA levels have no MSM2 camera-up volumes
+    Vec3 CameraForward() override { return row(m.f->camera, 2); }
+    float CameraStick() override { return m.f->input->cameraStick(); }
+    float AnimTime() override { return m.graph.LayerTime(0); }
+    float AnimLength() override { return m.graph.LayerDuration(0); }
+    Vec3 RiderDir(const Vec3&, const Vec3& d) override { return m.hm.surfaces->dir(d); }
+    void InsideMode() override {
+        m.cam().targetState().src.duration_req = 0.05f;
+        m.cam().targetMode(3, 2);
+    }
+    void RoofMode() override { m.cam().forceMode(1, 1); }
+    void CameraAt(const Vec3& p) override { m.f->cameraTarget->at(p, 0); }
+    void PivotUp(const Vec3& up) override { m.cam().pivotUp(up, false); }
+    void Recenter(const Vec3& d) override { m.cam().mover().recenter = d; }
+};
+
 }  // namespace wcdetail
 
 using namespace wcdetail;
@@ -1924,8 +1946,11 @@ void HostWallCrawl::cameraCallback(const WallCrawlFrame& f) {
             return;
         }
         case Core::CameraEvent::ToJump: msm2::camera::CameraTargetBlender_Snap(m.blender(), false); return;
-        // STAND-IN: 0x13e0010 -> 0x13e0020(driver, event time), the corner turn's camera, is not ported.
-        case Core::CameraEvent::Corner: return;
+        case Core::CameraEvent::Corner: {
+            CornerCameraW w(m);
+            wc::CornerCamera(m.cornerD, m.cornerS, w);
+            return;
+        }
     }
 }
 bool HostWallCrawl::active() const { return m_->st != State::None; }

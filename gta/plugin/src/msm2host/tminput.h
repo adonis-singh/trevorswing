@@ -86,6 +86,8 @@ public:
     bool analogAbove(uint32_t action, float threshold) const;
     // 0x348a6b0(device, kMoveX, kMoveY, &mag, angle): returns mag = min(|(x, y)|, 1), *angle = Atan2(x, y).
     float stickPolar(float* angle) const;
+    // HeroCameraManager vf 0xb0 0x1059910(cm, 0): 0x348a6b0's magnitude of the camera stick.
+    float cameraStick() const;
     // StickWorldDirection 0x144e060 for the hero.
     msm2::Vec3 stickWorld(const msm2::stick::Args& a, float* mag, float* ang, TmInputHost& host);
 

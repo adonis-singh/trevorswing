@@ -117,7 +117,7 @@ struct TmEnv final : st::TmInputEnv {
     uint32_t MacroFlags() override { return host.macroFlags(); }
     bool MacroF82() override { return host.macroF82(); }
     void LockMask(uint32_t out[4]) override { host.lockMask(out); }
-    float CameraStick() override { return magnitude(h.axis(kCamX, 0.0f), h.axis(kCamY, 0.0f)); }
+    float CameraStick() override { return h.cameraStick(); }
     bool Down(uint32_t hash, bool b) override { return h.down(hash, b); }
     uint8_t GameSetting(uint32_t id) override { return h.setting(id); }
     bool Pressed(uint32_t hash, float window, bool a4) override { return h.pressed(hash, window, a4, false); }
@@ -262,6 +262,8 @@ float HostTmInput::stickPolar(float* angle) const {
     *angle = Atan2(x, y);
     return magnitude(x, y);
 }
+
+float HostTmInput::cameraStick() const { return magnitude(axis(kCamX, 0.0f), axis(kCamY, 0.0f)); }
 
 bool HostTmInput::pressed(uint32_t action, float window, bool evenConsumed, bool sinceDown) const {
     return in::ButtonPressed(cache_, action, window, evenConsumed, sinceDown, now_);
