@@ -52,6 +52,10 @@ dxil-spirv (github.com/HansKristian-Work/dxil-spirv, built in `~/Games/tools/dxi
 shaders to SPIR-V: engine/tools/shaders/decompile.py uses its CLI for GTA's shaders, and tests/render links its C
 API (`libdxil-spirv-c-shared.so`) to run MSM2's own programs as the oracle for ported MSM2 shaders.
 
+RenderDoc 1.45: the pacman package (`renderdoc`) supplies the capture layer (`ENABLE_VULKAN_RENDERDOC_CAPTURE=1`);
+its python module is built from the v1.45 tag in `~/Games/tools/renderdoc/build/lib` (`-DENABLE_PYRENDERDOC=ON
+-DENABLE_QRENDERDOC=OFF`, GL off). tests/render/capture/msm2_capture.py takes MSM2 frame captures with it.
+
 Community tools for Insomniac's formats, not installed: Overstrike and its Modding Tool
 (github.com/Tkachov/Overstrike), ALERT (github.com/Tkachov/ALERT, Python, reads models, animation and
 node graphs), WebWorks (github.com/okangel12345/InsomniacToolbox).
