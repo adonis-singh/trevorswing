@@ -201,7 +201,33 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   +0x740; +0x170(0.2); +0x260(0, 1); +0x4b0; +0x2a8(3, 0x22, 0, 0, 0.2); +0xc8(0.2, 0, 0); +0x720; +0x2a0(0x1622dd14);
   +0x298(0x1622dd14, 0); +0x250; +0x6b8(0); +0x640; then vf23.
 
+## Hosting map
+
+Where a hosted Run (driver + processor in zip-port's ground driver) gets each env answer:
+
+- Recording snapshot (a run tuning file from a ground_move.spec recording): the driver and processor images at
+  their first OnEnter, speed configs 0x107c810 / 0x107cfb0 / 0x107ccb0 and steering configs 0x107c820 /
+  0x107cfe0 / 0x107ccc0, the speed table 0x107ca30, the sprint momentum (HeroTraversalConfig +0x1cc0), stick min
+  0x99c1820, walk band and avoid tuning 0x99e8174.., avoid slow 0x99fd418, update interval 0x99e8170, the gait enum
+  table [[0x9e9ba70]+0x20], the variant container (processor vf32 0x1301c40) and its variants 0x1eff7d0, the slope
+  rate (shared config +0xd90), FootFxKeep 0xb1f1a20.
+- Host graph (SwingAnim::heroGraph()): GraphTime / LayerTime (LayerTime(0)), NearEnd(0.05), LayerDuration,
+  LayerPhase, the clip and event queries (FirstEvent / EventsOf on Current(0)), Request (vf31), SetVar /
+  SetVarInt / SetTag, PinTag, SetRate, Restart, Remove (ReleaseClass), GaitIndex (enum index of var 0x6341694),
+  RequestFacing 0x28c8f30 (graph_facing.h).
+- Host mover (HostMover, MoverStandard image): MoverVelocity (vf+0x80), MoverFacing (+0x680), +0x69c clear,
+  MoverMove 0x35145b0, +0x77c flags.
+- Host input (HostTmInput / TmInputHost): StickDir is vf 0x120 0x1305460 = StickWorldDirection 0x144e060(actor,
+  null, realign 1, window t, dead zone (+0x1aa ? 0 : global 0x99c1824 0.12), up null, kMoveX 0x4453c00, kMoveY
+  0x73420c96, +0x1aa, !+0x1aa, 0); StickMagnitude 0x1136cb0, RunButton 0x1138aa0, vf 0x150 0x1305810 = (+0x23c is
+  1 or 5) && !0x11385e0(tm, 1); InputMode 0x10bac40.
+- Host TM requests: Fall, Jump (vf45, already hosted by Traversal::ground), Idle (zip-port's Idle), the wall
+  engage +0x640 (groundWallCheck); the other TM slots decline.
+- Constant on the host (no such object in LS / the host): avoid list (none), goto driver (inactive), the obstacle
+  push (false in free roam), combat stance / alert / weapon (off), crowd mode 0, ride component (none), linked graph
+  (none), Mary Jane (false), stick modifier 0xf31670 (unchanged), half-stick zone (false).
+
 ## Next
 
-ground_move.spec (34 hooks, all firing in dev/falls_landings) is in the test set. The Run state, its driver and
-its processor are ported; next the Run replay difftest on the test set, then hosting (Idle is zip-port's).
+ground_move.spec has the Run driver's and processor's engine callees (rn_*); state_run replays them once a
+recording has them (the combined dev take after the 10-03 set). Then hosting by the map above (Idle is zip-port's).
