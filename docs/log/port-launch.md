@@ -55,7 +55,19 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   pads: ground_launch.pad (170 -835 31 200) camera differs on 169 frames from 64 (flight) through the
   landing, max 0.25 deg; cr_45_1.pad only after launch_jump (32 frames, max 0.85 deg): UpdateMotion's
   flight-shake condition never holds on this wall launch (which term is not traced; OnEnter clears +0x3a8
-  bit 4 when +0x3a9 bit 5 is set). Hero path identical in both. Other spawners (dive ShakeFallDiveFlight, zip) can call HostShakes::spawn/stop.
+  bit 4 when +0x3a9 bit 5 is set). Hero path identical in both. Other spawners (dive ShakeFallDiveFlight,
+  zip) can call HostShakes::spawn/stop.
+  (g) Exit data sets (10-02 02:20, 47a7730d). The getters 0x107c920 / 0x107d6a0 / 0x107ddf0 search an
+  array of PointLaunchExitDataSet (0x1fb4db0: pointer +0x30, count +0x38, 0x130 each) for ApplyMode +8
+  (enum table 0x9c46548: 0 kDefault, 1 kIndoor, 2 kOutdoor, 3 kAutoVault, 4 kPerchToPerch): first in the
+  point launch setup volume 0x1452810 finds (hero_pointlaunch_setup_indoor / _openwater), then in the hero
+  config ([cfg+0x48]+0x60, +0x40 or +0x2af0, then +0x1f0+0x68). Default: kIndoor if 0x11389b0 (HTM +0x7ff bit
+  2) else kOutdoor, else kDefault; +0x3a5 bit 3 (td +0x83 bit 2, short perch launches) kPerchToPerch; +0x3a9
+  bit 0 kAutoVault. dev/launch-sets-2 (full point_launch pad, 2 launches): one default walk dumped all 4
+  elements (pl_set_elem). launch.tpl TSPL0003 = `python3 gta/plugin/tools/launch_tuning.py
+  data/gta/tuning/launch.tpl dev/launch-sets-2`; cfg and the kDefault set equal the old file except pointer
+  words. The old launch.tpl's dev/launch-19/-20 are gone. The sbs point_launch roof slice (Idle 631 ->
+  ZipToPointLaunch 650) launches offline at the sbs spot with heading 315 (41 m) and 135 (perch, 1.5 m).
 - Earlier (10-01 12:10, launch-port). HeroStateZipToWall ported in 141284e: `port/launch/wall.cpp`,
   `msm2/launch_wall.h` (processor vf10/11/27/31/32/34/40, frame 0x13b2630, BasisFromUpRef 0x311dec0, driver
   vf10-13), plus WarpToFrame 0x13a32d0 and LateRoot 0x13a3a90 in proc.cpp. `launch_wall_oracle`: 12 parts, 0
