@@ -255,3 +255,14 @@
   plus the state's move (MSM2's actor ends at the placement). 0b423dc5: the output velocity stays the state's move
   plus vf27's carry (exit12 handed GTA the landing's lift onto the ground as +13.5 m/s up).
   GTA exit13-20261002-141209: mover on the street, jump +2 m, swings/release/airdive, landing vz 0, top 54 m/s.
+- Graph frame order (lead 12:42/13:50). dev/peter_jump_zips 9185 (Jump->Fall), hook order: Jump CheckTransitions
+  (vf27), TransitionFall, Jump OnExit, Fall OnEnter + FallProc_AnimSelect (clip request), ~95 anim_advance
+  0x28d4560 (every graph, the hero's 0x226e7fb0 among them), FallLocal_BatchA, Jump Motion, Update, then JumpLocal
+  vf42 0x12ec610 -> 0x28ce350 ('RequestZeroStepEval': 0x28d4560 with xmm1 = 0, so the second advance per frame
+  only evaluates the frame's requests). 358e2dcb: Ported::animAdvance runs the advance once per frame, before the
+  first motion (air, swing, zip, glide, launch, wall run, kick, ledge crest, scaled ledge, vault) or after the
+  checks when no motion runs; the crawl, sprint mount, pivot, perch and slingshot frames check and move in one
+  call and advance before it (STAND-IN). tse_game answer_diff (head c7229df0 -> this), Jump->Fall request frame vs
+  MSM2: peter_jump_zips 211 -> 212 (212), peter_fall_rt140 113 -> 114 (114), high_swings 110 -> 111 (111),
+  swing_jump_chain 114 -> 115 (115), corners_turns 110 -> 111 (111); the Fall entry data (+0x58 vy, +0x6c, +0x70)
+  now equal on both first two. rt140's mover +0x2d4.y and hunter min dy first differ at 141 (was 114).
