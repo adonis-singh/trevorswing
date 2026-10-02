@@ -2,8 +2,9 @@
 """engine-traffic's GTA recording session (gta-re/session.py start/reset/stop under the gta5 lock owner engine-traffic):
 loads frame.spec, traffic_ai.spec and population.spec, teleports Trevor to Legion Square with the wanted level held at 0,
 waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
-holds the main thread in the next recorded vehicle population call (the hook's hold), writes the game's memory there
-(the hook's dump_memory, every other thread suspended: <name>/memory.bin, which tse_traffic_replay runs the calls on),
+holds the main thread in the next recorded vehicle population call, which first writes the game's memory at its entry
+(the hook's hold with a path: dump_memory with every other thread suspended, <name>/memory.bin, which
+tse_traffic_replay runs the calls on),
 stops the recording, so the held call is the last one, releases it and stops the game.
 
   python3 engine/tools/traffic/gta_traffic_session.py <name> [seconds (90)]
@@ -38,9 +39,8 @@ def main(name, seconds):
         ctl.send("wait_frames", "600", timeout=120)
         print("rec_start", ctl.send("rec_start", name), flush=True)
         ctl.send("wait_frames", str(30 * seconds), timeout=30 + 4 * seconds)
-        print("hold", ctl.send("hold", "veh_population", timeout=60), flush=True)
-        print("dump_memory", ctl.send("dump_memory", str(REPO / f"data/recordings/gta/{name}/memory.bin"), timeout=600),
-              flush=True)
+        print("hold", ctl.send("hold", "veh_population", str(REPO / f"data/recordings/gta/{name}/memory.bin"),
+                               timeout=600), flush=True)
         print("rec_stop", ctl.send("rec_stop", timeout=300), flush=True)
         ctl.send("release")
         print("stats", ctl.send("stats"), flush=True)

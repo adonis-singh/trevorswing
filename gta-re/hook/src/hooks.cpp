@@ -203,6 +203,8 @@ static Hook* g_watch;  // pseudo-hook 'frame' (rva 0): its pre dumps are the 'wa
 static Hook* volatile g_hold;      // hook whose next recorded call waits in ts_on_pre (hook_hold)
 static volatile LONG64 g_held_seq;  // seq of the waiting call, 0 when none
 static volatile DWORD g_held_tid;   // its thread
+static std::string g_hold_memory;        // hook_hold: the held call's thread writes dump_memory there at its entry
+static std::string g_hold_memory_reply;  // dump_memory's reply
 static std::vector<HANDLE> g_frozen;  // hook_freeze: the process's other threads, suspended until hook_release
 static Hook* volatile g_hold_ret;          // hook_hold_return: the held call of this hook waits at its return
 static volatile LONG64 g_hold_ret_seq;     // ... the call with this seq
@@ -326,6 +328,7 @@ extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
     if (g_hold == h && (record || !active)) {
         held = true;
         g_held_tid = GetCurrentThreadId();
+        if (!g_hold_memory.empty()) g_hold_memory_reply = dump_memory(g_hold_memory);
         g_held_seq = seq;
         while (g_hold == h) Sleep(1);
         g_held_seq = 0;
@@ -582,9 +585,11 @@ std::vector<Hook*> hooks_snapshot() {
     return v;
 }
 
-std::string hook_hold(const std::string& name) {
+std::string hook_hold(const std::string& name, const std::string& memory) {
     for (Hook* h : hooks_snapshot())
         if (h->name == name) {
+            g_hold_memory = memory;
+            MemoryBarrier();
             if (g_hold_ret) {
                 // armed before the call held at its return goes on: the next call of h is held, however soon
                 g_hold = h;
@@ -597,7 +602,10 @@ std::string hook_hold(const std::string& name) {
                 g_hold = h;
             }
             while (!g_held_seq) Sleep(1);
-            return "ok " + std::to_string((long long)g_held_seq);
+            std::string r = "ok " + std::to_string((long long)g_held_seq);
+            if (!g_hold_memory.empty()) r += " " + g_hold_memory_reply;
+            g_hold_memory.clear();
+            return r;
         }
     return "err no hook " + name;
 }

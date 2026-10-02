@@ -18,7 +18,7 @@ sys.path.append(str(REPO / "gta/harness"))
 import gtalock  # noqa: E402
 
 CTL = gtalock.RE / "ctl"
-PATH_ARGS = {"dump": [1], "dump_memory": [1], "load": [1], "script": [1], "natives": [2, 3], "peek_pages": [1, 2]}
+PATH_ARGS = {"dump": [1], "dump_memory": [1], "hold": [2], "load": [1], "script": [1], "natives": [2, 3], "peek_pages": [1, 2]}
 
 
 def winpath(p):
@@ -28,7 +28,8 @@ def winpath(p):
 def build(args):
     args = list(args)
     for i in PATH_ARGS.get(args[0], []):
-        args[i] = winpath(args[i])
+        if i < len(args):  # optional path arguments (hold's memory path)
+            args[i] = winpath(args[i])
     return " ".join(args)
 
 
