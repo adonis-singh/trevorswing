@@ -606,3 +606,17 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   build (before the Clip kind, 00aed76a): rebuilt with engine/importer/build.sh. bake_classes.py now ends with that
   import (import_clips: 3 GTA clip sets + every trevorswing@*.ycd, renamed into place), as boot.py installs the GTA
   pack on every boot.
+
+## 10-02 15:25 land4 air zips (user items 7-10), gta-host's land4-20261002-143108 (main 075ff7fb)
+
+- Sheet data/scratch/anim-blend/zip_crop2.jpg (5033-5104, crops around Trevor): back to the camera, arms out,
+  knees tucked through air_sling and webzip_jump_airpose; no inverted or folded limbs. Bones: in the airpose the
+  body (pelvis -> neck) points along the velocity (head first), as the clip (tilt 62-78 deg over its first 50
+  frames).
+- Per-frame turns (demo_bones.csv, GET_ENTITY_BONE_ROTATION read as ZXY; XYZ/ZYX give 3x more spurious flips):
+  first zip 5035-5036 root 47 / spine3 83 / head 77 deg in one frame, 6 frames into air_sling's blend from the
+  swing-jump flip (body tilt 172 -> 35, the 4722 mechanism). Each airpose start (5043, 5103, 5177) turns the root
+  26-37 deg on its first frame, then 20, 17, 10 (a ~4-frame blend in). Zips from the airpose (5091, 5160): <= 11.
+- Video mapping: demo.csv qpc_us is CLOCK_MONOTONIC_RAW, demo_frames.csv mono_ns is CLOCK_MONOTONIC; map with
+  demo.json clocks_mono_raw_ns + 18.4 ms as demo_video.py does (scratch sheet.py). A raw qpc -> mono_ns match lands
+  seconds off (my first sheet showed an unrelated head-down fall).
