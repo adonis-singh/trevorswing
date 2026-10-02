@@ -94,3 +94,17 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
 - demo21-20261002-034536 (main 2aac05fc, after the T-pose fix): street ran, air_zip died at frame 4943 on
   'air: not hosted: air dodge button' (Fall's driver asks the dodge button every frame after a dive or jump,
   air.cpp ButtonPressed stub; lead 02:37). demo22 waits for the stub to leave main.
+
+## 10-02 04:37-05:05 demo22, demo23
+
+- demo22-20261002-043724 (e4ca5a96): no air-dodge fatal (32d8589d). Truck: Fall seeded at the flatbed's velocity
+  (-11.43, 3.80) turns to (+6.5, -2.2) the next frame and he lands 21 m behind; perch-issue: the truck's
+  displacement / previous dt subtracted once at Fall entry, the air path's PlatformUpdate (zip-port).
+  feelcheck: air_zip pass; street and launch fail on the clip switch, which started at phase 0 (anim_gta.cpp
+  playBlend slot 3 = 0.0; fixed in 968f23dd) and on the air_toland stand-in in point_launch (removed, 968f23dd).
+- feelcheck's root check is the bone's true per-frame rotation (Rz Rx Ry from GET_ENTITY_BONE_ROTATION): rz alone
+  flips 180 near rx +-90 while the bone barely turns.
+- demo23-20261002-045759 (3711a741; street, air_zip, launch, no truck): real poses on the sheet. anim 773/793,
+  550/568, 248/257; root fails in all three: mid-clip flips with one clip at weight 1 and the ped's rotation steady
+  (web_swing_sling_high_2h 177.8 at 5212 and stays, web_swing_release_high_x0 91 at 3774), hard cuts at 4839 (zip ->
+  webzip_jump_airpose_lh, 80) and 5300 (handspring entry, 112). Camera inside a bush at demo.mp4 8.4 s.
