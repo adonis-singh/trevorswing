@@ -150,7 +150,11 @@ public:
         return true;
     }
     bool WallVault(bool) override { return false; }
-    bool Tm2b0(uint32_t, uint32_t) override { return false; }
+    bool Tm2b0(uint32_t flags, uint32_t) override {
+        if (!h_.ledgeGrab(flags)) return false;
+        result = AirDriver::Result::LedgeGrab;
+        return true;
+    }
     bool Jump(const SwingJumpData&) override { return false; }
     bool Tm6d0() override {
         if (!h_.perch()) return false;

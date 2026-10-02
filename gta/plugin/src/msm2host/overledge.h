@@ -99,6 +99,8 @@ public:
     enum class Kind { JumpOverLedge, TopCrest };
     Kind kind() const { return kind_; }
     const msm2::state::OverLedgeData& request() const { return req_; }
+    // A JumpOverLedge request another state built (ScaledAnimToLedge's CheckTransitions 0x121f7b0 / 0x121ee60).
+    void requested(const msm2::state::OverLedgeData& d) { kind_ = Kind::JumpOverLedge, req_ = d; }
 
     // 0x1129d30(tm, &ref, speed, force); heroY = tm +0x714.
     bool topCrest(float heroY, const msm2::state::LedgeRef& ref, float speed, bool force, OverLedgeHero& hero);

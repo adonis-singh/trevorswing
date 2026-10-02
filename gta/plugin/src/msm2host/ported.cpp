@@ -16,6 +16,7 @@
 #include "hunter.h"
 #include "launch.h"
 #include "ledgegrab.h"
+#include "ledgevault.h"
 #include "ledgeworld.h"
 #include "mount.h"
 #include "mover.h"
@@ -65,7 +66,7 @@ using msm2::Vec4;
 
 constexpr Vec3 kUp{0, 1, 0};
 // Input actions (HeroButtonCache hashes).
-constexpr uint32_t kActSwing = 0x0cd07a28, kActJump = 0xd69724b0, kActDash = 0x775e96e1;
+constexpr uint32_t kActSwing = 0x0cd07a28, kActJump = 0xd69724b0, kActDash = 0x775e96e1, kActSprint = 0x83646ce7;
 
 Vec3 xyz(const Vec4& v) { return {v.x, v.y, v.z}; }
 
@@ -277,6 +278,9 @@ public:
         mountHost_.o = this;
         sprintMountHost_.o = this;
         sprintMountCam_.o = this;
+        ledgeVaultExits_.o = this;
+        ledgeVaultCam_.o = this;
+        scaledLedgeExits_.o = this;
         groundEnv_.o = this;
         launchHost_.o = this;
         zipHost_.o = this;
@@ -428,6 +432,11 @@ public:
         mountNext_ = MountNext::None;
         beam_.reset();
         beamNext_ = BeamNext::None;
+        ledgeGrab_ = std::make_unique<HostLedgeGrab>(*ledgeGrabTun_, *ledges_, moverHeight);
+        scaledLedge_ = std::make_unique<HostScaledLedge>(*ledgeGrabTun_, overLedgeTun_->typeId, tun_->heroGravity,
+                                                         *ledges_, moverHeight, anim_);
+        ledgeVault_ = std::make_unique<HostLedgeVault>(*ledges_, anim_);
+        vaultNext_ = VaultNext::None;
         meleeHold_ = -1;
         st::TmSet<float>(tm(), 0xa8c, 1e30f);  // seconds since the last TransitionGroundJump: none
         runMomentum_ = {0.0f, 0.0f, 0.0f};
@@ -489,6 +498,8 @@ public:
         else if (move_ == Move::SwingKick) kickFrame();
         else if (move_ == Move::SprintMount) sprintMountFrame();
         else if (move_ == Move::Perch) perchFrame();
+        else if (move_ == Move::ScaledLedge) scaledLedgeFrame();
+        else if (move_ == Move::LedgeVault) ledgeVaultFrame();
         else airFrame(dt);
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
         msm2::wallprobe::WallBasis crawlBasis;
@@ -905,6 +916,13 @@ private:
             sprintMountEnter();
             return;
         }
+        if (r == AirDriver::Result::LedgeGrab) {
+            if (grabMounted_)
+                sprintMountEnter();
+            else
+                scaledLedgeEnter(ledgeGrab_->request(), ledgeGrab_->jump());
+            return;
+        }
         airMotion();
     }
 
@@ -935,6 +953,20 @@ private:
         return mount_.transitionFreeRun(false, &fwd, 0.785398f, true, apex);
     }
     bool perch() override { return beam_.perchEntry(beamFrameIn(), zip_.nearPerchTarget(), false, beamHost_); }
+    // TransitionLedgeGrab over the perch hunter ([cache+0x270]); the mount it calls for ledges at hand height is
+    // HostMount's, whose SprintMount request then wins.
+    bool ledgeGrab(uint32_t flags) override {
+        struct Mount final : LedgeMount {
+            HostMount& m;
+            bool mounted = false;
+            explicit Mount(HostMount& m) : m(m) {}
+            bool mount(const st::LedgeMountData& d) override { return mounted = m.mount(d); }
+        } mount{mount_};
+        if (!ledgeGrab_->transition(flags, {&tm(), mover_, &perch_.hunter(), input_.get(), world_}, mount))
+            return false;
+        grabMounted_ = mount.mounted;
+        return true;
+    }
     // The recorded no-target windups start 3 or 4 frames (0.05..0.067 s) after the melee press.
     bool meleeWindup() override { return meleeHold_ >= 0.045f; }
     bool meleeHeld() override { return meleeHold_ >= 0; }
@@ -1107,7 +1139,8 @@ private:
         f.swingState = move_ == Move::Swing;
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull &&
                       move_ != Move::LedgeCrest && move_ != Move::WallRun && move_ != Move::WallCrawl &&
-                      move_ != Move::SprintMount && move_ != Move::Perch;
+                      move_ != Move::SprintMount && move_ != Move::Perch && move_ != Move::ScaledLedge &&
+                      move_ != Move::LedgeVault;
         if (f.swingState) {
             f.swingAttach = msm2::Swing_WorldAttachA(d());
             f.swingFloor = d().floor_h;
@@ -1970,13 +2003,13 @@ private:
         air_.stateChanged(now_);
         zip_.stateChanged(ZipState::SprintMount);
         mountNext_ = MountNext::None;
-        sprintMountMotion(sprintMount_->enter(sprintMountReq_, sprintMountFrameIn(), sprintMountHost_, sprintMountCam_));
+        ledgeMotion(sprintMount_->enter(sprintMountReq_, sprintMountFrameIn(), sprintMountHost_, sprintMountCam_));
     }
 
     void sprintMountFrame() {
         HostScaledLedge::Motion m;
         if (sprintMount_->frame(sprintMountFrameIn(), sprintMountHost_, sprintMountCam_, &m)) {
-            sprintMountMotion(m);
+            ledgeMotion(m);
             return;
         }
         const MountNext next = mountNext_;
@@ -2013,11 +2046,169 @@ private:
         throw std::runtime_error("sprint mount left for a state the host does not run");
     }
 
-    void sprintMountMotion(const HostScaledLedge::Motion& m) {
+    void ledgeMotion(const HostScaledLedge::Motion& m) {
         disp_ = m.step;
         if (m.facing.x != 0.0f || m.facing.z != 0.0f) forward_ = normalized(Vec3{m.facing.x, 0, m.facing.z});
         setActor(pos_, forward_);
     }
+
+    // ---- ledge grab (HostScaledLedge, then HostLedgeVault or the over-ledge jump)
+
+    ScaledLedgeFrame scaledLedgeFrameIn() {
+        ScaledLedgeFrame f{};
+        f.dt = dt_;
+        f.frame = frame_;
+        f.hero = xf_;
+        std::memcpy(&f.moverRadius, mover_ + 0x78, 4);
+        f.tm = &tm();
+        f.sprint = input_->analogAbove(kActSprint, 0.0f);
+        f.world = world_;
+        f.moverImage = mover_;
+        return f;
+    }
+
+    // The request frame: the air OnExit is not hosted; ScaledAnimToLedge's OnEnters and batches run this frame.
+    void scaledLedgeEnter(const st::ScaledLedgeJumpData& r, bool jump) {
+        const st::ScaledLedgeJumpData req = r;
+        move_ = Move::ScaledLedge;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        zip_.stateChanged(jump ? ZipState::ScaledLedgeJump : ZipState::ScaledLedge);
+        camTarget_.stateChange();
+        const ScaledLedgeFrame f = scaledLedgeFrameIn();
+        scaledLedge_->enter(req, jump, f, sprintMountCam_);
+        ledgeMotion(scaledLedge_->motion(f, sprintMountCam_));
+    }
+
+    void scaledLedgeFrame() {
+        const ScaledLedgeFrame f = scaledLedgeFrameIn();
+        ledgeNext_ = LedgeNext::None;
+        const ScaledLedgeExit exit = scaledLedge_->check(f, sprintMountCam_, scaledLedgeExits_);
+        if (exit == ScaledLedgeExit::None) {
+            ledgeMotion(scaledLedge_->motion(f, sprintMountCam_));
+            return;
+        }
+        air_.stateChanged(now_);
+        switch (exit) {
+            case ScaledLedgeExit::OverLedge: {
+                const ScaledLedgeTrackerBlend& b = scaledLedge_->trackerBlend();
+                msm2::tracker::SetReleaseBlend(tracker(), trackerHost_, b.release[0], b.release[1]);
+                msm2::tracker::SetJumpBlend(tun_->trk, timersHost_, b.jump[0], b.jump[1]);
+                msm2::tracker::SetF3d0(tun_->trk, timersHost_, b.f3d0);
+                msm2::tracker::SetF3d8(tun_->trk, timersHost_, b.f3d8);
+                overLedge_.requested(scaledLedge_->overLedge());
+                move_ = Move::Jump;
+                zip_.stateChanged(ZipState::JumpOverLedge);
+                air_.enterOverLedge(overLedge_, airFrame(), *ledges_, camera_, camera_.managerBytes());
+                airMotion();
+                return;
+            }
+            case ScaledLedgeExit::ScaledLedge:
+                scaledLedgeEnter(scaledLedge_->request(), false);
+                return;
+            case ScaledLedgeExit::LedgeVault:
+                move_ = Move::LedgeVault;
+                zip_.stateChanged(ZipState::LedgeVault);
+                camTarget_.stateChange();
+                vaultNext_ = VaultNext::None;
+                ledgeVault_->enter(scaledLedge_->ledgeVault(), ledgeVaultCam_);
+                ledgeMotion(ledgeVault_->motion(dt_, xf_, mover_));
+                return;
+            case ScaledLedgeExit::Fall: {
+                AirFrame af = airFrame();
+                af.vel = {0.0f, 0.0f, 0.0f};
+                air_.enterFall(af, nullptr);
+                move_ = Move::Fall;
+                zip_.stateChanged(ZipState::Fall);
+                airMotion();
+                return;
+            }
+            case ScaledLedgeExit::Taken:
+                switch (ledgeNext_) {
+                    case LedgeNext::WallRun: wallRunEnter(); return;
+                    case LedgeNext::Mount: sprintMountEnter(); return;
+                    case LedgeNext::None: break;
+                }
+                break;
+            case ScaledLedgeExit::BeamIdle:
+            case ScaledLedgeExit::None: break;
+        }
+        throw std::runtime_error("scaled ledge left for a state the host does not run");
+    }
+
+    struct ScaledLedgeExitsImpl final : ScaledLedgeExits {
+        Ported* o = nullptr;
+        bool wallRun() override {
+            if (!o->wallRun_->request(3, nullptr, 0, 0.0f, o->wallRunFrameIn(), o->wallRunHost_)) return false;
+            o->ledgeNext_ = LedgeNext::WallRun;
+            return true;
+        }
+        bool sprintMount() override {
+            if (!o->mount_.freeRunLaunch(true, false, false, false, false)) return false;
+            o->ledgeNext_ = LedgeNext::Mount;
+            return true;
+        }
+        // STAND-IN: TransitionJumpDownFromLedge is not hosted in Ported.
+        bool jumpDown(const st::JumpDownParams&) override { return false; }
+    };
+
+    void ledgeVaultFrame() {
+        if (!ledgeVault_->check(ledgeVaultExits_, ledgeVaultCam_)) {
+            ledgeMotion(ledgeVault_->motion(dt_, xf_, mover_));
+            return;
+        }
+        air_.stateChanged(now_);
+        switch (vaultNext_) {
+            case VaultNext::GroundJump:
+                move_ = Move::Jump;
+                zip_.stateChanged(ZipState::Jump);
+                air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
+                airMotion();
+                return;
+            case VaultNext::Ground:
+                grounded_ = true;
+                move_ = Move::Fall;
+                return;
+            case VaultNext::None: break;
+        }
+        throw std::runtime_error("ledge vault left for a state the host does not run");
+    }
+
+    struct LedgeVaultExitsImpl final : LedgeVaultExits {
+        Ported* o = nullptr;
+        bool groundJump() override {
+            float gap;
+            std::memcpy(&gap, o->mover_ + 0x6dc, 4);
+            const st::GroundJumpWorld w{false, o->mover_[0x45c] != 0, gap, o->trkF(0x2fc), o->airTun_->stickMin,
+                                        o->air_.jumpTemplate(kJumpGround).typeId, 0};
+            const bool taken = st::TransitionGroundJump(o->tm(), 0, 0, nullptr, nullptr, 0.2f, w, o->groundEnv_);
+            o->groundJumpReq_ = false;
+            if (!taken) return false;
+            o->vaultNext_ = VaultNext::GroundJump;
+            return true;
+        }
+        // STAND-IN: the ground states are GTA's; HeroStateRun (TM +0x70 0x1103340) is taken when asked.
+        bool run() override {
+            o->vaultNext_ = VaultNext::Ground;
+            return true;
+        }
+        bool idle() override {
+            o->vaultNext_ = VaultNext::Ground;
+            return true;
+        }
+    };
+
+    // cm +0x80 / +0x84 / +0xd0 are the target's src.mode / release / flags.
+    struct LedgeVaultCameraImpl final : LedgeVaultCamera {
+        Ported* o = nullptr;
+        void enter() override {
+            msm2::camera::CameraTargetSource& s = o->camTarget_.state().src;
+            s.flags |= 0xa0;
+            s.mode = 1;
+            s.release = 2;
+        }
+        void exit() override { o->camTarget_.state().src.flags &= 0x5f; }
+    };
 
     // No markup components in LS: the vault needs the mount's b = 0, which no hosted caller passes.
     struct MountHostImpl final : MountHost {
@@ -2594,6 +2785,8 @@ private:
                     case HostBeam::State::None: break;
                 }
                 throw std::logic_error("perch move without a perch state");
+            case Move::ScaledLedge: return "scaled_ledge";
+            case Move::LedgeVault: return "ledge_vault";
             default: return "?";
         }
     }
@@ -3218,6 +3411,17 @@ private:
     BeamNext beamNext_ = BeamNext::None;
     st::FallData beamJump_{};  // the perch jump's HeroStateJump request
     Vec3 beamFallVel_{};
+    std::unique_ptr<HostLedgeGrab> ledgeGrab_;      // these three: fresh ones at every mode entry
+    std::unique_ptr<HostScaledLedge> scaledLedge_;
+    std::unique_ptr<HostLedgeVault> ledgeVault_;
+    bool grabMounted_ = false;  // the last ledge grab went to the mount (SprintMount), not to ScaledAnimToLedge
+    LedgeVaultExitsImpl ledgeVaultExits_;
+    LedgeVaultCameraImpl ledgeVaultCam_;
+    enum class VaultNext { None, GroundJump, Ground };  // the exit LedgeVault's CheckTransitions took
+    VaultNext vaultNext_ = VaultNext::None;
+    ScaledLedgeExitsImpl scaledLedgeExits_;
+    enum class LedgeNext { None, WallRun, Mount };  // the ScaledLedgeExits call that took ScaledAnimToLedge's exit
+    LedgeNext ledgeNext_ = LedgeNext::None;
 };
 
 }  // namespace

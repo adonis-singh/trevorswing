@@ -160,6 +160,9 @@ public:
     virtual bool freeRun(const Vec3& fwd, bool apex) = 0;
     // HTM +0x6d0 TransitionPerch(0); true when HeroStatePerchEnter or HeroStateBeamIdle was entered.
     virtual bool perch() = 0;
+    // HTM +0x2b0 TransitionLedgeGrab 0x1110150(flags, actor); true when it requested HeroStateScaledAnimToLedge or the
+    // mount it calls requested HeroStateSprintMount.
+    virtual bool ledgeGrab(uint32_t flags) = 0;
     // STAND-IN for the WAM attack picker ([[tm+0x658]+0x208] 0xfc7740) in HTM +0x170 0x1108b50: true when it would
     // pick the swing kick's windup HeroStateMeleeAir (HTM +0x168 0x1108c30).
     virtual bool meleeWindup() = 0;
@@ -264,7 +267,10 @@ protected:
 
 class AirDriver {
 public:
-    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, Perch, SwingKick, SprintMount };
+    enum class Result {
+        None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, Perch, SwingKick, SprintMount,
+        LedgeGrab
+    };
     struct Motion {
         Vec3 disp;    // displacement this frame
         Vec3 facing;  // horizontal, unit

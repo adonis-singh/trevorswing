@@ -507,6 +507,9 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::PerchEnter: m.rva = 0xb24d180, m.base = 0; break;  // HeroStatePerchEnter
         case ZipState::BeamIdle: m.rva = 0xb237840, m.base = 0; break;    // HeroStateBeamIdle
         case ZipState::BeamMove: m.rva = 0xb237d90, m.base = 0; break;    // HeroStateBeamMove
+        case ZipState::ScaledLedge: m.rva = 0xb238de0, m.base = 0; break;  // HeroStateScaledAnimToLedge
+        case ZipState::ScaledLedgeJump: m.rva = 0xb238ee0, m.base = 0; break;  // its Jump variant
+        case ZipState::LedgeVault: m.rva = 0xb2388e0, m.base = 0; break;   // HeroStateLedgeVault
     }
     z::ManagerStateChange(m.mgr, m);
 }
