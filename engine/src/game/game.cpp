@@ -218,10 +218,25 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
 }
 
 std::vector<Mat34> Game::render(const std::string& png) {
+    std::vector<Mat34> bones = pose();
+    impl_->renderer->render(view(), impl_->cond, png, impl_->meshes);
+    return bones;
+}
+
+std::vector<Mat34> Game::render(std::vector<uint8_t>& rgb) {
+    std::vector<Mat34> bones = pose();
+    impl_->renderer->render(view(), impl_->cond, rgb, impl_->meshes);
+    return bones;
+}
+
+Camera Game::view() const {
+    const Vec3 ce = cameraEye(), cf = cameraForward();
+    return {ce, {ce.x + cf.x, ce.y + cf.y, ce.z + cf.z}, impl_->fov, 1280, 720};
+}
+
+std::vector<Mat34> Game::pose() {
     Impl& i = *impl_;
     if (!i.renderer) fatal("Game::render without setup.render");
-    const Vec3 ce = cameraEye(), cf = cameraForward();
-    Camera c{ce, {ce.x + cf.x, ce.y + cf.y, ce.z + cf.z}, i.fov, 1280, 720};
     const float h = i.ped.heading * 3.14159265f / 180.0f;
     const Vec3 up = i.stepped ? g(i.o.up) : Vec3{0, 0, 1};
     const Vec3 fw = i.stepped ? g(i.o.front) : Vec3{-std::sin(h), std::cos(h), 0};
@@ -231,7 +246,6 @@ std::vector<Mat34> Game::render(const std::string& png) {
     i.clipSink.player.pose(*i.pedComposer, i.pose);
     std::vector<Mat34> bones = i.pedModel->boneWorld(i.pose, toWorld);
     i.pedModel->skin(bones, i.meshes);
-    i.renderer->render(c, i.cond, png, i.meshes);
     return bones;
 }
 

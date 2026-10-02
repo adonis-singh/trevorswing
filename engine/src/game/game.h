@@ -12,6 +12,7 @@
 #include "traversal.h"
 #include "tse/ambient_audio.h"
 #include "tse/lighting.h"
+#include "tse/renderer.h"
 #include "tse/world.h"
 
 namespace tse {
@@ -55,9 +56,10 @@ public:
     // start is still to come (then the ped makes no ground jump of its own). Grounded or cancelled hands it back.
     // Returns whether the traversal started on this frame.
     bool step(uint32_t frame, const msm2host::Pad& pad, float dt, const Enter* enter, bool armed);
-    // The frame drawn from the active camera into `png` at 1280x720 (setup.render), the ped posed by its clips; returns
-    // its bones' world matrices by skeleton index.
+    // The frame drawn from the active camera at 1280x720 (setup.render), the ped posed by its clips, into `png` or
+    // `rgb` (Renderer::render); returns the ped's bones' world matrices by skeleton index.
     std::vector<Mat34> render(const std::string& png);
+    std::vector<Mat34> render(std::vector<uint8_t>& rgb);
 
     // After step:
     const StandInPed& ped() const;
@@ -74,6 +76,8 @@ public:
     std::span<const audio::EngineAudio::Event> audioEvents() const;  // the sounds this frame started and dropped
 
 private:
+    Camera view() const;
+    std::vector<Mat34> pose();  // the ped posed and skinned for the frame; its bones' world matrices
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

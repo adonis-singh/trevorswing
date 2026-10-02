@@ -1,0 +1,95 @@
+// tse_play: the standalone engine played live, the player's gamepad (tse::LivePad) driving tse::Game in an SDL window.
+//   tse_play <cache> <ipl_active.txt> <volumes.tsvol> x y z heading --gta <GTA dir> --msm2 <MSM2 dir> --tuning <.tst>
+//            --anim-graph <data/anim/graph> [--cond 1300_EXTRASUNNY] [--audio <export dir>] [--frames N]
+// --msm2 is the player's Marvel's Spider-Man 2 install: the suit menu (tse::SuitMenu, Start) reads its catalogue and
+// keeps the choice in SDL's per-user folder (SDL_GetPrefPath), suit.txt; the game pauses while the menu is open.
+// One game step of 1/60 s per shown frame: while a frame takes longer than that, game time runs slower than real
+// time. --frames quits after N frames (with SDL_VIDEO_DRIVER=offscreen, a run without a display). Prints the mean
+// frame time on exit. The window closes on its close button or the gamepad's Back.
+#include <SDL3/SDL.h>
+
+#include <chrono>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "game.h"
+#include "live_pad.h"
+#include "suit_menu.h"
+#include "tse/gta_image.h"
+#include "tse/simd.h"
+
+using namespace tse;
+namespace mh = msm2host;
+
+int main(int argc, char** argv) {
+    simd::setcsr(kGtaMxcsr);
+    if (argc < 14)
+        fatal("usage: tse_play <cache> <ipl_active.txt> <volumes.tsvol> x y z heading --gta <dir> --tuning <.tst> "
+              "--anim-graph <dir> [--cond HHMM_WEATHER] [--audio <export dir>] [--frames N]");
+    GameSetup setup;
+    setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
+    setup.pos = {std::stof(argv[4]), std::stof(argv[5]), std::stof(argv[6])};
+    setup.heading = std::stof(argv[7]);
+    setup.cond.hour = 13, setup.cond.minute = 0, setup.cond.weather = "EXTRASUNNY";
+    setup.render = true;
+    long frames = -1;
+    std::string msm2Dir;
+    for (int i = 8; i + 1 < argc; i += 2) {
+        const std::string k = argv[i], v = argv[i + 1];
+        if (k == "--gta") setup.gtaDir = v;
+        else if (k == "--msm2") msm2Dir = v;
+        else if (k == "--tuning") setup.tuning = v;
+        else if (k == "--anim-graph") setup.animGraph = v;
+        else if (k == "--audio") setup.audioDir = v;
+        else if (k == "--frames") frames = std::stol(v);
+        else if (k == "--cond") setup.cond.hour = std::stoi(v.substr(0, 2)), setup.cond.minute = std::stoi(v.substr(2, 2)), setup.cond.weather = v.substr(5);
+        else fatal("unknown option " + k);
+    }
+    if (setup.gtaDir.empty()) fatal("--gta is required");
+    if (msm2Dir.empty()) fatal("--msm2 is required");
+    if (setup.tuning.empty()) fatal("--tuning is required");
+    if (setup.animGraph.empty()) fatal("--anim-graph is required");
+
+    if (!SDL_Init(SDL_INIT_VIDEO)) fatal(std::string("SDL video: ") + SDL_GetError());
+    SDL_Window* window = nullptr;
+    SDL_Renderer* screen = nullptr;
+    if (!SDL_CreateWindowAndRenderer("trevorswing", 1280, 720, 0, &window, &screen)) fatal(std::string("SDL window: ") + SDL_GetError());
+    SDL_Texture* frame = SDL_CreateTexture(screen, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 1280, 720);
+    if (!frame) fatal(std::string("SDL texture: ") + SDL_GetError());
+    LivePad live;
+    char* prefs = SDL_GetPrefPath("trevorswing", "tse_play");
+    if (!prefs) fatal(std::string("SDL pref path: ") + SDL_GetError());
+    const msm2::assets::Archives msm2(msm2Dir);
+    SuitMenu menu(msm2, std::string(prefs) + "suit.txt");
+    SDL_free(prefs);
+    Game game(setup);
+
+    std::vector<uint8_t> rgb;
+    const auto t0 = std::chrono::steady_clock::now();
+    long n = 0;
+    for (bool quit = false; !quit && n != frames; n++) {
+        for (SDL_Event e; SDL_PollEvent(&e);)
+            if (e.type == SDL_EVENT_QUIT) quit = true;
+        mh::Pad pad = live.read();
+        if (pad.buttons & mh::Pad::Back) quit = true;
+        const bool menuWasOpen = menu.open();
+        menu.input(pad);
+        if (!menuWasOpen && !menu.open()) {
+            pad.buttons &= ~mh::Pad::Start;
+            game.step(static_cast<uint32_t>(n), pad, 1.0f / 60.0f, nullptr, false);
+            game.render(rgb);
+            SDL_UpdateTexture(frame, nullptr, rgb.data(), 1280 * 3);
+        }
+        SDL_RenderTexture(screen, frame, nullptr, nullptr);
+        menu.draw(screen);
+        SDL_RenderPresent(screen);
+    }
+    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("%ld frames in %.1f s: %.1f ms per frame\n", n, s, n ? 1000.0 * s / n : 0.0);
+    SDL_DestroyTexture(frame);
+    SDL_DestroyRenderer(screen);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}
