@@ -141,7 +141,12 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
         if time.time() > deadline:
             raise TimeoutError("did not reach story mode")
         time.sleep(1.5)
-        kind = classify(shot(tmp))
+        try:
+            frame = shot(tmp)
+        except subprocess.CalledProcessError:
+            # gamescope gets no frame while the game switches between its loading screens
+            continue
+        kind = classify(frame)
         if kind == "calibration":
             print(f"{time.time() - t0:6.1f}s calibration -> Enter", flush=True)
             sh("key", "Return")
