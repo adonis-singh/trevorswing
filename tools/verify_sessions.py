@@ -35,8 +35,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HEAVY = Path(__file__).resolve().parent / "heavy.sh"
-LIGHT_MB = 2048
-LIGHT_JOBS = 3
+LIGHT_MB = 4096
+LIGHT_JOBS = 2
 CAPPED = ["systemd-run", "--user", "--scope", "--quiet", "--slice=swarm.slice",
           "-p", f"MemoryMax={LIGHT_MB}M", "-p", "MemorySwapMax=0", str(HEAVY.parent / "quiet.sh")]
 CHECK = re.compile(r"(\d+) checks,? +(\d+) mismatches|(?<![\w.])(\d+)\s+inputs\s+(\d+)\s+mismatches"
@@ -144,7 +144,8 @@ def main():
     src = {s: (rec_dir / s).resolve() for s in sessions} if per else {}
     size = {s: (src[s] / "rec.bin").stat().st_size for s in src}
     # The record index grows with the session, so a test the cap killed needs the lock on every larger session.
-    heavy = {n for n, _, _ in per if any(v.get("mode") == "heavy" for v in res[n].values())}
+    heavy = {n for n, _, _ in per
+             if any(v.get("mode") == "heavy" and v.get("anon_mb", 0) >= LIGHT_MB for v in res[n].values())}
     heavy_runs = {}
 
     def collect(wait):
