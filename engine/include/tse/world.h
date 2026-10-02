@@ -51,6 +51,7 @@ struct WorldView {
     // instances, script-only ymaps, or outside the imported region) keeps drawing, as a LOD stays drawn in GTA until
     // all its children are available.
     std::vector<uint32_t> childStart, children;
+    std::vector<uint32_t> roots;  // the loaded entities without a LOD parent
     // Per ymap: loaded in this world state. A ymap loads when its parent ymap does; a map-group (IPL) ymap only when
     // its group is active; a scripted ymap never (scripts request those). Active groups are GTA's IPL state
     // (IS_IPL_ACTIVE, recorded by the Phase 1 plugin: data/gta/ipl_state.json via engine/tools/ipl_active.py).

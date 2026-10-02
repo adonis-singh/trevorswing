@@ -80,6 +80,8 @@ WorldView::WorldView(const Cache& c, const std::unordered_set<std::string>& acti
     std::vector<uint32_t> fill(childStart.begin(), childStart.end() - 1);
     for (uint32_t i = 0; i < entities.size(); i++)
         if (entities[i].parent >= 0 && loaded(entities[i])) children[fill[entities[i].parent]++] = i;
+    for (uint32_t i = 0; i < entities.size(); i++)
+        if (entities[i].parent < 0 && loaded(entities[i])) roots.push_back(i);
 }
 
 std::unordered_set<std::string> readIplGroups(const std::string& path) {
@@ -116,8 +118,8 @@ std::vector<VisibleEntity> WorldView::visibleEntities(Vec3 cam, const std::array
     };
     std::vector<VisibleEntity> out;
     std::vector<Node> stack;
-    for (uint32_t i = 0; i < entities.size(); i++)
-        if (entities[i].parent < 0 && loaded(entities[i]) && dist(i) <= range(i)) stack.push_back({i, dist(i)});
+    for (uint32_t i : roots)
+        if (dist(i) <= range(i)) stack.push_back({i, dist(i)});
     while (!stack.empty()) {
         auto [i, d] = stack.back();
         stack.pop_back();
