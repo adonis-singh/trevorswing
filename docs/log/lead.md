@@ -255,3 +255,16 @@
   The 40 regain 37 AllowEarlyTransition, 21 0xafea2dde, 5 StopWebLine, 0xc2b52c3b and others.
 - 0x86c51f75: AllowEarlyTransition 0x3bff28c9 at 4681 (Miles' 0x96aaf654 the same, 0.200 s in MSM2).
 - peter.tsag 3,186 -> 3,257 events; the installed file equals main's output.
+
+## 10-02 15:50-16:30 mover riding branches (truck hang)
+
+- gta-host's truck drop hung in FacingTurn's abort (riding, +0x77c 0x200 clear). 0x35137d0: identity without a
+  rider; else the yaw 0x3534300 of QuatMul(rider +0x70, +0x54), replaced by RiderTurn 0x35342e0 when +0x624 <= 1
+  and the surface resolves (and its +0x21b is set, or +0x624 == 1).
+- FacingTurn 0x3511d80: +0x680 = RotateVector(+0x680, q); the rows it turns from = 0xdec1d0(0x8a2460(a = QuatToMat(q),
+  b = actor rows)), not set on the actor. 0x8a2460 is (rcx a, rdx out, r8 b).
+- MovePose 0x3514690: rows = 0x8a2460(a = normalized pose rows, b = QuatToMat(q)), no orthonormalize; the facing and
+  +0x438 still use the unrotated row 2. Its +0x69c test is `dt > 1e-4 ? ang/dt : 0` (NaN dt gives 0).
+- mover_oracle: facing turns 150,272 (28,505 ridden), pose moves 99,786 (19,198 ridden), 1M cases, 0 mismatches.
+  Mutants: facing (no whole turn, swapped product), pose (swapped product, yaw only, skipped) 10/10 each.
+- truck2-20261002-161534 (gta-host): no hang, rides the flatbed, feelcheck passes.
