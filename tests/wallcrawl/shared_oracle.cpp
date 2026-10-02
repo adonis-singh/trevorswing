@@ -989,7 +989,7 @@ struct PortWorld : SharedWorld {
     return a.speedIndex;
   }
   uint32_t SpeedValue(int32_t i) override { return g_svals[i + 1]; }
-  void Layer0Restart(uint32_t h) override {
+  void Layer0PinTag(uint32_t h) override {
     if (a.layer0) log.add(kRestart, W(1u, h, 1u));
   }
   void Layer0Reset(uint32_t h) override {
@@ -998,7 +998,7 @@ struct PortWorld : SharedWorld {
   void GraphVarInt(uint32_t h, uint32_t v) override { log.add(kVarInt, W(h, v)); }
   void GraphVarHash(uint32_t h, uint32_t v) override { log.add(kVarHash, W(h, v)); }
   void GraphVar(uint32_t h, float v) override { log.add(kVar, W(h, fb(v))); }
-  void RequestRestart(uint32_t anim, uint32_t h) override {
+  void RequestPinTag(uint32_t anim, uint32_t h) override {
     log.add(kRequest, W(anim, 0u, fb(-1.0f), 0u, 0u));
     if (a.reqInst) log.add(kRestart, W(2u, h, 1u));
   }

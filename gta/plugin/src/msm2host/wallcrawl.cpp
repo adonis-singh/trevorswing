@@ -775,7 +775,7 @@ struct SharedW final : wc::SharedWorld {
     bool AltIdle() override { return m.t->altClip != 0; }
     bool GraphHasAnim(uint32_t a) override { return m.findAnim(a) != nullptr; }
     void SurfaceProbe(bool on) override { m.probe.on = on; }
-    bool TuneMoverCheck() override { return false; }  // STAND-IN: the mover tuning constants are not modelled
+    bool TuneMoverCheck() override { return false; }  // the hero's VolumeHunter: GTA has no MSM2 level volumes
     void TuneMover() override { unreachable("the mover tuning"); }
     void UntuneMover() override { unreachable("the mover tuning"); }
     void MessageBase() override {}
@@ -794,14 +794,18 @@ struct SharedW final : wc::SharedWorld {
         if (i < 0 || i >= std::min(m.t->speedCount, 32)) unreachable("a speed mode outside the snapshot");
         return m.t->speedEnum[i];
     }
-    void Layer0Restart(uint32_t) override {}  // STAND-IN: per-instance tag pins (0x28daca0) are not in the graph port
+    void Layer0PinTag(uint32_t hash) override {
+        if (m.graph.LayerInstance(0)) m.graph.PinTag(hash, true);
+    }
     void Layer0Reset(uint32_t hash) override {
         if (m.graph.LayerInstance(0)) m.graph.SetInstanceFlag(hash);
     }
     void GraphVarInt(uint32_t hash, uint32_t v) override { m.graph.SetTag(hash, v); }
     void GraphVarHash(uint32_t hash, uint32_t v) override { m.graph.SetVarInt(hash, int32_t(v)); }
     void GraphVar(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
-    void RequestRestart(uint32_t a, uint32_t) override { m.graph.Request(a, -1.0f); }  // tag pin: as Layer0Restart
+    void RequestPinTag(uint32_t a, uint32_t hash) override {
+        if (m.graph.HandleInstance(m.graph.Request(a, -1.0f))) m.graph.PinTag(hash, true);
+    }
     Vec3 MoverVelocity() override { return m.moverVelocity(true); }
     Vec3 MoverFwd() override { return m.mv().facing; }
     float Dt() override { return m.f->dt; }
@@ -975,7 +979,7 @@ struct MoveW final : wc::MoveWorld {
         m.outbox.clear();
     }
     bool AnimNearEnd() override { return m.graph.NearEnd(0.05f, 0); }
-    const uint8_t* Contacts(int32_t*) override { return nullptr; }  // STAND-IN: no contact component
+    const uint8_t* Contacts(int32_t*) override { return nullptr; }  // CVCResolver: MSM2 characters, not in GTA
     bool ActorQuery(uint32_t) override { return false; }
     bool Tm1138880() override { unreachable("TM 0x1138880"); }
     void PostEvent(uint32_t) override {}

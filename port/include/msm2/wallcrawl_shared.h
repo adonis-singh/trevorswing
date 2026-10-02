@@ -144,7 +144,7 @@ struct SharedWorld {
   virtual bool AltIdle() = 0;                             // byte .data 0x99e8375
   virtual bool GraphHasAnim(uint32_t anim) = 0;           // 0x28cc1a0(graph, anim) != null
   virtual void SurfaceProbe(bool on) = 0;  // WallCrawlSurfaceProbe: on ? 0xf5c050(it) : (when present) 0xf5c040(it)
-  virtual bool TuneMoverCheck() = 0;                      // 0x1453e20(actor)
+  virtual bool TuneMoverCheck() = 0;                      // 0x1453e20(actor): VolumeHunter 0xc20f1e0 volume kinds
   // mover +0x6f8 = 0, +0x6fc = 0.2, +0x700/+0x704/+0x708 = 0.1.
   virtual void TuneMover() = 0;
   virtual void UntuneMover() = 0;                         // when the mover: 0x3514cb0(mover), 0x3514c90(mover)
@@ -154,13 +154,13 @@ struct SharedWorld {
   virtual uint32_t GraphVarU(uint32_t hash) = 0;          // 0x28cc260(graph, hash)
   virtual int32_t SpeedIndex(uint32_t v) = 0;             // 0x30bcfd0([0x9e9ba70], v)
   virtual uint32_t SpeedValue(int32_t i) = 0;             // [[0x9e9ba70]+0x20][i]
-  virtual void Layer0Restart(uint32_t hash) = 0;          // when layer 0: 0x28daca0(inst, hash, 1)
+  virtual void Layer0PinTag(uint32_t hash) = 0;           // when layer 0: 0x28daca0(inst, hash, 1)
   virtual void Layer0Reset(uint32_t hash) = 0;            // when layer 0: 0x28db0d0(inst, hash, 1)
   virtual void GraphVarInt(uint32_t hash, uint32_t v) = 0;   // 0x28ce990(graph, hash, v)
   virtual void GraphVarHash(uint32_t hash, uint32_t v) = 0;  // 0x28ceaf0(graph, hash, v)
   virtual void GraphVar(uint32_t hash, float v) = 0;         // 0x28cebc0(graph, hash, v)
   // AnimGraph_Request(graph, &h, anim, 0, -1.0, 0); when 0x28b6720(0xba9da60, h): 0x28daca0(it, hash, 1).
-  virtual void RequestRestart(uint32_t anim, uint32_t hash) = 0;
+  virtual void RequestPinTag(uint32_t anim, uint32_t hash) = 0;
   virtual Vec3 MoverVelocity() = 0;               // mover vf+0x80(&out, 1)
   virtual Vec3 MoverFwd() = 0;                    // mover +0x680
   virtual float Dt() = 0;                         // State_Dt 0x29ba820

@@ -203,7 +203,7 @@ void MoveSharedClips(MoveShared& s, SharedWorld& w) {
   int32_t e = w.SpeedIndex(w.GraphVarU(0xe2e03384));
   bool changed = s.curClip != s.clipHash && s.clipHash != 0;
   if (e != s.speedMode) {
-    if (changed) w.Layer0Restart(0xe2e03384);
+    if (changed) w.Layer0PinTag(0xe2e03384);
     w.GraphVarInt(0xe2e03384, w.SpeedValue(s.speedMode));
   }
   if (s.curAnim2 != s.anim2)
@@ -212,7 +212,7 @@ void MoveSharedClips(MoveShared& s, SharedWorld& w) {
     return;
   if (std::islessgreater(s.clipPhase, F(0x7149f2ca))) w.GraphVar(0xa8ee1a0a, s.clipPhase);
   w.GraphVarHash(0xbcb74ebf, s.anim2);
-  w.RequestRestart(s.clipHash, 0xe2e03384);
+  w.RequestPinTag(s.clipHash, 0xe2e03384);
   s.curClip = s.clipHash;
   s.curAnim2 = s.anim2;
 }
