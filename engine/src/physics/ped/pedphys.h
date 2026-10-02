@@ -19,6 +19,10 @@ void postPhysics(uint64_t ped, uint64_t rdx, uint64_t r8);
 // (0x104aa41) with arg = a copy of the ped matrix +0x60..+0x9f: ped +0x15bc (ground height, -1e6 without ground)
 // and +0x340 (ground state the next step reads).
 void groundUpdate(uint64_t ped, uint64_t arg);
+// CPed vf +0x3d8 0x1b53480(ped, contact iterator), from the simulator's pre-compute-impacts dispatch 0x103d1f0:
+// the ground (ped +0x340, +0x390..+0x3ac, +0x15b4, +0x1090) from the contact manifolds 0x1b56f90 walks; removes the
+// contacts it consumed (manifold +0xfc).
+void impacts(uint64_t ped, uint64_t iterator);
 
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).
 simd::f32x4 cameraHeading(uint64_t ped);  // 0x15f120: heading of the camera that follows the ped (xmm0)

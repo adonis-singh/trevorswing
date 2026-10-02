@@ -11,6 +11,7 @@ namespace {
 
 #include "1b42d00.inc"
 #include "1b50640.inc"
+#include "1b53480.inc"
 #include "1b67620.inc"
 
 }  // namespace
@@ -28,6 +29,11 @@ void postPhysics(uint64_t ped, uint64_t rdx, uint64_t r8) {
 void groundUpdate(uint64_t ped, uint64_t arg) {
     tebOnce();
     f1b50640::liftedGround(reinterpret_cast<const void*>(ped), arg);
+}
+
+void impacts(uint64_t ped, uint64_t iterator) {
+    tebOnce();
+    f1b53480::liftedImpacts(reinterpret_cast<const void*>(ped), iterator);
 }
 
 }  // namespace tse::pedphys

@@ -2,8 +2,8 @@
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
 pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, fetches the page
-snapshot, puts write watchpoints on the ped's ground contact and on the ped physics inputs (WATCH, into
-data/engine/re/pedwatch.txt), stops the game.
+snapshot, stops the game; with --watch only the write watchpoints on the ped physics inputs (WATCH, into
+data/engine/re/pedwatch.txt).
 
   python3 engine/tools/gta_ew_session.py [pad ...] [rayset.json ...]
       pads default to walk_stop run_stop sprint_stop turns terrain; each rayset is fired after the snapshot
@@ -12,7 +12,6 @@ data/engine/re/pedwatch.txt), stops the game.
       only the watchpoints (no pads, no snapshot)
 """
 import os
-import shutil
 import struct
 import subprocess
 import sys
@@ -26,7 +25,6 @@ sys.path.append(str(REPO / "harness"))
 import ctl  # noqa: E402
 import gtactl  # noqa: E402
 import gta_rays  # noqa: E402
-import recording  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "engine-world"
@@ -38,13 +36,14 @@ SNAP = REPO / "data/recordings/gta/ew_snapshot.bin"
 TRACER = REPO / "build/engine/tse_ped_dump_trace"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 # pedphys.spec hooks with no translation yet, run on the exe by the snapshot fetch
-UNTRANSLATED = ["pp_mover", "pp_impacts"]
+UNTRANSLATED = ["pp_impacts"]
 
 
-def fetch_snapshot(names, rounds=40):
+def fetch_snapshot(names, settled=16):
     """Pages the ped physics step needs beyond the recordings: run each recording's whole step (tse_ped_dump_trace
     --loop, the run ped_image.py captures from) and the untranslated hooks on the exe (UNTRANSLATED, per hook), read
-    every page they report missing from the live game with peek, repeat until nothing new is missing. Missing
+    every page they report missing from the live game with peek, repeat until a round asks for fewer than settled
+    new pages (from round 4 on, each round adds a few pages of zero-page walks, 03:02 board). Missing
     pages are zero-filled while they are missing, so a round can ask
     for pages a later round no longer needs (the free-list walk at 0x105c341 runs through zero pages). Heap
     addresses are this game process's, so this runs in the session that recorded them."""
@@ -55,7 +54,7 @@ def fetch_snapshot(names, rounds=40):
     scratch = REPO / "data/scratch/engine-world"
     scratch.mkdir(parents=True, exist_ok=True)
     miss, loop = scratch / "miss.txt", scratch / "loop.txt"
-    for r in range(rounds):
+    for r in range(40):
         want = set()
         for n in names:
             for mode in [["--loop", str(loop)]] + [["--hook", h] for h in UNTRANSLATED]:
@@ -68,7 +67,8 @@ def fetch_snapshot(names, rounds=40):
                 print(f"round {r} {n} {mode[1]}: {p.stdout.splitlines()[-1]}", flush=True)
                 want |= {int(x, 16) for x in miss.read_text().split()}
         want -= have
-        if not want:
+        if len(want) < settled:
+            print(f"round {r}: {len(want)} new pages, settled", flush=True)
             break
         with SNAP.open("ab") as f:
             for p in sorted(want):
@@ -98,76 +98,6 @@ WATCH = [(f"ped+{o:#x}", f"{PED}+{o:#x}") for o in (0x340, 0x348, 0x15b4, 0x8, 0
          ("p50+0x50", f"[{PED}+0x50]+0x50"),
          ("lvl_inst+0x20", f"[[img+0x44696b8]+0x50]+0x30*w[[{PED}+0x30]+0x18]+0x20")] + \
         [(f"g{a:x}", f"img+{a:#x}") for a in (0x28d4b60, 0x2e97268, 0x2e97274, 0x2e97278, 0x2e9727c, 0x4353a8c)]
-
-
-def last_iterator(name):
-    """The contact iterator (pp_impacts pre dump 'iter') of the last pp_impacts call in recording ew_<name>."""
-    b = recording._map(REPO / f"data/recordings/gta/ew_{name}")
-    hid = did = it = None
-    o = 32
-    while o + 8 <= len(b):
-        typ, ln = struct.unpack_from("<II", b, o)
-        p = o + 8
-        if typ == recording.HOOKDEF:
-            h = struct.unpack_from("<I", b, p)[0]
-            hname, q = recording._str(b, p + 13)
-            if hname == "pp_impacts":
-                hid = h
-                (nd,) = struct.unpack_from("<H", b, q)
-                q += 2
-                for _ in range(nd):
-                    d, phase = struct.unpack_from("<HB", b, q)
-                    label, q = recording._str(b, q + 8)
-                    _, q = recording._str(b, q)
-                    if label == "iter" and phase == 0:
-                        did = d
-        elif typ == recording.CALL and struct.unpack_from("<IB", b, p) == (hid, 0):
-            (nd,) = struct.unpack_from("<H", b, p + 36)
-            q = p + 38
-            for _ in range(nd):
-                d, _, _, ln2 = struct.unpack_from("<HBBI", b, q)
-                if d == did:
-                    it = bytes(b[q + 16:q + 16 + ln2])
-                q += 16 + ln2
-        o = p + ln
-    return it
-
-
-def contact_watch(ms="1500"):
-    """Write watchpoints on the ped's ground contact while it walks (a standing ped gets no pp_impacts calls): the
-    current manifold (iterator +0x10, a pool object; the iterator's lists are rebuilt each step) of the last
-    pp_impacts call in 60 recorded frames (its contact count +0xfc) and its first contact (normal +0x50), to find the
-    simulator code that makes them; lines 'manifold+0xfc' and 'contact0+0x50' in data/engine/re/pedwatch.txt."""
-    session.reset()
-    pad = REPO / "data/scratch/engine-world/contact.pad"
-    pad.write_text("600 - 0 0 0 32767 0 0\n60 - 0 0 0 0 0 0\n")
-    ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
-    ctl.send("script", str(pad))
-    ctl.send("wait_frames", "60")
-    ctl.send("rec_start", "ew_contact")
-    ctl.send("wait_frames", "60")
-    ctl.send("rec_stop")
-    it = last_iterator("contact")
-    shutil.rmtree(REPO / "data/recordings/gta/ew_contact")
-    base = int(ctl.send("base").split()[1], 16)
-
-    def expr(a):
-        return f"img+{a - base:#x}" if a >= base else f"img-{base - a:#x}"
-
-    def peek8(a):
-        return struct.unpack("<Q", bytes.fromhex(ctl.send("peek", expr(a), "8").split()[2]))[0]
-
-    m = struct.unpack_from("<Q", it, 0x10)[0]
-    inst = struct.unpack("<Q", bytes.fromhex(ctl.send("peek", f"{PED}+0x30", "8").split()[2]))[0]
-    pair = (peek8(m + 0xa0), peek8(m + 0xa8))
-    print(f"manifold {m:#x} insts {pair[0]:#x} {pair[1]:#x}, ped inst {inst:#x}", flush=True)
-    out = REPO / "data/engine/re/pedwatch.txt"
-    for label, a, size in (("manifold+0xfc", m + 0xfc, "1"), ("contact0+0x50", peek8(m + 0x60) + 0x50, "4")):
-        reply = ctl.send("watchw", expr(a), size, ms, timeout=60)
-        with out.open("a") as f:
-            f.write(f"{label} manifold={m:#x} insts={pair[0]:#x},{pair[1]:#x} ped_inst={inst:#x} {reply}\n")
-        print(label, reply, flush=True)
-    ctl.send("wait_script", timeout=120)
 
 
 def watch(ms="1500"):
@@ -230,13 +160,13 @@ def main():
             print(n, ctl.send("rec_stop"), flush=True)
         if pads:
             fetch_snapshot(pads)
-        contact_watch()
         for r in rays:
             out = REPO / "data/engine/rays" / f"{r.stem}_session"
             out.mkdir(parents=True, exist_ok=True)
             os.environ["TS_SESSION_DIR"] = str(out)
             gta_rays.run(str(r))
-        watch()
+        if watch_only:
+            watch()
     finally:
         session.stop()
 

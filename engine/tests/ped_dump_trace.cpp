@@ -8,11 +8,12 @@
 //                      [--missing out] [--trace out] [--calls N] [--lifted]
 // --snap file: records {u64 live address, u64 1 if unreadable in the game, 4096 bytes}.
 // --trace out: single-steps the calls and writes one executed RVA per line; prints the indirect call targets.
-// --lifted: runs each call on the original code and on the translation (pedphys::processPhysics, with --hook pp_post
-// pedphys::postPhysics, with --hook pp_ground pedphys::groundUpdate), compares.
+// --lifted: runs each call on the original code and on the translation of its hook (pp_process processPhysics, pp_post
+// postPhysics, pp_ground groundUpdate, pp_impacts impacts), compares.
 // --loop out [--access out]: the whole physics step on persistent memory (runLoop): which inputs other GTA code
 // writes; with --access also every call's first accesses and the pages they touch (accessEnd, for ped_image.py).
 #include <algorithm>
+#include <array>
 #include <csetjmp>
 #include <dlfcn.h>
 #include <csignal>
@@ -372,7 +373,7 @@ std::map<uint64_t, std::vector<uint8_t>> capture(const std::vector<std::pair<uin
     return st;
 }
 
-// --lifted: each call on the original code, then on the translation (processPhysics or postPhysics) from the same memory
+// --lifted: each call on the original code, then on its hook's translation from the same memory
 // (snapshot, dumps, the dump's .data); compares al and every page either run can reach.
 int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, const std::vector<ts::Call>& nested,
               const std::vector<SnapPage>& snap, const std::set<uint64_t>& snapData, size_t maxCalls) {
@@ -421,13 +422,14 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         std::memcpy(&dt, r.xmm[1], 4);
         uint8_t al = 0;
         int code = sigsetjmp(g_callJmp, 1);
-        bool post = c.hook->name == "pp_post", ground = c.hook->name == "pp_ground";
+        const std::string& h = c.hook->name;
+        bool post = h != "pp_process";
         if (code == 0) alarm(kCallSeconds);
-        if (code == 0 && post) tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
-        if (code == 0 && ground) tse::pedphys::groundUpdate(r.rcx, r.rdx);
-        if (code == 0 && !post && !ground) al = tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
+        if (code == 0 && h == "pp_post") tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
+        if (code == 0 && h == "pp_ground") tse::pedphys::groundUpdate(r.rcx, r.rdx);
+        if (code == 0 && h == "pp_impacts") tse::pedphys::impacts(r.rcx, r.rdx);
+        if (code == 0 && !post) al = tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
         alarm(0);
-        post = post || ground;
         auto got = code == 0 ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
         tearDown();
         if (code != 0) {
@@ -885,6 +887,7 @@ int main(int argc, char** argv) {
     struct PostCmp {
         uint64_t calls = 0, differ = 0;
         std::map<uint32_t, uint64_t> words;
+        std::map<uint32_t, std::array<uint32_t, 3>> first;  // word -> frame, traced value, recorded value
     };
     std::map<std::string, PostCmp> postCmp;  // returned calls: memory after the original code vs the post dumps
     size_t n = 0, ran = 0;
@@ -923,7 +926,11 @@ int main(int argc, char** argv) {
                     bool same = true;
                     for (uint32_t w = 0; w + 4 <= want.size(); w += 4)
                         if (std::memcmp(got + w, want.data() + w, 4) != 0) {
-                            pc.words[w]++;
+                            if (pc.words[w]++ == 0) {
+                                auto& e = pc.first[w];
+                                e[0] = (uint32_t)c.frame;
+                                std::memcpy(&e[1], got + w, 4), std::memcpy(&e[2], want.data() + w, 4);
+                            }
                             same = false;
                         }
                     if (!same) pc.differ++;
@@ -951,6 +958,10 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < top.size() && i < 12; i++)
             std::printf("%s +0x%x:%lu", i ? "" : ";", top[i].second, (unsigned long)top[i].first);
         std::printf("\n");
+        for (size_t i = 0; i < top.size() && i < 12; i++) {
+            auto& e = pc.first[top[i].second];
+            std::printf("  +0x%x first at frame %u: traced %08x recorded %08x\n", top[i].second, e[0], e[1], e[2]);
+        }
     }
     for (auto& [key, k] : faults)
         std::printf("fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first,
