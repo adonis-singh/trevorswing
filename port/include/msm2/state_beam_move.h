@@ -207,4 +207,21 @@ bool BeamMovePlay(BeamMoveLocal& L, uint32_t hash, int32_t variant, bool setFaci
 // direction and runs again. Every call ends with the pitch.
 void BeamMovePhases(BeamMoveLocal& L, const BeamMoveSpeeds& c, BeamMovePhasesEnv& env);
 
+// ---- camera alignment 0x120fde0 -----------------------------------------------------------------------------------
+
+// cm = [cache+0x108].
+struct BeamMoveCameraEnv {
+  virtual bool HasCamera() = 0;       // cm not null
+  virtual Mat4 ActorTransform() = 0;  // [[+0x10]] (.data 0xa019980 identity without one)
+  // 0xf715e0(cm+0x868, &side, &tangent) (+0x98, +0xa4, +0xe6 = 1), 0xf715c0(cm+0x868, &dir) (+0xb0, +0xe7 = 1),
+  // 0xf7c1b0(cm+0x3a8) (+0xebd = 1, +0x5a5 = 0).
+  virtual void CameraAlign(const Vec3& side, const Vec3& tangent, const Vec3& dir) = 0;
+  virtual void CameraRelease() = 0;   // 0xf714c0, 0xf714b0(cm+0x868): +0xe6 = +0xe7 = 0
+};
+
+// +0x2ad bit 0 stays set until the actor's flat forward is within 0.998 of the flat tangent (of next while
+// blending). While it is set or the walk blends, the camera is aligned to that ref once (+0x2ad bit 2; the
+// direction against the tangent when walking backwards on the same entity); otherwise released.
+void BeamMoveCamera(BeamMoveLocal& L, BeamMoveCameraEnv& env);
+
 }  // namespace msm2::state

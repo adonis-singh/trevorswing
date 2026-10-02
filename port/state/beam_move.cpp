@@ -500,4 +500,44 @@ void BeamMovePhases(BeamMoveLocal& L, const BeamMoveSpeeds& c, BeamMovePhasesEnv
   L.pitch = -float(sf(ang) * (0.0f <= d ? -57.2957764f : 57.2957764f));
 }
 
+
+void BeamMoveCamera(BeamMoveLocal& L, BeamMoveCameraEnv& env) {
+  if (!env.HasCamera()) return;
+  const bool blending = L.f2ac & 0x10;
+  const ledge::Entry& ref = *reinterpret_cast<const ledge::Entry*>(L.b.ref);
+  const ledge::Entry& e = blending ? L.next : ref;
+  if (L.f2ad & 1) {
+    const Mat4 A = env.ActorTransform();
+    const Vec4& f = A.r[2];
+    sf fx = f.x, fz = f.z;
+    const float m = fmax_sse(fmax_sse(std::fabs(f.z), 0.0f), std::fabs(f.x));
+    if (m > 0.0f) {
+      const sf inv = sf(1.0f) / m;
+      const sf zs = inv * f.z, xs = inv * f.x;
+      const sf r = sf(1.0f) / sqrt_ss(zs * zs + xs * xs);
+      fx = r * xs, fz = r * zs;
+    }
+    const Vec3& T = e.tangent;
+    sf tx = T.x, tz = T.z;
+    const float mt = fmax_sse(fmax_sse(0.0f, std::fabs(T.z)), std::fabs(T.x));
+    if (mt > 0.0f) {
+      const sf inv = sf(1.0f) / mt;
+      const sf xs = inv * T.x, ys = inv * 0.0f, zs = inv * T.z;
+      const sf r = sf(1.0f) / sqrt_ss((ys * ys + xs * xs) + zs * zs);
+      tx = r * xs, tz = r * zs;
+    }
+    SetBit(L.f2ad, 0, !(std::fabs(float(tx * fx + tz * fz)) >= 0.998f));
+  }
+  if (blending || (L.f2ad & 1)) {
+    if (L.f2ad & 4) return;
+    const Vec3& T = e.tangent;
+    const Vec3 D = e.handle == ref.handle && !(L.f2ad & 0x20) ? Vec3{-T.x, -T.y, -T.z} : T;  // 0x34d2b50
+    env.CameraAlign(e.side, T, D);
+    L.f2ad |= 4;
+  } else if (L.f2ad & 4) {
+    env.CameraRelease();
+    L.f2ad &= ~4;
+  }
+}
+
 }  // namespace msm2::state

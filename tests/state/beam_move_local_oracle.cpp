@@ -70,7 +70,7 @@ Vec3 dir(Rng& r) {
 enum Id {
   kStick = 1, kMag, kMover, kSprint, kAhead, kEnd, kYaw, kPhaseT, kEnv, kPhaseSince, kStop, kEvent,
   kMoverVel, kRoot, kClipT, kPlatform, kMoveRef, kTurn, kSetMatrix, kFacing, kCombat, kMode12, kPhaseClock, kNearEnd,
-  kStopClip, kStance, kVariant, kStart, kGraphMsg
+  kStopClip, kStance, kVariant, kStart, kGraphMsg, kAlign, kAlignDir, kAlignOn, kRelease, kReleaseDir
 };
 struct Call {
   int id;
@@ -349,6 +349,48 @@ MSABI void s_graphMsg(const void* self) {
   log(kGraphMsg);
 }
 
+MSABI void s_align(const uint8_t* cm, const Vec3* side, const Vec3* tangent) {
+  need(cm == g_cam + 0x868);
+  log(kAlign, hash(side, 12), hash(tangent, 12));
+}
+MSABI void s_alignDir(const uint8_t* cm, const Vec3* dir) {
+  need(cm == g_cam + 0x868);
+  log(kAlignDir, hash(dir, 12));
+}
+MSABI void s_alignOn(const uint8_t* cm) {
+  need(cm == g_cam + 0x3a8);
+  log(kAlignOn);
+}
+MSABI void s_release(const uint8_t* cm) {
+  need(cm == g_cam + 0x868);
+  log(kRelease);
+}
+MSABI void s_releaseDir(const uint8_t* cm) {
+  need(cm == g_cam + 0x868);
+  log(kReleaseDir);
+}
+
+Mat4 actorTransform() {
+  const void* xf = *reinterpret_cast<void**>(g_actor);
+  Mat4 m;
+  std::memcpy(&m, xf ? xf : ts::Oracle::get().exe.at(0xa019980), sizeof m);
+  return m;
+}
+
+struct PortCamera final : BeamMoveCameraEnv {
+  bool HasCamera() override { return *reinterpret_cast<void**>(g_cache + 0x108); }
+  Mat4 ActorTransform() override { return actorTransform(); }
+  void CameraAlign(const Vec3& side, const Vec3& tangent, const Vec3& dir) override {
+    log(kAlign, hash(&side, 12), hash(&tangent, 12));
+    log(kAlignDir, hash(&dir, 12));
+    log(kAlignOn);
+  }
+  void CameraRelease() override {
+    log(kRelease);
+    log(kReleaseDir);
+  }
+};
+
 struct PortPhases final : BeamMovePhasesEnv {
   float TimeInPhase() override {
     log(kPhaseT);
@@ -397,12 +439,7 @@ struct PortPhases final : BeamMovePhasesEnv {
     log(kStart, hash * 3 + 1);
     return g_a.starts;
   }
-  Mat4 ActorTransform() override {
-    const void* xf = *reinterpret_cast<void**>(g_actor);
-    Mat4 m;
-    std::memcpy(&m, xf ? xf : ts::Oracle::get().exe.at(0xa019980), sizeof m);
-    return m;
-  }
+  Mat4 ActorTransform() override { return actorTransform(); }
   void GraphMessage() override { log(kGraphMsg); }
 };
 
@@ -583,12 +620,18 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0xf2f7e0, (const void*)&s_stance);
   o.exe.patch_jump(0x28dafe0, (const void*)&s_variant);
   o.exe.patch_jump(0x28d7b40, (const void*)&s_start);
+  o.exe.patch_jump(0xf715e0, (const void*)&s_align);
+  o.exe.patch_jump(0xf715c0, (const void*)&s_alignDir);
+  o.exe.patch_jump(0xf7c1b0, (const void*)&s_alignOn);
+  o.exe.patch_jump(0xf714c0, (const void*)&s_release);
+  o.exe.patch_jump(0xf714b0, (const void*)&s_releaseDir);
   const auto inputs = o.fn<MSABI void (*)(void*, float)>(0x1210620);
   const auto speedFn = o.fn<MSABI float (*)(void*, float, uint8_t)>(0x120ee00);
   const auto eventsFn = o.fn<MSABI void (*)(void*)>(0x120f500);
   const auto motionFn = o.fn<MSABI float* (*)(void*, float*, float, float*)>(0x120e520);
   const auto facingFn = o.fn<MSABI float* (*)(void*, float*)>(0x120dd90);
   const auto phasesFn = o.fn<MSABI void (*)(void*, float)>(0x120f740);
+  const auto cameraFn = o.fn<MSABI void (*)(void*)>(0x120fde0);
   g_locVt[0xa8 / 8] = (void*)&s_graphMsg;
   put(g_cache + 0xd8, g_mgr);
   g_platVt[0x70 / 8] = (void*)&s_turn;
@@ -605,7 +648,7 @@ int main(int argc, char** argv) {
   put(g_tm + 0x10, g_actor);
   BeamMoveLocal& L = *reinterpret_cast<BeamMoveLocal*>(g_loc);
   Rng r(1);
-  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0, eventReads = 0, blendsDone = 0, steered = 0, graphTurns = 0, phaseTo[4] = {}, restarts = 0;
+  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0, eventReads = 0, blendsDone = 0, steered = 0, graphTurns = 0, phaseTo[4] = {}, restarts = 0, aligns = 0, releases = 0;
   for (long n = 0; n < cases; n++) {
     const long before = failed;
     for (uint8_t& x : g_loc) x = uint8_t(r.next());
@@ -985,13 +1028,52 @@ int main(int argc, char** argv) {
     for (uint8_t v : g_sets)
       if (v < 4) phaseTo[v]++;
     restarts += g_sets.size() > 1;
+    // ---- camera alignment
+    for (uint8_t& x : g_loc) x = uint8_t(r.next());
+    put(g_loc, g_locVt);
+    put(g_loc + 0x10, g_actor);
+    put(g_loc + 0x128, g_cache);
+    put(g_loc + 0x140, g_ref);
+    {
+      float rows[16];
+      for (float& v : rows) v = r.chance(2) ? r.any(1) : r.uni(-1, 1);
+      const Vec3 f = dir(r);
+      std::memcpy(rows + 8, &f, 12);
+      std::memcpy(g_block, rows, sizeof rows);
+      randomEntry(r, g_ref, Vec3{0, 0, 0});
+      randomEntry(r, reinterpret_cast<uint8_t*>(&L.next), Vec3{0, 0, 0});
+      ledge::Entry& e = r.chance(50) ? *reinterpret_cast<ledge::Entry*>(g_ref) : L.next;
+      if (r.chance(30)) e.tangent = r.chance(50) ? f : Vec3{-f.x, r.uni(-1, 1), -f.z};
+      if (r.chance(50)) L.next.handle = reinterpret_cast<ledge::Entry*>(g_ref)->handle;
+    }
+    put(g_actor, r.chance(80) ? g_block : nullptr);
+    put(g_cache + 0x108, r.chance(90) ? g_cam : nullptr);
+    std::memcpy(start, g_loc, sizeof start);
+    g_log.clear();
+    cameraFn(g_loc);
+    const std::vector<Call> exeCameraLog = g_log;
+    std::memcpy(exeLoc, g_loc, sizeof exeLoc);
+    std::memcpy(g_loc, start, sizeof start);
+    g_log.clear();
+    PortCamera pc;
+    BeamMoveCamera(L, pc);
+    if (g_log != exeCameraLog || std::memcmp(exeLoc, g_loc, sizeof exeLoc)) {
+      if (failed++ < 5) {
+        std::fprintf(stderr, "case %ld: camera, %zu vs %zu calls;", n, exeCameraLog.size(), g_log.size());
+        for (size_t i = 0; i < sizeof exeLoc; i++)
+          if (exeLoc[i] != g_loc[i]) std::fprintf(stderr, " +0x%zx %02x/%02x", i, exeLoc[i], g_loc[i]);
+        std::fprintf(stderr, "\n");
+      }
+    }
+    for (const Call& c : g_log) aligns += c.id == kAlignOn, releases += c.id == kRelease;
+    put(g_cache + 0x108, g_cam);
     if (failed != before && failed > 50) break;
   }
   std::printf("state_beam_move_local_oracle: %ld cases; inputs: %ld stops, %ld turning, %ld turned toward a path "
               "point; events: %ld reads; speed: gaits walk %ld run %ld sprint %ld, %ld locked; motion: %ld blends "
-              "finished; facing: %ld steered, %ld graph turns; phases: to 0 %ld 1 %ld 2 %ld 3 %ld, %ld restarts; %ld "
-              "mismatches\n",
+              "finished; facing: %ld steered, %ld graph turns; phases: to 0 %ld 1 %ld 2 %ld 3 %ld, %ld restarts; camera: "
+              "%ld aligns, %ld releases; %ld mismatches\n",
               cases, stops, turned, aheadTurns, eventReads, gaits[0], gaits[1], gaits[2], locked, blendsDone, steered,
-              graphTurns, phaseTo[0], phaseTo[1], phaseTo[2], phaseTo[3], restarts, failed);
+              graphTurns, phaseTo[0], phaseTo[1], phaseTo[2], phaseTo[3], restarts, aligns, releases, failed);
   return failed ? 1 : 0;
 }
