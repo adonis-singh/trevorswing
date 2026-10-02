@@ -12,7 +12,8 @@ Segments, each one continuous take:
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV run for the whole
 session. demo.mp4 joins the segments with a title and the host state sequence each, GTA's audio, and a footer naming
 the commit the plugin DLL was built from and the traversal in use (plugin status 'traversal', e.g. msm2air+standin while the stand-in drives the swing). demo.json holds the
-marks, the host state sequence of each segment and the cut points.
+marks, the host state sequence of each segment, the cut points and feelcheck's results per segment; the run
+fails if a segment fails them. demo_sheet.png is the contact sheet.
 """
 import csv
 import json
@@ -25,6 +26,7 @@ from pathlib import Path
 
 import audio
 import demo_launch
+import feelcheck
 import gtactl
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -224,7 +226,8 @@ def main(segments: list[str]) -> None:
     finally:
         cap.send_signal(signal.SIGINT)
         cap.wait(60)
-    os.replace(gtactl.CTL / "demo.csv", SDIR / "demo.csv")
+    for f in ("demo.csv", "demo_bones.csv", "demo_world.csv"):
+        os.replace(gtactl.CTL / f, SDIR / f)
     meta = {"commit": commit, "traversal": parse(send("swing"))["traversal"], "marks": marks, "states": seqs,
             "clocks_mono_raw_ns": clocks, "audio": json.loads((SDIR / "demo.wav.json").read_text())}
     (SDIR / "demo.json").write_text(json.dumps(meta, indent=1))
@@ -237,10 +240,21 @@ SEGMENTS = {"street": street, "air_zip": air_zip, "launch": launch, "truck": tru
 
 
 def rerender(sdir: Path) -> None:
+    """demo.mp4, demo_sheet.png and the user's failure checks per segment (feelcheck); exits 1 if one fails."""
     meta = json.loads((sdir / "demo.json").read_text())
     meta["cuts"] = render(sdir, meta)
+    feelcheck.contact_sheet(sdir / "demo.mp4", sum(c["video_frames"][1] - c["video_frames"][0] for c in meta["cuts"]),
+                            sdir / "demo_sheet.png")
+    rows, yaw = feelcheck.load(sdir / "demo")
+    by = {m["name"]: m["frame"] for m in meta["marks"]}
+    meta["checks"] = {seg: feelcheck.checks(rows, yaw, [f for f in range(by[seg], by[seg + "_end"]) if f in rows])
+                      for seg in meta["states"]}
     (sdir / "demo.json").write_text(json.dumps(meta, indent=1))
-    print("wrote", sdir / "demo.mp4")
+    for seg, c in meta["checks"].items():
+        print("checks", seg, json.dumps(c))
+    print("wrote", sdir / "demo.mp4", sdir / "demo_sheet.png")
+    if not all(c["pass"] for c in meta["checks"].values()):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
