@@ -100,6 +100,18 @@ struct BeamMoveInputEnv : BeamMovePhaseEnv {
 // TM +0x7d4 (the gate 0x1138380 in the stop phase).
 void BeamMoveInputs(BeamMoveLocal& L, float dt, float inputMotionAngle, float tmStickMag, BeamMoveInputEnv& env);
 
+// ---- clip events 0x120f500 ------------------------------------------------------------------------------------------
+
+struct BeamMoveEventEnv {
+  // The actor's component 0xba9e3a0, its clip id 0x28ce180(component, &id, clip, 1), the asset 0x28b6720(0xba9da60,
+  // id) and EntityConfig_Range 0x3257000(actor, asset, 0x3bff28c9); false when the component or asset is missing.
+  virtual bool StopRange(int32_t clip, float* out) = 0;
+  virtual float EventTime(uint32_t hash) = 0;  // 0x3256ed0(actor, hash, 0)
+};
+
+// In phases 1 and 3, the clip event times still negative (all of them after +0x2ac bit 3), with their fallbacks.
+void BeamMoveEvents(BeamMoveLocal& L, BeamMoveEventEnv& env);
+
 // ---- gait and speed 0x120ee00 -------------------------------------------------------------------------------------
 
 // 0x107cb80([cache+0x80], 10) +0x20: the beam walk speeds.

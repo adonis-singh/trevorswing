@@ -1,5 +1,5 @@
 // Oracle test of the HeroStateBeamMove Local (port/state/beam_move.cpp): the inputs 0x1210620 with 0x1204470,
-// 0x1138380 and Normalize 0x38a3d0 native in the exe, and the gait and speed 0x120ee00. The exe runs on a fake Local, TM, actor, cache and finder; its
+// 0x1138380 and Normalize 0x38a3d0 native in the exe, the clip events 0x120f500 and the gait and speed 0x120ee00. The exe runs on a fake Local, TM, actor, cache and finder; its
 // engine calls (the Local's vf+0xb0 stick, InputQueryByHash, the config, 0x10bac40, the sprint binding and
 // Input_AnalogAbove, 0x34d2b70, the finder 0x29bd7b0 / 0xf93d70 / 0xf93c60, the camera yaw, State_TimeInPhase,
 // 0x144ec00, 0x3676890) go to stubs that answer and append to a call log, and the port's env appends the same
@@ -65,7 +65,7 @@ Vec3 dir(Rng& r) {
   }
 }
 
-enum Id { kStick = 1, kMag, kMover, kSprint, kSame, kAhead, kEnd, kYaw, kPhaseT, kEnv, kPhaseSince };
+enum Id { kStick = 1, kMag, kMover, kSprint, kSame, kAhead, kEnd, kYaw, kPhaseT, kEnv, kPhaseSince, kStop, kEvent };
 struct Call {
   int id;
   uint32_t a, b;
@@ -83,9 +83,12 @@ struct Answers {
   int32_t moverMode;
   bool input, binding, analog, same, ahead, end, env;
   float yaw, phaseT, since;
+  bool comp, asset;
+  float range, events[4];
 } g_a;
+const uint32_t kEvents[4] = {0x3889fb34, 0x54638a5f, 0x372bbe14, 0xdaec0b0d};
 
-alignas(16) uint8_t g_loc[0x2b0], g_tm[0x800], g_actor[0x10], g_block[0x40], g_cache[0x200], g_owner[0x10];
+alignas(16) uint8_t g_loc[0x2b0], g_tm[0x800], g_actor[0x100], g_comp[0x10], g_clipId[4], g_asset[0x10], g_block[0x40], g_cache[0x200], g_owner[0x10];
 alignas(16) uint8_t g_speedCfg[0x60], g_cfg[0x200], g_finder[0x10], g_ref[0x44], g_ahead[0x44], g_cam[0x10], g_ptrs[0x60],
     g_input[0x10];
 void* g_locVt[0x20];
@@ -167,6 +170,50 @@ MSABI float s_since(const void* sv) {
   log(kPhaseSince);
   return g_a.since;
 }
+
+MSABI const void* s_comp(const void* at, const void* cls) {
+  need((at == g_actor + 0x80 || at == g_actor + 0x58) && cls == ts::Oracle::get().exe.at(0xba9e3a0));
+  return g_a.comp ? g_comp : nullptr;
+}
+MSABI const int32_t* s_clipId(const void* comp, int32_t* out, int32_t clip, uint8_t one) {
+  need(comp == g_comp && one == 1);
+  *out = clip * 3 + 1;
+  return out;
+}
+MSABI const void* s_asset(const void* cls, int32_t id) {
+  need(cls == ts::Oracle::get().exe.at(0xba9da60));
+  std::memcpy(g_asset, &id, 4);
+  return g_a.asset ? g_asset : nullptr;
+}
+MSABI float s_range(const void* actor, const void* asset, uint32_t hash) {
+  need(actor == g_actor && asset == g_asset && hash == 0x3bff28c9);
+  int32_t id;
+  std::memcpy(&id, g_asset, 4);
+  log(kStop, uint32_t(id));
+  return g_a.range;
+}
+MSABI float s_event(const void* actor, uint32_t hash, uint32_t z) {
+  need(actor == g_actor && z == 0);
+  log(kEvent, hash);
+  for (int i = 0; i < 4; i++)
+    if (hash == kEvents[i]) return g_a.events[i];
+  std::abort();
+}
+
+struct PortEvents final : BeamMoveEventEnv {
+  bool StopRange(int32_t clip, float* out) override {
+    if (!g_a.comp || !g_a.asset) return false;
+    log(kStop, uint32_t(clip * 3 + 1));
+    *out = g_a.range;
+    return true;
+  }
+  float EventTime(uint32_t hash) override {
+    log(kEvent, hash);
+    for (int i = 0; i < 4; i++)
+      if (hash == kEvents[i]) return g_a.events[i];
+    std::abort();
+  }
+};
 
 struct PortPhase final : BeamMovePhaseEnv {
   float TimeInPhase() override {
@@ -254,6 +301,12 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x107e070, (const void*)&s_config);
   o.exe.patch_jump(0x10bac40, (const void*)&s_moverMode);
   o.exe.patch_jump(0x107cb80, (const void*)&s_speedConfig);
+  o.exe.patch_jump(0x29bd860, (const void*)&s_comp);
+  o.exe.patch_jump(0x29bea20, (const void*)&s_comp);
+  o.exe.patch_jump(0x28ce180, (const void*)&s_clipId);
+  o.exe.patch_jump(0x28b6720, (const void*)&s_asset);
+  o.exe.patch_jump(0x3257000, (const void*)&s_range);
+  o.exe.patch_jump(0x3256ed0, (const void*)&s_event);
   o.exe.patch_jump(0x29e1050, (const void*)&s_binding);
   o.exe.patch_jump(0x29df9b0, (const void*)&s_analog);
   o.exe.patch_jump(0x34d2b70, (const void*)&s_same);
@@ -265,6 +318,7 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x3676890, (const void*)&s_since);
   const auto inputs = o.fn<MSABI void (*)(void*, float)>(0x1210620);
   const auto speedFn = o.fn<MSABI float (*)(void*, float, uint8_t)>(0x120ee00);
+  const auto eventsFn = o.fn<MSABI void (*)(void*)>(0x120f500);
   g_locVt[0xb0 / 8] = (void*)&s_stick;
   g_camVt[0x90 / 8] = (void*)&s_yaw;
   put(g_cam, g_camVt);
@@ -273,7 +327,7 @@ int main(int argc, char** argv) {
   put(g_tm + 0x10, g_actor);
   BeamMoveLocal& L = *reinterpret_cast<BeamMoveLocal*>(g_loc);
   Rng r(1);
-  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0;
+  long failed = 0, stops = 0, turned = 0, aheadTurns = 0, gaits[3] = {}, locked = 0, eventReads = 0;
   for (long n = 0; n < cases; n++) {
     const long before = failed;
     for (uint8_t& x : g_loc) x = uint8_t(r.next());
@@ -350,6 +404,40 @@ int main(int argc, char** argv) {
     stops += (L.f2ae >> 4) & 1;
     turned += (L.f2ad >> 6) & 1;
     aheadTurns += (L.f2ac >> 5) & 1;
+    // ---- clip events
+    for (uint8_t& x : g_loc) x = uint8_t(r.next());
+    put(g_loc + 0x10, g_actor);
+    {
+      const uint16_t list = r.chance(50) ? 0 : 1;
+      std::memcpy(g_actor + 0x88, &list, 2);
+    }
+    L.phase.value = int8_t(r.next() % 5);
+    L.clip = int32_t(r.next() % 1000);
+    float* ev[5] = {&L.stopTime, &L.event1ec, &L.event1f0, &L.startTime, &L.event1f8};
+    for (float* e : ev) *e = r.chance(50) ? -1.0f : r.chance(5) ? r.any(1) : r.uni(0.0f, 1.0f);
+    g_a.comp = r.chance(80);
+    g_a.asset = r.chance(80);
+    g_a.range = r.chance(5) ? r.any(1) : r.chance(10) ? -1.0f : r.uni(0.0f, 1.0f);
+    for (float& e : g_a.events)
+      e = r.chance(5) ? r.any(1) : r.chance(10) ? -1.0f : r.chance(5) ? -1e-4f : r.uni(0.0f, 1.0f);
+    std::memcpy(start, g_loc, sizeof start);
+    g_log.clear();
+    eventsFn(g_loc);
+    const std::vector<Call> exeEventLog = g_log;
+    std::memcpy(exeLoc, g_loc, sizeof exeLoc);
+    std::memcpy(g_loc, start, sizeof start);
+    g_log.clear();
+    PortEvents pe;
+    BeamMoveEvents(L, pe);
+    if (g_log != exeEventLog || std::memcmp(exeLoc, g_loc, sizeof exeLoc)) {
+      if (failed++ < 5) {
+        std::fprintf(stderr, "case %ld: events, %zu vs %zu calls;", n, exeEventLog.size(), g_log.size());
+        for (size_t i = 0; i < sizeof exeLoc; i++)
+          if (exeLoc[i] != g_loc[i]) std::fprintf(stderr, " +0x%zx %02x/%02x", i, exeLoc[i], g_loc[i]);
+        std::fprintf(stderr, "\n");
+      }
+    }
+    eventReads += long(g_log.size());
     // ---- gait and speed
     for (uint8_t& x : g_loc) x = uint8_t(r.next());
     put(g_loc, g_locVt);
@@ -396,7 +484,7 @@ int main(int argc, char** argv) {
     if (failed != before && failed > 50) break;
   }
   std::printf("state_beam_move_local_oracle: %ld cases; inputs: %ld stops, %ld turning, %ld turned toward a path "
-              "point; speed: gaits walk %ld run %ld sprint %ld, %ld locked; %ld mismatches\n",
-              cases, stops, turned, aheadTurns, gaits[0], gaits[1], gaits[2], locked, failed);
+              "point; events: %ld reads; speed: gaits walk %ld run %ld sprint %ld, %ld locked; %ld mismatches\n",
+              cases, stops, turned, aheadTurns, eventReads, gaits[0], gaits[1], gaits[2], locked, failed);
   return failed ? 1 : 0;
 }

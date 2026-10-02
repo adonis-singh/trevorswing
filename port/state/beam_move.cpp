@@ -114,6 +114,39 @@ void BeamMoveInputs(BeamMoveLocal& L, float dt, float inputMotionAngle, float tm
   L.f2ae |= 0x10;
 }
 
+void BeamMoveEvents(BeamMoveLocal& L, BeamMoveEventEnv& env) {
+  if (uint8_t(L.phase.value - 1) & 0xfd) {
+    L.f2ac &= ~8;
+    return;
+  }
+  if (L.f2ac & 8) {
+    L.f2ac &= ~8;
+    L.stopTime = L.event1ec = L.event1f0 = L.startTime = L.event1f8 = -1.0f;
+  }
+  if (0.0f > L.stopTime) {
+    float range;
+    if (env.StopRange(L.clip, &range)) L.stopTime = range;
+    if (L.stopTime < 0.0f) L.stopTime = 1e30f;
+  }
+  if (0.0f > L.event1ec) {
+    const float v = env.EventTime(0x3889fb34);
+    L.event1ec = v < -1e-4f ? 0.0f : v;
+  }
+  if (0.0f > L.event1f0) {
+    const float v = env.EventTime(0x54638a5f);
+    L.event1f0 = v >= -1e-4f ? v : L.event1ec;
+  }
+  if (0.0f > L.startTime) {
+    const float v = env.EventTime(0x372bbe14);
+    L.startTime = v >= 0.0f ? v : fmax_sse(L.event1f0, 0.2f);
+  }
+  if (0.0f > L.event1f8) {
+    const float v = env.EventTime(0xdaec0b0d);
+    L.f2ac &= ~4;
+    L.event1f8 = v < -1e-4f ? 1e30f : v;
+  }
+}
+
 float BeamMoveSpeed(BeamMoveLocal& L, float dt, bool reset, const BeamMoveSpeeds& c, BeamMovePhaseEnv& env) {
   constexpr int32_t kWalk = 0x17, kRun = 0x18, kSprint = 0x19;
   const float mag = L.b.stickMag;
