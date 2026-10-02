@@ -41,6 +41,7 @@ struct LiftCpu {
 [[noreturn]] void liftBadTarget(uint64_t site, uint64_t target);
 uint32_t liftTimeGetTime();  // the timeGetTime import (milliseconds), defined by the program
 uint64_t liftRdtsc();  // the rdtsc instruction (time-stamp counter), defined by the program that translates one
+void liftCpuid(uint64_t* g);  // the cpuid instruction on the register file (leaf eax, subleaf ecx), likewise
 [[noreturn]] void liftUnreached(uint64_t rva);  // lift.py --executed: an instruction no trace saw execute
 
 template <class T>

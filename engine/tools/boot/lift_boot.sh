@@ -62,6 +62,8 @@ host=(
   --icall '512286c=g[0]=hostStrcpyS(g[1],g[2],g[8]);' --icall '51212e4=g[0]=hostHandle();'
   --icall '51216cc=__builtin_trap();' --icall '512165c=__builtin_trap();'
   --icall '5122464=g[0]=hostVswprintf(g[1],g[2],g[8],g[9],g[4]);'
+  --icall '5122454=g[0]=hostVsprintf(g[1],g[2],g[8],g[9],g[4]);'
+  --icall '283d8b8=g[0]=hostVsprintf(g[1],g[2],g[8],g[9],g[4]);'
   --icall '512175c=g[0]=hostVirtualAlloc(g[1],g[2]);' --icall '5121764=g[0]=hostVirtualFree(g[1],g[2],g[8]);'
   --icall '5122744=g[0]=hostTime64(g[1]);' --icall '5122934=crtRandSeed=static_cast<uint32_t>(g[1]);'
   --icall '5122064=wr<uint64_t>(g[1],hostHandle()); g[0]=0;' --icall '5122034=g[0]=hostGenRandom(g[2],g[8]);'
@@ -132,11 +134,9 @@ print(' '.join(f'{im.u64(0x28386f0 + 8 * (3 + k)) - BASE:x}' for k in range($cou
 listed=$(python3 engine/tools/boot/init_list.py $inits)
 # 0xaa2f70 fills the allocator function table 0x41518b0
 roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20)
-# return addresses the guard 0x571667f writes over the mount's (docs/re-gta/boot.md, Protected code)
-roots+=(--root 1f0af8a --root 1ec3859 --root 1343629)
 for f in $methods $inits $listed; do roots+=(--root "$f"); done
 args=(10460e0 liftedPhysicsInit '->void' --follow --gs gTeb --rsp-arg --vtables-global --rdata-global --open-sites
-      --return-rewrites
+      --return-rewrites --text-pool
       --call-entry liftedCall "${entries[@]}" "${roots[@]}" "${host[@]}")
 if [ "${1:-}" = check ]; then
   python3 engine/tools/lift.py "${args[@]}" --check

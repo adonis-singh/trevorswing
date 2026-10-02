@@ -50,6 +50,8 @@ trees whose static initializers store .rdata addresses next to the exe's own. An
 (RDATA_RUNTIME) does not translate.
 --return-rewrites: after each call of a lifted function (direct, or through liftDispatch), a return address the callee
 rewrote on the stack (GTA's protection guards) is popped and jumped to through liftDispatch, which ends the caller.
+--text-pool: a qword the code loads from .text (the constant pools of GTA's obfuscated code) that is a code address
+lifts the function there too, for liftDispatch.
 --stop INSN: the function returns at the instruction INSN (not run, nor what only it reaches), for an entry run up to
 a point; the frame is not popped, so its caller's rsp is not restored.
 --taken RVA: a function (a .pdata entry or a leaf outside every .pdata range) whose address the function at RVA
@@ -513,6 +515,10 @@ class Lifter:
                     and (is_entry(self.im, target) or self.im.func_index(target) is None)
                     and target not in self.calls and target not in self.prog.externs):
                 self.prog.need(target)
+            if not taken and self.prog.text_pool and op.size == 8 and self.im.section_of(target) == ".text":
+                v = (self.im.u64(target) - BASE) % 2**64
+                if self.im.section_of(v) == ".text" and v not in self.calls and v not in self.prog.externs:
+                    self.prog.need(v)
             if self.im.section_of(target) != ".rdata":
                 return f"G({target:#x}ull)"
             if taken and self.prog.vtables_global and self.im.section_of((self.im.u64(target) - BASE) % 2**64) == ".text":
@@ -740,6 +746,15 @@ class Lifter:
             fn = "simd::slli_si128" if m == "pslldq" else "simd::srli_si128"
             E(f"{self.xreg(d)} = simd::castsi128_ps({fn}<{min(k.imm, 16)}>(simd::castps_si128({self.xreg(d)})));")
             return
+        if m == "aesimc":
+            d, s_ = ops
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::aesimc_si128(simd::castps_si128({self.xsrc128(i, s_)})));")
+            return
+        if m == "aeskeygenassist":
+            d, s_, k = ops
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::aeskeygenassist_si128<{k.imm & 0xff}>("
+              f"simd::castps_si128({self.xsrc128(i, s_)})));")
+            return
         if m == "pclmulqdq":
             d, s_, k = ops
             E(f"{self.xreg(d)} = simd::castsi128_ps(simd::clmulepi64_si128<{k.imm & 0x11}>(simd::castps_si128({self.xreg(d)}), "
@@ -843,7 +858,8 @@ class Lifter:
                 "packssdw": "simd::packs_epi32", "packsswb": "simd::packs_epi16", "packuswb": "simd::packus_epi16",
                 "packusdw": "simd::packus_epi32", "pcmpeqb": "simd::cmpeq_epi8", "pcmpgtb": "simd::cmpgt_epi8",
                 "pshufb": "simd::shuffle_epi8", "pmaddwd": "simd::madd_epi16", "psadbw": "simd::sad_epu8",
-                "aesenc": "simd::aesenc_si128", "aesenclast": "simd::aesenclast_si128"}
+                "aesenc": "simd::aesenc_si128", "aesenclast": "simd::aesenclast_si128",
+                "aesdec": "simd::aesdec_si128", "aesdeclast": "simd::aesdeclast_si128"}
         if m in pint:
             d, s_ = ops
             fn = pint[m]
@@ -1390,6 +1406,9 @@ class Lifter:
         if m == "rdtsc":
             E("{ const uint64_t t = liftRdtsc(); g[0] = t & 0xffffffffull; g[2] = t >> 32; }")
             return
+        if m == "cpuid":
+            E("liftCpuid(g);")
+            return
         raise SystemExit(f"unsupported instruction at 0x{rva:x}: {m} {i.op_str}")
 
     def vex(self, i):
@@ -1531,7 +1550,8 @@ def main():
     k = 3
     while k < len(args):
         flag = args[k]
-        if flag in ("--follow", "--check", "--open-sites", "--vtables-global", "--rdata-global", "--return-rewrites"):
+        if flag in ("--follow", "--check", "--open-sites", "--vtables-global", "--rdata-global", "--return-rewrites",
+                    "--text-pool"):
             setattr(prog, flag[2:].replace("-", "_"), True)
             k += 1
             continue
@@ -1721,6 +1741,7 @@ class Program:
         self.takens = set()  # --taken: function rvas whose lea of a function's address lifts that function too
         self.stops = set()  # --stop: instruction rvas where the function returns
         self.return_rewrites = False  # --return-rewrites: a call whose return address was rewritten jumps there
+        self.text_pool = False  # --text-pool: a code address the code loads from .text lifts that function too
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
 

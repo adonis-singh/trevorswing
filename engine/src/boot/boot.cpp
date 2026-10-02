@@ -41,6 +41,31 @@ uint64_t hostFrequency() { return gFrequency; }
 // timeGetTime counts from Windows' start, so it is never 0 (0x145ad0 waits for a nonzero value to seed its random)
 constexpr uint32_t kUptimeMs = 3600000;
 uint32_t hostTimeGetTime() { return kUptimeMs + static_cast<uint32_t>(gTimer->counter() * 1000 / gFrequency); }
+// cpuid: the recording machine's answers (AMD Ryzen 9 9950X3D; Wine passes the instruction through), captured on it
+// for the basic and extended leaves GTA reads; leaf 7 subleaf 0 only
+struct CpuidLeaf {
+    uint32_t leaf, a, b, c, d;
+};
+constexpr CpuidLeaf kCpuid[] = {
+    {0, 0x10, 0x68747541, 0x444d4163, 0x69746e65},
+    {1, 0xb40f40, 0x10200800, 0x7ed8320b, 0x178bfbff},
+    {7, 0x1, 0xf1bf97ab, 0x19405fde, 0x10000110},
+    {0x80000000, 0x80000028, 0x68747541, 0x444d4163, 0x69746e65},
+    {0x80000001, 0xb40f40, 0, 0x75c237ff, 0x2fd3fbff},
+    {0x80000002, 0x20444d41, 0x657a7952, 0x2039206e, 0x30353939},
+    {0x80000003, 0x20443358, 0x432d3631, 0x2065726f, 0x636f7250},
+    {0x80000004, 0x6f737365, 0x20202072, 0x20202020, 0x202020},
+};
+void liftCpuid(uint64_t* g) {
+    const uint32_t leaf = static_cast<uint32_t>(g[0]), sub = static_cast<uint32_t>(g[1]);
+    if (leaf == 7 && sub != 0) fatal("boot: cpuid leaf 7 subleaf " + std::to_string(sub));
+    for (const CpuidLeaf& l : kCpuid)
+        if (l.leaf == leaf) {
+            g[0] = l.a, g[3] = l.b, g[1] = l.c, g[2] = l.d;
+            return;
+        }
+    fatal("boot: cpuid leaf " + std::to_string(leaf));
+}
 // rdtsc: GTA's protection times stretches of its own code with it. A 3 GHz count over the same uptime that also
 // advances kTscPerRead per read, as consecutive reads on one thread do
 constexpr uint64_t kTscHz = 3000000000, kTscPerRead = 100;
