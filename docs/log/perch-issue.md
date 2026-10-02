@@ -670,3 +670,8 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   data/scratch/perch-issue/crawlmv/sheet_s.jpg: wall run, crawl up the concrete face, turn, jump away.
 - wallcrawl_host 40/40; wallcrawl oracles, corner replay, body_oracle, mover_oracle, surface_host/oracle pass;
   mover_host the same 3 one-ulp +0x110 mismatches as head.
+- 13:35 The ToJump push is the overhang: on a plain face (wallcrawl_host box, the engine's overlap rule) ToJump holds
+  the hero on the face while the up turns (frames 43-46), as MSM2 at zip_wall 9384. In tse_game the frame-29 hit is
+  vf16's 0.001 nudge along the actor forward (up the wall) into the coping 0.46 m above the hero, which the standing
+  capsule (ends 0.86 / 1.3 m, radius 0.4) starts inside; the push then repeats as ToJump's target returns to the face.
+  No recording has a crawl exit under an overhang, so whether MSM2's cast reports that start overlap is open.
