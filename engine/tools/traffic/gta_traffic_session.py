@@ -3,7 +3,8 @@
 loads frame.spec, traffic_ai.spec and population.spec, teleports Trevor to Legion Square with the wanted level held at 0,
 waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
 HELD times clears the vehicles within CLEAR m of the player (so the population creates vehicles in the calls held
-next), waits CLEAR_WAIT frames and holds the main thread in the next recorded vehicle population call, then in the
+next), fires an audible pistol shot into the air beside the player (peds react: the ped AI's event responses),
+waits CLEAR_WAIT frames and holds the main thread in the next recorded vehicle population call, then in the
 next ped population call, the next recorded ped AI update and the next vehicle creation (factory 0xed0680), then a
 job worker in the next recorded driving controls step (0xf79a50), each of which first writes the game's memory at its
 entry (the hook's hold with a path: dump_memory with every other thread suspended) to <name>/held/<hook>.<seq>.bin, which tse_traffic_replay runs the calls on, and lets the game
@@ -28,6 +29,7 @@ import boot  # noqa: E402
 OWNER = "engine-traffic"
 HELD = 3
 CLEAR, CLEAR_WAIT = 150, 30
+PISTOL = 0x1B06D571
 
 
 def main(name, seconds):
@@ -52,6 +54,8 @@ def main(name, seconds):
             x, y, z, _ = boot.LOCATIONS["legion"]
             print("clear", gtactl.send(f"native CLEAR_AREA_OF_VEHICLES v f:{x} f:{y} f:{z} f:{CLEAR} b:0 b:0 b:0 b:0 b:0 "
                                        "b:0 i:0"), flush=True)
+            print("shot", gtactl.send(f"native SHOOT_SINGLE_BULLET_BETWEEN_COORDS v f:{x + 2} f:{y} f:{z + 1} f:{x + 2} "
+                                      f"f:{y + 1} f:{z + 20} i:0 b:1 u:{PISTOL} i:0 b:1 b:0 f:-1"), flush=True)
             ctl.send("wait_frames", str(CLEAR_WAIT), timeout=60)
             for hook in ("veh_population", "ped_population", "ped_ai", "veh_create", "veh_controls"):
                 r = ctl.send("hold", hook, str(held / f"{hook}.bin"), timeout=600)
