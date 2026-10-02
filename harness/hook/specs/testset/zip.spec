@@ -9,6 +9,23 @@ hook zip_p_enter 1390520
   pre  xform  [[rcx+0x10]] 64
   pre  mover  [[rcx+0xf0]+0xf8]+0x2c0 0x360
   post proc   @rcx 0x1c0
+# OnEnter's hero-graph calls besides the class request (anim_request): vf20's layer-0 restart and rezip tag
+# (0xfbb0a0(cache+0x1f0, td+0x9f)), then after vf23 the layer-0 duration, the ScaleAnim rate and tag 0xb7f0930d.
+hook zip_anim_restart 28cb150
+  callers 13913fe-13913ff
+  pre  regs
+hook zip_anim_rezip fbb0a0
+  callers 13914e6-13914e7
+  pre  regs
+hook zip_anim_ldur 28cc330
+  callers 1390dc4-1390dc5
+  post regs
+hook zip_anim_rate 28ce590
+  callers 1390dea-1390deb
+  pre  regs
+hook zip_anim_tag 28ce990
+  callers 1390e11-1390e12
+  pre  regs
 # vf23 motion setup(this, HeroSlingData* rdx)
 hook zip_setup 1391670
   pre  regs
