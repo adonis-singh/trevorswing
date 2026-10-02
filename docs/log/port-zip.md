@@ -53,6 +53,30 @@
   a session riding a moving car; a side-by-side candidate for the crest. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's long branch
   (+0xc04/+0xc0c).
 
+## 2026-10-02 14:25 — The zip turns the hero: mover facing spring (user 13:05 items 7-10)
+
+- MSM2: batch A 0x1392450 moves the hero with MoverStandard_Move(disp, vf26 facing = proc +0x150, +0x1bc = 0), so
+  FacingTurn 0x3511d80 takes its spring branch. peter_jump_zips (hero_update xform row 2): zip 1 turns 105-117 from
+  -43.1 to -58.3 deg toward -61.5, zip 2 150-163 from -58.5 to -49.4 toward -47.3. The host held the pre-zip
+  facing for the whole zip.
+- The rates come from the zip's OnEnter: its last call vf21 0x1391600(p, min(layer 0 duration, 0.35)) jumps to
+  0x3514e50 with (-2x/T, -30, 4 pi x/T) (consts .rdata 0x530d7d0, 0x5367974, 0x53655e0). Before it the mover has the
+  jump's (-5, -40, 26.18). A Python spring with vf21's rates from MSM2's own yaw each frame lands within 0.1-0.4 deg
+  of MSM2's next yaw (data/scratch/port-zip/facing_sim2.py).
+- Ported: FacingTurn's spring branch (port/mover/standard.cpp; side flip by +0x68c/+0x698, AngleSpringStep of the
+  signed angle clamped to 3.11 with +0x5c8 times min(+0x18, 1), dt 0x29ba820 = g_dt * +0x18, AxisAngle about up,
+  0x8a2460 row product in its operand order; MoverStandard +0x18 timeScale). mover_oracle got a facing-turn step
+  (exe 0x3511d80 with 0x3967b0, 0x29ba820, 0x2cf6980 answered): 200,000 cases on seeds 1, 0x1234567, 0xdeadbeef01,
+  about 30,000 turns each (19,800 sprung), 0 mismatches. Mutations caught: no side flip, no time scale, clamp pi,
+  0 < along for 0 <= along; not caught: ang >= +0x698 for ang > +0x698 (equality is not generated).
+- Host: zip OnEnter writes FacingRates to the mover (HostZip::facingRates, both entries); zipMotion = SetFacing(proc
+  +0x150) + FacingTurn on the hero xform with the frame's dt.
+- Offline tse_game on peter_jump_zips: the host now turns 3.0 deg in zip 1 (MSM2 15.2) and 6.4 in zip 2 (MSM2 9.1).
+  The rest is the facing the host enters with: answer_diff JumpEnter `+0x34 dir yaw from forward` is 35 deg in MSM2
+  at 93 and 0 in the host, and MSM2 keeps turning 1.2 deg a frame in the jump (98-104) where the host holds. The
+  host's airMotion sets forward_ = the air facing at once; whether MSM2's jump turns by the same spring (Move with
+  turn 0) is not checked yet.
+
 ## 2026-10-02 12:50 — answer_diff ZipExit, the zip hand seed, class bake
 
 - answer_diff ZipExit: the host's SwingJump request from the zip (vel, SwingJumpData words, flags) against the
