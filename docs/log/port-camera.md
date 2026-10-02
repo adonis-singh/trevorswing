@@ -200,3 +200,10 @@ It compares the whole mover (0x3d8 bytes) after the call.
 - 00:30: testset.new point_launch (pivot mode 5 now verified: 75 calls, ctrl_pivot 3506 checks), swing_dive,
   swing_hang, swing_jump_chain, swing_walls: every test 0 mismatches except camera_position / camera_frame
   (no `line` dump in this run).
+
+### 2026-10-02
+
+- 04:05: ported the hero camera target (HeroCameraManager 0x1064220 with 0x1064e60 / 0x1063c60 / 0x105d2e0, and
+  the setter 0x1061090) in port/camera/hero_target.cpp; RE in swing-camera.md 5d. camera_target_oracle runs the
+  exe's functions on random states: 1,000,000 updates and 250,000 setter calls, 0 mismatches over cm and the
+  component (NaN sign included; the arithmetic uses sf in the original's operand order). Not yet in HostCamera.

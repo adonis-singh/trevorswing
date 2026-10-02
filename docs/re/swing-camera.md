@@ -986,6 +986,42 @@ from the set7 tuning the 05:13 set's zip sessions give 174 checks, 0 mismatches.
 exercised (pclamp_w is 0 at every recorded entry). On the host: `HostCamera::settleSlot` / `clearSlot`, and
 `ZipCamera` (camera_world.h) for the zip host's calls.
 
+## 5d. Hero camera target (port/camera/hero_target.cpp, `camera_target.h`, camera-port, 2026-10-02)
+
+HeroCameraManager::Update 0x10665a0 calls 0x1064220 after 0x10651d0 / 0x1066f40 and before the FollowController.
+It writes the CameraTargetManual of handle cm+0x1bc (ClassInfo 0xae71c80, reached through cm vf 0x120 = comp +
+0x78): the matrix the blender and the mover follow, its velocity relative to the surface, the surface velocity and
+turn. Field layout in `HeroCameraTarget` (cm+0x80..+0x18c), `HeroCameraTargetYaw` (cm+0x2f0) and
+`CameraTargetManual`.
+
+- 0x1064e60 (begin): on a mode change (src.mode != prev.mode) or a restart (flags2 bit 1), point B becomes the
+  last output (mode_b 5, B = prev.out); b_kind from b_kind_req on a restart, else 1 when either mode is 2-4,
+  else 2; the blend time is duration_req (or the running time); B's clamp flags come from prev's A flags. Then
+  release 3 / 4 drops to mode 0 once the mover's contact time (+0x6dc) is >= 0.
+- 0x1063c60 (source): with dt > 1e-4, modes 3 / 4 and flags bit 0, A and B ride the hero's surface
+  (0x3533c10(0x35139d0(mover), p)). A and B by 0x105d2e0 (modes in the header); flags2 bit 2 holds B - A from
+  the blend start (b_kind 2: only its part along the target's up, row 1 before this update). The timer runs
+  down; out = B + (A - B) * (1 - cos(pi k)) / 2 with k = 1 - time / duration.
+- 0x105d2e0 tail: when the mover's +0x460 is set and [[cm+0x78]+0xa8] exists with vf 0x60(0x800) false, y is
+  at least pointB.y (+0x398) + 0.25 - cm+0x3e4.
+- 0x1064220: w (+0x174) steps toward 1 with ProfileStep after `delay`; from (+0x168) rides the camera's surface
+  [[cm+0x78]+0x100]; the offset +0x130 eases toward +0x13c (rate -5), both turned by the surface rotation with
+  off_platform; position = from + (out - from) w + off (off in the actor frame with off_local), rows 0-2 the
+  actor's. Surface velocity 0x35136a0 (or cm+0x12e4) plus dt * push (+0x15c, its part along the contact normal
+  +0x16c removed when the mover has contact), push cleared. The joint handle cm+0x12b0 transforms the matrix
+  (0x35c35a0). Velocity ((pos - cm+0x1f0) - surface_vel) / dt for dt >= 0.001, or +0x14c. Turn: identity
+  (cm+0x1306), cm+0x12f0 (cm+0x1300), else the surface rotation 0x35137d0 followed, unless cm+0x1304, by a yaw
+  spring: the surface turn's yaw (mover+0x72c) accumulates in cm+0x2f0 and springs back to 0 (SpringStep -1.8,
+  -8, pi/2) once above 5 degrees; the turn gets the unsprung part. Last: prev = src.
+- 0x1061090(cm, slot, &p, flags), the setter SprintMount, ScaledLedge, zip, crest, fall, wall run and wall
+  crawl call: slot 0 and finite p only. A = p; flags bit 0 clears the surface ride, bits 3 / 4 set A's clamps;
+  without bit 1 the source updates with dt 0; bit 2 puts the target on p with zero velocity; bit 5 snaps the
+  blender (0x3334000(b, 0)).
+
+Test: camera_target_oracle runs 0x1064220 and 0x1061090 from the exe against the port on random states
+(1,000,000 updates and 250,000 setter calls, every mode, blend, offset, push, joint and yaw spring path): 0
+mismatches over the whole HeroCameraManager and component.
+
 ## 6. Unresolved
 
 - Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,

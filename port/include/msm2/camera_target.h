@@ -106,4 +106,130 @@ void CameraTargetBlender_Catchup(CameraTargetBlender& b, float hold, float time)
 // 0x3334000: the next update puts the position on the target; with vel, the axis velocities from that jump.
 void CameraTargetBlender_Snap(CameraTargetBlender& b, bool vel);
 
+// ---- The hero camera's target: HeroCameraManager 0x1064220 (Update 0x10665a0) writes the CameraTargetManual
+// (ClassInfo 0xae71c80, handle cm+0x1bc) that the blender and the mover read. docs/re/swing-camera.md 5d.
+
+// The target point source, cm+0x80: point A by mode, blended from point B over `duration` (0x1063c60). Points by
+// mode (0x105d2e0), with M the hero actor matrix: 0 the mover's smoothTarget moved onto M's up axis through M's
+// position; 1 M's position; 2 the animation value cm+0x384 in M; 3 the point; 4 the point moved along M's up to
+// the smoothTarget; 5 the point.
+struct CameraTargetSource {
+  int32_t mode;          // +0x00 mode of point A
+  int32_t release;       // +0x04 3 / 4: mode 0 once the mover's contact time is >= 0 (0x1064e60)
+  Vec3 out;              // +0x08 the target point
+  Vec3 a;                // +0x14 point A (modes 3-5; 0x1061090 writes it)
+  int32_t mode_b;        // +0x20 mode of point B; 5 (B = the last output) after a mode change
+  int32_t b_kind;        // +0x24 1, or 2: the held B - A along the target's up only
+  int32_t b_kind_req;    // +0x28 b_kind of the next mode change when restart is set (0 none)
+  Vec3 b;                // +0x2c point B
+  Vec3 b_off;            // +0x38 B - A, held while the blend runs with flags2 bit 2
+  float time;            // +0x44 blend time left
+  float duration;        // +0x48 blend duration
+  float duration_req;    // +0x4c duration of the next blend, -1 none
+  // +0x50: bit 0 A and B ride the mover's surface (modes 3 / 4); bits 1 / 2 A's heightC / heightGround clamps
+  // (modes 3 / 4), 3 / 4 B's; 5 / 6 A / B without the heightC clamp (mode 1); 7 A without the heightGround clamp.
+  uint8_t flags;
+  uint8_t flags2;        // +0x51 bit 0 B without the heightGround clamp (mode 1); 1 restart; 2 hold B - A
+  uint8_t pad52[2];
+};
+static_assert(sizeof(CameraTargetSource) == 0x54 && offsetof(CameraTargetSource, b_off) == 0x38);
+
+// HeroCameraManager +0x80..+0x18c.
+struct HeroCameraTarget {
+  CameraTargetSource src;   // +0x80
+  CameraTargetSource prev;  // +0xd4 src at the end of the last update
+  uint8_t pad128[8];
+  Vec3 off;                 // +0x130 offset of the target point, eased toward off_to (rate -5)
+  Vec3 off_to;              // +0x13c
+  uint8_t off_platform;     // +0x148 off / off_to turn with the surface (without off_local)
+  uint8_t off_local;        // +0x149 off is in the actor's frame
+  uint8_t pad14a[2];
+  Vec3 vel_ovr;             // +0x14c target velocity with vel_ovr_on
+  uint8_t vel_ovr_on;       // +0x158
+  uint8_t pad159[3];
+  Vec3 push;                // +0x15c added to the surface velocity times dt for one update
+  Vec3 from;                // +0x168 the point the target leaves (rides the camera's surface)
+  float w;                  // +0x174 from -> src.out
+  float delay;              // +0x178 time before w moves
+  float w_vmax, w_acc, w_dec;  // +0x17c..+0x184 ProfileStep of w toward 1
+  float w_vel;              // +0x188
+};
+static_assert(sizeof(HeroCameraTarget) == 0x10c && offsetof(HeroCameraTarget, off) == 0xb0 &&
+              offsetof(HeroCameraTarget, from) == 0xe8);
+
+// HeroCameraManager +0x2f0: the yaw the surface turned the target by, sprung back to 0.
+struct HeroCameraTargetYaw {
+  float yaw;     // +0x2f0
+  float vel;     // +0x2f4
+  uint8_t on;    // +0x2f8
+};
+
+// The fields of the CameraTargetManual that 0x1064220 writes.
+struct CameraTargetManual {
+  uint8_t hdr[0x48];
+  uint32_t f48[2];           // +0x48 [[cm+0x68]+0x50]
+  uint8_t pad50[0x28];
+  Mat4 mat;                  // +0x78 vf 0x58; row 3 (+0xa8) is vf 0x50
+  Vec3 surface_vel;          // +0xb8 vf 0x98: the velocity of the surface the hero is on
+  Quat turn;                 // +0xc4 vf 0xa0
+  Vec3 vel;                  // +0xd4 vf 0x68: velocity relative to the surface
+  uint8_t pade0[0xc];
+  Vec3 up;                   // +0xec vf 0x60: the actor's up
+  uint32_t surface;          // +0xf8 the surface's id (0x3513610), vf 0xa8 resolves it
+};
+static_assert(sizeof(CameraTargetManual) == 0xfc && offsetof(CameraTargetManual, mat) == 0x78 &&
+              offsetof(CameraTargetManual, vel) == 0xd4 && offsetof(CameraTargetManual, up) == 0xec);
+
+// Engine reads of the target update.
+struct CameraTargetInputs {
+  Mat4 actor;                // [[cm+0x10]], identity when null
+  // The hero's mover [[cm+0x78]+0xf8] (MoverStandard).
+  Vec3 smooth_target;        // +0x6a0
+  float height_ground;       // +0x440
+  float height_c;            // +0x448
+  bool valid_b;              // +0x460
+  float point_b_y;           // +0x398
+  float contact_time;        // +0x6dc
+  bool contact;              // +0x1a8
+  Vec3 contact16c;           // +0x16c
+  Quat surface_turn;         // +0x72c (0x3513a20)
+  Quat surface_rot;          // 0x35137d0: the surface's rotation, identity without one
+  Vec3 surface_vel;          // 0x35136a0
+  uint32_t surface;          // 0x3513610
+  bool lift;                 // [[cm+0x78]+0xa8] exists and its vf 0x60(0x800) is false
+  // HeroCameraManager.
+  Vec3 anim;                 // +0x384 animation value 0x6fa4c3e9 (mode 2)
+  float cam_height;          // +0x3e4 FollowController blend.v[1]
+  Vec3 last_pos;             // +0x1f0 the target position batch 0x105a760 copied after the last update
+  Vec3 surface_vel_ovr;      // +0x12e4 with surface_vel_ovr_on (+0x1301)
+  Quat turn_ovr;             // +0x12f0 with turn_ovr_on (+0x1300)
+  bool turn_ovr_on, surface_vel_ovr_on, no_yaw, no_turn;  // +0x1300, +0x1301, +0x1304, +0x1306 (identity turn)
+  uint32_t f48[2];           // [[cm+0x68]+0x50]
+};
+
+struct CameraTargetWorld {
+  virtual Vec3 riderPoint(const Vec3& p) = 0;          // 0x3533c10(0x35139d0(mover), p)
+  virtual Vec3 cameraSurfacePoint(const Vec3& p) = 0;  // 0x3533c10([[cm+0x78]+0x100], p), p without it
+  virtual bool joint(Mat4& m) = 0;                     // handle cm+0x12b0 resolves: m = 0x35c35a0(it, m)
+  virtual void blenderSnap() = 0;                      // 0x3334000(blender of cm+0x1a8's actor, 0)
+};
+
+// 0x105d2e0: the point of `mode` (p for modes 3-5). clamp_c / clamp_ground: the heightC / heightGround clamps of
+// modes 3 / 4; skip_c / skip_ground: their absence in mode 1.
+Vec3 CameraTarget_Point(int mode, const Vec3& p, bool clamp_c, bool clamp_ground, bool skip_c, bool skip_ground,
+                        const CameraTargetInputs& in);
+// 0x1063c60: A and B, the blend and src.out. `up` is the target matrix row 1 before this update (vf 0x120).
+void CameraTargetSource_Update(CameraTargetSource& s, const Vec3& up, float dt, const CameraTargetInputs& in,
+                               CameraTargetWorld& w);
+// 0x1064e60: a mode change (or restart) starts a blend from the last output; release to mode 0.
+void CameraTargetSource_Begin(HeroCameraTarget& t, const CameraTargetInputs& in);
+// 0x1064220.
+void HeroCameraTarget_Update(HeroCameraTarget& t, HeroCameraTargetYaw& y, CameraTargetManual& c, float dt,
+                             const CameraTargetInputs& in, CameraTargetWorld& w);
+// 0x1061090(cm, slot, &p, flags): only slot 0 and a finite p. A = p; flags bit 0 clears the surface ride, bits 3 / 4
+// set A's clamps; without bit 1 the source updates with dt 0; bit 2 puts the target on p with zero velocity; bit 5
+// snaps the blender.
+void HeroCameraTarget_At(HeroCameraTarget& t, CameraTargetManual& c, int slot, const Vec3& p, uint32_t flags,
+                         const CameraTargetInputs& in, CameraTargetWorld& w);
+
 }  // namespace msm2::camera

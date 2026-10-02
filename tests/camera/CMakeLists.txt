@@ -17,3 +17,7 @@ difftest(camera_collquery camera_collquery.cpp)
 difftest(camera_modesel camera_modesel.cpp)
 difftest(camera_effects camera_effects.cpp)
 difftest(camera_override camera_override.cpp)
+# HeroCameraManager target update 0x1064220 and setter 0x1061090 (port/camera/hero_target.cpp) against the originals.
+add_executable(camera_target_oracle camera_target_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(camera_target_oracle PRIVATE msm2port)
+add_test(NAME camera_target_oracle COMMAND camera_target_oracle)
