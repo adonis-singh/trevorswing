@@ -317,3 +317,6 @@
 - Not READY: the 23:13 stand-in audit covers air.h only; asked lead/swing-host about ported.cpp's stand-ins on the
   path. A session at 05:28 failed at boot (gta.sh shot); the retry ran.
 - The watcher runs one cycle and exits: re-arm it after each CYCLE_DONE (check with pgrep -af '^bash data/scratch/...').
+- Energy v^2/2 + g*h (J/kg, over the pad dt), 053840 rt140: at the attach Peter drops 24 -> 17.9 m/s, Trevor keeps
+  21.6; rows 141-177 Trevor +288 vs Peter +97; 177-285 both +115/+120 (the pump matches); swing_jump 289 Trevor +655
+  (26 -> 42 m/s), Peter's release about 0. Posted to swing-host/swing-port.
