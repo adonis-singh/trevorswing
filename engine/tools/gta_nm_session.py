@@ -2,8 +2,8 @@
 """Held Euphoria calls for tse_nm_replay (docs/re-gta/euphoria.md): under the gta5 lock, boots GTA with the
 TrevorSwingRE hook, loads the frame and euphoria specs, drops Trevor (invincible) 25.5 m over Legion Square (the drop
 that starts an NM agent, nm_fall_25.5m) with the activation 0x2114060 held, then, counting frames from the first
-active character, holds the pre-step 0x2116e00, the step 0x2116fd0 (and the four step calls after it) and the message
-post 0x2112c50 at the frames in STEPS, and captures each (engine/tools/gta_held_step.py) into data/recordings/gta/<name>. Then it stops the game.
+active character, holds the message post 0x2112c50 (twice), the pre-step 0x2116e00 and the step 0x2116fd0 (and the four step
+calls after it) at the frames in STEPS, and captures each (engine/tools/gta_held_step.py) into data/recordings/gta/<name>. Then it stops the game.
 
   python3 engine/tools/gta_nm_session.py <tse_nm_replay binary>
 
@@ -27,15 +27,14 @@ import session  # noqa: E402
 
 OWNER = "euphoria"
 # held calls: recording, hook, frames after the first active character (smartFall's start; catchFall, rollDownStairs
-# and bodyRollUp start within 25 frames). The step follows the pre-step in the same frame; GTA posts applyImpulse and
-# setCharacterHealth every frame for about 12 frames after the activation (nm_drop), then nothing; on the 07:10
-# capture the agent was gone three step calls after frame 10.
+# and bodyRollUp start within 25 frames). In nm_drop the agent is active for 13 frames; each frame GTA posts
+# applyImpulse and setCharacterHealth first, then runs the pre-step and one or two step calls. nm_post_2 is the
+# frame's second post; nm_step_1.. are the step calls right after nm_step's, for the chained replay (each seeded
+# with the one before).
 ACTIVATE = "nm_activate"
-# nm_step_1.. are the step calls right after nm_step's, for the chained replay (each seeded with the one before);
-# nm_post_2 is the post after nm_post's (the frame's other message)
-STEPS = (("nm_prestep", "nm_prestep", 2), ("nm_step", "nm_step", 2), ("nm_step_1", "nm_step", 2),
-         ("nm_step_2", "nm_step", 2), ("nm_step_3", "nm_step", 2), ("nm_step_4", "nm_step", 2),
-         ("nm_post", "nm_post", 3), ("nm_post_2", "nm_post", 3))
+STEPS = (("nm_post", "nm_post", 1), ("nm_post_2", "nm_post", 1), ("nm_prestep", "nm_prestep", 2),
+         ("nm_step", "nm_step", 2), ("nm_step_1", "nm_step", 2), ("nm_step_2", "nm_step", 2),
+         ("nm_step_3", "nm_step", 2), ("nm_step_4", "nm_step", 2))
 DROP = 25.5
 ACTIVE = "[img+0x4f45dd8]+0x1b8"  # engine: active character count (u32)
 
@@ -75,6 +74,7 @@ def main(replay):
                 rec.mkdir(parents=True, exist_ok=True)
                 for f in ("pre.bin", "base.txt"):
                     shutil.copyfile(last[hook] / f, rec / f)
+            print(name, "active characters", active_count(), flush=True)
             gta_held_step.capture(rec, hook, replay)
             last[hook] = rec
         print("state:", gtactl.send("state")[:160], flush=True)
