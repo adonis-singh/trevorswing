@@ -258,3 +258,13 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   0 other words); the game changed img+0x2e974d0 (another thread's static init epoch) and the placed WakeAll slot.
   rag_step unchanged (16,425 words, 0/0). nm_activate under the NaN fill: original vs game 424 -> 3, the same NM
   random generator words (timeGetTime read 0).
+
+## 10-02 08:30 five consecutive simulator steps
+- gta_ragdoll_session.py chain: rag_step and rag_step_1..4 are held calls 383-387 of sim_step, back to back
+  (capture keep=True, euphoria's d25d9b96), 521-691 pages each on demand. A new path at 0x1078329: traced all five
+  (40,481-43,730 instructions), lift_simulator.sh lifts along them plus the 07:15 step (trace_0715.txt);
+  1080ae0.inc 215,606 lines.
+- Each step: translation = original = game, 0 other words changed by the game (written 12,373 / 10,890 / 6,724 /
+  13,338 / 8,976). --chain over steps 1..4 from the translation's --chain-out of the step before: 0 diffs, 0 words
+  carried. rag_switch (30,875 words) and nm_activate/prestep/step/post still 0 diffs on the re-lift.
+- gta5 08:07 attempt lost its lock right after boot (gtalock 'not held'), game gone; retried 08:15 fine.
