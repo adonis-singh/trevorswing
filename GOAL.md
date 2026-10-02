@@ -178,3 +178,20 @@ world. The GTA host build (Phase 1) keeps Trevor until the engine has Peter; not
 - **Open, decide when reached:** driving (MSM2 has no driving; GTA's vehicle entry/exit on Peter needs GTA
   clips retargeted or a ruling) and the player's ragdoll (Euphoria needs a character set for Peter's body).
   Raise both on the board with options when the work gets there; do not approximate silently.
+
+## Hero swap and suits (added 2026-10-02 20:30)
+
+The user's request: in the standalone engine the player can switch between Peter and Miles at any time and
+pick any suit each of them has in MSM2.
+
+- **Both heroes, each his own.** Miles uses Miles' skeleton, clips, anim graph, traversal tuning and skill
+  data, voice and efforts, exactly as Peter uses his (the Peter-against-Peter / Miles-against-Miles rule of
+  the Feel section applies to every check). Switching is instant from a menu or button; if MSM2's own hero
+  switch transition is cheap to port, use it.
+- **Every suit.** The suit list is MSM2's own catalogue read from the player's install (every suit and its
+  colour/style variants, for both heroes). Each suit is its own mesh, materials and textures, drawn with the
+  ported character shaders; suit-specific parts (capes and other cloth, glow, animated or emissive materials,
+  symbiote effects) are ported, not dropped. A suit selection menu in the engine; the choice persists.
+- **Verification.** Each hero is checked against MSM2 recordings of that hero; each suit's look against MSM2
+  captures of that suit in the same pose and light. Suits with cloth or effects need an MSM2 capture in
+  motion.
