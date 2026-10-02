@@ -167,7 +167,7 @@ struct Env : RunPhaseEnv {
   }
   float GraphTime() override { return c.add(eGtime), c.gtime; }
   bool GraphNearEnd() override { return c.add(eEnd1), c.end1; }
-  bool GraphEvent() override { return c.add(eEnd2), c.end2; }
+  bool LayerLooping() override { return c.add(eEnd2), c.end2; }
   bool GraphRunning() override { return (g_graph[0xa0] & 1) && !(g_graph[0xa8] & 1); }
   bool AvoidHoldsGait() override { return g_avoid[0x174] & 2; }
   bool HasCombat() override { return c.add(eCombat), c.combat; }
