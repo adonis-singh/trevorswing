@@ -8,7 +8,7 @@
 // curve blended between the bright and dark parameter sets by clamp(TonemapParams.x * ev + TonemapParams.y),
 // desaturation, low/high luminance colour shift, gamma.
 // Not reproduced (live cbuffer from gta_postfx_peek.py): dithering (on, +-1/255 blue noise). Off in the live frame and omitted: high DOF
-// (currentDOFTechnique 1), light rays (sslrParams.z 0), film noise (NoiseParams.z 0), scanlines, screen blur fade, motion
+// (currentDOFTechnique 1), light rays (they read their own cleared output, LIGHTING_CONSTANTS section 9), film noise (NoiseParams.z 0), scanlines, screen blur fade, motion
 // blur (zero velocity for a still camera).
 #include "globals.glsl"
 

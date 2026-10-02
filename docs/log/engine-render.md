@@ -498,3 +498,18 @@ GTA's night sky at persp_street_level is grey (2300 OVERCAST 36,38,42 vs engine 
 - fn_2e99f0 binds BloomTexture = its r14 (the bright-pass HDR source) for CalcBloom0. 0x2f7763 binds
   BloomTexture = 0x2ed2f48 (bloom level 1) before the composite's constants; whether that is the composite's
   bloom input (the engine reads the bloom buffer) is open.
+
+## 10-03 00:10 light rays: traced to the end, not ported (they add nothing)
+
+- Fade (fn_2e06b0 @0x2e2949): light_ray_col * mult * (1 - min(1, max|sun NDC| / 1.3)^3), rays off at 0. Live
+  lightrayParams at 3 cameras (persp_from_east, sslr_probe_a/b, 19:30): fades 0.86388 / 0.98849 / 0.99988, the
+  formula gives 0.86387 / 0.98849 / 0.99988.
+- Texture bind log (gta_postfx_peek.py --textures, recording postfx_10022335_persp_from_east_1930_EXTRASUNNY): bloom
+  level 1 bound to BloomTexture at 0x2f778b, then pfx_set ret 0x2f8024 and the inline bind at 0x2f802b (SSLR
+  Intensity) before the cutout (pass 69). Nothing else writes SSLR Intensity: a cleared start stays 0.
+- SSLR targets are 8-bit (fn_2c9530 @0x2ca607).
+- Engine trials (persp_from_east 1930, base mae 4.494): cutout from bloom L1 in RGBA16F 35.2 (a yellow disc over
+  the city); in R8 4.55; seeded feedback (12 iterations from 1) 4.63. Both light the buildings 5-11 red levels
+  at 200-400 px where GTA matches the engine within 1. Code reverted; the chain is in LIGHTING_CONSTANTS section 9.
+- Sheet data/scratch/engine-render/sslr/sheet.jpg: GTA's three shots (silhouetted towers, round halo, at probe b a
+  large radial-streaked glow), engine base and the two ray variants (orange tower faces).

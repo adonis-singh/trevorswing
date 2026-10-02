@@ -352,6 +352,32 @@ high; 0x7f is taken to be a copy.
   exposure multiplier, P0 = (postfx_exposure_min, 1 / (|max - min| + 1e-6), lens_artefacts_min_exp_intensity,
   lens_artefacts_max_exp_intensity) and P2.w = lens_artefacts_intensity (fn_2ebd10 @0x2f396f; vars 201-203 via
   postfx block +0x3f0..+0x3f8, fn_2e06b0 @0x2e2821); live P1.x = 1 (lens + 0x10, not traced).
+- **Light rays** (screen-space, "SSLR"; gta_postfx_peek.py at persp_from_east 19:30 and two cameras facing the sun,
+  10-02; no other peeked frame draws them). Not ported: they add nothing (below). fn_2e06b0 @0x2e2949 (flag
+  0x2ecfb10 set): the sun direction (block +0x230) projected to NDC gives `fade = 1 - min(1, max(|x|, |y|) /
+  1.3)^3` (0 behind the camera); block +0x210..+0x218 = light_ray_col * light_ray_mult * fade (equal to the live
+  lightrayParams to 5 digits at fades 0.864, 0.988, 0.9999), +0x21c..+0x228 = light_ray_dist, add_reducer,
+  blit_size, length; the rays run when the faded colour sum is above 0. fn_2ebd10 then (0x2fd500-0x2fe35b):
+  - pass 0x45 PS_SSLRMakeCutout_TAA (09512) into "SSLR Cutout" 0x2ed3078 (256 x 256): `BloomTexture.x *
+    PostFxTexture2.w`, PostFxTexture2 the TAA sky mask (PS_Temporal 09643 and PS_TemporalSkyMask 09644 write
+    depth == 0, temporally filtered, to alpha); 0x46 / the tiled 0x47 (fn_2ff410, 0x2888734) are the other cutouts.
+    BloomTexture there is "SSLR Intensity": the texture bind log (gta_postfx_peek.py --textures) has bloom level 1
+    bound at 0x2f778b, then the frame passes 0x2f8024 (a pfx_set return) and 0x2f802b binds SSLR Intensity inline
+    before the cutout. Only this chain writes SSLR Intensity, so from a cleared start the rays stay 0. The oracle
+    agrees: rays seeded at 1 (or cut out of bloom level 1) light the buildings' faces by 5-11 red levels at 200-400 px
+    from the sun, where GTA's frame differs from the engine's by under 1;
+  - pass 0x48 PS_SSLRExtrudeRays (09515, VS 02828) into "SSLR Intensity2" 0x2ed3068 (W/4 x H/4, cleared, blend off),
+    a 4-vertex strip at sslrCenter = camera + 10 sun direction +- blit_size along the camera's right and up (camera
+    +0xc0, +0xd0, +0xf0 at 0x2f7bc4): 15 cutout taps from the pixel towards the sun at steps (sun - uv) / 15 *
+    length / 10, offset by the 3 x 3 dither `(fract(x/3) * 3 + 1 + fract(y/3) * 9) / 9`, weighted 1.5 - 0.06 (i + 1);
+    `pow(max(max(c / 10, (1.5 c + sum) / 16.8) * 0.5 * (1 - |quad position|), 0), 1/4)`;
+  - 0x60 / 0x61 GaussBlur9x9 into "SSLR Intensity" 0x2ed3070 and back into Intensity2. The three targets are format
+    2 at 8 bits (fn_2c9530 @0x2ca607; the bloom chain's are 0x1f at 32), so each pass clamps to 0..1.
+  sslrParams = (add_reducer, length, 1, block +0x404 10000) (@0x2f797d; z stays 0 when the rays do not run). The
+  composite (09492) adds `SSLRTex.x^8 * lightrayParams.xyz` (Intensity2 at the lens-distorted uv, lightrayParams x 4
+  at @0x2fe367) to the HDR before the lens and bloom terms. fxdb resource records name the textures ([02 01 reg]
+  + joaat): 09512 PostFxTexture2 t14, BloomTexture t25; 09515 SSLRTex t31. Handles: BloomTexture 0x2ed2d9c,
+  PostFxTexture2 0x2ed2d60, SSLRTex 0x2ed2cd4.
 - The airy bloom struct at 0x2ecff50 (fn_307380: enable, downsampledInput, `bloom.airy.weight%d` x 8, colours) is
   disabled (enable 0 in visualsettings and the dump). Its colour keys are looked up as `bloom.airy.color%d.*` while
   visualsettings.dat spells them `colour`, so they never load.
