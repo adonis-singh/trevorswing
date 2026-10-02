@@ -257,6 +257,10 @@ void BaseFrame(S& s, C& c) {
 // at least 0.1, and both it and the camera forward point into the wall (dot <= -0.5 against the normal, l398
 // and l3a4 in world space).
 bool HeadOn(const WallRunMove& d);
+// 0x1420fe0 (vf10), on every activation before OnEnter: resets the driver's per-entry fields (exit flags 0, f22a 1,
+// timers, anim stage 0 on the entity clock of handle, the actor's 0x29ba730) and moves the mover's +0x154 bit 18
+// (mover_flags) into mover_f18. The base's message ids and hero cache pointers (0x119f2a0) are not ported.
+void Activate(WallRunMove& d, uint32_t handle, uint32_t& mover_flags, WallRunWorld& w);
 // 0x14211e0 (vf11, this, q) after the base 0x1414180: copies the request, the wall frame, the entry speed
 // (mover velocity along vel_dir, or the request's), the impact sound, normal, Input, the speed setup, the
 // point and displacement toward the actor, camera and wall info.

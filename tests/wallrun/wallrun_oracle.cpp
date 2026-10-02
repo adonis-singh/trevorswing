@@ -1118,6 +1118,21 @@ MSABI void s_bt_send(uint8_t* t, void*) {
 
 }  // namespace
 
+// Activation 0x1420fe0: the hero cache GetHeroPointerCache returns, its mover and the actor handle.
+struct {
+  uint32_t handle = 0;
+  alignas(16) uint8_t cache[0x300] = {}, mover[0x160] = {};
+} act;
+MSABI uint64_t s_act_msg(const char* name) { return 0xabc00000ull + uint8_t(name[std::strlen(name) - 1]); }
+MSABI void* s_act_cache(void* actor) {
+  if (actor != g_w.actor) std::abort();
+  return act.cache;
+}
+MSABI uint32_t* s_act_handle(void*, uint32_t* out) {
+  *out = act.handle;
+  return out;
+}
+
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
@@ -2538,5 +2553,47 @@ int main(int argc, char** argv) {
     k.eq_bytes(w.refresh_log[0], w.refresh_log[1], "0x1423230 message", i);
   }
   std::fprintf(stderr, "0x1423230: %d of %d active, %d refresh messages\n", n_active, n, n_refresh);
+
+  // 0x1420fe0 activation; the message ids (0x3505f00), hero cache (0xf230a0) and actor handle (0x29ba730) stubbed,
+  // 0x3676910 on the entity clock stubs above. The port leaves the ids and cache pointers (+0xf0..+0x100,
+  // +0x110..+0x138) alone.
+  {
+    const std::pair<uint32_t, const void*> patches[] = {
+        {0x3505f00, (const void*)&s_act_msg}, {0xf230a0, (const void*)&s_act_cache},
+        {0x29ba730, (const void*)&s_act_handle},
+    };
+    for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
+  }
+  auto o_activate = o.fn<MSABI void (*)(void*)>(0x1420fe0);
+  int n_f18 = 0;
+  for (int i = 0; i < n; ++i) {
+    OracleWorld& w = g_w;
+    w.entity_live = r.chance(50);
+    w.entity_clock = r.uni(0, 1000);
+    o.exe.ref<double>(0xc10e6e0) = r.uni(0, 1000);
+    act.handle = uint32_t(r.next());
+    const uint32_t flags = uint32_t(r.next());
+    std::memcpy(act.mover + 0x154, &flags, 4);
+    const uint64_t mp = (uint64_t)act.mover;
+    std::memcpy(act.cache + 0xf8, &mp, 8);
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    a.actor = (uint64_t)w.actor;
+    a.anim.value = uint8_t(r.next() % 6);
+    a.anim.flags = uint8_t(r.next());
+    b = a;
+    o_activate(&a);
+    uint32_t got_flags = flags;
+    Activate(b, act.handle, got_flags, w);
+    auto* pa = reinterpret_cast<const uint8_t*>(&a);
+    auto* pb = reinterpret_cast<uint8_t*>(&b);
+    std::memcpy(pb + 0xf0, pa + 0xf0, 0x10);
+    std::memcpy(pb + 0x110, pa + 0x110, 0x28);
+    n_f18 += a.mover_f18;
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1420fe0", i);
+    k.eq_bytes(span_of(&got_flags, 4), span_of(act.mover + 0x154, 4), "0x1420fe0 mover +0x154", i);
+  }
+  std::fprintf(stderr, "0x1420fe0: %d of %d with mover bit 18\n", n_f18, n);
   return k.report();
 }

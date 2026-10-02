@@ -119,6 +119,16 @@ Components 0xb220220, 0xb21fd70 (vf+0x80), 0xc20f1e0, the lane markup and 0x3967
 15/80/100 degrees and 10/65/150/165 degrees. 0x1429b30: component 0xb1f4dc0 values 0xf65690 (+0x36c) and
 0xf65680 (+0x370), volume angle 0x145e3e0, RotateAxisAngle.
 
+## Activation vf10 0x1420fe0(this) (ported, port/wallrun/enter.cpp Activate, exe oracle)
+
+The state machine calls vf10 each time the state becomes active, before OnEnter; the driver object persists across
+entries, so this is where its per-entry fields are reset. Base HeroStateLocal_InitDriver 0x119f2a0 (State_Activate
+0x3673aa0: +0xe8 |= 2; +0x100 = 0; message ids +0xf0/+0xf8; hero cache +0x128 and its +0x110..+0x130; +0x138 = 0),
+then the move's message ids, about 50 stores: +0x228 dword = 0x10000 (exit 0, dist_check 0, f22a 1), +0x270 = 0.7,
++0x290 = 100, +0x31c and +0x1fc = 1e30, +0x1ec = -1, +0x214 = 1, the clip ranges (-1, 0.25, -1), the rest 0. The
+anim state value +0x1d8 gets time source 8 with the actor's entity handle (0x29ba730) and is set to 0
+(0x3676910). Last, mover +0x154 bit 18 is moved into +0x459 (OnExit sets it back).
+
 ## OnEnter 0x14211e0(this, request) (ported, port/wallrun/enter.cpp)
 
 The request is WallRunEnterRequest (0x78 bytes, layout in port/wallrun/gen_layout.py): wall ref +0x24, point
@@ -184,7 +194,7 @@ exit_blend (+0x270) = 0 before returning true.
 
 Base 0x1414280: HeroStateBaseLocal::OnExit 0x119f330, HeroAbilityLock [cache+0x60] vf+0x58(1, 3), [cache+0x2d8]
 0xf20c50 (+0x24c decremented down to 0). Then [cache+0xd8]+0x870 = 0; mover +0x154 |= 0x40000 when +0x459 (the
-constructor 0x1420fe0 saved that bit there), &= ~1; 0x14156a0 = [cache+0xf0] vf+0x70(4.0); the ability unlock
+activation vf10 0x1420fe0 saved that bit there), &= ~1; 0x14156a0 = [cache+0xf0] vf+0x70(4.0); the ability unlock
 again; HeroCameraManager +0xd0 &= 0x5f, +0x13c..+0x148 = 0, 0x1060790(c, zero), +0xe64 = 0 when f300;
 tracker HTT_SetJumpBlend(exit_blend, exit_blend) when exit_blend > 1e-4, and with jump_exit the release blend
 (1, 1), +0x3d0 = 1, +0x3d8 = 1; the exit sound 0x9d2744ef when exit_contact and next != null. The driver is not

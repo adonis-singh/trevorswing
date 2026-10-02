@@ -1,5 +1,7 @@
-// Wall run OnEnter 0x14211e0 with the base OnEnter 0x1414180, the wall frame 0x14142d0 and the head-on check
-// 0x14245e0.
+// Wall run activation vf10 0x1420fe0, OnEnter 0x14211e0 with the base OnEnter 0x1414180, the wall frame 0x14142d0
+// and the head-on check 0x14245e0.
+#include <cstring>
+
 #include "msm2/wallrun.h"
 #include "msm2/wallrun_base.h"
 
@@ -11,7 +13,68 @@ float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
 
 bool Finite(float v) { return (__builtin_bit_cast(uint32_t, v) & 0x7f800000u) != 0x7f800000u; }
 
+template <class T>
+void Put(WallRunMove& d, uint32_t at, T v) {
+  std::memcpy(reinterpret_cast<uint8_t*>(&d) + at, &v, sizeof v);
+}
+
 }  // namespace
+
+void Activate(WallRunMove& d, uint32_t handle, uint32_t& mover_flags, WallRunWorld& w) {
+  // The stores of 0x1420fe0 and its base 0x119f2a0 in their order and widths; several span two fields.
+  d.state_flags |= 2;
+  d.driver_f100 = 0;
+  Put<uint8_t>(d, 0x138, 0);
+  Put<uint32_t>(d, 0x41c, 0);
+  Put<uint8_t>(d, 0x42c, 0);
+  Put<uint64_t>(d, 0x424, 0);
+  Put<uint64_t>(d, 0x40c, 0);
+  Put<uint16_t>(d, 0x22c, 0);
+  Put<uint8_t>(d, 0x2f2, 0);
+  Put<uint64_t>(d, 0x230, 0);
+  Put<uint8_t>(d, 0x294, 0);
+  Put<uint64_t>(d, 0x220, 0);
+  Put<uint64_t>(d, 0x238, 0);
+  Put<uint32_t>(d, 0x1f0, 0);
+  Put<uint32_t>(d, 0x210, 0);
+  Put<uint32_t>(d, 0x2f4, 0);
+  Put<uint16_t>(d, 0x2f8, 0);
+  Put<uint16_t>(d, 0x1f5, 0);
+  Put<uint64_t>(d, 0x1e4, 0);
+  Put<uint8_t>(d, 0x1f4, 0);
+  Put<uint64_t>(d, 0x288, 0);
+  Put<uint64_t>(d, 0x3b0, 0);
+  Put<uint64_t>(d, 0x3b8, 0);
+  Put<uint64_t>(d, 0x3c0, 0);
+  Put<uint64_t>(d, 0x304, 0);
+  Put<uint64_t>(d, 0x30c, 0);
+  Put<uint64_t>(d, 0x314, 0);
+  Put<uint64_t>(d, 0x278, 0);
+  Put<uint64_t>(d, 0x280, 0);
+  Put<uint32_t>(d, 0x228, 0x10000);
+  Put<uint8_t>(d, 0x420, 0);
+  Put<uint64_t>(d, 0x270, 0x3f333333);
+  Put<uint32_t>(d, 0x31c, 0x7149f2ca);
+  Put<uint32_t>(d, 0x290, 0x42c80000);
+  Put<uint32_t>(d, 0x1ec, 0xffffffff);
+  Put<uint8_t>(d, 0x214, 1);
+  Put<uint32_t>(d, 0x1fc, 0x7149f2ca);
+  Put<uint32_t>(d, 0x200, 0xbf800000);
+  Put<uint32_t>(d, 0x208, 0x3e800000);
+  Put<uint32_t>(d, 0x20c, 0xbf800000);
+  d.anim.flags = uint8_t((d.anim.flags & 0xf9) | 8);
+  d.anim.handle = handle;
+  SetStateValue(d.anim, 0, w);
+  Put<uint64_t>(d, 0x43c, 0);
+  Put<uint8_t>(d, 0x444, 0);
+  Put<uint64_t>(d, 0x430, 0);
+  Put<uint32_t>(d, 0x438, 0);
+  Put<uint64_t>(d, 0x448, 0);
+  Put<uint64_t>(d, 0x450, 0);
+  Put<uint8_t>(d, 0x458, 0);
+  d.mover_f18 = (mover_flags >> 18) & 1;
+  mover_flags &= ~0x40000u;
+}
 
 void WallFrameOf(const Mat4* x, const Vec3& s, Mat4* to_world, Mat4* to_local) {
   Mat4 m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
