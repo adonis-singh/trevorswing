@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
-the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval, pedphys and pedtask specs, records the locomotion
+the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval, pedphys, pedtask and mvparams specs, records the locomotion
 pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, dumps the game's memory
 (data/recordings/gta/ew_memory.bin), captures the held calls of HELD while Trevor runs the HELD_PAD pad
 (engine/tools/gta_held_step.py, for tse_ped_held_replay, into data/recordings/gta/ewh_<hook>[_<i>]), stops the game
@@ -42,7 +42,7 @@ import gta_rays  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "engine-world"
-SPECS = ["frame", "loco", "phys", "mover", "clipeval", "pedphys", "pedtask", "bounds"]
+SPECS = ["frame", "loco", "phys", "mover", "clipeval", "pedphys", "pedtask", "mvparams", "bounds"]
 PADS = REPO / "gta-re/pads/testset"
 
 
@@ -71,7 +71,7 @@ PER_CALL = ["pp_process", "pp_impacts", "nf_pair", "pp_mover", "tl_fsm", "tl_pre
 def fetch_snapshot(names, settled=16):
     """Pages the ped physics step needs beyond the recordings: run each recording's whole step (tse_ped_dump_trace
     --loop, the run ped_image.py captures from) and the PER_CALL hooks on the exe one call at a time, read
-    every page they report missing from the session's memory dump (a round's tracer runs 8 at a time; a run that
+    every page they report missing from the session's memory dump (a round's tracer runs 4 at a time; a run that
     fails is reported and left out of later rounds), repeat until a round asks for fewer than settled new pages (from round 4 on, each round adds a few pages of zero-page walks,
     03:02 board). Missing pages are zero-filled while they are missing, so a round can ask for pages a later round no
     longer needs (the free-list walk at 0x105c341 runs through zero pages). Heap addresses are this game process's,
@@ -95,7 +95,7 @@ def fetch_snapshot(names, settled=16):
 
     for r in range(40):
         want = set()
-        with ThreadPoolExecutor(8) as pool:
+        with ThreadPoolExecutor(4) as pool:
             for n, mode, p, miss in pool.map(run, list(jobs)):
                 if p.returncode != 0:
                     print(f"round {r} {n} {mode}: tracer failed ({p.returncode}), dropped: {p.stderr.strip()}",
