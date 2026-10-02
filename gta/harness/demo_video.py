@@ -10,6 +10,8 @@ Segments, each one continuous take:
               perch, A: charge jump off it, landing
   truck       a flatbed driving in GTA traffic; Trevor in traversal mode drops from 6 m onto the point its bed reaches
               when he lands, and rides it on GTA physics after the grounded handback
+Each segment runs twice and only the second run is marked: the first streams its route in (demo32-20261002-155415:
+air_zip 86 of 500 frames over 30 ms at 20-50 m/s, the street none; a 37 ms frame doubles a clip's per-frame root turn).
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV run for the whole
 session. demo.mp4 joins the segments with a title and the host state sequence each, GTA's audio, and a footer naming
 the commit the plugin DLL was built from and the traversal in use (plugin status 'traversal', e.g. msm2air+standin while the stand-in drives the swing). demo.json holds the
@@ -247,6 +249,9 @@ def main(segments: list[str]) -> None:
         send("log demo")
         with audio.Recorder(SDIR / "demo.wav"):
             for seg in segments:
+                n = len(marks)
+                SEGMENTS[seg]()
+                del marks[n:]
                 SEGMENTS[seg]()
         send("log off")
         clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
