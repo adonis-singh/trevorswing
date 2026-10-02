@@ -10,24 +10,26 @@
 
 namespace tse::pedphys {
 
+// Each translation runs at entry rsp `rsp` (the return address slot) on a stack the caller owns, with 0x1000 bytes
+// above it: GTA stores addresses of its stack objects into heap objects (the narrow phase's contacts, a heap word
+// ProcessPhysics writes on run_stop), so a replay compares them only when both runs use the same stack.
+
 // CPed vf +0x3b8 ProcessPhysics 0x1b67620(ped, dt, r8, r9) -> al, translated where the traces of the original
 // (tse_ped_dump_trace) executed; elsewhere liftUnreached.
-uint8_t processPhysics(uint64_t ped, float dt, uint64_t r8, uint64_t r9);
+uint8_t processPhysics(uint64_t rsp, uint64_t ped, float dt, uint64_t r8, uint64_t r9);
 // CPed vf +0x370 0x1b42d00: the write-back after the simulation (heading +0x560, SetMatrix 0xc435e0)
-void postPhysics(uint64_t ped, uint64_t rdx, uint64_t r8);
+void postPhysics(uint64_t rsp, uint64_t ped, uint64_t rdx, uint64_t r8);
 // CPed vf +0x378 0x1b50640(ped, arg), called by the post-simulation loop 0x1049b30 right after the write-back
 // (0x104aa41) with arg = a copy of the ped matrix +0x60..+0x9f: ped +0x15bc (ground height, -1e6 without ground)
 // and +0x340 (ground state the next step reads).
-void groundUpdate(uint64_t ped, uint64_t arg);
+void groundUpdate(uint64_t rsp, uint64_t ped, uint64_t arg);
 // CPed vf +0x3d8 0x1b53480(ped, contact iterator), from the simulator's pre-compute-impacts dispatch 0x103d1f0:
 // the ground (ped +0x340, +0x390..+0x3ac, +0x15b4, +0x1090) from the contact manifolds 0x1b56f90 walks; removes the
 // contacts it consumed (manifold +0xfc).
-void impacts(uint64_t ped, uint64_t iterator);
+void impacts(uint64_t rsp, uint64_t ped, uint64_t iterator);
 // rage narrow phase of one collision pair 0x106f530(pair) on the simulator's worker threads (rcx is not read): pair
 // +0x00..+0xbf the two matrices, +0x100/+0x108 the bounds, +0x110..+0x11c type/include masks, +0x120 the manifold;
 // BVH 0x10a4160, composite 0x1070030/0x1070380 and convex 0x1c50460/0x1c52250 paths add the contacts (0x105e7a0).
-// Runs at entry rsp `rsp` (the return address slot) on a stack the caller owns, with 0x1000 bytes above it: the
-// contacts keep an address on that stack.
 void narrowPair(uint64_t rsp, uint64_t pair);
 
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).

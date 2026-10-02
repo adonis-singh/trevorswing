@@ -376,6 +376,12 @@ int main(int argc, char** argv) {
             // 0x1049b30 passes the ground update a stack copy of the ped matrix (+0x60..+0x9f); the 16 bytes after it
             // are stale stack the update reads with one 16-byte load
             alignas(16) static uint8_t groundArg[0x50];
+            // the translations' stack (pedphys.h), zeroed per call as ped_dump_trace's
+            alignas(16) static uint8_t stack[0x40000];
+            auto rsp = [] {
+                std::memset(stack, 0, sizeof stack);
+                return reinterpret_cast<uint64_t>(stack) + sizeof stack - 0x1000 - 8;
+            };
             if (accessFile) {
                 g_blocks = pedp->blockRanges();
                 g_firstAccess.clear();
@@ -384,12 +390,12 @@ int main(int argc, char** argv) {
             }
             int code = sigsetjmp(g_jmp, 1);
             if (code == 0) {
-                if (h == "pp_process") tse::pedphys::processPhysics(rcx, r.xmm_f(1), r.r8, r.r9);
-                else if (h == "pp_post") tse::pedphys::postPhysics(rcx, pedp->map(r.rdx), r.r8);
-                else if (h == "pp_impacts") tse::pedphys::impacts(rcx, pedp->map(r.rdx));
+                if (h == "pp_process") tse::pedphys::processPhysics(rsp(), rcx, r.xmm_f(1), r.r8, r.r9);
+                else if (h == "pp_post") tse::pedphys::postPhysics(rsp(), rcx, pedp->map(r.rdx), r.r8);
+                else if (h == "pp_impacts") tse::pedphys::impacts(rsp(), rcx, pedp->map(r.rdx));
                 else if (h == "pp_ground") {
                     std::memcpy(groundArg, reinterpret_cast<const void*>(rcx + 0x60), 0x40);
-                    tse::pedphys::groundUpdate(rcx, reinterpret_cast<uint64_t>(groundArg));
+                    tse::pedphys::groundUpdate(rsp(), rcx, reinterpret_cast<uint64_t>(groundArg));
                 }
                 else {
                     counter = 0, index = 0, array = rcx, outFlag = 0;

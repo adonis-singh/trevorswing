@@ -17,24 +17,24 @@ namespace {
 
 }  // namespace
 
-uint8_t processPhysics(uint64_t ped, float dt, uint64_t r8, uint64_t r9) {
+uint8_t processPhysics(uint64_t rsp, uint64_t ped, float dt, uint64_t r8, uint64_t r9) {
     tebOnce();
-    return f1b67620::liftedProcessPhysics(reinterpret_cast<const void*>(ped), dt, r8, r9);
+    return f1b67620::liftedProcessPhysics(rsp, reinterpret_cast<const void*>(ped), dt, r8, r9);
 }
 
-void postPhysics(uint64_t ped, uint64_t rdx, uint64_t r8) {
+void postPhysics(uint64_t rsp, uint64_t ped, uint64_t rdx, uint64_t r8) {
     tebOnce();
-    f1b42d00::liftedPostPhysics(reinterpret_cast<const void*>(ped), rdx, r8);
+    f1b42d00::liftedPostPhysics(rsp, reinterpret_cast<const void*>(ped), rdx, r8);
 }
 
-void groundUpdate(uint64_t ped, uint64_t arg) {
+void groundUpdate(uint64_t rsp, uint64_t ped, uint64_t arg) {
     tebOnce();
-    f1b50640::liftedGround(reinterpret_cast<const void*>(ped), arg);
+    f1b50640::liftedGround(rsp, reinterpret_cast<const void*>(ped), arg);
 }
 
-void impacts(uint64_t ped, uint64_t iterator) {
+void impacts(uint64_t rsp, uint64_t ped, uint64_t iterator) {
     tebOnce();
-    f1b53480::liftedImpacts(reinterpret_cast<const void*>(ped), iterator);
+    f1b53480::liftedImpacts(rsp, reinterpret_cast<const void*>(ped), iterator);
 }
 
 void narrowPair(uint64_t rsp, uint64_t pair) {
