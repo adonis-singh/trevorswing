@@ -4,7 +4,8 @@
 // QuatFromAxisAngle 0x31235c0, QuatToMatrix4 0x311e5a0 and ucrtbase sinf) from Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to
 // Wine's ucrtbase.dll), and the port on the same random instances. Patched: Xorshift128, the name copy 0x30822a0,
 // the source entity lookup 0x28a8970 and the viewport camera 0x2985240. Compared: the instance's values (config
-// fields, +0x250..+0x2b0), the camera transform and tick's result. Needs the game files.
+// fields, +0x250..+0x2b0), the camera transform and tick's result. Then the traversal shaker 0xf812e0, 0xf80e00
+// and 0xf80e50 with the hero's objects and the camera manager faked at their call sites. Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
 #include <sys/mman.h>
@@ -19,6 +20,7 @@
 
 #include "../math/pe.h"
 #include "msm2/camera_shake.h"
+#include "msm2/traversal_shaker.h"
 
 using namespace msm2;
 using namespace msm2::camerashake;
@@ -235,6 +237,115 @@ MSABI void* o_camera(void* mgr, void*, uint32_t vp, uint32_t a, uint8_t b) {
   return g_camera;
 }
 
+// ---- HeroTraversalCameraShaker 0xf812e0: the hero's objects as the update reads them ----
+
+// The camera manager calls of one update, logged by both sides.
+struct ShakerCall {
+  int kind;  // 0 resolve, 1 spawn, 2 dive-to-swing spawn, 3 release, 4 stop flagged
+  uint32_t handle, fade;
+  bool operator==(const ShakerCall&) const = default;
+};
+struct FakeWorld final : ShakerWorld {
+  Instance pool[4];
+  uint32_t handles[4];
+  uint32_t next;
+  ShakerCall log[16];
+  int nLog;
+  void add(int kind, uint32_t h, float fade) {
+    if (nLog == 16) std::abort();
+    log[nLog++] = {kind, h, __builtin_bit_cast(uint32_t, fade)};
+  }
+  Instance* Resolve(uint32_t h) override {
+    add(0, h, 0.0f);
+    for (int k = 0; k < 4; k++)
+      if (h && handles[k] == h) return &pool[k];
+    return nullptr;
+  }
+  uint32_t Spawn(bool diveToSwing) override {
+    const uint32_t h = next;
+    next += 2;
+    add(diveToSwing ? 2 : 1, h, 0.0f);
+    for (int k = 0; k < 4; k++)
+      if (!handles[k]) {
+        handles[k] = h;
+        break;
+      }
+    return h;
+  }
+  void Release(uint32_t h, float fade) override { add(3, h, fade); }
+  void StopFlagged() override { add(4, 0, 0.0f); }
+};
+
+FakeWorld* g_world;
+const ShakerIn* g_in;
+alignas(16) uint8_t g_shCfg[0x200], g_shHtm[0x900], g_shTracker[0x800], g_shSwing[0x600], g_shGlide[0x600],
+    g_shSling[0x200], g_shRumble[0x40], g_shMsg[0x200], g_shState[0x10];
+uint64_t g_shAssetLoop, g_shAssetDive;
+uint32_t g_shActorHandle, g_shRumbleCalls, g_shRumbleValue, g_shMsgCalls;
+Vec3 g_shVel;
+
+MSABI void* o_shConfig(void*) { return g_shCfg; }
+MSABI void* o_shState(void*) { return g_shState; }
+MSABI uint8_t o_shIsA(void* obj, uint64_t cls) {
+  if (obj != g_shState) std::abort();
+  if (cls == RVA(0xb24b740)) return g_in->Swing;
+  if (cls == RVA(0xb2492b0)) return g_in->Slingshot;
+  std::abort();
+}
+MSABI uint8_t o_shHeroCamera(void*) { return g_in->HeroCamera; }
+MSABI void* o_shVel(void*, void*, uint64_t) {
+  g_shVel = g_in->Velocity;
+  return &g_shVel;
+}
+MSABI float o_shSpeed(void*, float window, uint8_t a, uint64_t b) {
+  if (window != 3.0f || a != 1 || b != 0) std::abort();
+  return g_in->Speed;
+}
+MSABI float o_shBlendProgress(void* mgr, int vp, uint32_t) {
+  if (mgr != (void*)RVA(0x9efee10) || vp != 0) std::abort();
+  return g_in->BlendProgress;
+}
+MSABI float o_shBlendRemaining(void* mgr, int vp) {
+  if (mgr != (void*)RVA(0x9efee10) || vp != 0) std::abort();
+  return g_in->BlendRemaining;
+}
+MSABI void o_shRelease(void*, uint32_t h, float fade) { g_world->add(3, h, fade); }
+MSABI void o_shStopFlagged(void* mgr) {
+  if (mgr != (void*)RVA(0x9efee10)) std::abort();
+  g_world->add(4, 0, 0.0f);
+}
+MSABI uint32_t* o_shSpawn(void*, uint32_t* out, uint64_t asset, const char*, uint8_t stopPrev, uint8_t flag) {
+  const bool dive = asset == g_shAssetDive;
+  if ((!dive && asset != g_shAssetLoop) || stopPrev != dive || flag != 0) std::abort();
+  *out = g_world->Spawn(dive);
+  return out;
+}
+MSABI void* o_shResolve(const uint32_t* h) { return g_world->Resolve(*h); }
+MSABI void* o_shComponent(void*, uint64_t cls) {
+  if (cls == RVA(0xb24b850)) return g_in->HasSwing ? g_shSwing : nullptr;
+  if (cls == RVA(0xb2600d0)) return g_in->HasGlide ? g_shGlide : nullptr;
+  if (cls == RVA(0xb2493b0)) return g_in->HasSlingshot ? g_shSling : nullptr;
+  if (cls == RVA(0xc0db720)) return g_in->HasRumble ? g_shRumble : nullptr;
+  std::abort();
+}
+MSABI void o_shSweep(void* comp, uint64_t* out, float* angle, uint8_t, uint64_t) {
+  if (comp != g_shSwing) std::abort();
+  *out = 0;
+  *angle = g_in->SwingAngle;
+}
+MSABI uint32_t* o_shActorHandle(void*, uint32_t*) { return &g_shActorHandle; }
+MSABI void* o_shMessage() {
+  g_shMsgCalls++;
+  return g_shMsg;
+}
+void* g_shHpc;
+MSABI void* o_shPointerCache(void*) { return g_shHpc; }
+MSABI void o_shRumble(void* comp, uint32_t, float value) {
+  if (comp != g_shRumble) std::abort();
+  g_shRumbleCalls++;
+  g_shRumbleValue = __builtin_bit_cast(uint32_t, value);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -417,6 +528,186 @@ int main(int argc, char** argv) {
                 (unsigned long long)N, (unsigned long long)nShaken, (unsigned long long)nDistance,
                 (unsigned long long)nFov, (unsigned long long)nFadeIn, (unsigned long long)nFadeOut,
                 (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  }
+
+  {
+    for (uint64_t site : {0xf814ef, 0xf81a37, 0xf80f86}) patch_call(site, (void*)&o_shConfig);
+    patch_call(0xf817f2, (void*)&o_shState);
+    for (uint64_t site : {0xf81804, 0xf81816}) patch_call(site, (void*)&o_shIsA);
+    patch_call(0xf8183d, (void*)&o_shHeroCamera);
+    patch_call(0xf818ea, (void*)&o_shBlendProgress);
+    patch_call(0xf81904, (void*)&o_shBlendRemaining);
+    for (uint64_t site : {0xf8194c, 0xf81a7b, 0xf81aa9, 0xf81ae1, 0xf81b18}) patch_call(site, (void*)&o_shRelease);
+    patch_call(0xf81960, (void*)&o_shStopFlagged);
+    for (uint64_t site : {0xf80f65, 0xf80fc3}) patch_call(site, (void*)&o_shResolve);
+    for (uint64_t site : {0xf8144f, 0xf816ff, 0xf81c4d, 0xf82037}) patch_call(site, (void*)&o_shComponent);
+    patch_call(0xf81c9e, (void*)&o_shSweep);
+    patch_call(0xf81632, (void*)&o_shActorHandle);
+    patch_call(0xf81687, (void*)&o_shMessage);
+    patch_call(0xf8175a, (void*)&o_shRumble);
+    // "Swing_Rumble" id: the function-static guard 0xb1f6ff8 at or below the thread's epoch (TLS +0x160) skips init.
+    static void* tlsSlots[64];
+    static uint8_t tlsData[0x200];
+    for (void*& p : tlsSlots) p = tlsData;
+    void* tlsArray = tlsSlots;
+    std::memcpy(g_teb + 0x58, &tlsArray, 8);
+    *(uint32_t*)RVA(0xc349cf0) = 0;
+    *(int32_t*)RVA(0xb1f6ff8) = 0;
+
+    void* cmVtable[0x20] = {}, *velVtable[0x20] = {}, *speedVtable[0x20] = {};
+    cmVtable[0xc0 / 8] = (void*)&o_shSpawn;
+    velVtable[0x80 / 8] = (void*)&o_shVel;
+    speedVtable[0xd0 / 8] = (void*)&o_shSpeed;
+    void* cm[2] = {cmVtable}, *velObj[2] = {velVtable}, *speedObj[2] = {speedVtable};
+    alignas(16) uint8_t actor[0x100] = {}, hpc[0x300] = {};
+    auto put = [](uint8_t* b, size_t o, const auto& v) { std::memcpy(b + o, &v, sizeof v); };
+    put(hpc, 0x80, (void*)g_shState), put(hpc, 0xb8, (void*)g_shHtm), put(hpc, 0x108, (void*)cm);
+    put(hpc, 0x250, (void*)g_shTracker), put(hpc, 0xf8, (void*)velObj), put(hpc, 0xf0, (void*)speedObj);
+    g_shAssetLoop = 0x5d1f2c0aull, g_shAssetDive = 0x9a33b17eull;
+    put(g_shCfg, 0x174, g_shAssetLoop), put(g_shCfg, 0x18c, g_shAssetDive);
+    auto update = (MSABI void (*)(void*, float))RVA(0xf812e0);
+    double* clock = (double*)RVA(0xc10e6e0);
+
+    Rng r(7);
+    uint64_t bad = 0, nMode[7] = {}, nChanged = 0, nSpawn = 0, nDiveSwing = 0, nRelease = 0, nStop = 0, nMsg = 0,
+             nRumble = 0;
+    for (uint64_t i = 0; i < N; i++) {
+      alignas(16) uint8_t comp[0x88];
+      for (uint8_t& b : comp) b = (uint8_t)r.next();
+      put(comp, 0x10, (void*)actor), put(comp, 0x48, (void*)hpc);
+      Shaker s;
+      std::memcpy(&s, comp + 0x50, sizeof s);
+      s.Mode.Value = r.chance(92) ? (int8_t)(r.next() % 6) : r.chance(50) ? (int8_t)-1 : (int8_t)r.next();
+      s.Mode.Flags &= ~0x0e;
+      *clock = r.chance(5) ? (double)r.f(1000.0f) : r.uni(0.0f, 1000.0f) + r.uni(0.0f, 1.0f) * 1e-6;
+      const float now = (float)*clock;
+      s.Mode.Since = r.chance(90) ? now - (r.chance(30) ? r.uni(0.0f, 0.3f) : r.uni(0.0f, 3.0f)) : r.f(10.0f);
+      for (bool* b : {&s.Dive, &s.Swing, &s.Glide, &s.Slingshot, &s.Fast, &s.RumbleOn, &s.RumbleDirty,
+                      &s.Suppressed, &s.HeroCamera})
+        *b = r.chance(50);
+      s.GlideAmount = r.chance(20) ? r.f(2.0f) : r.uni(0.0f, 1.3f);
+      s.RumbleSent = r.chance(30) ? 0.0f : r.f(1.0f);
+
+      FakeWorld base{};
+      for (Instance& k : base.pool) k.Amplitude = r.f(2.0f), k.TimeRate = r.f(2.0f);
+      base.handles[0] = 0x101, base.next = 0x201;
+      s.Handle = r.chance(30) ? 0u : r.chance(60) ? 0x101u : 0xf1u;
+
+      ShakerIn in{};
+      in.Now = now;
+      in.Dt = r.chance(5) ? r.f(0.1f) : r.uni(0.0f, 0.05f);
+      in.Swing = r.chance(35), in.Glide = r.chance(25), in.Slingshot = r.chance(15), in.Fast = r.chance(25);
+      in.Suppressed = r.chance(8), in.HeroCamera = r.chance(90);
+      in.Velocity = r.chance(10) ? r.v(5.0f) : r.v(80.0f);
+      in.Speed = r.chance(50) ? r.pos(80.0f) : r.f(5.0f);
+      in.BlendProgress = r.chance(50) ? r.uni(0.999f, 1.0f) : r.f(1.0f);
+      in.BlendRemaining = r.chance(50) ? r.uni(0.0f, 0.004f) : r.f(1.0f);
+      in.Dive.RampStart = r.chance(10) ? r.f(1.0f) : r.uni(0.0f, 1.0f);
+      in.Dive.RampEnd = in.Dive.RampStart + (r.chance(20) ? r.uni(-0.0002f, 0.0002f) : r.uni(0.0f, 1.5f));
+      in.Dive.AmplitudeFrom = r.f(2.0f), in.Dive.AmplitudeTo = r.f(2.0f);
+      in.Dive.TimeRateFrom = r.f(2.0f), in.Dive.TimeRateTo = r.f(2.0f);
+      in.HasSwing = r.chance(85), in.HasGlide = r.chance(70), in.HasSlingshot = r.chance(85), in.HasRumble = r.chance(80);
+      in.SwingVelocity = r.chance(10) ? r.v(5.0f) : r.v(60.0f);
+      in.SwingAngle = r.chance(10) ? r.f(200.0f) : r.uni(-20.0f, 200.0f);
+      in.GlideVelocity = r.v(60.0f);
+      in.GlideForward = r.chance(10) ? r.v(1.0f) : Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+      in.GlideF5f0 = r.chance(10) ? r.f(5.0f) : r.uni(0.0f, 5.0f);
+      in.SlingshotF164 = r.chance(10) ? r.f(2.0f) : r.uni(-0.3f, 1.3f);
+
+      const uint32_t flags7d0 = ((uint32_t)r.next() & ~(1u << 28)) | (uint32_t)in.Glide << 28;
+      put(g_shHtm, 0x7d0, flags7d0);
+      g_shHtm[0x801] = (uint8_t)((r.next() & ~2u) | (uint32_t)in.Suppressed << 1);
+      g_shTracker[0x76f] = (uint8_t)((r.next() & ~0x20u) | (uint32_t)in.Fast << 5);
+      put(g_shCfg, 0x198, in.Dive);
+      put(g_shSwing, 0x598, in.SwingVelocity);
+      put(g_shGlide, 0x530, in.GlideVelocity), put(g_shGlide, 0x548, in.GlideForward);
+      put(g_shGlide, 0x5f0, in.GlideF5f0);
+      put(g_shSling, 0x164, in.SlingshotF164);
+      std::memcpy(comp + 0x50, &s, sizeof s);
+      std::memset(g_shMsg, 0, sizeof g_shMsg);
+      g_shMsgCalls = g_shRumbleCalls = 0;
+
+      FakeWorld ow = base, pw = base;
+      g_world = &ow, g_in = &in;
+      const int8_t before = s.Mode.Value;
+      update(comp, in.Dt);
+      const ShakerOut out = Update(s, in, pw);
+
+      uint64_t f = report_first(bad, "0xf812e0 component", i, &s, comp + 0x50, sizeof s);
+      if (pw.nLog != ow.nLog || !std::equal(pw.log, pw.log + pw.nLog, ow.log)) {
+        if (bad++ < 8) {
+          std::printf("0xf812e0 case %llu camera calls: got", (unsigned long long)i);
+          for (int k = 0; k < pw.nLog; k++) std::printf(" %d:%x:%08x", pw.log[k].kind, pw.log[k].handle, pw.log[k].fade);
+          std::printf(" want");
+          for (int k = 0; k < ow.nLog; k++) std::printf(" %d:%x:%08x", ow.log[k].kind, ow.log[k].handle, ow.log[k].fade);
+          std::printf("\n");
+        }
+        f = 1;
+      }
+      for (int k = 0; k < 4; k++) {
+        f |= report_first(bad, "0xf812e0 instance amplitude/rate", i, &pw.pool[k].Amplitude, &ow.pool[k].Amplitude, 8);
+        f |= report_first(bad, "0xf812e0 handles", i, &pw.handles[k], &ow.handles[k], 4);
+      }
+      const uint8_t gotRumble[2] = {out.RumbleMessage, out.RumbleSet},
+                    wantRumble[2] = {(uint8_t)g_shMsgCalls, (uint8_t)g_shRumbleCalls};
+      f |= report_first(bad, "0xf812e0 rumble calls", i, gotRumble, wantRumble, 2);
+      if (g_shMsgCalls) f |= report_first(bad, "0xf812e0 rumble message", i, &s.RumbleOn, g_shMsg + 0x138, 1);
+      if (g_shRumbleCalls) f |= report_first(bad, "0xf812e0 rumble value", i, &s.RumbleSent, &g_shRumbleValue, 4);
+      fails += f;
+      const int8_t after = (int8_t)comp[0x50];
+      nMode[after >= 0 && after < 6 ? after : 6]++;
+      nChanged += after != before;
+      for (int k = 0; k < ow.nLog; k++) {
+        nSpawn += ow.log[k].kind == 1, nDiveSwing += ow.log[k].kind == 2;
+        nRelease += ow.log[k].kind == 3, nStop += ow.log[k].kind == 4;
+      }
+      nMsg += g_shMsgCalls, nRumble += g_shRumbleCalls;
+    }
+    std::printf("shake_oracle traversal shaker 0xf812e0: %llu cases (modes after 0..5: %llu %llu %llu %llu %llu %llu, "
+                "other %llu; %llu mode changes, %llu spawns, %llu dive-to-swing, %llu releases, %llu stop-flagged, "
+                "%llu rumble messages, %llu rumble sets), %llu mismatches -> %s\n",
+                (unsigned long long)N, (unsigned long long)nMode[0], (unsigned long long)nMode[1],
+                (unsigned long long)nMode[2], (unsigned long long)nMode[3], (unsigned long long)nMode[4],
+                (unsigned long long)nMode[5], (unsigned long long)nMode[6], (unsigned long long)nChanged,
+                (unsigned long long)nSpawn, (unsigned long long)nDiveSwing, (unsigned long long)nRelease,
+                (unsigned long long)nStop, (unsigned long long)nMsg, (unsigned long long)nRumble,
+                (unsigned long long)bad, bad ? "FAIL" : "PASS");
+
+    patch_call(0xf80e0d, (void*)&o_shPointerCache);
+    patch_call(0xf80e6f, (void*)&o_shRelease);
+    patch_call(0xf80e82, (void*)&o_shStopFlagged);
+    g_shHpc = hpc;
+    auto start = (MSABI void (*)(void*))RVA(0xf80e00);
+    auto stop = (MSABI void (*)(void*))RVA(0xf80e50);
+    bad = 0;
+    for (uint64_t i = 0; i < N / 10; i++) {
+      alignas(16) uint8_t comp[0x88];
+      for (uint8_t& b : comp) b = (uint8_t)r.next();
+      comp[0x52] &= ~0x0e;
+      for (int k = 0x7c; k <= 0x84; k++) comp[k] &= 1;
+      if (r.chance(30)) std::memset(comp + 0x5c, 0, 4);
+      *clock = r.uni(0.0f, 1000.0f);
+      const float now = (float)*clock;
+      Shaker s;
+      std::memcpy(&s, comp + 0x50, sizeof s);
+      FakeWorld ow{}, pw{};
+      g_world = &ow;
+      const bool starting = r.chance(50);
+      if (starting) {
+        start(comp);
+        Start(s, now);
+      } else {
+        put(comp, 0x48, (void*)hpc);
+        stop(comp);
+        Stop(s, now, pw);
+      }
+      uint64_t f = report_first(bad, "0xf80e00 / 0xf80e50 component", i, &s, comp + 0x50, sizeof s);
+      f |= report_first(bad, "0xf80e50 camera calls", i, pw.log, ow.log, sizeof pw.log);
+      if (starting) f |= report_first(bad, "0xf80e00 pointer cache", i, comp + 0x48, &g_shHpc, 8);
+      fails += f;
+    }
+    std::printf("shake_oracle traversal shaker start 0xf80e00 / stop 0xf80e50: %llu cases, %llu mismatches -> %s\n",
+                (unsigned long long)(N / 10), (unsigned long long)bad, bad ? "FAIL" : "PASS");
   }
   return fails ? 1 : 0;
 }

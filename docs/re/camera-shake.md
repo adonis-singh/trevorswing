@@ -71,6 +71,48 @@ Z in order 1, 2, 3. qx = QuatFromAxisAngle(M row 0, -X * pi/180 * a), qy (row 1,
 qx * (qy * (qz * MatrixToQuat(M))) with the products in the decompile's order, normalised by its max
 component then 1/sqrt((w² + z²) + (y² + x²)); M rotation = QuatToMatrix4(q), translation kept, M[15] = 1.
 
+## Traversal shaker (Hero::HeroTraversalCameraShaker)
+
+Class 0xb1f6f00, vtable 0x541cfb8, component 0x88, constructor 0xf81020 (mode -1, clock flags 0: the game
+clock 0x14c10e6e0), OnStart 0xf80e00 (pointer cache at +0x48, mode 0, rumble dirty), OnStop 0xf80e50 (release
+with fade 0, 0x2987760, mode 0). Batch 0xf80ee0 calls 0xf812e0(comp, dt * comp +0x18) for components with +0x25
+bit 0 set and bit 1 clear. Layout: msm2/traversal_shaker.h.
+
+Mode select 0xf817c0 (+0x50 is a timed enum, 0x3676910 / 0x3676890): reads swing (state IsA 0xb24b740),
+slingshot plant (IsA 0xb2492b0), glide (HeroCharacter +0x7d0 bit 28), suppressed (+0x801 bit 1), hero camera
+(0x105e290: the viewport's camera is one of HeroCameraManager +0x1a8/+0x1ac/+0x1b0), fast (tracker +0x76f bit
+5), velocity (pointer cache +0xf8 vf 0x80) and speed (+0xf0 vf 0xd0(3, 1, 0)); +0x70 = 0. The dive flag +0x7c
+is set by 0xf81160 (two sites in HeroStateFallLocal, dive start) and cleared by 0xf81150 (Fall OnExit).
+- Hero camera lost (suppressed or not the hero camera) outside mode 0: done = Camera2 viewport 0 blend progress
+  0x2985020 > 0.9999 or remaining 0x2984fe0 < 0.002 (NaN: done); release the shake (fade 0 if done, else 0.2),
+  done: 0x2987760; mode 0.
+- 0 / 5 (only with the hero camera): dive 1, swing 2, glide 3, slingshot 4, fast 5; mode 5 with none of them:
+  release 0.5, mode 0.
+- 1: swing: after 0.75 s in the dive spawn "Dive To Swing" (HeroCameraConfig +0x18c, stopPrev), release 0.2,
+  mode 2; glide: release 0.5, mode 3; dive cleared: release 0.5, mode 0.
+- 2 / 4 / 3 end with their flag: release 0.35, mode 0 (3 also clears +0x74).
+
+Update 0xf812e0 per mode, on the instance 0xf80f50 resolves (spawning HeroCameraConfig +0x174 when stale):
+- 1: k = LinearStep(time in mode, +0x198, +0x19c); Amplitude = lerp(+0x1a0, +0x1a4, k), TimeRate = lerp(+0x1a8,
+  +0x1ac, k).
+- 2 0xf81c00 (HeroStateSwingLocal 0xb24b850): amount = Sat((|vel +0x598| - 28) / 17) * Sat((t - 0.15) * 1.818182)
+  * (1 - Sat((|90 - angle| - 30) / 30)), angle = clamp(0x1339460's second output, 0, 180); Amplitude and TimeRate
+  = max(fast scale, amount * 1.25).
+- 3 0xf81fb0 (HeroStateWingsuitGlideLocal 0xb2600d0 speed |+0x530|, pitch NegElevation(+0x548), +0x5f0; without
+  it the hero velocity): target = Sat(2t - 0.5) * lerp(Sat((speed - 35) / 15), 1, Sat((pitch - 5) / 25)) *
+  (1 - 0.34 Sat((+0x5f0 - 0.5) / 3.5)) * Sat((speed - 16) / 22); +0x74 moves towards it at 1/s up, 0.5/s down;
+  both scales = +0x74 * 1.2.
+- 4 (0xb2493b0 +0x164): v = Sat; TimeRate 0.35v + 0.8, Amplitude 0.25v.
+- 5: the fast scale (also 0xf81080): speed = max(|vel.xz|, +0x6c); above 40, k = Sat((speed - 40) * 0.05)^1.5,
+  TimeRate 0.3k + 0.9, Amplitude (k + 1) * 0.33; else 0.
+Then 0xf815f0 UpdateRumbleEvents: message 0x532948e2 when (+0x70 > 1e-4) changes; "Swing_Rumble" 0x2d38870 on
+component 0xc0db720 when dirty or +0x70 moved by more than 1e-4.
+
+Port: port/camerashake/traversal_shaker.cpp; tests/camerashake/shake_oracle.cpp runs 0xf812e0 (with 0xf817c0,
+0xf81c00, 0xf81fb0, 0xf80f50, 0xf815f0), 0xf80e00 and 0xf80e50 from the exe on random components and inputs,
+with the hero's objects faked at their call sites, and compares the component, the camera manager calls in
+order, the instance scales and the rumble calls.
+
 ## Manager
 
 0x2987820(manager, dt): per live instance, tick each viewport (all done: release 0x29876d0); per viewport
