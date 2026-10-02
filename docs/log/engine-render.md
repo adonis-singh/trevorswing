@@ -475,3 +475,26 @@ GTA's night sky at persp_street_level is grey (2300 OVERCAST 36,38,42 vs engine 
   the lit towers and their mirrored ghosts, up to 19 levels; dusk adds at most 11 levels.
 - The dusk sun glow GTA shows (round, ~300 px, washing out the nearby clouds; lens1_suncrop.jpg) is not a streak
   and the lens chain does not make it: next is the sun disc's HDR value into the bloom bright pass.
+
+## 10-02 23:30 dusk sun glow: GTA's screen-space light rays (SSLR), traced, not yet ported
+
+- persp_from_east 1930: GTA's sky is +15..28 G / +30..50 B levels over the engine within ~400 px of the sun,
+  round. Ruled out: the sky table (cloud_oracle comparison; colours are raw in the table, squared at upload),
+  BloomParams / Filmic / exposure (live cbuffer: EV -1.90 vs engine -1.75), the bright pass formula (09521:
+  mean RGB), a brighter disc (x8: narrower halo, worse). Bloom x4 matches G at every radius (diagnostic only).
+- Live cbuffer: sslrParams (light_ray_add_reducer 2.5, light_ray_length 9.25, 1, postfx block +0x404 10000),
+  sslrCenter = camera + 10 x sun direction, lightrayParams = light_ray_col x 2.592 (0.864 x light_ray_mult 3;
+  0.864 not traced), the composite's copy x 4 (0x2fe45a). Composite 09492: hdr += SSLRTex.x^8 * lightrayParams.
+- Chain in fn_2ebd10, live frame order 69, (72), 96, 97, then CalcBloom0:
+  - Cutout 0x2fd635: pass 0x45 PS_SSLRMakeCutout_TAA (0x2ed24e8 set, fn_2ff410 false) into "SSLR Cutout"
+    0x2ed3078 (256 x 256): BloomTexture.x * PostFxTexture2.w; PostFxTexture2 = render target array 0x3d58350
+    [table 0x3ed6098 + 0x58] (0x2fcfc7), BloomTexture is whatever was bound last (not resolved).
+  - Rays: pass 0x48 PS_SSLRExtrudeRays into "SSLR Intensity2" 0x2ed3068 (W/4 x H/4), cleared, blend off; a
+    4-vertex strip (fn_1c104c0 / fn_1c106f0 x 4) at sslrCenter +- camera right/up x light_ray_blit_size (8.5),
+    uv (0,0) (1,0) (0,1) (1,1). 15 taps of the cutout towards the sun, 3 x 3 dither, ^0.25.
+  - Blur: GaussBlur9x9 H (0x60) into "SSLR Intensity" 0x2ed3070, V (0x61) back into Intensity2.
+- fxdb resource records: [02 01 reg] + joaat name; t13 gbufferTextureSSAODepth, t14 PostFxTexture2, t25
+  BloomTexture, t31 SSLRTex. Handles: BloomTexture 0x2ed2d9c, PostFxTexture2 0x2ed2d60, SSLRTex 0x2ed2cd4.
+- fn_2e99f0 binds BloomTexture = its r14 (the bright-pass HDR source) for CalcBloom0. 0x2f7763 binds
+  BloomTexture = 0x2ed2f48 (bloom level 1) before the composite's constants; whether that is the composite's
+  bloom input (the engine reads the bloom buffer) is open.
