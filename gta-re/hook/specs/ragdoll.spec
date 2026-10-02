@@ -29,6 +29,11 @@ hook sim_step 1080ae0
 hook step_counter 12c8a0
   when [teb+0x48] in step_thread
   post regs
+# 0x12d3c0: a timer's start, which reads QueryPerformanceCounter into [this] (returned in rax) without the wrapper.
+hook step_timer 12d3c0
+  when [teb+0x48] in step_thread
+  post regs
+  post timer rax 8
 # 0x1cada60: the articulated colliders' link velocities before the solve (collider +0x278 body, +0x350 / +0x360).
 hook sim_artic_prep 1cada60
   pre regs

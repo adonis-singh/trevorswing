@@ -23,6 +23,7 @@
 // from dir's post.bin to this pre.bin, so consecutive calls run on the translation's own state.
 // One test per binary: it defines the lift.py runtime hooks (G, liftCode, liftBadTarget, liftUnreached).
 #pragma once
+#include <algorithm>
 #include <cerrno>
 #include <csetjmp>
 #include <csignal>
@@ -467,6 +468,9 @@ struct Call {
     // optional: the words (mapped addresses) the game's other threads write between the call's return and post.bin
     // because the call handed them work (a job's commands): left out of the original vs game comparison
     std::function<bool(uint64_t)> handedOff = {};
+    // optional: the hook in <dir>/run of the timer start 0x12d3c0, which reads QueryPerformanceCounter into [this]
+    // itself; its post dump "timer" ([rax], 8 bytes) is a counter read too, in order with the counter hook's
+    const char* timer = nullptr;
 };
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
@@ -520,8 +524,23 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     g_counterZero = missingOut != nullptr;
     if (call.counter && !missingOut) {
         const auto run = ts::Recording::load(dir + "/run");
+        std::vector<std::pair<uint64_t, uint64_t>> reads;  // seq, value
         for (const auto& c : run.calls(call.counter))
-            if (c.pre->tid == entryRecord->tid) g_counter.push_back(c.post_regs().rax);
+            if (c.pre->tid == entryRecord->tid) reads.emplace_back(c.seq, c.post_regs().rax);
+        if (call.timer)
+            for (const auto& c : run.calls(call.timer))
+                if (c.pre->tid == entryRecord->tid) {
+                    const auto t = c.post_dump("timer");
+                    if (t.size() != 8) {
+                        std::fprintf(stderr, "%s: a %s call has no 8-byte timer dump\n", dir.c_str(), call.timer);
+                        return 2;
+                    }
+                    uint64_t v;
+                    std::memcpy(&v, t.data(), 8);
+                    reads.emplace_back(c.seq, v);
+                }
+        std::sort(reads.begin(), reads.end());
+        for (const auto& [seq, v] : reads) g_counter.push_back(v);
     }
     // at the game's base: the dump's .data holds live pointers, and the stack keeps return addresses
     g_live = rec.image_base;
