@@ -15,6 +15,7 @@ uses them) and fn_3fd790 the lighting_globals ambients; the reader prints both p
 
   gta_postfx_peek.py --out data/scratch/engine-render/postfx/peek.json [--shots persp_street_level:1300:EXTRASUNNY,...]
   gta_postfx_peek.py --read <recording dir under data/recordings/gta> [--passes 49,115] [--fields LensArtefacts,TexelSize] [--lens]
+  gta_postfx_peek.py --read <recording> --textures <peek JSON>   (quad draws and texture binds in call order)
 (--passes: postfx technique 1 passes to print at, default the composite; --fields: name prefixes to print, default all)
 """
 import argparse
@@ -52,7 +53,18 @@ hook gvar_set 1c11170
   pre regs
   pre ret rsp 8
   pre src rdx 0x100
+hook tex_set 2c3b90
+  callers 2c0000-310000
+  max_calls_per_frame 1024
+  pre regs
+  pre ret rsp 8
 """
+# fn_2c3b90 sets a postfx texture variable: ecx handle (BloomTexture 0x2ed2d9c, PostFxTexture2 0x2ed2d60, SSLRTex
+# 0x2ed2cd4), rdx the texture = [render target global] + 8 (0x2f778b)
+TARGETS = {"bloom": 0x2ed3008, "bloom_unfiltered": 0x2ed3010, "bloom0": 0x2ed2f40, "bloom1": 0x2ed2f48,
+           "bloom2": 0x2ed2f58, "bloom3": 0x2ed2f68, "sslr_intensity2": 0x2ed3068, "sslr_intensity": 0x2ed3070,
+           "sslr_cutout": 0x2ed3078}
+TEX_HANDLES = {0x2ed2d9c: "BloomTexture", 0x2ed2d60: "PostFxTexture2", 0x2ed2cd4: "SSLRTex"}
 CSM_RET = 0x426b31
 LENS_RETS = range(0x296800, 0x29b700)
 # fn_3fd790 uploads lighting_globals (gLightNaturalAmbient0/1, the artificial ambients, gDirectionalAmbientColour,
@@ -99,11 +111,36 @@ def capture(shots, frames, out):
         L.ctl.send("rec_stop")
         frame = struct.unpack(f"<{TC_VARS}f", L.peek(f"img+{TC_FRAME:#x}", TC_VARS * 4))
         splits = struct.unpack("<56f", L.peek(f"img+{CSM_OBJ + 0xe20:#x}", 0xe0))
-        record["shots"].append({"shot": s, "recording": rec, "screenshot": png.name, "tc_frame": frame, "csm_e20": splits})
+        targets = {n: struct.unpack("<Q", L.peek(f"img+{g:#x}", 8))[0] for n, g in TARGETS.items()}
+        textures = {n: struct.unpack("<Q", L.peek(L.at(p + 8), 8))[0] for n, p in targets.items()}
+        handles = {n: struct.unpack("<I", L.peek(f"img+{h:#x}", 4))[0] for h, n in TEX_HANDLES.items()}
+        record["shots"].append({"shot": s, "recording": rec, "screenshot": png.name, "tc_frame": frame, "csm_e20": splits,
+                                "textures": textures, "tex_handles": handles})
         print(s, rec, flush=True)
         out.write_text(json.dumps(record, indent=1))
     send("oracle_cam off")
     send("freeze 0")
+
+
+def textures(name, peek):
+    """Quad draws and postfx texture binds of a recording in call order, the binds named by the peek JSON's
+    render-target textures and variable handles."""
+    sys.path.insert(0, str(L.ROOT / "harness"))
+    import recording as R
+    shot = next(s for s in json.loads(Path(peek).read_text())["shots"] if s["recording"] == name)
+    tex = {p: n for n, p in shot["textures"].items()}
+    var = {h: n for n, h in shot["tex_handles"].items()}
+    rec = R.load(str(L.ROOT / "data/recordings/gta" / name), {"quad", "tex_set"})
+    labels = {h.id: (h.name, {d.id: d.label for d in h.dumps}) for h in rec.hooks.values()}
+    for c in rec.calls:
+        hook, lab = labels[c.hook]
+        d = {lab[x.id]: x.data for x in c.dumps}
+        r, ret = R.regs(d["regs"]), struct.unpack("<Q", d["ret"])[0] - rec.image_base
+        if hook == "quad":
+            print(f"frame {c.frame} quad {r['rdx'] & 0xffffffff}:{r['r8'] & 0xffffffff} ret {ret:#x}")
+        else:
+            h = r["rcx"] & 0xffffffff
+            print(f"frame {c.frame} bind {var.get(h, hex(h))} = {tex.get(r['rdx'], hex(r['rdx']))} ret {ret:#x}")
 
 
 def read(name, passes, prefixes, lens):
@@ -164,7 +201,11 @@ def main():
     ap.add_argument("--passes", default=str(COMPOSITE_PASS))
     ap.add_argument("--fields", default="")
     ap.add_argument("--lens", action="store_true")
+    ap.add_argument("--textures", help="peek JSON: print the recording's quad draws and texture binds")
     a = ap.parse_args()
+    if a.read and a.textures:
+        textures(a.read, a.textures)
+        return
     if a.read:
         read(a.read, {int(x) for x in a.passes.split(",")}, tuple(x for x in a.fields.split(",") if x), a.lens)
         return
