@@ -342,7 +342,7 @@ static void* make_thunk(Hook* h) {
 //   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
 //   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
 //   watch <expr> <len>              hardware write watchpoint on <expr> at the hook's first call (watch.cpp)
-// Up to 16 hooks (different names) can share an address; each keeps its own dumps, counters and filters.
+// Up to kMaxPerAddress hooks (different names) can share an address; each keeps its own dumps, counters and filters.
 int load_spec(const std::string& path) {
     static bool inited = false;
     if (!inited) {
