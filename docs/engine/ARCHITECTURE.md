@@ -121,8 +121,7 @@ Vulkan 1.3, headless now; a swapchain is added for the interactive build.
   it is the first layer. `_tnt` shaders multiply by `TintPaletteSampler` at column = vertex colour0.b
   (colour1.b for `trees*`) and row = entity tint. Shaders that write no albedo are not drawn: shadow
   proxies, normal/spec/ambient/emissive-only decals, cables and distance maps.
-- Lighting today is a placeholder: a Lambert sun, hemispheric ambient and exponential fog, with 2x
-  supersampling. **GTA's lighting is future work (Phase 2 part 2):** deferred lighting with GTA's BRDF,
+- Lighting today is a placeholder: a Lambert sun, hemispheric ambient and exponential fog. **GTA's lighting is future work (Phase 2 part 2):** deferred lighting with GTA's BRDF,
   normal/spec maps, the timecycle-driven sun, sky, ambient and fog (`timecycle.tsc` is already imported),
   cascaded shadows, SSAO/vertex AO, emissive and LOD lights, water, terrain layer blending, wind, and post
   effects. Oracle: screenshots from the real game at scripted cameras, times and weathers, diffed per pixel

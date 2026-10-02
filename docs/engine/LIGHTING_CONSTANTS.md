@@ -315,7 +315,7 @@ high; 0x7f is taken to be a copy.
   visualsettings.dat spells them `colour`, so they never load.
 - Inferred, not traced: the 0x62 blend state (additive; an overwrite would discard every level but the smallest), the
   CalcBloom0 source (a stack slot in fn_2ebd10, taken to be the full-resolution HDR target) and TexelSize there (1 /
-  screen). The engine sizes the chain from the output resolution, not the 2x supersampled targets, and uses RGBA16F.
+  screen). The engine uses RGBA16F for the chain.
 
 ## 10. Sky (sky_system_locals, main pass)
 

@@ -2,8 +2,8 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #extension GL_EXT_nonuniform_qualifier : require
 // SSDO input, ported from GTA V Enhanced CS_DownscaleInputRandom (fxdb 12271; pass 25 "SSDO Downscale Input" of
-// fn_4a41c0): the linear depth of one texel per SSDO texel's block (GTA's 4 x 4; here ssdoParams.y wide, the engine's
-// target being supersampled), at a blue-noise offset ("Linear Depth Sixteenth").
+// fn_4a41c0): the linear depth of one texel per SSDO texel's 4 x 4 block (ssdoParams.y wide), at a blue-noise offset
+// ("Linear Depth Sixteenth").
 #include "globals.glsl"
 #include "ssdo.glsl"
 

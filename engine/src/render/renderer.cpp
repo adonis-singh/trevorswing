@@ -65,6 +65,12 @@ static const uint32_t kSsdoComp[] = {
 static const uint32_t kSsdoUpscaleComp[] = {
 #include "ssdo_upscale.comp.inc"
 };
+static const uint32_t kTaaComp[] = {
+#include "taa.comp.inc"
+};
+static const uint32_t kTaaResolveFrag[] = {
+#include "taa_resolve.frag.inc"
+};
 static const uint32_t kShadowVert[] = {
 #include "shadow.vert.inc"
 };
@@ -168,6 +174,16 @@ constexpr uint32_t kPerlinRes = 512;  // PERLIN_NOISE_MAP (fn_b745e0)
 constexpr uint32_t kSsdoDivisor = 4;  // SSDO targets: screen / table 0x1424a6658[0x142fa61e0] (fn_339fe0), index 0 in the dump
 // SSDO frames run per render, so the history (weight 0.8) holds 0.8^32 = 8e-4 of the first one
 constexpr uint32_t kSsdoFrames = 32;
+// GTA's TAA jitter cycle: frame i (1..8) samples each pixel at (H2(i) - 1/2, 1/2 - H3(i)) pixels from its centre (x
+// right, y down), H_b the radical inverse in base b (TemporalAAParams1.xy x TextureSize in all 40 frames of the live
+// fn_300010 cbuffer, gta_taa_peek)
+constexpr uint32_t kTaaFrames = 8;
+
+float radicalInverse(uint32_t i, uint32_t base) {
+    float f = 1.0f, r = 0.0f;
+    for (; i; i /= base) f /= static_cast<float>(base), r += f * static_cast<float>(i % base);
+    return r;
+}
 
 // engine/shaders/globals.glsl
 struct Globals {
@@ -259,7 +275,6 @@ enum BloomTarget : uint32_t { kBloomBuffer, kBloomL0, kBloomT0, kBloomL1, kBloom
 }  // namespace
 
 struct Renderer::Impl {
-    static constexpr int kSupersample = 2;
     static constexpr float kNear = 0.25f;
     static constexpr VkFormat kGbufFormats[4] = {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R8G8B8A8_UNORM,
                                                  VK_FORMAT_R8G8B8A8_UNORM};
@@ -297,7 +312,7 @@ struct Renderer::Impl {
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pCorona = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
                pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE,
                pBillboard = VK_NULL_HANDLE, pBillboardShadow = VK_NULL_HANDLE, pSsdoDownscale = VK_NULL_HANDLE, pSsdo = VK_NULL_HANDLE,
-               pSsdoUpscale = VK_NULL_HANDLE;
+               pSsdoUpscale = VK_NULL_HANDLE, pTaa = VK_NULL_HANDLE, pTaaResolve = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
     vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf;
     uint32_t skyIndexCount = 0;
@@ -348,7 +363,7 @@ struct Renderer::Impl {
           hatMaterials(c.cloudhats.get<fmt::HatMaterial>("hatmaterials")),
           hatGeoms(c.cloudhats.get<fmt::HatGeom>("hatgeoms")) {
         classifyMaterials();
-        globalsBuf = ctx.buffer(sizeof(Globals), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        globalsBuf = ctx.buffer(sizeof(Globals), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         exposureBuf = ctx.buffer(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
@@ -383,7 +398,8 @@ struct Renderer::Impl {
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
         for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
-                             pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale})
+                             pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
+                             pTaa, pTaaResolve})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         ctx.destroy(perlinMap);
@@ -515,20 +531,21 @@ struct Renderer::Impl {
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain; SSDO linear depth, packed result and AO
-        // sampled (9-11) and as storage images (12-14); the two SSDO histories sampled (15) and as storage (16)
-        VkDescriptorSetLayoutBinding tb[17];
-        for (uint32_t i = 0; i < 17; i++)
-            tb[i] = {i, (i >= 12 && i <= 14) || i == 16 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                     i == 8 ? kBloomTargets : i >= 15 ? 2u : 1u, all, nullptr};
+        // sampled (9-11) and as storage images (12-14); the two SSDO histories sampled (15) and as storage (16); the
+        // TAA accumulator (17, storage)
+        VkDescriptorSetLayoutBinding tb[18];
+        for (uint32_t i = 0; i < 18; i++)
+            tb[i] = {i, (i >= 12 && i <= 14) || i >= 16 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                     i == 8 ? kBloomTargets : i == 15 || i == 16 ? 2u : 1u, all, nullptr};
         // the bloom chain is indexed by a push constant; partially bound so only the image a pass reads must be in
         // the shader-read layout
-        VkDescriptorBindingFlags tflags[17] = {};
+        VkDescriptorBindingFlags tflags[18] = {};
         tflags[8] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
         VkDescriptorSetLayoutBindingFlagsCreateInfo tfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
-        tfi.bindingCount = 17;
+        tfi.bindingCount = 18;
         tfi.pBindingFlags = tflags;
         lci.pNext = &tfi;
-        lci.bindingCount = 17;
+        lci.bindingCount = 18;
         lci.pBindings = tb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
         lci.pNext = nullptr;
@@ -537,7 +554,7 @@ struct Renderer::Impl {
                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 3},
                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 13 + kBloomTargets},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5}};
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.maxSets = 2;
         dpi.poolSizeCount = 5;
@@ -749,6 +766,8 @@ struct Renderer::Impl {
         pSsdoDownscale = compute(kSsdoDownscaleComp, sizeof(kSsdoDownscaleComp));
         pSsdo = compute(kSsdoComp, sizeof(kSsdoComp));
         pSsdoUpscale = compute(kSsdoUpscaleComp, sizeof(kSsdoUpscaleComp));
+        pTaa = compute(kTaaComp, sizeof(kTaaComp));
+        pTaaResolve = graphics({kFullscreenVert, kTaaResolveFrag, sizeof(kFullscreenVert), sizeof(kTaaResolveFrag), false, false, false, false, {kHdr}, {opaque}});
 
         PipeDesc sd{kShadowVert, kShadowFrag, sizeof(kShadowVert), sizeof(kShadowFrag), true, true, true, true, {}, {}};
         sd.shadowDepth = true;
@@ -942,8 +961,8 @@ struct Renderer::Impl {
 
     // ssdo_locals of the SSDO passes, for the dump's state 0x142fa61e0 (resolution index 0: 1/4 per axis, the divisor
     // table 0x1424a6658 of fn_339fe0 and the scale table 0x1425e7570 of fn_34e540) and a perspective view
-    // (fn_346e30's g_projParams with the engine's infinite far plane). The SSDO targets are 1/4 of the output size, as
-    // GTA's of its (not supersampled) target; gSSAOParams5.x, the SSDO size over the screen size, is 1/4 of that. fn_34e540: gSSAOParams0 = (ssao_inten x 0.25
+    // (fn_346e30's g_projParams with the engine's infinite far plane). The SSDO targets are 1/4 of the screen;
+    // gSSAOParams5.x is that ratio. fn_34e540: gSSAOParams0 = (ssao_inten x 0.25
     // (fn_33e5e0), ssdo.reflection_occlusion_strength, ssdo.screen_space_width_min, _max), gSSAOParams5 = (scale,
     // ssdo.obscurance_normalizer_exterior (the interior lerp weight is 0), ssdo.obscurance_radius_min, _max), each width
     // and radius times 1 (0x1428863f8); fn_34f620: the upscale's gSSAOParams0.x = ssdo.upscale_dither_radius.
@@ -953,12 +972,12 @@ struct Renderer::Impl {
         g.ssdoProjParams = {th, tv, -kNear, -1.0f};
         g.gSSAOParams0 = {tf.kf[ssaoIntenVar] * 0.25f, timecycle.visual("ssdo.reflection_occlusion_strength"),
                           timecycle.visual("ssdo.screen_space_width_min"), timecycle.visual("ssdo.screen_space_width_max")};
-        g.gSSAOParams5 = {1.0f / (kSsdoDivisor * kSupersample), timecycle.visual("ssdo.obscurance_normalizer_exterior"), timecycle.visual("ssdo.obscurance_radius_min"),
+        g.gSSAOParams5 = {1.0f / kSsdoDivisor, timecycle.visual("ssdo.obscurance_normalizer_exterior"), timecycle.visual("ssdo.obscurance_radius_min"),
                           timecycle.visual("ssdo.obscurance_radius_max")};
-        float w = static_cast<float>(W / kSupersample / kSsdoDivisor), h = static_cast<float>(H / kSupersample / kSsdoDivisor);
+        float w = static_cast<float>(W / kSsdoDivisor), h = static_cast<float>(H / kSsdoDivisor);
         g.ssdoResultSize = {w, h, 1.0f / w, 1.0f / h};
         g.ssdoProj = {1.0f / th, 1.0f / tv, static_cast<float>(streamer.fxTexture(kFxBlueNoise)), 0.0f};
-        g.ssdoParams = {timecycle.visual("ssdo.upscale_dither_radius"), static_cast<float>(kSsdoDivisor * kSupersample),
+        g.ssdoParams = {timecycle.visual("ssdo.upscale_dither_radius"), static_cast<float>(kSsdoDivisor),
                         timecycle.visual("ssdo.temporal_blend_taa_on"), 0.0f};
         g.viewInverse = {Vec4f{g.camRight[0] / th, g.camRight[1] / th, g.camRight[2] / th, 0.0f},
                          Vec4f{g.camUp[0] / tv, g.camUp[1] / tv, g.camUp[2] / tv, 0.0f},
@@ -1105,7 +1124,7 @@ struct Renderer::Impl {
     }
 
     RenderStats render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {
-        uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
+        uint32_t W = cam.width, H = cam.height;
         Conditions c = cond;
         c.camZ = cam.eye.z;
         c.region = urbanWeight(cam.eye.x, cam.eye.y, cam.eye.z);
@@ -1124,7 +1143,7 @@ struct Renderer::Impl {
         ssdoConstants(g, tf, W, H);
         distantLightConstants(g, tf, cam.eye.z);
         skyConstants(g, L, tf);
-        // fn_b22640's im_cbuffer; the occlusion radius limit is in units of the 1 / width of GTA's (not supersampled) target
+        // fn_b22640's im_cbuffer; the occlusion radius limit is in units of 1 / screen width
         CoronaSettings coronaSettings = CoronaSettings::load(timecycle, tf);
         g.coronaParams = {coronaSettings.occlusionSizeScale, coronaSettings.occlusionSizeMax * 2.0f / static_cast<float>(cam.width),
                           std::clamp(coronaSettings.screenEdgeMinDistForFade, 0.0f, 1.0f), static_cast<float>(streamer.fxTexture(kFxCorona))};
@@ -1327,12 +1346,15 @@ struct Renderer::Impl {
         ssdoPacked.img = ctx.image(VK_FORMAT_R32G32_UINT, sw, sh, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         ao.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
         for (Target& t : ssdoHistory) t.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        Target taaAcc;
+        taaAcc.img = ctx.image(VK_FORMAT_R32G32B32A32_SFLOAT, W, H, 1, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         VkDescriptorImageInfo si[5] = {{VK_NULL_HANDLE, ssdoDepth.img.view, VK_IMAGE_LAYOUT_GENERAL},
                                        {VK_NULL_HANDLE, ssdoPacked.img.view, VK_IMAGE_LAYOUT_GENERAL},
                                        {VK_NULL_HANDLE, ao.img.view, VK_IMAGE_LAYOUT_GENERAL},
                                        {VK_NULL_HANDLE, ssdoHistory[0].img.view, VK_IMAGE_LAYOUT_GENERAL},
                                        {VK_NULL_HANDLE, ssdoHistory[1].img.view, VK_IMAGE_LAYOUT_GENERAL}};
-        VkWriteDescriptorSet wt[10];
+        VkDescriptorImageInfo accInfo{VK_NULL_HANDLE, taaAcc.img.view, VK_IMAGE_LAYOUT_GENERAL};
+        VkWriteDescriptorSet wt[11];
         for (auto& w : wt) w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, targetSet, 0, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE};
         wt[0].dstBinding = 0, wt[0].descriptorCount = 8, wt[0].pImageInfo = ti;
         wt[1].dstBinding = 8, wt[1].descriptorCount = kBloomTargets, wt[1].pImageInfo = bi;
@@ -1343,7 +1365,8 @@ struct Renderer::Impl {
             wt[6 + i] = wt[2 + i];
             wt[6 + i].dstBinding = binding + (i == 3 ? 1 : 3), wt[6 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         }
-        vkUpdateDescriptorSets(ctx.dev, 10, wt, 0, nullptr);
+        wt[10].dstBinding = 17, wt[10].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, wt[10].pImageInfo = &accInfo;
+        vkUpdateDescriptorSets(ctx.dev, 11, wt, 0, nullptr);
 
         vk::Buffer readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
@@ -1425,131 +1448,167 @@ struct Renderer::Impl {
         vkCmdSetViewport(cb, 0, 1, &vpt);
         vkCmdSetScissor(cb, 0, 1, &sc);
 
-        // G-buffer: opaque, then decals and alpha
-        for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
-        layoutTo(cb, depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, DEPTH_STAGES, DEPTH_RW);
-        VkClearValue gclear[4] = {};
-        gclear[2].color = {{0, 0, 0.98f, 1}};  // no specular, shadow 1
-        VkRenderingAttachmentInfo ga[4];
-        for (int i = 0; i < 4; i++) ga[i] = attach(gbuf[i], VK_ATTACHMENT_LOAD_OP_CLEAR, gclear[i]);
-        VkClearValue dclear{};
-        dclear.depthStencil = {0.0f, 0};
-        VkRenderingAttachmentInfo da = attach(depth, VK_ATTACHMENT_LOAD_OP_CLEAR, dclear);
-        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
-        ri.renderArea = sc;
-        ri.layerCount = 1;
-        ri.colorAttachmentCount = 4;
-        ri.pColorAttachments = ga;
-        ri.pDepthAttachment = &da;
-        vkCmdBeginRendering(cb, &ri);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pGbuffer);
-        drawList(opaqueFirst, opaque);
-        drawDyn(dynOpaque);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pGbufferTwoSided);
-        drawList(twoSidedFirst, twoSided);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pBillboard);
-        drawList(billboardFirst, billboard);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDecal);
-        drawList(decalFirst, decal);
-        drawDyn(dynDecal);
-        vkCmdEndRendering(cb);
-
-        // shadow resolve into GBuffer2.a
-        layoutTo(cb, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG | COMPUTE, SAMPLED);
-        layoutTo(cb, gbuf[2], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, COLOR_OUT, COLOR_W, COLOR_OUT, COLOR_W);
-        VkRenderingAttachmentInfo g2a = attach(gbuf[2], VK_ATTACHMENT_LOAD_OP_LOAD);
-        ri.colorAttachmentCount = 1;
-        ri.pColorAttachments = &g2a;
-        ri.pDepthAttachment = nullptr;
-        vkCmdBeginRendering(cb, &ri);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pShadowResolve);
-        vkCmdDraw(cb, 3, 1, 0, 0);
-        vkCmdEndRendering(cb);
-
-        for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG | COMPUTE, SAMPLED);
-
         // SSDO (fn_346e30): per frame the input downscale, directional obscurance, and the temporal upscale into the AO
-        // target; kSsdoFrames frames of the static view, so the AO is GTA's steady state
-        const auto STORAGE_W = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+        // target; kSsdoFrames frames of the static view in all (the first TAA frame runs the ones the others do not), so
+        // the AO is GTA's steady state
+        const auto STORAGE_W = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, STORAGE_RW = STORAGE_W | VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
         auto computeDone = [&](VkPipelineStageFlags2 dst) {
             VkMemoryBarrier2 b{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
             b.srcStageMask = COMPUTE | VK_PIPELINE_STAGE_2_CLEAR_BIT;
             b.srcAccessMask = STORAGE_W | VK_ACCESS_2_TRANSFER_WRITE_BIT;
             b.dstStageMask = dst;
-            b.dstAccessMask = SAMPLED | VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+            b.dstAccessMask = SAMPLED | STORAGE_RW;
             VkDependencyInfo d{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
             d.memoryBarrierCount = 1;
             d.pMemoryBarriers = &b;
             vkCmdPipelineBarrier2(cb, &d);
         };
-        for (Target* t : {&ssdoDepth, &ssdoPacked, &ao, &ssdoHistory[0], &ssdoHistory[1]})
+        for (Target* t : {&ssdoDepth, &ssdoPacked, &ao, &ssdoHistory[0], &ssdoHistory[1], &taaAcc})
             layoutTo(cb, *t, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_NONE, 0, COMPUTE | VK_PIPELINE_STAGE_2_CLEAR_BIT, STORAGE_W | VK_ACCESS_2_TRANSFER_WRITE_BIT);
         // sky texels are not written by the DO pass; the upscale rejects them by their depth
         VkClearColorValue zeroColor{};
         VkImageSubresourceRange whole{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        for (Target* t : {&ssdoPacked, &ssdoHistory[0], &ssdoHistory[1]}) vkCmdClearColorImage(cb, t->img.img, VK_IMAGE_LAYOUT_GENERAL, &zeroColor, 1, &whole);
-        for (uint32_t f = 0; f < kSsdoFrames; f++) {
-            uint32_t push[2] = {f & 15, f & 1};
-            vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), push);
-            computeDone(COMPUTE);
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoDownscale);
-            vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
-            computeDone(COMPUTE);
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdo);
-            vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
-            computeDone(COMPUTE);
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoUpscale);
+        for (Target* t : {&ssdoPacked, &ssdoHistory[0], &ssdoHistory[1], &taaAcc}) vkCmdClearColorImage(cb, t->img.img, VK_IMAGE_LAYOUT_GENERAL, &zeroColor, 1, &whole);
+        uint32_t ssdoFrame = 0;
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ri.renderArea = sc;
+        ri.layerCount = 1;
+
+        // TAA (fn_300010): the frames of the jitter cycle, each from the G-buffer to the HDR target with the projection
+        // and eye rays shifted to the frame's sample, reconstructed by taa.comp into taaAcc; taa_resolve.frag writes the
+        // mean into the HDR target for bloom and the composite
+        for (uint32_t k = 0; k < kTaaFrames; k++) {
+            float dx = 2.0f * (radicalInverse(k + 1, 2) - 0.5f) / W, dy = 2.0f * (0.5f - radicalInverse(k + 1, 3)) / H;
+            float vp[16], pp[4] = {g.projParams[0], g.projParams[1], dx, dy};
+            std::memcpy(vp, g.viewProj, sizeof(vp));
+            for (int j = 0; j < 4; j++) vp[j * 4] -= dx * vp[j * 4 + 3], vp[j * 4 + 1] -= dy * vp[j * 4 + 3];
+            const auto SHADERS = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | FRAG | COMPUTE, TRANSFER = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+            VkMemoryBarrier2 ub{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+            ub.srcStageMask = SHADERS, ub.dstStageMask = TRANSFER, ub.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            VkDependencyInfo ud{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+            ud.memoryBarrierCount = 1;
+            ud.pMemoryBarriers = &ub;
+            vkCmdPipelineBarrier2(cb, &ud);
+            vkCmdUpdateBuffer(cb, globalsBuf.buf, offsetof(Globals, viewProj), sizeof(vp), vp);
+            vkCmdUpdateBuffer(cb, globalsBuf.buf, offsetof(Globals, projParams), sizeof(pp), pp);
+            ub = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr, TRANSFER, VK_ACCESS_2_TRANSFER_WRITE_BIT, SHADERS, VK_ACCESS_2_UNIFORM_READ_BIT};
+            vkCmdPipelineBarrier2(cb, &ud);
+
+            // G-buffer: opaque, then decals and alpha
+            for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG | COMPUTE, 0, COLOR_OUT, COLOR_W);
+            layoutTo(cb, depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, FRAG | COMPUTE, 0, DEPTH_STAGES, DEPTH_RW);
+            VkClearValue gclear[4] = {};
+            gclear[2].color = {{0, 0, 0.98f, 1}};  // no specular, shadow 1
+            VkRenderingAttachmentInfo ga[4];
+            for (int i = 0; i < 4; i++) ga[i] = attach(gbuf[i], VK_ATTACHMENT_LOAD_OP_CLEAR, gclear[i]);
+            VkClearValue dclear{};
+            dclear.depthStencil = {0.0f, 0};
+            VkRenderingAttachmentInfo da = attach(depth, VK_ATTACHMENT_LOAD_OP_CLEAR, dclear);
+            ri.colorAttachmentCount = 4;
+            ri.pColorAttachments = ga;
+            ri.pDepthAttachment = &da;
+            vkCmdBeginRendering(cb, &ri);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pGbuffer);
+            drawList(opaqueFirst, opaque);
+            drawDyn(dynOpaque);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pGbufferTwoSided);
+            drawList(twoSidedFirst, twoSided);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pBillboard);
+            drawList(billboardFirst, billboard);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDecal);
+            drawList(decalFirst, decal);
+            drawDyn(dynDecal);
+            vkCmdEndRendering(cb);
+
+            // shadow resolve into GBuffer2.a
+            layoutTo(cb, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG | COMPUTE, SAMPLED);
+            layoutTo(cb, gbuf[2], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, COLOR_OUT, COLOR_W, COLOR_OUT, COLOR_W);
+            VkRenderingAttachmentInfo g2a = attach(gbuf[2], VK_ATTACHMENT_LOAD_OP_LOAD);
+            ri.colorAttachmentCount = 1;
+            ri.pColorAttachments = &g2a;
+            ri.pDepthAttachment = nullptr;
+            vkCmdBeginRendering(cb, &ri);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pShadowResolve);
+            vkCmdDraw(cb, 3, 1, 0, 0);
+            vkCmdEndRendering(cb);
+
+            for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG | COMPUTE, SAMPLED);
+
+            for (uint32_t n = k == 0 ? kSsdoFrames - kTaaFrames + 1 : 1; n; n--, ssdoFrame++) {
+                uint32_t push[2] = {ssdoFrame & 15, ssdoFrame & 1};
+                vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), push);
+                computeDone(COMPUTE);
+                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoDownscale);
+                vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
+                computeDone(COMPUTE);
+                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdo);
+                vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
+                computeDone(COMPUTE);
+                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoUpscale);
+                vkCmdDispatch(cb, (W + 7) / 8, (H + 7) / 8, 1);
+            }
+            computeDone(FRAG);
+
+            // sun, local lights, sky, fog and cloud hats into the HDR target
+            layoutTo(cb, hdr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG | COMPUTE, 0, COLOR_OUT, COLOR_W);
+            VkRenderingAttachmentInfo ha = attach(hdr, VK_ATTACHMENT_LOAD_OP_CLEAR);
+            ri.pColorAttachments = &ha;
+            vkCmdBeginRendering(cb, &ri);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pLighting);
+            vkCmdDraw(cb, 3, 1, 0, 0);
+            if (!lights.empty()) {
+                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pLight);
+                vkCmdDraw(cb, 36, static_cast<uint32_t>(lights.size()), 0, 0);
+            }
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pSky);
+            vkCmdDraw(cb, skyIndexCount, 1, 0, 0);
+            if (g.skyVariant[1] != 0.0f || g.skyVariant[0] != 0.0f) {
+                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pSkyDisc);
+                if (g.skyVariant[1] != 0.0f) vkCmdDraw(cb, 264, 1, 0, 0);
+                if (g.skyVariant[0] != 0.0f) vkCmdDraw(cb, 264, 1, 0, 1);
+            }
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pFog);
+            vkCmdDraw(cb, 3, 1, 0, 0);
+            if (!hats.empty()) {
+                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pHat);
+                for (uint32_t i = 0; i < hats.size(); i++) vkCmdDraw(cb, hatCounts[i], 1, 0, i);
+            }
+            if (!sprites.empty()) {
+                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDistantLights);
+                vkCmdDraw(cb, 6, static_cast<uint32_t>(sprites.size()), 0, 0);
+            }
+            if (!coronas.empty()) {
+                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pCorona);
+                vkCmdDraw(cb, 6, static_cast<uint32_t>(coronas.size()), 0, 0);
+            }
+            vkCmdEndRendering(cb);
+
+            // exposure from the scene luminance (the TAA's tonemapped space and the composite), then the frame's TAA term
+            layoutTo(cb, hdr, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, COMPUTE | FRAG, SAMPLED);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pExposure);
+            vkCmdDispatch(cb, 1, 1, 1);
+            VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+            mb.srcStageMask = COMPUTE;
+            mb.srcAccessMask = STORAGE_W;
+            mb.dstStageMask = COMPUTE | FRAG | VK_PIPELINE_STAGE_2_HOST_BIT;
+            mb.dstAccessMask = STORAGE_RW | VK_ACCESS_2_HOST_READ_BIT;
+            VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+            di.memoryBarrierCount = 1;
+            di.pMemoryBarriers = &mb;
+            vkCmdPipelineBarrier2(cb, &di);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pTaa);
             vkCmdDispatch(cb, (W + 7) / 8, (H + 7) / 8, 1);
+            vkCmdPipelineBarrier2(cb, &di);
         }
-        computeDone(FRAG);
 
-        // sun, local lights, sky, fog and cloud hats into the HDR target
-        layoutTo(cb, hdr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
-        VkRenderingAttachmentInfo ha = attach(hdr, VK_ATTACHMENT_LOAD_OP_CLEAR);
-        ri.pColorAttachments = &ha;
+        layoutTo(cb, hdr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG | COMPUTE, 0, COLOR_OUT, COLOR_W);
+        VkRenderingAttachmentInfo ta = attach(hdr, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+        ri.pColorAttachments = &ta;
         vkCmdBeginRendering(cb, &ri);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pLighting);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pTaaResolve);
         vkCmdDraw(cb, 3, 1, 0, 0);
-        if (!lights.empty()) {
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pLight);
-            vkCmdDraw(cb, 36, static_cast<uint32_t>(lights.size()), 0, 0);
-        }
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pSky);
-        vkCmdDraw(cb, skyIndexCount, 1, 0, 0);
-        if (g.skyVariant[1] != 0.0f || g.skyVariant[0] != 0.0f) {
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pSkyDisc);
-            if (g.skyVariant[1] != 0.0f) vkCmdDraw(cb, 264, 1, 0, 0);
-            if (g.skyVariant[0] != 0.0f) vkCmdDraw(cb, 264, 1, 0, 1);
-        }
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pFog);
-        vkCmdDraw(cb, 3, 1, 0, 0);
-        if (!hats.empty()) {
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pHat);
-            for (uint32_t i = 0; i < hats.size(); i++) vkCmdDraw(cb, hatCounts[i], 1, 0, i);
-        }
-        if (!sprites.empty()) {
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDistantLights);
-            vkCmdDraw(cb, 6, static_cast<uint32_t>(sprites.size()), 0, 0);
-        }
-        if (!coronas.empty()) {
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pCorona);
-            vkCmdDraw(cb, 6, static_cast<uint32_t>(coronas.size()), 0, 0);
-        }
         vkCmdEndRendering(cb);
-
-        // exposure from the scene luminance, then the composite
         layoutTo(cb, hdr, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, COMPUTE | FRAG, SAMPLED);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pExposure);
-        vkCmdDispatch(cb, 1, 1, 1);
-        VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-        mb.srcStageMask = COMPUTE;
-        mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-        mb.dstStageMask = FRAG | VK_PIPELINE_STAGE_2_HOST_BIT;
-        mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_HOST_READ_BIT;
-        VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-        di.memoryBarrierCount = 1;
-        di.pMemoryBarriers = &mb;
-        vkCmdPipelineBarrier2(cb, &di);
 
         // bloom: bright pass, four blurred levels, summed back up (fn_2e99f0, fn_2d5d70)
         auto bloomPass = [&](uint32_t dst, uint32_t src, uint32_t mode, float weight) {
@@ -1607,27 +1666,14 @@ struct Renderer::Impl {
         vkCmdCopyImageToBuffer(cb, ldr.img.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buf, 1, &rc);
         ctx.submitWait(cb);
 
-        // box-filter the supersampled image in linear light (the composite encodes with gamma DesaturateGamma.y)
-        float gamma = L.DesaturateGamma[1];
-        std::vector<uint8_t> out(size_t(cam.width) * cam.height * 3);
+        std::vector<uint8_t> out(size_t(W) * H * 3);
         const uint8_t* px = static_cast<const uint8_t*>(readback.mapped);
-        float toLin[256];
-        for (int i = 0; i < 256; i++) toLin[i] = std::pow(i / 255.0f, 1.0f / gamma);
-        const int ss = kSupersample;
-        for (int y = 0; y < cam.height; y++)
-            for (int x = 0; x < cam.width; x++)
-                for (int ch = 0; ch < 3; ch++) {
-                    float s = 0;
-                    for (int sy = 0; sy < ss; sy++)
-                        for (int sx = 0; sx < ss; sx++) s += toLin[px[(size_t(y * ss + sy) * W + (x * ss + sx)) * 4 + ch]];
-                    float enc = std::pow(s / (ss * ss), gamma);
-                    out[(size_t(y) * cam.width + x) * 3 + ch] = static_cast<uint8_t>(std::clamp(enc * 255.0f + 0.5f, 0.0f, 255.0f));
-                }
-        if (!stbi_write_png(png.c_str(), cam.width, cam.height, 3, out.data(), cam.width * 3)) fatal("cannot write " + png);
+        for (size_t i = 0; i < size_t(W) * H; i++) std::memcpy(&out[i * 3], &px[i * 4], 3);
+        if (!stbi_write_png(png.c_str(), W, H, 3, out.data(), W * 3)) fatal("cannot write " + png);
         const float* ex = static_cast<const float*>(exposureBuf.mapped);
 
         for (auto& t : gbuf) ctx.destroy(t.img);
-        for (Target* t : {&depth, &hdr, &ldr, &ssdoDepth, &ssdoPacked, &ao, &ssdoHistory[0], &ssdoHistory[1]}) ctx.destroy(t->img);
+        for (Target* t : {&depth, &hdr, &ldr, &ssdoDepth, &ssdoPacked, &ao, &ssdoHistory[0], &ssdoHistory[1], &taaAcc}) ctx.destroy(t->img);
         for (auto& t : bloom) ctx.destroy(t.img);
         ctx.destroy(readback);
         ctx.destroy(drawBuf);

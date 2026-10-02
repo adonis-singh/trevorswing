@@ -8,7 +8,7 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     vec4 camUp;          // xyz * tan(vfov/2)
     vec4 camForward;     // xyz unit view direction
     vec4 screenSize;     // w, h, 1/w, 1/h of the render targets
-    vec4 projParams;     // x near plane (depth = near / viewZ)
+    vec4 projParams;     // x near plane (depth = near / viewZ), zw the TAA jitter: NDC offset (y down) of each pixel's sample
 
     vec4 globalScalars, globalScalars2, globalScalars3;
     vec4 gDirectionalLight, gDirectionalColour;
@@ -77,8 +77,9 @@ layout(std140, set = 0, binding = 0) uniform Globals {
 #endif
 layout(std430, set = 0, binding = 3) EXPOSURE_ACCESS buffer ExposureBuf { vec4 exposure; } E;
 
-// World-space direction from the eye through a pixel centre (uv in 0..1, y down), not normalised.
+// World-space direction from the eye through a pixel's jittered sample (uv of the pixel centre, 0..1, y down), not
+// normalised.
 vec3 eyeRay(vec2 uv) {
-    vec2 ndc = uv * 2.0 - 1.0;
+    vec2 ndc = uv * 2.0 - 1.0 + G.projParams.zw;
     return G.camForward.xyz + ndc.x * G.camRight.xyz - ndc.y * G.camUp.xyz;
 }

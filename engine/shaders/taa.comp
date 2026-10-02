@@ -1,0 +1,38 @@
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+// One frame of GTA V Enhanced's TAA resolve, PS_Temporal (fxdb 09643, TemporalAA technique pass 0, drawn by fn_300010
+// @0x302362), for a static camera: the current frame reconstructed at the pixel centre from its 3 x 3 jittered
+// samples with the UnjitterSampleWeights, each sample weighted by 1 / (1 + luma x exposure) (the shader's tonemapped
+// space, TEXCOORD.z = exp2(TemporalAAParams1.z x ev + .w), (1, 0) live). Added to the accumulator; taa_resolve.frag
+// takes the mean over the jitter cycle. The history reprojection is the identity for a static camera (PrevViewRotProj
+// carries the current jitter), so the expected TAA output over the cycle phase is that mean whatever the history
+// weights; the history clip to the neighbourhood (TemporalAAParams5) is not applied.
+#include "globals.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 2, binding = 5) uniform texture2D hdrTex;
+layout(set = 2, binding = 17, rgba32f) uniform image2D taaAcc;
+
+// fn_308db0 @0x30924f: weight exp(-2.29 |d s|^2), s = 1 + 0.5 x a TAA setting (+0x250); 2.29 s^2 solved from the
+// live UnjitterSampleWeights (gta_taa_peek, 40 frames, max error 6e-8)
+const float kUnjitterSharpness = 3.571441;
+const vec3 kLuma = vec3(0.2125, 0.7154, 0.0721);
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = ivec2(G.screenSize.xy);
+    if (any(greaterThanEqual(p, size))) return;
+    vec2 jitter = G.projParams.zw * G.screenSize.xy * 0.5;
+    float z = E.exposure.x;
+    vec3 sum = vec3(0.0);
+    float wsum = 0.0;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++) {
+            vec2 d = vec2(x, y) + jitter;
+            float w = exp(-kUnjitterSharpness * dot(d, d));
+            vec3 c = texelFetch(hdrTex, clamp(p + ivec2(x, y), ivec2(0), size - 1), 0).rgb;
+            sum += w * c / (dot(kLuma, c) * z + 1.0);
+            wsum += w;
+        }
+    imageStore(taaAcc, p, imageLoad(taaAcc, p) + vec4(sum / wsum, 1.0));
+}

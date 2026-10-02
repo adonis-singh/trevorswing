@@ -52,3 +52,21 @@ Open: water, SSAO (ssdo programs), corona flares, sky plane, LOD fade dither, tr
   (raycast_overview 0.15, street 0.3, mazebank 0.3-0.5, from_south > 0.5). SIFT GTA vs engine is anisotropic
   (sx 1.003-1.005, sy 1.006-1.017). GTA's rendered camera coordinate (GET_FINAL_RENDERED_CAM_COORD), the occlusion
   viewports and the game viewport all have the eye exactly at the requested coordinate. Cause not found.
+
+## 10-02 02:xx TAA
+- gta_taa_peek.py: hooks the cbuffer upload of the TAA paths (callers in fn_2ff4e0..fn_302e5c; the live one is
+  fn_300010, upload returns to 0x3007d4) and fn_350630; persp_from_south 1300, 40 frames (data/scratch/engine-render/taa).
+  The draw is TemporalAA technique 0 pass 0 (PS_Temporal 09643).
+- Jitter: 8-frame cycle, pixel offset (H2(i) - 0.5, 0.5 - H3(i)), i = 1..8, exactly. UnjitterSampleWeights =
+  normalised exp(-3.571441 |t + jitter|^2) over 3x3, max error 6e-8 (fn_308db0 @0x30924f: exp(-2.29 |d s|^2),
+  s = 1 + 0.5 [r13+0x250], so [r13+0x250] ~ 0.4977). History weights Params0.zw follow frame time (ln w = 1.5 ln z).
+- SharpenParams (TAA object 0x142ed2460 word +0x32) is read by nothing; an LDR sharpen of the engine renders lowered
+  ssim and a slight blur raised it (scale/sharpen_test.py), consistent with no sharpen.
+- Engine: 8 jittered frames per render at 1x (kSupersample and the linear-light box filter removed), viewProj and
+  projParams.zw updated per frame by vkCmdUpdateBuffer; taa.comp accumulates the tonemapped-space reconstruction,
+  taa_resolve.frag writes the mean back to HDR before bloom. SSDO's 32 frames spread 25 + 7.
+- Oracle data/scratch/engine-render/oracle_taa vs oracle_cut3 (same renderer otherwise): ssim 0.7692 -> 0.7888, better
+  in 132/132; grad_corr 0.5132 -> 0.5278 (130 better); psnr 24.14 -> 24.22; mae 0.0420 -> 0.0421; tier 1 28 -> 31,
+  tier 2 72 -> 73. Largest gains gta_raycast_traffic +0.054, raycast_overview +0.030, raycast_car +0.026. Per-shot
+  time 0.25-1.3 s as before. Contact sheet taa/contact.jpg (GTA / supersampled / TAA, 4 shots) and 1:1 crops
+  taa/crop.png: TAA edges are softer than the supersampled ones, as GTA's are.
