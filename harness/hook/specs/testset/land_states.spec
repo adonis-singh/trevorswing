@@ -37,6 +37,7 @@ hook jl_denter 12e6080
 hook jl_dcheck 12e61d0
   pre  regs
   pre  obj    rcx 0x378
+  pre  lock   [[rcx+0x128]+0x128]+0x68 1
   pre  actor  [[rcx+0x10]] 0x80
   pre  mover  [[rcx+0x128]+0xf8] 0x780
   pre  graph  [[rcx+0x128]+0x50]+0xa0 16
@@ -89,6 +90,8 @@ hook jli_denter 1366250
 hook jli_dcheck 1366330
   pre  regs
   pre  obj    rcx 0x1c8
+  pre  lock60 [[rcx+0x128]+0x60] 8
+  pre  c2d8   [[rcx+0x128]+0x2d8] 8
   pre  actor  [[rcx+0x10]] 0x80
   pre  mover  [[rcx+0x128]+0xf8] 0x780
   pre  graph  [[rcx+0x128]+0x50]+0xa0 16
@@ -165,7 +168,7 @@ hook rl_dvf23 12fc810
 hook ld_tm70 1103340
   pre  regs
   post regs
-  callers 12e61d0-12e68f0
+  callers 12e61d0-12e68f0 1366330-13667d0
 hook ld_tm78 11035c0
   pre  regs
   post regs
@@ -173,7 +176,7 @@ hook ld_tm78 11035c0
 hook ld_tmb0 1103dc0
   pre  regs
   post regs
-  callers 12e61d0-12e68f0
+  callers 12e61d0-12e68f0 1366330-13667d0
 hook ld_tmc8 11048d0
   pre  regs
   post regs
@@ -209,7 +212,7 @@ hook ld_tm270 110dd50
 hook ld_tm2a8 110f620
   pre  regs
   post regs
-  callers 12e6910-12e69f0 12fc710-12fc810
+  callers 12e6910-12e69f0 12fc710-12fc810 1366330-13667d0
 hook ld_tm330 1114d00
   pre  regs
   post regs
@@ -249,7 +252,7 @@ hook ld_tm6f0 112e950
 hook ld_tm6f8 112eb90
   pre  regs
   post regs
-  callers 12e61d0-12e68f0 12c4ee0-12c53a0
+  callers 12e61d0-12e68f0 12c4ee0-12c53a0 1366330-13667d0
 hook ld_tm700 112ede0
   pre  regs
   post regs
@@ -274,3 +277,53 @@ hook ld_range 3257000
   pre  regs
   post regs
   callers 12e61d0-12e68f0 1366330-13667d0 12c4ee0-12c53a0
+# Callees of the checks that only answer: Idle slot 0x1103080, time in state, Ready 0x115e000, tracker mode,
+# 0x3471260, the anim transition 0x11a0420 (its request at r9), the drivers' vf37 (Run 0x13054f0) and vf20 (Idle
+# 0x1363bf0), the mover velocity vf16 0x350f0e0 (out at rdx), the clip instances the checks look up (id
+# +0x3c8, length +0x400, first word) and the window reset 0x14563e0 (it rewrites driver +0x180..+0x1a0).
+hook ld_tm68 1103080
+  pre  regs
+  post regs
+  callers 12e69f0-12e6a70 1366330-13667d0
+hook ld_tis 3673d70
+  pre  regs
+  post regs
+  callers 12e61d0-12e68f0 1366330-13667d0 12c4ee0-12c53a0
+hook ld_ready 115e000
+  pre  regs
+  post regs
+  callers 12e61d0-12e68f0
+hook ld_trkmode f30370
+  pre  regs
+  post regs
+  callers 1366330-13667d0
+hook ld_hard 3471260
+  pre  regs
+  post regs
+  callers 1366330-13667d0
+hook ld_animtrans 11a0420
+  pre  regs
+  pre  req    r9 0x26
+  post regs
+  callers 1366330-13667d0 12c4ee0-12c53a0
+hook ld_vf37 13054f0
+  pre  regs
+  post regs
+  callers 12e61d0-12e68f0
+hook ld_vf20 1363bf0
+  pre  regs
+  post regs
+  callers 1366330-13667d0
+hook ld_movervel 350f0e0
+  pre  regs
+  post vel    @rdx 12
+  callers 12e61d0-12e68f0
+hook ld_clip 28b6720
+  post regs
+  post head   rax 4
+  post clip   rax+0x3c8 0x3c
+  callers 12e61d0-12e68f0 1366330-13667d0 12c4ee0-12c53a0
+hook ld_winreset 14563e0
+  pre  regs
+  post win    @rdx 0x20
+  callers 1366330-13667d0
