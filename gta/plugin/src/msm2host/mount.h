@@ -57,7 +57,7 @@ public:
     // TransitionLedgeGrab's call (tm, &data, 0, 0, 0).
     bool mount(const msm2::state::LedgeMountData& d) override;
     // The free-run launch 0x1114e70(tm, forced, trackerForced, needFlagB, timed, ledge, withFlag42); LS ledges have
-    // no markup component, so the ledge argument is only whether one was passed.
+    // no markup component, so the ledge's markup is always null.
     bool freeRunLaunch(bool forced, bool trackerForced, bool needFlagB, bool timed, bool withFlag42);
 
 private:
