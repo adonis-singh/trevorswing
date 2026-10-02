@@ -1,0 +1,10 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/peter_sprint_edge.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateFall": 1
+  },
+  "covers": "Peter: RT + full stick on the same frame a few steps from the peter_tower roof edge (the GTA freerun run.pad input): sprint mount, ledge step-down or vault off the edge, fall and land.",
+  "pad_ms": [435, 1619, 243, 3000, 3000]
+}
