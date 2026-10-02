@@ -6,8 +6,8 @@
 //   Leap:   check() [0x1346430; true: back into the wall run through TransitionWallRun 0x1127070 (flags 0x4043,
 //           anim 0xf0be60c6) or Fall, OnExit ran] -> motion() [batch A] -> batch() [batch B, driver batch]
 // Frame A is the hero's matrix (the hero is the entity kHeroKey), frame B the target wall's, the identity for the
-// host's walls (not entities). STAND-INs: no MSM2 mover attach, no HeroMoverManager feet, no hand IK (the
-// acquisitions fail), no enter sound or launch rumble.
+// host's walls (not entities). STAND-INs: no MSM2 mover attach, no HeroMoverManager feet, no enter sound or
+// launch rumble.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -57,6 +57,7 @@ public:
     // 0xf56fe0's basis while in the Leap: 0x1344d50 and 0x13452c0 on the processor, then its target wall normal.
     Vec3 probeNormal(WallRunLeapHost& h);
     bool active() const;
+    WebLine line(int hand) const;  // its web line from hand 0 (left) / 1 (right)
 
 private:
     struct Impl;

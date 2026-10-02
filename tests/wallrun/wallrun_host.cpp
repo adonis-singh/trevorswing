@@ -276,9 +276,9 @@ struct Run {
   bool slingReentered = false;
   Vec3 slingEntry{}, slingExit{}, slingFacing{};
   float slingSpeed = 0;  // the horizontal mover speed at its entry
-  // The corner states' web line (HostWallRun::line): frames it was drawn, its hand and world end on the last.
-  int lineFrames = 0, lineHand = -1;
-  Vec3 lineEnd{};
+  // The sub-states' web lines (HostWallRun::line) per hand: frames drawn, world end on the last of them.
+  int lineFrames[2] = {};
+  Vec3 lineEnd[2]{};
   int huntOk = 0;  // frames with the probe's jump hunt ok
   // The probe's ledge contour 0 (TryTopMount's): frames ok in the wall run, the first one's hero height and height.
   int topContourFrame = -1, topContourFrames = 0;
@@ -412,7 +412,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     if (wasSling && !wr.cornerSling()) r.slingReentered = wr.active(), r.slingExit = pos, r.slingFacing = fwd;
     r.slingFrames += wr.cornerSling();
     for (int hand = 0; hand < 2; hand++)
-      if (const WebLine l = wr.line(hand); l.on) r.lineFrames++, r.lineHand = hand, r.lineEnd = l.anchor;
+      if (const WebLine l = wr.line(hand); l.on) r.lineFrames[hand]++, r.lineEnd[hand] = l.anchor;
     if (wr.topMount() && !wasTopMount && r.topMountFrame < 0)
       r.topMountFrame = i, r.topMountClip = anim.heroGraph().Current(0)->cls->hash();
     if (wasTopMount && !wr.topMount()) r.topMountExit = pos;
@@ -829,7 +829,11 @@ int main(int argc, char** argv) {
               n.startFrame, n.huntOk, n.animToFrame, n.animToFrame + n.animToFrames - 1, n.animToClip,
               int(n.animToReentered), n.animToExit.x, n.animToExit.y, n.animToExit.z, n.topY, n.exitFrame, s.jumps,
               s.falls, s.locks, n.animToCamMoved, n.animToCamGap);
+  std::printf("anim to wall run line: left %d frames end (%.2f, %.2f, %.2f), right %d frames end (%.2f, %.2f, %.2f)\n",
+              n.lineFrames[0], n.lineEnd[0].x, n.lineEnd[0].y, n.lineEnd[0].z, n.lineFrames[1], n.lineEnd[1].x,
+              n.lineEnd[1].y, n.lineEnd[1].z);
   k.eq_u32(n.animToFrame >= 0, 1, "the jump hunt under the storey enters HeroStateWallRunAnimToWallRun", 0);
+  k.eq_u32(n.lineFrames[0] + n.lineFrames[1], 0, "Wall_Run_Out_2m has no StartWebLineEvent, so no web line", 0);
   k.eq_u32(n.animToClip, 0x8f3b38a1, "within 2.66 m out: Wall_Run_Out_2m", 0);
   k.eq_u32(n.animToFrames >= 5 && n.animToReentered, 1, "AnimToWallRun ends back in the wall run", 0);
   k.eq_u32(n.animToExit.y > 12.0f && n.animToExit.z > -2.1f && n.animToExit.z < -1.5f, 1,
@@ -851,6 +855,9 @@ int main(int argc, char** argv) {
   for (uint32_t c : p.leapClips) std::printf(" %08x", c);
   std::printf(", back in the wall run %d, top y %.2f, exit frame %d, jumps %d, falls %d, locks %d\n",
               int(p.leapReentered), p.topY, p.exitFrame, t.jumps, t.falls, t.locks);
+  std::printf("leap lines: left %d frames end (%.2f, %.2f, %.2f), right %d frames end (%.2f, %.2f, %.2f)\n",
+              p.lineFrames[0], p.lineEnd[0].x, p.lineEnd[0].y, p.lineEnd[0].z, p.lineFrames[1], p.lineEnd[1].x,
+              p.lineEnd[1].y, p.lineEnd[1].z);
   k.eq_u32(p.leapFrame >= p.startFrame + 9 && p.leapFrame <= p.startFrame + 12, 1,
            "A with the stick into the face and no ledge above enters HeroStateWallRunLeap", 0);
   k.eq_u32(p.leapTarget.y > p.leapY0 + 18.0f && p.leapTarget.y < p.leapY0 + 22.0f && std::fabs(p.leapTarget.z) < 0.05f, 1,
@@ -860,6 +867,11 @@ int main(int argc, char** argv) {
   k.eq_u32(std::fabs(p.leapY1 - p.leapTarget.y) < 0.5f && p.leapMinZ > -2.0f, 1,
            "the Leap lands at the target's height within 2 m of the face", 0);
   k.eq_u32(p.leapReentered && p.topY > p.leapY1 + 3.0f, 1, "the Leap lands back in the wall run, which goes on up", 0);
+  // 0x13460a0: the hands' lines 0.15 m either side of the target along the face (the target's side axis).
+  k.eq_u32(p.lineFrames[0] > 0 && p.lineFrames[0] == p.lineFrames[1] && p.lineFrames[0] < p.leapFrames &&
+               std::fabs(p.lineEnd[0].y - p.leapTarget.y) < 1e-3f && std::fabs(p.lineEnd[1].y - p.leapTarget.y) < 1e-3f &&
+               std::fabs(std::fabs(p.lineEnd[0].x - p.lineEnd[1].x) - 0.3f) < 1e-3f,
+           1, "the Leap shoots both hands' lines at the target", 0);
   k.eq_u32(t.falls, 0, "no fall (leap)", 0);
   k.eq_u32(t.locks, 0, "ability lock released (leap)", 0);
 
@@ -878,11 +890,11 @@ int main(int argc, char** argv) {
   k.eq_u32(cr.cornerFrame > cr.startFrame && cr.cornerFrame <= cr.startFrame + 15, 1,
            "running head on off the face's side edge within 0.5 s enters HeroStateWallRunCornerHook", 0);
   k.eq_u32(cr.cornerClip, 0xa46429be, "CornerHook plays its clip", 0);
-  std::printf("corner hook line: %d frames, hand %d, end (%.2f, %.2f, %.2f)\n", cr.lineFrames, cr.lineHand, cr.lineEnd.x,
-              cr.lineEnd.y, cr.lineEnd.z);
+  std::printf("corner hook line: left %d frames, right %d frames, end (%.2f, %.2f, %.2f)\n", cr.lineFrames[0],
+              cr.lineFrames[1], cr.lineEnd[1].x, cr.lineEnd[1].y, cr.lineEnd[1].z);
   // The face ends at x 1.5; the hero runs +x with the wall (z 0) on its right.
-  k.eq_u32(cr.lineFrames > 0 && cr.lineFrames < cr.cornerFrames && cr.lineHand == 1 &&
-               std::fabs(cr.lineEnd.x - 1.5f) < 1.0f && std::fabs(cr.lineEnd.z - 0.5f) < 1e-3f,
+  k.eq_u32(cr.lineFrames[0] == 0 && cr.lineFrames[1] > 0 && cr.lineFrames[1] < cr.cornerFrames &&
+               std::fabs(cr.lineEnd[1].x - 1.5f) < 1.0f && std::fabs(cr.lineEnd[1].z - 0.5f) < 1e-3f,
            1, "CornerHook shoots its right hand's line at the corner, 0.5 m into the wall", 0);
   // lead 0.03 + turn 0.23 (90 degrees from the run's +x to the camera's +z) + tail 0.15 = 0.41 s.
   k.eq_u32(cr.cornerFrames, 13, "CornerHook lasts lead + turn + tail", 0);
@@ -971,11 +983,11 @@ int main(int argc, char** argv) {
   k.eq_u32(sr.cornerFrame < 0 && sr.slingFrame > sr.startFrame + 15 && sr.slingEntry.x < -8.0f, 1,
            "losing the face past its side edge after 0.5 s, the stick into it, enters HeroStateWallRunCornerSling", 0);
   k.eq_u32(sr.slingClip, 0xc492023, "CornerSling plays WallRun_JumpOff_Corner", 0);
-  std::printf("corner sling line: %d frames, hand %d, end (%.2f, %.2f, %.2f)\n", sr.lineFrames, sr.lineHand, sr.lineEnd.x,
-              sr.lineEnd.y, sr.lineEnd.z);
+  std::printf("corner sling line: left %d frames, right %d frames, end (%.2f, %.2f, %.2f)\n", sr.lineFrames[0],
+              sr.lineFrames[1], sr.lineEnd[0].x, sr.lineEnd[0].y, sr.lineEnd[0].z);
   // The face ends at x -8; the hero runs -x with the wall (z 0) on its left.
-  k.eq_u32(sr.lineFrames > 0 && sr.lineFrames < sr.slingFrames && sr.lineHand == 0 &&
-               std::fabs(sr.lineEnd.x + 8.0f) < 1.0f && std::fabs(sr.lineEnd.z - 0.5f) < 1e-3f,
+  k.eq_u32(sr.lineFrames[1] == 0 && sr.lineFrames[0] > 0 && sr.lineFrames[0] < sr.slingFrames &&
+               std::fabs(sr.lineEnd[0].x + 8.0f) < 1.0f && std::fabs(sr.lineEnd[0].z - 0.5f) < 1e-3f,
            1, "CornerSling shoots its left hand's line at the corner, 0.5 m into the wall", 0);
   k.eq_u32(sr.slingEntry.x - sr.slingExit.x > 4.0f && sr.slingExit.z - sr.slingEntry.z > 4.0f, 1,
            "the sling carries the hero on along the run and around the corner", 0);

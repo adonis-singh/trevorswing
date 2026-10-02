@@ -1,7 +1,6 @@
 // HeroStateWallRunLeap on the host: its entry, processor and driver calls over the wall run host and the hero graph.
 #include "wallrun_leap.h"
 
-#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -9,6 +8,7 @@
 #include "coords.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
+#include "swing_anim_graph.h"
 
 namespace msm2host {
 
@@ -24,11 +24,6 @@ namespace {
 // The hero's entity handle. Host wall handles are World entities (24 bits), so they never equal it.
 constexpr uint32_t kHeroKey = 0x80000000u;
 
-// StartWebLineEvent +0x138 HandType: enum 0x1d9b2bb0, the index of its name hash (table 0x9c7b250), 0 by default.
-constexpr uint32_t kHandType = 0xe20806ea;
-constexpr uint32_t kHandNames[] = {0x5a5b5a9f, 0xcd169386, 0xeb643a7d, 0x3a04c160,
-                                   0x1dc10b11, 0x86c1a209, 0xe7ce3672, 0x7cce9f6a};
-
 }  // namespace
 
 struct HostWallRunLeap::Impl final : wr::WallRunLeapTransitionCalls, wr::WallRunLeapCalls, wr::WallRunLeapLocalCalls {
@@ -43,6 +38,8 @@ struct HostWallRunLeap::Impl final : wr::WallRunLeapTransitionCalls, wr::WallRun
     ag::Graph::Event found{};  // the last FindWingsuit entry
     bool requested = false;
     bool on = false;
+    // The web line system [cache+0x2e8]: the leap's lines, id hand + 1.
+    WebLine lines[2]{};
 
     Impl(SwingAnim& a, const WallRunTuning& tuning) : anim(a), graph(a.heroGraph()), t(tuning) {}
 
@@ -115,13 +112,7 @@ struct HostWallRunLeap::Impl final : wr::WallRunLeapTransitionCalls, wr::WallRun
         std::memcpy(&bits, &static_cast<const ag::Graph::Event*>(e)->time, 4);
         return bits;
     }
-    int32_t WingsuitHand(const void* e) override {
-        const uint32_t* v = static_cast<const ag::Graph::Event*>(e)->ev->Field(kHandType);
-        if (!v) return 0;
-        const auto it = std::find(std::begin(kHandNames), std::end(kHandNames), *v);
-        if (it == std::end(kHandNames)) throw std::logic_error("wall run leap: StartWebLineEvent HandType not in enum 0x1d9b2bb0");
-        return int32_t(it - std::begin(kHandNames));
-    }
+    int32_t WingsuitHand(const void* e) override { return WebLineHandOf(*static_cast<const ag::Graph::Event*>(e)->ev); }
     float ConfigRange(const void* c, uint32_t hash) override {
         const auto e = graph.FirstEvent(instance(c), hash);
         return e ? e->time : -1.0f;
@@ -139,11 +130,17 @@ struct HostWallRunLeap::Impl final : wr::WallRunLeapTransitionCalls, wr::WallRun
         std::memcpy(&v, reinterpret_cast<const uint8_t*>(&t.run) + 0xb0, 4);
         return v;
     }
-    // STAND-IN: no hand IK; every acquisition fails, so no target is set.
-    bool HasIk() override { return false; }
-    bool IkAcquire(uint32_t*, uint32_t) override { return false; }
-    void IkTarget(uint32_t, uint32_t, const Vec3&) override { unreachable("hand IK target"); }
-    void IkRelease(uint32_t*) override {}
+    bool HasWebLines() override { return true; }
+    bool LineStart(uint32_t* id, uint32_t hand) override {
+        *id = hand + 1;
+        lines[hand] = {};
+        return true;
+    }
+    void LineTarget(uint32_t id, uint32_t, const Vec3& p) override { lines[id - 1] = {true, p}; }
+    void LineRelease(uint32_t* id) override {
+        if (*id) lines[*id - 1] = {};
+        *id = 0;
+    }
     float FrameRate() override { return kMsm2FrameRate; }
 
     // WallRunLeapLocalCalls
@@ -168,6 +165,7 @@ void HostWallRunLeap::reset() {
     std::memcpy(&m.p, &m.t.jumpProc, offsetof(wr::WallRunLeap, hero_handle));
     m.requested = false;
     m.on = false;
+    m.lines[0] = m.lines[1] = {};
 }
 
 bool HostWallRunLeap::request(WallRunLeapHost& h) {
@@ -222,5 +220,7 @@ Vec3 HostWallRunLeap::probeNormal(WallRunLeapHost& h) {
 }
 
 bool HostWallRunLeap::active() const { return m_->on; }
+
+WebLine HostWallRunLeap::line(int hand) const { return m_->lines[hand]; }
 
 }  // namespace msm2host

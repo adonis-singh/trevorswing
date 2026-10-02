@@ -79,7 +79,7 @@ const Mat4 kIdent = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 enum Call : uint32_t {
   kResolve, kPos, kEntity, kMatrix, kAttach, kFlagsSet, kFlagsClear, kDetach, kA8Enter, kA8Exit, kAnimReq, kRate,
   kClipFind, kClipRelease, kWingsuit, kHand, kRange, kMoverVel, kSound, kBaseExit, kRumble, kMove, kFeet1, kFeet2,
-  kFeet3, kTip, kReach, kIkAcquire, kIkTarget, kIkRelease, kFps, kWallRun, kFall, kWallInfo, kPressed, kNormal,
+  kFeet3, kTip, kReach, kLineStart, kLineTarget, kLineRelease, kFps, kWallRun, kFall, kWallInfo, kPressed, kNormal,
   kProbe, kContact, kRef, kDir, kPoint, kRequest, kConsume
 };
 
@@ -89,7 +89,7 @@ struct Ctx {
   const uint8_t* base = nullptr;
   alignas(16) uint8_t cache[0x300] = {}, actor[0x90] = {}, hero[0x90] = {}, tm[0x800] = {}, graph[0xb0] = {};
   alignas(16) uint8_t probe[0x90] = {}, a8[0x10] = {}, mover[0x10] = {}, mgr[0x10] = {};
-  alignas(16) uint8_t ik[0x10] = {}, drvcomp[0x10] = {}, btn[0x10] = {}, ssm[0xe40] = {}, W[0x10] = {};
+  alignas(16) uint8_t lines[0x10] = {}, drvcomp[0x10] = {}, btn[0x10] = {}, ssm[0xe40] = {}, W[0x10] = {};
   alignas(16) uint8_t ent[2][0x10] = {}, clip[3][0x410] = {}, entry[0x10] = {}, alloc[0x10] = {};
   alignas(16) WallRunLeapContact contact{};
   alignas(16) Mat4 ent_m[2]{};
@@ -99,7 +99,7 @@ struct Ctx {
   const void* ssm_vt[0x20] = {};
   WallRunLeap* proc = nullptr;
   uint32_t hero_h = 0, wall_h = 0, self_h = 0, ik_next = 0;
-  bool has_ent[2] = {}, has_probe = false, has_a8 = false, has_drvcomp = false, has_ik = false;
+  bool has_ent[2] = {}, has_probe = false, has_a8 = false, has_drvcomp = false, has_lines = false;
   bool has_clip[3] = {}, has_entry = false, has_contact = false;
   uint32_t clip_id[3] = {}, last_id = 0, entry_time = 0;
   int32_t hand = 0;
@@ -249,18 +249,18 @@ struct Port final : WallRunLeapCalls {
     call(0, kReach);
     return c.reach;
   }
-  bool HasIk() override { return c.has_ik; }
-  bool IkAcquire(uint32_t* id, uint32_t hand) override {
-    call(0, kIkAcquire), val(0, *id), val(0, 3u), val(0, hand), val(0, 0ull), val(0, 0u), val(0, 0u);
+  bool HasWebLines() override { return c.has_lines; }
+  bool LineStart(uint32_t* id, uint32_t hand) override {
+    call(0, kLineStart), val(0, *id), val(0, 3u), val(0, hand), val(0, 0ull), val(0, 0u), val(0, 0u);
     const bool ok = c.r_ik[hand];
     if (ok) *id = c.ik_next + hand;
     return ok;
   }
-  void IkTarget(uint32_t id, uint32_t entity, const Vec3& p) override {
-    call(0, kIkTarget), val(0, id), val(0, entity), val(0, p), val(0, uint8_t(0));
+  void LineTarget(uint32_t id, uint32_t entity, const Vec3& p) override {
+    call(0, kLineTarget), val(0, id), val(0, entity), val(0, p), val(0, uint8_t(0));
   }
-  void IkRelease(uint32_t* id) override {
-    call(0, kIkRelease), val(0, *id), val(0, 0u), val(0, 0u);
+  void LineRelease(uint32_t* id) override {
+    call(0, kLineRelease), val(0, *id), val(0, 0u), val(0, 0u);
     *id = ~*id;
   }
   float FrameRate() override {
@@ -490,20 +490,20 @@ MSABI float s_reach(const void* cache) {
   call(1, kReach);
   return c.reach;
 }
-MSABI bool s_ik_acquire(const void* ik, uint32_t* id, uint32_t a, uint32_t hand, uint64_t b, uint32_t d, uint32_t e) {
-  need(ik == c.ik && hand < 2);
-  call(1, kIkAcquire), val(1, *id), val(1, a), val(1, hand), val(1, b), val(1, d), val(1, e);
+MSABI bool s_line_start(const void* lines, uint32_t* id, uint32_t a, uint32_t hand, uint64_t b, uint32_t d, uint32_t e) {
+  need(lines == c.lines && hand < 2);
+  call(1, kLineStart), val(1, *id), val(1, a), val(1, hand), val(1, b), val(1, d), val(1, e);
   const bool ok = c.r_ik[hand];
   if (ok) *id = c.ik_next + hand;
   return ok;
 }
-MSABI void s_ik_target(const void* ik, uint32_t id, uint32_t entity, const Vec3* p, uint8_t z) {
-  need(ik == c.ik);
-  call(1, kIkTarget), val(1, id), val(1, entity), val(1, *p), val(1, z);
+MSABI void s_line_target(const void* lines, uint32_t id, uint32_t entity, const Vec3* p, uint8_t z) {
+  need(lines == c.lines);
+  call(1, kLineTarget), val(1, id), val(1, entity), val(1, *p), val(1, z);
 }
-MSABI void s_ik_release(const void* ik, uint32_t* id, uint32_t a, uint32_t b) {
-  need(ik == c.ik);
-  call(1, kIkRelease), val(1, *id), val(1, a), val(1, b);
+MSABI void s_line_release(const void* lines, uint32_t* id, uint32_t a, uint32_t b) {
+  need(lines == c.lines);
+  call(1, kLineRelease), val(1, *id), val(1, a), val(1, b);
   *id = ~*id;
 }
 MSABI float s_fps(const uint8_t* clock) {
@@ -608,9 +608,9 @@ void random_proc(Rng& r, WallRunLeap& p) {
   p.grab_time = r.chance(10) ? near(r, 0.25f) : maybe(r, r.uni(0, 0.5f));
   p.release_time = maybe(r, r.uni(0, 0.5f));
   p.hands = uint8_t(r.next());
-  p.ik[0] = uint32_t(r.next()), p.ik[1] = uint32_t(r.next());
+  p.lines[0] = uint32_t(r.next()), p.lines[1] = uint32_t(r.next());
   p.phase = r.chance(90) ? uint8_t(r.next() % 4) : uint8_t(r.next());
-  p.ik_set = r.chance(50) ? 0 : uint8_t(r.next());
+  p.line_set = r.chance(50) ? 0 : uint8_t(r.next());
   p.time_scale = r.chance(10) ? nan(r) : r.chance(50) ? 1.0f : maybe(r, r.uni(0, 2));
   static const uint8_t kFlags[] = {0, 1, 2, 3, 0x81, 0xfd};
   p.batch_flags = r.chance(80) ? 1 : kFlags[r.next() % 6];
@@ -626,7 +626,7 @@ void random_engine(Rng& r, const WallRunLeap& p) {
   put_ptr(c.cache + 0x290, c.has_probe ? c.probe : nullptr);
   c.has_a8 = r.chance(80);
   put_ptr(c.cache + 0xa8, c.has_a8 ? c.a8 : nullptr);
-  c.has_ik = r.chance(85);
+  c.has_lines = r.chance(85);
   c.has_drvcomp = r.chance(80);
   const uint16_t sel = r.chance(50) ? 0 : uint16_t(r.next());
   std::memcpy(c.actor + 0x88, &sel, 2);
@@ -686,8 +686,8 @@ int main(int argc, char** argv) {
       {0x35145b0, (const void*)&s_move},        {0x350d190, (const void*)&s_feet1},
       {0x350d2f0, (const void*)&s_feet2},       {0x350d030, (const void*)&s_feet3},
       {0x3673d20, (const void*)&s_tip},         {0x1414080, (const void*)&s_reach},
-      {0xaac7a0, (const void*)&s_ik_acquire},   {0xab5290, (const void*)&s_ik_target},
-      {0xab25e0, (const void*)&s_ik_release},   {0x2c82a80, (const void*)&s_fps},
+      {0xaac7a0, (const void*)&s_line_start},   {0xab5290, (const void*)&s_line_target},
+      {0xab25e0, (const void*)&s_line_release},   {0x2c82a80, (const void*)&s_fps},
       {0x119f3f0, (const void*)&s_proc_of},     {0xf331d0, (const void*)&s_wall_info},
       {0x1056720, (const void*)&s_pressed},     {0x1056b90, (const void*)&s_consume},
       {0xf30780, (const void*)&s_wall_normal},  {0xf50c70, (const void*)&s_probe_target},
@@ -714,7 +714,7 @@ int main(int argc, char** argv) {
   put_ptr(c.cache + 0xf0, c.mgr);
   put_ptr(c.cache + 0xf8, c.mover);
   put_ptr(c.cache + 0x100, c.hero);
-  put_ptr(c.cache + 0x2e8, c.ik);
+  put_ptr(c.cache + 0x2e8, c.lines);
   put_ptr(c.tm + 0x10, c.actor);
   put_ptr(c.tm + 0x50, c.ssm);
   put_ptr(c.tm + 0x60, c.btn);
@@ -823,8 +823,8 @@ int main(int argc, char** argv) {
       LeapHands(b, port);
       k.eq_bytes(bytes(b), bytes(a), "0x13460a0 processor", i);
       k.eq_bytes(c.log[0], c.log[1], "0x13460a0 calls", i);
-      n_ik += has_call(kIkTarget);
-      n_rel += has_call(kIkRelease);
+      n_ik += has_call(kLineTarget);
+      n_rel += has_call(kLineRelease);
     }
 
     // Batch A over three copies with their own flags and time scales, one processor per call; then batch B.
@@ -895,7 +895,7 @@ int main(int argc, char** argv) {
     // 0x1344460.
     {
       alignas(16) WallRunLeap a = p, b = p;
-      put_ptr(c.cache + 0x2e8, c.has_ik ? c.ik : nullptr);
+      put_ptr(c.cache + 0x2e8, c.has_lines ? c.lines : nullptr);
       c.probe[0x88] = c.probe88[0] = uint8_t(r.next());
       clear_logs();
       c.self = &a;
@@ -906,7 +906,7 @@ int main(int argc, char** argv) {
       probe_byte(0);
       k.eq_bytes(bytes(b), bytes(a), "0x1344460 processor", i);
       k.eq_bytes(c.log[0], c.log[1], "0x1344460 calls", i);
-      put_ptr(c.cache + 0x2e8, c.ik);
+      put_ptr(c.cache + 0x2e8, c.lines);
     }
 
     // TransitionWallRunLeap.
@@ -939,7 +939,7 @@ int main(int argc, char** argv) {
     }
   }
   std::fprintf(stderr,
-               "%d cases: %d left hands, phase ends %d/%d/%d, %d hand IK, %d IK releases, %d landings, "
+               "%d cases: %d left hands, phase ends %d/%d/%d, %d web line starts, %d line releases, %d landings, "
                "%d driver exits, %d leap requests, %d leaps\n",
                n, n_left, n_phase[0], n_phase[1], n_phase[2], n_ik, n_rel, n_wr, n_ct, n_req,
                n_leap);

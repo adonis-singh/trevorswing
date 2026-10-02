@@ -491,12 +491,13 @@ normal +0x4c in the wall's frame. TransitionData_InitBase 0x3674cd0 leaves +0x1d
   vy, 0), fall = 6 / t, decel = 2 |d| / t^2, rumble 0x1346690 "Wall Run Leap Launch", clip 0x8fa5cff3 at 1.05;
   1 waits for it and requests 0xe1561370; 2 requests 0x6f4eda9f at rate land_len / remaining once the remaining
   flight time is <= land_len.
-- Hands 0x13460a0: placed in phase 0 after grab_time, in phase 1 until release_time; targets the target point
+- Hands 0x13460a0: the web lines [cache+0x2e8] (start 0xaac7a0, target 0xab5290, release 0xab25e0) of the hands in
+  `hands`, shot in phase 0 after grab_time and held in phase 1 until release_time; they end at the target point
   -/+ 0.15 x the horizontal side (n.z, -n.x) - normal x HandReach (0x1414080), on the wall entity.
 - Driver: CheckTransitions 0x1346430 when 1 / fps > flight_time - elapsed (fps 0x2c82a80(0xc0b28b0): 30, 20, 24,
   40, 60, 90, 75, 120, 144 or 240 by its mode +0x2c, 30 for mode 0 in every recording): the wall run (TM +0x5c8 with 0x4043, 0,
   0xf0be60c6, 0) or Fall(0) (TM +0xb0); batch 0x1346520: 0xf331d0(actor, &normal, &(0, 1, 0), null).
-- OnExit 0x1344460: base, a8 exit, mover flags and wall attach cleared, IK released, probe leap flag off.
+- OnExit 0x1344460: base, a8 exit, mover flags and wall attach cleared, web lines released, probe leap flag off.
 
 ## HeroStateWallRunAnimToWallRun (ported, port/wallrun/animto.cpp, exe oracles; hosted, msm2host/wallrun_animto.cpp)
 
@@ -526,14 +527,15 @@ ref +0x24, point and normal +0x2c / +0x38 in the wall frame, target ref +0x44, t
   travel / dist (1 below 0.001), clamp(0.6 (q - 1) + 1, 0.5, 1). 1 without the clip.
 - Clip setup 0x142b630: start / end = the actor events 0x2bb08463 / 0xafea2dde (end: the anim length when not >= 0,
   then max(start, end)); bone_inv = inverse of the playing clip's bone 0xbc899af4 at start when start > 1e-4 (start
-  -1 without a clip); the IK component id.
+  -1 without a clip); the web line system's id ([cache+0x2e8] +0x1c).
 - Motion 0x142c910: done = time >= end. Before end: the move toward the target basis (or bone_inv * basis before
   start) by the share of the root motion left until the key time that this frame covers (0x142bfe0), or split
   along fwd and its side when side_step (0x142c2a0); facing from 0x28c8f30. After: mover anim flag off, the root
   motion since end applied in the basis, rotated facing, held 0.4 off the probe wall (W +0x11b0 / +0x11e0, valid
   +0x11fc). MoverStandard_Move.
-- Step 0x142c730 (batch 1 0x14129e0 with dt time_scale, then the rays 0x1412c50): world, motion, IK release on the
-  0x430d2232 event, IK grab on 0xc2b52c3b with the higher hand joint (0xa8a6e397 vs 0xbb15a07f) at the hit point,
+- Step 0x142c730 (batch 1 0x14129e0 with dt time_scale, then the rays 0x1412c50): world, motion, web line release on
+  StopWebLineEvent 0x430d2232, a web line (0xaac7a0 / 0xab51d0) on StartWebLineEvent 0xc2b52c3b from the higher
+  hand joint (0xa8a6e397 right vs 0xbb15a07f left) to the hit point,
   local. Rays: three Coll_IssueRay "UpdateRopeProbe" from 1.66 up and 0.5 out to 5, 3 and 1.5 ray_vel ahead; once
   0x2beead0 says all three finished, Coll_GetResult 0x2beea10 on each in turn until one has a hit (each call sets
   its handle to 0xffff, 0x2bf3110), whose hit point replaces hit. Batch 2 0x1412a70: the frames.

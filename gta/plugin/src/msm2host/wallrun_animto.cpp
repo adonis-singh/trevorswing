@@ -12,6 +12,7 @@
 #include "graph_facing.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
+#include "swing_anim_graph.h"
 
 namespace msm2host {
 
@@ -25,6 +26,7 @@ namespace {
 }
 
 constexpr uint32_t kSyncJoint = 0xbc899af4;
+constexpr uint32_t kStartWebLine = 0xc2b52c3b, kStopWebLine = 0x430d2232;
 
 }  // namespace
 
@@ -53,6 +55,11 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
     };
     std::map<uint32_t, Line> read, issued;
     uint32_t nextRay = 1;
+    // The web line system [cache+0x2e8] (id 1): this state's lines, handle hand + 1.
+    WebLine lines[2]{};
+    // OnEnter's callback 0x142b8a0 for the two web line events. It sees the graph advances after OnEnter, so the
+    // events of the entry frame's motion (the advance before) are not delivered.
+    bool events = false, eventsLive = false;
 
     Impl(SwingAnim& a, const WallRunTuning& tuning) : anim(a), graph(a.heroGraph()), t(tuning) {}
 
@@ -137,17 +144,26 @@ struct HostWallRunAnimTo::Impl final : wr::WallRunAnimToTransitionCalls,
         m.r[3] = {j.x, j.y, j.z, 1.0f};
         return m;
     }
-    // STAND-IN: no hand IK. Without a component the grab and release events (and their handler 0x142b8a0) do
-    // nothing that the host shows, so they are not registered.
-    void RegisterEvents() override {}
-    const void* IkCache() override { return nullptr; }
-    uint32_t IkComponentId(const void*) override { unreachable("IK component"); }
-    void IkPrepare(const void*) override { unreachable("IK component"); }
-    const void* IkById(uint32_t) override { return nullptr; }
-    void IkAcquire(const void*, uint32_t*, bool) override { unreachable("hand IK grab"); }
-    void IkTarget(const void*, uint32_t, const Vec3&) override { unreachable("hand IK grab"); }
-    void IkRelease(const void*, uint32_t*) override { unreachable("hand IK release"); }
-    float JointHeight(uint32_t) override { unreachable("hand IK grab"); }
+    void RegisterEvents() override { events = true; }
+    void deliverEvents() {
+        for (const ag::Graph::Event& e : anim.events())
+            if (e.ev->type == kStartWebLine || e.ev->type == kStopWebLine)
+                wr::AnimToEvent(p, e.ev->type, WebLineHandOf(*e.ev));
+    }
+    const void* LineCache() override { return lines; }
+    uint32_t LineComponentId(const void*) override { return 1; }
+    void LinePrepare(const void*) override {}  // 0x10ebfb0 clears the system's +0x620..+0x628, not kept here
+    const void* LineById(uint32_t id) override { return id == 1 ? lines : nullptr; }
+    void LineStart(const void*, uint32_t* h, bool hand) override {
+        *h = uint32_t(hand) + 1;
+        lines[hand] = {};
+    }
+    void LineTarget(const void*, uint32_t h, const Vec3& at) override { lines[h - 1] = {true, at}; }
+    void LineRelease(const void*, uint32_t* h) override {
+        if (*h) lines[*h - 1] = {};
+        *h = 0;
+    }
+    float JointHeight(uint32_t joint) override { return anim.jointPosition(clip(), joint).y; }
     bool RaysDone(const uint32_t* handles) override {
         for (int i = 0; i < 3; ++i)
             if (!read.count(handles[i])) return false;
@@ -268,6 +284,8 @@ void HostWallRunAnimTo::reset() {
     m.on = false;
     m.cameraEvent = false;
     m.curveHandle = 0;
+    m.lines[0] = m.lines[1] = {};
+    m.events = m.eventsLive = false;
     m.read.clear();
     m.issued.clear();
 }
@@ -304,6 +322,7 @@ bool HostWallRunAnimTo::check(const wr::WallRunReentryTm& tm, WallRunAnimToHost&
     wr::AnimToOnExit(m.p, m);
     m.on = false;
     m.cameraEvent = false;
+    m.events = m.eventsLive = false;
     return true;
 }
 
@@ -312,6 +331,8 @@ void HostWallRunAnimTo::motion(WallRunAnimToHost& h) {
     m.h = &h;
     m.read = std::move(m.issued);
     m.issued.clear();
+    if (m.eventsLive) m.deliverEvents();
+    m.eventsLive = m.events;
     wr::AnimToUpdate(m.p, h.Frame().dt, m);
 }
 
@@ -324,5 +345,7 @@ void HostWallRunAnimTo::batch(WallRunAnimToHost& h) {
 }
 
 bool HostWallRunAnimTo::active() const { return m_->on; }
+
+WebLine HostWallRunAnimTo::line(int hand) const { return m_->lines[hand]; }
 
 }  // namespace msm2host

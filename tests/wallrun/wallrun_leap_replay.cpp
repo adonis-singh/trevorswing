@@ -52,7 +52,7 @@ struct Replay final : WallRunLeapTransitionCalls, WallRunLeapCalls, WallRunLeapL
   std::map<std::string, std::deque<const ts::Call*>> q;
   std::vector<const ts::Call*> taken;
   std::span<const uint8_t> graph;
-  uint64_t ik = 0, mgr = 0;
+  uint64_t lines = 0, mgr = 0;
   uint8_t probe_flag = 0;
   bool e38 = false;
   WallRunLeapContact contact{};
@@ -232,22 +232,22 @@ struct Replay final : WallRunLeapTransitionCalls, WallRunLeapCalls, WallRunLeapL
   }
   float TimeInPhase() override { return take("lpx_tip").post_regs().xmm_f(0); }
   float HandReach() override { return take("lpx_reach").post_regs().xmm_f(0); }
-  bool HasIk() override { return ik; }
-  bool IkAcquire(uint32_t* id, uint32_t hand) override {
+  bool HasWebLines() override { return lines; }
+  bool LineStart(uint32_t* id, uint32_t hand) override {
     const ts::Call& c = take("lpx_ikacq");
-    eq_u32(hand, c.pre_regs().r9, "IK hand");
+    eq_u32(hand, c.pre_regs().r9, "line hand");
     *id = post_at<uint32_t>(c, "id");
     return uint8_t(c.post_regs().rax);
   }
-  void IkTarget(uint32_t id, uint32_t entity, const Vec3& p) override {
+  void LineTarget(uint32_t id, uint32_t entity, const Vec3& p) override {
     const ts::Call& c = take("lpx_iktgt");
-    eq_u32(id, c.pre_regs().rdx, "IK target id");
-    eq_u32(entity, c.pre_regs().r8, "IK target entity");
-    eq(&p, c.pre_dump("p"), 12, "IK target point");
+    eq_u32(id, c.pre_regs().rdx, "line target id");
+    eq_u32(entity, c.pre_regs().r8, "line target entity");
+    eq(&p, c.pre_dump("p"), 12, "line target point");
   }
-  void IkRelease(uint32_t* id) override {
+  void LineRelease(uint32_t* id) override {
     const ts::Call& c = take("lpx_ikrel");
-    eq(id, c.pre_dump("id"), 4, "IK release id");
+    eq(id, c.pre_dump("id"), 4, "line release id");
     *id = post_at<uint32_t>(c, "id");
   }
   float FrameRate() override { return take("lpx_fps").post_regs().xmm_f(0); }
@@ -341,7 +341,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     for (const ts::Call& c : rec.calls("lp_exit")) {
       Replay r(k, c, img);
       in.fill(r, c);
-      r.ik = pre_at<uint64_t>(c, "ik");
+      r.lines = pre_at<uint64_t>(c, "ik");
       r.probe_flag = 1;
       WallRunLeap p = proc(c.pre_dump("this"));
       LeapOnExit(p, r);
@@ -359,7 +359,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
       Replay r(k, c, img);
       in.fill(r, c);
       r.graph = c.pre_dump("graph");
-      r.ik = pre_at<uint64_t>(c, "ik");
+      r.lines = pre_at<uint64_t>(c, "ik");
       r.mgr = pre_at<uint64_t>(c, "mgr");
       WallRunLeap p = proc(c.pre_dump("this"));
       LeapMotion(p, c.pre_regs().xmm_f(1), r);

@@ -1,7 +1,7 @@
 // MSM2 HeroStateWallRunLeap, the jump from a wall run across to the wall the probe found (TransitionWallRunLeap
 // 0x1128640, HTM vf186 / TM +0x5d0, from the wall run's CheckTransitions). The processor
 // Hero::HeroStateWallRunLeap (ClassInfo 0xb24c240, 0x2f0 bytes, vtable 0x545bb60) flies the hero on a ballistic arc
-// from the wall left to the target point, plays the leap clips and places the hand IK at the target; the driver
+// from the wall left to the target point, plays the leap clips and places the web lines at the target; the driver
 // Hero::HeroStateWallRunLeapLocal (ClassInfo 0xb24c340, 0x140 bytes, vtable 0x545bc20) faces the hero along the
 // target normal and ends in the wall run (or a fall) one frame before the flight time is up. RE notes:
 // docs/re/wallrun.md.
@@ -57,11 +57,11 @@ struct WallRunLeap {  // 0x2f0 bytes, ctor 0x13449e0
   uint8_t pad_2cc[0x8];
   float grab_time;  // +0x2d4 phase 0: hands placed after this (wingsuit entry 0xc2b52c3b of the launch clip, 0.25)
   float release_time;  // +0x2d8 phase 1: hands kept until this (EntityConfig_Range 0x430d2232, 0.25)
-  uint8_t hands;  // +0x2dc bit 0 left (IK 0), bit 1 right (IK 1)
+  uint8_t hands;  // +0x2dc bit 0 left (line 0), bit 1 right (line 1)
   uint8_t pad_2dd[0x3];
-  uint32_t ik[2];  // +0x2e0 IK handles
+  uint32_t lines[2];  // +0x2e0 web line handles
   uint8_t phase;  // +0x2e8 0 launch, 1 flight, 2 landing ready, 3 landing
-  uint8_t ik_set;  // +0x2e9 the hand IK targets are placed
+  uint8_t line_set;  // +0x2e9 the web lines are shot
   uint8_t pad_2ea[0x6];
 };
 
@@ -164,10 +164,10 @@ struct WallRunLeapCalls {
   virtual void Feet(const Vec3& v) = 0;
   virtual float TimeInPhase() = 0;  // State_TimeInPhase 0x3673d20(this, 0)
   virtual float HandReach() = 0;  // 0x1414080(cache)
-  virtual bool HasIk() = 0;  // [cache+0x2e8]
-  virtual bool IkAcquire(uint32_t* id, uint32_t hand) = 0;  // 0xaac7a0(ik, id, 3, hand, 0, 0, 0)
-  virtual void IkTarget(uint32_t id, uint32_t entity, const Vec3& p) = 0;  // 0xab5290(ik, id, entity, &p, 0)
-  virtual void IkRelease(uint32_t* id) = 0;  // 0xab25e0(ik, id, 0, 0)
+  virtual bool HasWebLines() = 0;  // [cache+0x2e8]
+  virtual bool LineStart(uint32_t* id, uint32_t hand) = 0;  // 0xaac7a0(lines, id, 3, hand, 0, 0, 0)
+  virtual void LineTarget(uint32_t id, uint32_t entity, const Vec3& p) = 0;  // 0xab5290(lines, id, entity, &p, 0)
+  virtual void LineRelease(uint32_t* id) = 0;  // 0xab25e0(lines, id, 0, 0)
   virtual float FrameRate() = 0;  // 0x2c82a80(0xc0b28b0): the frame rate of mode +0x2c (30 for mode 0)
 };
 
@@ -201,7 +201,7 @@ void LeapOnEnter(WallRunLeap& p, const WallRunLeapRequest& q, WallRunLeapCalls& 
 void LeapOnExit(WallRunLeap& p, WallRunLeapCalls& c);
 // 0x1345860: the clip phases (the ballistic arc at the end of the launch clip).
 void LeapPhases(WallRunLeap& p, WallRunLeapCalls& c);
-// 0x13460a0: the hand IK at the target while in the hand window.
+// 0x13460a0: the web lines at the target while in the hand window.
 void LeapHands(WallRunLeap& p, WallRunLeapCalls& c);
 // 0x1345ae0(this, dt): velocity, the correction, the move, the feet, the phases, the hands, back to the frames.
 void LeapMotion(WallRunLeap& p, float dt, WallRunLeapCalls& c);
@@ -236,7 +236,7 @@ static_assert(offsetof(WallRunLeap, offset) == 0x2ac);
 static_assert(offsetof(WallRunLeap, flight_time) == 0x2c4);
 static_assert(offsetof(WallRunLeap, grab_time) == 0x2d4);
 static_assert(offsetof(WallRunLeap, hands) == 0x2dc);
-static_assert(offsetof(WallRunLeap, ik) == 0x2e0);
+static_assert(offsetof(WallRunLeap, lines) == 0x2e0);
 static_assert(offsetof(WallRunLeap, phase) == 0x2e8);
 static_assert(sizeof(WallRunLeap) == 0x2f0);
 static_assert(offsetof(WallRunLeapLocal, batch_flags) == 0x25);

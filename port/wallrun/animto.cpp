@@ -243,12 +243,12 @@ void AnimToClip(WallRunAnimTo& p, WallRunAnimToCalls& c) {
     else
       p.start = -1.0f;
   }
-  p.ik[0] = p.ik[1] = 0;
-  if (const void* ik = c.IkCache()) {
-    p.ik_comp = c.IkComponentId(ik);
-    c.IkPrepare(ik);
+  p.lines[0] = p.lines[1] = 0;
+  if (const void* lines = c.LineCache()) {
+    p.line_comp = c.LineComponentId(lines);
+    c.LinePrepare(lines);
   } else {
-    p.ik_comp = 0;
+    p.line_comp = 0;
   }
 }
 
@@ -352,18 +352,18 @@ void AnimToMotion(WallRunAnimTo& p, float dt, WallRunAnimToCalls& c) {
 void AnimToStep(WallRunAnimTo& p, float dt, WallRunAnimToCalls& c) {
   AnimToWorld(p, c);
   AnimToMotion(p, dt, c);
-  const void* ik = c.IkById(p.ik_comp);
+  const void* lines = c.LineById(p.line_comp);
   if (p.release != 0xff) {
-    c.IkRelease(ik, &p.ik[0]);
-    c.IkRelease(ik, &p.ik[1]);
+    c.LineRelease(lines, &p.lines[0]);
+    c.LineRelease(lines, &p.lines[1]);
     p.release = 0xff;
   }
   if (p.grab != 0xff) {
     const Vec3 at = p.hit;
     const sf a = c.JointHeight(0xa8a6e397), b = c.JointHeight(0xbb15a07f);
     const bool hand = a > b;
-    c.IkAcquire(ik, &p.ik[hand], hand);
-    c.IkTarget(ik, p.ik[hand], at);
+    c.LineStart(lines, &p.lines[hand], hand);
+    c.LineTarget(lines, p.lines[hand], at);
     p.grab = 0xff;
   }
   AnimToLocal(p);
@@ -413,9 +413,9 @@ void AnimToOnExit(WallRunAnimTo& p, WallRunAnimToCalls& c) {
   c.MoverWallDetach();
   c.MoverFlagsClear();
   c.MoverAnimDriven(false);
-  if (const void* ik = c.IkCache()) {
-    c.IkRelease(ik, &p.ik[0]);
-    c.IkRelease(ik, &p.ik[1]);
+  if (const void* lines = c.LineCache()) {
+    c.LineRelease(lines, &p.lines[0]);
+    c.LineRelease(lines, &p.lines[1]);
   }
 }
 

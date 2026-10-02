@@ -63,8 +63,8 @@ struct Replay final : WallRunAnimToTransitionCalls, WallRunAnimToCalls {
   bool has_actor = false;
   Vec3 delta{};
   WallRunProbe probe{};
-  uint64_t ik = 0;
-  uint32_t ik_comp = 0, mover = 0, clip_id = 0;
+  uint64_t lines = 0;
+  uint32_t line_comp = 0, mover = 0, clip_id = 0;
 
   Replay(ts::Checker& k, const ts::Call& o, uint64_t img) : k(k), outer(o), img(img) {}
   [[noreturn]] static void no(const char* what) {
@@ -261,37 +261,37 @@ struct Replay final : WallRunAnimToTransitionCalls, WallRunAnimToCalls {
       k.eq_u32(ts::at<uint32_t>(d, 0x28), 0x10101, "event flags", outer.frame);
     }
   }
-  // [cache+0x2e8] is dumped at OnExit only; in OnEnter the IK prepare call shows it, and its +0x1c is the
-  // processor's ik_comp after OnEnter.
-  const void* IkCache() override {
-    if (ik) return reinterpret_cast<const void*>(ik);
+  // [cache+0x2e8] is dumped at OnExit only; in OnEnter the line prepare call shows it, and its +0x1c is the
+  // processor's line_comp after OnEnter.
+  const void* LineCache() override {
+    if (lines) return reinterpret_cast<const void*>(lines);
     const auto& d = q["a2wx_ikprep"];
     return d.empty() ? nullptr : reinterpret_cast<const void*>(d.front()->pre_regs().rcx);
   }
-  uint32_t IkComponentId(const void*) override { return ik_comp; }
-  void IkPrepare(const void* p) override {
-    eq_u32(uint32_t(reinterpret_cast<uint64_t>(p)), take("a2wx_ikprep").pre_regs().rcx, "IK prepare");
+  uint32_t LineComponentId(const void*) override { return line_comp; }
+  void LinePrepare(const void* p) override {
+    eq_u32(uint32_t(reinterpret_cast<uint64_t>(p)), take("a2wx_ikprep").pre_regs().rcx, "line prepare");
   }
-  const void* IkById(uint32_t id) override {
+  const void* LineById(uint32_t id) override {
     const ts::Call& c = take("a2wx_ikid");
-    eq(&id, c.pre_dump("id"), 4, "IK component id");
+    eq(&id, c.pre_dump("id"), 4, "line system id");
     return reinterpret_cast<const void*>(c.post_regs().rax);
   }
-  void IkAcquire(const void* p, uint32_t* h, bool hand) override {
+  void LineStart(const void* p, uint32_t* h, bool hand) override {
     const ts::Call& c = take("a2wx_ikacq");
-    eq_u32(uint32_t(reinterpret_cast<uint64_t>(p)), c.pre_regs().rcx, "IK acquire component");
-    eq_u32(hand, uint8_t(c.pre_regs().r9), "IK hand");
+    eq_u32(uint32_t(reinterpret_cast<uint64_t>(p)), c.pre_regs().rcx, "line start system");
+    eq_u32(hand, uint8_t(c.pre_regs().r9), "line hand");
     *h = post_at<uint32_t>(c, "id");
   }
-  void IkTarget(const void* p, uint32_t h, const Vec3& at) override {
+  void LineTarget(const void* p, uint32_t h, const Vec3& at) override {
     const ts::Call& c = take("a2wx_iktgt");
-    eq_u32(uint32_t(reinterpret_cast<uint64_t>(p)), c.pre_regs().rcx, "IK target component");
-    eq_u32(h, c.pre_regs().rdx, "IK target handle");
-    eq(&at, c.pre_dump("p"), 12, "IK target point");
+    eq_u32(uint32_t(reinterpret_cast<uint64_t>(p)), c.pre_regs().rcx, "line target system");
+    eq_u32(h, c.pre_regs().rdx, "line target handle");
+    eq(&at, c.pre_dump("p"), 12, "line target point");
   }
-  void IkRelease(const void*, uint32_t* h) override {
+  void LineRelease(const void*, uint32_t* h) override {
     const ts::Call& c = take("a2wx_ikrel");
-    eq(h, c.pre_dump("id"), 4, "IK release handle");
+    eq(h, c.pre_dump("id"), 4, "line release handle");
     *h = post_at<uint32_t>(c, "id");
   }
   float JointHeight(uint32_t) override { no("joint height (the hand grab)"); }
@@ -386,7 +386,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
       in.fill(r, c);
       actor(r, c);
       WallRunAnimTo p = proc(c.pre_dump("this"));
-      r.ik_comp = proc(c.post_dump("this")).ik_comp;
+      r.line_comp = proc(c.post_dump("this")).line_comp;
       WallRunAnimToRequest q;
       std::memcpy(&q, c.pre_dump("req").data(), sizeof q);
       AnimToOnEnter(p, q, r);
@@ -401,7 +401,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     for (const ts::Call& c : rec.calls("a2w_exit")) {
       Replay r(k, c, img);
       in.fill(r, c);
-      r.ik = pre_at<uint64_t>(c, "ik");
+      r.lines = pre_at<uint64_t>(c, "ik");
       WallRunAnimTo p = proc(c.pre_dump("this"));
       AnimToOnExit(p, r);
       r.eq(&p, c.post_dump("this"), sizeof p, "OnExit processor");

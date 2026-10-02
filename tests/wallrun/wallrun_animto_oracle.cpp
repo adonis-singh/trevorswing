@@ -103,7 +103,7 @@ const Mat4 kIdent = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 enum Call : uint32_t {
   kResolve, kEntity, kRefEntity, kAttach, kFlagsSet, kFlagsClear, kDetach, kBaseExit, kA8, kPos, kWallInfo,
   kAnimReq, kRate, kLayer, kGraphVar, kAnimTime, kAnimSpeed, kAnimLen, kRoot, kFacing, kClipFind, kClipRelease,
-  kRange, kClipTr, kActorEvent, kBone, kEvents, kIkPrepare, kIkById, kIkAcquire, kIkTarget, kIkRelease, kJoint,
+  kRange, kClipTr, kActorEvent, kBone, kEvents, kLinePrepare, kLineById, kLineStart, kLineTarget, kLineRelease, kJoint,
   kRaysDone, kCollResult, kCollPos, kRay, kMove, kHunt, kRef, kPoint, kDir, kPointRef, kDirRef, kRequest
 };
 
@@ -116,7 +116,7 @@ struct Ctx {
   const uint8_t* base = nullptr;
   const void* self = nullptr;
   alignas(16) uint8_t cache[0x300] = {}, actor[0x90] = {}, actor_x[0x80] = {}, graph[0x560] = {}, clip[0x410] = {},
-                      went[0x10] = {}, tent[0x10] = {}, mover[2][0x160] = {}, a8[0x10] = {}, ik[0x20] = {},
+                      went[0x10] = {}, tent[0x10] = {}, mover[2][0x160] = {}, a8[0x10] = {}, lines[0x20] = {},
                       skel[0x10] = {}, world[0x10] = {}, filter[0x10] = {}, tm[0x720] = {}, ssm[0x10] = {},
                       ev[0x140] = {};
   alignas(16) uint8_t probe[sizeof(WallRunProbe)] = {};
@@ -129,7 +129,7 @@ struct Ctx {
   uint32_t wall_h = 0, tgt_h = 0, clip_id = 0, play_id = 0, last_id = 0, ik_next = 0, ev_hash = 0;
   uint64_t wall_ref = 0, tgt_ref = 0;
   bool has_actor_m = false, has_went = false, has_wxf = false, has_tent = false, has_txf = false, has_clip = false;
-  bool has_a8 = false, has_ik = false, has_ik_id = false, has_mover = false, face_ok = false, rays_ready = false;
+  bool has_a8 = false, has_lines = false, has_line_id = false, has_mover = false, face_ok = false, rays_ready = false;
   bool r_request = false;
   Vec3 pos{}, face_out{}, clip_tr{};
   WallRunAnimToRoot roots[3]{};
@@ -199,7 +199,7 @@ bool xform_of(const uint8_t* e, Mat4* m, Vec3* s) {
 const void* clip_by_id(uint32_t id) { return c.has_clip && id == c.clip_id ? c.clip : nullptr; }
 uint32_t probe_id(uint32_t anim) { return anim * 0x9e3779b9u; }
 uint32_t clip_tag(const void* clip) { return clip == c.clip ? 1 : 0; }
-uint32_t ik_tag(const void* ik) { return ik == c.ik ? 1 : 0; }
+uint32_t line_tag(const void* lines) { return lines == c.lines ? 1 : 0; }
 uint32_t actor_xf_tag() { return c.has_actor_m && c.actor_x[0x5f] == 0 ? 1 : 0; }
 uint32_t field(const void* p) { return uint32_t(static_cast<const uint8_t*>(p) - static_cast<const uint8_t*>(c.self)); }
 const RayResult* result_of(uint32_t h) {
@@ -320,23 +320,23 @@ struct Port final : WallRunAnimToCalls {
       call(0, kEvents), val(0, uint64_t(0x142b8a0)), val(0, get<uint64_t>(c.base + type)), val(0, 0x10101u);
     }
   }
-  const void* IkCache() override { return c.has_ik ? c.ik : nullptr; }
-  uint32_t IkComponentId(const void* ik) override { return get<uint32_t>(static_cast<const uint8_t*>(ik) + 0x1c); }
-  void IkPrepare(const void* ik) override { call(0, kIkPrepare), val(0, ik_tag(ik)); }
-  const void* IkById(uint32_t id) override {
-    call(0, kIkById), val(0, id);
-    return c.has_ik_id ? c.ik : nullptr;
+  const void* LineCache() override { return c.has_lines ? c.lines : nullptr; }
+  uint32_t LineComponentId(const void* lines) override { return get<uint32_t>(static_cast<const uint8_t*>(lines) + 0x1c); }
+  void LinePrepare(const void* lines) override { call(0, kLinePrepare), val(0, line_tag(lines)); }
+  const void* LineById(uint32_t id) override {
+    call(0, kLineById), val(0, id);
+    return c.has_line_id ? c.lines : nullptr;
   }
-  void IkAcquire(const void* ik, uint32_t* h, bool hand) override {
-    call(0, kIkAcquire), val(0, ik_tag(ik)), val(0, field(h)), val(0, *h), val(0, 3u), val(0, uint32_t(hand));
+  void LineStart(const void* lines, uint32_t* h, bool hand) override {
+    call(0, kLineStart), val(0, line_tag(lines)), val(0, field(h)), val(0, *h), val(0, 3u), val(0, uint32_t(hand));
     val(0, 0ull), val(0, 0u), val(0, 0u);
     *h = c.ik_next + hand;
   }
-  void IkTarget(const void* ik, uint32_t h, const Vec3& p) override {
-    call(0, kIkTarget), val(0, ik_tag(ik)), val(0, h), val(0, p);
+  void LineTarget(const void* lines, uint32_t h, const Vec3& p) override {
+    call(0, kLineTarget), val(0, line_tag(lines)), val(0, h), val(0, p);
   }
-  void IkRelease(const void* ik, uint32_t* h) override {
-    call(0, kIkRelease), val(0, ik_tag(ik)), val(0, field(h)), val(0, *h), val(0, 0u), val(0, 0u);
+  void LineRelease(const void* lines, uint32_t* h) override {
+    call(0, kLineRelease), val(0, line_tag(lines)), val(0, field(h)), val(0, *h), val(0, 0u), val(0, 0u);
     *h = ~*h;
   }
   float JointHeight(uint32_t joint) override {
@@ -550,22 +550,22 @@ MSABI void s_events(const void* self, const uint8_t* desc) {
   call(1, kEvents), val(1, get<uint64_t>(desc) - uint64_t(c.base)), val(1, get<uint64_t>(desc + 0x18));
   val(1, get<uint32_t>(desc + 0x28));
 }
-MSABI void s_ik_prepare(const void* ik) { call(1, kIkPrepare), val(1, ik_tag(ik)); }
-MSABI const void* s_ik_by_id(const uint32_t* id) {
-  call(1, kIkById), val(1, *id);
-  return c.has_ik_id ? c.ik : nullptr;
+MSABI void s_line_prepare(const void* lines) { call(1, kLinePrepare), val(1, line_tag(lines)); }
+MSABI const void* s_line_by_id(const uint32_t* id) {
+  call(1, kLineById), val(1, *id);
+  return c.has_line_id ? c.lines : nullptr;
 }
-MSABI void s_ik_acquire(const void* ik, uint32_t* h, uint32_t a, uint32_t hand, uint64_t b, uint32_t d, uint32_t e) {
+MSABI void s_line_start(const void* lines, uint32_t* h, uint32_t a, uint32_t hand, uint64_t b, uint32_t d, uint32_t e) {
   need(hand < 2);
-  call(1, kIkAcquire), val(1, ik_tag(ik)), val(1, field(h)), val(1, *h), val(1, a), val(1, hand), val(1, b), val(1, d);
+  call(1, kLineStart), val(1, line_tag(lines)), val(1, field(h)), val(1, *h), val(1, a), val(1, hand), val(1, b), val(1, d);
   val(1, e);
   *h = c.ik_next + hand;
 }
-MSABI void s_ik_target(const void* ik, uint32_t h, const Vec3* p) {
-  call(1, kIkTarget), val(1, ik_tag(ik)), val(1, h), val(1, *p);
+MSABI void s_line_target(const void* lines, uint32_t h, const Vec3* p) {
+  call(1, kLineTarget), val(1, line_tag(lines)), val(1, h), val(1, *p);
 }
-MSABI void s_ik_release(const void* ik, uint32_t* h, uint32_t a, uint32_t b) {
-  call(1, kIkRelease), val(1, ik_tag(ik)), val(1, field(h)), val(1, *h), val(1, a), val(1, b);
+MSABI void s_line_release(const void* lines, uint32_t* h, uint32_t a, uint32_t b) {
+  call(1, kLineRelease), val(1, line_tag(lines)), val(1, field(h)), val(1, *h), val(1, a), val(1, b);
   *h = ~*h;
 }
 MSABI const Mat4* s_joint(const void* skel, Mat4*, uint32_t joint) {
@@ -720,8 +720,8 @@ void random_proc(Rng& r, WallRunAnimTo& p) {
   p.end = r.chance(5) ? ext(r) : p.start + r.uni(0, 1);
   p.done = r.chance(80) ? 0 : uint8_t(r.next());
   p.side_step = r.chance(50) ? 0 : r.chance(80) ? 1 : uint8_t(r.next());
-  p.ik_comp = uint32_t(r.next());
-  p.ik[0] = uint32_t(r.next()), p.ik[1] = uint32_t(r.next());
+  p.line_comp = uint32_t(r.next());
+  p.lines[0] = uint32_t(r.next()), p.lines[1] = uint32_t(r.next());
   p.grab = r.chance(50) ? 0xff : uint8_t(r.next());
   p.release = r.chance(50) ? 0xff : uint8_t(r.next());
   for (int k = 0; k < 3; ++k) p.ray[k] = r.chance(90) ? 0x7000 + uint32_t(k) : uint32_t(r.next());
@@ -771,11 +771,11 @@ void random_engine(Rng& r, const WallRunAnimTo& p) {
   c.ev_end = r.chance(20) ? -r.uni(0, 1) : random_t(r);
   c.bone = rot(r);
   if (r.chance(3)) c.bone.r[3].y = ext(r);
-  c.has_ik = r.chance(85);
-  put_ptr(c.cache + 0x2e8, c.has_ik ? c.ik : nullptr);
-  const uint32_t ik_id = uint32_t(r.next());
-  std::memcpy(c.ik + 0x1c, &ik_id, 4);
-  c.has_ik_id = r.chance(85);
+  c.has_lines = r.chance(85);
+  put_ptr(c.cache + 0x2e8, c.has_lines ? c.lines : nullptr);
+  const uint32_t line_id = uint32_t(r.next());
+  std::memcpy(c.lines + 0x1c, &line_id, 4);
+  c.has_line_id = r.chance(85);
   c.ik_next = uint32_t(r.next());
   for (auto& j : c.joint) j = rot(r);
   if (r.chance(10)) c.joint[1] = c.joint[0];
@@ -818,9 +818,9 @@ int main(int argc, char** argv) {
       {0x3257000, (const void*)&s_range},         {0x28cbdd0, (const void*)&s_clip_tr},
       {0x28d2480, (const void*)&s_handle_get},    {0x3256ed0, (const void*)&s_actor_event},
       {0x2af4760, (const void*)&s_skel},          {0x28da300, (const void*)&s_bone},
-      {0x29b9ef0, (const void*)&s_events},        {0x10ebfb0, (const void*)&s_ik_prepare},
-      {0x29bd7b0, (const void*)&s_ik_by_id},      {0xaac7a0, (const void*)&s_ik_acquire},
-      {0xab51d0, (const void*)&s_ik_target},      {0xab25e0, (const void*)&s_ik_release},
+      {0x29b9ef0, (const void*)&s_events},        {0x10ebfb0, (const void*)&s_line_prepare},
+      {0x29bd7b0, (const void*)&s_line_by_id},      {0xaac7a0, (const void*)&s_line_start},
+      {0xab51d0, (const void*)&s_line_target},      {0xab25e0, (const void*)&s_line_release},
       {0x2b15fe0, (const void*)&s_joint},         {0x2beead0, (const void*)&s_rays_done},
       {0x2beea10, (const void*)&s_coll_result},   {0x2bf1a40, (const void*)&s_coll_pos},
       {0x2bcdee0, (const void*)&s_rq_ctor},       {0x2be4170, (const void*)&s_rq_filter},
@@ -1010,7 +1010,7 @@ int main(int argc, char** argv) {
       k.eq_bytes(bytes(b), bytes(a), "0x142c730 processor", i);
       k.eq_bytes(c.log[0], c.log[1], "0x142c730 calls", i);
       k.eq_bytes(c.mover[0], c.mover[1], "0x142c730 mover", i);
-      n_grab += has_call(kIkTarget);
+      n_grab += has_call(kLineTarget);
     }
 
     // The rays.
@@ -1126,7 +1126,7 @@ int main(int argc, char** argv) {
     }
   }
   std::printf("rate: 1.25 %d, low clamp %d, between %d; start bone %d\n", n_rate_hi, n_rate_lo, n_rate_mid, n_bone);
-  std::printf("motion: direct %d, side step %d, done %d (against the wall %d); hand IK %d\n", n_direct, n_side, n_done,
+  std::printf("motion: direct %d, side step %d, done %d (against the wall %d); web lines %d\n", n_direct, n_side, n_done,
               n_wall, n_grab);
   std::printf("rays: issued %d, hits %d; transition: requests %d (ladder %d)\n", n_issued, n_hit, n_req, n_far);
   return k.report();

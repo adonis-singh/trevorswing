@@ -2,7 +2,7 @@
 // (TransitionAnimToWallRun 0x112b2b0, HTM vf198, from the wall run's CheckTransitions). The processor
 // Hero::HeroStateWallRunAnimToWallRun (ClassInfo 0xb25d4a0, 0x340 bytes, vtable 0x546bd68, base
 // HeroStateWallRunScaledAnimToPoint) plays the clip and moves the hero toward the target point by its root
-// motion, places a hand IK at the rope probe's hit and probes the wall ahead with three rays. The driver
+// motion, shoots a web line at the rope probe's hit and probes the wall ahead with three rays. The driver
 // Hero::HeroStateWallRunAnimToWallRunLocal (ClassInfo 0xb25d5a0, 0x330 bytes, vtable 0x546bea8, base
 // HeroStateWallRunScaledAnimToPointLocal) moves the camera along a curve to the target and picks the exit.
 // RE notes: docs/re/wallrun.md.
@@ -56,8 +56,8 @@ struct WallRunAnimTo {  // 0x340 bytes, ctor 0x1412b30
   uint8_t done;  // +0x2dc the clip time reached end
   uint8_t side_step;  // +0x2dd ray velocity y below 0.9: the motion splits along fwd and its side
   uint8_t pad_2de[0x2];
-  uint32_t ik_comp;  // +0x2e0 IK component id ([cache+0x2e8] +0x1c, 0 without)
-  uint32_t ik[2];  // +0x2e4 IK handles of hand 0 and 1
+  uint32_t line_comp;  // +0x2e0 web line system id ([cache+0x2e8] +0x1c, 0 without)
+  uint32_t lines[2];  // +0x2e4 web line handles of hand 0 and 1
   uint8_t grab;  // +0x2ec event 0xc2b52c3b's byte +0x138; 0xff none
   uint8_t release;  // +0x2ed event 0x430d2232's byte +0x138; 0xff none
   uint8_t pad_2ee[0x2];
@@ -66,7 +66,7 @@ struct WallRunAnimTo {  // 0x340 bytes, ctor 0x1412b30
   Vec3 ray_vel;  // +0x308
   Vec3 l_ray_n;  // +0x314 wall frame (request +0x7c)
   Vec3 ray_n;  // +0x320
-  Vec3 hit;  // +0x32c rope probe point, then the first ray hit; the IK target
+  Vec3 hit;  // +0x32c rope probe point, then the first ray hit; the web line's end
   uint8_t rays_done;  // +0x338
   uint8_t pad_339[0x7];
 };
@@ -209,13 +209,13 @@ struct WallRunAnimToCalls {
   virtual Mat4 BoneMatrix(const void* clip, float t) = 0;
   // 0x29b9ef0(this, &{0x142b8a0, 0, 0, [type], 0, 0x10101}) for the types [0xba461d0] and [0xba461e8].
   virtual void RegisterEvents() = 0;
-  virtual const void* IkCache() = 0;  // [cache+0x2e8]
-  virtual uint32_t IkComponentId(const void* ik) = 0;  // +0x1c
-  virtual void IkPrepare(const void* ik) = 0;  // 0x10ebfb0(ik)
-  virtual const void* IkById(uint32_t id) = 0;  // 0x29bd7b0(&id)
-  virtual void IkAcquire(const void* ik, uint32_t* h, bool hand) = 0;  // 0xaac7a0(ik, h, 3, hand, 0, 0, 0)
-  virtual void IkTarget(const void* ik, uint32_t h, const Vec3& p) = 0;  // 0xab51d0(ik, h, &p)
-  virtual void IkRelease(const void* ik, uint32_t* h) = 0;  // 0xab25e0(ik, h, 0, 0)
+  virtual const void* LineCache() = 0;  // [cache+0x2e8]
+  virtual uint32_t LineComponentId(const void* lines) = 0;  // +0x1c
+  virtual void LinePrepare(const void* lines) = 0;  // 0x10ebfb0(lines)
+  virtual const void* LineById(uint32_t id) = 0;  // 0x29bd7b0(&id)
+  virtual void LineStart(const void* lines, uint32_t* h, bool hand) = 0;  // 0xaac7a0(lines, h, 3, hand, 0, 0, 0)
+  virtual void LineTarget(const void* lines, uint32_t h, const Vec3& p) = 0;  // 0xab51d0(lines, h, &p)
+  virtual void LineRelease(const void* lines, uint32_t* h) = 0;  // 0xab25e0(lines, h, 0, 0)
   // Mat4_Mul(Anim_JointMatrix 0x2b15fe0(skel, joint), skel) translation y.
   virtual float JointHeight(uint32_t joint) = 0;
   virtual bool RaysDone(const uint32_t* h) = 0;  // 0x2beead0(h): all three finished
@@ -293,7 +293,7 @@ void AnimToFrames(WallRunAnimTo& p, WallRunAnimToCalls& c);
 // 0x142b2f0: the anim rate that covers the distance to the target in the clip's time at speed (0.33..1.25),
 // or from the clip's own travel (0.5..1) when speed is at most 1e-4; 1 without the clip.
 float AnimToRate(const WallRunAnimTo& p, uint32_t anim, float speed, WallRunAnimToCalls& c);
-// 0x142b630: start and end from the clip events, the start bone's inverse, the IK component.
+// 0x142b630: start and end from the clip events, the start bone's inverse, the web line system.
 void AnimToClip(WallRunAnimTo& p, WallRunAnimToCalls& c);
 // vf23 0x1412910: graph var 0x4c4ff823 = the yaw of ray_vel about ray_n, -90..90 deg to 0..1.
 void AnimToGraphVar(const WallRunAnimTo& p, WallRunAnimToCalls& c);
@@ -302,7 +302,7 @@ void AnimToOnEnter(WallRunAnimTo& p, const WallRunAnimToRequest& q, WallRunAnimT
 // 0x142c910(this, dt): the move toward the target (0x142bfe0, or 0x142c2a0 with side_step) until end, then the
 // clip's remaining root motion held against the probe wall.
 void AnimToMotion(WallRunAnimTo& p, float dt, WallRunAnimToCalls& c);
-// 0x142c730(this, dt): AnimToWorld, the motion, the hand IK, AnimToLocal.
+// 0x142c730(this, dt): AnimToWorld, the motion, the web line, AnimToLocal.
 void AnimToStep(WallRunAnimTo& p, float dt, WallRunAnimToCalls& c);
 // 0x1412c50: the three rays ahead of the target (from 1.66 up) until the first result.
 void AnimToRays(WallRunAnimTo& p, WallRunAnimToCalls& c);
@@ -346,7 +346,7 @@ static_assert(offsetof(WallRunAnimTo, l_vel) == 0x288);
 static_assert(offsetof(WallRunAnimTo, bone_inv) == 0x294);
 static_assert(offsetof(WallRunAnimTo, start) == 0x2d4);
 static_assert(offsetof(WallRunAnimTo, done) == 0x2dc);
-static_assert(offsetof(WallRunAnimTo, ik_comp) == 0x2e0);
+static_assert(offsetof(WallRunAnimTo, line_comp) == 0x2e0);
 static_assert(offsetof(WallRunAnimTo, grab) == 0x2ec);
 static_assert(offsetof(WallRunAnimTo, ray) == 0x2f0);
 static_assert(offsetof(WallRunAnimTo, ray_n) == 0x320);

@@ -137,8 +137,8 @@ void LeapOnEnter(WallRunLeap& p, const WallRunLeapRequest& q, WallRunLeapCalls& 
   p.pos = c.ActorPosition();
   p.l_from_normal = q.l_from_normal;
   p.hands |= 3;
-  p.ik[0] = p.ik[1] = 0;
-  p.phase = p.ik_set = 0;
+  p.lines[0] = p.lines[1] = 0;
+  p.phase = p.line_set = 0;
   p.flight_time = 1.0f;
   p.elapsed = 0.0f;
   LeapFrames(p, c);
@@ -179,9 +179,9 @@ void LeapOnExit(WallRunLeap& p, WallRunLeapCalls& c) {
   c.A8Exit();
   c.MoverFlagsClear();
   c.MoverWallDetach();
-  if (p.ik_set && c.HasIk()) {
-    c.IkRelease(&p.ik[0]);
-    c.IkRelease(&p.ik[1]);
+  if (p.line_set && c.HasWebLines()) {
+    c.LineRelease(&p.lines[0]);
+    c.LineRelease(&p.lines[1]);
   }
   c.ProbeLeap(false);
 }
@@ -228,14 +228,14 @@ void LeapHands(WallRunLeap& p, WallRunLeapCalls& c) {
   const sf t = c.TimeInPhase();
   const bool place = p.phase == 0 ? t > sf(p.grab_time) : p.phase == 1 && !(t >= sf(p.release_time));
   if (!place) {
-    if (p.ik_set) {
-      c.IkRelease(&p.ik[0]);
-      c.IkRelease(&p.ik[1]);
-      p.ik_set = 0;
+    if (p.line_set) {
+      c.LineRelease(&p.lines[0]);
+      c.LineRelease(&p.lines[1]);
+      p.line_set = 0;
     }
     return;
   }
-  if (p.ik_set) return;
+  if (p.line_set) return;
   const sf s = c.HandReach(), zero = 0.0f;
   const sf nx = p.normal.x, ny = p.normal.y, nz = p.normal.z;
   // The side (sx, 0, sz) = the horizontal (nz, -nx) normalized, unchanged when both are 0.
@@ -250,11 +250,11 @@ void LeapHands(WallRunLeap& p, WallRunLeapCalls& c) {
   const sf ox = sx * sf(-0.15f), oz = sz * sf(-0.15f);
   const sf rx = nx * s, ry = ny * s, rz = nz * s;
   const sf tx = p.target.x, ty = p.target.y, tz = p.target.z;
-  if (p.hands & 1 && c.IkAcquire(&p.ik[0], 0))
-    c.IkTarget(p.ik[0], p.wall_handle, {float((tx + ox) - rx), float(ty - ry), float((tz + oz) - rz)});
-  if (p.hands & 2 && c.IkAcquire(&p.ik[1], 1))
-    c.IkTarget(p.ik[1], p.wall_handle, {float((tx - ox) - rx), float(ty - ry), float((tz - oz) - rz)});
-  p.ik_set = 1;
+  if (p.hands & 1 && c.LineStart(&p.lines[0], 0))
+    c.LineTarget(p.lines[0], p.wall_handle, {float((tx + ox) - rx), float(ty - ry), float((tz + oz) - rz)});
+  if (p.hands & 2 && c.LineStart(&p.lines[1], 1))
+    c.LineTarget(p.lines[1], p.wall_handle, {float((tx - ox) - rx), float(ty - ry), float((tz - oz) - rz)});
+  p.line_set = 1;
 }
 
 void LeapMotion(WallRunLeap& p, float dt_, WallRunLeapCalls& c) {
