@@ -175,6 +175,8 @@ Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, mover::MoverStandard& m
   return out;
 }
 
+static Vec3 Row(const Mat4& x, int i) { return {x.r[i].x, x.r[i].y, x.r[i].z}; }
+
 void SetPhase(RunDriver& d, uint8_t phase, RunPhaseEnv& env) {
   const float now = env.PhaseClock();
   if (d.phase != phase) d.prevPhase = d.phase;
@@ -215,11 +217,126 @@ bool RunWalkRunSwitch(RunDriver& d, bool avoidBlocks, RunPhaseEnv& env) {
 }
 
 void RunStopClip(RunDriver& d, RunPhaseEnv& env) {
-  const bool ready = env.ClipReady(0xafd5ec47);
+  const bool ready = env.ClipAcquire(0xafd5ec47) && env.ClipReady();
   d.f1e8 = ready ? int32_t(0xafd5ec47) : 0;
   d.phaseEventTime = -1.0f;
   d.phase5Hold = -1.0f;
   SetPhase(d, ready ? 4 : 7, env);
+  env.ClipRelease();
+}
+
+static void ResetRoot(RunDriver& d) {
+  d.rootRec[0] = 0;
+  std::memset(d.rootRec + 4, 0, sizeof d.rootRec - 4);
+  for (const size_t off : {0x10, 0x30, 0x4c, 0x68}) {
+    const float one = 1.0f;
+    std::memcpy(d.rootRec + off, &one, 4);
+  }
+}
+
+static void ClearStart(RunDriver& d) {
+  d.direction = -1;
+  d.startDir.z = 0.0f;
+  d.f1e8 = 0;
+  d.flags150 &= ~5u;
+  d.startStick = {0.0f, 0.0f, 0.0f};
+  d.startDir.x = d.startDir.y = 0.0f;
+  d.startSide = {1.0f, 0.0f, 0.0f};
+  d.startUp = {0.0f, 1.0f, 0.0f};
+  d.stopDir = {0.0f, 0.0f, 1.0f};
+}
+
+static void KeepRows(RunDriver& d, const Mat4& xf) {
+  d.startSide = Row(xf, 0);
+  d.startUp = Row(xf, 1);
+  d.stopDir = Row(xf, 2);
+}
+
+static float Degrees(const Vec3& v, const Mat4& xf, bool vFirst) {
+  const Vec4 &s = xf.r[0], &f = xf.r[2];
+  const sf y = vFirst ? (sf(v.y) * sf(s.y) + sf(v.x) * sf(s.x)) + sf(v.z) * sf(s.z)
+                      : (sf(s.y) * sf(v.y) + sf(s.x) * sf(v.x)) + sf(s.z) * sf(v.z);
+  const sf x = vFirst ? (sf(v.y) * sf(f.y) + sf(v.x) * sf(f.x)) + sf(v.z) * sf(f.z)
+                      : (sf(f.y) * sf(v.y) + sf(f.x) * sf(v.x)) + sf(f.z) * sf(v.z);
+  return float(sf(Atan2(float(y), float(x))) * sf(0x1.ca5dcp+5f));
+}
+
+bool RunTurnStart(RunDriver& d, RunPhaseEnv& env) {
+  if (d.f34c & 0x40) {
+    d.f34c |= 0x80;
+    return false;
+  }
+  bool ready = false;
+  if (env.ClipAcquire(d.turnClip)) {
+    env.ClipVar(0xe2e03384, d.gait);
+    ready = env.ClipReady();
+  }
+  if (ready) {
+    d.dir = d.prevDir = d.startStick = d.startDir = d.reverseDir;
+    KeepRows(d, env.ActorXform());
+    d.flags150 |= 5;
+    d.f1e8 = int32_t(d.turnClip);
+    ResetRoot(d);
+    d.reverseTime = 0.0f;
+    d.phaseEventTime = d.startRootEnd = d.startTurnEnd = d.phase5Hold = d.f20c = -1.0f;
+    const float deg = Degrees(d.reverseDir, env.ActorXform(), true);
+    d.direction = !(deg >= -135.0f) ? 10 : deg > 135.0f ? 11 : 9;
+  } else {
+    ClearStart(d);
+  }
+  env.ClipRelease();
+  return ready;
+}
+
+// 0x1301da0
+static int32_t StartDirectionClass(int32_t direction) {
+  switch (direction) {
+    case 4: return 2;
+    case 5: case 6: case 7: return 0;
+    case 8: return 3;
+    case 9: case 10: case 11: return 1;
+    default: return -1;
+  }
+}
+
+void RunStart(RunDriver& d, RunPhaseEnv& env) {
+  const Mat4 xf = env.ActorXform();
+  const float deg = Degrees(d.dir, xf, false);
+  d.direction = !(deg >= -135.0f) ? 10 : deg > 135.0f ? 11 : !(deg >= -45.0f) ? 4 : deg > 45.0f ? 8 : 5;
+  ResetRoot(d);
+  d.startGaitIndex = env.GaitIndex();
+  const auto timesUnset = [&] {
+    d.phaseEventTime = d.startRootEnd = d.startTurnEnd = d.phase5Hold = d.f20c = d.f21c = -1.0f;
+    d.slowTime = 0.0f;
+  };
+  if (d.f34d & 4) {
+    SetPhase(d, 2, env);
+    timesUnset();
+    d.f1e8 = env.CurrentClipId();
+    d.startStick = Row(xf, 2);
+    KeepRows(d, xf);
+    return;
+  }
+  const Vec3& v = d.dir;
+  const sf q = (sf(v.x) * sf(v.x) + sf(v.y) * sf(v.y)) + sf(v.z) * sf(v.z);
+  d.startStick = d.startDir = fabs_bits(sf(1.0f) - q) > 0.2f ? Row(xf, 2) : d.dir;
+  KeepRows(d, xf);
+  d.flags150 |= 4;
+  d.f1e8 = int32_t((d.f34d & 2) ? d.turnClip : d.startClip);
+  timesUnset();
+  SetPhase(d, 2, env);
+  const bool clip = env.ClipAcquire(uint32_t(d.f1e8));
+  if (clip) {
+    env.ClipVar(0xe2e03384, d.gait);
+    env.ClipEnum(0xbcb74ebf, StartDirectionClass(d.direction));
+    env.ClipVar(0x4548da6, d.direction);
+  }
+  const bool turn = uint32_t(d.direction - 9) <= 2;
+  if (!(clip && env.ClipReady() && (turn || !(d.f34d & 1)))) {
+    ClearStart(d);
+    SetPhase(d, d.sprint && d.f243 ? 4 : 1, env);
+  }
+  env.ClipRelease();
 }
 
 void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env) {
@@ -614,8 +731,6 @@ static Vec3 RotateY(const Vec3& v, float angle) {
   SinCos(&s, &c, angle);
   return {float(sf(v.x) * sf(c) + sf(v.z) * sf(s)), v.y, float(sf(v.z) * sf(c) - sf(v.x) * sf(s))};
 }
-
-static Vec3 Row(const Mat4& x, int i) { return {x.r[i].x, x.r[i].y, x.r[i].z}; }
 
 void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn& in, RunFrameEnv& env) {
   env.ComponentTick(dt);

@@ -38,15 +38,17 @@ struct RunDriver {
   int32_t prevGait;       // +0x18c gait at the end of the last frame
   int32_t f190;           // +0x190 vf 0x148: graph enum 0x6341694 as a gait index
   int32_t prevF190;       // +0x194
-  uint8_t pad198[4];
+  int32_t startGaitIndex; // +0x198 the gait index (graph enum 0x6341694) when the start began
   int32_t direction;      // +0x19c message member Direction (bcb74ebf); 0xd and 0xe keep the start's side
   float accel;           // +0x1a0 vf22's acceleration over the speed ramp
   uint8_t pad1a4[4];
   uint8_t gaitHold;       // +0x1a8 the gait does not change
   uint8_t gaitHeld;       // +0x1a9 a change was held this frame
   uint8_t rawStick;       // +0x1aa the actor has component 0xb1f8110: dir is the unsmoothed stick
-  uint8_t pad1ab[0x19];
-  Vec3 stopDir;           // +0x1c4 the stop's root motion direction
+  uint8_t pad1ab;
+  Vec3 startSide;         // +0x1ac the actor's rows when the start / turn began; identity without one
+  Vec3 startUp;           // +0x1b8
+  Vec3 stopDir;           // +0x1c4 the actor's forward then: the stop's root motion direction
   Vec3 startStick;        // +0x1d0 the stick direction the start began with
   Vec3 startDir;          // +0x1dc the start's facing request direction
   int32_t f1e8;           // +0x1e8 message member c9a08f92
@@ -59,7 +61,7 @@ struct RunDriver {
   float startTurnEnd;     // +0x200 the start turns toward the stick until this graph time
   float f204;            // +0x204 the start / stop allows idle from this phase time (AllowIdleTransition event)
   float phase5Hold;       // +0x208 in phase 5 the gait holds until this time in phase
-  uint8_t pad20c[4];
+  float f20c;             // +0x20c reset with the event times; the stop ends at this graph time with 0x115c720
   int32_t allowIdleValue; // +0x210 the AllowIdleTransition event's +0x144
   float f214;             // +0x214 the stop ends once time in state passes this, when positive
   uint8_t slowStop;       // +0x218
@@ -77,7 +79,7 @@ struct RunDriver {
   uint8_t runHeld;        // +0x240
   uint8_t sprint;         // +0x241
   uint8_t sprintArmed;    // +0x242
-  uint8_t pad243;
+  uint8_t f243;           // +0x243 with the sprint, stops go to phase 4 / 7 (not 1)
   float sprintCooldown;   // +0x244 0.5 after the sprint changes; it can change again below 0.0001
   float sprintHold;       // +0x248 0.2 when the sprint starts; it stays on while above 0.0001
   Vec3 momentum;          // +0x24c sprint momentum along the motion, length 0..1
@@ -98,7 +100,9 @@ struct RunDriver {
   int32_t forcedGait;     // +0x294 data +0x37
   float forcedSprint;     // +0x298 data +0x3b: the sprint speed fraction while forced
   float liftFeet;         // +0x29c moves toward 0.15 while sprinting, else 0, at 2 per second
-  uint8_t pad2a0[0xc];
+  uint32_t startClip;     // +0x2a0 the start's clip
+  uint32_t turnClip;      // +0x2a4 the turn-around's clip, also the start's with +0x34d bit 1
+  uint8_t pad2a8[4];
   uint8_t rootRec[0x78];  // +0x2ac last copy of the graph's root motion record (+0x5b0); +0x14 the root position
   int32_t turnMode;       // +0x324 0 the stick, 1 turn to the actor's forward, 2 the same scaled by the steering config
   float turnTime;         // +0x328
@@ -137,7 +141,8 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, wallSide) == 0x271 && offsetof(RunDriver, straightBlend) == 0x258 &&
               offsetof(RunDriver, phaseEventTime) == 0x1f8 && offsetof(RunDriver, allowIdleValue) == 0x210 &&
               offsetof(RunDriver, f21c) == 0x21c && offsetof(RunDriver, phaseStart) == 0x148 &&
-              offsetof(RunDriver, f214) == 0x214 &&
+              offsetof(RunDriver, f214) == 0x214 && offsetof(RunDriver, startSide) == 0x1ac &&
+              offsetof(RunDriver, turnClip) == 0x2a4 && offsetof(RunDriver, startGaitIndex) == 0x198 &&
               sizeof(RunDriver) == 0x358);
 
 // The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
@@ -185,8 +190,15 @@ struct RunPhaseEnv : virtual RunStateEnv {
   virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
   virtual bool GraphEnding() = 0;                    // 0x28cb900(graph, 0.05, 0) && !0x28cb8c0(graph, 0)
   virtual bool ClipAvailable(uint32_t hash) = 0;     // 0x32580f0([driver+0x10], hash, 1)
-  // 0x28d7b40(0x28b6720(0xba9da60, 0x28ce180(graph, hash)), 0) != 0, false without the clip; 0x28cc150 releases.
-  virtual bool ClipReady(uint32_t hash) = 0;
+  virtual int32_t GaitIndex() = 0;                    // 0x30bcfd0([0x9e9ba70], 0x28cc260([cache+0x50], 0x6341694))
+  virtual int32_t CurrentClipId() = 0;                // [0x28b6720(0xba9da60, Handle_Get([cache+0x50] +0x70))]
+  // The clip by hash: 0x28b6720(0xba9da60, 0x28ce180(graph, hash)), false without one; ClipRelease 0x28cc150 ends it
+  // either way.
+  virtual bool ClipAcquire(uint32_t hash) = 0;
+  virtual void ClipVar(uint32_t var, int32_t index) = 0;  // 0x28f3b50(clip vars, var, [[0x9e9ba70] +0x20][index])
+  virtual void ClipEnum(uint32_t var, int32_t value) = 0;  // 0x28dafe0(clip, value, var)
+  virtual bool ClipReady() = 0;                       // 0x28d7b40(clip, 0) != 0
+  virtual void ClipRelease() = 0;
 };
 
 // 0x3676910(driver +0x144, phase).
@@ -200,6 +212,12 @@ bool RunGaitSwitch(RunDriver& d, RunPhaseEnv& env);
 bool RunWalkRunSwitch(RunDriver& d, bool avoidBlocks, RunPhaseEnv& env);
 // 0x1308250: phase 4 with clip 0xafd5ec47 when it is ready, else phase 7.
 void RunStopClip(RunDriver& d, RunPhaseEnv& env);
+// 0x13084c0: the turn-around clip +0x2a4 starts (direction 9 / 10 / 11 by the reversal +0x230 against the actor);
+// false, with the start cleared, when it is not ready. +0x34c bit 6 blocks it (and sets bit 7).
+bool RunTurnStart(RunDriver& d, RunPhaseEnv& env);
+// Driver vf 0x170 0x1305c20: the start (phase 2) toward +0x158, direction 4 / 5 / 8 / 10 / 11; phase 4 or 1 when
+// its clip is not ready.
+void RunStart(RunDriver& d, RunPhaseEnv& env);
 
 // Driver vf 0x140 0x13055c0 with its tail 0x1307f40: the start / stop event times, read once per phase.
 void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env);

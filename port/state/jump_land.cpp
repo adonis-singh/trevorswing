@@ -15,7 +15,7 @@ constexpr float kLateEvent = 0.15f;       // .rdata 0x52f9958
 // Run +0x210: the clip's 0x372bbe14 anim (vf40 0x12e68f0), used with +0x34f bit 3.
 uint32_t RunClipAnim(const RunDriver& r) {
   uint32_t v;
-  std::memcpy(&v, r.pad20c + 4, 4);
+  std::memcpy(&v, &r.allowIdleValue, 4);
   return v;
 }
 
@@ -75,7 +75,7 @@ bool JumpLandProcVf25(float* out, JumpLandProcEnv& env) {
 void JumpLandDriverReset(JumpLandDriver& d, JumpLandEnterEnv& env) {
   env.RunReset();
   d.run.f34f |= 4;
-  d.run.pad243 = 0;
+  d.run.f243 = 0;
   d.run.gaitHold = 1;
   d.eventJump = d.events = d.f372 = d.f373 = 0;
   d.eventAnim = 0;

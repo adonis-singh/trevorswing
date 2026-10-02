@@ -93,6 +93,12 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   AllowIdleTransitionEvent 0x372bbe14, track first, else max(+0x200, 0.2)):
   `port/state/run.cpp`, exe oracles state_run_{speed,facing,motion,frame,stick,avoid,wall,input,phase_events}_oracle.
   RunFrameEnv still stands for unported driver callees: vf110 0x1304ca0, obstacle push 0xf31e30.
+- The phase machine vf110's pieces (state_run_phase_oracle): SetPhase 0x3676910 (phase timer +0x144), RunStopEnded
+  vf190, gait switches 0x1308390 / vf160, stop clip 0x1308250, turn-around start 0x13084c0 (clip +0x2a4, direction
+  9 / 10 / 11 from the reversal +0x230 in the actor frame, +0x34c bit 6 blocks) and start vf170 0x1305c20 (direction
+  5 / 4 / 8 / 10 / 11 at 45 / 135 deg; clip +0x2a0, or +0x2a4 with +0x34d bit 1, gets graph vars 0xe2e03384 =
+  enum[gait], 0xbcb74ebf = 0x1301da0(direction), 0x4548da6 = enum[direction]; not ready or not a turn with +0x34d
+  bit 0: phase 4 (sprint and +0x243) or 1; +0x34d bit 2 skips the pick and takes the graph's current clip id).
 
 ## Next
 

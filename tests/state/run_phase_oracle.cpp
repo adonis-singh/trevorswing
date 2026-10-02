@@ -1,7 +1,9 @@
 // Oracle test of the Run phase helpers (port/state/run.cpp): SetPhase 0x3676910, RunStopEnded vf 0x190 0x13062d0,
-// RunGaitSwitch 0x1308390, RunWalkRunSwitch vf 0x160 0x1305850, RunStopClip 0x1308250, from Spider-Man2.exe. The
-// clocks (0x34588b0, globals 0xc10e6f8 / 0xc10e6e0, 0x28a8970 + 0x28a5340), graph queries (0x28cb900, 0x28cb8c0,
-// 0x28cc750), State_TimeInState, 0x32580f0 and the clip lookup (0x28ce180, 0x28b6720, 0x28d7b40, 0x28cc150) are stubs.
+// RunGaitSwitch 0x1308390, RunWalkRunSwitch vf 0x160 0x1305850, RunStopClip 0x1308250, RunTurnStart 0x13084c0,
+// RunStart vf 0x170 0x1305c20, from Spider-Man2.exe. The clocks (0x34588b0, globals 0xc10e6f8 / 0xc10e6e0, 0x28a8970 +
+// 0x28a5340), graph queries (0x28cb900, 0x28cb8c0, 0x28cc750, 0x28cc260 + 0x30bcfd0, Handle_Get), State_TimeInState,
+// the actor transform 0x3967b0, 0x32580f0, the clip lookup (0x28ce180, 0x28b6720, 0x28d7b40, 0x28cc150) and clip
+// variables (0x28f3b50, 0x28dafe0) are stubs; the enum table [0x9e9ba70] +0x20 is generated.
 // Compares the driver, the result and the stub calls.
 // Needs the game files. Usage: state_run_phase_oracle <recordings> <test set> [cases]
 #include <cmath>
@@ -39,14 +41,17 @@ float val(Rng& r, float a, float b) {
   return r.chance(6) ? k[r.next() % std::size(k)] : r.uni(a, b);
 }
 
-enum Ev : uint8_t { eClock = 1, eEnd1, eEnd2, eGtime, eTis, eAvail, eResolve, eReady };
+enum Ev : uint8_t { eClock = 1, eEnd1, eEnd2, eGtime, eTis, eAvail, eResolve, eReady, eRelease, eXf, eGait,
+                    eHandle, eVar, eVarValue, eEnum };
 
 struct Ctx {
   std::vector<uint8_t> log;
   float clockA = 0, gtime = 0, tis = 0;
   double clockB = 0, clockC = 0, clockD = 0;
   bool entity = false, end1 = false, end2 = false, avail = false, inst = false;
-  int32_t ready = 0;
+  int32_t ready = 0, gaitIdx = 0;
+  uint32_t clipId = 0, gaitVar = 0;
+  Mat4 xf{};
   void add(Ev e, uint32_t v = 0) {
     log.push_back(e);
     const auto* q = reinterpret_cast<const uint8_t*>(&v);
@@ -54,7 +59,9 @@ struct Ctx {
   }
 } c;
 
-alignas(16) uint8_t g_actor[0x40], g_cache[0x300], g_graph[0x100], g_avoid[0x200], g_entity[0x40], g_inst[0x40];
+alignas(16) uint8_t g_actor[0x40], g_cache[0x300], g_graph[0x100], g_avoid[0x200], g_entity[0x40], g_inst[0x400],
+    g_instVars[0x40], g_enumMgr[0x40];
+uint32_t g_enumTbl[32];
 uint64_t g_base = 0;
 
 MSABI float s_clockA(void*) { return c.add(eClock), c.clockA; }
@@ -86,8 +93,15 @@ MSABI uint32_t* s_resolve(void* g, uint32_t* out, uint32_t hash, uint32_t z) {
   return *out = 0x77, out;
 }
 MSABI void* s_lookup(void* cls, uint32_t h) {
-  if (uint64_t(cls) != g_base + 0xba9da60 || h != 0x77) std::abort();
+  if (uint64_t(cls) != g_base + 0xba9da60) std::abort();
+  if (h == 0x66) return g_inst;
+  if (h != 0x77) std::abort();
   return c.inst ? (void*)g_inst : nullptr;
+}
+MSABI uint32_t* s_handle(void* p, uint32_t* out) {
+  if (p != g_graph + 0x70) std::abort();
+  c.add(eHandle);
+  return *out = 0x66, out;
 }
 MSABI int32_t s_ready(void* inst, uint32_t z) {
   if (inst != g_inst || z != 0) std::abort();
@@ -95,6 +109,33 @@ MSABI int32_t s_ready(void* inst, uint32_t z) {
 }
 MSABI void s_release(void* g, uint32_t h) {
   if (g != g_graph || h != 0x77) std::abort();
+  c.add(eRelease);
+}
+MSABI Mat4* s_xform(void* a, Mat4* out) {
+  if (a != g_actor) std::abort();
+  return c.add(eXf), *out = c.xf, out;
+}
+MSABI uint32_t s_graphVar(void* g, uint32_t hash) {
+  if (g != g_graph || hash != 0x6341694) std::abort();
+  return c.gaitVar;
+}
+MSABI int32_t s_gaitIdx(void* m, uint32_t v) {
+  if (m != g_enumMgr || v != c.gaitVar) std::abort();
+  return c.add(eGait), c.gaitIdx;
+}
+bool InstVars(void* b) {
+  void* p;
+  std::memcpy(&p, g_inst + 0x50, 8);
+  const bool direct = !(g_inst[7] & 2) && !g_inst[0x36c];
+  return b == (direct ? p : (void*)(g_inst + 0x58));
+}
+MSABI void s_var(void* b, uint32_t var, uint32_t v) {
+  if (!InstVars(b)) std::abort();
+  c.add(eVar, var), c.add(eVarValue, v);
+}
+MSABI void s_enum(void* inst, int32_t v, uint32_t var) {
+  if (inst != g_inst) std::abort();
+  c.add(eEnum, var), c.add(eVarValue, uint32_t(v));
 }
 
 struct Env : RunPhaseEnv {
@@ -103,7 +144,7 @@ struct Env : RunPhaseEnv {
   Vec3 MoverVelocity() override { std::abort(); }
   float TimeInState() override { return c.add(eTis), c.tis; }
   float TimeInPhase() override { std::abort(); }
-  Mat4 ActorXform() override { std::abort(); }
+  Mat4 ActorXform() override { return c.add(eXf), c.xf; }
   float PhaseClock() override {
     if (d.phaseFlags & 2) return c.add(eClock), c.clockA;
     if (d.phaseFlags & 4) return float(c.clockB);
@@ -121,12 +162,13 @@ struct Env : RunPhaseEnv {
     return !c.end2;
   }
   bool ClipAvailable(uint32_t hash) override { return c.add(eAvail, hash), c.avail; }
-  bool ClipReady(uint32_t hash) override {
-    c.add(eResolve, hash);
-    if (!c.inst) return false;
-    c.add(eReady);
-    return c.ready != 0;
-  }
+  int32_t GaitIndex() override { return c.add(eGait), c.gaitIdx; }
+  int32_t CurrentClipId() override { return c.add(eHandle), int32_t(c.clipId); }
+  bool ClipAcquire(uint32_t hash) override { return c.add(eResolve, hash), c.inst; }
+  void ClipVar(uint32_t var, int32_t index) override { c.add(eVar, var), c.add(eVarValue, g_enumTbl[index]); }
+  void ClipEnum(uint32_t var, int32_t value) override { c.add(eEnum, var), c.add(eVarValue, uint32_t(value)); }
+  bool ClipReady() override { return c.add(eReady), c.ready != 0; }
+  void ClipRelease() override { c.add(eRelease); }
 };
 
 }  // namespace
@@ -151,6 +193,13 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x28b6720, (const void*)&s_lookup);
   o.exe.patch_jump(0x28d7b40, (const void*)&s_ready);
   o.exe.patch_jump(0x28cc150, (const void*)&s_release);
+  o.exe.patch_jump(0x3967b0, (const void*)&s_xform);
+  o.exe.patch_jump(0x28cc260, (const void*)&s_graphVar);
+  o.exe.patch_jump(0x30bcfd0, (const void*)&s_gaitIdx);
+  o.exe.patch_jump(0x28d2480, (const void*)&s_handle);
+  o.exe.patch_jump(0x28f3b50, (const void*)&s_var);
+  o.exe.patch_jump(0x28dafe0, (const void*)&s_enum);
+  o.exe.ref<void*>(0x9e9ba70) = g_enumMgr;
   double& clockB = o.exe.ref<double>(0xc10e6f8);
   double& clockC = o.exe.ref<double>(0xc10e6e0);
   auto o_set = o.fn<MSABI void (*)(void*, uint8_t)>(0x3676910);
@@ -158,6 +207,8 @@ int main(int argc, char** argv) {
   auto o_gait = o.fn<MSABI bool (*)(void*)>(0x1308390);
   auto o_walkRun = o.fn<MSABI bool (*)(void*)>(0x1305850);
   auto o_stop = o.fn<MSABI void (*)(void*)>(0x1308250);
+  auto o_turn = o.fn<MSABI bool (*)(void*)>(0x13084c0);
+  auto o_start = o.fn<MSABI void (*)(void*)>(0x1305c20);
 
   static void* drvVt[0x60];
   for (auto& p : drvVt) p = (void*)&std::abort;
@@ -165,7 +216,10 @@ int main(int argc, char** argv) {
   auto put = [](uint8_t* b, size_t off, const void* p) { std::memcpy(b + off, &p, 8); };
   put(g_cache, 0x50, g_graph);
   put(g_cache, 0x2c0, g_avoid);
-  int counts[5]{}, trues = 0;
+  put(g_enumMgr, 0x20, g_enumTbl);
+  put(g_inst, 0x50, g_instVars);
+  for (auto& v : g_enumTbl) v = uint32_t(r.next());
+  int counts[7]{}, trues = 0;
   for (int i = 0; i < n; ++i) {
     alignas(16) RunDriver d;
     for (size_t j = 0; j < sizeof d; ++j) reinterpret_cast<uint8_t*>(&d)[j] = uint8_t(r.next());
@@ -177,7 +231,7 @@ int main(int argc, char** argv) {
     d.phaseFlags = uint8_t(r.next());
     d.f190 = r.chance(80) ? int32_t(r.next() % 3) : int32_t(r.next());
     d.prevF190 = r.chance(80) ? int32_t(r.next() % 3) : int32_t(r.next());
-    d.gait = r.chance(90) ? int32_t(0x17 + r.next() % 3) : int32_t(r.next());
+    d.gait = r.chance(90) ? int32_t(0x17 + r.next() % 3) : int32_t(r.next() % std::size(g_enumTbl));
     d.prevGait = r.chance(90) ? int32_t(0x17 + r.next() % 3) : int32_t(r.next());
     d.phaseEventTime = r.chance(30) ? -1.0f : val(r, -0.2f, 1.5f);
     d.phase5Hold = r.chance(30) ? -1.0f : val(r, -0.2f, 1.5f);
@@ -194,8 +248,39 @@ int main(int argc, char** argv) {
     c.tis = r.chance(10) ? d.f214 : val(r, -0.2f, 1.5f);
     c.avail = r.chance(60), c.inst = r.chance(70);
     c.ready = r.chance(40) ? 0 : int32_t(r.next());
+    c.gaitIdx = int32_t(r.next()), c.gaitVar = uint32_t(r.next()), c.clipId = uint32_t(r.next());
+    std::memcpy(g_inst, &c.clipId, 4);
+    g_inst[7] = uint8_t(r.next()), g_inst[0x36c] = r.chance(70) ? 0 : uint8_t(r.next());
+    for (int row = 0; row < 4; ++row)
+      c.xf.r[row] = {val(r, -1, 1), val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
+    const bool diagonal = r.chance(20);
+    if (diagonal) c.xf.r[0] = {1, 0, 0, 0}, c.xf.r[1] = {0, 1, 0, 0}, c.xf.r[2] = {0, 0, 1, 0};
+    const auto vec = [&] {
+      if (diagonal) {
+        float a = r.uni(0.1f, 1.2f), b = a;
+        for (int u = int(r.next() % 7) - 3; u; u += u > 0 ? -1 : 1) b = std::nextafter(b, u > 0 ? 2.0f : 0.0f);
+        return Vec3{r.chance(50) ? a : -a, 0.0f, r.chance(50) ? b : -b};
+      }
+      if (r.chance(3)) return Vec3{val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
+      if (r.chance(15)) {
+        const float a = r.uni(-3.2f, 3.2f), e = r.uni(-0.5f, 0.5f), m = std::sqrt(r.chance(50) ? 0.8f : 1.2f);
+        Vec3 v{std::sin(a) * std::cos(e) * m, std::sin(e) * m, std::cos(a) * std::cos(e) * m};
+        for (int u = int(r.next() % 5) - 2; u; u += u > 0 ? -1 : 1) v.x = std::nextafter(v.x, u > 0 ? 2.0f : -2.0f);
+        return v;
+      }
+      if (r.chance(15)) return Vec3{c.xf.r[2].x, c.xf.r[2].y, c.xf.r[2].z};
+      if (r.chance(15)) return Vec3{-c.xf.r[2].x, val(r, -0.1f, 0.1f), -c.xf.r[2].z};
+      const float a = r.uni(-3.2f, 3.2f), m = r.chance(30) ? val(r, 0.7f, 1.3f) : 1.0f;
+      return Vec3{std::sin(a) * m, r.chance(50) ? 0.0f : val(r, -0.3f, 0.3f), std::cos(a) * m};
+    };
+    d.dir = vec();
+    d.reverseDir = vec();
+    d.f34c = uint8_t(r.next()), d.f34d = uint8_t(r.next());
+    d.f243 = r.chance(50) ? 0 : uint8_t(r.next());
+    d.sprint = r.chance(50) ? 0 : uint8_t(r.next());
+    d.startClip = uint32_t(r.next()), d.turnClip = uint32_t(r.next());
 
-    const int fn = int(r.next() % 5);
+    const int fn = int(r.next() % 7);
     const uint8_t phase = r.chance(50) ? d.phase : uint8_t(r.next() % 10);
     alignas(16) RunDriver e = d;
     bool exeRes = false, portRes = false;
@@ -205,7 +290,9 @@ int main(int argc, char** argv) {
       case 1: exeRes = o_ended(&e); break;
       case 2: exeRes = o_gait(&e); break;
       case 3: exeRes = o_walkRun(&e); break;
-      default: o_stop(&e); break;
+      case 4: o_stop(&e); break;
+      case 5: exeRes = o_turn(&e); break;
+      default: o_start(&e); break;
     }
     const std::vector<uint8_t> exeLog = c.log;
 
@@ -216,7 +303,9 @@ int main(int argc, char** argv) {
       case 1: portRes = RunStopEnded(d, env); break;
       case 2: portRes = RunGaitSwitch(d, env); break;
       case 3: portRes = RunWalkRunSwitch(d, (avoidFlags >> 1 & 1) != 0, env); break;
-      default: RunStopClip(d, env); break;
+      case 4: RunStopClip(d, env); break;
+      case 5: portRes = RunTurnStart(d, env); break;
+      default: RunStart(d, env); break;
     }
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&d), sizeof d}, {reinterpret_cast<const uint8_t*>(&e), sizeof e},
                "driver", i);
@@ -224,7 +313,7 @@ int main(int argc, char** argv) {
     k.eq_bytes({c.log.data(), c.log.size()}, {exeLog.data(), exeLog.size()}, "call log", i);
     ++counts[fn], trues += exeRes;
   }
-  std::fprintf(stderr, "set %d, ended %d, gait %d, walk/run %d, stop clip %d, true %d\n", counts[0], counts[1],
-               counts[2], counts[3], counts[4], trues);
+  std::fprintf(stderr, "set %d, ended %d, gait %d, walk/run %d, stop clip %d, turn %d, start %d, true %d\n",
+               counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], counts[6], trues);
   return k.report();
 }
