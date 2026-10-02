@@ -91,6 +91,10 @@ vtable (streamed out before the dump). An import from CodeWalker's DLC set (ever
 patchday27ng left out) gave other files than the game's for 10 resources downtown (`hei_dt1_23_0`, `lr_sc1_00b_0`,
 patchday2ng's `dt1_15_0`, ...), so their words differed.
 
+`bound_pages.py` also compares the store's slots with collision.tsc's `boundslots` (10-02 12:05 import): in both
+dumps 8,711 of 8,711 file slots hold the same name hash, and the slot `boundslots` gives each resource holds its
+root (76 of 76, 83 of 83).
+
 `tse_bound_held_replay` on the held vf 44 calls (translation, original and game in every word the original
 wrote; the allocator 0x13cba0 -> 0x13a550 runs translated):
 

@@ -335,3 +335,17 @@ Fixes made while comparing:
 - 44173fc: LOD tree walk, tint palettes, decal rules, render views, side by side.
 - 4ee28ef: world state from recorded IPL groups.
 - This commit: docs (architecture, cache format, log).
+
+## 2026-10-02 12:10 — vf +0x210 translated; static bounds store slots from the game files
+
+- **Mover (vf +0x210 0x1b49250):** pp_mover added to the snapshot fetch (gta_ew_session.py PER_CALL); after 2
+  rounds every call returns. Executed set 270 -> 522 instructions, 7 functions; 0xc15d50 is bound to
+  `animAfterMover` and patched to `ret` in the tracer's exe. `--lifted` on the 08:52 ew_* recordings: 753 / 569 /
+  534 / 1,032 / 1,254 calls, all equal.
+- **Cache swap 11:30:** world, drawables, textures, collision, peds, vehmodels from the story-mode import (peds and
+  vehmodels index drawables.tsc; tse_game failed for a minute until they followed). gta_rays on it: rays1 795/810
+  within 1 mm, rays2 1,563/1,600, rays3 390/404; vespucci#207 now hits base dt1_20_0 (engine 45 m, GTA 53 m;
+  dt1_20_0 is in neither dump).
+- **Store slots:** title update images.meta's RPF_FILE_PRE_INSTALL items, its other items, then the DLC-mounted
+  RPFs in reverse mount order, each RPF's .ybn entries in TOC order, first occurrence of a name: 8,711 of 8,711 slots
+  in both dumps. The 821 run-time slots (bit 13) are not derived yet; 29 hold one shared non-bound object.
