@@ -429,3 +429,19 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Peter falls 1.3-2.4 m/frame with bit 28 set and lands; the landing frames are not in the landing.spec dumps.
 - Probe start is min(target + upOffset 1.0, box centre); box = position + (0, 0.86..1.19, 0)..(0, 1.3..1.63, 0)
   (stance height, varies smoothly), now moved with the mover.
+
+## 10-02 03:40 mover orientation vf24 0x350f4c0
+
+- Port: `Orient` in port/mover/standard.cpp, the yaw turn 0x3512c80 as `YawTurn`. Fields: +0x5e8..+0x5f0 spring
+  constants, +0x618 turn speed, +0x624 upMode / +0x628 actorMode (unsigned: vf24 tests `cmp eax, 1; ja`), +0x71c
+  turn, +0x72c yaw turn. MoverWorld: RiderTurn (rider +0x740, its surface, +0x21b or mode 1) and SetActorRotation
+  (0x2cf6900).
+- MovingSurface +0x21b is MovingSurfacePrius UpdateRiderGravity (prius +0x28, copied in 0x352e24c). 0 on every
+  MSM2 traffic vehicle (dev/surface-street-2, 3070 ms_update dumps).
+- Hero: +0x624 0, +0x628 2, rates (-5, -15, 3.2), +0x71c identity in all 1568 falls_landings / zip_wall dumps.
+- Oracle: 1M cases at seeds 1 and 0x9876543210, 150k orients each, 0 mismatches. First runs: 10 mismatches from the
+  signed mode compare, then 10 NaN-sign mismatches in row 2 of stick::Orthonormalize (plain float, compiler swapped
+  operands); made it sf in the exe order, input_stick_oracle Orthonormalize 2M / 0.
+- Mutations 15/16 (data/scratch/perch-issue/mut_orient.py); survivor: z*z + x*x order in the flatten (NaN only).
+- mover_host: 23,313 pairs, 1,002,459 checks, 0 mismatches (peter_fall_rt170 is gone from disk). tmux sessions from
+  the agent shell do not start; long runs go in parallel foreground parts under timeout.
