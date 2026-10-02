@@ -22,6 +22,7 @@ class Archives {
   explicit Archives(const std::string& gameDir);
   ~Archives();
   std::vector<uint8_t> Extract(std::string_view path, uint32_t nth = 0) const;
+  std::vector<uint8_t> Extract(uint64_t id, uint32_t nth = 0) const;  // assets named by id only (streamed .wem)
 
  private:
   struct Archive;

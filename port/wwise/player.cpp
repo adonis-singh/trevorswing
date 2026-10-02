@@ -1,15 +1,23 @@
 #include "msm2/wwise_player.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <map>
+#include <numbers>
+#include <tuple>
+
+#include "msm2/wwise_random.h"
 
 namespace msm2::wwise {
 
 namespace {
 
-[[noreturn]] void Fail(const char* what, uint32_t id) {
-  std::fprintf(stderr, "msm2 wwise player: %s %u\n", what, id);
+[[noreturn]] void Fail(const char* what, uint64_t id) {
+  std::fprintf(stderr, "msm2 wwise player: %s %llu\n", what, static_cast<unsigned long long>(id));
   std::abort();
 }
 
@@ -40,9 +48,25 @@ int32_t PropI(const Props& p, Prop id, int32_t none) {
   return set ? v : none;
 }
 
+const uint32_t* Value(const Props& p, Prop id) {
+  for (const auto& [k, raw] : p.values)
+    if (k == uint8_t(id)) return &raw;
+  return nullptr;
+}
+
+const Props::Range* RangeOf(const Props& p, Prop id) {
+  for (const auto& r : p.ranges)
+    if (r.id == uint8_t(id)) return &r;
+  return nullptr;
+}
+
+// The children a random/sequence container plays; empty means every playlist child.
+using Pick = std::function<void(const Node&, std::vector<uint32_t>&)>;
+
 struct Walk {
   const Hierarchy& h;
   const Gamesyncs& gs;
+  const Pick* pick;
   std::vector<Voice>& out;
 
   // Volume + MakeUpGain and Pitch over the node and its parents, their own and their current states'.
@@ -72,8 +96,7 @@ struct Walk {
     delay += PropF(n->base.props, Prop::InitialDelay);
     switch (n->type) {
       case Hirc::Sound: {
-        Voice v{n->id, n->source.plugin, n->source.media, 0, 0, delay,
-                uint32_t(PropI(n->base.props, Prop::Loop, 1)), containerLoop};
+        Voice v{n, 0, 0, delay, uint32_t(PropI(n->base.props, Prop::Loop, 1)), containerLoop};
         Inherited(*n, v.volume, v.pitch);
         out.push_back(v);
         return;
@@ -81,8 +104,13 @@ struct Walk {
       case Hirc::RanSeq: {
         // The loop count applies to continuous containers only (bit 3), a step container plays one child per post.
         const bool loops = n->ranSeq.bits & 8 && n->ranSeq.loop != 1;
-        for (const auto& [child, weight] : n->ranSeq.playlist)
-          Play(child, delay, loops ? n->ranSeq.loop : containerLoop);
+        std::vector<uint32_t> children;
+        if (pick) {
+          (*pick)(*n, children);
+        } else {
+          for (const auto& [child, weight] : n->ranSeq.playlist) children.push_back(child);
+        }
+        for (const uint32_t child : children) Play(child, delay, loops ? n->ranSeq.loop : containerLoop);
         return;
       }
       case Hirc::Layer:
@@ -146,8 +174,290 @@ const State& Hierarchy::StateAt(uint32_t id) const {
 
 std::vector<Voice> EventVoices(const Hierarchy& h, uint32_t event, const Gamesyncs& gs) {
   std::vector<Voice> out;
-  Walk{h, gs, out}.Post(event, 0);
+  Walk{h, gs, nullptr, out}.Post(event, 0);
   return out;
+}
+
+Media::Media(const assets::Archives& archives, const Codebooks& books) : archives_(archives), books_(books) {}
+
+void Media::Add(const Bank& bank) {
+  for (const auto& [id, bytes] : bank.media) inBank_[id] = bytes;
+}
+
+const Pcm& Media::Get(const Source& s) {
+  if (const auto it = decoded_.find(s.media); it != decoded_.end()) return it->second;
+  if (s.stream == 0) {
+    const auto it = inBank_.find(s.media);
+    if (it == inBank_.end()) Fail("media not in a loaded bank", s.media);
+    return decoded_.emplace(s.media, DecodeWem(it->second, books_)).first->second;
+  }
+  const std::vector<uint8_t> asset = archives_.Extract(0xE000000000000000ull | s.media);
+  const auto riff = std::search(asset.begin(), asset.end(), std::begin("RIFF"), std::end("RIFF") - 1);
+  if (riff == asset.end()) Fail("streamed media without RIFF", s.media);
+  return decoded_.emplace(s.media, DecodeWem({&*riff, size_t(asset.end() - riff)}, books_)).first->second;
+}
+
+struct Player::Impl {
+  struct Pending {
+    uint64_t at, obj;
+    const Action* action;
+  };
+  struct Playing {
+    uint64_t obj, start;  // start: output frame
+    const Node* sound;
+    const Pcm* pcm;
+    double pos, rate;     // rate: the source's rate over the output's
+    float volume, pitch;  // dB, cents, before the set/reset modifiers
+    uint32_t loops;       // plays left, 0 forever
+    uint64_t fadeIn;      // output frames of the play action's linear fade-in
+  };
+  // A set/reset volume or pitch action's value on a node, for one object (0: all), ramping linearly from `from`.
+  struct Modifier {
+    float from, to;
+    uint64_t start, frames;
+    float At(uint64_t now) const {
+      return now >= start + frames ? to : from + (to - from) * float(now - start) / float(frames);
+    }
+  };
+
+  Impl(const Hierarchy& h, Media& media, uint64_t seed) : h(h), media(media), rng{seed} {}
+
+  const Hierarchy& h;
+  Media& media;
+  AkRandom rng;
+  std::unordered_map<uint64_t, std::unordered_map<uint32_t, uint32_t>> switches;
+  std::unordered_map<uint32_t, uint32_t> states;
+  std::unordered_map<uint32_t, RanSeqCntr> cntrs;
+  std::map<std::pair<uint64_t, uint32_t>, RandomInfo> randoms;     // object (0 for a global container), container
+  std::map<std::pair<uint64_t, uint32_t>, SequenceInfo> sequences;
+  std::vector<Pending> pending;
+  std::vector<Playing> playing;
+  std::map<std::tuple<uint64_t, uint32_t, Prop>, Modifier> modifiers;  // object, node, Volume or Pitch
+  std::map<std::string, uint32_t> skipped;
+
+  // The step pick of 0x4de3300 with the container's state for `obj` (or its global one).
+  void Choose(uint64_t obj, const Node& n, std::vector<uint32_t>& out) {
+    if (n.ranSeq.playlist.empty()) return;
+    const RanSeqCntr& c = cntrs.try_emplace(n.id, n).first->second;
+    if (c.continuous) {
+      ++skipped["continuous container"];
+      return;
+    }
+    const std::pair<uint64_t, uint32_t> key{c.global ? 0 : obj, n.id};
+    RandomInfo* r = c.sequence ? nullptr : &randoms.try_emplace(key, c).first->second;
+    SequenceInfo* s = c.sequence ? &sequences[key] : nullptr;
+    out.push_back(c.playlist[SelectStep(c, r, s, rng)].first);
+  }
+
+  void Play(uint64_t obj, uint32_t target, uint64_t now) {
+    Gamesyncs gs{switches[obj], states};
+    const Pick pick = [&](const Node& n, std::vector<uint32_t>& out) { Choose(obj, n, out); };
+    std::vector<Voice> voices;
+    Walk{h, gs, &pick, voices}.Play(target, 0, 1);
+    for (const Voice& v : voices) {
+      if ((v.sound->source.plugin & 0xf) != 1) {
+        char what[32];
+        std::snprintf(what, sizeof what, "source plugin %08x", v.sound->source.plugin);
+        ++skipped[what];
+        continue;
+      }
+      const Pcm& pcm = media.Get(v.sound->source);
+      if (pcm.channels > 2) {
+        ++skipped["media with " + std::to_string(pcm.channels) + " channels (downmix)"];
+        continue;
+      }
+      playing.push_back({obj, now + uint64_t(std::lround(v.delay * kRate)), v.sound, &pcm, 0, double(pcm.rate) / kRate,
+                         v.volume, v.pitch, v.loop, 0});
+    }
+  }
+
+  // Whether `target` is the sound or one of its parents.
+  bool Under(const Node* sound, uint32_t target) const {
+    for (const Node* n = sound; n; n = h.FindNode(n->base.parent))
+      if (n->id == target) return true;
+    return false;
+  }
+
+  // An action's time property in ms with its randomizer range (0x4dfcdb0 delay, 0x4dfce70 transition time).
+  int32_t Ms(const Action& a, Prop id) {
+    const uint32_t* v = Value(a.props, id);
+    int32_t ms = v ? int32_t(*v) : 0;
+    if (const Props::Range* r = RangeOf(a.props, id)) ms += RandomI(rng, int32_t(r->min), int32_t(r->max));
+    return ms;
+  }
+
+  // CAkActionPlay's execute (0x4e456d0): the probability draw, then the transition time, then the play.
+  void RunPlay(const Pending& p, uint64_t now) {
+    const Action& a = *p.action;
+    if (const uint32_t* percent = Value(a.props, Prop::Probability); percent && !Chance(rng, F(*percent))) return;
+    int32_t fadeMs = Ms(a, Prop::TransitionTime);
+    if (fadeMs > 0 && a.fade != 4) {
+      ++skipped["transition curve " + std::to_string(a.fade) + ", applied at once"];
+      fadeMs = 0;
+    }
+    const size_t first = playing.size();
+    Play(p.obj, a.target, now);
+    for (size_t i = first; i < playing.size(); ++i) playing[i].fadeIn = uint64_t(std::lround(fadeMs * (kRate / 1000.0)));
+  }
+
+  // Seek: the position base + the float randomizer over [min, max], a fraction of each sound's length when
+  // relative (`specific`), else ms.
+  void RunSeek(const Pending& p) {
+    const Action& a = *p.action;
+    const float at = a.base + RandomF(rng, a.min, a.max);
+    if (a.specific && (at < 0 || at > 1)) Fail("relative seek outside the sound", a.id);
+    for (Playing& v : playing) {
+      if ((a.type == 0x1e03 && v.obj != p.obj) || !Under(v.sound, a.target)) continue;
+      const double frames = double(v.pcm->samples.size() / v.pcm->channels);
+      v.pos = a.specific ? double(at) * frames : double(at) * v.pcm->rate / 1000;
+      if (v.pos >= frames) Fail("seek past the sound", a.id);
+    }
+  }
+
+  // Set/reset pitch (0x08xx/0x09xx) and volume (0x0Axx/0x0Bxx) on the target node, for the action's object (xx 03)
+  // or all objects (xx 02): a set's value is base + the float randomizer over [min, max], absolute (value meaning 1)
+  // or added to the current one (2); a reset goes back to 0; either ramps over the transition time.
+  void RunModifier(const Pending& p, uint64_t now, Prop prop, bool reset) {
+    const Action& a = *p.action;
+    if (a.targetBits & 1) {
+      ++skipped["set/reset on a bus"];
+      return;
+    }
+    Modifier& m = modifiers.try_emplace({(a.type & 0xff) == 3 ? p.obj : 0, a.target, prop}, Modifier{0, 0, 0, 0})
+                      .first->second;
+    float to = 0;
+    if (!reset) {
+      const float v = a.base + RandomF(rng, a.min, a.max);
+      if (a.valueMeaning != 1 && a.valueMeaning != 2) Fail("set value meaning not ported", a.valueMeaning);
+      to = a.valueMeaning == 1 ? v : m.to + v;
+    }
+    int32_t ms = Ms(a, Prop::TransitionTime);
+    if (ms > 0 && a.fade != 4) {
+      ++skipped["transition curve " + std::to_string(a.fade) + ", applied at once"];
+      ms = 0;
+    }
+    m = {m.At(now), to, now, uint64_t(std::lround(ms * (kRate / 1000.0)))};
+  }
+
+  // The modifiers' sum for a voice at `now`.
+  float Modified(const Playing& v, Prop prop, uint64_t now) const {
+    float sum = 0;
+    for (const auto& [key, m] : modifiers) {
+      const auto& [obj, node, which] = key;
+      if (which == prop && (obj == 0 || obj == v.obj) && Under(v.sound, node)) sum += m.At(now);
+    }
+    return sum;
+  }
+
+  void Run(const Pending& p, uint64_t now) {
+    const Action& a = *p.action;
+    switch (a.type) {
+      case 0x0802:
+      case 0x0803:
+      case 0x0902:
+      case 0x0903:
+        RunModifier(p, now, Prop::Pitch, a.type >> 8 == 0x09);
+        return;
+      case 0x0a02:
+      case 0x0a03:
+      case 0x0b02:
+      case 0x0b03:
+        RunModifier(p, now, Prop::Volume, a.type >> 8 == 0x0b);
+        return;
+      case 0x1302:
+      case 0x1303:
+      case 0x1402:
+      case 0x1403:
+        ++skipped["game parameter action"];
+        return;
+      case 0x0403:
+        RunPlay(p, now);
+        return;
+      case 0x1e02:
+      case 0x1e03:
+        RunSeek(p);
+        return;
+      case 0x2103:
+        Post(p.obj, a.target, now);
+        return;
+      case 0x0102:
+      case 0x0103:
+        std::erase_if(playing, [&](const Playing& v) { return (a.type == 0x0102 || v.obj == p.obj) && Under(v.sound, a.target); });
+        return;
+      case 0x1204:
+        states[a.group] = a.state;
+        return;
+      case 0x1901:
+        switches[p.obj][a.group] = a.state;
+        return;
+      default:
+        Fail("action type not ported", a.type);
+    }
+  }
+
+  void Post(uint64_t obj, uint32_t event, uint64_t now) {
+    for (const uint32_t id : h.EventAt(event).actions) {
+      const Action& a = h.ActionAt(id);
+      pending.push_back({now + uint64_t(std::lround(Ms(a, Prop::DelayTime) * (kRate / 1000.0))), obj, &a});
+    }
+  }
+};
+
+Player::Player(const Hierarchy& h, Media& media, uint64_t seed) : impl_(std::make_unique<Impl>(h, media, seed)) {}
+
+Player::~Player() = default;
+
+void Player::SetSwitch(uint64_t obj, uint32_t group, uint32_t value) { impl_->switches[obj][group] = value; }
+
+void Player::SetState(uint32_t group, uint32_t value) { impl_->states[group] = value; }
+
+void Player::PostEvent(uint64_t obj, uint32_t event) { impl_->Post(obj, event, now_); }
+
+const std::map<std::string, uint32_t>& Player::skipped() const { return impl_->skipped; }
+
+void Player::RenderFrame(std::span<float, 2 * kFrame> out) {
+  Impl& m = *impl_;
+  const uint64_t end = now_ + kFrame;
+  for (size_t i = 0; i < m.pending.size();) {
+    if (m.pending[i].at < end) {
+      const Impl::Pending p = m.pending[i];
+      m.pending.erase(m.pending.begin() + std::ptrdiff_t(i));
+      m.Run(p, now_);
+      i = 0;
+    } else {
+      ++i;
+    }
+  }
+  for (auto& v : m.playing) {
+    const size_t frames = v.pcm->samples.size() / v.pcm->channels;
+    const float base = std::pow(10.f, (v.volume + m.Modified(v, Prop::Volume, now_)) / 20);
+    const double step = v.rate * std::exp2((v.pitch + m.Modified(v, Prop::Pitch, now_)) / 1200);
+    for (uint64_t f = std::max(v.start, now_); f < end && v.pcm; ++f) {
+      const size_t i = size_t(v.pos);
+      const double t = v.pos - double(i);
+      const auto at = [&](size_t k, uint32_t ch) {
+        if (k >= frames) k = v.loops == 1 ? frames - 1 : k - frames;
+        return v.pcm->samples[k * v.pcm->channels + ch];
+      };
+      float l, r;
+      if (v.pcm->channels == 1) {
+        l = r = float(at(i, 0) * (1 - t) + at(i + 1, 0) * t) / std::numbers::sqrt2_v<float>;
+      } else {
+        l = float(at(i, 0) * (1 - t) + at(i + 1, 0) * t);
+        r = float(at(i, 1) * (1 - t) + at(i + 1, 1) * t);
+      }
+      const float gain = f - v.start < v.fadeIn ? base * float(f - v.start) / float(v.fadeIn) : base;
+      out[2 * (f - now_)] += l * gain;
+      out[2 * (f - now_) + 1] += r * gain;
+      v.pos += step;
+      if (v.pos >= double(frames)) {
+        v.pos -= double(frames);
+        if (v.loops != 0 && --v.loops == 0) v.pcm = nullptr;
+      }
+    }
+  }
+  std::erase_if(m.playing, [](const Impl::Playing& v) { return !v.pcm; });
+  now_ = end;
 }
 
 }  // namespace msm2::wwise

@@ -13,7 +13,7 @@
 #include <random>
 #include <vector>
 
-#include "msm2/wwise_ranseq.h"
+#include "msm2/wwise_random.h"
 #include "oracle.h"
 
 #define MSABI __attribute__((ms_abi))
@@ -196,6 +196,22 @@ int main() {
       }
     }
   }
-  std::printf("wwise_ranseq_oracle: %zu containers, %zu picks, %zu mismatched\n", containers, picks, bad);
-  return bad ? 1 : 0;
+  std::printf("wwise_random_oracle: %zu containers, %zu picks, %zu mismatched\n", containers, picks, bad);
+
+  size_t ranges = 0, badRanges = 0;
+  const auto exeRandomI = o.fn<MSABI int32_t (*)(const int32_t*)>(0x4d87fe0);
+  for (int k = 0; k < 200000; ++k, ++ranges) {
+    const int32_t span = int32_t(uniform(0, 4)) == 0 ? 0 : int32_t(uniform(0, 200000)) - 100000;
+    int32_t range[2];
+    range[0] = int32_t(uniform(0, 20000)) - 10000;
+    range[1] = range[0] + span;
+    AkRandom rng{gen()};
+    ExeSeed(o) = rng.seed;
+    const int32_t theirs = exeRandomI(range), mine = RandomI(rng, range[0], range[1]);
+    if (theirs != mine || ExeSeed(o) != rng.seed) {
+      if (++badRanges <= 20) std::printf("range %d..%d: exe %d, ours %d\n", range[0], range[1], theirs, mine);
+    }
+  }
+  std::printf("wwise_random_oracle: %zu integer ranges, %zu mismatched\n", ranges, badRanges);
+  return bad || badRanges ? 1 : 0;
 }

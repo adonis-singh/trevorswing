@@ -83,7 +83,7 @@ prop (0x3a, 0 forever); a continuous container (bit 3 of its flags) loops by its
 
 ## Random and sequence picks
 
-`port/wwise/ranseq.cpp` is the exe's CAkRanSeqCntr choice of the next child (`msm2/wwise_ranseq.h`).
+`port/wwise/random.cpp` is the exe's CAkRanSeqCntr choice of the next child (`msm2/wwise_random.h`).
 
 - Generator: AKRANDOM, a 64-bit LCG at 0xc2e9d00 (`seed * 0x5851F42D4C957F2D + 1`, value `seed >> 33`), seeded
   with `_time64(0)` at sound engine init (0x4d5eb82), so MSM2's picks differ per boot.
@@ -103,6 +103,37 @@ prop (0x3a, 0 forever); a continuous container (bit 3 of its flags) loops by its
   there; the port fails on it instead.
 - Music playlists (CAkMusicRanSeqCntr, 0x4d0f6e0 / 0x4d0f800) use the same CAkRandomInfo and an
   AK_MusicPlaylistSelect callback (0x4d73c10); not ported (the bank reader skips music objects).
+
+## Action randomizers
+
+The same generator draws an action's ranged properties and the play probability (`msm2/wwise_random.h`).
+
+- Integer range (0x4d87fe0, RANGED_MODIFIERS {min, max}): `min + trunc(r * (1 / (2^31 - 1)) * (max - min) + 0.5)`
+  in double; no draw when max == min. The action's DelayTime (prop 0x0f, 0x4dfcdb0) and TransitionTime (0x10,
+  0x4dfce70) are the prop value plus this over the prop's range; the delay is drawn when the event is posted.
+- Float range (inlined, e.g. the container transition at 0x4de54ba): `float(r * (1 / (2^31 - 1)) * (max - min)) +
+  min`; no draw when max == min. The seek and set-volume/pitch actions' values use it as base + range; that they
+  use this instance of the template is inferred, not traced.
+- Probability (CAkActionPlay execute 0x4e456d0, block 0x4e458c8): with prop 0x11 set, 0 % plays nothing without a
+  draw, otherwise the play is skipped when `r * (100 / (2^31 - 1)) > percent`. 59 hero play actions set it
+  (20-80 %). The transition time is drawn after it.
+
+## Runtime player
+
+`msm2::wwise::Player` (`port/wwise/player.cpp`) runs posted events over time: actions wait for their delay and run
+at the start of a 1024-frame audio frame. Play walks the hierarchy as the resolver does, picking one child per
+random/sequence container per post (state per game object or global); Stop_E/Stop_E_O remove the target's voices
+(all objects / the action's); SetState and SetSwitch set gamesyncs; Seek_E/Seek_E_O move the target's voices to the
+drawn position (a fraction of the sound when relative); Set/ResetPitch and Set/ResetVolume keep a modifier per node
+and object (absolute or offset values, reset to 0) that ramps over the transition time and adds to every voice
+under the node; a play action's transition time is a fade-in. Media come from the bank or, streamed, from the
+asset `0xE000000000000000 | media id`. The mix resamples linearly by pitch and puts mono on both channels at -3 dB.
+
+Not ported, counted by `Player::skipped`: source plugins (SoundSeed Woosh 0x00780002, Sine 0x00640002, company
+64's 0x00830402 and 0x00840402), media with more than 2 channels (downmix), continuous containers (CAkContinuousPBI;
+20 in the hero banks, all random, transition modes none, crossfade amp/power and trigger rate), game parameter
+actions and RTPC curves, buses (volumes and set/reset actions on them), fade curves other than linear (applied at
+once), attenuation and positioning, effects. Node props with a range still use the mean of the range.
 
 ## Tests
 
@@ -125,8 +156,15 @@ state combination, 1,710). `wwise_player_test` resolves each TXTP's event with i
 leaves (media or plugin, volume to 0.01 dB, delay to the ms, loop count): 19,745 leaves, 0 differ. wwiser plays
 nothing for a switch group a TXTP does not set, so the test sets such groups to 0.
 
-`wwise_ranseq_oracle` builds 20,000 random containers (1-10 children, default or random weights, avoid-repeat
+`wwise_random_oracle` builds 20,000 random containers (1-10 children, default or random weights, avoid-repeat
 0-10, normal or shuffle, random or sequence, restart backward or not) as the exe's container fields and playlist,
 with its allocator redirected to the host, and runs 60 picks on each through the exe's SelectRandomly (with and
 without a loop state) and step pick: 1,200,000 picks, the index, loop result, seed and every CAkRandomInfo field
-after each equal. Planted changes (shuffle's minimum avoid list, the walk's start value) fail it.
+after each equal. Planted changes (shuffle's minimum avoid list, the walk's start value) fail it. It then draws
+200,000 integer ranges (a fifth of them empty) through the exe's 0x4d87fe0: value and seed equal.
+
+`tests/wwise/take_calls.py` writes a take's hero Wwise calls (the hook's posts, switches, states and RTPCs, on the
+take's audio.wav clock) to `data/audio/takes/<session>.tsv`; `wwise_take_render` plays them through the Player
+from the 14 banks into a wav. dev/abilities_ground (925 posts, 185 s): the hero sounds' bursts fall where the
+take's do; the take also has the city bed and the skipped loops, and ours is 16 dB louder on average (mean -17.2
+dB against -33.5, clipping) with no bus volumes, attenuation or RTPCs.

@@ -1,4 +1,4 @@
-#include "msm2/wwise_ranseq.h"
+#include "msm2/wwise_random.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -57,6 +57,23 @@ void UpdateShuffle(const RanSeqCntr& c, RandomInfo& r, uint16_t i) {
 uint32_t AkRandom::Next() {
   seed = seed * 0x5851F42D4C957F2Dull + 1;
   return uint32_t(seed >> 33);
+}
+
+int32_t RandomI(AkRandom& rng, int32_t min, int32_t max) {
+  const int32_t range = max - min;
+  if (range == 0) return min;
+  return min + int32_t(double(int32_t(rng.Next())) * (1.0 / 2147483647.0) * double(range) + 0.5);
+}
+
+float RandomF(AkRandom& rng, float min, float max) {
+  const float range = max - min;
+  if (range == 0) return min;
+  return float(double(int32_t(rng.Next())) * (1.0 / 2147483647.0) * double(range)) + min;
+}
+
+bool Chance(AkRandom& rng, float percent) {
+  if (percent == 0) return false;
+  return !(double(int32_t(rng.Next())) * (100.0 / 2147483647.0) > double(percent));
 }
 
 RanSeqCntr::RanSeqCntr(const Node& n)

@@ -1,12 +1,18 @@
 // Playing MSM2's hero sounds from their soundbanks: an event's actions, and the sound hierarchy from each Play target
 // down to sounds (switch containers by the current switch or state, random and sequence containers, layers) with the
-// property sums Wwise applies. Semantics as wwiser renders them (generator/render); see docs/re/wwise.md.
+// property sums Wwise applies (EventVoices: as wwiser renders them, generator/render), and the runtime Player; see
+// docs/re/wwise.md.
 #pragma once
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <span>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "msm2/assets.h"
+#include "msm2/wwise.h"
 #include "msm2/wwise_bank.h"
 
 namespace msm2::wwise {
@@ -16,7 +22,9 @@ enum class Prop : uint8_t {
   Volume = 0x00,
   Pitch = 0x02,
   MakeUpGain = 0x06,
-  DelayTime = 0x0f,  // actions, ms
+  DelayTime = 0x0f,       // actions, ms
+  TransitionTime = 0x10,  // actions, ms
+  Probability = 0x11,     // play actions, %
   Loop = 0x3a,       // 0 forever, else the play count
   InitialDelay = 0x3b,  // s
 };
@@ -48,13 +56,13 @@ struct Gamesyncs {
   std::unordered_map<uint32_t, uint32_t> switches, states;  // group -> value
 };
 
-// A sound a Play action reaches: its source plugin and media; the volume (dB) and pitch (cents), Volume + MakeUpGain
-// and Pitch summed over the sound and all its parents, with the props of each one's current states; the delay (s),
-// the action's DelayTime plus the InitialDelay of
-// each node played from the target down; the sound's loop count (1 once, 0 forever) and that of the nearest random or
-// sequence container above it that loops. Randomized properties are at the mean of their range.
+// A sound a Play action reaches: its source; the volume (dB) and pitch (cents), Volume + MakeUpGain and Pitch summed
+// over the sound and all its parents, with the props of each one's current states; the delay (s), the action's
+// DelayTime plus the InitialDelay of each node played from the target down; the sound's loop count (1 once, 0
+// forever) and that of the nearest continuous container above it that loops. Randomized properties are at the mean
+// of their range.
 struct Voice {
-  uint32_t sound, plugin, media;
+  const Node* sound;
   float volume, pitch, delay;
   uint32_t loop, containerLoop;
 };
@@ -63,5 +71,48 @@ struct Voice {
 // sequence containers, all layers, the package of each switch container's value (its default switch when the group
 // is not set). Targets not loaded play nothing.
 std::vector<Voice> EventVoices(const Hierarchy& h, uint32_t event, const Gamesyncs& gs);
+
+// Decoded media by id: the bank's copy (stream type 0) or the streamed asset 0xE000000000000000 | id (1 streamed,
+// 2 prefetched, the bank holding only the start), each decoded once.
+class Media {
+ public:
+  Media(const assets::Archives& archives, const Codebooks& books);
+  void Add(const Bank& bank);
+  const Pcm& Get(const Source& s);
+
+ private:
+  const assets::Archives& archives_;
+  const Codebooks& books_;
+  std::unordered_map<uint32_t, std::span<const uint8_t>> inBank_;
+  std::unordered_map<uint32_t, Pcm> decoded_;
+};
+
+// MSM2's sound engine for the hero's calls: game objects with their switches, the global states, PostEvent's
+// actions run after their DelayTime at the start of a 1024-frame audio frame (AkInitSettings' default), with the
+// exe's random draws (msm2/wwise_random.h) for containers, action delays, play probability and seek positions, and
+// a stereo 48 kHz mix of the playing sounds.
+class Player {
+ public:
+  static constexpr uint32_t kRate = 48000, kFrame = 1024;
+
+  Player(const Hierarchy& h, Media& media, uint64_t seed);
+  ~Player();
+  void SetSwitch(uint64_t obj, uint32_t group, uint32_t value);
+  void SetState(uint32_t group, uint32_t value);
+  void PostEvent(uint64_t obj, uint32_t event);
+  // Mixes the next audio frame (kFrame stereo frames, interleaved) into `out`: each sound resampled linearly by its
+  // pitch, a mono one on both channels at -3 dB.
+  void RenderFrame(std::span<float, 2 * kFrame> out);
+  uint64_t frames() const { return now_; }
+  // What was not ported and did nothing, with counts: sounds from a source plugin (SoundSeed Woosh 0x00780002, Sine
+  // 0x00640002, company 64's 0x00830402 and 0x00840402) or with more than 2 channels (no downmix), continuous containers, game parameter
+  // actions (RTPCs are not ported), set/reset actions on a bus (buses are not ported), and transitions on a curve other than linear (applied at once).
+  const std::map<std::string, uint32_t>& skipped() const;
+
+ private:
+  struct Impl;
+  uint64_t now_ = 0;
+  std::unique_ptr<Impl> impl_;
+};
 
 }  // namespace msm2::wwise

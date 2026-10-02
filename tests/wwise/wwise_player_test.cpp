@@ -146,9 +146,9 @@ int main(int argc, char** argv) {
         if (n.type == Hirc::Switch) (n.sw.groupType ? t.gs.states : t.gs.switches).try_emplace(n.sw.group, 0);
     std::vector<Leaf> mine;
     for (const Voice& v : EventVoices(h, t.event, t.gs))
-      mine.emplace_back((v.plugin & 0xf) == 1 ? std::to_string(v.media) : [&] {
+      mine.emplace_back((v.sound->source.plugin & 0xf) == 1 ? std::to_string(v.sound->source.media) : [&] {
         char b[24];
-        std::snprintf(b, sizeof b, "plugin-%08x", v.plugin);
+        std::snprintf(b, sizeof b, "plugin-%08x", v.sound->source.plugin);
         return std::string(b);
       }(), std::lround(std::clamp(v.volume, -200.f, 200.f) * 100), std::lround(v.delay * 1000),
                         v.containerLoop == 0 ? 0 : v.loop);

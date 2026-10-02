@@ -1,5 +1,6 @@
-// How MSM2's Wwise 2022.1 picks the next child of a random/sequence container (CAkRanSeqCntr): the random
-// generator, the per-container random and sequence state, the random pick 0x4de46b0 and the step pick of 0x4de3300.
+// MSM2's Wwise 2022.1 random draws: the random generator, the randomizer ranges, and the next child of a
+// random/sequence container (CAkRanSeqCntr) with its per-container state, the random pick 0x4de46b0 and the step
+// pick of 0x4de3300.
 #pragma once
 #include <cstdint>
 #include <utility>
@@ -15,6 +16,16 @@ struct AkRandom {
   uint64_t seed;
   uint32_t Next();
 };
+
+// An integer randomizer range (0x4d87fe0): min + trunc(r / (2^31 - 1) * (max - min) + 0.5), no draw when max == min.
+int32_t RandomI(AkRandom& rng, int32_t min, int32_t max);
+
+// A float randomizer range (inlined, e.g. 0x4de54ba for a container's transition time): min + float(r / (2^31 - 1)
+// * (max - min)), no draw when max == min.
+float RandomF(AkRandom& rng, float min, float max);
+
+// The play action's probability (0x4e458c8): plays unless r * 100 / (2^31 - 1) > percent; never at 0 %, no draw then.
+bool Chance(AkRandom& rng, float percent);
 
 // The container fields the picks read, as the bank loader 0x4de4dca and 0x4de52f0 set them: container +0x13a
 // avoid-repeat count, +0x13c bits 4-5 random mode, +0x13d bits 0-2 mode, 3 weights in use (a child's weight is not

@@ -171,7 +171,10 @@ Archives::Archives(const std::string& gameDir) : dir_(gameDir) {
 Archives::~Archives() = default;
 
 std::vector<uint8_t> Archives::Extract(std::string_view path, uint32_t nth) const {
-  const uint64_t id = AssetId(path);
+  return Extract(AssetId(path), nth);
+}
+
+std::vector<uint8_t> Archives::Extract(uint64_t id, uint32_t nth) const {
   for (const auto& [start, count] : spans_) {
     auto seg = ids_.subspan(start, count);
     auto it = std::lower_bound(seg.begin(), seg.end(), id);
@@ -190,7 +193,9 @@ std::vector<uint8_t> Archives::Extract(std::string_view path, uint32_t nth) cons
     ar->Read(e.offset, out.data() + at, e.size);
     return out;
   }
-  Fail("not in toc:", path);
+  char hex[17];
+  std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(id));
+  Fail("not in toc:", hex);
 }
 
 Dag::Dag(const std::string& gameDir) : dag_(ReadFile(gameDir + "/dag")), str_(ReadFile(gameDir + "/dagstr")) {
