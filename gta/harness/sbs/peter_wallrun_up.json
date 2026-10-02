@@ -3,12 +3,12 @@
   "pad": "harness/pads/testset/swing_launch.pad",
   "hero": "peter",
   "spot": {
-    "x": 274.5,
-    "y": -49.5,
-    "z": 83.27,
-    "heading": 285.0
+    "x": 338.5,
+    "y": -877.5,
+    "z": 39.42,
+    "heading": 12.5
   },
-  "spot_source": "sbs_spot.py --top 120 --refine 16 (spot_states on the best by height error, head 31bbfcbf): the facade whose crest is nearest Peter's; tse_game swing 98, wall_run 117, over_ledge 144 (Peter 98, 122, 141), no class or wall reject; height 1.17 m mean, path 2.41 m. Window ends before Peter's point launch at 159. GTA collision probed for this roof at heading 222.5 only (peter_fall_rt140)",
+  "spot_source": "sbs_spot.py --top 60 --refine 8 on head 5f4bb39a (wall entry/gap rejects, sphere sweeps): best of 156 by height error (0.49 m mean, path 0.75 m, wall gap 0.70 m); tse_game swing 98, wall_run 121, over_ledge 156 (Peter 98, 122, 141): GTA's facade runs 15 rows longer to its crest",
   "clock": [
     14,
     0
