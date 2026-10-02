@@ -726,3 +726,5 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Street (start 125.5,-887.5,48.5 h160, overhang.pad, tse_game): head max one-frame step 2.042 m at 80 (crawl, drop
   below the cornice band); this branch 0.240 m (a jump). Contact sheet data/scratch/perch-issue/street_crawl_sheet2.png
   (top head, bottom this: the hero stays at window height through crawl -> wall run, then over the cornice).
+- With kOverlap = 1 mm (merged): tse_game frames.csv byte-identical to head on peter_swing_launch, peter_fall_rt140,
+  peter_jump_zips, peter_fall_rt140_perch and swing_jump_chain (the 738 hop divergence above was a < 1 mm overlap).
