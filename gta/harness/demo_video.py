@@ -14,7 +14,8 @@ The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and t
 session. demo.mp4 joins the segments with a title and the host state sequence each, GTA's audio, and a footer naming
 the commit the plugin DLL was built from and the traversal in use (plugin status 'traversal', e.g. msm2air+standin while the stand-in drives the swing). demo.json holds the
 marks, the host state sequence of each segment, the cut points and feelcheck's results per segment; the run
-fails if a segment fails them or misses a state it is there to show (SHOWS). demo_sheet.png is the contact sheet.
+fails if a segment fails them, misses a state it is there to show (SHOWS) or lacks a passing MSM2 side-by-side
+(REFERENCES). demo_sheet.png is the contact sheet.
 """
 import csv
 import json
@@ -43,6 +44,9 @@ TITLES = {"street": "Swing down the street", "air_zip": "From the air: swing, sw
 SHOWS = {"street": ["jump", "swing", "swing_release", "swing", "swing_release", "gta"],
          "air_zip": ["swing", "swing_jump", "zip", "gta"],
          "launch": ["swing", "point_launch", "beam_idle", "jump", "gta"]}
+# The MSM2 side-by-sides (sbs_host.py configs) behind each segment (user 13:05 rule c): a segment fails unless the
+# newest render of each passes its checks and sbs_diff and every hosted state it plays is in one of them.
+REFERENCES = {"street": [], "air_zip": ["peter_jump_zips"], "launch": ["peter_swing_launch", "peter_charge_jump"]}
 marks: list[dict] = []
 seqs: dict[str, list[str]] = {}
 
@@ -242,6 +246,25 @@ def main(segments: list[str]) -> None:
 SEGMENTS = {"street": street, "air_zip": air_zip, "launch": launch}
 
 
+def references(sessions: Path, seg: str, seq: list[str]) -> dict:
+    """The newest MSM2 render of each of seg's REFERENCES (session dirs end in YYYYMMDD-HHMMSS), whether it passes,
+    and the hosted states of seq that none of the passing ones plays."""
+    out, covered = {"sbs": []}, set()
+    for cfg in REFERENCES[seg]:
+        runs = sorted(sessions.glob(f"*/sbs_{cfg}_render.json"), key=lambda p: p.parent.name[-15:])
+        if not runs:
+            out["sbs"].append({"config": cfg, "session": None, "pass": False})
+            continue
+        info = json.loads(runs[-1].read_text())
+        ok = info["checks"]["pass"] and info["sbs_diff"]["pass"]
+        out["sbs"].append({"config": cfg, "session": runs[-1].parent.name, "pass": ok})
+        if ok:
+            covered |= {e[1] for e in info["events"]["host"]}
+    out["states_without_msm2"] = sorted(set(seq) - covered - {"gta"})
+    out["pass"] = bool(out["sbs"]) and all(r["pass"] for r in out["sbs"]) and not out["states_without_msm2"]
+    return out
+
+
 def rerender(sdir: Path) -> None:
     """demo.mp4, demo_sheet.png and the user's failure checks per segment (feelcheck); exits 1 if one fails."""
     meta = json.loads((sdir / "demo.json").read_text())
@@ -262,7 +285,9 @@ def rerender(sdir: Path) -> None:
                 c["states_missing"].append(s)
         cut = next(x for x in meta["cuts"] if x["segment"] == seg)
         c["video_repeats"] = round(feelcheck.video_repeats(sdir / "demo.mkv", *cut["video_frames"]), 3)
-        c["pass"] = c["pass"] and not c["states_missing"] and c["video_repeats"] <= feelcheck.VIDEO_REPEATS_MAX
+        c["msm2_reference"] = references(sdir.parent, seg, meta["states"][seg])
+        c["pass"] = (c["pass"] and not c["states_missing"] and c["video_repeats"] <= feelcheck.VIDEO_REPEATS_MAX
+                     and c["msm2_reference"]["pass"])
     (sdir / "demo.json").write_text(json.dumps(meta, indent=1))
     for seg, c in meta["checks"].items():
         print("checks", seg, json.dumps(c))
