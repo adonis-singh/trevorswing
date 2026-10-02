@@ -406,3 +406,13 @@ The hosts write them through ScaledLedgeFrame/SprintMountFrame::moverImage and H
 sprint_mount_host: 5,904 runs, flags set after every OnEnter and clear after every exit, PASS. scaledledge_host: flags
 set by every OnEnter and clear after all 2,952 exits; its one failure is the served-clip bone check (8753d1dc sync bone
 0.021 m from the recording, limit 1e-3), the anim bake, unchanged by this.
+
+## 10-02 10:45 ledge grab on main, tracker standing ledge
+
+d835bb1d: the ledge-grab wiring (air TransitionLedgeGrab hook, Move::ScaledLedge/LedgeVault) is in Ported; tse_game
+rt140 (274.5,-49.5 h222.5) frames.csv byte-identical to head over 421 frames. e4441d03: the LedgePath processor
+OnEnter 0x12182b0 calls 0xf32d30 (tracker standLedge = ref, standTime = now) after 0xfaa0a0; the ScaledLedge,
+SprintMount and LedgeVault hosts do the same (frame tracker/now, HostLedgeVault::enter(.., tracker, now)). The per-frame
+LedgePath update 0x1218f10 also calls it, but only the beam/perch batches call that (0x1203040..0x12126c0).
+scaledledge_host on testset.1002-0256: tracker set by all 2,952 ScaledLedge and 1,840 LedgeVault OnEnters; the served
+clip check now fails at 0.19 m on 8cc14d2c / 8fd9a45b (new in this set, sync bone at phase 0.2006), sent to anim-blend.
