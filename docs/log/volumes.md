@@ -271,3 +271,29 @@ Session 3: LedgePaths at runtime, ported with difftests (`docs/re/ledgepaths.md`
   msm2b 4.8, gta5 3.2 at 23:27) the games fill CCD0 by themselves.
 - qemu-aarch64 writes guest core dumps to the working directory; /tmp is tmpfs, so 16 GB of RAM went to two
   cores. The ARM run has core size 0 now.
+
+## 2026-10-02 ARM run, simd native NaN order, host flush modes
+
+- ARM run (x86 build vs `cmake/aarch64.cmake` build under qemu-aarch64, one export of the 19:40 tree, 36 tests):
+  27 logs identical, 0 mismatches, among them tracker_update 37.1M checks, state_tm_update 57.6M, web_wings 434k,
+  swingkick_host 73,763, zip_host_target 998,664, launch_host 1294 scenarios. zip_host and state_swing_exit
+  differ only in a debug print of a denormal (x86 prints the float under DAZ). air_host, airdive_host,
+  camera_host, ledge_update, state_fall_proc/update crash on both sides (the export predates their data or the
+  dodge port). swing_physics and swing_motion link swingoracle (pe.cpp, x86 asm) and do not build for ARM.
+- camera_ctrl differed: on ARM ctrl_mover pivot_off is the denormal 0x000c0000 where x86 gives 0 (low_swings
+  frame 12343 and others). FollowController_Pivot is plain C++ float math; x86 flushes it under the game's MXCSR
+  FTZ|DAZ, ARM did not. So every plain float line of the port depends on the host FPU's flush mode.
+- Fix (ac5a092a): portable `setcsr` also sets the host FPU. aarch64: FPCR FIZ = DAZ, FZ = FTZ, plus AH, which
+  makes FZ flush after rounding like x86 (FEAT_AFP, Armv8.7; AH reads back 0 without it and setcsr aborts).
+  FZ alone is not enough: it detects tininess before rounding, so products that round up to +-MIN become 0
+  (probe, 1M near-MIN cases: mul32 2127, mul64 2680 wrong with FZ only, 0 with FZ|FIZ|AH). Other hosts without
+  flush control (wasm) abort when DAZ or FTZ is asked for. On a Mac check `sysctl hw.optional.arm.FEAT_AFP`.
+- With it: camera_ctrl on the 02:56 set, x86 and ARM logs identical (ctrl_mover 82,012 checks, 0 mismatches;
+  low_swings 4748 / 0, where main's header gives the 0x000c0000 at frame 12343). simd_test gained `plain`
+  (C++ + - * / sqrt and conversions under setcsr against the portable ops, NaN inputs left out): x86 PASS
+  47,369,198,176 checks, aarch64 under qemu PASS 47,302,089,312 checks incl. the native hashes; under
+  `-cpu neoverse-n1` (no AFP) it aborts at the first setcsr, as intended.
+- simd_test `live16` (7430e9ae): the arithmetic with 16 vectors live, so operands sit in xmm8-15 and in memory.
+  With the header before b9c9a4c7 it fails with clang and GCC: add_ps/mul_ps 31,316 and add_pd/mul_pd 5,012
+  results carry the other operand's NaN (the compiler swaps commutative intrinsics; engine-ambient found the
+  assembler's VEX swap too). With b9c9a4c7's strict {vex3} asm both pass.
