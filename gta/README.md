@@ -32,7 +32,6 @@ gta/harness/gta.sh reload               # build.sh, then hot-reload the core DLL
 python3 gta/harness/gtactl.py state     # any control-channel command, see below
 python3 gta/harness/demo_raycast.py     # buildings, spawned car, live traffic
 python3 gta/harness/demo_peds.py        # ped reactions
-python3 gta/harness/demo_host.py        # host adapter: portcheck, pad, attachdb, Jump/Fall -> swing handover + clips, traffic rays
 python3 gta/harness/fall_swing.py       # free fall into swing: Legion drops, roof jump, heli bail, GTA-only and traversal drops; video, audio, CSV
 python3 gta/harness/fall_voice.py <session>    # per-run voice/pain/ragdoll/state timeline of a fall_swing session, speech_clips/
 data/gta/bin/psoxml/psoxml <file.ymt>  # GTA PSO metadata to XML (build: CODEWALKER_DIR=~/Games/tools/CodeWalker dotnet build gta/harness/psoxml -c Release -o data/gta/bin/psoxml)
