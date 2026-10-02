@@ -122,7 +122,6 @@ source within 3 cm on the landing clips, so no foot IK is applied. Hand position
 | dictionary | clip | MSM2 source | frames at 30 fps |
 |---|---|---|---|
 | trevorswing@zip | web_zip_fwd | web_zip/web_zip_fwd_spiderman | 81 |
-| trevorswing@land | air_toland | landing/air_toland_spiderman | 14 |
 | trevorswing@land | land_tocrouch | landing/land_tocrouch_spiderman | 17 |
 
 Files: `data/anim/ycd/<dict>.ycd` (+ `.ycd.xml`, `.roundtrip.xml`).

@@ -64,7 +64,6 @@ struct AnimState {
     float swingTime;   // Swing_Time = sat(arc angle / 180), monotonic within one swing
     bool rightHand;    // web line in the right hand
     bool kick;         // swing kick started this frame
-    bool landSoon;     // falling and less than one landing anticipation clip away from the ground
 };
 
 struct Output {

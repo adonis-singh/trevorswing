@@ -51,19 +51,16 @@ void AnimDriver::play(const char* dict, const char* clip, float blend, int flags
 
 void AnimDriver::playBlend(const ClipPlay& c, float blend) {
     for (int i = 0; i < 3; i++) blendClips_[i] = c.clips[i];
-    sink_.playBlend(kClassDict, blendClips_, c.weights, blend, kBlend, kAnimHoldLast | kAnimSecondary);
+    sink_.playBlend(kClassDict, blendClips_, c.weights, c.phase, blend, kBlend, kAnimHoldLast | kAnimSecondary);
     dict_ = kClassDict;
     clip_ = blendClips_[0].c_str();
     ++plays_;
 }
 
 void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
-    static const char* toland = "air_toland";
     bool entered = a.move != move_;
     move_ = a.move;
-    // The landing clip, once started, holds until the next state (MSM2's landing class stays layer 0's current).
-    bool landing = clip_ == toland && !entered;
-    if (onGraph(a.move) && !a.landSoon && !landing) {
+    if (onGraph(a.move)) {
         const ClipPlay top = swing.current();
         bool sameClips = clip_ == blendClips_[0].c_str() && top.clips[0] == blendClips_[0] &&
                          top.clips[1] == blendClips_[1] && top.clips[2] == blendClips_[2];
@@ -77,13 +74,8 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
         return;
     }
     handle_ = 0;
-    if (entered) {
-        if (const Clip* c = entryClip(a.move)) {
-            play(c->dict, c->clip, kBlend, kAnimHoldLast);
-            return;
-        }
-    }
-    if (a.landSoon && clip_ != toland) play("trevorswing@land", toland, kBlend, kAnimHoldLast);
+    if (!entered) return;
+    if (const Clip* c = entryClip(a.move)) play(c->dict, c->clip, kBlend, kAnimHoldLast);
 }
 
 void AnimDriver::land() {

@@ -64,7 +64,6 @@ using msm2::Vec4;
 
 constexpr Vec3 kUp{0, 1, 0};
 constexpr float kPedOrigin = 1.0f;  // GTA ped origin above the feet; MSM2's hero origin is at the feet
-constexpr float kLandClip = 14.0f / 30.0f;
 // Input actions (HeroButtonCache hashes).
 constexpr uint32_t kActSwing = 0x0cd07a28, kActJump = 0xd69724b0, kActDash = 0x775e96e1;
 
@@ -513,7 +512,7 @@ public:
         o.state = stateName();
         o.freeFall = freeFall();
         float arc = move_ == Move::Swing ? d().arc : 0.0f;
-        o.anim = {move_, std::fmin(1.0f, std::fmax(0.0f, arc / 180.0f)), p().hand == 1, kickStart_, landSoon()};
+        o.anim = {move_, std::fmin(1.0f, std::fmax(0.0f, arc / 180.0f)), p().hand == 1, kickStart_};
         return o;
     }
 
@@ -892,13 +891,6 @@ private:
         disp_ = m.disp;
         forward_ = m.facing;
         setActor(pos_, forward_);
-    }
-
-    bool landSoon() {
-        if (move_ == Move::Swing || move_ == Move::WallRun || move_ == Move::WallCrawl || move_ == Move::SprintMount ||
-            vel_.y >= 0)
-            return false;
-        return groundAbove_ < -vel_.y * kLandClip;
     }
 
     // AirHooks

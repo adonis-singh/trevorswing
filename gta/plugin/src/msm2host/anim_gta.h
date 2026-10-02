@@ -12,8 +12,8 @@ public:
     int ped = 0;  // set by the host every tick
 
     void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) override;
-    void playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float blendIn,
-                   float blendOut, int flags) override;
+    void playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float phase,
+                   float blendIn, float blendOut, int flags) override;
     void setWeights(const float (&weights)[3]) override;
     void setTime(float phase) override;
     void setRate(float rate) override;

@@ -545,7 +545,7 @@ void handle(long id, const std::vector<std::string>& a) {
                                    reply(id, "err", "dict_not_loaded " + dict);
                                    return true;
                                }
-                               g_blendProbe.playBlend(dict.c_str(), clips, g_blendWeights, 0.0f, 0.0f,
+                               g_blendProbe.playBlend(dict.c_str(), clips, g_blendWeights, g_blendPhase, 0.0f, 0.0f,
                                                       msm2host::kAnimHoldLast | msm2host::kAnimSecondary);
                                reply(id, "ok", "playing");
                                return true;

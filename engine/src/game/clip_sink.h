@@ -17,12 +17,13 @@ public:
         first_ = clips_.find(dict, clip);
         player.play(first_, blendIn, blendOut, flags & msm2host::kAnimLoop, flags & msm2host::kAnimHoldLast);
     }
-    void playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float blendIn, float blendOut,
-                   int flags) override {
+    void playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float phase,
+                   float blendIn, float blendOut, int flags) override {
         uint32_t ids[3];
         for (int i = 0; i < 3; i++) ids[i] = clips_.find(dict, clips[i]);
         first_ = ids[0];
         player.playBlend(ids, weights, blendIn, blendOut, flags & msm2host::kAnimLoop, flags & msm2host::kAnimHoldLast);
+        setTime(phase);
     }
     void setWeights(const float (&weights)[3]) override { player.setWeights(weights); }
     void setTime(float phase) override { player.setTime(phase * clips_.duration(first_)); }

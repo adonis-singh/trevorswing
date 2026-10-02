@@ -45,8 +45,8 @@ void GtaClipSink::play(const char* dict, const char* clip, float blendIn, float 
     blend_ = false;
 }
 
-void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float blendIn,
-                            float blendOut, int flags) {
+void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float phase,
+                            float blendIn, float blendOut, int flags) {
     blendDict_ = dict;
     float pw[3];
     priorityWeights(weights, pw);
@@ -57,7 +57,7 @@ void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], con
         d.i(0, kSingle);
         d.s(1, blendDict_.c_str());
         d.s(2, blendClips_[c].c_str());
-        d.f(3, 0.0f);
+        d.f(3, phase);
         d.f(4, 0.0f);
         d.f(5, pw[c]);
         d.f(17, blendIn);

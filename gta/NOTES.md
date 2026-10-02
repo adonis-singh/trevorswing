@@ -63,7 +63,7 @@ Proven by the anim workstream (docs/anim.md sections 1 and 4): generated `.ycd` 
   the game loads and plays the clip but silently drops some tracks (the web arm stayed down and the `SKEL_ROOT`
   translation was ignored); CodeWalker accepts either order. `anim/ycdxml.py` sorts them.
 - Dictionaries (all 30 fps): `trevorswing@class` (the graph's baked classes, anim/bake_classes.py),
-  `trevorswing@zip` web_zip_fwd (81 frames), `trevorswing@land` air_toland (14) / land_tocrouch (17).
+  `trevorswing@zip` web_zip_fwd (81 frames), `trevorswing@land` land_tocrouch (17).
 - The clips keep the body offset relative to the MSM2 entity: the MSM2 origin is at the feet, the GTA ped origin
   about 1 m above them, so a swing pose shows the body up to about 1 m above the ped origin.
 
@@ -77,8 +77,7 @@ Runtime in the host (`gta/plugin/src/msm2host/anim.cpp`, docs/anim.md section 5)
   instance's phase every frame. Jump and Fall get their class from SwingAnim::airEnter (HeroStateJump_OnEnter's
   request).
 - One-shot on entering Zip, blended in over 0.25 s, running on time: web_zip_fwd.
-- air_toland: when falling and the ground is less than the clip length (0.47 s) away at the current speed; it holds
-  until the next state. land_tocrouch: at the grounded handback. GTA locomotion takes over when it ends.
+- land_tocrouch: at the grounded handback. GTA locomotion takes over when it ends.
 - A new anim task is forced to start on the frame it is requested (FORCE_PED_AI_AND_ANIMATION_UPDATE), so GTA's
   own pose never shows between two clips.
 

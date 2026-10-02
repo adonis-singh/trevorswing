@@ -23,9 +23,9 @@ struct ClipSink {
     virtual ~ClipSink() = default;
     // Starts dict/clip, replacing the playing one. Blend times in seconds, 0 = cut. flags: kAnim* bits.
     virtual void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) = 0;
-    // Starts a blend of three clips of dict (weights sum to 1), replacing the playing clip or blend.
-    virtual void playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float blendIn,
-                           float blendOut, int flags) = 0;
+    // Starts a blend of three clips of dict (weights sum to 1) at phase (0..1), replacing the playing clip or blend.
+    virtual void playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float phase,
+                           float blendIn, float blendOut, int flags) = 0;
     virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
     virtual void setTime(float phase) = 0;  // the playing clip's (or blend's) phase, 0..1
     virtual void setRate(float rate) = 0;
