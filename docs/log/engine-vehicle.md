@@ -124,6 +124,21 @@ Done:
   that touch another object read its bound [[rsi+0x78]+0xf0] (0xea6402, child flags +0x53) from the snapshot only.
   Translation vs original is 0 on them.
 
+- One vehicle translation (a5708533 and following): lift_physics.sh lifts db8a00.inc with an --entry per hook (220
+  functions; the separate trees had 242), lift_probe.sh and probe.cpp merged in. 0x1077ec0/0x10768f0/0x10767e0 are
+  --extern into tse_simulator (veh_vel --port drive-13 8,460/0 through it). Exec traces moved to
+  data/engine/vehicles/exec. Single tree --port: drive-13 ProcessPhysics 2,013/0, contact 16,911/0, probes
+  16,920/0 each; drive-16 ProcessPhysics 4,980/0, contact 17,286/0.
+- ProcessControl is (vehicle, dl, xmm2): with only rcx the translation stored 0 where the original stored the
+  recorded xmm2 into the record 0xdd4b10 appends to .data 0x4445198 (+0x10). The AI step on its private stack made
+  the regd add 0x33f90 store a different stack address (engine-traffic's de167272 takes rsp; the call writes the
+  return address 0x140dbc2dc). 94d37e36: veh_control --port drive-16 78/0 (all complete calls).
+- veh-drive-17 (03:31-05:18, gta5b): 832 frames, 17.9 GB. Fetch stopped after round 2 (989, 1,747, 3,093 pages:
+  growing). veh_control original vs recording 591/4,720 (drive-16: 26/208); new paths: the translation reaches
+  untranslated code in 590 calls and ProcessPhysics an unlifted site target (0x1084be9 -> 0x103d600). Traces in
+  data/scratch/engine-vehicle/t17 for the re-lift.
+- veh_coljob per call is not useful (drive-13: all 106,417 calls fault at 0x1077f9a); the loop covers it.
+
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
 - veh_control --port on drive-17 (after engine-traffic's CRT change, one rand seed); veh_control in --loop and the
