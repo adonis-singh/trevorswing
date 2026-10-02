@@ -152,7 +152,7 @@ skinning).
   RDEF reflection: cbuffer, member and resource names) followed by the same program as SM6.6 DXIL, plus one DXIL
   library (ray tracing). MSM2's global passes (deferred lighting, post) are not assets: Spider-Man2.exe embeds
   2056 DXBC containers (1004 IGSH records).
-- Passes of suit_aniso (index = container order): VS 08 + PS 04/05 G-buffer (5 targets); VS 00 + PS 06/07
+- Passes of suit_aniso (index = container order; engine/tools/shaders/msm2_decompile.py writes the named GLSL): VS 08 + PS 04/05 G-buffer (5 targets); VS 00 + PS 06/07
   voxelization (UAV writes, GlobalVoxelizationState); VS 10 + PS 14/15 forward lit (env probes, clustered
   lights, shadow atlas, AO/SSR; render target array index); VS 02 + PS 16/17 fog/volumetric (2 targets); GS 12/13.
   Vertex data come from bindless views (SkinVBPosView, SkinVBNrmTanView, MainVBPosView, ModelSubsetView,
@@ -191,7 +191,7 @@ skinning).
   proxy lights, t86 Ssgi, t66 AoSsrBuffer, t115 SSRFinalTex. Also t69 GoboAtlas, t70 FogColorCubeMap, t81
   VolumeFlagBitset, t102 MaterialView, t103 SceneObjectView, t107 NoiseMap, t121/122 volumetric
   scattering/absorption; material textures t0-t25 with samplers s0-s15.
-- Global programs in Spider-Man2.exe (index = order of SM5 containers by file offset; scratch shaders/exeindex.py):
+- Global programs in Spider-Man2.exe (index = DXBC container order, the SM5 half; its DXIL is index + 1):
   #770 CS skinning (g_SkinMatsView, g_MainVBSkinClusterView, g_ModelSkinning -> g_ModelStdVertexOutput, 185 KB);
   #54/58/60/66 vertex morph / deform / smooth, #92-96 vertex tension (drives the wrinkle masks), #106 Ziva
   deformer apply (zrtInputBuffer); #804/808/837/841 CS deferred lighting "GBufferApply" (BRDF lookup, lights,
