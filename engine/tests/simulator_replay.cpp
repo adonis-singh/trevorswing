@@ -6,6 +6,8 @@
 #include "../src/core/lifted/teb.h"
 #include "../src/physics/simulator/simulator.h"
 
+uint32_t liftTimeGetTime() { return 0; }
+
 namespace {
 
 constexpr uint64_t kQpcSlot = 0x512162c;

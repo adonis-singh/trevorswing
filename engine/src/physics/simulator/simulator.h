@@ -20,7 +20,8 @@ namespace tse::physics {
 void simulatorStep(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlice, timer::TimerHost& timer);
 
 // 0x1b44430(ped), the switch of ped +0x30 to the ragdoll instance (docs/re-gta/ragdoll.md), at entry rsp `rsp` as
-// above. rand is crtRand, timeGetTime reads 0 and WakeAllConditionVariable (thread-safe static init) wakes nobody.
+// above. rand is crtRand, timeGetTime the program's liftTimeGetTime and WakeAllConditionVariable (thread-safe static
+// init) wakes nobody. The Euphoria functions both call are src/euphoria's (engine/tools/euphoria/nm_exports.txt).
 void ragdollSwitch(uint64_t rsp, uint64_t ped);
 
 }  // namespace tse::physics

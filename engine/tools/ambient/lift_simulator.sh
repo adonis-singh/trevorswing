@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Regenerates engine/src/physics/simulator/1080ae0.inc, translated by engine/tools/lift.py: the simulator step
+# 0x1080ae0 (ragdoll.spec sim_step) and the ragdoll switch 0x1b44430 (rag_switch), along the instructions their
+# held-call traces saw execute (tse_simulator_replay / tse_ragswitch_replay --trace, data/recordings/gta/rag_*), with
+# the virtual calls those traces saw (their .icalls, engine/tools/traffic/icall_sites.py). One thread: the locks are
+# no-ops, the thread-sync and thread-static paths trap. The profile timers' QueryPerformanceCounter is hostCounter()
+# (simulator.cpp), timeGetTime the program's liftTimeGetTime, rand the CRT's.
+# Functions shared with other translations are one copy (lift.py --export / --extern):
+#   the Euphoria functions the step calls are engine/src/euphoria's (engine/tools/euphoria/nm_exports.txt);
+#   the RAGE functions Euphoria calls are exported here (engine/tools/euphoria/rage_externs.txt), along its nm_* traces;
+#   so are the vehicle physics jobs and what engine/src/vehicle calls (VEHICLE), along its exec_* traces.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+R=data/recordings/gta
+V=data/engine/vehicles/exec
+VEHICLE="1077ec0 10768f0 10767e0 18a0 18b0 141920 ffce20 10079e0 105e7a0 1061d40 1072aa0 1075af0 1075b10 1076ce0
+         127bb30 1c4c0f0 1ca0920 1ca2eb0 1ca3120 1ca3430 1ca4040 1ca5850 1cab320 1cac050 1caf520 1cb32e0 1cb5460
+         1cb9fd0 1cbb4b0 1cc1f20 241aa30 2479f10 2479f20 2479f30"
+traces=($R/rag_step/trace.txt $R/rag_switch/trace.txt $R/nm_activate/trace.txt $R/nm_prestep/trace.txt
+        $R/nm_step/trace.txt $R/nm_post/trace.txt $V/exec_1077ec0.txt $V/exec_10768f0.txt $V/exec_10767e0.txt)
+executed=()
+icalls=()
+for t in "${traces[@]}"; do
+  executed+=(--executed "$t")
+  icalls+=("$t.icalls")
+done
+sites=()
+while read -r flag site; do sites+=("$flag" "$site"); done < <(python3 engine/tools/traffic/icall_sites.py <(sort -u "${icalls[@]}"))
+shared=()
+for f in $(sort -u <(printf '%s\n' $VEHICLE) engine/tools/euphoria/rage_externs.txt); do shared+=(--export "$f"); done
+while read -r f; do shared+=(--extern "$f"); done < engine/tools/euphoria/nm_exports.txt
+python3 engine/tools/lift.py 1080ae0 liftedSimulatorStep 'rcx:ptr,xmm1:f32,r8:u32->void' --follow --open-sites \
+  --gs gTeb --rsp-arg --entry '1b44430=liftedRagdollSwitch=rcx:ptr->void' "${executed[@]}" "${sites[@]}" \
+  "${shared[@]}" --qsort 10a7db0 \
+  --call '141e70=__builtin_trap();' --call '241a5bc=__builtin_trap();' --call '241a624=__builtin_trap();' \
+  --call '142280=__builtin_trap();' --call '12fce0=__builtin_trap();' --call '137f40=__builtin_trap();' \
+  --call '241a7bc=__builtin_trap();' \
+  --call '1388f0=(void)0;' --call '138920=(void)0;' --call '138150=(void)0;' --call '1381b0=(void)0;' \
+  --icall '512162c=wr<uint64_t>(g[1], hostCounter()); g[0] = 1;' --icall '5121634=__builtin_trap();' \
+  --icall '512292c=g[0]=static_cast<uint32_t>(crtRand());' --icall '5121f0c=g[0] = liftTimeGetTime();' \
+  --icall '5081008=(void)0;' --icall '5121374=(void)0;' --icall '51215ac=(void)0;' \
+  > engine/src/physics/simulator/1080ae0.inc
+wc -l engine/src/physics/simulator/1080ae0.inc

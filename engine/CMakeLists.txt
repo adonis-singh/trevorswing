@@ -206,8 +206,9 @@ add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURC
 target_link_libraries(tse_ped_dump_trace tsrec tse_winemath)
 target_include_directories(tse_ped_dump_trace PRIVATE include)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)
-# The simulator step 0x1080ae0 and the ragdoll switch 0x1b44430, one translation (src/physics/simulator).
-add_library(tse_simulator STATIC src/physics/simulator/simulator.cpp)
+# The simulator step 0x1080ae0 and the ragdoll switch 0x1b44430, one translation (src/physics/simulator), with the
+# Euphoria functions it calls (src/euphoria).
+add_library(tse_simulator STATIC src/physics/simulator/simulator.cpp src/euphoria/nm.cpp)
 target_link_libraries(tse_simulator PUBLIC tse_winemath)
 target_compile_options(tse_simulator PRIVATE -g)
 # tse_simulator_replay: the simulator step translation and the original code on a held GTA step.
@@ -236,12 +237,16 @@ target_compile_definitions(tse_camera_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_camera_replay PRIVATE include)
 target_link_libraries(tse_camera_replay tsrec tse_winemath)
-# tse_wanted_step_replay: CWanted::Update's original code on a held GTA call.
+# CWanted::Update 0x12c8eb0, translated (src/ambient/cwanted.h).
+add_library(tse_cwanted STATIC src/ambient/cwanted.cpp)
+target_link_libraries(tse_cwanted PUBLIC tse_winemath)
+target_compile_options(tse_cwanted PRIVATE -g)
+# tse_wanted_step_replay: the CWanted::Update translation and the original code on a held GTA call.
 add_executable(tse_wanted_step_replay tests/wanted_step_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_wanted_step_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_wanted_step_replay PRIVATE include)
-target_link_libraries(tse_wanted_step_replay tsrec tse_winemath)
+target_link_libraries(tse_wanted_step_replay tsrec tse_cwanted)
 # held_step.h runs GTA code on the game's stack: a lazily bound host import would leave the resolver's frame there.
 foreach(t tse_simulator_replay tse_ragswitch_replay tse_nm_replay tse_camera_replay tse_wanted_step_replay)
     target_link_options(${t} PRIVATE -Wl,-z,now)
