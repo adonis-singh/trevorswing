@@ -604,7 +604,7 @@ struct HostLaunch::Impl {
         void WindowDetach() override {}
         uint8_t TargetKind() override { return m.valid(m.p.TargetHandle) ? m.comps[m.p.TargetHandle - 1].Kind : 0; }
         void SetGraphHash(uint32_t var, uint32_t value) override { m.graph.SetVarInt(var, int32_t(value)); }
-        void BendableNotify() override { unreachable("BendableLine"); }
+        void BendableNotify() override {}  // the tracker ledge's entity has no BendableLine (0xae9d900) on LS
         void WarpInit() override {
             // Every launch warp init of dev/launch-17..-20 (14) looked up -1 for all four config hashes.
             L::WarpInitArgs a{};
@@ -623,7 +623,7 @@ struct HostLaunch::Impl {
             m.host->TrackerLedge(e);
         }
         void GraphFlag() override { m.graph.SetVarInt(0x65df552d, 0); }  // 0x28ceaf0 bool variable
-        void HeroF32780() override { unreachable("BendableLine"); }
+        void HeroF32780() override { m.host->TrackerF32780(); }
         void ObjSetFlag(uint32_t, bool) override {}  // STAND-IN: no listener
         bool TrackerPoint(Vec3*) override { unreachable("BendableLine tracker point"); }
         // 0x28ccad0: the graph +0x628 cache of 0x28cbe50 over [0, 1e6] for layer 0's current instance.

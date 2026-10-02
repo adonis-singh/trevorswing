@@ -101,6 +101,7 @@ public:
     virtual void TrackerExit() = 0;                       // processor OnExit with +0x507: 0xf2f430, tracker +0x13a = 1
     virtual void RiderRelease() = 0;                      // processor OnExit: 0x3533ce0(0x35139d0(mover), 0)
     virtual void TrackerLedge(const msm2::ledge::Entry& ref) = 0;  // StartFlying: 0xf32d30(tracker, &ref)
+    virtual void TrackerF32780() = 0;                     // StartFlying with +0x4fe: tracker +0x1bc = 0
     // 0x144c390 (on) / 0x144c5b0 (off): HeroAbilityLock vf10(0x25, 2, 0) / vf11(0x25, 2), and HeroAttackImmunity
     // +0x50 += 1 / -= 1 (floored at 0), which nothing on the host reads.
     virtual void AbilityLock(bool on) = 0;

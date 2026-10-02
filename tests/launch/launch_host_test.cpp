@@ -137,6 +137,7 @@ struct Host final : msm2host::LaunchHost {
   int riderReleases = 0;
   void RiderRelease() override { riderReleases++; }
   void TrackerLedge(const msm2::ledge::Entry&) override {}
+  void TrackerF32780() override {}
   int locks = 0;
   bool locked = false;
   void AbilityLock(bool on) override {
