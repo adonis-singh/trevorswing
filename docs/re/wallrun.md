@@ -753,6 +753,10 @@ testset.1002-0256 (falls_landings, low_swings). Processor 0xb24c440 (vtable: vf1
   CheckTransitions 0x13481a0: false until done, then the wall run tm +0x5c8(b4 ? 0x8013 : 0x13, 0, 0, 0.0), else
   the fall tm +0xb0(&zero3, 1, 0);
   OnExit 0x1348260: base, camera +0x3a8 0xf7bfc0(1), WallHunter 0xf5dfe0.
+- Driver batch 0x1348300 (ClassInfo 0xb24c540), with +0x25 bit 0 set and bit 1 clear: the wall frame of +0x140
+  (0x28a8970 entity matrix, rows divided by its scale, else the identity), n = the local normal +0x150 to world
+  ((x r0 + y r1) + z r2); tracker wall info 0xf331d0(actor, &n, &(0, 1, 0), null); with WallHunter [cache+0x288]
+  set, 0xf640c0(hunter, &-n).
 - Oracle tests/wallrun/wallrun_rangedentry_oracle.cpp: every function above against the exe, 1,000,000 cases, 30 M
   checks, 0 mismatches; 9 of 9 mutants caught (the transition's dot order needs its exact 0.25 gate cases).
 

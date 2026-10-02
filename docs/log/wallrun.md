@@ -390,3 +390,15 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   ranges go on the hook; AnimEntry's driver OnExit tail-jumps to ManagerExit 0x14156a0.
 - dev/swing_hang (1st, 11:42): 4 Idle entries, 1,335 motions; rec.bin 14.7 GB, almost all from math.spec (m_norm
   53 M calls). wrix_winfo had 0 calls (the tail jump); re-recorded 11:54 with it fixed and the TopMount hooks.
+
+## 10-02 12:35 TopMount replay, CornerSling and RangedEntry replays, RangedEntry driver batch
+- wallrun_topmount_replay on dev/swing_hang (11:54): 498 checks, 0 mismatches after the fix it found
+  (HeroState_SetProcFlags 0x119e120 ORs into the state's +0xf8; the port stored). wallrun_idle_replay trapped at
+  frame 5235: the processor OnEnter 0x1417a10 tail-jumps to wrix_panim 0x3673ad0, so that hook has no caller filter.
+- wallrun.spec: wrcs_/wrcsl_/wrcsx_ (CornerSling), wrre_/wrrel_/wrrex_ (RangedEntry); replays
+  wallrun_cornersling_replay, wallrun_rangedentry_replay. RangedEntry's 0x1347f40 reads the layer time and drops it.
+- RangedEntry's driver batch 0x1348300 was missing: wall info 0xf331d0 and WallHunter 0xf640c0 with the normal in
+  world each frame. Ported (RangedEntryDriverFrame), in the oracle (200,000 cases, 6.4 M checks, 0 mismatches; the
+  normal's negation dropped: 12,570 mismatches), hosted (WallInfo to the tracker; HunterNormal a STAND-IN).
+- Hosts: AnimTo's facing goes through anim::RequestFacing on GraphFacing (was declined); CornerSling uses GraphFacing.
+- dev/low_swings (12:27): 12 wall runs, 3 ToLedge, no RangedEntry or AnimEntry (the take varies).
