@@ -697,7 +697,8 @@ private:
         }
         h.settingsSwing = h.swingState;
         camWorld_.frame(h, camera_);
-        if (h.jumpState && !air_.diving() && !air_.tricking() && !air_.windup())
+        // A landing frame is JumpLand's by the camera update, which registers no callback.
+        if (h.jumpState && !grounded_ && !air_.diving() && !air_.tricking() && !air_.windup())
             air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
         camera_.targetFrame(dt, camWorld_);
         camera_.update(false, camWorld_);
