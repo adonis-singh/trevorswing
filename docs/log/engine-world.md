@@ -2,28 +2,33 @@
 
 ## Handoff
 
-- **State (2026-10-01 07:45, swarm agent engine-world):** owner of engine collision, the traversal host in the
-  engine (`tse_game`), the player ped (import, skinning, outfit, GTA ped physics) and rage clip evaluation.
-- **GTA ped physics (PENDING 3b, `docs/re-gta/ped-physics.md`):** ProcessPhysics 0x1b67620 (`1b67620.inc`, 90
-  functions) and the write-back 0x1b42d00 (`1b42d00.inc`) are lift.py translations of the executed instructions;
-  `tse_ped_dump_trace <rec> <dump> --snap <snap> --lifted [--hook pp_post]` shows them byte-equal to the exe on all
-  4,471 / 4,668 calls of the 05:58 ew_* recordings. The pieces are also replayed against the recordings by
-  `tse_ped_replay` (pre-step, desired velocity / angular velocity, apply, collider job: all PASS but 10 turns
-  pre-steps). Regenerate: `.agent/swarm/engine-world/pplift.sh` / `postlift.sh` (lift.py command lines, the
-  executed sets and `--site` lists come from `tse_ped_dump_trace --trace` + `ppsites.py`; copies of the command
-  lines are on line 2 of each .inc).
-- **Open:** the force the simulator adds between ProcessPhysics and the job (gravity -950.6 N z, an x/y force);
-  CPed vf +0x378 0x1b50640 (post-sim ground state, hook pp_ground); the inputs list for an engine-built ped image
-  (`tse_ped_dump_trace --access`, `engine/tools/access_{summary,paths}.py`); the engine host itself.
-- **GTA session queued** (`.agent/swarm/engine-world/gtawait.sh engine-render`, log `gtasession.log`):
-  `engine/tools/gta_ew_session.py` re-records ew_* with the new pp_process/pp_post/pp_ground dumps, fetches the
-  snapshot, then runs write watchpoints on the collider force. After it: rerun the --lifted comparisons, the
-  original-vs-recording comparison (tracer without --lifted now has the dumps it lacked), tse_ped_replay, trace and
-  translate pp_ground.
-- **Rage clip evaluation, exact (`tse_clip_oracle <clips.tsc> <GTA5_Enhanced.dump.exe>`):** channel evaluator
-  0x1d280a0, mover sampler 0x1d379e0, mover delta 0x1d36810, mover extraction 0x15c7340 (PENDING 3a). Next there:
-  clip time mapping and the motion-tree compose, waiting for gta-re's clipeval recordings.
-- **Engine-only build:** `cmake --build build/ew --target <t>` (configured from the top level).
+- **State (2026-10-02 06:10, swarm agent engine-world, worktree `data/worktrees/engine-world`):** owner of engine
+  collision, the traversal host in `tse_game`, the player ped (import, skinning, GTA ped physics, PENDING 3b) and
+  rage clip evaluation (3a).
+- **GTA ped physics (`docs/re-gta/ped-physics.md`, `engine/src/physics/ped/`):** lift.py translations of the
+  executed instructions of ProcessPhysics 0x1b67620, the write-back 0x1b42d00, the ground update 0x1b50640, the
+  ground from the contacts 0x1b53480 and the collider job 0x1077ec0. `tse_ped_dump_trace <rec> <dump> --snap <snap>
+  --hook <h> --lifted` runs exe and translation on the same memory (`.agent/swarm/engine-world/regress.sh`, `P` =
+  recording prefix). Regenerate: `pplift.sh`, `postlift.sh`, `impactslift.sh` there; executed sets from
+  `retrace.sh` (per call) and `looptrace.sh` (the whole step, `--loop --trace`), unioned in
+  `data/scratch/engine-world/exec_<hook>.txt`; sites in `sites_all.txt` (`merge_sites.py`).
+- **Next:** the gta5b session (`engine/tools/gta_ew_session.py`, waiter `.agent/swarm/engine-world/requeue.sh
+  <after>`, log `data/scratch/engine-world/session.log`) re-records ew_* with contact list B and hook `nf_pair`.
+  Then: retrace all hooks on it, trace `nf_pair` and lift the narrow-phase pair 0x106f530 (`nflift.sh`, add its
+  `--lifted` dispatch), rerun `capture.sh` (engine-built ped, `tse_ped_host_replay`). After that the engine host:
+  world bounds in GTA layout (the .ybn resources are memory images of phBound) for the narrow phase.
+- **Engine-only build:** `cmake --build build --target <t>` in the worktree.
+
+## 2026-10-02 06:10 — ProcessPhysics re-lifted, rand
+
+- Per-call retrace on the 00:14 recordings (renamed `ewa_*` so the next session can write `ew_*`): pp_process
+  12,972 -> 13,015 executed instructions, pp_post and pp_ground unchanged. The new ones reach rand (import slot
+  0x512292c) at 0x1b6bde0 in 0x1b6b760: bound to the shared `crtRand()`. The tracer gives the translation the seed
+  the original started from (Wine ucrtbase's per-thread data +0x1c) and counts a differing seed after the call.
+- 135 indirect targets from the traces merged into `sites_all.txt` (89 sites).
+- `--lifted` vs exe: pp_process walk_stop 1478, run_stop 800, sprint_stop 666, turns 1668, terrain 1625 equal of
+  the returned calls (6,237 / 6,237), 0 translation stops (was 103 and 74 "unreached 0x1b6bda3"); pp_post
+  938 / 697 / 619 / 1693 / 2035 equal (6,282 / 6,282).
 
 ## 2026-10-02 03:30 — the ped's ground contacts, pp_impacts translated
 
