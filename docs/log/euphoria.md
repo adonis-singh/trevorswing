@@ -173,3 +173,23 @@ board 22:14).
   1,136 and 654 words; gone from nm_step_3 on). Each translation starts from the previous one's memory; the words the
   original took from unwritten stack take post.bin's value (in the game they hold its stack bytes, here the fill).
   0 words carried, 0 diffs at every step. The session failed at nm_post (no post within 120 s after the agent ended).
+  Correction (08:00): those five were not consecutive calls. The hook's call counters show 7 to 99 step calls between
+  them: the game ran while the session copied the seed pre.bin and between the hold commands.
+- 07:41 session: the posts timed out again. Only the last re-read was frozen: during each 5-14 s hold the game ran its
+  frames (post counter 41 -> 67 between two holds at the same frame), so the agent's 13 frames passed inside one hold.
+  gta_held_step now freezes right after the hold at the entry; every round reads frozen memory (no re-read round).
+- 07:45 session (freeze from the hold): nm_post writes 15 words (the first post that writes); its virtual call
+  0x2137ba9 -> 0xdac9a0 (a getter, movss xmm0,[rcx+0x40]) was untranslated, the activation took 19 new RAGE
+  instructions (0x13aca7). Traces unioned into data/recordings/gta/nm_activate|nm_post/trace.txt, .icalls in
+  engine/tools/euphoria/traces/*_0745; the simulator tree's re-lift along them was engine-ambient's (08:00).
+  "Game changed words the original did not write" on chained captures (up to 577k) are the hook's own heap: the
+  process heap at 0x140000/0x150000 and the blocks at 0xa1000000-0xa2ffffff it points to (the peek_pages buffers),
+  reached by the seed copy's two pointer levels. The seed copy is gone.
+- Hook: `hold` while a call is held at its return sets the new hold before that call goes on (and resumes the frozen
+  threads), so the next call of the hook is held however soon; gta_held_step.capture(keep=True) leaves the call held
+  at its return. The NM session keeps one frame's captures back to back.
+- 08:04 session (gta5b), nm_time (the timeGetTime thunk 0x12c880 on the activation's thread, as ragdoll.spec
+  switch_time) and engine-ambient's NaN stack fill: consecutive calls, post 26/27, pre-step 679, step 677-681, agent
+  active in all. Activation 19,543 words: translation 0 diffs (7 joint-18 residue words), original vs game 0 (was 424:
+  the agent's random seed 0x2120eeb from timeGetTime). nm_post 15 words, nm_post_2 0, pre-step 413, steps 687, 688,
+  1,228, 1,173, 1,747 words: translation = original = game in every word. --chain over all nine: 0 words carried.
