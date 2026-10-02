@@ -78,7 +78,7 @@ struct Frame {
   size_t cur;
 };
 
-struct RecordedEnv final : AirMotionEnv, AirCrestCalls, AirDodgeCalls {
+struct RecordedEnv final : AirMotionEnv, AirCrestCalls, TraversalDodgeCalls {
   ts::Checker& chk;
   AirMotionDriver& drv;
   std::map<std::string, int>& calls;

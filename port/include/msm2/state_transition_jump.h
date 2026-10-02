@@ -11,25 +11,45 @@
 
 namespace msm2::state {
 
-// HeroDodgeManager entry 0x10862e0(mgr, type).
+// HeroDodgeManager entry 0x10862e0(mgr, type): a HeroDodgeJumpBase (names from its reflection).
 struct DodgeEntry {
   void* vtable;              // vf1 (+0x08): the class name hash
-  uint8_t valid;             // +0x08 zero: no dodge
+  uint8_t isEnabled;         // +0x08 zero: no dodge
   uint8_t pad09[0x18 - 0x09];
-  uint8_t backward;          // +0x18 the default direction is -facing
+  uint8_t noInputGoesBackward;  // +0x18 the default direction is -facing
   uint8_t pad19[0x44 - 0x19];
-  float f44, f48;            // +0x44 JumpDodge: max(f44, 0) + max(f48, 0) is the duration when fb4 <= 0
+  float timeToPeak, timeToFall;  // +0x44 JumpConfig (HeroJumpMotionData +0x20) +0x24, +0x28
   uint8_t pad4c[0x98 - 0x4c];
-  float maxJumpGravity;      // +0x98 >= 0: the request's jump gravity is at most |this|
-  uint8_t pad9c[0xb4 - 0x9c];
-  float fb4;                 // +0xb4 JumpDodge duration
-  float fb8;                 // +0xb8 JumpDodge: max(this, caller's minimum) / duration is the request's +0x5c
-  uint8_t padbc[0xc4 - 0xbc];
-  float airSpeed;            // +0xc4 AirDodge request +0x5c
+  float maxFallGravity;      // +0x98 >= 0: the request's jump gravity is at most |this|
+  float forceEarlyTransitionStateTime;  // +0x9c
+  uint8_t faceDodgeDirection;  // +0xa0
+  uint8_t alignMotionJointWithTravelDirection;  // +0xa1
+  uint8_t pada2[0xb0 - 0xa2];
 };
-static_assert(offsetof(DodgeEntry, backward) == 0x18 && offsetof(DodgeEntry, f44) == 0x44 &&
-              offsetof(DodgeEntry, maxJumpGravity) == 0x98 && offsetof(DodgeEntry, fb4) == 0xb4 &&
-              offsetof(DodgeEntry, airSpeed) == 0xc4);
+static_assert(offsetof(DodgeEntry, noInputGoesBackward) == 0x18 && offsetof(DodgeEntry, timeToPeak) == 0x44 &&
+              offsetof(DodgeEntry, maxFallGravity) == 0x98 && offsetof(DodgeEntry, faceDodgeDirection) == 0xa0 &&
+              sizeof(DodgeEntry) == 0xb0);
+
+// HeroDodgeJump (class hash 0xc5043bf2).
+struct DodgeJumpEntry : DodgeEntry {
+  uint8_t allowSpeedModificationUsingStick;  // +0xb0
+  uint8_t padb1[3];
+  float translationTime;          // +0xb4 > 0: the duration
+  float baseTranslationDistance;  // +0xb8 max(this, caller's minimum) / duration is the request's +0x5c
+};
+static_assert(sizeof(DodgeJumpEntry) == 0xc0);
+
+// HeroDodgeAir (class hash 0xd92af381, 0xd8 bytes).
+struct DodgeAirEntry : DodgeEntry {
+  uint8_t animName[0x10];  // +0xb0
+  float introDuration;     // +0xc0
+  float initialSpeed;      // +0xc4 the request's +0x5c
+  float dragStartTime;     // +0xc8
+  float startingDrag;      // +0xcc
+  float endingDrag;        // +0xd0
+  uint8_t padd4[4];
+};
+static_assert(sizeof(DodgeAirEntry) == 0xd8);
 
 // The JumpDodge (0x12e10f0, type id global 0xb24652c) and AirDodge (0x12beaa0, global 0xb242a6c, +0x9a |= 1) requests:
 // JumpData_Ctor 0x12dec80, size 0xa5.

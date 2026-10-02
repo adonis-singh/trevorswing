@@ -69,9 +69,9 @@ bool TransitionJump(TransitionManager& tm, float window, const Vec3* dir, uint8_
 
   if (type == -1) type = env.DodgeType(kind, data, tm.f7d4, flags >> 10 & 1);
   const DodgeEntry* dd = &env.Entry(type);
-  if (!dd->valid) return false;
+  if (!dd->isEnabled) return false;
 
-  Vec3 d = dd->backward ? -tm.facing : tm.facing;
+  Vec3 d = dd->noInputGoesBackward ? -tm.facing : tm.facing;
   if (dir) {
     d = *dir;
   } else {
@@ -103,8 +103,8 @@ bool TransitionJump(TransitionManager& tm, float window, const Vec3* dir, uint8_
 
   d = env.DodgeDirection(d);
   SwingJumpData s = SwingJumpFill(uint32_t(type), 0.0f, env);
-  if (dd->maxJumpGravity >= 0.0f)
-    s.jumpGravity = float(fmin_sse(fabs_bits(sf(dd->maxJumpGravity)), sf(s.jumpGravity)));
+  if (dd->maxFallGravity >= 0.0f)
+    s.jumpGravity = float(fmin_sse(fabs_bits(sf(dd->maxFallGravity)), sf(s.jumpGravity)));
   const sf inv = sf(0.0f) < w.moverDt ? sf(1.0f) / w.moverDt : sf(0.0f);
   const Vec3 vel{float(((sf(w.moverPos.x) - w.moverPrev.x) - w.moverPlatform.x) * inv),
                  float(((sf(w.moverPos.y) - w.moverPrev.y) - w.moverPlatform.y) * inv),
@@ -114,8 +114,10 @@ bool TransitionJump(TransitionManager& tm, float window, const Vec3* dir, uint8_
   if (env.EntryClass(*dd) == kHeroDodgeJump) {
     if (needTarget) return false;
     if (!(tm.f7c4 >> 14 & 1) && !(0.0001f >= w.charge)) return false;
-    const sf time = sf(0.0f) < dd->fb4 ? sf(dd->fb4) : fmax_sse(sf(dd->f48), sf(0.0f)) + fmax_sse(sf(dd->f44), sf(0.0f));
-    const sf rate = fmax_sse(sf(dd->fb8), sf(minTime)) / time;
+    const DodgeJumpEntry& e = static_cast<const DodgeJumpEntry&>(*dd);
+    const sf time = sf(0.0f) < e.translationTime ? sf(e.translationTime)
+                                                 : fmax_sse(sf(e.timeToFall), sf(0.0f)) + fmax_sse(sf(e.timeToPeak), sf(0.0f));
+    const sf rate = fmax_sse(sf(e.baseTranslationDistance), sf(minTime)) / time;
     FallData j = JumpDataBase(w.jumpDodgeTypeId);
     j.size = 0xa5;
     j.flags |= 1;
@@ -168,7 +170,7 @@ bool TransitionJump(TransitionManager& tm, float window, const Vec3* dir, uint8_
   j.f74 = 1.0f;
   SetJumpType(j, uint32_t(type));
   j.vy = s.f14;
-  j.hspeed = dd->airSpeed;
+  j.hspeed = static_cast<const DodgeAirEntry&>(*dd).initialSpeed;
   j.gravity = s.gravity;
   j.jumpGravity = s.jumpGravity;
   j.f40 = vel;

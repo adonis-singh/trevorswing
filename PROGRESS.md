@@ -373,3 +373,15 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
 - Correction to the 00:35 entry: the Fall's vertical-speed gap at peter_fall_rt140 is the time base, not
   the Fall. MSM2 ran ~26 ms per pad row and GTA 16.7 ms (sidebyside 01:30); per second the two match. The
   side-by-side host will step each row with MSM2's recorded dt.
+
+## 2026-10-02 03:15 (lead) AirDodge driver ported
+- HeroStateAirDodgeLocal (OnEnter 0x12bee30 and the 15 JumpLocal overrides: transitions, early exit, fall
+  request, intro and drag displacement, alignment to the layer root's motion, facing toward a target) in
+  port/state/air_dodge.cpp; the motion overrides run through air_motion.cpp (`AirMotionAirDodge`). The
+  dodge entries are now the reflected HeroDodgeJumpBase / HeroDodgeJump / HeroDodgeAir layouts.
+  state_air_dodge_oracle: 1M cases each, 46M checks, 0 mismatches; 60 of 63 mutations fail (three
+  equivalent). Not yet: the processor overrides, 0x12fb650 (facing toward the target), recorded tests
+  (harness hooks requested), hosting.
+- Others since 02:00 (their RESULT posts): mover history and placement ported with exe oracles
+  (launch-port e600d6b0, perch-issue d05f9911); the GTA csv logs the ped's drift against the commanded
+  position (swing-host 2ad74d99), the measurement for user bug (4).

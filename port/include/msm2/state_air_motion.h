@@ -374,7 +374,7 @@ static_assert(sizeof(DodgeTail) == 0x3d0 - 0x3a0 && offsetof(DodgeTail, speed) =
               offsetof(DodgeTail, vel) == 0x20 && offsetof(DodgeTail, moved) == 0x2c);
 
 // What the dodge overrides vf56 0x1388670 and vf60 0x13888e0 obtain beyond AirMotionEnv.
-struct AirDodgeCalls {
+struct TraversalDodgeCalls {
   virtual void CameraVelHint(const Vec3& v) = 0;  // [cache+0x108]: +0x14c = v, +0x158 = 1
   virtual void Push(const Vec3& p) = 0;           // 0xf4a6a0([cache+0x280], &p)
   virtual Vec3 FloorClamp(const Vec3& r) = 0;     // *0x145a970(&out, actor, &r, 1)
@@ -387,6 +387,6 @@ void DodgeFaceStick(Vec3& facing, const Vec3& stickDir, uint8_t& moved);
 // vf41 0x1388630 of a HeroStateTraversalDodgeLocal: `d` is the start of a 0x3d0-byte driver, its DodgeTail at
 // +0x3a0. Overrides: vf46 0x1388960 (no air control), vf49 0x13885d0, vf56 0x1388670, vf60 0x13888e0.
 void AirMotionDodge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
-                    AirDodgeCalls& dodge);
+                    TraversalDodgeCalls& dodge);
 
 }  // namespace msm2::state

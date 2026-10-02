@@ -68,4 +68,47 @@ entries, mover and tracker fields and answers; vf29 runs real inside 0x1105420 a
 1M cases each, 5M checks (result, call log with the request bytes, the TM after), 0 mismatches. Mutations: 0x1105420
 49 of 50, vf29 5 of 6. Both survivors are equivalent: +0x92 is written also when `data` +0x0c is 0x3e, the
 request's default; and the type 0x2b anim is never 0. Not hosted: the GTA plugin's air states do not call it yet,
-and HeroStateJumpDodge, HeroStateAirDodge and HeroStateSplineDodge are not ported.
+and HeroStateJumpDodge and HeroStateSplineDodge are not ported.
+
+## Dodge entries
+
+0x10862e0 returns a HeroDodgeJumpBase (reflection, 0xb0 bytes): IsEnabled +0x08, NoInputGoesBackward +0x18,
+JumpConfig +0x20 (HeroJumpMotionData: TimeToPeak +0x44, TimeToFall +0x48), MaxFallGravity +0x98,
+ForceEarlyTransitionStateTime +0x9c, FaceDodgeDirection +0xa0, AlignMotionJointWithTravelDirection +0xa1.
+HeroDodgeJump adds TranslationTime +0xb4 and BaseTranslationDistance +0xb8; HeroDodgeAir (0xd8) adds AnimName
++0xb0, IntroDuration +0xc0, InitialSpeed +0xc4, DragStartTime +0xc8, StartingDrag +0xcc, EndingDrag +0xd0. Port:
+`DodgeEntry`, `DodgeJumpEntry`, `DodgeAirEntry` (state_transition_jump.h). 0x10862b0 is 0x10862e0 returning null
+unless the class is HeroDodgeAir.
+
+## HeroStateAirDodgeLocal (driver, vtable 0x5452900, 0x3d8 bytes)
+
+The JumpLocal record, then +0x3a0 the target handle, +0x3a8 the HeroDodgeAir entry, +0x3b0 intro end (actor value
+0xf7b9026f), +0x3b4 rise rate, +0x3b8 face end (actor value 0x654cd1bc), +0x3bc time since the intro, +0x3c4 intro
+velocity (request +0x40), +0x3d0 flags (bit 0 target, 1 align, 2 early exit, 3 TM vf26 exit), +0x3d1.
+
+- OnEnter vf11 0x12bee30: the request's +0x9c handle when +0xa4 bit 2 (volume target), JumpLocal OnEnter; flags
+  bit 1 set, bit 2 = request bit 0, bit 3 = !request bit 3; +0x180..+0x197 zero; +0x150 and +0x198 = the request
+  direction (+0x34, 0x12dee60). With the target entity: 0x12fb650 turns +0x144 toward it (bit 0); else, without
+  FaceDodgeDirection, +0x144 = the actor's forward. Then 0xfb7150, fall mode 0, 0xfc6630(1, 0, 0).
+- vf12 0x12bf100: with bit 3 and the clip past the intro (and past +0x268 when there is a target), TM vf26 (+0xd0)
+  first; then the base CheckTransitions 0x12e8950. vf25: true while bit 2 and the clip is before min(+0x270,
+  duration); ForceEarlyTransitionStateTime > 0 ends bit 2 after that time in state. vf26: false while the graph's
+  layer 0 plays. vf27: mover +0x6dc < 0 and (TimeToPeak + TimeToFall <= +0x3bc or the layer is done). vf29:
+  TransitionFall with the mover's velocity and request +0x98 bits 1 (+0x364) and 5. vf33: time in state in
+  [0.25, 1], clip past the intro, [cache+0xb8] vf+0x678. vf39 (once): +0x3b0, +0x3b8, +0x278 = -1. vf64: true.
+- Motion (vf41 0x12bf220, then the base 0x12eb300): with bit 1, AlignMotionJointWithTravelDirection rotates the
+  forward by the rotation from the layer root's motion (0x28ccad0 +0x14, flattened) to +0x150 into +0x144, and
+  +0x3b4 is set so +0x3c8 reaches 0 by the intro's end (capped to 1 m). vf22 = (+0x308, +0x308, +0x308, 1), vf52
+  = +0x308. vf56: during the intro only +0x180 x dt, while +0x3c8 moves to 0 at |+0x3b4| and +0x3c4 decays; after
+  it, +0x308 along the direction, with drag from DragStartTime blending StartingDrag to EndingDrag over the jump
+  time (expf), then vf60. vf57: +0x144; before +0x3b8 with a target, the graph turns it (0x28c8f30, rate 1e5);
+  reports a turn (OR-ed into message 0x7a248ff0) with bit 0 or 1. vf60 = the traversal dodge's (floor clamp).
+
+Port: port/state/air_dodge.cpp (msm2/state_air_dodge.h); the motion overrides are the `ad` branches of
+port/state/air_motion.cpp, entered by `AirMotionAirDodge`. 0x12fb650 (facing toward the target) is a call
+(`FaceTarget`), not ported. state_air_dodge_oracle runs the 15 overrides from the exe on random drivers, entries,
+requests, transforms and answers (FallRequest bytes the constructor leaves unwritten masked) and compares result,
+call log and driver bytes: 1M cases each, 46M checks, 0 mismatches. Mutations 60 of 63; the three survivors are
+equivalent (the swapped addends of a dot product, the sign of a zero intro velocity, and the rise-rate branch at
+exactly 1 m, where both branches give the same rate). vf22, vf52 and vf60 there check the exe against the expressions; the port's lines in
+air_motion.cpp wait for the recorded air-state tests.
