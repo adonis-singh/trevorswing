@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
     }
     FILE* csv = std::fopen((outDir + "/frames.csv").c_str(), "w");
     if (!csv) fatal("cannot write " + outDir);
-    std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons\n");
+    std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons,graph_class\n");
 
     if (jumpRow >= static_cast<int>(pads.size())) fatal("--enter-jump: row past the script");
     if (perchRow >= static_cast<int>(pads.size())) fatal("--enter-perch: row past the script");
@@ -285,10 +285,11 @@ int main(int argc, char** argv) {
                              ev[k].byRef, ev[k].pos[0], ev[k].pos[1], ev[k].pos[2]);
         }
         Vec3 a = g(o.lineAnchor);
-        std::fprintf(csv, "%zu,%s,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.1f,%.3f,%.3f,%.3f,0x%04x\n", f,
+        const msm2::animgraph::Instance* layer0 = swingAnim.heroGraph().Current(0);
+        std::fprintf(csv, "%zu,%s,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.1f,%.3f,%.3f,%.3f,0x%04x,0x%08X\n", f,
                      active ? trav->name() : "gta", active ? o.state : "gta", ped.pos.x, ped.pos.y, ped.pos.z, ped.vel.x, ped.vel.y, ped.vel.z,
                      ped.heading, ped.grounded, active && o.line, a.x, a.y, a.z, ce.x, ce.y, ce.z, cf.x, cf.y, cf.z, fov, pad.rt, pad.lx, pad.ly,
-                     pad.buttons);
+                     pad.buttons, layer0 ? layer0->cls->hash() : 0u);
         if (renderer && f % every == 0) {
             char name[64];
             std::snprintf(name, sizeof name, "/frames/%05zu.png", f / every);

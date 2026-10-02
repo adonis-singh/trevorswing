@@ -21,12 +21,15 @@ more checks passed with tight tolerances (ground: the hero's own cell within 0.5
 feet; walls at least 3 m above the feet; attach height less 1 m within 1.5 m), are then played by tse_game (the port on
 GTA's collision, as the host plays them: within 3.6 m of the GTA run over rt140's 420 frames, gta-host 06:22) and
 compared with the MSM2 path. The --refine spots of smallest mean height error are played again turned by up to 15 deg
-(2.5 deg steps), and everything is printed by mean height error: the city picks the swing anchors and how far the
+(2.5 deg steps), and the spots no check rejects (engine_paths: tse_game's swing class at each attach, its wall where
+Peter's is, its perch target) are printed by mean height error: the city picks the swing anchors and how far the
 swing pulls in, and those set its height, energy and release (rt140: 1034 J/kg at the release, sbs-20261002-053840;
-Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to 314, Peter 312). JSON lines: "spot"
+Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to 314, Peter 312). A last line counts
+the rejects. JSON lines: "spot"
 for the config (x, y, roof z, heading), turned_deg, matched_to, misses, tight, checks (the heightmap's, at the
 unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one frame after the first attach), states
-(tse_game's state changes), launch (tse_game's first point_launch frame, with a perch check).
+(tse_game's state changes), launch (tse_game's first point_launch frame, with a perch check), perch (tse_game's
+perched feet: ledge_m from the nearest LedgePath, its kind, end_m along it from an end), rejects.
 sbs_host.py probe still checks GTA's own collision on the chosen spots.
 
 A start_perch config is tried on every LS point perch (data/gta/ledgepaths/gta_ledgepaths.tslp, perch type 4, first
@@ -47,6 +50,7 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
 import sbs_host
+import graph_trace  # noqa: E402  (anim/, on the path sbs_host sets)
 
 ROOT = sbs_host.ROOT
 GROUND = {"", "Idle", "Run", "SprintMount", "JumpLand", "JumpLandIdle", "BeamEnter", "BeamMove", "BeamIdleChargeJump",
@@ -57,6 +61,12 @@ WALL = {"WallCrawlEnter", "WallCrawlIdle", "WallCrawlMove", "WallCrawlToJump", "
 AIR = {"Jump", "Fall", "AirDive", "JumpDismount", "JumpOverLedge", "ParkourPivotToDismountJump", "Swing", "SwingJump",
        "WallRunJump", "WallRunLeap", "WebZip", "ZipToPointLaunch", "ScaledAnimToLedgeJump"}
 KINDS = ("ground", "air", "wall", "attach", "perch")
+HOST_WALL = {"wall_run", "wall_crawl", "scaled_ledge"}
+HOST_PERCH = {"perch_enter", "beam_idle"}
+WALL_LAG = 3  # rows tse_game may reach or leave a wall before or after Peter
+PERCH_RUN = 30  # rows tse_game plays past the window for a point launch to perch
+PATH_END_M = 0.5  # the perch target's least distance along its LedgePath from an end (abilities 18:20)
+PERCH_LEDGE_M = 0.5  # tse_game's perched feet from that LedgePath (sbs-20261002-175741 launch: 0.03 m)
 NO_DATA = -1e9
 TSE_GAME = sbs_host.HEAD_BUILD / "engine/tse_game"
 TURNS_DEG = [2.5 * i for i in range(-6, 7) if i]
@@ -112,9 +122,9 @@ def ledge_keys(x0: float, y0: float, reach: int, shape: tuple[int, int]) -> np.n
                                      for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]))
 
 
-def launch_target(sdir: Path, s: int) -> np.ndarray:
-    """MSM2 world point of the target HeroPerchTargeting holds after its gather 0x10bfbd0 on script frame s
-    (gt_gather post 'tgt', PerchRecord +0xc4, launch.spec)."""
+def launch_target(sdir: Path, s: int) -> tuple[np.ndarray, int]:
+    """MSM2 world point and LedgePath kind of the target HeroPerchTargeting holds after its gather 0x10bfbd0 on script
+    frame s (gt_gather post 'tgt', PerchRecord +0xc4 and +0xb8, launch.spec)."""
     sys.path.insert(0, str(ROOT / "harness"))
     import recording
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
@@ -123,7 +133,7 @@ def launch_target(sdir: Path, s: int) -> np.ndarray:
     t = next(d.data for c in rec.calls if c.frame - s0 == s for d in c.dumps if label[d.id] == (1, "tgt"))
     if not t[0x123]:
         raise RuntimeError(f"{sdir}: no perch target selected on script frame {s}")
-    return np.frombuffer(t, np.float32, 3, 0xc4).astype(float)
+    return np.frombuffer(t, np.float32, 3, 0xc4).astype(float), t[0xb8]
 
 
 def path_checks(cfg: dict) -> list[tuple[int, str, np.ndarray]]:
@@ -147,7 +157,7 @@ def path_checks(cfg: dict) -> list[tuple[int, str, np.ndarray]]:
                 out.append((s, "attach", to_gta(a - p0)))
     launch = launch_frame(cfg)
     if launch is not None:
-        out.append((launch, "perch", to_gta(launch_target(ROOT / cfg["msm2"], launch - 1) - p0)))
+        out.append((launch, "perch", to_gta(launch_target(ROOT / cfg["msm2"], launch - 1)[0] - p0)))
         out.sort(key=lambda c: c[0])
     return out
 
@@ -262,8 +272,30 @@ def main() -> None:
     variants = [] if cfg.get("start_perch") else [  # a perched start's heading is set by the perch tangent
         {**r, "spot": {**r["spot"], "heading": round((r["spot"]["heading"] + d) % 360, 1)}, "turned_deg": d}
         for r in ranked[:a.refine] for d in TURNS_DEG]
-    for r in sorted(ranked + engine_paths(cfg, variants, launch, Path(a.config).stem), key=lambda r: r["height_err_m"]):
-        print(json.dumps(r), flush=True)
+    found = sorted(ranked + engine_paths(cfg, variants, launch, Path(a.config).stem), key=lambda r: r["height_err_m"])
+    for r in found:
+        if not r["rejects"]:
+            print(json.dumps(r), flush=True)
+    print("rejected", {k: sum(k in r["rejects"] for r in found) for k in ("class", "wall", "perch")},
+          f"of {len(found)}", flush=True)
+
+
+def path_spot(paths: list[tuple[int, np.ndarray]], p: np.ndarray) -> tuple[float, int, float]:
+    """The LedgePath segment nearest to GTA point p: distance to it, the path's kind, and the distance along the path
+    from the nearest point on it to the closer end."""
+    best = (math.inf, 0, 0.0)
+    for kind, pts in paths:
+        if len(pts) < 2 or np.min(np.linalg.norm(pts - p, axis=1)) > best[0] + 50:
+            continue
+        a, b = pts[:-1], pts[1:]
+        seg = np.linalg.norm(b - a, axis=1)
+        u = np.clip(np.einsum("ij,ij->i", p - a, b - a) / np.maximum(seg, 1e-9) ** 2, 0, 1)
+        d = np.linalg.norm(a + (b - a) * u[:, None] - p, axis=1)
+        i = int(d.argmin())
+        if d[i] < best[0]:
+            along = float(seg[:i].sum() + u[i] * seg[i])
+            best = (float(d[i]), kind, min(along, float(seg.sum()) - along))
+    return best
 
 
 def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) -> list[dict]:
@@ -272,13 +304,25 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     (every 3rd window frame, relative to frame 0) and of its height alone, and one frame after MSM2's first attach (the
     export's anchor on the attach frame is the target, not the anchor) the distance between the two swing anchors
     relative to the hero (None if tse_game is not swinging then); tse_game's state changes ([frame, state]); with a
-    point launch in the window, tse_game's first point_launch frame (None if it does not launch)."""
+    point launch in the window, tse_game's first point_launch frame (None if it does not launch). "rejects" names the
+    checks a spot fails (lead 18:21): "class" unless tse_game's graph class two rows after each of its attaches is
+    Peter's two rows after his, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is, "perch"
+    unless tse_game's feet perch (within PERCH_RUN rows past the window) within PERCH_LEDGE_M of a LedgePath of the kind
+    Peter's target has, at least PATH_END_M from its ends."""
     out = sbs_host.SCRATCH / "spots" / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     rows = sbs_host.pad_rows(cfg)
     pad = out / "script.pad"
-    sbs_host.write_pad(rows[:cfg["window"][1]], sbs_host.msm2_dts(cfg), pad)
+    sbs_host.write_pad(rows[:cfg["window"][1] + (PERCH_RUN if launch is not None else 0)], sbs_host.msm2_dts(cfg), pad)
+    ex, _ = sbs_host.gta_turn(cfg)
+    s0 = sbs_host.msm2_export(ROOT / cfg["msm2"])[1]
+    mgraph = {f - s0: cls for f, (cls, _) in graph_trace.msm2_graph(ROOT / cfg["msm2"]).items()}
+    win = range(*cfg["window"])
+    m_class = [mgraph[s + 2] for s in win if ex[s]["state"] == "HeroStateSwing" and ex[s - 1]["state"] != "HeroStateSwing"]
+    m_wall = [s for s in win if ex[s]["state"].removeprefix("HeroState") in WALL]
+    m_kind = launch_target(ROOT / cfg["msm2"], launch - 1)[1] if launch is not None else None
+    paths = ledge_paths() if launch is not None else []
     first = sbs_host.first_stick_row(rows)
     yaw_row, pitch_row = (0, 0) if cfg.get("start_perch") else (first, first - sbs_host.CAMERA_SET_ROWS)
     cam_off = sbs_host.msm2_cam_off(cfg, yaw_row)
@@ -300,8 +344,21 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
               "anchor_err_m": round(float(np.linalg.norm(pos(swing, ("ax", "ay", "az")) - pos(swing) - anchor)), 1)
               if swing and q[swing]["state"] == "swing" else None}
         c["states"] = [[s, q[s]["state"]] for s in sorted(q) if s == min(q) or q[s]["state"] != q[s - 1]["state"]]
+        h_class = [int(q[s + 2]["graph_class"], 16) for s in win
+                   if q[s]["state"] == "swing" and q[s - 1]["state"] != "swing" and s + 2 in q]
+        rejects = [] if h_class == m_class else ["class"]
+        if any(all(q.get(t, {}).get("state") not in HOST_WALL for t in range(s - WALL_LAG, s + WALL_LAG + 1))
+               for s in m_wall):
+            rejects.append("wall")
         if launch is not None:
             c["launch"] = next((s for s in sorted(q) if q[s]["state"] == "point_launch"), None)
+            perch = next((s for s in sorted(q) if q[s]["state"] in HOST_PERCH), None)
+            c["perch"] = perch and dict(zip(("ledge_m", "kind", "end_m"),
+                                            (round(v, 2) for v in path_spot(paths, pos(perch) - [0, 0, 1]))))
+            if (not perch or c["perch"]["ledge_m"] > PERCH_LEDGE_M or c["perch"]["kind"] != m_kind
+                    or c["perch"]["end_m"] < PATH_END_M):
+                rejects.append("perch")
+        c["rejects"] = rejects
     shutil.rmtree(out)
     return spots
 
