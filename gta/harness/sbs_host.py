@@ -112,6 +112,7 @@ def msm2_dts(cfg: dict) -> list[float]:
 
 RAY_FLAGS = 19  # map, vehicles, objects: what the host's own queries test (msm2host/world.cpp kRayFlags)
 BODY_HEIGHTS = (0.5, 1.5)  # metres above the feet the path rays run at
+FOLIAGE_FLAGS = 256  # GTA shape test flag for foliage
 CAMERA_SET_ROWS = 3  # the plugin sets GTA's camera yaw this many rows before the first stick row (padscript_camera)
 
 
@@ -175,7 +176,8 @@ def entry_row(cfg: dict) -> int:
 
 def probe(cfg_path: Path, spots: Path) -> None:
     """For each "spot" JSON line of `spots` (sbs_spot.py output): the first GTA collision on the hero path up to the
-    traversal's entry, or none."""
+    traversal's entry, or none, and the script frames over the window where foliage hides the hero from MSM2's
+    camera (`foliage`)."""
     import gtactl
     send, parse = gtactl.send, gtactl.parse
     cfg = json.loads(cfg_path.read_text())
@@ -184,9 +186,41 @@ def probe(cfg_path: Path, spots: Path) -> None:
     for line in open(spots):
         if line.startswith("{"):
             sp = json.loads(line)["spot"]
-            path = gta_path({**cfg, "spot": sp}, entry)
-            print(json.dumps({"spot": sp, "block": path_block(send, parse, spot_ground(send, parse, sp, 0), path)}),
+            c = {**cfg, "spot": sp}
+            start = spot_ground(send, parse, sp, 0)
+            print(json.dumps({"spot": sp, "block": path_block(send, parse, start, gta_path(c, entry)),
+                              "foliage": sight_block(send, parse, start, msm2_eyes(c, cfg["window"][1] - 1))}),
                   flush=True)
+
+
+def msm2_eyes(cfg: dict, s_to: int) -> list[tuple[int, np.ndarray, np.ndarray]]:
+    """(script frame, MSM2's camera eye, the hero's chest) every 3rd frame up to s_to, as GTA offsets from the hero's
+    feet at frame 0 on the spot heading (_cam.csv distance, yaw and pitch; within 1.5 m of the host camera on
+    sbs-20261002-152047's opening)."""
+    sdir = ROOT / cfg["msm2"]
+    s0 = msm2_export(sdir)[1]
+    cam = {int(r["frame"]) - s0: r for r in csv.DictReader(open(msm2_rec(sdir)[0]))}
+    rows, turn = gta_turn(cfg)
+    out = []
+    for s in range(0, s_to + 1, 3):
+        y, p = math.radians(float(cam[s]["yaw"])), math.radians(float(cam[s]["pitch"]))
+        chest = turn(gta_point(rows[s], "p") - gta_point(rows[0], "p")) + (0, 0, 1.0)
+        fwd = turn(np.array([math.cos(y) * math.cos(p), -math.sin(y) * math.cos(p), math.sin(p)]))
+        out.append((s, chest - float(cam[s]["dist"]) * fwd, chest))
+    return out
+
+
+def sight_block(send, parse, start: dict, eyes: list[tuple[int, np.ndarray, np.ndarray]]) -> list[int]:
+    """Script frames where a ray from the camera eye to the hero's chest (msm2_eyes, from `start`'s feet) hits
+    foliage, which GTA's camera does not collide with (the roof garden in sbs-20261002-152047)."""
+    p0 = np.array([start["x"], start["y"], start["z"]])
+    hit = []
+    for s, eye, chest in eyes:
+        r = parse(send(f"ray {' '.join(f'{v:.3f}' for v in (*(p0 + eye), *(p0 + chest)))} {FOLIAGE_FLAGS}"))
+        if r["hit"] == "1":
+            hit.append(s)
+    send("clear_lines")
+    return hit
 
 
 def path_block(send, parse, start: dict, path: list[tuple[int, np.ndarray]]) -> tuple[int, str] | None:
