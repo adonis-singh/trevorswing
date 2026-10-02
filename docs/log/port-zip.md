@@ -582,3 +582,16 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
   zip_back 3, swing_walls 4, hitches 5 enters, all y >= 0.999), so the lerp is the identity on everything
   recorded. zip_up reports 0 checks (FAIL) at head until the next test set records the hooks.
 - Offline tse_game peter_jump_zips after the change: ZipEnter / ZipExit / swing jump requests unchanged.
+
+## 2026-10-02 16:30 — Seeded takeoff facing
+
+- MSM2 often jumps off at an angle to its facing: peter_jump_zips at script frame 93 faces -30.1 deg (JumpLocal
+  OnEnter pre xform row 2, atan2 z x) and jumps toward -65.2 (request +0x34). The seed turned only the request's dir
+  onto the spot heading and the ped faced the spot heading, so the host jumped facing its dir: 35 deg off, and at
+  zip 1 (105) its target sat on the other side of its facing (host +11 deg, MSM2 -17).
+- swing_enter_jump / tse_game --enter-jump now take FX FZ, the hero's forward at the takeoff, turned with the dir;
+  sbs_host's msm2rec writes it as the takeoff file's third line (the cached _takeoff.txt files are regenerated).
+- Offline tse_game peter_jump_zips (answer_diff, angles in MSM2 yaw, host turned by the path rotation -92.2):
+  takeoff facing -30.16 vs -30.13; zip 1 entry -41.3 vs -44.17; zip target relative to the facing -9.7 vs -17.3
+  (LS geometry), the zip turns 7.9 of it (81 %) vs MSM2 14.1 (82 %); zip 2 +9.4 vs +11.1, turns 80 % vs 80 %.
+  JumpEnter '+0x34 dir yaw from forward' at 93: 35.11 both (was 0 vs 35).
