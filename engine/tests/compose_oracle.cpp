@@ -203,6 +203,40 @@ void makeSample(Arena& t) {
     put16(t.b + 0x32, below(4) ? vectorOffset(kFrameBytes / 16) : 0xffff);
 }
 
+// The skeleton commands: frame at kDst, map at kMap, hierarchy or parents at kTrackMap, default locals at kSrc,
+// matrices (locals, then objects) at kBones.
+uint32_t skeletonBones() { return 1 + below(150); }
+void putSkeletonMap(Arena& t, uint32_t bones) {
+    uint32_t n[3] = {below(60), below(60), below(60)};
+    uint8_t* m = t.b + kMap;
+    for (int k = 0; k < 3; k++) put16(m + 2 * k, static_cast<uint16_t>(n[k]));
+    uint8_t* e = m + 0x10;
+    for (uint32_t i = 0; i < ceil4(n[0]) + ceil4(n[1]) + ceil4(n[2]); i++, e += 4) {
+        put16(e, vectorOffset(kFrameBytes / 16));
+        put16(e + 2, static_cast<uint16_t>(below(bones)));
+    }
+}
+
+void makeToSkeleton(Arena& t) {
+    uint32_t bones = skeletonBones(), pairs = below(2 * bones);
+    putSkeletonMap(t, bones);
+    for (uint32_t i = 0; i < 2 * ((pairs + 7) / 8 * 8); i++) put16(t.b + kTrackMap + 2 * i, static_cast<uint16_t>(below(bones)));
+    put32(t.b + 0x28, bones);
+    put32(t.b + 0x30, pairs);
+    t.b[0x38] = below(4) == 0;
+    t.b[0x40] = below(4) == 0;
+}
+
+void makeFromMatrices(Arena& t) {
+    uint32_t bones = skeletonBones();
+    putSkeletonMap(t, bones);
+    for (uint32_t i = 0; i < bones; i++) put16(t.b + kTrackMap + 2 * i, static_cast<uint16_t>(below(bones)));
+    put32(t.b + 0x20, bones);
+    t.b[0x28] = below(4) == 0;
+    t.b[0x30] = below(2);
+    put32(t.b + 0x70, 16 * below(kFrameBytes / 16 + 1));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -239,6 +273,10 @@ int main(int argc, char** argv) {
         {"add 0x22d34a0 per-DOF", 0x22d34a0, tse::compose::add, makeWeighted, {{0, kDst}, {8, kSrc}, {0x10, kMap}}},
         {"addFill 0x22d5000", 0x22d5000, tse::compose::addFill, makeAddFill, {{0, kDst}, {8, kSrc}, {0x10, kMap}}},
         {"sample 0x22d4580", 0x22d4580, tse::compose::sample, makeSample, {{0, kDst}, {0x10, kTrackMap}}},
+        {"toSkeleton 0x22d6c00", 0x22d6c00, tse::compose::toSkeleton, makeToSkeleton,
+         {{0, kDst}, {8, kMap}, {0x10, kTrackMap}, {0x18, kSrc}, {0x20, kBones}}},
+        {"fromMatrices 0x22d5b90", 0x22d5b90, tse::compose::fromMatrices, makeFromMatrices,
+         {{0, kDst}, {8, kMap}, {0x10, kTrackMap}, {0x18, kBones}}},
     };
     auto* t = new Arena, *mine = new Arena, *theirs = new Arena;
     uint64_t total = 0, bad = 0;

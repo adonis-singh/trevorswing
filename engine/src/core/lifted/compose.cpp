@@ -31,6 +31,8 @@ using tse::simd::Flags;
 #include "22d34a0.inc"
 #include "22d5000.inc"
 #include "22d4580.inc"
+#include "22d6c00.inc"
+#include "22d5b90.inc"
 
 }  // namespace lifted
 
@@ -42,5 +44,7 @@ void blend(const uint8_t* cmd) { lifted::f22d4780::liftedFrameBlend(cmd); }
 void add(const uint8_t* cmd) { lifted::f22d34a0::liftedFrameAdd(cmd); }
 void addFill(const uint8_t* cmd) { lifted::f22d5000::liftedFrameAddFill(cmd); }
 void sample(const uint8_t* cmd) { lifted::f22d4580::liftedFrameSample(cmd); }
+void toSkeleton(const uint8_t* cmd) { lifted::f22d6c00::liftedFrameToSkeleton(cmd); }
+void fromMatrices(const uint8_t* cmd) { lifted::f22d5b90::liftedFrameFromMatrices(cmd); }
 
 }  // namespace tse::compose

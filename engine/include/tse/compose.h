@@ -40,4 +40,17 @@ void addFill(const uint8_t* cmd);
 // translation and rotation (0xffff: none), invalid when the delta fails.
 void sample(const uint8_t* cmd);
 
+// The skeleton commands. Matrices are 0x40 bytes (three rotation rows, translation at +0x30); a skeleton holds its
+// local matrices followed by its object matrices.
+// 0x22d6c00: +0 frame, +8 map (u16 translation, rotation and scale counts at +0, +2, +4; from +0x10 {u16 frame offset,
+// u16 bone} pairs in groups of four), +0x10 hierarchy ({u16 bone, u16 parent} pairs, four per 16 bytes, u32 +0x30
+// entries), +0x18 default locals, +0x20 matrices, u32 +0x28 bones. Unless u8 +0x40, the locals start from the
+// defaults; the frame's valid lanes are written into them; unless u8 +0x38, object = local * parent object in
+// hierarchy order.
+void toSkeleton(const uint8_t* cmd);
+// 0x22d5b90: +0 frame, +8 map (as toSkeleton's), +0x10 u16 parent per bone, +0x18 matrices, u32 +0x20 bones. Unless
+// u8 +0x28, every local below the root is recomputed from its object and its parent's object; unless u8 +0x30 the
+// frame is invalidated over +0x70 bytes; then the map's DOFs are read out of the locals.
+void fromMatrices(const uint8_t* cmd);
+
 }  // namespace tse::compose
