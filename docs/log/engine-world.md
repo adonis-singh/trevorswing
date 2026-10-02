@@ -454,3 +454,17 @@ Fixes made while comparing:
   tl_signals 2,008 / 0 on four pads.
 - GetFlag/GetFloat are recorded only for the loco helper (mvparams.spec callers 0x1906000-0x1910000), so the motion
   ped methods' GetFlag answers are missing; next recording adds them.
+
+## 2026-10-02 21:30: motion-task translations verified on the five ew pads
+
+- Traces re-run with `--answers` (the host-side helper code no longer single-stepped: NoStep guard in the MSABI
+  shims), tm_post re-traced on snapshot round 8 (29,095 pages; round 6 lacked the CControl page, 0x1355400
+  faulted). Lift: 12,845 executed RVAs, three new far sites (0x1927, 0x13cc7b, 0x13cce3).
+- `--answers --translation` (translation against the recording, every MoVE helper call checked): tl_post 3,090
+  returned calls, tl_signals 3,100, tm_pre 4,014, tm_post 4,014, tm_f0 3,882, tm_signals 3,124; 0 words differ.
+  tm_f0 stops in 85 calls on SetFlag 0x8988a76a's value, as the original does (+0x128 differs from the recording
+  by 1 ulp: a per-frame global not dumped). tl_post faults at 0x240623 in 8 calls in the original too.
+- `--lifted --answers` (translation against the original on the same state): 21,318 calls, 21,218 equal, 0 differ,
+  100 where the original faulted.
+- Use after GOAL 20:25: the player's ground movement is MSM2's, so these serve GTA's ambient peds and the host's
+  Trevor. FSMs (0x1908ef0, 0x1911e30) and tl_pre (0x1908690) are not lifted.

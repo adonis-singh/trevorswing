@@ -972,14 +972,27 @@ void mvSetClip(uint64_t h, uint32_t id, uint64_t clip) {
 }
 void mvSetClipSet(uint64_t h, uint32_t var, uint32_t set) { exe<void>(0x1630a50, h, &set, &var); }
 
+// A single-stepped call (--trace) does not step through the host's answers: EFLAGS.TF off while one runs.
+struct NoStep {
+    bool on;
+    NoStep() {
+        uint64_t f;
+        asm volatile("pushfq\npop %0" : "=r"(f));
+        on = f & 0x100;
+        if (on) asm volatile("pushfq\nandq $-0x101, (%%rsp)\npopfq" ::: "cc");
+    }
+    ~NoStep() {
+        if (on) asm volatile("pushfq\norq $0x100, (%%rsp)\npopfq" ::: "cc");
+    }
+};
 // the exe's helper functions as answered by the hosts above (--answers)
-MSABI void exeSetFloat(uint64_t h, const uint32_t* id, float v) { mvSetFloat(h, *id, v); }
-MSABI void exeSetFlag(uint64_t h, uint64_t v, const uint32_t* id) { mvSetFlag(h, *id, v & 0xff); }
-MSABI void exeSetBool(uint64_t h, const uint32_t* id, uint64_t v) { mvSetBool(h, *id, v & 0xff); }
-MSABI void exeTrigger(uint64_t h, const uint32_t* id) { mvTrigger(h, *id); }
-MSABI uint64_t exeGetFlag(uint64_t h, const uint32_t* id) { return mvGetFlag(h, *id); }
-MSABI float exeGetFloat(uint64_t h, const uint32_t* id) { return mvGetFloat(h, *id); }
-MSABI void exeSetClip(uint64_t h, uint64_t clip, const uint32_t* id) { mvSetClip(h, *id, clip); }
+MSABI void exeSetFloat(uint64_t h, const uint32_t* id, float v) { NoStep n; mvSetFloat(h, *id, v); }
+MSABI void exeSetFlag(uint64_t h, uint64_t v, const uint32_t* id) { NoStep n; mvSetFlag(h, *id, v & 0xff); }
+MSABI void exeSetBool(uint64_t h, const uint32_t* id, uint64_t v) { NoStep n; mvSetBool(h, *id, v & 0xff); }
+MSABI void exeTrigger(uint64_t h, const uint32_t* id) { NoStep n; mvTrigger(h, *id); }
+MSABI uint64_t exeGetFlag(uint64_t h, const uint32_t* id) { NoStep n; return mvGetFlag(h, *id); }
+MSABI float exeGetFloat(uint64_t h, const uint32_t* id) { NoStep n; return mvGetFloat(h, *id); }
+MSABI void exeSetClip(uint64_t h, uint64_t clip, const uint32_t* id) { NoStep n; mvSetClip(h, *id, clip); }
 void patchAnswers() {
     run::patch_jump(0x162d380, (const void*)&exeSetFloat);
     run::patch_jump(0x162d430, (const void*)&exeSetFlag);
