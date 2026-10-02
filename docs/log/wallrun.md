@@ -478,3 +478,20 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   "Swing Jump Exit", "Dive" and "Wingsuit Glide" elsewhere. Renamed HasMeter / MeterAmount / Meter; the host
   answers no meter. Oracle 6,800,000 checks, replay on swing_walls, web_wings, web_zip (1002-1507) 3,043 checks,
   0 mismatches. The wall-run sub-states have no camera stand-ins left.
+
+## 10-02 17:50 Wall run mover gravity (02fb0731)
+- peter_wallrun_up (tse_game head): the host's velocity matched Peter's within a few % every frame, but its
+  displacement fell to 67 % by 137 and 30 % after 145. HostMover's vf22 gravity ran through the wall run: the
+  queued position sat 0.013 -> 0.66 m/frame below the actor. MSM2's HeroStateWallRunBase processor OnEnter
+  0x1413870 ends in 0x119e1c0 (mover +0x77c |= 0xa0; 0x20 stops vf22) after the wall attach 0x119f190; OnExit
+  0x14138d0 runs 0x119e140(1) and 0x119e210 (&= ~0xa0). WallRunMove's processor OnEnter 0x141fbd0 starts with it.
+  The host ran neither, and every sub-state's MoverFlagsSet was a no-op.
+- Fix: WallRunFrame.mover (Ported's moverFull()), wallRunMoverFlags on every WallRunMove enter and exit and in the
+  jump, ToLedge, Idle, AnimTo, AnimEntry, Leap, CornerHook, CornerSling and RangedEntry processors. Up: host climb
+  28.05 m at 141 vs Peter 29.36; side (peter_wallrun_side): both runs hold height (were -1.16 / -0.82 m), state
+  sequence unchanged. perch-issue did the crawl's ToWallRun (e9ae9a70).
+- Distance to the wall is MSM2's: Peter's actor sits 0.500 m off the probe's wall point (wallrun_replay on
+  swing_launch), the host 0.500 m off the GTA brick face (tse_ray). The wall run's actor up stays (0, 1, 0).
+- The up crest: MSM2 leaves through TryTopMount (wrx_tm_top) at 141 into JumpOverLedge. On GTA the roof edge
+  (LedgePath 1828, z 66.55, in hunter list 1) is 3-5 m above the hero then (contour 0 allows 2.25), and ToLedge
+  starts at 144 and takes its AnimEntry exit onto the brick structure 3 m behind the roof (up to 71.6).
