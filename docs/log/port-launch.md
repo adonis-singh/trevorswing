@@ -520,3 +520,14 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   132, no collision): GTA still leads along the arc, 0.028 m at 130, 0.12 at 140, 0.63 at 160, 1.55 at 180 (about
   3 m/s^2 more), then both arrive on the same perch at 220. The same with 684cb808's tse_game (the session's main).
   Same tuning (high_swings.tst) and volumes. Repro: data/scratch/launch-port/gta_vs_tse (tse_game frames, pad).
+10-02 20:05 wallrun_side spot search (lead 18:58; sbs/peter_wallrun_side.json on testset.1002-1507/peter_zip_wings,
+  Peter wall rows 218-224 and 261-278, jump 279). --top 200 --refine 16: 0 of 392 passed with the first wall_gap
+  (max over rows > 0.7 m). Calibration on wallrun_up's facade (274.5,-49.5 h285, which swing-port found fine): the
+  actor holds 0.50 m from the face on the run, 0.7-1.2 on the arrival rows, 1.62 over a ledge, and no wall within 3 m
+  above the roof at the crest, so the max always fails; median 0.79. Reject is now median > 1.0 m (27f0fe83).
+  --top 200 (data/scratch/launch-port/spot/wrs_all.jsonl, every spot kept by all_spots.py): 15 match all 61 of
+  Peter's wall rows within 3 rows; their medians 0.4-0.69. Passing all checks (height err, path err, host states):
+  312.5,-127.5,88.16 h343.1 10.0 / 10.6 (wall_run 219, wall_run_jump 277, wall_run 286); -269.5,-741.5,123.0 h281.2
+  10.8 / 11.4; -767.5,-289.5,53.0 h78.8 15.6 / 16.1; 466.5,-63.5,87.86 h50.6 19.3 / 20.0; 274.5,-49.5,83.27 h258.8
+  20.5 / 22.2. Class only: -59.5,-619.5,82.24 h50.6 3.0 / 3.9 (wall_run 221-279, jump 279); -493.5,-341.5,93.67
+  h174.4 4.2 / 5.6. The spot in the config (-975.5,-1283.5 h275): wall_gap 2.1, wall.
