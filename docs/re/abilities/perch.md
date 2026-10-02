@@ -258,7 +258,12 @@ ChargeJump switch state when a request was made even if CheckTransitions returns
 returns false). BeamIdle's and BeamMove's processor updates start with 0x1218f10: the host sets the tracker's
 standing ledge 0xf32d30 to the ref (the refresh 0xfaa060 and hand probe 0x1218a00 not run). TimeInPhase is LayerTime(0); SetPhase and the phase clock emulate 0x3676910 / 0x3676890 on the frame clock;
 Random draws from Ported's Xorshift128 state. STAND-INs: CameraBusy and 0xa8e4d0 false, 0x119e380 (fidget) not run;
-OnExit's base 0x1202e50, mover, HeroMacroState, crawl flag and 0x115b440 not run (only its graph tag is hosted);
+OnExit's base 0x1202e50, HeroMacroState, crawl flag and 0x115b440 not run. The processors' mover +0x154 bit 2
+(fixed ground: BeamIdle OnEnter sets it, its OnExit and BeamMove's clear it) is written to the host's mover image;
+HostMover seats the perched hero without collision (`HostMover::posed`, as the wall crawl; MSM2's BeamIdle mover
+collides, LedgePath init 0x12181f0 sets +0x154 bit 0 only when the processor's vf22 is true and BeamIdle's 0x11e3fb0
+is false); before, the capsule's push off the LS perch geometry reached the output for a frame (0.4 / 0.6 m pops on
+frames 1 and 3 of a perched start);
 the combat stance throws (the host has no combat). A perched start (`Seed::perch`, tse_game `--enter-perch ROW`) enters BeamIdle
 (TransitionBeamIdle, anim 0, flags 0) on the LS point perch (perch type 4) nearest the start, at most 5 m away: the
 recorded Peter openings (corners_turns, high_swings, peter_fall_rt140, peter_swing_jump_chain, swing_launch) take off

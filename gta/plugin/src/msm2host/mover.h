@@ -100,9 +100,10 @@ public:
     Mat4 actor{};
 
     HostBody body;
-    // HeroMoverManager's crawl mode (0x10bb120): the body processor is MoveProcessorBodyWallCrawl, whose frame
-    // HostWallCrawl's crawlMove stands in for (STAND-IN), so the body is seated at the actor instead of collided.
-    bool crawling = false;
+    // The state poses the hero, so the body is seated at the actor instead of collided: the wall crawl (HeroMoverManager's
+    // crawl mode 0x10bb120 runs MoveProcessorBodyWallCrawl, whose frame HostWallCrawl's crawlMove stands in for) and
+    // the perch states (HostBeam moves the hero itself; MSM2's BeamIdle mover collides). STAND-IN for both.
+    bool posed = false;
     // One frame for the hero moving from the mover position toward the actor position over dt, in MoveSubmit
     // 0x3515f60's order (after the states, before the mover job; dev/vf25-order-1): the move is queued, MoveSubmit
     // vf25 0x350fb60 (the rider step on last frame's ground, up = refUp, move = queued - position, the standing move
@@ -115,7 +116,7 @@ public:
     // The mover ends at the placed actor position. The states' motion holds all of the move, so the queued
     // position +0x11c (MSM2 adds the states' moves, vf22's gravity and vf27's rider motion to it) is the actor
     // position less the ground offset and lift before vf25.
-    void step(float dt);  // queue(), collide() (seat() at the actor while crawling), job()
+    void step(float dt);  // queue(), collide() (seat() at the actor while posed), job()
     void queue(float dt);
     void collide();
     void job();

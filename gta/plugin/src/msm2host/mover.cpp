@@ -131,10 +131,9 @@ uint64_t HostMover::Result(uint32_t& handle) {
 }
 
 // Paths the hero's mover flags (+0x154 0x2060010 / 0x3060010 in every recorded frame) never take: 0x352b550 needs
-// ActorFlag false, materials a material component, the actor body flag 4, path and platform lookups flag 0x10000000.
+// ActorFlag false, materials a material component, path and platform lookups flag 0x10000000.
 void HostMover::IssueSet(const Vec3&, const Vec3&, const Vec3&, bool) { std::abort(); }
 void HostMover::SetMaterialEntry(int) { std::abort(); }
-bool HostMover::ActorBody(Vec3*, float*) { std::abort(); }
 bool HostMover::PathEntity(int16_t, uint8_t*, uint32_t*) { std::abort(); }
 void HostMover::PathRelease() { std::abort(); }
 bool HostMover::Platform(uint32_t) { std::abort(); }
@@ -145,6 +144,13 @@ bool HostMover::RiderTurn(bool any, msm2::Quat* q) {
     const msm2::surface::MovingSurface* s = surfaces->Resolve(r.surface);
     if (!s || !(s->updateRiderGravity || any)) return false;
     *q = msm2::surface::QuatMul(r.orient, r.rotDelta);
+    return true;
+}
+
+// The perch states' fixed ground (+0x154 flag 4) takes the actor's up; the hero actor is not scaled.
+bool HostMover::ActorBody(Vec3* row1, float* scale) {
+    *row1 = {actor.r[1].x, actor.r[1].y, actor.r[1].z};
+    *scale = 1.0f;
     return true;
 }
 
@@ -173,7 +179,7 @@ void HostMover::seat(const Vec3& pos) {
 
 void HostMover::step(float dt) {
     queue(dt);
-    if (crawling)
+    if (posed)
         seat(ActorPosition());
     else
         collide();

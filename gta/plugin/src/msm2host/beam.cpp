@@ -121,6 +121,13 @@ struct HostBeam::Impl {
         pose.r[3] = {p.x, p.y, p.z, 1.0f};
         vel = f->dt > 0.0f ? disp * (1.0f / f->dt) : Vec3{0.0f, 0.0f, 0.0f};
     }
+    // mover +0x154 &= ~clear, |= set.
+    void moverFlags(uint32_t clear, uint32_t set) {
+        uint32_t v;
+        std::memcpy(&v, f->moverImage + 0x154, 4);
+        v = (v & ~clear) | set;
+        std::memcpy(f->moverImage + 0x154, &v, 4);
+    }
     // 0x134d2e0 / 0x134d5d0 on the PerchEnter processor.
     bool perchAtTarget() {
         Vec3 point{}, normal{};
@@ -339,7 +346,7 @@ struct HostBeam::Impl {
         }
         void GraphPair(uint32_t a, uint32_t b) override { m.graph.SetTag(a, b); }
         void BaseExit() override {}              // STAND-IN: 0x1202e50 (mover flags, HeroMacroState 0x100000)
-        void MoverClear(uint32_t) override {}    // STAND-IN: no mover flags on the host
+        void MoverClear(uint32_t bits) override { m.moverFlags(bits, 0); }
         void MacroClear(uint32_t) override {}    // STAND-IN: HeroMacroState not hosted
         void SetCrawlFlag() override {}          // STAND-IN: [cache+0x2a8] not hosted
         void Q115b440() override {}              // STAND-IN: combat [cache+0xd0] not hosted
@@ -356,7 +363,7 @@ struct HostBeam::Impl {
         void SetGraphFloat(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
         float EventTime(uint64_t inst, uint32_t tag) override { return eventTime(m.graph, m.instance(inst), tag); }
         void HandIk() override {}  // STAND-IN: hand IK
-        void MoverFlags(uint32_t) override {}
+        void MoverFlags(uint32_t bits) override { m.moverFlags(0, bits); }
         void Fbb0a0(uint32_t) override {}
         void Q115ca20(uint8_t) override {}
         void Q115cbb0(uint32_t) override {}
@@ -529,7 +536,7 @@ struct HostBeam::Impl {
         Impl& m;
         explicit ProcQ(Impl& i) : m(i) {}
         void BaseInit() override {}
-        void MoverBit2(bool) override {}
+        void MoverBit2(bool on) override { m.moverFlags(on ? 0 : 4, on ? 4 : 0); }
         void Q115ca20(uint8_t) override {}
         void CameraHint(uint32_t) override {}
         void BaseEnter() override {}  // the ref is set by the Local's base OnEnter

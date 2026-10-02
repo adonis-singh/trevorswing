@@ -83,6 +83,7 @@ struct BeamFrame {
     const msm2::ledge::Hunter* hunter;   // the hero's LedgePathHunter (list 6: the finder's hop candidates)
     float moverRadius;                   // MoverStandard +0x78, the hero capsule's radius
     msm2::tracker::Tracker* tracker;     // [cache+0x250] HeroTraversalTracker: the charge, the standing ledge
+    uint8_t* moverImage;                 // MoverStandard image; the processors write +0x154 (bit 2: fixed ground)
 };
 
 // The host side: the transitions out of the perch states (true when the host took the transition and has left the

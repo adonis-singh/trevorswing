@@ -403,7 +403,6 @@ public:
             const msm2::ledge::Entry e = beam_.nearestPointPerch(pos_);
             pos_ = prevPos_ = e.point;
             vel_ = {0.0f, 0.0f, 0.0f};
-            forward_ = normalized(Vec3{e.tangent.x, 0.0f, e.tangent.z});
             setActor(pos_, forward_);
             if (!beam_.idleEntry(beamFrameIn(), e.handle, e.t, 0, 0, 0.0f, beamHost_))
                 throw std::runtime_error("perched start: TransitionBeamIdle declined");
@@ -829,7 +828,7 @@ private:
         setActorPos(surfaces_.carry(unlinked));
         carry_ = actorPos() - unlinked;
         hostMover_.actor = xf_;
-        hostMover_.crawling = move_ == Move::WallCrawl;
+        hostMover_.posed = move_ == Move::WallCrawl || move_ == Move::Perch;
         hostMover_.step(moverDt_);
         // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move
         // every frame (+0x2b8).
@@ -2461,6 +2460,7 @@ private:
         f.hunter = &perch_.hunter();
         f.moverRadius = heroMover_.capsule.radius;
         f.tracker = &tracker();
+        f.moverImage = mover_;
         return f;
     }
 

@@ -189,6 +189,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
   uint32_t rng[4] = {123456789, 362436069, 521288629, 88675123};
   msm2host::HostBeam beam(tuning, world, anim, rng);
   msm2::tracker::Tracker trk{};
+  alignas(16) uint8_t mover[0x780] = {};
   auto hunter = std::make_unique<lg::Hunter>();
   const st::BeamWalkConfig tuningWalk = msm2host::loadBeamTuning(tuning)->walk;
   Stats s;
@@ -278,12 +279,14 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         bf.hunter = hunter.get();
         bf.moverRadius = 0.4f;
         bf.tracker = &trk;
+        bf.moverImage = mover;
         trk.charge = kind != Kind::Crouch     ? 0.0f
                      : f >= 100              ? std::fmin(float(f - 99) / 30.0f, 1.0f)
                      : f >= 40 && f < 75     ? std::fmin(float(f - 39) / 30.0f, 1.0f)
                                              : 0.0f;
         h.takeJump = kind == Kind::Crouch ? f >= 230 : shallow || (idleSince >= 0.0 && now - idleSince >= 2.0);
         if (f == 0) {
+          std::memset(mover, 0, sizeof mover);
           bool entered;
           if (!onPoint && kind != Kind::Move) {
             msm2::launch::PerchRecord rec{};
@@ -300,6 +303,9 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         } else if (!beam.frame(bf, h)) {
           left = true;
           leftAt = f;
+          uint32_t mover154;
+          std::memcpy(&mover154, mover + 0x154, 4);
+          if (mover154 & 4) fail(i, what, "mover +0x154 bit 2 (fixed ground) still set after leaving");
           break;
         }
         H = beam.pose();
@@ -312,6 +318,11 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         if ((state == msm2host::HostBeam::State::BeamIdle || state == msm2host::HostBeam::State::ChargeJump ||
              state == msm2host::HostBeam::State::BeamMove) && (trk.standTime != now || !trk.standLedge.handle))
           fail(i, what, "tracker standing ledge not set this frame");
+        uint32_t mover154;
+        std::memcpy(&mover154, mover + 0x154, 4);
+        if ((state == msm2host::HostBeam::State::BeamIdle || state == msm2host::HostBeam::State::ChargeJump ||
+             state == msm2host::HostBeam::State::BeamMove) && !(mover154 & 4))
+          fail(i, what, "mover +0x154 bit 2 (fixed ground) clear in a perch state");
         if (state == msm2host::HostBeam::State::BeamMove && last != state) moveEntries++;
         if (state == msm2host::HostBeam::State::ChargeJump) {
           if (last != state) chargeEntries++;
