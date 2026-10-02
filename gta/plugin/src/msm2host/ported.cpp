@@ -1369,6 +1369,7 @@ private:
         f.tm = reinterpret_cast<msm2::launch::TmFields*>(reinterpret_cast<uint8_t*>(&tm()) + 0x6e0);
         f.trackerSpeed = trkF(0x328);
         f.trackerMomentum = msm2::fmax_sse(trkF(0x338), trkF(0x334));
+        std::memcpy(&f.trackerWallNormal, tun_->trk + 0x104, 12);
         f.input = prompt_;
         return f;
     }
@@ -1610,6 +1611,9 @@ private:
                 crawl_->enterFromWallRun(crawlFrameIn(), crawlHost_);
                 crawlPose();
                 return;
+            case WallNext::PointLaunch:
+                launchEnter();
+                return;
             case WallNext::None: break;
         }
         throw std::runtime_error("wall run left for a state the host does not run");
@@ -1674,6 +1678,11 @@ private:
         bool fall(const Vec3& v) override {
             o->wallFallVel_ = v;
             o->wallNext_ = WallNext::Fall;
+            return true;
+        }
+        bool pointLaunch(uint32_t flags) override {
+            if (!o->launchStart(flags, 0)) return false;
+            o->wallNext_ = WallNext::PointLaunch;
             return true;
         }
         void timedLock(float t) override { msm2::abilitylock::Add(o->lock_, 0x16, 2, t, o->now_); }
@@ -2924,7 +2933,7 @@ private:
     std::unique_ptr<HostWallRun> wallRun_;  // built at the first mode entry, which passes the world
     WallRunHostImpl wallRunHost_;
     bool wallRunReq_ = false;                // the swing's CheckTransitions requested the wall run
-    enum class WallNext { None, Jump, Fall, OverLedge, Crawl };  // the exit the wall run's CheckTransitions took
+    enum class WallNext { None, Jump, Fall, OverLedge, Crawl, PointLaunch };  // the exit the wall run's CheckTransitions took
     WallNext wallNext_ = WallNext::None;
     st::FallData wallJump_{};  // the wall jump's HeroStateJump request
     std::unique_ptr<OverLedgeTuning> overLedgeTun_;

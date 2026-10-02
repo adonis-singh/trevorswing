@@ -60,6 +60,7 @@ struct LaunchFrame {
     msm2::launch::TmFields* tm;  // HTM +0x6e0..+0xa30: hero matrix, velocity, flags, the transition's frame
     float trackerSpeed;          // HeroTraversalTracker +0x328
     float trackerMomentum;       // 0xf2f7b0: max(tracker +0x338, +0x334)
+    Vec3 trackerWallNormal;      // HeroTraversalTracker +0x104, the wall normal of the last wall state
     // Input object +0xba80, 0x320 bytes: the button prompt slots the transition reads (slots 4 and 0xe hold the
     // id of the target they prompt for).
     const uint8_t* input;

@@ -155,6 +155,9 @@ public:
     // HeroStateFall requested by the CheckTransitions of the wall run jump and ToLedge (vel zero) or Idle (twice the
     // wall normal): HTM +0xb0 TransitionFall 0x1103dc0(tm, &vel, 1, 0); true when the host took it.
     virtual bool fall(const Vec3& vel) = 0;
+    // HTM +0x400 TransitionPointLaunch 0x111cb10(tm, 0x4000, 0) from WallRunMove's and Idle's CheckTransitions;
+    // true when the host took it.
+    virtual bool pointLaunch(uint32_t flags) = 0;
     // HTM +0x600 TransitionJumpOverLedge 0x1129910(tm, speed, handle, t, flag, anim) from ToLedge's
     // CheckTransitions (HostOverLedge::jumpOverLedge, then AirDriver::enterOverLedge); true when the host took it.
     virtual bool jumpOverLedge(float speed, uint32_t handle, float t, bool flag, uint32_t anim) = 0;

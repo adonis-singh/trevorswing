@@ -296,7 +296,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         return wr::TransitionWallRunJump(j, normal, velDir, speed, *this);
     }
     bool TryWallRunLeap() override { return leap.request(*this); }
-    bool TryPointLaunch() override { return false; }
+    bool TryPointLaunch() override { return h->pointLaunch(0x4000); }
     bool TryVent(const Vec3&) override { return false; }
     bool TryJump(const Vec3& velDir, const Vec3& normal, bool a, bool b) override {
         const msm2::state::TransitionManager& m = tm();
@@ -830,7 +830,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         }
         bool TransitionWallCrawl(const Vec3&, const Vec3&, uint32_t, const Vec3&) override { return false; }
         bool Fall(const Vec3& vel) override { return m.h->fall(vel); }
-        bool TryPointLaunch() override { return false; }
+        bool TryPointLaunch() override { return m.h->pointLaunch(0x4000); }
         bool TryYankCollectible() override { return false; }
         void BaseExit() override {}
         void AbilityUnlock() override { m.h->lock(false); }

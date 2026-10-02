@@ -148,6 +148,7 @@ struct Host final : WallRunHost {
     fallVel = v;
     return true;
   }
+  bool pointLaunch(uint32_t) override { return false; }  // the box world has no launch targets
   void timedLock(float t) override { timedLocks++, lockTime = t; }
   bool jumpOverLedge(float, uint32_t, float, bool, uint32_t) override {
     overLedges++;

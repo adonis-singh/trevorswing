@@ -545,7 +545,10 @@ struct HostLaunch::Impl {
         }
         void IntroAttach() override {}  // STAND-IN: mover +0x154 bit 0
         Vec3 MoverVelocity() override { return m.f->moverVel; }
-        bool TrackerVelocity(Vec3*) override { unreachable("tracker velocity source (+0x502)"); }
+        bool TrackerVelocity(Vec3* v) override {
+            *v = m.f->trackerWallNormal;
+            return true;
+        }
         float MoverHeight() override { return m.f->moverHeight; }
         float MoverF6dc() override { return m.f->moverF6dc; }
         void PlantedMessages() override {}  // STAND-IN: no listener
