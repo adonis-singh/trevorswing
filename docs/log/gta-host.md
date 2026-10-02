@@ -178,3 +178,12 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   11.6, 16.2, 19.3 m/s at 1-4 s (c71 = 1). RT+right turns (c59 = 1) into an obstacle. Y held 1.5 s / tapped: c75 = 1,
   still in the vehicle. probe2-20261002-092639: SET_CONTROL_VALUE_NEXT_FRAME 75 or 23, group 0 or 2, 3 or 20 frames,
   after SET_PED_INTO_VEHICLE: no exit in 4 s. Asked gta-re which check starts the player's exit.
+
+## 10-02 09:52 exit pass 1 (exit1-20261002-093433)
+- Pad data/scratch/gta-host/exit/exit1.pad from the demo street start (170,-835,30.5 h146): 60 still, 90 walk,
+  jump, 3 RT swings, release, fall, land at pad frame ~711 (29.7,-766.0,44.1), then 400 frames of half stick.
+- Landing: GTA ragdoll flat (in_air 1 until pad frame ~811, ragdoll column 0), get-up, ~1 m of walk at 0.9 m/s,
+  then stopped at 30.23,-766.12 h59.7 to the end with ly 0.5 injected. The first walk at full stick worked.
+- feelcheck on all frames: anim_playing 541/557, root step max 24.2 (3532), no fall line issues: pass.
+- Pass 2 (exit2.pad) tests still / half / full stick after the get-up, then Y into a tailgater at
+  21.7,-761.2 h150 (driver door toward the walk line), RT, RT + steer, LT.
