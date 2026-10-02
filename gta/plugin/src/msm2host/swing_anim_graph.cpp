@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <random>
@@ -119,13 +120,26 @@ void GraphSwingAnim::reset() {
     events_.clear();
     entityPose_ = {{kChest, std::nullopt}, {kLocator, std::nullopt}};
     select_ = {};
-    select_.rng[0] = 123456789;  // the game's generator state at swing entry is not reproducible; Marsaglia's seed
+    select_.rng[0] = 123456789;  // without initAnimRng() the game's generator is not known; Marsaglia's seed
     select_.rng[1] = 362436069;
     select_.rng[2] = 521288629;
     select_.rng[3] = 88675123;
     // Actor tags: the tracker's SetFallMode sets kFallMode through tag(); AirPose is its mode 0.
     graph_.SetTag(kFallMode, kFallModeAirPose);
     graph_.SetTag(kIndex, kIndexOne);
+}
+
+void GraphSwingAnim::initAnimRng(const std::string& states) {
+    rngStates_.clear();
+    initAnims_ = 0;
+    std::istringstream in(states);
+    for (std::string s; std::getline(in, s, ',');) {
+        if (s.size() != 32) throw std::runtime_error("initAnimRng: want 32 hex digits per state, got '" + s + "'");
+        uint8_t b[16];
+        for (size_t i = 0; i < 16; ++i) b[i] = uint8_t(std::stoul(s.substr(2 * i, 2), nullptr, 16));
+        std::array<uint32_t, 4>& w = rngStates_.emplace_back();
+        std::memcpy(w.data(), b, sizeof b);
+    }
 }
 
 msm2::tracker::EnableType EnableTypeOf(const ag::ClipEvent& e) {
@@ -217,6 +231,13 @@ void GraphSwingAnim::airEnter(const msm2::state::FallData& d, uint32_t trackerSt
 
 void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in,
                               const InitAnimHero& hero) {
+    if (!rngStates_.empty()) {
+        if (initAnims_ >= rngStates_.size())
+            throw std::runtime_error("InitAnim " + std::to_string(initAnims_) + ": MSM2 ran it " +
+                                     std::to_string(rngStates_.size()) + " times");
+        std::copy(rngStates_[initAnims_].begin(), rngStates_[initAnims_].end(), select_.rng);
+    }
+    ++initAnims_;
     InitEnv env(graph_, hero);
     msm2::anim::SwingInitAnimIn ii{&in, hero.trackerState, hero.tracker700, true, true, true, 0, &list_};
     msm2::anim::SwingInitAnim(p, ii, select_, env);

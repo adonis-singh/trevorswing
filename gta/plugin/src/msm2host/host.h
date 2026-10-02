@@ -55,6 +55,7 @@ public:
     // MSM2's ground jump check on foot (Traversal::ground); off while a scripted entry waits for its frame.
     bool groundEntry = true;
     std::string zipHands;  // Seed::zipHands of the next entries
+    void initAnimRng(const std::string& states) { swingAnim_->initAnimRng(states); }  // GraphSwingAnim::initAnimRng
     bool active() const { return active_; }
     const Frame& last() const { return last_; }
     std::string status() const;

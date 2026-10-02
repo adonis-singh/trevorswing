@@ -818,6 +818,7 @@ void handle(long id, const std::vector<std::string>& a) {
                                if (done && g_armedCamera.row >= 0)
                                    throw std::runtime_error(fmt("padscript_camera: row %d past the script", g_armedCamera.row));
                                if (done) g_host.zipHands.clear();
+                               if (done) g_host.initAnimRng("");
                                if (done) reply(id, "ok", fmt("padscript_done frame=%d frames=%d", MISC::GET_FRAME_COUNT(), frames));
                                return done;
                            }});
@@ -854,6 +855,11 @@ void handle(long id, const std::vector<std::string>& a) {
         // which the zip's two-sided hand pick keeps instead of its random draw (HostZip::hands).
         g_host.zipHands = a.at(1);
         reply(id, "ok", "armed hands=" + g_host.zipHands);
+    } else if (c == "initanim_rng") {
+        // initanim_rng STATES: for the next padscript, MSM2's RNG state at each swing InitAnim (32 hex digits per
+        // call, comma-separated: fn_132b040 pre 'rng'), which the host's InitAnim draws from (GraphSwingAnim::initAnimRng).
+        g_host.initAnimRng(a.at(1));
+        reply(id, "ok", "armed initanim_rng");
     } else if (c == "swing_enter_perch") {
         // swing_enter_perch ROW: for the next padscript, enter traversal mode in HeroStateBeamIdle on the LS point
         // perch nearest the ped (Seed::perch, at most 5 m) on the frame that reads row ROW; until then the host takes

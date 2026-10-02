@@ -2,6 +2,7 @@
 // graph runtime, and the layer-0 instances as baked clips (anim/bake_classes.py, dictionary trevorswing@class)
 // for whoever plays them (the GTA ped in anim.cpp, the engine's ped).
 #pragma once
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -47,6 +48,11 @@ public:
     // A new hero graph and swing-anim selection state, as at construction. Every traversal entry starts from one: GTA
     // ran no hero graph since the last exit, and a layer left playing would clock the entry's request in sync with it.
     void reset();
+    // A side-by-side's recorded generator: from now on the n-th InitAnim starts from states[n], MSM2's xorshift128
+    // 0xc149df8 when its n-th 0x132b040 ran (anim.spec fn_132b040 pre 'rng'), so its weighted pick and jerk draw are
+    // MSM2's. `states`: 32 hex digits per call (the 16 dump bytes), comma-separated; empty: the host's own generator.
+    // reset() keeps them.
+    void initAnimRng(const std::string& states);
     msm2::anim::AnimGraph& graph() override { return graph_; }
     msm2::anim::SwingAnimEngine& engine() override { return engine_; }
     void frameStart(float dt) override;
@@ -133,6 +139,8 @@ private:
     std::vector<msm2::anim::SwingAnimEntry> list_;
     // MSM2 globals 0xb24b668 (selection) and 0xc149df8 (the game-wide xorshift128, here only InitAnim's).
     msm2::anim::SwingAnimSelectState select_{};
+    std::vector<std::array<uint32_t, 4>> rngStates_;  // initAnimRng()
+    size_t initAnims_ = 0;                            // InitAnim calls since initAnimRng()
     Engine engine_{*this};
 };
 

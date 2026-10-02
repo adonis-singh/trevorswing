@@ -1,8 +1,8 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --tuning <.tst>
 //            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
-//            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--zip-hands HANDS] [--camera RX RZ] [--camera-idle S]
-//            [--answers <file>]
+//            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ]
+//            [--camera-idle S] [--answers <file>]
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame.
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry [dt]) at 60 Hz; the traversal
@@ -11,6 +11,7 @@
 // the ped's own before it.
 // --enter-perch starts HeroStateBeamIdle on row ROW on the LS point perch closest to the ped (the perched openings).
 // --zip-hands is the plugin's zip_hands: MSM2's hand per zip, which the zip's two-sided hand pick keeps.
+// --initanim-rng is the plugin's initanim_rng: MSM2's RNG state at each swing InitAnim (GraphSwingAnim::initAnimRng).
 // --camera-idle: seconds since the player last turned the camera before row 0 (Seed::cameraIdle; default 0).
 // --camera points the follow camera stand-in along GTA's camera rotation (order 2) until the traversal's camera takes over. The player ped starts
 // at the GTA position (ped origin). As the GTA plugin's host does (gta/plugin/src/msm2host/host.cpp), on the ground
@@ -114,8 +115,8 @@ int main(int argc, char** argv) {
     if (argc < 16)
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --tuning <.tst> "
               "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
-              "[--zip-hands HANDS] [--camera RX RZ] [--camera-idle S] [--answers <file>]");
-    std::string outDir = argv[5], gtaDir, tuning, animGraph, audioDir, zipHands;
+              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--answers <file>]");
+    std::string outDir = argv[5], gtaDir, tuning, animGraph, audioDir, zipHands, initAnimRng;
     int every = 0, jumpRow = -1, perchRow = -1;
     float cameraIdleStart = 0;
     uint8_t jumpReq[0xb0];
@@ -133,6 +134,7 @@ int main(int argc, char** argv) {
         else if (k == "--answers") mh::answers::open(v);
         else if (k == "--enter-perch") perchRow = std::stoi(v);
         else if (k == "--zip-hands") zipHands = v;
+        else if (k == "--initanim-rng") initAnimRng = v;
         else if (k == "--camera-idle") cameraIdleStart = std::stof(v);
         else if (k == "--cond") cond.hour = std::stoi(v.substr(0, 2)), cond.minute = std::stoi(v.substr(2, 2)), cond.weather = v.substr(5);
         else if (k == "--enter-jump") {
@@ -210,6 +212,7 @@ int main(int argc, char** argv) {
         std::fprintf(audioCsv, "frame,time_ms,event,id,by_ref,x,y,z\n");
     }
     mh::GraphSwingAnim swingAnim(animGraph);
+    swingAnim.initAnimRng(initAnimRng);
     auto trav = mh::makePorted(tuning.c_str(), swingAnim);
     bool active = false, groundPrev = false;
     float rtPrev = 1, airTime = 0, cameraIdle = cameraIdleStart;
