@@ -5,6 +5,9 @@ from points, the spotted report, the difficulty and the crime pipeline (raise, s
 ported (engine/src/ambient/wanted.cpp) and verified in-process; the other per-frame callees are host hooks, not
 yet ported. The port is story mode only: it requires 0x29cb211 (network game) = 0, 0x4713334 (crime mode) = 0
 and no ped network object (ped +0xd0); the multiplayer radius table and 0x15a420 are left out.
+The translation that replaces the port: engine/src/ambient/cwanted.h, Update and the five entries above lifted with
+every callee (engine/tools/ambient/lift_wanted.sh) along held calls (tse_wanted_step_replay on
+data/recordings/gta/wanted_step*, engine/tools/gta_wanted_session.py); a path no held call has run traps.
 
 ## Where it lives
 
