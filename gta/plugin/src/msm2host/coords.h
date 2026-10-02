@@ -45,6 +45,32 @@ inline GVec camRotation(GVec f, GVec up) {
     return {pitch, roll, yaw};
 }
 
+struct GQuat {
+    float x, y, z, w;
+};
+
+// GTA entity rotation from an orthonormal facing and up vector in GTA space: the entity matrix's columns are
+// right = f x up, f, up (heading h gives the rotation about z by h).
+inline GQuat entityQuaternion(GVec f, GVec u) {
+    const GVec r{f.y * u.z - f.z * u.y, f.z * u.x - f.x * u.z, f.x * u.y - f.y * u.x};
+    const float m00 = r.x, m01 = f.x, m02 = u.x, m10 = r.y, m11 = f.y, m12 = u.y, m20 = r.z, m21 = f.z, m22 = u.z;
+    const float tr = m00 + m11 + m22;
+    if (tr > 0.0f) {
+        const float s = 2.0f * std::sqrt(tr + 1.0f);
+        return {(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25f * s};
+    }
+    if (m00 > m11 && m00 > m22) {
+        const float s = 2.0f * std::sqrt(1.0f + m00 - m11 - m22);
+        return {0.25f * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s};
+    }
+    if (m11 > m22) {
+        const float s = 2.0f * std::sqrt(1.0f + m11 - m00 - m22);
+        return {(m01 + m10) / s, 0.25f * s, (m12 + m21) / s, (m02 - m20) / s};
+    }
+    const float s = 2.0f * std::sqrt(1.0f + m22 - m00 - m11);
+    return {(m02 + m20) / s, (m12 + m21) / s, 0.25f * s, (m10 - m01) / s};
+}
+
 // Host-side helpers (not bit-exact; the port uses msm2::Len etc.).
 inline float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline float length(Vec3 a) { return std::sqrt(dot(a, a)); }

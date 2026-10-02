@@ -288,9 +288,7 @@ int main(int argc, char** argv) {
             const Vec3 up = stepped ? g(o.up) : Vec3{0, 0, 1};
             const Vec3 fw = stepped ? g(o.front) : Vec3{-std::sin(h), std::cos(h), 0};
             const Vec3 rt{fw.y * up.z - fw.z * up.y, fw.z * up.x - fw.x * up.z, fw.x * up.y - fw.y * up.x};
-            const Vec3 o0{ped.pos.x + up.x * mh::kPedOrigin, ped.pos.y + up.y * mh::kPedOrigin,
-                          ped.pos.z + (up.z - 1) * mh::kPedOrigin};
-            Mat34 toWorld{{rt.x, fw.x, up.x, o0.x, rt.y, fw.y, up.y, o0.y, rt.z, fw.z, up.z, o0.z}};
+            Mat34 toWorld{{rt.x, fw.x, up.x, ped.pos.x, rt.y, fw.y, up.y, ped.pos.y, rt.z, fw.z, up.z, ped.pos.z}};
             pose = pedModel->restPose();
             clipSink.player.pose(*pedComposer, pose);
             std::vector<Mat34> bones = pedModel->boneWorld(pose, toWorld);

@@ -333,6 +333,7 @@ public:
         ++frame_;
         prevPos_ = pos_;
         pos_ = s.pos - kUp * kPedOrigin;
+        drawnUp_ = kUp;
         vel_ = s.vel;
         forward_ = s.forward;
         cam_ = s.camera;
@@ -445,6 +446,7 @@ public:
         now_ = s.airTime;
         frame_ = 0;
         pos_ = prevPos_ = s.pos - kUp * kPedOrigin;
+        drawnUp_ = kUp;
         vel_ = s.vel;
         forward_ = s.forward;
         input_ = std::make_unique<HostTmInput>(inputPath_);
@@ -515,7 +517,7 @@ public:
             // velocity 0x352f6f0), so the first steps with this frame's.
             if (++frame_ == 1) moverDt_ = dt;
             prevPos_ = pos_;
-            pos_ = obs.pos - kUp * kPedOrigin;
+            pos_ = obs.pos - drawnUp_ * kPedOrigin;
             inputNow_ += dt;
             input_->frame(rawPad(pad), inputNow_, dt);
         }
@@ -589,12 +591,13 @@ public:
         Output o{};
         o.grounded = grounded_;
         o.cancelled = (pad.buttons & Pad::B) != 0;
-        o.pos = pos_ + kUp * kPedOrigin + disp_;
-        o.vel = (carry_ + disp_) * (1.0f / dt);
         o.forward = forward_;
         const bool posed = move_ == Move::WallCrawl || move_ == Move::Perch || move_ == Move::LaunchPull;
         o.up = posed ? xyz(xf_.r[1]) : kUp;
         o.front = posed ? xyz(xf_.r[2]) : forward_;
+        o.pos = pos_ + o.up * kPedOrigin + disp_;
+        o.vel = (carry_ + disp_) * (1.0f / dt);
+        drawnUp_ = o.up;
         o.line = move_ == Move::Swing;
         if (o.line) o.lineAnchor = attachWorld(p().handLocal);
         // The point launch's web lines run from the intro's shot to the plant (testset point_launch video 668-680).
@@ -3811,6 +3814,7 @@ private:
     uint32_t frame_ = 0;
     float dt_ = 1.0f / 30.0f;
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
+    Vec3 drawnUp_{0, 1, 0};  // Output::up of the last hosted frame: the ped's origin sits kPedOrigin along it
     // The last mover frame's move of the hero by the surface it rides (vf27's ground offset and lift). With the state's
     // move it is the output velocity, which GTA gets at the hand-back; the placement's push out of the world is not
     // motion (a landing's lift onto the ground would be +13 m/s up).

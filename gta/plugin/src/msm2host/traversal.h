@@ -83,12 +83,13 @@ struct WebLine {
 };
 
 struct Output {
-    Vec3 pos, vel;   // pos: the mover's placement plus the state's move (the host sets the ped there); vel: the
-                     // state's move plus the ridden surface's carry per second (GTA gets it at the hand-back)
-    Vec3 forward;    // facing, unit, horizontal: the GTA ped's heading
+    Vec3 pos, vel;   // pos: the mover's placement plus the state's move, as the ped's origin (kPedOrigin along up
+                     // from the feet; the host sets the ped there); vel: the state's move plus the ridden surface's
+                     // carry per second (GTA gets it at the hand-back)
+    Vec3 forward;    // facing, unit, horizontal: the ped's heading in tse_game's ped
     Vec3 up, front;  // the drawn body's up axis and facing, orthonormal: the hero matrix's in the states that pose it
-                     // (crawl, perch, launch pull: the crawl clips lie along front), else world up and forward.
-                     // The body's origin is kPedOrigin along up from the feet (pos is kPedOrigin above them).
+                     // (crawl, perch, launch pull: the crawl clips lie along front), else world up and forward; the
+                     // GTA ped's rotation
     Mat4 camera;     // rows X, Y (up), Z (forward), translation
     float cameraFov;
     bool grounded;   // traversal reached a ground state: hand back to GTA locomotion

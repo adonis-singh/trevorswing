@@ -259,7 +259,8 @@ void Host::tick() {
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
     state_ = {o.pos, o.vel};
     cmdPrev_ = v;
-    ENTITY::SET_ENTITY_HEADING(p, headingOf(toGta(o.forward)));
+    const GQuat q = entityQuaternion(toGta(o.front), toGta(o.up));
+    ENTITY::SET_ENTITY_QUATERNION(p, q.x, q.y, q.z, q.w);
 
     GVec cp = toGta(row(o.camera, 3));
     GVec cr = camRotation(toGta(row(o.camera, 2)), toGta(row(o.camera, 1)));
