@@ -1,9 +1,0 @@
-# Peter (save peter_tower, Midtown rooftop at y=94): the rt140 opening (camera turn), then RT + full stick on the
-# same frame toward the roof edge, where peter_fall_rt140 presses A: sprint off the edge from standing (sprint
-# held 0 s at the edge's first frame), held 3 s, then release.
-# frames buttons lt rt lx ly rx ry
-20 - 0 0 0 0 0 0
-60 - 0 0 0 0 32767 0
-10 - 0 0 0 0 0 0
-120 - 0 255 14000 32767 0 0
-120 - 0 0 0 0 0 0
