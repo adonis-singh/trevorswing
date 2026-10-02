@@ -11,17 +11,16 @@ sf F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
 
 }  // namespace
 
+float GraphStateRate(const GraphStateEntity& e, double frameValue) {
+  const sf t = float(frameValue);
+  if (!(t >= F(0x3c23d70a))) return 1.0f;
+  const sf end = (sf(e.f400) * e.f3f4 + t * e.f404) - e.f400;
+  return float(fmin_sse(fmax_sse(end, sf(0.0f)) / t, sf(1.0f)));
+}
+
 void JumpDismountProcOnEnter(const FallData& request, JumpDismountProcCalls& c) {
   sf r = -1.0f;
-  if (const JumpDismountEntity* e = c.Entity()) {
-    const sf t = float(c.FrameValue());
-    if (t >= F(0x3c23d70a)) {
-      const sf end = (sf(e->f400) * e->f3f4 + t * e->f404) - e->f400;
-      r = fmin_sse(fmax_sse(end, sf(0.0f)) / t, sf(1.0f));
-    } else {
-      r = 1.0f;
-    }
-  }
+  if (const GraphStateEntity* e = c.Entity()) r = GraphStateRate(*e, c.FrameValue());
   float height, travel;
   std::memcpy(&height, &request.f9c, sizeof height);
   std::memcpy(&travel, &request.fa0, sizeof travel);

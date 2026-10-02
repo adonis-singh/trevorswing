@@ -18,18 +18,23 @@ inline void JumpDismountActivate(FallProc& p, FallProcEnv& env) {
   p.flags475 |= 1;
 }
 
-// The entity fields the processor OnEnter reads (EntityRegistry_Lookup result).
-struct JumpDismountEntity {
+// The hero graph's state entity (0x28b6720(0xba9da60, 0x28d2480([cache+0x50]+0x70))), the fields the dismount
+// OnEnters read.
+struct GraphStateEntity {
   uint8_t pad0[0x3f4];
   float f3f4;  // +0x3f4
   uint8_t pad3f8[0x400 - 0x3f8];
   float f400;  // +0x400
   float f404;  // +0x404
 };
-static_assert(offsetof(JumpDismountEntity, f400) == 0x400 && offsetof(JumpDismountEntity, f404) == 0x404);
+static_assert(offsetof(GraphStateEntity, f400) == 0x400 && offsetof(GraphStateEntity, f404) == 0x404);
+
+// The clip rate both dismount OnEnters set: min(max(+0x400 x +0x3f4 + t x +0x404 - +0x400, 0) / t, 1) for the frame
+// value t (.data f64 0xc10e6e8), 1 when t < 0.01.
+float GraphStateRate(const GraphStateEntity& e, double frameValue);
 
 struct JumpDismountProcCalls {
-  virtual const JumpDismountEntity* Entity() = 0;  // 0x28b6720(0xba9da60, 0x28d2480([cache+0x50]+0x70)), null without
+  virtual const GraphStateEntity* Entity() = 0;    // 0x28b6720(0xba9da60, 0x28d2480([cache+0x50]+0x70)), null without
   virtual double FrameValue() = 0;                 // .data f64 0xc10e6e8
   virtual void SetVar(uint32_t hash, float v) = 0;  // 0x28cebc0([cache+0x50], hash, v)
   virtual void JumpOnEnter() = 0;                  // HeroStateJump OnEnter 0x12db620(this, request)

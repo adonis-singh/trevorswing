@@ -99,3 +99,7 @@
   driver OnEnter 0x12e02e0 (macro object not null-checked) / OnExit 0x12e0360 / vf64 0x12e03e0, activation inline.
   state_jump_dismount_oracle 1M cases, 15M checks, 0 mismatches; mutations 25/28 (mut_jdis.txt; survivors: NaN-only
   `!(t < 0.01)` and `!(r < 0)` with r never NaN, and the add order which differs only between two NaN payloads).
+- 05:40 HeroStateParkourPivotToDismountJump ported (port/state/pivot_dismount.cpp): proc OnEnter 0x12f63a0 (mover
+  not null-checked) / OnExit 0x12f6520, driver OnEnter 0x12f6730 ([cache+0x108] not null-checked) /
+  CheckTransitions 0x12f6830 (-> TM vf100 with force). The clip-rate formula shared with JumpDismount is
+  GraphStateRate. state_pivot_dismount_oracle 1M, 20M checks, 0 mismatches; mutations 29/30 (mut_pivot*.txt).

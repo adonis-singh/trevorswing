@@ -54,7 +54,7 @@ struct Ctx {
   const void* compVt[0x20] = {};
   alignas(16) uint8_t cache[0x300] = {}, actor[0x80] = {}, macro[8] = {}, c1f0[8] = {}, c178[8] = {},
                       holder[0x90] = {}, comp[8] = {}, tm[0x100] = {};
-  alignas(16) JumpDismountEntity entity;
+  alignas(16) GraphStateEntity entity;
   const uint8_t* base = nullptr;
 } c;
 
@@ -106,7 +106,7 @@ MSABI float s_vf28(void* o) { return call(1, kVf28), val(1, uint8_t(o == c.comp)
 
 // ---- the port's side ----
 struct ProcPort final : JumpDismountProcCalls {
-  const JumpDismountEntity* Entity() override {
+  const GraphStateEntity* Entity() override {
     call(0, kHandle), val(0, uint8_t(1));
     call(0, kEntity), val(0, uint8_t(1)), val(0, c.handle);
     return c.entityOk ? &c.entity : nullptr;

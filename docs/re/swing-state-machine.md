@@ -341,6 +341,18 @@ actor's entity (0x28b6720), the clip rate min(max(+0x400 x +0x3f4 + t x +0x404 -
 value t (1 when t < 0.01) and 0xfbad30([cache+0x1f0]); OnExit 0x12e0070 is HeroStateJump's and 0xfbad50. vf22 1.0,
 vf24 0.1. Port `port/state/jump_dismount.cpp`, exe oracle `state_jump_dismount_oracle`.
 
+HeroStateParkourPivotToDismountJump (processor vtable 0x5457f70, 0x118 bytes; driver 0x5458040, 0x198 bytes), the
+turn before a ledge drop (PivotDismountRequest, state_jump_down.h). Processor OnEnter 0x12f63a0: State OnEnter,
++0x100 dir, +0x10c pivot, +0x110 anim; mover +0x154 |= 1 and +0x77c |= 0xa0 (root motion; not null-checked);
+graph variable 0x995ee29c = pivot; AnimGraph_Request(anim, -1); +0x114 = the clip has an entity; clip rate as
+JumpDismount's (1 without the graph state entity); HeroState_SetProcFlags(1); 0xfbadc0([cache+0x1f0]). OnExit
+0x12f6520 clears the mover bits and calls 0xfbad50. Driver OnEnter 0x12f6730: +0x140 the actor transform, +0x180 dir,
++0x18c -1, +0x190 dist, +0x194 run, +0x195 mount, motion classes HeroSimpleMotionUpdate/Action, [cache+0x108] +0x80 =
+1 and +0x84 = 2, [cache+0xd8] +0x744 |= 0x45, 0x10a3140([cache+0x240]). CheckTransitions 0x12f6830: TM vf47 leaves;
+once the clip is done (not playing, or time >= +0x18c) TM vf223(0x85a6f299) or vf224 leave, else
+TransitionJumpDownFromLedge (vf100) with the stored dir, dist, mount, run and `force` set. Port
+`port/state/pivot_dismount.cpp`, exe oracle `state_pivot_dismount_oracle`.
+
 Prologue (every call): stick direction `0x144e060(&dir, actor, &mag, 0, 1, 0.02, g 0x99c1824)`, replaced
 by the actor forward (transform row 2) when `mag < 0.0001`; `0xf31670(actor, &dir, &mag, 0, 0.7, 0, 0)`;
 processor `0x119f3f0`; entity `E = 0x28b6720(registry 0xba9da60, 0x28d2480([cache+0x50]+0x70, 0))` (may be
