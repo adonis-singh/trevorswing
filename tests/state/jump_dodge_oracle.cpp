@@ -49,7 +49,7 @@ enum Call : uint32_t {
   kAnimTime, kTimeInState, kBaseCheck, kTmVf26, kJumpVf26, kJumpVf27, kAirControl, kLoadCfg, kActorValue,
   kJumpOnEnter, kDataOf, kCushionAdd, kParams, kEntity, k1e8Enter, k208Enter, k1e8Exit, k208Exit, k1a8Release,
   kTimescale, k178Exit, kCushionRemove, kJumpOnExit, k178Busy, kTypeTimed, kB8, kLayerRoot, kBaseMotion, kMsgInit,
-  kMsgSet, kMsgSend, kVf49, kStateDt, kLift, kCushion, kVf60Base, kCount
+  kMsgSet, kMsgSend, kVf49, kStateDt, kLift, kCushion, kVf60Base, kTmVf6d0, kParkourEvent, kRequestLand, kCount
 };
 
 struct Ctx {
@@ -60,7 +60,13 @@ struct Ctx {
   bool baseCheck, tmVf26, jumpVf26, jumpVf27, airControl, b8, entityOk, compOk, busy178, typeTimed, liftOk, cushionOk;
   Vec3 root, v49;
   const void* vt[0x50] = {};
-  const void* tmVt[0x20] = {};
+  const void* tmVt[0x100] = {};
+  const void* smVt[0x20] = {};
+  const void* evVt[0x20] = {};
+  bool tmVf6d0, clipOk, cfgOn, landOk;
+  uint32_t idleParsed;
+  uint64_t exeBase;
+  alignas(16) uint8_t sm[0x10] = {}, clipObj[0x10] = {}, cfg[0x10] = {};
   const void* b8Vt[0xd0] = {};
   alignas(16) uint8_t tm[0x40] = {}, cache[0x300] = {}, g[0x600] = {}, b8Obj[0x10] = {}, c178[0x10] = {},
                       c1a8[0x10] = {}, c1e8[0x10] = {}, c208[0x10] = {}, c138[0x10010] = {}, mgr[0x10] = {},
@@ -124,6 +130,35 @@ MSABI float s_animTime(void*, int) { return call(1, kAnimTime), answer(kAnimTime
 MSABI float s_timeInState(void*) { return call(1, kTimeInState), answer(kTimeInState); }
 MSABI bool s_baseCheck(void*) { return call(1, kBaseCheck), c.baseCheck; }
 MSABI bool s_tmVf26(void*) { return call(1, kTmVf26), c.tmVf26; }
+MSABI bool s_tmVf6d0(void*, uint8_t a) { return call(1, kTmVf6d0), val(1, uint32_t(a)), c.tmVf6d0; }
+constexpr uint32_t kClipHandle = 0x5150;
+MSABI uint32_t* s_handleGet(const uint8_t* at, uint32_t* out, uint64_t) {
+  *out = at == c.g + 0x70 ? kClipHandle : 0;
+  return out;
+}
+MSABI void* s_registry(void*, uint32_t h) { return c.clipOk && h == kClipHandle ? c.clipObj : nullptr; }
+MSABI void* s_findCfg(const void* actor, const void* clip, uint32_t hash) {
+  call(1, kParkourEvent), val(1, uint32_t(actor == c.actorHolder && clip == c.clipObj)), val(1, hash);
+  return c.cfgOn ? c.cfg : nullptr;
+}
+MSABI void s_evCtor(uint8_t* ev) {
+  const void* vt = c.evVt;
+  std::memcpy(ev, &vt, 8);
+  put(ev + 0x154, 0u);
+}
+MSABI void* s_evVf(void*) { return nullptr; }
+MSABI void s_evParse(uint8_t* ev, void*, void*, void*) { put(ev + 0x154, c.idleParsed); }
+MSABI void s_nop() {}
+void logLand(int who, uint64_t cls, const void* req) {
+  uint8_t b[0x6c];
+  std::memcpy(b, req, sizeof b);
+  std::memset(b + 0x1d, 0, 4), std::memset(b + 0x3e, 0, 2), b[0x6b] = 0;
+  call(who, kRequestLand), val(who, cls), put_bytes(who, b, sizeof b);
+}
+MSABI bool s_requestLand(void*, const void* cls, const void* req) {
+  logLand(1, reinterpret_cast<uint64_t>(cls), req);
+  return c.landOk;
+}
 MSABI bool s_jumpVf26(void*) { return call(1, kJumpVf26), c.jumpVf26; }
 MSABI bool s_jumpVf27(void*) { return call(1, kJumpVf27), c.jumpVf27; }
 MSABI bool s_airControl(void*) { return call(1, kAirControl), c.airControl; }
@@ -181,7 +216,7 @@ MSABI Vec3* s_vf60Base(void*, Vec3* io, float dt) { return *io = vf60Base(1, *io
 
 // ---- the port's side ----
 struct Port final : JumpDodgeEnterCalls, JumpDodgeExitCalls, JumpDodgeCheckCalls, JumpDodgeTimeCalls,
-                    JumpDodgeVf39Calls, JumpDodgeMotionCalls {
+                    JumpDodgeVf39Calls, JumpDodgeMotionCalls, JumpDodgeVf28Calls {
   uint32_t type = 0;
   const DodgeJumpEntry* DataOf(uint8_t t) override {
     call(0, kDataOf), val(0, t);
@@ -253,6 +288,16 @@ struct Port final : JumpDodgeEnterCalls, JumpDodgeExitCalls, JumpDodgeCheckCalls
     return component(componentList(c.actorHolder)) ? cushion(0, disp, dt) : disp;
   }
   static const Mat4& xf() { return *get<const Mat4*>(c.actorHolder); }
+  bool TmVf6d0() override { return call(0, kTmVf6d0), val(0, 1u), c.tmVf6d0; }
+  uint32_t ParkourIdleClip() override {
+    if (!c.clipOk) return 0;
+    call(0, kParkourEvent), val(0, 1u), val(0, 0x91a6e23cu);
+    return c.cfgOn && (get<uint64_t>(c.cfg) & 1) ? c.idleParsed : 0;
+  }
+  bool RequestLand(const JumpDodgeLandRequest& r) override {
+    logLand(0, c.exeBase + 0xb2465b0, &r);
+    return c.landOk;
+  }
 };
 
 const Mat4* g_default = nullptr;
@@ -287,6 +332,7 @@ void randomDriver(Rng& r, uint8_t* drv) {
   put64(drv + 0x10, c.actorHolder);
   put64(drv + 0x110, c.tm);
   put64(drv + 0x128, c.cache);
+  put64(drv + 0x48, c.sm);
   put(drv + 0x354, uint32_t(r.next() % 0x40));
   for (uint32_t b : {0x360u, 0x36au, 0x3c0u}) drv[b] = flag(r);
   put(drv + 0x3a0, val(r, -0.5f, 2));
@@ -322,6 +368,9 @@ void randomWorld(Rng& r, ts::Oracle& o) {
   c.entry.timeForMaxStickInput = r.chance(10) ? 0.0f : val(r, 0, 1);
   c.entry.maxStickInputAtMinTime = val(r, 0, 1);
   c.liftOk = r.chance(50), c.cushionOk = r.chance(50);
+  c.tmVf6d0 = r.chance(20), c.clipOk = r.chance(80), c.cfgOn = r.chance(70), c.landOk = r.chance(50);
+  c.idleParsed = r.chance(20) ? 0 : uint32_t(r.next());
+  put(c.cfg, uint64_t((r.next() & ~uint64_t(0xf)) | (r.next() & 1)));
   c.root = r.chance(20) ? rvec(r, 1e-4f) : rvec(r, 1);
   c.v49 = rvec(r, 5);
   c.g[0x538] = uint8_t(r.next());
@@ -387,12 +436,21 @@ int main(int argc, char** argv) {
       {0x3505730, (const void*)&s_msgSet},       {0x3678bf0, (const void*)&s_msgSend},
       {0x29ba820, (const void*)&s_stateDt},      {0x1053150, (const void*)&s_lift},
       {0xafa230, (const void*)&s_cushion},       {0x12eea60, (const void*)&s_vf60Base},
+      {0x28d2480, (const void*)&s_handleGet},    {0x28b6720, (const void*)&s_registry},
+      {0x3256dd0, (const void*)&s_findCfg},      {0x23cbc70, (const void*)&s_evCtor},
+      {0x309fe10, (const void*)&s_nop},          {0x30a38f0, (const void*)&s_evParse},
+      {0x23dc060, (const void*)&s_nop},          {0x23cdc80, (const void*)&s_nop},
   };
   for (int i = 0; i < 0x100; ++i) c.index[i] = uint8_t(i);
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
   c.vt[0x230 / 8] = reinterpret_cast<const void*>(o.exe.base + 0x12e3840);
   c.vt[0x188 / 8] = (const void*)&s_vf49;
   c.tmVt[0xd0 / 8] = (const void*)&s_tmVf26;
+  c.tmVt[0x6d0 / 8] = (const void*)&s_tmVf6d0;
+  c.smVt[0x50 / 8] = (const void*)&s_requestLand;
+  put64(c.sm, c.smVt);
+  for (auto& v : c.evVt) v = (const void*)&s_evVf;
+  c.exeBase = o.exe.base;
   put64(c.tm, c.tmVt);
   c.b8Vt[0x678 / 8] = (const void*)&s_b8;
   put64(c.b8Obj, c.b8Vt);
@@ -415,6 +473,7 @@ int main(int argc, char** argv) {
   auto o_vf64 = o.fn<MSABI bool (*)(void*)>(0x12e3730);
   auto o_vf67 = o.fn<MSABI bool (*)(void*)>(0x12e3780);
   auto o_vf68 = o.fn<MSABI bool (*)(void*)>(0x12e37e0);
+  auto o_vf28 = o.fn<MSABI bool (*)(void*)>(0x12e34a0);
   auto o_vf22 = o.fn<MSABI void (*)(void*, float*, float*, float*, float*)>(0x12e2960);
   auto o_vf41 = o.fn<MSABI void (*)(void*, float)>(0x12e23b0);
   auto o_vf52 = o.fn<MSABI float (*)(void*, const Vec3*, float, float, float, float, float)>(0x12e2a40);
@@ -425,13 +484,13 @@ int main(int argc, char** argv) {
 
   enum Fn {
     kEnter, kExit, kVf12, kVf25, kVf26, kVf27, kVf33, kVf39, kVf46, kVf64, kVf67, kVf68,
-    kVf22, kVf41, kVf52, kVf57, kVf59, kVf60, kVf61, kFns
+    kVf22, kVf41, kVf52, kVf57, kVf59, kVf60, kVf61, kVf28, kFns
   };
   static const char* names[kFns] = {"OnEnter 0x12e1ff0", "OnExit 0x12e21e0", "vf12 0x12e2300", "vf25 0x12e3410",
                                     "vf26 0x12e36f0",    "vf27 0x12e3690",   "vf33 0x12e3650", "vf39 0x12e2360",
                                     "vf46 0x12e31a0",    "vf64 0x12e3730",   "vf67 0x12e3780", "vf68 0x12e37e0",
                                     "vf22 0x12e2960",    "vf41 0x12e23b0",   "vf52 0x12e2a40", "vf57 0x12e2ee0",
-                                    "vf59 0x12e2c70",    "vf60 0x12e2da0",   "vf61 0x12e31c0"};
+                                    "vf59 0x12e2c70",    "vf60 0x12e2da0",   "vf61 0x12e31c0", "vf28 0x12e34a0"};
   int trues[kFns] = {}, lands = 0;
   alignas(16) static uint8_t drv[0x3e0], drvP[0x3e0];
   static Port port;
@@ -528,6 +587,14 @@ int main(int argc, char** argv) {
           restoreWorld(markWant, wamWant);
           got = JumpDodgeVf67(minTime, port);
           break;
+        case kVf28: {
+          uint32_t& typeId = o.exe.ref<uint32_t>(0xb24662c);
+          typeId = uint32_t(r.next());
+          want = o_vf28(drv);
+          restoreWorld(markWant, wamWant);
+          got = JumpDodgeVf28(d, t, typeId, port);
+          break;
+        }
         case kVf22: {
           float a[4];
           o_vf22(drv, &a[0], &a[1], &a[2], &a[3]);

@@ -1,6 +1,6 @@
 // HeroStateJumpDodge (docs/re/abilities/dodge.md): the driver HeroStateJumpDodgeLocal (vtable 0x5456460, ClassInfo
-// 0xb2467b0, 0x3e0 bytes). This header has the overrides outside the air motion; vf23 returns 0xd69724b0, vf63 is
-// empty like the base, vf70 (+0x230, a new slot) returns true.
+// 0xb2467b0, 0x3e0 bytes); the motion overrides run as air_motion.cpp's `jd` branch. vf23 returns 0xd69724b0, vf63
+// is empty like the base, vf70 (+0x230, a new slot) returns true.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -182,6 +182,30 @@ Vec3 JumpDodgeVf59(const AirMotionDriver& d, const Vec3& v);
 // stick with AllowSpeedModificationUsingStick), at most cp long.
 Vec3 JumpDodgeVf61(const JumpDodgeTail& t, const Vec3& base, const Vec3& tv, float dt, float mag, float cp,
                    float timeInState);
+
+// HeroStateJumpDodgeLand transition data: 0x12e15a0 on 0x1361be0 on TransitionData_InitBase 0x3674cd0 (0x6c bytes).
+struct JumpDodgeLandRequest {
+  uint32_t typeId;       // +0x00 u32 global 0xb24662c
+  uint8_t size;          // +0x04 0x6c
+  uint8_t base05[0x3b];  // +0x05 zero, except +0x33 0xff and +0x36 1.0f; +0x1d..+0x20 and +0x3e..+0x3f not written
+  uint8_t handle40[8];   // +0x40 0 (0x34d2b30)
+  Vec3 dir;              // +0x48 Norm(driver +0x15c)
+  float align[4];        // +0x54 driver +0x3a4 (a Quat, unaligned here; over the constructor's +0x60 = 1.0)
+  uint32_t clip;         // +0x64 the clip's HeroParkourTransitionEvent +0x154 (0 without)
+  uint8_t type;          // +0x68 driver +0x354 (low byte)
+  uint8_t f69[3];        // +0x69..+0x6a zero, +0x6b not written
+};
+static_assert(sizeof(JumpDodgeLandRequest) == 0x6c);
+
+struct JumpDodgeVf28Calls {
+  virtual bool TmVf6d0() = 0;  // [drv+0x110] vf+0x6d0(1)
+  // Event +0x154 of the current clip's HeroParkourTransitionEvent (0x3256dd0(actor, the clip at [cache+0x50]+0x70,
+  // 0x91a6e23c), parsed by 0x30a38f0 when the config's first word has bit 0); 0 without.
+  virtual uint32_t ParkourIdleClip() = 0;
+  virtual bool RequestLand(const JumpDodgeLandRequest& r) = 0;  // [drv+0x48] vf+0x50(0xb2465b0, &r)
+};
+// vf28 0x12e34a0: TM vf+0x6d0(1), else the HeroStateJumpDodgeLand request.
+bool JumpDodgeVf28(const AirMotionDriver& d, const JumpDodgeTail& t, uint32_t typeId, JumpDodgeVf28Calls& c);
 
 // vf41 0x12e23b0 of a HeroStateJumpDodgeLocal: `d` is the start of a 0x3e0-byte driver, its JumpDodgeTail at
 // +0x3a0. Overrides: vf22 0x12e2960, vf46 0x12e31a0, vf52 0x12e2a40, vf56 0x12e2c20 (the base), vf57 0x12e2ee0,

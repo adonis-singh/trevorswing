@@ -1,4 +1,4 @@
-// HeroStateJumpDodge: the HeroStateJumpDodgeLocal driver overrides outside the air motion (docs/re/abilities/dodge.md).
+// HeroStateJumpDodge: the HeroStateJumpDodgeLocal driver overrides (docs/re/abilities/dodge.md).
 #include "msm2/state_jump_dodge.h"
 
 #include <cstring>
@@ -58,6 +58,21 @@ void JumpDodgeOnExit(const JumpDodgeTail& t, bool toLand, JumpDodgeExitCalls& c)
 
 bool JumpDodgeVf12(const JumpDodgeTail& t, JumpDodgeCheckCalls& c) {
   return sf(c.AnimTime()) >= sf(t.animEnd) && c.TmVf26();
+}
+
+bool JumpDodgeVf28(const AirMotionDriver& d, const JumpDodgeTail& t, uint32_t typeId, JumpDodgeVf28Calls& c) {
+  if (c.TmVf6d0()) return true;
+  JumpDodgeLandRequest r{};
+  r.typeId = typeId;
+  r.size = 0x6c;
+  r.base05[0x33 - 5] = 0xff;
+  const float one = 1.0f;
+  std::memcpy(&r.base05[0x36 - 5], &one, 4);
+  r.dir = Norm(d.airVel);
+  std::memcpy(r.align, &t.align, sizeof r.align);
+  r.type = uint8_t(d.type);
+  r.clip = c.ParkourIdleClip();
+  return c.RequestLand(r);
 }
 
 bool JumpDodgeVf25(JumpDodgeTail& t, JumpDodgeTimeCalls& c) {

@@ -184,16 +184,18 @@ Overrides 11 12 13 22 23 25 26 27 28 33 39 41 46 52 56 57 59 60 61 63 64 67 68 a
 - vf61 0x12e31c0: rate = Ramp(time in state, VelocityAccelTimeMin, Max), scaled with the stick by
   (1 - MaxStickInputAtMinTime) Sat(|+0x3d8| / TimeForMaxStickInput) + MaxStickInputAtMinTime and mag, maps onto
   VelocityAccelAccelMin..Max; MoveTowardsVec, then the length capped at cp.
-- vf28 0x12e34a0: TM vf+0x6d0(1), else HeroStateJumpDodgeLand (0xb2465b0) with the type, Norm(+0x15c), +0x3a4 and
-  the clip's HeroParkourTransitionEvent.
+- vf28 0x12e34a0: TM vf+0x6d0(1), else HeroStateJumpDodgeLand (0xb2465b0). Its request (0x12e15a0 on 0x1361be0,
+  0x6c bytes, type id global 0xb24662c): +0x48 Norm(+0x15c), +0x54 the quaternion +0x3a4, +0x64 the current clip's
+  HeroParkourTransitionEvent +0x154 (as in sprint-mount.md; 0 without), +0x68 the type byte +0x354.
 
 Port: port/state/jump_dodge.cpp (msm2/state_jump_dodge.h); the motion overrides run as the `jd` branch of
 air_motion.cpp. state_jump_dodge_oracle runs OnEnter, OnExit, vf12, vf22, vf25, vf26, vf27, vf33, vf39, vf41, vf46,
-vf52, vf57, vf59, vf60, vf61, vf64, vf67 and vf68 from the exe (vf70 and the math real) with logging stubs on
-random drivers, entries, movers, requests and answers, and compares result, call log, driver bytes, the +0x1000c
-mark and the WAMTarget flag: 1M cases each, 95M checks, 0 mismatches; mutations 32/32 and 48/49 (the survivor
-lets mover dt 0 through, which still gives no velocity). No recorded session enters HeroStateJumpDodge yet, so
-the `jd` wiring in air_motion.cpp has no recorded test. Not ported: vf28, the processor, HeroStateJumpDodgeLand.
+vf28, vf52, vf57, vf59, vf60, vf61, vf64, vf67 and vf68 from the exe (vf70 and the math real) with logging stubs on
+random drivers, entries, movers, requests and answers, and compares result, call log (with the JumpDodgeLand
+request bytes), driver bytes, the +0x1000c mark and the WAMTarget flag: 1M cases each of 20 functions (vf28 too),
+0 mismatches; mutations 32/32, 48/49 (the survivor lets mover dt 0 through, which still gives no velocity) and 9/9
+for vf28. No recorded session enters HeroStateJumpDodge yet, so the `jd` wiring in air_motion.cpp has no recorded
+test. Not ported: the processor, HeroStateJumpDodgeLand.
 
 ## Facing toward a target: 0x12fb650
 

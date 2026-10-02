@@ -83,3 +83,6 @@
   NaN sign). Oracle 1M x 19 fns, 95M checks, 0 mismatches; mutations 48/49 (data/scratch/lead/mut_jdmotion.txt;
   survivor `0 <= m.dt` equivalent). state_air_motion 26 sessions 3,170,192 checks 0 mismatches (no session has
   JumpDodge frames: it is counted in kUnported, and nothing records its tail). Next: vf28, processor.
+- 05:15 vf28 ported (JumpDodgeVf28, JumpDodgeLandRequest 0x6c: the quat copy covers the ctor's +0x60 1.0; event
+  +0x154 via ParkourIdleClip). Oracle stubs the sprint-mount event chain; 1M x 20 fns, 100M checks, 0 mismatches;
+  mutations 9/9 (mut_jd28.txt). Next: JumpDodge processor, then HeroStateJumpDodgeLand.
