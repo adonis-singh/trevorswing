@@ -384,3 +384,15 @@ LedgeVault exits: all leave by frame 51 (Idle), hero raised up to 2.0 m and endi
 Host camera near the origin in fall / swing_jump on head 189dd2b7 (zip-port: CameraVf36 returns the forward vector,
 air.cpp) makes tse_game renders of these runs show sky; the frames.csv path of p571_b_air16: swing jump at 19 m/s,
 grab at frame 40, the clip carries the hero 1.8 m in and 0.8 m up to rest at 55, over-ledge jump at 62 (12.9 m/s up).
+
+## 10-02 08:45 rt140 attach A1 -> A2 (sidebyside's question)
+
+Not a hunter re-pick. The swing driver's `+0x510` (the export's ax/ay/az) is the world line end on the first Swing
+frame (OnEnter) and World(+0x504) = the hunter's pivot from the first UpdateMotion on; tse_game does the same (debug
+print of the driver: 303.28 117.31 62.07 at 141, pivot 308.65 117.31 59.38 from 142). frames.csv `ax` is the hand
+(proc +0x1ac), so rope.py compared MSM2-to-pivot with tse_game-to-hand. Recorded rt140 swing_motion: line length
++0x590 47.70 for the whole swing, simulation pivot +0x51c (step 10 PivotShift) at line-end height, 44.2 -> 41.3 m from
+Peter (142 -> 191); tse_game at 274.5,-49.5 h212.5: line length 48.20, simulation pivot 45.4 -> 46.3 m from Trevor.
+MSM2's pivot is 4.46 m below its line end (hunter lift, RefineSide: the volume had no room above), tse_game's is level
+(lift 0 on the GTA volume). Lowering the host pivot by 4.46 m moves Trevor 0.4 m at 310, so the attach is not the 8 m.
+Scripts: data/scratch/attach-port/rt140/{msm2len.py, rope.py}.
