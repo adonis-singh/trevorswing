@@ -249,6 +249,7 @@ std::string g_holdDict, g_holdClip;  // anim_hold: phase re-applied every frame;
 float g_holdPhase = 0;
 msm2host::GtaClipSink g_blendProbe;  // anim_blend: the host's blend sink held at a phase; ped 0 = off
 float g_blendWeights[3] = {}, g_blendPhase = 0;
+std::string g_blendClips[3];
 
 void addLine(V3 a, V3 b, int r, int g, int bl) {
     g_lines.push_back({a, b, r, g, bl, MISC::GET_FRAME_COUNT() + 600});
@@ -542,7 +543,8 @@ void handle(long id, const std::vector<std::string>& a) {
         }
         reply(id, "ok", "");
     } else if (c == "anim_blend") {
-        // anim_blend dict c0 c1 c2 w0 w1 w2 phase | anim_blend off: weights and phase are re-applied every frame
+        // anim_blend dict c0 c1 c2 w0 w1 w2 phase blend_in blend_out | anim_blend off: weights and phase are
+        // re-applied every frame; other clips start a new blend over the running one, as AnimDriver does
         if (a.at(1) == "off") {
             g_blendProbe.stop(0.0f);
             g_blendProbe.ped = 0;
@@ -551,14 +553,16 @@ void handle(long id, const std::vector<std::string>& a) {
         }
         for (int i = 0; i < 3; ++i) g_blendWeights[i] = f(a, 5 + i);
         g_blendPhase = f(a, 8);
-        if (g_blendProbe.ped) {
+        std::string dict = a.at(1);
+        std::string clips[3] = {a.at(2), a.at(3), a.at(4)};
+        float blendIn = f(a, 9), blendOut = f(a, 10);
+        if (g_blendProbe.ped && std::equal(clips, clips + 3, g_blendClips)) {
             reply(id, "ok", "updated");
             return;
         }
-        std::string dict = a.at(1);
-        std::string clips[3] = {a.at(2), a.at(3), a.at(4)};
+        std::copy(clips, clips + 3, g_blendClips);
         int start = MISC::GET_FRAME_COUNT();
-        g_tasks.push_back({id, [id, dict, clips, start]() {
+        g_tasks.push_back({id, [id, dict, clips, start, blendIn, blendOut]() {
                                g_blendProbe.ped = player();
                                bool loaded = g_blendProbe.load(dict.c_str());
                                if (!loaded && MISC::GET_FRAME_COUNT() - start < 300) {
@@ -570,8 +574,8 @@ void handle(long id, const std::vector<std::string>& a) {
                                    reply(id, "err", "dict_not_loaded " + dict);
                                    return true;
                                }
-                               g_blendProbe.playBlend(dict.c_str(), clips, g_blendWeights, g_blendPhase, 0.0f, 0.0f,
-                                                      msm2host::kAnimHoldLast | msm2host::kAnimSecondary);
+                               g_blendProbe.playBlend(dict.c_str(), clips, g_blendWeights, g_blendPhase, blendIn,
+                                                      blendOut, msm2host::kAnimHoldLast | msm2host::kAnimSecondary);
                                reply(id, "ok", "playing");
                                return true;
                            }});
