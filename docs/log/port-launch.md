@@ -594,3 +594,13 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   +0x628, 0, 1e6) when the instance id +0x3c8 differs from +0x6a0 (0 stored as -1); identity clip without an
   instance. facing_oracle: 1M cases, 0 mismatches, seeds 1 and 7 (41 % refills, 10 % no clip). The launch's facing
   requests leave F14 at 1e30, so with the bit set every launch facing request takes this path.
+10-03 01:05 peter_swing_launch relaunch (tse_game head on the sidebyside spot, --answers PerchGather vs MSM2 gt_gather).
+  MSM2: the gather target (the beam, handle e46182cd/c4b2185b = tracker +0x54 after StartFlying) Selected until
+  196, 0 from 197; view Ground1e8 from 202, all three from 216; nothing gathered on the beam (perch_target_get 0
+  216-236, so no relaunch on the LT press at 221). Host: target dropped at 193, landing 206, at 207 a new target
+  (LedgePath 0x4b6, (539.0, 24.2, 882.9) MSM2 space, 38 m), launch at 208. The relaunch is GTA geometry. The
+  gather's Standing() 0 is MSM2's too: 0xf2f5b0 returns tracker +0xa0 (a second LedgeRef, ctor 0xfa5480), set
+  only by StealthKillPerchPullUp / WebYankEnviroPerch / WebYankStrugglePerch vf11 (0xf32800) and cleared by
+  their vf13 (0xf2ed80). The host's launch from the beam plays start class 0x3cdbe66b 208-241 with the hero
+  still (line at 226), then 0x32fec5df, flight class 0x7efc1e57 (26-44 m) from 250. MSM2 from standing
+  (testset point_launch 1689): still 14 frames, 11 m flight. No MSM2 recording has BeamIdle -> point launch.
