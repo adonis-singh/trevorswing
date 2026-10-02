@@ -12,6 +12,7 @@ REPO=$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --gi
 TOOLS=$(realpath "$(dirname "$0")")
 WT="$REPO/data/scratch/headcheck/src"
 LOG="$REPO/data/scratch/headcheck/build.log"
+PLUGIN="$REPO/data/scratch/headcheck/plugin"
 HEADS="$REPO/data/build-head"
 REV=$(git -C "$REPO" rev-parse "${1:-HEAD}")
 
@@ -34,9 +35,13 @@ if [ $cfg -eq 0 ]; then
 else
   bld=1
 fi
-# Windows plugin (mingw), which links msm2port into TrevorSwingCore.dll.
-"$TOOLS/configure.sh" "$WT" mingw >> "$LOG" 2>&1 &&
-  cmake --build "$WT/build-mingw" --target TrevorSwing TrevorSwingCore -- -j 12 -k 0 >> "$LOG" 2>&1 || bld=1
+# Windows plugin (mingw), which links msm2port into TrevorSwingCore.dll, from the snapshot GTA sessions build
+# (gta/plugin/tools/snapshot.txt), so a file the snapshot lacks fails here and not at the next boot.
+git -C "$REPO" archive "$REV" $(git -C "$REPO" show "$REV:gta/plugin/tools/snapshot.txt" | grep -v '^#') |
+  (command rm -rf "$PLUGIN.tmp" && mkdir -p "$PLUGIN.tmp" && tar -x -C "$PLUGIN.tmp")
+rsync -rlpc --delete --exclude /build-mingw "$PLUGIN.tmp/" "$PLUGIN/" && command rm -rf "$PLUGIN.tmp"
+"$TOOLS/configure.sh" "$PLUGIN" mingw >> "$LOG" 2>&1 &&
+  cmake --build "$PLUGIN/build-mingw" --target TrevorSwing TrevorSwingCore -- -j 12 -k 0 >> "$LOG" 2>&1 || bld=1
 
 short=$(git -C "$REPO" log -1 --format='%h %s' "$REV")
 if [ $cfg -eq 0 ] && [ $bld -eq 0 ]; then
@@ -58,8 +63,8 @@ fi
 [ $cfg -ne 0 ] && echo "FAIL configure at $short" || echo "FAIL build at $short"
 grep -oE '^FAILED: \[code=[0-9]+\] [^ ]+' "$LOG" | sed 's/^FAILED: \[code=[0-9]*\] /  failed target: /' | sort -u | head -12
 # Files named in compiler/CMake errors, relative to the worktree, with the commit that last touched them.
-grep -E "$WT/[^:( ]+(:[0-9]+)?[:(].*(error|Error)" "$LOG" | grep -oE "$WT/[^:( ]+(:[0-9]+:[0-9]+)?[:(].{0,160}" |
-  sed "s#$WT/##" | sort -u | head -12 |
+grep -E "($WT|$PLUGIN)/[^:( ]+(:[0-9]+)?[:(].*(error|Error)" "$LOG" |
+  grep -oE "($WT|$PLUGIN)/[^:( ]+(:[0-9]+:[0-9]+)?[:(].{0,160}" | sed -E "s#($WT|$PLUGIN)/##" | sort -u | head -12 |
 while IFS= read -r line; do
   f=${line%%:*}; f=${f%%(*}
   echo "  $line"
