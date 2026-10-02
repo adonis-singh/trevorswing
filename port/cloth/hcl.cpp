@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #include <string>
 
 #include "../../engine/src/core/lifted/crt.h"
@@ -50,22 +51,20 @@ void threadOnce() {
   put(g_hkThread + 0x10, uint64_t(g_monitor));
   g_monitor[1] = g_monitor[3] = uint64_t(g_monitor);
   g_lifo[2] = kLifoBytes;
-  g_lifo[3] = uint64_t(std::aligned_alloc(128, kLifoBytes));
+  g_lifo[3] = uint64_t(::operator new(kLifoBytes, std::align_val_t(128)));
   g_lifo[4] = g_lifo[3] + kLifoBytes;
   g_lifo[8] = g_lifo[10] = g_lifo[11] = uint64_t(g_heapObject);
 }
 
 // The Havok heap (0x4783ce0 alloc(size), 0x4783d80 free(p, size)) and every hkMemoryAllocator the code calls
 // through (vf1 alloc(this, bytes, size_t* bytesOut), vf2 free(this, p, bytes)): the host heap.
-uint64_t clothAlloc(uint64_t size) {
-  return uint64_t(std::aligned_alloc(16, (uint32_t(size) + 15) & ~uint64_t(15)));
-}
-void clothFree(uint64_t p) { std::free(reinterpret_cast<void*>(p)); }
+uint64_t clothAlloc(uint64_t size) { return uint64_t(::operator new(uint32_t(size), std::align_val_t(16))); }
+void clothFree(uint64_t p) { ::operator delete(reinterpret_cast<void*>(p), std::align_val_t(16)); }
 uint64_t clothHeapAlloc(uint64_t bytes, uint64_t bytesOut) {
   if (bytesOut) std::memcpy(reinterpret_cast<void*>(bytesOut), &bytes, 8);
-  return uint64_t(std::aligned_alloc(16, (bytes + 15) & ~uint64_t(15)));
+  return uint64_t(::operator new(bytes, std::align_val_t(16)));
 }
-void clothHeapFree(uint64_t p) { std::free(reinterpret_cast<void*>(p)); }
+void clothHeapFree(uint64_t p) { ::operator delete(reinterpret_cast<void*>(p), std::align_val_t(16)); }
 
 // The hkTaskQueue hclWorld::step adds to (0x4798570(queue, &handle, task, priority)): the tasks in order, each
 // referenced as 0x47816a0 does (+0x10 count, when +8 is set), the handle their index.
