@@ -435,14 +435,17 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   16 bytes the slot unmapped animation tracks write to (0x28c0 on Trevor). Signature +0xc: Fletcher-32 over the
   16-bit words (track << 8 | kind | 0x80, id) per DOF, the sums folded every 180 DOFs (0x1d361b0 loop). Checked on the
   7 layouts in compose_memory (offsets, header counts, sizes, signatures: all equal).
-- Sources, from the game files (scratch layout_sources over compose_memory): main = skeleton (rotation every bone,
-  translation flags & 0x70, scale flags & 0x700) + extra + SKEL_Spine1 translation (no source found: no expression
-  in the exported .yed files has it). Extra (197) = the non-skeleton DOFs of the expressions of the worn drawables in
-  the ped's dictionary p_m_two.yed (161) + of default.yed firstpersoncam, independent_mover (the mover DOFs),
-  independent_mover_shadow, rootheight_fixup, upperbody_fixup, upperbody_shadow (no other default.yed expression
-  fits) + the 7 DOFs fn_c0b020 adds to a static frame data (0x42e40b0) with the DOF list initializer 0x1d367a0:
-  tracks 0x8a/0x8b/0x8c id 0 floats, bones 0x844d and 0x101e translation and rotation. The ped's builder is fn_1b3de70
-  (called from 0x1b40ad6, initializer vt 0x270ca90 via 0x1d36530): it walks expression dictionaries from a store
-  (fn_c34f80 on [ped+0x20]), no DOF immediates.
+- Sources, all found (scratch verify_layout.py over compose_memory: 197 of 197 extra DOFs, kinds equal; every source
+  needed): main = skeleton (rotation every bone, translation flags & 0x70, scale flags & 0x700) + extra. The skeleton
+  flags are the yft's except SKEL_Spine1: ped setup ORs 0x70 into its bone flags (0x1b3c29c and 0x1b3ca7d, bone index
+  by tag through 0x1c4c0f0, signature words not recomputed), so it gets a translation DOF.
+  Extra = the non-skeleton DOFs (tracks other than 0/1/2) of: the expressions of the worn drawables in the ped's
+  dictionary (peds.meta ExpressionDictionaryName p_m_two, names <component>_<drawable>_<u|r>: head_000_r, hair_000_u,
+  uppr_016_u, lowr_022_u, hand_000_r, teef_000_u, accs_000_u for the save outfit) and its faceinit; the six default.yed
+  expressions code 0x15c5xxx registers by hash through 0x1c6c230 when [[ped+8]+0x28] is 4 (upperbody_fixup,
+  upperbody_shadow, independent_mover, independent_mover_shadow, rootheight_fixup, firstpersoncam); and the 9 DOFs of
+  the static frame data 0x42e40b0 (fn_c0b020): mover translation/rotation, bones 0x844d and 0x101e translation and
+  rotation, tracks 0x8a/0x8b/0x8c id 0 floats. The creature metadata (player_trevor.ymt) adds nothing beyond these.
+  fn_1b3de70 also adds (0x21, 0x3cd2) when [ped+0x194] & 2; Trevor's layout does not have it.
 - Scratch fdinit_session.py / fdinit.spec (gta5, outfit changes with the hook on 0x1d360e0, 46 calls) gave the
   builder's call chain.
