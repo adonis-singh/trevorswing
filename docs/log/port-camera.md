@@ -33,13 +33,15 @@ including the wall run (59dc080f) and the wall crawl (camera mode 2).
   (TCT2) carries the two mode 2 block configs. The crawl states' own camera calls (CameraEnter 0xf7de20 /
   0x1061090, CameraExit) are no-ops in HostWallCrawl; camera_host syncs the controller before each update, so
   it does not test them.
-- GTA pass of camera_host on the 19:57 set (10-02 00:30): 0 mismatches except air_tricks and point_launch, both
-  at SwingCam's wall-run aim. That aim is made at the aim_new hook (0xf78368), so its recorded return address is
-  the hook's; camera_host used to read it as a foreign override and skipped those frames. Found by the aim_new
-  call now, the frames are hosted and show two open differences: point_launch 4775, the host's mover gets no
-  modifier weight in the aim's first frame (MSM2: 1); air_tricks 5022-5026, MSM2's follow_active is true while
-  its aim handle still resolves (main's build fails air_tricks there too). The hero flags of the config
-  choices (`CameraHero::settingsComp / stickF128 / stickComp`) fixed zip_wall and point_launch's apply / stick.
+- GTA pass of camera_host on the 19:57 set (10-02 02:00, 9c618fec): SwingCam's wall-run aim is made at the
+  aim_new hook (0xf78368), so its recorded return address is the hook's; camera_host finds it by the aim_new call
+  before it and hosts it. Three causes of the air_tricks / point_launch differences, now handled:
+  0x105fce0 puts an aim made in a combat frame on the combat camera (cm+0x1ac), not the host's (air_tricks
+  5022-5026, frames not hosted until SwingCam releases it); the settle's velocity is the camera object's vf 0x68
+  read (`MoverInputs::obj_vel`; point_launch 4775); on a moving platform vf 0x60 makes a second line query
+  against the platform and the clamp reads its line (point_launch 6591-6595, frames not hosted; the GTA world
+  has no platforms). The hero flags of the config choices (`CameraHero::settingsComp / stickF128 / stickComp`)
+  fixed zip_wall and point_launch's apply / stick.
 - STAND-INs in the GTA host: placement at a mode entry, `CameraHero::landing` (host ground test; the fall
   processor's procFlags bit 3 is proposed to swing-host), movement component +0x3c4 / +0x304 (zero; differs
   from MSM2 only in a jump out of wall crawl). Inputs that are constant in
