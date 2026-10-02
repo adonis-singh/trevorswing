@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/traffic/lifted/{dd2140,f7a350,f03890,d6a9d0,f02a30}.inc, translated by engine/tools/lift.py
 # along the instructions tse_traffic_replay --trace saw execute (TRACES, default: ai_trace from traffic_3 and
-# traffic_4, traffic_9, 10 and 12 veh_ai and population traces, all in data/scratch/engine-traffic) and the indirect call targets they saw
+# traffic_4, traffic_9, 10, 12 and 14 veh_ai and population traces, traffic_13 population traces, all in data/scratch/engine-traffic) and the indirect call targets they saw
 # (<trace>.icalls, through icall_sites.py):
 #   0xdd2140 vehicle AI update(vehicle, dl full update, xmm2 dt), from the vehicle ProcessControl 0xdbbf90.
 #   0xf7a350 deferred-work drain of the four AI queues (serial, worker counts 0), from the world control pass.
@@ -17,7 +17,9 @@ cd "$(dirname "$0")/../../.."
 S=data/scratch/engine-traffic
 TRACES=(${TRACES:-$S/ai_trace $S/t9_trace_veh_ai $S/t9_trace_veh_population $S/t9_trace_ped_population
   $S/t10_trace_veh_ai $S/t10_trace_veh_population $S/t10_trace_ped_population
-  $S/t12_trace_veh_ai $S/t12_trace_veh_population $S/t12_trace_ped_population})
+  $S/t12_trace_veh_ai $S/t12_trace_veh_population $S/t12_trace_ped_population
+  $S/t13_trace_veh_population $S/t13_trace_ped_population
+  $S/t14_trace_veh_ai $S/t14_trace_veh_population $S/t14_trace_ped_population})
 EXECUTED=()
 for t in "${TRACES[@]}"; do EXECUTED+=(--executed "$t"); done
 LOCKS=(--icall '5121374=(void)0;' --icall '51215ac=(void)0;')
@@ -38,6 +40,6 @@ lift() {  # rva name signature [lift.py args]
 }
 lift dd2140 liftedVehicleAI 'rcx:ptr,rdx:u64,xmm2:f32->void'
 lift f7a350 liftedDeferredDrain '->void'
-lift f03890 liftedVehiclePopulation '->void'
+lift f03890 liftedVehiclePopulation '->void' --qsort 12e1cc0 --qsort d8dc30 --qsort d8dbd0
 lift f02a30 liftedPopulationJob 'rcx:ptr->al'
 lift d6a9d0 liftedPedPopulation '->void'
