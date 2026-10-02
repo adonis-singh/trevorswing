@@ -112,3 +112,35 @@ call log and driver bytes: 1M cases each, 46M checks, 0 mismatches. Mutations 60
 equivalent (the swapped addends of a dot product, the sign of a zero intro velocity, and the rise-rate branch at
 exactly 1 m, where both branches give the same rate). vf22, vf52 and vf60 there check the exe against the expressions; the port's lines in
 air_motion.cpp wait for the recorded air-state tests.
+
+## HeroStateAirDodge (processor, ClassInfo 0xb2429f0, vtable 0x5452698, 0x608 bytes)
+
+The HeroStateJump record, then +0x498 the HeroDodgeAir entry, +0x4a0 the invulnerability handle, +0x4a4 the
+collision entity, +0x4a8 the target, +0x4b0 a HeroAnimWebFXFireEvent (0x148 bytes), +0x5f8 intro end, +0x5fc the
+vy at entry, +0x600 the group transition hash, +0x604 ignoring, +0x605 flags (bits 0..2 rate phase set, 3 counter
+record, 4 FX fired, 5 FX blocked). The dodge type is 0xf3c9d0 of the jump type (+0x43c; HeroStateJump vf39
+0x12de120): 0..5, 0x11, 0x36, 0x37 give 0x10; 0x12, 0x3b give 0xf; 0x20..0x22, 0x2b give 8; 0x24..0x27 give
+9..0xc; 0x2d gives 0x11; 0x3d gives 0x17; the rest 0.
+
+- OnEnter vf11 0x12bde20: request +0xa4 bit 1 the entity, bit 2 the target (both from the +0x9c handle); the entry
+  of type +0x91; bit 3 from the target's counter record (0x1087740 +0x88). Direction tag: with a target entity,
+  0x12fb650 faces it and the tag uses the 45-degree cone in that basis; else the request direction in the actor's
+  rows with limit 0x3f34fdf4. Then HeroStateJump OnEnter 0x12db620, macro 0x400, intro end = actor value
+  0xf7b9026f, the WebFX event starts, invulnerability (InvulnerabeTime +0x10, KnockbackImmuneTime +0x14), collision
+  ignore of the entity. With the target and a local hero: lock 0xf272a0, notify 0xaa1c30, track 0xf698d0, and on
+  the group 0x10395c0 a transition by dodge type: 0xb by the graph's direction tag (0x13eb3383 set 2 and
+  0x2e001471, 0xeef2044b set 1 and 0xe156f62d, 0x3444af63 0xd051a36, else 0xa0d1784e), 0xa 0xa0d1784e.
+- vf30 0x12be6f0, the clip rate, once per phase: intro end / IntroDuration; to rise end (+0x3c0) (rise end - t) /
+  TimeToPeak; then (fall end or the clip duration - t) / TimeToFall, at least 0; 1 after fall end.
+- OnExit vf13 0x12be350 undoes OnEnter (FX stop, collision scale 0x351fd90, invulnerability, macro, ignore, rope
+  channels, group reset and leave, cache +0x228 exit 0x10537b0), rate 1. vf15 0x12be530: entering
+  HeroStateJumpAction during the intro restores vy. vf37 0x12be590 (DodgeStart): HeroDodgeManager start 0x1088d40
+  or chain 0x108ac10 without a target; with one, start if idle and register the WebFX handler 0x12bed60 (fires
+  once unless blocked); cache +0x228 0x1053810(6, 0, +0x1c). vf38 0x12be850 (DodgeEnd): with a target, the lock
+  time is restored and tracking ends; the manager continues 0x1089220 unless the next state is DodgeToWall.
+
+Port: the `AirDodgeProc*` functions in port/state/air_dodge.cpp, `DodgeTypeOfJump` in transition_jump.cpp.
+state_air_dodge_proc_oracle runs vf30, OnEnter, OnExit, vf15, vf37, vf38 and 0x12bed60 from the exe (0xf3c9d0,
+vf30 and vf39 real inside) with about 50 logging stubs, and 0xf3c9d0 on 0..0x1ff: 1M cases, 14,001,512 checks, 0
+mismatches. Mutations 66 of 67; the survivor raises the 0x3f34fdf4 limit by one ulp, which random directions do not
+hit (the traversal dodge has the same survivor). Not ported: 0x12fb650 (`FaceTarget`).

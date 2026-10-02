@@ -15,7 +15,9 @@ namespace msm2::state {
 struct DodgeEntry {
   void* vtable;              // vf1 (+0x08): the class name hash
   uint8_t isEnabled;         // +0x08 zero: no dodge
-  uint8_t pad09[0x18 - 0x09];
+  uint8_t pad09[0x10 - 0x09];
+  float invulnerableTime;    // +0x10 (reflected "InvulnerabeTime")
+  float knockbackImmuneTime;  // +0x14
   uint8_t noInputGoesBackward;  // +0x18 the default direction is -facing
   uint8_t pad19[0x44 - 0x19];
   float timeToPeak, timeToFall;  // +0x44 JumpConfig (HeroJumpMotionData +0x20) +0x24, +0x28
@@ -26,7 +28,7 @@ struct DodgeEntry {
   uint8_t alignMotionJointWithTravelDirection;  // +0xa1
   uint8_t pada2[0xb0 - 0xa2];
 };
-static_assert(offsetof(DodgeEntry, noInputGoesBackward) == 0x18 && offsetof(DodgeEntry, timeToPeak) == 0x44 &&
+static_assert(offsetof(DodgeEntry, invulnerableTime) == 0x10 && offsetof(DodgeEntry, noInputGoesBackward) == 0x18 && offsetof(DodgeEntry, timeToPeak) == 0x44 &&
               offsetof(DodgeEntry, maxFallGravity) == 0x98 && offsetof(DodgeEntry, faceDodgeDirection) == 0xa0 &&
               sizeof(DodgeEntry) == 0xb0);
 
@@ -50,6 +52,10 @@ struct DodgeAirEntry : DodgeEntry {
   uint8_t padd4[4];
 };
 static_assert(sizeof(DodgeAirEntry) == 0xd8);
+
+// 0xf3c9d0: the HeroDodgeManager dodge type of a jump type, 0 for none. HeroStateJump vf39 0x12de120 is this of
+// the processor's +0x43c.
+uint32_t DodgeTypeOfJump(uint32_t jumpType);
 
 // The JumpDodge (0x12e10f0, type id global 0xb24652c) and AirDodge (0x12beaa0, global 0xb242a6c, +0x9a |= 1) requests:
 // JumpData_Ctor 0x12dec80, size 0xa5.

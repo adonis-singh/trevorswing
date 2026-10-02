@@ -1,7 +1,9 @@
-// HeroStateAirDodgeLocal driver overrides (docs/re/abilities/dodge.md).
+// HeroStateAirDodge: the HeroStateAirDodgeLocal driver and the processor overrides (docs/re/abilities/dodge.md).
 #include "msm2/state_air_dodge.h"
 
 #include <cstring>
+
+#include "msm2/state_direction.h"
 
 namespace msm2::state {
 
@@ -32,7 +34,7 @@ void AirDodgeOnEnter(AirMotionDriver& d, AirDodgeTail& t, const uint8_t* request
   d.stickDir = dir;
   d.f198 = dir;
   if (const uint64_t e = c.Entity(t.target)) {
-    c.FaceTarget(d.facing, dir, d.stickDir, c.TargetKind(d.type), e);
+    c.FaceTarget(d.facing, dir, d.stickDir, DodgeTypeOfJump(d.type), e);
     t.flags |= kAirDodgeTarget;
   } else if (!t.data->faceDodgeDirection) {
     d.facing = c.Forward();
@@ -192,6 +194,151 @@ Vec3 AirDodgeFacing(const AirMotionDriver& d, const AirDodgeTail& t, const Mat4&
   }
   if (turned) *turned = 1;
   return out;
+}
+
+void AirDodgeProcRate(AirDodgeProc& p, AirDodgeRateCalls& c) {
+  const sf t = c.AnimTime();
+  const sf intro = p.introEnd;
+  if (!(t > intro)) {
+    if (p.flags & kAirDodgeRateIntro) return;
+    p.flags |= kAirDodgeRateIntro;
+    const sf dur = p.data->introDuration;
+    if (dur > sf(0.0f) && intro > sf(0.0f)) c.SetGraphSpeed(float(intro / dur));
+    return;
+  }
+  const sf rise = p.riseEnd;
+  if (!(t > rise)) {
+    if (p.flags & kAirDodgeRateRise) return;
+    p.flags |= kAirDodgeRateRise;
+    const sf peak = p.data->timeToPeak;
+    c.SetGraphSpeed(peak > sf(0.0f) ? float((rise - t) / peak) : 1.0f);
+    return;
+  }
+  sf end = p.fallEnd;
+  if (!(p.flags & kAirDodgeRateFall)) {
+    p.flags |= kAirDodgeRateFall;
+    if (!(end > sf(0.0f))) end = c.AnimDuration();
+    c.SetGraphSpeed(float(fmax_sse((end - t) / sf(p.data->timeToFall), sf(0.0f))));
+    return;
+  }
+  if (end > sf(0.0f) && t > end) c.SetGraphSpeed(1.0f);
+}
+
+void AirDodgeProcOnEnter(AirDodgeProc& p, const uint8_t* request, AirDodgeProcEnterCalls& c) {
+  const uint8_t rf = request[0xa4];
+  if (rf & 2) p.entity = c.HandleId(request + 0x9c);
+  if (rf & 4) p.target = c.HandleId(request + 0x9c);
+  const uint8_t type = request[0x91];
+  p.data = c.DataOf(type);
+  const uint8_t counter = c.CounterRecord(p.target) ? kAirDodgeCounter : 0;
+  p.transition = 0;
+  p.flags = (p.flags & ~kAirDodgeCounter) | counter;
+  const uint32_t kind = DodgeTypeOfJump(type);
+  Vec3 dir;
+  std::memcpy(&dir, request + 0x34, sizeof dir);
+  if (const uint64_t e = c.Entity(p.target)) {
+    Vec3 basisDir, faced;
+    c.FaceTarget(basisDir, faced, dir, kind, e);
+    const Mat3 rows = BasisFromDir(basisDir, {0.0f, 1.0f, 0.0f});
+    c.SetTag(kDirection, DirectionTag(DirectionLocal(faced, rows), false, false, Cos(FloatFromBits(0x3f490fdbu))));
+  } else {
+    c.SetTag(kDirection, DirectionTag(DirectionLocal(dir, c.ActorRows()), false, false, FloatFromBits(0x3f34fdf4u)));
+  }
+  c.JumpOnEnter();
+  c.MacroSet(0x400);
+  c.ProcFlags(1);
+  p.introEnd = c.ActorValue(0xf7b9026f);
+  p.flags474 &= 0xbf;
+  p.flags &= 0xc8;
+  p.vyAtEnter = p.vy;
+  p.ignoring = 0;
+  c.FxStart();
+  p.invulnerability = c.Invulnerability(p.data->invulnerableTime, p.data->knockbackImmuneTime, -1.0f);
+  if (c.HasGraph()) c.PinTag(kDirection);
+  p.f458 = 0;
+  if (c.Entity(p.entity) && c.CollisionObject()) {
+    c.Ignore(p.entity);
+    p.ignoring = 1;
+  }
+  const uint64_t e = c.Entity(p.target);
+  if (e && c.IsLocal()) {
+    c.Lock(e);
+    c.Notify(e);
+    c.Track(e);
+    c.Group();  // called twice; the first result is unused
+    if (const uint64_t g = c.Group()) {
+      if (kind == 0xb) {
+        const uint32_t tag = c.GraphTag(kDirection);
+        if (tag == 0x13eb3383) {
+          c.GroupSet(g, 2);
+          p.transition = 0x2e001471;
+        } else if (tag == 0xeef2044b) {
+          c.GroupSet(g, 1);
+          p.transition = 0xe156f62d;
+        } else {
+          p.transition = tag == 0x3444af63 ? 0xd051a36 : 0xa0d1784e;
+        }
+      } else if (kind == 0xa) {
+        p.transition = 0xa0d1784e;
+      }
+      if (p.transition) c.GroupTransition(g, p.transition);
+    }
+  }
+  AirDodgeProcRate(p, c);
+  c.Sound(0xb92f03ed);
+}
+
+void AirDodgeProcOnExit(const AirDodgeProc& p, AirDodgeProcExitCalls& c) {
+  c.JumpOnExit();
+  c.FxStop();
+  c.CollisionScaleReset();
+  c.Release(p.invulnerability);
+  if (c.HasMacro()) c.MacroClear(0x400);
+  if (p.ignoring && c.CollisionObject()) c.Unignore(p.entity);
+  if (c.HasRope()) {
+    c.ExitChannel(7, 0);
+    c.ExitChannel(7, 1);
+  }
+  if (c.IsLocal()) {
+    if (const uint64_t g = c.Group()) {
+      c.GroupReset(g);
+      c.GroupLeave(g, p.transition);
+    }
+  }
+  if (c.HasCache228()) c.Cache228Exit();
+  c.SetGraphSpeed(1.0f);
+  c.Sound(0xfefa7741);
+}
+
+void AirDodgeProcVf15(AirDodgeProc& p, AirDodgeVf15Calls& c) {
+  c.JumpVf15();
+  if (!c.JumpAction()) return;
+  if (!(sf(c.AnimTime()) > sf(p.introEnd))) p.vy = p.vyAtEnter;
+}
+
+void AirDodgeProcStart(const AirDodgeProc& p, AirDodgeStartCalls& c) {
+  const uint32_t type = DodgeTypeOfJump(p.type);
+  if (!p.target) {
+    if (type) {
+      if (c.DodgeManagerActive() == 0)
+        c.DodgeStart(type, 0, p.dir);
+      else
+        c.DodgeChain();
+    }
+  } else if (c.Entity(p.target)) {
+    if (c.DodgeManagerActive() == 0) c.DodgeStart(type, p.target, p.dir);
+    c.ListenFx();
+  }
+  c.Cache228(6, 0, p.f1c);
+}
+
+void AirDodgeProcEnd(const AirDodgeProc& p, bool toDodgeToWall, AirDodgeEndCalls& c) {
+  if (p.target) {
+    c.Cache300Vf11(9, -1.0f);
+    if (c.HasLock() && c.LockedTarget() == p.target) c.LockSet(c.LockTime());
+    if (c.HasTrack()) c.TrackEnd();
+  }
+  if (!toDodgeToWall && c.HasDodgeManager()) c.DodgeContinue();
 }
 
 }  // namespace msm2::state

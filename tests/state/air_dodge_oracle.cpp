@@ -1,7 +1,7 @@
 // Oracle test of the HeroStateAirDodgeLocal driver overrides (port/state/air_dodge.cpp, the AirDodge branches of
 // port/state/air_motion.cpp) on random drivers, HeroDodgeAir entries, requests, transforms and callee answers. The
 // originals run from Spider-Man2.exe with the math (QuatFromTo, RotateVector, BasisFromDirection, MoveTowards,
-// ExpLerpVec, LinearStep, ExpDecay, ucrtbase expf), 0x12dee60 and FallRequest_Ctor real; every other callee is a
+// ExpLerpVec, LinearStep, ExpDecay, ucrtbase expf), 0x12dee60, 0xf3c9d0 and FallRequest_Ctor real; every other callee is a
 // logging stub: the hero graph clock and queries, State time, the base JumpLocal functions (OnEnter, OnExit,
 // CheckTransitions, vf26, AirMotion), actor values, entity handles, the HeroTransitionManager vcalls, the driver's
 // vf60 and the HeroPointerCache components. Compares results, call logs and the driver bytes after each call.
@@ -51,8 +51,8 @@ Vec3 unit(Rng& r) {
 
 enum Call : uint32_t {
   kAnimTime, kAnimDur, kTimeInState, kPhase, kBaseCheck, kTmVf26, kJumpVf26, kLoadCfg, kActorValue, kEntityId,
-  kFall, kLayerRoot, kBaseMotion, kFacing, kVf60, kHandleId, kJumpOnEnter, kDataOf, kEntity, kTargetKind,
-  kFaceTarget, k1e8Enter, kFallMode, k208Enter, k1e8Exit, k208Exit, k178Exit, kJumpOnExit, kB8, kCount
+  kFall, kLayerRoot, kBaseMotion, kFacing, kVf60, kHandleId, kJumpOnEnter, kDataOf, kEntity, kFaceTarget,
+  k1e8Enter, kFallMode, k208Enter, k1e8Exit, k208Exit, k178Exit, kJumpOnExit, kB8, kCount
 };
 
 struct Ctx {
@@ -61,7 +61,7 @@ struct Ctx {
   float ans[kCount][2] = {};
   int ix[kCount] = {};
   bool baseCheck, tmVf26, jumpVf26, fallOk, b8, entityOk;
-  uint32_t entityId, kind, type;
+  uint32_t entityId, type;
   Vec3 root;
   const void* vt[0x50] = {};
   const void* tmVt[0x20] = {};
@@ -168,10 +168,6 @@ MSABI void* s_entity(const uint32_t* h) {
   call(1, kEntity), val(1, *h);
   return c.entityOk ? c.entObj : nullptr;
 }
-MSABI uint32_t s_targetKind(uint32_t type) {
-  call(1, kTargetKind), val(1, type);
-  return c.kind;
-}
 MSABI void* s_faceTarget(void* out, Vec3* facing, void*, const Vec3* dir, void*, const Vec3* stick, uint32_t kind,
                          void* ent) {
   faceTarget(1, facing, *dir, *stick, kind, ent);
@@ -206,10 +202,6 @@ struct Port final : AirDodgeEnterCalls, AirDodgeExitCalls, AirDodgeCheckCalls, A
   uint64_t Entity(uint32_t h) override {
     call(0, kEntity), val(0, h);
     return c.entityOk ? (uint64_t)c.entObj : 0;
-  }
-  uint32_t TargetKind(uint32_t type) override {
-    call(0, kTargetKind), val(0, type);
-    return c.kind;
   }
   void FaceTarget(Vec3& facing, const Vec3& dir, const Vec3& stick, uint32_t kind, uint64_t ent) override {
     faceTarget(0, &facing, dir, stick, kind, (const void*)ent);
@@ -292,7 +284,7 @@ void randomDriver(Rng& r, uint8_t* drv) {
   put64(drv + 0x128, c.cache);
   put(drv + 0x144, unit(r));
   put(drv + 0x150, unit(r));
-  put(drv + 0x354, uint32_t(0x20 + r.next() % 16));
+  put(drv + 0x354, uint32_t(r.next() % 0x40));
   for (uint32_t b : {0x360u, 0x364u, 0x36bu, 0x3d1u}) drv[b] = r.chance(50) ? 0 : uint8_t(r.next());
   drv[0x3d0] = uint8_t(r.next());
   put(drv + 0x3a0, r.chance(30) ? 0u : uint32_t(r.next()));
@@ -318,7 +310,7 @@ void randomWorld(Rng& r) {
   if (r.chance(30)) c.ans[kAnimTime][1] = c.ans[kAnimTime][0];
   c.baseCheck = r.chance(50), c.tmVf26 = r.chance(50), c.jumpVf26 = r.chance(50), c.fallOk = r.chance(50);
   c.b8 = r.chance(50), c.entityOk = r.chance(50);
-  c.entityId = uint32_t(r.next()), c.kind = uint32_t(r.next() % 4), c.type = uint32_t(0x20 + r.next() % 16);
+  c.entityId = uint32_t(r.next()), c.type = uint32_t(r.next() % 0x40);
   c.root = r.chance(20) ? Vec3{val(r, -1e-4f, 1e-4f), val(r, -1, 1), val(r, -1e-4f, 1e-4f)} : rvec(r, 1);
   c.xf = randomXf(r);
   put64(c.actorHolder, r.chance(10) ? g_default : &c.xf);
@@ -373,7 +365,7 @@ int main(int argc, char** argv) {
       {0x28ccad0, (const void*)&s_layerRoot},  {0x12eb300, (const void*)&s_baseMotion},
       {0x28c8f30, (const void*)&s_facing},     {0x34d2e50, (const void*)&s_handleId},
       {0x12e82d0, (const void*)&s_jumpOnEnter}, {0x10862b0, (const void*)&s_dataOf},
-      {0x28a8970, (const void*)&s_entity},     {0xf3c9d0, (const void*)&s_targetKind},
+      {0x28a8970, (const void*)&s_entity},
       {0x12fb650, (const void*)&s_faceTarget}, {0xfb7150, (const void*)&s_1e8Enter},
       {0xf329f0, (const void*)&s_fallMode},    {0xfc6630, (const void*)&s_208Enter},
       {0xfb6360, (const void*)&s_1e8Exit},     {0xfc5da0, (const void*)&s_208Exit},

@@ -31,6 +31,21 @@ JumpDodgeRequest RequestOf(const FallData& j) {
 
 }  // namespace
 
+uint32_t DodgeTypeOfJump(uint32_t jumpType) {
+  switch (jumpType) {
+    case 0x00: case 0x01: case 0x02: case 0x03: case 0x04: case 0x05: case 0x11: case 0x36: case 0x37: return 0x10;
+    case 0x12: case 0x3b: return 0x0f;
+    case 0x20: case 0x21: case 0x22: case 0x2b: return 0x08;
+    case 0x24: return 0x09;
+    case 0x25: return 0x0a;
+    case 0x26: return 0x0b;
+    case 0x27: return 0x0c;
+    case 0x2d: return 0x11;
+    case 0x3d: return 0x17;
+    default: return 0;
+  }
+}
+
 bool TransitionSplineDodge(const TransitionManager& tm, uint8_t kind, uint32_t flags, const SwingJumpData* data,
                            const TransitionJumpWorld& w, SplineDodgeEnv& env) {
   const int32_t type = env.DodgeType(kind, data, tm.f7d4, false);

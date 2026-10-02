@@ -385,3 +385,11 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
 - Others since 02:00 (their RESULT posts): mover history and placement ported with exe oracles
   (launch-port e600d6b0, perch-issue d05f9911); the GTA csv logs the ped's drift against the commanded
   position (swing-host 2ad74d99), the measurement for user bug (4).
+
+## 2026-10-02 03:45 (lead) AirDodge processor ported
+- HeroStateAirDodge processor (OnEnter 0x12bde20 with the direction tag and the target's group transition,
+  OnExit, vf15, the clip-rate phases vf30, DodgeStart vf37 with the WebFX handler 0x12bed60, DodgeEnd vf38)
+  and the jump-to-dodge type table 0xf3c9d0 in port/state/air_dodge.cpp and transition_jump.cpp;
+  DodgeEntry gains the invulnerability times. state_air_dodge_proc_oracle: 1M cases, 14,001,512 checks,
+  0 mismatches; 66 of 67 mutations fail (one equivalent, the direction limit one ulp up). Not yet:
+  0x12fb650 (facing toward the target), JumpDodge, SplineDodge, recorded tests (harness hooks), hosting.
