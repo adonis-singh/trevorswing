@@ -208,3 +208,12 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   exit/exit6_sheet.jpg.
 - GtaWorld ray/sweep map part now tse::hostRay (EngineWorld::ray's function), GTA shape test vehicles only
   (fefe7ada); exit2's fall-through came from GTA's map shape test.
+
+## 10-02 12:15 demo28, demo29
+- demo28-20261002-115307 (d0669d4c): street PASS 486/501 root 50.1; air_zip PASS 517/529 root 38.9 with the start
+  heading 210 (3cd57294; at 200 the line to the anchor passes oak branches, swing-host). Launch: perch A without stick
+  is perch_jump straight up and lands back on the beam; root 83.5 at swing->point_launch (frame 4722).
+- demo29-20261002-115940 (45559e0f, launch truck): A + stick forward from the perch is ledgeperch_leap_toair onto the
+  plaza (c09e57c2); launch PASS 547/558 root 34.4, truck PASS 27/29.
+- Plugin qpc_us is CLOCK_MONOTONIC_RAW + the wav offset; video frames map through render()'s conversion, not by
+  qpc_us against mono_ns directly (a direct match is ~130 frames off).
