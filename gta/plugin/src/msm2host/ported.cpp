@@ -751,6 +751,7 @@ private:
     void cameraFrame(float dt, const Mat4& moved, bool wasSwing) {
         auto raw = [](float v) { return static_cast<int16_t>(std::lround(std::fmax(-1.0f, std::fmin(v, 1.0f)) * 32767.0f)); };
         CameraHero h;
+        h.collision = camCollision_;
         h.time = now_;
         h.dt = dt;
         h.stateDt = dt;
@@ -2745,21 +2746,59 @@ private:
         }
     };
 
-    // STAND-IN for the HeroCameraManager calls of the state (look-at target 0x1061090, collision 0x105f890, release
-    // 0x105c380, facing modifier 0x105fce0 / 0x29bd7b0, modes +0x80 / +0x84): the host camera keeps following.
+    // The HeroCameraManager calls of SprintMount, its vault and ScaledAnimToLedge on the host camera.
     struct SprintMountCameraImpl final : SprintMountCamera {
         Ported* o = nullptr;
-        Vec3 enter(bool) override { return xyz(o->cam_.r[3]); }
-        void blend(float) override {}
-        void exit() override {}
-        void move(const Vec3&) override {}
-        void collision(bool) override {}
-        uint32_t handle() override { return 0; }
-        void release() override {}
-        void targetAt(const Vec3&) override {}
-        bool facingUpdate(uint32_t, const Vec3&) override { return false; }
-        uint32_t facingCreate(const Vec3&) override { return 0; }
+        Vec3 enter(bool motion) override {
+            msm2::camera::CameraTargetSource& s = o->camera_.targetState().src;
+            s.flags |= 0xa0;
+            if (!motion) {
+                o->camera_.targetMode(1, 2);
+                return {};
+            }
+            const Vec3 start = o->camera_.targetLastPos();
+            o->camera_.targetMode(3, 2);
+            o->camTarget_.at(start, 0x19);
+            return start;
+        }
+        void blend(float rate) override {
+            o->camera_.forceMode(6, 1);
+            o->camera_.controller().e4c = rate;
+        }
+        void exit() override {
+            o->camera_.targetState().src.flags &= 0x5f;
+            o->camera_.clearMode(1);
+        }
+        void move(const Vec3& p) override {
+            o->camTarget_.at(p, 1);
+            o->camera_.reset(o->camWorld_);
+        }
+        void collision(bool on) override { o->camCollision_ = on; }
+        uint32_t handle() override { return o->camera_.slotHandle(0); }
+        void release() override { o->camera_.clearSlot(0, false); }
+        void targetAt(const Vec3& p) override { o->camTarget_.at(p, 1); }
+        bool facingUpdate(uint32_t h, const Vec3& dir) override { return o->cameraFacingUpdate(h, dir); }
+        uint32_t facingCreate(const Vec3& dir) override { return o->cameraFacingCreate(dir); }
     };
+
+    // 0x29bd7b0(h) resolves to a FollowModifierTargetFacing: 0x9ad7c0 (its direction).
+    bool cameraFacingUpdate(uint32_t h, const Vec3& dir) {
+        HostSettle* s = camera_.settle(h);
+        if (!s) return false;
+        s->m.tf.vel_dir = dir;
+        return true;
+    }
+
+    // 0x105fce0(cm, &h, 0, d) with SprintMount's and VaultDismount's settle (0x131c7d6, 0x133e961).
+    uint32_t cameraFacingCreate(const Vec3& dir) {
+        msm2::camera::CameraSettleDesc d{};
+        d.dir = dir;
+        d.acc = d.dec = 360.0f;
+        d.vmax = 720.0f;
+        d.tolerance = 0.5f;
+        d.min_active = d.delay = d.timer = -1.0f;
+        return camera_.settleSlot(0, d, now_);
+    }
 
     // HeroStateVaultDismountLocal's exits as SprintMount's: the ground states (GTA's) or the fall.
     struct VaultDismountHostImpl final : VaultDismountHost {
@@ -2779,17 +2818,16 @@ private:
         }
     };
 
-    // STAND-IN for the HeroCameraManager calls of the state (target +0x30 of vf+0x120, modes +0x80 / +0x84, look-at
-    // 0x1061090, release 0x105c380, facing modifier 0x105fce0 / 0x29bd7b0): the host camera keeps following.
+    // The HeroCameraManager calls of VaultDismount on the host camera.
     struct VaultDismountCameraImpl final : VaultDismountCamera {
         Ported* o = nullptr;
-        Vec3 target() override { return xyz(o->cam_.r[3]); }
-        void enter() override {}
-        void targetAt(const Vec3&, bool) override {}
-        uint32_t handle() override { return 0; }
-        void release() override {}
-        bool facingUpdate(uint32_t, const Vec3&) override { return false; }
-        uint32_t facingCreate(const Vec3&) override { return 0; }
+        Vec3 target() override { return xyz(o->camTarget_.matrix().r[3]); }
+        void enter() override { o->camera_.targetMode(3, 2); }
+        void targetAt(const Vec3& p, bool blend) override { o->camTarget_.at(p, blend); }
+        uint32_t handle() override { return o->camera_.slotHandle(0); }
+        void release() override { o->camera_.clearSlot(0, false); }
+        bool facingUpdate(uint32_t h, const Vec3& dir) override { return o->cameraFacingUpdate(h, dir); }
+        uint32_t facingCreate(const Vec3& dir) override { return o->cameraFacingCreate(dir); }
     };
 
     // ---- perch (HostBeam: TransitionPerch from the air checks, TransitionBeamIdle from the point launch,
@@ -4122,6 +4160,7 @@ private:
     bool camFx_ = false;  // the roll and pitch effects are applied to camera_'s matrix
     Mat4 camRendered_{};  // the last rendered camera, with effects
     Mat4 camFollow_{};    // Output::cameraFollow
+    bool camCollision_ = true;  // the hero camera's CameraCollisionBase +0x74 (0x105f890)
     std::vector<uint8_t> ledgeFile_;
     std::unique_ptr<tslp::LedgeWorld> ledges_;
     HostPerch perch_;

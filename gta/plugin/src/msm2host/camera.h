@@ -164,7 +164,8 @@ public:
     bool blending() const { return blending_; }
     // Camera reset 0x105f0e0 while the camera system's active camera is this one (hero states call it, also from
     // their camera callbacks inside HeroCameraManager::Update before update()): the settings in force applied
-    // again (0x105def0), then the mover stick config choice. The world clears cm+0x1303 (moverConfig st.f1303).
+    // again (0x105def0), 0x99a5c0(mover, 1) (the mover reset vf 0xf0 0x999f60 while +0x3d0 is clear, then +0x3d0 =
+    // 1), then the mover stick config choice. The world clears cm+0x1303 (moverConfig st.f1303).
     void reset(CameraWorld& w);
     // Camera reset 0x105f0e0 while another camera is the active camera (a combat camera ends): FollowController::Update
     // (the world supplies dt 0.01) with snap when the camera component's 0x29838f0 value is 0, the camera-system
@@ -226,6 +227,8 @@ public:
     // 0x105c380(cm, slot, complete): complete sets the slot modifier's destroy_on_complete, else removes it.
     void clearSlot(int slot, bool complete);
     HostSettle* overrideSlot(int slot) { return live_[slot] ? &ovr_[slot] : nullptr; }
+    // cm+0x220 + 4 * slot: the slot's last handle (0x29bd7b0 resolves it while the modifier lives).
+    uint32_t slotHandle(int slot) const { return handle_[slot]; }
     bool overrideLive() const;
     // The live slot modifier with handle h (0x29bd7b0), or null.
     HostSettle* settle(uint32_t h);
