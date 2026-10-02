@@ -522,3 +522,14 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   not inverted, 122-126 the roll onto the wall). Host class 0x0D7EFB88 until 120, the wall run's 0xF0BE60C6 from 121.
   The head-down pose is the swing kick pick (anim-blend 18:11: host Kick_LH_Inverted_A, MSM2 _Inverted_B), so the
   wall run's crossfade starts from the wrong pose.
+
+## 10-02 19:25 Leap, AnimToWallRun and RangedEntry web lines (0eb801c2, 82fddae8)
+- The Ik* calls of AnimTo and Leap are the web line system [cache+0x2e8] (0xaac7a0 / 0xab5290 / 0xab25e0), renamed
+  Line* in port, tests and docs/re. Their hosts and RangedEntry's keep one line per hand; HostWallRun::line returns
+  the active sub-state's. WebLineHandOf (swing_anim_graph) reads Start/StopWebLineEvent's HandType (+0x138, defaults
+  0x20f51e0 = 0) as the kHandNames index.
+- AnimTo and RangedEntry register the two events in OnEnter; the host delivers the graph's events from the advance
+  after OnEnter in motion(), before the processor frame.
+- wallrun_host 110/0: Leap both hands 10 frames at (+-0.15, 28.90, 0); AnimTo on Wall_Run_Out_2m no line (its only
+  event is 0xafea2dde); RangedEntry hand 0 7 frames, hand 1 8, both at (0, 6, 0) = target + 1 m.
+  wallrun_{animto,leap}_{oracle,replay} pass.
