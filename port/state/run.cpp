@@ -1,5 +1,7 @@
 #include "msm2/state_run.h"
 
+#include <cstring>
+
 namespace msm2::state {
 
 float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunSpeedEnv& env) {
@@ -169,6 +171,75 @@ Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, const RunFacingIn& in, 
   if (!(fabs_bits(sf(s.x) - sf(out.x)) > 0.001f) && !(fabs_bits(sf(s.y) - sf(out.y)) > 0.001f) &&
       !(fabs_bits(sf(s.z) - sf(out.z)) > 0.001f))
     d.flags150 = (fl | 2) & ~4u;
+  return out;
+}
+
+static Vec3 SetLenYX(const Vec3& v, sf L) {
+  const sf x = v.x, y = v.y, z = v.z;
+  const sf q = (y * y + x * x) + z * z;
+  const sf k = L / sqrt_ss(q);
+  if (q < 1e-15f) return {float(L), 0.0f, 0.0f};
+  return {float(x * k), float(y * k), float(z * k)};
+}
+
+Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float dt, const RunMotionIn& in,
+               RunMotionEnv& env) {
+  Vec3 v = dir;
+  bool fromStart = false;
+  d.platformTime = in.moverMode == 1 ? float(sf(dt) + sf(d.platformTime)) : 0.0f;
+  if ((d.f34d & 8) && in.moverMode == 1) return {0.0f, 0.0f, 0.0f};
+  if (uint8_t(d.phase - 2) <= 1 && (d.f34c & 8)) {
+    if (d.f21a) d.f34c &= 0xfe;
+    if (d.flags150 & 1) {
+      if (d.phase != 3) return {0.0f, 0.0f, 0.0f};
+      const Vec3 vel = env.MoverVelocity();
+      return {float(sf(dt) * sf(vel.x)), float(sf(dt) * sf(vel.y)), float(sf(dt) * sf(vel.z))};
+    }
+    if (!(env.GraphTime() >= d.startRootEnd)) {
+      Vec3 now, prev;
+      std::memcpy(&now, in.graphRoot + 0x14, sizeof now);
+      std::memcpy(&prev, d.rootRec + 0x14, sizeof prev);
+      const Vec3 delta{float(sf(now.x) - sf(prev.x)), float(sf(now.y) - sf(prev.y)), float(sf(now.z) - sf(prev.z))};
+      d.rootRec[0] = in.graphRoot[0];
+      std::memcpy(d.rootRec + 4, in.graphRoot + 4, 0x74);
+      const float len = Len(delta);
+      if ((d.phase == 3 || (d.f34d & 2) || d.f21a) && delta.z > 0.0f) return SetLen(d.stopDir, len);
+      v = d.startDir;
+      fromStart = true;
+      if (d.phase == 3) return SetLen(d.startDir, len);
+    } else if (!(env.GraphTime() >= d.startTurnEnd)) {
+      v = d.startDir;
+    }
+  }
+  const RunSpeedCfg& c = env.SpeedCfg(d.gait);
+  const sf cur = fmax_sse(sf(c.minSpeed), sf(speed));
+  const sf t = (d.f34c & 1) ? sf(1.0f) : sf(Ramp(env.TimeInState(), c.rampStart, c.rampEnd));
+  d.accel = float((sf(c.accelEnd) - sf(c.accelStart)) * t + sf(c.accelStart));
+  sf acc = d.accel;
+  if (!(0.0001f >= d.f26c)) acc = fmax_sse(t, sf(0.05f)) * sf(300.0f);
+  sf s = Approach(float(cur), target, float(acc), c.decel, dt);
+  if (d.f34c & 1) {
+    d.f34c &= 0xfe;
+    s = target;
+  }
+  const sf step = s * sf(dt);
+  Vec3 out{0.0f, 0.0f, 0.0f};
+  const int32_t mode = d.turnMode;
+  if (((mode == 0 || (d.flags150 & 4)) && !d.sprint) || fromStart) {
+    out = SetLen(v, float(step));
+  } else if (mode == 1 || mode == 2) {
+    const float blend = mode == 2 ? env.SteerCfg(d.gait, d.sprint).turnBlend : 0.0f;
+    d.turnTime = float(sf(dt) + sf(d.turnTime));
+    sf w = Ramp(d.turnTime, 0.0f, 0.001f);
+    if (mode == 2) w = w * sf(blend);
+    out = SetLenYX(SlerpDir(v, ActorForward(in.actorXf), float(w)), step);
+  }
+  if (d.phase == 9) {
+    const Mat4 m = env.ActorXform();
+    const sf k = in.graphSide;
+    out = {float(k * sf(m.r[0].x) + sf(out.x)), float(k * sf(m.r[0].y) + sf(out.y)),
+           float(k * sf(m.r[0].z) + sf(out.z))};
+  }
   return out;
 }
 

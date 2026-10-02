@@ -29,7 +29,8 @@ struct RunDriver {
   int32_t gait;           // +0x188 RunGait, -1 before the first frame
   uint8_t pad18c[0x10];
   int32_t direction;      // +0x19c message member Direction (bcb74ebf); 0xd and 0xe keep the start's side
-  uint8_t pad1a0[8];
+  float accel;           // +0x1a0 vf22's acceleration over the speed ramp
+  uint8_t pad1a4[4];
   uint8_t gaitHold;       // +0x1a8 the gait does not change
   uint8_t gaitHeld;       // +0x1a9 a change was held this frame
   uint8_t pad1aa[0x1a];
@@ -38,26 +39,38 @@ struct RunDriver {
   Vec3 startDir;          // +0x1dc the start's facing request direction
   int32_t f1e8;           // +0x1e8 message member c9a08f92
   int32_t f1ec;           // +0x1ec f1e8 as last sent in the Update message
-  uint8_t pad1f0[0x10];
+  uint8_t pad1f0[0xc];
+  float startRootEnd;     // +0x1fc the start moves by root motion until this graph time
   float startTurnEnd;     // +0x200 the start turns toward the stick until this graph time
   float f204;             // +0x204
   float phase5Hold;       // +0x208 in phase 5 the gait holds until this time in phase
   uint8_t pad20c[0xc];
   uint8_t slowStop;       // +0x218
   uint8_t quickStart;     // +0x219 a faster gait came within 0.15 s of the phase start
-  uint8_t pad21a[0xe];
+  uint8_t f21a;           // +0x21a
+  uint8_t pad21b[0xd];
   float gaitHoldTime;     // +0x228 the gait holds while above 0.0001
   uint8_t pad22c[0x10];
   int32_t inputMode;      // +0x23c 1, 4, 5 analog stick; 3 with +0x240 run; 2
   uint8_t runHeld;        // +0x240
   uint8_t sprint;         // +0x241
-  uint8_t pad242[0x32];
+  uint8_t pad242[0x2a];
+  float f26c;             // +0x26c above 0.0001 the acceleration is 300 x the ramp (at least 0.05)
+  uint8_t pad270[4];
   float cameraAngle;      // +0x274 stick angle in the camera-facing basis
   uint8_t pad278[0x18];
   float forcedTime;       // +0x290 OnEnter data +0x33: the forced gait holds while above 0
   int32_t forcedGait;     // +0x294 data +0x37
   float forcedSprint;     // +0x298 data +0x3b: the sprint speed fraction while forced
-  uint8_t pad29c[0xbc];
+  uint8_t pad29c[0x10];
+  uint8_t rootRec[0x78];  // +0x2ac last copy of the graph's root motion record (+0x5b0); +0x14 the root position
+  int32_t turnMode;       // +0x324 0 the stick, 1 turn to the actor's forward, 2 the same scaled by the steering config
+  float turnTime;         // +0x328
+  uint8_t pad32c[0x1c];
+  float platformTime;     // +0x348 time with the mover's +0x45c at 1
+  uint8_t f34c;           // +0x34c 1 the speed jumps to the target, 8 the start/stop drives the motion
+  uint8_t f34d;           // +0x34d 2 the stop's direction, 8 no motion while +0x45c is 1
+  uint8_t pad34e[0xa];
 };
 static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stick) == 0x170 &&
               offsetof(RunDriver, gait) == 0x188 && offsetof(RunDriver, direction) == 0x19c &&
@@ -67,6 +80,10 @@ static_assert(offsetof(RunDriver, flags150) == 0x150 && offsetof(RunDriver, stic
               offsetof(RunDriver, phase5Hold) == 0x208 && offsetof(RunDriver, slowStop) == 0x218 &&
               offsetof(RunDriver, gaitHoldTime) == 0x228 && offsetof(RunDriver, inputMode) == 0x23c &&
               offsetof(RunDriver, sprint) == 0x241 && offsetof(RunDriver, forcedTime) == 0x290 &&
+              offsetof(RunDriver, accel) == 0x1a0 && offsetof(RunDriver, startRootEnd) == 0x1fc &&
+              offsetof(RunDriver, f21a) == 0x21a && offsetof(RunDriver, f26c) == 0x26c &&
+              offsetof(RunDriver, rootRec) == 0x2ac && offsetof(RunDriver, turnMode) == 0x324 &&
+              offsetof(RunDriver, platformTime) == 0x348 && offsetof(RunDriver, f34d) == 0x34d &&
               sizeof(RunDriver) == 0x358);
 
 // The frame's speed table (phase A input block, filled by vf40 / vf41 / vf20).
@@ -105,5 +122,39 @@ struct RunFacingEnv {
 
 // RunLocal vf23 0x1303ab0(driver, &out, stick dir, stick magnitude): the facing.
 Vec3 RunFacing(RunDriver& d, const Vec3& dir, float mag, const RunFacingIn& in, RunFacingEnv& env);
+
+// Speed config of a gait on [cache+0x80]: 0x107c810 run, 0x107cfb0 walk, 0x107ccb0 sprint.
+struct RunSpeedCfg {
+  uint8_t pad[0x20];
+  float accelStart, accelEnd;  // +0x20 acceleration across the ramp
+  float rampStart, rampEnd;    // +0x28 TimeInState range of the ramp
+  float minSpeed;              // +0x30
+  float decel;                 // +0x34
+};
+// Steering config on [cache+0x80]: 0x107c820 run, 0x107cfe0 walk, 0x107ccc0 sprint.
+struct RunSteerCfg {
+  uint8_t pad[0x2c];
+  float turnBlend;             // +0x2c turn mode 2's slerp fraction
+};
+
+struct RunMotionIn {
+  const float* actorXf;    // [actor], null without one
+  int8_t moverMode;        // MoverStandard +0x45c
+  const uint8_t* graphRoot;  // [cache+0x50] +0x5b0, the graph's root motion record (0x78 bytes)
+  float graphSide;         // [cache+0x50] +0x54c phase 9 moves this far along the actor's side per frame
+};
+
+struct RunMotionEnv {
+  virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
+  virtual Vec3 MoverVelocity() = 0;                  // [cache+0xf8] vf+0x80(excludePlatform = 1)
+  virtual float TimeInState() = 0;                   // State_TimeInState 0x3673d70(driver)
+  virtual const RunSpeedCfg& SpeedCfg(int32_t gait) = 0;
+  virtual const RunSteerCfg& SteerCfg(int32_t gait, bool sprint) = 0;  // walk's, then sprint's when sprinting
+  virtual Mat4 ActorXform() = 0;                     // 0x3967b0([driver+0x10])
+};
+
+// RunLocal vf22 0x13030c0(driver, &out, &dir, -, -, speed, target, dt): this frame's motion (Action member Motion).
+Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float dt, const RunMotionIn& in,
+               RunMotionEnv& env);
 
 }  // namespace msm2::state
