@@ -787,14 +787,15 @@ void handle(long id, const std::vector<std::string>& a) {
         g_host.forceEnter(v);
         reply(id, "ok", "pos=" + fmtv(t) + " vel=" + fmtv(ev) + " " + g_host.status());
     } else if (c == "velprobe") {
-        // velprobe vx vy vz frames [clear] [nograv] [coords]: set the player's velocity (GTA coordinates) every frame
-        // for `frames` frames, ragdoll off as in traversal mode; clear: CLEAR_PED_TASKS first; nograv: ped and entity
-        // gravity off; coords: also put the player where the velocity alone would have taken it. Replies per frame
-        // "frame,in_air,falling,x,y,z,vx,vy,vz,dt" separated by ';' (the position before that frame's command).
+        // velprobe vx vy vz frames [clear] [nograv] [coords|hold]: set the player's velocity (GTA coordinates) every
+        // frame for `frames` frames, ragdoll off as in traversal mode; clear: CLEAR_PED_TASKS first; nograv: ped and
+        // entity gravity off; coords: also put the player where the velocity alone would have taken it; hold: put the
+        // player back at the start every frame. Replies per frame "frame,in_air,falling,x,y,z,vx,vy,vz,dt" separated
+        // by ';' (the position before that frame's command).
         V3 cmd{f(a, 1), f(a, 2), f(a, 3)};
         int frames = n(a, 4);
         auto has = [&](const char* o) { return std::find(a.begin() + 5, a.end(), o) != a.end(); };
-        bool nograv = has("nograv"), coords = has("coords");
+        bool nograv = has("nograv"), coords = has("coords"), hold = has("hold");
         setRagdoll(false);
         if (has("clear")) TASK::CLEAR_PED_TASKS(p);
         if (nograv) {
@@ -805,7 +806,7 @@ void handle(long id, const std::vector<std::string>& a) {
         auto log = std::make_shared<std::string>();
         auto k = std::make_shared<int>(0);
         auto elapsed = std::make_shared<float>(0.0f);
-        g_tasks.push_back({id, [id, cmd, frames, nograv, coords, start, log, k, elapsed]() {
+        g_tasks.push_back({id, [id, cmd, frames, nograv, coords, hold, start, log, k, elapsed]() {
                                Ped q = player();
                                V3 pos = v3(ENTITY::GET_ENTITY_COORDS(q, true)), vel = v3(ENTITY::GET_ENTITY_VELOCITY(q));
                                *log += fmt("%d,%d,%d,", MISC::GET_FRAME_COUNT(), ENTITY::IS_ENTITY_IN_AIR(q),
@@ -821,8 +822,8 @@ void handle(long id, const std::vector<std::string>& a) {
                                    return true;
                                }
                                ++*k;
-                               if (coords) {
-                                   float t = *elapsed += MISC::GET_FRAME_TIME();
+                               if (coords || hold) {
+                                   float t = hold ? 0.0f : (*elapsed += MISC::GET_FRAME_TIME());
                                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(q, start.x + cmd.x * t, start.y + cmd.y * t,
                                                                        start.z + cmd.z * t, false, false, false);
                                }
