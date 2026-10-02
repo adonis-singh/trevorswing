@@ -11,7 +11,7 @@ Every Peter test-set opening starts perched and takes off with the BeamIdle jump
 | PerchEnter | 0xb24d180, 0x1e0 | 0xb24d280, 0x1e0 | vf12 0x134e2e0 (vf11 0x134e190, OnExit 0x134e570, batch 0x134ea20 (loop form 0x134e5d0), base batch B 0x12193c0) |
 | BeamIdle | 0xb237840, 0x1b0 | 0xb237b40, 0x1d8 | vf12 0x120a530 (vf11 0x120a330, vf13 0x120afd0, batch A 0x1204d00, batch B 0x120b370) |
 | BeamIdleChargeJump | 0xb237940, 0x1b8 | 0xb237a40, 0x1d8 | vf12 0x120a0d0; vf11 / vf13 are BeamIdle's |
-| BeamMove | 0xb237d90, 0x1b8 | 0xb237e90, 0x2b0 | vf12 0x120d250 (OnEnter 0x120cf90, OnExit 0x120d920, batch A 0x12101d0, batch B 0x1204d70) |
+| BeamMove | 0xb237d90, 0x1b8 | 0xb237e90, 0x2b0 | vf12 0x120d250 (OnEnter 0x120cf90, OnExit 0x120d920, batch A 0x12101d0, batch B 0x120dc70) |
 
 BeamEnter (0x1d0 / Local 0x148) and FlyToPerch (0x110 / Local 0x150) exist but are in no recording.
 BeamIdle processor: OnEnter 0x1208350, OnExit 0x12088c0, update 0x1209580, vfa0 0x12089a0, vfb8 0x1208ab0.
@@ -212,10 +212,10 @@ LayerDone): Perch_Enter_AirPose_Over_Short has no 0x3bff28c9 event, so its hand-
 hero takes the states' displacement and orientation at once (STAND-IN for the mover); the transitions to states the
 host does not run decline (BeamMove, side exits, next beam, perch-to-perch). The snapshot
 data/gta/tuning/beam.tsbm (`beam_tuning.py`): BeamWalkConfig 1.25, 60, 1.5, 35, 1.35, 0.4, 0.3 and the type ids
-0xb7c20bd6 / 0x84d889bb / 0x33388a76 (BeamMove / BeamIdle / PerchEnter), equal in every call of dev/abilities-perch1/3;
-the perch jump's (type 0x1c) JumpMotionConfig 2, 0.35, 0.3 (0xf3c0d0 case 0x1c: HeroTraversalConfig +0x14d8 + 8, the
+0xb7c20bd6 / 0x84d889bb / 0x33388a76 (BeamMove / BeamIdle / PerchEnter), equal in every call of dev/abilities-perch1/3.
+The perch jump's (type 0x1c) JumpMotionConfig 2, 0.35, 0.3 (0xf3c0d0 case 0x1c: HeroTraversalConfig +0x14d8 + 8, the
 config at +0x28 = +0x1500) and GroundJumpSpeed 7, 0, -1 (0xf3c610 case 0x1c: +0x1ae0 + 8, fields +0x1af8 / +0x1b10)
-from dev/ground_jump's whole config. The recorded type-0x1c jump (high_swings.tsair) has rise gravity 32.653 = 2 * 2 /
+come from dev/ground_jump's whole config (air tuning perchMotion / perchSpeed). The recorded type-0x1c jump (high_swings.tsair) has rise gravity 32.653 = 2 * 2 /
 0.35^2 and fall gravity 44.444 = 2 * 2 / 0.3^2. PerchEnter's type 0x1e takes 0xf3c0d0's and 0xf3c610's default case
 (the stand jump's).
 
@@ -284,11 +284,40 @@ HeroStateBeamMove 0xb237d90.
 (151,023 dynamic spline), 0 mismatches; mutations 12/14 (data/scratch/abilities/mut_move.sh; survivors: the m max order
 and the sum order, equivalent without two different NaN payloads).
 
+## BeamMove Local (ported, `port/state/beam_move.cpp`, `state_beam_move.h`)
+
+The walk along a beam. Phases (+0x1c8, StateValue): 0 pick the start clip, 1 start, 2 walk, 3 stop.
+- Inputs 0x1210620: stick (dead zone 0.14, raw, then lastDir), walk direction bits +0x2ad from the stick within
+  inputMotionAngle + 5 of the tangent, the next ref while blending, a path point up to 3 m ahead, timers, stop bit.
+- Clip events 0x120f500, gait and speed 0x120ee00, motion 0x120e520 (offset decay, start / stop root speed, the ref
+  moved by MoveRef 0xfa54e0 at 91 degrees, blending onto next), facing 0x120dd90, phases 0x120f740 with Play 0x12110e0,
+  camera alignment 0x120fde0.
+- Batch A 0x12101d0: base batch 0x1204d00; when not blending (phases 1 / 3: 0.06 s after startTime / stopTime) the
+  finder's entry 0.66 m ahead or with the stick NextBeam 0x1203f70 becomes next; inputs; mover mode 0x115cb90 (3 in the
+  stop phase or a start clip with a variant, else 2); camera flag [[cache+0x128]+0xc9a6]; motion, facing, phases; graph
+  message on [this+0xf8] (move, facing, +0x2ad bit 7, speed, gait, clip, variant, pitch, turnStart; 0x3678bf0); camera.
+- Batch B driver 0x120dc70 (dt times +0x18 for Locals with +0x25 bit 0 and not bit 1): BeamLook 0x1204d70, the update
+  message 0x120f370 on [this+0xf0] (since, 0.05 above 100; speed, gait, clip, variant, pitch; 0x3678e20) when the time
+  since the last one is above 0.1 s, the time in state is 0 (or NaN) or +0x2ae bit 3 is set, then 0x29ba030.
+- OnEnter 0x120cf90: base enter 0x12039b0; +0x2ac bit 1 = !request +0x40 (start clip), +0x2ae bits 5 / 7 from +0x42 /
+  +0x43, anim +0x3c; walk direction from the stick (0x1204470 at inputMotionAngle, 0.05) unless +0x41, else the actor's
+  forward . tangent > 0 (outside t 0.03..0.97: t < 0.5, NaN true), inverted by the ref's flag (+0x40 of the ref, not of
+  the request); offset = position - ref point; offsetVy = min(mover velocity y (vf+0x80 excludePlatform 0), -4);
+  [cache+0x2d8]+0x240 = -1; message defs 0x3505f00; vf20 0x120d950 (inputs and gait with dt 0, RefreshSides, phases).
+- vf21 0x120d990: the processor's message (0x120c410): speed, gait, clip, variant, 0x5263ab89 = !(+0x2ae bit 7),
+  turnStart. OnExit 0x120d920: base exit 0x1219040, +0x2ac bit 4 off, camera alignment.
+
+`state_beam_move_local_oracle` (tests/state, exe vs port, every engine leaf stubbed and logged): 1,000,000 cases per
+section, 0 mismatches (inputs 172,340 stops; motion 235,213 finished blends; phases 259,388 restarts; batch A 249,057
+fetches, 33.0M engine calls; batch B 904,818 updates; OnEnter 188,196 directions by the stick). Mutations: batch A 17/19,
+batch B 11/11, lifecycle 25/27; the survivors are equivalent (a NaN turnTime, phase time exactly 0.35, vy exactly -4,
+t = 0.5 which lies inside the 0.03..0.97 band). OnEnter's writes of +0x2ad bits 3 / 4 are left out: vf20's inputs
+overwrite them.
+
 ## Not ported
 
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
 processor (OnExit 0x12088c0, vfa0 0x12089a0, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove
-(processor 0xb237d90: OnEnter 0x120b7f0, update 0x120ccd0, OnExit 0x120b820; Local 0xb237e90: OnEnter 0x120cf90,
-CheckTransitions 0x120d250, OnExit 0x120d920, batches 0x12101d0 / 0x120f370), HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
+(processor 0xb237d90: OnEnter 0x120b7f0, update 0x120ccd0, OnExit 0x120b820; Local CheckTransitions 0x120d250), HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
 0x1204be0 (TM vf102 TransitionGroundFreeRun) / TM vf104 0x1114df0 (vf105 free-run launch search) / vf99 0x1113e10 (vf100
 TransitionJumpDownFromLedge), BeamIdleChargeJump vf12.

@@ -30,8 +30,6 @@
 #include "msm2/launch_tm.h"
 #include "msm2/state.h"
 #include "msm2/state_beam.h"
-#include "msm2/state_ground_jump.h"
-#include "msm2/state_wall_attach_jump.h"
 #include "tminput.h"
 #include "traversal.h"
 
@@ -47,8 +45,6 @@ class SwingAnim;
 struct BeamTuning {
     msm2::state::BeamWalkConfig walk;  // HeroTraversalConfig.BeamWalkConfig
     msm2::state::PerchTypeIds ids;     // u32 globals 0xb237e0c, 0xb2378bc, 0xb24d1fc
-    msm2::state::JumpMotionConfig jumpMotion;  // 0xf3c0d0(actor, 0x1c): HeroTraversalConfig +0x1500
-    msm2::state::GroundJumpSpeed jumpSpeed;    // 0xf3c610(actor, 0x1c): +0x1af8, +0x1b10
 };
 std::unique_ptr<BeamTuning> loadBeamTuning(const std::string& path);
 
@@ -112,7 +108,6 @@ public:
     const Mat4& pose() const;   // hero world matrix while active
     Vec3 velocity() const;      // hero velocity of the last frame while active
     const msm2::ledge::Entry& ref() const;  // the perched LedgeRef while active
-    const BeamTuning& tuning() const;
 
 private:
     struct Impl;

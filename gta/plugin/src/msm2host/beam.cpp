@@ -35,14 +35,11 @@ std::unique_ptr<BeamTuning> loadBeamTuning(const std::string& path) {
     if (!in) throw std::runtime_error("HostBeam: cannot open " + path);
     char magic[8];
     in.read(magic, 8);
-    if (!in || std::memcmp(magic, "TSBM0002", 8) != 0) throw std::runtime_error("HostBeam: not a TSBM0002 file: " + path);
+    if (!in || std::memcmp(magic, "TSBM0001", 8) != 0) throw std::runtime_error("HostBeam: not a TSBM0001 file: " + path);
     auto t = std::make_unique<BeamTuning>();
     in.read(reinterpret_cast<char*>(&t->walk), sizeof t->walk);
     in.read(reinterpret_cast<char*>(&t->ids), sizeof t->ids);
-    in.read(reinterpret_cast<char*>(&t->jumpMotion), sizeof t->jumpMotion);
-    in.read(reinterpret_cast<char*>(&t->jumpSpeed), sizeof t->jumpSpeed);
     if (!in) throw std::runtime_error("HostBeam: truncated " + path);
-    if (in.peek() != std::char_traits<char>::eof()) throw std::runtime_error("HostBeam: trailing bytes in " + path);
     return t;
 }
 
@@ -564,7 +561,5 @@ HostBeam::State HostBeam::state() const { return m_->state; }
 const Mat4& HostBeam::pose() const { return m_->pose; }
 Vec3 HostBeam::velocity() const { return m_->vel; }
 const msm2::ledge::Entry& HostBeam::ref() const { return m_->ref; }
-
-const BeamTuning& HostBeam::tuning() const { return *m_->tun; }
 
 }  // namespace msm2host

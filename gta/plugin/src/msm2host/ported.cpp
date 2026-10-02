@@ -2913,7 +2913,7 @@ private:
             if (type == kJumpGround || type == kJumpStand || type == 0x1e) return o->airTun_->standMotion;
             if (type == kJumpSprint) return o->airTun_->sprintMotion;
             if (type == kJumpParkourLaunch) return o->airTun_->parkourMotion;
-            if (type == kJumpPerch) return o->beam_.tuning().jumpMotion;
+            if (type == kJumpPerch) return o->airTun_->perchMotion;
             unhosted("0xf3c0d0 jump type");
         }
         float StickInput() override {
@@ -2943,7 +2943,7 @@ private:
             if (type == kJumpGround || type == kJumpStand || type == 0x1e) return o->airTun_->standSpeed;
             if (type == kJumpSprint) return o->airTun_->sprintSpeed;
             if (type == kJumpParkourLaunch) return o->airTun_->parkourSpeed;
-            if (type == kJumpPerch) return o->beam_.tuning().jumpSpeed;
+            if (type == kJumpPerch) return o->airTun_->perchSpeed;
             unhosted("0xf3c610 jump type");
         }
         Vec3 PlanarVelocity() override { return st::MoverPlanarVelocity(o->smover()); }
