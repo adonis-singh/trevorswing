@@ -79,18 +79,12 @@ msm2::tracker::SetFallModeEvent FallModeEventOf(const ag::ClipEvent& e) {
 }
 
 GraphSwingAnim::GraphSwingAnim(const std::string& dir)
-    : graph_(loadData(dir), picker()),
+    : data_(loadData(dir)),
+      graph_(data_, picker()),
       roots_(ag::RootTracks::Load(dir + "/peter_root.tsr")),
       joints_(ag::JointTracks::Load(dir + "/peter_joints.tsj")),
-      entityPose_{{kChest, std::nullopt}, {kLocator, std::nullopt}},
       list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())) {
-    select_.rng[0] = 123456789;  // the game's generator state at swing entry is not reproducible; Marsaglia's seed
-    select_.rng[1] = 362436069;
-    select_.rng[2] = 521288629;
-    select_.rng[3] = 88675123;
-    // Actor tags: the tracker's SetFallMode sets kFallMode through tag(); AirPose is its mode 0.
-    graph_.SetTag(kFallMode, kFallModeAirPose);
-    graph_.SetTag(kIndex, kIndexOne);
+    reset();
     std::ifstream f(dir + "/peter_clips.tsv");
     if (!f) throw std::runtime_error("cannot read " + dir + "/peter_clips.tsv");
     std::string line;
@@ -117,6 +111,20 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
         baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
                             hexes(modes)};
     }
+}
+
+void GraphSwingAnim::reset() {
+    graph_ = ag::Graph(data_, picker());
+    events_.clear();
+    entityPose_ = {{kChest, std::nullopt}, {kLocator, std::nullopt}};
+    select_ = {};
+    select_.rng[0] = 123456789;  // the game's generator state at swing entry is not reproducible; Marsaglia's seed
+    select_.rng[1] = 362436069;
+    select_.rng[2] = 521288629;
+    select_.rng[3] = 88675123;
+    // Actor tags: the tracker's SetFallMode sets kFallMode through tag(); AirPose is its mode 0.
+    graph_.SetTag(kFallMode, kFallModeAirPose);
+    graph_.SetTag(kIndex, kIndexOne);
 }
 
 ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0, float t1) const {

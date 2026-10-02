@@ -41,6 +41,9 @@ public:
     // swinganims.tsal from anim/swing_anim_list.py, peter_root.tsr from anim/bake_root.py, peter_joints.tsj from
     // anim/bake_joints.py).
     explicit GraphSwingAnim(const std::string& dir);
+    // A new hero graph and swing-anim selection state, as at construction. Every traversal entry starts from one: GTA
+    // ran no hero graph since the last exit, and a layer left playing would clock the entry's request in sync with it.
+    void reset();
     msm2::anim::AnimGraph& graph() override { return graph_; }
     msm2::anim::SwingAnimEngine& engine() override { return engine_; }
     void frameStart(float dt) override;
@@ -115,6 +118,7 @@ private:
     };
     msm2::animgraph::Graph::JointSample jointSample(uint32_t joint) const;
 
+    std::shared_ptr<const msm2::animgraph::Data> data_;  // peter.tsag
     msm2::animgraph::Graph graph_;
     std::vector<msm2::animgraph::Graph::Event> events_;
     std::unordered_map<uint32_t, Baked> baked_;

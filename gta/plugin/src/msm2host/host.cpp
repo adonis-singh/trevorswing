@@ -108,6 +108,7 @@ void Host::enter(const float* velGta, const uint8_t* jump, bool perch) {
     if (velGta) ENTITY::SET_ENTITY_VELOCITY(p, velGta[0], velGta[1], velGta[2]);
     voice_.entered(p);
     world_.beginFrame(s.pos, 150.0f, p);
+    swingAnim_->reset();
     {
         GameMxcsr game;
         trav_->enter(s, world_);
