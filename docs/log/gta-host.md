@@ -307,3 +307,9 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   grounded(), and on ground() frames move_ still holds Fall. StateFlag and FallLocal now answer false on ground()
   frames. tse_game without the takeoff seed (ground() from row 0): 9a0ad29c +0x76f 0x30 from row 1, exertion 2.1 s by
   row 90; the fix 0x0 and 0.
+- Both fixes removed the exertion latch (sbslaunch3-20261002-194345: +0x76f 0x0 standing) but the 1.7 m lead stayed.
+  What is left at the take start is momentum: +0x334 (fall) 8.5 = cap, +0x338 1.0, stage 3, +0x730 55. The tuning
+  snapshot has +0x76e 0x10 (hold) with momentum 0; with hold set, update.cpp keeps fall = max(+0x334, fall), and
+  only a swing entering mode 3 clears the bit. trkprobe-20261002-195456: already 8.5/1.0/0x10 on the first logged
+  frame after boot, all velocities 0; neither sbs-style `tp` changes it. So a fast downward GTA velocity during boot
+  (switch or streaming teleport) pins it for the session; tse_game never sees one.
