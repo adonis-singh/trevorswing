@@ -544,3 +544,11 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   peter_wallrun_side calls it twice, true. The 5-frame early entry has another cause.
 - Impl::RequestFacing calls msm2::anim::RequestFacing (facing_oracle) through GraphFacing; only keep-clip
   re-entries reach it, peter_wallrun_up tse_game identical frame by frame.
+
+## 10-02 20:30 Wall run jump web lines
+- HeroStateWallRunJump's "landing effects" ([cache+0x2e8] 0xaac7a0 kind 3 / 0xab5290 / 0xab25e0) are web lines:
+  variant 1 = fx_a, 0 = fx_b, the event value (+0x138, HandType) 1 / 2 / other picks one or both. Host:
+  RegisterEvents sets the flag, motion delivers anim.events() from the next advance, JumpProcPredict places the
+  lines at pred.land; HostWallRun::line returns them while jumping.
+- wallrun_host 113/0: the third run's hop has left 14 and right 13 line frames of 23, ends y 24.4 / 24.5 vs
+  landing 23.2. Plugin builds.
