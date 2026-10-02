@@ -103,3 +103,14 @@
   not null-checked) / OnExit 0x12f6520, driver OnEnter 0x12f6730 ([cache+0x108] not null-checked) /
   CheckTransitions 0x12f6830 (-> TM vf100 with force). The clip-rate formula shared with JumpDismount is
   GraphStateRate. state_pivot_dismount_oracle 1M, 20M checks, 0 mismatches; mutations 29/30 (mut_pivot*.txt).
+- 05:45 Where the ledge drops come from (SSM_RequestState scan, data/scratch/lead/find_states.py): every
+  JumpDismount request in the test set follows HeroStateSprintMount (its +0x320 TransitionJumpDownFromLedge) or
+  HeroStateJumpLand; types 8 (5x) and 10 (1x) in swing_jump_chain, 8 in corners_turns and peter_swing_jump_chain,
+  no type 9. The pivot is requested 4 times, all in corners_turns.
+- 05:55 Pivot motion step 0x12f6b30 ported (the driver's only batch, ClassInfo +0x00 0x12f69a0): oracle extended,
+  1M cases, 25M checks, 0 mismatches; mutations 14/14 (mut_pivot_motion.txt). Lock calls renamed (the driver's
+  "macros" are HeroAbilityLock vf10/vf11 on [cache+0x60]).
+- 06:00 JumpDismount host in AirDriver (msm2host/dismount.h): enterDismount wraps JumpOnEnter and the hosted
+  HeroStateJump OnEnter with the dismount OnEnters (locks 0x1f/0x1c on the host's HeroAbilityLock, graph variables,
+  clip rate from layer 0's instance, TM +0x9c), CheckEnv vf38 12 / vf64, OnExit releases the locks on every way out
+  of the state (and on reset). Needs the type 8/10 kinds in TSAIR012 (swing-host). air_host passes, clang + mingw build.
