@@ -217,3 +217,15 @@ assert fails. Root cause is the missing swept landing (swing-host's area).
   plaza (c09e57c2); launch PASS 547/558 root 34.4, truck PASS 27/29.
 - Plugin qpc_us is CLOCK_MONOTONIC_RAW + the wav offset; video frames map through render()'s conversion, not by
   qpc_us against mono_ns directly (a direct match is ~130 frames off).
+
+## 10-02 13:00 demo30, exit8-11
+- demo30-20261002-120701 (cefdcfa, all 4): air_zip, launch pass; street fails on crawl_towallrun_r (heading 71 -> 160
+  in one frame at 3895; perch-issue's HostWallCrawl MovePose per swing-port); truck on the fall's velocity alternating
+  6.5 / -0.3 m/s after swing_drop, heading 72 <-> 255 (swing-host).
+- exit8 (845f2780): 150 m/s ground jump again. exit9/exit10 (0c29a885, vf14 record clear): jump normal, landing
+  -3.0,-775.4 / -3.5,-775.2. exit10's sidewalk car was against the planter wall; Y did nothing.
+- exit_gta.py now parks the car on the road node nearest x y z (exit11: 0.25,-765.75 h248.7).
+- exit11 (b1d51d72) walked 1.9 m/s before A: stand_jump sank to height 0.09 without landing, swing in the road,
+  5 swing/release cycles, a 150 m/s release at 3848, then under the street through an engine collision hole
+  (x 105-140, y -845..-825: no hit z 60..-60). 4034: fall started 0.6 m above ground and passed it on a 67 ms frame;
+  the engine capsule cast there hits at t = 0 also when started inside (fallthru/cap.cpp).
