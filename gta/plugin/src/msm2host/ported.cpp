@@ -528,7 +528,7 @@ public:
         kickStart_ = false;
         grounded_ = false;
         disp_ = {};
-        anim_.frameStart(dt);
+        animAdvanced_ = false;
         zip_.frameStart(dt);
 
         cameraRemoveEffects();
@@ -564,6 +564,7 @@ public:
         else if (move_ == Move::LedgeVault) ledgeVaultFrame();
         else if (move_ == Move::Slingshot) slingFrame();
         else airFrame(dt);
+        animAdvance();
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
         msm2::wallprobe::WallBasis crawlBasis;
         if (crawl_->wallBasis(crawlFrameIn(), crawlHost_, &crawlBasis)) wallRun_->probeBasis(crawlBasis);
@@ -625,6 +626,18 @@ public:
     }
 
 private:
+    // The frame's graph advance (0x28d4560, every entity's graph): MSM2 runs it after the hero state's
+    // CheckTransitions and the OnExit/OnEnter they lead to, before the motion (dev/peter_jump_zips 9185: Jump vf27,
+    // TransitionFall, Fall OnEnter with its clip request, the advances, Fall batch A, Jump Motion), so checks read
+    // the clip clock before this frame's step. Runs before the frame's first motion, or after the checks when no
+    // motion runs. STAND-IN: the crawl, sprint mount, pivot, perch and slingshot run checks and motion in one call
+    // and advance before it.
+    void animAdvance() {
+        if (animAdvanced_) return;
+        anim_.frameStart(dt_);
+        animAdvanced_ = true;
+    }
+
     // MSM2 runs the HTM batch update 0x113cf10, the stick lock's 0x145c210 and the tracker frame update 0xf348e0
     // after the hero state's motion.
     void batchFrame(bool jumpState) {
@@ -1029,6 +1042,7 @@ private:
     }
 
     void airMotion() {
+        animAdvance();
         AirDriver::Motion m = air_.motion(airFrame());
         disp_ = m.disp;
         moverFull().facingRates = m.rates;
@@ -1140,6 +1154,7 @@ private:
     }
 
     void swingMotion(float dt) {
+        animAdvance();
         msm2::SwingMotionEnv e{swingEnv(), now_, false};
         action_ = {};
         actions_ = 0;
@@ -1325,6 +1340,7 @@ private:
     // Batch A 0x1392450: the motion vf25, then MoverStandard_Move with the facing vf26 (processor +0x150; +0x1bc,
     // the snap, is never set), whose facing spring turns the hero toward the zip.
     void zipMotion() {
+        animAdvance();
         disp_ = zip_.motion(zipFrameIn(), *world_);
         moverFacing(zip_.processor().dir, false);
     }
@@ -1394,6 +1410,7 @@ private:
     }
 
     void ledgeCrestMotion() {
+        animAdvance();
         float m74, m78;
         std::memcpy(&m74, mover_ + 0x74, 4);
         std::memcpy(&m78, mover_ + 0x78, 4);
@@ -1651,6 +1668,7 @@ private:
     }
 
     void launchMotion() {
+        animAdvance();
         const HostLaunch::Motion m = launch_.motion(launchIn_, launchHost_, *world_);
         st::TmSet<uint8_t>(tm(), 0xa56, m.tmA56);
         st::TmSet<float>(tm(), 0x9c, m.tm9c);
@@ -1887,6 +1905,7 @@ private:
     }
 
     void wallRunMotion(const WallRunFrame& f) {
+        animAdvance();
         const HostWallRun::Motion m = wallRun_->motion(f, wallRunHost_);
         wallRun_->batch(f, wallRunHost_);
         disp_ = m.disp;
@@ -2040,6 +2059,7 @@ private:
 
     void crawlFrame() {
         crawlNext_ = CrawlNext::None;
+        animAdvance();
         if (crawl_->frame(crawlFrameIn(), crawlHost_)) {
             crawlPose();
             return;
@@ -2171,11 +2191,13 @@ private:
         air_.stateChanged(now_);
         zip_.stateChanged(ZipState::SprintMount);
         mountNext_ = MountNext::None;
+        animAdvance();
         ledgeMotion(sprintMount_->enter(sprintMountReq_, sprintMountFrameIn(), sprintMountHost_, sprintMountCam_));
     }
 
     void sprintMountFrame() {
         HostScaledLedge::Motion m;
+        animAdvance();
         if (sprintMount_->frame(sprintMountFrameIn(), sprintMountHost_, sprintMountCam_, &m)) {
             ledgeMotion(m);
             return;
@@ -2255,6 +2277,7 @@ private:
         camTarget_.stateChange();
         const ScaledLedgeFrame f = scaledLedgeFrameIn();
         scaledLedge_->enter(req, jump, f, sprintMountCam_);
+        animAdvance();
         ledgeMotion(scaledLedge_->motion(f, sprintMountCam_));
     }
 
@@ -2263,6 +2286,7 @@ private:
         ledgeNext_ = LedgeNext::None;
         const ScaledLedgeExit exit = scaledLedge_->check(f, sprintMountCam_, scaledLedgeExits_);
         if (exit == ScaledLedgeExit::None) {
+            animAdvance();
             ledgeMotion(scaledLedge_->motion(f, sprintMountCam_));
             return;
         }
@@ -2290,6 +2314,7 @@ private:
                 camTarget_.stateChange();
                 vaultNext_ = VaultNext::None;
                 ledgeVault_->enter(scaledLedge_->ledgeVault(), ledgeVaultCam_, tracker(), now_);
+                animAdvance();
                 ledgeMotion(ledgeVault_->motion(dt_, xf_, mover_));
                 return;
             case ScaledLedgeExit::Fall: {
@@ -2336,6 +2361,7 @@ private:
 
     void ledgeVaultFrame() {
         if (!ledgeVault_->check(ledgeVaultExits_, ledgeVaultCam_)) {
+            animAdvance();
             ledgeMotion(ledgeVault_->motion(dt_, xf_, mover_));
             return;
         }
@@ -2437,11 +2463,13 @@ private:
         afterZip_ = false;
         air_.stateChanged(now_);
         pivot_ = std::make_unique<HostPivotDismount>(anim_);
+        animAdvance();
         pivotEntryMotion_ = pivot_->enter(pivotReq_, pivotFrameIn(), pivotHost_);
         pivotMotion(pivotEntryMotion_);
     }
 
     void pivotFrame() {
+        animAdvance();
         if (pivotEntry_) {
             pivotEntry_ = false;
             pivotMotion(pivotEntryMotion_);
@@ -2600,6 +2628,7 @@ private:
 
     void perchFrame() {
         beamNext_ = BeamNext::None;
+        animAdvance();
         if (beam_.frame(beamFrameIn(), beamHost_)) {
             perchPose();
             return;
@@ -2737,6 +2766,7 @@ private:
     }
 
     void kickMotion() {
+        animAdvance();
         const KickMotion m = kick_.step(kickFrameIn(), *world_);
         disp_ = m.disp;
         forward_ = m.dir;
@@ -2941,6 +2971,7 @@ private:
     }
 
     void glideMotion(const WingsFrame& f) {
+        animAdvance();
         const HostWings::Motion m = wings_.update(f, *this);
         disp_ = m.disp;
         forward_ = normalized(Vec3{m.facing.x, 0, m.facing.z});
@@ -3417,6 +3448,7 @@ private:
         slingNext_ = SlingNext::None;
         const bool entry = slingEntry_;
         slingEntry_ = false;
+        animAdvance();
         if (sling_.frame(slingFrameIn(), entry, slingHost_)) {
             slingPose();
             return;
@@ -3776,6 +3808,7 @@ private:
     float stickMag_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
     bool onGround_ = false;  // ground() runs this frame: GTA's locomotion holds the hero
+    bool animAdvanced_ = false;  // animAdvance ran this step
     msm2::SwingAction action_{};
     int actions_ = 0;
     st::SwingJumpRequest jumpStore_{};

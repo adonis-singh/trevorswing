@@ -45,7 +45,8 @@ public:
     virtual ~SwingAnim() = default;
     virtual msm2::anim::AnimGraph& graph() = 0;
     virtual msm2::anim::SwingAnimEngine& engine() = 0;
-    // 0x28db140: advances every graph layer clock by dt at the start of the frame, before the hero states run.
+    // 0x28d4560: advances every graph layer clock by dt, once per frame after the hero state's CheckTransitions and
+    // OnEnter and before its motion.
     virtual void frameStart(float dt) = 0;
     // The clip events of frameStart's advance (Graph::Events), for this frame's handlers (the game delivers an
     // advance's events at the start of the next frame). Valid until the next frameStart.
