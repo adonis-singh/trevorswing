@@ -6,9 +6,9 @@
 //          HostWallRun::reenter, this state to enter()] -> motion() -> batch()
 //   jump: check() [0x13481a0; true: into the wall run through TransitionWallRun (b4 ? 0x8013 : 0x13) or the fall,
 //         both OnExits ran] -> motion() [batch 1] -> batch() [batch 2, then the driver's batch]
+// The clip's Start/StopWebLineEvents set the lines, kept here per hand (line()).
 // STAND-INs: no MSM2 mover wall attach, the host's walls are not entities (wall handle 0, entity space is
-// world space), no web line system ([cache+0x2e8]: no lines on the clip events), the wall run taken notice
-// [[tm+0x658]+0x60] vf+0x50 is not sent.
+// world space), the wall run taken notice [[tm+0x658]+0x60] vf+0x50 is not sent.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -41,6 +41,7 @@ public:
     void motion(WallRunCornerHost& h);
     void batch(WallRunCornerHost& h);
     bool active() const;
+    WebLine line(int hand) const;  // hand 0 left, 1 right
 
 private:
     struct Impl;

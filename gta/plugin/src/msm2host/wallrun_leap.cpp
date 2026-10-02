@@ -3,8 +3,6 @@
 
 #include <cstring>
 #include <stdexcept>
-#include <string>
-
 #include "coords.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
@@ -16,10 +14,6 @@ namespace ag = msm2::animgraph;
 namespace wr = msm2::wallrun;
 
 namespace {
-
-[[noreturn]] void unreachable(const char* what) {
-    throw std::logic_error(std::string("wall run leap: ") + what + " is not reached on the host");
-}
 
 // The hero's entity handle. Host wall handles are World entities (24 bits), so they never equal it.
 constexpr uint32_t kHeroKey = 0x80000000u;

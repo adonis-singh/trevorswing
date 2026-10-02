@@ -483,6 +483,8 @@ struct RangedRun {
   std::vector<uint32_t> clips;              // layer 0 classes in RangedEntry, in order
   Vec3 exitPos{};
   float minZ = 1e30f;  // furthest out from the face in RangedEntry
+  int lineFrames[2] = {};  // frames with hand 0 / 1's web line
+  Vec3 lineEnd[2]{};
 };
 
 RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, Host& h, Vec3 pos,
@@ -545,6 +547,8 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
     if (moving) {
       const HostWallRun::Motion m = wr.motion(f, h);
       wr.batch(f, h);
+      for (int hand = 0; hand < 2; hand++)
+        if (const WebLine l = wr.line(hand); l.on) r.lineFrames[hand]++, r.lineEnd[hand] = l.anchor;
       pos = pos + m.disp;
       vel = m.disp * (1.0f / dt);
       fwd = m.facing;
@@ -1010,6 +1014,13 @@ int main(int argc, char** argv) {
   for (uint32_t c : rr.clips) std::printf(" %08x", c);
   std::printf(", out to z %.2f, ended frame %d at (%.2f, %.2f, %.2f) into the wall run %d, falls %d, locks %d\n",
               rr.minZ, rr.exitFrame, rr.exitPos.x, rr.exitPos.y, rr.exitPos.z, int(rr.wallRun), re.falls, re.locks);
+  std::printf("ranged entry lines: hand 0 %d frames to (%.2f, %.2f, %.2f), hand 1 %d frames to (%.2f, %.2f, %.2f)\n",
+              rr.lineFrames[0], rr.lineEnd[0].x, rr.lineEnd[0].y, rr.lineEnd[0].z, rr.lineFrames[1], rr.lineEnd[1].x,
+              rr.lineEnd[1].y, rr.lineEnd[1].z);
+  k.eq_u32(rr.lineFrames[0] > 0 && rr.lineFrames[1] > 0 && rr.lineFrames[0] < rr.frames &&
+               rr.lineFrames[1] < rr.frames && Len(rr.lineEnd[0] - Vec3{0.0f, 6.0f, 0.0f}) < 0.01f &&
+               Len(rr.lineEnd[1] - Vec3{0.0f, 6.0f, 0.0f}) < 0.01f,
+           1, "the clip's StartWebLineEvents shoot both hands' lines 1 m over the ledge", 0);
   k.eq_u32(rr.requested && !rr.reentry, 1, "TransitionWallRunLedge's sweeps pass and it asks for RangedEntry", 0);
   k.eq_u32(rr.clips.size() == 2 && rr.clips[0] == 0x93b546a1 && rr.clips[1] == 0xc97297d5, 1,
            "the low pair from below the ledge: clip 1, then clip 2", 0);

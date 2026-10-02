@@ -3,8 +3,6 @@
 
 #include <cstring>
 #include <stdexcept>
-#include <string>
-
 #include "camera.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
@@ -13,14 +11,6 @@ namespace msm2host {
 
 namespace ag = msm2::animgraph;
 namespace wr = msm2::wallrun;
-
-namespace {
-
-[[noreturn]] void unreachable(const char* what) {
-    throw std::logic_error(std::string("wall run corner hook: ") + what + " is not reached on the host");
-}
-
-}  // namespace
 
 void CornerCameraHint(HostCamera& cam, const wr::WallRunCornerCameraHint& hint, double time) {
     cam::CameraSettleDesc d{};

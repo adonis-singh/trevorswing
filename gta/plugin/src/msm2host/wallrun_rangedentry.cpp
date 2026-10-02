@@ -13,6 +13,7 @@
 #include "msm2/anim_warp.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
+#include "swing_anim_graph.h"
 #include "traversal.h"
 #include "wallprobe.h"
 
@@ -22,6 +23,8 @@ namespace ag = msm2::animgraph;
 namespace wr = msm2::wallrun;
 
 namespace {
+
+constexpr uint32_t kStartWebLine = 0xc2b52c3b, kStopWebLine = 0x430d2232;
 
 [[noreturn]] void unreachable(const char* what) {
     throw std::logic_error(std::string("wall run ranged entry: ") + what + " is not reached on the host");
@@ -44,6 +47,10 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
     std::vector<RayHit> hits;  // the transition's sweep hits by id - 1
     bool requested = false;
     bool on = false;
+    WebLine lines[2]{};
+    // OnEnter's callbacks 0x1347190 / 0x13471c0 see the graph advances after OnEnter, so the events of the entry
+    // frame's advance are not delivered.
+    bool events = false, eventsLive = false;
 
     // 0x28c7f70's graph reads on the host graph's layer 0.
     struct WarpW final : msm2::anim::WarpWorld {
@@ -139,7 +146,13 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
     }
     void AnimRequest(uint32_t a) override { graph.Request(a, -1.0f); }
     void AnimRate(float rate) override { graph.SetRate(rate, 0); }
-    void RegisterEvents() override {}  // STAND-IN: no event system, so the clip events ask for no lines
+    void RegisterEvents() override { events = true; }
+    void deliverEvents() {
+        for (const ag::Graph::Event& e : anim.events()) {
+            if (e.ev->type == kStartWebLine) wr::RangedEntryLineEvent(p, WebLineHandOf(*e.ev));
+            if (e.ev->type == kStopWebLine) wr::RangedEntryLineEventEnd(p);
+        }
+    }
     Vec3 ActorPosition() override { return row(f().hero, 3); }
     float LayerTime() override { return graph.LayerTime(0); }
     // Graph +0xa0 bit 0 is set while layer 0 plays; +0xa8 bit 0 once its clip is at its end.
@@ -153,10 +166,16 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
     Vec3 LayerRootPosition() override { return anim.rootMotion(clip(), 0.0f, clip().Time()).t; }
     Vec3 FrameRootTranslation() override { return anim.frameRoot(clip()).t; }
     void Move(const Vec3& disp, const Vec3& facing, bool) override { h->MoverMove(disp, facing); }
-    bool WebLines() override { return false; }  // STAND-IN: no web line system
-    void StartLine(uint32_t*, int) override { unreachable("web line start"); }
-    void AimLine(uint32_t, uint32_t, const Vec3&) override { unreachable("web line target"); }
-    void ReleaseLine(uint32_t*) override { unreachable("web line release"); }
+    bool WebLines() override { return true; }
+    void StartLine(uint32_t* line, int hand) override {
+        *line = uint32_t(hand) + 1;
+        lines[hand] = {};
+    }
+    void AimLine(uint32_t line, uint32_t, const Vec3& point) override { lines[line - 1] = {true, point}; }
+    void ReleaseLine(uint32_t* line) override {
+        lines[*line - 1] = {};
+        *line = 0;
+    }
 
     // WallRunRangedEntryLocalCalls
     void CameraEnter() override { f().heroCamera->targetMode(1, 2); }
@@ -186,6 +205,8 @@ void HostWallRunRangedEntry::reset() {
     m.reentry.reset();
     m.requested = false;
     m.on = false;
+    m.lines[0] = m.lines[1] = {};
+    m.events = m.eventsLive = false;
 }
 
 // The request's type id (u32 0xb24c4bc) is not read on the host.
@@ -221,12 +242,15 @@ bool HostWallRunRangedEntry::check(WallRunCornerHost& h) {
     wr::RangedEntryLocalOnExit(m);
     wr::RangedEntryOnExit(m.p, m);
     m.on = false;
+    m.events = m.eventsLive = false;
     return true;
 }
 
 void HostWallRunRangedEntry::motion(WallRunCornerHost& h) {
     Impl& m = *m_;
     m.h = &h;
+    if (m.eventsLive) m.deliverEvents();
+    m.eventsLive = m.events;
     wr::RangedEntryUpdate(m.p, m);
 }
 
@@ -238,5 +262,6 @@ void HostWallRunRangedEntry::batch(WallRunCornerHost& h) {
 }
 
 bool HostWallRunRangedEntry::active() const { return m_->on; }
+WebLine HostWallRunRangedEntry::line(int hand) const { return m_->lines[hand]; }
 
 }  // namespace msm2host

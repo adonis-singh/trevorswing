@@ -5,8 +5,6 @@
 #include <cstring>
 #include <map>
 #include <stdexcept>
-#include <string>
-
 #include "camera.h"
 #include "coords.h"
 #include "graph_facing.h"
@@ -20,10 +18,6 @@ namespace ag = msm2::animgraph;
 namespace wr = msm2::wallrun;
 
 namespace {
-
-[[noreturn]] void unreachable(const char* what) {
-    throw std::logic_error(std::string("wall run anim to wall run: ") + what + " is not reached on the host");
-}
 
 constexpr uint32_t kSyncJoint = 0xbc899af4;
 constexpr uint32_t kStartWebLine = 0xc2b52c3b, kStopWebLine = 0x430d2232;
