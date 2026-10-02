@@ -36,13 +36,13 @@ PADS = REPO / "gta-re/pads/testset"
 SNAP = REPO / "data/recordings/gta/ew_snapshot.bin"
 TRACER = REPO / "build/engine/tse_ped_dump_trace"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
-# pedphys.spec hooks with no translation yet, run on the exe by the snapshot fetch
-UNTRANSLATED = ["pp_impacts", "nf_pair"]
+# pedphys.spec hooks the snapshot fetch also runs per call on the exe (states the --loop run does not reach)
+PER_CALL = ["pp_process", "pp_impacts", "nf_pair"]
 
 
 def fetch_snapshot(names, settled=16):
     """Pages the ped physics step needs beyond the recordings: run each recording's whole step (tse_ped_dump_trace
-    --loop, the run ped_image.py captures from) and the untranslated hooks on the exe (UNTRANSLATED, per hook), read
+    --loop, the run ped_image.py captures from) and the PER_CALL hooks on the exe one call at a time, read
     every page they report missing from the live game with peek (a round's tracer runs 8 at a time), repeat until a
     round asks for fewer than settled new pages (from round 4 on, each round adds a few pages of zero-page walks,
     03:02 board). Missing pages are zero-filled while they are missing, so a round can ask for pages a later round no
@@ -54,7 +54,7 @@ def fetch_snapshot(names, settled=16):
         SNAP.unlink()
     scratch = REPO / "data/scratch/engine-world"
     scratch.mkdir(parents=True, exist_ok=True)
-    jobs = [(n, mode) for n in names for mode in ["--loop"] + UNTRANSLATED]
+    jobs = [(n, mode) for n in names for mode in ["--loop"] + PER_CALL]
 
     def run(job):
         n, mode = job
