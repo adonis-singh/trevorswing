@@ -379,7 +379,9 @@ checks against GTA's outputs:
 - A state machine inside a state being left starts no transitions and takes no forced state. GTA's mv_state has
   none of the 13 changes a5d0de6f -> f4d7ce02 (and its nested machines) that a still-running moving layer would
   make after moving -> stop (sync_terrain 6733, sync_turns 7917, sync_jump 893, sync_sprint_stop 2240), and
-  stopping them adds no change that GTA has and we lack in any sync session.
+  stopping them adds no change that GTA has and we lack in any sync session. This holds into sub-networks:
+  onfootaiming, inserted in pedmotion's 09a5b381, starts no e292ccf1 -> 9b3c998d while 09a5b381 is left for
+  2be3daad (sync_strafe_armed 5332: no new synchronizer in GTA).
 - Clip tags (MoveEvent, heels) are reported for the phase range from the tag start (+0x34) to the new time, only if
   the phase went forward or a looped clip wrapped this update. The tag messages (0xf000b, 0xf000d) are handled
   by 0x1fc6e40, which branches on the tag type: a31d8f23 and b80c6ae8 tags are gated only when they carry the
@@ -427,8 +429,10 @@ checks against GTA's outputs:
     from before its first update (0). This covers walktorun_right in 404a4f59 (sync_terrain 5812, 5942), the
     stop_walk_* and start_walk_* BlendN clips and the Merge-synced clips of e1844fb5 / 3b38cc14 / d8a6e5be, which a
     separate "non-looping clip under a tag synchronizer" rule used to cover; removing that rule changes no count.
-- Doubled layers: in a transition synchronizer, a layer whose state's root node is an inlined state machine counts
-  twice: walk a9696a25 (root InlinedStateMachine 8b9141b9) as the old side, 2(1 − w), at sync_terrain 5812-5826,
+- Doubled layers: in a transition synchronizer, a layer's state counts once plus once per inlined state machine
+  from its root down the fallbacks. Pedmotion's 09a5b381 (root inlined 12f70601, fallback inlined 93c04fb5, fallback
+  plain 972f3f2a) counts three times as the old side, 3(1 − w), at sync_strafe_armed 5326-5336 (onfootaiming's
+  walk_trans 0.391 against 0.130 in the immutable synchronizer). One inlined root over a BlendN counts twice: walk a9696a25 (root InlinedStateMachine 8b9141b9) as the old side, 2(1 − w), at sync_terrain 5812-5826,
   sync_sprint_stop 1995 and sync_turns 7555, and as the new side, 2w, at sync_terrain 5934 (f4d7ce02->a9696a25);
   both sides of 279eb820->2ff5e9c0 (both roots inlined; old + new = 2) at sync_sprint_stop 2094. States rooted in a
   plain state machine (run 404a4f59, f4d7ce02) count once. Only a direct child of the transition blend counts
