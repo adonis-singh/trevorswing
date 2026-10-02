@@ -1561,6 +1561,7 @@ private:
         f.trackerSpeed = trkF(0x328);
         f.trackerMomentum = msm2::fmax_sse(trkF(0x338), trkF(0x334));
         std::memcpy(&f.trackerWallNormal, tun_->trk + 0x104, 12);
+        f.trackerLedge = tracker().standLedge;
         f.input = prompt_;
         return f;
     }

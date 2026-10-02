@@ -625,7 +625,15 @@ struct HostLaunch::Impl {
         void GraphFlag() override { m.graph.SetVarInt(0x65df552d, 0); }  // 0x28ceaf0 bool variable
         void HeroF32780() override { m.host->TrackerF32780(); }
         void ObjSetFlag(uint32_t, bool) override {}  // STAND-IN: no listener
-        bool TrackerPoint(Vec3*) override { unreachable("BendableLine tracker point"); }
+        // 0x13a4630: the tracker ledge ref, its entity live, refreshed (0xfaa060); the BendableLine notify after it
+        // has no component on LS.
+        bool TrackerPoint(Vec3* pt) override {
+            lg::Entry e = m.f->trackerLedge;
+            if (!m.valid(e.handle)) return false;
+            lg::UpdateRef(e, m.ledges);
+            *pt = e.point;
+            return true;
+        }
         // 0x28ccad0: the graph +0x628 cache of 0x28cbe50 over [0, 1e6] for layer 0's current instance.
         Quat LayerRootQuat() override { return ClipRootDelta().q; }
         // Graph +0x5b0 record: layer 0's root motion from its clip start to now.
