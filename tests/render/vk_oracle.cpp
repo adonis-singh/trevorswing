@@ -29,8 +29,9 @@ FormatSize SizeOf(VkFormat f) {
     case VK_FORMAT_BC1_RGBA_UNORM_BLOCK: case VK_FORMAT_BC1_RGBA_SRGB_BLOCK: case VK_FORMAT_BC4_UNORM_BLOCK: return {8, true};
     case VK_FORMAT_BC5_UNORM_BLOCK: case VK_FORMAT_BC7_UNORM_BLOCK: case VK_FORMAT_BC7_SRGB_BLOCK: return {16, true};
     case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB: case VK_FORMAT_R32_UINT: case VK_FORMAT_R32_SFLOAT:
-    case VK_FORMAT_R16G16_SFLOAT: return {4, false};
-    case VK_FORMAT_R32G32_UINT: case VK_FORMAT_R32G32_SFLOAT: case VK_FORMAT_R16G16B16A16_SFLOAT: return {8, false};
+    case VK_FORMAT_R16G16_SFLOAT: case VK_FORMAT_A2B10G10R10_UNORM_PACK32: return {4, false};
+    case VK_FORMAT_R32G32_UINT: case VK_FORMAT_R32G32_SFLOAT: case VK_FORMAT_R16G16B16A16_SFLOAT: case VK_FORMAT_R16G16B16A16_SINT:
+      return {8, false};
     case VK_FORMAT_R32G32B32A32_UINT: case VK_FORMAT_R32G32B32A32_SFLOAT: return {16, false};
     default: Fail("format not handled");
   }
@@ -82,11 +83,13 @@ VkOracle::VkOracle() {
   VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
   f13.dynamicRendering = VK_TRUE;
   VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &f13};
+  VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &f12};
+  f11.shaderDrawParameters = VK_TRUE;
   f12.runtimeDescriptorArray = VK_TRUE;
   f12.descriptorBindingPartiallyBound = VK_TRUE;
   f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
   f12.shaderUniformTexelBufferArrayNonUniformIndexing = VK_TRUE;
-  VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f12};
+  VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f11};
   f.features.shaderStorageImageReadWithoutFormat = VK_TRUE;
   f.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;
   f.features.samplerAnisotropy = VK_TRUE;
@@ -289,7 +292,7 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     }
     VkBufferViewCreateInfo vci{VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO};
     vci.buffer = buf;
-    vci.format = b.kind == BufferKind::StorageTexel ? VK_FORMAT_R32G32B32A32_UINT : VK_FORMAT_R32_UINT;
+    vci.format = b.format;
     vci.range = VK_WHOLE_SIZE;
     VkBufferView view;
     Check(vkCreateBufferView(device_, &vci, nullptr, &view), "vkCreateBufferView");

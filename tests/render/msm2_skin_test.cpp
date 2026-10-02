@@ -152,7 +152,7 @@ int RunCase(VkOracle& gpu, const std::vector<uint32_t>& ref, const msm2::assets:
     using K = VkOracle::BufferKind;
     gpu.compute(s == 0 ? ref : kPortSkin, uint32_t(recs.size() / 8),
                 {{{{1, 97}, K::UniformTexel, &raw}, {{1, 101}, K::UniformTexel, &subsets}, {{0, 0}, K::UniformTexel, &matWords},
-                  {{0, 1}, K::UniformTexel, &skin}, {{0, 2}, K::UniformTexel, &recs}, {{2, 0}, K::StorageTexel, &out[s]}}});
+                  {{0, 1}, K::UniformTexel, &skin}, {{0, 2}, K::UniformTexel, &recs}, {{2, 0}, K::StorageTexel, &out[s], VK_FORMAT_R32G32B32A32_UINT}}});
   }
   size_t differ = 0, written = 0;
   const std::vector<uint32_t> before = c.mode == Mode::Main ? std::vector<uint32_t>(verts.size()) : verts;

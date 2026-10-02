@@ -16,7 +16,7 @@ layout(set = 0, binding = 13, std140) uniform MultiCustomMaterialCB {
 layout(set = 2, binding = 0) uniform texture2DArray textureUnit[26];
 layout(set = 4, binding = 0) uniform sampler textureSampler[16];
 
-layout(location = 1) in vec4 TEXCOORD;    // uv0, clip distance
+layout(location = 1) in vec4 TEXCOORD;    // uv0, alpha (|z| > 1 discards), fade
 layout(location = 2) in vec4 TEXCOORD_1;  // uv1
 layout(location = 3) in vec3 TEXCOORD_2;  // world normal
 layout(location = 4) in vec4 TEXCOORD_3;  // world tangent, bitangent sign

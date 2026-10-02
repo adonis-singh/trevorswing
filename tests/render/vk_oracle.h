@@ -13,11 +13,12 @@ class VkOracle {
   struct At {
     uint32_t set, binding, element = 0;
   };
-  enum class BufferKind { Uniform, UniformTexel, StorageTexel };  // texel buffers are R32_UINT, storage RGBA32_UINT
+  enum class BufferKind { Uniform, UniformTexel, StorageTexel };
   struct Buffer {
     At at;
     BufferKind kind;
     std::vector<uint32_t>* data;
+    VkFormat format = VK_FORMAT_R32_UINT;  // of a texel buffer's view
   };
   struct Image {  // sampled; data in D3D subresource order (each layer's mips, mip 0 first)
     At at;
