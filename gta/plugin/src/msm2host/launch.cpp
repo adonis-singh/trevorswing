@@ -195,15 +195,21 @@ struct HostLaunch::Impl {
         const ag::Graph::RootPose r = anim.rootMotion(in, t0, t1);
         return {r.q, r.t};
     }
-    // Graph +0x538 record (rotation +0x53c, translation +0x54c): layer 0's root motion over this frame's step.
-    // STAND-IN past a loop wrap: the two pieces' translations are summed and the rotation is the second piece's.
+    // Graph +0x538 record (rotation +0x53c, translation +0x54c): layer 0's root motion over this frame's step, the
+    // translation in the root's frame at the step's start (testset swing_walls' CornerSling, swing-port 10-02 08:21).
+    // STAND-IN past a loop wrap: the two pieces' translations are summed, each in its own start frame, and the
+    // rotation is the second piece's.
     ag::Graph::RootPose frameRoot() const {
         const ag::Instance* c = graph.Current(0);
         if (!c) return {{0, 0, 0, 1}, {0, 0, 0}};
         const float t0 = c->prevPhase * c->duration, t1 = c->Time();
-        if (t1 >= t0) return anim.rootMotion(*c, t0, t1);
+        const Quat q0 = anim.rootMotion(*c, 0.0f, t0).q;
+        if (t1 >= t0) {
+            const ag::Graph::RootPose r = anim.rootMotion(*c, t0, t1);
+            return {r.q, msm2::RotateInverse(r.t, q0)};
+        }
         const ag::Graph::RootPose a = anim.rootMotion(*c, t0, c->duration), b = anim.rootMotion(*c, 0.0f, t1);
-        return {b.q, a.t + b.t};
+        return {b.q, msm2::RotateInverse(a.t, q0) + b.t};
     }
 
     // 0x28c8f30's graph reads on the host graph's layer 0.
@@ -623,7 +629,7 @@ struct HostLaunch::Impl {
             return hit;
         }
         float TimeInState() override { return m.timeInState(); }
-        // Graph +0x54c is this frame's root translation (recorded equal to the frame's RootDelta step).
+        // Graph +0x54c: this frame's root translation in the root's frame at the step's start (frameRoot).
         Vec3 GraphRootVelocity() override { return m.frameRoot().t; }
         Vec3 ClipRootMotion() override {
             const ag::Instance* in = m.graph.Current(0);
