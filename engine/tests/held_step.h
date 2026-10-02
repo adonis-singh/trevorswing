@@ -45,7 +45,8 @@ using namespace gd;
 
 constexpr uint64_t kDataLo = 0x286a000, kDataHi = 0x4fac000;
 // a call runs in milliseconds; on pages still missing it can loop, and the game drops a held thread after ~40 s
-constexpr unsigned kCallSeconds = 2, kTraceCallSeconds = 600;
+// a fetching run stops before gta_held_step's 600 s replay timeout, so it reports where it was
+constexpr unsigned kCallSeconds = 2, kFetchCallSeconds = 300, kTraceCallSeconds = 600;
 
 struct Page {
     uint64_t live, unreadable;
@@ -647,7 +648,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         }
         int code = sigsetjmp(g_callJmp, 1);
         if (code == 0) {
-            alarm(traceOut || poison || !g_fetchCtl.empty() ? kTraceCallSeconds : kCallSeconds);
+            alarm(traceOut || poison ? kTraceCallSeconds : !g_fetchCtl.empty() ? kFetchCallSeconds : kCallSeconds);
             body();
         }
         alarm(0);
