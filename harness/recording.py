@@ -201,12 +201,15 @@ def regs(data):
     return d
 
 
-def summary(rec):
+def summary(path):
+    rec, totals = load(path, hooks=set()), scan(path)["hooks"]
     print(f"image base {rec.image_base:#x}, qpc freq {rec.qpc_freq}")
-    print(f"hooks: {len(rec.hooks)}, frames: {len(rec.frames)}, calls: {len(rec.calls)}, pads: {len(rec.pads)}")
+    calls = sum(t["records_pre"] + t["records_post"] for t in totals.values())
+    print(f"hooks: {len(rec.hooks)}, frames: {len(rec.frames)}, call records: {calls}, pads: {len(rec.pads)}")
     for h in rec.hooks.values():
-        n = sum(1 for c in rec.calls if c.hook == h.id)
-        print(f"  hook {h.id} {h.name} rva {h.rva:#x} frame={h.frame} dumps={len(h.dumps)} call records={n}")
+        t = totals[h.name]
+        print(f"  hook {h.id} {h.name} rva {h.rva:#x} frame={h.frame} dumps={len(h.dumps)} "
+              f"call records={t['records_pre'] + t['records_post']}")
     if len(rec.frames) > 1:
         ms = [(b.qpc - a.qpc) * 1000 / rec.qpc_freq for a, b in zip(rec.frames, rec.frames[1:])]
         ms.sort()
@@ -223,10 +226,10 @@ def summary(rec):
 
 def main():
     cmd, path = sys.argv[1], sys.argv[2]
-    rec = load(path)
     if cmd == "summary":
-        summary(rec)
+        summary(path)
     elif cmd == "frames":
+        rec = load(path, hooks=set())
         pads = {p.frame: p for p in rec.pads}
         prev = None
         for f in rec.frames:
@@ -239,6 +242,7 @@ def main():
             print(f"{f.index} {d:7.3f}ms dt={dt} {ps}")
     elif cmd == "calls":
         want = sys.argv[3] if len(sys.argv) > 3 else None
+        rec = load(path, hooks={want} if want else None)
         for c in rec.calls:
             h = rec.hooks[c.hook]
             if want and h.name != want:
