@@ -112,6 +112,7 @@ struct HostWallRunTopMount::Impl final : wr::WallRunTopMountTryCalls,
         std::memcpy(&handle, r.handle, 8);
         msm2::ledge::Entry e{};
         msm2::ledge::SetRef(e, handle, r.t, r.flag != 0, nullptr, ledges);
+        h->Host().trackerLedge(e);
         static_assert(sizeof e == sizeof ledge);
         std::memcpy(&ledge, &e, sizeof ledge);
         q.ledge = &ledge;

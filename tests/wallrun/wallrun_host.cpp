@@ -140,6 +140,9 @@ struct Host final : WallRunHost {
     if (d) info11c = *d;
   }
   Vec3 trackerWallNormal() override { return info104; }
+  int trackerLedges = 0;
+  Vec3 trackerLedgePoint{};
+  void trackerLedge(const msm2::ledge::Entry& ref) override { trackerLedges++, trackerLedgePoint = ref.point; }
   float releaseBlend = 0.0f;  // tracker +0x3bc: counts up after a swing release
   float trackerEnterWallInfo(const Vec3& n, const Vec3& v) override {
     info104 = n, info110 = v;
@@ -842,6 +845,8 @@ int main(int argc, char** argv) {
            "TopMount ends standing on the roof past the edge", 0);
   k.eq_u32(lo.groundJumps == 1 && lo.runs == 1 && lo.idles == 0, 1, "the ground jump declined, the exit runs", 0);
   k.eq_u32(lo.overLedges + lo.mounts + lo.jumps + lo.falls, 0, "no other exit (top mount)", 0);
+  k.eq_u32(lo.trackerLedges == 1 && std::fabs(lo.trackerLedgePoint.y - 7.0f) < 0.05f, 1,
+           "TopMount's OnEnter sets the tracker's standing ledge to the roof edge", 0);
   k.eq_u32(lo.locks, 0, "ability lock released (top mount)", 0);
 
   BoxWorld setback;
