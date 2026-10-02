@@ -6,6 +6,7 @@
 // frame 0 (the swing may start a frame apart); chase, indoor and axis only where MSM2 asked. TM_TransitionPointLaunch
 // 0x111cb10: the recorded tm_pointlaunch call of the same script frame. WebZip OnEnter 0x1390520: the n-th host
 // zip against the n-th recorded zip_p_enter call, and its swing jump request (TM_TransitionSwingJump from the zip).
+// HeroStateJumpLocal OnEnter 0x12e82d0: each recorded request against the host's nearest one within 3 script frames.
 // tse_game's world is
 // GTA's, turned onto the MSM2 hero path, so vectors compare as (horizontal length, y). Prints per answer the first
 // script frame it differs on, both values and how many compared frames differ; the first line names the first
@@ -440,6 +441,93 @@ void zipExit(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record
   rp.print();
 }
 
+// HeroStateJumpLocal OnEnter 0x12e82d0: each recorded request from script frame 0 against the first unused host
+// request within 3 script frames (other Locals' OnEnters call it, so counts may differ). The direction compares as the
+// signed yaw from the hero's forward in degrees, f40 / f4c as vectors, minStartY relative to the hero's height.
+void jumpEnter(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log) {
+  std::vector<std::pair<uint32_t, const an::JumpEnter*>> host;
+  for (auto& r : log)
+    if (r.kind == an::Kind::JumpEnter) {
+      if (r.data.size() != sizeof(an::JumpEnter)) tracker_rec::fail("jump enter answer size", r.frame);
+      host.push_back({r.frame, reinterpret_cast<const an::JumpEnter*>(r.data.data())});
+    }
+  std::vector<ts::Call> calls;
+  for (auto& c : rec.calls("HeroStateJumpLocal_OnEnter"))
+    if (c.frame >= s0) calls.push_back(c);
+  std::printf("HeroStateJumpLocal OnEnter 0x12e82d0: %zu host requests, %zu recorded from script frame 0\n",
+              host.size(), calls.size());
+  auto u8 = [](const uint8_t* p, uint32_t off) { return uint32_t(p[off]); };
+  auto u16 = [](const uint8_t* p, uint32_t off) {
+    uint16_t v;
+    std::memcpy(&v, p + off, 2);
+    return uint32_t(v);
+  };
+  auto u32 = [](const uint8_t* p, uint32_t off) {
+    uint32_t v;
+    std::memcpy(&v, p + off, 4);
+    return v;
+  };
+  auto f32 = [](const uint8_t* p, uint32_t off) {
+    float v;
+    std::memcpy(&v, p + off, 4);
+    return v;
+  };
+  auto vec = [](const uint8_t* p, uint32_t off) {
+    msm2::Vec3 v;
+    std::memcpy(&v, p + off, 12);
+    return v;
+  };
+  auto yaw = [](const msm2::Vec3& d, const msm2::Mat4& m) {
+    const float fx = m.r[2].x, fz = m.r[2].z;
+    return std::atan2(fz * d.x - fx * d.z, fx * d.x + fz * d.z) * 57.29578f;
+  };
+  std::vector<bool> used(host.size());
+  Report rp;
+  uint32_t unmatched = 0;
+  for (const ts::Call& c : calls) {
+    const uint32_t s = uint32_t(c.frame - s0);
+    const uint8_t* m = c.pre_dump("data").data();
+    size_t k = host.size();
+    for (size_t i = 0; i < host.size() && k == host.size(); i++)
+      if (!used[i] && std::abs(int(host[i].first) - int(s)) <= 3) k = i;
+    if (k == host.size()) {
+      std::printf("  msm2 request at script frame %u (type 0x%x): no host request within 3 frames\n", s, u8(m, 0x91));
+      unmatched++;
+      continue;
+    }
+    used[k] = true;
+    const uint8_t* h = host[k].second->data;
+    const msm2::Mat4& hx = host[k].second->hero;
+    msm2::Mat4 mx;
+    std::memcpy(&mx, c.pre_dump("xform").data(), sizeof mx);
+    std::printf("  request: host script frame %u, msm2 %u, type 0x%x / 0x%x\n", host[k].first, s, u8(h, 0x91), u8(m, 0x91));
+    rp.u("+0x00 type id", s, u32(h, 0), u32(m, 0));
+    rp.u("+0x91 jump type", s, u8(h, 0x91), u8(m, 0x91));
+    rp.u("+0x94 flags", s, u16(h, 0x94), u16(m, 0x94));
+    rp.u("+0x2c anim", s, u32(h, 0x2c), u32(m, 0x2c));
+    rp.u("+0x30", s, u32(h, 0x30), u32(m, 0x30));
+    rp.f("+0x34 dir yaw from forward", s, yaw(vec(h, 0x34), hx), yaw(vec(m, 0x34), mx));
+    rp.v("+0x40", s, vec(h, 0x40), vec(m, 0x40));
+    rp.v("+0x4c", s, vec(h, 0x4c), vec(m, 0x4c));
+    rp.f("+0x70 minStartY - hero y", s, f32(h, 0x70) - hx.r[3].y, f32(m, 0x70) - mx.r[3].y);
+    static const struct { uint32_t off; const char* name; } kFloats[] = {
+        {0x58, "+0x58 vy"}, {0x5c, "+0x5c hspeed"}, {0x60, "+0x60 gravity"}, {0x64, "+0x64 jumpGravity"},
+        {0x68, "+0x68"}, {0x6c, "+0x6c"}, {0x74, "+0x74"}, {0x78, "+0x78"}, {0x7c, "+0x7c"}, {0x80, "+0x80"},
+        {0x84, "+0x84"}, {0x88, "+0x88"}, {0x8c, "+0x8c"}};
+    for (auto [off, name] : kFloats) rp.f(name, s, f32(h, off), f32(m, off));
+    static const struct { uint32_t off; const char* name; } kBytes[] = {
+        {0x90, "+0x90"}, {0x92, "+0x92"}, {0x96, "+0x96"}, {0x97, "+0x97 tracker"}, {0x98, "+0x98 tracker"},
+        {0x99, "+0x99"}, {0x9a, "+0x9a"}, {0xa8, "+0xa8"}, {0xa9, "+0xa9"}, {0xaa, "+0xaa"}, {0xab, "+0xab"},
+        {0xac, "+0xac"}};
+    for (auto [off, name] : kBytes) rp.u(name, s, u8(h, off), u8(m, off));
+    rp.words("+0x9c fall request", s, h + 0x9c, m + 0x9c, 12);
+  }
+  for (size_t i = 0; i < host.size(); i++)
+    if (!used[i]) std::printf("  host request at script frame %u (type 0x%x): no msm2 request within 3 frames\n", host[i].first, u8(host[i].second->data, 0x91));
+  std::printf("  %u msm2 requests without a host request\n", unmatched);
+  rp.print();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -452,7 +540,7 @@ int main(int argc, char** argv) {
   const std::vector<an::Record> log = an::read(argv[2]);
   const ts::Recording rec = ts::Recording::load(
       dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis", "tm_pointlaunch", "sph_input",
-            "zip_p_enter", "TM_TransitionSwingJump"});
+            "zip_p_enter", "TM_TransitionSwingJump", "HeroStateJumpLocal_OnEnter"});
   std::printf("answer_diff %s (script frame 0 = recording frame %llu), %zu answers\n", dir.c_str(),
               (unsigned long long)s0, log.size());
   tracker(rec, s0, log);
@@ -461,5 +549,6 @@ int main(int argc, char** argv) {
   hunterInput(rec, s0, log);
   zipEnter(rec, s0, log);
   zipExit(rec, s0, log);
+  jumpEnter(rec, s0, log);
   return 0;
 }

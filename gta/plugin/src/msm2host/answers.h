@@ -13,7 +13,7 @@
 namespace msm2host::answers {
 
 enum class Kind : uint32_t {
-    TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4, ZipEnter = 5, ZipExit = 6
+    TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4, ZipEnter = 5, ZipExit = 6, JumpEnter = 7
 };
 
 constexpr uint32_t kSwingConfigSize = 0x10a0;  // HeroSwingConfig, tracker_update.spec swcfg0/1
@@ -68,6 +68,13 @@ struct ZipExit {
     msm2::Vec3 vel;
     msm2::state::SwingJumpData data;
     uint32_t flags;
+};
+
+// HeroStateJumpLocal OnEnter 0x12e82d0's request (FallData) and the hero transform (state-machine.spec
+// HeroStateJumpLocal_OnEnter: data, xform).
+struct JumpEnter {
+    uint8_t data[0xb0];
+    msm2::Mat4 hero;
 };
 
 void open(const std::string& path);

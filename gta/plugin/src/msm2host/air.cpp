@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "answers.h"
 #include "camera.h"
 #include "coords.h"
 #include "msm2/airdive_motion.h"
@@ -838,6 +839,13 @@ void moverFlags(uint8_t* mover, uint32_t keep, uint32_t set) {
     std::memcpy(mover + 0x77c, &v, 4);
 }
 
+void putJumpEnter(const FallData& d, const AirFrame& f) {
+    answers::JumpEnter a;
+    std::memcpy(a.data, &d, sizeof a.data);
+    a.hero = f.xf;
+    answers::put(answers::Kind::JumpEnter, &a, sizeof a);
+}
+
 // The state class of the driver's jump types.
 uint32_t jumpClass(uint32_t type) {
     switch (type) {
@@ -885,6 +893,7 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
 
 // OnEnter, then the fields vf39 0x12eac20 loads from the anim entity on the state's first Motion, as MSM2 loaded them.
 void AirDriver::onEnter(const FallData& d, const AirFrame& f) {
+    putJumpEnter(d, f);
     JumpEnterGlobals eg{obj_.carry, ag_.airTime};
     EnterEnv env(tm_, f, obj_, eg, ag_.facingBlend);
     if (fall_) {
@@ -972,6 +981,7 @@ void AirDriver::enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2:
 
 void AirDriver::enterDismount(const FallData& req, const AirFrame& f, msm2::abilitylock::Lock& lock) {
     begin(req.type, false, f);
+    putJumpEnter(req, f);
     JumpEnterGlobals eg{obj_.carry, ag_.airTime};
     EnterEnv env(tm_, f, obj_, eg, ag_.facingBlend);
     HostDismount::enter(
