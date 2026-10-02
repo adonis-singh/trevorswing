@@ -25,8 +25,8 @@ compared with the MSM2 path. The --refine spots of smallest mean height error ar
 swing pulls in, and those set its height, energy and release (rt140: 1034 J/kg at the release, sbs-20261002-053840;
 Peter 362; at 274.5,-49.5 turning 225 -> 222.5 deg moves the release from 298 to 314, Peter 312). JSON lines: "spot"
 for the config (x, y, roof z, heading), turned_deg, matched_to, misses, tight, checks (the heightmap's, at the
-unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one frame after the first attach), launch
-(tse_game's first point_launch frame, with a perch check).
+unturned heading), path_err_m, path_err_max_m, height_err_m, anchor_err_m (one frame after the first attach), states
+(tse_game's state changes), launch (tse_game's first point_launch frame, with a perch check).
 sbs_host.py probe still checks GTA's own collision on the chosen spots.
 
 A start_perch config is tried on every LS point perch (data/gta/ledgepaths/gta_ledgepaths.tslp, perch type 4, first
@@ -271,8 +271,8 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     camera at the spot heading plus MSM2's camera offset, the takeoff seed): mean and max distance from the MSM2 path
     (every 3rd window frame, relative to frame 0) and of its height alone, and one frame after MSM2's first attach (the
     export's anchor on the attach frame is the target, not the anchor) the distance between the two swing anchors
-    relative to the hero (None if tse_game is not swinging then); with a point launch in the window, tse_game's first
-    point_launch frame (None if it does not launch)."""
+    relative to the hero (None if tse_game is not swinging then); tse_game's state changes ([frame, state]); with a
+    point launch in the window, tse_game's first point_launch frame (None if it does not launch)."""
     out = sbs_host.SCRATCH / "spots" / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -299,6 +299,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
               "height_err_m": round(float(np.mean([abs(v[2]) for v in d])), 2),
               "anchor_err_m": round(float(np.linalg.norm(pos(swing, ("ax", "ay", "az")) - pos(swing) - anchor)), 1)
               if swing and q[swing]["state"] == "swing" else None}
+        c["states"] = [[s, q[s]["state"]] for s in sorted(q) if s == min(q) or q[s]["state"] != q[s - 1]["state"]]
         if launch is not None:
             c["launch"] = next((s for s in sorted(q) if q[s]["state"] == "point_launch"), None)
     shutil.rmtree(out)
