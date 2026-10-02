@@ -16,8 +16,8 @@ from Legion Square with the player invincible:
                 on Del Perro Pier over the ocean; then the snapshot of the memory tse_ambient_replay misses (snap.bin)
   wind_walk     no stars, thunder, with wind.spec loaded: the run pad, then 20 s on the pier; then the snapshot of the
                 memory tse_wind_replay misses
-  audio_clock   standing: a write watchpoint on the audio engine's clock 0x3fa02a0, writers with their callers into
-                data/recordings/gta/audio_clock/watch.txt
+  audio_clock   standing: write watchpoints on the audio clock 0x3fa02a0 and on 0x3f508d8 (audio variable
+                0x8be286cd), writers with their callers into data/recordings/gta/audio_clock/watch.txt
 
 into data/recordings/gta/<name>, then stops the game. Before the recordings it runs engine/tools/audio_peek.py.
 Exit code 3 if another agent holds the lock, 4 if the replays do not build (before taking the lock).
@@ -113,10 +113,14 @@ def weather_cycle():
 
 
 def audio_clock():
-    reply = ctl.send("watchw", "img+0x3fa02a0", "4", "1500", timeout=30)
-    print("  audio clock writers ->", reply[:300], flush=True)
+    lines = []
+    # the audio clock 0x3fa02a0 and 0x3f508d8, the source of the audio variable 0x8be286cd (docs/re-gta/audio.md)
+    for label, addr in (("audio clock", 0x3fa02a0), ("variable 0x8be286cd", 0x3f508d8)):
+        reply = ctl.send("watchw", f"img+{addr:#x}", "4", "1500", timeout=30)
+        print(f"  {label} writers ->", reply[:300], flush=True)
+        lines.append(f"{label}\t{reply}")
     (REPO / "data/recordings/gta/audio_clock").mkdir(parents=True, exist_ok=True)
-    (REPO / "data/recordings/gta/audio_clock/watch.txt").write_text(reply + "\n")
+    (REPO / "data/recordings/gta/audio_clock/watch.txt").write_text("\n".join(lines) + "\n")
 
 
 def fetch_snapshot(name, replay, args=(), rounds=40):
