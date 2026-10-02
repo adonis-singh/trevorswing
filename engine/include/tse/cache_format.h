@@ -223,6 +223,15 @@ struct Bound {
 };
 static_assert(sizeof(Bound) == 60);
 
+// Section "ybnresources", one per static bound: its .ybn as the game file holds it (the decompressed body: system
+// pages, then graphics pages; RSC7 page flags as CodeWalker RpfResourcePageFlags), at [offset, offset + size) of
+// section "ybndata". tse::bounds places it with GTA's own code (docs/re-gta/bounds.md).
+struct YbnResource {
+    uint32_t bound, systemFlags, graphicsFlags, pad;
+    uint64_t offset, size;
+};
+static_assert(sizeof(YbnResource) == 32);
+
 enum PartType : uint32_t { PartGeometry = 0, PartBox = 1, PartSphere = 2, PartCapsule = 3, PartCylinder = 4, PartDisc = 5 };
 
 // Leaf of a flattened bound composite. xform: part-to-bound, row-major 3x4.

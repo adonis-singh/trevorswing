@@ -17,8 +17,24 @@ sealed class CollisionImport
         bnd = f.Add("bounds", 60); part = f.Add("parts", 116); poly = f.Add("polys", 32); vert = f.Add("verts", 12);
         matn = f.Add("materialnames", 4);
         mats = f.Add("collisionmaterials", 16);
+        ybnRes = f.Add("ybnresources", 32); ybnBytes = f.Add("ybndata", 1);
     }
-    readonly Section mats;
+    readonly Section mats, ybnRes, ybnBytes;
+
+    // The static bound's .ybn as the game file holds it (decompressed body: system pages, then graphics pages), for
+    // GTA's own placement in the engine (docs/re-gta/bounds.md).
+    void Resource(uint bound, RpfFileEntry entry)
+    {
+        var re = (RpfResourceFileEntry)entry;
+        var data = entry.File.ExtractFile(entry);
+        if (data.Length != re.SystemSize + re.GraphicsSize)
+            throw new Exception($"{entry.Path}: {data.Length} bytes, pages {re.SystemSize} + {re.GraphicsSize}");
+        ybnRes.U(bound); ybnRes.U(re.SystemFlags.Value); ybnRes.U(re.GraphicsFlags.Value); ybnRes.U(0);
+        ybnRes.W.Write((ulong)ybnBytes.Count); ybnRes.W.Write((ulong)data.Length);
+        ybnRes.End();
+        ybnBytes.W.Write(data);
+        ybnBytes.Count += data.Length;
+    }
 
     // Analytic parts: material type MaterialIndex, phMaterial flags low byte UnkFlags, high byte PolyFlags (the bound
     // header's material word, as BoundMaterial_s.Flags packs them).
@@ -191,6 +207,7 @@ sealed class CollisionImport
             if (world.GroupOfBound.TryGetValue(it.Name, out var g)) flags |= 2;
             if (entry.NameLower.StartsWith("hi@")) flags |= 4;
             if (entry.NameLower.StartsWith("ma@")) flags |= 8;
+            Resource((uint)bnd.Count, entry);
             Bound(it.Name, entry.Name, entry.Path, 0, it.Layer, flags, g, ybn.Bounds);
             rep.Count("collision", "static_ybn");
         }
