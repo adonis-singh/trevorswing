@@ -6,7 +6,7 @@ function are jump tables and calls through [rip+slot] are imports or image slots
 they are left out. Targets outside the image (the replay's
 stubs, ucrtbase) are printed to stderr; the caller decides what those sites become.
 
-  python3 engine/tools/traffic/icall_sites.py <out.icalls>
+  python3 engine/tools/traffic/icall_sites.py <out.icalls> ...  (the union of the files)
 """
 import sys
 from collections import defaultdict
@@ -31,10 +31,10 @@ def through_slot(im, site):
     return b[p + 1] & 0xC7 == 0x05
 
 
-def main(path):
+def main(paths):
     im = img()
     targets, outside = defaultdict(set), defaultdict(set)
-    for line in Path(path).read_text().split("\n"):
+    for line in "\n".join(Path(p).read_text() for p in paths).split("\n"):
         if not line:
             continue
         f = line.split()
@@ -57,4 +57,4 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1:])

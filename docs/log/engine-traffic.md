@@ -238,3 +238,13 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   tmux server, not under the session.
 - Next session (3dacd560): only the last call of each population hook, missing pages plus two pointer levels per
   round through the hook's peek_pages (as gta_held_step.py), so the fetch should end before the first step.
+
+## 2026-10-02 07:00 — traffic_9: dump_memory at the held call
+
+- gta_traffic_session.py (d1a6b366): after the 90 s recording, `hold veh_population` (call 3465), rec_stop,
+  `dump_memory <rec>/memory.bin` (3,747 chunks, 3.52 GB, 29.9 s), release, stop. The game waited about 35 s.
+  snap.bin is then built offline from the dump (engine/tools/gta_memory.py): veh_ai's first 400 calls and the
+  population hooks' last call replayed with --missing, the missing pages and the heap pages they point to added
+  each round. Rounds 0-3: 2,269, 3,466, 4,979, 6,343 pages.
+- lift_ai.sh takes several traces (TRACES) and lifts 0xf03890 and 0xd6a9d0; icall_sites.py takes the union of
+  several .icalls files.
