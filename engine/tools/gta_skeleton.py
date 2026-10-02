@@ -3,6 +3,8 @@
 init functions run in per init type, and the update tree of every update mode (what runs each frame, in order).
 
   python3 engine/tools/gta_skeleton.py <dump> [GTA5_Enhanced.dump.exe]
+  python3 engine/tools/gta_skeleton.py <dump> --spec <out.spec>   one gta-re hook per distinct init function (regs
+                                                                    at entry: ecx is the init type)
 
 The skeleton is .data 0x29c7b10 (vtable rva 0x248f760):
   +0x18 registered systems: array, u16 count at +0x20; 0x28-byte entries {init fn, shutdown fn, u32, u32,
@@ -19,6 +21,8 @@ unresolved names print as the hash.
 """
 import re
 import struct
+
+import pefile
 import sys
 from pathlib import Path
 
@@ -62,7 +66,7 @@ def names(exe):
     return table
 
 
-def main(dump, exe):
+def main(dump, exe, spec=None):
     mem = GtaMemory(dump)
     base = mem.image_base
     sk = base + SKELETON
@@ -87,6 +91,20 @@ def main(dump, exe):
 
     entries, count = q(sk + 0x18), q(sk + 0x20) & 0xffff
     system = [entries + 0x28 * k for k in range(count)]
+    if spec:
+        pe = pefile.PE(exe, fast_load=True)
+        fns = {}
+        for e in system:
+            # no init function, or ret or a 2-byte jmp: shorter than MinHook's patch
+            if q(e) and pe.get_data(q(e) - base, 1)[0] not in (0xc3, 0xeb):
+                fns.setdefault(q(e) - base, label(u32(e + 0x20)).split(" ")[0])
+        with open(spec, "w") as f:
+            f.write("# GTA's registered system init functions (engine/tools/gta_skeleton.py --spec; .data 0x29c7b10 +0x18):\n"
+                    "# which run, in which order and with which init type (ecx), after the hook loads.\n")
+            for rva, nm in sorted(fns.items()):
+                f.write(f"\nhook init_{nm}_{rva:x} {rva:x}\n  pre regs\n")
+        print(f"{len(fns)} init functions -> {spec}")
+        return
     print(f"registered systems: {count}")
     for e in system:
         print(f"  {label(u32(e + 0x20))} init {u32(e + 0x18):#x} {fn(q(e))} shutdown {q(e + 0x18) >> 32:#x} {fn(q(e + 8))}")
@@ -114,4 +132,7 @@ def main(dump, exe):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "data/gta-re/GTA5_Enhanced.dump.exe")
+    if len(sys.argv) > 2 and sys.argv[2] == "--spec":
+        main(sys.argv[1], "data/gta-re/GTA5_Enhanced.dump.exe", sys.argv[3])
+    else:
+        main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "data/gta-re/GTA5_Enhanced.dump.exe")

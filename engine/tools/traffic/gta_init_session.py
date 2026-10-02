@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Which of GTA's registered system init functions run during a boot to free roam, in which order, on which thread and
+with which init type (ecx: 1 core, 2 before map loaded, 4 after map loaded, 8 session).
+
+Boots GTA (gta-re/session.py start under the lock owner engine-traffic) and, while boot.py walks the menus, polls the
+hook's control channel until the code at the CVehiclePopulation init 0xf02370 reads as decrypted (equal to
+GTA5_Enhanced.dump.exe), then loads gta-re/hook/specs/init.spec (engine/tools/gta_skeleton.py --spec) and records as
+data/recordings/gta/<name> until free roam; prints the recorded calls in order.
+
+  python3 engine/tools/traffic/gta_init_session.py <name>
+"""
+import mmap
+import os
+import struct
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pefile
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "gta/harness"))
+sys.path.insert(0, str(REPO / "gta-re"))
+import session  # noqa: E402  (gta-re's; before ctl, which puts gta/harness and its session.py first on the path)
+import ctl  # noqa: E402
+
+OWNER = "engine-traffic"
+PROBE = 0xf02370
+HOOKDEF, CALL = 1, 3
+
+
+def decrypted(boot):
+    want = pefile.PE(str(REPO / "data/gta-re/GTA5_Enhanced.dump.exe"), fast_load=True).get_data(PROBE, 16).hex()
+    t0 = time.time()
+    while True:
+        if not boot.is_alive():
+            raise RuntimeError("boot ended before the code was decrypted")
+        try:
+            got = ctl.send("peek", f"img+{PROBE:#x}", "16", timeout=2).split()[-1]
+        except (FileNotFoundError, TimeoutError):
+            continue
+        if got == want:
+            return time.time() - t0
+        time.sleep(0.005)
+
+
+def calls(rec):
+    m = mmap.mmap(rec.open("rb").fileno(), 0, access=mmap.ACCESS_READ)
+    names, o = {}, 32
+    while o + 8 <= len(m):
+        typ, ln = struct.unpack_from("<II", m, o)
+        p = o + 8
+        if typ == HOOKDEF:
+            h, _, _ = struct.unpack_from("<IQB", m, p)
+            (n,) = struct.unpack_from("<H", m, p + 13)
+            names[h] = bytes(m[p + 15:p + 15 + n]).decode()
+        elif typ == CALL:
+            h, phase, _, _, tid, seq, frame = struct.unpack_from("<IBBHIQQ", m, p)
+            # one dump (regs, 16 gprs from rax): did, ok, kind, len, addr, then the bytes
+            rcx = struct.unpack_from("<Q", m, p + 38 + 16 + 8)[0]
+            yield names[h], tid, seq, frame, rcx
+        o = p + ln
+
+
+def main():
+    name = sys.argv[1]
+    session.OWNER = OWNER
+    session.ENV = dict(os.environ, GTA_OWNER=OWNER)
+    boot = threading.Thread(target=session.start, args=(False,))
+    boot.start()
+    try:
+        time.sleep(5)
+        print(f"decrypted after {decrypted(boot):.2f} s of polling", flush=True)
+        print("load", ctl.send("load", str(REPO / "gta-re/hook/specs/init.spec"), timeout=120), flush=True)
+        print("rec_start", ctl.send("rec_start", name), flush=True)
+        boot.join()
+        time.sleep(10)
+        print("rec_stop", ctl.send("rec_stop", timeout=300), flush=True)
+        print("stats", ctl.send("stats"), flush=True)
+    finally:
+        session.stop()
+    for nm, tid, seq, frame, rcx in calls(REPO / f"data/recordings/gta/{name}/rec.bin"):
+        print(f"frame {frame:6d} t{tid:<6d} {nm:40s} ecx={rcx & 0xffffffff:#x}")
+
+
+if __name__ == "__main__":
+    main()
