@@ -178,10 +178,11 @@ uint64_t hostGetVersionEx(uint64_t p) {
     return 1;
 }
 // Files, read-only: GTA's working directory is the importer's files/ directory (engine/importer/Files.cs), named
-// kGameDir in Win32 paths, and the local AppData folder is its appdata/ (empty: a fresh install); every path GTA
-// opens must be inside one of them. Error codes are Win32's (GetLastError).
+// kGameDir in Win32 paths, and the local AppData and Documents folders are its appdata/ and documents/ (empty: a
+// fresh install); every path GTA opens must be inside one of them. Error codes are Win32's (GetLastError).
 constexpr char kGameDir[] = "C:\\GTAV\\";
 constexpr char kLocalAppData[] = "C:\\Users\\tse\\AppData\\Local";
+constexpr char kDocuments[] = "C:\\Users\\tse\\Documents";
 std::filesystem::path gFilesRoot;
 std::map<uint64_t, std::FILE*> gFiles;
 uint32_t gLastError = 0;
@@ -202,17 +203,19 @@ std::filesystem::path hostPath(uint64_t wide) {
     std::string p = wideString(wide);
     if (p.rfind(kGameDir, 0) == 0) p.erase(0, sizeof kGameDir - 1);
     if (p.rfind(kLocalAppData, 0) == 0) p = "appdata" + p.substr(sizeof kLocalAppData - 1);
+    if (p.rfind(kDocuments, 0) == 0) p = "documents" + p.substr(sizeof kDocuments - 1);
     for (char& c : p)
         if (c == '\\') c = '/';
     if (p.empty() || p[0] == '/' || p.find(':') != std::string::npos || p.find("..") != std::string::npos)
         fatal("boot: path outside the files directory: " + p);
     return gFilesRoot / p;
 }
-// SHGetFolderPathW(window, CSIDL_LOCAL_APPDATA, token, flags, [rsp+0x20] path)
+// SHGetFolderPathW(window, csidl, token, flags, [rsp+0x20] path): CSIDL_LOCAL_APPDATA (0x1c), CSIDL_PERSONAL (5)
 uint32_t hostShGetFolderPath(uint64_t csidl, uint64_t rsp) {
-    if (csidl != 0x1c) fatal("boot: SHGetFolderPathW of another folder than local AppData");
+    if (csidl != 0x1c && csidl != 5) fatal("boot: SHGetFolderPathW of folder " + std::to_string(csidl));
+    const char* path = csidl == 5 ? kDocuments : kLocalAppData;
     const uint64_t out = rd<uint64_t>(rsp + 0x20);
-    for (size_t k = 0; k < sizeof kLocalAppData; ++k) wr<uint16_t>(out + 2 * k, kLocalAppData[k]);
+    for (size_t k = 0; k <= std::strlen(path); ++k) wr<uint16_t>(out + 2 * k, path[k]);
     return 0;
 }
 // GetFullPathNameW(name, size, buffer, filePart): a relative name is under kGameDir; '/' becomes '\\'
@@ -507,12 +510,11 @@ uint64_t hostWideCharToMultiByte(uint64_t s, uint64_t chars, uint64_t rsp) {
     return n;
 }
 
-// __stdio_common_vsprintf(options, buffer, count, format, locale, va_list): the MSVC va_list is consecutive 8-byte
-// slots (doubles for %f / %g / %e)
-uint64_t hostVsprintf(uint64_t, uint64_t buffer, uint64_t count, uint64_t format, uint64_t rsp) {
-    uint64_t arg = rd<uint64_t>(rsp + 0x28);
+// The MSVC printf formatting of f with the va_list at arg (consecutive 8-byte slots, doubles for %f / %g / %e).
+// wideStrings: a plain %s / %c is wide (the wide functions with _CRT_INTERNAL_PRINTF_LEGACY_WIDE_SPECIFIERS);
+// %hs / %hc are narrow and %ls / %lc wide in either
+std::string printfFormat(const std::string& f, uint64_t arg, bool wideStrings) {
     auto next = [&] { const uint64_t v = rd<uint64_t>(arg); arg += 8; return v; };
-    const std::string f = readString(format);
     std::string out;
     for (size_t i = 0; i < f.size(); ++i) {
         if (f[i] != '%') { out.push_back(f[i]); continue; }
@@ -525,9 +527,9 @@ uint64_t hostVsprintf(uint64_t, uint64_t buffer, uint64_t count, uint64_t format
             if (f[i] == '*') { spec += std::to_string(static_cast<int32_t>(next())); ++i; }
             while (i < f.size() && f[i] >= '0' && f[i] <= '9') spec.push_back(f[i++]);
         }
-        bool wide = false;
+        bool wide = false, wideText = wideStrings;
         if (f.compare(i, 3, "I64") == 0 || f.compare(i, 2, "ll") == 0) { wide = true; i += f[i] == 'I' ? 3 : 2; }
-        else if (f[i] == 'l' || f[i] == 'h' || f[i] == 'z') { wide = f[i] == 'z'; ++i; }
+        else if (f[i] == 'l' || f[i] == 'h' || f[i] == 'z') { wide = f[i] == 'z'; wideText = f[i] == 'l'; ++i; }
         const char c = f[i];
         char piece[512];
         if (c == '%') { out.push_back('%'); continue; }
@@ -540,9 +542,12 @@ uint64_t hostVsprintf(uint64_t, uint64_t buffer, uint64_t count, uint64_t format
             std::snprintf(piece, sizeof piece, (spec + "ll" + c).c_str(),
                           static_cast<unsigned long long>(wide ? v : static_cast<uint32_t>(v)));
         } else if (c == 'c') {
-            std::snprintf(piece, sizeof piece, (spec + "c").c_str(), static_cast<int>(static_cast<uint8_t>(next())));
+            const uint64_t v = next();
+            if (wideText && (v & 0xffff) > 0x7f) fatal("boot: vsprintf of a non-ASCII wide character");
+            std::snprintf(piece, sizeof piece, (spec + "c").c_str(), static_cast<int>(static_cast<uint8_t>(v)));
         } else if (c == 's') {
-            std::snprintf(piece, sizeof piece, (spec + "s").c_str(), readString(next()).c_str());
+            const uint64_t s = next();
+            std::snprintf(piece, sizeof piece, (spec + "s").c_str(), (wideText ? wideString(s) : readString(s)).c_str());
         } else if (c == 'p') {
             std::snprintf(piece, sizeof piece, "%016llX", static_cast<unsigned long long>(next()));
         } else if (c == 'f' || c == 'g' || c == 'e' || c == 'G' || c == 'E') {
@@ -555,9 +560,24 @@ uint64_t hostVsprintf(uint64_t, uint64_t buffer, uint64_t count, uint64_t format
         }
         out += piece;
     }
+    return out;
+}
+// __stdio_common_vsprintf / __stdio_common_vswprintf(options, buffer, count, format, locale, va_list); count in
+// characters
+constexpr uint64_t kLegacyWideSpecifiers = 4;
+uint64_t hostVsprintf(uint64_t, uint64_t buffer, uint64_t count, uint64_t format, uint64_t rsp) {
+    const std::string out = printfFormat(readString(format), rd<uint64_t>(rsp + 0x28), false);
     if (out.size() + 1 > count) fatal("boot: vsprintf output does not fit");
     for (size_t k = 0; k < out.size(); ++k) wr<uint8_t>(buffer + k, static_cast<uint8_t>(out[k]));
     wr<uint8_t>(buffer + out.size(), 0);
+    return out.size();
+}
+uint64_t hostVswprintf(uint64_t options, uint64_t buffer, uint64_t count, uint64_t format, uint64_t rsp) {
+    const std::string out =
+        printfFormat(wideString(format), rd<uint64_t>(rsp + 0x28), (options & kLegacyWideSpecifiers) != 0);
+    if (out.size() + 1 > count) fatal("boot: vswprintf output does not fit");
+    for (size_t k = 0; k < out.size(); ++k) wr<uint16_t>(buffer + 2 * k, static_cast<uint8_t>(out[k]));
+    wr<uint16_t>(buffer + 2 * out.size(), 0);
     return out.size();
 }
 

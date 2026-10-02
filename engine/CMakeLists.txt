@@ -198,7 +198,8 @@ target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 add_library(tse_boot STATIC src/boot/boot.cpp)
 target_include_directories(tse_boot PUBLIC src/boot)
 target_link_libraries(tse_boot PUBLIC tse_core tse_winemath)
-target_compile_options(tse_boot PRIVATE -g)
+# Runs once at startup: -O1 keeps the compile of the 60 MB translation in minutes.
+target_compile_options(tse_boot PRIVATE -g -O1)
 add_executable(tse_game src/game/main.cpp src/game/game.cpp src/game/ped.cpp)
 target_link_libraries(tse_game tse_traversal tse_render tse_ambient tse_ambient_audio tse_boot)
 
