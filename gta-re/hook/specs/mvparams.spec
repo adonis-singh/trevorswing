@@ -123,10 +123,11 @@ hook mv_trig 1615400
   pre id rdx 4
   max_calls_per_frame 16
 # GetFlag(helper, &id) -> al: the network's bool output (state entry/exit params, clip events), read from the
-# output buffer [net+0x110]
+# output buffer [net+0x110]; the on-foot motion task (helper task+0x130) and CTaskMotionPed (task+0x160)
 hook mv_getflag 16156b0
-  callers 1906000-1910000
+  callers 1906000-1920000
   when [rcx-0x120] == [[img+0x434a958]+8]
+  when [rcx-0x150] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -134,8 +135,9 @@ hook mv_getflag 16156b0
   max_calls_per_frame 64
 # GetFloat(helper, &id) -> xmm0: float output, -1 when absent
 hook mv_getfloat 16157e0
-  callers 1906000-1910000
+  callers 1906000-1920000
   when [rcx-0x120] == [[img+0x434a958]+8]
+  when [rcx-0x150] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id rdx 4
