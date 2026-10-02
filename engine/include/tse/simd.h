@@ -1,5 +1,5 @@
 // Every x86 SIMD operation the engine and the MSM2 port use, in one place (nothing outside engine/src/render/vk*
-// may assume x86). Each function is one SSE..SSE4.1 intrinsic, named after it (add_ps = _mm_add_ps, same argument
+// may assume x86). Each function is one SSE..SSE4.1 or FMA3 intrinsic, named after it (add_ps = _mm_add_ps, same argument
 // order; immediates are template arguments: shuffle_ps<0x44>(a, b)), and gives that instruction's result. Code
 // calls them through the global alias simd:: (simd::add_ps). tools/simd_rename.py converts _mm_* code.
 //
@@ -163,6 +163,19 @@ inline uint32_t add32(uint32_t a, uint32_t b) { return arith32(a, b, kAdd); }
 inline uint32_t sub32(uint32_t a, uint32_t b) { return arith32(a, b, kSub); }
 inline uint32_t mul32(uint32_t a, uint32_t b) { return arith32(a, b, kMul); }
 inline uint32_t div32(uint32_t a, uint32_t b) { return arith32(a, b, kDiv); }
+// vfmadd231ps c, a, b: c + a*b with one rounding. NaN order: a, b, c.
+inline uint32_t fma32(uint32_t a, uint32_t b, uint32_t c) {
+  a = daz32(a);
+  b = daz32(b);
+  c = daz32(c);
+  if (nan32(a)) return a | 0x00400000u;
+  if (nan32(b)) return b | 0x00400000u;
+  if (nan32(c)) return c | 0x00400000u;
+  const float x = bits<float>(a), y = bits<float>(b), z = bits<float>(c);
+  const uint32_t r = bits<uint32_t>(std::fma(x, y, z));
+  if (nan32(r)) return kIndef32;
+  return ftz32(r, [&] { return std::fabs(std::fma(x, y * 0x1p64f, z * 0x1p64f)) < 0x1p-62f; });
+}
 inline uint32_t min32(uint32_t a, uint32_t b) {
   a = daz32(a);
   b = daz32(b);
@@ -341,6 +354,10 @@ inline f32x4 mul_ss(f32x4 a, f32x4 b) { return map_ss(a, b, mul32); }
 inline f32x4 div_ss(f32x4 a, f32x4 b) { return map_ss(a, b, div32); }
 inline f32x4 min_ss(f32x4 a, f32x4 b) { return map_ss(a, b, min32); }
 inline f32x4 max_ss(f32x4 a, f32x4 b) { return map_ss(a, b, max32); }
+inline f32x4 fmadd_ps(f32x4 a, f32x4 b, f32x4 c) {
+  return {{fma32(a.u[0], b.u[0], c.u[0]), fma32(a.u[1], b.u[1], c.u[1]), fma32(a.u[2], b.u[2], c.u[2]),
+           fma32(a.u[3], b.u[3], c.u[3])}};
+}
 inline f32x4 hadd_ps(f32x4 a, f32x4 b) {
   return {{add32(a.u[0], a.u[1]), add32(a.u[2], a.u[3]), add32(b.u[0], b.u[1]), add32(b.u[2], b.u[3])}};
 }
@@ -414,6 +431,10 @@ inline int64_t cvtss_si64(f32x4 a) { return cvtn<int64_t>(a.u[0]); }
 inline i32x4 cvttps_epi32(f32x4 a) {
   return {{uint32_t(cvtt<int32_t>(a.u[0])), uint32_t(cvtt<int32_t>(a.u[1])), uint32_t(cvtt<int32_t>(a.u[2])),
            uint32_t(cvtt<int32_t>(a.u[3]))}};
+}
+inline i32x4 cvtps_epi32(f32x4 a) {
+  return {{uint32_t(cvtn<int32_t>(a.u[0])), uint32_t(cvtn<int32_t>(a.u[1])), uint32_t(cvtn<int32_t>(a.u[2])),
+           uint32_t(cvtn<int32_t>(a.u[3]))}};
 }
 inline f32x4 cvtepi32_ps(i32x4 a) {
   return map1_ps(bits<f32x4>(a), [](uint32_t x) { return bits<uint32_t>(float(int32_t(x))); });
@@ -849,6 +870,7 @@ TSE_SIMD_1(int64_t, cvttss_si64, f32x4)
 TSE_SIMD_1(int, cvtss_si32, f32x4)
 TSE_SIMD_1(int64_t, cvtss_si64, f32x4)
 TSE_SIMD_1(i32x4, cvttps_epi32, f32x4)
+TSE_SIMD_1(i32x4, cvtps_epi32, f32x4)
 TSE_SIMD_1(f32x4, cvtepi32_ps, i32x4)
 
 TSE_SIMD_2(f32x4, and_ps, f32x4, f32x4)
@@ -985,6 +1007,10 @@ TSE_SIMD_STRICT(f64x2, sub_pd, "vsubpd")
 TSE_SIMD_STRICT(f64x2, sub_sd, "vsubsd")
 TSE_SIMD_STRICT(f64x2, div_sd, "vdivsd")
 #undef TSE_SIMD_STRICT
+TSE_SIMD_INLINE f32x4 fmadd_ps(f32x4 a, f32x4 b, f32x4 c) {
+  __asm__("vfmadd231ps %2, %1, %0" : "+x"(c) : "x"(a), "x"(b));
+  return c;
+}
 TSE_SIMD_INLINE float sqrt_ss(float a) {
   float r;
   __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(a));

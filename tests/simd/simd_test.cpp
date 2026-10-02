@@ -138,6 +138,7 @@ int main(int argc, char** argv) {
   ALL(rsqrt_ps);
   ALL(sqrt_ps);
   ALL(cvttps_epi32);
+  ALL(cvtps_epi32);
   ALLI(round_ps, 0);
   ALLI(round_ps, 1);
   ALLI(round_ps, 2);

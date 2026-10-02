@@ -357,6 +357,8 @@ d9feb15b96aa4a65 cvtepi8_epi32
 e5e80c74def314c5 cvtepu16_epi32
 a0b92e1e167d7be5 cvtepu8_epi32
 237879fe6c811101 cvtpd_ps
+fabc91564b56dff5 cvtps_epi32
+87fb1061a23fb005 cvtps_epi32 (all inputs)
 bf6dcc6e8364f1fd cvtps_pd
 f63487edfaf0c725 cvtsd_f64
 ffc957c3696b0925 cvtsd_ss
@@ -417,6 +419,7 @@ bede7d2d69967325 extract_epi8<9>
 f531e513d5b42efd extract_ps<1>
 6ca4f34586ebad55 extract_ps<2>
 b7c9f1b865428465 extract_ps<3>
+4fbcdf1747a49d97 fmadd_ps
 cb3db6abfd0f9b8c hadd_ps
 c8f11d8337462805 insert_epi16<0>
 472e0f7b4f1399ed insert_epi16<1>
