@@ -412,3 +412,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   104-122) and fall (333-393) frames call the TM as in MSM2; rt140 and air_zip.pad frames.csv byte-identical to
   head. TM +0x7c4 (MSM2 0x08000200) and +0x7ff (1) are 0 on the host; the port reads +0x7c4 bits 0/1/2/10 and
   +0x7ff bits 2/4, all 0 in both.
+
+10-02 12:05 Verify fb8b7822 on testset.1002-0256 (26 sessions): 18 launch_* tests VERIFIED, launch_post 1/228M on
+  low_swings (frame 12316, the hero-bound race; the accept needs `post hero [[@rcx+0x10]] 0x80` on pf_post, not in
+  launch.spec yet), launch_wall EMPTY. answer_diff LaunchStart after 91e85fa9 on peter_swing_launch: TM +0x7d0 differs
+  at 123 only (host 0x1000 swing, MSM2 0x20 air: MSM2's swing-start webzip call reads last frame's value); the TM
+  reads +0x7d0 bits 8/11/16/18/19/20, neither value has them. Flight: MSM2 13.2 m in 40 frames to the beam, host
+  26.6 m in 84 frames to its roof edge (0.33 vs 0.32 m per frame); the host's 24-frame hold before launch_jump is
+  the launch window waiting for A. testset.1002-1015 has swing_launch (wall-run launch, ZipToPointLaunch at 218,
+  BeamIdle 258); dev/swing_launch from the same pad took another path (launch at 258, Jump 289).
