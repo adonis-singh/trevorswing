@@ -246,6 +246,16 @@ std::vector<SnapPage> loadSnap(const char* path) {
 }
 
 // Heap pages of one call: snapshot pages, then the dumps (bytes neither covers are 0).
+// The live image outside .data is the dump's (the live code also holds the hook DLL's entry patches).
+bool liveConst(uint64_t a) { return in_live(a) && (a - g_live < kDataLo || a - g_live >= kDataHi); }
+
+// The live range [lo, hi) of a dump that the run takes: all of it, or in the live image its .data part.
+std::pair<uint64_t, uint64_t> dataPart(const ts::Dump* d) {
+    uint64_t lo = d->addr, hi = d->addr + d->data.size();
+    if (in_live(lo)) lo = std::max(lo, g_live + kDataLo), hi = std::min(hi, g_live + kDataHi);
+    return {lo, std::max(lo, hi)};
+}
+
 struct Memory {
     std::vector<std::pair<uint64_t, uint64_t>> runs;
     void map(const std::vector<SnapPage>& snap, const std::vector<const ts::Dump*>& dumps) {
@@ -257,7 +267,7 @@ struct Memory {
         // A page a dump covers only in part is missing too, unless the snapshot has it (dumps still win).
         for (auto* d : dumps)
             for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000) {
-                if (!snapPages.count(p)) g_missing.insert(p);
+                if (!snapPages.count(p) && !liveConst(p)) g_missing.insert(p);
                 if (!in_live(p)) pages.insert(p);
             }
         for (auto it = pages.begin(); it != pages.end();) {
@@ -272,15 +282,17 @@ struct Memory {
             runs.push_back({lo, hi});
         }
         for (auto& s : snap) {
-            if (s.unreadable) continue;
+            if (s.unreadable || liveConst(s.addr)) continue;
             uint8_t* dst = in_live(s.addr) ? (uint8_t*)(g_exe.base + (s.addr - g_live)) : (uint8_t*)s.addr;
             std::memcpy(dst, s.data, 0x1000);
             rebase(dst, 0x1000, s.addr);
         }
         for (auto* d : dumps) {
-            uint8_t* dst = in_live(d->addr) ? (uint8_t*)(g_exe.base + (d->addr - g_live)) : (uint8_t*)d->addr;
-            std::memcpy(dst, d->data.data(), d->data.size());
-            rebase(dst, d->data.size(), d->addr);
+            auto [lo, hi] = dataPart(d);
+            if (lo == hi) continue;
+            uint8_t* dst = in_live(lo) ? (uint8_t*)(g_exe.base + (lo - g_live)) : (uint8_t*)lo;
+            std::memcpy(dst, d->data.data() + (lo - d->addr), hi - lo);
+            rebase(dst, hi - lo, lo);
         }
     }
     void unmap() {
@@ -638,14 +650,16 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
     for (auto [lo, hi] : m.runs)
         for (uint64_t p = lo; p < hi; p += 0x1000) track(p);
     for (auto& s : snap)
-        if (in_live(s.addr)) track((uint64_t)dst(s.addr));
-    for (auto* d : all)
-        for (size_t k = 0; k < d->data.size();) {
-            uint64_t a = (uint64_t)dst(d->addr) + k;
-            size_t o = a & 0xfff, n = std::min<size_t>(0x1000 - o, d->data.size() - k);
+        if (in_live(s.addr) && !liveConst(s.addr)) track((uint64_t)dst(s.addr));
+    for (auto* d : all) {
+        auto [lo, hi] = dataPart(d);
+        for (uint64_t k = lo; k < hi;) {
+            uint64_t a = (uint64_t)dst(k);
+            size_t o = a & 0xfff, n = std::min<uint64_t>(0x1000 - o, hi - k);
             std::memset(track(a & ~0xfffull).covered.data() + o, 1, n);
             k += n;
         }
+    }
     for (auto& [page, t] : tracked)
         for (uint32_t o = 0; o < 0x1000;) {
             if (t.covered[o]) {
@@ -673,8 +687,9 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
     };
     protectData();
     auto apply = [&](const ts::Dump* d) {
-        std::memcpy(dst(d->addr), d->data.data(), d->data.size());
-        rebase(dst(d->addr), d->data.size(), d->addr);
+        auto [lo, hi] = dataPart(d);
+        std::memcpy(dst(lo), d->data.data() + (lo - d->addr), hi - lo);
+        rebase(dst(lo), hi - lo, lo);
     };
     struct Word {
         uint64_t differ = 0, compared = 0;
@@ -687,9 +702,10 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
         std::vector<uint8_t> want(d->data.begin(), d->data.end());
         rebase(want.data(), want.size(), d->addr);
         const uint8_t* got = dst(d->addr);
-        for (uint32_t o = 0; o + 4 <= want.size(); o += 4) {
+        auto [lo, hi] = dataPart(d);
+        for (uint64_t o = lo - d->addr; o + 4 <= hi - d->addr; o += 4) {
             char k[96];
-            std::snprintf(k, sizeof k, "%s %s +0x%x", c.hook->name.c_str(), label_of(c, d->id).c_str(), o);
+            std::snprintf(k, sizeof k, "%s %s +0x%x", c.hook->name.c_str(), label_of(c, d->id).c_str(), (unsigned)o);
             Word& w = words[k];
             w.compared++;
             if (std::memcmp(got + o, want.data() + o, 4) != 0 && w.differ++ == 0) {
