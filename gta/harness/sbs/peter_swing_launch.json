@@ -18,5 +18,9 @@
     0,
     230
   ],
-  "seed_takeoff": true
+  "seed_takeoff": true,
+  "split": {
+    "row": 122,
+    "why": "swing attach: the line end is picked from GTA's buildings (host attaches at 122, Peter 123; rope 43.8 vs 43.6 m, sbs-20261002-164322)"
+  }
 }
