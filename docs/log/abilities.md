@@ -400,3 +400,11 @@ perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (
   checks 0 mismatches. Its ctest entry (difftest) passes the recordings path as the case count, so ctest runs 0 cases
   and reports FAIL.
 - Still a stand-in: loadCfg39 copies the driver's vf39 entity config (+0x268 apex key etc.) from the snapshot.
+- TSAG gap (handed to anim-blend 19:50): the config events the Jump/Fall processor OnEnter and driver vf39 read are
+  mostly not in graph_data.py EVENT_TYPES (30c3cdb8 6d366ecc 71677b99 85074850 9bae7439 a47e6834 a47f1d9e ae16face
+  bbdfd32d bdcdbce5 de88296f f02c7cd5 f1342eac 793a8e68), so the host reads -1. MSM2 testset.1002-1507
+  peter_swing_jump_chain (HeroStateJump_UpdateA proc): f3c8 (a47f1d9e) 1.267 high swing jump, 0.735 / 0.733 zip
+  jumps, 1.367 b291b5a0, 1.329 point launch; f3ec (ae16face) 0.667 / 0.931 ground jumps; f3c4, f3d0, f3d4, f3d8 -1.
+  f3c8 >= 0 makes JumpVf30's falling landing-fit rate 1 when it would be <= max(lo, 0.33); the snapshot had a value,
+  the clip lookup now gives -1 until the TSAG has the key. vf39 hosting waits for the same keys (f298 = -1 would
+  make jump_exit's late test pass at once).
