@@ -3,9 +3,10 @@ msm2::animgraph::Graph::RootMotion, hosted by gta/plugin/src/msm2host/swing_anim
 
 Usage: data/venv/bin/python anim/bake_root.py <peter|miles>
 
-Every clip lookup entry (kind 0 or 0x8000, not a class) of anim/graph_data.py's stack of the hero gets the clip's root motion relative to
-its start, decoded from the animclip (msm2lib AnimClip.root_motion, 0x28b9150): hero space, x = hero row 0, y up,
-z forward, one sample per root record (frame count, +1 for loop clips); in-place clips get identity per stream frame.
+Every clip lookup entry (kind 0 or 0x8000, not a class) of anim/graph_data.py's stack of the hero gets the clip's
+root motion relative to its start, decoded from the animclip (msm2lib AnimClip.root_motion, 0x28b9150): hero space,
+x = hero row 0, y up, z forward, one sample per root record (frame count, +1 for loop clips); in-place clips get
+identity per stream frame.
 
 Writes data/anim/graph/<hero>_root.tsr: "TSROOT02", u32 clip count, then per clip u32 lookup key, u32 frames,
 frames x 3 f32 translation, frames x 4 f32 rotation (xyzw).
