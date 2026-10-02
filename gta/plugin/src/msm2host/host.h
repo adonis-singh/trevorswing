@@ -61,6 +61,7 @@ private:
     Seed seed(const float* velGta) const;
     void enter(const float* velGta, const uint8_t* jump = nullptr, bool perch = false);
     void exit(const char* why);
+    void endEase();  // destroys the camera the hand-back eases out of
 
     GtaWorld world_;
     CrossGame cross_;
@@ -82,6 +83,8 @@ private:
     bool groundPrev_ = false;  // GTA mode: last frame was a Traversal::ground frame
     int pack_[3] = {};  // component 8 drawable, texture, palette while the parachute state was -1 (host.cpp kPackComponent)
     int cam_ = 0;
+    int easeCam_ = 0;       // the last traversal camera, while GTA's camera eases out of it after the hand-back
+    float easeLeft_ = 0;    // seconds of that ease left
     int enters_ = 0, exits_ = 0;
     std::string lastExit_ = "none";
     Frame last_;

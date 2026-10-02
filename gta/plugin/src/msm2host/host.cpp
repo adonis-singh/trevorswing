@@ -24,14 +24,15 @@ void setRagdoll(Ped p, bool on) {
     PED::SET_PED_RAGDOLL_ON_COLLISION(p, false);
 }
 
-// Gameplay camera as an MSM2-space transform: rows X, Y (up), Z (forward), translation.
-Mat4 gameplayCamera() {
-    GVec rot = g(CAMERA::GET_GAMEPLAY_CAM_ROT(2));
+// The rendered camera (GTA's, or the hand-back's ease out of the traversal camera) as an MSM2-space transform: rows
+// X, Y (up), Z (forward), translation.
+Mat4 renderedCamera() {
+    GVec rot = g(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2));
     float p = rot.x * kDeg, y = rot.z * kDeg;
     Vec3 f = toMsm2({-std::sin(y) * std::cos(p), std::cos(y) * std::cos(p), std::sin(p)});
     Vec3 x = normalized(cross({0, 1, 0}, f));
     Vec3 u = cross(f, x);
-    Vec3 t = toMsm2(g(CAMERA::GET_GAMEPLAY_CAM_COORD()));
+    Vec3 t = toMsm2(g(CAMERA::GET_FINAL_RENDERED_CAM_COORD()));
     Mat4 m{};
     m.r[0] = {x.x, x.y, x.z, 0};
     m.r[1] = {u.x, u.y, u.z, 0};
@@ -57,6 +58,9 @@ float gtaImpactHeight(float fallSpeed) { return 4.86f + 0.093f * fallSpeed; }
 // untouched. The hold ends kHoldLead seconds of fall before that height: GTA decides once, and a hold released on
 // the trigger frame itself cost the impact ragdoll (voice3 gta_drop_45m).
 constexpr float kHoldLead = 0.1f;
+
+// RENDER_SCRIPT_CAMS ease from the traversal camera to GTA's at the hand-back.
+constexpr int kHandBackEaseMs = 1000;
 
 }  // namespace
 
@@ -86,8 +90,8 @@ Seed Host::seed(const float* velGta) const {
     s.pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(p, true)));
     s.vel = velGta ? toMsm2({velGta[0], velGta[1], velGta[2]}) : toMsm2(g(ENTITY::GET_ENTITY_VELOCITY(p)));
     s.forward = toMsm2(forwardOfHeading(ENTITY::GET_ENTITY_HEADING(p)));
-    s.camera = gameplayCamera();
-    s.cameraFov = CAMERA::GET_GAMEPLAY_CAM_FOV();
+    s.camera = renderedCamera();
+    s.cameraFov = CAMERA::GET_FINAL_RENDERED_CAM_FOV();
     s.airTime = airTime_;
     s.zipHands = zipHands;
     return s;
@@ -113,8 +117,9 @@ void Host::enter(const float* velGta, const uint8_t* jump, bool perch) {
         GameMxcsr game;
         trav_->enter(s, world_);
     }
+    endEase();
     GVec cp = toGta(row(s.camera, 3));
-    GVec cr = g(CAMERA::GET_GAMEPLAY_CAM_ROT(2));
+    GVec cr = g(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2));
     cam_ = CAMERA::CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", cp.x, cp.y, cp.z, cr.x, cr.y, cr.z, s.cameraFov,
                                           true, 2);
     CAMERA::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
@@ -130,12 +135,15 @@ void Host::exit(const char* why) {
     voice_.exited(p);
     GVec v = toGta(last_.out.vel);
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
+    // GTA's camera starts at the traversal camera's last pose and eases to its own (MSM2 has no hand-back), aimed
+    // where the traversal camera looked.
     GVec camF = toGta(row(last_.out.camera, 2));
-    CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
-    CAMERA::DESTROY_CAM(cam_, false);
-    cam_ = 0;
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(headingOf(camF) - ENTITY::GET_ENTITY_HEADING(p));
-    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(0, 1);
+    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(std::atan2(camF.z, std::hypot(camF.x, camF.y)) * 57.2957795f, 1);
+    CAMERA::RENDER_SCRIPT_CAMS(false, true, kHandBackEaseMs, true, false, 0);
+    easeCam_ = cam_;
+    easeLeft_ = kHandBackEaseMs * 0.001f;
+    cam_ = 0;
     cross_.reset();
     clips_.ped = p;
     if (std::string(why) == "grounded") {
@@ -158,6 +166,7 @@ void Host::tick() {
     Ped p = player();
     const float frameTime = MISC::GET_FRAME_TIME();
     const float dt = padScriptDt(MISC::GET_FRAME_COUNT(), frameTime);
+    if (easeCam_ && (easeLeft_ -= frameTime) <= 0) endEase();
     bool dead = ENTITY::IS_ENTITY_DEAD(p, false);
     if (PED::GET_PED_PARACHUTE_STATE(p) == -1) {
         pack_[0] = PED::GET_PED_DRAWABLE_VARIATION(p, kPackComponent);
@@ -269,8 +278,15 @@ void Host::tick() {
     else if (o.cancelled) exit("cancelled");
 }
 
+void Host::endEase() {
+    if (!easeCam_) return;
+    CAMERA::DESTROY_CAM(easeCam_, false);
+    easeCam_ = 0;
+}
+
 void Host::shutdown() {
     if (active_) exit("shutdown");
+    endEase();
 }
 
 std::string Host::status() const {
