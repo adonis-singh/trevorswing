@@ -8,7 +8,7 @@
     "z": 51.62,
     "heading": 173.1
   },
-  "spot_source": "sbs_spot.py --top 40 --refine 16, rank 1 (turned -12.5 deg): matched to 246, path 0.73 m mean (max 1.59), height 0.44 m; tse_game head: jump 61, fall 75, zip 86, swing_jump 94, zip 112, swing_jump 119, wall_crawl 130, jump 246 (Peter: Jump 61, Fall 75, WebZip 86, SwingJump 94, WebZip 112, SwingJump 119, WallGrasp 130, WallCrawlEnter 150, ToJump 240, Jump 246). GTA collision not probed yet",
+  "spot_source": "sbs_spot.py rank 1 on dev/perch-crawl3 (turned -12.5 deg); on dev/perch-crawl6 tse_game from it: jump 101, fall 129, zip 154, swing_jump 170, zip 210, swing_jump 226, wall_crawl 252, jump 450 (Peter: Jump 101, Fall 128, WebZip 155, SwingJump 171, WebZip 211, SwingJump 227, WallGrasp 253, WallCrawlEnter 293, Move 325, Idle 373, ToJump 442, Jump 450); height/range from the start mean 0.68 m, max 1.51 m. GTA collision not probed yet",
   "clock": [
     14,
     0
