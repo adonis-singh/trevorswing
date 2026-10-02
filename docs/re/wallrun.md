@@ -701,6 +701,48 @@ vel_dir +0x2c, dir +0x38, sling +0x44, all in the wall entity's space (0x3535ac0
   multiply (they differ only when both operands are NaN), NaN payloads a min, max or compare drops, and ties with
   the 1e-15 threshold that no unit vector reaches.
 
+## HeroStateWallRunRangedEntry (RE in progress)
+
+Requested only by TransitionWallRunLedge TM +0x610 0x112a1f0(tm, &e, radius, height, b4), which TransitionLedgeGrab
+0x1110150 calls for a hunter ledge entry `e` (+4 point p, +0x10 out normal n, +0x34 entity handle). 2 entries in
+testset.1002-0256 (falls_landings, low_swings). Processor 0xb24c440 (vtable: vf10 HeroState base 0x119deb0, OnEnter
+0x1346820, OnExit 0x1346b90), driver 0xb24c540 (OnEnter 0x1348100, CheckTransitions 0x13481a0, OnExit 0x1348260).
+- False with tm +0x7c0 bit 22. Filter 0x2bcdee0(3) with the actor excluded. p' = p + radius n; H = hero (tm +0x710);
+  `above` = (p' - H) . n > 0 (dot order x, y, z); dy = p'.y - H.y. Capsule radius 0.8 radius, all four sweeps
+  sweepNow 0x2c00950 (name "TransitionWallRunLedge").
+- above: sweep (H.x, H.y + height, H.z) -> (p'.x, H.y + height, p'.z), a hit is false; from = its end. Then from ->
+  q1 = p + (radius + 0.1) n + (0, 1.25, 0): a hit is false. Then q1 -> q1 - 2 n and (y + 1 both) again: each must hit
+  with CollResult_HitFlags bit 7, else false.
+- Entity id: EntityHandle_Resolve(e +0x34), 0x35357e0, 0x29ba730, else 0. Request (0x50 bytes) ctor 0x1346db0
+  (base 0x119e0f0, type [0xb24c4bc], size 0x50, +0x2c handle, +0x34..+0x4c zero); 0x1347960(&q, &(p.x, p.y + 1,
+  p.z), &n, id): +0x2c = the entity's handle, +0x34 the point and +0x40 the normal in its frame (0x35361d0,
+  0x3535ac0); q +0x4c = b4.
+- dy < 3.5 and dot < 0.25: WallRunMove request (0x14204d0, 0x14140a0 same point, 0x14206e0 dir (0, 1, 0), +0x68 =
+  1, +0x6d = tm +0x7d0 bit 12, +0x70 = b4) through RequestTransition 0xb25edc0; taken: [cache+0x60] vf+0x50(0x18,
+  2, 0.5), true. Else RangedEntry with q +0x24/+0x28 = dy > 4.5 ? (above ? 0x9da1dc90, 0x61e406e3 : 0xdb5548c5,
+  0x99bf0666) : (above ? 0xd541d2f4, 0x31299750 : 0x93b546a1, 0xc97297d5).
+- ClassInfo 0xb24c440: batch 1 0x1346c10, batch 2 0x1346d30, ctor 0x1346e70, processor 0x210 bytes. Processor:
+  +0x100 entity id, +0x104 M (the entity matrix, rows divided by its scale +0x70/+0x74/+0x78, else the identity),
+  +0x144 M^-1 (0x1347230), +0x184/+0x190 launch point world/local, +0x19c/+0x1a8 target, +0x1b4/+0x1c0 normal,
+  +0x1cc side, +0x1d0 0, +0x1d8/+0x1e4 target + (0, 1, 0), +0x1f0/+0x1f1 event flags, +0x1f4/+0x1f8 the two clips,
+  +0x1fc the playing one, +0x200/+0x204 their config ids, +0x208 end time, +0x20c rate. 0x1347690: the four to
+  world through M (each its own operand order).
+- OnEnter 0x1346820: State_OnEnter, 0x119e1c0, id, the request's point, normal and clips, rate 1, 0x1347230,
+  0x1347690, attach 0x119f190; +0x1d8 = target + (0, 1, 0) and its local; +0x200 = 0, +0x208 = 5; clip 2's config
+  (EntityRegistry +0x400) range 0x3bff28c9 (AllowEarlyTransition), below 0 its +0x204, into +0x208; clip 1's id
+  into +0x200; 0x1346fb0; request clip 1 (blend -1) at rate +0x20c, +0x1fc = clip 1; 0x13473d0; callbacks 0x1347190
+  (event [0xba461d0]: +0x1f1 unless value 2, +0x1f0 unless 1) and 0x13471c0 ([0xba461e8]: both 0), flags 0x10101.
+- 0x1346fb0: target += 0.5 normal; d = target - actor; side = d . normal > 0; launch = side ? (actor.x + d.x) +
+  n.x, actor.y + n.y, (actor.z + d.z) + n.z : 0.15 d.x + actor.x, actor.y, 0.15 d.z + actor.z; launch.y +=
+  min(0.25 d.y, 2); rate = 2 - min(max((d.y - 2.5) 0.4, 0), 1).
+- Batch 1: with clip 1 playing and the graph clip ended (+0xa0 bit 0 clear or +0xa8 bit 0 set), request clip 2;
+  then the motion 0x1347ac0(dt * time scale) and 0x1347f40(dt, 0). Batch 2: 0x1347230, 0x1347690. Done 0x13471e0:
+  clip 2 playing and its time >= +0x208. OnExit 0x1346b90: base, 0x119e210, 0x119e140(1), 0x1347f40(0, 1).
+- Driver: OnEnter 0x1348100 (base, the request into +0x140..+0x15d, camera manager +0x80 = 1, +0x84 = 2);
+  CheckTransitions 0x13481a0: false until done, then the wall run tm +0x5c8(b4 ? 0x8013 : 0x13, 0, 0, 0.0), else
+  the fall tm +0xb0(&zero3, 1, 0);
+  OnExit 0x1348260: base, camera +0x3a8 0xf7bfc0(1), WallHunter 0xf5dfe0.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`
