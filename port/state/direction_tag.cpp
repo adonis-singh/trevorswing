@@ -1,4 +1,4 @@
-// HeroState direction tag 0x119ed90 / 0x119e950.
+// HeroState direction tag 0x119ed90 / 0x119e950 / 0x119ef80.
 #include <cmath>
 
 #include "msm2/state_direction.h"
@@ -49,6 +49,20 @@ uint32_t DirectionTag(const Vec3& local, bool frontDiagonals, bool backDiagonals
   if (z >= -sf(cosLimit)) return east ? kEast : kWest;
   if (!backDiagonals) return kSouth;
   return east ? kSouthEast : kSouthWest;
+}
+
+uint32_t DirectionTagNorthSouth(const Vec3& dir, const Mat3& rows, float cosLimit) {
+  auto dot = [&](const Vec3& r) { return (sf(r.x) * dir.x + sf(r.y) * dir.y) + sf(r.z) * dir.z; };
+  const sf x = dot(rows.r[0]);
+  sf z = dot(rows.r[2]);
+  if (!(fabs_bits(x) > sf(1e-4f)) && !(fabs_bits(z) > sf(1e-4f))) return kNorth;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(z), sf(0.0f)), fabs_bits(x));
+  if (m > sf(0.0f)) {
+    const sf k = sf(1.0f) / m;
+    const sf z1 = z * k, x1 = x * k;
+    z = z1 / sqrt_ss(z1 * z1 + x1 * x1);
+  }
+  return z >= sf(cosLimit) ? kNorth : kSouth;
 }
 
 DodgeFacing FaceTarget(const Vec3& forward, const Vec3& position, const Vec3& requestDir, uint32_t kind,

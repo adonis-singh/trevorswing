@@ -86,3 +86,7 @@
 - 05:15 vf28 ported (JumpDodgeVf28, JumpDodgeLandRequest 0x6c: the quat copy covers the ctor's +0x60 1.0; event
   +0x154 via ParkourIdleClip). Oracle stubs the sprint-mount event chain; 1M x 20 fns, 100M checks, 0 mismatches;
   mutations 9/9 (mut_jd28.txt). Next: JumpDodge processor, then HeroStateJumpDodgeLand.
+- 05:40 JumpDodge processor ported (JumpDodgeProc 0x4b8 from ClassInfo reg 0x14d050; OnEnter, OnExit, vf15, vf28
+  time-to-land quadratic, vf30 rate clamp, vf38, vf39) + DirectionTagNorthSouth 0x119ef80. New
+  state_jump_dodge_proc_oracle: 1M x 7, 14M checks, 0 mismatches; mutations 54/55 (mut_jdproc.txt; survivor
+  fmax(|z|, 0) equivalent). OnEnter does not null-check [cache+0xa8]. Next: HeroStateJumpDodgeLand.

@@ -1,7 +1,10 @@
 // HeroStateJumpDodge: the HeroStateJumpDodgeLocal driver overrides (docs/re/abilities/dodge.md).
 #include "msm2/state_jump_dodge.h"
 
+#include <cfloat>
 #include <cstring>
+
+#include "msm2/state_direction.h"
 
 namespace msm2::state {
 
@@ -211,6 +214,96 @@ Vec3 JumpDodgeVf61(const JumpDodgeTail& t, const Vec3& base, const Vec3& tv, flo
   if (q < F(0x26901d7d)) return {float(len), 0.0f, 0.0f};
   const sf s = len / sqrt_ss(q);
   return {float(x * s), float(y * s), float(z * s)};
+}
+
+void JumpDodgeProcOnEnter(JumpDodgeProc& p, const uint8_t* request, JumpDodgeProcCalls& c) {
+  std::memcpy(&p.entity, request + 0xa0, 4);
+  p.quiet = request[0xa4] >> 6 & 1;
+  p.data = c.DataOf(request[0x91]);
+  Vec3 dir;
+  std::memcpy(&dir, request + 0x34, sizeof dir);
+  if (request[0xa4] & 0x20)
+    c.SetTag(kDirection, 0xfc9d388b);
+  else if (p.data->useNorthSouthAnimFilterOnly)
+    c.SetTag(kDirection, DirectionTagNorthSouth(dir, c.ActorRows(), 0.0f));
+  else
+    c.SetTag(kDirection, DirectionTag(DirectionLocal(dir, c.ActorRows()), false, false, 0.7071f));
+  c.JumpOnEnter();
+  if (!p.quiet) c.MacroSet(0x400);
+  p.animEnd = c.ActorValue(0xf7b9026f);
+  p.vyAtEnter = p.vy;
+  p.ignoring = 0;
+  if (sf(0.0f) > sf(p.f3d4)) c.ActorF35206b0();
+  if (c.MoveFlagOn()) c.MoveFlag(1);
+  p.invulnerability = c.Invulnerability(p.data->invulnerableTime, p.data->knockbackImmuneTime, -1.0f);
+  p.f458 = 0;
+  if ((request[0xa4] & 8) && sf(p.animEnd) > sf(0.0f)) c.AnimJump(p.animEnd);
+  if (c.Entity(p.entity) && c.CollisionObject()) {
+    c.Ignore(p.entity);
+    p.ignoring = 1;
+  }
+  if (!p.quiet) c.TrackingSense();
+  uint32_t handle;
+  std::memcpy(&handle, request + 0x9c, 4);
+  if (handle) c.Cache228(4, 0, p.f1c);
+}
+
+void JumpDodgeProcOnExit(const JumpDodgeProc& p, JumpDodgeProcCalls& c) {
+  c.JumpOnExit();
+  c.ActorF351fc80();
+  c.CollisionScaleReset();
+  c.MoveFlag(0);
+  c.Release(p.invulnerability);
+  if (!p.quiet && c.HasMacro()) c.MacroClear(0x400);
+  if (p.ignoring && c.CollisionObject()) c.Unignore(p.entity);
+  if (c.HasCache228()) c.Cache228Exit();
+}
+
+void JumpDodgeProcVf15(JumpDodgeProc& p, JumpDodgeProcCalls& c) {
+  c.JumpVf15();
+  if (c.JumpAction() && !(sf(c.AnimTime()) > sf(p.animEnd))) std::memcpy(&p.vy, &p.vyAtEnter, 4);
+}
+
+float JumpDodgeProcVf28(const JumpDodgeProc& p, float moverHeight) {
+  const sf zero = 0.0f, v = p.vy;
+  if (v > zero || !(sf(0.707f) >= sf(p.f370))) return JumpProcessorVf28(*reinterpret_cast<const JumpProcessor*>(&p));
+  const sf h = moverHeight;
+  if (!(h > zero)) return 0.0f;
+  const sf a = sf(-0.5f) * p.f3b8;
+  sf t1, t2;
+  if (!(a < zero || a > zero)) {
+    if (!(v < zero || v > zero)) return FLT_MAX;
+    t1 = t2 = -(h / v);
+  } else {
+    const sf disc = v * v - (a * sf(4.0f)) * h;
+    if (!(disc >= zero)) return FLT_MAX;
+    if (!(disc > zero)) {
+      t1 = t2 = (v * sf(-0.5f)) / a;
+    } else {
+      const sf s = sqrt_ss(fmax_sse(disc, zero));
+      const sf q = !(v >= zero) ? (v - s) * sf(-0.5f) : v * sf(-0.5f) - s * sf(0.5f);
+      t1 = q / a;
+      t2 = h / q;
+    }
+  }
+  return float(t1 >= zero && t2 >= zero ? fmin_sse(t2, t1) : fmax_sse(t2, t1));
+}
+
+void JumpDodgeProcVf30(const JumpDodgeProc& p, float dt, JumpDodgeProcCalls& c) {
+  if (!(sf(c.AnimTime()) >= sf(p.animEnd))) {
+    c.SetGraphSpeed(1.0f);
+    return;
+  }
+  c.JumpVf30(dt);
+  sf r = c.AnimRate();
+  const sf lo = p.data->minAnimRate, hi = p.data->maxAnimRate;
+  if (lo > sf(0.0f)) r = fmax_sse(lo, r);
+  if (hi > sf(0.0f)) r = fmin_sse(hi, r);
+  c.SetGraphSpeed(float(r));
+}
+
+void JumpDodgeProcVf38(bool next, bool toJumpDodgeLand, JumpDodgeProcCalls& c) {
+  if (next && !toJumpDodgeLand && c.HasDodgeManager()) c.DodgeContinue();
 }
 
 }  // namespace msm2::state

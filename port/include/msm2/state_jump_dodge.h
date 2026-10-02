@@ -213,4 +213,90 @@ bool JumpDodgeVf28(const AirMotionDriver& d, const JumpDodgeTail& t, uint32_t ty
 void AirMotionJumpDodge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
                         JumpDodgeMotionCalls& calls);
 
+// HeroStateJumpDodge processor (ClassInfo 0xb2464b0, vtable 0x54560a8, ctor 0x12e1050, 0x4b8 bytes; HeroStateJump
+// below +0x498).
+struct JumpDodgeProc {
+  uint64_t vtable;
+  uint8_t pad8[0x1c - 0x8];
+  uint32_t f1c;                // +0x1c Component
+  uint8_t pad20[0x370 - 0x20];
+  float f370;                  // +0x370 HeroStateJump: vf28 hands over to HeroStateJump's above 0.707
+  uint8_t pad374[0x3b8 - 0x374];
+  float f3b8;                  // +0x3b8 HeroStateJump: -0.5 x this is vf28's acceleration
+  uint8_t pad3bc[0x3d4 - 0x3bc];
+  float f3d4;                  // +0x3d4 HeroStateJump config: below 0, OnEnter calls 0x35206b0(actor, 1)
+  uint8_t pad3d8[0x3dc - 0x3d8];
+  float vy;                    // +0x3dc HeroStateJump vertical speed
+  uint8_t pad3e0[0x458 - 0x3e0];
+  uint64_t f458;               // +0x458 HeroStateJump lean and head-aim anims
+  uint8_t pad460[0x498 - 0x460];
+  uint32_t invulnerability;    // +0x498 component handle, 0xbdd8d0(actor, ...) +0x1c
+  uint32_t entity;             // +0x49c request +0xa0, ignored by the hero's collision
+  const DodgeJumpEntry* data;  // +0x4a0 0x1086810([cache+0x168], request +0x91)
+  float animEnd;               // +0x4a8 actor value 0xf7b9026f: clip time the dodge ends
+  float vyAtEnter;             // +0x4ac vy after HeroStateJump OnEnter
+  uint8_t ignoring;            // +0x4b0 the hero's collision ignores the entity
+  uint8_t quiet;               // +0x4b1 request +0xa4 bit 6: no macro 0x400, no TrackingSense call; vf39 0
+  uint8_t pad4b2[6];
+};
+static_assert(sizeof(JumpDodgeProc) == 0x4b8 && offsetof(JumpDodgeProc, f370) == 0x370 &&
+              offsetof(JumpDodgeProc, f3b8) == 0x3b8 && offsetof(JumpDodgeProc, vy) == 0x3dc &&
+              offsetof(JumpDodgeProc, f458) == 0x458 && offsetof(JumpDodgeProc, invulnerability) == 0x498 &&
+              offsetof(JumpDodgeProc, animEnd) == 0x4a8 && offsetof(JumpDodgeProc, quiet) == 0x4b1);
+
+struct JumpDodgeProcCalls {
+  virtual const DodgeJumpEntry* DataOf(uint32_t type) = 0;  // 0x1086810([cache+0x168], type)
+  virtual void SetTag(uint32_t var, uint32_t tag) = 0;      // 0x28ce990([cache+0x50], var, tag)
+  virtual Mat3 ActorRows() = 0;                             // rows of [[this+0x10]] (0xa019980 without a transform)
+  virtual void JumpOnEnter() = 0;                           // HeroStateJump OnEnter 0x12db620(this, request)
+  virtual void MacroSet(uint32_t bits) = 0;                 // [cache+0xa8] vf +0x50
+  virtual float ActorValue(uint32_t hash) = 0;              // 0x3256ed0(actor, hash, 0)
+  virtual void ActorF35206b0() = 0;                         // 0x35206b0(actor, 1)
+  virtual bool MoveFlagOn() = 0;                            // .data byte 0xb2465a1
+  // The actor's CVCMoveData (0xc22b770, Actor_FindComponent) +0xa5 = v when it has one (OnEnter does not check).
+  virtual void MoveFlag(uint8_t v) = 0;
+  virtual uint32_t Invulnerability(float time, float knockbackTime, float duration) = 0;  // 0xbdd8d0(actor, ...) +0x1c
+  virtual void AnimJump(float t) = 0;                       // 0x28ce660([cache+0x50], t, 0)
+  virtual uint64_t Entity(uint32_t handle) = 0;             // 0x28a8970(&handle), 0 when gone
+  virtual bool CollisionObject() = 0;                       // 0x2be4170(actor) != null
+  virtual void Ignore(uint32_t handle) = 0;                 // 0x2bd6dd0(collision object, handle)
+  virtual void TrackingSense() = 0;  // 0x1013280 on the actor's TrackingSenseComponent (0xb21c650) when it has one
+  virtual void Cache228(uint32_t a, uint32_t b, uint32_t id) = 0;  // 0x1053810([cache+0x228], a, b, id, 0)
+  virtual void JumpOnExit() = 0;                            // HeroStateJump OnExit 0x12dc930
+  virtual void ActorF351fc80() = 0;                         // 0x351fc80(actor, 1)
+  virtual void CollisionScaleReset() = 0;                   // 0x351fd90(actor)
+  virtual void Release(uint32_t handle) = 0;                // 0x29bd7b0(&handle); found: 0x29ba570(component, 0)
+  virtual bool HasMacro() = 0;                              // [cache+0xa8] != null
+  virtual void MacroClear(uint32_t bits) = 0;               // [cache+0xa8] vf +0x58
+  virtual void Unignore(uint32_t handle) = 0;               // 0x2bd7490(collision object, handle)
+  virtual bool HasCache228() = 0;                           // [cache+0x228] != null
+  virtual void Cache228Exit() = 0;                          // 0x10537b0([cache+0x228])
+  virtual void JumpVf15() = 0;                              // HeroStateJump vf15 0x12dc5e0(this, info)
+  virtual bool JumpAction() = 0;                            // *info == 0x3505f00("HeroStateJumpAction")
+  virtual float AnimTime() = 0;                             // 0x28cc750([cache+0x50], 0)
+  virtual void JumpVf30(float dt) = 0;                      // HeroStateJump vf30 0x12dd030(this, dt)
+  virtual float AnimRate() = 0;                             // 0x28cc700([cache+0x50], 0)
+  virtual void SetGraphSpeed(float s) = 0;                  // 0x28ce590([cache+0x50], s, 0)
+  virtual bool HasDodgeManager() = 0;                       // [cache+0x168] != null
+  virtual void DodgeContinue() = 0;                         // HeroDodgeManager_Continue 0x1089220
+};
+// OnEnter vf11 0x12e0820. request: the JumpDodge request (+0x34 direction, +0x91 type, +0x9c, +0xa0 handle, +0xa4
+// flags). The direction tag: 0xfc9d388b with flag bit 5, else 0x119ef80 (UseNorthSouthAnimFilterOnly) or 0x119ed90.
+void JumpDodgeProcOnEnter(JumpDodgeProc& p, const uint8_t* request, JumpDodgeProcCalls& c);
+// OnExit vf13 0x12e0ac0.
+void JumpDodgeProcOnExit(const JumpDodgeProc& p, JumpDodgeProcCalls& c);
+// vf15 0x12e0bb0: entering HeroStateJumpAction before the clip time animEnd restores vy.
+void JumpDodgeProcVf15(JumpDodgeProc& p, JumpDodgeProcCalls& c);
+// vf28 0x12e0c50, the time to land: HeroStateJump's while rising or with f370 above 0.707; else the time to fall
+// moverHeight (mover +0x6e0; 0 when not above) at vy under a = -0.5 f3b8, the smaller root of a t^2 + vy t - h when
+// both are >= 0, else the larger; FLT_MAX without one.
+float JumpDodgeProcVf28(const JumpDodgeProc& p, float moverHeight);
+// vf30 0x12e0da0: clip rate 1 before animEnd; after it HeroStateJump's vf30, then the graph rate clamped to
+// MinAnimRate / MaxAnimRate (each when > 0).
+void JumpDodgeProcVf30(const JumpDodgeProc& p, float dt, JumpDodgeProcCalls& c);
+// vf38 0x12e0e70: the dodge manager continues unless the next state is none or HeroStateJumpDodgeLand (0xb2465b0).
+void JumpDodgeProcVf38(bool next, bool toJumpDodgeLand, JumpDodgeProcCalls& c);
+// vf39 0x12e0e50: the dodge type.
+inline uint32_t JumpDodgeProcVf39(const JumpDodgeProc& p) { return p.quiet ? 0 : 8; }
+
 }  // namespace msm2::state

@@ -195,7 +195,36 @@ random drivers, entries, movers, requests and answers, and compares result, call
 request bytes), driver bytes, the +0x1000c mark and the WAMTarget flag: 1M cases each of 20 functions (vf28 too),
 0 mismatches; mutations 32/32, 48/49 (the survivor lets mover dt 0 through, which still gives no velocity) and 9/9
 for vf28. No recorded session enters HeroStateJumpDodge yet, so the `jd` wiring in air_motion.cpp has no recorded
-test. Not ported: the processor, HeroStateJumpDodgeLand.
+test. Not ported: HeroStateJumpDodgeLand.
+
+## HeroStateJumpDodge (processor, ClassInfo 0xb2464b0, vtable 0x54560a8, ctor 0x12e1050, 0x4b8 bytes)
+
+The HeroStateJump record, then +0x498 the invulnerability handle, +0x49c the request's +0xa0 entity (the hero's
+collision ignores it), +0x4a0 the HeroDodgeJump entry, +0x4a8 the clip time the dodge ends (actor value
+0xf7b9026f), +0x4ac vy after HeroStateJump OnEnter, +0x4b0 ignoring, +0x4b1 request +0xa4 bit 6.
+
+- OnEnter vf11 0x12e0820: the entry (0x1086810), the direction tag before HeroStateJump OnEnter: 0xfc9d388b with
+  request bit 5, else 0x119ef80 (North or South only, cos limit 0) with UseNorthSouthAnimFilterOnly, else 0x119ed90
+  (no diagonals, 0.7071). Then macro 0x400 unless bit 6, the end time, 0x35206b0 when +0x3d4 < 0, the CVCMoveData
+  +0xa5 = 1 when .data byte 0xb2465a1 is set, the invulnerability (InvulnerableTime, KnockbackImmuneTime, -1),
+  +0x458 = 0, the clip jumped to the end time with request bit 3, the collision ignore, TrackingSenseComponent
+  0x1013280 unless bit 6, and 0x1053810([cache+0x228], 4, 0, +0x1c) when request +0x9c is set. OnEnter does not
+  null-check [cache+0xa8] or the CVCMoveData.
+- OnExit vf13 0x12e0ac0: HeroStateJump OnExit, 0x351fc80(actor, 1), 0x351fd90, CVCMoveData +0xa5 = 0, release the
+  invulnerability, macro 0x400 cleared unless bit 6, unignore, 0x10537b0.
+- vf15 0x12e0bb0: in HeroStateJumpAction before the end time, vy = +0x4ac. vf30 0x12e0da0: clip rate 1 before the
+  end time, else HeroStateJump vf30 and the graph rate clamped to Min/MaxAnimRate (each when > 0).
+- vf28 0x12e0c50 (time to land): HeroStateJump's while vy > 0 or +0x370 > 0.707; else 0 when mover +0x6e0 is not
+  above 0, else the roots of a t^2 + vy t - h with a = -0.5 x +0x3b8 (FLT_MAX without one; the smaller when both
+  are >= 0, else the larger).
+- vf38 0x12e0e70: HeroDodgeManager_Continue unless the next state is none or HeroStateJumpDodgeLand. vf39: 0 with
+  +0x4b1, else 8. vf22..vf25 are constants 0.75, 2.0, 0.33, 2.0 (HeroStateJump: 0.5, 1.2, 0.5 or 0.8 by +0x474
+  bit 6, 5.0).
+
+Port: `JumpDodgeProc*` in port/state/jump_dodge.cpp, `DirectionTagNorthSouth` (0x119ef80) in
+port/state/direction_tag.cpp. state_jump_dodge_proc_oracle runs OnEnter, OnExit, vf15, vf28, vf30, vf38 and vf39
+from the exe (the direction tags and HeroStateJump vf28 real): 1M cases each, 14M checks, 0 mismatches; mutations
+54/55 (the survivor drops a max with 0 under fabs).
 
 ## Facing toward a target: 0x12fb650
 
