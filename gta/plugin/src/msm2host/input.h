@@ -19,8 +19,9 @@ inline constexpr int kInputAim = 25;
 
 Pad readPad();
 
-// Test injection from the control channel: values fed to SET_CONTROL_VALUE_NEXT_FRAME every frame, so they
-// travel through GTA's control system and are read back by readPad() like a real pad.
+// Test injection from the control channel: the pad's GTA control values (gtaControls, on foot or in a vehicle) and
+// its frontend buttons fed to SET_CONTROL_VALUE_NEXT_FRAME every frame, so they travel through GTA's control system
+// and are read back by readPad() like a real pad.
 struct PadInject {
     bool active = false;
     Pad pad;

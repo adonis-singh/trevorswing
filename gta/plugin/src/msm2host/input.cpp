@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "gta_controls.h"
 #include "natives.h"
 
 namespace msm2host {
@@ -50,12 +51,8 @@ Pad readPad() {
 void applyInjection() {
     if (!g_inject.active) return;
     const Pad& p = g_inject.pad;
-    PAD::SET_CONTROL_VALUE_NEXT_FRAME(kPlayer, 30, p.lx);
-    PAD::SET_CONTROL_VALUE_NEXT_FRAME(kPlayer, 31, -p.ly);
-    PAD::SET_CONTROL_VALUE_NEXT_FRAME(kPlayer, 1, p.rx);
-    PAD::SET_CONTROL_VALUE_NEXT_FRAME(kPlayer, 2, -p.ry);
-    PAD::SET_CONTROL_VALUE_NEXT_FRAME(kPlayer, kInputAttack, p.rt);
-    PAD::SET_CONTROL_VALUE_NEXT_FRAME(kPlayer, kInputAim, p.lt);
+    const GtaControls c = gtaControls(p, PED::IS_PED_IN_ANY_VEHICLE(PLAYER::PLAYER_PED_ID(), false));
+    for (int i = 0; i < c.n; ++i) PAD::SET_CONTROL_VALUE_NEXT_FRAME(kPlayer, c.v[i].action, c.v[i].value);
     for (const ButtonAction& b : kButtons)
         PAD::SET_CONTROL_VALUE_NEXT_FRAME(kFrontend, b.action, (p.buttons & b.bit) ? 1.0f : 0.0f);
 }
