@@ -35,6 +35,8 @@ constexpr float kAvoidSlow[2] = {0.75f, FloatFromBits(0x3f333333)};  // 0x99fd41
 constexpr uint32_t kGaitVar = 0x6341694;                   // the graph's speed enum variable
 constexpr uint32_t kAllowIdle = 0x372bbe14;                // AllowIdleTransitionEvent
 constexpr uint32_t kDriverName = 0x7a8704f5;               // its DriverName (+0x138, hash +0x144)
+// The field after DriverName in the class's name table (.rdata 0x5887f50): +0x148, 1 after the reset vf10 0x20f3ba0.
+constexpr uint32_t kIdleFlag = 0xb095e675;
 
 // tools/run_tuning.py's record sizes.
 static_assert(sizeof(st::RunSpeedCfg) == 0x38 && sizeof(st::RunSteerCfg) == 0x48 && sizeof(st::RunSpeedTable) == 0x48 &&
@@ -301,7 +303,8 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
         if (!c) return r;
         const auto field = [](const ag::Graph::Event& e) {
             const uint32_t* v = e.ev->Field(kDriverName);
-            return st::RunIdleEvent{v ? int32_t(*v) : 0, 0};  // STAND-IN: +0x148 flag field not identified
+            const uint32_t* flag = e.ev->Field(kIdleFlag);
+            return st::RunIdleEvent{v ? int32_t(*v) : 0, uint8_t(flag ? *flag : 1)};
         };
         const float now = c->Time();
         for (const ag::Graph::Event& e : m.graph.EventsOf(*c, kAllowIdle))

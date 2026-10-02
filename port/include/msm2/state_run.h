@@ -172,8 +172,8 @@ struct RunStateEnv {
 // AllowIdleTransitionEvent (ctor 0x20dd3e0, reset vf 0x50 0x20f3ba0): +0x144 0 and +0x148 1 unless the payload
 // (0x30a38f0) sets them.
 struct RunIdleEvent {
-  int32_t value;  // +0x144
-  uint8_t flag;   // +0x148
+  int32_t value;  // +0x144, payload field DriverName 0x7a8704f5
+  uint8_t flag;   // +0x148, payload field 0xb095e675
 };
 // Event 0x372bbe14 of the graph's clip 0x28b6720(0xba9da60, Handle_Get([cache+0x50] +0x70)); both false without one.
 struct RunIdleEvents {
