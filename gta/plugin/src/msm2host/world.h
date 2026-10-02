@@ -1,7 +1,7 @@
 // GTA implementation of msm2host::World: generated swing volumes (.tsvol, volumes/README.md), vehicle
-// bounding boxes as volumes, GTA shape tests for rays, plus analytic ray/box tests against the boxes of vehicles the
-// shape test does not see (GTA's dummy traffic has no collision; a box is wrong for rays where the shape test works:
-// a flatbed's box is cab-high over the bed).
+// bounding boxes as volumes, map rays from the engine collision (as EngineWorld), GTA shape tests for vehicle rays,
+// plus analytic ray/box tests against the boxes of vehicles the shape test does not see (GTA's dummy traffic has no
+// collision; a box is wrong for rays where the shape test works: a flatbed's box is cab-high over the bed).
 #pragma once
 #include <memory>
 #include <string>
@@ -21,14 +21,15 @@ public:
     // gta_to_msm2 transform that differs from coords.h.
     void load(const std::string& path);
     // Maps the engine cache's collision (tse::CollisionWorld over collision.tsc and world.tsc, the IPL groups in
-    // `iplActive`): the map collision capsuleCast and overlap answer from, as in tse_game.
+    // `iplActive`): the map collision ray, sweep, capsuleCast and overlap answer from, as in tse_game.
     void loadCollision(const std::string& cacheDir, const std::string& iplActive);
     // Rebuilds vehicle volumes for vehicles within `radius` metres (GTA units) of `centerGta`.
     void beginFrame(Vec3 centerMsm2, float radius, int ignorePed);
 
     void gather(Vec3 center, float radius, std::vector<Volume>& out) override;
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override;
-    // GTA's synchronous probe is a line: the map part ignores the radius; vehicle boxes are grown by it.
+    // The map part is the engine segment, as EngineWorld's (GTA's map shape test let a 30 m/s fall through the
+    // street, exit2-20261002-094805): it ignores the radius; vehicle boxes are grown by it.
     bool sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) override;
     // Map collision from the engine cache (no GTA native gives a synchronous capsule cast or closest points); no
     // vehicles.

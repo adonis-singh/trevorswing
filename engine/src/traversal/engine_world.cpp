@@ -43,9 +43,11 @@ void EngineWorld::spheres(msm2host::Vec3 c, float r, std::vector<const tsvol::Re
 
 bool EngineWorld::rayGta(Vec3 a, Vec3 b, CollisionHit& hit) const { return collision_.segment(a, b, kProbe, hit); }
 
-bool EngineWorld::ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) {
+bool EngineWorld::ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) { return hostRay(collision_, a, b, hit); }
+
+bool hostRay(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) {
     CollisionHit h;
-    if (!rayGta(gta(a), gta(b), h)) return false;
+    if (!w.segment(gta(a), gta(b), kProbe, h)) return false;
     hit = hostHit(h, h.t * msm2host::length(b - a));
     return true;
 }

@@ -29,8 +29,6 @@ namespace {
 GVec g(const Vector3& v) { return {v.x, v.y, v.z}; }
 Vec3 m(const Vector3& v) { return toMsm2(g(v)); }
 
-// Shape-test include flags: 1 map, 2 vehicles, 16 objects (no peds, no foliage).
-constexpr int kRayFlags = 1 | 2 | 16;
 // Shape-test options: ignore glass, see-through and no-collision surfaces.
 constexpr int kRayOptions = 7;
 constexpr int kVehicleFlag = 2;
@@ -253,16 +251,16 @@ void GtaWorld::overlap(Vec3 c, float radius, std::vector<RayHit>& out) {
 
 bool GtaWorld::probe(Vec3 a, Vec3 b, float grow, RayHit& hit) {
     HostMxcsr host;
-    LosHit l = los(toGta(a), toGta(b), kRayFlags, ignorePed_);
     float segLen = length(b - a);
-    float best = 2.0f;
-    if (l.any) {
-        int type = l.entity ? ENTITY::GET_ENTITY_TYPE(l.entity) : 0;
+    float best = tse::hostRay(*collision_, a, b, hit) ? hit.dist / segLen : 2.0f;
+    LosHit l = los(toGta(a), toGta(b), kVehicleFlag, ignorePed_);
+    if (l.any && l.entity && ENTITY::GET_ENTITY_TYPE(l.entity) == kEntityVehicle &&
+        length(m(l.end) - a) / segLen < best) {
         hit.pos = m(l.end);
         hit.normal = m(l.normal);
         best = length(hit.pos - a) / segLen;
-        hit.entity = type != 0 ? l.entity : 0;
-        hit.vehicle = type == kEntityVehicle;
+        hit.entity = l.entity;
+        hit.vehicle = true;
     }
     for (size_t i = 0; i < vehRecs_.size(); ++i) {
         float t;

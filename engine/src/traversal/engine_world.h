@@ -11,8 +11,9 @@
 
 namespace tse {
 
-// msm2host::World's capsule cast and overlap answered by the engine collision world, for EngineWorld and the GTA
-// plugin's GtaWorld (the same query in both hosts). `scratch` holds the overlap's contacts between calls.
+// msm2host::World's ray (map part), capsule cast and overlap answered by the engine collision world, for EngineWorld
+// and the GTA plugin's GtaWorld (the same query in both hosts). `scratch` holds the overlap's contacts between calls.
+bool hostRay(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit);
 bool hostCapsuleCast(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move,
                      msm2host::RayHit& hit);
 void hostOverlap(const CollisionWorld& w, msm2host::Vec3 c, float radius, std::vector<CollisionHit>& scratch,
