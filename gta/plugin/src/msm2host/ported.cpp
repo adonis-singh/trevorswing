@@ -373,7 +373,7 @@ public:
         }
         if (groundMountReq_) {
             groundMountReq_ = false;
-            placeCamera(s.camera);
+            placeCamera(s.camera, s.cameraFov);
             // STAND-IN for HeroStateRun's layer 0: the ground is GTA's. Run plays Move (0xdfaef7c8), the class the
             // mount's clip pick reads (SprintMountPick::prev).
             anim_.heroGraph().Request(0xdfaef7c8, 0.0f);
