@@ -4,6 +4,10 @@ add_executable(wwise_wem_test wwise_wem_test.cpp)
 target_link_libraries(wwise_wem_test PRIVATE swingoracle)
 add_test(NAME wwise_wem_test COMMAND wwise_wem_test ${CMAKE_SOURCE_DIR}/data/audio/vgmstream)
 
+add_executable(wwise_ranseq_oracle wwise_ranseq_oracle.cpp)
+target_link_libraries(wwise_ranseq_oracle PRIVATE swingoracle)
+add_test(NAME wwise_ranseq_oracle COMMAND wwise_ranseq_oracle)
+
 add_executable(wwise_player_test wwise_player_test.cpp)
 target_link_libraries(wwise_player_test PRIVATE msm2port)
 add_test(NAME wwise_player_test COMMAND wwise_player_test ${CMAKE_SOURCE_DIR}/data/audio/wwiser)

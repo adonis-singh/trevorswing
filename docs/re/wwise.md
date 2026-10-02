@@ -81,6 +81,29 @@ of Volume (0x00) and MakeUpGain (0x06) over the node and its parents plus the pr
 parameter ids 0 and 7); a ranged prop counts as its value plus the mean of the range. A sound loops by its Loop
 prop (0x3a, 0 forever); a continuous container (bit 3 of its flags) loops by its sLoopCount, a step container never.
 
+## Random and sequence picks
+
+`port/wwise/ranseq.cpp` is the exe's CAkRanSeqCntr choice of the next child (`msm2/wwise_ranseq.h`).
+
+- Generator: AKRANDOM, a 64-bit LCG at 0xc2e9d00 (`seed * 0x5851F42D4C957F2D + 1`, value `seed >> 33`), seeded
+  with `_time64(0)` at sound engine init (0x4d5eb82), so MSM2's picks differ per boot.
+- Container fields (bank loader 0x4de4dca): +0x13a avoid-repeat count, +0x13c bits 4-5 random mode (1 shuffle),
+  +0x13d bits 0-2 mode (1 sequence), bit 3 weights in use (set by the playlist reader 0x4de52f0 when a child's
+  weight is not the default 50000; the bank's `_bIsUsingWeight` is not read), 4 reset at each play, 5 restart
+  backward, 6 continuous, 7 global. The playlist +0x108 is {id, weight} pairs (vtable 0x8c22550) or ids
+  (sequence, 0x8c225b8); a random playlist refuses a child listed twice (0x23).
+- State: a global container keeps one CAkRandomInfo (0x4dac860, 0x4dacff0, weights 0x4de29f0) or CAkSequenceInfo
+  (0x4dac8a0) at +0x120, others one per game object in the map at +0x110.
+- Random pick 0x4de46b0: a new cycle starts when the counter of unplayed children is 0 (a continuous container's
+  loop state ends it after its last loop); the value `rand % remaining weight` (or `% remaining items`) walks the
+  children that are open (shuffle: not played this cycle and not blocked; normal: not blocked when avoid-repeat
+  is on). Normal mode (0x4de5700) blocks the last min(avoid, n - 1) picks; shuffle blocks at least the last one.
+- Step pick (0x4de3300, one child per post): child 0 when there is one, else the next in sequence (forward, at
+  the end back to 0 or, restart backward, turning) or a random pick. A child that is not loaded is skipped
+  there; the port fails on it instead.
+- Music playlists (CAkMusicRanSeqCntr, 0x4d0f6e0 / 0x4d0f800) use the same CAkRandomInfo and an
+  AK_MusicPlaylistSelect callback (0x4d73c10); not ported (the bank reader skips music objects).
+
 ## Tests
 
 `wwise_bank_test` reads all 3,018 soundbanks in the install (`data/msm2/asset_list.txt`): every object it reads ends
@@ -101,3 +124,9 @@ at gs whose stack limit is 0 for `__chkstk`; the remaining difference is the exe
 state combination, 1,710). `wwise_player_test` resolves each TXTP's event with its gamesyncs and compares the
 leaves (media or plugin, volume to 0.01 dB, delay to the ms, loop count): 19,745 leaves, 0 differ. wwiser plays
 nothing for a switch group a TXTP does not set, so the test sets such groups to 0.
+
+`wwise_ranseq_oracle` builds 20,000 random containers (1-10 children, default or random weights, avoid-repeat
+0-10, normal or shuffle, random or sequence, restart backward or not) as the exe's container fields and playlist,
+with its allocator redirected to the host, and runs 60 picks on each through the exe's SelectRandomly (with and
+without a loop state) and step pick: 1,200,000 picks, the index, loop result, seed and every CAkRandomInfo field
+after each equal. Planted changes (shuffle's minimum avoid list, the walk's start value) fail it.
