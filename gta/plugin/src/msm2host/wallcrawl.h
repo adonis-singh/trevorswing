@@ -39,7 +39,7 @@
 // decline: perch (TM +0x260), web zip, ground jump and the rest of Move's and Idle's TM slots, and ToWallRun's TM +0x7a0, top mount
 // (+0x5f0), to ledge (+0x5f8) and anim to wall run (+0x630), and WallGrasp's attacks (TM +0x1c0, +0x1f8, +0x170),
 // perch (+0x260) and wall jumps (+0x2c8 0x1111fe0, +0x158 0x1108580). WallGrasp on the host: no grasp of vehicles
-// (as the crawl entry; their transforms are not followed), the traversal tracker arm 0xf31110, the camera request,
+// (as the crawl entry; their transforms are not followed), the traversal tracker arm 0xf31110,
 // the effect 0xaa3f038b, HeroMoverManager's feet and the [cache+0x140] push are no-ops.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
@@ -65,6 +65,7 @@ namespace msm2host {
 class CameraTargetCalls;
 class GtaCameraWorld;
 class HostCamera;
+class HostShakes;
 class SwingAnim;
 
 // tools/wallcrawl_tuning.py snapshot.
@@ -96,6 +97,7 @@ struct WallCrawlFrame {
     HostCamera* heroCamera;   // [cache+0x108] HeroCameraManager
     GtaCameraWorld* cameraWorld;      // heroCamera's world
     CameraTargetCalls* cameraTarget;  // heroCamera's target
+    HostShakes* shakes;               // the camera shake manager heroCamera vf+0xc0 spawns on
 };
 
 // The host side: hero gravity, the ability lock and the exits out of the crawl.

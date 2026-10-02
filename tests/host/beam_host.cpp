@@ -43,9 +43,10 @@
 // BeamIdle; the poses are finite and two runs give the same pose bytes; crouch enters ChargeJump twice, plays the loop,
 // returns to BeamIdle once and jumps from ChargeJump; move enters BeamMove (except on short paths) and is back in
 // BeamIdle by the last frame, the hero within 0.01 m of the path's point (ref) from frame 15 on and the ref never past
-// the path's ends. Printed: scenarios per kind, hand-offs, drops to fall, jumps, the largest hold distance, BeamMove
-// entries, the longest walk.
-// Usage: beam_host <file.tslp> <beam.tsbm3> <buttons.tbc> <data/anim/graph>
+// the path's ends; HostShakes (camerashake.tcs) moves a camera only in scenarios that enter through PerchEnter, whose
+// impact starts the perch entry shake. Printed: scenarios per kind, hand-offs, drops to fall, jumps, the largest hold
+// distance, BeamMove entries, the longest walk, the PerchEnter scenarios with the impact shake.
+// Usage: beam_host <file.tslp> <beam.tsbm3> <buttons.tbc> <data/anim/graph> <camerashake.tcs>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -57,6 +58,7 @@
 #include <vector>
 
 #include "beam.h"
+#include "camera_shake.h"
 #include "ledgeworld.h"
 #include "msm2/ledge.h"
 #include "msm2/zip_perch.h"
@@ -177,7 +179,7 @@ enum class Kind { Air, Jump, Charge, Idle, Walk, Move, Crouch };
 
 struct Stats {
   uint64_t runs[7] = {}, handoffs = 0, falls = 0, jumps = 0, walkoffs = 0, noSideExit = 0, moves = 0, moveEntries = 0;
-  uint64_t shortPaths = 0, endWalkoffs = 0, turns = 0, crouches = 0;
+  uint64_t shortPaths = 0, endWalkoffs = 0, turns = 0, crouches = 0, impacts[3] = {};
   int firstCrouch = 1000, lastCrouch = -1;
   uint64_t kinds[8] = {};
   float worstHold = 0.0f, longestWalk = 0.0f, shortestWalk = 1e30f;
@@ -188,12 +190,14 @@ struct Stats {
   std::abort();
 }
 
-Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::LedgeWorld& world,
-          std::vector<uint8_t>& out) {
+Stats run(const char* tuning, const char* buttons, const char* graphDir, const char* shakeFile,
+          tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
   const tslp::View& v = world.view();
   msm2host::GraphSwingAnim anim(graphDir);
   uint32_t rng[4] = {123456789, 362436069, 521288629, 88675123};
   msm2host::HostBeam beam(tuning, world, anim, rng);
+  uint32_t shakeRng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
+  msm2host::HostShakes shakes(shakeFile, shakeRng);
   msm2::tracker::Tracker trk{};
   alignas(16) uint8_t mover[0x780] = {};
   auto hunter = std::make_unique<lg::Hunter>();
@@ -227,6 +231,8 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
       s.runs[int(kind)]++;
       s.kinds[path.perch_type & 7]++;
       beam.reset();
+      shakes.reset();
+      bool shook = false;
       lg::InitHunter(*hunter, {}, {});  // lists 0 and 1 are not read
       Host h;
       h.anim = &anim;
@@ -289,6 +295,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         bf.tracker = &trk;
         bf.moverImage = mover;
         bf.camera = camera.get();
+        bf.shakes = &shakes;
         trk.charge = kind != Kind::Crouch     ? 0.0f
                      : f >= 100              ? std::fmin(float(f - 99) / 30.0f, 1.0f)
                      : f >= 40 && f < 75     ? std::fmin(float(f - 39) / 30.0f, 1.0f)
@@ -319,6 +326,9 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         }
         H = beam.pose();
         vel = beam.velocity();
+        Mat4 shaken = H;
+        shakes.update(dt, uint32_t(f), shaken, 1.0f);
+        shook |= std::memcmp(&shaken, &H, sizeof H) != 0;
         const Vec3 p = pos(H);
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) fail(i, what, "pose not finite");
         const auto* b = reinterpret_cast<const uint8_t*>(&H);
@@ -379,6 +389,11 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
         } else if (f >= 90) {
           fail(i, what, "no hand-off to BeamIdle or jump within 3 s");
         }
+      }
+      if (onPoint || kind == Kind::Move) {
+        if (shook) fail(i, what, "camera shake without PerchEnter");
+      } else {
+        s.impacts[int(kind)] += shook;
       }
       if (kind == Kind::Move) {
         if (left) {
@@ -449,14 +464,14 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, tslp::L
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 5) return 2;
+  if (argc != 6) return 2;
   ts::set_game_mxcsr();
   std::ifstream f(argv[1], std::ios::binary);
   const std::vector<char> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   tslp::LedgeWorld world(file.data());
   std::vector<uint8_t> a, b;
-  const Stats s = run(argv[2], argv[3], argv[4], world, a);
-  run(argv[2], argv[3], argv[4], world, b);
+  const Stats s = run(argv[2], argv[3], argv[4], argv[5], world, a);
+  run(argv[2], argv[3], argv[4], argv[5], world, b);
   if (a != b) {
     std::fprintf(stderr, "two runs differ\n");
     std::abort();
@@ -466,7 +481,7 @@ int main(int argc, char** argv) {
               "paths without side exit stay), hero at most %.4f m from the perch point in BeamIdle, %llu moves back "
               "in BeamIdle with %llu BeamMove entries (walks %.2f..%.2f m, %llu turning onto the finder's next entry), %llu walk off the end, %llu short paths "
               "stay, %llu crouches (ChargeJump from frame %d..%d, the loop, back to BeamIdle, the jump out of it), pose bytes equal "
-              "over two runs\n",
+              "over two runs; perch impact shake in %llu/%llu air, %llu/%llu jump, %llu/%llu charge scenarios\n",
               (unsigned long long)s.runs[0], (unsigned long long)s.runs[1], (unsigned long long)s.runs[2],
               (unsigned long long)s.runs[3], (unsigned long long)s.runs[4], (unsigned long long)s.runs[5],
               (unsigned long long)s.runs[6],
@@ -475,6 +490,8 @@ int main(int argc, char** argv) {
               (unsigned long long)s.walkoffs, (unsigned long long)s.noSideExit, s.worstHold,
               (unsigned long long)s.moves, (unsigned long long)s.moveEntries, s.shortestWalk, s.longestWalk,
               (unsigned long long)s.turns, (unsigned long long)s.endWalkoffs, (unsigned long long)s.shortPaths,
-              (unsigned long long)s.crouches, s.firstCrouch, s.lastCrouch);
+              (unsigned long long)s.crouches, s.firstCrouch, s.lastCrouch, (unsigned long long)s.impacts[0],
+              (unsigned long long)s.runs[0], (unsigned long long)s.impacts[1], (unsigned long long)s.runs[1],
+              (unsigned long long)s.impacts[2], (unsigned long long)s.runs[2]);
   return 0;
 }

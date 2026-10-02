@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "camera.h"
+#include "camera_shake.h"
 #include "camera_world.h"
 #include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
@@ -1753,9 +1754,11 @@ struct HostWallCrawl::Impl : Core {
                 break;
             case State::Grasp: {
                 const wc::GraspRequest& q = pend.grasp;
-                // HeroStateWallGraspLocal OnEnter 0x1340f70: the request's normal, flags and bytes, the wall hunter's
-                // wanted direction 0xf640c0(-normal), TM +0x9c = max(0.2, .data 0x99e7ab4 = 0.4) (0x113a470).
+                // HeroStateWallGraspLocal OnEnter 0x1340f70: the request's normal, flags and bytes, the camera shake
+                // cm vf+0xc0(HeroCameraConfig +0x1b8 ShakeWebRushLandWall, "Wall Grasp Impact", 1, 1), the wall
+                // hunter's wanted direction 0xf640c0(-normal), TM +0x9c = max(0.2, .data 0x99e7ab4 = 0.4) (0x113a470).
                 graspD = {q.normal, q.flags, q.b45, q.b46};
+                f->shakes->spawn(0xa37eda1d1357005d, true, true);  // camerashake_webrush_land_wallcrawl.config
                 hunter.setWanted(-q.normal);
                 tmSet<float>(tm(), 0x9c, 0.4f);
                 // HeroStateWallGrasp OnEnter 0x133fb70: the request, HeroMacroState 0x20000, clip 0x2eb2f752 with

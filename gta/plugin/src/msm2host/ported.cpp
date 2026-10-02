@@ -2152,7 +2152,7 @@ private:
     WallCrawlFrame crawlFrameIn() {
         const bool on = crawl_->active();
         return {now_, dt_, frame_, on ? crawl_->pose() : xf_, moverVel(true), cam_, &tm(), input_.get(), this,
-                &camera_, &camWorld_, &camTarget_};
+                &camera_, &camWorld_, &camTarget_, &shakes_};
     }
 
     // The air entry ran Enter's OnEnter and batches this frame (the air OnExit is not hosted).
@@ -2868,6 +2868,7 @@ private:
         f.tracker = &tracker();
         f.moverImage = mover_;
         f.camera = &camera_.controller();
+        f.shakes = &shakes_;
         return f;
     }
 

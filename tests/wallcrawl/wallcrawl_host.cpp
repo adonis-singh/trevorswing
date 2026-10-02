@@ -15,8 +15,10 @@
 // crawl must turn toward it within 1 s, crawl level to the face's side edge and turn round it through Corner onto the
 // side face. A seventh flies into the face 20 degrees off square at 12 m/s; TransitionWallGrasp must take the hero
 // mover's body contact (HeroStateWallGrasp), hold the hero 0.4 m off the face turned square to it, and after 0.65 s
-// with the stick toward the face enter the crawl (HTM vf161) and climb.
-// Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir> <hero_mover.tmv>   (WC_DEBUG=1 prints the crawl state per frame)
+// with the stick toward the face enter the crawl (HTM vf161) and climb; its OnEnter starts the wall grasp camera
+// shake (HostShakes moves the camera from the entry frame on), and no other run shakes the camera.
+// Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir> <hero_mover.tmv> <camera.tct5> <camerashake.tcs>
+// (WC_DEBUG=1 prints the crawl state per frame)
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -25,6 +27,7 @@
 #include <string>
 #include <vector>
 
+#include "camera_shake.h"
 #include "hero_camera.h"
 #include "recording.h"
 #include "msm2/state.h"
@@ -38,6 +41,7 @@ namespace st = msm2::state;
 namespace {
 
 HeroCamera* heroCamera = nullptr;
+HostShakes* shakes = nullptr;
 
 struct Box {
   Vec3 lo, hi;
@@ -275,6 +279,7 @@ struct Run {
   Mat4 exitPose{};
   HostWallCrawl::State exitState = HostWallCrawl::State::None;
   int graspFrames = 0;
+  int shakeFrame = -1;  // the first frame HostShakes moves the camera
   HostWallCrawl::State graspNext = HostWallCrawl::State::None;
   Mat4 graspPose{};  // hero in the last Grasp frame
 };
@@ -293,6 +298,7 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
   st::TransitionManager tm{};
   wc.reset();
   hunter.reset();
+  shakes->reset();
   Vec3 pos = fromWallRun ? Vec3{startX, 5.0f, -0.4f} : grasp ? Vec3{startX, 5.0f, -3.0f} : Vec3{startX, 2.0f, -3.0f};
   Vec3 vel = fromWallRun ? Vec3{0.0f, 6.0f, 0.0f} : grasp ? Vec3{4.104242f, 0.0f, 11.276311f} : Vec3{0.0f, 6.0f, 5.0f};
   Vec3 fwd = grasp ? Norm(vel) : Vec3{0, 0, 1};
@@ -358,7 +364,7 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
     ch.actor = hero, ch.mover = mover.mover, ch.vel = vel, ch.tracker = kTracker.data();
     heroCamera->world.frame(ch, heroCamera->cam);
     WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, cam, &tm, &input, &ih, &heroCamera->cam, &heroCamera->world,
-                     heroCamera};
+                     heroCamera, shakes};
     bool crawling = false;
     if (fromWallRun && i == 0) {
       // TryWallCrawlTransition's wall point 0.5 m above the hero on the face, the run direction up.
@@ -393,6 +399,9 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
     }
     if (!crawling) wc.hunterFrame(f);
     if (wc.active()) wc.cameraCallback(f);
+    Mat4 shaken = cam;
+    shakes->update(dt, uint32_t(i), shaken, 1.0f);
+    if (r.shakeFrame < 0 && std::memcmp(&shaken, &cam, sizeof cam) != 0) r.shakeFrame = i;
     const msm2::wallcorner::Hunter& c = wc.corner().state();
     r.hunterOn += c.on;
     for (const msm2::wallcorner::Record& e : c.rec[c.writeBank]) {
@@ -491,13 +500,16 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker k{"wallcrawl host"};
-  if (argc != 6) {
-    std::fprintf(stderr, "usage: wallcrawl_host wallcrawl.twc buttons.tbc data/anim/graph hero_mover.tmv camera.tct5\n");
+  if (argc != 7) {
+    std::fprintf(stderr, "usage: wallcrawl_host wallcrawl.twc buttons.tbc data/anim/graph hero_mover.tmv camera.tct5 camerashake.tcs\n");
     return 2;
   }
   const CameraTuning camTuning = loadCameraTuning(argv[5]);
   HeroCamera camera(camTuning);
   heroCamera = &camera;
+  uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
+  HostShakes shakeManager(argv[6], rng);
+  shakes = &shakeManager;
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
   HostTmInput input(argv[2]);
@@ -639,5 +651,11 @@ int main(int argc, char** argv) {
   k.eq_u32(gr.graspNext == HostWallCrawl::State::Enter && gr.moveFrame > gr.entryFrame, 1,
            "enters the crawl (HTM vf161), then Move", 0);
   k.eq_u32(gr.topY > gr.entryY + 2.0f && gr.farFrames == 0 && gh.falls == 0, 1, "then climbs the face", 0);
+  std::printf("shake from frame: climb %d, jump %d, down %d, wall run %d, from wall run %d, side %d, grasp %d\n", a.shakeFrame,
+              b.shakeFrame, c.shakeFrame, e.shakeFrame, g.shakeFrame, o.shakeFrame, gr.shakeFrame);
+  k.eq_u32(gr.shakeFrame == gr.entryFrame, 1, "the grasp's OnEnter starts the camera shake", 0);
+  k.eq_u32(a.shakeFrame < 0 && b.shakeFrame < 0 && c.shakeFrame < 0 && e.shakeFrame < 0 && g.shakeFrame < 0 &&
+               o.shakeFrame < 0,
+           1, "no shake without the grasp", 0);
   return k.report();
 }

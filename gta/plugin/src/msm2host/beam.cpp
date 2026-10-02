@@ -5,6 +5,7 @@
 #include <optional>
 #include <stdexcept>
 
+#include "camera_shake.h"
 #include "ledgesnap.h"
 #include "ledgeworld.h"
 #include "msm2/anim_facing.h"
@@ -895,7 +896,11 @@ struct HostBeam::Impl {
         }
         float TimeInPhase() override { return m.timeInState(); }
         bool AtTarget() override { return m.perchAtTarget(); }
-        bool PlayImpact() override { return true; }  // STAND-IN: the "Perch Entry Impact" camera effect
+        // HeroCameraConfig +0x1a0 ShakeWebRushLandPerch (camerashake_webrush_land_perch.config).
+        bool PlayImpact() override {
+            m.f->shakes->spawn(0xb39ed90b49495a13, true, true);
+            return true;
+        }
     } localEnv;
 
     // ---- transitions --------------------------------------------------------------------------------------------
