@@ -1,13 +1,14 @@
 """Held-call capture for the held_step.h replays (engine/tests/held_step.h), inside a GTA session with the
 TrevorSwingRE hook and the hooks' spec loaded: holds the game's thread at the entry of `hook` and reads the pages the
-original code needs on it (the pages of the last capture in <rec>, then rounds of `<replay> <rec> --missing`, each
-with two levels of the heap pages the new pages point to; once a round misses no page, all the pages are read again
-into pre.bin, since other threads write while the call is held, and the rounds go on until a round on the re-read
-pages misses none and the original returns), then holds the same call at its return and reads the same pages again (post.bin), recording <rec>/run
-from the release at the entry to the hold at the return. The replay's serial job flags (`<replay> --serial`,
-held_step.h Call.serial) are set in the game before the rounds, as the replay sets them, and stay set. <rec> also
-gets the recording of the held call. `trigger` (optional) runs on another thread once the hold is
-set, for a call that a command has to start and that blocks the command's reply until the release (a native)."""
+original code needs on it (the pages of the last capture in <rec> if the game has the same image base, base.txt,
+then rounds of `<replay> <rec> --missing`, each with two levels of the heap pages the new pages point to; once a round
+misses no page, all the pages are read again into pre.bin, since other threads write while the call is held, and the
+rounds go on until a round on the re-read pages misses none and the original returns), then holds the same call at
+its return and reads the same pages again (post.bin), recording <rec>/run from the release at the entry to the hold
+at the return. The replay's serial job flags (`<replay> --serial`, held_step.h Call.serial) are set in the game
+before the rounds, as the replay sets them, and stay set. <rec> also gets the recording of the held call. `trigger`
+(optional) runs on another thread once the hold is set, for a call that a command has to start and that blocks the
+command's reply until the release (a native)."""
 import struct
 import subprocess
 import sys
@@ -36,10 +37,14 @@ def peek_pages(want, have, out, depth):
 
 
 def capture(rec, hook, replay, trigger=None):
-    pre, post, miss = rec / "pre.bin", rec / "post.bin", rec / "missing.txt"
-    # the game stops answering after a minute or two on a held main thread: the pages of the last capture first,
-    # with the pages they point to now (objects moved or added since)
-    old = pre.read_bytes() if pre.exists() else b""
+    pre, post, miss, base_file = rec / "pre.bin", rec / "post.bin", rec / "missing.txt", rec / "base.txt"
+    # the game stops answering after a minute or two on a held main thread: the pages of the last capture in this
+    # boot (the same image base) first, with the pages they point to now (objects moved or added since)
+    base = ctl.send("base").split()[1]
+    same_boot = pre.exists() and base_file.exists() and base_file.read_text().strip() == base
+    old = pre.read_bytes() if same_boot else b""
+    rec.mkdir(parents=True, exist_ok=True)
+    base_file.write_text(base + "\n")
     seed = {struct.unpack_from("<Q", old, o)[0] for o in range(0, len(old), 16 + 4096)}
     ctl.send("rec_start", rec.name)
     started = None
