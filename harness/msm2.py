@@ -472,6 +472,15 @@ def save_game(name):
 
 
 RECORDINGS = REPO / "data/recordings"
+SBS_CONFIGS = REPO / "gta/harness/sbs"
+
+
+def sbs_references():
+    """{recording dir (resolved): sbs config name} for every side-by-side config's MSM2 reference ("msm2")."""
+    import json
+    return {(REPO / json.loads(p.read_text())["msm2"]).resolve(): p.name for p in SBS_CONFIGS.glob("*.json")}
+
+
 FROZEN_S = 60  # a recording whose frame counter stands still this long fails (swing_dive 10-02: render livelock)
 
 

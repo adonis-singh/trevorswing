@@ -3,11 +3,13 @@
 
   record_testset.py              record every harness/testset/*.json session into data/recordings/testset.new/,
                                  rename it to testset.<MMDD-HHMM>, point the data/recordings/testset symlink
-                                 at it and rewrite tests/testset.txt (the 3 newest sets stay on disk)
-  MSM2_OWNER=<you> record_testset.py --dev NAME [SPEC...]
-                                 record one session into data/recordings/dev/NAME (no swap), for tuning;
-                                 the MSM2 lock is taken as MSM2_OWNER. SPEC (e.g. wallrun.spec) limits the
-                                 union to those test set specs plus DEV_SPECS
+                                 at it and rewrite tests/testset.txt (the 3 newest sets stay on disk, and
+                                 older ones that a gta/harness/sbs config uses as its MSM2 reference)
+  MSM2_OWNER=<you> record_testset.py --dev NAME [SPEC...] [--as OUT] [--retake]
+                                 record session NAME into data/recordings/dev/OUT (default NAME; no swap), for
+                                 tuning; the MSM2 lock is taken as MSM2_OWNER. SPEC (e.g. wallrun.spec) limits
+                                 the union to those test set specs plus DEV_SPECS. A dev recording that a
+                                 gta/harness/sbs config uses as its MSM2 reference is replaced only with --retake
   record_testset.py --check      fail if the committed specs do not merge; exit 1 if they differ from those
                                  the current test set used
   record_testset.py --loop       every 5 min: re-record the whole set if --check would exit 1 (runs in tmux
@@ -187,8 +189,10 @@ def publish(new, cur):
     link.unlink(missing_ok=True)
     link.symlink_to(final.name)
     os.replace(link, cur)
+    refs = {d.parent for d in msm2.sbs_references()}
     for old in sorted(REC.glob("testset.[0-9]*"))[:-KEEP_SETS]:
-        shutil.rmtree(old)
+        if old.resolve() not in refs:
+            shutil.rmtree(old)
 
 
 def main():
@@ -200,16 +204,26 @@ def main():
         print("committed specs changed since the test set was recorded" if changed else "test set is current")
         sys.exit(1 if changed else 0)
     if sys.argv[1:2] == ["--dev"]:
-        name, only = sys.argv[2], sys.argv[3:]
-        if only:
-            missing = set(only) - {Path(p).name for p, _ in sources}
+        import argparse
+        ap = argparse.ArgumentParser(prog="record_testset.py --dev")
+        ap.add_argument("session")
+        ap.add_argument("specs", nargs="*")
+        ap.add_argument("--as", dest="out")
+        ap.add_argument("--retake", action="store_true")
+        a = ap.parse_args(sys.argv[2:])
+        out = a.out or a.session
+        if a.specs:
+            missing = set(a.specs) - {Path(p).name for p, _ in sources}
             assert not missing, f"not committed test set specs: {sorted(missing)}"
-            sources = [(p, b) for p, b in sources if Path(p).name in {*only, *DEV_SPECS}]
-        shutil.rmtree(REC / "dev" / name, ignore_errors=True)
-        union = REC / "dev" / f"{name}.union.spec"
+            sources = [(p, b) for p, b in sources if Path(p).name in {*a.specs, *DEV_SPECS}]
+        ref = msm2.sbs_references().get((REC / "dev" / out).resolve())
+        assert a.retake or not ref, f"dev/{out} is the MSM2 reference of gta/harness/sbs/{ref}: --as another name, " \
+                                    f"or --retake to replace it"
+        shutil.rmtree(REC / "dev" / out, ignore_errors=True)
+        union = REC / "dev" / f"{out}.union.spec"
         union.unlink(missing_ok=True)
         write_union(union, sources)
-        record_one(name, f"dev/{name}", union, sources, owner=os.environ["MSM2_OWNER"])
+        record_one(a.session, f"dev/{out}", union, sources, owner=os.environ["MSM2_OWNER"])
         return
     run_lock()
     if sys.argv[1:2] == ["--loop"]:
