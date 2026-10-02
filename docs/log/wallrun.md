@@ -581,3 +581,5 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
 ## 10-02 21:50 Wall run tuning per hero
 - data/scratch/swing-port/hero_cfg.py over testset.1002-1507 (5 Peter, 18 Miles): run, corner, speed pairs,
   angles, engage configs, wall jump and batch period are byte-equal between heroes except pointer fields.
+- hero_swing.py: HeroSwingConfig 0x10a0 (tuning.py's swing_physics dump) over the same set, 26 sessions (8 Peter):
+  105 varying u32 offsets, all 8-aligned pointer low halves; no offset's Peter values are disjoint from Miles'.
