@@ -33,7 +33,22 @@ mount 0x4f72f0 starts with `jmp 0x1d07900; call 0x1d15c65; jmp 0xd6f743`, and th
 0x571667f, scattered over both sections) reads constants from a pool in `.text` (0x14d6948 = the image base; slot
 indices; function pointers such as 0x141ec3859), fills a caller's function table with them and stores into
 `.text` (0x72b17a). So `tse_game` maps both code sections read-write with the decrypted bytes of the dump
-`boot.inc` is translated from (`gta_code.bin`, written by `lift_boot.sh`).
+`boot.inc` is translated from (`gta_code.bin`, written by `lift_boot.sh`). lift.py `--text-pool` lifts the `.text`
+addresses such a pool holds.
+
+0x571667f (reached through 0x532f277, which aligns the stack) rewrites the return addresses on the stack: its own
+(0xb2f3ab -> 0x1f0af8a), its caller's (0x1d15c6a -> 0x1ec3859) and the next (0x1d07905 -> 0x1343629), so the mount
+continues at 0x1343629. lift.py `--return-rewrites` checks the return slot after every call and, when it changed,
+dispatches to the new address. The guards decrypt code too: 0x53f3486 (through the stub 0x23e6) writes 9406
+`.text` values, all equal to the dump, then returns to 0x1379cea, a `ret` to 0x599509, a `ret` to the caller's
+rewritten slot 0x1d0644c. The targets do not depend on the caller, so `engine/tools/boot/guards.py` finds them all
+by emulating each call of the tree into the protection's `.text` on the dump; they are `lift_boot.sh`'s roots
+`guarded` (25; a second pass over the tree they add finds none).
+
+The obfuscated code also reads `rdtsc` (the host counts from the frame counter at 3 GHz, 100 ticks per read) and
+`cpuid`: the host answers leaves 0, 1, 7 and 0x80000000-0x80000004 with the recording machine's values (AMD Ryzen 9
+9950X3D). 0x238d0d0 reports AES-NI only on GenuineIntel, so GTA's software AES runs for the packfile, as on the
+reference; the `aes*` instructions elsewhere go through tse/simd.h.
 
 ## Files
 
@@ -114,8 +129,9 @@ The level's add-object 0x1ec7110(level, inst, state, ...) is reached from the si
 
 ## In the engine
 
-One translated tree (lift.py `--open-sites --rdata-global`, about 4140 functions): the initializers (each a
-`--root`, run through `liftedCall`), the methods of the vtables the boot stores (device, config), the functions
+One translated tree (lift.py `--open-sites --rdata-global --return-rewrites --text-pool`, 6451 functions): the
+initializers (each a `--root`, run through `liftedCall`), the 2315 functions of the init list [0x4152180] that
+0xac1fb0 calls (pushed by the initializers; `engine/tools/boot/init_list.py`), the methods of the vtables the boot stores (device, config), the functions
 whose address the boot takes (`--taken`), 0x509bf0 cut at 0x509ecd after the config load (`--stop`), CPhysics init
 and the add-fixed. 0x509bf0's prefix before the config: 0x12e400, the parser [0x4152170] (0xac1ea0, 0xaf14c0),
 0xaa02e0, 0xac1fb0, 0x137f00, 0x12e9d0, the devices 0x4f8660, 0x509270, and 0x1dd0, which reads the physical

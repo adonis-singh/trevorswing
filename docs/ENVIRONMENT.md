@@ -42,8 +42,8 @@ Machine: `adi-pc-cachy` (CachyOS). RTX 5090 32 GB + RTX 3060 12 GB, 32 threads, 
 
 wine, winetricks, umu-launcher, gamescope, GE-Proton 11-3 (`~/.local/share/Steam/compatibilitytools.d`),
 Ghidra (`ghidra`, headless analyzer included), dotnet, cmake, clang, g++, `x86_64-w64-mingw32-g++`
-(for building Windows DLLs), ffmpeg, xdotool, imagemagick, python3 with evdev, innoextract, clamav,
-xvfb-run. More via `sudo pacman -S` is allowed.
+(for building Windows DLLs), ffmpeg, xdotool, imagemagick, python3 with evdev and unicorn (x86 emulator,
+`engine/tools/boot/guards.py`), innoextract, clamav, xvfb-run. More via `sudo pacman -S` is allowed.
 
 Deleting: in zsh, `rm` is the user's function that moves files to `~/.local/share/Trash` (`~/.local/bin/rm-to-trash`),
 so it frees no space. Delete repo data with `command rm` (or from bash/python). The trash is the user's; do not empty it.
