@@ -626,6 +626,39 @@ parent HeroStateLedgePathBase), driver HeroStateWallRunTopMountLocal (ClassInfo 
 - Contour 0 (W+0x1aac) searches the hero LedgePathHunter's list 1, WallClimbSearchData in core/traversal.txt:
   along 1, perp 3, height band 0.1..12 (SearchLimits {3, 1, 0.1, 12}, HostPerch's kWallClimbSearch).
 
+## HeroStateWallRunAnimEntry (ported, port/wallrun/animentry.cpp, exe oracle; hosted, msm2host/wallrun_animentry.cpp)
+
+ToLedge's exit when its five rays (2.2..5.0 m over the ledge, 0.75 m back, 5 m forward) agree within 0.5 m on a
+wall above the overhang: the climb onto that wall and back into the wall run. 5 entries in testset.1002-0256, all
+back to WallRunMove. Processor ClassInfo 0xb25d0a0 (0x1e0 bytes, vtable 0x546b6a0, vf20 0x140eac0), driver
+HeroStateWallRunAnimEntryLocal ClassInfo 0xb25d1a0 (0x230 bytes, vtable 0x546b770: +0x98 vf19 0x140fb20, +0xa0
+0x1414470, +0xb0 ReEnter 0x1414610). Request 0x4c bytes (ctor 0x140ee00, type u32 0xb25d11c): ToLedge's ray 1
+hit point, normal and entity, clip 0x2b2ad57, mode. Layout in msm2/wallrun_animentry.h.
+
+- The base OnEnters call vf20 / vf19 through the vtable: processor 0x1413870 runs AnimEntry's full vf20 (WallInfo
+  on the previous entry's fields) before the request is copied; driver 0x1414180 calls vf20 and vf19. Base OnExit
+  0x14138d0 reaches vf18 through 0x3674a80.
+- Processor OnEnter 0x140e870: request point / normal into the wall frame, first = 1, dir (0, 1, 0), or with mode 1
+  the actor's flat facing (row 2 / scale z); l_dir = to_local dir; vf20; AnimGraph_Request(clip). vf20 0x140eac0:
+  point, normal and dir from the wall frame, WallInfo(normal, dir).
+- Motion 0x140f110 (batch 0x140ed20, dt * time_scale): first frame start = max(event 0x3425fd39, 0), end = event
+  0xafea2dde (clip length when negative). Outside (start, end): the root step's length straight up, facing turned by
+  the root rotation. Inside: toward point + HandReach normal, the horizontal part scaled by the frame's horizontal
+  root step / the root's horizontal motion left to end (A, at = clip length * prev phase), the vertical by |y| /
+  |A.y|; the dt / (end - max(at, start)) share when the motion from start to end (B) is under 0.001.
+- Driver OnEnter 0x140f740: base OnEnter, reenter = 0, window_end = 1e30 (0x7149f2ca), camera point into the wall
+  frame, camera back 0.3 normal, feet clearance * normal, the anim event 0x14100f0 registered. Batch 1 0x140fd90:
+  window_end from event 0xafea2dde once; reenter = W valid, and then W's point, normal, entity in the wall frame.
+  Batch 2 0x1410030: vf19 (point, normal, camera to world). Event 0x1410100(value): e = min(window_end, clip
+  length) + 0.07; the camera moves value / (e - t) (all of it under 0.001) of the way to point + (HandReach + 0.3)
+  normal while e > t, else to the actor.
+- CheckTransitions 0x140f960: waits for end <= the processor's time in phase (0x140f0e0); then with reenter
+  ReEnter(point, normal, entity, -normal, {dir, min_speed TM +0x7d4 * 8, use_dir}), else Fall. OnExit 0x140fad0:
+  base exit, ability unlock, cache+0x2d8 exit, camera hint cleared, camera manager exit 4.
+- Mutants: 56 of 64 caught by the oracle. The other 8 are equivalent: NaN cases that take the same branch or keep
+  the same payload (to_local is a full inverse, so one NaN entry makes them all NaN), or ReEnter's forward, which it
+  does not read with use_dir set.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`
