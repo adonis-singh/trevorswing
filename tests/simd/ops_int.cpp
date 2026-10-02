@@ -57,6 +57,10 @@ void ops_int([[maybe_unused]] const std::vector<In>& ins, [[maybe_unused]] const
   OP(I, cvtepu8_epi64, I);
   OP(I, aesenc_si128, I, I);
   OP(I, aesenclast_si128, I, I);
+  OP(I, aesdec_si128, I, I);
+  OP(I, aesdeclast_si128, I, I);
+  OP(I, aesimc_si128, I);
+  OPI(0, 18, I, aeskeygenassist_si128, I);
   OPI(0, 18, I, clmulepi64_si128, I, I);
   OP(I, madd_epi16, I, I);
   OP(I, sad_epu8, I, I);

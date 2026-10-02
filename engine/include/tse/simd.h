@@ -828,6 +828,61 @@ inline i32x4 aesenc_si128(i32x4 a, i32x4 k) {
   }
   return out;
 }
+constexpr std::array<uint8_t, 256> aesInvSbox() {
+  std::array<uint8_t, 256> s{};
+  for (int x = 0; x < 256; ++x) s[kAesSbox[x]] = uint8_t(x);
+  return s;
+}
+inline constexpr std::array<uint8_t, 256> kAesInvSbox = aesInvSbox();
+// InvShiftRows and InvSubBytes of the AES state a
+inline void aesInvShiftSub(i32x4 a, uint8_t* s) {
+  for (int r = 0; r < 4; ++r)
+    for (int c = 0; c < 4; ++c) s[r + 4 * c] = kAesInvSbox[lane<uint8_t>(a, r + 4 * ((c - r) & 3))];
+}
+// InvMixColumns of the state s into out, each byte xor k's
+inline i32x4 aesInvMix(const uint8_t* s, i32x4 k) {
+  i32x4 out;
+  for (int c = 0; c < 4; ++c) {
+    const uint8_t* v = s + 4 * c;
+    for (int r = 0; r < 4; ++r) {
+      const uint8_t m = uint8_t(gfMul(v[r], 14) ^ gfMul(v[(r + 1) & 3], 11) ^ gfMul(v[(r + 2) & 3], 13) ^
+                                gfMul(v[(r + 3) & 3], 9));
+      setlane<uint8_t>(out, r + 4 * c, uint8_t(m ^ lane<uint8_t>(k, r + 4 * c)));
+    }
+  }
+  return out;
+}
+// one AES decryption round: InvShiftRows, InvSubBytes, InvMixColumns, then the round key k
+inline i32x4 aesdec_si128(i32x4 a, i32x4 k) {
+  uint8_t s[16];
+  aesInvShiftSub(a, s);
+  return aesInvMix(s, k);
+}
+// the last AES decryption round: InvShiftRows, InvSubBytes, then the round key k
+inline i32x4 aesdeclast_si128(i32x4 a, i32x4 k) {
+  uint8_t s[16];
+  aesInvShiftSub(a, s);
+  i32x4 out;
+  for (int i = 0; i < 16; ++i) setlane<uint8_t>(out, i, uint8_t(s[i] ^ lane<uint8_t>(k, i)));
+  return out;
+}
+// InvMixColumns of a (the decryption round keys from the encryption ones)
+inline i32x4 aesimc_si128(i32x4 a) {
+  uint8_t s[16];
+  for (int i = 0; i < 16; ++i) s[i] = lane<uint8_t>(a, i);
+  return aesInvMix(s, i32x4{});
+}
+// the key expansion step: SubWord of dwords 1 and 3, and each also rotated right by 8 and xor the round constant imm
+template <int imm>
+inline i32x4 aeskeygenassist_si128(i32x4 a) {
+  auto sub = [](uint32_t w) {
+    uint32_t r = 0;
+    for (int b = 0; b < 4; ++b) r |= uint32_t(kAesSbox[(w >> 8 * b) & 0xff]) << 8 * b;
+    return r;
+  };
+  const uint32_t x1 = sub(lane<uint32_t>(a, 1)), x3 = sub(lane<uint32_t>(a, 3)), rcon = uint32_t(imm & 0xff);
+  return {{x1, (x1 >> 8 | x1 << 24) ^ rcon, x3, (x3 >> 8 | x3 << 24) ^ rcon}};
+}
 // byte shifts of the whole register (0 shifted in; 16 or more gives 0)
 template <int imm>
 inline i32x4 slli_si128(i32x4 a) {
@@ -1131,6 +1186,11 @@ TSE_SIMD_2(i32x4, sad_epu8, i32x4, i32x4)
 // AES-NI is not in the baseline the engine compiles for, so this one is a call, not inlined
 [[gnu::target("aes")]] inline i32x4 aesenc_si128(i32x4 a, i32x4 k) { return _mm_aesenc_si128(a, k); }
 [[gnu::target("aes")]] inline i32x4 aesenclast_si128(i32x4 a, i32x4 k) { return _mm_aesenclast_si128(a, k); }
+[[gnu::target("aes")]] inline i32x4 aesdec_si128(i32x4 a, i32x4 k) { return _mm_aesdec_si128(a, k); }
+[[gnu::target("aes")]] inline i32x4 aesdeclast_si128(i32x4 a, i32x4 k) { return _mm_aesdeclast_si128(a, k); }
+[[gnu::target("aes")]] inline i32x4 aesimc_si128(i32x4 a) { return _mm_aesimc_si128(a); }
+template <int imm>
+[[gnu::target("aes")]] inline i32x4 aeskeygenassist_si128(i32x4 a) { return _mm_aeskeygenassist_si128(a, imm); }
 template <int imm>
 [[gnu::target("pclmul")]] inline i32x4 clmulepi64_si128(i32x4 a, i32x4 b) { return _mm_clmulepi64_si128(a, b, imm); }
 
