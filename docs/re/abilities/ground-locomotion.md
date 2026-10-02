@@ -78,8 +78,10 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
 - MoverStandard (Move 0x35145b0, ground probe, placement, orientation, body): `port/mover/` (perch-issue).
 - Run speed 0x1307780 (RunSpeed), facing vf23 0x1303ab0 (RunFacing), Motion vf22 0x13030c0 (RunMotion), phase A
   0x1308910 (RunFrame: lift feet, start ramp, planar mover speed, goto steering, obstacle push, the Action message,
-  sprint momentum, timers, sprint FX): `port/state/run.cpp`, exe oracles state_run_{speed,facing,motion,frame}_oracle.
-  RunFrameEnv still stands for unported driver callees: vf20 input 0x1302df0, 0x1309840, vf110 0x1304ca0, vf140
+  sprint momentum, timers, sprint FX), stick step 0x1309840 (RunStick: smoothed / raw stick, reversal hold +0x228,
+  back-stick hold +0x278, walk-band lift, input mode, sprint latch +0x241 with cooldown +0x244 and hold +0x248):
+  `port/state/run.cpp`, exe oracles state_run_{speed,facing,motion,frame,stick}_oracle.
+  RunFrameEnv still stands for unported driver callees: vf20 input 0x1302df0, vf110 0x1304ca0, vf140
   0x13055c0, vf148 0x13057d0, vf198 0x13063d0, 0x1306c60, 0x1306610, vf24 0x1304050, obstacle push 0xf31e30.
 
 ## Next
