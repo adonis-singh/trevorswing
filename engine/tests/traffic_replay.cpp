@@ -29,9 +29,11 @@
 // --touched out: per call (index in the recording, faulted or not), the heap pages it read from memory.bin (no pre
 // dump of the call covers them; later than the call): "call page first-instruction-RVA faulted" lines, for
 // snap_paths.py.
-// --last N: only the hook's last N calls (the population hooks: memory.bin is the memory of the last one).
-//   tse_traffic_replay <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--last N] [--trace out]
-//                      [--twice] [--lifted] [--paths paths.tsc] [--touched out]
+// --last N: only the hook's last N calls.
+// --held: only the held call memory.bin is the memory of (its seq in <recording>/memory.seq): the one call whose
+// memory is the game's at its entry, so the only one the original vs recording check is exact for.
+//   tse_traffic_replay <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--last N] [--held]
+//                      [--trace out] [--twice] [--lifted] [--paths paths.tsc] [--touched out]
 #include <fcntl.h>
 #include <setjmp.h>
 #include <signal.h>
@@ -412,8 +414,8 @@ std::vector<Writable> writable_sections(const std::string& exe) {
 int main(int argc, char** argv) {
   if (argc < 4) {
     std::fprintf(stderr,
-                 "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--last N] [--trace out] "
-                 " [--twice] [--lifted] [--paths paths.tsc] [--touched out]\n",
+                 "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> <hook> [--calls N] [--last N] [--held] "
+                 "[--trace out] [--twice] [--lifted] [--paths paths.tsc] [--touched out]\n",
                  argv[0]);
     return 2;
   }
@@ -429,10 +431,10 @@ int main(int argc, char** argv) {
   const char* trace_out = nullptr;
   const char* touched_out = nullptr;
   const char* paths_tsc = nullptr;
-  bool twice = false, lifted = false;
+  bool twice = false, lifted = false, held = false;
   for (int i = 4; i < argc; i += 2) {
-    if (!std::strcmp(argv[i], "--twice") || !std::strcmp(argv[i], "--lifted")) {
-      (argv[i][2] == 't' ? twice : lifted) = true;
+    if (!std::strcmp(argv[i], "--twice") || !std::strcmp(argv[i], "--lifted") || !std::strcmp(argv[i], "--held")) {
+      (argv[i][2] == 't' ? twice : argv[i][2] == 'l' ? lifted : held) = true;
       i--;
       continue;
     }
@@ -545,11 +547,25 @@ int main(int argc, char** argv) {
   auto calls = rec.calls(hook);
   std::map<uint64_t, uint64_t> by_rdx;  // veh_ai: 0xdd2140's edx, full intelligence update (0xf68200 bl) or not
   size_t n = 0, skip = last_calls && last_calls < calls.size() ? calls.size() - last_calls : 0;
+  uint64_t held_seq = 0;
+  if (held) {
+    FILE* f = std::fopen((std::string(argv[1]) + "/memory.seq").c_str(), "r");
+    if (!f || std::fscanf(f, "%lu", &held_seq) != 1) {
+      std::fprintf(stderr, "--held: no seq in %s/memory.seq\n", argv[1]);
+      std::exit(2);
+    }
+    std::fclose(f);
+    if (std::none_of(calls.begin(), calls.end(), [&](auto& c) { return c.seq == held_seq; })) {
+      std::fprintf(stderr, "--held: the recording has no complete %s call %lu\n", hook.c_str(), held_seq);
+      std::exit(2);
+    }
+  }
   for (auto& c : calls) {
     if (skip) {
       skip--;
       continue;
     }
+    if (held && c.seq != held_seq) continue;
     if (n == max_calls) break;
     n++;
     Memory m;

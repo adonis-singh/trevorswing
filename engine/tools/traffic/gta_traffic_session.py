@@ -4,8 +4,8 @@ loads frame.spec, traffic_ai.spec and population.spec, teleports Trevor to Legio
 waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
 holds the main thread in the next recorded vehicle population call, which first writes the game's memory at its entry
 (the hook's hold with a path: dump_memory with every other thread suspended, <name>/memory.bin, which
-tse_traffic_replay runs the calls on),
-stops the recording, so the held call is the last one, releases it and stops the game.
+tse_traffic_replay runs the calls on; the call's seq in <name>/memory.seq, for tse_traffic_replay --held), releases it,
+stops the recording once the call has returned (its post dumps) and stops the game.
 
   python3 engine/tools/traffic/gta_traffic_session.py <name> [seconds (90)]
 """
@@ -39,10 +39,13 @@ def main(name, seconds):
         ctl.send("wait_frames", "600", timeout=120)
         print("rec_start", ctl.send("rec_start", name), flush=True)
         ctl.send("wait_frames", str(30 * seconds), timeout=30 + 4 * seconds)
-        print("hold", ctl.send("hold", "veh_population", str(REPO / f"data/recordings/gta/{name}/memory.bin"),
-                               timeout=600), flush=True)
-        print("rec_stop", ctl.send("rec_stop", timeout=300), flush=True)
+        rec = REPO / f"data/recordings/gta/{name}"
+        held = ctl.send("hold", "veh_population", str(rec / "memory.bin"), timeout=600)
+        print("hold", held, flush=True)
+        (rec / "memory.seq").write_text(held.split()[1] + "\n")
         ctl.send("release")
+        ctl.send("wait_frames", "2", timeout=30)
+        print("rec_stop", ctl.send("rec_stop", timeout=300), flush=True)
         print("stats", ctl.send("stats"), flush=True)
     finally:
         session.stop()
