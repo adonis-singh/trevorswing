@@ -337,3 +337,12 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   the player (CTaskPlayerOnFoot 0x6 > 0xa; [ped+0x10a8] player info, 0 for ambient peds). The hook got a u64
   index term (n*q[expr]); ped_ai records `when dl+1*q[rcx+0x10a8] == 1` (full updates of ambient peds); the
   traffic session's shot is owned by the player ped (traffic_21).
+- 22:10 traffic_21 (shot owned by the player ped, ped_ai held on ambient peds only): 2 of 3 held peds run an event
+  response tree, 0x160 > 0x1bd > 0xda > 0x23 > 0x26 or 0xda, at intelligence +0x370 -> +0x30. New paths: strstr
+  (vcruntime140, unresolved in the replay: exe_strstr), strcmp, vsprintf with a count, and a switch with `mov sil, 1`
+  between ja and lea (0x1a678ae; lift.py's jump_table now takes immediate moves there). veh_population --lifted
+  differed in 4 w lanes (0x13e9cb6c, 0x30 apart): 0x1354e82's stack vec3 w lane is the stack word ucrtbase's printf
+  leaves (0x5e00 in the replay, 0x6fff in the game); the replay runs vsprintf as liftVsprintf on the host stack.
+  traffic_21: veh_population 36/0, 3/0, 3/0, engine 12/0 x3; ped_population 21/0, 3/0, 3/0, engine 7/0 x3; ped_ai
+  6/0, 3/0, 3/0, engine 2/0 x3; veh_controls 9/0, 3/0, 3/0, engine 3/0 x3; veh_create --lifted 3/0; veh_ai 373/0.
+  traffic_19 deleted (covered by 20 and 21).

@@ -198,3 +198,10 @@ its oracle (1M searches, 0 mismatches) are removed; the notes below are what the
   handle). Ped creation formats variation names (`%s_%03d`, `%s_diff_%03d_%c`, sprintf 0x1c9a0), compares names
   with _stricmp (0x15c5dff) and starts a timer 0x12d3c0 (QueryPerformanceCounter) in the job 0x94ec30, which the
   ped population enqueues (call at 0x941604) and the engine runs inline like 0xf02a30.
+- The CRT the population reaches: strstr (vcruntime140, 0x134df54), strcmp (from 0x247a2f0) and
+  __stdio_common_vsprintf with a count (snprintf into 0x20 bytes), translated as liftStrstr, liftStrcmp and
+  liftVsprintf. One word is the CRT's stack residue: 0x1354e82 passes 0x1a75d70 a vec3 at rsp+0x40 whose w lane
+  (rsp+0x4c, never written) it copies into the vehicle's records (e.g. +0xc of 0x13e9cb60, 4 records 0x30 apart).
+  In the game that word is 0x6fff, the high half of a return address of Wine's ucrtbase printf (its memmove/memset
+  calls); the translation leaves its own stack there. The replay runs vsprintf as liftVsprintf on the host stack, so
+  both sides agree; against the game this w lane differs (traffic_21).
