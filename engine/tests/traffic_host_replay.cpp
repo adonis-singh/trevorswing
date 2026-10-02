@@ -1,12 +1,13 @@
-// A held population call on engine memory: the player's GTA5_Enhanced.exe mapped by tse::mapGtaImage, the traffic
-// state the call reads loaded from a traffic_capture.py capture of its held dump (tse::GtaCapture), and the call's
-// translation (tse::traffic::VehiclePopulation / PedPopulation) run at the game's entry rsp, on stack pages at the
-// game's addresses holding the call's recorded stack (GTA's code stores stack addresses). No GTA code runs. The AI
-// queues are serial as in tse_traffic_replay (counts and worker counts 0), pool blocks come from a 0xcd arena, rand
-// is the lifted CRT's on the recorded seed, the TLS slots point at the game thread's captured block. The call's .data post dumps are compared with the recording, word by
-// word; a word only one side changed is counted apart (the population job runs inline here, on a worker in GTA). The
-// pages veh_population_results 0xf03640 dumps (the finished job's results, later in the frame) are compared with that
-// dump instead.
+// A held population or ped AI call on engine memory: the player's GTA5_Enhanced.exe mapped by tse::mapGtaImage, the
+// traffic state the call reads loaded from a traffic_capture.py capture of its held dump (tse::GtaCapture), and the
+// call's translation (tse::traffic::VehiclePopulation / PedPopulation / PedAIStep) run at the game's entry rsp, on
+// stack pages at the game's addresses holding the call's recorded stack (GTA's code stores stack addresses). No GTA
+// code runs. The AI queues are serial as in tse_traffic_replay (counts and worker counts 0), pool blocks come from a
+// 0xcd arena, rand is the lifted CRT's on the recorded seed, the TLS slots point at the game thread's captured block.
+// The call's post dumps of .data and of heap the capture holds are compared with the recording, word by word; a word
+// only one side changed is counted apart (the population job runs inline here, on a worker in GTA). The pages
+// veh_population_results 0xf03640 dumps (the finished job's results, later in the frame) are compared with that dump
+// instead.
 //
 //   tse_traffic_host_replay <capture> <GTA dir> <recording dir> <hook> <seq>
 #include <signal.h>
@@ -70,10 +71,16 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string hook = argv[4];
-  void (*step)(uint64_t) = hook == "veh_population"   ? tse::traffic::VehiclePopulation
-                           : hook == "ped_population" ? tse::traffic::PedPopulation
-                                                      : nullptr;
-  if (!step) {
+  using Step = void (*)(uint64_t rsp, const ts::Regs& r);
+  const std::map<std::string, Step> steps = {
+      {"veh_population", [](uint64_t rsp, const ts::Regs&) { tse::traffic::VehiclePopulation(rsp); }},
+      {"ped_population", [](uint64_t rsp, const ts::Regs&) { tse::traffic::PedPopulation(rsp); }},
+      {"ped_ai", [](uint64_t rsp, const ts::Regs& r) {
+         float dt;
+         std::memcpy(&dt, r.xmm[2], 4);
+         tse::traffic::PedAIStep(rsp, r.rcx, r.rdx, dt);
+       }}};
+  if (!steps.count(hook)) {
     std::fprintf(stderr, "no translation for hook %s\n", hook.c_str());
     return 2;
   }
@@ -128,36 +135,46 @@ int main(int argc, char** argv) {
   auto stack = call->pre_dump("stack");
   std::memcpy((void*)rsp, stack.data(), stack.size());
 
+  // The post dumps compared: image dumps at the mapped image, heap dumps the capture holds whole at their game
+  // address; each one's input is that memory before the call.
+  auto in_live = [&](uint64_t v) { return v >= live && v < live + 0x6000000; };
+  auto captured = [&](uint64_t lo, uint64_t hi) {
+    for (auto [blo, bhi] : blocks)
+      if (lo >= blo && hi <= bhi) return true;
+    return false;
+  };
+  std::map<const ts::Dump*, std::vector<uint8_t>> inputs;
+  for (auto& post : call->post->dumps) {
+    if (!post.ok || post.kind != 0) continue;
+    const uint8_t* at = in_live(post.addr) ? (const uint8_t*)G(post.addr - live) : (const uint8_t*)post.addr;
+    if (in_live(post.addr) || captured(post.addr, post.addr + post.data.size()))
+      inputs[&post].assign(at, at + post.data.size());
+  }
+
   struct sigaction sa = {};
   sa.sa_sigaction = on_segv;
   sa.sa_flags = SA_SIGINFO;
   sigaction(SIGSEGV, &sa, nullptr);
   sigaction(SIGBUS, &sa, nullptr);
-  step(rsp);
+  steps.at(hook)(rsp, call->pre_regs());
 
-  // A recorded image dump compared at the mapped image, its qwords pointing into the game's image relocated.
-  auto in_live = [&](uint64_t v) { return v >= live && v < live + 0x6000000; };
+  // A recorded dump's qwords pointing into the game's image relocated to the mapped image.
   ts::Checker vs_rec{hook + " translation on engine memory vs recording"};
   std::map<std::string, uint64_t> one_sided;
-  for (auto& post : call->post->dumps) {
-    if (!post.ok || post.kind != 0 || !in_live(post.addr)) continue;
-    const ts::Dump* pre = nullptr;
-    for (auto& d : call->pre->dumps)
-      if (d.ok && d.kind == 0 && d.addr == post.addr && d.data.size() == post.data.size()) pre = &d;
-    if (!pre) continue;
+  for (auto& [dump, in] : inputs) {
+    const ts::Dump& post = *dump;
     const ts::Dump* expect = &post;
     if (results)
       for (auto& d : results->pre->dumps)
         if (d.ok && d.kind == 0 && d.addr == post.addr && d.data.size() == post.data.size()) expect = &d;
-    std::vector<uint8_t> want(expect->data.begin(), expect->data.end()), in(pre->data.begin(), pre->data.end());
-    for (auto* v : {&want, &in})
-      for (size_t o = (8 - post.addr % 8) % 8; o + 8 <= v->size(); o += 8) {
-        uint64_t q;
-        std::memcpy(&q, v->data() + o, 8);
-        if (in_live(q)) q = q - live + tse::kGtaImageBase;
-        std::memcpy(v->data() + o, &q, 8);
-      }
-    const uint8_t* got = (const uint8_t*)G(post.addr - live);
+    std::vector<uint8_t> want(expect->data.begin(), expect->data.end());
+    for (size_t o = (8 - post.addr % 8) % 8; o + 8 <= want.size(); o += 8) {
+      uint64_t q;
+      std::memcpy(&q, want.data() + o, 8);
+      if (in_live(q)) q = q - live + tse::kGtaImageBase;
+      std::memcpy(want.data() + o, &q, 8);
+    }
+    const uint8_t* got = in_live(post.addr) ? (const uint8_t*)G(post.addr - live) : (const uint8_t*)post.addr;
     std::string label;
     for (auto& d : call->hook->dumps)
       if (d.id == post.id) label = d.label;

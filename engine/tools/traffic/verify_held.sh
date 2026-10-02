@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# verify_held.sh <recording name> <build dir>: every held population call of data/recordings/gta/<name>
-# (gta_traffic_session.py), each on its own entry dump. tse_traffic_replay --held --twice --lifted: original vs
+# verify_held.sh <recording name> <build dir> [hooks (veh_population ped_population)]: every held call of the hooks
+# in data/recordings/gta/<name> (gta_traffic_session.py), each on its own entry dump. tse_traffic_replay --held --twice --lifted: original vs
 # recording, original vs itself, translation vs original; then per call a traffic_capture.py capture of the heap pages
 # it read (--touched) and tse_traffic_host_replay: the translation on engine memory vs the recording. Logs and
 # captures go to data/scratch/engine-traffic/<name>.
@@ -11,7 +11,8 @@ B=$2/engine
 S=data/scratch/engine-traffic/$1
 EXE=~/Games/GTAV/GTA5_Enhanced.exe
 mkdir -p "$S"
-for hook in veh_population ped_population; do
+shift 2
+for hook in ${@:-veh_population ped_population}; do
   "$B/tse_traffic_replay" "$R" data/gta-re/GTA5_Enhanced.dump.exe $hook --held --twice --lifted \
     --touched "$S/$hook.touched" > "$S/$hook.txt" 2>&1
   rc=$?

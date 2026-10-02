@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Regenerates engine/src/traffic/lifted/{dd2140,f7a350,f03890,d6a9d0,f02a30,94ec30}.inc, translated by engine/tools/lift.py
+# Regenerates engine/src/traffic/lifted/{dd2140,f7a350,f03890,d6a9d0,f02a30,94ec30,1b64bf0}.inc, translated by engine/tools/lift.py
 # along the instructions tse_traffic_replay --trace saw execute (TRACES, default: ai_trace from traffic_3 and
-# traffic_4, traffic_9, 10, 12, 14 and 15 veh_ai and population traces, traffic_13 population traces, all in
+# traffic_4, traffic_9, 10, 12, 14, 15 and 17 veh_ai and population traces, traffic_17 veh_create, traffic_18 ped_ai, traffic_13 population traces, all in
 # data/scratch/engine-traffic, and engine-vehicle's ProcessControl 0xdbbf90 trace with the player car's AI step) and
 # the indirect call targets they saw (<trace>.icalls, through icall_sites.py):
 #   0xdd2140 vehicle AI update(vehicle, dl full update, xmm2 dt), from the vehicle ProcessControl 0xdbbf90.
 #   0xf7a350 deferred-work drain of the four AI queues (serial, worker counts 0), from the world control pass.
 #   0xf03890 vehicle population process, 0xd6a9d0 ped population process (population.spec).
+#   0xed0680 vehicle factory(factory, model id, r8d, r9d, [rsp+0x28] matrix) -> the vehicle, which the vehicle
+#     population calls: a second entry of 0xf03890's translation.
+#   0x1b64bf0 ped AI update(ped, dl full update, xmm2 dt): intelligence update 0xd65400 and the task tree 0xcd46e0.
 #   0xf02a30 the vehicle population job and 0x94ec30 a ped population job, which the job enqueue 0x141f70 runs (runJob,
 #     lifted.cpp) on the enqueue's entry rsp: g[4] at 0xf07670's tail jump 0xf07988, g[4] - 8 at the call 0x941604.
 # Globals and .rdata are read at their GTA addresses (the mapped image, tse::mapGtaImage; the replay maps the dump
@@ -22,6 +25,8 @@ TRACES=(${TRACES:-$S/ai_trace $S/t9_trace_veh_ai $S/t9_trace_veh_population $S/t
   $S/t13_trace_veh_population $S/t13_trace_ped_population
   $S/t14_trace_veh_ai $S/t14_trace_veh_population $S/t14_trace_ped_population
   $S/t15_trace_veh_ai $S/t15_trace_veh_population $S/t15_trace_ped_population
+  $S/t17_trace_veh_ai $S/t17_trace_veh_population $S/t17_trace_ped_population $S/t17_trace_veh_create
+  $S/t18_trace_ped_ai
   data/engine/vehicles/exec/exec_dbbf90.txt})
 EXECUTED=()
 for t in "${TRACES[@]}"; do EXECUTED+=(--executed "$t"); done
@@ -44,7 +49,9 @@ lift() {  # rva name signature [lift.py args]
 }
 lift dd2140 liftedVehicleAI 'rcx:ptr,rdx:u64,xmm2:f32->void'
 lift f7a350 liftedDeferredDrain '->void'
-lift f03890 liftedVehiclePopulation '->void' --qsort 12e1cc0 --qsort d8dc30 --qsort d8dbd0
+lift f03890 liftedVehiclePopulation '->void' --qsort 12e1cc0 --qsort d8dc30 --qsort d8dbd0 --qsort 1d41ac0 \
+  --entry 'ed0680=liftedVehicleCreate=rcx:ptr,rdx:ptr,r8:u64,r9:u64->rax'
 lift f02a30 liftedPopulationJob 'rcx:ptr->al'
 lift 94ec30 liftedPedJob 'rcx:ptr->al'
+lift 1b64bf0 liftedPedAI 'rcx:ptr,rdx:u64,xmm2:f32->void'
 lift d6a9d0 liftedPedPopulation '->void' --qsort 4d4c90 --qsort 10e0da0 --qsort 10e0de0 --qsort 10f82f0 --qsort 1d41ac0 --qsort 1d456e0

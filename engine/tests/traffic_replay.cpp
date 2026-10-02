@@ -1,8 +1,7 @@
 // A hook's recorded calls of GTA's traffic and population code run on recorded state, as tse_vehphys_replay does
 // for ProcessPhysics. Hooks (kEntries): veh_ai, the vehicle AI update 0xdd2140 (traffic_ai.spec: intelligence
-// update 0xf68200 through vf 0x38); ped_ai, the ped AI update 0x1b64bf0 (traffic_ai.spec) and
-// veh_create, the vehicle factory's create 0xed0680 (population.spec), not translated yet;
-// veh_population, the vehicle population process 0xf03890; ped_population, the ped population process 0xd6a9d0
+// update 0xf68200 through vf 0x38); ped_ai, the ped AI update 0x1b64bf0 (traffic_ai.spec);
+// veh_create, the vehicle factory's create 0xed0680 (population.spec); veh_population, the vehicle population process 0xf03890; ped_population, the ped population process 0xd6a9d0
 // (population.spec). Each call's memory is a memory dump of the game at the entry of a
 // held population call (<recording>/held/<hook>.<seq>.bin, the hook's hold with a path; gta_traffic_session.py): with
 // --held each held call's own, else the newest; the call's pre dumps go over it:
@@ -113,22 +112,28 @@ constexpr uint64_t kStackSize = 1 << 20;
 uint64_t g_stack = 0;
 uint64_t entry_rsp() { return g_stack + kStackSize - 0x1000 - 8; }
 
-void lifted_veh_ai(uint64_t rcx, uint64_t rdx, uint64_t xmm2) {
+void lifted_veh_ai(const ts::Regs& r) {
   float dt;
-  std::memcpy(&dt, &xmm2, 4);
-  tse::traffic::VehicleAIStep(entry_rsp(), rcx, rdx, dt);
+  std::memcpy(&dt, r.xmm[2], 4);
+  tse::traffic::VehicleAIStep(entry_rsp(), r.rcx, r.rdx, dt);
 }
-void lifted_veh_population(uint64_t, uint64_t, uint64_t) { tse::traffic::VehiclePopulation(entry_rsp()); }
-void lifted_ped_population(uint64_t, uint64_t, uint64_t) { tse::traffic::PedPopulation(entry_rsp()); }
+void lifted_ped_ai(const ts::Regs& r) {
+  float dt;
+  std::memcpy(&dt, r.xmm[2], 4);
+  tse::traffic::PedAIStep(entry_rsp(), r.rcx, r.rdx, dt);
+}
+void lifted_veh_create(const ts::Regs& r) { tse::traffic::VehicleCreate(entry_rsp(), r.rcx, r.rdx, r.r8, r.r9); }
+void lifted_veh_population(const ts::Regs&) { tse::traffic::VehiclePopulation(entry_rsp()); }
+void lifted_ped_population(const ts::Regs&) { tse::traffic::PedPopulation(entry_rsp()); }
 
-// Hook name, entry RVA, translation (null: not translated yet).
+// Hook name, entry RVA, translation.
 struct Entry {
   const char* hook;
   uint64_t rva;
-  void (*lifted)(uint64_t rcx, uint64_t rdx, uint64_t xmm2);
+  void (*lifted)(const ts::Regs& r);  // the entry's registers
 };
 constexpr Entry kEntries[] = {
-    {"veh_ai", 0xdd2140, lifted_veh_ai}, {"ped_ai", 0x1b64bf0, nullptr}, {"veh_create", 0xed0680, nullptr},
+    {"veh_ai", 0xdd2140, lifted_veh_ai}, {"ped_ai", 0x1b64bf0, lifted_ped_ai}, {"veh_create", 0xed0680, lifted_veh_create},
     {"veh_population", 0xf03890, lifted_veh_population}, {"ped_population", 0xd6a9d0, lifted_ped_population}};
 
 // veh_population_results 0xf03640 (population.spec): the pages of the population job's results once it has finished,
@@ -339,10 +344,6 @@ int main(int argc, char** argv) {
   }
   FILE* touched_file = touched_out ? std::fopen(touched_out, "w") : nullptr;
   load_images(argv[2]);
-  if (lifted && !entry->lifted) {
-    std::fprintf(stderr, "%s has no translation\n", entry->hook);
-    return 2;
-  }
   if (lifted && g_exe.base != kPreferred) {
     std::fprintf(stderr, "the dump is mapped at %#lx; the translation reads GTA globals at 0x140000000\n",
                  (unsigned long)g_exe.base);
@@ -507,6 +508,9 @@ int main(int argc, char** argv) {
       for (auto& s : g_tls_slots) s = tls;
       reset_arena();
       std::memset((void*)g_stack, 0, kStackSize);
+      auto stack = c.pre_dump("stack");  // the stack arguments (veh_create's fifth, the matrix)
+      std::memcpy((void*)(entry_rsp() + 8), stack.data() + 8, stack.size() - 8);
+      rebase((uint8_t*)entry_rsp() + 8, stack.size() - 8, entry_rsp() + 8);
       std::memcpy(&crtRandSeed, c.pre_dump("crt").data() + 0x1c, 4);
       for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
       auto heap = place_pre(c);
@@ -653,7 +657,7 @@ int main(int argc, char** argv) {
           if (translation) {
             std::memcpy(gTeb, g_teb, sizeof gTeb);
             if (paths) paths_in();
-            entry->lifted(r.rcx, r.rdx, r.xmm_u(2));
+            entry->lifted(r);
             tse::traffic::DeferredDrain(entry_rsp());
           } else {
             Args a = call_args(r, g_exe.va(entry->rva), false);

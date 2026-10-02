@@ -41,6 +41,7 @@ uint64_t runJob(uint64_t rsp, uint64_t job) {
 #include "lifted/f7a350.inc"
 #include "lifted/f03890.inc"
 #include "lifted/d6a9d0.inc"
+#include "lifted/1b64bf0.inc"
 
 }  // namespace
 
@@ -53,5 +54,12 @@ void DeferredDrain(uint64_t rsp) { ff7a350::liftedDeferredDrain(rsp); }
 void VehiclePopulation(uint64_t rsp) { ff03890::liftedVehiclePopulation(rsp); }
 
 void PedPopulation(uint64_t rsp) { fd6a9d0::liftedPedPopulation(rsp); }
+void PedAIStep(uint64_t rsp, uint64_t ped, uint64_t rdx, float dt) {
+  f1b64bf0::liftedPedAI(rsp, reinterpret_cast<const void*>(ped), rdx, dt);
+}
+uint64_t VehicleCreate(uint64_t rsp, uint64_t factory, uint64_t model, uint64_t r8, uint64_t r9) {
+  return ff03890::liftedVehicleCreate(rsp, reinterpret_cast<const void*>(factory), reinterpret_cast<const void*>(model),
+                                      r8, r9);
+}
 
 }  // namespace tse::traffic

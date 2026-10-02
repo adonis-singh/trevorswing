@@ -24,5 +24,11 @@ void DeferredDrain(uint64_t rsp);
 void VehiclePopulation(uint64_t rsp);
 // 0xd6a9d0: ped population process, once per frame.
 void PedPopulation(uint64_t rsp);
+// 0x1b64bf0: ped AI update(ped, dl full update, xmm2 dt), from CPed vf +0x1e8 0x1b654f0 and 0x1b80e70: the
+// intelligence (ped +0x10a0) update 0xd65400, and on full updates the task tree 0xcd46e0.
+void PedAIStep(uint64_t rsp, uint64_t ped, uint64_t rdx, float dt);
+// 0xed0680: the vehicle factory's create(factory, model id, r8d, r9d, [rsp+0x28] matrix) -> the vehicle, which the
+// vehicle population calls for each car it adds; the stack arguments at the entry rsp.
+uint64_t VehicleCreate(uint64_t rsp, uint64_t factory, uint64_t model, uint64_t r8, uint64_t r9);
 
 }  // namespace tse::traffic
