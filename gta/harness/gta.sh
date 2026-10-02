@@ -45,7 +45,7 @@ case "${1:-}" in
        '$ROOT/gta/harness/run-gta5.sh' 2>&1 | tee '$STATE/console.log'"
     # The pane runs a pipeline; the gamescope process is the pane shell's child.
     for _ in $(seq 50); do
-      pid=$(pgrep -u "$USER" -f '^gamescope --backend headless' -P "$(tmux display -p -t "=$SESSION:" '#{pane_pid}')" || true)
+      pid=$(pgrep -u "$USER" -f '^/usr/bin/gamescope --backend headless' -P "$(tmux display -p -t "=$SESSION:" '#{pane_pid}')" || true)
       [ -n "$pid" ] && break; sleep 0.2
     done
     [ -n "$pid" ] || { echo "gamescope did not start" >&2; exit 1; }
