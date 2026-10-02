@@ -2,8 +2,8 @@
 // (held_step.h): engine/tools/gta_ragdoll_session.py holds the step (ragdoll.spec sim_step) at its entry and its return.
 // Both runs read the game's QueryPerformanceCounter values of the step (ragdoll.spec step_counter and step_timer,
 // <dir>/run).
-//   tse_simulator_replay <dir> [--missing out] [--trace out] [--serial out]
-#include "held_step.h"
+//   tse_simulator_replay <dir> [--missing out] [--trace out] [--serial out] [--poison seed]
+#include "body_residue.h"
 #include "../src/core/lifted/teb.h"
 #include "../src/physics/simulator/simulator.h"
 
@@ -28,6 +28,11 @@ float dtOf(const ts::Regs& r) {
     return dt;
 }
 
+// the player's ragdoll body: [[[[img+0x434a958] +8] +0x30] +0x68] +0x190
+held::Residue stepResidue(const std::function<uint64_t(uint64_t)>& q, const ts::Regs&) {
+    return bodyResidue(q, q(q(q(q(q(held::g_live + 0x434a958) + 8) + 0x30) + 0x68) + 0x190));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -49,7 +54,7 @@ int main(int argc, char** argv) {
                     },
                     {},
                     "step_counter",
-                    {},
+                    stepResidue,
                     {},
                     "step_timer"};
     return held::heldStepMain(argc, argv, step);

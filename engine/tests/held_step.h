@@ -833,10 +833,13 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     size_t elsewhere = 0;
     for (auto& [p, wb] : before) {
         auto io = orig.find(p);
+        auto is = otherStack.find(p);
         auto ip = post.find(p);
-        if (io == orig.end() || ip == post.end()) continue;
+        if (io == orig.end() || is == otherStack.end() || ip == post.end()) continue;
+        // neither original run wrote it (on the other stack fill it may come from stack bytes)
         for (uint32_t o = 0; o < 0x1000; o += 4)
             if (!dead(p + o) && std::memcmp(io->second.data() + o, wb.data() + o, 4) == 0 &&
+                std::memcmp(is->second.data() + o, wb.data() + o, 4) == 0 &&
                 std::memcmp(ip->second.data() + o, wb.data() + o, 4) != 0 && elsewhere++ < 20) {
                 uint32_t x, y;
                 std::memcpy(&x, wb.data() + o, 4), std::memcpy(&y, ip->second.data() + o, 4);
