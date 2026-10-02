@@ -382,5 +382,5 @@ perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (
 - Host (tse_game on the demo air_zip pad, data/scratch/abilities/feel/airzip.pad; debug prints, reverted): every
   SwingJump has f3c0 0.566658, f3b8 28.59 (vy 25.7 -> rate 0.61). AirDriver::begin copies kind_->proc (snapshot
   processor) and jumpProcEnter does only mover flags + predictor, not HeroStateJump OnEnter 0x12db620 (port
-  st::JumpOnEnter, which HostFallProc runs for Fall only). 0.566658 is the 0x4ca735f3 time of a 1.1333 s clip
-  (web_swing_release_low, 35 frames) from the snapshot's take. loadCfg39 likewise copies the driver's entity config.
+  st::JumpOnEnter, which HostFallProc runs for Fall only). 0.566658 is the 0x4ca735f3 time of Web_Swing_Jump_Low
+  (0x34910153), the clip of the snapshot's take. loadCfg39 likewise copies the driver's entity config.
