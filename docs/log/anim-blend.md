@@ -662,6 +662,12 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - Requests in the test set never pass a sync source (request params +0x20 unset on all hero requests), so Clock has
   no external sync. syncSkipped is removed.
 - Event queries (fn_3257000) run on instances before their first clock (+0x3e4 = 0 in all 126 of swing_launch and
-  peter_zip_wings), so the window is checked at RootDelta (anim_root): phase and floats exact on all; i, j differ
-  where MSM2 combined two children with equal records and the port copied one (peter_zip_wings 6902, class
-  d79d4d07's 1-D root; not followed up, no consumer reads i, j).
+  peter_zip_wings), so the window is checked at RootDelta (anim_root) against the port's live instance of the class:
+  whole test set 1016/1016 exact (phase, lo, hi, frac), 2614/2763 where the port instance's duration or bound
+  variables differ from the dump (unrecorded variable writes, e.g. Sprint_VaultOver_Up's group clips). i, j are not
+  compared: they differ where MSM2 combined two children with equal records and the port copied one
+  (peter_zip_wings 6902, class d79d4d07's 1-D root); no consumer reads them.
+- Same run: swing queries 24545/24545 (was 23453; 1092 left approx with syncSkipped), other callers 127356/151945
+  (was 97706/118016), events 1250/1250, root deltas 3777/3779. Host tests on TSAG0003: sprint_mount_host,
+  scaledledge_host, wallcrawl_host (46/46) PASS. anim_initanim_graph: the 3 high_swings +0x234 mismatches of the
+  audit (port 3e90d34c, MSM2 3e911111), unchanged.
