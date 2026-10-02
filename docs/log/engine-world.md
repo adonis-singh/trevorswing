@@ -430,3 +430,27 @@ Fixes made while comparing:
   ew_{walk_stop,run_stop,sprint_stop,turns,terrain} with it, dump and held captures. 0x190ca90 alone: 437
   instructions executed in walk_stop, lift of 10 functions (190ca90 1907640 162d430 1b5f3d0 1bb0 162d2c0 15f0d0
   15f340 1fc2c70 1fcfa70).
+
+## 2026-10-02 20:00: motion-task translations, first checks
+
+- ew_* re-recorded 18:26 (gta5b) with mvparams.spec added, so each task call carries its MoVE helper calls.
+- Snapshot fetch: tl_pre hung on the physics-level object list (0x1ec60ba, next index at entry +0x18): an entry on
+  a zero-filled missing page links to entry 0, which loops without faulting. The tracer's hang limit is now 100 ms
+  per native call (setitimer), so a fetch round takes minutes, not an hour. The fetch runs 4 tracers (lead 18:16).
+- 0x701cb0 (via the CControl getter 0x4f0c30) asks an object of another module ([img+0x3e0c630], vtable outside
+  the image, not in the memory dump); ped_dump_trace patches it to false as the vehicle/traffic tests do.
+- `engine/src/ped/motion_task.{h,cpp}`, `190ca90.inc`: one translation, entries 0x190ca90 (loco post), 0x19063f0
+  (loco signals), 0x1911620/0x1911da0/0x1910a20/0x19112a0 (motion ped pre/post/+0xf0/signals), 34 functions. Host
+  calls: SetFloat/SetFlag/SetBool/SendTrigger/GetFlag/GetFloat/SetClip/SetClipSet (0x1630a50; its network-player
+  setter 0x15d7850 is protected code), camera heading/pitch, rand.
+- ped_dump_trace `--answers`: the recorded mv_* calls inside the task call answer GetFlag/GetFloat and check every
+  helper call (hook, helper, id, value), for the original (exe helpers patched) and the translation. Without it the
+  dump's network memory is the snapshot's: tl_signals' +0x2cc differed on every pad; with it the original matches
+  the recording on all 751 walk_stop calls. `--translation`: the per-call run takes the translation, so its post
+  dumps compare it with the game.
+- First numbers (walk_stop, snapshot round 5): tl_post --answers --translation 751/751 returned, post task and crt
+  0 words differ, every helper call as recorded. tl_signals 745/751, 6 unreached 0x190646b (a path the traces
+  without answers missed; traces re-run with --answers). --lifted without answers: tl_post 2,538 equal / 0 differ,
+  tl_signals 2,008 / 0 on four pads.
+- GetFlag/GetFloat are recorded only for the loco helper (mvparams.spec callers 0x1906000-0x1910000), so the motion
+  ped methods' GetFlag answers are missing; next recording adds them.
