@@ -84,14 +84,17 @@ public:
     std::vector<DistantSprite> distantSprites(const WorldView& world, Vec3 eye, const Conditions& cond, const DistantHours& hours) const;
 
 private:
+    // hd: the sorted hashes of the entity lights kept (fn_3fa7b0's list at 0x143d37690); a LOD light with one of them is
+    // skipped. The job's two other lists (0x143d386a0, param block +0x1a8) are not traced.
     void lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum,
-                   const Occlusion& occlusion, LightList& out) const;
+                   const Occlusion& occlusion, std::span<const uint32_t> hd, LightList& out) const;
     // fn_2c15c0 (the LOD light job fn_2c1360): coronas of the loaded LOD lights in the frustum within their category's
-    // corona range. Not ported: the three hash lists the job skips (LOD lights whose entity light is streamed in).
+    // corona range, without those of hd.
     void lodCoronas(const WorldView& world, Vec3 eye, const Conditions& cond, const Frustum& frustum, const CoronaSettings& cs,
-                    LightList& out) const;
+                    std::span<const uint32_t> hd, LightList& out) const;
     std::span<const fmt::Light> lights_;
     std::vector<uint32_t> start_;  // per drawable, CSR into lights_
+    std::span<const uint32_t> archetypeEffects_;  // per archetype, its ytyp extension count
     // fn_3ffa50: an archetype light with a nonzero lightHash is replaced by the owning entity's light effect instance
     // with the same lightHash (entity +0x10 extension, hash 0x143d4bd94).
     const fmt::Light& entityLight(uint32_t entity, const fmt::Light& archetypeLight) const;

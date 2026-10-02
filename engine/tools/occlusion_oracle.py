@@ -2,7 +2,7 @@
 """Compares the engine's occlusion (tse_occlusion_dump) with GTA's.
 
 depth <peek.json> <engine_dir> <out_dir>: the buffer. GTA's is read live by gta_lights_peek.py (shot["occlusion"]):
-the pyramid [occl+0x19a8] holds 0x300 bytes, then 64 x 36 cells of 4 floats (x0y0, x1y0, x0y1, x1y1 of the 128 x 72
+the pyramid [occl+0x19a8] starts with 64 x 36 cells of 4 floats (x0y0, x1y0, x0y1, x1y1 of the 128 x 72
 pixels, fn_1f07190 / fn_1f060e0), each 1 / (z k) with z the raster viewport's third matrix row and k its +0x6c
 (fn_1ef9680, fn_1efc090). Prints both ranges and coverage and writes <out>/<shot>.png (GTA left, engine right, near
 bright).
@@ -30,7 +30,7 @@ MAIN_VIEW = 1 << 15
 
 def gta_pixels(occ):
     b = bytes.fromhex(occ["hiz"])
-    cells = np.frombuffer(b[0x300:0x300 + 64 * 36 * 16], dtype="<f4").reshape(36, 64, 2, 2)
+    cells = np.frombuffer(b[:64 * 36 * 16], dtype="<f4").reshape(36, 64, 2, 2)
     return cells.transpose(0, 2, 1, 3).reshape(H, W)
 
 

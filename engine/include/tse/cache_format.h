@@ -40,6 +40,8 @@ struct Archetype {
     float bbMin[3], bbMax[3], bsCentre[3], bsRadius;
 };
 static_assert(sizeof(Archetype) == 96);
+// Section "archetypeeffects" of world.tsc: u32 per archetype, the number of its ytyp extensions. They come first in
+// the archetype's 2d effect list, before its drawable's lights (a light's index there is fn_b63b20's seventh word).
 
 enum EntityFlags2 : uint32_t {
     EntInRegion = 1,       // position inside the import region (+margin); otherwise imported as a LOD ancestor

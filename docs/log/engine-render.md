@@ -417,3 +417,49 @@ GTA's night sky at persp_street_level is grey (2300 OVERCAST 36,38,42 vs engine 
   (3 - 2.8 clamp((exposure + 3.5) / 8.5)) x 0.2 (live LensArtefactsParams0/1/2; TEXCOORD.z = exposure multiplier).
 - lightpolution (22-03 h over downtown) sets fog_col / fog_near_col orange, fog_hdr and fog_horizon_tint_scale 4;
   the engine applies it and the live fog colours match. Still needs a GTA render-target capture.
+
+## 10-02 20:00 LOD lights whose HD light is in the frame are skipped
+
+- lights peek gta_raycast_car 2300 (gta5b, data/scratch/engine-render/lights_car.json): 0 CLightSources, 496 / 512
+  LOD lights; the visscan has 286 light entities (136 collected). The engine draws 28 entity lights + 526 LOD lights.
+- persp_street_level 2300 (lights_peek.json): the 5 HD lights with a LOD light at the same position (0.00 m) have that
+  LOD light left out of GTA's drawn list.
+- The rule (fn_2c15c0 @0x2c1adf..0x2c1c0d): a LOD light (hash: CLODLight array +0x48) is skipped when its hash is in
+  any of three sorted u32 lists. List A = the frame's light sources: fn_3fa7b0 stores fn_b63b20(owner) per added
+  light at 0x3d37690 (count 0x3d38690; 0xffffffff without an owner). List B 0x3d386a0 (count 0x3d388a0, written by
+  fn_3fa3f0 / fn_3fa4d0), list C param block 0x3d57ed0 +0x1a8 (count +0x1b0): not traced.
+- fn_b63b20: the light entity's parent ([+0xd0]); world AABB of its archetype box (+0x30 / +0x40) under the entity
+  matrix (centre transformed, half extents by |rows|); words int(10 min.xyz), int(10 max.xyz), [light entity +0xec]
+  >> 16; fn_787480 = lookup3 hashword(words, 7, 0). The engine's version matches the imported LOD light hash for 26
+  of the 28 Legion lights (light index = position in the drawable's light list; the two misses are on drawables with
+  several lights).
+- fn_2c1360 (the job) passes job +0x10 / +0x18 (byte counts +0x78 / +0x7c) and param block +0x1a8; the job block
+  is .data 0x3d58090, filled by fn_314200 @0x314653..0x314721. fn_404210 is the draw (instance buffers 0x3d4bde0 /
+  be20 / be60 for point / spot / capsule).
+- The index ([light entity +0xec] >> 16) is the light's position in the archetype's 2d effect list: its ytyp
+  extensions first, then the drawable's lights (dt1_13_build2: 8 extensions, light 5 -> 13). New world.tsc section
+  archetypeeffects (importer World.cs). Legion: 28 / 28 lights match.
+- Whole cache (data/scratch/engine-render/hashpy.py, float32 in fn_b63b20's operation order): of 20367 HD lights
+  15105 have a LOD light at the same position (2 cm); 11105 hashes equal, 4000 differ. 3088 of the 4000 match with
+  min words -1 / max words +1 (GTA's box 0-0.1 m larger, not one margin per axis), the rest need up to 3 words.
+  Matches and misses are mixed within one archetype in one ymap (45 archetypes), so the difference is per entity
+  (not the ytyp box, not the ymap version, not the drawable box, light positions or bounding sphere). Likely the
+  LOD lights were baked from older HD entity transforms, so GTA's own hash misses them too and both are drawn; not
+  checked against a GTA list A read.
+- GTA's scan has no light entity for 8 of the engine's 28 Legion lamps (12-30 m, positions in the 20:00 board post);
+  the engine's frustum, box occlusion and light occlusion tests all keep them. Their owners (7 x
+  prop_dt1_13_walllightsource lodDist 30, 1 x prop_dt1_13_groundlight, light-only props with 0.1-0.2 m boxes) are
+  not in GTA's visible list: of the 66 such props within 45 m every one projecting inside the screen is listed
+  (mask 0x8000 or 0), every one outside is not, except 25975 (mask 0x1, another view). So a light needs its owner in
+  the scan; the engine now tests the owner's world box against the main frustum (view-mask bit 0 entries not
+  ported: 2 of GTA's 20 Legion lights, 25975 and the one at 211.97, -935.11).
+- occlusion_oracle.py depth on lights_car2.json: the GTA cells start at the pyramid's offset 0 (not 0x300; corr
+  0.98 vs 0.80). GTA = engine x 10033 (k = 1e-4), test bias 1e-4 in GTA's units; coverage 9074 / 9216.
+- Oracle, all 132 shots vs base1002 (data/scratch/engine-render/lodhd, cache_ab = shared cache + archetypeeffects):
+  MAE 0.02036 -> 0.01972, SSIM 0.94470 -> 0.94559, 12 better, 0 worse (day shots unchanged). 2300 MAE:
+  raycast_car 0.0294 -> 0.0187 / 0.0329 -> 0.0217 / 0.0455 -> 0.0341, raycast_traffic 0.0269 -> 0.0160 / 0.0286
+  -> 0.0179 / 0.0309 -> 0.0232, raycast_overview 0.0268 -> 0.0202 / 0.0294 -> 0.0223 / 0.0366 -> 0.0291,
+  street_level 0.0301 -> 0.0299 / 0.0404 -> 0.0402 (EXTRASUNNY / OVERCAST / RAIN). Sheet lodhd_sheet.jpg: the
+  traffic road loses the uniform orange of HD + LOD light on the same lamp; GTA's pools remain.
+- gta_lights_peek.py's light count (0x3d39ecc) and list A count (0x3d38690) read 0 at random moments (reset during
+  the frame); single counter peeks are not reliable.

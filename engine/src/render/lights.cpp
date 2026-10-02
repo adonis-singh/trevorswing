@@ -44,8 +44,58 @@ Vec3 normOrZero(Vec3 v) {
     float l2 = dot(v, v);
     return l2 == 0.0f ? Vec3{0, 0, 0} : scale(v, 1.0f / std::sqrt(l2));
 }
+uint32_t rotl(uint32_t v, int k) { return (v << k) | (v >> (32 - k)); }
+
+// fn_787480: Bob Jenkins' lookup3 hashword
+uint32_t hashword(const uint32_t* k, uint32_t n, uint32_t seed) {
+    uint32_t a, b, c;
+    a = b = c = 0xdeadbeefu + (n << 2) + seed;
+    for (; n > 3; n -= 3, k += 3) {
+        a += k[0], b += k[1], c += k[2];
+        a -= c, a ^= rotl(c, 4), c += b;
+        b -= a, b ^= rotl(a, 6), a += c;
+        c -= b, c ^= rotl(b, 8), b += a;
+        a -= c, a ^= rotl(c, 16), c += b;
+        b -= a, b ^= rotl(a, 19), a += c;
+        c -= b, c ^= rotl(b, 4), b += a;
+    }
+    if (n == 0) return c;
+    if (n == 3) c += k[2];
+    if (n >= 2) b += k[1];
+    a += k[0];
+    c ^= b, c -= rotl(b, 14);
+    a ^= c, a -= rotl(c, 11);
+    b ^= a, b -= rotl(a, 25);
+    c ^= b, c -= rotl(b, 16);
+    a ^= c, a -= rotl(c, 4);
+    b ^= a, b -= rotl(a, 14);
+    c ^= b, c -= rotl(b, 24);
+    return c;
+}
+
 Vec3 rotate(const Mat34& m, Vec3 v) {
     return {m.m[0] * v.x + m.m[1] * v.y + m.m[2] * v.z, m.m[4] * v.x + m.m[5] * v.y + m.m[6] * v.z, m.m[8] * v.x + m.m[9] * v.y + m.m[10] * v.z};
+}
+
+// An entity's world box: the archetype box under the entity matrix, in fn_b63b20's operation order
+void worldBox(const Mat34& em, const fmt::Archetype& a, Vec3& mn, Vec3& mx) {
+    float h[3], c[3], lo[3], hi[3];
+    for (int i = 0; i < 3; i++) c[i] = (a.bbMin[i] + a.bbMax[i]) * 0.5f, h[i] = (a.bbMax[i] - a.bbMin[i]) * 0.5f;
+    for (int r = 0; r < 3; r++) {
+        const float* m = &em.m[4 * r];
+        float centre = ((c[0] * m[0] + m[3]) + c[1] * m[1]) + c[2] * m[2];
+        float extent = (h[1] * std::fabs(m[1]) + h[0] * std::fabs(m[0])) + h[2] * std::fabs(m[2]);
+        lo[r] = centre - extent, hi[r] = centre + extent;
+    }
+    mn = {lo[0], lo[1], lo[2]}, mx = {hi[0], hi[1], hi[2]};
+}
+
+// fn_b63b20: the hash a light source stores for the LOD light job (fn_3fa7b0), equal to its LOD light's hash: the
+// owning entity's world box x 10, truncated, and the light's index among the archetype's 2d effects
+uint32_t ownerLightHash(Vec3 mn, Vec3 mx, uint32_t index) {
+    auto q = [](float v) { return static_cast<uint32_t>(static_cast<int>(v * 10.0f)); };
+    uint32_t k[7] = {q(mn.x), q(mn.y), q(mn.z), q(mx.x), q(mx.y), q(mx.z), index};
+    return hashword(k, 7, 0);
 }
 
 // fn_3ef990: world box of a light (radius padded by 0.029 x radius, 0.058 for points). Spot: the cone of the outer
@@ -170,6 +220,7 @@ bool Frustum::box(Vec3 mn, Vec3 mx) const {
 
 SceneLights::SceneLights(const Cache& c)
     : lights_(c.drawables.get<fmt::Light>("lights")),
+      archetypeEffects_(c.world.get<uint32_t>("archetypeeffects")),
       lod_(c.world.get<fmt::LodLight>("lodlights")),
       grid_(c.heightmap.get<fmt::HeightmapGrid>("grid")[0]),
       minHeights_(c.heightmap.bytes("minheights")) {
@@ -209,7 +260,12 @@ const fmt::Light& SceneLights::entityLight(uint32_t entity, const fmt::Light& ar
 LightList SceneLights::build(const WorldView& world, std::span<const VisibleEntity> entities, const std::array<float, 7>& lodScale,
                              Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum, const Occlusion& occlusion,
                              const CoronaSettings& cs) const {
-    std::vector<std::pair<float, DeferredLight>> list;
+    struct Kept {
+        float key;
+        DeferredLight light;
+        uint32_t hash;
+    };
+    std::vector<Kept> list;
     std::vector<std::pair<float, CubeLight>> cube;
     LightList out;
     float lodSmall = kLodDistScale * kLodSmallRange * lodRangeScale(eye);
@@ -218,6 +274,12 @@ LightList SceneLights::build(const WorldView& world, std::span<const VisibleEnti
         const auto& a = world.archetypes[e.archetype];
         if (a.drawable == fmt::kNone || start_[a.drawable] == start_[a.drawable + 1]) continue;
         Mat34 em = entityMatrix(e, false);
+        // the scan makes light entities only for entities it lists (visscan gta_raycast_car 2300: every Legion light
+        // prop off screen has none); the main view's frustum test on the world box. Not ported: entities listed for
+        // another view only (view mask bit 0, 2 of GTA's 20 Legion lights).
+        Vec3 boxMin, boxMax;
+        worldBox(em, a, boxMin, boxMax);
+        if (!frustum.box(boxMin, boxMax)) continue;
         float lightRange = world.lodDist(v.entity) * lodScale[kLodOrphanHd] + 20.0f + kLightEntityListMargin;
         for (uint32_t li = start_[a.drawable]; li < start_[a.drawable + 1]; li++) {
             const fmt::Light& at = entityLight(v.entity, lights_[li]);
@@ -366,16 +428,19 @@ LightList SceneLights::build(const WorldView& world, std::span<const VisibleEnti
             Vec3 a0{p[0][0], p[0][1], p[0][2]}, a1 = type == kCapsule ? Vec3{a0.x + extent * dir.x, a0.y + extent * dir.y, a0.z + extent * dir.z} : a0;
             dl.boxMin = {std::min(a0.x, a1.x) - r, std::min(a0.y, a1.y) - r, std::min(a0.z, a1.z) - r, 0.0f};
             dl.boxMax = {std::max(a0.x, a1.x) + r, std::max(a0.y, a1.y) + r, std::max(a0.z, a1.z) + r, 0.0f};
-            list.push_back({std::max(0.0f, dist - bound), dl});
+            list.push_back({std::max(0.0f, dist - bound), dl, ownerLightHash(boxMin, boxMax, archetypeEffects_[e.archetype] + (li - start_[a.drawable]))});
         }
     }
     // fn_3fa7b0 keeps the kMaxLights nearest
     if (list.size() > kMaxLights) {
-        std::nth_element(list.begin(), list.begin() + kMaxLights, list.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+        std::nth_element(list.begin(), list.begin() + kMaxLights, list.end(), [](const Kept& x, const Kept& y) { return x.key < y.key; });
         list.resize(kMaxLights);
     }
     out.lights.reserve(list.size());
-    for (auto& [d, l] : list) out.lights.push_back(l);
+    std::vector<uint32_t> hd;
+    hd.reserve(list.size());
+    for (const Kept& k : list) out.lights.push_back(k.light), hd.push_back(k.hash);
+    std::sort(hd.begin(), hd.end());
     // fn_310220: above 128 the list keeps the largest falloff / distance from the camera (fn_4add90 sorts descending)
     if (cube.size() > 128) {
         for (auto& [k, l] : cube) {
@@ -387,9 +452,9 @@ LightList SceneLights::build(const WorldView& world, std::span<const VisibleEnti
     }
     for (auto& [k, l] : cube) out.cube.push_back(l);
     out.entity = static_cast<uint32_t>(out.lights.size());
-    lodLights(world, eye, cond, tc, frustum, occlusion, out);
+    lodLights(world, eye, cond, tc, frustum, occlusion, hd, out);
     out.entityCoronas = static_cast<uint32_t>(out.coronas.size());
-    lodCoronas(world, eye, cond, frustum, cs, out);
+    lodCoronas(world, eye, cond, frustum, cs, hd, out);
     return out;
 }
 
@@ -460,13 +525,15 @@ float SceneLights::lodRangeScale(Vec3 eye) const {
 }
 
 void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum,
-                            const Occlusion& occlusion, LightList& out) const {
+                            const Occlusion& occlusion, std::span<const uint32_t> hd, LightList& out) const {
     // per category (CDistantLODLight.category: small, medium, large): distance 0x1428886d8, fade length 0x1428886e4
     constexpr float kDist[3] = {250.0f, 750.0f, 2500.0f}, kFadeLen[3] = {50.0f, 100.0f, 50.0f};
     float rangeScale = lodRangeScale(eye);
     for (const fmt::LodLight& l : lod_) {
-        // fn_2c15c0 makes no light for flag bit 25 (nor for bit 31 under a setting bit 0x143d58070 & 2, not traced)
-        if (!world.ymapLoaded[l.ymap] || (l.timeAndStateFlags & (1u << 25))) continue;
+        // fn_2c15c0 makes no light for flag bit 25 (nor for bit 31 under a setting bit 0x143d58070 & 2, not traced), and
+        // neither light nor corona when an entity light of the list has its hash (the lists are ascending per
+        // street / other segment of a ymap, so its forward search finds what a binary search finds)
+        if (!world.ymapLoaded[l.ymap] || (l.timeAndStateFlags & (1u << 25)) || std::binary_search(hd.begin(), hd.end(), l.hash)) continue;
         uint32_t type = (l.timeAndStateFlags >> 26) & 0x1f;
         float fade = timeFade(l.timeAndStateFlags & 0xffffff, cond) * (static_cast<float>(l.rgbi >> 24) * 48.0f / 255.0f);
         if (!(fade > 0.0f)) continue;
@@ -517,7 +584,7 @@ void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& 
 }
 
 void SceneLights::lodCoronas(const WorldView& world, Vec3 eye, const Conditions& cond, const Frustum& frustum, const CoronaSettings& cs,
-                             LightList& out) const {
+                             std::span<const uint32_t> hd, LightList& out) const {
     constexpr float kIntensityMult = 1.0f;  // 0x142888700 (no settings key)
     float lodSmall = kLodDistScale * kLodSmallRange * lodRangeScale(eye);
     float size = 2.5f * cs.spriteSize * cs.lodCoronaSize;
@@ -527,7 +594,7 @@ void SceneLights::lodCoronas(const WorldView& world, Vec3 eye, const Conditions&
     uint32_t n = 0;
     for (const fmt::LodLight& l : lod_) {
         if (n == kMaxCoronas) break;
-        if (!world.ymapLoaded[l.ymap]) continue;
+        if (!world.ymapLoaded[l.ymap] || std::binary_search(hd.begin(), hd.end(), l.hash)) continue;
         Vec3 pos{l.pos[0], l.pos[1], l.pos[2]};
         float d2 = dot(sub(pos, eye), sub(pos, eye)), range = kLodDistScale * cs.lodCoronaRange[l.category];
         if (d2 > range * range || !frustum.sphere(pos, l.falloff)) continue;

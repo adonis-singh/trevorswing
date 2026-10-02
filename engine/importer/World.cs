@@ -262,6 +262,12 @@ sealed class WorldImport
             ar.F3(bd.bbMin); ar.F3(bd.bbMax); ar.F3(bd.bsCentre); ar.F(bd.bsRadius);
             ar.End();
         }
+        var ae = f.Add("archetypeeffects", 4);
+        foreach (var a in Archetypes)
+        {
+            ae.U((uint)(a.Arch.Extensions?.Length ?? 0));
+            ae.End();
+        }
         var es = f.Add("entities", 92);
         foreach (var e in Entities)
         {

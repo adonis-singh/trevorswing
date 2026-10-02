@@ -23,7 +23,7 @@ translation). World space is GTA's: metres, Z up, right-handed.
 
 | File | Sections (element size) |
 |---|---|
-| `world.tsc` | `ymaps` (64), `archetypes` (96), `entities` (92), `tcmods` (52) |
+| `world.tsc` | `ymaps` (64), `archetypes` (96), `archetypeeffects` (4, u32 per archetype: its ytyp extension count), `entities` (92), `tcmods` (52) |
 | `drawables.tsc` | `drawables` (96), `models` (64), `geoms` (48), `materials` (32), `params` (28), `values` (16, float4), `vertices` (48), `indices` (2, u16), `lights` (216), `uv2` (8, float2: uv2 of every grass_fur_mask vertex), `uv2geoms` (8: geometry index, first `uv2` row) |
 | `textures.tsc` | `textures` (64), `texdata` (bytes) |
 | `fxtextures.tsc` | `textures` (64), `texdata` (bytes) |
