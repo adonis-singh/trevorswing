@@ -57,4 +57,8 @@ void placeResource(uint64_t rsp, uint64_t map) {
     f9513d0::liftedPlaceResource(rsp, 0, 0, reinterpret_cast<const void*>(map));
 }
 
+void setResource(uint64_t rsp, uint64_t store, uint32_t index, uint64_t root) {
+    f9513d0::liftedSetResource(rsp, store, index, root);
+}
+
 }  // namespace tse::bounds

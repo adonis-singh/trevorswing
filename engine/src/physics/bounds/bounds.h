@@ -1,6 +1,6 @@
 // GTA's collision bounds (phBound) in GTA's layout, from the raw .ybn resources: their pages as the game file holds
 // them, placed by GTA's own resource placement (docs/re-gta/bounds.md), translated by
-// .agent/swarm/engine-world/placelift.sh into lifted/9513d0.inc.
+// engine/tools/bounds/lift.sh into lifted/9513d0.inc.
 #pragma once
 
 #include <cstdint>
@@ -30,5 +30,10 @@ void buildResourceMap(uint8_t* map, const std::vector<ResourcePage>& pages);
 // Runs at entry rsp `rsp` (the return address slot) on a stack the caller owns, with 0x1000 bytes above it; gs is
 // core/lifted/teb.h: useTls first, on a TLS block whose +0x638 (initialised) is set.
 void placeResource(uint64_t rsp, uint64_t map);
+
+// fwStaticBoundsStore vf 44 0x93a450(store, index, root) after the placement: the slot's root and box (store +0xd8),
+// then for a composite root one instance per child through the store's factory [store+0x1c0] (vf1 0x1055050:
+// archetype, phInst, the simulator's insert 0x107f1b0, the game entity). Stack and gs as placeResource.
+void setResource(uint64_t rsp, uint64_t store, uint32_t index, uint64_t root);
 
 }  // namespace tse::bounds

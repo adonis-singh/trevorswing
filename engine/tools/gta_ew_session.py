@@ -5,7 +5,8 @@ pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted leve
 (data/recordings/gta/ew_memory.bin), captures the held calls of HELD while Trevor runs the HELD_PAD pad
 (engine/tools/gta_held_step.py, for tse_ped_held_replay, into data/recordings/gta/ewh_<hook>[_<i>]), stops the game
 and fetches the page snapshot from the dump; with --watch only the write watchpoints on the ped physics inputs (WATCH,
-into data/engine/re/pedwatch.txt).
+into data/engine/re/pedwatch.txt); with --bounds only the held static-bounds instancings after a teleport (BOUND_TP,
+for tse_bound_held_replay, into data/recordings/gta/ewh_sb_set_<i>).
 
   python3 engine/tools/gta_ew_session.py [pad ...] [rayset.json ...]
       pads default to walk_stop run_stop sprint_stop turns terrain; each rayset is fired after the recordings
@@ -14,6 +15,8 @@ into data/engine/re/pedwatch.txt).
       only the snapshot fetch from the last session's memory dump (no game)
   python3 engine/tools/gta_ew_session.py --watch
       only the watchpoints (no pads, no snapshot)
+  python3 engine/tools/gta_ew_session.py --bounds
+      only the held static-bounds instancings (no pads, no snapshot)
 """
 import os
 import struct
@@ -35,7 +38,7 @@ import gta_rays  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "engine-world"
-SPECS = ["frame", "loco", "phys", "mover", "clipeval", "pedphys"]
+SPECS = ["frame", "loco", "phys", "mover", "clipeval", "pedphys", "bounds"]
 PADS = REPO / "gta-re/pads/testset"
 
 
@@ -47,6 +50,11 @@ HELD_REPLAY = REPO / "build/engine/tse_ped_held_replay"
 # the ground from the contacts, the write-back and the ground update
 HELD = ["nf_pair", "nf_pair", "nf_pair", "pp_process", "pp_impacts", "pp_post", "pp_ground"]
 HELD_PAD = "run_stop"
+BOUND_REPLAY = REPO / "build/engine/tse_bound_held_replay"
+# bounds.spec sb_set: the first BOUND_CALLS consecutive calls after the teleport, which streams Del Perro's map
+# collision in (the plugin's tp starts a load scene of radius 200 around the target)
+BOUND_CALLS = 4
+BOUND_TP = "tp -1600 -1050 13.1"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 # pedphys.spec hooks the snapshot fetch also runs per call on the exe (states the --loop run does not reach)
 PER_CALL = ["pp_process", "pp_impacts", "nf_pair"]
@@ -167,11 +175,19 @@ def held_captures():
     ctl.send("wait_script", timeout=600)
 
 
+def bound_captures():
+    session.reset()
+    for i in range(BOUND_CALLS):
+        trigger = (lambda: print("tp ->", gtactl.send(BOUND_TP), flush=True)) if i == 0 else None
+        gta_held_step.capture(REPO / "data/recordings/gta" / f"ewh_sb_set_{i}", "sb_set", BOUND_REPLAY, trigger=trigger,
+                              keep=i + 1 < BOUND_CALLS)
+
+
 def main():
     args = sys.argv[1:]
     rays = [Path(a) for a in args if a.endswith(".json")]
-    watch_only = "--watch" in args
-    pads = [] if watch_only else [a for a in args if not a.endswith(".json") and a != "--fetch"] or \
+    watch_only, bounds_only = "--watch" in args, "--bounds" in args
+    pads = [] if watch_only or bounds_only else [a for a in args if not a.endswith(".json") and a != "--fetch"] or \
         ["walk_stop", "run_stop", "sprint_stop", "turns", "terrain"]
     if "--fetch" in args:
         fetch_snapshot(pads)
@@ -202,6 +218,8 @@ def main():
             gta_rays.run(str(r))
         if watch_only:
             watch()
+        if bounds_only:
+            bound_captures()
     finally:
         session.stop()
     if pads:
