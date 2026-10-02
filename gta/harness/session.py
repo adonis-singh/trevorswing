@@ -15,7 +15,7 @@ Output: data/gta/sessions/<name>-<YYYYmmdd-HHMMSS>/ with session.json (script, e
 duration), script.log (stdout+stderr), ctl_out.txt (the control-channel replies of this session),
 console.log (Proton/game console), ScriptHookV.log, CSVs written to the instance's control directory
 (gtalock.CTL) during the session, boot.png and final.png. Several scripts separated by `::` run in order in the
-same session (stopping at the first failure). Exit code: the script's, or 3 if the lock is held by someone else.
+same session (stopping at the first failure). Exit code: the script's, or 3 if the lock is held by someone else or OWNER's game is already running.
 If OWNER already holds the lock, it is kept afterwards; otherwise it is released.
 """
 import argparse
@@ -75,6 +75,9 @@ def main() -> None:
     name = a.name or Path(runs[0][0]).stem
     sdir = ROOT / "data" / "gta" / "sessions" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
     held_before = gtalock.LOCK.is_dir() and gtalock.holder()[0] == a.owner
+    if held_before and gtalock.game_running():
+        print(f"{gtalock.INSTANCE} game of {a.owner} already running (another session)")
+        sys.exit(3)
     if not held_before and not gtalock.try_lock(a.owner):
         sys.exit(3)
     sdir.mkdir(parents=True)
