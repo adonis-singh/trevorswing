@@ -45,6 +45,7 @@
 #include "msm2/zip_target.h"
 #include "perch.h"
 #include "perks.h"
+#include "pivot_dismount.h"
 #include "sprintmount.h"
 #include "swingkick.h"
 #include "swing/arc.h"
@@ -284,6 +285,7 @@ public:
         ledgeVaultExits_.o = this;
         ledgeVaultCam_.o = this;
         scaledLedgeExits_.o = this;
+        pivotHost_.o = this;
         groundEnv_.o = this;
         freeRunLaunchEnv_.o = this;
         launchHost_.o = this;
@@ -345,14 +347,15 @@ public:
         wallHunterFrame();
         promptFrame();
         groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = false;
+        downNext_ = DownNext::None;
         if (!(groundLaunchReq_ = groundLaunchCheck())) groundJumpCheck();
         // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run with the stick out of the dead zone.
         // Run's vf27 jump goes first; its vf28 0x1304730 calls TM vf102 before its other exits, and a launch there is
         // a mount or a ground jump.
         if (!groundLaunchReq_ && !groundJumpReq_ && tm().f7d4 > airTun_->stickMin && groundFreeRunCheck())
-            groundMountReq_ = !groundJumpReq_;
+            groundMountReq_ = !groundJumpReq_ && downNext_ == DownNext::None;
         // MSM2 enters the requested state and runs it in the same frame: enter() and step() finish this one.
-        groundEntry_ = groundJumpReq_ || groundLaunchReq_ || groundMountReq_;
+        groundEntry_ = groundJumpReq_ || groundLaunchReq_ || groundMountReq_ || downNext_ != DownNext::None;
         if (groundEntry_) return true;
         batchFrame(false);
         dropoff_.issue({xf_, (macro() & 0x14004) != 0, (macro() & 0x10001000) != 0, vel_}, *world_);
@@ -371,6 +374,11 @@ public:
             placeCamera(s.camera, s.cameraFov);
             launchStateEnter();
             launchEntry_ = true;
+            return;
+        }
+        if (downNext_ != DownNext::None) {
+            placeCamera(s.camera, s.cameraFov);
+            downEnter(false);
             return;
         }
         if (groundMountReq_) {
@@ -522,6 +530,7 @@ public:
         else if (move_ == Move::WallCrawl) crawlFrame();
         else if (move_ == Move::SwingKick) kickFrame();
         else if (move_ == Move::SprintMount) sprintMountFrame();
+        else if (move_ == Move::PivotDismount) pivotFrame();
         else if (move_ == Move::Perch) perchFrame();
         else if (move_ == Move::ScaledLedge) scaledLedgeFrame();
         else if (move_ == Move::LedgeVault) ledgeVaultFrame();
@@ -1171,8 +1180,8 @@ private:
         f.swingState = move_ == Move::Swing;
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull &&
                       move_ != Move::LedgeCrest && move_ != Move::WallRun && move_ != Move::WallCrawl &&
-                      move_ != Move::SprintMount && move_ != Move::Perch && move_ != Move::ScaledLedge &&
-                      move_ != Move::LedgeVault;
+                      move_ != Move::SprintMount && move_ != Move::PivotDismount && move_ != Move::Perch &&
+                      move_ != Move::ScaledLedge && move_ != Move::LedgeVault;
         if (f.swingState) {
             f.swingAttach = msm2::Swing_WorldAttachA(d());
             f.swingFloor = d().floor_h;
@@ -2251,6 +2260,71 @@ private:
         void exit() override { o->camTarget_.state().src.flags &= 0x5f; }
     };
 
+    // ---- ledge drop: TransitionJumpDownFromLedge 0x1113f00's requests (HostPivotDismount, AirDriver::enterDismount)
+
+    // inStep: false in enter(), whose step() runs the frame's motion.
+    void downEnter(bool inStep) {
+        const DownNext next = downNext_;
+        downNext_ = DownNext::None;
+        if (next == DownNext::Pivot) {
+            pivotEnter();
+            pivotEntry_ = !inStep;
+            return;
+        }
+        if (next != DownNext::Dismount) throw std::logic_error("ledge drop entry without a request");
+        air_.stateChanged(now_);
+        air_.enterDismount(dismountReq_, airFrame(), lock_);
+        move_ = Move::Jump;
+        zip_.stateChanged(ZipState::Jump);
+        if (inStep) airMotion();
+    }
+
+    PivotDismountFrame pivotFrameIn() { return {xf_, surfaces_.displacement(), dt_, dt_, mover_}; }
+
+    void pivotEnter() {
+        move_ = Move::PivotDismount;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        pivot_ = std::make_unique<HostPivotDismount>(anim_);
+        pivotEntryMotion_ = pivot_->enter(pivotReq_, pivotFrameIn(), pivotHost_);
+        pivotMotion(pivotEntryMotion_);
+    }
+
+    void pivotFrame() {
+        if (pivotEntry_) {
+            pivotEntry_ = false;
+            pivotMotion(pivotEntryMotion_);
+            return;
+        }
+        HostPivotDismount::Motion m;
+        if (pivot_->frame(pivotFrameIn(), pivotHost_, &m)) {
+            pivotMotion(m);
+            return;
+        }
+        downEnter(true);
+    }
+
+    void pivotMotion(const HostPivotDismount::Motion& m) {
+        disp_ = m.disp;
+        if (m.facing.x != 0.0f || m.facing.z != 0.0f) forward_ = normalized(Vec3{m.facing.x, 0, m.facing.z});
+        setActor(pos_, forward_);
+    }
+
+    struct PivotDismountHostImpl final : PivotDismountHost {
+        Ported* o = nullptr;
+        void cameraModes() override {
+            msm2::camera::CameraTargetSource& src = o->camTarget_.state().src;
+            src.mode = 1;
+            src.release = 2;
+        }
+        void freeRunEnter() override { o->freeRun_.state().perched = 1; }
+        bool jumpDown(const st::JumpDownParams& p) override {
+            const st::JumpDownWorld w{false, false, true, 0, o->dropoff_.state().aheadDist, o->airTun_->stickMin,
+                                      o->now_, 0, 0};
+            return st::TransitionJumpDownFromLedge(o->tm(), p, w, o->freeRunLaunchEnv_);
+        }
+    };
+
     // No markup components in LS: the vault needs the mount's b = 0, which no hosted caller passes.
     struct MountHostImpl final : MountHost {
         Ported* o = nullptr;
@@ -2820,6 +2894,7 @@ private:
             case Move::WallCrawl: return "wall_crawl";
             case Move::SwingKick: return "swing_kick";
             case Move::SprintMount: return "sprint_mount";
+            case Move::PivotDismount: return "pivot_dismount";
             case Move::Perch:
                 switch (beam_.state()) {
                     case HostBeam::State::PerchEnter: return "perch_enter";
@@ -3207,9 +3282,16 @@ private:
             return st::TransitionGroundJump(o->tm(), 2, 1, nullptr, &d, 0.2f, w, o->groundEnv_);
         }
         Vec3 MoverVelocity() override { return o->moverVel(false); }
-        // STAND-IN: HeroStateParkourPivotToDismountJump and HeroStateJumpDismount are not hosted.
-        bool RequestPivot(const st::PivotDismountRequest&) override { return false; }
-        bool RequestDismount(const st::FallData&) override { return false; }
+        bool RequestPivot(const st::PivotDismountRequest& r) override {
+            o->pivotReq_ = r;
+            o->downNext_ = DownNext::Pivot;
+            return true;
+        }
+        bool RequestDismount(const st::FallData& d) override {
+            o->dismountReq_ = d;
+            o->downNext_ = DownNext::Dismount;
+            return true;
+        }
         bool InputHeld() override { return false; }  // [tm+0x50] +0xe38, as GroundEnvImpl
         const msm2::freerun::FitTarget* LaunchTarget() override { return o->freeRun_.runLaunchTarget(); }
         float TargetReach() override { throw std::logic_error("free-run launch: 0x10a1130, vf102 passes no reach"); }
@@ -3520,6 +3602,14 @@ private:
     SprintMountHostImpl sprintMountHost_;
     SprintMountCameraImpl sprintMountCam_;
     st::SprintMountRequest sprintMountReq_{};  // the mount's last SprintMount request
+    enum class DownNext { None, Pivot, Dismount };  // the state TransitionJumpDownFromLedge requested
+    DownNext downNext_ = DownNext::None;
+    st::PivotDismountRequest pivotReq_{};
+    st::FallData dismountReq_{};
+    std::unique_ptr<HostPivotDismount> pivot_;  // a fresh one at every entry
+    bool pivotEntry_ = false;  // the pivot was entered from the ground this frame: step() runs its motion only
+    HostPivotDismount::Motion pivotEntryMotion_{};
+    PivotDismountHostImpl pivotHost_;
     enum class MountNext { None, Ground, Fall, Jump, Mount, PointLaunch };  // the exit SprintMount's CheckTransitions took
     MountNext mountNext_ = MountNext::None;
     Vec3 mountFallVel_{};

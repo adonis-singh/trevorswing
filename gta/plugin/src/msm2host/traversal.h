@@ -60,6 +60,7 @@ enum class Move {
     WallCrawl,     // HeroStateWallCrawlEnter / Idle / Move / ToJump / ToFall
     SwingKick,     // HeroStateMeleeTweakSync: the swing kick
     SprintMount,   // HeroStateSprintMount: the free-run mount onto a roof edge
+    PivotDismount,  // HeroStateParkourPivotToDismountJump: the turn on the spot before a ledge drop
     Perch,         // HeroStatePerchEnter / HeroStateBeamIdle
     ScaledLedge,   // HeroStateScaledAnimToLedge: the ledge grab's clip onto the ledge
     LedgeVault,    // HeroStateLedgeVault: the vault up from a ledge grab onto a low ledge

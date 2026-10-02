@@ -33,7 +33,7 @@ bool isA(uint64_t cls, uint32_t base) {
         throw std::logic_error("fall processor: IsA of an untabled base");
     if (cls == base) return true;
     return base == kStateJump && (cls == kStateFall || cls == kStateSwingJump || cls == kStateJumpOverLedge ||
-                                  cls == kStateAirTrick2 || cls == kStateMeleeAir);
+                                  cls == kStateJumpDismount || cls == kStateAirTrick2 || cls == kStateMeleeAir);
 }
 
 // 0xf3c960

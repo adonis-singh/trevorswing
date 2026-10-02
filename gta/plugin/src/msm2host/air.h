@@ -25,6 +25,7 @@
 #include "msm2/tracker.h"
 #include "msm2/tracker_fall.h"
 #include "airtrick.h"
+#include "dismount.h"
 #include "fallproc.h"
 #include "overledge.h"
 #include "predict.h"
@@ -295,6 +296,9 @@ public:
     // OnEnter tail (TopCrest: and its own). camMgr: the HeroCameraManager bytes, kept until the state is left.
     void enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2::ledge::RefLookup& ledges, HostCamera& camera,
                         uint8_t* camMgr);
+    // HeroStateJumpDismount from TransitionJumpDownFromLedge's request `req` (dismount.h). lock: HeroAbilityLock
+    // [cache+0x60], whose locks 0x1f and 0x1c the state holds until it is left.
+    void enterDismount(const msm2::state::FallData& req, const AirFrame& f, msm2::abilitylock::Lock& lock);
     // TransitionFall 0x1103dc0 with velocity f.vel and request `req` (null: the default request), forced, then
     // HeroStateFallLocal OnEnter.
     void enterFall(const AirFrame& f, const msm2::state::FallRequest* req);
@@ -318,6 +322,7 @@ public:
     bool diving() const { return diving_; }
     bool tricking() const { return tricking_; }
     bool overLedge() const { return overLedge_; }
+    bool dismount() const { return dismountLock_ != nullptr; }
     bool windup() const { return windup_; }
 
     uint32_t type() const { return drv().type; }
@@ -337,6 +342,10 @@ private:
     T& as() { return *reinterpret_cast<T*>(drv_); }
     void begin(uint32_t type, bool fall, const AirFrame& f);
     void onEnter(const msm2::state::FallData& d, const AirFrame& f);
+    // HeroStateJump OnEnter 0x12db620 as hosted: the jump clip and the landing predictor.
+    void jumpProcEnter(const msm2::state::FallData& d, const AirFrame& f);
+    // The fields vf39 0x12eac20 loads from the anim entity on the state's first Motion, as MSM2 loaded them.
+    void loadCfg39();
     // HeroStateAirTrick2 from the vf32 slot's request: driver OnEnter 0x12c3ba0, processor OnEnter 0x12c2680.
     void enterTrick(const AirFrame& f);
     // HeroStateAirTrick2Local OnExit 0x12c3ee0's tail.
@@ -347,6 +356,11 @@ private:
     msm2::state::OverLedgeTail& overLedgeTail() { return *reinterpret_cast<msm2::state::OverLedgeTail*>(drv_ + 0x3a0); }
     // HeroStateJumpOverLedgeLocal OnExit 0x12f39d0.
     void exitOverLedge();
+    msm2::state::JumpDismountTail& dismountTail() {
+        return *reinterpret_cast<msm2::state::JumpDismountTail*>(drv_ + 0x3a0);
+    }
+    // HeroStateJumpDismountLocal OnExit 0x12e0360.
+    void exitDismount();
     // Fall runs with the configs of the jump type in driver +0x358 (vf20 0x12e99e0), its own for 0x3e and 0xb.
     const AirTuning::Kind& cfgKind() const;
     // HeroStateJumpBase vf13's mover write when a jump state is left; the HeroStateFall processor's OnExit when Fall
@@ -373,6 +387,7 @@ private:
     SwingAnim& anim_;
     bool tricking_ = false;
     bool overLedge_ = false;
+    msm2::abilitylock::Lock* dismountLock_ = nullptr;  // set while in HeroStateJumpDismount
     uint8_t* camMgr_ = nullptr;
     bool windup_ = false;
     HostFallProc fallProc_;

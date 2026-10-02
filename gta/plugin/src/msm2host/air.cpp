@@ -56,6 +56,7 @@ public:
     bool meleeRequested = false;
     bool inTrick = false;
     bool fall = false;
+    bool dismount = false;  // HeroStateJumpDismountLocal's vf38 and vf64
     const FrameClock* clk = nullptr;
     const AirTuning::Dive* dive = nullptr;
     std::optional<msm2::abilities::AirDiveRequest> diveRequest;
@@ -137,8 +138,8 @@ public:
         result = AirDriver::Result::Zip;
         return true;
     }
-    uint32_t Vf38() override { return 4; }
-    bool Vf64() override { return true; }
+    uint32_t Vf38() override { return dismount ? HostDismount::kVf38 : 4; }
+    bool Vf64() override { return !dismount || HostDismount::vf64(TimeInState(), JumpVf28(reinterpret_cast<const FallProc&>(proc_))); }
     bool Vf66() override { return true; }
     bool Vf67() override { return true; }
     bool Vf68() override { return true; }
@@ -817,6 +818,7 @@ AirDriver::AirDriver(const AirTuning& t, float heroGravity, const msm2::state::F
 }
 
 void AirDriver::reset() {
+    if (dismountLock_) exitDismount();
     tm_ = {};
     diving_ = false;
     overLedge_ = false;
@@ -842,6 +844,9 @@ uint32_t jumpClass(uint32_t type) {
         case kJumpSwing:
         case kJumpLaunch: return kStateSwingJump;
         case kJumpOverLedge: return kStateJumpOverLedge;
+        case kJumpLedgeDown:
+        case kJumpLedgeStepDown:
+        case kJumpLedgeHandPlant: return kStateJumpDismount;
         case kJumpAirTrick: return kStateAirTrick2;
         case kJumpMeleeAir: return kStateMeleeAir;
         default: return kStateJump;
@@ -862,6 +867,7 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
 }
 
 void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
+    if (dismountLock_) throw std::logic_error("air: a state entered with HeroStateJumpDismount not left");
     f.camTarget->stateChange();
     if (!fall) leaveFall(jumpClass(type), nullptr, f);
     kind_ = &t_.kind(type);
@@ -887,20 +893,28 @@ void AirDriver::onEnter(const FallData& d, const AirFrame& f) {
         inFall_ = true;
     } else {
         JumpOnEnter(as<FallDriver>(), d, env);
-        // The processor's HeroStateJumpBase OnEnter: mover +0x77c |= 0xa0, +0x154 |= 0x1000000.
-        moverFlags(f.mover, ~0u, 0xa0);
-        uint32_t f154;
-        std::memcpy(&f154, f.mover + 0x154, 4);
-        f154 |= 0x1000000;
-        std::memcpy(f.mover + 0x154, &f154, 4);
-        inJump_ = true;
-        anim_.airEnter(d, static_cast<uint32_t>(msm2::tracker::JumpState(*f.tracker)));
-        // HeroStateJump_OnEnter 0x12db620: 0x1456130(proc +0x108, 1).
-        predict_.reset(true);
-        std::memcpy(proc_ + 0x108, &predict_.result(), sizeof(msm2::predict::TrajectoryResult));
+        jumpProcEnter(d, f);
     }
     obj_.carry = eg.carry;
     ag_.airTime = eg.lead;
+    loadCfg39();
+}
+
+void AirDriver::jumpProcEnter(const FallData& d, const AirFrame& f) {
+    // The processor's HeroStateJumpBase OnEnter: mover +0x77c |= 0xa0, +0x154 |= 0x1000000.
+    moverFlags(f.mover, ~0u, 0xa0);
+    uint32_t f154;
+    std::memcpy(&f154, f.mover + 0x154, 4);
+    f154 |= 0x1000000;
+    std::memcpy(f.mover + 0x154, &f154, 4);
+    inJump_ = true;
+    anim_.airEnter(d, static_cast<uint32_t>(msm2::tracker::JumpState(*f.tracker)));
+    // HeroStateJump_OnEnter 0x12db620: 0x1456130(proc +0x108, 1).
+    predict_.reset(true);
+    std::memcpy(proc_ + 0x108, &predict_.result(), sizeof(msm2::predict::TrajectoryResult));
+}
+
+void AirDriver::loadCfg39() {
     static constexpr struct { uint32_t off, size; } kVf39[] = {{0x268, 4}, {0x270, 0xc}, {0x294, 0x44}, {0x2d8, 9}};
     for (auto [off, size] : kVf39) std::memcpy(drv_ + off, kind_->cfg39 + (off - 0x268), size);
     as<msm2::state::AirDriver>().entityId = kind_->entityId;
@@ -954,6 +968,24 @@ void AirDriver::enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2:
         msm2::state::TopCrestEnterTail(overLedgeTail(), *reinterpret_cast<msm2::state::TopCrestTail*>(drv_ + 0x498));
     overLedge_ = true;
     camMgr_ = camMgr;
+}
+
+void AirDriver::enterDismount(const FallData& req, const AirFrame& f, msm2::abilitylock::Lock& lock) {
+    begin(req.type, false, f);
+    JumpEnterGlobals eg{obj_.carry, ag_.airTime};
+    EnterEnv env(tm_, f, obj_, eg, ag_.facingBlend);
+    HostDismount::enter(
+        req, dismountTail(), tm_, anim_.heroGraph(), lock, f.now, f.dt,
+        [&] { JumpOnEnter(as<FallDriver>(), req, env); }, [&] { jumpProcEnter(req, f); });
+    obj_.carry = eg.carry;
+    ag_.airTime = eg.lead;
+    loadCfg39();
+    dismountLock_ = &lock;
+}
+
+void AirDriver::exitDismount() {
+    HostDismount::exit(dismountTail(), *dismountLock_);
+    dismountLock_ = nullptr;
 }
 
 void AirDriver::exitOverLedge() {
@@ -1104,6 +1136,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     env.trick = &trick_;
     env.heroGravity = heroGravity_;
     env.fall = fall_;
+    env.dismount = dismountLock_ != nullptr;
     bool taken;
     if (overLedge_)
         taken = HostOverLedge::check(as<FallDriver>().vy, overLedgeTail(), [&] {
@@ -1112,7 +1145,9 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     else
         taken = fall_ ? FallCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env)
                       : AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env);
-    if (overLedge_ && (taken || env.trickRequested || env.diveRequest || env.fallRequest)) exitOverLedge();
+    const bool left = taken || env.trickRequested || env.diveRequest || env.fallRequest;
+    if (overLedge_ && left) exitOverLedge();
+    if (dismountLock_ && left) exitDismount();
     if (env.trickRequested) {
         enterTrick(f);
         return Result::None;

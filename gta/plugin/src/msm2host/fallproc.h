@@ -22,6 +22,7 @@ enum : uint32_t {
     kStateJump = 0xb245e90,
     kStateSwingJump = 0xb2544a0,
     kStateJumpOverLedge = 0xb2475b0,
+    kStateJumpDismount = 0xb2462b0,
     kStateAirTrick2 = 0xb242f10,
     kStateMeleeAir = 0xb23ada0,
     kStateAirDive = 0xb2427f0,
