@@ -310,6 +310,11 @@ struct HostZip::Impl final : z::FanWorld,
         if (zips < hands.size() && hands[zips] == 'R') return 0;
         return z::Rand(rng);
     }
+    // MSM2 attached one hand (L / R): one point; neither or both ('-'): both points.
+    uint32_t PairRandom() override {
+        if (zips < hands.size()) return hands[zips] == '-' ? 0 : 1u << 15;
+        return z::Rand(rng);
+    }
 
     // ---- ZipTDWorld (0x111b670)
     // 0x1148ac0: the fallback builder, then the zip-point list (empty: no zip points on the host) or the entry.

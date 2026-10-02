@@ -8,6 +8,10 @@
 #include "msm2/math.h"
 #include "msm2/state.h"
 
+namespace msm2::mover {
+struct MoverStandard;
+}
+
 namespace msm2::animgraph {
 class Graph;
 }
@@ -119,6 +123,12 @@ inline void ProcInit(WebZipProc& p, bool auto_launch_sling) {
 // (MoverStandard +0x600) and the entry velocity (MoverStandard vf16 with platform excluded). anim_time and the
 // input lock are not ported; RequestAnim, SetDuration, SetupMotion and AnimRate follow.
 void ProcEnter(WebZipProc& p, const uint8_t* td, const Mat4& hero, const Vec3& mover_up, const Vec3& mover_vel);
+// OnEnter 0x1390520's mover part, unless td +0x83 bit 3 (+0x1b1): MoverStandard +0x77c |= 0xa0 (the mover's own
+// fall vf22 off), +0x154 |= 0x10. The rider attach to the mover's platform (0x35135e0, 0x3534390) is not ported.
+void ProcEnterMover(const WebZipProc& p, mover::MoverStandard& m);
+// OnExit 0x1391040's mover part: clears them and sets the up to (0, 1, 0) (0x3509be0). The rider drop (0x3533ce0)
+// is not ported.
+void ProcExitMover(mover::MoverStandard& m);
 // vf20 0x13913b0, which OnEnter calls after the attach points: the class it requests on the hero graph's layer 0.
 // The td's anim id +0x87, else by the td flags +0x83 (bits 7, 4, 3) and, for the other zips, the kind +0x93 and
 // the attach sides (+0x1b8 left, +0x1b9 right).

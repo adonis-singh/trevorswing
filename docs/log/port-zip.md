@@ -609,3 +609,20 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
 - Fail-fast: a host zip past the recorded count throws ("MSM2 zipped N times") at the entry.
 - Offline peter_jump_zips: hands RL same as before (td +0x83 same 2 of 2); forced LR: zip 1 stays R (one-sided,
   no draw), zip 2 follows the seed (R).
+- GTA sbs-20261002-180950 then took both hands (0x3000): 0x114e8b0's draw above 15 deg with both columns hit
+  chooses both points or one, and it got the hand bit (R -> both; the rezip byte +0x60 then skips the td pick).
+  That draw is FanQueries::PairRandom now: one point when MSM2 attached one hand, both for '-'. On 180950's fan
+  zip 1 takes B (R, side -12.8 forward 123; MSM2 R at +32.5, 104).
+
+## 2026-10-02 18:45 — Zip mover flags (no mover fall in the zip)
+
+- gta-host (18:21) saw the host's zip position step fall short of its own vz * dt. Offline tse_game too: against
+  MSM2's position steps the shortfall grew 1.7, 5, 8.6 ... 66 mm over zip 1's 12 frames, ~9.8 m/s^2: the mover's
+  own fall vf22 0x350f230 ran in the zip.
+- HeroStateWebZip OnEnter 0x1390520 (0x13906a7, unless td +0x83 bit 3) sets MoverStandard +0x77c |= 0xa0 and
+  +0x154 |= 0x10; its OnExit 0x1391040 (0x139110a) clears them and sets the up to (0, 1, 0) (0x3509be0, constant
+  .data 0x52f5cb8 = 1.0). Ported as ProcEnterMover / ProcExitMover; the jump's OnExit (leaveFall) had cleared
+  0xa0 at the zip start and nothing set it again. The enter waits for the left state's OnExit (zipEnterMover_,
+  applied at the zip's first motion).
+- Offline peter_jump_zips after: position steps equal MSM2's to 0.1 mm on every zip row of both zips (105-116,
+  150-163); before: 2-66 mm short.

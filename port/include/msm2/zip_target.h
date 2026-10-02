@@ -107,6 +107,8 @@ struct FanQueries {
   virtual uint32_t HitId(const HitRecord& h) = 0;
   // 0x307ec20 on the global state .data 0xc149df8: the hand draws of 0x114d3c0 and 0x114e8b0.
   virtual uint32_t SideRandom() = 0;
+  // 0x307ec20 for 0x114e8b0's draw above 15 deg between both columns' points ((r >> 15) & 1 clear) and one.
+  virtual uint32_t PairRandom() = 0;
 };
 
 // Zip point on the hero's perch entity (+0x246 mode): its attach points and orientation.

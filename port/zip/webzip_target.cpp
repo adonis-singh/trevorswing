@@ -173,7 +173,7 @@ uint32_t Rand(uint32_t s[4]) {
 
 namespace {
 
-uint8_t RandBitClear(FanQueries& q) { return (~(q.SideRandom() >> 15)) & 1; }
+uint8_t RandBitClear(uint32_t r) { return (~(r >> 15)) & 1; }
 
 // 0x114d3c0: a forward probe hit becomes one attach point (a random side; the right one in +0x246 mode).
 bool Probe(const TargetingCtx& t, ZipEntry& e, FanQueries& q, int handle) {
@@ -181,7 +181,7 @@ bool Probe(const TargetingCtx& t, ZipEntry& e, FanQueries& q, int handle) {
   if (!h) return false;
   if (h->flags & 0x100) return false;
   if (h->flags == 0) return false;
-  uint8_t r = t.f246 ? 1 : RandBitClear(q);
+  uint8_t r = t.f246 ? 1 : RandBitClear(q.SideRandom());
   uint8_t l = t.f246 ? 0 : r ^ 1;
   Vec3 pos = h->pos;
   if (r) {
@@ -254,7 +254,7 @@ void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQ
         if (!hitB && !hitA) continue;
         uint8_t useB;
         if (ang > 15.0f && hitB && hitA) {
-          if (RandBitClear(q)) {
+          if (RandBitClear(q.PairRandom())) {
             // 0x114ec21: the left id keeps its value (no idL = idA store on this path).
             R = B;
             idR = idB;
@@ -264,9 +264,9 @@ void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQ
             done = true;
             continue;
           }
-          useB = RandBitClear(q);
+          useB = RandBitClear(q.SideRandom());
         } else if (hitA && hitB) {
-          useB = RandBitClear(q);
+          useB = RandBitClear(q.SideRandom());
         } else {
           useB = hitB;
         }

@@ -45,6 +45,7 @@ struct Replay : FanQueries {
     return ts::at<uint32_t>(ids[ii++]->post_dump("id"), 0);
   }
   uint32_t SideRandom() override { return Rand(rng); }
+  uint32_t PairRandom() override { return Rand(rng); }
 };
 
 // Queries issued inside one fan call, in order; each is checked against the port's arguments.

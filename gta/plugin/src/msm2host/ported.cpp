@@ -1364,6 +1364,7 @@ private:
         const ZipFrame f = zipFrameIn();
         if (!zip_.start(flags, type, f, zipHost_, *world_)) return false;
         move_ = Move::Zip;
+        zipEnterMover_ = true;
         moverFull().facingRates = zip_.facingRates();
         air_.stateChanged(now_);
         zip_.stateChanged(ZipState::WebZip);
@@ -1383,6 +1384,7 @@ private:
         RiderPlatform platform(surfaces_);
         zip_.platformMoved(platform);
         if (zip_.check(zipFrameIn(), zipHost_)) {
+            msm2::zip::ProcExitMover(moverFull());
             if (crestReq_) {
                 ledgeCrestEnter();
                 return;
@@ -1401,6 +1403,8 @@ private:
     // Batch A 0x1392450: the motion vf25, the mover up, then MoverStandard_Move with the facing vf26 (processor
     // +0x150; +0x1bc, the snap, is never set), whose facing spring turns the hero toward the zip.
     void zipMotion() {
+        if (zipEnterMover_) msm2::zip::ProcEnterMover(zip_.processor(), moverFull());
+        zipEnterMover_ = false;
         animAdvance();
         const ZipFrame f = zipFrameIn();
         disp_ = zip_.motion(f, *world_);
@@ -1442,6 +1446,7 @@ private:
         const HostZip::Crest r = zip_.crest(c, zipFrameIn(), crestHost_, *world_);
         if (r == HostZip::Crest::Sling) {
             move_ = Move::Zip;
+            zipEnterMover_ = true;
             moverFull().facingRates = zip_.facingRates();
             air_.stateChanged(now_);
             zip_.stateChanged(ZipState::Sling);
@@ -4015,6 +4020,7 @@ private:
     bool seedConsume_ = false;      // enter() took a seeded jump request: step() consumes the takeoff's kJump press
     Vec3 runMomentum_{};          // Run +0x24c
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
+    bool zipEnterMover_ = false;  // the zip's OnEnter mover flags wait for the left state's OnExit
     HostWings wings_;
     // The state the glide's CheckTransitions requested, entered after its OnExit.
     enum class GlideNext { None, Swing, Zip, PointLaunch, Fall, Land };

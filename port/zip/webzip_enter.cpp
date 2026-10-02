@@ -2,6 +2,7 @@
 #include <cstring>
 
 #include "msm2/animgraph.h"
+#include "msm2/mover.h"
 #include "msm2/zip.h"
 
 namespace msm2::zip {
@@ -76,6 +77,18 @@ void ProcEnter(WebZipProc& p, const uint8_t* td, const Mat4& hero, const Vec3& m
   AttachPoints(p, td, hero);
   p.up0 = mover_up;
   p.vin = mover_vel;
+}
+
+void ProcEnterMover(const WebZipProc& p, mover::MoverStandard& m) {
+  if (p.b1b1) return;
+  m.flags2 |= 0xa0;
+  m.flags |= 0x10;
+}
+
+void ProcExitMover(mover::MoverStandard& m) {
+  m.flags2 &= ~0xa0u;
+  m.flags &= ~0x10u;
+  mover::SetUp(m, Vec3{0.0f, 1.0f, 0.0f});
 }
 
 uint32_t AnimClass(const WebZipProc& p, const uint8_t* td) {
