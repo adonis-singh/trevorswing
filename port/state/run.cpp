@@ -500,6 +500,7 @@ void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env) {
 }
 
 void RunAllowIdleTransitions(RunDriver& d, RunPhaseEventsEnv& env) {
+  if (!(0.0f > d.f204)) return;  // 0x1307f69; JumpLand calls this even after the event was resolved.
   const RunIdleEvents ev = env.AllowIdleEvents();
   const auto take = [&](const RunIdleEvent& e) {
     d.allowIdleValue = e.value;

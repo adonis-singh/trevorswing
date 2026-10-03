@@ -530,3 +530,8 @@ perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (
 - Beam FacingQ reads graph +0x48 bit 1 and uses Layer0RootToEnd for 0x28ccbe0. It no longer assumes the flag
   is absent or throws on that path. Movement still uses the old direct displacement; no render/Feel claim.
 - msm2-harness 4015ea4d adds pre-evaluated rn_headlook output addresses and is taking dev/ground-outputs.
+- Published 2d832a82 processor oracle passes 200k cases / 1,600,000 checks. Expanded frame oracle exposes a
+  missing entry guard on the now-public 0x1307f40 helper (110/1,800,000 mismatches at +0x204). Its disassembly
+  checks 0 > +0x204 at 0x1307f69 before all queries, including JumpLand's extra call; restored that guard.
+  Four-take replay reaches the end (375,863 checks / 4,028 mismatches); repaired ground-outputs alone has 82,
+  including the same extra queries. No verification claim; rerun required after this fix.
