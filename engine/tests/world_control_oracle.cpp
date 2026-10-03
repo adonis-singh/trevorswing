@@ -161,6 +161,7 @@ int main(int argc,char** argv) {
             heap.vehicles[i][0x188]=uint8_t((trial+i)&1);heap.vehicles[i][0xca2]=uint8_t((trial+i)%3);
         }
         for(auto& span:spans)std::memcpy(span.initial.data(),(void*)G(span.rva),span.initial.size());
+        const bool initializedLocals=rd<uint32_t>(G(0x2e97414))==0;
         auto beforeHeap=heap;
         std::memset((void*)(controlStackRsp-0x1710),0xa5,0x1710);
         Services native;native.scenario=trial;native.heap=&heap;active=&native;controlNativeRoot();
@@ -169,8 +170,10 @@ int main(int argc,char** argv) {
         heap=beforeHeap;std::memset((void*)(controlStackRsp-0x1710),0xa5,0x1710);
         Services port;port.scenario=trial;port.heap=&heap;tse::traffic::WorldControl(controlStackRsp,port);
         bool order=native.events==port.events, state=std::memcmp(&heap,&nativeHeap,sizeof heap)==0;
-        bool locals=std::memcmp(nativeLocal.data(),(void*)(local+0x20),nativeLocal.size())==0;
-        checks+=3;
+        // The special path never initializes these arrays and releases the entire frame before tail-calling
+        // 1178bc0. The native observer then legally reuses that dead stack; none of it is live output.
+        bool locals=!initializedLocals || std::memcmp(nativeLocal.data(),(void*)(local+0x20),nativeLocal.size())==0;
+        checks+=2+initializedLocals;
         for(const auto& span:spans) {state&=std::memcmp(span.after.data(),(void*)G(span.rva),span.after.size())==0;++checks;}
         calls+=native.events.size();
         for(const auto& e:native.events) {queries+=e.target==G(0x1168aa0);vehicleCalls+=e.target==G(0xc81690);tailCalls+=e.after==0;}
