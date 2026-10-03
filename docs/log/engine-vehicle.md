@@ -281,3 +281,20 @@ exits the game.
   at the omitted DLL; complete original trace through --module and re-lift are next, no comparison PASS.
 - engine-ambient owns CHandlingDataMgr parser/init (not reached yet), so vehicles.tsc remains a
   handling oracle instead of being placed as a second initializer.
+
+## 10-03 13:48 Consolidated replay of traffic-car branches
+
+- Published a3f6bb6e, both full recordings and all seven physics/control/probe/contact/post boundaries.
+  Drive19 translation/original comparisons pass on all completed calls; native/recording control retains
+  stale-task faults and differences. Traffic1 reveals missing probe/post branches: ddda52 (970 calls),
+  dde67f (41), ff1c03 (5), and six post2 paths (982 total). No whole-session verification claim.
+- Native full-session traces now union into data/engine/vehicles/exec: probe113 new instructions,
+  post2 new, post2 4,585 new and22 indirect targets. Regenerated db8a00.inc atomically; shared rerun pending.
+  Trace provenance/data/scratch/engine-vehicle/trace-missing.log; original/recording differences and faulted
+  calls remain visible, never used as translation successes.
+- Three ProcessControl memory differences (frames445/484/764) remain. Hardware access watch proves
+  frame445 at77fbebbc comes from109321b copying a stack vector's fourth word; 1050bcc..1050bfe write
+  only the first three words of each input vector. Native copied0, translationa0200001. The unused-input
+  hypothesis still needs read/poison evidence before changing comparison policy; no masking was added.
+  control-access.log/control-values.log hold the trace. Replay now prints differing byte values.
+- Vehicle capture helper uses active consolidated owner engine-ambient, retaining its source worktree.

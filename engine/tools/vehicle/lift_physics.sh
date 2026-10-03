@@ -2,7 +2,8 @@
 # Regenerates engine/src/vehicle/db8a00.inc, one translation of the vehicle step's entries below by engine/tools/lift.py
 # (each function once), along the instructions tse_vehphys_replay --trace saw execute (data/engine/vehicles/exec/
 # exec_<rva>.txt, the union over the recordings' per-call and --loop --hook traces) and the virtual call targets it saw
-# (exec_<rva>.txt.icalls), including veh-traffic-1 (80 vehicle ProcessPhysics objects):
+# (exec_<rva>.txt.icalls), including veh-traffic-1 (80 vehicle ProcessPhysics objects) and its ambient
+# probe/post-update branches:
 #   0xdb8a00 CAutomobile::ProcessPhysics(vehicle, dt, canPostpone, timeslice). The job enqueue 0x141f70 hands the
 #     integrator job to the engine (enqueueJob); the external module query 0x701cb0 returns 0 (the replay's binding:
 #     the player's CControl).
@@ -45,4 +46,7 @@ args=(db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' --follo
   --executed $T/exec_db8a00.txt)
 for e in "${ENTRIES[@]}"; do args+=(--executed $T/exec_$e.txt); done
 args+=($(python3 engine/tools/traffic/icall_sites.py $T/exec_db8a00.txt.icalls $(printf "$T/exec_%s.txt.icalls " "${ENTRIES[@]}")))
-python3 engine/tools/lift.py "${args[@]}" > engine/src/vehicle/db8a00.inc
+vehicle_lift_out=$(mktemp data/scratch/engine-vehicle/lift.XXXXXX)
+trap 'command rm -f "$vehicle_lift_out"' EXIT
+python3 engine/tools/lift.py "${args[@]}" > "$vehicle_lift_out"
+mv "$vehicle_lift_out" engine/src/vehicle/db8a00.inc

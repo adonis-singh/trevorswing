@@ -1064,6 +1064,7 @@ int main(int argc, char** argv) {
           if (dead || ((const uint8_t*)lo)[o] == bytes[o]) continue;
           std::printf("    frame %lu translation differs at %#lx (%#zx into %#lx, entry rsp %#lx)\n", (unsigned long)c.frame,
                       (unsigned long)(lo + o), o, (unsigned long)lo, (unsigned long)entry_rsp);
+          std::printf("      byte port %02x original %02x\n", ((const uint8_t*)lo)[o], bytes[o]);
           same = false;
           break;
         }

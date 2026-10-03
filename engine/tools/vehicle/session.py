@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-OWNER = "engine-vehicle"
+OWNER = "engine-ambient"
 HARNESS = REPO / "gta/harness"
 ENV = dict(os.environ, GTA_OWNER=OWNER)
 sys.path.insert(0, str(REPO / "gta-re"))
