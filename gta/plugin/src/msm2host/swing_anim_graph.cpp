@@ -146,6 +146,19 @@ void GraphSwingAnim::reset() {
     graph_.SetTag(kIndex, kIndexOne);
 }
 
+void GraphSwingAnim::seedPredecessor(uint32_t cls, float time) {
+    if (graph_.Current(0)) throw std::runtime_error("swing anim: predecessor seed requires an empty layer 0");
+    const auto c = data_->classes.find(cls);
+    if (c == data_->classes.end() || c->second.layer() != 0)
+        throw std::runtime_error("swing anim: predecessor seed must name a hero layer-0 class");
+    graph_.Request(cls, 0.0f);
+    graph_.SetLayerTime(0, time);
+    pose_ = graph_.InstancePose(*graph_.Current(0), time, clips_, rig_);
+    next_ = pose_;
+    previous_ = pose_;
+    events_.clear();
+}
+
 void GraphSwingAnim::initAnimRng(const std::string& states) {
     rngStates_.clear();
     initAnims_ = 0;

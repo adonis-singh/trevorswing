@@ -8,6 +8,15 @@
 # entity's extra joints 0x292bff0/0x292c040.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+root_globals=()
+for i in {0..10}; do
+  printf -v rva '0x%x' "$((0xa019a90 + i * 8))"
+  root_globals+=(--global "$rva=(kRootSin+$i)")
+done
+for i in {0..13}; do
+  printf -v rva '0x%x' "$((0xa019b50 + i * 8))"
+  root_globals+=(--global "$rva=(kRootAcos+$i)")
+done
 data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   'rcx:ptr,rdx:ptr,r8:ptr,r9:ptr,s28:ptr,s30:ptr,s38:ptr,s40:u32,s48:ptr,s50:ptr->rax' --follow --stack 0x10000 \
   --entry 0x2920c00=cmdInit='rcx:ptr,edx:u32,r9:u32->rax' \
@@ -19,6 +28,7 @@ data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   --entry 0x2936380=rootRun='rcx:ptr,rdx:ptr,r8:u32->void' \
   --global 0x9efcdf0=kCompact --global 0x9efcc70=kMirrorMasks --global 0xc10e6a0='&g_cmdTimeScale' \
   --global 0x9efc190=kTranslationScale \
+  "${root_globals[@]}" \
   --call 0x3132ba0='g[0] = poseAlloc(g[1], g[2], g[8]);' \
   --call 0x3133720='g[0] = liftMemmove(g[1], g[2], g[8]);' --call 0x3133b60='g[0] = liftMemset(g[1], g[2], g[8]);' \
   --call 0x28c4450='poseSample(c, true);' --call 0x28c5b40='poseSample(c, false);' \

@@ -72,6 +72,18 @@ const uint32_t kTranslationScale[17] = {
     0x3c800000, 0x3c000000, 0x3b800000, 0x3b000000, 0x3a800000, 0x3a000000,
     0x39800000, 0x39000000, 0x38800000, 0x38000000, 0x37800000,
 };
+// .data 0x14a019a90 / 0x14a019b50: 0x3126710's sine and 0x3126590's acos coefficients, as double bits.
+const uint64_t kRootSin[11] = {
+    0x3ff921fb520817f7ull, 0xbfe4abbc16acf9cdull, 0x3fb4668af65619a5ull, 0xbf7324cc645b6d0eull,
+    0x3f23daf748a890afull, 0x3fd0000000000000ull, 0x3ff0000000000000ull, 0x4000000000000000ull,
+    0x4008000000000000ull, 0x4010000000000000ull, 0x3fc45f306dc9c883ull,
+};
+const uint64_t kRootAcos[14] = {
+    0x3ff921fb4e6a7138ull, 0xbfcb77f93950ff58ull, 0x3fb6c753b0ea08c1ull, 0xbfa9b0724ab68cb8ull,
+    0x3f9fa21f0a6d7d6dull, 0xbf917f8cb268630full, 0x3f7b5218ad7437a2ull, 0xbf54af457f1a7a45ull,
+    0x0000000000000000ull, 0x3fe0000000000000ull, 0x3ff0000000000000ull, 0x3ff8000000000000ull,
+    0x3ff921fb54442d18ull, 0x400921fb54442d18ull,
+};
 
 // The scratch arena the code allocates from (0x3132ba0 with flags 0: a bump of +0xc; callers restore +0xc).
 struct Arena {
