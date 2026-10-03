@@ -9,15 +9,11 @@
 
 namespace msm2host {
 
-// Graph +0x538 record: layer 0's root motion over this frame's step, none without a clip. STAND-IN past a loop
-// wrap: the two pieces' translations are summed and the rotation is the second piece's.
+// Graph +0x538: frame motion in the root's frame at the step's start (SwingAnim::frameRoot). No clip means no motion.
 inline msm2::animgraph::Graph::RootPose Layer0FrameRoot(const SwingAnim& anim, const msm2::animgraph::Graph& graph) {
     const msm2::animgraph::Instance* c = graph.Current(0);
     if (!c) return {{0, 0, 0, 1}, {0, 0, 0}};
-    const float t0 = c->prevPhase * c->duration, t1 = c->Time();
-    if (t1 >= t0) return anim.rootMotion(*c, t0, t1);
-    const msm2::animgraph::Graph::RootPose a = anim.rootMotion(*c, t0, c->duration), b = anim.rootMotion(*c, 0.0f, t1);
-    return {b.q, a.t + b.t};
+    return anim.frameRoot(*c);
 }
 
 // 0x28ccbe0(graph, out, 1): layer 0's root motion from now to its clip's end plus this frame's step, from graph
