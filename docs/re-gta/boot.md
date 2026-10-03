@@ -349,5 +349,11 @@ Work-area/mode-list/current-settings/remote-session contracts match61 native
 requests. Six formats share31 display modes, including native partial-buffer
 writes and MORE_DATA/count behavior. Settings preserve the name suffix afterNUL
 and data past188. Native probe order matches device creation before outputs.
-Current diagnostic reaches EnumDisplayMonitors1477af; its GTA callback must run
-in the translation. Boot has not returned.
+Monitor enumeration1477a9 runs translated147740, which stores at most eight
+handles. Native monitor/DC/rectangle and parent result are measured; original vs
+lift200k callback cases/800k checks0. Primary and nearest monitor queries return1.
+QueryDisplayConfig1ecb85b returns one active72B path/two64B modes; display LUID3f2
+differs from GPU3f3. Preserve source union tail36..63, capacity1 partial write/122
+and capacity0 no-write/87. Six native whole-buffer contracts0. Effective DPI96/96
+only writes four bytes per output, preserves guards/error. Diagnostic next enters
+device vf+60 at15b916d: leaf1eccd90 sets+40 and clears+8. Boot has not returned.

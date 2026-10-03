@@ -382,6 +382,65 @@ static int openAdapters(void) {
     return 0;
 }
 
+struct MonitorProbe {unsigned count;BOOL keep;};
+static BOOL CALLBACK monitorCallback(HMONITOR monitor,HDC dc,LPRECT rect,LPARAM context) {
+    struct MonitorProbe* state=(struct MonitorProbe*)context;
+    ++state->count;
+    printf("Monitor callback id %p dc %p rect %ld,%ld,%ld,%ld keep %d\n",monitor,dc,
+           rect->left,rect->top,rect->right,rect->bottom,state->keep);
+    return state->keep;
+}
+// 1477a9 enumerates without dc/clip and then1477c2 selects the primary monitor at0,0.
+static int monitors(void) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    MONITORINFO warm={sizeof warm};GetMonitorInfoA((HMONITOR)(UINT_PTR)1,&warm);
+    for(unsigned stop=0;stop<2;++stop){
+        struct MonitorProbe state={0,!stop};SetLastError(0xdeadbeef);
+        BOOL result=EnumDisplayMonitors(0,0,monitorCallback,(LPARAM)&state);
+        printf("Monitor enumeration keep %d result %d count %u error %lu\n",state.keep,result,state.count,GetLastError());
+    }
+    POINT point={0,0};SetLastError(0xdeadbeef);
+    HMONITOR primary=MonitorFromPoint(point,MONITOR_DEFAULTTOPRIMARY);
+    printf("Monitor primary id %p error %lu\n",primary,GetLastError());
+    point.x=1;point.y=1;SetLastError(0xdeadbeef);
+    primary=MonitorFromPoint(point,MONITOR_DEFAULTTONEAREST);
+    printf("Monitor nearest point1,1 id %p error %lu\n",primary,GetLastError());
+    HMODULE shcore=LoadLibraryA("shcore.dll");
+    HRESULT(WINAPI* dpi)(HMONITOR,int,UINT*,UINT*)=(void*)GetProcAddress(shcore,"GetDpiForMonitor");
+    if(!dpi)return 2;
+    for(unsigned fill=0;fill<2;++fill){
+        struct{UINT value;BYTE guard[16];} x,y;memset(&x,fill?0xcd:0,sizeof x);y=x;
+        SetLastError(0xdeadbeef);HRESULT result=dpi(primary,0,&x.value,&y.value);
+        printf("Monitor dpi fill%u status%lx error%lu x",fill,result,GetLastError());bytes(&x,sizeof x);
+        printf(" y");bytes(&y,sizeof y);puts("");
+    }
+    puts("COMPLETE");return 0;
+}
+
+// 1ecb85b asks QDC_ONLY_ACTIVE_PATHS with256 path/mode capacity and no topology output.
+static int displayConfig(void) {
+    MONITORINFO warm={sizeof warm};GetMonitorInfoA((HMONITOR)(UINT_PTR)1,&warm);
+    const UINT32 capacities[]={0,1,256};
+    for(unsigned fill=0;fill<2;++fill)for(unsigned c=0;c<3;++c){
+        struct{DISPLAYCONFIG_PATH_INFO data[256];BYTE guard[16];} paths;
+        struct{DISPLAYCONFIG_MODE_INFO data[256];BYTE guard[16];} modes;
+        memset(&paths,fill?0xcd:0,sizeof paths);memset(&modes,fill?0xcd:0,sizeof modes);
+        UINT32 pathCount=capacities[c],modeCount=capacities[c];SetLastError(0xdeadbeef);
+        LONG status=QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS,&pathCount,paths.data,&modeCount,modes.data,0);
+        unsigned pathChanges=0,modeChanges=0;
+        for(size_t n=0;n<sizeof paths;++n)pathChanges+=((BYTE*)&paths)[n]!=(fill?0xcd:0);
+        for(size_t n=0;n<sizeof modes;++n)modeChanges+=((BYTE*)&modes)[n]!=(fill?0xcd:0);
+        printf("DisplayConfig fill%u cap%u status%ld paths%u modes%u error%lu changed%u/%u sizes%u/%u\n",
+               fill,capacities[c],status,pathCount,modeCount,GetLastError(),pathChanges,modeChanges,
+               (unsigned)sizeof paths.data[0],(unsigned)sizeof modes.data[0]);
+        if(status==ERROR_INSUFFICIENT_BUFFER){printf("Short path bytes");bytes(paths.data,sizeof paths.data[0]);puts("");
+                                              printf("Short mode bytes");bytes(modes.data,sizeof modes.data[0]);puts("");}
+        if(!status){printf("Paths bytes");bytes(paths.data,pathCount*sizeof paths.data[0]);puts("");
+                    printf("Modes bytes");bytes(modes.data,modeCount*sizeof modes.data[0]);puts("");}
+    }
+    puts("COMPLETE");return 0;
+}
+
 // 15b94e8 checks SM_REMOTESESSION before testing remote-session registry keys.
 static int metrics(void) {
     for(unsigned call=0;call<3;++call){
@@ -422,6 +481,8 @@ static int dpi(void) {
 int main(int argc, char** argv) {
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
+    if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
+    if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
     if (argc >= 2 && !strcmp(argv[1], "--metrics")) return metrics();
     if (argc >= 2 && !strcmp(argv[1], "--monitor")) return monitor();
     if (argc >= 2 && !strcmp(argv[1], "--dpi")) return dpi();

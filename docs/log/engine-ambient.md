@@ -552,3 +552,24 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   equivalence for that output string tail. Log:boot/output-modes-check.log; native d3d_probe
   follows GTA's device-creation-before-output order. Current diagnostic stops EnumDisplayMonitors
   return1477af; next step runs its translated GTA callback. No runtime graphics/boot return claim.
+
+## 10-03 17:33 Monitor callback and display configuration
+
+- eb9d46f1 merged73cbd465 Linux/Windows PASS; published Output6/work-area/modes fixture61 native requests/0.
+- EnumDisplayMonitors1477a9 runs GTA's translated callback147740, rather than executing its exe pointer.
+  Native API calls one monitor1/DC0/rectangle0,0,1920,1080, preserves LastError, returns callback BOOL.
+  Callback original/lift200k dirty cases/800k comparisons0: random monitor/DC/arrays, counters0..9 and
+  arbitrary large unsigned counters, whole arrays/counter/guard/return. Eight-slot limit retained.
+- QueryDisplayConfig1ecb85b flags2/cap256 returns one path and two64B modes on display LUID3f2
+  (GPU adapter is3f3). Source-mode union tail36..63 stays unchanged; target mode and72B path written.
+  Capacity0 returns87/no writes. Capacity1 writes only source prefix36B then returns122, counts
+  unchanged. Six zero/CD native requests match whole256-entry buffers, tails/count guards/LastError.
+- MonitorFromPoint primary0,0/flags1 and nearest1,1/flags2 return1/preserve error. Effective
+  GetDpiForMonitor0 writes96/96 only, both poison guards and error preserved. Repeated host
+  enumeration/point/DPI checks included in800015 total callback/API comparisons0.
+- Diagnostic passes these imports, next virtual call15b916d reaches device1eccd90 (three native
+  instructions: ready+40=1, slot+8=0). Added that pdata-less root; diagnostic compiling.
+  No boot return, Game invocation, runtime graphics or traversal/Feel claim.
+- Scratch evidence:boot/{monitor-callback-check,config-check,output-modes-check-shared}.log;
+  native probe/{monitors,config}-display.out. All native probes ended COMPLETE; gamescope shutdown
+  status is distinct from their API evidence. No GTA session was launched.

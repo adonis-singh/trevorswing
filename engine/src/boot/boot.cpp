@@ -1695,6 +1695,50 @@ uint64_t hostGetMonitorInfoA(uint64_t monitor, uint64_t info) {
     for (uint64_t k = 0; k < std::size(kInfo); ++k) wr<uint32_t>(info + 4 + 4*k, kInfo[k]);
     return 1;
 }
+// 1477a9 enumerates the reference's single monitor; Wine preserves LastError and returns the callback's BOOL.
+uint64_t hostEnumDisplayMonitors(uint64_t dc, uint64_t clip, uint64_t callback, uint64_t data, uint64_t rsp) {
+    if (!gOutputInitialized || dc || clip || callback != G(0x147740) || !data)
+        fatal("boot: unmeasured monitor enumeration request");
+    const int32_t rect[4] = {0, 0, 1920, 1080};
+    return runMonitorCallback(rsp - 8, 1, 0, reinterpret_cast<uint64_t>(rect), data);
+}
+// 1477c2 asks primary at0,0; 1ecb937 asks nearest at1,1 from mode geometry. Identity1, LastError preserved.
+uint64_t hostMonitorFromPoint(uint64_t point, uint64_t flags) {
+    if (!gOutputInitialized || !((point == 0 && static_cast<uint32_t>(flags) == 1) ||
+                                  (point == 0x100000001 && static_cast<uint32_t>(flags) == 2)))
+        fatal("boot: unmeasured monitor point " + std::to_string(point) + " flags " + std::to_string(flags));
+    return 1;
+}
+// 1ecb94f/1ecba8c effective DPI on monitor1: native shcore writes96/96, preserves guards and LastError.
+uint64_t hostGetDpiForMonitor(uint64_t monitor, uint64_t type, uint64_t x, uint64_t y) {
+    if (!gOutputInitialized || monitor != 1 || static_cast<uint32_t>(type) || !x || !y)
+        fatal("boot: unmeasured monitor DPI request");
+    wr<uint32_t>(x, 96);
+    wr<uint32_t>(y, 96);
+    return 0;
+}
+// 1ecb85b QDC_ONLY_ACTIVE_PATHS: one path/two modes on Wine's display adapter LUID3f2, not GPU LUID3f3.
+uint64_t hostQueryDisplayConfig(uint64_t flags, uint64_t pathCount, uint64_t paths, uint64_t modeCount, uint64_t rsp) {
+    const uint64_t modes = rd<uint64_t>(rsp + 0x20), topology = rd<uint64_t>(rsp + 0x28);
+    if (!gOutputInitialized || static_cast<uint32_t>(flags) != 2 || !pathCount || !modeCount || !paths || !modes || topology)
+        fatal("boot: unmeasured display-config request");
+    const uint32_t capacity = rd<uint32_t>(pathCount);
+    if (capacity != rd<uint32_t>(modeCount) || (capacity != 0 && capacity != 1 && capacity != 256))
+        fatal("boot: unmeasured display-config capacities");
+    if (!capacity) return 87;
+    constexpr uint32_t kSource[9] = {1, 0, 0x3f2, 0, 1920, 1080, 4, 0, 0};
+    for (uint64_t k = 0; k < std::size(kSource); ++k) wr<uint32_t>(modes + 4*k, kSource[k]);
+    // Wine writes the first source mode before discovering insufficient room for the target mode.
+    if (capacity == 1) return 122;
+    constexpr uint32_t kTarget[16] = {2, 0, 0x3f2, 0, 0x76a7000, 0, 0x1c200, 1, 60, 1,
+                                      1920, 1080, 1920, 1080, 0xff, 1};
+    constexpr uint32_t kPath[18] = {0x3f2, 0, 0, 0, 1, 0x3f2, 0, 0, 1, 10, 1, 1, 60, 1, 1, 1, 1, 1};
+    for (uint64_t k = 0; k < std::size(kTarget); ++k) wr<uint32_t>(modes + 64 + 4*k, kTarget[k]);
+    for (uint64_t k = 0; k < std::size(kPath); ++k) wr<uint32_t>(paths + 4*k, kPath[k]);
+    wr<uint32_t>(pathCount, 1);
+    wr<uint32_t>(modeCount, 2);
+    return 0;
+}
 // DXVK GetDisplayModeList1 flags0 on the headless reference output:31 modes; format is the requested enum.
 uint64_t hostGetDisplayModeList1(uint64_t output, uint64_t format, uint64_t flags, uint64_t count, uint64_t rsp) {
     checkObject(output, ComObject::Output, "GetDisplayModeList1");

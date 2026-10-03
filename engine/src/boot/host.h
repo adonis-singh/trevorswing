@@ -28,6 +28,8 @@ struct ThreadStart {
 };
 // defined by lifted.cpp: runs a thread from its start on the calling host thread (its TLS block, Windows' MXCSR)
 void runThread(const ThreadStart& t);
+// Runs GTA's translated monitor callback 147740; the platform never executes an exe callback address.
+uint32_t runMonitorCallback(uint64_t rsp, uint64_t monitor, uint64_t dc, uint64_t rect, uint64_t data);
 uint8_t* processThreadTls();
 // the calling host thread goes on as GTA's main thread (the one WinMain created and resumed)
 ThreadStart enterMainThread();
@@ -140,6 +142,10 @@ uint64_t hostGetOutputDesc(uint64_t output, uint64_t desc);
 uint64_t hostOutputQueryInterface(uint64_t output, uint64_t riid, uint64_t result);
 uint64_t hostGetOutputDesc1(uint64_t output, uint64_t desc);
 uint64_t hostGetMonitorInfoA(uint64_t monitor, uint64_t info);
+uint64_t hostEnumDisplayMonitors(uint64_t dc, uint64_t clip, uint64_t callback, uint64_t data, uint64_t rsp);
+uint64_t hostMonitorFromPoint(uint64_t point, uint64_t flags);
+uint64_t hostGetDpiForMonitor(uint64_t monitor, uint64_t type, uint64_t x, uint64_t y);
+uint64_t hostQueryDisplayConfig(uint64_t flags, uint64_t pathCount, uint64_t paths, uint64_t modeCount, uint64_t rsp);
 uint64_t hostGetSystemMetrics(uint64_t metric);
 uint64_t hostEnumDisplaySettingsW(uint64_t device, uint64_t mode, uint64_t settings);
 uint64_t hostGetDisplayModeList1(uint64_t output, uint64_t format, uint64_t flags, uint64_t count, uint64_t rsp);

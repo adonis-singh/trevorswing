@@ -59,6 +59,11 @@ void host::runThread(const host::ThreadStart& t) {
     f10460e0::liftedCall(t.rsp, t.parameter, liftCode(t.routine));
 }
 
+uint32_t host::runMonitorCallback(uint64_t rsp, uint64_t monitor, uint64_t dc, uint64_t rect, uint64_t data) {
+    return f10460e0::liftedMonitorEnum(rsp, monitor, dc, reinterpret_cast<const void*>(rect),
+                                      reinterpret_cast<const void*>(data));
+}
+
 void boot(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency) {
     mapGtaCode(cacheDir + "/gta_code.bin");
     host::init(cacheDir, gtaDir, timer, frequency);

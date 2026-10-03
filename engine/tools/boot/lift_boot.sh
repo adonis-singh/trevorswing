@@ -158,11 +158,11 @@ host=(
   --icall '512156c=g[0]=hostInitOnceComplete(g[1],g[2],g[8]);'
   # Unported display enumeration and its error paths fail explicitly.
   --icall '51215dc=g[0]=hostLocalFree(g[1]);' --icall '512196c=g[0]=hostSetProcessDpiAwarenessContext(g[1]);'
-  --icall '5121ad4=hostUnportedImport("RegOpenKeyA",g[4]);' --icall '5121824=hostUnportedImport("EnumDisplayMonitors",g[4]);'
-  --icall '51228dc=g[0]=hostWcscpy(g[1],g[2]);' --icall '5121924=hostUnportedImport("QueryDisplayConfig",g[4]);'
+  --icall '5121ad4=hostUnportedImport("RegOpenKeyA",g[4]);' --icall '5121824=g[0]=hostEnumDisplayMonitors(g[1],g[2],g[8],g[9],g[4]);'
+  --icall '51228dc=g[0]=hostWcscpy(g[1],g[2]);' --icall '5121924=g[0]=hostQueryDisplayConfig(g[1],g[2],g[8],g[9],g[4]);'
   --icall '51221dc=g[0]=hostCmInterfaceSize(g[1],g[2],g[8],g[9]);' --icall '51216dc=hostSetLastError(g[1]);'
   --icall '5121ac4=hostUnportedImport("RegEnumKeyA",g[4]);' --icall '512182c=hostUnportedImport("EnumDisplaySettingsA",g[4]);'
-  --icall '5121904=hostUnportedImport("MonitorFromPoint",g[4]);' --icall '51221d4=g[0]=hostCmInterfaceList(g[1],g[2],g[8],g[9],g[4]);'
+  --icall '5121904=g[0]=hostMonitorFromPoint(g[1],g[2]);' --icall '51221d4=g[0]=hostCmInterfaceList(g[1],g[2],g[8],g[9],g[4]);'
   --icall '5121894=g[0]=hostGetMonitorInfoA(g[1],g[2]);'
   --icall '512283c=hostUnportedImport("isdigit",g[4]);' --icall '512147c=g[0]=hostGetModuleFileNameA(g[1],g[2],g[8]);'
   --icall '5121754=g[0]=hostVerifyVersionInfoW(g[1],g[2],g[8]);'
@@ -173,7 +173,7 @@ host=(
   --icall '512174c=g[0]=hostVerSetConditionMask(g[1],g[2],g[8]);'
   --icall '5121834=g[0]=hostEnumDisplaySettingsW(g[1],g[2],g[8]);'  # EnumDisplaySettingsW: display/driver path not yet hosted
   --icall '512190c=hostUnportedImport("MonitorFromRect",g[4]);'  # MonitorFromRect: display/driver path not yet hosted
-  --icall '51221ec=hostUnportedImport("GetDpiForMonitor",g[4]);'  # GetDpiForMonitor: display/driver path not yet hosted
+  --icall '51221ec=g[0]=hostGetDpiForMonitor(g[1],g[2],g[8],g[9]);'
   --icall '5122814=hostUnportedImport("_wcsicmp",g[4]);'  # _wcsicmp: display/driver path not yet hosted
   --icall '5122834=hostUnportedImport("isalpha",g[4]);'  # isalpha: display/driver path not yet hosted
   --site '1ef23fb=@1f119c0' --site '1ed32f6=@1f118c0'
@@ -218,6 +218,7 @@ entries=(
   --site '1003f3=hostGameLoop(g[4]);' --stop 1003f8 --taken 138370 --stop 13871e
   --entry '509bf0=liftedGameInit=rcx:ptr->void' --stop 509f9b
   --entry 'd4ef80=liftedPedPoolInit=->void' --entry 'ed0620=liftedVehiclePoolInit=->void'
+  --entry '147740=liftedMonitorEnum=rcx:u64,rdx:u64,r8:ptr,r9:ptr->eax'
   # 1e7f910 selects the static RAGE device; sampler vf+2b8 1e87a90 builds CPU metadata only.
   --site '781ada=g[0]=hostGetProcAddress(g[1],g[2]);'
   --site '781af1=g[0]=hostGetProcAddress(g[1],g[2]);'
@@ -361,6 +362,8 @@ roots+=(--root 1276350)
 roots+=(--taken d39210)
 # Adapter-selection singleton passes its initializer as a function pointer at 15b8eab.
 roots+=(--taken 15b8ea0)
+# Adapter-selection 15b916d calls device vf+60: pdata-less1eccd90 sets ready+40 and clears+8.
+roots+=(--root 1eccd90)
 for f in $config_taken; do roots+=(--taken "$f"); done
 # the routines of the threads the tree creates (the first argument of 0x12c930 and 0x138370, which the thread
 # wrapper 0x138660 calls): the streaming init 0x1276b90's (0x1279090 RageHddStreamer, 0x127a6b0 the request queue's),
