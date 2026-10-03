@@ -31,7 +31,7 @@ import os
 import re
 import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 HEAVY = Path(__file__).resolve().parent / "heavy.sh"
@@ -176,8 +176,8 @@ def main():
              if any(v.get("mode") == "heavy" and v.get("anon_mb", 0) >= LIGHT_MB for v in res[n].values())}
     heavy_runs = {}
 
-    def collect(wait):
-        for f in [f for f in heavy_runs if wait or f.done()]:
+    def collect():
+        for f in [f for f in heavy_runs if f.done()]:
             n, sn = heavy_runs.pop(f)
             res[n][sn] = f.result()
 
@@ -205,22 +205,29 @@ def main():
             capped = {light_pool.submit(run, *jobs[n], "capped"): n for n in jobs if n not in heavy}
             for n in jobs.keys() & heavy:
                 heavy_runs[pool.submit(run, *jobs[n], "heavy")] = (n, name)
-            for f, n in capped.items():
-                r = f.result()
-                if r is None:
-                    heavy.add(n)
-                    heavy_runs[pool.submit(run, *jobs[n], "heavy")] = (n, name)
-                else:
-                    res[n][name] = r
+            while capped:
+                done, _ = wait(capped, timeout=max(0, 10 - (time.monotonic() - checkpoint)),
+                               return_when=FIRST_COMPLETED)
+                for f in done:
+                    n = capped.pop(f)
+                    r = f.result()
+                    if r is None:
+                        heavy.add(n)
+                        heavy_runs[pool.submit(run, *jobs[n], "heavy")] = (n, name)
+                    else:
+                        res[n][name] = r
+                collect()
                 if time.monotonic() - checkpoint >= 10:
-                    collect(False)
                     save()
                     checkpoint = time.monotonic()
-            collect(False)
+            collect()
             save()
             print(f"{time.strftime('%H:%M:%S')} {name} capped runs done ({time.time() - t0:.0f} s),"
                   f" {len(heavy_runs)} heavy runs pending", flush=True)
-        collect(True)
+        while heavy_runs:
+            wait(heavy_runs, timeout=10, return_when=FIRST_COMPLETED)
+            collect()
+            save()
         save()
         (out / "runs/once").mkdir(parents=True, exist_ok=True)
         for n, cmd, cwd in once:

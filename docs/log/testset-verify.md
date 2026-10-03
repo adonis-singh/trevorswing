@@ -396,3 +396,9 @@ The 06:30 cleanup notice expired without objection. Re-audited tracked runtime r
 SBS JSONs, recording symlinks and live process arguments; deleted the unused testset.1002-1015 (153 GiB),
 run10's 5eed455/head-rerun/run10.log. The only remaining mentions of the old set are provenance comments;
 1002-1507 stays for SBS configs and the open ledge reproduction.
+
+## 2026-10-03 11:46 — Consolidated validation owner, completion checkpoints
+
+- msm2-harness inherits this workstream; the original run12 remains alive as PID 256385 (tmux verify12 pane 256332), pinned to ec091726 and testset.1003-0354. At 11:43 it saved abilities_ground, bringing the run to 31/32 session batches; no duplicate verifier was launched.
+- Finished the preserved tools/verify_sessions.py WIP: capped futures are collected in completion order; completed heavy jobs are collected during ten-second checkpoints and while draining the final heavy queue. A slow earlier test no longer hides results from already completed tests.
+- Scratch interruption fixture passed: one blocked capped test and one blocked heavy test remained unfinished while both later fast results appeared in results.json; after terminating that process, --resume ran only unfinished tests. Final table 4/4 pass and each completed test called once. Fixture data/scratch/testset-verify/checkpoint_check.py; Python syntax and git diff --check pass. The live old run retains its original loaded code.
