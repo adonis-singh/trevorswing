@@ -4,12 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
-
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <sys/mman.h>
-#endif
+#include <new>
 
 namespace msm2::havok {
 
@@ -82,32 +77,9 @@ std::vector<std::string> Strings(const Chunk& c) {
   return s;
 }
 
-// Address space for the DATA chunk on a 4 GB boundary: POSIX, or Win32 for the GTA plugin DLL.
-#ifdef _WIN32
-uint8_t* Reserve(size_t bytes) {
-  void* p = VirtualAlloc(nullptr, bytes, MEM_RESERVE, PAGE_NOACCESS);
-  if (!p) Fail("reserve", bytes);
-  return static_cast<uint8_t*>(p);
-}
-void Commit(uint8_t* p, size_t bytes) {
-  if (!VirtualAlloc(p, bytes, MEM_COMMIT, PAGE_READWRITE)) Fail("commit", bytes);
-}
-void Release(uint8_t* p, size_t) { VirtualFree(p, 0, MEM_RELEASE); }
-#else
-uint8_t* Reserve(size_t bytes) {
-  void* p = mmap(nullptr, bytes, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  if (p == MAP_FAILED) Fail("reserve", bytes);
-  return static_cast<uint8_t*>(p);
-}
-void Commit(uint8_t* p, size_t bytes) {
-  if (mprotect(p, bytes, PROT_READ | PROT_WRITE)) Fail("commit", bytes);
-}
-void Release(uint8_t* p, size_t bytes) { munmap(p, bytes); }
-#endif
-
 }  // namespace
 
-Tagfile::~Tagfile() { Release(reservation_, reserved_); }
+Tagfile::~Tagfile() { ::operator delete(data_, std::align_val_t(128)); }
 
 Tagfile::Tagfile(std::span<const uint8_t> file) {
   std::map<std::string, Chunk> c;
@@ -116,10 +88,7 @@ Tagfile::Tagfile(std::span<const uint8_t> file) {
     if (!c.count(t)) Fail("missing chunk", Be32(reinterpret_cast<const uint8_t*>(t)));
   if (std::memcmp(c["SDKV"].body, "20200200", 8) != 0) Fail("SDK version", Be32(c["SDKV"].body));
 
-  reserved_ = c["DATA"].size + kDataAlign;
-  reservation_ = Reserve(reserved_);
-  data_ = reservation_ + (kDataAlign - reinterpret_cast<uintptr_t>(reservation_) % kDataAlign) % kDataAlign;
-  Commit(data_, c["DATA"].size);
+  data_ = static_cast<uint8_t*>(::operator new(c["DATA"].size, std::align_val_t(128)));
   std::memcpy(data_, c["DATA"].body, c["DATA"].size);
 
   const auto names = Strings(c["TST1"]), fieldNames = Strings(c["FST1"]);

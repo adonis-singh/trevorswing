@@ -19,6 +19,7 @@ struct Calls {
   void (*setup)(void* system, uint32_t handle, void* modelInstance, void* container);
   size_t (*frame)(void* system, void* modelInstance, float dt);
   void (*postStep)(void* system, void* modelInstance);
+  void (*finishLoaded)(std::string_view type, void* object);
   uint64_t image;  // the exe image the calls read .rdata and .data from (vtables are image + RVA)
 };
 // msm2::hcl's calls, on the image given to msm2::hcl::setImage.

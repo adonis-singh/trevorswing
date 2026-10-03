@@ -284,6 +284,9 @@ msm2::cloth::Calls exeCalls() {
     exe<void(MSABI*)(void*)>(kPostStep, s);
   };
   c.image = ts::Oracle::get().exe.base;
+  c.finishLoaded = [](std::string_view type, void* object) {
+    if (const uint64_t rva = msm2::havok::ClothFinishRva(type)) exe<void(MSABI*)(void*)>(rva, object);
+  };
   return c;
 }
 

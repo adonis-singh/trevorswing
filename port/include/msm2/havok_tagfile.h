@@ -29,6 +29,9 @@ struct Item {
 
 // MSM2's primary vtable RVA of a Havok class (Spider-Man2.exe, image base 0x140000000); fails on an unknown class.
 uint64_t VtableRva(std::string_view type);
+// The cloth reflection types' post-load callbacks: ignored shape/operator/constraint discriminants.
+uint64_t ClothFinishRva(std::string_view type);  // zero when the type has no cloth callback
+void ClothFinishLoaded(std::string_view type, void* object);
 
 class Tagfile {
  public:
@@ -52,14 +55,19 @@ class Tagfile {
       if (it.flags == 0x10 && derives(it.type, "hkReferencedObject"))
         *reinterpret_cast<uint64_t*>(data_ + it.offset) = vtable(types_[it.type].name);
   }
+  // Runs base callbacks before derived ones, after relocation. Callbacks only change ignored runtime fields.
+  template <class F>
+  void finishLoaded(F finish) {
+    auto chain = [&](auto&& self, uint32_t type, void* object) -> void {
+      if (types_[type].parent) self(self, types_[type].parent, object);
+      finish(types_[type].name, object);
+    };
+    for (const Item& it : items_)
+      if (it.flags == 0x10 && derives(it.type, "hkReferencedObject"))
+        chain(chain, it.type, data_ + it.offset);
+  }
 
  private:
-  // The DATA chunk starts on a 4 GB boundary, so the low 32 bits of a pointer into it are its offset: the cloth reads
-  // an hclConvexGeometryShape's array pointer (+0x20) as a sphere centre (0x46d6ef0, sphere 0x460f610), and those
-  // bits must not change from run to run.
-  static constexpr size_t kDataAlign = size_t(1) << 32;
-  uint8_t* reservation_ = nullptr;
-  size_t reserved_ = 0;
   uint8_t* data_ = nullptr;
   std::vector<Type> types_;
   std::vector<Item> items_;
