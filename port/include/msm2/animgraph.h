@@ -169,8 +169,8 @@ struct Instance {
 void AdvancePhase(Instance& in, float dt, float duration);
 
 struct LayerCompletion {
-  uint64_t ended = 0;    // graph runtime+38 (public graph+a0): any active non-looping ended instance
-  uint64_t settled = 0;  // runtime+40 (public graph+a8): such an instance without blend-in/out
+  uint64_t ended = 0;    // graph runtime+38 (public graph+a8): any active non-looping ended instance
+  uint64_t settled = 0;  // runtime+40 (public graph+b0): such an instance without blend-in/out
 };
 
 // Random choices of the engine (its generator at instance +0x3b8): type 7 nodes and group variants.
