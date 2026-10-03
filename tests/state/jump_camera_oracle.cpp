@@ -5,7 +5,8 @@
 // arguments), 0x28a8970 / 0x29bd860 / 0x29bea20 (camera entity and its view component); the camera manager's
 // vf36 and vf 0x58 are a fake vtable. Compares the driver, the 0x1061090 calls and globals 0xb247100.
 // Needs the game files.
-// Usage: state_jump_camera_oracle [cases]
+// Also retains controlled charged-jump callback chains at captured/authored dt and multi-metre mover steps.
+// Usage: state_jump_camera_oracle [random cases]
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -231,13 +232,11 @@ int main(int argc, char** argv) {
   uint8_t* globals = &o.exe.ref<uint8_t>(0xb247100);
 
   uint64_t nBranchA = 0, nToB = 0, nHidden = 0, nB = 0;
-  for (int i = 0; i < n; ++i) {
-    const float dt = RandomCase(r);
+  auto check = [&](float dt, int i) {
     at<uint64_t>(c.drv, 0x10) = uint64_t(c.actor);
     at<uint64_t>(c.drv, 0x128) = uint64_t(c.cache);
     at<uint64_t>(c.cache, 0x108) = uint64_t(c.cm);
     at<uint64_t>(c.cache, 0xf8) = uint64_t(c.mover);
-    for (int g = 0; g < 12; g += 4) at<float>(globals, g) = r.uni(-5, 5);
     Env env;
     std::memcpy(&env.carry, globals, sizeof env.carry);
     FallDriver s;
@@ -260,7 +259,64 @@ int main(int argc, char** argv) {
                  {reinterpret_cast<const uint8_t*>(&c.ats[j].p), 12}, "0x1061090 point", i);
     }
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&env.carry), 12}, {globals, 12}, "globals 0xb247100", i);
+  };
+  for (int i = 0; i < n; ++i) {
+    const float dt = RandomCase(r);
+    for (int g = 0; g < 12; g += 4) at<float>(globals, g) = r.uni(-5, 5);
+    check(dt, i);
   }
+
+  // Controlled input chains, not recorded state: phase1-device-1004 launch vy58.2468 and authored dt;
+  // abilities_ground native next-step dt0.025936/0.023781. Native callback output feeds the next target.
+  const float times[] = {1.0f / 30.0f, 0.015625f, 0.03125f, 0.025936f, 0.023781f, 0.05f};
+  int chargedFrames = 0;
+  float maxMove = 0.0f;
+  for (float dt : times) {
+    for (uint8_t firstDirect : {uint8_t(0), uint8_t(1)}) {
+      for (float planarSpeed : {0.0f, 7.5f}) {
+        std::memset(c.drv + 8, 0, sizeof c.drv - 8);
+        std::memset(c.mover, 0, sizeof c.mover);
+        std::memset(c.proc, 0, sizeof c.proc);
+        std::memset(c.cm + 0x80, 0, sizeof c.cm - 0x80);
+        std::memset(globals, 0, 12);
+        c.pos = {0.0f, 30.6821f, 0.0f};
+        c.tgt = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, c.pos.y, 0, 1}}};
+        auto& s = at<FallDriver>(c.drv, 0);
+        s.f368 = 1;
+        s.f372 = firstDirect;
+        s.f1c0 = c.pos;
+        s.startY = c.pos.y;
+        s.gravity = -34.61f;
+        s.vy = 58.2468f;
+        auto& land = at<predict::TrajectoryResult>(c.proc, 0x108);
+        land.step = 0.1875f;
+        land.floorUp = -1e30f;
+        land.ceilUp = land.ceilGap = 1e30f;
+        land.ceilGapT = land.floorT = land.ceilT = land.timeToLand = 1000.0f;
+        auto& m = at<mover::MoverStandard>(c.mover, 0);
+        m.capsule.highHeight = 1.3f;
+        m.capsule.radius = 0.4f;
+        m.pubPointC.y = 1e30f;
+        at<float>(c.cm, 0x3e4) = 1.3f;
+        for (int frame = 0; frame < 64; ++frame) {
+          m.actorDelta = {planarSpeed * dt, s.vy * dt, -planarSpeed * dt};
+          c.pos = {c.pos.x + m.actorDelta.x, c.pos.y + m.actorDelta.y, c.pos.z + m.actorDelta.z};
+          m.heightGround = c.pos.y - s.startY;
+          maxMove = std::fmax(maxMove, std::fabs(m.actorDelta.y));
+          const int i = n + chargedFrames++;
+          check(dt, i);
+          k.eq_u32(uint32_t(c.ats.size()), 1, "charged target count", i);
+          if (c.ats.size() == 1) {
+            const Vec3 p = c.ats[0].p;
+            c.tgt.r[3] = {p.x, p.y, p.z, 1.0f};
+          }
+          s.vy += s.gravity * dt;
+        }
+      }
+    }
+  }
+  std::fprintf(stderr, "controlled charge chains: %d frames, max vertical mover step %.9g m\n", chargedFrames,
+               maxMove);
   std::fprintf(stderr, "0x12ec730: %llu entered without +0x368 (%llu with a view, %llu then set it), %llu with it\n",
                (unsigned long long)nBranchA, (unsigned long long)nHidden, (unsigned long long)nToB,
                (unsigned long long)nB);
