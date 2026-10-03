@@ -757,7 +757,7 @@ class Lifter:
                   "cmpleps": "simd::cmple_ps", "cmpeqps": "simd::cmpeq_ps", "unpcklps": "simd::unpacklo_ps",
                   "unpckhps": "simd::unpackhi_ps", "movlhps": "simd::movelh_ps", "movhlps": "simd::movehl_ps",
                   "xorpd": "simd::xor_ps", "andpd": "simd::and_ps", "orpd": "simd::or_ps", "andnpd": "simd::andnot_ps",
-                  "haddps": "simd::hadd_ps"}
+                  "haddps": "simd::hadd_ps", "addsubps": "simd::addsub_ps"}
         if m in packed:
             d, s = ops
             if m == "pxor" and d.type == x86.X86_OP_REG and s.type == x86.X86_OP_REG and d.reg == s.reg:
@@ -1479,7 +1479,11 @@ def main():
             k += 1
             continue
         a, stmt = args[k + 1].split("=", 1)
-        {"--call": prog.calls, "--icall": prog.icalls, "--global": prog.globals, "--site": prog.sites}[flag][int(a, 16)] = stmt
+        mapping = {"--call": prog.calls, "--icall": prog.icalls, "--global": prog.globals, "--site": prog.sites}[flag]
+        address = int(a, 16)
+        if address in mapping and mapping[address] != stmt:
+            raise SystemExit(f"conflicting {flag} for 0x{address:x}: {mapping[address]!r} vs {stmt!r}")
+        mapping[address] = stmt
         k += 2
     entries = [(rva, name, sig)] + entries
     for e in [e for e, _, _ in entries] + sorted(prog.exports):
