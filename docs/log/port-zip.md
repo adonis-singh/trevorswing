@@ -682,3 +682,23 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
   vf19's facing normalize multiplies v*k: NormVK_MaxZYX, math_oracle idiom 16.7M/0.
 - Mutants 16/17 at 20k cases; the Norm order one needs an inf and a NaN component (found at case 76,890).
 - sbs_spot zip and land rejects (a9544f01, queued 00:20).
+
+## 2026-10-03 02:40 Landing choice hosted, ground driver started (row 10)
+
+- AirDriver::land: the driver's vf28 (FallLanding 0x12d3d70, JumpLanding 0x12ea100) on LandingCalls, every TM
+  request accepted and kept in AirDriver::landing() (RollLand / JumpLand / JumpLandIdle data and FallLanding's
+  turn). Perch from the landing is TransitionPerch(force 1). Camera land leveling 0x1062590: LandCameraSettle
+  (port/state/landing.cpp) on HostCamera::settleSlot(0), air_crest_camera_oracle 12M checks 0 mismatches.
+  Unknown answers throw: RunLandMaxFall (read only with [cache+0x1c0], null on every frame) and the tracker
+  prediction reset. TSAIR015 adds DiveImpact.DiveImpactTime (+0x1ce0); high_swings.tsair15 is the tsair14 with
+  that field inserted (checked against dev/ground_jump). air_host 27 sessions 93460 checks, airdive_host 56101
+  checks, 0 mismatches.
+- falls_landings (testset.new) has 19 JumpLand landings, 0 JumpLandIdle, 0 RollLand; Idle is entered 12 times, from
+  JumpLand's TM +0x68. Recorded order on the Idle entry frame: the old state's check and TM +0x68, its processor
+  exit, Idle driver OnEnter, processor OnEnter (vf27 plays), phase A (vf19, message -> processor vf28), phase B
+  (look message -> vf28). Later frames: CheckTransitions (vf20, vf21 -> vf22), phase A, phase B. The processor's
+  update vf20 0x1360910 has no hook in that set: idle.spec idle_pupdate added, and idle_global for the fidget gate
+  0xa8e4d0(0x9937b60).
+- MSM2's Idle data from JumpLand: base +0x05 the position, +0x22 the packed yaw (flags bit 4 clear, so the
+  processor's facing is 0x3674d60's). YawToByte 0x3505fa0 / ByteToYawDir 0x35064d0 in msm2/math.h, math_oracle
+  16.7M / 256 inputs 0 mismatches. TransitionIdle 0x1103080 (the Idle request every state makes) is not ported yet.
