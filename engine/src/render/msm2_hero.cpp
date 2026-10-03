@@ -753,8 +753,27 @@ Msm2Mesh::Msm2Mesh(const msm2::SplineTube& tube):indices(tube.idx) {
     previousVertices=vertices;
 }
 
+Msm2Hero::Material Msm2MaterialLoader::load(const std::string& path) {
+    Msm2Hero::Material m;
+    m.path=path;
+    if(path.empty())return m;
+    m.data=msm2::assets::LoadMaterial(archives_,path);
+    using msm2::programs::Slot;
+    if(msm2::programs::HasProgram(archives_,m.data.graph,Slot::GBufferVs)&&
+       msm2::programs::HasProgram(archives_,m.data.graph,Slot::GBufferPs)) {
+        auto [it,fresh]=programs_.try_emplace(m.data.graph);
+        if(fresh) {
+            it->second.first=msm2::programs::CachedTranslate(cache_,msm2::programs::GraphProgram(archives_,m.data.graph,Slot::GBufferVs));
+            it->second.second=msm2::programs::CachedTranslate(cache_,msm2::programs::GraphProgram(archives_,m.data.graph,Slot::GBufferPs));
+        }
+        m.vs=it->second.first;m.ps=it->second.second;
+        for(const auto& slot:m.data.slots)m.textures.push_back(msm2::assets::LoadTexture(archives_,slot.texture));
+    }
+    return m;
+}
+
 Msm2Hero::Msm2Hero(const msm2::assets::Archives& a, const msm2::SuitLook& look, const std::string& cache) {
-    std::map<std::string, std::pair<std::vector<uint32_t>, std::vector<uint32_t>>> programs;
+    Msm2MaterialLoader materials(a,cache);
     for (const auto& part : look.parts) {
         if (part.model.empty()) continue;
         Part p;
@@ -762,26 +781,12 @@ Msm2Hero::Msm2Hero(const msm2::assets::Archives& a, const msm2::SuitLook& look, 
         p.path = part.model.ends_with(".actor") ? msm2::assets::ActorModel(a, part.model) : part.model;
         p.model = msm2::assets::LoadModel(a, p.path);
         for (size_t i = 0; i < p.model.materials.size(); ++i) {
-            Material m;
-            m.path = p.model.materials[i];
+            auto path = p.model.materials[i];
             for (const auto& o : look.materials)
-                if (p.model.materialNames[i] == o.slot) m.path = o.material;
+                if (p.model.materialNames[i] == o.slot) path = o.material;
             // Native base actors carry a three-vertex binding model with a null material path. There is no graph
             // or draw for that slot; retain its index so actual suit material/mesh indices remain unchanged.
-            if(m.path.empty()) { p.materials.push_back(std::move(m));continue; }
-            m.data = msm2::assets::LoadMaterial(a, m.path);
-            using msm2::programs::Slot;
-            if (msm2::programs::HasProgram(a, m.data.graph, Slot::GBufferVs) &&
-                msm2::programs::HasProgram(a, m.data.graph, Slot::GBufferPs)) {
-                auto [it, fresh] = programs.try_emplace(m.data.graph);
-                if (fresh) {
-                    it->second.first = msm2::programs::CachedTranslate(cache, msm2::programs::GraphProgram(a, m.data.graph, Slot::GBufferVs));
-                    it->second.second = msm2::programs::CachedTranslate(cache, msm2::programs::GraphProgram(a, m.data.graph, Slot::GBufferPs));
-                }
-                m.vs = it->second.first, m.ps = it->second.second;
-                for (const auto& s : m.data.slots) m.textures.push_back(msm2::assets::LoadTexture(a, s.texture));
-            }
-            p.materials.push_back(std::move(m));
+            p.materials.push_back(materials.load(path));
         }
         for (const auto& mesh : p.model.meshes) p.meshes.emplace_back(mesh);
         parts.push_back(std::move(p));

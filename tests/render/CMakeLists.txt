@@ -78,6 +78,12 @@ target_include_directories(msm2_hero_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/eng
 target_link_libraries(msm2_hero_test PRIVATE tse_render)
 add_test(NAME msm2_hero_test COMMAND msm2_hero_test)
 
+add_executable(msm2_web_test msm2_web_test.cpp)
+target_include_directories(msm2_web_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
+target_include_directories(msm2_web_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)
+target_link_libraries(msm2_web_test PRIVATE tse_render)
+add_test(NAME msm2_web_test COMMAND msm2_web_test)
+
 add_executable(msm2_queue_test msm2_queue_test.cpp)
 add_custom_command(
   OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/msm2_queue_test.comp.inc

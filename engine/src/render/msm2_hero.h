@@ -4,6 +4,7 @@
 
 #include <array>
 #include <span>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -166,6 +167,18 @@ struct Msm2Hero {
     // Resolves an actor's primary model and the suit's material mapping overrides. Programs/textures are read
     // from the user's install; modules come through the disk cache. A forward-only material keeps vs/ps empty.
     Msm2Hero(const msm2::assets::Archives& archives, const msm2::SuitLook& look, const std::string& programCache);
+};
+
+// Shared suit/procedural material loading. Graph programs are translated once per graph;
+// native null material slots remain empty. No graphics device is needed here.
+class Msm2MaterialLoader {
+    const msm2::assets::Archives& archives_;
+    std::string cache_;
+    std::map<std::string,std::pair<std::vector<uint32_t>,std::vector<uint32_t>>> programs_;
+public:
+    Msm2MaterialLoader(const msm2::assets::Archives& archives,std::string cache)
+        :archives_(archives),cache_(std::move(cache)) {}
+    Msm2Hero::Material load(const std::string& path);
 };
 
 struct Msm2HeroObject {

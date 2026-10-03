@@ -50,46 +50,45 @@ std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t wid
     return gpu.createTargets(width, height, kFormats);
 }
 
-HeroGpu::HeroGpu(Programs& gpu, const Msm2Hero& source) : hero(&source) {
-    heap=gpu.createBuffer(tse::vk::heap()),lodHint=gpu.createBuffer(std::array<uint32_t,4>{});
-    for (const auto& sourcePart : source.parts) {
+DrawGpu::DrawGpu(Programs& gpu) {
+    heap=gpu.createBuffer(tse::vk::heap());lodHint=gpu.createBuffer(std::array<uint32_t,4>{});
+}
+DrawGpu::Material DrawGpu::load(Programs& gpu,const Msm2Hero::Material& source) {
+    Material material;
+    if(!source.vs.empty()) {
+        auto [cached,fresh]=constants.try_emplace(source.path);
+        if(fresh)cached->second=gpu.createBuffer(tse::vk::constants(source));
+        material.constants=cached->second.get();
+    }
+    for(size_t i=0;i<source.textures.size();++i) {
+        const auto& texture=source.textures[i];
+        auto [cached,fresh]=textures.try_emplace(source.data.slots[i].texture);
+        if(fresh) {
+            const Programs::Image image{{0,0},format(texture.dxgiFormat),VK_IMAGE_VIEW_TYPE_2D_ARRAY,
+                texture.width,texture.height,1,texture.layers,texture.mips,&texture.data};
+            cached->second=gpu.createTexture(image);
+        }
+        material.textures.push_back(cached->second.get());
+    }
+    return material;
+}
+HeroGpu::Mesh::Mesh(Programs& gpu,const Msm2Mesh& source) {
+    raw=gpu.createBuffer(source.raw);subsets=gpu.createBuffer(source.subsets);
+    vertices=gpu.createBuffer(source.vertices);previousVertices=gpu.createBuffer(source.previousVertices);
+    std::vector<uint32_t> indexWords((source.indices.size()*2+3)/4);
+    std::memcpy(indexWords.data(),source.indices.data(),source.indices.size()*2);
+    indices=gpu.createBuffer(indexWords);
+    if(!source.skinRecords.empty()) {
+        skin=gpu.createBuffer(source.skin);skinRecords=gpu.createBuffer(source.skinRecords);
+    }
+}
+HeroGpu::HeroGpu(Programs& gpu,const Msm2Hero& source):DrawGpu(gpu),hero(&source) {
+    for(const auto& sourcePart:source.parts) {
         Part part;
-        for (const auto& sourceMesh : sourcePart.meshes) {
-            Mesh mesh;
-            mesh.raw = gpu.createBuffer(sourceMesh.raw);
-            mesh.subsets = gpu.createBuffer(sourceMesh.subsets);
-            mesh.vertices = gpu.createBuffer(sourceMesh.vertices);
-            mesh.previousVertices = gpu.createBuffer(sourceMesh.previousVertices);
-            std::vector<uint32_t> indices((sourceMesh.indices.size()*2+3)/4);
-            std::memcpy(indices.data(),sourceMesh.indices.data(),sourceMesh.indices.size()*2);
-            mesh.indices = gpu.createBuffer(indices);
-            if (!sourceMesh.skinRecords.empty()) {
-                mesh.skin = gpu.createBuffer(sourceMesh.skin);
-                mesh.skinRecords = gpu.createBuffer(sourceMesh.skinRecords);
-            }
-            part.meshes.push_back(std::move(mesh));
-        }
-        const std::vector<uint32_t> matrixWords(sourcePart.model.joints.size() * 16);
-        part.matrices = gpu.createBuffer(matrixWords), part.previousMatrices = gpu.createBuffer(matrixWords);
-        for (const auto& material : sourcePart.materials) {
-            Material gpuMaterial;
-            if(!material.vs.empty()) {
-                auto [cached,fresh]=constants.try_emplace(material.path);
-                if(fresh) cached->second=gpu.createBuffer(tse::vk::constants(material));
-                gpuMaterial.constants=cached->second.get();
-            }
-            for (size_t i = 0; i < material.textures.size(); ++i) {
-                const auto& texture = material.textures[i];
-                auto [cached, fresh] = textures.try_emplace(material.data.slots[i].texture);
-                if (fresh) {
-                    const Programs::Image image{{0, 0}, format(texture.dxgiFormat), VK_IMAGE_VIEW_TYPE_2D_ARRAY,
-                                                texture.width, texture.height, 1, texture.layers, texture.mips, &texture.data};
-                    cached->second = gpu.createTexture(image);
-                }
-                gpuMaterial.textures.push_back(cached->second.get());
-            }
-            part.materials.push_back(std::move(gpuMaterial));
-        }
+        for(const auto& mesh:sourcePart.meshes)part.meshes.emplace_back(gpu,mesh);
+        const std::vector<uint32_t> matrixWords(sourcePart.model.joints.size()*16);
+        part.matrices=gpu.createBuffer(matrixWords);part.previousMatrices=gpu.createBuffer(matrixWords);
+        for(const auto& material:sourcePart.materials)part.materials.push_back(load(gpu,material));
         parts.push_back(std::move(part));
     }
 }
@@ -125,7 +124,7 @@ void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh&
 
 void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, HeroFrame& frame,
                   HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex,
-                  HeroGpu::Mesh* resident, const HeroGpu::Material* material, const HeroGpu* residency) {
+                  HeroGpu::Mesh* resident, const DrawGpu::Material* material, const DrawGpu* residency) {
     if (mat.vs.empty() || mat.ps.empty()) throw std::runtime_error("MSM2 hero material has no G-buffer pass: " + mat.path);
     if (frame.materials.size() < 24 * size_t(materialIndex + 1) || frame.objects.size() < 32 * size_t(objectIndex + 1) ||
         frame.dynamics.size() < 12 * size_t(objectIndex + 1)) throw std::runtime_error("MSM2 hero scene records missing");
