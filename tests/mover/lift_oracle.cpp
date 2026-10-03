@@ -101,11 +101,107 @@ MoverLifts& mgrLifts() { return *reinterpret_cast<MoverLifts*>(g_mgr + 0xd18); }
 MoverBody& mgrBody() { return *reinterpret_cast<MoverBody*>(g_mgr + 0xdb4); }
 HeroLifts& heroLifts() { return *reinterpret_cast<HeroLifts*>(g_mgr + 0xe8c); }
 
+uint8_t g_cache[0x2d0], g_macro[8], g_scaleConfig[0x34];
+uint64_t g_macroVtable[13];
+BodySize g_sizes[7], g_override;
+bool g_macro4000, g_macro10000, g_macro100, g_class3, g_actorHeight;
+uint32_t g_targetKind;
+std::vector<uint32_t> g_bodyCalls;
+
+void bodyApplyLog(std::vector<uint32_t>& calls, const BodySize& size, float scale, uint8_t defer, uint8_t request) {
+  calls.push_back(5);
+  for (size_t i = 8; i < sizeof size; i += 4) {
+    uint32_t bits;
+    std::memcpy(&bits, reinterpret_cast<const uint8_t*>(&size) + i, 4);
+    calls.push_back(bits);
+  }
+  calls.push_back(__builtin_bit_cast(uint32_t, scale));
+  calls.push_back(defer), calls.push_back(request);
+}
+MSABI void* o_bodyScale(void*) {
+  g_bodyCalls.push_back(0);
+  return g_scaleConfig;
+}
+MSABI bool o_macro(void*, uint32_t mask) {
+  g_bodyCalls.push_back(1), g_bodyCalls.push_back(mask);
+  return mask == 0x4000 ? g_macro4000 : mask == 0x10000 ? g_macro10000 : g_macro100;
+}
+MSABI const BodySize* o_sizeConfig(void*, uint32_t mode) {
+  g_bodyCalls.push_back(2), g_bodyCalls.push_back(mode);
+  return &g_sizes[mode];
+}
+MSABI bool o_actorHeight(void*) { g_bodyCalls.push_back(3); return g_actorHeight; }
+MSABI bool o_class3(void*, void* parent) {
+  if (parent != reinterpret_cast<void*>(RVA(0xb23f8f0))) std::abort();
+  g_bodyCalls.push_back(4);
+  return g_class3;
+}
+MSABI uint32_t o_targetKind(void*) { g_bodyCalls.push_back(6); return g_targetKind; }
+MSABI void o_applySize(void* mgr, const BodySize* size, float scale, uint8_t defer, uint8_t request) {
+  bodyApplyLog(g_bodyCalls, *size, scale, defer, request);
+  ((MSABI void (*)(void*, const BodySize*, float, uint8_t, uint8_t))RVA(0x350b270))(mgr, size, scale, defer, request);
+}
+
+struct BodyWorld final : BodySelectionWorld {
+  MoverLifts& l;
+  MoverBody& b;
+  MoverStandard& m;
+  const LiftActor* actor;
+  std::vector<uint32_t> calls;
+  BodyWorld(MoverLifts& l, MoverBody& b, MoverStandard& m, const LiftActor* a) : l(l), b(b), m(m), actor(a) {}
+  bool pointerAt(size_t off) {
+    uint64_t p;
+    std::memcpy(&p, g_cache + off, 8);
+    return p != 0;
+  }
+  bool HasConfig() override { return pointerAt(0x80); }
+  float BodyScale() override { calls.push_back(0); float v; std::memcpy(&v, g_scaleConfig + 0x30, 4); return v; }
+  bool HasMacro() override { return pointerAt(0xa8); }
+  bool Macro(uint32_t mask) override {
+    calls.push_back(1), calls.push_back(mask);
+    return mask == 0x4000 ? g_macro4000 : mask == 0x10000 ? g_macro10000 : g_macro100;
+  }
+  bool HasClass() override { return *reinterpret_cast<uint64_t*>(RVA(0xb223c48)) != 0; }
+  bool ClassKind3() override { calls.push_back(4); return g_class3; }
+  bool HasTargeting() override { return pointerAt(0x2c8); }
+  uint32_t TargetKind() override { calls.push_back(6); return g_targetKind; }
+  bool ActorHeightOn() override { calls.push_back(3); return g_actorHeight; }
+  const BodySize& SizeConfig(uint32_t mode) override {
+    calls.push_back(2), calls.push_back(mode);
+    return g_sizes[mode];
+  }
+  void ApplySize(const BodySize& size, float scale) override {
+    bodyApplyLog(calls, size, scale, 0, 1);
+    SetBodySize(l, b, m, size, scale, actor ? &actor->scale : nullptr);
+  }
+};
+
+void randomBodyWorld(Rng& r) {
+  const auto pointer = [&](size_t off, uint64_t p) { std::memcpy(g_cache + off, &p, 8); };
+  pointer(0x80, r.chance(85) ? uint64_t(g_scaleConfig) : 0);
+  pointer(0xa8, r.chance(80) ? uint64_t(g_macro) : 0);
+  pointer(0x2c8, r.chance(65) ? uint64_t(g_cache) : 0);
+  *reinterpret_cast<uint64_t*>(RVA(0xb223c48)) = r.chance(70) ? uint64_t(g_cache) : 0;
+  const float scale = r.chance(70) ? 1.0f : r.f(2.0f);
+  std::memcpy(g_scaleConfig + 0x30, &scale, 4);
+  g_macro4000 = r.chance(50), g_macro10000 = r.chance(40), g_macro100 = r.chance(40);
+  g_class3 = r.chance(50), g_actorHeight = r.chance(50);
+  g_targetKind = r.chance(50) ? 0x248b72be : uint32_t(r.next());
+  for (BodySize& size : g_sizes) {
+    for (uint8_t& v : size.pad) v = uint8_t(r.next());
+    size.bottom = r.f(2), size.top = r.f(2), size.radius = r.f(2);
+    size.upOffset = r.f(2), size.length = r.f(3), size.radiusCap = r.f(2);
+  }
+  g_override = g_sizes[r.next() % 7];
+  std::memcpy(g_mgr + 0xe48, &g_override, sizeof g_override);
+}
+
 void randomHero(Rng& r, HeroLifts& h) {
   for (size_t i = 0; i < sizeof h; i++) reinterpret_cast<uint8_t*>(&h)[i] = uint8_t(r.next());
   h.settlePosition = r.chance(25) ? Vec3{0, 0, 0} : r.v(5.0f);
   h.settleBlend = r.chance(80) ? r.uni(0.0f, 1.0f) : r.f(2.0f);
   h.settleRestart = r.b();
+  h.bodyOverride = r.b(), h.alternateBody = r.b(), h.raisedBody = r.b();
   h.blendUp = r.chance(30) ? Vec3{0, 1, 0} : r.v(2.0f);
   h.blendLow = r.f(2.0f), h.blendHigh = r.f(2.0f), h.blendProbe = r.f(2.0f);
   const float phases[] = {0, 0.4f, 1.0f, 0.9999f, -0.0f, __builtin_nanf("")};
@@ -208,7 +304,7 @@ const LiftActor* randomActorPtr(Rng& r, LiftActor& a) {
 
 void step(Rng& r, MoverLifts& pl, MoverBody& pb, HeroLifts& ph, MoverStandard& pm, uint64_t* kinds,
           ResetWorld& reset) {
-  const int k = (int)(r.next() % 16);
+  const int k = (int)(r.next() % 17);
   kinds[k]++;
   const Vec3 v = r.chance(25) ? mgrLifts().capsuleTarget : r.v(2.0f);
   const uint8_t world = r.b(), b1 = r.b(), ceiling = r.b();
@@ -258,6 +354,18 @@ void step(Rng& r, MoverLifts& pl, MoverBody& pb, HeroLifts& ph, MoverStandard& p
     const float dt = r.chance(90) ? r.uni(0.008f, 0.05f) : r.uni(0.0f, 0.5f);
     ((UpdateFn)RVA(0x350daf0))(g_mgr, dt);
     UpdateLifts(pl, pm, actor, dt);
+  } else if (k == 16) {
+    randomBodyWorld(r);
+    LiftActor a;
+    const LiftActor* actor = randomActorPtr(r, a);
+    BodyWorld world(pl, pb, pm, actor);
+    g_bodyCalls.clear();
+    ((MSABI void (*)(void*))RVA(0x10b9ff0))(g_mgr);
+    SelectHeroBodySize(ph, pl, g_override, world);
+    if (world.calls != g_bodyCalls) {
+      std::printf("body selection query mismatch\n");
+      std::abort();
+    }
   } else if (k == 13) {
     ((MSABI void (*)(void*))RVA(0x10ba850))(g_mgr);
     CancelCapsuleBlend(ph, pm);
@@ -284,7 +392,7 @@ void step(Rng& r, MoverLifts& pl, MoverBody& pb, HeroLifts& ph, MoverStandard& p
 
 const char* const kKindNames[] = {"0x350d190", "0x350c8e0", "0x350d2f0", "0x350d4b0", "0x350d030",
                                   "0x350cab0", "0x350cbb0", "0x350c7e0", "0x350daf0", "0x899210", "0x350b270",
-                                  "0x10bcb40", "0x10bc630", "0x10ba850", "0x10bae50", "0x350cfe0"};
+                                  "0x10bcb40", "0x10bc630", "0x10ba850", "0x10bae50", "0x350cfe0", "0x10b9ff0"};
 
 }  // namespace
 
@@ -299,18 +407,28 @@ int main(int argc, char** argv) {
   patch_entry(0x29ba9f0, (void*)&o_nop);
   patch_entry(0x29ba130, (void*)&o_nop);
   patch_entry(0x378800, (void*)&o_position);
+  patch_entry(0x107e0a0, (void*)&o_bodyScale);
+  patch_entry(0x107c610, (void*)&o_sizeConfig);
+  patch_entry(0x14541f0, (void*)&o_actorHeight);
+  patch_entry(0x29ba530, (void*)&o_class3);
+  patch_entry(0x1097d70, (void*)&o_targetKind);
   for (uint64_t& s : g_vtable) s = (uint64_t)&o_false;
   g_vtable[0x58 / 8] = uint64_t(&o_down);
   g_vtable[0x60 / 8] = uint64_t(&o_ground);
   g_vtable[0x70 / 8] = uint64_t(&o_offsets);
   g_vtable[0x68 / 8] = uint64_t(&o_facing);
+  g_vtable[0x80 / 8] = uint64_t(&o_applySize);
+  g_macroVtable[0x60 / 8] = uint64_t(&o_macro);
+  const uint64_t macroVt = uint64_t(g_macroVtable), cache = uint64_t(g_cache);
+  std::memcpy(g_macro, &macroVt, 8);
+  std::memcpy(g_mgr + 0xe30, &cache, 8);
   const uint64_t vt = (uint64_t)g_vtable;
   std::memcpy(g_mgr, &vt, 8);
   void* actorSlot = &g_actorPtr;
   std::memcpy(g_mgr + 0x10, &actorSlot, 8);
 
   Rng r(1);
-  uint64_t bad = 0, kinds[16] = {}, ceilings = 0;
+  uint64_t bad = 0, kinds[17] = {}, ceilings = 0;
   for (uint64_t i = 0; i < N; i++) {
     MoverLifts pl;
     MoverBody pb;
@@ -344,7 +462,7 @@ int main(int argc, char** argv) {
   }
   std::printf("lift_oracle: %llu chains (%llu with the ceiling clamp armed), calls:", (unsigned long long)N,
               (unsigned long long)ceilings);
-  for (int k = 0; k < 16; k++) std::printf(" %s %llu", kKindNames[k], (unsigned long long)kinds[k]);
+  for (int k = 0; k < 17; k++) std::printf(" %s %llu", kKindNames[k], (unsigned long long)kinds[k]);
   std::printf("; %llu mismatching chains -> %s\n", (unsigned long long)bad, bad ? "FAIL" : "PASS");
   return bad ? 1 : 0;
 }

@@ -263,4 +263,36 @@ void ResetHeroLifts(HeroLifts& h, MoverLifts& l, MoverStandard& m, const Vec3& a
   h.flagF30 = h.flagF12 = 0;
 }
 
+void SelectHeroBodySize(HeroLifts& h, MoverLifts& l, const BodySize& overrideSize, BodySelectionWorld& w) {
+  if (!w.HasConfig()) return;
+  const float scale = w.BodyScale();
+  const uint8_t previous = h.alternateBody;
+  if (h.bodyOverride) {
+    w.ApplySize(overrideSize, scale);
+    h.alternateBody = 0;
+  } else if (w.HasMacro() && w.Macro(0x4000) && !w.Macro(0x10000)) {
+    BodySize size = w.SizeConfig(6);
+    if (!w.ActorHeightOn()) size.top = float(sf(F(0x3f4ccccd)) - size.radius);  // 0.8
+    if (h.raisedBody) size.bottom = float(sf(size.bottom) + F(0x3e4ccccd));  // 0.2
+    w.ApplySize(size, scale);
+    h.alternateBody = 1;
+  } else {
+    uint32_t mode = 0;
+    if (w.HasMacro()) {
+      if (w.Macro(0x100))
+        mode = 2;
+      else if (w.HasClass() && w.ClassKind3())
+        mode = 3;
+      else if (w.HasTargeting() && w.TargetKind() == 0x248b72be)
+        mode = 1;
+    }
+    w.ApplySize(w.SizeConfig(mode), scale);
+    h.alternateBody = 0;
+  }
+  if (previous != h.alternateBody) {
+    l.radiusRate = 0.0f;
+    l.radiusT = 1.0f;
+  }
+}
+
 }  // namespace msm2::mover

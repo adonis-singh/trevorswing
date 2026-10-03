@@ -118,7 +118,12 @@ struct HeroLifts {
   Vec3 settlePosition;       // +0xe8c
   float settleBlend;         // +0xe98
   uint8_t settleRestart;     // +0xe9c
-  uint8_t padE9d[0x33];
+  uint8_t padE9d[2];
+  uint8_t bodyOverride;      // +0xe9f use the size at +0xe48
+  uint8_t padEa0[0x1c];
+  uint8_t alternateBody;     // +0xebc last vf15 used the macro-0x4000 size
+  uint8_t raisedBody;        // +0xebd add 0.2 to that size's low height
+  uint8_t padEbe[0x12];
   Vec3 blendUp;              // +0xed0 saved world up
   uint8_t padEdc[0xc];
   float blendLow;            // +0xee8 saved capsule low height
@@ -160,5 +165,23 @@ struct LiftResetWorld {
 void ResetLiftManager(float rate, LiftResetWorld& w);  // 0x350cfe0
 // 0x10bae50: manager reset, release the joint lifts, settle with dt 0, clear mover flag 6 and the hero mode flags.
 void ResetHeroLifts(HeroLifts& h, MoverLifts& l, MoverStandard& m, const Vec3& actorPosition, LiftResetWorld& w);
+
+// 0x10b9ff0's engine queries (cache config +0x80, macro +0xa8, targeting +0x2c8, current class .data 0xb223c48).
+struct BodySelectionWorld {
+  virtual ~BodySelectionWorld() = default;
+  virtual bool HasConfig() = 0;
+  virtual float BodyScale() = 0;  // 0x107e0a0 config +0x30
+  virtual bool HasMacro() = 0;
+  virtual bool Macro(uint32_t mask) = 0;
+  virtual bool HasClass() = 0;
+  virtual bool ClassKind3() = 0;   // 0x29ba530(current class, .data 0xb23f8f0)
+  virtual bool HasTargeting() = 0;
+  virtual uint32_t TargetKind() = 0;  // 0x1097d70
+  virtual bool ActorHeightOn() = 0;  // 0x14541f0
+  virtual const BodySize& SizeConfig(uint32_t mode) = 0;  // 0x107c610
+  virtual void ApplySize(const BodySize& size, float scale) = 0;  // vf16(size, scale, 0, 1): SetBodySize
+};
+// overrideSize is +0xe48 (set by 0x10bb290). A change of alternateBody completes the radius blend immediately.
+void SelectHeroBodySize(HeroLifts& h, MoverLifts& l, const BodySize& overrideSize, BodySelectionWorld& w);
 
 }  // namespace msm2::mover
