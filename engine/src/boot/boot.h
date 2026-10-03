@@ -8,12 +8,15 @@
 //      the instance pools, the fragment, rope, glass and shape test managers.
 // GTA's threads (the streamers, the shape test worker, the watchdog, 30 dependency workers) run one at a time and
 // switch where GTA waits (boot/host.h). GTA's heap runs on host VirtualAlloc reservations.
-// Not yet: standalone window/device/resource services; display metadata contracts pass, boot has not returned.
+// Actual window/device/resource boundaries are hosted; posted-message/lifecycle services remain required.
+// CPU startup has not returned and frameStack is unusable before it does.
 #pragma once
 
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <vector>
+#include "messages.h"
 #include "tse/gpu_buffer.h"
 #include "tse/gpu_queue.h"
 #include <string>
@@ -51,6 +54,16 @@ void setWindowServices(PlatformVideo* video, UiInvoke invoke = {}, WindowPaint p
 // provider must outlive every callback; remove it after workers stop. Replacing
 // it during an active import fails, and an unbound import stops explicitly.
 void setXInputServices(NativeXInputServices* services);
+
+// Required posted-message source, called only on a serialized guest turn.
+// Marshal actual UI/event collection to its owner; never dispatch a guest WndProc
+// from UI. Supply the actual MSG time/point and guest owner (no frame-clock guess).
+// timeoutMs is bounded (0 poll, at most50 wait). Empty means no new posted event.
+// Bind before workers; retain the source through parked window workers and remove
+// after they stop. Sent/lifecycle callbacks remain separate from posted messages.
+struct PostedMessage {uint32_t thread;WindowMessage message;};
+using MessageSource=std::function<std::vector<PostedMessage>(uint32_t timeoutMs)>;
+void setMessageSource(MessageSource source);
 
 // gtaDir: the player's GTA directory, GTA's working directory (its packfiles are read there). cacheDir: the engine
 // cache; its files/ holds the user folders, and gta_code.bin (lift_boot.sh) GTA's decrypted code sections

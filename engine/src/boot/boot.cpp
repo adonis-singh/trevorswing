@@ -266,6 +266,8 @@ struct Thread {
     bool suspended, started;
     uint64_t waitObject = 0, waitSection = 0;
     uint64_t wakeAt = 0;
+    bool waitMessages=false;
+    MessageQueue messages;
 };
 // the boot's clock in milliseconds, for Sleep and timed waits: it moves on to the earliest wake when no thread is
 // ready. QueryPerformanceCounter and timeGetTime do not see it (they stay on the loop's frame 0 until the boot ends).
@@ -277,6 +279,24 @@ Thread* gCurrent = nullptr;
 // for every waiter
 std::mutex& gTurnMutex = *new std::mutex;
 std::condition_variable& gTurn = *new std::condition_variable;
+
+std::mutex gMessageMutex;
+std::shared_ptr<MessageSource> gMessageSource;
+std::shared_ptr<MessageSource> messageSource() {
+    std::lock_guard lock(gMessageMutex);
+    if(!gMessageSource)throw std::logic_error("boot: actual posted-window-message source is not bound");
+    return gMessageSource;
+}
+void pollMessages(const std::shared_ptr<MessageSource>& source,uint32_t timeout) {
+    for(const auto& posted:(*source)(timeout)) {
+        const auto owner=std::find_if(gThreads.begin(),gThreads.end(),[&](const auto& t){return t->id==posted.thread;});
+        if(owner==gThreads.end())throw std::invalid_argument("boot: posted message has no guest owner thread");
+        (*owner)->messages.post(posted.message);
+    }
+}
+bool messageWaiter() {
+    return std::any_of(gThreads.begin(),gThreads.end(),[](const auto& t){return t->waitMessages;});
+}
 
 struct WaitObject {
     enum Kind { kSemaphore, kMutex, kThread, kEvent } kind;
@@ -308,6 +328,7 @@ bool signaled(const WaitObject& o, const Thread& t) {
 }
 bool ready(const Thread& t) {
     if (!t.started || t.suspended) return false;
+    if(t.waitMessages)return t.messages.hasNew();
     if (t.waitSection) return gSectionWakeups[t.waitSection] > 0;
     if (t.waitObject && signaled(objectOf(t.waitObject), t)) return true;
     return gNow >= t.wakeAt;
@@ -317,17 +338,20 @@ bool ready(const Thread& t) {
 Thread* nextReady(const Thread& me) {
     for (;;) {
         pollGpuEvents();
+        const bool waitingMessages=messageWaiter();
+        if(waitingMessages)pollMessages(messageSource(),0);
         for (size_t k = 1; k <= gThreads.size(); ++k) {
             Thread& t = *gThreads[(me.index + k) % gThreads.size()];
             if (ready(t)) return &t;
         }
         uint64_t wake = kNever;
         for (const auto& t : gThreads)
-            if (t->started && !t->suspended && !t->waitSection) wake = std::min(wake, t->wakeAt);
+            if (t->started && !t->suspended && !t->waitSection&&!t->waitMessages) wake = std::min(wake, t->wakeAt);
         // When no guest can run, wait for actual pending GPU completion before
         // advancing a timed wait. Notifications are published on this guest turn.
         const uint64_t gpuWaitMs= wake==kNever ? 50 : std::min<uint64_t>(wake-gNow,50);
         if(waitGpuEvent(gpuWaitMs*1000000))continue;
+        if(waitingMessages&&wake==kNever){pollMessages(messageSource(),50);continue;}
         if (wake == kNever) return nullptr;
         gNow = wake;
     }
@@ -414,6 +438,33 @@ ThreadStart enterMainThread() {
 }
 uint8_t* processThreadTls() { return gThreads[0]->tls.get(); }
 uint64_t hostGetCurrentThreadId() { return gCurrent->id; }
+
+uint32_t hostWaitMessage() {
+    const auto source=messageSource();
+    Thread& me=*gCurrent;
+    pollMessages(source,0);
+    if(me.messages.hasNew())return 1;
+    struct Waiting {
+        Thread& thread;uint64_t wake;
+        ~Waiting(){thread.waitMessages=false;thread.wakeAt=wake;}
+    } waiting{me,me.wakeAt};
+    me.waitMessages=true;me.wakeAt=kNever;
+    if(!switchFrom(me)||!me.messages.hasNew())throw std::logic_error("boot: window wait resumed without a new message");
+    return 1;
+}
+uint32_t hostPeekMessage(uint64_t output,uint64_t window,uint64_t minimum,uint64_t maximum,uint64_t rsp) {
+    const uint32_t remove=rd<uint32_t>(rsp+0x20);
+    if(!output||window||uint32_t(minimum)||uint32_t(maximum)||remove>1)
+        throw std::invalid_argument("boot: unsupported filtered/flagged PeekMessage request");
+    pollMessages(messageSource(),0);
+    if(const auto* message=gCurrent->messages.front();message&&message->window)
+        throw std::logic_error("boot: native window-message validation remains required");
+    if(!gCurrent->messages.peek(reinterpret_cast<void*>(output),remove))return 0;
+    // Original posted-thread-message probe: successful null-HWND peek leaves1400.
+    // Window-message validation/error semantics are not inferred from that edge.
+    if(!rd<uint64_t>(output))hostSetLastError(1400);
+    return 1;
+}
 
 constexpr uint32_t kInfinite = 0xffffffff, kWaitTimeout = 0x102;
 // WaitForSingleObject(handle, milliseconds): times out when the clock reaches its end with the object not signaled
@@ -3182,6 +3233,12 @@ void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
 }  // namespace tse::boot::host
 
 namespace tse::boot {
+void setMessageSource(MessageSource source) {
+    std::lock_guard lock(host::gMessageMutex);
+    if(host::gMessageSource&&host::gMessageSource.use_count()!=1)
+        throw std::logic_error("boot: message source has an active import/window wait");
+    host::gMessageSource=source?std::make_shared<MessageSource>(std::move(source)):nullptr;
+}
 void setXInputServices(NativeXInputServices* services) {
     std::lock_guard lock(host::gXInputMutex);
     if(host::gXInputBinding&&host::gXInputBinding.use_count()!=1)

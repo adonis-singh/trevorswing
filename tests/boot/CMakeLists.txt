@@ -26,3 +26,5 @@ add_test(NAME boot_random_test COMMAND boot_random_test $ENV{HOME}/Games/prefixe
 add_executable(boot_teb_test teb.cpp ../math/pe.cpp)
 target_link_libraries(boot_teb_test PRIVATE tse_boot)
 add_test(NAME boot_teb_test COMMAND boot_teb_test ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(boot_messages_test messages.cpp)
+target_link_libraries(boot_messages_test PRIVATE tse_boot)
