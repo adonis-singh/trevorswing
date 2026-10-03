@@ -2,6 +2,8 @@
 
 ## Handoff
 
+- Codex resume 10-03 11:05: seed_attach extraction/run/diff and tse_game --enter-swing are implemented. Shared-head build/replays pending. No game lock held. Next: search swing_launch/wallrun_side with their row-137/153 seeds, inspect renders and checks, then READY only if all pass. The lead owns direct wall-run entry.
+
 - Claim (board 10-01 01:40): GOAL "Feel" side-by-side video, real MSM2 (left) vs Trevor in the host build (right),
   same pad script, frame-synced.
 - Plugin: `padscript <linux path>` (`gta/plugin/src/msm2host/padscript.{h,cpp}`, e1ec0bf) plays one MSM2 `.pad` row
@@ -505,3 +507,17 @@
   distance (db8e2b9b); sbs_diff's cam_dist judges the compared rows.
 - charge_jump in tse_game: the host hands back at 143 (landing) and Peter's IdleChargeJump at 176 runs on the ground
   path; the jump at 223 starts from a 3.8 m camera, MSM2's 2.98.
+
+## 2026-10-03 11:05 — Codex resume, recorded swing entry
+
+- Preserved the interrupted attach-cache WIP. Completed msm2rec's first SwingLocal_OnEnter extraction and CLI,
+  seed_attach for the GTA plugin and tse_game (Game::Enter), and segment-relative diff/speed comparisons.
+- The lead's command is ROW HEX (0x84 bytes) P V FX FZ C0..C11, all MSM2 space at the LS spot. Entity reference
+  cleared, localP/localA moved as world points, request direction/camera basis turned, camera translation moved.
+  Camera seed is the previous frame's follow matrix, before the seed frame's camera update.
+- Real recording checks: dev/peter_swing_launch row 137 and testset.1002-1507/peter_zip_wings row 153; both
+  OnEnter positions equal export frame-start positions exactly, camera bases remain orthonormal (<2e-5),
+  rope distance preserved (<1e-4 m), request length 0x84 and command argument count 22. Python syntax and
+  git diff --check pass. Cache evidence: data/scratch/sidebyside/resume/prep.log.
+- Windows begin on the named seeded attach; overlay labels its row. Setup teleport is outside the shown
+  segment; all subsequent camera/state/landing checks remain. No render or acceptance evidence yet.

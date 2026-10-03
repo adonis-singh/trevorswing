@@ -175,6 +175,14 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
         mh::GameMxcsr game;
         if (enter && enter->jump) s.jump = enter->jump, s.forward = enter->forward, start = true;
         else if (enter && enter->perch) s.perch = true, start = true;
+        else if (enter && enter->swing) {
+            s.swing = enter->swing;
+            s.pos = {enter->pos.x, enter->pos.y + mh::kPedOrigin, enter->pos.z};
+            s.vel = enter->vel;
+            s.forward = enter->forward;
+            s.camera = enter->camera;
+            start = true;
+        }
         else start = i.ped.grounded ? !armed && i.trav->ground(!i.groundPrev, dt, pad, s, i.world) : press;
         i.groundPrev = i.ped.grounded && !start;
         if (start) {

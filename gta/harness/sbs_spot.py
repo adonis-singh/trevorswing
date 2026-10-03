@@ -444,7 +444,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
             continue
         q = {int(r["frame"]): r for r in csv.DictReader(open(run / "frames.csv"))}
         pos = lambda s, ks="xyz": np.array([float(q[s][k]) for k in ks])  # noqa: E731
-        d = [pos(s) - pos(0) - o for s, o in sbs_host.gta_path(cs, cfg["window"][1] - 1)]
+        d = [pos(s) - pos(0) - o for s, o in sbs_host.gta_path(cs, cfg["window"][1] - 1, cfg["window"][0])]
         err = [np.linalg.norm(v) for v in d]
         anchor = turn(sbs_host.gta_point(ex[swing], "a") - sbs_host.gta_point(ex[swing], "p")) if swing else None
         c |= {"path_err_m": round(float(np.mean(err)), 2), "path_err_max_m": round(float(np.max(err)), 2),

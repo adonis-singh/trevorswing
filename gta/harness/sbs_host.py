@@ -19,7 +19,7 @@ HeroStateJump at the MSM2 hero's takeoff row with his recorded request and facin
 HeroStateBeamIdle on the GTA point perch at the spot from script frame 0, plugin `swing_enter_perch 0`; the spot is a
 perch from sbs_spot.py, and GTA's camera starts at MSM2's row-0 yaw and pitch: there is no turn calibration, the host plays the whole script). Every run also gives the host MSM2's hand per web zip (plugin
 `zip_hands`, from the recording's zip_p_enter): where both hands can attach, MSM2 drops one by a random draw from the
-game's RNG, which the host's RNG does not reproduce; for the same reason every run gives the host's swing InitAnim
+game’s RNG, which the host’s RNG does not reproduce; for the same reason every run gives the host's swing InitAnim
 MSM2's RNG state at each of its calls (plugin `initanim_rng`, from the recording's fn_132b040), so the weighted pick
 of the swing's clips (kick A or B) is MSM2's.
 
@@ -137,11 +137,11 @@ def gta_turn(cfg: dict) -> tuple[dict[int, dict], Callable[[np.ndarray], np.ndar
     return rows, lambda v: np.array([*((v[:2] @ u) * f + (v[:2] @ np.array([u[1], -u[0]])) * r), v[2]])
 
 
-def gta_path(cfg: dict, s_to: int) -> list[tuple[int, np.ndarray]]:
+def gta_path(cfg: dict, s_to: int, s_from: int = 0) -> list[tuple[int, np.ndarray]]:
     """(script frame s, GTA offset of the MSM2 hero's feet after s from frame 0) every 3rd frame up to s_to, on the
     spot heading. After s is export row s + 1: the export's position is the frame's start (sbs_diff.py)."""
     rows, turn = gta_turn(cfg)
-    return [(s, turn(gta_point(rows[s + 1], "p") - gta_point(rows[0], "p"))) for s in range(0, s_to + 1, 3)]
+    return [(s, turn(gta_point(rows[s + 1], "p") - gta_point(rows[0], "p"))) for s in range(s_from, s_to + 1, 3)]
 
 
 def wait_frames(send, parse, n: int) -> None:
@@ -172,6 +172,9 @@ def start_facing(cfg: dict) -> float:
     h = cfg["spot"]["heading"]
     if cfg.get("start_perch"):
         return (h - cfg["perch_takeoff_deg"]) % 360
+    if cfg.get("seed_attach"):
+        fx, fz = attach_seed(cfg)[8:10]
+        return math.degrees(math.atan2(-fx, -fz)) % 360
     if cfg.get("seed_takeoff"):
         fx, fz = takeoff_seed(cfg)[2:]
         return math.degrees(math.atan2(-fx, -fz)) % 360  # MSM2 (x, z) is GTA (x, -y); GTA forward (-sin h, cos h)
@@ -181,6 +184,8 @@ def start_facing(cfg: dict) -> float:
 def entry_row(cfg: dict) -> int:
     """Script frame the hero's own motion starts: MSM2's takeoff for a seed_takeoff or start_perch config, else the
     first RT row."""
+    if cfg.get("seed_attach"):
+        return int(msm2_rec(ROOT / cfg["msm2"])[5].read_text().split()[0])
     if cfg.get("seed_takeoff") or cfg.get("start_perch"):
         return int(msm2_rec(ROOT / cfg["msm2"])[1].read_text().split()[0])
     return next(i for i, r in enumerate(pad_rows(cfg)) if float(r[2]))
@@ -265,7 +270,8 @@ def run(cfg_path: Path) -> None:
     first = first_stick_row(rows)
     cam_off = msm2_cam_off(cfg, first)
     name = cfg_path.stem
-    seed = takeoff_seed(cfg) if cfg.get("seed_takeoff") else None
+    attach = attach_seed(cfg) if cfg.get("seed_attach") else None
+    seed = takeoff_seed(cfg) if cfg.get("seed_takeoff") and attach is None else None
     hands = zip_hands(cfg)
     rngs = initanim_rng(cfg)
     perch = cfg.get("start_perch")
@@ -307,7 +313,7 @@ def run(cfg_path: Path) -> None:
     idle()
     s = ahead(0)
     entry = entry_row(cfg)
-    block = path_block(send, parse, s, gta_path(cfg, entry))
+    block = None if attach else path_block(send, parse, s, gta_path(cfg, entry))
     if block:
         raise RuntimeError(f"GTA collision on the hero path at script frame {block[0]} ({block[1]}); pick another spot "
                            f"(sbs_host.py probe)")
@@ -397,7 +403,14 @@ def run(cfg_path: Path) -> None:
     pos = gtactl.out_size()
     send(f"padscript {probe_pad}", 30)
     probe = int(parse(gtactl.wait_event("padscript_start", pos, 5))["frame"]) + PROBE_STILL
-    if perch:
+    if attach:
+        # Only the seeded segment is shown. Its own camera matrix starts the host camera; the held prefix is used
+        # for pad history and the capture latency probe, not as a traversal comparison.
+        hand, msm2_m = entry, None
+        cam_row, cam_rel, turn = 0, 0.0, 0.0
+        cam_yaw_want, cam_pitch_want, cam_dist_want = s["heading"], None, None
+        place(0)
+    elif perch:
         cam_row, cam_off, turn = 0, msm2_cam_off(cfg, 0), 0.0
         cam_rel = cam_off
         cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
@@ -431,7 +444,9 @@ def run(cfg_path: Path) -> None:
                                f"Trevor on the spot until then")
 
     frames(30)
-    if perch:
+    if attach:
+        send("swing_enter_swing " + " ".join(map(str, attach)))
+    elif perch:
         send("swing_enter_perch 0")
     else:
         if seed:
@@ -460,13 +475,14 @@ def run(cfg_path: Path) -> None:
     logged = {int(r["frame"]): r for r in csv.DictReader(open(sdir / log.name))}
     before_hand = logged[int(start["frame"]) + hand - 1]
     gta_m = math.dist(*[(float(r["x"]), float(r["y"])) for r in (logged[int(start["frame"])], before_hand)])
-    cam_err = (float(before_hand["cam_rz"]) - cam_yaw_want + 540) % 360 - 180
-    pitch_err = float(before_hand["cam_rx"]) - cam_pitch_want
+    cam_err = None if attach else (float(before_hand["cam_rz"]) - cam_yaw_want + 540) % 360 - 180
+    pitch_err = None if attach else float(before_hand["cam_rx"]) - cam_pitch_want
     dist_err = None if cam_dist_want is None else cam_dist(before_hand) - cam_dist_want
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
     meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "start": s, "handover_row": hand, "takeoff_seed_row": seed and seed[0], "msm2_travel_m": msm2_m,
+            "attach_seed": attach,
             "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "msm2_camera_off_deg": cam_off,
             "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "camera_pitch_error": pitch_err, "camera_dist_error": dist_err, "latency_probe_frame": probe, "padscript_start": {k: int(v) for k, v in start.items()},
             "clocks_mono_raw_ns": clocks}
@@ -482,7 +498,7 @@ def run(cfg_path: Path) -> None:
     print(json.dumps(meta, indent=1))
     if gta_m > TRAVEL_MAX_M:
         raise RuntimeError(f"Trevor moved {gta_m:.3f} m before the hand-over at {hand}")
-    if abs(cam_err) > 1 or abs(pitch_err) > 1 or (dist_err is not None and abs(dist_err) > 0.1):
+    if not attach and (abs(cam_err) > 1 or abs(pitch_err) > 1 or (dist_err is not None and abs(dist_err) > 0.1)):
         raise RuntimeError(f"camera yaw {cam_err:.2f}, pitch {pitch_err:.2f} deg, distance {dist_err:.3f} m off at the "
                            f"hand-over (padscript_camera row {cam_row}, cam_orbit)")
 
@@ -547,21 +563,22 @@ FOLLOW_MOVER_VT = 0x537ff18  # FollowCameraMover vtable RVA (camera-port, board 
 FALL_DATA_SIZE = 0xb0  # state_fall_enter.h FallData, what swing_enter_jump takes
 FALL_DATA_DIR = 0x34  # horizontal direction, MSM2 world
 FALL_DATA_UNTURNED = (0x40, 0x4c)  # f40, f4c: zero in every recorded takeoff; their frame is not known
+SWING_DATA_SIZE = 0x84  # msm2/state_enter.h SwingEnterData (HeroStateSwingLocal_OnEnter 0x132f260)
 
 
-def msm2_rec(sdir: Path) -> tuple[Path, Path, Path, Path, Path]:
+def msm2_rec(sdir: Path) -> tuple[Path, Path, Path, Path, Path, Path]:
     """The recording's camera distance (_cam.csv), takeoff request (_takeoff.txt), frame time per script frame
-    and pad state (_frames.csv), zip hands (_hands.txt) and InitAnim RNG states (_initanim.txt), cached next to its
-    export; one recording load through tools/heavy.sh writes all five."""
+    and pad state (_frames.csv), zip hands (_hands.txt), InitAnim RNG states (_initanim.txt) and first swing attach
+    (_attach.txt), cached next to its export; one recording load through tools/heavy.sh writes all six."""
     export, _ = msm2_export(sdir)
     out = [export.with_name(export.name.replace("_game.csv", s))
-           for s in ("_cam.csv", "_takeoff.txt", "_frames.csv", "_hands.txt", "_initanim.txt")]
+           for s in ("_cam.csv", "_takeoff.txt", "_frames.csv", "_hands.txt", "_initanim.txt", "_attach.txt")]
     if not all(p.exists() for p in out):
         subprocess.run([HEAVY, sys.executable, __file__, "msm2rec", str(sdir), *map(str, out)], check=True)
     return tuple(out)
 
 
-def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, initanimf: Path) -> None:
+def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, initanimf: Path, attachf: Path) -> None:
     """camf, per recording frame: distance from MSM2's camera eye (mover_frame_b post 'cam' row 3 on the hero's
     FollowCameraMover) to the pitch_pivot joint the camera follows (fc_pivot_m pre 'm' row 3), camera.spec, and the
     camera's yaw (degrees, atan2 in (x, z) of the same matrix's row 2, its forward) and pitch (degrees up).
@@ -573,18 +590,20 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     handsf: per web zip entry from script frame 0 (zip_p_enter pre 'td', zip.spec), the hand it attached with: L
     (td +0x83 bit 0x1000), R (0x2000), - (neither or both); the plugin's zip_hands.
     initanimf: per swing InitAnim from script frame 0 (fn_132b040 pre 'rng', anim.spec), the game's RNG state 0xc149df8
-    it draws its weighted pick from, hex, comma-separated; the plugin's initanim_rng."""
+    it draws its weighted pick from, hex, comma-separated; the plugin's initanim_rng.
+    attachf: first swing OnEnter script row, 0x84-byte data, pre xform position/forward and the previous frame's
+    follow camera matrix (before this frame's camera update), in MSM2 space. Empty if the recording has no swing."""
     sys.path.insert(0, str(ROOT / "harness"))
     import recording
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
     rec = recording.load(sdir, {"mover_frame_b", "fc_pivot_m", "HeroStateJumpLocal_OnEnter", "zip_p_enter",
-                                    "fn_132b040"})
+                                    "fn_132b040", "HeroStateSwingLocal_OnEnter"})
     for need, spec in (("zip_p_enter", "zip.spec"), ("fn_132b040", "anim.spec")):
         if need not in {h.name for h in rec.hooks.values()}:
             raise RuntimeError(f"{sdir}: no {need} hook ({spec})")
     label = {d.id: (d.phase, d.label) for h in rec.hooks.values() for d in h.dumps}
     m4 = lambda b: np.frombuffer(b[:64], np.float32).reshape(4, 4).astype(float)
-    follow, eye, piv, jump, hands, rngs = set(), {}, {}, None, "", []
+    follow, eye, piv, jump, hands, rngs, attach = set(), {}, {}, None, "", [], None
     for c in rec.calls:
         dumps = {label[d.id]: d for d in c.dumps}
         hook = rec.hooks[c.hook].name
@@ -596,6 +615,12 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
                 if abs(fwd[1]) > 0.01:
                     raise RuntimeError(f"{sdir}: hero not upright at the takeoff (forward {fwd})")
                 jump = (c.frame - s0, dumps[(0, "data")].data, fwd[[0, 2]] / np.linalg.norm(fwd[[0, 2]]))
+        elif hook == "HeroStateSwingLocal_OnEnter":
+            if attach is None and c.phase == 0 and c.frame >= s0:
+                xf = m4(dumps[(0, "xform")].data)
+                if abs(xf[2, 1]) > 0.01:
+                    raise RuntimeError(f"{sdir}: hero not upright at the attach (forward {xf[2, :3]})")
+                attach = (c.frame, dumps[(0, "data")].data[:SWING_DATA_SIZE], xf)
         elif hook == "zip_p_enter":
             if c.phase == 0 and c.frame >= s0:
                 hand = struct.unpack_from("<I", dumps[(0, "td")].data, 0x83)[0] & 0x3000
@@ -619,6 +644,13 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     takeoff.write_text(f"{jump[0]}\n{jump[1].hex()}\n{jump[2][0]:.6f} {jump[2][1]:.6f}\n")
     handsf.write_text(hands + "\n")
     initanimf.write_text(",".join(rngs) + "\n")
+    if attach is None:
+        attachf.write_text("")
+    else:
+        fr, data, xf = attach
+        cam = eye[fr - 1]
+        attachf.write_text(f"{fr - s0}\n{data.hex()}\n" +
+                          " ".join(f"{v:.9g}" for v in (*xf[3, :3], *xf[2, [0, 2]], *cam[:, :3].flat)) + "\n")
     pads = {p.frame: p for p in rec.pads if p.source}
     with open(dtf, "w") as f:
         f.write("script_frame,dt,buttons,lt,rt,lx,ly,rx,ry\n")
@@ -695,6 +727,36 @@ def takeoff_seed(cfg: dict) -> tuple[int, str, float, float]:
     return int(row), b.hex(), round(fx * math.cos(a) - fz * math.sin(a), 6), round(fx * math.sin(a) + fz * math.cos(a), 6)
 
 
+def attach_seed(cfg: dict) -> list:
+    """swing_enter_swing / --enter-swing args: ROW HEX P V FX FZ C0..C11, in MSM2 axes at the GTA spot.
+    The static attach's entity-local points are world points (identity AttachTransform in SwingOnEnter); the host
+    keeps no MSM2 entity reference. Position/camera translations move relative to the recording's row-0 feet."""
+    sdir = ROOT / cfg["msm2"]
+    fields = msm2_rec(sdir)[5].read_text().split()
+    if not fields:
+        raise RuntimeError(f"{sdir}: no HeroStateSwingLocal_OnEnter after script frame 0")
+    row, data = int(fields[0]), bytearray.fromhex(fields[1])
+    p = np.array(list(map(float, fields[2:5])))
+    f = np.array([float(fields[5]), 0.0, float(fields[6])])
+    cam = np.array(list(map(float, fields[7:]))).reshape(4, 3)
+    ex, turn = gta_turn(cfg)
+    origin = gta_point(ex[0], "p")
+    spot = np.array([cfg["spot"][k] for k in ("x", "y", "z")])
+    to_gta = lambda v: np.array([v[0], -v[2], v[1]])
+    to_msm2 = lambda v: np.array([v[0], v[2], -v[1]])
+    direction = lambda v: to_msm2(turn(to_gta(v)))
+    point = lambda v: to_msm2(spot + turn(to_gta(v) - origin))
+    data[0x24:0x2c] = bytes(8)  # static attach in the host; no pointer into the MSM2 recording
+    for off in (0x2c, 0x38):
+        struct.pack_into("<3f", data, off, *point(np.array(struct.unpack_from("<3f", data, off))))
+    struct.pack_into("<3f", data, 0x6c, *direction(np.array(struct.unpack_from("<3f", data, 0x6c))))
+    velocity = direction(np.array([float(ex[row][k]) for k in ("vx", "vy", "vz")]))
+    forward = direction(f)
+    camera = np.vstack([*(direction(r) for r in cam[:3]), point(cam[3])])
+    return [row, data.hex(), *map(float, point(p)), *map(float, velocity), float(forward[0]), float(forward[2]),
+            *map(float, camera.flat)]
+
+
 def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
     cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
@@ -714,7 +776,8 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     """tse_game (`cmd`) on `pad` from start (x, y, z, heading) with the plugin's volumes, tuning and anim graph, the
     config's clock, weather, start (takeoff seed or perch) and MSM2's zip hands, and GTA's camera rotation (rx, rz) at the hand-over."""
     cond = f"{cfg['clock'][0]:02d}{cfg['clock'][1]:02d}_{cfg['weather']}"
-    seed = ["--enter-jump", *map(str, takeoff_seed(cfg))] if cfg.get("seed_takeoff") else \
+    seed = ["--enter-swing", *map(str, attach_seed(cfg))] if cfg.get("seed_attach") else \
+        ["--enter-jump", *map(str, takeoff_seed(cfg))] if cfg.get("seed_takeoff") else \
         ["--enter-perch", "0"] if cfg.get("start_perch") else []
     hands = zip_hands(cfg)
     seed += ["--zip-hands", hands] if hands else []
@@ -823,6 +886,9 @@ def gta_side(sdir: Path, name: str, meta: dict, dts: list[float]) -> tuple[dict,
         # the row's step (the log row is after it; the MSM2 export's v(s) is its row's step too, sbs_diff), over the
         # time the row was stepped with: the pad's MSM2 frame time in traversal, GTA's own while GTA drives
         p, q = ([float(x[k]) for k in ("x", "y", "z")] for x in (prv, r))
+        if meta.get("attach_seed") and s == meta["attach_seed"][0]:
+            seed = meta["attach_seed"]
+            p = [seed[2], -seed[4], seed[3] + 1]
         speed = math.dist(p, q) / (dts[s] if r["host"] != "gta" else float(r["dt"]))
         graph = graph_trace.gta(r)
         anim = f"graph {graph_trace.label(graph)}" if graph else f"clip {r['anim_clip']}"
@@ -836,7 +902,14 @@ PROBE_STILL, PROBE_TURN = 30, 30  # latency probe rows: still, then right stick 
 CAPTURE_SHOWN_MIN = 0.95  # video frames over the window's span per row
 def script_checks(gdir: Path, name: str, meta: dict, ss: list[int]) -> dict:
     """feelcheck's checks on the window's host frames, rows keyed by script frame."""
-    return feelcheck.checks(*feelcheck.load(gdir / f"sbs_{name}", meta["padscript_start"]["frame"]), ss)
+    rows, root = feelcheck.load(gdir / f"sbs_{name}", meta["padscript_start"]["frame"])
+    if meta.get("attach_seed"):
+        start = meta["attach_seed"][0]
+        # The setup teleport precedes the shown segment. Keep every subsequent state change and hand-back in
+        # the checks; no camera/root step may be hidden inside the traversal segment.
+        rows = {s: r for s, r in rows.items() if s >= start}
+        root = {s: r for s, r in root.items() if s >= start}
+    return feelcheck.checks(rows, root, ss)
 
 
 def font(size: int):
@@ -861,6 +934,8 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
         ltitle, lshort = "Engine (tse_game): Trevor stand-in", "engine"
     gv, gt, latency_ms = gta_side(gdir, name, meta, msm2_dts(cfg))
     s_from = cfg["window"][0] if s_from is None else s_from
+    if meta.get("attach_seed"):
+        s_from = max(s_from, meta["attach_seed"][0])
     s_to = cfg["window"][1] if s_to is None else s_to
     ss = [s for s in range(s_from, s_to) if s in mv and s in gv]
     if not ss:
@@ -895,6 +970,8 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
             if extra:
                 d.text((x + 20, 80), extra, font=small, fill=(180, 200, 255))
         d.text((PW - 130, PH - 34), f"script frame {s}", font=small, fill=(255, 255, 255))
+        if meta.get("attach_seed"):
+            d.text((20, PH - 34), f"Seeded attach, row {meta['attach_seed'][0]}", font=small, fill=(255, 220, 120))
         # strip chart: speed of both over the window, cursor at s
         y0, y1 = PH + 10, PH + STRIP - 20
         tx = lambda t: 60 + (t - s_from) / max(1, s_to - s_from) * (2 * PW - 80)
@@ -969,13 +1046,14 @@ def main() -> None:
     c.add_argument("dt", type=Path)
     c.add_argument("hands", type=Path)
     c.add_argument("initanim", type=Path)
+    c.add_argument("attach", type=Path)
     a = ap.parse_args()
     if a.cmd == "run":
         run(Path(a.config).resolve())
     elif a.cmd == "probe":
         probe(Path(a.config).resolve(), a.spots.resolve())
     elif a.cmd == "msm2rec":
-        msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt, a.hands, a.initanim)
+        msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt, a.hands, a.initanim, a.attach)
     elif a.cmd == "engine":
         engine(a.tse_game, Path(a.session).resolve(), a.config, a.s_to)
     else:

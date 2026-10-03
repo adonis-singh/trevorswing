@@ -102,10 +102,14 @@ def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
 
     mp = lambda s: sbs_host.gta_point(erows[s + 1], "p")
     hp = lambda s: np.array([float(hrows[s][k]) for k in ("x", "y", "z")]) - [0, 0, PED_ORIGIN]
+    seed = meta.get("attach_seed")
+    # A seeded attach moves from the held roof to the recorded entry. Compare subsequent movement from that
+    # supplied entry position, not from Trevor's held prefix (which is outside the shown segment).
+    hbase = np.array([seed[2], -seed[4], seed[3]]) if seed else hp(h - 1)
     m, g = {}, {}
     for s in range(h, end):
         er, hr = erows[s], hrows[s]
-        mo, ho = turn(mp(s) - mp(h - 1)), hp(s) - hp(h - 1)
+        mo, ho = turn(mp(s) - mp(h - 1)), hp(s) - hbase
         mv, hv = turn(mp(s) - mp(s - 1)) / dts[s], (hp(s) - hp(s - 1)) / dts[s]
         m[s] = {"state": MSM2_GROUP.get(er["state"], er["state"]), "pos": mo, "vel": mv, "energy": mv @ mv / 2 + G * mo[2],
                 "rope": float(np.linalg.norm(sbs_host.gta_point(er, "a") - mp(s))) if er["ax"] else None,

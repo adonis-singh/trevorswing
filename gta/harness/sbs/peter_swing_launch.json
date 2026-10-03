@@ -15,8 +15,8 @@
   ],
   "weather": "EXTRASUNNY",
   "window": [
-    0,
+    137,
     216
   ],
-  "seed_takeoff": true
+  "seed_attach": true
 }

@@ -10,6 +10,8 @@
 // with this 0xb0-byte request (FallData, MSM2 space) on row ROW, the hero facing (FX, 0, FZ), and no ground jump of
 // the ped's own before it.
 // --enter-perch starts HeroStateBeamIdle on row ROW on the LS point perch closest to the ped (the perched openings).
+// --enter-swing ROW HEX PX PY PZ VX VY VZ FX FZ C0..C11 matches swing_enter_swing: 0x84-byte SwingEnterData,
+// recorded feet/velocity/forward and camera XYZ rows in MSM2 space at the GTA spot. The shown segment starts there.
 // --zip-hands is the plugin's zip_hands: MSM2's hand per zip, which the zip's two-sided hand pick keeps.
 // --initanim-rng is the plugin's initanim_rng: MSM2's RNG state at each swing InitAnim (GraphSwingAnim::initAnimRng).
 // --camera-idle: seconds since the player last turned the camera before row 0 (Seed::cameraIdle; default 0).
@@ -43,16 +45,19 @@ int main(int argc, char** argv) {
     if (argc < 16)
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --tuning <.tst> "
               "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
-              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--answers <file>]");
+              "[--enter-swing ROW HEX P V FX FZ C0..C11] [--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--answers <file>]");
     GameSetup setup;
     setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
     setup.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
     setup.heading = std::stof(argv[9]);
     setup.cond.hour = 13, setup.cond.minute = 0, setup.cond.weather = "EXTRASUNNY";
     const std::string outDir = argv[5];
-    int every = 0, jumpRow = -1, perchRow = -1;
+    int every = 0, jumpRow = -1, perchRow = -1, swingRow = -1;
     uint8_t jumpReq[0xb0];
+    uint8_t swingReq[0x84];
     Game::Enter jump{jumpReq}, perch{nullptr, {}, true};
+    Game::Enter swing;
+    swing.swing = swingReq;
     for (int i = 10; i + 1 < argc; i += 2) {
         std::string k = argv[i], v = argv[i + 1];
         if (k == "--gta") setup.gtaDir = v;
@@ -74,6 +79,19 @@ int main(int argc, char** argv) {
             jumpRow = std::stoi(v);
             jump.forward = {std::stof(argv[i + 3]), 0.0f, std::stof(argv[i + 4])};
             i += 3;
+        } else if (k == "--enter-swing") {
+            if (i + 22 >= argc) fatal("--enter-swing ROW HEX P V FX FZ C0..C11");
+            const std::string h = argv[i + 2];
+            if (h.size() != 2 * sizeof swingReq) fatal("--enter-swing: want 0x84 bytes of hex");
+            for (size_t b = 0; b < sizeof swingReq; ++b) swingReq[b] = uint8_t(std::stoul(h.substr(2 * b, 2), nullptr, 16));
+            swingRow = std::stoi(v);
+            swing.pos = {std::stof(argv[i + 3]), std::stof(argv[i + 4]), std::stof(argv[i + 5])};
+            swing.vel = {std::stof(argv[i + 6]), std::stof(argv[i + 7]), std::stof(argv[i + 8])};
+            swing.forward = {std::stof(argv[i + 9]), 0.0f, std::stof(argv[i + 10])};
+            for (int r = 0; r < 4; ++r)
+                swing.camera.r[r] = {std::stof(argv[i + 11 + 3 * r]), std::stof(argv[i + 12 + 3 * r]),
+                                     std::stof(argv[i + 13 + 3 * r]), r == 3 ? 1.0f : 0.0f};
+            i += 21;
         } else if (k == "--camera") {
             if (i + 2 >= argc) fatal("--camera RX RZ");
             setup.aim = {true, std::stof(v), std::stof(argv[i + 2])};
@@ -87,6 +105,8 @@ int main(int argc, char** argv) {
     std::vector<mh::PadRow> pads = mh::loadPadFile(argv[4]);
     if (jumpRow >= static_cast<int>(pads.size())) fatal("--enter-jump: row past the script");
     if (perchRow >= static_cast<int>(pads.size())) fatal("--enter-perch: row past the script");
+    if (swingRow >= static_cast<int>(pads.size())) fatal("--enter-swing: row past the script");
+    if ((jumpRow >= 0) + (perchRow >= 0) + (swingRow >= 0) > 1) fatal("choose one scripted traversal entry");
     Game game(setup);
 
     std::filesystem::create_directories(outDir);
@@ -112,8 +132,10 @@ int main(int argc, char** argv) {
         const mh::Pad& pad = pads[f].pad;
         // The traversal steps with the row's MSM2 dt, as the plugin's padScriptDt
         const float dt = pads[f].dt > 0 ? pads[f].dt : 1.0f / 60.0f;
-        const Game::Enter* enter = static_cast<int>(f) == jumpRow ? &jump : static_cast<int>(f) == perchRow ? &perch : nullptr;
-        if (game.step(static_cast<uint32_t>(f), pad, dt, enter, jumpRow >= 0 || perchRow >= 0)) jumpRow = perchRow = -1;
+        const Game::Enter* enter = static_cast<int>(f) == jumpRow ? &jump : static_cast<int>(f) == perchRow ? &perch :
+                                  static_cast<int>(f) == swingRow ? &swing : nullptr;
+        if (game.step(static_cast<uint32_t>(f), pad, dt, enter, jumpRow >= 0 || perchRow >= 0 || swingRow >= 0))
+            jumpRow = perchRow = swingRow = -1;
         for (const audio::EngineAudio::Event& e : game.audioEvents())
             std::fprintf(audioCsv, "%zu,%u,%c,0x%08x,%d,%.3f,%.3f,%.3f\n", f, e.timeMs, e.kind, e.id, e.byRef, e.pos[0], e.pos[1], e.pos[2]);
         const StandInPed& ped = game.ped();

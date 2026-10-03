@@ -51,6 +51,9 @@ public:
         const uint8_t* jump = nullptr;
         msm2host::Vec3 forward{};
         bool perch = false;
+        const uint8_t* swing = nullptr;  // SwingEnterData 0x84, static world attach, MSM2 space
+        msm2host::Vec3 pos{}, vel{};  // the recorded hero's feet and velocity at the scripted attach
+        msm2host::Mat4 camera{};
     };
     // Frame `frame` (from 0) on `pad`; the traversal steps `dt`, everything else 1/60 s. On the ground the traversal's
     // jump check hands the ped over, in the air a fresh RT press, unless `enter` starts it now or `armed` says a scripted
