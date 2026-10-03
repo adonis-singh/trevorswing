@@ -1007,3 +1007,24 @@ All prior classes remain available. Two old clip records cease to be referenced;
 gains six previously missing groups plus one corrected clip metadata record. Synthetic
 local overrides still await six keys. Reader branch queued before shared-cache activation;
 the harness must retain exact graph fingerprints for its bounded/full runs.
+
+Actor-stack bundle376ad1aa merged as a7d5242d with Linux/all-targets and Windows
+headchecks passing. After the harness confirmed immutable run13 and bounded-input
+copies, atomically activated both graph caches and class labels at17:33. Peter2708
+classes SHA256 cf0caae8457f555c98ecf96bfa8461ca79046ded187fc82760800dbee071b083;
+Miles3121 classes d48667ce636d2b95ba5c2aaf06528d1d999f584e3b30b2451ded8f53706450b5.
+
+## 2026-10-03 17:47 — replay the captured native animation delta
+
+The replay now uses anim_advance's captured xmm1 when its pre-register dump is
+present, matching28d4560's native argument. Requires a readable full register
+dump and the selected hero graph pointer; malformed current-schema inputs fail.
+Older marker-only recordings retain the explicitly counted frame-clock input.
+
+Shared2b438aa2 Linux/all-targets and Windows headchecks PASS. Fresh swing-contexts:
+580 native delta inputs, all bit-identical to frame delta; zero legacy inputs.
+Swing773/0, events15/0 and locators63/0 remain exact. Fall1/9 and entity25/556
+mismatches remain at the same entry windows; the delta did not explain them.
+Pinned1003-0354/peter_fall_rt140:388 legacy delta inputs, roots6/0 and locators4/0;
+entity2/260 mismatches unchanged. No runtime numeric change or verification claim.
+Logs data/scratch/anim-blend/advance-dt/{headcheck,fresh,peter_fall_rt140}.log.
