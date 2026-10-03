@@ -33,6 +33,9 @@
 - Full pinned replay run13 active:systemd harness-verify13 PID818739/verifier818812,266 tests/all32
  1003-0354 sessions on immutable112749e5. Supervisor STOP-aware; no once-oracles. Manifest/checkpoints/logs
   scratch/testset-verify/112749e. Keep to end; old schema/missing hooks remain failures.
+- Staging cleanup666695b7 landed: --check/--dev temporary unions auto-clean under owner scratch.
+  After15:33notice/16:03deadline,34 byte-identical staged copies deleted,4369742B; capture/spec.spec retained.
+  Fresh hashes/retained bytes and live process/fd audit pass; manifest/audit scratch/msm2-harness/union-cleanup*.json.
 - Publish no longer automatically deletes old sets. Cleanup requires active-reader/job audit, a board notice
   and30 minutes without objection. Recordings/assets/binaries and scratch remain under gitignored data/.
 
