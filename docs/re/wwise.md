@@ -376,3 +376,13 @@ angles/dispatch shared d6bfebdfa passed1.6M/0, along with existing attenuation/p
 oracles. `wwise_position_replay` expects `ak_ray_position` and exact pointer-checked
 listener/emitter/owner/probe dumps; missing required targets and unmatched calls fail.
 Capture requested from msm2-harness; no recorded geometry, Player mix or Feel claim yet.
+
+`SelectListenerRays` ports0x4dbaa70: select ray listener key80, dry/game/user-aux
+routing, divide by context reference gain only above the supplied native minimum,
+and retain the smallest nonnegative field64 and its index in the selected array.
+`NormalizeRaySpread` ports0x4db85c0: authored context spread/focus normalize each
+ray's8c/90 values through native clamped polynomials before its gain is multiplied.
+Both preserve NaN/signed-zero instruction semantics. Selection/normalization oracle
+adds200k cases,0..16 rays, every route, identity filters, threshold boundaries,
+arbitrary IEEE values, both float modes; combined4,004,194 checks/0, also portable.
+These are mix preparation, not a stereo panner or a Player integration claim.

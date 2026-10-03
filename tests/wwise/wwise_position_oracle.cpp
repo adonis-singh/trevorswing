@@ -42,6 +42,8 @@ int main() {
   const auto setListener = o.fn<MSABI void (*)(void*, const SoundPosition*)>(0x4dbbbf0);
   const auto position = o.fn<MSABI float (*)(const void*, const void*, void*)>(0x4db82a0);
   const auto angles = o.fn<MSABI void (*)(const void*, const void*, float*, float*)>(0x4dba790);
+  const auto select = o.fn<MSABI uint32_t (*)(const void*, const void*, const AttenuationRay**, float*, float*, uint32_t*)>(0x4dbaa70);
+  const auto spread = o.fn<MSABI void (*)(uint32_t, float, float, const AttenuationRay**, float*)>(0x4db85c0);
   const auto parameters = o.fn<MSABI void (*)(const void*, const void*, const void*, float, float)>(0x4df7d60);
   o.exe.patch_jump(0x4da2e40, (const void*)&SetBuiltin);
   std::mt19937_64 rng(0x82a0);
@@ -149,8 +151,51 @@ int main() {
         if (bad++ < 12) std::printf("case %u dispatch differs\n", n);
       }
     }
+    Put(reinterpret_cast<void*>(o.exe.base + 0xaaaf1c8), 0, std::bit_cast<float>(0x37800000u));
+    for (unsigned n = 0; n < 100000; ++n) {
+      const uint32_t count = uint32_t(rng() % 17);
+      const uint64_t key = rng() % 4;
+      const uint32_t route = rng() % 5;
+      const float reference = n % 3 ? real(-0.01f, 2) : std::bit_cast<float>(uint32_t(rng()));
+      std::vector<AttenuationRay> rays(count);
+      for (auto& ray : rays) {
+        auto* bytes = reinterpret_cast<uint8_t*>(&ray);
+        for (unsigned i = 0; i < sizeof ray; ++i) bytes[i] = uint8_t(rng());
+        Put(&ray, 0x80, uint64_t(rng() % 4));
+        if (n % 3) {
+          ray.dry = real(-1, 2); ray.gameAux = real(-1, 2); ray.userAux = real(-1, 2);
+          Put(&ray, 0x64, real(-1, 1));
+          Put(&ray, 0x8c, real(-100, 200)); Put(&ray, 0x90, real(-100, 200));
+        }
+      }
+      std::array<uint8_t, 0x1b0> context{};
+      std::array<uint8_t, 0x10> array{};
+      Put(context.data(), 0x14, reference); Put(context.data(), 0x180, key);
+      Put(context.data(), 0x1a4, route);
+      Put(array.data(), 0, rays.data()); Put(array.data(), 8, count);
+      std::array<const AttenuationRay*, 17> selected{};
+      std::array<float, 17> gains{};
+      float minimum = 9;
+      uint32_t minimumIndex = 50;
+      const uint32_t size = select(context.data(), array.data(), selected.data(), gains.data(), &minimum, &minimumIndex);
+      auto got = SelectListenerRays(rays, key, route, reference, std::bit_cast<float>(0x37800000u));
+      const uint32_t portSize = uint32_t(got.rays.size());
+      check(&size, &portSize, 4, n, "selected count");
+      check(&minimum, &got.minimum, 4, n, "selected minimum");
+      check(&minimumIndex, &got.minimumIndex, 4, n, "selected minimum index");
+      for (unsigned i = 0; i < std::min(size, portSize); ++i) {
+        check(&selected[i], &got.rays[i].ray, sizeof(void*), n, "selected ray");
+        check(&gains[i], &got.rays[i].gain, 4, n, "selected gain");
+      }
+      const float baseSpread = n % 3 ? real(-100, 200) : std::bit_cast<float>(uint32_t(rng()));
+      const float baseFocus = n % 3 ? real(-100, 200) : std::bit_cast<float>(uint32_t(rng()));
+      spread(size, baseSpread, baseFocus, selected.data(), gains.data());
+      NormalizeRaySpread(baseSpread, baseFocus, got.rays);
+      for (unsigned i = 0; i < std::min(size, portSize); ++i)
+        check(&gains[i], &got.rays[i].gain, 4, n, "spread gain");
+    }
   }
   simd::setcsr(oldCsr);
-  std::printf("wwise position: 400000 cases, %zu checks, %zu mismatches\n", checks, bad);
+  std::printf("wwise position: 400000 geometry + 200000 selection cases, %zu checks, %zu mismatches\n", checks, bad);
   return bad ? 1 : 0;
 }

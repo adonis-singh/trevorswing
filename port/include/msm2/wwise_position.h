@@ -31,6 +31,21 @@ void SetListenerPosition(AudioListener& listener, const SoundPosition& position)
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray);
 std::array<float, 2> ListenerAngles(const AudioListener& listener, const AttenuationRay& ray);
 
+struct RayMix {
+  const AttenuationRay* ray;
+  float gain;
+};
+struct RaySelection {
+  std::vector<RayMix> rays;
+  float minimum = 1;  // smallest nonnegative ray+0x64; retained native selection metadata
+  uint32_t minimumIndex = UINT32_MAX;
+};
+// 0x4dbaa70: filter by listener key+0x80; normalize dry/game/user aux for routes0/1/2.
+RaySelection SelectListenerRays(std::span<const AttenuationRay> rays, uint64_t listener,
+                               uint32_t route, float referenceGain, float minimumGain);
+// 0x4db85c0: per-ray spread+0x8c/focus+0x90 relative to the context's spread/focus.
+void NormalizeRaySpread(float spread, float focus, std::span<RayMix> rays);
+
 struct BuiltinParameterEnv {
   virtual void Set(uint64_t object, uint32_t builtin, float value) = 0;
 };

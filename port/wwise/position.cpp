@@ -109,6 +109,51 @@ std::array<float, 2> ListenerAngles(const AudioListener& listener, const Attenua
   return {azimuth, elevation};
 }
 
+RaySelection SelectListenerRays(std::span<const AttenuationRay> rays, uint64_t listener,
+                               uint32_t route, float referenceGain, float minimumGain) {
+  RaySelection out;
+  const float normalizer = referenceGain > minimumGain ? div_ss(1, referenceGain) : 1;
+  for (const AttenuationRay& ray : rays) {
+    uint64_t key;
+    float value;
+    std::memcpy(&key, reinterpret_cast<const uint8_t*>(&ray) + 0x80, sizeof key);
+    if (key != listener) continue;
+    std::memcpy(&value, reinterpret_cast<const uint8_t*>(&ray) + 0x64, sizeof value);
+    if (!Below(value, 0) && (out.minimumIndex == UINT32_MAX || Below(value, out.minimum))) {
+      out.minimum = value;
+      out.minimumIndex = uint32_t(out.rays.size());
+    }
+    const float gain = route == 0 ? ray.dry : route == 1 ? ray.gameAux : route == 2 ? ray.userAux : 1;
+    out.rays.push_back({&ray, mul_ss(gain, normalizer)});
+  }
+  return out;
+}
+
+void NormalizeRaySpread(float spread, float focus, std::span<RayMix> rays) {
+  // Native0x8c1b1a4..1c0 polynomials, percentages clamped with COMISS/MINSS semantics.
+  const auto clamp = [](float x) { return Below(x, 0) ? 0 : Min(x, 100); };
+  const auto spreadGain = [&](float x) {
+    x = clamp(x);
+    float p = sub_ss(mul_ss(x, F(0x3579b7d2)), F(0x3937fd25));
+    p = sub_ss(mul_ss(p, x), F(0x3a96f69f));
+    return add_ss(mul_ss(p, x), F(0x3f7bfb6d));
+  };
+  const auto focusGain = [&](float x) {
+    x = clamp(x);
+    const float p = sub_ss(F(0x3b4f9bd8), mul_ss(mul_ss(x, F(0x2f110a24)), x));
+    return Min(add_ss(mul_ss(p, x), F(0x3f7b749a)), 1);
+  };
+  const float invSpread = div_ss(1, spreadGain(spread));
+  const float invFocus = div_ss(1, focusGain(focus));
+  for (RayMix& mix : rays) {
+    float raySpread, rayFocus;
+    std::memcpy(&raySpread, mix.ray->tail, sizeof raySpread);
+    std::memcpy(&rayFocus, mix.ray->tail + 4, sizeof rayFocus);
+    const float gain = mul_ss(mul_ss(spreadGain(raySpread), invSpread), mix.gain);
+    mix.gain = mul_ss(mul_ss(focusGain(rayFocus), invFocus), gain);
+  }
+}
+
 void PositionParameters(uint64_t object, uint16_t mask, const AudioListener& listener,
                         const AttenuationRay& ray, float speed, float extra, BuiltinParameterEnv& env) {
   constexpr float degrees = F(0x42652ee0);  // 0x530c2a0

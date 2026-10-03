@@ -23,3 +23,17 @@ Requested bounded ak_ray_position capture from msm2-harness, with exact label/of
 schema on board. Reader rejects missing nonzero probe/owner targets. No recorded
 geometry replay yet; no render, audio mix, gameplay integration or acceptance claim.
 Next: per-listener ray selection/spread/focus normalization and Player binding lifecycle.
+
+Follow-up fe865f764 published052d67acb Linux/Windows PASS; full existing Wwise suite
+11/11 PASS (16.55s), including2.2M geometry/setter checks0. Portable setter2.2M/0.
+Logs wwise-suite.log and position-portable.log. Strict replay source compiles;
+required recording still pending. No new game or render.
+
+Per-listener selection4dbaa70 and spread/focus normalization4db85c0 implemented.
+Targeted native+portable checks400k geometry +200k selection cases each:
+4,004,194 checks/0;0..16 rays including empty/filter-none, routes0..4, minimum
+tracking, arbitrary IEEE gains and clamp inputs. Linked existing shared oracle
+libraries; shared publication of this addition pending. It leaves panning/channel
+matrices and Player binding open. RE chain for next step in scratch/character-audio:
+ray-geometry.asm is4db9730 panner dispatch; panner.asm is2D fallback4db9570;
+source swing-port/attenuation_rays.asm is spatial preparation4db7870.
