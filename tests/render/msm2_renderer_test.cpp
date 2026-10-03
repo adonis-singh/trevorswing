@@ -79,7 +79,10 @@ int main(int argc,char** argv) {
     Cache cache("data/engine/cache");
     const msm2::assets::Archives archives(install);
     const auto catalogue=msm2::LoadSuitCatalogue(archives);
-    Renderer renderer(cache,readIplGroups("data/engine/ipl_active.txt"),{},install);
+    GraphicsDevice owner;
+    const auto device=owner.handle();
+    Renderer renderer(cache,readIplGroups("data/engine/ipl_active.txt"),{},install,&device);
+    if(renderer.device().device!=device.device)throw std::runtime_error("native renderer did not reuse supplied device");
     size_t frames=0;
     for(const auto hero:{msm2::Hero::Peter,msm2::Hero::Miles}) {
         const char* name=hero==msm2::Hero::Peter?"peter":"miles";

@@ -427,7 +427,7 @@ struct Renderer::Impl {
     std::span<const fmt::HatGeom> hatGeoms;
 
     Impl(const Cache& c, const std::unordered_set<std::string>& ipl, const std::vector<const char*>& instanceExtensions,
-         const std::string& install)
+         const std::string& install,const RenderDevice* sharedDevice)
         : cache(c),
           world(c, ipl),
           timecycle(c.timecycle),
@@ -464,7 +464,7 @@ struct Renderer::Impl {
                           timecycle.var("lod_mult_slod4")},
           distantHours{timecycle.visual("distantlights.hourStart"), timecycle.visual("distantlights.hourEnd"),
                        timecycle.visual("distantlights.streetLightHourStart"), timecycle.visual("distantlights.streetLighthourEnd")},
-          ctx(instanceExtensions,!install.empty()),
+          ctx(instanceExtensions,!install.empty(),sharedDevice),
           msm2Dir(install),
           programCache((std::filesystem::path(c.world.path()).parent_path()/"msm2_programs").string()),
           streamer(ctx, c, StreamBudget{}),
@@ -2466,8 +2466,8 @@ struct Renderer::Impl {
 };
 
 Renderer::Renderer(const Cache& cache, const std::unordered_set<std::string>& ipl,
-                   const std::vector<const char*>& instanceExtensions,const std::string& msm2Dir)
-    : impl_(std::make_unique<Impl>(cache, ipl, instanceExtensions,msm2Dir)) {}
+                   const std::vector<const char*>& instanceExtensions,const std::string& msm2Dir,const RenderDevice* sharedDevice)
+    : impl_(std::make_unique<Impl>(cache, ipl, instanceExtensions,msm2Dir,sharedDevice)) {}
 Renderer::~Renderer() = default;
 RenderDevice Renderer::device() const {
     const vk::Context& c = impl_->ctx;

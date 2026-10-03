@@ -1,4 +1,5 @@
 #include "vk.h"
+#include "tse/render_device.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -7,7 +8,19 @@
 
 namespace tse::vk {
 
-Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Programs) {
+Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Programs,const RenderDevice* sharedDevice) {
+    if(sharedDevice) {
+        instance=static_cast<VkInstance>(sharedDevice->instance);
+        phys=static_cast<VkPhysicalDevice>(sharedDevice->physicalDevice);
+        dev=static_cast<VkDevice>(sharedDevice->device);
+        queueFamily=sharedDevice->queueFamily;
+        if(!instance||!phys||!dev)fatal("missing shared render device");
+        ownsDevice_=false;
+        vkGetPhysicalDeviceMemoryProperties(phys,&memProps);
+        vkGetDeviceQueue(dev,queueFamily,0,&queue);
+        createPool();
+        return;
+    }
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "trevorswing";
     app.apiVersion = VK_API_VERSION_1_3;
@@ -119,6 +132,10 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
     dci.ppEnabledExtensionNames = extensions.data();
     VK(vkCreateDevice(phys, &dci, nullptr, &dev));
     vkGetDeviceQueue(dev, queueFamily, 0, &queue);
+    createPool();
+}
+
+void Context::createPool() {
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     pci.queueFamilyIndex = queueFamily;
@@ -128,8 +145,7 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
 Context::~Context() {
     vkDeviceWaitIdle(dev);
     vkDestroyCommandPool(dev, pool, nullptr);
-    vkDestroyDevice(dev, nullptr);
-    vkDestroyInstance(instance, nullptr);
+    if(ownsDevice_) {vkDestroyDevice(dev, nullptr);vkDestroyInstance(instance, nullptr);}
 }
 
 uint32_t Context::memType(uint32_t bits, VkMemoryPropertyFlags want) const {

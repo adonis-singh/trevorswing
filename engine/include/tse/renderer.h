@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "tse/cache.h"
+#include "tse/render_device.h"
 #include "tse/lighting.h"
 #include "tse/ped.h"
 #include "tse/world.h"
@@ -48,21 +49,15 @@ struct NativeCharacter {
     float deltaTime;  // actual simulation step, including recording playback
 };
 
-// The renderer's Vulkan objects, for a presenter on the same device and queue (SDL's Vulkan renderer in tse_play):
-// VkInstance, VkPhysicalDevice, VkDevice, and the family of the one graphics queue (queue index 0).
-struct RenderDevice {
-    void* instance;
-    void* physicalDevice;
-    void* device;
-    uint32_t queueFamily;
-};
-
 class Renderer {
 public:
     // instanceExtensions: what a window's presentation needs (SDL_Vulkan_GetInstanceExtensions); when given, the
-    // device also enables VK_KHR_swapchain.
+    // device also enables VK_KHR_swapchain. A sharedDevice from GraphicsDevice instead
+    // reuses its device/queue; its owner must outlive Renderer and all submitted work.
+    // Shared device and native presentation submissions must be externally serialized.
     Renderer(const Cache& cache, const std::unordered_set<std::string>& activeIplGroups,
-             const std::vector<const char*>& instanceExtensions = {}, const std::string& msm2Dir = {});
+             const std::vector<const char*>& instanceExtensions = {}, const std::string& msm2Dir = {},
+             const RenderDevice* sharedDevice = nullptr);
     ~Renderer();
     RenderDevice device() const;
     // The frame into the output image, a VkImage (R8G8B8A8_UNORM, cam.width x cam.height) returned as its handle,

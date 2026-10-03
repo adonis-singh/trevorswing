@@ -13,6 +13,8 @@
         if (r_ != VK_SUCCESS) ::tse::fatal(std::string(#x) + " failed: " + std::to_string(r_)); \
     } while (0)
 
+namespace tse {struct RenderDevice;}
+
 namespace tse::vk {
 
 struct Buffer {
@@ -35,7 +37,8 @@ class Context {
 public:
     // instanceExtensions: a window's presentation needs (VK_KHR_surface and the platform's); when given, the device
     // enables VK_KHR_swapchain
-    explicit Context(const std::vector<const char*>& instanceExtensions, bool msm2Programs = false);
+    explicit Context(const std::vector<const char*>& instanceExtensions, bool msm2Programs = false,
+                     const RenderDevice* sharedDevice = nullptr);
     ~Context();
     Context(const Context&) = delete;
     Context& operator=(const Context&) = delete;
@@ -64,7 +67,9 @@ public:
     VkPhysicalDeviceMemoryProperties memProps{};
 
 private:
+    void createPool();
     uint32_t memType(uint32_t bits, VkMemoryPropertyFlags want) const;
+    bool ownsDevice_ = true;
     VkDeviceSize deviceLocalUsed_ = 0;
 };
 

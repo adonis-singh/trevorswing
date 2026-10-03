@@ -1,5 +1,5 @@
 #include "tse/platform_window.h"
-#include "tse/renderer.h"
+#include "tse/render_device.h"
 #include <vulkan/vulkan.h>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -50,11 +50,36 @@ WindowEvent convert(const SDL_Event& event) {
     return out;
 }
 }
+PlatformVideo::PlatformVideo() {
+    checked(SDL_InitSubSystem(SDL_INIT_VIDEO),"SDL video");
+    try {mainThread();checked(SDL_Vulkan_LoadLibrary(nullptr),"SDL Vulkan loader");}
+    catch(...) {SDL_QuitSubSystem(SDL_INIT_VIDEO);throw;}
+}
+PlatformVideo::~PlatformVideo(){SDL_Vulkan_UnloadLibrary();SDL_QuitSubSystem(SDL_INIT_VIDEO);}
+std::vector<const char*> PlatformVideo::instanceExtensions() const {
+    mainThread();Uint32 count=0;const auto* values=SDL_Vulkan_GetInstanceExtensions(&count);
+    checked(values,"SDL Vulkan extensions");return {values,values+count};
+}
+namespace {
+WindowDisplay describeDisplay(uint32_t id) {
+    WindowDisplay result{};result.id=id;checked(result.id,"SDL display");
+    SDL_Rect r;checked(SDL_GetDisplayBounds(result.id,&r),"SDL display bounds");result.bounds={r.x,r.y,r.w,r.h};
+    checked(SDL_GetDisplayUsableBounds(result.id,&r),"SDL display usable bounds");result.usable={r.x,r.y,r.w,r.h};
+    result.contentScale=SDL_GetDisplayContentScale(result.id);checked(result.contentScale>0,"SDL display scale");return result;
+}
+}
+std::vector<WindowDisplay> PlatformVideo::displays() const {
+    mainThread();int count=0;auto* ids=SDL_GetDisplays(&count);checked(ids,"SDL displays");
+    std::vector<WindowDisplay> result;
+    try {for(int i=0;i<count;++i)result.push_back(describeDisplay(ids[i]));}
+    catch(...) {SDL_free(ids);throw;}
+    SDL_free(ids);return result;
+}
 struct PlatformWindow::Impl {
+    PlatformVideo video;
     SDL_Window* window=nullptr;
     Impl(const WindowSpec& spec) {
         if(spec.width<=0||spec.height<=0)throw std::invalid_argument("window dimensions must be positive");
-        checked(SDL_InitSubSystem(SDL_INIT_VIDEO),"SDL video");
         try {
             mainThread();
             SDL_WindowFlags flags=SDL_WINDOW_VULKAN;
@@ -65,17 +90,15 @@ struct PlatformWindow::Impl {
             window=SDL_CreateWindow(spec.title.c_str(),spec.width,spec.height,flags);checked(window,"SDL window");
             if(spec.x||spec.y)checked(SDL_SetWindowPosition(window,spec.x.value_or(SDL_WINDOWPOS_UNDEFINED),
                                                            spec.y.value_or(SDL_WINDOWPOS_UNDEFINED)),"SDL window position");
-        }catch(...) {if(window)SDL_DestroyWindow(window);SDL_QuitSubSystem(SDL_INIT_VIDEO);throw;}
+        }catch(...) {if(window)SDL_DestroyWindow(window);throw;}
     }
-    ~Impl(){SDL_DestroyWindow(window);SDL_QuitSubSystem(SDL_INIT_VIDEO);}
+    ~Impl(){SDL_DestroyWindow(window);}
 };
 PlatformWindow::PlatformWindow(const WindowSpec& spec):impl_(std::make_unique<Impl>(spec)){}
 PlatformWindow::~PlatformWindow()=default;
 void* PlatformWindow::handle() const{return impl_->window;}
-std::vector<const char*> PlatformWindow::instanceExtensions() const {
-    mainThread();Uint32 count=0;const auto* values=SDL_Vulkan_GetInstanceExtensions(&count);
-    checked(values,"SDL Vulkan extensions");return {values,values+count};
-}
+std::vector<const char*> PlatformWindow::instanceExtensions() const {return impl_->video.instanceExtensions();}
+
 WindowRect PlatformWindow::rectangle() const {
     mainThread();WindowRect result{};
     checked(SDL_GetWindowPosition(impl_->window,&result.x,&result.y),"SDL window position");
@@ -85,12 +108,8 @@ WindowBorders PlatformWindow::borders() const {
     mainThread();WindowBorders result{};
     checked(SDL_GetWindowBordersSize(impl_->window,&result.top,&result.left,&result.bottom,&result.right),"SDL window borders");return result;
 }
-WindowDisplay PlatformWindow::display() const {
-    mainThread();WindowDisplay result{};result.id=SDL_GetDisplayForWindow(impl_->window);checked(result.id,"SDL display");
-    SDL_Rect r;checked(SDL_GetDisplayBounds(result.id,&r),"SDL display bounds");result.bounds={r.x,r.y,r.w,r.h};
-    checked(SDL_GetDisplayUsableBounds(result.id,&r),"SDL display usable bounds");result.usable={r.x,r.y,r.w,r.h};
-    result.contentScale=SDL_GetDisplayContentScale(result.id);checked(result.contentScale>0,"SDL display scale");return result;
-}
+WindowDisplay PlatformWindow::display() const {mainThread();return describeDisplay(SDL_GetDisplayForWindow(impl_->window));}
+
 void PlatformWindow::show(){mainThread();checked(SDL_ShowWindow(impl_->window),"SDL show");}
 void PlatformWindow::hide(){mainThread();checked(SDL_HideWindow(impl_->window),"SDL hide");}
 void PlatformWindow::minimize(){mainThread();checked(SDL_MinimizeWindow(impl_->window),"SDL minimize");}

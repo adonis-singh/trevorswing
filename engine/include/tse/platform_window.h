@@ -31,6 +31,17 @@ struct WindowEvent {
     float x=0,y=0;
     std::string text;
 };
+// Video/display service can precede native window creation: obtain Vulkan instance
+// extensions and display geometry before GTA's device/window workers run.
+class PlatformVideo {
+public:
+    PlatformVideo();
+    ~PlatformVideo();
+    PlatformVideo(const PlatformVideo&)=delete;
+    PlatformVideo& operator=(const PlatformVideo&)=delete;
+    std::vector<const char*> instanceExtensions() const;
+    std::vector<WindowDisplay> displays() const;
+};
 class PlatformWindow {
 public:
     explicit PlatformWindow(const WindowSpec&);

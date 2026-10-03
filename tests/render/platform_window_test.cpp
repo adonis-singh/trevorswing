@@ -23,6 +23,10 @@ int main(int argc,char** argv) try {
     }
     const std::filesystem::path output=argc>1?argv[1]:"data/scratch/engine-render/window";
     std::filesystem::create_directories(output);
+    PlatformVideo video;
+    demand(!video.displays().empty(),"display enumeration before native window creation");
+    GraphicsDevice owner(video.instanceExtensions());
+    const auto device=owner.handle();
     PlatformWindow window({"trevorswing platform service",192,108,32,48,false,false,true,false});
     demand(window.handle()!=nullptr,"actual window missing");
     const auto windowProperties=SDL_GetWindowProperties(static_cast<SDL_Window*>(window.handle()));
@@ -36,8 +40,7 @@ int main(int argc,char** argv) try {
         demand(second.handle()!=window.handle(),"distinct windows share identity");
     }
     demand(SDL_GetWindowFromID(SDL_GetWindowID(static_cast<SDL_Window*>(window.handle())))==window.handle(),"secondary destruction invalidated window");
-    vk::Context context(window.instanceExtensions(),true);
-    RenderDevice device{context.instance,context.phys,context.dev,context.queueFamily};
+    vk::Context context({},true,&device);
     auto small=context.image(VK_FORMAT_R8G8B8A8_UNORM,64,36,1,
         VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,VK_IMAGE_ASPECT_COLOR_BIT);
     auto large=context.image(VK_FORMAT_R8G8B8A8_UNORM,128,72,1,

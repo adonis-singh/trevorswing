@@ -24,8 +24,11 @@ void barrier(VkCommandBuffer cb,VkPipelineStageFlags2 src,VkAccessFlags2 srcAcce
 }
 }
 int main() try {
-    vk::Context context({},true);
-    RenderDevice device{context.instance,context.phys,context.dev,context.queueFamily};
+    GraphicsDevice owner;
+    const auto device=owner.handle();
+    vk::Context context({},true,&device);
+    demand(context.dev==device.device,"borrowed context changed device");
+    {vk::Context sibling({},true,&device);} // destroying one consumer must leave device/other pools alive
     static const uint32_t shader[]={
 #include "gpu_buffer_test.comp.inc"
     };
