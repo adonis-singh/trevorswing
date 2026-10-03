@@ -1313,11 +1313,15 @@ void Graph::Advance(float dt, const Emit* emit) {
         }
       }
       Bind(*in);
+      const uint16_t before = emit ? emit->cmds.Top() : 0xffff;
       Clock(*in, dt, src, sync, emit);
       slotRecord_.at(layer) = in->window;
       src = &in->window;
       prev = in;
       if (emit) {
+        const uint16_t top = emit->cmds.Top();
+        in->commandOffset = top == before ? 0xffff : top;
+        in->commandBuffer = emit->cmds.Data();
         const bool additive = in->flags & kAdditive;
         if (layer == 0 && in == CurrentMut(0)) emit->cmds.MarkTop();
         if ((e > 0 && (in->flags & kPushed)) || single) {
@@ -1331,6 +1335,29 @@ void Graph::Advance(float dt, const Emit* emit) {
       ++e;
     }
   }
+  UpdateCompletion();
+}
+
+void Graph::AdvanceRetained(float dt, pose::Commands& commands) {
+  probes_.clear();
+  std::vector<int> order;
+  for (const auto& entry : layers_) order.push_back(entry.first);
+  std::sort(order.begin(), order.end());
+  for (const int layer : order)
+    for (Instance* in : layers_.at(layer)) {
+      if (!(in->flags & kActive)) continue;
+      if (in->commandOffset != 0xffff && in->commandBuffer != commands.Data())
+        Fail("retained phase update needs the last emitted command buffer", in->handle);
+      AdvancePhase(*in, dt, in->duration);
+      SyncRecord& record = slotRecord_.at(layer);
+      commands.Advance(in->commandOffset, float(sf(dt) * sf(in->rate)), record);
+      in->window = record;
+    }
+  UpdateCompletion();
+  commands.ResumeRetained();
+}
+
+void Graph::UpdateCompletion() {
   completion_ = {};
   for (const auto& [layer, instances] : layers_)
     for (const Instance* in : instances)

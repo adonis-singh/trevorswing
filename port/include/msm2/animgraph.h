@@ -159,6 +159,8 @@ struct Instance {
   float blendElapsed = 0, weight = 0, blendSecs = 0, blendInv = 0;  // +0x40c..+0x418
   std::array<float, 4> words;  // +0x41c..+0x428 class words 14..17
   SyncRecord window;    // +0x3d0 the root node's record after the last clock (0x28db140)
+  uint16_t commandOffset = 0xffff;  // +0x3cc, subtree in the last emitted command buffer (28d4f19)
+  const uint8_t* commandBuffer = nullptr;  // borrowed; retained updates require the same living Commands
   bool synced = false;  // +0x8 bit 1: a clip node phase-synced in the last clock (0x28dc900)
   bool picked = false;    // a random choice was made (Pick)
   bool subClass = false;  // a clip node plays another class (nested graph, not ported): no clip, 1/30 s
@@ -201,6 +203,10 @@ class Graph final : public anim::AnimGraph {
     const Clips& clips;
   };
   void Advance(float dt, const Emit* emit);
+  // 28d4560 bit4 without bit1/2: advance active phases and shift their retained command subtrees.
+  // No bindings, blend update, node evaluation or update-count increment. Keep the last emitted Commands
+  // alive; Finish again before pose evaluation. This does not evaluate the pose or retained-command events.
+  void AdvanceRetained(float dt, pose::Commands& commands);
   // Actor tags (kFallMode etc.) read by tag bindings and clip groups; value 0 removes the tag (0x28f3b50).
   void SetTag(uint32_t key, uint32_t value);
   std::vector<std::pair<uint32_t, uint32_t>> Tags() const { return {tags_.begin(), tags_.end()}; }
@@ -363,6 +369,7 @@ class Graph final : public anim::AnimGraph {
   // A clip node's clip time at instance phase p after `loops` laps (0x28dddf0 without a bound phase).
   float ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p, uint16_t loops) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
+  void UpdateCompletion();  // 28d4560 active/non-looping/ended and settled layer masks
   // The layer's current (0x28d5610 per layer): its last active instance not blending, else the heaviest blending
   // in, else the heaviest blending out; nullptr when none is active.
   static Instance* PickCurrent(const std::vector<Instance*>& list);

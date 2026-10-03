@@ -111,6 +111,7 @@ int main() {
       k.eq_u32(in!=nullptr,(flags&kActive)!=0,"retained",n);
       if(!in)continue;
       k.eq_u32(in->flags,flags,"flags",n);
+      k.eq_u32(in->commandOffset,get<uint16_t>(e.data(),0x3cc),"subtree offset",n);
       const float blend[]={in->blendElapsed,in->weight,in->blendSecs,in->blendInv};
       k.eq_bytes({reinterpret_cast<const uint8_t*>(blend),sizeof blend},{e.data()+0x40c,sizeof blend},"blend state",n);
     }

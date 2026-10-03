@@ -377,6 +377,9 @@ uint8_t* Commands::Advance(uint16_t node, float delta, SyncRecord& record) {
   if (node != 0xffff && node >= Get<uint16_t>(buffer_.data() + 4)) Fail("retained command offset outside buffer");
   return reinterpret_cast<uint8_t*>(cmdAdvance(buffer_.data(), &record, delta, node));
 }
+void Commands::ResumeRetained() {
+  if (Get<int16_t>(buffer_.data() + 0x1c) == -2) Put<int16_t>(buffer_.data() + 0x1c, 0);
+}
 
 Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent) {
   const ModifierScope modifiers(commands);

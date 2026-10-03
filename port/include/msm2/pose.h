@@ -111,6 +111,8 @@ class Commands {
   // 291f4a0: advance a retained subtree's sample times and return its native phase record; no new nodes.
   // delta is already the instance's dt*rate. 0xffff keeps the record and returns null.
   uint8_t* Advance(uint16_t node, float delta, SyncRecord& record);
+  // 28d4826: after retained updates, restore a finished buffer's one-node stack for the next Finish.
+  void ResumeRetained();
   const uint8_t* Data() const { return buffer_.data(); }
   // Header +0x18: the nodes pushed so far (0x28db880 compares it around a child's evaluation).
   uint16_t Nodes() const;

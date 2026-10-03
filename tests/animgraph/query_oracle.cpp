@@ -57,6 +57,112 @@ std::vector<std::array<uint8_t, 0x470>> instances;
 MSABI void* lookup(void*, uint32_t handle) {
   return handle && handle <= instances.size() ? instances[handle - 1].data() : nullptr;
 }
+// Node/command evaluation is fixture input here; original28d4560 bit4, phase clocks and command shifts run
+// unchanged. Native and port receive the same independently relocated retained command bytes.
+void retained(ts::Oracle& o, ts::Checker& k, const char* dir) {
+  o.exe.patch_jump(0x28b6720, reinterpret_cast<const void*>(&lookup));
+  const auto native = o.fn<MSABI void* (*)(void*, float, uint16_t)>(0x28d4560);
+  const auto finish = o.fn<MSABI void (*)(void*)>(0x2920b00);
+  const assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
+  uint64_t calls = 0, active = 0, held = 0, negative = 0;
+  for (const char* hero : {"peter", "miles"}) {
+    auto source = Data::Load(std::string(dir) + "/" + hero + ".tsag");
+    auto data = std::make_shared<Data>(*source);
+    for (uint32_t j = 0; j != 4; ++j) {
+      auto c = source->Class(j == 2 ? 0x96d8236fu : 0xecb475a5u);
+      c.w[0] = 0xf0000000u + j;
+      c.w[12] = j < 2 ? 0 : j == 2 ? 1 : 23;
+      if (j == 3) c.w[2] |= kAdditive;
+      data->classes[c.hash()] = std::move(c);
+    }
+    const pose::Rig rig(archives.Extract(HeroModel(hero)));
+    const auto sets = Animsets(archives, hero);
+    const Clips clips(archives, sets, rig);
+    for (uint64_t n = 0; n != 5000; ++n) {
+      Graph graph(data, [](int) { return 0; });
+      graph.SetTag(0x5398d53b, 0xf467ab84);
+      graph.SetTag(0x06341694, 0x4796a3f6);
+      const uint32_t count = 1 + uint32_t(n % 4);
+      for (uint32_t j = 0; j != count; ++j) graph.Request(0xf0000000u + j, .25f);
+      pose::Commands commands(0x4000, 0x32, 0);
+      const Graph::Emit emit{commands, clips};
+      graph.Advance(.001f * float(1 + draw() % 200), &emit);
+      commands.Finish();
+      const auto nodeCount = commands.Nodes();
+      alignas(16) std::array<uint8_t, 0x4000> nativeCommands{};
+      std::memcpy(nativeCommands.data(), commands.Data(), nativeCommands.size());
+      auto relocate = [](uint8_t* bytes, uint64_t from, uint64_t to) {
+        const auto stack = get<uint64_t>(bytes, 8) - from;
+        const auto dataOffset = get<uint64_t>(bytes, 0x10) - from;
+        for (size_t p = stack; p < dataOffset; p += 8) {
+          const auto pointer = get<uint64_t>(bytes, p);
+          if (pointer >= from && pointer < from + 0x4000) put(bytes, p, pointer - from + to);
+        }
+        put(bytes, 8, stack + to); put(bytes, 0x10, dataOffset + to);
+      };
+      relocate(nativeCommands.data(), uint64_t(commands.Data()), uint64_t(nativeCommands.data()));
+      alignas(16) std::array<uint8_t, 0x470> runtime{};
+      std::array<std::array<uint8_t, 0x40>, 24> slots{};
+      std::vector<Instance*> portInstances;
+      std::vector<std::vector<uint8_t>> nodeInputs;
+      instances.clear(); instances.reserve(4);
+      uint8_t* previous = nullptr;
+      for (int layer : {0, 1, 23}) {
+        const auto& list = graph.Layer(layer);
+        if (list.empty()) continue;
+        auto* slot = slots[layer].data();
+        if (previous) put(previous, 0x38, slot); else put(runtime.data(), 0x50, slot);
+        previous = slot; slot[0] = uint8_t(layer); slot[1] = uint8_t(list.size());
+        std::memcpy(slot + 0x1c, &list.back()->window, sizeof(SyncRecord));
+        for (size_t j = 0; j != list.size(); ++j) {
+          auto* in = list[j];
+          // Retained blends, inactive entries, missing subtrees and positive/negative rates.
+          in->rate = n % 11 == 0 ? -1.f : n % 13 == 0 ? 0.f : .25f + float(draw() % 200) * .01f;
+          if (n % 7 == 0) in->flags &= ~kActive;
+          if (n % 17 == 0) in->commandOffset = 0xffff;
+          auto& e = instances.emplace_back();
+          packClock(e.data(), *in); e[0x1e] = uint8_t(layer);
+          put(e.data(), 0x3cc, in->commandOffset);
+          std::memcpy(e.data() + 0x3d0, &in->window, sizeof(SyncRecord));
+          put(e.data(), 0x3e4, in->updates); put(e.data(), 0x3e8, in->step);
+          put(slot, 4 + 4 * j, uint32_t(instances.size()));
+          portInstances.push_back(in); nodeInputs.push_back(in->blob);
+        }
+      }
+      put(runtime.data(), 0x408, nativeCommands.data());
+      for (uint32_t step = 0; step != 4; ++step) {
+        const float dt = step == 0 ? 0.f : step == 1 ? 1.f / 60.f : step == 2 ? -1.f / 30.f : float(int32_t(draw() % 10001) - 5000) * .001f;
+        held += dt == 0.f; negative += dt < 0.f;
+        native(runtime.data(), dt, 4);
+        graph.AdvanceRetained(dt, commands);
+        const auto masks = graph.Completion();
+        k.eq_bytes({reinterpret_cast<const uint8_t*>(&masks), sizeof masks},
+                   {runtime.data() + 0x38, sizeof masks}, "retained masks", calls);
+        k.eq_u32(commands.Nodes(), nodeCount, "retained node count", calls);
+        for (size_t j = 0; j != portInstances.size(); ++j) {
+          const auto* in = portInstances[j]; const auto& e = instances[j];
+          alignas(16) std::array<uint8_t, 0x470> state = e;
+          packClock(state.data(), *in);
+          put(state.data(), 0x3cc, in->commandOffset);
+          std::memcpy(state.data() + 0x3d0, &in->window, sizeof(SyncRecord));
+          put(state.data(), 0x3e4, in->updates); put(state.data(), 0x3e8, in->step);
+          k.eq_bytes(state, e, "retained whole instance clock", calls);
+          k.eq_bytes(in->blob, nodeInputs[j], "retained node inputs unchanged", calls);
+          active += bool(in->flags & kActive);
+        }
+        std::array<uint8_t, 0x4000> actual{}, expected = nativeCommands;
+        std::memcpy(actual.data(), commands.Data(), actual.size());
+        relocate(actual.data(), uint64_t(commands.Data()), 0);
+        relocate(expected.data(), uint64_t(nativeCommands.data()), 0);
+        k.eq_bytes(actual, expected, "retained whole command buffer", calls);
+        commands.Finish(); finish(nativeCommands.data());
+        ++calls;
+      }
+    }
+  }
+  std::printf("native retained graph %llu updates/%llu active instance clocks, %llu held/%llu negative; node inputs preserved\n",
+              (unsigned long long)calls, (unsigned long long)active, (unsigned long long)held, (unsigned long long)negative);
+}
 MSABI void syncBoundary(void*, void*, float, uint16_t) {}
 void masks(ts::Oracle& o, ts::Checker& k) {
   o.exe.patch_jump(0x28b6720, reinterpret_cast<const void*>(&lookup));
@@ -177,6 +283,7 @@ int main(int argc, char** argv) {
   ts::Checker k{"graph_query_oracle"};
   clock(o, k);
   ts::set_game_mxcsr();
+  retained(o, k, argv[1]);
   masks(o, k);
   readiness(o, k, argv[1]);
   return k.report();

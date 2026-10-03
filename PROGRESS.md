@@ -1604,3 +1604,7 @@ SBS814f1c5bc retains recorded dt precision: original504 f64 samples and429 produ
 rows have0 byte/float32-button differences; five cache cases pass. Daily recording remains active
 with frozen2769 hooks, run14 waits for the completed audited corpus, and the prior32-session pin
 remains current. No motion, full-suite or Feel acceptance claim; Swing/charge failures are retained.
+2026-10-04 01:23 anim-blend: native retained Graph phase-only wrapper and emitted subtree offsets ported.
+Original28d4560 bit4 native+portable each40k updates/59,984 active clocks0; query3.282M0 each, emitted-offset
+blend2.073M0 each. Shared build pending; actual retained pose/event replay consumer still pending.
+Evidence docs/log/anim-blend.md and scratch/anim-blend/retained-graph; no runtime/Feel claim.

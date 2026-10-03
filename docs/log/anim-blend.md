@@ -1555,3 +1555,27 @@ record40+index*stride48 after3093c20 index lookup. Release29618e0 validates pool
 actual unload services on1->0 before owned creation-data teardown28a8a60. C++ Archives/ActorComponent are
 metadata readers, not native asset refs; a native loader/resource owner remains required. No ID cast, synthetic
 reference or actor-pool/lifecycle edit. Lead retains actor creation/allocator integration ownership.
+
+### 2026-10-04 01:23 — retained graph phases and subtree lifetime
+
+Graph::AdvanceRetained models native28d4560 bit4 without node/blend bits1/2: sorted slots and active entries,
+28dbb30 phase/loops/ended update, actual291f4a0 dt*rate over instance+3cc subtree, slot sync record copied to
+instance window, completed/settled layer masks. No bindings, node resolution/evaluation, blend/step change or
+update-count increment. Commands::ResumeRetained preserves native28d4826's finished-stack -2->0 restore;
+caller Finish precedes pose evaluation. Full Advance records each subtree after clock and before layer blending,
+with ffff on no new output, matching28d4f19. Borrowed Commands/Clips must remain alive; passing another buffer
+for a retained nonempty subtree fails explicitly. Pose and retained-command event evaluation are separate.
+
+Extended existing graph_query_oracle before its controlled sync mask boundary. Fixture feeds original28d4560
+bit4 a relocated copy of the port's previously emitted commands and matching instances/slots; only registry
+lookup is hosted. Native phase clock and291f4a0/clip sync callees run unpatched. Four sequential updates over
+5000 retained graphs per hero compare whole buffers, scattered whole instance clock/window state, masks and
+unchanged node inputs; active/inactive, missing-offset, held/negative/positive rates and dt, additive/blending
+layers0/1/23 all exercised. This verifies the retained wrapper, not independent initial node emission.
+
+Narrow changed-unit runs linked against published058abe5bb: native and portable each40000 updates/59984 active
+instance clocks,10000 held/15053 negative dt,zero mismatches; combined query oracle3,282,049 checks0 each.
+Existing blend oracle now also compares native instance+3cc output offsets, native/portable each50000 graphs
+/2,073,434 checks0. No new recording or private whole-tree build. Logs retained-graph/{native,portable}.log
+and blend-{native,portable}.log with exit0. Shared build/default pose+runtime regression follows. Retained
+command event delivery and fresh graph replay consumer remain pending, so phase-only coverage is not promoted.
