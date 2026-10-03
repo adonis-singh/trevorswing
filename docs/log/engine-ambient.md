@@ -661,3 +661,10 @@ controlled OS requests. Window/message and committed heap schemas in
 `docs/re-gta/boot.md` handed renderer. Added existing translated callback dispatch
 and guarded retained frame stack for physics/world owners; retained timer lifetime
 is required by frame services. Shared build and dispatch checks pending.
+
+20:20 checkpoint:86154a890 mergedb161c5aec Linux/Windows PASS. Public
+runCallback vs original device-ready leaf100k/12.8M guarded bytes0
+(`boot/callback-check-shared.log`). Message loop1f43400+input pump6d8220
+translated to individual OS boundaries; outer loop original oracle200k/4,245,612
+ordered calls0. Input pump, WndProc and SDL event conversion not verified.
+Next: actual GPU buffer COM adapter over renderer published402033498.

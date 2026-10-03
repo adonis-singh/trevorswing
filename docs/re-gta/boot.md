@@ -450,14 +450,19 @@ border/metric answers are controlled boundaries, not a Windows/SDL equivalence
 claim. Fixtures: `data/scratch/engine-ambient/boot/window-rect-check*`.
 
 The current diagnostic stops at **LoadIconA**, return1f42ec1. No game/window
-was created. Message loop `1f43400` remains an explicit stop: it first signals
+was created. Message loop `1f43400` and pump `6d8220` are translated to explicit OS boundaries.
+The loop first signals
 G4f07728 through1388d0, then WaitMessage, increments byteG4f07598, calls WaitForSingleObject(G4f075b0,0) without using its result, calls native
 message pump6d8220, decrements the byte and releases one semaphore count. It calls optional G2e1daf0 after each pump and exits on
 the pump's nonzero result. Native6d8220 drains PeekMessageW(remove1),
 TranslateMessage and DispatchMessageW, stopping at WM_QUIT0x12, and updates
 cursor/focus/input state. A platform wake must feed translated WndProc1f435f0;
 it must not execute an original-code pointer or simply skip these state writes.
-Actual SDL message conversion/pump scheduling and callback closure remain open.
+Actual SDL message conversion/pump scheduling and WndProc callback closure remain open.
+The emitted outer loop matches200k native cases/4,245,612 ordered boundary calls,
+including optional callbacks,8-bit wrapping and full pump return values whose low
+byte controls exit. Wait/pump/synchronization answers are controlled boundaries;
+this does not verify the input pump itself or SDL event conversion.
 
 ### Exact committed-buffer heap selection
 
@@ -492,3 +497,7 @@ must remain serialized on the boot thread; the TimerHost passed to boot must
 outlive subsequent frames. Startup completion is still required before the world
 scheduler may consume these objects. The old end-of-boot timer-pointer clear is
 removed because the same native services are used by frame callbacks.
+
+Publishedb161c5aec callback dispatch:100k original device-ready leaf calls match
+12.8M guarded object bytes. This checks the exported dispatch boundary without
+claiming successful boot or initialized simulator/world objects.
