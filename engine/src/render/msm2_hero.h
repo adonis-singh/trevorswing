@@ -41,6 +41,9 @@ struct Msm2WorldGpuSettings {
     uint32_t frameIndex,performanceMode,terrainQuadsPerMeter;
     bool forceFastSsr,hdrEnabled;
     float hdrValue2910,hdrValue2918;
+    // Reflection defaults 2fec560 -> 2ff2370 (RenderSettingsUser) and 2fec590 (RayTracingSettings).
+    // Frame/performance/HDR fields start unset; the scene supplies its live state.
+    static Msm2WorldGpuSettings Defaults();
 };
 struct Msm2WorldGpuInput {
     std::span<const uint8_t> context; // RenderContext offsets +0xb4..+0x11d8

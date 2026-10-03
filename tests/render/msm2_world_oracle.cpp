@@ -22,6 +22,8 @@ std::array<uint8_t,0x2000> teb;
 MSABI uint64_t zero() { return 0; }
 MSABI void nothing() {}
 MSABI void* tlsGet(uint32_t) { return threadData.data(); }
+std::array<uint8_t,512> defaultsAllocation;
+MSABI void* allocate() { return defaultsAllocation.data(); }
 MSABI uint64_t actorId(const void* actor) {
     if(actor!=current->view.data()+0x5a0)std::abort();
     return current->rippleBlockerId==UINT32_MAX?0:64;
@@ -90,6 +92,23 @@ int main() {
     constexpr uint32_t special[]{0,0x80000000,1,0x80000001,0x007fffff,0x00800000,0x3f000000,0xbf000000,
         0x3f800000,0xbf800000,0x7f800000,0xff800000,0x7fc00000,0x7f800001,0xffc12345};
     size_t failures=0,words=0,missingView=0,missingAtmo=0,activeShadow=0,missingShadow=0;
+    // Only allocation/string/container setup is adapted for reflection defaults; all tested scalar stores
+    // execute in the native initializers. These adapters are outside the world-buffer writer's call tree.
+    jump(exe,0x30a47d0,reinterpret_cast<void*>(&allocate));
+    for(uint32_t rva:{0x30c9440u,0x3046fb0u,0x3047930u})jump(exe,rva,reinterpret_cast<void*>(&nothing));
+    using Init=uint8_t(MSABI*)(void*);
+    reinterpret_cast<Init>(exe.va(0x2fec560))(reinterpret_cast<void*>(exe.va(0xc144400)));
+    reinterpret_cast<Init>(exe.va(0x2fec590))(reinterpret_cast<void*>(exe.va(0xc144190)));
+    const auto defaults=tse::Msm2WorldGpuSettings::Defaults();
+    const std::array<std::pair<uint32_t,float>,12> baseline{{{0xc144638,defaults.value638},{0xc1444d0,defaults.value4D0},
+        {0xc1446a8,defaults.value6A8},{0xc1441d8,defaults.glossInterval},{0xc1441dc,defaults.glossThreshold},
+        {0xc1441ac,defaults.value1AC},{0xc1446b0,defaults.value6B0},{0xc1446a0,defaults.value6A0},{0xc1446a4,defaults.value6A4},
+        {0xc14446c,defaults.value46C},{0xc144470,defaults.value470},{0xc144474,defaults.value474}}};
+    for(auto [rva,value]:baseline)if(std::memcmp(reinterpret_cast<void*>(exe.va(rva)),&value,4)) {
+        ++failures;std::printf("reflection default +%x differs\n",rva);
+    }
+    if(*reinterpret_cast<uint32_t*>(exe.va(0xc144674))!=defaults.terrainQuadsPerMeter)++failures;
+    std::printf("native reflected world settings:13 fields/%zu differences\n",failures);
     std::array<size_t,296> offsets{};
     const uint32_t previousCsr=simd::getcsr();
     for(uint32_t mode:{0u,0x8040u}) {

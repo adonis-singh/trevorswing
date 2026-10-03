@@ -136,6 +136,12 @@ std::array<uint32_t,152> msm2Viewport(const Camera& current, const Camera& previ
     return out;
 }
 
+Msm2WorldGpuSettings Msm2WorldGpuSettings::Defaults() {
+    // RenderSettingsUser c144400 +238/d0/2a8/2b0/2a0/2a4/6c/70/74/274;
+    // RayTracingSettings c144190 +48/4c/1c. Native reflection defaults, not file-image zeros.
+    return {64,1.5f,.5f,.32f,.44f,8,100,0,0,60,200,1.35f,0,0,64,false,false,0,0};
+}
+
 void msm2WorldGpu(std::array<uint32_t,296>& out,const Msm2WorldGpuInput& input) {
     if(!input.settings) throw std::runtime_error("MSM2 world settings missing");
     const auto& cfg=*input.settings;
