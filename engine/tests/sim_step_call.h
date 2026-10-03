@@ -4,6 +4,7 @@
 // <dir>/run).
 #pragma once
 
+#include "physics_fixture.h"
 #include "body_residue.h"
 #include "../src/core/lifted/teb.h"
 #include "../src/physics/simulator/simulator.h"

@@ -1,4 +1,5 @@
-#include "nm.h"
+#include "tse/euphoria.h"
+#include "tse/traffic.h"
 
 #include <cmath>
 #include <cstdint>
@@ -29,6 +30,16 @@ void nmPost(uint64_t rsp, uint64_t inst, uint64_t name, uint64_t params) {
 uint64_t nmActivate(uint64_t rsp, uint64_t inst, uint64_t a, uint64_t b, uint64_t c) {
     return f2116fd0::liftedNmActivate(rsp, reinterpret_cast<const void*>(inst), reinterpret_cast<const void*>(a),
                                       reinterpret_cast<const void*>(b), reinterpret_cast<const void*>(c));
+}
+
+void runTask(LiftCpu& cpu) { f2116fd0::f141e20(cpu); }
+void runWorker(LiftCpu& cpu, uint64_t target) {
+    switch(liftCode(target)) {
+    case 0x21b5660: f2116fd0::f21b5660(cpu); return;
+    case 0x21b8bd0: f2116fd0::f21b8bd0(cpu); return;
+    case 0x21b9770: f2116fd0::f21b9770(cpu); return;
+    default: liftBadTarget(0x141e37,liftCode(target));
+    }
 }
 
 }  // namespace tse::euphoria

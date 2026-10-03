@@ -4,6 +4,8 @@
 #pragma once
 #include <cstdint>
 
+struct LiftCpu;
+
 namespace tse::euphoria {
 
 // 0x2116e00(engine [0x4f45dd8], dt): the pre-step (dt at +0x304, max(dt, 1/60) at +0x308, 0x2130ba0, 0x2126550).
@@ -18,5 +20,11 @@ void nmPost(uint64_t rsp, uint64_t inst, uint64_t name, uint64_t params);
 // (inst +0xd0), the character and its behaviours (0x217dd40) and its incoming transforms seeded from the skeleton
 // (0x2112cc0). Returns the base activation's result.
 uint64_t nmActivate(uint64_t rsp, uint64_t inst, uint64_t a, uint64_t b, uint64_t c);
+
+// Existing RAGE worker wrapper141e20 and its three recorded NM task callbacks.
+// The actual queue service owns scheduling/node lifetime. These execute on its supplied CPU/stack,
+// preserving native register, task and completion writes; unknown/unrecorded paths fail explicitly.
+void runTask(LiftCpu& cpu);
+void runWorker(LiftCpu& cpu, uint64_t target);
 
 }  // namespace tse::euphoria

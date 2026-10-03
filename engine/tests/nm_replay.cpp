@@ -10,7 +10,7 @@
 // WakeAllConditionVariable (thread-safe static init, injuredOnGround's first step) wakes nobody, the replay runs one thread.
 //   tse_nm_replay <dir> [--missing out] [--trace out] [--poison seed]
 #include "sim_step_call.h"
-#include "../src/euphoria/nm.h"
+#include "tse/euphoria.h"
 
 uint32_t liftTimeGetTime() { return held::timeRead(); }
 
@@ -117,6 +117,8 @@ bool taskWorkerWord(uint64_t a) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    PhysicsFixture fixture;
+    tse::traffic::TrafficServiceScope services(fixture);
     const held::Call calls[] = {
         {"nm_activate", {}, setup, 0x2114060,
          [](const ts::Regs& r) { tse::euphoria::nmActivate(r.rsp, r.rcx, r.rdx, r.r8, r.r9); }, held::placeWakeNobody, nullptr,

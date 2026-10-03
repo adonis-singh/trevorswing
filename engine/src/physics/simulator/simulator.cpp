@@ -1,5 +1,6 @@
 #include "simulator.h"
 #include "tse/physics_update.h"
+#include "tse/traffic.h"
 
 #include <cmath>
 #include <cstdint>

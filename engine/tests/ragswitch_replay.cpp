@@ -5,6 +5,7 @@
 // (0x116dcd8) draws from the game thread's seed (ragdoll.spec crt).
 //   tse_ragswitch_replay <dir> [--missing out] [--trace out] [--serial out] [--poison seed]
 #include "body_residue.h"
+#include "physics_fixture.h"
 #include "../src/core/lifted/teb.h"
 #include "../src/physics/simulator/simulator.h"
 
@@ -27,6 +28,8 @@ held::Residue switchResidue(const std::function<uint64_t(uint64_t)>& q, const ts
 }  // namespace
 
 int main(int argc, char** argv) {
+    PhysicsFixture fixture;
+    tse::traffic::TrafficServiceScope services(fixture);
     held::Call ragSwitch{"rag_switch",
                          {},
                          [](const ts::Regs& r) {

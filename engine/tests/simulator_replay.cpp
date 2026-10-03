@@ -5,4 +5,8 @@
 
 uint32_t liftTimeGetTime() { return 0; }
 
-int main(int argc, char** argv) { return held::heldStepMain(argc, argv, sim_step::call()); }
+int main(int argc, char** argv) {
+    PhysicsFixture fixture;
+    tse::traffic::TrafficServiceScope services(fixture);
+    return held::heldStepMain(argc, argv, sim_step::call());
+}
