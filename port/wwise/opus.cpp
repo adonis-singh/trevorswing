@@ -49,7 +49,7 @@ Pcm DecodeOpus(const WemChunks& c) {
   }
   opus_decoder_destroy(d);
   if (pcm.size() < size_t(skip + samples) * channels) Fail("fewer samples than the header's");
-  return {48000, channels, {pcm.begin() + size_t(skip) * channels, pcm.begin() + size_t(skip + samples) * channels}};
+  return {48000, channels, {pcm.begin() + size_t(skip) * channels, pcm.begin() + size_t(skip + samples) * channels}, {}};
 }
 
 }  // namespace msm2::wwise

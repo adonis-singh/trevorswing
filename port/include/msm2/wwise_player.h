@@ -128,8 +128,8 @@ class Player {
   // power crossfades (played linear), game parameter actions, set/reset actions on a bus, transitions on a curve other
   // than linear (applied at once); per curve or game parameter once: RTPC curves on parameters other than volume,
   // makeup gain, pitch, output bus volume (nodes) and bus volume (buses), RTPC curves not on a game parameter, game
-  // parameter ramping (applied at once) and built-in game parameters (their default used); per sound once: the HDR
-  // envelope (the voice's level used) and loudness normalization.
+  // parameter ramping (applied at once) and built-in game parameters (their default used); per sound once: loudness
+  // normalization.
   const std::map<std::string, uint32_t>& skipped() const;
 
  private:

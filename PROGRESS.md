@@ -549,3 +549,12 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   camera cut ported (camera-port 695f0162); 4 tracker stand-ins replaced (swing-host 76c9854d).
 - Reference takes: dev/peter_wallcrawl (the test set's peter_wallcrawl spec, same pad) replaced the first clean crawl take (p50 16.7 ms, 3/685 frames > 25 ms) after two
   takes ruined by load; quiet now blocks MSM2 boots (be20ba01) and pauses heavy.sh jobs (testset-verify quiet.sh).
+
+## 2026-10-03 — Row 11 media envelope (swing-port)
+
+72c09861 retains WEM akd analysis on decoded PCM and ports the cached sample-space envelope reader.
+Shared Linux/Windows headcheck PASS; ctest -R wwise 6/6 PASS. wwise_analysis_oracle compares all three
+exe entries on 100,000 random envelopes and 7,842 media (7,699 akd): 34,312,109 checks, zero mismatches.
+Evidence: data/scratch/swing-port/analysis-tests.log and docs/log/swing-port.md. The player includes enabled
+envelopes in the HDR peak; loudness gain, attenuation, voice participation and pipeline timing still need work.
+No render or Feel acceptance. Repaired dev/hdr-ground is the next replay input.

@@ -175,11 +175,21 @@ band on at 0 dB gain). The exe's volume pass 0x4dd3630 runs once per audio frame
 The port follows these steps with dB sums for the levels. Two parts are not traced and are inferred: which voices
 have bit 7 (the port counts every voice) and where the active range comes from (the port takes prop 0x21 of the
 nearest node with bOverrideHdrEnvelope, else the top node; 6,093 hero nodes set it to 0, so those never raise the
-window). Not ported: the envelope and loudness normalization. 6,517 hero sounds have bNormalizeLoudness and
+window). Loudness normalization is not applied yet. 6,517 hero sounds have bNormalizeLoudness and
 bEnableEnvelope in their advanced settings (wwiser `bOverride*` bits 0-1). Both come from the media's `akd ` chunk
 (1,736 of 1,858 hero media; parsed by 0x4daf740 into the source's +0x10): f32 loudness normalization gain (linear,
 0.26-0.69 in the samples read), f32 downmix normalization gain (1), u32 envelope points, f32 envelope peak (dB),
 then 6-byte points {u32 sample position, u16 attenuation in dB below full scale; the peak is minus the least}.
+
+`ReadAnalysis` retains those gains and packed points on the decoded `Pcm`. `Analysis::Envelope` ports source
+vf0x90 (0x4db0110) and the generic reader 0x4db2e10, reached by source wrapper 0x4dadd80. The source clamps
+decoded sample position minus its pipeline delay to zero. The reader scans from its cached segment, resetting
+to the first point after a seek or loop, interpolates attenuation in sample space in the original arithmetic
+order, and returns minus that attenuation minus the media peak; after the last point it holds its value. A
+missing chunk or empty envelope returns zero. The player evaluates at its decoded position before the audio
+frame, when the nearest envelope override enables it, and adds the result to the level that raises the HDR
+peak. Its source position and pipeline timing still need comparison with a recorded voice; the recorded HDR
+bus window alone checks the aggregate.
 
 Continuous containers (20 in the hero banks, all random, most looping forever; transition modes 0 none x1, 1
 crossfade amp x9, 2 crossfade power x3, 5 trigger rate x7) play a chain of children per post. Traced:
@@ -201,8 +211,8 @@ its chain. Stop actions end the chains under their target.
 Not ported, counted by `Player::skipped`: the output to the other devices, source plugins (SoundSeed Woosh
 0x00780002, Sine 0x00640002), media with more than 2 channels (downmix), game parameter
 actions, game parameter ramping (applied at once), built-in game parameters (default used), RTPC curves on other
-parameters or of a type other than a game parameter, set/reset actions on buses, the HDR envelope and loudness
-normalization (below), ducking, fade curves other than linear (applied at once),
+parameters or of a type other than a game parameter, set/reset actions on buses, loudness normalization,
+ducking, fade curves other than linear (applied at once),
 attenuation and positioning, effects. Node props with a range still use the mean of the range. The 0x00830402
 sounds name a CAkFxCustom with a 774-byte block of synthesis parameters (frequencies, gains, envelopes) and no
 media: Sony's Seismix haptics synthesizer (company 64; source plugin vtable 0x8c4fee0, Init 0x4f0c640, Execute
@@ -244,6 +254,12 @@ with its allocator redirected to the host, and runs 60 picks on each through the
 without a loop state) and step pick: 1,200,000 picks, the index, loop result, seed and every CAkRandomInfo field
 after each equal. Planted changes (shuffle's minimum avoid list, the walk's start value) fail it. It then draws
 200,000 integer ranges (a fifth of them empty) through the exe's 0x4d87fe0: value and seed equal.
+
+`wwise_analysis_oracle` compares the reader with all three exe entries above, including each cached cursor,
+on 100,000 random packed envelopes and all 7,842 saved media (7,699 `akd ` chunks). Cases include repeated
+sample positions, exact point boundaries, backwards seeks, loops and pipeline delay beyond the decoded
+position: 34,312,109 checks, zero mismatches. Shared build 72c09861, all six Wwise tests pass; Linux and
+Windows plugin headchecks pass. This proves the envelope reader, not the whole audio mix or Feel acceptance.
 
 `tests/wwise/take_calls.py` writes a take's hero Wwise calls (the hook's posts, switches, states and RTPCs, on the
 take's audio.wav clock) to `data/audio/takes/<session>.tsv`; `wwise_take_render` plays them through the Player

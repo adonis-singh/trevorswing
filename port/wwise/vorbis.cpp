@@ -320,7 +320,7 @@ Pcm DecodeVorbis(const WemChunks& c, const Codebooks& books) {
   int err = 0;
   stb_vorbis* v = stb_vorbis_open_memory(ogg.out.data(), int(ogg.out.size()), &err, nullptr);
   if (!v) Fail("stb_vorbis rejected the rebuilt stream");
-  Pcm pcm{rate, channels, std::vector<float>(size_t(samples) * channels)};
+  Pcm pcm{rate, channels, std::vector<float>(size_t(samples) * channels), {}};
   const int got = stb_vorbis_get_samples_float_interleaved(v, int(channels), pcm.samples.data(), int(pcm.samples.size()));
   stb_vorbis_close(v);
   pcm.samples.resize(size_t(got) * channels);
