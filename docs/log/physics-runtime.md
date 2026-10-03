@@ -118,3 +118,39 @@ comparison. Runtime port unchanged by that correction. Logs:
 `update/frame-native.log`, `update/frame-portable.log`. Linux/Windows headcheck
 PASS. world-population received the explicit API; full standalone initialization,
 service binding and collision response remain open.
+
+
+## 2026-10-03 21:24 — CRT regeneration and completion trigger correction
+
+Owned simulator609/NM694/collider80/narrow53 trees regenerated with published
+8a0ea8cab native memory helpers; native ped replay uses the same UCRT export
+addresses. Original narrow recipe folded14 chunk wrappers without discarding
+trace inputs. Shared86ba02584650e08cde335674bb79a33ab95318bd pinned regression:
+frame/update native+portable PASS, retained13 solver calls+rag_switch PASS,
+collider6073 checks0. All five narrow recordings completed:13394 calls,
+3253 original snapshot faults,169 translation stops,9972 equal/0 differing.
+Turns stops41; terrain128. Known branches:105e84d,106ce68,1074d3e,10a5e40,
+1c50898,1c56e0a,1cba0ef. The old generated tree already had106ce68/10a5e40
+unreached; old1cba054 did not dispatch case4/1cba0ef. Full narrow verification
+is therefore open; do not treat0 differences among returned calls as coverage.
+Logs: `data/scratch/physics-runtime/crt-regression`. Initial NM launch exited126
+before any call (Python script not executable); a separate Python invocation on
+that exact pin is running in physics-runtime-nm. No unchanged retry of replay
+or game captures. Remaining checks are recorded separately from that failed launch.
+
+The bounded idle/car-drop completion capture had no events. Static counter
+writer audit now identifies1828060 as post-simulation explosion-wave reactions,
+not ordinary contacts. 47cb668 metadata initialization1895ae8 names
+EXP_TAG_GRENADE. Writer1827650 is callback+60 of vtable26d0140, instantiated
+by1830d40; it requires wave+24>1, valid level index, matching collision masks,
+instance+1b bit1 and eligible entity. Thus idle/car drop was the wrong trigger.
+Harness received the audit and a bounded actual-explosion request. Source
+assembly: `update/collision-trigger.asm`, `update/trigger-*.asm`; published
+collisionCompletion API remains the same entry, with corrected documentation.
+
+NativePhysicsServices draft routes1049720/1049a80/1080dd0/33e80/1828060 into the
+existing boundaries. A mandatory PhysicsServices boundary carries four integer
+arguments and raw XMM0..2; response1828490 receives its native R9 stack-batch
+pointer. Remaining solver, allocator/job/lock, entity, fragment, explosion and
+boot services must run or reject explicitly. No captured state is loaded. Native
+and portable syntax checks pass; shared oracle verdict pending publication.

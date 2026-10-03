@@ -164,7 +164,7 @@ def verify(build, lives, output, timeout, resume=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="data/build-head/<commit> (latest is resolved once)")
-    parser.add_argument("--output", type=Path, required=True, help="directory below data/scratch/euphoria (existing with --resume)")
+    parser.add_argument("--output", type=Path, required=True, help="directory below data/scratch/physics-runtime (historical euphoria runs with --resume)")
     parser.add_argument("--resume", action="store_true",
                         help="preserve completed lives on the same pinned build; restart interrupted lives")
     parser.add_argument("--lives", nargs="+", choices=LIVES, default=LIVES, help="partial dev run only")

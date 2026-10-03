@@ -1,6 +1,7 @@
 // Native 1080dd0 vs runtime boundary. Solver/flush/deferred/completion are controlled services on both
 // sides; this checks orchestration and persistent writes, not those services' physics algorithms.
 #include <array>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -8,6 +9,7 @@
 #include <vector>
 #include "../../tests/math/pe.h"
 #include "tse/physics_update.h"
+#include "tse/physics_runtime.h"
 #include "tse/simd.h"
 
 namespace {
@@ -116,7 +118,7 @@ void __attribute__((ms_abi)) sliceAfter() { sliceObserve(1); }
 void __attribute__((ms_abi)) sliceFragments(uint64_t manager,float dt) { sliceObserve(2,manager,0,dt); }
 void __attribute__((ms_abi)) sliceFinish(uint64_t s,float dt) { sliceObserve(3,s,0,dt); }
 void __attribute__((ms_abi)) sliceOptional() { sliceObserve(4); }
-struct SliceHost : tse::physics::SliceServices {
+struct SliceHost : tse::physics::SliceServices, tse::physics::PhysicsServices {
     uint64_t entryRsp;uint64_t checks=0;
     void stack(uint64_t rsp,uint32_t ret) {
         if(rsp!=entryRsp-0x40||read<uint64_t>(rsp)!=imageBase+ret)std::abort();
@@ -135,6 +137,18 @@ struct SliceHost : tse::physics::SliceServices {
     void optionalPass(uint64_t rsp) override {
         if(rsp!=entryRsp)std::abort();++checks;sliceOptional();
     }
+    uint64_t call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t,uint64_t c,uint64_t,
+                  std::array<uint32_t,3> x) override {
+        if(target==reinterpret_cast<uint64_t>(&sliceUpdate))update(rsp,target,a,std::bit_cast<float>(x[1]),uint8_t(c));
+        else switch(target-imageBase) {
+        case 0x104acd0:afterUpdate(rsp);break;
+        case 0x1003f60:fragments(rsp,a,std::bit_cast<float>(x[1]));break;
+        case 0x1079b90:finishSimulator(rsp,a,std::bit_cast<float>(x[1]));break;
+        case 0x13bf4f0:optionalPass(rsp);break;
+        default:std::abort();
+        }
+        return 0;
+    }
 };
 bool sliceBoundary(uint64_t rsp) {
     patch(0x104acd0,reinterpret_cast<uint64_t>(&sliceAfter));
@@ -147,6 +161,7 @@ bool sliceBoundary(uint64_t rsp) {
     using Fn=void(__attribute__((ms_abi)) *)(float,uint32_t);
     auto original=reinterpret_cast<Fn>(imageBase+0x1049a80);
     SliceHost services;services.entryRsp=rsp;
+    tse::physics::NativePhysicsServices runtime(0,services);
     std::mt19937_64 rng(0x1049a80);uint64_t checks=0,optional=0;
     for(unsigned i=0;i<200000;++i) {
         uint32_t count=uint32_t(rng()),slice=i%3?uint32_t(rng()):count-1,bits=uint32_t(rng());
@@ -165,7 +180,8 @@ bool sliceBoundary(uint64_t rsp) {
         const State expected=state;const auto expectedEvents=sliceEvents;
         const uint8_t expectedFlag=read<uint8_t>(imageBase+0x446971f);
         state=before;write(imageBase+0x446971f,flag);write(imageBase+0x28efec8,beforeGate);sliceEvents.clear();
-        tse::physics::simulationSlice(rsp,dt,slice,services);
+        if(i&1)runtime.call(rsp,imageBase+0x1049a80,0,slice,0,0,{bits,0,0});
+        else tse::physics::simulationSlice(rsp,dt,slice,services);
         if(state!=expected||sliceEvents!=expectedEvents||read<uint8_t>(imageBase+0x446971f)!=expectedFlag) {
             std::printf("simulation slice case%u FAIL\n",i);return false;
         }
@@ -176,7 +192,7 @@ bool sliceBoundary(uint64_t rsp) {
     return true;
 }
 // Original completion1828060 keeps pruning, sort and grouping intact. Only the downstream
-// collision response, submission and release bodies are controlled on both sides.
+// explosion response, submission and release bodies are controlled on both sides.
 struct CompletionEvent {
     uint64_t kind,object,offset;
     uint32_t count,used;
@@ -209,7 +225,7 @@ void __attribute__((ms_abi)) submitBatch(uint64_t manager,uint64_t batch) {
     completionObserve(1,manager,0,0,batch);
 }
 void __attribute__((ms_abi)) releaseBatch(uint64_t batch) { completionObserve(2,0,0,0,batch); }
-struct CompletionHost : tse::physics::CompletionServices {
+struct CompletionHost : tse::physics::CompletionServices, tse::physics::PhysicsServices {
     uint64_t entryRsp,checks=0;
     void stack(uint64_t rsp,uint32_t a,uint32_t b=0) {
         const uint64_t ret=read<uint64_t>(rsp);
@@ -223,6 +239,16 @@ struct CompletionHost : tse::physics::CompletionServices {
         stack(rsp,0x182840a);submitBatch(manager,batch);
     }
     void release(uint64_t rsp,uint64_t batch) override { stack(rsp,0x182841b);releaseBatch(batch); }
+    uint64_t call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t b,uint64_t c,uint64_t d,
+                  std::array<uint32_t,3>) override {
+        switch(target-imageBase) {
+        case 0x1828490:processGroup(rsp,a,b,uint32_t(c),d);break;
+        case 0x1053e30:submit(rsp,a,b);break;
+        case 0xe8710:release(rsp,a);break;
+        default:std::abort();
+        }
+        return 0;
+    }
 };
 bool completionBoundary(uint64_t rsp) {
     patch(0x1828490,reinterpret_cast<uint64_t>(&processGroup));
@@ -240,6 +266,8 @@ bool completionBoundary(uint64_t rsp) {
     write(level()+0x58,reinterpret_cast<uint64_t>(generations.data()));
     write(level()+0x50,reinterpret_cast<uint64_t>(entries.data()));
     CompletionHost services;services.entryRsp=rsp;
+    tse::physics::NativePhysicsServices runtime(0,services);
+    const uint64_t callback=imageBase+0x1828060;
     std::mt19937_64 rng(0x1828060);uint64_t checks=0,groups=0,submits=0,releases=0;
     for(unsigned i=0;i<25000;++i) {
         Bytes seed;for(auto& b:seed)b=uint8_t(rng());restore(seed);
@@ -263,7 +291,9 @@ bool completionBoundary(uint64_t rsp) {
             // The second call uses the first call's retained globals, including its emptied list.
             const Bytes before=snapshot();completionEvents.clear();original();
             const Bytes expected=snapshot();const auto expectedEvents=completionEvents;
-            restore(before);completionEvents.clear();tse::physics::collisionCompletion(rsp,services);
+            restore(before);completionEvents.clear();
+            if(i&1)runtime.call(rsp,imageBase+0x33e80,reinterpret_cast<uint64_t>(&callback));
+            else tse::physics::collisionCompletion(rsp,services);
             if(snapshot()!=expected||completionEvents!=expectedEvents) {
                 std::printf("completion case%u frame%u state%d events%d FAIL\n",i,frame,snapshot()==expected,completionEvents==expectedEvents);
                 return false;
@@ -272,7 +302,7 @@ bool completionBoundary(uint64_t rsp) {
             checks+=2;
         }
     }
-    std::printf("collision completion:50000 calls/%llu checks/%llu stack checks/%llu groups/%llu submits/%llu releases/0 mismatches PASS (reaction services controlled)\n",
+    std::printf("explosion completion:50000 calls/%llu checks/%llu stack checks/%llu groups/%llu submits/%llu releases/0 mismatches PASS (reaction services controlled)\n",
         (unsigned long long)checks,(unsigned long long)services.checks,(unsigned long long)groups,
         (unsigned long long)submits,(unsigned long long)releases);
     return true;
@@ -288,7 +318,7 @@ State snapshot() {
     state.bodies=read<uint32_t>(imageBase+bodyCount);state.high=read<uint32_t>(imageBase+peak);
     return state;
 }
-struct Services : tse::physics::UpdateServices {
+struct Services : tse::physics::UpdateServices, tse::physics::PhysicsServices {
     uint64_t entryRsp;unsigned stackChecks=0;
     void stack(uint64_t rsp,uint32_t ret) {
         if(rsp!=entryRsp-0x50 || read<uint64_t>(rsp)!=imageBase+ret)std::abort();
@@ -301,6 +331,17 @@ struct Services : tse::physics::UpdateServices {
     void postStepPass(uint64_t rsp,uint64_t s) override { stack(rsp,0x1080f00);drain(s); }
     void completed(uint64_t rsp,uint64_t context,uint64_t target) override {
         stack(rsp,0x1080f14);observe(3,context,target);
+    }
+    uint64_t call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t,uint64_t c,uint64_t,
+                  std::array<uint32_t,3> x) override {
+        if(target==reinterpret_cast<uint64_t>(&::completed))completed(rsp,a,target);
+        else switch(target-imageBase) {
+        case 0x1080ae0:step(rsp,a,std::bit_cast<float>(x[1]),uint32_t(c));break;
+        case 0x1ec8f30:flushLevel(rsp,a);break;
+        case 0x107d630:postStepPass(rsp,a);break;
+        default:std::abort();
+        }
+        return 0;
     }
 };
 }
@@ -319,6 +360,7 @@ int main(int argc,char** argv) {
     auto original=reinterpret_cast<Fn>(image.va(0x1080dd0));
     alignas(16) std::array<uint8_t,0x10000> stack{};
     Services services;services.entryRsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x1000+8);
+    tse::physics::NativePhysicsServices runtime(0,services);
     std::mt19937_64 rng(0x1080dd0);
     std::array<uint32_t,32> counts;
     std::array<uint64_t,32> pointers;
@@ -348,7 +390,9 @@ int main(int argc,char** argv) {
             const uint32_t bits=uint32_t(rng()),last=uint32_t(rng());float dt;std::memcpy(&dt,&bits,4);
             install(retained);original(sim(),dt,last);
             const State expected=snapshot();const auto expectedEvents=events;
-            install(retained);tse::physics::simulatorUpdate(services.entryRsp,sim(),dt,last,services);
+            install(retained);
+            if(i&1)runtime.call(services.entryRsp,imageBase+0x1080dd0,sim(),0,last,0,{0,bits,0});
+            else tse::physics::simulatorUpdate(services.entryRsp,sim(),dt,last,services);
             const State actual=snapshot();
             if(actual!=expected || events!=expectedEvents) {
                 std::printf("physics update case%u frame%u state=%d events=%d FAIL\n",i,f,actual==expected,events==expectedEvents);

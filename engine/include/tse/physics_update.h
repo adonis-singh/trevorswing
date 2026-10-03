@@ -56,7 +56,8 @@ struct SliceServices {
 void simulationSlice(uint64_t rsp, float dt, uint32_t slice, SliceServices& services);
 
 // Simulator completion1828060, reached via callback33e80 in the saved ragdoll states.
-// Prunes stale level handles and sorts/groups pending collision records in persistent globals.
+// Prunes stale level handles and sorts/groups pending explosion-wave records in persistent globals.
+// Writer1827650 is the wave callback, not an ordinary contact callback (EXP_TAG_GRENADE at1895ae8).
 // Group reactions and event-manager ownership remain mandatory native services. batch is the
 // native temporary array header; its storage is valid only during this call.
 struct CompletionServices {
