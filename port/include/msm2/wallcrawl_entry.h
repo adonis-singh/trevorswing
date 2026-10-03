@@ -90,7 +90,7 @@ struct CrawlEntryCalls {
   // WallHunter::ImmediateWallRunAttachTest 0xf60490(hunter, &point, &normal, &handle, &dir, &vel, 3.0, 0).
   virtual bool AttachTest(const Vec3& dir, const Vec3& vel, Vec3* point, Vec3* normal, uint32_t* handle) = 0;
   virtual bool RequestWallRun(const wallrun::WallRunEntryRequest& q) = 0;  // RequestTransition(0xb25edc0, &q)
-  virtual Vec3 Mover88() = 0;                                       // *mover vf+0x88()
+  virtual Vec3 Mover2f8() = 0;  // MoverStandard vf17 0x350f180: the published surface normal +0x2f8
   virtual bool NoCrawlVolume(const Vec3& point, const Vec3& normal) = 0;  // 0x146ad80(&point, &normal)
   virtual bool HasState() = 0;                                      // 0x36743a0([tm+0x50], 0) != null
   virtual bool StateIsA(uint32_t classInfo) = 0;                    // 0x29ba530(state vf+0x48(), classInfo)

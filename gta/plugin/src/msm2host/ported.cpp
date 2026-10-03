@@ -507,7 +507,7 @@ public:
         wallNext_ = WallNext::None;
         if (!crawl_)
             crawl_ = std::make_unique<HostWallCrawl>(crawlPath_, world, anim_, wallRun_->hunter(), wallRun_->probeWorld(),
-                                                     hostMover_, rng_);
+                                                     hostMover_, history_, rng_);
         crawl_->reset();
         crawlNext_ = CrawlNext::None;
         freeRun_.reset();

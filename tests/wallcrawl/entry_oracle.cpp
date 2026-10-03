@@ -554,7 +554,7 @@ struct PortCalls : CrawlEntryCalls {
                           uint32_t(q.wingsuit), q.anim, fb(q.min_speed)));
     return c.reqRet;
   }
-  Vec3 Mover88() override {
+  Vec3 Mover2f8() override {
     log.add(kMover88);
     return c.mover88;
   }

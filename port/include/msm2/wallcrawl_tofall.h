@@ -44,7 +44,8 @@ struct ToFallWorld : ExitWorld {
   // When present: 0xf7e040(cam+0x3a8); component 0xc1fe940 of the entity of cam +0x1a8 when present:
   // 0x33336a0(c), 0x3333fe0(c, 0.1, 1.0).
   virtual void CameraExit() = 0;
-  virtual Vec3 HeroVfB0(float a) = 0;  // hero vf+0xb0(&out, a, 1)
+  // HeroMoverManager vf22 0x350b810(&out, window, 1): the mover history's average velocity off the platform.
+  virtual Vec3 MoverAverageVelocity(float window) = 0;
   // TM vf+0xb0 TransitionFall(&vel, 1, &r).
   virtual bool TransitionFall(const Vec3& vel, const state::FallRequest& r) = 0;
 };

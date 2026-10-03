@@ -163,7 +163,7 @@ bool ToFallLocalCheckTransitions(const ToFallShared& s, ToFallWorld& w) {
   sf q = F(0x3e800000);
   r.f74 = {float(sf(u.x) * q), float(q * u.y), float(sf(u.z) * q)};
   r.dir = {float(d.x), 0.0f, float(d.z)};
-  float vy = fmin_sse(fmax_sse(w.HeroVfB0(F(0x3dcccccd)).y, F(0xc0000000)), 0.0f);
+  float vy = fmin_sse(fmax_sse(w.MoverAverageVelocity(F(0x3dcccccd)).y, F(0xc0000000)), 0.0f);
   return w.TransitionFall({0.0f, vy, 0.0f}, r);
 }
 

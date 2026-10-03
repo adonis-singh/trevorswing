@@ -526,7 +526,8 @@ int main(int argc, char** argv) {
   mover.world = &boxes;
   mover.mover = &moverState;
   mover.surfaces = &surfaces;
-  HostWallCrawl wc(argv[1], boxes, anim, hunter, pw, mover, rng);
+  const msm2::mover::History history{};  // ToFall reads it; no case here reaches ToFall
+  HostWallCrawl wc(argv[1], boxes, anim, hunter, pw, mover, history, rng);
   double inputNow = input.startTime();
 
   Host h;

@@ -1,8 +1,9 @@
 // Oracle test of port/mover/history.cpp: runs HeroMoverManager's history push 0x350e240 (with Normalize
 // 0x38a3d0 and the max-speed query vf27 it ends with) and the speed query vf26 0x350bac0 (vf27 0x350b910, vf23
-// 0x350b700, vf29 0x350bb20 through the real vtable 0x542c658) from Spider-Man2.exe on random histories, and the
-// port on the same. Patched: the mover handle lookup 0x29bd7b0 and Driver_ActorPosition 0x29ba760. Compared: the
-// entries, head and last index after a push (not +0xd14), and the speed. Needs the game files.
+// 0x350b700, vf29 0x350bb20 through the real vtable 0x542c658) and the velocity query vf22 0x350b810 from
+// Spider-Man2.exe on random histories, and the port on the same. Patched: the mover handle lookup 0x29bd7b0 and
+// Driver_ActorPosition 0x29ba760. Compared: the entries, head and last index after a push (not +0xd14), the speed
+// and the velocity. Needs the game files.
 #include <immintrin.h>
 #include <sys/mman.h>
 
@@ -161,6 +162,26 @@ int main(int argc, char** argv) {
                 "mismatches -> %s\n",
                 (unsigned long long)N, (unsigned long long)nWindowed, (unsigned long long)nZero,
                 (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  }
+
+  {
+    auto velocity = (MSABI Vec3 * (*)(void*, Vec3*, float, uint8_t))RVA(0x350b810);
+    Rng r(3);
+    uint64_t bad = 0, nZero = 0;
+    for (uint64_t i = 0; i < N; i++) {
+      History h;
+      randomHistory(r, h);
+      setHistory(h);
+      const float window = r.chance(60) ? 0.1f : r.chance(80) ? r.uni(0.0f, 2.0f) : r.f(2.0f);
+      const bool offPlatform = r.chance(50);
+      Vec3 want;
+      velocity(g_mgr, &want, window, offPlatform);
+      const Vec3 got = AverageVelocity(h, window, offPlatform);
+      fails += report(bad, "vf22 0x350b810", i, &got, &want, 12);
+      nZero += want.x == 0.0f && want.y == 0.0f && want.z == 0.0f;
+    }
+    std::printf("history_oracle velocity vf22 0x350b810: %llu cases (%llu zero), %llu mismatches -> %s\n",
+                (unsigned long long)N, (unsigned long long)nZero, (unsigned long long)bad, bad ? "FAIL" : "PASS");
   }
 
   {

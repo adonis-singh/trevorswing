@@ -15,6 +15,7 @@
 #include "camera_world.h"
 #include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
+#include "msm2/mover_history.h"
 #include "msm2/stick.h"
 #include "msm2/wallcrawl_corner.h"
 #include "msm2/wallcrawl_corner_camera.h"
@@ -149,6 +150,7 @@ struct Core {
     // The hero's MoverStandard and actor: the states move the hero through the mover, and the mover job runs in the
     // crawl's frame.
     HostMover& hm;
+    const msm2::mover::History& history;  // HeroMoverManager's (ported.cpp pushes it after each mover job)
     Vec3 exitVel{};  // velocity the crawl last handed the hero mover
 
     State st = State::None;
@@ -230,8 +232,9 @@ struct Core {
     msm2::camera::CameraTargetBlender& blender() const { return f->heroCamera->blender(); }
 
     Core(const std::string& path, World& w, SwingAnim& a, HostWallHunter& hu, WallProbeWorld& p, HostMover& m,
-         uint32_t (&r)[4])
-        : t(loadWallCrawlTuning(path)), world(w), anim(a), graph(a.heroGraph()), hunter(hu), pw(p), hm(m), rng(r) {}
+         const msm2::mover::History& hi, uint32_t (&r)[4])
+        : t(loadWallCrawlTuning(path)), world(w), anim(a), graph(a.heroGraph()), hunter(hu), pw(p), hm(m), history(hi),
+          rng(r) {}
 
     msm2::state::TransitionManager& tm() { return *f->tm; }
     float timeInState() const { return float(f->now - enterTime); }
@@ -567,7 +570,7 @@ struct EntryW final : wc::CrawlEntryCalls {
         return ok;
     }
     bool RequestWallRun(const msm2::wallrun::WallRunEntryRequest& q) override { return m.h->groundWallRun(q); }
-    Vec3 Mover88() override { return row(m.hm.actor, 1); }  // STAND-IN: mover vf+0x88 as the hero's up
+    Vec3 Mover2f8() override { return m.mv().pubSurfaceNormal; }
     bool NoCrawlVolume(const Vec3&, const Vec3&) override { return false; }
     bool HasState() override { return true; }
     // The host's air states are none of the special ones; WallGrasp's shared state is HeroStateWallGrasp.
@@ -1179,7 +1182,7 @@ struct ToFallW final : ExitW<wc::ToFallWorld> {
         *y = hit.pos.y;
         return true;
     }
-    Vec3 HeroVfB0(float) override { return m.moverVelocity(true); }  // STAND-IN: hero vf+0xb0 as the mover's velocity
+    Vec3 MoverAverageVelocity(float window) override { return msm2::mover::AverageVelocity(m.history, window, true); }
     bool TransitionFall(const Vec3& vel, const msm2::state::FallRequest& r) override {
         return m.hostExit(m.h->fall(vel, &r));
     }
@@ -1960,8 +1963,9 @@ struct HostWallCrawl::Impl : Core {
 };
 
 HostWallCrawl::HostWallCrawl(const std::string& tuningPath, World& world, SwingAnim& anim, HostWallHunter& hunter,
-                             WallProbeWorld& probeWorld, HostMover& mover, uint32_t (&rng)[4])
-    : m_(std::make_unique<Impl>(tuningPath, world, anim, hunter, probeWorld, mover, rng)) {
+                             WallProbeWorld& probeWorld, HostMover& mover, const msm2::mover::History& history,
+                             uint32_t (&rng)[4])
+    : m_(std::make_unique<Impl>(tuningPath, world, anim, hunter, probeWorld, mover, history, rng)) {
     m_->enterW.sw = &m_->sharedW;
 }
 HostWallCrawl::~HostWallCrawl() = default;

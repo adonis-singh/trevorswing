@@ -30,7 +30,7 @@ bool TransitionEnter(const CrawlEntryInput& in, const Vec3& point, const Vec3& n
                      const Vec3& up, uint32_t u5c, float f58, CrawlEntryCalls& c) {
   if ((in.f7c0 >> 30) & 1) {
     if ((in.f7c8 >> 9) & 1) return false;
-    if (AngleBetween(normal, c.Mover88()) > F(0x3f060a92)) return false;
+    if (AngleBetween(normal, c.Mover2f8()) > F(0x3f060a92)) return false;
   }
   if (c.NoCrawlVolume(point, normal)) return false;
   const float eps = F(0x3c23d70a);

@@ -703,7 +703,7 @@ struct PortWorld : ToFallWorld {
       log.add(kComp3333fe0, W(FloatFromBits(0x3dcccccd), 1.0f));
     }
   }
-  Vec3 HeroVfB0(float x) override {
+  Vec3 MoverAverageVelocity(float x) override {
     log.add(kHeroB0, W(fb(x), 1u));
     return a.heroB0;
   }

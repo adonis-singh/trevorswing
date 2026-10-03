@@ -29,9 +29,12 @@ struct History {
 // queued); displacement, contact, platform: MoverStandard actorDelta +0x2d4, pub178 +0x3c4, velocity +0x304.
 void Push(History& h, const Vec3& actor, bool moving, const Vec3& displacement, const Vec3& contact,
           const Vec3& platform, float dt);
-// vf26 0x350bac0(this, unused float, window, offPlatform): the length of vf29's average velocity over the newest
-// entries up to and including the one that brings their summed dt above `window` seconds (vf26 converts its
-// u8 argument to the float window; its float argument is not read).
+// vf29 0x350bb20(this, &out, window, offPlatform), returned by vf22 0x350b810: the summed delta over the summed dt
+// of the newest entries up to and including the one that brings the dt above `window` seconds; 0 at or below
+// 1e-4 s.
+Vec3 AverageVelocity(const History& h, float window, bool offPlatform);
+// vf26 0x350bac0(this, unused float, window, offPlatform): the length of AverageVelocity (vf26 converts its u8
+// argument to the float window; its float argument is not read).
 float AverageSpeed(const History& h, uint8_t window, bool offPlatform);
 
 }  // namespace msm2::mover

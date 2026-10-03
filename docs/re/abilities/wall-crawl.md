@@ -250,7 +250,7 @@ normal, +0x54 type (0 / 3 / 6 / 4..5 / other choose the camera target 0x105ea80 
   time) > maxAge ends with true; speed < 0.05 fails unless slowOk; AngleBetweenUnnorm 0x3127300(sample, dir) in
   degrees > maxDeg fails.
 - TransitionWallCrawlEnter 0x1122ad0(tm, &point, &normal, entity, &up, u5c, f58, 0, 0) (slot +0x500): TM +0x7c0
-  bit 30 with +0x7c8 bit 9 refuses; bit 30 alone limits AngleBetween(normal, *mover vf+0x88) to 30 deg. No-crawl
+  bit 30 with +0x7c8 bit 9 refuses; bit 30 alone limits AngleBetween(normal, MoverStandard vf17 0x350f180 = the published surface normal +0x2f8) to 30 deg. No-crawl
   volumes 0x146ad80 (0.4 m sphere query of set 0x99e9ee0, volumes whose row 2 is within 30 deg of the normal)
   refuse; the normal needs a component above 0.01. Request HeroStateWallCrawlEnter 0xb25a3d0 (ctor 0x13e14b0,
   fill 0x13e22e0: +0x24 point and +0x30 normal in entity space 0x35361d0/0x3535ac0, +0x3c entity handle),
@@ -397,8 +397,8 @@ motion 0x13ff8c0, vf16 0x13fe5c0, OnExit 0x13fe630. Local (0x150): OnEnter 0x13f
   length = event 0x3bff28c9 (1e30 when negative).
 - Motion: as ToJump with the position (W applied to rm.t) + k * ent3 posOff.
 - Done (vf16): as ToJump and also done when anim is 0. Local CheckTransitions when done: fall request
-  (0x1134e30) with dir = NormXZ(-row 2 of start * ent), +0x80 = 0.25 row 2, velocity (0, min(max(hero vf+0xb0
-  (0.1).y, -2), 0), 0), then TM vf+0xb0. Local camera as ToJump without the Tm2d0 call.
+  (0x1134e30) with dir = NormXZ(-row 2 of start * ent), +0x80 = 0.25 row 2, velocity (0, min(max(HeroMoverManager vf22
+  0x350b810(0.1, off platform).y, -2), 0), 0) (the history's average velocity over 0.1 s), then TM vf+0xb0. Local camera as ToJump without the Tm2d0 call.
 - Test: `wallcrawl_tofall_oracle` (54 call sites patched): 1M cases (seed 11), 9.60M steps, 0 mismatches
   (807k with the clip, 513k turning, 315k floor hits, 320k at the alignment limits +-1 ulp, 320k end points with
   f . (P - A3) exactly 0). mutate_tofall.py 87/110; the 23 misses are equivalent (compare-only orders, NaN-only

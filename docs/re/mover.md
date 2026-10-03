@@ -371,8 +371,10 @@ Ported: port/mover/standard.cpp MovementMode; tests/mover/mover_oracle.cpp.
   past the window, divide by the time when it is above 1e-4, return the length. vf26 converts its u8 argument
   to the window (vcvtsi2ss of r8b) and does not read its float argument, so the point launch's (0.2, 1, 0) and
   HeroTraversalCameraShaker's (3.0, 1, 0) both average the last 1.0 s.
+- vf22 0x350b810(this, &out, float window, bool offPlatform) returns vf29's velocity (vf23 also builds its
+  direction, which vf22 drops). The crawl's ToFall reads it with (0.1, 1).
 
-Ported: port/mover/history.cpp; tests/mover/history_oracle.cpp (1M speed and 250k push cases against the exe).
+Ported: port/mover/history.cpp; tests/mover/history_oracle.cpp (1M speed, 1M velocity and 250k push cases against the exe).
 
 ## MoverManager lift block: +0xd18..+0xdb3 (the states' "feet")
 

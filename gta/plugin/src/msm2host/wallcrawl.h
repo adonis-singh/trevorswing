@@ -27,8 +27,8 @@
 // classes and the event payload types the states query (anim/graph_data.py EVENT_TYPES). Root motion over a time range
 // is SwingAnim::rootMotion. Not MSM2 here (each marked STAND-IN in wallcrawl.cpp): the instance parameters
 // 0x28d8c00 (absent), the camera, IK, sounds, LOD and z bias calls (no-ops),
-// WallCrawlTracker (+0x50 0, +0x58 kept), the body processor's +0x160 (0), HeroMoverManager's feet and velocity
-// (+0xd24: the mover's velocity), the HeroCameraManager (driver +0x118: the host camera's matrix;
+// WallCrawlTracker (+0x50 0, +0x58 kept), the body processor's +0x160 (0), HeroMoverManager's lift channels
+// (setters are no-ops, the capsule lift +0xd24 reads 0), the HeroCameraManager (driver +0x118: the host camera's matrix;
 // mode and target requests dropped), the graph's +0x48 root hold flag of the facing request 0x28c8f30 (clear),
 // the Enter state's capsule shape, WallRunToWallCrawl's capsule and its anim component end test 0x3673dc0 (false:
 // the state ends at its clip's 0x3bff28c9 event), ToWallRun's HeroState_Move (MoverStandard_Move turning at once),
@@ -47,6 +47,7 @@
 #include <memory>
 #include <string>
 
+#include "msm2/mover_history.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/wallcrawl.h"
@@ -155,10 +156,12 @@ public:
     enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand, ToWallRun, FromWallRun, Corner, Grasp };
 
     // hunter and probeWorld are the hero's (HostWallRun's): the crawl never resets or frames the hunter. mover is the
-    // hero's: while the crawl is active its actor is the hero's pose and the crawl runs its frames. rng: the engine
-    // RNG state (.data 0xc149df8, Xorshift128 0x307ec20) the host's other ports draw from.
+    // hero's: while the crawl is active its actor is the hero's pose and the crawl runs its frames. history: the
+    // HeroMoverManager's mover history (ToFall's velocity). rng: the engine RNG state (.data 0xc149df8, Xorshift128
+    // 0x307ec20) the host's other ports draw from.
     HostWallCrawl(const std::string& tuningPath, World& world, SwingAnim& anim, HostWallHunter& hunter,
-                  WallProbeWorld& probeWorld, HostMover& mover, uint32_t (&rng)[4]);
+                  WallProbeWorld& probeWorld, HostMover& mover, const msm2::mover::History& history,
+                  uint32_t (&rng)[4]);
     ~HostWallCrawl();
     // Mode entry: no crawl, the mover out of crawl mode.
     void reset();
