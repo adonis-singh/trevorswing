@@ -223,6 +223,7 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
       if (!(out.vel.y > 0.0f)) fail(Kind::Go, f, "ground jump has no upward velocity");
     }
     if (std::strcmp(out.state, "jump_land_idle") == 0 && landed < 0) landed = f;
+    if (landed >= 0 && out.freeFall) fail(Kind::Go, f, "Traversal returns to air after landing without another jump");
     if (landed >= 0 && std::strcmp(out.state, "idle") == 0 && settled < 0) settled = f;
     const bool onFloor = std::strcmp(out.state, "idle") == 0 || std::strcmp(out.state, "run") == 0;
     if (!(out.up.y > 0.999f && (!onFloor || std::fabs(out.pos.y - kPedOrigin) < 0.01f)))
@@ -274,6 +275,7 @@ void chargeScenario(const char* tuning, const char* graph) {
     }
     if (std::strcmp(out.state, "jump") == 0 && jumped < 0) jumped = f;
     if (std::strcmp(out.state, "jump_land_idle") == 0 && landed < 0) landed = f;
+    if (landed >= 0 && out.freeFall) fail(Kind::Stand, f, "charged jump returns to air after landing");
     if (landed >= 0 && std::strcmp(out.state, "idle") == 0 && settled < 0) settled = f;
   }
   if (charged < 40 || charged >= 60 || !crouchFrames)
