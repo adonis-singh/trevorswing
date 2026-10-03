@@ -26,6 +26,9 @@ struct Msm2ViewportSettings {
 std::array<uint32_t,152> msm2Viewport(const Camera& camera, const Camera& previous,
                                     const Msm2ViewportSettings& settings);
 
+// SkinSSSCBuffer setup 2ab739f..2ab740f: reciprocal mask dimensions, half reciprocal camera projection.
+std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> viewToScreen);
+
 // Global noise t107, skin profiles t88 and default BRDF t63. The textures come from installed assets;
 // TextureDefaultsInit 0x2d9f630 assembles BRDF layers from installed PE data. No graphics API dependency.
 struct Msm2LightingLookups {

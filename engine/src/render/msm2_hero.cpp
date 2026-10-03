@@ -13,6 +13,13 @@
 #include "tse/renderer.h"
 
 namespace tse {
+std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> projection) {
+    const auto dimension=[](int32_t v) { return simd::cvtss_f32(simd::cvtsi32_ss(simd::setzero_ps(),v)); };
+    return {std::bit_cast<uint32_t>(simd::div_ss(1.f,dimension(width))),
+            std::bit_cast<uint32_t>(simd::div_ss(1.f,dimension(height))),
+            std::bit_cast<uint32_t>(simd::div_ss(.5f,projection[0])),
+            std::bit_cast<uint32_t>(simd::div_ss(.5f,projection[1]))};
+}
 namespace {
 
 // Fixed game-owned tables used by native render setup. Read only the requested PE section bytes; no PE code

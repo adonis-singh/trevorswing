@@ -12,6 +12,16 @@
 #include "../math/pe.h"
 #include "msm2_hero.h"
 #define MSABI __attribute__((ms_abi))
+// Place the original SkinSSSCBuffer numeric block's live registers. No instruction in that block is replaced;
+// its following unrelated renderer work becomes RET. Native target-present is required by this pass.
+extern "C" { uint64_t nativeSkinKernel=0; }
+extern "C" __attribute__((naked,noinline)) void runSkinKernel(void*,const void*,const void*) {
+    __asm__ volatile(
+        "push %rbp\n push %rdi\n push %r14\n sub $0x60,%rsp\n mov %rsp,%rbp\n"
+        "mov %rdx,0x20(%rbp)\n mov $1,%r14d\n mov $0x3f800000,%eax\n vmovd %eax,%xmm8\n"
+        "mov %rdi,%rax\n call *nativeSkinKernel(%rip)\n"
+        "add $0x60,%rsp\n pop %r14\n pop %rdi\n pop %rbp\n ret\n");
+}
 namespace {
 const tse::Msm2WorldGpuInput* current;
 size_t cascadeCalls=0,volumeCalls=0,debugCalls=0;
@@ -181,6 +191,32 @@ int main() {
             }
         }
     }
+    nativeSkinKernel=exe.va(0x2ab739f);
+    *reinterpret_cast<uint8_t*>(exe.va(0x2ab7414))=0xc3;
+    std::array<uint8_t,0x3348> skinTargets{};
+    std::array<uint8_t,0x428> skinView{};
+    size_t kernelChecks=0,kernelDifferences=0;
+    for(uint32_t mode:{0u,0x8040u}) {
+        simd::setcsr((previousCsr&~0x8040u)|mode);
+        std::mt19937 rng(115);
+        for(size_t n=0;n<100000;++n) {
+            const int32_t width=int32_t(rng()),height=int32_t(rng());
+            std::array<float,2> projection;
+            for(auto& v:projection)v=std::bit_cast<float>(n<4096?special[rng()%std::size(special)]:uint32_t(rng()));
+            put(skinTargets.data(),0x3340,width);put(skinTargets.data(),0x3344,height);
+            put(skinView.data(),0x420,projection[0]);put(skinView.data(),0x424,projection[1]);
+            std::array<uint32_t,4> expected;
+            runSkinKernel(expected.data(),skinTargets.data(),skinView.data());
+            const auto actual=tse::msm2SkinKernel(width,height,projection);
+            for(size_t word=0;word<4;++word) {
+                ++kernelChecks;
+                if(actual[word]==expected[word])continue;
+                if(kernelDifferences++<12)std::printf("skin kernel csr%x case%zu word%zu: %08x/%08x\n",mode,n,word,actual[word],expected[word]);
+            }
+        }
+    }
+    failures+=kernelDifferences;
+    std::printf("native skin kernel:200000 cases/both FTZ-DAZ modes,%zu words,%zu differences\n",kernelChecks,kernelDifferences);
     simd::setcsr(previousCsr);
     if(syscall(SYS_arch_prctl,ARCH_SET_GS,previousGs))std::abort();
     for(size_t w=0;w<offsets.size();++w)if(offsets[w])std::printf("offset +%03zx: %zu differences\n",w*4,offsets[w]);
