@@ -1107,13 +1107,14 @@ const pose::Clip& Clips::Get(uint32_t key) const {
   return *it->second.record;
 }
 
-std::vector<std::string> Animsets(std::string_view hero) {
-  const std::string master = R"(characters\hero\hma_master\spiderman_traversal.animset)";
-  if (hero == "peter") return {master, R"(characters\hero\hma_master\spiderman_base.animset)"};
-  if (hero == "miles")
-    return {R"(characters\hero\hero_spiderman_milesmorales\miles_spiderman_traversal.animset)", master,
-            R"(characters\hero\hma_master\miles_spiderman_base.animset)"};
-  Fail("no animset stack for this hero");
+std::string HeroActor(std::string_view hero) {
+  if (hero == "peter") return "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor";
+  if (hero == "miles") return "actors/HRM_BDY_firstHero/Hero_MilesMorales.actor";
+  Fail("no body actor for this hero");
+}
+
+std::vector<std::string> Animsets(const assets::Archives& archives, std::string_view hero) {
+  return assets::ActorAnimsets(archives, HeroActor(hero));
 }
 
 std::string HeroModel(std::string_view hero) {

@@ -22,7 +22,7 @@ int main(int, char** argv) {
   for (const char* hero : {"peter", "miles"}) {
     const auto path = msm2::animgraph::HeroModel(hero);
     rigs.push_back(std::make_unique<msm2::pose::Rig>(archives.Extract(path), msm2::assets::AssetId(path)));
-    for (const auto& set : msm2::animgraph::Animsets(hero))
+    for (const auto& set : msm2::animgraph::Animsets(archives, hero))
       mods.push_back(std::make_unique<msm2::pose::Modifier>(*rigs.back(), archives.Extract(set)));
   }
   uint64_t other = 0, nulls = 0;

@@ -951,3 +951,32 @@ the class dictionary, all10 generated dictionaries and three stock GTA sets reta
 Seeded83701a90 has10 frames/five Lean clips; YCD roundtrip0.0000deg for each.
 Evidence data/scratch/anim-blend/{retarget-family-fixed,retarget-existing-check,
 swing-family-fixed-bake}.log. The harness owns the next bounded retry. No render or Feel claim.
+
+## 2026-10-03 17:06 — actor-defined native animation stacks
+
+Fresh dev/swing-contexts has three native Swing entries at rows100/301/481. Graph+f8
+has12 active slots/mask0xfff, rather than the eight slots the initial spec captured.
+Slot0 has no classes and six lookup keys; its dynamic asset ID is not a named DAG asset.
+Slots1–7 match the installed actor's ordered Vehicle/Traversal/PeterCombat/Base/Swim/
+Interact/SuitPowers sets by asset ID, entry cookie, class count and16 sorted keys.
+Three entries/21 named slot matches/405 exact checks pass. Slots8–11 and the local
+lookup keys are requested at the next natural take, not assumed captured.
+
+The typed AnimControllerComponent.AnimSets is serialized in each body actor.
+Section135832c8 contains32-byte component descriptors: name offset+8, property DAT1
+offset+14/size+18. Section6d4301ef anchors the existing serialized-object alignment.
+Reader uses that descriptor and the existing object parser, validates section bounds,
+and preserves the named asset order. Peter lists11 sets; Miles13, with his own vehicle,
+traversal, combat, base and interacts before/shared with Peter's counterparts. Native
+28f8cb0/28f9460 resolve from the first enabled matching slot, checking entry cookies.
+
+Replaced the inferred two/three-set lists in both C++ and Python with actor-derived
+lists. Existing traversal pose oracle retains its explicit authoring sets and coverage;
+modifier tests now cover every configured set. The asset test fingerprints all24 ordered
+paths against the independent serialized-object reader. Graph export handles the
+observed empty AllowedTransitions null array (count0) as an empty mask, preserving all
+nonempty enum validation. Scratch export rc0: Peter2708 classes/5141 clips/536 groups;
+Miles3121/6040/657. Shared caches have not yet been replaced; build and replay pending.
+Evidence data/scratch/anim-blend/{actor_animsets.json,actor-stack-paths.json,
+actor-stack-audit.log,actor-stacks/*-export.log}. Dynamic local overrides and the
+remaining initial-history/entity/fall mismatches remain open. No verification claim.

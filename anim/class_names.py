@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Class names of a hero's animation graph (the animsets of graph_data.STACKS, first animset wins), for labels.
+"""Class names of a hero's animation graph (its actor's AnimSets, first animset wins), for labels.
 
 usage: data/venv/bin/python anim/class_names.py <peter|miles>   -> data/anim/graph/<hero>_classes.tsv
   (class hash hex, class name)
@@ -9,14 +9,14 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "anim"))
-from graph_data import STACKS  # noqa: E402
+from graph_data import animsets  # noqa: E402
 from animset_nodes import Blobs  # noqa: E402
 
 
 def main():
     hero = sys.argv[1]
     names = {}
-    for bl in (Blobs(a) for a in STACKS[hero]):
+    for bl in (Blobs(a) for a in animsets(hero)):
         for name, (b, _) in bl.by_name.items():
             names.setdefault(b[0], name)
     out = os.path.join(REPO, "data/anim/graph", f"{hero}_classes.tsv")

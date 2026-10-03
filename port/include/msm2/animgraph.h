@@ -88,8 +88,9 @@ class Clips {
   std::unordered_map<uint32_t, const pose::Modifier*> modifierOf_;
   mutable std::unordered_map<uint32_t, Loaded> loaded_;
 };
-// A hero's animset stack, in lookup order (anim/graph_data.py STACKS).
-std::vector<std::string> Animsets(std::string_view hero);
+// Installed body actor and its configured AnimSets in native lookup order (28f8cb0/28f9460).
+std::string HeroActor(std::string_view hero);
+std::vector<std::string> Animsets(const assets::Archives& archives, std::string_view hero);
 // A hero's default worn model, whose skeleton (pose::Rig) the hero's clips pose.
 std::string HeroModel(std::string_view hero);
 

@@ -97,7 +97,7 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
       trickConfig_(msm2::abilities::LoadHeroTrickConfig(archives_, hero)),
       rig_(archives_.Extract(model.empty() ? ag::HeroModel(hero) : model),
            msm2::assets::AssetId(model.empty() ? ag::HeroModel(hero) : model)),
-      clips_(archives_, ag::Animsets(hero), rig_),
+      clips_(archives_, ag::Animsets(archives_, hero), rig_),
       character_(hero == "peter" ? kPeter : kMiles),
       list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())) {
     reset();

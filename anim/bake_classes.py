@@ -32,7 +32,7 @@ import retarget  # noqa: E402
 from animset_nodes import Blobs  # noqa: E402
 from msm2lib.core import crc32_name  # noqa: E402
 from bake_swing import Graph, bake  # noqa: E402
-from graph_data import STACKS  # noqa: E402
+from graph_data import animsets  # noqa: E402
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DICT = "trevorswing@class"
@@ -167,7 +167,7 @@ def ported_classes(stack, skip):
 
 def main():
     rt = retarget.Retargeter()
-    stack = [Blobs(a) for a in STACKS["peter"]]
+    stack = [Blobs(a) for a in animsets("peter")]
     inv = {v: k for bl in reversed(stack) for k, v in bl.set.names.items()}
     def animset(name):  # the first animset of the hero's stack with the class
         return next(bl for bl in stack if name in bl.by_name)

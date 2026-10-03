@@ -164,7 +164,7 @@ int main(int argc, char **argv) {
     msm2::pose::Rig rig(archives.Extract(msm2::animgraph::HeroModel(hero)));
     alignas(16) uint8_t model[0x140] = {};
     put(model + 0x138, uint64_t(rig.Record()));
-    for (const auto &path : msm2::animgraph::Animsets(hero)) {
+    for (const auto &path : msm2::animgraph::Animsets(archives, hero)) {
       allocations.clear();
       const auto asset = archives.Extract(path);
       const msm2::assets::Dat1 d(asset);

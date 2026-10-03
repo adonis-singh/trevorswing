@@ -3,9 +3,9 @@
 
 usage: data/venv/bin/python anim/graph_data.py <peter|miles> [out]     default out: data/anim/graph/<hero>.tsag
 
-The hero's graph reads a stack of animsets (STACKS): Miles' recorded requests include classes that only the master
-traversal animset has (Trick_Back_To_Back_ReSwing_*, Web_Swing_Kick_2RH_Pull) and fall classes from his base
-animset. A class or clip lookup key comes from the first animset in the stack that has it.
+The hero's graph reads the ordered AnimControllerComponent.AnimSets of its installed body actor. A class or
+clip lookup key comes from the first animset in that list that has it (native28f8cb0/28f9460).
+The runtime's additional local animset is not an installed named asset; its dynamic overrides remain separate.
 
 File (little-endian), format "TSAG0003":
   u32 class count, per class: u32 words[20] (the animset's class record, section 0x66CA6C6F), u32 blob size,
@@ -41,18 +41,16 @@ import numpy as np
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(REPO, "assets"))
 sys.path.insert(0, os.path.join(REPO, "anim"))
-from animset_nodes import HEROES, Blobs  # noqa: E402
+from animset_nodes import Blobs  # noqa: E402
 from msm2lib import animclip  # noqa: E402
 from msm2lib import config  # noqa: E402
-from msm2lib.core import read_dat1_sections, toc  # noqa: E402
+from msm2lib.core import crc64_path, normalize_path, read_dat1_sections, toc  # noqa: E402
 
 
-MASTER = r"characters\hero\hma_master\spiderman_traversal.animset"
-STACKS = {
-    "miles": [HEROES["miles"][0], MASTER, r"characters\hero\hma_master\miles_spiderman_base.animset"],
-    "peter": [MASTER, r"characters\hero\hma_master\spiderman_base.animset"],
+ACTORS = {
+    "peter": "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor",
+    "miles": "actors/HRM_BDY_firstHero/Hero_MilesMorales.actor",
 }
-assert HEROES["peter"][0] == MASTER
 
 # Node byte size by type (table at 0x9efc4c0, read by AnimInstance_Init 0x28d8ef0).
 NODE_SIZE = [0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68]
@@ -77,6 +75,12 @@ class TocIndex:
         j = int(np.searchsorted(self.sorted, np.uint64(asset_id)))
         assert j < len(self.sorted) and self.sorted[j] == asset_id, f"asset {asset_id:#x} not in toc"
         return self.t.extract(int(self.order[j]))
+
+
+def animsets(hero, index=None):
+    actor = (index or TocIndex()).extract(crc64_path(ACTORS[hero]))
+    component = config.parse_actor_component(actor, "AnimControllerComponent", typed=False)
+    return [normalize_path(path) for path in component["AnimSets"]]
 
 
 # Payload types queried by native traversal processors and the hero transition window (0x1456490).
@@ -163,8 +167,8 @@ def payload_fields(d, base, p):
     out = []
     for h, flags, _, nt in heads:
         if flags & 1 and h == 0x6B90827D:
-            assert nt == config.T_STRING, "AllowedTransitions must contain enum names"
             mask, count = 0, flags >> 4
+            assert not count or nt == config.T_STRING, "AllowedTransitions must contain enum names"
             if not count:
                 q += 1
             for _ in range(count):
@@ -259,8 +263,8 @@ def group_record(bl, k, e):
 def main():
     hero = sys.argv[1]
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(REPO, "data/anim/graph", f"{hero}.tsag")
-    stack = [Blobs(a) for a in STACKS[hero]]
     t = TocIndex()
+    stack = [Blobs(a) for a in animsets(hero, t)]
     classes = {}
     keys = set()
     for bl in stack:

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <tuple>
 
 #include "msm2/assets.h"
 #include "msm2/web_look.h"
@@ -111,6 +112,15 @@ int main() {
 
   Check(ActorModel(a, "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor") ==
             "characters/hero/hero_spiderman_base/hero_spiderman_base.model", "Peter actor primary model");
+  // Independent serialized-object reader: all ordered paths from each body actor (2026-10-03).
+  for (const auto& expected : {std::tuple{"Hero_SpiderMan", size_t(11), uint64_t(0xd2caf38bea1a029e)},
+                               std::tuple{"Hero_MilesMorales", size_t(13), uint64_t(0x680fabf315e5c0c5)}}) {
+    const auto& [actor, count, fingerprint] = expected;
+    const auto sets = ActorAnimsets(a, std::string("actors/HRM_BDY_firstHero/") + actor + ".actor");
+    std::vector<uint8_t> paths;
+    for (const auto& set : sets) paths.insert(paths.end(), set.c_str(), set.c_str() + set.size() + 1);
+    Check(sets.size() == count && Fnv(paths) == fingerprint, actor);
+  }
   Model knot = LoadModel(a, "visualeffects/hero/web_line/web_line_rings/web_line_components/web_line_rings_01/"
                             "webline_knots_ring/webline_knot1_ring/webline_knot1_ring.model");
   Check(knot.materials.size() == 1 &&

@@ -550,6 +550,34 @@ Config LoadConfig(const Archives& a, std::string_view path) {
   return c;
 }
 
+std::vector<std::string> ActorAnimsets(const Archives& a, std::string_view actor) {
+  const auto b = a.Extract(actor);
+  const Dat1 d(b);
+  // Actor section135832c8:32-byte component records, name+8, property DAT1 offset+14, size+18.
+  const auto components = d.Section(0x135832C8), properties = d.Section(0x6D4301EF);
+  if (components.size() % 32) Fail("bad actor component records in", actor);
+  for (size_t i = 0; i < components.size(); i += 32) {
+    const uint8_t* entry = components.data() + i;
+    if (std::string_view(d.String(Get<uint32_t>(entry + 8))) != "AnimControllerComponent") continue;
+    const uint32_t offset = Get<uint32_t>(entry + 0x14), size = Get<uint32_t>(entry + 0x18);
+    const size_t start = size_t(properties.data() - d.base);
+    if (offset < start || offset - start > properties.size() || size > properties.size() - (offset - start))
+      Fail("actor animation properties out of range in", actor);
+    ConfigNode node;
+    const uint8_t* end = ConfigReader{d, properties.data()}.Object(d.base + offset, node);
+    if (end != d.base + offset + size) Fail("actor animation property size differs in", actor);
+    const auto& sets = node.at("AnimSets");
+    if (sets.kind != ConfigNode::Kind::Array) Fail("actor AnimSets is not an array in", actor);
+    std::vector<std::string> out;
+    for (const auto& set : sets.items) {
+      if (set.kind != ConfigNode::Kind::String) Fail("actor AnimSets item is not an asset path in", actor);
+      out.push_back(Normalize(set.text));
+    }
+    return out;
+  }
+  Fail("no AnimControllerComponent in", actor);
+}
+
 uint32_t NameHash(std::string_view name) {
   if (name.empty()) return 0;
   uint32_t hash = 0xedb88320;

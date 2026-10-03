@@ -137,6 +137,8 @@ struct Model {
 Model LoadModel(const Archives& a, std::string_view path);
 // Actor's primary model: DAT1 section 0x32FAC8E0 is its path string offset. Other dependencies are effects/props.
 std::string ActorModel(const Archives& a, std::string_view actor);
+// Ordered AnimControllerComponent.AnimSets in the actor's serialized component properties.
+std::vector<std::string> ActorAnimsets(const Archives& a, std::string_view actor);
 
 // A .config's content (section 0xE501186F) as a tree; scalars as double, strings and asset paths as text. at() fails
 // fast on a missing field, find() returns null.

@@ -122,10 +122,11 @@ int main(int argc, char** argv) {
   }
   const uint16_t n = rig.Joints();
   // Use the master animset's real correction against each hero, including Miles' sparse scales.
-  const msm2::pose::Modifier modifier(rig, archives.Extract(msm2::animgraph::Animsets("peter").front()));
+  const msm2::pose::Modifier modifier(rig, archives.Extract("characters/hero/hma_master/spiderman_traversal.animset"));
 
   std::vector<std::unique_ptr<ClipPair>> clips;
-  const std::string animset = msm2::animgraph::Animsets(hero).front();
+  const std::string animset = hero == "peter" ? "characters/hero/hma_master/spiderman_traversal.animset"
+                                            : "characters/hero/hero_spiderman_milesmorales/miles_spiderman_traversal.animset";
   for (const std::string& path : dag.Dependencies(animset)) {
     if (!path.ends_with(".animclip")) continue;
     auto c = std::make_unique<ClipPair>();

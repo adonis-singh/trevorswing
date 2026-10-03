@@ -138,3 +138,24 @@ def parse_config(asset, typed=True):
             refs.append(dat1[soff:e].decode("utf-8"))
         res["References"] = refs
     return res
+
+
+def parse_actor_component(asset, name, typed=True):
+    """Actor135832c8 records: name+8, serialized property DAT1 offset+14/size+18;6d4301ef alignment base."""
+    magic, _, pairs, extra = struct.unpack_from("<IBBH", asset, 0)
+    assert magic == 0x521BEEB8, hex(magic)
+    dat1 = asset[8 + pairs * 8 + extra:]
+    _, secs = read_dat1_sections(dat1)
+    off, size = secs[0x135832C8]
+    base, length = secs[0x6D4301EF]
+    assert size % 32 == 0
+    reader = Reader(dat1, base, typed)
+    for p in range(off, off + size, 32):
+        if reader.string_at(struct.unpack_from("<I", dat1, p + 8)[0]) != name:
+            continue
+        q, count = struct.unpack_from("<II", dat1, p + 0x14)
+        assert base <= q <= q + count <= base + length
+        obj, end = reader.obj(q)
+        assert end == q + count
+        return obj
+    raise ValueError(f"actor component {name} absent")
