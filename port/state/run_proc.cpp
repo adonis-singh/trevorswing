@@ -302,8 +302,7 @@ int32_t DirectionValue(int32_t direction) {
 }
 
 // The variant by weight; the current one only when it may repeat.
-void PickVariant(RunProc& p, RunProcGraphEnv& env) {
-  const uint32_t n = env.VariantCount();
+void PickVariant(RunProc& p, uint32_t n, RunProcGraphEnv& env) {
   if (!n) return;
   sf sum = 0.0f;
   for (uint32_t i = 0; i < n; ++i) {
@@ -384,6 +383,8 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
     restart = true;
     if (p.prevClip != 0 && clipIn == prevIn) startPhase = env.LayerPhase();
   }
+  // 0x13008ae obtains the variant collection before the layer lookup; reuse that collection for the pick.
+  const uint32_t variantCount = env.VariantCount();
   const RunLayerInst* layer = env.LayerInstance();
   if (looping && layer) {
     const uint32_t cls = layer->clip;
@@ -392,7 +393,7 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
 
   if (!p.requested || (looping && (p.variant == -1 || nearEnd))) {
     if (p.forcedVariant != -1) p.variant = p.forcedVariant;
-    else PickVariant(p, env);
+    else PickVariant(p, variantCount, env);
   }
 
   if (!p.requested || restart) {

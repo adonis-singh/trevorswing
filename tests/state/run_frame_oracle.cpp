@@ -456,7 +456,16 @@ struct Env : RunLifeEnv {
   Log log;
   uint8_t msg[13][12]{};
   mover::MoverStandard& pm;
-  Env(RunDriver& drv, mover::MoverStandard& m) : d(drv), pm(m) {}
+  bool jumpLand;
+  Env(RunDriver& drv, mover::MoverStandard& m, bool landing = false) : d(drv), pm(m), jumpLand(landing) {}
+  void PhaseEvents(RunDriver& drv) override {
+    RunPhaseEvents(drv, *this);
+    if (jumpLand) RunAllowIdleTransitions(drv, *this);
+  }
+  void SprintEffects(RunDriver& drv, const RunFrameIn& in) override {
+    if (jumpLand) drv.f34f |= 4;
+    else RunFrameEnv::SprintEffects(drv, in);
+  }
   float TimeInPhase() override { return log.add(eTip), c.tip; }
   float PhaseTimerAge() override { return log.add(eAge), c.age; }
   bool CameraFacing(Vec3* dir) override { return log.add(eCam), *dir = c.cam, c.camOk; }
@@ -1020,6 +1029,9 @@ int main(int argc, char** argv) {
     enum Mode { kFrame, kRefresh, kSync, kActivate, kEnter, kExit } mode;
     const int m20 = int(r.next() % 20);
     mode = m20 < 11 ? kFrame : m20 < 13 ? kRefresh : m20 < 14 ? kSync : m20 < 16 ? kActivate : m20 < 18 ? kEnter : kExit;
+    const bool jumpLand = mode == kFrame && r.chance(30);
+    drvVt[0x140 / 8] = (void*)(o.exe.base + (jumpLand ? 0x12e68f0 : 0x13055c0));
+    drvVt[0x198 / 8] = (void*)(o.exe.base + (jumpLand ? 0x12e6a70 : 0x13063d0));
     alignas(16) RunProc procE, procP;
     for (size_t j = 0; j < sizeof procE; ++j) reinterpret_cast<uint8_t*>(&procE)[j] = uint8_t(r.next());
     procP = procE;
@@ -1077,7 +1089,7 @@ int main(int argc, char** argv) {
       case kExit: o_exit(&e, nextCls); break;
     }
 
-    Env env(d, *reinterpret_cast<mover::MoverStandard*>(moverP));
+    Env env(d, *reinterpret_cast<mover::MoverStandard*>(moverP), jumpLand);
     env.effect = hasEffect;
     env.runActive = runActiveP, env.graph48 = graph48P;
     std::memcpy(env.aim, aimP, sizeof aimP);

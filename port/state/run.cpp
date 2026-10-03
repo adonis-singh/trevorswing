@@ -496,6 +496,10 @@ void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env) {
   }
   if (0.0f > d.f21c) d.f21c = env.EventTime(0xdaa19778);
   if (!(0.0f > d.f204)) return;
+  RunAllowIdleTransitions(d, env);
+}
+
+void RunAllowIdleTransitions(RunDriver& d, RunPhaseEventsEnv& env) {
   const RunIdleEvents ev = env.AllowIdleEvents();
   const auto take = [&](const RunIdleEvent& e) {
     d.allowIdleValue = e.value;
@@ -854,7 +858,7 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
   const Mat4 xf = env.ActorXform();
   d.liftFeet = MoveTowards(d.liftFeet, d.sprint ? 0x1.333334p-3f : 0.0f, 2.0f, dt);
   env.LiftFeet({0.0f, 0.0f, d.liftFeet});
-  RunPhaseEvents(d, env);
+  env.PhaseEvents(d);
   d.f190 = env.GaitIndex();
   RunSpeeds sp;
   RunInput(d, sp, dt, m, env);
@@ -904,10 +908,7 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
       motion = RunMotion(d, dir, cur, target, dt, m, min, env);
     }
   }
-  if (in.tm800) {
-    const bool fx = (*in.tm800 & 0xf) == 0xf && d.sprint && !env.SprintFxBlocked();
-    d.f34f = uint8_t((d.f34f & 0xfb) | (fx ? 4 : 0));
-  }
+  env.SprintEffects(d, in);
   RunAvoid(d, dt, &motion, target, in.actorXf, in.avoid, env);
   RunWall(d, &motion, m, in.actorXf, in.frameDt, env);
   const Vec3 drift = env.Drift();
@@ -983,6 +984,13 @@ void RunFrame(RunDriver& d, float dt, mover::MoverStandard& m, const RunFrameIn&
       env.Effect(false);
       d.f34f &= 0xfe;
     }
+  }
+}
+
+void RunFrameEnv::SprintEffects(RunDriver& d, const RunFrameIn& in) {
+  if (in.tm800) {
+    const bool fx = (*in.tm800 & 0xf) == 0xf && d.sprint && !SprintFxBlocked();
+    d.f34f = uint8_t((d.f34f & 0xfb) | (fx ? 4 : 0));
   }
 }
 

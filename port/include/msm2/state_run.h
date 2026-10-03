@@ -337,6 +337,8 @@ void RunPhaseB(RunDriver& d, const RunPhaseBIn& in, RunPhaseBEnv& env);
 
 // Driver vf 0x140 0x13055c0 with its tail 0x1307f40: the start / stop event times, read once per phase.
 void RunPhaseEvents(RunDriver& d, RunPhaseEventsEnv& env);
+// 0x1307f40: the current clip's AllowIdleTransitionEvent, also called by JumpLand's vf40 every frame.
+void RunAllowIdleTransitions(RunDriver& d, RunPhaseEventsEnv& env);
 
 // 0x1307780(driver, dt, speeds): picks the gait (+0x188) and returns the target speed. stickMin: global 0x99c1820.
 float RunSpeed(RunDriver& d, float dt, const RunSpeeds& s, float stickMin, RunStateEnv& env);
@@ -521,6 +523,8 @@ struct RunFrameIn {
 
 struct RunFrameEnv : RunFacingEnv, RunMotionEnv, RunStickEnv, RunAvoidEnv, RunWallEnv, RunInputEnv, RunPhaseEventsEnv,
                      RunPhaseEnv {
+  virtual void PhaseEvents(RunDriver& d) { RunPhaseEvents(d, *this); }  // vf40; JumpLand overrides it
+  virtual void SprintEffects(RunDriver& d, const RunFrameIn& in);  // vf51; Run 0x13063d0, JumpLand 0x12e6a70
   virtual void ComponentTick(float dt) = 0;           // 0x29ba030(driver, 0xb2488c0, 0, dt)
   virtual void LiftFeet(const Vec3& lift) = 0;        // HeroMoverManager_LiftFeet([cache+0xf0], &lift, 0, 2, 1, 0)
   virtual bool IsMaryJane() = 0;                      // [cache+0x78] +0x98 == 0x1069310(it, crc32 "MaryJane")

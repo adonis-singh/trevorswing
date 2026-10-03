@@ -515,3 +515,18 @@ perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (
   before the rest of the session's checks. Shared-head recheck follows this commit.
 - Beam mover claim remains active. swing-host owns request/entry order changes; abilities owns its mover and
   facing adapters. Proposed BeamFrame::moverEnv still needs host wiring, posed-body removal and placed-pose feedback.
+
+## 10-03 Run family dispatch and beam facing
+
+- Published 69776b97 run_host CTest passes 1/1. state_run finishes all three repaired takes: 261,213 checks,
+  6,285 mismatches (take/state_run.txt), so this remains porting. Several hooked base Run calls are JumpLand:
+  recorded driver vtable 0x544a738 has vf40 0x12e68f0 (Run events, then 0x1307f40 every frame) and vf51
+  0x12e6a70 (sets +0x34f bit 2), rather than Run's conditional sprint effect. RunFrameEnv now exposes these
+  virtual boundaries with Run defaults; the replay dispatches JumpLand from its recorded vtable. The frame
+  oracle now selects both actual executable callbacks. JumpLand hosting must override both boundaries.
+- Run's variant collection is obtained at 0x13008ae before the layer lookup, even when no variant is picked.
+  Moved that pure read into the matching position and reuse the count for the pick. Entry message replay now
+  stops at member/read pairs; State_EnterData's type check is consumed before processor facing rates.
+- Beam FacingQ reads graph +0x48 bit 1 and uses Layer0RootToEnd for 0x28ccbe0. It no longer assumes the flag
+  is absent or throws on that path. Movement still uses the old direct displacement; no render/Feel claim.
+- msm2-harness 4015ea4d adds pre-evaluated rn_headlook output addresses and is taking dev/ground-outputs.

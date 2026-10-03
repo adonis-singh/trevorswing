@@ -126,7 +126,7 @@ struct Seq {
   Message message() {
     Message m;
     while (const st::Node* k = peek()) {
-      if (k->name() != "rn_member") break;
+      if (k->name() != "rn_member" || next + 1 == kids.size() || kids[next + 1]->name() != "rn_write") break;
       const uint32_t key = uint32_t(kid("rn_member")->pre_regs().rdx);
       const st::Node* w = kid("rn_write");
       if (!w) break;
@@ -148,6 +148,16 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   using Seq::Seq;
   const RunDriver* driver = nullptr;  // RunSyncProc builds its local Action before the entry subscriptions.
   const st::Node* updateInit = nullptr;
+  bool jumpLand() const { return st::load<uint64_t>(on.pre_dump("drv")) - base == 0x544a738; }
+
+  void PhaseEvents(RunDriver& d) override {
+    RunPhaseEvents(d, *this);
+    if (jumpLand()) RunAllowIdleTransitions(d, *this);  // JumpLand vf40 0x12e68f0
+  }
+  void SprintEffects(RunDriver& d, const RunFrameIn& in) override {
+    if (jumpLand()) d.f34f |= 4;  // JumpLand vf51 0x12e6a70
+    else RunFrameEnv::SprintEffects(d, in);
+  }
 
   void processorMessage() {
     // The message dispatcher is not a child of rn_send (that wrapper tail-calls it), so the processor is
@@ -828,7 +838,11 @@ struct ProcReplay final : Seq, RunProcEnv {
   void CameraHint(uint32_t) override { std::abort(); }
   void StateTag(int32_t) override { std::abort(); }
   void Subscribe() override { std::abort(); }
-  void BaseOnEnter() override { calls("rn_baseonenter"), calls("rn_baseonenter2"); }
+  void BaseOnEnter() override {
+    calls("rn_baseonenter"), calls("rn_baseonenter2");
+    // State_EnterData (0x3673f60) checks the data's state type; the typed port already has RunEnterData.
+    if (peek() && peek()->name() == "rn_isa") calls("rn_isa");
+  }
   void WeaponModes() override {
     if (!slot(0xd0)) return;
     const st::Node* a = kid("rn_setcombat");
