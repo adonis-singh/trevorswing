@@ -618,3 +618,12 @@ frame and media normalization factor. Diagnostic 925-post audio render: mean -37
 -33.5/-7.6 including city bed; inspected sheet shows Miles perched, street movement and wall-running.
 Evidence docs/log/swing-port.md, data/scratch/swing-port/audio/{analysis-render.log,sheet_analysis.jpg}.
 HDR voice participation and full positioning/mix chain remain unverified; no Feel acceptance.
+
+## 2026-10-03 11:49 rendering consolidation (engine-render)
+
+Shared fb43d44a: translated CLensFlare geometry replay on GTA postfx_10031129 east1930 passes
+18,837 checks / 0 mismatches (7 draws, 350 batches, 16,016 vertices). Runtime MSM2 suit G-buffer
+`msm2_hero_test` passes 6/6 transforms: 12 Peter meshes, indexed vs expanded draws, every colour/depth
+word equal. Inspected data/scratch/engine-render/hero/sheet.jpg: red/blue Peter in static bind pose
+through six orientations, unlit diagnostic albedo. Native pose/frame lighting and GPU-resident targets
+remain pending; no render/Feel completion claim. Details docs/log/engine-render.md.
