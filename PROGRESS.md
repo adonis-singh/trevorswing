@@ -584,3 +584,12 @@ No render or Feel acceptance. Repaired dev/hdr-ground is the next replay input.
   `ec091726` snapshot. Whole-suite verdict remains pending. The verifier now preserves both its session
   list and resolved recording paths across restarts, writes results atomically, and checkpoints unfinished
   sessions (`3672c09d` / `31b7c6f8`; synthetic resume checks pass). Details in docs/log/testset-verify.md.
+
+## 2026-10-03 11:24 native animation resumption (anim-blend)
+
+Shared 8115c32b builds on Linux and Windows. Native pose/root interpreter oracle: Peter 1788 and Miles 1772
+traversal clips, each 2000 random trees/14,000 checks/0 mismatches. Miles native graph run_host passes five
+locomotion scenarios with repeatable matrices. Baked joint/root readers and generators removed; native entity
+and previous poses exposed to suit rendering. Full recording graph/bone verification remains open (modifier,
+locator/entity and event discrepancies); no Feel acceptance or render claimed. Evidence docs/log/anim-blend.md
+and data/scratch/anim-blend/codex_{pose,pose_miles,run_miles}.log.

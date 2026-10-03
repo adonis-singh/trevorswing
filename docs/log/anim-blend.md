@@ -737,3 +737,30 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 - Step 4: GraphSwingAnim(dir, msm2Dir, hero) runs the pose VM on the hero rig (`HeroModel`) every frameStart;
   JointA/B and posedJoint read that pose, JointAnim = InstancePose(current, 0) locator. JointTracks,
   anim/bake_joints.py and <hero>_joints.tsj are gone; tse_game takes --msm2 for the install.
+
+
+## 10-03 Codex resumption: native pose/root and Miles (8115c32b)
+
+- Preserved the dirty Cursor root-interpreter work, committed it and the saved entity-pose series; rebased the
+  clean branch. All tests here run the shared headcheck builds, not a private whole-tree build.
+- Root decoder needed .data translation scales 0x9efc190 and trigonometry coefficients 0xa019a90/0xa019b50 bound
+  into the lift. Original __chkstk 0x50672d0 is stubbed only in the Linux oracle's mapped executable (Windows TEB
+  is absent; the test's small stack is already committed). Generated root code has no unbound data addresses.
+- Shared 8115c32b Linux/all targets + Windows plugin headcheck PASS. pose_oracle: Peter 1788 clips, Miles 1772;
+  each 2000 random command trees, 14,000 checks, 0 mismatches (five pose checks + root q/t). Evidence:
+  data/scratch/anim-blend/codex_pose.log and codex_pose_miles.log. Graph root replay now checks all 28 output
+  bytes exactly, replacing the baked root-track tolerance. EvaluateAt clears both loop counters as 0x28db79d.
+- Miles character id 0xca15752a is recorded in testset.1003-0354/web_zip anim_ia_char frames 9388/9432/9494.
+  GraphSwingAnim loads his model and animset stack, passes his id to InitAnim; no Peter-only guard. Native paths
+  do not require a baked GTA clip table. current() lazy-loads that oracle adapter. Miles run_host passes all five
+  scenarios and deterministic hero matrices; evidence codex_run_miles.log.
+- Native renderer API: nativePose()/previousNativePose() return entity matrices and joint hashes, including
+  helpers, in MSM2 axes/row-vector convention. Suit model order/inverse binds stay the renderer's responsibility.
+- seedPredecessor(class,time): after recorded tags/vars, request the real layer-0 class at zero blend, set time,
+  evaluate InstancePose into entity/queued/prior poses. Requires empty layer 0. Lead owns seed parsing and applies
+  this after graph reset, before OnEnter reads joints; sidebyside owns recorded predecessor extraction.
+- SIMD sampled suite on shared e029339e: 2384 operations, 128,113,248 comparisons, 0 mismatches. Added min/max/cmp
+  scalar doubles and blendv_pd; golden hashes updated for these and 36 existing shifts. The 12 unchanged exhaustive
+  unary operations were not repeated. No graph verification claim: pinned 1003-0354 (32 sessions) run-to-end is
+  underway; recorded modifier 0x2010037 aborts in abilities_ground. msm2-harness recorded ground-outputs with
+  modifier lookup/application objects; analysis continues. Existing trick/fall events and entity/locator gaps remain.
