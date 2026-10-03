@@ -564,3 +564,13 @@ GTA's night sky at persp_street_level is grey (2300 OVERCAST 36,38,42 vs engine 
   entity loop 3.13 -> 2.78, Game::present 10.82 -> 8.56; SDL present waits 4.9 ms for vsync. tse_play prints the
   first frame (world streaming) apart from the mean of the rest.
 - Sheet data/scratch/engine-render/play/cpu_sheet.jpg: 8 frames, Trevor standing on the roof, as before.
+
+## 10-03 11:20 row 2: sun exposure and CLensFlare draw capture
+
+- Resumed Cursor handoff on clean b9739d1b; its composite BloomTexture provenance merged as 08dbd6c2.
+- Recovered inline sun exposure at 2e308f..2e30ca: `exposure += max(0, min(1, lightIntensity / 64)) * visibility * tweak` (float32 operation order: tweak*visibility, weight*scale, add). Visibility is CLensFlare +0x64 (415ed54, b5ec50 query); lightIntensity 3d38918, visualsettings Adaptation.sun.exposure.tweak -2.
+- First gta5b run crashed after clock change: hooking the four-byte store at 2e30ca covered the branch target 2e30ce. Moved commit probe to 2e30ce and ignore cut frames that skip the sun term; corrected take completed.
+- Six shots in data/scratch/engine-render/flare/live/peek.json, recordings postfx_10031116_* (six frames requested each). Exposure checks: east1930 7, south1930 7, mazebank1930 6, street1930 7, east0800 7, east2300 7: 41 checks, 0 mismatches, compared bitwise. East1930 visibility 0.1332915, intensity 21, exposure offset -0.08747257. Other views visibility 0.
+- CLensFlare::Draw b602b0 runs on 6 east1930 frames and none of the other shots. Immediate primitive hooks show four-vertex strips and 178-vertex rings. Vertex hook also sees other immediate draws; its total is not a flare-only count. Source b5f980 captures Trevor's 44 XML entries (0x3c each), dt and time for the geometry replay.
+- Contact sheet inspected: data/scratch/engine-render/flare/live/sheet.jpg. Static city cameras, player hidden/frozen; sun-facing dusk shows the large radial glow, other dusk/morning/night views do not. These are diagnostic oracle shots, no traversal demo or acceptance claim. gta5b stopped and lock released.
+- Next: translate b602b0 geometry through the shared SIMD header, compare its strip vertices/UV/color to this take, then put the draws into the HDR frame. The exposure term needs the ported sun visibility query; no guessed visibility is added to the renderer.

@@ -16,6 +16,7 @@ uses them) and fn_3fd790 the lighting_globals ambients; the reader prints both p
   gta_postfx_peek.py --out data/scratch/engine-render/postfx/peek.json [--shots persp_street_level:1300:EXTRASUNNY,...]
   gta_postfx_peek.py --read <recording dir under data/recordings/gta> [--passes 49,115] [--fields LensArtefacts,TexelSize] [--lens]
   gta_postfx_peek.py --read <recording> --textures <peek JSON>   (quad draws and texture binds in call order)
+  gta_postfx_peek.py --out <peek JSON> --flare   (sun visibility/exposure and CLensFlare draw inputs)
 (--passes: postfx technique 1 passes to print at, default the composite; --fields: name prefixes to print, default all)
 """
 import argparse
@@ -59,6 +60,39 @@ hook tex_set 2c3b90
   pre regs
   pre ret rsp 8
 """
+# CLensFlare's query result is +0x64 of 0x415ecf0 (b5ec50); 2e308f consumes it before exposure adaptation.
+FLARE_SPEC = """hook flare_prepare b1bb60
+  post flare img+0x415ecf0 0x1a0
+hook flare_draw b602b0
+  max_calls_per_frame 32
+  pre regs
+  pre flare rcx 0x1b0
+  pre color r8 0xc
+  pre light [rsp+0x28] 0x10
+hook flare_source b5f980
+  when rcx == img+0x415ecf0
+  pre flare rcx 0x1b0
+  pre effects [rcx+0xb8+0x58*w[rcx+0x178]] 0xa50
+  pre dt img+0x2e97274 4
+  pre render_time img+0x2e97268 8
+hook sun_exposure 2e308f
+  pre regs
+  pre exposure rax 4
+  pre visibility img+0x415ed54 4
+  pre light img+0x3d38918 4
+  pre tweak img+0x2ed0048 4
+hook sun_exposure_commit 2e30ce
+  pre regs
+hook flare_primitive 1c104c0
+  callers b602b0-b620c3
+  max_calls_per_frame 512
+  pre regs
+hook flare_vertex 1c106f0
+  callers 4841f0-48434b
+  max_calls_per_frame 16384
+  pre regs
+  pre attrs rsp+0x28 0x28
+"""
 # fn_2c3b90 sets a postfx texture variable: ecx handle (BloomTexture 0x2ed2d9c, PostFxTexture2 0x2ed2d60, SSLRTex
 # 0x2ed2cd4), rdx the texture = [render target global] + 8 (0x2f778b)
 TARGETS = {"bloom": 0x2ed3008, "bloom_unfiltered": 0x2ed3010, "bloom0": 0x2ed2f40, "bloom1": 0x2ed2f48,
@@ -81,11 +115,11 @@ def fields():
     return [(n, o, (out[i + 1][1] if i + 1 < len(out) else CB_SIZE) - o) for i, (n, o) in enumerate(out)]
 
 
-def capture(shots, frames, out):
+def capture(shots, frames, out, flare=False):
     cams = L.read_cameras()
     send, parse = L.gtactl.send, L.gtactl.parse
     spec = out.with_suffix(".spec")
-    spec.write_text(SPEC)
+    spec.write_text(SPEC + (FLARE_SPEC if flare else ""))
     L.ctl.send("load", str(L.ROOT / "gta-re/hook/specs/frame.spec"))
     L.ctl.send("load", str(spec))
     for c in ("swing 0", "hud 0", "god 1", "freeze 1"):
@@ -116,6 +150,8 @@ def capture(shots, frames, out):
         handles = {n: struct.unpack("<I", L.peek(f"img+{h:#x}", 4))[0] for h, n in TEX_HANDLES.items()}
         record["shots"].append({"shot": s, "recording": rec, "screenshot": png.name, "tc_frame": frame, "csm_e20": splits,
                                 "textures": textures, "tex_handles": handles})
+        if flare:
+            record["shots"][-1]["flare"] = L.peek("img+0x415ecf0", 0x1b0).hex()
         print(s, rec, flush=True)
         out.write_text(json.dumps(record, indent=1))
     send("oracle_cam off")
@@ -191,6 +227,67 @@ def read(name, passes, prefixes, lens):
             print(f"  {field}@{off}", " ".join(f"{v:.7g}" for v in f), "| u", " ".join(f"{v:#x}" for v in u))
 
 
+def read_flare(name):
+    """Compare the inline CPU exposure term in float32; print the inputs of each flare sprite batch."""
+    import numpy as np
+    sys.path.insert(0, str(L.ROOT / "harness"))
+    import recording as R
+    names = {"flare_prepare", "flare_draw", "sun_exposure", "sun_exposure_commit", "flare_primitive", "flare_vertex"}
+    rec = R.load(str(L.ROOT / "data/recordings/gta" / name), names)
+    labels = {h.id: (h.name, {d.id: d.label for d in h.dumps}) for h in rec.hooks.values()}
+    pending, checked, failed, draws, vertices = {}, 0, 0, 0, 0
+    f32 = np.float32
+    def f(data, off=0):
+        return f32(struct.unpack_from("<f", data, off)[0])
+    for c in rec.calls:
+        hook, lab = labels[c.hook]
+        if c.phase != (1 if hook == "flare_prepare" else 0):
+            continue
+        d = {lab[x.id]: x.data for x in c.dumps if x.ok}
+        if hook == "sun_exposure":
+            r = R.regs(d["regs"])
+            light = f32(f(d["light"]) * f32(1 / 64))
+            cap = f(r["xmm"][10])
+            # MINSS selects its second operand on NaN/equality; the negative-input mask clears all bits.
+            weight = cap if cap < light else light
+            if light < 0:
+                weight = f32(0)
+            scale = f32(f(d["tweak"]) * f(d["visibility"]))
+            predicted = f32(f32(weight * scale) + f(d["exposure"]))
+            pending[c.tid] = (c.frame, predicted)
+            print(f"frame {c.frame} sun exposure before {f(d['exposure']):.7g} light {f(d['light']):.7g} "
+                  f"visibility {f(d['visibility']):.7g} tweak {f(d['tweak']):.7g} -> {predicted:.7g}")
+        elif hook == "sun_exposure_commit":
+            # Camera-cut frames branch here without applying the sun term. Hooking the preceding store would
+            # cover this branch target with MinHook's patch (the store is only four bytes).
+            if c.tid not in pending:
+                continue
+            frame, predicted = pending.pop(c.tid)
+            actual = f(R.regs(d["regs"])["xmm"][1])
+            checked += 1
+            equal = predicted.tobytes() == actual.tobytes() and frame == c.frame
+            failed += not equal
+            if not equal or frame != c.frame:
+                print(f"  MISMATCH frame {c.frame}: predicted {predicted:.9g}, actual {actual:.9g}")
+        elif hook == "flare_draw":
+            r = R.regs(d["regs"])
+            draws += 1
+            print(f"frame {c.frame} flare draw type {r['rdx'] & 0xffffffff} "
+                  f"intensity {f(r['xmm'][3]):.7g} screen {struct.unpack('<4f', d['light'])} "
+                  f"color {d['color'].hex()}")
+        elif hook == "flare_prepare":
+            flare = d["flare"]
+            print(f"frame {c.frame} flare prepare visibility {f(flare, 0x64):.7g} "
+                  f"last visible {f(flare, 0x68):.7g} sources {struct.unpack_from('<H', flare, 0x30)[0]}")
+        elif hook == "flare_primitive":
+            r = R.regs(d["regs"])
+            print(f"frame {c.frame} flare primitive {r['rcx'] & 0xffffffff}, {r['rdx'] & 0xffffffff} vertices")
+        else:
+            vertices += 1
+    print(f"sun exposure {checked} checks, {failed} mismatches; {draws} flare draws, {vertices} immediate vertices")
+    return bool(failed or pending or not checked)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
@@ -201,8 +298,11 @@ def main():
     ap.add_argument("--passes", default=str(COMPOSITE_PASS))
     ap.add_argument("--fields", default="")
     ap.add_argument("--lens", action="store_true")
+    ap.add_argument("--flare", action="store_true", help="record CLensFlare draw inputs and the sun exposure term")
     ap.add_argument("--textures", help="peek JSON: print the recording's quad draws and texture binds")
     a = ap.parse_args()
+    if a.read and a.flare:
+        sys.exit(read_flare(a.read))
     if a.read and a.textures:
         textures(a.read, a.textures)
         return
@@ -212,7 +312,7 @@ def main():
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with L.game():
-        capture(a.shots.split(","), a.frames, out)
+        capture(a.shots.split(","), a.frames, out, a.flare)
 
 
 if __name__ == "__main__":
