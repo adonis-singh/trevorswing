@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "../../engine/src/core/lifted/crt.h"
+#include "msm2/assets.h"
 #include "tse/simd.h"
 
 namespace msm2::pose {
@@ -97,6 +98,58 @@ SkinBinding::SkinBinding(const Rig& source, const Rig& target, uint16_t flags)
     }
   }
   for (uint16_t i = 0; i < target.Joints(); ++i) if (!covered[i]) unmapped_.push_back(i);
+}
+
+std::vector<uint16_t> SkinBinding::InitialJoints(const assets::Dat1& model) {
+  const auto lists = model.Section(0x811902d7);
+  if (lists.size() < 0x50) throw std::invalid_argument("skin binding: missing default mesh joint list");
+  const uint64_t offset = get<uint64_t>(lists.data(), 0x18);
+  const uint16_t count = get<uint16_t>(lists.data(), 0x3e);
+  if (offset > lists.size() || size_t(count) * 2 > lists.size() - offset)
+    throw std::invalid_argument("skin binding: default mesh joint list outside asset");
+  std::vector<uint16_t> result(count);
+  if (count) std::memcpy(result.data(), lists.data() + offset, size_t(count) * 2);
+  return result;
+}
+
+bool SkinBinding::Initialize(std::span<const Matrix> source, std::span<Matrix> target,
+                             std::span<const uint16_t> joints) const {
+  if (source.size() != source_.Joints() || target.size() != target_.Joints())
+    throw std::invalid_argument("skin binding: source/target joint count");
+  if (flags_ & 0x4000) return false;
+  for (const uint16_t joint : joints) if (joint >= target_.Joints())
+    throw std::invalid_argument("skin binding: initial joint outside target rig");
+  MapState state;
+  const Rig* rigs[] = {&target_, &source_};
+  const void* matrices[] = {target.data(), source.data()};
+  for (size_t i = 0; i < 2; ++i) {
+    put(state.models[i].data(), 0x138, uint64_t(rigs[i]->Record()));
+    put(state.instances[i].data(), 0x80, uint64_t(state.models[i].data()));
+    put(state.instances[i].data(), 0xd8, uint64_t(matrices[i]));
+  }
+  f365d4f0::skinInitialCopy(state.instances[0].data(), state.instances[1].data());
+  const auto* records = get<const uint8_t*>(target_.Record(), 8);
+  const auto* locals = get<const uint8_t*>(target_.Record(), 0x18);
+  bool placed = false;
+  for (const uint16_t joint : joints) {
+    const uint8_t* record = records + size_t(joint) * 16;
+    if (f365d4f0::skinJointLookup(state.models[1].data(), get<uint32_t>(record, 8)) != uint32_t(-1)) continue;
+    const int16_t parent = get<int16_t>(record);
+    if (parent == -1) continue;
+    const uint32_t sourceParent = f365d4f0::skinJointLookup(state.models[1].data(), get<uint32_t>(records, size_t(parent) * 16 + 8));
+    if (sourceParent == uint32_t(-1)) continue;
+    const uint8_t* qst = locals + size_t(joint) * 48;
+    Matrix local;
+    f365d4f0::skinLocalRotation(&local, qst + 0x10);
+    for (size_t row = 0; row < 3; ++row) for (size_t col = 0; col < 3; ++col)
+      local.m[row][col] = simd::cvtss_f32(simd::mul_ss(simd::set_ss(get<float>(qst, row * 4)), simd::set_ss(local.m[row][col])));
+    for (size_t col = 0; col < 3; ++col) local.m[3][col] = get<float>(qst, 0x20 + col * 4);
+    local.m[3][3] = 1;
+    const Mat4 desired = Mul(mat(local), mat(source[sourceParent]));
+    f365d4f0::skinInitialBranch(state.instances[0].data(), record, &desired);
+    placed = true;
+  }
+  return placed;
 }
 
 void SkinBinding::Apply(std::span<const Matrix> source, std::span<Matrix> target, const Matrix* mirror,

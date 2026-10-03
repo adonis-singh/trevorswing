@@ -6,6 +6,8 @@
 
 #include "msm2/pose.h"
 
+namespace msm2::assets { struct Dat1; }
+
 namespace msm2::pose {
 
 class SkinBinding {
@@ -15,6 +17,14 @@ class SkinBinding {
   // Native part+754 bits:2 swaps mirror pairs;4000 places each match's contiguous subtree.
   // Other SkinManager part modes (alternate source/locators/material updates) are outside this pose API.
   SkinBinding(const Rig& source, const Rig& target, uint16_t flags = 0);
+  // Default model-instance look (+94=ffff): first mesh's native joint list, 2b15a00/2b15a50.
+  // A selected runtime look must supply its own native list to Initialize.
+  static std::vector<uint16_t> InitialJoints(const assets::Dat1& model);
+  // 365dd61..365df6f: copy ordinary hash matches, restore unmatched inverse binds,
+  // then place listed unmatched child branches. Returns the native helper-placement
+  // flag used by the part's cloth configuration. Bit4000 skips this creation block.
+  bool Initialize(std::span<const Matrix> source, std::span<Matrix> target,
+                  std::span<const uint16_t> joints) const;
   // Keep the target's prior entity matrices: the native update leaves unmapped
   // branches intact and right-multiplies a tree's existing descendants by its delta.
   // mirror is the native SkinManager world mirror matrix with bit2; actor is the

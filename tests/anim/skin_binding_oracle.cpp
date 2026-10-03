@@ -17,6 +17,39 @@
 #include "oracle.h"
 
 #define MSABI __attribute__((ms_abi))
+// Enter the original creation block with its own stack/register context. The
+// original prologue has rbp=rsp+100 and xmm6=1;365df6f is patched to return before
+// ownership/cloth allocation. All hash/copy/local/subtree code between executes.
+extern "C" uint8_t SkinInitialOriginal(void* target, void* source, const void* entry);
+asm(R"(
+.text
+.global SkinInitialOriginal
+.type SkinInitialOriginal,@function
+SkinInitialOriginal:
+  push %rbx
+  push %rbp
+  push %r12
+  push %r13
+  push %r14
+  push %r15
+  sub $0x400,%rsp
+  lea 0xf8(%rsp),%rbp
+  mov %rsi,%r15
+  movb $0,0x278(%rbp)
+  mov $0x3f800000,%eax
+  movd %eax,%xmm6
+  call *%rdx
+  movzbl 0x278(%rbp),%eax
+  add $0x400,%rsp
+  pop %r15
+  pop %r14
+  pop %r13
+  pop %r12
+  pop %rbp
+  pop %rbx
+  ret
+.size SkinInitialOriginal,.-SkinInitialOriginal
+)");
 namespace {
 using namespace msm2;
 using namespace msm2::pose;
@@ -28,6 +61,7 @@ struct State {
   std::array<uint8_t,0xb0> component{};
   std::array<uint8_t,0x790> part{};
   std::array<uint8_t,0x18> controller{};
+  std::array<uint8_t,0x50> initialList{};
   std::vector<std::unique_ptr<uint8_t[]>> allocations;
   State(const Rig& source, const Rig& target, uint16_t flags) {
     const Rig* rigs[] = {&target, &source};
@@ -42,6 +76,12 @@ struct State {
     put(part.data(), 0, uint32_t(1));
     put(part.data(), 8, uint32_t(2));
     put(part.data(), 0x754, flags);
+  }
+  void initialJoints(std::span<const uint16_t> joints) {
+    put(initialList.data(), 0x18, uint64_t(joints.data()));
+    put(initialList.data(), 0x3e, uint16_t(joints.size()));
+    put(models[0].data(), 0xc0, uint64_t(initialList.data()));
+    put(instances[0].data(), 0x94, uint16_t(0xffff));
   }
 };
 State* bindingState;
@@ -99,6 +139,8 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x2cf66b0, (const void*)&Place);
   o.exe.patch_jump(0x2b13cb0, (const void*)&Boundary);
   o.exe.patch_jump(0x3661d80, (const void*)&Boundary);
+  o.exe.patch_jump(0x2cf6400, (const void*)&Boundary);
+  *reinterpret_cast<uint8_t*>(o.exe.base + 0x365df6f) = 0xc3;
   // Skip only the Windows thread-safe static guard. Compute its mirror matrix with the original initializer.
   jump(o, 0x365ffda, 0x366000b);
   const float euler[3] = {0, 0x1.921fb6p+1f, 0};
@@ -111,12 +153,15 @@ int main(int argc, char** argv) {
   std::ifstream list(argc > 2 ? argv[2] : "re/cloth/suits.txt");
   if (!list) return 2;
   ts::Checker k{"skin_binding_oracle"};
-  uint64_t cases = 0, jointWords = 0, matches = 0, trees = 0, unmapped = 0, lowHashRigs = 0;
+  uint64_t cases = 0, jointWords = 0, matches = 0, trees = 0, unmapped = 0, lowHashRigs = 0,
+           initialCases = 0, initialWords = 0, initialBranches = 0;
   std::string path;
   while (std::getline(list, path)) {
     const Rig& source = path.find("miles") == std::string::npos ? peter : miles;
     for (bool lowHash : {false, true}) {
-      Rig target(archives.Extract(path));
+      const auto modelAsset = archives.Extract(path);
+      Rig target(modelAsset);
+      const auto initialJoints = SkinBinding::InitialJoints(assets::Dat1(modelAsset));
       if (lowHash) {
         if (!lowHashBranch(source, target)) continue;
         ++lowHashRigs;
@@ -142,6 +187,30 @@ int main(int argc, char** argv) {
         std::vector<Matrix> sourcePose(source.Joints()), original = initial, got = initial;
         put(native.instances[0].data(), 0xd8, uint64_t(original.data()));
         put(native.instances[1].data(), 0xd8, uint64_t(sourcePose.data()));
+        // Actual default lists, an empty runtime list and reversed lists exercise
+        // the native recorded iteration order and the copy-only creation path.
+        std::vector<uint16_t> reversed = initialJoints;
+        std::reverse(reversed.begin(), reversed.end());
+        for (const std::span<const uint16_t> selected : {std::span<const uint16_t>(initialJoints),
+              std::span<const uint16_t>(), std::span<const uint16_t>(reversed)}) {
+          original = initial;
+          got = initial;
+          for (Matrix& m : sourcePose) {
+            Mat4 mat = QuatToMat4(AxisAngle({0.2f, 0.8f, 0.5f}, random(3.0f)));
+            mat.r[3] = {random(8), random(8), random(8), 1};
+            m = matrix(mat);
+          }
+          native.initialJoints(selected);
+          const bool expected = subtrees ? false : SkinInitialOriginal(native.instances[0].data(), native.instances[1].data(),
+                                                                       reinterpret_cast<const void*>(o.exe.base + 0x365dd61));
+          const bool placed = port.Initialize(sourcePose, got, selected);
+          k.eq_u32(placed, expected, "initial helper-placement flag", initialCases);
+          k.eq_bytes(bytes(got), bytes(original), "initial full target matrices", initialCases);
+          initialWords += uint64_t(target.Joints()) * 16;
+          initialBranches += placed;
+          ++initialCases;
+        }
+        // Subsequent updates retain the initialized entity matrices, including helpers.
         for (uint32_t f = 0; f < frames; ++f) {
           Mat4 actorMat = QuatToMat4(AxisAngle({0.1f, 0.9f, 0.3f}, random(3.0f)));
           actorMat.r[3] = {random(100), random(100), random(100), 1};
@@ -182,5 +251,7 @@ int main(int argc, char** argv) {
               (unsigned long long)cases, (unsigned long long)jointWords, (unsigned long long)matches,
               (unsigned long long)trees, (unsigned long long)unmapped);
   std::printf("controlled index-as-hash branch rigs: %llu\n", (unsigned long long)lowHashRigs);
+  std::printf("native part creation: %llu cases, %llu matrix words, %llu helper-placement flags\n",
+              (unsigned long long)initialCases, (unsigned long long)initialWords, (unsigned long long)initialBranches);
   return k.report();
 }
