@@ -31,3 +31,35 @@ on the board at 20:03, with no code WIP. Standalone Peter/Miles only; Phase 1 ke
 Next: driving-task AA pre16d7130 needs the pending fresh TLS+5c0/timer/vehicle/xform capture.
 AD frame16d5bf0's recorded path skips MoVE1634bd0; do not label that helper implemented.
 Retarget is already ported; native task/seat/MoVE/IK timing and Game/world boot remain required.
+
+## 2026-10-03 20:32 — driving replay and native CRT memory
+
+- ProcessControl's retained veh-traffic-1 failures (frames445/484/764, vector fourth lane)
+  reproduced on shared5e9368837. Native1093210 copies16 bytes from1050b60's 12-byte local;
+  its fourth lane is prior stack contents. GDB watch identified the memory-copy callee's
+  saved RSI/RDI as the last writer, not a physics arithmetic difference. Installed
+  vcruntime140 forwards memcpy/memmove/memset to UCRT; the replay's host-C++ shim and
+  lifted byte-only helper do not preserve the same native register/stack effects.
+- Added portable native_memory.h for installed Wine UCRT17160 (memcpy/memmove) and5e520
+  (memset), plus independent native trampoline checking all16 GPRs,16 XMMs, complete
+  caller stack and data arena. Shared74f15deea Linux/Windows PASS; crt_memory_oracle
+  300000 calls/10200000 checks/0, lengths0..4096, alignments/overlaps/stack sources.
+  This commit alone does not switch runtime call sites. engine-ambient owns runtime.h/
+  lift.py integration; vehicle relift and native oracle import rebinding follow that.
+  Logs:data/scratch/vehicle-runtime/memory. Source watch:data/scratch/vehicle-runtime/control.
+- Harness driving-task-tls-1003:987 frames/7909 paired callbacks, allocator TLS+5c0,
+  timer and vehicle inputs,997 compose jobs. Snapshot114 pages/0 unreadable; second
+  native round requires0 missing heap/data pages. Pinned sharedac08efe98, all8 native
+  callbacks replayed. AApre990 calls now completes without allocation faults but390
+  recorded mismatches remain; AAsignals741/990 recorded failures remain. AAframe985,
+  ADpre990, both post990 each, ADsignals989, ADframe985 match native recorded memory
+  and captured returns where supported. Old ports' AAframe/ADpre stop at newly reached
+  branches; other four existing ports15836 checks/0. All failures remain explicit.
+- Complete fresh native traces:AAframe911 instructions,ADpre533,AApre3809/25 indirect
+  targets,ADframe9 instructions. Extended frame translation with union of old/new
+  traces, including1034630 reset; queued4ae65fd05. Added AApre16d7130 observed tree
+  (103 functions) and replay/API entry; queuedf9fa4b482, syntaxPASS. Shared numerical
+  replay pending. ADframe still skips real MoVE1634bd0: no dummy callback added.
+- No new game/render/Feel claim. Harness owns next capture; entry/exit boundaries
+  must be located before requesting a natural Y-entry/exit take. Generic MoVE/compose
+  stays anim-blend; driving bridge stays vehicle-runtime.
