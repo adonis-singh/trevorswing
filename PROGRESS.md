@@ -1199,6 +1199,17 @@ LFE and vector/scalar NaN behavior covered. Actual voice/context/PCM and native
 parameter/HDR timing remain required; Player centered diagnostic/no Feel.
 Evidence docs/log/character-audio.md and scratch/character-audio/voice-gain-*.
 
+## 2026-10-04 01:39 — Native voice matrix lifetime/settings (character-audio)
+
+Input/output matrix lifecycle4e374e0/4e4a650/4e4a710 preserves actual pool5/6
+allocation, exact-size reuse, failures and partial resets. Native+portable100000
+retained operations/300000 full storage/order checks0 (8463 failures,5883 overlaps).
+Cached settings4e3ade0:320000 retained merges/64000 self aliases/640000 whole
+voice/contribution checks0. Combined routing/voice/gain/lifetime1120000 checks0.
+Stored input+d0 semantics named without behavior change; actual allocator,
+live voice/listener/context/Player PCM/native timing remain required, no Feel.
+Evidence docs/log/character-audio.md and scratch/character-audio/voice-settings-lifetime*.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

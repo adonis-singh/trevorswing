@@ -7,12 +7,16 @@
 namespace msm2::wwise {
 struct ChannelMixSettings {
   float center,x,y,z,blend;
-  uint8_t positioned,panMode,spreadCorrection;
-  std::array<uint8_t,9> reserved17;
+  uint8_t positioned,panMode,spreadCorrection,reserved17;
+  float minimum;
+  uint32_t minimumIndex;
   uint8_t minimumControl;
   std::array<uint8_t,3> reserved21;
 };
-static_assert(sizeof(ChannelMixSettings)==0x24 && offsetof(ChannelMixSettings,minimumControl)==0x20);
+static_assert(sizeof(ChannelMixSettings)==0x24 && offsetof(ChannelMixSettings,minimum)==0x18 &&
+              offsetof(ChannelMixSettings,minimumControl)==0x20);
+//4e3ade0: native cached voice settings merge, including minimum/index and byte flag priorities.
+void MergeVoiceChannelSettings(ChannelMixSettings&,const ChannelMixSettings& contribution);
 struct ChannelMixEnv : SpeakerPanEnv {
   //4d77560,property23: actual initialized context/control id/accumulation and shared subscription/cache state.
   virtual bool BlendParameter(float input,float& value) = 0;
@@ -26,7 +30,7 @@ void MixChannelFrames(const ChannelMixSettings&,std::span<const SpatialFrame> fr
 struct VoiceChannelMatrix {
   SpatialFrame frame;             //native voice+28
   ChannelMixSettings settings;    //native voice+5c; positioned flag+70
-  uint32_t output,alternate;      //voice+c8/d0; d0 also supplies previous-matrix row count
+  uint32_t output,storedInput;    //voice+c8/d0; input also supplies object-output fallback and previous row count
   uint32_t routingFlags;           //actual routing+1a8,bit1 forces non-positioned updates
   bool hasParameters;             //actual routing+160→8→1c0
   std::span<float> current;       //voice+108
@@ -54,4 +58,29 @@ struct VoiceGainEnv : VoiceChannelEnv {
 //Prepared frames, per-frame gains and routing/voice/context fields are actual caller inputs.
 void UpdateVoiceChannelGains(bool force,uint32_t input,std::span<const SpatialFrame>,std::span<const float> gains,
                             const VoiceGainSettings&,VoiceChannelMatrix&,VoiceGainEnv&);
+
+//Native voice+d0,40B: fields between config and allocation retain their exact reset/write boundaries.
+struct VoiceInputMatrix {
+  uint32_t config;
+  std::array<uint8_t,0x1c> state;
+  uint8_t* allocation;
+};
+static_assert(sizeof(VoiceInputMatrix)==0x28&&offsetof(VoiceInputMatrix,allocation)==0x20);
+//Native voice+f8,32B: one pool5 allocation owns current and previous padded matrices.
+struct VoiceOutputMatrices {
+  uint8_t* allocation;
+  uint32_t bytes,reserved0c;
+  float* current;
+  float* previous;
+};
+static_assert(sizeof(VoiceOutputMatrices)==0x20&&offsetof(VoiceOutputMatrices,current)==0x10);
+struct VoiceMatrixAllocator {
+  virtual uint8_t* Allocate(uint32_t pool,uint32_t bytes,uint32_t alignment) = 0; //4cec970
+  virtual void Free(uint32_t pool,uint8_t* allocation) = 0;                    //4cec920
+};
+//4e374e0: resets input metadata and replaces pool6 allocation; returns native1 success/2 failure.
+uint32_t ResetVoiceInputMatrix(VoiceInputMatrix&,uint32_t config,VoiceMatrixAllocator&);
+//4e4a650/4e4a710: exact-size reuse, aligned double-buffer allocation and release; reserved0c remains untouched.
+uint32_t EnsureVoiceOutputMatrices(VoiceOutputMatrices&,uint32_t inputs,uint32_t outputs,VoiceMatrixAllocator&);
+void ReleaseVoiceOutputMatrices(VoiceOutputMatrices&,VoiceMatrixAllocator&);
 }  // namespace msm2::wwise

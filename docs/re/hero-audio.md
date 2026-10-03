@@ -180,7 +180,7 @@ state/guard/overlap checks0. Actual manager allocation/initialization still requ
 ## Voice matrix routing
 
 UpdateVoiceChannelMatrix reproduces4db92a0 with actual routing/voice fields:
-prepared frame+28, settings+5c (positioned+70), output config+c8/alternate+d0,
+prepared frame+28, settings+5c (positioned+70), output config+c8/stored input+d0,
 current/previous matrices+108/+110. Bus query4e21d00 reads routing+168→168;
 device path4e21cf0 selects routing+168→70 then4dcdce0. These remain required
 actual bus/device services. Object-bus default, prior-matrix copy, forced2D and
@@ -214,3 +214,18 @@ magnitude per entry (ties choose new), including native vector/tail NaN behavior
 Native+portable20000 gain calls/60000 whole-output/order/input checks0, combined
 routing/voice/gain180000 checks0. Actual voice allocation/PCM accumulation and
 parameter/HDR timing remain open. See docs/log/character-audio.md, voice-gain-*.
+
+
+## Voice matrices and cached settings lifetime
+
+VoiceInputMatrix40B preserves4e374e0 input metadata and pool6 lifetime; output
+VoiceOutputMatrices32B owns pool5 current/previous matrices through4e4a650/4e4a710.
+Native partial resets/exact-size reuse/allocation failures retain all unwritten
+bytes. Actual allocator/lifetime required. Voice+d0 is stored input config, also
+object-output fallback/previous row count, as enclosing4e3aa80 demonstrates.
+MergeVoiceChannelSettings4e3ade0 names minimum/index without layout change and
+retains operand order, byte priorities and unordered minimum selection.
+Original native+portable100000 matrix operations/300000 checks0 plus320000
+settings merges/640000 checks0, including allocator metadata mutations and
+allocation/header overlap. Combined1120000 checks0; voice-settings-lifetime logs.
+Enclosing live listener/context and Player PCM/timing remain unbound.

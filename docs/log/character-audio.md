@@ -593,7 +593,7 @@ authored/event/pool/release/actor/shared-slot6/6 PASS (shared-actor-lifetime.log
 UpdateVoiceChannelMatrix ports4db92a0 around existing DefaultMatrix, Pan2D and
 MixChannelFrames. Native bus config query comes first; object-bus routing uses
 default matrix. Non-positioned unforced voices copy the prior matrix using the
-actual alternate channel count. Forced/flagged non-positioned voices use2D;
+actual stored input channel count. Forced/flagged non-positioned voices use2D;
 positioned voices require a resolved device, otherwise preserve all matrix bytes.
 Positioned routing filters spatial mask637, clears padded current rows, invokes
 one prepared-frame mix and preserves the native final LFE coefficient write.
@@ -660,3 +660,34 @@ resizes output matrices on actual channel count changes, swaps previous/current,
 updates cached settings4e3ade0, prepares frames, invokes this gain caller and
 notifies4db7520. Actual routing/listener/matrix allocation/context services needed.
 This trace is located, not a completed enclosing runtime port.
+
+## 2026-10-04 01:39 — Voice matrix lifetime and cached settings
+
+ResetVoiceInputMatrix4e374e0 preserves the complete40B input metadata reset:
+config and byte flags, pool6 Free even for null, aligned count*32+56 allocation,
+whole allocation zero and the two internal row pointers. Failed allocation emits
+a second Free(null) and retains native result2. EnsureVoiceOutputMatrices4e4a650
+and ReleaseVoiceOutputMatrices4e4a710 preserve exact-size reuse, pool5 aligned
+padded-output*input*64B double-buffer allocation, partial field resets and untouched
+reserved0c. A zero-capacity record skips old-pointer release as native does; failed
+allocation preserves remaining zero-capacity state. Required allocator is actual.
+
+MergeVoiceChannelSettings ports complete4e3ade0. It combines cached center/XYZ/
+blend with native operand order, nonzero panMode priority, spreadCorrection AND,
+minimum/index COMISS rules (unordered selects incoming), and minimumControl OR.
+Named minimum+18/index+1c in existing ChannelMixSettings without layout change.
+Enclosing4e3aa80 confirms voice+d0 is stored INPUT config, updated from pending
++11c before gain dispatch; renamed alternate→storedInput, no numerical change.
+It also remains the object-output fallback and previous-matrix row count.
+
+Existing mix oracle retains all native complete bodies, including allocation and
+settings leaves. Native+portable100000 retained matrix operations/114556 allocator
+calls/8463 failures/5883 overlapping headers/300000 whole storage/return/order
+checks0;320000 retained merges/64000 self aliases/640000 whole-voice/contribution
+checks0. Allocator callbacks mutate actual metadata on both sides, guards and
+all allocation bytes are checked; raw floating/flag payloads use both CSR modes.
+Combined original routing/voice/gain/lifetime/settings fixture1120000 checks0.
+Logs voice-settings-lifetime{,-portable}.log; earlier matrix-only proof100000/
+114400 services/8559 failures also retained. Shared publication check follows.
+Actual enclosing live listener/voice/context, Player PCM and native timing remain
+open; no audible/Feel claim.

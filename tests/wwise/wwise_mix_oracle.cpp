@@ -83,6 +83,33 @@ MSABI const void* ResolveDevice(const void* bus) {
 MSABI bool OverrideMaximum(const void* receiver) {
   boundaryBad+=receiver!=overrideIdentity;return env.OverrideMaximum();
 }
+struct MatrixCall {
+  uint32_t kind,pool,bytes,alignment;const void* pointer;
+  bool operator==(const MatrixCall&) const = default;
+};
+struct MatrixMemory : VoiceMatrixAllocator {
+  alignas(16) std::array<uint8_t,1024> arena;
+  VoiceInputMatrix* input=nullptr;VoiceOutputMatrices* output=nullptr;
+  bool fail=false,mutate=false;
+  std::vector<MatrixCall> calls;
+  uint8_t* Allocate(uint32_t pool,uint32_t bytes,uint32_t alignment) override {
+    calls.push_back({0,pool,bytes,alignment,nullptr});
+    if(bytes>arena.size()-64||alignment!=16)std::abort();
+    if(mutate) {input->config^=0x24681357;output->reserved0c^=0x37185924;}
+    return fail?nullptr:arena.data()+32;
+  }
+  void Free(uint32_t pool,uint8_t* pointer) override {
+    calls.push_back({1,pool,0,0,pointer});
+    if(mutate) {input->state[0x0d-4]^=0x80;output->reserved0c^=0x71925384;}
+  }
+} matrixMemory;
+VoiceMatrixAllocator* activeMemory=nullptr;
+MSABI void* MatrixAllocate(uint32_t pool,uint32_t bytes,uint32_t alignment) {
+  if(!activeMemory)std::abort();return activeMemory->Allocate(pool,bytes,alignment);
+}
+MSABI void MatrixFree(uint32_t pool,void* pointer) {
+  if(!activeMemory)std::abort();activeMemory->Free(pool,static_cast<uint8_t*>(pointer));
+}
 template<class T> void Put(void* p,size_t at,T value) {std::memcpy(static_cast<uint8_t*>(p)+at,&value,sizeof value);}
 }
 int main() {
@@ -96,6 +123,7 @@ int main() {
   const auto build=o.fn<MSABI void (*)(uint32_t,const float*,void*)>(0x4dc1f20);
   const auto mix=o.fn<MSABI void (*)(const void*,const SpatialFrame*,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,const void*,const void*,float*)>(0x4db8a30);
   const auto voiceMix=o.fn<MSABI void (*)(uint8_t,uint32_t,const void*,void*)>(0x4db92a0);
+  const auto mergeSettings=o.fn<MSABI void (*)(void*,const ChannelMixSettings*)>(0x4e3ade0);
   const auto gainMix=o.fn<MSABI void (*)(const void*,uint32_t,const void*,const float*,const SpatialFrame*,uint8_t,
                                         uint32_t,const void*,void*)>(0x4db9730);
   const std::array<float,3> angles{0.7f,1.6f,2.6f};
@@ -104,7 +132,7 @@ int main() {
   constexpr uint32_t masks[]={4,3,7,0x603,0x607,0x633,0x637};
   constexpr float knobs[]={0,0.25f,0.5f,0.75f,1};
   constexpr float blends[]={-1,0,0.25f,0.5f,1,1.5f};
-  size_t checks=0,bad=0,frameCount=0,serviceCalls=0,blendCalls=0,voiceCalls=0,gainCalls=0,gainFrames=0,overrides=0;
+  size_t checks=0,bad=0,frameCount=0,serviceCalls=0,blendCalls=0,voiceCalls=0,gainCalls=0,gainFrames=0,overrides=0,mergeCases=0,mergeAliases=0;
   const auto check=[&](bool good,unsigned mode,unsigned scene,const char* label) {
     ++checks;if(!good && bad++<12)std::printf("mode%u scene%u %s differs\n",mode,scene,label);
   };
@@ -245,13 +273,79 @@ int main() {
             std::memcmp(outputGains.data(),beforeOutputGains.data(),outputGains.size()*4)==0,mode,n,"gain state/input preservation");
       gainCalls+=nativeGainCalls.size();gainFrames+=count;
       for(const auto& call:nativeGainCalls)overrides+=call.kind==7;
+
+      //Retained cached settings, including self-aliases and raw flag/float payloads; full native leaf unmodified.
+      for(unsigned round=0;round<16;++round) {
+        ChannelMixSettings contribution;auto* p=reinterpret_cast<uint8_t*>(&contribution);
+        for(size_t j=0;j<sizeof contribution;++j)p[j]=uint8_t(rng());
+        if(round%3==0)contribution.minimumIndex=UINT32_MAX;
+        if(round%7==0)state.settings.minimumIndex=UINT32_MAX;
+        if(round%11==0)contribution.minimum=std::bit_cast<float>(0x7fc43713u);
+        if(round%13==0)contribution.center=std::bit_cast<float>(0xffc13678u);
+        Put(nativeVoice.data(),0x5c,state.settings);
+        auto portVoice=nativeVoice;const auto beforeContribution=contribution;
+        const bool mergeAlias=(n+round)%5==0;
+        mergeSettings(nativeVoice.data(),mergeAlias?reinterpret_cast<const ChannelMixSettings*>(nativeVoice.data()+0x5c):&contribution);
+        MergeVoiceChannelSettings(state.settings,mergeAlias?state.settings:contribution);
+        Put(portVoice.data(),0x5c,state.settings);
+        check(portVoice==nativeVoice,mode,n,"cached settings full voice/flags/float/alias");
+        check(std::memcmp(&contribution,&beforeContribution,sizeof contribution)==0,mode,n,"cached settings contribution preservation");
+        ++mergeCases;mergeAliases+=mergeAlias;
+      }
     }
   }
   simd::setcsr(oldCsr);
+
+  //Real native matrix allocation/release bodies; only their pool5/6 allocator services are controlled.
+  o.exe.patch_jump(0x4cec970,(const void*)&MatrixAllocate);o.exe.patch_jump(0x4cec920,(const void*)&MatrixFree);
+  const auto resetInput=o.fn<MSABI uint32_t (*)(VoiceInputMatrix*,uint32_t)>(0x4e374e0);
+  const auto ensureOutput=o.fn<MSABI uint32_t (*)(VoiceOutputMatrices*,uint32_t,uint32_t)>(0x4e4a650);
+  const auto releaseOutput=o.fn<MSABI void (*)(VoiceOutputMatrices*)>(0x4e4a710);
+  VoiceInputMatrix inputState;VoiceOutputMatrices outputState;
+  for(auto& b:inputState.state)b=uint8_t(rng());
+  inputState.config=rng();inputState.allocation=matrixMemory.arena.data()+64;
+  outputState={matrixMemory.arena.data()+64,128,uint32_t(rng()),reinterpret_cast<float*>(matrixMemory.arena.data()+64),
+                reinterpret_cast<float*>(matrixMemory.arena.data()+128)};
+  activeMemory=&matrixMemory;
+  size_t matrixCases=0,matrixServices=0,matrixFailures=0,matrixOverlaps=0;
+  for(unsigned n=0;n<100000;++n) {
+    const uint32_t operation=n%4;
+    for(auto& b:matrixMemory.arena)b=uint8_t(rng());
+    const bool alias=n%17==0;
+    matrixMemory.input=alias&&operation==0?reinterpret_cast<VoiceInputMatrix*>(matrixMemory.arena.data()+32):&inputState;
+    matrixMemory.output=alias&&operation!=0?reinterpret_cast<VoiceOutputMatrices*>(matrixMemory.arena.data()+32):&outputState;
+    if(matrixMemory.input!=&inputState)std::memcpy(matrixMemory.input,&inputState,sizeof inputState);
+    if(matrixMemory.output!=&outputState)std::memcpy(matrixMemory.output,&outputState,sizeof outputState);
+    matrixMemory.fail=n%7==0;matrixMemory.mutate=n%3==0;
+    const uint32_t requested=(rng()&0xffffff00)|(rng()%9),inputs=rng()%9,outputs=rng()%9;
+    if(n%11==0)matrixMemory.output->bytes=((outputs+7)>>3)*inputs*64;
+    if(n%13==0)matrixMemory.output->allocation=nullptr;
+    if(n%19==0)matrixMemory.output->bytes=0;
+    const auto beforeInput=inputState;const auto beforeOutput=outputState;const auto beforeArena=matrixMemory.arena;
+    matrixMemory.calls.clear();uint32_t expectedStatus=0;
+    if(operation==0)expectedStatus=resetInput(matrixMemory.input,requested);
+    else if(operation<3)expectedStatus=ensureOutput(matrixMemory.output,inputs,outputs);
+    else releaseOutput(matrixMemory.output);
+    const auto expectedInput=inputState;const auto expectedOutput=outputState;const auto expectedArena=matrixMemory.arena;
+    const auto expectedServices=matrixMemory.calls;
+    inputState=beforeInput;outputState=beforeOutput;matrixMemory.arena=beforeArena;matrixMemory.calls.clear();uint32_t actualStatus=0;
+    if(operation==0)actualStatus=ResetVoiceInputMatrix(*matrixMemory.input,requested,matrixMemory);
+    else if(operation<3)actualStatus=EnsureVoiceOutputMatrices(*matrixMemory.output,inputs,outputs,matrixMemory);
+    else ReleaseVoiceOutputMatrices(*matrixMemory.output,matrixMemory);
+    check(expectedStatus==actualStatus,n%4,n,"matrix lifecycle result");
+    check(std::memcmp(&inputState,&expectedInput,sizeof inputState)==0&&std::memcmp(&outputState,&expectedOutput,sizeof outputState)==0&&
+          matrixMemory.arena==expectedArena,n%4,n,"matrix lifecycle full storage/overlap/padding/guards");
+    check(matrixMemory.calls==expectedServices,n%4,n,"matrix lifecycle allocator order/arguments");
+    ++matrixCases;matrixServices+=expectedServices.size();matrixFailures+=expectedStatus==2;matrixOverlaps+=alias;
+  }
+  activeMemory=nullptr;
   std::printf("wwise-mix:20000 complete routing cases/%zu prepared frames/%zu service calls/%zu parameter reads/%zu checks/%zu mismatches\n",
               frameCount,serviceCalls,blendCalls,checks,bad);
   std::printf("voice-matrix20000 complete dispatch cases/%zu services (default/copy/2D/positioned/LFE)/%zu total differences\n",voiceCalls,bad);
   std::printf("voice-gain:20000 complete calls/%zu frames/%zu services/%zu optional overrides/%zu total differences\n",
               gainFrames,gainCalls,overrides,bad);
+  std::printf("voice-matrix-life:%zu retained operations/%zu allocator calls/%zu failures/%zu overlapping headers/%zu total differences\n",
+              matrixCases,matrixServices,matrixFailures,matrixOverlaps,bad);
+  std::printf("voice-settings:%zu retained merges/%zu self-aliases/%zu total differences\n",mergeCases,mergeAliases,bad);
   return bad?1:0;
 }

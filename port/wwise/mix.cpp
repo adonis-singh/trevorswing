@@ -42,6 +42,17 @@ void Blend(std::span<float> row,std::span<const float> base,float weight) {
   for(size_t i=vectorCount;i<row.size();++i)row[i]=add_ss(mul_ss(other,base[i]),row[i]);
 }
 }
+void MergeVoiceChannelSettings(ChannelMixSettings& voice,const ChannelMixSettings& contribution) {
+  voice.center=mul_ss(voice.center,contribution.center);
+  voice.x=add_ss(contribution.x,voice.x);voice.y=add_ss(contribution.y,voice.y);voice.z=add_ss(contribution.z,voice.z);
+  voice.blend=mul_ss(contribution.blend,voice.blend);
+  if(contribution.panMode)voice.panMode=contribution.panMode;
+  voice.spreadCorrection&=contribution.spreadCorrection;
+  if(Below(contribution.minimum,voice.minimum)||(voice.minimumIndex==UINT32_MAX&&contribution.minimumIndex!=UINT32_MAX)) {
+    voice.minimum=contribution.minimum;voice.minimumIndex=contribution.minimumIndex;
+  }
+  voice.minimumControl|=contribution.minimumControl;
+}
 void MixChannelFrames(const ChannelMixSettings& settings,std::span<const SpatialFrame> frames,
                       uint32_t baseInput,uint32_t spatialInput,uint32_t output,uint32_t perFrame,
                       bool headphones,bool hasParameters,ChannelMixEnv& env,std::span<float> matrices) {
@@ -91,11 +102,11 @@ void MixChannelFrames(const ChannelMixSettings& settings,std::span<const Spatial
 }
 void UpdateVoiceChannelMatrix(bool force,uint32_t input,VoiceChannelMatrix& voice,VoiceChannelEnv& env) {
   const uint32_t bus=env.BusChannelConfig();
-  const auto output=[&] {return (voice.output&0xf00)==0x300?voice.alternate:voice.output;};
+  const auto output=[&] {return (voice.output&0xf00)==0x300?voice.storedInput:voice.output;};
   if((bus&0xf00)==0x300) {DefaultMatrix(input,output(),voice.current);return;}
   if(!voice.settings.positioned) {
     if(!force&&!(voice.routingFlags&2)) {
-      const size_t size=MatrixStride(output())*(voice.alternate&255);
+      const size_t size=MatrixStride(output())*(voice.storedInput&255);
       if(voice.current.size()<size||voice.previous.size()<size)
         throw std::invalid_argument("incomplete native previous voice matrix storage");
       if(size)std::memcpy(voice.current.data(),voice.previous.data(),size*sizeof(float));
@@ -167,8 +178,8 @@ template<class T> void put(void* ptr,size_t offset,const T& value) {
 }
 void UpdateVoiceChannelGains(bool force,uint32_t input,std::span<const SpatialFrame> frames,std::span<const float> gains,
                             const VoiceGainSettings& settings,VoiceChannelMatrix& voice,VoiceGainEnv& env) {
-  const uint32_t output=(voice.output&0xf00)==0x300?voice.alternate:voice.output;
-  const size_t size=MatrixSize(input,output),clearSize=MatrixStride(output)*(voice.alternate&255);
+  const uint32_t output=(voice.output&0xf00)==0x300?voice.storedInput:voice.output;
+  const size_t size=MatrixSize(input,output),clearSize=MatrixStride(output)*(voice.storedInput&255);
   //Bound the exported lifted stack; never truncate native matrices or prepared frames.
   if(frames.empty()||gains.size()<frames.size()||voice.current.size()<(frames.size()>1?std::max(size,clearSize):size)||
       frames.size()*size>8192||!(input&255)||!(output&255))
@@ -188,7 +199,7 @@ void UpdateVoiceChannelGains(bool force,uint32_t input,std::span<const SpatialFr
   gain::put(state.data(),0x30,settings.outputGains.empty()?nullptr:settings.outputGains.data());
   gain::put(state.data(),0x38,settings.outputGainConfig);state[0x94]=uint8_t(settings.panning);
   gain::put(nativeVoice.data(),0x5c,voice.settings);
-  gain::put(nativeVoice.data(),0xc8,voice.output);gain::put(nativeVoice.data(),0xd0,voice.alternate);
+  gain::put(nativeVoice.data(),0xc8,voice.output);gain::put(nativeVoice.data(),0xd0,voice.storedInput);
   gain::put(nativeVoice.data(),0x108,voice.current.data());gain::put(nativeVoice.data(),0x110,voice.previous.data());
   gain::put(routing.data(),0x160,outer.data());gain::put(routing.data(),0x1a8,voice.routingFlags);
   gain::put(outer.data(),8,context.data());gain::put(context.data(),8,modeOuter.data());
@@ -203,5 +214,45 @@ void UpdateVoiceChannelGains(bool force,uint32_t input,std::span<const SpatialFr
   } scope(&scoped);
   gain::f4db9730::voiceGain(state.data(),uint32_t(frames.size()),nullptr,gains.data(),frames.data(),
                           uint32_t(force),input,routing.data(),nativeVoice.data());
+}
+
+uint32_t ResetVoiceInputMatrix(VoiceInputMatrix& matrix,uint32_t config,VoiceMatrixAllocator& env) {
+  env.Free(6,matrix.allocation);
+  matrix.allocation=nullptr;
+  auto* data=reinterpret_cast<uint8_t*>(&matrix);
+  data[0x0d]|=0x0f;data[0x19]|=0x0f;
+  std::memset(data+4,0,8);data[0x0c]=0;
+  std::memset(data+0x10,0,8);data[0x18]=0;
+  matrix.config=config;
+  const uint32_t bytes=(config&255)*32+0x38;
+  auto* allocation=env.Allocate(6,bytes,16);
+  if(allocation) {
+    std::memset(allocation,0,bytes);
+    gain::put(allocation,0x28,allocation+0x38);
+    gain::put(allocation,0x30,allocation+0x38+(config&255)*16);
+    matrix.allocation=allocation;
+    return 1;
+  }
+  matrix.allocation=nullptr;
+  env.Free(6,nullptr);
+  matrix.allocation=nullptr;
+  return 2;
+}
+void ReleaseVoiceOutputMatrices(VoiceOutputMatrices& matrix,VoiceMatrixAllocator& env) {
+  if(matrix.allocation)env.Free(5,matrix.allocation);
+  matrix.allocation=nullptr;matrix.bytes=0;matrix.current=nullptr;matrix.previous=nullptr;
+}
+uint32_t EnsureVoiceOutputMatrices(VoiceOutputMatrices& matrix,uint32_t inputs,uint32_t outputs,VoiceMatrixAllocator& env) {
+  const uint32_t bytes=((outputs+7)>>3)*inputs*64;
+  if(matrix.bytes==bytes)return 1;
+  if(matrix.bytes)ReleaseVoiceOutputMatrices(matrix,env);
+  if(!bytes)return 1;
+  auto* allocation=env.Allocate(5,bytes,16);
+  matrix.allocation=allocation;
+  if(!allocation)return 2;
+  matrix.current=reinterpret_cast<float*>(allocation);
+  matrix.previous=reinterpret_cast<float*>(allocation+size_t(bytes)/2);
+  matrix.bytes=bytes;
+  return 1;
 }
 }  // namespace msm2::wwise
