@@ -289,3 +289,32 @@ Native+portable400000 retained queries/185292 matches/97135 enabled/800000
 complete-output/guards/metadata immutability checks0. Original native function
 and binary search unmodified; no patched services (sound-event-{oracle,portable}.log).
 Full event source2d37b10 and actual actor/source-pool/metadata/playback remain open.
+
+
+## 2026-10-03 22:33 — Full SoundSource event dispatch
+
+Event policy2e8c13bff published59c5b9584 Linux/WindowsPASS; shared policy+locator
+2/2PASS (shared-sound-event-policy.log). Added full2d37b10 DispatchSourceEvent
+with native Sound/Dialog type gate, NPC remap/warnings, metadata asset resolution,
+last-matching locator selection versus acquisition's first match, native handle
+validity, action0Play/1Pause/2Resume/3Stop, callback/user/token/flags and distance
+policy. Successful policy lookup replaces the special metadata flag with source
+type even for non-distance kinds. Outside/NaN/missing source rejects; a newly
+acquired locator then clears switches, destroys source, removes first matching
+row by whole12-byte swap, resets component18c=-1 only if empty. Nonplay actions
+can run with ID0; play ID0 returns after source acquisition.
+
+Required actor/hero, metadata/asset, source-pool and final playback services stay
+explicit. Native metadata binary search, NPC index/pointer arithmetic, strings,
+policy and acquisition remain original in the oracle. External services and empty
+fixture caches controlled; cache initialization/removal tested separately. Only
+status/token are native-defined on fallback; final two result padding bytes are
+undefined stack, not compared as semantic output.
+Native+portable240000 retained dispatches/345044 ordered calls/22042 posts/16049
+position queries/9140 removals/960001 whole-component/input/output+guard checks0.
+Dedicated exact/adjacent-float thresholds, NaN/overflow, missing source, duplicate
+locators, zero/capacity handles and policy bypass flags strengthen the continuous
+retained cases. Logs source-event-{oracle,portable}.log. Native policy2d331e0 has
+independent unpatched400k/800k0 coverage. TriggerLocator native174 hash binding
+requested from anim-blend; common reader untouched. Player geometry/attenuation/
+subscriptions/HDR timing and live event/voice/footstep hosting still open.

@@ -94,3 +94,7 @@ add_test(NAME source_lifecycle_oracle COMMAND source_lifecycle_oracle)
 add_executable(sound_event_oracle sound_event_oracle.cpp)
 target_link_libraries(sound_event_oracle PRIVATE swingoracle)
 add_test(NAME sound_event_oracle COMMAND sound_event_oracle)
+
+add_executable(source_event_oracle source_event_oracle.cpp)
+target_link_libraries(source_event_oracle PRIVATE swingoracle)
+add_test(NAME source_event_oracle COMMAND source_event_oracle)

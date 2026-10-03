@@ -92,3 +92,24 @@ remaining bytes; missing metadata updates nothing. Enabled flags derive native
 kind/distance flags/source type; nonpositive or NaN distance uses1e30. Native
 binary-search middle equality selects duplicates. Native+portable400000 retained
 queries/800000 complete-output/input checks0; whole native lookup unmodified.
+
+
+## SoundSource event dispatch
+
+DispatchSourceEvent ports full2d37b10 for actual Sound/Dialog events. Metadata
+readiness, actor/hero/NPC identity, resolved assets, source creation/destruction
+and final sound-engine calls are required services. The metadata special flag
+can be replaced by a successful policy's source-type flag; metadata identity
+1274b991 is then passed to native post. The event scans all locator matches and
+uses the last; invalid handles acquire via first-match AcquireLocator. Action
+0Play/1Pause/2Resume/3Stop retain native zero-ID behavior and callback/user/flags.
+
+Distance kind1 without bypass compares maxDistance squared to (dy²+dx²)+dz².
+Equal distance posts; NaN/outside/null source rejects. If acquisition was attempted,
+rejection clears/destroys/removes the first matching locator via whole12-byte
+last-row swap; only empty count clears firstActiveFrame to-1. No generic fallback
+position or asset. Native+portable240k retained dispatches/960001 complete-state/
+service-order checks0, including16049 distance queries/9140 removals. Meaningful
+result is status/token; fallback's two tail bytes are native undefined stack.
+Authored TriggerLocator hash initialization and actual runtime bindings remain
+open; this helper does not establish audible/recorded gameplay acceptance.

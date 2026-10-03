@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include "msm2/sound_source.h"
 
 namespace msm2::audio {
 struct EventPolicyRow {
@@ -26,4 +27,49 @@ static_assert(sizeof(EventPlayPolicy) == 24);
 // Missing rows preserve the entire output; a disabled matching row writes only resource and flags.
 bool ReadEventPlayPolicy(std::span<const EventPolicyRow>, const std::byte* resources,
                          uint32_t event, EventPlayPolicy& out);
+
+enum class SourceEventKind : uint8_t { Other, Sound, Dialog };
+struct SourceSoundEvent {
+  SourceEventKind kind = SourceEventKind::Sound;
+  uint32_t action = 0, id = 0, locator = 0;
+  const char* initiator = "";
+  const char* locatorName = "";
+  bool useNpcVersion = false;
+};
+struct SourceEventMetadata { uint64_t asset; int32_t npcIndex; uint8_t flags; };
+struct SourceNpcEvent { uint32_t id; const SourceEventMetadata* metadata; };
+struct SourceEventAsset {
+  uint64_t identity; // actual resolved metadata identity passed to2d51bf0
+  std::span<const EventPolicyRow> rows;
+  const std::byte* resources;
+};
+// Only status/token are defined on native fallback paths; its final two padding bytes are uninitialized stack.
+struct SourceEventResult { uint32_t status = 1; uint16_t token = 0xffff; };
+struct SourceEventContext {
+  SourceLocators& locators;
+  uint16_t flags;
+  int32_t& firstActiveFrame;  // component+18c, cleared to-1 when rejected source removal empties rows
+  bool metadataReady;       // actual9f740e8 object exists and byte0==4
+  std::array<float, 3> listenerPosition; // actualc0dbe3c
+};
+struct SourceEventEnv {
+  virtual uint32_t ActorId() = 0; //29ba730
+  virtual bool IsHero(uint32_t actor) = 0; //2ceb930
+  virtual const SourceEventMetadata* FindEventMetadata(uint32_t event) = 0; //2d54400
+  virtual SourceNpcEvent NpcVersion(int32_t index) = 0; //ready metadata's ID+row tables
+  virtual void NpcUnavailable(uint32_t event, const char* initiator, bool missingRow) = 0;
+  virtual const SourceEventAsset* ResolveEventAsset(uint64_t asset) = 0; //3093c20 +resolved asset table
+  virtual uint32_t AcquireEventSource(uint32_t locator, const char* name) = 0; //2d360f0, updates context's same locator storage
+  virtual const std::array<float, 3>* SourcePosition(uint32_t source) = 0; //2d4c6e0
+  virtual void ClearSourceSwitches(uint32_t source) = 0; //2d38220
+  virtual void DestroySource(uint32_t source) = 0; //2d4eff0
+  virtual bool ControlEvent(uint32_t action, uint32_t source, uint32_t event, uint8_t& flag,
+                            const char* initiator, float time, uint16_t token) = 0;
+  virtual SourceEventResult PostEvent(uint32_t source, uint64_t metadata, uint32_t event, uint8_t& flag,
+                                     const char* initiator, uint64_t callback, uint64_t user,
+                                     uint16_t token, uint32_t flags) = 0; //2d51bf0
+};
+//2d37b10: actual Sound/Dialog type gate, NPC mapping, locator selection, actions, distance rejection and cleanup.
+SourceEventResult DispatchSourceEvent(SourceEventContext&, const SourceSoundEvent&, uint64_t callback,
+                                      uint64_t user, uint8_t postFlag, SourceEventEnv&);
 }  // namespace msm2::audio
