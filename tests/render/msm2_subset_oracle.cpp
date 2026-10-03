@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <bit>
 
 #include "../math/pe.h"
 #include "msm2_hero.h"
@@ -25,6 +26,8 @@ void jump(const pe::Image& exe, uint32_t from, void* to) {
 int main() {
     const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
     const pe::Image exe = pe::map(install + "/Spider-Man2.exe");
+    const auto ucrt=pe::map(std::string(std::getenv("HOME"))+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+    *reinterpret_cast<uint64_t*>(exe.va(0x529b7d8))=ucrt.export_va("roundf");
     jump(exe, 0x2b20b00, reinterpret_cast<void*>(&allocate));
     jump(exe, 0x3083160, reinterpret_cast<void*>(&nothing));
     jump(exe, 0x500bb6c, reinterpret_cast<void*>(&nothing));
@@ -57,6 +60,35 @@ int main() {
         for (auto& w : m) w = rng();
         check(m);
     }
+    // Procedural tube job2b17040 writes its own GPU subset bounds rather than
+    // passing through the static asset record writer. Check that native helper too.
+    using Bounds=void(MSABI*)(void*,void*,const void*,const void*,float,float);
+    const auto bounds=reinterpret_cast<Bounds>(exe.va(0x2b59d90));
+    size_t boundsChecks=0;
+    constexpr uint32_t special[]{0,0x80000000,1,0x80000001,0x007fffff,0x00800000,0x3f000000,
+        0xbf000000,0x3f800000,0xbf800000,0x477fe000,0x7f800000,0xff800000,0x7fc00000,0x7f800001,0xffc12345};
+    const auto previousCsr=simd::getcsr();
+    for(uint32_t mode:{0u,0x8040u}) {
+        simd::setcsr((previousCsr&~0x8040u)|mode);rng.seed(59);
+        for(size_t n=0;n<200000;++n) {
+            auto value=[&]{return std::bit_cast<float>(n<2048?special[rng()%std::size(special)]:uint32_t(rng()));};
+            std::array<float,3> centre{value(),value(),value()},extent{value(),value(),value()};
+            float scale=value(),radius=value();
+            if(n%4==0) {
+                scale=float(1+rng()%4000)/4096.f;radius=simd::mul_ss(scale,32767.f);
+                for(size_t i=0;i<3;++i){centre[i]=float(int(rng()%8000)-4000);extent[i]=float(rng()%10000)/100.f;}
+            }
+            std::array<uint32_t,4> expected{};bounds(expected.data(),expected.data()+3,centre.data(),extent.data(),radius,scale);
+            const auto got=tse::msm2PackedBounds(centre,extent,radius,scale);
+            for(size_t i=0;i<got.size();++i) {
+                ++boundsChecks;
+                if(got[i]!=expected[i]&&failures++<10)
+                    std::printf("bounds CSR%x case%zu word%zu: got%08x expected%08x\n",mode,n,i,got[i],expected[i]);
+            }
+        }
+    }
+    simd::setcsr(previousCsr);
+    std::printf("procedural bounds: %zu checks\n",boundsChecks);
     std::printf("subset: %zu checks, %zu mismatches\n%s\n", checks, failures, failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
 }

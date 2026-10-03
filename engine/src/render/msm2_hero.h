@@ -118,6 +118,10 @@ struct Msm2ObjectGpuRefs {
     const Volume* volume = nullptr;
     const std::array<uint16_t, 256>* dither = nullptr;
 };
+// 2b59d90: quantized centre (three signed words) and packed extent/radius bytes.
+// Procedural tube job2b17040 supplies these as GPU subset words8..11.
+std::array<uint32_t,4> msm2PackedBounds(std::array<float,3> centre,std::array<float,3> extent,
+                                      float radius,float positionScale);
 // Native 128-byte SceneObjectGpu record, before CS_SceneObjectRegistry copies it into the scene buffer.
 std::array<uint32_t, 32> msm2ObjectGpu(const Msm2SceneObject& object, const Msm2ObjectGpuRefs& refs);
 

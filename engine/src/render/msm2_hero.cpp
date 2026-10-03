@@ -95,6 +95,22 @@ float maximumScale(const Msm2SceneObject& a) {
 
 }  // namespace
 
+std::array<uint32_t,4> msm2PackedBounds(std::array<float,3> centre,std::array<float,3> extent,
+                                      float radius,float positionScale) {
+    // Native 2b59d90 uses 1/256 / scale, Wine roundf, then CVTTSS2SI.
+    const float inverse=simd::div_ss(.00390625f,positionScale);
+    const auto rounded=[](float f){return simd::cvttss_si32(simd::set_ss(roundAway(f)));};
+    std::array<uint32_t,4> out{};
+    for(size_t i=0;i<3;++i) {
+        out[i]=uint32_t(std::clamp(rounded(simd::mul_ss(inverse,centre[i])),-32768,32767));
+        out[3]|=uint32_t(std::clamp(rounded(simd::mul_ss(inverse,extent[i])),0,255))<<(8*i);
+    }
+    const float scaled=simd::mul_ss(simd::mul_ss(inverse,.5f),radius);
+    const int quantized=simd::cvttss_si32(simd::round_ss<2>(simd::setzero_ps(),simd::set_ss(scaled)));
+    out[3]|=uint32_t(std::clamp(quantized,0,255))<<24;
+    return out;
+}
+
 std::array<uint32_t,152> msm2Viewport(const Camera& current, const Camera& previous,
                                      const Msm2ViewportSettings& settings) {
     std::array<uint32_t,152> out{};
