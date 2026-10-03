@@ -120,19 +120,19 @@ bool JumpLandIdleDriverVf23(JumpLandIdleEnv& env) {
 bool JumpLandIdleCheckTransitions(JumpLandIdleDriver& d, JumpLandIdleEnv& env) {
   uint32_t clip;
   if (env.CurrentClip(&clip) && clip != d.clip && d.clipWindows) {
-    const bool reset = 0.0f > d.windowTime;
+    const bool reset = 0.0f > d.window.end;
     d.clip = clip;
     if (reset) env.WindowReset();
     const float run = env.ClipRange(0x4e54fa8f);
-    d.runFrom = run >= 0.0f ? run : d.windowTime;
+    d.runFrom = run >= 0.0f ? run : d.window.end;
     const float jump = env.ClipRange(0x1f2f2bea);
-    d.jumpFrom = jump >= 0.0f ? jump : d.windowTime;
+    d.jumpFrom = jump >= 0.0f ? jump : d.window.end;
   }
   const float t = env.GraphTime();
   const bool done = !env.GraphA0() || env.GraphA8();
   bool leave = true, jump = true, run = true;
   if (d.clipWindows) {
-    leave = done || t >= d.windowTime;
+    leave = done || t >= d.window.end;
     jump = done || t >= d.jumpFrom;
     run = done || t >= d.runFrom;
   }
@@ -151,7 +151,7 @@ bool JumpLandIdleCheckTransitions(JumpLandIdleDriver& d, JumpLandIdleEnv& env) {
   const uint32_t anim = mode == 1 ? 0xb6859d1a : 0;
   AnimTransitionRequest q;
   q.anim = anim;
-  q.f14 = 2;
+  q.jumpFlags = 2;
   if (env.AnimTransition(q)) return true;
   if (leave ? env.DriverVf20() : jump && env.Tm2a8()) return true;
   if (run && env.Tm70(2)) return true;
