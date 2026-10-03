@@ -34,7 +34,7 @@ public:
     void update(uint64_t skeleton,uint32_t mode=2);
 private:
     BootTrafficServices traffic_;
-    BootPopulationJobs jobs_;
+    BootPopulationBindings jobs_;
     BootWorldServices remaining_;
     NativeWorldServices world_;
 };

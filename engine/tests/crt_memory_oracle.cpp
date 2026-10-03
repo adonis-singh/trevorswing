@@ -123,7 +123,7 @@ static uint64_t populationWorkerChecks() {
             wr<uint64_t>(cpu.g[1],workerCounter);cpu.g[0]=1;++calls;
         }
     } fixture;
-    tse::traffic::BootPopulationJobs workers(fixture);
+    tse::traffic::BootPopulationBindings workers(fixture);
     wr<uint64_t>(G(0x512162c),(uint64_t)&workerQpc);
     wr<float>(G(0x2e1dab8),1.0f);
     struct alignas(16) Heap {
@@ -137,7 +137,7 @@ static uint64_t populationWorkerChecks() {
     uint64_t checks=0,bad=0;
     auto fill=[&](auto& a) {for(size_t i=0;i<sizeof(a);i+=8) {auto v=rng();std::memcpy((uint8_t*)&a+i,&v,8);}};
     for(unsigned trial=0;trial<20000;++trial) {
-        heap={};fill(stack);fill(memoryInput);
+        std::memset(&heap,0,sizeof heap);fill(stack);fill(memoryInput);
         const unsigned count=1+trial%15;
         for(unsigned i=0;i<count;++i) {
             const auto node=(uint64_t)heap.nodes[i].data();
@@ -151,9 +151,9 @@ static uint64_t populationWorkerChecks() {
         if(heap.completion==0x80000001)++heap.completion; // Unrecorded wake branch remains an explicit gap.
         workerCounter=rng();memoryTarget=G(0x94ec30);
         memoryInput.g[1]=job;memoryInput.g[4]=(uint64_t)stack.data()+2056;
-        const auto input=memoryInput;before=heap;stackBefore=stack;
-        memoryNativeInvoke();memoryOutput.g[4]-=8;expected=heap;stackExpected=stack;
-        heap=before;stack=stackBefore;std::memcpy(stack.data()+2056,stackExpected.data()+2056,8);
+        const auto input=memoryInput;std::memcpy(&before,&heap,sizeof heap);stackBefore=stack;
+        memoryNativeInvoke();memoryOutput.g[4]-=8;std::memcpy(&expected,&heap,sizeof heap);stackExpected=stack;
+        std::memcpy(&heap,&before,sizeof heap);stack=stackBefore;std::memcpy(stack.data()+2056,stackExpected.data()+2056,8);
         tse::boot::CallbackRegisters registers;
         std::memcpy(registers.xmm.data(),input.x,sizeof input.x);std::memcpy(registers.gpr.data(),input.g,sizeof input.g);
         tse::boot::runCallback(input.g[4],G(0x94ec30),registers);

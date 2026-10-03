@@ -8,14 +8,14 @@ public:
     void call(LiftCpu& cpu, uint64_t target, bool import) final;
 };
 
-// Register the existing population worker bodies before boot creates native jobs. The supplied native
+// Register the existing population workers and pool constructors before boot creates native jobs. The supplied native
 // services must outlive this scope. Join all guest workers before destruction; active removal is rejected.
-class BootPopulationJobs {
+class BootPopulationBindings {
 public:
-    explicit BootPopulationJobs(TrafficServices& services);
-    ~BootPopulationJobs();
-    BootPopulationJobs(const BootPopulationJobs&) = delete;
-    BootPopulationJobs& operator=(const BootPopulationJobs&) = delete;
+    explicit BootPopulationBindings(TrafficServices& services);
+    ~BootPopulationBindings();
+    BootPopulationBindings(const BootPopulationBindings&) = delete;
+    BootPopulationBindings& operator=(const BootPopulationBindings&) = delete;
 private:
     TrafficServiceScope services_;
 };
