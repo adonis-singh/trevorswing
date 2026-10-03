@@ -85,6 +85,29 @@ const uint64_t kRootAcos[14] = {
     0x3ff921fb54442d18ull, 0x400921fb54442d18ull,
 };
 
+// .data 0x14a0199c0: identity quaternion used by the modifier's translation
+// slerp.
+alignas(16) const float kIdentityQuat[4] = {0, 0, 0, 1};
+
+struct ModifierBuildState {
+  std::vector<uint8_t> scratch;
+  std::vector<uint8_t>* result;
+};
+thread_local ModifierBuildState* modifierBuildState = nullptr;
+uint64_t modifierScratch(uint64_t size) {
+  if (!modifierBuildState) Fail("modifier allocator outside builder");
+  modifierBuildState->scratch.resize(size_t(size));
+  return uint64_t(modifierBuildState->scratch.data());
+}
+void modifierAllocate(uint64_t out, uint64_t size) {
+  if (!modifierBuildState) Fail("modifier cache allocation outside builder");
+  auto& result = *modifierBuildState->result;
+  result.resize(size_t(size));
+  const uint64_t p = uint64_t(result.data());
+  std::memcpy(reinterpret_cast<void*>(out), &p, sizeof p);
+  *reinterpret_cast<uint8_t*>(out + 8) = 1;
+}
+
 // The scratch arena the code allocates from (0x3132ba0 with flags 0: a bump of +0xc; callers restore +0xc).
 struct Arena {
   uint64_t base;
@@ -186,6 +209,79 @@ Rig::Rig(std::vector<uint8_t> modelAsset) : asset_(std::move(modelAsset)) {
 }
 
 uint16_t Rig::Joints() const { return Get<uint16_t>(record_ + 2); }
+
+void Modifier::Build(uint64_t key, std::span<const Match> matches, float angle, float translation) {
+  ModifierBuildState state{{}, &record_};
+  ModifierBuildState* prior = modifierBuildState;
+  modifierBuildState = &state;
+  modifierBuild(key, matches.data(), uint32_t(matches.size()), angle, translation);
+  modifierBuildState = prior;
+}
+
+Modifier::Modifier(uint64_t key, std::span<const Match> matches, float angle, float translation) {
+  Build(key, matches, angle, translation);
+}
+
+Modifier::Modifier(const Rig& rig, std::span<const uint8_t> animset, uint64_t modelAsset) {
+  const assets::Dat1 d(animset);
+  const auto header = d.Find(0xD614B18B), bones = d.Find(0x42F16D0C);
+  if (header.empty() || bones.empty()) return;
+  if (header.size() < 0x38) Fail("short animset bone header");
+  const uint64_t sourceHash = Get<uint64_t>(header.data() + 0x18);
+  const auto* rec = static_cast<const uint8_t*>(rig.Record());
+  const uint64_t targetHash = Get<uint64_t>(rec + 0x48);
+  if (sourceHash == targetHash) return;
+  const size_t tableOff = Get<uint32_t>(header.data() + 0x10);
+  const size_t transOff = Get<uint32_t>(header.data() + 0x14);
+  const size_t count = Get<uint16_t>(header.data());
+  if (tableOff + (count + 1) * 12 > bones.size() || transOff + count * 12 > bones.size())
+    Fail("animset bone tables outside section");
+  const auto* table = reinterpret_cast<const uint8_t*>(Get<uint64_t>(rec + 0x10));
+  const auto* local = reinterpret_cast<const Joint*>(Get<uint64_t>(rec + 0x18));
+  std::vector<Match> matches;
+  size_t s = 0, t = 0;
+  while (s < count && t < rig.Joints()) {
+    const uint32_t a = Get<uint32_t>(bones.data() + tableOff + s * 12), b = Get<uint32_t>(table + t * 8);
+    if (a < b) {
+      ++s;
+      continue;
+    }
+    if (a > b) {
+      ++t;
+      continue;
+    }
+    const uint32_t j = Get<uint32_t>(table + t * 8 + 4);
+    if (j >= rig.Joints()) Fail("animset modifier target joint outside rig");
+    Match m{uint16_t(s), uint16_t(j), {}, {}};
+    std::memcpy(m.from, bones.data() + transOff + s * 12, sizeof m.from);
+    std::memcpy(m.to, local[j].trans, sizeof m.to);
+    matches.push_back(m);
+    ++s;
+    ++t;
+  }
+  // 0x293f700 comparator used by 0x293fa40's sort: ascending target joint
+  // index.
+  std::sort(matches.begin(), matches.end(),
+            [](const Match& a, const Match& b) { return a.target < b.target; });
+  const uint64_t key = (targetHash & 0xffffffff00000000ull) | uint32_t(sourceHash);
+  const uint32_t angleBits = 0x3f7fffe6;  // 0x28fa090: .rdata 0x536ed88
+  float angle;
+  std::memcpy(&angle, &angleBits, 4);
+  Build(key, matches, angle, 1.0f);  // 0x28fa029: .rdata 0x52f5cb8
+  Put<uint64_t>(record_.data() + 0x4c, Get<uint64_t>(header.data() + 8));
+  Put<uint64_t>(record_.data() + 0x54, modelAsset);
+}
+
+void Modifier::Apply(std::span<Joint> local) const {
+  if (Empty()) return;
+  const auto* indices = reinterpret_cast<const uint16_t*>(Get<uint64_t>(record_.data() + 0x30));
+  const size_t count = Get<uint16_t>(record_.data() + 0xe) + Get<uint16_t>(record_.data() + 0x10);
+  for (size_t i = 0; i < count; ++i)
+    if (indices[i] >= local.size()) Fail("modifier joint outside local pose");
+  alignas(16) uint8_t pose[0x20] = {};
+  Put<uint64_t>(pose + 8, uint64_t(local.data()));
+  modifierApply(record_.data(), pose);
+}
 
 Rig::Locator Rig::FindLocator(uint32_t hash) const {
   const assets::Dat1 d(asset_);

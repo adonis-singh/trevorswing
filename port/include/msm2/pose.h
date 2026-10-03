@@ -36,6 +36,29 @@ class Rig {
   alignas(16) uint8_t record_[0x50];
 };
 
+struct Joint;
+
+// 0x293fa40 matches an animset's bone translations to the model rig by hash;
+// 0x293fc90 builds the sparse rotations/scales and 0x2940780 applies them to a
+// sampled clip's local translations, before rig remapping.
+class Modifier {
+ public:
+  struct Match {
+    uint16_t source, target;
+    float from[3], to[3];
+  };
+  Modifier(uint64_t key, std::span<const Match> matches, float angle, float translation);
+  Modifier(const Rig& rig, std::span<const uint8_t> animset, uint64_t modelAsset = 0);
+  Modifier(const Modifier&) = delete;
+  bool Empty() const { return record_.empty(); }  // identical skeleton hash: native null modifier
+  const uint8_t* Record() const { return record_.data(); }
+  void Apply(std::span<Joint> local) const;
+
+ private:
+  void Build(uint64_t key, std::span<const Match> matches, float angle, float translation);
+  std::vector<uint8_t> record_;
+};
+static_assert(sizeof(Modifier::Match) == 28);
 // A clip as the emitters and ops see it: 0x28b6a50's record (+0x30 flags, with 0x8000000 when the motion track has
 // records and bit 23 for flag 0x10; u16 +0x34 frames, +0x40 fps, +0x44 duration, +0x68 the motion track, +0x80
 // joints, +0x90 base records, +0xc2 header u16 +0x32, +0xc4 header byte +0x15), and the clip the sampler stubs run.

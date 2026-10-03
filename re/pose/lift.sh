@@ -4,7 +4,7 @@
 # clips' motion tracks), lifted by re/lift_msm2.py. __chkstk 0x50672d0 is a no-op (the host stack is committed). The scratch
 # allocator, the clip samplers and memcpy/memset are the host's (port/pose/pose.cpp); the paths the port does not
 # take yet abort through poseUnported: op 3 (cmd 8, its clip set lookup 0x28fa6d0), op 4, op 9, op 10, op 13
-# (callbacks), the pose modifiers of a nonzero op handle, the ctx flag pass 0x2929070, the skin 0x292c210 and the
+# (callbacks), the ctx flag pass 0x2929070, the skin 0x292c210 and the
 # entity's extra joints 0x292bff0/0x292c040.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -26,8 +26,10 @@ data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   --entry 0x291fac0=cmdEmpty='rcx:ptr,rdx:u32,r8:u32->rax' \
   --entry 0x2920b00=cmdFinish='rcx:ptr->void' \
   --entry 0x2936380=rootRun='rcx:ptr,rdx:ptr,r8:u32->void' \
+  --entry 0x293fc90=modifierBuild='rcx:u64,rdx:ptr,r8:u32,xmm3:f32,s28:f32->rax' \
+  --entry 0x2940780=modifierApply='rcx:ptr,rdx:ptr->void' \
   --global 0x9efcdf0=kCompact --global 0x9efcc70=kMirrorMasks --global 0xc10e6a0='&g_cmdTimeScale' \
-  --global 0x9efc190=kTranslationScale \
+  --global 0x9efc190=kTranslationScale --global 0xa0199c0=kIdentityQuat \
   "${root_globals[@]}" \
   --call 0x3132ba0='g[0] = poseAlloc(g[1], g[2], g[8]);' \
   --call 0x3133720='g[0] = liftMemmove(g[1], g[2], g[8]);' --call 0x3133b60='g[0] = liftMemset(g[1], g[2], g[8]);' \
@@ -36,7 +38,11 @@ data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   --call 0x2933f30='poseUnported(0x2933f30);' --call 0x28fa6d0='poseUnported(0x28fa6d0);' \
   --call 0x2934420='poseUnported(0x2934420);' --call 0x2934870='poseUnported(0x2934870);' \
   --call 0x2935330='poseUnported(0x2935330);' --call 0x2935c20='poseUnported(0x2935c20);' \
-  --call 0x2940780='poseUnported(0x2940780);' --call 0x2929070='poseUnported(0x2929070);' \
+  --call 0x2af35f0='g[0] = g[1];' --call 0x2af3660='' \
+  --call 0x2af4490='g[0] = modifierScratch(g[1]);' \
+  --call 0x28b5dc0='modifierAllocate(g[2], g[9]);' \
+  --call 0x506fbf9='g[0] = liftMemmove(g[1], g[2], g[8]);' \
+  --call 0x2929070='poseUnported(0x2929070);' \
   --call 0x292c210='poseUnported(0x292c210);' --call 0x292bff0='poseUnported(0x292bff0);' \
   --call 0x292c040='poseUnported(0x292c040);' --call 0x50672d0=';' \
   > port/pose/vm.inc
