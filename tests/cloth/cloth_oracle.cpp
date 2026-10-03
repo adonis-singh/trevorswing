@@ -8,7 +8,7 @@
 // --trace-from RVAS: single-steps only from the first execution of one of these instructions (hex RVAs, an int3 on
 // each) to the end of that exe call, so long runs record the paths a lift has not seen at full speed elsewhere.
 // --take DIR: the rigs follow the hero cloth record of a cloth take (take.h) instead, all of its frames by default.
-// --lifted: builds a second rig with msm2::hcl (the lifted port, on its own image from msm2::loadImage), steps both
+// --lifted: builds a second rig with msm2::hcl (the lifted port, with owned constants and vtables), steps both
 // and compares the joint matrices and every instance buffer's positions and normals bitwise each frame; exits 1 on
 // the first difference.
 #include <asm/prctl.h>
@@ -33,7 +33,6 @@
 #include "msm2/cloth.h"
 #include "msm2/cloth_hcl.h"
 #include "msm2/havok_tagfile.h"
-#include "msm2/image.h"
 #include "oracle.h"
 #include "take.h"
 
@@ -283,7 +282,7 @@ msm2::cloth::Calls exeCalls() {
     g_modelInstance = m;
     exe<void(MSABI*)(void*)>(kPostStep, s);
   };
-  c.image = ts::Oracle::get().exe.base;
+  c.address = [](uint64_t rva) { return ts::Oracle::get().exe.base + rva; };
   c.finishLoaded = [](std::string_view type, void* object) {
     if (const uint64_t rva = msm2::havok::ClothFinishRva(type)) exe<void(MSABI*)(void*)>(rva, object);
   };
@@ -522,7 +521,6 @@ int main(int argc, char** argv) {
   Suit ex(exeCalls(), d, bind, take, warmup);
   std::unique_ptr<Suit> lw;
   if (lifted) {
-    msm2::hcl::setImage(msm2::loadImage(std::string(std::getenv("HOME")) + "/Games/MSM2"));
     lw = std::make_unique<Suit>(msm2::cloth::lifted(), d, bind, take, warmup);
   }
   for (int frame = 0; frame < frames; frame++) {

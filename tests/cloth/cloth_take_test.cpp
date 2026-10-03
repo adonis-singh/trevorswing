@@ -14,7 +14,6 @@
 #include "msm2/assets.h"
 #include "msm2/cloth.h"
 #include "msm2/cloth_hcl.h"
-#include "msm2/image.h"
 #include "recording.h"
 #include "take.h"
 
@@ -34,7 +33,6 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   const std::string game = std::string(std::getenv("HOME")) + "/Games/MSM2";
-  msm2::hcl::setImage(msm2::loadImage(game));
   const msm2::assets::Archives archives(game);
 
   ts::Checker ck{"cloth_take"};

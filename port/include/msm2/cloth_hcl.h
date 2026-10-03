@@ -1,6 +1,6 @@
 // MSM2's Havok Cloth runtime (hcl, SDK 2020.2): Spider-Man2.exe's own functions, lifted by re/cloth/lift.sh over
 // cloth_oracle's executed-instruction traces of all 21 cloth suits (port/cloth/hcl.inc). They work on the exe's
-// object layouts: the cloth data a msm2::havok::Tagfile loads (vtables at imageAddr(VtableRva(type))), the
+// object layouts: the cloth data a msm2::havok::Tagfile loads (vtables at address(VtableRva(type))), the
 // instances, the hclWorld, Insomniac's transform set and instantiation util. A path no trace executed aborts.
 #pragma once
 #include <cstdint>
@@ -8,10 +8,9 @@
 
 namespace msm2::hcl {
 
-// The image the lifted code finds the exe's .rdata and .data at: Spider-Man2.exe's sections at base, relocated to
-// it (vtable slots are code pointers base + RVA). Set once, before any other call.
-void setImage(uint64_t base);
-uint64_t imageAddr(uint64_t rva);
+// Owned program constants and vtable slots, addressed by their original RVAs. Code slots hold symbolic RVAs
+// for the translated dispatch switches; no executable or executable-data image is loaded.
+uint64_t address(uint64_t rva);
 
 // RVAs of the exe functions behind each call, for the oracle.
 // hclWorld::hclWorld(world 0x130 bytes, cinfo {u8 ?, u8 ?}); PhysicsSystem 0x2bfd820 passes {1, 1}.

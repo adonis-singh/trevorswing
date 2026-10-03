@@ -16,8 +16,6 @@
 namespace msm2::hcl {
 namespace lifted {
 
-uint64_t g_image = 0;
-
 // The Havok thread state the code reaches through gs: TEB +0x58 the TLS array, slot __tls_index (.data 0xc349cf0,
 // 0); the TLS block +0x164 its initialized flag, +0xe8 the hkThread: +8 its hkLifoAllocator (+0x10 largest slab
 // allocation, +0x18 cursor, +0x20 end, +0x40/+0x50/+0x58 its fallback allocators), +0x10 its hkMonitorStream (+8
@@ -30,11 +28,10 @@ alignas(16) uint64_t g_lifo[12];
 uint64_t g_tlsArray[1];
 constexpr uint64_t kLifoBytes = 64ull << 20;
 // Every hkMemoryAllocator the code calls is the host heap (the calls are clothHeapAlloc / clothHeapFree); the code
-// still loads the allocator's vtable before the call, so the fallbacks and the container allocator (.data
-// 0xc2d2b60, a MemHeapAllocator) point at this one.
+// still loads the allocator's vtable before the call. Its fallbacks and container allocator indirection
+// (0xaa7ef90 -> 0xc2d2b60) point at this one.
 const uint64_t g_noSlots[16] = {};
 const uint64_t g_heapObject[1] = {uint64_t(g_noSlots)};
-constexpr uint64_t kContainerAllocator = 0xc2d2b60;
 uint8_t* const liftTeb = g_teb;
 
 void put(uint8_t* at, uint64_t v) { std::memcpy(at, &v, 8); }
@@ -103,8 +100,22 @@ inline float crtPowf(float x, float y) { return msm2::crt_powf(x, y); }
 
 #include "../../engine/src/core/lifted/runtime.h"
 
-uint64_t G(uint64_t rva) { return g_image + rva; }
-uint64_t liftCode(uint64_t p) { return p - g_image; }
+#include "program.inc"
+
+// Code addresses are dispatch identities. Data addresses resolve to the owned constants/type tables above.
+uint64_t G(uint64_t rva) {
+  if (rva < 0x529a000) return rva;
+  const auto* end = std::end(kProgram);
+  const auto* found = std::upper_bound(std::begin(kProgram), end, rva,
+      [](uint64_t value, const ProgramEntry& entry) { return value < entry.rva; });
+  if (found != std::begin(kProgram)) {
+    --found;
+    if (rva - found->rva < found->bytes) return uint64_t(found->data) + rva - found->rva;
+  }
+  std::fprintf(stderr, "msm2::hcl: unowned program data %#llx\n", (unsigned long long)rva);
+  std::abort();
+}
+uint64_t liftCode(uint64_t p) { return p; }
 [[noreturn]] void liftBadTarget(uint64_t site, uint64_t target) {
   std::fprintf(stderr, "msm2::hcl: call at %#llx to %#llx, which no trace reached\n", (unsigned long long)site,
                (unsigned long long)target);
@@ -150,14 +161,12 @@ void clothStep(uint64_t world, float dt, uint64_t memory) {
 
 using namespace lifted;
 
-void setImage(uint64_t base) {
-  g_image = base;
-  threadOnce();
-  put(reinterpret_cast<uint8_t*>(G(kContainerAllocator)), uint64_t(g_noSlots));
-}
-uint64_t imageAddr(uint64_t rva) { return G(rva); }
+uint64_t address(uint64_t rva) { return G(rva); }
 
-void worldCtor(void* world, const void* cinfo) { f461f0a0::clothWorldCtor(world, cinfo); }
+void worldCtor(void* world, const void* cinfo) {
+  threadOnce();
+  f461f0a0::clothWorldCtor(world, cinfo);
+}
 void setup(void* system, uint32_t handle, void* modelInstance, void* container) {
   g_scratchUsed = 0;
   clothModelInstance = uint64_t(modelInstance);

@@ -39,13 +39,13 @@ void* alloc(size_t bytes) { return ::operator new(bytes, std::align_val_t(16)); 
 }  // namespace
 
 Calls lifted() {
-  return {hcl::worldCtor, hcl::setup, hcl::frame, hcl::postStep, havok::ClothFinishLoaded, hcl::imageAddr(0)};
+  return {hcl::worldCtor, hcl::setup, hcl::frame, hcl::postStep, havok::ClothFinishLoaded, hcl::address};
 }
 
 Rig::Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t joints_count, const float root[16],
          const Config& config)
     : calls_(calls), tag_(model.Section(kClothSection)) {
-  tag_.setVtables([&](const std::string& t) { return calls_.image + havok::VtableRva(t); });
+  tag_.setVtables([&](const std::string& t) { return calls_.address(havok::VtableRva(t)); });
   tag_.finishLoaded(calls_.finishLoaded);
   world_ = static_cast<uint8_t*>(alloc(0x130));
   const uint8_t cinfo[8] = {1, 1};
