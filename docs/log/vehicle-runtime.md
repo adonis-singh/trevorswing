@@ -475,3 +475,8 @@ bodies remain outside this layout comparison. This pairs only three changed
 owned units with sharedb0e13bba5 libraries; committed shared verification follows.
 Evidence handling/boot/{dev.log,dev-build.txt}. Native world/model startup and
 scheduled driving, composed pose/IK and matching gameplay images remain open.
+
+Shared8c9e52f0f passes driving_task,vehicle_entry,model_handling and separate
+vehicle_control CTests4/4; model200k/2.8M0 incl1.6M actualboot and installed3308
+checks0 as above. Linux/Windows headcheck passes. Evidence handling/boot/shared/
+{build.txt,ctest.log,control.log}; native model startup remains pending.

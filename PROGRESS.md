@@ -1674,3 +1674,18 @@ including its guest stack writes. Other tail callees remain controlled in this b
 root bytes unchanged and no runtime manager/actor snapshot is installed. Earlier seven-root60047-tail
 proof retained. Three callback roots and native world initialization/boot caller remain open; no live
 world frame or gameplay/Feel claim. Logs scratch/world-population/world-manager-callback-suite{,-detail}.log.
+
+## 2026-10-04 01:42 — vehicle handling/input/task boot boundaries
+
+vehicle-runtime shared8c9e52f0f: existing model1337d50/134b400 fullCPU roots now
+join the canonical23-root vehicle binding. Same original fixtures200k/2.8M
+checks0 include1.6M actual boot routes; installed3308 checks0, runtimehandling
+827/827 and nonweapon subtypes2315/2315 (125 weapon bodies excluded). Selected
+driving/control/entry/model CTests4/4PASS,Linux/WindowsPASS. NativeXInput8754
+100k/1M cached-state/motor/Enable checks0,800001 boot imports0,5 lifetime0 and
+196608 axes0 are retained; lead owns actualSDL provider/report policy. ADframe
+sharede682 whole12-instruction wrapper200k/1.8M direct+boot0 preserves actual
+task158/currentdt at existingMoVE boundary, controlledcallee only. Physical180
+mode2 native+recorded checks remain exact on both routes. No native model/world
+startup, composed driving pose/IK, live driving or Feel claim.
+Evidence docs/log/vehicle-runtime.md and data/scratch/vehicle-runtime/handling/boot/shared.
