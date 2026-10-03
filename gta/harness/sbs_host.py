@@ -23,6 +23,9 @@ perch from sbs_spot.py, and GTA's camera starts at MSM2's row-0 yaw and pitch: t
 game’s RNG, which the host’s RNG does not reproduce; for the same reason every run gives the host's swing InitAnim
 MSM2's RNG state at each of its calls (plugin `initanim_rng`, from the recording's fn_132b040), so the weighted pick
 of the swing's clips (kick A or B) is MSM2's.
+Standalone seeds can also restore recorded tracker/SwingCam history and, with `seed_follow_turn`,
+the selected entry's two native follower angular rates once. Follower history requires `seed_swing_camera`;
+it supplies no per-frame input or world-query answers and has no plugin command.
 
 run: Trevor stands on the spot facing its heading (GTA turns a moving ped towards the stick direction gradually, so
 he must already face it). The MSM2 hero path up to the first RT row must be clear of GTA's collision there (rays at
@@ -204,6 +207,8 @@ def probe(cfg_path: Path, spots: Path) -> None:
     import gtactl
     send, parse = gtactl.send, gtactl.parse
     cfg = json.loads(cfg_path.read_text())
+    if cfg.get("seed_follow_turn"):
+        raise RuntimeError("seed_follow_turn is a standalone seed; no GTA plugin command exists")
     entry = entry_row(cfg)
     send("god 1")
     for line in open(spots):
@@ -998,11 +1003,33 @@ def swing_camera_seed(cfg: dict) -> dict:
     return data
 
 
-def msm2swingcamera(sdir: Path, row: int, out: Path) -> None:
+def swing_follow_turn_seed(cfg: dict) -> dict:
+    """First native follower input at the selected entry; only two angular rates are restored once."""
+    if not cfg.get("seed_attach") or not cfg.get("seed_swing_camera"):
+        raise RuntimeError("seed_follow_turn requires recorded Swing camera history")
+    export, _ = msm2_export(ROOT / cfg["msm2"])
+    row = entry_row(cfg)
+    out = export.with_name(export.name.replace("_game.csv", f"_followturn_{row}.json"))
+    if not out.exists() or out.stat().st_mtime < Path(__file__).stat().st_mtime:
+        subprocess.run([HEAVY, sys.executable, __file__, "msm2followturn", str(ROOT / cfg["msm2"]),
+                        str(row), str(out)], check=True)
+    data = json.loads(out.read_text())
+    blob = bytes.fromhex(data["hex"])
+    frame = json.loads((ROOT / cfg["msm2"] / "session.json").read_text())["script_start_frame"] + row
+    if (data["row"] != row or data["frame"] != frame or data["hook"] != "mod_follower" or
+            data["qpc"] < data["entry_qpc"] or len(blob) != 0x510 or data["offset"] != 0x11c or
+            hashlib.sha256(blob).hexdigest() != data["sha256"] or
+            list(struct.unpack_from("<2f", blob, 0x11c)) != data["rates"] or
+            not all(math.isfinite(v) for v in data["rates"])):
+        raise RuntimeError(f"invalid recorded follower angular history at row {row}")
+    return data
+
+
+def swing_entry_camera_input(sdir: Path, row: int, name: str, label: str, size: int) -> dict:
     sys.path.insert(0, str(ROOT / "harness"))
     import recording
     frame = json.loads((sdir / "session.json").read_text())["script_start_frame"] + row
-    stream = recording.stream(sdir, {"HeroStateSwingLocal_OnEnter", "swingcam"})
+    stream = recording.stream(sdir, {"HeroStateSwingLocal_OnEnter", name})
     rec = next(stream)
     entries, candidates = [], []
     for c in stream:
@@ -1015,9 +1042,9 @@ def msm2swingcamera(sdir: Path, row: int, out: Path) -> None:
             entries.append(c.qpc)
             continue
         labels = {d.id: d.label for d in hook.dumps if d.phase == 0}
-        d = next((d for d in c.dumps if labels[d.id] == "m"), None)
-        if d is None or not d.ok or len(d.data) != 0x308:
-            raise RuntimeError(f"{sdir}: row {row}: missing/unreadable Swing camera input")
+        d = next((d for d in c.dumps if labels[d.id] == label), None)
+        if d is None or not d.ok or len(d.data) != size:
+            raise RuntimeError(f"{sdir}: row {row}: missing/unreadable {name} input")
         candidates.append((c, d))
     if len(entries) != 1 or not candidates or len({d.addr for _, d in candidates}) != 1:
         raise RuntimeError(f"{sdir}: row {row}: ambiguous/missing Swing entry or camera")
@@ -1025,11 +1052,25 @@ def msm2swingcamera(sdir: Path, row: int, out: Path) -> None:
     if c.qpc < entries[0]:
         raise RuntimeError(f"{sdir}: row {row}: camera update precedes Swing entry")
     blob = bytes(d.data)
-    data = {"row": row, "frame": frame, "hook": "swingcam", "seq": c.seq, "tid": c.tid,
+    return {"row": row, "frame": frame, "hook": name, "seq": c.seq, "tid": c.tid,
             "address": d.addr, "qpc": c.qpc, "entry_qpc": entries[0], "hex": blob.hex(),
             "sha256": hashlib.sha256(blob).hexdigest()}
+
+
+def msm2swingcamera(sdir: Path, row: int, out: Path) -> None:
+    data = swing_entry_camera_input(sdir, row, "swingcam", "m", 0x308)
     out.write_text(json.dumps(data, indent=2) + "\n")
-    print(f"Swing camera row {row}: seq {c.seq}, 776 bytes, sha256 {data['sha256']}")
+    print(f"Swing camera row {row}: seq {data['seq']}, 776 bytes, sha256 {data['sha256']}")
+
+
+def msm2followturn(sdir: Path, row: int, out: Path) -> None:
+    data = swing_entry_camera_input(sdir, row, "mod_follower", "mod", 0x510)
+    # Native FollowModifierFollower angular spring velocities +11c/+120 (9aa660).
+    data.update(offset=0x11c, rates=list(struct.unpack_from("<2f", bytes.fromhex(data["hex"]), 0x11c)))
+    if not all(math.isfinite(v) for v in data["rates"]):
+        raise RuntimeError(f"{sdir}: row {row}: nonfinite follower angular history")
+    out.write_text(json.dumps(data, indent=2) + "\n")
+    print(f"Follower row {row}: seq {data['seq']}, rates {data['rates']}, sha256 {data['sha256']}")
 
 
 def msm2swingtracker(sdir: Path, row: int, out: Path) -> None:
@@ -1249,6 +1290,9 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     camera_seed = swing_camera_seed(cfg) if cfg.get("seed_swing_camera") else None
     if camera_seed:
         seed += ["--seed-swing-camera", camera_seed["hex"]]
+    follow_seed = swing_follow_turn_seed(cfg) if cfg.get("seed_follow_turn") else None
+    if follow_seed:
+        seed += ["--seed-follow-turn", *map(str, follow_seed["rates"])]
     hands = zip_hands(cfg)
     seed += ["--zip-hands", hands] if hands else []
     rngs = initanim_rng(cfg)
@@ -1269,6 +1313,8 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
         evidence["swing_tracker_seed"] = {k: v for k, v in tracker_seed.items() if k != "hex"}
     if camera_seed:
         evidence["swing_camera_seed"] = {k: v for k, v in camera_seed.items() if k != "hex"}
+    if follow_seed:
+        evidence["follow_turn_seed"] = {k: v for k, v in follow_seed.items() if k != "hex"}
     out.mkdir(parents=True, exist_ok=True)
     manifest = out / "invocation.json"
     manifest.write_text(json.dumps(evidence, indent=2) + "\n")
@@ -1613,6 +1659,10 @@ def main() -> None:
     c.add_argument("session", type=Path)
     c.add_argument("row", type=int)
     c.add_argument("out", type=Path)
+    f = sub.add_parser("msm2followturn", help="First native follower angular-rate input for a scripted Swing entry")
+    f.add_argument("session", type=Path)
+    f.add_argument("row", type=int)
+    f.add_argument("out", type=Path)
     a = ap.parse_args()
     if a.cmd == "run":
         run(Path(a.config).resolve())
@@ -1628,6 +1678,8 @@ def main() -> None:
         msm2swingtracker(a.session.resolve(), a.row, a.out)
     elif a.cmd == "msm2swingcamera":
         msm2swingcamera(a.session.resolve(), a.row, a.out)
+    elif a.cmd == "msm2followturn":
+        msm2followturn(a.session.resolve(), a.row, a.out)
     elif a.cmd == "engine":
         engine(a.tse_game, Path(a.session).resolve(), a.config, a.s_to)
     elif a.cmd == "render-engine":

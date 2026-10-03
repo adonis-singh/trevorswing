@@ -933,3 +933,19 @@ claim. No image rerun while physics/facing fails. Exact invocation, seed provena
 and comparison: scratch/sidebyside/resume/native-third-camera/91.2. Existing58-frame
 render remains a separately labeled diagnostic;missing real reference rows are not
 filled or replaced. Lead owns remaining query/velocity divergence.
+
+### 2026-10-03 21:38 once-only follower angular history reader
+
+Standalone `seed_follow_turn` extracts the first mod_follower pre on the selected
+Swing entry row,retaining identity/entry ordering/thread/seq/address/source hash.
+Only native angular spring rates+11c/+120 are passed to --seed-follow-turn,with
+existing Swing camera history required; no per-frame input/world-query answers.
+Actual142/364/668 extract successfully;668 seq1527 full0x510 input equals lead's
+frozen source byte-for-byte,rates0.24789874255657196/-0.0071161421947181225.
+Seven altered provenance/rate records +missing-camera guard reject. Existing
+SwingCam extraction668 retains seq1629/SHA bedaf5bd... unchanged. Python/diffPASS.
+GTA plugin config rejects unsupported follower seed rather than silently ignoring
+it. Actual same668/91.2 headless check waits for shared build. Full frozen58-row
+comparison stays retained; native avoidance first686 is a world geometry split,
+not a physics correction. Existing predecessor facing11 FAIL remains before it;
+no cropped READY/image rerun. Fixture output resume/follow-turn-check.
