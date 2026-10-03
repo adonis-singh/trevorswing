@@ -33,6 +33,10 @@ def text_messages(path):
                 event = json.loads(line)
             except (ValueError, TypeError):
                 continue
+            item = event.get("item", {})
+            if event.get("type") == "item.completed" and item.get("type") == "agent_message":
+                messages.append(item.get("text", ""))
+                continue
             if event.get("type") != "assistant":
                 continue
             message = event.get("message", {})
@@ -143,6 +147,11 @@ def main():
             if included == 2:
                 break
     last_message = state / "last-message.md"
+    latest_codex = sorted((state / "logs").glob("codex-*.jsonl"), reverse=True)
+    if latest_codex:
+        path = latest_codex[0]
+        sections.append(f"## Latest Codex workstream before consolidation\nFull log: {path}\n\n" +
+                        clip(text_messages(path), 12000) + "\n")
     if last_message.exists():
         sections.append("## Latest Codex final response\n" + clip(last_message.read_text(), 6000))
     sections.append("## Recent shared board context\n" + clip("\n".join(posts[-24:]), 20000))

@@ -85,5 +85,11 @@ Each uses its existing worktree, an initial `.agent/.../handoff.md`, and a persi
 Old Cursor `chat_id` and logs are kept as provenance; they are not Codex thread IDs. No Cursor agents
 should be restarted. `agent` on this machine is the unrelated Grok CLI.
 
+The user reduced the swarm to five total owners: lead (traversal/integration), anim-blend
+(character/cloth/audio), engine-ambient (world/boot/traffic/vehicles/Euphoria), engine-render
+(scene/hero rendering), msm2-harness (recordings/verification/side-by-sides). `swarm/roster.json`
+is the enforced roster; spawn/run reject other names and count lead toward the five-agent limit.
+Each owner reads its consolidated handoff and continues inherited WIP in the preserved source worktrees.
+
 The agents' tool shells are zsh with the user's rc, where `rm` is a function that moves files to
 `~/.local/share/Trash` (freeing no space). Delete with `command rm`; scripts run by bash or sh get the real `rm`.

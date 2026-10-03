@@ -3,6 +3,10 @@
 Updated 2026-10-01 01:55 (lead, from the workstream handoffs in `docs/log/` and the board `swarm/board.md`).
 Any agent may update its own rows; keep each row's status equal to its evidence.
 
+Current ownership (user consolidation 2026-10-03): five agents total, as defined in
+`swarm/roster.json`. Historical names in rows and logs are provenance. Their claims/WIP now belong to
+the corresponding broader owner; `.agent/.../consolidated-handoff.md` lists all source handoffs.
+
 Status values for ports: **not started**, **located** (addresses known and documented in `docs/re/`),
 **ported** (C++ compiles and runs; "dev exact" in the notes means 0 mismatches on dev sessions only),
 **verified** (every difftest of the system has >0 checks and 0 mismatches on every session in

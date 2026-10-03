@@ -7,6 +7,14 @@ REPO=$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --gi
 # Agents may call an old worktree copy: always launch the current main version.
 [ "$0" -ef "$REPO/swarm/run.sh" ] || exec "$REPO/swarm/run.sh" "$NAME"
 cd "$REPO" || exit 1
+python3 - "$REPO/swarm/roster.json" "$NAME" <<'PY' || exit 1
+import json, sys
+roster = json.load(open(sys.argv[1]))
+if sys.argv[2] not in roster["agents"]:
+    sys.exit("retired/unlisted agent: use one of the five owners in swarm/roster.json")
+if len(roster["agents"]) > 5 or roster["max_agents"] != 5:
+    sys.exit("invalid roster: the user authorized five agents total")
+PY
 D="$REPO/.agent/swarm/$NAME"
 [ "$NAME" != lead ] || D="$REPO/.agent"
 mkdir -p "$D/logs"
@@ -42,11 +50,21 @@ while ! stopped; do
     fi
     printf 'Read current AGENTS.md, GOAL.md, PENDING.md and PROGRESS.md from %s, plus docs/ENVIRONMENT.md.\n' "$REPO"
     printf 'Work in %s. Preserve its uncommitted work and continue your existing claim; inspect git status before changing anything. Do not blindly rebase a dirty worktree.\n' "$WT"
+    python3 - "$REPO/swarm/roster.json" "$NAME" <<'PY'
+import json, sys
+role = json.load(open(sys.argv[1]))["agents"][sys.argv[2]]
+print("The user consolidated the swarm into FIVE agents total, including lead. Your expanded scope:")
+print(role["scope"])
+print("You inherit these former workstreams: " + ", ".join(role["sources"]) + ".")
+PY
+    printf 'Read %s/consolidated-handoff.md before resuming; read the complete source handoff before editing that inherited workstream. Own the whole expanded scope; sequence work by dependencies and the standalone goal.\n' "$D"
+    printf 'Inherited dirty worktrees and unmerged branches remain intact. You may work in your listed source worktrees as this SAME CLI agent, inspect status first, commit only their owned paths and queue their branches normally. Do not copy/rebase away WIP or restart the former agents.\n'
+    printf 'Post CONSOLIDATED with your expanded claim and next concrete step on the first turn after consolidation. Verify inherited background jobs/PIDs before starting duplicates.\n'
     printf 'End goal: standalone C++ runtime, loading the user\047s GTA/MSM2 data; Peter/Miles, their own locomotion, traversal, suits and shaders. GTA host is also an oracle, not the final deliverable.\n'
     printf 'Coordinate through %s/swarm/board.md and swarm/post.sh. Read recent/new posts, not the entire multi-megabyte history; your own historical posts are in the handoff. AGENTS.md is newer than the old subagent brief on ownership.\n' "$REPO"
     [ -s "$D/codex_session_id" ] || printf 'Post a short RESUMED acknowledgment naming your claim, WIP and next concrete step, then do the work.\n'
     printf 'Keep RESULT posts short and evidence-based. Commit only your own paths and queue through tools/merge.sh.\n'
-    printf 'Only spawn independent Codex agents through %s/swarm/spawn.sh; all must use gpt-6.1-sol with xhigh. Do not launch Cursor, built-in subagents, paid API fallbacks, or change billing/auth.\n' "$REPO"
+    printf 'Only the five names in %s/swarm/roster.json may run; no extra agents, renamed replacements or built-in subagents. Existing-owner restarts use swarm/spawn.sh only. All use gpt-6.1-sol/xhigh. Do not launch Cursor, paid API fallbacks, or change billing/auth.\n' "$REPO"
     printf 'Do not repeat quota-error retries or poll without work. If blocked, update your handoff and work on another unclaimed useful item; if none exists, touch %s/STOP and finish.\n' "$D"
     printf 'Previous background jobs were stopped: verify named PID/lock owners before assuming jobs remain alive. Follow game locks, shared builds, VPN and private-repo rules. Stop when root STOP/DONE exists.\n'
     [ "$NAME" != lead ] || printf 'You are one peer on the board: maintain overall progress, resolve handoffs, and continue your traversal dodge/swing-entry work. Driving choice in BLOCKED.md still needs the user; do not silently choose.\n'
