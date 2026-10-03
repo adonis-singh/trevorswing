@@ -1030,3 +1030,15 @@ data/scratch/world-population/entity-suite{,-detail}.log. Controlled services; b
   and remaining device services still gate full boot; no initialized world/Feel claim.
   Evidence `data/scratch/engine-ambient/boot/resource-gpu.log`, `window-rect-check*.log`,
   `window-loop-check.log`; schemas in `docs/re-gta/boot.md`.
+
+## 2026-10-03 21:11 — Native audio cache, panner and suit decisions (character-audio)
+
+Shared31fd487279 audio CTest14/14 PASS. Source parameter/switch caches and native
+name hash63bc9701d:4.8M retained operations/14.6M checks0; channel matricese480ecfac:
+600k complete-buffer checks0; horizontal panner/builder3e35e9fb1:2.4M checks0,
+all also portable. Skin audio3654250 development oracle:20000 retained scenes/
+200000 applications/347751 ordered calls/800001 complete-state checks0 against
+native code. Controller/asset/component services remain explicit. Player positioned
+mix, native subscriptions/HDR timing and gameplay/conduit hosting remain open; no
+full-set audio/Feel acceptance. Evidence docs/log/character-audio.md and
+data/scratch/character-audio/{shared-audio-suite,skin-audio-oracle}.log.

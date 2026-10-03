@@ -153,3 +153,21 @@ ParamName and call source parameter with context SkinManager::ApplyRTPCValue,
 time0/curve0. Native RTPC entries40bytes (name+8,value+18), switch entries96bytes
 (names+30/+40). Asset string getter3098730 remains existing reader boundary.
 This audio-only application is next; no skin/cloth/graph reader edits planned.
+
+## 2026-10-03 21:11 — Suit audio application and shared suite
+
+Sol/xhigh migration continued the same claim and dirty SkinAudio draft. No games,
+subagents or duplicate jobs launched. Source switch/hash63bc9701d published in
+6f9fcf8df. Pinned shared31fd4872798 full audio CTest14/14 PASS
+(shared-audio-suite.log), including native cache14.6M checks0 and panner2.4M0.
+
+SkinManager3654250 audio decisions now ported in skin_audio.{h,cpp}: only two
+switch slots; full-name hash before63-byte diagnostic-name truncation; active
+higher part index suppresses duplicate group; unused prior slots retained; all
+RTPCs then dispatch in authored order. PartIndex3655120 and actor component
+lookup remain required native service boundaries. No cloth/skin lifecycle edits.
+Original3654250/3654530 with actual UCRT hash+copy versus typed port:20000 retained
+scenes/200000 applications/347751 ordered calls/800001 checks0; full part buffers,
+guards, component branches, absent sources, long/high-byte/empty/null names and
+RTPC NaN bits checked. Log skin-audio-oracle.log. Runtime config defaults/conduits,
+positioned Player mix and native timing remain open; no recorded/Feel claim.

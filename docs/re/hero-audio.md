@@ -24,3 +24,26 @@ event/suit/voice lifecycle are still being connected; a decoded event is not run
 Who posts the events: animation clip events (footsteps, efforts on jumps and landings), traversal code
 (HeroTraversalTracker UpdateAudio 0xf33910 sets tracker audio fields), and the emergent-VO system that
 chooses lines. The Wwise event IDs come from those call sites and from the clips' event tracks.
+
+## Suit audio application
+
+`audio::ApplySkinAudio` ports SkinManager3654250 without changing the skin/cloth
+lifecycle. Config PartType+8c is resolved through the installed skin controller
+(3655120), supplied by `SkinAudioEnv::PartIndex`; it is not the loadout-list index.
+Missing config, slot or part storage returns before reading authored audio.
+Only the first two switches are processed. The full names are hashed by307b760,
+both cached names are cleared at byte0, and an active higher-index part with the
+same group suppresses dispatch. Accepted names are copied with30822a0 semantics
+(63 bytes plus NUL, remaining cache bytes preserved). Fewer new switches leave
+the unused cached slot intact. Switches dispatch through3654530 and SoundSource
+2d38b30. Authored RTPC records then dispatch in order with native time0/curve0
+and context `SkinManager::ApplyRTPCValue`; name hash0 is not filtered.
+
+`skin_audio_oracle` runs native3654250 and3654530, retaining native name hashing,
+copying and priority decisions. Asset/controller/component lookup and lower source
+calls are controlled services. Twenty thousand retained scenes/200000 applications,
+347751 calls/800001 checks/0 include full part buffers/guards, absent actor/source,
+truncation, overlapping active groups, excess switches, empty names and RTPC bit
+patterns. Common SuitAudio authored fields are read by ResolveSuit (4a1bad516).
+Typed RTPC defaults, controller slot resolution, conduit lifecycle and Player
+hosting remain open; this helper does not establish audible suit behavior.

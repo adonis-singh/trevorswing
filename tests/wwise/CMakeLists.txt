@@ -66,3 +66,7 @@ add_test(NAME wwise_matrix_oracle COMMAND wwise_matrix_oracle)
 add_executable(wwise_panner_oracle wwise_panner_oracle.cpp)
 target_link_libraries(wwise_panner_oracle PRIVATE swingoracle)
 add_test(NAME wwise_panner_oracle COMMAND wwise_panner_oracle)
+
+add_executable(skin_audio_oracle skin_audio_oracle.cpp)
+target_link_libraries(skin_audio_oracle PRIVATE swingoracle)
+add_test(NAME skin_audio_oracle COMMAND skin_audio_oracle)
