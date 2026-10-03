@@ -1,8 +1,9 @@
 // Every material the suits draw with (all 90 suits, every colour variant: the parts' models' materials and the material
 // overrides, msm2::ResolveSuit) loads (msm2::assets::LoadMaterial), and its graph's pass programs translate with
-// dxil-spirv (msm2/programs.h). Prints per graph the slots it fills and how many looks use it.
+// dxil-spirv (msm2/programs.h), also through the disk cache. Prints per graph the slots it fills and how many looks use it.
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <set>
 #include <string>
@@ -57,14 +58,22 @@ int main() {
   }
   const std::pair<Slot, const char*> slots[] = {
       {Slot::GBufferVs, "gbuffer-vs"}, {Slot::GBufferPs, "gbuffer-ps"}, {Slot::ForwardVs, "forward-vs"}, {Slot::ForwardPs, "forward-ps"}};
+  const std::string cache = "msm2_programs_cache";
+  std::filesystem::remove_all(cache);
   size_t translated = 0, gbuffer = 0;
   for (const auto& [graph, users] : graphLooks) {
     std::string filled;
     for (const auto& [slot, name] : slots) {
       if (!msm2::programs::HasProgram(a, graph, slot)) continue;
-      const std::vector<uint32_t> spv = msm2::programs::Translate(msm2::programs::GraphProgram(a, graph, slot));
+      const std::vector<uint8_t> dxil = msm2::programs::GraphProgram(a, graph, slot);
+      const std::vector<uint32_t> spv = msm2::programs::Translate(dxil);
       if (spv.size() < 5 || spv[0] != 0x07230203) {
         std::printf("FAIL %s %s: not SPIR-V\n", graph.c_str(), name);
+        return 1;
+      }
+      // The first call writes the cache entry (or reads one another graph wrote for the same program), the second reads.
+      if (msm2::programs::CachedTranslate(cache, dxil) != spv || msm2::programs::CachedTranslate(cache, dxil) != spv) {
+        std::printf("FAIL %s %s: cached translation differs\n", graph.c_str(), name);
         return 1;
       }
       filled += std::string(" ") + name;

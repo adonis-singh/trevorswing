@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <span>
 
@@ -135,6 +136,35 @@ std::vector<uint32_t> Translate(const std::vector<uint8_t>& dxil) {
   dxil_spv_converter_free(conv);
   dxil_spv_parsed_blob_free(blob);
   return out;
+}
+
+std::vector<uint32_t> CachedTranslate(const std::string& dir, const std::vector<uint8_t>& dxil) {
+  // Bump when the remappers or options in Translate change.
+  constexpr uint32_t kLayout = 1;
+  unsigned version[3];
+  dxil_spv_get_version(&version[0], &version[1], &version[2]);
+  uint64_t h = 0xCBF29CE484222325ull;
+  auto mix = [&h](const void* p, size_t n) {
+    for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 0x100000001B3ull;
+  };
+  mix(dxil.data(), dxil.size());
+  mix(version, sizeof version);
+  mix(&kLayout, sizeof kLayout);
+  char name[32];
+  std::snprintf(name, sizeof name, "/%016llx.spv", static_cast<unsigned long long>(h));
+  const std::filesystem::path path = dir + name;
+  if (std::ifstream f{path, std::ios::binary}) {
+    std::vector<uint32_t> spv(std::filesystem::file_size(path) / 4);
+    f.read(reinterpret_cast<char*>(spv.data()), std::streamsize(spv.size() * 4));
+    return spv;
+  }
+  std::vector<uint32_t> spv = Translate(dxil);
+  std::filesystem::create_directories(dir);
+  std::filesystem::path tmp = path;
+  tmp += ".tmp";
+  std::ofstream(tmp, std::ios::binary).write(reinterpret_cast<const char*>(spv.data()), std::streamsize(spv.size() * 4));
+  std::filesystem::rename(tmp, path);
+  return spv;
 }
 
 }  // namespace msm2::programs

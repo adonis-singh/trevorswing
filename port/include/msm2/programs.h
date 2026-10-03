@@ -22,5 +22,8 @@ std::vector<uint8_t> GraphProgram(const assets::Archives& a, std::string_view gr
 // The DXIL container of the Spider-Man2.exe program called name (the exe's program table).
 std::vector<uint8_t> ExeProgram(const std::string& install, std::string_view name);
 std::vector<uint32_t> Translate(const std::vector<uint8_t>& dxil);
+// Translate through a disk cache: <dir>/<key>.spv, key = FNV-1a 64 of the DXIL, dxil-spirv's version and the layout
+// above, so the engine translates each program once per install.
+std::vector<uint32_t> CachedTranslate(const std::string& dir, const std::vector<uint8_t>& dxil);
 
 }  // namespace msm2::programs
