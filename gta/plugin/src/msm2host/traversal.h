@@ -95,6 +95,7 @@ struct Seed {
     const SwingCameraStart* swingCamera = nullptr;  // recorded pre-entry local camera history, scripted Swing only
     std::string zipHands;  // MSM2's hand per zip of a side-by-side script (HostZip::hands), or empty
     bool ground = false;  // standalone entry through TransitionIdle, then MSM2's Idle/Run states
+    bool externalCamera = false;  // fresh natural GTA handover; recorded camera histories stay internal
 };
 
 // Per-frame observation of the ped after GTA's own collision resolved last frame's motion.

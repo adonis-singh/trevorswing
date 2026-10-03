@@ -122,6 +122,7 @@ Seed Host::seed(const float* velGta) const {
     s.cameraFov = CAMERA::GET_FINAL_RENDERED_CAM_FOV();
     s.airTime = airTime_;
     s.cameraIdle = cameraIdle_;
+    s.externalCamera = true;
     s.zipHands = zipHands;
     return s;
 }
@@ -142,6 +143,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, bool perch, const Sw
         s.vel = swing ? swing->vel : wallRun->vel;
         s.forward = swing ? swing->forward : wallRun->forward;
         s.camera = swing ? swing->camera : wallRun->camera;
+        s.externalCamera = false;
         const GVec at = toGta(s.pos), v = toGta(s.vel);
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, at.x, at.y, at.z, false, false, false);
         ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);

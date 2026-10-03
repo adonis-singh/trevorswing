@@ -876,6 +876,14 @@ private:
         fov_ = camera_.lensFov() * 57.2957795f;
         camFx_ = false;
         camRendered_ = s.camera;
+        externalCamera_ = s.externalCamera ? std::optional<cam::CameraNode>(camera_.node()) : std::nullopt;
+    }
+
+    void activateExternalCamera() {
+        if (!externalCamera_) return;
+        // Native 29850a0 kind1: a new FollowCamera handle is absent from the previous GTA camera node.
+        camera_.activateFrom(*externalCamera_, 0.0f, -1.0f, camWorld_);
+        externalCamera_.reset();
     }
 
     CameraHero cameraHero(float dt, const Mat4& actor, Move state) {
@@ -921,6 +929,7 @@ private:
         camSweeps_.world = world_;
         h.settingsSwing = h.swingState;
         camWorld_.frame(h, camera_);
+        activateExternalCamera();
         // A landing frame is JumpLand's by the camera update, which registers no callback; HeroStateAirDiveLocal's
         // vf10 0x119f2a0 registers none either (AirTrick2 0x12c3b60 and MeleeAir run the Jump's 0x12e7c20).
         if (h.jumpState && !grounded_ && !air_.diving())
@@ -3824,6 +3833,7 @@ private:
         // HTM vf12 has not copied the new state's class yet: settingsSwing remains false here.
         camSweeps_.world = world_;
         camWorld_.frame(cameraHero(dt_, xf_, Move::Swing), camera_);
+        activateExternalCamera();
         if (seedSwingCamera_) {
             if (seedSwingCamera_->followerTurn) {
                 auto* follower = camera_.follower();
@@ -4584,6 +4594,7 @@ private:
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
     std::optional<SwingTrackerStart> seedSwingTracker_;
     std::optional<SwingCameraStart> seedSwingCamera_;
+    std::optional<cam::CameraNode> externalCamera_;
     std::optional<Vec3> seedVelocity_;
     std::optional<st::SwingEnterData> seedSwing_;
     Vec3 stickDir_{}, camForward_{0, 0, 1};

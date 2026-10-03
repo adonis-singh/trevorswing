@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "coords.h"
 #include "ground.h"
 #include "mover.h"
 #include "recording.h"
@@ -289,16 +290,22 @@ void chargeScenario(const char* tuning, const char* graph) {
 }
 
 // Phase 1 follows Host::tick: observe GTA ground, then enter/step only when ground() requests ownership.
-void gtaChargeScenario(const char* tuning, const char* graph, int mode) {
+void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool externalCamera = false) {
   const bool cancel = mode == 1, unwind = mode == 2;
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   auto traversal = makePorted(tuning, anim);
   Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 50.0f, 0.0f, 0.0f};
+  if (externalCamera) {
+    seed.externalCamera = true;
+    // charge_cancel-20261003-204310 initial GTA view, translated so the actor's feet are at this floor origin.
+    seed.camera = cameraFromGta({1.9078f, 4.1044f, 1.7970f}, {-1.151f, -1.013f, 148.491f});
+    seed.forward = toMsm2(forwardOfHeading(150.0f));
+  }
   Observed observed{seed.pos, seed.vel};
   bool active = false, first = true;
   int charged = -1, jumped = -1, returned = -1, crouch = 0, entries = 0;
-  float maxHeight = 0;
+  float maxHeight = 0, entryViewStep = 0, entryFollowStep = 0;
   for (int f = 0; f < (unwind ? 160 : 420); ++f) {
     Pad pad;
     pad.rt = f >= 30 && f < (unwind ? 80 : cancel ? 81 : 184) ? 1.0f : 0.0f;
@@ -318,6 +325,18 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode) {
     }
     if (!active) continue;
     const Output out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    if (externalCamera && entries == 1 && charged < 0) {
+      auto step = [&](const Mat4& m) {
+        const Vec3 d{m.r[3].x - seed.camera.r[3].x, m.r[3].y - seed.camera.r[3].y,
+                     m.r[3].z - seed.camera.r[3].z};
+        return std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+      };
+      entryViewStep = step(out.camera);
+      entryFollowStep = step(out.cameraFollow);
+      // Same native Idle cut-p99 as the actual Phase1 diagnostic; the raw Follow camera remains separately labeled.
+      if (!(entryViewStep < 0.016f && entryViewStep < entryFollowStep))
+        fail(Kind::Stand, f, "external previous view did not blend the first visible camera step");
+    }
     observed = {out.pos, out.vel};
     maxHeight = std::fmax(maxHeight, out.pos.y - kPedOrigin);
     if (!(out.up.y > 0.999f)) fail(Kind::Stand, f, "GTA charged jump tilts the actor");
@@ -341,8 +360,8 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode) {
   if (unwind ? (returned <= 80 || returned >= 160 || jumped >= 0 || maxHeight >= 0.01f) :
       cancel ? (returned != 80 || jumped >= 0) : (jumped != 180 || returned <= jumped || !crouch || maxHeight < 20))
     fail(Kind::Stand, returned, "GTA charge release/cancel/landing sequence");
-  std::printf("gta_charge: mode%d entry%d loop%d jump%d handback%d height%.2f\n",
-              mode, charged, crouch, jumped, returned, maxHeight);
+  std::printf("gta_charge: mode%d external%d entry%d loop%d jump%d handback%d height%.2f entry_view%.9f/follow%.9f\n",
+              mode, externalCamera, charged, crouch, jumped, returned, maxHeight, entryViewStep, entryFollowStep);
 }
 #endif
 
@@ -513,6 +532,9 @@ int main(int argc, char** argv) {
     gtaChargeScenario(argv[5], argv[3], 0);
     gtaChargeScenario(argv[5], argv[3], 1);
     gtaChargeScenario(argv[5], argv[3], 2);
+    gtaChargeScenario(argv[5], argv[3], 0, true);
+    gtaChargeScenario(argv[5], argv[3], 1, true);
+    gtaChargeScenario(argv[5], argv[3], 2, true);
   }
 #endif
   return 0;
