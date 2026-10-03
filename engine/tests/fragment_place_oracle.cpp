@@ -145,7 +145,11 @@ int main(int argc, char** argv) {
     sigaction(SIGALRM, &action, nullptr);
     action.sa_sigaction = trap;
     sigaction(SIGTRAP, &action, nullptr);
-    gd::run::patch_jump(0x241aa30, reinterpret_cast<const void*>(&gd::stub_void));
+    // _chkstk must preserve rax: patch_jump loads its host target into rax before the return.
+    auto* chkstk = reinterpret_cast<uint8_t*>(G(0x241aa30));
+    if (mprotect(reinterpret_cast<void*>(G(0x241aa30) & ~0xfffull), 0x1000,
+                 PROT_READ | PROT_WRITE | PROT_EXEC)) return 2;
+    *chkstk = 0xc3;
     *reinterpret_cast<uint64_t*>(G(0x28de4e8)) = reinterpret_cast<uint64_t>(&gd::stub_void);
     *reinterpret_cast<uint64_t*>(G(0x28de4f0)) = reinterpret_cast<uint64_t>(&gd::stub_void);
     for (auto& w : globals)
