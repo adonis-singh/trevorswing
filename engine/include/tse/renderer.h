@@ -1,6 +1,7 @@
 // Headless Vulkan deferred renderer for the imported world (offscreen, PNG output), porting GTA V's G-buffer,
 // directional lighting, fog, exposure and tonemap shaders. See docs/engine/ARCHITECTURE.md and RENDER_VERIFICATION.md.
 #pragma once
+#include <array>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -11,6 +12,7 @@
 #include "tse/ped.h"
 #include "tse/world.h"
 
+namespace msm2 { struct SuitLook; namespace pose { class Rig; struct Pose; } }
 namespace tse {
 
 struct Camera {
@@ -28,6 +30,18 @@ struct RenderStats {
     uint32_t lights, lodLights;  // entity and LOD lights drawn (lights.h)
     uint32_t lightSprites;       // LOD light sprites drawn
     uint32_t entityCoronas, lodCoronas, coronas;  // corona records registered, and drawn after the main view's culling
+    uint32_t nativeCharacterDraws = 0;  // meshes actually recorded through the installed MSM2 programs
+};
+
+// Native graph poses and the traversal's current/prior placement. All matrices use MSM2 row vectors/metres.
+// Pointers must remain valid for this call; Renderer retains its own part poses and GPU suit assets.
+struct NativeCharacter {
+    const msm2::pose::Rig* rig;
+    const msm2::pose::Pose* pose;
+    const msm2::pose::Pose* previous;
+    std::array<float,16> actor, previousActor;
+    const msm2::SuitLook* look;
+    float deltaTime;  // actual simulation step, including recording playback
 };
 
 // The renderer's Vulkan objects, for a presenter on the same device and queue (SDL's Vulkan renderer in tse_play):
@@ -43,20 +57,25 @@ class Renderer {
 public:
     // instanceExtensions: what a window's presentation needs (SDL_Vulkan_GetInstanceExtensions); when given, the
     // device also enables VK_KHR_swapchain.
-    Renderer(const Cache& cache, const std::unordered_set<std::string>& activeIplGroups, const std::vector<const char*>& instanceExtensions = {});
+    Renderer(const Cache& cache, const std::unordered_set<std::string>& activeIplGroups,
+             const std::vector<const char*>& instanceExtensions = {}, const std::string& msm2Dir = {});
     ~Renderer();
     RenderDevice device() const;
     // The frame into the output image, a VkImage (R8G8B8A8_UNORM, cam.width x cam.height) returned as its handle,
     // left in VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL for a presenter that samples it on the renderer's queue after
     // this call. Returns once the frame is submitted; the GPU work overlaps the next frame's draw list. The handle
     // changes only with the size.
-    uint64_t present(const Camera& cam, const Conditions& cond, std::span<const SkinnedMesh> meshes);
+    uint64_t present(const Camera& cam, const Conditions& cond, std::span<const SkinnedMesh> meshes,
+                     const NativeCharacter* character = nullptr);
+    const RenderStats& lastStats() const;  // present()'s draw evidence, without a readback
     RenderStats render(const Camera& cam, const Conditions& cond, const std::string& pngPath);
     // Also draws world-space meshes (the posed player ped) with their drawables.tsc materials, into the view and
     // every shadow cascade.
-    RenderStats render(const Camera& cam, const Conditions& cond, const std::string& pngPath, std::span<const SkinnedMesh> meshes);
+    RenderStats render(const Camera& cam, const Conditions& cond, const std::string& pngPath,
+                       std::span<const SkinnedMesh> meshes, const NativeCharacter* character = nullptr);
     // The frame into `rgb` (width x height x 3 bytes, rows top down) instead of a PNG.
-    RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>& rgb, std::span<const SkinnedMesh> meshes);
+    RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>& rgb,
+                       std::span<const SkinnedMesh> meshes, const NativeCharacter* character = nullptr);
 
 private:
     struct Impl;

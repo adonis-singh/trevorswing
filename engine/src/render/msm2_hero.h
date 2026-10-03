@@ -75,7 +75,7 @@ std::array<uint32_t,4> msm2GtaLightBounds(const DeferredLight& light,const Camer
 // Native world writer fed by the actual GTA key light, camera, wetness, clock and output HDR scale. Optional
 // Manhattan grids/probes/volumes are absent; the scene supplies its converted GTA environment and light lookup.
 std::array<uint32_t,296> msm2GtaWorld(const LightingConstants& lighting,const Camera& camera,
-                                    const Conditions& conditions,uint32_t frame,uint32_t lightCount);
+                                    const Conditions& conditions,uint32_t frame,uint32_t lightCount,float deltaTime);
 
 // MaterialManager's placed material (256 B) and graph passes (0x280 B each), read by 0x2ae7140.
 // BRDF words are the first 64 B of +0xd8, after 0x2ae6f70 merges graph defaults with the material mask.
@@ -143,6 +143,7 @@ struct Msm2Hero {
     };
     struct Part {
         std::string path;
+        uint16_t skinFlags = 0;
         msm2::assets::Model model;
         std::vector<Material> materials;
         std::vector<Msm2Mesh> meshes;

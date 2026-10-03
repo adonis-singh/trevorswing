@@ -656,9 +656,19 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     data.pSampledImage = &ii;
     write(i.at, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, data);
   }
+  // Several descriptors may view one image (environment cube and cube-array). Transition it once and keep
+  // every alias coherent. Simultaneous UAV/SRV views use GENERAL for both descriptors.
+  std::map<VkImage,VkImageLayout> imageLayouts;
   for (const ResidentImage& i : r.residentImages) {
     if (!i.surface || i.surface->layout == VK_IMAGE_LAYOUT_UNDEFINED) Fail("resident image is uninitialized");
-    Transition(cb, *i.surface, i.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    auto [it,fresh]=imageLayouts.emplace(i.surface->image,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if(i.type==VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)it->second=VK_IMAGE_LAYOUT_GENERAL;
+  }
+  std::set<VkImage> transitioned;
+  for (const ResidentImage& i : r.residentImages) {
+    const auto target=imageLayouts.at(i.surface->image);
+    if(transitioned.insert(i.surface->image).second)Transition(cb,*i.surface,target);
+    else i.surface->layout=target;
     const VkDescriptorImageInfo ii{VK_NULL_HANDLE, i.surface->view, i.surface->layout};
     VkDescriptorDataEXT data;
     data.pSampledImage = &ii;

@@ -458,7 +458,8 @@ std::array<uint32_t,4> msm2GtaLightBounds(const DeferredLight& light,const Camer
 }
 
 std::array<uint32_t,296> msm2GtaWorld(const LightingConstants& lighting,const Camera& camera,
-                                    const Conditions& conditions,uint32_t frame,uint32_t lightCount) {
+                                    const Conditions& conditions,uint32_t frame,uint32_t lightCount,float deltaTime) {
+    if(!std::isfinite(deltaTime)||deltaTime<=0)throw std::invalid_argument("MSM2 world requires actual positive frame dt");
     std::array<uint8_t,0x1200> context{};
     std::array<uint8_t,0x1e00> view{};
     std::array<uint8_t,0x16820> targets{};
@@ -468,7 +469,7 @@ std::array<uint32_t,296> msm2GtaWorld(const LightingConstants& lighting,const Ca
     const auto viewport=msm2Viewport(camera,camera,{.25f,10000});
     for(size_t c=0;c<3;++c)put(view,0x20+4*c,std::bit_cast<float>(viewport[8+c])),put(view,0x30+4*c,std::bit_cast<float>(viewport[12+c]));
     put(view,0x448,float(camera.width));put(view,0x44c,float(camera.height));
-    put(view,0x1980,1.f);put(view,0x1984,1.f);put(view,0x1b50,1/60.f);
+    put(view,0x1980,1.f);put(view,0x1984,1.f);put(view,0x1b50,deltaTime);
     put(targets,0x16810,uint32_t(camera.width));put(targets,0x16814,uint32_t(camera.height));put(targets,0xad40,uint32_t(64));
     put(context,0x408,1.f);put(context,0x8ac,lighting.globalScalars3[2]);put(context,0x8f0,conditions.wetness);
     put(context,0x79c,float(conditions.timerMs)*.001f);put(context,0x890,camera.eye.x);put(context,0x894,camera.eye.z);put(context,0x898,-camera.eye.y);
@@ -694,6 +695,7 @@ Msm2Hero::Msm2Hero(const msm2::assets::Archives& a, const msm2::SuitLook& look, 
     for (const auto& part : look.parts) {
         if (part.model.empty()) continue;
         Part p;
+        p.skinFlags = part.skinFlags;
         p.path = part.model.ends_with(".actor") ? msm2::assets::ActorModel(a, part.model) : part.model;
         p.model = msm2::assets::LoadModel(a, p.path);
         for (size_t i = 0; i < p.model.materials.size(); ++i) {

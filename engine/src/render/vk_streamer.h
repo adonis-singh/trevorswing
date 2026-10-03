@@ -44,6 +44,8 @@ public:
     uint32_t texture(uint32_t tex);
     // Bindless slot of an fxtextures.tsc index.
     uint32_t fxTexture(uint32_t tex);
+    // Borrowed on this device; marks it used by the current frame. endFrame completes its pending upload.
+    const vk::Image& fxImage(uint32_t tex);
     // Bindless slot of a cloudhats.tsc texture index.
     uint32_t hatTexture(uint32_t tex);
     // Submits pending uploads and waits for them.

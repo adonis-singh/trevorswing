@@ -10,7 +10,12 @@
 #include "frame_globals.h"
 #include "lights.h"
 #include "occlusion.h"
-#include "streamer.h"
+#include "vk_streamer.h"
+#include "vk_msm2_hero.h"
+#include "vk_msm2_scene.h"
+#include "msm2/skin_binding.h"
+#include <filesystem>
+#include <optional>
 #include "tse/cloudhats.h"
 #include "vk.h"
 
@@ -347,6 +352,27 @@ struct Renderer::Impl {
     DistantHours distantHours;
 
     vk::Context ctx;
+    std::string msm2Dir,programCache;
+    std::unique_ptr<msm2::assets::Archives> msm2Assets;
+    std::unique_ptr<vk::Programs> nativePrograms;
+    std::unique_ptr<vk::HeroScene> nativeScene;
+    std::unique_ptr<Msm2Hero> nativeHero;
+    std::unique_ptr<vk::HeroFrameGpu> nativeFrame;
+    std::unique_ptr<vk::HeroEnvironment> nativeEnvironment;
+    std::unique_ptr<vk::HeroLightLookup> nativeLightLookup;
+    struct NativePart {
+        std::unique_ptr<msm2::pose::Rig> rig;
+        std::unique_ptr<msm2::pose::SkinBinding> binding;
+        msm2::pose::Pose current;
+    };
+    std::vector<NativePart> nativeParts;
+    std::unique_ptr<msm2::pose::Rig> nativeSourceRig;
+    std::string nativeSuitKey;
+    std::array<uint16_t,256> nativeDither{};
+    vk::HeroFrame nativeInput{};
+    std::optional<Camera> previousCamera;
+    VkImageView nativeAoView = VK_NULL_HANDLE;
+    RenderStats lastStats{};
     Streamer streamer;
     VkSampler sampler = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE, clampSampler = VK_NULL_HANDLE, trilinearClampSampler = VK_NULL_HANDLE,
               trilinearWrapClampSampler = VK_NULL_HANDLE;
@@ -391,6 +417,7 @@ struct Renderer::Impl {
         vk::Buffer drawBuf, cmdBuf, dynVB, dynIB, lightBuf, spriteBuf, hatBuf, coronaBuf, terrainBuf, furBuf, cubeLightBuf;
         VkCommandBuffer cb = VK_NULL_HANDLE;
         VkFence done = VK_NULL_HANDLE;
+        std::vector<std::unique_ptr<vk::Programs::Recorded>> nativeRecorded;
     } slots[kFramesInFlight];
     uint64_t frameCount = 0;
     const fmt::HatManager& hatManager;
@@ -399,7 +426,8 @@ struct Renderer::Impl {
     std::span<const fmt::HatMaterial> hatMaterials;
     std::span<const fmt::HatGeom> hatGeoms;
 
-    Impl(const Cache& c, const std::unordered_set<std::string>& ipl, const std::vector<const char*>& instanceExtensions)
+    Impl(const Cache& c, const std::unordered_set<std::string>& ipl, const std::vector<const char*>& instanceExtensions,
+         const std::string& install)
         : cache(c),
           world(c, ipl),
           timecycle(c.timecycle),
@@ -436,7 +464,9 @@ struct Renderer::Impl {
                           timecycle.var("lod_mult_slod4")},
           distantHours{timecycle.visual("distantlights.hourStart"), timecycle.visual("distantlights.hourEnd"),
                        timecycle.visual("distantlights.streetLightHourStart"), timecycle.visual("distantlights.streetLighthourEnd")},
-          ctx(instanceExtensions),
+          ctx(instanceExtensions,!install.empty()),
+          msm2Dir(install),
+          programCache((std::filesystem::path(c.world.path()).parent_path()/"msm2_programs").string()),
           streamer(ctx, c, StreamBudget{}),
           hatManager(c.cloudhats.get<fmt::HatManager>("hatmanager")[0]),
           hatFrags(c.cloudhats.get<fmt::HatFrag>("hatfrags")),
@@ -485,6 +515,8 @@ struct Renderer::Impl {
 
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
+        for(auto& slot:slots)slot.nativeRecorded.clear();
+        nativeFrame.reset();nativeLightLookup.reset();nativeEnvironment.reset();
         for (VkPipeline p : {pGbuffer, pDecal, pDecalEmissive, pLighting, pSky, pFog, pFogRays, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
                              pBloom, pLensAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
                              pTaa, pTaaResolve, pSkyCube, pReflectionParab, pReflectionBlur, pReflectionGbuffer, pReflectionGbufferTwoSided,
@@ -1189,6 +1221,69 @@ struct Renderer::Impl {
         t.layout = to;
     }
 
+    void prepareNative(const NativeCharacter& character,const Camera& cam,const LightingConstants& lighting,
+                       const Conditions& conditions,std::span<const DeferredLight> lights,const ReflectionSize& reflection) {
+        if(msm2Dir.empty()||!character.rig||!character.pose||!character.previous||!character.look)
+            throw std::invalid_argument("native character requires install, rig, current/prior poses and suit look");
+        if(character.pose->model.size()!=character.rig->Joints()||character.previous->model.size()!=character.rig->Joints())
+            throw std::invalid_argument("native character source pose/rig differs");
+        if(!character.rig->AssetId())throw std::invalid_argument("native character source rig needs its installed asset id");
+        std::string key;
+        for(const auto& part:character.look->parts) {
+            key+=part.type;key+='\0';key+=part.model;key+='\0';key+=std::to_string(part.skinFlags);key+='\0';
+        }
+        for(const auto& material:character.look->materials)key+=material.slot+'\0'+material.material+'\0';
+        if(!nativePrograms) {
+            msm2Assets=std::make_unique<msm2::assets::Archives>(msm2Dir);
+            nativePrograms=std::make_unique<vk::Programs>(ctx);
+            nativeScene=std::make_unique<vk::HeroScene>(*nativePrograms,*msm2Assets,msm2Dir);
+            nativeDither=msm2ObjectDither(msm2Dir);
+        }
+        if(!nativeHero||key!=nativeSuitKey||!nativeSourceRig||character.rig->AssetId()!=nativeSourceRig->AssetId()) {
+            vkDeviceWaitIdle(ctx.dev);
+            for(auto& slot:slots)slot.nativeRecorded.clear();
+            nativeFrame.reset();nativeParts.clear();
+            nativeSourceRig=std::make_unique<msm2::pose::Rig>(msm2Assets->Extract(character.rig->AssetId()),character.rig->AssetId());
+            nativeHero=std::make_unique<Msm2Hero>(*msm2Assets,*character.look,programCache);
+            for(const auto& part:nativeHero->parts) {
+                if(part.skinFlags)throw std::invalid_argument("native character requires part mirror/subtree attachment input");
+                auto asset=msm2Assets->Extract(part.path);
+                const auto initial=msm2::pose::SkinBinding::InitialJoints(msm2::assets::Dat1(asset));
+                NativePart target;
+                target.rig=std::make_unique<msm2::pose::Rig>(std::move(asset));
+                target.binding=std::make_unique<msm2::pose::SkinBinding>(*nativeSourceRig,*target.rig,part.skinFlags);
+                msm2::pose::Commands bind(0x2000,0x32,0);bind.Empty(0,0);bind.Finish();
+                msm2::pose::Matrix identity{};for(size_t i=0;i<4;++i)identity.m[i][i]=1;
+                target.current=msm2::pose::Run(bind,*target.rig,identity);
+                target.binding->Initialize(character.previous->model,target.current.model,initial);
+                nativeParts.push_back(std::move(target));
+            }
+            nativeSuitKey=std::move(key);
+        }
+        if(!nativeFrame)nativeFrame=std::make_unique<vk::HeroFrameGpu>(*nativePrograms,*nativeHero,
+                                    uint32_t(cam.width),uint32_t(cam.height),msm2Dir,programCache);
+        if(!nativeEnvironment)nativeEnvironment=std::make_unique<vk::HeroEnvironment>(ctx,reflection.s,reflection.mips);
+        if(!nativeLightLookup)nativeLightLookup=std::make_unique<vk::HeroLightLookup>(ctx,uint32_t(cam.width),uint32_t(cam.height),
+            uint32_t(SceneLights::kMaxLights)+SceneLights::kMaxLodLights[0]+SceneLights::kMaxLodLights[1]+SceneLights::kMaxLodLights[2]);
+        nativeScene->prepare(lighting,cam,conditions,uint32_t(frameCount),lights,character.deltaTime);
+        nativeInput={};nativeInput.width=uint32_t(cam.width);nativeInput.height=uint32_t(cam.height);nativeInput.reversedDepth=true;
+        std::vector<Msm2HeroObject> objects;
+        for(size_t p=0;p<nativeParts.size();++p) {
+            auto& target=nativeParts[p];
+            auto previous=target.current;
+            target.binding->Apply(character.previous->model,previous.model);
+            target.binding->Apply(character.pose->model,target.current.model);
+            nativeInput.skinMatrices.push_back(msm2SkinMatrices(nativeHero->parts[p].model,target.current));
+            nativeInput.previousSkinMatrices.push_back(msm2SkinMatrices(nativeHero->parts[p].model,previous));
+            objects.push_back({{},character.previousActor});
+            msm2InitSceneObject(objects.back().placed,character.actor);
+            objects.back().placed[0xa0]=1; // native active SceneObject, included in the registry
+        }
+        auto records=msm2HeroScene(*nativeHero,objects,Msm2MaterialSettings::Defaults(),nativeDither);
+        nativeInput.materials=std::move(records.materials);nativeInput.objects=std::move(records.objects);
+        nativeInput.dynamics=std::move(records.dynamics);
+    }
+
     // b holds at least `bytes`, with half again as headroom when it grows
     void reserve(vk::Buffer& b, VkBufferUsageFlags usage, size_t bytes) {
         if (b.size >= bytes) return;
@@ -1204,6 +1299,9 @@ struct Renderer::Impl {
     }
 
     void destroyTargets() {
+        nativeFrame.reset();nativeLightLookup.reset();nativeEnvironment.reset();
+        if(nativeAoView)vkDestroyImageView(ctx.dev,nativeAoView,nullptr);
+        nativeAoView=VK_NULL_HANDLE;
         for (Target* t : tg.all()) ctx.destroy(t->img);
         for (VkImageView v : tg.reflViews) vkDestroyImageView(ctx.dev, v, nullptr);
         tg.reflViews.clear();
@@ -1213,14 +1311,16 @@ struct Renderer::Impl {
     // the targets for a W x H frame and their target-set descriptors
     void createTargets(uint32_t W, uint32_t H) {
         vkDeviceWaitIdle(ctx.dev);
+        for(auto& slot:slots)slot.nativeRecorded.clear();
         destroyTargets();
         tg.w = W, tg.h = H;
         auto& [gbuf, depth, hdr, ldr, bloom, ssdoDepth, ssdoPacked, ao, ssdoHistory, taaAcc, fogRays, reflCube, reflMap, reflGb, reflDepth] = tg.t;
         const ReflectionSize refl = reflectionSize(W, H);
         const VkImageUsageFlags rt = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         for (int i = 0; i < 4; i++) gbuf[i].img = ctx.image(kGbufFormats[i], W, H, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
-        depth.img = ctx.image(kDepth, W, H, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
-        hdr.img = ctx.image(kHdr, W, H, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
+        depth.img = ctx.image(kDepth, W, H, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                              VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        hdr.img = ctx.image(kHdr, W, H, 1, rt | VK_IMAGE_USAGE_STORAGE_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         // transfer dst: the view SDL's Vulkan renderer makes of a wrapped texture asks for it
         ldr.img = ctx.image(kLdr, W, H, 1, rt | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         VkDescriptorImageInfo ti[8];
@@ -1241,6 +1341,12 @@ struct Renderer::Impl {
         ssdoDepth.img = ctx.image(VK_FORMAT_R32_SFLOAT, sw, sh, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
         ssdoPacked.img = ctx.image(VK_FORMAT_R32G32_UINT, sw, sh, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         ao.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
+        // MSM2 t66.g is SSR weight; GTA supplies AO only. Read its actual AO red channel with inactive SSR zero.
+        VkImageViewCreateInfo avi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        avi.image=ao.img.img;avi.viewType=VK_IMAGE_VIEW_TYPE_2D;avi.format=ao.img.format;
+        avi.components={VK_COMPONENT_SWIZZLE_R,VK_COMPONENT_SWIZZLE_ZERO,VK_COMPONENT_SWIZZLE_ZERO,VK_COMPONENT_SWIZZLE_ONE};
+        avi.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+        VK(vkCreateImageView(ctx.dev,&avi,nullptr,&nativeAoView));
         for (Target& t : ssdoHistory) t.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         taaAcc.img = ctx.image(VK_FORMAT_R32G32B32A32_SFLOAT, W, H, 1, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         VkDescriptorImageInfo si[5] = {{VK_NULL_HANDLE, ssdoDepth.img.view, VK_IMAGE_LAYOUT_GENERAL},
@@ -1482,7 +1588,8 @@ struct Renderer::Impl {
     // The frame into the output image (tg.t.ldr). With `out`, waits for it and reads it back (exposure and luminance
     // in the stats); without, leaves it in the shader-read layout for a presenter that samples it on the same queue
     // later, and returns once it is submitted.
-    RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>* out, std::span<const SkinnedMesh> meshes) {
+    RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>* out, std::span<const SkinnedMesh> meshes,
+                       const NativeCharacter* character) {
         uint32_t W = cam.width, H = cam.height;
         Conditions c = cond;
         c.camZ = cam.eye.z;
@@ -1691,8 +1798,9 @@ struct Renderer::Impl {
         // the slot's buffers were last read kFramesInFlight frames ago
         FrameSlot& slot = slots[frameCount++ % kFramesInFlight];
         VK(vkWaitForFences(ctx.dev, 1, &slot.done, VK_TRUE, UINT64_MAX));
+        slot.nativeRecorded.clear();
         VK(vkResetFences(ctx.dev, 1, &slot.done));
-        auto& [frameSet, drawBuf, cmdBuf, dynVB, dynIB, lightBuf, spriteBuf, hatBuf, coronaBuf, terrainBuf, furBuf, cubeLightBuf, cb, done] = slot;
+        auto& [frameSet, drawBuf, cmdBuf, dynVB, dynIB, lightBuf, spriteBuf, hatBuf, coronaBuf, terrainBuf, furBuf, cubeLightBuf, cb, done,nativeRecorded] = slot;
         constexpr VkBufferUsageFlags SSBO = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         fill(drawBuf, SSBO, draws);
         const size_t cmdSize = sizeof(VkDrawIndexedIndirectCommand);
@@ -1738,6 +1846,7 @@ struct Renderer::Impl {
         vkUpdateDescriptorSets(ctx.dev, 8, wd, 0, nullptr);
 
         if (tg.w != W || tg.h != H) createTargets(W, H);
+        if(character)prepareNative(*character,cam,L,c,lights,refl);
         for (Target* t : tg.all()) t->layout = VK_IMAGE_LAYOUT_UNDEFINED;
         auto& [gbuf, depth, hdr, ldr, bloom, ssdoDepth, ssdoPacked, ao, ssdoHistory, taaAcc, fogRays, reflCube, reflMap, reflGb, reflDepth] = tg.t;
         const uint32_t sw = W / kSsdoDivisor, sh = H / kSsdoDivisor;
@@ -1947,6 +2056,30 @@ struct Renderer::Impl {
         vkCmdSetViewport(cb, 0, 1, &vpt);
         vkCmdSetScissor(cb, 0, 1, &sc);
 
+        auto borrowed=[](const vk::Image& image,VkImageLayout imageLayout) {
+            return vk::Programs::Surface{image.img,image.view,VK_NULL_HANDLE,image.format,imageLayout,image.width,image.height};
+        };
+        auto restoreGta=[&] {
+            vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,3,sets,0,nullptr);
+            vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,3,sets,0,nullptr);
+            vkCmdSetViewport(cb,0,1,&vpt);vkCmdSetScissor(cb,0,1,&sc);
+            const VkDeviceSize offset=0;const auto vertices=streamer.vertexBuffer();
+            vkCmdBindVertexBuffers(cb,0,1,&vertices,&offset);
+            vkCmdBindIndexBuffer(cb,streamer.indexBuffer(),0,VK_INDEX_TYPE_UINT16);
+        };
+        if(character) {
+            auto reflection=borrowed(reflMap.img,reflMap.layout);
+            nativePrograms->beginBatch(cb);
+            nativeEnvironment->record(*nativePrograms,reflection);
+            nativeLightLookup->record(*nativePrograms,nativeScene->bounds());
+            nativeRecorded.push_back(nativePrograms->endBatch());
+            reflMap.layout=reflection.layout;
+            layoutTo(cb,reflMap,VK_IMAGE_LAYOUT_GENERAL,VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,VK_ACCESS_2_MEMORY_READ_BIT,
+                     FRAG,SAMPLED);
+            restoreGta();
+        }
+        uint32_t nativeDraws=0;
+
         // SSDO (fn_346e30): per frame the input downscale, directional obscurance, and the temporal upscale into the AO
         // target; kSsdoFrames frames of the static view in all (the first TAA frame runs the ones the others do not), so
         // the AO is GTA's steady state
@@ -1972,6 +2105,26 @@ struct Renderer::Impl {
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         ri.renderArea = sc;
         ri.layerCount = 1;
+
+        auto recordFogRays=[&] {
+            layoutTo(cb, fogRays, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG, 0, COLOR_OUT, COLOR_W);
+            VkRenderingAttachmentInfo fra = attach(fogRays, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+            VkRenderingInfo fri = ri;
+            fri.colorAttachmentCount=1;fri.pDepthAttachment=nullptr;
+            fri.renderArea = {{0, 0}, {W / 2, H / 2}};
+            fri.pColorAttachments = &fra;
+            VkViewport hvp{0, 0, static_cast<float>(W / 2), static_cast<float>(H / 2), 0, 1};
+            vkCmdSetViewport(cb, 0, 1, &hvp);
+            vkCmdSetScissor(cb, 0, 1, &fri.renderArea);
+            vkCmdBeginRendering(cb, &fri);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pFogRays);
+            vkCmdDraw(cb, 3, 1, 0, 0);
+            vkCmdEndRendering(cb);
+            vkCmdSetViewport(cb, 0, 1, &vpt);
+            vkCmdSetScissor(cb, 0, 1, &sc);
+            layoutTo(cb, fogRays, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
+
+        };
 
         // TAA (fn_300010): the frames of the jitter cycle, each from the G-buffer to the HDR target with the projection
         // and eye rays shifted to the frame's sample, reconstructed by taa.comp into taaAcc; taa_resolve.frag writes the
@@ -2035,22 +2188,7 @@ struct Renderer::Impl {
             vkCmdDraw(cb, 3, 1, 0, 0);
             vkCmdEndRendering(cb);
 
-            // fog rays at half resolution
-            layoutTo(cb, fogRays, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, FRAG, 0, COLOR_OUT, COLOR_W);
-            VkRenderingAttachmentInfo fra = attach(fogRays, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
-            VkRenderingInfo fri = ri;
-            fri.renderArea = {{0, 0}, {W / 2, H / 2}};
-            fri.pColorAttachments = &fra;
-            VkViewport hvp{0, 0, static_cast<float>(W / 2), static_cast<float>(H / 2), 0, 1};
-            vkCmdSetViewport(cb, 0, 1, &hvp);
-            vkCmdSetScissor(cb, 0, 1, &fri.renderArea);
-            vkCmdBeginRendering(cb, &fri);
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pFogRays);
-            vkCmdDraw(cb, 3, 1, 0, 0);
-            vkCmdEndRendering(cb);
-            vkCmdSetViewport(cb, 0, 1, &vpt);
-            vkCmdSetScissor(cb, 0, 1, &sc);
-            layoutTo(cb, fogRays, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
+            if(!character)recordFogRays();
 
             for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG | COMPUTE, SAMPLED);
 
@@ -2086,6 +2224,46 @@ struct Renderer::Impl {
                 vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pSkyDisc);
                 if (g.skyVariant[1] != 0.0f) vkCmdDraw(cb, 264, 1, 0, 0);
                 if (g.skyVariant[0] != 0.0f) vkCmdDraw(cb, 264, 1, 0, 1);
+            }
+            if(character) {
+                vkCmdEndRendering(cb);
+                auto worldHdr=borrowed(hdr.img,hdr.layout),worldDepth=borrowed(depth.img,depth.layout);
+                auto nativeAo=borrowed(ao.img,ao.layout);nativeAo.view=nativeAoView;
+                auto atlas=borrowed(shadowAtlas,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                auto cloud=borrowed(streamer.fxImage(kFxCloudNoise),VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                Msm2ViewportSettings settings{.25f,10000};settings.jitter={dx,dy};
+                settings.previousJitter={dx,dy};settings.temporalIndex=uint32_t(frameCount);
+                const auto viewport=msm2Viewport(cam,previousCamera.value_or(cam),settings);
+                nativeInput.globals=nativeScene->bindings(viewport,*nativeEnvironment,*nativeLightLookup,nativeAo,atlas,cloud);
+                vk::HeroShadowFrame shadows{};
+                std::memcpy(shadows.eye.data(),g.camPos,16);std::memcpy(shadows.right.data(),g.camRight,16);
+                std::memcpy(shadows.up.data(),g.camUp,16);std::memcpy(shadows.forward.data(),g.camForward,16);
+                std::memcpy(shadows.projection.data(),pp,16);std::memcpy(shadows.cascades.data(),g.shadowMat,256);
+                std::memcpy(shadows.shadowParams.data(),g.shadowParams,16);
+                std::memcpy(shadows.cloudParams.data(),&g.cloudShadowParams,16);
+                std::memcpy(shadows.fogParams.data(),&g.fogShadowParams,16);
+                const auto beforeNative=nativePrograms->stats();
+                nativePrograms->beginBatch(cb);
+                const auto drawn=vk::recordHeroFrame(*nativePrograms,*nativeHero,nativeInput,*nativeFrame,
+                                                    shadows,atlas,cloud,worldHdr,worldDepth,true);
+                nativeRecorded.push_back(nativePrograms->endBatch());
+                if(nativePrograms->stats().imageUploads!=beforeNative.imageUploads||
+                   nativePrograms->stats().imageReadbacks!=beforeNative.imageReadbacks||
+                   nativePrograms->stats().bufferReadbacks!=beforeNative.bufferReadbacks||
+                   nativePrograms->stats().submissions!=beforeNative.submissions)
+                    throw std::logic_error("native character frame performed a CPU image round trip or submission");
+                if(k&&drawn!=nativeDraws)throw std::logic_error("native character TAA mesh count changed");
+                nativeDraws=drawn;hdr.layout=worldHdr.layout;depth.layout=worldDepth.layout;ao.layout=nativeAo.layout;
+                restoreGta();
+                layoutTo(cb,ao,VK_IMAGE_LAYOUT_GENERAL,VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,VK_ACCESS_2_MEMORY_READ_BIT,
+                         COMPUTE,STORAGE_RW);
+                layoutTo(cb,depth,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                         VK_ACCESS_2_MEMORY_WRITE_BIT,FRAG,SAMPLED);
+                layoutTo(cb,hdr,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                         VK_ACCESS_2_MEMORY_WRITE_BIT,COLOR_OUT,COLOR_W);
+                recordFogRays();
+                ha=attach(hdr,VK_ATTACHMENT_LOAD_OP_LOAD);ri.pColorAttachments=&ha;
+                vkCmdBeginRendering(cb,&ri);
             }
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pFog);
             vkCmdDraw(cb, 3, 1, 0, 0);
@@ -2255,7 +2433,8 @@ struct Renderer::Impl {
         }
 
         StreamStats after = streamer.stats();
-        return {drawnEntities,
+        previousCamera=cam;
+        lastStats={drawnEntities,
                 static_cast<uint32_t>(draws.size()),
                 static_cast<uint32_t>(decal.size()),
                 static_cast<uint32_t>(tris),
@@ -2270,28 +2449,34 @@ struct Renderer::Impl {
                 static_cast<uint32_t>(sprites.size()),
                 lightList.entityCoronas,
                 static_cast<uint32_t>(lightList.coronas.size()) - lightList.entityCoronas,
-                mainCoronas};
+                mainCoronas,nativeDraws};
+        return lastStats;
     }
 };
 
-Renderer::Renderer(const Cache& cache, const std::unordered_set<std::string>& ipl, const std::vector<const char*>& instanceExtensions)
-    : impl_(std::make_unique<Impl>(cache, ipl, instanceExtensions)) {}
+Renderer::Renderer(const Cache& cache, const std::unordered_set<std::string>& ipl,
+                   const std::vector<const char*>& instanceExtensions,const std::string& msm2Dir)
+    : impl_(std::make_unique<Impl>(cache, ipl, instanceExtensions,msm2Dir)) {}
 Renderer::~Renderer() = default;
 RenderDevice Renderer::device() const {
     const vk::Context& c = impl_->ctx;
     return {c.instance, c.phys, c.dev, c.queueFamily};
 }
-uint64_t Renderer::present(const Camera& cam, const Conditions& cond, std::span<const SkinnedMesh> meshes) {
-    impl_->render(cam, cond, nullptr, meshes);
+uint64_t Renderer::present(const Camera& cam, const Conditions& cond, std::span<const SkinnedMesh> meshes,
+                           const NativeCharacter* character) {
+    impl_->render(cam, cond, nullptr, meshes,character);
     return reinterpret_cast<uint64_t>(impl_->tg.t.ldr.img.img);
 }
-RenderStats Renderer::render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>& rgb, std::span<const SkinnedMesh> meshes) {
-    return impl_->render(cam, cond, &rgb, meshes);
+const RenderStats& Renderer::lastStats() const { return impl_->lastStats; }
+RenderStats Renderer::render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>& rgb,
+                            std::span<const SkinnedMesh> meshes,const NativeCharacter* character) {
+    return impl_->render(cam, cond, &rgb, meshes,character);
 }
 RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png) { return render(cam, cond, png, {}); }
-RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {
+RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png,
+                            std::span<const SkinnedMesh> meshes,const NativeCharacter* character) {
     std::vector<uint8_t> rgb;
-    const RenderStats st = render(cam, cond, rgb, meshes);
+    const RenderStats st = render(cam, cond, rgb, meshes,character);
     if (!stbi_write_png(png.c_str(), cam.width, cam.height, 3, rgb.data(), cam.width * 3)) fatal("cannot write " + png);
     return st;
 }

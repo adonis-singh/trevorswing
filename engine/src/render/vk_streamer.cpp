@@ -1,4 +1,4 @@
-#include "streamer.h"
+#include "vk_streamer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -147,6 +147,10 @@ uint32_t Streamer::texture(uint32_t t) {
 }
 
 uint32_t Streamer::fxTexture(uint32_t t) { return texture(t | kFxKey); }
+const vk::Image& Streamer::fxImage(uint32_t t) {
+    fxTexture(t);
+    return tex_.at(t | kFxKey).image;
+}
 
 uint32_t Streamer::hatTexture(uint32_t t) { return texture(t | kHatKey); }
 

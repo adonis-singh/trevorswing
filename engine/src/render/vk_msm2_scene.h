@@ -1,6 +1,7 @@
 // GPU layout bridge for actual GTA reflection and local-light inputs to MSM2's original lighting programs.
 #pragma once
 #include "vk_programs.h"
+#include "msm2_hero.h"
 #include <array>
 
 namespace tse::vk {
@@ -35,5 +36,25 @@ private:
     Context& context_;
     Image image_;
     uint32_t capacity_;
+};
+
+// Scene data shared by every suit part. Static lookup buffers/textures are uploaded once; frame values are
+// derived from GTA's real light list and camera. The absent Manhattan grids use native environment fallback.
+class HeroScene {
+public:
+    HeroScene(Programs& programs,const msm2::assets::Archives& archives,const std::string& install);
+    void prepare(const LightingConstants& lighting,const Camera& camera,const Conditions& conditions,
+                 uint32_t frame,std::span<const DeferredLight> lights,float deltaTime);
+    Programs::Resources bindings(const std::array<uint32_t,152>& viewport,HeroEnvironment& environment,
+                                 HeroLightLookup& lookup,Programs::Surface& gtaAo,Programs::Surface& gtaAtlas,
+                                 Programs::Surface& gtaCloud);
+    std::span<const std::array<uint32_t,4>> bounds() const { return bounds_; }
+private:
+    Programs& programs_;
+    Programs::Resources static_;
+    std::vector<std::unique_ptr<Programs::DeviceBuffer>> buffers_;
+    std::vector<std::unique_ptr<Programs::Texture>> textures_;
+    std::vector<uint32_t> viewport_,world_,kernel_,lights_;
+    std::vector<std::array<uint32_t,4>> bounds_;
 };
 } // namespace tse::vk

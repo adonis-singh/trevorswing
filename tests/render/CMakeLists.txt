@@ -60,6 +60,10 @@ target_include_directories(msm2_scene_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/sr
 target_link_libraries(msm2_scene_test PRIVATE tse_render)
 add_test(NAME msm2_scene_test COMMAND msm2_scene_test)
 
+add_executable(msm2_renderer_test msm2_renderer_test.cpp)
+target_link_libraries(msm2_renderer_test PRIVATE tse_render)
+add_test(NAME msm2_renderer_test COMMAND msm2_renderer_test)
+
 add_executable(msm2_hero_test msm2_hero_test.cpp)
 add_custom_command(
   OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/msm2_targets_test.comp.inc
