@@ -569,8 +569,15 @@ void LoadBindings(const std::string& dir, const char* file, CaptureDispatch& c, 
         r.buffers.push_back({at, K::Storage, &c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2))});
       } else if (k == "texel" && std::sscanf(line, "%*u %*u %*u %*s %63s %159s", s1, s2) == 2) {
         r.buffers.push_back({at, K::UniformTexel, &c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2)), FormatNamed(s1)});
-      } else if (k == "image" && std::sscanf(line, "%*u %*u %*u %*s %63s %63s %u %u %u %u %u %f %63s %159s", a, b, &w, &h, &d, &layers,
-                                             &mips, &minLod, s1, s2) == 10) {
+      } else if (k == "image") {
+        const int fields=std::sscanf(line, "%*u %*u %*u %*s %63s %63s %u %u %u %u %u %f %63s %159s", a, b, &w, &h, &d, &layers,
+                                    &mips, &minLod, s1, s2);
+        if(fields!=10) {
+          // Frame14555 predates explicit view min-Lod/swizzle; those views had min-Lod0 and RGBA components.
+          if(std::sscanf(line,"%*u %*u %*u %*s %63s %63s %u %u %u %u %u %159s",a,b,&w,&h,&d,&layers,&mips,s2)!=8)
+            Fail("invalid captured image binding");
+          minLod=0;std::strcpy(s1,"RGBA");
+        }
         r.images.push_back({at, FormatNamed(b), ViewNamed(a), w, h, d, layers, mips, &c.bytes.emplace_back(ReadFile<uint8_t>(dir + "/" + s2)),
                             minLod, SwizzleNamed(s1)});
       } else if (k == "storage" && std::sscanf(line, "%*u %*u %*u %*s %63s %u %u %159s %159s", a, &w, &h, s2, s3) == 5) {
