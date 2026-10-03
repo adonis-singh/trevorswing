@@ -1064,8 +1064,8 @@ struct MoveW final : wc::MoveWorld {
         m.tracker->flags |= 2;
         m.tracker->held = 0.0f;
     }
-    void GraphHold(bool) override {}
-    void GraphUpdate() override {}
+    void GraphHold(bool) override {}  // STAND-IN: graph +0x48 bit 1 is not in the graph port
+    void GraphUpdate() override {}  // STAND-IN: 0x28ce350 RequestZeroStepEval (dt-0 advance and pose)
     void AimUpdate() override { m.f->aim->update({m.f->dt, m.f->hero, m.f->camera, m.f->input, m.f->inputHost}); }
     float AimYaw() override { return m.f->aim->yaw(); }
     float AimPitch() override { return m.f->aim->pitch(); }
