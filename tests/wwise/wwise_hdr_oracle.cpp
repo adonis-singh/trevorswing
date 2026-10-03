@@ -17,7 +17,7 @@ namespace {
 using msm2::wwise::HdrWindow;
 float threshold;
 MSABI bool Threshold(void*, float* out, float*) { *out = threshold; return false; }
-MSABI bool Release(void*, bool* exponential, float*) { *exponential = true; return false; }
+MSABI bool Release(void*, float*, bool* exponential) { *exponential = true; return false; }
 MSABI void* Object(void*) { return nullptr; }
 MSABI uint32_t Notify(void*) { return 0; }
 
