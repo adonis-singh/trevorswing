@@ -6,8 +6,8 @@
 # --trace, data/recordings/gta/rag_*), with the virtual calls those traces saw (their .icalls,
 # engine/tools/traffic/icall_sites.py). Native lock/job/wait calls require TrafficServiceScope;
 # recorded replay answers are confined to tests. Static-init wake241a703 also uses that native
-# import service. QPC reads remain hostCounter() (simulator.cpp), timeGetTime the program's
-# liftTimeGetTime, and rand the CRT's; unknown/unrecorded paths retain explicit stops.
+# import service. QPC reads remain hostCounter() (simulator.cpp), timeGetTime uses the required native
+# import service, and rand the CRT's; unknown/unrecorded paths retain explicit stops.
 # Functions shared with other translations are one copy (lift.py --export / --extern):
 #   the Euphoria functions the step calls are engine/src/euphoria's (engine/tools/euphoria/nm_exports.txt);
 #   the RAGE functions Euphoria calls are exported here (engine/tools/euphoria/rage_externs.txt), along its nm_* traces;
@@ -52,7 +52,7 @@ python3 engine/tools/lift.py 1080ae0 liftedSimulatorStep 'rcx:ptr,xmm1:f32,r8:u3
   --call '138150=tse::traffic::CallTrafficService(c,G(0x138150),{entry_rsp});' \
   --call '1381b0=tse::traffic::CallTrafficService(c,G(0x1381b0),{entry_rsp});' \
   --icall '512162c=wr<uint64_t>(g[1], hostCounter()); g[0] = 1;' --icall '5121634=__builtin_trap();' \
-  --icall '512292c=g[0]=static_cast<uint32_t>(crtRand());' --icall '5121f0c=g[0] = liftTimeGetTime();' \
+  --icall '512292c=g[0]=static_cast<uint32_t>(crtRand());' --icall '5121f0c=tse::traffic::CallTrafficService(c,G(0x5121f0c),{entry_rsp},true);' \
   --icall '5081008=tse::traffic::CallTrafficService(c,G(0x5081008),{entry_rsp},true);' \
   --icall '5121374=tse::traffic::CallTrafficService(c,G(0x5121374),{entry_rsp},true);' \
   --icall '51215ac=tse::traffic::CallTrafficService(c,G(0x51215ac),{entry_rsp},true);' \

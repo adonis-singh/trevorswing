@@ -6,6 +6,7 @@
 
 struct PhysicsFixture final : tse::traffic::TrafficServices {
     void call(LiftCpu& cpu,uint64_t target,bool import) final {
+        if(import && liftCode(target)==0x5121f0c) { cpu.g[0]=liftTimeGetTime();return; }
         if(!import && liftCode(target)==0x141f70) {
             tse::euphoria::runTask(cpu);
             return;

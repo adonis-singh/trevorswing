@@ -10,7 +10,7 @@
 # are defined in tests. braceForImpact's qsort compares with2190230. Euphoria exports remain
 # in nm_exports.txt; shared functions are one copy, including the simulator's RAGE exports.
 # the RAGE functions Euphoria calls are its copies (rage_externs.txt, --extern). timeGetTime (the inst's NM seed
-# +0xd8 on its first activation) is the program's liftTimeGetTime; strcmp is the C library's (ucrt's returns -1, 0
+# +0xd8 on its first activation) uses the required native import service; strcmp is the C library's (ucrt's returns -1, 0
 # or 1); the other imports the activation reaches (worker thread start 0x138500, the name compares) trap. The entries
 # run on the caller's stack (--rsp-arg): the step copies stack bytes it never wrote into the heap.
 set -eu
@@ -51,7 +51,7 @@ python3 engine/tools/lift.py 2116fd0 liftedNmStep 'rcx:ptr,xmm1:f32->void' --fol
   --call '138150=tse::traffic::CallTrafficService(c,G(0x138150),{entry_rsp});' \
   --call '1381b0=tse::traffic::CallTrafficService(c,G(0x1381b0),{entry_rsp});' \
   --icall '5121374=tse::traffic::CallTrafficService(c,G(0x5121374),{entry_rsp},true);' \
-  --icall '51215ac=tse::traffic::CallTrafficService(c,G(0x51215ac),{entry_rsp},true);' --icall '5121f0c=g[0] = liftTimeGetTime();' \
+  --icall '51215ac=tse::traffic::CallTrafficService(c,G(0x51215ac),{entry_rsp},true);' --icall '5121f0c=tse::traffic::CallTrafficService(c,G(0x5121f0c),{entry_rsp},true);' \
   --icall '512285c=int r = std::strcmp((const char*)g[1], (const char*)g[2]); g[0] = (uint32_t)((r > 0) - (r < 0));' \
   "${names[@]}" "${traps[@]}" \
   > engine/src/euphoria/2116fd0.inc
