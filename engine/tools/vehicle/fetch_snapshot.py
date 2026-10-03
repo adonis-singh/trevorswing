@@ -2,13 +2,14 @@
 """Pages a recorded hook's calls need beyond their dumps, taken from the memory the drive's game process left
 (data/recordings/gta/<name>/memory.bin, the hook's dump_memory right after the recording; no game needed).
 
-  python3 engine/tools/vehicle/fetch_snapshot.py <recording name>
+  python3 engine/tools/vehicle/fetch_snapshot.py <recording name> [--hook NAME:RVA ...] [--calls N]
 
 Runs the recorded calls of HOOKS on the original code (tse_vehphys_replay --missing --memory memory.bin: every page
 the snapshot lacks holds memory.bin's bytes under the dumps, and the ones a call used are listed), appends the listed
 pages to data/recordings/gta/<name>/snap.bin, then runs again to show nothing is missing. The snapshot pages are later
 than the calls; the calls' own dumps are mapped over them.
 """
+import argparse
 import struct
 import subprocess
 import sys
@@ -25,8 +26,39 @@ HOOKS = {"veh_physics": ("db8a00", []), "veh_control": ("dbbf90", []), "veh_ai":
          "veh_vel": ("10768f0", ["--calls", "2400"]), "veh_post": ("e0ad80", ["--calls", "2400"]),
          "veh_post2": ("df1920", ["--calls", "2400"])}  # 4 calls per frame or more: the first 600 frames
 
-name = sys.argv[1]
-rec = REPO / "data/recordings/gta" / name
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("recording")
+parser.add_argument("--hook", action="append", default=[], metavar="NAME:RVA",
+                    help="Only these native boundaries; default is the existing vehicle physics set")
+parser.add_argument("--calls", type=int, help="Maximum calls per boundary (default limits retained otherwise)")
+parser.add_argument("--build", type=Path, help="Published build directory, resolved and pinned once")
+parser.add_argument("--log-dir", type=Path, help="Retain each native replay's complete output")
+args = parser.parse_args()
+if args.log_dir:
+    args.log_dir.mkdir(parents=True, exist_ok=True)
+if args.calls is not None and args.calls < 1:
+    parser.error("--calls must be positive")
+if args.hook:
+    HOOKS = {}
+    for item in args.hook:
+        name, separator, rva = item.partition(":")
+        if not separator or not name:
+            parser.error("--hook must be NAME:RVA")
+        try:
+            int(rva, 16)
+        except ValueError:
+            parser.error("--hook RVA must be hexadecimal")
+        if name in HOOKS:
+            parser.error("duplicate hook " + name)
+        HOOKS[name] = (rva, [])
+if args.calls is not None:
+    HOOKS = {name: (rva, ["--calls", str(args.calls)]) for name, (rva, _) in HOOKS.items()}
+if args.build:
+    TRACER = (args.build / "engine/tse_vehphys_replay").resolve()
+if not TRACER.is_file():
+    parser.error("published replay binary is absent: " + str(TRACER))
+print("Replay binary " + str(TRACER), flush=True)
+rec = REPO / "data/recordings/gta" / args.recording
 snap, miss = rec / "snap.bin", rec / "missing.txt"
 mem = GtaMemory(rec / "memory.bin")
 snap.touch()
@@ -35,12 +67,17 @@ have = {struct.unpack_from("<Q", old, o)[0] for o in range(0, len(old), 16 + 409
 for r in range(2):
     want = set()
     for hook, (rva, extra) in HOOKS.items():
+        if any((REPO / path).exists() for path in ("STOP", "DONE", ".agent/swarm/engine-ambient/STOP")):
+            sys.exit(130)
         p = subprocess.run([str(REPO / "tools/heavy.sh"), str(TRACER), str(rec), str(DUMP), "--hook", hook, "--rva", rva, "--missing", str(miss),
                             "--memory", str(rec / "memory.bin"), *extra],
                            capture_output=True, text=True, errors="replace")
+        if args.log_dir:
+            (args.log_dir / f"round{r}-{hook}.log").write_text(
+                p.stdout + p.stderr + f"\nreplay exit {p.returncode}\n")
         if p.returncode not in (0, 1):
             sys.exit(f"round {r} {hook}: replay failed ({p.returncode}): {p.stderr.strip()}")
-        print(f"round {r} {hook}: {next(l for l in p.stdout.splitlines() if ' calls, ' in l)}", flush=True)
+        print(f"round {r} {hook}: replay exit {p.returncode}; {next(l for l in p.stdout.splitlines() if ' calls, ' in l)}", flush=True)
         want |= {int(x, 16) for x in miss.read_text().split()}
     want -= have
     if r == 1:

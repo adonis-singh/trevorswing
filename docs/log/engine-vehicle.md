@@ -312,3 +312,20 @@ exits the game.
 - DRIVING1 native root/child seat task boundaries are handed to msm2-harness; it owns the spec and
   recorder edits. Runtime task clocks/seat/IK remain engine-ambient's work, and character retarget is
   anim-blend's. The approved Peter skeleton adaptation is standalone only; Phase1 Trevor stays unchanged.
+
+## 10-03 14:56 Native driving-task replay preparation
+
+- Repaired driving-task-clock-1003 is owned/captured by msm2-harness:994 frames,7,961 paired aa/ad
+  callbacks, complete memory. Own first four calls per boundary on published626139d6 recovered99
+  required pages, all readable; second extraction round has0 missing pages. Five callbacks20 native/
+  recorded task comparisons/0. AA pre has2 native faults/2 timestamp differences; AA signals4 failures
+  from later vehicle/seat state; AD pre4 failures only +130 (game ms). No translation/full-set claim.
+- Existing fetch_snapshot.py now accepts selected NAME:RVA boundaries, a call limit and pinned
+  published build, retaining complete per-round native logs on request and honoring active owner/root
+  STOP. Defaults retain the physics set. No second snapshot reader or recorder; no harness/spec edits.
+  The first attempt lacked snap.bin and performed no calls; the canonical extractor creates that
+  derived fixture, then fills from immutable memory.bin. Original capture files remain unchanged.
+- Named missing inputs handed to harness for its next natural drive: timer2e97240/0x40, native
+  vehicle and pointed transform on aa/ad entries. Ports can compare against the original on the same
+  supplied state while these original/recording failures stay explicit. Logs driving-fill.log and
+  driving-native/round1-*.log; failed fields remain visible, no masks.
