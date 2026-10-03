@@ -160,6 +160,7 @@ struct DecisionCase {
   } steps[16];
   DodgeStartDecision* out = nullptr;
   uint64_t calls = 0, events = 0, nullCases = 0, counterChecks = 0;
+  uint64_t types[29]{}, counterKinds[3]{};
 } dc;
 void eventBoundary(uint32_t kind, const DodgeReactionEvent& event) {
   boundary(kind);
@@ -191,12 +192,19 @@ struct DecisionEnv final : DodgeReactionEnv {
       event.b[0x50] ^= uint8_t(index + 1);
     }
     if (c.side) ++dc.calls;
+    else if (out && step.result >= 2) {
+      uint32_t type;
+      std::memcpy(&type, c.manager.b + 0x1d30, sizeof type);
+      if (type < std::size(dc.types)) ++dc.types[type];
+    }
     return step.result;
   }
   bool CounterBlocked() override {
-    if (c.side) ++dc.counterChecks;
     const void* counter;
     std::memcpy(&counter, c.cache + 0x220, sizeof counter);
+    // This cache query is inlined in the original body; count the port's branch.
+    ++dc.counterChecks;
+    ++dc.counterKinds[counter ? 1 + (dc.counter[0x90] & 1) : 0];
     return counter && (dc.counter[0x90] & 1);
   }
   uint32_t ActorId() override { return env.ActorId(); }
@@ -241,13 +249,15 @@ void decisionCases(ts::Oracle& oracle, const uint8_t* nativeDecision, uint64_t& 
       put(dc.initial.b + off, next()); put(dc.reset.b + off, next());
     }
     put(c.original.b + 0x48, static_cast<void*>(c.cache));
-    const uint32_t count = uint32_t(next() % 17);
+    const bool directed = test < 29 * 16;
+    const uint32_t count = directed ? 1 : uint32_t(next() % 17);
     put(c.original.b + 0xa58, count);
     put(c.original.b + 0x1d30, uint32_t(test % 29));
     c.original.b[0x1d95] = uint8_t(next() & 1);
-    const bool hasCounter = next() & 1;
+    const bool hasCounter = directed ? (test / 29 % 3 != 0) : (next() & 1);
     put(c.cache + 0x220, hasCounter ? static_cast<void*>(dc.counter) : nullptr);
-    dc.counter[0x90] = uint8_t(next()); c.actor = uint32_t(next());
+    dc.counter[0x90] = directed ? uint8_t(test / 29 % 3 == 2) : uint8_t(next());
+    c.actor = uint32_t(next());
     const uint32_t target = uint32_t(next());
     for (uint32_t i = 0; i < 16; ++i) {
       // Exercise the equality override of the stale/negative target skip gate.
@@ -261,9 +271,19 @@ void decisionCases(ts::Oracle& oracle, const uint8_t* nativeDecision, uint64_t& 
       step.mutate = next() & 1;
       for (auto& byte : step.output) byte = uint8_t(next());
     }
+    if (directed) {
+      // Every switch type, including all three cache cases and dirty OR flags.
+      put(c.original.b + 0x60, target);
+      const uint32_t flags[] = {0,8,0x808,0x408,0xc08,0x800,0x400,0xffffffff};
+      put(c.original.b + 0xe0, flags[test / 29 % std::size(flags)]);
+      c.original.b[0x90] = uint8_t(test / 29 % 3);
+      dc.steps[0].result = 2;
+      dc.steps[0].mutate = false;
+      dc.steps[0].output[3] = uint8_t(test / 29 % 3 == 0 ? 0 : test / 29 % 3 == 1 ? 1 : 0x80);
+    }
     DodgeStartDecision portOut{}, nativeOut{}, input{};
     input.mode = uint32_t(next()); for (auto& flag : input.flags) flag = uint8_t(next());
-    const bool hasOut = next() & 1; if (!hasOut) ++dc.nullCases;
+    const bool hasOut = directed || (next() & 1); if (!hasOut) ++dc.nullCases;
     c.log[0].clear(); c.log[1].clear();
     c.side = 0; c.manager = c.original; portOut = input; dc.out = hasOut ? &portOut : nullptr;
     DodgeManagerDecision(c.manager, target, dc.out, decisionEnv); c.expected = c.manager;
@@ -284,6 +304,17 @@ void decisionCases(ts::Oracle& oracle, const uint8_t* nativeDecision, uint64_t& 
   std::printf("decision: targetCalls%llu events%llu nullCases%llu counterChecks%llu\n",
               (unsigned long long)dc.calls, (unsigned long long)dc.events,
               (unsigned long long)dc.nullCases, (unsigned long long)dc.counterChecks);
+  for (uint32_t type = 1; type <= 23; ++type) {
+    ++checked;
+    if (!dc.types[type] && ++failed) std::printf("FAIL missing decision type%u\n", type);
+  }
+  for (uint32_t kind = 0; kind < 3; ++kind) {
+    ++checked;
+    if (!dc.counterKinds[kind] && ++failed) std::printf("FAIL missing counter kind%u\n", kind);
+  }
+  std::printf("decision coverage: types1..23; counter absent%llu/unblocked%llu/blocked%llu\n",
+              (unsigned long long)dc.counterKinds[0], (unsigned long long)dc.counterKinds[1],
+              (unsigned long long)dc.counterKinds[2]);
 }
 }  // namespace
 
