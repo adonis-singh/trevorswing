@@ -319,3 +319,10 @@ RTPC cone volume, obstruction enable and modulation/default-curve inputs remain 
 wwise_attenuation_init_oracle executes the original loader/table builder/evaluator with only memory
 allocation/copy hosted:10000 random objects plus7279 real attenuations from all3018 installed banks,
 113299 curves,2396558 checks/0. RTPC registration is outside this table-preparation comparison.
+
+wwise_attenuation_replay <session> checks each captured first ray against the full native0x98-byte
+post state. ak_ray_curve provides exact prepared points, scaling and starting segment; ak_ray_mod
+provides the live lookup result (entry stack input+0x28, output pointer+0x30). Helpers are nested by
+thread and record order. Null attenuation is allowed only for rax0, required missing data fails.
+Corrected dev/audio-ray-modulation:77994 rays/0, including1717 modulated calls. This establishes the
+ray pass on recorded inputs; geometry, multi-ray mix, full-set replay and Player integration remain open.

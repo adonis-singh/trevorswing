@@ -73,3 +73,16 @@ Original loader numeric code, coefficient builder and evaluator run unchanged; o
 memcpy hosted. 10000 random+7279 real objects/all3018 banks,113299 curves,2396558 checks/0. Existing
 ray-gain oracle rerun1449817/0. Logs data/scratch/swing-port/attenuation_init_{headcheck,oracle,gain}.log.
 No Player mix/render claim. Next: replay the harness's new ray-boundary take, then native geometry.
+
+## 2026-10-03 13:12 — Captured ray gain replay
+
+80c23848 shared Linux/all-targets and Windows PASS. wwise_attenuation_replay on repaired
+ dev/audio-ray-modulation:77994 first rays,76146 configured,1717 modulated;77994 whole0x98-byte
+comparisons/0 mismatches/0 incomplete. Native prepared tables and live parameter lookup outputs come
+from nested helpers on the same audio thread; aliases share cursors. Context refresh bits are external
+cached inputs. Missing nonzero attenuation, required/truncated curves or successful modulation fail.
+This checks only the captured first ray; multi-ray mixing/geometry and Player positioning remain open.
+Earlier dev/audio-ray-boundaries:67026 first rays/0 numeric mismatches,1654 incomplete calls FAIL
+because my original modulation output stack offset was wrong. The harness correction is+0x30 (input
++0x28), retained old failure evidence. Logs data/scratch/swing-port/attenuation_replay{,_modulation}.log.
+The game/contact sheet belongs to msm2-harness: audio-ray-modulation.jpg, Miles perch-jump/fall/ledge/crawl.
