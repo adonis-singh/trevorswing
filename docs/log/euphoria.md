@@ -304,7 +304,7 @@ board 22:14).
   No old chain job or game instance remained alive.
 - The six final chains had completed before migration: msg_dangle, msg_carried,
   msg_yanked and msg_highFall 459 calls each, relax 101, high 83: 2,020 calls,
-  12,730,669 written words, translation/original/game compared differences 0,
+  10,630,669 written words, translation/original/game compared differences 0,
   carried differences 0. The leading heavy.sh queue lines in these logs were not
   calls (the old chain_sum.sh counted them as stopped calls). All 19 per-life logs
   contain each captured call exactly once: 6,644 calls, 30,920,984 written words,
