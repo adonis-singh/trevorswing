@@ -348,7 +348,28 @@ Model LoadModel(const Archives& a, std::string_view path) {
   Model m;
   auto mats = d.Section(0x3250BB80);
   const size_t nmat = mats.size() / 32;
-  for (size_t i = 0; i < nmat; ++i) m.materials.push_back(Normalize(d.String(Get<uint32_t>(mats.data() + 16 * i))));
+  for (size_t i = 0; i < nmat; ++i) {
+    m.materials.push_back(Normalize(d.String(Get<uint32_t>(mats.data() + 16 * i))));
+    m.materialNames.emplace_back(d.String(Get<uint32_t>(mats.data() + 16 * i + 8)));
+  }
+  if (d.Has(0xDCC88A19)) {
+    const auto local = d.Section(0xDCC88A19), joints = d.Section(0x15DF9D3B), inverse = d.Section(0x2C2CA205);
+    const size_t count = local.size() / 48;
+    if (local.size() % 48 || joints.size() < 16 * count || inverse.size() != 64 * count) Fail("skeleton section sizes in", path);
+    for (size_t i = 0; i < count; ++i) {
+      const uint8_t* j = joints.data() + 16 * i;
+      if (Get<uint16_t>(j + 2) != i) Fail("skeleton joint index in", path);
+      ModelJoint joint{};
+      joint.parent = Get<int16_t>(j);
+      joint.descendants = Get<uint16_t>(j + 4);
+      joint.flags = Get<uint16_t>(j + 6);
+      joint.hash = Get<uint32_t>(j + 8);
+      joint.name = reinterpret_cast<const char*>(j + Get<uint32_t>(j + 12));
+      std::memcpy(joint.local.data(), local.data() + 48 * i, 48);
+      std::memcpy(joint.inverseBind.data(), inverse.data() + 64 * i, 64);
+      m.joints.push_back(std::move(joint));
+    }
+  }
   const uint8_t* look = d.Section(0x06EB7EFC).data();
   auto meshes = d.Section(0x78D9CBDE);
   const uint8_t* geo = d.Section(0xF4EA9E18).data();
@@ -357,9 +378,13 @@ Model LoadModel(const Archives& a, std::string_view path) {
     const uint32_t ni = Get<uint32_t>(me), nv = Get<uint32_t>(me + 4);
     const uint8_t* v = geo + Get<uint32_t>(me + 0x58);
     ModelMesh mesh{Get<float>(me + 0x18), Get<uint16_t>(me + 0x1c), Get<uint32_t>(me + 0x14), {v, v + 16 * size_t(nv)},
-                   std::vector<uint16_t>(ni), {}, 0};
+                   std::vector<uint16_t>(ni), {}, 0, {}};
     std::memcpy(mesh.idx.data(), v + Get<uint32_t>(me + 0xc), 2 * size_t(ni));
     if (mesh.flags & 1) {
+      for (uint32_t stream = 0; stream < (mesh.flags & 16 ? 2u : 1u); ++stream) {
+        mesh.uv[stream].resize(nv);
+        std::memcpy(mesh.uv[stream].data(), v + Get<uint32_t>(me + 0x44 + 4 * stream), 4 * size_t(nv));
+      }
       const uint32_t weights = Get<uint32_t>(me + 0x4c), clusters = Get<uint32_t>(me + 0x50);
       mesh.skinClusters = (nv + 31) / 32;
       if (clusters + 4 * mesh.skinClusters != Get<uint32_t>(me + 0x5c)) Fail("skin clusters do not end the mesh in", path);

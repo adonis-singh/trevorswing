@@ -26,6 +26,32 @@ uint64_t Fnv(const std::vector<uint8_t>& b) {
   return h;
 }
 
+// Canonical skeleton/UV fingerprints from the independent assets/msm2lib/model.py reader, 2026-10-03.
+uint64_t SkeletonHash(const msm2::assets::Model& m) {
+  std::vector<uint8_t> b;
+  auto add = [&b](const void* p, size_t n) {
+    const auto* bytes = static_cast<const uint8_t*>(p);
+    b.insert(b.end(), bytes, bytes + n);
+  };
+  for (const auto& j : m.joints) {
+    add(&j.parent, 2), add(&j.descendants, 2), add(&j.flags, 2), add(&j.hash, 4);
+    add(j.name.c_str(), j.name.size() + 1);
+    add(j.local.data(), 12), add(j.local.data() + 4, 16), add(j.local.data() + 8, 12);
+    add(j.inverseBind.data(), 64);
+  }
+  return Fnv(b);
+}
+
+uint64_t UvHash(const msm2::assets::Model& m) {
+  std::vector<uint8_t> b;
+  for (const auto& mesh : m.meshes)
+    for (const auto& stream : mesh.uv) {
+      const auto* bytes = reinterpret_cast<const uint8_t*>(stream.data());
+      if (!stream.empty()) b.insert(b.end(), bytes, bytes + stream.size() * 4);
+    }
+  return Fnv(b);
+}
+
 }  // namespace
 
 int main() {
@@ -78,6 +104,9 @@ int main() {
   size_t bodyTris = 0;
   for (const auto& me : body.meshes) bodyTris += me.idx.size() / 3;
   Check(body.meshes.size() == 12 && bodyTris == 135759 && body.materials.size() == 12, "Peter body LOD0");
+  Check(body.joints.size() == 233 && SkeletonHash(body) == 0xa7474880f19fdd3aull, "Peter skeleton vs Python reader");
+  Check(UvHash(body) == 0xf392515a728001f4ull, "Peter extra UV streams vs Python reader");
+  Check(body.materialNames[0] == "hero_spiderman_head_newweb", "Peter material mapping name");
   for (const std::string& mp : body.materials) LoadMaterial(a, mp);
 
   Model knot = LoadModel(a, "visualeffects/hero/web_line/web_line_rings/web_line_components/web_line_rings_01/"
@@ -91,6 +120,8 @@ int main() {
         "knot LOD 0 mesh");
   Model cone = LoadModel(a, "characters/prop/prop_web_cone/prop_web_cone_spread_reduced.model");
   Check(cone.materials.size() == 3 && cone.meshes.size() == 3, "cone LOD 0 meshes");
+  Check(cone.joints.size() == 9 && SkeletonHash(cone) == 0x334df9b3c2c5f786ull, "cone skeleton vs Python reader");
+  Check(UvHash(cone) == 0xdb0196321a0530c0ull, "cone extra UV streams vs Python reader");
   const uint32_t coneVerts[3] = {12937, 2390, 11675}, coneIdx[3] = {38988, 12306, 42459}, coneMat[3] = {2, 1, 0};
   for (int i = 0; i < 3 && cone.meshes.size() == 3; ++i)
     Check(cone.meshes[i].verts.size() == 16 * coneVerts[i] && cone.meshes[i].idx.size() == coneIdx[i] &&

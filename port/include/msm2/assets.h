@@ -102,10 +102,22 @@ struct ModelMesh {
   std::vector<uint16_t> idx;
   std::vector<uint32_t> skin;
   uint32_t skinClusters;
+  std::vector<uint32_t> uv[2];  // the extra streams at mesh +0x44/+0x48; the second exists with flags bit 4
+};
+// Model skeleton sections 0x15DF9D3B, 0xDCC88A19 and 0x2C2CA205 (assets/msm2lib/model.py).
+struct ModelJoint {
+  int16_t parent;
+  uint16_t descendants, flags;
+  uint32_t hash;
+  std::string name;
+  std::array<float, 12> local;  // vec4 scale, quaternion xyzw, vec4 translation, parent-relative
+  std::array<float, 16> inverseBind;  // row-vector matrix, translation in the last row
 };
 struct Model {
   std::vector<std::string> materials;
   std::vector<ModelMesh> meshes;
+  std::vector<std::string> materialNames;  // mapping names, parallel to materials (SuitLook overrides use these)
+  std::vector<ModelJoint> joints;  // empty for a rigid model without skeleton sections
 };
 Model LoadModel(const Archives& a, std::string_view path);
 
