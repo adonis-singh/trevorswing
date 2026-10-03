@@ -138,6 +138,9 @@ struct Model {
   // Native2afbfc0 copies header +20/+30 to Model +e0/+f0 before stream placement.
   std::array<float,4> boundsSphere{};
   std::array<float,3> boundsHalf{};
+  // Header +0/+1c -> native Model +40/+56 (2afbfc0); later runtime flags are separate.
+  uint64_t headerFlags = 0;
+  uint8_t sceneKind = 0;
 };
 Model LoadModel(const Archives& a, std::string_view path);
 // Actor's primary model: DAT1 section 0x32FAC8E0 is its path string offset. Other dependencies are effects/props.

@@ -360,7 +360,7 @@ void msm2InitSceneTemplate(Msm2SceneObject& a) {
 }
 
 std::array<uint32_t,32> msm2RigidObjectGpu(const Msm2SceneObject& description,
-                                        const msm2::assets::Model& model,uint8_t modelKind,
+                                        const msm2::assets::Model& model,
                                         const std::array<uint16_t,256>& dither) {
     Msm2SceneObject a{};msm2InitSceneTemplate(a);
     msm2::ledge::CurveXform placed;std::memcpy(&placed,a.data(),sizeof placed);
@@ -372,7 +372,7 @@ std::array<uint32_t,32> msm2RigidObjectGpu(const Msm2SceneObject& description,
     std::memcpy(a.data(),&placed,sizeof placed);
     // 2b16990's model flag mapping does not alter bits32/33 consumed by2b18450.
     objectWrite(a,0x88,objectRead<uint64_t>(description,0x88)&~(uint64_t(1)<<38));
-    a[0xa0]=modelKind;
+    a[0xa0]=model.sceneKind;
     for(const auto offset:{0x9au,0x9cu,0xa6u})objectWrite(a,offset,objectRead<uint16_t>(description,offset));
     a[0xac]=description[0xac];
     std::memcpy(a.data()+0xf0,description.data()+0xf0,12);

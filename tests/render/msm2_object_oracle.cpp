@@ -181,6 +181,7 @@ int main() {
             put(description.data(),0x112,uint16_t(0));
             for(size_t offset:{0x124u,0x128u,0x12cu})put(description.data(),offset,uint32_t(0));
             msm2::assets::Model source;const uint8_t kind=uint8_t(rng());
+            source.sceneKind=kind;
             source.sceneFields={int16_t(rng()),int16_t(rng())};
             for(auto& x:source.boundsSphere)x=value();for(auto& x:source.boundsHalf)x=value();
             alignas(16) std::array<uint8_t,0x200> model{};
@@ -193,7 +194,7 @@ int main() {
                 std::puts("native rigid placement returned false");return 1;
             }
             std::array<uint32_t,32> expected;pack(native.data(),expected.data());
-            const auto result=tse::msm2RigidObjectGpu(description,source,kind,table);
+            const auto result=tse::msm2RigidObjectGpu(description,source,table);
             for(size_t word=0;word<result.size();++word) {
                 ++rigidChecks;
                 if(result[word]!=expected[word]&&failures++<12)
@@ -203,11 +204,12 @@ int main() {
     }
     simd::setcsr(previousCsr);
     // Execute the native DAT1/header placement prefix. Name registry lookup does not affect these fields;
-    // stop only after the original +80/+a4 stores, before GPU/model streaming and skeleton placement.
+    // stop after the original kind/header stores, before bounds-dependent bit9,
+    // GPU/model streaming and skeleton placement.
     jump(exe,0x30bcfd0,reinterpret_cast<void*>(&nameIndex));
-    jump(exe,0x2afc0e8,reinterpret_cast<void*>(&placedHeader));
+    jump(exe,0x2afc141,reinterpret_cast<void*>(&placedHeader));
     // Interior boundary has call-site stack alignment; CALL gives the host stub a normal MSABI entry.
-    *reinterpret_cast<uint8_t*>(exe.va(0x2afc0e8)+11)=0xd0;
+    *reinterpret_cast<uint8_t*>(exe.va(0x2afc141)+11)=0xd0;
     const msm2::assets::Archives archives(install);
     std::set<std::string> models;
     for(const auto& suit:msm2::LoadSuitCatalogue(archives)) {
@@ -239,6 +241,10 @@ int main() {
             const auto* source=i<4?loaded.boundsSphere.data()+i:loaded.boundsHalf.data()+i-4;
             uint32_t expected,result;std::memcpy(&expected,modelPlaced.data()+0xe0+4*i,4);std::memcpy(&result,source,4);++modelChecks;
             if(expected!=result) {++failures;std::printf("model %s bounds%zu: %08x/%08x\n",path.c_str(),i,result,expected);}
+        }
+        uint64_t flags;std::memcpy(&flags,modelPlaced.data()+0x40,8);modelChecks+=2;
+        if(flags!=loaded.headerFlags||modelPlaced[0x56]!=loaded.sceneKind) {
+            ++failures;std::printf("model %s header flags/kind differ\n",path.c_str());
         }
     }
     std::printf("native model header: %zu installed models/%zu fields/%zu total mismatches\n",models.size(),modelChecks,failures);

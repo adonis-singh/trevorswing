@@ -111,7 +111,6 @@ void msm2InitSceneTemplate(Msm2SceneObject& object);
 // are created; the caller owns the rigid geometry and its GPU lifetime.
 std::array<uint32_t,32> msm2RigidObjectGpu(const Msm2SceneObject& description,
                                         const msm2::assets::Model& model,
-                                        uint8_t modelKind,
                                         const std::array<uint16_t,256>& dither);
 // 0x307ee10 reads this fixed binary16 dither table at a018890. Read data from the install, execute no PE code.
 std::array<uint16_t, 256> msm2ObjectDither(const std::string& gameDir);
