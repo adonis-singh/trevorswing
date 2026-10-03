@@ -143,7 +143,7 @@ void Occlusion::triangle(Vec3 a, Vec3 b, Vec3 c) {
 }
 
 void Occlusion::build(const Camera& cam) {
-    Vec3 f = norm(sub(cam.target, cam.eye)), r = norm(cross(f, {0, 0, 1})), u = cross(r, f);
+    Vec3 f = norm(sub(cam.target, cam.eye)), r = norm(cross(f, cam.up)), u = cross(r, f);
     float tv = std::tan(cam.vfovDeg * 0.5f * 3.14159265f / 180.0f), th = tv * static_cast<float>(cam.width) / cam.height;
     view_ = {cam.eye, mul(r, 1.0f / th), mul(u, 1.0f / tv), f};
     std::fill(samples_.begin(), samples_.end(), kClear);
