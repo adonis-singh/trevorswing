@@ -220,6 +220,13 @@ int main(int argc, char** argv) {
       arena.mark = 0;
     }
     const msm2::pose::Pose got = Run(port, rig, parent);
+    // Empty-only commands leave the native sampled index stream zero; the public pose identifies matrices by
+    // the original model rig metadata instead, as the renderer/joint-query API requires.
+    if (std::all_of(hashes.begin(), hashes.end(), [](uint32_t h) { return h == 0; })) {
+      const uint8_t* table;
+      std::memcpy(&table, static_cast<const uint8_t*>(exeRig) + 8, 8);
+      for (uint16_t i = 0; i < n; ++i) std::memcpy(&hashes[i], table + i * 16 + 8, 4);
+    }
     auto bytes = [](const auto& v) {
       return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(v.data()), v.size() * sizeof v[0]);
     };

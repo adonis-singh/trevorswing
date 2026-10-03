@@ -387,6 +387,13 @@ Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent) {
   if (arena.mark != 0) Fail("AnimOps_Run left the arena mark");
   out.model.assign(model.begin() + 1, model.end());
   out.flags = Get<uint16_t>(local);
+  // Empty(0) has no sampled index stream, so the VM leaves hashes zero. Public poses still identify every
+  // matrix by the model joint metadata (rig +8, 16-byte entries, hash +8), in exactly the rig's order.
+  if (std::all_of(out.hashes.begin(), out.hashes.end(), [](uint32_t h) { return h == 0; })) {
+    const auto* rec = static_cast<const uint8_t*>(rig.Record());
+    const auto* joints = reinterpret_cast<const uint8_t*>(Get<uint64_t>(rec + 8));
+    for (uint16_t i = 0; i < n; ++i) out.hashes[i] = Get<uint32_t>(joints + i * 16 + 8);
+  }
   return out;
 }
 
