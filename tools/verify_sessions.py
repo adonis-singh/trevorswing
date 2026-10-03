@@ -182,6 +182,7 @@ def main():
             res[n][sn] = f.result()
 
     t0 = time.time()
+    checkpoint = time.monotonic()
     with ThreadPoolExecutor(a.j) as pool, ThreadPoolExecutor(LIGHT_JOBS) as light_pool:
         for s in sorted(src, key=size.get):
             name = s.split("/")[-1]
@@ -211,6 +212,10 @@ def main():
                     heavy_runs[pool.submit(run, *jobs[n], "heavy")] = (n, name)
                 else:
                     res[n][name] = r
+                if time.monotonic() - checkpoint >= 10:
+                    collect(False)
+                    save()
+                    checkpoint = time.monotonic()
             collect(False)
             save()
             print(f"{time.strftime('%H:%M:%S')} {name} capped runs done ({time.time() - t0:.0f} s),"

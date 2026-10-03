@@ -6,17 +6,30 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 
 ## Handoff
 
+- Codex resume 10-03 11:00: run 12 is detached in tmux `verify12`, scoped in `swarm.slice`, pinned to
+  `ec091726` and `testset.1003-0354` (32 listed sessions). Saved 30/32 session batches recovered; no old
+  verifier PID survived migration. Resume script: `data/scratch/testset-verify/ec09172/resume.sh`.
+  It calls the verifier directly with the preserved snapshot, so the wrapper cannot overwrite its list.
+  Run-once checks remain after the two large sessions. Keep this run to the end; then rerun only failures
+  on a newer published head with the same set.
+- Freerun stack-mask fix `cafc2c0c` merged as `554526bc`; full-set recheck in tmux `verify-freerun`,
+  `data/scratch/testset-verify/probe/freerun-full.log`, build recorded in `probe/freerun-head`.
+- Ledge failure remains: 1507 abilities_ground frame 10244, suspect live config versus frozen stack limits.
+  Harness request on board: lp_dec `pre limits rbp-0x80 16`. Do not mask the accept mismatch without that
+  evidence. Diagnostic source/log and disassembly are under `data/scratch/testset-verify/probe/`.
+
 - Tools: `tools/verify_run.sh [commit] [N jobs] [test regex]` reflink-copies the commit's head build
   (`data/build-head/<commit>`, published by `tools/headcheck.sh`; default the one `latest` points at) to
   `data/scratch/testset-verify/<short>/head`, so headcheck's pruning cannot remove it mid-run, links
   `volumes/.venv` into it, copies the generated data the tests read (`data/gta/tuning`, `data/gta/ledgepaths`,
-  `data/anim/graph`) so owners regenerating or deleting them mid-run do not change the run (run 9's air_host lost
-  `high_swings.tsair` at 06:02), snapshots the main checkout's `tests/testset.txt`, and runs `tools/verify_sessions.py`
+  `data/anim/graph`, `data/engine/cache`) so owners regenerating or deleting them mid-run do not change the run (run 9's air_host lost
+  `high_swings.tsair` at 06:02), snapshots the main checkout's `tests/testset.txt` once, and runs `tools/verify_sessions.py`
   (start it in tmux in swarm.slice; a run takes hours): every test once per session against a recordings root
   holding only that session (data/ mirrored by symlinks, no `dev/`; `testset/<s>` resolved at start, so a run keeps
   its set when `data/recordings/testset` moves), sessions in the outer loop so each recording is read once. Output in
   `data/scratch/testset-verify/<short>/` (`table.txt`, `results.json` written after each session, per-run logs in
-  `runs/<session>/<test>.log`). `-R regex` reruns a subset, `--resume` keeps the runs already in results.json.
+  `runs/<session>/<test>.log`). `sessions.json` retains all resolved recording paths across restarts; results
+  use atomic writes and checkpoint completed capped tests every 10 seconds. `-R regex` reruns a subset, `--resume` keeps the runs already in results.json.
   Delete `<out>/head` when the run's results are posted.
 - A run after every new test set, at HEAD. Tests that do not compile show as "not built" (FAIL) rather than
   stopping the run. Per-session tests are those whose 2nd and 3rd ctest arguments are `data/recordings` and
@@ -26,7 +39,7 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   (nonzero exit, checks, 0 mismatches: one checker of the test has nothing in that session), PASS. Per test:
   VERIFIED (no FAIL session, checks in at least one), ZERO (no checks), ONCE (run-once test with checks and no
   failure), FAIL.
-- Memory: each per-session test runs in a systemd scope capped at 2 GB, 3 at a time, without a lock. If the cap
+- Memory: each per-session test runs in a systemd scope capped at 4 GB, 2 at a time, without a lock. If the cap
   kills it, it reruns through `tools/heavy.sh` (the machine-wide memory lock, user rule 06:40) and goes there
   directly on every later session. Since 991f96c8 (exact-size record and dump arrays in the loader) no test on the
   17:27 set needed the lock. A signal shows as rc 128 + signal.
@@ -341,3 +354,39 @@ Run 9 (1aa183c8, testset.1002-0256, 26 sessions) and run 10 (5eed4553, testset.1
 
 verify_run.sh now pins data/engine/cache too (666c7d39): engine-world swapped the cache at 13:54 and 14:01, and
 old code reads the new import wrong, so run 10's tse_collision_query gets a rerun at head.
+
+## 2026-10-03 — Codex recovery, run 11 and run 12
+
+Run 11 (`aa184c8`, testset.1002-1507, 27 sessions) finished: 201 per-session tests with checks and no
+failures, 66 run-once passes, 29 with no calls, 9 failures. Table `data/scratch/testset-verify/aa184c8/table.txt`.
+The nine failures were anim_initanim, animgraph, camera_host, gta_mv_network, ledge_fill, mover_host,
+state_swing_start, swing_motion_variants and wallrun_rangedentry_replay. These are test verdicts, not Feel
+acceptance; no traversal status changed.
+
+Run 12 (`ec091726`, testset.1003-0354) had 30 of 32 sessions saved at migration. Resumed at 11:00 with
+its original head/data snapshot. Saved failure categories handed to owners: anim_initanim high_swings
+5666 (+0x234, 1 mismatch); cloth_take looking for an excluded dev directory (30 aborts); state_run missing
+cache (29 aborts); state_jump_land_idle +0x1a0 (32 mismatches on 15 sessions, known ld_winreset dump);
+airtrick_host Peter config names (71 mismatches); swingkick_host_testset Peter air_tricks 4922 (6);
+zip_host new graph count (+0x128 byte 0x16, 1,505 mismatches on 19 sessions); freerun_replay (1).
+Logs `data/scratch/testset-verify/ec09172/runs/<session>/<test>.log`. All launch tests pass on those
+30 saved sessions. These totals are partial until the run finishes.
+
+Reproduced both unclaimed failures on published head `e402d3f3`:
+- ledge_fill, 1507 abilities_ground: 129,230 checks, 1 mismatch at 10244. The dumped list 3 limits are
+  50/50/-50/50; port dot 8.3058, vertical offset 1.05689 and lateral offset roughly 8 m pass comfortably.
+  No corresponding accepted write exists. Original 0xfa1d18–0xfa1d61 copies the limits to rbp-0x80..-0x74;
+  lp_dec at 0xfa1fe8 records the live config later. A concurrent config change is a hypothesis, not a
+  proven race. Asked msm2-harness for the stack limits; failure remains counted.
+- freerun_replay, 0354 swing_kick: 113,339 checks, 1 mismatch at 6147. Every differing byte lies in the
+  melee-vault FitTarget's unused stack fields (+0x1c/+0x24/prio/blockAlong). Original 0x109e0db copies the
+  stack fit into the whole kept target. fit_oracle already masks these exact fields for SelectMeleeVault;
+  replay did so for run-launch/step-up/list targets but omitted meleeVault. Added that existing mask to
+  meleeVault; port behavior is unchanged. Full pinned-set recheck follows in probe/freerun-full.log.
+
+Verifier resume changes preserve testset.txt once, persist all resolved paths in sessions.json, recover
+old partial runs from their existing session links, reject a changed list or contradictory link, and write
+results.json atomically. Byte-difference/exception text now appears in table failure notes. Synthetic
+checks passed: resume after symlink swap, legacy incomplete-run recovery, changed-list rejection,
+preservation of prior filtered tests, and byte-difference failure summary. Shell/Python syntax checks and
+git diff --check passed. Completed capped tests checkpoint every 10 seconds to limit work lost at a stop.
