@@ -36,11 +36,6 @@ msm2::SplineTube expand(const msm2::SplineTube& source) {
     }
     return out;
 }
-float half(uint16_t word) {
-    const int e=(word>>10)&31,m=word&1023;
-    const float value=e?std::ldexp(float(1024+m),e-25):std::ldexp(float(m),-24);
-    return word&0x8000?-value:value;
-}
 void save(const HeroTargets& t,uint32_t width,uint32_t height,const std::string& path) {
     std::vector<uint8_t> rgb(size_t(width)*height*3);
     for(size_t p=0;p<size_t(width)*height;++p) {
@@ -141,13 +136,13 @@ int main(int argc,char** argv) {
                 const double depth=linear+forward.x*delta;
                 const double oldX=(((2*x/width-1)*tanX*linear+right.x*delta)/depth/tanX+1)*width*.5;
                 const double oldY=(1-((1-2*y/height)*tanY*linear+up.x*delta)/depth/tanY)*height*.5;
-                const uint32_t packed=actual.colour[1][p];
-                const double error=std::max(std::abs(half(uint16_t(packed))-(x-oldX)),
-                                            std::abs(half(uint16_t(packed>>16))-(y-oldY)));
+                // createHeroTargets stores native velocity as R32G32_SFLOAT.
+                const double error=std::max(std::abs(std::bit_cast<float>(actual.colour[1][p*2])-(x-oldX)),
+                                            std::abs(std::bit_cast<float>(actual.colour[1][p*2+1])-(y-oldY)));
                 maxMotionError=std::max(maxMotionError,error);
             }
         }
-        // Binary16 output, packed positions and native float projection bound
+        // Packed positions and native float projection bound
         // this fixture to0.06 pixel; a missing/wrong previous stream exceeds it.
         std::printf("web frame%d material%u: %zu covered/%zu differing words, motion error%.6gpx\n",f,f/3,covered,different,maxMotionError);
         failures+=different!=0||covered<100||maxMotionError>.06;
