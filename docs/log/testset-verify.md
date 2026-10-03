@@ -6,49 +6,20 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 
 ## Handoff
 
-- Consolidated msm2-harness owns this worktree. Run12 ec091726 is DONE:32 sessions,5005s,232 differential
-  passes,71 once,51 without checks,10 failures. Saved snapshot/results at scratch/testset-verify/ec09172.
-- Run13 started15:13 on immutable published112749e5,all32 explicit paths under testset.1003-0354.
-  Replays only:266 registered tests,--no-once; complete to end,do not switch source/data under the run.
-  Owned systemd harness-verify13.service PID818739/verifier818812,tmux harness-verify13 supervisor;
-  verify PIDs before duplicates. Supervisor stops only this service on root/owner STOP or DONE.
-  Progress/summary table.txt,atomic results.json,session manifest and full reflink build/cache snapshot
-  in data/scratch/testset-verify/112749e. Service stdout journalctl --user -u harness-verify13;
-  run13.log is launcher output. Early legacy failures handed to lead/anim-blend; no final verdict yet.
-- Freerun stack-mask fix `cafc2c0c` merged as `554526bc`; full-set recheck passed (32 sessions, 4,647,953 checks, 0 mismatches) on `bb604be8`,
-  `data/scratch/testset-verify/probe/freerun-full.log`, build recorded in `probe/freerun-head`.
-- Ledge failure remains: 1507 abilities_ground frame 10244, suspect live config versus frozen stack limits.
-  Harness request on board: lp_dec `pre limits rbp-0x80 16`. Do not mask the accept mismatch without that
-  evidence. Diagnostic source/log and disassembly are under `data/scratch/testset-verify/probe/`.
-
-- Tools: `tools/verify_run.sh [commit] [N jobs] [test regex]` reflink-copies the commit's head build
-  (`data/build-head/<commit>`, published by `tools/headcheck.sh`; default the one `latest` points at) to
-  `data/scratch/testset-verify/<short>/head`, so headcheck's pruning cannot remove it mid-run, links
-  `volumes/.venv` into it, copies the generated data the tests read (`data/gta/tuning`, `data/gta/ledgepaths`,
-  `data/anim/graph`, `data/engine/cache`) so owners regenerating or deleting them mid-run do not change the run (run 9's air_host lost
-  `high_swings.tsair` at 06:02), snapshots the main checkout's `tests/testset.txt` once, and runs `tools/verify_sessions.py`
-  (start it in tmux in swarm.slice; a run takes hours): every test once per session against a recordings root
-  holding only that session (data/ mirrored by symlinks, no `dev/`; `testset/<s>` resolved at start, so a run keeps
-  its set when `data/recordings/testset` moves), sessions in the outer loop so each recording is read once. Output in
-  `data/scratch/testset-verify/<short>/` (`table.txt`, `results.json` written after each session, per-run logs in
-  `runs/<session>/<test>.log`). `sessions.json` retains all resolved recording paths across restarts; results
-  use atomic writes and checkpoint completed capped tests every 10 seconds. `-R regex` reruns a subset, `--resume` keeps the runs already in results.json.
-  Delete `<out>/head` when the run's results are posted.
-- A run after every new test set, at HEAD. Tests that do not compile show as "not built" (FAIL) rather than
-  stopping the run. Per-session tests are those whose 2nd and 3rd ctest arguments are `data/recordings` and
-  `tests/testset.txt` (extra arguments are passed through); everything else (oracles, `gta_*` on
-  `tests/gta/testset.txt`) runs once, last, through `tools/heavy.sh`.
-- Verdicts in `table.txt`: per session FAIL (signal or mismatches), EMPTY (nonzero exit, no checks), PART
-  (nonzero exit, checks, 0 mismatches: one checker of the test has nothing in that session), PASS. Per test:
-  VERIFIED (no FAIL session, checks in at least one), ZERO (no checks), ONCE (run-once test with checks and no
-  failure), FAIL.
-- Memory: each per-session test runs in a systemd scope capped at 4 GB, 2 at a time, without a lock. If the cap
-  kills it, it reruns through `tools/heavy.sh` (the machine-wide memory lock, user rule 06:40) and goes there
-  directly on every later session. Since 991f96c8 (exact-size record and dump arrays in the loader) no test on the
-  17:27 set needed the lock. A signal shows as rc 128 + signal.
-- Game-side races seen so far (another thread writes what the hooked call reads, during the call): the engine RNG
-  0xc149df8 (zip_fallback, state_swing_exit) and the hero bound radius/scale read by the perch post filter
-  (launch_post). Tests count these only when the spec dumps the value at exit too; see runs 6 to 8.
+- Current owner msm2-harness continues this preserved worktree; ten-owner Sol/xhigh roster.
+- Run13 DONE immutable112749e5,all32 pinned1003-0354,266 replay tests/8512 jobs/13648s:
+  244 differentialPASS,15 zero-check,7FAIL (118 session results),20.381Bchecks/29650mismatches.
+  Complete table/results/session manifest/reflink snapshot in scratch/testset-verify/112749e.
+  All former run13 PIDs/services are finished; do not start duplicates based on old log entries.
+- Old-schema Idle/JLI/Run/modifier plus animation/Zip failures retain original reasons/logs and
+  were sent to lead/anim-blend. Unchanged once-oracles skipped; no tolerance changes/suppression.
+- No current verifier job. Next full suite pins the daily repaired set after Oct4/00:05 recording
+  completes and its test list is committed. Daily recorder bash610260 in primary worktree is live;
+  owner must audit capture,pin explicit resolved paths and a published shared build once,to the end.
+- tools/verify_run.sh reflinks the build/generated inputs; verify_sessions.py checkpoints in
+  completion order and resume runs only unfinished tests. Existing interruption recovery4/4PASS.
+- Existing run12/ec091726 and freerun/AirTrick/SwingKick results remain evidence below. Old ledge
+ 1507 abilities_ground10244 failure remains; frozen limits were added for next natural capture.
 
 ## Verdicts
 
