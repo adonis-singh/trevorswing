@@ -1752,3 +1752,19 @@ use actual controller cache. No render/Feel; docs/log/anim-blend.md and frame-ro
 Published28c3a3017 Linux/WindowsPASS:originalcallback1,600,000 calls/1,600,000 surroundingflags/windowobject/callerstack+getter checks0. ActualGPU/UIstartup nowreaches nativewindowworker WaitMessage(return1f43426). Windowcreate09c1040b4 actual4creations/2realdevicepaints/472 callback/rectangle/style/DPI/rejection/lifetime checks0 remains scopedUIservice proof. Fullboot has neverreturned; no liveworld/frame/Feel claim.
 
 Published a0392b829 binds actualXInput provider throughoriginalIAT2/3; vehicle/lead own originaladapter and actualSDLproducer. Published efa75021d nativeposted queue/guestWait/Peek passes61 originalMSG48+outputguards/newness/productionGPR/XMM/stack/error/lifetime checks0; a peekedoldmessage cannotwake, a reallaterpost wakes theparkedguest. TheactualSDL/nativepostedmessage producer remainsmandatory; sourceclock/point are not synthesized, system/key/timer/paint and lifecycle conversions remainrequired. Evidence scratch/engine-ambient/boot/{window-flags,message}-shared.log,boot-flags-shared.log and originalprobe/window-messages.out.
+
+2026-10-04 01:49 — Native actor identity/pool lifecycle prerequisite (lead)
+
+Shared6e91074fb Linux/WindowsPASS;9 native roots run20k retained chains/320k calls
+with0 whole-state/callee-order differences. Includes dirty untouched bytes,last4
+creation bytes,aliasID reload order,reference count wrap/validity,real native asset
+retain+table ctor,active-list swap deletion,free-queue/generation and failed acquire.
+3,181 warnings,18,432 scene deletes,36,978 owned-data calls,1,671 empty acquires.
+First4654 oracle caught8,916 alias-only read-order failures;corrected port order,
+retained first log. Published owned source hashes equal tested worktree despite
+transient completed Git repack warnings in headcheck log;no Git object edits made.
+
+This ports allocation/lifetime numerics only. Actual pool/configured storage and
+actor resource38/40 placement/loading/release/component startup remain required.
+Game has no live native actor yet;wind/audio must not use a metadata AssetId or
+invented sender. Evidence data/scratch/lead/game-loop/actor-pool.

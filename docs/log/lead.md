@@ -981,3 +981,38 @@ Missing binding rejects before and after eachGame. No fullnativeboot/worldframe,
 physical HID/motor hardware,render or Feel claim. native-input/revision.txt,
 headcheck.log,checks.log,game-lifetime-invocation.json/game-lifetime.log containexact
 SHA/argv;initial-cache.cpp/log retains causal failure. No owned jobs stillrunning.
+
+
+2026-10-04 01:49 — Native actor identity/pool prerequisite
+
+Lead owns actor pool and runtime allocation;animator owns metadata/rig readers,
+audio owns source registry. Complete resource contract is anim-blend/actor-creation/
+contract.md:creation40B retains ACTUAL manager record,record38/40 are runtime resources,
+not AssetId/raw unrelated pointer. Actor capacity comes from native Scene config
+c144bc0+4c;registered descriptora0031d0/1d8/1e0,not a chosen reduced capacity.
+Actual resource manager/bootstrap/placement remains open;no Game identity yet.
+
+4654e3cf0 adds actor.h/lifecycle and same originalPE loader oracle. Native nine roots:
+28a7060 builder (last4bytes untouched),28a8a60 destruction (owned callbacks required,
+not asset release),2960c60 actualvalid record atomicretain/flags,28a48a0 reset,
+28a5a40 initialize,29ba730 actualactor ID,28a8970 bounds/generation lookup,
+2ce5240 acquire,2ce9260 free. Actor0xc0,IDgen11/index20,mgr pool1910/cap192c,
+free1918/1920/live1928,active1930/1938/inverse1940,extra79e0/bitsets7a20/28.
+Free is numeric reset/enqueue ONLY;caller must actual component/asset teardown first.
+The port does not invent ownership services or fill missing native runtime records.
+
+Initial original-block320k calls8,916 fails only aliasID+14:common resetcleared14 before
+secondIDread while native reads first. 6e91074fb moves read before clear,shared Linux/
+WindowsPASS and20k retainedchains/320k calls0 whole pool/actor/creation/asset/output/
+callee-order differences. Counts perroot35637/35307/35764/35391/35698/35465/35782/
+52809/18147;warnings3181,scene18432,owned36978,empty1671. Clockrawbits,dirty bytes,
+fullgeneration/lookup mismatches,referencewrap/invalid/null,aliasID/src and warning
+mutations preserve native results. All native helpers remain intact except actual
+external scene/owned-data deletion and warning boundaries. Initial failed logs kept.
+
+Headcheck contained transient missing old pack-index warnings during shared repack;
+pack is nowgone,no gc/repack process,no error on currentgit commands. Own published
+source hashes compare exact to worktree for actorheader/source/oracle;all targets
+compiled and originalcall oracle finished0. No Git object/maintenance edits made.
+Artifacts actor-pool/{revision,headcheck,oracle,initial-oracle}.log/txt. Puredependency
+port;no actualGame actor/wind/audio/wholecorpus/Feel or native resource-placement claim.
