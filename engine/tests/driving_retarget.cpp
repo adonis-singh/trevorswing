@@ -49,22 +49,56 @@ int main(int argc, char** argv) {
     msm2::pose::Matrix parent{};
     for (int i = 0; i < 4; ++i) parent.m[i][i] = 1;
     FILE* positions = argc > 5 ? std::fopen(argv[5], "w") : nullptr;
-    if (positions) std::fprintf(positions, "clip,sample,kind,joint,parent,x,y,z\n");
+    if (positions) std::fprintf(positions, "clip,sample,kind,joint,parent,x,y,z,name\n");
     uint64_t checks = 0, failed = 0, posed = 0;
     double worst = 0;
     for (size_t clip = 0; clip < clips.clips().size(); ++clip) {
         for (int sample = 0; sample <= 16; ++sample) {
+            parent = {};
+            for (int i = 0; i < 4; ++i) parent.m[i][i] = 1;
+            // Odd samples attach to a translated seat turned 90 degrees; rendered even samples stay local.
+            if (sample & 1) {
+                parent.m[0][0] = parent.m[2][2] = 0;
+                parent.m[0][2] = -1;
+                parent.m[2][0] = 1;
+                parent.m[3][0] = 8;
+                parent.m[3][1] = -3;
+                parent.m[3][2] = 11;
+            }
             const float time = clips.duration(uint32_t(clip)) * (sample / 16.f);
             auto sourceLocal = rest;
             const tse::PedComposer::Layer layer{{uint32_t(clip), 0, 0}, {1, 0, 0}, 1, time, 1};
             composer.pose({&layer, 1}, sourceLocal);
             const auto source = ped.boneWorld(sourceLocal, tse::Mat34::identity());
             const auto target = retarget.pose(source, parent);
+            const size_t root = names.at("SKEL_ROOT");
+            const auto& sr = source[root].m;
+            const auto& tr = target.model[retarget.targetJoint(uint32_t(root))].m[3];
+            float rootWant[3] = {-sr[3] * retarget.rootScale(), sr[11] * retarget.rootScale(),
+                                 sr[7] * retarget.rootScale()};
+            if (sample & 1) {
+                const float x = rootWant[0];
+                rootWant[0] = rootWant[2] + 8;
+                rootWant[1] -= 3;
+                rootWant[2] = -x + 11;
+            }
+            for (int i = 0; i < 3; ++i) {
+                ++checks;
+                if (!(std::abs(tr[i] - rootWant[i]) < 1e-5f)) {
+                    if (failed++ < 12) std::printf("%s sample%d root%d got%.9g want%.9g\n",
+                                                  clips.name(uint32_t(clip)), sample, i, tr[i], rootWant[i]);
+                }
+            }
             for (const auto& [a, b] : aims) {
                 const int ta = retarget.targetJoint(uint32_t(a)), tb = retarget.targetJoint(uint32_t(b));
                 const auto& am = source[a].m;
                 const auto& bm = source[b].m;
-                const double sd[3] = {double(am[3]) - bm[3], double(bm[11]) - am[11], double(bm[7]) - am[7]};
+                double sd[3] = {double(am[3]) - bm[3], double(bm[11]) - am[11], double(bm[7]) - am[7]};
+                if (sample & 1) {
+                    const double x = sd[0];
+                    sd[0] = sd[2];
+                    sd[2] = -x;
+                }
                 const auto& at = target.model[ta].m[3];
                 const auto& bt = target.model[tb].m[3];
                 const double td[3] = {double(bt[0]) - at[0], double(bt[1]) - at[1], double(bt[2]) - at[2]};
@@ -81,11 +115,12 @@ int main(int argc, char** argv) {
             }
             if (positions && sample % 2 == 0) {
                 for (size_t i = 0; i < source.size(); ++i)
-                    std::fprintf(positions, "%zu,%d,gta,%zu,%d,%.9g,%.9g,%.9g\n", clip, sample, i, bones[i].parent,
-                                 -source[i].m[3], source[i].m[11], source[i].m[7]);
+                    std::fprintf(positions, "%zu,%d,gta,%zu,%d,%.9g,%.9g,%.9g,%s\n", clip, sample, i, bones[i].parent,
+                                 -source[i].m[3], source[i].m[11], source[i].m[7], skeleton.str(bones[i].name));
                 for (size_t i = 0; i < target.model.size(); ++i)
-                    std::fprintf(positions, "%zu,%d,%s,%zu,%d,%.9g,%.9g,%.9g\n", clip, sample, hero.c_str(), i,
-                                 model.joints[i].parent, target.model[i].m[3][0], target.model[i].m[3][1], target.model[i].m[3][2]);
+                    std::fprintf(positions, "%zu,%d,%s,%zu,%d,%.9g,%.9g,%.9g,%s\n", clip, sample, hero.c_str(), i,
+                                 model.joints[i].parent, target.model[i].m[3][0], target.model[i].m[3][1], target.model[i].m[3][2],
+                                 model.joints[i].name.c_str());
             }
             ++posed;
         }

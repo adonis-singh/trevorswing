@@ -855,7 +855,7 @@ Pinned high_swings5666 still fails1/14 graph checks and is retained. Logs initan
 
 The user approved GTA driving clips/timing/IK on Peter, standalone only (board13:09). DrivingRetargeter takes
 GTA character-space object matrices in imported ped bone order and the selected MSM2 model/rig. It reads the
-existing anim/bonemap.tsv; its57 mappings share the same rest aim/side alignment as the inverse GTA-host
+existing anim/bonemap.tsv; its55 mappings share the same rest aim/side alignment as the inverse GTA-host
 adaptation. World rotation deltas transfer through the rest alignment, aimed bones follow their source
 segment, leaf alignment follows parents, and unmapped local transforms stay at the selected rig bind.
 Root offsets use target/source leg length; actor/seat placement remains the caller's parent transform.
@@ -878,3 +878,13 @@ remapping it. Empty(0) can return nonzero sorted hashes, so the earlier all-zero
 Run now labels every matrix from the original rig joint table; its native numeric arrays remain untouched.
 The pose oracle compares every public hash query with the corresponding original executable matrix for
 every tree. Retarget tests and native pose/root/matrix checks are running on the corrected shared build.
+
+The first eight-frame skeleton sheet exposed a driving origin mismatch: the target inherited MSM2's standing
+a_body bind height above GTA's seat origin. The adapter now anchors a_body at the leg-scaled source SKEL_ROOT
+position under the caller's parent. This lets the native GTA actor/seat transform remain the attachment origin.
+Expanded checks cover root placement and a translated, 90-degree turned seat on alternate samples.
+
+Shared5ca84709 pose/root/matrix/hash queries: Peter484000/0, Miles496000/0. The full pinned32 graph rerun
+is numerically unchanged (root5131/0, instance locators3268/0, swing queries27223/0, event times1150/0,
+trick5/0; fall mode159/1085 failures, entity2586/23068 failures). Recorded entity queries exercise locators,
+so the direct hash fix does not close that remaining timing/modifier gap. Logs graph-joint-order/*.log.

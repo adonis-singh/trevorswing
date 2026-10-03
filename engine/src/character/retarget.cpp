@@ -202,7 +202,9 @@ msm2::pose::Pose DrivingRetargeter::pose(std::span<const Mat34> source, const ms
                                            {local.r[2].x, local.r[2].y, local.r[2].z});
         std::memcpy(out.local[i].rot, &q, sizeof q);
     }
-    const HVec delta = (Position(converted[rootSource_]) - Position(sourceBind_[rootSource_])) * scale_;
+    // GTA's actor/seat origin is at SKEL_ROOT; the MSM2 bind root sits above its feet. Preserve the caller's
+    // GTA attachment origin, rather than adding that standing height to the seated pose.
+    const HVec delta = Position(converted[rootSource_]) * scale_ - Position(PoseMatrix(bind_.model[rootTarget_]));
     const int p = parents_[rootTarget_];
     const HVec localDelta = p < 0 ? delta : Transform(delta, msm2::InverseRigid(world[p]));
     out.local[rootTarget_].trans[0] += localDelta.x;

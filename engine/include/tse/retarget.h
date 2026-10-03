@@ -17,7 +17,8 @@ public:
     DrivingRetargeter(const CacheFile& sourcePed, const msm2::assets::Model& targetModel,
                       const msm2::pose::Rig& targetRig, const std::string& boneMap);
     // Source object matrices in GTA character space (Z up), in peds.tsc bone order. Actor/seat placement
-    // enters as parent in MSM2 space (Y up). Leaves unmapped target local joints at their bind transforms.
+    // enters as parent in MSM2 space (Y up), with the target root at the leg-scaled source root position.
+    // Leaves unmapped target local joints at their bind transforms.
     msm2::pose::Pose pose(std::span<const Mat34> source, const msm2::pose::Matrix& parent) const;
     // Source bone index -> target joint index for the native solver adapter, -1 when not mapped.
     int targetJoint(uint32_t sourceBone) const;
