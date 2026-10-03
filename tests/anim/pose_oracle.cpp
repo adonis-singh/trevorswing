@@ -5,6 +5,7 @@
 // mask, hashes, flags), model matrices and root motion (0x2936380, quaternion + translation) word for word.
 // Needs the game files.
 // Usage: pose_oracle [trees] [peter|miles]
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
