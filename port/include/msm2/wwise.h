@@ -7,15 +7,16 @@
 
 namespace msm2::wwise {
 
-// The aoTuV 6.03 codebook library Wwise's Vorbis setups name by 10-bit id, from the loaded exe image
-// (msm2::loadImage): 598 packed codebooks; RVA 0xaab5960 holds a pointer to each and one past the last.
+// The aoTuV6.03 Vorbis library in ww2ogg's packed-codebook format (books followed by LE u32 offsets).
+// tools/wwise_codebooks.py imports the user's library into ignored data/audio; no executable image is read.
 class Codebooks {
  public:
-  explicit Codebooks(uint64_t imageBase);
+  explicit Codebooks(std::span<const uint8_t> packed);
   std::span<const uint8_t> Get(uint32_t id) const;
 
  private:
-  const uint8_t* const* table_;
+  std::vector<uint8_t> data_;
+  std::vector<uint32_t> offsets_;
 };
 
 // Media analysis from the akd chunk (source +0x10, 0x4dae400): two linear normalization gains, envelope

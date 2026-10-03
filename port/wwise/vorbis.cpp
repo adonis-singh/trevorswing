@@ -273,11 +273,25 @@ class OggWriter {
 
 }  // namespace
 
-Codebooks::Codebooks(uint64_t imageBase) : table_(reinterpret_cast<const uint8_t* const*>(imageBase + 0xaab5960)) {}
+// ww2ogg/src/codebook.cpp: the final LE u32 points at the offset table; its final entry is data size.
+Codebooks::Codebooks(std::span<const uint8_t> packed) {
+  if (packed.size() < 4) Fail("packed codebooks missing index");
+  const uint32_t table = Get<uint32_t>(packed.data() + packed.size() - 4);
+  if (table > packed.size() - 4 || packed.size() - table != 599 * 4)
+    Fail("packed codebooks are not the 598-entry aoTuV6.03 library");
+  offsets_.reserve(599);
+  for (size_t i = 0; i < 599; ++i) {
+    const uint32_t offset = Get<uint32_t>(packed.data() + table + i * 4);
+    if (offset > table || (i == 0 ? offset != 0 : offset <= offsets_.back()))
+      Fail("packed codebook offset out of range or out of order");
+    offsets_.push_back(offset);
+  }
+  data_.assign(packed.begin(), packed.begin() + table);
+}
 
 std::span<const uint8_t> Codebooks::Get(uint32_t id) const {
-  if (id >= 598) Fail("codebook id out of range");
-  return {table_[id], table_[id + 1]};
+  if (id >= offsets_.size() - 1) Fail("codebook id out of range");
+  return {data_.data() + offsets_[id], offsets_[id + 1] - offsets_[id]};
 }
 
 // fmt {u16 0xFFFF, u16 channels, u32 rate, ..., u16 0x30 at 0x10; at 0x18 u32 samples, at 0x28 u32 setup offset in

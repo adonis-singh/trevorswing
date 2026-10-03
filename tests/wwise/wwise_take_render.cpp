@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "msm2/assets.h"
-#include "msm2/image.h"
 #include "msm2/wwise.h"
 #include "msm2/wwise_player.h"
 
@@ -51,7 +50,16 @@ int main(int argc, char** argv) {
   }
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
   const msm2::assets::Archives archives(install);
-  const Codebooks books(msm2::loadImage(install));
+  std::ifstream bookFile("data/audio/packed_codebooks_aoTuV_603.bin", std::ios::binary | std::ios::ate);
+  if (!bookFile) {
+    std::fprintf(stderr, "cannot open packed codebooks (run tools/wwise_codebooks.py)\n");
+    return 1;
+  }
+  std::vector<uint8_t> packed(size_t(bookFile.tellg()));
+  bookFile.seekg(0);
+  bookFile.read(reinterpret_cast<char*>(packed.data()), std::streamsize(packed.size()));
+  if (!bookFile) return 1;
+  const Codebooks books(packed);
   std::vector<std::vector<uint8_t>> assets;
   std::vector<std::unique_ptr<Bank>> banks;
   Hierarchy h;

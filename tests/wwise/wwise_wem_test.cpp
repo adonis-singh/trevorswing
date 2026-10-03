@@ -17,7 +17,6 @@
 #include <string>
 #include <vector>
 
-#include "msm2/image.h"
 #include "msm2/wwise.h"
 #include "oracle.h"
 
@@ -145,7 +144,21 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "usage: wwise_wem_test <data/audio/vgmstream>\n");
     return 2;
   }
-  const msm2::wwise::Codebooks books(msm2::loadImage(std::string(std::getenv("HOME")) + "/Games/MSM2"));
+  const auto packed = ReadFile(fs::path(argv[1]).parent_path() / "packed_codebooks_aoTuV_603.bin");
+  const msm2::wwise::Codebooks books(packed);
+  const auto& native = ts::Oracle::get().exe;
+  size_t codebookBytes = 0;
+  for (uint32_t id = 0; id < 598; ++id) {
+    const auto got = books.Get(id);
+    const auto* first = reinterpret_cast<const uint8_t*>(native.ref<uint64_t>(0xaab5960 + id * 8));
+    const auto* end = reinterpret_cast<const uint8_t*>(native.ref<uint64_t>(0xaab5960 + (id + 1) * 8));
+    if (got.size() != size_t(end - first) || std::memcmp(got.data(), first, got.size())) {
+      std::fprintf(stderr, "packed codebook %u differs from native library\n", id);
+      return 1;
+    }
+    codebookBytes += got.size();
+  }
+  std::printf("codebooks: 598 entries/%zu native bytes match\n", codebookBytes);
   std::vector<fs::path> wems;
   for (const auto& e : fs::directory_iterator(argv[1]))
     if (e.path().extension() == ".wem") wems.push_back(e.path());

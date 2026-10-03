@@ -24,7 +24,11 @@ MSM2 runs Wwise 2022.1: soundbank BKHD version 145. Formats follow vgmstream (`s
 - The setup is packed (ww2ogg "v62"): codebooks are 10-bit ids into the aoTuV 6.03 library, and the floor, residue,
   mapping and mode fields are trimmed. MSM2's exe carries the library: 598 packed codebooks from file offset 0x8c26020,
   with a pointer table at RVA 0xaab5960 (599 entries, the last one past the end). It's byte-identical to vgmstream's
-  `vcb_list_aotuv603`. `msm2::wwise::Codebooks` reads it from the image `msm2::loadImage` loads.
+  `vcb_list_aotuv603`. `tools/wwise_codebooks.py` imports the installed table to ignored
+  `data/audio/packed_codebooks_aoTuV_603.bin` (598 books/71991 bytes plus599 LE u32 offsets).
+  `msm2::wwise::Codebooks` owns a validated copy of this packed library and reads no executable. The offset
+  footer follows [ww2ogg's library format](https://github.com/hcs64/ww2ogg/blob/master/src/codebook.cpp).
+  The native decoder test compares every imported book byte with the executable's table before media checks.
 - Audio packets have no type bit and no long-window neighbour flags, and their mode field is at least one bit wide.
   With one mode (the 6-12 kHz media, short and long blocks both 512) every packet still starts with a 0 mode bit,
   while Vorbis I codes ilog(modes - 1) = 0 bits. vgmstream keeps the bit and its libvorbis decode matches ours with the
