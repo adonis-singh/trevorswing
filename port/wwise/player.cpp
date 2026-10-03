@@ -239,6 +239,14 @@ struct Player::Impl {
     uint64_t chain;       // the continuous container chain that started it (0 none) and its child number
     uint32_t child;
     uint64_t fadeOutAt, fadeOut;  // a crossfade's linear fade-out: start frame, frames (0 none)
+    const Bus* hdr;               // this frame's HDR bus (none before the voice starts), its compressed level (dB)
+    float hdrTop, hdrGain;        // and the HDR gain (linear)
+  };
+  // An HDR bus (CAkHdrBus, 0x1e0 bytes: set up by 0x4dd3000, updated by 0x4dd3f90): the frame's loudest voice
+  // level (+0x1c8), the window top after release (+0x1cc) and plus the bus's level (+0x1d0), in dB.
+  struct Hdr {
+    float peak = -4096, top = -4096, window = -4096;
+    float threshold, ratioCoef, releaseCoef;
   };
   // A continuous container playing on an object: its own CAkRandomInfo and loop state (the continuous pick
   // 0x4de3730), the transition mode and time (0x4de5470, 0x4de54b0), and its current child's start and end frames.
@@ -277,6 +285,7 @@ struct Player::Impl {
   uint64_t chainIds = 0;
   std::unordered_map<uint64_t, std::unordered_map<uint32_t, float>> rtpcs;  // object (0 global) -> game parameter
   std::map<const RtpcCurve*, CurveTable> tables;
+  std::map<const Bus*, Hdr> hdrs;
   std::map<std::string, uint32_t> skipped;
   std::set<std::pair<const void*, std::string>> noted;
 
@@ -322,7 +331,8 @@ struct Player::Impl {
     for (const Node* n = &sound; n; n = h.FindNode(n->base.parent))
       note(n->base.rtpcs, {Param::Volume, Param::Pitch, Param::MakeUpGain, Param::OutputBusVolume});
     for (const Bus* b = &OutputBus(sound);; b = &h.BusAt(b->parent)) {
-      note(b->rtpcs, {Param::Volume, Param::Pitch, Param::BusVolume, Param::MakeUpGain});
+      note(b->rtpcs, {Param::Volume, Param::Pitch, Param::BusVolume, Param::MakeUpGain, Param::HdrBusThreshold,
+                      Param::HdrBusReleaseTime, Param::HdrBusRatio});
       if (!b->parent) return;
     }
   }
@@ -556,20 +566,104 @@ struct Player::Impl {
     return b->device;
   }
 
-  // The voice's volume in dB beyond its own: OutputBusVolume and the RTPC curves over its nodes, then each bus's
-  // volumes, makeup gain, states and RTPC curves up to the device.
+  // A bus's volumes, makeup gain, states and RTPC curves and those of its parents up to the device, in dB.
+  float BusChainVolume(const Bus& from, uint64_t obj) {
+    float db = 0;
+    for (const Bus* b = &from;; b = &h.BusAt(b->parent)) {
+      db += PropF(b->props, Prop::Volume) + PropF(b->props, Prop::BusVolume) + PropF(b->props, Prop::MakeUpGain) +
+            StateSum(h, b->stateGroups, states, {Param::Volume, Param::BusVolume, Param::MakeUpGain}) +
+            RtpcSum(obj, b->rtpcs, {Param::Volume, Param::BusVolume, Param::MakeUpGain});
+      if (!b->parent) return db;
+    }
+  }
+
+  // The voice's volume in dB beyond its own: OutputBusVolume and the RTPC curves over its nodes, then its output
+  // bus chain.
   float ChainVolume(const Playing& v) {
     float db = 0;
     for (const Node* n = v.sound; n; n = h.FindNode(n->base.parent))
       db += PropF(n->base.props, Prop::OutputBusVolume) +
             StateSum(h, n->base.stateGroups, states, {Param::OutputBusVolume}) +
             RtpcSum(v.obj, n->base.rtpcs, {Param::Volume, Param::MakeUpGain, Param::OutputBusVolume});
-    for (const Bus* b = &OutputBus(*v.sound);; b = &h.BusAt(b->parent)) {
-      db += PropF(b->props, Prop::Volume) + PropF(b->props, Prop::BusVolume) + PropF(b->props, Prop::MakeUpGain) +
-            StateSum(h, b->stateGroups, states, {Param::Volume, Param::BusVolume, Param::MakeUpGain}) +
-            RtpcSum(v.obj, b->rtpcs, {Param::Volume, Param::BusVolume, Param::MakeUpGain});
-      if (!b->parent) return db;
+    return db + BusChainVolume(OutputBus(*v.sound), v.obj);
+  }
+
+  // An HDR parameter of a bus (0x4dd6330 threshold and ratio, 0x4dd6230 release): its RTPC curve's value when it
+  // has one, else the prop, else the exe's default (the AkPropID defaults at 0xaaae5c0).
+  float HdrParam(const Bus& b, Prop prop, Param param, float byDefault) {
+    for (const RtpcCurve& r : b.rtpcs) {
+      if (Param(r.param) != param) continue;
+      if (r.type != 0 || r.accum != 1) Fail("HDR RTPC curve other than an exclusive game parameter", b.id);
+      uint32_t segment = 0;
+      return tables.try_emplace(&r, r.curve).first->second.Eval(GameParameterValue(0, r.rtpc), segment);
     }
+    const uint32_t* v = Value(b.props, prop);
+    return v ? F(*v) : byDefault;
+  }
+
+  // The threshold, 1 - 1 / ratio and per-frame release coefficient exp(-frame / (rate * release)). The exe reads
+  // them at the bus's creation (0x4dd3000) and again in its update when they changed; this reads them each frame.
+  void ReadHdr(const Bus& b, Hdr& w) {
+    if (!(b.hdrBits & 2)) Fail("HDR bus with linear release not ported", b.id);
+    w.threshold = HdrParam(b, Prop::HdrBusThreshold, Param::HdrBusThreshold, 96);
+    w.ratioCoef = 1.f - 1.f / HdrParam(b, Prop::HdrBusRatio, Param::HdrBusRatio, 16);
+    const float release = HdrParam(b, Prop::HdrBusReleaseTime, Param::HdrBusReleaseTime, 1);
+    w.releaseCoef = release > 0 ? std::exp(-float(kFrame) / (float(kRate) * release)) : 0;
+  }
+
+  // The HDR bus a sound reaches: the nearest bus with bIsHdrBus from its output bus up, or none.
+  const Bus* HdrBus(const Node& sound) const {
+    for (const Bus* b = &OutputBus(sound);; b = &h.BusAt(b->parent)) {
+      if (b->hdrBits & 1) return b;
+      if (!b->parent) return nullptr;
+    }
+  }
+
+  // The node whose settings of an advanced-settings group a sound uses: the nearest (sound first) with the group's
+  // override flag (1 HDR envelope, 2 analysis), else the top one.
+  const Node& Overriding(const Node& sound, uint8_t overrideFlag) const {
+    const Node* n = &sound;
+    while (!(n->base.hdrBits & overrideFlag))
+      if (const Node* p = h.FindNode(n->base.parent)) n = p;
+      else break;
+    return *n;
+  }
+
+  // The HDR steps of the exe's volume pass 0x4dd3630, once per audio frame: each started voice's level raises its
+  // HDR bus's peak when its active range is above 0 (0x4e3bc30), and records its own level compressed by the
+  // threshold and ratio; each bus's window top follows its peak with an instant attack and the release
+  // (0x4dd3f90); then each voice is attenuated by the bus's level minus the larger of the window and its own
+  // compressed level (0x4e3c3e0). Levels are dB sums here, where the exe takes 20 log10 of linear gains.
+  void RunHdr(uint64_t now, uint64_t end) {
+    std::map<const Bus*, float> levels;
+    const auto level = [&](const Bus& b) { return levels.try_emplace(&b, BusChainVolume(b, 0)).first->second; };
+    for (Playing& v : playing) {
+      v.hdr = v.start < end ? HdrBus(*v.sound) : nullptr;
+      if (!v.hdr) continue;
+      auto [at, added] = hdrs.try_emplace(v.hdr);
+      Hdr& w = at->second;
+      if (added) ReadHdr(*v.hdr, w);
+      const float l = v.volume + Modified(v, Prop::Volume, now) + ChainVolume(v), o = level(*v.hdr);
+      const Node& envelope = Overriding(*v.sound, 1);
+      if (envelope.base.hdrBits & 8) Note(v.sound, "HDR envelope, the voice's level used");
+      if (Overriding(*v.sound, 2).base.hdrBits & 4) Note(v.sound, "loudness normalization");
+      const uint32_t* range = Value(envelope.base.props, Prop::HdrActiveRange);
+      if ((range ? F(*range) : 12.f) > 0) w.peak = std::max(w.peak, l);
+      v.hdrTop = w.threshold + o;
+      if (const float over = l - v.hdrTop; over > 0) v.hdrTop = over * w.ratioCoef + v.hdrTop;
+    }
+    for (auto& [b, w] : hdrs) {
+      const float o = level(*b);
+      ReadHdr(*b, w);
+      float target = w.threshold;
+      if (const float over = w.peak - o - w.threshold; over > 0) target = over * w.ratioCoef + w.threshold;
+      if (target >= w.top) w.top = target;
+      else w.top = (1.f - w.releaseCoef) * target + w.top * w.releaseCoef;
+      w.window = w.top + o;
+      w.peak = -4096;
+    }
+    for (Playing& v : playing)
+      v.hdrGain = v.hdr ? Pow10((level(*v.hdr) - std::max(hdrs.at(v.hdr).window, v.hdrTop)) * 0.05f) : 1.f;
   }
 
   // The voice's pitch in cents beyond its own: the RTPC curves over its nodes, then each bus's pitch, states and RTPC
@@ -681,9 +775,11 @@ void Player::RenderFrame(std::span<float, 2 * kFrame> out) {
     }
   }
   m.RunChains(end);
+  m.RunHdr(now_, end);
   for (auto& v : m.playing) {
     const size_t frames = v.pcm->samples.size() / v.pcm->channels;
-    const float base = std::pow(10.f, (v.volume + m.Modified(v, Prop::Volume, now_) + m.ChainVolume(v)) / 20);
+    const float base =
+        std::pow(10.f, (v.volume + m.Modified(v, Prop::Volume, now_) + m.ChainVolume(v)) / 20) * v.hdrGain;
     const double step = v.rate * std::exp2((v.pitch + m.Modified(v, Prop::Pitch, now_) + m.ChainPitch(v)) / 1200);
     for (uint64_t f = std::max(v.start, now_); f < end && v.pcm; ++f) {
       const size_t i = size_t(v.pos);

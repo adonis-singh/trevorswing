@@ -27,7 +27,11 @@ enum class Prop : uint8_t {
   TransitionTime = 0x10,   // actions, ms
   Probability = 0x11,      // play actions, %
   OutputBusVolume = 0x18,  // nodes, dB
-  Loop = 0x3a,             // 0 forever, else the play count
+  HdrBusThreshold = 0x1b,  // buses, dB
+  HdrBusRatio = 0x1c,
+  HdrBusReleaseTime = 0x1d,  // s
+  HdrActiveRange = 0x21,     // nodes, dB
+  Loop = 0x3a,               // 0 forever, else the play count
   InitialDelay = 0x3b,     // s
 };
 
@@ -37,6 +41,9 @@ enum class Param : uint16_t {
   Pitch = 0x2,
   BusVolume = 0x5,
   MakeUpGain = 0x7,
+  HdrBusThreshold = 0x22,
+  HdrBusReleaseTime = 0x23,
+  HdrBusRatio = 0x24,
   OutputBusVolume = 0x2b,
 };
 
@@ -112,7 +119,7 @@ class Player {
   void SetRtpc(uint64_t obj, uint32_t rtpc, float value);
   void PostEvent(uint64_t obj, uint32_t event);
   // Mixes the next audio frame (kFrame stereo frames, interleaved) into `out`: each sound resampled linearly by its
-  // pitch, a mono one on both channels at -3 dB.
+  // pitch, a mono one on both channels at -3 dB, after the frame's HDR window.
   void RenderFrame(std::span<float, 2 * kFrame> out);
   uint64_t frames() const { return now_; }
   // What was not ported and did nothing, with counts: sounds whose bus chain ends on a device other than the speakers
@@ -121,7 +128,8 @@ class Player {
   // power crossfades (played linear), game parameter actions, set/reset actions on a bus, transitions on a curve other
   // than linear (applied at once); per curve or game parameter once: RTPC curves on parameters other than volume,
   // makeup gain, pitch, output bus volume (nodes) and bus volume (buses), RTPC curves not on a game parameter, game
-  // parameter ramping (applied at once) and built-in game parameters (their default used).
+  // parameter ramping (applied at once) and built-in game parameters (their default used); per sound once: the HDR
+  // envelope (the voice's level used) and loudness normalization.
   const std::map<std::string, uint32_t>& skipped() const;
 
  private:

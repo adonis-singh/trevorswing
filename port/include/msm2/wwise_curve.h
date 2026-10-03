@@ -27,4 +27,10 @@ struct CurveTable {
   uint8_t scaling;
 };
 
+// The exe's fast 10^v (0x4cf3834; inlined as dB to linear, Pow10(dB * 0.05), in the HDR code): 0 below -37.
+float Pow10(float v);
+
+// The exe's fast 20 log10(x) for x > 0 (inlined in 0x4cf38f0, 0x4dd4206 and 0x4e3c0dd).
+float LinToDb(float x);
+
 }  // namespace msm2::wwise

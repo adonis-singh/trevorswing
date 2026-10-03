@@ -153,6 +153,34 @@ Controller Speaker 1334442663 (0x00B30007) and No Output 2317455096 (0x00B50007)
 sounds go to Wwise Motion, among them all 517 Seismix 0x00830402 and 14 0x00840402 sounds; the other 20,089 go to
 System through master 2392784291.
 
+HDR: every hero sound reaches the speakers through HDR bus 3587590657 (bIsHdrBus, exponential release; threshold
+0, ratio 2 or the exclusive RTPC 1672270189 on parameter 0x24, release 0.05 s; its EQ shareset 750878164 has one
+band on at 0 dB gain). The exe's volume pass 0x4dd3630 runs once per audio frame:
+- Buses, top down: each bus's +0x14 is its level in dB down to the device (20 log10 of its gain plus its parent's).
+- Voices (0x4e3bc30): a connection's level +0x19c is 20 log10 of the voice's gain (its volume, fades and
+  attenuation) plus its output bus's +0x14. When the voice's byte +0x200 has bit 7 and minus its envelope (vf 0x60
+  of its VPL node when +0x13f bit 0, else 0) is below its active range +0xc0, the level plus the envelope raises
+  the HDR bus's peak +0x1c8. The voice keeps, per HDR bus, its own compressed level: threshold + o, plus
+  (level - threshold - o) (1 - 1/ratio) when positive, o being the HDR bus's +0x14.
+- HDR buses (0x4dd3f90, CAkHdrBus of 0x1e0 bytes made by 0x4dd3000 when the bus flags 0xe0000 are set): target =
+  threshold, plus (peak - o - threshold) (1 - 1/ratio) when positive; the window top +0x1cc takes a higher target
+  at once and otherwise moves to (1 - c) target + c top, c = expf(-1024 / (48000 release)) (+0x1d4); +0x1d0 =
+  top + o; the peak goes back to -4096. Threshold, ratio and release come from 0x4dd6330 / 0x4dd6230: an RTPC
+  curve on parameter 0x22, 0x24 or 0x23 when the bus has one, else the prop 0x1b, 0x1c or 0x1d, else the AkPropID
+  defaults at 0xaaae5c0 (96, 16, 1; HDRActiveRange 0x21 is 12). The linear release mode keeps the top in linear
+  gain; it is not ported (no hero bus uses it).
+- Gain (0x4e3c3e0): each connection's gain is multiplied by 10^((o - max(+0x1d0, own compressed level)) / 20),
+  with the exe's fast Pow10 and log (`msm2/wwise_curve.h`).
+
+The port follows these steps with dB sums for the levels. Two parts are not traced and are inferred: which voices
+have bit 7 (the port counts every voice) and where the active range comes from (the port takes prop 0x21 of the
+nearest node with bOverrideHdrEnvelope, else the top node; 6,093 hero nodes set it to 0, so those never raise the
+window). Not ported: the envelope and loudness normalization. 6,517 hero sounds have bNormalizeLoudness and
+bEnableEnvelope in their advanced settings (wwiser `bOverride*` bits 0-1). Both come from the media's `akd ` chunk
+(1,736 of 1,858 hero media; parsed by 0x4daf740 into the source's +0x10): f32 loudness normalization gain (linear,
+0.26-0.69 in the samples read), f32 downmix normalization gain (1), u32 envelope points, f32 envelope peak (dB),
+then 6-byte points {u32 sample position, u16 attenuation in dB below full scale; the peak is minus the least}.
+
 Continuous containers (20 in the hero banks, all random, most looping forever; transition modes 0 none x1, 1
 crossfade amp x9, 2 crossfade power x3, 5 trigger rate x7) play a chain of children per post. Traced:
 - The continuation item (40 bytes, the PBI's list at +0x388) is {container, CAkRandomInfo*, loop state, ..}; the
@@ -173,8 +201,8 @@ its chain. Stop actions end the chains under their target.
 Not ported, counted by `Player::skipped`: the output to the other devices, source plugins (SoundSeed Woosh
 0x00780002, Sine 0x00640002), media with more than 2 channels (downmix), game parameter
 actions, game parameter ramping (applied at once), built-in game parameters (default used), RTPC curves on other
-parameters or of a type other than a game parameter, set/reset actions on buses, HDR (every hero sound reaches the speakers through HDR bus
-3587590657: threshold 0, ratio 2, release 0.05 s), ducking, fade curves other than linear (applied at once),
+parameters or of a type other than a game parameter, set/reset actions on buses, the HDR envelope and loudness
+normalization (below), ducking, fade curves other than linear (applied at once),
 attenuation and positioning, effects. Node props with a range still use the mean of the range. The 0x00830402
 sounds name a CAkFxCustom with a 774-byte block of synthesis parameters (frequencies, gains, envelopes) and no
 media: Sony's Seismix haptics synthesizer (company 64; source plugin vtable 0x8c4fee0, Init 0x4f0c640, Execute
@@ -223,6 +251,7 @@ from `init` and the 14 banks into a wav. dev/abilities_ground (925 posts, 185 s)
 where the take's do; continuous container 358944329 (crossfade amp, 1 s, forever) starts 23 times, each ended by
 the take's stops, the longest running children 2-8 from 112 to 128 s; 202856219 (trigger rate) ends at its child,
 which goes to Wwise Motion. 373 voices go to Wwise Motion (295 Seismix, 78 media). The take sets 17 game
-parameters on the 3 hero objects. The take also has the city bed, and ours is 7.1 dB louder on average (mean
--26.4 dB against -33.5; -25.8 before RTPC curves, -18.8 with the Motion voices, -17.2 before bus volumes) with no
-HDR or attenuation; 30 RTPC curves on parameters 3, 4, 16, 17, 24, 29-32, 36 and 38-40 are not applied.
+parameters on the 3 hero objects. The take also has the city bed, and ours is 5.0 dB louder on average (mean
+-28.5 dB against -33.5; -26.4 before HDR, -25.8 before RTPC curves, -18.8 with the Motion voices, -17.2 before bus
+volumes) without loudness normalization, the HDR envelope or attenuation (382 and 380 of the take's sounds use the
+first two); 29 RTPC curves on parameters 3, 4, 16, 17, 24, 29-32 and 38-40 are not applied.

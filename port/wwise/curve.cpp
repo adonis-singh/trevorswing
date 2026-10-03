@@ -18,7 +18,20 @@ constexpr float F(uint32_t bits) { return std::bit_cast<float>(bits); }
 
 constexpr float kHalfPi = F(0x3fc90fdb), kPi = F(0x40490fdb);
 
-// The exe's fast 10^v (0x4cf3834): v scaled into float bits, the mantissa through a quadratic; 0 below -37.
+// The dB scaling (0x4cf38f0): v in -1..1 to sign(v) * -20 log10(1 - |v|).
+float SliderToDb(float v) {
+  float sign, m;
+  if (v >= 0) {
+    sign = -1, m = v < 1.f ? v : 1.f;
+  } else {
+    sign = 1, m = v >= -1.f ? v : -1.f;
+  }
+  return LinToDb(sign * m + 1.f) * sign;
+}
+
+}  // namespace
+
+// v scaled into float bits, the mantissa through a quadratic.
 float Pow10(float v) {
   if (!(v >= -37.f)) return 0;
   const uint32_t i = uint32_t(int64_t(v * F(0x4bd49a78) + F(0x4e7e0000)));
@@ -29,15 +42,9 @@ float Pow10(float v) {
   return r * F(i & 0xff800000);
 }
 
-// The dB scaling (0x4cf38f0): v in -1..1 to sign(v) * -20 log10(1 - |v|), with the exe's fast log.
-float SliderToDb(float v) {
-  float sign, m;
-  if (v >= 0) {
-    sign = -1, m = v < 1.f ? v : 1.f;
-  } else {
-    sign = 1, m = v >= -1.f ? v : -1.f;
-  }
-  const uint32_t bits = std::bit_cast<uint32_t>(sign * m + 1.f);
+// The exponent times 20 log10(2) plus a rational fit of the mantissa's log.
+float LinToDb(float x) {
+  const uint32_t bits = std::bit_cast<uint32_t>(x);
   const float mant = F((bits & 0x7fffff) + 0x3f800000);
   const float up = mant + 1.f;
   float num = mant * mant * mant - 1.f;
@@ -48,10 +55,8 @@ float SliderToDb(float v) {
   num /= den;
   exp *= F(0x40c0a8c2);
   num *= 20.f;
-  return (num + exp) * sign;
+  return num + exp;
 }
-
-}  // namespace
 
 CurveTable::CurveTable(const Curve& curve) : scaling(curve.scaling) {
   if (curve.points.empty()) Fail("curve without points");
