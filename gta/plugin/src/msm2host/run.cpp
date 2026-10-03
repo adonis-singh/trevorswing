@@ -342,14 +342,18 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     float GraphTime() override { return m.graph.LayerTime(0); }
     bool GraphNearEnd() override { return m.graph.NearEnd(0.05f, 0); }
     bool LayerLooping() override { return proc.LayerLooping(); }
-    bool GraphRunning() override { return true; }  // graph +0xa0 bit 0 set, +0xa8 bit 0 clear: the graph runs
+    bool GraphRunning() override {
+        // 0x1305251: graph +0xa0 layer presence and +0xa8 ended mask. Release retains fading instances.
+        return !m.graph.Layer(0).empty() && !(m.graph.Completion().ended & 1);
+    }
     bool AvoidHoldsGait() override { return false; }
     bool HasCombat() override { return false; }  // STAND-IN: combat component 0xb2639b0 not hosted
     int32_t CrowdMode() override { return 0; }
     void ClearMoverFacingSpeed() override { m.mv().facingSpeed = 0.0f; }
-    // 0x32580f0(entity, hash, 1): a probe of the class whose clip groups resolve (0x28d7b40); the host graph's
-    // classes all resolve.
-    bool ClipAvailable(uint32_t hash) override { return m.graph.data().classes.count(hash) != 0; }
+    // 0x32580f0(entity, hash, 1): a registered class must also resolve a clip through 0x28d7b40.
+    bool ClipAvailable(uint32_t hash) override {
+        return m.graph.data().classes.count(hash) != 0 && m.graph.Ready(m.graph.Probe(hash)) != 0;
+    }
     int32_t GaitIndex() override {
         const uint32_t v = proc.GraphU(kGaitVar);
         const std::vector<uint32_t>& e = m.tun->gaitEnum;
@@ -362,6 +366,10 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
         return c ? int32_t(c->cls->hash()) : 0;
     }
     bool ClipAcquire(uint32_t hash) override {
+        if (!m.graph.data().classes.count(hash)) {
+            m.probe = nullptr;
+            return false;
+        }
         m.probe = &m.graph.Probe(hash);
         return true;
     }
@@ -369,7 +377,7 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
         m.graph.SetInstanceTag(*m.probe, var, m.tun->gaitHash(index));
     }
     void ClipEnum(uint32_t var, int32_t value) override { m.graph.SetInstanceVar(*m.probe, var, uint32_t(value)); }
-    bool ClipReady() override { return true; }  // 0x28d7b40: the host graph's clip groups all resolve
+    bool ClipReady() override { return m.probe && m.graph.Ready(*m.probe) != 0; }  // 0x28d7b40
     void ClipRelease() override { m.probe = nullptr; }
 
     // RunFacingEnv
