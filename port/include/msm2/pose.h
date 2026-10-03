@@ -80,6 +80,10 @@ class Commands {
   // 0x291fea0: pushes the clip at +8 t, +0xc t1, +0x10 t0, with a clip node's flags and handle (node +0x48). A clip
   // with nothing to sample pushes Empty(2) instead and returns null.
   uint8_t* Clip(const pose::Clip& clip, uint32_t handle, float t, float t1, float t0, uint32_t flags, uint8_t tag);
+  // Registers the native modifier for this command buffer; handles belong to this buffer, not the game's pool.
+  uint8_t* ClipModified(const pose::Clip& clip, const Modifier* modifier, float t, float t1, float t0,
+                        uint32_t flags, uint8_t tag);
+  std::span<const Modifier* const> Modifiers() const { return modifiers_; }
   // 0x291f940: replaces the top two nodes by their blend: mode 1 lerp, 2 additive, 3 lerp B, 4 difference; d, e, f
   // the command's bytes +0xd..+0xf, bit3 its flags bit 3.
   uint8_t* Blend(float weight, uint8_t mode, uint8_t tag, uint8_t d, uint8_t e, uint8_t f, bool bit3);
@@ -97,6 +101,7 @@ class Commands {
 
  private:
   std::vector<uint8_t> buffer_;
+  std::vector<const Modifier*> modifiers_;
 };
 
 // One joint of the local pose as the exe keeps it: scale (w unused), rotation quaternion xyzw, translation.

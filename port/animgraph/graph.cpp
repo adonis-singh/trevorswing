@@ -748,7 +748,9 @@ void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit) const {
         if (cmds) {
           flags |= uint8_t((in.stepPhase < 0.0f ? 1 : 0) | (in.flags & kLoop ? 2 : 0));
           if (in.flags & 0x10000000) Fail("clip node of an instance with flag 0x10000000 (0x291fba0, not ported)");
-          cmds->Clip(emit->clips.Get(c->key), At<uint32_t>(b, off + 0x48), t, t, t0, flags, tag);
+          // 0x28dbef0 resolves the clip and its animset/model modifier together (0x28f87c0). A recorded blob's
+          // +0x48 is a game-pool handle; the host builds the same modifier from this stack's bone data.
+          cmds->ClipModified(emit->clips.Get(c->key), emit->clips.Modifier(c->key), t, t, t0, flags, tag);
         }
         ClipRecord(Rec(b, off), *c, t);
       }
@@ -1060,9 +1062,12 @@ pose::Pose Graph::InstancePose(const Instance& in, float t, const Clips& clips, 
   return pose::Run(cmds, rig, identity);
 }
 
-Clips::Clips(const assets::Archives& archives, std::span<const std::string> animsets) : archives_(archives) {
+Clips::Clips(const assets::Archives& archives, std::span<const std::string> animsets, const pose::Rig& rig)
+    : archives_(archives) {
   for (const std::string& path : animsets) {
     const std::vector<uint8_t> asset = archives.Extract(path);
+    modifiers_.push_back(std::make_unique<pose::Modifier>(rig, asset));
+    const pose::Modifier* modifier = modifiers_.back()->Empty() ? nullptr : modifiers_.back().get();
     const auto lookup = assets::Dat1(asset).Section(0xB79CF1D7);
     for (size_t o = 0; o + 24 <= lookup.size(); o += 24) {
       uint32_t key, kind;
@@ -1070,9 +1075,15 @@ Clips::Clips(const assets::Archives& archives, std::span<const std::string> anim
       std::memcpy(&key, lookup.data() + o, 4);
       std::memcpy(&kind, lookup.data() + o + 4, 4);
       std::memcpy(&id, lookup.data() + o + 12, 8);
-      if (kind != 1) assets_.emplace(key, id);
+      if (kind != 1 && assets_.emplace(key, id).second) modifierOf_.emplace(key, modifier);
     }
   }
+}
+
+const pose::Modifier* Clips::Modifier(uint32_t key) const {
+  const auto it = modifierOf_.find(key);
+  if (it == modifierOf_.end()) Fail("modifier clip key in no animset of the stack", key);
+  return it->second;
 }
 
 const pose::Clip& Clips::Get(uint32_t key) const {

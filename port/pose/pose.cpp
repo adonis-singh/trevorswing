@@ -96,7 +96,7 @@ struct ModifierBuildState {
 thread_local ModifierBuildState* modifierBuildState = nullptr;
 uint64_t modifierScratch(uint64_t size) {
   if (!modifierBuildState) Fail("modifier allocator outside builder");
-  modifierBuildState->scratch.resize(size_t(size));
+  modifierBuildState->scratch.resize(std::max<size_t>(16, size_t(size)));
   return uint64_t(modifierBuildState->scratch.data());
 }
 void modifierAllocate(uint64_t out, uint64_t size) {
@@ -127,15 +127,14 @@ uint64_t poseAlloc(uint64_t arena, uint64_t size, uint64_t align) {
   std::abort();
 }
 
-// 0x28b6680 for an op's handle (+4): the pose modifier registered under it; none for 0.
+thread_local std::span<const Modifier* const> currentModifiers;
+// 0x28b6680 for an op's handle (+4): the modifier registered by Commands::Clip; none for 0.
 uint64_t poseModifier(uint64_t handle) {
   uint32_t h;
   std::memcpy(&h, reinterpret_cast<const void*>(handle), 4);
-  if (h != 0) {
-    std::fprintf(stderr, "msm2 pose: modifier handle %#x (0x28b6680) not ported\n", h);
-    std::abort();
-  }
-  return 0;
+  if (!h) return 0;
+  if (h > currentModifiers.size()) Fail("unregistered pose modifier handle");
+  return uint64_t(currentModifiers[h - 1]->Record());
 }
 
 #include "../../engine/src/core/lifted/runtime.h"
@@ -176,6 +175,14 @@ using namespace lifted;
 using namespace lifted::f2921c50;
 
 namespace {
+
+struct ModifierScope {
+  std::span<const Modifier* const> prior;
+  explicit ModifierScope(const Commands& commands) : prior(currentModifiers) {
+    currentModifiers = commands.Modifiers();
+  }
+  ~ModifierScope() { currentModifiers = prior; }
+};
 
 template <class T>
 T Get(const uint8_t* p) {
@@ -329,6 +336,20 @@ uint8_t* Commands::Clip(const pose::Clip& clip, uint32_t handle, float t, float 
                         uint8_t tag) {
   return reinterpret_cast<uint8_t*>(cmdClip(buffer_.data(), &clip, handle, t, t1, t0, flags, tag));
 }
+uint8_t* Commands::ClipModified(const pose::Clip& clip, const Modifier* modifier, float t, float t1, float t0,
+                                uint32_t flags, uint8_t tag) {
+  uint32_t handle = 0;
+  if (modifier && !modifier->Empty()) {
+    auto it = std::find(modifiers_.begin(), modifiers_.end(), modifier);
+    if (it == modifiers_.end()) {
+      modifiers_.push_back(modifier);
+      handle = uint32_t(modifiers_.size());
+    } else {
+      handle = uint32_t(it - modifiers_.begin()) + 1;
+    }
+  }
+  return Clip(clip, handle, t, t1, t0, flags, tag);
+}
 uint8_t* Commands::Blend(float weight, uint8_t mode, uint8_t tag, uint8_t d, uint8_t e, uint8_t f, bool bit3) {
   return reinterpret_cast<uint8_t*>(cmdBlend(buffer_.data(), weight, mode, tag, d, e, f, bit3));
 }
@@ -346,6 +367,7 @@ void Commands::MarkTop() {
 }
 
 Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent) {
+  const ModifierScope modifiers(commands);
   if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");
   const uint16_t n = rig.Joints();
   Pose out;
@@ -369,6 +391,7 @@ Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent) {
 }
 
 Root RootMotion(const Commands& commands) {
+  const ModifierScope modifiers(commands);
   if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");
   alignas(16) uint8_t out[0x78] = {};
   rootRun(out, commands.Data(), 2);

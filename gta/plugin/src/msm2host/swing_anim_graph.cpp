@@ -93,7 +93,7 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
       bakedPath_(dir + "/" + hero + "_clips.tsv"),
       archives_(msm2Dir),
       rig_(archives_.Extract(ag::HeroModel(hero))),
-      clips_(archives_, ag::Animsets(hero)),
+      clips_(archives_, ag::Animsets(hero), rig_),
       character_(hero == "peter" ? kPeter : kMiles),
       list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())) {
     reset();

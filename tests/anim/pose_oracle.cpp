@@ -58,6 +58,11 @@ struct Rng {
 
 MSABI void* MemSet(void* d, int c, size_t n) { return std::memset(d, c, n); }
 MSABI void* MemCpy(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
+const msm2::pose::Commands* oracleCommands = nullptr;
+MSABI const void* ModifierLookup(const uint32_t* handle) {
+  if (!*handle) return nullptr;
+  return oracleCommands->Modifiers()[*handle - 1]->Record();
+}
 
 uint8_t* Dat1Start(std::vector<uint8_t>& a) {
   uint32_t m;
@@ -86,6 +91,7 @@ int main(int argc, char** argv) {
   o.exe.set_import("vcruntime140.dll!memset", (const void*)&MemSet);
   o.exe.set_import("vcruntime140.dll!memcpy", (const void*)&MemCpy);
   o.exe.set_import("vcruntime140.dll!memmove", (const void*)&MemCpy);
+  o.exe.patch_jump(0x28b6680, (const void*)&ModifierLookup);
   const auto clipInit = o.fn<ClipInit>(0x28b6a50);
   const auto rigInit = o.fn<RigInit>(0x2afef60);
   const auto cmdInit = o.fn<CmdInit>(0x2920c00);
@@ -113,6 +119,8 @@ int main(int argc, char** argv) {
     return 1;
   }
   const uint16_t n = rig.Joints();
+  // Use the master animset's real correction against each hero, including Miles' sparse scales.
+  const msm2::pose::Modifier modifier(rig, archives.Extract(msm2::animgraph::Animsets("peter").front()));
 
   std::vector<std::unique_ptr<ClipPair>> clips;
   const std::string animset = msm2::animgraph::Animsets(hero).front();
@@ -149,6 +157,7 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> exeCmd(kBytes);
     cmdInit(exeCmd.data(), kBytes, 0, kDepth);
     msm2::pose::Commands port(kBytes, kDepth, 0);
+    oracleCommands = &port;
     const uint32_t leaves = 1 + r.below(5);
     uint32_t pushed = 0, depth = 0;
     while (pushed < leaves || depth > 1) {
@@ -164,8 +173,9 @@ int main(int argc, char** argv) {
                           : r.uni(c.clip->flags & 0x20 ? 0.0f : -0.1f * d, 1.1f * d);
           const float t1 = r.below(2) ? t : r.uni(0.0f, d), t0 = r.uni(0.0f, d);
           const uint32_t flags = r.below(4) == 0 ? r.below(8) : 0;
-          cmdClip(exeCmd.data(), c.exe, 0, t, t1, t0, flags, tag);
-          port.Clip(*c.port, 0, t, t1, t0, flags, tag);
+          const bool modified = r.below(2) && !modifier.Empty();
+          port.ClipModified(*c.port, modified ? &modifier : nullptr, t, t1, t0, flags, tag);
+          cmdClip(exeCmd.data(), c.exe, modified ? 1 : 0, t, t1, t0, flags, tag);
         }
         ++pushed;
         ++depth;

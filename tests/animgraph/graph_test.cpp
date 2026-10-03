@@ -234,7 +234,7 @@ int main(int, char** argv) {
   for (const char* hero : {"miles", "peter"}) {
     rigs.emplace(hero, std::make_unique<pose::Rig>(archives.Extract(HeroModel(hero))));
     const std::vector<std::string> stack = Animsets(hero);
-    clips.emplace(hero, std::make_unique<Clips>(archives, stack));
+    clips.emplace(hero, std::make_unique<Clips>(archives, stack, *rigs.at(hero)));
     data[hero] = Data::Load((graphDir / (std::string(hero) + ".tsag")).string());
   }
 

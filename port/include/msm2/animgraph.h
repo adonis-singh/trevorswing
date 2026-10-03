@@ -73,8 +73,9 @@ struct ClipDef {
 // sorted by key), its .animclip is decoded from the install on first use.
 class Clips {
  public:
-  Clips(const assets::Archives& archives, std::span<const std::string> animsets);
+  Clips(const assets::Archives& archives, std::span<const std::string> animsets, const pose::Rig& rig);
   const pose::Clip& Get(uint32_t key) const;  // fails on a key no animset has
+  const pose::Modifier* Modifier(uint32_t key) const;
 
  private:
   struct Loaded {
@@ -83,6 +84,8 @@ class Clips {
   };
   const assets::Archives& archives_;
   std::unordered_map<uint32_t, uint64_t> assets_;
+  std::vector<std::unique_ptr<pose::Modifier>> modifiers_;
+  std::unordered_map<uint32_t, const pose::Modifier*> modifierOf_;
   mutable std::unordered_map<uint32_t, Loaded> loaded_;
 };
 // A hero's animset stack, in lookup order (anim/graph_data.py STACKS).
