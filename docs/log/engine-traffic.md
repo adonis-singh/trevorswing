@@ -377,3 +377,11 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   Next: which init writes which of the 1,367 globals (session init, type 8, reruns at a session start and can be
   held; types 1/2/4 run at boot, maybe before the hook can install), and the data files the model infos, handling,
   pop groups and zones come from.
+- 02:05 Boot-time init capture. The hook's control channel runs from DLL load, before the TLS stubs decrypt the
+  code; code hooks only work after that. engine/tools/traffic/gta_init_session.py boots, polls `peek img+0xf02370 16`
+  until it equals GTA5_Enhanced.dump.exe, loads gta-re/hook/specs/init.spec (gta_skeleton.py --spec: one regs hook
+  on each of the 173 distinct registered init functions; 2-byte jmp stubs 0x116ed70/0x1bcec50 and null inits left
+  out) and records until free roam: which inits run after the hook is in, in which order, with which type (ecx).
+  Queued on gta5b as init_1 after traffic_24. CVehiclePopulation init 0xf02370 switches on the type: 1 (tables,
+  0xf01c20, 0xf02040), 4, 8 (0xe14660, resets the population state). The engine reads game data only through the
+  importer (StoryMode.cs -> cache), so translated init gets its files from the cache, not through GTA's fiDevice.
