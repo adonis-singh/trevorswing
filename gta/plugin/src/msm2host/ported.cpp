@@ -489,6 +489,7 @@ public:
             // Scripted entry runs in the row's state phase, after its clock and pad update.
             // Native Swing's first Physics reads TimeInState0 and this row's dt/stick.
             seedSwing_ = d;
+            move_ = Move::Fall;  // airborne predecessor while that first input/frame phase runs
             return;
         }
         if (s.wallRun) {
