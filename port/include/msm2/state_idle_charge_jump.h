@@ -13,6 +13,7 @@ struct IdleChargeJumpProc {
 static_assert(sizeof(IdleChargeJumpProc) == 0x178 && offsetof(IdleChargeJumpProc, checkedAnim) == 0x170);
 
 struct IdleChargeJumpEnv {
+  virtual void IdleReset() = 0;                               // processor 0x1360230
   virtual void SetGraphVar(uint32_t hash, uint32_t value) = 0;  // 0x28ce990
   virtual void IdleOnEnter(const IdleData& data) = 0;           // processor 0x1360320
   virtual bool HasCombat() = 0;                               // [cache+0xd0] != null
@@ -30,6 +31,7 @@ struct IdleChargeJumpEnv {
   virtual bool IdleExit(uint32_t anim) = 0;
 };
 
+void IdleChargeJumpReset(IdleChargeJumpProc& p, IdleChargeJumpEnv& env);                        // 0x1362bd0
 void IdleChargeJumpOnEnter(IdleChargeJumpProc& p, const IdleData& data, IdleChargeJumpEnv& env);  // 0x1362c10
 uint32_t IdleChargeJumpAnim(IdleChargeJumpProc& p, int32_t mode, IdleChargeJumpEnv& env);         // 0x1362c80
 void IdleChargeJumpPhaseA(IdleChargeJumpProc& p, float dt, IdleChargeJumpEnv& env);               // 0x1362960
