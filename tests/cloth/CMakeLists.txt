@@ -7,6 +7,7 @@ add_test(NAME cloth_lifetime COMMAND cloth_oracle --frames 2 --cycles 32 --warmu
 add_test(NAME cloth_task_graph_lifetime COMMAND cloth_oracle --frames 3600 --cycles 2 --warmup --lifted
   characters/hero/hero_peterparker_young/hero_peterparker_young.model)
 add_test(NAME cloth_gravity_cycles COMMAND cloth_oracle --frames 300 --warmup --gravity-cycles --lifted)
+add_test(NAME suit_part_pose COMMAND cloth_oracle --frames 300 --cycles 3 --gravity-cycles --part-pose)
 # The cloth takes against msm2::cloth::Rig (needs the game files).
 difftest(cloth_take cloth_take_test.cpp take.cpp)
 difftest(cloth_hero_wind_oracle hero_wind_oracle.cpp)

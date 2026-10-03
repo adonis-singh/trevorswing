@@ -24,6 +24,8 @@ class Rig {
   uint16_t Joints() const;
   const void* Record() const { return record_; }
   uint64_t AssetId() const { return assetId_; }
+  // Borrowed installed model data; the owning Rig must outlive any DAT1 views.
+  std::span<const uint8_t> Asset() const { return asset_; }
   // A locator of the model (0x2afcb10: sorted {u32 hash, u32 index} 0x731CBC2E, 64-byte records 0x9F614FAB {u32
   // hash, u32, i32 joint, u32, the offset from the joint as 4 rows of 3 floats}); fails when the model has none.
   struct Locator {

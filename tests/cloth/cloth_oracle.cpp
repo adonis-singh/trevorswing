@@ -31,6 +31,7 @@
 
 #include "msm2/assets.h"
 #include "msm2/cloth.h"
+#include "msm2/suit_pose.h"
 #include "msm2/cloth_hcl.h"
 #include "msm2/havok_tagfile.h"
 #include "oracle.h"
@@ -313,7 +314,7 @@ struct Suit {
   std::unique_ptr<msm2::cloth::Rig> rig;
   std::unique_ptr<RootWind> wind;
   Suit(const msm2::cloth::Calls& calls, const msm2::assets::Dat1& d, const std::vector<float>& bindJoints,
-       const ClothTake* t, bool warmup, bool cycles)
+       const ClothTake* t, bool warmup, bool cycles, const msm2::cloth::Config* overrideConfig = nullptr)
       : bind(bindJoints), joints(bindJoints), take(t), gravityCycles(cycles) {
     const std::array<float, 16> r0 = root(rootAt(0));
     if (take) {
@@ -323,6 +324,7 @@ struct Suit {
     }
     auto config = take ? take->config() : msm2::cloth::Config{};
     if (!take && warmup) config.flags = 0x88;  // creation config of dev/cloth-arachknight2
+    if (overrideConfig) config = *overrideConfig;
     rig = std::make_unique<msm2::cloth::Rig>(calls, d, joints.data(), joints.size() / 16,
                                           take ? takeRoot(0) : r0.data(), config);
     wind = std::make_unique<RootWind>(take ? takeRoot(0) : r0.data());
@@ -346,7 +348,7 @@ struct Suit {
           case 3: rig->setGravity({0, 0, 9.8f}, 0xb11bab9, true); break;
         }
       }
-      wind->apply(*rig, r.data(), 1.f / 60);
+      if (wind) wind->apply(*rig, r.data(), 1.f / 60);
       return rig->beginFrame(r.data(), 1.f / 60);
     }
     const ts::Call& c = take->calls[f];
@@ -431,7 +433,7 @@ int main(int argc, char** argv) {
   std::string model = "characters/hero/hero_peterparker/hero_peterparker.model", tracePath, watchPath, takeDir;
   int frames = -1;
   int cycles = 1;
-  bool lifted = false, warmup = false, gravityCycles = false;
+  bool lifted = false, warmup = false, gravityCycles = false, partPose = false;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
     if (a == "--frames") frames = std::atoi(argv[++k]);
@@ -441,11 +443,13 @@ int main(int argc, char** argv) {
     else if (a == "--lifted") lifted = true;
     else if (a == "--warmup") warmup = true;
     else if (a == "--gravity-cycles") gravityCycles = true;
+    else if (a == "--part-pose") partPose = true;
     else if (a == "--take") takeDir = argv[++k];
     else model = a;
   }
   if (cycles < 1 || (!takeDir.empty() && cycles != 1)) return 2;
   if (gravityCycles && !takeDir.empty()) return 2;  // recorded sources retain their own mode/history
+  if (partPose && (!takeDir.empty() || lifted)) return 2;
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
@@ -553,12 +557,38 @@ int main(int argc, char** argv) {
   }
   for (int cycle = 0; cycle < cycles; ++cycle) {
     const size_t nativeBefore = g_nativeAllocations, liftedBefore = msm2::hcl::liveAllocations();
-    Suit ex(exeCalls(), d, bind, take, warmup, gravityCycles);
+    const msm2::cloth::PhysicsConfig physics{};
+    const auto partConfig = msm2::cloth::PartConfig(physics, false);
+    Suit ex(exeCalls(), d, bind, take, warmup, gravityCycles, partPose ? &partConfig : nullptr);
     std::unique_ptr<Suit> lw;
+    std::unique_ptr<msm2::pose::Rig> source;
+    std::unique_ptr<msm2::pose::PartPose> part;
+    const auto matrices = [](const std::vector<float>& f) {
+      return std::span<const msm2::pose::Matrix>(reinterpret_cast<const msm2::pose::Matrix*>(f.data()), f.size()/16);
+    };
+    if (partPose) {
+      source = std::make_unique<msm2::pose::Rig>(asset, msm2::assets::AssetId(model));
+      const auto r = Suit::root(rootAt(0));
+      msm2::pose::Matrix actor; std::memcpy(&actor, r.data(), sizeof actor);
+      const auto initial = msm2::cloth::HeroGravityModelsPlaced();
+      part = std::make_unique<msm2::pose::PartPose>(*source, asset, source->AssetId(), 0,
+                                                  matrices(bind), actor, physics, initial);
+      ex.rig->setGravity(initial.source, initial.joint, initial.jointSpace);
+      ex.wind.reset();
+    }
     if (lifted) {
       lw = std::make_unique<Suit>(msm2::cloth::lifted(), d, bind, take, warmup, gravityCycles);
     }
     for (int frame = 0; frame < frames; frame++) {
+      // Controlled native source commands, independent of movement. Exercise two
+      // wind slots and omitted writes; the game must supply its actual manager outputs.
+      std::vector<msm2::pose::WindUpdate> wind;
+      if (part && frame % 7 == 0) {
+        msm2::cloth::WindSource command{};
+        command.dir = {1,0,0}; command.speed = float(frame%13); command.strength = 10; command.enabled = 1;
+        wind.push_back({uint32_t(frame % 2 ? 7 : 0), command});
+        for (const auto& update : wind) ex.rig->setWind(update.slot, update.source);
+      }
       const size_t tasks = ex.step(frame);
       std::printf("frame %d: %zu tasks\n", frame, tasks);
       uint8_t* buf = (*reinterpret_cast<uint8_t***>(ex.rig->instances()[0] + 0x20))[1];
@@ -577,6 +607,29 @@ int main(int argc, char** argv) {
         }
       }
       ex.rig->finishFrame();
+      if (part) {
+        const std::vector<msm2::pose::Matrix> prior(part->Current().begin(), part->Current().end());
+        const auto r = Suit::root(rootAt(frame));
+        msm2::pose::Matrix actor; std::memcpy(&actor, r.data(), sizeof actor);
+        std::optional<msm2::cloth::Gravity> command;
+        if (gravityCycles) {
+          switch ((frame % 80) / 20) {
+            case 0: command = {{-0.f,-9.8f,-0.f},0xb11bab9,true}; break;
+            case 1: command = {{-0.f,-9.8f,-0.f},0,false}; break;
+            case 2: command = {{3,0,-7},0,false}; break;
+            case 3: command = {{0,0,9.8f},0xb11bab9,true}; break;
+          }
+        }
+        const size_t partTasks = part->Advance(matrices(ex.input), actor, 1.f/60, command, wind);
+        if (partTasks != tasks || part->Previous().size_bytes() != prior.size()*sizeof(prior[0]) ||
+            std::memcmp(part->Previous().data(), prior.data(), part->Previous().size_bytes()) ||
+            part->Current().size_bytes() != ex.joints.size()*4 ||
+            std::memcmp(part->Current().data(), ex.joints.data(), part->Current().size_bytes())) {
+          std::printf("PART POSE MISMATCH frame %d: current/prior/tasks\n", frame);
+          return 1;
+        }
+        g_compared += part->Current().size_bytes()/4 + part->Previous().size_bytes()/4;
+      }
       if (lw) {
         lw->rig->finishFrame();
         const auto diff=compare(ex,*lw,true);
@@ -590,8 +643,10 @@ int main(int argc, char** argv) {
       std::printf("  %zu joints written by the cloth\n", moved);
     }
     if (lw) std::printf("lifted: identical over %d frames, %zu floats compared\n", frames, g_compared);
+    if (part) std::printf("part pose: identical over %d frames, %zu matrix words compared\n", frames, g_compared);
     ex.rig.reset();
     if (lw) lw->rig.reset();
+    part.reset();
     if (g_nativeAllocations != nativeBefore || msm2::hcl::liveAllocations() != liftedBefore) {
       std::printf("cloth teardown FAIL: native %zu->%zu, lifted %zu->%zu live allocations\n",
                   nativeBefore, g_nativeAllocations, liftedBefore, msm2::hcl::liveAllocations());
