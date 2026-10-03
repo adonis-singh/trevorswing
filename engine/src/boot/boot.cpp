@@ -1180,6 +1180,8 @@ struct Module {
     uint64_t base;
     std::vector<ProcAddress> exports;
 };
+// D3D12Core.dll's data export RVA461be0 in the native display probe; owned data, no DLL execution.
+const uint32_t kD3d12SdkVersion = 619;
 const Module kModules[] = {
     {"kernel32.dll",
      0x6fffffe70000,
@@ -1273,6 +1275,8 @@ const Module kModules[] = {
         {"slShutdown", 0x6ffff4896ad0},
     }},
     {"d3d12.dll", 0x6ffffdae0000, {{"D3D12CreateDevice", 0x6ffffdaef610}}},
+    {"d3d12core.dll", 0x6ffffc5e0000,
+     {{"D3D12SDKVersion", reinterpret_cast<uint64_t>(&kD3d12SdkVersion)}}},
     // GE-Proton11-3's installed dxgi.dll exports; 146ab0 resolves these before choosing the CPU RAGE device.
     {"dxgi.dll", 0x6ffffd650000, {{"CreateDXGIFactory", 0x6ffffd669170},
                                {"CreateDXGIFactory1", 0x6ffffd669180},
@@ -1283,6 +1287,14 @@ const Module& moduleNamed(const std::string& name) {
     for (const Module& m : kModules)
         if (sameName(name, m.name) || sameName(name + ".dll", m.name)) return m;
     fatal("boot: no DLL " + name);
+}
+// Native 147ab6 chooses PER_MONITOR_AWARE_V2 once; subsequent requests fail ERROR_ACCESS_DENIED.
+bool gProcessDpiSet = false;
+uint64_t hostSetProcessDpiAwarenessContext(uint64_t context) {
+    if (context != uint64_t(-4)) fatal("boot: unmeasured process DPI context");
+    if (gProcessDpiSet) { hostSetLastError(5); return 0; }
+    gProcessDpiSet = true;
+    return 1;
 }
 uint64_t hostGetModuleHandleA(uint64_t name) { return name ? moduleNamed(readString(name)).base : G(0); }
 uint64_t hostGetModuleHandleW(uint64_t name) { return name ? moduleNamed(wideString(name)).base : G(0); }
@@ -1550,7 +1562,7 @@ uint64_t hostGetLogicalProcessorInformation(uint64_t target, uint64_t buffer, ui
 // from engine/tools/boot/d3d_probe.c run as gta/harness/run-gta5.sh runs GTA; the answers fill GTA's adapter table
 // 0x2e89660 byte for byte as in the reference's memory dumps. GTA reads each method pointer from the object's
 // vtable before the call lift_boot.sh hosts, so the objects' vtable is readable zeros.
-enum class ComObject { Factory, Adapter, Device };
+enum class ComObject { Factory, Adapter, Device, Output };
 std::map<uint64_t, ComObject> gComObjects;
 uint64_t comObject(ComObject kind) {
     static const uint64_t vtable = hostAlloc(0x100, 16);
@@ -1613,8 +1625,7 @@ uint64_t hostEnumAdapterByGpuPreference(uint64_t factory, uint64_t index, uint64
 }
 // IDXGIAdapter4::GetDesc3(desc): DXGI_ADAPTER_DESC3 {Description[128], VendorId, DeviceId, SubSysId, Revision,
 // DedicatedVideoMemory, DedicatedSystemMemory, SharedSystemMemory, AdapterLuid, Flags, preemption granularities}
-uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc) {
-    checkObject(adapter, ComObject::Adapter, "GetDesc3");
+void writeAdapterDescription(uint64_t desc) {
     for (uint64_t k = 0; k < 0x100; k += 8) wr<uint64_t>(desc + k, 0);
     writeWide(desc, "NVIDIA GeForce RTX 5090");
     wr<uint32_t>(desc + 0x100, 0x10de);
@@ -1626,8 +1637,42 @@ uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc) {
     wr<uint64_t>(desc + 0x120, 0xbb2f36c00);
     wr<uint64_t>(desc + 0x128, 0x3f3);
     wr<uint32_t>(desc + 0x130, 0);
+}
+uint64_t hostGetDesc1(uint64_t adapter, uint64_t desc) {
+    checkObject(adapter, ComObject::Adapter, "GetDesc1");
+    writeAdapterDescription(desc);
+    return 0;  // four padding bytes at134 and bytes past sizeof312 are untouched, as native.
+}
+uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc) {
+    checkObject(adapter, ComObject::Adapter, "GetDesc3");
+    writeAdapterDescription(desc);
     wr<uint32_t>(desc + 0x134, 0);
     wr<uint32_t>(desc + 0x138, 0);
+    return 0;
+}
+// 147bda/147c09: native DXVK exposes one1920x1080 output; the first enumeration initializes Wine display state.
+bool gOutputInitialized = false;
+uint64_t hostEnumOutputs(uint64_t adapter, uint64_t index, uint64_t output) {
+    checkObject(adapter, ComObject::Adapter, "EnumOutputs");
+    if (!output) fatal("boot: missing output object storage");
+    if (static_cast<uint32_t>(index)) { wr<uint64_t>(output, 0); return kDxgiErrorNotFound; }
+    wr<uint64_t>(output, comObject(ComObject::Output));
+    if (!gOutputInitialized) { gOutputInitialized = true; hostSetLastError(183); }
+    return 0;
+}
+// 147c36: DXGI_OUTPUT_DESC. Name suffix after NUL is unspecified native stack residue (DXVK RVA1e7f0/1e880),
+// normalized to zero here; the name, rectangle, attachment, rotation and opaque monitor identity are measured.
+uint64_t hostGetOutputDesc(uint64_t output, uint64_t desc) {
+    checkObject(output, ComObject::Output, "OutputGetDesc");
+    for (uint64_t k = 0; k < 64; k += 8) wr<uint64_t>(desc + k, 0);
+    writeWide(desc, "\\\\.\\DISPLAY1");
+    wr<uint32_t>(desc + 64, 0);
+    wr<uint32_t>(desc + 68, 0);
+    wr<uint32_t>(desc + 72, 1920);
+    wr<uint32_t>(desc + 76, 1080);
+    wr<uint32_t>(desc + 80, 1);
+    wr<uint32_t>(desc + 84, 0);
+    wr<uint64_t>(desc + 88, 1);
     return 0;
 }
 // IDXGIAdapter::CheckInterfaceSupport at146d8d: native DXVK, IID_IDXGIDevice at248f158.
@@ -2256,6 +2301,8 @@ void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
     gNvapiInitialized = false;
     gGdiAdapters.clear();
     gNextGdiAdapter=0x40000000;
+    gProcessDpiSet=false;
+    gOutputInitialized=false;
     gGameDir = gtaDir;
     gUsersDir = cacheDir + "/files/users";
     std::filesystem::create_directories(gUsersDir / "steamuser/AppData/Local");

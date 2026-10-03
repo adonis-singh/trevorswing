@@ -382,9 +382,23 @@ static int openAdapters(void) {
     return 0;
 }
 
+// 147ab6 asks PER_MONITOR_AWARE_V2; GTA manifest and actual first/repeated process requests.
+static int dpi(void) {
+    DPI_AWARENESS_CONTEXT context=GetThreadDpiAwarenessContext();
+    printf("DPI before %p\n",context);
+    for(unsigned call=0;call<3;++call){
+        SetLastError(0xdeadbeef);
+        BOOL result=SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        DWORD error=GetLastError();
+        printf("DPI call %u result %d error %lu context %p\n",call,result,error,GetThreadDpiAwarenessContext());
+    }
+    puts("COMPLETE");return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
+    if (argc >= 2 && !strcmp(argv[1], "--dpi")) return dpi();
     if (argc >= 2 && !strcmp(argv[1], "--nvapi")) return nvapi();
     if (argc >= 2 && !strcmp(argv[1], "--gdi")) return gdi();
     if (argc >= 2 && !strcmp(argv[1], "--interfaces")) return deviceInterfaces();

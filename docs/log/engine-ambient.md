@@ -504,3 +504,26 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   No boot return. Probes run installed DLLs in an isolated Wine prefix; runtime hosts their
   measured contracts without executing them. Complete native outputs retained in probe/
   {adapters-display.out,d3d_probe.display.out}; outer gamescope shutdown139 remains labeled.
+
+## 10-03 16:26 Display enumeration
+
+- Adapter-memory/compatibility checkpoint d0ec75f5 merged c1e93328 Linux/Windows PASS.
+  Published libtse_boot repeats GDI24/0 and COM8/0; published boot reproduces the missing
+  D3D12Core metadata frontier (shared-build.txt/shared-probe.log). No boot return.
+- Native GetModuleHandle(D3D12Core.dll) returns module identity6ffffc5e0000;
+  D3D12SDKVersion is data at RVA461be0, value619, preserves LastError, stable on repeat.
+  Host returns owned immutable data instead of a pointer into a DLL; identity normalized.
+  Module/export fixture3/0. GTA's first SetProcessDpiAwarenessContext(-4) succeeds/preserves
+  LastError, later calls fail with5; manifest-bearing native probe and host fixture3/0.
+- Desc1 is312B, writes308B and leaves its four padding bytes/tail intact; same native
+  adapter fields as Desc3. Zero/CD fixtures check whole328B buffers. EnumOutputs exposes
+  one output: first0 sets LastError183, repeat0 and out-of-range preserve it; absent output
+  overwrites object pointer with0. Output desc name\\.\DISPLAY1, rectangle0,0,1920,1080,
+  attached1/rotation0/monitor identity1. GetDesc preserves LastError and its tail guards.
+  Display10 requests/0 for these defined contracts; object identities and unspecified name
+  suffix are normalized. Installed DXVK RVA1e7f0 copies an uninitialized local descriptor
+  produced by1e880; DeviceName bytes after its NUL contain stack residue in native probes.
+  Host zeroes that suffix; this is not a whole-byte native descriptor equivalence claim.
+- Development boot now reaches the second output GetDesc at147241, before work-area/mode
+  enumeration. Current fixtures under boot/{sdk-check,dpi-check,display-check}.log; native
+  outputs under probe/{d3d_probe.display.out,dpi-display.out}. Runtime executes no DLL code.

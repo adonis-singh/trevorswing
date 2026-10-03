@@ -157,7 +157,7 @@ host=(
   --icall '5121564=g[0]=hostInitOnceBeginInitialize(g[1],g[2],g[8],g[9]);'
   --icall '512156c=g[0]=hostInitOnceComplete(g[1],g[2],g[8]);'
   # Unported display enumeration and its error paths fail explicitly.
-  --icall '51215dc=g[0]=hostLocalFree(g[1]);' --icall '512196c=hostUnportedImport("SetProcessDpiAwarenessContext",g[4]);'
+  --icall '51215dc=g[0]=hostLocalFree(g[1]);' --icall '512196c=g[0]=hostSetProcessDpiAwarenessContext(g[1]);'
   --icall '5121ad4=hostUnportedImport("RegOpenKeyA",g[4]);' --icall '5121824=hostUnportedImport("EnumDisplayMonitors",g[4]);'
   --icall '51228dc=g[0]=hostWcscpy(g[1],g[2]);' --icall '5121924=hostUnportedImport("QueryDisplayConfig",g[4]);'
   --icall '51221dc=g[0]=hostCmInterfaceSize(g[1],g[2],g[8],g[9]);' --icall '51216dc=hostSetLastError(g[1]);'
@@ -265,6 +265,14 @@ entries=(
   --site '148464=g[0]=hostRegisterAdaptersChangedEvent(g[1],g[2],g[8]);'
   --site '148526=g[0]=hostFactoryCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
   # Display init uses the same adapter4/12_0 queries measured by d3d_probe.c's 1ecd390 order.
+  --site '147bca=g[0]=hostGetDesc1(g[1],g[2]);'
+  --site '147bda=g[0]=hostEnumOutputs(g[1],g[2],g[8]);'
+  --site '147c09=g[0]=hostEnumOutputs(g[1],g[2],g[8]);'
+  --site '147b78=g[0]=hostComRelease(g[1]);'
+  --site '147bf8=g[0]=hostComRelease(g[1]);'
+  --site '147c36=g[0]=hostGetOutputDesc(g[1],g[2]);'
+  --site '147b09=g[0]=hostEnumAdapterByGpuPreference(g[1],g[2],g[8],g[9],g[4]);'
+  --site '147ba0=g[0]=hostEnumAdapterByGpuPreference(g[1],g[2],g[8],g[9],g[4]);'
   --site '148572=g[0]=hostEnumAdapterByGpuPreference(g[1],g[2],g[8],g[9],g[4]);'
   --site '14860c=g[0]=hostEnumAdapterByGpuPreference(g[1],g[2],g[8],g[9],g[4]);'
   --site '14862a=g[0]=hostGetDesc3(g[1],g[2]);' --site '1486f8=g[0]=hostGetDesc3(g[1],g[2]);'

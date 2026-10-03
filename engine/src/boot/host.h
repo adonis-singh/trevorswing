@@ -101,6 +101,7 @@ uint64_t hostCreateWellKnownSid(uint64_t type, uint64_t domain, uint64_t sid, ui
 uint64_t hostCheckTokenMembership(uint64_t member);
 uint64_t hostGetProcessGroupAffinity();
 uint64_t hostGetProcessAffinityMask(uint64_t processMask, uint64_t systemMask);
+uint64_t hostSetProcessDpiAwarenessContext(uint64_t context);
 uint64_t hostGetModuleHandleA(uint64_t name);
 uint64_t hostGetModuleHandleW(uint64_t name);
 uint64_t hostCommode();
@@ -133,6 +134,9 @@ uint64_t hostRegisterAdaptersChangedEvent(uint64_t factory, uint64_t event, uint
 uint64_t hostFactoryCheckFeatureSupport(uint64_t factory, uint64_t feature, uint64_t output, uint64_t size);
 uint64_t hostEnumAdapterByGpuPreference(uint64_t factory, uint64_t index, uint64_t preference, uint64_t riid,
                                         uint64_t rsp);
+uint64_t hostGetDesc1(uint64_t adapter, uint64_t desc);
+uint64_t hostEnumOutputs(uint64_t adapter, uint64_t index, uint64_t output);
+uint64_t hostGetOutputDesc(uint64_t output, uint64_t desc);
 uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc);
 uint64_t hostAdapterCheckInterfaceSupport(uint64_t adapter, uint64_t riid, uint64_t version);
 uint64_t hostD3d12CreateDevice(uint64_t target, uint64_t adapter, uint64_t level, uint64_t riid, uint64_t device);

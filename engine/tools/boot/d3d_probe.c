@@ -62,10 +62,50 @@ int main(int argc, char** argv) {
         bytes(&desc, sizeof desc);
         printf("\n");
 
+        // 147bca reads Desc1; measure writes into zero and poisoned descriptor storage with guards.
+        for(unsigned fill=0;fill<2;++fill){
+            struct {DXGI_ADAPTER_DESC1 desc;BYTE tail[16];} data;
+            memset(&data,fill?0xcd:0,sizeof data);
+            hr=IDXGIAdapter4_GetDesc1(adapter,&data.desc);
+            printf("GetDesc1 fill %u hr %lx size %u bytes",fill,hr,(unsigned)sizeof data);
+            bytes(&data,sizeof data);puts("");
+        }
+        const UINT outputIndices[]={0,0,1,2};
+        for(UINT oi=0;oi<4;++oi){
+            UINT outputIndex=outputIndices[oi];
+            IDXGIOutput* output=(IDXGIOutput*)(UINT_PTR)0xcdcdcdcdcdcdcdcdull;
+            SetLastError(0xdeadbeef);
+            hr=IDXGIAdapter4_EnumOutputs(adapter,outputIndex,&output);
+            printf("EnumOutputs %u hr %lx output %p error %lu\n",outputIndex,hr,output,GetLastError());
+            if(SUCCEEDED(hr)){
+                printf("Output GetDesc target %p\n",output->lpVtbl->GetDesc);
+                for(unsigned fill=0;fill<2;++fill){
+                    struct {DXGI_OUTPUT_DESC desc;BYTE tail[16];} data;
+                    memset(&data,fill?0xcd:0,sizeof data);
+                    SetLastError(0xdeadbeef);
+                    hr=IDXGIOutput_GetDesc(output,&data.desc);
+                    printf("OutputDesc error %lu\n",GetLastError());
+                    printf("OutputDesc %u fill %u hr %lx size %u bytes",outputIndex,fill,hr,(unsigned)sizeof data);
+                    bytes(&data,sizeof data);puts("");
+                }
+                IDXGIOutput_Release(output);
+            }
+        }
+
         ID3D12Device* device = 0;
         hr = createDevice((IUnknown*)adapter, D3D_FEATURE_LEVEL_12_0, &IID_ID3D12Device, (void**)&device);
         printf("D3D12CreateDevice hr %08lx\n", (unsigned long)hr);
         if (hr >= 0) {
+            SetLastError(0xdeadbeef);
+            HMODULE core=GetModuleHandleA("D3D12Core.dll");
+            printf("D3D12Core module %p error %lu\n",core,GetLastError());
+            SetLastError(0xdeadbeef);
+            const UINT* sdk=(const UINT*)GetProcAddress(core,"D3D12SDKVersion");
+            printf("D3D12SDKVersion export %p rva %llx value %u error %lu\n",sdk,
+                   (unsigned long long)((UINT_PTR)sdk-(UINT_PTR)core),sdk?*sdk:0,GetLastError());
+            SetLastError(0xdeadbeef);
+            const UINT* sdkAgain=(const UINT*)GetProcAddress(core,"D3D12SDKVersion");
+            printf("D3D12SDKVersion repeat same %u value %u error %lu\n",sdkAgain==sdk,sdkAgain?*sdkAgain:0,GetLastError());
             static const D3D_FEATURE_LEVEL levels[12] = {0xc000, 0xc100, 0xc200, 0xd000, 0xd100, 0xd200,
                                                          0xe000, 0xe100, 0xe200, 0xf000, 0xf100, 0xf200};
             D3D12_FEATURE_DATA_FEATURE_LEVELS fl = {12, levels, 0};

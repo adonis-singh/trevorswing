@@ -335,3 +335,11 @@ and writes driver version002300000013270f. Device ARCHITECTURE/OPTIONS5 and four
 RGBA8 MSAA queries 146e24..146f4b match the native probe. OPTIONS5 is output-only;
 zero and poisoned buffers both become {1,0,11}. COM fixture8/0. Current diagnostic
 stops on D3D12Core.dll metadata; standalone boot has not returned.
+
+D3D12Core module/data metadata (SDK619, three requests) and process DPI context
+(first -4 request succeeds, later denied5, three requests) are hosted from native
+probes. Adapter/output enumeration reaches147241. Desc1 preserves padding;
+output fields match one1920x1080 Wine display. DeviceName's bytes after NUL are
+uninitialized DXVK local-stack residue and normalized to zero in the host, so
+this descriptor has defined-field equivalence only. Display fixture10/0. Current
+boot still has not returned; work-area/display-mode boundaries follow.
