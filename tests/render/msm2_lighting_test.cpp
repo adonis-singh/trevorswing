@@ -1021,7 +1021,8 @@ int HeroFrameMode(tse::vk::Context& context,VkOracle& gpu,const std::string& ins
       visible+=covered;
       for(size_t word=0;word<2;++word) {
         ++checks;
-        const uint32_t reference=covered?lit[0][2*p+word]:0;
+        // Composition preserves world alpha (zero in this fixture); native lighting alpha is not copied.
+        const uint32_t reference=covered?(lit[0][2*p+word]&(word?0xffffu:UINT32_MAX)):0;
         if(composite[0][2*p+word]!=reference) {
           if(f==0&&groups[7]<4)std::printf("compose pixel%zu word%zu: %08x/%08x depth%08x initial%08x\n",p,word,composite[0][2*p+word],reference,actual.depth[p],initialDepth[p]);
           ++different;++groups[7];
