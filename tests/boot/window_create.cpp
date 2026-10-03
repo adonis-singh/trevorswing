@@ -45,6 +45,7 @@ int main(int argc,char** argv) try {
         }
         const char16_t name[]=u"TrevorSwingNativeCreateContract",title[]=u"Native Window CPU Probe";
         const auto callback=tse::gtaAddr(0xf02a30);uint32_t requested=0;unsigned reject=0;
+        bool positioning=false;uint64_t expectedAfter=0;
         std::vector<uint32_t> messages;
         const auto requestingThread=std::this_thread::get_id();
         tse::boot::setExternalCallback(callback,[&](auto& r){
@@ -61,6 +62,15 @@ int main(int argc,char** argv) try {
                 check(read.template operator()<uint64_t>(data,0)==0);
                 std::array<int32_t,4> client{};check(hostGetClientRect(handle,(uint64_t)client.data())==1);
                 check(client==std::array<int32_t,4>{0,0,640,360});
+            }
+            if(message==0x46||message==0x47){
+                check(positioning&&r.gpr[8]==0);
+                check(read.template operator()<uint64_t>(data,0)==handle);
+                check(read.template operator()<uint64_t>(data,8)==expectedAfter);
+                const std::array<int32_t,4> expected=message==0x46?std::array<int32_t,4>{0,0,0,0}:std::array<int32_t,4>{40,50,640,360};
+                for(unsigned field=0;field<4;++field)check(read.template operator()<int32_t>(data,0x10+4*field)==expected[field]);
+                check(read.template operator()<uint32_t>(data,0x20)==(message==0x46?3u:0x1803u));
+                if(message==0x47)check(bool(hostGetWindowLongPtrA(handle,uint64_t(-20))&8)==(expectedAfter==uint64_t(-1)));
             }
             r.gpr[0]=((reject==1&&message==0x81)?0:(reject==2&&message==1)?uint64_t(-1):hostDefWindowProcW(handle,message,r.gpr[8],data));
         });
@@ -100,6 +110,20 @@ int main(int argc,char** argv) try {
                 check(hostGetLastError()==0xdeadbeef&&messages==beforeShow);
                 const auto beforeRect=rect;check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==1);check(rect==beforeRect);
             }
+            positioning=true;bool topmost=false;
+            for(const auto after:{uint64_t(-1),uint64_t(-1),uint64_t(-2),uint64_t(-2)}){
+                expectedAfter=after;const bool next=after==uint64_t(-1),changed=next!=topmost;
+                const auto before=messages.size();
+                put((void*)rsp,0x28,uint64_t(0));put((void*)rsp,0x30,uint64_t(0));put((void*)rsp,0x38,uint64_t(3));
+                const auto guardedPosition=stack;
+                check(invoke(0x512198c,handle,after)==1&&stack==guardedPosition);
+                check(messages.size()==before+(changed?2u:1u)&&messages[before]==0x46);
+                if(changed)check(messages.back()==0x47);
+                check(invoke(0x51218cc,handle,uint64_t(-20))==(((requested&0xc00000)?0x100u:0u)|(next?8u:0u)));
+                const auto beforeRect=rect;check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==1);check(rect==beforeRect);
+                topmost=next;
+            }
+            positioning=false;
             bool refused=false;try{tse::boot::setWindowServices(nullptr);}catch(const std::logic_error&){refused=true;}check(refused);
             check(invoke(0x512180c,handle)==1);check(messages[messages.size()-2]==2&&messages.back()==0x82);
             const auto afterDestroy=rect;check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==0&&hostGetLastError()==1400);check(rect==afterDestroy);

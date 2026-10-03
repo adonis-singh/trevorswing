@@ -122,6 +122,7 @@ uint64_t hostGetClientRect(uint64_t handle,uint64_t output);
 uint64_t hostGetWindowRect(uint64_t handle,uint64_t output);
 uint64_t hostGetWindowLongPtrA(uint64_t handle,uint64_t field);
 uint64_t hostShowWindow(uint64_t handle,uint64_t command);
+uint64_t hostSetWindowPos(uint64_t handle,uint64_t after,uint64_t x,uint64_t y,uint64_t rsp);
 uint64_t hostGetWindowDpiAwarenessContext(uint64_t handle);
 uint64_t hostGetWindowDpiHostingBehavior(uint64_t handle);
 uint64_t hostDestroyWindow(uint64_t handle);

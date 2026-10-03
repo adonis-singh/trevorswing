@@ -278,7 +278,7 @@ entries=(
   --icall '51217fc=g[0]=hostCreateWindowExW(g[1],g[2],g[8],g[9],g[4]);'
   --icall '512186c=g[0]=hostGetDpiAwarenessContextForProcess(g[1]);'
   --icall '51217dc=g[0]=hostAreDpiAwarenessContextsEqual(g[1],g[2]);'
-  --icall '512198c=hostUnportedImport("SetWindowPos",g[4]);'
+  --icall '512198c=g[0]=hostSetWindowPos(g[1],g[2],g[8],g[9],g[4]);'
   --icall '51219c4=hostUnportedImport("UpdateWindow",g[4]);'
   --icall '5121964=hostUnportedImport("SetFocus",g[4]);'
   --icall '51217d4=g[0]=hostAdjustWindowRectExForDpi(g[1],g[2],g[8],g[9],g[4]);'

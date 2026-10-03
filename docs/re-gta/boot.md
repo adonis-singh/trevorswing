@@ -691,3 +691,14 @@ hosted edge, additionally gated by actual platform keyboard focus. Invalid
 handles return0/error1400. Maximize/minimize/hide/activation transitions still
 stop: they require actual platform geometry and generated guest callbacks.
 The captured reference geometry is evidence, never a runtime size answer.
+
+Native SetWindowPos at1f43235 and1f4327b uses after-1/-2, all coordinates0,
+flags3 (NOMOVE|NOSIZE). EntryRCX=window,RDX=after,R8d=x,R9d=y; CALL-site
+stack20=width,28=height,30=flags. WINDOWPOS definedfields are HWND0,after8,
+xy10/14,wh18/1c,flags20; trailing4bytes are undefined padding. Native46 callback
+carries requested fields;47 is emitted onlywhen topmost membership changes,
+with actualouterxy/wh andflags1803. Repeatedsameorder omits47. Hosted-1/-2
+uses actualPlatformWindow::topmost onUI and livebounds after callback rewriting;
+unsupported shape/order rewrites stop. SuccessLastError varies in the reference
+and is not used by these native call sites. Otherposition/focus transitions
+remain required before claiming a complete window/message boundary.

@@ -673,6 +673,32 @@ static int windowShow(void) {
     UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
 }
 
+// Exact startup SetWindowPos call at1f43235 (TOPMOST,zero coordinates,flags3),
+// followed by the native optional NOTOPMOST call at1f4327b.
+static int windowPosition(void) {
+    SetProcessDpiAwarenessContext((HANDLE)-4);
+    WNDCLASSW wc={0};wc.style=8;wc.lpfnWndProc=measuredWindow;wc.hInstance=GetModuleHandleW(0);
+    wc.hIcon=LoadIconA(wc.hInstance,MAKEINTRESOURCEA(32512));wc.hCursor=LoadCursorA(0,MAKEINTRESOURCEA(32512));
+    wc.hbrBackground=GetStockObject(4);wc.lpszClassName=L"TrevorSwingNativePositionProbe";
+    if(!RegisterClassW(&wc))return 2;
+    const DWORD styles[]={0x10cf0000,0x90000000};
+    const intptr_t after[]={-1,-1,-2,-2,0};
+    for(unsigned i=0;i<2;++i){
+        windowPhase="create";
+        HWND window=CreateWindowExW(0,wc.lpszClassName,L"Native Position CPU Probe",styles[i],40,50,640,360,0,0,wc.hInstance,0);
+        if(!window)return 3;
+        for(unsigned j=0;j<sizeof(after)/sizeof(after[0]);++j){
+            windowPhase="position";SetLastError(0xdeadbeef);
+            BOOL ok=SetWindowPos(window,(HWND)after[j],0,0,0,0,3);DWORD error=GetLastError();RECT rect={0};
+            GetWindowRect(window,&rect);
+            printf("WindowPosition style%lx after%lld result%d error%lu extended%llx rect",styles[i],(long long)after[j],ok,error,
+                (unsigned long long)GetWindowLongPtrA(window,GWL_EXSTYLE));bytes(&rect,sizeof rect);puts("");
+        }
+        windowPhase="destroy";DestroyWindow(window);
+    }
+    UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
+}
+
 // CPU DPI identity/hosting state consumed around native window1f42dd0.
 static DWORD WINAPI dpiThread(LPVOID parameter) {
     (void)parameter;SetLastError(0xdeadbeef);
@@ -765,6 +791,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--window-dpi")) return windowDpi();
     if (argc >= 2 && !strcmp(argv[1], "--window-create")) return windowCreate();
     if (argc >= 2 && !strcmp(argv[1], "--window-show")) return windowShow();
+    if (argc >= 2 && !strcmp(argv[1], "--window-position")) return windowPosition();
     if (argc >= 2 && !strcmp(argv[1], "--keyboard-layout")) return keyboardLayout();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();

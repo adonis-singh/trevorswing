@@ -1404,6 +1404,33 @@ uint64_t hostShowWindow(uint64_t handle,uint64_t command) {
        (window->style&0x31000000)==0x10000000)return 1;
     fatal("boot: unported transitioning ShowWindow request "+std::to_string(uint32_t(command)));
 }
+uint64_t hostSetWindowPos(uint64_t handle,uint64_t after,uint64_t x,uint64_t y,uint64_t rsp) {
+    auto* window=windowOf(handle);if(!window)return 0;
+    const uint32_t flags=rd<uint32_t>(rsp+0x30);
+    if(flags!=3||(after!=uint64_t(-1)&&after!=uint64_t(-2)))
+        fatal("boot: unported window-position geometry/z-order request");
+    alignas(16)std::array<uint8_t,40> position{};const auto at=(uint64_t)position.data();
+    wr<uint64_t>(at,handle);wr<uint64_t>(at+8,after);
+    wr<uint32_t>(at+0x10,uint32_t(x));wr<uint32_t>(at+0x14,uint32_t(y));
+    wr<uint32_t>(at+0x18,rd<uint32_t>(rsp+0x20));wr<uint32_t>(at+0x1c,rd<uint32_t>(rsp+0x28));
+    wr<uint32_t>(at+0x20,flags);
+    windowMessage(handle,0x46,0,at); // WM_WINDOWPOSCHANGING may rewrite the actual request.
+    if(rd<uint64_t>(at)!=handle||rd<uint32_t>(at+0x20)!=3||
+       (rd<uint64_t>(at+8)!=uint64_t(-1)&&rd<uint64_t>(at+8)!=uint64_t(-2)))
+        fatal("boot: unported position callback request rewrite");
+    window=windowOf(handle);if(!window)return 0;
+    const bool topmost=rd<uint64_t>(at+8)==uint64_t(-1),changed=bool(window->extended&8)!=topmost;
+    gWindowInvoke([&]{window->platform->topmost(topmost);});
+    window->extended=(window->extended&~8u)|(topmost?8u:0u);
+    if(changed){
+        std::array<uint32_t,4> outer{};hostGetWindowRect(handle,(uint64_t)outer.data());
+        wr<uint32_t>(at+0x10,outer[0]);wr<uint32_t>(at+0x14,outer[1]);
+        wr<uint32_t>(at+0x18,outer[2]-outer[0]);wr<uint32_t>(at+0x1c,outer[3]-outer[1]);
+        wr<uint32_t>(at+0x20,flags|0x1800); // Native no-client-move/no-client-size flags.
+        windowMessage(handle,0x47,0,at);
+    }
+    return 1;
+}
 uint64_t hostGetWindowDpiAwarenessContext(uint64_t handle) {return windowOf(handle)?18:0;}
 uint64_t hostGetWindowDpiHostingBehavior(uint64_t handle) {return windowOf(handle)?0:uint64_t(-1);}
 uint64_t hostDestroyWindow(uint64_t handle) {
@@ -1419,6 +1446,9 @@ uint64_t hostDefWindowProcW(uint64_t handle,uint64_t message,uint64_t wparam,uin
     switch(uint32_t(message)) {
     case 0x81:return 1; // WM_NCCREATE accepts the construction.
     case 0x1:case 0x2:case 0x82:return 0; // WM_CREATE / WM_DESTROY / WM_NCDESTROY.
+    case 0x46:case 0x47: // Native unchanged geometry; no recursive WM_MOVE/WM_SIZE.
+        if((rd<uint32_t>(lparam+0x20)&3)!=3)fatal("boot: unported position default geometry change");
+        return 0;
     case 0x83: { // WM_NCCALCSIZE: retain actual platform client bounds inside the outer rectangle.
         if(wparam)fatal("boot: unported NCCALCSIZE extended request");
         auto& window=*windowOf(handle);WindowBorders borders{};
