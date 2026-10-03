@@ -5,6 +5,9 @@ hook drv_aa_vfa8 16d7130
   pre regs
   pre task rcx 0x330
   pre ped [rcx+0x10] 0x1a00
+  pre timer img+0x2e97240 0x40
+  pre vehicle [rcx+0x1a8] 0x2000
+  pre xform [[rcx+0x1a8]+0x40] 0x40
   post regs
   post task @rcx 0x330
 hook drv_aa_vfb0 16df240
@@ -12,6 +15,9 @@ hook drv_aa_vfb0 16df240
   pre regs
   pre task rcx 0x330
   pre ped [rcx+0x10] 0x1a00
+  pre timer img+0x2e97240 0x40
+  pre vehicle [rcx+0x1a8] 0x2000
+  pre xform [[rcx+0x1a8]+0x40] 0x40
   post regs
   post task @rcx 0x330
 hook drv_aa_vff0 16df820
@@ -19,6 +25,9 @@ hook drv_aa_vff0 16df820
   pre regs
   pre task rcx 0x330
   pre ped [rcx+0x10] 0x1a00
+  pre timer img+0x2e97240 0x40
+  pre vehicle [rcx+0x1a8] 0x2000
+  pre xform [[rcx+0x1a8]+0x40] 0x40
   post regs
   post task @rcx 0x330
 hook drv_aa_vf118 16e0140
@@ -26,6 +35,9 @@ hook drv_aa_vf118 16e0140
   pre regs
   pre task rcx 0x330
   pre ped [rcx+0x10] 0x1a00
+  pre timer img+0x2e97240 0x40
+  pre vehicle [rcx+0x1a8] 0x2000
+  pre xform [[rcx+0x1a8]+0x40] 0x40
   post regs
   post task @rcx 0x330
 hook drv_ad_16d43c0 16d43c0
@@ -33,6 +45,9 @@ hook drv_ad_16d43c0 16d43c0
   pre regs
   pre task rcx 0x330
   pre ped [rcx+0x10] 0x1a00
+  pre timer img+0x2e97240 0x40
+  pre vehicle [rcx+0x120] 0x2000
+  pre xform [[rcx+0x120]+0x40] 0x40
   post regs
   post task @rcx 0x330
 hook drv_ad_16d5ba0 16d5ba0
@@ -40,6 +55,9 @@ hook drv_ad_16d5ba0 16d5ba0
   pre regs
   pre task rcx 0x330
   pre ped [rcx+0x10] 0x1a00
+  pre timer img+0x2e97240 0x40
+  pre vehicle [rcx+0x120] 0x2000
+  pre xform [[rcx+0x120]+0x40] 0x40
   post regs
   post task @rcx 0x330
 hook drv_ad_16d5bf0 16d5bf0
@@ -47,6 +65,9 @@ hook drv_ad_16d5bf0 16d5bf0
   pre regs
   pre task rcx 0x330
   pre ped [rcx+0x10] 0x1a00
+  pre timer img+0x2e97240 0x40
+  pre vehicle [rcx+0x120] 0x2000
+  pre xform [[rcx+0x120]+0x40] 0x40
   post regs
   post task @rcx 0x330
 hook drv_ad_16d5c20 16d5c20
@@ -54,5 +75,8 @@ hook drv_ad_16d5c20 16d5c20
   pre regs
   pre task rcx 0x330
   pre ped [rcx+0x10] 0x1a00
+  pre timer img+0x2e97240 0x40
+  pre vehicle [rcx+0x120] 0x2000
+  pre xform [[rcx+0x120]+0x40] 0x40
   post regs
   post task @rcx 0x330
