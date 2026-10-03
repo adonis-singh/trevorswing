@@ -133,16 +133,16 @@ int main(int argc, char** argv) {
     frame.globals.images = {{{1, 107}, VK_FORMAT_R8_UNORM, VK_IMAGE_VIEW_TYPE_2D_ARRAY, lookups.noise.width, lookups.noise.height, 1,
                             lookups.noise.layers, lookups.noise.mips, &lookups.noise.data},
                            {{1, 81}, VK_FORMAT_R32_UINT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 16, 16, 1, 1, 1, &flags}};
-    frame.materials.resize(hero.parts[0].materials.size() * 24);
-    for (size_t i = 0; i < hero.parts[0].materials.size(); ++i) {
-        const auto record=msm2MaterialGpu(hero.parts[0].materials[i].data,Msm2MaterialSettings::Defaults());
-        std::copy(record.begin(),record.end(),frame.materials.begin()+24*i);
-    }
-    frame.objects.resize(32), frame.dynamics.resize(12);
-    frame.objects[0] = frame.objects[5] = frame.objects[10] = bits(1);
-    frame.objects[12] = frame.objects[13] = frame.objects[14] = bits(1);
-    frame.objects[16] = 0x3c00, frame.objects[27] = 2u << 2;
-    frame.dynamics[0] = frame.dynamics[5] = frame.dynamics[10] = bits(1);
+    const auto dither=msm2ObjectDither(install);
+    const Msm2Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    Msm2HeroObject source{{},identity};
+    msm2InitSceneObject(source.placed,identity);
+    source.placed[0xa0]=1; // explicit moving-object fixture; native GPU kind = placed mode + 1
+    auto setScene=[&](std::span<const Msm2HeroObject> objects) {
+        auto scene=msm2HeroScene(hero,objects,Msm2MaterialSettings::Defaults(),dither);
+        frame.materials=std::move(scene.materials),frame.objects=std::move(scene.objects),frame.dynamics=std::move(scene.dynamics);
+    };
+    setScene({&source,1});
     frame.skinMatrices.resize(1);
     frame.skinMatrices[0].resize(hero.parts[0].model.joints.size());
     HeroGpu residentHero(gpu, hero);
@@ -355,16 +355,11 @@ int main(int argc, char** argv) {
     }
     // Native graph rasterization under real GTA eye/target/FOV/jitter and a scene object's placed transform.
     // The G-buffer's positive linear depth must reconstruct the same surface as GTA's hardware reversed Z.
-    const auto dither=msm2ObjectDither(install);
     const Vec3 position{303.28f,-62.07f,111.72f};
     Msm2Matrix placed{1,0,0,0,0,1,0,0,0,0,1,0,position.x,position.z,-position.y,1};
     Msm2SceneObject object{};
     msm2InitSceneObject(object,placed);
-    Msm2ObjectGpuRefs refs;refs.dither=&dither; // fixture model's numeric fallbacks are explicitly zero
-    const auto objectGpu=msm2ObjectGpu(object,refs);
-    frame.objects.assign(objectGpu.begin(),objectGpu.end());
-    for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)
-        frame.dynamics[column*4+row]=bits(placed[row*4+column]);
+    source={object,placed};setScene({&source,1});
     frame.reversedDepth=true;
     uint64_t depthChecks=0;
     double maximumRelative=0;
@@ -396,6 +391,45 @@ int main(int argc, char** argv) {
         if(argc>1 && !failures)save(visible,width,height,std::string(argv[1])+"/frame"+std::to_string(view+12)+".png");
     }
     std::printf("native GTA camera depth: %llu checks, max relative %.9f\n",(unsigned long long)depthChecks,maximumRelative);
+    // Two independently placed/prior-moving parts catch accidentally selecting object zero for every mesh.
+    hero.parts.push_back(hero.parts.front());
+    frame.skinMatrices.push_back(frame.skinMatrices.front());
+    frame.previousSkinMatrices.push_back(frame.previousSkinMatrices.front());
+    std::array<Msm2HeroObject,2> partObjects{source,source};
+    for(size_t p=0;p<2;++p) {
+        auto actor=placed;actor[12]+=(p? .5f:-.5f);
+        msm2InitSceneObject(partObjects[p].placed,actor);partObjects[p].placed[0xa0]=1;
+        partObjects[p].previousWorld=actor;partObjects[p].previousWorld[12]+=(p?.1f:-.1f);
+    }
+    setScene(partObjects);
+    HeroGpu twoGpu(gpu,hero);
+    auto twoTargets=createHeroTargets(gpu,width,height);
+    HeroTargets two{{},{},twoTargets.get()},twoExpected;
+    const auto before=gpu.stats();
+    gpu.beginBatch();
+    const auto twoDrawn=drawHero(gpu,skin,hero,frame,two,&twoGpu);
+    gpu.endBatch();
+    if(gpu.stats().imageUploads!=before.imageUploads || gpu.stats().imageReadbacks!=before.imageReadbacks ||
+       gpu.stats().submissions!=before.submissions+1) throw std::runtime_error("multipart draw performed CPU round trip");
+    gpu.readTargets(*twoTargets,two.colour,two.depth);
+    uint32_t materialBase=0;
+    for(size_t p=0;p<hero.parts.size();++p) {
+        auto& part=hero.parts[p];
+        for(size_t i=0;i<part.meshes.size();++i) {
+            const auto material=part.model.meshes[i].material;
+            if(part.materials[material].vs.empty())continue;
+            skinHeroMesh(gpu,skin,part.meshes[i],frame.skinMatrices[p]);
+            skinHeroMesh(gpu,skin,part.meshes[i],frame.previousSkinMatrices[p],true);
+            drawHeroMesh(gpu,part.meshes[i],part.materials[material],frame,twoExpected,materialBase+material,uint32_t(p));
+        }
+        materialBase+=uint32_t(part.materials.size());
+    }
+    size_t partChecks=two.depth.size(),partDifferences=0;
+    for(size_t t=0;t<two.colour.size();++t)for(size_t w=0;w<two.colour[t].size();++w)
+        ++partChecks,partDifferences+=two.colour[t][w]!=twoExpected.colour[t][w];
+    for(size_t w=0;w<two.depth.size();++w)partDifferences+=two.depth[w]!=twoExpected.depth[w];
+    std::printf("multipart records: %u meshes/%zu words/%zu differences\n",twoDrawn,partChecks,partDifferences);
+    failures+=partDifferences!=0 || twoDrawn==0;
     std::printf(failures ? "FAIL\n" : "PASS\n");
     return failures ? 1 : 0;
 }

@@ -577,4 +577,24 @@ Msm2Hero::Msm2Hero(const msm2::assets::Archives& a, const msm2::SuitLook& look, 
     }
 }
 
+Msm2HeroScene msm2HeroScene(const Msm2Hero& hero, std::span<const Msm2HeroObject> objects,
+                          const Msm2MaterialSettings& settings, const std::array<uint16_t,256>& dither) {
+    if(objects.size()!=hero.parts.size()) throw std::runtime_error("MSM2 hero scene part count differs");
+    Msm2HeroScene scene;
+    scene.objects.reserve(objects.size()*32),scene.dynamics.reserve(objects.size()*12);
+    for(size_t p=0;p<objects.size();++p) {
+        const auto& part=hero.parts[p];
+        for(const auto& material:part.materials) {
+            const auto packed=msm2MaterialGpu(material.data,settings);
+            scene.materials.insert(scene.materials.end(),packed.begin(),packed.end());
+        }
+        Msm2ObjectGpuRefs refs{part.model.sceneFields[0],part.model.sceneFields[1],false,objects[p].volume,&dither};
+        const auto packed=msm2ObjectGpu(objects[p].placed,refs);
+        scene.objects.insert(scene.objects.end(),packed.begin(),packed.end());
+        for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)
+            scene.dynamics.push_back(std::bit_cast<uint32_t>(objects[p].previousWorld[row*4+column]));
+    }
+    return scene;
+}
+
 }  // namespace tse

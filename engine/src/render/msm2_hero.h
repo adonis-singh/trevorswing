@@ -132,4 +132,17 @@ struct Msm2Hero {
     Msm2Hero(const msm2::assets::Archives& archives, const msm2::SuitLook& look, const std::string& programCache);
 };
 
+struct Msm2HeroObject {
+    Msm2SceneObject placed;
+    Msm2Matrix previousWorld;
+    const Msm2ObjectGpuRefs::Volume* volume = nullptr;
+};
+struct Msm2HeroScene {
+    std::vector<uint32_t> materials, objects, dynamics;
+};
+// One scene object per suit part. Materials use native asset initialization; model fallback fields come from
+// each part's native header. DynamicSceneObjectGpu is the previous world matrix's three transposed float4s (#788).
+Msm2HeroScene msm2HeroScene(const Msm2Hero& hero, std::span<const Msm2HeroObject> objects,
+                          const Msm2MaterialSettings& settings, const std::array<uint16_t,256>& dither);
+
 }  // namespace tse

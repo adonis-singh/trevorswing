@@ -218,7 +218,7 @@ uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2H
             if (frame.previousSkinMatrices.empty() && !gpuPart) part.meshes[i].previousVertices = part.meshes[i].vertices;
             else skinHeroMesh(gpu, skinProgram, part.meshes[i], frame.previousSkinMatrices.empty() ? frame.skinMatrices[p] : frame.previousSkinMatrices[p],
                                true, mesh, gpuPart ? gpuPart->previousMatrices.get() : nullptr);
-            drawHeroMesh(gpu, part.meshes[i], part.materials[material], frame, targets, materialBase + material, 0, mesh,
+            drawHeroMesh(gpu, part.meshes[i], part.materials[material], frame, targets, materialBase + material, uint32_t(p), mesh,
                           gpuPart ? &gpuPart->materials.at(material) : nullptr, residency);
             ++drawn;
         }
