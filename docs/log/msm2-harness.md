@@ -2,28 +2,27 @@
 
 ## Handoff
 
-- Current ten-owner roster: sole recorder/hooks/specs/game-capture writer, pinned verification and native
-  Peter/Miles side-by-side acceptance. Continue inherited sidebyside/testset-verify worktrees as this owner;
-  no domain runtime duplication. Main changes through merge.sh, own paths only. See ignored live handoff
-  .agent/swarm/msm2-harness/handoff.md for current job/PID details and source history.
-- Current pin1003-0354 has32 sessions. Run13 completed112749e5:244 passing differential tests,15 no checks,
-  seven failures,20.381B checks/29650 mismatches. Old schema/animation/Zip failures retained and handed off.
-  Daily harness-rec610260 waits Oct4/00:05 from this primary tree; verify PID,keep branch synced.
-- Hook union2767; checked reads,entry-pointer tracking,dynamic alignment and bounded nested ray capture
-  installed. MSM2 GPU-map reads fixed; production7012 pointer posts/1004 changing-memory pairs pass.
-  New ak_ray_position geometry inputs queued for short swing-ray-position capture; current state below.
-- Actual native Swing render complete58 PNGs; numeric velocity/pitch fail and3 reference-map rows absent.
-  Full MP4 blocked,not READY. Native Follow/roll/pitch share camera matrix and all58 post matrices equal;
-  image perspective did not establish missing roll. Details docs/log/sidebyside.md and resume/native-third-render.
-- Driving-task-tls-1003 completed987 frames/17.72GB,7909 task pairs,15818 readable TLS dumps with nonzero
-  allocator+5c0. Full memory4.413GB,0 skipped/faults; first child pre vehicle null,other task inputs readable.
-  Nine-frame sheet viewed: drives,collides,burnout,reverses to curb. Vehicle-runtime owns native replay.
-  Prior driving-task-clock-1003 retained; forced seating means neither take proves native Y-entry/exit.
-- --help/unknown args now stop before recorder side effects; accidental20:09 boot interrupted/owned game
-  stopped,empty testset staging parked under scratch. Video-map calibration survives outer annotations;
-  gap counts emitted,existing map unchanged. No adjacent frame substitution.
-- Preserve existing captures/test sets until reference/job audit +30-minute notice. Latest cleanup removed
-  obsolete Trevor-engine comparison after notice; real MSM2/GTA and MSM2/native render paths remain.
+- Ten Sol/xhigh owners; msm2-harness alone writes hooks/specs/captures and owns native Peter/Miles
+  comparisons/pinned verification. No domain implementation duplication. Source trees remain intact.
+- All current captures/render/verifier jobs finished and both games free. Sole live job is daily
+  harness-rec bash610260,parent610222,waitingOct4/00:05; verify PID before any restart. Root/owner
+  STOP/DONE aware. Keep primary clean/synced; commit its resulting tests/testset.txt through merge.sh.
+- Full2768-hook union and installed bounded-emission DLL pass7012 pointer/alignment posts,
+  1004 changing-memory pairs plus24 owned emissions/restart reset. anim_emit owner budget12 per
+  Swing OnEnter, dynamic entries/commands fail closed above bounds. Next natural Swing only.
+- Native Swing image diagnostic completed58 PNGs; no accepted video. Latest594145003 once-only
+  follower+camera history headless668/91.2 keeps allcamera58within, but velocity27/57/path3/58 fail;
+  native building avoidance starts686 and LS is clear. No per-frame answers/new geometry search.
+- Fresh native actor-facing668 is9.6427deg versus old corpus cap4.1; original violates old cap too.
+  Host still differs up to2.15deg. Baseline generator precision fix queued; global limits untouched.
+- explosion-completion-1003 actual grenade:completion54 readable pre/post pages,count1->0,
+  same-seq actual return. Response377pre pages/r8=1 stops at unsupported native wait handle13f0;
+  no post. Nine-sheet viewed:Trevor idleplaza,explosion off-camera. Physics owner has exact data.
+- Native Y/throttle diagnostic continuous+restarted both drive21.6/21.0m/s, Y exit fails both.
+  Actual inputs/seat/engine and both viewed nine-sheets handed to host-integration,now resumed.
+- Run13 complete immutable112749e5/all32 pinned1003-0354:244 differentialPASS,15 zero-check,7FAIL,
+  20.381B checks/29650 mismatches. Next full pin follows daily repaired captures,not unchanged old run.
+- Exact commands/hashes/source evidence below and in ignored .agent/swarm/msm2-harness/handoff.md.
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
