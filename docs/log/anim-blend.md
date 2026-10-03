@@ -837,6 +837,11 @@ pose::ModelMatrices(local, rig, parent) exposes native2928670 already used by An
 must match the selected model rig's joint order/count. Parent occupies native output[-1], so parent indices
 and scale-inheritance flags use the same path as graph-produced poses. This is the character boundary needed
 for the approved standalone GTA driving retarget and its later IK edits. No driving selection, timing, IK or
-Game consumption is claimed yet. The lifter emits one new entry wrapper; all77 translated function bodies
-are text-identical after regeneration (the output order changes). Existing pose oracle now also rebuilds its
+Game consumption is claimed yet. The lifter emits one new entry wrapper; 76/77 translated function bodies are text-identical after
+regeneration (the output order changes). The other gains the current lifter's two signed-imul flag writes;
+its data results are unchanged. Existing pose oracle now also rebuilds its
 sampled local pose and compares every model matrix against native AnimOps_Run under random affine parents.
+
+Published b4defc60 Linux/Windows PASS: Peter1788/Miles1772 clips, 2000 trees each, 32000 pose/root/matrix
+checks total, zero mismatches. Random affine parents exercise the new API against native AnimOps_Run. Logs
+data/scratch/anim-blend/model_matrices_{build,peter,miles}.log.
