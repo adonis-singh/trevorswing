@@ -80,6 +80,7 @@ hook ad_ldur 28cc330
 hook ad_rate 28ce590
   # 0x12be815 tail-jumps here, so the caller can be outside the AirDodge range.
   pre  regs
+  post regs
 hook ad_tis 3673d70
   callers 12bde20-12bfdb5
   pre  regs

@@ -540,6 +540,18 @@ def timed_script(pad, pad_ms):
     return "ms\n" + "".join(f"{ms} {' '.join(l[1:])}\n" for l, ms in zip(lines, pad_ms))
 
 
+def repo_relative(path):
+    """Metadata paths are repo-relative, including shared data addressed outside this worktree's symlink."""
+    p = Path(path).absolute()
+    if p.is_relative_to(REPO):
+        return str(p.relative_to(REPO))
+    shared = (REPO / "data").resolve()
+    resolved = p.resolve()
+    if resolved.is_relative_to(shared):
+        return str(Path("data") / resolved.relative_to(shared))
+    raise ValueError(f"{p} is outside the worktree and its shared data")
+
+
 def record(session, save, pad, pad_ms, specs=(), stall=None, hero=None, video=False, shot_every=3.0,
            from_load=False):
     """Boot from a save, load specs, record while a pad script plays by game time (timed_script), stop the game,
@@ -572,6 +584,10 @@ def _record(session, save, pad, pad_ms, specs, stall, hero, video, shot_every, f
     import video as V
     from ctl import Ctl, winpath
     require_lock()
+    # Reject metadata paths before boot, rather than after an otherwise complete take.
+    repo_relative(pad)
+    for path in specs:
+        repo_relative(path)
     out = RECORDINGS / session
     assert not out.exists(), f"{out} exists"
     (out / "shots").mkdir(parents=True)
@@ -664,9 +680,9 @@ def _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud
     commit = sh("git", "-C", str(REPO), "rev-parse", "HEAD").strip()
     dirty = bool(sh("git", "-C", str(REPO), "status", "--porcelain", "--", "harness").strip())
     meta = {
-        "session": session, "save": save, "hero": hero, "pad": str(Path(pad).absolute().relative_to(REPO)),
+        "session": session, "save": save, "hero": hero, "pad": repo_relative(pad),
         "pad_ms": pad_ms, "script_start_frame": start_frame, "from_load": from_load,
-        "specs": [str(Path(s).absolute().relative_to(REPO)) for s in specs], "stall": stall,
+        "specs": [repo_relative(s) for s in specs], "stall": stall,
         "git_commit": commit, "harness_dirty": dirty,
         "image_base": f"{int.from_bytes(head[8:16], 'little'):#x}", "frames": frames,
         "boot_s": round(boot_s, 1), "recorded_at": time.strftime("%Y-%m-%d %H:%M:%S"),
