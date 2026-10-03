@@ -1044,6 +1044,7 @@ void Graph::EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, cons
   }
   c.step = std::fabs(t1 - t0);
   c.loops = 0;
+  c.prevLoops = 0;
   c.stepPhase = c.step * inv;
   c.duration = dur;
   const Emit emit{cmds, clips};
