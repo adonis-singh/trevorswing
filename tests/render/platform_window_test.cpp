@@ -3,6 +3,9 @@
 #include "tse/renderer.h"
 #include "vk.h"
 #include <SDL3/SDL.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <bit>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 #include <array>
@@ -15,13 +18,17 @@ namespace {
 void demand(bool condition,const char* message) {if(!condition)throw std::runtime_error(std::string(message)+": "+SDL_GetError());}
 }
 int main(int argc,char** argv) try {
-    if(!std::getenv("DISPLAY")&&!std::getenv("WAYLAND_DISPLAY")) {
-        std::puts("platform_window_test requires an actual X11/Wayland display (e.g. xvfb-run)");return 77;
+    if(!std::getenv("DISPLAY")) {
+        std::puts("platform_window_test requires an actual X11 display (e.g. xvfb-run)");return 77;
     }
     const std::filesystem::path output=argc>1?argv[1]:"data/scratch/engine-render/window";
     std::filesystem::create_directories(output);
     PlatformWindow window({"trevorswing platform service",192,108,32,48,false,false,true,false});
     demand(window.handle()!=nullptr,"actual window missing");
+    const auto windowProperties=SDL_GetWindowProperties(static_cast<SDL_Window*>(window.handle()));
+    auto* xDisplay=static_cast<Display*>(SDL_GetPointerProperty(windowProperties,SDL_PROP_WINDOW_X11_DISPLAY_POINTER,nullptr));
+    const auto xWindow=static_cast<::Window>(SDL_GetNumberProperty(windowProperties,SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0));
+    demand(xDisplay&&xWindow,"X11 observation requires SDL x11 driver");
     const auto display=window.display();
     demand(display.bounds.width>0&&display.bounds.height>0&&display.usable.width>0&&display.contentScale>0,"actual display geometry");
     {
@@ -63,17 +70,37 @@ int main(int argc,char** argv) try {
             demand(SDL_SetRenderDrawColor(screen,255,255,255,255),"UI colour");
             const SDL_FRect box{float(size.width/4),float(size.height/4),float(size.width/2),float(size.height/2)};
             demand(SDL_RenderFillRect(screen,&box),"UI overlay");
-            SDL_Surface* pixels=SDL_RenderReadPixels(screen,nullptr);demand(pixels,"presenter readback");
-            SDL_Surface* rgba=SDL_ConvertSurface(pixels,SDL_PIXELFORMAT_RGBA32);SDL_DestroySurface(pixels);demand(rgba,"RGBA readback");
-            demand(rgba->w==size.width&&rgba->h==size.height,"presenter output dimensions");
-            for(int y=0;y<rgba->h;++y)for(int x=0;x<rgba->w;++x) {
-                const bool white=x>=size.width/4&&x<3*size.width/4&&y>=size.height/4&&y<3*size.height/4;
-                const auto* p=static_cast<const uint8_t*>(rgba->pixels)+y*rgba->pitch+x*4;
-                for(unsigned c=0;c<3;++c){demand(p[c]==(white?255:colours[n][c]),"foreign image/UI pixel mismatch");++checked;}
-            }
-            const auto file=output/ ("frame"+std::to_string(n)+".png");
-            demand(stbi_write_png(file.c_str(),rgba->w,rgba->h,4,rgba->pixels,rgba->pitch),"PNG save");SDL_DestroySurface(rgba);
             presenter.present();
+            VK(vkQueueWaitIdle(context.queue));
+            // Observe the actual window after presentation. SDL_RenderReadPixels is invalid
+            // on its current Vulkan swapchain (no TRANSFER_SRC usage), so it is not used.
+            std::vector<uint8_t> rgba(size_t(size.width)*size.height*4);
+            bool matched=false;
+            const auto deadline=SDL_GetTicks()+1000;
+            do {
+                XSync(xDisplay,False);
+                XImage* pixels=XGetImage(xDisplay,xWindow,0,0,size.width,size.height,AllPlanes,ZPixmap);
+                demand(pixels,"X11 presented pixels");matched=true;
+                const std::array<unsigned long,3> masks{pixels->red_mask,pixels->green_mask,pixels->blue_mask};
+                for(int y=0;y<size.height;++y)for(int x=0;x<size.width;++x) {
+                    const auto value=XGetPixel(pixels,x,y);
+                    const bool white=x>=size.width/4&&x<3*size.width/4&&y>=size.height/4&&y<3*size.height/4;
+                    auto* p=rgba.data()+(size_t(y)*size.width+x)*4;
+                    for(unsigned c=0;c<3;++c) {
+                        demand(masks[c]!=0,"X11 missing RGB mask");
+                        const auto shift=std::countr_zero(masks[c]);
+                        p[c]=uint8_t(((value&masks[c])>>shift)*255/(masks[c]>>shift));
+                        matched &= p[c]==(white?255:colours[n][c]);
+                    }
+                    p[3]=255;
+                }
+                XDestroyImage(pixels);
+                if(!matched)SDL_Delay(1); // presentation completion is asynchronous to queue completion
+            }while(!matched&&SDL_GetTicks()<deadline);
+            demand(matched,"actual presented foreign image/UI pixel mismatch");
+            checked+=uint64_t(size.width)*size.height*3;
+            const auto file=output/("frame"+std::to_string(n)+".png");
+            demand(stbi_write_png(file.c_str(),size.width,size.height,4,rgba.data(),size.width*4),"PNG save");
         }
     }
     context.destroy(small);context.destroy(large);
