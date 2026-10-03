@@ -1407,3 +1407,20 @@ current spec and repaired dev/initanim-graph-inputs passed20 processor checks
 and940 table checks, as recorded above. Legacy failure remains; no new take,
 math change or tolerance was requested. Scratch diagnostic output is retained
 in leaf-audit/init.log and native/port-release.bin.
+
+### 2026-10-03 23:58 — new-hero pose initialization
+
+GraphSwingAnim::initializePose evaluates the current layer-0 instance through
+existing native InstancePose (28da330), without a graph request, clock advance,
+physics step or event delivery. Entity, queued and prior poses are initialized
+from that single result; an existing pose is retained and an empty graph returns
+false. seedPredecessor retains its previous explicit request/time behavior.
+This is the API boundary for lead's observed one-frame invisibility after a
+Peter/Miles swap; Game integration remains lead-owned.
+
+Narrow lifecycle fixture uses both heroes, Idle/Swing entry classes and three
+entry clocks:12 cases, empty/current/prior/queued/live guards PASS, node blobs,
+flags, handles, phase/laps and update counters unchanged by initialization.
+Evidence data/scratch/anim-blend/pose-init/lifecycle.{cpp,log,exit}; linked against
+the published port library and only the owned GraphSwingAnim translation unit.
+Full shared Linux/Windows build still required before hosting.

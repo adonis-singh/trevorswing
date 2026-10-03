@@ -168,6 +168,16 @@ void GraphSwingAnim::reset() {
     graph_.SetTag(kIndex, kIndexOne);
 }
 
+bool GraphSwingAnim::initializePose() {
+    if (pose_) return true;
+    const ag::Instance* in = graph_.Current(0);
+    if (!in) return false;
+    pose_ = graph_.InstancePose(*in, in->Time(), clips_, rig_);
+    next_ = pose_;
+    previous_ = pose_;
+    return true;
+}
+
 void GraphSwingAnim::seedPredecessor(uint32_t cls, float time) {
     if (graph_.Current(0)) throw std::runtime_error("swing anim: predecessor seed requires an empty layer 0");
     const auto c = data_->classes.find(cls);

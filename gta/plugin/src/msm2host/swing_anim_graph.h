@@ -59,6 +59,10 @@ public:
     // A new hero graph and swing-anim selection state, as at construction. Every traversal entry starts from one: GTA
     // ran no hero graph since the last exit, and a layer left playing would clock the entry's request in sync with it.
     void reset();
+    // Fill a newly entered hero's entity/queued/prior pose from its current layer-0 instance (native
+    // InstancePose 0x28da330). No clock, request, physics or event step; an existing pose is retained.
+    // Returns false while layer 0 is empty.
+    bool initializePose();
     // A scripted attach's recorded predecessor, after its tags/vars have been set on heroGraph(). Requests the
     // real layer-0 class, sets its clock and evaluates its native pose into the entity and queued frame before
     // OnEnter reads joints. Requires an empty layer 0; following requests use the graph's normal crossfade.
