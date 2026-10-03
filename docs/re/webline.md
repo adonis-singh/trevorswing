@@ -132,3 +132,9 @@ Leg hashes, in ray order, are the table at `exe+0x9939dd0`: `0xb3c90897`, `0x0a4
 `0x7d25d4b2`. Leg scale 0x99edb0 normalizes each row independently; every degenerate row falls back to
 `(requested_scale,0,0)`, including rows 1 and 2. Model publication/bounds (`0x292c210 -> 0x2cf6450`)
 remains a runtime operation.
+
+Joint placement `0x2b1aaa0` (`EndConeJointFrame`) keeps the selected joint's old model matrix,
+computes `inverse(oldJoint) * requestedWorld * inverse(modelWorld)`, and right-multiplies the joint
+and each following descendant matrix by this delta. The descriptor's u16 +4 counts descendants;
+joint records are 16 bytes and matrices 64 bytes in the same depth-first order. Replacing only one
+matrix by the requested frame loses the cone's inherited leg movement.

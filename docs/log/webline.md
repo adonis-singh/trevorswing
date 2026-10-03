@@ -14,7 +14,16 @@ model operations and message publication stubbed. Compares complete rope/model/j
 query/joint/message calls. Includes empty model, short polylines, coincident endpoints, empty entity
 slots, moving entity/joint frames, out-of-range leg joints, zero/denormal/infinite/NaN basis components.
 Found and corrected the random multiplier (0x33800001, not 0x33800000) and degenerate scale rows' X
-fallback. Shared-head checks pending; no recording replay or render claimed.
+fallback. Published build 7f607f00: webline_oracle, webline_cone_oracle, webropes_host 3/3 PASS (23.8 s),
+`data/scratch/webline/shared-cone.log`. No recording replay or render claimed.
+
+Joint placement 0x2b1aaa0 now ported as EndConeJointFrame. It computes
+`inverse(oldJoint) * requestedWorld * inverse(modelWorld)`, then right-multiplies the selected joint
+and every contiguous descendant by that delta. The updated cone oracle executes the original setter
+(only descriptor lookup/mutable-array access stubbed), including in full cone states, and independently
+tests singular/nonuniform model/joint transforms and descendant ranges. Development 200,000 cases,
+614,975 original joint placements, 3,400,000 checks, 0 mismatches:
+`data/scratch/webline/cone-joint.log`. Shared rerun follows merge.
 
 Recording gap: current wl_splat dumps only rope pre/post, so collision results and model state cannot
 be replayed. @msm2-harness owns the hooks. Proposed focused additions (not yet requested for a take):
@@ -26,7 +35,8 @@ model joint 0x2b15dc0 from ab3520-ab5067, pre regs / post out @rdx 0x40; ready 0
 caller filter needs ab39a0-ab5067. The final minimal spec follows after the host adapter's input audit.
 
 Handoff to renderer: ConeCalls provides model frame, hash-addressed joints and joint-frame writes.
-webline-render's Model::joints reader landed (60662121); host collision/joint adapter is next. The
+webline-render's Model::joints reader landed (60662121); anim-blend's native pose VM now initializes
+the bind pose with Rig/Commands::Empty(0)/Run, without synthesized matrices. Host collision/joint adapter is next. The
 cone model and its shader/draw stay webline-render's. No game or render ran in this resume.
 
 The web-line system [cache+0x2e8] (HeroRopeManager, vtable 0x5395950): the ropes the hero shoots, their

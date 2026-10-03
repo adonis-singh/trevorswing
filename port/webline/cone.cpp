@@ -98,6 +98,12 @@ Mat4 EndConeScale(const Mat4& in, const Vec3& scale) {
   return out;
 }
 
+void EndConeJointFrame(Mat4* joint, uint16_t descendants, const Mat4& model, const Mat4& world) {
+  const Mat4 inverseModel = InverseAffine(model), inverseJoint = InverseAffine(*joint);
+  const Mat4 delta = Mul(Mul(inverseJoint, world), inverseModel);
+  for (uint32_t i = 0; i <= descendants; i++) joint[i] = Mul(joint[i], delta);
+}
+
 void EndConeFrame(const RopeManager& m, Rope& r, ConeCalls& c) {
   const Mat4 tip = Mul(c.Joint(r.splat, ConeTipJoint), c.ModelFrame(r.splat));
   const Vec3 tipPos = Pos(tip), delta = Sub(r.pts[0], tipPos);

@@ -1,5 +1,5 @@
 // The exe's UpdateEndCone, frame helper, query filter, hit picker and leg scale against port/webline/cone.cpp.
-// Collision service and model operations are stubs on both sides; the original math/state code executes.
+// Collision service and model publication are stubbed; original math/state and joint placement execute.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -37,6 +37,7 @@ alignas(32) RopeConfig config;
 alignas(32) uint8_t model[0x200], resource[0x200], skeleton[0x80];
 alignas(32) uint8_t entity[2][0x200], slots[3][0x100], entityResource[0x200], entitySkeleton[0x80];
 alignas(32) Mat4 entityJoints[2][4], joints[7];
+alignas(32) uint8_t jointDescriptors[7][16];
 alignas(32) uint8_t message[0x200];
 Vec3 far;
 bool modelOn, ready;
@@ -44,6 +45,7 @@ uint32_t randomValue;
 std::vector<uint32_t> events;
 int issued;
 int impacts;
+uint64_t jointCalls = 0;
 ConeQuery query;
 bool excluded[3];
 
@@ -77,8 +79,9 @@ Result* ResultOf(uint32_t h) { return h >= 0x800 && h < 0x804 ? &results[h - 0x8
 const ConeHit& HitOf(uint64_t result, int index) { return reinterpret_cast<Result*>(result)->hits[index + 1]; }
 
 void SetJoint(uint32_t hash, const Mat4& m) {
-  events.push_back(1); events.push_back(hash); Words(m);
-  joints[JointIndex(hash)] = Mul(m, Inverse(ModelFrame()));
+  events.push_back(1); events.push_back(hash);
+  const int index = JointIndex(hash);
+  EndConeJointFrame(joints + index, Get<uint16_t>(jointDescriptors[index], 4), ModelFrame(), m);
 }
 void Place(const Mat4& m) { events.push_back(2); Words(m); ModelFrame() = m; }
 void Move(const Vec3& p) { events.push_back(3); Words(p); ModelFrame().r[3] = {p.x, p.y, p.z, 1}; }
@@ -142,7 +145,12 @@ struct Calls final : ConeCalls {
 
 MS uint8_t* s_model(const uint32_t*) { return modelOn ? model : nullptr; }
 MS Mat4* s_joint(uint8_t*, Mat4* out, uint32_t h) { *out = joints[JointIndex(h)]; return out; }
-MS void s_jointSet(uint8_t*, uint32_t h, const Mat4* m) { SetJoint(h, *m); }
+MS uint8_t* s_findJoint(uint8_t*, uint32_t h) {
+  events.push_back(1); events.push_back(h);
+  jointCalls++;
+  return jointDescriptors[JointIndex(h)];
+}
+MS void* s_mutableJoints(void* p) { return p; }
 MS void s_place(uint8_t*, const Mat4* m, const Vec3*) { Place(*m); }
 MS void s_move(uint8_t*, const Vec3* p) { Move(*p); }
 MS void s_freeze(uint8_t*) { Freeze(); }
@@ -219,6 +227,8 @@ void Setup(Rng& rng) {
   ModelFrame() = rng.mat();
   Put(model, 0x5c, uint32_t(rng.next() & 0x1e0));
   Put(model, 0x80, resource); Put(resource, 0x138, skeleton); Put(skeleton, 0x28, skeleton + 0x40);
+  Put(skeleton, 8, jointDescriptors); Put(model, 0xd8, joints);
+  for (int i = 0; i < 7; i++) Put(jointDescriptors[i], 4, uint16_t(rng.next() % (7 - i)));
   for (int i = 0; i < 2; i++) {
     std::memset(entity[i], 0, sizeof entity[i]); std::memset(slots[i], 0, sizeof slots[i]);
     Put(entity[i], 0, rng.mat()); Put(entity[i], 0x78, rng.f(0.1f, 3));
@@ -289,7 +299,8 @@ int main(int argc, char** argv) {
   o.fn<MS void(*)()>(0x294fa0)();
   const auto patch = [&](uint64_t rva, const void* f) { o.exe.patch_jump(rva, f); };
   patch(0x2cf61a0, (const void*)&s_model); patch(0x2b15dc0, (const void*)&s_joint);
-  patch(0x2b1aaa0, (const void*)&s_jointSet); patch(0x2cf66b0, (const void*)&s_place);
+  patch(0x2afca90, (const void*)&s_findJoint); patch(0x3098620, (const void*)&s_mutableJoints);
+  patch(0x2cf66b0, (const void*)&s_place);
   patch(0x2cf6a30, (const void*)&s_move); patch(0x2cf5b80, (const void*)&s_freeze);
   patch(0x292c210, (const void*)&s_void); patch(0x2cf6450, (const void*)&s_submit);
   patch(0x2b15b30, (const void*)&s_count); patch(0x2b15b80, (const void*)&s_zero); patch(0x2af4760, (const void*)&s_zero);
@@ -311,7 +322,8 @@ int main(int argc, char** argv) {
   using FrameFn = MS void(*)(RopeManager*, Rope*, uint8_t*);
   using UpdateFn = MS void(*)(RopeManager*, Rope*, float);
   using ScaleFn = MS Mat4*(*)(Mat4*, const Vec3*);
-  ts::Checker frame{"webline end cone frame"}, state{"webline end cone state"}, scale{"webline end cone scale"}, hit{"webline end cone hit"};
+  ts::Checker frame{"webline end cone frame"}, state{"webline end cone state"}, scale{"webline end cone scale"},
+      hit{"webline end cone hit"}, joint{"webline end cone joint placement"};
   Rng rng;
   uint64_t states[7]{};
   for (int i = 0; i < cases; i++) {
@@ -344,8 +356,23 @@ int main(int argc, char** argv) {
     const Mat4 got = EndConeScale(input, size);
     scale.eq_bytes({reinterpret_cast<const uint8_t*>(&got), sizeof got},
                     {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "scale", i);
-    if (frame.failed + state.failed + scale.failed + hit.failed > 80) break;
+    // The original setter also transforms every descendant. Include singular model/joint bases and
+    // nonuniform scales, and compare the untouched matrices before/after the selected subtree too.
+    ModelFrame() = EndConeScale(rng.mat(), rng.vec(3));
+    for (Mat4& m : joints) m = EndConeScale(rng.mat(), rng.vec(3));
+    if (rng.chance(10)) ModelFrame().r[0] = {};
+    const uint32_t index = rng.next() % 7;
+    if (rng.chance(10)) joints[index].r[1] = {};
+    const uint32_t hash = index == 0 ? ConeBaseJoint : index == 1 ? ConeTipJoint :
+        index == 2 ? 0x21b6095e : ConeLegJoints[index - 3];
+    const Mat4 requested = rng.mat();
+    before.Save(); ResetEvents();
+    o.fn<MS void(*)(uint8_t*, uint32_t, const Mat4*)>(0x2b1aaa0)(model, hash, &requested);
+    expected.Save(); const auto jointTrace = events;
+    before.Load(); ResetEvents(); SetJoint(hash, requested); Compare(joint, expected, jointTrace, i);
+    if (frame.failed + state.failed + scale.failed + hit.failed + joint.failed > 80) break;
   }
   std::printf("states 0..6:"); for (auto n : states) std::printf(" %llu", (unsigned long long)n); std::puts("");
-  return frame.report() | state.report() | scale.report() | hit.report();
+  std::printf("original joint placements: %llu\n", (unsigned long long)jointCalls);
+  return frame.report() | state.report() | scale.report() | hit.report() | joint.report();
 }

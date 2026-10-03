@@ -593,3 +593,12 @@ locomotion scenarios with repeatable matrices. Baked joint/root readers and gene
 and previous poses exposed to suit rendering. Full recording graph/bone verification remains open (modifier,
 locator/entity and event discrepancies); no Feel acceptance or render claimed. Evidence docs/log/anim-blend.md
 and data/scratch/anim-blend/codex_{pose,pose_miles,run_miles}.log.
+
+## 2026-10-03 — Web rope end cone (webline)
+
+7f607f00 ports end-cone states 2..6, frame/length, query filter, hit picker and leg scale in
+`port/webline/cone.cpp`. Published-head webline_oracle, webline_cone_oracle and webropes_host 3/3 PASS;
+end cone 200k cases/2.6M checks/0 mismatches (`data/scratch/webline/shared-cone.log`). Added the
+original model joint+descendant placement 0x2b1aaa0 next: expanded development oracle 200k cases,
+614,975 actual exe joint placements, 3.4M checks/0 mismatches (`data/scratch/webline/cone-joint.log`).
+Recorded replay/model collision adapter remain pending; no render or Feel acceptance claimed.

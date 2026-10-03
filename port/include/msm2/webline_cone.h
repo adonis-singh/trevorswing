@@ -60,6 +60,9 @@ int32_t EndConeHit(const Rope& r, uint64_t result, ConeCalls& c);
 // 0x99edb0: normalize each basis row to its requested scale (a degenerate row becomes (scale,0,0)),
 // preserving translation and homogeneous words.
 Mat4 EndConeScale(const Mat4& frame, const Vec3& scale);
+// 0x2b1aaa0: right-multiply this joint and its contiguous descendants by the world-frame delta.
+// joint points at the selected matrix in the model's joint array, followed by descendants matrices.
+void EndConeJointFrame(Mat4* joint, uint16_t descendants, const Mat4& model, const Mat4& world);
 void EndConeFrame(const RopeManager& m, Rope& r, ConeCalls& c);  // 0xab3520
 void UpdateEndCone(RopeManager& m, Rope& r, ConeCalls& c);  // 0xab39a0 (dt is unused)
 
