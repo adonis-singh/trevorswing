@@ -79,6 +79,6 @@ hook ak_ray_curve 4cf34f0
 hook ak_ray_mod 4d77560
   callers 4db67e0-4db7217
   pre regs
-  pre stk rsp 0x30
+  pre stk rsp 0x38
   post regs
-  post db entry:[rsp+0x28] 4
+  post db entry:[rsp+0x30] 4
