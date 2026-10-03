@@ -67,6 +67,7 @@ void masks(ts::Oracle& o, ts::Checker& k) {
     ClassDef c{}; c.w[0] = i + 1; c.w[12] = i;
     data->classes.emplace(c.hash(), c);
   }
+  uint64_t fading = 0, settled = 0;
   for (uint64_t n = 0; n != 10000; ++n) {
     Graph graph(data, [](int) { return 0; });
     for (uint32_t layer = 0; layer != 40; ++layer)
@@ -76,6 +77,9 @@ void masks(ts::Oracle& o, ts::Checker& k) {
         for (Instance* in : graph.Layer(layer)) {
           in->flags = draw() & (kLoop | kEnded | kActive | kBlendIn | kBlendOut | kWrapped);
           in->weight = 1.f;
+          in->blendSecs = 1.f;
+          in->blendElapsed = .5f;
+          in->blendInv = 1.f;
         }
       }
     k.eq_u32(uint32_t(graph.Completion().ended | graph.Completion().settled), 0, "request keeps masks", n);
@@ -101,7 +105,12 @@ void masks(ts::Oracle& o, ts::Checker& k) {
     native(runtime.data(), 0.f, 4);
     const auto port = graph.Completion();
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&port), sizeof port}, {runtime.data() + 0x38, sizeof port}, "layer masks", n);
+    fading += std::popcount(port.ended & ~port.settled);
+    settled += std::popcount(port.settled);
   }
+  k.eq_u32(fading != 0 && settled != 0, 1, "fading and settled coverage", 0);
+  std::printf("native masks %llu fading-only layers, %llu settled layers\n",
+              (unsigned long long)fading, (unsigned long long)settled);
 }
 float preparedDuration;
 MSABI float durationBoundary(void*, void*, uint8_t) { return preparedDuration; }
