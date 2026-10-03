@@ -456,9 +456,9 @@ int vehicleAiRegistersOracle() {
 }
 
 int worldCallbacksOracle() {
-    constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0,0xc7f350,0xc7f5d0};
-    constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0,0x20,0xe0};
-    std::array<std::array<uint8_t,0xe0>,std::size(roots)> original{};
+    constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0,0xc7f350,0xc7f5d0,0xc7f7e0};
+    constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0,0x20,0xe0,0x160};
+    std::array<std::array<uint8_t,0x160>,std::size(roots)> original{};
     for(unsigned i=0;i<std::size(roots);++i)std::memcpy(original[i].data(),(void*)G(roots[i]),sizes[i]);
     const auto leaf=G(0x3200000),helper=G(0x15dd0f0),managerTail=G(0x1afe150),query=G(0x787030);
     entityLeafTagAddress=G(0x3200ff0);
@@ -477,7 +477,8 @@ int worldCallbacksOracle() {
         std::array<uint8_t,0x120> manager{};
         std::array<uint8_t,0x70> componentLink{};std::array<uint8_t,0x380> component{};
         std::array<uint8_t,0x1800> entity{};std::array<uint8_t,0xd20> intelligence{};
-        std::array<uint64_t,0x3c0/8> vtable{};std::array<uint32_t,0x380/4> context{};
+        std::array<uint64_t,0x3c0/8> vtable{};std::array<uint64_t,2> contextGuard{};
+        std::array<uint32_t,0x380/4> context{};std::array<uint64_t,16> componentObject{};
         std::array<uint64_t,514> firstReferences{};std::array<uint64_t,18> secondReferences{};
     } heap;
     std::memset(&heap,0xa5,sizeof heap);
@@ -492,8 +493,9 @@ int worldCallbacksOracle() {
         std::vector<EntityLeafEvent> events;
         void call(LiftCpu& cpu,uint64_t at,bool import) final {
             if(import)std::abort();
-            if(at==G(0x1afe900)||at==G(0x33e90)) {
-                // Reuse the canonical cached getter and already-held-reference path, including guest stack writes.
+            if(at==G(0x1afe900)||at==G(0x33e90)||at==G(0x7142e0)) {
+                // Reuse original getters and reference body, including guest stack writes. Fixtures select
+                // held references or sentinel owner removal; no replacement reference/locking helper.
                 tse::boot::CallbackRegisters r;
                 std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
                 tse::boot::runCallback(cpu.g[4],at,r);
@@ -516,7 +518,7 @@ int worldCallbacksOracle() {
     tse::traffic::TrafficServiceScope services(service);
 #endif
     std::mt19937_64 random(0xc7f560c7f950ull);
-    uint64_t checks=0,bad=0,calls=0,references=0;std::array<uint64_t,std::size(roots)> coverage{};
+    uint64_t checks=0,bad=0,calls=0,references=0,classifications=0,clears=0;std::array<uint64_t,std::size(roots)> coverage{};
     for(unsigned routine=0;routine<std::size(roots);++routine)for(unsigned trial=0;trial<20000;++trial) {
         heap.entity[0x2f]=uint8_t(random());heap.entity[0xd8]=uint8_t(random());heap.entity[0xde]=uint8_t(random());
         wr<uint16_t>(entity+0xda,trial%4?uint16_t(random()):6);
@@ -546,10 +548,27 @@ int worldCallbacksOracle() {
         wr<uint64_t>(reinterpret_cast<uint64_t>(heap.context.data())+0x10,reinterpret_cast<uint64_t>(heap.secondReferences.data()+1));
         heap.context[2]=uint32_t(firstCounts[trial%std::size(firstCounts)]);
         heap.context[6]=uint32_t(secondCounts[(trial/7)%std::size(secondCounts)]);
+        // c7f7e0 classification arrays occupy the actual context offsets, with a guard for signed -1.
+        if(routine==10) {
+            const int32_t counts[]={-1,0,1,48,49,50,51,0x7fffffff};
+            heap.context[0x190/4]=uint32_t(counts[trial%std::size(counts)]);
+            heap.context[0x328/4]=uint32_t(counts[(trial/8)%std::size(counts)]);
+            heap.context[0x350/4]=trial%3?0:uint32_t(random());
+            heap.context[0x34c/4]=steps[trial%std::size(steps)];
+            wr<uint64_t>(reinterpret_cast<uint64_t>(heap.context.data())+0x330,reinterpret_cast<uint64_t>(heap.secondReferences.data()+1));
+            heap.context[0x338/4]=uint32_t(int32_t(trial%17)-1);
+            heap.componentObject[0]=reinterpret_cast<uint64_t>(heap.vtable.data());
+            wr<uint64_t>(component+0x58,trial%5?reinterpret_cast<uint64_t>(heap.componentObject.data()):0);
+            wr<uint64_t>(link+0x58,trial%7?entity:0);heap.componentLink[0x68]=uint8_t(random());
+            wr<uint16_t>(entity+8,0xffff); // native untracked owner skips the encoded reference pool lookup.
+            wr<uint64_t>(G(0x2e97430),0); // actual native lock wrappers' nullable-handle branch.
+        }
+        const auto referenceBefore=rd<std::array<uint8_t,16>>(G(0x2e97430));
         const auto beforeHeap=heap;
         for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
         entityInputCpu.g[4]=rsp;entityInputCpu.g[1]=entity;entityInputCpu.g[2]=reinterpret_cast<uint64_t>(heap.context.data());
-        entityLeafReturn=random();entityLeafCalls=0;entityLeafEvents={};
+        entityLeafReturn=routine==10?(random()&0xffffffff00000000ull)|(trial%6):random();
+        entityLeafCalls=0;entityLeafEvents={};
         entityLeafCursor=reinterpret_cast<uint64_t>(entityLeafEvents.data());entityNativeTarget=G(roots[routine]);
         stack.fill(0xa5);entityCpuInvoke();entityOutputCpu.g[4]-=8;
         const auto expectedCpu=entityOutputCpu;const auto expectedEvents=entityLeafEvents;
@@ -570,7 +589,11 @@ int worldCallbacksOracle() {
         for(unsigned i=0;i<service.events.size()&&i<expectedCalls;++i)
             serviceSame&=service.events[i].target==expectedEvents[i].target && !std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
         if(routine==9)references+=expectedHeap.context[2]!=beforeHeap.context[2] || expectedHeap.context[6]!=beforeHeap.context[6];
-        const bool globalsSame=stepBefore==rd<std::array<uint8_t,16>>(G(0x2e97270)) && phaseBefore==rd<std::array<uint8_t,16>>(G(0x42e4098)) && historyBefore==rd<std::array<uint8_t,16>>(G(0x47a2fa8)) && managerBefore==rd<std::array<uint8_t,16>>(G(0x4811c50));
+        if(routine==10) {
+            classifications+=expectedHeap.context[0x190/4]!=beforeHeap.context[0x190/4] || expectedHeap.context[0x328/4]!=beforeHeap.context[0x328/4] || expectedHeap.context[0x338/4]!=beforeHeap.context[0x338/4];
+            clears+=rd<uint64_t>(reinterpret_cast<uint64_t>(expectedHeap.componentLink.data())+0x58)!=rd<uint64_t>(reinterpret_cast<uint64_t>(beforeHeap.componentLink.data())+0x58);
+        }
+        const bool globalsSame=referenceBefore==rd<std::array<uint8_t,16>>(G(0x2e97430)) && stepBefore==rd<std::array<uint8_t,16>>(G(0x2e97270)) && phaseBefore==rd<std::array<uint8_t,16>>(G(0x42e4098)) && historyBefore==rd<std::array<uint8_t,16>>(G(0x47a2fa8)) && managerBefore==rd<std::array<uint8_t,16>>(G(0x4811c50));
         checks+=5;calls+=expectedCalls;coverage[routine]+=expectedCalls;
         if((!registersSame||!heapSame||!stackSame||!serviceSame||!globalsSame)&&bad++<8)
             std::printf("world callback%x case%u CPU%d heap%d stack%d service%d globals%d\n",roots[routine],trial,registersSame,heapSame,stackSame,serviceSame,globalsSame);
@@ -588,7 +611,7 @@ int worldCallbacksOracle() {
 #else
         "direct required services: ",
 #endif
-        (unsigned long long)calls,(unsigned long long)references,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+        (unsigned long long)calls,(unsigned long long)references,(unsigned long long)classifications,(unsigned long long)clears,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
 }

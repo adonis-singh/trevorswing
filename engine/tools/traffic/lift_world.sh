@@ -2,11 +2,12 @@
 # Native CGameWorld entity callback proxies; downstream entity virtual bodies remain required services.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-roots=(c7f350 c7f5d0 c7f560 c7f580 c7f5a0 c7f6b0 c7f780 c7f7a0 c7f940 c7f950)
+roots=(c7f350 c7f7e0 c7f5d0 c7f560 c7f580 c7f5a0 c7f6b0 c7f780 c7f7a0 c7f940 c7f950)
 exports=()
 for routine in "${roots[@]}"; do exports+=(--export "$routine"); done
 python3 engine/tools/lift.py c7f560 liftedWorldEntity 'rcx:ptr,rdx:ptr->rax' --open-sites \
   --rdata-global --rsp-arg "${exports[@]}" \
+  --call '7142e0=CallTrafficService(c,G(0x7142e0),{entry_rsp});' \
   --call '33e90=CallTrafficService(c,G(0x33e90),{entry_rsp});' \
   --call '787030=CallTrafficService(c,G(0x787030),{entry_rsp});' \
   --call '1afe900=CallTrafficService(c,G(0x1afe900),{entry_rsp});' \
