@@ -77,7 +77,7 @@ nothing it downloads can leak outside the VPN.
 
 ## Codex agents (migrated at user request 2026-10-03)
 
-Lead and workers run `codex exec` with model `gpt-6.1-sol` and `model_reasoning_effort="xhigh"`, using the
+Lead and workers run `codex exec` with model `gpt-6-astra` and `model_reasoning_effort="high"`, using the
 existing ChatGPT login. The runner ignores user config and unsets API-key environment variables to avoid
 starting unrelated MCP services or routing through paid API credentials. `tools/supervise.sh` delegates
 to `swarm/run.sh lead` (tmux `lead`); workers use `swarm/spawn.sh <name>` (tmux `swarm-<name>`).
@@ -85,11 +85,11 @@ Each uses its existing worktree, an initial `.agent/.../handoff.md`, and a persi
 Old Cursor `chat_id` and logs are kept as provenance; they are not Codex thread IDs. No Cursor agents
 should be restarted. `agent` on this machine is the unrelated Grok CLI.
 
-The user reduced the swarm to five total owners: lead (traversal/integration), anim-blend
-(character/cloth/audio), engine-ambient (world/boot/traffic/vehicles/Euphoria), engine-render
-(scene/hero rendering), msm2-harness (recordings/verification/side-by-sides). `swarm/roster.json`
-is the enforced roster; spawn/run reject other names and count lead toward the five-agent limit.
-Each owner reads its consolidated handoff and continues inherited WIP in the preserved source worktrees.
+The user expanded the swarm to ten total owners including lead. `swarm/roster.json` is the enforced
+roster and lists current scopes. The existing five retain their sessions; vehicle-runtime,
+world-population, physics-runtime, character-audio and host-integration receive scoped handoffs and
+preserved source worktrees. Spawn/run reject unlisted names and count lead toward the ten-agent cap.
+No paid API route or auth/billing changes; existing ChatGPT login only.
 
 The agents' tool shells are zsh with the user's rc, where `rm` is a function that moves files to
 `~/.local/share/Trash` (freeing no space). Delete with `command rm`; scripts run by bash or sh get the real `rm`.

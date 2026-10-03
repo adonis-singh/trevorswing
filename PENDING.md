@@ -3,9 +3,12 @@
 Updated 2026-10-01 01:55 (lead, from the workstream handoffs in `docs/log/` and the board `swarm/board.md`).
 Any agent may update its own rows; keep each row's status equal to its evidence.
 
-Current ownership (user consolidation 2026-10-03): five agents total, as defined in
-`swarm/roster.json`. Historical names in rows and logs are provenance. Their claims/WIP now belong to
-the corresponding broader owner; `.agent/.../consolidated-handoff.md` lists all source handoffs.
+Current ownership (user expansion 2026-10-03): ten agents total including lead, GPT-6 Astra/high,
+as defined in `swarm/roster.json`. Current scopes supersede the former five broad owners. New owners:
+vehicle-runtime (vehicles/driving), world-population (traffic/peds/frame state), physics-runtime
+(physics/Euphoria), character-audio (voice/positioned audio), host-integration (Phase 1 Trevor host).
+Existing five retain their Codex sessions; `.agent/.../migration-handoff.md` preserves current WIP,
+dependencies and transferred work. Historical row names/logs are provenance, not extra workers.
 
 Status values for ports: **not started**, **located** (addresses known and documented in `docs/re/`),
 **ported** (C++ compiles and runs; "dev exact" in the notes means 0 mismatches on dev sessions only),

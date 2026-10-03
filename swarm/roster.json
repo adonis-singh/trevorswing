@@ -1,27 +1,78 @@
 {
-  "model": "gpt-6.1-sol",
-  "reasoning_effort": "xhigh",
-  "max_agents": 5,
+  "model": "gpt-6-astra",
+  "reasoning_effort": "high",
+  "max_agents": 10,
   "agents": {
     "lead": {
-      "scope": "Traversal and game integration: ground movement/landing, swing, zip, launch, perch/crawl, cameras, ropes, GTA host and standalone player integration; maintain overall progress.",
-      "sources": ["lead", "abilities", "camera-port", "gta-host", "launch-port", "perch-issue", "swing-host", "webline", "zip-port"]
+      "scope": "Standalone Game integration and traversal/cameras: finish native Peter/Miles playable walk/swing loop, trace current Swing velocity/pitch failures, wire suit menu and native Renderer. Maintain overall milestones. Host-integration owns Phase 1 plugin hosting; coordinate before shared port edits.",
+      "sources": [
+        "lead",
+        "abilities",
+        "camera-port",
+        "launch-port",
+        "perch-issue",
+        "swing-host",
+        "webline",
+        "zip-port"
+      ]
     },
     "anim-blend": {
-      "scope": "Character systems: Peter/Miles native animation, root motion, poses and modifiers, suit catalogue, cloth, voice/audio and hero-specific behavior; provide character APIs to traversal/rendering.",
-      "sources": ["anim-blend", "engine-world", "swing-port"]
+      "scope": "Peter/Miles native animation, ground graph inputs and held Run pose failure, pose/part binding, suit catalogue and cloth controls/runtime. Keep existing dirty graph WIP. Character-audio owns voice/audio now. Coordinate common actor readers and rig APIs.",
+      "sources": [
+        "anim-blend",
+        "engine-world"
+      ]
     },
     "engine-ambient": {
-      "scope": "Standalone world and runtime: GTA boot/init, streaming, world physics, traffic/ped population, vehicles and driving runtime, Euphoria, lifter and portable SIMD; eliminate executable dependencies.",
-      "sources": ["engine-ambient", "engine-traffic", "engine-vehicle", "euphoria"]
+      "scope": "Standalone GTA boot/init/streaming and portable lifter/SIMD. Complete translated CPU startup and publish actual device/window/resource boundary schemas to engine-render and lead. Transfer TRAILER/driving to vehicle-runtime, population to world-population, physics/Euphoria to physics-runtime; no duplicates.",
+      "sources": [
+        "engine-ambient"
+      ]
     },
     "engine-render": {
-      "scope": "Rendering: GTA scene/lighting/post effects, MSM2 hero suit skinning/shaders, web-line draw, persistent GPU frame integration and playable frame performance; combine native character poses with the scene.",
-      "sources": ["engine-render", "webline-render"]
+      "scope": "Native Peter/Miles suit + GTA world renderer, live performance, web-line draw, real SDL/Vulkan device/window/buffer services requested by boot. Consume checked current/prior pose/binding/cloth APIs and keep frame evidence honest. Own vk/render plumbing; coordinate GPU memory with physics/runtime.",
+      "sources": [
+        "engine-render",
+        "webline-render"
+      ]
     },
     "msm2-harness": {
-      "scope": "Evidence and validation: sole recording/hook/spec writer, repaired captures, full pinned-suite verification, side-by-side pipeline, demos and acceptance evidence; reproduce failures for domain owners.",
-      "sources": ["msm2-harness", "testset-verify", "sidebyside"]
+      "scope": "SOLE recording/hook/spec writer and game-capture owner. Native Peter/Miles comparison, repaired captures, pinned verification, side-by-side video/acceptance. Finish current seeded native Swing render before another capture. No domain implementation duplication.",
+      "sources": [
+        "msm2-harness",
+        "testset-verify",
+        "sidebyside"
+      ]
+    },
+    "vehicle-runtime": {
+      "scope": "Standalone native vehicles and DRIVING1 end-to-end: handling/TRAILER runtime-write mismatch, vehicle tasks/timers, seats/entry/exit, native clip composition and hand/foot IK, physics/control and Game API. GTA driving retarget approved ONLY for standalone Peter/Miles; Phase 1 remains Trevor. Inherit engine-ambient vehicle work and engine-vehicle dirty WIP; coordinate physics/world boot states.",
+      "sources": [
+        "engine-vehicle"
+      ]
+    },
+    "world-population": {
+      "scope": "Standalone GTA world frame state, traffic routing/AI, vehicle and pedestrian population, pools/model infos/world regions and reactions. Connect translated population/frame scheduler to boot-created state, eliminate replay-only snapshots from runtime. Inherit engine-traffic WIP; engine-ambient owns boot, vehicle-runtime owns driving/control, physics-runtime owns physics.",
+      "sources": [
+        "engine-traffic"
+      ]
+    },
+    "physics-runtime": {
+      "scope": "Standalone GTA collision/dynamic physics, ped solver, Euphoria/ragdoll runtime integration and actual persistent state. Inherit preserved euphoria and engine-ambient physics evidence/WIP. Publish explicit runtime APIs to world/vehicle/Game. Player Peter/Miles ragdoll choice remains open: present concrete options when reached; do not silently choose. Shared SIMD/lifter edits coordinate with engine-ambient.",
+      "sources": [
+        "euphoria"
+      ]
+    },
+    "character-audio": {
+      "scope": "Standalone Peter/Miles voice/efforts/footsteps and native positioned audio: wire Player attenuation, emitter/listener geometry, parameter subscriptions, HDR timing and gameplay event/suit bindings. Reuse already exe-free packed decoder/player ports. Inherit swing-port audio WIP. Cloth/graph edits remain anim-blend; request common reader changes on board.",
+      "sources": [
+        "swing-port"
+      ]
+    },
+    "host-integration": {
+      "scope": "Phase 1 GTA/Trevor host playable milestones: normal GTA walking/driving, correct native MSM2 traversal hosting, landing/zip/perch/wall-run/charged-jump integration and real side-by-side regressions. Inherit gta-host preserved work; lead owns current standalone/Swing camera trace, coordinate port/plugin changes. Harness is sole capture writer; request its captures and acceptance pipeline, no independent hooks.",
+      "sources": [
+        "gta-host"
+      ]
     }
   }
 }

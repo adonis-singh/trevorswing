@@ -105,13 +105,13 @@ def main():
     sections = [
         f"# Codex handoff: {args.name}\n\nCaptured {datetime.now().astimezone().isoformat(timespec='seconds')}.\n",
         "## User authorization and end goal\n"
-        "The user requested replacing Cursor/Opus with Codex CLI gpt-6.1-sol at xhigh reasoning, "
+        "The user requested replacing Cursor/Opus with Codex CLI gpt-6-astra at high reasoning, ten total workers including lead, "
         "with every existing agent continuing its own context and work. No new paid API route or billing changes. "
         "The end goal remains a standalone C++ executable independent of both game executables, reading the "
         "user's GTA/MSM2 game data. Latest GOAL additions: Peter and Miles, their native movement, animation, "
         "voice, suit catalogue, cloth and shaders; GTA's world, vehicles, traffic and NPCs. Phase 1 is also "
         "the oracle/testing host. User accepted fall_rt140 on October 2 at 22:46; other acceptance needs "
-        "explicit evidence and user verdicts. Driving and ragdoll choices remain open per GOAL/BLOCKED.\n",
+        "explicit evidence and user verdicts. DRIVING1 is approved for standalone only; player ragdoll choice remains open per GOAL/BLOCKED.\n",
         "## Reorientation\n"
         f"Current main at capture: {git(repo, 'rev-parse', '--short', 'main')}. Worktree: {wt}.\n"
         "Read current main AGENTS.md/GOAL.md/PROGRESS.md/PENDING.md/docs/ENVIRONMENT.md. The old worktree "
