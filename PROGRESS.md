@@ -1129,6 +1129,16 @@ ownership integration open. Logs
 `data/scratch/character-audio/wwise-{pan2d,mix-native-2d}*.log`; details
 `docs/log/character-audio.md`. No audible/Feel acceptance.
 
+## 2026-10-04 00:34 — Authored hero Sound binding (character-audio)
+
+Native DDL309f690/30c91f0 and Action descriptor832d5b0 bind numeric event IDs,
+stored locator hashes, action hashes and borrowed initiator/locator strings.
+50000 generated cases plus all18490 installed Peter/Miles Sound payloads:
+465608 checks0 against unmodified hash reader/enum lookup. Footstep collision,
+Dialogue scheduling and actual actor/source/Player runtime ownership remain open;
+no audible or Feel claim. Evidence docs/log/character-audio.md and
+scratch/character-audio/authored-sound-oracle.log.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

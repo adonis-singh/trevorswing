@@ -4,7 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <optional>
 #include "msm2/sound_source.h"
+
+namespace msm2::assets { struct AnimEvent; }
 
 namespace msm2::audio {
 struct EventPolicyRow {
@@ -36,6 +39,9 @@ struct SourceSoundEvent {
   const char* locatorName = "";
   bool useNpcVersion = false;
 };
+//Native DDL30c91f0/309f690 +Sound action descriptor832d5b0. Borrows strings from the authored payload.
+//Returns no view for other types; missing values retain native defaults and unknown action hashes resolve to-1.
+std::optional<SourceSoundEvent> BindAuthoredSoundEvent(const assets::AnimEvent&);
 struct SourceEventMetadata { uint64_t asset; int32_t npcIndex; uint8_t flags; };
 struct SourceNpcEvent { uint32_t id; const SourceEventMetadata* metadata; };
 struct SourceEventAsset {

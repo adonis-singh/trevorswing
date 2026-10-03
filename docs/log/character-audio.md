@@ -510,3 +510,26 @@ invalidation}-{oracle,portable}.log. Current-thread queries can mutate globals
 before comparison; callbacks alter live table/count/subscriber next pointers.
 Uninitialized parent/default context and full parameter manager propagation
 remain open; this does not yet wire positioned Player audio or authored events.
+
+## 2026-10-04 00:34 — Authored Sound payload binding
+
+BindAuthoredSoundEvent borrows Sound/Dialog payload strings, preserves numeric
+SoundEventId and raw TriggerLocator stringHash, and applies native missing-field
+defaults. Action uses the stored serialized hash and original descriptor832d5b0:
+Play/Pause/Resume/Stop0..3; unknown hashes resolve to-1. Numeric Action values
+are hashes too. No event-name lookup, text rehash or Footstep collision fallback.
+Native30c91f0/309f690 loader proof supplied by anim-blend closes the locator-hash
+dependency; original309f690/30bcfd0 remain unmodified in the oracle.
+
+50000 generated scalar cases plus all18490 installed hero Sound payloads give
+465608 checks/0 differences. Peter8478 sounds/8104 nonzero IDs/3 Stops/3531
+locator hashes; Miles10012/9561/4/4105. Borrowed pointer identity and consumption
+are checked, including empty names with nonzero hashes and contradictory text.
+Log data/scratch/character-audio/authored-sound-oracle.log. The first fixture
+omitted the native scalar-count metadata bit:15024 consumption differences with
+all binding values equal. Corrected fixture only; negative log retained.
+
+GraphSwingAnim::events() already exposes non-consuming borrowed authored data
+until frameStart/reset. Actor/entity owner, source/listener/probe lifecycle,
+Dialogue scheduling, Footstep collision and Player positioning/timing remain
+required runtime inputs. Payload binding is not audible or Feel acceptance.

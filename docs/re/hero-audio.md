@@ -111,8 +111,9 @@ last-row swap; only empty count clears firstActiveFrame to-1. No generic fallbac
 position or asset. Native+portable240k retained dispatches/960001 complete-state/
 service-order checks0, including16049 distance queries/9140 removals. Meaningful
 result is status/token; fallback's two tail bytes are native undefined stack.
-Authored TriggerLocator hash initialization and actual runtime bindings remain
-open; this helper does not establish audible/recorded gameplay acceptance.
+Authored TriggerLocator hash initialization is now bound through the native DDL
+loader proof below. Actual runtime bindings remain open; this helper does not
+establish audible/recorded gameplay acceptance.
 
 
 ## Compiled event lookup
@@ -135,3 +136,19 @@ write edges, uint16 count truncation, zero runtime flags and preserved unused
 bytes checked100k retained cases; development32 installed banks/184 exact
 ReadEventPlayPolicy queries. Original whole loader/policy are unpatched; full
 installed shared check pending. Views borrow retained bank bytes.
+
+## Authored Sound payload view
+
+BindAuthoredSoundEvent reads the existing AnimEvent Sound/Dialog payload without
+consuming graph events. Native string loader30c91f0 stores the serialized hash
+verbatim; TriggerLocator uses ConfigNode.stringHash, not its text. Numeric
+SoundEventId is retained, and EventInitiator/locator names borrow payload storage.
+The view must be used before the graph's next frameStart/reset or payload release.
+
+Native Action field30a37c5 uses hash reader309f690 and enum lookup30bcfd0 against
+descriptor832d5b0:87e724f8/9d933326/be3f2db4/6038ecf4 map to0/1/2/3. Numeric
+serialized values are hashes, not enum indices. Missing Action retains native0;
+present unknown hashes resolve to UINT32_MAX. Original reader/descriptor oracle
+50000 cases plus all18490 installed Peter/Miles Sound events:465608 checks0.
+This is a payload view only; Dialog delivery rules and Footstep collision remain
+separate native runtime paths, and actor/source/Game ownership is still required.

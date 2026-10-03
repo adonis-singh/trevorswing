@@ -1,8 +1,31 @@
 #include "msm2/sound_event.h"
+#include "msm2/assets.h"
 #include "event_search.h"
 #include <stdexcept>
 
 namespace msm2::audio {
+std::optional<SourceSoundEvent> BindAuthoredSoundEvent(const assets::AnimEvent& authored) {
+  const auto fields=authored.Sound();
+  if(!fields)return {};
+  SourceSoundEvent out;
+  out.kind=authored.type==0xb3badb74?SourceEventKind::Dialog:SourceEventKind::Sound;
+  out.id=fields->id.value_or(0);out.useNpcVersion=fields->useNpcVersion.value_or(false);
+  if(const auto* action=authored.payload.find("Action")) {
+    uint32_t hash;
+    if(action->kind==assets::ConfigNode::Kind::String&&action->type==0x0a)hash=action->stringHash;
+    else if(action->kind==assets::ConfigNode::Kind::Number&&(action->type==2||action->type==0x0b))hash=uint32_t(action->bits);
+    else throw std::invalid_argument("unsupported authored sound action serialization");
+    //Native descriptor832d5b0 hash table9fd8ee0;30bcfd0 returns the first matching index or-1.
+    constexpr uint32_t actions[]={0x87e724f8,0x9d933326,0xbe3f2db4,0x6038ecf4};
+    out.action=UINT32_MAX;
+    for(uint32_t i=0;i<4;++i)if(actions[i]==hash) { out.action=i;break; }
+  }
+  if(const auto* initiator=authored.payload.find("EventInitiator"))out.initiator=initiator->text.c_str();
+  if(const auto* locator=authored.payload.find("TriggerLocator")) {
+    out.locator=locator->stringHash;out.locatorName=locator->text.c_str();
+  }
+  return out;
+}
 bool ReadEventPlayPolicy(std::span<const EventPolicyRow> rows, const std::byte* resources,
                          uint32_t event, EventPlayPolicy& out) {
   if (rows.size() > 0xffff) throw std::invalid_argument("native sound policy row count exceeds uint16");
