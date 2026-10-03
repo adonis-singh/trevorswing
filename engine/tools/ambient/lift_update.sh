@@ -17,3 +17,8 @@ python3 engine/tools/lift.py 1049a80 liftedSimulationSlice 'xmm0:f32,rdx:u32->vo
   --call '1079b90=sliceHost->finishSimulator(g[4]-8,g[1],simd::cvtss_f32(x[1]));' \
   --call '13bf4f0=sliceHost->optionalPass(g[4]);' \
   > engine/src/physics/simulator/slice.inc
+python3 engine/tools/lift.py 1828060 liftedComplete '->void' --follow --open-sites --rsp-arg \
+  --call '1828490=completionHost->processGroup(g[4]-8,g[1],g[2],static_cast<uint32_t>(g[8]),g[9]);' \
+  --call '1053e30=completionHost->submit(g[4]-8,g[1],g[2]);' \
+  --call 'e8710=completionHost->release(g[4]-8,g[1]);' \
+  > engine/src/physics/simulator/completion.inc

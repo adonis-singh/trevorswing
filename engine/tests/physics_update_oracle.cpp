@@ -175,6 +175,108 @@ bool sliceBoundary(uint64_t rsp) {
         (unsigned long long)checks,(unsigned long long)services.checks,(unsigned long long)optional);
     return true;
 }
+// Original completion1828060 keeps pruning, sort and grouping intact. Only the downstream
+// collision response, submission and release bodies are controlled on both sides.
+struct CompletionEvent {
+    uint64_t kind,object,offset;
+    uint32_t count,used;
+    uint16_t capacity;
+    uint8_t owned,active;
+    std::array<uint8_t,1024> entries;
+    bool operator==(const CompletionEvent&) const = default;
+};
+std::vector<CompletionEvent> completionEvents;
+unsigned completionMode;
+void completionObserve(uint64_t kind,uint64_t object,uint64_t records,uint32_t count,uint64_t batch) {
+    CompletionEvent e{};
+    e.kind=kind;e.object=object;e.offset=records?records-(imageBase+0x47ca660):0;e.count=count;
+    e.capacity=read<uint16_t>(batch);e.owned=read<uint8_t>(batch+2);e.used=read<uint32_t>(batch+4);
+    e.active=read<uint8_t>(imageBase+0x47cbd14);
+    std::memcpy(e.entries.data(),reinterpret_cast<void*>(read<uint64_t>(batch+8)),e.entries.size());
+    completionEvents.push_back(e);
+    if(kind==0) {
+        // A controlled reaction mutates the same native batch for later groups and submission.
+        write(batch+4,uint32_t((e.used+1)%5));write(batch+2,uint8_t(completionMode&1));
+        auto storage=read<uint64_t>(batch+8);
+        write(storage+(object%16)*64,uint64_t(object^count));
+        write(imageBase+0x47cbd64,read<uint32_t>(imageBase+0x47cbd64)+count);
+    }
+}
+void __attribute__((ms_abi)) processGroup(uint64_t object,uint64_t records,uint32_t count,uint64_t batch) {
+    completionObserve(0,object,records,count,batch);
+}
+void __attribute__((ms_abi)) submitBatch(uint64_t manager,uint64_t batch) {
+    completionObserve(1,manager,0,0,batch);
+}
+void __attribute__((ms_abi)) releaseBatch(uint64_t batch) { completionObserve(2,0,0,0,batch); }
+struct CompletionHost : tse::physics::CompletionServices {
+    uint64_t entryRsp,checks=0;
+    void stack(uint64_t rsp,uint32_t a,uint32_t b=0) {
+        const uint64_t ret=read<uint64_t>(rsp);
+        if(rsp!=entryRsp-0x460||(ret!=imageBase+a&&(!b||ret!=imageBase+b)))std::abort();
+        ++checks;
+    }
+    void processGroup(uint64_t rsp,uint64_t object,uint64_t records,uint32_t count,uint64_t batch) override {
+        stack(rsp,0x18283f1,0x1828483);::processGroup(object,records,count,batch);
+    }
+    void submit(uint64_t rsp,uint64_t manager,uint64_t batch) override {
+        stack(rsp,0x182840a);submitBatch(manager,batch);
+    }
+    void release(uint64_t rsp,uint64_t batch) override { stack(rsp,0x182841b);releaseBatch(batch); }
+};
+bool completionBoundary(uint64_t rsp) {
+    patch(0x1828490,reinterpret_cast<uint64_t>(&processGroup));
+    patch(0x1053e30,reinterpret_cast<uint64_t>(&submitBatch));
+    patch(0xe8710,reinterpret_cast<uint64_t>(&releaseBatch));
+    using Fn=void(__attribute__((ms_abi)) *)();
+    auto original=reinterpret_cast<Fn>(imageBase+0x1828060);
+    constexpr uint32_t start=0x47ca660,size=0x1710;
+    using Bytes=std::array<uint8_t,size>;
+    auto snapshot=[] {Bytes b;std::memcpy(b.data(),reinterpret_cast<void*>(imageBase+start),size);return b;};
+    auto restore=[](const Bytes& b) {std::memcpy(reinterpret_cast<void*>(imageBase+start),b.data(),size);};
+    std::array<uint16_t,256> generations;
+    std::array<uint8_t,256*48> entries;
+    write(imageBase+0x4ef0468,level());
+    write(level()+0x58,reinterpret_cast<uint64_t>(generations.data()));
+    write(level()+0x50,reinterpret_cast<uint64_t>(entries.data()));
+    CompletionHost services;services.entryRsp=rsp;
+    std::mt19937_64 rng(0x1828060);uint64_t checks=0,groups=0,submits=0,releases=0;
+    for(unsigned i=0;i<25000;++i) {
+        Bytes seed;for(auto& b:seed)b=uint8_t(rng());restore(seed);
+        for(auto& g:generations)g=uint16_t(rng());
+        for(auto& b:entries)b=uint8_t(rng());
+        const int n=int(i%259)-2;
+        write(imageBase+0x47cb660,n);write(imageBase+0x47cbd60,int32_t(i%21)-2);
+        write(imageBase+0x28d4b5c,uint32_t(i%2));completionMode=i;
+        for(unsigned j=0;j<18;++j) {
+            uint32_t index=rng()%256;
+            uint16_t generation=j%3?generations[index]:uint16_t(rng());
+            write(imageBase+0x47cbd18+j*4,index|(uint32_t(generation)<<16));
+        }
+        for(int j=0;j<n;++j) {
+            // Duplicates, sorted/reversed keys, high-bit keys, insertion and partition sort paths.
+            uint64_t key=i%4==0?uint64_t(j):i%4==1?uint64_t(n-j):rng()%(i%4==2?7:256);
+            if(i&8)key|=0x8000000000000000ull;
+            write(imageBase+start+j*16,key);write(imageBase+start+j*16+8,rng());
+        }
+        for(unsigned frame=0;frame<2;++frame) {
+            // The second call uses the first call's retained globals, including its emptied list.
+            const Bytes before=snapshot();completionEvents.clear();original();
+            const Bytes expected=snapshot();const auto expectedEvents=completionEvents;
+            restore(before);completionEvents.clear();tse::physics::collisionCompletion(rsp,services);
+            if(snapshot()!=expected||completionEvents!=expectedEvents) {
+                std::printf("completion case%u frame%u state%d events%d FAIL\n",i,frame,snapshot()==expected,completionEvents==expectedEvents);
+                return false;
+            }
+            for(const auto& e:completionEvents) {groups+=e.kind==0;submits+=e.kind==1;releases+=e.kind==2;}
+            checks+=2;
+        }
+    }
+    std::printf("collision completion:50000 calls/%llu checks/%llu stack checks/%llu groups/%llu submits/%llu releases/0 mismatches PASS (reaction services controlled)\n",
+        (unsigned long long)checks,(unsigned long long)services.checks,(unsigned long long)groups,
+        (unsigned long long)submits,(unsigned long long)releases);
+    return true;
+}
 void install(const State& s) {
     state=s;
     for(size_t i=0;i<jobs.size();++i)write(imageBase+jobs[i],s.jobs[i]);
@@ -257,5 +359,5 @@ int main(int argc,char** argv) {
     }
     std::printf("physics update: 50000 retained chains/%llu frames/%llu state+order checks/%u stack checks/0 mismatches PASS (controlled services)\n",
                 (unsigned long long)frames,(unsigned long long)checks,services.stackChecks);
-    return slicePolicy()&&sliceBoundary(services.entryRsp)?0:1;
+    return slicePolicy()&&sliceBoundary(services.entryRsp)&&completionBoundary(services.entryRsp)?0:1;
 }

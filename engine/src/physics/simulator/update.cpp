@@ -21,8 +21,10 @@ SlicePlan physicsSlices(float gameStep, float rawFrameTime, uint8_t coarse, uint
 namespace {
 thread_local UpdateServices* updateHost = nullptr;
 thread_local SliceServices* sliceHost = nullptr;
+thread_local CompletionServices* completionHost = nullptr;
 #include "update.inc"
 #include "slice.inc"
+#include "completion.inc"
 }
 
 void simulatorUpdate(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlice, UpdateServices& services) {
@@ -41,5 +43,13 @@ void simulationSlice(uint64_t rsp, float dt, uint32_t slice, SliceServices& serv
     } scope;
     sliceHost = &services;
     f1049a80::liftedSimulationSlice(rsp, dt, slice);
+}
+void collisionCompletion(uint64_t rsp, CompletionServices& services) {
+    struct Scope {
+        CompletionServices* prior = completionHost;
+        ~Scope() { completionHost = prior; }
+    } scope;
+    completionHost = &services;
+    f1828060::liftedComplete(rsp);
 }
 } // namespace tse::physics

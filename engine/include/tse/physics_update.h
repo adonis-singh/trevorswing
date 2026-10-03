@@ -55,4 +55,17 @@ struct SliceServices {
 };
 void simulationSlice(uint64_t rsp, float dt, uint32_t slice, SliceServices& services);
 
+// Simulator completion1828060, reached via callback33e80 in the saved ragdoll states.
+// Prunes stale level handles and sorts/groups pending collision records in persistent globals.
+// Group reactions and event-manager ownership remain mandatory native services. batch is the
+// native temporary array header; its storage is valid only during this call.
+struct CompletionServices {
+    virtual ~CompletionServices() = default;
+    virtual void processGroup(uint64_t rsp, uint64_t object, uint64_t records, uint32_t count,
+                              uint64_t batch) = 0; // 1828490
+    virtual void submit(uint64_t rsp, uint64_t manager, uint64_t batch) = 0; // 1053e30
+    virtual void release(uint64_t rsp, uint64_t batch) = 0; // e8710
+};
+void collisionCompletion(uint64_t rsp, CompletionServices& services);
+
 } // namespace tse::physics
