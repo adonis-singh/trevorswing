@@ -171,6 +171,55 @@ int main(int argc,char** argv) {
             std::filesystem::create_directories(argv[1]);save(actual,width,height,std::string(argv[1])+"/frame"+std::to_string(f)+".png");
         }
     }
+    // Installed rigid knot geometry, not a knot material over a procedural tube.
+    // Expand each triangle independently while retaining its native packed vertex
+    // bytes/subset flags. Indexed, resident and expanded paths share only authored inputs.
+    for(size_t k=0;k<look.knotModels.size();++k) {
+        const auto& model=look.knotModels[k];
+        if(model.meshes.size()!=1)throw std::runtime_error("knot fixture needs one installed LOD0 mesh");
+        const auto& source=model.meshes[0];
+        if((source.flags&1)||!source.uv[0].empty()||!source.uv[1].empty()||source.idx.size()>65535)
+            throw std::runtime_error("knot fixture unexpected skin/UV/index layout");
+        auto triangles=source;
+        triangles.verts.resize(source.idx.size()*16);
+        std::iota(triangles.idx.begin(),triangles.idx.end(),uint16_t(0));
+        for(size_t i=0;i<source.idx.size();++i)
+            std::memcpy(triangles.verts.data()+i*16,source.verts.data()+source.idx[i]*16,16);
+        triangles.record[1]=uint32_t(triangles.idx.size());
+        Msm2Mesh mesh(source),expanded(triangles);HeroGpu::Mesh resident(gpu,mesh);
+        const auto material=loader.load(model.materials.at(source.material));
+        const auto gpuMaterial=residency.load(gpu,material);
+        const auto packedMaterial=msm2MaterialGpu(material.data,Msm2MaterialSettings::Defaults());
+        frame.materials.assign(packedMaterial.begin(),packedMaterial.end());
+        const float angle=float(k)*.17f;
+        const Msm2Matrix matrix{2.5f*std::cos(angle),2.5f*std::sin(angle),0,0,
+            -2.5f*std::sin(angle),2.5f*std::cos(angle),0,0,0,0,1.75f,0,0,0,0,1};
+        Msm2SceneObject description{};msm2InitSceneTemplate(description);msm2InitSceneObject(description,matrix);
+        const uint16_t seed=uint16_t(k*2713);std::memcpy(description.data()+0x9a,&seed,2);
+        const auto object=msm2RigidObjectGpu(description,model,dither);
+        frame.objects.assign(object.begin(),object.end());frame.dynamics.clear();
+        for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)frame.dynamics.push_back(bits(matrix[row*4+column]));
+        const Camera camera{{0,-.55f,.07f},{0,0,0},45,int(width),int(height)};
+        Msm2ViewportSettings settings;settings.nearClip=.05f;
+        const auto viewport=msm2Viewport(camera,camera,settings);vp.assign(viewport.begin(),viewport.end());
+        HeroTargets actual{{},{},targets.get()},expected;
+        const auto before=gpu.stats();gpu.beginBatch();gpu.clearTargets(*targets,true,0);
+        drawHeroMesh(gpu,mesh,material,frame,actual,0,0,&resident,&gpuMaterial,&residency);
+        gpu.endBatch();
+        if(gpu.stats().imageUploads!=before.imageUploads||gpu.stats().imageReadbacks!=before.imageReadbacks||
+           gpu.stats().submissions!=before.submissions+1)throw std::runtime_error("knot batch round trip");
+        gpu.readTargets(*targets,actual.colour,actual.depth);
+        drawHeroMesh(gpu,expanded,material,frame,expected,0);
+        size_t different=0,covered=0;
+        for(size_t t=0;t<actual.colour.size();++t)for(size_t w=0;w<actual.colour[t].size();++w)
+            ++checks,different+=actual.colour[t][w]!=expected.colour[t][w];
+        for(size_t p=0;p<actual.depth.size();++p) {
+            ++checks;different+=actual.depth[p]!=expected.depth[p];covered+=actual.colour[2][p*2+1]!=0;
+        }
+        std::printf("installed knot%zu: %zu covered/%zu differing words\n",k,covered,different);
+        failures+=different!=0||covered<100;
+        if(argc>1&&!failures)save(actual,width,height,std::string(argv[1])+"/knot"+std::to_string(k)+".png");
+    }
     std::printf("web indexed/expanded/resident: %llu words, %d failures -> %s\n",(unsigned long long)checks,failures,failures?"FAIL":"PASS");
     return failures?1:0;
 }
