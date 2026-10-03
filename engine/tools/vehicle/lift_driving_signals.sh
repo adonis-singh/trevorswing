@@ -6,6 +6,7 @@ T=data/engine/vehicles/exec
 vehicle_signals_out=$(mktemp data/scratch/engine-vehicle/driving-signals.XXXXXX)
 trap 'command rm -f "$vehicle_signals_out"' EXIT
 args=(16e0140 drivingAASignals 'rcx:ptr->al' --entry '16d5c20=drivingADSignals=rcx:ptr->al'
+    --export 16156b0 --export 16157e0
     --follow --open-sites --rsp-arg --gs gTeb --vtables-global
     --call '701cb0=tse::traffic::CallTrafficService(c,G(0x701cb0),{entry_rsp});'
     --executed "$T/exec_16e0140.txt" --executed "$T/exec_16d5c20.txt")

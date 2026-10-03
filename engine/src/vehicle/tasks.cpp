@@ -3,6 +3,7 @@
 #include "tse/traffic.h"
 #include "../boot/boot.h"
 #include "../core/lifted/runtime.h"
+#include "../core/lifted/teb.h"
 #include <cstring>
 
 namespace tse::veh {
@@ -19,6 +20,7 @@ void callTaskRelease(LiftCpu& cpu, uint64_t routine, uint64_t entryRsp) {
 }
 #include "task_cleanup.inc"
 #include "task_construction.inc"
+#include "entry_callbacks.inc"
 }
 uint64_t constructEnterTask(uint64_t rsp, uint64_t task, const EnterTaskInput& input) {
     const uint64_t parameters = reinterpret_cast<uint64_t>(input.parameters.data());
@@ -42,5 +44,17 @@ uint64_t constructExitTask(uint64_t rsp, uint64_t task, const ExitTaskInput& inp
     return f1647000::constructExitTask(rsp, reinterpret_cast<const void*>(task),
                                      reinterpret_cast<const void*>(input.vehicle),
                                      input.parameters.data(), input.scalar4);
+}
+uint32_t enterPre(uint64_t rsp, uint64_t task) {
+    return f165d590::enterPre(rsp, reinterpret_cast<const void*>(task));
+}
+uint32_t enterPost(uint64_t rsp, uint64_t task) {
+    return f165d590::enterPost(rsp, reinterpret_cast<const void*>(task));
+}
+uint32_t enterFrame(uint64_t rsp, uint64_t task) {
+    return f165d590::enterFrame(rsp, reinterpret_cast<const void*>(task));
+}
+uint32_t enterSignals(uint64_t rsp, uint64_t task) {
+    return f165d590::enterSignals(rsp, reinterpret_cast<const void*>(task));
 }
 }  // namespace tse::veh

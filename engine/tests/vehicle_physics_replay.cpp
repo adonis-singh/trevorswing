@@ -48,6 +48,7 @@
 #include "traffic_fixture.h"
 #include "tse/vehicle.h"
 #include "tse/vehicle_driving.h"
+#include "tse/vehicle_tasks.h"
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/teb.h"
 
@@ -87,10 +88,15 @@ using namespace gd::run;
 std::vector<uint64_t> g_port_jobs;  // integrator jobs the translation submitted
 std::optional<uint32_t> g_port_result;
 // Actual callback return ABI: signal vf118 is AL; post/pre/frame callbacks write EAX.
-const std::map<uint64_t, uint32_t> kReturnMasks={{0x16d7130,0xffffffff},{0x16df820,0xffffffff},{0x16d43c0,0xffffffff},{0x16e0140,0xff},{0x16d5c20,0xff},{0x16df240,0xffffffff},{0x16d5ba0,0xffffffff}};
+const std::map<uint64_t, uint32_t> kReturnMasks={{0x16d7130,0xffffffff},{0x16df820,0xffffffff},{0x16d43c0,0xffffffff},{0x16e0140,0xff},{0x16d5c20,0xff},{0x16df240,0xffffffff},{0x16d5ba0,0xffffffff},
+    {0x165d590,0xffffffff},{0x166e2f0,0xffffffff},{0x1670b10,0xffffffff},{0x1670bd0,0xffffffff}};
 
 using Port = void (*)(uint64_t rsp, const ts::Regs& r, uint64_t arg5);
 const std::map<uint64_t, Port> kPorts = {
+    {0x165d590, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::enterPre(rsp, r.rcx); }},
+    {0x166e2f0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::enterPost(rsp, r.rcx); }},
+    {0x1670b10, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::enterFrame(rsp, r.rcx); }},
+    {0x1670bd0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::enterSignals(rsp, r.rcx); }},
     {0x16d7130, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingAAPre(rsp, r.rcx); }},
     {0x16df820, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingAAFrame(rsp, r.rcx); }},
     {0x16d43c0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingADPre(rsp, r.rcx); }},

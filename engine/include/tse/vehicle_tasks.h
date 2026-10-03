@@ -30,4 +30,10 @@ struct ExitTaskInput {
 // Native1647000 on a caller-owned aligned0x1f0-byte allocation and entry stack. Requires the live
 // boot config table and bound native services; owning ped, scheduling and vehicle exit remain separate.
 uint64_t constructExitTask(uint64_t rsp, uint64_t task, const ExitTaskInput& input);
+// Enter-task callbacks with the actual owning ped at+10 and native world/task/TLS inputs.
+// Only captured branches are translated; missing services, targets and branches fail explicitly.
+uint32_t enterPre(uint64_t rsp, uint64_t task);      // 165d590, vf+a8
+uint32_t enterPost(uint64_t rsp, uint64_t task);     // 166e2f0, vf+b0
+uint32_t enterFrame(uint64_t rsp, uint64_t task);    // 1670b10, vf+f0
+uint32_t enterSignals(uint64_t rsp, uint64_t task);  // 1670bd0, vf+118
 }  // namespace tse::veh

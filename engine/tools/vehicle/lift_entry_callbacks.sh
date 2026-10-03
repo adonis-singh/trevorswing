@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Player enter-task callbacks on exit-history-1003; original inputs/indirect targets, required native services.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+T=data/scratch/vehicle-runtime/entry/recorded
+vehicle_callbacks_out=$(mktemp data/scratch/vehicle-runtime/entry-callbacks.XXXXXX)
+trap 'command rm -f "$vehicle_callbacks_out"' EXIT
+args=(165d590 enterPre 'rcx:ptr->eax'
+      --entry '166e2f0=enterPost=rcx:ptr->eax'
+      --entry '1670b10=enterFrame=rcx:ptr->eax'
+      --entry '1670bd0=enterSignals=rcx:ptr->eax'
+      --follow --open-sites --rsp-arg --gs gTeb --vtables-global --extern 16156b0 --extern 16157e0)
+for routine in 1392b0 139650 33580 33f90 33e90 8ba40 701cb0 138150 1381b0; do
+    args+=(--call "$routine=tse::traffic::CallTrafficService(c,G(0x$routine),{entry_rsp});")
+done
+for slot in 512292c 5121374 51215ac; do
+    args+=(--icall "$slot=tse::traffic::CallTrafficService(c,G(0x$slot),{entry_rsp},true);")
+done
+traces=()
+for name in drv_enter_pre drv_enter_post drv_enter_frame drv_enter_signals; do
+    args+=(--executed "$T/$name.trace")
+    traces+=("$T/$name.trace.icalls")
+done
+args+=($(python3 engine/tools/traffic/icall_sites.py "${traces[@]}"))
+python3 engine/tools/lift.py "${args[@]}" > "$vehicle_callbacks_out"
+mv "$vehicle_callbacks_out" engine/src/vehicle/entry_callbacks.inc
