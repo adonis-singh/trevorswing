@@ -1,4 +1,4 @@
-// HeroStateJumpLocal vf27 0x12e9f30 and the layer-0 clip queries it makes.
+// HeroStateJumpLocal vf26 0x12e9dc0, vf27 0x12e9f30 and their layer-0 clip queries.
 #include "msm2/state_jump_exit.h"
 
 namespace msm2::state {
@@ -15,7 +15,7 @@ bool JumpVf26(const JumpLocal& d, const AirEntity* clip, uint8_t processorFlags,
   }
   if (!contactCheck)
     contactCheck = (clip && (clip->flags & 4)) || uint32_t(d.type - 0xb) <= 1u || d.type == 0x38 ||
-                   eq_zf(0.0f, d.gravity);
+                   (d.gravity == 0.0f || d.gravity != d.gravity);
   // Native vcomiss(0, contactTime)/setbe also preserves the unordered edge.
   return contactCheck && !(0.0f > contactTime);
 }
