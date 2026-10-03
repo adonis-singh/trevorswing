@@ -96,7 +96,7 @@ def run(cmd, log, cwd, mode):
     else:
         status = "PASS"
     first = [l.strip()[:220] for l in text.splitlines() if "got " in l and "want " in l or "abort" in l.lower()
-             or "missing" in l or "no frame" in l or "first difference" in l or "terminate called" in l
+             or "missing" in l or "no frame" in l or "no hook named" in l or "first difference" in l or "terminate called" in l
              or "what():" in l][:2]
     return {"rc": rc, "status": status, "checks": c, "mismatches": mm, "sec": round(time.time() - t, 1),
             "anon_mb": peak // 1024, "mode": mode, "first": first}

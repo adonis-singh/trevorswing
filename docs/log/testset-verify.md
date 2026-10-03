@@ -458,3 +458,13 @@ run10's 5eed455/head-rerun/run10.log. The only remaining mentions of the old set
   from old winreset size;Zip processor59. Current Idle peter_wallcrawl5502 expects idle_tmb030 but recorded
   jli_dvf23,42/94 checks differ. Routed exact logs to lead,modifier gap to anim-blend; no suppression.
 - No game lock held; full suite stays running to completion. Evidence under112749e/{results.json,runs/}.
+
+## 2026-10-03 16:09 — Keep native missing-hook abort reasons
+
+- Verifier first-reason summaries omitted native reader messages saying "no hook named". Preserve that
+  explicit reason alongside existing mismatch/abort diagnostics; verdicts/counts/checkpoints are unchanged.
+- Checked against actual pinned run13 anim_modifier/state_run/zip_host logs: all retain their first reason,
+  passing checker output adds none. Python syntax/diff checks pass; no new game or replay execution.
+- Live run13 retains its loaded verifier and immutable112749e5 pin;18/32 sessions done at16:05. Current
+  failures remain anim_modifier,Run input,JumpLandIdle reset,Idle callee order and Zip processor categories.
+  The next verifier invocation will include the new reason; original run13 logs remain its evidence.
