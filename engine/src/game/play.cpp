@@ -66,6 +66,7 @@ int main(int argc, char** argv) {
     const msm2::assets::Archives msm2(setup.msm2Dir);
     SuitMenu menu(msm2, std::string(prefs) + "suit.txt");
     SDL_free(prefs);
+    setup.hero = menu.choice().hero == msm2::Hero::Peter ? "peter" : "miles";
     Game game(setup);
 
     const RenderDevice dev = game.renderDevice();
@@ -98,6 +99,7 @@ int main(int argc, char** argv) {
         if (pad.buttons & mh::Pad::Back) quit = true;
         const bool menuWasOpen = menu.open();
         menu.input(pad);
+        game.selectHero(menu.choice().hero == msm2::Hero::Peter ? "peter" : "miles");
         if (!menuWasOpen && !menu.open()) {
             pad.buttons &= ~mh::Pad::Start;
             game.step(static_cast<uint32_t>(n), pad, 1.0f / 60.0f, nullptr, false);

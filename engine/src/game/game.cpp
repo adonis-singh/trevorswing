@@ -99,7 +99,9 @@ struct Game::Impl {
           aim(s.aim),
           zipHands(s.zipHands),
           nativeGround(s.nativeGround),
+          hero(s.hero), animGraph(s.animGraph), msm2Dir(s.msm2Dir), tuning(s.tuning), initAnimRng(s.initAnimRng),
           cameraIdle(s.cameraIdle) {
+        if (hero != "peter" && hero != "miles") fatal("hero must be peter or miles");
         wind::gWindHost = &windHost;
         wind::windInit(ambient.weather);
         anim.load();
@@ -110,9 +112,10 @@ struct Game::Impl {
         }
         ped.pos = s.pos;
         ped.heading = s.heading;
+        cam = followCamera(ped, aim);
         player.set(&ped.pos.x, &ped.vel.x);
         if (!s.audioDir.empty()) ambientAudio = std::make_unique<audio::AmbientAudio>(s.audioDir, audioWorld);
-        swingAnim = std::make_unique<mh::GraphSwingAnim>(s.animGraph, s.msm2Dir, "peter");
+        swingAnim = std::make_unique<mh::GraphSwingAnim>(s.animGraph, s.msm2Dir, hero);
         swingAnim->initAnimRng(s.initAnimRng);
         trav = mh::makePorted(s.tuning.c_str(), *swingAnim);
     }
@@ -143,6 +146,7 @@ struct Game::Impl {
     CameraAim aim;
     std::string zipHands;
     bool nativeGround;
+    std::string hero, animGraph, msm2Dir, tuning, initAnimRng;
     std::unique_ptr<mh::GraphSwingAnim> swingAnim;
     std::unique_ptr<mh::Traversal> trav;
     bool active = false, groundPrev = false, stepped = false;
@@ -243,6 +247,32 @@ uint64_t Game::present() {
 }
 
 RenderDevice Game::renderDevice() const { return impl_->renderer->device(); }
+
+const std::string& Game::hero() const { return impl_->hero; }
+void Game::selectHero(const std::string& hero) {
+    Impl& i = *impl_;
+    if (hero != "peter" && hero != "miles") fatal("hero must be peter or miles");
+    if (hero == i.hero) return;
+    mh::GameMxcsr game;
+    auto graph = std::make_unique<mh::GraphSwingAnim>(i.animGraph, i.msm2Dir, hero);
+    graph->initAnimRng(i.initAnimRng);
+    auto traversal = mh::makePorted(i.tuning.c_str(), *graph);
+    mh::Seed seed{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)),
+                  i.cam, i.fov, i.airTime, i.cameraIdle};
+    seed.ground = i.nativeGround && i.ped.grounded;
+    seed.zipHands = i.zipHands;
+    traversal->enter(seed, i.world);
+    // Destroy the former traversal before its graph; construct/evaluate the replacement before changing Game.
+    i.trav = std::move(traversal);
+    i.swingAnim = std::move(graph);
+    i.hero = hero;
+    i.anim.stop();
+    i.o = {};
+    i.state = {seed.pos, seed.vel};
+    i.active = true;
+    i.stepped = i.groundPrev = false;
+    i.rtPrev = 1;
+}
 
 Camera Game::view() const {
     const Vec3 ce = cameraEye(), cf = cameraForward();

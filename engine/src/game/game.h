@@ -34,6 +34,7 @@ struct GameSetup {
     std::string tuning;     // gta/plugin/tools/tuning.py's .tst
     std::string animGraph;  // data/anim/graph
     std::string msm2Dir;    // the player's Marvel's Spider-Man 2: the hero's rig and clips (GraphSwingAnim)
+    std::string hero = "peter";  // native Peter/Miles graph, rig and traversal animation selection
     std::string audioDir;   // an audiotool export (data/engine/audio/rel): GTA's ambient audio entity runs; empty: none
     std::string zipHands, initAnimRng;  // the plugin's zip_hands and initanim_rng, or empty
     Vec3 pos{};  // the ped origin, GTA space
@@ -74,6 +75,8 @@ public:
     // The same frame into the renderer's output image for a presenter (Renderer::present); returns its VkImage handle.
     uint64_t present();
     RenderDevice renderDevice() const;
+    const std::string& hero() const;
+    void selectHero(const std::string& hero);  // retains placement/velocity; native Idle on ground, Fall in air
 
     // After step:
     const StandInPed& ped() const;

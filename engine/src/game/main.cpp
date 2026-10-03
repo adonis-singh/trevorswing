@@ -2,7 +2,7 @@
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --msm2 <MSM2 dir>
 //            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
 //            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ]
-//            [--camera-idle S] [--ground 1] [--answers <file>]
+//            [--camera-idle S] [--ground 1] [--hero peter|miles] [--answers <file>]
 // --ground 1 starts the standalone Idle/Run loop when grounded; tse_play uses it by default.
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame. --msm2 is the player's Marvel's
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
               "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
               "[--seed-graph CLASS TIME NV NT VARS TAGS] "
-              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--answers <file>]");
+              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--hero peter|miles] [--answers <file>]");
     GameSetup setup;
     setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
     setup.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
@@ -119,6 +119,7 @@ int main(int argc, char** argv) {
         std::string k = argv[i], v = argv[i + 1];
         if (k == "--gta") setup.gtaDir = v;
         else if (k == "--msm2") setup.msm2Dir = v;
+        else if (k == "--hero") setup.hero = v;
         else if (k == "--tuning") setup.tuning = v;
         else if (k == "--anim-graph") setup.animGraph = v;
         else if (k == "--frames-every") every = std::stoi(v);
@@ -241,7 +242,7 @@ int main(int argc, char** argv) {
     FILE* csv = std::fopen((outDir + "/frames.csv").c_str(), "w");
     if (!csv) fatal("cannot write " + outDir);
     std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons,graph_class"
-                      ",anim_dict,anim_clip,anim_playing,pose_source,native_step,native_pose_ready,graph_handle,graph_flags,graph_time,graph_phase,graph_weight"
+                      ",hero,anim_dict,anim_clip,anim_playing,pose_source,native_step,native_pose_ready,graph_handle,graph_flags,graph_time,graph_phase,graph_weight"
                       ",host_fall,mover_contact_time,voice_available,speech,pain,ragdoll_available,ragdoll,root_qx,root_qy,root_qz,root_qw");
     matrixHeader(csv, "actor");
     matrixHeader(csv, "previous_actor");
@@ -280,6 +281,7 @@ int main(int argc, char** argv) {
         const Game::Playback playback = game.playback();
         const Game::CharacterFrame character = game.characterFrame();
         const auto* layer0 = game.graph().Current(0);
+        textCell(csv, game.hero().c_str());
         textCell(csv, playback.dict);
         textCell(csv, playback.clip);
         std::fprintf(csv, ",%d,%s,%d,%d", playback.playing, playback.poseSource, character.placed, character.current != nullptr);
