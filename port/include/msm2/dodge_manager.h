@@ -33,8 +33,8 @@ struct DodgeStartDecision {
 };
 struct DodgeStartEnv : DodgeManagerEnv {
   virtual const DodgeStartConfig& StartConfig() = 0;  // 107db10(settings)
-  virtual void ClearActorDamageFlags(uint32_t flags) = 0;  // fbb030, HeroDamage b216130+ec
-  virtual void SetActorDamageFlags(uint32_t flags) = 0;  // fb8ca0
+  virtual void ClearWamFlags(uint32_t flags) = 0;  // fbb030, HeroWAMUser b216130+ec
+  virtual void SetWamFlags(uint32_t flags) = 0;  // fb8ca0
   virtual DodgeStartDecision Decision(uint32_t target) = 0;  // 1088a70
   virtual Vec3 ActorForward() = 0;  // actor's transform row2, identity when absent
   virtual void NotifyDirection(uint32_t target, const Vec3& dir, uint32_t type, uint32_t mode) = 0;  //103a810

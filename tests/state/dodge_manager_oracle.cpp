@@ -52,8 +52,8 @@ struct Env final : DodgeStartEnv {
     return c.direction;
   }
   const DodgeStartConfig& StartConfig() override { boundary(6); if (c.side) ++c.starts; return c.startConfig; }
-  void ClearActorDamageFlags(uint32_t flags) override { boundary(7); append(flags); }
-  void SetActorDamageFlags(uint32_t flags) override { boundary(8); append(flags); }
+  void ClearWamFlags(uint32_t flags) override { boundary(7); append(flags); }
+  void SetWamFlags(uint32_t flags) override { boundary(8); append(flags); }
   DodgeStartDecision Decision(uint32_t target) override { boundary(9); append(target); return c.decision; }
   Vec3 ActorForward() override {
     Vec3 out;
@@ -106,8 +106,8 @@ MSABI void sendEvent(void* bus, uint32_t hash, uint32_t actor, const uint32_t* p
 MSABI void targetDirection(void* mgr, Vec3* out, const uint8_t* target, const Vec3* dir, float scale) {
   need(mgr == &c.manager); *out = env.TargetDirection({target, 0xa0}, *dir, scale);
 }
-MSABI void clearActor(void* actor, uint32_t flags) { need(actor == c.actorObject); env.ClearActorDamageFlags(flags); }
-MSABI void setActor(void* actor, uint32_t flags) { need(actor == c.actorObject); env.SetActorDamageFlags(flags); }
+MSABI void clearActor(void* actor, uint32_t flags) { need(actor == c.actorObject); env.ClearWamFlags(flags); }
+MSABI void setActor(void* actor, uint32_t flags) { need(actor == c.actorObject); env.SetWamFlags(flags); }
 MSABI void decision(void* mgr, uint32_t target, void* out) {
   need(mgr == &c.manager); const auto d = env.Decision(target); std::memcpy(out, &d, 10);
 }

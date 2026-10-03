@@ -54,7 +54,7 @@ void DodgeManagerStart(DodgeManager& m, double now, uint32_t type, uint32_t targ
   if (type == 0) return;
   const DodgeStartConfig& config = env.StartConfig();
   set<uint32_t>(m, 0x1cf0, 0);
-  env.ClearActorDamageFlags(0x10);
+  env.ClearWamFlags(0x10);
   if (dir) set(m, 0x1d48, *dir);
   m.b[0x1d95] = dir != nullptr;
   for (uint32_t i = 0; i < get<uint32_t>(m, 0xa58); ++i) {
@@ -91,7 +91,7 @@ void DodgeManagerStart(DodgeManager& m, double now, uint32_t type, uint32_t targ
         else env.SetRecoveryMode(decision.flags[4]);
       }
     }
-    env.SetActorDamageFlags(0x10);
+    env.SetWamFlags(0x10);
     mode = get<uint32_t>(m, 0x1d34);
     if (mode == 2 || mode == 3) {
       const uint32_t actor = env.ActorId();
