@@ -402,3 +402,21 @@ run10's 5eed455/head-rerun/run10.log. The only remaining mentions of the old set
 - msm2-harness inherits this workstream; the original run12 remains alive as PID 256385 (tmux verify12 pane 256332), pinned to ec091726 and testset.1003-0354. At 11:43 it saved abilities_ground, bringing the run to 31/32 session batches; no duplicate verifier was launched.
 - Finished the preserved tools/verify_sessions.py WIP: capped futures are collected in completion order; completed heavy jobs are collected during ten-second checkpoints and while draining the final heavy queue. A slow earlier test no longer hides results from already completed tests.
 - Scratch interruption fixture passed: one blocked capped test and one blocked heavy test remained unfinished while both later fast results appeared in results.json; after terminating that process, --resume ran only unfinished tests. Final table 4/4 pass and each completed test called once. Fixture data/scratch/testset-verify/checkpoint_check.py; Python syntax and git diff --check pass. The live old run retains its original loaded code.
+
+## 2026-10-03 12:27 — Run12 finished on its original snapshot
+
+- ec091726 / pinned1003-0354 completed all32 sessions and all run-once jobs in5005s:232 passing differential
+  tests,71 run-once with checks,51 without checks,10 failures.364 test entries. The redirected table file was
+  empty, so recovered its364 final rows and tally from the completed run12.log with a strict row-count check.
+  Table:data/scratch/testset-verify/ec09172/table.txt; immutable recording paths remain in sessions.json.
+- Failures: anim_swing abilities_ground9663 (2); anim_initanim high_swings5666 (1); airtrick_host Peter clip
+  names (71); swingkick_host_testset Peter direction (6); zip_host21 sessions; state_jump_land_idle17 sessions
+  (legacy reset dump omitted+20..2f); state_run31 sessions (legacy missing cache dump); cloth_take32 sessions
+  (old test enumerates nonexistent per-session roots/recordings/dev); freerun_replay swing_kick6147 (already
+  repaired and passed whole32 at554526bc); simd_test37 baseline coverage failures.
+- SIMD full51,664,837,216 checks:2349 expected hashes vs2385 test operations,36 missing byte shifts+count;
+  no numeric mismatch beyond absent hashes. Engine-ambient confirmed25ec1b8a already supplies them. Do not
+  repeat the exhaustive unchanged arithmetic merely to rediscover the old baseline gap.
+- The original manifest has zero run.tsrn consumers (run_host/ground_host had not been registered then).
+  Cleared lead to publish TSRN0002 after checking state_run completed all32. Current-head rechecks are a
+  separate output directory; the completed snapshot's failures remain recorded rather than overwritten.
