@@ -1002,3 +1002,25 @@ No prior remains unknown, so normal native_ground launch cannot silently treat t
 perched beginnings as an equivalent starting state. Complete ground references still
 need daily camera hooks. No actual export/Game rerun or images from cache fixtures.
 Evidence resume/native-ground-mode/export-cache.log.
+
+## 2026-10-04 01:14 — Preserve actual recorded frame times
+
+The companion framesCSV and subsequent host pad each formatted native frame dt to
+six decimal places. Both now use17 significant digits,round-tripping the recorder's
+original f64 sample before the existing production parser converts it tofloat32.
+Controls,row order,script clock phase,runtime and comparison limits are unchanged.
+Companion caches at their existing session-hash paths refresh when the recorded
+export or their SBS reader is newer; unchanged fresh companions remain reused.
+No additional cache files or alternate runtime path were added.
+
+Original frozen dev/peter_charge_jump provides504 raw f64 frame samples:every new
+CSV value matches all original bytes. Its429 active input rows pass through actual
+loadPadFile padfile.cpp with0 float32-dt/button differences; former six-decimal
+serialization changed425 dt bit patterns (max source error~0.5us). Five controlled
+companion cache cases pass(reader/export invalidation and unchanged reuse). Initial
+fixture lacked production include directories; its error is retained,the corrected
+full parser fixture passes. Python/diff checks pass. Only ignored scratch exports
+were generated,no existing capture/cache or frozen Swing launch was rewritten.
+Evidence scratch/sidebyside/resume/recorded-dt/{check.json,check.log,pad-read.cpp}.
+This improves future same-input comparison fidelity; it is not a motion fix or a
+matched-charge/Feel claim. No game,images,geometry search or old-suite rerun.

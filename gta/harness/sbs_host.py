@@ -109,7 +109,7 @@ def write_pad(rows: list[list[str]], dts: list[float], path: Path) -> None:
     with it, so both games cover the same time per row."""
     if len(dts) < len(rows):
         raise RuntimeError(f"{path.name}: {len(rows)} rows, the recording has frame times for {len(dts)}")
-    path.write_text("".join(f"1 {' '.join(r)} {dt:.6f}\n" for r, dt in zip(rows, dts)))
+    path.write_text("".join(f"1 {' '.join(r)} {dt:.17g}\n" for r, dt in zip(rows, dts)))
 
 
 def msm2_dts(cfg: dict) -> list[float]:
@@ -618,7 +618,9 @@ def msm2_rec(sdir: Path, attach_row: int | None = None) -> tuple[Path, ...]:
     fields = out[5].read_text().split() if out[5].exists() else []
     stale_attach = len(fields) % 22 != 0 or (attach_row is not None and
                                           str(attach_row) not in fields[::22])
-    if not all(p.exists() for p in out) or stale_attach:
+    stale_frames = not out[2].exists() or out[2].stat().st_mtime_ns < max(
+        export.stat().st_mtime_ns, Path(__file__).stat().st_mtime_ns)
+    if not all(p.exists() for p in out) or stale_attach or stale_frames:
         subprocess.run([HEAVY, sys.executable, __file__, "msm2rec", str(sdir), *map(str, out)], check=True)
     return tuple(out)
 
@@ -732,7 +734,7 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
                 p = pads.get(fr.index)
                 pad = (f"{f'{p.buttons:#x}' if p.buttons else '-'},{p.lt},{p.rt},{p.lx},{p.ly},{p.rx},{p.ry}"
                        if p else ",,,,,,")
-                f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.6f},{pad}\n")
+                f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.17g},{pad}\n")
 
 
 def msm2_path_dir(sdir: Path) -> float:
