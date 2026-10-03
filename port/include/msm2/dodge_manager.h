@@ -37,6 +37,26 @@ struct DodgeStartDecision {
   uint32_t mode;
   uint8_t flags[6];  // native1088a70's10-byte output; Start reads+4/+5/+6/+8/+9
 };
+// HeroDodgeAttackerEvent235dc60: nested DDLVector3 at138; target/type/result at168/16c/170.
+struct DodgeReactionEvent {
+  alignas(8) uint8_t b[0x178];
+};
+struct DodgeReactionEnv {
+  virtual ~DodgeReactionEnv() = default;
+  virtual void ConstructEvent(DodgeReactionEvent& event) = 0;  //235dc60
+  virtual void ResetEvent(DodgeReactionEvent& event) = 0;  //2365a00
+  virtual const void* Settings() = 0;  //107db10(cache+80)
+  virtual uint32_t React(uint32_t index, const void* settings, DodgeReactionEvent& event,
+                         DodgeStartDecision* out) = 0;  //1088650; may change manager/decision/event
+  virtual bool CounterBlocked() = 0;  //cache+220 exists and its90 bit0
+  virtual uint32_t ActorId() = 0;  //29ba730(manager)
+  virtual void SendEvent(const DodgeReactionEvent& event, uint32_t actor) = 0;  //29ba890
+  virtual void ClearEventFields(DodgeReactionEvent& event) = 0;  //2363190
+  virtual void DestroyEvent(DodgeReactionEvent& event) = 0;  //235e510
+};
+//1088a70; preserves incoming decision flags, supports null output, rereads live target count/type.
+void DodgeManagerDecision(DodgeManager& manager, uint32_t target, DodgeStartDecision* out,
+                          DodgeReactionEnv& env);
 struct DodgeStartEnv : DodgeManagerEnv {
   virtual const DodgeStartConfig& StartConfig() = 0;  // 107db10(settings)
   virtual void ClearWamFlags(uint32_t flags) = 0;  // fbb030, HeroWAMUser b216130+ec

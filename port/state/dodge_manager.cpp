@@ -49,6 +49,79 @@ Vec3 DodgeManagerDirection(const DodgeManager& m, const Vec3& dir, DodgeManagerE
   return dir;
 }
 
+void DodgeManagerDecision(DodgeManager& m, uint32_t target, DodgeStartDecision* out, DodgeReactionEnv& env) {
+  DodgeReactionEvent event;
+  env.ConstructEvent(event);
+  env.ResetEvent(event);
+  const auto write = [&]<class T>(size_t off, const T& value) { std::memcpy(event.b + off, &value, sizeof value); };
+  const auto bits = [&](size_t off, uint64_t mask) {
+    uint64_t value;
+    std::memcpy(&value, event.b + off, 8);
+    write(off, value | mask);
+  };
+  write(0x168, target);
+  write(0x16c, get<uint32_t>(m, 0x1d30));
+  bits(8, 0xc00);
+  bits(0x18, 0xc00);
+  if (m.b[0x1d95]) {
+    //DDLVector3 setter2ffddb0 writes each raw float word and both presence masks.
+    write(0x158, get<Vec3>(m, 0x1d48));
+    bits(0x138, 7);
+    bits(0x148, 7);
+  }
+  uint32_t mode = 0;
+  const void* settings = env.Settings();
+  for (uint32_t i = 0; i < get<uint32_t>(m, 0xa58); ++i) {
+    const size_t off = size_t(i) * 0xa0;
+    if ((get<uint32_t>(m, off + 0xe0) & 0x20) && get<int32_t>(m, off + 0x84) < 0 &&
+        target != get<uint32_t>(m, off + 0x60)) continue;
+    const uint32_t result = env.React(i, settings, event, out);
+    if (mode < result) mode = result;
+    if (!out || result < 2) continue;
+    //Native switch table1088cdc, indexed by the current1d30-1 after the target call.
+    switch (get<uint32_t>(m, 0x1d30)) {
+      case 5: case 6: out->flags[0] = 1; break;
+      case 20: out->flags[0] = 0; break;
+      case 9:
+        out->flags[0] |= out->flags[3] && (get<uint32_t>(m, off + 0xe0) & 8) ? 1 : 0;
+        break;
+      case 12:
+        if (env.CounterBlocked()) out->flags[0] = 0;
+        else out->flags[0] |= out->flags[3];
+        break;
+      case 16: {
+        const uint32_t flags = get<uint32_t>(m, off + 0xe0);
+        const uint8_t active = uint8_t(flags >> 3 & 1);
+        if (!active || ((flags & 0x800) && !(flags & 0x400))) out->flags[0] |= out->flags[3];
+        out->flags[5] = active;
+        break;
+      }
+      case 17:
+        out->flags[0] |= out->flags[3];
+        out->flags[2] = 1;
+        break;
+      case 23:
+        out->flags[0] |= out->flags[3];
+        if (m.b[off + 0x90] == 2) out->flags[1] = 1;
+        break;
+      case 1: case 2: case 3: case 8: case 10: case 11: case 13: case 14: case 19: case 22:
+        out->flags[0] |= out->flags[3];
+        break;
+      default: break;
+    }
+  }
+  if (mode) {
+    write(0x170, mode);
+    bits(8, 0x1000);
+    bits(0x18, 0x1000);
+    const uint32_t actor = env.ActorId();
+    env.SendEvent(event, actor);
+  }
+  env.ClearEventFields(event);
+  if (out) out->mode = mode;
+  env.DestroyEvent(event);
+}
+
 void DodgeManagerStart(DodgeManager& m, double now, uint32_t type, uint32_t target,
                        const Vec3* dir, bool allowCounterImmunity, DodgeStartEnv& env) {
   if (type == 0) return;

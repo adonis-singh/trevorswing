@@ -1,6 +1,7 @@
 // Complete dirty manager bytes and ordered boundary snapshots against native Continue and direction queries.
 #include "msm2/dodge_manager.h"
 #include "oracle.h"
+#include <algorithm>
 #include <bit>
 #include <cstdio>
 #include <cstdlib>
@@ -22,7 +23,7 @@ struct Context {
   DodgeStartConfig startConfig;
   DodgeStartDecision decision;
   float recoveryTime;
-  bool isStart = false, hasSelector, hasCooldown, existingCooldown, hasTransform, mutateNotify;
+  bool isStart = false, isDecision = false, hasSelector, hasCooldown, existingCooldown, hasTransform, mutateNotify;
   int32_t selectorMode;
   uint32_t notifyMode;
   std::vector<uint8_t> log[2];
@@ -89,7 +90,8 @@ MSABI void clearDebug(void* obj, uint32_t key, int value) {
 }
 MSABI void* config(void* settings) {
   need(settings == c.settings);
-  if (c.isStart) env.StartConfig(); else env.RecoveryCap();
+  if (c.isDecision) boundary(32);
+  else if (c.isStart) env.StartConfig(); else env.RecoveryCap();
   return c.config;
 }
 MSABI void stopFx(void* fx, uint32_t hash) { need(fx == &c.fx); env.StopFx(hash); }
@@ -147,11 +149,149 @@ float value() {
   const uint32_t special[] = {0,0x80000000,1,0x80000001,0x7fc01234,0xffc12345,0x7f801234,0x7f800000,0xff800000};
   return std::bit_cast<float>((next() & 1) ? special[next() % std::size(special)] : uint32_t(next()));
 }
+
+struct DecisionCase {
+  DodgeReactionEvent initial, reset;
+  uint8_t counter[0x91]{};
+  struct Step {
+    uint32_t result, nextType, flags, nextCount;
+    uint8_t mode, output[6];
+    bool mutate;
+  } steps[16];
+  DodgeStartDecision* out = nullptr;
+  uint64_t calls = 0, events = 0, nullCases = 0, counterChecks = 0;
+} dc;
+void eventBoundary(uint32_t kind, const DodgeReactionEvent& event) {
+  boundary(kind);
+  append(event);
+  append(uint8_t(dc.out != nullptr));
+  if (dc.out) c.log[c.side].insert(c.log[c.side].end(), reinterpret_cast<const uint8_t*>(dc.out),
+                                  reinterpret_cast<const uint8_t*>(dc.out) + 10);
+}
+struct DecisionEnv final : DodgeReactionEnv {
+  void ConstructEvent(DodgeReactionEvent& event) override {
+    event = dc.initial;
+    eventBoundary(30, event);
+  }
+  void ResetEvent(DodgeReactionEvent& event) override {
+    eventBoundary(31, event);
+    event = dc.reset;
+  }
+  const void* Settings() override { boundary(32); return c.config; }
+  uint32_t React(uint32_t index, const void* settings, DodgeReactionEvent& event, DodgeStartDecision* out) override {
+    need(settings == c.config && index < 16 && out == dc.out);
+    eventBoundary(33, event); append(index);
+    const auto& step = dc.steps[index];
+    if (out) std::memcpy(out->flags, step.output, sizeof step.output);
+    if (step.mutate) {
+      put(c.manager.b + 0x1d30, step.nextType);
+      put(c.manager.b + index * 0xa0 + 0xe0, step.flags);
+      c.manager.b[index * 0xa0 + 0x90] = step.mode;
+      put(c.manager.b + 0xa58, step.nextCount);
+      event.b[0x50] ^= uint8_t(index + 1);
+    }
+    if (c.side) ++dc.calls;
+    return step.result;
+  }
+  bool CounterBlocked() override {
+    if (c.side) ++dc.counterChecks;
+    const void* counter;
+    std::memcpy(&counter, c.cache + 0x220, sizeof counter);
+    return counter && (dc.counter[0x90] & 1);
+  }
+  uint32_t ActorId() override { return env.ActorId(); }
+  void SendEvent(const DodgeReactionEvent& event, uint32_t actor) override {
+    eventBoundary(34, event); append(actor); if (c.side) ++dc.events;
+  }
+  void ClearEventFields(DodgeReactionEvent& event) override {
+    eventBoundary(35, event); event.b[0x130] ^= 0x35;
+  }
+  void DestroyEvent(DodgeReactionEvent& event) override { eventBoundary(36, event); }
+} decisionEnv;
+MSABI void* constructDecision(void* event) {
+  decisionEnv.ConstructEvent(*static_cast<DodgeReactionEvent*>(event)); return event;
+}
+MSABI bool resetDecision(void* event) {
+  decisionEnv.ResetEvent(*static_cast<DodgeReactionEvent*>(event)); return true;
+}
+MSABI uint32_t react(void* manager, const void* settings, DodgeReactionEvent* event, uint32_t index,
+                    DodgeStartDecision* out) {
+  need(manager == &c.manager); return decisionEnv.React(index, settings, *event, out);
+}
+MSABI void sendDecision(void* manager, const DodgeReactionEvent* event, uint32_t actor) {
+  need(manager == &c.manager); decisionEnv.SendEvent(*event, actor);
+}
+MSABI void clearDecision(DodgeReactionEvent* event) { decisionEnv.ClearEventFields(*event); }
+MSABI void destroyDecision(DodgeReactionEvent* event) { decisionEnv.DestroyEvent(*event); }
+
+void decisionCases(ts::Oracle& oracle, const uint8_t* nativeDecision, uint64_t& checked, uint64_t& failed) {
+  // Restore1088a70 after the Start oracle's controlled decision boundary. Its body is unmodified here.
+  std::memcpy(oracle.exe.at(0x1088a70), nativeDecision, 12);
+  oracle.exe.patch_jump(0x235dc60, reinterpret_cast<const void*>(constructDecision));
+  oracle.exe.patch_jump(0x2365a00, reinterpret_cast<const void*>(resetDecision));
+  oracle.exe.patch_jump(0x1088650, reinterpret_cast<const void*>(react));
+  oracle.exe.patch_jump(0x29ba890, reinterpret_cast<const void*>(sendDecision));
+  oracle.exe.patch_jump(0x2363190, reinterpret_cast<const void*>(clearDecision));
+  oracle.exe.patch_jump(0x235e510, reinterpret_cast<const void*>(destroyDecision));
+  using Decision = void (MSABI *)(void*, uint32_t, DodgeStartDecision*);
+  c.isDecision = true;
+  for (uint32_t test = 0; test < 200000; ++test) {
+    for (size_t off = 0; off < sizeof c.original.b; off += 8) put(c.original.b + off, next());
+    for (size_t off = 0; off < sizeof dc.initial.b; off += 8) {
+      put(dc.initial.b + off, next()); put(dc.reset.b + off, next());
+    }
+    put(c.original.b + 0x48, static_cast<void*>(c.cache));
+    const uint32_t count = uint32_t(next() % 17);
+    put(c.original.b + 0xa58, count);
+    put(c.original.b + 0x1d30, uint32_t(test % 29));
+    c.original.b[0x1d95] = uint8_t(next() & 1);
+    const bool hasCounter = next() & 1;
+    put(c.cache + 0x220, hasCounter ? static_cast<void*>(dc.counter) : nullptr);
+    dc.counter[0x90] = uint8_t(next()); c.actor = uint32_t(next());
+    const uint32_t target = uint32_t(next());
+    for (uint32_t i = 0; i < 16; ++i) {
+      // Exercise the equality override of the stale/negative target skip gate.
+      if (next() & 1) put(c.original.b + i * 0xa0 + 0x60, target);
+      auto& step = dc.steps[i];
+      const uint32_t modes[] = {0,1,2,3,0xffffffff};
+      step.result = modes[next() % std::size(modes)];
+      step.nextType = uint32_t(next() & 1 ? next() % 29 : next());
+      step.flags = uint32_t(next()); step.mode = uint8_t(next() % 4);
+      step.nextCount = uint32_t(i + 1 + next() % (16 - i));
+      step.mutate = next() & 1;
+      for (auto& byte : step.output) byte = uint8_t(next());
+    }
+    DodgeStartDecision portOut{}, nativeOut{}, input{};
+    input.mode = uint32_t(next()); for (auto& flag : input.flags) flag = uint8_t(next());
+    const bool hasOut = next() & 1; if (!hasOut) ++dc.nullCases;
+    c.log[0].clear(); c.log[1].clear();
+    c.side = 0; c.manager = c.original; portOut = input; dc.out = hasOut ? &portOut : nullptr;
+    DodgeManagerDecision(c.manager, target, dc.out, decisionEnv); c.expected = c.manager;
+    c.side = 1; c.manager = c.original; nativeOut = input; dc.out = hasOut ? &nativeOut : nullptr;
+    oracle.fn<Decision>(0x1088a70)(&c.manager, target, dc.out);
+    const bool same[] = {std::memcmp(&c.expected, &c.manager, sizeof c.manager) == 0,
+                        !hasOut || std::memcmp(&portOut, &nativeOut, 10) == 0, c.log[0] == c.log[1]};
+    for (size_t comparison = 0; comparison < std::size(same); ++comparison) {
+      ++checked;
+      if (!same[comparison] && failed++ < 8) {
+        std::printf("FAIL Decision case%u comparison%zu type%u count%u output%d mode%x/%x\n", test, comparison,
+                    test % 29, count, hasOut, portOut.mode, nativeOut.mode);
+        if (comparison == 2) for (size_t off = 0; off < std::min(c.log[0].size(), c.log[1].size()); ++off)
+          if (c.log[0][off] != c.log[1][off]) { std::printf("first log byte+%zx port%02x native%02x\n",off,c.log[0][off],c.log[1][off]); break; }
+      }
+    }
+  }
+  std::printf("decision: targetCalls%llu events%llu nullCases%llu counterChecks%llu\n",
+              (unsigned long long)dc.calls, (unsigned long long)dc.events,
+              (unsigned long long)dc.nullCases, (unsigned long long)dc.counterChecks);
+}
 }  // namespace
 
 int main() {
   ts::set_game_mxcsr();
   auto& oracle = ts::Oracle::get();
+  uint8_t nativeDecision[12];
+  std::memcpy(nativeDecision, oracle.exe.at(0x1088a70), sizeof nativeDecision);
   oracle.exe.patch_jump(0x2db0240, reinterpret_cast<const void*>(clearDebug));
   oracle.exe.patch_jump(0x107db10, reinterpret_cast<const void*>(config));
   oracle.exe.patch_jump(0x3294980, reinterpret_cast<const void*>(stopFx));
@@ -253,6 +393,7 @@ int main() {
       }
     }
   }
+  decisionCases(oracle, nativeDecision, checked, failed);
   std::printf("dodge_manager_oracle: %llu checks/%llu mismatches; continues%llu fxStops%llu targetQueries%llu starts%llu directionNotifies%llu cooldowns%llu\n",
       (unsigned long long)checked, (unsigned long long)failed, (unsigned long long)c.continues,
       (unsigned long long)c.fxStops, (unsigned long long)c.targetQueries, (unsigned long long)c.starts,
