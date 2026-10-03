@@ -19,6 +19,8 @@
 
 #include "tse/gta_timer.h"
 
+namespace tse { class PlatformVideo; }
+
 namespace tse::boot {
 
 // Bind the actual renderer allocator before resource creation. The captured device must outlive all resources.
@@ -26,6 +28,11 @@ namespace tse::boot {
 using BufferFactory = std::function<std::unique_ptr<GpuBuffer>(const GpuHeapProperties&, uint32_t,
                                                               const GpuBufferDescription&, uint32_t)>;
 void setBufferFactory(BufferFactory factory);
+
+// Bind borrowed video + synchronous UI executor before native window-worker services.
+// Both owners must outlive boot/frame calls; empty arguments remove the binding after workers stop.
+using UiInvoke = std::function<void(std::function<void()>)>;
+void setWindowServices(PlatformVideo* video, UiInvoke invoke = {});
 
 // gtaDir: the player's GTA directory, GTA's working directory (its packfiles are read there). cacheDir: the engine
 // cache; its files/ holds the user folders, and gta_code.bin (lift_boot.sh) GTA's decrypted code sections

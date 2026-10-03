@@ -720,3 +720,14 @@ Queue consumers handed renderer:DIRECT desc2717070{0,0,0,1},COMPUTE2717094{2,0,0
 CreateFence1e8072b value0/flags0→G4e89998. Upload1e88efa/1e7ef21 queue+50 executes
 one command list,then+70 signals fence at incremented caller value. Incorrect
 second descriptor address2707094 was corrected on board immediately.
+
+21:36 current-module icon fixture resolves identity uncertainty: embedded installed
+icon group in probe's current module, native firstLoadIcon error0, repeat aliases
+handle and preserves previousLastError. DATAFILE handles do not alias, so earlier
+fixture was unsuitable for repeated GTA calls. Adapter now matches first/repeat.
+Native RegisterClass firstsuccess preservesLastError; duplicate returns0/1410.
+WindowServices borrows actual PlatformVideo plus synchronous executor; cursor is
+actual SDL default, stockblack brush/class records retain native metadata. Native
+CreateWindow still explicitstop. New worker/UI metadata regression queued for shared
+build, no initialized window/boot claim. Published29138f14e import-memory dispatcher
+300k/10.2M GPR/XMM/stack/overlap0 (`boot/import-registers-check.log`).

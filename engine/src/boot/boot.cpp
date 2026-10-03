@@ -3,6 +3,7 @@
 #include "host.h"
 #include "boot.h"
 #include "window_resources.h"
+#include "tse/platform_window.h"
 #include <stdexcept>
 
 #include <algorithm>
@@ -1315,13 +1316,53 @@ uint64_t hostSetProcessDpiAwarenessContext(uint64_t context) {
     gProcessDpiSet = true;
     return 1;
 }
+PlatformVideo* gWindowVideo = nullptr;
+UiInvoke gWindowInvoke;
+// Borrowed SDL cursor and owned native brush/class metadata; every platform query runs on the UI owner.
+uint64_t gWindowCursor = 0;
+const uint64_t gBlackBrush[2] = {0,0}; // Native LOGBRUSH: BS_SOLID0,RGB0,hatch0.
+struct WindowClass {
+    uint32_t style; uint64_t procedure,module,icon,cursor,brush;
+    std::u16string name; uint16_t atom;
+};
+std::map<std::u16string,WindowClass> gWindowClasses;
+uint64_t hostLoadCursorA(uint64_t module,uint64_t resource) {
+    if(module||resource!=32512)fatal("boot: unmeasured LoadCursorA request");
+    if(!gWindowVideo||!gWindowInvoke)fatal("boot: window video/executor service is not bound");
+    gWindowInvoke([]{gWindowCursor=reinterpret_cast<uint64_t>(gWindowVideo->defaultCursor());});
+    return gWindowCursor;
+}
+uint64_t hostGetStockObject(uint64_t index) {
+    if(static_cast<uint32_t>(index)!=4)fatal("boot: unmeasured stock window brush");
+    return reinterpret_cast<uint64_t>(gBlackBrush);
+}
 // LoadIconA(GTA module,32512): installed group at native32px, shared identity and LastError0.
 std::unique_ptr<WindowIcon> gWindowIcon;
 uint64_t hostLoadIconA(uint64_t module,uint64_t resource) {
     if(module!=G(0)||resource!=32512)fatal("boot: unmeasured LoadIconA request");
-    if(!gWindowIcon)gWindowIcon=std::make_unique<WindowIcon>(loadWindowIcon(gGameDir.string()));
-    hostSetLastError(0);
+    if(!gWindowIcon){
+        gWindowIcon=std::make_unique<WindowIcon>(loadWindowIcon(gGameDir.string()));
+        hostSetLastError(0);
+    }
     return reinterpret_cast<uint64_t>(gWindowIcon.get());
+}
+// RegisterClassW retains the native72-byte definition for later real window creation.
+uint64_t hostRegisterClassW(uint64_t definition) {
+    if(rd<uint32_t>(definition)!=8||rd<uint64_t>(definition+8)!=G(0x1f435f0)||
+       rd<uint32_t>(definition+16)||rd<uint32_t>(definition+20)||rd<uint64_t>(definition+24)!=G(0)||
+       rd<uint64_t>(definition+32)!=reinterpret_cast<uint64_t>(gWindowIcon.get())||
+       !gWindowCursor||rd<uint64_t>(definition+40)!=gWindowCursor||
+       rd<uint64_t>(definition+48)!=reinterpret_cast<uint64_t>(gBlackBrush)||rd<uint64_t>(definition+56))
+        fatal("boot: unmeasured window class definition");
+    std::u16string name;const uint64_t text=rd<uint64_t>(definition+64);
+    if(!text)fatal("boot: window class has no name");
+    for(unsigned i=0;;++i){const auto ch=rd<uint16_t>(text+2*i);if(!ch)break;name.push_back(char16_t(ch));}
+    if(gWindowClasses.contains(name)){hostSetLastError(1410);return 0;}
+    const uint16_t atom=uint16_t(0xc000+gWindowClasses.size());
+    if(!atom)fatal("boot: window class atom exhausted");
+    gWindowClasses.emplace(name,WindowClass{8,G(0x1f435f0),G(0),reinterpret_cast<uint64_t>(gWindowIcon.get()),
+        gWindowCursor,reinterpret_cast<uint64_t>(gBlackBrush),name,atom});
+    return atom;
 }
 uint64_t hostGetModuleHandleA(uint64_t name) { return name ? moduleNamed(readString(name)).base : G(0); }
 uint64_t hostGetModuleHandleW(uint64_t name) { return name ? moduleNamed(wideString(name)).base : G(0); }
@@ -2653,4 +2694,10 @@ void setBufferFactory(BufferFactory factory) {
     if(!host::gResources.empty()) fatal("boot: cannot replace GPU service with live resources");
     host::gBufferFactory=std::move(factory);
 }
+void setWindowServices(PlatformVideo* video, UiInvoke invoke) {
+    if(bool(video)!=bool(invoke))throw std::invalid_argument("boot: video and UI executor must be bound together");
+    host::gWindowVideo=video;host::gWindowInvoke=std::move(invoke);
+    if(!video)host::gWindowCursor=0;
+}
+
 } // namespace tse::boot

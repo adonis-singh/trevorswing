@@ -520,8 +520,8 @@ static int graphicsEvent(void) {
 
 // Read the installed group icon through user32 and dump the actual native bitmap (no drawing).
 static int windowIcon(void) {
-    HMODULE game=LoadLibraryExA("Z:/home/adityas/Games/GTAV/GTA5_Enhanced.exe",0,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
-    if(!game)return 2;
+    HMODULE game=GetModuleHandleW(0); // Probe links the installed group32512; same module semantics as GTA.
+    if(!game||!FindResourceW(game,MAKEINTRESOURCEW(32512),MAKEINTRESOURCEW(14)))return 2;
     HRSRC resource=FindResourceW(game,MAKEINTRESOURCEW(32512),MAKEINTRESOURCEW(14));
     BYTE* group=LockResource(LoadResource(game,resource));
     const int sizes[]={16,24,32,48,64};
@@ -539,7 +539,7 @@ static int windowIcon(void) {
     for(unsigned j=0;j<n;j+=4){BYTE b=pixels[j];pixels[j]=pixels[j+2];pixels[j+2]=b;}
     FILE* output=fopen("Z:/home/adityas/Projects/trevorswing/data/scratch/engine-ambient/probe/window-icon.rgba","wb");
     if(!output)return 6;fwrite(pixels,1,n,output);fclose(output);
-    free(pixels);DeleteObject(info.hbmColor);DeleteObject(info.hbmMask);FreeLibrary(game);
+    free(pixels);DeleteObject(info.hbmColor);DeleteObject(info.hbmMask);
     puts("COMPLETE");return 0;
 }
 
@@ -547,9 +547,9 @@ static int windowIcon(void) {
 static int windowMetadata(void) {
     SetLastError(0xdeadbeef);BOOL set=SetProcessDpiAwarenessContext((HANDLE)-4);
     printf("WindowDpiSet result%d error%lu\n",set,GetLastError());
-    HMODULE game=LoadLibraryExA("Z:/home/adityas/Games/GTAV/GTA5_Enhanced.exe",0,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    HMODULE game=GetModuleHandleW(0); // Probe links the installed group32512; same module semantics as GTA.
     printf("WindowGameResources valid%u\n",game!=0);
-    if(!game)return 2;
+    if(!game||!FindResourceW(game,MAKEINTRESOURCEW(32512),MAKEINTRESOURCEW(14)))return 2;
     SetLastError(0xdeadbeef);HICON icon=LoadIconA(game,MAKEINTRESOURCEA(32512));
     printf("WindowIcon valid%u error%lu\n",icon!=0,GetLastError());
     SetLastError(0xdeadbeef);HCURSOR cursor=LoadCursorA(0,MAKEINTRESOURCEA(32512));
@@ -572,7 +572,16 @@ static int windowMetadata(void) {
         SetLastError(0xdeadbeef);int result=GetSystemMetricsForDpi(metric,96+48*d);
         printf("WindowMetric dpi%u index%u value%d error%lu\n",96+48*d,metric,result,GetLastError());
     }
-    FreeLibrary(game);puts("COMPLETE");return 0;
+    WNDCLASSW wc={0};wc.style=8;wc.lpfnWndProc=DefWindowProcW;wc.hInstance=GetModuleHandleW(0);
+    wc.hIcon=icon;wc.hCursor=cursor;wc.hbrBackground=brush;wc.lpszClassName=L"TrevorSwingNativeWindowMetadata";
+    SetLastError(0xdeadbeef);ATOM atom=RegisterClassW(&wc);
+    printf("WindowClass result%u error%lu\n",atom!=0,GetLastError());
+    SetLastError(0xdeadbeef);ATOM again=RegisterClassW(&wc);
+    printf("WindowClassRepeat result%u error%lu\n",again!=0,GetLastError());
+    SetLastError(0xdeadbeef);HICON againIcon=LoadIconA(game,MAKEINTRESOURCEA(32512));
+    printf("WindowIconRepeat alias%u error%lu\n",againIcon==icon,GetLastError());
+    if(atom)UnregisterClassW(wc.lpszClassName,wc.hInstance);
+    puts("COMPLETE");return 0;
 }
 
 int main(int argc, char** argv) {

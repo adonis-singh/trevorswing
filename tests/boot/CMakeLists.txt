@@ -11,3 +11,5 @@ add_test(NAME boot_callback_test COMMAND boot_callback_test ${CMAKE_SOURCE_DIR}/
 add_executable(boot_window_resources_test window_resources.cpp)
 target_link_libraries(boot_window_resources_test PRIVATE tse_boot)
 add_test(NAME boot_window_resources_test COMMAND boot_window_resources_test $ENV{HOME}/Games/GTAV)
+add_executable(boot_window_metadata_test window_metadata.cpp)
+target_link_libraries(boot_window_metadata_test PRIVATE tse_boot tse_render)
