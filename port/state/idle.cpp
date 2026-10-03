@@ -100,6 +100,23 @@ bool TransitionIdle(const TransitionIdleArgs& a, uint32_t tm7c0, uint32_t typeId
   return env.Request(cls, d);
 }
 
+bool PathBlockedStop(const TransitionManager& tm, bool stick, const Vec3* dir, float stickMin, PathBlockedEnv& env) {
+  if (tm.f7c0 >> 4 & 1) return false;
+  bool blocked = TmGet<uint8_t>(tm, 0x84) >> 1 & 1;
+  if (stick) blocked = sf(stickMin) > sf(tm.f7d4);
+  if (!blocked && !dir) return false;
+  const Vec3 d = dir ? *dir : TmGet<Vec3>(tm, 0x68);
+  Vec3 a = d, b = d;
+  if (env.PathProbe(&a, &b) && !(sf(a.x) * sf(b.x) + sf(a.y) * sf(b.y) + sf(b.z) * sf(a.z) >= sf(0.0f))) return false;
+  if (TmGet<uint8_t>(tm, 0x7d3) & 1) return false;
+  TransitionIdleArgs i{};
+  i.force = i.animFlag = true;
+  i.anim = 0xcfaf971bu;
+  i.dir = &d;
+  i.speedScale = 1.0f;
+  return env.Idle(i);
+}
+
 void IdleProcReset(IdleProc& p, const IdleGlobals& g, IdleProcEnv& env) {
   env.InitProcessor();
   env.SetProcFlags(0x41);

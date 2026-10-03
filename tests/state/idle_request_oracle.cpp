@@ -1,8 +1,9 @@
-// Oracle test of HeroTransitionManager +0x68 TransitionIdle 0x1103080 (port/state/idle.cpp) on random arguments, TM,
-// cache and callee answers. The original runs from Spider-Man2.exe with the IdleData constructor 0x1361be0, the base
+// Oracle test of HeroTransitionManager +0x68 TransitionIdle 0x1103080 and +0x88 PathBlockedStop 0x1103a90
+// (port/state/idle.cpp) on random arguments, TM, cache and callee answers. The original runs from Spider-Man2.exe with the IdleData constructor 0x1361be0, the base
 // 0x3674cd0 and the facing setter 0x1361f90 real; TM vf+0x2a0 / vf+0x298, the gate 0x1138320, ClassInfo_IsA
 // 0x29ba530, the goto driver's 0x1097d70 / 0x30bcfd0 / 0x10981e0 and the state request [tm+0x50] vf+0x50 are logging
-// stubs. Compares the result and the call logs, the request's class and data bytes among them.
+// stubs; PathBlockedStop runs with the path probe 0xf31740 and TM vf+0x68 as logging stubs. Compares the result and
+// the call logs, the request's class and data bytes among them.
 // Needs the game files. Usage: state_idle_request_oracle <recordings dir> <test set file> [cases]
 #include <cmath>
 #include <cstdio>
@@ -38,7 +39,7 @@ float ext(Rng& r) {
   return k[r.next() % 11];
 }
 
-enum Call : uint32_t { kTmA0, kTmA298, kGate, kIsA, kGotoAnim, kGotoStance, kGotoDone, kRequest };
+enum Call : uint32_t { kTmA0, kTmA298, kGate, kIsA, kGotoAnim, kGotoStance, kGotoDone, kRequest, kProbe, kIdle };
 
 constexpr uint64_t kChargeJumpState = 0x51d0;
 
@@ -50,11 +51,12 @@ struct Ctx {
   uint32_t requested;
   float charge;
   int32_t stance;
-  bool hasCombat, hasGoto, alerted;
+  bool hasCombat, hasGoto, alerted, probeHit;
+  Vec3 probeA, probeB;
   uint32_t tm7c0;
   const void* tmVt[0x60] = {};
   const void* ssmVt[0x10] = {};
-  alignas(16) uint8_t tm[0x800] = {}, cache[0x300] = {}, ssm[0x10] = {}, lock128[0x70] = {}, trk[0x300] = {},
+  alignas(16) uint8_t tm[0xc00] = {}, cache[0x300] = {}, ssm[0x10] = {}, lock128[0x70] = {}, trk[0x300] = {},
                       combat[0x60] = {}, gotoDrv[0x10] = {};
 } c;
 
@@ -108,6 +110,26 @@ MSABI bool s_request(void* ssm, const void* cls, const void* data) {
   return c.reqOk;
 }
 
+MSABI bool s_probe(void* trk, const void* at, Vec3* a, Vec3* b, uint8_t, uint64_t, uint64_t, uint8_t, uint8_t,
+                   float w, uint8_t) {
+  need(trk == c.trk && at == c.tm + 0x710 && w == 0.7f);
+  val(1, kProbe), val(1, *a), val(1, *b);
+  if (c.probeHit) *a = c.probeA, *b = c.probeB;
+  return c.probeHit;
+}
+void logIdle(int who, const TransitionIdleArgs& a) {
+  val(who, kIdle), val(who, a.force), val(who, a.a3), val(who, a.a4), val(who, a.animFlag), val(who, a.anim);
+  val(who, a.dir ? *a.dir : Vec3{-7, -7, -7}), val(who, a.speedScale), val(who, a.a9), val(who, a.a10);
+  val(who, a.a11), val(who, a.a12), val(who, a.ease), val(who, a.a14);
+}
+MSABI bool s_tmIdle(void* tm, uint8_t force, uint8_t a3, uint8_t a4, uint8_t animFlag, uint32_t anim, const Vec3* dir,
+                    float speedScale, uint8_t a9, uint8_t a10, uint8_t a11, uint8_t a12, float ease, uint8_t a14) {
+  need(tm == c.tm);
+  logIdle(1, {bool(force), bool(a3), bool(a4), bool(animFlag), anim, dir, speedScale, bool(a9), bool(a10), bool(a11),
+              bool(a12), ease, bool(a14)});
+  return c.reqOk;
+}
+
 // ---- the port's env ----
 struct Port final : TransitionIdleEnv {
   bool TmA0(uint32_t anim) override { return val(0, kTmA0), val(0, anim), c.a0; }
@@ -129,6 +151,15 @@ struct Port final : TransitionIdleEnv {
   }
   bool GotoDone() override { return val(0, kGotoDone), c.gotoDone; }
   bool Request(uint32_t cls, const IdleData& d) override { return logRequest(0, cls, &d), c.reqOk; }
+};
+
+struct PortBlocked final : PathBlockedEnv {
+  bool PathProbe(Vec3* a, Vec3* b) override {
+    val(0, kProbe), val(0, *a), val(0, *b);
+    if (c.probeHit) *a = c.probeA, *b = c.probeB;
+    return c.probeHit;
+  }
+  bool Idle(const TransitionIdleArgs& a) override { return logIdle(0, a), c.reqOk; }
 };
 
 }  // namespace
@@ -204,5 +235,36 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr, "%d cases, %d true; requests Idle %d, AlertedIdle %d, IdleChargeJump %d\n", n, results,
                classes[0], classes[1], classes[2]);
+
+  o.exe.patch_jump(0xf31740, (const void*)&s_probe);
+  c.tmVt[0x68 / 8] = (const void*)&s_tmIdle;
+  auto blocked = o.fn<MSABI bool (*)(void*, uint8_t, const Vec3*)>(0x1103a90);
+  auto* tmv = reinterpret_cast<TransitionManager*>(c.tm);
+  static_assert(sizeof(TransitionManager) <= sizeof(c.tm));
+  PortBlocked pb;
+  int stops = 0;
+  for (int i = 0; i < n; ++i) {
+    for (auto& b : c.tm) b = uint8_t(r.next());
+    put64(c.tm, c.tmVt);
+    put64(c.tm + 0x658, c.cache);
+    put64(c.cache + 0x250, c.trk);
+    put(c.tm + 0x7c0, r.chance(70) ? 0u : uint32_t(r.next()));
+    put(c.tm + 0x7d4, r.chance(10) ? ext(r) : r.uni(0.0f, 0.05f));
+    put(c.tm + 0x68, Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)});
+    if (r.chance(60)) c.tm[0x7d3] &= 0xfe;
+    c.probeHit = r.chance(50), c.reqOk = r.chance(80);
+    c.probeA = r.chance(5) ? Vec3{ext(r), 0, 0} : Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+    c.probeB = Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+    const bool stick = r.chance(50);
+    const Vec3 dir{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+    const Vec3* d = r.chance(30) ? &dir : nullptr;
+    for (auto& l : c.log) l.clear();
+    const bool want = blocked(c.tm, stick, d);
+    const bool got = PathBlockedStop(*tmv, stick, d, FloatFromBits(0x3ca3d70a), pb);
+    k.eq_u32(got, want, "0x1103a90 result", i);
+    k.eq_bytes(c.log[0], c.log[1], "0x1103a90 calls", i);
+    stops += want;
+  }
+  std::fprintf(stderr, "%d cases, %d blocked stops\n", n, stops);
   return k.report();
 }

@@ -6,6 +6,7 @@
 
 #include "msm2/math.h"
 #include "msm2/state.h"
+#include "msm2/state_air.h"
 
 namespace msm2::state {
 
@@ -67,6 +68,17 @@ struct TransitionIdleEnv {
 };
 // tm7c0: TM +0x7c0; typeId: the IdleData type id, u32 global 0xb25044c.
 bool TransitionIdle(const TransitionIdleArgs& a, uint32_t tm7c0, uint32_t typeId, TransitionIdleEnv& env);
+
+// HeroTransitionManager +0x88 0x1103a90(tm, stick, dir): TransitionIdle(1, 0, 0, 1, 0xcfaf971b, dir, 1.0, 0, 0, 0, 0,
+// 0.0, 0) toward dir (TM +0x68 when null) once the path is blocked: with a dir, else the stick released (stick: +0x7d4
+// under 0x99c1820) or TM +0x84 bit 1. Refused by +0x7c0 bit 4, a probe hit whose directions point apart, and TM
+// +0x7d3 bit 0.
+struct PathBlockedEnv {
+  // 0xf31740([cache+0x250], TM +0x710, &a, &b, 0, 0, 0, 0, 0, 0.7, 0), a and b the direction on the way in.
+  virtual bool PathProbe(Vec3* a, Vec3* b) = 0;
+  virtual bool Idle(const TransitionIdleArgs& a) = 0;  // tm vf+0x68
+};
+bool PathBlockedStop(const TransitionManager& tm, bool stick, const Vec3* dir, float stickMin, PathBlockedEnv& env);
 
 struct IdleProc {
   uint8_t base[0x100];    // HeroState processor: +0x10 actor, +0xf0 HeroPointerCache
