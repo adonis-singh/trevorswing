@@ -19,16 +19,13 @@ layout(location=0) in vec2 uv;
 void main() {
     ivec2 p=ivec2(gl_FragCoord.xy), size=textureSize(heroDepth,0);
     float depth=texelFetch(heroDepth,p,0).x;
-    uint packed=0;
-    if(depth!=0.0) {
-        float viewZ=F.projection.x/depth;
-        vec2 ndc=uv*2.0-1.0+F.projection.zw;
-        vec3 wp=F.eye.xyz+(F.forward.xyz+ndc.x*F.right.xyz-ndc.y*F.up.xyz)*viewZ;
-        float shadow=gtaSunShadow(wp,viewZ,F.cascade,F.params,F.cloud,F.fog,
-                     shadowAtlas,compareSampler,cloudNoise,cloudSampler);
-        // Native DualAniso/Skin/Std read t99 bits0..21 as UNORM22 (RTFlags bit8).
-        // Std also reads bits22..31 as transmission; GTA's resolve supplies no transmission component.
-        packed=uint(roundEven(clamp(shadow,0.0,1.0)*4194303.0));
-    }
-    nativeShadow=packed;
+    if(depth==0.0)discard;
+    float viewZ=F.projection.x/depth;
+    vec2 ndc=uv*2.0-1.0+F.projection.zw;
+    vec3 wp=F.eye.xyz+(F.forward.xyz+ndc.x*F.right.xyz-ndc.y*F.up.xyz)*viewZ;
+    float shadow=gtaSunShadow(wp,viewZ,F.cascade,F.params,F.cloud,F.fog,
+                 shadowAtlas,compareSampler,cloudNoise,cloudSampler);
+    // Native DualAniso/Skin/Std read t99 bits0..21 as UNORM22 (RTFlags bit8).
+    // Std uses bits22..31 as a normalized auxiliary LoD for its SSAO fade; GTA supplies no native LoD.
+    nativeShadow=uint(roundEven(clamp(shadow,0.0,1.0)*4194303.0));
 }
