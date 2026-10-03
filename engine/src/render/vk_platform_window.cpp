@@ -134,6 +134,7 @@ std::vector<WindowDisplay> PlatformVideo::displays() const {
     catch(...) {SDL_free(ids);throw;}
     SDL_free(ids);return result;
 }
+void PlatformVideo::pumpEvents() {mainThread();SDL_PumpEvents();}
 void* PlatformVideo::defaultCursor() const {mainThread();auto* cursor=SDL_GetDefaultCursor();checked(cursor,"SDL default cursor");return cursor;}
 void PlatformVideo::setCursor(void* cursor) {mainThread();checked(SDL_SetCursor(static_cast<SDL_Cursor*>(cursor)),"SDL cursor");}
 bool PlatformVideo::cursorVisible() const {mainThread();return SDL_CursorVisible();}

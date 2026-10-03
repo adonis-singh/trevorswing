@@ -67,6 +67,8 @@ public:
     PlatformVideo& operator=(const PlatformVideo&)=delete;
     std::vector<const char*> instanceExtensions() const;
     std::vector<WindowDisplay> displays() const;
+    // UI-thread device/window state refresh; retains all SDL events for the caller's queue bridge.
+    void pumpEvents();
     void* defaultCursor() const; // borrowed actual SDL cursor, valid while video remains initialized
     void setCursor(void* cursor);
     bool cursorVisible() const;

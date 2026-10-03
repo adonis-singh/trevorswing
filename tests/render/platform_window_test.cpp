@@ -129,6 +129,15 @@ int main(int argc,char** argv) try {
     SDL_Event key{};key.type=SDL_EVENT_KEY_DOWN;key.key.windowID=SDL_GetWindowID(static_cast<SDL_Window*>(window.handle()));
     key.key.key=SDLK_A;key.key.scancode=SDL_SCANCODE_A;key.key.mod=SDL_KMOD_LSHIFT;key.key.repeat=true;
     demand(SDL_PushEvent(&key),"key queue");
+    video.pumpEvents();
+    SDL_Event retained{};
+    demand(SDL_PeepEvents(&retained,1,SDL_PEEKEVENT,SDL_EVENT_KEY_DOWN,SDL_EVENT_KEY_DOWN)==1&&
+           retained.key.windowID==key.key.windowID&&retained.key.scancode==key.key.scancode,
+           "nonconsuming UI pump lost queued input");
+    auto rejectedPump=std::async(std::launch::async,[&] {
+        try {video.pumpEvents();return false;}catch(const std::exception&) {return true;}
+    });
+    demand(rejectedPump.get(),"worker pumped UI events directly");
     bool got=false;
     for(int i=0;i<50&&!got;++i)if(auto event=PlatformWindow::waitEvent(10)) {
         if(event->kind==WindowEventKind::KeyDown) {
@@ -158,7 +167,7 @@ int main(int argc,char** argv) try {
     // Real X11 server key state; SDL_PushEvent does not update the keyboard state array.
     const auto keycode=XKeysymToKeycode(xDisplay,XK_a);
     demand(XTestFakeKeyEvent(xDisplay,keycode,True,CurrentTime),"X11 key down");XSync(xDisplay,False);
-    bool down=false;for(int i=0;i<100&&!down;++i){down=video.keyDown(SDL_SCANCODE_A);if(!down)SDL_Delay(1);}
+    bool down=false;for(int i=0;i<100&&!down;++i){video.pumpEvents();down=SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_A];if(!down)SDL_Delay(1);}
     demand(down,"actual keyboard press missing");
     demand(XTestFakeKeyEvent(xDisplay,keycode,False,CurrentTime),"X11 key up");XSync(xDisplay,False);
     for(int i=0;i<100&&down;++i){down=video.keyDown(SDL_SCANCODE_A);if(down)SDL_Delay(1);}
