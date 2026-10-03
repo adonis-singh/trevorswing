@@ -157,7 +157,7 @@ void msm2WorldGpu(std::array<uint32_t,296>& out,const Msm2WorldGpuInput& input) 
     };
     auto zero=[&](size_t p,size_t count) { std::memset(out.data()+p/4,0,count); };
     float (*mul)(float,float)=simd::mul_ss,(*add)(float,float)=simd::add_ss,(*sub)(float,float)=simd::sub_ss,(*div)(float,float)=simd::div_ss;
-    float delta=0,aoSun=.25f,aoSkin=.25f,adaptedScale=1,emissiveScale=1,forceScale=1,blur=0,wx=1,wz=1;
+    float delta=0,aoSun=.25f,aoSkin=.25f,adaptedScale=1,forceScale=1,blur=0,wx=1,wz=1;
     std::array<uint32_t,3> wind{},eye{};
     if(!view.empty()) {
         for(size_t n=0;n<3;++n)eye[n]=u(view,0x30+4*n),wind[n]=u(view,0x1b7c+4*n);
@@ -183,10 +183,12 @@ void msm2WorldGpu(std::array<uint32_t,296>& out,const Msm2WorldGpuInput& input) 
         adaptedScale=msm2::crt_expf(mul(exposureSum(),std::bit_cast<float>(0xbf317218u)));
     }
     std::copy(eye.begin(),eye.end(),out.begin()+1008/4);
-    put(4,f(ctx,0x560)==0?f(ctx,0x79c):f(ctx,0x560));put(8,delta);
+    // Native UCOMISS/JNE also selects the fallback on unordered (NaN), preserving the selected raw bits.
+    const float timer=f(ctx,0x560);
+    out[1]=timer==0||std::isnan(timer)?u(ctx,0x79c):u(ctx,0x560);put(8,delta);
     out[12/4]=at.empty()?0:u(at,0x38);out[1004/4]=at.empty()?0:u(at,0x6dc);
     out[0]=u(ctx,0x7b0);std::copy(wind.begin(),wind.end(),out.begin()+16/4);
-    out[1020/4]=!at.empty()&&f(at,0x404)>0?u(at,0x3fc):0;
+    out[1020/4]=!at.empty()&&!(f(at,0x404)<=0)?u(at,0x3fc):0;
     out[28/4]=cfg.frameIndex;
     out[924/4]=view.empty()?0:u(ctx,0x918);
     put(1180,b(ctx,0x270)?1:f(ctx,0x918));
@@ -208,7 +210,7 @@ void msm2WorldGpu(std::array<uint32_t,296>& out,const Msm2WorldGpuInput& input) 
         }
         out[1064/4]=i8(key,0xe)?uint32_t(int(i8(key,0xd))):UINT32_MAX;
     } else {
-        zero(304,128);for(size_t n=0;n<4;++n)put(384+4*n,2);
+        zero(304,144);for(size_t n=0;n<4;++n)put(384+4*n,2);
         put(400,1);put(420,1);put(440,1);zero(448,384);out[1064/4]=UINT32_MAX;
     }
     if(key.empty()) {
@@ -228,7 +230,7 @@ void msm2WorldGpu(std::array<uint32_t,296>& out,const Msm2WorldGpuInput& input) 
         put(848,b(input.cloud,0x164)?1:0);copy(852,input.cloud,0x168,4);copy(856,input.cloud,0x170,4);
     }
     put(268,mul(aoSun,adaptedScale));put(300,aoSkin);out[1028/4]=u(ctx,0x8a8);out[956/4]=u(ctx,0x8ac);
-    put(128,forceScale);put(908,mul(delta,cfg.value638));
+    put(128,forceScale);put(908,mul(.5f,cfg.value638));
     for(const auto [to,from,count]:std::array<std::array<size_t,3>,16>{{
         {224,0x7b8,12},{112,0x7d4,12},{60,0x7e0,4},{48,0x7c8,12},{96,0x804,16},{132,0x7c4,4},
         {64,0x7e4,16},{80,0x7f4,16},{1032,0x824,8},{144,0x82c,32},{176,0x84c,32},{208,0x86c,16},
@@ -272,7 +274,7 @@ void msm2WorldGpu(std::array<uint32_t,296>& out,const Msm2WorldGpuInput& input) 
     const int debug=int32_t(u(ctx,0x360));uint32_t mask=debug==6?2:debug==7?4:debug==5?16:debug==3?8:debug==8?32:UINT32_MAX;
     if(b(ctx,0x365)&&debug!=8)mask=0x120;out[1060/4]=mask;
     const bool fx=q(ctx,0x908)&&b(ctx,0x91e);
-    put(1088,fx&&(!b(ctx,0x369)||!u(ctx,0x418)||!b(ctx,0x36d))?1:0);put(1096,wx);put(1100,wz);
+    put(1088,fx&&(!b(ctx,0x369)||!u(ctx,0x418)||b(ctx,0x36d))?1:0);put(1096,wx);put(1100,wz);
     if(input.wind.empty())zero(1104,32);
     else {
         copy(1104,input.wind,0,12);put(1116,view.empty()?0:f(view,0x1b94));
