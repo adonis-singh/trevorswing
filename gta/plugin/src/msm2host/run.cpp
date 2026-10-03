@@ -500,7 +500,8 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     void SendUpdate(const st::RunUpdate&) override { m.msgTime = float(m.f->now); }  // network replication only
 
     // RunGroundEnv
-    bool TmBusy() override { return false; }  // STAND-IN: 0x113b030's combat reads ([tm+0x658]) not hosted
+    // 0x113b030: the TM transition to state 0xb256be0 while [cache+0xc0] +0x60 == 2 and +0x116; no such component here.
+    bool TmBusy() override { return false; }
     bool Death() override { return false; }
     bool Swim() override { return false; }
     bool Drag() override { return false; }
