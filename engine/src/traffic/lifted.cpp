@@ -66,6 +66,14 @@ void PopulationJob(LiftCpu& cpu,uint64_t routine) {
     }
 }
 
+void TaskReleaseCall(LiftCpu& cpu,uint64_t routine) {
+    switch(liftCode(routine)) {
+    case 0x162b9d0: ff7a350::f162b9d0(cpu); return;
+    case 0xcd3dc0: ff7a350::fcd3dc0(cpu); return;
+    default: liftBadTarget(0x165c0a0,liftCode(routine));
+    }
+}
+
 void VehicleAIStep(uint64_t rsp, uint64_t vehicle, uint64_t rdx, float dt) {
     fdd2140::liftedVehicleAI(rsp, reinterpret_cast<const void*>(vehicle), rdx, dt);
 }

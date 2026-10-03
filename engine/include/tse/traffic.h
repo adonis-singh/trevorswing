@@ -35,6 +35,10 @@ void CallTrafficService(LiftCpu& cpu, uint64_t target, uint64_t entryRsp, bool i
 // actual job service; this executes only the selected population job and never enqueues or resets state.
 void PopulationJob(LiftCpu& cpu, uint64_t routine);
 
+// Existing task base destructors162b9d0/cd3dc0, reused by vehicle entry teardown. Caller supplies the
+// actual native register file and entry RSP; reference/resource services remain mandatory.
+void TaskReleaseCall(LiftCpu& cpu, uint64_t routine);
+
 // All run on the caller's stack: rsp is the entry stack pointer (the return address slot), as for the vehicle
 // translations (tse/vehicle.h); GTA's code stores stack addresses into heap objects (regd add 0x33f90).
 // 0xdd2140: per-frame vehicle AI update (vehicle, rdx of the ProcessControl call: low byte 1 for a full update,
@@ -47,8 +51,8 @@ void DeferredDrain(uint64_t rsp);
 // 0xf79a50: the driving controls step of one queued CTaskVehicleGoToPointAutomobile (task, queue item {task,
 // vehicle, dt}), which the drain runs for queue 0x4440828: writes the vehicle's steer, throttle, brake, handbrake.
 void VehicleControls(uint64_t rsp, uint64_t task, uint64_t item);
-// 0xf03890: vehicle population process, once per frame. Its population job 0xf02a30 runs on the calling thread when
-// it is enqueued (0x141f70); the game waits for it later in the frame (0xf03510, world control pass).
+// 0xf03890: vehicle population process, once per frame. Native141f70 enqueues jobf02a30 through the required
+// job service; the game waits for it later in f03510. Only test fixtures execute the job inline.
 void VehiclePopulation(uint64_t rsp);
 // 0xd6a9d0: ped population process, once per frame.
 void PedPopulation(uint64_t rsp);
