@@ -368,3 +368,9 @@ exits the game.
   996 stale-state task mismatches; translation/native3984 checks/0 (all memory, return, jobs,
   rand). ADsignal native1990/0, translation/native3980/0. Development replay linked published
   c46f1951 libs plus owned source; shared head replay follows queue. No native runtime/Feel claim.
+
+- Publishedf88ab0b2 full fresh replay all4 callbacks completed:3983 task calls/
+  15932 port/native checks/0, including native continuation return, all memory/jobs/rand.
+  Native task+return7966 checks/996 failures are all previously reported AA stale-state
+  task differences; its996 returns match. Shared logs driving-signals-shared.log and perhook
+  *-port-shared.log. No missing heap/data pages or unobserved lifted paths in this capture.
