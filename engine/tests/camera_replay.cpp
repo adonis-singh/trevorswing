@@ -2,8 +2,6 @@
 // against GTA on a held call (held_step.h): engine/tools/gta_camera_session.py holds camera.spec cam_director at its
 // entry and at its return.
 //   tse_camera_replay <dir> [--missing out] [--trace out]
-#include <sys/mman.h>
-
 #include "held_step.h"
 
 namespace {
@@ -13,16 +11,6 @@ namespace {
 // returns 0x701cb0's result on the held thread (camera.spec cam_input_query in <dir>_input, recorded just before
 // the capture): 0 means vf2 was false, 1 is 0x701cb0's result either way.
 constexpr uint64_t kExternal = 0x3e0c630;
-
-// The qword at a live address from pre.bin; false while a capture round has not fetched its page yet.
-bool livePointer(const std::vector<held::Page>& pre, uint64_t live, uint64_t& v) {
-    for (const held::Page& p : pre)
-        if (p.live == (live & ~0xfffull) && !p.unreadable) {
-            std::memcpy(&v, p.data + (live & 0xfff), 8);
-            return true;
-        }
-    return false;
-}
 
 uint8_t heldAnswer(const std::string& dir) {
     const auto rec = ts::Recording::load(dir, {"cam_director"});
@@ -45,8 +33,20 @@ uint8_t heldAnswer(const std::string& dir) {
     return (uint8_t)answer;
 }
 
-uint64_t g_externalVf2;
 uint8_t g_answer;
+MSABI uint8_t externalAnswer(void*) { return g_answer; }
+
+// Capture starts with no pages. Resolve this chain again after each fetch, including heap pages, before the
+// original reaches vf2. Patch the vtable slot rather than executing or modifying another module's code.
+void placeExternalAnswer() {
+    uint64_t slot = held::g_exe.base + kExternal;
+    if (!held::inPre(slot)) return;
+    const uint64_t object = *(const uint64_t*)slot;
+    if (!object || !held::inPre(object)) return;
+    const uint64_t vtable = *(const uint64_t*)object;
+    if (!vtable || !held::inPre(vtable + 0x10)) return;
+    *(uint64_t*)(vtable + 0x10) = (uint64_t)&externalAnswer;
+}
 
 }  // namespace
 
@@ -54,25 +54,12 @@ int main(int argc, char** argv) {
     held::Call update{"cam_director",
                       {},
                       [&](const ts::Regs& r) {
-                          const auto pre = held::loadPages(std::string(argv[1]) + "/pre.bin");
                           g_answer = heldAnswer(argv[1]);
-                          uint64_t object, vtable, code;
-                          if (!livePointer(pre, held::g_live + kExternal, object) ||
-                              !livePointer(pre, object, vtable) || !livePointer(pre, vtable + 0x10, g_externalVf2) ||
-                              !livePointer(pre, g_externalVf2, code))
-                              g_externalVf2 = 0;
-                          std::printf("director %#lx frame out %#lx, external vf2 %#lx answers %u\n",
-                                      (unsigned long)r.rcx, (unsigned long)r.rdx, (unsigned long)g_externalVf2,
-                                      g_answer);
+                          std::printf("director %#lx frame out %#lx, external vf2 answers %u\n",
+                                      (unsigned long)r.rcx, (unsigned long)r.rdx, g_answer);
                       },
                       0x1b01c0,
                       {},
-                      [] {
-                          if (!g_externalVf2) return;
-                          uint8_t* code = held::mapped(g_externalVf2);
-                          mprotect((void*)((uint64_t)code & ~0xfffull), 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC);
-                          const uint8_t movAlRet[] = {0xb0, g_answer, 0xc3};  // mov al, answer; ret
-                          std::memcpy(code, movAlRet, sizeof movAlRet);
-                      }};
+                      placeExternalAnswer};
     return held::heldStepMain(argc, argv, update);
 }

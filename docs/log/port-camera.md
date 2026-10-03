@@ -543,3 +543,18 @@ change the exact collision response to make these city spots pass.
 Diagnostic resumed_launch on the current unseeded config: inspected 9-frame contact.jpg (rows0,60,80,
 100,120,140,160,180,200). Trevor stands on the roof, jumps, falls to the street, then starts a point launch.
 It has no matched swing segment and an on-foot camera stand-in; no READY or user-facing demo is claimed.
+
+## 10-03 11:26 GTA camera capture boundary
+
+- Old cam_step original replay stops at 1d119f (an array grow's 18b0 allocation). Its missing page is
+  .data RVA 29b1000, not another module's allocator code as the first board diagnosis said.
+- Fresh cam_step_1003, gta5b gamescope 397797, stopped correctly and unlocked after capture failed at
+  701cc6 (external input object's vf2). Input recording and six shots exist, no post.bin. Inspected
+  data/scratch/camera-port/gta-camera-sheet.jpg: Trevor stands in underwear, camera yaws/pitches, then walks.
+  This is capture evidence, not a render or a READY candidate. Log gta-camera-take.log beside the sheet.
+- Cause: camera_replay resolved vf2 once in Call.setup against an empty pre.bin. Lazy fetch subsequently added
+  object/vtable pages, but the patch was never installed. Call.placed now walks the mapped chain as pages arrive
+  and changes vf2's slot to the recorded-answer host function, without modifying external module code. A successful
+  heap fetch now marks g_prePages and runs Call.placed, like the existing .data fetch path.
+- gta_camera_session accepts --name, refuses to overwrite an existing rec.bin, saves six shots, and accepts a lock
+  already held by camera-port. py_compile and diff-check pass. Shared-head build and fresh capture follow.

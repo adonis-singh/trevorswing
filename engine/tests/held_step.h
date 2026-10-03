@@ -205,7 +205,11 @@ inline void on_segv(int, siginfo_t* si, void* ctx) {
             g_missing.insert(page);
             return;
         }
-        if (fetchPage(page, (uint8_t*)page)) return;
+        if (fetchPage(page, (uint8_t*)page)) {
+            g_prePages.insert(page);
+            if (g_placed) g_placed();
+            return;
+        }
         g_unreadable.insert(page);
     }
     g_faultRip = uc->uc_mcontext.gregs[REG_RIP];
