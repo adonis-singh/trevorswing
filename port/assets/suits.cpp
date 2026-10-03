@@ -57,7 +57,13 @@ SuitLook ResolveSuit(const assets::Archives& a, const Suit& s, const SuitVariant
       if (item.type != "VanityItemConfig") throw std::runtime_error("suit loadout item of type " + item.type);
       const std::vector<assets::ConfigNode>& models = c.at("ModelList").items;
       if (models.size() != 1) throw std::runtime_error("suit part with " + std::to_string(models.size()) + " models");
-      look.parts.push_back({c.at("PartType").text, models[0].at("Model").at("AssetPath").text});
+      SuitPart part{c.at("PartType").text, models[0].at("Model").at("AssetPath").text};
+      // SkinItemConfig3952180/3954be0 defaults these bools to0;3650ba0 sets the native part bits.
+      const char* names[] = {"SkinToHead", "Flip", "Mirror", "ApplyOverridesToHead", "ApplyOverridesToBody", "UpdateChildJoints"};
+      const uint16_t bits[] = {1, 2, 4, 8, 16, 0x4000};
+      for (size_t i = 0; i < std::size(names); ++i)
+        if (const assets::ConfigNode* f = c.find(names[i]); f && f->number != 0) part.skinFlags |= bits[i];
+      look.parts.push_back(std::move(part));
       if (const assets::ConfigNode* f = c.find("ForceBlackWebs")) look.forceBlackWebs |= f->number != 0;
       if (const assets::ConfigNode* f = c.find("ForceTentacleTraversal")) look.forceTentacleTraversal |= f->number != 0;
       if (const assets::ConfigNode* f = c.find("WingsuitLook")) look.wingsuitLook = f->text;

@@ -1,6 +1,7 @@
 // Original SkinManagerBase 365d4f0 and 365ff40 pose update vs SkinBinding, on installed suit rigs.
 // Model handles, writable joint-buffer placement, actor placement and notification/bounds are boundaries;
 // original mapping, mirror lookup, QST math, copy and subtree transforms execute in the mapped executable.
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -64,6 +65,24 @@ float random(float scale) {
   randomState = randomState * 6364136223846793005ull + 1442695040888963407ull;
   return (float(randomState >> 40) * 0x1p-23f - 1.0f) * scale;
 }
+// Real suit hashes make3660574's index-as-hash miss. A controlled hash on an otherwise
+// installed rig reaches the actual2b12a70 descendant update, without substituting the callee.
+bool lowHashBranch(const Rig& source, Rig& target) {
+  const SkinBinding map(source, target);
+  if (map.Trees().empty()) return false;
+  const uint16_t joint = map.Trees().front().joint;
+  auto* joints = get<uint8_t*>(target.Record(), 8);
+  put(joints, size_t(joint) * 16 + 8, uint32_t(joint));
+  auto* lookup = get<uint8_t*>(target.Record(), 0x10);
+  std::vector<std::array<uint32_t,2>> rows(target.Joints());
+  for (size_t i = 0; i < rows.size(); ++i) {
+    rows[i] = get<std::array<uint32_t,2>>(lookup, i * 8);
+    if (rows[i][1] == joint) rows[i][0] = joint;
+  }
+  std::sort(rows.begin(), rows.end());
+  std::memcpy(lookup, rows.data(), rows.size() * 8);
+  return true;
+}
 }
 
 int main(int argc, char** argv) {
@@ -92,11 +111,16 @@ int main(int argc, char** argv) {
   std::ifstream list(argc > 2 ? argv[2] : "re/cloth/suits.txt");
   if (!list) return 2;
   ts::Checker k{"skin_binding_oracle"};
-  uint64_t cases = 0, jointWords = 0, matches = 0, trees = 0, unmapped = 0;
+  uint64_t cases = 0, jointWords = 0, matches = 0, trees = 0, unmapped = 0, lowHashRigs = 0;
   std::string path;
   while (std::getline(list, path)) {
     const Rig& source = path.find("miles") == std::string::npos ? peter : miles;
-    const Rig target(archives.Extract(path));
+    for (bool lowHash : {false, true}) {
+    Rig target(archives.Extract(path));
+    if (lowHash) {
+      if (!lowHashBranch(source, target)) continue;
+      ++lowHashRigs;
+    }
     Matrix identity{};
     for (size_t i = 0; i < 4; ++i) identity.m[i][i] = 1;
     Commands bind(0x2000, 0x32, 0);
@@ -149,12 +173,14 @@ int main(int argc, char** argv) {
       matches += count;
       trees += branchCount;
       unmapped += port.Unmapped().size();
-      std::printf("%s flags%04x: joints%u matches%u trees%u unmapped%zu\n", path.c_str(), flags,
+      std::printf("%s lowhash%d flags%04x: joints%u matches%u trees%u unmapped%zu\n", path.c_str(), lowHash, flags,
                   target.Joints(), count, branchCount, port.Unmapped().size());
+    }
     }
   }
   std::printf("skin_binding_oracle: %llu frames, %llu matrix words, %llu matches, %llu trees, %llu unmapped\n",
               (unsigned long long)cases, (unsigned long long)jointWords, (unsigned long long)matches,
               (unsigned long long)trees, (unsigned long long)unmapped);
+  std::printf("controlled index-as-hash branch rigs: %llu\n", (unsigned long long)lowHashRigs);
   return k.report();
 }

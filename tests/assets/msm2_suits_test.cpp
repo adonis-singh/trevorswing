@@ -53,8 +53,10 @@ int main() {
       const SuitLook l = ResolveSuit(a, x, v);
       ++looks;
       Check(l.parts.size() >= 2 && l.parts[0].type == "kTypeBodyActor" && l.parts[0].model.ends_with(".actor"), "body part first");
-      for (const SuitPart& p : l.parts)
+      for (const SuitPart& p : l.parts) {
         Check(p.model.ends_with(p.type == "kTypeBodyActor" || p.type == "kTypeHeadActor" ? ".actor" : ".model"), "part model kind");
+        Check(p.skinFlags == 0, "installed suit part native flags (independent config audit269 parts)");
+      }
       if (v) Check(!l.materials.empty(), "variant overrides");
       blackWebs += !v && l.forceBlackWebs;
     }

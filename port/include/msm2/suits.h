@@ -33,6 +33,7 @@ std::vector<Suit> LoadSuitCatalogue(const assets::Archives& a);
 // chosen variant's), and the parts' traversal flags.
 struct SuitPart {
   std::string type, model;
+  uint16_t skinFlags = 0;  // 3650ba0: SkinItemConfig+90..95 -> native part+754
 };
 struct MaterialOverride {
   std::string slot, material;
