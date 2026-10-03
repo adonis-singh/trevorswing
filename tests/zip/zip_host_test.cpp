@@ -354,7 +354,7 @@ int main(int argc, char** argv) {
                                          "zip_ctx_387d0", "zip_ctx_389b0", "zip_ctx_btn", "zip_ctx_comp", "zip_d_enter",
                                          "zip_dbatch", "zip_effects", "zip_exitvel", "zip_fallback", "zip_fan", "zip_lc_entity",
                                          "zip_lc_handle", "zip_mgr_isa", "zip_mgr_state", "zip_mgr_update",
-                                         "zip_motion", "zip_pbatch", "zip_plat_pt", "zip_plat_yaw", "zip_probes", "zip_setup", "zip_sling_check", "zip_sling_enter",
+                                         "zip_motion", "zip_p_enter", "zip_pbatch", "zip_plat_pt", "zip_plat_yaw", "zip_probes", "zip_setup", "zip_sling_check", "zip_sling_enter",
                                          "zip_target_query", "zip_td_point", "zip_tm_down", "zip_tm_press",
                                          "zip_tm_webzip", "zip_volh"});
     if (!rec.hook_by_name("zip_mgr_isa") || !rec.hook_by_name("zip_cq_id") || !rec.hook_by_name("zip_ctx")) {
@@ -390,6 +390,7 @@ int main(int argc, char** argv) {
     auto rays = rec.calls("zip_cq_ray"), sweeps = rec.calls("zip_cq_sweep");
     auto cams = rec.calls("cam_matrix"), sticks = rec.calls("stick_world_dir"), aims = rec.calls("zip_aim");
     auto fans = rec.calls("zip_fan"), d_enters = rec.calls("zip_d_enter"), cones = rec.calls("zip_cone");
+    const auto p_enters = rec.calls("zip_p_enter");
     auto jumps = rec.calls("TM_TransitionSwingJump"), vols = rec.calls("swing_volume"), volhs = rec.calls("zip_volh");
     auto buttons = rec.calls("zip_ctx_btn"), q387 = rec.calls("zip_ctx_387d0"), q389 = rec.calls("zip_ctx_389b0");
     auto q620 = rec.calls("fn_1138620"), comps = rec.calls("zip_ctx_comp"), states = rec.calls("fn_f2fcd0");
@@ -455,6 +456,13 @@ int main(int argc, char** argv) {
               [&](auto& x, auto& y) { return zt::idx(rec, x.second->pre) < zt::idx(rec, y.second->pre); });
 
     msm2host::ZipFrame f{};
+    // Processor OnEnter reads MoverStandard +0x600 before it writes processor +0x138.
+    // zip_p_enter dumps mover +0x2c0..+0x61f; use that input, including tilted entries.
+    auto entry_up = [&](const ts::Call& c) {
+      const ts::Call* pe = next_after(rec, p_enters, c);
+      if (!pe) fail("zip entry without processor mover input", c.frame);
+      f.moverUp = zt::vec(pe->pre_dump("mover"), 0x600 - 0x2c0);
+    };
     // The camera reads of the entry effects inside the driver OnEnter after `c`.
     auto camera_in = [&](const ts::Call& c) {
       const ts::Call* e = next_after(rec, effects, c);
@@ -519,7 +527,7 @@ int main(int argc, char** argv) {
           host.hooked = input_hooks;
           if (host.hooked) host.downs = zt::inner_all(rec, tm_downs, c), host.presses = zt::inner_all(rec, tm_presses, c);
           f.hero = want && de ? zt::load<Mat4>(de->pre_dump("xform")) : hero;
-          if (want) camera_in(c);
+          if (want) entry_up(c), camera_in(c);
           const auto driverBefore = z.driver();
           const auto procBefore = z.processor();
           const uint64_t cameraBefore = cam.changes;
@@ -601,6 +609,7 @@ int main(int argc, char** argv) {
           f.now = 0;
           f.hero = zt::load<Mat4>(de->pre_dump("xform"));
           f.moverVel = MoverVelocity(zt::mover_kin(de->pre_dump("mover")), true);
+          entry_up(c);
           camera_in(c);
           uint8_t td[0xb4];
           std::memcpy(td, c.pre_dump("td").data(), sizeof td);
@@ -629,7 +638,7 @@ int main(int argc, char** argv) {
           for (auto* x : zt::inner_all(rec, reqs, c)) want |= zt::ret_rva(rec, *x) == 0x111ddc1;
           const ts::Call* de = next_after(rec, d_enters, c);
           f.hero = want && de ? zt::load<Mat4>(de->pre_dump("xform")) : hero;
-          if (want) camera_in(c);
+          if (want) entry_up(c), camera_in(c);
           if (want)
             st.eq_bytes({(const uint8_t*)&f.hero.r[3], 12}, c.pre_dump("tm710"), "crest hero position", c.frame);
           else
