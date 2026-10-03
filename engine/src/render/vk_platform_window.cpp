@@ -294,5 +294,12 @@ void WindowPresenter::draw(uint64_t image,int width,int height) {
     if(p.frame)checked(SDL_RenderTexture(p.screen,p.frame,nullptr,nullptr),"SDL frame draw");
 }
 void* WindowPresenter::uiRenderer() const{return impl_->screen;}
+void WindowPresenter::clear(std::array<uint8_t,3> rgb) {
+    mainThread();checked(SDL_SetRenderDrawColor(impl_->screen,rgb[0],rgb[1],rgb[2],255),"SDL paint colour");
+    checked(SDL_RenderClear(impl_->screen),"SDL window paint");
+}
 void WindowPresenter::present(){mainThread();checked(SDL_RenderPresent(impl_->screen),"SDL present");}
+void paintWindow(PlatformWindow& window,const RenderDevice& device,std::array<uint8_t,3> rgb) {
+    WindowPresenter painter(window,device,false);painter.clear(rgb);painter.present();
+}
 }

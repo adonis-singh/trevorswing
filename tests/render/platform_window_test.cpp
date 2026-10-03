@@ -225,6 +225,33 @@ int main(int argc,char** argv) try {
     const auto after=video.pointer(true);demand(after.x==before.x+7&&after.y==before.y+11,"global pointer warp");
     window.hide();demand(SDL_GetWindowFlags(static_cast<SDL_Window*>(window.handle()))&SDL_WINDOW_HIDDEN,"window hide");
     window.show();demand(!(SDL_GetWindowFlags(static_cast<SDL_Window*>(window.handle()))&SDL_WINDOW_HIDDEN),"window show");
+    uint64_t painted=0;
+    const std::array<std::array<uint8_t,3>,6> brushes{{{0,0,0},{37,73,119},{255,255,255},{119,37,73},{0,0,0},{73,119,37}}};
+    for(size_t frame=0;frame<brushes.size();++frame) {
+        if(frame==3) {window.size(224,128);demand(SDL_SyncWindow(static_cast<SDL_Window*>(window.handle())),"paint resize");}
+        paintWindow(window,device,brushes[frame]);
+        demand(SDL_GetRenderer(static_cast<SDL_Window*>(window.handle()))==nullptr,"one-shot paint retained renderer");
+        const auto size=window.rectangle();std::vector<uint8_t> rgb(size_t(size.width)*size.height*3);
+        bool matched=false;const auto deadline=SDL_GetTicks()+1000;
+        do {
+            XSync(xDisplay,False);
+            XImage* image=XGetImage(xDisplay,xWindow,0,0,size.width,size.height,AllPlanes,ZPixmap);
+            demand(image,"actual painted window pixels");matched=true;
+            const std::array<unsigned long,3> masks{image->red_mask,image->green_mask,image->blue_mask};
+            for(int y=0;y<size.height;++y)for(int x=0;x<size.width;++x) {
+                const auto pixel=XGetPixel(image,x,y);
+                for(size_t c=0;c<3;++c) {
+                    demand(masks[c]!=0,"paint observer RGB mask");
+                    const auto actual=uint8_t(((pixel&masks[c])>>std::countr_zero(masks[c]))*255/(masks[c]>>std::countr_zero(masks[c])));
+                    rgb[(size_t(y)*size.width+x)*3+c]=actual;matched&=actual==brushes[frame][c];
+                }
+            }
+            XDestroyImage(image);if(!matched)SDL_Delay(1);
+        }while(!matched&&SDL_GetTicks()<deadline);
+        demand(matched,"actual brush paint colour mismatch");painted+=rgb.size();
+        demand(stbi_write_png((output/("paint"+std::to_string(frame)+".png")).c_str(),size.width,size.height,3,rgb.data(),size.width*3),"paint PNG");
+    }
     std::printf("platform_window_test: 6 real presented frames, %llu RGB bytes/0; resize/image replacement/retained frame/UI, owned windows,event wait,cursor/focus/capture/confinement,coordinates/keyboard/icon PASS\n",static_cast<unsigned long long>(checked));
+    std::printf("platform_window_test: 6 one-shot shared-device paint frames, %llu RGB bytes/0; brush colour/resize/renderer release PASS\n",static_cast<unsigned long long>(painted));
     return 0;
 } catch(const std::exception& e){std::fprintf(stderr,"platform_window_test: %s\n",e.what());return 1;}

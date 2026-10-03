@@ -123,9 +123,14 @@ public:
     // Rewraps on image/size changes after completing prior presentation. Null image
     // draws the retained frame (e.g. while the suit menu pauses simulation).
     void draw(uint64_t image=0,int width=0,int height=0);
+    void clear(std::array<uint8_t,3> rgb); // actual colour fill before present; leaves the retained frame intact
     void* uiRenderer() const; // SDL_Renderer for existing suit-menu drawing only
     void present();
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
 };
+// UI-only one-shot brush paint on an actual Vulkan window/device. Completes GPU
+// work and releases its presenter before returning; caller retains both owners.
+// A window with an existing presenter uses that owner's clear/present instead.
+void paintWindow(PlatformWindow&,const RenderDevice&,std::array<uint8_t,3> rgb);
 }
