@@ -7,19 +7,23 @@
 - All current captures/render/verifier jobs finished and both games free. Sole live job is daily
   harness-rec bash610260,parent610222,waitingOct4/00:05; verify PID before any restart. Root/owner
   STOP/DONE aware. Keep primary clean/synced; commit its resulting tests/testset.txt through merge.sh.
-- Full2768-hook union and installed bounded-emission DLL pass7012 pointer/alignment posts,
+- Full2769-hook union includes same-call Jump vf26 inputs; installed bounded-emission DLL passes7012 pointer/alignment posts,
   1004 changing-memory pairs plus24 owned emissions/restart reset. anim_emit owner budget12 per
   Swing OnEnter, dynamic entries/commands fail closed above bounds. Next natural Swing only.
 - Native Swing image diagnostic completed58 PNGs; no accepted video. Latest594145003 once-only
   follower+camera history headless668/91.2 keeps allcamera58within, but velocity27/57/path3/58 fail;
   native building avoidance starts686 and LS is clear. No per-frame answers/new geometry search.
 - Fresh native actor-facing668 is9.6427deg versus old corpus cap4.1; original violates old cap too.
-  Host still differs up to2.15deg. Baseline generator precision fix queued; global limits untouched.
+  Host still differs up to2.15deg. Baseline generator precision fix merged; global limits untouched.
 - explosion-completion-1003 actual grenade:completion54 readable pre/post pages,count1->0,
   same-seq actual return. Response377pre pages/r8=1 stops at unsupported native wait handle13f0;
   no post. Nine-sheet viewed:Trevor idleplaza,explosion off-camera. Physics owner has exact data.
 - Native Y/throttle diagnostic continuous+restarted both drive21.6/21.0m/s, Y exit fails both.
   Actual inputs/seat/engine and both viewed nine-sheets handed to host-integration,now resumed.
+- Source comparison now proves software SETNEXT75 reaches current1 but leaves all64 history rows0;
+  actual XInput12Y/release fills history and performs unforced native enter/exit. Frozen captures
+  exit-history-1003 and exit-device-history-1003 handed to host-integration/vehicle-runtime.
+  Games stopped/locks free; no production input repair or acceptance claim.
 - Run13 complete immutable112749e5/all32 pinned1003-0354:244 differentialPASS,15 zero-check,7FAIL,
   20.381B checks/29650 mismatches. Next full pin follows daily repaired captures,not unchanged old run.
 - Exact commands/hashes/source evidence below and in ignored .agent/swarm/msm2-harness/handoff.md.
@@ -881,3 +885,46 @@ Y success. Both nine-frame sheets viewed:Trevor enters,drives into plaza arch,
 remains seated. Raw seat/engine/control71/75/exact pads/input-probe.json/audit.json
 retained, owner notified. Earlier short drive failure is not a general restart/
 throttle mapping failure. No matching MSM2 reference or acceptance claim.
+
+
+## 2026-10-03 22:19 — Native Y-exit source and history capture
+
+Spec5165e661d merged e44aa493b. driving.spec adds player-filtered164fa10 exit decision,
+1b806f0 actual returned CControl/io75 identity, software4e92d0 setters,6d58b0 updates,
+and decision-scoped6d74d0/6d6340/6d7a20 query boundaries. io75+40 owns64x20-byte
+history rows; capture header48 and rows500 before/after updates, with original regs,
+options, stack arguments and returns. Existing seven entry/exit task callbacks share
+this take; every native call remains unmodified. No hook/DLL implementation change.
+
+exit-history-1003 uses plugin padscript:12Y+300release+12Y+300release, standing beside
+the same Sultan.639frames,22hooks loaded,all recorded pre/post pairs complete.
+Actual current75=1 on frames582..593,one native edge true,source(-1,-1,-5),ring index
+and timestamps advance. All5609 readable history snapshots contain only zero values;
+6d6340 held842/842 false and6d7a20 timed421/421 false. Trevor enters but stays seated;
+three native leave callbacks uncalled. Viewed nine-frame sheet.png:Trevor opens the
+Sultan door,sits,and remains inside. No TASK_LEAVE or other forced task,including
+cleanup. memory.bin4393951232bytes/0 skipped; raw rec108735809bytes. GTA5b stopped.
+
+Source-directed comparison exit-device-history-1003 uses existing recorder XInput
+script with identical12Y/release rows,plugin pad off,ported traversal off.637frames:
+PAD confirms24 Y frames270..281 and582..593,600 neutral script frames,13 neutral
+setup frames. No4e92d0 software setter calls. source(9,16,0),659 nonzero history
+snapshots,maximum12 populated rows; timed edge becomes true and native Y exit runs.
+Final player on foot/upright,no fall/ragdoll. Enter callbacks196/195/195/195 and exit
+callbacks141/140/140:all1202 pre/post pairs complete. Driving eight callbacks1441
+pairs; first AD pre vehicle/xform/v50/collider are null once during creation,retained
+as explicit unreadable inputs. Viewed nine-frame sheet.png:Trevor gets in,waits,
+gets out,and stands beside the parked Sultan. No forced tasks or history-memory
+patch. memory.bin4385169408bytes/0 skipped; raw rec65689073bytes. GTA5b stopped and
+lock released. Both captures use core SHA1eafe8999592e2dfdc79e562a0324e9f9dd4aa9eb.
+
+Exact snapshots,query returns,history.csv,PAD source audit,samples/spec/pads/video,
+loaded core/hash and complete memory are in their capture directories. Audit scripts
+and wrappers live under data/scratch/msm2-harness. Host-integration owns production
+input repair; vehicle-runtime owns actual lifecycle replay. Diagnostic only,no READY.
+
+Lead's next-natural JumpLocal_vf26 input request also added: internal12e9e0a after
+119f3f0 returns actual processor+474 byte,RBX entity404(null allowed),RDI driver3c0,
+its mover+604/+6dc words. Address independently disassembled; full committed57-spec
+2769-hook union parser passes. No dedicated MSM2 take. Daily bash610260 remains
+waiting00:05; next verification pins its repaired full set after publication.
