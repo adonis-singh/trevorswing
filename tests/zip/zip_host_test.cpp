@@ -16,6 +16,7 @@
 // skipped (a mismatch after one of them is expected): hits the fallback rejects (flags 0 or bit 8), hits with an
 // entity id, the HTM and AirTrick2 context queries, volume heights, manager state classes outside
 // ZipState, and the zip point component 0xb2188d0 on the ground entity.
+#include <cstdlib>
 #include <algorithm>
 #include <deque>
 #include <map>
@@ -339,7 +340,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
   const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
-  msm2host::GraphSwingAnim anim(std::string(argv[1]) + "/../anim/graph");
+  msm2host::GraphSwingAnim anim(std::string(argv[1]) + "/../anim/graph", std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   uint64_t nattach = 0, nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0,
            rc_records = 0, nplatform = 0;
   Unmodelled um;

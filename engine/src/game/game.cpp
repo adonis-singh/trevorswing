@@ -111,7 +111,7 @@ struct Game::Impl {
         ped.heading = s.heading;
         player.set(&ped.pos.x, &ped.vel.x);
         if (!s.audioDir.empty()) ambientAudio = std::make_unique<audio::AmbientAudio>(s.audioDir, audioWorld);
-        swingAnim = std::make_unique<mh::GraphSwingAnim>(s.animGraph);
+        swingAnim = std::make_unique<mh::GraphSwingAnim>(s.animGraph, s.msm2Dir, "peter");
         swingAnim->initAnimRng(s.initAnimRng);
         trav = mh::makePorted(s.tuning.c_str(), *swingAnim);
     }

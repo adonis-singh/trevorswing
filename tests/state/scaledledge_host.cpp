@@ -23,6 +23,7 @@
 // the ledge point's when that is zero).
 // Printed: entries, runs, the exits.
 // Usage: scaledledge_host <recordings> <test set> <file.tslp> <ledgegrab.tslg> <data/anim/graph>
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -244,7 +245,7 @@ Mat4 Facing(Vec3 p, Vec3 f) {
 int main(int argc, char** argv) {
   if (argc != 6) return 2;
   ts::set_game_mxcsr();
-  msm2host::GraphSwingAnim anim(argv[5]);
+  msm2host::GraphSwingAnim anim(argv[5], std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   int fails = 0;
 
   ClipReads served, other;

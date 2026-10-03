@@ -29,6 +29,7 @@ struct GameSetup {
     std::string gtaDir;     // the player's GTA V Enhanced: its exe's data sections are mapped at boot (tse::mapGtaImage)
     std::string tuning;     // gta/plugin/tools/tuning.py's .tst
     std::string animGraph;  // data/anim/graph
+    std::string msm2Dir;    // the player's Marvel's Spider-Man 2: the hero's rig and clips (GraphSwingAnim)
     std::string audioDir;   // an audiotool export (data/engine/audio/rel): GTA's ambient audio entity runs; empty: none
     std::string zipHands, initAnimRng;  // the plugin's zip_hands and initanim_rng, or empty
     Vec3 pos{};  // the ped origin, GTA space

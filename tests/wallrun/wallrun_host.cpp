@@ -738,7 +738,7 @@ int main(int argc, char** argv) {
   tslp::LedgeWorld ledges(ledgeFile.data());
   static msm2::ledge::Hunter lh;
   msm2::ledge::InitHunter(lh, {}, kWallClimbSearch);
-  GraphSwingAnim anim(argv[6]);
+  GraphSwingAnim anim(argv[6], std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   HostWallRun wr(argv[1], boxes, ledges, anim);
 
   Host h;

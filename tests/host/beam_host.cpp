@@ -47,6 +47,7 @@
 // impact starts the perch entry shake. Printed: scenarios per kind, hand-offs, drops to fall, jumps, the largest hold
 // distance, BeamMove entries, the longest walk, the PerchEnter scenarios with the impact shake.
 // Usage: beam_host <file.tslp> <beam.tsbm3> <buttons.tbc> <data/anim/graph> <camerashake.tcs>
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -194,7 +195,7 @@ struct Stats {
 Stats run(const char* tuning, const char* buttons, const char* graphDir, const char* shakeFile,
           tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
   const tslp::View& v = world.view();
-  msm2host::GraphSwingAnim anim(graphDir);
+  msm2host::GraphSwingAnim anim(graphDir, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   uint32_t rng[4] = {123456789, 362436069, 521288629, 88675123};
   msm2host::HostBeam beam(tuning, world, anim, rng);
   uint32_t shakeRng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};

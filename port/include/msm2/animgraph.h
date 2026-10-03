@@ -87,6 +87,8 @@ class Clips {
 };
 // A hero's animset stack, in lookup order (anim/graph_data.py STACKS).
 std::vector<std::string> Animsets(std::string_view hero);
+// A hero's body model, whose skeleton (pose::Rig) the hero's clips pose.
+std::string HeroModel(std::string_view hero);
 
 constexpr uint32_t kTagAny = 0xfe3ea8d6;
 constexpr uint32_t kUnresolved = 0xffffffff;
@@ -290,17 +292,7 @@ class Graph final : public anim::AnimGraph {
   // it. 0x28db610 on a copy: durations without sync, the clock set to 0 .. min(t, duration - 1e-4), its pose
   // commands (0x28d75c0) into a 0x2000-byte buffer of stack depth 0x32 (header flag 0x20), run on the rig under
   // the identity.
-  pose::Pose InstancePose(const Instance& in, float t, const Clips& clips, const pose::Rig& rig);
-  // Model-space position of one joint in the instance's pose at its phase (+0x3f4), over the clips' baked joint
-  // positions (sample(clip key, clip time)): clip nodes take Crossed's clip time, or their bound phase (node +0x8,
-  // node flag 1) times the clip duration; two-child blends lerp with NodeEvents' factors, additive blends (ops 2
-  // and 3) keep their base; mirror nodes negate x (the swing's joints lie on the mirror plane). Not the engine's
-  // pose evaluation (no additive layers, sync tracks, IK or the other layers). Clip nodes without a clip (a group
-  // with no match) give no pose: a blend takes the other side; nullopt when the whole instance has none.
-  using JointSample = std::function<Vec3(uint32_t key, float time)>;
-  std::optional<Vec3> JointPosition(const Instance& in, const JointSample& sample) const;
-  // The layer's pose: its instances' JointPosition in slot order, each lerped onto the ones before at its weight.
-  std::optional<Vec3> LayerJointPosition(int layer, const JointSample& sample) const;
+  pose::Pose InstancePose(const Instance& in, float t, const Clips& clips, const pose::Rig& rig) const;
 
   // anim::AnimGraph
   void SetVar(uint32_t hash, float v) override;
@@ -346,7 +338,6 @@ class Graph final : public anim::AnimGraph {
   // frame: the window of the last clock (+0x3f0 to +0x3f4), else 0 to instance time `end`.
   bool NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const;
   RootPose NodeMotion(const Instance& in, uint32_t off, float t0, float t1, const RootSample& sample) const;
-  std::optional<Vec3> NodeJoint(const Instance& in, uint32_t off, const JointSample& sample) const;
   // A clip node's clip time at instance phase p after `loops` laps (0x28dddf0 without a bound phase).
   float ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p, uint16_t loops) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
@@ -361,10 +352,10 @@ class Graph final : public anim::AnimGraph {
   void BindTags(Instance& in) const;              // 0x28d9da0 first loop
   // Durations and sync records, 0x28da200. sync bit 0: phase-sync a clip that starts to the record src (none: the
   // sync fails, the clip starts at 0); bit 1: a second blend child, whose synced start is not stepped back.
-  void Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src);
-  void ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src);  // 0x28dc900
+  void Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const;
+  void ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const;  // 0x28dc900
   // 0x28d75c0's evaluation at the clocked phase: the nodes' sync records and, with emit, their pose commands.
-  void Evaluate(Instance& in, uint32_t off, const Emit* emit);
+  void Evaluate(Instance& in, uint32_t off, const Emit* emit) const;
   const ClipDef* Resolve(const ClipDef& c, Instance& in) const;  // 0x28f87c0 / 0x28f70b0
 };
 
@@ -385,19 +376,6 @@ class RootTracks {
   };
   const Track& Get(uint32_t key) const;
   std::unordered_map<uint32_t, Track> tracks_;
-};
-
-// Joint positions (anim/bake_joints.py, <hero>_joints.tsj "TSJOINT1"): per clip lookup key and joint (by the hash
-// the game queries) the model-space position, one sample per clip frame. Additive clips have none.
-class JointTracks {
- public:
-  static JointTracks Load(const std::string& path);  // aborts on a bad file
-  // Lerped between the two frames around clip time `time` (frame time * the clip's fps from d).
-  Vec3 At(const Data& d, uint32_t key, uint32_t joint, float time) const;
-
- private:
-  std::vector<uint32_t> joints_;
-  std::unordered_map<uint32_t, std::vector<Vec3>> tracks_;  // per clip: joint-major, frames per joint
 };
 
 }  // namespace msm2::animgraph

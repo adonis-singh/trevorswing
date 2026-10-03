@@ -36,11 +36,10 @@ int main(int argc, char** argv) {
     setup.cond.hour = 13, setup.cond.minute = 0, setup.cond.weather = "EXTRASUNNY";
     setup.render = true;
     long frames = -1;
-    std::string msm2Dir;
     for (int i = 8; i + 1 < argc; i += 2) {
         const std::string k = argv[i], v = argv[i + 1];
         if (k == "--gta") setup.gtaDir = v;
-        else if (k == "--msm2") msm2Dir = v;
+        else if (k == "--msm2") setup.msm2Dir = v;
         else if (k == "--tuning") setup.tuning = v;
         else if (k == "--anim-graph") setup.animGraph = v;
         else if (k == "--audio") setup.audioDir = v;
@@ -49,7 +48,7 @@ int main(int argc, char** argv) {
         else fatal("unknown option " + k);
     }
     if (setup.gtaDir.empty()) fatal("--gta is required");
-    if (msm2Dir.empty()) fatal("--msm2 is required");
+    if (setup.msm2Dir.empty()) fatal("--msm2 is required");
     if (setup.tuning.empty()) fatal("--tuning is required");
     if (setup.animGraph.empty()) fatal("--anim-graph is required");
 
@@ -63,7 +62,7 @@ int main(int argc, char** argv) {
     LivePad live;
     char* prefs = SDL_GetPrefPath("trevorswing", "tse_play");
     if (!prefs) fatal(std::string("SDL pref path: ") + SDL_GetError());
-    const msm2::assets::Archives msm2(msm2Dir);
+    const msm2::assets::Archives msm2(setup.msm2Dir);
     SuitMenu menu(msm2, std::string(prefs) + "suit.txt");
     SDL_free(prefs);
     Game game(setup);

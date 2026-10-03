@@ -18,13 +18,14 @@
 // processor's (at_evon/at_evoff/at_evfall, in its at_check frames) are keyed by type, generation frame (event
 // +0x28), class (+0x38) and time (+0x40); the tracker's fme_event dumps only the payload and is compared by count
 // per frame.
-// The swing processor's joint reads (anim_joint_a / _b / _anim) are compared with the port's evaluated pose and
-// reported as distances (JointError).
+// The swing processor's joint reads, 64 bytes bit-exact: anim_joint_a / _b (0x2b15dc0 joint, 0x2b15fe0 locator)
+// against the pose VM run on the graph's commands of an advance (Graph::Advance with emit), anim_joint_anim
+// (0x28da620) against Graph::InstancePose of layer 0's current instance at the recorded time.
 // The fall's 0x28cc1a0 lookups (found or not) are compared with Graph::CurrentOf on layers with a seen request. Its
 // tag writes to a new 0x28ce180 instance (0x28f3b50 then 0x28d7b40) must target that instance's own tag set and are
 // replayed with Graph::SetInstanceTag; the event times 0x3257000 then reads from that instance must match.
-// Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, <hero>_root.tsr from anim/bake_root.py,
-// <hero>_joints.tsj from anim/bake_joints.py; hero from the session's session.json.
+// Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, <hero>_root.tsr from anim/bake_root.py, the hero's
+// rig and clips from the install in ~/Games/MSM2; hero from the session's session.json.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -134,32 +135,6 @@ struct Count {
   }
 };
 
-// The swing processor's joint reads (anim_joint_a chest y, anim_joint_b / anim_joint_anim the 0xe3a5e47f locator
-// position) against Graph::LayerJointPosition before the latest advance / JointPosition of layer 0's current
-// instance, while layer 0 plays a swing request: the port's distance from the recorded value, and the identity
-// stand-in's (the recorded value's own size) for scale.
-constexpr uint32_t kChest = 0x23d65072, kLocator = 0xe3a5e47f;
-struct JointError {
-  uint64_t n = 0;
-  double sum = 0, standInSum = 0;
-  float max = 0;
-  void add(float err, float standIn) {
-    ++n;
-    sum += err, standInSum += standIn;
-    max = std::max(max, err);
-  }
-  void add(const JointError& o) {
-    n += o.n, sum += o.sum, standInSum += o.standInSum;
-    max = std::max(max, o.max);
-  }
-  std::string str() const {
-    char s[96];
-    std::snprintf(s, sizeof s, "%llu reads, mean %.3f m (stand-in %.3f), max %.3f", (unsigned long long)n,
-                  n ? sum / double(n) : 0.0, n ? standInSum / double(n) : 0.0, max);
-    return s;
-  }
-};
-
 struct Stats {
   Count swing, swingApprox, other, otherApprox;
   Count event, eventApprox;  // 0x3257000 first-event times
@@ -174,12 +149,10 @@ struct Stats {
   uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0, rootUnknown = 0, findLayerUnknown = 0;
   uint64_t windowUnknown = 0;  // no single port instance of the class on its layer
   float rootMaxT = 0, rootMaxQ = 0;
-  JointError chestY, locator, locatorAnim;  // the swing's joint reads (a, b, anim), reported (not a pass criterion)
   Count jointAnim;  // 0x28da620's 64-byte locator matrix against InstancePose, bit-exact
   // 0x2b15dc0 / 0x2b15fe0 (entity joint, locator) against the pose of the graph's commands (0x28d4b80) of the
-  // latest advance and of the one before, bit-exact
-  Count jointLatest, jointPrev;
-  uint64_t jointUnposed = 0;   // reads while layer 0 has no clip to pose
+  // advance before the latest one, bit-exact
+  Count jointEntity;
 };
 
 // Graph::RootMotion composes the clips' extracted root tracks (anim/bake_root.py), not the engine's executor.
@@ -259,20 +232,15 @@ int main(int, char** argv) {
   std::filesystem::path graphDir = std::filesystem::path(argv[1]) / ".." / "anim" / "graph";
   std::map<std::string, std::shared_ptr<const Data>> data;
   std::map<std::string, RootTracks> roots;
-  std::map<std::string, JointTracks> joints;
   const assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
-  const std::map<std::string, std::string> kModels = {
-      {"peter", R"(characters\hero\hero_spiderman\hero_spiderman_body.model)"},
-      {"miles", R"(characters\hero\hero_spiderman_milesmorales\hero_spiderman_milesmorales.model)"}};
   std::map<std::string, std::unique_ptr<pose::Rig>> rigs;
   std::map<std::string, std::unique_ptr<Clips>> clips;
   for (const char* hero : {"miles", "peter"}) {
-    rigs.emplace(hero, std::make_unique<pose::Rig>(archives.Extract(kModels.at(hero))));
+    rigs.emplace(hero, std::make_unique<pose::Rig>(archives.Extract(HeroModel(hero))));
     const std::vector<std::string> stack = Animsets(hero);
     clips.emplace(hero, std::make_unique<Clips>(archives, stack));
     data[hero] = Data::Load((graphDir / (std::string(hero) + ".tsag")).string());
     roots.emplace(hero, RootTracks::Load((graphDir / (std::string(hero) + "_root.tsr")).string()));
-    joints.emplace(hero, JointTracks::Load((graphDir / (std::string(hero) + "_joints.tsj")).string()));
   }
 
   const std::set<std::string> kGraphCalls = {"anim_request", "anim_setvar", "anim_setvari", "anim_setrate",
@@ -294,7 +262,6 @@ int main(int, char** argv) {
     std::string hero = SessionHero(dir);
     const Data& d = *data[hero];
     const RootTracks& rt = roots.at(hero);
-    const JointTracks& jt = joints.at(hero);
     const pose::Rig& rig = *rigs.at(hero);
     const Clips& heroClips = *clips.at(hero);
     std::map<uint64_t, std::pair<Instance, const ts::CallRecord*>> pendingRoot;  // seq -> (recorded instance, pre)
@@ -327,9 +294,9 @@ int main(int, char** argv) {
     std::multiset<EventKey> recTrick, portTrick;
     std::map<uint64_t, int> recFme, portFme;  // generation frame -> count
     std::set<uint64_t> trickFrames;            // frames the trick processor checks (receives events)
-    // The entity's posed joints (anim_joint_a / _b) are the layer-0 pose of the graph before its latest advance.
-    std::map<uint32_t, std::optional<Vec3>> entityPose = {{kChest, std::nullopt}, {kLocator, std::nullopt}};
-    std::optional<pose::Pose> latestPose, prevPose;
+    // The entity's pose (entity+0xd8) is the one of the advance before the latest; nextPose the latest.
+    std::optional<pose::Pose> nextPose, prevPose;
+    std::vector<uint64_t> jointFailFrames;
     // The newest 0x28ce180 instance and, once 0x28d7b40 re-evaluated it after a tag write, its engine address.
     const Instance* probe = nullptr;
     uint64_t probeAddr = 0;
@@ -343,16 +310,16 @@ int main(int, char** argv) {
         std::fprintf(stderr, "%s: frame %llu has no dt\n", dir.c_str(), (unsigned long long)f);
         std::exit(1);
       }
-      for (auto& [joint, p] : entityPose)
-        p = g.LayerJointPosition(0, [&](uint32_t key, float time) { return jt.At(d, key, joint, time); });
       pose::Commands cmds(0x4000, 0x32, 0);
       const Graph::Emit emit{cmds, heroClips};
       g.Advance(it->second, &emit);
       cmds.Finish();
-      pose::Matrix identity{};
-      for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
-      prevPose = std::move(latestPose);
-      latestPose = pose::Run(cmds, rig, identity);
+      if (cmds.Nodes() != 0) {  // 0x28b3fc0 runs no evaluation job on an empty buffer: the entity keeps its pose
+        pose::Matrix identity{};
+        for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
+        prevPose = std::move(nextPose);
+        nextPose = pose::Run(cmds, rig, identity);
+      }
       for (const Graph::Event& e : g.Events()) {
         if (e.ev->type == kFallModeEvent) ++portFme[f];
         for (auto& [h, type] : kTrickHandlers)
@@ -635,83 +602,31 @@ int main(int, char** argv) {
         pending.erase(pit);
         auto bs = bySwing.find(0);
         if (!fromSwing || bs == bySwing.end() || !bs->second || !g.Current(0)) continue;
-        const bool anim = name == "anim_joint_anim";
-        const uint32_t hash =
-            anim ? ts::at<uint32_t>(std::span<const uint8_t>(dump(rec, pre, "stk")->data), 0) : uint32_t(P->r8);
-        const std::optional<Vec3> port =
-            anim ? g.JointPosition(*g.Current(0), [&](uint32_t key, float time) { return jt.At(d, key, hash, time); })
-                 : entityPose.at(hash);
-        if (!port) {
-          ++s.jointUnposed;
-          continue;
-        }
-        const Vec3 p = *port;
-        const Vec3 m = ts::at<Vec3>(std::span<const uint8_t>(dump(rec, r, "m")->data), 0x30);
-        if (!anim) {
-          auto entity = [&](const pose::Pose& pz) {
-            Mat4 joint;
-            if (name == "anim_joint_a") {
-              const auto j = std::find(pz.hashes.begin(), pz.hashes.end(), hash);
-              if (j == pz.hashes.end()) {
-                std::fprintf(stderr, "%s: anim_joint_a of joint %08x, not in the rig\n", dir.c_str(), hash);
-                std::abort();
-              }
-              std::memcpy(&joint, &pz.model[size_t(j - pz.hashes.begin())], 64);
-              return joint;
-            }
-            const pose::Rig::Locator loc = rig.FindLocator(hash);
-            Mat4 offset{};
-            for (int i = 0; i < 4; ++i) offset.r[i] = {loc.offset[i][0], loc.offset[i][1], loc.offset[i][2], 0.0f};
-            offset.r[3].w = 1.0f;
-            std::memcpy(&joint, &pz.model[loc.joint], 64);
-            return Mul(offset, joint);
-          };
-          const uint8_t* want = dump(rec, r, "m")->data.data();
-          for (auto [pz, c] : {std::pair{&latestPose, &s.jointLatest}, std::pair{&prevPose, &s.jointPrev}}) {
-            if (!*pz) continue;
-            const Mat4 got = entity(**pz);
-            ++c->checked;
-            if (std::memcmp(&got, want, 64)) ++c->failed;
-          }
-        }
-        if (anim) {
-          const pose::Pose pz = g.InstancePose(*g.Current(0), P->xmm_f(3), heroClips, rig);
-          const pose::Rig::Locator loc = rig.FindLocator(hash);
-          Mat4 offset{}, joint;
-          for (int i = 0; i < 4; ++i) offset.r[i] = {loc.offset[i][0], loc.offset[i][1], loc.offset[i][2], 0.0f};
-          offset.r[3].w = 1.0f;
-          std::memcpy(&joint, &pz.model[loc.joint], 64);
-          const Mat4 got = Mul(offset, joint);
-          ++s.jointAnim.checked;
-          if (std::memcmp(&got, dump(rec, r, "m")->data.data(), 64)) {
-            ++s.jointAnim.failed;
-            const float* gf = &got.r[0].x;
-            const auto want = std::span<const uint8_t>(dump(rec, r, "m")->data);
-            int worst = 0;
-            float diff = 0;
-            for (int i = 0; i < 16; ++i)
-              if (std::fabs(gf[i] - ts::at<float>(want, 4u * i)) >= diff) worst = i, diff = std::fabs(gf[i] - ts::at<float>(want, 4u * i));
-            if (printed++ < 8)
-              std::fprintf(stderr, "  %s frame %llu anim_joint_anim class %08x t %g: element %d port %a recorded %a\n",
-                           dir.c_str(), (unsigned long long)r.frame, g.Current(0)->cls->hash(), P->xmm_f(3), worst,
-                           gf[worst], ts::at<float>(want, 4u * worst));
-            if (s.jointAnim.failed <= 2) {
-              for (int i = 0; i < 16; ++i) std::fprintf(stderr, " %a/%a", gf[i], ts::at<float>(want, 4u * i));
-              std::fprintf(stderr, "\n  joint %u offset", loc.joint);
-              for (auto& row : loc.offset) std::fprintf(stderr, " %a %a %a", row[0], row[1], row[2]);
-              std::fprintf(stderr, "\n");
-            }
-          }
-        }
-        if (name == "anim_joint_a") {
-          s.chestY.add(std::fabs(p.y - m.y), std::fabs(m.y));
-        } else {
-          const float dx = p.x - m.x, dy = p.y - m.y, dz = p.z - m.z, e = std::sqrt(dx * dx + dy * dy + dz * dz);
-          (anim ? s.locatorAnim : s.locator).add(e, std::sqrt(m.x * m.x + m.y * m.y + m.z * m.z));
-          if (e > 5.0f && printed++ < 8)
-            std::fprintf(stderr, "  %s frame %llu %s class %08x: port (%g %g %g), recorded (%g %g %g)\n", dir.c_str(),
-                         (unsigned long long)r.frame, name.c_str() + 5, g.Current(0)->cls->hash(), p.x, p.y, p.z, m.x,
-                         m.y, m.z);
+        const uint32_t hash = name == "anim_joint_anim"
+                                  ? ts::at<uint32_t>(std::span<const uint8_t>(dump(rec, pre, "stk")->data), 0)
+                                  : uint32_t(P->r8);
+        const std::span<const uint8_t> want(dump(rec, r, "m")->data);
+        auto check = [&](const Mat4& got, Count& c, const char* what) {
+          ++c.checked;
+          if (!std::memcmp(&got, want.data(), 64)) return;
+          ++c.failed;
+          const float* gf = &got.r[0].x;
+          int worst = 0;
+          float diff = 0;
+          for (int i = 0; i < 16; ++i)
+            if (std::fabs(gf[i] - ts::at<float>(want, 4u * i)) >= diff)
+              worst = i, diff = std::fabs(gf[i] - ts::at<float>(want, 4u * i));
+          if (printed++ < 8)
+            std::fprintf(stderr, "  %s frame %llu %s %08x (%s) class %08x: element %d port %a recorded %a\n", dir.c_str(),
+                         (unsigned long long)r.frame, name.c_str(), hash, what, g.Current(0)->cls->hash(), worst,
+                         gf[worst], ts::at<float>(want, 4u * worst));
+        };
+        if (name == "anim_joint_anim") {
+          check(g.InstancePose(*g.Current(0), P->xmm_f(3), heroClips, rig).Locator(rig, hash), s.jointAnim, "instance");
+        } else if (prevPose) {
+          const uint64_t failed = s.jointEntity.failed;
+          check(name == "anim_joint_a" ? prevPose->Joint(hash) : prevPose->Locator(rig, hash), s.jointEntity, "entity");
+          if (s.jointEntity.failed != failed) jointFailFrames.push_back(r.frame);
         }
         continue;
       }
@@ -785,6 +700,16 @@ int main(int, char** argv) {
                 (unsigned long long)s.eventUnknown, s.trick.str().c_str(), s.fallMode.str().c_str(),
                 s.root.str().c_str(), s.rootMaxT, s.rootMaxQ,
                 (unsigned long long)s.rootUnknown);
+    if (!jointFailFrames.empty()) {
+      std::string ranges;
+      for (size_t i = 0; i < jointFailFrames.size();) {
+        size_t j = i;
+        while (j + 1 < jointFailFrames.size() && jointFailFrames[j + 1] <= jointFailFrames[j] + 1) ++j;
+        ranges += " " + std::to_string(jointFailFrames[i]) + "-" + std::to_string(jointFailFrames[j]);
+        i = j + 1;
+      }
+      std::printf("%s: entity joints %s, failing frames%s\n", dir.c_str(), s.jointEntity.str().c_str(), ranges.c_str());
+    }
     std::printf("%s: current of class %s (%llu on unknown layers); retagged instance %s\n", dir.c_str(),
                 s.findLayer.str().c_str(), (unsigned long long)s.findLayerUnknown, s.instanceTag.str().c_str());
     total.findLayer.add(s.findLayer);
@@ -805,17 +730,8 @@ int main(int, char** argv) {
     total.windowUnknown += s.windowUnknown;
     total.trick.add(s.trick);
     total.fallMode.add(s.fallMode);
-    total.chestY.add(s.chestY);
-    total.locator.add(s.locator);
-    total.locatorAnim.add(s.locatorAnim);
-    total.jointUnposed += s.jointUnposed;
     total.jointAnim.add(s.jointAnim);
-    total.jointLatest.add(s.jointLatest);
-    total.jointPrev.add(s.jointPrev);
-    if (s.chestY.n || s.locator.n)
-      std::printf("%s: joints chest y %s; locator %s; instance locator %s; %llu unposed\n", dir.c_str(),
-                  s.chestY.str().c_str(), s.locator.str().c_str(), s.locatorAnim.str().c_str(),
-                  (unsigned long long)s.jointUnposed);
+    total.jointEntity.add(s.jointEntity);
   }
   std::printf("animgraph: swing processor queries %s match (%llu failed); approx %s; other callers %s, approx %s\n",
               total.swing.str().c_str(), (unsigned long long)total.swing.failed, total.swingApprox.str().c_str(),
@@ -833,14 +749,10 @@ int main(int, char** argv) {
   std::printf("animgraph: root deltas of hero classes %s within tolerance (max |dt| %g m, |dq| %g); %llu "
               "without instance and blob dumps\n",
               total.root.str().c_str(), total.rootMaxT, total.rootMaxQ, (unsigned long long)total.rootUnknown);
-  std::printf("animgraph: swing joint reads: chest y %s; 0xe3a5e47f locator %s; in the instance %s; %llu unposed\n",
-              total.chestY.str().c_str(), total.locator.str().c_str(), total.locatorAnim.str().c_str(),
-              (unsigned long long)total.jointUnposed);
   std::printf("animgraph: 0x28da620 locator matrices from InstancePose %s bit-exact (%llu failed)\n",
               total.jointAnim.str().c_str(), (unsigned long long)total.jointAnim.failed);
-  std::printf("animgraph: entity joints (0x2b15dc0, 0x2b15fe0) from the graph's commands: latest advance %s, "
-              "the one before %s bit-exact\n",
-              total.jointLatest.str().c_str(), total.jointPrev.str().c_str());
+  std::printf("animgraph: entity joints (0x2b15dc0, 0x2b15fe0) from the graph's commands %s bit-exact (%llu failed)\n",
+              total.jointEntity.str().c_str(), (unsigned long long)total.jointEntity.failed);
   std::printf("animgraph: current of class (0x28cc1a0) %s match (%llu failed, %llu on unknown layers); retagged "
               "instance (0x28f3b50 + 0x28d7b40) %s (%llu failed)\n",
               total.findLayer.str().c_str(), (unsigned long long)total.findLayer.failed,

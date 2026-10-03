@@ -1,10 +1,11 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
-//   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --tuning <.tst>
-//            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
+//   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --msm2 <MSM2 dir>
+//            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
 //            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ]
 //            [--camera-idle S] [--answers <file>]
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
-// the translated GTA systems, whose timers there (tse::timer) advance once per frame.
+// the translated GTA systems, whose timers there (tse::timer) advance once per frame. --msm2 is the player's Marvel's
+// Spider-Man 2 install, whose hero rig and clips the hero graph's pose runs on.
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry [dt]) at 60 Hz; the traversal
 // steps with the row's MSM2 dt when the script has one. --enter-jump is the plugin's swing_enter_jump: HeroStateJump
 // with this 0xb0-byte request (FallData, MSM2 space) on row ROW, the hero facing (FX, 0, FZ), and no ground jump of
@@ -45,8 +46,8 @@ namespace mh = msm2host;
 
 int main(int argc, char** argv) {
     simd::setcsr(kGtaMxcsr);
-    if (argc < 16)
-        fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --tuning <.tst> "
+    if (argc < 18)
+        fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --msm2 <dir> --tuning <.tst> "
               "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
               "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--answers <file>]");
@@ -68,6 +69,7 @@ int main(int argc, char** argv) {
     for (int i = 10; i + 1 < argc; i += 2) {
         std::string k = argv[i], v = argv[i + 1];
         if (k == "--gta") setup.gtaDir = v;
+        else if (k == "--msm2") setup.msm2Dir = v;
         else if (k == "--tuning") setup.tuning = v;
         else if (k == "--anim-graph") setup.animGraph = v;
         else if (k == "--frames-every") every = std::stoi(v);
@@ -142,6 +144,7 @@ int main(int argc, char** argv) {
         } else fatal("unknown option " + k);
     }
     if (setup.gtaDir.empty()) fatal("--gta is required");
+    if (setup.msm2Dir.empty()) fatal("--msm2 is required");
     if (setup.tuning.empty()) fatal("--tuning is required");
     if (setup.animGraph.empty()) fatal("--anim-graph is required");
     setup.render = every > 0;

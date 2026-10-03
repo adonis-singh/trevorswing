@@ -22,6 +22,7 @@
 // the camera, the camera re-aims (vf23 settles).
 // Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <data/anim/graph> <camerashake.tcs> <high_swings.tst>
 //        <webline.tswl2>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -199,7 +200,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
           const char* tswl, tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
   const tslp::View& v = world.view();
   msm2host::HostPerch perch(perchTpt, world);
-  msm2host::GraphSwingAnim anim(graphDir);
+  msm2host::GraphSwingAnim anim(graphDir, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   const msm2host::PerkSet perks = msm2host::PerkSet::parse("none");
   uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
   msm2host::HostShakes shakes(shakeTcs, rng);

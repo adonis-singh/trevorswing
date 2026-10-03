@@ -1,5 +1,6 @@
 #include "msm2/pose.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -240,6 +241,23 @@ Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent) {
   out.model.assign(model.begin() + 1, model.end());
   out.flags = Get<uint16_t>(local);
   return out;
+}
+
+Mat4 Pose::Joint(uint32_t hash) const {
+  const auto j = std::find(hashes.begin(), hashes.end(), hash);
+  if (j == hashes.end()) Fail("no such joint in the rig");
+  Mat4 m;
+  std::memcpy(&m, &model[size_t(j - hashes.begin())], sizeof m);
+  return m;
+}
+
+Mat4 Pose::Locator(const Rig& rig, uint32_t hash) const {
+  const Rig::Locator loc = rig.FindLocator(hash);
+  Mat4 offset{}, joint;
+  for (int i = 0; i < 4; ++i) offset.r[i] = {loc.offset[i][0], loc.offset[i][1], loc.offset[i][2], 0.0f};
+  offset.r[3].w = 1.0f;
+  std::memcpy(&joint, &model.at(loc.joint), sizeof joint);
+  return Mul(offset, joint);
 }
 
 }  // namespace msm2::pose

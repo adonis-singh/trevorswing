@@ -16,6 +16,7 @@
 // floor (within 0.15 m) with the mover flags clear.
 // Printed: the exits per kind, the run lengths, the camera targets, the vault variant counts (VaultVariants).
 // Usage: sprint_mount_host <file.tslp> <ledgegrab.tslg> <freerun.tsfr> <buttons.tbc> <tuning.tst> <data/anim/graph>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -258,7 +259,7 @@ int main(int argc, char** argv) {
   const auto tuning = msm2host::loadLedgeGrabTuning(argv[2]);
   uint32_t animVars[64];
   loadAnimVars(argv[5], animVars);
-  msm2host::GraphSwingAnim anim(argv[6]);
+  msm2host::GraphSwingAnim anim(argv[6], std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   msm2host::HostFreeRun freeRun(argv[3]);
   Requests requests;
   msm2host::HostMount mount(freeRun, requests);

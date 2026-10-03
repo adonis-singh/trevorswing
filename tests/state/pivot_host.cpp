@@ -11,6 +11,7 @@
 // Printed: per request the clip, frames, the hero's travel (about 0: the Sprint_Vault_Plant / Pivot clips are in place)
 // and the facing error.
 // Usage: pivot_host <recordings> <test set> <data/anim/graph>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -83,7 +84,7 @@ int main(int argc, char** argv) {
             std::memcpy(&r, data.data(), sizeof r);
             ++runs;
 
-            GraphSwingAnim anim(argv[3]);
+            GraphSwingAnim anim(argv[3], std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
             anim.heroGraph().Request(kMountClass, 0.0f);
             for (int i = 0; i < 30 && !anim.heroGraph().NearEnd(0.0f, 0); ++i) anim.frameStart(kDt);
             if (!anim.heroGraph().NearEnd(0.0f, 0)) fail("the mount clip did not end within 1 s", kMountClass);

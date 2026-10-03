@@ -12,6 +12,8 @@
 #include "msm2/anim_initanim.h"
 #include "airtrick.h"
 #include "msm2/animgraph.h"
+#include "msm2/assets.h"
+#include "msm2/pose.h"
 #include "msm2/tracker.h"
 #include "msm2/tracker_timers.h"
 #include "ported.h"
@@ -49,10 +51,10 @@ uint64_t WebLineRopeOf(const msm2::animgraph::ClipEvent& e);
 
 class GraphSwingAnim final : public SwingAnim, public TrickAnim {
 public:
-    // dir: data/anim/graph (peter.tsag from anim/graph_data.py, peter_clips.tsv from anim/bake_classes.py,
-    // swinganims.tsal from anim/swing_anim_list.py, peter_root.tsr from anim/bake_root.py, peter_joints.tsj from
-    // anim/bake_joints.py).
-    explicit GraphSwingAnim(const std::string& dir);
+    // dir: data/anim/graph (<hero>.tsag from anim/graph_data.py, <hero>_clips.tsv from anim/bake_classes.py,
+    // swinganims.tsal from anim/swing_anim_list.py, <hero>_root.tsr from anim/bake_root.py); msm2Dir: the MSM2
+    // install, whose hero model (rig) and animsets the graph's pose commands run on; hero: "peter" or "miles".
+    GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero);
     // A new hero graph and swing-anim selection state, as at construction. Every traversal entry starts from one: GTA
     // ran no hero graph since the last exit, and a layer left playing would clock the entry's request in sync with it.
     void reset();
@@ -112,11 +114,10 @@ private:
     public:
         explicit Engine(GraphSwingAnim& a) : a_(a) {}
         msm2::Vec3 ToLocal(uint32_t attach, const msm2::Vec3& world) override;
-        // 0x2b15dc0 / 0x2b15fe0: the entity's posed joints, the layer-0 pose before the graph's latest advance
-        // (recorded one frame behind the graph).
+        // 0x2b15dc0 joint / 0x2b15fe0 locator of the entity's pose (pose_).
         msm2::Mat4 JointA(uint32_t hash) override;
-        msm2::Mat4 JointB(uint32_t hash) override { return JointA(hash); }
-        // 0x28da620: the joint in layer 0's current instance at its time.
+        msm2::Mat4 JointB(uint32_t hash) override;
+        // 0x28da620: the locator in layer 0's current instance at time 0 (the swing's xmm3, 0x132c796).
         msm2::Mat4 JointAnim(uint32_t hash) override;
         // STAND-IN: the chest offset (0x1461840) is a visual, not hosted.
         void ChestOffset(const msm2::Mat4&) override {}
@@ -134,16 +135,19 @@ private:
         }
         GraphSwingAnim& a_;
     };
-    msm2::animgraph::Graph::JointSample jointSample(uint32_t joint) const;
+    const msm2::pose::Pose& entityPose() const;
 
-    std::shared_ptr<const msm2::animgraph::Data> data_;  // peter.tsag
+    std::shared_ptr<const msm2::animgraph::Data> data_;  // <hero>.tsag
     msm2::animgraph::Graph graph_;
     std::vector<msm2::animgraph::Graph::Event> events_;
     std::unordered_map<uint32_t, Baked> baked_;
-    msm2::animgraph::RootTracks roots_;    // peter_root.tsr
-    msm2::animgraph::JointTracks joints_;  // peter_joints.tsj
-    // chest 0x23d65072 and the 0xe3a5e47f locator in the layer-0 pose before the latest advance
-    std::unordered_map<uint32_t, std::optional<msm2::Vec3>> entityPose_;
+    msm2::animgraph::RootTracks roots_;  // <hero>_root.tsr
+    msm2::assets::Archives archives_;
+    msm2::pose::Rig rig_;
+    msm2::animgraph::Clips clips_;
+    // The entity's pose (entity +0xd8, AnimTreeEvaluateJob 0x2922830): the pose VM on the commands of the advance
+    // before the latest one; pose_ is empty until two advances ran.
+    std::optional<msm2::pose::Pose> pose_, next_;
     std::vector<msm2::anim::SwingAnimEntry> list_;
     // MSM2 globals 0xb24b668 (selection) and 0xc149df8 (the game-wide xorshift128, here only InitAnim's).
     msm2::anim::SwingAnimSelectState select_{};

@@ -519,7 +519,7 @@ int main(int argc, char** argv) {
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
   HostTmInput input(argv[2]);
-  GraphSwingAnim anim(argv[3]);
+  GraphSwingAnim anim(argv[3], std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   HostWallHunter hunter;
   WallProbeWorld pw;
   pw.world = &boxes;

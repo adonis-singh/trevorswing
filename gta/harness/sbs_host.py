@@ -925,7 +925,7 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     rngs = initanim_rng(cfg)
     seed += ["--initanim-rng", rngs] if rngs else []
     subprocess.run([*cmd, "data/engine/cache", "data/engine/ipl_active.txt", "data/gta/volumes/gta_swing_volumes_v1.tsvol",
-                    str(pad), str(out), *map(str, start), "--gta", str(Path.home() / "Games/GTAV"),
+                    str(pad), str(out), *map(str, start), "--gta", str(Path.home() / "Games/GTAV"), "--msm2", str(Path.home() / "Games/MSM2"),
                     "--tuning", "data/gta/tuning/high_swings.tst", "--anim-graph", "data/anim/graph", "--cond", cond, *seed,
                     "--camera", *map(str, camera), *extra], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
 

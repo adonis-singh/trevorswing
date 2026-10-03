@@ -502,7 +502,7 @@ const ClipDef* Graph::Resolve(const ClipDef& c, Instance& in) const {
 
 // ---- node durations ---------------------------------------------------------------------------------------
 
-void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) {
+void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const {
   std::vector<uint8_t>& b = in.blob;
   uint16_t nflags = At<uint16_t>(b, off + 0x28);
   bool changed = false;
@@ -556,7 +556,7 @@ void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord*
   if (hit && in.updates != 0 && !(sync & 2)) At<float>(b, off + 0x60) -= in.step;
 }
 
-void Graph::Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) {
+void Graph::Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const {
   std::vector<uint8_t>& b = in.blob;
   float speed = At<float>(b, off + kSpeed);
   float& dur = At<float>(b, off + kDur);
@@ -702,7 +702,7 @@ void Graph::Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src
   }
 }
 
-void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit) {
+void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit) const {
   std::vector<uint8_t>& b = in.blob;
   pose::Commands* cmds = emit ? &emit->cmds : nullptr;
   const uint8_t tag = uint8_t(in.layer);
@@ -1104,40 +1104,6 @@ Graph::RootPose RootTracks::At(const Data& d, uint32_t key, float time) const {
   return {o, {(b.x - a.x) * u + a.x, (b.y - a.y) * u + a.y, (b.z - a.z) * u + a.z}};
 }
 
-JointTracks JointTracks::Load(const std::string& path) {
-  FILE* f = std::fopen(path.c_str(), "rb");
-  if (!f) Fail(("cannot open " + path).c_str());
-  char magic[8];
-  uint32_t nj = 0, n = 0;
-  if (std::fread(magic, 1, 8, f) != 8 || std::memcmp(magic, "TSJOINT1", 8) != 0 || std::fread(&nj, 4, 1, f) != 1)
-    Fail(("not a TSJOINT1 file (anim/bake_joints.py): " + path).c_str());
-  JointTracks r;
-  r.joints_.resize(nj);
-  if (std::fread(r.joints_.data(), 4, nj, f) != nj || std::fread(&n, 4, 1, f) != 1) Fail("short joint track file");
-  for (uint32_t i = 0; i < n; ++i) {
-    uint32_t head[2];
-    if (std::fread(head, 4, 2, f) != 2) Fail("short joint track file");
-    std::vector<Vec3>& t = r.tracks_[head[0]];
-    t.resize(size_t(nj) * head[1]);
-    if (std::fread(t.data(), sizeof(Vec3), t.size(), f) != t.size()) Fail("short joint track", head[0]);
-  }
-  std::fclose(f);
-  return r;
-}
-
-Vec3 JointTracks::At(const Data& d, uint32_t key, uint32_t joint, float time) const {
-  auto it = tracks_.find(key);
-  if (it == tracks_.end()) Fail("clip has no joint track (anim/bake_joints.py; additive clips have none)", key);
-  auto j = std::find(joints_.begin(), joints_.end(), joint);
-  if (j == joints_.end()) Fail("joint not baked (anim/bake_joints.py)", joint);
-  const size_t n = it->second.size() / joints_.size();
-  const Vec3* p = it->second.data() + size_t(j - joints_.begin()) * n;
-  const float f = std::clamp(time * d.clips.at(key).fps, 0.0f, float(n - 1));
-  const size_t i = n > 1 ? std::min(size_t(f), n - 2) : 0, k = std::min(i + 1, n - 1);
-  const float u = n > 1 ? f - float(i) : 0.0f;
-  return {(p[k].x - p[i].x) * u + p[i].x, (p[k].y - p[i].y) * u + p[i].y, (p[k].z - p[i].z) * u + p[i].z};
-}
-
 Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const RootSample& sample) const {
   const float end = in.duration - 1e-4f;
   const bool apart = std::fabs(t0 - t1) > 1e-4f;
@@ -1148,66 +1114,6 @@ Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const 
     t0 = t1 = MinSS(end, t0);
   }
   return NodeMotion(in, in.cls->root(), t0, t1, sample);
-}
-
-std::optional<Vec3> Graph::NodeJoint(const Instance& in, uint32_t off, const JointSample& sample) const {
-  const std::vector<uint8_t>& b = in.blob;
-  auto blend = [&](uint32_t a, uint32_t c, uint8_t op, float w) -> std::optional<Vec3> {
-    std::optional<Vec3> pa = a != kNone ? NodeJoint(in, a * 4u, sample) : std::nullopt;
-    if (op == 2 || op == 3) return pa;
-    std::optional<Vec3> pc = c != kNone ? NodeJoint(in, c * 4u, sample) : std::nullopt;
-    if (!pa || !pc) return pa ? pa : pc;
-    return Vec3{(pc->x - pa->x) * w + pa->x, (pc->y - pa->y) * w + pa->y, (pc->z - pa->z) * w + pa->z};
-  };
-  switch (At<uint8_t>(b, off + kType)) {
-    case 1: {
-      const ClipDef* c = in.clipOf[off / 4];
-      if (!c) return std::nullopt;
-      if (At<uint8_t>(b, off + kFlags) & 1) return sample(c->key, At<float>(b, off + 8) * c->duration);
-      if (At<uint16_t>(b, off + 0x28) & 1) Fail("joint position: clip node phase source not ported", off);
-      return sample(c->key, ClipTime(in, off, *c, in.phase, in.loops));
-    }
-    case 2:
-      return blend(At<uint16_t>(b, off + 0x28), At<uint16_t>(b, off + 0x2a), At<uint8_t>(b, off + 0x2c),
-                   MinSS(MaxSS(At<float>(b, off + 0x34), 0.0f), 1.0f));
-    case 5: {
-      uint32_t kids = At<uint16_t>(b, off + 0x2c) * 4u;
-      int8_t a = At<int8_t>(b, off + 0x34), c = At<int8_t>(b, off + 0x35);
-      return blend(a != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(a)) : kNone,
-                   c != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(c)) : kNone, 1, At<float>(b, off + 0x38));
-    }
-    case 7: {
-      int16_t cur = At<int16_t>(b, off + 0x30);
-      return cur != -1 ? NodeJoint(in, uint16_t(cur) * 4u, sample) : std::nullopt;
-    }
-    case 9: {
-      uint16_t n = At<uint16_t>(b, off + 0x28);
-      int32_t idx = std::min(std::max(At<int32_t>(b, off + 0x2c), 0), int32_t(n) - 1);
-      return NodeJoint(in, At<uint16_t>(b, At<uint16_t>(b, off + 0x2a) * 4u + 2u * uint32_t(idx)) * 4u, sample);
-    }
-    case 10: {
-      std::optional<Vec3> p = NodeJoint(in, At<uint16_t>(b, off + 0x28) * 4u, sample);
-      if (p) p->x = -p->x;
-      return p;
-    }
-    default:
-      Fail("node type not ported", At<uint8_t>(b, off + kType));
-  }
-}
-
-std::optional<Vec3> Graph::JointPosition(const Instance& in, const JointSample& sample) const {
-  return NodeJoint(in, in.cls->root(), sample);
-}
-
-std::optional<Vec3> Graph::LayerJointPosition(int layer, const JointSample& sample) const {
-  std::optional<Vec3> p;
-  for (const Instance* in : Layer(layer)) {
-    const std::optional<Vec3> q = JointPosition(*in, sample);
-    if (!q) continue;
-    const float w = p ? in->weight : 1.0f;
-    p = p ? Vec3{(q->x - p->x) * w + p->x, (q->y - p->y) * w + p->y, (q->z - p->z) * w + p->z} : *q;
-  }
-  return p;
 }
 
 // ---- clock ------------------------------------------------------------------------------------------------
@@ -1250,7 +1156,7 @@ void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync, cons
   ++in.updates;
 }
 
-pose::Pose Graph::InstancePose(const Instance& in, float t, const Clips& clips, const pose::Rig& rig) {
+pose::Pose Graph::InstancePose(const Instance& in, float t, const Clips& clips, const pose::Rig& rig) const {
   Instance c = in;
   pose::Commands cmds(0x2000, 0x32, 0x20);
   if (c.cls->nodes() == 0) {
@@ -1269,7 +1175,7 @@ pose::Pose Graph::InstancePose(const Instance& in, float t, const Clips& clips, 
       c.phase = inv * t1;
     }
     c.step = std::fabs(t1);
-    c.loops = c.prevLoops = 0;
+    c.loops = 0;
     c.stepPhase = c.step * inv;
     c.duration = dur;
     const Emit emit{cmds, clips};
@@ -1316,6 +1222,12 @@ std::vector<std::string> Animsets(std::string_view hero) {
     return {R"(characters\hero\hero_spiderman_milesmorales\miles_spiderman_traversal.animset)", master,
             R"(characters\hero\hma_master\miles_spiderman_base.animset)"};
   Fail("no animset stack for this hero");
+}
+
+std::string HeroModel(std::string_view hero) {
+  if (hero == "peter") return R"(characters\hero\hero_spiderman\hero_spiderman_body.model)";
+  if (hero == "miles") return R"(characters\hero\hero_spiderman_milesmorales\hero_spiderman_milesmorales.model)";
+  Fail("no model for this hero");
 }
 
 // ---- crossfades -------------------------------------------------------------------------------------------

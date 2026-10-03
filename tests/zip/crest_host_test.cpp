@@ -16,6 +16,7 @@
 // Jump; two runs give the same bytes (targeting, hero path). Printed: the counts and how far the hero is from the
 // crest end at the Jump.
 // Usage: crest_host <file.tslp> <perch.tpt> <zip.tzt> <data/anim/graph>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -210,7 +211,7 @@ struct Run {
   std::vector<uint8_t> out;
 
   Run(tslp::LedgeWorld& lw, const char* perchTuning, const char* zipTuning, const char* graphDir)
-      : v(lw.view()), perch(perchTuning, lw), anim(graphDir), zip(zipTuning, rng, trk, trkHost, momentum, camera, anim),
+      : v(lw.view()), perch(perchTuning, lw), anim(graphDir, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter"), zip(zipTuning, rng, trk, trkHost, momentum, camera, anim),
         ledges(lw, perch.components()) {}
 
   void log(const void* p, size_t n) {

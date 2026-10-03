@@ -75,12 +75,12 @@ public:
         const msm2::animgraph::Graph::RootPose a = rootMotion(in, t0, in.duration), b = rootMotion(in, 0.0f, t1);
         return {b.q, msm2::RotateInverse(a.t, q0) + b.t};
     }
-    // Model-space position of joint `hash` in a heroGraph() instance at its time (Graph::JointPosition over the
-    // baked joint tracks). Throws when the instance has no clip to pose or the joint is not baked.
+    // Model-space position of rig joint `hash` in a heroGraph() instance alone at its time (Graph::InstancePose,
+    // 0x28da520). Throws on a joint the hero's rig does not have.
     virtual msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const = 0;
-    // Model-space matrix of joint `hash` in the layer-0 pose before frameStart's advance (the posed model matrix
-    // entity+0xd8 that Anim_JointMatrix 0x2b15dc0 reads), rotation identity (only positions are baked); nullopt while
-    // layer 0 was empty. Throws on a joint frameStart does not pose.
+    // Model-space matrix of rig joint `hash` in the entity's pose (the posed model matrix entity+0xd8 that
+    // Anim_JointMatrix 0x2b15dc0 reads); nullopt before the graph's pose exists. Throws on a joint the rig does not
+    // have.
     virtual std::optional<msm2::Mat4> posedJoint(uint32_t hash) const = 0;
 };
 

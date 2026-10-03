@@ -24,18 +24,13 @@ namespace ag = msm2::animgraph;
 
 constexpr uint32_t kFallMode = 0xcf48f8a7, kFallModeAirPose = 0xc2b934e1, kIndex = 0x6db5aa73,
                    kIndexOne = 0x0434dc07;
-constexpr uint32_t kChest = 0x23d65072, kLocator = 0xe3a5e47f;  // SwingVars' joints
-// The wall crawl's and the AimAngleGenerator's: aimTarget, head, a_body, the wrists and the feet.
-constexpr uint32_t kPosed[] = {0x78d9813a, 0x37519912, 0x0b11bab9, 0x5cdc16fb, 0xc5acb805, 0x5b19cd33, 0x22e68930};
+constexpr uint32_t kPeter = 0x42e14ae8;  // 0x1069260 character id
 
-msm2::Mat4 atPosition(const msm2::Vec3& p) {
-    msm2::Mat4 m{};
-    m.r[0].x = m.r[1].y = m.r[2].z = m.r[3].w = 1;
-    m.r[3].x = p.x, m.r[3].y = p.y, m.r[3].z = p.z;
+msm2::pose::Matrix identity() {
+    msm2::pose::Matrix m{};
+    for (int i = 0; i < 4; ++i) m.m[i][i] = 1.0f;
     return m;
 }
-
-std::shared_ptr<const ag::Data> loadData(const std::string& dir) { return ag::Data::Load(dir + "/peter.tsag"); }
 
 ag::Pick picker() {
     auto rng = std::make_shared<std::minstd_rand>(1);
@@ -91,15 +86,19 @@ msm2::tracker::SetFallModeEvent FallModeEventOf(const ag::ClipEvent& e) {
     return out;
 }
 
-GraphSwingAnim::GraphSwingAnim(const std::string& dir)
-    : data_(loadData(dir)),
+GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero)
+    : data_(ag::Data::Load(dir + "/" + hero + ".tsag")),
       graph_(data_, picker()),
-      roots_(ag::RootTracks::Load(dir + "/peter_root.tsr")),
-      joints_(ag::JointTracks::Load(dir + "/peter_joints.tsj")),
+      roots_(ag::RootTracks::Load(dir + "/" + hero + "_root.tsr")),
+      archives_(msm2Dir),
+      rig_(archives_.Extract(ag::HeroModel(hero))),
+      clips_(archives_, ag::Animsets(hero)),
       list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())) {
+    if (hero != "peter") throw std::runtime_error("swing anim: the 0x1069260 character id of " + hero + " is not known");
     reset();
-    std::ifstream f(dir + "/peter_clips.tsv");
-    if (!f) throw std::runtime_error("cannot read " + dir + "/peter_clips.tsv");
+    const std::string clipsPath = dir + "/" + hero + "_clips.tsv";
+    std::ifstream f(clipsPath);
+    if (!f) throw std::runtime_error("cannot read " + clipsPath);
     std::string line;
     auto hex = [](const std::string& v) { return uint32_t(std::stoul(v, nullptr, 16)); };
     auto floats = [](const std::string& v) {
@@ -120,7 +119,7 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
         std::istringstream s(line);
         std::string cls, clip, var, frames, xVar, xs, leanVar, leans, modes, xInt;
         s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> modes >> xInt;
-        if (xInt.empty()) throw std::runtime_error("peter_clips.tsv: old format, rerun anim/bake_classes.py");
+        if (xInt.empty()) throw std::runtime_error(clipsPath + ": old format, rerun anim/bake_classes.py");
         baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
                             hexes(modes)};
     }
@@ -129,8 +128,8 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
 void GraphSwingAnim::reset() {
     graph_ = ag::Graph(data_, picker());
     events_.clear();
-    entityPose_ = {{kChest, std::nullopt}, {kLocator, std::nullopt}};
-    for (uint32_t h : kPosed) entityPose_[h] = std::nullopt;
+    pose_.reset();
+    next_.reset();
     select_ = {};
     select_.rng[0] = 123456789;  // without initAnimRng() the game's generator is not known; Marsaglia's seed
     select_.rng[1] = 362436069;
@@ -190,24 +189,29 @@ ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0,
 }
 
 msm2::Vec3 GraphSwingAnim::jointPosition(const ag::Instance& in, uint32_t hash) const {
-    const std::optional<msm2::Vec3> p = graph_.JointPosition(in, jointSample(hash));
-    if (!p) throw std::runtime_error("swing anim: instance joint read with no clip to pose");
-    return *p;
+    const msm2::Mat4 m = graph_.InstancePose(in, in.duration * in.phase, clips_, rig_).Joint(hash);
+    return {m.r[3].x, m.r[3].y, m.r[3].z};
 }
 
-ag::Graph::JointSample GraphSwingAnim::jointSample(uint32_t joint) const {
-    return [this, joint](uint32_t key, float time) { return joints_.At(graph_.data(), key, joint, time); };
+const msm2::pose::Pose& GraphSwingAnim::entityPose() const {
+    if (!pose_) throw std::runtime_error("swing anim: joint read before the graph's pose exists");
+    return *pose_;
 }
 
 std::optional<msm2::Mat4> GraphSwingAnim::posedJoint(uint32_t hash) const {
-    const std::optional<msm2::Vec3>& p = entityPose_.at(hash);
-    if (!p) return std::nullopt;
-    return atPosition(*p);
+    if (!pose_) return std::nullopt;
+    return pose_->Joint(hash);
 }
 
 void GraphSwingAnim::frameStart(float dt) {
-    for (auto& [joint, p] : entityPose_) p = graph_.LayerJointPosition(0, jointSample(joint));
-    graph_.Advance(dt, nullptr);
+    msm2::pose::Commands cmds(0x4000, 0x32, 0);
+    const ag::Graph::Emit emit{cmds, clips_};
+    graph_.Advance(dt, &emit);
+    cmds.Finish();
+    if (cmds.Nodes() != 0) {  // 0x28b3fc0 runs no evaluation job on an empty buffer: the entity keeps its pose
+        pose_ = std::move(next_);
+        next_ = msm2::pose::Run(cmds, rig_, identity());
+    }
     events_ = graph_.Events();
 }
 
@@ -216,21 +220,17 @@ msm2::Vec3 GraphSwingAnim::Engine::ToLocal(uint32_t attach, const msm2::Vec3& wo
     return world;
 }
 
-msm2::Mat4 GraphSwingAnim::Engine::JointA(uint32_t hash) {
-    const std::optional<msm2::Vec3>& p = a_.entityPose_.at(hash);
-    if (!p) throw std::runtime_error("swing anim: joint read with no layer-0 pose");
-    return atPosition(*p);
-}
+msm2::Mat4 GraphSwingAnim::Engine::JointA(uint32_t hash) { return a_.entityPose().Joint(hash); }
+
+msm2::Mat4 GraphSwingAnim::Engine::JointB(uint32_t hash) { return a_.entityPose().Locator(a_.rig_, hash); }
 
 msm2::Mat4 GraphSwingAnim::Engine::JointAnim(uint32_t hash) {
     const ag::Instance* in = a_.graph_.Current(0);
     if (!in) throw std::runtime_error("swing anim: instance joint read with layer 0 empty");
-    return atPosition(a_.jointPosition(*in, hash));
+    return a_.graph_.InstancePose(*in, 0.0f, a_.clips_, a_.rig_).Locator(a_.rig_, hash);
 }
 
 namespace {
-
-constexpr uint32_t kPeter = 0x42e14ae8;  // 0x1069260 character id
 
 struct InitEnv final : ag::GraphInitAnimEnv {
     const InitAnimHero& hero;

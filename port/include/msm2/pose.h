@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "msm2/animclip.h"
+#include "msm2/math.h"
 
 namespace msm2::pose {
 
@@ -89,6 +90,11 @@ struct Pose {
   std::vector<uint32_t> hashes;  // per rig joint, the joint hash
   std::vector<Matrix> model;     // per rig joint, model space under parent
   uint16_t flags;
+  // 0x2b15dc0: the model matrix of the rig joint `hash`; fails when the rig has none.
+  Mat4 Joint(uint32_t hash) const;
+  // 0x2b15fe0 / 0x28da620: the locator's offset (its rows, w 0, then 0 0 0 1) times its joint's model matrix
+  // (Mat4_Mul 0x31151c0).
+  Mat4 Locator(const Rig& rig, uint32_t hash) const;
 };
 
 // AnimOps_Run with the model matrices and the local pose out, no entity: commands finished, parent the matrix the
