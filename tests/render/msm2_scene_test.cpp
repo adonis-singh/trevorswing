@@ -38,6 +38,8 @@ uint16_t nearestHalf(float f) {
 }
 int main() {
     Context context({},true);Programs programs(context);
+    VkPhysicalDeviceProperties properties;vkGetPhysicalDeviceProperties(context.phys,&properties);
+    const double filterSteps=std::ldexp(1.,int(properties.limits.subTexelPrecisionBits));
     constexpr uint32_t side=32,mips=6;
     HeroEnvironment environment(context,side,mips);
     size_t checks=0,failures=0;uint32_t maximumHalfSteps=0;
@@ -87,12 +89,15 @@ int main() {
                 const double v=.5-.5*gta[1]/(1+std::abs(gta[2]));
                 const double px=u*2*s-.5,py=v*s-.5;
                 const int ix=int(std::floor(px)),iy=int(std::floor(py));
+                // Vulkan's reported subTexelPrecisionBits bounds fixed-point interpolation weights. Use that
+                // device contract rather than compare its sampler to ideal infinite-precision bilinear weights.
+                const double fx=std::round((px-ix)*filterSteps)/filterSteps,fy=std::round((py-iy)*filterSteps)/filterSteps;
                 for(size_t channel=0;channel<4;++channel) {
                     double expected=0;
                     for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx) {
                         const uint32_t sx=uint32_t(std::clamp(ix+dx,0,int(2*s)-1)),sy=uint32_t(std::clamp(iy+dy,0,int(s)-1));
                         expected+=halfValue(source[starts[mip]+4*(size_t(sy)*2*s+sx)+channel])*
-                                  (dx?px-ix:1-(px-ix))*(dy?py-iy:1-(py-iy));
+                                  (dx?fx:1-fx)*(dy?fy:1-fy);
                     }
                     uint16_t actual;std::memcpy(&actual,data.data()+8*((size_t(face)*s+y)*s+x)+2*channel,2);
                     const uint16_t reference=nearestHalf(float(expected));
@@ -133,7 +138,7 @@ int main() {
         }
     }
     failures+=textureUploads!=0||readbacks!=0||submissions!=0;
-    std::printf("environment:6 external frames,%zu half channels,max%u half steps,1 allowed; masks:6 counts,%zu exact words; in-frame image upload%zu/readback%zu/submission%zu; %zu failures\n%s\n",
-                checks,maximumHalfSteps,maskChecks,textureUploads,readbacks,submissions,failures,failures?"FAIL":"PASS");
+    std::printf("environment:6 external frames,%zu half channels,%u filter fraction bits,max%u half steps,1 allowed; masks:6 counts,%zu exact words; in-frame image upload%zu/readback%zu/submission%zu; %zu failures\n%s\n",
+                checks,properties.limits.subTexelPrecisionBits,maximumHalfSteps,maskChecks,textureUploads,readbacks,submissions,failures,failures?"FAIL":"PASS");
     return failures?1:0;
 }
