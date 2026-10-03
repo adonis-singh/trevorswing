@@ -15,6 +15,8 @@ struct Services {
     virtual void DeleteScene(void* scene)=0;  //2af3ee0, optional Creation+8 allocation
     virtual void DeleteOwnedData(void* slot)=0;  //29bf510, address of Creation+10, including null slot
     virtual void GenerationExhausted(Actor& actor)=0;  //307e3b0 warning before generation reread
+    virtual void DestroyActor(Actor& actor)=0;  //28a4ea0 actual components/asset/creation teardown
+    virtual void ClearUidMap(void* map)=0;  //3096df0 on manager+79e8
 };
 Creation* BuildCreation(void* assetRecord, Creation* out);  //28a7060; final4bytes untouched
 void DestroyCreation(Creation& creation, Services& services);  //28a8a60, not asset release
@@ -26,4 +28,5 @@ Actor* Lookup(const Pool& pool, uint32_t id);  //28a8970, generation+capacity ga
 uint32_t* Acquire(Pool& pool, uint32_t* out, Creation& creation, double now, Services& services);
 //2ce9260 only resets/enqueues. Caller must run actual actor/component/asset teardown before Free.
 bool Free(Pool& pool, Actor& actor, double now, Services& services);
+void ResetPool(Pool& pool, Services& services);  //2cef7f0, already configured/allocated storage
 }  // namespace msm2::actor

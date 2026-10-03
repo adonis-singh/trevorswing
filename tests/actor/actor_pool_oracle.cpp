@@ -1,4 +1,4 @@
-// Real28a48a0/28a5a40/29bd8c0/2960c60 remain intact; only external owned-data deletion/warning are controlled.
+// Real28a48a0/28a5a40/29bd8c0/2960c60 remain intact; teardown/warning/UID-map services are controlled.
 #include "msm2/actor.h"
 #include "pe.h"
 #include <algorithm>
@@ -36,7 +36,8 @@ std::vector<uint8_t> logs[2];
 unsigned side, failures;
 uint16_t warningGeneration;
 bool mutateWarning;
-uint64_t calls[9]{}, warnings, scenes, slots, emptyAcquires;
+bool shrinkOnDestroy;
+uint64_t calls[10]{}, warnings, scenes, slots, emptyAcquires, destroys, clears, zeroResets;
 template<class T> void log(const T& value) { auto* p=reinterpret_cast<const uint8_t*>(&value); logs[side].insert(logs[side].end(),p,p+sizeof value); }
 struct Env final : Services {
     void DeleteScene(void* scene) override {
@@ -54,10 +55,24 @@ struct Env final : Services {
         if(side)++warnings;
         if(mutateWarning)wr(actor.b+8,warningGeneration);
     }
+    void DestroyActor(Actor& actor) override {
+        log(uint32_t(4));log(uint64_t(&actor));log(actor);
+        if(side)++destroys;
+        wr<uint32_t>(actor.b+0x10,rd<uint32_t>(actor.b+0x10)&~uint32_t(0x200));
+        const auto n=rd<uint32_t>(live.pool.b+0x192c);
+        if(shrinkOnDestroy && n>1)wr<uint32_t>(live.pool.b+0x192c,n-1);
+    }
+    void ClearUidMap(void* map) override {
+        log(uint32_t(5));log(uint64_t(map));log(rd<uint32_t>(live.pool.b+0x1938));
+        if(side)++clears;
+        wr<uint64_t>(map,rd<uint64_t>(map)^0xa1704de0);
+    }
 } env;
 MSABI void sceneDelete(void* scene) { env.DeleteScene(scene); }
 MSABI void ownedDelete(void* slot) { env.DeleteOwnedData(slot); }
 MSABI void generationWarning(const char*,Actor* actor) { env.GenerationExhausted(*actor); }
+MSABI void actorDestroy(Actor* actor) { env.DestroyActor(*actor); }
+MSABI void uidClear(void* map) { env.ClearUidMap(map); }
 
 void prepare() {
     actorRandom.dirty(&live,sizeof live);
@@ -122,6 +137,8 @@ void run(ts::PeImage& exe,unsigned kind,unsigned index,unsigned alias,bool nativ
         live.result=reinterpret_cast<uint64_t>(native ? reinterpret_cast<uint32_t*(MSABI*)(Pool*,uint32_t*,Creation*)>(exe.at(0x2ce5240))(&live.pool,&live.output,&live.creation) : Acquire(live.pool,&live.output,live.creation,now,env));break;
     case 8:
         live.result=native ? reinterpret_cast<bool(MSABI*)(Pool*,Actor*)>(exe.at(0x2ce9260))(&live.pool,&actor) : Free(live.pool,actor,now,env);break;
+    case 9:
+        if(native)reinterpret_cast<void(MSABI*)(Pool*)>(exe.at(0x2cef7f0))(&live.pool);else ResetPool(live.pool,env);break;
     }
 }
 }  // namespace
@@ -132,11 +149,14 @@ int main() {
     exe.patch_jump(0x2af3ee0,reinterpret_cast<void*>(sceneDelete));
     exe.patch_jump(0x29bf510,reinterpret_cast<void*>(ownedDelete));
     exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(generationWarning));
+    exe.patch_jump(0x28a4ea0,reinterpret_cast<void*>(actorDestroy));
+    exe.patch_jump(0x3096df0,reinterpret_cast<void*>(uidClear));
     constexpr unsigned chains=20000, steps=16;
     for(unsigned chain=0;chain<chains;++chain) {
         prepare();
         for(unsigned step=0;step<steps;++step) {
-            unsigned kind=unsigned(actorRandom.next()%9), index=unsigned(actorRandom.next()%rd<uint32_t>(live.pool.b+0x192c));
+            if(!rd<uint32_t>(live.pool.b+0x192c))prepare();
+            unsigned kind=unsigned(actorRandom.next()%10), index=unsigned(actorRandom.next()%rd<uint32_t>(live.pool.b+0x192c));
             // Reset/Initialize only detached actor fixtures; retain valid free-list pointers for later pool calls.
             if(kind==3 || kind==4) prepare();
             index%=rd<uint32_t>(live.pool.b+0x192c);
@@ -148,6 +168,8 @@ int main() {
             if(kind==4 && alias==5)std::memcpy(live.actors[index].b+0x30,live.creation.b,sizeof live.creation.b);
             live.now=actorRandom.next();
             mutateWarning=bool(actorRandom.next()&1);warningGeneration=uint16_t(actorRandom.next());
+            shrinkOnDestroy=bool(actorRandom.next()&1);
+            if(kind==9 && actorRandom.next()%8==0) { wr<uint32_t>(live.pool.b+0x192c,0);++zeroResets; }
             if(kind==7 && !rd<Actor*>(live.pool.b+0x1918))++emptyAcquires;
             std::memcpy(&before,&live,sizeof live);logs[0].clear();logs[1].clear();
             side=0;run(exe,kind,index,alias,true);std::memcpy(&expected,&live,sizeof live);
@@ -164,8 +186,8 @@ int main() {
             if(kind==3 || kind==4)prepare();
         }
     }
-    for(unsigned kind=0;kind<9;++kind) { std::printf("root%u calls%llu\n",kind,(unsigned long long)calls[kind]);if(!calls[kind])++failures; }
-    if(!warnings || !slots || !scenes || !emptyAcquires)++failures;
-    std::printf("actor_pool_oracle %u retained chains/%u calls, warnings%llu/scene%llu/owned%llu/empty%llu, whole-state+order failures%u\n",chains,chains*steps,(unsigned long long)warnings,(unsigned long long)scenes,(unsigned long long)slots,(unsigned long long)emptyAcquires,failures);
+    for(unsigned kind=0;kind<10;++kind) { std::printf("root%u calls%llu\n",kind,(unsigned long long)calls[kind]);if(!calls[kind])++failures; }
+    if(!warnings || !slots || !scenes || !emptyAcquires || !destroys || !clears || !zeroResets)++failures;
+    std::printf("actor_pool_oracle %u retained chains/%u calls, warnings%llu/scene%llu/owned%llu/empty%llu/destroy%llu/mapClear%llu/zeroReset%llu, whole-state+order failures%u\n",chains,chains*steps,(unsigned long long)warnings,(unsigned long long)scenes,(unsigned long long)slots,(unsigned long long)emptyAcquires,(unsigned long long)destroys,(unsigned long long)clears,(unsigned long long)zeroResets,failures);
     return failures ? 1 : 0;
 }

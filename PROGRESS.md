@@ -1664,6 +1664,22 @@ including fullpose,command-time,graph query/blend and Run/Ground/Crawl. Broad na
 evidence unchanged; event delivery/replay/runtime consumer pending. docs/log/anim-blend.md.
 2026-10-04 engine-render: controlled cone draw ef7e957b5 passes12 native Peter/Miles frames, actual320B source-record guards, ordered current/prior9-joint GPU skin, resize/hero replacement and two held-GPU draw/release gates. Independent six cone+core/knot draw42,024,960 words0; native skin18 cases0. Viewed native-scene/cone-snapshots/sheet.jpg: raised-arm crouches with dark fans above sunny/dusk roofs. Actual cone pixels are lightable Uber kind6, previously skipped by scene lighting; native Uber original programs/queues are in progress, appearance and live producer remain open. Queue shared e6236ae56 independent2,311,082 checks0/Vulkan clean; full lighting verdict pending. No Feel/verified claim. UI pump814f1c5bc realX11 key refresh/event retention/worker guard PASS;12 old window/paint PNGs exact,1,156,608 RGB0,Vulkan clean,viewed window/pump/sheet.jpg (colour/brush fields, no character). Docs/log/engine-render.md retains failures and exact evidence paths.
 
+2026-10-04 01:49 — Native actor identity/pool lifecycle prerequisite (lead)
+
+Shared6e91074fb Linux/WindowsPASS;9 native roots run20k retained chains/320k calls
+with0 whole-state/callee-order differences. Includes dirty untouched bytes,last4
+creation bytes,aliasID reload order,reference count wrap/validity,real native asset
+retain+table ctor,active-list swap deletion,free-queue/generation and failed acquire.
+3,181 warnings,18,432 scene deletes,36,978 owned-data calls,1,671 empty acquires.
+First4654 oracle caught8,916 alias-only read-order failures;corrected port order,
+retained first log. Published owned source hashes equal tested worktree despite
+transient completed Git repack warnings in headcheck log;no Git object edits made.
+
+This ports allocation/lifetime numerics only. Actual pool/configured storage and
+actor resource38/40 placement/loading/release/component startup remain required.
+Game has no live native actor yet;wind/audio must not use a metadata AssetId or
+invented sender. Evidence data/scratch/lead/game-loop/actor-pool.
+
 2026-10-04 01:31 — Actual SDL input provider bound to standalone Game/native imports (lead)
 
 Shared d751ee319 Linux/Windows PASS. Existing live_pad fixture now uses the actual
@@ -1753,18 +1769,3 @@ Published28c3a3017 Linux/WindowsPASS:originalcallback1,600,000 calls/1,600,000 s
 
 Published a0392b829 binds actualXInput provider throughoriginalIAT2/3; vehicle/lead own originaladapter and actualSDLproducer. Published efa75021d nativeposted queue/guestWait/Peek passes61 originalMSG48+outputguards/newness/productionGPR/XMM/stack/error/lifetime checks0; a peekedoldmessage cannotwake, a reallaterpost wakes theparkedguest. TheactualSDL/nativepostedmessage producer remainsmandatory; sourceclock/point are not synthesized, system/key/timer/paint and lifecycle conversions remainrequired. Evidence scratch/engine-ambient/boot/{window-flags,message}-shared.log,boot-flags-shared.log and originalprobe/window-messages.out.
 
-2026-10-04 01:49 — Native actor identity/pool lifecycle prerequisite (lead)
-
-Shared6e91074fb Linux/WindowsPASS;9 native roots run20k retained chains/320k calls
-with0 whole-state/callee-order differences. Includes dirty untouched bytes,last4
-creation bytes,aliasID reload order,reference count wrap/validity,real native asset
-retain+table ctor,active-list swap deletion,free-queue/generation and failed acquire.
-3,181 warnings,18,432 scene deletes,36,978 owned-data calls,1,671 empty acquires.
-First4654 oracle caught8,916 alias-only read-order failures;corrected port order,
-retained first log. Published owned source hashes equal tested worktree despite
-transient completed Git repack warnings in headcheck log;no Git object edits made.
-
-This ports allocation/lifetime numerics only. Actual pool/configured storage and
-actor resource38/40 placement/loading/release/component startup remain required.
-Game has no live native actor yet;wind/audio must not use a metadata AssetId or
-invented sender. Evidence data/scratch/lead/game-loop/actor-pool.

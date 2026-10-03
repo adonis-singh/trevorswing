@@ -135,4 +135,33 @@ bool Free(Pool& pool,Actor& actor,double now,Services& services) {
     write(pool.b+0x1920,&actor);
     return true;
 }
+void ResetPool(Pool& pool,Services& services) {
+    if (!read<uint32_t>(pool.b+0x192c)) {
+        write<uint32_t>(pool.b+0x1928,0);
+        write<uint64_t>(pool.b+0x1918,0);
+        write<uint64_t>(pool.b+0x1920,0);
+        write<uint32_t>(pool.b+0x1950,0);
+        return;
+    }
+    auto* actor=ptr<Actor>(pool,0x1910);
+    for (int32_t i=0;i<read<int32_t>(pool.b+0x192c);++i,++actor)
+        if (read<uint32_t>(actor->b+0x10)&0x200) services.DestroyActor(*actor);
+    auto* first=ptr<Actor>(pool,0x1910);
+    const int32_t count=read<int32_t>(pool.b+0x192c);
+    write(pool.b+0x1918,first);
+    write<uint32_t>(pool.b+0x1928,0);
+    write<uint32_t>(pool.b+0x1950,0);
+    write(pool.b+0x1920,first+count-1);
+    actor=first;
+    for (int32_t i=0;i<read<int32_t>(pool.b+0x192c);++i,++actor) write(actor->b,actor+1);
+    write<uint64_t>(ptr<Actor>(pool,0x1920)->b,0);
+    const size_t flagBytes=size_t((uint32_t(read<int32_t>(pool.b+0x192c))+63)>>6)*8;
+    std::memset(ptr<void>(pool,0x7a20),0,flagBytes);
+    std::memset(ptr<void>(pool,0x7a28),0,flagBytes);
+    std::memset(ptr<void>(pool,0x79e0),0,size_t(read<int32_t>(pool.b+0x192c))*8);
+    std::memset(ptr<void>(pool,0x1930),0xff,size_t(read<int32_t>(pool.b+0x192c))*4);
+    std::memset(ptr<void>(pool,0x1940),0xff,size_t(read<int32_t>(pool.b+0x192c))*4);
+    write<uint32_t>(pool.b+0x1938,0);
+    services.ClearUidMap(pool.b+0x79e8);
+}
 }  // namespace msm2::actor
