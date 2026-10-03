@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <unordered_map>
 #include "vk.h"
 
 namespace tse::vk {
@@ -181,6 +182,10 @@ class Programs {
   struct Batch;
   std::unique_ptr<Batch> batch_;
   std::map<std::vector<uint32_t>, std::unique_ptr<Pipeline>> pipelines_;
+  struct ProgramCode {std::vector<uint32_t> words;uint32_t id;};
+  std::unordered_map<size_t,std::vector<ProgramCode>> programCodes_;
+  uint32_t nextProgramId_=0;
+  uint32_t programId(const std::vector<uint32_t>& program);
   std::map<std::array<uint32_t,5>,VkSampler> samplers_;  // immutable sampler state, shared by all frame draws
   Stats stats_;
   Surface surface(uint32_t width, uint32_t height, VkFormat format);

@@ -98,6 +98,35 @@ int main() {
     if(!rejected||gpu.stats().pipelineBuilds!=beforeAmbiguous.pipelineBuilds||
        gpu.stats().submissions!=beforeAmbiguous.submissions)
         throw std::runtime_error("ambiguous mutable descriptor reached GPU");
+    // Mutate a same-sized shader at the same address, then restore it and use an equal copy at another address.
+    // Independent pixels detect stale pointer/hash keys; pipeline counters distinguish reuse from recompilation.
+    auto changedConsumer=consumer;size_t constant=0;
+    for(size_t at=5;at<changedConsumer.size();) {
+        const uint32_t count=changedConsumer[at]>>16,opcode=changedConsumer[at]&65535;
+        if(!count||count>changedConsumer.size()-at)throw std::runtime_error("queue fixture SPIR-V instruction");
+        if(opcode==43&&count==4&&changedConsumer[at+3]==2047) {
+            if(constant)throw std::runtime_error("queue fixture mask is ambiguous");constant=at+3;
+        }
+        at+=count;
+    }
+    if(!constant)throw std::runtime_error("queue fixture mask absent");
+    const VkFormat keyFormat=VK_FORMAT_R32_UINT;auto keyTarget=gpu.createTargets(16,4,{&keyFormat,1});
+    std::vector<uint32_t> keyWork{1};
+    Programs::Resources keyResources;
+    keyResources.buffers={{{1,56},Programs::BufferKind::UniformTexel,&keyWork}};
+    keyResources.residentImages={{{5,0},&keyTarget->colour[0],VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}};
+    auto keyCheck=[&](const auto& program,uint32_t minX,uint64_t builds) {
+        const auto before=gpu.stats();gpu.beginBatch();gpu.clearTargets(*keyTarget);
+        gpu.compute(program,1,keyResources);gpu.endBatch();
+        if(gpu.stats().pipelineBuilds-before.pipelineBuilds!=builds)throw std::runtime_error("content pipeline cache rebuild/reuse differs");
+        std::array<std::vector<uint32_t>,1> pixels;std::vector<uint32_t> depth;gpu.readTargets(*keyTarget,pixels,depth);
+        for(uint32_t y=0;y<4;++y)for(uint32_t x=0;x<16;++x)
+            if(pixels[0][y*16+x]!=uint32_t(x>=minX&&x<minX+8))throw std::runtime_error("content pipeline cache selected stale code");
+    };
+    keyCheck(changedConsumer,8,1);changedConsumer[constant]=2046;keyCheck(changedConsumer,0,1);
+    changedConsumer[constant]=2047;keyCheck(changedConsumer,8,0);
+    const auto equalCopy=consumer;keyCheck(equalCopy,8,0);
+    std::puts("content pipeline identity: same-address/same-size edit,restore,equal-copy pixels+cache PASS");
     std::mt19937 rng(20261003);
     size_t checks = 0, differences = 0;
     for (const auto [w,h] : std::array<std::pair<uint32_t,uint32_t>,6>{{{64,32},{67,39},{9,7},{127,65},{256,384},{1,1}}}) {

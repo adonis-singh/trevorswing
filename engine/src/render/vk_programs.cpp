@@ -9,6 +9,8 @@
 #include <mutex>
 #include <set>
 #include <stdexcept>
+#include <string_view>
+#include <limits>
 
 namespace tse::vk {
 
@@ -570,6 +572,14 @@ std::unique_ptr<Programs::Texture> Programs::createTexture(const Image& image) {
   return out;
 }
 
+uint32_t Programs::programId(const std::vector<uint32_t>& program) {
+  const std::string_view bytes(reinterpret_cast<const char*>(program.data()),program.size()*sizeof(uint32_t));
+  auto& bucket=programCodes_[std::hash<std::string_view>{}(bytes)];
+  // Hashing only selects a bucket; whole-content equality owns identity, including collisions and same-size edits.
+  for(const auto& code:bucket)if(code.words==program)return code.id;
+  if(nextProgramId_==std::numeric_limits<uint32_t>::max())throw std::length_error("MSM2 shader identity capacity");
+  const uint32_t id=nextProgramId_++;bucket.push_back({program,id});return id;
+}
 void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups, uint32_t groupsY, uint32_t groupsZ, DeviceBuffer* indirect, size_t indirectOffset) {
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
   if (d && d->residentIndices && (!d->indices || d->residentIndices->device_ != device_ ||
@@ -608,7 +618,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   }
   const uint32_t nsets = layout.empty() ? 0 : layout.rbegin()->first + 1;
   // Pipeline compatibility depends on the declared layout, attachments and programs, never on resource
-  // addresses. Keep the full key rather than trusting a shader hash; a repeated mesh/frame builds nothing.
+  // addresses. Program IDs refer to owned, whole-content-checked code, never just a hash or borrowed address.
   std::vector<uint32_t> key{d ? 1u : 0u, uint32_t(r.pushConstants.size()), nsets};
   for (const auto& [s, bs] : layout) {
     key.insert(key.end(), {s, uint32_t(bs.size())});
@@ -618,8 +628,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     }
   }
   auto programKey = [&](const std::vector<uint32_t>& program) {
-    key.push_back(uint32_t(program.size()));
-    key.insert(key.end(), program.begin(), program.end());
+    key.push_back(programId(program));
   };
   if (d) {
     key.push_back(uint32_t(d->resident ? d->resident->colour.size() : d->targets.size()));
