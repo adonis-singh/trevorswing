@@ -31,6 +31,43 @@ static_assert(sizeof(IdleData) == 0x40 && offsetof(IdleData, facing) == 0x23 && 
               offsetof(IdleData, flags) == 0x34 && offsetof(IdleData, speedScale) == 0x36);
 IdleData MakeIdleData(uint32_t typeId);
 
+// The classes TransitionIdle requests: HeroStateIdle, HeroStateAlertedIdle (combat stance 1 or 2) and
+// HeroStateIdleChargeJump (the traversal tracker charging a jump).
+constexpr uint32_t kIdleClass = 0xb2503d0, kAlertedIdleClass = 0xb24f340, kIdleChargeJumpClass = 0xb2504c0;
+
+// HeroTransitionManager +0x68 TransitionIdle 0x1103080(tm, force, a3, a4, animFlag, anim, dir, speedScale, a9, a10,
+// a11, a12, ease, a14).
+struct TransitionIdleArgs {
+  bool force;         // vf+0x298's third argument; skips the 0x1138320 gate
+  bool a3, a4;        // data flags bits 0, 1
+  bool animFlag;      // bit 3, the anim into +0x2f
+  uint32_t anim;      // -1: 0xc4a88e8a
+  const Vec3* dir;    // 0x1361f90: +0x23 and bit 4
+  float speedScale;   // +0x36
+  bool a9, a10;       // bits 2, 5
+  bool a11;           // bit 7; with it bit 6 unless a14 and the goto driver is not done
+  bool a12;           // bit 8
+  float ease;         // +0x3a
+  bool a14;
+};
+
+// TransitionIdle's callees; [cache] is TM +0x658.
+struct TransitionIdleEnv {
+  virtual bool TmA0(uint32_t anim) = 0;            // tm vf+0x2a0(anim) with anim 0
+  virtual bool Alerted() = 0;                       // [cache+0x128] +0x68 != 0
+  virtual bool TmA298(uint32_t anim, bool force) = 0;  // tm vf+0x298
+  virtual bool Gate() = 0;                          // 0x1138320(tm)
+  virtual float TrackerCharge() = 0;                // [cache+0x250] +0x2fc
+  virtual bool InChargeJump() = 0;                  // [0xb223c48] set and ClassInfo_IsA 0x29ba530(it, 0xb2504c0)
+  virtual const int32_t* CombatStance() = 0;        // [cache+0x2a8] +0x50, null without the component
+  virtual bool HasGoto() = 0;                       // [cache+0x2c8]
+  virtual uint8_t GotoStance() = 0;                 // 0x30bcfd0([0x9e9ba70], 0x1097d70(goto))
+  virtual bool GotoDone() = 0;                      // 0x10981e0(goto)
+  virtual bool Request(uint32_t cls, const IdleData& d) = 0;  // [tm+0x50] vf+0x50(cls, &d)
+};
+// tm7c0: TM +0x7c0; typeId: the IdleData type id, u32 global 0xb25044c.
+bool TransitionIdle(const TransitionIdleArgs& a, uint32_t tm7c0, uint32_t typeId, TransitionIdleEnv& env);
+
 struct IdleProc {
   uint8_t base[0x100];    // HeroState processor: +0x10 actor, +0xf0 HeroPointerCache
   uint32_t combat;        // +0x100 [cache+0xd0] 0x3747230 handle id, 0 without

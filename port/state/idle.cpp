@@ -52,6 +52,54 @@ IdleData MakeIdleData(uint32_t typeId) {
   return d;
 }
 
+bool TransitionIdle(const TransitionIdleArgs& a, uint32_t tm7c0, uint32_t typeId, TransitionIdleEnv& env) {
+  const uint32_t anim = a.anim == 0xffffffffu ? 0xc4a88e8au : a.anim;
+  uint32_t dataAnim = a.animFlag ? anim : 0;
+  if (env.TmA0(0)) return true;
+  if (env.Alerted() && env.TmA298(dataAnim, a.force)) return true;
+  if (!a.force && !(tm7c0 >> 4 & 1) && env.Gate()) return false;
+  uint32_t cls = kIdleClass;
+  bool animFlag = a.animFlag;
+  if (!(sf(env.TrackerCharge()) <= F(0x38d1b717))) {
+    if (!env.InChargeJump()) {
+      cls = kIdleChargeJumpClass;
+      animFlag = true;
+      dataAnim = 0xf6231f8bu;
+    }
+  } else if (const int32_t* stance = env.CombatStance(); stance && (*stance == 1 || *stance == 2)) {
+    cls = kAlertedIdleClass;
+  }
+  uint8_t stance = 1;
+  if (env.HasGoto()) stance = env.GotoStance();
+  IdleData d = MakeIdleData(typeId);
+  d.stance = int8_t(stance);
+  uint16_t flags = 0;
+  if (a.a3) flags |= 1;
+  if (a.a4) flags |= 2;
+  if (animFlag) flags |= 8;
+  if (a.a9) flags |= 4;
+  d.f3a = a.ease;
+  if (a.a10) flags |= 0x20;
+  d.speedScale = a.speedScale;
+  d.anim = dataAnim;
+  if (a.a12) flags |= 0x100;
+  const bool gotoDone = env.HasGoto() && env.GotoDone();
+  const bool keep = a.a14 && !gotoDone;
+  if (a.a11) {
+    flags |= 0x80;
+    if (!keep) flags |= 0x40;
+  } else if (gotoDone) {
+    flags |= 0x40;
+  }
+  if (a.dir) {
+    d.facing = *a.dir;
+    flags |= 0x10;
+  }
+  d.flags = uint8_t(flags);
+  d.f35 = uint8_t(flags >> 8);
+  return env.Request(cls, d);
+}
+
 void IdleProcReset(IdleProc& p, const IdleGlobals& g, IdleProcEnv& env) {
   env.InitProcessor();
   env.SetProcFlags(0x41);
