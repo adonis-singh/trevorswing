@@ -637,7 +637,7 @@ Both reorders retry the same index after a move.
   (NegElev) within that (i pitch < j pitch) or `fov/90 * 5 deg` (fov = view `+0xf0`), angle differences
   wrapped with floor.
 
-## 6b. HeroStateZipToWall: point launch onto a wall spot (medium, from disassembly; mostly not ported)
+## 6b. HeroStateZipToWall: point launch onto a wall spot (core ported; request/placement partial)
 
 Classes: processor HeroStateZipToWall (vtable 0x5464f68, 0x5f0 bytes, derives from HeroStateZipToPointLaunch),
 driver HeroStateZipToWallLocal (vtable 0x54650f0, 0x410 bytes, derives from ZipToPointLaunchLocal). ClassInfo
@@ -726,7 +726,7 @@ vf131 0x111e330 `(HTM, flags)`, zip onto the targeting's wall target (ported: Tr
 
 Transition data (0xb4, init 0x13b25a0 = point launch init 0x139e3a0 then): `+0x00` type word (.data
 0xb256530), `+0x04` size 0xb4, `+0x88` wall normal in the target entity's space (0x3535910: world direction
-to local), `+0x94` a second vector (zeroed; set by vf131/vf132, not decoded), `+0xa0` / `+0xa8` handles,
+to local), `+0x94` reference direction in target space (zero means use target-minus-planted), `+0xa0` / `+0xa8` handles,
 `+0xb0` byte.
 
 Processor overrides (base in parentheses):
@@ -738,9 +738,9 @@ Processor overrides (base in parentheses):
   any of its components exceeds 1e-4 (0x52f7dd4) in magnitude, else d minus its n part normalized
   (max-abs scale, then length) when |n.y| > 0.8 (0x530ba68), else (0, 1, 0). When `+0x540`
   resolves to a LedgePath with `+0x5f` == 4: closest parameter 0x29e7250(path, P, 8), tangent
-  0x310f410(path+0x80, t) through the path's rows, sign-flipped to agree with f (or with d when `+0x5dc` is
-  zero) -> f. out = 0x31151c0(0x311dec0(P, n, f), `+0x144`).
-- vf21 0x13b20a0: 0 when 0x13a0000(this, 0), else vf20.
+  0x310f410(path+0x80, t) through the path's rows, kept only when its dot with f (or d without a
+  reference) is positive; otherwise sign-flipped, including zero/unordered -> f. out = 0x31151c0(0x311dec0(P, n, f), `+0x144`).
+- vf21 0x13b20a0 (ported WallTimeToTarget): 0 when 0x13a0000(this, 0), else vf20.
 - vf27 0x13b2360: base 0x139b4d0, then `+0x584` = 0x31151c0(`+0x544`, `+0x104`) and `+0x5d0` = `+0x5c4`
   through the rows `+0x104/+0x114/+0x124` (world normal).
 - vf31 0x13b2310 anim event: when the event's phase is `+0x4c4`: `+0x5e8` = 0x3257000(`+0x10`, 0x669c4718),
@@ -774,6 +774,12 @@ Driver overrides:
   world point and normal to C+0x488..+0x49c and `+0x3e0` (15 or -1 from C+0x3e0 == 15).
 - vf26 0x13b39b0 aim offset: 0.5 * `+0x3b4` through TargetWorld `+0x1dc` (ported: WallAimOffset,
   `launch_driver_oracle`).
+
+Curve-frame validation (ea43f70f): launch_wall_oracle calls the original closest-spline/tangent code,
+patching only entity resolution. 100,000 paths, including 16,832 straight paths, transformed/scaled
+splines, missing/other-type entities and zero displacement: 0 mismatches. launch_query_oracle compares
+vf21 on 1,000,000 processor states: 0 mismatches. Shared Linux and Windows plugin builds pass;
+recorded curve replay still needs a ZipToWall take with the full path/arrays in pz_fpath.
 
 ## 7. Launch points in level data
 

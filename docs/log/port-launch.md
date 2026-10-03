@@ -6,235 +6,32 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 
 ## Handoff
 
-- Current (10-01 22:05, launch-port). (a) Test set testset.1001-1957 (my build of ~20:40, verify_sessions
-  -R launch_, data/scratch/hc-launch/ts1957): 17 of the 20 recorded tests 0 mismatches on 19+ sessions.
-  launch_issue point_launch 30 'aim sample': fixed by testset-verify's ea866fc1 (driver pi_aim calls).
-  launch_post 'sphere radius' (point_launch 2; web_zip, hitches, web_wings on the 17:27 set) and launch_build
-  zip_fan frame 5228 candidate +0xb0 (component 0x205d1c90 flags 0x040000ed at entry, 0x040000ef copied; the
-  next frame's entry has ef) are races with another thread on the hero bound / LedgePath +0x78. 466f5cea and
-  d8afd390 accept the value at exit when the spec dumps it (`post hero [[@rcx+0x10]] 0x80` on pf_post, `post
-  comp [@rdx+0x58] 0x90` on pb_build/pa_build, handed to msm2-harness 22:00); until then they stay mismatches.
-  launch_wall EMPTY: no ZipToWall in the set.
-  (b) GTA: launch6-20261001-180624 and launch8-20261001-225142 (demo_launch.py air): two point launches with
-  launch jumps and a grounded hand-back. Ground point launch (08fccc1a): `demo_launch.py ground` gives gta jump
-  gta in launch7/launch9, because host.cpp:153 skips ground() while IS_PLAYER_FREE_AIMING and GTA's LT aims on
-  foot (proposed to gta-host 23:25: disable INPUT_AIM 25 in traversal mode, drop !aiming). Offline the launch
-  takes with GTA's recorded camera (pitch -3 and -8.8), so the camera is not it. Offline with swing-host's
-  ebba9a72: data/tmp/lp_tg/ground_launch.pad at heading 200 gives point_launch@40 -> launch_jump@132.
-  Side-by-side: launch9-20261001-225649 recorded sbs_point_launch.mkv; `sbs_host.py render <session>
-  point_launch` fails on sidebyside's latency range check (103.9 ms), reported.
-  (c) HostLaunch root records and facing come from SwingAnim::rootMotion / anim::RequestFacing (5d029b88,
-  ca692ed8). Left: the graph +0x48 root hold, the intro probe (never reached in a recording).
-  (d) ZipToWall is MSM2-only. From the asset DAG, the only open-world zone placing ZipToWallMarkup
-  (vol_ziptowallmarkup.actor) is tile_g09_gameplay.zone (MSM2 x -646..-505, z -2038..-1906); the other 18 are
-  mission overlays. A test-set session would need a save in g09 and the markup spot (zone actor placements are
-  not decoded, assets/ATTACH_DATA.md). dev/ztw-1..-4 had none and are deleted.
-  (e) Point launch from the wall crawl on the host (a4017f3f, e4309bc1, 10-02 00:05). HostWallCrawl's
-  TmWebZip calls WallCrawlHost::webZip(0x802) -> Ported::webZipLaunch (shared with the ground check);
-  CrawlNext::PointLaunch -> launchEnter(). launchMotion builds the hero matrix from the hold's up axis (the
-  wall normal after a crawl) instead of throwing. HostLaunch::enter seeds processor +0x384 PlantedHero with the
-  hero matrix: pe_enter pre dumps in testset.1001-1957 point_launch (5, one off a wall, F82 0x30) and
-  high_swings (1) have rows 1 and 3 equal to [[rcx+0x10]]; the tuning dump's stale value had moved the hero
-  132 m. Offline (data/scratch/launch-port/crawl_launch pads, a scratch try/return around camera mode 2):
-  wall_crawl@135 -> point_launch@148, intro 25 frames, approach 36, approach2 10, then CheckExits takes TmFall:
-  the path sweep hits the wall because the frozen camera picked a target behind it (dot with the wall normal
-  -37). Needs camera-port's mode 2 to choose a target in front of the wall; MSM2's sbs point_launch does
-  WallCrawlIdle 266 -> ZipToPointLaunch 335 -> Jump 399.
-  00:50, with camera-port's mode 2 (6a54f2b4) and MSM2's input (point_launch pad 295-335: rx 30 frames, 10
-  idle, LT+RT): data/scratch/launch-port/cr_45_1.pad (rx -32767 for 45 frames) gives wall_crawl@135 ->
-  point_launch@210 -> launch_jump@407 at (229.0, -858.1, 39.2), 47 m, flight 28-29 m/s. Phase times vs MSM2's
-  wall launch (pr_rate +0x480, frame qpc): intro 0.417 / 0.373 s, approach 0.600 / 0.616, approach2 0.167 /
-  0.171; MSM2's target was 6.4 m up the wall, so its fly (0.284 s) is not comparable. 30 and 60 frames of rx
-  find no target at this wall.
-  (f) Camera shake (10-02 01:30): ported in `port/camerashake/shake.cpp` (oracle counts in PENDING) and
-  hosted as `msm2host::HostShakes` (ec93400b), run by Ported::cameraFrame on the rendered camera after the
-  camera tree; the hero still reads the unshaken matrix. Needs `data/gta/tuning/camerashake.tcs`
-  (`python3 gta/plugin/tools/camera_shakes.py`, from the typed .config.json files; makePorted throws without
-  it). HostLaunch spawns PointLaunch_Flight (0x832e6c2508e29f03, flag 1) with the 0x13abba0 fade and
-  pointlaunch_basejump (HeroPointLaunchConfig +0xd4) on exit. Offline tse_game against main's build, same
-  pads: ground_launch.pad (170 -835 31 200) camera differs on 169 frames from 64 (flight) through the
-  landing, max 0.25 deg; cr_45_1.pad only after launch_jump (32 frames, max 0.85 deg): UpdateMotion's
-  flight-shake condition never holds on this wall launch (which term is not traced; OnEnter clears +0x3a8
-  bit 4 when +0x3a9 bit 5 is set). Hero path identical in both. Other spawners (dive ShakeFallDiveFlight,
-  zip) can call HostShakes::spawn/stop.
-  (g) Exit data sets (10-02 02:20, 47a7730d). The getters 0x107c920 / 0x107d6a0 / 0x107ddf0 search an
-  array of PointLaunchExitDataSet (0x1fb4db0: pointer +0x30, count +0x38, 0x130 each) for ApplyMode +8
-  (enum table 0x9c46548: 0 kDefault, 1 kIndoor, 2 kOutdoor, 3 kAutoVault, 4 kPerchToPerch): first in the
-  point launch setup volume 0x1452810 finds (hero_pointlaunch_setup_indoor / _openwater), then in the hero
-  config ([cfg+0x48]+0x60, +0x40 or +0x2af0, then +0x1f0+0x68). Default: kIndoor if 0x11389b0 (HTM +0x7ff bit
-  2) else kOutdoor, else kDefault; +0x3a5 bit 3 (td +0x83 bit 2, short perch launches) kPerchToPerch; +0x3a9
-  bit 0 kAutoVault. dev/launch-sets-2 (full point_launch pad, 2 launches): one default walk dumped all 4
-  elements (pl_set_elem). launch.tpl TSPL0003 = `python3 gta/plugin/tools/launch_tuning.py
-  data/gta/tuning/launch.tpl dev/launch-sets-2`; cfg and the kDefault set equal the old file except pointer
-  words. The old launch.tpl's dev/launch-19/-20 are gone. The sbs point_launch roof slice (Idle 631 ->
-  ZipToPointLaunch 650) launches offline at the sbs spot with heading 315 (41 m) and 135 (perch, 1.5 m).
-- Earlier (10-01 12:10, launch-port). HeroStateZipToWall ported in 141284e: `port/launch/wall.cpp`,
-  `msm2/launch_wall.h` (processor vf10/11/27/31/32/34/40, frame 0x13b2630, BasisFromUpRef 0x311dec0, driver
-  vf10-13), plus WarpToFrame 0x13a32d0 and LateRoot 0x13a3a90 in proc.cpp. `launch_wall_oracle`: 12 parts, 0
-  mismatches (counts in PENDING). The oracle runs the startup initialisers 0x294f60/0x294fa0 because the
-  3x3 identity at 0xa019950 is incomplete in the file. Test set: launch_proc 1,885,915 and launch_driver
-  426,522 checks on point_launch, 0 mismatches. Next: (1) dev/ztw-2 (`zsh data/tmp/rec_ztw2.sh`, log
-  data/tmp/ztw2.txt, queued for the msm2 lock) records `harness/hook/specs/testset/launch_wall.spec`
-  (uncommitted until that session shows its pz_*/zd_*/zt_* hooks fire); then a replay test for the ZipToWall
-  enter at pad frame ~961. (2) Done 12:40: HTM vf131 (TransitionZipToWall) and vf130 (TransitionZipToFloor,
-  incl. the ZipToGround TD) in `port/launch/wall_request.cpp`, `launch_wall_request_oracle` 0 mismatches
-  (f067f0a, 9d1d618; pointlaunch.md 6b corrected: vf130's early exit tests entry +0x125, not the ceiling).
-  (3) Host: call vf130/vf131 where HostLaunch runs the TM (TransitionWebZip's prelude +0x418/+0x410 order),
-  run ZipToWall on the host; ZipToGround has no port state yet. The ZipToWall exits go to perch-issue's wall
-  crawl (HTM +0x540/+0x530) and swing-port's wall run (+0x5c8).
-- State (03:45, swarm agent launch-port): everything below is exact (0 mismatches) on the sessions named.
-  Driver and launch: `launch_velocity`, `launch_motion`, `launch_flight`, `launch_tm`, `launch_enter`
-  (test set of 00:50 and dev/launch-1..-5). HeroPerchTargeting: resolve `launch_select`; builders
-  0x10c3490 / 0x10c2ca0 `launch_build` (dev/launch-12: 20,128 default + 2,965 alternate calls, alternate
-  accept path covered); insert 0x10becc0 `launch_insert`; segment filter 0x10c0970 + view test 0x10bf3e0
-  `launch_segment` (dev/launch-10 filter part 1,912,643 checks); gather 0x10bfbd0 + mode select 0x1458500
-  `launch_gather` (dev/launch-12: 3,290 gathers, 229 skipped at hook caps, 17,475,049 checks).
-- In progress: post filter 0x10c1fe0 (`post.cpp`, `launch_post`). dev/launch-12: 9,803,935 checks, 266
-  mismatches, all from the alternate builder's ledge snap 0x1457b40, which rewrites the record's LedgeRef
-  (fixed in f6fd95c: the query hands back the recorded entry). Control point index 0x310dc40 (wrap /
-  clamp) ported in f6fd95c. dev/launch-13 (`data/tmp/rec_launch13.sh`) records the dumps both need.
-- Done since: dev/launch-13 and -14 pass all of launch_post/segment/gather/build/insert/select (board 03:43).
-- Claimed 04:00 (board): host point launch. Step 1, port the rest of HeroStateZipToPointLaunch: processor
-  batch A decoded into pointlaunch.md section 5 (vf34 phase change, vf32 per-phase motion, StartFlying);
-  next vf35 0x139caf0, vf33 0x139c5c0, 0x13a1af0, arrival 0x139d2b0 / 0x139d570, the sub-motions the
-  coverage session reaches. Coverage session: `zsh data/tmp/rec_launchcov1.sh` (data/tmp/launch_cov.spec,
-  counts per function + the phase block; queued for the msm2 lock behind msm2-harness). Step 2: HostLaunch
-  in gta/plugin/src/msm2host/launch.{h,cpp} over perch-issue's HostPerch target.
-- 04:20 state. Ported (9407086, 71a9df3): port/launch/proc.cpp PlayRate (vf33), IntroNext (0x13a1af0),
-  ArrivePlanted/ArriveWindow (0x139d2b0/0x139d570), StartFlying (0x13a12f0) over anim::AnimGraph + ProcEngine
-  (launch.h); vf35 = anim::ZipAnimVars (anim's). Test tests/launch/proc_test.cpp (pr_* hooks in launch.spec),
-  direct build `sh data/tmp/build_launch.sh` makes data/build-launch/direct/launch_proc. Recording dev/launch-15
-  (`zsh data/tmp/rec_launch15.sh`, queued for the msm2 lock) is the first with pr_* hooks: run
-  `launch_proc data/recordings data/tmp/l15.txt` (create l15.txt = `dev/launch-15`) and fix mismatches.
-  Circular inputs in the test (stated in its header): mover velocity of 0x13a1af0, fly clip duration.
-  Fail-fast cases: tracker velocity branch (+0x502 with a tracker), target kind unknown with +0x503.
-- 04:37 state. dev/launch-15 done: launch_proc 460,946 checks, 0 mismatches; 11 other launch tests 0
-  mismatches. Gap: 4 SetRate calls (one per launch) come from the derived vf33 0x1408860 (returns to
-  0x140886e, added to pr_setrate callers in launch.spec); not hit: pr_iflag, pr_attach, pr_hash.
-  data/tmp/build_launch.sh builds port/math from a HEAD snapshot (git archive) because math has uncommitted
-  wine files in the tree.
-- Motion warp: fully decoded (pointlaunch.md section 5) and ported in ca27d41 (port/launch/warp.cpp,
-  WarpEngine in launch.h). Test tests/launch/warp_test.cpp (launch_warp): wp_upd/wp_samp/wp_cfg/wp_root hooks
-  plus extra pr_warp dumps in launch.spec. dev/launch-16 (`zsh data/tmp/rec_launch16.sh`, l16.txt) is the
-  first recording with them; run `launch_warp` and `launch_proc` on l16.txt. RootDelta 0x28cbdd0 ->
-  0x28d79e0 (clip root sampling, anim runtime) is unowned (engine-world 04:09); claim it next or give the host
-  baked root tracks from anim/loader.
-- 04:50 state. The point_launch pad never runs the warp from point launch (launch-cov-1: SetFrame 0, every
-  launch substate 0, flight = FlightUpdate). The warp hooks now record update from all callers (peds) with the
-  hero from wp_ent (0x28b6720 inside the sample). dev/launch-16 (1 launch): launch_proc stops at 1 unmatched
-  SetRate (a second vf33 call in the first launch frame from a caller that is not batch A; pr_rate now dumps
-  `ret`, read it in launch-17 and add the site to pr_setrate callers). Hold 0x13a4630 ported (72265fe,
-  `Hold` in proc.cpp, checked inside launch_proc with pr_hold/pr_face/pr_up/pr_mset/pr_tpt).
-  dev/launch-17 (`zsh data/tmp/rec_launch17.sh`, l17.txt) records all of this: run launch_proc and
-  launch_warp on it. Next sub-motions: 0x13a3e40 (align to the target transform from the graph's root pose
-  +0x5b0..+0x624, LayerTime window, Mat3 slerp; clean listing data/tmp/p_13a3e40c.txt), 0x13a2330, 0x13a4310,
-  then vf32 0x139c090 / vf34 0x139c7c0 / batch A 0x139e0e0 as code.
-- 05:25 state. Ported in proc.cpp (commits acb58c3..921c8c0): Align 0x13a3e40, IntroFly 0x13a2330,
-  FollowRoot 0x13a4310, vf32 0x139c090 (PhaseMotion, including the fly-phase warp curve; 0x13a3a90,
-  0x13a29a0, 0x13a2eb0 abort, 0 calls so far), vf34 0x139c7c0 (PhaseChange), batch A body (BatchStep, not
-  differentially tested by itself). The facing request 0x28c8f30 rewrites its forward (RequestFacing).
-  launch_proc checks each sub-motion and vf32 / vf34 from pr_align, pr_ifly, pr_froot, pr_motion,
-  pr_change and their inner hooks. dev/launch-17: warp init 830 checks 0 mismatches, flight 0; dev/launch-18:
-  launch_warp 1,439 updates + 5 inits 951,981 checks 0 mismatches, launch_flight 0; launch_proc on l18 lacks
-  the later hooks. dev/launch-19 (`zsh data/tmp/rec_launch19.sh`, l19.txt) has all hooks: run launch_proc,
-  launch_warp, launch_flight on it and fix mismatches. Then HostLaunch.
-- 06:30 state. dev/launch-19: launch_proc 926,001 checks, launch_warp 3,750,690, 0 mismatches. Processor
-  OnEnter vf11 0x1399e70 ported (eebb079, port/launch/proc_enter.cpp, EnterEngine in
-  msm2/launch_proc_enter.h; decoded in pointlaunch.md section 5b). Test launch_penter
-  (tests/launch/penter_test.cpp, pe_* hooks, shared Replay in tests/launch/proc_replay.h) compares the
-  processor byte for byte after each part: dev/launch-20 26,028 checks, 0 mismatches. Unchecked: IntroStart
-  (0 calls), vf30 curve branch (0 calls), ZipAnimVars SetVars (anim.spec not recorded); vf43 bone locator and
-  CustomPointLaunch abort. c40ad7c: launch.spec uses pr_wrange/pr_fdone again (limit 8 per address), so
-  dev/launch-20 lacks them for launch_proc/launch_penter; dev/launch-21 (`zsh data/tmp/rec_launch21.sh`,
-  l21.txt, queued on the msm2 lock) re-checks. Next: HostLaunch in gta/plugin/src/msm2host/launch.{h,cpp}
-  (TM, driver OnEnter, ProcOnEnter, perch-issue's driver API, BatchStep), test tests/launch/launch_host_test.cpp;
-  swing-host's PointLaunch() slots (ported.cpp:1186, air.cpp:113) get a diff, not an edit.
-- 06:55 state. Processor queries (port/launch/query.cpp: IntroGroup, ApproachDone, Window, WindowEnd,
-  CanLaunch, TimeToTarget vf20) and the whole UpdateMotion 0x13ab400 (msm2/launch_motion.h, motion.cpp)
-  ported in 178477f. Test tests/launch/query_oracle.cpp (launch_query_oracle, CMake; direct build: compile
-  it with the objects in data/build-launch/direct plus tests/math/pe.cpp) runs the exe's originals with
-  their real callees: 1,000,000 cases each, 0 mismatches. QueryEngine (HeroMatrix, TimeInPhase, LayerDone,
-  NearEnd, TargetVelocity) is the base of ProcEngine. Tool warning: data/tmp/rawdis.py hides every line
-  with `xmmword ptr [rsp` or `[r11` (real stack stores included); ports checked only by recordings may
-  have been read from filtered listings. Use data/tmp/rawdis_full.py. dev/launch-21 first try timed out at
-  boot (msm2.py 'Changing sound listening mode' 240 s); the retry is queued on the lock. Asked anim-blend
-  (board 06:55) for the launch event types in anim/graph_data.py. Next: HostLaunch as in the 06:30 entry.
-- 07:10 state. HostLaunch committed (8766fdd, 354fb89): gta/plugin/src/msm2host/launch.{h,cpp} (STAND-IN
-  list in launch.h), tuning snapshot gta/plugin/tools/launch_tuning.py -> data/gta/tuning/launch.tpl
-  (`python3 gta/plugin/tools/launch_tuning.py data/gta/tuning/launch.tpl dev/launch-20 dev/launch-19
-  dev/launch-18 dev/launch-17 dev/launch-15`), LockTarget 0x10c1e10 / SetForcedId 0x10c4590 in launch_select. Test
-  tests/launch/launch_host (CMake target; `cd data/build-launch && ninja launch_host`; args tslp,
-  perch.tpt, launch.tpl, peter.tsag): 1294 LS scenarios, 1262 reach the launch jump at the target,
-  deterministic; it FAILS because 32 scenarios request classes 0x7efc1e57 / 0x25539773 that the snapshot
-  (dev/launch-20 pe_cinst only) lacks. Fix planned: the clip table from the hero graph instead of the
-  snapshot: Clip = Graph::Probe(cls), ClipRange/ClipEvent = Graph::FirstEvent, ClipRoot = end - start of
-  the fly clip's root track (data/anim/graph/peter_root.tsr, anim/bake_root.py; only |root| is used, F4b4).
-  Blocked on anim-blend adding 0xAFEA2DDE, 0x4CA735F3, 0x3425FD39, 0xC2B52C3B, 0x9716C2CB to EVENT_TYPES
-  (board 07:0x). Payload members from the game data (data/tmp/gd_launch.py): 0xC2B52C3B HandType
-  (string enum; Mode +0x138), RopeConfig (string; probably Data +0x164), OverrideLocation (object);
-  0x9716C2CB has no members in any of its 5 events. In dev/launch-20 every event search returned none,
-  so the payload mapping is not checked yet. Validate the graph path against the snapshot's 7 classes.
-  Not wired in GTA: ported.cpp has no HostPerch yet; diff for swing-host's PointLaunch() slots
-  (ported.cpp:1262, air.cpp:129) follows that. dev/launch-21 re-queued with logging (l21.txt).
-- 07:21 state (f4f0642). Done: the clip table left the snapshot (TSPL0002); HostLaunch reads clips from
-  the host graph as planned above; planted payload decoded (ctor 0x23cb450 zeroes +0x138..+0x14f, no
-  0x9716c2cb event in Peter's data has members, so 0 -> PhaseWindow); zip payload 0x20defa0 throws (+0x138
-  set by the reflected defaults vf +0x50, +0x164 inside the +0x158 sub-object; not reached). Peter's window
-  clip 0xa3d840c8 has no 0x3bff28c9 event, so WindowMinT = 0 and only an earlier press (+0x509) launches;
-  launch_host presses from the start. Local check: build data/tmp/peter_launch.tsag with
-  `data/venv/bin/python data/tmp/gd_launch_tsag.py data/tmp/peter_launch.tsag`, then
-  `sh data/tmp/lh/build.sh` (links data/scratch/hc-launch/build's msm2port, a private HEAD worktree build)
-  and run data/tmp/lh/launch_host with it: 1294/1294 launch jumps, deterministic. The CTest passes once
-  anim-blend's peter.tsag carries the 5 types. Next: GTA wiring after HostPerch is in ported.cpp.
-- 09:00 state. Wired into the ported host (06f3564, headcheck PASS): ported.cpp runs HostPerch every frame after
-  the move (view = zip targeting +0x14), the prompt slot 0xe from the perch target (STAND-IN), the swing slot
-  PointLaunch(id) and the air slot (jump types 0x11/0x2c, AirHooks::pointLaunch) into HostLaunch start -> enter
-  -> Move::LaunchPull (check/motion, batchB) -> Jump 0x2c (Move::LaunchAir) or Fall. LaunchHost answers the
-  chord gate 0x1139300 (port/launch/gate.cpp) and the tracker launch 0xf32450 (port/launch/tracker_launch.cpp).
-  tse_game needs `--anim-graph data/anim/graph`. StartWebLineEvent payload decoded (7840649). Offline check:
-  `data/scratch/hc-launch/build/engine/tse_game data/engine/cache data/engine/ipl_active.txt
-  data/gta/volumes/gta_swing_volumes_v1.tsvol data/tmp/lp_tg/launch_swing.pad data/tmp/lp_tg/launch_swing
-  170 -835 80 200 --tuning data/gta/tuning/high_swings.tst --anim-graph data/anim/graph --frames-every 0`:
-  swing f72, point_launch f110, launch_jump f159 at 50.9 m/s, landing f259. launch_gate on dev/launch-21:
-  41,350 checks, 0 mismatches. tests/launch/tracker_launch_test.cpp (launch_tracker) needs trk_bonus from
-  tracker.spec: dev/launch-22 (`zsh data/tmp/rec_launch22.sh`, log data/tmp/l22.txt, list data/tmp/l22.list =
-  `dev/launch-22`) adds it; without it, 0xf32450's momentum is off by the perk bonus (k = 1 recorded, 5/8 with 0).
-  Not run in GTA yet; the crest point launch (zip CheckTransitions 0x601) is not wired.
-- 09:15 state (ea9dac3). Fly motion 0x13a2eb0 ported as FlyRootPaced (proc.cpp); PhaseMotion calls it for
-  F4b0 > 0 or Substate 2 (TM LedgeNear). Processor +0x47c is RootLift (0 at vf10 0x1399c10). New engine query
-  ProcEngine::ClipRootMotion (0x28ccbe0 out +0x14). Oracle: `launch_query_oracle 1000000` third section, 0
-  mismatches; it now runs the startup initialisers 0x294f60/0x294fa0 (identity 0xa019980 for a null hero).
-  Host: GraphRootVelocity = SwingAnim::rootVelocity (new interface method), ClipRootMotion = clipRoot of the
-  layer 0 instance. Offline tse_game run unchanged (point_launch f110, launch_jump f159). GTA session
-  data/tmp/gta_launch1.sh still waits for the gta5 lock (log data/tmp/gta_launch1.txt).
-- 10:30 state. Ledge snap 0x1457b40 and its walkers ported (5f6fcd6, port/launch/ledge_snap.cpp,
-  msm2/launch_snap.h; SnapWorld is the engine side). Exe oracle `launch_snap_oracle 20000 <repo>` (tests/launch/
-  snap_oracle.cpp; regenerate snap_sites.inc with gen_snap_sites.py) over MSM2 tile i22 and LS LedgePaths:
-  160,000 cases, 0 mismatches. HostPerch uses it (c3f27fb); perch_host grounded pass 1294/1294. HostLaunch
-  ability lock 0x25 (807140e). testset/point_launch (09:54 set): 15 launch tests 0 mismatches (PENDING row).
-  Open: launch_driver 72 mismatches (detail run: `tools/heavy.sh <build>/tests/launch/launch_driver
-  $PWD/data/recordings $PWD/data/tmp/ts_pl.list`, log data/tmp/driver_dbg.txt; ZipToWallLocal 0x54650f0
-  overrides driver slots 1, 2, 5, 9-13, 21, 24-28, so its calls into hooked base functions are suspect).
-  launch_proc: the ZipToWall processor (0x5464f68) runs PlayRate from batch step 0x13a2210 (return 0x13a226c);
-  20a0380 adds that site to pr_setrate's callers, and proc_test reads the session's spec.spec callers so
-  older sessions check those PlayRates without SetRate (counted in its summary line). Re-run log
-  data/tmp/proc_dbg.txt. launch_gate/launch_tracker need the next test-set re-record (spec frozen before
-  launch_gate.spec landed).
-- Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
-  0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
-- Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
-  with launch.spec from f6fd95c or later (msm2-harness); `launch_segment/gather/post` exit 1 on
-  recordings without their hooks.
-- Not ported: 0xfa9840 (standing ledge test), 0x1464c50 (sphere test) are PostQueries; setup 0x10c5a60, sweep issue 0x10c0f70, target change 0x10c5520 and the frame drivers
-  are perch-issue's (`issue.cpp`); CheckTransitions exits other than the launch jump; TM vf+0x460.
-  ZipSpeedSetupAlt 0x139f5f0 ported but unverified (pl_zipvel never hit with the hook recorded).
-- Build: `sh data/tmp/build_launch.sh` (port/launch without issue.cpp, port/math, port/ledge/curve.cpp,
-  wine acosf), then `data/build-launch/direct/launch_X data/recordings data/tmp/lN.txt`. Recording:
-  `zsh data/tmp/rec_launchN.sh` (msm2 lock via harness/msm2.py, point_launch pad, frame + launch specs).
-- Test notes: nested calls are matched on the same thread (0x795640 runs on 33 threads); caps are per
-  frame for all callers of a hook; frames where a capped gather hook reached its cap are skipped.
-- Coverage gaps: custom/special launch sets, speed perk, hang/ledge/perch TM branches, CustomPointLaunch
-  (OnEnter and TM), OnEnter's 0x144c390 branch, forced targets (gt_force never hit).
+- Current (10-03, Codex launch-port): rows 59/60/61 = point launch, ZipToWall, camera shakes. Worktree
+  `data/worktrees/launch-port`; host integration is swing-host's (current AGENTS/PENDING), harness/specs
+  are msm2-harness's. No game or game lock held. Main already contains the point/swing perch lock delay,
+  launch RootHold on Graph::flags48, and the RopeConfig asset table in `webline.tswl2`.
+- RootHold audit complete on pinned `testset.1003-0354`: streamed all 33 recording folders (32 in
+  tests/testset.txt plus the failed air_tricks take). `pr_motion` reads graph bit 1 on 205/205 calls:
+  corners_turns 10, peter_swing_launch 15, point_launch 133, swing_launch 47. No mid-launch clear.
+  Evidence: `data/scratch/launch-port/root-hold-1003/gflags.log`, exit 0. Run12 launch tests reported
+  passing on its first 30 sessions by testset-verify (11:00); full-set finish remains its work.
+- Completed row 60 increment: WallFrame 0x13b2630's LedgePath curve branch in wall.cpp, interface now returns a
+  `const ledge::CurveXform*`. Uses real closest spline parameter (8 iterations), local tangent, world
+  transform and sign flip when dot <= 0 or unordered. Processor vf21 0x13b20a0 (WallTimeToTarget) also
+  ported. Extended launch_wall_oracle/query_oracle. Commit ea43f70f includes the corrected two-point
+  fixture (SetFromPoints requires >=3 points; straight paths use the loader layout).
+- Shared headcheck ea43f70f passed Linux/all targets and Windows plugin. Curve oracle: 100,000
+  cases, 0 mismatches (16,832 straight paths; rotations/scales, other entity types, zero displacement).
+  Existing WallFrame/Basis/vf10-vf40/warp/driver oracle cases all pass. Query oracle: vf21 compared on
+  1,000,000 processor cases, 0 mismatches. launch_host 1294/1294, perch_host and wall_request_oracle pass.
+  The first curve run stopped on the two-point fixture assertion; corrected in ea43f70f, rerun passes.
+  Evidence: data/scratch/launch-port/wall-curve/{wall-oracle,query-host-checks,headcheck}.log.
+  Next: queue the code/evidence through tools/merge.sh, then the remaining curve request vf132.
+- ZipToWall recording coverage is still absent; `pz_fpath` only records 0x90 path bytes, not the curve
+  arrays. HANDOFF to msm2-harness posted 11:08: use full 0xc0 path plus lp_cps point/spline/coef/segment
+  layout for a future targeted take. Markups are in tile g09; host/standalone generated placements are
+  still needed. Remaining row 60 ports: vf132 request, ZipToGround, hand placement, driver vf21 effects,
+  markup gather. Camera shake batch order remains unmeasured; no new shake recording claimed.
 
 ## Log
 
@@ -615,3 +412,22 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 - FacingQ::RootHold reads Graph::flags48 bit 1 (a3848b60). tse_game peter_swing_launch vs head: identical to
   242; the host's post-jump relaunch 243-249 turns up to 0.5 deg more (RootToEnd facing). Still to check against
   MSM2: gflags bit 1 on launch frames (roothold.py) in the 00:05 set.
+
+### 2026-10-03 (Codex launch-port)
+
+- Streamed graph RootHold on pinned testset.1003-0354: 205/205 pr_motion calls have Graph::flags48 bit 1
+  (corners_turns 10, peter_swing_launch 15, point_launch 133, swing_launch 47), no mid-launch clear.
+  All 33 rec.bin folders visited; 32 are in tests/testset.txt. Evidence root-hold-1003/gflags.log.
+- c4ed3382/df898282 remove the abort from WallFrame's type-4 LedgePath surface: real closest spline
+  parameter with 8 iterations, tangent transformed by path rows, sign flip on nonpositive/unordered
+  reference dot. WallFrameEngine returns the real CurveXform. 777e0f1c adds processor vf21's zero TTT
+  while Window is open. ea43f70f corrects the two-point oracle fixture to use the straight loader layout;
+  SetFromPoints rejects fewer than 3 points. No port mismatch was observed on the failed fixture run.
+- Shared headchecks 777e0f1c and ea43f70f PASS (Linux targets, mingw plugin). launch_query_oracle,
+  launch_host, perch_host, launch_wall_request_oracle pass on 777e0f1c; corrected launch_wall_oracle
+  passes on ea43f70f. Curve 100,000/0, vf21 in processor query 1,000,000/0, wall requests 600,000/0,
+  host 1294/1294. Wall oracle also passes Basis 1M, plain frames 100k, processor overrides 500k,
+  warp/late root 300k, driver overrides 400k. Logs under data/scratch/launch-port/wall-curve.
+- No ZipToWall recordings in the pinned set, no host integration or render. HANDOFF to msm2-harness
+  11:08: future pz_fpath must include the full 0xc0 path and Curve arrays, as lp_cps does. Feel status
+  stays partial/ported pending recorded coverage and the user's side-by-side acceptance.
