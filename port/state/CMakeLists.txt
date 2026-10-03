@@ -14,4 +14,4 @@ target_sources(msm2port PRIVATE wall_attach_jump.cpp ground_jump.cpp jump_down.c
 target_sources(msm2port PRIVATE sprint_mount.cpp vault_dismount.cpp run.cpp run_proc.cpp)
 target_sources(msm2port PRIVATE beam.cpp beam_finder.cpp beam_move.cpp beam_move_proc.cpp)
 target_sources(msm2port PRIVATE landing.cpp jump_land.cpp jump_land_idle.cpp anim_motion.cpp idle.cpp idle_driver.cpp run_request.cpp
-                               transition_window.cpp idle_charge_jump.cpp jump_dodge_land.cpp ground_motion.cpp)
+                               transition_window.cpp idle_charge_jump.cpp jump_dodge_land.cpp ground_motion.cpp dodge_config.cpp)

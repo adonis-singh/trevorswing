@@ -5,18 +5,11 @@
 
 namespace msm2::abilities {
 namespace {
-// 0x307b620, called with seed0xedb88320: case-sensitive CRC32, no final xor; empty names return0.
 uint32_t Name(const assets::ConfigNode* node) {
   if (!node) return 0;
   if (node->kind != assets::ConfigNode::Kind::String)
     throw std::runtime_error("HeroTrickConfig clip name is not a string");
-  if (node->text.empty()) return 0;
-  uint32_t hash = 0xedb88320;
-  for (unsigned char c : node->text) {
-    hash ^= c;
-    for (unsigned bit = 0; bit != 8; ++bit) hash = (hash >> 1) ^ ((hash & 1) ? 0xedb88320 : 0);
-  }
-  return hash;
+  return assets::NameHash(node->text);
 }
 
 void Mode(TrickModeData& out, const assets::ConfigNode* node) {

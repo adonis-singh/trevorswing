@@ -155,5 +155,7 @@ struct Config {
   ConfigNode content;
 };
 Config LoadConfig(const Archives& a, std::string_view path);
+// 307b620 with seededb88320: case-sensitive name CRC, no final xor; empty names hash to0.
+uint32_t NameHash(std::string_view name);
 
 }  // namespace msm2::assets

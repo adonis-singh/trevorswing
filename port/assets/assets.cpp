@@ -552,4 +552,14 @@ Config LoadConfig(const Archives& a, std::string_view path) {
   return c;
 }
 
+uint32_t NameHash(std::string_view name) {
+  if (name.empty()) return 0;
+  uint32_t hash = 0xedb88320;
+  for (unsigned char c : name) {
+    hash ^= c;
+    for (unsigned bit = 0; bit != 8; ++bit) hash = (hash >> 1) ^ ((hash & 1) ? 0xedb88320 : 0);
+  }
+  return hash;
+}
+
 }  // namespace msm2::assets

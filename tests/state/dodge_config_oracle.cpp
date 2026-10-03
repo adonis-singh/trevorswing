@@ -1,0 +1,135 @@
+// Native DDL defaults against dirty objects: preserve padding, ordered string/allocator boundaries and selector.
+#include "msm2/dodge_config.h"
+#include "oracle.h"
+#include <bit>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+using namespace msm2::state;
+#define MSABI __attribute__((ms_abi))
+namespace {
+struct Context {
+  alignas(16) uint8_t image[0x100], original[0x100], expected[0x100];
+  uint8_t tokens[3], manager[0x50]{}, cache[0x88]{}, config[0x1410]{}, settings[8]{};
+  const void* vt[14]{};
+  size_t size;
+  int side;
+  uint64_t allocatorCalls = 0, clears = 0, sets = 0, queries = 0;
+  std::vector<uint8_t> log[2];
+} c;
+void need(bool b) { if (!b) std::abort(); }
+template<class T> void put(void* p, const T& v) { std::memcpy(p, &v, sizeof v); }
+template<class T> void append(const T& v) {
+  const auto* p = reinterpret_cast<const uint8_t*>(&v);
+  c.log[c.side].insert(c.log[c.side].end(), p, p + sizeof v);
+}
+void boundary(uint32_t kind) {
+  append(kind);
+  c.log[c.side].insert(c.log[c.side].end(), c.image, c.image + c.size);
+}
+struct Env final : DodgeConfigEnv {
+  void* DefaultAllocator() override {
+    boundary(0);
+    if (c.side) ++c.allocatorCalls;
+    return c.tokens + 2;
+  }
+  void ClearName(uint8_t* record, void* allocator) override {
+    boundary(1);
+    append(uint32_t(record - c.image));
+    append(uint64_t(allocator));
+    if (c.side) ++c.clears;
+    std::memset(record, 0, 16);
+  }
+  void SetName(uint8_t* record, std::string_view name, uint32_t hash, void* allocator) override {
+    boundary(2);
+    append(uint32_t(record - c.image));
+    append(uint64_t(allocator));
+    append(uint32_t(name.size()));
+    append(hash);
+    c.log[c.side].insert(c.log[c.side].end(), name.begin(), name.end());
+    if (c.side) ++c.sets;
+    std::memset(record, 0, 16);
+    put(record + 8, uint32_t(name.size()));
+    put(record + 12, hash);
+  }
+} env;
+MSABI void* defaultAllocator() { return env.DefaultAllocator(); }
+MSABI void clearName(uint8_t* record, void* allocator) { env.ClearName(record, allocator); }
+MSABI void setName(uint8_t* record, const char* name, uint32_t length, uint32_t hash, void* allocator, void*) {
+  env.SetName(record, {name, length}, hash, allocator);
+}
+MSABI void* config(void* settings) { need(settings == c.settings); ++c.queries; return c.config; }
+uint64_t rng = 0x5bcc51ba5a8e731dull;
+uint64_t next() {
+  uint64_t z = (rng += 0x9e3779b97f4a7c15ull);
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+  z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+  return z ^ (z >> 31);
+}
+}  // namespace
+
+int main() {
+  auto& oracle = ts::Oracle::get();
+  oracle.exe.patch_jump(0x30a47d0, reinterpret_cast<const void*>(defaultAllocator));
+  oracle.exe.patch_jump(0x30c9170, reinterpret_cast<const void*>(clearName));
+  oracle.exe.patch_jump(0x30c9440, reinterpret_cast<const void*>(setName));
+  oracle.exe.patch_jump(0x107db10, reinterpret_cast<const void*>(config));
+  c.vt[9] = oracle.exe.at(0x1f1d390);
+  put(c.manager + 0x48, static_cast<void*>(c.cache));
+  put(c.cache + 0x80, static_cast<void*>(c.settings));
+  const uint32_t rvas[] = {0x1f1ee30, 0x1f1ec80, 0x1f1e1d0};
+  const size_t sizes[] = {sizeof(DodgeEntry), sizeof(DodgeJumpEntry), sizeof(DodgeAirEntry)};
+  uint64_t checked = 0, failed = 0;
+  using Default = bool (MSABI *)(void*);
+  using Select = void* (MSABI *)(void*, int32_t);
+  using Hash = uint32_t (MSABI *)(const char*, uint32_t);
+  for (uint32_t test = 0; test < 200000; ++test) {
+    for (size_t kind = 0; kind < 3; ++kind) {
+      c.size = sizes[kind];
+      for (auto& byte : c.original) byte = uint8_t(next());
+      put(c.original, static_cast<const void*>(c.vt));
+      void* baseAlloc = next() & 1 ? c.tokens : nullptr;
+      void* jumpAlloc = next() & 1 ? c.tokens + 1 : nullptr;
+      put(c.original + 0xa8, baseAlloc);
+      put(c.original + 0x90, jumpAlloc);
+      c.log[0].clear(); c.log[1].clear();
+      c.side = 0;
+      std::memcpy(c.image, c.original, sizeof c.image);
+      bool port = kind == 0 ? DodgeBaseDefaults(*reinterpret_cast<DodgeEntry*>(c.image), env)
+                : kind == 1 ? DodgeJumpDefaults(*reinterpret_cast<DodgeJumpEntry*>(c.image), env)
+                            : DodgeAirDefaults(*reinterpret_cast<DodgeAirEntry*>(c.image), env);
+      std::memcpy(c.expected, c.image, sizeof c.image);
+      c.side = 1;
+      std::memcpy(c.image, c.original, sizeof c.image);
+      const bool native = oracle.fn<Default>(rvas[kind])(c.image);
+      const bool same[] = {port == native, std::memcmp(c.expected, c.image, sizeof c.image) == 0,
+                           c.log[0] == c.log[1]};
+      for (size_t field = 0; field < 3; ++field) {
+        ++checked;
+        if (!same[field]) {
+          if (failed++ < 8) std::printf("FAIL case%u kind%zu comparison%zu\n", test, kind, field);
+        }
+      }
+    }
+    const int32_t type = test < 96 ? int32_t(test) - 32 : std::bit_cast<int32_t>(uint32_t(next()));
+    const auto* native = static_cast<uint8_t*>(oracle.fn<Select>(0x10862e0)(c.manager, type));
+    ++checked;
+    if (native - c.config != DodgeEntryOffset(type)) {
+      if (failed++ < 8) std::printf("FAIL selector%08x\n", uint32_t(type));
+    }
+    char name[65];
+    const size_t length = next() % 65;
+    for (size_t i = 0; i < length; ++i) name[i] = char(1 + next() % 126);
+    name[length] = 0;
+    ++checked;
+    if (msm2::assets::NameHash({name, length}) != oracle.fn<Hash>(0x307b620)(name, 0xedb88320)) {
+      if (failed++ < 8) std::printf("FAIL name length%zu\n", length);
+    }
+  }
+  std::printf("dodge_config_oracle: %llu checks/%llu mismatches; allocator%llu clear%llu set%llu queries%llu\n",
+      (unsigned long long)checked, (unsigned long long)failed, (unsigned long long)c.allocatorCalls,
+      (unsigned long long)c.clears, (unsigned long long)c.sets, (unsigned long long)c.queries);
+  return failed ? 1 : 0;
+}

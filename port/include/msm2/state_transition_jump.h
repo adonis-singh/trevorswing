@@ -15,22 +15,31 @@ namespace msm2::state {
 struct DodgeEntry {
   void* vtable;              // vf1 (+0x08): the class name hash
   uint8_t isEnabled;         // +0x08 zero: no dodge
-  uint8_t pad09[0x10 - 0x09];
+  uint8_t pad09[3];
+  float animStartTime;       // +0x0c
   float invulnerableTime;    // +0x10 (reflected "InvulnerabeTime")
   float knockbackImmuneTime;  // +0x14
   uint8_t noInputGoesBackward;  // +0x18 the default direction is -facing
   uint8_t waitForDodgeRecovery; // +0x19: landing holds until its recovery time
-  uint8_t pad1a[0x44 - 0x1a];
+  uint8_t pad1a[6];
+  uint8_t jumpConfigHeader[0x20];  // +0x20 HeroJumpMotionData field-presence words
+  float jumpHeight;          // +0x40 JumpConfig +0x20
   float timeToPeak, timeToFall;  // +0x44 JumpConfig (HeroJumpMotionData +0x20) +0x24, +0x28
-  uint8_t pad4c[0x58 - 0x4c];
+  float buttonThrustAccel, buttonThrustAccelGrav, buttonThrustTimeMax;
   float velocityAccelAccelMin, velocityAccelAccelMax;  // +0x58 JumpConfig +0x38, +0x3c
   float velocityAccelTimeMin, velocityAccelTimeMax;    // +0x60 JumpConfig +0x40, +0x44
-  uint8_t pad68[0x98 - 0x68];
+  float brakingAcceleration, facingToInputTimeMin, facingToInputTimeMax;
+  uint8_t pad74[4];
+  uint8_t dragProfileName[0x10];  // +0x78 pointer, length, name hash
+  float noInputTime;             // +0x88
+  uint8_t pad8c[4];
+  void* jumpConfigAllocator;     // +0x90
   float maxFallGravity;      // +0x98 >= 0: the request's jump gravity is at most |this|
   float forceEarlyTransitionStateTime;  // +0x9c
   uint8_t faceDodgeDirection;  // +0xa0
   uint8_t alignMotionJointWithTravelDirection;  // +0xa1
-  uint8_t pada2[0xb0 - 0xa2];
+  uint8_t pada2[6];
+  void* allocator;           // +0xa8 DDL vf9
 };
 static_assert(offsetof(DodgeEntry, invulnerableTime) == 0x10 && offsetof(DodgeEntry, noInputGoesBackward) == 0x18 && offsetof(DodgeEntry, timeToPeak) == 0x44 &&
               offsetof(DodgeEntry, maxFallGravity) == 0x98 && offsetof(DodgeEntry, faceDodgeDirection) == 0xa0 &&
