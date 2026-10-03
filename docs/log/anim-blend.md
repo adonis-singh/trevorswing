@@ -1142,3 +1142,27 @@ using a4 as world input failed5024 frames; retained failing logs,corrected input
 space restored all10k checks. Logs cloth-gravity/{control3,cycles3,take3,wind}.log.
 Renderer/traversal must supply native state/control inputs before runtime cloth
 claim. No render/Feel result. Suit teardown and extra message routes remain open.
+
+## 2026-10-03 20:12 — native readiness and ended-layer masks
+
+Held Run in the actual Game images is Walk_ToJog76742f5b with an unresolved
+96c07181 group: GaitIndex06341694=4796a3f6 and Awareness5398d53b=f467ab84
+are both required, but the host only supplies GaitIndex. HostRun's old class-
+exists availability and unconditional Ready accept the empty 1/30s result.
+Lead owns adapter changes; awareness must come from its actual native owner.
+
+Graph::Ready implements28d7b40's selected-clip identity query, with native
+FNV1 byte ordering and empty sentinel, preserving the caller's node/clock/tag
+state. Query oracle runs original28d7b40/28db610/node dispatch/clip emission;
+pre-resolved node duration28d9da0 and sync-record lookup are explicit inputs.
+Peter/Miles five ground classes,64 tag/axis cases each:640 exact results,
+198 empty and442 resolved, including both Walk_ToJog tag requirements.
+
+AdvancePhase ports28dbb30 including omitted nonloop ended bit24, NaN/zero dt,
+float truncation and wrapped flags. Graph::Completion caches28d4560's ended
+and settled layer masks after Advance; graph requests leave them unchanged.
+Shared558ce056 Linux/all-targets+Windows PASS. Original clock600k cases in
+both FTZ modes,10k original layer-mask calls including12,871 fading-only
+layers/4,436 settled layers,query checks:3,022,049 comparisons/0 mismatches.
+Logs graph-ready/{headcheck,oracle}.log. Existing full-set graph failures remain;
+this is native query evidence, not whole-graph or visual acceptance.
