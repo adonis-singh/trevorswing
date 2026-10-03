@@ -1,5 +1,7 @@
 // Existing native boot leaves exercise frame callback integer/scalar arguments and caller-owned outputs.
 #include "boot.h"
+#include "host.h"
+#include "../../engine/src/core/lifted/teb.h"
 #include "../math/pe.h"
 #include <array>
 #include <bit>
@@ -8,6 +10,14 @@
 #include <random>
 #include <thread>
 #include <stdexcept>
+#include <asm/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+static uint64_t showHandle,showCommand;
+__attribute__((ms_abi)) uint64_t nativeShow(uint64_t handle,uint64_t command) {
+    showHandle=handle;showCommand=command;
+    return tse::boot::host::hostShowWindow(handle,command);
+}
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
     auto image=pe::map(argv[1]);
@@ -21,6 +31,16 @@ int main(int argc,char** argv) {
     const auto style=(Style)image.va(0x1c393b0),extended=(Style)image.va(0x1c39410);
     using Monitor=uint64_t(__attribute__((ms_abi)) *)(void*,uint64_t);
     const auto monitor=(Monitor)image.va(0x148bc0);
+    using Show=void(__attribute__((ms_abi)) *)(void*,uint64_t);
+    const auto show=(Show)image.va(0x1c39a90);
+    // Native caller guards require its own current TLS state. Both CPU paths
+    // use the same measured invalid-HWND API boundary, preserving all object bytes.
+    useTls((uint64_t)gTlsBlock);gTlsBlock[0x638]=1;gTlsBlock[0x590]=0;
+    uint64_t oldGs=0;if(syscall(SYS_arch_prctl,ARCH_GET_GS,&oldGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,gTeb))std::abort();
+    const uint32_t tlsIndex=3;const uint64_t invalidWindow=0,showImport=(uint64_t)&nativeShow;
+    std::memcpy((void*)image.va(0x2e97518),&tlsIndex,4);
+    std::memcpy((void*)image.va(0x2e1db08),&invalidWindow,8);
+    std::memcpy((void*)image.va(0x51219a4),&showImport,8);
     alignas(16)std::array<uint8_t,4096> stack{};
     const auto rsp=(uint64_t)stack.data()+stack.size()-256+8;
     const auto storeWorker=image.va(0xf02a30),pointWorker=image.va(0x94ec30);
@@ -92,6 +112,17 @@ int main(int argc,char** argv) {
         tse::boot::runCallback(rsp,image.va(0x1c39690),(uint64_t)actual.data(),width,height);
         ++checks;if(actual!=expected||stack!=guardedStack)
             return std::fprintf(stderr,"native window size case%u\n",i),1;
+        const auto showMode=rng();tse::boot::host::hostSetLastError(0xdeadbeef);
+        show(expected.data(),showMode);
+        if(showHandle||showCommand!=(uint8_t(showMode)?3:9)||tse::boot::host::hostGetLastError()!=1400)return 1;
+        const auto beforeTls=std::array{gTlsBlock[0x590],gTlsBlock[0x638]};
+        tse::boot::host::hostSetLastError(0xdeadbeef);
+        tse::boot::runCallback(rsp,image.va(0x1c39a90),(uint64_t)actual.data(),showMode);
+        auto afterStack=stack;const auto frame=size_t(rsp-(uint64_t)stack.data());
+        std::memcpy(afterStack.data()+frame-64,guardedStack.data()+frame-64,64);
+        ++checks;if(actual!=expected||afterStack!=guardedStack||
+                   beforeTls!=std::array{gTlsBlock[0x590],gTlsBlock[0x638]}||tse::boot::host::hostGetLastError()!=1400)
+            return std::fprintf(stderr,"native window show virtual case%u\n",i),1;
     }
     // A process binding is visible to a different host worker and supports nested
     // native dispatch. Its provider cannot disappear during an active invocation.
@@ -101,5 +132,6 @@ int main(int argc,char** argv) {
     });worker.join();
     if(workerState[18]!=0xdeadbeef||!activeRemovalRejected)return 1;
     tse::boot::setExternalCallback(storeWorker,{});tse::boot::setExternalCallback(pointWorker,{});
-    std::printf("boot_callback_test:700000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
+    if(syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs))std::abort();
+    std::printf("boot_callback_test:800000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
 }

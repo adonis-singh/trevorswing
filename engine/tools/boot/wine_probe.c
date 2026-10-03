@@ -649,9 +649,9 @@ static int windowShow(void) {
     wc.hIcon=LoadIconA(wc.hInstance,MAKEINTRESOURCEA(32512));wc.hCursor=LoadCursorA(0,MAKEINTRESOURCEA(32512));
     wc.hbrBackground=GetStockObject(4);wc.lpszClassName=L"TrevorSwingNativeShowProbe";
     if(!RegisterClassW(&wc))return 2;
-    const DWORD styles[]={0x00cf0000,0x80000000};
-    const int commands[]={3,3,9,9,2,1,0,0,9};
-    for(unsigned i=0;i<2;++i){
+    const DWORD styles[]={0x00cf0000,0x80000000,0x10cf0000,0x90000000};
+    const int commands[]={9,9,1,1,3,3,9,9,2,1,0,0,9};
+    for(unsigned i=0;i<4;++i){
         windowPhase="create";
         HWND window=CreateWindowExW(0,wc.lpszClassName,L"Native Show CPU Probe",styles[i],40,50,640,360,0,0,wc.hInstance,0);
         if(!window)return 3;
@@ -665,6 +665,10 @@ static int windowShow(void) {
             bytes(&rect,sizeof rect);printf(" client");bytes(&client,sizeof client);puts("");
         }
         windowPhase="destroy";DestroyWindow(window);
+    }
+    for(unsigned j=0;j<sizeof(commands)/sizeof(commands[0]);++j){
+        SetLastError(0xdeadbeef);BOOL prior=ShowWindow(0,commands[j]);DWORD error=GetLastError();
+        printf("WindowShowInvalid command%d prior%d error%lu\n",commands[j],prior,error);
     }
     UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
 }

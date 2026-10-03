@@ -1394,6 +1394,16 @@ uint64_t hostGetWindowLongPtrA(uint64_t handle,uint64_t field) {
     if(int32_t(field)==-20)return window->extended;
     fatal("boot: unmeasured window-long field");
 }
+uint64_t hostShowWindow(uint64_t handle,uint64_t command) {
+    auto* window=windowOf(handle);if(!window)return 0;
+    WindowState state{};gWindowInvoke([&]{state=window->platform->state();});
+    // Native --window-show: NORMAL1/RESTORE9 on an already visible normal
+    // window preserves LastError and emits no callbacks. Transitioning requests
+    // require actual platform geometry/focus plus the guest message protocol.
+    if((uint32_t(command)==1||uint32_t(command)==9)&&!state.hidden&&!state.minimized&&!state.maximized&&state.keyboardFocus&&
+       (window->style&0x31000000)==0x10000000)return 1;
+    fatal("boot: unported transitioning ShowWindow request "+std::to_string(uint32_t(command)));
+}
 uint64_t hostGetWindowDpiAwarenessContext(uint64_t handle) {return windowOf(handle)?18:0;}
 uint64_t hostGetWindowDpiHostingBehavior(uint64_t handle) {return windowOf(handle)?0:uint64_t(-1);}
 uint64_t hostDestroyWindow(uint64_t handle) {

@@ -92,9 +92,18 @@ int main(int argc,char** argv) try {
             check(invoke(0x51218bc,handle)==18&&hostGetLastError()==0xdeadbeef);
             check(invoke(0x51218c4,handle)==0&&hostGetLastError()==0xdeadbeef);
             check(invoke(0x512181c,handle)==0&&hostGetLastError()==120);
+            // The native visible-normal no-op edge has no construction/focus/
+            // size callbacks and preserves the previous thread error and bounds.
+            const auto beforeShow=messages;
+            for(const auto command:{uint64_t(9),uint64_t(1),uint64_t(9)}){
+                hostSetLastError(0xdeadbeef);check(invoke(0x51219a4,handle,command)==1);
+                check(hostGetLastError()==0xdeadbeef&&messages==beforeShow);
+                const auto beforeRect=rect;check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==1);check(rect==beforeRect);
+            }
             bool refused=false;try{tse::boot::setWindowServices(nullptr);}catch(const std::logic_error&){refused=true;}check(refused);
             check(invoke(0x512180c,handle)==1);check(messages[messages.size()-2]==2&&messages.back()==0x82);
             const auto afterDestroy=rect;check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==0&&hostGetLastError()==1400);check(rect==afterDestroy);
+            check(invoke(0x51219a4,handle,9)==0&&hostGetLastError()==1400);
         }
         tse::boot::setExternalCallback(callback,{});
     }catch(...){failure=std::current_exception();}done=true;});

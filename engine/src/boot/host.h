@@ -121,6 +121,7 @@ uint64_t hostCreateWindowExW(uint64_t extended,uint64_t className,uint64_t title
 uint64_t hostGetClientRect(uint64_t handle,uint64_t output);
 uint64_t hostGetWindowRect(uint64_t handle,uint64_t output);
 uint64_t hostGetWindowLongPtrA(uint64_t handle,uint64_t field);
+uint64_t hostShowWindow(uint64_t handle,uint64_t command);
 uint64_t hostGetWindowDpiAwarenessContext(uint64_t handle);
 uint64_t hostGetWindowDpiHostingBehavior(uint64_t handle);
 uint64_t hostDestroyWindow(uint64_t handle);

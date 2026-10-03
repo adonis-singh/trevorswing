@@ -66,7 +66,7 @@ host=(
   --icall '51214bc=g[0]=hostGetProcessAffinityMask(g[2],g[8]);' --icall '5121474=hostUnportedImport("GetLogicalProcessorInformationEx",g[4]);'
   --icall '5121f34=hostUnportedImport("CallNtPowerInformation",g[4]);' --icall '51213fc=hostUnportedImport("GetCurrentProcessId",g[4]);'
   # GetConsoleWindow: a GUI exe has no console under Wine (0, measured), so the startup hook does not ShowWindow it
-  --icall '51213ec=g[0]=0;' --icall '51219a4=hostUnportedImport("ShowWindow",g[4]);'
+  --icall '51213ec=g[0]=0;' --icall '51219a4=g[0]=hostShowWindow(g[1],g[2]);'
   --icall '512248c=g[0]=hostWfopen(g[1],g[2]);' --icall '51224b4=g[0]=hostFgetws(g[1],g[2],g[8]);'
   --icall '5122494=g[0]=hostFclose(g[1]);' --icall '512290c=g[0]=hostWcstokS(g[1],g[2],g[8]);'
   --icall '51227ac=g[0]=hostWcstombs(g[1],g[2],g[8]);'
@@ -267,7 +267,7 @@ entries=(
   --entry '1e7fc20=liftedGraphicsInit=rcx:ptr->eax' --root 1e7afd0  # vf+300 returns0/1 and starts this graphics worker.
   --root 1e813f0  # Graphics init's second worker, reached through the native thread wrapper13871b.
   # Keep native CPU window/rectangle setup; actual OS services remain explicit platform boundaries.
-  --root 1f42dd0 --root 1c393b0 --root 1c39410 --root 148bc0 --root 1c39690  # Native device window style/extended-style virtuals.
+  --root 1f42dd0 --root 1c393b0 --root 1c39410 --root 148bc0 --root 1c39690 --root 1c39a90  # Native device window virtuals.
   --icall '51218bc=g[0]=hostGetWindowDpiAwarenessContext(g[1]);'
   --icall '51218c4=g[0]=hostGetWindowDpiHostingBehavior(g[1]);'
   --icall '5121974=g[0]=hostSetThreadDpiHostingBehavior(g[1]);'

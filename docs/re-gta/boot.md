@@ -678,3 +678,16 @@ Native `--window-create` additionally checks `CREATESTRUCTW`: style+0x30 retains
 The adapter owns the actual PlatformWindow and decoded installed icon. Construction queries/callbacks operate while its identity is registered. SDL operations marshal to the UI executor; translated WndProc runs on the requesting guest/TLS. Initial construction messages are generated from the request and actual geometry, never replayed from the57-message probe. Unsupported default messages, child/default-size creation, focus/position and event queue remain explicit gaps at this stage.
 
 `wine_probe --keyboard-layout` measures the reference user32 keyboard metadata: current/default thread returnsHKL08090809 (hostLANGen_GB); GetKeyboardLayoutList has one entry. Count-only query clearsLastError0; positive capacities1..8 write exactlyone8-byte entry and preserve the error/output guards. Startup queries onlythis default thread identity in WM_CREATE6d8cdc. This metadata does not supply physical key events or symbols. SDL key state/delivery and layout changes remain the actual platform input boundary; other-thread/layout activation requests are explicit gaps.
+
+### Window visibility boundary
+
+Native virtual `1c39a90` (called at1f431c4) checks current TLS638/590, calls
+ShowWindow on G2e1db08 with3 for nonzeroBL or9 forzero, then writes object54=BL
+and56=BLxor1. The translated body retains those guard calls and current TEB.
+Reference `--window-show` measures52 requests over hidden/visible framed/popup
+windows plus13 invalid handles. Visible-normal commands1/9 emit no messages,
+preserveLastError and leave actual bounds unchanged; this is the currently
+hosted edge, additionally gated by actual platform keyboard focus. Invalid
+handles return0/error1400. Maximize/minimize/hide/activation transitions still
+stop: they require actual platform geometry and generated guest callbacks.
+The captured reference geometry is evidence, never a runtime size answer.
