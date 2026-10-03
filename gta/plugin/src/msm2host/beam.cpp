@@ -25,6 +25,7 @@ namespace msm2host {
 namespace st = msm2::state;
 namespace lg = msm2::ledge;
 namespace ag = msm2::animgraph;
+namespace mv = msm2::mover;
 
 namespace {
 
@@ -117,12 +118,26 @@ struct HostBeam::Impl {
         const auto e = g.FirstEvent(in, tag);
         return e ? e->time : -1.0f;
     }
-    // STAND-IN for the mover's move: the hero moves by disp (no capsule) and takes rot.
+    mv::MoverStandard& mover() const { return *reinterpret_cast<mv::MoverStandard*>(f->moverImage); }
+    mv::MoverWorld& moverWorld() const {
+        if (!f->moverEnv || f->moverEnv->Mover() != &mover()) throw std::logic_error("HostBeam: missing shared mover");
+        return *f->moverEnv;
+    }
+    // The queued pose is consumed by the outer mover job. The next begin() takes its actual placement.
+    void queuedPose() {
+        pose = moverWorld().ActorXform();
+        if (mover().active) {
+            const Vec3 p = mover().queued;
+            pose.r[3] = {p.x, p.y, p.z, 1.0f};
+        }
+    }
     void move(const Vec3& disp, const msm2::Mat3& rot) {
-        const Vec3 p = pos(pose) + disp;
-        for (int i = 0; i < 3; i++) pose.r[i] = {rot.r[i].x, rot.r[i].y, rot.r[i].z, 0.0f};
-        pose.r[3] = {p.x, p.y, p.z, 1.0f};
-        vel = f->dt > 0.0f ? disp * (1.0f / f->dt) : Vec3{0.0f, 0.0f, 0.0f};
+        mv::MovePose(mover(), disp, rot, moverWorld());
+        queuedPose();
+    }
+    void move(const Vec3& disp, const Vec3& facing, bool turn) {
+        mv::Move(mover(), disp, facing, turn, false, moverWorld());
+        queuedPose();
     }
     // mover +0x154 &= ~clear, |= set.
     void moverFlags(uint32_t clear, uint32_t set) {
@@ -278,9 +293,14 @@ struct HostBeam::Impl {
             const ag::Graph::RootPose r = m.anim.rootMotion(layer0(), t0, t1);
             return {r.q, r.t};
         }
-        Vec3 up{0.0f, 1.0f, 0.0f};
-        void MoverUp(const Vec3& u) override { up = u; }
-        void MoverPose(const Vec3&, const Vec3& disp, const msm2::Mat3& rot) override { m.move(disp, rot); }
+        void MoverUp(const Vec3& u) override { mv::SetUp(m.mover(), u); }
+        void MoverPose(const Vec3& up, const Vec3& disp, const msm2::Mat3& rot) override {
+            // PerchEnter_Update 0x134e046..0x134e080, before MoverStandard_MovePose.
+            m.mover().upMode = m.mover().actorMode = 4;
+            m.mover().up = up;
+            m.mover().flags2 |= 4;
+            m.move(disp, rot);
+        }
         float AnimTime() override { return m.graph.LayerTime(0); }
         void SetAnimRate(float rate) override { m.graph.SetRate(rate, 0); }
         const ag::Instance& layer0() {
@@ -408,7 +428,7 @@ struct HostBeam::Impl {
         bool PlatformTurn(uint64_t, const Vec3&, msm2::Quat*) override { return false; }
         Mat4 Actor() override { return m.pose; }
         // HeroState_Move 0x119e880(proc, &disp, &facing, 0): MoverStandard_Move with turn 0.
-        void HeroMove(const Vec3& disp, const Vec3& facing) override { m.move(disp, m.h->turn(m.pose, facing, false)); }
+        void HeroMove(const Vec3& disp, const Vec3& facing) override { m.move(disp, facing, false); }
     } idleMotion;
 
     // ---- CheckTransitions -----------------------------------------------------------------------------------------
@@ -553,9 +573,9 @@ struct HostBeam::Impl {
             }
             return false;
         }
-        Vec3 MoverFacing() override { return row(m.pose, 2); }
+        Vec3 MoverFacing() override { return m.mover().facing; }
         void MoverMove(const Vec3& move, const Vec3& facing, uint8_t turn) override {
-            m.move(move, m.h->turn(m.pose, facing, turn != 0));
+            m.move(move, facing, turn != 0);
         }
         uint32_t LayerClass() override {
             const ag::Instance* in = m.graph.Current(0);
@@ -599,8 +619,11 @@ struct HostBeam::Impl {
         }
         float Dt() override { return m.f->dt; }
         void BaseUpdate(float) override { m.baseUpdate(); }
-        bool MoverF150() override { return false; }
-        void MoverF3514aa0() override {}  // STAND-IN: 0x3514aa0
+        bool MoverF150() override { return m.mover().active != 0; }
+        void MoverF3514aa0() override {
+            mv::Hold(m.mover(), m.moverWorld());
+            m.queuedPose();
+        }
         float TimeInPhase() override { return m.timeInState(); }
         uint64_t Instance(uint32_t hash) override {
             const ag::Instance* in = m.graph.CurrentOf(hash);
@@ -709,7 +732,10 @@ struct HostBeam::Impl {
             if (!in) return {false, false, 0.0f};
             return {true, (in->flags & ag::kBlendIn) != 0, in->weight};
         }
-        void SetActorMatrix(const Mat4& mat) override { m.pose = mat; }
+        void SetActorMatrix(const Mat4& mat) override {
+            m.pose = mat;
+            m.moverWorld().SetActorRotation({{row(mat, 0), row(mat, 1), row(mat, 2)}});
+        }
         bool Facing(Vec3* dir, const msm2::wallrun::FacingRequest& r) override {
             return msm2::anim::RequestFacing(r, dir, m.facing);
         }
@@ -1028,6 +1054,8 @@ struct HostBeam::Impl {
     void begin(const BeamFrame& fr, BeamHost& host) {
         f = &fr;
         h = &host;
+        pose = fr.hero;
+        vel = fr.moverVel;
     }
 };
 
