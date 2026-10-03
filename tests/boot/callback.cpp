@@ -19,6 +19,8 @@ int main(int argc,char** argv) {
     const auto point=(Point)image.va(0x1077360);
     using Style=uint32_t(__attribute__((ms_abi)) *)(void*,uint64_t,uint64_t);
     const auto style=(Style)image.va(0x1c393b0),extended=(Style)image.va(0x1c39410);
+    using Monitor=uint64_t(__attribute__((ms_abi)) *)(void*,uint64_t);
+    const auto monitor=(Monitor)image.va(0x148bc0);
     alignas(16)std::array<uint8_t,4096> stack{};
     const auto rsp=(uint64_t)stack.data()+stack.size()-256+8;
     const auto storeWorker=image.va(0xf02a30),pointWorker=image.va(0x94ec30);
@@ -75,6 +77,14 @@ int main(int argc,char** argv) {
             ++checks;if(uint32_t(hostStyle)!=nativeStyle||actual!=expected||stack!=guardedStack)
                 return std::fprintf(stderr,"window style%llx case%u\n",(unsigned long long)target,i),1;
         }
+        const uint32_t count=uint32_t(rng()%17);
+        const uint64_t base=rng(); // This leaf computes an opaque identity; it never dereferences the record.
+        std::memcpy(nativeBytes+0x194,&count,4);std::memcpy(nativeBytes+0x198,&base,8);actual=expected;
+        const uint64_t index=(rng()&~uint64_t(0xffffffff))|uint64_t(i%19);
+        const auto nativeMonitor=monitor(expected.data(),index);
+        const auto hostMonitor=tse::boot::runCallback(rsp,image.va(0x148bc0),(uint64_t)actual.data(),index);
+        ++checks;if(hostMonitor!=nativeMonitor||actual!=expected||stack!=guardedStack)
+            return std::fprintf(stderr,"native monitor index case%u\n",i),1;
     }
     // A process binding is visible to a different host worker and supports nested
     // native dispatch. Its provider cannot disappear during an active invocation.
@@ -84,5 +94,5 @@ int main(int argc,char** argv) {
     });worker.join();
     if(workerState[18]!=0xdeadbeef||!activeRemovalRejected)return 1;
     tse::boot::setExternalCallback(storeWorker,{});tse::boot::setExternalCallback(pointWorker,{});
-    std::printf("boot_callback_test:500000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
+    std::printf("boot_callback_test:600000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
 }
