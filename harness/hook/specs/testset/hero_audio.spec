@@ -67,3 +67,18 @@ hook ak_ray_atten 4d69ed0
   callers 4db685f-4db6864
   post regs
   post atten rax 0x220
+# Curve and modulation calls nested in the gain pass; retain the incoming output pointer before stack reuse.
+hook ak_ray_curve 4cf34f0
+  callers 4db67e0-4db7217
+  pre regs
+  pre table rcx 0x18
+  pre points [rcx] 0x100
+  pre segment r8 4
+  post regs
+  post segment @r8 4
+hook ak_ray_mod 4d77560
+  callers 4db67e0-4db7217
+  pre regs
+  pre stk rsp 0x30
+  post regs
+  post db entry:[rsp+0x28] 4
