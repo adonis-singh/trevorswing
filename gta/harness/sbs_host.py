@@ -1106,6 +1106,8 @@ def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
 def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, camera: tuple, extra: list[str]) -> None:
     """tse_game (`cmd`) on `pad` from start (x, y, z, heading) with the plugin's volumes, tuning and anim graph, the
     config's clock, weather, start (takeoff seed or perch) and MSM2's zip hands, and GTA's camera rotation (rx, rz) at the hand-over."""
+    if cfg["hero"] not in ("peter", "miles"):
+        raise RuntimeError(f"unknown native hero: {cfg['hero']}")
     cond = f"{cfg['clock'][0]:02d}{cfg['clock'][1]:02d}_{cfg['weather']}"
     seed = ["--enter-wallrun", *map(str, wallrun_seed(cfg))] if cfg.get("seed_wallrun") else \
         ["--enter-swing", *map(str, attach_seed(cfg))] if cfg.get("seed_attach") else \
@@ -1119,7 +1121,7 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     seed += ["--initanim-rng", rngs] if rngs else []
     argv = [*cmd, "data/engine/cache", "data/engine/ipl_active.txt", "data/gta/volumes/gta_swing_volumes_v1.tsvol",
             str(pad), str(out), *map(str, start), "--gta", str(Path.home() / "Games/GTAV"), "--msm2", str(Path.home() / "Games/MSM2"),
-            "--tuning", "data/gta/tuning/high_swings.tst", "--anim-graph", "data/anim/graph", "--cond", cond, *seed,
+            "--tuning", "data/gta/tuning/high_swings.tst", "--anim-graph", "data/anim/graph", "--hero", cfg["hero"], "--cond", cond, *seed,
             "--camera", *map(str, camera), *extra]
     # Record the actual seed and inputs before starting; aborted candidates also need reproducible evidence.
     paths = [Path(p) for p in cmd if (ROOT / p).is_file()]

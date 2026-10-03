@@ -762,3 +762,12 @@
   in native-third-full/91.2/inputs with digests; analysis limits testset.1002-1507 retained separately.
   Engine reader uses a retained graph when present and validates it against the original launch hashes.
   Run13 separately pins its generated data; actor-cache activation cannot alter its112749e evidence.
+
+## 2026-10-03 17:50 — Explicit standalone hero selection
+
+- Harness passes cfg hero through published --hero CLI; unknown names fail before launch. Actual shared2d808627
+  native row668 run carries --hero peter in its prelaunch manifest,58/58 logged hero/pose-ready fields agree.
+- One same91.2 check on activated actor caches: path mean0.12265/max0.34885m, full diff retains velocity695,
+  energy711/pitch689; prior pose/root evidence unchanged. Original edc373d5 inputs remain separately pinned.
+  No Miles run or whole-Miles compatibility bake; its native-renderer dependency stays explicit.
+- Exact invocation/logs scratch/sidebyside/resume/native-third-actorcache. No game/render/READY.
