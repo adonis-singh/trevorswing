@@ -213,6 +213,8 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
         i.groundPrev = i.ped.grounded && !start;
         if (start) {
             i.trav->enter(s, i.world);
+            // Evaluate this new entry's own class at its existing clock before the first VM queue swap.
+            if (!i.swingAnim->initializePose()) fatal("native traversal entry has no layer-0 pose source");
             i.state = {s.pos, s.vel};
             i.active = true;
         }
@@ -326,6 +328,7 @@ void Game::selectHero(const std::string& hero) {
     seed.ground = i.nativeGround && i.ped.grounded;
     seed.zipHands = i.zipHands;
     traversal->enter(seed, i.world);
+    if (!graph->initializePose()) fatal("native hero replacement has no layer-0 pose source");
     // Destroy the former traversal before its graph; construct/evaluate the replacement before changing Game.
     i.webs.clear();
     i.suitPose.reset();
