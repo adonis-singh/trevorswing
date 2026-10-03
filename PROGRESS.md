@@ -822,3 +822,6 @@ Shared4da690f9 gait[-1] prefix0 matches three live Idle entries and all574 enum 
 ## 2026-10-03 16:27 — native dodge config and Swing entry motion (lead)
 
 Shared46f53230 native dodge defaults/selector/name CRC2.2M checks/0, complete dirty objects and ordered calls. Installed11-entry reader matches414 recorded FromAir entries/3726 checks/0; other entry coverage and manager/request hosting stay open. Shared3166ec40 seeded Swing row668 keeps actual recorded velocity through entry blend: same91.2 path mean3.906->0.123m/max5.254->0.349m, bounded position/height/camera checks pass. Fresh swing_motion194656/0, ground/crawl2/2 and Linux/Windows builds PASS. Full Feel/render acceptance remains pending; no READY claim. Details docs/log/lead.md.
+
+
+2026-10-03 17:28 engine-render: shared2a803558 native resident deferred+SSS34 Skin/Subsurface cases/4,822,016 output words/0, one submission/no in-frame texture upload/readback. Native dispatcher selects Skin or Subsurface for kind1; kind6 is Uber. Shared50bc0df6 original Skin kernel800k words/0 (200k cases, both FTZ/DAZ), world writer59.2M/0 retained. Combined suit/world pass is implemented; actual Renderer/Game scene bindings and frame wiring remain open. No Feel/acceptance claim. Logs docs/log/engine-render.md.
