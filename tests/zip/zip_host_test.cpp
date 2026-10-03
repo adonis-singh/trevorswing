@@ -343,7 +343,7 @@ int main(int argc, char** argv) {
   ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
   const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
   uint64_t nattach = 0, nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0,
-           rc_records = 0, nplatform = 0, graphInputs = 0;
+           rc_records = 0, nplatform = 0, graphInputs = 0, entryGraphs = 0, legacyEntryGraphs = 0;
   Unmodelled um;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, q, st, zp, tg);
@@ -491,6 +491,29 @@ int main(int argc, char** argv) {
       const ts::Call* pe = next_after(rec, p_enters, c);
       if (!pe) fail("zip entry without processor mover input", c.frame);
       f.moverUp = zt::vec(pe->pre_dump("mover"), 0x600 - 0x2c0);
+      bool captured = false;
+      for (const auto& d : pe->hook->dumps) captured |= d.phase == 0 && d.label == "vhdr";
+      if (!captured) {
+        ++legacyEntryGraphs;
+        return;  // Legacy setter filters miss other states' final writes; resulting mismatches remain failures.
+      }
+      const auto hdr = pe->pre_dump("vhdr"), table = pe->pre_dump("vtab"), tags = pe->pre_dump("tags");
+      const auto count = ts::at<uint16_t>(hdr, 0x28), cap = ts::at<uint16_t>(hdr, 0x2a);
+      if (count > cap || size_t(cap) * sizeof(msm2::anim::VarEntry) > table.size())
+        fail("zip entry graph variable table outside capture", c.frame);
+      auto& g = anim.heroGraph();
+      for (const auto& [key, value] : g.Tags()) g.SetTag(key, 0);
+      const auto ntag = ts::at<uint16_t>(tags, 2);
+      if (12u + 8u * ntag > tags.size()) fail("zip entry graph tags outside capture", c.frame);
+      for (unsigned i = 0; i < ntag; ++i)
+        g.SetTag(ts::at<uint32_t>(tags, 12 + 8 * i), ts::at<uint32_t>(tags, 16 + 8 * i));
+      for (unsigned i = 0; i < count; ++i) {
+        const auto e = ts::at<msm2::anim::VarEntry>(table, i * sizeof(msm2::anim::VarEntry));
+        if (e.type == 0) g.SetVarInt(e.hash, int32_t(e.v[0]));
+        else if (e.type == 1) g.SetVar(e.hash, std::bit_cast<float>(e.v[0]));
+        // Two-word variables are not read by the zip class; their exact table remains captured for future consumers.
+      }
+      ++entryGraphs;
     };
     // The camera reads of the entry effects inside the driver OnEnter after `c`.
     auto camera_in = [&](const ts::Call& c) {
@@ -914,6 +937,8 @@ int main(int argc, char** argv) {
   std::printf("camera re-aims %llu, camera exits %llu, stick locks %llu\n", (unsigned long long)RecCamera::reaims,
               (unsigned long long)RecCamera::exits, (unsigned long long)RecHost::nlocks);
   std::printf("recorded predecessor graph writes %llu\n", (unsigned long long)graphInputs);
+  std::printf("entry graph snapshots %llu, legacy entries without snapshots %llu (mismatches retained)\n",
+              (unsigned long long)entryGraphs, (unsigned long long)legacyEntryGraphs);
   std::printf("vf129 calls %llu (perch records %llu, slings %llu, perch zip points %llu); slings started from the "
               "recorded td %llu\n",
               (unsigned long long)ncrest, (unsigned long long)rc_records, (unsigned long long)nsling,
