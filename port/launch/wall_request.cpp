@@ -243,7 +243,7 @@ bool TransitionZipToSplineCrawl(const TmFields& tm, uint32_t flags, const EntHan
     if (!q.CrawlRay(point + direction * 0.5f, point - direction * target->Radius, &hit)) return false;
   }
 
-  const bool ceiling = direction.y < -0.8f;
+  const bool ceiling = !(direction.y >= -0.8f);  // setb includes unordered
   const bool floor = direction.y > 0.71f;
   ZipToWallTD td = WallTdInit();
   PointLaunchTD& b = td.Base;
@@ -262,7 +262,7 @@ bool TransitionZipToSplineCrawl(const TmFields& tm, uint32_t flags, const EntHan
   TdAnims(b, tm.Hero, false, true, q);
   TdAnim70(b, tm.Hero, true, q.Ledge(b.Entity), q);
   if (b.F82 & 0x20) {
-    if (tm.Hero[1][1] < -0.7f) {
+    if (!(tm.Hero[1][1] >= -0.7f)) {
       b.Anim6c = 0xa164811e;
       b.Anim68 = 0xe07f6bab;
       b.Anim60 = 0;
@@ -287,7 +287,7 @@ bool TransitionZipToSplineCrawl(const TmFields& tm, uint32_t flags, const EntHan
       const Vec4& f = markup->World.r[2];
       const float dot = (f.y * axis.y + f.x * axis.x) + f.z * axis.z;
       if (dot > 0.5f) reference = 1;
-      else if (dot < -0.5f) reference = 2;
+      else if (!(dot >= -0.5f)) reference = 2;
     }
     if (q.ZipTargetId() == markup->Id) {
       b.F85 |= 3;
@@ -300,7 +300,7 @@ bool TransitionZipToSplineCrawl(const TmFields& tm, uint32_t flags, const EntHan
     float t = 0.0f;
     ledge::ClosestSplineWorld(*target->Path, point, &t, nullptr, 8);
     Vec3 tangent = CrawlWorldTangent(*target->Path, t);
-    if (!(t < 0.5f)) tangent = -tangent;
+    if (t >= 0.5f) tangent = -tangent;
     td.Ref = q.DirToLocal(b.Entity, tangent);
   }
   return q.RequestWall(td);
