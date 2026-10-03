@@ -1081,3 +1081,11 @@ now require full register/stack native services. Publishedff1203a32 actual BootT
 adapter matched installed UCRT300k calls/10.2M register/stack/overlap checks0. Shared Linux/WindowsPASS.
 Evidence data/scratch/world-population/{native-world-suite,traffic-boot-oracle}{,-detail}.log.
 Boot completion, external worker registration and the actual live world frame remain open.
+
+
+2026-10-03 21:59 engine-render: publisheda8eff338c actual Vulkan upload tests2/2PASS,
+256 native buffer transitions,64uploads/1,048,396words0,64odd-byte copies/131,072guard bytes0.
+Held-GPU completion/reset/client-release and BDA27cases/9,450,837words0 retained; validation clean.
+Native COM/events/allocator integration stays boot-owned; no boot-return or Feel claim.
+Publishedb84825e44 procedural web bounds2b59d90 original1.6M checks0; asset subsets3.20M0.
+Logs data/scratch/engine-render/{buffer/barriers,world/procedural-bounds}.log; web draw pending.
