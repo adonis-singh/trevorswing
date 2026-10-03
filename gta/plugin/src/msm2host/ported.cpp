@@ -268,7 +268,7 @@ public:
           runPath_(runPath),
           tun_(std::move(t)),
           airTun_(std::move(at)),
-          trickTun_(loadTrickTuning(trickPath)),
+          trickTun_(loadTrickTuning(trickPath, dynamic_cast<TrickAnim&>(anim).heroTrickConfig())),
           anim_(anim),
           air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40),
                *trickTun_, dynamic_cast<TrickAnim&>(anim), anim, tun_->animVars),

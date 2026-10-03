@@ -26,12 +26,15 @@ struct TrickTuning {
     msm2::abilities::HeroTrickConfig cfg;  // processor +0x4c0 (0x107dd40)
     uint32_t typeId;                       // HeroStateAirTrick2 transition data type, global 0xb242f8c
 };
-std::unique_ptr<TrickTuning> loadTrickTuning(const std::string& path);
+std::unique_ptr<TrickTuning> loadTrickTuning(const std::string& path,
+                                         const msm2::abilities::HeroTrickConfig* hero = nullptr);
 
 // The hero anim graph [cache+0x50] as the trick clips use it (layer 0).
 class TrickAnim {
 public:
     virtual ~TrickAnim() = default;
+    // Native graphs supply their selected hero's config from the user's install; recording-only adapters use the snapshot.
+    virtual const msm2::abilities::HeroTrickConfig* heroTrickConfig() const { return nullptr; }
     virtual bool hasGraph() = 0;
     virtual uint32_t request(uint32_t clip) = 0;          // AnimGraph_Request 0x28c7080: entity handle of the clip
     virtual uint64_t entity(uint32_t handle) = 0;         // EntityRegistry_Lookup 0x28b6720, 0 none

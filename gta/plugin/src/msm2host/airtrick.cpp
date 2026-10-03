@@ -85,7 +85,7 @@ struct ClipEnv final : TrickClipEnv {
 
 }  // namespace
 
-std::unique_ptr<TrickTuning> loadTrickTuning(const std::string& path) {
+std::unique_ptr<TrickTuning> loadTrickTuning(const std::string& path, const HeroTrickConfig* hero) {
     std::ifstream in(path, std::ios::binary);
     char magic[8];
     auto t = std::make_unique<TrickTuning>();
@@ -96,6 +96,7 @@ std::unique_ptr<TrickTuning> loadTrickTuning(const std::string& path) {
         std::fprintf(stderr, "airtrick: bad tuning file %s\n", path.c_str());
         std::abort();
     }
+    if (hero) t->cfg = *hero;
     return t;
 }
 

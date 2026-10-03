@@ -6,12 +6,14 @@
 // and +0xb00 from the last HTM input update 0x113d250, +0x7d4 / +0x760 / +0x740 from the accessor answers); the anim
 // graph answers from the recording. The trick clips' anim events (0x12c3060 / 0x12c3020 / 0x12c2ff0) go to the host
 // as recorded, and the trick fields and +0x475 must equal the recorded processor after each. Sessions recorded
-// without the event hooks are skipped. Also: the .tstrick snapshot against each session's config and type id.
+// without the event hooks are skipped. Also: the selected hero's installed config and global snapshot type id
+// against every recorded config and transition type. Never use Miles' chains for a Peter recording.
 //
 //   airtrick_host <recordings> <testset> <.tstrick>
 #include <algorithm>
 #include <cstring>
 #include <set>
+#include "msm2/hero_tricks.h"
 
 #include "../abilities/kids.h"
 #include "airtrick.h"
@@ -120,9 +122,11 @@ void tmPut(state::TransitionManager& tm, uint32_t off, const T& v) {
 int main(int argc, char** argv) {
   if (argc != 4) return 2;
   ts::set_game_mxcsr();
-  const auto tun = msm2host::loadTrickTuning(argv[3]);
+  const msm2::assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
   st::SessionChecks all{"airtrick_host"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
+    const auto config = LoadHeroTrickConfig(archives, ts::session_hero(dir));
+    const auto tun = msm2host::loadTrickTuning(argv[3], &config);
     auto rec = ts::Recording::load(dir, {"at_input", "at_tm", "at_penter", "at_dir", "at_trickon", "at_stickmag",
                                          "at_stick", "at_cam", "at_jstate", "at_chain", "at_ctrick", "at_override",
                                          "at_animok", "at_comp", "at_anim", "at_ent", "at_range", "at_done",

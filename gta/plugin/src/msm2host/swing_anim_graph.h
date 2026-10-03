@@ -92,6 +92,7 @@ public:
     const msm2::pose::Pose* previousNativePose() const { return previous_ ? &*previous_ : nullptr; }
 
     // TrickAnim: HostAirTrick's clips on the hero graph. The entity of a request is its instance handle.
+    const msm2::abilities::HeroTrickConfig* heroTrickConfig() const override { return &trickConfig_; }
     bool hasGraph() override { return true; }
     uint32_t request(uint32_t clip) override { return graph_.Request(clip, -1.0f); }  // blend -1: graph +0x68
     uint64_t entity(uint32_t handle) override { return graph_.HandleInstance(handle) ? handle : 0; }
@@ -154,6 +155,7 @@ private:
     mutable std::unordered_map<uint32_t, Baked> baked_;
     mutable bool bakedLoaded_ = false;
     msm2::assets::Archives archives_;
+    msm2::abilities::HeroTrickConfig trickConfig_;
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;
     uint32_t character_;

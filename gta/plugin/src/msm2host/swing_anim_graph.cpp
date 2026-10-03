@@ -1,6 +1,7 @@
 #include "swing_anim_graph.h"
 
 #include "msm2/animgraph_initanim.h"
+#include "msm2/hero_tricks.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
 
@@ -93,6 +94,7 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
       graph_(data_, picker()),
       bakedPath_(dir + "/" + hero + "_clips.tsv"),
       archives_(msm2Dir),
+      trickConfig_(msm2::abilities::LoadHeroTrickConfig(archives_, hero)),
       rig_(archives_.Extract(model.empty() ? ag::HeroModel(hero) : model),
            msm2::assets::AssetId(model.empty() ? ag::HeroModel(hero) : model)),
       clips_(archives_, ag::Animsets(hero), rig_),
