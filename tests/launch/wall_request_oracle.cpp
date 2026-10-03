@@ -170,7 +170,14 @@ void put(uint8_t* b, size_t o, const T& v) {
 // ---- world ------------------------------------------------------------------------------------------------
 
 alignas(16) uint8_t g_tm[0xb00], g_cache[0x300], g_targeting[0x400], g_hero[0x10], g_bc[0x10];
-alignas(16) uint8_t g_entObj[0x100], g_comp[0x100], g_lpObj[0x80], g_ledgeEnt[0x100], g_ledge[0x100];
+alignas(16) uint8_t g_entObj[0x100], g_comp[0x100], g_ledgeEnt[0x100], g_ledge[0x100];
+alignas(16) uint8_t g_splineActor[0x100], g_splineComp[0xc0], g_regionActor[0x100], g_regionObj[0x90];
+ledge::CurveObject g_path;
+CrawlSplineTarget g_spline;
+CrawlRegion g_crawlRegion;
+Vec3 g_rayHit;
+bool g_splineLive, g_splineCompLive, g_regionLive, g_regionTransform, g_rayHits, g_runSpline = false;
+uint32_t g_markupId;
 void* g_tmVt[0x90];
 void* g_smVt[0x10];
 void* g_compVt[0x10];
@@ -236,15 +243,39 @@ MSABI void* o_lineResolve(const uint32_t* id) {
   return g_lineRes ? &g_lineObj : nullptr;
 }
 MSABI EntHandle* o_fromEntity(EntHandle* out, const Obj* ent) {
-  *out = ent ? handleOf(ent->id) : EntHandle{};
+  *out = ent ? handleOf((const void*)ent == g_splineActor ? g_spline.Id : ent->id) : EntHandle{};
   return out;
 }
 MSABI void* o_compClass(void*) { return (void*)RVA(g_curveCls ? 0xae9ed10 : 0xae9ec10); }
-MSABI void* o_bbbf10(void*) { return g_hasLpp ? &g_lpPtr : nullptr; }
+MSABI void* o_bbbf10(void*) { return g_hasLpp ? g_splineActor : nullptr; }
 MSABI uint8_t o_vf132() {
   elog(0x420);
   return 0;
 }
+MSABI void* o_splineComp(void*, void* cls) {
+  if (cls != (void*)RVA(0xb1f8d50)) std::abort();
+  return g_splineCompLive ? g_splineComp : nullptr;
+}
+MSABI void* o_regionResolve(const uint32_t* id) {
+  elog(0x28a8972, *id);
+  return g_regionLive ? g_regionActor : nullptr;
+}
+MSABI void o_rayBegin(uint8_t* query, uint32_t shape) {
+  std::memset(query, 0, 0x28);
+  elog(0x2bcdee0, shape);
+}
+MSABI void o_rayEnd(void*) { elog(0x2bd6b90); }
+MSABI void* o_crawlRay(void*, void*, const Vec3* from, const Vec3* to, const char*) {
+  elog(0x2c00720, vbits(*from), bits(from->z));
+  elog(0x2c00721, vbits(*to), bits(to->z));
+  return g_rayHits ? &g_rayHit : nullptr;
+}
+MSABI const Vec3* o_rayPosition(void* hit, uint32_t n) {
+  if (hit != &g_rayHit || n) std::abort();
+  elog(0x2bf1a40);
+  return &g_rayHit;
+}
+MSABI uint32_t* o_markupId(void*, uint32_t* out) { return *out = g_markupId, out; }
 MSABI uint32_t* o_handleId(const EntHandle* h, uint32_t* out) {
   *out = h->w[0] ^ 0x5a5a5a5a;
   return out;
@@ -328,7 +359,7 @@ MSABI void o_consume(void* bc, uint32_t hash, float f, uint64_t r9, uint8_t s20)
 }
 
 #define NO(...) __VA_ARGS__ override { std::abort(); }
-struct PortQ final : WallTmQueries {
+struct PortQ final : SplineCrawlQueries {
   ZipToWallTD td{};
   // TmQueries
   NO(const PerchRecord* Target()) NO(const PerchRecord* TargetAlt()) NO(bool TransitionPerch(bool))
@@ -381,8 +412,38 @@ struct PortQ final : WallTmQueries {
     out->LineLive = g_lineRes;
     out->Line = handleOf(lineId);
     out->LineAlways = g_comp[0x69];
-    out->Curve = g_curveCls && g_hasLpp && g_lpPtr && g_lpObj[0x5f] == 4;
+    out->Curve = g_curveCls && g_hasLpp && g_lpPtr && g_path.x.f5c >> 24 == 4;
+    out->CurvePath = &g_path.x;
+    out->CurveActor = g_spline.Surface;
+    out->Id = g_markupId;
+    out->LineId = lineId;
     return true;
+  }
+  bool CurveCrawl(const TmFields& tm, uint32_t flags, const WallTargetEntry& target,
+                   const WallEntity& markup, const Vec3& axis) override {
+    if (!g_runSpline) return elog(0x420), false;
+    return TransitionZipToSplineCrawl(tm, flags, markup.CurveActor, target.Pos, axis, true, &markup, *this);
+  }
+  const CrawlSplineTarget* CrawlSpline(const EntHandle&) override {
+    return g_splineLive && g_splineCompLive ? &g_spline : nullptr;
+  }
+  const CrawlRegion* CrawlUpRegion(uint32_t id) override {
+    elog(0x28a8972, id);
+    return g_regionLive && g_regionTransform && g_regionObj[0x5f] == 2 ? &g_crawlRegion : nullptr;
+  }
+  void CrawlRayBegin() override { elog(0x2bcdee0, 0x10); }
+  bool CrawlRay(const Vec3& from, const Vec3& to, Vec3* hit) override {
+    elog(0x2c00720, vbits(from), bits(from.z));
+    elog(0x2c00721, vbits(to), bits(to.z));
+    if (!g_rayHits) return false;
+    elog(0x2bf1a40);
+    *hit = g_rayHit;
+    return true;
+  }
+  void CrawlRayEnd() override { elog(0x2bd6b90); }
+  EntHandle CrawlLine(const WallEntity& markup) override {
+    elog(0x28a8971, markup.LineId);
+    return g_lineRes ? handleOf(markup.LineId) : EntHandle{};
   }
   uint32_t HandleId(const EntHandle& h) override { return h.w[0] ^ 0x5a5a5a5a; }
   uint32_t ZipTargetId() override { return g_zipId; }
@@ -472,16 +533,75 @@ void random_world(Rng& r, uint32_t& flags) {
   put(g_entObj, 0, g_hasWorld ? (void*)&g_entMat : nullptr);
   put(g_entObj, 0x88, (uint16_t)(r.chance(50) ? 1 : 0));
   put(g_comp, 0, (void*)g_compVt);
+  put(g_comp, 0x10, (void*)g_entObj);
   put(g_comp, 0x4c, (uint32_t)r.next());
   g_comp[0x68] = r.chance(60), g_comp[0x69] = (uint8_t)(r.chance(50) ? 1 : 0);
   g_curveCls = r.chance(15), g_hasLpp = r.chance(70);
-  g_lpPtr = r.chance(80) ? (void*)g_lpObj : nullptr;
-  g_lpObj[0x5f] = r.chance(50) ? 4 : (uint8_t)r.next();
+  g_lpPtr = r.chance(80) ? (void*)&g_path.x : nullptr;
+  g_path.x.f5c = (g_path.x.f5c & 0x00ffffff) | uint32_t(r.chance(50) ? 4 : 1) << 24;
+  put(g_splineActor, 0, g_lpPtr);
   g_zipId = r.chance(30) ? g_entry.Handle.w[0] ^ 0x5a5a5a5a : (uint32_t)r.next();
   g_tgtRes = r.chance(90), g_ledgeRes = r.chance(80), g_hasLedge = r.chance(70);
   put(g_ledgeEnt, 0x88, (uint16_t)(r.chance(50) ? 1 : 0));
   for (size_t o = 0; o < 0x90; o++) g_ledge[o] = (uint8_t)r.next();
   g_reqOk = r.chance(80);
+}
+
+void random_spline(Rng& r, const Vec3& point) {
+  Vec3 pts[5];
+  const int n = 3 + int(r.next() % 3);
+  for (int j = 0; j < n; j++) pts[j] = r.v(15.0f);
+  ledge::InitFromPoints(g_path, pts, n, 0.0f);
+  g_path.x.m = r.rot(0, 30.0f);
+  g_path.x.f5c = 0x04000000 | ledge::MatrixClass(g_path.x.m, &g_path.x.scale);
+  g_lpPtr = &g_path.x;
+  put(g_splineActor, 0, g_lpPtr);
+  const uint16_t serial = uint16_t(r.next());
+  const uint32_t index = uint32_t(r.next());
+  put(g_splineActor, 8, serial);
+  put(g_splineActor, 0xc, index);
+  put(g_splineActor, 0x88, uint16_t(r.chance(50)));
+  g_spline.Id = uint32_t(serial & 0x7ff) << 20 | (index & 0xfffff);
+  g_spline.Surface = handleOf(g_spline.Id);
+  g_spline.Path = &g_path.x;
+  g_spline.Region = uint32_t(r.next());
+  g_spline.Reference = uint32_t(r.next() % 5);
+  g_spline.Radius = r.f(10.0f);
+  g_spline.Invert = r.chance(50);
+  put(g_splineComp, 0x10, (void*)g_splineActor);
+  put(g_splineComp, 0x90, g_spline.Region);
+  put(g_splineComp, 0x9c, g_spline.Reference);
+  put(g_splineComp, 0xa0, g_spline.Radius);
+  g_splineComp[0xb0] = g_spline.Invert ? 2 : 0;
+  g_splineLive = r.chance(95), g_splineCompLive = r.chance(90);
+  g_regionLive = r.chance(85), g_regionTransform = r.chance(95);
+  g_crawlRegion.World = r.rot(0, 60.0f);
+  if (r.chance(60)) {
+    const Vec3 center = ledge::ClosestSplineWorld(g_path.x, point, nullptr, nullptr, 8);
+    g_crawlRegion.World.r[3] = {center.x, center.y, center.z, 1.0f};
+  }
+  g_crawlRegion.Half = {r.uni(0.5f, 15), r.uni(0.5f, 15), r.uni(0.5f, 15)};
+  g_crawlRegion.Shape = uint8_t(r.next() % 6);
+  std::memcpy(g_regionObj, &g_crawlRegion.World, sizeof(Mat4));
+  put(g_regionObj, 0x50, g_crawlRegion.Half);
+  g_regionObj[0x5f] = r.chance(90) ? 2 : 1;
+  g_regionObj[0x86] = g_crawlRegion.Shape;
+  put(g_regionActor, 0, g_regionTransform ? (void*)g_regionObj : nullptr);
+  g_rayHits = r.chance(85);
+  g_rayHit = r.v(60.0f);
+  g_markupId = r.chance(40) ? g_zipId : uint32_t(r.next());
+}
+
+WallEntity spline_markup() {
+  WallEntity m{};
+  m.UseForward = g_comp[0x68];
+  m.World = g_hasWorld ? g_entMat : *(const Mat4*)RVA(0xa019980);
+  m.LineAlways = g_comp[0x69];
+  m.Id = g_markupId;
+  std::memcpy(&m.LineId, g_comp + 0x4c, 4);
+  m.CurveActor = g_spline.Surface;
+  m.CurvePath = &g_path.x;
+  return m;
 }
 
 void random_floor(Rng& r) {
@@ -546,6 +666,8 @@ int main(int argc, char** argv) {
   thread_setup();
   ((MSABI void (*)())RVA(0x294f60))();
   ((MSABI void (*)())RVA(0x294fa0))();
+  const Vec3 initPoints[] = {{-3, 0, 0}, {0, 0, 2}, {3, 0, 0}};
+  ledge::InitFromPoints(g_path, initPoints, 3, 0.0f);
 
   patch_call(0x111e3ae, (void*)&o_wallTarget);
   patch_call(0x111e3cd, (void*)&o_ability);
@@ -559,8 +681,6 @@ int main(int argc, char** argv) {
   patch_call(0x111e595, (void*)&o_lineResolve);
   patch_call(0x111e5a7, (void*)&o_fromEntity);
   patch_call(0x111e5d4, (void*)&o_bbbf10);
-  patch_call(0x111e61c, (void*)&stub_void);
-  patch_call(0x111e631, (void*)&stub_void);
   patch_call(0x111e677, (void*)&o_handleId);
   patch_call(0x111e68c, (void*)&o_zipId);
   patch_call(0x111e6a4, (void*)&o_zipClear);
@@ -602,7 +722,6 @@ int main(int argc, char** argv) {
     const bool curve = std::find(exeLog.begin(), exeLog.end(), Ev{0x420, 0, 0}) != exeLog.end();
     if (curve) {
       nCurve++;
-      continue;
     }
     g_log.clear();
     TmFields tm;
@@ -622,7 +741,7 @@ int main(int argc, char** argv) {
     if (bad++ < 8) dump(i, got, want, exeLog, req ? (const uint8_t*)&q.td : nullptr, g_tdExe, sizeof(ZipToWallTD));
   }
   std::printf("wall_request_oracle vf131 0x111e330: %llu cases (%llu requests, %llu accepted, %llu ceiling, "
-              "%llu steep, %llu with a reference; %llu curve targets skipped), %llu mismatches -> %s\n",
+              "%llu steep, %llu with a reference; %llu curve delegations), %llu mismatches -> %s\n",
               (unsigned long long)N, (unsigned long long)nReq, (unsigned long long)nOk, (unsigned long long)nCeil,
               (unsigned long long)nSteep, (unsigned long long)nRef, (unsigned long long)nCurve,
               (unsigned long long)bad, bad ? "FAIL" : "PASS");
@@ -678,6 +797,99 @@ int main(int argc, char** argv) {
               (unsigned long long)N, (unsigned long long)nSurface, (unsigned long long)nWall, (unsigned long long)nW,
               (unsigned long long)nWallCeil, (unsigned long long)nGround, (unsigned long long)nGroundAfter,
               (unsigned long long)nGroundSteep, (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  fails += bad;
+
+  // Complete vf132, with the original spline/shape/math calls intact. Only actor/component/region
+  // resolution and collision world calls are patched. Compare ray endpoints, call order and TD bytes.
+  patch_call(0x111eaf2, (void*)&o_splineComp);
+  patch_call(0x111eafd, (void*)&o_splineComp);
+  patch_call(0x111eb17, (void*)&o_rayBegin);
+  patch_call(0x111eb24, (void*)&stub_zero);
+  patch_call(0x111eb30, (void*)&stub_void);
+  patch_call(0x111eb3c, (void*)&stub_void);
+  patch_call(0xf9c1fc, (void*)&o_regionResolve);
+  for (uint64_t site : {0x111ecf4, 0x111ef2f, 0x111f0c6}) patch_call(site, (void*)&o_crawlRay);
+  for (uint64_t site : {0x111ed07, 0x111f0eb}) patch_call(site, (void*)&o_rayPosition);
+  patch_call(0x111f2bb, (void*)&o_fromEntity);
+  patch_call(0x111f2e9, (void*)&o_lineResolve);
+  patch_call(0x111f2f8, (void*)&o_fromEntity);
+  patch_call(0x111f389, (void*)&o_zipId);
+  patch_call(0x111f398, (void*)&o_markupId);
+  patch_call(0x111f3ae, (void*)&o_zipClear);
+  patch_call(0x111f4d6, (void*)&o_rayEnd);
+  using Fn132 = MSABI uint8_t (*)(void*, uint32_t, void*, const Vec3*, const Vec3*, uint8_t, void*);
+  auto fn132 = (Fn132)RVA(0x111ea60);
+  bad = 0;
+  uint64_t nSplineReq = 0, nSplineOk = 0, nUp = 0, nNear = 0, nEye = 0, nMarkup = 0, nReset = 0;
+  for (uint64_t i = 0; i < N; i++) {
+    uint32_t flags;
+    random_world(r, flags);
+    const Vec3 point = r.v(40.0f);
+    random_spline(r, point);
+    const Vec3 axis = r.chance(10) ? Vec3{0, 0, 0} : r.unit();
+    const bool near = r.chance(50), markupPresent = r.chance(70);
+    const WallEntity markup = spline_markup();
+    TmFields tm;
+    std::memcpy(&tm, g_tm + 0x6e0, sizeof tm);
+    PortQ counter;
+    Vec3 up;
+    const bool hasUp = g_splineLive && g_splineCompLive && CrawlSplineUp(g_spline, point, &up, counter);
+    if (g_splineLive && g_splineCompLive) {
+      nUp += hasUp, nNear += !hasUp && near, nEye += !hasUp && !near;
+    }
+    g_log.clear();
+    std::memset(g_tdExe, 0, sizeof g_tdExe);
+    const bool want = fn132(g_tm, flags, g_splineLive ? g_splineActor : nullptr, &point, &axis, near,
+                            markupPresent ? g_comp : nullptr);
+    const std::vector<Ev> exeLog = g_log;
+    g_log.clear();
+    PortQ q;
+    const bool got = TransitionZipToSplineCrawl(tm, flags, g_spline.Surface, point, axis, near,
+                                               markupPresent ? &markup : nullptr, q);
+    const bool req = std::find(exeLog.begin(), exeLog.end(), Ev{0x50, 1, 1}) != exeLog.end();
+    bool ok = got == want && g_log == exeLog;
+    nSplineReq += req, nSplineOk += want, nMarkup += markupPresent;
+    if (req) {
+      ok = ok && same_td((const uint8_t*)&q.td, g_tdExe);
+      nReset += q.td.Base.F85 == 3;
+    }
+    if (ok) continue;
+    if (bad++ < 8) dump(i, got, want, exeLog, req ? (const uint8_t*)&q.td : nullptr, g_tdExe, sizeof(ZipToWallTD));
+  }
+  std::printf("wall_request_oracle vf132 0x111ea60: %llu cases (%llu requests, %llu accepted; %llu up, "
+              "%llu near, %llu eye; %llu markup, %llu reuse), %llu mismatches -> %s\n",
+              (unsigned long long)N, (unsigned long long)nSplineReq, (unsigned long long)nSplineOk,
+              (unsigned long long)nUp, (unsigned long long)nNear, (unsigned long long)nEye,
+              (unsigned long long)nMarkup, (unsigned long long)nReset, (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  fails += bad;
+
+  g_runSpline = true;
+  g_tmVt[0x420 / 8] = (void*)fn132;
+  bad = 0;
+  uint64_t nChain = 0;
+  for (uint64_t i = 0; i < N / 10; i++) {
+    uint32_t flags;
+    random_world(r, flags);
+    random_spline(r, g_entry.Pos);
+    g_splineLive = true;
+    g_hasLpp = g_curveCls = g_hasComp = g_entRes = g_hasEntry = true;
+    g_log.clear();
+    std::memset(g_tdExe, 0, sizeof g_tdExe);
+    const bool want = fn(g_tm, flags);
+    const std::vector<Ev> exeLog = g_log;
+    g_log.clear();
+    TmFields tm;
+    std::memcpy(&tm, g_tm + 0x6e0, sizeof tm);
+    PortQ q;
+    const bool got = TransitionZipToWall(tm, flags, q);
+    const bool req = std::find(exeLog.begin(), exeLog.end(), Ev{0x50, 1, 1}) != exeLog.end();
+    nChain += req;
+    const bool ok = got == want && g_log == exeLog && (!req || same_td((const uint8_t*)&q.td, g_tdExe));
+    if (ok) continue;
+    if (bad++ < 8) dump(i, got, want, exeLog, req ? (const uint8_t*)&q.td : nullptr, g_tdExe, sizeof(ZipToWallTD));
+  }
+  std::printf("wall_request_oracle vf131 -> vf132: %llu cases (%llu requests), %llu mismatches -> %s\n",
+              (unsigned long long)(N / 10), (unsigned long long)nChain, (unsigned long long)bad, bad ? "FAIL" : "PASS");
   fails += bad;
   return fails ? 1 : 0;
 }

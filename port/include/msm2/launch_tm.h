@@ -11,7 +11,9 @@ namespace msm2::launch {
 // HeroTransitionManager fields read by the point launch transition, starting at TM+0x6e0.
 struct TmFields {  // TM+0x6e0 .. TM+0xa30
   float Hero[4][4];  // +0x6e0 hero matrix: rows right, up, forward, position (+0x710)
-  uint8_t pad720[0x88];
+  uint8_t pad720[0x30];
+  Vec3 Eye;       // +0x750 view position, used by the spline-crawl zip ray
+  uint8_t pad75c[0x4c];
   Vec3 Vel;       // +0x7a8 hero velocity (0x1136cd0)
   uint8_t pad7b4[0xc];
   uint32_t F7c0;  // +0x7c0 bit 28: moving
@@ -27,7 +29,7 @@ struct TmFields {  // TM+0x6e0 .. TM+0xa30
 };
 static_assert(sizeof(TmFields) == 0x350 && offsetof(TmFields, F7c0) == 0xe0 && offsetof(TmFields, F7d0) == 0xf0 &&
               offsetof(TmFields, F7ff) == 0x11f && offsetof(TmFields, LastFrame) == 0x348 &&
-              offsetof(TmFields, Vel) == 0xc8 && offsetof(TmFields, F801) == 0x121);
+              offsetof(TmFields, Vel) == 0xc8 && offsetof(TmFields, Eye) == 0x70 && offsetof(TmFields, F801) == 0x121);
 
 // HeroPerchTargeting candidate / target record (0x10c0f10 result, targeting+0x68).
 struct PerchRecord {  // 0x130

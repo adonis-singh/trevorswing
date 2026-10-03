@@ -146,8 +146,12 @@ struct WallEntity {
   EntHandle Line;      // its handle (0x34d2ea0), td +0xa8
   uint8_t LineAlways;  // +0x69 when the line entity does not resolve, td +0xb0
   // vf+0x48 is class 0xae9ed10 and 0xbbbf10(comp) is a LedgePath curve (byte +0x5f == 4): vf131 hands the
-  // target to vf132 (TM vf+0x420, not ported).
+  // target to vf132 (TM vf+0x420).
   bool Curve;
+  const ledge::CurveXform* CurvePath;  // [0xbbbf10(comp)]
+  EntHandle CurveActor;               // entity returned by 0xbbbf10(comp)
+  uint32_t Id;                        // markup owner id, 0x29ba730
+  uint32_t LineId;                    // component +0x4c, resolved again in vf132
 };
 // HeroStateZipToGround transition data (init 0x1399340: TdInit, size 0x8c, +0x88 = 0).
 struct ZipToGroundTD {
@@ -163,6 +167,9 @@ struct WallTmQueries : TmQueries {
   virtual uint32_t Binding() = 0;                   // 0x381260(0xac3d400, 0xc), 0 when unbound
   virtual bool ActionDown(uint32_t action) = 0;     // Input_ActionDown 0x1056910(TM+0x60, action, 1)
   virtual bool TargetEntity(const EntHandle& h, WallEntity* out) = 0;  // false: the entity does not resolve
+  // vf132 with the curve actor, the target point, its tangent, nearCurve=1 and this markup.
+  virtual bool CurveCrawl(const TmFields& tm, uint32_t flags, const WallTargetEntry& target,
+                          const WallEntity& markup, const Vec3& axis) = 0;
   virtual uint32_t HandleId(const EntHandle& h) = 0;  // 0x34d2e50
   virtual uint32_t ZipTargetId() = 0;                // 0x11486d0: targeting +0x2fc
   virtual void ZipTargetClear() = 0;                 // 0x1142550: targeting +0x2fc..+0x303 = 0
@@ -197,5 +204,40 @@ ZipToGroundTD GroundTdInit();
 // flags bit 0, not bit 20): ZipToWall (anim +0x74 0xff52b934 on a floor in a region or without +0x126), and
 // ZipToGround for the other floors or when the ZipToWall request is refused.
 bool TransitionZipToFloor(const TmFields& tm, uint32_t flags, WallTmQueries& q);
+
+// LedgePathCylinderCrawl 0xb1f8d50, as HTM vf132 reads it. The host resolves the actor/component.
+struct CrawlSplineTarget {
+  uint32_t Id;                 // actor +0x08 low 11 bits and +0x0c low 20 bits
+  EntHandle Surface;           // 0x34d2ea0(actor)
+  const ledge::CurveXform* Path;  // [actor], type 4, or null
+  uint32_t Region;             // component +0x90 entity id
+  uint32_t Reference;          // component +0x9c: 1 axis, 2 -axis, 3 nearest tangent
+  float Radius;               // component +0xa0 ray length
+  bool Invert;                // component +0xb0 bit 1: reverse point-minus-curve direction
+};
+// Region transform of type 2; shape/half extents from +0x86/+0x50. 0xf9c190 tests the closest
+// curve point against it with capsule height 0.5, then returns world row 1 as the crawl up.
+struct CrawlRegion {
+  Mat4 World;
+  Vec3 Half;
+  uint8_t Shape;  // 1 box, 2 ellipsoid, 3 cylinder, 4 capsule
+};
+bool CrawlRegionContains(const CrawlRegion& region, const Vec3& point, float capsuleHeight);
+struct SplineCrawlQueries : WallTmQueries {
+  virtual const CrawlSplineTarget* CrawlSpline(const EntHandle& actor) = 0;
+  virtual const CrawlRegion* CrawlUpRegion(uint32_t id) = 0;  // null unless actor/transform type 2 resolves
+  // CollQuery shape 0x10, hero physics and actor filters, flags +0x14 bit 0 cleared; lifetime spans vf132.
+  virtual void CrawlRayBegin() = 0;
+  virtual bool CrawlRay(const Vec3& from, const Vec3& to, Vec3* hit) = 0;  // 0x2c00720 + hit position
+  virtual void CrawlRayEnd() = 0;
+  // vf132 resolves markup +0x4c again; a missing line yields a zero handle.
+  virtual EntHandle CrawlLine(const WallEntity& markup) = 0;
+};
+bool CrawlSplineUp(const CrawlSplineTarget& target, const Vec3& point, Vec3* up, SplineCrawlQueries& q);
+// HTM vf132 0x111ea60: probe around the spline, build ZipToWall TD, pick the crawl clips/reference,
+// request the state. Axis is the spline tangent for vf131; markup may be absent on other callers.
+bool TransitionZipToSplineCrawl(const TmFields& tm, uint32_t flags, const EntHandle& actor,
+                                const Vec3& point, const Vec3& axis, bool nearCurve,
+                                const WallEntity* markup, SplineCrawlQueries& q);
 
 }  // namespace msm2::launch
