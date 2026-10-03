@@ -4,7 +4,7 @@
 # data/build-head/latest points at), reflink-copied into <out>/head so headcheck's pruning cannot remove it during
 # the run. Links volumes/.venv into the copy, pins the generated data the tests read (reflink copies of PINNED,
 # the rest of data/ linked to the live tree, so an owner regenerating or deleting a file mid-run changes nothing),
-# snapshots the main checkout's tests/testset.txt, then runs tools/verify_sessions.py.
+# snapshots the main checkout's tests/testset.txt once, then runs tools/verify_sessions.py. Resumes keep that list.
 # Output: data/scratch/testset-verify/<short>/{head/,commit,testset.txt,table.txt,results.json,runs/}.
 #   tools/verify_run.sh [commit] [N jobs] [test name regex] [verify_sessions.py options, e.g. --resume]
 set -eu
@@ -40,7 +40,7 @@ if [ ! -d "$OUT/head" ]; then
   for p in $PINNED; do pin "$p"; done
   mv -T "$OUT/head.tmp" "$OUT/head"
 fi
-cp "$REPO/tests/testset.txt" "$OUT/testset.txt"
+[ -f "$OUT/testset.txt" ] || cp "$REPO/tests/testset.txt" "$OUT/testset.txt"
 echo "$REV" > "$OUT/commit"
 
 python3 "$REPO/tools/verify_sessions.py" "$OUT/head/build" "$OUT/testset.txt" "$OUT" -j "$J" "${FILTER[@]}" "${@:4}" |

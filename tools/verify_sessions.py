@@ -6,8 +6,8 @@
 Tests registered as `<exe> <recordings dir> <testset file>` run once per session, with a recordings root that
 holds only that session: `<out>/roots/<s>/` mirrors data/ (every entry symlinked, so `<recordings>/../msm2` still
 resolves) except `recordings/`, which contains only `testset/<s>` (no dev/), plus a one-line test set file.
-`testset/<s>` links to the session directory as resolved at start, so a run keeps its set when
-data/recordings/testset moves.
+`testset/<s>` links to the session directory as resolved at start; sessions.json keeps every resolved path
+across restarts, so a run keeps its set when data/recordings/testset moves.
 Sessions are the outer loop, so each recording is read from disk once while every test runs on it. Other tests
 (oracle sweeps, the GTA set) run once with their registered command.
 
@@ -96,7 +96,8 @@ def run(cmd, log, cwd, mode):
     else:
         status = "PASS"
     first = [l.strip()[:220] for l in text.splitlines() if "got " in l and "want " in l or "abort" in l.lower()
-             or "missing" in l or "no frame" in l][:2]
+             or "missing" in l or "no frame" in l or "first difference" in l or "terminate called" in l
+             or "what():" in l][:2]
     return {"rc": rc, "status": status, "checks": c, "mismatches": mm, "sec": round(time.time() - t, 1),
             "anon_mb": peak // 1024, "mode": mode, "first": first}
 
@@ -131,17 +132,44 @@ def main():
     once.sort(key=lambda o: o[0] not in setup)
     rec_dir = Path(per[0][1][1]) if per else None
     res = {n: {} for n, _, _ in per + once}
-    kept = json.loads((out / "results.json").read_text()) if a.resume else {}
+    kept = json.loads((out / "results.json").read_text()) if a.resume and (out / "results.json").exists() else {}
     for n in res.keys() & kept.keys():
         res[n] = {k: v for k, v in kept[n].items() if k != "(build)"}
 
     def save():
-        (out / "results.json").write_text(json.dumps({**kept, **res}, indent=1))
+        tmp = out / "results.json.tmp"
+        tmp.write_text(json.dumps({**kept, **res}, indent=1))
+        tmp.replace(out / "results.json")
     for n in missing:
         res[n] = {"(build)": {"rc": None, "status": "FAIL", "checks": 0, "mismatches": 0, "sec": 0,
                               "first": ["not built"]}}
 
-    src = {s: (rec_dir / s).resolve() for s in sessions} if per else {}
+    manifest = out / "sessions.json"
+    if per and manifest.exists():
+        pinned = json.loads(manifest.read_text())
+        if set(pinned) != set(sessions):
+            raise RuntimeError("testset differs from the pinned session list")
+        src = {s: Path(pinned[s]) for s in sessions}
+    elif per:
+        # Old runs pinned sessions lazily. Recover their set root before resolving unfinished sessions.
+        roots, src = {}, {}
+        for s in sessions:
+            link = out / "roots" / Path(s).name / rec_dir.name / s
+            if link.is_symlink():
+                src[s] = link.resolve()
+                roots.setdefault(Path(s).parent, set()).add(src[s].parent)
+        for s in sessions:
+            if s in src:
+                continue
+            parents = roots.get(Path(s).parent, set())
+            if len(parents) > 1:
+                raise RuntimeError(f"cannot recover one pinned set for {s}")
+            src[s] = next(iter(parents)) / Path(s).name if parents else (rec_dir / s).resolve()
+        tmp = manifest.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({s: str(p) for s, p in src.items()}, indent=1) + "\n")
+        tmp.replace(manifest)
+    else:
+        src = {}
     size = {s: (src[s] / "rec.bin").stat().st_size for s in src}
     # The record index grows with the session, so a test the cap killed needs the lock on every larger session.
     heavy = {n for n, _, _ in per
@@ -165,6 +193,8 @@ def main():
             root = base / rec_dir.name
             (root / Path(s).parent).mkdir(parents=True, exist_ok=True)
             link = root / s
+            if link.is_symlink() and link.resolve() != src[s]:
+                raise RuntimeError(f"session link differs from the pinned path: {s}")
             if not link.is_symlink():
                 link.symlink_to(src[s])
             (base / "testset.txt").write_text(s + "\n")
