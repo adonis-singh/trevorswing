@@ -6,6 +6,7 @@
 
 #include "msm2/math.h"
 #include "msm2/state_jump_land.h"
+#include "msm2/transition_window.h"
 
 namespace msm2::state {
 
@@ -60,38 +61,20 @@ struct JumpLandIdleDriver {
   uint8_t idle[0x17d];   // HeroStateIdleLocal (0x180)
   uint8_t f17d;          // +0x17d bit 1: data +0x50 (the landing turned the hero to his velocity)
   uint8_t idle17e[2];
-  uint8_t window[0x1c];  // +0x180 anim transition window (0x1456b20 init, 0x14563e0 reset, read by 0x11a0420)
-  float windowTime;      // +0x19c
-  uint8_t window1a0[0x10];
+  TransitionWindow window;  // +0x180 (0x1456b20 init, 0x14563e0 reset, read by 0x11a0420)
   uint32_t clip;         // +0x1b0 the current clip (+0x3c8) the ranges were read for
   float vy;              // +0x1b4 data +0x40
-  float jumpFrom;        // +0x1b8 clip range 0x1f2f2bea (windowTime when negative)
-  float runFrom;         // +0x1bc clip range 0x4e54fa8f (windowTime when negative)
+  float jumpFrom;        // +0x1b8 clip range 0x1f2f2bea (window.end when negative)
+  float runFrom;         // +0x1bc clip range 0x4e54fa8f (window.end when negative)
   uint8_t clipWindows;   // +0x1c0 data +0x4e: the exits wait for the clip's ranges
   uint8_t hard;          // +0x1c1 data +0x51 hard landing
   uint8_t f1c2;
   uint8_t comp2d8;       // +0x1c3 0xf1ec40 ran on [cache+0x2d8] at the enter
   uint8_t pad1c4[4];
 };
-static_assert(offsetof(JumpLandIdleDriver, windowTime) == 0x19c && offsetof(JumpLandIdleDriver, clip) == 0x1b0 &&
+static_assert(offsetof(JumpLandIdleDriver, window) == 0x180 && offsetof(JumpLandIdleDriver, clip) == 0x1b0 &&
               offsetof(JumpLandIdleDriver, clipWindows) == 0x1c0 && offsetof(JumpLandIdleDriver, comp2d8) == 0x1c3 &&
               sizeof(JumpLandIdleDriver) == 0x1c8);
-
-// 0x14563b0 data for 0x11a0420; +0x10..0x13 and +0x25 bits 1..7 are left unwritten.
-struct AnimTransitionRequest {
-  uint32_t anim = 0;      // +0x00
-  uint32_t f04 = 0x3e;    // +0x04
-  float f08 = -1.0f;      // +0x08
-  float f0c = -1.0f;      // +0x0c
-  uint32_t pad10 = 0;
-  uint32_t f14 = 0;       // +0x14
-  uint32_t f18 = 0;
-  uint8_t f1c[8] = {};
-  uint8_t f24 = 0;
-  uint8_t f25 = 0;        // bit 0 cleared
-};
-static_assert(offsetof(AnimTransitionRequest, f14) == 0x14 && offsetof(AnimTransitionRequest, f1c) == 0x1c &&
-              offsetof(AnimTransitionRequest, f25) == 0x25);
 
 struct JumpLandIdleEnv : LandTmEnv {
   virtual void IdleOnEnter(const JumpLandIdleData& d) = 0;  // HeroStateIdleLocal vf11 0x1363450
