@@ -1221,3 +1221,27 @@ Remaining entity failures occur at Swing entry/fades. Captured blend durations
 match there; applying full captured vars/tags at each entry leaves20 failures.
 Negative-dt fix does not explain these positive-time failures. Per-session
 logs/audit and scratch diagnostics are under stack-complete; no full-set claim.
+
+## 2026-10-03 20:59 — command mixing and replay setter coverage
+
+Extended graph_blend_oracle runs native28d4b80 over28d5050's actual entries,
+with prepared empty-child output at28db140. Native mixer and command emission
+remain original. Covers single/multiple layers, additive, normal/difference,
+event flags, removal and empty graphs. Four nullable command-buffer pointers
+are compared as buffer offsets; command bytes/stack/header otherwise exact.
+Shared643503a7 Linux/all-targets+Windows PASS:50k cases,1,619,018 checks/0.
+Initial fixture compared absolute buffer pointers; correcting only pointer
+ownership restored exact equality. No mixer arithmetic change was needed.
+
+Replay setters now dispatch by native RVA across state-specific hook aliases;
+AirDodge ad_rate28ce590 was captured but ignored. Published643503a7 fresh
+swing-ray-position:other queries2303/2303 (was2292),Swing1026/1026,events15/15,
+fall10/10,locator32/32;entity604/624 unchanged. Full pinned32 rerun follows the
+input-reader change. Harness has bounded hero-only command capture contract
+in stack-complete/emission-capture.md for the remaining transition windows.
+
+Next cloth ownership: located record removal2bdf800 (world remove454e4f0,
+wind reference release,record arrays/QST buffers/bitsets/map cleanup) followed
+by world destructor454c1c0. Scratch original teardown after Peter warm-up and
+two frames returns;23,989 traced instructions saved under cloth-lifetime.
+Port/destructor/allocation lifecycle checks still pending,not runtime evidence.
