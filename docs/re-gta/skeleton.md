@@ -45,6 +45,38 @@ lists and are loaded by the data file manager's per-type loaders. Every file pat
 the fopen-style 0x4f8450. Hooking all 172 registered init functions crashes GTA at story load (no hook message); the
 16 above do not.
 
+### Data files of the traffic state (init_4: files.spec with init.spec)
+
+At boot the data file manager first resolves every content.xml entry (opens via 0xc8af30 < 0x10a3e0); the loads
+come later. Files opened while one of the 16 init calls runs (parser object load 0x1275a40, PSO 0x938dc0):
+
+| Init call | Files |
+|---|---|
+| CHandlingDataMgr type 2 | common:/data/ai/VehicleaiHandlingInfo.meta, commoncrc:/data/handling.meta |
+| CVehicleMetadataMgr type 2 | commoncrc:/data/ai/vehiclelayouts.meta |
+| CHandlingDataMgr type 4 | common:/data/VehicleExtras.dat |
+| CPopCycle type 4 | platform:/levels/gta5/popgroups.ymt, commoncrc:/data/levels/gta5/popcycle.dat, platform:/levels/gta5/zonebind.ymt |
+| CVehiclePopulation type 4 | common:/data/levels/gta5/streetvehicleassoc.xml, vehgen_markup.xml |
+| CStreaming type 8 | common:/data/levels/gta5/resident/areazone_fullmap.meta |
+| CPED type 8 | facial_overlays.meta, ped_skin_tones.meta, pedalternatevariations.meta, tint_data.meta, ai/motivations.meta, Relationships.DAT, ai/pedaccuracy.meta |
+| CVehiclePopulation type 8 | common:/data/cargens.meta, commoncrc:/data/levels/gta5/vehiclepopulation.xml |
+
+Loaded between the init calls by other loaders (innermost function first):
+
+- between types 2 and 4: platformcrc:/data/peds.ymt (0x103350 < 0x13a550 < 0xad08d0),
+  commoncrc:/data/levels/gta5/vehicles.meta (parser 0x1275a40), the zone IPLs MAPAREA, POPZONE, ambient,
+  ambient_Leeds/_MP/_SD (IPL loader 0xc3b7f0 via 0x4f8450, .ypl first via 0x941050; list 0xc3caa0 < 0x3500 <
+  0xc4fb60), distantlights_hd.dat, time.xml;
+- between CPopZones type 2 and CVehicleMetadataMgr: ai/ambientpedmodelsets.meta (0x1275a40 < 0xae5550 < 0xae1bf0),
+  ai/vehiclemodelsets.meta (0x1275a40 < 0x127ba00), ai/scenarios.meta;
+- after type 4's CVehiclePopulation: platform:/data/carcols.ymt (0x938dc0), platform:/data/carvariations.ymt
+  (0x13a600 < 0x13a7f0 < 0x121e00), heightmap.dat, waterheight.dat, ai/ambientaudio.meta, weather.xml;
+- after CPopZones type 4: mapzones.xml (0x1275a40); in type 8 before CPathFind: junctions.pso (0xad59e0),
+  pathzones.xml (0x1275a40 < 0xae6630); after CPopCycle type 8: trains.xml, traintracks.xml (0xaf0a00).
+
+Path nodes (nodes*.ynd), model archetypes (.ytyp) and models come through the streaming system's packfile reads,
+not GetDevice.
+
 ## Update tree layout
 
 - Group: vtable 0x248fce0 (dtor 0x15c210, Update 0x15c260: runs each child's vf1 in list order). Element: vtable

@@ -10,6 +10,7 @@ data/recordings/gta/<name> until free roam; prints the recorded calls in order, 
 each file path with the vtable of the device it resolved to and the functions on its stack (innermost first).
 
   python3 engine/tools/traffic/gta_init_session.py <name>
+  python3 engine/tools/traffic/gta_init_session.py --report <name>     the report of an existing recording
 """
 import mmap
 import os
@@ -86,8 +87,7 @@ def calls(rec):
         o = p + ln
 
 
-def main():
-    name = sys.argv[1]
+def record(name):
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
     boot = threading.Thread(target=session.start, args=(False,))
@@ -104,6 +104,9 @@ def main():
         print("stats", ctl.send("stats"), flush=True)
     finally:
         session.stop()
+
+
+def report(name):
     rec = REPO / f"data/recordings/gta/{name}/rec.bin"
     head = rec.read_bytes()[:24]
     base, ms = struct.unpack_from("<Q", head, 8)[0], struct.unpack_from("<Q", head, 16)[0] / 1000
@@ -114,7 +117,7 @@ def main():
         if nm == "file_device":
             if phase == 0:
                 words = struct.unpack_from(f"<{len(d['stack']) // 8}Q", d["stack"])
-                rets = [w - base for w in words if base <= w < base + len(im.mem) and after_call(im, w - base)]
+                rets = [w - base for w in words if base + 0x1000 <= w < base + len(im.mem) and after_call(im, w - base)]
                 via = " < ".join(f"{(im.func_of(r) or (r,))[0]:x}" for r in rets[:5])
                 path[seq] = d["path"].split(b"\0")[0].decode(errors="replace") + f" via {via}"
             else:
@@ -131,4 +134,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1] != "--report":
+        record(sys.argv[1])
+    report(sys.argv[-1])

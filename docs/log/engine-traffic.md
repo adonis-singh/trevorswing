@@ -392,3 +392,10 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   in the exe; they come through the data file manager. fiDevice::GetDevice 0x10caf0 sees every path:
   gta-re/hook/specs/files.spec; init_4 records it with the init hooks. Traffic_24 (aim, hit, car): ped_ai trees
   aim 0x59 > 0xe1 > 0x23 > 0xf (new), hit 0x160 > 0x1bd, car 0x160 > 0x1bd > 0xda > 0x23 > 0x26.
+- 03:05 init_4 (gta5b 02:53-02:57): init.spec + files.spec (GetDevice 0x10caf0 with path and stack). 58k opens in
+  the recording (mostly audio .awc and .rpf during play); the traffic data files and the init call each one is
+  loaded in are in docs/re-gta/skeleton.md. handling.meta + VehicleaiHandlingInfo.meta load inside CHandlingDataMgr
+  type 2 (parser 0x1275a40), popgroups.ymt/popcycle.dat/zonebind.ymt inside CPopCycle type 4, vehiclepopulation.xml +
+  cargens.meta inside CVehiclePopulation type 8; vehicles.meta, peds.ymt, carcols.ymt, carvariations.ymt, the zone
+  IPLs, mapzones.xml, junctions.pso and pathzones.xml are loaded between the inits by other loaders. Report:
+  gta_init_session.py --report init_4.
