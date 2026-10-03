@@ -7,6 +7,9 @@
 namespace tse::pedphys {
 
 uint8_t g_teb[0x60];
+namespace { thread_local const uint8_t* runtimeTeb=nullptr; }
+const uint8_t* pedTeb() {return runtimeTeb?runtimeTeb:g_teb;}
+const uint8_t* setPedTeb(const uint8_t* teb) {auto prior=runtimeTeb;runtimeTeb=teb;return prior;}
 
 namespace {
 

@@ -5,6 +5,8 @@
 
 #include "../../core/lifted/runtime.h"
 #include "pedphys.h"
+#include "tse/traffic.h"
+#include "tse/ped_runtime.h"
 
 namespace tse::pedphys {
 namespace {
@@ -42,4 +44,18 @@ void narrowPair(uint64_t rsp, uint64_t pair) {
     f106f530::liftedPair(rsp, 0, reinterpret_cast<const void*>(pair));
 }
 
+void runPedPhysics(LiftCpu& cpu,uint64_t target,uint64_t teb) {
+    if(!teb) {std::fprintf(stderr,"ped physics: actual guest TEB required\n");std::abort();}
+    struct Scope {const uint8_t* prior;~Scope(){setPedTeb(prior);}} scope{setPedTeb(reinterpret_cast<const uint8_t*>(teb))};
+    switch(liftCode(target)) {
+    case 0x1b67620:f1b67620::lift_1b67620(cpu);return;
+    case 0x1b42d00:f1b42d00::lift_1b42d00(cpu);return;
+    case 0x1b50640:f1b50640::lift_1b50640(cpu);return;
+    case 0x1b53480:f1b53480::lift_1b53480(cpu);return;
+    case 0x106f530:f106f530::lift_106f530(cpu);return;
+    case 0x1b49250:moverCall(cpu);return;
+    case 0x1077ec0:colliderCall(cpu);return;
+    default:liftBadTarget(0,liftCode(target));
+    }
+}
 }  // namespace tse::pedphys

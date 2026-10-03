@@ -32,6 +32,8 @@
 #include "../src/core/lifted/crt.h"
 #include "../src/physics/ped/pedphys.h"
 #include "../src/ped/motion_task.h"
+#include "ped_fixture.h"
+#include "tse/ped_runtime.h"
 
 namespace {
 
@@ -442,13 +444,16 @@ std::map<uint64_t, std::vector<uint8_t>> capture(const std::vector<std::pair<uin
 uint8_t translate(const std::string& h, const ts::Regs& r) {
     float dt;
     std::memcpy(&dt, r.xmm[1], 4);
-    if (h == "pp_process") return tse::pedphys::processPhysics(freshStack(), r.rcx, dt, r.r8, r.r9);
-    if (h == "pp_post") tse::pedphys::postPhysics(freshStack(), r.rcx, r.rdx, r.r8);
-    else if (h == "pp_ground") tse::pedphys::groundUpdate(freshStack(), r.rcx, r.rdx);
-    else if (h == "pp_impacts") tse::pedphys::impacts(freshStack(), r.rcx, r.rdx);
-    else if (h == "nf_pair") tse::pedphys::narrowPair(freshStack(), r.rdx);
-    else if (h == "pp_mover") tse::pedphys::mover(freshStack(), r.rcx, dt);
-    else if (h == "tl_post") return tse::pedtask::locoPost(freshStack(), r.rcx);
+    uint32_t root=0;
+    if(h=="pp_process")root=0x1b67620;else if(h=="pp_post")root=0x1b42d00;
+    else if(h=="pp_ground")root=0x1b50640;else if(h=="pp_impacts")root=0x1b53480;
+    else if(h=="nf_pair")root=0x106f530;else if(h=="pp_mover")root=0x1b49250;
+    if(root) {
+        LiftCpu cpu{};cpu.g[4]=freshStack();cpu.g[1]=r.rcx;cpu.g[2]=r.rdx;cpu.g[8]=r.r8;cpu.g[9]=r.r9;
+        cpu.x[1]=simd::set_ss(dt);tse::pedphys::runPedPhysics(cpu,G(root),reinterpret_cast<uint64_t>(gd::g_teb));
+        return static_cast<uint8_t>(cpu.g[0]);
+    }
+    if (h == "tl_post") return tse::pedtask::locoPost(freshStack(), r.rcx);
     else if (h == "tl_signals") return tse::pedtask::locoSignals(freshStack(), r.rcx);
     else if (h == "tm_pre") return tse::pedtask::motionPre(freshStack(), r.rcx);
     else if (h == "tm_post") return tse::pedtask::motionPost(freshStack(), r.rcx);
@@ -1008,6 +1013,7 @@ void patchAnswers() {
 }  // namespace tse::pedtask
 
 int main(int argc, char** argv) {
+    PedFixture physicsFixture;tse::traffic::TrafficServiceScope physicsServices(physicsFixture);
     if (argc < 3) {
         std::fprintf(stderr,
                      "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> [--snap file] [--missing out] [--trace out] "

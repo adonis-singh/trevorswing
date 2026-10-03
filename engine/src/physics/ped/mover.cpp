@@ -5,6 +5,7 @@
 
 #include "../../core/lifted/runtime.h"
 #include "pedphys.h"
+#include "tse/traffic.h"
 
 namespace tse::pedphys {
 namespace {
@@ -18,4 +19,5 @@ void mover(uint64_t rsp, uint64_t ped, float dt) {
     f1b49250::liftedMover(rsp, reinterpret_cast<const void*>(ped), dt);
 }
 
+void moverCall(LiftCpu& cpu) {f1b49250::lift_1b49250(cpu);}
 }  // namespace tse::pedphys

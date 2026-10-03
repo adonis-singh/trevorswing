@@ -209,3 +209,33 @@ the existing CMake TSE_GTA_DUMP definition; initial manual syntax command omitte
 Shared publish/full19/ragdoll/five-narrow checks remain pending. World owner ACKed
 its own BootPhysicsServices adapter to existing solver/flush and full boot scalar
 callback; no physics file ownership transferred to world.
+
+
+## 2026-10-03 22:44 — Mandatory services published and full NM pin
+
+Published f56a0c793 native+portable update oracles PASS;14 ragdoll chained calls:
+178764 written words0 compared/carried, known residue exclusions retained. Whole19
+NM lives6644/6644 and30,920,984 written words0 translation/recorded/carried; captures
+unchanged. Five narrow calls13394:3253 original snapshot faults,162 uncovered,
+9979 equal0 differ. Turns34 uncovered (old41),terrain128; no narrow verification.
+Logs `data/scratch/physics-runtime/native-services` and update/native-services-check.log.
+Native successful bounded narrow traces turns1850/2857/2873 plus terrain1432/1631/
+2442/4466 extend coverage without a new game. Snapshot post mismatches stay recorded.
+
+Published2b7a8a560 entity pre1047ef0/write-back1049b30 are fullCPU service-backed
+loops; existing downstream bodies remain required. Both scalar NativePhysicsServices
+and entityPhysics/entityWriteback(LiftCpu&,teb) APIs retain persistent caller state.
+Simulator/NM timeGetTime5121f0c now goes through actual boot import service rather
+than a program-owned replay symbol; PhysicsFixture alone supplies replay clock.
+No boot/world/Feel claim. Shared update/frame4/4 pass. Entity test pre20k cases full
+register/heap/global/stack comparisons pass;write-back verification still pending.
+Initial oracle failures are fixture errors: overlapping8-byte vtable patches (14-byte
+instructions), unsupported immutable.rdata flag mutation, then absent vehicle model
+pointer at native1049f01. Corrections preserve all comparisons and runtime bodies.
+Logs entity-passes/check.log and update/entity-{first,next}-gdb.log retained.
+
+Ped runtime draft exports existing seven roots through runPedPhysics with fullCPU,
+required caller TEB and scoped thread state. Recipes retain prior traces and require
+native lock/import/camera/animation services, replacing replay-only cuts; fixture
+answers remain in tests/ped_fixture.h. Syntax PASS; shared replay remains pending.
+Peter/Miles ragdoll body choice remains open; this work selects no player body.

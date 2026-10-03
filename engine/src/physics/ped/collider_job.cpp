@@ -5,6 +5,7 @@
 
 #include "../../core/lifted/runtime.h"
 #include "pedphys.h"
+#include "tse/traffic.h"
 
 namespace tse::pedphys {
 namespace {
@@ -18,4 +19,5 @@ void colliderJob(uint64_t job) {
     f1077ec0::liftedColliderJob(reinterpret_cast<const void*>(job));
 }
 
+void colliderCall(LiftCpu& cpu) {f1077ec0::lift_1077ec0(cpu);}
 }  // namespace tse::pedphys

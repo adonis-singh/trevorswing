@@ -303,7 +303,7 @@ add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/phy
                               src/physics/ped/teb.cpp src/core/lifted/crt.cpp)
 target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
-target_link_libraries(tse_ped_replay tsrec tse_winemath)
+target_link_libraries(tse_ped_replay tsrec tse_winemath tse_traffic)
 target_include_directories(tse_ped_replay PRIVATE include)
 target_compile_options(tse_ped_replay PRIVATE -g)
 # tse_ped_dump_trace: the original code on recorded calls; --lifted also runs the translations (engine build of the
@@ -312,9 +312,13 @@ add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURC
                                   src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp
                                   src/physics/ped/mover.cpp src/physics/ped/teb.cpp src/ped/motion_task.cpp
                                   src/core/lifted/crt.cpp)
-target_link_libraries(tse_ped_dump_trace tsrec tse_winemath)
+target_link_libraries(tse_ped_dump_trace tsrec tse_winemath tse_traffic)
 target_include_directories(tse_ped_dump_trace PRIVATE include)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)
+# Existing ped trees exposed as full native CPU calls with mandatory guest TLS/services.
+add_library(tse_ped_runtime STATIC src/physics/ped/process_physics.cpp src/physics/ped/mover.cpp
+            src/physics/ped/collider_job.cpp src/physics/ped/teb.cpp)
+target_link_libraries(tse_ped_runtime PUBLIC tse_winemath tse_traffic)
 # The simulator step 0x1080ae0 and the ragdoll switch 0x1b44430, one translation (src/physics/simulator), with the
 # Euphoria functions it calls (src/euphoria).
 add_library(tse_simulator STATIC src/physics/simulator/simulator.cpp src/physics/simulator/update.cpp src/physics/simulator/runtime.cpp src/physics/simulator/entity_pass.cpp src/euphoria/nm.cpp)

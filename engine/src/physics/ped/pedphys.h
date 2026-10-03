@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "tse/simd.h"
+struct LiftCpu;
 
 namespace tse::pedphys {
 
@@ -46,6 +47,11 @@ void animAfterMover(uint64_t ped, float dt);
 // Windows TEB stand-in for gs:[0x58] (TLS array): every slot's init epoch (+0x634) is INT32_MAX, so the
 // function-local statics of the translations count as initialised and their values come from G().
 extern uint8_t g_teb[0x60];
+// Legacy replay fallback only; runPedPhysics binds the caller's real TEB per thread.
+const uint8_t* pedTeb();
+const uint8_t* setPedTeb(const uint8_t* teb);
+void moverCall(LiftCpu& cpu);
+void colliderCall(LiftCpu& cpu);
 void tebOnce();  // sets up g_teb on first use (it registers host ranges, so not at static init)
 // The game thread's TLS block (the exe's .tls layout, 0x15ce8 bytes) for every TLS slot of g_teb; ProcessPhysics
 // reads and writes it (+0x5c0..+0x638, +0x13098..+0x130a0, +0x15cd0).
