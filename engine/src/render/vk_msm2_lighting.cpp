@@ -11,7 +11,8 @@ LightingPrograms::LightingPrograms(const std::string& install, const std::string
     tileFlags = program("CS_GenerateGBufferFlags");
     workQueue = program("CS_GenerateGBufferWorkQueue");
     skinBlur = program("CS_SkinSSSBlur");
-    constexpr const char* names[] = {"Std", "Skin", "Cloth", "Hair", "DualAniso", "Foliage", "Subsurface"};
+    subsurface = program("CS_ApplyGBufferLighting_Subsurface");
+    constexpr const char* names[] = {"Std", "Skin", "Cloth", "Hair", "DualAniso", "Foliage"};
     for (size_t kind = 0; kind < apply.size(); ++kind)
         apply[kind] = program((std::string("CS_ApplyGBufferLighting_") + names[kind]).c_str());
 }
@@ -52,11 +53,11 @@ void buildLightingQueue(Programs& gpu, const LightingPrograms& p, LightingQueue&
     r.residentImages = {{{1, 0}, &q.tileFlags->colour[0]}};
     gpu.compute(p.workQueue, (q.tilesX + 7) / 8, r, (q.tilesY + 7) / 8);
 }
-void applyLighting(Programs& gpu, const LightingPrograms& p, LightingQueue& q, uint32_t kind, Programs::Resources inputs) {
+void applyLighting(Programs& gpu, const LightingPrograms& p, LightingQueue& q, uint32_t kind, Programs::Resources inputs, bool subsurface) {
     if (kind >= p.apply.size()) throw std::runtime_error("MSM2 lighting kind requires Uber BRDF batch queues");
     buildLightingQueue(gpu, p, q, 1u << kind);
     inputs.buffers.push_back({{1, 56}, Programs::BufferKind::UniformTexel, nullptr, VK_FORMAT_R32_UINT, q.work.get()});
-    gpu.computeIndirect(p.apply[kind], *q.dispatch, inputs);
+    gpu.computeIndirect(kind==1&&subsurface?p.subsurface:p.apply[kind], *q.dispatch, inputs);
 }
 void bindLightingGBuffer(Programs::Resources& inputs, Programs::Targets& gbuffer) {
     if (gbuffer.colour.size() != 5) throw std::runtime_error("MSM2 G-buffer output count");
@@ -74,7 +75,7 @@ HeroLighting::HeroLighting(Programs& gpu,uint32_t w,uint32_t h,VkFormat hdr):que
     hairMask=gpu.createTargets(w,h,{&mask,1});
 }
 void lightHeroFrame(Programs& gpu,const LightingPrograms& p,HeroLighting& lighting,
-                    Programs::Targets& gbuffer,Programs::Resources scene) {
+                    Programs::Targets& gbuffer,Programs::Resources scene,bool subsurface) {
     if(gbuffer.width!=lighting.queue.width || gbuffer.height!=lighting.queue.height)
         throw std::runtime_error("MSM2 hero lighting dimensions differ");
     const auto kernel=std::find_if(scene.buffers.begin(),scene.buffers.end(),[](const auto& b) {
@@ -102,11 +103,12 @@ void lightHeroFrame(Programs& gpu,const LightingPrograms& p,HeroLighting& lighti
     auto apply=scene;
     for(size_t i=0;i<lighting.outputs.size();++i)
         apply.residentImages.push_back({{5,uint32_t(i)},&lighting.outputs[i]->colour[0],VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
-    for(uint32_t kind=0;kind<p.apply.size();++kind) {
+    // Native 2ab5430 order: Std, Hair, DualAniso, Foliage, Cloth, then Skin or Subsurface.
+    for(uint32_t kind:{0u,3u,4u,5u,2u,1u}) {
         auto inputs=apply;
         if(kind==3) for(auto& image:inputs.residentImages)
             if(image.at.set==5&&image.at.binding==2)image.surface=&lighting.hairMask->colour[0];
-        applyLighting(gpu,p,lighting.queue,kind,inputs);
+        applyLighting(gpu,p,lighting.queue,kind,inputs,subsurface);
     }
     gpu.copySurface(lighting.outputs[0]->colour[0],lighting.skinColour->colour[0]);
     erase(1,{0,1,3,4,50,51,52});

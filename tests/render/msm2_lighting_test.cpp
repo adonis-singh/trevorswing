@@ -731,7 +731,9 @@ int ResidentMode(VkOracle& gpu, const std::string& install, std::span<const Case
   auto targets = gpu.createTargets(kW, kH, formats);
   constexpr const char* names[] = {"Std", "Skin", "Cloth", "Hair", "DualAniso", "Foliage", "Subsurface"};
   size_t differences = 0, words = 0, tested = 0;
-  for (uint32_t kind = 0; kind < programs.apply.size(); ++kind) for (const Case& c : cases) {
+  for (uint32_t variant = 0; variant < programs.apply.size()+1; ++variant) for (const Case& c : cases) {
+    const bool subsurface=variant==programs.apply.size();
+    const uint32_t kind=subsurface?1:variant;
     Scene scene = Build(c, kind);
     std::vector<uint32_t> expected[kOutputs];
     Programs::Resources direct = Bind(scene, expected, nullptr);
@@ -750,7 +752,7 @@ int ResidentMode(VkOracle& gpu, const std::string& install, std::span<const Case
       const uint32_t entry = x | y << 12 | tiles[0][size_t(y)*queue.tilesX+x] << 22;
       scene.work.push_back(entry), scene.work.push_back(entry | 2048u);
     }
-    gpu.compute(programs.apply[kind], uint32_t(scene.work.size()), direct);
+    gpu.compute(subsurface?programs.subsurface:programs.apply[kind], uint32_t(scene.work.size()), direct);
     // Persist every scene texture/buffer; only the queue counter update remains dynamic in the batch.
     Programs::Resources resident = direct;
     resident.storageImages.clear();
@@ -770,7 +772,7 @@ int ResidentMode(VkOracle& gpu, const std::string& install, std::span<const Case
     gpu.beginBatch();
     classifyLighting(gpu, programs, queue, residentFlags);
     gpu.clearTargets(*targets);
-    applyLighting(gpu, programs, queue, kind, resident);
+    applyLighting(gpu, programs, queue, kind, resident, subsurface);
     gpu.endBatch();
     if (gpu.stats().bufferReadbacks != before.bufferReadbacks || gpu.stats().imageReadbacks != before.imageReadbacks ||
         gpu.stats().imageUploads != before.imageUploads || gpu.stats().submissions != before.submissions+1)
@@ -781,7 +783,7 @@ int ResidentMode(VkOracle& gpu, const std::string& install, std::span<const Case
     for (uint32_t k = 0; k < kOutputs; ++k) for (size_t word = 0; word < expected[k].size(); ++word)
       ++words, different += actual[k][word] != expected[k][word];
     differences += different; ++tested;
-    std::printf("resident %-10s %-10s %zu differing words\n", names[kind], c.name, different);
+    std::printf("resident %-10s %-10s %zu differing words\n", names[variant], c.name, different);
   }
   std::printf("resident lighting: %zu cases / %zu words / %zu differences\n%s\n", tested, words, differences, differences ? "FAIL" : "PASS");
   return differences ? 1 : 0;
@@ -795,7 +797,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
   HeroLighting lighting(gpu,kW,kH,VK_FORMAT_R32G32B32A32_SFLOAT);
   auto gbuffer=createHeroTargets(gpu,kW,kH);
   size_t checks=0,differences=0,tested=0;
-  for(const Case& c:cases) {
+  for(bool subsurface:{false,true})for(const Case& c:cases) {
     Scene scene=Build(c,1);
     std::vector<uint32_t> expected[kOutputs];
     std::vector<uint32_t> expectedHair;
@@ -813,8 +815,8 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
       const auto entry=x|y<<12|flags[0][size_t(y)*kTilesX+x]<<22;
       scene.work.push_back(entry),scene.work.push_back(entry|2048u);
     }
-    // Each pixel belongs to one native kind; separate dispatches preserve outputs from the preceding kind.
-    for(uint32_t kind=0;kind<programs.apply.size();++kind) {
+    // Native pass order from 2ab5430. Subsurface is an alternate kind1 program, never a kind6 pass.
+    for(uint32_t kind:{0u,3u,4u,5u,2u,1u}) {
       direct=Bind(scene,expected,nullptr);
       for(size_t i=0;i<direct.storageImages.size();++i) {
         auto& output=direct.storageImages[i];
@@ -826,7 +828,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
         direct.storageImages[2].data=&expectedHair;
         direct.storageImages[2].initial=expectedHair.empty()?nullptr:&expectedHair;
       }
-      gpu.compute(programs.apply[kind],uint32_t(scene.work.size()),direct);
+      gpu.compute(kind==1&&subsurface?programs.subsurface:programs.apply[kind],uint32_t(scene.work.size()),direct);
     }
     // Original blur gets the actual preceding pass outputs, not independent random SSS fixtures.
     auto blur=Bind(scene,expected,nullptr);
@@ -868,7 +870,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
       gpu.copySurface(source,gbuffer->colour[size_t(target)]);
     }
     const auto before=gpu.stats();
-    gpu.beginBatch();lightHeroFrame(gpu,programs,lighting,*gbuffer,resident);gpu.endBatch();
+    gpu.beginBatch();lightHeroFrame(gpu,programs,lighting,*gbuffer,resident,subsurface);gpu.endBatch();
     if(gpu.stats().imageReadbacks!=before.imageReadbacks || gpu.stats().bufferReadbacks!=before.bufferReadbacks ||
        gpu.stats().imageUploads!=before.imageUploads || gpu.stats().submissions!=before.submissions+1)
       Fail("native full-frame lighting performed CPU round trip");
@@ -893,7 +895,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
     gpu.readTargets(*lighting.hairMask,hair,ignored);
     for(size_t word=0;word<expectedHair.size();++word)++checks,different+=hair[0][word]!=expectedHair[word];
     ++tested;differences+=different;
-    std::printf("native deferred+SSS %-10s: %zu differences\n",c.name,different);
+    std::printf("native deferred+SSS %-10s %-10s: %zu differences\n",subsurface?"Subsurface":"Skin",c.name,different);
   }
   std::printf("native full-frame: %zu cases/%zu words/%zu differences\n%s\n",tested,checks,differences,differences?"FAIL":"PASS");
   return differences?1:0;

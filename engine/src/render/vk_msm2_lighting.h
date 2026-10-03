@@ -5,9 +5,10 @@
 
 namespace tse::vk {
 struct LightingPrograms {
-    std::vector<uint32_t> halfFlags, tileFlags, workQueue, skinBlur;
-    // Lighting kinds0..6: Std, Skin, Cloth, Hair, DualAniso, Foliage, Subsurface. Uber needs its BRDF batch queues.
-    std::array<std::vector<uint32_t>, 7> apply;
+    std::vector<uint32_t> halfFlags, tileFlags, workQueue, skinBlur, subsurface;
+    // GBuffer0 kinds0..5: Std, Skin, Cloth, Hair, DualAniso, Foliage; kind6 is Uber.
+    // 2ab68c9 selects Subsurface instead of Skin for kind1 when RenderSettingsUser +1b6 is enabled.
+    std::array<std::vector<uint32_t>, 6> apply;
     LightingPrograms(const std::string& install, const std::string& cache);
 };
 // Reused across frames. Append counter doubles as DispatchIndirect {x,1,1}; queue entries are the original packed
@@ -27,7 +28,7 @@ void buildLightingQueue(Programs& gpu, const LightingPrograms& programs, Lightin
 // globals/lookups/textures at their native bindings. Builds/consumes the queue without CPU readback. Skin's SSS
 // downsample/blur remains a separate pass; this function leaves its auxiliary targets intact for that pass.
 void applyLighting(Programs& gpu, const LightingPrograms& programs, LightingQueue& queue, uint32_t kind,
-                   Programs::Resources inputs);
+                   Programs::Resources inputs, bool subsurface=false);
 // G-buffer outputs in graph PS order: T0 linear depth, T1 velocity, T2 normal/material kind, T3 albedo/material, T4.
 void bindLightingGBuffer(Programs::Resources& inputs, Programs::Targets& gbuffer);
 
@@ -42,5 +43,5 @@ struct HeroLighting {
 // Caller supplies native scene bindings, including SkinSSSCBuffer b2 (16 B). G-buffer/queue/UAV/SSS bindings are
 // generated here; no scene defaults, CPU queue counts, uploads or readbacks are introduced between the passes.
 void lightHeroFrame(Programs& gpu,const LightingPrograms& programs,HeroLighting& lighting,
-                    Programs::Targets& gbuffer,Programs::Resources scene);
+                    Programs::Targets& gbuffer,Programs::Resources scene,bool subsurface);
 }  // namespace tse::vk
