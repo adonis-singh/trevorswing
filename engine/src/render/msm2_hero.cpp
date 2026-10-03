@@ -136,6 +136,157 @@ std::array<uint32_t,152> msm2Viewport(const Camera& current, const Camera& previ
     return out;
 }
 
+void msm2WorldGpu(std::array<uint32_t,296>& out,const Msm2WorldGpuInput& input) {
+    if(!input.settings) throw std::runtime_error("MSM2 world settings missing");
+    const auto& cfg=*input.settings;
+    const auto ctx=input.context,view=input.view,at=input.atmosphere,key=input.shadow;
+    auto read=[]<class T>(std::span<const uint8_t> s,size_t p) {
+        if(p+sizeof(T)>s.size()) throw std::runtime_error("MSM2 world source view too short");
+        T v;std::memcpy(&v,s.data()+p,sizeof v);return v;
+    };
+    auto f=[&](auto s,size_t p) { return read.template operator()<float>(s,p); };
+    auto u=[&](auto s,size_t p) { return read.template operator()<uint32_t>(s,p); };
+    auto b=[&](auto s,size_t p) { return read.template operator()<uint8_t>(s,p); };
+    auto i16=[&](auto s,size_t p) { return read.template operator()<int16_t>(s,p); };
+    auto i8=[&](auto s,size_t p) { return read.template operator()<int8_t>(s,p); };
+    auto q=[&](auto s,size_t p) { return read.template operator()<uint64_t>(s,p); };
+    auto put=[&](size_t p,float v) { out[p/4]=std::bit_cast<uint32_t>(v); };
+    auto copy=[&](size_t p,auto s,size_t from,size_t count) {
+        if(from+count>s.size()) throw std::runtime_error("MSM2 world source copy too short");
+        std::memcpy(out.data()+p/4,s.data()+from,count);
+    };
+    auto zero=[&](size_t p,size_t count) { std::memset(out.data()+p/4,0,count); };
+    float (*mul)(float,float)=simd::mul_ss,(*add)(float,float)=simd::add_ss,(*sub)(float,float)=simd::sub_ss,(*div)(float,float)=simd::div_ss;
+    float delta=0,aoSun=.25f,aoSkin=.25f,adaptedScale=1,emissiveScale=1,forceScale=1,blur=0,wx=1,wz=1;
+    std::array<uint32_t,3> wind{},eye{};
+    if(!view.empty()) {
+        for(size_t n=0;n<3;++n)eye[n]=u(view,0x30+4*n),wind[n]=u(view,0x1b7c+4*n);
+        delta=f(view,0x1b50);
+        blur=std::bit_cast<float>(u(input.targets,0x1680c)); // supplied dimensions are the view's +18e0 target-manager fields
+        const auto bounded=[](float v,float fallback) {
+            if((std::bit_cast<uint32_t>(v)&0x7f800000u)==0x7f800000u)return fallback;
+            return msm2::fmin_sse(msm2::fmax_sse(v,.0001f),100.f);
+        };
+        aoSun=bounded(f(view,0x1980),aoSun),aoSkin=bounded(f(view,0x1984),aoSkin);
+        wx=mul(mul(div(cfg.value4D0,float(u(input.targets,0x16810))),f(view,0x448)),std::bit_cast<float>(0x39888889u));
+        wz=mul(mul(div(cfg.value4D0,float(u(input.targets,0x16814))),f(view,0x44c)),std::bit_cast<float>(0x39f2b9d6u));
+        forceScale=div(float(u(input.targets,0xad40)),cfg.value638);
+        out[1024/4]=input.rippleBlockerId;
+    }
+    auto exposureSum=[&]() {
+        return q(at,0x1d0)||u(at,0x1c4)?add(f(at,0x154),f(at,0x150)):0.f;
+    };
+    if(!at.empty()) {
+        if(!view.empty() && (b(view,0x13fa)||u(view,0x1db4)==3)) {
+            aoSkin=aoSun=msm2::crt_expf(mul(sub(sub(f(at,0xb4),add(exposureSum(),f(at,0xb8))),13.f),std::bit_cast<float>(0x3f317218u)));
+        }
+        adaptedScale=msm2::crt_expf(mul(exposureSum(),std::bit_cast<float>(0xbf317218u)));
+    }
+    std::copy(eye.begin(),eye.end(),out.begin()+1008/4);
+    put(4,f(ctx,0x560)==0?f(ctx,0x79c):f(ctx,0x560));put(8,delta);
+    out[12/4]=at.empty()?0:u(at,0x38);out[1004/4]=at.empty()?0:u(at,0x6dc);
+    out[0]=u(ctx,0x7b0);std::copy(wind.begin(),wind.end(),out.begin()+16/4);
+    out[1020/4]=!at.empty()&&f(at,0x404)>0?u(at,0x3fc):0;
+    out[28/4]=cfg.frameIndex;
+    out[924/4]=view.empty()?0:u(ctx,0x918);
+    put(1180,b(ctx,0x270)?1:f(ctx,0x918));
+    put(920,cfg.value6A8>0?div(1.f,cfg.value6A8):0);
+    put(1068,cfg.hdrEnabled?sub(mul(msm2::crt_powf(div(mul(cfg.hdrValue2910,1.075f),cfg.hdrValue2918),std::bit_cast<float>(0x3ed55555u)),1.055f),.055f):1);
+    if(input.rtProbes.empty())out[1072/4]=out[1076/4]=UINT32_MAX,out[1080/4]=0;
+    else copy(1072,input.rtProbes,0xc,12);
+    out[1084/4]=0;
+    const bool cascades=!key.empty() && !(f(key,0x1c)<1 && (i8(key,0xd)!=0||i8(key,0xe)<1)) && int(i8(key,0xd))+int(i8(key,0xe))>=1;
+    if(cascades) {
+        copy(304,key,0xc0,96);copy(400,key,0x80,48);
+        const int count=int(i8(key,0xd))+int(i8(key,0xe));
+        if(input.cascades.size()<size_t(count))throw std::runtime_error("MSM2 world shadow cascade unresolved");
+        for(size_t n=0;n<8;++n) {
+            const auto& c=input.cascades[std::min(n,size_t(count-1))];
+            std::memcpy(out.data()+(448+16*n)/4,c.scale.data(),16);
+            std::memcpy(out.data()+(576+16*n)/4,c.bias.data(),16);
+            std::memcpy(out.data()+(704+16*n)/4,c.clamp.data(),16);
+        }
+        out[1064/4]=i8(key,0xe)?uint32_t(int(i8(key,0xd))):UINT32_MAX;
+    } else {
+        zero(304,128);for(size_t n=0;n<4;++n)put(384+4*n,2);
+        put(400,1);put(420,1);put(440,1);zero(448,384);out[1064/4]=UINT32_MAX;
+    }
+    if(key.empty()) {
+        zero(288,12);put(292,1);zero(272,12);
+    } else {
+        for(size_t n=0;n<3;++n)out[(288+4*n)/4]=u(key,4*n)^0x80000000u;
+        copy(272,key,0x10,12);
+    }
+    if(!key.empty() && (read.template operator()<uint16_t>(key,0x34)&0x7fff)) {
+        put(832,mul(float(int(i16(key,0x30))+1),0x1p-12f));put(836,mul(float(int(i16(key,0x32))+1),0x1p-11f));
+        put(840,b(ctx,0x26f)?-1.f:mul(float(int(read.template operator()<uint16_t>(key,0x34)&0x7fff)-2),0x1p-12f));
+        put(844,div(.5f,f(key,0x2c)));
+    } else zero(832,16);
+    put(284,msm2::fmax_sse(at.empty()?0:f(at,0x5c),.03f));
+    zero(848,16);
+    if(!key.empty()&&!input.cloud.empty()) {
+        put(848,b(input.cloud,0x164)?1:0);copy(852,input.cloud,0x168,4);copy(856,input.cloud,0x170,4);
+    }
+    put(268,mul(aoSun,adaptedScale));put(300,aoSkin);out[1028/4]=u(ctx,0x8a8);out[956/4]=u(ctx,0x8ac);
+    put(128,forceScale);put(908,mul(delta,cfg.value638));
+    for(const auto [to,from,count]:std::array<std::array<size_t,3>,16>{{
+        {224,0x7b8,12},{112,0x7d4,12},{60,0x7e0,4},{48,0x7c8,12},{96,0x804,16},{132,0x7c4,4},
+        {64,0x7e4,16},{80,0x7f4,16},{1032,0x824,8},{144,0x82c,32},{176,0x84c,32},{208,0x86c,16},
+        {864,0x890,12},{876,0x88c,4},{892,0x888,4},{896,0x89c,12}}})copy(to,ctx,from,count);
+    out[136/4]=at.empty()?0:u(at,0x2a8);out[140/4]=at.empty()?0:u(at,0x2ac);
+    // Native 0x296ff70 / 0x296ff40: normalize chroma by luminance, then multiply the grid's two colours.
+    auto colour=[&](size_t p) {
+        std::array<float,3> c{f(at,p),f(at,p+4),f(at,p+8)};
+        const float lum=add(add(mul(c[1],.7152f),mul(c[0],.2126f)),mul(c[2],.0722f));
+        if(lum>0)for(auto& v:c)v=mul(v,div(f(at,p+12),lum));else c={};
+        return c;
+    };
+    if(b(ctx,0x4bb))zero(880,12),zero(944,12);
+    else if(at.empty())for(size_t n=0;n<3;++n)put(880+4*n,1),put(944+4*n,1);
+    else {
+        const auto first=colour(0x60),second=colour(0x70);
+        for(size_t n=0;n<3;++n)put(880+4*n,mul(first[n],second[n])),put(944+4*n,first[n]);
+    }
+    put(928,blur);out[932/4]=cfg.performanceMode;out[1168/4]=cfg.performanceMode==1||cfg.forceFastSsr?1:0;
+    const float limit=msm2::fmin_sse(msm2::fmax_sse(add(cfg.glossThreshold,cfg.glossInterval),0),1);
+    const float threshold=cfg.performanceMode==1||cfg.forceFastSsr?add(cfg.glossThreshold,mul(sub(limit,cfg.glossThreshold),.4f)):cfg.glossThreshold;
+    put(960,threshold);put(964,div(1,sub(limit,threshold)));copy(968,ctx,0x980,8);copy(912,ctx,0x988,8);
+    uint64_t lights=0;
+    if(!input.lightLookup.empty())lights=u(input.lightLookup,b(ctx,0x251)?0:0x18);
+    put(32,view.empty()?0:float(u(input.targets,0x5f18)));put(36,view.empty()?0:float(u(input.targets,0x5f1c)));
+    out[44/4]=uint32_t((lights+31)>>5);
+    put(40,div(1024,msm2::fmax_sse(input.lightLookup.empty()?0:f(input.lightLookup,8),1024)));
+    copy(240,at.empty()?std::span<const uint8_t>{}:at,at.empty()?0:0x340,at.empty()?0:8);
+    if(at.empty())zero(240,16);else copy(248,at,0x338,8);
+    put(256,cfg.value6B0);put(260,cfg.value6A0);put(264,cfg.value6A4);put(936,float(cfg.terrainQuadsPerMeter));
+    out[940/4]=u(ctx,0x8f0);copy(976,ctx,0x8f4,8);copy(984,ctx,0x8fc,8);
+    if(view.empty())zero(992,12);else copy(992,view,0x1b58,12);
+    auto rayOrigin=input.debugRayOrigin;float rayExtent=input.debugRayExtent;
+    if(!b(ctx,0x91c)) {
+        rayExtent=view.empty()?0:40;
+        for(size_t n=0;n<3;++n)rayOrigin[n]=view.empty()?0:add(mul(cfg.value1AC,f(view,0x20+4*n)),f(view,0x30+4*n));
+    }
+    const float extent=msm2::fmax_sse(rayExtent,1);
+    put(1040,div(16,extent));for(size_t n=0;n<3;++n)put(1044+4*n,sub(rayOrigin[n],extent));
+    out[1056/4]=u(ctx,0x978);put(1172,div(1,f(ctx,0x408)));out[1176/4]=b(ctx,0x3f4)==0;
+    const int debug=int32_t(u(ctx,0x360));uint32_t mask=debug==6?2:debug==7?4:debug==5?16:debug==3?8:debug==8?32:UINT32_MAX;
+    if(b(ctx,0x365)&&debug!=8)mask=0x120;out[1060/4]=mask;
+    const bool fx=q(ctx,0x908)&&b(ctx,0x91e);
+    put(1088,fx&&(!b(ctx,0x369)||!u(ctx,0x418)||!b(ctx,0x36d))?1:0);put(1096,wx);put(1100,wz);
+    if(input.wind.empty())zero(1104,32);
+    else {
+        copy(1104,input.wind,0,12);put(1116,view.empty()?0:f(view,0x1b94));
+        copy(1120,input.wind,0xc,4);copy(1124,input.wind,0x14,4);
+        put(1128,div(1,f(input.wind,0xc)));put(1132,div(1,f(input.wind,0x10)));
+    }
+    put(1136,cfg.value46C);put(1140,div(1,cfg.value470));put(1144,cfg.value474);
+    out[1148/4]=at.empty()?0:u(at,0x6e0);copy(1152,ctx,0xb4,8);out[1160/4]=u(ctx,0x3b0);
+    uint32_t flags=0;for(size_t n=0;n<8;++n)if(b(ctx,0x41d+n))flags|=1u<<n;
+    if(!key.empty()&&!u(key,0x5050))flags&=~64u;
+    if(!input.lightLookup.empty()&&!b(input.lightLookup,0xe))flags&=~128u;
+    out[1164/4]=flags;
+}
+
 void msm2InitSceneObject(Msm2SceneObject& a, const Msm2Matrix& world) {
     std::memcpy(a.data(),world.data(),64);
     std::fill(a.begin()+0x40,a.begin()+0x5c,0);

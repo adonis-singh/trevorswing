@@ -33,6 +33,26 @@ struct Msm2LightingLookups {
     Msm2LightingLookups(const msm2::assets::Archives& archives,const std::string& gameDir);
 };
 
+// Native GlobalWorldCB writer 0x2c62bc0. Source views are native placed scene data, with pointer references
+// resolved by the caller. Empty optional spans mean native null; output preserves fields the writer does not set.
+struct Msm2WorldGpuSettings {
+    float value638, value4D0, value6A8, glossInterval, glossThreshold, value1AC;
+    float value6B0, value6A0, value6A4, value46C, value470, value474;
+    uint32_t frameIndex,performanceMode,terrainQuadsPerMeter;
+    bool forceFastSsr,hdrEnabled;
+    float hdrValue2910,hdrValue2918;
+};
+struct Msm2WorldGpuInput {
+    std::span<const uint8_t> context; // RenderContext offsets +0xb4..+0x11d8
+    std::span<const uint8_t> view,targets,atmosphere,shadow,cloud,lightLookup,rtProbes,wind; // explicit resolved optional views
+    uint32_t rippleBlockerId = UINT32_MAX;
+    struct Cascade { std::array<float,4> scale,bias,clamp; };
+    std::span<const Cascade> cascades; // 0x2a89f50 results in native shadow cascade order
+    std::array<float,3> debugRayOrigin{};float debugRayExtent=0; // debug 0x2c39170 result; normal 0x2c49980 math is native
+    const Msm2WorldGpuSettings* settings;
+};
+void msm2WorldGpu(std::array<uint32_t,296>& output,const Msm2WorldGpuInput& input);
+
 // MaterialManager's placed material (256 B) and graph passes (0x280 B each), read by 0x2ae7140.
 // BRDF words are the first 64 B of +0xd8, after 0x2ae6f70 merges graph defaults with the material mask.
 struct Msm2MaterialGpuInput {

@@ -47,6 +47,11 @@ target_include_directories(msm2_object_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine
 target_link_libraries(msm2_object_oracle PRIVATE tse_render)
 add_test(NAME msm2_object_oracle COMMAND msm2_object_oracle)
 
+add_executable(msm2_world_oracle msm2_world_oracle.cpp ${CMAKE_SOURCE_DIR}/tests/math/pe.cpp)
+target_include_directories(msm2_world_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
+target_link_libraries(msm2_world_oracle PRIVATE tse_render)
+add_test(NAME msm2_world_oracle COMMAND msm2_world_oracle)
+
 add_executable(msm2_hero_test msm2_hero_test.cpp)
 add_custom_command(
   OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/msm2_targets_test.comp.inc
