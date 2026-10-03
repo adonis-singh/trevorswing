@@ -1203,3 +1203,21 @@ Independent Python traversal of assets/dump_configs.py JSON gives identical
 ordered FNV64 digest0c38b6b7ba109b44. Existing suit/model/variant/localization/
 selection checks pass. Logs suit-audio/{reference.json,headcheck,test}.log
 (reference.json is the independent data summary). No audio mix/runtime claim.
+
+## 2026-10-03 20:46 — native blend clock and complete actor-stack capture
+
+Original28d5050 comparison covers50,000 retained graphs, layers0/1/23,
+1..6 slots per layer, blend/held/additive/auto-out flags and current selection.
+It exposed the missing28d50a8 max(dt,0) before weight updates: negative dt
+ran the port backward. Phase clocks intentionally retain their separate input.
+Shared eddcc3ff Linux/all-targets+Windows PASS;1,727,910 comparisons/0 after
+fix (24,466 before). Logs stack-complete/blend{,-before,-headcheck}.log.
+
+Fresh dev/swing-ray-position captures all11 configured Peter actor animsets:
+three entries,33 slot headers,591 class/count/mask comparisons/0. Dynamic slot0
+has no classes and six lookup records. Replay timing1026/1026, events15/15,
+fall10/10,locator32/32,current5/5; entity604/624 and other2292/2303.
+Remaining entity failures occur at Swing entry/fades. Captured blend durations
+match there; applying full captured vars/tags at each entry leaves20 failures.
+Negative-dt fix does not explain these positive-time failures. Per-session
+logs/audit and scratch diagnostics are under stack-complete; no full-set claim.
