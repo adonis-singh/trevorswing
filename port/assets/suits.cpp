@@ -58,6 +58,16 @@ SuitLook ResolveSuit(const assets::Archives& a, const Suit& s, const SuitVariant
       const std::vector<assets::ConfigNode>& models = c.at("ModelList").items;
       if (models.size() != 1) throw std::runtime_error("suit part with " + std::to_string(models.size()) + " models");
       SuitPart part{c.at("PartType").text, models[0].at("Model").at("AssetPath").text};
+      part.item = entry.at("Item").text;
+      if (const auto* list = c.find("SwitchGroupList"))
+        for (const auto& e : list->items) {
+          const auto& group = e.at("SwitchGroup");
+          part.audio.switches.push_back({group.at("SwitchGroupName").text, group.at("SwitchGroupValue").text});
+        }
+      if (const auto* list = c.find("ConduitOverrideList"))
+        for (const auto& e : list->items)
+          part.audio.conduits.push_back(e.at("ConduitOverride").at("Conduit").at("AssetPath").text);
+      if (const auto* list = c.find("RTPCList")) part.audio.rtpcs = list->items;
       // SkinItemConfig3952180/3954be0 defaults these bools to0;3650ba0 sets the native part bits.
       const char* names[] = {"SkinToHead", "Flip", "Mirror", "ApplyOverridesToHead", "ApplyOverridesToBody", "UpdateChildJoints"};
       const uint16_t bits[] = {1, 2, 4, 8, 16, 0x4000};

@@ -31,9 +31,19 @@ std::vector<Suit> LoadSuitCatalogue(const assets::Archives& a);
 // A suit as worn: the loadout's VanityItemConfig parts (PartType and its ModelList model: body and head are .actor,
 // torso/arms and legs .model), material overrides by slot (the loadout's own VanityVariantItemConfig first, then the
 // chosen variant's), and the parts' traversal flags.
+struct SuitAudioSwitch {
+  std::string group, value;
+};
+struct SuitAudio {
+  std::vector<SuitAudioSwitch> switches;
+  std::vector<std::string> conduits;
+  std::vector<assets::ConfigNode> rtpcs;  // authored RTPCList entries, including absent/defaulted fields
+};
 struct SuitPart {
   std::string type, model;
   uint16_t skinFlags = 0;  // 3650ba0: SkinItemConfig+90..95 -> native part+754
+  std::string item;  // source VanityItemConfig; audio lists retain this item's authored order
+  SuitAudio audio;
 };
 struct MaterialOverride {
   std::string slot, material;

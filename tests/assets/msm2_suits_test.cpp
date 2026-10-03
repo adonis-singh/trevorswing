@@ -46,16 +46,32 @@ int main() {
         "first suit variants");
 
   int looks = 0, blackWebs = 0;
+  uint64_t audioHash = 0xcbf29ce484222325ull;
+  auto audioWord = [&](const std::string& text) {
+    for (unsigned char b : text) audioHash = (audioHash ^ b) * 0x100000001b3ull;
+    audioHash *= 0x100000001b3ull;
+  };
+  size_t parts = 0, switches = 0, conduits = 0, rtpcs = 0;
   for (const Suit& x : suits) {
     std::vector<const SuitVariant*> picks{nullptr};
     for (const SuitVariant& v : x.variants) picks.push_back(&v);
     for (const SuitVariant* v : picks) {
       const SuitLook l = ResolveSuit(a, x, v);
       ++looks;
+      audioWord(x.name); audioWord(v ? v->name : "-");
       Check(l.parts.size() >= 2 && l.parts[0].type == "kTypeBodyActor" && l.parts[0].model.ends_with(".actor"), "body part first");
       for (const SuitPart& p : l.parts) {
         Check(p.model.ends_with(p.type == "kTypeBodyActor" || p.type == "kTypeHeadActor" ? ".actor" : ".model"), "part model kind");
         Check(p.skinFlags == 0, "installed suit part native flags (independent config audit269 parts)");
+        ++parts; audioWord(p.item);
+        for (const auto& s : p.audio.switches) {
+          ++switches; audioWord("switch"); audioWord(s.group); audioWord(s.value);
+        }
+        for (const auto& c : p.audio.conduits) { ++conduits; audioWord("conduit"); audioWord(c); }
+        for (const auto& r : p.audio.rtpcs) {
+          ++rtpcs; audioWord("rtpc"); audioWord(r.at("ParamName").text);
+          Check(r.names == std::vector<std::string>{"ParamName"}, "authored RTPC has only its name, no invented value");
+        }
       }
       if (v) Check(!l.materials.empty(), "variant overrides");
       blackWebs += !v && l.forceBlackWebs;
@@ -63,6 +79,11 @@ int main() {
   }
   std::printf("resolved %d looks, %d suits with black webs\n", looks, blackWebs);
   Check(looks == 90 + 174, "look count");
+  // Independent assets/dump_configs.py output, parsed by suit-audio/reference.py across all264 looks.
+  Check(parts == 794 && switches == 244 && conduits == 260 && rtpcs == 4, "authored suit audio counts");
+  Check(audioHash == 0x0c38b6b7ba109b44ull, "ordered suit audio source digest");
+  std::printf("suit audio %zu parts, %zu switches, %zu conduits, %zu RTPCs, hash %016llx\n",
+              parts, switches, conduits, rtpcs, (unsigned long long)audioHash);
 
   const SuitLook adv = ResolveSuit(a, s, &s.variants[0]);
   Check(adv.parts.size() == 3 && adv.parts[0].model == "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor" &&
