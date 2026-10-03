@@ -44,7 +44,7 @@ hook ak_listeners 4d58db0
   pre objs rdx 32
 # SetScalingFactor(u64 obj, float): scales the object's attenuation distances
 hook ak_scaling 4d63ef0
-  pre args reg:rcx,xmm1 16
+  pre args reg:rcx,xmm1 24
 # RegisterGameObj(u64 obj, const char* name)
 hook ak_register_obj 4d60390
   pre args reg:rcx 8

@@ -3,7 +3,6 @@
 # Written by harness/record_testset.py; sessions are defined in harness/testset/*.json.
 testset/abilities_ground
 testset/air_dodge
-testset/air_tricks
 testset/corners_turns
 testset/fall_rt100
 testset/fall_rt130
@@ -13,8 +12,14 @@ testset/falls_landings
 testset/high_swings
 testset/hitches
 testset/low_swings
+testset/peter_air_tricks
+testset/peter_charge_jump
 testset/peter_fall_rt140
+testset/peter_ground
+testset/peter_slingshot
 testset/peter_swing_jump_chain
+testset/peter_swing_launch
+testset/peter_wallcrawl
 testset/peter_zip_wings
 testset/point_launch
 testset/swing_dive
