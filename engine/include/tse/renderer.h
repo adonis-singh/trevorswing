@@ -3,6 +3,7 @@
 #pragma once
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -44,11 +45,18 @@ struct RenderStats {
 // Immutable native rope snapshot for this frame (MSM2 world axes). Identity is
 // the rope handle including generation; +2c/+83c points, +864 radius, +870 tile,
 // +840!=0 linear. Caller retains the span until the render call returns.
+struct NativeWebKnots {
+    uint32_t flags;  // Rope +878
+    // +87c..89c: intervals, XY scales, Z scales, fade distance, start/end offsets.
+    std::array<float,9> values;
+    uint32_t modelCount;  // Rope +8a0; zero means its render list was not installed
+};
 struct NativeWeb {
     uint32_t identity;
     std::span<const msm2::Vec3> points;
     float radius,tileDistance;
     bool linear;
+    std::optional<NativeWebKnots> knots{};
 };
 
 // Native graph poses and the traversal's current/prior placement. All matrices use MSM2 row vectors/metres.
