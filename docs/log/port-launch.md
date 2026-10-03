@@ -604,3 +604,14 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   their vf13 (0xf2ed80). The host's launch from the beam plays start class 0x3cdbe66b 208-241 with the hero
   still (line at 226), then 0x32fec5df, flight class 0x7efc1e57 (26-44 m) from 250. MSM2 from standing
   (testset point_launch 1689): still 14 frames, 11 m flight. No MSM2 recording has BeamIdle -> point launch.
+
+## 10-03 02:55 perch lock delay, root hold
+
+- 0x10bfb90(targeting, v): +0xf9d LockReady = !(v > 0) (NaN too), +0xf98 LockDelay = v when v > 0, else -1
+  (.rdata 0x1452f5cbc). Ported as launch::SetLockDelay (select.cpp); issue_oracle leaf 200,000 cases, 0 mismatches.
+  Launch driver OnExit after a launch jump calls it with min(rise * 0.4, 0.25) (b095e664); swing OnExit with 0.3
+  on a jump release, which wrote to an 8-byte dummy in ported.cpp until ea9e42b7. The delay only counts while
+  the targeting holds a lock, so tse_game frames are unchanged on peter_swing_launch and high_swings.
+- FacingQ::RootHold reads Graph::flags48 bit 1 (a3848b60). tse_game peter_swing_launch vs head: identical to
+  242; the host's post-jump relaunch 243-249 turns up to 0.5 deg more (RootToEnd facing). Still to check against
+  MSM2: gflags bit 1 on launch frames (roothold.py) in the 00:05 set.
