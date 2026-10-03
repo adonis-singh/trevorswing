@@ -135,7 +135,7 @@ int main() {
         add(nullptr);
         for(const auto& variant:suit.variants) add(&variant);
     }
-    size_t assetCases=0,assetWords=0,specialized=0;
+    size_t assetCases=0,assetWords=0,specialized=0,defaultGraphs=0;
     std::vector<std::string> names(paths.begin(),paths.end());
     const auto load=reinterpret_cast<uint8_t(MSABI*)(void*,const void*)>(exe.va(0x2ae5dc0));
     for(const auto settings:{tse::Msm2MaterialSettings{.25f,.2f,.1f,.001f,.3f,.2f},
@@ -152,6 +152,15 @@ int main() {
             std::array<bool,64> present{};
             for(size_t i=0;i<64;++i) {
                 const auto& name=names[std::min(start+i,names.size()-1)];
+                const auto bytes=archives.Extract(name);
+                const msm2::assets::Dat1 dat(bytes);
+                uint16_t sectionCount,extraCount;
+                std::memcpy(&sectionCount,dat.base+12,2),std::memcpy(&extraCount,dat.base+14,2);
+                const char* built=dat.String(16+12*sectionCount+8*extraCount);
+                if(!dat.Has(0xBBFC8900) && built[std::strlen(built)+1]==0) {
+                    if(defaultGraphs++<12) std::printf("native default graph dependency: %s\n",name.c_str());
+                    materials[i].fill(0);continue;
+                }
                 const auto material=msm2::assets::LoadMaterial(archives,name);
                 uint64_t flags;std::memcpy(&flags,material.sceneHeader.data()+8,8);
                 if(flags&0x18000000) { ++specialized; materials[i].fill(0); continue; }
@@ -173,8 +182,6 @@ int main() {
                 put(graphs[i].data(),0xb2,material.graphValueF4);
                 std::memcpy(graphs[i].data()+0xb8,material.graphBrdfDefaults.data(),64);
                 graph=graphs[i].data();
-                const auto bytes=archives.Extract(name);
-                const msm2::assets::Dat1 dat(bytes);
                 if(!load(materials[i].data(),dat.base)) { std::fprintf(stderr,"native asset initialization failed: %s\n",name.c_str());return 1; }
                 present[i]=start+i<names.size();
             }
@@ -190,7 +197,7 @@ int main() {
             }
         }
     }
-    std::printf("suit assets: %zu unique materials, %zu cases, %zu words, %zu specialized skipped\n%s\n",
-                names.size(),assetCases,assetWords,specialized,failures?"FAIL":"PASS");
+    std::printf("suit assets: %zu unique materials, %zu cases, %zu words, %zu specialized / %zu native default graph dependencies skipped\n%s\n",
+                names.size(),assetCases,assetWords,specialized,defaultGraphs,failures?"FAIL":"PASS");
     return failures?1:0;
 }
