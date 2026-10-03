@@ -8,3 +8,6 @@ add_test(NAME instance_param_oracle COMMAND instance_param_oracle ${PROJECT_SOUR
 add_executable(graph_query_oracle query_oracle.cpp)
 target_link_libraries(graph_query_oracle PRIVATE swingoracle)
 add_test(NAME graph_query_oracle COMMAND graph_query_oracle ${PROJECT_SOURCE_DIR}/data/anim/graph)
+add_executable(graph_blend_oracle blend_oracle.cpp)
+target_link_libraries(graph_blend_oracle PRIVATE swingoracle)
+add_test(NAME graph_blend_oracle COMMAND graph_blend_oracle)
