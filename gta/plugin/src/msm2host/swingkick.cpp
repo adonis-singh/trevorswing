@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 #include "msm2/launch.h"
+#include "msm2/anim_facing.h"
 
 namespace msm2host {
 
@@ -200,10 +201,31 @@ struct HostSwingKick::Impl final : sk::Engine {
     bool MoverTarget(Vec3*) override { unhosted("mover target"); }
     bool HasTargetObject() override { return s.object != 0; }
     Vec3 HeroForward() override { return row(f->hero, 2); }
-    // 0x28c8f30: the hero graph's turn request; MSM2 declined it in every recorded frame with the hero's facing.
-    bool AnimTurn(const sk::TurnRequest&, Vec3* dir) override {
-        *dir = row(f->hero, 2);
-        return false;
+    struct Facing final : msm2::anim::FacingWorld {
+        Impl& m;
+        msm2::anim::ClipClock clock{};
+        explicit Facing(Impl& host) : m(host) {}
+        Mat4 ActorMatrix() override { return m.f->hero; }
+        Mat4 ActorTransform() override { return m.f->hero; }
+        float Dt() override { return m.f->dt; }
+        const msm2::anim::ClipClock* Clip() override {
+            clock = {m.prevTime / m.tun->duration, m.time / m.tun->duration, m.tun->duration};
+            return &clock;
+        }
+        bool RootHold() override {
+            // Phase0 asks only up to the warp start, before this clip's end; no graph+48 read on that path.
+            throw std::logic_error("HostSwingKick: facing request needs graph root-hold input");
+        }
+        Quat ClipRoot(float t0, float t1) override { return m.delta(t0, t1).q; }
+        Quat RootToEnd() override {
+            throw std::logic_error("HostSwingKick: facing root-to-end without graph root-hold input");
+        }
+        Quat FrameRoot() override { return m.delta(m.prevTime, m.time).q; }
+    } facing{*this};
+    // 0x28c8f30: returning false still writes the target direction when f19 bypasses interpolation.
+    bool AnimTurn(const sk::TurnRequest& r, Vec3* dir) override {
+        return msm2::anim::RequestFacing(
+            {r.dir, r.f0c, r.f10, r.time, r.ahead, r.f19, r.f1a}, dir, facing);
     }
     float AnimRate() override { return playRate; }
     Vec3 TargetObjectPos() override { unhosted("target object"); }
