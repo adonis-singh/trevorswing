@@ -296,6 +296,8 @@ using Q2AA = MSABI void (*)(const Quat*, Vec3*, float*);
 using M4Mul = MSABI void* (*)(const Mat4*, Mat4*, const Mat4*);
 using M4Un = MSABI void* (*)(Mat4*, const Mat4*);
 using M3Un = MSABI void* (*)(Mat3*, const Mat3*);
+using YawEnc = MSABI void* (*)(uint8_t*, const Vec3*);
+using YawDec = MSABI void* (*)(Vec3*, const uint8_t*);
 
 // Calls fn with all four lanes of xmm0 set (ms_abi: 32-byte shadow space, 16-byte aligned rsp) and
 // returns xmm0. Skips the SysV red zone first.
@@ -775,6 +777,26 @@ std::vector<Test> tests() {
       o(&a, &v, &q);
       Vec3 b = Rotate(v, q);
       if (!same(a, b)) rep("v=" + hx(v) + " q=" + hx(q) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"YawToByte", [] {
+    auto o = fn<YawEnc>(0x3505fa0);
+    sweep("YawToByte", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      const Vec3 v = r.v();
+      uint8_t a = 0xcc;
+      o(&a, &v);
+      const uint8_t b = YawToByte(v);
+      if (a != b) rep("v=" + hx(v) + " orig " + std::to_string(a) + " port " + std::to_string(b));
+    });
+  }});
+  t.push_back({"ByteToYawDir", [] {
+    auto o = fn<YawDec>(0x35064d0);
+    sweep("ByteToYawDir", 256, [&](uint64_t i, Rng&, auto& rep) {
+      const uint8_t b = uint8_t(i);
+      Vec3 a;
+      o(&a, &b);
+      const Vec3 p = ByteToYawDir(b);
+      if (!same(a, p)) rep("b=" + std::to_string(b) + " orig " + hx(a) + " port " + hx(p));
     });
   }});
   t.push_back({"RotateInverse", [] {

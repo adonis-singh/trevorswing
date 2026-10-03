@@ -299,6 +299,11 @@ float SignedAngle(const Vec3& a, const Vec3& b);
 
 // ---- engine trig (double-precision polynomials, results rounded to float) -------------------------
 float Atan2(float y, float x);             // 0x3126910
+// 0x3505fa0: the transition data's packed yaw (base +0x22) of dir, truncate((Atan2(x, z) + pi) * 40.584507 + 0.5).
+uint8_t YawToByte(const Vec3& dir);
+// 0x35064d0: its direction, (0, 0, 1) turned about +Y by b * 2pi/255 - pi (0x3129560), normalized after scaling by
+// 1 / max(|z|, |y|, |x|) when that is above 0.
+Vec3 ByteToYawDir(uint8_t b);
 float Acos(float x);                       // 0x3126590
 float Asin(float x);                       // 0x3126740
 void SinCos(float* s, float* c, float x);  // 0x3126ed0 (sine to the first pointer)

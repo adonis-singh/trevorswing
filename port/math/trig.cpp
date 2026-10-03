@@ -303,4 +303,32 @@ float Asin(float x) {
   return float(narrow((xpos ? PIO2 : -PIO2) - q));
 }
 
+uint8_t YawToByte(const Vec3& dir) {
+  const sf v = (sf(Atan2(dir.x, dir.z)) + sf(__builtin_bit_cast(float, 0x40490fdbu))) *
+                   sf(__builtin_bit_cast(float, 0x42225689u)) +
+               sf(0.5f);
+  return uint8_t(simd::cvttss_si32(simd::set_ss(float(v))));
+}
+
+Vec3 ByteToYawDir(uint8_t b) {
+  const sf a = sf(float(b)) * sf(__builtin_bit_cast(float, 0x3cc9d9b5u)) - sf(__builtin_bit_cast(float, 0x40490fdbu));
+  float s, c;
+  SinCos(&s, &c, float(a));
+  sf x = sf(0.0f) * sf(c) + sf(1.0f) * sf(s);
+  sf y = 0.0f;
+  sf z = sf(1.0f) * sf(c) - sf(0.0f) * sf(s);
+  const sf m = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
+  if (m > sf(0.0f)) {
+    const sf k = sf(1.0f) / m;
+    y = k * y;
+    z = k * z;
+    x = k * x;
+    const sf inv = sf(1.0f) / sqrt_ss((y * y + x * x) + z * z);
+    x = inv * x;
+    y = inv * y;
+    z = inv * z;
+  }
+  return {float(x), float(y), float(z)};
+}
+
 }  // namespace msm2
