@@ -562,7 +562,16 @@ int main(int argc, char** argv) {
       const int n = 2 + int(r.next() % 6);
       Vec3 pts[7];
       for (int j = 0; j < n; j++) pts[j] = r.v(15.0f);
-      ledge::InitFromPoints(curve, pts, n, 0.0f);
+      if (n == 2) {
+        // Loader 0x29e7c90's two-point layout; SetFromPoints 0x29e86d0 requires at least three points.
+        curve.pts.assign(pts, pts + n);
+        curve.x.curve.pts = curve.pts.data();
+        curve.x.curve.npts = 2;
+        curve.x.curve.flags = 0x80;
+        curve.x.curve.length = Len(pts[1] - pts[0]);
+      } else {
+        ledge::InitFromPoints(curve, pts, n, 0.0f);
+      }
       curve.x.m = r.rot(0, 30.0f);
       if (r.chance(30)) {
         const float scale = r.uni(0.5f, 2.0f);
