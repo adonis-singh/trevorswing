@@ -5,12 +5,13 @@
                                  rename it to testset.<MMDD-HHMM>, point the data/recordings/testset symlink
                                  at it and rewrite tests/testset.txt (the 3 newest sets stay on disk, and
                                  older ones that a gta/harness/sbs config uses as its MSM2 reference)
-  MSM2_OWNER=<you> record_testset.py --dev NAME [SPEC...] [--changed] [--as OUT] [--retake]
+  MSM2_OWNER=<you> record_testset.py --dev NAME [SPEC...] [--changed] [--as OUT] [--retake] [--from-load]
                                  record session NAME into data/recordings/dev/OUT (default NAME; no swap), for
                                  tuning; the MSM2 lock is taken as MSM2_OWNER. SPEC (e.g. wallrun.spec) limits
                                  the union to those test set specs plus DEV_SPECS; --changed adds every spec
                                  committed since data/recordings/testset was recorded. A dev recording that a
-                                 gta/harness/sbs config uses as its MSM2 reference is replaced only with --retake
+                                 gta/harness/sbs config uses as its MSM2 reference is replaced only with --retake;
+                                 --from-load records from the main menu on (msm2.py record --from-load)
   record_testset.py --check      fail if the committed specs do not merge; exit 1 if they differ from those
                                  the current test set used
   record_testset.py --loop       every 5 min: re-record the whole set if --check would exit 1 (runs in tmux
@@ -115,7 +116,7 @@ def record_session(name, union, sources):
         shutil.rmtree(REC / session_dir)
 
 
-def record_one(name, session_dir, union, sources, attempt=1, owner=OWNER):
+def record_one(name, session_dir, union, sources, attempt=1, owner=OWNER, from_load=False):
     """Record and check one session. A session.json with a check result is a session finished earlier in this
     run; one without is a finished recording whose check did not run."""
     cfg = json.loads((SESSIONS / f"{name}.json").read_text())
@@ -133,7 +134,7 @@ def record_one(name, session_dir, union, sources, attempt=1, owner=OWNER):
         os.environ["MSM2_OWNER"] = owner
         try:
             meta = msm2.record(session_dir, cfg["save"], REPO / cfg["pad"], cfg["pad_ms"], [union], cfg.get("stall"),
-                               cfg["hero"], video=True)
+                               cfg["hero"], video=True, from_load=from_load)
         finally:
             if msm2.game_started():
                 msm2.stop()
@@ -212,6 +213,7 @@ def main():
         ap.add_argument("--as", dest="out")
         ap.add_argument("--retake", action="store_true")
         ap.add_argument("--changed", action="store_true")
+        ap.add_argument("--from-load", action="store_true")
         a = ap.parse_args(sys.argv[2:])
         out = a.out or a.session
         if a.changed:
@@ -230,7 +232,7 @@ def main():
         union = REC / "dev" / f"{out}.union.spec"
         union.unlink(missing_ok=True)
         write_union(union, sources)
-        record_one(a.session, f"dev/{out}", union, sources, owner=os.environ["MSM2_OWNER"])
+        record_one(a.session, f"dev/{out}", union, sources, owner=os.environ["MSM2_OWNER"], from_load=a.from_load)
         return
     run_lock()
     if sys.argv[1:2] == ["--loop"]:
