@@ -382,7 +382,7 @@ std::array<uint32_t,32> msm2UnshadowedLightGpu(std::span<const uint8_t> light,fl
     };
     out[24]=((bin(f(0x11c))+1u)<<16)|bin(f(0x118));
     const uint32_t flags=u(0x104);
-    out[25]=((flags>>11&1u)<<11)|((flags>>2&1u)<<10)|((flags>>10&1u)<<9)|((flags>>9&1u)<<8)|
+    out[25]=((flags>>11&1u)<<10)|((flags>>2&1u)<<9)|((flags>>10&1u)<<8)|((flags>>9&1u)<<7)|
             ((flags>>6&1u)<<3)|((flags>>5&1u)<<2)|((flags>>24&1u)<<4)|uint32_t(type==0)|
             (uint32_t(half(f(0xec)))<<16);
     out[26]=UINT32_MAX;copy(120,0x10c,4);

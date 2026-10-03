@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <stdexcept>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include "../math/pe.h"
@@ -235,7 +236,7 @@ int main() {
             for(auto& word:expected)word=rng();
             int32_t volumeCount=0;std::array<uint32_t,32> volumes;
             ++lightTypes[light[0x101]];
-            negativeBulbs+=std::bit_cast<float>(*reinterpret_cast<uint32_t*>(light.data()+0xf0))<0;
+            float bulbRadius;std::memcpy(&bulbRadius,light.data()+0xf0,4);negativeBulbs+=bulbRadius<0;
             const auto actual=tse::msm2UnshadowedLightGpu(light,zScale);
             lightRun(expected.data(),1,volumes.data(),&volumeCount,0,light.data(),zScale);
             uint16_t index;std::memcpy(&index,light.data()+0x102,2);
@@ -250,6 +251,23 @@ int main() {
     failures+=lightDifferences;
     std::printf("native unshadowed lights:200000 cases/both FTZ-DAZ modes,%zu words,%zu differences; point%zu/spot%zu/capsule%zu,negative bulb%zu\n",
         lightWords,lightDifferences,lightTypes[0],lightTypes[1],lightTypes[2],negativeBulbs);
+    size_t rejected=0;
+    for(size_t kind=0;kind<7;++kind) {
+        light.fill(0);put(light.data(),0xcc,-1.f);
+        switch(kind) {
+            case 0:light[0x101]=3;break;
+            case 1:light[0x100]=1;break;
+            case 2:put(light.data(),0x10a,uint16_t(1));break;
+            case 3:put(light.data(),0xcc,1.f);break;
+            case 4:put(light.data(),0x14c,uint16_t(1));break;
+            case 5:put(light.data(),0x138,uint64_t(1));break;
+            case 6:break;
+        }
+        try { tse::msm2UnshadowedLightGpu(kind==6?std::span<const uint8_t>(light).first(0x157):light,1); }
+        catch(const std::runtime_error&) { ++rejected; }
+    }
+    if(rejected!=7)++failures;
+    std::printf("native light unsupported-source guards:%zu/7 rejected\n",rejected);
     simd::setcsr(previousCsr);
     if(syscall(SYS_arch_prctl,ARCH_SET_GS,previousGs))std::abort();
     for(size_t w=0;w<offsets.size();++w)if(offsets[w])std::printf("offset +%03zx: %zu differences\n",w*4,offsets[w]);
