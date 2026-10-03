@@ -2,7 +2,8 @@
 // harness/hook/specs/testset/anim.spec). Every recorded call on the hero's graph that changes it (requests,
 // variables, rates, Restart, instance flags, tag pins, actor tags, the fall's layer time sets 0x28ce660 and removes
 // 0x28cae60) is replayed into the port in call order, the
-// port's graph advances by the frame dt where the game's does (anim_advance), and recorded layer queries
+// port's graph advances by the captured xmm1 dt where the game's does (anim_advance; frame dt on legacy specs),
+// and recorded layer queries
 // (LayerTime, LayerDuration, LayerPhase, NearEnd) must return the recorded value bit-exactly.
 //
 // Requests are recorded only from some callers (the swing processor, the fall and air states), so another
@@ -153,6 +154,7 @@ struct Stats {
   // 0x2b15dc0 / 0x2b15fe0 (entity joint, locator) against the pose of the graph's commands (0x28d4b80) of the
   // advance before the latest one, bit-exact
   Count jointEntity;
+  uint64_t advanceCaptured = 0, advanceLegacy = 0, advanceDifferent = 0;
 };
 
 
@@ -323,6 +325,10 @@ int main(int, char** argv) {
     // With the anim_advance marker the graph advances where the game's does (0x28d4560 on the hero graph), after
     // the frame's state OnEnter calls; older recordings advance at the start of each frame.
     const bool marked = rec.hook_by_name("anim_advance") != nullptr;
+    const bool advanceHasRegs = marked && std::any_of(rec.hook_by_name("anim_advance")->dumps.begin(),
+        rec.hook_by_name("anim_advance")->dumps.end(), [](const ts::DumpDef& def) {
+          return def.phase == 0 && def.kind == 1;
+        });
     uint64_t advanced = 0;  // last frame the marker advanced
     Stats s;
     int printed = 0;
@@ -337,6 +343,28 @@ int main(int, char** argv) {
       }
       if (name == "anim_advance") {
         if (dump(rec, r, "g")->addr == graph + 0x70 && advanced != r.frame) {
+          if (advanceHasRegs) {
+            const auto* input = dump(rec, r, "regs");
+            if (!input || input->data.size() != sizeof(ts::Regs)) {
+              std::fprintf(stderr, "%s: frame %llu missing native advance registers\n", dir.c_str(),
+                           (unsigned long long)r.frame);
+              return 1;
+            }
+            ts::Regs native;
+            std::memcpy(&native, input->data.data(), sizeof native);
+            if (native.rcx != graph + 0x70) {
+              std::fprintf(stderr, "%s: frame %llu advance register/dump object differs\n", dir.c_str(),
+                           (unsigned long long)r.frame);
+              return 1;
+            }
+            const float step = native.xmm_f(1);  //28d4560: xmm1 saved in xmm6 before child updates.
+            auto prior = dt.find(r.frame);
+            s.advanceDifferent += prior == dt.end() || bits(prior->second) != bits(step);
+            dt[r.frame] = step;
+            ++s.advanceCaptured;
+          } else {
+            ++s.advanceLegacy;
+          }
           advance(r.frame);
           advanced = r.frame;
         }
@@ -724,6 +752,9 @@ int main(int, char** argv) {
     total.fallMode.add(s.fallMode);
     total.jointAnim.add(s.jointAnim);
     total.jointEntity.add(s.jointEntity);
+    total.advanceCaptured += s.advanceCaptured;
+    total.advanceLegacy += s.advanceLegacy;
+    total.advanceDifferent += s.advanceDifferent;
   }
   std::printf("animgraph: swing processor queries %s match (%llu failed); approx %s; other callers %s, approx %s\n",
               total.swing.str().c_str(), (unsigned long long)total.swing.failed, total.swingApprox.str().c_str(),
@@ -745,6 +776,9 @@ int main(int, char** argv) {
               total.jointAnim.str().c_str(), (unsigned long long)total.jointAnim.failed);
   std::printf("animgraph: entity joints (0x2b15dc0, 0x2b15fe0) from the graph's commands %s bit-exact (%llu failed)\n",
               total.jointEntity.str().c_str(), (unsigned long long)total.jointEntity.failed);
+  std::printf("animgraph: advance dt %llu native inputs (%llu differ from frame dt), %llu legacy frame inputs\n",
+              (unsigned long long)total.advanceCaptured, (unsigned long long)total.advanceDifferent,
+              (unsigned long long)total.advanceLegacy);
   std::printf("animgraph: current of class (0x28cc1a0) %s match (%llu failed, %llu on unknown layers); retagged "
               "instance (0x28f3b50 + 0x28d7b40) %s (%llu failed)\n",
               total.findLayer.str().c_str(), (unsigned long long)total.findLayer.failed,
