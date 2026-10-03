@@ -2,87 +2,22 @@
 
 ## Handoff
 
-- Consolidated msm2-harness owns this source worktree. Exact native seed reader smoke passes; legacy
-  captures explicitly report setter history. Fresh64 geometry candidates all fail strict path/camera;
-  top3 max1.76-2.09m. Same3 on917f6d77 after lead's camera writes produce byte-identical200-row CSVs.
-  No running SBS job/game,READY or passing candidate. Exact entry selector now supports142/364/668;
-  default142 is unchanged. Row364 aborts on missing host clip9675a569; row668 fails from horizontal motion
-  at669 (0.586m),max5.254m. Lead/anim own those dependencies; reports resume/native-{second,third}-candidates.log.
-  Lead owns motion/camera diagnosis from fresh142-155.
-  Existing rt140 actual-core regression passes split131. Next rerun only after relevant source change;
-  native Peter/Miles frame bridge and standalone acceptance still depend on renderer/Game integration.
-
-- Claim (board 10-01 01:40): GOAL "Feel" side-by-side video, real MSM2 (left) vs Trevor in the host build (right),
-  same pad script, frame-synced.
-- Plugin: `padscript <linux path>` (`gta/plugin/src/msm2host/padscript.{h,cpp}`, e1ec0bf) plays one MSM2 `.pad` row
-  per GTA frame; A also presses GTA's INPUT_JUMP while GTA drives the ped; event `padscript_start frame=` is the GTA
-  frame of row 0.
-- `gta/harness/sbs_spot.py sbs/<cfg>.json`: matches the recording's hero path on the GTA heightmap, prints `spot`.
-- `gta/harness/sbs_host.py run` (in session.py): camera calibration from the opening turn rows; Trevor starts on
-  the spot and the plugin holds him there (swing_enter_jump freezes the ped up to the takeoff row, 73652f8e); the run
-  fails if Peter or Trevor moves > 1 cm before the hand-over. `render`: frames synced on the script
-  frame, GTA display latency from the camera turn's phase-correlation shift (76-87 ms), refuses a capture with
-  dropped frames; panels state, speed (both from position differences: the log's vx/vy/vz is the host's command,
-  which GTA does not carry out), camera distance, host graph class/X/Lean. `engine` is the other agent's tse_game side.
-- Configs (mine): `sbs/{peter_fall_rt140,peter_swing_launch,peter_jump_zips,peter_fall_rt140_perch,
-  peter_wallrun_up,peter_wallrun_side,high_swings,corners_turns,swing_jump_chain}.json`, all Peter (the host is
-  Peter-only). Wall-run configs from swing-port (17:01/17:18), MSM2 takes pinned to testset.1002-1507. Since the
-  user's 20:20 guidance I own all renders and READY FOR ACCEPTANCE candidates, with gta5 priority.
-- Takeoff seed (lead ruling 21:37): all openings start with Peter's perch jump (BeamIdle, type 0x1c), which the host
-  does not have. Config key `seed_takeoff` sends `swing_enter_jump <row> <hex>` (Peter's recorded Jump OnEnter
-  FallData, 0xb0 bytes, dir turned onto the GTA heading); the plugin command is swing-host's. READY posts using it must
-  say the shown segment starts at the takeoff with MSM2's recorded request.
-- Perched start (`start_perch`, `perch_takeoff_deg`): Trevor is put on a GTA point perch (`swing_enter_perch 0`) and
-  takes off by the pad, no seed. LS point perch tangents are +x, so sbs_spot tries tangent + MSM2's takeoff angle from
-  the hero's forward (72.9 for rt140, answer_diff JumpEnter +0x34) and Trevor faces heading - that angle.
-  `sbs/peter_fall_rt140_perch.json` replaces rt140's seed once its takeoff root snap is fixed.
-- MSM2 caches (data/scratch/sidebyside, keyed by session.json hash): export, `_cam.csv` + `_takeoff.txt` + `_dt.csv`
-  (one `sbs_host.py msm2rec` load).
-- Time base: MSM2 recordings run at 35-55 fps (rt140 rows 93-189: 26 ms/row), GTA at 60. Every pad sbs plays carries
-  the row's MSM2 frame time as an 8th column and the host steps each row with it (swing-host 7369788e). Build the
-  caches before a GTA cycle: `python3 data/scratch/sidebyside/prep.py <cfgs>` (detached); otherwise run() waits for
-  the heavy lock while holding gta5.
-- Camera start: GTA's camera is placed so that after the opening turn it sits as far from the spot heading as
-  MSM2's camera (FollowCameraMover row 2) is from Peter's path at the first stick row (`msm2_cam_off`, _cam.csv yaw);
-  `padscript_camera ROW YAW PITCH` then sets GTA's yaw and MSM2's pitch 3 rows before it (run fails if > 1 deg off).
-- `gta/harness/sbs_diff.py <session> <cfg>` (user 09:38; render runs it, JSON key `sbs_diff`, band on the sheet):
-  per pad row from the hand-over, the first row each channel leaves its tolerance (state, graph class, clip, X,
-  Lean, Swing_Angle, Swing_Time, position, height, velocity, energy, rope, camera distance/yaw/pitch). Needs the
-  plugin log's graph_* columns (8589cb50). Config key `split` {"row", "why"} documents the physical split.
-- Spots: sbs_spot.py ranks on the 1 m heightmap (air states need 2 m clearance); the heightmap misses thin props, so
-  `run` refuses a spot whose path up to the traversal entry (`entry_row`: takeoff when seeded, else first RT) cuts GTA collision, and `sbs_host.py probe <cfg> <sbs_spot output>`
-  (a session script) tests candidates. Run sessions from main's sbs_host (a worktree has no plugin DLL to hash).
-- Cycle: `NOW=1 setsid nohup bash data/scratch/sidebyside/watch.sh > data/scratch/sidebyside/cycle.log 2>&1 < /dev/null & disown`
-  (without NOW=1 it first waits for a gta/plugin/src commit + 15 min). It refreshes `gtalock.py want sidebyside` while
-  waiting, runs the configs in one session (stops at the first failure), renders each. Always detached; no
-  AwaitShell over 5 min. The run plays the pad only to the window end.
-- Render checks (user 01:50): `gta/harness/feelcheck.py` (gta-host's; sbs_host calls it): on traversal frames a clip
-  plays (anim_playing on frame + 1) on >= 90%, the root bone turns <= 60 deg per frame (true rotation, not rz), fall lines start in a fall and stop on
-  landing; the render fails otherwise and writes `sbs_<cfg>_sheet.png` (9 frames). Every RESULT names the checks and
-  says what the sheet shows (look at it).
-- Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
-- Spot ranking: `sbs_spot.py` plays its --top heightmap spots in tse_game (as `run` starts Trevor) and sorts by mean
-  distance from Peter's path; rope_m is the rope at Peter's first Swing frame (tse_game, MSM2). Probe the best in GTA.
-- Perched start: config key `start_perch` (instead of `seed_takeoff`): run places GTA's camera at MSM2's row-0 yaw
-  and pitch (place() reads the rest pitch), arms `swing_enter_perch 0`, no turn calibration or lead pass;
-  run_tse_game passes `--enter-perch 0`; sbs_spot tries the LS point perches standing on the heightmap for it.
-- Seeded start: Trevor is placed facing the seed's forward (start_facing, atan2(-fx, -fz)), so the takeoff frame
-  has no heading step. Seeded roof takeoffs: GTA's roof edge pulls the camera in a few rows before Peter's (geometry,
-  camera-port 72792a86); configs document it as the split.
-- Spot search rejects (sbs_spot engine_paths): abort, class, wall, perch, bearing, wall_gap (launch-port). The
-  heightmap's perch check takes only LedgePaths of Peter's target kind, 0.5 m from their ends (b1a9e06a; kind 2 is
-  4.9 of GTA's 127 km). `data/scratch/sidebyside/cfg_states.py <cfg> [rows]` plays tse_game at a config's own spot.
-- Camera distance at the hand-over: the host's camera starts from GTA's, and GTA's standing camera is 4.6-4.7 m from
-  Trevor (sbs cam_dist 5.06 vs Peter 4.47 at 93 in 202927). 175741's 4.51 came from the lead pass (host enter/exit,
-  then a second place), not from a match. fac9df1e: `cam_orbit D` holds GTA's orbit distance until the traversal
-  takes over; place() calibrates D at the hand-over pitch to MSM2's `dist` at the hand-over row; run fails > 0.1 m.
-- 213245 (plugin 21:33, before gta-host's 0d3f67bf tp reset): rt140 took a 29 m rope and died on the InitAnim
-  count; tse_game on the same head kept Peter's anchor, so GTA-only. place() had a shadowed `dist` (d93b1e85).
-- State (22:50): READY 22:24 rt140 sbs-215521 (lead OK 22:26, watcher next). zips 215521: cam_dist from 112, lands
-  290 vs 333 (zip spot rule from zip-port pending). launch: relaunch reject (cf8eb9b2), 0 of 216 spots; its MSM2
-  reference was overwritten at 22:20 (launch-port 22:42), wait for the re-take. crawl 223305: states equal 101-469
-  (MSM2_GROUP), velocity/cam_dist from zip 1 (153), camera step 2.6 m at 442; perch-crawl6 lacks trk_update, so
-  answer_diff aborts. settled_yaw failed once on the crawl spot (relative heading 127), passed on the rerun.
+- Current owner msm2-harness continues preserved SBS worktree; no active game/render/SBS job.
+  Exact native graph/playback/pose/draw readers and selected entry142/364/668 are published.
+- Actual native Game e87ff3a94 image diagnostic:58 PNGs668..725,10 suitdraws/playing58,
+  234 joints/prior continuity,Vulkan clean. Six paired sheet viewed:both Peters swing/animate.
+  MP4 refuses real-reference gaps692/705/717. No substituted frames or acceptance claim.
+- Latest594145003 once-only tracker/SwingCam/follower history headless668/91.2:
+  allcamera58within,pose/playing58;velocity27/57 and path3/58 FAIL,max0.507m. Full726-row
+  source/seed provenance retained in resume/native-third-follow. Native avoidance first686
+  versus LS clear40m is a documented world geometry divergence; no per-frame answers/search.
+- Fresh original actor-facing668..678=9.6427->6.11deg also violates old corpus cap4.1.
+  Host10.04->8.26 still differs up to2.15deg. No global cap change. Precision generator fix
+  preserves measured floats/uses stable view_angle;424 native samples/selfbounds PASS.
+- No images rerun while numeric/coverage gates fail. Native voice/ragdoll boundaries remain
+  unavailable; no cropped READY. Domain owners have exact diagnostics and own runtime changes.
+- Legacy accepted rt140 retained; removed GTA-adapter standalone branch/bone_pose stays deleted.
+  Current numeric/draw/source render gates fail closed. Code uses hero-specific native metadata.
 
 ## 2026-10-01 01:40 — Pipeline
 
