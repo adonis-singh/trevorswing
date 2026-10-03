@@ -96,6 +96,8 @@ int main() {
     // stop only after the original +80/+a4 stores, before GPU/model streaming and skeleton placement.
     jump(exe,0x30bcfd0,reinterpret_cast<void*>(&nameIndex));
     jump(exe,0x2afc0e8,reinterpret_cast<void*>(&placedHeader));
+    // Interior boundary has call-site stack alignment; CALL gives the host stub a normal MSABI entry.
+    *reinterpret_cast<uint8_t*>(exe.va(0x2afc0e8)+11)=0xd0;
     const msm2::assets::Archives archives(install);
     std::set<std::string> models;
     for(const auto& suit:msm2::LoadSuitCatalogue(archives)) {

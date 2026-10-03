@@ -71,13 +71,14 @@ int RunCase(VkOracle& gpu, const std::vector<uint32_t>& ref, const msm2::assets:
     nvert += nv;
   }
   std::copy(verts.begin(), verts.end(), raw.begin());
-  raw.resize(raw.size() + 128);
-  std::vector<uint16_t> perm(256);
-  for (int i = 0; i < 256; ++i) perm[size_t(i)] = uint16_t(i);
+  const uint32_t joints = uint32_t(std::max(size_t(256), body.joints.size()));
+  raw.resize(raw.size() + (joints + 1) / 2);
+  std::vector<uint16_t> perm(joints);
+  for (uint32_t i = 0; i < joints; ++i) perm[i] = uint16_t(i);
   std::shuffle(perm.begin(), perm.end(), rng);
-  std::memcpy(&raw[remapAt / 2], perm.data(), 512);
-  std::vector<float> mats(256 * 16);
-  for (int j = 0; j < 256; ++j) {
+  std::memcpy(&raw[remapAt / 2], perm.data(), joints * 2);
+  std::vector<float> mats(joints * 16);
+  for (uint32_t j = 0; j < joints; ++j) {
     float q[4], len = 0;
     for (float& x : q) {
       x = uni(rng);
@@ -125,9 +126,11 @@ int RunCase(VkOracle& gpu, const std::vector<uint32_t>& ref, const msm2::assets:
         const uint8_t* data = bytes + 4 * ((cw & 0xfffff) + me.skinClusters);
         double M[4][3] = {};
         uint32_t j = (cw >> 17) & 0xf00;
+        const bool wide = cw & (1u << 20);
         for (uint32_t i = 0; i < n; ++i) {
-          const double wt = n == 1 ? 1.0 : data[lane * 2 * n + 2 * i + 1] / 256.0;
-          j = n == 1 ? (data[lane] | j) : j + data[lane * 2 * n + 2 * i];
+          const uint32_t at = n == 1 ? lane * (wide ? 2 : 1) : (lane * n + i) * (wide ? 3 : 2);
+          const double wt = n == 1 ? 1.0 : data[at + (wide ? 2 : 1)] / 256.0;
+          j = wide ? uint32_t(data[at]) | uint32_t(data[at + 1]) << 8 : n == 1 ? (data[at] | j) : j + data[at];
           for (int r = 0; r < 4; ++r)
             for (int k = 0; k < 3; ++k) M[r][k] += mats[j * 16 + uint32_t(r) * 4 + uint32_t(k)] * wt;
         }
@@ -156,13 +159,20 @@ int RunCase(VkOracle& gpu, const std::vector<uint32_t>& ref, const msm2::assets:
 int main() {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
   msm2::assets::Archives a(install);
-  const msm2::assets::Model body = msm2::assets::LoadModel(a, "characters/hero/hero_spiderman/hero_spiderman_body.model");
   const std::vector<uint32_t> ref = msm2test::Precise(msm2::programs::Translate(msm2::programs::ExeProgram(install, "CS_ModelSkinning")));
   VkOracle gpu;
   int failures = 0;
+  for (const char* path : {"characters/hero/hero_spiderman/hero_spiderman_body.model",
+                          "characters/hero/hero_spiderman_apunkalyptic/hero_spiderman_apunkalyptic.model"}) {
+  const msm2::assets::Model body = msm2::assets::LoadModel(a, path);
+  uint32_t narrow=0, wide=0;
+  for(const auto& mesh:body.meshes)for(uint32_t c=0;c<mesh.skinClusters;++c)
+    (mesh.skin[c] & (1u<<20) ? wide : narrow)++;
+  std::printf("%s: %u joints, %u u8 / %u u16 clusters\n",path,uint32_t(body.joints.size()),narrow,wide);
   for (const Case& c : {Case{1, Mode::Main, false, false}, Case{2, Mode::Main, true, true}, Case{3, Mode::InPlace, true, false},
                         Case{4, Mode::InPlace, false, true}, Case{5, Mode::Positions, true, true}, Case{6, Mode::Positions, false, false}})
     failures += RunCase(gpu, ref, body, c);
+  }
   std::printf(failures ? "FAIL\n" : "PASS\n");
   return failures;
 }

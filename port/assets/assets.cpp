@@ -440,8 +440,6 @@ Model LoadModel(const Archives& a, std::string_view path) {
       mesh.skin.resize(mesh.skinClusters + (clusters - weights) / 4);
       std::memcpy(mesh.skin.data(), v + clusters, 4 * size_t(mesh.skinClusters));
       std::memcpy(mesh.skin.data() + mesh.skinClusters, v + weights, clusters - weights);
-      for (uint32_t c = 0; c < mesh.skinClusters; ++c)
-        if (mesh.skin[c] & 1u << 20) Fail("16-bit skin joints (not ported) in", path);
     }
     if (mesh.material >= nmat) Fail("mesh material out of range in", path);
     m.meshes.push_back(std::move(mesh));

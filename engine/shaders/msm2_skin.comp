@@ -14,7 +14,8 @@ layout(set = 1, binding = 101) uniform usamplerBuffer subsets;
 layout(set = 1, binding = 0) uniform usamplerBuffer skinMats;
 // The model's skin data: one cluster word per 32 vertices {bits 0-19 offset (u32), bit 20 u16 joints, bits 21-24
 // influences - 1, bits 25-28 joint base / 256}, then per vertex the influences' {u8 joint delta, u8 weight / 256}
-// (one influence: the u8 joint alone). Joints are running sums from the base.
+// (one influence: the u8 joint alone). U8 joints are running sums from the base; with bit 20, absolute u16
+// joints replace the deltas (three bytes per influence, or the u16 joint alone for one influence).
 layout(set = 1, binding = 1) uniform usamplerBuffer clusters;
 // Skinning records, 8 u32: input vertex, output vertex, first cluster (bits 0-29; bit 30 re-skin the output in
 // place, bit 31 with bit 30 clear: in place, positions only), skin data base, matrix base, joint remap (u16 index into
@@ -46,16 +47,18 @@ void blend(uint cw, uint dataBase, uint lane, uint remap, uint matBase, out vec3
   const uint n = ((cw >> 21u) & 15u) + 1u;
   const uint at = (cw & 1048575u) + dataBase;
   uint joint = (cw >> 17u) & 3840u;
+  const bool wide = (cw & 1048576u) != 0u;
   if (n == 1u) {
-    const uint m = matrixIndex(byteAt(at, lane) | joint, remap, matBase);
+    const uint j = wide ? byteAt(at, lane * 2u) | (byteAt(at, lane * 2u + 1u) << 8u) : byteAt(at, lane) | joint;
+    const uint m = matrixIndex(j, remap, matBase);
     for (uint k = 0u; k < 4u; ++k) r[k] = row(m, k);
     return;
   }
   for (uint k = 0u; k < 4u; ++k) r[k] = vec3(0.0);
   for (uint i = 0u; i < n; ++i) {
-    const uint b = lane * n * 2u + i * 2u;
-    joint += byteAt(at, b);
-    const float w = float(byteAt(at, b + 1u)) * 0.00390625;
+    const uint b = (lane * n + i) * (wide ? 3u : 2u);
+    joint = wide ? byteAt(at, b) | (byteAt(at, b + 1u) << 8u) : joint + byteAt(at, b);
+    const float w = float(byteAt(at, b + (wide ? 2u : 1u))) * 0.00390625;
     const uint m = matrixIndex(joint, remap, matBase);
     for (uint k = 0u; k < 4u; ++k) r[k] = row(m, k) * w + r[k];
   }
