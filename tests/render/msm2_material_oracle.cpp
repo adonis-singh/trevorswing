@@ -8,7 +8,7 @@
 #include <cstring>
 #include <random>
 #include <memory>
-#include <set>
+#include <map>
 #include "msm2/suits.h"
 #include "../math/pe.h"
 #include "msm2_hero.h"
@@ -119,10 +119,10 @@ int main() {
     jump(exe,0x506fbf9,reinterpret_cast<void*>(&copy));
     msm2::assets::Archives archives(std::string(std::getenv("HOME"))+"/Games/MSM2");
     const msm2::assets::Dag dag(std::string(std::getenv("HOME"))+"/Games/MSM2");
-    std::set<std::string> paths;
+    std::map<uint64_t,std::string> paths;
     auto addPart=[&](const std::string& part,auto& self)->void {
         for(const auto& dependency:dag.Dependencies(part)) {
-            if(dependency.ends_with(".material")) paths.insert(dependency);
+            if(dependency.ends_with(".material")) paths.try_emplace(msm2::assets::AssetId(dependency),dependency);
             if(dependency.ends_with(".model") || (part.ends_with(".actor") && dependency.ends_with(".actor"))) self(dependency,self);
         }
     };
@@ -130,13 +130,14 @@ int main() {
         auto add=[&](const msm2::SuitVariant* variant) {
             const auto look=msm2::ResolveSuit(archives,suit,variant);
             for(const auto& part:look.parts) if(!part.model.empty()) addPart(part.model,addPart);
-            for(const auto& override:look.materials) if(!override.material.empty()) paths.insert(override.material);
+            for(const auto& override:look.materials) if(!override.material.empty()) paths.try_emplace(msm2::assets::AssetId(override.material),override.material);
         };
         add(nullptr);
         for(const auto& variant:suit.variants) add(&variant);
     }
     size_t assetCases=0,assetWords=0,specialized=0,defaultGraphs=0;
-    std::vector<std::string> names(paths.begin(),paths.end());
+    std::vector<std::string> names;
+    for(const auto& [id,name]:paths) names.push_back(name);
     const auto load=reinterpret_cast<uint8_t(MSABI*)(void*,const void*)>(exe.va(0x2ae5dc0));
     for(const auto settings:{tse::Msm2MaterialSettings{.25f,.2f,.1f,.001f,.3f,.2f},
                             tse::Msm2MaterialSettings{0,0,0,0,.1f,.8f}}) {
@@ -157,13 +158,17 @@ int main() {
                 uint16_t sectionCount,extraCount;
                 std::memcpy(&sectionCount,dat.base+12,2),std::memcpy(&extraCount,dat.base+14,2);
                 const char* built=dat.String(16+12*sectionCount+8*extraCount);
-                if(!dat.Has(0xBBFC8900) && built[std::strlen(built)+1]==0) {
-                    if(defaultGraphs++<12) std::printf("native default graph dependency: %s\n",name.c_str());
+                uint64_t flags;std::memcpy(&flags,dat.Section(0xE1275683).data()+8,8);
+                if(flags&0x18000000) {
+                    if(specialized++<12) std::printf("specialized material family flags %llx: %s\n",static_cast<unsigned long long>(flags),name.c_str());
                     materials[i].fill(0);continue;
                 }
+                if(!dat.Has(0xBBFC8900) && built[std::strlen(built)+1]==0) {
+                    ++defaultGraphs;
+                    std::printf("unresolved standard material graph dependency: %s\n",name.c_str());
+                    ++failures;materials[i].fill(0);continue;
+                }
                 const auto material=msm2::assets::LoadMaterial(archives,name);
-                uint64_t flags;std::memcpy(&flags,material.sceneHeader.data()+8,8);
-                if(flags&0x18000000) { ++specialized; materials[i].fill(0); continue; }
                 expected[i]=tse::msm2MaterialGpu(material,settings);
                 materials[i].fill(0),graphs[i].fill(0),passes[i].fill(0);
                 graphs[i][0]=4,graphs[i][0xae]=255,graphs[i][0xaf]=255;
@@ -197,7 +202,7 @@ int main() {
             }
         }
     }
-    std::printf("suit assets: %zu unique materials, %zu cases, %zu words, %zu specialized / %zu native default graph dependencies skipped\n%s\n",
+    std::printf("suit assets: %zu unique materials, %zu cases, %zu words, %zu specialized / %zu unresolved standard graph dependencies\n%s\n",
                 names.size(),assetCases,assetWords,specialized,defaultGraphs,failures?"FAIL":"PASS");
     return failures?1:0;
 }
