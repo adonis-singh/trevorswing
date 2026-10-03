@@ -1241,3 +1241,26 @@ compose_oracle/three bridges4/4PASS,300,000 whole-arena cases0;all11 held compos
 captures164,536 original written words0 differences. Spring held capture has no
 pages/call; no full network/driving/runtime claim. Vehicle owner reuses core API.
 Evidence docs/log/anim-blend.md and scratch/anim-blend/compose-crt/summary.json.
+
+## 2026-10-03 23:06 — Native input and comparison evidence (msm2-harness)
+
+Frozen GTA exit-history-1003 proves software SETNEXT75 reaches current1 but leaves
+all5609 observed history snapshots zero; native held842/842 and timed421/421 return
+false. Identical12Y/release through the existing XInput recorder fills659 history
+snapshots and performs unforced native enter/exit:1202 task callback pairs complete,
+final player upright on foot, full memory4385169408B/0 skipped. Both nine-frame sheets
+viewed:Trevor sits/stays versus gets in/gets out/stands. Host owns the production repair.
+
+Charge cancel/unwind camera snapshots578/575 are fully readable. +494 drops0.05236rad
+on each return, while +440/+444 remain -pi/+pi; native relative pitch drops about3deg.
+Both nine-sheets viewed:Trevor crouches then stands; each still fails61 handback camera
+rows. Native field interpretation/fix is owner work. No READY or mechanics verification.
+
+Native reference readers identify actual hero graphs from Idle/Run snapshots and retain
+only same-hero observed pre-script locomotion:Peter59/Miles15 ground-prefix rows are
+BeamIdle, not Idle; all existing known states/vectors and Swing790 rows unchanged.
+Comparison requires state/class/clip coverage on every shown native row; actual58-row
+Swing verdict remains velocity/path FAIL. Ownership/prior guards12, coverage11, cache7
+cases and Python checks PASS. Exact evidence and hashes in docs/log/msm2-harness.md,
+docs/log/sidebyside.md and data/recordings/gta/{exit-history-1003,exit-device-history-1003,
+charge-camera-1003}. Repaired daily full-set recording remains scheduled00:05.
