@@ -1471,10 +1471,25 @@ class Lifter:
     def vex(self, i):
         """AVX encodings. A 128-bit form with a second source register (vvvv) is its SSE twin on a copy of that
         source; the upper ymm halves exist only for whole-ymm moves, in the function-local xh[16] (Win64 does not
-        keep them across calls), so any other ymm operation does not translate."""
+        keep them across calls), and 128-bit lane extraction; other ymm operations do not translate."""
         m, ops = i.mnemonic[1:], i.operands
         E = self.emit
         if m == "zeroupper":
+            return
+        if m in ("extractf128", "extracti128"):
+            d, s, k = ops
+            if (s.type != x86.X86_OP_REG or not self.reg(s.reg).startswith("ymm")
+                    or k.type != x86.X86_OP_IMM):
+                raise SystemExit(f"{i.mnemonic} operands at 0x{i.address - BASE:x}")
+            n = int(self.reg(s.reg)[3:])
+            lane = f"{'xh' if k.imm & 1 else 'x'}[{n}]"
+            if d.type == x86.X86_OP_REG and self.reg(d.reg).startswith("xmm"):
+                target = int(self.reg(d.reg)[3:])
+                E(f"{{ simd::f32x4 vt = {lane}; x[{target}] = vt; xh[{target}] = simd::setzero_ps(); }}")
+            elif d.type == x86.X86_OP_MEM and d.size == 16:
+                E(f"st128({self.addr(i, d)}, {lane});")
+            else:
+                raise SystemExit(f"{i.mnemonic} destination at 0x{i.address - BASE:x}")
             return
         if any(o.type == x86.X86_OP_REG and self.reg(o.reg).startswith("ymm") for o in ops):
             if m not in ("movups", "movaps", "movdqu", "movdqa"):

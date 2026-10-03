@@ -12,3 +12,8 @@ add_executable(modifier_oracle modifier_oracle.cpp)
 target_link_libraries(modifier_oracle PRIVATE swingoracle)
 add_test(NAME modifier_oracle COMMAND modifier_oracle)
 difftest(anim_modifier modifier_replay.cpp)
+
+add_executable(skin_binding_oracle skin_binding_oracle.cpp)
+target_link_libraries(skin_binding_oracle PRIVATE swingoracle)
+add_test(NAME skin_binding_oracle COMMAND skin_binding_oracle)
+set_tests_properties(skin_binding_oracle PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

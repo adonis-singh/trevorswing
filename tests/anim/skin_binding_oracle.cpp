@@ -1,0 +1,149 @@
+// Original SkinManagerBase 365d4f0 and 365ff40 pose update vs SkinBinding, on installed suit rigs.
+// Model handles, writable joint-buffer placement, actor placement and notification/bounds are boundaries;
+// original mapping, mirror lookup, QST math, copy and subtree transforms execute in the mapped executable.
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "msm2/animgraph.h"
+#include "msm2/assets.h"
+#include "msm2/skin_binding.h"
+#include "oracle.h"
+
+#define MSABI __attribute__((ms_abi))
+namespace {
+using namespace msm2;
+using namespace msm2::pose;
+template<class T> T get(const void* p, size_t off = 0) { T v; std::memcpy(&v, static_cast<const uint8_t*>(p) + off, sizeof v); return v; }
+template<class T> void put(void* p, size_t off, T v) { std::memcpy(static_cast<uint8_t*>(p) + off, &v, sizeof v); }
+struct State {
+  std::array<std::array<uint8_t,0x140>,2> models{};
+  std::array<std::array<uint8_t,0xe0>,2> instances{};
+  std::array<uint8_t,0xb0> component{};
+  std::array<uint8_t,0x790> part{};
+  std::array<uint8_t,0x18> controller{};
+  std::vector<std::unique_ptr<uint8_t[]>> allocations;
+  State(const Rig& source, const Rig& target, bool mirrored) {
+    const Rig* rigs[] = {&target, &source};
+    for (size_t i = 0; i < 2; ++i) {
+      put(models[i].data(), 0x138, uint64_t(rigs[i]->Record()));
+      put(instances[i].data(), 0x80, uint64_t(models[i].data()));
+      for (size_t j = 0; j < 4; ++j) put(instances[i].data(), j * 20, 1.0f);
+    }
+    put(controller.data(), 0, uint64_t(instances[1].data()));
+    put(controller.data(), 0x10, uint32_t(1));
+    put(component.data(), 0x10, uint64_t(controller.data()));
+    put(part.data(), 0, uint32_t(1));
+    put(part.data(), 8, uint32_t(2));
+    put(part.data(), 0x754, uint16_t(mirrored ? 2 : 0));
+  }
+};
+State* bindingState;
+MSABI void* Instance(const uint32_t* handle) { return *handle ? bindingState->instances.at(*handle - 1).data() : nullptr; }
+MSABI void* Allocate(size_t bytes, const char*, uint32_t) {
+  auto& p = bindingState->allocations.emplace_back(std::make_unique<uint8_t[]>(bytes));
+  return p.get();
+}
+MSABI void* Writable(void* pointer) { return pointer; }
+MSABI void Place(void* instance, const void* matrix, const void*) { std::memcpy(instance, matrix, 64); }
+MSABI void Boundary() {}
+void jump(ts::Oracle& o, uint64_t site, uint64_t target) {
+  const int32_t delta = int32_t(target - site - 5);
+  *reinterpret_cast<uint8_t*>(o.exe.base + site) = 0xe9;
+  std::memcpy(reinterpret_cast<void*>(o.exe.base + site + 1), &delta, 4);
+}
+auto bytes(const auto& v) { return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(v.data()), v.size() * sizeof v[0]); }
+Matrix matrix(const Mat4& m) { Matrix v; std::memcpy(&v, &m, sizeof v); return v; }
+uint64_t randomState = 0x54626ba9;
+float random(float scale) {
+  randomState = randomState * 6364136223846793005ull + 1442695040888963407ull;
+  return (float(randomState >> 40) * 0x1p-23f - 1.0f) * scale;
+}
+}
+
+int main(int argc, char** argv) {
+  ts::set_game_mxcsr();
+  ts::Oracle& o = ts::Oracle::get();
+  using Build = MSABI void (*)(void*, void*);
+  using Frame = MSABI void (*)(void*, void*, void*);
+  using Euler = MSABI void* (*)(void*, const void*, uint32_t);
+  const auto build = o.fn<Build>(0x365d4f0);
+  const auto frame = o.fn<Frame>(0x365ff40);
+  o.exe.patch_jump(0x2cf61a0, (const void*)&Instance);
+  o.exe.patch_jump(0x2af3e10, (const void*)&Allocate);
+  o.exe.patch_jump(0x3098620, (const void*)&Writable);
+  o.exe.patch_jump(0x2cf66b0, (const void*)&Place);
+  o.exe.patch_jump(0x2b13cb0, (const void*)&Boundary);
+  o.exe.patch_jump(0x3661d80, (const void*)&Boundary);
+  // Skip only the Windows thread-safe static guard. Compute its mirror matrix with the original initializer.
+  jump(o, 0x365ffda, 0x366000b);
+  const float euler[3] = {0, 0x1.921fb6p+1f, 0};
+  o.fn<Euler>(0x311c960)(reinterpret_cast<void*>(o.exe.base + 0xc246c80), euler, 0);
+  const Matrix mirror = get<Matrix>(reinterpret_cast<const void*>(o.exe.base + 0xc246c80));
+  const assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
+  const Rig peter(archives.Extract(animgraph::HeroModel("peter")));
+  const Rig miles(archives.Extract(animgraph::HeroModel("miles")));
+  const uint32_t frames = argc > 1 ? uint32_t(std::strtoul(argv[1], nullptr, 10)) : 32;
+  std::ifstream list(argc > 2 ? argv[2] : "re/cloth/suits.txt");
+  if (!list) return 2;
+  ts::Checker k{"skin_binding_oracle"};
+  uint64_t cases = 0, jointWords = 0, matches = 0, trees = 0, unmapped = 0;
+  std::string path;
+  while (std::getline(list, path)) {
+    const Rig& source = path.find("miles") == std::string::npos ? peter : miles;
+    const Rig target(archives.Extract(path));
+    Matrix identity{};
+    for (size_t i = 0; i < 4; ++i) identity.m[i][i] = 1;
+    Commands bind(0x2000, 0x32, 0);
+    bind.Empty(0, 0);
+    bind.Finish();
+    const auto initial = Run(bind, target, identity).model;
+    for (bool mirrored : {false, true}) {
+      const SkinBinding port(source, target, mirrored);
+      State native(source, target, mirrored);
+      bindingState = &native;
+      build(native.component.data(), native.part.data());
+      const uint32_t count = get<uint32_t>(native.part.data(), 0x38);
+      const uint32_t branchCount = get<uint32_t>(native.part.data(), 0x34);
+      k.eq_u32(port.Matches().size(), count, "matched count", cases);
+      k.eq_u32(port.Trees().size(), branchCount, "tree count", cases);
+      k.eq_bytes(bytes(port.Matches()), {get<const uint8_t*>(native.part.data(), 0x10), count * sizeof(SkinBinding::Match)}, "joint map", cases);
+      k.eq_bytes(bytes(port.Trees()), {get<const uint8_t*>(native.part.data(), 0x20), branchCount * sizeof(SkinBinding::Tree)}, "unmatched local matrices", cases);
+      std::vector<Matrix> sourcePose(source.Joints()), original = initial, got = initial;
+      put(native.instances[0].data(), 0xd8, uint64_t(original.data()));
+      put(native.instances[1].data(), 0xd8, uint64_t(sourcePose.data()));
+      for (uint32_t f = 0; f < frames; ++f) {
+        for (Matrix& m : sourcePose) {
+          Mat4 mat = QuatToMat4(AxisAngle({0.2f, 0.8f, 0.5f}, random(3.0f)));
+          mat.r[3] = {random(8), random(8), random(8), 1};
+          m = matrix(mat);
+        }
+        // Perturb prior helper poses as cloth would; copied joints and native subtree preservation still agree.
+        if (f & 1) for (size_t i = 0; i < got.size(); ++i) {
+          const float offset = random(0.05f);
+          original[i].m[3][0] += offset;
+          got[i].m[3][0] += offset;
+        }
+        frame(native.component.data(), native.part.data(), nullptr);
+        port.Apply(sourcePose, got, mirrored ? &mirror : nullptr);
+        k.eq_bytes(bytes(got), bytes(original), "full target entity matrices", cases);
+        jointWords += uint64_t(target.Joints()) * 16;
+        ++cases;
+      }
+      matches += count;
+      trees += branchCount;
+      unmapped += port.Unmapped().size();
+      std::printf("%s mirrored%d: joints%u matches%u trees%u unmapped%zu\n", path.c_str(), mirrored,
+                  target.Joints(), count, branchCount, port.Unmapped().size());
+    }
+  }
+  std::printf("skin_binding_oracle: %llu frames, %llu matrix words, %llu matches, %llu trees, %llu unmapped\n",
+              (unsigned long long)cases, (unsigned long long)jointWords, (unsigned long long)matches,
+              (unsigned long long)trees, (unsigned long long)unmapped);
+  return k.report();
+}
