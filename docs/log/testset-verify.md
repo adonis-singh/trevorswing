@@ -29,11 +29,28 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 
 ## Verdicts
 
-VERIFIED: ctest passed, 0 mismatches, checks in at least one test set session. FAIL: ctest failed or any
+Current aggregate evidence labels: DIFFPASS requires a positive-check PASS on every pinned session;
+PARTIAL keeps non-failing checked results whose coverage is missing, empty or partial. ZERO has no
+session checks; ONCE identifies run-once checks; FAIL retains the existing per-run failures. Numeric
+counts, per-run statuses and logs are unchanged. These labels do not grant PENDING verification or
+Feel acceptance. Historical tables below retain their original labels and coverage counts.
+
+Historical VERIFIED meant: ctest passed, 0 mismatches, checks in at least one test set session. FAIL: ctest failed or any
 mismatch. OTHER: passed, but the output attributes its checks to recordings outside the test set. TOTALS: passed,
 the output names no session (oracle sweeps, or tests that print only totals), so the table cannot show which
 sessions contributed. "Sessions with checks" counts sessions whose own output lines report checks; a test that
 lists its sessions and then prints only a total shows 1/18 (`swing_motion_shadow`).
+
+## 2026-10-04 01:30 — Aggregate labels preserve coverage gaps
+
+The current table no longer calls partial corpus coverage VERIFIED. DIFFPASS requires positive-check
+PASS on every pinned session; PARTIAL retains empty/missing sessions or a PART checker. Ten controlled
+complete/gap/process/numeric/once cases pass. Reclassification of original immutable run13 results gives
+172 DIFFPASS,72 PARTIAL,15 ZERO,7 FAIL; all8512 jobs/20,381,008,411 checks/29,650 mismatches and the saved
+results SHA are unchanged. The original table remains historical evidence. No test rerun, numeric parser,
+per-run status, runtime, PENDING status or acceptance limit changes; no Feel inference.
+Evidence: scratch/testset-verify/evidence-labels/{check.json,table.txt}; runner pin selects this code
+only after it appears in a published build. The single run14 waiter remains waiting for final daily data.
 
 ## 2026-10-01 02:10 — Run 1: commit 8f200c1 (01:36), test set of 01:36 (18 sessions)
 

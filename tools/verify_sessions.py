@@ -20,8 +20,9 @@ Peak RssAnon per run (process tree, sampled) is in results.json (anon_mb), with 
 already in results.json, including tests outside -R, so a priority subset can run first and the rest after.
 Per run: FAIL if the process died on a signal or any checker line reports mismatches; EMPTY if it exited non-zero
 with no checks (the session has no calls for that test); PART if it exited non-zero with checks and no mismatches
-(some checker of the test has nothing in that session); else PASS. A test is VERIFIED when no run failed and at
-least one session reported checks. Check counts: the lines after `== total` if the output has
+(some checker of the test has nothing in that session); else PASS. Aggregate DIFFPASS requires a positive-check
+PASS on every pinned session. PARTIAL retains non-failing checks with missing, empty or partial coverage;
+neither label grants system verification or Feel acceptance. Check counts: the lines after `== total` if the output has
 one, else the lines ending in `-> PASS|FAIL`, else every checker line.
 Writes <out>/results.json; logs in <out>/runs/<session>/<test>.log.
 """
@@ -58,6 +59,19 @@ def counts(text):
         mm += int(g[1])
     any_mism = any(int([x for x in m.groups() if x is not None][1]) for _, m in found)
     return c, mm, any_mism
+
+
+def verdict(results, sessions):
+    """Evidence coverage only; PENDING/Feel verification requires the project's separate acceptance rules."""
+    if any(r["status"] == "FAIL" for r in results.values()):
+        return "FAIL"
+    if "(once)" in results:
+        return "ONCE" if results["(once)"]["checks"] else "ZERO"
+    if not any(results.get(s, {}).get("checks", 0) for s in sessions):
+        return "ZERO"
+    complete = all(s in results and results[s]["status"] == "PASS" and results[s]["checks"] > 0
+                   for s in sessions)
+    return "DIFFPASS" if complete else "PARTIAL"
 
 
 def anon_kb(pid):
@@ -242,17 +256,12 @@ def main():
         fails = {k: v for k, v in r.items() if v["status"] == "FAIL"}
         with_checks = [k for k in names if k in r and r[k]["checks"]]
         checks = sum(v["checks"] for v in r.values())
-        if fails:
-            verdict = "FAIL"
-        elif "(once)" in r:
-            verdict = "ONCE" if checks else "ZERO"
-        else:
-            verdict = "VERIFIED" if with_checks else "ZERO"
-        tally[verdict] = tally.get(verdict, 0) + 1
+        evidence = verdict(r, names)
+        tally[evidence] = tally.get(evidence, 0) + 1
         cov = "-" if "(once)" in r else f"{len(with_checks)}/{len(names)}"
         note = "; ".join(f"{k}: rc {v['rc']}, {v['mismatches']} mismatches {' | '.join(v['first'][:1])}"
                          for k, v in list(fails.items())[:3])
-        print(f"{n:28s} {verdict:8s} {checks:>12d} {cov:>6s}  {note}")
+        print(f"{n:28s} {evidence:8s} {checks:>12d} {cov:>6s}  {note}")
     print(", ".join(f"{k} {v}" for k, v in sorted(tally.items())) + f" of {len(res)} tests, {len(names)} sessions,"
           f" {time.time() - t0:.0f} s")
 
