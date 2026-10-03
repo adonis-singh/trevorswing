@@ -13,9 +13,15 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   All former run13 PIDs/services are finished; do not start duplicates based on old log entries.
 - Old-schema Idle/JLI/Run/modifier plus animation/Zip failures retain original reasons/logs and
   were sent to lead/anim-blend. Unchanged once-oracles skipped; no tolerance changes/suppression.
-- No current verifier job. Next full suite pins the daily repaired set after Oct4/00:05 recording
-  completes and its test list is committed. Daily recorder bash610260 in primary worktree is live;
-  owner must audit capture,pin explicit resolved paths and a published shared build once,to the end.
+- One prepared run14 waiter is live: user unit harness-verify14, MainPID1652002 at00:23.
+  It waits for the completed repaired daily corpus, audits capture metadata/exclusions, writes
+  explicit sessions.json/testset.txt, pins one published head and calls tools/verify_run.sh with
+  all replays plus once checks,j4. Prior1003-0354 is never rerun by this waiter. Root/primary-owner
+  STOP/DONE stop only its own descendants. Config scratch/testset-verify/run14-wait.json.
+- Daily recorder bash610260/child1698001 startedOct4/00:05 in the primary worktree; completed
+  ground,dodge,air_tricks captures pass state checks. Corpus remains unpublished/testset.new.
+  After publication audit final results, notify owners and commit primary tests/testset.txt;
+  the run's explicit manifest does not depend on when the main list is committed.
 - tools/verify_run.sh reflinks the build/generated inputs; verify_sessions.py checkpoints in
   completion order and resume runs only unfinished tests. Existing interruption recovery4/4PASS.
 - Existing run12/ec091726 and freerun/AirTrick/SwingKick results remain evidence below. Old ledge
@@ -457,3 +463,14 @@ run10's 5eed455/head-rerun/run10.log. The only remaining mentions of the old set
   invocations. No traversal row becomes Feel-accepted. Next full set Oct4/00:05 carries repaired specs.
 - Evidence:data/scratch/testset-verify/112749e/{table.txt,results.json,final-audit.json,sessions.json,runs/}.
   Verification process818812 and service818739 are finished; daily recorder610260 is still waiting.
+
+## 2026-10-04 00:23 — Fresh corpus verifier prepared
+
+Owned harness-verify14 waiter1652002 is the only next-run launcher; daily610260
+started repaired recording00:05. No unchanged full-set rerun or duplicate worker.
+Waiter audits rec magic/size/frame/spec/video metadata and explicit exclusions;
+immutable session manifest and one published build are selected only after the
+new summary/symlink publish. Existing verify_run.sh snapshots generated inputs
+and verify_sessions.py checkpoints completion-order results. All replay and
+once tests requested, four jobs, to end; no verification claim before final
+check/mismatch/coverage audit. Script/config/log in scratch/testset-verify.
