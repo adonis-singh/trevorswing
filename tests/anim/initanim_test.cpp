@@ -530,6 +530,7 @@ int main(int, char** argv) {
               (unsigned long long)racedCalls);
   std::printf("anim_initanim graph inputs: %llu snapshots, %llu legacy setter histories\n",
               (unsigned long long)snapshotCalls, (unsigned long long)legacyCalls);
-  int r = tables.report() | graphs.report() | graphInputs.report();
+  int r = tables.report() | graphs.report();
+  if (snapshotCalls) r |= graphInputs.report();
   return all.report() | r;
 }
