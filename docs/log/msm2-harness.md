@@ -1015,7 +1015,7 @@ Diagnostic only,no reference/READY. Owner has raw camera-fields.csv,pluginCSV/na
 queries/audit/spec/video metadata. GTA5b stopped/lock free,service inactive/MainPID0.
 No new same-source rerun; remaining camera cause/fix belongs to host-integration.
 
-## 2026-10-03 23:35 — Recorder native-game-frame device clock
+## 2026-10-03 23:33 — Recorder native-game-frame device clock
 
 Peer contract with host-integration23:16: recorder owns actual XInput rows; plugin
 clock-only padscript_device owns per-row dt/entry timing. Both arm at future native
@@ -1035,3 +1035,25 @@ PASS. DLL builds. Logs data/scratch/msm2-harness/gta-pad-clock{,-build.log,-asi.
 Next one changed native input capture with published pluginfe94513b6; this fixture
 is not actual game/host acceptance. Current games free and daily610260 remains
 waiting00:05; no duplicate scheduler or domain port.
+
+## 2026-10-03 23:38 — Actual recorder/plugin native-frame alignment
+
+Published plugin device clockfe94513b6 and queued/published recorder3975abf22 used
+together in exit-device-clock-1003. PlugincoreSHA104186c136e59c6cbe77db89b06d08bd209df9bf2,
+recorderSHA2566c48010a1cb6a0f4844e96a53e3a991f04d0c2e16daad1001ac58a0f61872e3a;
+unchanged driving/frame spec52fbad77f2d4848f7253aa560075d66df8ffc8f939506886607920d0910c0887.
+Same exact saved12Y/300release/12Y/300release624-row pad hash2afcf046fdba4ecac7b6af17e3e28af182745cdef8c6149f7948e185a81f1d19.
+Both arm future native3401; pluginstart3401/done4024, recorderend4025. Native
+watch/PAD824 polls include all624 script rows,0 mismatches/missing/native gaps;
+pluginCSV covers all624 same game frames. Device path alone supplies Y: software
+75 setter0,659 nonzero native-history snapshots/max12,one true timed exit edge.
+Per-row dt consumer is separately plugin unit-oracle checked; traversal is off
+here, so this take does not claim a hosted physics-dt comparison.
+
+Native enters and exits unforced: Enter198/197/197/197,Exit139/138/138=1204 paired
+lifecycle calls; driving1425 paired,0 incomplete. FirstADpre vehicle/xform/v50/col
+null once retained. memory4393885696B/0 skipped,rec66745171B. Final vehicle0,driver0,
+upright/onfoot; no fall/ragdoll. Viewed nine-sheet:Trevor approaches Sultan, gets
+in, then gets out and stands beside it in sunny Legion plaza. Diagnostic,noREADY.
+Raw clock-audit.json,audit.json,history.csv,queries.json,pluginCSV/native events,
+recorder replies/spec/script/video/sheet retained. Game stopped,lockfree,unitinactive.
