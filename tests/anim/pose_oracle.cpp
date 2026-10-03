@@ -4,7 +4,7 @@
 // (a negative frame of the modulo reads before the stream). Compares the local pose (joints,
 // mask, hashes, flags), model matrices and root motion (0x2936380, quaternion + translation) word for word.
 // Needs the game files.
-// Usage: pose_oracle [trees]
+// Usage: pose_oracle [trees] [peter|miles]
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "msm2/animclip.h"
+#include "msm2/animgraph.h"
 #include "msm2/assets.h"
 #include "msm2/pose.h"
 #include "oracle.h"
@@ -80,6 +81,8 @@ struct ClipPair {
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
+  // __chkstk 0x50672d0 reads the Windows TEB; Linux already commits the small root-interpreter stack.
+  *reinterpret_cast<uint8_t*>(o.exe.base + 0x50672d0) = 0xc3;
   o.exe.set_import("vcruntime140.dll!memset", (const void*)&MemSet);
   o.exe.set_import("vcruntime140.dll!memcpy", (const void*)&MemCpy);
   o.exe.set_import("vcruntime140.dll!memmove", (const void*)&MemCpy);
@@ -98,8 +101,10 @@ int main(int argc, char** argv) {
   const msm2::assets::Dag dag(game);
   ts::Checker k{"pose_oracle"};
   const uint64_t trees = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 2000;
+  const std::string hero = argc > 2 ? argv[2] : "peter";
+  if (hero != "peter" && hero != "miles") return 2;
 
-  const std::string body = "characters\\hero\\hero_spiderman\\hero_spiderman_body.model";
+  const std::string body = msm2::animgraph::HeroModel(hero);
   std::vector<uint8_t> rigAsset = archives.Extract(body);
   const msm2::pose::Rig rig(rigAsset);
   void* exeRig = nullptr;
@@ -110,7 +115,8 @@ int main(int argc, char** argv) {
   const uint16_t n = rig.Joints();
 
   std::vector<std::unique_ptr<ClipPair>> clips;
-  for (const std::string& path : dag.Dependencies("characters\\hero\\hma_master\\spiderman_traversal.animset")) {
+  const std::string animset = msm2::animgraph::Animsets(hero).front();
+  for (const std::string& path : dag.Dependencies(animset)) {
     if (!path.ends_with(".animclip")) continue;
     auto c = std::make_unique<ClipPair>();
     std::vector<uint8_t> asset = archives.Extract(path);
@@ -225,7 +231,7 @@ int main(int argc, char** argv) {
     ++ran;
     joints += n;
   }
-  std::printf("pose_oracle: %zu clips, %llu trees, %llu joints\n", clips.size(), (unsigned long long)ran,
+  std::printf("pose_oracle (%s): %zu clips, %llu trees, %llu joints\n", hero.c_str(), clips.size(), (unsigned long long)ran,
               (unsigned long long)joints);
   return k.report();
 }

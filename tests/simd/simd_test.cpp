@@ -137,24 +137,24 @@ int main(int argc, char** argv) {
 #define ALLI(name, imm)                                                                \
   exhaustive(#name "<" #imm ">", [](N::f32x4 a) { return N::name<imm>(a); }, [](P::f32x4 a) { return P::name<imm>(a); })
   if (!sampled) {
-  ALL(rcp_ps);
-  ALL(rsqrt_ps);
-  ALL(sqrt_ps);
-  ALL(cvttps_epi32);
-  ALL(cvtps_epi32);
-  ALLI(round_ps, 0);
-  ALLI(round_ps, 1);
-  ALLI(round_ps, 2);
-  ALLI(round_ps, 3);
-  exhaustive(
-      "cvtepi32_ps", [](N::f32x4 a) { return N::cvtepi32_ps(N::castps_si128(a)); },
-      [](P::f32x4 a) { return P::cvtepi32_ps(P::castps_si128(a)); });
-  exhaustive(
-      "cvtss_sd", [](N::f32x4 a) { return N::cvtss_sd(N::setzero_pd(), a); },
-      [](P::f32x4 a) { return P::cvtss_sd(P::setzero_pd(), a); });
-  exhaustive(
-      "cvtss_si32", [](N::f32x4 a) { return N::set1_epi32(N::cvtss_si32(a)); },
-      [](P::f32x4 a) { return P::set1_epi32(P::cvtss_si32(a)); });
+    ALL(rcp_ps);
+    ALL(rsqrt_ps);
+    ALL(sqrt_ps);
+    ALL(cvttps_epi32);
+    ALL(cvtps_epi32);
+    ALLI(round_ps, 0);
+    ALLI(round_ps, 1);
+    ALLI(round_ps, 2);
+    ALLI(round_ps, 3);
+    exhaustive(
+        "cvtepi32_ps", [](N::f32x4 a) { return N::cvtepi32_ps(N::castps_si128(a)); },
+        [](P::f32x4 a) { return P::cvtepi32_ps(P::castps_si128(a)); });
+    exhaustive(
+        "cvtss_sd", [](N::f32x4 a) { return N::cvtss_sd(N::setzero_pd(), a); },
+        [](P::f32x4 a) { return P::cvtss_sd(P::setzero_pd(), a); });
+    exhaustive(
+        "cvtss_si32", [](N::f32x4 a) { return N::set1_epi32(N::cvtss_si32(a)); },
+        [](P::f32x4 a) { return P::set1_epi32(P::cvtss_si32(a)); });
   }
 
   if (flag == "--write") {

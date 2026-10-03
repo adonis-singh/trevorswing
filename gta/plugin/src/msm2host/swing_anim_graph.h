@@ -148,6 +148,7 @@ private:
     msm2::assets::Archives archives_;
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;
+    uint32_t character_;
     // The entity's pose (entity +0xd8, AnimTreeEvaluateJob 0x2922830): the pose VM on the commands of the advance
     // before the latest one; pose_ is empty until two advances ran.
     std::optional<msm2::pose::Pose> pose_, next_, previous_;

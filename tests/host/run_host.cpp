@@ -21,7 +21,7 @@
 // distance by the end; turn and reverse end facing within 15 deg of the TM's world stick (+0x760; turn's across +z);
 // stop requests Idle (TransitionIdle) within 1 s of the release and no other exit; two runs give the same hero
 // matrices. Printed: distance and end speed per scenario, the end facings, the frame of the stop's Idle request.
-// Usage: run_host <run.tsrn> <buttons.tbc> <data/anim/graph> <hero_mover.tmv>
+// Usage: run_host <run.tsrn> <buttons.tbc> <data/anim/graph> <hero_mover.tmv> [peter|miles]
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -216,8 +216,8 @@ Result scenario(Kind kind, HostRun& run, HostMover& mover, const msm2::mover::Mo
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 5) {
-    std::fprintf(stderr, "usage: run_host run.tsrn buttons.tbc data/anim/graph hero_mover.tmv\n");
+  if (argc != 5 && argc != 6) {
+    std::fprintf(stderr, "usage: run_host run.tsrn buttons.tbc data/anim/graph hero_mover.tmv [peter|miles]\n");
     return 2;
   }
   ts::set_game_mxcsr();
@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
   data.forcedGait = -1;
   std::vector<Result> runs[2];
   for (std::vector<Result>& out : runs) {
-    GraphSwingAnim anim(argv[3], std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+    GraphSwingAnim anim(argv[3], std::string(std::getenv("HOME")) + "/Games/MSM2", argc > 5 ? argv[5] : "peter");
     uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
     HostRun run(argv[1], anim, mover, rng);
     HostTmInput input(argv[2]);

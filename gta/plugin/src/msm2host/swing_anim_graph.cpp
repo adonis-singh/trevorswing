@@ -25,6 +25,7 @@ namespace ag = msm2::animgraph;
 constexpr uint32_t kFallMode = 0xcf48f8a7, kFallModeAirPose = 0xc2b934e1, kIndex = 0x6db5aa73,
                    kIndexOne = 0x0434dc07;
 constexpr uint32_t kPeter = 0x42e14ae8;  // 0x1069260 character id
+constexpr uint32_t kMiles = 0xca15752a;  // anim_ia_char, testset.1003-0354/web_zip frames 9388, 9432, 9494
 
 msm2::pose::Matrix identity() {
     msm2::pose::Matrix m{};
@@ -92,8 +93,8 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
       archives_(msm2Dir),
       rig_(archives_.Extract(ag::HeroModel(hero))),
       clips_(archives_, ag::Animsets(hero)),
+      character_(hero == "peter" ? kPeter : kMiles),
       list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())) {
-    if (hero != "peter") throw std::runtime_error("swing anim: the 0x1069260 character id of " + hero + " is not known");
     reset();
     const std::string clipsPath = dir + "/" + hero + "_clips.tsv";
     std::ifstream f(clipsPath);
@@ -236,11 +237,12 @@ namespace {
 
 struct InitEnv final : ag::GraphInitAnimEnv {
     const InitAnimHero& hero;
-    InitEnv(ag::Graph& g, const InitAnimHero& h) : GraphInitAnimEnv(g), hero(h) {}
+    uint32_t character;
+    InitEnv(ag::Graph& g, const InitAnimHero& h, uint32_t c) : GraphInitAnimEnv(g), hero(h), character(c) {}
     bool Chase() override { return hero.chase; }
     bool Indoors() override { return hero.indoors; }
     float InputAxis() override { return hero.inputAxis; }
-    uint32_t Character() override { return kPeter; }
+    uint32_t Character() override { return character; }
 };
 
 }  // namespace
@@ -263,7 +265,7 @@ void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::Sw
         std::copy(rngStates_[initAnims_].begin(), rngStates_[initAnims_].end(), select_.rng);
     }
     ++initAnims_;
-    InitEnv env(graph_, hero);
+    InitEnv env(graph_, hero, character_);
     msm2::anim::SwingInitAnimIn ii{&in, hero.trackerState, hero.tracker700, true, true, true, 0, &list_};
     msm2::anim::SwingInitAnim(p, ii, select_, env);
 }

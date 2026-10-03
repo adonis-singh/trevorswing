@@ -89,7 +89,10 @@ uint64_t poseAlloc(uint64_t arena, uint64_t size, uint64_t align) {
 uint64_t poseModifier(uint64_t handle) {
   uint32_t h;
   std::memcpy(&h, reinterpret_cast<const void*>(handle), 4);
-  if (h != 0) poseUnported(0x28b6680);
+  if (h != 0) {
+    std::fprintf(stderr, "msm2 pose: modifier handle %#x (0x28b6680) not ported\n", h);
+    std::abort();
+  }
   return 0;
 }
 
