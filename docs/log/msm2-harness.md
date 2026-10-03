@@ -830,3 +830,9 @@ nonempty values1/ffffffff/7 passes;zero/protected/null excluded,native returns u
 entry/current r8d upper-bit masking checked. `sim_complete`1828060 gates native event
 count47cb660;`sim_response`1828490 gates r8d. These extend the existing simulator spec
 for bounded held capture,with no changed TSREC001 layout. Log gta-filter-check.log.
+
+Next-natural driving inputs additionally include seven player-filtered native entry/exit
+callbacks located by vehicle-runtime: Enter165d590/166e2f0/1670b10/1670bd0(task280),
+Exit168e950/16952f0/1695d20(task1f0). Vehicle offsetb8 for both;pre/post task,regs,TLS,
+CRT plus pre ped/timer/vehicle/xform/v50/col. Empty exit frame1bb0 is deliberately not
+hooked. Owner static constructor/table evidence in docs/re-gta/vehicles.md. No new take.
