@@ -582,20 +582,22 @@ FALL_DATA_UNTURNED = (0x40, 0x4c)  # f40, f4c: zero in every recorded takeoff; t
 SWING_DATA_SIZE = 0x84  # msm2/state_enter.h SwingEnterData (HeroStateSwingLocal_OnEnter 0x132f260)
 
 
-def msm2_rec(sdir: Path) -> tuple[Path, Path, Path, Path, Path, Path]:
+def msm2_rec(sdir: Path) -> tuple[Path, ...]:
     """The recording's camera distance (_cam.csv), takeoff request (_takeoff.txt), frame time per script frame
     and pad state (_frames.csv), zip hands (_hands.txt), InitAnim RNG states (_initanim.txt) and first swing attach
-    (_attach.txt), cached next to its export; one recording load through tools/heavy.sh writes all six."""
+    (_attach.txt) and animation web endpoints (_line.csv), cached next to its export; one recording load
+    through tools/heavy.sh writes them together."""
     export, _ = msm2_export(sdir)
     out = [export.with_name(export.name.replace("_game.csv", s))
-           for s in ("_cam.csv", "_takeoff.txt", "_frames.csv", "_hands.txt", "_initanim.txt", "_attach.txt")]
+           for s in ("_cam.csv", "_takeoff.txt", "_frames.csv", "_hands.txt", "_initanim.txt", "_attach.txt", "_line.csv")]
     stale_attach = out[5].exists() and bool(out[5].read_text().strip()) and len(out[5].read_text().split()) != 22
     if not all(p.exists() for p in out) or stale_attach:
         subprocess.run([HEAVY, sys.executable, __file__, "msm2rec", str(sdir), *map(str, out)], check=True)
     return tuple(out)
 
 
-def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, initanimf: Path, attachf: Path) -> None:
+def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, initanimf: Path, attachf: Path,
+            linef: Path) -> None:
     """camf, per recording frame: distance from MSM2's camera eye (mover_frame_b post 'cam' row 3 on the hero's
     FollowCameraMover) to the pitch_pivot joint the camera follows (fc_pivot_m pre 'm' row 3), camera.spec, and the
     camera's yaw (degrees, atan2 in (x, z) of the same matrix's row 2, its forward) and pitch (degrees up).
@@ -610,18 +612,23 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     it draws its weighted pick from, hex, comma-separated; the plugin's initanim_rng.
     attachf: first swing OnEnter script row, 0x84-byte data, pre xform position/forward, fn_13371b0's pre mover
     velocity (0x350f0e0, excludes platform displacement) and the previous frame's
-    follow camera matrix (before this frame's camera update), in MSM2 space. Empty if the recording has no swing."""
+    follow camera matrix (before this frame's camera update), in MSM2 space. Empty if the recording has no swing.
+    linef: post-update world endpoint matching Traversal::Output::lineAnchor: Swing processor handLocal+0x1ac
+    through attachXf+0x160 (0x132daf0), or launch WorldPoint+0x190 while Lines+0x518 are held (0x139c090).
+    The driver's f510 is a physics anchor; after entry it differs from the animation-controlled web endpoint."""
     sys.path.insert(0, str(ROOT / "harness"))
     import recording
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
     rec = recording.load(sdir, {"mover_frame_b", "fc_pivot_m", "HeroStateJumpLocal_OnEnter", "zip_p_enter",
-                                    "fn_132b040", "HeroStateSwingLocal_OnEnter", "fn_13371b0"})
+                                    "fn_132b040", "HeroStateSwingLocal_OnEnter", "fn_13371b0",
+                                    "anim_swing_update", "pr_motion"})
     for need, spec in (("zip_p_enter", "zip.spec"), ("fn_132b040", "anim.spec")):
         if need not in {h.name for h in rec.hooks.values()}:
             raise RuntimeError(f"{sdir}: no {need} hook ({spec})")
     label = {d.id: (d.phase, d.label) for h in rec.hooks.values() for d in h.dumps}
     m4 = lambda b: np.frombuffer(b[:64], np.float32).reshape(4, 4).astype(float)
     follow, eye, piv, jump, hands, rngs, attach = set(), {}, {}, None, "", [], None
+    lines = {}
     velocities = {}
     for c in rec.calls:
         dumps = {label[d.id]: d for d in c.dumps}
@@ -654,6 +661,16 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
                 dt = np.frombuffer(m, np.float32, 1, 0x44c)[0]
                 inv = np.float32(1) / dt if dt > 0 else np.float32(0)
                 velocities[c.frame] = ((vec(0x2d4) - vec(0x3c4)) - vec(0x304)) * inv
+        elif hook in ("anim_swing_update", "pr_motion"):
+            if c.phase == 1 and c.frame >= s0:
+                d = dumps[(1, "proc")]
+                if not d.ok:
+                    raise RuntimeError(f"{sdir}: unreadable {hook} processor at frame {c.frame}")
+                if hook == "anim_swing_update":
+                    local = np.r_[np.frombuffer(d.data, np.float32, 3, 0x1ac), 1.0]
+                    lines[c.frame] = (local @ m4(d.data[0x160:0x1a0]))[:3]
+                elif any(struct.unpack_from("<2I", d.data, 0x518)):
+                    lines[c.frame] = np.frombuffer(d.data, np.float32, 3, 0x190).astype(float)
         elif c.phase == 0:
             if struct.unpack_from("<Q", dumps[(0, "mv")].data)[0] - rec.image_base == FOLLOW_MOVER_VT:
                 follow.add(c.seq)
@@ -665,6 +682,10 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
             m = eye[fr]
             f.write(f"{fr},{np.linalg.norm(m[3, :3] - piv[fr]):.4f},{math.degrees(math.atan2(m[2, 2], m[2, 0])):.3f},"
                     f"{math.degrees(math.asin(m[2, 1] / np.linalg.norm(m[2, :3]))):.3f}\n")
+    with open(linef, "w") as f:
+        f.write("frame,x,y,z\n")
+        for fr, point in sorted(lines.items()):
+            f.write(f"{fr}," + ",".join(f"{v:.9g}" for v in point) + "\n")
     if jump is None:
         raise RuntimeError(f"{sdir}: no HeroStateJumpLocal_OnEnter after script frame 0")
     takeoff.write_text(f"{jump[0]}\n{jump[1].hex()}\n{jump[2][0]:.6f} {jump[2][1]:.6f}\n")
@@ -1315,6 +1336,7 @@ def main() -> None:
     c.add_argument("hands", type=Path)
     c.add_argument("initanim", type=Path)
     c.add_argument("attach", type=Path)
+    c.add_argument("line", type=Path)
     w = sub.add_parser("msm2wallrun", help="First recorded wall-run transition and entry state (msm2_wallrun cache)")
     w.add_argument("session", type=Path)
     w.add_argument("out", type=Path)
@@ -1329,7 +1351,7 @@ def main() -> None:
     elif a.cmd == "probe":
         probe(Path(a.config).resolve(), a.spots.resolve())
     elif a.cmd == "msm2rec":
-        msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt, a.hands, a.initanim, a.attach)
+        msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt, a.hands, a.initanim, a.attach, a.line)
     elif a.cmd == "msm2wallrun":
         msm2wallrun(a.session.resolve(), a.out)
     elif a.cmd == "msm2seedgraph":

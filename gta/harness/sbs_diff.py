@@ -23,7 +23,8 @@ Channels and tolerances (TOL):
   X, Lean      the MSM2 class's grid variables (peter_clips.tsv) on both graphs, while both play that class
   Swing_Angle, Swing_Time (the swing clips' phase): graph variables, while MSM2 has set them
   position, height, velocity, energy
-  rope         line end to feet, while both have a line; a line on one side only for more than RUN rows diverges
+  rope         animation web endpoint to feet (Swing handLocal / held launch WorldPoint), while both have a line;
+               a line on one side only for more than RUN rows diverges
   cam_dist     camera eye to pitch_pivot (host: feet + 0.02 m, as sbs_host; the host follow camera hcam_*, the
                rendered camera of log row s + 1 on GTA rows)
   cam_yaw      camera heading minus the hero path's heading (host: cam_rz - spot heading; MSM2: msm2_cam_off)
@@ -88,8 +89,11 @@ def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
     cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
     sdir = sbs_host.ROOT / cfg["msm2"]
     export, s0 = sbs_host.msm2_export(sdir)
-    camf = sbs_host.msm2_rec(sdir)[0]
+    recorded = sbs_host.msm2_rec(sdir)
+    camf = recorded[0]
     mcam = {int(r["frame"]) - s0: r for r in csv.DictReader(open(camf))}
+    mline = {int(r["frame"]) - s0: np.array([float(r[k]) for k in "xyz"])
+             for r in csv.DictReader(open(recorded[6]))}
     path_deg = math.degrees(sbs_host.msm2_path_dir(sdir))
     erows, turn = sbs_host.gta_turn(cfg)
     graph = {f - s0: g for f, g in graph_trace.msm2_graph(sdir).items()}
@@ -112,7 +116,8 @@ def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
         mo, ho = turn(mp(s) - mp(h - 1)), hp(s) - hbase
         mv, hv = turn(mp(s) - mp(s - 1)) / dts[s], (hp(s) - hp(s - 1)) / dts[s]
         m[s] = {"state": MSM2_GROUP.get(er["state"], er["state"]), "pos": mo, "vel": mv, "energy": mv @ mv / 2 + G * mo[2],
-                "rope": float(np.linalg.norm(sbs_host.gta_point(er, "a") - mp(s))) if er["ax"] else None,
+                "rope": float(np.linalg.norm(np.array([mline[s][0], -mline[s][2], mline[s][1]]) - mp(s)))
+                        if s in mline else None,
                 "cam_dist": float(mcam[s]["dist"]), "cam_yaw": wrap(path_deg - float(mcam[s]["yaw"])),
                 "cam_pitch": float(mcam[s]["pitch"])}
         line = hr["line"] == "1"

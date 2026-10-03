@@ -390,8 +390,8 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     """Each heightmap spot with tse_game's path from it, started as sbs_host.py run starts Trevor (feet on the spot,
     camera at the spot heading plus MSM2's camera offset, the takeoff seed): mean and max distance from the MSM2 path
     (every 3rd window frame, relative to frame 0) and of its height alone, and one frame after MSM2's first attach (the
-    export's anchor on the attach frame is the target, not the anchor) the distance between the two swing anchors
-    relative to the hero (None if tse_game is not swinging then); tse_game's state changes ([frame, state]); with a
+    animation processor's post-update endpoint) the distance between the two swing web endpoints relative to
+    the completed hero position (None if tse_game is not swinging then); tse_game's state changes ([frame, state]); with a
     point launch in the window, tse_game's first point_launch frame (None if it does not launch). "rejects" names the
     checks a spot fails (lead 18:21): "class" unless tse_game's graph class two rows after each of its attaches is
     Peter's two rows after his, "attach" unless it attaches as often as Peter, each within ATTACH_LAG rows of his,
@@ -427,9 +427,14 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     cam_pitch = sbs_host.msm2_cam(cfg, pitch_row, "pitch")
     msm2_bearing = None if launch is None else round(msm2_launch_bearing(cfg, launch), 1)
     played = range(1, len(rows))
-    cam_row = (0 if cfg.get("start_perch") else sbs_host.entry_row(cfg)) + 1
+    # A scripted entry already steps the host on its supplied row; check the same first row as sbs_diff.
+    cam_row = (0 if cfg.get("start_perch") else sbs_host.entry_row(cfg))
+    if not (cfg.get("seed_attach") or cfg.get("seed_wallrun")):
+        cam_row += 1
     m_cam = sbs_host.msm2_cam(cfg, cam_row, "dist")
     m_launches = sum(ex[s]["state"] == "HeroStateZipToPointLaunch" != ex[s - 1]["state"] for s in played)
+    line = {int(r["frame"]) - s0: np.array([float(r["x"]), -float(r["z"]), float(r["y"])])
+            for r in csv.DictReader(open(sbs_host.msm2_rec(sbs_host.ROOT / cfg["msm2"])[6]))}
     m_zips = [s for s in played if ex[s]["state"] == "HeroStateWebZip" != ex[s - 1]["state"]]
     m_hands = sbs_host.zip_hands(cfg)[:len(m_zips)]
     m_land = next((s for s in played if m_zips and s > m_zips[-1] and ex[s]["state"] in LAND), None)
@@ -452,11 +457,11 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
         pos = lambda s, ks="xyz": np.array([float(q[s][k]) for k in ks])  # noqa: E731
         d = [pos(s) - pos(0) - o for s, o in sbs_host.gta_path(cs, cfg["window"][1] - 1, cfg["window"][0])]
         err = [np.linalg.norm(v) for v in d]
-        anchor = turn(sbs_host.gta_point(ex[swing], "a") - sbs_host.gta_point(ex[swing], "p")) if swing else None
+        anchor = turn(line[swing] - sbs_host.gta_point(ex[swing + 1], "p")) if swing in line else None
         c |= {"path_err_m": round(float(np.mean(err)), 2), "path_err_max_m": round(float(np.max(err)), 2),
               "height_err_m": round(float(np.mean([abs(v[2]) for v in d])), 2),
               "anchor_err_m": round(float(np.linalg.norm(pos(swing, ("ax", "ay", "az")) - pos(swing) - anchor)), 1)
-              if swing and q[swing]["state"] == "swing" else None}
+              if anchor is not None and q[swing]["state"] == "swing" else None}
         c["states"] = [[s, q[s]["state"]] for s in sorted(q) if s == min(q) or q[s]["state"] != q[s - 1]["state"]]
         c["cam_dist_m"] = [round(float(np.linalg.norm(pos(cam_row, ("cx", "cy", "cz")) - pos(cam_row)
                                                       - [0, 0, sbs_host.PIVOT_Z])), 2), round(m_cam, 2)]

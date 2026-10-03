@@ -613,3 +613,20 @@
   source/loaded DLL paths remain in data/gta/sessions/sbs_seeded-20261003-123929. GTA Trevor is diagnostic;
   standalone rendering still needs the native Peter/Miles hero. Wall search completed136 candidates,
   eight basic passes but best path mean5.33/max11.6m; no matching facade evidence.
+
+## 2026-10-03 13:34 — Compare matching web endpoints
+
+- Raw seeded entry audit confirms exact static point mapping: request target is null, pointA/pointB turn
+  correctly, and post anim_swing_update handLocal through attachXf agrees with the actual GTA logged endpoint
+  on rows137..143 within0.000023m. The old MSM2 export stores driver f510, which switches to the physics pivot
+  at138; its7.7m offset from the animation endpoint was falsely reported as an anchor discrepancy.
+- Added _line.csv to the existing recording cache/extractor: native Swing post handLocal+0x1ac through
+  attachXf+0x160, and launch WorldPoint+0x190 while either Lines+0x518 handle is held. Existing physics export
+  remains its original physical quantity. sbs_diff and spot anchor ranking now compare corresponding
+  animation endpoints, each against completed feet position. Newly required cache regenerates old entries.
+- Current actual-core beabcfae recording recheck: seeded Swing still FAIL, corrected rope first158 instead
+  of138 (0.32m as paths separate); camera137, velocity139, height159, position162 and clip189 still fail.
+  rt140 remains PASS through accepted split131. Exact reports resume/{rope-diff,rope-rt140}.log; raw audit
+  resume/seed-anchor.log. The scripted-entry spot camera gate now checks its actual first shown row rather
+  than entry+1; old9/136 basic passes did not establish first-frame camera agreement. No new game or READY.
+  Python syntax/diff checks pass; all evidence comes from original/native recorded outputs, no inferred anchors.
