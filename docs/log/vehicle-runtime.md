@@ -111,3 +111,36 @@ Retarget is already ported; native task/seat/MoVE/IK timing and Game/world boot 
   change together with its TrafficServices API. Native driving's own reference and
   critical-section shortcuts also require full-register service bindings; coordination
   is pending. No new game/render/Feel or whole-session verification claim.
+
+## 2026-10-03 21:57 — shared complete vehicle and required-service driving checks
+
+- Pinned31fd487279 all8 veh-traffic-1 hooks complete:control4179,physics10599,
+  integrate2859,probe14556,probe-prep18267,contact4854,post5451,post2 8640 port/native
+  checks,69405 total/0. Native/recorded100896 checks/3269 failures remain (383,485,
+  846,167,0,51,0,1337 respectively); no whole-session verification. Probe-prep6089
+  calls needed a longer budget:120s GDB showed2838 completed, stopped in host munmap;
+  final native/recorded6089/0 and port/native18267/0. Its GDB wrapper exits1 because
+  a post-exit backtrace has no stack; inferior completed normally and both verdicts
+  are explicit. Logs:control/shared plus control/probe-prep-complete.log.
+- Corrected explicit integrator CRT recipe shared089806956:full integrator2859/0,
+  recorded10483/846 failures retained. Same build4 vehicle oraclesPASS.
+- Sharedff1203a32 integrates native driving reference/lock/query services via
+  CallTrafficService; controlled fixture behavior stays in tests. All7 fresh
+  driving-task-tls-1003 callbacks6924 calls/27696 port/native checks0; fresh
+  native/recorded20772 checks/1131 failures(AApre390,AAsignals741). Old two frame
+  callbacks add7956 port/native checks0 and3978 recorded checks/997 failures.
+  Combined35652 port/native0; no missing .data/heap pages on the fresh take.
+  Missing live collider and AApre CRT inputs remain next-natural capture requests;
+  ADframe's9-instruction captured path does not implement MoVE.
+- Same shared build entry oracle100000 constructors/400000 checks0 includes actual
+  native33f90/1e700f0 registration, null/present/same entities, existing heads and
+  random encoded reference-pool keys. Whole guarded task,input,entities,pool and
+  node storage compare; no constructor callees patched. Linux/WindowsPASS and
+ 4/4 entry/driving/model-handling/CRT oraclesPASS. The actual boot-created registry,
+  task scheduler/owning ped and native entry/exit lifecycle remain unhosted.
+- Evidence:driving/services-shared/build.txt pins ff1203a32; all9 replay logs and
+ 4-oracle log there. No vehicle jobs or games remain. Entry cleanup165c0a0/165c1b0
+  currently reuses existing traffic162b9d0/cd3dc0 full-CPU exports, without duplicating
+  their ports. Development constructor→release comparison exposes native manager
+  slot1/2 and deferred release missing paths in existing162ca90; this gap is explicit
+  and handed to world-population. No cleanup completion claim yet.

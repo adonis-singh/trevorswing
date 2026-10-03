@@ -1120,3 +1120,15 @@ preserve traversal order/time,host/assets/suits5/5PASS. Character-audio owns
 handling/playback. Pinned32 graph643503a7 completes14pass/18fail:entity2573/23068,
 fall152/1083,retag1/57 failures remain;hero-only command capture installed for
 next natural take. Evidence docs/log/anim-blend.md and scratch/anim-blend.
+
+## 2026-10-03 21:57 (vehicle-runtime) Native vehicle call paths and task services
+
+Pinned31fd487279 all8 veh-traffic-1 hooks69405 port/native checks0; recorded3269
+failures and uncovered queries remain. ProcessControl's former3 native stack-lane
+differences are fixed by complete CRT call-path integration. Sharedff1203a32 driving
+required-service migration:7 freshTLS+2 old callbacks35652 port/native0, recorded1131
+fresh+997 old failures retained. Entry100k native reference-pool constructors/400k
+whole-task/input/registry checks0;4/4 vehicle oraclesPASS,Linux/WindowsPASS. Entry/exit
+lifecycle, scheduling, MoVE/IK and Game driving remain open; no runtime/Feel claim.
+Evidence data/scratch/vehicle-runtime/{control/shared,driving/services-shared} and
+control/probe-prep-complete.log; details docs/log/vehicle-runtime.md.
