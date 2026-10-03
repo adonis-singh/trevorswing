@@ -179,6 +179,7 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
     }
     Programs::Draw d{&mat.vs, &mat.ps, 0, frame.width, frame.height, {}, &m.indices,
                      targets.resident ? nullptr : &targets.depth, targets.resident, frame.reversedDepth, resident ? resident->indices.get() : nullptr};
+    d.nativeClipY=true;
     if (!targets.resident) for (size_t i = 0; i < 5; ++i) d.targets.push_back({kFormats[i], &targets.colour[i],
                                                       targets.colour[i].empty() ? nullptr : &targets.colour[i]});
     gpu.draw(d, r);

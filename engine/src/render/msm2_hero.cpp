@@ -137,7 +137,7 @@ std::array<uint32_t,152> msm2Viewport(const Camera& current, const Camera& previ
             const auto& axis=row==0?right:row==1?up:forward;
             four(transformOffset+16*row,{axis[0],axis[1],axis[2],0});
             four(clipOffset+16*row,{right[row]/th-jitter[0]*forward[row],
-                                  -up[row]/tv-jitter[1]*forward[row],0,forward[row]});
+                                  up[row]/tv+jitter[1]*forward[row],0,forward[row]});
         }
         four(transformOffset+48,{eye[0],eye[1],eye[2],1});
         four(clipOffset+48,{0,0,settings.nearClip,0});

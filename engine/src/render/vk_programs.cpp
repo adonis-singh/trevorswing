@@ -861,7 +861,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    const VkViewport viewport{0, 0, float(d->width), float(d->height), 0, 1};
+    const VkViewport viewport{0,d->nativeClipY?float(d->height):0.f,float(d->width),
+                               d->nativeClipY?-float(d->height):float(d->height),0,1};
     const VkRect2D scissor{{0, 0}, {d->width, d->height}};
     VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     vp.viewportCount = vp.scissorCount = 1;

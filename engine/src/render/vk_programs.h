@@ -131,6 +131,7 @@ class Programs {
     Targets* resident = nullptr;  // when set, load/store these GPU attachments; targets/depth above must be empty
     bool reversedDepth = false;  // GTA main view uses reversed-Z (GREATER, far clear0)
     DeviceBuffer* residentIndices = nullptr;  // optional static u16 index buffer; indices still supplies the count
+    bool nativeClipY = false; // native D3D clip Y stays upward; Vulkan viewport performs the raster flip
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs

@@ -106,7 +106,12 @@ int main(int argc,char** argv) {
         if(f)previousMatrix[12]=history.center.x,previousMatrix[13]=history.center.y,previousMatrix[14]=history.center.z;
         for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)frame.dynamics.push_back(bits(previousMatrix[row*4+column]));
         Camera camera{{.1f*(f-2),1.8f,.35f},{0,0,.3f},45,int(width),int(height)};
-        const auto viewport=msm2Viewport(camera,camera,{.05f,1000});vp.assign(viewport.begin(),viewport.end());
+        auto previousCamera=camera;
+        if(f==2)previousCamera.eye.x+=.15f;
+        if(f==3)previousCamera.target.x+=.1f;
+        if(f==4)previousCamera.up={std::sin(.35f),0,std::cos(.35f)};
+        if(f==5)previousCamera.vfovDeg+=5.5f;
+        const auto viewport=msm2Viewport(camera,previousCamera,{.05f,1000});vp.assign(viewport.begin(),viewport.end());
         HeroTargets actual{{},{},targets.get()},expected;
         const auto before=gpu.stats();
         gpu.beginBatch();gpu.clearTargets(*targets,true,0);
@@ -121,6 +126,16 @@ int main(int argc,char** argv) {
         const auto right=msm2::Norm({forward.y,-forward.x,0});
         const msm2::Vec3 up{right.y*forward.z,-right.x*forward.z,right.x*forward.y-right.y*forward.x};
         const double tanY=std::tan(camera.vfovDeg*3.141592653589793/360),tanX=tanY*width/height;
+        const auto previousForward=msm2::Norm({previousCamera.target.x-previousCamera.eye.x,
+                                             previousCamera.target.y-previousCamera.eye.y,
+                                             previousCamera.target.z-previousCamera.eye.z});
+        const msm2::Vec3 suppliedUp{previousCamera.up.x,previousCamera.up.y,previousCamera.up.z};
+        const auto cross=[](const msm2::Vec3& a,const msm2::Vec3& b) {
+            return msm2::Vec3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
+        };
+        const auto previousRight=msm2::Norm(cross(previousForward,suppliedUp));
+        const auto previousUp=cross(previousRight,previousForward);
+        const double previousTanY=std::tan(previousCamera.vfovDeg*3.141592653589793/360),previousTanX=previousTanY*width/height;
         for(size_t t=0;t<actual.colour.size();++t)for(size_t w=0;w<actual.colour[t].size();++w)
             ++checks,different+=actual.colour[t][w]!=expected.colour[t][w];
         for(size_t p=0;p<actual.depth.size();++p) {
@@ -133,9 +148,15 @@ int main(int argc,char** argv) {
                 // Independently project a constant old-world X translation.
                 // Expected history is not reconstructed from either GPU buffer.
                 const double x=double(p%width)+.5,y=double(p/width)+.5,delta=f?.125:0;
-                const double depth=linear+forward.x*delta;
-                const double oldX=(((2*x/width-1)*tanX*linear+right.x*delta)/depth/tanX+1)*width*.5;
-                const double oldY=(1-((1-2*y/height)*tanY*linear+up.x*delta)/depth/tanY)*height*.5;
+                const double currentX=(2*x/width-1)*tanX*linear,currentY=(1-2*y/height)*tanY*linear;
+                const std::array<double,3> old{
+                    camera.eye.x+forward.x*linear+right.x*currentX+up.x*currentY+delta-previousCamera.eye.x,
+                    camera.eye.y+forward.y*linear+right.y*currentX+up.y*currentY-previousCamera.eye.y,
+                    camera.eye.z+forward.z*linear+right.z*currentX+up.z*currentY-previousCamera.eye.z};
+                auto dot=[&](const msm2::Vec3& axis){return old[0]*axis.x+old[1]*axis.y+old[2]*axis.z;};
+                const double depth=dot(previousForward);
+                const double oldX=(dot(previousRight)/depth/previousTanX+1)*width*.5;
+                const double oldY=(1-dot(previousUp)/depth/previousTanY)*height*.5;
                 // createHeroTargets stores native velocity as R32G32_SFLOAT.
                 const double error=std::max(std::abs(std::bit_cast<float>(actual.colour[1][p*2])-(x-oldX)),
                                             std::abs(std::bit_cast<float>(actual.colour[1][p*2+1])-(y-oldY)));
