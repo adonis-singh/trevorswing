@@ -357,3 +357,15 @@ differs from GPU3f3. Preserve source union tail36..63, capacity1 partial write/1
 and capacity0 no-write/87. Six native whole-buffer contracts0. Effective DPI96/96
 only writes four bytes per output, preserves guards/error. Diagnostic next enters
 device vf+60 at15b916d: leaf1eccd90 sets+40 and clears+8. Boot has not returned.
+
+Base adapter descriptor781f05 writes304B and preserves the followingFlags-sized
+space. Cold Streamline support3e2cee0 returns21 for all ten queried IDs, preserving
+AdapterInfo/unspecified padding/LastError (native20/0); initialized SDK behavior
+is outside this pre-init contract. Blend cache118dc1a uses translated1e87b00
+(80B CPU state, native/portable2.4M comparisons0). Format switch1c11e00 now allows
+unrelated self-XOR before the table load; bounded-index writes remain rejected.
+Native65536 dirty-upper-bit input comparisons0. Declaration-cache1190374 CPU
+factory1e7a380 and packed-element conversion119055c/1e87930 pass3.8M native
+comparisons0 with controlled allocation services. Next buffer placement11929ce
+uses1e89450/1e88030, requiring real backend allocation/address/upload services
+(the inherited fragment placement reached these too). Boot has not returned.

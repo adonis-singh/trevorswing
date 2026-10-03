@@ -239,6 +239,8 @@ entries=(
   --site '781c61=g[0]=hostGetProcAddress(g[1],g[2]);'
   --site '781c78=g[0]=hostGetProcAddress(g[1],g[2]);'
   --entry '781ab0=liftedGraphicsExports=->void' --site '781c1c=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781f05=g[0]=hostGetAdapterDesc(g[1],g[2]);'
+  --icall '3e2cee0=g[0]=hostSlIsFeatureSupported(rd<uint64_t>(G(0x3e2cee0)),g[1],g[2]);'
   # 23a6630 NVIDIA driver bootstrap queries, measured by wine_probe --nvapi under the GTA display setup.
   --site '23a6668=g[0]=hostNvQueryInterface(g[0],g[1]);' --site '23a6685=g[0]=hostNvQueryInterface(g[0],g[1]);'
   --site '23a66e8=g[0]=hostNvQueryInterface(g[0],g[1]);' --site '23a6702=g[0]=hostNvQueryInterface(g[2],g[1]);'
@@ -262,6 +264,11 @@ entries=(
   --site '1ecc573=g[0]=hostGdiStatistics(rd<uint64_t>(G(0x4f5f798)),g[1]);'
 
   --entry '1e7f910=liftedGraphicsDevice=->rax' --site '118da5f=@1e87a90'
+  # Blend-state cache vf+2b0 118dc1a creates only80B CPU metadata, like the sampler vf+2b8.
+  --site '118dc1a=@1e87b00'
+  # Declaration cache1190374 vf+a0 allocates its CPU object and trailing4B-per-element array.
+  --site '1190374=@1e7a380'
+  --site '119055c=@1e87930'  # Packed declaration elements -> CPU D3D input-element records, no GPU call.
   --site '148424=g[0]=hostCreateDxgiFactory2(rd<uint64_t>(G(0x2e89650)),g[1],g[2],g[8]);'
   --site '148464=g[0]=hostRegisterAdaptersChangedEvent(g[1],g[2],g[8]);'
   --site '148526=g[0]=hostFactoryCheckFeatureSupport(g[1],g[2],g[8],g[9]);'

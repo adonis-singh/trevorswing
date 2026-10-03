@@ -573,3 +573,35 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
 - Scratch evidence:boot/{monitor-callback-check,config-check,output-modes-check-shared}.log;
   native probe/{monitors,config}-display.out. All native probes ended COMPLETE; gamescope shutdown
   status is distinct from their API evidence. No GTA session was launched.
+
+## 10-03 18:00 CPU device metadata
+
+- Monitor checkpoint90d51c44 mergedb8a5eb49, Linux/Windows PASS. Published callback/API800015
+  comparisons0 and QueryDisplayConfig6 whole-buffer contracts0. Device-ready leaf passes in diagnostic.
+- Base adapter GetDesc781f05 is304B, rather than Desc1's312B. Split common descriptor fields
+  fromFlags: base preserves its16B tail, Desc1/3 keep their originalFlags writes. Native zero/CD
+  base buffers2/0; changed Desc1 family regression10/0.
+- Streamline cold-stage slIsFeatureSupported at3e2cee0: installed SDK before slInit returns21
+  for IDs4,0,1,2,3,5,1000,1001,1002,9999, leaves AdapterInfo/LUID/guards and LastError. Native20
+  requests/0, both initial zero/CD including unspecified pad44. Initial strict zero-padding
+  validation caught GTA's untouched word and was removed after matching poison-buffer probes.
+  No initialized-SDK/game-frame feature equivalence is claimed; this boot has not called slInit.
+- Blend-state factory1e87b00 at118dc1a allocates80B CPU metadata. Exact production-emitted
+  body vs native200k cases per native/portable SIMD:2.4M comparisons0. Allocation boundary
+  controlled identically; whole96B poison buffers/guards, return, input and count, classifications
+ 0/1/ff covered81350/4/118646 per path. No GPU resource boundary is replaced with a dummy.
+- Format switch1c11e00: recognize unrelated self-XOR between bound/table load, while rejecting
+  index/base self-XOR.55 cases/16 targets recognized; mutable-index negative rejected. Native
+  exhaustive256 low bytes plus dirty upper bits65536 return comparisons0,15 nonzero outputs covered.
+- Declaration-cache1190374 vf+a0/1e7a380: CPU allocation0xb0+4*n, zero header, vtable,
+  trailing-array and out pointers. Native200k/2M comparisons0 for counts0..64, whole poison
+  allocation/object/guards and pointer normalization; allocator boundary controlled identically.
+- Input-element conversion119055c vf+2a0/1e87930: native200k/1.8M comparisons0 for counts
+ 0..32/255, dirty packed declarations and all eight semantic IDs. Whole object/input/output/guards,
+  AL return/allocation count, only owned allocation pointer normalized. CPU service only.
+- Current diagnostic11929ce reaches1e89450/1e88030 buffer placement, already reached by the
+  inherited fragment placement. Its D3D resource allocation/GPU-address/upload calls need
+  real render-backend services; no fake resource/arena added. Investigating exact interface.
+
+- Evidence:boot/{feature-check,display-check,blend-state-native,blend-state-portable,format-check,
+  monitor-check-shared,declaration-check,input-elements-check}.log. No boot return or Game/runtime driving integration claim.

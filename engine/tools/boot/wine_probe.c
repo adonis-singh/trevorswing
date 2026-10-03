@@ -441,6 +441,27 @@ static int displayConfig(void) {
     puts("COMPLETE");return 0;
 }
 
+// 781f68..782055 calls slIsFeatureSupported with AdapterInfo UUID/version1 and the GPU's8B LUID.
+static int streamline(void) {
+    HMODULE module=LoadLibraryA("Z:\\home\\adityas\\Games\\GTAV\\sl.interposer.dll");
+    if(!module){printf("Streamline load failed%lu\n",GetLastError());return 2;}
+    int(WINAPI* supported)(unsigned,const void*)=(void*)GetProcAddress(module,"slIsFeatureSupported");
+    if(!supported)return 3;
+    const unsigned features[]={4,0,1,2,3,5,1000,1001,1002,9999};
+    UINT64 luid=0x3f3;
+    for(unsigned fill=0;fill<2;++fill)for(unsigned i=0;i<sizeof features/sizeof features[0];++i){
+        struct{UINT64 next;GUID type;UINT version,pad;const void* luid;UINT size,pad2;void* vk;BYTE guard[16];} info;
+        memset(&info,fill?0xcd:0,sizeof info);
+        info.next=0;info.type=(GUID){0x0677315f,0xa746,0x4492,{0x9f,0x42,0xcb,0x61,0x42,0xc9,0xc3,0xd4}};
+        info.version=1;info.pad=0;info.luid=&luid;info.size=8;info.vk=0; // GTA leaves pad2 unspecified.
+        BYTE before[sizeof info];memcpy(before,&info,sizeof info);SetLastError(0xdeadbeef);
+        int result=supported(features[i],&info);
+        printf("Streamline feature%u fill%u result%d error%lu unchanged%u\n",
+               features[i],fill,result,GetLastError(),!memcmp(before,&info,sizeof info));
+    }
+    puts("COMPLETE");return 0;
+}
+
 // 15b94e8 checks SM_REMOTESESSION before testing remote-session registry keys.
 static int metrics(void) {
     for(unsigned call=0;call<3;++call){
@@ -483,6 +504,7 @@ int main(int argc, char** argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
+    if (argc >= 2 && !strcmp(argv[1], "--streamline")) return streamline();
     if (argc >= 2 && !strcmp(argv[1], "--metrics")) return metrics();
     if (argc >= 2 && !strcmp(argv[1], "--monitor")) return monitor();
     if (argc >= 2 && !strcmp(argv[1], "--dpi")) return dpi();

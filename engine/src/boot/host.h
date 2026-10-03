@@ -137,6 +137,8 @@ uint64_t hostFactoryCheckFeatureSupport(uint64_t factory, uint64_t feature, uint
 uint64_t hostEnumAdapterByGpuPreference(uint64_t factory, uint64_t index, uint64_t preference, uint64_t riid,
                                         uint64_t rsp);
 uint64_t hostGetDesc1(uint64_t adapter, uint64_t desc);
+uint64_t hostGetAdapterDesc(uint64_t adapter, uint64_t desc);
+uint64_t hostSlIsFeatureSupported(uint64_t target, uint64_t feature, uint64_t info);
 uint64_t hostEnumOutputs(uint64_t adapter, uint64_t index, uint64_t output);
 uint64_t hostGetOutputDesc(uint64_t output, uint64_t desc);
 uint64_t hostOutputQueryInterface(uint64_t output, uint64_t riid, uint64_t result);

@@ -1637,16 +1637,38 @@ void writeAdapterDescription(uint64_t desc) {
     wr<uint64_t>(desc + 0x118, 0);
     wr<uint64_t>(desc + 0x120, 0xbb2f36c00);
     wr<uint64_t>(desc + 0x128, 0x3f3);
-    wr<uint32_t>(desc + 0x130, 0);
+}
+// 781f05 uses the base DXGI_ADAPTER_DESC304, which ends before Desc1's Flags word.
+uint64_t hostGetAdapterDesc(uint64_t adapter, uint64_t desc) {
+    checkObject(adapter, ComObject::Adapter, "GetAdapterDesc");
+    writeAdapterDescription(desc);
+    return 0;
+}
+// 781ec0 queries the installed Streamline SDK before slInit in this boot: all ten IDs return21/no writes.
+uint64_t hostSlIsFeatureSupported(uint64_t target, uint64_t feature, uint64_t info) {
+    checkTarget(target, "sl.interposer.dll", "slIsFeatureSupported");
+    constexpr uint8_t kAdapterInfo[16] = {0x5f, 0x31, 0x77, 0x06, 0x46, 0xa7, 0x92, 0x44,
+                                         0x9f, 0x42, 0xcb, 0x61, 0x42, 0xc9, 0xc3, 0xd4};
+    const uint32_t f = static_cast<uint32_t>(feature);
+    if (!((f <= 5) || f == 1000 || f == 1001 || f == 1002 || f == 9999) || !info ||
+        rd<uint64_t>(info) || rd<uint32_t>(info + 24) != 1 || rd<uint32_t>(info + 28) ||
+        rd<uint32_t>(info + 40) != 8 || rd<uint64_t>(info + 48))
+        fatal("boot: unmeasured pre-init Streamline support query");
+    checkIid(info + 8, kAdapterInfo, "StreamlineAdapterInfo");
+    const uint64_t luid = rd<uint64_t>(info + 32);
+    if (!luid || rd<uint64_t>(luid) != 0x3f3) fatal("boot: Streamline support for another adapter");
+    return 21;
 }
 uint64_t hostGetDesc1(uint64_t adapter, uint64_t desc) {
     checkObject(adapter, ComObject::Adapter, "GetDesc1");
     writeAdapterDescription(desc);
+    wr<uint32_t>(desc + 0x130, 0);
     return 0;  // four padding bytes at134 and bytes past sizeof312 are untouched, as native.
 }
 uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc) {
     checkObject(adapter, ComObject::Adapter, "GetDesc3");
     writeAdapterDescription(desc);
+    wr<uint32_t>(desc + 0x130, 0);
     wr<uint32_t>(desc + 0x134, 0);
     wr<uint32_t>(desc + 0x138, 0);
     return 0;

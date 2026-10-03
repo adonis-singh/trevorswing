@@ -339,6 +339,10 @@ def jump_table(im, seen, jmp, dispatch):
                       and ops[0].type == x86.X86_OP_REG
                       and GPR[ja.reg_name(ops[0].reg)][0] != GPR[ja.reg_name(mm.index)][0]
                       and (lea is not None or GPR[ja.reg_name(ops[0].reg)][0] != GPR[ja.reg_name(mm.base)][0]))
+                  or (ja.mnemonic == "xor" and all(o.type == x86.X86_OP_REG for o in ops)
+                      and ops[0].reg == ops[1].reg
+                      and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(mm.base)][0],
+                                                               GPR[ja.reg_name(mm.index)][0]))  # 1c11e00 clears eax.
                   or (ops and ops[0].type == x86.X86_OP_REG and ja.reg_name(ops[0].reg).startswith("xmm"))):
             raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
         ja = before(ja)

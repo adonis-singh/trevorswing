@@ -66,6 +66,13 @@ int main(int argc, char** argv) {
         hr = createDevice((IUnknown*)adapter, D3D_FEATURE_LEVEL_12_0, &IID_ID3D12Device, (void**)&device);
         printf("D3D12CreateDevice hr %08lx\n", (unsigned long)hr);
         if (hr >= 0) {
+            // 781f05 asks the base304B adapter descriptor; unlike Desc1 it has no Flags word.
+            for(unsigned fill=0;fill<2;++fill){
+                struct{DXGI_ADAPTER_DESC desc;BYTE tail[16];} data;memset(&data,fill?0xcd:0,sizeof data);
+                SetLastError(0xdeadbeef);HRESULT result=IDXGIAdapter4_GetDesc(adapter,&data.desc);
+                printf("AdapterDesc fill%u status%lx error%lu size%u bytes",fill,result,GetLastError(),(unsigned)sizeof data);
+                bytes(&data,sizeof data);puts("");
+            }
             SetLastError(0xdeadbeef);
             HMODULE core=GetModuleHandleA("D3D12Core.dll");
             printf("D3D12Core module %p error %lu\n",core,GetLastError());
