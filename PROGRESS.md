@@ -1180,6 +1180,20 @@ through jump,web swing,rolling landing andIdle. Runtime gravity/wind controls ar
 explicitly logged0; no fabricated mirror/actor/controller values. Matching MSM2 reference,
 full native actor/world/voice and user acceptance remain open; no READY.
 
+## 2026-10-03 23:52 (lead) Game native cloth gravity and swap readiness audit
+
+Shared626850586 Linux/Windows PASS: Game initializes the native gravity manager and
+feeds its frame update the actual traversal TM+801 byte. The unseeded Arachnight1280-row
+loop emits1279 root-space commands; all prior motion/playback remains exact,3834 part
+history chains pass and each1279 cape matrix output changes versus creation-only gravity.
+Ground/crawl/gravity-cycles/part-pose4/4 PASS. Actual37PNG matrices match headless exactly,
+Vulkan clean. Viewed12-frame cloth-gravity-render/sheet.jpg: cape folds through jump,
+Swing and flips,then settles Idle. Wind/axes actor messages remain unhosted; diagnostic,
+no matching MSM2 reference or READY. The actual Game swap API probe also preserves
+placement/velocity/camera at four hero changes and releases103 cape allocations to0;
+each new graph has one frame without entity/prior pose. That gap is retained as a failure
+pending checked graph initialization. Suit changes evaluate on their next simulation step.
+
 ## 2026-10-03 21:46 (engine-render) Actual upload commands and GPU completion
 
 5014b6d52:64 DIRECT/COMPUTE buffer uploads1,048,396words0; held actual GPU verifies busy reset/timeout and client-release lifetimes. Buffer BDA9,450,837words0 retained. Native12-frame PNGs exact,Vulkan clean; viewed `native-scene/queue/sheet.jpg`:Peter/Miles crouch/raise arm above sunny/dusk roof,roll intact. Native COM/allocator/event integration remains ambient-owned; monotonic upload signals only, no boot return/Feel. Logs `data/scratch/engine-render/buffer/queue{,-detail}.log`, `native-scene/queue.log`.

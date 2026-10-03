@@ -824,3 +824,38 @@ native Gravity/Wind producers,actor/entity/world/voice and acceptance remain pen
 Logs game-loop/{suit-headcheck,suit-default-check,suit-render-check,suit-choice-headcheck,
 suit-cloth-check,suit-cloth-render-check}.log;choice guards.json,actual argv/exe/pad/choice
 hashes,per-part hashes and checks preserve the source. No private whole-tree build.
+
+2026-10-03 23:52 — Actual gravity frame hosting and live swap audit
+
+Shared626850586 initializes HeroGravity106bdf0, then runs106c260 with the actual
+traversal TM+801 byte exported by Output. Default root-space gravity needs neither
+actor-scaled axes nor controller flags; those remain absent until their actor-message
+producer exists. ModelsPlaced remains the native creation command. Hero swap resets
+manager lifecycle; suit swap retains it. The frame CSV records optional command/joint
+space/joint/source including negative-zero bits expressed as -0. Full controls remain0.
+Arachnight1280 rows:1279 commands at root0b11bab9{-0,-9.8,-0},1279playing/finite,
+old physics/playback exact,3834 prior chains0. Every cape current matrix hash changes
+versus creation-only gravity; non-cloth hashes unchanged.37 actual PNGs preserve all
+3837 part rows versus headless,Vulkan clean. Viewed12-frame cloth-gravity-render/sheet.jpg:
+jump,cape out at apex,Swing,flips,rolling landing,Idle. ground_host,wallcrawl_host,
+cloth_gravity_cycles,suit_part_pose4/4 PASS. No reference/Feel/READY.
+
+Game swap probe compiles only its scratch entry and links every Game/library object
+from published ee5ba016d; no private whole-tree build. Its956 observations include two
+explicit suit changes and four Peter/Miles swaps during Run/Swing. The calls preserve
+all16 placement/velocity/camera/FOV cells exactly; cape103 allocations release to0 on
+each hero replacement and both Game destructions leave0. Suit changes have actual
+current/prior/native SuitPose on the next step. Each hero swap's first actual step has
+no current/prior pose or suit: retained visual failure, animation owner provides checked
+initialization API. Ground swaps enterIdle; air swaps enterFall and reacquire Swing via
+their own hunter when RT remains held. No state/pose/history copied between heroes.
+Evidence game-loop/swap-baseline/{invocation,check}.json and frames.csv/run.log; earlier
+unqualified scratch swap.csv usedDAZ9fc0 and is superseded by canonical9f80 baseline.
+
+play.cpp audit found display frame n advancing during paused menu frames while Game
+uses its frame argument as translated timer QPC.375e659e8 separates simulation frame
+counter; shared build and actual SDL virtual-gamepad menu proof are pending. Old ee5
+actual80-frame presented trace confirms three return steps at dt0.06666667 instead of
+0.0166666,while the pause itself retains timer. Input-only preload captures real SDL
+presented pixels and redirects menu preference into scratch; no native pose/physics
+overrides. The probe keeps frozen input/presentation and shared executable hashes.
