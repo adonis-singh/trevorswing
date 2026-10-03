@@ -264,6 +264,15 @@ the runtime retains its own references, targets and clock history. A tracker see
 does not supply future answers or imply a matching camera history. The harness
 owns snapshot selection, readability checks and invocation hashes.
 
+`--seed-swing-camera HEX` supplies the first native SwingCam pre-update image
+(776 bytes). Its local springs, offsets, durations and override flags are consumed
+once before `CameraEnter`; native handles, pointers, world vectors and absolute
+clocks remain host-owned. Optional `--seed-follow-turn YAW PITCH` also supplies the
+native Follower's angular speeds from that entry's `mod_follower` pre-update,
+fields +0x11c and +0x120, in radians/s. It requires the Swing camera seed and
+restores only those two scalars. Subsequent camera updates and collision probes
+run against the runtime's own state and world.
+
 ## 5. Current state and open problems
 
 - Imported (downtown, x -1100..700, y -1500..100, +60 m): 75,785 entities, 16,072 archetypes, 16,070

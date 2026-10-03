@@ -1046,3 +1046,9 @@ data/scratch/character-audio/{shared-audio-suite,skin-audio-oracle}.log.
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
+
+
+## 2026-10-03 21:40 (lead) Seeded Follower history and Swing input isolation
+
+- Shared2b0b5b1bf Linux/Windows PASS. Standalone --seed-follow-turn YAW PITCH restores native Follower angular speeds once before CameraEnter,with the recorded Swing camera history. ground/crawl2/2 and5CLI guardsPASS;726-row production matches scratch across105 columns exactly,default run unchanged. Native8 restored bytes equal and1288 other Follower bytes preserved.
+- Frozen668/91.2 native camera/stick yaw initially matches,then loses existing angular speed; restoring that history reduces pre-686 yaw error3.10→0.14deg. Native ahead probes hit a Manhattan building from669,LS probes remain clear;native lateral avoidance begins686. Controlled native distances+once-only turn history pass all58 numeric gates. Actual LS run still fails velocity27/57 andposition3/58. No production query replacement,tolerance change,images or READY. Evidence scratch/lead/swing/follower-history-port andfollower-collider-port;details docs/log/lead.md.
