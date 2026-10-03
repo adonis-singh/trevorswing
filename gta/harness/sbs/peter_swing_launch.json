@@ -3,12 +3,12 @@
   "pad": "harness/pads/testset/peter_swing_launch.pad",
   "hero": "peter",
   "spot": {
-    "x": 486.5,
-    "y": -919.5,
-    "z": 37.78,
-    "heading": 307.5
+    "x": 462.5,
+    "y": -1195.5,
+    "z": 40.42,
+    "heading": 227.5
   },
-  "spot_source": "sbs_spot.py --top 60 --refine 8 (main f9109c69, rejects class/wall/perch/bearing): 315 turned -7.5 deg, 1 of 3 passing headings; tse_game height 1.29 m mean, path 1.98 m (max 6.27) over 0-230, anchor 41.6 m; jump 93, fall 118, swing 123, point_launch 180, beam_idle 225 (Peter 93, 118, 123, 180, 230); perch on a kind-2 LedgePath (Peter's kind) 2.65 m from its end, launch bearing 0.0 deg (Peter 0.1); that was the old take: on the 22:47 re-take (Peter swing 137, launch 165, beam 216; window 0-216) no spot passes (tse_game attaches at 118)",
+  "spot_source": "Seeded Swing137 search on published 8df42e9f: 9/136 headings pass; this candidate path mean0.56m/max1.00m, height mean0.38m, launch165 matches Peter, perch218 (Peter216) on kind2 ledge0.8m from end; launch bearing2.1deg vs2.2, initial camera4.67m vs5.08. Pending real GTA camera/pose checks; window137-216, recorded predecessor seed.",
   "clock": [
     14,
     0

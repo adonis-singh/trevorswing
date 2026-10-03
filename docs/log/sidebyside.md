@@ -572,3 +572,14 @@
 - Spot search now resolves the shared build once and saves its commit with every candidate, so a moving
   latest symlink cannot combine different traversal versions in one ranking. Search and raw checks continue;
   no rendering/Feel result claimed.
+
+## 2026-10-03 12:23 — Seeded Swing candidate
+
+- Search on8df42e9f finds9/136 candidates without class/attach/camera/wall/perch/bearing/relaunch rejects.
+  Best:462.5,-1195.5,z40.42,h227.5; path mean0.56m/max1.00m, height mean0.38m; Swing137, launch165,
+  perch218 (Peter216); kind2 ledge0.8m from end, bearing2.1deg vsPeter2.2, camera4.67m vs5.08 initially.
+  Config now names this candidate and its pinned provenance. Log resume/spots-swing.log; candidate JSONL
+  under data/scratch/sidebyside/spots. Real GTA checks/render remain pending, no acceptance claim.
+- WallRun search remains running on4e3f0492. Some candidate paths abort in the previously unsupported
+  wall-crawl RootToEnd query0x28ccbe0 when flags48 bit1 is clear; no passing facet claimed. Domain owner
+  receives the exact candidate/build rather than an inferred behavior.
