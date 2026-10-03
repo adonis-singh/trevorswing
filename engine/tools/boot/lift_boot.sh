@@ -266,8 +266,23 @@ entries=(
   --entry '1e7f910=liftedGraphicsDevice=->rax' --site '118da5f=@1e87a90'
   --entry '1e7fc20=liftedGraphicsInit=rcx:ptr->eax' --root 1e7afd0  # vf+300 returns0/1 and starts this graphics worker.
   --root 1e813f0  # Graphics init's second worker, reached through the native thread wrapper13871b.
-  # Native window creation/message pumping must use the standalone platform window; no dummy HWND.
-  --call '1f42dd0=hostUnportedImport("graphics window creation 0x1f42dd0",g[4]);'
+  # Keep native CPU window/rectangle setup; actual OS services remain explicit platform boundaries.
+  --root 1f42dd0
+  --icall '51218bc=hostUnportedImport("GetWindowDpiAwarenessContext",g[4]);'
+  --icall '51218c4=hostUnportedImport("GetWindowDpiHostingBehavior",g[4]);'
+  --icall '5121974=hostUnportedImport("SetThreadDpiHostingBehavior",g[4]);'
+  --icall '51218e4=hostUnportedImport("LoadIconA",g[4]);'
+  --icall '51218dc=hostUnportedImport("LoadCursorA",g[4]);'
+  --icall '5121f44=hostUnportedImport("GetStockObject",g[4]);'
+  --icall '512192c=hostUnportedImport("RegisterClassW",g[4]);'
+  --icall '51217fc=hostUnportedImport("CreateWindowExW",g[4]);'
+  --icall '512186c=hostUnportedImport("GetDpiAwarenessContextForProcess",g[4]);'
+  --icall '51217dc=hostUnportedImport("AreDpiAwarenessContextsEqual",g[4]);'
+  --icall '512198c=hostUnportedImport("SetWindowPos",g[4]);'
+  --icall '51219c4=hostUnportedImport("UpdateWindow",g[4]);'
+  --icall '5121964=hostUnportedImport("SetFocus",g[4]);'
+  --icall '51217d4=hostUnportedImport("AdjustWindowRectExForDpi",g[4]);'
+  --icall '51218b4=hostUnportedImport("GetSystemMetricsForDpi",g[4]);'
   --call '1f43400=hostUnportedImport("graphics window message loop 0x1f43400",g[4]);'
   --icall '51212ec=g[0]=hostCreateEventExA(g[1],g[2],g[8],g[9]);'
   --icall '5121914=g[0]=hostMonitorFromWindow(g[1],g[2]);'

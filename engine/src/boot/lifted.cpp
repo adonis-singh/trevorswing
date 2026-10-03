@@ -39,6 +39,7 @@ alignas(16) uint8_t gStack[1 << 20];
 uint64_t stackTop() { return reinterpret_cast<uint64_t>(gStack) + sizeof gStack - 0x8000 + 8; }
 // the main thread's return address slot in its game loop, below the frames of its startup, which stay live
 uint64_t gGameLoopRsp = 0;
+bool gBootComplete = false;
 constexpr uint32_t kThreadStartMxcsr = 0x1f80;  // Windows starts every thread with it
 
 // a thread's TLS block starts as a copy of .tls; the TLS callback 0x241a759 then sets +0x638 and runs the
@@ -96,7 +97,17 @@ void boot(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
     if (liftedGraphicsInit(gGameLoopRsp, reinterpret_cast<const void*>(rd<uint64_t>(G(0x44c3950)))) != 1)
         fatal("boot: native graphics initialization failed");
     liftedPhysicsInit(gGameLoopRsp);
-    host::finish();
+    gBootComplete = true;
+}
+
+uint64_t frameStack() {
+    if (!gBootComplete) fatal("boot: frame stack requested before successful startup");
+    return gGameLoopRsp;
+}
+
+void runCallback(uint64_t rsp, uint64_t routine, uint64_t parameter) {
+    if (!rsp || (rsp & 15) != 8) fatal("boot: callback needs an aligned entry stack");
+    f10460e0::liftedCall(rsp, parameter, liftCode(routine));
 }
 
 uint32_t addFixedObject(uint64_t simulator, uint64_t inst) {

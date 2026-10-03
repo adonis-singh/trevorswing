@@ -402,3 +402,93 @@ Device0..6 QueryInterface/repeated create share the live object/refcount, querie
 preserve LastError and creates set203. Six init exports preserve LastError;
 opaque module identity is normalized, installed DLL RVAs retained. API probes
 completed before gamescope shutdown139; that outer exit is not a passing test.
+
+## Window/platform boundary (2026-10-03, ten-owner split)
+
+`1e813f0(settings)` is the graphics-window worker, launched by `1e7fc20`.
+`settings+0` is the NUL-terminated narrow title, `+94/+98` are requested client
+width/height, `+b8` controls showing the window, `+b9/+ba` feed display modes.
+It calls `1f42dd0(parent,width,height,title,rect*,show,mode,extraStyle)` with
+`parent=G2e1db18`, initial RECT `{0,0,width,height}`, `mode=(b9||ba)`, and
+extraStyle0. The HWND return is stored at **G2e1db08**; zero traps. These are
+native image VAs/offsets, not SDL handles. The platform owns the real window;
+boot owns translated RAGE display state and any opaque handle adaptation.
+
+`1f42dd0` is translated whole, including native rectangle helper `1c39490`.
+Do not substitute the entire function with a successful window handle: it also
+updates display settings via G2708de8, computes style/exStyle through vf98/vfa8,
+changes the requested client dimensions after platform constraints, and applies
+show/topmost/focus policy. It returns a native-sized opaque handle or0. When a
+parented creation fails, native code retries unparented with a copied rectangle
+and extraStyle0; it does not retry an already unparented failure.
+
+The remaining actual platform calls are:
+
+| Boundary | Input/output owned by the service |
+| --- | --- |
+| GetWindowDpiAwarenessContext/HostingBehavior; SetThreadDpiHostingBehavior | Parent handle, awareness context and thread behavior; process DPI -4 is already measured. |
+| LoadIconA/LoadCursorA/GetStockObject | Icon32512 from current module, cursor32512 from module0, stock brush4. |
+| RegisterClassW | WNDCLASSW72B: style8, WndProc1f435f0, extra bytes0/0, current module, icon/cursor/brush, no menu, installed UTF16 class name. Class atom stored as u32 atG2e1db30; failure takes native fatal path. |
+| AdjustWindowRectExForDpi | Mutable RECT16B, native style, menu=false, exStyle, selected output DPI. Return status is ignored by this caller; the rectangle writes are consumed. |
+| GetSystemMetricsForDpi | Indices60(max height),59(max width), selected output DPI; used only when the output's +118 flag is clear and mode permits clamping. |
+| CreateWindowExW | exStyle, installed UTF16 class, byte-widened title, style, RECT left/top/right-left/bottom-top, native-selected parent, menu0/module0/parameter0. Return opaque real window or0. |
+| GetDpiAwarenessContextForProcess/AreDpiAwarenessContextsEqual | Process0 and comparison with -4; called in native show policy. |
+| ShowWindow | Native command1,2,or3 from style bits. |
+| SetWindowPos | Window, insertAfter=-1, x/y/w/h0, flags3; a second call with insertAfter=-2 when native display policy requests it. |
+| UpdateWindow/SetFocus | Created window. |
+
+`1c39490` resolves selected adapter/output through `15b8ea0`, adapter vf8;
+missing adapter/index/output returns `{0,0,width,height}`. Output+40/+48 is the
+monitor RECT, +f0/+f8 work RECT, +e8 DPI, +118 rectangle-adjustment policy. The
+native algorithm expands by the OS border, optionally clips client dimensions
+to system max tracking sizes, then centers using native integer arithmetic in
+the monitor or work rectangle. Full emitted function vs native:200k cases per
+native/portable SIMD,800k comparisons per path/0. Four input modes each50k:
+no adapters, null adapter, null output, present output. Entire caller record,
+rectangle/dimension guards, return and ordered service requests compared. OS
+border/metric answers are controlled boundaries, not a Windows/SDL equivalence
+claim. Fixtures: `data/scratch/engine-ambient/boot/window-rect-check*`.
+
+The current diagnostic stops at **LoadIconA**, return1f42ec1. No game/window
+was created. Message loop `1f43400` remains an explicit stop: it first signals
+G4f07728 through1388d0, then WaitMessage, increments byteG4f07598, calls WaitForSingleObject(G4f075b0,0) without using its result, calls native
+message pump6d8220, decrements the byte and releases one semaphore count. It calls optional G2e1daf0 after each pump and exits on
+the pump's nonzero result. Native6d8220 drains PeekMessageW(remove1),
+TranslateMessage and DispatchMessageW, stopping at WM_QUIT0x12, and updates
+cursor/focus/input state. A platform wake must feed translated WndProc1f435f0;
+it must not execute an original-code pointer or simply skip these state writes.
+Actual SDL message conversion/pump scheduling and callback closure remain open.
+
+### Exact committed-buffer heap selection
+
+At1e9f5e7, the20B heap properties are fiveu32: Type, CPUPageProperty,
+MemoryPoolPreference, CreationNodeMask, VisibleNodeMask. Initially
+`{(flags>>12)&0x3ffff,0,0,1,1}`. If Type!=1 that is the final descriptor. Type1
+becomes custom4. Let `kind=flags>>30`, `uma=selectedAdapter+1478`:
+
+- UMA and kind2/3: CPUPageProperty3, MemoryPoolPreference1.
+- UMA and kind1: CPUPageProperty3 when G4eeb545 is nonzero, otherwise2;
+  MemoryPoolPreference1.
+- All other Type1 cases: CPUPageProperty1. If kind!=0, pool1. Otherwise
+  pool=`2-selectedByte`: flagsbit0 selects G4eeb530 when bit7 set, otherwise
+  G4eeb544; absent bit0, bit1 selects G4eeb540; absent both, bit2 selects
+  G4eeb53c; no bits selects G4eeb530. These are native byte values, not booleans
+  coerced by the port.
+
+Renderer consumes these emitted fields unchanged. The observed first buffer
+has flags100b,size6000,state0 and grows to4MiB; its final heap tuple has not yet
+been observed through successful device startup. Descriptor oracle2.8M/0 covers
+all branches with controlled failing CreateCommittedResource, not GPU success.
+
+### Retained frame dispatch
+
+`boot::frameStack()` exposes the retained main-thread return slot only after
+successful startup; it fails while boot is incomplete. `boot::runCallback(rsp,
+routineVA,rcx)` dispatches through the existing translated function table, with
+an aligned supplied entry stack and current boot TLS/services. This covers
+physics deferred107d630 and completion callbacks without copying boot code into
+the physics tree. Unknown functions keep the existing explicit failure. Calls
+must remain serialized on the boot thread; the TimerHost passed to boot must
+outlive subsequent frames. Startup completion is still required before the world
+scheduler may consume these objects. The old end-of-boot timer-pointer clear is
+removed because the same native services are used by frame callbacks.

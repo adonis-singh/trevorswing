@@ -2533,6 +2533,5 @@ void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
     process.started = true;
     gCurrent = &process;
 }
-void finish() { gTimer = nullptr; }
 
 }  // namespace tse::boot::host

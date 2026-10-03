@@ -21,8 +21,15 @@ namespace tse::boot {
 // gtaDir: the player's GTA directory, GTA's working directory (its packfiles are read there). cacheDir: the engine
 // cache; its files/ holds the user folders, and gta_code.bin (lift_boot.sh) GTA's decrypted code sections
 // (tse::mapGtaCode). QueryPerformanceCounter is timer.counter() and QueryPerformanceFrequency `frequency`. gs is
-// core/lifted/teb.h with its own TLS block.
+// core/lifted/teb.h with its own TLS block. The timer must outlive all subsequent translated frame calls.
 void boot(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency);
+
+// Retained main-thread stack after successful startup. Fails until boot() has returned.
+// Frame calls run serially on the same host thread/TLS; do not overwrite live startup frames above this slot.
+uint64_t frameStack();
+// Dispatch a translated void callback taking RCX (an image VA, never executed native code), using the supplied
+// entry RSP and current host/TLS services. Includes simulator deferred processing107d630 and completion callbacks.
+void runCallback(uint64_t rsp, uint64_t routine, uint64_t parameter);
 
 // 0x107f1b0(simulator, inst): adds a fixed instance to the level (state 2); returns its level index.
 uint32_t addFixedObject(uint64_t simulator, uint64_t inst);

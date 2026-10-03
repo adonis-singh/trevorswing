@@ -644,3 +644,20 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   gamescope later shutdown139. Runtime does not execute those DLLs. Native outputs
   scratch/engine-ambient/probe/{graphics-event,device-init}.out; host fixture
   boot/device-init-check.log. No render, boot return or Game/world-driving claim.
+
+### 2026-10-03 20:12 — narrowed boot/platform scope
+
+Ten-owner transfer acknowledged: vehicle-runtime owns1337d50/134b400/TRAILER
+and driving clocks; world-population owns population/scheduler; physics-runtime
+owns simulator/Euphoria. No inherited code WIP moved or overwritten. Own branch
+was clean; old boot/probe jobs ended. fee4ae248 published graphics event/device
+fixture27 native contracts/0 (`boot/device-init-check-shared.log`).
+
+Window creation1f42dd0 and rectangle1c39490 now translated in boot.inc; platform
+imports remain explicit unsupported boundaries. Diagnostic reachesLoadIconA at
+1f42ec1 (not a successful boot). Original/emitted rectangle native and portable
+SIMD each200k cases/800k comparisons0: whole caller record/guards and ordered
+controlled OS requests. Window/message and committed heap schemas in
+`docs/re-gta/boot.md` handed renderer. Added existing translated callback dispatch
+and guarded retained frame stack for physics/world owners; retained timer lifetime
+is required by frame services. Shared build and dispatch checks pending.

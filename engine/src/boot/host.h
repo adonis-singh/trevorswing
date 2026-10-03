@@ -14,7 +14,6 @@ namespace tse::boot::host {
 
 // gtaDir is GTA's working directory, cacheDir's files/ the user folders; QueryPerformanceCounter is timer.counter()
 void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency);
-void finish();
 uint64_t rdtsc();
 void cpuid(uint64_t* g);
 // GTA's threads. Windows runs them in parallel; here one runs at a time, each on a host thread of its own, and the
