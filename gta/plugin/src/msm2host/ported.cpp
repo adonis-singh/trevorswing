@@ -3530,6 +3530,7 @@ private:
             if (ground_->state() == HostGround::State::JumpLandIdle) return "jump_land_idle";
             if (ground_->state() == HostGround::State::JumpLand) return "jump_land";
             if (ground_->state() == HostGround::State::IdleChargeJump) return "idle_charge_jump";
+            if (ground_->state() == HostGround::State::RollLand) return "roll_land";
             return "idle";
         }
         if (air_.diving()) return "airdive";
@@ -3987,6 +3988,7 @@ private:
             case HostGround::State::JumpLandIdle: return ZipState::JumpLandIdle;
             case HostGround::State::JumpLand: return ZipState::Ground;
             case HostGround::State::IdleChargeJump: return ZipState::IdleChargeJump;
+            case HostGround::State::RollLand: return ZipState::RollLand;
             default: throw std::logic_error("ground: no active state for HTM state change");
         }
     }
@@ -3994,7 +3996,7 @@ private:
     void nativeLanding(const LandRequest& request) {
         const auto* idle = std::get_if<st::JumpLandIdleData>(&request.data);
         const auto* run = std::get_if<st::JumpLandData>(&request.data);
-        if (!idle && !run) throw std::logic_error("ground: roll landing hosting is incomplete");
+        const auto* roll = std::get_if<st::AnimMotionData>(&request.data);
         // AirDriver::check ran its driver/processor OnExits before returning this request.
         if (request.transform) {
             xf_ = *request.transform;
@@ -4007,7 +4009,8 @@ private:
         hostMover_.frameDt(dt_);
         const GroundFrame f = groundFrameIn();
         if (idle) ground_->enterLanding(f, *idle, nativeGroundHost_);
-        else ground_->enterLanding(f, *run, nativeGroundHost_);
+        else if (run) ground_->enterLanding(f, *run, nativeGroundHost_);
+        else ground_->enterLanding(f, *roll, nativeGroundHost_);
         stateChange(groundZipState());
         xf_ = hostMover_.actor;
         forward_ = pedForward(xf_);
@@ -4046,6 +4049,11 @@ private:
                                             o->groundEnv_);
         }
         int32_t cameraMode() override { return o->camera_.controller().mode; }
+        void cameraTargetMode(int mode, int blend) override { o->camera_.targetMode(mode, blend); }
+        bool landingFall(const Vec3& vel, const st::FallRequest& data) override {
+            if (!(-0.07f > o->moverFull().contactTime)) return false;
+            o->groundFall_ = data; o->groundFallVel_ = vel; o->groundFallReq_ = true; return true;
+        }
         void cameraLandBlend() override {
             auto& c = o->camera_.controller();
             c.eb0 = 1.0f;
@@ -4137,6 +4145,7 @@ private:
         using CS = msm2::abilities::ChargeJumpState;
         if (move_ == Move::Ground) {
             const auto s = ground_->state();
+            if (s == HostGround::State::RollLand) return 0; // RollLand derives from AnimMotion, not Idle or Run
             return 1u << int(s == HostGround::State::Run || s == HostGround::State::JumpLand ? CS::Run : CS::Idle);
         }
         if (onGround_) return 1u << int(tm().f7d4 > airTun_->stickMin ? CS::Run : CS::Idle);

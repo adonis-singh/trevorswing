@@ -94,12 +94,15 @@ struct Host final : GroundHost {
   const msm2::mover::MoverStandard* mover = nullptr;
   float dt = 0.0f;
   bool fell = false;
+  int rollCameraCalls = 0;
   bool fall(const Vec3&, bool force, bool) override { return (force || -0.07f > mover->contactTime) && (fell = true); }
   bool jump() override { return false; }
   bool groundJump(uint8_t, uint32_t, float) override { return false; }
   bool landingJump(uint8_t, uint32_t, const st::SwingJumpData&, float) override { return false; }
   int32_t cameraMode() override { return 0; }
   void cameraLandBlend() override { std::abort(); }
+  void cameraTargetMode(int mode, int blend) override { if (mode != 1 || blend != 2) std::abort(); ++rollCameraCalls; }
+  bool landingFall(const Vec3& v, const st::FallRequest&) override { return fall(v, false, false); }
   bool wallEngage() override { return false; }
   bool wallRun() override { return false; }
   bool webZip(uint32_t) override { return false; }
@@ -278,9 +281,9 @@ void chargeScenario(const char* tuning, const char* graph) {
 #endif
 
 void landingScenario(const char* tuning, const char* buttons, const char* graph, const char* moverTuning,
-                     bool hard, bool running) {
+                     bool hard, bool running, bool rolling = false, const char* hero = "peter") {
   Floor floor;
-  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", hero);
   msm2::mover::MoverStandard state;
   loadHeroMover(moverTuning, state);
   HostSurfaces surfaces;
@@ -321,7 +324,14 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
   runData.vy = data.vy;
   runData.speed = hard ? 20.0f : 3.0f;
   st::JumpLandF45(runData) = 1;
+  // FallCheckLanding's default roll request (landing.cpp 12e71c0), including the root-direction reset.
+  auto rollData = st::MakeAnimMotionData(0);
+  rollData.f68 = {};
+  rollData.anim = 0x629b87a0;
+  rollData.flags |= 0x20;
   int idle = -1, ran = -1;
+  int rollFrames = 0;
+  float rollDistance = 0;
   for (int f = 0; f < 180; ++f) {
     const double now = 100.0 + double(f + 1) * host.dt;
     RawPad pad{};
@@ -338,19 +348,23 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
     mover.frameDt(host.dt);
     GroundFrame frame{now, host.dt, host.dt, kCamera, 0, 0, &tm, &input, &ih, &aim, &tracker, &lock, &dropoff};
     if (f == 0) {
-      if (running) ground.enterLanding(frame, runData, host);
+      if (rolling) ground.enterLanding(frame, rollData, host);
+      else if (running) ground.enterLanding(frame, runData, host);
       else ground.enterLanding(frame, data, host);
     }
     else if (!ground.frame(frame, host)) fail(Kind::Stand, f, "landing handed back to external locomotion");
-    if (f == 0 && ground.state() != (running ? HostGround::State::JumpLand : HostGround::State::JumpLandIdle))
+    if (f == 0 && ground.state() != (rolling ? HostGround::State::RollLand : running ? HostGround::State::JumpLand : HostGround::State::JumpLandIdle))
       fail(Kind::Stand, f, "landing did not enter its native state");
-    if (f == 0 && ground.macro() != 0x40) fail(Kind::Stand, f, "landing macro flag missing");
-    if (f == 0 && anim.heroGraph().Tag(0x7e41973b) != (hard ? 0x3b482ae0 : 0xbe49abbe))
+    if (f == 0 && ground.macro() != (rolling ? 0x400u : 0x40u)) fail(Kind::Stand, f, "landing macro flag missing");
+    if (f == 0 && !rolling && anim.heroGraph().Tag(0x7e41973b) != (hard ? 0x3b482ae0 : 0xbe49abbe))
       fail(Kind::Stand, f, "landing ignores captured soft/hard limits");
+    if (f == 0 && rolling && anim.heroGraph().Current(0)->cls->hash() != rollData.anim)
+      fail(Kind::Stand, f, "roll landing selected a different graph class");
     if (ground.state() == HostGround::State::Run && ran < 0) ran = f;
     if (ground.state() == HostGround::State::Idle && idle < 0) idle = f;
     surfaces.frame(floor, state.position, host.dt);
     mover.step(host.dt);
+    if (ground.state() == HostGround::State::RollLand) { ++rollFrames; rollDistance = mover.actor.r[3].z; }
     if (!(std::fabs(mover.actor.r[3].y) < 0.01f && mover.actor.r[1].y > 0.999f))
       fail(Kind::Stand, f, "landing leaves the floor or tilts");
     if (!anim.heroGraph().Current(0)) fail(Kind::Stand, f, "landing has no native graph class");
@@ -359,8 +373,10 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
   if (running && (ran < 1 || idle <= ran)) fail(Kind::Go, idle, "running landing did not enter Run before Idle");
   if (ground.macro() != 0) fail(Kind::Stand, 179, "landing retains its macro flag in Idle");
   if (msm2::abilitylock::Locked(lock, 0, 107.0)) fail(Kind::Stand, 179, "landing retains its hard-land lock");
-  std::printf("ground_landing: %s %s, Run %d, Idle %d, upright for 180 frames\n",
-              hard ? "hard" : "soft", running ? "JumpLand" : "JumpLandIdle", ran, idle);
+  if (rolling && (rollFrames < 2 || !(rollDistance > 0.25f) || host.rollCameraCalls != 1))
+    fail(Kind::Stand, idle, "roll did not carry native root motion through its mover/camera entry");
+  std::printf("ground_landing: %s %s %s, Run %d, Idle %d, roll %d frames/%.2f m, upright for 180 frames\n",
+              hero, hard ? "hard" : "soft", rolling ? "RollLand" : running ? "JumpLand" : "JumpLandIdle", ran, idle, rollFrames, rollDistance);
 }
 
 }  // namespace
@@ -409,6 +425,10 @@ int main(int argc, char** argv) {
   landingScenario(argv[1], argv[2], argv[3], argv[4], true, false);
   landingScenario(argv[1], argv[2], argv[3], argv[4], false, true);
   landingScenario(argv[1], argv[2], argv[3], argv[4], true, true);
+  for (const char* hero : {"peter", "miles"}) {
+    landingScenario(argv[1], argv[2], argv[3], argv[4], false, false, true, hero);
+    landingScenario(argv[1], argv[2], argv[3], argv[4], false, true, true, hero);
+  }
 #ifdef TS_GROUND_TRAVERSAL
   if (argc == 6) {
     traversalScenario(argv[5], argv[3], false);

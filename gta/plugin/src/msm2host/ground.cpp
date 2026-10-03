@@ -57,6 +57,14 @@ struct HostGround::Impl {
     // The charged processor extends the same Idle image, within JumpLandIdle's larger storage.
     st::IdleChargeJumpProc& chargeP = *reinterpret_cast<st::IdleChargeJumpProc*>(&landP);
     static_assert(sizeof(st::IdleChargeJumpProc) <= sizeof(st::JumpLandIdleProc));
+    st::RollLandDriver rollD{};
+    uint32_t procFlags = 0;
+    uint8_t rollCamera[0x90]{}, rollCombat[0x750]{};
+    struct RollClip {
+        uint8_t image[0x408]{}; // opaque clip: hash +0, length +400; the graph retains its real instance
+        const ag::Instance* in;
+    };
+    std::map<uint32_t, RollClip> rollClips;
     uint32_t flags = 0;  // [cache+0xa8]: landing sets/clears flag 0x40, queries 0x100
     int32_t combatMode = 3;  // inactive combat component +0x878; no hosted combat action reads it yet
     double drvEnter = 0, procEnter = 0;  // State +0xe0 of the driver and of the processor
@@ -70,7 +78,7 @@ struct HostGround::Impl {
     };
     std::unordered_map<uint32_t, Clip> probes;
     // The ground state a TM request of this frame chose, entered once the current state's OnExits ran.
-    std::variant<std::monostate, st::IdleData, st::RunEnterData> next;
+    std::variant<std::monostate, st::IdleData, st::RunEnterData, st::JumpLandData> next;
     uint32_t nextIdleClass = st::kIdleClass;
 
     const GroundFrame* f = nullptr;
@@ -98,11 +106,17 @@ struct HostGround::Impl {
     struct LandDriverEnv;
     struct LandTransitions;
     struct ChargeEnv;
+    struct RollProcEnv;
+    struct RollEnv;
 
     void idleEnter(const st::IdleData& data, uint32_t cls);
     void idleExit();
     void idleUpdate();
     void landIdleEnter(const st::JumpLandIdleData& data);
+    void rollEnter(const st::AnimMotionData& data);
+    void rollExit();
+    void rollUpdate();
+    void rollEvents();
     bool enterNext();
 };
 
@@ -628,6 +642,144 @@ bool HostGround::Impl::DriverEnv::Vf23() {
     return st::JumpLandIdleDriverVf23(env);
 }
 
+struct HostGround::Impl::RollProcEnv final : st::AnimMotionProcEnv {
+    Impl& m;
+    explicit RollProcEnv(Impl& i) : m(i) {}
+    void BaseOnEnter() override { m.procEnter = m.f->now; }
+    void BaseOnExit() override {}
+    void SetGraphVar(uint32_t key, uint32_t value) override { m.graph.SetTag(key, value); }
+    void SetGraphFloat(uint32_t key, float value) override { m.graph.SetVar(key, value); }
+    void GraphRequest(uint32_t anim) override { m.graph.Request(anim, -1.0f); } // 12c4823: default graph blend
+    void SetGraphRate(float rate) override { m.graph.SetRate(rate, 0); }
+    uint8_t* Mover() override { return reinterpret_cast<uint8_t*>(m.hm.mover); }
+    void InitProcessor() override { m.procFlags = 0; }
+    void SetFlag(uint32_t bit) override { m.flags |= bit; }
+    void ClearFlag(uint32_t bit) override { m.flags &= ~bit; }
+    void SetProcFlags(uint32_t bits) override { m.procFlags |= bits; }
+    void LandEffect() override {} // af820ebb: effect/audio event has no hosted receiver yet
+    void GraphRestart() override { m.graph.Restart(0); }
+    void CacheB8() override {} // no combat component at cache+b8
+    bool NextIsA(uint32_t) override { return false; } // requested Idle/Run/air states, never Strafe/StrafeStand
+    bool HasGraph() override { return true; }
+    float GraphTime7a0() override { return m.graph.LayerTime(0); }
+    void SetGraphTime(float) override { unhosted("RollLand exit into Strafe"); }
+    void Event(uint32_t) override {} // 9cb6188b: no hosted receiver
+};
+
+// AnimMotion's opaque clip pointers adapt the selected graph instances; its phases send real mover messages.
+struct HostGround::Impl::RollEnv final : st::AnimMotionEnv, st::AnimMotionFrameEnv {
+    Impl& m;
+    Requests& req;
+    RollEnv(Impl& i, Requests& r) : m(i), req(r) {}
+    st::Clip clip(const ag::Instance* in) {
+        if (!in) return nullptr;
+        auto& c = m.rollClips[in->handle];
+        const uint32_t hash = in->cls->hash();
+        std::memcpy(c.image, &hash, 4);
+        std::memcpy(c.image + 0x400, &in->duration, 4);
+        c.in = in;
+        return c.image;
+    }
+    const ag::Instance& instance(st::Clip c) const {
+        for (const auto& [h, value] : m.rollClips) if (c == value.image) return *value.in;
+        unhosted("RollLand clip not in registry");
+    }
+    void BaseOnEnter() override { m.drvEnter = m.f->now; m.msgTime = -1.0f; }
+    uint64_t Tag(const char* name) override {
+        // 3505f00 returns a descriptor; only message identity is read by this host.
+        if (!std::strcmp(name, "HeroStateAnimMotionUpdate")) return 0xe61f7b8b;
+        if (!std::strcmp(name, "HeroStateAnimMotionAction")) return 0x39f6c261;
+        unhosted("AnimMotion message type");
+    }
+    uint32_t GraphClip(uint32_t anim) override { const auto& in = m.graph.Probe(anim); clip(&in); return in.handle; }
+    uint32_t GraphCurrent() override { const auto* in = m.graph.Current(0); clip(in); return in ? in->handle : 0; }
+    st::Clip Lookup(uint32_t h) override { auto it = m.rollClips.find(h); return it == m.rollClips.end() ? nullptr : it->second.image; }
+    void ClipSetVar(st::Clip, uint32_t, uint32_t) override { unhosted("AnimMotion probe tag override"); }
+    void ReleaseClip(uint32_t h) override { m.rollClips.erase(h); }
+    uint8_t* Camera() override { return m.rollCamera; }
+    uint8_t* CacheD8() override { return m.rollCombat; } // +744 flags retained across driver entries
+    void Subscribe() override {} // delivered from native graph events below
+    float ClipRange(st::Clip c, uint32_t key) override {
+        const auto e = m.graph.FirstEvent(instance(c), key); return e ? e->time : -1.0f;
+    }
+    bool ClipEvent(st::Clip c, uint32_t key, float* start, st::ClipEventFields* out) override {
+        const auto e = m.graph.FirstEvent(instance(c), key);
+        if (!e) return false;
+        const auto field = [&](uint32_t name, uint32_t fallback) { const auto* v = e->ev->Field(name); return v ? *v : fallback; };
+        *start = e->time;
+        *out = {field(0x7a8704f5, 0), uint8_t(field(0xb095e675, 1)), uint8_t(field(0xb9b1c794, 0))};
+        return true;
+    }
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    bool GraphA0() override { return m.graph.Current(0) != nullptr; }
+    bool GraphA8() override { return m.graph.NearEnd(0.0f, 0); }
+    Vec3 MoverVelocity() override { return st::MoverVelocity(m.smv(), true); }
+    const st::MoverStandard& Mover() override { return m.smv(); }
+    Vec3 ActorPosition() override { const auto& p = m.hm.actor.r[3]; return {p.x, p.y, p.z}; }
+    bool RequestJumpLand(const st::JumpLandData& d) override { m.next = d; return true; }
+    bool TmB0Fall(const Vec3& v, const st::FallRequest& d) override { return m.h->landingFall(v, d); }
+    bool Tm810() override { return false; } // no combat stance
+    bool Lock128() override { return false; } // no alert lock component
+    bool Tm6f0(const st::StrafeStandData&) override { return false; }
+    bool Tm270() override { return false; } // no WebYank target
+    bool Indoors() override { return false; } // no indoor traversal volume in the host
+    bool Tm2a8(uint8_t type, uint32_t flags, const st::SwingJumpData* d) override {
+        return d ? m.h->landingJump(type, flags, *d, .2f) : m.h->groundJump(type, flags, .2f);
+    }
+    void DriverVf19(st::Clip c) override { st::RollLandVf19(m.rollD, c, *this); }
+    bool DriverVf20(bool ended, float t) override { return st::RollLandVf20(m.rollD, ended, t); }
+    bool DriverVf21() override { return st::RollLandVf21(*this); }
+    bool DriverVf22() override { return st::RollLandVf22(m.rollD, *this); }
+    bool DriverVf23(bool a) override { return st::RollLandVf23(a, *this); }
+    void InitDriver() override {}
+    void BaseLocalOnExit() override {
+        const uint8_t flags = reinterpret_cast<const uint8_t*>(&m.rollD)[0x138]; // 119f330
+        uint32_t f; std::memcpy(&f, m.rollCombat + 0x744, 4);
+        if (flags & 1) f &= ~1u;
+        if (flags & 2) f &= ~0x10000u;
+        std::memcpy(m.rollCombat + 0x744, &f, 4);
+    }
+    void CameraTag(const char*) override {} // diagnostic camera state label, not read by camera math
+    void SubscribeRollLand() override {} // graph Handspring events below
+    bool Tm6f8() override { return false; }
+    bool Tm700() override { return false; }
+    bool TmB0(const Vec3& v) override { return m.h->fall(v, false, false); }
+    bool Tm7c0() override { return false; } // no SlopeSlide state
+    bool Tm68(uint8_t a, uint8_t b, uint32_t anim) override {
+        return req.idle({a != 0, false, false, b != 0, anim, nullptr, 1, false, false, false, false, 0, false});
+    }
+    bool Tm70(uint32_t mode) override { return req.runRequest(int32_t(mode)); }
+    bool DropEdge(float* distance) override {
+        float height; return msm2::dropoff::drop_edge(*m.f->dropoff, ActorPosition(), 2, 11.5f, distance, &height);
+    }
+    const Mat4* ActorMatrix() override { return &m.hm.actor; }
+    st::AnimMotionRoot FrameRoot() override { const auto root = Layer0FrameRoot(m.anim, m.graph); return {root.q, root.t}; }
+    st::AnimMotionRoot RootFromStart() override {
+        const auto* in = m.graph.Current(0);
+        if (!in) unhosted("AnimMotion root without a clip");
+        const auto root = m.anim.rootMotion(*in, 0, in->Time()); return {root.q, root.t};
+    }
+    void ClipClock(float* previous, float* phase, float* length) override {
+        const auto* in = m.graph.Current(0); if (!in) unhosted("AnimMotion ended clip missing");
+        *previous = in->prevPhase; *phase = in->phase; *length = in->duration;
+    }
+    void MessageBegin(uint64_t) override { m.msg.clear(); }
+    void MessageSet(uint32_t hash, const void* value, uint32_t size) override {
+        const auto* b = static_cast<const uint8_t*>(value); m.msg[hash].assign(b, b + size);
+    }
+    void SendMessageA() override {
+        // HeroStateBase vf15 119dfd0 reads optional Snap byte, then StateProcessorBase 3674ba0's mover action.
+        ProcEnv p(m); uint8_t snap = 0; p.MessageField(0x7a248ff0, &snap, 1); p.MessageBase(snap);
+        m.msgTime = m.now();
+    }
+    void PhaseBegin(float) override {} // batch bookkeeping only; this host already owns the simulation dt
+    float TimeInState() override { return float(m.f->now - m.drvEnter); }
+    float TimeSinceMessage() override { return m.msgTime == -1 ? 1e6f : float(m.f->now - double(m.msgTime)); }
+    void UpdateDirection() override {} // replication, no remote player
+    void UpdateTime() override {} // replication message has no local processor inputs
+    void SendUpdate() override { m.msgTime = m.now(); }
+};
+
 // Run's exits: Idle and the blocked stop stay on the ground, the rest go to the host.
 struct HostGround::Impl::RunExits final : RunHost {
     Impl& m;
@@ -740,6 +892,48 @@ void HostGround::Impl::idleUpdate() {
     st::IdleDriverPhaseB(d, p, f->dt, de);
 }
 
+void HostGround::Impl::rollEnter(const st::AnimMotionData& data) {
+    state = State::RollLand;
+    rollD = {};
+    rollClips.clear();
+    Requests rq(*this); RollEnv env(*this, rq); RollProcEnv proc(*this);
+    st::RollLandDriverReset(rollD, env);
+    st::RollLandProcReset(proc);
+    st::RollLandDriverOnEnter(rollD, data, env);
+    st::AnimMotionProcOnEnter(data, proc);
+    int mode, blend;
+    std::memcpy(&mode, rollCamera + 0x80, 4); std::memcpy(&blend, rollCamera + 0x84, 4);
+    h->cameraTargetMode(mode, blend);
+    rollUpdate();
+}
+
+void HostGround::Impl::rollUpdate() {
+    Requests rq(*this); RollEnv env(*this, rq);
+    h->animAdvance();
+    st::AnimMotionPhaseA(rollD.am, f->dt, env);
+    st::AnimMotionPhaseB(rollD.am, f->dt, env);
+}
+
+void HostGround::Impl::rollEvents() {
+    for (const auto& e : graph.Events()) {
+        const auto field = [&](uint32_t key, uint32_t fallback = 0) { const auto* p = e.ev->Field(key); return p ? *p : fallback; };
+        if (e.ev->type == 0x1f2f2bea)
+            st::AnimMotionRunEvent(rollD.am, uint8_t(field(kEnableIntros)), uint8_t(field(0x768256de))); // AnimAsRunIntro
+        if (e.ev->type == 0x372bbe14)
+            st::AnimMotionIdleEvent(rollD.am, field(0x7a8704f5), uint8_t(field(0xb095e675, 1)), uint8_t(field(0xb9b1c794)));
+        if (e.ev->type == 0x4e54fa8f) st::RollLandJumpEvent(rollD, field(0x7a8704f5));
+        if (e.ev->type == 0x2d62526c || e.ev->type == 0xb9c3ece6)
+            st::RollLandEvent(rollD, e.ev->type, field(0x3f6b1c39), uint8_t(field(0xb6db6492)));
+    }
+}
+
+void HostGround::Impl::rollExit() {
+    Requests rq(*this); RollEnv env(*this, rq); RollProcEnv proc(*this);
+    st::RollLandDriverOnExit(env);
+    st::RollLandProcOnExit(!std::holds_alternative<std::monostate>(next), proc);
+    state = State::None;
+}
+
 // The state a request of this frame chose, after the current one's OnExits.
 bool HostGround::Impl::enterNext() {
     if (std::holds_alternative<std::monostate>(next)) return false;
@@ -752,8 +946,11 @@ bool HostGround::Impl::enterNext() {
     Requests rq(*this);
     RunExits rx(*this, rq);
     const RunFrame rf = runFrame();
-    run.enter(rf, std::get<st::RunEnterData>(n), rx);
-    state = State::Run;
+    if (const auto* land = std::get_if<st::JumpLandData>(&n)) {
+        run.enterLanding(rf, *land, rx); state = State::JumpLand;
+    } else {
+        run.enter(rf, std::get<st::RunEnterData>(n), rx); state = State::Run;
+    }
     return true;
 }
 
@@ -802,12 +999,25 @@ void HostGround::enterLanding(const GroundFrame& f, const st::JumpLandData& data
     m.state = State::JumpLand;
 }
 
+void HostGround::enterLanding(const GroundFrame& f, const st::AnimMotionData& data, GroundHost& h) {
+    Impl& m = *m_; m.f = &f; m.h = &h; m.next = {}; m.rollEnter(data);
+}
+
 bool HostGround::frame(const GroundFrame& f, GroundHost& h) {
     Impl& m = *m_;
     m.f = &f;
     m.h = &h;
     m.next = {};
     switch (m.state) {
+        case State::RollLand: {
+            m.rollEvents();
+            Impl::Requests rq(m); Impl::RollEnv env(m, rq);
+            // Type ids only stamp an in-process request; states are selected by the data variant, not serialization.
+            if (st::AnimMotionCheckTransitions(m.rollD.am, {0, 0, 0, .04f}, env)) {
+                m.rollExit(); return m.enterNext();
+            }
+            m.rollUpdate(); return true;
+        }
         case State::Idle:
         case State::IdleChargeJump:
         case State::JumpLandIdle: {

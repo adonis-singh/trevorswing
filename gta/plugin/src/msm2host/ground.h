@@ -12,7 +12,7 @@
 // SwingAnim::heroGraph(); its data must carry the Idle classes (0xecb475a5 loop, 0xcfaf971b turn, the landing and
 // stance clips). Not MSM2 here (each marked STAND-IN in ground.cpp): fidgets (0xa8e4d0 taken as true), the combat,
 // leg IK and camera components, graph +0x74 / +0x48 and the forced graph update, the tracker path probe 0xf31740.
-// Requests for states the host does not run decline (HeroStateIdleChargeJump, AlertedIdle, the strafe states).
+// Charged Idle and Idle/Run/roll landings use their native processors and drivers. AlertedIdle and strafe requests decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -23,6 +23,7 @@
 #include "msm2/state.h"
 #include "msm2/state_idle.h"
 #include "msm2/state_jump_land_idle.h"
+#include "msm2/state_anim_motion.h"
 #include "msm2/tracker.h"
 #include "tminput.h"
 #include "traversal.h"
@@ -65,6 +66,8 @@ public:
     virtual bool landingJump(uint8_t type, uint32_t flags, const msm2::state::SwingJumpData& data, float window) = 0;
     virtual int32_t cameraMode() = 0;
     virtual void cameraLandBlend() = 0;
+    virtual void cameraTargetMode(int mode, int blend) = 0; // HeroCameraManager +80/+84
+    virtual bool landingFall(const Vec3& vel, const msm2::state::FallRequest& data) = 0;
     // TM +0x640 0x112b6c0: the crawl's Enter or the wall run (HostWallCrawl::groundEngage).
     virtual bool wallEngage() = 0;
     // TM +0x5c8 TransitionWallRun 0x1127070(8, 0, 0, 0.0).
@@ -84,7 +87,7 @@ public:
 
 class HostGround {
 public:
-    enum class State { None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump };
+    enum class State { None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump, RollLand };
 
     // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8). The stance tags come from run's tuning (gaitEnum).
     HostGround(SwingAnim& anim, HostMover& mover, HostRun& run, uint32_t (&rng)[4]);
@@ -95,6 +98,7 @@ public:
     bool enterIdle(const GroundFrame& f, const msm2::state::TransitionIdleArgs& a, GroundHost& h);
     void enterLanding(const GroundFrame& f, const msm2::state::JumpLandIdleData& data, GroundHost& h);
     void enterLanding(const GroundFrame& f, const msm2::state::JumpLandData& data, GroundHost& h);
+    void enterLanding(const GroundFrame& f, const msm2::state::AnimMotionData& data, GroundHost& h);
     // One frame of the active state. false: it was left through `h` and nothing else of it ran.
     bool frame(const GroundFrame& f, GroundHost& h);
     uint32_t macro() const;  // HeroMacroState flags written by the hosted processors
