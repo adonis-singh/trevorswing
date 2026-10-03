@@ -18,6 +18,7 @@
 // swing_enter_wallrun: the recorded TransitionWallRun input and its hit, turned into the host frame.
 // --seed-graph CLASS TIME NV NT [VARHASH TYPE BITS]*NV [TAGHASH VALUE]*NT matches swing_seed_graph;
 // the scripted entry consumes this recorded predecessor pose once. TYPE is 0=int or 1=float.
+// --seed-swing-camera HEX restores local numeric SwingCam history from its first pre-update (776B).
 // --seed-swing-tracker HEX matches swing_seed_swing_tracker: the prior-frame trk_update post1920B image.
 // Only pointer-free momentum/setup/exertion/flags seed the first Swing; all subsequent updates run the port.
 // --zip-hands is the plugin's zip_hands: MSM2's hand per zip, which the zip's two-sided hand pick keeps.
@@ -98,7 +99,7 @@ int main(int argc, char** argv) {
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --msm2 <dir> --tuning <.tst> "
               "--anim-graph <dir> [--frames-every N] [--frames-from ROW] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
-              "[--seed-graph CLASS TIME NV NT VARS TAGS] "
+              "[--seed-graph CLASS TIME NV NT VARS TAGS] [--seed-swing-tracker HEX] [--seed-swing-camera HEX] "
               "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--hero peter|miles] [--answers <file>]");
     GameSetup setup;
     setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
@@ -117,6 +118,8 @@ int main(int argc, char** argv) {
     wallRun.wallRun = &wallRunStart;
     mh::SwingTrackerStart swingTracker;
     bool hasSwingTracker = false;
+    mh::SwingCameraStart swingCamera;
+    bool hasSwingCamera = false;
     mh::GraphStart graph;
     bool hasGraph = false;
     for (int i = 10; i + 1 < argc; i += 2) {
@@ -135,6 +138,17 @@ int main(int argc, char** argv) {
         else if (k == "--initanim-rng") setup.initAnimRng = v;
         else if (k == "--camera-idle") setup.cameraIdle = std::stof(v);
         else if (k == "--ground") setup.nativeGround = std::stoi(v) != 0;
+        else if (k == "--seed-swing-camera") {
+            if (hasSwingCamera) fatal("--seed-swing-camera: specified twice");
+            if (v.size() != 2 * swingCamera.bytes.size()) fatal("--seed-swing-camera: want776 bytes of hex");
+            for (size_t b = 0; b < swingCamera.bytes.size(); ++b) {
+                size_t used = 0;
+                const auto value = std::stoul(v.substr(2 * b, 2), &used, 16);
+                if (used != 2) fatal("--seed-swing-camera: invalid hex byte");
+                swingCamera.bytes[b] = uint8_t(value);
+            }
+            hasSwingCamera = true;
+        }
         else if (k == "--seed-swing-tracker") {
             if (hasSwingTracker) fatal("--seed-swing-tracker: specified twice");
             if (v.size() != 2 * swingTracker.bytes.size()) fatal("--seed-swing-tracker: want1920 bytes of hex");
@@ -245,6 +259,10 @@ int main(int argc, char** argv) {
     if (hasSwingTracker) {
         if (swingRow < 0) fatal("--seed-swing-tracker requires --enter-swing");
         swing.swingTracker = &swingTracker;
+    }
+    if (hasSwingCamera) {
+        if (swingRow < 0) fatal("--seed-swing-camera requires --enter-swing");
+        swing.swingCamera = &swingCamera;
     }
     Game game(setup);
 

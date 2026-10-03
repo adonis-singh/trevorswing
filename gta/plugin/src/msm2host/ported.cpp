@@ -470,6 +470,10 @@ public:
             return;
         }
         reset(s, world);
+        if (s.swingCamera) {
+            if (!s.swing) throw std::runtime_error("Swing camera seed requires a scripted Swing entry");
+            seedSwingCamera_ = *s.swingCamera;
+        }
         if (s.swingTracker) {
             if (!s.swing) throw std::runtime_error("Swing tracker seed requires a scripted Swing entry");
             seedSwingTracker_ = *s.swingTracker;
@@ -555,6 +559,7 @@ public:
         seedVelocity_.reset();
         seedSwing_.reset();
         seedSwingTracker_.reset();
+        seedSwingCamera_.reset();
         forward_ = s.forward;
         input_ = std::make_unique<HostTmInput>(inputPath_);
         inputNow_ = input_->startTime();
@@ -3819,6 +3824,18 @@ private:
         // HTM vf12 has not copied the new state's class yet: settingsSwing remains false here.
         camSweeps_.world = world_;
         camWorld_.frame(cameraHero(dt_, xf_, Move::Swing), camera_);
+        if (seedSwingCamera_) {
+            // SwingCam 0xf78e00 history: durations/angles, local base and FOV/Z/Y/X/pitch springs.
+            // Layout provenance is camera_layout.h. Exclude object handles, pointers, world vectors,
+            // absolute sub_time, unknown/padding bytes and airborne world-space aim state.
+            constexpr std::pair<size_t, size_t> ranges[] = {
+                {0xcc, 0x14}, {0x108, 4}, {0x124, 0x38}, {0x1d0, 0x50}, {0x230, 0x14},
+                {0x250, 5}, {0x258, 0x16}, {0x270, 0x18}, {0x2a0, 0x61}};
+            auto* dst = reinterpret_cast<uint8_t*>(&camera_.controller().swingcam);
+            for (const auto& [offset, size] : ranges)
+                std::memcpy(dst + offset, seedSwingCamera_->bytes.data() + offset, size);
+            seedSwingCamera_.reset();
+        }
         camera_.enter(camWorld_);
     }
     void Cache2d8Mode() override {}
@@ -4557,6 +4574,7 @@ private:
     Vec3 carry_{};
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
     std::optional<SwingTrackerStart> seedSwingTracker_;
+    std::optional<SwingCameraStart> seedSwingCamera_;
     std::optional<Vec3> seedVelocity_;
     std::optional<st::SwingEnterData> seedSwing_;
     Vec3 stickDir_{}, camForward_{0, 0, 1};
