@@ -1,8 +1,9 @@
 #include "padscript.h"
 
 #include "input.h"
-#include "natives.h"
 #include "padfile.h"
+
+#include <limits>
 
 namespace msm2host {
 
@@ -13,9 +14,32 @@ int padScriptLoad(const std::string& path) {
     return static_cast<int>(g_padScript.rows.size());
 }
 
-bool padScriptStep(bool traversalActive, int frameCount) {
+int padScriptLoadDevice(const std::string& path, int startFrame, int currentFrame) {
+    if (startFrame <= currentFrame || currentFrame < 0)
+        throw std::runtime_error("device pad script must start at a future GTA frame");
+    auto rows = loadPadFile(path);
+    if (rows.empty() || rows.size() > static_cast<size_t>(std::numeric_limits<int>::max() - startFrame))
+        throw std::runtime_error("device pad script has no rows or exceeds the GTA frame range");
+    g_padScript = {std::move(rows), 0, startFrame, 0, true};
+    g_inject = {};
+    return static_cast<int>(g_padScript.rows.size());
+}
+
+bool padScriptStep(int frameCount) {
     PadScript& s = g_padScript;
     if (s.next < 0) return false;
+    if (s.device) {
+        if (frameCount < s.startFrame) return false;
+        const int row = frameCount - s.startFrame;
+        if (row != s.next)
+            throw std::runtime_error("device pad script skipped or repeated GTA frame: row " + std::to_string(row) +
+                                     ", expected " + std::to_string(s.next));
+        if (++s.next == static_cast<int>(s.rows.size())) {
+            s.next = -1;
+            return true;
+        }
+        return false;
+    }
     if (s.next == static_cast<int>(s.rows.size())) {
         g_inject = {};
         s.next = -1;
@@ -25,7 +49,6 @@ bool padScriptStep(bool traversalActive, int frameCount) {
     const Pad& p = s.rows[static_cast<size_t>(s.next++)].pad;
     g_inject = {true, p};
     s.aHeld = (p.buttons & Pad::A) ? s.aHeld + 1 : 0;
-    if (!traversalActive && s.aHeld % 2 == 1) PAD::SET_CONTROL_VALUE_NEXT_FRAME(0, kInputJump, 1.0f);
     return false;
 }
 

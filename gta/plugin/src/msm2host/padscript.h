@@ -7,7 +7,8 @@
 // INPUT_JUMP: the MSM2 jump button is GTA's jump. GTA jumps only on a fresh press and only once the ped moves, while
 // MSM2 jumps from standstill (scripts press A on the first stick frame), so a held A presses INPUT_JUMP on every
 // other frame of the hold: GTA's own jump starts on the first frame it accepts one. Every other button reaches the
-// host through the frontend actions as with the `pad` command.
+// host through the frontend actions as with the `pad` command. Device replay instead supplies only this
+// clock: the recorder owns XInput, and both sides read row k on native GET_FRAME_COUNT startFrame+k.
 #pragma once
 #include <string>
 #include <vector>
@@ -22,14 +23,18 @@ struct PadScript {
     int next = -1;        // next row to inject, -1 when idle
     int startFrame = -1;  // GTA frame on which row 0 is read
     int aHeld = 0;        // consecutive injected rows with A
+    bool device = false; // clock only; no control or frontend injection
 };
 extern PadScript g_padScript;
 
 // Loads the script (Windows path) and starts it on the next tick. Returns the number of frames.
 int padScriptLoad(const std::string& path);
 
+// Arms a clock-only replay at a future native GTA frame. The recorder must arm the same device rows at it.
+int padScriptLoadDevice(const std::string& path, int startFrame, int currentFrame);
+
 // Called once per tick before the host reads the pad. Returns true on the tick on which the last row is read.
-bool padScriptStep(bool traversalActive, int frameCount);
+bool padScriptStep(int frameCount);
 
 // The traversal's step on this frame: the dt of the row read on it when the script has a dt column (MSM2's frame
 // time, so both games cover the same time per row), else GTA's frame time.

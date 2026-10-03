@@ -819,21 +819,32 @@ void handle(long id, const std::vector<std::string>& a) {
             msm2host::g_inject = {true, pad};
         }
         reply(id, "ok", "");
-    } else if (c == "padscript") {
+    } else if (c == "padscript" || c == "padscript_device") {
         // padscript <linux path of an MSM2 .pad>: one row per frame (msm2host/padscript.h); `0 evt padscript_start`
         // names the frame on which row 0 is read, the reply comes on the frame the last row is read. The host
         // restarts first (Host::restart): a script runs the same whatever ran before it.
         std::string path = "Z:" + a.at(1);
         std::replace(path.begin(), path.end(), '/', '\\');
+        // padscript_device PATH N: XInput is recorder-owned; only dt/entry/camera events use this clock.
+        if (msm2host::g_padScript.next >= 0) throw std::runtime_error("a pad script is already armed");
+        const bool device = c == "padscript_device";
         g_host.restart();
-        int frames = msm2host::padScriptLoad(path);
-        g_tasks.push_back({id, [id, frames]() {
-                               bool first = msm2host::g_padScript.next == 0;
+        int frames = device ? msm2host::padScriptLoadDevice(path, n(a, 2), MISC::GET_FRAME_COUNT())
+                            : msm2host::padScriptLoad(path);
+        if (device)
+            reply(0, "evt", fmt("padscript_armed frame=%d frames=%d device=1", msm2host::g_padScript.startFrame, frames));
+        g_tasks.push_back({id, [id, frames, started = false]() mutable {
                                int frame = MISC::GET_FRAME_COUNT();
-                               bool done = msm2host::padScriptStep(g_host.active(), frame);
-                               if (first)
+                               bool done = msm2host::padScriptStep(frame);
+                               const auto& script = msm2host::g_padScript;
+                               // Preserve the software replay's held-A jump shim. Device replay is native GTA input.
+                               if (!script.device && !done && !g_host.active() && script.aHeld % 2 == 1)
+                                   PAD::SET_CONTROL_VALUE_NEXT_FRAME(0, msm2host::kInputJump, 1.0f);
+                               if (!started && (!script.device || frame >= script.startFrame)) {
                                    reply(0, "evt", fmt("padscript_start frame=%d frames=%d qpc_us=%lld",
                                                        msm2host::g_padScript.startFrame, frames, qpcMicros()));
+                                   started = true;
+                               }
                                if (g_armedJump.row >= 0)
                                    ENTITY::FREEZE_ENTITY_POSITION(PLAYER::PLAYER_PED_ID(),
                                                                   frame < msm2host::g_padScript.startFrame + g_armedJump.row);
