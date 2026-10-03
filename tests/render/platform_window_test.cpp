@@ -5,6 +5,8 @@
 #include <SDL3/SDL.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/XTest.h>
+#include <X11/keysym.h>
 #include <bit>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
@@ -132,6 +134,33 @@ int main(int argc,char** argv) try {
         if(!positioned)SDL_Delay(1);
     }
     demand(positioned,"SDL local/global pointer disagrees with actual X11 position");
+    for(const auto point:std::array<std::array<int,2>,3>{{{0,0},{19,23},{-40,500}}}) {
+        int sx,sy;::Window child;
+        demand(XTranslateCoordinates(xDisplay,xWindow,DefaultRootWindow(xDisplay),point[0],point[1],&sx,&sy,&child),"X11 coordinate conversion");
+        demand(window.clientToScreen(point[0],point[1])==std::array<int,2>{sx,sy},"client to screen mismatch");
+        demand(window.screenToClient(sx,sy)==point,"screen to client mismatch");
+    }
+    // Real X11 server key state; SDL_PushEvent does not update the keyboard state array.
+    const auto keycode=XKeysymToKeycode(xDisplay,XK_a);
+    demand(XTestFakeKeyEvent(xDisplay,keycode,True,CurrentTime),"X11 key down");XSync(xDisplay,False);
+    bool down=false;for(int i=0;i<100&&!down;++i){down=video.keyDown(SDL_SCANCODE_A);if(!down)SDL_Delay(1);}
+    demand(down,"actual keyboard press missing");
+    demand(XTestFakeKeyEvent(xDisplay,keycode,False,CurrentTime),"X11 key up");XSync(xDisplay,False);
+    for(int i=0;i<100&&down;++i){down=video.keyDown(SDL_SCANCODE_A);if(down)SDL_Delay(1);}
+    demand(!down,"actual keyboard release missing");
+    bool invalid=false;try{video.keyDown(UINT32_MAX);}catch(const std::invalid_argument&){invalid=true;}
+    demand(invalid,"out-of-range scancode accepted");
+    std::array<uint8_t,16> icon{255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255};window.icon(icon,2,2,8);
+    // Independent X11 icon property: width,height followed by ARGB words, copied from caller data.
+    icon.fill(0);XSync(xDisplay,False);
+    Atom type;int format;unsigned long count,remaining;unsigned char* property=nullptr;
+    demand(XGetWindowProperty(xDisplay,xWindow,XInternAtom(xDisplay,"_NET_WM_ICON",False),0,32,False,AnyPropertyType,
+                               &type,&format,&count,&remaining,&property)==Success,"actual icon property");
+    demand(format==32&&count==6&&property,"actual icon shape");
+    const auto* words=reinterpret_cast<unsigned long*>(property);
+    demand(words[0]==2&&words[1]==2&&uint32_t(words[2])==0xffff0000&&uint32_t(words[3])==0xff00ff00&&uint32_t(words[4])==0xff0000ff&&uint32_t(words[5])==0xffffffff,"icon asset copy/colour");
+    XFree(property);
+
     demand(video.keyboardFocus()==window.handle()&&video.mouseFocus()==window.handle(),"SDL actual focus identity");
     const auto state=window.state();demand(state.keyboardFocus&&state.mouseFocus&&!state.hidden,"focused window state");
     video.captureMouse(true);demand(window.state().mouseCaptured,"mouse capture state");
@@ -142,6 +171,6 @@ int main(int argc,char** argv) try {
     const auto after=video.pointer(true);demand(after.x==before.x+7&&after.y==before.y+11,"global pointer warp");
     window.hide();demand(SDL_GetWindowFlags(static_cast<SDL_Window*>(window.handle()))&SDL_WINDOW_HIDDEN,"window hide");
     window.show();demand(!(SDL_GetWindowFlags(static_cast<SDL_Window*>(window.handle()))&SDL_WINDOW_HIDDEN),"window show");
-    std::printf("platform_window_test: 6 real presented frames, %llu RGB bytes/0; resize/image replacement/retained frame/UI, owned windows,event wait,cursor/focus/capture PASS\n",static_cast<unsigned long long>(checked));
+    std::printf("platform_window_test: 6 real presented frames, %llu RGB bytes/0; resize/image replacement/retained frame/UI, owned windows,event wait,cursor/focus/capture,coordinates/keyboard/icon PASS\n",static_cast<unsigned long long>(checked));
     return 0;
 } catch(const std::exception& e){std::fprintf(stderr,"platform_window_test: %s\n",e.what());return 1;}

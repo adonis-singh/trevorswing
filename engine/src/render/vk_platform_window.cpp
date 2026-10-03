@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 #include <stdexcept>
+#include <limits>
 
 namespace tse {
 namespace {
@@ -11,6 +12,11 @@ void checked(bool value,const char* operation) {
     if(!value)throw std::runtime_error(std::string(operation)+": "+SDL_GetError());
 }
 void mainThread() {if(!SDL_IsMainThread())throw std::runtime_error("platform window requires SDL main thread");}
+int coordinate(int64_t value) {
+    if(value<std::numeric_limits<int>::min()||value>std::numeric_limits<int>::max())
+        throw std::invalid_argument("window coordinate overflow");
+    return int(value);
+}
 WindowEvent convert(const SDL_Event& event) {
     WindowEvent out;out.platformType=event.type;out.timestampNs=event.common.timestamp;
     const auto id=SDL_GetWindowFromEvent(&event);out.window=id;
@@ -82,6 +88,11 @@ void PlatformVideo::cursorVisible(bool visible) {mainThread();checked(visible?SD
 void PlatformVideo::captureMouse(bool captured) {mainThread();checked(SDL_CaptureMouse(captured),"SDL mouse capture");}
 void* PlatformVideo::keyboardFocus() const {mainThread();return SDL_GetKeyboardFocus();}
 void* PlatformVideo::mouseFocus() const {mainThread();return SDL_GetMouseFocus();}
+bool PlatformVideo::keyDown(uint32_t scancode) const {
+    mainThread();SDL_PumpEvents();int count=0;const bool* keys=SDL_GetKeyboardState(&count);
+    if(scancode>=uint32_t(count))throw std::invalid_argument("invalid SDL scancode");
+    return keys[scancode];
+}
 WindowPointer PlatformVideo::pointer(bool global) const {
     mainThread();WindowPointer result{};
     result.buttons=global?SDL_GetGlobalMouseState(&result.x,&result.y):SDL_GetMouseState(&result.x,&result.y);
@@ -129,6 +140,20 @@ WindowState PlatformWindow::state() const {
             SDL_GetKeyboardFocus()==impl_->window,SDL_GetMouseFocus()==impl_->window,bool(flags&SDL_WINDOW_MOUSE_CAPTURE)};
 }
 void PlatformWindow::warpPointer(float x,float y) {mainThread();SDL_WarpMouseInWindow(impl_->window,x,y);}
+std::array<int,2> PlatformWindow::clientToScreen(int x,int y) const {
+    const auto r=rectangle();return {coordinate(int64_t(r.x)+x),coordinate(int64_t(r.y)+y)};
+}
+std::array<int,2> PlatformWindow::screenToClient(int x,int y) const {
+    const auto r=rectangle();return {coordinate(int64_t(x)-r.x),coordinate(int64_t(y)-r.y)};
+}
+void PlatformWindow::icon(std::span<const uint8_t> rgba,int width,int height,int pitch) {
+    mainThread();
+    if(width<=0||height<=0||pitch<=0||uint64_t(width)*4>uint64_t(pitch)||uint64_t(pitch)*height>rgba.size())
+        throw std::invalid_argument("invalid RGBA window icon");
+    // SDL_SetWindowIcon copies the surface; neither the asset bytes nor this view escape.
+    auto* surface=SDL_CreateSurfaceFrom(width,height,SDL_PIXELFORMAT_RGBA32,const_cast<uint8_t*>(rgba.data()),pitch);
+    checked(surface,"SDL icon surface");const bool ok=SDL_SetWindowIcon(impl_->window,surface);SDL_DestroySurface(surface);checked(ok,"SDL window icon");
+}
 void PlatformWindow::show(){mainThread();checked(SDL_ShowWindow(impl_->window),"SDL show");}
 void PlatformWindow::hide(){mainThread();checked(SDL_HideWindow(impl_->window),"SDL hide");}
 void PlatformWindow::minimize(){mainThread();checked(SDL_MinimizeWindow(impl_->window),"SDL minimize");}

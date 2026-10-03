@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -50,6 +52,7 @@ public:
     void captureMouse(bool captured);
     void* keyboardFocus() const;
     void* mouseFocus() const;
+    bool keyDown(uint32_t scancode) const; // SDL/USB scancode; native virtual-key conversion stays boot-owned
     WindowPointer pointer(bool global) const; // window-relative to mouse-focus window when global=false
     void warpGlobal(float x,float y);
 };
@@ -66,6 +69,11 @@ public:
     WindowDisplay display() const;
     WindowState state() const;
     void warpPointer(float x,float y);
+    // SDL window-coordinate units, relative to its top-level client origin.
+    std::array<int,2> clientToScreen(int x,int y) const;
+    std::array<int,2> screenToClient(int x,int y) const;
+    // Decoded installed asset supplied by caller; SDL retains its own copy.
+    void icon(std::span<const uint8_t> rgba,int width,int height,int pitch);
     void show();void hide();void minimize();void maximize();void restore();void focus();
     void topmost(bool);
     void position(int x,int y);
