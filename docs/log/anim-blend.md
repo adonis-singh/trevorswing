@@ -904,3 +904,22 @@ only after all prior class records/clip metadata/group records/events compared u
 Miles8. Payload fields observed:768256de=0,8e660680=0 and4e2c3285=1; empty payloads are retained.
 Audit/logs data/scratch/anim-blend/run_export_audit.log and {peter,miles}_run_export.log. No new format or
 animation substitute. Native Ground/RollLand scenario regression is running with the rebuilt caches.
+
+AllowRun export merged01ee194c. Ground_host from sharedcc79670b passes with both rebuilt caches (0.28s).
+
+## 10-03 14:36 Remaining native graph stack evidence
+
+Scratch crossfade_probe instruments the existing replay without changing its runtime inputs. Peter rt140 and
+swing_launch first captured Fall requests each blend0.25s in the empty replay versus native0.05s, confirming
+unrecorded initial history. Later rt140 entity differences4966-4967 remain despite matching recorded blend
+seconds. Swing_hang has later fade differences at missing class requests (for example5950 d7ab2a8d).
+Full108 installed hero animsets scanned for the14 unique missing class hashes printed across pinned32 logs:
+CornerBump_* lives in hero_peterparker/peter_base.animset; native combat sets provide SwingKick/Dodge_* and
+aggro classes. Master spiderman_base supplies Crawl_Idle/Crawl_Move_New/WallRun_L_ToCrawl_R absent from
+our Miles stack. No stack order changed: the original stack precedence was explicitly inferred, not traced.
+Native28f8cb0 reads the active stack at graph+f8: count byte0, enabled mask+4,0x30-byte entries at pointer+18.
+Entry+8 is an animset record, generation/cookie at+10 must equal record+8. Native28f79c0 reads its sorted
+16-byte class lookup table at record+58, count+60. Header count+first16 class hashes can fingerprint the
+installed sets and their native precedence without oversized dumps. Requested this at the next naturally
+captured Swing entry (eight slots), plus anim_advance pre regs for actual graph dt; harness owns the spec.
+Logs/inventory data/scratch/anim-blend/{crossfade_probe.log,missing_graph_classes.json}.
