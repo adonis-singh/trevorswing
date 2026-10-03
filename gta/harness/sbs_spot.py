@@ -236,10 +236,12 @@ def launch_frame(cfg: dict) -> int | None:
                  and r["state"] == "HeroStateZipToPointLaunch"), None)
 
 
-def turned(checks: list, heading_deg: float) -> np.ndarray:
+def turned(checks: list, heading_deg: float, path_dir: float) -> np.ndarray:
     """(n, 3) cell offsets (dx, dy) and height offsets of the checks with the path's start direction on the heading."""
     g = np.array([c[2] for c in checks])
-    u = next(v[:2] / np.linalg.norm(v[:2]) for v in g if np.linalg.norm(v[:2]) > 2)
+    # Use the recording's first 2 m of travel, just as gta_turn/attach_seed do. A window starting mid-swing has
+    # already curved away from that direction; using its first check would rotate the search and replay differently.
+    u = np.array([math.cos(path_dir), -math.sin(path_dir)])
     along, side = g[:, :2] @ u, g[:, :2] @ np.array([u[1], -u[0]])
     h = math.radians(heading_deg)
     f, r = np.array([-math.sin(h), math.cos(h)]), np.array([math.cos(h), math.sin(h)])
@@ -255,6 +257,7 @@ def main() -> None:
     a = ap.parse_args()
     cfg = json.loads(Path(a.config).read_text())
     checks = path_checks(cfg)
+    path_dir = sbs_host.msm2_path_dir(ROOT / cfg["msm2"])
     if cfg.get("start_perch"):
         takeoff = sbs_host.entry_row(cfg)
         checks = [c for c in checks if c[0] >= takeoff or c[1] != "ground"]
@@ -297,7 +300,7 @@ def main() -> None:
     print(f"{len(checks)} checks over script frames {cfg['window']}, {len(cy)} {where}", flush=True)
     best = []
     for heading, alive in groups.items():
-        off = turned(checks, heading)
+        off = turned(checks, heading, path_dir)
         idx = alive
         misses = np.zeros(len(cy), int)
         tight = np.zeros(len(cy), int)

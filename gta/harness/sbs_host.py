@@ -573,7 +573,8 @@ def msm2_rec(sdir: Path) -> tuple[Path, Path, Path, Path, Path, Path]:
     export, _ = msm2_export(sdir)
     out = [export.with_name(export.name.replace("_game.csv", s))
            for s in ("_cam.csv", "_takeoff.txt", "_frames.csv", "_hands.txt", "_initanim.txt", "_attach.txt")]
-    if not all(p.exists() for p in out):
+    stale_attach = out[5].exists() and bool(out[5].read_text().strip()) and len(out[5].read_text().split()) != 22
+    if not all(p.exists() for p in out) or stale_attach:
         subprocess.run([HEAVY, sys.executable, __file__, "msm2rec", str(sdir), *map(str, out)], check=True)
     return tuple(out)
 
@@ -591,19 +592,21 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     (td +0x83 bit 0x1000), R (0x2000), - (neither or both); the plugin's zip_hands.
     initanimf: per swing InitAnim from script frame 0 (fn_132b040 pre 'rng', anim.spec), the game's RNG state 0xc149df8
     it draws its weighted pick from, hex, comma-separated; the plugin's initanim_rng.
-    attachf: first swing OnEnter script row, 0x84-byte data, pre xform position/forward and the previous frame's
+    attachf: first swing OnEnter script row, 0x84-byte data, pre xform position/forward, fn_13371b0's pre mover
+    velocity (0x350f0e0, excludes platform displacement) and the previous frame's
     follow camera matrix (before this frame's camera update), in MSM2 space. Empty if the recording has no swing."""
     sys.path.insert(0, str(ROOT / "harness"))
     import recording
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
     rec = recording.load(sdir, {"mover_frame_b", "fc_pivot_m", "HeroStateJumpLocal_OnEnter", "zip_p_enter",
-                                    "fn_132b040", "HeroStateSwingLocal_OnEnter"})
+                                    "fn_132b040", "HeroStateSwingLocal_OnEnter", "fn_13371b0"})
     for need, spec in (("zip_p_enter", "zip.spec"), ("fn_132b040", "anim.spec")):
         if need not in {h.name for h in rec.hooks.values()}:
             raise RuntimeError(f"{sdir}: no {need} hook ({spec})")
     label = {d.id: (d.phase, d.label) for h in rec.hooks.values() for d in h.dumps}
     m4 = lambda b: np.frombuffer(b[:64], np.float32).reshape(4, 4).astype(float)
     follow, eye, piv, jump, hands, rngs, attach = set(), {}, {}, None, "", [], None
+    velocities = {}
     for c in rec.calls:
         dumps = {label[d.id]: d for d in c.dumps}
         hook = rec.hooks[c.hook].name
@@ -628,6 +631,13 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
         elif hook == "fn_132b040":
             if c.phase == 0 and c.frame >= s0:
                 rngs.append(dumps[(0, "rng")].data.hex())
+        elif hook == "fn_13371b0":
+            if c.phase == 0:
+                m = dumps[(0, "mover")].data
+                vec = lambda off: np.frombuffer(m, np.float32, 3, off)
+                dt = np.frombuffer(m, np.float32, 1, 0x44c)[0]
+                inv = np.float32(1) / dt if dt > 0 else np.float32(0)
+                velocities[c.frame] = ((vec(0x2d4) - vec(0x3c4)) - vec(0x304)) * inv
         elif c.phase == 0:
             if struct.unpack_from("<Q", dumps[(0, "mv")].data)[0] - rec.image_base == FOLLOW_MOVER_VT:
                 follow.add(c.seq)
@@ -650,7 +660,8 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
         fr, data, xf = attach
         cam = eye[fr - 1]
         attachf.write_text(f"{fr - s0}\n{data.hex()}\n" +
-                          " ".join(f"{v:.9g}" for v in (*xf[3, :3], *xf[2, [0, 2]], *cam[:, :3].flat)) + "\n")
+                          " ".join(f"{v:.9g}" for v in (*xf[3, :3], *velocities[fr], *xf[2, [0, 2]],
+                                                         *cam[:, :3].flat)) + "\n")
     pads = {p.frame: p for p in rec.pads if p.source}
     with open(dtf, "w") as f:
         f.write("script_frame,dt,buttons,lt,rt,lx,ly,rx,ry\n")
@@ -737,8 +748,9 @@ def attach_seed(cfg: dict) -> list:
         raise RuntimeError(f"{sdir}: no HeroStateSwingLocal_OnEnter after script frame 0")
     row, data = int(fields[0]), bytearray.fromhex(fields[1])
     p = np.array(list(map(float, fields[2:5])))
-    f = np.array([float(fields[5]), 0.0, float(fields[6])])
-    cam = np.array(list(map(float, fields[7:]))).reshape(4, 3)
+    v = np.array(list(map(float, fields[5:8])))
+    f = np.array([float(fields[8]), 0.0, float(fields[9])])
+    cam = np.array(list(map(float, fields[10:]))).reshape(4, 3)
     ex, turn = gta_turn(cfg)
     origin = gta_point(ex[0], "p")
     spot = np.array([cfg["spot"][k] for k in ("x", "y", "z")])
@@ -746,11 +758,12 @@ def attach_seed(cfg: dict) -> list:
     to_msm2 = lambda v: np.array([v[0], v[2], -v[1]])
     direction = lambda v: to_msm2(turn(to_gta(v)))
     point = lambda v: to_msm2(spot + turn(to_gta(v) - origin))
-    data[0x24:0x2c] = bytes(8)  # static attach in the host; no pointer into the MSM2 recording
+    if any(data[0x24:0x2c]):
+        raise RuntimeError(f"{sdir}: first swing attaches to an entity; its local points need the entity transform")
     for off in (0x2c, 0x38):
         struct.pack_into("<3f", data, off, *point(np.array(struct.unpack_from("<3f", data, off))))
     struct.pack_into("<3f", data, 0x6c, *direction(np.array(struct.unpack_from("<3f", data, 0x6c))))
-    velocity = direction(np.array([float(ex[row][k]) for k in ("vx", "vy", "vz")]))
+    velocity = direction(v)
     forward = direction(f)
     camera = np.vstack([*(direction(r) for r in cam[:3]), point(cam[3])])
     return [row, data.hex(), *map(float, point(p)), *map(float, velocity), float(forward[0]), float(forward[2]),

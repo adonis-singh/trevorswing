@@ -521,3 +521,14 @@
   git diff --check pass. Cache evidence: data/scratch/sidebyside/resume/prep.log.
 - Windows begin on the named seeded attach; overlay labels its row. Setup teleport is outside the shown
   segment; all subsequent camera/state/landing checks remain. No render or acceptance evidence yet.
+
+## 2026-10-03 11:11 — Seed input velocity and search frame
+
+- The export velocity is the completed row's finite difference; using it at OnEnter fed the swing output back
+  as its input. Cache now takes fn_13371b0's pre mover and computes 0x350f0e0 (pos-prev-platform)/dt in float32.
+  Launch row137 input (-1.31819415,-18.55587769,-6.87477875), wall row153 (6.94513798,-17.74098396,0.87457597),
+  in original MSM2 axes. Evidence: resume/seed_velocity.log. No approximated velocity seed remains.
+- Reported to lead: reset()->moverReset() loses Seed::vel before SwingInitVelocity reads MoverVelocity; seeded
+  entry needs initialized mover history. The lead owns this host seed path. Offline search waits for that fix.
+- sbs_spot turned checks now use the recording's first 2m travel, same as gta_turn and the seed, even when the
+  shown window starts mid-swing. Both configs' 30/48 checks have identical rounded XY under search vs replay.
