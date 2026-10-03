@@ -1444,7 +1444,7 @@ struct CornerW final : wc::CornerWorld {
     wc::RootMotion GraphFrameRoot() override { return m.clipSoFar(); }
     bool CrawlBit() override { return (m.macro & 0x4000) != 0; }
     void LandAudio() override {}
-    void MoverStop() override {}
+    void MoverStop() override { msm2::mover::Hold(m.mv(), m.hm); }
     void LeaveCrawl() override { wc::LeaveCrawl({false, 0, 0}, sw); }
     // ---- driver
     void DriverOnEnter() override { wc::BaseOnEnter(m.cornerD.b, mw); }
