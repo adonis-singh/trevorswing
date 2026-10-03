@@ -201,3 +201,16 @@ speaker oracle40000 cases/120001 checks0, half with LFE output. Complete voice
 oracle mixed-LFE coverage20000 voices plus20000 routing cases/120000 checks0.
 Pure-LFE2D, height/ambisonic3D and actual Player/voice/gain/timing remain open.
 Evidence docs/log/character-audio.md, speaker-output-lfe and voice-matrix-lfe logs.
+
+
+## Voice gain matrices
+
+UpdateVoiceChannelGains reproduces complete4db9730/4d6ab60 around existing
+panners. Actual gain state contains panning, optional output-channel gains and
+channel config; actual parameter context contains accumulation mode and optional
+vf6 maximum override. Per-frame weights apply after channel gains. One frame
+replaces the matrix; multiple frames sum in mode1, otherwise retain greatest
+magnitude per entry (ties choose new), including native vector/tail NaN behavior.
+Native+portable20000 gain calls/60000 whole-output/order/input checks0, combined
+routing/voice/gain180000 checks0. Actual voice allocation/PCM accumulation and
+parameter/HDR timing remain open. See docs/log/character-audio.md, voice-gain-*.

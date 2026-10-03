@@ -2,6 +2,7 @@
 #include "msm2/wwise_matrix.h"
 #include "msm2/wwise_pan2d.h"
 #include "tse/simd.h"
+#include "../../engine/src/core/lifted/crt.h"
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -121,5 +122,86 @@ void UpdateVoiceChannelMatrix(bool force,uint32_t input,VoiceChannelMatrix& voic
     if(at>=matrix.size())throw std::invalid_argument("incomplete native LFE voice matrix storage");
     matrix[at]=1;
   }
+}
+
+namespace gain {
+#include "../../engine/src/core/lifted/runtime.h"
+uint64_t G(uint64_t rva) {return 0x140000000ull+rva;}
+struct Context {
+  VoiceGainEnv& env;
+  std::array<uint8_t,0x200> device{};
+  const void* overrideIdentity;
+};
+thread_local Context* active=nullptr;
+[[noreturn]] void unsupportedAmbisonic() {throw std::invalid_argument("unsupported ambisonic voice accumulation");}
+uint64_t resolveDevice() {
+  const auto* device=active->env.Device();
+  if(!device)return 0;
+  active->device[0xf8]=uint8_t(device->headphones);
+  return reinterpret_cast<uint64_t>(active->device.data());
+}
+bool overrideMaximum(uint64_t receiver) {
+  if(reinterpret_cast<const void*>(receiver)!=active->overrideIdentity)
+    throw std::logic_error("voice accumulation override receiver differs");
+  return active->env.OverrideMaximum();
+}
+void pan2D(LiftCpu& c) {
+  const uint32_t input=rd<uint32_t>(c.g[4]+0x28),output=rd<uint32_t>(c.g[4]+0x30);
+  Pan2D(lane0(c.x[0]),lane0(c.x[1]),lane0(c.x[2]),lane0(c.x[3]),uint8_t(rd<uint32_t>(c.g[4]+0x20)),
+        input,output,{reinterpret_cast<float*>(rd<uint64_t>(c.g[4]+0x38)),MatrixSize(input,output)});
+}
+void panFrames(LiftCpu& c) {
+  const uint32_t count=uint32_t(c.g[8]),perFrame=rd<uint32_t>(c.g[4]+0x30);
+  const auto* device=reinterpret_cast<const uint8_t*>(rd<uint64_t>(c.g[4]+0x38));
+  if(device!=active->device.data()+0xc8)throw std::logic_error("voice panner device receiver differs");
+  MixChannelFrames(*reinterpret_cast<const ChannelMixSettings*>(c.g[1]),
+      {reinterpret_cast<const SpatialFrame*>(c.g[2]),count},uint32_t(c.g[9]),
+      rd<uint32_t>(c.g[4]+0x20),rd<uint32_t>(c.g[4]+0x28),perFrame,device[0x30]!=0,
+      rd<uint64_t>(c.g[4]+0x40)!=0,active->env,
+      {reinterpret_cast<float*>(rd<uint64_t>(c.g[4]+0x48)),size_t(count)*perFrame});
+}
+#include "gain.inc"
+template<class T> void put(void* ptr,size_t offset,const T& value) {
+  std::memcpy(static_cast<uint8_t*>(ptr)+offset,&value,sizeof value);
+}
+}
+void UpdateVoiceChannelGains(bool force,uint32_t input,std::span<const SpatialFrame> frames,std::span<const float> gains,
+                            const VoiceGainSettings& settings,VoiceChannelMatrix& voice,VoiceGainEnv& env) {
+  const uint32_t output=(voice.output&0xf00)==0x300?voice.alternate:voice.output;
+  const size_t size=MatrixSize(input,output),clearSize=MatrixStride(output)*(voice.alternate&255);
+  //Bound the exported lifted stack; never truncate native matrices or prepared frames.
+  if(frames.empty()||gains.size()<frames.size()||voice.current.size()<(frames.size()>1?std::max(size,clearSize):size)||
+      frames.size()*size>8192||!(input&255)||!(output&255))
+    throw std::invalid_argument("incomplete native voice gain storage or lifted stack capacity");
+  if(settings.panning&&!voice.settings.positioned&&!force&&!(voice.routingFlags&2)&&frames.size()==1&&
+      voice.previous.size()<size)
+    throw std::invalid_argument("incomplete previous voice gain matrix storage");
+  if(!settings.outputGains.empty()&&settings.outputGains.size()<size_t(std::popcount(settings.outputGainConfig>>12)))
+    throw std::invalid_argument("incomplete native output-channel gains");
+  std::array<uint8_t,0x98> state{};
+  std::array<uint8_t,0x120> nativeVoice{};
+  std::array<uint8_t,0x1b0> routing{};
+  std::array<uint8_t,16> outer{},modeOuter{};
+  std::array<uint8_t,0x1d0> context{};
+  std::array<uint8_t,0x40> modeNode{};
+  std::array<uint8_t,8> overrideObject{};
+  gain::put(state.data(),0x30,settings.outputGains.empty()?nullptr:settings.outputGains.data());
+  gain::put(state.data(),0x38,settings.outputGainConfig);state[0x94]=uint8_t(settings.panning);
+  gain::put(nativeVoice.data(),0x5c,voice.settings);
+  gain::put(nativeVoice.data(),0xc8,voice.output);gain::put(nativeVoice.data(),0xd0,voice.alternate);
+  gain::put(nativeVoice.data(),0x108,voice.current.data());gain::put(nativeVoice.data(),0x110,voice.previous.data());
+  gain::put(routing.data(),0x160,outer.data());gain::put(routing.data(),0x1a8,voice.routingFlags);
+  gain::put(outer.data(),8,context.data());gain::put(context.data(),8,modeOuter.data());
+  gain::put(modeOuter.data(),8,modeNode.data());modeNode[0x3a]=settings.accumulationMode;
+  gain::put(context.data(),0x1c0,voice.hasParameters?&state:nullptr);
+  gain::put(context.data(),0x1c8,settings.hasMaximumOverride?overrideObject.data():nullptr);
+  gain::Context scoped{env,{},overrideObject.data()};
+  struct Scope {
+    gain::Context* prior;
+    explicit Scope(gain::Context* p):prior(gain::active) {gain::active=p;}
+    ~Scope() {gain::active=prior;}
+  } scope(&scoped);
+  gain::f4db9730::voiceGain(state.data(),uint32_t(frames.size()),nullptr,gains.data(),frames.data(),
+                          uint32_t(force),input,routing.data(),nativeVoice.data());
 }
 }  // namespace msm2::wwise

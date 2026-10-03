@@ -1,4 +1,4 @@
-// Original4db8a30, full4dc5690 and2D fallback4dc50e0; device caches/parameter service are controlled.
+// Original4db8a30/4db92a0/4db9730 and complete panner/accumulation query; actual services controlled.
 #include "msm2/wwise_mix.h"
 #include "msm2/wwise_matrix.h"
 #include "oracle.h"
@@ -22,13 +22,15 @@ struct Tables {
   std::array<std::array<PanVector,9>,8> pairs;
   std::array<PanVector,32> samples;
 } tables;
-struct Env : VoiceChannelEnv {
+struct Env : VoiceGainEnv {
   bool pairsAvailable=true,samplesAvailable=true,parameterFound=true,parameterWrites=true;
   uint32_t sampleCount=4;
   float parameterValue=0;
   uint32_t busConfig=0;
   bool deviceAvailable=true;
   VoicePanDevice panDevice{};
+  bool maximumOverride=false;
+  bool OverrideMaximum() override {calls.push_back({7,uint32_t(maximumOverride),0,{}});return maximumOverride;}
   std::vector<Call> calls;
   uint32_t BusChannelConfig() override {calls.push_back({4,busConfig,0,{}});return busConfig;}
   void DeviceQuery() {calls.push_back({5,0,0,{}});}
@@ -53,6 +55,7 @@ struct Env : VoiceChannelEnv {
 const void* device;
 const void* parameters;
 const void* source;
+const void* overrideIdentity;
 uint32_t control,accum;
 size_t boundaryBad=0;
 struct SampleRecord { const PanVector* data;uint32_t count,reserved; };
@@ -77,6 +80,9 @@ MSABI const void* ResolveDevice(const void* bus) {
   boundaryBad+=bus!=&env.panDevice;env.DeviceResolve();
   return env.deviceAvailable?static_cast<const uint8_t*>(device)-0xc8:nullptr;
 }
+MSABI bool OverrideMaximum(const void* receiver) {
+  boundaryBad+=receiver!=overrideIdentity;return env.OverrideMaximum();
+}
 template<class T> void Put(void* p,size_t at,T value) {std::memcpy(static_cast<uint8_t*>(p)+at,&value,sizeof value);}
 }
 int main() {
@@ -90,13 +96,15 @@ int main() {
   const auto build=o.fn<MSABI void (*)(uint32_t,const float*,void*)>(0x4dc1f20);
   const auto mix=o.fn<MSABI void (*)(const void*,const SpatialFrame*,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,const void*,const void*,float*)>(0x4db8a30);
   const auto voiceMix=o.fn<MSABI void (*)(uint8_t,uint32_t,const void*,void*)>(0x4db92a0);
+  const auto gainMix=o.fn<MSABI void (*)(const void*,uint32_t,const void*,const float*,const SpatialFrame*,uint8_t,
+                                        uint32_t,const void*,void*)>(0x4db9730);
   const std::array<float,3> angles{0.7f,1.6f,2.6f};
   for(uint32_t count=2;count<=7;++count) { auto* ptr=tables.pairs[count].data();build(0x100|count,angles.data(),&ptr); }
   std::mt19937 rng(0x4db8a30);
   constexpr uint32_t masks[]={4,3,7,0x603,0x607,0x633,0x637};
   constexpr float knobs[]={0,0.25f,0.5f,0.75f,1};
   constexpr float blends[]={-1,0,0.25f,0.5f,1,1.5f};
-  size_t checks=0,bad=0,frameCount=0,serviceCalls=0,blendCalls=0,voiceCalls=0;
+  size_t checks=0,bad=0,frameCount=0,serviceCalls=0,blendCalls=0,voiceCalls=0,gainCalls=0,gainFrames=0,overrides=0;
   const auto check=[&](bool good,unsigned mode,unsigned scene,const char* label) {
     ++checks;if(!good && bad++<12)std::printf("mode%u scene%u %s differs\n",mode,scene,label);
   };
@@ -162,7 +170,7 @@ int main() {
       env.busConfig=n%13==0?0x300:voiceOutput;env.deviceAvailable=rng()%4;
       settings.positioned=uint8_t(lfeOnly?1:rng()%3);const bool force=rng()%2;const uint32_t routingFlags=rng();
       std::array<uint8_t,0x1b0> sourceBody{};source=sourceBody.data();
-      std::array<uint8_t,16> sourceOuter{};std::array<uint8_t,0x1c8> sourceInner{};
+      std::array<uint8_t,16> sourceOuter{};std::array<uint8_t,0x1d0> sourceInner{};
       Put(sourceBody.data(),0x160,sourceOuter.data());Put(sourceBody.data(),0x1a8,routingFlags);
       Put(sourceOuter.data(),8,sourceInner.data());Put(sourceInner.data(),0x1c0,parameters);
       const uint32_t voiceSize=std::max(MatrixSize(voiceInput,voiceOutput),MatrixSize(alternate,voiceOutput));
@@ -186,11 +194,64 @@ int main() {
       check(env.calls==nativeVoiceCalls&&voiceBad==0&&boundaryBad==0,mode,n,"voice bus/device/panner/parameter order and arguments");
       check(nativeVoice==beforeVoice&&sourceBody==beforeSource&&previous==beforePrevious,mode,n,"voice/source/previous preservation");
       voiceCalls+=nativeVoiceCalls.size();
+
+      // Complete gain caller and its actual4d6ab60 query; mode/property/vf6 fixture remains unmodified native code.
+      std::array<uint8_t,16> modeOuter{};std::array<uint8_t,0x40> modeNode{};
+      std::array<const void*,7> overrideVtable{};overrideVtable[6]=reinterpret_cast<const void*>(&OverrideMaximum);
+      const void* overrideObject=overrideVtable.data();overrideIdentity=&overrideObject;
+      const bool hasOverride=rng()%2;env.maximumOverride=rng()%2;const uint8_t authoredMode=uint8_t(rng());
+      Put(sourceInner.data(),8,modeOuter.data());Put(modeOuter.data(),8,modeNode.data());modeNode[0x3a]=authoredMode;
+      Put(sourceInner.data(),0x1c8,hasOverride?overrideIdentity:nullptr);
+      const bool panning=rng()%2;
+      const uint32_t gainMask=n%3==0?(voiceOutput>>12):((masks[rng()%7]|(rng()%2?8:0))&uint32_t(rng()));
+      const uint32_t gainConfig=0x100|std::popcount(gainMask)|(gainMask<<12);
+      std::vector<float> outputGains(std::popcount(gainMask));
+      for(auto& g:outputGains)g=float(int32_t(rng()%257)-128)/64;
+      const bool haveOutputGains=n%5!=0&&!outputGains.empty();
+      std::array<uint8_t,0x98> gainState{};
+      gainState[0x94]=uint8_t(panning);Put(gainState.data(),0x30,haveOutputGains?outputGains.data():nullptr);
+      Put(gainState.data(),0x38,gainConfig);
+      std::vector<float> weights(count);
+      for(auto& w:weights)w=float(int32_t(rng()%257)-128)/64;
+      if(n%19==0)weights[0]=std::bit_cast<float>(0x7fc34261u);
+      if(n%41==0)weights.back()=std::bit_cast<float>(0x80000001u);
+      if(n%53==0)weights.back()=std::bit_cast<float>(0xff800000u);
+      voiceActual=voiceExpected;
+      const bool gainAlias=n%29==0,previousAlias=n%37==0;
+      Put(nativeVoice.data(),0x110,previousAlias?voiceExpected.data()+8:previous.data()+8);
+      state.previous=previousAlias?std::span(voiceActual).subspan(8,voiceSize):std::span(previous).subspan(8,voiceSize);
+      state.current=std::span(voiceActual).subspan(8,voiceSize);
+      const auto beforeGainState=gainState;const auto beforeGainVoice=nativeVoice;const auto beforeGainInner=sourceInner;
+      const auto beforeGainFrames=frames;const auto beforeWeights=weights,beforeOutputGains=outputGains;
+      env.calls.clear();boundaryBad=0;
+      gainMix(gainState.data(),count,nullptr,gainAlias?voiceExpected.data()+8:weights.data(),frames.data(),uint8_t(force),
+              voiceInput,source,nativeVoice.data());
+      const auto nativeGainCalls=env.calls;const auto gainBad=boundaryBad;env.calls.clear();boundaryBad=0;
+      VoiceGainSettings gainSettings{panning,haveOutputGains?std::span(outputGains):std::span<const float>{},
+                                      gainConfig,authoredMode,hasOverride};
+      UpdateVoiceChannelGains(force,voiceInput,frames,
+          gainAlias?std::span<const float>(voiceActual).subspan(8,count):std::span<const float>(weights),gainSettings,state,env);
+      if(bad<4&&std::memcmp(voiceExpected.data(),voiceActual.data(),voiceExpected.size()*4))
+        for(size_t j=0;j<voiceExpected.size();++j)if(std::bit_cast<uint32_t>(voiceExpected[j])!=std::bit_cast<uint32_t>(voiceActual[j])) {
+          std::printf("  gain word%zu native%x port%x count%u input%x output%x mode%u pan%u positioned%u alias%u/%u\n",j,
+              std::bit_cast<uint32_t>(voiceExpected[j]),std::bit_cast<uint32_t>(voiceActual[j]),count,voiceInput,voiceOutput,
+              authoredMode,panning,settings.positioned,gainAlias,previousAlias);break;
+        }
+      check(std::memcmp(voiceExpected.data(),voiceActual.data(),voiceExpected.size()*4)==0,mode,n,"gain whole output/padding/guards");
+      check(env.calls==nativeGainCalls&&gainBad==0&&boundaryBad==0,mode,n,"gain device/panner/parameter/override order and arguments");
+      check(gainState==beforeGainState&&nativeVoice==beforeGainVoice&&sourceInner==beforeGainInner&&sourceBody==beforeSource&&
+            previous==beforePrevious&&std::memcmp(frames.data(),beforeGainFrames.data(),frames.size()*sizeof(SpatialFrame))==0&&
+            std::memcmp(weights.data(),beforeWeights.data(),weights.size()*4)==0&&
+            std::memcmp(outputGains.data(),beforeOutputGains.data(),outputGains.size()*4)==0,mode,n,"gain state/input preservation");
+      gainCalls+=nativeGainCalls.size();gainFrames+=count;
+      for(const auto& call:nativeGainCalls)overrides+=call.kind==7;
     }
   }
   simd::setcsr(oldCsr);
   std::printf("wwise-mix:20000 complete routing cases/%zu prepared frames/%zu service calls/%zu parameter reads/%zu checks/%zu mismatches\n",
               frameCount,serviceCalls,blendCalls,checks,bad);
   std::printf("voice-matrix20000 complete dispatch cases/%zu services (default/copy/2D/positioned/LFE)/%zu total differences\n",voiceCalls,bad);
+  std::printf("voice-gain:20000 complete calls/%zu frames/%zu services/%zu optional overrides/%zu total differences\n",
+              gainFrames,gainCalls,overrides,bad);
   return bad?1:0;
 }

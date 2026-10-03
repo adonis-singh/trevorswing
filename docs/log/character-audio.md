@@ -631,3 +631,32 @@ Logs speaker-output-lfe{,-portable}.log and voice-matrix-lfe{,-portable}.log.
 Horizontal output-LFE is now supported in the enclosing matrix dispatch.
 Height/ambisonic3D and pure-LFE2D remain explicit unsupported domains. Actual
 Player PCM/gain accumulation, voice lifetime and native timing are still open.
+
+## 2026-10-04 01:26 — Native voice gain accumulation
+
+UpdateVoiceChannelGains ports complete4db9730 with its4d6ab60 accumulation
+query. Gain state supplies actual panning+94/output gains+30/config+38; routing
+supplies actual parameter context+8→8,+3a mode and optional+1c8/vf6 override.
+Required device/cache/parameter/override services remain caller-owned. Finished
+MixChannelFrames/Pan2D are reused through their typed APIs, no second DSP body.
+Native frame weighting, output-channel matching, sum versus greatest-magnitude
+selection, ties, LFE, padding and vector/scalar NaN operand order are retained.
+Height/ambisonic and pure-LFE2D dependencies remain explicit unsupported paths.
+
+Extended the existing mix oracle with original COMPLETE4db9730/4d6ab60 and
+unmodified panner/helper tree. Actual optional vf6, device/cache/parameter services
+are controlled. Native+portable20000 gain calls/89842 prepared frames/79723
+services/8696 override calls:60000 whole-output/order/input checks0. Includes
+aliased gain input, aliased previous matrix, unavailable devices/caches, all mode
+bits, optional override, negative/subnormal/infinite/NaN gains and both CSR modes.
+Combined original routing/voice/gain fixture180000 checks0. Logs voice-gain-
+{oracle,portable}.log. Existing native shared voice/LFE4/4 CTestPASS on814f1c5bc;
+new gain bundle shared check follows publication. No actual Player PCM/voice
+allocation, native subscription/HDR scheduling or audible/Feel acceptance claim.
+
+Read COMPLETE next enclosing4e3aa80 caller (voice-update-caller.asm): selects
+listener rays, optional spread normalization, resolves live listener4dbacd0,
+resizes output matrices on actual channel count changes, swaps previous/current,
+updates cached settings4e3ade0, prepares frames, invokes this gain caller and
+notifies4db7520. Actual routing/listener/matrix allocation/context services needed.
+This trace is located, not a completed enclosing runtime port.

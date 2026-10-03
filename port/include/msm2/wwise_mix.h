@@ -39,4 +39,19 @@ struct VoiceChannelEnv : ChannelMixEnv {
 };
 //4db92a0: default/retained/2D/positioned routing, reusing the checked matrix and panner ports.
 void UpdateVoiceChannelMatrix(bool force,uint32_t input,VoiceChannelMatrix&,VoiceChannelEnv&);
+
+struct VoiceGainSettings {
+  bool panning;                         //native gain state+94
+  std::span<const float> outputGains;    //native gain state+30; empty means absent
+  uint32_t outputGainConfig;            //native gain state+38
+  uint8_t accumulationMode;             //actual parameter context+8→8,+3a
+  bool hasMaximumOverride;             //actual parameter context+1c8
+};
+struct VoiceGainEnv : VoiceChannelEnv {
+  virtual bool OverrideMaximum() = 0;   //actual optional context+1c8,vf6
+};
+//4db9730 with complete4d6ab60 query: per-frame/output gains, sum or maximum-magnitude accumulation.
+//Prepared frames, per-frame gains and routing/voice/context fields are actual caller inputs.
+void UpdateVoiceChannelGains(bool force,uint32_t input,std::span<const SpatialFrame>,std::span<const float> gains,
+                            const VoiceGainSettings&,VoiceChannelMatrix&,VoiceGainEnv&);
 }  // namespace msm2::wwise

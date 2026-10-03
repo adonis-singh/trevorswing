@@ -1189,6 +1189,16 @@ cases+20000 routing cases/120000 checks0. Actual Player/gain/voice/timing wiring
 still open, height/ambisonic3D and pure-LFE2D unsupported; no audible/Feel claim.
 Evidence docs/log/character-audio.md, speaker-output-lfe and voice-matrix-lfe logs.
 
+## 2026-10-04 01:26 — Native per-frame voice gains (character-audio)
+
+Complete4db9730/4d6ab60 reuses checked panners for per-frame/output gains and
+sum/maximum-magnitude accumulation. Original complete helper tree native+portable
+20000 gain calls/89842 frames/60000 whole-output/order/input checks0; combined
+routing/voice/gain180000 checks0. Gain/prior aliases, mode/override, device misses,
+LFE and vector/scalar NaN behavior covered. Actual voice/context/PCM and native
+parameter/HDR timing remain required; Player centered diagnostic/no Feel.
+Evidence docs/log/character-audio.md and scratch/character-audio/voice-gain-*.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
