@@ -7,6 +7,11 @@ add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp src/core/light
 target_include_directories(tse_core PUBLIC include)
 target_link_libraries(tse_core PUBLIC tse_winemath)
 
+add_library(tse_character STATIC src/character/retarget.cpp)
+target_link_libraries(tse_character PUBLIC tse_core msm2port)
+add_executable(tse_driving_retarget tests/driving_retarget.cpp)
+target_link_libraries(tse_driving_retarget PRIVATE tse_character)
+
 add_library(tse_physics STATIC src/physics/collision.cpp)
 target_link_libraries(tse_physics PUBLIC tse_core)
 

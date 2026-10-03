@@ -850,3 +850,22 @@ Fresh dev/initanim-graph-inputs on published b4defc60: all4 captured variable/ta
 processor20/0, table940/0, graph1/0, input checks4/0. Three other graph calls remain explicitly approximate
 (random/nested/unavailable graph boundaries); this prefix does not close the historical whole-set failure.
 Pinned high_swings5666 still fails1/14 graph checks and is retained. Logs initanim_snapshot_{fresh,legacy}.log.
+
+## 10-03 13:56 Standalone driving pose adaptation WIP
+
+The user approved GTA driving clips/timing/IK on Peter, standalone only (board13:09). DrivingRetargeter takes
+GTA character-space object matrices in imported ped bone order and the selected MSM2 model/rig. It reads the
+existing anim/bonemap.tsv; its57 mappings share the same rest aim/side alignment as the inverse GTA-host
+adaptation. World rotation deltas transfer through the rest alignment, aimed bones follow their source
+segment, leaf alignment follows parents, and unmapped local transforms stay at the selected rig bind.
+Root offsets use target/source leg length; actor/seat placement remains the caller's parent transform.
+Native2928670 rebuilds the target model matrices. Source bone->target joint lookup is available for the
+native solver adapter. This is a pose boundary; vehicle clip selection, task clocks, seat attachment and
+final hand/foot IK remain open with engine-ambient. Game consumption remains engine-render-owned.
+
+Installed asset inventory:111 veh@std@ dictionaries,29 driver-seat sets. Scratch import of7 sets (base,
+enter_exit, idle_a..e) contains90 clips/181 animations. No shared cache was overwritten. Native GTA clip
+oracle:24187790 evaluations +11765 mover samples +200000 extractor +36200 mover delta checks, all zero
+mismatches. Logs driving_{catalog,clip_import,clip_oracle}.log under data/scratch/anim-blend. The new adaptation
+test samples each source clip at17 times and checks every mapped aim's world direction on each target rig;
+no native Peter-driving reference exists for the approved adaptation. Validation pending the shared build.
