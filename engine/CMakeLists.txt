@@ -105,9 +105,12 @@ target_include_directories(tse_vehicle_host_replay PRIVATE include)
 target_link_libraries(tse_vehicle_host_replay tsrec tse_vehicle)
 
 # Traffic and population: GTA's path nodes (paths.tsc) and the AI over them.
-add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/lifted.cpp)
+add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/lifted.cpp src/traffic/frame.cpp)
 target_link_libraries(tse_traffic PUBLIC tse_core tse_winemath)
 target_compile_options(tse_traffic PRIVATE -msse4.1)
+add_executable(tse_frame_oracle tests/frame_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_frame_oracle tse_traffic)
+add_test(NAME frame_oracle COMMAND tse_frame_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 # paths.tsc vs the regions a running game holds (gta_paths_probe.py dump).
 add_executable(tse_paths_live tests/paths_live.cpp)
 target_link_libraries(tse_paths_live tse_traffic)
