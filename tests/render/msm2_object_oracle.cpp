@@ -31,6 +31,8 @@ int main() {
     const auto exe=pe::map(install+"/Spider-Man2.exe");
     const auto ucrt=pe::map(std::string(std::getenv("HOME"))+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
     *reinterpret_cast<uint64_t*>(exe.va(0x529b7d8))=ucrt.export_va("roundf");
+    // Original CRT initializer completes the runtime identity at a019980.
+    reinterpret_cast<void(MSABI*)()>(exe.va(0x294fa0))();
     const auto init=reinterpret_cast<void(MSABI*)(void*,const void*)>(exe.va(0x2b16b20));
     const auto pack=reinterpret_cast<void(MSABI*)(const void*,void*)>(exe.va(0x2b18450));
     const auto transform=reinterpret_cast<void(MSABI*)(void*,const void*,const void*,const void*)>(exe.va(0x2cf5bd0));
