@@ -91,6 +91,15 @@ struct Material {
     std::string texture;
   };
   std::vector<Slot> slots;
+  // Material 0xe1275683; graph 0xbc93fb5e's 0x120-byte passes and 0x1a915d8d's default +0xf4 field.
+  std::array<uint8_t, 80> sceneHeader{};
+  struct GraphPass { uint64_t flags; float value110, value114, value118; uint8_t type; };
+  std::vector<GraphPass> graphPasses;
+  uint64_t graphFlags = 0;
+  int16_t graphValueF4 = 0;
+  // 0x77d77983 = 64-byte packed BRDF + 64-byte override mask; graph defaults are 0xbb85a495's first 64 bytes.
+  std::vector<uint32_t> brdfOverride;
+  std::array<uint32_t, 16> graphBrdfDefaults{};
 };
 Material LoadMaterial(const Archives& a, std::string_view path);
 

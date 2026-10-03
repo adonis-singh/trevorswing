@@ -29,6 +29,10 @@ struct Msm2MaterialGpuInput {
 };
 // The 96-byte MaterialGpu record sent by CS_MaterialRegistry. No graphics API or diagnostic defaults.
 std::array<uint32_t, 24> msm2MaterialGpu(const Msm2MaterialGpuInput& input);
+// Render material configuration globals at c144158/170/174/178/1d8/1dc, supplied by the scene.
+struct Msm2MaterialSettings { float value158, value170, value174, value178, value1D8, value1DC; };
+// Asset initialization (0x2ae5dc0), relevant ready-graph fields (0x2ae5160), and BRDF mask merge (0x2ae6f70).
+std::array<uint32_t, 24> msm2MaterialGpu(const msm2::assets::Material& asset, const Msm2MaterialSettings& settings);
 
 // The 16 words 0x2b22030 writes, with the managed-buffer offsets still relative to the input record.
 std::array<uint32_t, 16> msm2Subset(const std::array<uint32_t, 32>& record);

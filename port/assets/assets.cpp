@@ -319,6 +319,31 @@ Material LoadMaterial(const Archives& a, std::string_view path) {
   m.graph = baked ? Normalize(path) : Normalize(built + std::strlen(built) + 1);
   const std::vector<uint8_t> gb = baked ? std::vector<uint8_t>{} : a.Extract(m.graph);
   const Dat1 gd = baked ? md : Dat1(gb);
+  const auto header = md.Section(0xE1275683);
+  if (header.size() != m.sceneHeader.size()) Fail("material scene header size:", path);
+  std::memcpy(m.sceneHeader.data(), header.data(), header.size());
+  const auto passes = gd.Find(0xBC93FB5E);
+  if (passes.size() % 0x120) Fail("material graph pass size:", path);
+  for (size_t i = 0; i < passes.size(); i += 0x120) {
+    const uint8_t* p = passes.data() + i;
+    m.graphPasses.push_back({Get<uint64_t>(p + 0x108), Get<float>(p + 0x110), Get<float>(p + 0x114), Get<float>(p + 0x118), p[0x104]});
+    m.graphFlags |= m.graphPasses.back().flags;
+  }
+  const auto graphScene = gd.Find(0x1A915D8D);
+  if (!graphScene.empty()) {
+    if (graphScene.size() != 8) Fail("material graph scene header size:", path);
+    m.graphValueF4 = Get<int16_t>(graphScene.data() + 4);
+  }
+  const auto brdf = md.Find(0x77D77983), graphBrdf = gd.Find(0xBB85A495);
+  if (!brdf.empty()) {
+    if (brdf.size() != 128) Fail("material BRDF override size:", path);
+    m.brdfOverride.resize(32);
+    std::memcpy(m.brdfOverride.data(), brdf.data(), 128);
+  }
+  if (!graphBrdf.empty()) {
+    if (graphBrdf.size() != 128) Fail("material graph BRDF default size:", path);
+    std::memcpy(m.graphBrdfDefaults.data(), graphBrdf.data(), 64);
+  }
   // A graph without material constants has no defaults and keys, one without textures no slots.
   auto section = [&](uint32_t tag) { return gd.Has(tag) ? gd.Section(tag) : std::span<const uint8_t>{}; };
   auto defaults = section(0xA59F667B);

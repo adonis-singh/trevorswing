@@ -58,6 +58,59 @@ std::array<uint32_t, 24> msm2MaterialGpu(const Msm2MaterialGpuInput& m) {
     return out;
 }
 
+std::array<uint32_t, 24> msm2MaterialGpu(const msm2::assets::Material& a, const Msm2MaterialSettings& settings) {
+    auto read = [&]<class T>(size_t offset) { T value; std::memcpy(&value, a.sceneHeader.data()+offset, sizeof value); return value; };
+    Msm2MaterialGpuInput m;
+    m.flags = read.operator()<uint64_t>(8);
+    if (m.flags & 0x18000000) throw std::runtime_error("MSM2 specialized material scene initialization is not ported");
+    m.value70 = read.operator()<float>(0x30), m.value74 = read.operator()<float>(0x34);
+    if (!(m.flags & 8) && (m.flags & 0x1c0) && m.value74 == 0) m.value74 = std::bit_cast<float>(0x3b008081u);
+    m.value78 = read.operator()<float>(0x38);
+    if (m.value78 <= 0) m.value78 = -settings.value178;
+    m.valueB8 = a.sceneHeader[0x3e], m.valueF4 = read.operator()<int16_t>(0x42);
+    m.valueE0 = read.operator()<uint32_t>(0x44), m.graphFlags = a.graphFlags;
+    m.fadeStart = a.sceneHeader[0x40], m.fadeEnd = a.sceneHeader[0x41];
+    if (!m.fadeEnd || m.fadeEnd <= m.fadeStart) {
+        auto quantize = [](float f) {
+            const float clamped = simd::cvtss_f32(simd::min_ss(simd::max_ss(simd::set_ss(f),simd::set_ss(0)),simd::set_ss(1)));
+            return uint8_t(simd::cvttss_si32(simd::set_ss(simd::add_ss(simd::mul_ss(clamped,255.f),0.5f))));
+        };
+        m.fadeStart = quantize(settings.value1DC);
+        m.fadeEnd = quantize(simd::add_ss(settings.value1D8,settings.value1DC));
+    }
+    // Special material families return before ready-graph initialization in 0x2ae5160.
+    if (!(m.flags & 0x18000000)) {
+        m.runtimeFlags = 0x80;
+        if (m.graphFlags & 0xc0) m.runtimeFlags |= 0x200;
+        for (const auto& pass : a.graphPasses) {
+            m.passes.push_back({pass.flags,pass.value114,0}); // +0x48 is initialized to zero by 0x2aeedc0.
+            if (pass.flags & 0x2000) m.runtimeFlags |= 0x4000000;
+        }
+        if (m.value78 <= 0) {
+            m.value78 = -settings.value178;
+            if (!a.graphPasses.empty() && a.graphPasses[0].value118 > 0) m.value78 = a.graphPasses[0].value118;
+            else if (m.value78 <= 0 && a.graphPasses.size() > 1) {
+                const auto first = a.graphPasses[0].flags, second = a.graphPasses[1].flags;
+                if ((first & 0xc0) && !(second & 0xc0)) m.value78 = -settings.value170;
+                else if ((first & 0x1000000) && !(second & 0x1000000)) m.value78 = -settings.value158;
+                else if ((first & 8) && !(second & 8)) m.value78 = -settings.value174;
+            }
+        }
+        if (!m.valueF4) m.valueF4 = a.graphValueF4;
+        if (!a.graphPasses.empty() && a.graphPasses.back().type == 9) m.runtimeFlags &= ~0x80u;
+    }
+    std::array<uint32_t,16> brdf;
+    if (!a.brdfOverride.empty()) {
+        if (a.brdfOverride.size()!=32) throw std::runtime_error("MSM2 material BRDF override needs values and mask");
+        for (size_t i=0;i<brdf.size();++i) {
+            const uint32_t mask=a.brdfOverride[16+i];
+            brdf[i]=(a.graphBrdfDefaults[i]&~mask)|(a.brdfOverride[i]&mask);
+        }
+        m.brdf=&brdf;
+    }
+    return msm2MaterialGpu(m);
+}
+
 std::vector<Msm2Matrix> msm2SkinMatrices(const msm2::assets::Model& model, const msm2::pose::Pose& pose) {
     if (pose.hashes.size() != pose.model.size()) throw std::runtime_error("MSM2 entity pose hash/matrix count differs");
     std::map<uint32_t, size_t> byHash;
