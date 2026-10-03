@@ -132,6 +132,10 @@ struct Pose {
 // root's model matrix is relative to.
 Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent);
 
+// 0x2928670: full local QST in model joint order -> model matrices under parent.
+// Uses the rig's native parent indices and scale-inheritance flags after pose/IK edits.
+std::vector<Matrix> ModelMatrices(std::span<const Joint> local, const Rig& rig, const Matrix& parent);
+
 // 0x2936380(out, commands, 2): the root motion of the finished commands, from the clips' motion tracks (DAT1
 // 0xE08AA35F) blended as the commands blend the pose; out (0x78 bytes) +4 the rotation, +0x14 the translation.
 struct Root {

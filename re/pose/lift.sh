@@ -28,6 +28,7 @@ data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   --entry 0x2936380=rootRun='rcx:ptr,rdx:ptr,r8:u32->void' \
   --entry 0x293fc90=modifierBuild='rcx:u64,rdx:ptr,r8:u32,xmm3:f32,s28:f32->rax' \
   --entry 0x2940780=modifierApply='rcx:ptr,rdx:ptr->void' \
+  --entry 0x2928670=modelMatrices='rcx:ptr,rdx:ptr,r8:ptr,r9:u32->void' \
   --global 0x9efcdf0=kCompact --global 0x9efcc70=kMirrorMasks --global 0xc10e6a0='&g_cmdTimeScale' \
   --global 0x9efc190=kTranslationScale --global 0xa0199c0=kIdentityQuat \
   "${root_globals[@]}" \

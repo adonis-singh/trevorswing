@@ -153,6 +153,8 @@ int main(int argc, char** argv) {
   for (int i = 0; i < 4; ++i) parent.m[i][i] = 1.0f;
   uint64_t ran = 0, joints = 0;
   for (uint64_t tree = 0; tree < trees; ++tree) {
+    for (int row = 0; row < 4; ++row)
+      for (int col = 0; col < 3; ++col) parent.m[row][col] = r.uni(-2.0f, 2.0f);
     constexpr uint32_t kBytes = 0x4000;
     constexpr uint16_t kDepth = 16;
     std::vector<uint8_t> exeCmd(kBytes);
@@ -221,6 +223,10 @@ int main(int argc, char** argv) {
       arena.mark = 0;
     }
     const msm2::pose::Pose got = Run(port, rig, parent);
+    const auto rebuilt = msm2::pose::ModelMatrices(got.local, rig, parent);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(rebuilt.data()), rebuilt.size() * sizeof(rebuilt[0])},
+               {reinterpret_cast<const uint8_t*>(model.data() + 1), n * sizeof(model[0])},
+               "matrices rebuilt from local pose", tree);
     // Empty-only commands leave the native sampled index stream zero; the public pose identifies matrices by
     // the original model rig metadata instead, as the renderer/joint-query API requires.
     if (std::all_of(hashes.begin(), hashes.end(), [](uint32_t h) { return h == 0; })) {

@@ -397,6 +397,18 @@ Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent) {
   return out;
 }
 
+std::vector<Matrix> ModelMatrices(std::span<const Joint> local, const Rig& rig, const Matrix& parent) {
+  const uint16_t n = rig.Joints();
+  if (local.size() != n) Fail("local pose does not match the rig's joint count");
+  std::vector<Matrix> model(n + 1u);
+  model[0] = parent;  // native parent -1 reads the matrix immediately before the output
+  const auto* rec = static_cast<const uint8_t*>(rig.Record());
+  const auto* joints = reinterpret_cast<const void*>(Get<uint64_t>(rec + 8));
+  modelMatrices(model.data() + 1, local.data(), joints, n);
+  model.erase(model.begin());
+  return model;
+}
+
 Root RootMotion(const Commands& commands) {
   const ModifierScope modifiers(commands);
   if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");
