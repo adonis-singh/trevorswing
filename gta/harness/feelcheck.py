@@ -203,13 +203,15 @@ def engine_checks(directory: Path, frames: list[int]) -> dict:
     selected = {s: rows[s] for s in frames}
     native = [s for s, r in selected.items() if r["native_step"] == "1"]
     unavailable = []
-    if any(r["voice_available"] != "1" for r in selected.values()):
+    voice_ready = all(r["voice_available"] == "1" and "voice" in r for r in selected.values())
+    ragdoll_ready = all(r["ragdoll_available"] == "1" and r["ragdoll"] in ("0", "1") for r in selected.values())
+    if not voice_ready:
         unavailable.append("fall voice")
-    if any(r["ragdoll_available"] != "1" for r in selected.values()):
+    if not ragdoll_ready:
         unavailable.append("ragdoll/landing")
-    # No native rendered-pose source has been published yet; the GTA clip adapter is explicit in this logger.
+    # Renderer owns this label and emits it only after nonzero actual nativeCharacterDraws (board 10-03 18:04).
     sources = sorted({r["pose_source"] for r in selected.values()})
-    if sources:
+    if sources != ["msm2_native_pose"]:
         unavailable.append("native hero renderer (pose_source: " + ",".join(sources) + ")")
     playing = sum(rows[s]["anim_playing"] == "1" for s in native)
     ready = sum(rows[s]["native_pose_ready"] == "1" for s in native)
@@ -246,6 +248,35 @@ def engine_checks(directory: Path, frames: list[int]) -> dict:
     counts = {s: len(poses.get((s, "current"), {})) for s in native}
     pose_history = [s for s in native if s - 1 in counts and
                     poses.get((s, "previous")) != poses.get((s - 1, "current"))]
+    bad_start, voiced_landings, ragdoll = [], [], []
+    if voice_ready:
+        fall_line = lambda r: "FALL" in r["voice"] and "1" in (r["speech"], r["pain"])
+        for s in native:
+            if fall_line(rows[s]) and rows[s]["grounded"] == "1":
+                voiced_landings.append(s)
+            if s - 1 in selected and fall_line(rows[s]) and not fall_line(rows[s - 1]) and rows[s]["host_fall"] != "1":
+                bad_start.append(s)
+    if ragdoll_ready:
+        ragdoll = [s for s in native if rows[s]["ragdoll"] == "1"]
+    # Keep the full two-second native landing observation; a crop immediately after landing cannot pass.
+    from sbs_host import msm2_dts
+    cfg = json.loads((directory / "invocation.json").read_text())["config"]
+    dts = msm2_dts(cfg)
+    landings = [s for s in native if s - 1 in selected and rows[s]["grounded"] == "1" and rows[s - 1]["grounded"] == "0"]
+    landing_bad, landing_short = [], []
+    for s in landings:
+        span, window = 0.0, []
+        for n in frames[frames.index(s):]:
+            if span > LANDING_S:
+                break
+            window.append(n)
+            span += dts[n]
+        if span < LANDING_S:
+            landing_short.append(s)
+        bad = [n for n in window if n not in root or rows[n]["grounded"] != "1" or
+               root[n][1, 1] < UPRIGHT_MIN or (ragdoll_ready and rows[n]["ragdoll"] == "1")]
+        if bad:
+            landing_bad.append([s, bad[0]])
     limit_path = directory / "inputs/msm2_limits.json"
     if not limit_path.exists():
         limit_path = MSM2_LIMITS
@@ -284,11 +315,14 @@ def engine_checks(directory: Path, frames: list[int]) -> dict:
               "native_joint_counts": sorted(set(counts.values())), "native_pose_history_failures": pose_history,
               "actor_history_failures": history, "root_step_max": [worst[0], worst[1]],
               "root_invalid_rotation": bad_rotation, "camera_over_msm2": over,
+              "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": voiced_landings,
+              "ragdoll": ragdoll, "landing_falls": landing_bad, "landing_window_short": landing_short,
               "swing_facing_over_msm2": facing, "missing_msm2_limits": sorted(unknown),
               "unavailable": unavailable, "pose_sources": sources, "limits_testset": limit_data["testset"]}
     result["numeric_pass"] = bool(native) and (playing >= ANIM_PLAYING_MIN * len(native) and ready == len(native)
                               and all(counts.values()) and not pose_history and not history and not bad_rotation
-                              and worst[0] <= ROOT_STEP_MAX and not over and not facing and not unknown)
+                              and worst[0] <= ROOT_STEP_MAX and not over and not facing and not unknown
+                              and not bad_start and not voiced_landings and not ragdoll and not landing_bad and not landing_short)
     result["pass"] = result["numeric_pass"] and not unavailable
     return result
 

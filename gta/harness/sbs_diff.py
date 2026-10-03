@@ -302,8 +302,8 @@ def engine_sides(outdir: Path) -> tuple[dict, dict, int, int, dict]:
                 raise RuntimeError(f"nonfinite graph variable at row {r['frame']}: {r['hash']}")
             variables.setdefault(int(r["frame"]), {})[int(r["hash"], 16)] = value
     h = sbs_host.entry_row(cfg)
-    end = cfg["window"][1] - 1
-    if end <= h or any(s not in rows for s in range(h - 1, end + 1)):
+    end = cfg["window"][1]
+    if end <= h or any(s not in rows for s in range(h - 1, end)) or end not in erows:
         raise RuntimeError(f"incomplete engine frame window {h}-{end}")
     mp = lambda s: sbs_host.gta_point(erows[s + 1], "p")
     hp = lambda s: np.array([float(rows[s][k]) for k in "xyz"]) - [0, 0, PED_ORIGIN]

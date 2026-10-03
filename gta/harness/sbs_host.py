@@ -529,15 +529,20 @@ def decode(video: Path, wanted: list[int]):
                           f"select='between(n\\,{lo}\\,{hi})',scale={W}:{H}", "-fps_mode", "passthrough",
                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
     want = set(wanted)
-    n = lo
-    while n <= hi:
-        buf = p.stdout.read(W * H * 3)
-        if len(buf) < W * H * 3:
-            raise RuntimeError(f"{video}: ended at frame {n}, wanted up to {hi}")
-        if n in want:
-            yield n, np.frombuffer(buf, np.uint8).reshape(H, W, 3)
-        n += 1
-    p.kill()
+    try:
+        n = lo
+        while n <= hi:
+            buf = p.stdout.read(W * H * 3)
+            if len(buf) < W * H * 3:
+                raise RuntimeError(f"{video}: ended at frame {n}, wanted up to {hi}")
+            if n in want:
+                yield n, np.frombuffer(buf, np.uint8).reshape(H, W, 3)
+            n += 1
+    finally:
+        p.stdout.close()
+        if p.poll() is None:
+            p.kill()
+        p.wait()
 
 
 SCRATCH = ROOT / "data/scratch/sidebyside"
@@ -1271,6 +1276,80 @@ def font(size: int):
     return ImageFont.load_default()
 
 
+def encode_pair(out: Path, ss: list[int], mv: dict, gv: dict, mframes, gframes, mt: dict, gt: dict,
+                ltitle: str, rtitle: str, lshort: str, s_from: int, s_to: int, entry=None,
+                dts: list[float] | None = None) -> int:
+    """One SBS encoder; native output uses actual script-row durations at 60 fps, plugin output keeps its cadence."""
+    try:
+        mcur, gcur = next(mframes), next(gframes)
+    except BaseException:
+        mframes.close()
+        gframes.close()
+        raise
+    enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+                            f"{2 * PW}x{PH + STRIP}", "-r", "60", "-i", "-", "-c:v", "libx264", "-crf", "18", "-pix_fmt",
+                            "yuv420p", "-threads", "4", str(out)], stdin=subprocess.PIPE)
+    big, small = font(26), font(18)
+    vmax = max(max(mt[s][1] for s in ss if s in mt), max(gt[s][1] for s in ss)) * 1.05 + 1
+    written, elapsed = 0, 0.0
+    control = (ROOT / ".agent").resolve().parent
+    try:
+        for s in ss:
+            if any((control / f).exists() for f in ("STOP", "DONE", ".agent/swarm/msm2-harness/STOP")):
+                raise RuntimeError("SBS encoding stopped by owner/root STOP or DONE")
+            while mcur[0] < mv[s]:
+                mcur = next(mframes)
+            while gcur[0] < gv[s]:
+                gcur = next(gframes)
+            img = Image.new("RGB", (2 * PW, PH + STRIP), (18, 18, 18))
+            img.paste(Image.fromarray(mcur[1]).resize((PW, PH)), (0, 0))
+            img.paste(Image.fromarray(gcur[1]).resize((PW, PH)), (PW, 0))
+            d = ImageDraw.Draw(img)
+            mstate, mspeed, mcam = mt.get(s, ("-", 0.0, None))[:3]
+            gstate, gspeed, gcam, ganim = gt[s][:4]
+            for x, title, st, sp, cd, extra in ((0, ltitle, mstate, mspeed, mcam, ""),
+                                                 (PW, rtitle, gstate, gspeed, gcam, ganim)):
+                d.rectangle([x + 10, 10, x + 560, 112 if extra else 84], fill=(0, 0, 0))
+                d.text((x + 20, 16), title, font=big, fill=(255, 255, 255))
+                cam = "-" if cd is None else f"{cd:.1f} m"
+                d.text((x + 20, 52), f"{st}   {sp:5.1f} m/s   camera {cam}", font=small, fill=(255, 220, 120))
+                if extra:
+                    d.text((x + 20, 80), extra, font=small, fill=(180, 200, 255))
+            d.text((PW - 130, PH - 34), f"script frame {s}", font=small, fill=(255, 255, 255))
+            if entry:
+                d.text((20, PH - 34), f"Seeded {entry[1]}, row {entry[0]}", font=small, fill=(255, 220, 120))
+            # strip chart: speed of both over the window, cursor at s
+            y0, y1 = PH + 10, PH + STRIP - 20
+            tx = lambda t: 60 + (t - s_from) / max(1, s_to - s_from) * (2 * PW - 80)
+            ty = lambda v: y1 - v / vmax * (y1 - y0)
+            d.text((8, y0), f"{vmax:.0f} m/s", font=small, fill=(150, 150, 150))
+            for track, color in ((mt, (240, 240, 240)), (gt, (255, 150, 40))):
+                pts = [(tx(t), ty(track[t][1])) for t in ss if t in track]
+                d.line(pts, fill=color, width=2)
+            d.line([(tx(s), y0), (tx(s), y1)], fill=(120, 200, 255), width=1)
+            d.text((60, y1 + 2), f"speed: {lshort} white, host orange", font=small, fill=(150, 150, 150))
+            elapsed += dts[s] * 60 if dts is not None else 1
+            target = round(elapsed)
+            payload = img.tobytes()
+            for _ in range(max(0, target - written)):
+                enc.stdin.write(payload)
+                written += 1
+    except BaseException:
+        enc.kill()
+        raise
+    finally:
+        try:
+            enc.stdin.close()
+        except BrokenPipeError:
+            pass
+        enc.wait()
+        mframes.close()
+        gframes.close()
+    if enc.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed writing {out}")
+    return written
+
+
 def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | None, out: Path | None) -> None:
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
     cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
@@ -1296,48 +1375,9 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
     lwant = sorted(set(mv[s] for s in ss))
     mframes = decode(lsrc / "video.mp4", lwant) if left == "msm2" else pngs(lsrc / "frames", lwant)
     gframes = decode(gdir / f"sbs_{name}.mkv", sorted(set(gv[s] for s in ss)))
-    mcur, gcur = next(mframes), next(gframes)
     out = out or gdir / (f"sbs_{name}.mp4" if left == "msm2" else f"sbs_{name}_engine.mp4")
-    enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
-                            f"{2 * PW}x{PH + STRIP}", "-r", "60", "-i", "-", "-c:v", "libx264", "-crf", "18", "-pix_fmt",
-                            "yuv420p", str(out)], stdin=subprocess.PIPE)
-    big, small = font(26), font(18)
-    vmax = max(max(mt[s][1] for s in ss if s in mt), max(gt[s][1] for s in ss)) * 1.05 + 1
-    for s in ss:
-        while mcur[0] < mv[s]:
-            mcur = next(mframes)
-        while gcur[0] < gv[s]:
-            gcur = next(gframes)
-        img = Image.new("RGB", (2 * PW, PH + STRIP), (18, 18, 18))
-        img.paste(Image.fromarray(mcur[1]).resize((PW, PH)), (0, 0))
-        img.paste(Image.fromarray(gcur[1]).resize((PW, PH)), (PW, 0))
-        d = ImageDraw.Draw(img)
-        mstate, mspeed, mcam = mt.get(s, ("-", 0.0, None))[:3]
-        gstate, gspeed, gcam, ganim = gt[s][:4]
-        for x, title, st, sp, cd, extra in ((0, ltitle, mstate, mspeed, mcam, ""),
-                                             (PW, "Host build: Trevor in GTA V", gstate, gspeed, gcam, ganim)):
-            d.rectangle([x + 10, 10, x + 560, 112 if extra else 84], fill=(0, 0, 0))
-            d.text((x + 20, 16), title, font=big, fill=(255, 255, 255))
-            cam = "-" if cd is None else f"{cd:.1f} m"
-            d.text((x + 20, 52), f"{st}   {sp:5.1f} m/s   camera {cam}", font=small, fill=(255, 220, 120))
-            if extra:
-                d.text((x + 20, 80), extra, font=small, fill=(180, 200, 255))
-        d.text((PW - 130, PH - 34), f"script frame {s}", font=small, fill=(255, 255, 255))
-        if entry:
-            d.text((20, PH - 34), f"Seeded {entry[1]}, row {entry[0]}", font=small, fill=(255, 220, 120))
-        # strip chart: speed of both over the window, cursor at s
-        y0, y1 = PH + 10, PH + STRIP - 20
-        tx = lambda t: 60 + (t - s_from) / max(1, s_to - s_from) * (2 * PW - 80)
-        ty = lambda v: y1 - v / vmax * (y1 - y0)
-        d.text((8, y0), f"{vmax:.0f} m/s", font=small, fill=(150, 150, 150))
-        for track, color in ((mt, (240, 240, 240)), (gt, (255, 150, 40))):
-            pts = [(tx(t), ty(track[t][1])) for t in ss if t in track]
-            d.line(pts, fill=color, width=2)
-        d.line([(tx(s), y0), (tx(s), y1)], fill=(120, 200, 255), width=1)
-        d.text((60, y1 + 2), f"speed: {lshort} white, host orange", font=small, fill=(150, 150, 150))
-        enc.stdin.write(img.tobytes())
-    enc.stdin.close()
-    enc.wait()
+    encoded = encode_pair(out, ss, mv, gv, mframes, gframes, mt, gt, ltitle, "Host build: Trevor in GTA V",
+                          lshort, s_from, s_to, entry)
     def events(track: dict) -> list:
         ev = []
         for s in range(s_from, s_to):
@@ -1359,7 +1399,7 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
         gb = bone_pose(gdir / f"sbs_{name}_bones.csv", meta["padscript_start"]["frame"])
         info["bone_pose_diff_m"] = [[t, round(float(np.linalg.norm(eb[t] - gb[t], axis=1).max()), 3)]
                                     for t in ss[::30]]
-    feelcheck.contact_sheet(out, len(ss), Path(info["sheet"]))
+    feelcheck.contact_sheet(out, encoded, Path(info["sheet"]))
     if left == "msm2":
         import sbs_diff
         info["sbs_diff"] = sbs_diff.report(gdir, name)
@@ -1372,6 +1412,50 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
         raise RuntimeError(f"checks failed: {json.dumps(info['checks'])}")
     if left == "msm2" and not info["sbs_diff"]["pass"]:
         raise RuntimeError(f"MSM2 comparison failed; details in {out.with_name(out.stem + '_render.json')}")
+
+
+def render_engine(directory: Path, out: Path | None) -> None:
+    """Real MSM2 left, actual standalone frames right; no GTA session is required."""
+    import sbs_diff
+    launch = json.loads((directory / "invocation.json").read_text())
+    argv, cfg = launch["argv"], launch["config"]
+    if "--frames-every" not in argv or argv[argv.index("--frames-every") + 1] != "1":
+        raise RuntimeError("standalone side-by-side requires actual --frames-every 1 output")
+    report = sbs_diff.engine_report(directory)
+    begin, end = report["rows"]
+    ss = list(range(begin, end))
+    reference = ROOT / cfg["msm2"]
+    mv, mt = msm2_side(reference)
+    missing = [s for s in ss if s not in mv or not (directory / "frames" / f"{s:05d}.png").is_file()]
+    if missing:
+        raise RuntimeError(f"incomplete paired reference/rendered frames: first row {missing[0]} ({len(missing)} absent)")
+    if any(s not in mt for s in ss):
+        raise RuntimeError("incomplete MSM2 reference track")
+    gv, track = engine_side(directory)
+    rows = {int(r["frame"]): r for r in csv.DictReader(open(directory / "frames.csv"))}
+    if any(r.get("hero") != cfg["hero"] for s, r in rows.items() if s in ss):
+        raise RuntimeError("rendered engine hero differs from the reference hero")
+    gt = {s: (*track[s][:3], f"{rows[s]['pose_source']}, clip {rows[s]['anim_clip']}") for s in ss}
+    out = out or directory / "sbs.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    entry = (begin, "attach") if cfg.get("seed_attach") else (begin, "wallrun") if cfg.get("seed_wallrun") else None
+    diagnostic = "" if report["pass"] else " [DIAGNOSTIC]"
+    encoded = encode_pair(out, ss, mv, gv, decode(reference / "video.mp4", sorted({mv[s] for s in ss})),
+                          pngs(directory / "frames", ss), mt, gt, f"MSM2 (real game), {cfg['hero'].capitalize()}",
+                          f"Standalone, {cfg['hero'].capitalize()}{diagnostic}", "MSM2", begin, end, entry,
+                          msm2_dts(cfg))
+    sheet = out.with_name(out.stem + "_sheet.png")
+    feelcheck.contact_sheet(out, encoded, sheet)
+    sbs_diff.sheet_band(sheet, report)
+    info = {"out": str(out), "sheet": str(sheet), "msm2": str(reference), "engine": str(directory),
+            "script_frames": [begin, end - 1], "source_rows": len(ss), "frames": encoded,
+            "duration_s": encoded / 60, "checks": report["checks"], "sbs_diff": report,
+            "diagnostic": not report["pass"], "pass": report["pass"]}
+    out.with_name(out.stem + "_render.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(json.dumps(info))
+    print("\n".join(sbs_diff.lines(report)))
+    if not info["pass"]:
+        raise RuntimeError(f"diagnostic standalone comparison failed; details in {out.with_name(out.stem + '_render.json')}")
 
 
 def main() -> None:
@@ -1391,6 +1475,9 @@ def main() -> None:
     v.add_argument("--from", dest="s_from", type=int)
     v.add_argument("--to", dest="s_to", type=int)
     v.add_argument("--out", type=Path)
+    n = sub.add_parser("render-engine", help="Real MSM2 left, standalone --frames-every 1 output right")
+    n.add_argument("output", type=Path, help="tse_game output with invocation.json and actual frames")
+    n.add_argument("--out", type=Path)
     p = sub.add_parser("probe", help="GTA collision on the hero path for sbs_spot.py's spots (a session script)")
     p.add_argument("config")
     p.add_argument("spots", type=Path)
@@ -1425,6 +1512,8 @@ def main() -> None:
         msm2seedgraph(a.session.resolve(), a.row, a.hook, a.out)
     elif a.cmd == "engine":
         engine(a.tse_game, Path(a.session).resolve(), a.config, a.s_to)
+    elif a.cmd == "render-engine":
+        render_engine(a.output.resolve(), a.out.resolve() if a.out else None)
     else:
         render(Path(a.session).resolve(), a.config, a.left, a.s_from, a.s_to, a.out)
 

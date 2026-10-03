@@ -771,3 +771,27 @@
   energy711/pitch689; prior pose/root evidence unchanged. Original edc373d5 inputs remain separately pinned.
   No Miles run or whole-Miles compatibility bake; its native-renderer dependency stays explicit.
 - Exact invocation/logs scratch/sidebyside/resume/native-third-actorcache. No game/render/READY.
+
+## 2026-10-03 18:27 — Direct real-MSM2 / standalone rendering path
+
+- `sbs_host.py render-engine <tse_game output> [--out ...]` requires real --frames-every1 output,
+  every selected reference/rendered frame,actual matching hero metadata and the existing full numeric/pose checks.
+  Shared encode_pair draws both panels/labels/speed strip; native playback preserves recorded dt at60fps.
+  Incomplete checks label the video DIAGNOSTIC and exit1; a contact sheet/report is retained. Positive native
+  image integration remains blocked on Renderer,not claimed by this command's implementation.
+- Native numeric window now covers all58 rows668..725,including the final supplied row; existing plugin
+  frame+1 camera convention remains unchanged. Actual native full-window check58/58 pose-ready,unchanged
+  first velocity695/energy711/pitch689 failures. Actual non-rendered output and a flag-without-images negative
+  both fail before any video. Available-event negative over actual poses catches fall700/ragdoll702.
+- Renderer agreed pose_source=msm2_native_pose only after actual nativeCharacterDraws>0; that label is recognized.
+  Current gta_clip_adapter/audio/ragdoll gaps remain unavailable. Native landing checks retain2s observation.
+  Decoder/encoder failures and owner/root STOP close only their own ffmpeg children; encoder caps four threads.
+- Shared codec regression on saved beabcfae source:rt140399 frames rc0/basic301/310+diffPASSsplit131;
+  Swing69 frames rc1/basic65/69+diffFAIL. Both nine-frame sheets VIEWED:jump/swing/release versus hold/point
+  launch/freeway swing. Original source files read-only; new derived answers isolated in scratch.
+- Recorded-dt encoder exercised with actual saved MSM2/GTA videos (no engine image claim):69 source rows
+  ->82 output frames (exact expected),1.36667s vs native1.361247s. Nine-frame timing sheet VIEWED:same hold/
+  launch versus freeway motion. Outputs resume/encoder-regression; diagnostics only,no new acceptance/READY.
+- Python compile/diff PASS. Logs resume/native-pipeline-regression.log,native-render-preflight.log,
+  encoder-regression/{rt140,swing,timing}.log. GTA read-policy production ASI rebuilt in primary worktree,
+  not installed to a game; next GTA take must install its current instance.
