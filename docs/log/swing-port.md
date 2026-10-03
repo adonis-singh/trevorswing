@@ -43,3 +43,22 @@ hdr-ground has 52,073 position calls, 20,511 multi-position calls, 1,897 listene
 curves are already parsed (ReadAttenuation); property 0x46 is AttenuationID. Exe paths: 0x4db5810 and
 0x4db67e0 evaluate ray attenuation; 0x4db7870 prepares positioned spread/focus; 0x4e3a580 calls it.
 Saved disassembly under data/scratch/swing-port/{attenuation,attenuation_secondary,attenuation_rays,emitter_rays}.asm.
+
+## 2026-10-03 12:42 — Consolidated anim-blend: native ray attenuation
+
+Continued inherited swing-port worktree as the same anim-blend process. 5d9084de shared Linux/Windows
+headcheck PASS. Native 0x4db67e0 ray gains in port/wwise/attenuation.cpp: distance dry/game/user curves,
+cone volume, four modulation/curve gain channels and the prepared per-ray gain, in original order.
+Curve selectors reuse their cursor, including aliased dry/auxiliary tables. The attached context's
+0x4d69170 query gates obstruction; occlusion defaults remain active independently. No guessed distance law.
+
+wwise_attenuation_oracle: 100000 random contexts, 1–8 rays each, 1449817 checks/0. Compares all0x98 ray
+bytes, shared curve cursors and every modulation argument. Native curve evaluation and gain math run
+unchanged; only attenuation object lookup, context refresh and modulation parameter lookup are hosted.
+Covers absent/configured attenuation, custom/default/missing/aliased curves, all interpolation types,
+linear/dB scaling, cone endpoints, zero inputs/gains and modulation presence/absence. Evidence
+ data/scratch/swing-port/attenuation_{headcheck,oracle}.log.
+
+Not wired to Player yet. Repaired hdr-ground supplies object positions/listeners but has no ray-gain
+calls; requested a bounded ray/context/attenuation dump from sole harness owner. Next: bank/runtime
+cone setup, native emitter/listener geometry, recorded ray comparison, then player positioning/mix.

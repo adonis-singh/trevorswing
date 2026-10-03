@@ -293,3 +293,18 @@ the city bed, whereas this player renders hero events only. Evidence: data/scrat
 and abilities_ground_analysis.wav; inspected six-frame reference sheet sheet_analysis.jpg shows Miles perched,
 dropping into the street, moving by dumpsters and wall-running. This is diagnostic audio evidence, not a demo
 or side-by-side acceptance. Seven Wwise tests pass; expanded media analysis/gain oracle: 50,469,689 checks/0.
+
+## Positioned ray gain pass
+
+0x4db67e0 evaluates the prepared emitter/listener ray (0x98B), not the object distance itself.
+Ray+0x30 distance, +0x34 emitter angle; output+0x3c/+0x40/+0x44 dry/game/user-aux gain and+0x88
+cone interpolation fraction. Its prepared gain+0x6c multiplies all three last. Attenuation runtime
+selector slots0,1,2,7,10,13,16 at+0x1f8 select the conversion tables at+0x30 (24B each, cursor+0x10).
+Selector0xff is absent;0xfe uses a global default for the latter four roles. 0x4d69170 disables
+obstruction when the attached context vf8 says so; occlusion is independent. Cone volume comes from
+behavior+0x180 in dB, angles from attenuation+0x18/+0x1c in runtime units.
+
+port/include/msm2/wwise_attenuation.h supplies explicit context, mutable curve cursors and the modulation
+lookup boundary0x4d77560. Native pass/order vs executable:100k contexts/1449817 checks/0 on5d9084de.
+Bank/runtime setup, ray geometry and Player integration remain pending; recorded comparison needs
+ak_ray_gain inputs. The port does not infer missing context/modulation values.
