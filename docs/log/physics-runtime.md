@@ -450,3 +450,25 @@ Single owned test-unit development check against814 sharedlibs now380000 calls/
 (the trailing bt/register query returns1 after normal exit). Preserved
 contact-packet/{native-crash.log,dev.log,physics.log}. Sharednative+portable6/6
 and changed-solver full19NM next; no runtime/Feel claim.
+
+
+## 2026-10-04 01:33 — Shared contact geometry/packet proof and bounds API
+
+Published3b18f3ecd7090658f20d3938e989f90c2424a994 sharedphysics6/6PASS.
+Eachnative+portable380000 calls/3169842 services/13680000 wholeCPU-stack-state
+checks0,740 classifiers,5192 eligibleownercallbacks,11119 active/4610 queued
+contacts. WholeHeap bytecomparison confirms the randomNaN fixture equality
+correction;material-manager initialization fixes originalfault104c1b1. Runtime
+helpers unchanged by fixturefix. runSlicePhysics12 roots nowchecked. Remaining
+geometryqueries/FX/materialthresholdlookup/owner virtual callbacksrequired.
+Full19NM solver-call regression ACTIVE contact-packet-fixed/lives;notclaimed.
+
+Bounds9513d0/93a450 transferred by ambient01:16+anim01:18. Publicphysics_bounds.h
+runBounds fullCPU+actualTeb exposes existing61-function tree (same61bodies,
+not the stale historical51 count). Native TLS+locks+placementcallbacks+platform
+imports become mandatory fullCPUservices;recorded serial assumptions areonly
+in bounds_fixture.h. Privateheader/typedplace-set runtimewrappers removed;
+existingrawplacement+heldinstancing tests nowcallpublicAPI withactualtestTEB
+andfullrecorded registers. Vehicle-owner ACK01:27 narrowfragmenttestinclude
+move only;vehicle/fragmentbodies untouched. SyntaxPASS. Full159resources+four
+held calls fromexistingcorpus plannedaftersharedpublication;no worldliveclaim.

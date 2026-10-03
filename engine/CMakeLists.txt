@@ -455,7 +455,7 @@ target_include_directories(tse_ped_held_replay PRIVATE include)
 target_link_libraries(tse_ped_held_replay tsrec tse_ped_runtime)
 # GTA's collision bounds placed from the raw .ybn resources (src/physics/bounds, lift.py translation).
 add_library(tse_bounds STATIC src/physics/bounds/bounds.cpp)
-target_link_libraries(tse_bounds PUBLIC tse_winemath)
+target_link_libraries(tse_bounds PUBLIC tse_winemath tse_traffic)
 # tse_bound_place_oracle: the placement translation against the bounds GTA placed (a memory dump's pages).
 add_executable(tse_bound_place_oracle tests/bound_place_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_bound_place_oracle PRIVATE

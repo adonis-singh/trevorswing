@@ -1,4 +1,6 @@
-#include "bounds.h"
+#include "tse/physics_bounds.h"
+#include "tse/traffic.h"
+#include "tse/native_teb.h"
 
 #include <cmath>
 #include <cstdint>
@@ -7,7 +9,6 @@
 #include <cstring>
 
 #include "../../core/lifted/runtime.h"
-#include "../../core/lifted/teb.h"
 
 namespace tse::bounds {
 
@@ -53,12 +54,13 @@ void buildResourceMap(uint8_t* map, const std::vector<ResourcePage>& pages) {
     }
 }
 
-void placeResource(uint64_t rsp, uint64_t map) {
-    f9513d0::liftedPlaceResource(rsp, 0, 0, reinterpret_cast<const void*>(map));
-}
-
-void setResource(uint64_t rsp, uint64_t store, uint32_t index, uint64_t root) {
-    f9513d0::liftedSetResource(rsp, store, index, root);
+void runBounds(LiftCpu& cpu, uint64_t target, uint64_t actualTeb) {
+    NativeTebScope thread(reinterpret_cast<const uint8_t*>(actualTeb));
+    switch (liftCode(target)) {
+    case 0x9513d0: f9513d0::lift_9513d0(cpu); return;
+    case 0x93a450: f9513d0::lift_93a450(cpu); return;
+    default: liftBadTarget(0, liftCode(target));
+    }
 }
 
 }  // namespace tse::bounds

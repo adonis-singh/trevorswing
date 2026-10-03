@@ -5,7 +5,7 @@
 #include "tse/vehicle_fragment.h"
 #include "tse/simd.h"
 #include "../src/core/lifted/teb.h"
-#include "../src/physics/bounds/bounds.h"
+#include "tse/physics_bounds.h"
 
 namespace {
 gd::run::GameMemory memory;

@@ -1643,3 +1643,23 @@ Game. Published-object headless Game probe runs Peter/Miles45rows each,all90play
 This proves real SDL-to-native import/provider ownership;Game's current Boot only
 maps GTA/timer,and full startup/world-frame execution remains open. No render or
 Feel promotion. Evidence data/scratch/lead/game-loop/native-input.
+
+
+## 2026-10-04 01:40 physics-runtime: contact helpers and bounds boundary
+
+Shared3b18f3ecd physics6/6PASS: native andportable each380000 calls across19
+entity/slice/NM-alias/contact/geometry/packet roots,3169842 required-service
+calls and13680000 wholeCPU-stack-state comparisons0. Actual original helpers
+produce5192 eligible owner callbacks,11119 active and4610 queued contacts;
+remaining FX/material/virtual callees are controlled in the oracle and required
+at runtime. The randomfloat fixture now compares bytes (including NaNs),and
+the actual G4ef0ab8 material-manager pointer is initialized. No tolerance or
+runtime correction was needed. Changed-solver full19NM replay remains active.
+
+Bounds9513d0/93a450 API nowdrafted with fullCPU andactual caller TEB, mandatory
+lock/TLS/placement/import services. Existing61 bodies retained;private typed
+place/set wrappers replaced. Sharedraw/held checks pending. The saved83spb
+assets resolve through their original store name hashes into the current821
+resource cache (83/83 identity audit);76sp references no longerhave their exact
+original memory source. Historical159-resource proof is retained. No boot,
+persistent world collision,Game ragdoll orFeel milestone is claimed.

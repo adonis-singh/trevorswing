@@ -3,7 +3,9 @@
 // are put at the addresses GTA had them at, placed by the translation, and compared word by word with the game's
 // pages. Words that hold image addresses compare as RVAs. The game's refcount of a bound (u32 +0x3c, raised when the
 // bound enters the level, after the placement) is counted apart.
-//   tse_bound_place_oracle <collision.tsc> <pages dir>
+//   tse_bound_place_oracle <collision.tsc> <pages dir> [--memory original_memory.bin]
+// With a newer cache catalogue, original_memory supplies the recorded store's root/name hash;
+// resource identity is never inferred from the expected placement bytes.
 #include <sys/mman.h>
 
 #include <algorithm>
@@ -11,13 +13,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "gta_dump.h"
 #include "tse/cache.h"
 #include "../src/core/lifted/teb.h"
-#include "../src/physics/bounds/bounds.h"
+#include "tse/physics_bounds.h"
+#include "bounds_fixture.h"
 
 uint64_t G(uint64_t rva) { return gd::g_exe.base + rva; }
 uint64_t liftCode(uint64_t p) { return p - gd::g_exe.base; }
@@ -46,6 +50,55 @@ std::vector<uint8_t> readFile(const std::string& path) {
 }
 
 alignas(16) uint8_t g_stack[0x40000];
+std::map<uint64_t,uint32_t> recordedResources;
+bool resolveRecordedNames=false;
+uint64_t recordedImageBase=0;
+
+void readStoreResources(const tse::CacheFile& collision, const char* path) {
+    gd::run::GameMemory memory;
+    memory.open(path);
+    recordedImageBase=memory.image_base;
+    gd::g_live=memory.image_base;
+    auto read=[&](uint64_t address,size_t size,void* output) {
+        auto* bytes=static_cast<uint8_t*>(output);
+        while(size) {
+            const auto page=address&~0xfffull;
+            if(!memory.has(page)) {
+                std::fprintf(stderr,"recorded bounds store missing page %#llx\n",(unsigned long long)page);
+                std::exit(2);
+            }
+            uint8_t data[0x1000];memory.read(page,data);
+            const auto count=std::min(size,size_t(0x1000-(address&0xfff)));
+            std::memcpy(bytes,data+(address&0xfff),count);
+            address+=count;bytes+=count;size-=count;
+        }
+    };
+    uint64_t pool,flags;uint32_t count,stride;
+    const auto store=memory.image_base+0x3ed8d80;
+    read(store+0x40,8,&pool);read(store+0x48,8,&flags);
+    read(store+0x50,4,&count);read(store+0x54,4,&stride);
+    std::map<uint32_t,uint32_t> byHash;
+    const auto resources=collision.get<tse::fmt::YbnResource>("ybnresources");
+    for(const auto& slot:collision.get<tse::fmt::BoundSlot>("boundslots"))
+        if(slot.resource!=UINT32_MAX) {
+            if(slot.resource>=resources.size() || (byHash.contains(slot.hash)&&byHash.at(slot.hash)!=slot.resource)) {
+                std::fprintf(stderr,"ambiguous cache bounds resource hash\n");std::exit(2);
+            }
+            byHash[slot.hash]=slot.resource;
+        }
+    for(uint32_t i=0;i<count;++i) {
+        uint8_t flag;read(flags+i,1,&flag);if(flag==0x81)continue;
+        uint64_t root;uint32_t hash;read(pool+uint64_t(stride)*i,8,&root);read(pool+uint64_t(stride)*i+8,4,&hash);
+        if(!root)continue;
+        const auto entry=byHash.find(hash);if(entry==byHash.end())continue;
+        if(recordedResources.contains(root)&&recordedResources.at(root)!=entry->second) {
+            std::fprintf(stderr,"ambiguous recorded bounds root/name\n");std::exit(2);
+        }
+        recordedResources[root]=entry->second;
+    }
+    resolveRecordedNames=true;
+    std::printf("recorded bounds store: %zu live roots resolved by actual name hash\n",recordedResources.size());
+}
 
 struct Counts {
     uint64_t equal = 0, image = 0, refcount = 0, differ = 0;
@@ -61,6 +114,22 @@ Counts placeAndCompare(const tse::CacheFile& collision, const std::string& pages
     std::memcpy(&liveBase, want.data() + 8, 8);
     std::memcpy(&index, want.data() + 16, 8);
     std::memcpy(&count, want.data() + 24, 8);
+    const auto capturedIndex=index;
+    if(resolveRecordedNames) {
+        uint64_t root;
+        if(want.size()<56)std::exit(2);
+        if(liveBase!=recordedImageBase) {
+            std::fprintf(stderr,"%s: memory belongs to a different recorded process\n",pagesPath.c_str());std::exit(2);
+        }
+        std::memcpy(&root,want.data()+48,8);
+        const auto entry=recordedResources.find(root);
+        if(entry==recordedResources.end()) {
+            std::fprintf(stderr,"%s: recorded root has no authored cache resource\n",pagesPath.c_str());std::exit(2);
+        }
+        index=entry->second;
+        std::printf("captured resource %llu -> cache resource %llu by recorded name hash\n",
+                    (unsigned long long)capturedIndex,(unsigned long long)index);
+    }
     const auto& res = collision.get<tse::fmt::YbnResource>("ybnresources")[index];
     const auto ybn = collision.bytes("ybndata").subspan(res.offset, res.size);
     const std::string ybnPath = collision.str(collision.get<tse::fmt::Bound>("bounds")[res.bound].name);
@@ -103,8 +172,10 @@ Counts placeAndCompare(const tse::CacheFile& collision, const std::string& pages
     alignas(16) static uint8_t map[tse::bounds::kResourceMapSize];
     tse::bounds::buildResourceMap(map, pages);
     std::memset(g_stack, 0, sizeof g_stack);
-    tse::bounds::placeResource(reinterpret_cast<uint64_t>(g_stack) + sizeof g_stack - 0x1000 - 8,
-                               reinterpret_cast<uint64_t>(map));
+    LiftCpu cpu{};
+    cpu.g[4]=reinterpret_cast<uint64_t>(g_stack)+sizeof g_stack-0x1000-8;
+    cpu.g[8]=reinterpret_cast<uint64_t>(map);
+    tse::bounds::runBounds(cpu,G(0x9513d0),reinterpret_cast<uint64_t>(gTeb));
     Counts c;
     int shown = 0;
     for (size_t i = 0; i < pages.size(); ++i) {
@@ -138,15 +209,18 @@ Counts placeAndCompare(const tse::CacheFile& collision, const std::string& pages
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3) {
-        std::fprintf(stderr, "usage: %s <collision.tsc> <pages dir>\n", argv[0]);
+    if (argc != 3 && !(argc==5&&std::strcmp(argv[3],"--memory")==0)) {
+        std::fprintf(stderr, "usage: %s <collision.tsc> <pages dir> [--memory original_memory.bin]\n", argv[0]);
         return 2;
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
     gd::load_images(TSE_GTA_DUMP);
     gTlsBlock[0x638] = 1;
     useTls(reinterpret_cast<uint64_t>(gTlsBlock));
+    BoundsFixture fixture;
+    tse::traffic::TrafficServiceScope services(fixture);
     const tse::CacheFile collision(argv[1]);
+    if(argc==5)readStoreResources(collision,argv[4]);
     std::vector<std::string> files;
     for (const auto& e : std::filesystem::directory_iterator(argv[2]))
         if (e.path().extension() == ".tsbp") files.push_back(e.path().string());

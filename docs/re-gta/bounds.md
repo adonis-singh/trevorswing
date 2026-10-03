@@ -152,3 +152,30 @@ wrote; the allocator 0x13cba0 -> 0x13a550 runs translated):
 The three type names the factory stores at archetype `+0x18` ("Static" `0x27fbecb`, "Archetype" `0x27f18ee`,
 "Instanced" `0x27fa09f`) are GTA addresses (`--global` G(rva)), not copies of the constants. Not reached yet: the
 slot bit 13 path (`0x93b6e0`).
+
+
+## Standalone runtime boundary (2026-10-04)
+
+`tse/physics_bounds.h` exposes `runBounds(LiftCpu&, targetVA, actualTeb)` for
+9513d0 and93a450, reusing the existing61-function placement/instancing tree.
+GPR4 is the native return slot on the caller stack;9513d0 reads R8=datResourceMap,
+93a450 reads RCX=store,EDX=slot,R8=placed root. Every register and native stack
+write is retained. The caller owns page storage, store/pool/simulator state and
+the actual TEB/TLS slots; nested NativeTebScope restores the prior thread.
+
+The caller supplies TrafficServiceScope: direct241aa30 stack probe,241a7bc TLS
+initialization and1388f0/138920/138150/1381b0 locks; indirect installed targets
+at28de4e8/28de4f0 and481fb40; imports5121374/51215ac/5121784/5121654. Callee
+GPR4 is the actual pushed return slot (or the existing slot on a tail jump).
+Missing providers fail explicitly. Serial lock and omitted placement-profile
+answers belong only to bounds_fixture.h, never runtime.
+
+The saved TSBP resource indices refer to the former727-resource catalogue; the
+current cache has821. `tse_bound_place_oracle --memory original_memory.bin`
+resolves the recorded root through the original static store's name hash and
+current authored boundslots.resource. It rejects a different recorded image
+base or an ambiguous/missing identity. It does not select a resource by the
+expected output bytes. The83 spb references still have their matching ewb_memory
+source (83/83 identities); ew_memory was overwritten on10-02 18:25, so the76 sp
+references retain historical proof only until their exact catalogue/source is
+recovered. No runtime receives these recordings or memory images.
