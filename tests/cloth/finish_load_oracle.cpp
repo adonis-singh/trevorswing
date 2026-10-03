@@ -1,6 +1,7 @@
 // MSM2's cloth reflection post-load callbacks on all 21 suit tagfiles: compare the whole object and guards with
 // the executable, including arbitrary ignored-field bytes, and check the inherited callback chain.
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <set>
@@ -15,7 +16,7 @@
 int main() {
   auto& o = ts::Oracle::get();
   ts::Checker k{"cloth_finish_load_oracle"};
-  msm2::assets::Archives archives;
+  const msm2::assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
   std::set<uint64_t> reached;
   uint64_t cases = 0;
   std::ifstream suits(std::string(TS_SOURCE_DIR) + "/re/cloth/suits.txt");
