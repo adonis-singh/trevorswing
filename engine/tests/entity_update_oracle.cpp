@@ -12,7 +12,7 @@
 #include <vector>
 #include "../../tests/math/pe.h"
 #include "../src/core/lifted/teb.h"
-#include "tse/world_process.h"
+#include "tse/world_frame.h"
 
 extern "C" {
 uint64_t entityNativeTarget=0,entityStackRsp=0,entityHostRsp=0;
@@ -72,6 +72,10 @@ extern "C" uint64_t __attribute__((ms_abi)) entityNativeBody(uint64_t a,uint64_t
 }
 uint64_t G(uint64_t rva) {return base+rva;}
 uint64_t liftCode(uint64_t p) {return p-base;}
+[[noreturn]] void liftBadTarget(uint64_t site,uint64_t target) {
+    std::fprintf(stderr,"unexpected lifted call %llx -> %llx\n",(unsigned long long)site,(unsigned long long)target);std::exit(2);
+}
+[[noreturn]] void liftUnreached(uint64_t rva) {liftBadTarget(rva,0);}
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
     const auto image=pe::map(argv[1]);base=image.base;entityNativeTarget=G(0xfed690);
@@ -116,7 +120,8 @@ int main(int argc,char** argv) {
         std::memcpy((void*)G(0x444b230),beforeRegistry.data(),beforeRegistry.size());
         wr<int32_t>(G(0x4454468),count);wr<uint64_t>(G(0x4454570),0);
         std::memcpy(gTlsBlock,beforeTls.data(),beforeTls.size());std::memset((void*)(entityStackRsp-0x3200),0xa5,0x3200);
-        Services port;port.scenario=trial;tse::traffic::UpdateEntities(entityStackRsp,mask,context,port);
+        Services port;port.scenario=trial;
+        tse::traffic::NativeWorldServices world(port);world.call(entityStackRsp,G(0xfed690),mask,context);
         const bool order=native.events==port.events;
         const bool state=nativeCount==rd<int32_t>(G(0x4454468)) && nativePending==rd<uint64_t>(G(0x4454570)) &&
             !std::memcmp(nativeRegistry.data(),(void*)G(0x444b230),nativeRegistry.size()) &&
