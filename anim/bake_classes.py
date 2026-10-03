@@ -83,13 +83,14 @@ Stand_Pivot_ToSling_2H Stand_ToPerch WallCrawl_Enter_WallGrasp WallGrasp_Enter_A
 WallGrasp_ToFall WallRun_Corner_Glance WallRun_Corner_Glance_Release WallRun_Corner_Release WallRun_JumpOff_Corner
 WallRun_Leap_Fly WallRun_Leap_Sling WallRun_Leap_ToRun WallRun_Leap_Yank WallRun_Up_Mount_R
 Wall_Run_Corner_Int_ToHoriz Wall_Run_Corner_Int_ToUp Wall_Run_Corner_ToWallRun_4m Wall_Run_Out_2m Water_Slide
-Web_Reswing_FromHighJump_RH Web_Swing_Reverse_Jump_High Web_Swing_Jump_Mid_Long_8_ReSwing_Intro_Mirror
+Web_Reswing_FromHighJump_RH Web_Swing_Jump_Mid_Long_8_ReSwing_Intro_Mirror
 Web_Swing_Jump_Mid_Long_8_ReSwing_Kick_Mirror Web_Swing_Spin_Jump_Mid_Long_LH Web_Swing_Spin_Jump_Mid_Long_RH""".split()
-# Then every class of the stack named Trick_* or Fastfall_Trick_* that has nodes and no clip node with a key missing
+# Then every layer-0 class of the stack in the trick and swing families that has nodes and no clip node with a key missing
 # from the clip lookup (Trick_Fail_*, Trick_Mode, Trick_Mode_to_Air play no clip in the engine): the air trick clips
 # (port/abilities/air_tricks.cpp: hero_trickconfig_peter's names and AirTrickTransitionOverride's combinations such
-# as Trick_Right_Left_to_Down) and the trick reswings.
-TRICK_PREFIXES = ("Trick_", "Fastfall_Trick_")
+# as Trick_Right_Left_to_Down), and the jump/loop/reswing classes selected from data at natural Swing entries
+# (dev/swing-binding-inputs row364: predecessor 9675a569, intro 83701a90).
+CLASS_PREFIXES = ("Trick_", "Fastfall_Trick_", "Web_Swing_", "Web_Reswing_")
 # Then every layer-0 class whose hash is a constant in the ported code (port/, gta/plugin/src/msm2host/): the classes
 # the hosted states request (wall run and crawl jumps, zip exits, ground jumps, swing pivots, ...), any of which can
 # be layer 0's newest instance when the host plays the graph's clip (msm2host/anim.cpp).
@@ -175,12 +176,12 @@ def main():
         return animset(n).blob(n)[0][5] and all(
             node["clip"] for node in ClassGraph(animset(n), n, rt.src, ACTOR_TAGS).nodes.values() if node["type"] == 1)
 
-    tricks = [n for n in sorted({n for bl in stack for n in bl.by_name if n.startswith(TRICK_PREFIXES)})
-              if n not in CLASSES + REQUESTED and playable(n)]
-    ported = [n for n in ported_classes(stack, CLASSES + REQUESTED + tricks) if playable(n)]
+    families = [n for n in sorted({n for bl in stack for n in bl.by_name if n.startswith(CLASS_PREFIXES)})
+                if n not in CLASSES + REQUESTED and animset(n).by_name[n][0][12] == 0 and playable(n)]
+    ported = [n for n in ported_classes(stack, CLASSES + REQUESTED + families) if playable(n)]
     print(f"{len(ported)} classes named in the ported code")
     sources, rows = [], []
-    for name in CLASSES + REQUESTED + tricks + ported:
+    for name in CLASSES + REQUESTED + families + ported:
         bl = animset(name)
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"

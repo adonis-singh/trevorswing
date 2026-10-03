@@ -252,6 +252,21 @@ class Retargeter:
             return
         wp = self.positions(wr, root_t)
         hand = {x: tg.idx[f"SKEL_{x}_Hand"] for x in "LR"}
+        # A straight inactive arm has no elbow plane and needs no contact correction. Leave those frames
+        # untouched (Web_Reswing_FromMidJump_2LH, neutral grid) while keeping every nonsingular solve identical.
+        usable = np.ones(len(w), dtype=bool)
+        for x in "LR":
+            shoulder, elbow = wp[:, tg.idx[f"SKEL_{x}_UpperArm"]], wp[:, tg.idx[f"SKEL_{x}_Forearm"]]
+            direction = wp[:, hand[x]] - shoulder
+            direction /= np.linalg.norm(direction, axis=1)[:, None]
+            side = elbow - shoulder
+            side -= (side * direction).sum(1)[:, None] * direction
+            usable &= (w > 0) | (np.linalg.norm(side, axis=1) > 0)
+        if not usable.all():
+            solved = wr[usable].copy()
+            self.hand_contact(solved, root_t[usable], sp[usable])
+            wr[usable] = solved
+            return
         off = self.scale * (sp[:, s["LF_wrist"]] - sp[:, s["RT_wrist"]])
         mid = (wp[:, hand["L"]] + wp[:, hand["R"]]) / 2
         goal = {"L": mid + off / 2, "R": mid - off / 2}
@@ -312,7 +327,10 @@ def build(rt, name, sources):
     os.makedirs(os.path.join(OUT, "rootmotion"), exist_ok=True)
     clips, extra = [], {}
     for clip, npz, path, mirror in sources:
-        data, sp, motion = rt.clip_arrays(npz, mirror)
+        try:
+            data, sp, motion = rt.clip_arrays(npz, mirror)
+        except (ValueError, np.linalg.LinAlgError) as e:
+            raise ValueError(f"{name}/{clip}: retargeting {path}") from e
         clips.append((clip, data))
         extra[clip] = (sp, path, mirror)
         json.dump(motion, open(os.path.join(OUT, "rootmotion", clip + ".json"), "w"))

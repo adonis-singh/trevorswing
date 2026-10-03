@@ -929,3 +929,25 @@ Logs/inventory data/scratch/anim-blend/{crossfade_probe.log,missing_graph_classe
 The repaired native entry at dev/swing-binding-inputs row364 names layer-0 class9675a569, Web_Swing_Reverse_Jump_High, time0.567176163. It already exists in Peter's exported native graph and emits a single web_swing_reverse_jump_high_spiderman clip node; native seedPredecessor/InstancePose succeeded. The later AnimDriver::update lookup failed because the class is neither a previously recorded REQUESTED entry nor a hex constant in ported state sources. Added the observed predecessor to anim/bake_classes.py's existing request list. This changes only the GTA oracle adapter, not graph animset order, root motion, pose evaluation or native playback.
 
 Rebuilt the existing adapter:641 classes/2260 clips; class9675a569 yields87 frames, GTA YCD roundtrip0.0000deg, existing retarget bone-direction worst10.482deg at SKEL_R_UpperArm. The importer atomically replaced data/engine/cache/clips.tsc, including all10 existing generated dictionaries and three stock GTA sets; rc0. Evidence data/scratch/anim-blend/seed364-class.log and seed364-bake.log/exit. No render, physics match or Feel claim. The harness owns the bounded row364 rerun.
+
+## 2026-10-03 16:53 — complete swing-family GTA adapter export
+
+The bounded row364 retry passed its predecessor but next requested83701a90,
+Web_Swing_Jump_High_3_ReSwing_Intro. Extended the existing family export to all playable
+layer-0 Web_Swing_*/Web_Reswing_* classes in the current stack, alongside the existing
+trick families. Removed the redundant explicit reverse-jump request. This exports127
+previously omitted classes without changing native graph resolution or the inferred stack.
+
+The neutral grid of Web_Reswing_FromMidJump_2LH exposed a straight inactive arm in the
+GTA contact correction: contact exists only on frames15–23, but the solver previously
+normalized a zero elbow plane on earlier frames. The guard leaves only singular inactive
+frames untouched and preserves the original solver on every nonsingular frame; active
+singular corrections still fail. Retarget errors now include dictionary, clip and source.
+
+All127 added classes and their mode/X/Lean grids evaluate finitely. The previous2260
+clips/106758 frames/23486760 float32 quaternion words compare exactly, with zero double
+delta and identical root-motion JSON. Full rebuild/import rc0:768 classes/3265 clips in
+the class dictionary, all10 generated dictionaries and three stock GTA sets retained.
+Seeded83701a90 has10 frames/five Lean clips; YCD roundtrip0.0000deg for each.
+Evidence data/scratch/anim-blend/{retarget-family-fixed,retarget-existing-check,
+swing-family-fixed-bake}.log. The harness owns the next bounded retry. No render or Feel claim.
