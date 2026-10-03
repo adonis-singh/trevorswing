@@ -167,6 +167,10 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
                             tex.width, tex.height, 1, tex.layers, tex.mips, &tex.data});
         if (material) r.images.back().resident = material->textures.at(i);
     }
+    // Graph draw samplers replace the scene's deferred-light samplers at these native slots.
+    std::erase_if(r.samplers,[](const auto& sampler) {
+        return (sampler.at.set==3&&sampler.at.binding<16)||(sampler.at.set==4&&sampler.at.binding==0);
+    });
     for (uint32_t i = 0; i < 16; ++i) {
         Programs::Sampler s{{3, i}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR,
                             VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_COMPARE_OP_NEVER, i % 2 ? 8.f : 0.f};
