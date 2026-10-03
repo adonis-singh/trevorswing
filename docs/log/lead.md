@@ -948,3 +948,36 @@ events183,210,null cases100,023,counter queries8,431 (4284/2111/2036). Native bo
 1088a70 restored from saved original12bytes after Start's controlled boundary;
 no output/state injection. Logs ground/dodge-decision{,-coverage}-{headcheck,oracle}.log.
 This is a dependency port,not standalone Dodge hosting or whole-test-set verification.
+
+
+2026-10-04 01:31 — SDL native input/provider lifetime
+
+25c4ef2ee provider draft rebased to8cfb/f645;canonical raw-axis/Enable/capability and
+boot binding are vehicle-runtime/ambient-owned. d751ee319 sharedLinux/WindowsPASS,
+live_pad92/0 and ground/crawl/menu4/4PASS. Existing actualSDLvirtual fixture tests14
+buttons,raw extremes,Guide retained/masked,readonly Get,controlled identical SDK
+UpdateComplete events,real changed axes,focus,actual rumble callback,no-cap NULL,
+suspend/pending cancellation/resume/detach. No synthetic device slots. Native scalar
+Y/trigger helpers use the published installed-driver oracle;MSM2 Pad floats retain
+same sampling/signs. Real SDL properties define motor capability.
+
+Initial shared f645 failed one test-only comparison of raw Guide vs standard masked
+Get;44d057e0f fixes expected output,89/89PASS. Separate shared-object initial-cache
+probe then exposed real heldA/X12345 before open:Pad saw input but native cache
+remainedneutral1 for3reads. Vehicle-runtime ACK actualfirstSDKcache/connection1 as
+explicit platform adapter policy;d751 transfers that sample once and tests it.
+No fabricated HID report,clock or display/read tick. SDL3.4.16 suppresses unchanged
+axis/button reports and coalesces UpdateComplete;Wine neutral-open1→firstHIDreport2
+and complete hardware packet parity remain unavailable. First failed logs retained.
+Primary source: https://raw.githubusercontent.com/libsdl-org/SDL/release-3.4.16/src/joystick/SDL_joystick.c
+and SDL_gamepad.c in the same source directory.
+
+GameSetup::nativeInput borrowed through scoped Game::Boot binding,actuallive window
+focus provided before startup and each loop;provider outlives Game/guestcallbacks.
+Existing guestimport2/3 services queried byactualSDLfixture;Game-lifetime scratch
+probe links exclusively published d751 objects:Peter/Miles45actualSDLsteps each,
+90playing/pose/prior,275 cachedIAT/herochange/no-manufacturedpacket/lifetime checks0.
+Missing binding rejects before and after eachGame. No fullnativeboot/worldframe,
+physical HID/motor hardware,render or Feel claim. native-input/revision.txt,
+headcheck.log,checks.log,game-lifetime-invocation.json/game-lifetime.log containexact
+SHA/argv;initial-cache.cpp/log retains causal failure. No owned jobs stillrunning.
