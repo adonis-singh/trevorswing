@@ -823,7 +823,10 @@ int main(int argc, char** argv) {
     } else if (!std::strcmp(argv[i], "--port")) {
       port = true;
       i--;
-    } else if (!std::strcmp(argv[i], "--bindings") && std::strcmp(argv[i], "--task-boot")) {
+    } else if (!std::strcmp(argv[i], "--task-boot")) {
+      taskBoot = port = true;
+      i--;
+    } else if (!std::strcmp(argv[i], "--bindings")) {
       bindings = true;
       i--;
     } else {

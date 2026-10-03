@@ -24780,7 +24780,7 @@ static void f241aa30(Cpu& c) {
     // 241aa48: cmovb r10, r11
     g[10] = (cf) ? (g[11] & ~0ull) : (g[10] & ~0ull);
     // 241aa4c: mov r11, qword ptr gs:[0x10]
-    g[11] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x10ull)));
+    g[11] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x10ull)));
     // 241aa55: cmp r10, r11
     { uint64_t a = (g[10] & ~0ull), b = (g[11] & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
@@ -24836,7 +24836,7 @@ static void fbc1390(Cpu& c) {
     // bc13a2: mov eax, dword ptr [rip + 0x22d6170]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc13a8: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc13b1: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc13b5: cmp byte ptr [rax + 0x638], 0
@@ -24851,7 +24851,7 @@ Lbc13c3:
     // bc13c3: mov eax, dword ptr [rip + 0x22d614f]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc13c9: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc13d2: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc13d6: test byte ptr [rax + 0x590], 1
@@ -25728,7 +25728,7 @@ static void fbc15c0(Cpu& c) {
     // bc15d1: mov eax, dword ptr [rip + 0x22d5f41]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc15d7: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc15e0: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc15e4: cmp byte ptr [rax + 0x638], 0
@@ -25743,7 +25743,7 @@ Lbc15f2:
     // bc15f2: mov eax, dword ptr [rip + 0x22d5f20]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc15f8: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc1601: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1605: test byte ptr [rax + 0x590], 1
@@ -28196,7 +28196,7 @@ L1095f73:
     // 1095f84: mov eax, dword ptr [rip + 0x1e0158e]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1095f8a: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1095f93: mov rax, qword ptr [rdx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[0] * 8)));
     // 1095f97: lea rax, [rax + 0x130b0]
@@ -28434,7 +28434,7 @@ L109617b:
     // 109617b: mov eax, dword ptr [rip + 0x1e01397]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1096181: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 109618a: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 109618e: lea rax, [rax + 0x130b0]
