@@ -232,6 +232,48 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
   std::printf("ground_traversal: run %d, idle %d, jump %d, land %d, settled %d, forward %.2f m\n",
               ran, stopped, jumped, landed, settled, out.pos.z);
 }
+
+// Standing charge through the real tracker and input binding, then release into the charged air arc and landing.
+void chargeScenario(const char* tuning, const char* graph) {
+  Floor floor;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 50.0f, 0.0f, 0.0f};
+  seed.ground = true;
+  traversal->enter(seed, floor);
+  Observed observed{seed.pos, seed.vel};
+  int charged = -1, jumped = -1, landed = -1, settled = -1, crouchFrames = 0;
+  float maxHeight = 0;
+  Output out{};
+  for (int f = 0; f < 420; ++f) {
+    Pad pad;
+    pad.rt = f >= 30 && f < 124 ? 1.0f : 0.0f;
+    if (f >= 40 && f < 120) pad.buttons = Pad::A;
+    out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    observed = {out.pos, out.vel};
+    maxHeight = std::fmax(maxHeight, out.pos.y - kPedOrigin);
+    if (out.grounded || out.cancelled) fail(Kind::Stand, f, "charged jump handed back to GTA");
+    if (!(out.up.y > 0.999f)) fail(Kind::Stand, f, "charged jump tilts the actor capsule");
+    const auto* clip = anim.heroGraph().Current(0);
+    if (!clip) fail(Kind::Stand, f, "charged jump has no native graph class");
+    if (std::strcmp(out.state, "idle_charge_jump") == 0) {
+      if (charged < 0) charged = f;
+      if (clip->cls->hash() == 0x966648f2) ++crouchFrames;
+      if (std::fabs(out.pos.y - kPedOrigin) >= 0.01f) fail(Kind::Stand, f, "charging left the floor");
+    }
+    if (std::strcmp(out.state, "jump") == 0 && jumped < 0) jumped = f;
+    if (std::strcmp(out.state, "jump_land_idle") == 0 && landed < 0) landed = f;
+    if (landed >= 0 && std::strcmp(out.state, "idle") == 0 && settled < 0) settled = f;
+  }
+  if (charged < 40 || charged >= 60 || !crouchFrames)
+    fail(Kind::Stand, charged, "tracker charge never entered the charged Idle intro/loop");
+  if (jumped < 120 || jumped > 124) fail(Kind::Stand, jumped, "charged jump failed the release binding");
+  if (!(maxHeight > 20.0f)) fail(Kind::Stand, jumped, "charged launch did not reach its recorded high arc");
+  if (landed <= jumped || settled <= landed || std::strcmp(out.state, "idle"))
+    fail(Kind::Stand, settled, "charged jump did not land and settle in native Idle");
+  std::printf("ground_charge: charged Idle %d (%d crouch-loop frames), jump %d, height %.2f m, landing %d, Idle %d\n",
+              charged, crouchFrames, jumped, maxHeight, landed, settled);
+}
 #endif
 
 void landingScenario(const char* tuning, const char* buttons, const char* graph, const char* moverTuning,
@@ -370,6 +412,7 @@ int main(int argc, char** argv) {
   if (argc == 6) {
     traversalScenario(argv[5], argv[3], false);
     traversalScenario(argv[5], argv[3], true);
+    chargeScenario(argv[5], argv[3]);
   }
 #endif
   return 0;

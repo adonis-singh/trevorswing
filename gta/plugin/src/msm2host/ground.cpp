@@ -14,6 +14,7 @@
 #include "msm2/anim_initanim.h"
 #include "msm2/animgraph.h"
 #include "msm2/mover.h"
+#include "msm2/state_idle_charge_jump.h"
 #include "msm2/state_run_request.h"
 #include "ported.h"
 #include "run.h"
@@ -53,7 +54,11 @@ struct HostGround::Impl {
     alignas(st::IdleDriver) st::JumpLandIdleDriver landD{};
     st::IdleProc& p = *reinterpret_cast<st::IdleProc*>(&landP);
     st::IdleDriver& d = *reinterpret_cast<st::IdleDriver*>(&landD);
+    // The charged processor extends the same Idle image, within JumpLandIdle's larger storage.
+    st::IdleChargeJumpProc& chargeP = *reinterpret_cast<st::IdleChargeJumpProc*>(&landP);
+    static_assert(sizeof(st::IdleChargeJumpProc) <= sizeof(st::JumpLandIdleProc));
     uint32_t flags = 0;  // [cache+0xa8]: landing sets/clears flag 0x40, queries 0x100
+    int32_t combatMode = 3;  // inactive combat component +0x878; no hosted combat action reads it yet
     double drvEnter = 0, procEnter = 0;  // State +0xe0 of the driver and of the processor
     float msgTime = -1.0f;               // StateDriver +0x108: clock of the last message, -1 before one
     uint8_t look = 0;                    // AimAngleGeneratorLocal +0x1b4 as Idle writes it (bit 5 goes to HostAim)
@@ -66,6 +71,7 @@ struct HostGround::Impl {
     std::unordered_map<uint32_t, Clip> probes;
     // The ground state a TM request of this frame chose, entered once the current state's OnExits ran.
     std::variant<std::monostate, st::IdleData, st::RunEnterData> next;
+    uint32_t nextIdleClass = st::kIdleClass;
 
     const GroundFrame* f = nullptr;
     GroundHost* h = nullptr;
@@ -91,8 +97,9 @@ struct HostGround::Impl {
     struct LandProcEnv;
     struct LandDriverEnv;
     struct LandTransitions;
+    struct ChargeEnv;
 
-    void idleEnter(const st::IdleData& data);
+    void idleEnter(const st::IdleData& data, uint32_t cls);
     void idleExit();
     void idleUpdate();
     void landIdleEnter(const st::JumpLandIdleData& data);
@@ -118,7 +125,7 @@ struct HostGround::Impl::Requests final : st::TransitionIdleEnv, st::TransitionR
     bool TmA298(uint32_t, bool) override { return false; }  // TM +0x298 likewise
     bool Gate() override { return sf(kStickMin) < sf(m.tm().f7d4) && StickGate({}); }  // 0x1138320: the stick pushed
     float TrackerCharge() override { return m.f->tracker->charge; }
-    bool InChargeJump() override { return false; }         // no HeroStateIdleChargeJump on the host
+    bool InChargeJump() override { return m.state == State::IdleChargeJump; }
     const int32_t* CombatStance() override { return nullptr; }  // no combat component [cache+0x2a8]
     bool HasGoto() override { return false; }
     uint8_t GotoStance() override { unhosted("goto stance without a goto driver"); }
@@ -126,13 +133,14 @@ struct HostGround::Impl::Requests final : st::TransitionIdleEnv, st::TransitionR
     // The state machine's request stamps the base data with the actor: +0x05 its position, +0x22 the packed yaw of
     // its forward (falls_landings idle_denter: 4 of 4 entries).
     bool Request(uint32_t cls, const st::IdleData& data) override {
-        if (cls != st::kIdleClass) return false;  // STAND-IN: AlertedIdle / IdleChargeJump not hosted
+        if (cls != st::kIdleClass && cls != st::kIdleChargeJumpClass) return false;  // AlertedIdle needs combat
         st::IdleData d = data;
         const Mat4& a = m.hm.actor;
         const Vec3 pos{a.r[3].x, a.r[3].y, a.r[3].z};
         std::memcpy(d.base05, &pos, 12);
         d.base05[0x22 - 5] = msm2::YawToByte({a.r[2].x, a.r[2].y, a.r[2].z});
         m.next = d;
+        m.nextIdleClass = cls;
         return true;
     }
 
@@ -190,9 +198,9 @@ struct HostGround::Impl::ProcEnv final : st::IdleProcEnv {
     bool CombatCombo() override { unhosted("combat fidget"); }
     void CombatPlayed() override { unhosted("combat fidget"); }
     bool CombatAltFidget(uint32_t*) override { unhosted("combat fidget"); }
-    bool Combat115b5a0() override { unhosted("combat mode"); }
+    bool Combat115b5a0() override { return false; }  // 0x115b5a0: no active combat action
     int32_t TraversalF50() override { unhosted("combat mode"); }
-    void CombatMode(int32_t) override { unhosted("combat mode"); }
+    void CombatMode(int32_t mode) override { m.combatMode = mode; }
     float TimeInPhase() override { return m.graph.LayerTime(0); }
     int32_t FidgetIndex(uint32_t, int32_t) override { unhosted("fidget pick"); }
     int32_t FidgetVariants(uint32_t, uint8_t*) override { unhosted("fidget pick"); }
@@ -405,7 +413,7 @@ struct HostGround::Impl::DriverEnv final : st::IdleDriverEnv {
     float ProcTimeInPhase() override { return m.graph.LayerTime(0); }
     bool Vf20() override { return st::IdleDriverTransitions(*this); }
     bool Vf21() override { return st::IdleDriverRunExit(m.d, m.p, *this); }
-    bool Vf22() override { return st::IdleDriverStance(m.d, m.p, *this); }
+    bool Vf22() override;
     bool Vf23() override;
 };
 
@@ -449,7 +457,41 @@ struct HostGround::Impl::LandProcEnv final : st::JumpLandIdleProcEnv {
     void Move(const Vec3& disp, const Vec3& facing) override { msm2::mover::Move(m.mv(), disp, facing, false, false, m.hm); }
 };
 
+struct HostGround::Impl::ChargeEnv final : st::IdleChargeJumpEnv {
+    Impl& m;
+    ProcEnv& base;
+    ChargeEnv(Impl& i, ProcEnv& b) : m(i), base(b) {}
+    void IdleReset() override { st::IdleProcReset(m.p, kIdleGlobals, base); }
+    void IdleOnEnter(const st::IdleData& data) override { st::IdleProcOnEnter(m.p, data, base); }
+    void SetGraphVar(uint32_t key, uint32_t value) override { m.graph.SetTag(key, value); }
+    bool HasCombat() override { return false; }  // no combat component on the host
+    void CombatFlag() override { unhosted("charged Idle combat flag without a combat component"); }
+    uint8_t GraphHas(uint32_t anim) override { return m.graph.data().classes.count(anim) != 0; }
+    uint32_t IdleAnim(int32_t mode) override { return st::IdleProcAnim(m.p, mode, base); }
+    void PhaseBegin(float) override {}  // 0x29ba030: host invokes this batch once at its frame dt
+    void Update(float dt) override { st::IdleProcUpdate(m.p, dt, base); }
+    void CombatMode() override { st::IdleProcCombatMode(m.p, base); }
+    uint32_t CombatHandle() override { return base.CombatHandle(); }
+    void Times(float* from, float* to) override { base.Vf29(nullptr, nullptr, from, to); }
+    uint32_t Random() override { return base.Random(); }
+    void LegIk() override { st::IdleProcLegIk(m.p, base); }
+    bool IdleExit(uint32_t anim) override {
+        Requests req(m);
+        return req.idle({true, false, false, true, anim, nullptr, 1.0f, false, true, false, false, 0.0f, false});
+    }
+};
+
+bool HostGround::Impl::DriverEnv::Vf22() {
+    if (m.state != State::IdleChargeJump) return st::IdleDriverStance(m.d, m.p, *this);
+    ChargeEnv env(m, proc);
+    return st::IdleChargeJumpStance(m.d, env);
+}
+
 uint32_t HostGround::Impl::ProcEnv::Vf25(int32_t mode) {
+    if (m.state == State::IdleChargeJump) {
+        ChargeEnv env(m, *this);
+        return st::IdleChargeJumpAnim(m.chargeP, mode, env);
+    }
     if (m.state != State::JumpLandIdle) return st::IdleProcAnim(m.p, mode, *this);
     LandProcEnv env(m, *this);
     return st::JumpLandIdleProcAnim(m.landP, uint32_t(mode), env);
@@ -617,19 +659,23 @@ struct HostGround::Impl::RunExits final : RunHost {
     void animAdvance() override { m.h->animAdvance(); }
 };
 
-void HostGround::Impl::idleEnter(const st::IdleData& data) {
+void HostGround::Impl::idleEnter(const st::IdleData& data, uint32_t cls) {
     ProcEnv pe(*this);
     Requests rq(*this);
     DriverEnv de(*this, pe, rq);
     landD = {};
     landP = {};
     probes.clear();
+    state = cls == st::kIdleChargeJumpClass ? State::IdleChargeJump : State::Idle;
     st::IdleDriverReset(d, de);
-    st::IdleProcReset(p, kIdleGlobals, pe);
+    ChargeEnv ce(*this, pe);
+    if (state == State::IdleChargeJump) st::IdleChargeJumpReset(chargeP, ce);
+    else st::IdleProcReset(p, kIdleGlobals, pe);
     st::IdleDriverOnEnter(d, data, de);
-    st::IdleProcOnEnter(p, data, pe);
-    state = State::Idle;
+    if (state == State::IdleChargeJump) st::IdleChargeJumpOnEnter(chargeP, data, ce);
+    else st::IdleProcOnEnter(p, data, pe);
     h->animAdvance();
+    if (state == State::IdleChargeJump) st::IdleChargeJumpPhaseA(chargeP, f->dt, ce);
     st::IdleDriverPhaseA(d, f->dt, de);
     st::IdleDriverPhaseB(d, p, f->dt, de);
 }
@@ -684,6 +730,9 @@ void HostGround::Impl::idleUpdate() {
     if (state == State::JumpLandIdle) {
         LandProcEnv lp(*this, pe);
         st::JumpLandIdleProcMove(landP, lp);
+    } else if (state == State::IdleChargeJump) {
+        ChargeEnv ce(*this, pe);
+        st::IdleChargeJumpPhaseA(chargeP, f->dt, ce);
     } else {
         st::IdleProcUpdate(p, f->dt, pe);  // STAND-IN place in the frame until the dev take's idle_pupdate
     }
@@ -697,7 +746,7 @@ bool HostGround::Impl::enterNext() {
     const auto n = next;
     next = {};
     if (const auto* idle = std::get_if<st::IdleData>(&n)) {
-        idleEnter(*idle);
+        idleEnter(*idle, nextIdleClass);
         return true;
     }
     Requests rq(*this);
@@ -760,6 +809,7 @@ bool HostGround::frame(const GroundFrame& f, GroundHost& h) {
     m.next = {};
     switch (m.state) {
         case State::Idle:
+        case State::IdleChargeJump:
         case State::JumpLandIdle: {
             Impl::ProcEnv pe(m);
             Impl::Requests rq(m);

@@ -108,7 +108,7 @@ enum class ZipState {
     WallCrawlEnter, WallCrawlIdle, WallCrawlMove, WallCrawlToJump, WallCrawlToFall, WallCrawlToStand, WallCrawlToWallRun,
     WallRunToWallCrawl, WallCrawlCorner, JumpOverLedge, TopCrest, SprintMount, PerchEnter, BeamIdle, BeamIdleChargeJump,
     BeamMove, ScaledLedge, ScaledLedgeJump, LedgeVault, Slingshot, VaultDismount,
-    SprintMountToVault, WallGrasp, Idle, Run, JumpLandIdle
+    SprintMountToVault, WallGrasp, Idle, Run, JumpLandIdle, IdleChargeJump
 };
 
 // HTM vf129 0x111d9d0's HTM fields (the rest come from ZipFrame).

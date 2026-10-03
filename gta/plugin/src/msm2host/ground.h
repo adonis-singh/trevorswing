@@ -84,7 +84,7 @@ public:
 
 class HostGround {
 public:
-    enum class State { None, Idle, Run, JumpLandIdle, JumpLand };
+    enum class State { None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump };
 
     // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8). The stance tags come from run's tuning (gaitEnum).
     HostGround(SwingAnim& anim, HostMover& mover, HostRun& run, uint32_t (&rng)[4]);

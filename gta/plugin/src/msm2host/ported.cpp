@@ -3529,6 +3529,7 @@ private:
             if (ground_->state() == HostGround::State::Run) return "run";
             if (ground_->state() == HostGround::State::JumpLandIdle) return "jump_land_idle";
             if (ground_->state() == HostGround::State::JumpLand) return "jump_land";
+            if (ground_->state() == HostGround::State::IdleChargeJump) return "idle_charge_jump";
             return "idle";
         }
         if (air_.diving()) return "airdive";
@@ -3985,6 +3986,7 @@ private:
             case HostGround::State::Run: return ZipState::Run;
             case HostGround::State::JumpLandIdle: return ZipState::JumpLandIdle;
             case HostGround::State::JumpLand: return ZipState::Ground;
+            case HostGround::State::IdleChargeJump: return ZipState::IdleChargeJump;
             default: throw std::logic_error("ground: no active state for HTM state change");
         }
     }
@@ -4133,7 +4135,10 @@ private:
     // (STAND-IN for MSM2's choice, as below), the perch states are HeroStateBeamBase.
     uint32_t chargeStates() {
         using CS = msm2::abilities::ChargeJumpState;
-        if (move_ == Move::Ground) return 1u << int(ground_->state() == HostGround::State::Run ? CS::Run : CS::Idle);
+        if (move_ == Move::Ground) {
+            const auto s = ground_->state();
+            return 1u << int(s == HostGround::State::Run || s == HostGround::State::JumpLand ? CS::Run : CS::Idle);
+        }
         if (onGround_) return 1u << int(tm().f7d4 > airTun_->stickMin ? CS::Run : CS::Idle);
         if (move_ == Move::Perch) return 1u << int(CS::BeamBase);
         if (move_ == Move::SprintMount) return 1u << int(CS::SprintMount);
