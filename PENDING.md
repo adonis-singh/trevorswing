@@ -18,11 +18,13 @@ clips, ported camera, same hero's clips) exists and the user accepts it, no trav
 For non-port items: **not started**, **in progress**, **done** (with evidence).
 
 Test set: `tests/testset.txt`, 32 sessions (testset.1003-0354, recorded 10-03 03:54), 17 Miles and 15
-Peter (hero recorded in each session.json). The failed `air_tricks` folder is excluded. Run 12 is pinned to
-this set and `ec091726`; its recovered 30-session results are partial until the two largest sessions and
-run-once checks finish. The set lacks the repaired late ground/mover/audio hooks; short dev takes cover
-those new specs and do not replace this pinned set. Full-suite table: testset-verify (board,
-`docs/log/testset-verify.md`).
+Peter (hero recorded in each session.json). The failed `air_tricks` folder is excluded. Run 12 completed
+all32 on `ec091726`:232 passing differential tests,71 run-once with checks,51 without checks,10 failures.
+Table:`data/scratch/testset-verify/ec09172/table.txt`. Five numeric failures rechecked on `beabcfae`, all32,
+remain failures; exact logs:`data/scratch/testset-verify/current-failures`. The set lacks repaired late
+ground/mover/audio/graph-entry inputs; short dev takes cover them without replacing this pin. Repaired
+air-tricks route passes full-union dev capture (nine tricks/no Swim); next daily set is Oct4 at00:05.
+Details:`docs/log/{msm2-harness,testset-verify}.md`.
 
 ## Phase 1 — MSM2 traversal ported, GTA V as host
 
@@ -31,8 +33,8 @@ those new specs and do not replace this pinned set. Full-suite table: testset-ve
 | Item | Status | Evidence / notes |
 |---|---|---|
 | MSM2 headless harness (boot ~52 s, consistent start), hook DLL, pad injection, recorder, locks + queue | done | `docs/log/msm2-harness.md`, `harness/` |
-| Caller filters (`callers`), `max_calls_per_frame`, video capture, `sidebyside.py` | done | `harness/hook/README.md`, `harness/SIDEBYSIDE.md` |
-| Differential test set, union of all testset specs, pads played by game time | done (32/33 session checks; air_tricks route repair in progress) | `tests/testset.txt` = testset.1003-0354 (32 passing sessions of 33, 111,904 frames, 2,501 hooks; air_tricks excluded after water). One full set daily; new hooks use dev takes. Post-set ground/dodge/crawl/wall-run takes recovered (docs/log/msm2-harness.md 10-03 11:05); from-load state checks exclude the menu actor. |
+| Caller filters (`callers`), `max_calls_per_frame`, selected-parent scopes (`within`), video capture, `sidebyside.py` | done | `harness/hook/README.md`, `harness/SIDEBYSIDE.md`; production-hook fixture7012 posts/0 plus6 capped parents/12 nested helpers, foreign-thread/outside calls excluded, four invalid scopes rejected. Bounded Wwise ray inputs add about11KB/gameframe; exact short-dev data retained. |
+| Differential test set, union of all testset specs, pads played by game time | done (32/33 pinned; repaired air_tricks dev passes) | `tests/testset.txt` = testset.1003-0354 (32 passing sessions of33,111904 frames,2501 hooks; original air_tricks excluded). Current2762-hook union: dev/air-tricks-midtown6215 frames, nine AirTrick2 entries/no Swim/state PASS (route d3e378e2). Repaired ground/dodge/crawl plus Zip/InitAnim graph-binding captures in docs/log/msm2-harness.md; next full set Oct4/00:05, daily PID610260. From-load state checks exclude menu actor. |
 | Caller filter drops tail calls from hooked functions (returns to `ts_exit`) | done | faffed4: `callers` uses the real return address from the shadow stack; dev/harness-stick2: 637 anim_setvar tail calls from anim_swing_bend recorded (were dropped). Recordings start at a frame boundary (ce071b7) |
 | StickWorldDirection 0x144e060 (stick -> world direction, magnitude, angle) | verified | msm2-harness, `docs/re/stick.md`: `input_stick_oracle` 20M inputs x 5 helpers vs the exe, 0 mismatches; `input_stick` on the 10-02 15:07 test set (27 sessions in tests/testset.txt): 2,793,385 checks, 0 mismatches (19:57 set: 2,447,631, 0). Input_Axis 0x348aad0 is an input of the port |
 | Pad -> Input_Axis (XInput stick 0x3221970, x negation 0x2a28e90, shaper 0x2a263f0/0x2a25780, history average in 0x348aad0) | verified | msm2-harness, `docs/re/input.md`: `input_stick_oracle` XInputStick + ShapeStick 2M inputs each vs the exe, 0 mismatches; `input_pad` on the 10-02 15:07 test set (27 sessions): 5,123,250 checks, 0 mismatches (19:57 set: 4,497,734, 0); the counts below are from the 09:5x set (3,040 stick + 3,040 trigger conversions, 137,096 shaper calls + camera stick callbacks, 1,047,006 averaged Input_Axis reads, 1,303,580 host-model reads from raw shorts + frame dt) |

@@ -7,3 +7,5 @@ hook state_enter 3673ab0
   pre data  rdx 0x28
 hook hero_update f02130
   pre actor rcx+0x10 8
+  # Material depth/fade globals initialized by MSM2 startup (native GPU packer 0x2ae7140).
+  pre renderMaterialGlobals img+0xc144158 0x88

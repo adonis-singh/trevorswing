@@ -183,8 +183,8 @@ def set_dir(summary):
 
 def publish(new, cur):
     """new becomes testset.<MMDD-HHMM> and the testset symlink switches to it in one rename. The sets it
-    replaces stay on disk (a reader that resolved the link keeps reading one consistent set) except all but
-    the KEEP_SETS newest."""
+    replaces stay on disk (a reader that resolved the link keeps reading one consistent set). Older sets
+    require the normal reference/job audit and 30-minute board notice before deletion."""
     final = set_dir(new / "summary.json")
     new.rename(final)
     if cur.exists() and not cur.is_symlink():
@@ -196,7 +196,7 @@ def publish(new, cur):
     refs = {d.parent for d in msm2.sbs_references()}
     for old in sorted(REC.glob("testset.[0-9]*"))[:-KEEP_SETS]:
         if old.resolve() not in refs:
-            shutil.rmtree(old)
+            print(f"cleanup review: {old} (reference/job audit and 30-minute board notice required)", flush=True)
 
 
 def main():

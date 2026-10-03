@@ -599,3 +599,26 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   and video_map intact; no Swim. Six-frame audio-ray-modulation.jpg viewed: Miles perch-jump/fall/ledge/crawl.
   Both takes use the same4.9s input script. msm2b stopped by its owned gamescope PID669605 and released.
   Exact inputs handed to anim-blend; no audio playback/Feel verification claimed.
+
+### 2026-10-03 13:39 — Bounded nested ray sampling and exact entry graph snapshots
+
+- d577707c mergedc00ebeb6. New within directive retains helpers only inside a recorded parent call on the
+  same thread; parent must have post dumps and a different RVA, cycles rejected. ak_ray_gain samples at most
+  one call/gameframe; attenuation/curve/modulation retain all its nested inputs. TSREC001 unchanged.
+  Production fixture preserves7012 address/alignment posts and additionally checks6 capped parents/12 nested
+  helper calls, excludes foreign-thread/outside calls, rejects4 invalid specs in both DLL and Python preflight.
+- New native pre graph bindings: zip_p_enter vhdr/vtab/tags and fn132b040 ia_vhdr/ia_vtab/ia_tags. Setter
+  traces omit graph resets; snapshots record actual entry values rather than changing graph math.
+- dev/zip-graph-inputs: first12 web_zip pad rows,734 frames/1531982778 bytes; three Zip graph snapshots
+  fully readable, no InitAnim. Partial state check retains missing Swing; all three requested air Zip entries
+  exist. dev/initanim-graph-inputs: first14 high_swings rows,798 frames/1528851938 bytes; four readable
+  InitAnim snapshots and one readable Zip; four Swing/four SwingJump, partial state PASS. Both full2762-hook
+  union takes have intact clocks/maps and no Swim. Sheets zip-graph-inputs.jpg/initanim-graph-inputs.jpg viewed:
+  Miles jump/air zips/wall crawl; Peter swings between towers/jumps/wallrun. Owned gamescopes704079/706447
+  stopped and msm2b released. Inputs handed to lead/anim-blend; historical capture gaps remain failures.
+- Bounded ray records: Miles726 gain/4822 curve/229 modulation pairs; Peter780/5374/183, every curve/mod
+  output readable. New ray data~11KB/gameframe instead of unbounded micro~2.7MB/frame; profile counters still
+  count all matching callers. Full unbounded short-dev recordings retained for exact first-ray replay.
+- Added startup renderMaterialGlobals to hero_update for engine-render's next natural take; no dedicated
+  retake. Daily publish now prints old-set cleanup candidates instead of deleting automatically: pinned
+  readers require reference/job audit and the current30-minute board notice rule. Oct4 scheduler remains live.
