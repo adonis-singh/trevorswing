@@ -165,6 +165,7 @@ class Programs {
   // device: records into that frame, returns its temporary resources; retain them until the frame fence signals.
   void beginBatch(VkCommandBuffer external = VK_NULL_HANDLE);
   std::unique_ptr<Recorded> endBatch();
+  bool recording() const { return bool(batch_); }
   struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, bufferReadbacks = 0, imageUploads = 0, submissions = 0; };
   const Stats& stats() const { return stats_; }
 

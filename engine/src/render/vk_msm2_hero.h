@@ -3,6 +3,8 @@
 #pragma once
 #include "msm2_hero.h"
 #include "vk_programs.h"
+#include "vk_msm2_lighting.h"
+#include "vk_msm2_shadow.h"
 
 namespace tse::vk {
 
@@ -58,5 +60,23 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& mesh, const Msm2Hero::Material& mater
 // meshes; forward-only materials await the forward pass and are not included in that count.
 uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
                   HeroGpu* resident = nullptr);
+
+// One selected suit and frame-size target set on the renderer's Programs device. Recreate only after all frame
+// fences using it complete; the CPU hero/context outlive it. Scene globals and placed poses remain caller inputs.
+struct HeroFrameGpu {
+    HeroGpu suit;
+    LightingPrograms lightingPrograms;
+    std::vector<uint32_t> skinProgram;
+    std::unique_ptr<Programs::Targets> gbuffer,shadow;
+    HeroLighting lighting;
+    HeroFrameGpu(Programs& gpu,const Msm2Hero& hero,uint32_t width,uint32_t height,
+                 const std::string& install,const std::string& programCache);
+};
+// Record into an active batch, after world lighting and before fog/post. Scene bindings are native, including b2
+// kernel and b6 RT shadow bit8/radiance boost1 for the GTA shadow bridge. Borrowed images track their new layouts.
+// Caller retains endBatch()'s Recorded resources until its frame fence; this operation never submits or reads back.
+uint32_t recordHeroFrame(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
+                         const HeroShadowFrame& shadowFrame,Programs::Surface& gtaAtlas,Programs::Surface& gtaCloudNoise,
+                         Programs::Surface& worldHdr,Programs::Surface& worldDepth,bool subsurface);
 
 }  // namespace tse::vk

@@ -1,4 +1,5 @@
 #include "vk_msm2_hero.h"
+#include "vk_msm2_composite.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -224,6 +225,37 @@ uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2H
         }
         materialBase += uint32_t(part.materials.size());
     }
+    return drawn;
+}
+
+HeroFrameGpu::HeroFrameGpu(Programs& gpu,const Msm2Hero& hero,uint32_t width,uint32_t height,
+                            const std::string& install,const std::string& cache)
+    :suit(gpu,hero),lightingPrograms(install,cache),
+     skinProgram(msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"CS_ModelSkinning"))),
+     gbuffer(createHeroTargets(gpu,width,height)),lighting(gpu,width,height) {
+    const VkFormat format=VK_FORMAT_R32_UINT;
+    shadow=gpu.createTargets(width,height,{&format,1});
+}
+uint32_t recordHeroFrame(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
+                         const HeroShadowFrame& shadowFrame,Programs::Surface& atlas,Programs::Surface& cloudNoise,
+                         Programs::Surface& worldHdr,Programs::Surface& worldDepth,bool subsurface) {
+    if(!gpu.recording())throw std::runtime_error("MSM2 hero frame requires an active GPU batch");
+    if(frame.width!=resident.gbuffer->width||frame.height!=resident.gbuffer->height)
+        throw std::runtime_error("MSM2 hero frame target size differs");
+    gpu.copySurface(worldDepth,resident.gbuffer->depth);
+    HeroTargets targets{{},{},resident.gbuffer.get(),true};
+    const auto drawn=drawHero(gpu,resident.skinProgram,hero,frame,targets,&resident.suit);
+    resolveHeroShadow(gpu,shadowFrame,resident.gbuffer->depth,atlas,cloudNoise,*resident.shadow);
+    auto lighting=frame.globals;
+    auto own=[](const auto& binding) {
+        return binding.at.set==1&&(binding.at.binding==99||binding.at.binding==102);
+    };
+    std::erase_if(lighting.buffers,own);std::erase_if(lighting.images,own);
+    std::erase_if(lighting.storageImages,own);std::erase_if(lighting.residentImages,own);
+    lighting.buffers.push_back({{1,102},Programs::BufferKind::UniformTexel,&frame.materials});
+    lighting.residentImages.push_back({{1,99},&resident.shadow->colour[0]});
+    lightHeroFrame(gpu,resident.lightingPrograms,resident.lighting,*resident.gbuffer,lighting,subsurface);
+    compositeHero(gpu,resident.lighting.outputs[0]->colour[0],resident.gbuffer->depth,worldHdr,worldDepth,frame.reversedDepth);
     return drawn;
 }
 
