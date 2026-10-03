@@ -1692,3 +1692,7 @@ Evidence docs/log/vehicle-runtime.md and data/scratch/vehicle-runtime/handling/b
 2026-10-04 01:35 anim-blend: native marked root-from-start5b0 now exposed alongside frame538 from the same
 2938e10 pass; GraphFacing replaces its interval reconstruction. Original native+portable Peter/Miles400k
 command trees/2.8M checks0; shared build/regression pending, no Feel claim. docs/log/anim-blend.md.
+
+2026-10-04 01:42 anim-blend: root-from-start cache b45081252 Linux/WindowsPASS, pose/facing/Run/Ground/
+Perch/Launch/Crawl8/8PASS. Native+portable400k trees/2.8M0; GraphFacing and ACKed crawl/launch5b0 reads now
+use actual controller cache. No render/Feel; docs/log/anim-blend.md and frame-root/from-start-final.

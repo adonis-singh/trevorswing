@@ -1611,3 +1611,7 @@ failures are separate from phase-only clocks. Logs retained-graph/phase-{air_dod
 Lead ACK01:35 also transferred only wallcrawl clipSoFar and launch GraphRootPose cache reads. Both now
 consume native5b0; crawl empty-layer identity and launch layer0 required-instance exception remain intact.
 No other crawl/launch state or scheduling changes. Final shared build/regression follows this second commit.
+
+Final b45081252 Linux/all-targets+Windows plugin PASS; existing full Peter/Miles pose, facing, Run/Ground/
+Perch/Launch/Crawl8/8 CTests PASS (11.50s). Logs frame-root/from-start-final/{headcheck,shared-tests}.log.
+Broad native+portable400k trees/2.8M0 unchanged. No runtime render or Feel promotion.
