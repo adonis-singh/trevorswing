@@ -8,6 +8,7 @@
 #include <array>
 #include <string>
 #include <vector>
+#include <functional>
 
 namespace tse {
 struct RenderDevice;
@@ -34,6 +35,27 @@ struct WindowEvent {
     int32_t a=0,b=0,c=0,d=0;
     float x=0,y=0;
     std::string text;
+};
+// Construct on the application's UI thread. Native boot workers invoke synchronous
+// requests while retaining their guest turn; the UI pumps without taking guest locks
+// or executing guest callbacks. Caller stops/joins workers before destroying this.
+class PlatformExecutor {
+public:
+    PlatformExecutor();
+    ~PlatformExecutor();
+    PlatformExecutor(const PlatformExecutor&)=delete;
+    PlatformExecutor& operator=(const PlatformExecutor&)=delete;
+    // Captured result storage is safe to read when this returns; operation exceptions
+    // propagate to the requesting worker. Owner-thread calls execute immediately.
+    void invoke(std::function<void()> operation);
+    // Execute one queued request on the owner thread; false on timeout or closure.
+    // Does not consume SDL events or dispatch a guest WndProc.
+    bool pump(int timeoutMs=0);
+    // Reject new requests and wake pending callers with an exception. An operation
+    // already executing completes normally. May be called from any thread.
+    void close();
+private:
+    struct Impl;std::unique_ptr<Impl> impl_;
 };
 // Video/display service can precede native window creation: obtain Vulkan instance
 // extensions and display geometry before GTA's device/window workers run.

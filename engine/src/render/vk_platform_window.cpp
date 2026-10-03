@@ -5,6 +5,11 @@
 #include <SDL3/SDL_vulkan.h>
 #include <stdexcept>
 #include <limits>
+#include <condition_variable>
+#include <deque>
+#include <future>
+#include <mutex>
+#include <thread>
 
 namespace tse {
 namespace {
@@ -55,6 +60,53 @@ WindowEvent convert(const SDL_Event& event) {
     }
     return out;
 }
+}
+struct PlatformExecutor::Impl {
+    struct Request {std::function<void()> operation;std::promise<void> result;};
+    const std::thread::id owner=std::this_thread::get_id();
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::deque<std::shared_ptr<Request>> pending;
+    bool closed=false;
+};
+PlatformExecutor::PlatformExecutor():impl_(std::make_unique<Impl>()){}
+PlatformExecutor::~PlatformExecutor(){close();}
+void PlatformExecutor::invoke(std::function<void()> operation) {
+    if(!operation)throw std::invalid_argument("empty platform request");
+    auto request=std::make_shared<Impl::Request>();request->operation=std::move(operation);
+    auto result=request->result.get_future();
+    const bool direct=std::this_thread::get_id()==impl_->owner;
+    {
+        std::lock_guard lock(impl_->mutex);
+        if(impl_->closed)throw std::runtime_error("platform executor closed");
+        if(!direct)impl_->pending.push_back(request);
+    }
+    if(direct)request->operation();
+    else {impl_->ready.notify_one();result.get();}
+}
+bool PlatformExecutor::pump(int timeoutMs) {
+    if(std::this_thread::get_id()!=impl_->owner)throw std::logic_error("platform pump requires owner thread");
+    if(timeoutMs<0)throw std::invalid_argument("negative platform pump timeout");
+    std::shared_ptr<Impl::Request> request;
+    {
+        std::unique_lock lock(impl_->mutex);
+        impl_->ready.wait_for(lock,std::chrono::milliseconds(timeoutMs),[&]{return impl_->closed||!impl_->pending.empty();});
+        if(impl_->closed||impl_->pending.empty())return false;
+        request=impl_->pending.front();impl_->pending.pop_front();
+    }
+    try {request->operation();request->result.set_value();}
+    catch(...) {request->result.set_exception(std::current_exception());}
+    return true;
+}
+void PlatformExecutor::close() {
+    std::deque<std::shared_ptr<Impl::Request>> pending;
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->closed=true;pending.swap(impl_->pending);
+    }
+    const auto error=std::make_exception_ptr(std::runtime_error("platform executor closed"));
+    for(const auto& request:pending)request->result.set_exception(error);
+    impl_->ready.notify_all();
 }
 PlatformVideo::PlatformVideo() {
     checked(SDL_InitSubSystem(SDL_INIT_VIDEO),"SDL video");

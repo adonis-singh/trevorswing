@@ -15,6 +15,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
+#include <future>
+#include <chrono>
 using namespace tse;
 namespace {
 void demand(bool condition,const char* message) {if(!condition)throw std::runtime_error(std::string(message)+": "+SDL_GetError());}
@@ -26,6 +28,7 @@ int main(int argc,char** argv) try {
     const std::filesystem::path output=argc>1?argv[1]:"data/scratch/engine-render/window";
     std::filesystem::create_directories(output);
     PlatformVideo video;
+    PlatformExecutor executor;
     demand(!video.displays().empty(),"display enumeration before native window creation");
     GraphicsDevice owner(video.instanceExtensions());
     const auto device=owner.handle();
@@ -38,8 +41,20 @@ int main(int argc,char** argv) try {
     const auto display=window.display();
     demand(display.bounds.width>0&&display.bounds.height>0&&display.usable.width>0&&display.contentScale>0,"actual display geometry");
     {
-        PlatformWindow second({"second owned window",64,64,{}, {},true,false,false,false});
-        demand(second.handle()!=window.handle(),"distinct windows share identity");
+        // The translated graphics worker retains its guest turn while waiting;
+        // real SDL creation, queries and destruction execute on the UI owner.
+        auto worker=std::async(std::launch::async,[&] {
+            std::unique_ptr<PlatformWindow> second;
+            executor.invoke([&]{second=std::make_unique<PlatformWindow>(WindowSpec{
+                "second owned window",64,64,{}, {},true,false,false,false});});
+            WindowRect rectangle{};void* handle=nullptr;
+            executor.invoke([&]{rectangle=second->rectangle();handle=second->handle();});
+            const bool correct=handle!=window.handle()&&rectangle.width==64&&rectangle.height==64;
+            executor.invoke([&]{second.reset();});
+            demand(correct,"marshalled actual window identity/size");
+        });
+        while(worker.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)executor.pump(10);
+        worker.get();
     }
     demand(SDL_GetWindowFromID(SDL_GetWindowID(static_cast<SDL_Window*>(window.handle())))==window.handle(),"secondary destruction invalidated window");
     vk::Context context({},true,&device);
