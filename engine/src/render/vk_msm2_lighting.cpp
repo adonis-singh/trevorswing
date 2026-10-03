@@ -1,6 +1,7 @@
 #include "vk_msm2_lighting.h"
 #include "msm2/programs.h"
 #include <array>
+#include <algorithm>
 #include <stdexcept>
 
 namespace tse::vk {
@@ -9,6 +10,7 @@ LightingPrograms::LightingPrograms(const std::string& install, const std::string
     halfFlags = program("CS_GenerateHalfResFlags");
     tileFlags = program("CS_GenerateGBufferFlags");
     workQueue = program("CS_GenerateGBufferWorkQueue");
+    skinBlur = program("CS_SkinSSSBlur");
     constexpr const char* names[] = {"Std", "Skin", "Cloth", "Hair", "DualAniso", "Foliage", "Subsurface"};
     for (size_t kind = 0; kind < apply.size(); ++kind)
         apply[kind] = program((std::string("CS_ApplyGBufferLighting_") + names[kind]).c_str());
@@ -60,5 +62,54 @@ void bindLightingGBuffer(Programs::Resources& inputs, Programs::Targets& gbuffer
     if (gbuffer.colour.size() != 5) throw std::runtime_error("MSM2 G-buffer output count");
     inputs.residentImages.insert(inputs.residentImages.end(), {{{1, 116}, &gbuffer.colour[0]},
                                 {{1, 118}, &gbuffer.colour[2]}, {{1, 119}, &gbuffer.colour[3]}, {{1, 120}, &gbuffer.colour[4]}});
+}
+HeroLighting::HeroLighting(Programs& gpu,uint32_t w,uint32_t h,VkFormat hdr):queue(gpu,w,h) {
+    for(size_t i=0;i<outputs.size();++i) {
+        const uint32_t shift=i>=3?uint32_t(i-2):0;
+        const VkFormat format=i==1&&hdr!=VK_FORMAT_R32G32B32A32_SFLOAT?VK_FORMAT_R8_UNORM:hdr;
+        outputs[i]=gpu.createTargets(std::max(1u,w>>shift),std::max(1u,h>>shift),{&format,1});
+    }
+    skinColour=gpu.createTargets(w,h,{&hdr,1});
+}
+void lightHeroFrame(Programs& gpu,const LightingPrograms& p,HeroLighting& lighting,
+                    Programs::Targets& gbuffer,Programs::Resources scene) {
+    if(gbuffer.width!=lighting.queue.width || gbuffer.height!=lighting.queue.height)
+        throw std::runtime_error("MSM2 hero lighting dimensions differ");
+    const auto kernel=std::find_if(scene.buffers.begin(),scene.buffers.end(),[](const auto& b) {
+        return b.at.set==0&&b.at.binding==2&&b.kind==Programs::BufferKind::Uniform;
+    });
+    if(kernel==scene.buffers.end() || (!kernel->resident&&(!kernel->data||kernel->data->size()!=4)))
+        throw std::runtime_error("MSM2 hero skin kernel requires native b2");
+    auto erase=[&](uint32_t set,std::initializer_list<uint32_t> bindings) {
+        auto match=[&](const auto& r) {
+            return r.at.set==set && std::find(bindings.begin(),bindings.end(),r.at.binding)!=bindings.end();
+        };
+        std::erase_if(scene.buffers,match);std::erase_if(scene.images,match);
+        std::erase_if(scene.storageImages,match);std::erase_if(scene.residentImages,match);
+    };
+    erase(1,{56,116,118,119,120});erase(5,{0,1,2,3,4,5});erase(7,{0});
+    bindLightingGBuffer(scene,gbuffer);
+    Programs::Resources classify;
+    for(const auto& buffer:scene.buffers)
+        if((buffer.at.set==0&&buffer.at.binding==6)||(buffer.at.set==1&&buffer.at.binding==102))classify.buffers.push_back(buffer);
+    for(const auto& image:scene.residentImages)
+        if(image.at.set==1&&(image.at.binding==118||image.at.binding==119))classify.residentImages.push_back(image);
+    classifyLighting(gpu,p,lighting.queue,classify);
+    for(auto& target:lighting.outputs)gpu.clearTargets(*target);
+    auto apply=scene;
+    for(size_t i=0;i<lighting.outputs.size();++i)
+        apply.residentImages.push_back({{5,uint32_t(i)},&lighting.outputs[i]->colour[0],VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
+    for(uint32_t kind=0;kind<p.apply.size();++kind)applyLighting(gpu,p,lighting.queue,kind,apply);
+    gpu.copySurface(lighting.outputs[0]->colour[0],lighting.skinColour->colour[0]);
+    erase(1,{0,1,3,4,50,51,52});
+    scene.residentImages.insert(scene.residentImages.end(),{
+        {{1,0},&lighting.skinColour->colour[0]},{{1,1},&gbuffer.colour[0]},
+        {{1,3},&lighting.outputs[1]->colour[0]},{{1,4},&lighting.outputs[2]->colour[0]},
+        {{1,50},&lighting.outputs[3]->colour[0]},{{1,51},&lighting.outputs[4]->colour[0]},
+        {{1,52},&lighting.outputs[5]->colour[0]},
+        {{5,0},&lighting.outputs[0]->colour[0],VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}});
+    buildLightingQueue(gpu,p,lighting.queue,1u<<1);
+    scene.buffers.push_back({{1,56},Programs::BufferKind::UniformTexel,nullptr,VK_FORMAT_R32_UINT,lighting.queue.work.get()});
+    gpu.computeIndirect(p.skinBlur,*lighting.queue.dispatch,scene);
 }
 }  // namespace tse::vk

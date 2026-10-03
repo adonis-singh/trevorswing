@@ -24,6 +24,7 @@
 #include "msm2_test.h"
 #include "vk_programs.h"
 #include "vk_msm2_lighting.h"
+#include "vk_msm2_hero.h"
 #include "msm2_hero.h"
 using VkOracle = tse::vk::Programs;
 
@@ -786,10 +787,104 @@ int ResidentMode(VkOracle& gpu, const std::string& install, std::span<const Case
   return differences ? 1 : 0;
 }
 
+// Full resident deferred+SSS order against separate original dispatches with CPU outputs carried between them.
+// The reference binds each native SSS input independently; the runtime retains its targets/queues on the GPU.
+int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cases) {
+  using namespace tse::vk;
+  const LightingPrograms programs(install,"msm2_hero_programs_cache");
+  HeroLighting lighting(gpu,kW,kH,VK_FORMAT_R32G32B32A32_SFLOAT);
+  auto gbuffer=createHeroTargets(gpu,kW,kH);
+  size_t checks=0,differences=0,tested=0;
+  for(const Case& c:cases) {
+    Scene scene=Build(c,1);
+    std::vector<uint32_t> expected[kOutputs];
+    auto direct=Bind(scene,expected,nullptr);
+    Programs::Resources classify;
+    for(const auto& buffer:direct.buffers)
+      if((buffer.at.set==0&&buffer.at.binding==6)||(buffer.at.set==1&&buffer.at.binding==102))classify.buffers.push_back(buffer);
+    for(const auto& image:direct.images)
+      if(image.at.binding==118||image.at.binding==119)classify.images.push_back(image);
+    classifyLighting(gpu,programs,lighting.queue,classify);
+    std::array<std::vector<uint32_t>,1> flags;std::vector<uint32_t> ignoredDepth;
+    gpu.readTargets(*lighting.queue.tileFlags,flags,ignoredDepth);
+    scene.work.clear();
+    for(uint32_t y=0;y<kTilesY;++y)for(uint32_t x=0;x<kTilesX;++x) {
+      const auto entry=x|y<<12|flags[0][size_t(y)*kTilesX+x]<<22;
+      scene.work.push_back(entry),scene.work.push_back(entry|2048u);
+    }
+    // Each pixel belongs to one native kind; separate dispatches preserve outputs from the preceding kind.
+    for(uint32_t kind=0;kind<programs.apply.size();++kind) {
+      for(size_t i=0;i<direct.storageImages.size();++i) {
+        auto& output=direct.storageImages[i];
+        const uint32_t shift=i>=3?uint32_t(i-2):0;
+        output.width=kW>>shift;output.height=kH>>shift;
+        output.initial=expected[i].empty()?nullptr:&expected[i];
+      }
+      gpu.compute(programs.apply[kind],uint32_t(scene.work.size()),direct);
+    }
+    // Original blur gets the actual preceding pass outputs, not independent random SSS fixtures.
+    auto blur=Bind(scene,expected,nullptr);
+    std::erase_if(blur.images,[](const auto& image) {
+      return image.at.binding==0||image.at.binding==1||image.at.binding==3||image.at.binding==4||
+             image.at.binding==50||image.at.binding==51||image.at.binding==52;
+    });
+    std::array<std::vector<uint8_t>,kOutputs> outputBytes;
+    constexpr uint32_t sssBindings[]{0,3,4,50,51,52};
+    for(size_t i=0;i<outputBytes.size();++i) {
+      outputBytes[i]=Bytes(expected[i]);
+      const uint32_t shift=i>=3?uint32_t(i-2):0;
+      blur.images.push_back({{1,sssBindings[i]},VK_FORMAT_R32G32B32A32_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,
+                            kW>>shift,kH>>shift,1,1,1,&outputBytes[i]});
+    }
+    blur.images.push_back({{1,1},VK_FORMAT_R32_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,kW,kH,1,1,1,&scene.depthTex});
+    blur.storageImages.resize(1);blur.storageImages[0].initial=&expected[0];
+    gpu.compute(programs.skinBlur,uint32_t(scene.work.size()),blur);
+    // Resident scene input textures/buffers remain allocated outside the frame's command buffer.
+    auto resident=Bind(scene,expected,nullptr);resident.storageImages.clear();
+    std::vector<std::unique_ptr<Programs::DeviceBuffer>> buffers;
+    std::vector<std::unique_ptr<Programs::Texture>> textures;
+    for(auto& buffer:resident.buffers) {
+      buffers.push_back(gpu.createBuffer(*buffer.data));buffer.resident=buffers.back().get();
+    }
+    for(auto& image:resident.images) {
+      textures.push_back(gpu.createTexture(image));image.resident=textures.back().get();
+    }
+    gpu.clearTargets(*gbuffer);
+    for(auto& image:resident.images) {
+      int target=-1;
+      if(image.at.binding==116)target=0;
+      if(image.at.binding==118)target=2;
+      if(image.at.binding==119)target=3;
+      if(image.at.binding==120)target=4;
+      if(target<0)continue;
+      Programs::Surface source{image.resident->image,image.resident->view,VK_NULL_HANDLE,image.format,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,image.width,image.height};
+      gpu.copySurface(source,gbuffer->colour[size_t(target)]);
+    }
+    const auto before=gpu.stats();
+    gpu.beginBatch();lightHeroFrame(gpu,programs,lighting,*gbuffer,resident);gpu.endBatch();
+    if(gpu.stats().imageReadbacks!=before.imageReadbacks || gpu.stats().bufferReadbacks!=before.bufferReadbacks ||
+       gpu.stats().imageUploads!=before.imageUploads || gpu.stats().submissions!=before.submissions+1)
+      Fail("native full-frame lighting performed CPU round trip");
+    size_t different=0;
+    for(size_t i=0;i<lighting.outputs.size();++i) {
+      std::array<std::vector<uint32_t>,1> actual;std::vector<uint32_t> depth;
+      gpu.readTargets(*lighting.outputs[i],actual,depth);
+      if(actual[0].size()!=expected[i].size())Fail("native full-frame output size differs");
+      for(size_t word=0;word<expected[i].size();++word)++checks,different+=actual[0][word]!=expected[i][word];
+    }
+    ++tested;differences+=different;
+    std::printf("native deferred+SSS %-10s: %zu differences\n",c.name,different);
+  }
+  std::printf("native full-frame: %zu cases/%zu words/%zu differences\n%s\n",tested,checks,differences,differences?"FAIL":"PASS");
+  return differences?1:0;
+}
+
 int main(int argc, char** argv) {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
   VkOracle gpu;
-  if (argc > 1 && std::strcmp(argv[1], "--resident") != 0) return CaptureMode(gpu, install, argc - 1, argv + 1);
+  if (argc > 1 && std::strcmp(argv[1], "--resident") != 0 && std::strcmp(argv[1],"--frame") != 0)
+    return CaptureMode(gpu, install, argc - 1, argv + 1);
   const Case cases[] = {
       {"base", 1, 0.3f, 0, 0, 0, false},
       {"far", 2, 0.3f, 0, 0, 0, true},
@@ -809,7 +904,7 @@ int main(int argc, char** argv) {
       {"thick", 16, 0.3f, 0, 64, 0, false, 1, 1, kWords, kWords, 0, true, -0.2f},
       {"holes", 17, 0.3f, 0, 0, 0, false, 1, 1, kWords, kWords, 0, true, 0.5f, true},
   };
-  if (argc > 1) return ResidentMode(gpu, install, cases);
+  if (argc > 1) return std::strcmp(argv[1],"--frame")==0?FrameMode(gpu,install,cases):ResidentMode(gpu, install, cases);
   int failures = 0;
   for (const Program& p : kPrograms) {
     const std::vector<uint32_t> ref = msm2test::Precise(msm2::programs::Translate(msm2::programs::ExeProgram(install, p.name)));
