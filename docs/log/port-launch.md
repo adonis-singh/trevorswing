@@ -26,11 +26,17 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   1,000,000 processor cases, 0 mismatches. launch_host 1294/1294, perch_host and wall_request_oracle pass.
   The first curve run stopped on the two-point fixture assertion; corrected in ea43f70f, rerun passes.
   Evidence: data/scratch/launch-port/wall-curve/{wall-oracle,query-host-checks,headcheck}.log.
-  Next: queue the code/evidence through tools/merge.sh, then the remaining curve request vf132.
+  Merged cb53a4c8. No host or Feel claim.
+- Row 60 vf132 completed (1bc6e209/39c7be32), shared Linux/Windows headcheck PASS. vf132 300k/0,
+  region shapes 300k/0, complete vf131->vf132 chain 30k/0, vf130/vf131 600k/0. First dev run had four
+  degenerate-curve NaN ceiling mismatches; fixed by preserving unordered branch semantics. Log
+  data/scratch/launch-port/spline-crawl/oracle-full.log. Interface SplineCrawlQueries isolates actor,
+  component, region and collision world queries; no host wiring. Queueing with docs, then remaining
+  ZipToWall driver effects/hand placement.
 - ZipToWall recording coverage is still absent; `pz_fpath` only records 0x90 path bytes, not the curve
   arrays. HANDOFF to msm2-harness posted 11:08: use full 0xc0 path plus lp_cps point/spline/coef/segment
   layout for a future targeted take. Markups are in tile g09; host/standalone generated placements are
-  still needed. Remaining row 60 ports: vf132 request, ZipToGround, hand placement, driver vf21 effects,
+  still needed. Remaining row 60 ports: ZipToGround, hand placement, driver vf21 effects,
   markup gather. Camera shake batch order remains unmeasured; no new shake recording claimed.
 
 ## Log
@@ -431,3 +437,11 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 - No ZipToWall recordings in the pinned set, no host integration or render. HANDOFF to msm2-harness
   11:08: future pz_fpath must include the full 0xc0 path and Curve arrays, as lp_cps does. Feel status
   stays partial/ported pending recorded coverage and the user's side-by-side acceptance.
+
+- 11:35 1bc6e209/39c7be32 port HTM vf132 TransitionZipToSplineCrawl with region up query 0xf9c190
+  and region shape membership 0x2df8f30. vf131's curve abort is gone; it computes the nearest tangent
+  and delegates. Eye at TM +0x750 named in TmFields. Actor/world/collision boundaries in
+  SplineCrawlQueries; ray lifetime spans all branches and the request. Shared headcheck PASS;
+  oracle-full: vf130/vf131 600,000/0; vf132 300,000/0 (218,058 requests, 174,640 accepted), region
+  300,000/0 (60,090 boundary, 15,032 special), chained vf131->vf132 30,000/0 (13,407 requests).
+  Query ray endpoints, TD bytes and external call order match. No replay or render coverage.
