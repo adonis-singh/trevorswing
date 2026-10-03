@@ -60,7 +60,7 @@ public:
     // A scripted attach's recorded predecessor, after its tags/vars have been set on heroGraph(). Requests the
     // real layer-0 class, sets its clock and evaluates its native pose into the entity and queued frame before
     // OnEnter reads joints. Requires an empty layer 0; following requests use the graph's normal crossfade.
-    void seedPredecessor(uint32_t cls, float time);
+    void seedPredecessor(uint32_t cls, float time) override;
     // A side-by-side's recorded generator: from now on the n-th InitAnim starts from states[n], MSM2's xorshift128
     // 0xc149df8 when its n-th 0x132b040 ran (anim.spec fn_132b040 pre 'rng'), so its weighted pick and jerk draw are
     // MSM2's. `states`: 32 hex digits per call (the 16 dump bytes), comma-separated; empty: the host's own generator.

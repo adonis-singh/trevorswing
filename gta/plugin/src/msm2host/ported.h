@@ -57,6 +57,8 @@ public:
     virtual void tag(uint32_t key, uint32_t value) = 0;
     // The hero graph runtime (HostLaunch requests, probes and reads its instances and clip events).
     virtual msm2::animgraph::Graph& heroGraph() = 0;
+    // Evaluate the scripted entry's recorded predecessor into entity/queued/prior pose after tags/vars are set.
+    virtual void seedPredecessor(uint32_t cls, float time) = 0;
     // RootDelta 0x28cbdd0 of a heroGraph() instance between instance times t0 and t1 (Graph::RootMotion: the
     // root motion interpreter 0x2936380 on the instance's commands).
     virtual msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,

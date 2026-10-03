@@ -92,6 +92,9 @@ public:
     an::SwingAnimSelectState& selection() override { return select_; }
     void tag(uint32_t, uint32_t) override {}
     msm2::animgraph::Graph& heroGraph() override { throw std::logic_error("swing anim stand-in has no hero graph"); }
+    void seedPredecessor(uint32_t, float) override {
+        throw std::logic_error("swing anim stand-in has no predecessor pose");
+    }
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance&, float, float) const override {
         throw std::logic_error("swing anim stand-in has no root tracks");
     }
