@@ -19,9 +19,12 @@ using VkOracle = tse::vk::Programs;
 
 namespace {
 
-const std::vector<uint32_t> kPortSkin = {
+// As in the G-buffer oracle, constrain contraction on both sides for the arithmetic differential. The runtime
+// executes the game's translated DXIL; allowing different contractions in the two source shapes moves quantized
+// ties by one step on the RTX 5090 (3/6 cases), although the previous RTX 3060 oracle produced equal words.
+const std::vector<uint32_t> kPortSkin = msm2test::Precise({
 #include "msm2_skin.comp.inc"
-};
+});
 
 uint32_t Bits(float f) {
   uint32_t u;
@@ -154,7 +157,7 @@ int main() {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
   msm2::assets::Archives a(install);
   const msm2::assets::Model body = msm2::assets::LoadModel(a, "characters/hero/hero_spiderman/hero_spiderman_body.model");
-  const std::vector<uint32_t> ref = msm2::programs::Translate(msm2::programs::ExeProgram(install, "CS_ModelSkinning"));
+  const std::vector<uint32_t> ref = msm2test::Precise(msm2::programs::Translate(msm2::programs::ExeProgram(install, "CS_ModelSkinning")));
   VkOracle gpu;
   int failures = 0;
   for (const Case& c : {Case{1, Mode::Main, false, false}, Case{2, Mode::Main, true, true}, Case{3, Mode::InPlace, true, false},
