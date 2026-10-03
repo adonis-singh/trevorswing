@@ -1,4 +1,4 @@
-// A held population, ped AI or driving controls call on engine memory: the player's GTA5_Enhanced.exe mapped by
+// A held population, ped/vehicle AI, vehicle creation or driving controls call on engine memory: the player's GTA5_Enhanced.exe mapped by
 // tse::mapGtaImage, the traffic state the call reads loaded from a traffic_capture.py capture of its held dump
 // (tse::GtaCapture), and the call's translation (tse::traffic::VehiclePopulation / PedPopulation / PedAIStep /
 // VehicleControls) run at the game's entry rsp, on stack pages at the game's addresses holding the call's recorded
@@ -47,7 +47,7 @@ constexpr uint64_t kQueueCount = 0x3008, kQueueWorkers = 0x4968;
 constexpr uint64_t kStackBelow = 0x40000;  // stack pages mapped below the entry rsp
 constexpr uint64_t kArenaSize = 64 << 20;
 
-uint64_t g_arena = 0, g_arena_top = 0;
+uint64_t g_arena = 0, g_arena_top = 0, g_createdVehicle = 0;
 uint64_t arena_alloc(uint64_t size) {
   uint64_t p = g_arena_top;
   g_arena_top += (size + 15) & ~15ull;
@@ -76,6 +76,14 @@ int main(int argc, char** argv) {
   const std::map<std::string, Step> steps = {
       {"veh_population", [](uint64_t rsp, const ts::Regs&) { tse::traffic::VehiclePopulation(rsp); }},
       {"ped_population", [](uint64_t rsp, const ts::Regs&) { tse::traffic::PedPopulation(rsp); }},
+      {"veh_ai", [](uint64_t rsp, const ts::Regs& r) {
+         float dt;
+         std::memcpy(&dt, r.xmm[2], 4);
+         tse::traffic::VehicleAIStep(rsp, r.rcx, r.rdx, dt);
+       }},
+      {"veh_create", [](uint64_t rsp, const ts::Regs& r) {
+         g_createdVehicle = tse::traffic::VehicleCreate(rsp, r.rcx, r.rdx, r.r8, r.r9);
+       }},
       {"veh_controls", [](uint64_t rsp, const ts::Regs& r) { tse::traffic::VehicleControls(rsp, r.rcx, r.rdx); }},
       {"ped_ai", [](uint64_t rsp, const ts::Regs& r) {
          float dt;
@@ -165,6 +173,12 @@ int main(int argc, char** argv) {
 
   // A recorded dump's qwords pointing into the game's image relocated to the mapped image.
   ts::Checker vs_rec{hook + " translation on engine memory vs recording"};
+  if (hook == "veh_create") {
+    uint64_t want = call->post_regs().rax;
+    if (in_live(want)) want = want - live + tse::kGtaImageBase;
+    vs_rec.eq_bytes({reinterpret_cast<const uint8_t*>(&g_createdVehicle), 8},
+                    {reinterpret_cast<const uint8_t*>(&want), 8}, "created vehicle", call->frame);
+  }
   std::map<std::string, uint64_t> one_sided;
   for (auto& [dump, in] : inputs) {
     const ts::Dump& post = *dump;

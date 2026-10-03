@@ -422,3 +422,20 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   cargens.meta inside CVehiclePopulation type 8; vehicles.meta, peds.ymt, carcols.ymt, carvariations.ymt, the zone
   IPLs, mapzones.xml, junctions.pso and pathzones.xml are loaded between the inits by other loaders. Report:
   gta_init_session.py --report init_4.
+
+## 2026-10-03 (consolidated world owner)
+
+- Inherited traffic branches are already on main after rebase; no unique commit
+  was dropped. Shared f7cbdb7e traffic_22/23/24: 45 held calls, 216 original/game
+  checks, 45 original/original checks, 45 port/original checks, zero mismatches.
+  Population/ped AI/controls engine-memory checks pass 36 calls/216 checks;
+  vehicle creation lacked host dispatch on nine calls. The mistakenly requested
+  held veh_ai hook has no captures in these sessions and is excluded from evidence.
+- Found verify_held.sh swallowed capture/host nonzero exits and empty hooks. It
+  now propagates failures, retains complete host logs, rejects missing captures,
+  pins the build path and obeys root/active-owner STOP. Regression fixture 6/6
+  PASS (success, original mismatch, host failure, capture failure, missing hook,
+  root STOP): data/scratch/engine-traffic/held-runner-check.log.
+- Added exact existing VehicleCreate/VehicleAIStep dispatch to engine-memory
+  replay; VehicleCreate also checks its returned vehicle against recorded RAX.
+  Shared build and nine creation calls remain pending; no verified claim.
