@@ -7,6 +7,7 @@
 // Needs the game files.
 // Usage: pose_oracle [trees] [peter|miles]
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -38,6 +39,7 @@ using CmdFinish = MSABI void (*)(void* buf);
 using OpsRun = MSABI uint8_t (*)(void* model, void* local, void* skin, const void* cmd, const void* rig, void* p6,
                                  void* p7, uint32_t p8, void* entity, void* arena);
 using RootRun = MSABI void (*)(void* out, const void* cmd, uint32_t mode);
+using Locator = MSABI void* (*)(const void* instance, void* out, uint32_t hash);
 
 // The scratch allocator 0x3132ba0 reads: base, capacity +8, mark +0xc, +0x10, minimum alignment +0x14, flags +0x18.
 struct Arena {
@@ -104,6 +106,7 @@ int main(int argc, char** argv) {
   const auto cmdFinish = o.fn<CmdFinish>(0x2920b00);
   const auto opsRun = o.fn<OpsRun>(0x2921c50);
   const auto rootRun = o.fn<RootRun>(0x2936380);
+  const auto locator = o.fn<Locator>(0x2b15fe0);
   const std::string game = std::string(std::getenv("HOME")) + "/Games/MSM2";
   const msm2::assets::Archives archives(game);
   const msm2::assets::Dag dag(game);
@@ -121,6 +124,30 @@ int main(int argc, char** argv) {
     return 1;
   }
   const uint16_t n = rig.Joints();
+  // 2afcb10 reads model+50 count, +140 records, +148 sorted hash/index table;
+  // 2b15fe0 reads instance+80 model and +d8 the current entity matrices.
+  const msm2::assets::Dat1 locatorData(rigAsset);
+  const auto locatorTable = locatorData.Section(0x731CBC2E);
+  const auto locatorRecords = locatorData.Section(0x9F614FAB);
+  std::array<uint8_t, 0x150> locatorModel{};
+  std::array<uint8_t, 0xe0> locatorInstance{};
+  const uint16_t locatorCount = uint16_t(locatorTable.size() / 8);
+  const void* recordPtr = locatorRecords.data();
+  const void* tablePtr = locatorTable.data();
+  const void* modelPtr = locatorModel.data();
+  std::memcpy(locatorModel.data()+0x50, &locatorCount, 2);
+  std::memcpy(locatorModel.data()+0x140, &recordPtr, 8);
+  std::memcpy(locatorModel.data()+0x148, &tablePtr, 8);
+  std::memcpy(locatorInstance.data()+0x80, &modelPtr, 8);
+  const char* handNames[] = {"igLoc_LF_webStart", "igLoc_LF_gunAttach", "igLoc_LF_webAttach",
+                            "igLoc_RT_webStart", "igLoc_RT_gunAttach", "igLoc_RT_webAttach"};
+  for (const auto* name : handNames) rig.FindLocator(msm2::assets::NameHash(name));
+  size_t staticLocators = 0;
+  for (uint16_t i=0; i<locatorCount; ++i) {
+    uint32_t hash;
+    std::memcpy(&hash, locatorTable.data()+i*8, 4);
+    staticLocators += rig.FindLocator(hash).joint < 0;
+  }
   // Use the master animset's real correction against each hero, including Miles' sparse scales.
   const msm2::pose::Modifier modifier(rig, archives.Extract("characters/hero/hma_master/spiderman_traversal.animset"));
 
@@ -153,7 +180,7 @@ int main(int argc, char** argv) {
   Rng r(7);
   msm2::pose::Matrix parent{};
   for (int i = 0; i < 4; ++i) parent.m[i][i] = 1.0f;
-  uint64_t ran = 0, joints = 0;
+  uint64_t ran = 0, joints = 0, locators = 0;
   for (uint64_t tree = 0; tree < trees; ++tree) {
     for (int row = 0; row < 4; ++row)
       for (int col = 0; col < 3; ++col) parent.m[row][col] = r.uni(-2.0f, 2.0f);
@@ -225,6 +252,18 @@ int main(int argc, char** argv) {
       arena.mark = 0;
     }
     const msm2::pose::Pose got = Run(port, rig, parent);
+    const void* modelMatrices = model.data()+1;
+    std::memcpy(locatorInstance.data()+0xd8, &modelMatrices, 8);
+    for (uint16_t i=0; i<locatorCount; ++i) {
+      uint32_t hash;
+      std::memcpy(&hash, locatorTable.data()+i*8, 4);
+      msm2::Mat4 want;
+      locator(locatorInstance.data(), &want, hash);
+      const auto actual = got.Locator(rig, hash);
+      k.eq_bytes({reinterpret_cast<const uint8_t*>(&actual), sizeof actual},
+                 {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "native entity locator", tree);
+      ++locators;
+    }
     const auto rebuilt = msm2::pose::ModelMatrices(got.local, rig, parent);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(rebuilt.data()), rebuilt.size() * sizeof(rebuilt[0])},
                {reinterpret_cast<const uint8_t*>(model.data() + 1), n * sizeof(model[0])},
@@ -261,7 +300,8 @@ int main(int argc, char** argv) {
     ++ran;
     joints += n;
   }
-  std::printf("pose_oracle (%s): %zu clips, %llu trees, %llu joints\n", hero.c_str(), clips.size(), (unsigned long long)ran,
-              (unsigned long long)joints);
+  std::printf("pose_oracle (%s): %zu clips, %llu trees, %llu joints, %llu native locators (%u per tree, %zu static, six hand hashes present)\n",
+              hero.c_str(), clips.size(), (unsigned long long)ran,
+              (unsigned long long)joints, (unsigned long long)locators, locatorCount, staticLocators);
   return k.report();
 }

@@ -304,7 +304,7 @@ Rig::Locator Rig::FindLocator(uint32_t hash) const {
   if (lo == table.size() / 8 || Get<uint32_t>(table.data() + 8 * lo) != hash) Fail("no such locator");
   const uint8_t* r = records.data() + 64 * Get<uint32_t>(table.data() + 8 * lo + 4);
   Locator out;
-  out.joint = Get<uint32_t>(r + 8);
+  out.joint = Get<int32_t>(r + 8);
   std::memcpy(out.offset, r + 0x10, sizeof out.offset);
   return out;
 }
@@ -431,6 +431,7 @@ Mat4 Pose::Locator(const Rig& rig, uint32_t hash) const {
   Mat4 offset{}, joint;
   for (int i = 0; i < 4; ++i) offset.r[i] = {loc.offset[i][0], loc.offset[i][1], loc.offset[i][2], 0.0f};
   offset.r[3].w = 1.0f;
+  if (loc.joint < 0) return offset;
   std::memcpy(&joint, &model.at(loc.joint), sizeof joint);
   return Mul(offset, joint);
 }

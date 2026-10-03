@@ -29,7 +29,7 @@ class Rig {
   // A locator of the model (0x2afcb10: sorted {u32 hash, u32 index} 0x731CBC2E, 64-byte records 0x9F614FAB {u32
   // hash, u32, i32 joint, u32, the offset from the joint as 4 rows of 3 floats}); fails when the model has none.
   struct Locator {
-    uint32_t joint;
+    int32_t joint;  // 2b160f3..2b16111: negative means the standalone local offset.
     float offset[4][3];
   };
   Locator FindLocator(uint32_t hash) const;
