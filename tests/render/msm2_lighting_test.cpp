@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <random>
 #include <string>
 #include <vector>
@@ -26,6 +27,8 @@
 #include "vk_msm2_lighting.h"
 #include "vk_msm2_hero.h"
 #include "msm2_hero.h"
+#include "tse/renderer.h"
+#include "stb_image_write.h"
 using VkOracle = tse::vk::Programs;
 
 namespace {
@@ -910,10 +913,140 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
   return differences?1:0;
 }
 
+// Real installed suit/native current+prior poses through the complete external frame operation. Independent
+// nonresident graph draws check geometry/occlusion; CPU composition checks original world pixels and native HDR.
+int HeroFrameMode(tse::vk::Context& context,VkOracle& gpu,const std::string& install,const Case& fixture,const char* output) {
+  using namespace tse;
+  using namespace tse::vk;
+  const msm2::assets::Archives archives(install);
+  const Msm2LightingLookups lookups(archives,install);
+  msm2::SuitLook look;
+  look.parts.push_back({"kTypeBareTorsoAndArms","characters/hero/hero_spiderman/hero_spiderman_body.model"});
+  Msm2Hero hero(archives,look,"msm2_hero_programs_cache");
+  const msm2::pose::Rig rig(archives.Extract(hero.parts[0].path));
+  const msm2::assets::AnimClip animation(archives.Extract("characters/hero/hero_spiderman/animations/stand_chargejump_idle_spiderman.animclip"));
+  const msm2::pose::Clip clip(animation);
+  HeroFrameGpu resident(gpu,hero,kW,kH,install,"msm2_hero_programs_cache");
+  const VkFormat hdrFormat=VK_FORMAT_R16G16B16A16_SFLOAT;
+  auto world=gpu.createTargets(kW,kH,{&hdrFormat,1});
+  const auto dither=msm2ObjectDither(install);
+  const Msm2Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+  const Camera camera{{0,-4,1.1f},{0,0,1.1f},35,int(kW),int(kH)};
+  const auto viewport=msm2Viewport(camera,camera,{.25f,1000});
+  const auto kernel=msm2SkinKernel(kW,kH,{std::bit_cast<float>(viewport[116]),std::bit_cast<float>(viewport[117])});
+  auto scene=Build(fixture,1);
+  scene.viewport.w.assign(viewport.begin(),viewport.end());scene.sssKernel.w.assign(kernel.begin(),kernel.end());
+  scene.world.u(1084,1u<<8);scene.world.f(1172,{1});
+  std::vector<uint32_t> volumes(1024);
+  std::vector<uint8_t> weather(16*16*4);
+  std::vector<uint32_t> unused[kOutputs];
+  auto globals=Bind(scene,unused,nullptr);globals.storageImages.clear();
+  globals.buffers.push_back({{0,7},Programs::BufferKind::Uniform,&volumes});
+  globals.images.push_back({{1,81},VK_FORMAT_R32_UINT,VK_IMAGE_VIEW_TYPE_2D_ARRAY,16,16,1,1,1,&weather});
+  for(auto& image:globals.images) {
+    const msm2::assets::Texture* asset=nullptr;
+    if(image.at.binding==107)asset=&lookups.noise;
+    if(image.at.binding==63)asset=&lookups.brdf;
+    if(image.at.binding==88)asset=&lookups.skinProfiles,image.format=VK_FORMAT_R8G8B8A8_SRGB;
+    if(asset)image.width=asset->width,image.height=asset->height,image.layers=asset->layers,image.mips=asset->mips,image.data=&asset->data;
+  }
+  std::vector<std::unique_ptr<Programs::DeviceBuffer>> buffers;
+  std::vector<std::unique_ptr<Programs::Texture>> textures;
+  for(auto& b:globals.buffers)buffers.push_back(gpu.createBuffer(*b.data)),b.resident=buffers.back().get();
+  for(auto& image:globals.images)textures.push_back(gpu.createTexture(image)),image.resident=textures.back().get();
+  auto borrowed=[](const auto& image) {
+    return Programs::Surface{image.resident->image,image.resident->view,VK_NULL_HANDLE,image.format,
+                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,image.width,image.height};
+  };
+  Programs::Surface atlas,cloud;
+  for(const auto& image:globals.images) {
+    if(image.at.binding==64)atlas=borrowed(image);
+    if(image.at.binding==65)cloud=borrowed(image);
+  }
+  const float ty=std::tan(camera.vfovDeg*float(M_PI)/360),tx=ty*kW/kH;
+  HeroShadowFrame shadow{};
+  shadow.eye={camera.eye.x,camera.eye.y,camera.eye.z,1};shadow.right={tx,0,0,0};
+  shadow.up={0,0,ty,0};shadow.forward={0,1,0,0};shadow.projection={.25f,0,0,0};
+  // Test GTA receiver matrices/cloud/fog at these six poses; scene fixture is explicitly synthetic, no GTA claim.
+  for(auto& m:shadow.cascades)m={.1f,0,0,0,0,.1f,0,0,0,0,.1f,0,0,0,.5f,1};
+  shadow.shadowParams={1.f/kShadow,1.5f,150,500};shadow.cloudParams={.12f,.68f,.15f,0};
+  size_t checks=0,differences=0;
+  if(output)std::filesystem::create_directories(output);
+  for(size_t f=0;f<6;++f) {
+    auto pose=[&](float time) {
+      msm2::pose::Commands commands(0x2000,0x32,0);
+      commands.Clip(clip,0,time,time,time,0,0);commands.Finish();
+      msm2::pose::Matrix parent{};for(size_t i=0;i<4;++i)parent.m[i][i]=1;
+      return msm2::pose::Run(commands,rig,parent);
+    };
+    const float time=animation.duration*(.1f+.12f*float(f));
+    const auto current=pose(time),prior=pose(std::max(0.f,time-1/60.f));
+    HeroFrame frame{kW,kH,globals,{},{},{},{}};frame.reversedDepth=true;
+    setHeroPose(frame,hero,current,&prior);
+    Msm2HeroObject placed{{},identity};msm2InitSceneObject(placed.placed,identity);placed.placed[0xa0]=1;
+    placed.previousWorld[12]=-.02f;
+    auto records=msm2HeroScene(hero,{&placed,1},Msm2MaterialSettings::Defaults(),dither);
+    frame.materials=std::move(records.materials),frame.objects=std::move(records.objects),frame.dynamics=std::move(records.dynamics);
+    std::vector<uint32_t> initialDepth(kW*kH);
+    for(uint32_t y=0;y<kH;++y)for(uint32_t x=0;x<kW;++x) {
+      const bool hide=f==2||(f==1&&x<kW/2)||(f==4&&x>=kW/2)||(f==5&&(x+y)%9<3);
+      initialDepth[size_t(y)*kW+x]=Bits(hide?.25f:0.f);
+    }
+    const auto depthBytes=Bytes(initialDepth);
+    auto depthTexture=gpu.createTexture({{1,0},VK_FORMAT_D32_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,kW,kH,1,1,1,&depthBytes});
+    Programs::Surface initial{depthTexture->image,depthTexture->view,VK_NULL_HANDLE,VK_FORMAT_D32_SFLOAT,
+                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,kW,kH};
+    gpu.clearTargets(*world);gpu.copySurface(initial,world->depth);
+    HeroTargets expected{{},initialDepth,nullptr,true};
+    const auto referenceDrawn=drawHero(gpu,resident.skinProgram,hero,frame,expected);
+    const auto before=gpu.stats();
+    const auto cb=context.begin();gpu.beginBatch(cb);
+    const auto drawn=recordHeroFrame(gpu,hero,frame,resident,shadow,atlas,cloud,world->colour[0],world->depth,f>=3);
+    auto recorded=gpu.endBatch();
+    if(!recorded||drawn!=referenceDrawn||gpu.stats().imageReadbacks!=before.imageReadbacks||
+       gpu.stats().bufferReadbacks!=before.bufferReadbacks||gpu.stats().imageUploads!=before.imageUploads||
+       gpu.stats().submissions!=before.submissions)Fail("complete hero frame performed a CPU round trip or lost resources");
+    context.submitWait(cb);recorded.reset();
+    HeroTargets actual;gpu.readTargets(*resident.gbuffer,actual.colour,actual.depth);
+    size_t different=0,visible=0;
+    for(size_t i=0;i<actual.colour.size();++i)for(size_t word=0;word<expected.colour[i].size();++word)
+      ++checks,different+=actual.colour[i][word]!=expected.colour[i][word];
+    std::array<std::vector<uint32_t>,1> lit,composite;std::vector<uint32_t> ignored,compositeDepth;
+    gpu.readTargets(*resident.lighting.outputs[0],lit,ignored);gpu.readTargets(*world,composite,compositeDepth);
+    for(size_t p=0;p<actual.depth.size();++p) {
+      ++checks;different+=actual.depth[p]!=expected.depth[p];
+      ++checks;different+=compositeDepth[p]!=expected.depth[p];
+      const bool covered=std::bit_cast<float>(actual.depth[p])>std::bit_cast<float>(initialDepth[p]);
+      visible+=covered;
+      for(size_t word=0;word<2;++word) {
+        ++checks;different+=composite[0][2*p+word]!=(covered?lit[0][2*p+word]:0);
+      }
+    }
+    if((f==2&&visible)||(f!=2&&!visible))Fail("complete hero frame has incorrect world occlusion");
+    if(output) {
+      std::vector<uint8_t> rgb(kW*kH*3);
+      const auto* half=reinterpret_cast<const uint16_t*>(composite[0].data());
+      for(size_t p=0;p<kW*kH;++p)for(size_t ch=0;ch<3;++ch) {
+        const auto h=half[4*p+ch];
+        if((h&0x7c00)==0x7c00)Fail("complete hero frame produced nonfinite HDR");
+        const float value=(h&0x8000?-1.f:1.f)*std::ldexp(float(h&1023)+((h>>10&31)?1024.f:0.f),int(h>>10&31)-((h>>10&31)?25:24));
+        rgb[3*p+ch]=uint8_t(std::lround(255*std::pow(std::max(0.f,value)/(1+std::max(0.f,value)),1/2.2f)));
+      }
+      const auto file=std::string(output)+"/"+std::to_string(f)+".png";
+      if(!stbi_write_png(file.c_str(),kW,kH,3,rgb.data(),kW*3))Fail("hero frame PNG write");
+    }
+    differences+=different;
+    std::printf("resident suit frame%zu %u draws/%zu visible/%zu differing words\n",f,drawn,visible,different);
+  }
+  std::printf("complete native hero:6 external frames/%zu geometry-composition words/%zu differences\n%s\n",checks,differences,differences?"FAIL":"PASS");
+  return differences?1:0;
+}
+
 int main(int argc, char** argv) {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
-  VkOracle gpu;
-  if (argc > 1 && std::strcmp(argv[1], "--resident") != 0 && std::strcmp(argv[1],"--frame") != 0)
+  tse::vk::Context context({},true);
+  VkOracle gpu(context);
+  if (argc > 1 && std::strcmp(argv[1], "--resident") != 0 && std::strcmp(argv[1],"--frame") != 0 && std::strcmp(argv[1],"--hero-frame") != 0)
     return CaptureMode(gpu, install, argc - 1, argv + 1);
   const Case cases[] = {
       {"base", 1, 0.3f, 0, 0, 0, false},
@@ -934,6 +1067,7 @@ int main(int argc, char** argv) {
       {"thick", 16, 0.3f, 0, 64, 0, false, 1, 1, kWords, kWords, 0, true, -0.2f},
       {"holes", 17, 0.3f, 0, 0, 0, false, 1, 1, kWords, kWords, 0, true, 0.5f, true},
   };
+  if (argc > 1 && std::strcmp(argv[1],"--hero-frame")==0) return HeroFrameMode(context,gpu,install,cases[0],argc>2?argv[2]:nullptr);
   if (argc > 1) return std::strcmp(argv[1],"--frame")==0?FrameMode(gpu,install,cases):ResidentMode(gpu, install, cases);
   int failures = 0;
   for (const Program& p : kPrograms) {

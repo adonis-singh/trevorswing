@@ -32,6 +32,8 @@ endforeach()
 target_sources(msm2_lighting_test PRIVATE ${LIGHTING_COVERAGE})
 add_test(NAME msm2_lighting_resident COMMAND msm2_lighting_test --resident)
 add_test(NAME msm2_lighting_frame COMMAND msm2_lighting_test --frame)
+add_test(NAME msm2_hero_frame COMMAND msm2_lighting_test --hero-frame)
+target_include_directories(msm2_lighting_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)
 
 add_executable(msm2_subset_oracle msm2_subset_oracle.cpp ${CMAKE_SOURCE_DIR}/tests/math/pe.cpp)
 target_include_directories(msm2_subset_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
