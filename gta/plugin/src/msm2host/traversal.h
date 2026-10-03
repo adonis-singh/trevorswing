@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -43,6 +44,9 @@ struct SwingTrackerStart {
 // durations and override flags are restored; host pointers, world vectors and absolute clocks are retained.
 struct SwingCameraStart {
     std::array<uint8_t, 0x308> bytes{};
+    // FollowModifierFollower 0x9aa660 pre: tf +0x11c/+0x120, radians/s about camera yaw/pitch axes.
+    struct Turn { float yawSpeed, pitchSpeed; };
+    std::optional<Turn> followerTurn;
 };
 
 // Scripted wall entry: TransitionWallRun's recorded inputs and its world-space hunter hit, moved to the LS wall.

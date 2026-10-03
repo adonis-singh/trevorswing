@@ -3825,6 +3825,15 @@ private:
         camSweeps_.world = world_;
         camWorld_.frame(cameraHero(dt_, xf_, Move::Swing), camera_);
         if (seedSwingCamera_) {
+            if (seedSwingCamera_->followerTurn) {
+                auto* follower = camera_.follower();
+                if (!follower) throw std::runtime_error("Swing camera turn seed requires a native Follower");
+                const auto turn = *seedSwingCamera_->followerTurn;
+                if (!std::isfinite(turn.yawSpeed) || !std::isfinite(turn.pitchSpeed))
+                    throw std::runtime_error("Swing camera turn seed requires finite angular speeds");
+                follower->m.tf.vel_yaw = turn.yawSpeed;
+                follower->m.tf.vel_pitch = turn.pitchSpeed;
+            }
             // SwingCam::Update 0xf74650 history: durations/angles, local base and FOV/Z/Y/X/pitch springs.
             // Layout provenance is camera_layout.h. Exclude object handles, pointers, world vectors,
             // absolute sub_time, padding bytes and airborne world-space aim state.
