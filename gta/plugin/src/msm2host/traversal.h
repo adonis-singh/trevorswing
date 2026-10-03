@@ -137,6 +137,8 @@ struct Output {
     const char* state;  // name of the active traversal state (logging)
     bool freeFall;      // a jump/fall-family state, held by no line, wall or wings: GTA's fall task for the voice
     AnimState anim;
+    Mat4 actor, previousActor;  // actual current/prior hero placement, MSM2 axes, feet origin, row vectors
+    float moverContactTime;    // native MoverStandard +0x6dc, positive on ground, negative in air
 };
 
 // An attachable volume in MSM2 space: a baked SwingVolumes record (static, from the .tsvol) or one built each

@@ -202,6 +202,12 @@ class Graph final : public anim::AnimGraph {
   void SetVarInt(uint32_t hash, int32_t v);  // 0x28ceaf0 (0x28ce990 is the graph's SetTag)
   float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
   int32_t VarInt(uint32_t hash) const;        // an int variable's value; 0 if never set
+  struct Variable {
+    uint32_t hash;
+    uint8_t type;  // 0 int, 1 float; bits preserve the actual stored value
+    uint32_t bits;
+  };
+  std::vector<Variable> Variables() const;  // diagnostic snapshot, sorted by hash
   // 0x28d8c00 (0x28d8b10 mode 1): the bits an instance's nodes hold for a variable, at its binding's first target
   // (bit 15 cleared), last written by Bind (frozen once SetInstanceFlag or Restart stops the binding); nothing when
   // the class has no such binding (the engine leaves the caller's value).

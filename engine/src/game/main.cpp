@@ -33,6 +33,7 @@
 // (tse::audio::AmbientAudio) on the camera after them and writes the sounds it starts and drops to <out_dir>/ambient.csv.
 // --answers logs the answers the traversal gives the ported code per pad row (msm2host/answers.h, tests/host/answer_diff).
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -41,11 +42,53 @@
 #include "answers.h"
 #include "game.h"
 #include "padfile.h"
+#include "msm2/animgraph.h"
+#include "msm2/pose.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"
 
 using namespace tse;
 namespace mh = msm2host;
+
+namespace {
+
+void textCell(FILE* csv, const char* text) {
+    std::fputc(',', csv);
+    if (!text) return;
+    std::fputc('"', csv);
+    for (; *text; ++text) {
+        if (*text == '"') std::fputc('"', csv);
+        std::fputc(*text, csv);
+    }
+    std::fputc('"', csv);
+}
+
+void matrixHeader(FILE* csv, const char* prefix, int rows = 4, int cols = 4) {
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < cols; ++c) std::fprintf(csv, ",%s_m%d%d", prefix, r, c);
+}
+
+void matrixCells(FILE* csv, const float* matrix) {
+    for (int i = 0; i < 16; ++i) {
+        if (matrix) std::fprintf(csv, ",%.9g", matrix[i]);
+        else std::fputc(',', csv);
+    }
+}
+
+void nativePoseRows(FILE* csv, size_t frame, const char* sample, const msm2::pose::Pose* pose) {
+    if (!pose) return;
+    if (pose->local.size() != pose->hashes.size() || pose->model.size() != pose->hashes.size() ||
+        pose->mask.size() != pose->hashes.size()) fatal("native pose diagnostic: inconsistent joint arrays");
+    for (size_t j = 0; j < pose->hashes.size(); ++j) {
+        std::fprintf(csv, "%zu,%s,%zu,0x%08x,%u,0x%04x", frame, sample, j, pose->hashes[j], pose->mask[j], pose->flags);
+        for (const float* words : {pose->local[j].scale, pose->local[j].rot, pose->local[j].trans})
+            for (int i = 0; i < 4; ++i) std::fprintf(csv, ",%.9g", words[i]);
+        matrixCells(csv, &pose->model[j].m[0][0]);
+        std::fputc('\n', csv);
+    }
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
     simd::setcsr(kGtaMxcsr);
@@ -191,14 +234,26 @@ int main(int argc, char** argv) {
     FILE* bonesCsv = nullptr;
     if (every > 0) {
         std::filesystem::create_directories(outDir + "/frames");
-        // The world position of every bone by skeleton index on the rendered frames, the columns of the GTA plugin's
-        // <name>_bones.csv without the rotations (gta/README.md).
+        // Actual rendered adapter bones, GTA axes: world positions plus full column-vector 3x4 matrices.
         bonesCsv = std::fopen((outDir + "/bones.csv").c_str(), "w");
         if (!bonesCsv) fatal("cannot write " + outDir);
     }
     FILE* csv = std::fopen((outDir + "/frames.csv").c_str(), "w");
     if (!csv) fatal("cannot write " + outDir);
-    std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons,graph_class\n");
+    std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons,graph_class"
+                      ",anim_dict,anim_clip,anim_playing,pose_source,native_step,native_pose_ready,graph_handle,graph_flags,graph_time,graph_phase,graph_weight"
+                      ",host_fall,mover_contact_time,voice_available,speech,pain,ragdoll_available,ragdoll,root_qx,root_qy,root_qz,root_qw");
+    matrixHeader(csv, "actor");
+    matrixHeader(csv, "previous_actor");
+    matrixHeader(csv, "root_entity");
+    std::fputc('\n', csv);
+    FILE* nativeCsv = std::fopen((outDir + "/native_pose.csv").c_str(), "w");
+    FILE* graphCsv = std::fopen((outDir + "/graph.csv").c_str(), "w");
+    if (!nativeCsv || !graphCsv) fatal("cannot write native pose/graph diagnostics in " + outDir);
+    std::fprintf(nativeCsv, "frame,sample,joint,hash,mask,flags,sx,sy,sz,sw,qx,qy,qz,qw,tx,ty,tz,tw");
+    matrixHeader(nativeCsv, "entity");
+    std::fputc('\n', nativeCsv);
+    std::fprintf(graphCsv, "frame,kind,hash,type,bits\n");
     FILE* audioCsv = nullptr;
     if (!setup.audioDir.empty()) {
         audioCsv = std::fopen((outDir + "/ambient.csv").c_str(), "w");
@@ -218,10 +273,39 @@ int main(int argc, char** argv) {
             std::fprintf(audioCsv, "%zu,%u,%c,0x%08x,%d,%.3f,%.3f,%.3f\n", f, e.timeMs, e.kind, e.id, e.byRef, e.pos[0], e.pos[1], e.pos[2]);
         const StandInPed& ped = game.ped();
         const Vec3 a = game.lineAnchor(), ce = game.cameraEye(), cf = game.cameraForward();
-        std::fprintf(csv, "%zu,%s,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.1f,%.3f,%.3f,%.3f,0x%04x,0x%08X\n", f,
+        std::fprintf(csv, "%zu,%s,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.1f,%.3f,%.3f,%.3f,0x%04x,0x%08X", f,
                      game.host(), game.state(), ped.pos.x, ped.pos.y, ped.pos.z, ped.vel.x, ped.vel.y, ped.vel.z,
                      ped.heading, ped.grounded, game.line(), a.x, a.y, a.z, ce.x, ce.y, ce.z, cf.x, cf.y, cf.z, game.fov(), pad.rt, pad.lx, pad.ly,
                      pad.buttons, game.graphClass());
+        const Game::Playback playback = game.playback();
+        const Game::CharacterFrame character = game.characterFrame();
+        const auto* layer0 = game.graph().Current(0);
+        textCell(csv, playback.dict);
+        textCell(csv, playback.clip);
+        std::fprintf(csv, ",%d,%s,%d,%d", playback.playing, playback.poseSource, character.placed, character.current != nullptr);
+        if (layer0) std::fprintf(csv, ",%u,0x%08x,%.9g,%.9g,%.9g", layer0->handle, layer0->flags, layer0->Time(), layer0->phase, layer0->weight);
+        else std::fprintf(csv, ",,,,,");
+        std::fprintf(csv, ",%d,", playback.hostFall);
+        if (playback.moverContactTime) std::fprintf(csv, "%.9g", *playback.moverContactTime);
+        // Voice and ragdoll are not integrated; unavailable answers must never become passing zero values.
+        std::fprintf(csv, ",0,,,0,");
+        for (int c = 0; c < 4; ++c) {
+            if (character.current && !character.current->local.empty())
+                std::fprintf(csv, ",%.9g", character.current->local[0].rot[c]);
+            else std::fputc(',', csv);
+        }
+        matrixCells(csv, character.placed ? reinterpret_cast<const float*>(&character.actor) : nullptr);
+        matrixCells(csv, character.placed ? reinterpret_cast<const float*>(&character.previousActor) : nullptr);
+        matrixCells(csv, character.current && !character.current->model.empty() ? &character.current->model[0].m[0][0] : nullptr);
+        std::fputc('\n', csv);
+        nativePoseRows(nativeCsv, f, "current", character.current);
+        nativePoseRows(nativeCsv, f, "previous", character.previous);
+        for (const auto& v : game.graph().Variables())
+            std::fprintf(graphCsv, "%zu,var,0x%08x,%u,0x%08x\n", f, v.hash, v.type, v.bits);
+        auto tags = game.graph().Tags();
+        std::sort(tags.begin(), tags.end());
+        for (const auto& [hash, bits] : tags)
+            std::fprintf(graphCsv, "%zu,tag,0x%08x,,0x%08x\n", f, hash, bits);
         if (every > 0 && f % every == 0) {
             char name[64];
             std::snprintf(name, sizeof name, "/frames/%05zu.png", f / every);
@@ -229,14 +313,23 @@ int main(int argc, char** argv) {
             if (f == 0) {
                 std::fprintf(bonesCsv, "frame");
                 for (size_t i = 0; i < bones.size(); i++) std::fprintf(bonesCsv, ",b%zu_x,b%zu_y,b%zu_z", i, i, i);
+                for (size_t i = 0; i < bones.size(); ++i) {
+                    char prefix[32];
+                    std::snprintf(prefix, sizeof prefix, "b%zu", i);
+                    matrixHeader(bonesCsv, prefix, 3, 4);
+                }
                 std::fprintf(bonesCsv, "\n");
             }
             std::fprintf(bonesCsv, "%zu", f);
             for (const Mat34& b : bones) std::fprintf(bonesCsv, ",%.4f,%.4f,%.4f", b.m[3], b.m[7], b.m[11]);
+            for (const Mat34& b : bones)
+                for (float value : b.m) std::fprintf(bonesCsv, ",%.9g", value);
             std::fprintf(bonesCsv, "\n");
         }
     }
     std::fclose(csv);
+    std::fclose(nativeCsv);
+    std::fclose(graphCsv);
     if (audioCsv) std::fclose(audioCsv);
     if (bonesCsv) std::fclose(bonesCsv);
     const Conditions& cond = game.conditions();

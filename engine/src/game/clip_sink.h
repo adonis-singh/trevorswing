@@ -30,6 +30,7 @@ public:
     void setRate(float rate) override { player.setRate(rate); }
     void stop(float blendOut) override { player.stop(blendOut); }
     bool load(const char*) override { return true; }
+    bool playing() const { return player.current(first_); }
 
     tse::ClipPlayer player;
 };

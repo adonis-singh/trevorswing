@@ -205,6 +205,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
         i.anim.update(i.o.anim, *i.swingAnim);
         i.state = {i.o.pos, i.o.vel};
         i.ped.pos = g(i.o.pos), i.ped.vel = g(i.o.vel);
+        i.ped.grounded = i.o.moverContactTime > 0.0f;
         i.ped.heading = mh::headingOf(mh::toGta(i.o.forward));
         i.cam = i.o.camera, i.fov = i.o.cameraFov;
         if (i.o.grounded || i.o.cancelled) {
@@ -276,6 +277,16 @@ float Game::fov() const { return impl_->fov; }
 uint32_t Game::graphClass() const {
     const msm2::animgraph::Instance* layer0 = impl_->swingAnim->heroGraph().Current(0);
     return layer0 ? layer0->cls->hash() : 0u;
+}
+const msm2::animgraph::Graph& Game::graph() const { return impl_->swingAnim->hero(); }
+Game::Playback Game::playback() const {
+    const Impl& i = *impl_;
+    return {i.anim.dict(), i.anim.clip(), i.clipSink.playing(), i.stepped && i.o.freeFall,
+            i.stepped ? std::optional<float>(i.o.moverContactTime) : std::nullopt, "gta_clip_adapter"};
+}
+Game::CharacterFrame Game::characterFrame() const {
+    const Impl& i = *impl_;
+    return {i.swingAnim->nativePose(), i.swingAnim->previousNativePose(), i.o.actor, i.o.previousActor, i.stepped};
 }
 std::span<const audio::EngineAudio::Event> Game::audioEvents() const {
     if (!impl_->ambientAudio) return {};

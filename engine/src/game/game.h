@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -14,6 +15,9 @@
 #include "tse/lighting.h"
 #include "tse/renderer.h"
 #include "tse/world.h"
+
+namespace msm2::pose { struct Pose; }
+namespace msm2::animgraph { class Graph; }
 
 namespace tse {
 
@@ -83,6 +87,23 @@ public:
     float fov() const;
     const Conditions& conditions() const;  // the clock and weather as the ported ambient left them
     uint32_t graphClass() const;  // the hero graph's layer 0 instance class hash, 0 for none
+    const msm2::animgraph::Graph& graph() const;
+    struct Playback {
+        const char* dict;
+        const char* clip;
+        bool playing;  // ClipPlayer's actual live request after the frame update
+        bool hostFall;
+        std::optional<float> moverContactTime;  // absent when traversal did not step
+        const char* poseSource;  // the character source actually drawn by render()/present()
+    };
+    Playback playback() const;
+    struct CharacterFrame {
+        const msm2::pose::Pose* current;
+        const msm2::pose::Pose* previous;
+        msm2host::Mat4 actor, previousActor;  // MSM2 axes, feet origin, row vectors
+        bool placed;  // traversal stepped: these are its actual placements
+    };
+    CharacterFrame characterFrame() const;  // poses belong to Game, valid until next step
     std::span<const audio::EngineAudio::Event> audioEvents() const;  // the sounds this frame started and dropped
 
 private:

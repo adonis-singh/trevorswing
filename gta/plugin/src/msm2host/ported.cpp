@@ -586,6 +586,7 @@ public:
     }
 
     Output step(float dt, const Pad& pad, const Observed& obs, World& world) override {
+        const Mat4 previousActor = xf_;
         world_ = &world;
         cq_.world = &world;
         wallRun_->probeWorld().world = &world;
@@ -695,6 +696,9 @@ public:
         cameraFrame(dt, xf_, wasSwing);
 
         Output o{};
+        o.actor = xf_;
+        o.previousActor = previousActor;
+        o.moverContactTime = moverFull().contactTime;
         o.grounded = grounded_;
         o.cancelled = !nativeGround_ && (pad.buttons & Pad::B) != 0;
         o.forward = forward_;
