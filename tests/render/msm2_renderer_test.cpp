@@ -143,7 +143,7 @@ int main(int argc,char** argv) {
             if(knots) {
                 const auto k=webLook->knots();
                 web.knots=NativeWebKnots{k.flags,{k.minInterval,k.maxInterval,k.minScaleXY,k.maxScaleXY,
-                    k.minScaleZ,k.maxScaleZ,k.fadeDistance,k.startOffset,k.endOffset},k.models};
+                    k.minScaleZ,k.maxScaleZ,k.fadeDistance,k.startOffset,k.endOffset},k.models,webLook->knotListAssetId};
             }
             if(webs&&frame!=5)character.webs={&web,1}; // fixture release, no synthetic traversal input
             Camera camera{{feet.x+2.8f,feet.y-4.2f,feet.z+1.8f},{feet.x,feet.y,feet.z+.8f},45,512,288};

@@ -1345,7 +1345,8 @@ struct Renderer::Impl {
                 nativeWebDraws.push_back({&retained.mesh,nativeWebMaterial.get(),materialIndex,objectIndex,
                                          &nativeWebGpuMaterial,nativeWebResidency.get()});
                 if(web.knots&&web.knots->modelCount) {
-                    if(web.knots->modelCount!=nativeWebLook->knotModels.size())
+                    if(web.knots->modelCount!=nativeWebLook->knotModels.size()||
+                       web.knots->listAssetId!=nativeWebLook->knotListAssetId)
                         throw std::invalid_argument("native rope knot list differs from installed manager list");
                     if(nativeKnotModels.empty()) {
                         Msm2MaterialLoader loader(*msm2Assets,programCache);

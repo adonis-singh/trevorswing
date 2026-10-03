@@ -36,7 +36,9 @@ WebLook LoadWebLook(const assets::Archives& a) {
                 nullptr};
   // 0xaab270: entries with Weight >= 0.0001, cumulative weights, (ScaleXY, ScaleZ); RopeKnot's defaults (vf10
   // 0x1f98110) are 1 for all three.
-  const assets::Config list = assets::LoadConfig(a, manager.at("KnotListConfig").text);
+  const std::string& listPath=manager.at("KnotListConfig").text;
+  w.knotListAssetId=assets::AssetId(listPath);
+  const assets::Config list = assets::LoadConfig(a,listPath);
   float total = 0.0f;
   for (const assets::ConfigNode& k : list.content.at("KnotList").items) {
     const float weight = Field(k, "Weight", 1.0f);

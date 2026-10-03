@@ -50,6 +50,7 @@ struct NativeWebKnots {
     // +87c..89c: intervals, XY scales, Z scales, fade distance, start/end offsets.
     std::array<float,9> values;
     uint32_t modelCount;  // Rope +8a0; zero means its render list was not installed
+    uint64_t listAssetId = 0;  // installed RopeManagerData.KnotListConfig; required for a nonempty list
 };
 struct NativeWeb {
     uint32_t identity;
