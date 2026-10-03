@@ -179,6 +179,7 @@ constexpr Global globals[]={{0x28d4b60,4},{0x28efec8,1},{0x2926200,8},{0x2927080
 struct Heap {
     alignas(16) std::array<std::array<uint8_t,0x1800>,32> entities{};
     alignas(16) std::array<std::array<uint8_t,0x90>,32> components{},animation{},instances{};
+    std::array<std::array<uint8_t,0x600>,32> models{};
     alignas(16) std::array<uint8_t,0x200> level{},intelligence{},manager{};
     std::array<uint8_t,0x28> extraHeader{};
     std::array<std::array<uint64_t,3>,3> extras{};
@@ -246,6 +247,7 @@ void setup() {
     for(unsigned i=0;i<heap.entities.size();++i) {
         auto e=ptr(heap.entities[i]),co=ptr(heap.components[i]),an=ptr(heap.animation[i]),inst=ptr(heap.instances[i]);
         wr<uint64_t>(e,ptr(heap.vtable));wr<uint64_t>(co,ptr(heap.vtable));wr<uint64_t>(an,ptr(heap.vtable));
+        wr<uint64_t>(e+0x20,ptr(heap.models[i]));heap.models[i][0x58d]=uint8_t((scenario+i)&2);
         wr<uint8_t>(e+0x28,2+i%5);wr<uint64_t>(e+0xd0,co);wr<uint8_t>(co+0x4b,uint8_t((i+scenario)%3));
         wr<uint64_t>(e+0x1430,inst);wr<uint32_t>(e+0xc28,i%3?7:11);
         wr<uint8_t>(e+0x1405,uint8_t(scenario&1));wr<uint32_t>(e+0x2d4,uint32_t(scenario&2));
