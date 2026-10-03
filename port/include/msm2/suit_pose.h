@@ -41,6 +41,7 @@ class PartPose {
  private:
   Rig rig_;
   SkinBinding binding_;
+  uint16_t flags_;
   std::vector<Matrix> current_, previous_;
   // Destroy before current_, whose stable storage the native model instance borrows.
   std::unique_ptr<cloth::Rig> cloth_;

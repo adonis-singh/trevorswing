@@ -22,7 +22,7 @@ PartPose::PartPose(const Rig& source, std::vector<uint8_t> model, uint64_t asset
                    std::span<const Matrix> sourceJoints, const Matrix& actor,
                    const cloth::PhysicsConfig& physics, const cloth::Gravity& initialGravity,
                    const cloth::Calls& calls)
-    : rig_(std::move(model), assetId), binding_(source, rig_, flags) {
+    : rig_(std::move(model), assetId), binding_(source, rig_, flags), flags_(flags) {
   const assets::Dat1 data(rig_.Asset());
   Commands bind(0x2000, 0x32, 0);
   bind.Empty(0, 0);
@@ -42,7 +42,7 @@ size_t PartPose::Advance(std::span<const Matrix> sourceJoints, const Matrix& act
                          const std::optional<cloth::Gravity>& command, std::span<const WindUpdate> wind,
                          const Matrix* mirror) {
   previous_ = current_;
-  binding_.Apply(sourceJoints, current_, mirror, &actor);
+  binding_.Apply(sourceJoints, current_, mirror, flags_ & 0x4000 ? &actor : nullptr);
   if (!cloth_) return 0;
   if (command) gravity(*cloth_, *command);
   for (const auto& update : wind) cloth_->setWind(update.slot, update.source);
