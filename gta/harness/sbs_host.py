@@ -26,6 +26,9 @@ of the swing's clips (kick A or B) is MSM2's.
 Standalone seeds can also restore recorded tracker/SwingCam history and, with `seed_follow_turn`,
 the selected entry's two native follower angular rates once. Follower history requires `seed_swing_camera`;
 it supplies no per-frame input or world-query answers and has no plugin command.
+`native_ground` starts standalone Game's native Idle/Run from script row0 with --ground1.
+Without a traversal seed, comparison begins at window[0] (at least1, retaining the prior physics row);
+it does not wait for RT. This setting has no GTA plugin equivalent.
 
 run: Trevor stands on the spot facing its heading (GTA turns a moving ped towards the stick direction gradually, so
 he must already face it). The MSM2 hero path up to the first RT row must be clear of GTA's collision there (rays at
@@ -189,14 +192,18 @@ def start_facing(cfg: dict) -> float:
 
 
 def entry_row(cfg: dict) -> int:
-    """Script frame the hero's own motion starts: MSM2's takeoff for a seed_takeoff or start_perch config, else the
-    first RT row."""
+    """Seeded traversal boundary, explicit native-ground window start, or the first RT row."""
     if cfg.get("seed_attach"):
         return int(attach_fields(cfg)[0])
     if cfg.get("seed_wallrun"):
         return int(msm2_wallrun(ROOT / cfg["msm2"]).read_text().split()[0])
     if cfg.get("seed_takeoff") or cfg.get("start_perch"):
         return int(msm2_rec(ROOT / cfg["msm2"])[1].read_text().split()[0])
+    if cfg.get("native_ground"):
+        row, end = cfg["window"]
+        if not isinstance(row, int) or row < 1 or end <= row:
+            raise RuntimeError("native_ground window needs a prior physics row and at least one shown row")
+        return row
     return next(i for i, r in enumerate(pad_rows(cfg)) if float(r[2]))
 
 
@@ -273,10 +280,12 @@ def first_stick_row(rows: list) -> int:
 
 
 def run(cfg_path: Path) -> None:
+    cfg = json.loads(cfg_path.read_text())
+    if cfg.get("native_ground"):
+        raise RuntimeError("native_ground is a standalone Game mode; it has no GTA plugin equivalent")
     import gtactl
     send, parse = gtactl.send, gtactl.parse
     sdir = Path(os.environ["TS_SESSION_DIR"])
-    cfg = json.loads(cfg_path.read_text())
     rows = pad_rows(cfg)
     first = first_stick_row(rows)
     cam_off = msm2_cam_off(cfg, first)
@@ -1301,6 +1310,8 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
             str(pad), str(out), *map(str, start), "--gta", str(Path.home() / "Games/GTAV"), "--msm2", str(Path.home() / "Games/MSM2"),
             "--tuning", "data/gta/tuning/high_swings.tst", "--anim-graph", "data/anim/graph", "--hero", cfg["hero"], "--cond", cond, *seed,
             "--camera", *map(str, camera), *extra]
+    if cfg.get("native_ground"):
+        argv += ["--ground", "1"]
     # Record the actual seed and inputs before starting; aborted candidates also need reproducible evidence.
     paths = [Path(p) for p in cmd if (ROOT / p).is_file()]
     paths += [Path(__file__).resolve(), pad,

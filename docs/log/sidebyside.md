@@ -7,6 +7,10 @@
 - Ground graph discovery now uses actor-matched native Idle/Run dumps; ground-outputs gains1275
   request frames and Miles ground-boundaries2408. Old Swing frames unchanged; missing capture
   coverage remains explicit. No playback/render acceptance from a request timeline alone.
+- Explicit native_ground configuration launches existing Game --ground1 and compares from the
+  requested window start, with a preceding physics row retained. Native Idle/Run/JumpLand map
+  to installed MSM2 state names; this mode rejects GTA-plugin use. Current ground dev sessions
+  lack camera watches, so complete ground comparison still needs the repaired daily union.
 - Actual native Game e87ff3a94 image diagnostic:58 PNGs668..725,10 suitdraws/playing58,
   234 joints/prior continuity,Vulkan clean. Six paired sheet viewed:both Peters swing/animate.
   MP4 refuses real-reference gaps692/705/717. No substituted frames or acceptance claim.
@@ -960,3 +964,23 @@ all class or clip rows fails explicitly even after a controlled city split; lega
 partial coverage remains a labeled diagnostic. These are schema fixtures, not Game
 executions or acceptance evidence. Logs resume/native-coverage/{check.log,results.json}.
 Python/diff checks PASS; no game, images, tolerances or published limits changed.
+
+## 2026-10-03 22:53 — Normal native-ground comparison mode
+
+Actual Game CSV uses idle/run/jump_land, which the traversal-only engine comparator
+did not recognize. ENGINE_STATE now adds the installed HeroStateIdle/HeroStateRun/
+HeroStateJumpLandIdle names, leaving plugin state mappings unchanged. Saved actual
+Peter480 and Miles479 ground/landing rows resolve to these native class names.
+
+native_ground configuration passes the existing --ground1 option to Game. With no
+traversal seed, entry_row uses window[0] instead of assuming the first RT press; at
+least one prior physics row and a nonempty window are required. The script still
+begins at0, using recorded inputs/frame times. GTA-plugin run rejects this standalone
+mode before touching control/session state. Existing traversal seed behavior remains.
+
+Launcher fixture verifies only --ground1 is appended to the same command, with no
+scripted traversal entry; four invalid windows reject. Actual saved58-row native
+Swing channels are unchanged. Python/diff PASS. No actual Game rerun or images:
+ground-outputs/ground-boundaries contain useful graph inputs but no camera watch,
+so they cannot supply a complete acceptance reference. Repaired daily union is next.
+Evidence resume/native-ground-mode/{check.log,results.json}.
