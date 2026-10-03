@@ -160,6 +160,7 @@ Result scenario(Kind kind, HostRun& run, HostMover& mover, const msm2::mover::Mo
   st::TransitionManager tm{};
   HostAim aim(anim);
   msm2::tracker::Tracker trk{};
+  const msm2::abilitylock::Lock lock{};
   run.reset();
   const Vec3 start{0.0f, 0.0f, 0.0f};
   *mover.mover = heroMover;
@@ -190,7 +191,7 @@ Result scenario(Kind kind, HostRun& run, HostMover& mover, const msm2::mover::Mo
     input.update(tm, clk, ih);
     if (kind == Kind::Sprint && !((tm.f802 >> 6) & 1)) fail(kind, i, "RT does not set kSprint (TM +0x802 bit 6)");
     mover.frameDt(dt);
-    const RunFrame f{now, dt, dt, kCamera, &tm, &input, &ih, &aim, &trk};
+    const RunFrame f{now, dt, dt, kCamera, &tm, &input, &ih, &aim, &trk, &lock};
     if (i == 0) {
       run.enter(f, data, h);
     } else if (!run.frame(f, h)) {

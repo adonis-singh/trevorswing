@@ -372,7 +372,11 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
 
     // RunInputEnv
     const st::RunSpeedTable& SpeedTable() override { return m.tun->table; }
-    bool WalkStickFull() override { return false; }  // STAND-IN: 0x10badb0 unconfirmed (rn_full on the ground take)
+    // 0x10badb0: HeroMacroState vf 0x60(0x3000000), HeroAbilityLock vf14(0x14), or HeroMoverManager +0xecc == 2 or
+    // (+0xecc == 0 and +0xec8 or +0xec4 == 2). STAND-IN: those three mover manager modes are 0 here.
+    bool WalkStickFull() override {
+        return (m.f->inputHost->macroFlags() & 0x3000000) != 0 || msm2::abilitylock::Locked(*m.f->lock, 0x14, m.f->now);
+    }
     float TrackerSprintBonus() override {
         float v;
         std::memcpy(&v, m.trackerBytes() + 0x32c, 4);

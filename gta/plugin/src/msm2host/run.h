@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "msm2/ability_lock.h"
 #include "msm2/state.h"
 #include "msm2/state_run.h"
 #include "msm2/tracker.h"
@@ -55,6 +56,7 @@ struct RunFrame {
     TmInputHost* inputHost;              // StickWorldDirection's hero reads
     HostAim* aim;                        // [cache+0x118] AimAngleGeneratorLocal
     msm2::tracker::Tracker* tracker;     // [cache+0x250] HeroTraversalTracker
+    const msm2::abilitylock::Lock* lock;  // [cache+0x60] HeroAbilityLock
 };
 
 // The host side: Run's exits and the graph advance. An exit returns true when the host requested its state; HostRun

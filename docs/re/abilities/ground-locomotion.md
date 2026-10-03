@@ -242,5 +242,5 @@ AllowIdleTransitionEvent fields: DriverName 0x7a8704f5 (+0x144), 0xb095e675 (+0x
 
 ground_move.spec has the Run driver's and processor's engine callees (rn_*); state_run replays them once a
 recording has them (the combined dev take after the 10-03 set), and the same take gives run.tsrn and the rn_* return
-counts for the host constants still marked STAND-IN (WalkStickFull, RunSpeedCut). Then HostRun inside
+counts for the host answers still marked STAND-IN (RunSpeedCut; WalkStickFull's mover manager modes). Then HostRun inside
 zip-port's HostGround (Idle).
