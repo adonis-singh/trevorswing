@@ -4,6 +4,8 @@
 
 namespace msm2::wwise {
 
+float HdrReleaseCoefficient(float seconds, uint32_t frames, uint32_t rate);
+
 struct HdrWindow {
   float peak = -4096, top = -4096, window = -4096;
   float threshold = 0, ratioCoef = 0, releaseCoef = 0;

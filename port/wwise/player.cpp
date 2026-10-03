@@ -607,7 +607,7 @@ struct Player::Impl {
     w.threshold = HdrParam(b, Prop::HdrBusThreshold, Param::HdrBusThreshold, 96);
     w.ratioCoef = 1.f - 1.f / HdrParam(b, Prop::HdrBusRatio, Param::HdrBusRatio, 16);
     const float release = HdrParam(b, Prop::HdrBusReleaseTime, Param::HdrBusReleaseTime, 1);
-    w.releaseCoef = release > 0 ? std::exp(-float(kFrame) / (float(kRate) * release)) : 0;
+    w.releaseCoef = HdrReleaseCoefficient(release, kFrame, kRate);
   }
 
   // The HDR bus a sound reaches: the nearest bus with bIsHdrBus from its output bus up, or none.
@@ -629,7 +629,7 @@ struct Player::Impl {
   }
 
   // The HDR steps of the exe's volume pass 0x4dd3630, once per audio frame: each started voice's level raises its
-  // HDR bus's peak when its active range is above 0 (0x4e3bc30), and records its own level compressed by the
+  // HDR bus's peak when minus its envelope is below its active range (0x4e3bc30), and records its level compressed by the
   // threshold and ratio; each bus's window top follows its peak with an instant attack and the release
   // (0x4dd3f90); then each voice is attenuated by the bus's level minus the larger of the window and its own
   // compressed level (0x4e3c3e0). Levels are dB sums here, where the exe takes 20 log10 of linear gains.

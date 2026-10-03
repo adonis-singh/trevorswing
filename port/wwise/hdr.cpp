@@ -1,6 +1,11 @@
 #include "msm2/wwise_hdr.h"
+#include <cmath>
 
 namespace msm2::wwise {
+
+float HdrReleaseCoefficient(float seconds, uint32_t frames, uint32_t rate) {
+  return seconds > 0 ? std::exp(-float(frames) / (float(rate) * seconds)) : 0;
+}
 
 void HdrWindow::Update(float busLevel) {
   float target = threshold;

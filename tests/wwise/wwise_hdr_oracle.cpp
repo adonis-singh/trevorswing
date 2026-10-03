@@ -16,8 +16,14 @@ namespace {
 
 using msm2::wwise::HdrWindow;
 float threshold;
+float release;
+bool releaseChanged;
 MSABI bool Threshold(void*, float* out, float*) { *out = threshold; return false; }
-MSABI bool Release(void*, float*, bool* exponential) { *exponential = true; return false; }
+MSABI bool Release(void*, float* seconds, bool* exponential) {
+  *exponential = true;
+  *seconds = release;
+  return releaseChanged;
+}
 MSABI void* Object(void*) { return nullptr; }
 MSABI uint32_t Notify(void*) { return 0; }
 
@@ -56,15 +62,19 @@ struct Test {
     o.exe.patch_jump(0x4da86e0, (const void*)&Notify);
   }
 
-  void Check(HdrWindow before, float level, const HdrWindow* expected = nullptr, uint64_t frame = 0) {
+  void Check(HdrWindow before, float level, const HdrWindow* expected = nullptr, uint64_t frame = 0,
+             float releaseSeconds = -1.f) {
     std::array<uint8_t, 0x1e0> bus{};
     Write(bus, before, level);
     threshold = before.threshold;
+    releaseChanged = releaseSeconds >= 0;
+    release = releaseSeconds;
     update(bus.data());
     const HdrWindow original = Read(bus);
+    if (releaseChanged) before.releaseCoef = msm2::wwise::HdrReleaseCoefficient(releaseSeconds, 512, 48000);
     before.Update(level);
-    checks += 4;
-    bool same = Same(before, original);
+    checks += 5;
+    bool same = Same(before, original) && Same(before.releaseCoef, original.releaseCoef);
     if (expected) { checks += 4; same &= Same(before, *expected); }
     if (!same && ++bad <= 10)
       std::printf("frame %llu: port top/window %a/%a flags %x; exe %a/%a %x; recorded %a/%a %x\n",
@@ -105,7 +115,7 @@ int main(int argc, char** argv) {
     if (k % 7 == 0) h.top = h.threshold;  // equality attack clears the changing flag
     if (k % 11 == 0) h.releaseCoef = 0;
     if (k % 13 == 0) h.releaseCoef = 1;
-    t.Check(h, level);
+    t.Check(h, level, nullptr, 0, k % 3 == 0 ? (k % 6 == 0 ? 0.f : real(0.001f, 3.f)) : -1.f);
   }
   for (int k = 1; k < argc; ++k) t.Session(argv[k]);
   std::printf("wwise_hdr_oracle: 200000 random updates, %zu recorded, %zu checks, %zu mismatches (%zu missing)\n",
