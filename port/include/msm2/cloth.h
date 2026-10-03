@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "msm2/assets.h"
+#include "msm2/cloth_wind.h"
 #include "msm2/havok_tagfile.h"
 
 namespace msm2::cloth {
@@ -33,6 +34,8 @@ class Rig {
   // One frame of dt seconds with the model at root: Insomniac's cloth frame and post-step, which overwrites the cloth
   // joints; returns the number of tasks run.
   size_t step(const float root[16], float dt);
+  // 0x2be0690(system, handle, slot, source): the wind source into slot (< 8) of every IgWindAction of the record.
+  void setWind(uint32_t slot, const WindSource& source);
 
   const std::vector<uint8_t*>& instances() const { return insts_; }
   const std::vector<uint8_t*>& transformSets() const { return sets_; }

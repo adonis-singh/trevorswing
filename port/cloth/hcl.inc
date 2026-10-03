@@ -54878,107 +54878,174 @@ L2bd7670:
     // 2bd7674: je 0x142bd7765
     if (zf) goto L2bd7765;
     // 2bd767a: vmovss xmm4, dword ptr [rcx - 4]
-    liftUnreached(0x2bd767a);
+    x[4] = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0xfffffffffffffffcull))));
     // 2bd767f: vmovss xmm5, dword ptr [rcx - 8]
-    liftUnreached(0x2bd767f);
+    x[5] = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0xfffffffffffffff8ull))));
     // 2bd7684: vmovss xmm6, dword ptr [rcx]
-    liftUnreached(0x2bd7684);
+    x[6] = simd::load_ss(reinterpret_cast<const float*>(P((g[1]))));
     // 2bd7688: vmulss xmm1, xmm5, xmm5
-    liftUnreached(0x2bd7688);
+    { simd::f32x4 vt = x[5];
+    vt = simd::mul_ss(vt, x[5]);
+    x[1] = vt; }
     // 2bd768c: vmulss xmm0, xmm4, xmm4
-    liftUnreached(0x2bd768c);
+    { simd::f32x4 vt = x[4];
+    vt = simd::mul_ss(vt, x[4]);
+    x[0] = vt; }
     // 2bd7690: vaddss xmm2, xmm1, xmm0
-    liftUnreached(0x2bd7690);
+    { simd::f32x4 vt = x[1];
+    vt = simd::add_ss(vt, x[0]);
+    x[2] = vt; }
     // 2bd7694: vmulss xmm1, xmm6, xmm6
-    liftUnreached(0x2bd7694);
+    { simd::f32x4 vt = x[6];
+    vt = simd::mul_ss(vt, x[6]);
+    x[1] = vt; }
     // 2bd7698: vaddss xmm3, xmm2, xmm1
-    liftUnreached(0x2bd7698);
+    { simd::f32x4 vt = x[2];
+    vt = simd::add_ss(vt, x[1]);
+    x[3] = vt; }
     // 2bd769c: vucomiss xmm3, xmm13
-    liftUnreached(0x2bd769c);
+    { simd::Flags f = simd::comi_ss(x[3], x[13]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 2bd76a1: je 0x142bd7765
-    liftUnreached(0x2bd76a1);
+    if (zf) goto L2bd7765;
     // 2bd76a7: vmovss xmm0, dword ptr [r8]
-    liftUnreached(0x2bd76a7);
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[8]))));
     // 2bd76ac: vinsertps xmm0, xmm0, dword ptr [rcx - 0x10], 0x10
-    liftUnreached(0x2bd76ac);
+    { simd::f32x4 vt = x[0];
+    vt = simd::insert_ps<16>(vt, simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0xfffffffffffffff0ull)))));
+    x[0] = vt; }
     // 2bd76b3: vinsertps xmm0, xmm0, dword ptr [rcx - 0xc], 0x20
-    liftUnreached(0x2bd76b3);
+    { simd::f32x4 vt = x[0];
+    vt = simd::insert_ps<32>(vt, simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0xfffffffffffffff4ull)))));
+    x[0] = vt; }
     // 2bd76ba: mov eax, dword ptr [rcx + 0x14]
-    liftUnreached(0x2bd76ba);
+    g[0] = (static_cast<uint64_t>(rd<uint32_t>((g[1] + 0x14ull)))) & 0xffffffffull;
     // 2bd76bd: vmovups xmmword ptr [rdx], xmm0
-    liftUnreached(0x2bd76bd);
+    st128((g[2]), x[0]);
     // 2bd76c1: vbroadcastss xmm0, dword ptr [rcx + 4]
-    liftUnreached(0x2bd76c1);
+    { simd::f32x4 vt = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x4ull)))); x[0] = simd::shuffle_ps<0>(vt, vt); }
     // 2bd76c7: vxorps xmm7, xmm7, xmm7
-    liftUnreached(0x2bd76c7);
+    { simd::f32x4 vt = x[7];
+    vt = simd::xor_ps(vt, x[7]);
+    x[7] = vt; }
     // 2bd76cb: vinsertps xmm7, xmm7, xmm5, 0
-    liftUnreached(0x2bd76cb);
+    { simd::f32x4 vt = x[7];
+    vt = simd::insert_ps<0>(vt, x[5]);
+    x[7] = vt; }
     // 2bd76d1: vinsertps xmm7, xmm7, xmm4, 0x10
-    liftUnreached(0x2bd76d1);
+    { simd::f32x4 vt = x[7];
+    vt = simd::insert_ps<16>(vt, x[4]);
+    x[7] = vt; }
     // 2bd76d7: vinsertps xmm7, xmm7, xmm6, 0x20
-    liftUnreached(0x2bd76d7);
+    { simd::f32x4 vt = x[7];
+    vt = simd::insert_ps<32>(vt, x[6]);
+    x[7] = vt; }
     // 2bd76dd: vmulps xmm1, xmm0, xmm7
-    liftUnreached(0x2bd76dd);
+    { simd::f32x4 vt = x[0];
+    vt = simd::mul_ps(vt, x[7]);
+    x[1] = vt; }
     // 2bd76e1: vmovss xmm0, dword ptr [rcx + 8]
-    liftUnreached(0x2bd76e1);
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x8ull))));
     // 2bd76e6: vinsertps xmm0, xmm0, dword ptr [rcx + 4], 0x10
-    liftUnreached(0x2bd76e6);
+    { simd::f32x4 vt = x[0];
+    vt = simd::insert_ps<16>(vt, simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x4ull)))));
+    x[0] = vt; }
     // 2bd76ed: vinsertps xmm0, xmm0, dword ptr [rcx + 0xc], 0x20
-    liftUnreached(0x2bd76ed);
+    { simd::f32x4 vt = x[0];
+    vt = simd::insert_ps<32>(vt, simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0xcull)))));
+    x[0] = vt; }
     // 2bd76f4: vinsertps xmm0, xmm0, dword ptr [rcx + 0x10], 0x30
-    liftUnreached(0x2bd76f4);
+    { simd::f32x4 vt = x[0];
+    vt = simd::insert_ps<48>(vt, simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x10ull)))));
+    x[0] = vt; }
     // 2bd76fb: vmovups xmmword ptr [rdx + 0x20], xmm1
-    liftUnreached(0x2bd76fb);
+    st128((g[2] + 0x20ull), x[1]);
     // 2bd7700: vmulps xmm3, xmm7, xmm7
-    liftUnreached(0x2bd7700);
+    { simd::f32x4 vt = x[7];
+    vt = simd::mul_ps(vt, x[7]);
+    x[3] = vt; }
     // 2bd7704: vmovups xmmword ptr [rdx + 0x30], xmm0
-    liftUnreached(0x2bd7704);
+    st128((g[2] + 0x30ull), x[0]);
     // 2bd7709: vshufps xmm0, xmm3, xmm3, 0
-    liftUnreached(0x2bd7709);
+    { simd::f32x4 vt = x[3];
+    vt = simd::shuffle_ps<0>(vt, x[3]);
+    x[0] = vt; }
     // 2bd770e: vshufps xmm1, xmm3, xmm3, 0x55
-    liftUnreached(0x2bd770e);
+    { simd::f32x4 vt = x[3];
+    vt = simd::shuffle_ps<85>(vt, x[3]);
+    x[1] = vt; }
     // 2bd7713: vaddps xmm2, xmm1, xmm0
-    liftUnreached(0x2bd7713);
+    { simd::f32x4 vt = x[1];
+    vt = simd::add_ps(vt, x[0]);
+    x[2] = vt; }
     // 2bd7717: vshufps xmm1, xmm3, xmm3, 0xaa
-    liftUnreached(0x2bd7717);
+    { simd::f32x4 vt = x[3];
+    vt = simd::shuffle_ps<170>(vt, x[3]);
+    x[1] = vt; }
     // 2bd771c: vaddps xmm5, xmm2, xmm1
-    liftUnreached(0x2bd771c);
+    { simd::f32x4 vt = x[2];
+    vt = simd::add_ps(vt, x[1]);
+    x[5] = vt; }
     // 2bd7720: vrsqrtps xmm6, xmm5
-    liftUnreached(0x2bd7720);
+    x[6] = simd::rsqrt_ps(x[5]);
     // 2bd7724: mov dword ptr [rdx + 0x40], eax
-    liftUnreached(0x2bd7724);
+    wr<uint32_t>((g[2] + 0x40ull), static_cast<uint32_t>((g[0] & 0xffffffffull)));
     // 2bd7727: mov eax, dword ptr [rcx + 0x18]
-    liftUnreached(0x2bd7727);
+    g[0] = (static_cast<uint64_t>(rd<uint32_t>((g[1] + 0x18ull)))) & 0xffffffffull;
     // 2bd772a: vmulps xmm1, xmm6, xmm5
-    liftUnreached(0x2bd772a);
+    { simd::f32x4 vt = x[6];
+    vt = simd::mul_ps(vt, x[5]);
+    x[1] = vt; }
     // 2bd772e: vmulps xmm2, xmm1, xmm6
-    liftUnreached(0x2bd772e);
+    { simd::f32x4 vt = x[1];
+    vt = simd::mul_ps(vt, x[6]);
+    x[2] = vt; }
     // 2bd7732: vxorps xmm0, xmm0, xmm0
-    liftUnreached(0x2bd7732);
+    { simd::f32x4 vt = x[0];
+    vt = simd::xor_ps(vt, x[0]);
+    x[0] = vt; }
     // 2bd7736: vcmpleps xmm4, xmm5, xmm0
-    liftUnreached(0x2bd7736);
+    { simd::f32x4 vt = x[5];
+    vt = simd::cmple_ps(vt, x[0]);
+    x[4] = vt; }
     // 2bd773b: vsubps xmm3, xmm9, xmm2
-    liftUnreached(0x2bd773b);
+    { simd::f32x4 vt = x[9];
+    vt = simd::sub_ps(vt, x[2]);
+    x[3] = vt; }
     // 2bd773f: mov dword ptr [rdx + 0x44], eax
-    liftUnreached(0x2bd773f);
+    wr<uint32_t>((g[2] + 0x44ull), static_cast<uint32_t>((g[0] & 0xffffffffull)));
     // 2bd7742: movzx eax, byte ptr [rcx + 0x1c]
-    liftUnreached(0x2bd7742);
+    g[0] = (static_cast<uint64_t>(rd<uint8_t>((g[1] + 0x1cull)))) & 0xffffffffull;
     // 2bd7746: vmulps xmm0, xmm6, xmm8
-    liftUnreached(0x2bd7746);
+    { simd::f32x4 vt = x[6];
+    vt = simd::mul_ps(vt, x[8]);
+    x[0] = vt; }
     // 2bd774b: vmulps xmm1, xmm3, xmm0
-    liftUnreached(0x2bd774b);
+    { simd::f32x4 vt = x[3];
+    vt = simd::mul_ps(vt, x[0]);
+    x[1] = vt; }
     // 2bd774f: vandnps xmm2, xmm4, xmm1
-    liftUnreached(0x2bd774f);
+    { simd::f32x4 vt = x[4];
+    vt = simd::andnot_ps(vt, x[1]);
+    x[2] = vt; }
     // 2bd7753: vmulps xmm4, xmm2, xmm7
-    liftUnreached(0x2bd7753);
+    { simd::f32x4 vt = x[2];
+    vt = simd::mul_ps(vt, x[7]);
+    x[4] = vt; }
     // 2bd7757: vmovups xmmword ptr [rdx + 0x10], xmm4
-    liftUnreached(0x2bd7757);
+    st128((g[2] + 0x10ull), x[4]);
     // 2bd775c: mov byte ptr [rdx + 0x48], al
-    liftUnreached(0x2bd775c);
+    wr<uint8_t>((g[2] + 0x48ull), static_cast<uint8_t>((g[0] & 0xffull)));
     // 2bd775f: add rdx, 0x50
-    liftUnreached(0x2bd775f);
+    { uint64_t a = (g[2] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(80)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
+      g[2] = r;
+    }
     // 2bd7763: inc edi
-    liftUnreached(0x2bd7763);
+    { uint64_t a = (g[7] & 0xffffffffull), r = (a + 1) & 0xffffffffull;
+      zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      of = r == (1ull << 31);
+      g[7] = (r) & 0xffffffffull;
+    }
 L2bd7765:
     // 2bd7765: test byte ptr [rcx + 0x51], 1
     { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[1] + 0x51ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(1)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
@@ -55111,111 +55178,151 @@ L2bd7854:
     // 2bd7868: je 0x142bd7bde
     if (zf) goto L2bd7bde;
     // 2bd786e: mov r9d, dword ptr [rbp + 0x28]
-    liftUnreached(0x2bd786e);
+    g[9] = (static_cast<uint64_t>(rd<uint32_t>((g[5] + 0x28ull)))) & 0xffffffffull;
     // 2bd7872: mov r10d, dword ptr [rbp + 0x48]
-    liftUnreached(0x2bd7872);
+    g[10] = (static_cast<uint64_t>(rd<uint32_t>((g[5] + 0x48ull)))) & 0xffffffffull;
     // 2bd7876: mov rsi, qword ptr [rsi + 0x40]
-    liftUnreached(0x2bd7876);
+    g[6] = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x40ull)));
     // 2bd787a: mov r11, qword ptr [rbp + 0x20]
-    liftUnreached(0x2bd787a);
+    g[11] = static_cast<uint64_t>(rd<uint64_t>((g[5] + 0x20ull)));
     // 2bd787e: vmovaps xmmword ptr [rsp + 0x290], xmm15
-    liftUnreached(0x2bd787e);
+    st128((g[4] + 0x290ull), x[15]);
     // 2bd7887: vmovss xmm15, dword ptr [rip + 0x271e429]
-    liftUnreached(0x2bd7887);
+    x[15] = simd::load_ss(reinterpret_cast<const float*>(P(G(0x52f5cb8ull))));
     // 2bd788f: vdivss xmm0, xmm15, xmm10
-    liftUnreached(0x2bd788f);
+    { simd::f32x4 vt = x[15];
+    vt = simd::div_ss(vt, x[10]);
+    x[0] = vt; }
     // 2bd7894: vmovss dword ptr [rsp + 8], xmm0
-    liftUnreached(0x2bd7894);
+    simd::store_ss(reinterpret_cast<float*>(P((g[4] + 0x8ull))), x[0]);
     // 2bd789a: cmp r10d, r9d
-    liftUnreached(0x2bd789a);
+    { uint64_t a = (g[10] & 0xffffffffull), b = (g[9] & 0xffffffffull), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+    }
     // 2bd789d: jne 0x142bd78a5
-    liftUnreached(0x2bd789d);
+    if (!zf) goto L2bd78a5;
     // 2bd789f: mov rdx, qword ptr [rbp + 0x40]
-    liftUnreached(0x2bd789f);
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((g[5] + 0x40ull)));
     // 2bd78a3: jmp 0x142bd78a8
-    liftUnreached(0x2bd78a3);
+    goto L2bd78a8;
+L2bd78a5:
     // 2bd78a5: mov rdx, r11
     liftUnreached(0x2bd78a5);
+L2bd78a8:
     // 2bd78a8: test r9d, r9d
-    liftUnreached(0x2bd78a8);
+    { uint64_t a = (g[9] & 0xffffffffull), b = (g[9] & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+    }
     // 2bd78ab: jle 0x142bd7bd5
-    liftUnreached(0x2bd78ab);
+    if (zf || sf != of) goto L2bd7bd5;
     // 2bd78b1: vmovaps xmmword ptr [rsp + 0x2d0], xmm11
-    liftUnreached(0x2bd78b1);
+    st128((g[4] + 0x2d0ull), x[11]);
     // 2bd78ba: sub rbx, rdx
-    liftUnreached(0x2bd78ba);
+    { uint64_t a = (g[3] & ~0ull), b = (g[2] & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
+      g[3] = r;
+    }
     // 2bd78bd: vmovaps xmmword ptr [rsp + 0x2c0], xmm12
-    liftUnreached(0x2bd78bd);
+    st128((g[4] + 0x2c0ull), x[12]);
     // 2bd78c6: mov rbp, r9
-    liftUnreached(0x2bd78c6);
+    g[5] = (g[9] & ~0ull);
     // 2bd78c9: vmovaps xmmword ptr [rsp + 0x2a0], xmm14
-    liftUnreached(0x2bd78c9);
+    st128((g[4] + 0x2a0ull), x[14]);
     // 2bd78d2: vmovss xmm14, dword ptr [rip + 0x272051a]
-    liftUnreached(0x2bd78d2);
+    x[14] = simd::load_ss(reinterpret_cast<const float*>(P(G(0x52f7df4ull))));
     // 2bd78da: nop word ptr [rax + rax]
-    liftUnreached(0x2bd78da);
+L2bd78e0:
     // 2bd78e0: vmulss xmm0, xmm0, dword ptr [rsi]
-    liftUnreached(0x2bd78e0);
+    { simd::f32x4 vt = x[0];
+    vt = simd::mul_ss(vt, simd::load_ss(reinterpret_cast<const float*>(P((g[6])))));
+    x[0] = vt; }
     // 2bd78e4: vmovss dword ptr [rsp + 0x348], xmm0
-    liftUnreached(0x2bd78e4);
+    simd::store_ss(reinterpret_cast<float*>(P((g[4] + 0x348ull))), x[0]);
     // 2bd78ed: test edi, edi
-    liftUnreached(0x2bd78ed);
+    { uint64_t a = (g[7] & 0xffffffffull), b = (g[7] & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+    }
     // 2bd78ef: je 0x142bd7b9e
-    liftUnreached(0x2bd78ef);
+    if (zf) goto L2bd7b9e;
     // 2bd78f5: vmovups xmm11, xmmword ptr [rbx + rdx]
-    liftUnreached(0x2bd78f5);
+    x[11] = ld128((g[3] + g[2] * 1));
     // 2bd78fa: lea rax, [rsp + 0x20]
-    liftUnreached(0x2bd78fa);
+    g[0] = (g[4] + 0x20ull);
     // 2bd78ff: mov r8d, edi
-    liftUnreached(0x2bd78ff);
+    g[8] = ((g[7] & 0xffffffffull)) & 0xffffffffull;
     // 2bd7902: vmovaps xmm1, xmm0
-    liftUnreached(0x2bd7902);
+    x[1] = x[0];
     // 2bd7906: nop word ptr [rax + rax]
-    liftUnreached(0x2bd7906);
+L2bd7910:
     // 2bd7910: movzx ecx, byte ptr [rax + 0x38]
-    liftUnreached(0x2bd7910);
+    g[1] = (static_cast<uint64_t>(rd<uint8_t>((g[0] + 0x38ull)))) & 0xffffffffull;
     // 2bd7914: vmovups xmm12, xmmword ptr [rax + 0x10]
-    liftUnreached(0x2bd7914);
+    x[12] = ld128((g[0] + 0x10ull));
     // 2bd7919: vmovaps xmm0, xmm13
-    liftUnreached(0x2bd7919);
+    x[0] = x[13];
     // 2bd791e: test cl, cl
-    liftUnreached(0x2bd791e);
+    { uint64_t a = (g[1] & 0xffull), b = (g[1] & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = of = false;
+    }
     // 2bd7920: jne 0x142bd7973
-    liftUnreached(0x2bd7920);
+    if (!zf) goto L2bd7973;
     // 2bd7922: vmovups xmm0, xmmword ptr [rdx]
-    liftUnreached(0x2bd7922);
+    x[0] = ld128((g[2]));
     // 2bd7926: vmulps xmm3, xmm0, xmmword ptr [rax]
-    liftUnreached(0x2bd7926);
+    { simd::f32x4 vt = x[0];
+    vt = simd::mul_ps(vt, ld128((g[0])));
+    x[3] = vt; }
     // 2bd792a: vshufps xmm1, xmm3, xmm3, 0x55
-    liftUnreached(0x2bd792a);
+    { simd::f32x4 vt = x[3];
+    vt = simd::shuffle_ps<85>(vt, x[3]);
+    x[1] = vt; }
     // 2bd792f: vshufps xmm0, xmm3, xmm3, 0
-    liftUnreached(0x2bd792f);
+    { simd::f32x4 vt = x[3];
+    vt = simd::shuffle_ps<0>(vt, x[3]);
+    x[0] = vt; }
     // 2bd7934: vaddps xmm2, xmm1, xmm0
-    liftUnreached(0x2bd7934);
+    { simd::f32x4 vt = x[1];
+    vt = simd::add_ps(vt, x[0]);
+    x[2] = vt; }
     // 2bd7938: vshufps xmm1, xmm3, xmm3, 0xaa
-    liftUnreached(0x2bd7938);
+    { simd::f32x4 vt = x[3];
+    vt = simd::shuffle_ps<170>(vt, x[3]);
+    x[1] = vt; }
     // 2bd793d: vaddps xmm4, xmm2, xmm1
-    liftUnreached(0x2bd793d);
+    { simd::f32x4 vt = x[2];
+    vt = simd::add_ps(vt, x[1]);
+    x[4] = vt; }
     // 2bd7941: vmovups xmm1, xmmword ptr [rip + 0x5eedd47]
-    liftUnreached(0x2bd7941);
+    x[1] = ld128(G(0x8ac5690ull));
     // 2bd7949: vxorps xmm0, xmm0, xmm0
-    liftUnreached(0x2bd7949);
+    { simd::f32x4 vt = x[0];
+    vt = simd::xor_ps(vt, x[0]);
+    x[0] = vt; }
     // 2bd794d: vmovss xmm2, xmm0, xmm4
-    liftUnreached(0x2bd794d);
+    { simd::f32x4 vt = x[0];
+    vt = simd::move_ss(vt, x[4]);
+    x[2] = vt; }
     // 2bd7951: vandnps xmm3, xmm1, xmm2
-    liftUnreached(0x2bd7951);
+    { simd::f32x4 vt = x[1];
+    vt = simd::andnot_ps(vt, x[2]);
+    x[3] = vt; }
     // 2bd7955: vmulss xmm4, xmm3, dword ptr [rax + 0x20]
-    liftUnreached(0x2bd7955);
+    { simd::f32x4 vt = x[3];
+    vt = simd::mul_ss(vt, simd::load_ss(reinterpret_cast<const float*>(P((g[0] + 0x20ull)))));
+    x[4] = vt; }
     // 2bd795a: vmovd xmm0, r10d
-    liftUnreached(0x2bd795a);
+    x[0] = simd::castsi128_ps(simd::cvtsi64_si128(static_cast<int64_t>((g[10] & 0xffffffffull))));
     // 2bd795f: vmovd xmm1, r9d
-    liftUnreached(0x2bd795f);
+    x[1] = simd::castsi128_ps(simd::cvtsi64_si128(static_cast<int64_t>((g[9] & 0xffffffffull))));
     // 2bd7964: vpcmpeqd xmm2, xmm0, xmm1
-    liftUnreached(0x2bd7964);
+    { simd::f32x4 vt = x[0];
+    vt = simd::castsi128_ps(simd::cmpeq_epi32(simd::castps_si128(vt), simd::castps_si128(x[1])));
+    x[2] = vt; }
     // 2bd7968: vblendvps xmm0, xmm14, xmm4, xmm2
-    liftUnreached(0x2bd7968);
+    x[0] = simd::blendv_ps(x[14], x[4], x[2]);
     // 2bd796e: jmp 0x142bd7b6f
-    liftUnreached(0x2bd796e);
+    goto L2bd7b6f;
+L2bd7973:
     // 2bd7973: cmp cl, 1
     liftUnreached(0x2bd7973);
     // 2bd7976: jne 0x142bd7ab9
@@ -55434,44 +55541,73 @@ L2bd7854:
     liftUnreached(0x2bd7b67);
     // 2bd7b6b: vmulps xmm12, xmm2, xmm6
     liftUnreached(0x2bd7b6b);
+L2bd7b6f:
     // 2bd7b6f: vmovss xmm1, dword ptr [rsp + 0x348]
-    liftUnreached(0x2bd7b6f);
+    x[1] = simd::load_ss(reinterpret_cast<const float*>(P((g[4] + 0x348ull))));
     // 2bd7b78: vmulss xmm0, xmm0, xmm1
-    liftUnreached(0x2bd7b78);
+    { simd::f32x4 vt = x[0];
+    vt = simd::mul_ss(vt, x[1]);
+    x[0] = vt; }
     // 2bd7b7c: vshufps xmm0, xmm0, xmm0, 0
-    liftUnreached(0x2bd7b7c);
+    { simd::f32x4 vt = x[0];
+    vt = simd::shuffle_ps<0>(vt, x[0]);
+    x[0] = vt; }
     // 2bd7b81: vmulps xmm0, xmm0, xmm12
-    liftUnreached(0x2bd7b81);
+    { simd::f32x4 vt = x[0];
+    vt = simd::mul_ps(vt, x[12]);
+    x[0] = vt; }
     // 2bd7b86: add rax, 0x50
-    liftUnreached(0x2bd7b86);
+    { uint64_t a = (g[0] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(80)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
+      g[0] = r;
+    }
     // 2bd7b8a: vaddps xmm11, xmm0, xmm11
-    liftUnreached(0x2bd7b8a);
+    { simd::f32x4 vt = x[0];
+    vt = simd::add_ps(vt, x[11]);
+    x[11] = vt; }
     // 2bd7b8f: vmovups xmmword ptr [rbx + rdx], xmm11
-    liftUnreached(0x2bd7b8f);
+    st128((g[3] + g[2] * 1), x[11]);
     // 2bd7b94: sub r8, 1
-    liftUnreached(0x2bd7b94);
+    { uint64_t a = (g[8] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(1)) & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
+      g[8] = r;
+    }
     // 2bd7b98: jne 0x142bd7910
-    liftUnreached(0x2bd7b98);
+    if (!zf) goto L2bd7910;
+L2bd7b9e:
     // 2bd7b9e: vmovss xmm0, dword ptr [rsp + 8]
-    liftUnreached(0x2bd7b9e);
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[4] + 0x8ull))));
     // 2bd7ba4: add rsi, 0x10
-    liftUnreached(0x2bd7ba4);
+    { uint64_t a = (g[6] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(16)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
+      g[6] = r;
+    }
     // 2bd7ba8: add r11, 0x10
-    liftUnreached(0x2bd7ba8);
+    { uint64_t a = (g[11] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(16)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
+      g[11] = r;
+    }
     // 2bd7bac: add rdx, 0x10
-    liftUnreached(0x2bd7bac);
+    { uint64_t a = (g[2] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(16)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
+      g[2] = r;
+    }
     // 2bd7bb0: sub rbp, 1
-    liftUnreached(0x2bd7bb0);
+    { uint64_t a = (g[5] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(1)) & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
+      g[5] = r;
+    }
     // 2bd7bb4: jne 0x142bd78e0
-    liftUnreached(0x2bd7bb4);
+    if (!zf) goto L2bd78e0;
     // 2bd7bba: vmovaps xmm14, xmmword ptr [rsp + 0x2a0]
-    liftUnreached(0x2bd7bba);
+    x[14] = ld128((g[4] + 0x2a0ull));
     // 2bd7bc3: vmovaps xmm12, xmmword ptr [rsp + 0x2c0]
-    liftUnreached(0x2bd7bc3);
+    x[12] = ld128((g[4] + 0x2c0ull));
     // 2bd7bcc: vmovaps xmm11, xmmword ptr [rsp + 0x2d0]
-    liftUnreached(0x2bd7bcc);
+    x[11] = ld128((g[4] + 0x2d0ull));
+L2bd7bd5:
     // 2bd7bd5: vmovaps xmm15, xmmword ptr [rsp + 0x290]
-    liftUnreached(0x2bd7bd5);
+    x[15] = ld128((g[4] + 0x290ull));
 L2bd7bde:
     // 2bd7bde: vmovaps xmm7, xmmword ptr [rsp + 0x310]
     x[7] = ld128((g[4] + 0x310ull));
@@ -107877,105 +108013,106 @@ L46dc140:
     // 46dc1dd: jbe 0x1446dc29f
     if (cf || zf) goto L46dc29f;
     // 46dc1e3: movaps xmm3, xmm11
-    liftUnreached(0x46dc1e3);
+    x[3] = x[11];
     // 46dc1e7: movaps xmm0, xmm10
-    liftUnreached(0x46dc1e7);
+    x[0] = x[10];
     // 46dc1eb: shufps xmm0, xmm10, 0xc9
-    liftUnreached(0x46dc1eb);
+    x[0] = simd::shuffle_ps<201>(x[0], x[10]);
     // 46dc1f0: mulps xmm0, xmm11
-    liftUnreached(0x46dc1f0);
+    x[0] = simd::mul_ps(x[0], x[11]);
     // 46dc1f4: shufps xmm3, xmm11, 0xc9
-    liftUnreached(0x46dc1f4);
+    x[3] = simd::shuffle_ps<201>(x[3], x[11]);
     // 46dc1f9: mulps xmm3, xmm10
-    liftUnreached(0x46dc1f9);
+    x[3] = simd::mul_ps(x[3], x[10]);
     // 46dc1fd: subps xmm3, xmm0
-    liftUnreached(0x46dc1fd);
+    x[3] = simd::sub_ps(x[3], x[0]);
     // 46dc200: shufps xmm3, xmm3, 0xc9
-    liftUnreached(0x46dc200);
+    x[3] = simd::shuffle_ps<201>(x[3], x[3]);
     // 46dc204: movaps xmm1, xmm3
-    liftUnreached(0x46dc204);
+    x[1] = x[3];
     // 46dc207: mulps xmm1, xmm3
-    liftUnreached(0x46dc207);
+    x[1] = simd::mul_ps(x[1], x[3]);
     // 46dc20a: movaps xmm2, xmm1
-    liftUnreached(0x46dc20a);
+    x[2] = x[1];
     // 46dc20d: movaps xmm0, xmm1
-    liftUnreached(0x46dc20d);
+    x[0] = x[1];
     // 46dc210: shufps xmm0, xmm1, 0
-    liftUnreached(0x46dc210);
+    x[0] = simd::shuffle_ps<0>(x[0], x[1]);
     // 46dc214: shufps xmm2, xmm1, 0x55
-    liftUnreached(0x46dc214);
+    x[2] = simd::shuffle_ps<85>(x[2], x[1]);
     // 46dc218: addps xmm2, xmm0
-    liftUnreached(0x46dc218);
+    x[2] = simd::add_ps(x[2], x[0]);
     // 46dc21b: shufps xmm1, xmm1, 0xaa
-    liftUnreached(0x46dc21b);
+    x[1] = simd::shuffle_ps<170>(x[1], x[1]);
     // 46dc21f: addps xmm2, xmm1
-    liftUnreached(0x46dc21f);
+    x[2] = simd::add_ps(x[2], x[1]);
     // 46dc222: rsqrtps xmm1, xmm2
-    liftUnreached(0x46dc222);
+    x[1] = simd::rsqrt_ps(x[2]);
     // 46dc225: movaps xmm4, xmm2
-    liftUnreached(0x46dc225);
+    x[4] = x[2];
     // 46dc228: cmpleps xmm4, xmm12
-    liftUnreached(0x46dc228);
+    x[4] = simd::cmple_ps(x[4], x[12]);
     // 46dc22d: movaps xmm0, xmm1
-    liftUnreached(0x46dc22d);
+    x[0] = x[1];
     // 46dc230: mulps xmm0, xmm2
-    liftUnreached(0x46dc230);
+    x[0] = simd::mul_ps(x[0], x[2]);
     // 46dc233: mulps xmm0, xmm1
-    liftUnreached(0x46dc233);
+    x[0] = simd::mul_ps(x[0], x[1]);
     // 46dc236: mulps xmm1, xmm9
-    liftUnreached(0x46dc236);
+    x[1] = simd::mul_ps(x[1], x[9]);
     // 46dc23a: subps xmm8, xmm0
-    liftUnreached(0x46dc23a);
+    x[8] = simd::sub_ps(x[8], x[0]);
     // 46dc23e: mulps xmm8, xmm1
-    liftUnreached(0x46dc23e);
+    x[8] = simd::mul_ps(x[8], x[1]);
     // 46dc242: andnps xmm4, xmm8
-    liftUnreached(0x46dc242);
+    x[4] = simd::andnot_ps(x[4], x[8]);
     // 46dc246: mulps xmm4, xmm3
-    liftUnreached(0x46dc246);
+    x[4] = simd::mul_ps(x[4], x[3]);
     // 46dc249: movaps xmm2, xmm4
-    liftUnreached(0x46dc249);
+    x[2] = x[4];
     // 46dc24c: mulps xmm2, xmm13
-    liftUnreached(0x46dc24c);
+    x[2] = simd::mul_ps(x[2], x[13]);
     // 46dc250: movaps xmm1, xmm2
-    liftUnreached(0x46dc250);
+    x[1] = x[2];
     // 46dc253: movaps xmm0, xmm2
-    liftUnreached(0x46dc253);
+    x[0] = x[2];
     // 46dc256: shufps xmm1, xmm2, 0x55
-    liftUnreached(0x46dc256);
+    x[1] = simd::shuffle_ps<85>(x[1], x[2]);
     // 46dc25a: shufps xmm0, xmm2, 0
-    liftUnreached(0x46dc25a);
+    x[0] = simd::shuffle_ps<0>(x[0], x[2]);
     // 46dc25e: addps xmm1, xmm0
-    liftUnreached(0x46dc25e);
+    x[1] = simd::add_ps(x[1], x[0]);
     // 46dc261: shufps xmm2, xmm2, 0xaa
-    liftUnreached(0x46dc261);
+    x[2] = simd::shuffle_ps<170>(x[2], x[2]);
     // 46dc265: addps xmm1, xmm2
-    liftUnreached(0x46dc265);
+    x[1] = simd::add_ps(x[1], x[2]);
     // 46dc268: ucomiss xmm12, xmm1
-    liftUnreached(0x46dc268);
+    { simd::Flags f = simd::comi_ss(x[12], x[1]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 46dc26c: jbe 0x1446dc27f
-    liftUnreached(0x46dc26c);
+    if (cf || zf) goto L46dc27f;
     // 46dc26e: xorps xmm0, xmm0
-    liftUnreached(0x46dc26e);
+    x[0] = simd::setzero_ps();
     // 46dc271: pinsrw xmm0, r10d, 1
-    liftUnreached(0x46dc271);
+    x[0] = simd::castsi128_ps(simd::insert_epi16<1>(simd::castps_si128(x[0]), static_cast<int>((g[10] & 0xffffffffull) & 0xffffull)));
     // 46dc277: pshufd xmm0, xmm0, 0x40
-    liftUnreached(0x46dc277);
+    x[0] = simd::castsi128_ps(simd::shuffle_epi32<64>(simd::castps_si128(x[0])));
     // 46dc27c: xorps xmm4, xmm0
-    liftUnreached(0x46dc27c);
+    x[4] = simd::xor_ps(x[4], x[0]);
+L46dc27f:
     // 46dc27f: movaps xmm5, xmm6
-    liftUnreached(0x46dc27f);
+    x[5] = x[6];
     // 46dc282: mulps xmm4, xmm7
-    liftUnreached(0x46dc282);
+    x[4] = simd::mul_ps(x[4], x[7]);
     // 46dc285: subps xmm5, xmm4
-    liftUnreached(0x46dc285);
+    x[5] = simd::sub_ps(x[5], x[4]);
     // 46dc288: movups xmmword ptr [rsi + rbx*8], xmm5
-    liftUnreached(0x46dc288);
+    st128((g[6] + g[3] * 8), x[5]);
     // 46dc28c: movaps xmm6, xmm5
-    liftUnreached(0x46dc28c);
+    x[6] = x[5];
     // 46dc28f: movaps xmm9, xmmword ptr [rip + 0x43e94a9]
-    liftUnreached(0x46dc28f);
+    x[9] = ld128(G(0x8ac5740ull));
     // 46dc297: movaps xmm8, xmmword ptr [rip + 0x43e9491]
-    liftUnreached(0x46dc297);
+    x[8] = ld128(G(0x8ac5730ull));
 L46dc29f:
     // 46dc29f: inc dl
     { uint64_t a = (g[2] & 0xffull), r = (a + 1) & 0xffull;
@@ -108225,21 +108362,21 @@ L46dc3d0:
     // 46dc454: jbe 0x1446dc47a
     if (cf || zf) goto L46dc47a;
     // 46dc456: movaps xmm5, xmm6
-    liftUnreached(0x46dc456);
+    x[5] = x[6];
     // 46dc459: mulps xmm3, xmm7
-    liftUnreached(0x46dc459);
+    x[3] = simd::mul_ps(x[3], x[7]);
     // 46dc45c: mulps xmm3, xmm4
-    liftUnreached(0x46dc45c);
+    x[3] = simd::mul_ps(x[3], x[4]);
     // 46dc45f: subps xmm5, xmm3
-    liftUnreached(0x46dc45f);
+    x[5] = simd::sub_ps(x[5], x[3]);
     // 46dc462: movups xmmword ptr [rdi + r11*8], xmm5
-    liftUnreached(0x46dc462);
+    st128((g[7] + g[11] * 8), x[5]);
     // 46dc467: movaps xmm6, xmm5
-    liftUnreached(0x46dc467);
+    x[6] = x[5];
     // 46dc46a: movaps xmm9, xmmword ptr [rip + 0x43e92ce]
-    liftUnreached(0x46dc46a);
+    x[9] = ld128(G(0x8ac5740ull));
     // 46dc472: movaps xmm8, xmmword ptr [rip + 0x43e92b6]
-    liftUnreached(0x46dc472);
+    x[8] = ld128(G(0x8ac5730ull));
 L46dc47a:
     // 46dc47a: inc dl
     { uint64_t a = (g[2] & 0xffull), r = (a + 1) & 0xffull;

@@ -64,8 +64,23 @@ record +0xc0 times with a blend (0x2bde570), then activates all again. In dev/cl
   (0x46d6ef0 builds an hclSphereShape with 0x460f610 from shape +0x20 and radius +0x2c), so the low 32 bits of that
   pointer enter the collision; MSM2's own cape depends on its heap addresses at the last-bit level. The port's
   tagfile data starts on a 4 GB boundary, which makes those bits the data offset.
-- IgWindAction (vtable 0x5d4e318, created by the setup at record entry +8) never applies in our replay (its apply
-  0x2bd75e0 is not reached); spec hook cl_wind in re/specs/cloth/arachknight.spec captures its caller in game.
+- IgWindAction (vtable 0x5d4e318, created by the setup at record entry +8; apply slot 3 0x2bd75e0, called by the
+  world step at 0x46a666c): 8 sources at action +0x18, 0x34 each (WindSource in msm2/cloth_wind.h). The apply
+  gathers the enabled ones (+0x31) and adds to each particle, directional kind (+0x30 = 0): |n . dir| * strength
+  (+0x1c) * per-particle weight * speed (+0x18) * dir; the point kinds 1 and 2 also fall off with distance (+0x20,
+  +0x24, +0x28 .. +0x34 of the gathered copy). Without an enabled source it returns at once.
+- 0x2be0690(system, handle, slot, source) copies a source into every action of the record (handle through the pool
+  map), 0x2bde440 reads one back. Callers: HeroWindManager's update 0x11626d0 (slot 0: the hero's record [actor]
+  +0x64 and every cloth attachment of component class 0xc246260, 0x365e4d0), and 0x2be3b27 / 0x2be5680 / 0x2be5e8c
+  / 0x2be510f / 0x2be552f inside the cloth system.
+- HeroWindManager (0x78 bytes, vtable 0x5431490, ported in port/cloth/wind.cpp): init 0x1162380 dir = rest = -Z
+  row of the actor, flags 4; messages set/clear flags 1 (wind from motion, wakes the update) and 2 (direction =
+  mover vf17 surface normal). The update, per component from 0x11625c0 with dt * time scale +0x18: velocity =
+  MoverStandard GetVelocity 0x350f0e0(mover, out, 0); at speed >= 0.01 the target direction is -velocity/|v| and the
+  target speed |v|, else the current direction and 0; dir = RotToward(dir, target, angVel, -5, -5, pi/2, dt) (snap
+  with flag 4); speed = 0x3112d20(speed, up 20, down 50, target); source {actor position, dir, speed, strength 10 or
+  the suit's +0x22d4 (cache +0xc8 component's +0x2128, 0x14b4380, +0x24dd bit 5)}. Without flag 1 and at speed <
+  1e-4 the source is disabled and the update sleeps (0x29ba130(c, 0x10)).
 - 0x2bdc220 runs 4145 times in the take (rcx the same object, rdx 2941 different handles), so it also runs for
   model instances without cloth.
 

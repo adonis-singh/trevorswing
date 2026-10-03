@@ -144,4 +144,13 @@ size_t Rig::step(const float root[16], float dt) {
   return tasks;
 }
 
+void Rig::setWind(uint32_t slot, const WindSource& source) {
+  if (slot >= 8) fail("wind slot", slot, 8);
+  const uint8_t* entries = *reinterpret_cast<uint8_t* const*>(record_ + 0xd0);
+  for (uint16_t i = 0; i < *reinterpret_cast<uint16_t*>(record_ + 0xb4); i++) {
+    uint8_t* action = *reinterpret_cast<uint8_t* const*>(entries + 0x18 * i + 8);
+    std::memcpy(action + 0x18 + 0x34 * slot, &source, sizeof source);
+  }
+}
+
 }  // namespace msm2::cloth
