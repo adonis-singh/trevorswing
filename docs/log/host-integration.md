@@ -191,3 +191,37 @@ baseyaw/pitch+440/+444 is recomputed from metadata+29c/+2a0(or alternate+488/+48
 blendscale+49c,forwarded by1bb6b0 fromthe public setter. Requested actual
 pre/post handback camera image and getter values from harness before deciding a
 conversion. No inferred -3degree constant or altered blend policy.
+
+## 10-03 22:58 External previous-camera activation
+
+Lead transferred the narrow camera.cpp/header activation boundary at22:34. `HostCamera::activateFrom`
+consumes an explicit previous camera-system CameraNode and own component blend value, with no previous
+MSM2 LookCameraMover. Native reset105f0e0 supplies the negative-time default0.75s, type0/world source,
+flags81 (83 below1e-4), and default ease1/1. The adapter uses existing original-tested
+FollowCameraMover_Activate and CameraBlend_Update. Self-cut and recorded Swing-history APIs stay intact.
+The own component query29838f0 is a camera-system weight lookup2985020/29850a0, not a tuning asset default;
+a new camera absent from a kind1 node has weight0 by native handle comparison.
+
+Codefd4d17ae4, queuedc04e6322a, merged7c0f3d703. Shared Linux/WindowsPASS; camera_seed_oracle,
+camera_activate_oracle, camera_blend_oracle, ground_host, wallcrawl_host5/5PASS. Extended existing seed
+oracle compares64 external lifecycles/2944 frames/50048 view+FOV words against the actual MSM2 blend
+function,0 mismatches; original coordinate1900475 words0 and placed-node1152 words0 retained.
+Logs data/scratch/host-integration/camera/activation-{build,tests,native}. No live entry/Feel claim;
+Seed/ported wiring requested from lead, no shared edit until ACK.
+
+## 10-03 23:00 Handback source and current WIP
+
+Harness charge-camera-1003 captures both saved B-cancel and RT-unwind with existing frame/camera watches:
+578/575 activecam snapshots0 unreadable,78 native rotation/pitch queries. Viewed both9-frame sheets:
+Trevor crouches during charge and stands after control returns. Each still fails61 handback camera steps.
+The suspected+444 is pi (pitch limit), not rest pitch. Both actual FollowPed cameras have flags678=40,
+zoom254=0, blended bias56c=-3deg, alternate584=-8deg;494 loses exactly3deg at handback.
+
+Native211ec0 blends metadata into56c. FollowPed vf52/2144d0 chooses its current bias including zoom;
+ThirdPerson vf51/1cbe50 includes position and active camera overrides;1c5d44..53 adds that returned
+radian bias to the current relative input. Setter1be0350 takes degrees and writes the requested relative
+radians to director68c, rather than taking an absolute world pitch. Code80c1966d2+bb0bbc377 calls the
+actual vf51 when its binding is exactly1cbe50, subtracts the returned bias from the traversal pitch, then
+uses the native setter. Other camera classes retain their native pitch until their own query is bound.
+Original query+setter tests include live zoom values, wrong/missing bindings and the old absolute-input
+negative. Final shared bb0bbc377 Linux/WindowsPASS. Native query/set20005 checks0 (10k cases,zoom interpolation and5 missing/wrong binding guards); old absolute input fails9920 cases. Camera_seed/activate/blend/ground/crawl5/5PASS. Logs camera/handback-{build,tests,native}. Earlier80c queued build was stopped before acquiring the shared flock; one final bb0bbc build ran. HarnessACK23:02 matching live recapture after publication; no live fix claim yet.
