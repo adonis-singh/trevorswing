@@ -90,7 +90,7 @@ struct HostGround::Impl {
     msm2::mover::MoverStandard& mv() { return *hm.mover; }
     const st::MoverStandard& smv() const { return *reinterpret_cast<const st::MoverStandard*>(hm.mover); }
     st::TransitionManager& tm() { return *f->tm; }
-    const std::vector<uint32_t>& gaitEnum() const { return run.tuning().gaitEnum; }
+    uint32_t gaitHash(int32_t index) const { return run.tuning().gaitHash(index); }
     float now() const { return float(f->now); }
 
     RunFrame runFrame() const {
@@ -191,7 +191,7 @@ struct HostGround::Impl::ProcEnv final : st::IdleProcEnv {
     // 0x3258070(actor, anim, 1): the actor's anim set has the class; the host's set is the hero graph's.
     bool IsFidgetClip(uint32_t anim) override { return m.graph.data().classes.count(anim) != 0; }
     uint32_t Random() override { return msm2::anim::Xorshift128(m.rng); }
-    uint32_t GlobalTag(int32_t i) override { return m.gaitEnum().at(size_t(i)); }
+    uint32_t GlobalTag(int32_t i) override { return m.gaitHash(i); }
     void TraversalEvent(uint32_t) override {}  // STAND-IN: [cache+0x1f0] hero graph not hosted
     uint32_t CombatHandle() override { return 0; }  // no combat component [cache+0xd0]
     void Lock60Set() override { msm2::abilitylock::Release(*m.f->lock, 1, 3); }  // Idle1360320: lock vf11
@@ -343,7 +343,7 @@ struct HostGround::Impl::DriverEnv final : st::IdleDriverEnv {
     void GraphHold(bool held) override { m.graph.flags48 = held ? m.graph.flags48 | 2 : m.graph.flags48 & ~2u; }
     uint8_t* LookFlags() override { return &m.look; }
     void LookRefreshTarget() override {}  // STAND-IN: 0xf69f40 look target
-    uint32_t GlobalTag(int32_t i) override { return m.gaitEnum().at(size_t(i)); }
+    uint32_t GlobalTag(int32_t i) override { return m.gaitHash(i); }
     void Component54Release() override { unhosted("the 0xb223640 component (the [cache+0x1a0] effect)"); }
 
     Vec3 GraphRoot() override { return Layer0FrameRoot(m.anim, m.graph).t; }  // graph +0x54c

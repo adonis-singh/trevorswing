@@ -288,7 +288,7 @@ void chargeScenario(const char* tuning, const char* graph) {
 #endif
 
 void landingScenario(const char* tuning, const char* buttons, const char* graph, const char* moverTuning,
-                     bool hard, bool running, bool rolling = false, const char* hero = "peter") {
+                     bool hard, bool running, bool rolling = false, const char* hero = "peter", int8_t stance = 1) {
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", hero);
   msm2::mover::MoverStandard state;
@@ -325,7 +325,7 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
   data.vy = hard ? -15.0f : -3.0f;
   data.f4e = data.f4f = 1;
   data.f51 = uint8_t(hard);
-  data.idle.stance = 1;
+  data.idle.stance = stance;
   auto runData = st::MakeJumpLandData(0);
   runData.fallDist = data.fallDist;
   runData.vy = data.vy;
@@ -441,6 +441,8 @@ int main(int argc, char** argv) {
   landingScenario(argv[1], argv[2], argv[3], argv[4], false, true);
   landingScenario(argv[1], argv[2], argv[3], argv[4], true, true);
   for (const char* hero : {"peter", "miles"}) {
+    // Derived Idle requests such as DodgeLand retain the native constructor's signed stance-1.
+    landingScenario(argv[1], argv[2], argv[3], argv[4], false, false, false, hero, -1);
     landingScenario(argv[1], argv[2], argv[3], argv[4], false, false, true, hero);
     landingScenario(argv[1], argv[2], argv[3], argv[4], false, true, true, hero);
   }

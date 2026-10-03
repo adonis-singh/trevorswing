@@ -193,7 +193,7 @@ struct HostRun::Impl::ProcEnv final : st::RunProcEnv {
     void GraphTag(uint32_t hash, uint32_t v) override { m.graph.SetTag(hash, v); }
     void GraphInt(uint32_t hash, int32_t v) override { m.graph.SetVarInt(hash, v); }
     void GraphFloat(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
-    uint32_t EnumHash(int32_t i) override { return m.tun->gaitEnum.at(size_t(i)); }
+    uint32_t EnumHash(int32_t i) override { return m.tun->gaitHash(i); }
     bool Ride(float*, Vec3*, float*, float*) override { return false; }  // no ride component 0xc2356e0 on the hero
     float RideBank() override { throw std::logic_error("HostRun: ride bank without a ride"); }
     const st::RunSteerCfg& SteerCfg(int32_t gait) override {
@@ -366,7 +366,7 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
         return true;
     }
     void ClipVar(uint32_t var, int32_t index) override {
-        m.graph.SetInstanceTag(*m.probe, var, m.tun->gaitEnum.at(size_t(index)));
+        m.graph.SetInstanceTag(*m.probe, var, m.tun->gaitHash(index));
     }
     void ClipEnum(uint32_t var, int32_t value) override { m.graph.SetInstanceVar(*m.probe, var, uint32_t(value)); }
     bool ClipReady() override { return true; }  // 0x28d7b40: the host graph's clip groups all resolve

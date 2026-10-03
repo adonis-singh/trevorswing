@@ -43,6 +43,11 @@ struct RunTuning {
     msm2::state::RunMomentumCfg momentum;  // HeroTraversalConfig +0x1cc0
     float slopeRate;                     // SharedHeroConfig 0x107df40 +0xd90
     std::vector<uint32_t> gaitEnum;      // [[0x9e9ba70] +0x20]
+    uint32_t gaitHash(int32_t index) const {
+        // Static table9e9c6c0 has a zero preceding word9e9c6bc. Native Idle1363450 reads it for stance-1;
+        // dev/ground-boundaries entries6054/7046/8258 confirm driver+174 becomes0.
+        return index == -1 ? 0u : gaitEnum.at(size_t(index));
+    }
     std::vector<msm2::state::RunVariant> variants;  // processor vf32 0x1301c40's container (0x1eff7d0)
     struct LandLimits { float fall, speed; };  // 0x144c000: FlavorAnim.LandData +8/+12, or the enabled override
     std::optional<LandLimits> landLimits;      // TSRN0002; legacy snapshots cannot host a landing
