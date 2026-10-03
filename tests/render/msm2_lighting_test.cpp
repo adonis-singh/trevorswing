@@ -815,8 +815,16 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
       const auto entry=x|y<<12|flags[0][size_t(y)*kTilesX+x]<<22;
       scene.work.push_back(entry),scene.work.push_back(entry|2048u);
     }
+    const auto allWork=scene.work;
+    auto selectTiles=[&](uint32_t mask) {
+      scene.work.clear();
+      for(uint32_t entry:allWork)if((entry>>22)&mask)scene.work.push_back(entry);
+    };
+    // Native classification omits tiles without a lightable pixel of this kind. The direct reference filters
+    // the independently read flags on the CPU, never consuming the runtime's append buffer or counter.
     // Native pass order from 2ab5430. Subsurface is an alternate kind1 program, never a kind6 pass.
     for(uint32_t kind:{0u,3u,4u,5u,2u,1u}) {
+      selectTiles(1u<<kind);
       direct=Bind(scene,expected,nullptr);
       for(size_t i=0;i<direct.storageImages.size();++i) {
         auto& output=direct.storageImages[i];
@@ -831,6 +839,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
       gpu.compute(kind==1&&subsurface?programs.subsurface:programs.apply[kind],uint32_t(scene.work.size()),direct);
     }
     // Original blur gets the actual preceding pass outputs, not independent random SSS fixtures.
+    selectTiles(1u<<1);
     auto blur=Bind(scene,expected,nullptr);
     std::erase_if(blur.images,[](const auto& image) {
       return image.at.binding==0||image.at.binding==1||image.at.binding==3||image.at.binding==4||
