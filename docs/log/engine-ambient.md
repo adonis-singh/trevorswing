@@ -466,3 +466,20 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   completes these calls, then explicitly stops at missing gdi32.dll metadata; no boot return.
   Native DLL code is only used in own Wine probes, never in standalone runtime. Native probe
   output COMPLETE; outer gamescope shutdown139 remains separately labeled, not a process PASS.
+
+## 10-03 15:24 GDI exports
+
+- GPU metadata5fc4b0fe mergedfa90e2a5 with Linux/Windows headcheck. Published standalone
+  boot reproduces missing gdi32.dll frontier (shared-build.txt/shared-probe.log).
+-22f0030 loads GDI then resolves49 kernel-thunk APIs:20 present (mostly win32u forwarders),
+  29 absent0/error127; success preserves LastError. Host module/export50 requests/0.
+  New diagnostic passes resolution and stops CM_Get_Device_Interface_List_SizeW1ecc14d.
+  No native DLL execution/runtime graphics initialization/boot return is claimed.
+- Native CM adapter interface count195; each of the two strings occupies97 UTF16 units.
+  List clears the entire requested capacity, writes only complete names, returns CR_BUFFER_SMALL26
+  when a whole next name does not fit. Capacity194 succeeds without the additional terminalNUL;
+  195/196/32768 preserve the extra zero fill, and bytes past capacity remain unchanged. Checked
+  capacities0/1/2/96/97/193/194/195/196/32768; LastError unchanged. Adapter service in WIP.
+- Host CM11 size/list requests/0, whole observed buffers and capacity guard checked
+  (boot/interfaces-check.log); diagnostic passes list and reaches D3DKMTOpenAdapterFromDeviceName
+  call1ecc32e. Adapter open/query/close probes in own prefix next. No boot return.

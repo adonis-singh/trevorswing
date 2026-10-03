@@ -1198,6 +1198,58 @@ const Module kModules[] = {
     {"wldp.dll", 0x6ffffe390000, {}},
     {"cryptbase.dll", 0x6fffff7e0000, {}},
     {"nvapi64.dll", 0x6ffffe1b0000, {{"nvapi_QueryInterface", 0x6ffffe307e30}}},
+    // 22f0030: GDI exports from wine_probe --gdi; forwarders are win32u identities, absent entries return0/error127.
+    {"gdi32.dll", 0x6fffff380000, {
+        {"D3DKMTCloseAdapter", 0x6fffff33d420ull},
+        {"D3DKMTCreateAllocation", 0x6fffff33d460ull},
+        {"D3DKMTCreateAllocation2", 0x6fffff33d480ull},
+        {"D3DKMTCreateContext", 0x0ull},
+        {"D3DKMTCreateContextVirtual", 0x0ull},
+        {"D3DKMTCreateDevice", 0x6fffff33d520ull},
+        {"D3DKMTCreatePagingQueue", 0x0ull},
+        {"D3DKMTCreateSynchronizationObject", 0x6fffff33d660ull},
+        {"D3DKMTCreateSynchronizationObject2", 0x6fffff33d680ull},
+        {"D3DKMTDestroyAllocation", 0x6fffff33d6c0ull},
+        {"D3DKMTDestroyAllocation2", 0x6fffff33d6e0ull},
+        {"D3DKMTDestroyContext", 0x0ull},
+        {"D3DKMTDestroyDevice", 0x6fffff33d740ull},
+        {"D3DKMTDestroyPagingQueue", 0x0ull},
+        {"D3DKMTDestroySynchronizationObject", 0x6fffff33d840ull},
+        {"D3DKMTEscape", 0x6fffff33d900ull},
+        {"D3DKMTEvict", 0x0ull},
+        {"D3DKMTFreeGpuVirtualAddress", 0x0ull},
+        {"D3DKMTGetDeviceState", 0x0ull},
+        {"D3DKMTLock", 0x0ull},
+        {"D3DKMTLock2", 0x0ull},
+        {"D3DKMTMakeResident", 0x0ull},
+        {"D3DKMTMapGpuVirtualAddress", 0x0ull},
+        {"D3DKMTOpenAdapterFromDeviceName", 0x6fffff33dea0ull},
+        {"D3DKMTOpenAdapterFromGdiDisplayName", 0x6fffff393f90ull},
+        {"D3DKMTOpenAdapterFromHdc", 0x6fffff33dec0ull},
+        {"D3DKMTOpenAdapterFromLuid", 0x6fffff33dee0ull},
+        {"D3DKMTOpenResourceFromNtHandle", 0x6fffff33e000ull},
+        {"D3DKMTPresent", 0x0ull},
+        {"D3DKMTQueryAdapterInfo", 0x6fffff33e220ull},
+        {"D3DKMTQueryAllocationResidency", 0x0ull},
+        {"D3DKMTQueryStatistics", 0x6fffff33e360ull},
+        {"D3DKMTRender", 0x0ull},
+        {"D3DKMTReserveGpuVirtualAddress", 0x0ull},
+        {"D3DKMTSignalSynchronizationObject", 0x0ull},
+        {"D3DKMTSignalSynchronizationObject2", 0x0ull},
+        {"D3DKMTSignalSynchronizationObjectFromCpu", 0x6fffff33e7e0ull},
+        {"D3DKMTSignalSynchronizationObjectFromGpu", 0x0ull},
+        {"D3DKMTSignalSynchronizationObjectFromGpu2", 0x0ull},
+        {"D3DKMTSubmitCommand", 0x0ull},
+        {"D3DKMTSubmitSignalSyncObjectsToHwQueue", 0x0ull},
+        {"D3DKMTSubmitWaitForSyncObjectsToHwQueue", 0x0ull},
+        {"D3DKMTUnlock", 0x0ull},
+        {"D3DKMTUnlock2", 0x0ull},
+        {"D3DKMTUpdateGpuVirtualAddress", 0x0ull},
+        {"D3DKMTWaitForSynchronizationObject", 0x0ull},
+        {"D3DKMTWaitForSynchronizationObject2", 0x0ull},
+        {"D3DKMTWaitForSynchronizationObjectFromCpu", 0x6fffff33e9e0ull},
+        {"D3DKMTWaitForSynchronizationObjectFromGpu", 0x0ull},
+    }},
     // 781ab0 resolves these from the installed sl.interposer.dll (PE exports, recorded module base).
     {"sl.interposer.dll", 0x6ffff4890000, {
         {"CreateDXGIFactory", 0x6ffff48b66e0},
@@ -1267,7 +1319,11 @@ uint64_t procAddress(const Module& module, const std::string& name) {
 }
 uint64_t hostGetProcAddress(uint64_t module, uint64_t name) {
     for (const Module& m : kModules)
-        if (m.base == module) return procAddress(m, readString(name));
+        if (m.base == module) {
+            const uint64_t address = procAddress(m, readString(name));
+            if (!address) hostSetLastError(127);  // native GetProcAddress: ERROR_PROC_NOT_FOUND
+            return address;
+        }
     fatal("boot: GetProcAddress in an unknown module");
 }
 void checkTarget(uint64_t target, const char* module, const char* name) {
@@ -1353,6 +1409,39 @@ uint64_t hostNvClocks(uint64_t target, uint64_t gpu, uint64_t output) {
     if (rd<uint32_t>(output) != 0x20108 || rd<uint32_t>(output + 4) != 2)
         fatal("boot: unmeasured NVIDIA clock query version/type");
     return static_cast<uint32_t>(-104);
+}
+// 1ecc14d/1ecc1a5 adapter GUID271a718: Wine CM list probe, two physical PCI interface names.
+void checkInterfaceQuery(uint64_t guid, uint64_t device, uint64_t flags) {
+    constexpr uint8_t kGuid[]={0x80,0x51,0xa0,0x1c,0x99,0xa6,0x0a,0x45,0x9a,0x0c,0xde,0x4f,0xbe,0x3d,0xdd,0x89};
+    if (!guid || device || flags) fatal("boot: unmeasured CM device interface query");
+    for (size_t k=0;k<sizeof kGuid;++k)
+        if (rd<uint8_t>(guid+k)!=kGuid[k]) fatal("boot: unmeasured CM device interface class");
+}
+uint64_t hostCmInterfaceSize(uint64_t size, uint64_t guid, uint64_t device, uint64_t flags) {
+    checkInterfaceQuery(guid,device,flags);
+    if (!size) fatal("boot: invalid CM interface size output");
+    wr<uint32_t>(size,195);
+    return 0;
+}
+uint64_t hostCmInterfaceList(uint64_t guid, uint64_t device, uint64_t output, uint64_t capacity, uint64_t rsp) {
+    checkInterfaceQuery(guid,device,rd<uint32_t>(rsp+0x20));
+    if (!output) fatal("boot: invalid CM interface list output");
+    capacity=static_cast<uint32_t>(capacity);
+    if (capacity>32768) fatal("boot: unmeasured CM interface list capacity");
+    // Native clears the requested capacity first, then writes only whole names;194 succeeds without the extra NUL.
+    for (uint64_t k=0;k<capacity;++k) wr<uint16_t>(output+2*k,0);
+    constexpr const char* kNames[]={
+        "\\\\?\\PCI#VEN_10DE&DEV_2503&SUBSYS_00000000&REV_00#00000000#{1ca05180-a699-450a-9a0c-de4fbe3ddd89}",
+        "\\\\?\\PCI#VEN_10DE&DEV_2B85&SUBSYS_00000000&REV_00#00000001#{1ca05180-a699-450a-9a0c-de4fbe3ddd89}",
+};
+    uint64_t used=0;
+    for (const char* name:kNames) {
+        const uint64_t n=std::strlen(name)+1;
+        if (used+n>capacity) return 26;  // CR_BUFFER_SMALL, completed earlier names remain
+        for (uint64_t k=0;k<n;++k) wr<uint16_t>(output+2*(used+k),static_cast<uint8_t>(name[k]));
+        used+=n;
+    }
+    return 0;
 }
 // 146ab0 chooses the Streamline proxies after 781ab0 has resolved them; the host graphics
 // service owns the COM call for either export. No Streamline code is executed by the engine.

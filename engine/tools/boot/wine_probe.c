@@ -6,6 +6,7 @@
 //   WINEPREFIX=<prefix> <GE-Proton11-3>/files/bin/wine wine_probe.exe
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <cfgmgr32.h>
 #include <shlobj.h>
 #include <stdio.h>
 #include <wchar.h>
@@ -221,10 +222,140 @@ static int nvapi(void) {
     return 0;
 }
 
+// 22f0030 resolves these public GDI kernel-thunk exports before querying display memory.
+static int gdi(void) {
+    SetLastError(0xdeadbeef);
+    HMODULE module=LoadLibraryA("gdi32.dll");
+    printf("GDI module %p error %lu\n",module,GetLastError());
+    if(!module)return 2;
+    const char* names[]={
+        "D3DKMTCloseAdapter",
+        "D3DKMTCreateAllocation",
+        "D3DKMTCreateAllocation2",
+        "D3DKMTCreateContext",
+        "D3DKMTCreateContextVirtual",
+        "D3DKMTCreateDevice",
+        "D3DKMTCreatePagingQueue",
+        "D3DKMTCreateSynchronizationObject",
+        "D3DKMTCreateSynchronizationObject2",
+        "D3DKMTDestroyAllocation",
+        "D3DKMTDestroyAllocation2",
+        "D3DKMTDestroyContext",
+        "D3DKMTDestroyDevice",
+        "D3DKMTDestroyPagingQueue",
+        "D3DKMTDestroySynchronizationObject",
+        "D3DKMTEscape",
+        "D3DKMTEvict",
+        "D3DKMTFreeGpuVirtualAddress",
+        "D3DKMTGetDeviceState",
+        "D3DKMTLock",
+        "D3DKMTLock2",
+        "D3DKMTMakeResident",
+        "D3DKMTMapGpuVirtualAddress",
+        "D3DKMTOpenAdapterFromDeviceName",
+        "D3DKMTOpenAdapterFromGdiDisplayName",
+        "D3DKMTOpenAdapterFromHdc",
+        "D3DKMTOpenAdapterFromLuid",
+        "D3DKMTOpenResourceFromNtHandle",
+        "D3DKMTPresent",
+        "D3DKMTQueryAdapterInfo",
+        "D3DKMTQueryAllocationResidency",
+        "D3DKMTQueryStatistics",
+        "D3DKMTRender",
+        "D3DKMTReserveGpuVirtualAddress",
+        "D3DKMTSignalSynchronizationObject",
+        "D3DKMTSignalSynchronizationObject2",
+        "D3DKMTSignalSynchronizationObjectFromCpu",
+        "D3DKMTSignalSynchronizationObjectFromGpu",
+        "D3DKMTSignalSynchronizationObjectFromGpu2",
+        "D3DKMTSubmitCommand",
+        "D3DKMTSubmitSignalSyncObjectsToHwQueue",
+        "D3DKMTSubmitWaitForSyncObjectsToHwQueue",
+        "D3DKMTUnlock",
+        "D3DKMTUnlock2",
+        "D3DKMTUpdateGpuVirtualAddress",
+        "D3DKMTWaitForSynchronizationObject",
+        "D3DKMTWaitForSynchronizationObject2",
+        "D3DKMTWaitForSynchronizationObjectFromCpu",
+        "D3DKMTWaitForSynchronizationObjectFromGpu",
+};
+    for(unsigned k=0;k<sizeof names/sizeof names[0];++k) {
+        SetLastError(0xdeadbeef);
+        FARPROC proc=GetProcAddress(module,names[k]);
+        printf("Export %s -> %p RVA %llx error %lu\n",names[k],proc,
+            proc?(unsigned long long)((uintptr_t)proc-(uintptr_t)module):0,GetLastError());
+    }
+    puts("COMPLETE");
+    return 0;
+}
+
+// 1ecc14d/1ecc1a5: adapter interface GUID at image271a718, null DeviceID, flags0.
+static int deviceInterfaces(void) {
+    GUID guid={0x1ca05180,0xa699,0x450a,{0x9a,0x0c,0xde,0x4f,0xbe,0x3d,0xdd,0x89}};
+    ULONG n=0xdecafbad;
+    SetLastError(0xdeadbeef);
+    CONFIGRET status=CM_Get_Device_Interface_List_SizeW(&n,&guid,0,0);
+    printf("Interface size status %lu count %lu error %lu\n",status,n,GetLastError());
+    if(status||n>32768)return 2;
+    ULONG sizes[]={0,1,2,96,97,193,194,n,n+1,32768};
+    WCHAR output[32768];
+    for(unsigned k=0;k<sizeof sizes/sizeof sizes[0];++k) {
+        memset(output,0xcd,sizeof output);
+        SetLastError(0xdeadbeef);
+        status=CM_Get_Device_Interface_ListW(&guid,0,output,sizes[k],0);
+        printf("Interface list capacity %lu status %lu error %lu bytes",sizes[k],status,GetLastError());
+        bytes(output,(n+2)*2); puts("");
+    }
+    puts("COMPLETE");
+    return 0;
+}
+
+// Layouts/prototypes: Wine windows/ddk/d3dkmthk.h; native adapter-memory helper1ecbb80.
+static int openAdapters(void) {
+    GUID guid={0x1ca05180,0xa699,0x450a,{0x9a,0x0c,0xde,0x4f,0xbe,0x3d,0xdd,0x89}};
+    WCHAR names[32768];
+    CONFIGRET cm=CM_Get_Device_Interface_ListW(&guid,0,names,32768,0);
+    if(cm)return 2;
+    HMODULE module=LoadLibraryA("gdi32.dll");
+    typedef LONG (WINAPI *Thunk)(void*);
+    Thunk open=(Thunk)GetProcAddress(module,"D3DKMTOpenAdapterFromDeviceName"),
+          query=(Thunk)GetProcAddress(module,"D3DKMTQueryAdapterInfo"),
+          close=(Thunk)GetProcAddress(module,"D3DKMTCloseAdapter");
+    if(!open||!query||!close)return 3;
+    struct Open { const WCHAR* name; UINT handle; LUID luid; } desc;
+    struct Query { UINT handle,type; void* data; UINT size; } request;
+    UINT types[]={15,70,63,62}; UINT sizes[]={4,4,40,64};
+    unsigned index=0;
+    for(WCHAR* name=names;*name;name+=wcslen(name)+1,++index) {
+        memset(&desc,0xcd,sizeof desc);desc.name=name;
+        SetLastError(0xdeadbeef);
+        LONG result=open(&desc);
+        printf("Open index %u status %lx error %lu handle %x luid %lx:%lx bytes",index,result,GetLastError(),desc.handle,desc.luid.HighPart,desc.luid.LowPart);
+        bytes((BYTE*)&desc+8,sizeof desc-8);puts("");
+        if(result)continue;
+        for(unsigned j=0;j<4;++j)for(unsigned fill=0;fill<2;++fill) {
+            BYTE data[80];memset(data,fill?0xcd:0,sizeof data);
+            memset(&request,0xcd,sizeof request);
+            request.handle=desc.handle;request.type=types[j];request.data=data;request.size=sizes[j];
+            SetLastError(0xdeadbeef);
+            result=query(&request);
+            printf("Query index %u type %u size %u fill %u status %lx error %lu bytes",index,types[j],sizes[j],fill,result,GetLastError());
+            bytes(data,sizeof data);puts("");
+        }
+        UINT handle=desc.handle;SetLastError(0xdeadbeef);
+        result=close(&handle);printf("Close index %u status %lx handle %x error %lu\n",index,result,handle,GetLastError());
+    }
+    puts("COMPLETE");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
     if (argc >= 2 && !strcmp(argv[1], "--nvapi")) return nvapi();
+    if (argc >= 2 && !strcmp(argv[1], "--gdi")) return gdi();
+    if (argc >= 2 && !strcmp(argv[1], "--interfaces")) return deviceInterfaces();
+    if (argc >= 2 && !strcmp(argv[1], "--adapters")) return openAdapters();
     if (argc >= 2 && !strcmp(argv[1], "--versions")) return versions();
     if (argc >= 2 && !strcmp(argv[1], "--driver-libs")) return driverLibraries();
     if (argc >= 2 && !strcmp(argv[1], "--local-blocks")) return localBlocks();

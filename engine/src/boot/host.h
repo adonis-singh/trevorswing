@@ -115,6 +115,8 @@ uint64_t hostNvPhysicalFromDisplay(uint64_t target, uint64_t display, uint64_t h
 uint64_t hostNvFullName(uint64_t target, uint64_t gpu, uint64_t output);
 uint64_t hostNvGpuScalar(uint64_t target, uint64_t gpu, uint64_t output, uint64_t rva);
 uint64_t hostNvClocks(uint64_t target, uint64_t gpu, uint64_t output);
+uint64_t hostCmInterfaceSize(uint64_t size, uint64_t guid, uint64_t device, uint64_t flags);
+uint64_t hostCmInterfaceList(uint64_t guid, uint64_t device, uint64_t output, uint64_t capacity, uint64_t rsp);
 uint64_t hostGetProcAddress(uint64_t module, uint64_t name);
 uint64_t hostUuidCreate(uint64_t target, uint64_t uuid);
 uint64_t hostSetUnhandledExceptionFilter(uint64_t filter);
