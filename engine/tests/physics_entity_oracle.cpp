@@ -232,7 +232,7 @@ struct Services:tse::traffic::TrafficServices {
         if(r==0x6488)c.g[0]=ptr(heap.animation[index]);
         if(r==0x1ec9220){cursor=0;c.g[0]=scenario%33?0:0xffff;}
         if(r==0x1ec9250)c.g[0]=++cursor<scenario%33?cursor:0xffff;
-        if(r==0x2116df0||r==0x2116fc0){++bodyCalls;wr<uint32_t>(base+0x4468afa,rd<uint32_t>(base+0x4468afa)+1);}
+        if(r==0x2116df0||r==0x2116fc0){++bodyCalls;wr<uint32_t>(ptr(heap.manager)+0x10,rd<uint32_t>(ptr(heap.manager)+0x10)+1);}
         if(r==0x33580)wr<uint64_t>(b,0);
         if(r==0xc1c140)c.g[0]=(scenario+index)&1;
         if(r==0x1b42350 && scenario%7==0)wr<int32_t>(base+0x4468dd0,0);
@@ -262,11 +262,11 @@ void setup() {
     wr<uint64_t>(ptr(heap.extraHeader)+8,ptr(heap.extras));wr<int32_t>(ptr(heap.extraHeader)+0x10,3);
     for(unsigned i=0;i<3;++i)heap.extras[i][1]=i%2?ptr(heap.entities[i]):0;
     wr<uint64_t>(base+0x44696b8,ptr(heap.level));wr<uint64_t>(base+0x44696c0,ptr(heap.level));
-    wr<uint64_t>(base+0x4469728,ptr(heap.manager));wr<uint64_t>(base+0x4f45e10,ptr(heap.manager));
+    wr<uint64_t>(base+0x4469728,ptr(heap.manager));wr<uint64_t>(base+0x4f45e08,ptr(heap.manager));
     wr<uint64_t>(base+0x44696e8,ptr(heap.camera));
-    wr<uint8_t>(base+0x28efec8,uint8_t(scenario&1));wr<uint8_t>(base+0x47287c8,uint8_t(scenario&2));
-    wr<uint8_t>(base+0x446971b,uint8_t(scenario&4));wr<int32_t>(base+0x4469720,int32_t(scenario%4));
-    wr<int32_t>(base+0x4468af0,int32_t(scenario%4));wr<uint32_t>(base+0x4468afa,uint32_t(scenario));
+    wr<uint8_t>(base+0x28efec8,uint8_t(scenario&1));wr<uint8_t>(base+0x4728790,uint8_t(scenario&2));
+    wr<uint8_t>(base+0x4469720,uint8_t(scenario&4));wr<int32_t>(base+0x4469724,int32_t(scenario%4));
+    wr<int32_t>(base+0x4468af0,int32_t(scenario%4));wr<uint32_t>(base+0x4468b00,uint32_t(scenario));
     for(unsigned i=0;i<3;++i)wr<uint64_t>(base+0x4455ef0+i*0x80,i%2?ptr(heap.entities[i]):0);
     wr<int32_t>(base+0x4468dd0,int32_t(scenario%4));
     for(unsigned i=0;i<3;++i)wr<uint64_t>(base+0x4468c90+i*8,i%2?ptr(heap.entities[i]):0);
