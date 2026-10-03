@@ -1,5 +1,6 @@
 // Checks the draw -> sampled G-buffer/depth -> storage image path used by deferred hero lighting.
 #version 460
+#extension GL_EXT_samplerless_texture_functions : require
 layout(local_size_x = 64) in;
 layout(set = 1, binding = 0) uniform utexture2D albedo;
 layout(set = 1, binding = 1) uniform texture2D depth;
