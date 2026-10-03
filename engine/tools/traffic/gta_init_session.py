@@ -7,7 +7,7 @@ Boots GTA (gta-re/session.py start under the lock owner engine-traffic) and, whi
 hook's control channel until the code at the CVehiclePopulation init 0xf02370 reads as decrypted (equal to
 GTA5_Enhanced.dump.exe), then loads gta-re/hook/specs/init.spec (engine/tools/gta_skeleton.py --spec) and files.spec and records as
 data/recordings/gta/<name> until free roam; prints the recorded calls in order, nested per thread, with their times, and
-each file path with the vtable of the device it resolved to.
+each file path with the vtable of the device it resolved to and the functions on its stack (innermost first).
 
   python3 engine/tools/traffic/gta_init_session.py <name>
 """
@@ -26,6 +26,8 @@ sys.path.insert(0, str(REPO / "gta/harness"))
 sys.path.insert(0, str(REPO / "gta-re"))
 import session  # noqa: E402  (gta-re's; before ctl, which puts gta/harness and its session.py first on the path)
 import ctl  # noqa: E402
+from gta5 import img  # noqa: E402
+from rec_stacks import after_call  # noqa: E402
 
 OWNER = "engine-traffic"
 PROBE = 0xf02370
@@ -105,12 +107,16 @@ def main():
     rec = REPO / f"data/recordings/gta/{name}/rec.bin"
     head = rec.read_bytes()[:24]
     base, ms = struct.unpack_from("<Q", head, 8)[0], struct.unpack_from("<Q", head, 16)[0] / 1000
+    im = img()
     entry, depth, path = {}, {}, {}
     for nm, phase, tid, seq, frame, qpc, d in calls(rec):
         pad = "  " * depth.get(tid, 0)
         if nm == "file_device":
             if phase == 0:
-                path[seq] = d["path"].split(b"\0")[0].decode(errors="replace")
+                words = struct.unpack_from(f"<{len(d['stack']) // 8}Q", d["stack"])
+                rets = [w - base for w in words if base <= w < base + len(im.mem) and after_call(im, w - base)]
+                via = " < ".join(f"{(im.func_of(r) or (r,))[0]:x}" for r in rets[:5])
+                path[seq] = d["path"].split(b"\0")[0].decode(errors="replace") + f" via {via}"
             else:
                 vt = struct.unpack_from("<Q", d["device"])[0] if len(d["device"]) == 8 else 0
                 print(f"frame {frame:6d} t{tid:<6d} {pad}file {path.pop(seq)} -> device vtable {vt - base:#x}")
