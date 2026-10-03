@@ -308,3 +308,14 @@ port/include/msm2/wwise_attenuation.h supplies explicit context, mutable curve c
 lookup boundary0x4d77560. Native pass/order vs executable:100k contexts/1449817 checks/0 on5d9084de.
 Bank/runtime setup, ray geometry and Player integration remain pending; recorded comparison needs
 ak_ray_gain inputs. The port does not infer missing context/modulation values.
+
+The native bank loader 0x4e018d0 prepares attenuation curves differently from a general RTPC curve.
+If any volume selector (slots0,1,2,7,10,13,16) uses a curve, scaling0 becomes scaling4 (dB-to-linear);
+scaling2 shifts every ordinate by1 and rebuilds the coefficients with scaling0. Other scalings and
+filter-only curves retain their authored scaling. Cursors start at1. Cone angles use one multiply
+by float bits0x3c0efa35 (half radians per degree); the remaining three parameters retain their bits.
+AttenuationTables owns these prepared tables and Bind supplies the bank-default ray context. Current
+RTPC cone volume, obstruction enable and modulation/default-curve inputs remain explicit host inputs.
+wwise_attenuation_init_oracle executes the original loader/table builder/evaluator with only memory
+allocation/copy hosted:10000 random objects plus7279 real attenuations from all3018 installed banks,
+113299 curves,2396558 checks/0. RTPC registration is outside this table-preparation comparison.

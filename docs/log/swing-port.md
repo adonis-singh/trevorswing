@@ -62,3 +62,14 @@ linear/dB scaling, cone endpoints, zero inputs/gains and modulation presence/abs
 Not wired to Player yet. Repaired hdr-ground supplies object positions/listeners but has no ray-gain
 calls; requested a bounded ray/context/attenuation dump from sole harness owner. Next: bank/runtime
 cone setup, native emitter/listener geometry, recorded ray comparison, then player positioning/mix.
+
+## 2026-10-03 13:02 — Consolidated anim-blend: authored attenuation tables
+
+8dda3ed9 shared Linux/all-targets and Windows plugin headcheck PASS. Native loader0x4e018d0 explains
+why directly using authored bank curves would produce wrong ray gain: volume-selected scaling0
+becomes4, scaling2 shifts by1/rebuilds, cone angles use half radians. AttenuationTables now owns
+native prepared tables/cursors and exposes a default ray context; live RTPC overrides remain explicit.
+Original loader numeric code, coefficient builder and evaluator run unchanged; only allocation/free/
+memcpy hosted. 10000 random+7279 real objects/all3018 banks,113299 curves,2396558 checks/0. Existing
+ray-gain oracle rerun1449817/0. Logs data/scratch/swing-port/attenuation_init_{headcheck,oracle,gain}.log.
+No Player mix/render claim. Next: replay the harness's new ray-boundary take, then native geometry.
