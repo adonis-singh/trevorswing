@@ -330,6 +330,11 @@ high; 0x7f is taken to be a copy.
   chain's code state is blending off either way: fn_2d5d70 first calls fn_2c3870, which binds the blend state
   0x2884dbe (created in fn_2cf060 @0x2cf8cb: render target 0 enable 0) with blend factor 1 and sample mask -1, and
   no blit in the chain (fn_2d4940, fn_2d4fe0, fn_2c5360) changes it.
+- **Composite bloom input** (fn_2ebd10 0x2f2fca-0x2f438f): r14d = settings object 0x1429c8818 field +0xb8 (capped at
+  1 in one display mode). Above 0, fn_2d5d70 runs the chain into the bloom buffer 0x2ed3008 (into [0x143d6aa10] with
+  its last argument 1 when the viewport flag at +0x2 is set) and the composite's BloomTexture (handle 0x2ed2d9c,
+  bound inline at 0x2f438f) is that target's texture ([rt + 8] + 0x30); at 0 it is g_BlackTexture (0x144819b48,
+  copied from 0x144f07120 at 0x141c16ea1, named at 0x141f2c135).
 - **Composite** (PS_Composite 09453 with VS_PassthroughComposite 02784): `hdr * globalScalars3.w + bloom * 0.25 *
   BloomParams.y / exposure` (VS TEXCOORD.w = 1/exposure), before the vignette and the exposure multiply; when y < 0 it
   blends towards `globalScalars3.w * bloom` by |y| instead (airy only).
