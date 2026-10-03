@@ -12,6 +12,7 @@ struct HeroFrame {
     std::vector<uint32_t> materials, objects, dynamics;  // 24/32/12 words each, as the graph programs read
     std::vector<std::vector<Msm2Matrix>> skinMatrices;  // each part's model joint order, inverseBind * entity
     std::vector<std::vector<Msm2Matrix>> previousSkinMatrices;  // empty only for a first/static frame
+    bool reversedDepth = false;  // matches the supplied viewport projection and seeded world hardware depth
 };
 struct HeroTargets {
     std::array<std::vector<uint32_t>, 5> colour;

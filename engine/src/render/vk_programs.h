@@ -128,6 +128,7 @@ class Programs {
     const std::vector<uint16_t>* indices = nullptr;  // local vertex indices; no vertex input bindings
     std::vector<uint32_t>* depth = nullptr;  // D32: input if non-empty, output after draw
     Targets* resident = nullptr;  // when set, load/store these GPU attachments; targets/depth above must be empty
+    bool reversedDepth = false;  // GTA main view uses reversed-Z (GREATER, far clear0)
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs
@@ -139,7 +140,7 @@ class Programs {
   void computeIndirect(const std::vector<uint32_t>& spirv, DeviceBuffer& arguments, const Resources& r, size_t offset = 0);
   void draw(const Draw& d, const Resources& r);
   std::unique_ptr<Targets> createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats);
-  void clearTargets(Targets& targets, bool clearDepth = true);
+  void clearTargets(Targets& targets, bool clearDepth = true, float farDepth = 1.f);
   // Same-format GPU copy, including borrowed renderer images; updates both tracked layouts.
   void copySurface(Surface& source, Surface& destination);
   void readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth);

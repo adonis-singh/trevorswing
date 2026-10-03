@@ -376,7 +376,7 @@ std::unique_ptr<Programs::Targets> Programs::createTargets(uint32_t width, uint3
   return targets;
 }
 
-void Programs::clearTargets(Targets& targets, bool clearDepth) {
+void Programs::clearTargets(Targets& targets, bool clearDepth, float farDepth) {
   if (targets.device_ != device_) Fail("targets belong to a different device");
   auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
   const VkCommandBuffer cb = batch_ ? batch_->cb : submission->cb;
@@ -388,7 +388,7 @@ void Programs::clearTargets(Targets& targets, bool clearDepth) {
   }
   if (clearDepth) {
     Transition(cb, targets.depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    const VkClearDepthStencilValue one{1, 0};
+    const VkClearDepthStencilValue one{farDepth, 0};
     vkCmdClearDepthStencilImage(cb, targets.depth.image, targets.depth.layout, &one, 1, &depth);
   }
   if (submission) { submission->finish(); ++stats_.submissions; }
@@ -553,6 +553,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     key.insert(key.end(), {d->width, d->height, uint32_t(d->resident ? d->resident->colour.size() : d->targets.size())});
     if (d->resident) for (const auto& s : d->resident->colour) key.push_back(uint32_t(s.format));
     else for (const auto& t : d->targets) key.push_back(uint32_t(t.format));
+    key.push_back(d->reversedDepth);
     programKey(*d->vs), programKey(*d->fs);
   } else programKey(*cs);
   auto [cached, fresh] = pipelines_.try_emplace(std::move(key));
@@ -796,7 +797,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     ds.depthTestEnable = ds.depthWriteEnable = VK_TRUE;
-    ds.depthCompareOp = VK_COMPARE_OP_LESS;
+    ds.depthCompareOp = d->reversedDepth ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_LESS;
     std::vector<VkFormat> formats;
     if (d->resident) for (const Surface& s : d->resident->colour) formats.push_back(s.format);
     else for (const Target& t : d->targets) formats.push_back(t.format);
@@ -896,7 +897,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
     da.loadOp = loadDepth ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
     da.storeOp = d->resident || d->depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    da.clearValue.depthStencil = {1, 0};
+    da.clearValue.depthStencil = {d->reversedDepth ? 0.f : 1.f, 0};
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = scissor;
     ri.layerCount = 1;

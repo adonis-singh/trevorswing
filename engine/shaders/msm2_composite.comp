@@ -3,7 +3,7 @@
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
 layout(local_size_x=64) in;
-layout(push_constant) uniform Size { uint width,height; } size;
+layout(push_constant) uniform Size { uint width,height,reversedDepth; } size;
 layout(set=1,binding=0) uniform texture2D nativeHdr;
 layout(set=1,binding=1) uniform texture2D nativeDepth;
 layout(set=1,binding=2) uniform texture2D worldDepth;
@@ -12,7 +12,8 @@ void main() {
     uint p=gl_GlobalInvocationID.x;
     if(p>=size.width*size.height) return;
     ivec2 xy=ivec2(p%size.width,p/size.width);
-    if(texelFetch(nativeDepth,xy,0).x < texelFetch(worldDepth,xy,0).x) {
+    float nativeZ=texelFetch(nativeDepth,xy,0).x, worldZ=texelFetch(worldDepth,xy,0).x;
+    if(size.reversedDepth != 0 ? nativeZ > worldZ : nativeZ < worldZ) {
         vec4 previous=imageLoad(worldHdr,xy);
         imageStore(worldHdr,xy,vec4(texelFetch(nativeHdr,xy,0).rgb,previous.a));
     }

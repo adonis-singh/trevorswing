@@ -232,11 +232,21 @@ int main(int argc, char** argv) {
     };
     auto nativeHdr=borrowed(*nativeHdrTexture,VK_FORMAT_B10G11R11_UFLOAT_PACK32);
     auto background=borrowed(*backgroundTexture,hdrFormat);
-    for(uint32_t mask=0;mask<3;++mask) {
+    for(uint32_t mask=0;mask<6;++mask) {
+        if(mask==3) {
+            // GTA uses reversed-Z infinite perspective: clip z=near, clip w=-view z; every native draw and
+            // composition must use GREATER/far0. Draw a direct reference rather than algebraically reversing depth.
+            frame.reversedDepth=true;
+            vp[26]=bits(0),vp[30]=bits(0.05f);
+            std::copy(vp.begin()+16,vp.begin()+32,vp.begin()+32);
+            HeroTargets reverseReference;
+            drawHero(gpu,skin,hero,frame,reverseReference);
+            lastDepth=reverseReference.depth;
+        }
         std::vector<uint32_t> originalDepth(size_t(width)*height);
         for(uint32_t y=0;y<height;++y) for(uint32_t x=0;x<width;++x) {
-            const bool covered=mask==0 ? x<width/2 : mask==1 ? y<height/2 : ((x/32+y/32)&1)==0;
-            originalDepth[size_t(y)*width+x]=bits(covered ? 0.f : 1.f);
+            const bool covered=mask%3==0 ? x<width/2 : mask%3==1 ? y<height/2 : ((x/32+y/32)&1)==0;
+            originalDepth[size_t(y)*width+x]=bits(covered != frame.reversedDepth ? 0.f : 1.f);
         }
         auto worldDepthTexture=textureSurface(originalDepth,VK_FORMAT_D32_SFLOAT);
         auto depthInput=borrowed(*worldDepthTexture,VK_FORMAT_D32_SFLOAT);
@@ -247,7 +257,7 @@ int main(int argc, char** argv) {
         gpu.copySurface(depthInput,worldTargets->depth);
         gpu.copySurface(worldTargets->depth,occludedTargets->depth);
         drawHero(gpu,skin,hero,frame,occluded,&residentHero);
-        compositeHero(gpu,nativeHdr,occludedTargets->depth,worldTargets->colour[0],worldTargets->depth);
+        compositeHero(gpu,nativeHdr,occludedTargets->depth,worldTargets->colour[0],worldTargets->depth,frame.reversedDepth);
         gpu.endBatch();
         if(gpu.stats().imageUploads!=before.imageUploads || gpu.stats().imageReadbacks!=before.imageReadbacks ||
            gpu.stats().bufferReadbacks!=before.bufferReadbacks || gpu.stats().submissions!=before.submissions+1)
@@ -258,7 +268,8 @@ int main(int argc, char** argv) {
         gpu.readTargets(*occludedTargets,occluded.colour,occluded.depth);
         size_t different=0,visible=0;
         for(size_t p=0;p<size_t(width)*height;++p) {
-            const bool front=std::bit_cast<float>(lastDepth[p])<std::bit_cast<float>(originalDepth[p]);
+            const float nativeZ=std::bit_cast<float>(lastDepth[p]),worldZ=std::bit_cast<float>(originalDepth[p]);
+            const bool front=frame.reversedDepth ? nativeZ>worldZ : nativeZ<worldZ;
             different += output[0][p*2] != (front ? 0x38003c00u : backgroundSource[p*2]);
             different += output[0][p*2+1] != (front ? 0x3a003400u : backgroundSource[p*2+1]);
             const uint32_t expectedDepth=front ? lastDepth[p] : originalDepth[p];
@@ -270,7 +281,7 @@ int main(int argc, char** argv) {
             }
             visible+=front;
         }
-        std::printf("world occlusion %u: %zu visible hero pixels / %zu differing colour/depth words\n",mask,visible,different);
+        std::printf("world occlusion %u (%s): %zu visible hero pixels / %zu differing colour/depth words\n",mask,frame.reversedDepth?"reversed":"conventional",visible,different);
         failures += different!=0 || visible<1000 || visible>=6000;
         if(argc>1 && !failures) save(occluded,width,height,std::string(argv[1])+"/frame"+std::to_string(mask+6)+".png");
     }

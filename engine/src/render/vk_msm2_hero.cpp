@@ -150,7 +150,7 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
         r.samplers.push_back(s);
     }
     Programs::Draw d{&mat.vs, &mat.ps, 0, frame.width, frame.height, {}, &m.indices,
-                     targets.resident ? nullptr : &targets.depth, targets.resident};
+                     targets.resident ? nullptr : &targets.depth, targets.resident, frame.reversedDepth};
     if (!targets.resident) for (size_t i = 0; i < 5; ++i) d.targets.push_back({kFormats[i], &targets.colour[i],
                                                       targets.colour[i].empty() ? nullptr : &targets.colour[i]});
     gpu.draw(d, r);
@@ -165,7 +165,7 @@ uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2H
     if (preserveDepth && ((resident && resident->depth.layout == VK_IMAGE_LAYOUT_UNDEFINED) || (!resident && depth.empty())))
         throw std::runtime_error("MSM2 hero preserved depth is not initialized");
     targets = {{}, std::move(depth), resident, preserveDepth};
-    if (resident) gpu.clearTargets(*resident, !preserveDepth);
+    if (resident) gpu.clearTargets(*resident, !preserveDepth, frame.reversedDepth ? 0.f : 1.f);
     if (frame.skinMatrices.size() != hero.parts.size()) throw std::runtime_error("MSM2 hero part pose count differs");
     if (!frame.previousSkinMatrices.empty() && frame.previousSkinMatrices.size() != hero.parts.size())
         throw std::runtime_error("MSM2 hero prior part pose count differs");
