@@ -434,6 +434,7 @@ int main(int argc, char** argv) {
   int frames = -1;
   int cycles = 1;
   bool lifted = false, warmup = false, gravityCycles = false, partPose = false;
+  bool nativePartPose = false;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
     if (a == "--frames") frames = std::atoi(argv[++k]);
@@ -444,6 +445,7 @@ int main(int argc, char** argv) {
     else if (a == "--warmup") warmup = true;
     else if (a == "--gravity-cycles") gravityCycles = true;
     else if (a == "--part-pose") partPose = true;
+    else if (a == "--native-part-pose") partPose = nativePartPose = true;
     else if (a == "--take") takeDir = argv[++k];
     else model = a;
   }
@@ -572,7 +574,8 @@ int main(int argc, char** argv) {
       msm2::pose::Matrix actor; std::memcpy(&actor, r.data(), sizeof actor);
       const auto initial = msm2::cloth::HeroGravityModelsPlaced();
       part = std::make_unique<msm2::pose::PartPose>(*source, asset, source->AssetId(), 0,
-                                                  matrices(bind), actor, physics, initial);
+                                                  matrices(bind), actor, physics, initial,
+                                                  nativePartPose ? exeCalls() : msm2::cloth::lifted());
       ex.rig->setGravity(initial.source, initial.joint, initial.jointSpace);
       ex.wind.reset();
     }

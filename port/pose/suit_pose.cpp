@@ -42,7 +42,7 @@ size_t PartPose::Advance(std::span<const Matrix> sourceJoints, const Matrix& act
                          const std::optional<cloth::Gravity>& command, std::span<const WindUpdate> wind,
                          const Matrix* mirror) {
   previous_ = current_;
-  binding_.Apply(sourceJoints, current_, mirror, flags_ & 0x4000 ? &actor : nullptr);
+  binding_.Apply(sourceJoints, current_, flags_ & 2 ? mirror : nullptr, flags_ & 0x4000 ? &actor : nullptr);
   if (!cloth_) return 0;
   if (command) gravity(*cloth_, *command);
   for (const auto& update : wind) cloth_->setWind(update.slot, update.source);

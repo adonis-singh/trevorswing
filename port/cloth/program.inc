@@ -3,11 +3,14 @@
 // 0x52f51fc: 0x2bdc975.
 const char kProgram52f51fc[] = "Skin";
 
-// 0x52f5ab0: 0x40e0e9, 0x4dfa44, 0x2be1a06.
+// 0x52f5ab0: 0x40e0e9, 0x4dfa44, 0x2bde671.
 alignas(16) uint32_t kProgram52f5ab0[] = {0x7fffffffu};
 
 // 0x52f5cb8: 0x3b4d92, 0x40e0f1, 0x4dfa99.
 alignas(16) uint32_t kProgram52f5cb8[] = {0x3f800000u};
+
+// 0x52f7dd4: 0x2bde610, 0x2bdebbd.
+alignas(16) uint32_t kProgram52f7dd4[] = {0x38d1b717u};
 
 // 0x52f7df0: 0x3123959, 0x46a2e9f, 0x477fd9f.
 alignas(16) uint32_t kProgram52f7df0[] = {0x3f000000u};
@@ -27,7 +30,7 @@ alignas(16) uint32_t kProgram52f8d60[] = {0x80000000u, 0x80000000u, 0x80000000u,
 // 0x52fb640: 0x454cd0d, 0x461f267.
 alignas(16) uint32_t kProgram52fb640[] = {0x00000000u, 0x3ff00000u};
 
-// 0x52fcc00: 0x479a5cf.
+// 0x52fcc00: 0x2bde608, 0x2bdebc5, 0x479a5cf.
 alignas(16) uint32_t kProgram52fcc00[] = {0x3a83126fu};
 
 // 0x52fd0f4: 0x469a78c, 0x46a619c.
@@ -671,6 +674,7 @@ const ProgramEntry kProgram[] = {
     {0x52f51fc, 5, &kProgram52f51fc},
     {0x52f5ab0, 4, &kProgram52f5ab0},
     {0x52f5cb8, 4, &kProgram52f5cb8},
+    {0x52f7dd4, 4, &kProgram52f7dd4},
     {0x52f7df0, 4, &kProgram52f7df0},
     {0x52f7df4, 4, &kProgram52f7df4},
     {0x52f80d0, 16, &kProgram52f80d0},
