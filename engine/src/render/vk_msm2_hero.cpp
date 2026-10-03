@@ -137,6 +137,15 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
     std::vector<uint32_t> lodHint(4);
     using K = Programs::BufferKind;
     Programs::Resources r = frame.globals;
+    // Native per-draw records replace optional scene bindings at their actual CBV/SRV slots.
+    const auto drawSlot=[](const auto& resource) {
+        const auto set=resource.at.set,binding=resource.at.binding;
+        return (set==0&&(binding==1||binding==12||binding==13||binding==15))||
+               (set==1&&(binding==78||binding==79||binding==94||binding==97||
+                         binding==101||binding==102||binding==103||binding==104));
+    };
+    std::erase_if(r.buffers,drawSlot);std::erase_if(r.images,drawSlot);
+    std::erase_if(r.residentImages,drawSlot);std::erase_if(r.storageImages,drawSlot);
     r.buffers.insert(r.buffers.end(), {{{0, 1}, K::Uniform, &draw}, {{0, 12}, K::Uniform, &lodHint},
                                      {{0, 13}, K::Uniform, &materialConstants}, {{0, 15}, K::Uniform, &heapWords},
                                      {{1, 78}, K::UniformTexel, &m.vertices, VK_FORMAT_A2B10G10R10_UNORM_PACK32},
