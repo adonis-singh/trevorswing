@@ -13,7 +13,7 @@
 #include "vk_streamer.h"
 #include "vk_msm2_hero.h"
 #include "vk_msm2_scene.h"
-#include "msm2/skin_binding.h"
+#include "msm2/suit_pose.h"
 #include "msm2/web_look.h"
 #include "msm2/ledge.h"
 #include <filesystem>
@@ -362,13 +362,6 @@ struct Renderer::Impl {
     std::unique_ptr<vk::HeroFrameGpu> nativeFrame;
     std::unique_ptr<vk::HeroEnvironment> nativeEnvironment;
     std::unique_ptr<vk::HeroLightLookup> nativeLightLookup;
-    std::unique_ptr<msm2::pose::Rig> nativeSourceRig;
-    struct NativePart {
-        std::unique_ptr<msm2::pose::Rig> rig;
-        std::unique_ptr<msm2::pose::SkinBinding> binding;
-        msm2::pose::Pose current;
-    };
-    std::vector<NativePart> nativeParts;
     std::string nativeSuitKey;
     std::array<uint16_t,256> nativeDither{};
     vk::HeroFrame nativeInput{};
@@ -1231,11 +1224,13 @@ struct Renderer::Impl {
 
     void prepareNative(const NativeCharacter& character,const Camera& cam,const LightingConstants& lighting,
                        const Conditions& conditions,std::span<const DeferredLight> lights,const ReflectionSize& reflection) {
-        if(msm2Dir.empty()||!character.rig||!character.pose||!character.previous||!character.look)
-            throw std::invalid_argument("native character requires install, rig, current/prior poses and suit look");
+        if(msm2Dir.empty()||!character.rig||!character.pose||!character.previous||!character.look||!character.suit)
+            throw std::invalid_argument("native character requires install, rig, current/prior poses, suit look and simulation SuitPose");
         if(character.pose->model.size()!=character.rig->Joints()||character.previous->model.size()!=character.rig->Joints())
             throw std::invalid_argument("native character source pose/rig differs");
         if(!character.rig->AssetId())throw std::invalid_argument("native character source rig needs its installed asset id");
+        if(character.suit->SourceAssetId()!=character.rig->AssetId())
+            throw std::invalid_argument("native suit/source asset differs");
         std::string key;
         for(const auto& part:character.look->parts) {
             key+=part.type;key+='\0';key+=part.model;key+='\0';key+=std::to_string(part.skinFlags);key+='\0';
@@ -1247,27 +1242,14 @@ struct Renderer::Impl {
             nativeScene=std::make_unique<vk::HeroScene>(*nativePrograms,*msm2Assets,msm2Dir);
             nativeDither=msm2ObjectDither(msm2Dir);
         }
-        if(!nativeHero||key!=nativeSuitKey||!nativeSourceRig||character.rig->AssetId()!=nativeSourceRig->AssetId()) {
+        if(!nativeHero||key!=nativeSuitKey) {
             vkDeviceWaitIdle(ctx.dev);
             for(auto& slot:slots)slot.nativeRecorded.clear();
-            nativeFrame.reset();nativeParts.clear();
-            nativeSourceRig=std::make_unique<msm2::pose::Rig>(msm2Assets->Extract(character.rig->AssetId()),character.rig->AssetId());
+            nativeFrame.reset();
             nativeHero=std::make_unique<Msm2Hero>(*msm2Assets,*character.look,programCache);
-            for(const auto& part:nativeHero->parts) {
-                if(part.skinFlags)throw std::invalid_argument("native character requires part mirror/subtree attachment input");
-                auto asset=msm2Assets->Extract(part.path);
-                const auto initial=msm2::pose::SkinBinding::InitialJoints(msm2::assets::Dat1(asset));
-                NativePart target;
-                target.rig=std::make_unique<msm2::pose::Rig>(std::move(asset));
-                target.binding=std::make_unique<msm2::pose::SkinBinding>(*nativeSourceRig,*target.rig,part.skinFlags);
-                msm2::pose::Commands bind(0x2000,0x32,0);bind.Empty(0,0);bind.Finish();
-                msm2::pose::Matrix identity{};for(size_t i=0;i<4;++i)identity.m[i][i]=1;
-                target.current=msm2::pose::Run(bind,*target.rig,identity);
-                target.binding->Initialize(character.previous->model,target.current.model,initial);
-                nativeParts.push_back(std::move(target));
-            }
             nativeSuitKey=std::move(key);
         }
+        if(character.suit->Parts()!=nativeHero->parts.size())throw std::invalid_argument("native suit part count differs");
         if(!nativeFrame)nativeFrame=std::make_unique<vk::HeroFrameGpu>(*nativePrograms,*nativeHero,
                                     uint32_t(cam.width),uint32_t(cam.height),msm2Dir,programCache);
         else nativeFrame->resize(*nativePrograms,uint32_t(cam.width),uint32_t(cam.height));
@@ -1277,13 +1259,13 @@ struct Renderer::Impl {
         nativeScene->prepare(lighting,cam,conditions,uint32_t(frameCount),lights,character.deltaTime);
         nativeInput={};nativeInput.width=uint32_t(cam.width);nativeInput.height=uint32_t(cam.height);nativeInput.reversedDepth=true;
         std::vector<Msm2HeroObject> objects;
-        for(size_t p=0;p<nativeParts.size();++p) {
-            auto& target=nativeParts[p];
-            auto previous=target.current;
-            target.binding->Apply(character.previous->model,previous.model);
-            target.binding->Apply(character.pose->model,target.current.model);
-            nativeInput.skinMatrices.push_back(msm2SkinMatrices(nativeHero->parts[p].model,target.current));
-            nativeInput.previousSkinMatrices.push_back(msm2SkinMatrices(nativeHero->parts[p].model,previous));
+        for(size_t p=0;p<nativeHero->parts.size();++p) {
+            const auto& target=character.suit->Part(p);
+            const auto& model=nativeHero->parts[p];
+            if(character.suit->Path(p)!=model.path||target.ModelRig().AssetId()!=msm2::assets::AssetId(model.path))
+                throw std::invalid_argument("native suit part asset/order differs");
+            nativeInput.skinMatrices.push_back(msm2SkinMatrices(model.model,target.Current()));
+            nativeInput.previousSkinMatrices.push_back(msm2SkinMatrices(model.model,target.Previous()));
             objects.push_back({{},character.previousActor});
             msm2InitSceneObject(objects.back().placed,character.actor);
             objects.back().placed[0xa0]=1; // native active SceneObject, included in the registry

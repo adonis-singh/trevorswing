@@ -138,6 +138,9 @@ std::array<uint32_t,16> msm2TubeSubset(const std::array<uint32_t,32>& record,
 // Remaps the native entity pose by joint hash into each suit model's order, then applies its inverse bind.
 // Uses MSM2's matrix multiply (0x31151c0); a missing joint is an error, including suit helpers/cloth joints.
 std::vector<Msm2Matrix> msm2SkinMatrices(const msm2::assets::Model& model, const msm2::pose::Pose& pose);
+// Checked PartPose matrices already use this installed model's joint order.
+std::vector<Msm2Matrix> msm2SkinMatrices(const msm2::assets::Model& model,
+                                       std::span<const msm2::pose::Matrix> matrices);
 
 struct Msm2Mesh {
     std::vector<uint32_t> raw, subsets, skinRecords, skin, vertices, previousVertices;

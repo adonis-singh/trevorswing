@@ -13,7 +13,7 @@
 #include "tse/ped.h"
 #include "tse/world.h"
 
-namespace msm2 { struct SuitLook; struct Vec3; namespace pose { class Rig; struct Pose; } }
+namespace msm2 { struct SuitLook; struct Vec3; namespace pose { class Rig; struct Pose; class SuitPose; } }
 namespace tse {
 
 struct Camera {
@@ -51,7 +51,8 @@ struct NativeWeb {
 };
 
 // Native graph poses and the traversal's current/prior placement. All matrices use MSM2 row vectors/metres.
-// Pointers must remain valid for this call; Renderer retains its own part poses and GPU suit assets.
+// Pointers must remain valid for this call; simulation owns binding/cloth/prior
+// part matrices. Renderer retains only GPU suit assets and consumes before inverse bind.
 struct NativeCharacter {
     const msm2::pose::Rig* rig;
     const msm2::pose::Pose* pose;
@@ -60,6 +61,7 @@ struct NativeCharacter {
     const msm2::SuitLook* look;
     float deltaTime;  // actual simulation step, including recording playback
     std::span<const NativeWeb> webs{};
+    const msm2::pose::SuitPose* suit{};
 };
 
 class Renderer {

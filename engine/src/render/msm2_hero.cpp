@@ -647,14 +647,25 @@ std::vector<Msm2Matrix> msm2SkinMatrices(const msm2::assets::Model& model, const
     std::map<uint32_t, size_t> byHash;
     for (size_t i = 0; i < pose.hashes.size(); ++i)
         if (!byHash.emplace(pose.hashes[i], i).second) throw std::runtime_error("MSM2 entity pose duplicate joint hash");
-    std::vector<Msm2Matrix> out(model.joints.size());
+    std::vector<msm2::pose::Matrix> ordered(model.joints.size());
     for (size_t i = 0; i < model.joints.size(); ++i) {
         const auto& joint = model.joints[i];
         const auto found = byHash.find(joint.hash);
         if (found == byHash.end()) throw std::runtime_error("MSM2 suit pose missing joint " + joint.name);
+        ordered[i]=pose.model[found->second];
+    }
+    return msm2SkinMatrices(model,ordered);
+}
+
+std::vector<Msm2Matrix> msm2SkinMatrices(const msm2::assets::Model& model,
+                                       std::span<const msm2::pose::Matrix> matrices) {
+    if(matrices.size()!=model.joints.size())throw std::invalid_argument("MSM2 ordered suit matrices/model differs");
+    std::vector<Msm2Matrix> out(model.joints.size());
+    for(size_t i=0;i<model.joints.size();++i) {
+        const auto& joint=model.joints[i];
         msm2::Mat4 inverse, entity;
         std::memcpy(&inverse, joint.inverseBind.data(), sizeof inverse);
-        std::memcpy(&entity, &pose.model[found->second], sizeof entity);
+        std::memcpy(&entity, &matrices[i], sizeof entity);
         const msm2::Mat4 skin = msm2::Mul(inverse, entity);
         std::memcpy(out[i].data(), &skin, sizeof skin);
     }

@@ -4,10 +4,12 @@
 #include "msm2/animgraph.h"
 #include "msm2/suits.h"
 #include "msm2/web_look.h"
+#include "msm2/suit_pose.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <stdexcept>
 #include <vulkan/vulkan.h>
@@ -75,7 +77,13 @@ int main(int argc,char** argv) {
     const std::string install=argc>1?argv[1]:"/home/adityas/Games/MSM2";
     const std::string output=argc>2?argv[2]:"";
     const int liveFrames=argc>3?std::stoi(argv[3]):0;
-    const bool webs=argc>4&&std::string(argv[4])=="--web";
+    bool webs=false,cloth=false;
+    for(int i=4;i<argc;++i) {
+        const std::string flag=argv[i];
+        if(flag=="--web")webs=true;
+        else if(flag=="--cloth")cloth=true;
+        else throw std::invalid_argument("native renderer: unknown test option "+flag);
+    }
     if(liveFrames<0)throw std::runtime_error("native renderer test: negative benchmark frames");
     if(!output.empty())std::filesystem::create_directories(output);
     Cache cache("data/engine/cache");
@@ -89,7 +97,9 @@ int main(int argc,char** argv) {
     size_t frames=0;
     for(const auto hero:{msm2::Hero::Peter,msm2::Hero::Miles}) {
         const char* name=hero==msm2::Hero::Peter?"peter":"miles";
-        const auto suit=std::find_if(catalogue.begin(),catalogue.end(),[&](const auto& s) { return s.hero==hero; });
+        const auto suit=std::find_if(catalogue.begin(),catalogue.end(),[&](const auto& s) {
+            return s.hero==hero&&(!cloth||hero==msm2::Hero::Miles||s.item.find("arachknight")!=std::string::npos);
+        });
         if(suit==catalogue.end())throw std::runtime_error("native renderer: hero missing from installed catalogue");
         const auto look=msm2::ResolveSuit(archives,*suit,nullptr);
         const std::string model=msm2::animgraph::HeroModel(name);
@@ -101,6 +111,8 @@ int main(int argc,char** argv) {
         graph.Request(msm2::assets::NameHash("Stand_ChargeJump_Idle"),0);
         const auto* instance=graph.Current(0);
         if(!instance)throw std::runtime_error("native renderer: requested instance absent");
+        const auto physics=msm2::cloth::LoadPhysicsConfig(archives,msm2::animgraph::HeroActor(name));
+        std::unique_ptr<msm2::pose::SuitPose> parts;
         for(uint32_t frame=0;frame<6;++frame) {
             const float time=instance->duration*(.1f+.12f*float(frame));
             const auto current=graph.InstancePose(*instance,time,clips,rig);
@@ -110,7 +122,18 @@ int main(int argc,char** argv) {
             std::array<float,16> actor{};for(size_t i=0;i<4;++i)actor[i*5]=1;
             actor[12]=feet.x;actor[13]=feet.z;actor[14]=-feet.y;
             auto priorActor=actor;priorActor[12]-=.05f;
+            msm2::pose::Matrix placement;std::memcpy(&placement,actor.data(),64);
+            if(!parts) {
+                parts=std::make_unique<msm2::pose::SuitPose>(archives,rig,look,previous.model,placement,physics,
+                                                          msm2::cloth::HeroGravityModelsPlaced());
+                if(cloth&&hero==msm2::Hero::Peter) {
+                    bool found=false;for(size_t i=0;i<parts->Parts();++i)found|=parts->Part(i).HasCloth();
+                    if(!found)throw std::runtime_error("native renderer: selected cloth suit has no native cloth");
+                }
+            }
+            parts->Advance(current.model,placement,1/60.f,std::nullopt,{},&placement);
             NativeCharacter character{&rig,&current,&previous,actor,priorActor,&look,1/60.f};
+            character.suit=parts.get();
             const std::array<msm2::Vec3,4> ropePoints{{{feet.x+.4f,feet.z+1.2f,-feet.y},
                 {feet.x+1,feet.z+2,-feet.y-.5f},{feet.x+1.4f,feet.z+3,-feet.y-1},
                 {feet.x+2,feet.z+4,-feet.y-1.5f}}};
@@ -167,7 +190,9 @@ int main(int argc,char** argv) {
                 const auto previous=graph.InstancePose(*instance,std::max(0.f,time-1/60.f),clips,rig);
                 std::array<float,16> actor{};for(size_t i=0;i<4;++i)actor[i*5]=1;
                 actor[12]=116;actor[13]=94;actor[14]=942;
-                const NativeCharacter character{&rig,&current,&previous,actor,actor,&look,1/60.f};
+                msm2::pose::Matrix placement;std::memcpy(&placement,actor.data(),64);
+                parts->Advance(current.model,placement,1/60.f,std::nullopt,{},&placement);
+                const NativeCharacter character{&rig,&current,&previous,actor,actor,&look,1/60.f,{},parts.get()};
                 conditions.timerMs=2000+(frame+3)*17;
                 if(frame==0) { check(vkQueueWaitIdle(queue(renderer)));start=std::chrono::steady_clock::now(); }
                 if(!renderer.present(camera,conditions,{},&character)||renderer.lastStats().sceneSamples!=1||
