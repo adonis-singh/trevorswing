@@ -367,9 +367,11 @@ hook rn_tblbase 107ca30
 hook rn_full 10badb0
   callers 12ff6f0-130a500
   post regs
+  pre  modes  rcx+0xec4 0xc
 hook rn_cut 10a7a00
   callers 12ff6f0-130a500
   post regs
+  pre  hits   rcx+0x4c 4
 hook rn_nearend 28cb900
   callers 12ff6f0-130a500
   post regs
@@ -647,6 +649,7 @@ hook rn_graphvarf 28d2a10
 hook rn_shared 107df40
   callers 12ff6f0-130a500
   post rate   rax+0xd90 4
+  post drag   rax+0x8b0 0x18
 hook rn_layerdur 28cc330
   callers 12ff6f0-130a500
   post regs
