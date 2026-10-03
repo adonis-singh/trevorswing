@@ -1117,10 +1117,24 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     seed += ["--zip-hands", hands] if hands else []
     rngs = initanim_rng(cfg)
     seed += ["--initanim-rng", rngs] if rngs else []
-    subprocess.run([*cmd, "data/engine/cache", "data/engine/ipl_active.txt", "data/gta/volumes/gta_swing_volumes_v1.tsvol",
-                    str(pad), str(out), *map(str, start), "--gta", str(Path.home() / "Games/GTAV"), "--msm2", str(Path.home() / "Games/MSM2"),
-                    "--tuning", "data/gta/tuning/high_swings.tst", "--anim-graph", "data/anim/graph", "--cond", cond, *seed,
-                    "--camera", *map(str, camera), *extra], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
+    argv = [*cmd, "data/engine/cache", "data/engine/ipl_active.txt", "data/gta/volumes/gta_swing_volumes_v1.tsvol",
+            str(pad), str(out), *map(str, start), "--gta", str(Path.home() / "Games/GTAV"), "--msm2", str(Path.home() / "Games/MSM2"),
+            "--tuning", "data/gta/tuning/high_swings.tst", "--anim-graph", "data/anim/graph", "--cond", cond, *seed,
+            "--camera", *map(str, camera), *extra]
+    # Record the actual seed and inputs before starting; aborted candidates also need reproducible evidence.
+    paths = [Path(p) for p in cmd if (ROOT / p).is_file()]
+    paths += [pad, ROOT / "data/gta/tuning/high_swings.tst", ROOT / cfg["msm2"] / "session.json",
+              ROOT / "data/engine/ipl_active.txt", ROOT / "data/gta/volumes/gta_swing_volumes_v1.tsvol"]
+    paths += sorted((ROOT / "data/anim/graph").glob("*"))
+    fingerprints = {str(p): hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in paths if (ROOT / p).is_file()}
+    evidence = {"argv": argv, "cwd": str(ROOT), "config": cfg, "sha256": fingerprints, "started": time.time()}
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = out / "invocation.json"
+    manifest.write_text(json.dumps(evidence, indent=2) + "\n")
+    result = subprocess.run(argv, cwd=ROOT, stdout=subprocess.DEVNULL)
+    evidence.update(returncode=result.returncode, finished=time.time())
+    manifest.write_text(json.dumps(evidence, indent=2) + "\n")
+    result.check_returncode()
 
 
 def engine_side(edir: Path) -> tuple[dict, dict]:

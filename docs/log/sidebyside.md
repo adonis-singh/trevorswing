@@ -711,3 +711,15 @@
   Third entry668 runs at91.2 but fails position6690.586m,camera6784.217vs4.720m,height702-0.326m,
   path mean3.906/max5.254m. First five heights agree within0.00007m while horizontal error grows.
   Reports resume/native-{second,third}-candidates.log plus exact commands/frames retained. No GTA/render/READY.
+
+## 2026-10-03 16:15 — Retain launch provenance for aborted candidates
+
+- run_tse_game writes invocation.json before process launch: exact argv (native entry/graph/RNG seed),cfg,
+  cwd and SHA256 of launch programs,pad,tuning,reference session metadata,active IPL list,volume data and graph
+  cache files. Completion records return code/time; a native abort still raises CalledProcessError to callers.
+  Native/game asset bytes remain in ignored data; the manifest contains fingerprints only.
+- Existing actual row668 native bindings drive a controlled launch check: manifest is readable before the
+  process call; success0 and abort134 retain their statuses and correct selected row. No engine/game execution
+  or comparison rerun. Python syntax/diff checks pass. Evidence scratch/sidebyside/resume/invocation-check.
+- Previous candidate outputs predate this manifest; their configs/logs are retained. This change does not
+  retroactively claim exact binary/cache fingerprints for them. Actual next comparison will create its own.
