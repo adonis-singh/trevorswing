@@ -12,6 +12,7 @@ gd::run::GameMemory memory;
 std::vector<uint64_t> extra;
 bool tracing = false;
 uint64_t liftSite = 0, liftTarget = 0;
+uint64_t faultRcx = 0, faultRax = 0;
 // The loader also reads TLS +0x15c78 (dependency stack, 0x1f119f6), beyond the physics replay block.
 alignas(16) uint8_t loaderTls[0x20000];
 
@@ -25,6 +26,8 @@ void fault(int signal, siginfo_t* info, void* context) {
         memory.read(page, reinterpret_cast<uint8_t*>(page));
         return;
     }
+    faultRcx = gr[REG_RCX];
+    faultRax = gr[REG_RAX];
     gd::run::g_fault_rip = gr[REG_RIP];
     gd::run::g_fault_addr = address;
     if (gd::run::g_in_call) siglongjmp(gd::run::g_call_jmp, signal);
@@ -103,7 +106,7 @@ int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     uint64_t imageBase;
     auto pages = load(argv[2], imageBase);
-    gd::load_images(TSE_GTA_DUMP);
+    gd::load_images(TSE_GTA_DUMP, imageBase);
     gd::g_live = imageBase;
     memory.open(argv[1]);
     if (memory.image_base != imageBase) {
@@ -206,10 +209,10 @@ int main(int argc, char** argv) {
             std::fclose(f);
         }
         if (stopped) {
-            std::printf("%s stopped %d: rip %#lx (rva %#lx), address %#lx, lift site %#lx target %#lx\n",
+            std::printf("%s stopped %d: rip %#lx (rva %#lx), address %#lx, rcx %#lx rax %#lx, lift site %#lx target %#lx\n",
                         side ? "translation" : "original", stopped, (unsigned long)gd::run::g_fault_rip,
                         (unsigned long)(gd::run::g_fault_rip - gd::g_exe.base), (unsigned long)gd::run::g_fault_addr,
-                        (unsigned long)liftSite, (unsigned long)liftTarget);
+                        (unsigned long)faultRcx, (unsigned long)faultRax, (unsigned long)liftSite, (unsigned long)liftTarget);
             return 1;
         }
         if (side == 0) {
