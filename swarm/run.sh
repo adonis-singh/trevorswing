@@ -11,17 +11,22 @@ python3 - "$REPO/swarm/roster.json" "$NAME" <<'PY' || exit 1
 import json, sys
 roster = json.load(open(sys.argv[1]))
 if sys.argv[2] not in roster["agents"]:
-    sys.exit("retired/unlisted agent: use one of the five owners in swarm/roster.json")
-if len(roster["agents"]) > 5 or roster["max_agents"] != 5:
-    sys.exit("invalid roster: the user authorized five agents total")
+    sys.exit("retired/unlisted agent: use one of the ten owners in swarm/roster.json")
+if len(roster["agents"]) != 10 or roster["max_agents"] != 10:
+    sys.exit("invalid roster: the user authorized ten agents total")
 PY
 D="$REPO/.agent/swarm/$NAME"
 [ "$NAME" != lead ] || D="$REPO/.agent"
 mkdir -p "$D/logs"
 exec 7>"$D/codex-supervisor.lock"
 flock -n 7 || { echo "already supervised: $NAME" >&2; exit 1; }
-MODEL=gpt-6.1-sol
-EFFORT=xhigh
+read -r MODEL EFFORT < <(python3 - "$REPO/swarm/roster.json" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert r["model"] == "gpt-6-astra" and r["reasoning_effort"] == "high"
+print(r["model"], r["reasoning_effort"])
+PY
+)
 stopped() { [ -e "$REPO/DONE" ] || [ -e "$REPO/STOP" ] || [ -e "$D/STOP" ]; }
 stopped && exit 0
 command -v codex >/dev/null || { echo "codex CLI not installed" >&2; exit 1; }
@@ -45,29 +50,29 @@ while ! stopped; do
     if [ -s "$D/codex_session_id" ]; then
       printf 'Continue your existing work. Read your board_updates.md below and your latest workstream handoff.\n'
     else
-      printf 'This is the first Codex turn after Cursor. Read the complete handoff at %s/handoff.md first.\n' "$D"
-      printf 'Your old Cursor chat cannot be resumed by Codex; the handoff preserves its visible context and unfinished work.\n'
+      printf 'This is your first turn in this assigned scope. Read the complete handoff at %s/handoff.md first.\n' "$D"
+      printf 'Read the migration handoff and preserved source logs/WIP; do not recreate finished ports.\n'
     fi
     printf 'Read current AGENTS.md, GOAL.md, PENDING.md and PROGRESS.md from %s, plus docs/ENVIRONMENT.md.\n' "$REPO"
     printf 'Work in %s. Preserve its uncommitted work and continue your existing claim; inspect git status before changing anything. Do not blindly rebase a dirty worktree.\n' "$WT"
     python3 - "$REPO/swarm/roster.json" "$NAME" <<'PY'
 import json, sys
 role = json.load(open(sys.argv[1]))["agents"][sys.argv[2]]
-print("The user consolidated the swarm into FIVE agents total, including lead. Your expanded scope:")
+print("The user authorized TEN agents TOTAL including lead, all GPT-6 Astra/high. Your current scope (supersedes former broader scopes):")
 print(role["scope"])
 print("You inherit these former workstreams: " + ", ".join(role["sources"]) + ".")
 PY
-    printf 'Read %s/consolidated-handoff.md before resuming; read the complete source handoff before editing that inherited workstream. Own the whole expanded scope; sequence work by dependencies and the standalone goal.\n' "$D"
+    printf 'Read %s/consolidated-handoff.md before resuming; read the complete source handoff before editing that inherited workstream. Own only the current roster scope; sequence work by dependencies and the standalone goal. Read migration-handoff.md before editing.\n' "$D"
     printf 'Inherited dirty worktrees and unmerged branches remain intact. You may work in your listed source worktrees as this SAME CLI agent, inspect status first, commit only their owned paths and queue their branches normally. Do not copy/rebase away WIP or restart the former agents.\n'
-    printf 'Post CONSOLIDATED with your expanded claim and next concrete step on the first turn after consolidation. Verify inherited background jobs/PIDs before starting duplicates.\n'
+    printf 'Post ASTRA RESUMED with your current claim and next concrete playable milestone on the first turn after migration; coordinate scope transfers before editing shared files. Verify inherited background jobs/PIDs before starting duplicates.\n'
     printf 'End goal: standalone C++ runtime, loading the user\047s GTA/MSM2 data; Peter/Miles, their own locomotion, traversal, suits and shaders. GTA host is also an oracle, not the final deliverable.\n'
     printf 'Coordinate through %s/swarm/board.md and swarm/post.sh. Read recent/new posts, not the entire multi-megabyte history; your own historical posts are in the handoff. AGENTS.md is newer than the old subagent brief on ownership.\n' "$REPO"
     [ -s "$D/codex_session_id" ] || printf 'Post a short RESUMED acknowledgment naming your claim, WIP and next concrete step, then do the work.\n'
     printf 'Keep RESULT posts short and evidence-based. Commit only your own paths and queue through tools/merge.sh.\n'
-    printf 'Only the five names in %s/swarm/roster.json may run; no extra agents, renamed replacements or built-in subagents. Existing-owner restarts use swarm/spawn.sh only. All use gpt-6.1-sol/xhigh. Do not launch Cursor, paid API fallbacks, or change billing/auth.\n' "$REPO"
+    printf 'Only the ten names in %s/swarm/roster.json may run; no extra agents, renamed replacements or built-in subagents. Existing-owner restarts use swarm/spawn.sh only. All use gpt-6-astra/high. Do not launch Cursor, paid API fallbacks, or change billing/auth.\n' "$REPO"
     printf 'Do not repeat quota-error retries or poll without work. If blocked, update your handoff and work on another unclaimed useful item; if none exists, touch %s/STOP and finish.\n' "$D"
-    printf 'Previous background jobs were stopped: verify named PID/lock owners before assuming jobs remain alive. Follow game locks, shared builds, VPN and private-repo rules. Stop when root STOP/DONE exists.\n'
-    [ "$NAME" != lead ] || printf 'You are one peer on the board: maintain overall progress, resolve handoffs, and continue your traversal dodge/swing-entry work. Driving choice in BLOCKED.md still needs the user; do not silently choose.\n'
+    printf 'Model processes were paused for migration; detached jobs may still run. Verify named PID/lock owners before starting any duplicate. Follow game locks, shared builds, VPN and private-repo rules. Stop when root STOP/DONE exists.\n'
+    [ "$NAME" != lead ] || printf 'You are one peer on the board: maintain overall progress, resolve handoffs, and continue your traversal dodge/swing-entry work. DRIVING1 is approved for standalone only; player ragdoll choice remains open when reached.\n'
     printf '\nNew/recent board posts: %s/board_updates.md\n' "$D"
     cat "$D/board_updates.md"
   } > "$prompt"
