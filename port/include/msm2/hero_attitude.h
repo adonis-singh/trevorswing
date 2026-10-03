@@ -36,7 +36,8 @@ void AttitudeInit(Attitude& state);
 void AttitudePrepare(Attitude& state, float dt, const AttitudeInputs& input);
 int32_t AttitudeSelect(Attitude& state, const AttitudeInputs& input);
 void AttitudePhaseA(Attitude& state, float dt, const AttitudeInputs& input);
-// Native phase B graph write precedes the timer/flag update. Empty means no write.
+// Native phase B graph write precedes the timer/flag update. currentTag=nullopt
+// means no graph object; an existing graph with no tag returns0. Empty result means no write.
 std::optional<uint32_t> AttitudeGraphTag(const Attitude& state, std::optional<uint32_t> currentTag);
 void AttitudePhaseB(Attitude& state, float dt, const AttitudeInputs& input);
 }  // namespace msm2::hero

@@ -1166,3 +1166,26 @@ both FTZ modes,10k original layer-mask calls including12,871 fading-only
 layers/4,436 settled layers,query checks:3,022,049 comparisons/0 mismatches.
 Logs graph-ready/{headcheck,oracle}.log. Existing full-set graph failures remain;
 this is native query evidence, not whole-graph or visual acceptance.
+
+## 2026-10-03 20:25 — Hero::Attitude native awareness owner
+
+Awareness is not an Omni component on the playable body: HeroEnvironmentManager
+vf0 at1094d38 dynamically adds Hero::Attitude (class b1f0610). Attitude vf0
+f09960 registers in HeroPointerCache+2a8 and initializes mode+50 to0. Its phase B
+f0a370 writes kAwareness5398d53b: passivef467ab84 for mode0,aggressiveb5f3b93b
+otherwise,only when the graph exists and its tag differs. An existing graph
+with no tag reads0; API nullopt means graph pointer absent,not unassigned key.
+
+Ported native initialization,preparef0a0e0,selectf09cf0,array phase A f09bb0,
+phase B f0a370. External component/virtual results are explicit inputs with
+native offsets; no movement-derived stand-ins. Preserves timers,mode changes,
+no-write branches,NaN comparisons,global unscaled frame time versus scaled dt.
+Lifecycle registration remains the host's job; signal handlers are not yet ported.
+
+Shared32e353e4 Linux/all-targets+Windows PASS. Original2,256,000 calls including
+4000 retained32-frame chains in both float modes:3,727,589 checks/0 differences,
+143,589 native graph writes. Controlled query/virtual boundaries only; all
+Attitude instructions execute in the original image. Logs attitude/{headcheck,
+oracle}.log. Lead owns actual Run/Attitude integration and fresh visual check.
+Graph query fresh swing-contexts remains773/773 timing,15/15 events,63/63
+locator; known1/9 fall events and25/556 entity failures unchanged,not verified.
