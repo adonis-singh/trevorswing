@@ -11,6 +11,12 @@ thread_local const uint8_t* entityTeb=nullptr;
 #include "classifier.inc"
 #include "callbacks.inc"
 #include "clear_impacts.inc"
+#include "after_slice.inc"
+#include "finish_callbacks.inc"
+#include "fragments.inc"
+#include "optional_slice.inc"
+#include "contact_owners.inc"
+#include "fragment_state.inc"
 struct ThreadScope {
     const uint8_t* prior=entityTeb;
     explicit ThreadScope(uint64_t teb) {entityTeb=reinterpret_cast<const uint8_t*>(teb);}
@@ -31,4 +37,17 @@ void runEntityPhysics(LiftCpu& cpu,uint64_t target,uint64_t teb) {
 }
 void entityPhysics(LiftCpu& cpu,uint64_t teb) {runEntityPhysics(cpu,G(0x1047ef0),teb);}
 void entityWriteback(LiftCpu& cpu,uint64_t teb) {runEntityPhysics(cpu,G(0x1049b30),teb);}
+void runSlicePhysics(LiftCpu& cpu,uint64_t target,uint64_t teb) {
+    NativeTebScope thread(reinterpret_cast<const uint8_t*>(teb));
+    ThreadScope scope(teb);
+    switch(liftCode(target)) {
+    case 0x104acd0:f104acd0::lift_104acd0(cpu);return;
+    case 0x1079b90:f1079b90::lift_1079b90(cpu);return;
+    case 0x1003f60:f1003f60::lift_1003f60(cpu);return;
+    case 0x13bf4f0:f13bf4f0::lift_13bf4f0(cpu);return;
+    case 0x1074260:f1074260::lift_1074260(cpu);return;
+    case 0x1ef7b50:f1ef7b50::lift_1ef7b50(cpu);return;
+    default:liftBadTarget(0,liftCode(target));
+    }
+}
 } // namespace tse::physics

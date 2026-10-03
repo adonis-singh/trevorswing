@@ -59,7 +59,13 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
                           (0x1049b30,'liftedEntityWriteback','rcx:u32,xmm1:f32->void','writeback.inc'),
                           (0x10485c0,'liftedEntityClassify','rcx:ptr->al','classifier.inc'),
                           (0x1079b40,'liftedSimulatorCallbacks','rcx:ptr,xmm1:f32->void','callbacks.inc'),
-                          (0x1034b90,'liftedClearEntityImpacts','->void','clear_impacts.inc')]:
+                          (0x1034b90,'liftedClearEntityImpacts','->void','clear_impacts.inc'),
+                          (0x104acd0,'liftedAfterSlice','->void','after_slice.inc'),
+                          (0x1079b90,'liftedFinishCallbacks','rcx:ptr,xmm1:f32->void','finish_callbacks.inc'),
+                          (0x1003f60,'liftedFragmentFrame','rcx:ptr,xmm1:f32->void','fragments.inc'),
+                          (0x13bf4f0,'liftedOptionalSlice','->void','optional_slice.inc'),
+                          (0x1074260,'liftedContactOwners','rcx:ptr->void','contact_owners.inc'),
+                          (0x1ef7b50,'liftedFragmentState','rcx:ptr,rdx:u32,xmm2:f32->void','fragment_state.inc')]:
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
     for i in ins:

@@ -314,3 +314,34 @@ seven roots/140k cases,restoring actual leaf bytes for native calls and comparin
 all GPR/XMM/heap/globals/order/entire stack. Positive classification coverage is
 mandatory. SyntaxPASS;shared native+portable result pending. No boot-state or
 player-body substitute.
+
+
+## 2026-10-04 00:22 — Full scoped-Teb NM and collider composition
+
+Shared98af25a85 requiredservices+nativeTeb GS full19 NM lives6644/6644PASS,
+30920984 written words0 translation/recorded/carried,recordings unchanged.
+Sharedda43b58bf entity+alias+three leaves native/portable each140000 calls/2422462
+services/5040000 register-stack-state checks0;740 positive classifications.
+Physics6/6PASS. Complete verbose evidence entity-leaves/check.log retained.
+
+World composition correctly exposed duplicate strong lift_1077ec0 from simulator
+and ped runtime. Shared72bab3123 keeps simulator's historical shared export;
+ped colliderCall now invokes its identical private root. Generated header/export
+diff only,all80 functions unchanged. Shared nm strong symbol count1;five-session
+collider replay13052 runs/6073 checks0,existing no-matrix/reorthogonalization/
+concurrent-write exclusions retained. Link/collider evidence update/collider-link-
+replay.log. Initial launcher used a wrong full build hash and executed no test;
+its failed log retained before resolving the actual directory and running once.
+
+New unverified slice family:104acd0 after-pass,1079b90 finish callbacks,1003f60
+fragment-frame,13bf4f0 optional pass;all absent from boot and existing simulator.
+Small1074260 owner-cache writer and1ef7b50 fragment-global writer are included
+without duplicated helpers. Public runSlicePhysics fullCPU+actualTeb draft.
+Remaining104af80 and13bd360 reaction bodies are required services;the optional
+pass's role is not yet fully identified,so no metrics semantics are claimed.
+Existing native oracle expanded to thirteen roots/260k cases;all GPR/XMM/heap/
+globals/guest-stack/order retained,actual small helpers execute on both sides.
+Parents include callback-mutated contact counts,pointers,generations and owner
+cache,fragment counter/global writes and dt exceptional values. SyntaxPASS;
+shared native+portable result pending. Fullped coverage pin da43b58bf continues
+to end despite a new turns impact stop;no prematurely passing whole-set claim.
