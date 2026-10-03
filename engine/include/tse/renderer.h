@@ -63,12 +63,15 @@ struct NativeWeb {
 
 // A published native splat model, separate from the rope's lifetime. Model-space
 // joints are in the installed Model::joints order, after native JointFrame/Submit;
-// the renderer applies inverse bind only. Missing snapshots never imply bind pose.
+// the renderer applies inverse bind only. sceneObject is the published 320-byte
+// SceneObject2b122f0 numeric record (world/colour/fade/mode), not native pointers.
+// Missing snapshots never imply bind pose or default object/shader fields.
 struct NativeWebCone {
     uint32_t identity;  // splat handle including generation
     uint64_t modelAssetId;
     std::span<const msm2::pose::Matrix> current, previous;
     std::array<float,16> actor, previousActor;
+    std::span<const uint8_t> sceneObject;
 };
 
 // Native graph poses and the traversal's current/prior placement. All matrices use MSM2 row vectors/metres.

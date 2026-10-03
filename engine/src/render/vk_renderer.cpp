@@ -1284,6 +1284,9 @@ struct Renderer::Impl {
             if(cone.modelAssetId!=nativeWebLook->coneAssetId || cone.current.size()!=nativeWebLook->cone.joints.size() ||
                 cone.previous.size()!=nativeWebLook->cone.joints.size())
                 throw std::invalid_argument("native cone installed model/joint snapshot differs");
+            if(cone.sceneObject.size()!=sizeof(Msm2SceneObject) ||
+               std::memcmp(cone.sceneObject.data(),cone.actor.data(),64))
+                throw std::invalid_argument("native cone published scene object/placement differs");
         }
         if(!nativeHero||key!=nativeSuitKey) {
             vkDeviceWaitIdle(ctx.dev);
@@ -1477,9 +1480,7 @@ struct Renderer::Impl {
                 }
                 retained->current=msm2SkinMatrices(model,cone.current);
                 retained->previous=msm2SkinMatrices(model,cone.previous);
-                // Same active skinned SceneObject as suit parts; native model
-                // fallback fields and prior placement remain separate records.
-                Msm2SceneObject placed{};msm2InitSceneObject(placed,cone.actor);placed[0xa0]=1;
+                Msm2SceneObject placed;std::memcpy(placed.data(),cone.sceneObject.data(),placed.size());
                 const uint32_t objectIndex=uint32_t(nativeInput.objects.size()/32);
                 const auto packed=msm2ObjectGpu(placed,{model.sceneFields[0],model.sceneFields[1],false,nullptr,&nativeDither});
                 nativeInput.objects.insert(nativeInput.objects.end(),packed.begin(),packed.end());

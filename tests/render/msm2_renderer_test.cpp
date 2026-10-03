@@ -6,6 +6,7 @@
 #include "msm2/web_look.h"
 #include "msm2/webline_cone.h"
 #include "msm2/suit_pose.h"
+#include "msm2_hero.h"
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -207,9 +208,12 @@ int main(int argc,char** argv) {
             auto conePrior=coneActor;conePrior[12]-=.05f;
             auto otherActor=coneActor;otherActor[12]+=1.4f;otherActor[13]-=.2f;
             auto otherPrior=otherActor;otherPrior[12]+=.03f;
+            Msm2SceneObject coneObject{},otherObject{};
+            msm2InitSceneObject(coneObject,coneActor);coneObject[0xa0]=1;
+            msm2InitSceneObject(otherObject,otherActor);otherObject[0xa0]=1;
             const std::array coneSnapshots{
-                NativeWebCone{0x30001,webLook?webLook->coneAssetId:0,coneCurrent,conePrevious,coneActor,conePrior},
-                NativeWebCone{0x30002,webLook?webLook->coneAssetId:0,otherCurrent,otherPrevious,otherActor,otherPrior}};
+                NativeWebCone{0x30001,webLook?webLook->coneAssetId:0,coneCurrent,conePrevious,coneActor,conePrior,coneObject},
+                NativeWebCone{0x30002,webLook?webLook->coneAssetId:0,otherCurrent,otherPrevious,otherActor,otherPrior,otherObject}};
             const size_t coneCount=cones&&frame!=5?(frame==2||frame==3?2:1):0;
             character.cones={coneSnapshots.data(),coneCount};
             Camera camera{{feet.x+2.8f,feet.y-4.2f,feet.z+1.8f},{feet.x,feet.y,feet.z+.8f},45,512,288};
@@ -237,8 +241,10 @@ int main(int argc,char** argv) {
                 bad=coneSnapshots;bad[0].previous=conePrevious.empty()?std::span<const msm2::pose::Matrix>{}:
                     std::span<const msm2::pose::Matrix>(conePrevious).first(conePrevious.size()-1);reject({bad.data(),1});
                 bad=coneSnapshots;bad[1].identity=bad[0].identity;reject(bad);
+                bad=coneSnapshots;bad[0].sceneObject={};reject({bad.data(),1});
+                bad=coneSnapshots;bad[0].actor[12]+=.01f;reject({bad.data(),1});
                 character.cones={coneSnapshots.data(),coneCount};
-                std::printf("%s invalid cone asset/prior/duplicate guards PASS; rendering resumes\n",name);
+                std::printf("%s invalid cone asset/prior/duplicate/object/world guards PASS; rendering resumes\n",name);
             }
             const auto start=std::chrono::steady_clock::now();
             RenderStats stats;
@@ -283,7 +289,8 @@ int main(int argc,char** argv) {
             msm2::pose::Matrix placement;std::memcpy(&placement,actor.data(),64);
             parts->Advance(current.model,placement,1/60.f,std::nullopt,{},&placement);
             const auto now=conePose(*webLook,1.4f),prior=conePose(*webLook,1.3f);
-            const NativeWebCone cone{0x30003,webLook->coneAssetId,now,prior,actor,actor};
+            Msm2SceneObject placed{};msm2InitSceneObject(placed,actor);placed[0xa0]=1;
+            const NativeWebCone cone{0x30003,webLook->coneAssetId,now,prior,actor,actor,placed};
             NativeCharacter character{&rig,&current,&previous,actor,actor,&look,1/60.f,{},parts.get(),{&cone,1}};
             const Camera camera{{118.8f,-946.2f,95.8f},{116,-942,94.8f},45,384,256};
             Conditions conditions;conditions.hour=13;
