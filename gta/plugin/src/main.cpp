@@ -810,9 +810,11 @@ void handle(long id, const std::vector<std::string>& a) {
         reply(id, "ok", "");
     } else if (c == "padscript") {
         // padscript <linux path of an MSM2 .pad>: one row per frame (msm2host/padscript.h); `0 evt padscript_start`
-        // names the frame on which row 0 is read, the reply comes on the frame the last row is read
+        // names the frame on which row 0 is read, the reply comes on the frame the last row is read. The host
+        // restarts first (Host::restart): a script runs the same whatever ran before it.
         std::string path = "Z:" + a.at(1);
         std::replace(path.begin(), path.end(), '/', '\\');
+        g_host.restart();
         int frames = msm2host::padScriptLoad(path);
         g_tasks.push_back({id, [id, frames]() {
                                bool first = msm2host::g_padScript.next == 0;

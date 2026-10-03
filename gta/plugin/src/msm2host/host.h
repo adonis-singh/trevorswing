@@ -54,6 +54,10 @@ public:
     // The ped was moved by a teleport: the next ground() frame starts over (Traversal reset), so the jump is not
     // mover motion (else the mover speed is distance/dt, ~1e5 m/s, and the tracker's held fall momentum maxes out).
     void teleported() { groundPrev_ = false; }
+    // Back to the host init() left, keeping what was armed for the next padscript (initAnimRng, zipHands,
+    // groundEntry): the traversal is rebuilt, since its tracker, perch, launch and camera state live across entries
+    // (sbs-20261003-003232: the tracker kept charge_jump's position into rt140, which took another swing point).
+    void restart();
 
     bool enabled = true;
     // MSM2's ground jump check on foot (Traversal::ground); off while a scripted entry waits for its frame.
@@ -87,6 +91,7 @@ private:
     // coords + velocity set falls about 0.5 m/s short horizontally while the ped is on foot (IS_ENTITY_IN_AIR 0),
     // and taking that back compounds it (velprobe3-20261002-000942, sbs-20261002-001526).
     Observed state_{};
+    std::string tuningPath_;
     std::unique_ptr<GraphSwingAnim> swingAnim_;
     std::unique_ptr<Traversal> trav_;
     std::unique_ptr<WebDrawer> web_;

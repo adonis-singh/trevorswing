@@ -84,10 +84,29 @@ void Host::init(const std::string& volumesPath, const std::string& tuningPath, c
     g_hostMxcsr = simd::getcsr();
     world_.load(volumesPath);
     world_.loadCollision(engineCacheDir, iplActive);
+    tuningPath_ = tuningPath;
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir);
     trav_ = makePorted(tuningPath, *swingAnim_);
     anim_.load();
     web_ = std::make_unique<WebDrawer>(msm2Dir);
+}
+
+void Host::restart() {
+    if (active_) throw std::runtime_error("restart while traversal is active");
+    trav_ = makePorted(tuningPath_, *swingAnim_);
+    swingAnim_->reset();
+    endEase();
+    cross_.reset();
+    anim_.stop();
+    cmdPrev_ = {};
+    state_ = {};
+    rtPrev_ = 1;
+    airTime_ = 0;
+    cameraIdle_ = 0;
+    fallHold_ = false;
+    airPrev_ = false;
+    groundPrev_ = false;
+    last_ = {};
 }
 
 void Host::forceEnter(const float* velGta, const JumpSeed* jump, bool perch) {
