@@ -37,8 +37,9 @@ struct TransitionWindowClip {
   std::vector<Event> events;
 };
 // 0x1456490 (from 0x14563e0): the window of the clip; without a clip start, end and combo are 1e30 and mask 0.
+// Returns whether the clip supplies an early end or any hero-transition event. With no events its old mask stays.
 // modeB: 0x108ac00, [0xb220430] == 3.
-void TransitionWindowFill(TransitionWindow& w, const TransitionWindowClip* clip, bool modeB);
+bool TransitionWindowFill(TransitionWindow& w, const TransitionWindowClip* clip, bool modeB);
 
 // 0x14568e0(w, t, all): the flag bits of the kinds open at clip time t; none inside the lock range, every kind with
 // `all`. AnimTransition's slots by bit: 0x1 AimPreFire / Perch / AimIdle / Strafe / Run, 0x2 +0x170, 0x4 Roll,

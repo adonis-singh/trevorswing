@@ -355,8 +355,9 @@ int main(int argc, char** argv) {
     const bool hasClip = r.chance(90);
     const int32_t mode = r.chance(50) ? 3 : int32_t(r.next() % 5);
     o.exe.ref<int32_t>(0xb220430) = mode;
-    oFill(nullptr, &a, hasClip ? f.inst : nullptr, &it);
-    TransitionWindowFill(b, hasClip ? &clip : nullptr, mode == 3);
+    const bool want = oFill(nullptr, &a, hasClip ? f.inst : nullptr, &it);
+    const bool got = TransitionWindowFill(b, hasClip ? &clip : nullptr, mode == 3);
+    k.eq_u32(got, want, "0x1456490 result", i);
     k.eq_bytes({reinterpret_cast<uint8_t*>(&b), sizeof b}, {reinterpret_cast<uint8_t*>(&a), sizeof a},
                "0x1456490 window", i);
   }
