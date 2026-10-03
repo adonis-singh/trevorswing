@@ -19,6 +19,7 @@ struct AudioListener {
   std::array<std::array<float, 3>, 3> basis{};  // native +0x3c/+0x48/+0x54, azimuth/elevation
   float scaling = 1;              // native +0x90
   // Native +0x98 distance probe; present even if its position array is empty (fallback to listener).
+  bool spatialized = true;        // native +0x94
   bool distanceProbe = false;
   std::optional<std::array<double, 3>> probePosition;
 };
@@ -30,6 +31,17 @@ void SetListenerPosition(AudioListener& listener, const SoundPosition& position)
 // Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray);
 std::array<float, 2> ListenerAngles(const AudioListener& listener, const AttenuationRay& ray);
+
+struct SpatialFrame {
+  std::array<float, 3> front{0, 0, 1}, up{0, 1, 0}, position{};
+  float spread = 1, focus = 1, minimum = 1;
+  uint32_t channelMask = 0xffff;
+};
+static_assert(sizeof(SpatialFrame) == 0x34);
+// 0x4db7870: type0 listener-relative,1 position-only,2 position+orientation. Curves share native cursors.
+void PrepareRayFrames(const SpatialFrame& base, std::span<const AttenuationRay* const> rays,
+                      bool transform, uint8_t type, const AudioListener& listener,
+                      RayCurve* spread, RayCurve* focus, std::span<SpatialFrame> out);
 
 struct RayMix {
   const AttenuationRay* ray;

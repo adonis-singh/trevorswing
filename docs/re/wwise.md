@@ -386,3 +386,21 @@ Both preserve NaN/signed-zero instruction semantics. Selection/normalization ora
 adds200k cases,0..16 rays, every route, identity filters, threshold boundaries,
 arbitrary IEEE values, both float modes; combined4,004,194 checks/0, also portable.
 These are mix preparation, not a stereo panner or a Player integration claim.
+
+`PrepareRayFrames` ports0x4db7870's 0x34-byte spatial input for each ray: source
+front/up/position, spread/focus, field64 metadata and channel mask. Listener flag94
+false emits native neutral frames. Position type0 uses listener-relative identity;
+nonzero types transform/scalewise translate the emitter position, and type2 also
+transforms emitter orientation through the listener basis. An optional source frame
+is composed in the original addition order. Spread/focus tables use the scaled
+listener-space distance and share their conversion cursors, including aliased tables;
+ray58/5c/70 supply defaults/limit, ray78 intersects the channel mask. No caller volume,
+speaker matrix or stereo law is invented here. The output is the input of the pending
+native panner/mixer dispatch4db9730.
+
+100k spatial-preparation cases compare whole output arrays and both curve cursors:
+1..8 rays, position types0..3, enabled/disabled listener spatialization, transformed
+and untransformed frames, none/either/both/aliased curves, signed zeros/subnormals and
+NaN source orientation. Combined geometry/selection/preparation oracle700k cases,
+4,303,579 checks/0 on native and portable arithmetic. Runtime tests still need actual
+recorded geometry and downstream integration before claiming positioned audio.

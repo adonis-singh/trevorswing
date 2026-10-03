@@ -952,3 +952,14 @@ Evidence data/scratch/world-population/frame-oracle.log; docs/log/world-populati
 semantics, not a booted world or full frame. Runtime integration still needs boot-created model/population
 state and all frame callbacks. Inventory corrects434d128 to ped-intelligence factory (its pool434a940),
 separate from the already-translated CPed pool434a928; no duplicate pool port or snapshot runtime added.
+
+## 2026-10-03 — Native hero audio geometry (character-audio)
+
+Inherited audio ports remain intact. Shared052d67acb Linux/Windows PASS and Wwise11/11
+PASS: native listener transform, ray distance/cone angles, spherical angles and
+built-in dispatch400k cases/2.2M checks0. Shared070ff631e adds listener ray selection
+and spread/focus gains,600k cases/4,004,194 checks0. Portable arithmetic also matches.
+Spatial frame preparation4db7870 follow-up700k combined cases/4,303,579 checks0 is
+queued separately. Recorded geometry capture requested; strict reader rejects old
+sessions missing its hook. Player positioned mix/gameplay bindings remain open;
+no audio/visual acceptance claimed. Evidence docs/log/character-audio.md.

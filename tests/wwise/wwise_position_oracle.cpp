@@ -42,6 +42,9 @@ int main() {
   const auto setListener = o.fn<MSABI void (*)(void*, const SoundPosition*)>(0x4dbbbf0);
   const auto position = o.fn<MSABI float (*)(const void*, const void*, void*)>(0x4db82a0);
   const auto angles = o.fn<MSABI void (*)(const void*, const void*, float*, float*)>(0x4dba790);
+  const auto prepare = o.fn<MSABI void (*)(const SpatialFrame*, uint32_t, const AttenuationRay* const*, bool,
+                                           uint8_t, const void*, void*, void*, SpatialFrame*)>(0x4db7870);
+  const auto buildCurve = o.fn<MSABI void (*)(void*, const GraphPoint*, uint32_t, uint32_t)>(0x4cf39e0);
   const auto select = o.fn<MSABI uint32_t (*)(const void*, const void*, const AttenuationRay**, float*, float*, uint32_t*)>(0x4dbaa70);
   const auto spread = o.fn<MSABI void (*)(uint32_t, float, float, const AttenuationRay**, float*)>(0x4db85c0);
   const auto parameters = o.fn<MSABI void (*)(const void*, const void*, const void*, float, float)>(0x4df7d60);
@@ -194,8 +197,79 @@ int main() {
       for (unsigned i = 0; i < std::min(size, portSize); ++i)
         check(&gains[i], &got.rays[i].gain, 4, n, "spread gain");
     }
+    for (unsigned n = 0; n < 50000; ++n) {
+      AudioListener l;
+      SoundPosition listenerPos;
+      for (unsigned j = 0; j < 3; ++j) {
+        listenerPos.front[j] = real(-1, 1); listenerPos.up[j] = real(-1, 1);
+        listenerPos.position[j] = real(-1e6f, 1e6f);
+      }
+      l.spatialized = (n % 7) != 0;
+      SetListenerPosition(l, listenerPos);
+      std::array<uint8_t, 0xa0> listener{};
+      setListener(listener.data(), &listenerPos);
+      listener[0x94] = l.spatialized;
+      SpatialFrame base;
+      for (unsigned j = 0; j < 3; ++j) {
+        base.front[j] = real(-1, 1); base.up[j] = real(-1, 1); base.position[j] = real(-10, 10);
+      }
+      base.spread = real(-2, 2); base.focus = real(-2, 2); base.minimum = real(-2, 2); base.channelMask = rng();
+      if (n % 13 == 0) {
+        base.front[n % 3] = std::bit_cast<float>(uint32_t(0x80000000u & rng()));
+        base.up[n % 3] = std::bit_cast<float>(uint32_t(rng() & 0x807fffff));
+      }
+      const unsigned count = 1 + rng() % 8;
+      std::vector<AttenuationRay> rays(count);
+      std::vector<const AttenuationRay*> ptrs;
+      for (auto& ray : rays) {
+        SoundPosition pos;
+        for (unsigned j = 0; j < 3; ++j) {
+          pos.front[j] = real(-1, 1); pos.up[j] = real(-1, 1);
+          pos.position[j] = listenerPos.position[j] + real(-1000, 1000);
+        }
+        std::memcpy(ray.geometry, &pos, sizeof pos);
+        Put(&ray, 0x58, real(-10, 110)); Put(&ray, 0x5c, real(-10, 110));
+        Put(&ray, 0x60, real(0.01f, 10)); Put(&ray, 0x64, real(-10, 110));
+        Put(&ray, 0x70, real(-10, 110)); Put(&ray, 0x78, uint32_t(rng()));
+        ptrs.push_back(&ray);
+      }
+      Curve c;
+      c.scaling = 0;
+      c.points = {{0, real(-20, 120), uint32_t(rng() % 10)}, {500, real(-20, 120), 4},
+                  {5000, real(-20, 120), 4}};
+      RayCurve portSpread(c), portFocus(c);
+      std::array<uint8_t, 24> nativeSpread{}, nativeFocus{};
+      std::array<uint8_t, 100> spreadPoints{}, focusPoints{};
+      Put(nativeSpread.data(), 0, spreadPoints.data()); Put(nativeSpread.data(), 8, uint32_t(5));
+      Put(nativeFocus.data(), 0, focusPoints.data()); Put(nativeFocus.data(), 8, uint32_t(5));
+      buildCurve(nativeSpread.data(), c.points.data(), 3, 0);
+      buildCurve(nativeFocus.data(), c.points.data(), 3, 0);
+      const unsigned which = n % 5;
+      auto* spreadPtr = which & 1 ? &portSpread : nullptr;
+      auto* focusPtr = which & 2 ? &portFocus : nullptr;
+      void* nativeSpreadPtr = which & 1 ? nativeSpread.data() : nullptr;
+      void* nativeFocusPtr = which & 2 ? nativeFocus.data() : nullptr;
+      if (which == 4) {
+        spreadPtr = focusPtr = &portSpread;
+        nativeSpreadPtr = nativeFocusPtr = nativeSpread.data();
+      }
+      portSpread.segment = portFocus.segment = 1;
+      Put(nativeSpread.data(), 0x10, 1u); Put(nativeFocus.data(), 0x10, 1u);
+      if (n % 31 == 0) {
+        base.front[n % 3] = std::bit_cast<float>(0x7fc12345u);
+        base.up[(n + 1) % 3] = std::bit_cast<float>(0xffc98765u);
+      }
+      const bool transform = rng() & 1;
+      const uint8_t type = rng() % 4;
+      std::vector<SpatialFrame> want(count), got(count);
+      prepare(&base, count, ptrs.data(), transform, type, listener.data(), nativeSpreadPtr, nativeFocusPtr, want.data());
+      PrepareRayFrames(base, ptrs, transform, type, l, spreadPtr, focusPtr, got);
+      check(want.data(), got.data(), count * sizeof(SpatialFrame), n, "spatial frames");
+      check(nativeSpread.data() + 0x10, &portSpread.segment, 4, n, "spread cursor");
+      check(nativeFocus.data() + 0x10, &portFocus.segment, 4, n, "focus cursor");
+    }
   }
   simd::setcsr(oldCsr);
-  std::printf("wwise position: 400000 geometry + 200000 selection cases, %zu checks, %zu mismatches\n", checks, bad);
+  std::printf("wwise position: 400000 geometry + 200000 selection + 100000 spatial cases, %zu checks, %zu mismatches\n", checks, bad);
   return bad ? 1 : 0;
 }

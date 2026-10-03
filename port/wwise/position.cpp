@@ -2,6 +2,7 @@
 
 #include <bit>
 #include <cstring>
+#include <stdexcept>
 
 #include "tse/simd.h"
 
@@ -107,6 +108,85 @@ std::array<float, 2> ListenerAngles(const AudioListener& listener, const Attenua
   float elevation = add_ss(AnglePolynomial(Abs(y)), F(0x3d06871e));
   if (Below(y, 0)) elevation = Neg(elevation);
   return {azimuth, elevation};
+}
+
+void PrepareRayFrames(const SpatialFrame& base, std::span<const AttenuationRay* const> rays,
+                      bool transform, uint8_t type, const AudioListener& listener,
+                      RayCurve* spread, RayCurve* focus, std::span<SpatialFrame> out) {
+  if (out.size() != rays.size()) throw std::invalid_argument("spatial frame/ray count");
+  if (!listener.spatialized) {
+    for (auto& frame : out) frame = SpatialFrame{};
+    return;
+  }
+  const auto dotXYZ = [](const auto& a, const auto& b) {
+    return add_ss(add_ss(mul_ss(a[0], b[0]), mul_ss(a[1], b[1])), mul_ss(a[2], b[2]));
+  };
+  for (size_t i = 0; i < rays.size(); ++i) {
+    const auto& ray = *rays[i];
+    auto& frame = out[i];
+    frame = base;
+    std::array<std::array<float, 3>, 3> matrix{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    std::array<float, 3> delta{};
+    if (type) {
+      const SoundPosition emitter = Position(ray);
+      if (type == 2) {
+        const auto& f = emitter.front;
+        const auto& u = emitter.up;
+        const std::array<float, 3> right{
+          sub_ss(mul_ss(f[2], u[1]), mul_ss(f[1], u[2])),
+          sub_ss(mul_ss(f[0], u[2]), mul_ss(u[0], f[2])),
+          sub_ss(mul_ss(u[0], f[1]), mul_ss(f[0], u[1]))};
+        for (unsigned j = 0; j < 3; ++j) {
+          matrix[0][j] = Dot(listener.basis[j], right);
+          matrix[1][j] = dotXYZ(listener.basis[j], u);
+          matrix[2][j] = dotXYZ(listener.basis[j], f);
+        }
+      }
+      const auto displacement = Delta(emitter.position, listener.position);
+      float scale;
+      std::memcpy(&scale, ray.filters + 8, sizeof scale);
+      const float inverseScale = div_ss(1, scale);
+      for (unsigned j = 0; j < 3; ++j) delta[j] = mul_ss(Dot(displacement, listener.basis[j]), inverseScale);
+      float raySpread, rayFocus, spreadLimit;
+      std::memcpy(&raySpread, ray.filters, sizeof raySpread);          // ray+58
+      std::memcpy(&spreadLimit, ray.filters + 4, sizeof spreadLimit);  // ray+5c
+      std::memcpy(&rayFocus, ray.reserved, sizeof rayFocus);           // ray+70
+      if (spread || focus) {
+        const float x2 = mul_ss(delta[0], delta[0]), y2 = mul_ss(delta[1], delta[1]);
+        // Native focus-only path adds X,Y; the spread path adds Y,X (NaN operand order matters).
+        const float distance = simd::sqrt_ss(add_ss(spread ? add_ss(y2, x2) : add_ss(x2, y2),
+                                                   mul_ss(delta[2], delta[2])));
+        if (spread) raySpread = spread->Eval(distance);
+        if (focus) rayFocus = focus->Eval(distance);
+      }
+      constexpr float percent = F(0x3c23d70a);  // 0x5301270
+      frame.spread = mul_ss(mul_ss(Min(spreadLimit, raySpread), frame.spread), percent);
+      frame.focus = mul_ss(mul_ss(rayFocus, frame.focus), percent);
+      uint32_t mask;
+      std::memcpy(&mask, ray.reserved + 8, sizeof mask);  // ray+78
+      frame.channelMask &= mask;
+    }
+    if (transform) {
+      const auto front = frame.front, up = frame.up, pos = frame.position;
+      for (unsigned j = 0; j < 3; ++j) {
+        frame.front[j] = add_ss(add_ss(mul_ss(front[0], matrix[0][j]), mul_ss(matrix[1][j], front[1])),
+                                mul_ss(matrix[2][j], front[2]));
+        frame.up[j] = add_ss(add_ss(mul_ss(up[0], matrix[0][j]), mul_ss(matrix[1][j], up[1])),
+                             mul_ss(up[2], matrix[2][j]));
+      }
+      frame.position[0] = add_ss(add_ss(mul_ss(matrix[2][0], pos[2]), mul_ss(matrix[0][0], pos[0])),
+                                  add_ss(mul_ss(matrix[1][0], pos[1]), delta[0]));
+      frame.position[1] = add_ss(add_ss(mul_ss(matrix[2][1], pos[2]), mul_ss(matrix[0][1], pos[0])),
+                                  add_ss(mul_ss(matrix[1][1], pos[1]), delta[1]));
+      frame.position[2] = add_ss(add_ss(mul_ss(matrix[0][2], pos[0]), mul_ss(matrix[1][2], pos[1])),
+                                  add_ss(mul_ss(matrix[2][2], pos[2]), delta[2]));
+    } else {
+      frame.front = matrix[2];
+      frame.up = matrix[1];
+      frame.position = delta;
+    }
+    std::memcpy(&frame.minimum, ray.filters + 12, sizeof frame.minimum);  // ray+64
+  }
 }
 
 RaySelection SelectListenerRays(std::span<const AttenuationRay> rays, uint64_t listener,

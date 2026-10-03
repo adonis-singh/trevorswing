@@ -37,3 +37,22 @@ libraries; shared publication of this addition pending. It leaves panning/channe
 matrices and Player binding open. RE chain for next step in scratch/character-audio:
 ray-geometry.asm is4db9730 panner dispatch; panner.asm is2D fallback4db9570;
 source swing-port/attenuation_rays.asm is spatial preparation4db7870.
+
+## 2026-10-03 20:15 — Spatial frame preparation
+
+Selection/spread1c7301ee3 published070ff631e Linux/Windows PASS, shared position
+oracle4,004,194 checks/0. Then ported native4db7870 preparation into the same module:
+source frame composition, listener-relative/nonoriented/oriented emitters, exact
+scale/distance, curve aliases, spread/focus and channel mask. Original native table
+builder/evaluator execute in the oracle; no preparation math callbacks are stubbed.
+700k combined cases/4,303,579 checks/0 native and portable. Includes100k preparations
+of1..8 rays across both float modes, varied curves/interpolations and special source
+orientation values. Evidence position-oracle.log, position-portable.log; shared
+publication pending for preparation. Existing suite052d67acb11/11 remains valid.
+
+The recorded reader correctly rejects old dev/swing-contexts (no ak_ray_position),
+0 rays/2 failures, rather than claiming an empty pass; position-missing-hook.log.
+New source capture remains harness-owned/pending. No Player or audio/render claim.
+Next downstream native panner4db9730 calls4dc50e0 (speaker-panner.asm),4db8a30,
+4dc7f10; the2D fallback is4db9570 ->4dc79d0. This is necessary before full positioned
+Player wiring. Parameter manager subscriptions/value propagation also remain open.
