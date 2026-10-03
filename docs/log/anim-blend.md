@@ -800,3 +800,17 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
 Next: isolate entity pose scheduling/modifier paths and fall-mode delivery. Inherited cloth corrected finish-load
 paths are retraced/relifted on engine-world; suit/take comparison running. Audio attenuation remains pending
 against repaired hdr-ground; no game/render was produced by this work.
+
+### 2026-10-03 12:25 — Bind-pose metadata and landing event payloads
+
+Empty-only commands produce correct native bind matrices but no clip hash stream. Run now fills the public
+Pose::hashes from the rig's model joints only when the stream is entirely zero. Numeric pose/root output is
+unchanged. Published e27161f2: Peter/Miles 2000 modified trees each, 28000 checks/0. Logs
+pose_{peter,miles}_empty.log under data/scratch/anim-blend.
+
+The native transition-window event export includes AllowHeroTransitionEvent ad5d536a and Lock/Unlock
+74afcc3f/cfa2c928. AllowedTransitions 6b90827d is an array of enum names in the asset, not a scalar; its
+7-bit flag mapping comes from names .data9ac67d0 and values9ac67b0. da4dad75 merged e5d76f62. Rebuilt
+both caches atomically: Peter20/Miles31 Allow events, no reachable Lock/Unlock. Every prior class, clip
+metadata, sync stream, group and event stays byte-identical (parsed audit). Evidence
+transition_export_audit.log. Landing hosting remains lead-owned; no new whole-set/Feel verification.
