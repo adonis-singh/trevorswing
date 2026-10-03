@@ -17,9 +17,10 @@
 // +0x538/+0x5b0/+0x628 from SwingAnim::rootMotion (clip root tracks, not the engine's codec), so the processor times and moves the clips the
 // host plays. Facing requests 0x28c8f30 run msm2::anim::RequestFacing on the host graph's layer 0.
 //
-// The flight shake, its fade and the exit shake run on HostShakes (msm2host/camera_shake.h).
-// Not MSM2 here (each marked STAND-IN in launch.cpp): the depth of field request, sounds, the hero signals and
-// messages, the plant entity (td +0x48), hero component 0xc22b210 (mover time scales,
+// The flight shake, its fade and the exit shake run on HostShakes (msm2host/camera_shake.h); the driver camera
+// (vf20 in enter(), the callback in camera()) is msm2/launch_camera.h on LaunchHost::Camera().
+// Not MSM2 here (each marked STAND-IN in launch.cpp): the depth of field request, HeroLocal +0x12c, sounds, the
+// hero signals and messages, the plant entity (td +0x48), hero component 0xc22b210 (mover time scales,
 // lifted feet) and HeroMoverManager's velocity offsets. The processor's mover writes go to the hero's MoverStandard
 // image (LaunchFrame::mover). The payloads of
 // the zip and planted clip events are not decoded and throw. LS targets are static LedgePaths: no CustomPointLaunch, BendableLine, bone
@@ -32,6 +33,7 @@
 #include <string>
 
 #include "msm2/launch.h"
+#include "msm2/launch_camera.h"
 #include "msm2/launch_tm.h"
 #include "msm2/ledge.h"
 #include "traversal.h"
@@ -117,6 +119,10 @@ public:
     virtual int32_t CameraForcedMode1() = 0;  // cm +0x790: FollowController forced mode slot 1
     virtual void CameraClearMode1() = 0;      // 0xf7bfc0(cm+0x3a8, 1)
     virtual void CameraTargetMode() = 0;      // cm +0x80 = 1, +0x84 = 2
+    virtual uint32_t CameraSlot0() = 0;       // cm +0x220: override slot 0's handle
+    virtual void CameraSlot0Release() = 0;    // 0x105c380(cm, 0, 1)
+    // The driver camera vf20..vf27 (msm2/launch_camera.h).
+    virtual msm2::launch::LaunchCameraManager& Camera() = 0;
 };
 
 class HostLaunch {
@@ -136,7 +142,8 @@ public:
     // Callers and flags: swing CheckTransitions (0, point id), air states (0x100010, 0), the zip crest (0x601, 0),
     // wall run (0x4000, 0), air tricks (0x100010, 0).
     Start start(uint32_t flags, uint32_t arg3, const LaunchFrame& f, LaunchHost& h);
-    // HeroStateZipToPointLaunchLocal::OnEnter 0x13a5300, then the processor OnEnter vf11 0x1399e70.
+    // HeroStateZipToPointLaunchLocal::OnEnter 0x13a5300, the processor OnEnter vf11 0x1399e70, then the driver's
+    // camera vf20 0x13a9650 (testset/point_launch frame 185: after OnEnter, before the camera update).
     void enter(const LaunchFrame& f, LaunchHost& h);
     // CheckTransitions 0x13a5ae0. true: a transition was taken through `h` and OnExit 0x13a6ba0 ran.
     bool check(const LaunchFrame& f, LaunchHost& h);
@@ -152,6 +159,10 @@ public:
     Motion motion(const LaunchFrame& f, LaunchHost& h, World& w);
     // Batch B 0x13a8b30 (after HostPerch::frame()).
     void batchB(const LaunchFrame& f, World& w);
+    // The driver's camera callback 0x13a9610 (StateUpdateCameraCallbackEvent, inside HeroCameraManager::Update
+    // before the target update): UpdateEntityMatrices 0x13abe50, then vf21 0x13a7290 with the camera's dt. f has
+    // the moved hero.
+    void camera(const LaunchFrame& f, LaunchHost& h, World& w);
 
     bool active() const;
     const msm2::launch::ZipToPointLaunchLocal& driver() const;

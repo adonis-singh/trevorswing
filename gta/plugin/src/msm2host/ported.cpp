@@ -301,6 +301,7 @@ public:
         groundEnv_.o = this;
         freeRunLaunchEnv_.o = this;
         launchHost_.o = this;
+        launchCam_.o = this;
         zipHost_.o = this;
         zipCamera_.o = this;
         shakerWorld_.o = this;
@@ -803,6 +804,11 @@ private:
         // The web-zip driver OnEnter 0x1394260 (zip and AutoLaunchSling) registers 0x1396a10 -> vf20 0x1395320:
         // with +0x314 (the entry effects set camera mode 3), 0x1061090(cm, 0, actor position, 0).
         if (move_ == Move::Zip && zip_.driver().f314) camTarget_.at(xyz(moved.r[3]), 0);
+        if (move_ == Move::LaunchPull) {
+            LaunchFrame f = launchFrameIn();
+            f.dt = dt;
+            launch_.camera(f, launchHost_, *world_);
+        }
         if (move_ == Move::WallCrawl) crawl_->cameraCallback(crawlFrameIn());
         camera_.targetFrame(dt, camWorld_);
         camera_.update(false, camWorld_);
@@ -1910,6 +1916,46 @@ private:
         int32_t CameraForcedMode1() override { return o->camera_.controller().mode_req[1]; }
         void CameraClearMode1() override { o->camera_.clearMode(1); }
         void CameraTargetMode() override { o->camera_.targetMode(1, 2); }
+        uint32_t CameraSlot0() override { return o->camera_.slotHandle(0); }
+        void CameraSlot0Release() override { o->camera_.clearSlot(0, true); }
+        msm2::launch::LaunchCameraManager& Camera() override { return o->launchCam_; }
+    };
+
+    struct LaunchCameraImpl final : msm2::launch::LaunchCameraManager {
+        Ported* o = nullptr;
+        Mat4 CameraTarget() override { return o->camera_.target().mat; }
+        Mat4 CameraMatrix() override { return o->camera_.matrix(); }
+        msm2::Mat3 CameraRotation() override {
+            const Mat4& m = o->camera_.matrix();
+            return {{xyz(m.r[0]), xyz(m.r[1]), xyz(m.r[2])}};
+        }
+        void TargetMode(int32_t mode, int32_t release) override { o->camera_.targetMode(mode, release); }
+        void TargetAt(const Vec3& p, uint32_t flags) override { o->camTarget_.at(p, flags); }
+        void TargetFlagsA0() override { o->camera_.targetState().src.flags |= 0xa0; }
+        void ForceMode(int32_t mode) override { o->camera_.forceMode(mode, 1); }
+        void ModeReselect() override {
+            o->camera_.controller().ebd = 1;
+            o->camera_.controller().m6_active = 0;
+        }
+        void Mode6Freeze(bool on) override { o->camera_.controller().m6_eb = on; }
+        void Mode6Dir(const Vec3& d) override {
+            o->camera_.controller().m6_set_68 = d;
+            o->camera_.controller().m6_set_68_on = 1;
+        }
+        void Mode2BLocal(const Vec3& v) override { o->camera_.controller().m2_b_local = v; }
+        void SwingCamVelocity(const Vec3& v) override {
+            o->camera_.controller().swingcam.vel_ovr = v;
+            o->camera_.controller().swingcam.vel_ovr_on = 1;
+        }
+        Vec3 PivotOffset() override {
+            return msm2::camera::FollowController_Pivot(o->camera_.controller(), o->camera_.target().mat);
+        }
+        void PivotPoint(const Vec3& p) override { o->camera_.pivotPoint(p); }
+        void PivotRelease() override { o->camera_.pivotRelease(); }
+        void BlenderSnap() override { msm2::camera::CameraTargetBlender_Snap(o->camera_.blender(), false); }
+        uint32_t Settle(const msm2::camera::CameraSettleDesc& d) override {
+            return o->camera_.settleSlot(0, d, o->now_);
+        }
     };
 
     // ---- wall run (HostWallRun: TransitionWallRun from the air and swing checks, HeroStateWallRunMove and
@@ -4244,6 +4290,7 @@ private:
     float meleeHold_ = -1;  // seconds X (melee) has been held since the frame it was pressed, -1 when up
     bool kickStart_ = false;
     LaunchHostImpl launchHost_;
+    LaunchCameraImpl launchCam_;
     LaunchFrame launchIn_{};                   // this frame's launch inputs (start, check, motion, then batch B)
     alignas(8) uint8_t prompt_[0x320] = {};    // input object +0xba80: the button prompt slots
     bool launchReq_ = false;                   // the swing's CheckTransitions requested the launch

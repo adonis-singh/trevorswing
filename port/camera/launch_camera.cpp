@@ -65,32 +65,32 @@ int32_t LaunchCamera_Mode(const ZipToPointLaunchLocal& d, bool landed) {
   return (d.Flags3a6 & 6) ? 6 : 8;
 }
 
-void LaunchCamera_Pivot(ZipToPointLaunchLocal& d, LaunchCameraEnv& e) {
+void LaunchCamera_Pivot(ZipToPointLaunchLocal& d, LaunchCameraManager& cm) {
   if (!(d.Flags3a8 & 2)) return;
-  const Mat4 m = e.CameraTarget();
-  const Vec3 v = e.PivotOffset();
+  const Mat4 m = cm.CameraTarget();
+  const Vec3 v = cm.PivotOffset();
   const Vec4* r = m.r;
-  e.PivotPoint(V(((sf(r[0].x) * v.x + sf(r[1].x) * v.y) + sf(r[2].x) * v.z) + r[3].x,
+  cm.PivotPoint(V(((sf(r[0].x) * v.x + sf(r[1].x) * v.y) + sf(r[2].x) * v.z) + r[3].x,
                  ((sf(r[0].y) * v.x + sf(r[1].y) * v.y) + sf(r[2].y) * v.z) + r[3].y,
                  ((sf(r[0].z) * v.x + sf(r[1].z) * v.y) + sf(r[2].z) * v.z) + r[3].z));
   d.Flags3a8 |= 4;
 }
 
-void LaunchCamera_Release(ZipToPointLaunchLocal& d, LaunchCameraEnv& e) {
-  if (!(d.Flags3a8 & 2) || e.Flying()) return;
-  e.PivotRelease();
+void LaunchCamera_Release(ZipToPointLaunchLocal& d, LaunchCameraQueries& q, LaunchCameraManager& cm) {
+  if (!(d.Flags3a8 & 2) || q.Flying()) return;
+  cm.PivotRelease();
   d.Flags3a8 &= 0xf9;
 }
 
-void LaunchCamera_Enter(ZipToPointLaunchLocal& d, LaunchCameraEnv& e) {
-  if (d.F371 == 0 && !(d.Flags3aa & 4) && e.TargetMover()) d.F371 = 1;
+void LaunchCamera_Enter(ZipToPointLaunchLocal& d, LaunchCameraQueries& q, LaunchCameraManager& cm) {
+  if (d.F371 == 0 && !(d.Flags3aa & 4) && q.TargetMover()) d.F371 = 1;
   if (d.F371 < 2) {
-    d.CamPoint = Pos(e.CameraTarget());
-    const Vec3 a = e.ActorPosition();
+    d.CamPoint = Pos(cm.CameraTarget());
+    const Vec3 a = q.ActorPosition();
     const sf ox = sf(d.CamPoint.x) - a.x, oy = sf(d.CamPoint.y) - a.y, oz = sf(d.CamPoint.z) - a.z;
     d.CamOffset = V(ox, oy, oz);
-    e.TargetMode(3, 2);
-    e.TargetAt(d.CamPoint, 0);
+    cm.TargetMode(3, 2);
+    cm.TargetAt(d.CamPoint, 0);
     if (d.Flags3aa & 4) {
       d.CamPoint = LocalA(d, d.CamPoint);
       const Vec4* I = d.TargetInv.r;
@@ -99,28 +99,28 @@ void LaunchCamera_Enter(ZipToPointLaunchLocal& d, LaunchCameraEnv& e) {
     }
     const int32_t mode = LaunchCamera_Mode(d, false);
     if (mode != -1) {
-      e.ForceMode(mode);
+      cm.ForceMode(mode);
       d.F36c = mode;
     }
-    e.TargetFlagsA0();
+    cm.TargetFlagsA0();
   } else if (d.F371 == 2) {
-    e.TargetMode(1, 2);
+    cm.TargetMode(1, 2);
   }
   d.Flags3a8 = uint8_t((d.Flags3a8 & 0xfe) | ((d.Flags3a9 & 6) ? 1 : 0));
-  if (d.Flags3a9 & 6) e.Mode6Freeze(true);
-  if (d.Flags3a9 & 0x60) e.Mode2BLocal(e.MoverSurfaceNormal());
+  if (d.Flags3a9 & 6) cm.Mode6Freeze(true);
+  if (d.Flags3a9 & 0x60) cm.Mode2BLocal(q.MoverSurfaceNormal());
   if (d.Flags3a9 & 0x60) d.Flags3a8 |= 2;
-  LaunchCamera_Pivot(d, e);
-  if (d.F372 == 0 && e.CameraMatrix().r[2].y > F(0x3f4ccccd)) d.F372 = 2;
+  LaunchCamera_Pivot(d, cm);
+  if (d.F372 == 0 && cm.CameraMatrix().r[2].y > F(0x3f4ccccd)) d.F372 = 2;
 }
 
-void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt_, LaunchCameraEnv& e) {
+void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt_, LaunchCameraQueries& q, LaunchCameraManager& cm) {
   const sf dt = dt_;
-  const bool launching = e.Window0();
-  const bool flying = e.Flying();
-  const sf T = e.TimeToTarget();
-  sf T2 = e.TimeToFinish();
-  if (!flying) e.HeroLocal12c(F(0x41f00000));
+  const bool launching = q.Window0();
+  const bool flying = q.Flying();
+  const sf T = q.TimeToTarget();
+  sf T2 = q.TimeToFinish();
+  if (!flying) q.HeroLocal12c(F(0x41f00000));
   const Mat4& W = d.TargetWorld;
   sf px = d.CamPoint.x, py = d.CamPoint.y, pz = d.CamPoint.z;
   sf ox = d.CamOffset.x, oy = d.CamOffset.y, oz = d.CamOffset.z;
@@ -138,10 +138,10 @@ void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt_, LaunchCameraEnv& e
   if (flying) {
     Vec3 p;
     if (!(d.Flags3a9 & 0x40)) {
-      p = e.ActorPosition();
-      e.TargetAt(p, 1);
+      p = q.ActorPosition();
+      cm.TargetAt(p, 1);
     } else {
-      p = Pos(e.CameraTarget());
+      p = Pos(cm.CameraTarget());
     }
     if (d.Flags3aa & 4) {
       const sf qx = sf(p.x) - W.r[3].x, qy = sf(p.y) - W.r[3].y, qz = sf(p.z) - W.r[3].z;
@@ -155,7 +155,7 @@ void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt_, LaunchCameraEnv& e
   }
 
   if (!launching) {
-    const Vec3 v = e.MoverVelocity();
+    const Vec3 v = q.MoverVelocity();
     d.CamVel[1] = d.CamVel[0];
     d.CamVel[0] = v;
     const sf l0 = Len(d.CamVel[1]), l1 = Len(d.CamVel[0]);
@@ -165,11 +165,11 @@ void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt_, LaunchCameraEnv& e
     const sf q = (x * x + y * y) + z * z;
     const sf k = L / sqrt_ss(q);
     const bool tiny = q < kEps;
-    e.SwingCamVelocity(V(tiny ? L : k * x, tiny ? k0 : k * y, tiny ? k0 : k * z));
+    cm.SwingCamVelocity(V(tiny ? L : k * x, tiny ? k0 : k * y, tiny ? k0 : k * z));
   }
 
-  const Mat4 H = e.Hero();
-  const Vec3 tgt = Pos(e.ProcTarget());
+  const Mat4 H = q.Hero();
+  const Vec3 tgt = Pos(q.ProcTarget());
   const sf dz = sf(tgt.z) - pz, dx = sf(tgt.x) - px, dy = sf(tgt.y) - py;
   const sf hx = H.r[3].x, hy = H.r[3].y, hz = H.r[3].z;
   if (d.F371 == 0) {
@@ -196,7 +196,7 @@ void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt_, LaunchCameraEnv& e
       const sf elev = fabs_bits(sf(Atan2(dir.y, float(LenXZ_MaxXZ_SumXZ(dir.x, dir.z)))) * F(0xc2652ee0));
       const sf g1 = k1 - Ramp(float(elev), 20.0f, 55.0f);
       const sf w1 = sqrt_ss(g1) * g1;
-      const sf view = sf(AngleBetween(dir, e.CameraRotation().r[2])) * kDeg;
+      const sf view = sf(AngleBetween(dir, cm.CameraRotation().r[2])) * kDeg;
       const sf g2 = k1 - Ramp(float(view), 25.0f, 75.0f);
       const sf old = d.CamWeight;
       w = fmin_sse(old, fmin_sse(g2, w1));
@@ -223,7 +223,7 @@ void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt_, LaunchCameraEnv& e
   } else {
     const sf f = T >= sf(F(0x38d1b717)) ? Sat(dt / T) : k1;
     const sf g = k1 - f;
-    const Vec3 a = e.ActorPosition();
+    const Vec3 a = q.ActorPosition();
     pz = g * oz + a.z;
     py = g * oy + a.y;
     px = g * ox + a.x;
@@ -234,7 +234,7 @@ void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt_, LaunchCameraEnv& e
   const sf tz = st * dz, ty = st * dy, tx = st * dx;
   const sf toTarget = k0 < mt ? sqrt_ss((tx * tx + ty * ty) + tz * tz) * mt : k0;
   Vec3 hit;
-  const bool got = e.FloorHit(d.F1c0, &hit);
+  const bool got = q.FloorHit(d.F1c0, &hit);
   d.F1c0 = 0xffff;
   sf y;
   if (got) {
@@ -248,12 +248,12 @@ void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt_, LaunchCameraEnv& e
     y = hy;
   }
   py = y;
-  const Vec3 a = e.ActorPosition();
+  const Vec3 a = q.ActorPosition();
   const sf cz = pz - a.z, cy = py - a.y, cx = px - a.x;
   const Vec3 P = V(px, py, pz);
-  e.TargetAt(P, 1);
+  cm.TargetAt(P, 1);
   if (toTarget > k1 && (d.Flags3a6 & 8))
-    d.F1c0 = e.FloorSweep(V(px, py + F(0x3eb33333), pz), V(px, py - 10.0f, pz));
+    d.F1c0 = q.FloorSweep(V(px, py + F(0x3eb33333), pz), V(px, py - 10.0f, pz));
   if (d.Flags3aa & 4) {
     d.CamPoint = LocalA(d, P);
     d.CamOffset = LocalA(d, cx, cy, cz);
@@ -263,11 +263,11 @@ void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt_, LaunchCameraEnv& e
   }
 }
 
-void LaunchCamera_Reaim(ZipToPointLaunchLocal& d, LaunchCameraEnv& e) {
+void LaunchCamera_Reaim(ZipToPointLaunchLocal& d, LaunchCameraQueries& q, LaunchCameraManager& cm) {
   if (!d.F372) return;
-  sf T = e.TimeToTarget();
-  const Mat4 tgt = e.ProcTarget();
-  const Mat4 cam = e.CameraMatrix();
+  sf T = q.TimeToTarget();
+  const Mat4 tgt = q.ProcTarget();
+  const Mat4 cam = cm.CameraMatrix();
   const Vec3 fwd{cam.r[2].x, cam.r[2].y, cam.r[2].z};
   const sf down = sf(NegElev(fwd)) * kDeg;
   const bool one = d.F372 == 1;
@@ -307,32 +307,32 @@ void LaunchCamera_Reaim(ZipToPointLaunchLocal& d, LaunchCameraEnv& e) {
   s.timer = -1.0f;
   s.flags = one ? 10 : 12;
   s.mode = 0;
-  d.F1bc = e.Settle(s);
+  d.F1bc = cm.Settle(s);
   d.Flags3a7 = uint8_t((d.Flags3a7 & 0xfe) | (one ? 1 : 0));
   d.F372 = 0;
 }
 
-void LaunchCamera_Update(ZipToPointLaunchLocal& d, float dt, LaunchCameraEnv& e) {
-  const bool flying = e.Flying();
-  const sf T = e.TimeToTarget();
+void LaunchCamera_Update(ZipToPointLaunchLocal& d, float dt, LaunchCameraQueries& q, LaunchCameraManager& cm) {
+  const bool flying = q.Flying();
+  const sf T = q.TimeToTarget();
   if ((d.Flags3a8 & 1) && !flying && (d.Flags3a6 & 4)) {
-    const Vec3 t = Pos(e.ProcTarget());
-    const Vec3 a = e.ActorPosition();
+    const Vec3 t = Pos(q.ProcTarget());
+    const Vec3 a = q.ActorPosition();
     const XZ n = NormXZ_MaxZ0X(sf(t.x) - a.x, sf(t.z) - a.z);
-    e.ModeReselect();
-    e.Mode6Freeze(false);
-    e.Mode6Dir({float(n.x), 0.0f, float(n.z)});
+    cm.ModeReselect();
+    cm.Mode6Freeze(false);
+    cm.Mode6Dir({float(n.x), 0.0f, float(n.z)});
     d.Flags3a8 &= 0xfe;
   }
   const int32_t mode = LaunchCamera_Mode(d, !flying);
   if (mode != d.F36c) {
-    e.ForceMode(mode);
+    cm.ForceMode(mode);
     d.F36c = mode;
   }
-  if (d.F372 && !flying && !(T >= sf(0.75f))) LaunchCamera_Reaim(d, e);
-  if (d.F371 <= 1) LaunchCamera_Follow(d, dt, e);
-  LaunchCamera_Release(d, e);
-  if ((d.Flags3a8 & 2) && e.TimeInState() > F(0x3dcccccd)) e.BlenderSnap();
+  if (d.F372 && !flying && !(T >= sf(0.75f))) LaunchCamera_Reaim(d, q, cm);
+  if (d.F371 <= 1) LaunchCamera_Follow(d, dt, q, cm);
+  LaunchCamera_Release(d, q, cm);
+  if ((d.Flags3a8 & 2) && q.TimeInState() > F(0x3dcccccd)) cm.BlenderSnap();
 }
 
 }  // namespace msm2::launch

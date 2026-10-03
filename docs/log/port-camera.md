@@ -517,3 +517,31 @@ peter_wallcrawl: head 2.607 m offset step at 442 (crawl -> jump); branch none ab
 (MSM2 also 442-449) and then follows at ~0.12 m/frame (MSM2 0.153). Same state sequence. Still in both: a 2.26 m
 pull-in at 151 (fall, 3 frames before the zip). camera_host free on dev/perch-crawl6 has no gap there (0.000 m), so it
 comes from the GTA world, most likely camera collision. Sheet data/scratch/camera-port/tj_sheet2.jpg.
+
+## 2026-10-03 02:14 Web zip camera point
+
+The web-zip driver OnEnter 0x1394260 (zip and AutoLaunchSling) registers 0x1396a10 -> vf20 0x1395320, which with
++0x314 (set by the entry effects with camera mode 3) puts the target point on the actor every frame
+(0x1061090(cm, 0, actor, 0)). The host left the point where the entry put it, so the camera stayed behind while
+Trevor zipped away. tse_game sbs peter_wallcrawl: during the second zip the flat camera distance is 4.89-5.05 m (head
+4.96 -> 9.30 m; MSM2 ~5.2 m), max step 0.37 m. Sheet data/scratch/camera-port/zc_sheet.jpg.
+
+## 2026-10-03 02:14 ZipTo point launch camera port
+
+HeroStateZipToPointLaunchLocal / ZipToGroundLocal vf20 0x13a9650, vf21 0x13a7290, vf22 0x13a74c0 (follow), vf23
+0x13a8280 (re-aim settle "PointLaunchWindow"), vf24 0x13a8670 / vf25 0x13a87b0 (pivot), vf27 0x13a8a20 (forced mode)
+and processor vf+0xa8 0x139b110 in port/camera/launch_camera.cpp. Driver +0x338..+0x36b laid out (CamPoint,
+CamOffset, CamVel[2], CamWeight); the constructor 0x1399ae0 and OnEnter leave +0x344..+0x36b alone, so they carry
+over between launches. launch_camera_oracle: 100k cases (vf20 30k, vf21 70k, 28k flying, 5.5k re-aims, 13k floor
+sweeps) + 25k vf+0xa8, 0 mismatches; mutations of the 3.75 limit, a settle constant and the lag exponent caught.
+vf20 runs after OnEnter, before the camera update (testset/point_launch 185; the callback 0x13a9610 runs inside
+that frame's camera update, before the target update).
+
+## 2026-10-03 02:31 charge_jump hand-over camera step
+
+sbs-20261003-004239 row 223 (GTA idle -> hosted HeroStateJump at 58 m/s): feelcheck cut_excess 1.78 m. MSM2's own
+camera does the same: dev/peter_charge_jump takeoff frame 4389, eye y +1.37, +3.24, +3.55 m (host hcam z +1.32,
++3.18, +3.49) while the hero moves +2.96, +3.04. The export hero position (sbs_host.msm2_export) is the position before
+the frame's move: over the whole recording eye[f] - hero[f+1] has offset steps p99 0.49 m / mean 0.039 against
+0.93 / 0.065 for eye[f] - hero[f], and at the takeoff the eye rises a frame before the exported hero. msm2_limits.json
+pairs eye[f] with hero[f]. Handed to gta-host (msm2limits.py) and sidebyside.

@@ -14,8 +14,8 @@
 
 namespace msm2::launch {
 
-struct LaunchCameraEnv {
-  // The processor (0x29bd7b0 of +0x1b4).
+// The processor (0x29bd7b0 of +0x1b4), the hero and the collision.
+struct LaunchCameraQueries {
   virtual bool Flying() = 0;          // 0x13a0090(proc)
   virtual bool Window0() = 0;         // 0x13a0000(proc, 0)
   virtual float TimeToTarget() = 0;   // proc vf+0xa0 (0x139ab60)
@@ -24,12 +24,21 @@ struct LaunchCameraEnv {
   // The hero.
   virtual Vec3 ActorPosition() = 0;   // Driver_ActorPosition 0x29ba760(driver)
   virtual Mat4 Hero() = 0;            // [[driver+0x10]] (identity 0xa019980 when null)
-  virtual Vec3 MoverVelocity() = 0;   // [cache+0xf8] vf+0x80(&v, 0)
+  virtual Vec3 MoverVelocity() = 0;   // [cache+0xf8] vf+0x80(&v, 0): GetVelocity, platform included
   virtual Vec3 MoverSurfaceNormal() = 0;  // [cache+0xf8] +0x600
   virtual float TimeInState() = 0;    // 0x3673d70(driver)
   virtual bool TargetMover() = 0;     // 0x35357e0(0x28a8970(&+0x1d4)) != null: the target entity has a mover
   virtual void HeroLocal12c(float v) = 0;  // 0xf01f90([cache+0xa0], v): +0x12c = v
-  // HeroCameraManager.
+  // Collision: Coll_GetResult(&+0x1c0) (which sets the handle to 0xffff; the port does that) and
+  // CollResult_HitPosition 0x2bf1a40(result, 0); the sweep 0x2c00900(0x9f57530, &h, q, &from, &to, 0.2, 2, name)
+  // over the query 0x2bcdee0(q, 5), 0x2bd6cd0(q, 0), 0x2bd6bc0(q, [driver+0x10]), q +0x14 bit 0 cleared.
+  virtual bool FloorHit(uint32_t h, Vec3* pos) = 0;
+  virtual uint32_t FloorSweep(const Vec3& from, const Vec3& to) = 0;
+  virtual ~LaunchCameraQueries() = default;
+};
+
+// HeroCameraManager ([cache+0x108]).
+struct LaunchCameraManager {
   virtual Mat4 CameraTarget() = 0;    // vf36 0x1059a40 (vtable +0x120)(&m, 0): CameraTargetManual matrix
   virtual Mat4 CameraMatrix() = 0;    // vf16 (vtable +0x80)
   virtual Mat3 CameraRotation() = 0;  // vtable +0x78: rotation of vf16
@@ -47,12 +56,7 @@ struct LaunchCameraEnv {
   virtual void PivotRelease() = 0;    // 0xf7e040(cm+0x3a8)
   virtual void BlenderSnap() = 0;     // 0x1061ad0(cm, 0)
   virtual uint32_t Settle(const camera::CameraSettleDesc& d) = 0;  // 0x105fce0(cm, &h, 0, &d): h
-  // Collision: Coll_GetResult(&+0x1c0) (which sets the handle to 0xffff; the port does that) and
-  // CollResult_HitPosition 0x2bf1a40(result, 0); the sweep 0x2c00900(0x9f57530, &h, q, &from, &to, 0.2, 2, name)
-  // over the query 0x2bcdee0(q, 5), 0x2bd6cd0(q, 0), 0x2bd6bc0(q, [driver+0x10]), q +0x14 bit 0 cleared.
-  virtual bool FloorHit(uint32_t h, Vec3* pos) = 0;
-  virtual uint32_t FloorSweep(const Vec3& from, const Vec3& to) = 0;
-  virtual ~LaunchCameraEnv() = default;
+  virtual ~LaunchCameraManager() = default;
 };
 
 // Processor vf+0xa8 0x139b110: tt (vf+0xa0) plus the time of the arrival phases still to play: outside the
@@ -64,25 +68,25 @@ float TimeToFinish(const ZipToPointLaunch& p, float tt, QueryEngine& e);
 // CameraTargetManual position) and its offset from the hero +0x344, target mode 3 at that point, the forced mode
 // of vf27, cm +0xd0 |= 0xa0; +0x371 == 2: target mode 1. Then +0x3a8 bits 0 / 1 from +0x3a9, the mode 6 freeze,
 // the mode 2 B vector, vf24, and +0x372 = 2 when the camera looks down steeply (vf16 row 2 y > 0.8).
-void LaunchCamera_Enter(ZipToPointLaunchLocal& d, LaunchCameraEnv& e);
+void LaunchCamera_Enter(ZipToPointLaunchLocal& d, LaunchCameraQueries& q, LaunchCameraManager& cm);
 // vf21 0x13a7290: the mode 6 turn toward the target once the flight is over (+0x3a8 bit 0), the forced mode
 // when vf27 changes, the re-aim (+0x372, before 0.75 s to the target), vf22 while +0x371 <= 1, vf25, and the
 // blender snap while the pivot is held (+0x3a8 bit 1) after 0.1 s in the state.
-void LaunchCamera_Update(ZipToPointLaunchLocal& d, float dt, LaunchCameraEnv& e);
+void LaunchCamera_Update(ZipToPointLaunchLocal& d, float dt, LaunchCameraQueries& q, LaunchCameraManager& cm);
 // vf22 0x13a74c0: flying, the point is the hero (or the camera target with +0x3a9 bit 6); else it lags toward
 // the processor target, its horizontal distance from the hero held under 3.75 * +0x368 + 0.5 (+0x368 shrinks
 // with the elevation of the target and its angle off the view), its height the hero's (blended to the point's
 // own within 1 m of the target, or the floor sweep's hit), then 0x1061090 flags 1 and the next floor sweep.
 // +0x371 != 0: the point keeps its offset from the hero, released over the time to the target.
-void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt, LaunchCameraEnv& e);
+void LaunchCamera_Follow(ZipToPointLaunchLocal& d, float dt, LaunchCameraQueries& q, LaunchCameraManager& cm);
 // vf23 0x13a8280 (+0x372 set): re-aim toward the target forward (+0x372 == 1) or the view's flat forward turned
 // 5 / 45 deg about its side (skipped while the view is 5..45 deg down), override slot 0 "PointLaunchWindow";
 // +0x1bc = handle, +0x3a7 bit 0 = (+0x372 == 1); +0x372 = 0.
-void LaunchCamera_Reaim(ZipToPointLaunchLocal& d, LaunchCameraEnv& e);
+void LaunchCamera_Reaim(ZipToPointLaunchLocal& d, LaunchCameraQueries& q, LaunchCameraManager& cm);
 // vf24 0x13a8670 (+0x3a8 bit 1): the pivot at the mover pivot offset in the camera target frame, +0x3a8 |= 4.
-void LaunchCamera_Pivot(ZipToPointLaunchLocal& d, LaunchCameraEnv& e);
+void LaunchCamera_Pivot(ZipToPointLaunchLocal& d, LaunchCameraManager& cm);
 // vf25 0x13a87b0 (+0x3a8 bit 1, not flying): pivot release, +0x3a8 &= ~6.
-void LaunchCamera_Release(ZipToPointLaunchLocal& d, LaunchCameraEnv& e);
+void LaunchCamera_Release(ZipToPointLaunchLocal& d, LaunchCameraQueries& q, LaunchCameraManager& cm);
 // vf27 0x13a8a20: the camera mode to force (-1: none).
 int32_t LaunchCamera_Mode(const ZipToPointLaunchLocal& d, bool landed);
 

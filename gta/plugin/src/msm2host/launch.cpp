@@ -149,6 +149,7 @@ struct HostLaunch::Impl {
     alignas(16) L::ZipToPointLaunch p;
     bool live = false;
     bool pending = false;  // start() requested the launch; enter() has not run
+    bool launched = false;  // d holds a launch's driver
     double enterTime = 0.0;
     L::PointLaunchTD td{};
     const LaunchFrame* f = nullptr;
@@ -432,12 +433,16 @@ struct HostLaunch::Impl {
         uint32_t CameraMode() override { return uint32_t(m.host->CameraForcedMode1()); }
         void TrackerPerch() override { m.host->TrackerPerch(); }
         void CameraF7bfc0() override { m.host->CameraClearMode1(); }
-        // Bit 2 of +0x3a8 is the zip-to-wall driver's (docs/re/pointlaunch.md vf13 0x13b2f90).
-        void CameraF7e040() override { throw std::logic_error("launch OnExit: 0xf7e040 pivot reset (+0x3a8 bit 2)"); }
+        void CameraF7e040() override { m.host->Camera().PivotRelease(); }
         void CameraSet80() override { m.host->CameraTargetMode(); }
-        // cm +0x220 / +0x238 hold no target the launch set: the host never fills the camera target entity +0x1bc.
-        uint32_t CameraTarget(int) override { return 0; }
-        void ReleaseCameraTarget(int) override {}
+        // +0x1bc is the re-aim's slot 0 settle (vf23). cm +0x238 + 4 * slot (0x105c260) are the slots of the
+        // camera at cm+0x1ac, which the host does not have.
+        uint32_t CameraTarget(int i) override { return i == 0 ? m.host->CameraSlot0() : 0; }
+        void ReleaseCameraTarget(int i) override {
+            if (i != 0) throw std::logic_error("launch OnExit: 0x105c260 release of the cm+0x1ac camera's slot");
+            m.host->CameraSlot0Release();
+        }
+        // A settle no longer in slot 0 has left the host camera already.
         void DestroyEntity(uint32_t) override {}
         void HeroF144c5b0() override { m.host->AbilityLock(false); }
         void Obj60() override {}         // STAND-IN: no listener
@@ -550,6 +555,35 @@ struct HostLaunch::Impl {
         void ReleaseShake(uint32_t id) override { m.shakes.stop(id, 0.25f); }  // 0x1062330(cm, id, 0.25)
         Vec3 MoverVelocity() override { return m.f->moverVel; }
         float TimeInState() override { return m.timeInState(); }
+    };
+
+    // ---- driver camera vf20..vf27 --------------------------------------------------------------------------
+    struct CameraQ final : L::LaunchCameraQueries {
+        Impl& m;
+        explicit CameraQ(Impl& i) : m(i) {}
+        bool Flying() override { return L::IntroGroup(m.p); }
+        bool Window0() override { return L::WindowPhase(m.p); }
+        float TimeToTarget() override { return L::TimeToTarget(m.p, m.procQ); }
+        float TimeToFinish() override { return L::TimeToFinish(m.p, L::TimeToTarget(m.p, m.procQ), m.procQ); }
+        Mat4 ProcTarget() override { return toMat4(m.p.Target); }
+        Vec3 ActorPosition() override { return m.heroPos(); }
+        Mat4 Hero() override { return m.f->hero; }
+        Vec3 MoverVelocity() override { return m.f->moverVelPlatform; }
+        Vec3 MoverSurfaceNormal() override {
+            Vec3 n;
+            std::memcpy(&n, m.f->mover + 0x600, sizeof n);
+            return n;
+        }
+        float TimeInState() override { return m.timeInState(); }
+        bool TargetMover() override { return false; }  // LedgePaths have no mover
+        void HeroLocal12c(float) override {}  // STAND-IN: no HeroLocal ([cache+0xa0]) on the host
+        bool FloorHit(uint32_t h, Vec3* pos) override {
+            const Line* l = m.result(h);
+            if (l) *pos = l->pos;
+            m.lines.erase(h);
+            return l != nullptr;
+        }
+        uint32_t FloorSweep(const Vec3& from, const Vec3& to) override { return m.sweep(from, to, 0.2f); }
     };
 
     // ---- processor ----------------------------------------------------------------------------------------
@@ -826,6 +860,7 @@ struct HostLaunch::Impl {
     ProcExitQ pexitQ{*this};
     BatchQ batchQ{*this, enterQ};
     MotionQ motionQ{*this};
+    CameraQ cameraQ{*this};
     ProcQ procQ{*this};
     PEnterQ penterQ{*this};
 
@@ -893,7 +928,17 @@ void HostLaunch::enter(const LaunchFrame& f, LaunchHost& h) {
     if (!m.pending) throw std::logic_error("HostLaunch: enter without a requested launch");
     m.pending = false;
     m.begin(f, &h, nullptr);
+    // The driver outlives its launches: the constructor 0x1399ae0 and OnEnter leave the camera's +0x344..+0x36b
+    // (offset, velocities, weight) as the last launch left them.
+    const L::ZipToPointLaunchLocal last = m.d;
     std::memcpy(&m.d, m.tun->driver, sizeof m.d);
+    if (m.launched) {
+        m.d.CamOffset = last.CamOffset;
+        m.d.CamVel[0] = last.CamVel[0];
+        m.d.CamVel[1] = last.CamVel[1];
+        m.d.CamWeight = last.CamWeight;
+    }
+    m.launched = true;
     std::memcpy(&m.p, m.tun->proc, sizeof m.p);
     // +0x384 is the hero matrix when OnEnter starts (6 of 6 recorded launches, testset.1001-1957, one off a wall).
     std::memcpy(m.p.PlantedHero, &f.hero, sizeof m.p.PlantedHero);
@@ -901,6 +946,7 @@ void HostLaunch::enter(const LaunchFrame& f, LaunchHost& h) {
     m.penterQ.probes.clear();
     L::OnEnter(m.d, m.td, *f.tm, m.enterQ);
     L::ProcOnEnter(m.p, m.td, m.graphQ, m.procQ, m.penterQ);
+    L::LaunchCamera_Enter(m.d, m.cameraQ, h.Camera());
     m.live = true;
     m.end();
 }
@@ -970,6 +1016,15 @@ void HostLaunch::batchB(const LaunchFrame& f, World& w) {
     m.begin(f, nullptr, &w);
     L::BatchB(m.d, f.dt, m.batchQ);
     L::ProcBatchB(m.p, f.dt, m.procQ, m.penterQ);
+    m.end();
+}
+
+void HostLaunch::camera(const LaunchFrame& f, LaunchHost& h, World& w) {
+    Impl& m = *m_;
+    if (!m.live) throw std::logic_error("HostLaunch: camera without a launch");
+    m.begin(f, &h, &w);
+    L::UpdateEntityMatrices(m.d, m.enterQ);
+    L::LaunchCamera_Update(m.d, f.dt, m.cameraQ, h.Camera());
     m.end();
 }
 

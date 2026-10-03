@@ -16,8 +16,10 @@
 // velocity, the hero within 1.5 m of the target point; the mover image holds +0x77c 0xa0 and not +0x154 bit 18 on
 // every launch frame, and after the exit has its OnEnter flags back, reference up (0, 1, 0) and one rider release;
 // every launch holds a web line on some frame and none after the exit, and every drawn rope point is finite;
-// two runs give the same driver, processor and shaken camera bytes. Printed: scenarios, launches started, jumps, the largest hero-to-target distance at the jump, the frames
-// the flight shake rotated the camera.
+// the driver camera (vf20, then the callback after batch B on the moved hero, over the camera stub Cam) keeps a
+// finite camera point; two runs give the same driver, processor and shaken camera bytes. Printed: scenarios,
+// launches started, jumps, the largest hero-to-target distance at the jump, the frames the flight shake rotated
+// the camera, the camera re-aims (vf23 settles).
 // Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <data/anim/graph> <camerashake.tcs> <high_swings.tst>
 //        <webline.tswl2>
 #include <cmath>
@@ -110,6 +112,34 @@ Mat4 heroMatrix(Vec3 p, Vec3 fwd) {
   return m;
 }
 
+// HeroCameraManager for the driver camera: the camera target matrix turns with the hero and sits where the camera
+// target point was last put; the camera is the one HostShakes shakes; slot 0 takes every settle.
+struct Cam final : LaunchCameraManager {
+  Mat4 target{}, camera{};
+  uint32_t slot0 = 0, settles = 0;
+  Mat4 CameraTarget() override { return target; }
+  Mat4 CameraMatrix() override { return camera; }
+  msm2::Mat3 CameraRotation() override {
+    return {{{camera.r[0].x, camera.r[0].y, camera.r[0].z},
+             {camera.r[1].x, camera.r[1].y, camera.r[1].z},
+             {camera.r[2].x, camera.r[2].y, camera.r[2].z}}};
+  }
+  void TargetMode(int32_t, int32_t) override {}
+  void TargetAt(const Vec3& p, uint32_t) override { target.r[3] = {p.x, p.y, p.z, 1.0f}; }
+  void TargetFlagsA0() override {}
+  void ForceMode(int32_t) override {}
+  void ModeReselect() override {}
+  void Mode6Freeze(bool) override {}
+  void Mode6Dir(const Vec3&) override {}
+  void Mode2BLocal(const Vec3&) override {}
+  void SwingCamVelocity(const Vec3&) override {}
+  Vec3 PivotOffset() override { return {0.0f, 1.0f, 0.0f}; }
+  void PivotPoint(const Vec3&) override {}
+  void PivotRelease() override {}
+  void BlenderSnap() override {}
+  uint32_t Settle(const msm2::camera::CameraSettleDesc&) override { return slot0 = ++settles; }
+};
+
 // The hero's side: the jump press, an open gate and the jump transition. TM_TransitionJump (the air exit offered
 // every flight frame) and TM +0x170 decline as the TM does without their input; the other exits fail the test.
 struct Host final : msm2host::LaunchHost {
@@ -154,10 +184,14 @@ struct Host final : msm2host::LaunchHost {
   int32_t CameraForcedMode1() override { return -1; }
   void CameraClearMode1() override {}
   void CameraTargetMode() override {}
+  Cam cam;
+  uint32_t CameraSlot0() override { return cam.slot0; }
+  void CameraSlot0Release() override { cam.slot0 = 0; }
+  LaunchCameraManager& Camera() override { return cam; }
 };
 
 struct Stats {
-  uint64_t scenarios = 0, started = 0, jumps = 0, locked = 0, shaken = 0, lineFrames = 0, drawnFrames = 0;
+  uint64_t scenarios = 0, started = 0, jumps = 0, locked = 0, shaken = 0, lineFrames = 0, drawnFrames = 0, settles = 0;
   float worst = 0.0f;
 };
 
@@ -205,6 +239,8 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
         anim.frameStart(dt);
         const Mat4 H = heroMatrix(hero, fwd);
         std::memcpy(tm.Hero, &H, sizeof H);
+        if (f == 0) h.cam.target.r[3] = {hero.x, hero.y, hero.z, 1.0f};
+        h.cam.camera = heroMatrix(add(sub(hero, mul(norm({fwd.x, 0.0f, fwd.z}), 3.0f)), {0.0f, 1.5f, 0.0f}), fwd);
         msm2host::LaunchFrame lf{};
         lf.now = now;
         lf.dt = dt;
@@ -248,6 +284,17 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
         perch.update(pf, cw);
         perch.issue(pf, cw);
         if (launch.active()) launch.batchB(lf, cw);
+        if (launch.active()) {
+          msm2host::LaunchFrame moved = lf;
+          moved.hero = heroMatrix(hero, fwd);
+          for (int r = 0; r < 3; r++) h.cam.target.r[r] = moved.hero.r[r];
+          launch.camera(moved, h, cw);
+          const Vec3 cp = launch.driver().CamPoint;
+          if (!std::isfinite(cp.x) || !std::isfinite(cp.y) || !std::isfinite(cp.z)) {
+            std::fprintf(stderr, "path %u side %+.0f: camera point not finite\n", i, side);
+            std::abort();
+          }
+        }
         if (launch.active() && (launch.processor().Lines[0] || launch.processor().Lines[1])) {
           heldLine = true;
           st.lineFrames++;
@@ -316,6 +363,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
         std::abort();
       }
       st.locked += h.locked;
+      st.settles += h.cam.settles;
       st.worst = std::fmax(st.worst, d);
       st.jumps++;
     }
@@ -344,9 +392,9 @@ int main(int argc, char** argv) {
   }
   std::printf("launch_host: %llu scenarios, %llu launches started, %llu jumps (%llu took ability lock 0x25 and "
               "released it), hero at most %.3f m from the target at the jump, %llu frames shaken, %llu launch frames "
-              "holding web lines, %llu frames drawing ropes, state bytes equal over two runs\n",
+              "holding web lines, %llu frames drawing ropes, %llu camera re-aims, state bytes equal over two runs\n",
               (unsigned long long)st.scenarios, (unsigned long long)st.started, (unsigned long long)st.jumps,
               (unsigned long long)st.locked, st.worst, (unsigned long long)st.shaken,
-              (unsigned long long)st.lineFrames, (unsigned long long)st.drawnFrames);
+              (unsigned long long)st.lineFrames, (unsigned long long)st.drawnFrames, (unsigned long long)st.settles);
   return 0;
 }

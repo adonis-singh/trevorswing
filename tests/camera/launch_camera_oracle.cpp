@@ -216,7 +216,7 @@ MSABI uint32_t* s_sweep(void*, uint32_t* out, const uint8_t* q, const Vec3* from
   return out;
 }
 
-struct Env final : LaunchCameraEnv {
+struct Env final : LaunchCameraQueries, LaunchCameraManager {
   alignas(16) uint8_t cm[sizeof c.cm];
   explicit Env() { std::memcpy(cm, c.cm, sizeof cm); }
   bool Flying() override { return c.flying; }
@@ -420,9 +420,9 @@ int main(int argc, char** argv) {
     std::vector<Ev> want;
     want.swap(c.log);
     if (isEnter)
-      LaunchCamera_Enter(d, env);
+      LaunchCamera_Enter(d, env, env);
     else
-      LaunchCamera_Update(d, dt, env);
+      LaunchCamera_Update(d, dt, env, env);
     nEnter += isEnter;
     nFly += !isEnter && c.flying;
     for (const Ev& e : want) {
