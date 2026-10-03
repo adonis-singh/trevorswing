@@ -1065,14 +1065,14 @@ struct Renderer::Impl {
 
     Globals globals(const Camera& cam, const LightingConstants& L, uint32_t W, uint32_t H) {
         Globals g{};
-        // right-handed view (z-up world), reversed-Z infinite perspective, Vulkan clip space (y down)
+        // Right-handed view with the supplied camera up, reversed-Z infinite perspective, Vulkan clip space (y down).
         auto norm = [](Vec3 v) {
             float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
             return Vec3{v.x / l, v.y / l, v.z / l};
         };
         auto cross = [](Vec3 a, Vec3 b) { return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
         Vec3 f = norm({cam.target.x - cam.eye.x, cam.target.y - cam.eye.y, cam.target.z - cam.eye.z});
-        Vec3 r = norm(cross(f, {0, 0, 1}));
+        Vec3 r = norm(cross(f, cam.up));
         Vec3 u = cross(r, f);
         float tv = std::tan(cam.vfovDeg * 0.5f * 3.14159265f / 180.0f), aspect = static_cast<float>(cam.width) / cam.height, th = tv * aspect;
         auto dotE = [&](Vec3 a) { return -(a.x * cam.eye.x + a.y * cam.eye.y + a.z * cam.eye.z); };

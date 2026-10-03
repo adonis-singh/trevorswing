@@ -53,8 +53,15 @@ void checkSceneGeometry() {
         camera.target={camera.eye.x+float(std::cos(yaw)*std::cos(pitch)*100),
                        camera.eye.y+float(std::sin(yaw)*std::cos(pitch)*100),camera.eye.z+float(std::sin(pitch)*100)};
         const D forward=norm({double(camera.target.x)-camera.eye.x,double(camera.target.y)-camera.eye.y,double(camera.target.z)-camera.eye.z});
-        const D right=norm({forward[1],-forward[0],0});
-        const D up{right[1]*forward[2],-right[0]*forward[2],right[0]*forward[1]-right[1]*forward[0]};
+        const D levelRight=norm({forward[1],-forward[0],0});
+        const D levelUp{levelRight[1]*forward[2],-levelRight[0]*forward[2],levelRight[0]*forward[1]-levelRight[1]*forward[0]};
+        const double roll=double(int(view%8)-4)*.35;
+        D right,up;
+        for(size_t c=0;c<3;++c) {
+            right[c]=levelRight[c]*std::cos(roll)-levelUp[c]*std::sin(roll);
+            up[c]=levelUp[c]*std::cos(roll)+levelRight[c]*std::sin(roll);
+        }
+        camera.up={float(up[0]),float(up[1]),float(up[2])};
         const double tangent=std::tan(double(camera.vfovDeg)*3.141592653589793/360),aspect=double(camera.width)/camera.height;
         for(uint32_t box=0;box<300;++box) {
             const double depth=unit(random)*200,side=unit(random)*100,height=unit(random)*80,radius=.01+std::abs(unit(random))*40;
@@ -80,7 +87,7 @@ void checkSceneGeometry() {
         }
     }
     if(covered<10000)throw std::runtime_error("native light tile coverage insufficient");
-    std::printf("scene geometry:32 oblique/near/behind views,%zu visible light-volume points covered\n",covered);
+    std::printf("scene geometry:32 rolled/oblique/near/behind views,%zu visible light-volume points covered\n",covered);
 }
 }
 int main() {

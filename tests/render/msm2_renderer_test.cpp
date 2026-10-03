@@ -5,6 +5,7 @@
 #include "msm2/suits.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <stdexcept>
@@ -105,6 +106,15 @@ int main(int argc,char** argv) {
             auto priorActor=actor;priorActor[12]-=.05f;
             const NativeCharacter character{&rig,&current,&previous,actor,priorActor,&look,1/60.f};
             Camera camera{{feet.x+2.8f,feet.y-4.2f,feet.z+1.8f},{feet.x,feet.y,feet.z+.8f},45,512,288};
+            if(frame==2||frame==3) {
+                const double roll=frame==2?.55:-.55;
+                const double x=camera.target.x-camera.eye.x,y=camera.target.y-camera.eye.y,z=camera.target.z-camera.eye.z;
+                const double horizontal=std::hypot(x,y),length=std::sqrt(x*x+y*y+z*z);
+                // Analytic spherical basis, independent of the renderer's supplied-up cross products.
+                camera.up={float(-x*z/(horizontal*length)*std::cos(roll)+y/horizontal*std::sin(roll)),
+                           float(-y*z/(horizontal*length)*std::cos(roll)-x/horizontal*std::sin(roll)),
+                           float(horizontal/length*std::cos(roll))};
+            }
             if(frame>=4)camera.width=384,camera.height=256;
             Conditions conditions;conditions.hour=frame>=3?19:13;conditions.minute=frame>=3?30:0;
             conditions.timerMs=1000+frame*17;conditions.wetness=frame==5?.5f:0;

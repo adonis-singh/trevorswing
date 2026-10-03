@@ -19,6 +19,7 @@ struct Camera {
     Vec3 eye, target;
     float vfovDeg;  // vertical field of view, as GTA's SET_CAM_FOV
     int width, height;
+    Vec3 up{0,0,1};  // supplied camera up in GTA axes; preserves native roll, world Z for static look-at callers
 };
 
 struct RenderStats {

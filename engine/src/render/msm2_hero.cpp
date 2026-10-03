@@ -114,7 +114,7 @@ std::array<uint32_t,152> msm2Viewport(const Camera& current, const Camera& previ
         auto cross=[](Vec3 a,Vec3 b) { return Vec3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x}; };
         auto native=[](Vec3 a) { return std::array<float,3>{a.x,a.z,-a.y}; };
         const Vec3 f=norm({c.target.x-c.eye.x,c.target.y-c.eye.y,c.target.z-c.eye.z});
-        const Vec3 r=norm(cross(f,{0,0,1})),u=cross(r,f);
+        const Vec3 r=norm(cross(f,c.up)),u=cross(r,f);
         const auto forward=native(f),right=native(r),up=native(u),eye=native(c.eye);
         const float tv=std::tan(c.vfovDeg*.5f*3.14159265f/180.f),th=tv*float(c.width)/float(c.height);
         for(size_t row=0;row<3;++row) {
