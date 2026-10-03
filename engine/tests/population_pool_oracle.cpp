@@ -73,6 +73,10 @@ uint64_t liftCode(uint64_t p) {return p-base;}
     std::fprintf(stderr,"pool oracle: unknown%llx at%llx\n",(unsigned long long)target,(unsigned long long)site);std::abort();
 }
 [[noreturn]] void liftUnreached(uint64_t rva) {liftBadTarget(rva,rva);}
+#ifdef TSE_BOOT_WORLD_FRAME
+// The linked simulator's program clock is outside this controlled constructor test; any use is a failure.
+uint32_t liftTimeGetTime() {std::fprintf(stderr,"pool oracle reached simulator clock\n");std::abort();}
+#endif
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
     base=pe::map(argv[1]).base;
