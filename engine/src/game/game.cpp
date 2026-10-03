@@ -318,11 +318,16 @@ uint32_t Game::graphClass() const {
 const msm2::animgraph::Graph& Game::graph() const { return impl_->swingAnim->hero(); }
 Game::Playback Game::playback() const {
     const Impl& i = *impl_;
-    const auto* layer0 = i.swingAnim->hero().Current(0);
-    const bool playing = i.stepped && layer0 && layer0->weight > 0 && i.swingAnim->nativePose();
-    return {layer0 ? "msm2_graph" : nullptr, nullptr, playing, i.stepped && i.o.freeFall,
+    const msm2::animgraph::Instance* shown = nullptr;
+    // A request after Advance is the graph's Current at weight0; its predecessor still supplies the pose.
+    const auto& layer = i.swingAnim->hero().Layer(0);
+    for (auto in = layer.rbegin(); in != layer.rend(); ++in)
+        if ((*in)->weight > 0) { shown = *in; break; }
+    const bool playing = i.stepped && shown && i.swingAnim->nativePose();
+    return {shown ? "msm2_graph" : nullptr, nullptr, playing, i.stepped && i.o.freeFall,
             i.stepped ? std::optional<float>(i.o.moverContactTime) : std::nullopt,
-            i.nativeDraws ? "msm2_native_pose" : "unrendered", i.nativeDraws, playing ? layer0->cls->hash() : 0};
+            i.nativeDraws ? "msm2_native_pose" : "unrendered", i.nativeDraws,
+            playing ? shown->cls->hash() : 0, playing ? shown->handle : 0, playing ? shown->weight : 0};
 }
 Game::CharacterFrame Game::characterFrame() const {
     const Impl& i = *impl_;

@@ -103,6 +103,8 @@ public:
         const char* poseSource;  // the character source actually drawn by render()/present()
         uint32_t nativeCharacterDraws;  // actual native suit meshes drawn this frame
         uint32_t nativePlaybackClass;  // positive-weight native layer0 with a ready pose, else0
+        uint32_t nativePlaybackHandle;
+        float nativePlaybackWeight;
     };
     Playback playback() const;
     struct CharacterFrame {

@@ -253,7 +253,7 @@ int main(int argc, char** argv) {
     FILE* csv = std::fopen((outDir + "/frames.csv").c_str(), "w");
     if (!csv) fatal("cannot write " + outDir);
     std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons,graph_class"
-                      ",hero,anim_dict,anim_clip,anim_playing,pose_source,native_character_draws,native_playback_class,native_step,native_pose_ready,graph_handle,graph_flags,graph_time,graph_phase,graph_weight"
+                      ",hero,anim_dict,anim_clip,anim_playing,pose_source,native_character_draws,native_playback_class,native_playback_handle,native_playback_weight,native_step,native_pose_ready,graph_handle,graph_flags,graph_time,graph_phase,graph_weight"
                       ",host_fall,mover_contact_time,voice_available,speech,pain,ragdoll_available,ragdoll,root_qx,root_qy,root_qz,root_qw");
     matrixHeader(csv, "actor");
     matrixHeader(csv, "previous_actor");
@@ -301,8 +301,9 @@ int main(int argc, char** argv) {
         textCell(csv, game.hero().c_str());
         textCell(csv, playback.dict);
         textCell(csv, playback.clip);
-        std::fprintf(csv, ",%d,%s,%u,0x%08x,%d,%d", playback.playing, playback.poseSource,
-                     playback.nativeCharacterDraws, playback.nativePlaybackClass, character.placed, character.current != nullptr);
+        std::fprintf(csv, ",%d,%s,%u,0x%08x,%u,%.9g,%d,%d", playback.playing, playback.poseSource,
+                     playback.nativeCharacterDraws, playback.nativePlaybackClass, playback.nativePlaybackHandle,
+                     playback.nativePlaybackWeight, character.placed, character.current != nullptr);
         if (layer0) std::fprintf(csv, ",%u,0x%08x,%.9g,%.9g,%.9g", layer0->handle, layer0->flags, layer0->Time(), layer0->phase, layer0->weight);
         else std::fprintf(csv, ",,,,,");
         std::fprintf(csv, ",%d,", playback.hostFall);
