@@ -42,6 +42,7 @@ uint64_t NativeWorldServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint6
     case 0xf03510: PopulationPost(rsp,*this); break;
     case 0xf03640: PopulationResults(rsp,*this); break;
     case 0xf4ff60: paths::UpdateJunctions(a); break;
+    case 0xd8cc60: PopulationCycleUpdate(rsp,*this); break;
     default: return remaining_.call(rsp,target,a,b,c,d,x);
     }
     return 0; // These native entries are void; their callers must not consume a volatile RAX residue.

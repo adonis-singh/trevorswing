@@ -187,6 +187,31 @@ void WorldControl(uint64_t rsp, ControlServices& services) {
     }
 }
 
+void PopulationCycleUpdate(uint64_t rsp, ControlServices& services) {
+    // d8cc60: three saved registers and30-byte locals; position atentryRsp-28, callee slotentryRsp-50.
+    const auto position=rsp-0x28;
+    const auto call=[&](uint32_t target,uint32_t after,uint64_t a=0,uint64_t b=0) {
+        wr<uint64_t>(rsp-0x50,G(after));
+        return services.call(rsp-0x50,G(target),a,b);
+    };
+    const auto prior0=rd<uint32_t>(G(0x43528c0)),prior1=rd<uint32_t>(G(0x43528c4));
+    const auto priorType=rd<uint32_t>(G(0x28c44cc));
+    wr<uint32_t>(G(0x43528c4),0);
+    wr<int32_t>(G(0x43528c0),rd<int32_t>(G(0x4712880))/2); // native signed division truncates towardzero
+    if(rd<uint8_t>(G(0x42e6b30)))st128(position,ld128(G(0x42e6b00)));
+    else call(0xc3ea80,0xd8ccc0,G(0x42e6ad0),position);
+    call(0xd8d250,0xd8ccca,position);
+    const auto type=rd<uint32_t>(G(0x28c44cc));
+    if(rd<uint8_t>(G(0x28c44c8)) || prior0!=rd<uint32_t>(G(0x43528c0)) ||
+       prior1!=rd<uint32_t>(G(0x43528c4)) || priorType!=type) {
+        call(0x4c3b70,0xd8ccfe,G(0x3d73f80),uint8_t(priorType!=type));
+        call(0xf14730,0xd8cd03);
+        wr<uint8_t>(G(0x28c44c8),0);
+    }
+    call(0xd8cd20,0xd8cd0f);
+    call(0xd8d160,0xd8cd14);
+}
+
 void UpdateEntities(uint64_t rsp, uint32_t mask, uint64_t context, ControlServices& services) {
     // fed690's scalar bit count indexes the callback table by popcount(mask-1), including mask0 -> slot32.
     const auto target=rd<uint64_t>(G(0x4454470)+8ull*std::popcount(mask-1));
