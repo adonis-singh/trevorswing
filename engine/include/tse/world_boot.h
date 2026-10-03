@@ -3,6 +3,7 @@
 #include "tse/traffic_boot.h"
 #include "tse/world_frame.h"
 #include "tse/physics_runtime.h"
+#include "tse/vehicle_boot.h"
 
 namespace tse::traffic {
 
@@ -37,6 +38,7 @@ private:
     uint64_t teb_;
     BootTrafficServices traffic_;
     BootPopulationBindings jobs_;
+    veh::BootVehicleBindings vehicles_;
     BootWorldServices remaining_;
     NativeWorldServices world_;
 };
