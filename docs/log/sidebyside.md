@@ -2,7 +2,12 @@
 
 ## Handoff
 
-- Consolidated msm2-harness owns this source worktree. Native variable/tag snapshot reader and sharedc797eeb6 five-row Swing entry smoke pass. Legacy seeds report setter history. All nine old Swing spots fail actual-entry/full-path gates; no matching wall facade. Both games free; rt140 current-core regression still passes split131. Next: use fresh native bindings for candidate diagnostics, then same-hero standalone acceptance after renderer/Game integration. No READY claim.
+- Consolidated msm2-harness owns this source worktree. Exact native seed reader smoke passes; legacy
+  captures explicitly report setter history. Fresh64 geometry candidates all fail strict path/camera;
+  top3 max1.76-2.09m. Same3 on917f6d77 after lead's camera writes produce byte-identical200-row CSVs.
+  No running SBS job/game,READY or passing candidate. Lead owns motion/camera diagnosis from fresh142-155.
+  Existing rt140 actual-core regression passes split131. Next rerun only after relevant source change;
+  native Peter/Miles frame bridge and standalone acceptance still depend on renderer/Game integration.
 
 - Claim (board 10-01 01:40): GOAL "Feel" side-by-side video, real MSM2 (left) vs Trevor in the host build (right),
   same pad script, frame-synced.
@@ -670,3 +675,10 @@
   Geometry search spots/native-swing.jsonl; summary resume/native-best-candidates.log.
 - Evidence handed to lead for native traversal/camera integration. No GTA boot,render or READY claim;
   runtime same-hero frame bridge remains renderer-owned. Retain original diagnostic configuration.
+
+## 2026-10-03 15:26 — Camera writes do not change shown candidate outputs
+
+- Exact published917f6d77,after native Swing camera roll/target-up gain hosting. Same fresh native seed,
+  geometry and headings88.7/91.2/93.7,rows142..200. Each full200-row frames.csv has zero changed columns
+  against previousde9241d9 run. First failures/max errors identical; useful evidence for lead's integration
+  diagnosis,not justification for another game boot. Report resume/native-camera-recheck.log and frames.
