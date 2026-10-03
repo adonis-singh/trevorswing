@@ -698,6 +698,21 @@ void Move(MoverStandard& m, const Vec3& disp, const Vec3& facing, bool turn, boo
   QueueMove(m, {disp.x + p.x, disp.y + p.y, disp.z + p.z});
 }
 
+void Face(MoverStandard& m, const Vec3& facing, bool turn, MoverWorld& w) {
+  if (m.flags2 >> 31) return;
+  if (turn) m.flags2 |= 1;
+  SetFacing(m, facing);
+  const Vec3 p = ActorPos(w);
+  m.position = p;
+  FacingTurn(m, false, w);
+  QueueMove(m, p);
+}
+
+void Hold(MoverStandard& m, MoverWorld& w) {
+  const Vec3 f = m.facing;
+  Face(m, f, false, w);
+}
+
 void MovePose(MoverStandard& m, const Vec3& disp, const Mat3& rot, MoverWorld& w) {
   if (m.flags2 >> 31) return;
   Mat3 r{{Normalize(rot.r[0].x, rot.r[0].y, rot.r[0].z), Normalize(rot.r[1].x, rot.r[1].y, rot.r[1].z),

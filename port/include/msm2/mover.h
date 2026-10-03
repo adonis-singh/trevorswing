@@ -609,6 +609,11 @@ void FacingTurn(MoverStandard& m, bool force, MoverWorld& w);
 // facing, position = actor position, snap: +0x140 = disp with +0x154 0x20000000, the facing turn, and the queued
 // position actor + disp.
 void Move(MoverStandard& m, const Vec3& disp, const Vec3& facing, bool turn, bool snap, MoverWorld& w);
+// 0x35144f0(m, &facing, turn), unless +0x77c bit 31: turn sets +0x77c bit 0, the facing, position = actor position,
+// the facing turn and the actor position queued (Move without a displacement).
+void Face(MoverStandard& m, const Vec3& facing, bool turn, MoverWorld& w);
+// 0x3514aa0(m): Face on the mover's own facing (+0x680) without the turn bit.
+void Hold(MoverStandard& m, MoverWorld& w);
 // 0x3514690(m, &disp, &rot), unless +0x77c bit 31: the actor's rotation = rot's rows normalized (times the rider's
 // turn 0x35137d0 when riding without +0x77c 0x200), +0x77c bit 1, +0x438 the angle from the old facing to rot's
 // forward and +0x69c that over dt (0 within 1e-4 s), facing = rot's forward, position = actor position, queued
