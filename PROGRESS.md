@@ -558,3 +558,18 @@ exe entries on 100,000 random envelopes and 7,842 media (7,699 akd): 34,312,109 
 Evidence: data/scratch/swing-port/analysis-tests.log and docs/log/swing-port.md. The player includes enabled
 envelopes in the HDR peak; loudness gain, attenuation, voice participation and pipeline timing still need work.
 No render or Feel acceptance. Repaired dev/hdr-ground is the next replay input.
+
+## 2026-10-03 11:16 (lead) Codex swarm resumed; seeded wall entry; repaired dodge take
+
+- User-authorized Cursor-to-Codex migration is on main 6d733c32; current AGENTS.md uses independent
+  GPT-6.1 Sol/xhigh CLI processes and ChatGPT login. Existing role handoffs/worktrees were preserved;
+  agents posted RESUMED for their old claims. Root STOP/DONE absent at resume; no old job assumed live.
+- Lead's swing seed was already merged as 30050df6. Wallrun seed 770a9dda merged as 3f4108aa:
+  recorded TransitionWallRun inputs plus a remapped world hit, then normal OnEnter/live probes/motion.
+  Linux + Windows headcheck PASS; published wallrun_host 118 checks/0 mismatches, including start without
+  hunter history, two rejection gates and 43 live wall frames to exit. No side-by-side READY yet.
+- Recovered dev/post0005-dodge on published 08dbd6c2: vf25 122/vf39 123 exact, vf30 124 completed calls;
+  total 1,206 checks/3 missing ad_rate callees. The first fall-rate update tail-jumps at 0x12be815;
+  the filtered hook excludes it. msm2-harness owns the capture fix/retake; tests remain strict.
+- Standalone remains the end goal, Peter/Miles on their own movement, skeletons, suits and shaders.
+  Driving remains an unanswered user choice in BLOCKED.md.

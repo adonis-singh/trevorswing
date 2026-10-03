@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -453,6 +454,7 @@ public:
             return;
         }
         if (s.swing) {
+            seedVelocity_ = s.vel;
             st::SwingEnterData d;
             std::memcpy(&d, s.swing, sizeof d);
             for (uint8_t b : d.target)
@@ -461,6 +463,7 @@ public:
             return;
         }
         if (s.wallRun) {
+            seedVelocity_ = s.vel;
             move_ = Move::WallRun;
             if (!wallRun_->requestSeeded(*s.wallRun, wallRunFrameIn(), wallRunHost_))
                 throw std::runtime_error("seeded wall run: TransitionWallRun declined");
@@ -493,6 +496,7 @@ public:
         pos_ = prevPos_ = s.pos - kUp * kPedOrigin;
         drawnUp_ = kUp;
         vel_ = s.vel;
+        seedVelocity_.reset();
         forward_ = s.forward;
         input_ = std::make_unique<HostTmInput>(inputPath_);
         inputNow_ = input_->startTime();
@@ -641,6 +645,7 @@ public:
         // "Frame order"); the next step starts from its placement.
         pos_ = xyz(moved.r[3]);
         setActorPos(pos_);
+        seedVelocity_.reset();  // the first scripted frame has submitted its own motion now
         moverFrame();
         if (move_ != Move::WallCrawl) pos_ = hostMover_.ActorPosition();  // the crawl's pose is the mover's actor
         setActorPos(pos_);
@@ -990,7 +995,11 @@ private:
         groundAbove_ = m.heightGround;
         groundValid_ = m.ground.found;
     }
-    Vec3 moverVel(bool excludePlatform) { return st::MoverVelocity(smover(), excludePlatform); }
+    Vec3 moverVel(bool excludePlatform) {
+        // A scripted Swing/WallRun enters before a mover job exists. Its recorded entry velocity stays exact
+        // through the first state frame; encoding it as position-prev at LS coordinates would round it away.
+        return seedVelocity_ ? *seedVelocity_ : st::MoverVelocity(smover(), excludePlatform);
+    }
 
     // HeroTraversalTracker update 0xf2f120, run after the mover with the mover's dt. The HTM fields are last frame's
     // tmInput's: MSM2 runs it late in the frame, after the states and the mover job.
@@ -4227,6 +4236,7 @@ private:
     // motion (a landing's lift onto the ground would be +13 m/s up).
     Vec3 carry_{};
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
+    std::optional<Vec3> seedVelocity_;
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;

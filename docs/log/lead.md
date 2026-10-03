@@ -270,3 +270,16 @@
   0x12be7bf sets flags bit 2; 0x12be7f6 divides (fallEnd-animTime) by entry+0x48; 0x12be815 tail-jumps
   AnimGraph_SetRate. Three first fall phases are absent from ad_rate in the filtered take; vf25 and vf39
   have no mismatches. Sent the fix to the sole harness writer on the board.
+
+### Shared checks and entry velocity (11:16)
+
+- Wallrun seed 770a9dda merged as 3f4108aa. Headcheck built Linux/all targets and Windows plugin.
+  Published wallrun_host: 118 checks, 0 mismatches; seed starts at frame 0 without hunter history,
+  rejects 2 gates, runs 43 wall frames up to y=29.91, exits at 43 and releases its lock. Log
+  data/scratch/lead/resume/wallrun-host.log. CTest fixture path lacked the untracked volumes venv;
+  generated the fixtures with the existing main venv into lead scratch and ran the published binary.
+- Sidebyside found seeded Swing OnEnter reading reset/stale mover history. The fix feeds exactly
+  Seed::vel through moverVel for scripted Swing/WallRun OnEnter and the first state frame, clearing
+  it at that frame's own mover job. It does not reconstruct velocity from rounded LS positions.
+- Seeded Swing still needs the recording's predecessor graph pose before OnEnter's joint reads;
+  fresh reset has no layer-0 pose. Coordination with anim-blend/sidebyside ongoing. No READY claimed.
