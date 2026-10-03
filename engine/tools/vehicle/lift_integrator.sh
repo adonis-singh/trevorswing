@@ -17,7 +17,6 @@ args=(
   --call '1caebb0=liftUnreached(0x1caebb0);'
   # MSVC _Init_thread_header/_footer: GTA's thread (its TLS block, useTls) has initialised every static on this path
   --call '241a5bc=liftUnreached(0x241a5bc);' --call '241a624=liftUnreached(0x241a624);'
-  --call '2479f10=std::memcpy(reinterpret_cast<void*>(P(g[1],g[8])),reinterpret_cast<const void*>(P(g[2],g[8])),g[8]);g[0]=g[1];'
   # CRT (Wine ucrtbase)
   --icall '51226fc=x[0]=simd::set_ss(crtSqrtf(lane0(x[0])));'
   --icall '512265c=x[0]=simd::set_ss(crtCosf(lane0(x[0])));'
