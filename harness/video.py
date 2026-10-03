@@ -6,7 +6,8 @@
 
 Files in the session directory:
   video.mp4          H.264 1280x720, one video frame per composited gamescope frame (~60 fps, variable)
-  video_frames.csv   video_frame,mono_ns: CLOCK_MONOTONIC arrival time of each video frame (capture.py)
+  video_frames.csv   video_frame,mono_ns: CLOCK_MONOTONIC arrival time of each video frame (capture.py);
+                     newer captures append raw_ns and mono_after_ns, bracketing the RAW clock read.
   video_map.csv      video_frame,qpc,frame,script_frame: the game frame each video frame shows
                      (frame = recording frame index, script_frame = frame - script_start_frame; empty
                      when the video frame is outside the recording)

@@ -1197,3 +1197,33 @@ Daily610260/1698001 continues the frozen2769-hook MSM2 union; run14waiter1652002
 waits for completed publication. Verifier handoff4e7429c6b mergedf9c13a885. Games
 GTA free; no duplicate capture or full-suite job. New-set input audits remain
 preflight,not a completed pin or verification claim.
+
+## 2026-10-04 00:50 — Whole charged-camera boundaries and capture clock pairs
+
+Host-integration requested existing Peter cam_update10665a0/ct_update1064220 at
+actual4388..4391. All four cm0x1430 pre/post pairs and actor0x40/mover0x780/macro4
+pre snapshots are readable,with the samecm0x22861c60 and actor0x77a4800. Raw bytes,
+expressions,addresses,regs,sequence/TID/QPC are retained in native-peter-charge-
+whole-camera.json. Exact JumpCamera callbacks remain absent; neighboring input
+blocks never replace callback-time inputs. No new capture or camera/gate edits.
+
+The frozen mixed capture has source-arrival MONOTONIC timestamps,but neither
+capture-time RAW clock pairs nor a display-latency probe. Exact native3353/3491..
+3496-to-video matching cannot be claimed. Owner reviewed the existing uniformly
+sampled actual charge video sheet and accepted it for diagnostic ascent inspection
+only; no guessed row alignment or retrofilled clocks. Matching reference/exact
+callbacks remain future capture dependencies.
+
+The existing capture.py writer now appends raw_ns and mono_after_ns after the
+unchanged video_frame,mono_ns fields. Source-arrival samples MONO→RAW→MONO bracket
+the read and follow each buffer through the existing encoder/mux queues. It still
+writes only frames reaching the muxer; these timestamps do not measure display
+latency. Older captures/readers remain valid. Future processes use the appended
+columns; no existing recording is rewritten and the frozen hook union is unchanged.
+
+Production CUDA/NVENC/mux fixture uses GStreamer videotestsrc instead of PipeWire:
+142 encoded packets/142 CSV rows,consecutive IDs/monotonic clocks,independent clock
+offset proof; bracket median2494.5ns/max14257ns. Existing video.video_frames returns
+all142 frame/MONO pairs exactly,ignoring extra fields. Python/diff checks pass.
+Viewed six-frame capture-clocks/sheet.jpg:white test ball moves across black; no
+game or character/runtime evidence. Fixture/log/check.json in owned scratch.

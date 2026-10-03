@@ -5,8 +5,11 @@
 
 Gamescope publishes its composited output as a PipeWire Video/Source node named `gamescope`, owned by the
 gamescope process. This finds the node of the given gamescope PID, scales and encodes it on the GPU (CUDA,
-NVENC H.264, 1280x720; the CPU videoconvert dropped frames when the machine was loaded) into a Matroska file and writes one CSV line per frame in the file: `video_frame,mono_ns`, the
-CLOCK_MONOTONIC time the frame arrived from PipeWire (the line is written when the frame enters the muxer,
+NVENC H.264, 1280x720; the CPU videoconvert dropped frames when the machine was loaded) into a Matroska file and writes one CSV line per frame in the file:
+`video_frame,mono_ns,raw_ns,mono_after_ns`. These are source-arrival CLOCK_MONOTONIC,
+CLOCK_MONOTONIC_RAW and CLOCK_MONOTONIC samples in that order; the two MONOTONIC
+samples bracket the RAW read. Existing readers still use mono_ns. This clock pairing
+does not measure game-to-display latency. The line is written when the frame enters the muxer,
 so frames dropped by the parser or still in the pipeline at EOS do not get one). Prints `capturing` once the first frame arrived.
 Runs until SIGINT/SIGTERM, then finishes the file cleanly.
 
@@ -56,29 +59,32 @@ def main():
         f"nvh264enc name=enc bframes=0 bitrate={KBPS} ! h264parse name=parse ! matroskamux ! "
         f"filesink location={out}")
     f = open(csv, "w", buffering=1)  # line-buffered: frame times survive the game dying mid-capture
-    f.write("video_frame,mono_ns\n")
+    f.write("video_frame,mono_ns,raw_ns,mono_after_ns\n")
     n = [0]
-    arrived = collections.deque()  # (source PTS, arrival time)
-    encoded_q = collections.deque()  # (encoder PTS, arrival time)
+    arrived = collections.deque()  # (source PTS, mono, raw, mono_after)
+    encoded_q = collections.deque()  # same source clock samples with encoder PTS
     pts_shift = []
     started = threading.Event()
 
     def at_source(pad, info):
-        arrived.append((info.get_buffer().pts, time.monotonic_ns()))
+        mono = time.monotonic_ns()
+        raw = time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
+        mono_after = time.monotonic_ns()
+        arrived.append((info.get_buffer().pts, mono, raw, mono_after))
         started.set()
         return Gst.PadProbeReturn.OK
 
     # GStreamer swallows exceptions raised in probes, so a mismatch exits the process.
     def encoded(pad, info):
         # Frames come out of the encoder in source order (bframes=0) with the encoder's constant PTS shift.
-        pts, mono = arrived.popleft()
+        pts, mono, raw, mono_after = arrived.popleft()
         shift = info.get_buffer().pts - pts
         if not pts_shift:
             pts_shift.append(shift)
         if shift != pts_shift[0]:
             print(f"encoded frame {n[0]}: PTS shift {shift} != {pts_shift[0]}", file=sys.stderr, flush=True)
             os._exit(1)
-        encoded_q.append((info.get_buffer().pts, mono))
+        encoded_q.append((info.get_buffer().pts, mono, raw, mono_after))
         return Gst.PadProbeReturn.OK
 
     def to_mux(pad, info):
@@ -94,7 +100,8 @@ def main():
         if not encoded_q or encoded_q[0][0] != pts:
             print(f"capture: muxer got PTS {pts} that the encoder did not emit", file=sys.stderr, flush=True)
             os._exit(1)
-        f.write(f"{n[0]},{encoded_q.popleft()[1]}\n")
+        _, mono, raw, mono_after = encoded_q.popleft()
+        f.write(f"{n[0]},{mono},{raw},{mono_after}\n")
         n[0] += 1
         return Gst.PadProbeReturn.OK
 
