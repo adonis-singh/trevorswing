@@ -1,0 +1,29 @@
+// MSM2 actor0xc0 and EntityManager pool fields from28a48a0/28a5a40/2ce5240/2ce9260.
+#pragma once
+#include <cstdint>
+
+namespace msm2::actor {
+struct Actor { alignas(16) uint8_t b[0xc0]; };
+struct Creation { alignas(8) uint8_t b[0x28]; };
+struct Pool { alignas(16) uint8_t b[0x7a30]; };
+static_assert(sizeof(Actor)==0xc0 && sizeof(Creation)==0x28 && sizeof(Pool)==0x7a30);
+
+// Storage/pointers must be the actual initialized manager's, with its configured capacity.
+// A metadata AssetId is not the manager-backed record pointer retained by Initialize.
+struct Services {
+    virtual ~Services()=default;
+    virtual void DeleteScene(void* scene)=0;  //2af3ee0, optional Creation+8 allocation
+    virtual void DeleteOwnedData(void* slot)=0;  //29bf510, address of Creation+10, including null slot
+    virtual void GenerationExhausted(Actor& actor)=0;  //307e3b0 warning before generation reread
+};
+Creation* BuildCreation(void* assetRecord, Creation* out);  //28a7060; final4bytes untouched
+void DestroyCreation(Creation& creation, Services& services);  //28a8a60, not asset release
+void RetainAsset(void* assetRecord);  //2960c60, actual record valid/refcount/flags
+void Reset(Actor& actor, const uint32_t* id, double now);  //28a48a0, actual frame clockC10e6e0
+void Initialize(Actor& actor, const Creation& creation, const uint32_t* id, double now);  //28a5a40
+uint32_t Id(const Actor& actor);  //29ba730 component's actual actor+10
+Actor* Lookup(const Pool& pool, uint32_t id);  //28a8970, generation+capacity gates
+uint32_t* Acquire(Pool& pool, uint32_t* out, Creation& creation, double now, Services& services);
+//2ce9260 only resets/enqueues. Caller must run actual actor/component/asset teardown before Free.
+bool Free(Pool& pool, Actor& actor, double now, Services& services);
+}  // namespace msm2::actor
