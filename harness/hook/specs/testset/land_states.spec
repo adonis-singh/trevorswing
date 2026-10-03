@@ -280,7 +280,7 @@ hook ld_range 3257000
 # Callees of the checks that only answer: Idle slot 0x1103080, time in state, Ready 0x115e000, tracker mode,
 # 0x3471260, the anim transition 0x11a0420 (its request at r9), the drivers' vf37 (Run 0x13054f0) and vf20 (Idle
 # 0x1363bf0), the mover velocity vf16 0x350f0e0 (out at rdx), the clip instances the checks look up (id
-# +0x3c8, length +0x400, first word) and the window reset 0x14563e0 (it rewrites driver +0x180..+0x1a0).
+# +0x3c8, length +0x400, first word) and the window reset 0x14563e0 (it rewrites driver +0x180..+0x1b0).
 hook ld_tm68 1103080
   pre  regs
   post regs
@@ -325,7 +325,7 @@ hook ld_clip 28b6720
   callers 12e61d0-12e68f0 1366330-13667d0 12c4ee0-12c53a0
 hook ld_winreset 14563e0
   pre  regs
-  post win    @rdx 0x20
+  post win    @rdx 0x30
   callers 1366330-13667d0
 hook ld_apos 29ba760
   pre  regs

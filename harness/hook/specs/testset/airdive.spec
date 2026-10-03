@@ -23,3 +23,13 @@ hook tm_upd_isa 29ba530
   callers 113d1c5-113d22c
   pre  regs
   post regs
+
+# HTM state change 0x11396f0(tm, ...) (state_tm_change replays it) and the IsA tests it makes.
+hook tm_state_change 11396f0
+  pre  regs
+  pre  tm     rcx 0xbc0
+  post tm     @rcx 0xbc0
+hook tm_sc_isa 29ba530
+  callers 1139ad1-1139ad2
+  pre  regs
+  post regs
