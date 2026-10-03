@@ -58,11 +58,13 @@ def game_track(sdir):
         elif h == "swing_motion" and c.phase == 0:
             attach[c.frame] = np.frombuffer(dump(c, "swing_motion", "attach"), np.float32).astype(float)
     entries = {}
-    for f, cls in states.hero_states(rec, start):
+    for f, cls in states.hero_states(rec, start, include_prior=True):
         name = cls.removeprefix("Hero::")
-        if not name.endswith("Local"):
+        if name.startswith("HeroState") and not name.endswith("Local"):
             entries[f] = name
-    rows, state = {}, ""
+    # From-load captures can observe this actor's locomotion entry before the pad script starts.
+    prior = [f for f in entries if f < min(pos, default=start)]
+    rows, state = {}, entries[max(prior)] if prior else ""
     for f in sorted(pos):
         state = entries.get(f, state)
         r = {"frame": f, "p": pos[f], "state": state, "a": attach.get(f), "c": None, "fwd": fwd[f]}

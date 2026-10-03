@@ -28,6 +28,9 @@
   Both camera snapshot streams are fully readable; native +494 drops three degrees at handback,
   while +440/+444 remain -pi/+pi. Raw fields and rotation/relative-pitch queries are handed to
   host-integration; no field-default interpretation or camera implementation change.
+- Native reference export carries a recorded pre-script locomotion entry only for the actual script
+  hero. Peter ground-outputs59 and Miles ground-boundaries15 initial rows are proven BeamIdle,
+  not ground Idle; all positions/velocities and later states stay exact. Missing prior stays unknown.
 - Run13 complete immutable112749e5/all32 pinned1003-0354:244 differentialPASS,15 zero-check,7FAIL,
   20.381B checks/29650 mismatches. Next full pin follows daily repaired captures,not unchanged old run.
 - Exact commands/hashes/source evidence below and in ignored .agent/swarm/msm2-harness/handoff.md.
@@ -961,3 +964,27 @@ data/recordings/gta/charge-camera-1003. Core SHA1
 8b83defd4cb316d18a27678d5fb1463396920511. Audit/wrapper logs under
 data/scratch/msm2-harness/charge-camera*. Both games free; capture unit finished,
 MainPID0. Camera field interpretation/native entry and handback remain owner work.
+
+## 2026-10-03 23:00 — Observed native state before the script
+
+From-load captures can record the player's locomotion entry before script_start_frame.
+states.hero_states now optionally returns those earlier entries only for the actor
+proven by script hero_update calls. Default sequence behavior is unchanged, and a
+changed script hero still rejects. sidebyside.game_track selects nonlocal HeroState
+entries, excluding weapon-state updates, and begins with the last actually recorded
+locomotion entry before its first position. No prior entry means an unknown state.
+
+Actual Peter ground-outputs2171 rows: prior HeroStateBeamIdle establishes formerly
+unnamed script0..58,59 rows. Miles ground-boundaries10985 rows: prior BeamIdle
+establishes0..14,15 rows. Both recordings begin perched despite their ground labels;
+normal native Ground is not an equivalent initial condition. Existing known states,
+position/velocity/facing/anchor data and row sets remain exact. Swing-binding-inputs
+all790 rows unchanged, with100 initial unnamed rows still unnamed because no same-hero
+prior locomotion entry was recorded. No Idle inferred from graph class or save name.
+
+Twelve guards cover same/foreign/missing prior, weapon/local exclusion, unchanged
+default sequence, and actor-change rejection. Actual comparison scanned each capture
+once under tools/heavy.sh; Python/diff PASS. Raw audit and original/current comparison
+in data/scratch/msm2-harness/initial-state-{actual.json,guards.log}. No new game/render
+or acceptance claim. Companion SBS export cache refreshes after either reader changes;
+native state coverage is required for every shown row, separately from numeric gates.

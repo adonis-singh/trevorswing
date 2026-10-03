@@ -29,9 +29,10 @@ def class_names():
     return names
 
 
-def hero_states(rec, start_frame=0):
+def hero_states(rec, start_frame=0, *, include_prior=False):
     """[(frame, class name)] on the script's hero actor. From-load takes also record the menu actor;
-    pass script_start_frame to exclude it, while still rejecting actor changes during the script."""
+    pass script_start_frame to exclude it, while still rejecting actor changes during the script.
+    include_prior retains earlier entries only for that same observed script actor."""
     names = class_names()
     hooks = {h.name: h for h in rec.hooks.values()}
 
@@ -44,7 +45,7 @@ def hero_states(rec, start_frame=0):
     assert len(hero) == 1, f"hero actor changed during the recording: {[hex(a) for a in hero]}"
     out = []
     for c in rec.calls:
-        if c.frame < start_frame or c.hook != hooks["state_enter"].id or struct.unpack("<Q", dump(c, "actor").data)[0] not in hero:
+        if (c.frame < start_frame and not include_prior) or c.hook != hooks["state_enter"].id or struct.unpack("<Q", dump(c, "actor").data)[0] not in hero:
             continue
         vt = struct.unpack("<Q", dump(c, "vt").data)[0] - rec.image_base
         out.append((c.frame, names.get(vt, f"vt_{vt:x}")))
