@@ -61,6 +61,8 @@ target_link_libraries(msm2_scene_test PRIVATE tse_render)
 add_test(NAME msm2_scene_test COMMAND msm2_scene_test)
 
 add_executable(msm2_renderer_test msm2_renderer_test.cpp)
+target_include_directories(msm2_renderer_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)
+target_compile_options(msm2_renderer_test PRIVATE -Wno-missing-field-initializers)
 target_link_libraries(msm2_renderer_test PRIVATE tse_render)
 add_test(NAME msm2_renderer_test COMMAND msm2_renderer_test)
 

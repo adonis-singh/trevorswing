@@ -32,6 +32,7 @@ struct RenderStats {
     uint32_t entityCoronas, lodCoronas, coronas;  // corona records registered, and drawn after the main view's culling
     uint32_t nativeCharacterDraws = 0;  // meshes actually recorded through the installed MSM2 programs
     uint64_t nativePipelineBuilds = 0;  // native pipelines built by this frame, including first suit use
+    uint32_t sceneSamples = 0, obscuranceSteps = 0;  // present:1/1; snapshot render:8/32
 };
 
 // Native graph poses and the traversal's current/prior placement. All matrices use MSM2 row vectors/metres.
@@ -65,7 +66,8 @@ public:
     // The frame into the output image, a VkImage (R8G8B8A8_UNORM, cam.width x cam.height) returned as its handle,
     // left in VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL for a presenter that samples it on the renderer's queue after
     // this call. Returns once the frame is submitted; the GPU work overlaps the next frame's draw list. The handle
-    // changes only with the size.
+    // changes only with the size. Live presentation records one unjittered scene/AO sample; temporal history
+    // reprojection remains unported. Offscreen render retains the static-view 8-sample/32-step reference.
     uint64_t present(const Camera& cam, const Conditions& cond, std::span<const SkinnedMesh> meshes,
                      const NativeCharacter* character = nullptr);
     const RenderStats& lastStats() const;  // present()'s draw evidence, without a readback

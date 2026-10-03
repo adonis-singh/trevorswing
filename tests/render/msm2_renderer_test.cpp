@@ -8,11 +8,72 @@
 #include <cstdio>
 #include <filesystem>
 #include <stdexcept>
+#include <vulkan/vulkan.h>
+#include "stb_image_write.h"
+
+namespace {
+void check(VkResult result) {
+    if(result!=VK_SUCCESS)throw std::runtime_error("native renderer test Vulkan error "+std::to_string(result));
+}
+VkQueue queue(const tse::Renderer& renderer) {
+    const auto device=renderer.device();VkQueue result;
+    vkGetDeviceQueue(static_cast<VkDevice>(device.device),device.queueFamily,0,&result);
+    return result;
+}
+// Read the actual present() result on its own device, then restore the public sampled-image contract. This is a
+// diagnostic readback after the submitted frame, never part of Renderer::present or its performance measurement.
+void savePresented(const tse::Renderer& renderer,uint64_t handle,const tse::Camera& camera,const std::string& path) {
+    const auto device=renderer.device();const auto dev=static_cast<VkDevice>(device.device);
+    const auto image=reinterpret_cast<VkImage>(handle);const auto submitQueue=queue(renderer);
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};bi.size=size_t(camera.width)*camera.height*4;
+    bi.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT;VkBuffer buffer;check(vkCreateBuffer(dev,&bi,nullptr,&buffer));
+    VkMemoryRequirements requirements;vkGetBufferMemoryRequirements(dev,buffer,&requirements);
+    VkPhysicalDeviceMemoryProperties properties;
+    vkGetPhysicalDeviceMemoryProperties(static_cast<VkPhysicalDevice>(device.physicalDevice),&properties);
+    uint32_t memoryType=properties.memoryTypeCount;
+    constexpr auto hostFlags=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    for(uint32_t i=0;i<properties.memoryTypeCount;++i)
+        if((requirements.memoryTypeBits&(1u<<i))&&(properties.memoryTypes[i].propertyFlags&hostFlags)==hostFlags) { memoryType=i;break; }
+    if(memoryType==properties.memoryTypeCount)throw std::runtime_error("native renderer test: no coherent readback memory");
+    VkMemoryAllocateInfo mi{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};mi.allocationSize=requirements.size;mi.memoryTypeIndex=memoryType;
+    VkDeviceMemory memory;check(vkAllocateMemory(dev,&mi,nullptr,&memory));check(vkBindBufferMemory(dev,buffer,memory,0));
+    VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};pi.queueFamilyIndex=device.queueFamily;
+    VkCommandPool pool;check(vkCreateCommandPool(dev,&pi,nullptr,&pool));
+    VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};ai.commandPool=pool;
+    ai.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;ai.commandBufferCount=1;VkCommandBuffer cb;check(vkAllocateCommandBuffers(dev,&ai,&cb));
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};check(vkBeginCommandBuffer(cb,&begin));
+    VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};barrier.image=image;
+    barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+    barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+    barrier.oldLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.srcStageMask=VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;barrier.srcAccessMask=VK_ACCESS_2_MEMORY_WRITE_BIT;
+    barrier.dstStageMask=VK_PIPELINE_STAGE_2_COPY_BIT;barrier.dstAccessMask=VK_ACCESS_2_TRANSFER_READ_BIT;
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};dependency.imageMemoryBarrierCount=1;dependency.pImageMemoryBarriers=&barrier;
+    vkCmdPipelineBarrier2(cb,&dependency);
+    VkBufferImageCopy region{};region.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+    region.imageExtent={uint32_t(camera.width),uint32_t(camera.height),1};
+    vkCmdCopyImageToBuffer(cb,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,buffer,1,&region);
+    barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;barrier.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    barrier.srcStageMask=VK_PIPELINE_STAGE_2_COPY_BIT;barrier.srcAccessMask=VK_ACCESS_2_TRANSFER_READ_BIT;
+    barrier.dstStageMask=VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;barrier.dstAccessMask=VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    vkCmdPipelineBarrier2(cb,&dependency);check(vkEndCommandBuffer(cb));
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};submit.commandBufferCount=1;submit.pCommandBuffers=&cb;
+    check(vkQueueSubmit(submitQueue,1,&submit,VK_NULL_HANDLE));check(vkQueueWaitIdle(submitQueue));
+    void* mapped;check(vkMapMemory(dev,memory,0,VK_WHOLE_SIZE,0,&mapped));
+    std::vector<uint8_t> rgb(size_t(camera.width)*camera.height*3);const auto* pixels=static_cast<const uint8_t*>(mapped);
+    for(size_t p=0;p<rgb.size()/3;++p)std::copy_n(pixels+4*p,3,rgb.data()+3*p);
+    const bool saved=stbi_write_png(path.c_str(),camera.width,camera.height,3,rgb.data(),camera.width*3);
+    vkUnmapMemory(dev,memory);vkDestroyCommandPool(dev,pool,nullptr);vkDestroyBuffer(dev,buffer,nullptr);vkFreeMemory(dev,memory,nullptr);
+    if(!saved)throw std::runtime_error("native renderer test: PNG write failed");
+}
+}
 
 int main(int argc,char** argv) {
     using namespace tse;
     const std::string install=argc>1?argv[1]:"/home/adityas/Games/MSM2";
     const std::string output=argc>2?argv[2]:"";
+    const int liveFrames=argc>3?std::stoi(argv[3]):0;
+    if(liveFrames<0)throw std::runtime_error("native renderer test: negative benchmark frames");
     if(!output.empty())std::filesystem::create_directories(output);
     Cache cache("data/engine/cache");
     const msm2::assets::Archives archives(install);
@@ -49,8 +110,10 @@ int main(int argc,char** argv) {
             conditions.timerMs=1000+frame*17;conditions.wetness=frame==5?.5f:0;
             const auto start=std::chrono::steady_clock::now();
             RenderStats stats;
+            uint64_t presented=0;
             if(frame==2||frame==3) {
-                if(!renderer.present(camera,conditions,{},&character))throw std::runtime_error("native renderer: no presented image");
+                presented=renderer.present(camera,conditions,{},&character);
+                if(!presented)throw std::runtime_error("native renderer: no presented image");
                 stats=renderer.lastStats();
             } else {
                 if(output.empty()) {
@@ -60,11 +123,37 @@ int main(int argc,char** argv) {
             }
             if(!stats.nativeCharacterDraws)throw std::runtime_error("native renderer: native meshes not recorded");
             if(frame&&stats.nativePipelineBuilds)throw std::runtime_error("native renderer: warm/resize frame rebuilt native pipelines");
+            if(stats.sceneSamples!=(presented?1u:8u)||stats.obscuranceSteps!=(presented?1u:32u))
+                throw std::runtime_error("native renderer: live/snapshot sampling policy");
             ++frames;
-            std::printf("%s frame%u: native meshes%u, world lights%u+%u, native pipeline builds%llu, %.1f ms\n",name,frame,stats.nativeCharacterDraws,
+            std::printf("%s frame%u: native meshes%u, world lights%u+%u, native pipeline builds%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,
                         stats.lights,stats.lodLights,static_cast<unsigned long long>(stats.nativePipelineBuilds),
+                        stats.sceneSamples,stats.obscuranceSteps,
                         std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
             std::fflush(stdout);
+            if(presented&&!output.empty())savePresented(renderer,presented,camera,output+"/"+name+"_"+std::to_string(frame)+".png");
+        }
+        if(liveFrames) {
+            const Camera camera{{118.8f,-946.2f,95.8f},{116,-942,94.8f},45,1280,720};
+            Conditions conditions;conditions.hour=13;
+            std::chrono::steady_clock::time_point start;
+            for(int frame=-3;frame<liveFrames;++frame) {
+                const float time=instance->duration*(.1f+.12f*float((frame+3)%6));
+                const auto current=graph.InstancePose(*instance,time,clips,rig);
+                const auto previous=graph.InstancePose(*instance,std::max(0.f,time-1/60.f),clips,rig);
+                std::array<float,16> actor{};for(size_t i=0;i<4;++i)actor[i*5]=1;
+                actor[12]=116;actor[13]=94;actor[14]=942;
+                const NativeCharacter character{&rig,&current,&previous,actor,actor,&look,1/60.f};
+                conditions.timerMs=2000+(frame+3)*17;
+                if(frame==0) { check(vkQueueWaitIdle(queue(renderer)));start=std::chrono::steady_clock::now(); }
+                if(!renderer.present(camera,conditions,{},&character)||renderer.lastStats().sceneSamples!=1||
+                    renderer.lastStats().obscuranceSteps!=1||!renderer.lastStats().nativeCharacterDraws||
+                    renderer.lastStats().nativePipelineBuilds)
+                    throw std::runtime_error("native renderer: live benchmark draw/cache/sample failure");
+            }
+            check(vkQueueWaitIdle(queue(renderer)));
+            const auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            std::printf("%s live1280x720: %d completed frames, %.2f ms/frame (3 warmups excluded)\n",name,liveFrames,elapsed/liveFrames);
         }
     }
     std::printf("native persistent renderer: %zu current/prior graph frames, presentation/resize/hero replacement PASS\n",frames);

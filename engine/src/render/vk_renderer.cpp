@@ -222,7 +222,7 @@ constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2, kF
                    kFxCorona = 7, kFxStarfield = 8, kFxBlueNoise = 9;
 constexpr uint32_t kPerlinRes = 512;  // PERLIN_NOISE_MAP (fn_b745e0)
 constexpr uint32_t kSsdoDivisor = 4;  // SSDO targets: screen / table 0x1424a6658[0x142fa61e0] (fn_339fe0), index 0 in the dump
-// SSDO frames run per render, so the history (weight 0.8) holds 0.8^32 = 8e-4 of the first one
+// Snapshot SSDO warmup: the history (weight 0.8) holds 0.8^32 = 8e-4 of the first sample.
 constexpr uint32_t kSsdoFrames = 32;
 // GTA's TAA jitter cycle: frame i (1..8) samples each pixel at (H2(i) - 1/2, 1/2 - H3(i)) pixels from its centre (x
 // right, y down), H_b the radical inverse in base b (TemporalAAParams1.xy x TextureSize in all 40 frames of the live
@@ -1594,6 +1594,7 @@ struct Renderer::Impl {
     RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>* out, std::span<const SkinnedMesh> meshes,
                        const NativeCharacter* character) {
         const auto nativeBuildsBefore=nativePrograms?nativePrograms->stats().pipelineBuilds:0;
+        const uint32_t sceneSamples=out?kTaaFrames:1,obscuranceSteps=out?kSsdoFrames:1;
         uint32_t W = cam.width, H = cam.height;
         Conditions c = cond;
         c.camZ = cam.eye.z;
@@ -1612,6 +1613,8 @@ struct Renderer::Impl {
         streamer.beginFrame();
         cloudShadows(g, tf, c);
         ssdoConstants(g, tf, W, H);
+        // No previous-view AO reprojection yet. A live frame cannot blend a cleared history into its one sample.
+        if(!out)g.ssdoParams[2]=0;
         distantLightConstants(g, tf, cam.eye.z);
         skyConstants(g, L, tf);
         // fn_b22640's im_cbuffer; the occlusion radius limit is in units of 1 / screen width
@@ -2085,8 +2088,7 @@ struct Renderer::Impl {
         uint32_t nativeDraws=0;
 
         // SSDO (fn_346e30): per frame the input downscale, directional obscurance, and the temporal upscale into the AO
-        // target; kSsdoFrames frames of the static view in all (the first TAA frame runs the ones the others do not), so
-        // the AO is GTA's steady state
+        // target. Snapshots warm the static view to steady state; live frames record one step without history.
         const auto STORAGE_W = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, STORAGE_RW = STORAGE_W | VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
         auto computeDone = [&](VkPipelineStageFlags2 dst) {
             VkMemoryBarrier2 b{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -2105,7 +2107,7 @@ struct Renderer::Impl {
         VkClearColorValue zeroColor{};
         VkImageSubresourceRange whole{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         for (Target* t : {&ssdoPacked, &ssdoHistory[0], &ssdoHistory[1], &taaAcc}) vkCmdClearColorImage(cb, t->img.img, VK_IMAGE_LAYOUT_GENERAL, &zeroColor, 1, &whole);
-        uint32_t ssdoFrame = 0;
+        uint32_t ssdoFrame = out?0:uint32_t(frameCount);
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         ri.renderArea = sc;
         ri.layerCount = 1;
@@ -2130,11 +2132,11 @@ struct Renderer::Impl {
 
         };
 
-        // TAA (fn_300010): the frames of the jitter cycle, each from the G-buffer to the HDR target with the projection
-        // and eye rays shifted to the frame's sample, reconstructed by taa.comp into taaAcc; taa_resolve.frag writes the
-        // mean into the HDR target for bloom and the composite
-        for (uint32_t k = 0; k < kTaaFrames; k++) {
-            float dx = 2.0f * (radicalInverse(k + 1, 2) - 0.5f) / W, dy = 2.0f * (0.5f - radicalInverse(k + 1, 3)) / H;
+        // Snapshot jitter-cycle reconstruction (fn_300010) retains the static-view reference. Live presentation
+        // reconstructs its single unjittered scene; this is not previous-frame temporal TAA.
+        for (uint32_t k = 0; k < sceneSamples; k++) {
+            float dx = out?2.0f * (radicalInverse(k + 1, 2) - 0.5f) / W:0;
+            float dy = out?2.0f * (0.5f - radicalInverse(k + 1, 3)) / H:0;
             float vp[16], pp[4] = {g.projParams[0], g.projParams[1], dx, dy};
             std::memcpy(vp, g.viewProj, sizeof(vp));
             for (int j = 0; j < 4; j++) vp[j * 4] -= dx * vp[j * 4 + 3], vp[j * 4 + 1] -= dy * vp[j * 4 + 3];
@@ -2196,7 +2198,7 @@ struct Renderer::Impl {
 
             for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG | COMPUTE, SAMPLED);
 
-            for (uint32_t n = k == 0 ? kSsdoFrames - kTaaFrames + 1 : 1; n; n--, ssdoFrame++) {
+            for (uint32_t n = k == 0 ? obscuranceSteps - sceneSamples + 1 : 1; n; n--, ssdoFrame++) {
                 uint32_t push[2] = {ssdoFrame & 15, ssdoFrame & 1};
                 vkCmdPushConstants(cb, layout, kVertexCompute, 0, sizeof(push), push);
                 computeDone(COMPUTE);
@@ -2454,7 +2456,8 @@ struct Renderer::Impl {
                 lightList.entityCoronas,
                 static_cast<uint32_t>(lightList.coronas.size()) - lightList.entityCoronas,
                 mainCoronas,nativeDraws,
-                (nativePrograms?nativePrograms->stats().pipelineBuilds:0)-nativeBuildsBefore};
+                (nativePrograms?nativePrograms->stats().pipelineBuilds:0)-nativeBuildsBefore,
+                sceneSamples,obscuranceSteps};
         return lastStats;
     }
 };
