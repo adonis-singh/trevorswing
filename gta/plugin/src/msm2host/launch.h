@@ -19,7 +19,7 @@
 //
 // The flight shake, its fade and the exit shake run on HostShakes (msm2host/camera_shake.h).
 // Not MSM2 here (each marked STAND-IN in launch.cpp): the depth of field request, sounds, the hero signals and
-// messages, the plant entity (td +0x48), the graph +0x48 root hold, hero component 0xc22b210 (mover time scales,
+// messages, the plant entity (td +0x48), hero component 0xc22b210 (mover time scales,
 // lifted feet) and HeroMoverManager's velocity offsets. The processor's mover writes go to the hero's MoverStandard
 // image (LaunchFrame::mover). The payloads of
 // the zip and planted clip events are not decoded and throw. LS targets are static LedgePaths: no CustomPointLaunch, BendableLine, bone

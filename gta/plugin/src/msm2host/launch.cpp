@@ -235,7 +235,7 @@ struct HostLaunch::Impl {
             clock = {c->prevPhase, c->phase, c->duration};
             return &clock;
         }
-        bool RootHold() override { return false; }  // STAND-IN: graph +0x48 bit 1 is not in the graph port
+        bool RootHold() override { return m.graph.flags48 >> 1 & 1; }
         Quat ClipRoot(float t0, float t1) override {
             const ag::Instance* c = m.graph.Current(0);
             return c ? m.anim.rootMotion(*c, t0, t1).q : Quat{0, 0, 0, 1};
