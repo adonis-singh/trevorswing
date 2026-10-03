@@ -1,0 +1,3 @@
+add_executable(hero_attitude_oracle attitude_oracle.cpp)
+target_link_libraries(hero_attitude_oracle PRIVATE swingoracle)
+add_test(NAME hero_attitude_oracle COMMAND hero_attitude_oracle)
