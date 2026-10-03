@@ -8,11 +8,14 @@
 #include "msm2/suit_pose.h"
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <vulkan/vulkan.h>
 #include "stb_image_write.h"
 
@@ -39,6 +42,39 @@ VkQueue queue(const tse::Renderer& renderer) {
     vkGetDeviceQueue(static_cast<VkDevice>(device.device),device.queueFamily,0,&result);
     return result;
 }
+// Hold the actual queue while a second submitted frame removes a cone. A timed
+// release prevents a regression in pre-frame uploads from deadlocking the test;
+// taking that release is a failure, not evidence that the lifetime check passed.
+class QueueGate {
+    VkDevice device;VkQueue submitQueue;VkSemaphore semaphore=VK_NULL_HANDLE;
+    std::mutex mutex;std::condition_variable wake;
+    bool released=false,expired=false;VkResult signalResult=VK_SUCCESS;
+    std::jthread watchdog;
+    void signal() { // mutex held; one host signal per timeline semaphore
+        VkSemaphoreSignalInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO};info.semaphore=semaphore;info.value=1;
+        signalResult=vkSignalSemaphore(device,&info);released=true;wake.notify_all();
+    }
+public:
+    explicit QueueGate(const tse::Renderer& renderer):device(static_cast<VkDevice>(renderer.device().device)),submitQueue(queue(renderer)) {
+        VkSemaphoreTypeCreateInfo type{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};type.semaphoreType=VK_SEMAPHORE_TYPE_TIMELINE;
+        VkSemaphoreCreateInfo create{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,&type};check(vkCreateSemaphore(device,&create,nullptr,&semaphore));
+        const uint64_t value=1;const VkPipelineStageFlags stage=VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        VkTimelineSemaphoreSubmitInfo timeline{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
+        timeline.waitSemaphoreValueCount=1;timeline.pWaitSemaphoreValues=&value;
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO,&timeline};submit.waitSemaphoreCount=1;
+        submit.pWaitSemaphores=&semaphore;submit.pWaitDstStageMask=&stage;check(vkQueueSubmit(submitQueue,1,&submit,VK_NULL_HANDLE));
+        watchdog=std::jthread([this]{
+            std::unique_lock lock(mutex);
+            if(!wake.wait_for(lock,std::chrono::seconds(5),[this]{return released;})) {expired=true;signal();}
+        });
+    }
+    void requirePending() {
+        std::lock_guard lock(mutex);uint64_t completed=0;check(vkGetSemaphoreCounterValue(device,semaphore,&completed));
+        if(expired||released||completed)throw std::runtime_error("cone queue gate completed before release");
+    }
+    void release() {std::lock_guard lock(mutex);if(!released)signal();}
+    ~QueueGate() {release();watchdog.join();vkQueueWaitIdle(submitQueue);vkDestroySemaphore(device,semaphore,nullptr);}
+};
 // Read the actual present() result on its own device, then restore the public sampled-image contract. This is a
 // diagnostic readback after the submitted frame, never part of Renderer::present or its performance measurement.
 void savePresented(const tse::Renderer& renderer,uint64_t handle,const tse::Camera& camera,const std::string& path) {
@@ -223,6 +259,27 @@ int main(int argc,char** argv) {
                         std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
             std::fflush(stdout);
             if(presented&&!output.empty())savePresented(renderer,presented,camera,output+"/"+name+"_"+std::to_string(frame)+".png");
+        }
+        if(cones) {
+            const auto current=graph.InstancePose(*instance,instance->duration*.4f,clips,rig);
+            const auto previous=graph.InstancePose(*instance,instance->duration*.38f,clips,rig);
+            std::array<float,16> actor{};for(size_t i=0;i<4;++i)actor[i*5]=1;
+            actor[12]=116;actor[13]=94;actor[14]=942;
+            msm2::pose::Matrix placement;std::memcpy(&placement,actor.data(),64);
+            parts->Advance(current.model,placement,1/60.f,std::nullopt,{},&placement);
+            const auto now=conePose(*webLook,1.4f),prior=conePose(*webLook,1.3f);
+            const NativeWebCone cone{0x30003,webLook->coneAssetId,now,prior,actor,actor};
+            NativeCharacter character{&rig,&current,&previous,actor,actor,&look,1/60.f,{},parts.get(),{&cone,1}};
+            const Camera camera{{118.8f,-946.2f,95.8f},{116,-942,94.8f},45,384,256};
+            Conditions conditions;conditions.hour=13;
+            renderer.present(camera,conditions,{},&character);check(vkQueueWaitIdle(queue(renderer))); // static assets ready
+            QueueGate gate(renderer);
+            renderer.present(camera,conditions,{},&character);
+            if(renderer.lastStats().nativeConeDraws!=webLook->cone.meshes.size())throw std::runtime_error("held cone missing draw");
+            character.cones={};renderer.present(camera,conditions,{},&character);
+            if(renderer.lastStats().nativeConeDraws)throw std::runtime_error("released cone still drawn");
+            gate.requirePending();gate.release();check(vkQueueWaitIdle(queue(renderer)));
+            std::printf("%s cone GPU gate: draw/release while queue held PASS\n",name);
         }
         if(liveFrames) {
             const Camera camera{{118.8f,-946.2f,95.8f},{116,-942,94.8f},45,1280,720};
