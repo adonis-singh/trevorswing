@@ -21,6 +21,10 @@ tests/cloth/cloth_oracle against the exe (re/cloth/run.sh).
   165. A model instance with +0x94 != 0xffff reads both lists from pool .data 0xc0bd450 + 0xc0 * index, +0x30.
 - Skeleton (model +0x138, from 0x90CDB60C by 0x2afef60): u16 +2 joint count, +8 section 0x15DF9D3B (16 bytes per
   joint, joint 0 hash 0xb11bab9), +0x10 section 0xEE31971C (sorted {u32 hash, u32 joint}, searched by 0x307b2c0).
+- TAG0 leaves runtime discriminants zero. The cloth reflection types' post-load callbacks (type metadata flag
+  0x1000000) restore them: capsule 0x4527260 sets shape +0x18 to 2, tapered capsule 0x4530ce0 to 3, convex geometry
+  0x4528690 to 9, plane 0x452e7c0 to 1. Operator/constraint callbacks set +0x24; hclClothData 0x452ef50 clears
+  +0x90. `port/cloth/finish.cpp` has the 23 callbacks, called base before derived after relocation by the rig.
 
 ## Per frame
 
@@ -35,6 +39,9 @@ instances to simulate from the meshes the model instance shows (0x2b16da0) and m
 Warm-up 0x2bdfea0, only when the pre-step set system +0x27888 (a record with +0xbb bit 3, which also gets
 0x2bdd210 and counts +0xbd down): it deactivates the records stepping normally (+0x27808), steps the world up to
 record +0xc0 times with a blend (0x2bde570), then activates all again. In dev/cloth-arachknight1 it never runs.
+In the creation take dev/cloth-arachknight2, config bytes are `88 08 01 00 00 00 80 40`: the first hero frame
+runs eight warm-up tasks and one normal task; subsequent frames run one normal task. The host's task queue runs
+synchronously, so the worker wait 0x2bdbd70 returns after those tasks have already completed.
 
 1. 0x2be1250 pre-step, per active record (system +0x1ea88 set, record = pool +0x1ea80 + 0xe0 * index):
    root = model instance +0 matrix with rows divided by their lengths (0x40e0a0); each instance's origin =
@@ -60,10 +67,9 @@ record +0xc0 times with a blend (0x2bde570), then activates all again. In dev/cl
   read the block at [.data 0xc0bd450] + 0xc0 * index, +0x30 when it is set: counts +0x48/+0x4a, list +0x20, else the
   model's) and +0x98 0x0808: the post-step's 0x2b3e530 then locks render pool entry +0x98 (64 bytes) and calls
   0x2b26cb0(entry data, model instance, model), the renderer taking the new joints; not cloth state.
-- Havok reads an hclConvexGeometryShape's array pointer (+0x20, its data inline in the tagfile) as a sphere centre
-  (0x46d6ef0 builds an hclSphereShape with 0x460f610 from shape +0x20 and radius +0x2c), so the low 32 bits of that
-  pointer enter the collision; MSM2's own cape depends on its heap addresses at the last-bit level. The port's
-  tagfile data starts on a 4 GB boundary, which makes those bits the data offset.
+- The former address-dependent collision was a loader bug: without post-load callbacks every shape had kind 0
+  (sphere), and 0x46d6ef0 interpreted a convex shape's array pointer as its sphere centre. The former 4 GB DATA
+  alignment workaround is removed; it did not describe MSM2's correctly loaded shape behavior.
 - IgWindAction (vtable 0x5d4e318, created by the setup at record entry +8; apply slot 3 0x2bd75e0, called by the
   world step at 0x46a666c): 8 sources at action +0x18, 0x34 each (WindSource in msm2/cloth_wind.h). The apply
   gathers the enabled ones (+0x31) and adds to each particle, directional kind (+0x30 = 0): |n . dir| * strength
@@ -83,6 +89,9 @@ record +0xc0 times with a blend (0x2bde570), then activates all again. In dev/cl
   1e-4 the source is disabled and the update sleeps (0x29ba130(c, 0x10)).
 - 0x2bdc220 runs 4145 times in the take (rcx the same object, rdx 2941 different handles), so it also runs for
   model instances without cloth.
+- dev/cloth-arachknight2 starts from load and includes cape creation (first hero fill frame 2619, 5025 fills).
+  All 15099 hero IgWindAction calls have no enabled source. Replays use the recorded config, initial joints,
+  gravity and eight wind slots; RootWind is only the synthetic suit oracle's motion input.
 
 ## Record (0xe0, setup 0x2bdc220)
 

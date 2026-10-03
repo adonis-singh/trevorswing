@@ -546,3 +546,25 @@ Fixes made while comparing:
   Fix: havok::Tagfile maps its DATA chunk at a 4 GB boundary (POSIX mmap, Win32 VirtualAlloc for the plugin).
 - The cape still differs (0.3-1.4 m). The IgWindAction's apply 0x2bd75e0 is never reached in our replay; hook
   cl_wind (spec 6d6a0e7d) records its caller in game with dev/cloth-arachknight2.
+
+## 2026-10-03 11:35: Codex resume, row 14 creation and loader correction
+
+- Resumed preserved commits, re-oriented from the handoff and clean worktree, and queued them through merge.sh.
+  HeroWindUpdate original-exe oracle: 5,273,907 checks / 0 mismatches (200k cases, 700,045 frames); log
+  data/scratch/engine-world/cloth2/hero_wind.log. Rig now accepts the model's Config and recorded gravity/wind.
+- dev/cloth-arachknight2 has 5025 hero fills starting at frame 2619 and 15099 hero wind apply calls, all sources
+  disabled. Creation config is 88 08 01 00 00 00 80 40, not the old hardcoded zero flags. Warm-up runs 8+1 tasks
+  on the first frame. Captured/lifted its QST and worker-wait paths (the host tasks already complete synchronously).
+- Published d49b0b43: warm-up lift exact on 21/21 suits x3600 frames plus both complete takes, 3394 and 5025
+  frames. data/scratch/engine-world/cloth2/warmup_suite2.log. Takes' kept transforms pass 3393/5024 checks;
+  simulated cape still diagnostic: take2 first step 0.0656 m, worst 1.5740 m. Full-set row remains unverified.
+  Scoped cloth_take to the pinned set; explicit --take is used for dev captures. No automatic dev directory scan.
+- Correction to the 03:00 heap conclusion: TAG0 serialized shape/operator/constraint discriminants are zero.
+  MSM2 reflection's post-load callbacks restore them (Capsule 4527260->2, Convex 4528690->9, etc). Our loader
+  skipped these, so convex/capsules entered the sphere collision path and array pointers became floats. The 4GB
+  alignment hid our loader error; it was not evidence that MSM2's cloth depends on heap addresses.
+- Queued 23 exact cloth post-load callbacks, base before derived, with a whole-object original-exe oracle over
+  all 21 suit tagfiles. Removed the mmap/VirtualAlloc 4GB workaround in that commit. This changes the runtime
+  paths: new original traces + relift + full suit/take comparison are required before an accuracy claim.
+- No game locks taken or render produced. Renderer API now wants cloth applied to entity matrices before
+  inverseBind*entity; own Rig already writes caller matrices in the model's skeleton order.
