@@ -4,7 +4,7 @@
 #include "tse/ped_runtime.h"
 #include <bit>
 #include "boot.h"
-#include "../physics/simulator/simulator.h"
+#include "tse/physics_simulator.h"
 #include "../core/lifted/runtime.h"
 
 namespace tse::traffic {

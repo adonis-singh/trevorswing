@@ -472,3 +472,23 @@ existingrawplacement+heldinstancing tests nowcallpublicAPI withactualtestTEB
 andfullrecorded registers. Vehicle-owner ACK01:27 narrowfragmenttestinclude
 move only;vehicle/fragmentbodies untouched. SyntaxPASS. Full159resources+four
 held calls fromexistingcorpus plannedaftersharedpublication;no worldliveclaim.
+
+
+## 2026-10-04 01:49 — Bounds checked and canonical simulator public API
+
+Shared8c9e52f0f5b75dea484b929162b3d3a739fd1154 bounds5/5PASS: all83spb
+resources2784256 words0, actual recorded-name hash identity, fourheldsb_set
+863 native writtenwords0 translation/game. Sourceew_memory imagebase differs
+from76sp references; historical76 proof retained, no newfull159 claim.
+Evidence bounds/{build.json,results.json,raw83.log,held-0..3.log,identity-audit.json}.
+
+Publicphysics_simulator.h runSimulatorPhysics(cpu,target,actualTeb,TimerHost*)
+nowuses sameexisting solver tree for1080ae0/1ec8f30/1b44430 and alreadycanonical
+1077ec0/10768f0/10767e0 exports. No body/recipe/SIMD changes. Step requires
+actual TimerHost; counter-free roots acceptnullptr,any unexpectedcounterread
+fails. Timer/TEB nested scopes restore prior owners; no heap/TLS/job/body state
+seed. The NPCswitch requiresactual GTA CPed/authored body; Peter/Miles body
+choice remains OPEN. Privateheader removed;world-owner ACK01:44 one-line
+include transferonly,otherworld code untouched. Existing simulator/ragswitch
+heldreplays nowpassfullrecordedCPU+actualrecordedTEB topublicAPI;removed dead
+RecordedServices fixture. SyntaxPASS;shared14 chained steps+switch proofnext.

@@ -151,3 +151,22 @@ The older "not located" note predates the completed articulated-body captures.
 The current solver includes 1f17f00 and articulated collider paths; the pinned
 19-life shared-build evidence is in `docs/log/euphoria.md`. Standalone boot and
 ped/world hosting remain open.
+
+
+## Standalone simulator entry (2026-10-04)
+
+Public `tse/physics_simulator.h` exposes `runSimulatorPhysics(cpu,targetVA,
+actualTeb,counterHost)`. It runs the existing canonical1080ae0 solver,1ec8f30
+level flush,1b44430 NPCswitch or exported1077ec0/10768f0/10767e0 collider
+job/integration/post-entry on the fullcallerCPU/native return-slot stack.
+Actual heap/level/CPed/collider/TLS and TrafficServiceScope belong to thecaller;
+no captured state, flags, queues or body model are installed. Native counter
+host is mandatory for1080ae0; counter-free roots acceptnullptr and any counter
+read without a host fails. Nested calls restore the previous timer/TEB.
+
+Step:RCX=simulator,XMM1.low=dt,R8D=lastslice;flush:RCX=level;switch:RCX=GTA
+CPed. Colliderjob1077ec0:RCX=actualjob record;10768f0:RCX=collider,RDX=dt
+record;10767e0:RCX=collider,RDX=postflag. Remaining registers/stack contents
+are theactual nativecaller's,including volatile outputs and SIMD upper lanes.
+The NPCswitch uses that ped's authored GTA body. Peter/Miles player ragdoll
+body selection remains open and is separate from this NPC/core boundary.

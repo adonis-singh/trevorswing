@@ -7,7 +7,7 @@
 #include "body_residue.h"
 #include "physics_fixture.h"
 #include "../src/core/lifted/teb.h"
-#include "../src/physics/simulator/simulator.h"
+#include "tse/physics_simulator.h"
 
 uint32_t liftTimeGetTime() { return held::timeRead(); }
 
@@ -19,6 +19,10 @@ constexpr uint64_t kWaitForSingleObjectSlot = 0x5121784;
 
 MSABI uint32_t timeFromGame() { return held::timeRead(); }
 MSABI uint32_t signaled(void*, uint32_t) { return 0; }
+
+struct RecordedTimer final : tse::timer::TimerHost {
+    uint64_t counter() final { return held::counter(); }
+};
 
 // the articulated body the switch builds: [[[ped +0x30] +0x68] +0x190]
 held::Residue switchResidue(const std::function<uint64_t(uint64_t)>& q, const ts::Regs& r) {
@@ -39,7 +43,12 @@ int main(int argc, char** argv) {
                              std::printf("switch: ped %#lx\n", (unsigned long)r.rcx);
                          },
                          0x1b44430,
-                         [](const ts::Regs& r) { tse::physics::ragdollSwitch(r.rsp, r.rcx); },
+                         [](const ts::Regs& r) {
+                             LiftCpu cpu;
+                             std::memcpy(cpu.g,&r.rax,sizeof cpu.g);std::memcpy(cpu.x,r.xmm,sizeof cpu.x);
+                             RecordedTimer timer;
+                             tse::physics::runSimulatorPhysics(cpu,G(0x1b44430),reinterpret_cast<uint64_t>(gd::g_teb),&timer);
+                         },
                          held::placeWakeNobody,
                          nullptr,
                          switchResidue,
