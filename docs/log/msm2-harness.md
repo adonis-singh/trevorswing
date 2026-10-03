@@ -721,3 +721,10 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   to engine-render; no output claim. Investigating whether Wine can read host-mapped upload buffers.
 - Launcher first omitted MSM2_OWNER and stopped before any game boot. Verified dead helper,no gamescope,
   released only our lock and relaunched with correct owner; failed launcher log preserved. No hook retry.
+
+## 2026-10-03 16:49 — Complete observed twelve-slot stack capture
+
+- Anim-blend decoded swing-contexts native stack:count12/mask0xfff. The requested first eight snapshots
+  uniquely identify slots1..7 by assetID+16keys;slot0 has classcount0 butlookupcount6. Do not infer trailing order.
+- Expanded refs to0x240 (12x0x30),added aset/classes slots8..11 andslot0 lookup[aset+38]0x90. Same natural
+  Swing boundary,2764-hook union merge/preflight PASS. No new capture/animset order claim; next natural entry.
