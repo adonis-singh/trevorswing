@@ -31,8 +31,9 @@ int main() {
     const auto init=reinterpret_cast<void(MSABI*)(void*,const void*)>(exe.va(0x2b16b20));
     const auto pack=reinterpret_cast<void(MSABI*)(const void*,void*)>(exe.va(0x2b18450));
     const auto transform=reinterpret_cast<void(MSABI*)(void*,const void*,const void*,const void*)>(exe.va(0x2cf5bd0));
+    const auto classified=reinterpret_cast<void(MSABI*)(void*,const void*,const void*,const void*,uint8_t,const void*)>(exe.va(0x2cf5cb0));
     const auto table=tse::msm2ObjectDither(install);
-    size_t failures=0,initChecks=0,packChecks=0,transformChecks=0;
+    size_t failures=0,initChecks=0,packChecks=0,transformChecks=0,classifiedChecks=0;
     std::vector<uint64_t> registry(0x40000);
     put(reinterpret_cast<void*>(exe.base),0xc0bdbf8,reinterpret_cast<uint64_t>(registry.data()));
     if(std::memcmp(table.data(),reinterpret_cast<void*>(exe.va(0xa018890)),512)) {
@@ -79,6 +80,19 @@ int main() {
         transformChecks+=3;
         if((dirty!=id||registry[word]!=expectedDirty||registry[neighbour]!=guard)&&failures++<12)
             std::printf("transform dirty csr%x case%zu id%x result%x\n",mode,n,id,dirty);
+        // Caller-provided classes include high bits: native OR does not mask them.
+        const uint8_t cls=uint8_t(rng());const msm2::Vec3 scale{value(),value(),value()};
+        std::memcpy(&header,native.data(),sizeof header);registry[word]=initial;
+        classified(native.data(),matrix.data(),sphere.data(),&half,cls,&scale);
+        const auto classifiedDirty=msm2::ledge::SetHeaderClassified(header,m,centre,sphere[3],half,cls,scale,clock);
+        for(size_t byte=0;byte<sizeof header;++byte) {
+            ++classifiedChecks;const auto result=reinterpret_cast<const uint8_t*>(&header)[byte];
+            if(native[byte]!=result&&failures++<12)
+                std::printf("classified csr%x case%zu byte%zx: port%02x native%02x\n",mode,n,byte,result,native[byte]);
+        }
+        classifiedChecks+=3;
+        if((classifiedDirty!=id||registry[word]!=expectedDirty||registry[neighbour]!=guard)&&failures++<12)
+            std::printf("classified dirty csr%x case%zu id%x result%x\n",mode,n,id,classifiedDirty);
         ported=native;
         init(native.data(),matrix.data());
         tse::msm2InitSceneObject(ported,matrix);
@@ -159,6 +173,7 @@ int main() {
         }
     }
     std::printf("native model header: %zu installed models/%zu fields/%zu total mismatches\n",models.size(),modelChecks,failures);
+    std::printf("classified placement: %zu whole-header/dirty checks\n",classifiedChecks);
     std::printf("objects: 400000 cases (both FTZ/DAZ modes), %zu transform/dirty checks, %zu initialization bytes, %zu GPU words, %zu mismatches\n%s\n",
                 transformChecks,initChecks,packChecks,failures,failures?"FAIL":"PASS");
     return failures?1:0;

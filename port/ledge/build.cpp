@@ -108,6 +108,11 @@ const uint8_t* arr(const uint8_t* S, size_t off) {
 uint32_t SetHeader(CurveXform& x, const Mat4& m, const Vec3& center, float radius, const Vec3& half, float clock) {
   Vec3 scale;
   const uint8_t cls = MatrixClass(m, &scale);
+  return SetHeaderClassified(x,m,center,radius,half,cls,scale,clock);
+}
+
+uint32_t SetHeaderClassified(CurveXform& x,const Mat4& m,const Vec3& center,float radius,const Vec3& half,
+                            uint8_t cls,const Vec3& scale,float clock) {
   x.m = m;
   x.m.r[0].w = x.m.r[1].w = x.m.r[2].w = 0.0f;
   x.m.r[3].w = 1.0f;

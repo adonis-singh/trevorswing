@@ -71,6 +71,10 @@ uint8_t MatrixClass(const Mat4& m, Vec3* scale);
 // and clock stores. Returns the preserved +64 registry id; when nonzero, caller
 // marks registry[id>>6 & 0x3ffff] bit (id & 63). No curve fields are changed.
 uint32_t SetHeader(CurveXform&,const Mat4&,const Vec3& centre,float radius,const Vec3& half,float clock);
+// 0x2cf5cb0 accepts the class/scale already computed for a model template.
+// Dirty-registry ownership is identical to SetHeader.
+uint32_t SetHeaderClassified(CurveXform&,const Mat4&,const Vec3& centre,float radius,const Vec3& half,
+                             uint8_t matrixClass,const Vec3& scale,float clock);
 
 // A curve transform with the storage its curve points into (not copyable).
 struct CurveObject {
