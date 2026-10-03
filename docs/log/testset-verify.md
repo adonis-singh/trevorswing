@@ -420,3 +420,16 @@ run10's 5eed455/head-rerun/run10.log. The only remaining mentions of the old set
 - The original manifest has zero run.tsrn consumers (run_host/ground_host had not been registered then).
   Cleared lead to publish TSRN0002 after checking state_run completed all32. Current-head rechecks are a
   separate output directory; the completed snapshot's failures remain recorded rather than overwritten.
+
+## 2026-10-03 12:56 — Current five numeric failures, whole pinned set
+
+- Published beabcfae, all32 pinned1003-0354 sessions, five selected tests completed in436s. All five still
+  fail; the saved build.txt identifies the actual binary (main advanced from the announced ad559e52 before
+  launch). Original run12 output is preserved. No unchanged run-once or exhaustive SIMD tests repeated.
+- anim_swing104036 checks, two differences at ground9663 request/update+0x34; anim_initanim55328 checks,
+  one high_swings5666 processor+0x234; airtrick_host15577 checks,71 Peter clip-name differences;
+  swingkick_host17079 checks, six Peter direction differences; zip_host7399355 checks,1538 differences
+  across21 sessions, starting at processor+0x180/+0x181 (reported slice+0x128, byte0x58/0x59).
+- Handed the animation differences to anim-blend and traversal differences to lead. Exact table, immutable
+  session manifest, results.json and per-session logs: data/scratch/testset-verify/current-failures.
+  These are differential verdicts; no traversal row became Feel-accepted.
