@@ -134,3 +134,7 @@ add_test(NAME parameter_invalidation_oracle COMMAND parameter_invalidation_oracl
 add_executable(authored_sound_oracle authored_sound_oracle.cpp)
 target_link_libraries(authored_sound_oracle PRIVATE swingoracle)
 add_test(NAME authored_sound_oracle COMMAND authored_sound_oracle ${PROJECT_SOURCE_DIR}/data/anim/graph)
+
+add_executable(actor_source_oracle actor_source_oracle.cpp)
+target_link_libraries(actor_source_oracle PRIVATE swingoracle)
+add_test(NAME actor_source_oracle COMMAND actor_source_oracle)

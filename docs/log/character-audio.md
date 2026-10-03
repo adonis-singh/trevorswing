@@ -533,3 +533,34 @@ GraphSwingAnim::events() already exposes non-consuming borrowed authored data
 until frameStart/reset. Actor/entity owner, source/listener/probe lifecycle,
 Dialogue scheduling, Footstep collision and Player positioning/timing remain
 required runtime inputs. Payload binding is not audible or Feel acceptance.
+
+Authored binding8fa4cec24 published648b1b6ad, Linux/Windows PASS; shared authored
+Sound/full-event/pool/release4/4PASS. Exact result shared-authored-sound.json.
+
+## 2026-10-04 00:46 — Native actor source creation
+
+CreateActorSource ports full2d37330 around the checked CreatePoolSource and
+FindPoolSource. It caches the actor name before optional404800 normalization,
+rereads the owner after that service, and packs actual generation/index. Null
+root uses native initialized identity; source creation flags7 and registration
+failure retains native property work. Source+70 flags and the three live property
+tables keep authored component flags, native strides, OR/assign write boundaries
+and order. Activity bit6 skips frame updates; otherwise first activation queries
+2d55fb0, retained firstActiveFrame calls2d56160 after publishing the property row.
+Actual normalization, property storage, registry and frame services are required.
+
+Original2d37330/2d4c6e0 remain unmodified. Both sides use the separately checked
+source-pool creation at that boundary; this oracle checks the actor caller rather
+than rechecking the pool implementation. Native+portable200000 retained calls:
+26685 normalizations/70419 activation services/805993 service calls/800000 whole
+actor/component/root/source/properties/output/guards/order checks0. Includes
+callbacks changing owner/name/flags, failed registration, pool exhaustion, empty
+root, all nonzero normalized bytes, output/value aliases, zero/unaligned property
+strides and property tables aliasing source records. Logs actor-source-{oracle,
+portable}.log. Initial callback overwrote an aliased handle with an out-of-range
+value and native lookup faulted; constrained that fixture mutation to the native
+invalid sentinel8001, preserving its early-return check. Production unchanged.
+
+Game's actual native actor allocation/registry lifecycle remains absent per lead;
+29ba730 only packs existing owner fields. No Rig ID, pointer or zero identity is
+substituted. Actual listener/probe/Player wiring and audible acceptance remain open.

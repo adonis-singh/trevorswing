@@ -1139,6 +1139,16 @@ Dialogue scheduling and actual actor/source/Player runtime ownership remain open
 no audible or Feel claim. Evidence docs/log/character-audio.md and
 scratch/character-audio/authored-sound-oracle.log.
 
+## 2026-10-04 00:46 — Native actor source properties (character-audio)
+
+Native actor caller2d37330 preserves cached name, root normalization, actual
+owner generation/index, source flags and live property/activation-frame writes.
+Checked pool creation/lookup reused. Native+portable200000 retained calls/
+805993 services/800000 whole state/order checks0, including callback mutations,
+failed registrations and aliases. Actual actor registry, property/normalization/
+frame services and Player playback remain required; no audible/Feel claim.
+Evidence docs/log/character-audio.md and scratch/character-audio/actor-source-*.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

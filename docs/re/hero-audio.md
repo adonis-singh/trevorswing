@@ -152,3 +152,19 @@ present unknown hashes resolve to UINT32_MAX. Original reader/descriptor oracle
 50000 cases plus all18490 installed Peter/Miles Sound events:465608 checks0.
 This is a payload view only; Dialog delivery rules and Footstep collision remain
 separate native runtime paths, and actor/source/Game ownership is still required.
+
+## Native actor source creation
+
+CreateActorSource ports2d37330 with actual ActorSoundSource ownership, root,
+component flags and property tables. Name is cached before optional404800 root
+normalization; owner ID rereads the actor after that service and packs generation
+and index as29ba730 does. A null root uses native initialized identity. Existing
+source-pool creation/lookup are reused, including allocated failed registrations.
+
+Source+70 and property buffers9f73ce8/9f73938/9f740f8 preserve native field order,
+live strides and writes. Activity bit6 suppresses frame updates. First activation
+queries2d55fb0; subsequent sources publish firstActiveFrame then call2d56160.
+Original actor caller/lookup with checked pool boundary: native+portable200000
+retained calls/800000 complete-state/order checks0. Normalization, property manager,
+registry and actual Game actor lifecycle remain required; this API does not allocate
+a hero actor or establish audible playback.

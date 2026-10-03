@@ -1,6 +1,7 @@
 // Native source-row initialization2d4c130 and manager creation2d4ea40; source slots retain their generations.
 #pragma once
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -55,4 +56,31 @@ struct SourceReleaseEnv {
 };
 //2d4eff0→2d4df60: a live pending row marks the generation's high bit without releasing its storage.
 bool DestroyPoolSource(SourcePool&,SourceReleaseState&,uint32_t handle,SourceReleaseEnv&);
+
+struct SourceActorTransform { std::array<float,16> matrix; bool normalized; }; //actual root matrix,+5f flag
+struct SourceActor {
+  const SourceActorTransform* root;
+  uint16_t generation;
+  uint32_t index;
+  const char* name;
+};
+struct ActorSoundSource {
+  SourceActor* actor; //component+10, actual actor ownership
+  uint16_t flags;    //component+160
+  uint32_t value;    //component+188
+  int32_t firstActiveFrame; //component+18c
+};
+struct SourcePropertyTable { std::span<uint8_t> bytes; size_t stride; };
+struct ActorSourceProperties {
+  SourcePropertyTable flags48;  //native9f73ce8/9f73cf0,row+48
+  SourcePropertyTable flag4;    //native9f73938/9f73940,row+4 byte
+  SourcePropertyTable activity; //native9f740f8/9f74100,row+0/+4/+c
+};
+struct ActorSourceEnv : SourcePoolEnv {
+  virtual std::span<const float,16> NormalizeTransform(const SourceActorTransform&,std::array<float,16>& output) = 0; //404800
+  virtual uint32_t ActivationFrame() = 0; //2d55fb0, actual property manager
+  virtual void ActivateAtFrame(int32_t frame) = 0; //2d56160
+};
+//2d37330: uses native actor identity/root and persistent property rows; failed registration still applies properties.
+void CreateActorSource(ActorSoundSource&,uint32_t& handle,SourcePool&,const ActorSourceProperties&,ActorSourceEnv&);
 }  // namespace msm2::audio

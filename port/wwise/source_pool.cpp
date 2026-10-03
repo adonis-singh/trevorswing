@@ -122,4 +122,50 @@ bool DestroyPoolSource(SourcePool& pool,SourceReleaseState& state,uint32_t handl
   slot.generation=std::max<uint16_t>(1,uint16_t((uint32_t(slot.generation)+1)&0x7fff));
   return status==1;
 }
+void CreateActorSource(ActorSoundSource& component,uint32_t& handle,SourcePool& pool,
+                       const ActorSourceProperties& properties,ActorSourceEnv& env) {
+  if (!component.actor) throw std::invalid_argument("actor sound source has no native owner");
+  const auto* actor=component.actor;
+  const char* name=actor->name;
+  std::array<float,16> root={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1}; //native initialized a019980
+  if (actor->root) root=actor->root->matrix;
+  if (actor->root && !actor->root->normalized) {
+    std::array<float,16> scratch;
+    const auto normalized=env.NormalizeTransform(*actor->root,scratch);
+    std::memcpy(root.data(),normalized.data(),sizeof root);
+  }
+  actor=component.actor; //native rereads actor after the normalization service
+  if (!actor) throw std::invalid_argument("actor sound source lost its native owner");
+  const uint32_t owner=((uint32_t(actor->generation)&0x7ff)<<20)|(actor->index&0xfffff);
+  CreatePoolSource(pool,handle,root,name,7,owner,env);
+  auto* source=FindPoolSource(pool,handle);
+  if (!source) return;
+  Put(source->bytes.data(),0x70,uint16_t((((component.flags&0x80)|1)<<3)|((component.flags>>4)&0xf0)));
+  const auto at=reinterpret_cast<uintptr_t>(source),base=reinterpret_cast<uintptr_t>(pool.records.data());
+  if (at<base || (at-base)%sizeof(SourceRecord) || (at-base)/sizeof(SourceRecord)>=pool.records.size())
+    throw std::invalid_argument("actor source is outside native record storage");
+  const uint16_t slot=uint16_t((at-base)/sizeof(SourceRecord));
+  const auto row=[slot](const SourcePropertyTable& table,size_t required) {
+    if (slot && table.stride>SIZE_MAX/slot) throw std::invalid_argument("native source property stride overflow");
+    const size_t offset=slot*table.stride;
+    if (offset>table.bytes.size() || required>table.bytes.size()-offset)
+      throw std::invalid_argument("incomplete native actor source property table");
+    return table.bytes.data()+offset;
+  };
+  auto* flags=row(properties.flags48,0x4c);
+  Put(flags,0x48,Get<uint32_t>(flags,0x48)|((component.flags>>4)&1));
+  auto* flag=row(properties.flag4,5);
+  Put(flag,4,uint8_t((component.flags>>12)&1));
+  auto* activity=row(properties.activity,0x10);
+  const uint32_t bits=Get<uint32_t>(activity,0)|((component.flags>>3)&1);
+  Put(activity,0,bits);Put(activity,4,component.value);
+  if (bits&0x40) return;
+  if (component.firstActiveFrame==-1) {
+    const uint32_t frame=env.ActivationFrame();
+    Put(activity,0xc,frame);component.firstActiveFrame=std::bit_cast<int32_t>(frame);
+  } else {
+    Put(activity,0xc,component.firstActiveFrame);
+    env.ActivateAtFrame(component.firstActiveFrame);
+  }
+}
 }  // namespace msm2::audio
