@@ -2,6 +2,13 @@
 
 namespace msm2::state {
 
+void IdleChargeJumpReset(IdleChargeJumpProc& p, IdleChargeJumpEnv& env) {
+  env.IdleReset();
+  p.idle.fidgets = p.idle.combatFidgets = p.idle.altFidgets = 0;
+  p.checkedAnim = 0;
+  p.present = 0;
+}
+
 void IdleChargeJumpOnEnter(IdleChargeJumpProc& p, const IdleData& data, IdleChargeJumpEnv& env) {
   env.SetGraphVar(0x5398d53b, 0xb5f3b93b);
   env.IdleOnEnter(data);

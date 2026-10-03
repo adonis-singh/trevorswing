@@ -1,4 +1,4 @@
-// IdleChargeJump processor enter/anim/phaseA and driver vf22 vs the exe, with logging callee boundaries.
+// IdleChargeJump processor reset/enter/anim/phaseA and driver vf22 vs the exe, with logging callee boundaries.
 // Random full objects, changing virtual-call outputs, missing/cached graph clips and special timer floats.
 #include <array>
 #include <bit>
@@ -34,7 +34,7 @@ struct Rng {
     for (size_t i = 0; i < sizeof v; ++i) reinterpret_cast<uint8_t*>(&v)[i] = uint8_t(next());
   }
 };
-enum Call : uint32_t { kVar, kEnter, kGraphHas, kIdleAnim, kPhase, kUpdate, kCombatMode, kHandle, kTimes, kRandom,
+enum Call : uint32_t { kReset, kVar, kEnter, kGraphHas, kIdleAnim, kPhase, kUpdate, kCombatMode, kHandle, kTimes, kRandom,
                        kLegIk, kIdleExit, kCount };
 struct Context {
   IdleChargeJumpProc p;
@@ -62,6 +62,11 @@ template <class T> void val(int side, const T& v) {
   c.log[side].insert(c.log[side].end(), b, b + sizeof v);
 }
 void call(int side, Call k) { val(side, uint32_t(k)); if (side) ++c.counts[k]; }
+void reset(int side) {
+  call(side, kReset);
+  c.p.idle.fidgets = c.p.idle.combatFidgets = 1;
+  c.p.idle.base[0x20] ^= 0x59;
+}
 void enter(int side, const IdleData& d) {
   call(side, kEnter), val(side, d);
   c.p.idle.f169 = d.flags >> 1 & 1;
@@ -83,6 +88,7 @@ uint32_t combatHandle(int side) {
 MSABI void s_var(void* g, uint32_t hash, uint32_t value) {
   need(g == c.graph.data()); call(1, kVar), val(1, hash), val(1, value);
 }
+MSABI void s_reset(void* p) { need(p == &c.p); reset(1); }
 MSABI void s_enter(void* p, const IdleData* d) { need(p == &c.p && d == &c.data); enter(1, *d); }
 MSABI uint8_t s_graphHas(void* g, uint32_t anim) {
   need(g == c.graph.data()); call(1, kGraphHas), val(1, anim); return c.graphHas;
@@ -113,6 +119,7 @@ MSABI bool s_idleExit(void* tm, uint8_t force, uint32_t a3, uint32_t a4, uint8_t
 }
 
 struct Port final : IdleChargeJumpEnv {
+  void IdleReset() override { reset(0); }
   void SetGraphVar(uint32_t h, uint32_t v) override { call(0, kVar), val(0, h), val(0, v); }
   void IdleOnEnter(const IdleData& d) override { enter(0, d); }
   bool HasCombat() override { return c.hasCombat; }
@@ -155,6 +162,7 @@ int main(int argc, char** argv) {
   ts::Oracle& o = ts::Oracle::get();
   c.base = o.exe.at(0);
   for (auto [rva, fn] : {std::pair<uint32_t, const void*>{0x28ce990, (const void*)&s_var},
+                         {0x1360230, (const void*)&s_reset},
                          {0x1360320, (const void*)&s_enter}, {0x28cd810, (const void*)&s_graphHas},
                          {0x1360fb0, (const void*)&s_idleAnim}, {0x29ba030, (const void*)&s_phase},
                          {0x3747230, (const void*)&s_handle}, {0x307ec20, (const void*)&s_random}})
@@ -165,6 +173,7 @@ int main(int argc, char** argv) {
   c.procVtable[0xa8 / 8] = (const void*)&s_legIk;
   c.tmVtable[0x68 / 8] = (const void*)&s_idleExit;
   put(c.tm.data(), c.tmVtable.data());
+  const auto resetFn = o.fn<MSABI void (*)(void*)>(0x1362bd0);
   const auto enterFn = o.fn<MSABI void (*)(void*, const IdleData*)>(0x1362c10);
   const auto animFn = o.fn<MSABI uint32_t (*)(void*, int32_t)>(0x1362c80);
   const auto phaseFn = o.fn<MSABI void (*)(void*, float)>(0x1362960);
@@ -173,7 +182,7 @@ int main(int argc, char** argv) {
   Rng r;
   ts::Checker check{"state_idle_charge_jump_oracle"};
   for (int i = 0; i < cases; ++i) {
-    for (int f = 0; f < 4; ++f) {
+    for (int f = 0; f < 5; ++f) {
       randomize(r);
       const int32_t modes[] = {0, 1, 2, 3, 4, -1, INT32_MIN, INT32_MAX};
       const int32_t mode = modes[r.next() % std::size(modes)];
@@ -182,17 +191,19 @@ int main(int argc, char** argv) {
       const auto beforeD = c.d;
       const auto beforeCombat = c.combat;
       uint32_t want = 0, got = 0;
-      if (f == 0) enterFn(&c.p, &c.data);
-      else if (f == 1) want = animFn(&c.p, mode);
-      else if (f == 2) phaseFn(&c.p, dt);
+      if (f == 0) resetFn(&c.p);
+      else if (f == 1) enterFn(&c.p, &c.data);
+      else if (f == 2) want = animFn(&c.p, mode);
+      else if (f == 3) phaseFn(&c.p, dt);
       else want = stanceFn(&c.d);
       const auto wantP = c.p;
       const auto wantD = c.d;
       const auto wantCombat = c.combat;
       c.p = beforeP, c.d = beforeD, c.combat = beforeCombat;
-      if (f == 0) IdleChargeJumpOnEnter(c.p, c.data, port);
-      else if (f == 1) got = IdleChargeJumpAnim(c.p, mode, port);
-      else if (f == 2) IdleChargeJumpPhaseA(c.p, dt, port);
+      if (f == 0) IdleChargeJumpReset(c.p, port);
+      else if (f == 1) IdleChargeJumpOnEnter(c.p, c.data, port);
+      else if (f == 2) got = IdleChargeJumpAnim(c.p, mode, port);
+      else if (f == 3) IdleChargeJumpPhaseA(c.p, dt, port);
       else got = IdleChargeJumpStance(c.d, port);
       char label[40];
       std::snprintf(label, sizeof label, "function %d result", f);
