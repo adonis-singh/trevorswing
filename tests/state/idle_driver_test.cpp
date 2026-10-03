@@ -16,13 +16,31 @@ namespace {
 struct Replay final : IdleDriverEnv {
   const st::Node& on;
   ts::Checker& chk;
+  IdleDriver& driver;
+  uint64_t vtable;
   size_t next = 0;
   bool desync = false;
+  bool haveProcessor = false;
 
-  Replay(const st::Node& n, ts::Checker& c) : on(n), chk(c) {}
+  Replay(const st::Node& n, ts::Checker& c, IdleDriver& d, uint64_t imageBase)
+      : on(n), chk(c), driver(d), vtable(st::load<uint64_t>({d.base, sizeof d.base}) - imageBase) {}
   void fail(const char* what) {
+    if (desync) return;
     chk.eq_u32(0, 1, what, on.frame);
     desync = true;
+  }
+  std::optional<std::span<const uint8_t>> input(const char* label) {
+    for (const auto& def : on.hook->dumps)
+      if (def.phase == 0 && def.label == label) {
+        const auto d = on.dump(0, label);
+        if (d) return d;
+        break;
+      }
+    if (!desync && chk.failed < 20)
+      std::fprintf(stderr, "%s frame %llu: no readable %s dump\n", on.name().c_str(),
+                   (unsigned long long)on.frame, label);
+    fail("missing input dump");
+    return std::nullopt;
   }
   void skipProc() {
     while (next < on.kids.size() && on.kids[next]->name() == "idle_proc") ++next;
@@ -31,9 +49,10 @@ struct Replay final : IdleDriverEnv {
     if (desync) return nullptr;
     skipProc();
     if (next == on.kids.size() || on.kids[next]->name() != name) {
-      std::fprintf(stderr, "%s frame %llu: expected %s, recorded %s\n", on.name().c_str(),
-                   (unsigned long long)on.frame, name,
-                   next < on.kids.size() ? on.kids[next]->name().c_str() : "no further call");
+      if (chk.failed < 20)
+        std::fprintf(stderr, "%s frame %llu: expected %s, recorded %s\n", on.name().c_str(),
+                     (unsigned long long)on.frame, name,
+                     next < on.kids.size() ? on.kids[next]->name().c_str() : "no further call");
       fail("callee order");
       return nullptr;
     }
@@ -44,10 +63,13 @@ struct Replay final : IdleDriverEnv {
     if (!desync && next != on.kids.size()) fail("further recorded callees");
     return !desync;
   }
-  IdleProc processor() {
+  IdleProc processor(bool required) {
     for (const st::Node* n : on.kids)
-      if (n->name() == "idle_proc") return st::load<IdleProc>(n->post_dump("proc"));
-    fail("processor dump");
+      if (n->name() == "idle_proc") {
+        haveProcessor = true;
+        return st::load<IdleProc>(n->post_dump("proc"));
+      }
+    if (required) fail("processor dump");
     return {};
   }
   static bool al(const st::Node* n) { return n && uint8_t(n->post_regs().rax); }
@@ -170,12 +192,19 @@ struct Replay final : IdleDriverEnv {
     return al(n);
   }
   bool Alerted() override {
-    const auto a = on.dump(0, "alert");
+    const auto a = input("alert");
     return a && st::load<int32_t>(*a) != 0;
   }
-  int32_t CombatStance() override { return st::load<int32_t>(on.pre_dump("stance")); }
-  bool HoldButton() override { return st::load<uint32_t>(on.pre_dump("hold")) >> 1 & 1; }
+  int32_t CombatStance() override {
+    const auto a = input("stance");
+    return a ? st::load<int32_t>(*a) : 0;
+  }
+  bool HoldButton() override {
+    const auto a = input("hold");
+    return a && (st::load<uint32_t>(*a) >> 1 & 1);
+  }
   uint32_t GraphTag(uint32_t hash) override {
+    if (on.name() == "idle_didle" && !haveProcessor) fail("processor dump");
     const st::Node* n = kid("idle_gtag");
     if (n) arg(n->pre_regs().rdx, hash, "graph tag");
     return n ? uint32_t(n->post_regs().rax) : 0;
@@ -185,10 +214,24 @@ struct Replay final : IdleDriverEnv {
     if (n) arg(n->pre_regs().rdx, 0, "clip layer");
     return n ? n->post_regs().xmm_f(0) : 0.0f;
   }
-  bool Vf20() override { return al(kid("idle_dground")); }
-  bool Vf21() override { return al(kid("idle_dmove")); }
-  bool Vf22() override { return al(kid("idle_didle")); }
-  bool Vf23() override { return al(kid("idle_dstrafe")); }
+  bool virtualCall(const char* name) {
+    const st::Node* n = kid(name);
+    if (n) {
+      arg(n->pre_regs().rcx, on.pre_regs().rcx, "virtual receiver");
+      for (const auto& def : n->hook->dumps)
+        if (def.phase == 1 && (def.label == "drv" || def.label == "obj")) {
+          const auto bytes = n->post_dump(def.label);
+          std::memcpy(&driver, bytes.data(), sizeof driver);
+          break;
+        }
+    }
+    return al(n);
+  }
+  // The recorded object's vtable selects overrides (RVA/slot pairs from the exe's .rdata).
+  bool Vf20() override { return virtualCall(vtable == 0x545ddf8 ? "idle_dground_override" : "idle_dground"); }
+  bool Vf21() override { return virtualCall(vtable == 0x545ddf8 ? "idle_dmove_override" : "idle_dmove"); }
+  bool Vf22() override { return virtualCall(vtable == 0x545f1c8 ? "idle_didle_override" : "idle_didle"); }
+  bool Vf23() override { return virtualCall(vtable == 0x544a588 ? "jli_dvf23" : "idle_dstrafe"); }
 
   // These functions are not reached by the five recorded transition overrides.
 #define UNUSED_VOID(name, args) void name args override { fail(#name); }
@@ -244,7 +287,8 @@ int main(int argc, char** argv) {
   st::SessionChecks all{"state_idle_driver"};
   const std::set<std::string> names = {"idle_dcheck", "idle_dground", "idle_dmove", "idle_didle", "idle_dstrafe"};
   std::set<std::string> keep = names;
-  for (const char* name : {"idle_proc", "idle_tmb030", "idle_tmb8b0", "idle_tmb4e0", "idle_gtag", "gm_timephase"})
+  for (const char* name : {"idle_proc", "idle_tmb030", "idle_tmb8b0", "idle_tmb4e0", "idle_gtag", "gm_timephase",
+                          "jli_dvf23", "idle_dground_override", "idle_dmove_override", "idle_didle_override"})
     keep.insert(name);
   for (uint32_t vf : {0xb0, 0x3b0, 0x490, 0x728, 0x78, 0x1c0, 0xf8, 0x1f8, 0x688, 0x98, 0x270,
                      0x3e0, 0x6b0, 0x740, 0x170, 0x260, 0x4b0, 0x2a8, 0xc8, 0x720, 0x2a0, 0x298,
@@ -260,14 +304,14 @@ int main(int argc, char** argv) {
     for (const auto& name : names) {
       const auto& calls = tree.calls(name);
       for (const st::Node* n : calls) {
-        Replay env(*n, chk);
         IdleDriver d{};
         if (name != "idle_dstrafe") d = st::load<IdleDriver>(n->pre_dump("drv"));
+        Replay env(*n, chk, d, rec.image_base);
         bool got;
         if (name == "idle_dcheck") got = IdleDriverCheck(env);
         else if (name == "idle_dground") got = IdleDriverTransitions(env);
-        else if (name == "idle_dmove") got = IdleDriverRunExit(d, env.processor(), env);
-        else if (name == "idle_didle") got = IdleDriverStance(d, env.processor(), env);
+        else if (name == "idle_dmove") got = IdleDriverRunExit(d, env.processor(true), env);
+        else if (name == "idle_didle") got = IdleDriverStance(d, env.processor(false), env);
         else got = IdleDriverStrafeStand(env);
         if (!env.done()) continue;
         chk.eq_u32(got, uint8_t(n->post_regs().rax), "result", n->frame);
