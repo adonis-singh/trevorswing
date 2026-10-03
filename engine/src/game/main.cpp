@@ -326,7 +326,8 @@ int main(int argc, char** argv) {
     matrixHeader(csv, "previous_actor");
     matrixHeader(csv, "root_entity");
     std::fprintf(csv, ",ux,uy,uz,native_web_draws,native_web_ropes,native_web_points"
-                      ",native_suit_parts,native_cloth_parts,native_cloth_tasks,cloth_controls_available");
+                      ",native_suit_parts,native_cloth_parts,native_cloth_tasks,cloth_controls_available"
+                      ",cloth_gravity_command,cloth_gravity_joint_space,cloth_gravity_joint,cloth_gravity_x,cloth_gravity_y,cloth_gravity_z");
     std::fputc('\n', csv);
     FILE* nativeCsv = std::fopen((outDir + "/native_pose.csv").c_str(), "w");
     FILE* graphCsv = std::fopen((outDir + "/graph.csv").c_str(), "w");
@@ -393,6 +394,10 @@ int main(int argc, char** argv) {
         std::fprintf(csv, ",%.9g,%.9g,%.9g", cu.x, cu.y, cu.z);
         std::fprintf(csv, ",%u,%u,%u", playback.nativeWebDraws, playback.nativeWebRopes, playback.nativeWebPoints);
         std::fprintf(csv, ",%u,%u,%u,0", playback.nativeSuitParts, playback.nativeClothParts, playback.nativeClothTasks);
+        if (const auto& gravity = playback.clothGravity)
+            std::fprintf(csv, ",1,%u,0x%08x,%.9g,%.9g,%.9g", uint32_t(gravity->jointSpace), gravity->joint,
+                         gravity->source.x, gravity->source.y, gravity->source.z);
+        else std::fprintf(csv, ",0,0,0,0,0,0");
         std::fputc('\n', csv);
         nativePoseRows(nativeCsv, f, "current", character.current);
         nativePoseRows(nativeCsv, f, "previous", character.previous);

@@ -12,6 +12,7 @@
 #include "ped.h"
 #include "traversal.h"
 #include "msm2/suits.h"
+#include "msm2/cloth_gravity.h"
 #include "tse/ambient_audio.h"
 #include "tse/lighting.h"
 #include "tse/renderer.h"
@@ -110,6 +111,7 @@ public:
         uint32_t nativeWebDraws;  // actual procedural web draws recorded this frame
         uint32_t nativeWebRopes, nativeWebPoints;  // simulation-owned live polylines supplied to Renderer
         uint32_t nativeSuitParts, nativeClothParts, nativeClothTasks;  // actual simulation-owned suit state
+        std::optional<msm2::cloth::Gravity> clothGravity;  // native command this frame; absent preserves state
     };
     Playback playback() const;
     struct CharacterFrame {

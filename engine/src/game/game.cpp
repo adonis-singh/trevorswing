@@ -123,6 +123,7 @@ struct Game::Impl {
         swingAnim = std::make_unique<mh::GraphSwingAnim>(s.animGraph, s.msm2Dir, hero);
         swingAnim->initAnimRng(s.initAnimRng);
         trav = mh::makePorted(s.tuning.c_str(), *swingAnim);
+        msm2::cloth::HeroGravityInit(clothGravity);
     }
 
     Boot boot;
@@ -155,6 +156,8 @@ struct Game::Impl {
     std::unique_ptr<mh::Traversal> trav;
     std::unique_ptr<msm2::pose::SuitPose> suitPose;
     uint32_t clothTasks = 0;
+    msm2::cloth::HeroGravity clothGravity;
+    std::optional<msm2::cloth::Gravity> gravityCommand;
     bool active = false, groundPrev = false, stepped = false;
     float rtPrev = 1, airTime = 0, cameraIdle;
     mh::Output o{};
@@ -172,6 +175,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
     i.nativeWebDraws = 0;
     i.webs.clear();
     i.clothTasks = 0;
+    i.gravityCommand.reset();
     i.deltaTime = dt;
     bool start = false;
     const float frameTime = 1.0f / 60.0f;
@@ -260,8 +264,14 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
                     i.suitArchives, i.swingAnim->nativeRig(), i.look, pose->model, actor,
                     physics, msm2::cloth::HeroGravityModelsPlaced());
             }
-            // No native gravity/wind message producer is hosted yet: absent commands preserve existing state.
-            i.clothTasks = uint32_t(i.suitPose->Advance(pose->model, actor, dt, std::nullopt, {}));
+            msm2::cloth::HeroGravityInput gravityInput;
+            gravityInput.tmPresent = true;
+            gravityInput.tmFlags801 = i.o.transitionFlags801;
+            // Native106c260 root/default branch reads neither actor/controller nor scaled axes.
+            // Axis/wind actor messages remain unhosted; never infer them from traversal state names.
+            gravityInput.actorPresent = false;
+            i.gravityCommand = msm2::cloth::HeroGravityUpdate(i.clothGravity, gravityInput);
+            i.clothTasks = uint32_t(i.suitPose->Advance(pose->model, actor, dt, i.gravityCommand, {}));
         }
     }
     const Vec3 ce = cameraEye(), cf = cameraForward();
@@ -325,6 +335,8 @@ void Game::selectHero(const std::string& hero) {
     i.nativeWebDraws = 0;
     i.o = {};
     i.clothTasks = 0;
+    msm2::cloth::HeroGravityInit(i.clothGravity);
+    i.gravityCommand.reset();
     i.state = {seed.pos, seed.vel};
     i.active = true;
     i.stepped = i.groundPrev = false;
@@ -334,6 +346,7 @@ void Game::wear(const msm2::SuitLook& look) {
     impl_->look = look;
     impl_->suitPose.reset();
     impl_->clothTasks = 0;
+    impl_->gravityCommand.reset();
     impl_->nativeDraws = 0;
     impl_->nativeWebDraws = 0;
 }
@@ -391,7 +404,7 @@ Game::Playback Game::playback() const {
             i.nativeDraws ? "msm2_native_pose" : "unrendered", i.nativeDraws,
             playing ? shown->cls->hash() : 0, playing ? shown->handle : 0, playing ? shown->weight : 0,
             i.nativeWebDraws, uint32_t(i.webs.size()), webPoints,
-            i.suitPose ? uint32_t(i.suitPose->Parts()) : 0, clothParts, i.clothTasks};
+            i.suitPose ? uint32_t(i.suitPose->Parts()) : 0, clothParts, i.clothTasks, i.gravityCommand};
 }
 Game::CharacterFrame Game::characterFrame() const {
     const Impl& i = *impl_;

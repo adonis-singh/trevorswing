@@ -739,6 +739,7 @@ public:
         o.actor = xf_;
         o.previousActor = previousActor;
         o.moverContactTime = moverFull().contactTime;
+        o.transitionFlags801 = reinterpret_cast<const uint8_t*>(&tm())[0x801];
         o.grounded = grounded_;
         o.cancelled = !nativeGround_ && (pad.buttons & Pad::B) != 0;
         // GTA's explicit cancel must survive the native charge release grace period before another Idle entry.
