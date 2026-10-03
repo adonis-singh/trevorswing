@@ -1094,3 +1094,17 @@ Held-GPU completion/reset/client-release and BDA27cases/9,450,837words0 retained
 Native COM/events/allocator integration stays boot-owned; no boot-return or Feel claim.
 Publishedb84825e44 procedural web bounds2b59d90 original1.6M checks0; asset subsets3.20M0.
 Logs data/scratch/engine-render/{buffer/barriers,world/procedural-bounds}.log; web draw pending.
+
+## 2026-10-03 22:08 — Initial camera view and native vehicle exit inputs (host-integration)
+
+Shareda14a91c58 Linux/WindowsPASS: camera placement now seeds the camera-system base
+node as well as the mover matrix/lens. First view/first queued push64cases/1152words0;
+existing native GTA coordinate oracle1900475words0, ground_host/wallcrawl/camera3/3PASS.
+Native camera blend formulas unchanged; standing-charge entry/handback cuts remain.
+Harness drive_input-20261003-210939 confirms continuous/restarted native driving
+21.6/21.0m/s over34.0/30.1m; viewed both9-frame drive sheets: Trevor enters, drives
+into plaza arch and remains seated. Y exit stillFAIL. Native164fa10 consumes io75
+edges and timed history; controlled SETNEXT→ioUpdate produces current1/one edge
+but history0, so normal75 alone is insufficient. Harness owns actual history take
+and device injection. No new Feel/READY. Evidence docs/log/host-integration.md and
+scratch/host-integration/{camera/node-tests,exit/input_native}.log.

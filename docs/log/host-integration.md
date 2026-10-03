@@ -103,3 +103,43 @@ position0.1 as a view change; corrected on board. Read-only atan2(norm(cross),do
 leaves charge1/cancel61/unwind61 failures. Charge's sole failure is entry cut0.06m vsnative0.016m.
 Cancel/unwind have real GTA handback view changes. The checker is harness-owned; no production edit by me.
 Reports scratch/host-integration/charge-{mapped,stable-angle}-checks.json. Feel still pending.
+
+## 2026-10-03 22:08 — Native exit input and initial camera-system node
+
+Resumed Sol/xhigh from a clean worktree; no owned jobs or game locks survived the stop.
+Harness drive_input-20261003-210939, shared31fd48727, resolves the earlier driving
+uncertainty: continuous and restarted scripts both put Trevor in the native driver seat,
+read throttle71=1, enable the engine and reach21.6/21.0m/s over34.0/30.1m. Viewed both
+9-frame drive_*_sheet.png sheets: Trevor enters, drives into the plaza arch and stays seated.
+Y exit fails both; TASK_LEAVE_VEHICLE recovery occurred after capture and is excluded.
+Restart exit sample6639 has normal75=1 but disabled75=0. This is diagnostic evidence,
+without an MSM2 reference or Feel acceptance. The short210-row drive failure was not
+a general restart/throttle defect.
+
+Native player exit decision164fa10 reads io75 at player CControl+0xb4f8, threshold0.5.
+It calls current/previous edge6d74d0 and timed history6d6340/6d7a20, whose64x20-byte
+ring is io+40 with index+39. Task+9d/+ac track input availability/time, and the initial
+window is capped400ms. SET_CONTROL_VALUE_NEXT_FRAME1cfa800 forwards to4e92d0 and
+6d7ec0, writing pending scale+0c and source+28..30. Native io update6d58b0 consumes
+those pending fields but initially appends zero to history; physical input accumulation
+comes later in6d3f60. Controlled original-code probe with12held/4released frames has
+current1, one press edge and history0/held100ms=false throughout. This isolates why
+normal75 alone does not prove the native exit history was injected. Actual history
+capture/device-path injection belongs to harness; no task fallback or memory patch added.
+Source/disassembly/probe: data/scratch/host-integration/exit/{decision,io-history-update,
+button-consumer,button-time}.txt and input_native.{cpp,log}.
+
+Camera placement had a separate stale node: GtaCameraWorld::place seeded matrix_/lens_
+but view() and the first queued push still read node_.m/fov from the captured tuning
+pose. Lead transferred the narrow camera.h helper22:01. a14a91c58 adds placeView to
+seed the base node together with the mover matrix/lens, and uses it only at placement.
+Native activation/blend formulas are unchanged. Existing camera_seed_oracle now checks
+64 initial views and zero-weight first pushes:1152 words/0. Original GTA builder/extractor
+remain100025 cases/1900475 words0 at the common host-libm boundary. Publisheda14a91c58
+Linux/Windows PASS; camera_seed_oracle/ground_host/wallcrawl_host3/3 PASS.
+Logs data/scratch/host-integration/camera/node-{build,tests}.log and published LastTest.log.
+No live camera/Feel claim. The standing-charge0.0575m entry movement remains: the
+first mode change and mover pass reproduce it approximately in a read-only published
+901b73db9 probe (entry.cpp/log), while the rolled-basis effect alone was0.0122m. It is
+not fixed by the base-node correction. Lead retains air.cpp/native vf26 landing repair
+and standalone Swing history; those files were not edited here.
