@@ -293,6 +293,7 @@ struct Run {
             stats.crest++;
             ledgeCrest(path, b, hero, r);
           } else if (taken == msm2host::HostZip::Crest::Sling) {
+            zip.enterRequested(f);
             stats.sling++;
             sling(path, b, hero, r);
           } else {

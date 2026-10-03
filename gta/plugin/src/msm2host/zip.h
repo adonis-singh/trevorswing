@@ -277,17 +277,21 @@ public:
     // 0x114f520: the perch gather skips entity id for `time` seconds (0x1204a40, leaving a beam: the perched
     // entity, 1.25).
     void skipTarget(uint32_t id, float time);
-    // TM_TransitionWebZip 0x111b670 (HTM vf +0x3e0, flags edx, type r8d) and, when it requests HeroStateWebZip,
-    // the driver and processor entry. true: the zip started this frame (call stateChanged(WebZip), then
-    // motion()). The caller runs the transitions 0x111b670 tries before the zip (HTM vf +0x450, +0x458, +0x3d8,
-    // +0x430, +0x440, +0x3f8, +0x400, +0x418, +0x428, +0x410, +0x3e8) and calls start() when they decline.
-    // Past the input and re-zip gates the call runs the fallback target (RNG and entry), so a host state makes
+    // TM_TransitionWebZip 0x111b670 (HTM vf +0x3e0, flags edx, type r8d). true: HeroStateWebZip was requested;
+    // run the old state's OnExit, then enterRequested(), stateChanged(WebZip) and motion(). The caller runs the
+    // transitions 0x111b670 tries before the zip (HTM vf +0x450, +0x458, +0x3d8, +0x430, +0x440, +0x3f8,
+    // +0x400, +0x418, +0x428, +0x410, +0x3e8) and calls request() when they decline.
+    // Past the input and re-zip gates the call runs the fallback target (RNG), so a host state makes
     // the call wherever its MSM2 state does (flags, type):
     //   air driver vf36 0x12eab40: AirZipFlags(jump type JumpLocal +0x354, HTM +0xae0 != 0), the jump type
     //   HeroStateSwingLocal CheckTransitions 0x1330070: (0, 0) while time in state < 0.15, after HTM +0x448
     //     and +0x3d8 decline
     //   ground states (Idle 0x1363bf0: (2, 0); Run 0x1304320, Strafe 0x1320370, JumpLand 0x12e61d0, ...)
-    bool start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w);
+    bool request(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w);
+    // Driver/processor OnEnter for the granted web zip or crest sling, after the old state has left.
+    void enterRequested(const ZipFrame& f);
+    bool requested() const;
+    bool requestedSling() const;
     // 0x111b670's ZipTarget (0x111b85e) for the transitions it tries before the web zip, and the world they read
     // through it (target entry 0x1148ac0 with the fallback target, zip points, attach handles): TransitionSlingshot
     // +0x3e8.
@@ -296,7 +300,7 @@ public:
     // HeroSlingshotConfig 0x107dc30 of the tuning snapshot.
     const msm2::abilities::SlingshotConfig& slingshotConfig() const;
     // HTM vf129 0x111d9d0 (HTM +0x408): ledge crest or point launch through `ch`, or the AutoLaunchSling zip
-    // (enterSling; then stateChanged(Sling) and motion()). Called by the swing CheckTransitions 0x1330070 (order
+    // (enterRequested after the old OnExit; then stateChanged(Sling) and motion()). Called by the swing CheckTransitions 0x1330070 (order
     // 3 with arg = early release, 19a with arg 0). Without a perch record: None.
     enum class Crest { None, LedgeCrest, PointLaunch, Sling };
     Crest crest(const CrestFrame& c, const ZipFrame& f, CrestHost& ch, World& w);

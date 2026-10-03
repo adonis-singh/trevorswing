@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -273,6 +274,11 @@ struct HostZip::Impl final : z::FanWorld,
     z::AutoLaunchSlingDrv sd{};
     z::WebZipDrv& d = sd.z;
     bool sling = false;  // the zip is HeroStateAutoLaunchSling
+    struct Request {
+        uint8_t data[0xb4]{};
+        bool sling = false;
+    };
+    std::optional<Request> requested;
     double enter = 0;
     const ZipFrame* f = nullptr;
     ZipHost* host = nullptr;
@@ -301,6 +307,7 @@ struct HostZip::Impl final : z::FanWorld,
         stickLock = {};
         hands.clear();
         zips = 0;
+        requested.reset();
     }
 
     // ---- FanWorld (0x114c900)
@@ -672,8 +679,9 @@ const msm2::abilities::SlingshotConfig& HostZip::slingshotConfig() const {
     return *reinterpret_cast<const msm2::abilities::SlingshotConfig*>(m_->tun->slingshot);
 }
 
-bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w) {
+bool HostZip::request(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w) {
     Impl& m = *m_;
+    if (m.requested) throw std::logic_error("zip: a request is already pending");
     m.q.world = &w;
     m.f = &f;
     if (f.tm7d0 >> 24 & 1) return false;  // HTM +0x7d3 bit 0
@@ -683,8 +691,30 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     z::ZipTD td;
     if (!z::BuildWebZipTD(m.inputs(flags, f), m, td)) return false;
     host.Consume(0xd69724b0);  // unless SyncStateMachine +0xe38 (the host has no synced state machine)
+    m.requested.emplace();
+    std::memcpy(m.requested->data, td.b, sizeof td.b);
+    return true;
+}
+
+bool HostZip::requested() const { return m_->requested.has_value(); }
+
+bool HostZip::requestedSling() const {
+    if (!m_->requested) throw std::logic_error("zip: no pending request");
+    return m_->requested->sling;
+}
+
+void HostZip::enterRequested(const ZipFrame& f) {
+    Impl& m = *m_;
+    if (!m.requested) throw std::logic_error("zip: entry without a request");
+    const Impl::Request request = *m.requested;
+    m.requested.reset();
+    m.f = &f;
+    if (request.sling) {
+        m.enterSlingTD(request.data);
+        return;
+    }
     uint8_t data[0x100] = {};
-    std::memcpy(data, td.b, sizeof td.b);
+    std::memcpy(data, request.data, sizeof request.data);
     const Vec3 hp = pos(f.hero);
     m.cam->stateChange();
     z::DriverConstruct(m.d);
@@ -701,11 +731,13 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     m.rates = z::FacingRates(m.p, z::AnimRate(m.p, data, m.tun->sling, m.anim->heroGraph()));
     m.enter = f.now;
     m.sling = false;
-    return true;
 }
 
 bool HostZip::Impl::RequestSling(const uint8_t (&td)[0xb4]) {
-    enterSlingTD(td);
+    if (requested) throw std::logic_error("zip: a request is already pending");
+    requested.emplace();
+    std::memcpy(requested->data, td, sizeof td);
+    requested->sling = true;
     taken = HostZip::Crest::Sling;
     return true;
 }

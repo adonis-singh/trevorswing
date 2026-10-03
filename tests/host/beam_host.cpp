@@ -313,7 +313,9 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
             rec.Type = 3;
             rec.Kind = path.perch_type;
             msm2::zip::StoreEntry(rec, e);
-            entered = beam.perchEntry(bf, &rec, false, h);
+            entered = beam.perchRequest(bf, &rec, false, h);
+            if (beam.active()) fail(i, what, "perch entered during request");
+            if (entered) beam.requestedEntry(bf, h);
           } else {
             entered = beam.idleEntry(bf, i + 1, t, 0, 0, 0.0f, h);
           }

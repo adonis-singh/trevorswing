@@ -1088,7 +1088,7 @@ private:
             return;
         }
         if (r == AirDriver::Result::Zip) {
-            zipMotion();
+            zipEnter();
             return;
         }
         if (r == AirDriver::Result::Glide) {
@@ -1108,10 +1108,12 @@ private:
             return;
         }
         if (r == AirDriver::Result::WallCrawl) {
+            crawl_->enterRequested(crawlFrameIn(), crawlHost_);
             crawlEntered();
             return;
         }
         if (r == AirDriver::Result::Perch) {
+            beam_.requestedEntry(beamFrameIn(), beamHost_);
             perchEntered();
             return;
         }
@@ -1154,7 +1156,7 @@ private:
     bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
     // TM +0x3e0 TransitionWebZip 0x111b670(flags, type): its point launch +0x400 (webZipLaunch), then the web-zip
-    // branch (HostZip::start: the input gate, HTM +0x7c0 bit 28, the zip).
+    // branch (HostZip::request: the input gate, HTM +0x7c0 bit 28, the zip).
     WebZipResult webZip(uint32_t flags, uint32_t type) override {
         if (webZipLaunch(flags)) return WebZipResult::PointLaunch;
         return zipStart(flags, type) ? WebZipResult::Zip : WebZipResult::None;
@@ -1187,7 +1189,7 @@ private:
     bool freeRun(const Vec3& fwd, bool apex) override {
         return mount_.transitionFreeRun(false, &fwd, 0.785398f, true, apex);
     }
-    bool perch(bool force) override { return beam_.perchEntry(beamFrameIn(), zip_.nearPerchTarget(), force, beamHost_); }
+    bool perch(bool force) override { return beam_.perchRequest(beamFrameIn(), zip_.nearPerchTarget(), force, beamHost_); }
     void cameraSettle(const msm2::camera::CameraSettleDesc& d) override { camera_.settleSlot(0, d, now_); }
     // TransitionLedgeGrab over the perch hunter ([cache+0x270]); the mount it calls for ledges at hand height is
     // HostMount's, whose SprintMount request then wins; TransitionWallRunLedge is HostWallRun's.
@@ -1325,8 +1327,8 @@ private:
             wallRunEnter(false);
             return;
         }
-        if (move_ == Move::Zip) {
-            zipMotion();
+        if (zip_.requested()) {
+            zipEnter();
             return;
         }
         if (landReq_) {
@@ -1423,13 +1425,19 @@ private:
 
     bool zipStart(uint32_t flags, uint32_t type) {
         const ZipFrame f = zipFrameIn();
-        if (!zip_.start(flags, type, f, zipHost_, *world_)) return false;
+        return zip_.request(flags, type, f, zipHost_, *world_);
+    }
+
+    // The check only requests the zip; driver/processor entry follows the old state's OnExit.
+    void zipEnter() {
+        air_.stateChanged(now_);
+        const bool sling = zip_.requestedSling();
+        zip_.enterRequested(zipFrameIn());
         move_ = Move::Zip;
         zipEnterMover_ = true;
         moverFull().facingRates = zip_.facingRates();
-        air_.stateChanged(now_);
-        stateChange(ZipState::WebZip);
-        return true;
+        stateChange(sling ? ZipState::Sling : ZipState::WebZip);
+        zipMotion();
     }
 
     // The zip's platform is the mover's rider (0x35139d0: MoverStandard +0x740) as last frame's step left it.
@@ -1501,21 +1509,12 @@ private:
     // ---- ledge crest (HTM vf129 0x111d9d0 over the zip targeting's perch record: HeroStateLedgeCrest, the
     // AutoLaunchSling zip or the point launch; HeroStateLedgeCrest ends in HeroStateJump type 0x2c)
 
-    // A granted sling is running as the zip when this returns; a granted ledge crest is left in crestReq_ for the
-    // caller's ledgeCrestEnter, a point launch for its launchEnter.
+    // Every granted state waits for the old state's OnExit: zipEnter, ledgeCrestEnter or launchEnter.
     HostZip::Crest crest(bool arg) {
         const uint8_t* tmb = reinterpret_cast<const uint8_t*>(&tm());
         const CrestFrame c{arg,  tmb[0x7ff], st::TmGet<uint32_t>(tm(), 0x7c4), st::TmGet<double>(tm(), 0xa90),
                            now_, tm().heroVel.x, tm().heroVel.z};
-        const HostZip::Crest r = zip_.crest(c, zipFrameIn(), crestHost_, *world_);
-        if (r == HostZip::Crest::Sling) {
-            move_ = Move::Zip;
-            zipEnterMover_ = true;
-            moverFull().facingRates = zip_.facingRates();
-            air_.stateChanged(now_);
-            stateChange(ZipState::Sling);
-        }
-        return r;
+        return zip_.crest(c, zipFrameIn(), crestHost_, *world_);
     }
 
     void ledgeCrestEnter() {
@@ -2006,7 +2005,7 @@ private:
         wallRun_->hunterFrame(in, pose);
     }
 
-    // The old state's OnExit has run (swing) or is not hosted (air); OnEnter, Motion and the batch this frame. ledge:
+    // The old state's OnExit has run; OnEnter, Motion and the batch this frame. ledge:
     // the request is TransitionWallRunLedge's (HostWallRun::requestLedge).
     void wallRunEnter(bool ledge) {
         wallRunReq_ = false;
@@ -2237,7 +2236,7 @@ private:
                 &camera_, &camWorld_, &camTarget_, &shakes_, &aim_};
     }
 
-    // The air entry ran Enter's OnEnter and batches this frame (the air OnExit is not hosted).
+    // The old state's OnExit and the crawl's OnEnter/batches have run this frame.
     void crawlEntered() {
         move_ = Move::WallCrawl;
         afterZip_ = false;
@@ -2249,7 +2248,7 @@ private:
     void crawlFrame() {
         if (crawlEntry_) {
             crawlEntry_ = false;
-            crawl_->enterGround(crawlFrameIn(), crawlHost_);
+            crawl_->enterRequested(crawlFrameIn(), crawlHost_);
             crawlEntered();
             return;
         }
@@ -2998,7 +2997,7 @@ private:
                 airMotion();
                 return;
             }
-            case BeamNext::Zip: zipMotion(); return;
+            case BeamNext::Zip: zipEnter(); return;
             case BeamNext::PointLaunch: launchEnter(); return;
             case BeamNext::Ground:
                 air_.stateChanged(now_);
@@ -3293,8 +3292,7 @@ private:
         return f;
     }
 
-    // The old state's OnExit has run (swing) or is not ported (air: the TM state change only); OnEnter and the
-    // first update this frame.
+    // The old state's OnExit has run; OnEnter and the first update this frame.
     void glideEnter() {
         glideStart_ = false;
         air_.stateChanged(now_);
@@ -3321,7 +3319,7 @@ private:
                 swingMotion(dt);
                 return;
             case GlideNext::Zip:
-                zipMotion();
+                zipEnter();
                 return;
             case GlideNext::PointLaunch:
                 launchEnter();
@@ -4258,7 +4256,7 @@ private:
     enum class GroundWall { None, WallRun, Crawl };
     GroundWall groundWall_ = GroundWall::None;
     bool wallRunEntry_ = false;  // the wall run was requested from the ground: its first frame is enter() and motion
-    bool crawlEntry_ = false;    // the crawl's Enter was requested from the ground: its first frame is enterGround
+    bool crawlEntry_ = false;    // the ground crawl request waits for enterRequested on its first frame
     bool seedConsume_ = false;      // enter() took a seeded jump request: step() consumes the takeoff's kJump press
     Vec3 runMomentum_{};          // Run +0x24c
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)

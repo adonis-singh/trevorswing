@@ -379,11 +379,15 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
     } else if (!wc.active()) {
       if (grasp) {
         if (r.exitFrame < 0 && contact && wc.airGrasp(f, h, -1.0f)) {
+          if (wc.active()) throw std::logic_error("grasp entered during request");
+          wc.enterRequested(f, h);
           r.entryFrame = i;
           r.entryY = pos.y;
           crawling = true;
         }
       } else if (r.exitFrame < 0 && wc.airEntry(f, h)) {
+        if (wc.active()) throw std::logic_error("crawl entered during request");
+        wc.enterRequested(f, h);
         r.entryFrame = i;
         r.entryY = pos.y;
         crawling = true;

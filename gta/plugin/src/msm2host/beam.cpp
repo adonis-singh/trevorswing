@@ -1043,19 +1043,13 @@ void HostBeam::reset() {
     m_->reqClass = 0;
 }
 
-bool HostBeam::perchEntry(const BeamFrame& f, const msm2::launch::PerchRecord* rec, bool force, BeamHost& h) {
+bool HostBeam::perchRequest(const BeamFrame& f, const msm2::launch::PerchRecord* rec, bool force, BeamHost& h) {
     Impl& m = *m_;
     m.begin(f, h);
     const st::TransitionManager& tm = *f.tm;
     const st::PerchTmInput in{tm.pos, f.moverVel, tm.f7c4, tm.f7d4};  // TM +0x7b4: the mover velocity (as HostZip)
     m.transPerch.rec = rec;
-    if (!st::TransitionPerch(force, in, m.tun->ids, m.transPerch)) return false;
-    m.pose = f.hero;
-    m.enterRequested();
-    m.batches();
-    m.issueSides();
-    st::BeamFinderUpdate(m.finder, m.finderEnv);
-    return true;
+    return st::TransitionPerch(force, in, m.tun->ids, m.transPerch);
 }
 
 bool HostBeam::idleEntry(const BeamFrame& f, uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40,

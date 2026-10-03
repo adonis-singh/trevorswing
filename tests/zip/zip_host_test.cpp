@@ -224,11 +224,12 @@ struct RecCamera final : msm2host::ZipCameraHost {
   const ts::Call *matrix = nullptr, *mod2 = nullptr;
   uint64_t frame = 0;
   static inline uint64_t reaims = 0, exits = 0;
+  uint64_t changes = 0;
   void entry() override {}
   bool active() override { return matrix != nullptr; }
   // The camera target is tests/camera's.
   void zipMode() override {}
-  void stateChange() override {}
+  void stateChange() override { changes++; }
   EffectsWorld::Reaim reaim(const Vec3& dir, bool toEntity, bool) override {
     if (toEntity) fail("re-aim toward an entity target", frame);
     camera::WebZipReaimIn in{};
@@ -519,8 +520,18 @@ int main(int argc, char** argv) {
           if (host.hooked) host.downs = zt::inner_all(rec, tm_downs, c), host.presses = zt::inner_all(rec, tm_presses, c);
           f.hero = want && de ? zt::load<Mat4>(de->pre_dump("xform")) : hero;
           if (want) camera_in(c);
-          const bool got = z.start(flags, (uint32_t)c.pre_regs().r8, f, host, w);
+          const auto driverBefore = z.driver();
+          const auto procBefore = z.processor();
+          const uint64_t cameraBefore = cam.changes;
+          const bool got = z.request(flags, (uint32_t)c.pre_regs().r8, f, host, w);
           st.eq_u32(got, want, "start", c.frame);
+          st.eq_bytes({(const uint8_t*)&z.driver(), sizeof driverBefore},
+                      {(const uint8_t*)&driverBefore, sizeof driverBefore}, "request leaves driver", c.frame);
+          st.eq_bytes({(const uint8_t*)&z.processor(), sizeof procBefore},
+                      {(const uint8_t*)&procBefore, sizeof procBefore}, "request leaves processor", c.frame);
+          st.eq_u32(cam.changes == cameraBefore, 1, "request leaves camera", c.frame);
+          st.eq_u32(z.requested(), got, "pending web zip", c.frame);
+          if (got) z.enterRequested(f);
           nstart += got;
           zipping = got;
           break;
@@ -625,11 +636,20 @@ int main(int argc, char** argv) {
             std::memcpy(&f.hero.r[3], c.pre_dump("tm710").data(), 12);
           rc.call = &c;
           rc.frame = c.frame;
+          const auto driverBefore = z.driver();
+          const auto procBefore = z.processor();
+          const uint64_t cameraBefore = cam.changes;
           const auto got = z.crest(cf, f, rc, w);
           st.eq_u32(got != msm2host::HostZip::Crest::None, al(&c), "crest", c.frame);
           st.eq_u32(got == msm2host::HostZip::Crest::Sling, want, "crest sling", c.frame);
+          st.eq_bytes({(const uint8_t*)&z.driver(), sizeof driverBefore},
+                      {(const uint8_t*)&driverBefore, sizeof driverBefore}, "crest leaves driver", c.frame);
+          st.eq_bytes({(const uint8_t*)&z.processor(), sizeof procBefore},
+                      {(const uint8_t*)&procBefore, sizeof procBefore}, "crest leaves processor", c.frame);
+          st.eq_u32(cam.changes == cameraBefore, 1, "crest leaves camera", c.frame);
           ncrest++;
           if (got == msm2host::HostZip::Crest::Sling) {
+            z.enterRequested(f);
             nsling++;
             sling_started = zipping = true;
           }

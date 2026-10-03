@@ -388,3 +388,18 @@
 - Jump update aim: JumpLocal vf42 0x12ec610 calls vf51 0x12ed460 = 0xf68eb0(aim, 0) and the angle reads, then sends
   HeroStateJumpAimAction and 0x28ce350(graph). The host's Vf42 runs HostAim's update (AirFrame.aim / inputHost) and the
   update message reads its yaw/pitch (were 0); the AimAction message and graph call are a STAND-IN.
+
+## 2026-10-03 Codex resume: air exit ordering
+
+- Preserved and queued the HTM state-change tail, recorded replay and live dive-flag commits. Rebased only after
+  confirming the worktree was clean. Tail merged on e402d3f3.
+- Sidebyside's peter_wallcrawl row 153 fatal came from HostZip::start entering WebZip during air vf36.
+  AirDriver::check had not yet run Jump/Fall OnExit; vf36 also writes +0x37a after the zip request returns.
+  HostZip now records the web-zip/sling transition data and enters it after the old state leaves.
+  Ported calls this entry from the air, swing, beam and glide exit paths. The live-driver guard remains.
+- The same audit found crawl airEntry/airGrasp and beam perchEntry entering and running batches during the
+  air check. They now request only; the existing requested-entry paths run after AirDriver::check's OnExits.
+  Swing, wall-run, point-launch and wings requests were already deferred.
+- zip_host checks that web-zip and crest requests leave driver, processor and camera untouched, then compares
+  the entered states with the recorded driver/processor images. beam_host and wallcrawl_host assert that the
+  request has not activated the state before entry. Checks on the published build follow.

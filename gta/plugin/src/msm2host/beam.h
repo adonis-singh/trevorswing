@@ -131,9 +131,9 @@ public:
     // Mode entry: no perch.
     void reset();
     // The air states' TransitionPerch (HTM vf218, Fall CheckTransitions step 10) on rec, the record
-    // HostZip::nearPerchTarget() selects (null: none). true: PerchEnter or BeamIdle was requested and entered, and
-    // its batches ran this frame; frame() runs it from the next frame on.
-    bool perchEntry(const BeamFrame& f, const msm2::launch::PerchRecord* rec, bool force, BeamHost& h);
+    // HostZip::nearPerchTarget() selects (null: none). true: PerchEnter or BeamIdle was requested; run the old
+    // state's OnExit, then requestedEntry() for its OnEnter and batches.
+    bool perchRequest(const BeamFrame& f, const msm2::launch::PerchRecord* rec, bool force, BeamHost& h);
     // TransitionBeamIdle (HTM +0x6d8) on LS path entity (path index + 1) at t: true when BeamIdle was requested and
     // entered, and its batches ran this frame.
     bool idleEntry(const BeamFrame& f, uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40, BeamHost& h);

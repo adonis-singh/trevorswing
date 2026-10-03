@@ -168,18 +168,17 @@ public:
     ~HostWallCrawl();
     // Mode entry: no crawl, the mover out of crawl mode.
     void reset();
-    // Air CheckTransitions step 19 (0x112bed0 with the mover velocity). true: HeroStateWallCrawlEnter was requested
-    // and entered, and its batches ran this frame; frame() runs the crawl from the next frame on.
+    // Air CheckTransitions step 19 (0x112bed0 with the mover velocity). true: HeroStateWallCrawlEnter was requested;
+    // enterRequested() follows the air state's OnExit.
     bool airEntry(const WallCrawlFrame& f, WallCrawlHost& h);
     // Idle's, Run's and JumpLand's TM +0x640 0x112b6c0 on the ground: true when it requested the crawl's Enter
-    // (enterGround enters it) or, through `h` (groundWallRun), HeroStateWallRunMove.
+    // (enterRequested enters it) or, through `h` (groundWallRun), HeroStateWallRunMove.
     bool groundEngage(const WallCrawlFrame& f, WallCrawlHost& h);
-    // Activation and OnEnter of the Enter state groundEngage requested, and its batches; frame() runs the crawl from
-    // the next frame on.
-    void enterGround(const WallCrawlFrame& f, WallCrawlHost& h);
+    // Activation, OnEnter and batches of the Enter/Grasp request, after the old state's OnExit.
+    void enterRequested(const WallCrawlFrame& f, WallCrawlHost& h);
     // Air CheckTransitions step 22: TransitionWallGrasp 0x112c300(a, 0, -0.9, 0) on the hero mover's body contact.
-    // true when it requested a state: HeroStateWallGrasp (entered, its batches ran this frame; frame() runs it from
-    // the next frame on), or the wall run or ledge grab through `h`.
+    // true when it requested a state: HeroStateWallGrasp (enterRequested follows the old OnExit), or the wall run
+    // or ledge grab through `h`.
     bool airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a);
     // The wall run's TransitionWallCrawl (TM +0x520, 0x1123280) from TryWallCrawlTransition 0x1427930, inside the wall
     // run's CheckTransitions: true when it requested HeroStateWallRunToWallCrawl (point, normal and dir in entity

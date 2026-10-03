@@ -1891,8 +1891,6 @@ struct HostWallCrawl::Impl : Core {
         begin(fr, host);
         if (!wc::AirEntry(entryInput(), fr.moverVel, entry)) return false;
         if (pend.to != State::Enter) unreachable("an air entry without the enter request");
-        enter();
-        batches();
         return true;
     }
 
@@ -1903,8 +1901,8 @@ struct HostWallCrawl::Impl : Core {
         return wc::GroundEngage(entryInput(), entry);
     }
 
-    void enterGround(const WallCrawlFrame& fr, WallCrawlHost& host) {
-        if (pend.to != State::Enter) unreachable("a ground crawl entry without the enter request");
+    void enterRequested(const WallCrawlFrame& fr, WallCrawlHost& host) {
+        if (pend.to != State::Enter && pend.to != State::Grasp) unreachable("a crawl entry without a request");
         const Pending q = pend;
         hm.actor = fr.hero;
         begin(fr, host);
@@ -1926,10 +1924,6 @@ struct HostWallCrawl::Impl : Core {
         const wc::GraspInput in{uint32_t(m.f7c0), m.f7d4, tmGet<Vec3>(m, 0x760), m.f802, tmGet<float>(m, 0x714),
                                 false, k};
         if (!wc::TransitionWallGrasp(in, a, false, -0.9f, 0, graspTrans)) return false;
-        if (pend.to == State::Grasp) {
-            enter();
-            batches();
-        }
         return true;
     }
 
@@ -2019,7 +2013,7 @@ bool HostWallCrawl::wallBasis(const WallCrawlFrame& f, WallCrawlHost& h, msm2::w
 }
 bool HostWallCrawl::airEntry(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->airEntry(f, h); }
 bool HostWallCrawl::groundEngage(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->groundEngage(f, h); }
-void HostWallCrawl::enterGround(const WallCrawlFrame& f, WallCrawlHost& h) { m_->enterGround(f, h); }
+void HostWallCrawl::enterRequested(const WallCrawlFrame& f, WallCrawlHost& h) { m_->enterRequested(f, h); }
 bool HostWallCrawl::airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a) { return m_->airGrasp(f, h, a); }
 bool HostWallCrawl::requestFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& point, const Vec3& normal,
                                        uint32_t entity, const Vec3& dir) {
