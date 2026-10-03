@@ -778,6 +778,11 @@ static int windowMetadata(void) {
 
 // WaitMessage observes new queue bits, not merely a message left after PeekMessage.
 struct MessagePost {DWORD thread;HANDLE go;UINT message;};
+static unsigned messageDispatches;
+static LRESULT CALLBACK postedWindow(HWND window,UINT message,WPARAM wparam,LPARAM lparam) {
+    if(message==WM_APP+23){++messageDispatches;return (LRESULT)(wparam^(UINT_PTR)lparam);}
+    return DefWindowProcW(window,message,wparam,lparam);
+}
 static DWORD WINAPI delayedMessage(void* argument) {
     struct MessagePost* post=argument;
     if(WaitForSingleObject(post->go,5000)!=WAIT_OBJECT_0)return 1;
@@ -811,6 +816,28 @@ static int windowMessages(void) {
     if(WaitForSingleObject(worker,5000)!=0)return 5;
     DWORD workerResult=1;if(!GetExitCodeThread(worker,&workerResult)||workerResult)return 6;
     CloseHandle(worker);CloseHandle(post.go);
+    WNDCLASSW wc={0};wc.lpfnWndProc=postedWindow;wc.hInstance=GetModuleHandleW(0);
+    wc.lpszClassName=L"TrevorSwingPostedMessageProbe";
+    if(!RegisterClassW(&wc))return 7;
+    HWND window=CreateWindowExW(0,wc.lpszClassName,L"Posted message API probe",0x80000000,40,50,640,360,0,0,wc.hInstance,0);
+    if(!window)return 8;
+    while(PeekMessageW(&msg,0,0,0,PM_REMOVE)){}
+    if(!PostMessageW(window,WM_APP+23,(WPARAM)0x1122334455667788ull,(LPARAM)0x8899aabbccddeeffull))return 9;
+    memset(&msg,0xcd,sizeof msg);SetLastError(0xdeadbeef);
+    found=PeekMessageW(&msg,0,0,0,PM_REMOVE);error=GetLastError();
+    printf("WindowPostedPeek found%d error%lu sameWindow%u bytes",found,error,msg.hwnd==window);bytes(&msg,sizeof msg);puts("");
+    if(!found||msg.hwnd!=window||msg.message!=WM_APP+23)return 10;
+    SetLastError(0xdeadbeef);BOOL translated=TranslateMessage(&msg);error=GetLastError();
+    printf("WindowPostedTranslate result%d error%lu\n",translated,error);
+    SetLastError(0xdeadbeef);LRESULT result=DispatchMessageW(&msg);error=GetLastError();
+    printf("WindowPostedDispatch result%llu error%lu calls%u\n",(unsigned long long)result,error,messageDispatches);
+    MSG threadMsg=msg;threadMsg.hwnd=0;SetLastError(0xdeadbeef);
+    result=DispatchMessageW(&threadMsg);error=GetLastError();
+    printf("ThreadPostedDispatch result%llu error%lu calls%u\n",(unsigned long long)result,error,messageDispatches);
+    if(!DestroyWindow(window))return 11;
+    SetLastError(0xdeadbeef);result=DispatchMessageW(&msg);error=GetLastError();
+    printf("DeadWindowDispatch result%llu error%lu calls%u\n",(unsigned long long)result,error,messageDispatches);
+    UnregisterClassW(wc.lpszClassName,wc.hInstance);
     puts("COMPLETE");return 0;
 }
 

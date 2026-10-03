@@ -1,5 +1,6 @@
 // Win64 MSG48/new queue bits, measured by installed user32 --window-messages.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <deque>

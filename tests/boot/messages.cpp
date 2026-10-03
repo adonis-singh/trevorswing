@@ -79,7 +79,8 @@ int main(int argc,char** argv) {
         for(unsigned i=0;i<16;++i){registers.gpr[i]=0xa5a5a5a500000000ull+i;
             for(unsigned lane=0;lane<4;++lane)registers.xmm[i][lane]=0xabab0000+i*4+lane;}
         registers.gpr[1]=out;registers.gpr[2]=0;registers.gpr[8]=0;registers.gpr[9]=0;registers.gpr[4]=rsp;
-        std::memcpy((void*)(rsp+0x20),&remove,4);
+        // Entry RSP includes the return slot; the native fifth argument is+28.
+        std::memcpy((void*)(rsp+0x28),&remove,4);
         const auto before=registers;const auto beforeStack=stack;
         tse::boot::runImportCallback(rsp,slot,registers);
         auto expected=before;expected.gpr[0]=registers.gpr[0];
