@@ -28,3 +28,28 @@ Existing full exit source:data/gta/sessions/exit13-20261002-151258/session.json;
 under data/scratch/gta-host/exit. Viewed its historical sheet: Trevor walks,swings,lands near a Tailgater,
 then enters and drives. It predates current checks and is reference provenance,not a new passing session.
 The latest preserved crawl/jump-zips take sbs-20261003-112601 has path/camera failures per harness.
+
+## 2026-10-03 20:28 — Phase 1 charged Idle
+
+Queued6adbedf16 (original67abafb98 through894692163): Trevor's ordinary ground movement stays GTA-owned.
+The standing charge borrows HostGround's existing native TransitionIdle/IdleChargeJump, including the
+prior-frame Idle charge flag. Tracker/input time stays intact on entry; no new charge physics or clips.
+The existing charge intro/loop classes are in the GTA bake. Native Idle/Run exit returns ground ownership
+and stops the charge clip instead of calling the generic landing playback. This is separate from the
+standalone nativeGround path, which keeps full native locomotion and landing.
+
+Cancel testing caught native charge's release grace causing immediate charge/jump reentry. GTA's B cancel
+now inhibits those two requests until native charge clears. Temporary ground hand-back retains held input
+history, so holding A while releasing RT does not produce a new jump press. Neither rule changes native
+charge timing or the standalone path. Shared894692163eee8ed796a6aa9be0b5633bad597bab Linux/Windows PASS;
+ground_host and wallcrawl_host 2/2 PASS. ground_host's GTA ownership scenarios: charge entry42,
+38 loop frames, jump180,50.00m arc, landing handback291; B cancel80/no jump or reentry; RT released80 with
+A held returns native Idle/GTA85/no jump or reentry. Standalone charge remains42/180/291/Idle308.
+Every active frame checks its GTA clip lookup; actor upright and charge stays on the floor.
+Logs:data/scratch/host-integration/charge-{build,tests}.log; detailed counters in published Testing/Temporary/LastTest.log.
+
+Harness owns the next real Phase1 capture. Tests here are integration checks, not recorded whole-set
+verification or Feel acceptance. No live charge image/READY claim. The old exit13 car entry happened
+950ms after handback, so it fails today's two-second on-foot rule; requested120 extra pad idle frames
+before walking/Y. data/scratch/host-integration/exit13-audit.json retains this audit. Old schema lacks
+hcam_rx, so current feelcheck cannot evaluate it without a fresh capture.
