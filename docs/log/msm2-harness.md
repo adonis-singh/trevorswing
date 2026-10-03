@@ -784,3 +784,18 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Viewed nine-frame sheet.png: Trevor drives downtown,collides with another car/burns tires against wall,
  then reverses to curb. GTA stopped/released;service success. Capture purpose is original task inputs,
  not successful traversal/Feel acceptance. Prior994-frame capture remains intact.
+
+
+## 2026-10-03 20:27 — Combined native Swing context take
+
+- dev/swing-ray-position on a6cc9f3a9:683frames/1,527,657,557B,three Swing/three SwingJump,statePASS.
+ Six-frame sheet viewed (data/screenshots/testset/swing-ray-position.jpg): Peter perched,swings,jumps,
+ wallruns. Existing seeded render reference unchanged. MSM2b released;no game remains.
+- New ak_ray_position681 complete pairs,zero unexpected unreadables:all681 probe pointers native null.
+ Shared469066f63 wwise_position_replay681checks/0,486 same-owner rays,0 incomplete. Actual attenuation
+ output readable. Input audit swing-ray-position-inputs.json and replay log handed to character-audio.
+- render_world12197 post world0x4a0 buffers now all readable with checked GPU reads;216 pre view/atmo
+ absences retained. Renderer owner notified. Three graph entries103/266/501 have all12 animset headers,
+ refs and lookup0;only class0 is absent(native count0),other class fingerprints readable. Anim-blend notified.
+- Recording persists mapping method/latency18.4ms and33 missing rows among683 in its span (650 mapped).
+ Video875 frames/45.5fps;readable numerical capture is not complete visual coverage. No READY claim.
