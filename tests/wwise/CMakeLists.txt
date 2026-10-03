@@ -12,6 +12,10 @@ add_executable(wwise_curve_oracle wwise_curve_oracle.cpp)
 target_link_libraries(wwise_curve_oracle PRIVATE swingoracle)
 add_test(NAME wwise_curve_oracle COMMAND wwise_curve_oracle)
 
+add_executable(wwise_attenuation_oracle wwise_attenuation_oracle.cpp)
+target_link_libraries(wwise_attenuation_oracle PRIVATE swingoracle)
+add_test(NAME wwise_attenuation_oracle COMMAND wwise_attenuation_oracle)
+
 add_executable(wwise_analysis_oracle wwise_analysis_oracle.cpp)
 target_link_libraries(wwise_analysis_oracle PRIVATE swingoracle)
 add_test(NAME wwise_analysis_oracle COMMAND wwise_analysis_oracle ${CMAKE_SOURCE_DIR}/data/audio/vgmstream)
