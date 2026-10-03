@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -82,6 +83,7 @@ int main(int argc, char** argv) {
     const VkFormat copiedFormat = VK_FORMAT_R32G32B32A32_UINT;
     auto copied = gpu.createTargets(width, height, {&copiedFormat, 1});
     int failures = 0;
+    uint64_t warmBuilds = 0;
     for (int f = 0; f < 6; ++f) {
         const float angle = -0.5f + 0.2f * f, c = std::cos(angle), s = std::sin(angle);
         for (auto& m : frame.skinMatrices[0]) m = {c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1};
@@ -112,9 +114,13 @@ int main(int argc, char** argv) {
         HeroTargets actual, expected;
         const uint32_t drawn = drawHero(gpu, skin, hero, frame, actual);
         HeroTargets retained{{}, {}, resident.get()};
+        const uint64_t beforeReadbacks = gpu.stats().imageReadbacks;
+        const auto start = std::chrono::steady_clock::now();
         const uint32_t residentDrawn = drawHero(gpu, skin, hero, frame, retained);
+        const double residentMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         if (!retained.depth.empty() || std::any_of(retained.colour.begin(), retained.colour.end(), [](const auto& v) { return !v.empty(); }))
             throw std::runtime_error("resident draws performed a CPU readback");
+        if (gpu.stats().imageReadbacks != beforeReadbacks) throw std::runtime_error("resident draw read targets back");
         gpu.clearTargets(*copied);
         Programs::Resources copy;
         copy.pushConstants = {width, height};
@@ -172,6 +178,9 @@ int main(int argc, char** argv) {
         std::printf("frame %d (%s): %u drawn meshes, %zu covered pixels, %zu expanded / %zu resident differing words\n", f,
                      f < 3 ? "bind rotation" : "native charge-jump idle", drawn, covered, different, residentDifferent);
         failures += different != 0 || residentDifferent != 0 || residentDrawn != drawn || covered < 1000 || drawn == 0;
+        if (f == 0) warmBuilds = gpu.stats().pipelineBuilds;
+        else if (gpu.stats().pipelineBuilds != warmBuilds) throw std::runtime_error("repeated frame rebuilt a pipeline");
+        std::printf("resident phase %.2f ms, %llu cached pipelines, 0 target readbacks\n", residentMs, (unsigned long long)warmBuilds);
         if (argc > 1 && !failures) {
             std::filesystem::create_directories(argv[1]);
             save(actual, width, height, std::string(argv[1]) + "/frame" + std::to_string(f) + ".png");

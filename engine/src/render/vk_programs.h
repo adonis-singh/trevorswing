@@ -7,6 +7,7 @@
 #include <vulkan/vulkan.h>
 
 #include <memory>
+#include <map>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -111,11 +112,16 @@ class Programs {
   std::unique_ptr<Targets> createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats);
   void clearTargets(Targets& targets);
   void readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth);
+  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0; };
+  const Stats& stats() const { return stats_; }
 
  private:
   std::unique_ptr<Context> owned_;
   void init(Context& context);
   struct Bound;
+  struct Pipeline;
+  std::map<std::vector<uint32_t>, std::unique_ptr<Pipeline>> pipelines_;
+  Stats stats_;
   Surface surface(uint32_t width, uint32_t height, VkFormat format);
   void run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups);
   VkInstance instance_;

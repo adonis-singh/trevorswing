@@ -87,8 +87,6 @@ void Programs::init(Context& context) {
   setDescriptorBufferOffsets_ = PFN_vkCmdSetDescriptorBufferOffsetsEXT(load("vkCmdSetDescriptorBufferOffsetsEXT"));
 }
 
-Programs::~Programs() = default;
-
 void Programs::compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r) { run(r, nullptr, &spirv, groups); }
 
 void Programs::draw(const Draw& d, const Resources& r) { run(r, &d, nullptr, 0); }
@@ -172,6 +170,20 @@ struct Programs::Bound {
     }
   }
 };
+
+struct Programs::Pipeline {
+  VkDevice device;
+  std::vector<VkDescriptorSetLayout> sets;
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  ~Pipeline() {
+    if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
+    if (layout) vkDestroyPipelineLayout(device, layout, nullptr);
+    for (VkDescriptorSetLayout set : sets) vkDestroyDescriptorSetLayout(device, set, nullptr);
+  }
+};
+
+Programs::~Programs() = default;
 
 namespace {
 
@@ -304,6 +316,7 @@ void Programs::readTargets(Targets& targets, std::span<std::vector<uint32_t>> co
   for (size_t i = 0; i < colour.size(); ++i) copy(targets.colour[i], colour[i]);
   copy(targets.depth, depth);
   submission.finish();
+  stats_.imageReadbacks += colour.size() + 1;
   for (size_t i = 0; i < colour.size(); ++i) bound.Read(staging[i], colour[i].data(), colour[i].size() * 4);
   bound.Read(staging.back(), depth.data(), depth.size() * 4);
 }
@@ -331,12 +344,39 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     place(i.at, i.type);
   }
   const uint32_t nsets = layout.empty() ? 0 : layout.rbegin()->first + 1;
-  std::vector<VkDescriptorSetLayout> setLayouts(nsets);
+  // Pipeline compatibility depends on the declared layout, attachments/viewport and programs, never on resource
+  // addresses. Keep the full key rather than trusting a shader hash; a repeated mesh/frame builds nothing.
+  std::vector<uint32_t> key{d ? 1u : 0u, uint32_t(r.pushConstants.size()), nsets};
+  for (const auto& [s, bs] : layout) {
+    key.insert(key.end(), {s, uint32_t(bs.size())});
+    for (const auto& [binding, tc] : bs) {
+      key.insert(key.end(), {binding, tc.second, uint32_t(tc.first.size())});
+      for (VkDescriptorType type : tc.first) key.push_back(uint32_t(type));
+    }
+  }
+  auto programKey = [&](const std::vector<uint32_t>& program) {
+    key.push_back(uint32_t(program.size()));
+    key.insert(key.end(), program.begin(), program.end());
+  };
+  if (d) {
+    key.insert(key.end(), {d->width, d->height, uint32_t(d->resident ? d->resident->colour.size() : d->targets.size())});
+    if (d->resident) for (const auto& s : d->resident->colour) key.push_back(uint32_t(s.format));
+    else for (const auto& t : d->targets) key.push_back(uint32_t(t.format));
+    programKey(*d->vs), programKey(*d->fs);
+  } else programKey(*cs);
+  auto [cached, fresh] = pipelines_.try_emplace(std::move(key));
+  if (fresh) {
+    cached->second = std::make_unique<Pipeline>();
+    cached->second->device = device_;
+    cached->second->sets.resize(nsets);
+  }
+  Pipeline& compiled = *cached->second;
+  const auto& setLayouts = compiled.sets;
   std::vector<std::vector<VkDescriptorType>> mutableLists;
   for (const auto& [s, bs] : layout)
     for (const auto& [binding, tc] : bs)
       if (tc.first.size() > 1) mutableLists.emplace_back(tc.first.begin(), tc.first.end());
-  for (uint32_t s = 0; s < nsets; ++s) {
+  if (fresh) for (uint32_t s = 0; s < nsets; ++s) {
     std::vector<VkDescriptorSetLayoutBinding> bindings;
     std::vector<VkMutableDescriptorTypeListEXT> lists;
     for (auto& [binding, tc] : layout[s]) {
@@ -353,7 +393,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     lci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
     lci.bindingCount = uint32_t(bindings.size());
     lci.pBindings = bindings.data();
-    Check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &setLayouts[s]), "vkCreateDescriptorSetLayout");
+    Check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &compiled.sets[s]), "vkCreateDescriptorSetLayout");
   }
   // One descriptor buffer holds every set, each at an aligned offset; a binding's elements are one descriptor apart (the
   // largest of its types' for a mutable one).
@@ -533,8 +573,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   const VkPushConstantRange push{VK_SHADER_STAGE_ALL, 0, uint32_t(r.pushConstants.size() * 4)};
   plci.pushConstantRangeCount = r.pushConstants.empty() ? 0 : 1;
   plci.pPushConstantRanges = &push;
-  VkPipelineLayout pipelineLayout;
-  Check(vkCreatePipelineLayout(device_, &plci, nullptr, &pipelineLayout), "vkCreatePipelineLayout");
+  if (fresh) Check(vkCreatePipelineLayout(device_, &plci, nullptr, &compiled.layout), "vkCreatePipelineLayout");
+  const VkPipelineLayout pipelineLayout = compiled.layout;
   auto module = [&](const std::vector<uint32_t>& spirv) {
     VkShaderModuleCreateInfo smci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     smci.codeSize = spirv.size() * 4;
@@ -544,18 +584,20 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     return m;
   };
   std::vector<VkShaderModule> modules;
-  VkPipeline pipeline;
+  VkPipeline& pipeline = compiled.pipeline;
   const VkPipelineBindPoint point = d ? VK_PIPELINE_BIND_POINT_GRAPHICS : VK_PIPELINE_BIND_POINT_COMPUTE;
   std::vector<VkImage> targets;
   std::vector<VkBuffer> readback;
   VkBuffer depthReadback = VK_NULL_HANDLE;
   if (!d) {
-    modules.push_back(module(*cs));
-    VkComputePipelineCreateInfo cpci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-    cpci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, modules[0], "main", nullptr};
-    cpci.flags = VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-    cpci.layout = pipelineLayout;
-    Check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cpci, nullptr, &pipeline), "vkCreateComputePipelines");
+    if (fresh) {
+      modules.push_back(module(*cs));
+      VkComputePipelineCreateInfo cpci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+      cpci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, modules[0], "main", nullptr};
+      cpci.flags = VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
+      cpci.layout = pipelineLayout;
+      Check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cpci, nullptr, &pipeline), "vkCreateComputePipelines");
+    }
     vkCmdBindPipeline(cb, point, pipeline);
     bindDescriptors(point, pipelineLayout);
     if (!r.pushConstants.empty()) vkCmdPushConstants(cb, pipelineLayout, VK_SHADER_STAGE_ALL, 0, push.size, r.pushConstants.data());
@@ -568,11 +610,13 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       vkCmdCopyImageToBuffer(cb, storageImages[k], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.back(), 1, &region);
     }
   } else {
-    modules.push_back(module(*d->vs));
-    modules.push_back(module(*d->fs));
+    if (fresh) {
+      modules.push_back(module(*d->vs));
+      modules.push_back(module(*d->fs));
+    }
     const VkPipelineShaderStageCreateInfo stages[2] = {
-        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, modules[0], "main", nullptr},
-        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, modules[1], "main", nullptr}};
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, fresh ? modules[0] : VK_NULL_HANDLE, "main", nullptr},
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fresh ? modules[1] : VK_NULL_HANDLE, "main", nullptr}};
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -614,7 +658,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     gpci.pColorBlendState = &cbs;
     gpci.flags = VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
     gpci.layout = pipelineLayout;
-    Check(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline), "vkCreateGraphicsPipelines");
+    if (fresh) Check(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline), "vkCreateGraphicsPipelines");
 
     VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ici.imageType = VK_IMAGE_TYPE_2D;
@@ -723,6 +767,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     }
   }
   submission.finish();
+  if (fresh) ++stats_.pipelineBuilds;
+  stats_.imageReadbacks += readback.size() + (depthReadback ? 1 : 0);
 
   if (depthReadback) {
     d->depth->resize(size_t(d->width) * d->height);
@@ -737,10 +783,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     out.resize(d ? MipBytes(f, d->width, d->height, 1) / 4 : MipBytes(f, r.storageImages[t].width, r.storageImages[t].height, 1) / 4);
     bound.Read(readback[t], out.data(), out.size() * 4);
   }
-  vkDestroyPipeline(device_, pipeline, nullptr);
   for (VkShaderModule m : modules) vkDestroyShaderModule(device_, m, nullptr);
-  vkDestroyPipelineLayout(device_, pipelineLayout, nullptr);
-  for (VkDescriptorSetLayout l : setLayouts) vkDestroyDescriptorSetLayout(device_, l, nullptr);
 }
 
 }  // namespace tse::vk
