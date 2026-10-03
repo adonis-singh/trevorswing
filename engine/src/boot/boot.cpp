@@ -639,7 +639,7 @@ struct OpenHandle {
     std::string name;
 };
 std::map<uint64_t, OpenHandle> gHandles;
-uint32_t gLastError = 0;
+thread_local uint32_t gLastError = 0;
 constexpr uint64_t kInvalidHandle = ~0ull;
 constexpr uint32_t kFileNotFound = 2, kPathNotFound = 3, kAccessDenied = 5, kHandleEof = 38, kNotSupported = 50,
                    kAlreadyExists = 183, kInvalidFileAttributes = 0xffffffff, kAttributeNormal = 0x80,
@@ -2683,8 +2683,9 @@ uint64_t hostMemcmp(uint64_t a, uint64_t b, uint64_t n) {
     return 0;
 }
 // strtok(s, delimiters) on GTA's memory, with the CRT's one saved position
+thread_local uint64_t gStrtokNext = 0;
 uint64_t hostStrtok(uint64_t s, uint64_t delimiters) {
-    static uint64_t next = 0;
+    auto& next = gStrtokNext;
     const std::string d = readString(delimiters);
     uint64_t p = s ? s : next;
     if (!p) return 0;
@@ -2731,7 +2732,7 @@ uint64_t hostWcstombs(uint64_t dst, uint64_t src, uint64_t count) {
 uint64_t hostIsspace(uint64_t c) { return c == ' ' || (c >= '\t' && c <= '\r') ? 8 : 0; }
 uint64_t hostAtoi(uint64_t s) { return result(std::atoi(readString(s).c_str())); }
 // the CRT's errno, which GTA sets and reads around the number parsers (_set_errno, _get_errno)
-int32_t gErrno = 0;
+thread_local int32_t gErrno = 0;
 constexpr int32_t kErange = 34;
 uint64_t hostSetErrno(uint64_t value) {
     gErrno = static_cast<int32_t>(value);
@@ -3061,9 +3062,12 @@ uint64_t hostStrncat(uint64_t d, uint64_t s, uint64_t n) {
 
 uint32_t hostGetLastError() { return gLastError; }
 void hostSetLastError(uint64_t error) { gLastError = static_cast<uint32_t>(error); }
+void resetThreadState() {
+    crtRandSeed=1;gLastError=0;gErrno=0;gStrtokNext=0;
+}
 
 void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency) {
-    crtRandSeed = 1; // Fresh UCRT state for the process guest; new worker guests reset in runThread.
+    resetThreadState(); // Fresh process guest; new workers reset once in runThread.
     gNvapiInitialized = false;
     gGdiAdapters.clear();
     gNextGdiAdapter=0x40000000;

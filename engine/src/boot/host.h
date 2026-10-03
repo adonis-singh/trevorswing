@@ -27,6 +27,8 @@ struct ThreadStart {
 };
 // defined by lifted.cpp: runs a thread from its start on the calling host thread (its TLS block, Windows' MXCSR)
 void runThread(const ThreadStart& t);
+// Called once at creation, never when a serialized guest resumes its turn.
+void resetThreadState();
 // Runs GTA's translated monitor callback 147740; the platform never executes an exe callback address.
 uint32_t runMonitorCallback(uint64_t rsp, uint64_t monitor, uint64_t dc, uint64_t rect, uint64_t data);
 uint8_t* processThreadTls();

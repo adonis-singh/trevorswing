@@ -710,6 +710,18 @@ static int windowMetadata(void) {
     puts("COMPLETE");return 0;
 }
 
+static int keyboardLayout(void) {
+    const DWORD threads[]={0,GetCurrentThreadId()};
+    for(unsigned i=0;i<2;++i){SetLastError(0xdeadbeef);HKL layout=GetKeyboardLayout(threads[i]);
+        printf("KeyboardLayout current%u value%llx error%lu\n",i,(unsigned long long)layout,GetLastError());}
+    for(unsigned capacity=0;capacity<=8;++capacity){
+        HKL layouts[10];memset(layouts,0xcd,sizeof layouts);SetLastError(0xdeadbeef);
+        int n=GetKeyboardLayoutList(capacity,capacity?layouts+1:0);
+        printf("KeyboardLayouts cap%u count%d error%lu bytes",capacity,n,GetLastError());bytes(layouts,sizeof layouts);puts("");
+    }
+    puts("COMPLETE");return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
@@ -718,6 +730,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--window-metadata")) return windowMetadata();
     if (argc >= 2 && !strcmp(argv[1], "--window-dpi")) return windowDpi();
     if (argc >= 2 && !strcmp(argv[1], "--window-create")) return windowCreate();
+    if (argc >= 2 && !strcmp(argv[1], "--keyboard-layout")) return keyboardLayout();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
     if (argc >= 2 && !strcmp(argv[1], "--streamline")) return streamline();
