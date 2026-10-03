@@ -83,7 +83,7 @@ Mat4 WallFrame(const ZipToWall& w, WallFrameEngine& e) {
     const Vec3& ref = hasRef ? f : d;
     // 0x13b2a70: zero and unordered dots take the sign-flipped tangent too.
     const float dot = (v.y * ref.y + v.x * ref.x) + v.z * ref.z;
-    f = dot > 0.0f ? v : Vec3{neg_bits(v.x), neg_bits(v.y), neg_bits(v.z)};
+    f = dot > 0.0f ? v : Vec3{float(FlipSign(v.x)), float(FlipSign(v.y)), float(FlipSign(v.z))};
   }
   return Mul(BasisFromUpRef(pos, n, f), M(p.TargetInv));
 }
