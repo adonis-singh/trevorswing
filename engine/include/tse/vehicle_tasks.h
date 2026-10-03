@@ -42,4 +42,11 @@ uint32_t enterSignals(uint64_t rsp, uint64_t task);  // 1670bd0, vf+118
 // task is the actual current in-vehicle task, ped its owning ped; consumes native control/history/world state.
 // Captured exit-history branches only; an unobserved request path fails explicitly rather than forcing exit.
 uint32_t exitDecision(uint64_t rsp, uint64_t task, uint64_t ped);
+// Native CControl channel update6d58b0: channel is caller-owned0x48 bytes, history is its native
+// optional64*0x14-byte ring at+40. phase/sampleTime are actual caller inputs; no device values are invented.
+void updateControlHistory(uint64_t rsp, uint64_t channel, uint8_t phase, uint32_t sampleTime);
+struct ControlQueryOptions { float deadZone{}; uint32_t flags{}; };
+// Native6d6340 checks every retained sample in duration against threshold, applying supplied native options.
+uint8_t heldControl(uint64_t rsp, uint64_t channel, uint32_t duration,
+                    float threshold, const ControlQueryOptions& options);
 }  // namespace tse::veh
