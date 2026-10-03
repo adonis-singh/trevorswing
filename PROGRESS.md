@@ -696,3 +696,13 @@ with ported facing requests. Both Linux/Windows headchecks PASS. Fresh exact-inp
 shared d9dc453d:query70608,start7280,zip1679,target19998 checks/0 across two dev prefixes and4 entries.
 Legacy graph-input failures remain; these do not grant Feel acceptance. Evidence docs/log/lead.md and
 data/scratch/lead/{tricks,kick,zip} logs. RollLand frame port/oracle in progress, hosting still open.
+
+
+## 2026-10-03 14:07 — native suit material scene records (engine-render)
+
+Shared0f6073ec passes `msm2_material_oracle`:200064 random/special placed records/4801536 words/0,
+plus4564 cases/109536 words/0 from every2282 unique standard material across90 suits/264 looks.
+The asset initializer and GPU upload builder execute in the installed MSM2 executable for the oracle;
+the runtime reads asset metadata and runs portable C++. Eight fur materials need a separate native path
+and remain explicitly excluded. `msm2_assets_test` PASS; logs under data/scratch/engine-render/material.
+Scene configuration capture, object records and actual Renderer frame integration remain; no Feel claim.
