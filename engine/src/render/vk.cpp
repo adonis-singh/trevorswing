@@ -7,7 +7,7 @@
 
 namespace tse::vk {
 
-Context::Context(const std::vector<const char*>& instanceExtensions) {
+Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Programs) {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "trevorswing";
     app.apiVersion = VK_API_VERSION_1_3;
@@ -74,23 +74,49 @@ Context::Context(const std::vector<const char*>& instanceExtensions) {
     f12.descriptorBindingVariableDescriptorCount = VK_TRUE;
     f12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
     f12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+    VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
+    f11.pNext = &f12;
+    f11.shaderDrawParameters = VK_TRUE;
+    // MSM2's SM6.6 heaps: the same feature chain as vkd3d-proton uses in the frame captures.
+    VkPhysicalDeviceRobustness2FeaturesEXT robust{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT, &f11};
+    robust.robustBufferAccess2 = robust.robustImageAccess2 = robust.nullDescriptor = VK_TRUE;
+    VkPhysicalDeviceImageViewMinLodFeaturesEXT minLod{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_VIEW_MIN_LOD_FEATURES_EXT, &robust};
+    minLod.minLod = VK_TRUE;
+    VkPhysicalDeviceDescriptorBufferFeaturesEXT descriptors{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, &minLod};
+    descriptors.descriptorBuffer = VK_TRUE;
+    VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutableTypes{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &descriptors};
+    mutableTypes.mutableDescriptorType = VK_TRUE;
+    if (msm2Programs) {
+        f12.bufferDeviceAddress = VK_TRUE;
+        f12.shaderUniformTexelBufferArrayNonUniformIndexing = VK_TRUE;
+        f12.shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
+        f12.shaderUniformBufferArrayNonUniformIndexing = VK_TRUE;
+        f12.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
+    }
     VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-    f2.pNext = &f12;
+    f2.pNext = msm2Programs ? static_cast<void*>(&mutableTypes) : static_cast<void*>(&f11);
     f2.features.multiDrawIndirect = VK_TRUE;
     f2.features.drawIndirectFirstInstance = VK_TRUE;
     f2.features.textureCompressionBC = VK_TRUE;
     f2.features.samplerAnisotropy = VK_TRUE;
     f2.features.depthClamp = VK_TRUE;
     f2.features.independentBlend = VK_TRUE;
+    f2.features.robustBufferAccess = msm2Programs;
+    f2.features.shaderStorageImageReadWithoutFormat = msm2Programs;
+    f2.features.shaderStorageImageWriteWithoutFormat = msm2Programs;
+    f2.features.imageCubeArray = msm2Programs;
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
-    const char* swapchain = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-    if (!instanceExtensions.empty()) {
-        dci.enabledExtensionCount = 1;
-        dci.ppEnabledExtensionNames = &swapchain;
+    std::vector<const char*> extensions;
+    if (!instanceExtensions.empty()) extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    if (msm2Programs) {
+        extensions.insert(extensions.end(), {VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,
+                                           VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME, VK_EXT_IMAGE_VIEW_MIN_LOD_EXTENSION_NAME});
     }
+    dci.enabledExtensionCount = uint32_t(extensions.size());
+    dci.ppEnabledExtensionNames = extensions.data();
     VK(vkCreateDevice(phys, &dci, nullptr, &dev));
     vkGetDeviceQueue(dev, queueFamily, 0, &queue);
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};

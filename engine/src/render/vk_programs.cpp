@@ -1,4 +1,4 @@
-#include "vk_oracle.h"
+#include "vk_programs.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -7,16 +7,18 @@
 #include <map>
 #include <set>
 
+namespace tse::vk {
+
 namespace {
 
 void Check(VkResult r, const char* what) {
   if (r == VK_SUCCESS) return;
-  std::fprintf(stderr, "vk_oracle: %s failed (%d)\n", what, int(r));
+  std::fprintf(stderr, "vk_programs: %s failed (%d)\n", what, int(r));
   std::abort();
 }
 
 [[noreturn]] void Fail(const char* what) {
-  std::fprintf(stderr, "vk_oracle: %s\n", what);
+  std::fprintf(stderr, "vk_programs: %s\n", what);
   std::abort();
 }
 
@@ -51,84 +53,26 @@ VkImageAspectFlags AspectOf(VkFormat f) {
   return f == VK_FORMAT_D32_SFLOAT || f == VK_FORMAT_D16_UNORM ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
 }
 
-VkDescriptorType TypeOf(VkOracle::BufferKind k) {
+VkDescriptorType TypeOf(Programs::BufferKind k) {
   switch (k) {
-    case VkOracle::BufferKind::Uniform: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    case VkOracle::BufferKind::UniformTexel: return VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
-    case VkOracle::BufferKind::StorageTexel: return VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
-    case VkOracle::BufferKind::Storage: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    case Programs::BufferKind::Uniform: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    case Programs::BufferKind::UniformTexel: return VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
+    case Programs::BufferKind::StorageTexel: return VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
+    case Programs::BufferKind::Storage: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   }
   Fail("buffer kind");
 }
 
 }  // namespace
 
-VkOracle::VkOracle() {
-  VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-  app.apiVersion = VK_API_VERSION_1_3;
-  VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
-  ici.pApplicationInfo = &app;
-  Check(vkCreateInstance(&ici, nullptr, &instance_), "vkCreateInstance");
-  uint32_t n = 0;
-  vkEnumeratePhysicalDevices(instance_, &n, nullptr);
-  std::vector<VkPhysicalDevice> gpus(n);
-  vkEnumeratePhysicalDevices(instance_, &n, gpus.data());
-  gpu_ = VK_NULL_HANDLE;
-  for (VkPhysicalDevice d : gpus) {
-    VkPhysicalDeviceProperties p;
-    vkGetPhysicalDeviceProperties(d, &p);
-    if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) gpu_ = d;
-  }
-  if (gpu_ == VK_NULL_HANDLE) Fail("no discrete GPU");
-  vkGetPhysicalDeviceQueueFamilyProperties(gpu_, &n, nullptr);
-  std::vector<VkQueueFamilyProperties> families(n);
-  vkGetPhysicalDeviceQueueFamilyProperties(gpu_, &n, families.data());
-  const VkQueueFlags need = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
-  while ((families[family_].queueFlags & need) != need) ++family_;
-  const float priority = 1;
-  VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
-  qci.queueFamilyIndex = family_;
-  qci.queueCount = 1;
-  qci.pQueuePriorities = &priority;
-  VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
-  f13.dynamicRendering = VK_TRUE;
-  VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &f13};
-  VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &f12};
-  f11.shaderDrawParameters = VK_TRUE;
-  f12.runtimeDescriptorArray = VK_TRUE;
-  f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
-  f12.shaderUniformTexelBufferArrayNonUniformIndexing = VK_TRUE;
-  f12.shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
-  f12.shaderUniformBufferArrayNonUniformIndexing = VK_TRUE;
-  f12.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
-  f12.bufferDeviceAddress = VK_TRUE;
-  // Robustness as vkd3d-proton enables it for MSM2: out-of-range reads return 0 (D3D12), null descriptors read 0.
-  VkPhysicalDeviceRobustness2FeaturesEXT robust2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT, &f11};
-  robust2.robustBufferAccess2 = VK_TRUE;
-  robust2.robustImageAccess2 = VK_TRUE;
-  robust2.nullDescriptor = VK_TRUE;
-  VkPhysicalDeviceImageViewMinLodFeaturesEXT minLod{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_VIEW_MIN_LOD_FEATURES_EXT, &robust2};
-  minLod.minLod = VK_TRUE;
-  VkPhysicalDeviceDescriptorBufferFeaturesEXT descriptorBuffer{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, &minLod};
-  descriptorBuffer.descriptorBuffer = VK_TRUE;
-  VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutableTypes{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &descriptorBuffer};
-  mutableTypes.mutableDescriptorType = VK_TRUE;
-  VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &mutableTypes};
-  f.features.robustBufferAccess = VK_TRUE;
-  f.features.shaderStorageImageReadWithoutFormat = VK_TRUE;
-  f.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;
-  f.features.samplerAnisotropy = VK_TRUE;
-  f.features.imageCubeArray = VK_TRUE;
-  f.features.textureCompressionBC = VK_TRUE;
-  VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f};
-  const char* extensions[] = {VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,
-                              VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME, VK_EXT_IMAGE_VIEW_MIN_LOD_EXTENSION_NAME};
-  dci.enabledExtensionCount = 4;
-  dci.ppEnabledExtensionNames = extensions;
-  dci.queueCreateInfoCount = 1;
-  dci.pQueueCreateInfos = &qci;
-  Check(vkCreateDevice(gpu_, &dci, nullptr, &device_), "vkCreateDevice");
-  vkGetDeviceQueue(device_, family_, 0, &queue_);
+Programs::Programs() : owned_(std::make_unique<Context>(std::vector<const char*>{}, true)) { init(*owned_); }
+Programs::Programs(Context& context) { init(context); }
+void Programs::init(Context& context) {
+  instance_ = context.instance;
+  gpu_ = context.phys;
+  device_ = context.dev;
+  queue_ = context.queue;
+  family_ = context.queueFamily;
   VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &descriptorBuffer_};
   vkGetPhysicalDeviceProperties2(gpu_, &props);
   auto load = [&](const char* name) {
@@ -143,17 +87,14 @@ VkOracle::VkOracle() {
   setDescriptorBufferOffsets_ = PFN_vkCmdSetDescriptorBufferOffsetsEXT(load("vkCmdSetDescriptorBufferOffsetsEXT"));
 }
 
-VkOracle::~VkOracle() {
-  vkDestroyDevice(device_, nullptr);
-  vkDestroyInstance(instance_, nullptr);
-}
+Programs::~Programs() = default;
 
-void VkOracle::compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r) { run(r, nullptr, &spirv, groups); }
+void Programs::compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r) { run(r, nullptr, &spirv, groups); }
 
-void VkOracle::draw(const Draw& d, const Resources& r) { run(r, &d, nullptr, 0); }
+void Programs::draw(const Draw& d, const Resources& r) { run(r, &d, nullptr, 0); }
 
 // Everything one run creates, destroyed at its end.
-struct VkOracle::Bound {
+struct Programs::Bound {
   VkDevice device;
   VkPhysicalDeviceMemoryProperties mp;
   std::vector<std::pair<VkBuffer, VkDeviceMemory>> buffers;
@@ -248,7 +189,7 @@ void Barrier(VkCommandBuffer cb, VkImage im, VkImageAspectFlags aspect, VkImageL
 
 }  // namespace
 
-void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups) {
+void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups) {
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
   Bound bound{device_, {}, {}, {}, {}, {}};
   vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
@@ -483,6 +424,7 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   const VkPipelineBindPoint point = d ? VK_PIPELINE_BIND_POINT_GRAPHICS : VK_PIPELINE_BIND_POINT_COMPUTE;
   std::vector<VkImage> targets;
   std::vector<VkBuffer> readback;
+  VkBuffer depthReadback = VK_NULL_HANDLE;
   if (!d) {
     modules.push_back(module(*cs));
     VkComputePipelineCreateInfo cpci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
@@ -569,26 +511,46 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     };
     for (const Target& t : d->targets) {
       ici.format = t.format;
-      ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+      ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
       const VkImage im = bound.DeviceImage(ici);
       targets.push_back(im);
-      Barrier(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+      if (t.initial) {
+        const size_t bytes = MipBytes(t.format, d->width, d->height, 1);
+        if (t.initial->size() * 4 != bytes) Fail("target initial data size");
+        const VkBuffer staging = bound.HostBuffer(t.initial->data(), bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        Barrier(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        const VkBufferImageCopy region{0, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {d->width, d->height, 1}};
+        vkCmdCopyBufferToImage(cb, staging, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        Barrier(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+      } else {
+        Barrier(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+      }
       VkRenderingAttachmentInfo a{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
       a.imageView = view2d(im, t.format, VK_IMAGE_ASPECT_COLOR_BIT);
       a.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-      a.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+      a.loadOp = t.initial ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
       a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
       colour.push_back(a);
     }
     ici.format = VK_FORMAT_D32_SFLOAT;
-    ici.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    ici.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     const VkImage depth = bound.DeviceImage(ici);
-    Barrier(cb, depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+    const bool loadDepth = d->depth && !d->depth->empty();
+    if (loadDepth) {
+      if (d->depth->size() != size_t(d->width) * d->height) Fail("depth initial data size");
+      const VkBuffer staging = bound.HostBuffer(d->depth->data(), d->depth->size() * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+      Barrier(cb, depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+      const VkBufferImageCopy region{0, 0, 0, {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1}, {0, 0, 0}, {d->width, d->height, 1}};
+      vkCmdCopyBufferToImage(cb, staging, depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+      Barrier(cb, depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+    } else {
+      Barrier(cb, depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+    }
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     da.imageView = view2d(depth, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
     da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-    da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    da.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    da.loadOp = loadDepth ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+    da.storeOp = d->depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     da.clearValue.depthStencil = {1, 0};
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = scissor;
@@ -600,8 +562,20 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     vkCmdBindPipeline(cb, point, pipeline);
     bindDescriptors(point, pipelineLayout);
     if (!r.pushConstants.empty()) vkCmdPushConstants(cb, pipelineLayout, VK_SHADER_STAGE_ALL, 0, push.size, r.pushConstants.data());
-    vkCmdDraw(cb, d->vertices, 1, 0, 0);
+    if (d->indices) {
+      const VkBuffer indices = bound.HostBuffer(d->indices->data(), d->indices->size() * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+      vkCmdBindIndexBuffer(cb, indices, 0, VK_INDEX_TYPE_UINT16);
+      vkCmdDrawIndexed(cb, uint32_t(d->indices->size()), 1, 0, 0, 0);
+    } else {
+      vkCmdDraw(cb, d->vertices, 1, 0, 0);
+    }
     vkCmdEndRendering(cb);
+    if (d->depth) {
+      depthReadback = bound.HostBuffer(nullptr, size_t(d->width) * d->height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+      Barrier(cb, depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+      const VkBufferImageCopy region{0, 0, 0, {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1}, {0, 0, 0}, {d->width, d->height, 1}};
+      vkCmdCopyImageToBuffer(cb, depth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, depthReadback, 1, &region);
+    }
     for (size_t t = 0; t < targets.size(); ++t) {
       const size_t bytes = MipBytes(d->targets[t].format, d->width, d->height, 1);
       readback.push_back(bound.HostBuffer(nullptr, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT));
@@ -619,6 +593,11 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   Check(vkQueueSubmit(queue_, 1, &si, VK_NULL_HANDLE), "vkQueueSubmit");
   Check(vkQueueWaitIdle(queue_), "vkQueueWaitIdle");
 
+  if (depthReadback) {
+    d->depth->resize(size_t(d->width) * d->height);
+    bound.Read(depthReadback, d->depth->data(), d->depth->size() * 4);
+  }
+
   for (size_t i = 0; i < r.buffers.size(); ++i)
     if (storage[i] != VK_NULL_HANDLE) bound.Read(storage[i], r.buffers[i].data->data(), r.buffers[i].data->size() * 4);
   for (size_t t = 0; t < readback.size(); ++t) {
@@ -633,3 +612,5 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   vkDestroyPipelineLayout(device_, pipelineLayout, nullptr);
   for (VkDescriptorSetLayout l : setLayouts) vkDestroyDescriptorSetLayout(device_, l, nullptr);
 }
+
+}  // namespace tse::vk

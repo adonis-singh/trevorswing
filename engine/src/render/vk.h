@@ -35,7 +35,7 @@ class Context {
 public:
     // instanceExtensions: a window's presentation needs (VK_KHR_surface and the platform's); when given, the device
     // enables VK_KHR_swapchain
-    explicit Context(const std::vector<const char*>& instanceExtensions);
+    explicit Context(const std::vector<const char*>& instanceExtensions, bool msm2Programs = false);
     ~Context();
     Context(const Context&) = delete;
     Context& operator=(const Context&) = delete;

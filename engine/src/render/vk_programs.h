@@ -1,4 +1,4 @@
-// Runs SPIR-V programs on the discrete GPU for the shader differential tests (Vulkan 1.3): a compute dispatch, or a
+// Runs runtime-translated MSM2 programs on Vulkan 1.3, also used by their differential tests: a compute dispatch, or a
 // draw of a triangle list into colour targets with a depth test, using the buffers, images and samplers a test places
 // at (set, binding, array element), in descriptor buffers as vkd3d-proton binds MSM2's (a binding given several
 // descriptor types is mutable, as its heaps are). Storage texel buffers, storage images and colour targets are read back.
@@ -6,10 +6,14 @@
 
 #include <vulkan/vulkan.h>
 
+#include <memory>
 #include <cstdint>
+#include "vk.h"
+
+namespace tse::vk {
 #include <vector>
 
-class VkOracle {
+class Programs {
  public:
   struct At {
     uint32_t set, binding, element = 0;
@@ -55,20 +59,28 @@ class VkOracle {
   struct Target {  // colour attachment, cleared to 0, read back tightly packed
     VkFormat format;
     std::vector<uint32_t>* data;
+    const std::vector<uint32_t>* initial = nullptr;
   };
   struct Draw {
     const std::vector<uint32_t>* vs;
     const std::vector<uint32_t>* fs;
     uint32_t vertices, width, height;
     std::vector<Target> targets;
+    const std::vector<uint16_t>* indices = nullptr;  // local vertex indices; no vertex input bindings
+    std::vector<uint32_t>* depth = nullptr;  // D32: input if non-empty, output after draw
   };
 
-  VkOracle();
-  ~VkOracle();
+  Programs();  // owns a descriptor-buffer Context for offscreen runs
+  explicit Programs(Context& context);  // context must enable MSM2 descriptor-buffer features
+  ~Programs();
+  Programs(const Programs&) = delete;
+  Programs& operator=(const Programs&) = delete;
   void compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r);
   void draw(const Draw& d, const Resources& r);
 
  private:
+  std::unique_ptr<Context> owned_;
+  void init(Context& context);
   struct Bound;
   void run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups);
   VkInstance instance_;
@@ -83,3 +95,5 @@ class VkOracle {
   PFN_vkCmdBindDescriptorBuffersEXT bindDescriptorBuffers_;
   PFN_vkCmdSetDescriptorBufferOffsetsEXT setDescriptorBufferOffsets_;
 };
+
+}  // namespace tse::vk

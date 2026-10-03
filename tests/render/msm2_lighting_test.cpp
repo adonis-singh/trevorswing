@@ -22,7 +22,8 @@
 
 #include "msm2/programs.h"
 #include "msm2_test.h"
-#include "vk_oracle.h"
+#include "vk_programs.h"
+using VkOracle = tse::vk::Programs;
 
 namespace {
 
