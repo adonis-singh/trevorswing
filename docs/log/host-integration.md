@@ -336,3 +336,20 @@ at the observed consumer frameN+1, retaining the command's existing semantics.
 Harness must validate actual A/B/RT/stick and authored dt before mixed motion;
 no guessed universal offset or unchanged capture retry. Prior camera and replay
 failures stay retained; no READY.
+
+
+## 10-04 00:07 — Observable pad consumption timing
+
+Plugin codee80b12b02 merged9cb877262. CSV appends input_dt from actual last_.dt
+and pad_rx/pad_ry from last_.pad on active and inactive rows; prior columns,
+active-only host_dt and raw hcam source are unchanged. Host::tick retains these
+reads every frame before its inactive return. Device command N explicitly names
+the consumption clock, separate from recorder device returns. No input source
+change, hook, or injected control was added.
+
+Shared9cb877262 Linux/WindowsPASS; published padscript_host+ground_host2/2PASS,
+including the retained2031/14237 clock checks. Logs device-telemetry-tests.log.
+Harness00:05 ACKed measured rawN/pluginN+1 and withdrew old frontend-Y claim;
+00:07 received published telemetry+entry handoff. Next sole-capture task is
+short actual A/B/RT/stick with varying authored dt, then frozen mixed contract
+only after that input/dt check passes. Live traversal/camera/Feel still pending.
