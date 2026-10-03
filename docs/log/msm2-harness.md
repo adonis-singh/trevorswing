@@ -728,3 +728,10 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   uniquely identify slots1..7 by assetID+16keys;slot0 has classcount0 butlookupcount6. Do not infer trailing order.
 - Expanded refs to0x240 (12x0x30),added aset/classes slots8..11 andslot0 lookup[aset+38]0x90. Same natural
   Swing boundary,2764-hook union merge/preflight PASS. No new capture/animset order claim; next natural entry.
+
+## 2026-10-03 16:54 — Retain driving thread allocator inputs
+
+- Engine-ambient traced old AA pre faults to delete18d0 reading TLS+5c0 allocator0. All eight task hooks now
+  capture pre/post tls[[teb+58]+8*w[img+2e97518]]0x640,identical to vehicle.spec. Existing timer,vehicle and
+  transform inputs remain. Eight pre/eight post declarations checked; no new native address or game capture.
+  Next natural driving take only; repaired DRIVING1 and its original failure evidence remain available.
