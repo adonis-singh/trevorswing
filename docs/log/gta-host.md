@@ -353,3 +353,14 @@ GTA sbs-20261002-215521 (user ACCEPTED 22:46) vs tse_game fadfea89 (head 23:13) 
   differently in the release flip and ends in the same place (frames 312/318/324/330: data/gta/sessions/sbs-20261002-215521/
   sbs_peter_fall_rt140_engine_release.png; engine shows his back where the host shows his front). tse_game logs no clip weights, so which X it
   plays is not visible.
+
+## 10-03 02:50 Host reset at padscript start (lead 00:40)
+sbs-20261003-003232 (rt140 after charge_jump): fatal "InitAnim 1: MSM2 ran it 1 times" at row 232. Rows 0-140 track
+the clean run sbs-20261003-004239 to 0.6 mm; at the attach (row 141) the anchor is 304.12,-69.54,84.58 instead of
+303.28,-62.07,111.72 (also in sbs-133809, 215521, 002051), then an unprompted swing_jump at 175 and a second InitAnim.
+answers.bin (data/scratch/gta-host/ansdiff.py): the first TrackerUpdate (row 93) differs at +0x1c88 = tracker +0x58,
+which holds (7.82, 120.61, 939.58), charge_jump's start in MSM2 space; the clean run has 0. rt140 after wallrun_side
+(002051) also carried wallrun's position (tracker +0xe4) but picked the same point. The tracker lives in the tuning
+blob and, with drv/proc/counters, rng, camera, perch, launch, charge, zip and webs, is built once in Ported's
+constructor, so Host::restart (on every `padscript`) rebuilds the traversal; it also stops the hand-back clip
+(land_tocrouch still played over rt140's rows 0-93) and clears the host's per-run fields.

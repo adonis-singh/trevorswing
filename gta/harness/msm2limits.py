@@ -3,7 +3,8 @@
 Camera, per MSM2 hero state: the largest per-frame change of the camera's offset from the hero (m) and of its view
 direction (deg) (user 10-02 13:05: no camera step larger than MSM2's own for that state), and the 99th percentile of
 feelcheck.cut_excess, the limit at a hand-over or hand-back (no cut). The camera is the hero's FollowCameraMover eye
-(mover_frame_b post 'cam', camera.spec), the hero position and state are sidebyside.py's export.
+(mover_frame_b post 'cam', camera.spec) at the end of a frame, the hero position the next frame's start in
+sidebyside.py's export (its state that frame's).
 
 Swing facing, per swing class: the largest angle between the actor's horizontal forward
 (anim_swing_update's actor matrix, row 2) and the horizontal velocity, at 2 m/s or more. The chest's turn from the
@@ -102,18 +103,19 @@ def session_steps(sdir: Path) -> list[tuple[str, int, float, float, float | None
     cam = {int(r["frame"]): r for r in csv.DictReader(open(camf))}
     out = []
     for f in sorted(cam):
-        if f <= s0 or f - 1 not in cam or not hero.get(f, {}).get("state") or f - 1 not in hero:
+        if f <= s0 or f - 1 not in cam or not hero.get(f, {}).get("state") or f + 1 not in hero:
             continue
-        a, b, ha, hb = cam[f - 1], cam[f], hero[f - 1], hero[f]
+        # the export's hero is the frame's start (pre-move), the eye its end: the eye of frame f goes with hero f + 1
+        a, b, ha, hb = cam[f - 1], cam[f], hero[f], hero[f + 1]
         off = [float(b[e]) - float(hb[p]) - (float(a[e]) - float(ha[p])) for e, p in zip("ex ey ez".split(), "px py pz".split())]
         fa, fb = [float(a[k]) for k in ("fx", "fy", "fz")], [float(b[k]) for k in ("fx", "fy", "fz")]
         ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(fa, fb))))))
         cut = None
-        if f - 2 in cam and f - 2 in hero:
+        if f - 2 in cam and f - 1 in hero:
             eye = [[float(cam[g][k]) for k in ("ex", "ey", "ez")] for g in (f - 2, f - 1, f)]
-            ped = [[float(hero[g][k]) for k in ("px", "py", "pz")] for g in (f - 2, f - 1, f)]
+            ped = [[float(hero[g + 1][k]) for k in ("px", "py", "pz")] for g in (f - 2, f - 1, f)]
             cut = feelcheck.cut_excess(eye, ped)
-        out.append((hb["state"], f - s0, math.hypot(*off), ang, cut))
+        out.append((hero[f]["state"], f - s0, math.hypot(*off), ang, cut))
     return out
 
 
