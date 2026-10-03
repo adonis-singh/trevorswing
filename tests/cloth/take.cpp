@@ -50,3 +50,21 @@ std::vector<ClothTake> loadClothTakes(const std::string& session, const msm2::as
   }
   return out;
 }
+
+RootWind::RootWind(const float root[16]) {
+  std::memcpy(&prev_, root, sizeof prev_);
+  msm2::cloth::HeroWindInit(wind_, prev_);
+  wind_.flags |= 1;
+}
+
+void RootWind::apply(msm2::cloth::Rig& rig, const float root[16], float dt) {
+  msm2::cloth::HeroWindInput in{};
+  std::memcpy(&in.world, root, sizeof in.world);
+  in.mover = true;
+  in.velocity = {(in.world.r[3].x - prev_.r[3].x) / dt, (in.world.r[3].y - prev_.r[3].y) / dt,
+                 (in.world.r[3].z - prev_.r[3].z) / dt};
+  in.strength = 10.0f;
+  prev_ = in.world;
+  bool sleep;
+  rig.setWind(0, msm2::cloth::HeroWindUpdate(wind_, in, dt, &sleep));
+}

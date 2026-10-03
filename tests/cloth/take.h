@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "msm2/assets.h"
+#include "msm2/cloth.h"
 #include "recording.h"
 
 struct ClothTake {
@@ -24,3 +25,16 @@ struct ClothTake {
 std::vector<std::string> clothSessions(const std::string& recordings, const std::string& testset);
 // The hero cloth records of a session (none if no record matches a cloth suit).
 std::vector<ClothTake> loadClothTakes(const std::string& session, const msm2::assets::Archives& archives);
+
+// The hero's wind (msm2::cloth::HeroWindUpdate, started) on a rig moved by root matrices (hkMatrix4 storage): the
+// velocity is the root's translation over dt (the mover's is not recorded), the strength 10.
+class RootWind {
+ public:
+  explicit RootWind(const float root[16]);
+  // Sets the rig's wind slot 0 for the step to root over dt.
+  void apply(msm2::cloth::Rig& rig, const float root[16], float dt);
+
+ private:
+  msm2::cloth::HeroWind wind_{};
+  msm2::Mat4 prev_;
+};

@@ -49,6 +49,7 @@ int main(int, char** argv) {
       msm2::cloth::Rig rig(msm2::cloth::lifted(), d, joints.data(), take.joints(),
                            reinterpret_cast<const float*>(calls[0].pre_dump("minst").data()));
       uint8_t* set = rig.transformSets()[0];
+      RootWind wind(reinterpret_cast<const float*>(calls[0].pre_dump("minst").data()));
       double worst = 0;
       for (size_t k = 0; k + 1 < calls.size(); k++) {
         const ts::Call& c = calls[k];
@@ -61,7 +62,9 @@ int main(int, char** argv) {
         }
         std::memcpy(joints.data(), j.data(), j.size());
         std::memcpy(rig.record(), c.pre_dump("record").data(), 0x80);
-        rig.step(reinterpret_cast<const float*>(c.pre_dump("minst").data()), take.dt.at(c.frame));
+        const float* root = reinterpret_cast<const float*>(c.pre_dump("minst").data());
+        wind.apply(rig, root, take.dt.at(c.frame));
+        rig.step(root, take.dt.at(c.frame));
         const std::span<const uint8_t> ours = transforms(set, 0x18);
         std::vector<uint8_t> keptOurs, kept;
         double far = 0;

@@ -285,17 +285,19 @@ msm2::cloth::Calls exeCalls() {
 }
 
 // A suit's cloth rig, moved by the bind pose under rootAt at 60 Hz, or by a cloth take's joints, root, record roots
-// and dt (from its record's values).
+// and dt (from its record's values), with the hero's wind from the root's motion (RootWind).
 struct Suit {
   std::vector<float> bind, joints, input;  // input: the joints before the frame's step
   const ClothTake* take;
   std::unique_ptr<msm2::cloth::Rig> rig;
+  std::unique_ptr<RootWind> wind;
   Suit(const msm2::cloth::Calls& calls, const msm2::assets::Dat1& d, const std::vector<float>& bindJoints,
        const ClothTake* t)
       : bind(bindJoints), joints(bindJoints), take(t) {
     const std::array<float, 16> r0 = root(rootAt(0));
     rig = std::make_unique<msm2::cloth::Rig>(calls, d, joints.data(), joints.size() / 16,
                                              take ? takeRoot(0) : r0.data());
+    wind = std::make_unique<RootWind>(take ? takeRoot(0) : r0.data());
   }
   static std::array<float, 16> root(const Mat& m) {
     std::array<float, 16> f;
@@ -307,7 +309,9 @@ struct Suit {
     if (!take) {
       std::copy(bind.begin(), bind.end(), joints.begin());
       input = joints;
-      return rig->step(root(rootAt(f)).data(), 1.f / 60);
+      const std::array<float, 16> r = root(rootAt(f));
+      wind->apply(*rig, r.data(), 1.f / 60);
+      return rig->step(r.data(), 1.f / 60);
     }
     const ts::Call& c = take->calls[f];
     const std::span<const uint8_t> j = c.pre_dump("joints");
@@ -315,6 +319,7 @@ struct Suit {
     std::memcpy(joints.data(), j.data(), j.size());
     input = joints;
     std::memcpy(rig->record(), c.pre_dump("record").data(), 0x80);
+    wind->apply(*rig, takeRoot(f), take->dt.at(c.frame));
     return rig->step(takeRoot(f), take->dt.at(c.frame));
   }
 };
