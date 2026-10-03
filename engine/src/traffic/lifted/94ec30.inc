@@ -8,6 +8,7 @@ static void f12d3c0(Cpu& c);
 static void f94ec90(Cpu& c);
 static void f94f0b0(Cpu& c);
 static void f9501f0(Cpu& c);
+static void liftDispatch(Cpu& c, uint64_t site, uint64_t target);
 static void f94ec30(Cpu& c) {
     simd::f32x4* x = c.x;
     uint64_t* g = c.g;
@@ -3275,6 +3276,29 @@ L9503f8:
     liftUnreached(0x95049c);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
+}
+static void liftDispatch(Cpu& c, uint64_t site, uint64_t target) {
+    simd::f32x4* x = c.x;
+    uint64_t* g = c.g;
+    (void)x;
+    switch (target) {
+    case 0x94ec30: f94ec30(c); return;
+    case 0x12d3c0: f12d3c0(c); return;
+    case 0x94ec90: f94ec90(c); return;
+    case 0x94f0b0: f94f0b0(c); return;
+    case 0x9501f0: f9501f0(c); return;
+    case 0x33580: g[4] += 8; (void)0; g[4] -= 8; return;
+    case 0x33e90: g[4] += 8; wr<uint64_t>(g[1],g[2]); g[4] -= 8; return;
+    case 0x33f90: g[4] += 8; (void)0; g[4] -= 8; return;
+    case 0x8ba40: g[4] += 8; wr<uint16_t>(g[1],rd<uint16_t>(g[2]));wr<uint64_t>(g[1]+8,rd<uint64_t>(g[2]+8));g[0]=g[1]; g[4] -= 8; return;
+    case 0x138250: g[4] += 8; g[0]=g[1]!=0; g[4] -= 8; return;
+    case 0x1382a0: g[4] += 8; g[0]=g[1]!=0; g[4] -= 8; return;
+    case 0x1392b0: g[4] += 8; g[0]=gAlloc(g[2]); g[4] -= 8; return;
+    case 0x139650: g[4] += 8; (void)0; g[4] -= 8; return;
+    case 0x141f70: g[4] += 8; g[0]=runJob(g[4],g[1]); g[4] -= 8; return;
+    case 0x701cb0: g[4] += 8; g[0]=0; g[4] -= 8; return;
+    default: liftBadTarget(site, target);
+    }
 }
 uint8_t liftedPedJob(uint64_t a_rsp, const void* a_rcx) {
     Cpu c{};

@@ -63,4 +63,15 @@
 - `NativeWorldServices` connects the scheduler, outer/control passes, entity registry and existing population/
   AI drain entries without loading captures or owning/resetting their state. Every unresolved callback passes
   to a mandatory service; boot/physics/other systems are not skipped. Population held engine-memory tests now
-  enter through this dispatcher; captures remain test-only. Shared validation pending.
+  enter through this dispatcher; captures remain test-only. Shared6f9fcf8df entity oracle100k/300k checks0
+  through the new router. Scheduler/control/entity/post suite6/6PASS; Linux/Windows headcheckPASS.
+
+- PopulationPost f03510 waits through mandatory1387e0 until the live job counter clears, calls result
+  applicationf03640, preserves unsigned timer wrap/reset and 3c-byte cache flags, then tail-enqueues141f70.
+  Shared6f9fcf8df original50000 cases/130000 waits/49230 launches/200000 checks0. Pending result/worker
+  services remain explicit; this does not skip those bodies. Logs `dispatch-suite{,-detail}.log`.
+- Regenerated all seven preserved traffic trees with published CRT memory register/stack semantics and
+  unchanged trace unions (a458aca8d lifter exact-byte match). Dispatcher generation is also current; no
+  additional native instruction paths. Paired corrected gta_dump.h oracle bindings are on shared main.
+  Validation of all45 held calls waits for publication; no mixed-build verdict. First tmux launch attempts
+  parsed bash `$?` under the server default fish and never started; direct /bin/bash argv launch succeeded.
