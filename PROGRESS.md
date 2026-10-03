@@ -1016,3 +1016,7 @@ Shared901b73db9 fed690/fed6e0:100000 native cases/763818 entity updates/94446 TL
 deferred removals/300000 checks0. Live count changes, all33 callback-table targets, callback-mutated registry
 and deferred buffers match. Scheduler/control/entity CTest5/5PASS; Linux/Windows headcheckPASS. Evidence
 data/scratch/world-population/entity-suite{,-detail}.log. Controlled services; boot/full-world frame still open.
+
+## 2026-10-03 20:54 (engine-render) Shared GPU lifetime and window inputs
+
+901b73db9:owned GraphicsDevice before native window/scene,Renderer borrowing same device;12 Peter/Miles PNGs exact vs previous,Vulkan clean. Viewed `native-scene/shared-device/sheet.jpg`:crouch/raised arm above sunny/dusk roofs,roll intact. 3e35e9fb1:X11 window/key/cursor/capture/coordinate/icon checks PASS,6 presented images566784RGB0/unchanged;viewed `window/complete/sheet.png` colour/UI fixture. Boot Win32 adaptation remains owner work. Fresh MSM2 render config195152words0;full nested scene replay still open. Logs under `data/scratch/engine-render`.
