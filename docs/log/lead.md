@@ -526,7 +526,7 @@ Evidence data/scratch/lead/game-logger/{check.log,host.log,run/invocation.json}.
 
 ### 2026-10-03 17:43 — dodge manager, Dive coverage and native hero selection
 
-Shared7b26a0c8 ports native DodgeType selector1087280, all eight entry kinds and
+Shared7b26a0c8 ports native DodgeType selector1087060, all eight entry kinds and
 ordered state/tracker/mode queries. Extended dodge_config_oracle2,600,000 checks/0;
 Linux/Windows PASS. Native NaN/contact/stick behavior retained. State classes are
 JumpBase and DodgeToWall; no invented fall-type shortcut. Live entry/config coverage
