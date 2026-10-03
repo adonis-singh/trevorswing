@@ -9,7 +9,9 @@
   Both GTA calibration and frozen mixed lifecycle finished; GTA locks free and units
   inactive. The next camera fix/relevant capture request remains host-integration-owned. Verify exact PIDs/locks before starting duplicates. Commit the daily
   resulting tests/testset.txt through this branch/merge.sh when it publishes.
-- Full2769-hook union includes same-call Jump vf26 inputs; installed bounded-emission DLL passes7012 pointer/alignment posts,
+- The active nightly has its frozen57-spec/2769-hook union including same-call Jump vf26 inputs.
+  The latest next-natural union has2772 hooks; its three new Jump camera callbacks are not in this
+  nightly and remain uncaptured. Installed bounded-emission DLL passes7012 pointer/alignment posts,
   1004 changing-memory pairs plus24 owned emissions/restart reset. anim_emit owner budget12 per
   Swing OnEnter, dynamic entries/commands fail closed above bounds. Next natural Swing only.
 - Native Swing image diagnostic completed58 PNGs; no accepted video. Latest594145003 once-only
@@ -39,6 +41,32 @@
 - Run13 complete immutable112749e5/all32 pinned1003-0354:244 differentialPASS,15 zero-check,7FAIL,
   20.381B checks/29650 mismatches. Next full pin follows daily repaired captures,not unchanged old run.
 - Exact commands/hashes/source evidence below and in ignored .agent/swarm/msm2-harness/handoff.md.
+
+## 2026-10-04 01:20 — Capture and comparison timing fidelity
+
+Five completed new-nightly source videos have4456 packets/4456 paired-clock CSV rows, with
+consecutive video IDs, strictly increasing MONO/RAW and a maximum MONO bracket of20078ns.
+The existing reader returns original ID/MONO pairs unchanged. Viewed nine actual Peter charge
+source frames: roof perch/jump, courtyard fall, charge/jump and landing. Labels identify source
+video frames only; paired clocks do not prove display latency or exact native-row correspondence.
+Evidence: scratch/msm2-harness/daily-clock-audit/check.json and peter-charge-sheet.jpg.
+
+Calibrator c3979be8b fixes an undefined print variable after onset detection. Independent30ms
+onset/script11 and actual completed-nightly high_swings17.6ms/script16/video205 return correctly;
+default latency, existing session metadata and maps are unchanged. Logs: video-calibration/.
+
+Inherited verifier a0392b829 freezes verify_sessions.py/quiet.sh with the selected build, records
+their hashes in runner.json and rejects changed snapshot code on resume; pipefail preserves
+Python failures through tee. Actual shell/reflink fixture4/4 passes snapshot/resume/rc17/hash
+rejection. The shared heavy scheduler retains its existing live redirect. Run14 still waits for
+completed new-corpus publication; no duplicate or old-set suite was started.
+
+Inherited SBS814f1c5bc preserves raw f64 frame dt through cache CSV and pad serialization.
+Original Peter504 frame dt samples have0 byte differences; the production pad parser consumes
+429 active rows with0 float32-dt/button differences (former6-decimal formatting changed425 dt
+bit patterns, max source error0.5us). Five cache refresh/reuse cases pass. Actual frozen capture,
+Swing launch, runtime, limits and verdicts are unchanged. Evidence: sidebyside/resume/recorded-dt/.
+Native Swing velocity/path and charge cuts still fail; no whole-suite or Feel promotion.
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 

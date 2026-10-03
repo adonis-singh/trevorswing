@@ -1579,3 +1579,18 @@ unsupported, no runtime/Feel claim. docs/log/anim-blend.md; scratch/anim-blend/c
 command-time and Run/Ground/Crawl7/7 CTests PASS. Broad native+portable400k trees/6.4M checks0 unchanged.
 Native actor-asset creation/refcount ownership contract handed to lead; metadata reader is separate from live
 manager-backed references. No Graph phase-only runtime/Feel claim.
+
+## 2026-10-04 01:20 — Recording and validation timing fidelity (msm2-harness)
+
+Published c3979be8b fixes the existing calibrator's undefined onset-print variable: controlled30ms
+and actual new-nightly high_swings17.6ms return correctly without rewriting latency/maps. Five
+completed nightly videos have4456 packets/paired-clock CSV rows and original reader pairs exact;
+viewed Peter source sheet shows roof jump, courtyard fall, charge/jump and landing, with source
+video indices only. Exact native-row/display-latency correspondence remains unproven.
+
+Verifier a0392b829 pins runner source/hash with the build and propagates exceptions through tee;
+four shell/reflink snapshot/resume/failure checks pass, preserving shared heavy scheduling.
+SBS814f1c5bc retains recorded dt precision: original504 f64 samples and429 production pad-parser
+rows have0 byte/float32-button differences; five cache cases pass. Daily recording remains active
+with frozen2769 hooks, run14 waits for the completed audited corpus, and the prior32-session pin
+remains current. No motion, full-suite or Feel acceptance claim; Swing/charge failures are retained.
