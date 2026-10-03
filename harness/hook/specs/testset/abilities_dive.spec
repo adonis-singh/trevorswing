@@ -15,6 +15,17 @@ hook dv_fall 12d3750
   pre  input  [[rcx+0x110]+0x60] 0x2840
   post drv    @rcx 0x3c0
 
+# Fall input helper 0x12d4a70's native Held/HoldTime boundaries; swing-corner in_held excludes these callers.
+hook dv_held 1056430
+  callers 12d4ab3-12d4ade
+  pre regs
+  pre stk rsp 0x38
+  post regs
+hook dv_holdtime 1056290
+  callers 12d4aee-12d4aef
+  pre regs
+  post regs
+
 # TransitionAirDive (HTM slot 126): swing-fail dive entry.
 hook dv_tm_airdive 111c4e0
   pre  regs

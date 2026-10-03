@@ -9,7 +9,7 @@
   scheduler harness-rec PID610260 waits for Oct4 at00:05 in this worktree. Verify that PID before restarting.
   STOP/DONE/ownerSTOP-aware; hook fatal exits78 without repeating. Keep the primary branch synced before run.
   record_testset publishes in this worktree, then its manifest is committed/queued; do not edit main manually.
-- Full union2764 hooks; GPR8/XMM16 preflight,entry pointer tracking,dynamic stub alignment,bounded nested
+- Full union2766 hooks; GPR8/XMM16 preflight,entry pointer tracking,dynamic stub alignment,bounded nested
   audio-ray sampling and checked range/expression/frame-dt reads are installed. Production fixtures pass
  7012 address/alignment posts plus1004 changing-memory pairs/frame ticks.
   within retains all selected-parent helpers on the same thread, at most one ray-gain parent/gameframe.
@@ -752,3 +752,10 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Probe gamescope wrapper exits139 after child shutdown; actual completed TSREC/native returns and explicit
   output files carry the result. Bare Wine D3D12 device unsupported,Proton/display used for GPU evidence.
   No game retake yet; this fixes recording access,not native scene/lighting output verification.
+
+## 2026-10-03 17:11 — Native Dive Held and HoldTime boundaries
+
+- Lead request:dv_held1056430 callers12d4ab3-12d4ade pre/post regs plusstack0x38;
+  dv_holdtime1056290 callers12d4aee-12d4aef pre/post regs. Native caller coverage stays explicit;
+  restricted swing-corner in_held is not counted as Dive evidence. Union2766 hooks merge/preflight PASS.
+  New queries await next natural take; no full-set rerun or new comparison claim.
