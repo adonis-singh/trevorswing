@@ -796,3 +796,12 @@ data/scratch/engine-world/cloth-metadata/owned-{headcheck,suite,take,openat}.log
 ## 2026-10-03 15:27 — native lighting scene records (engine-render)
 
 Sharedde9241d9 uses installed t107 blue-noise/t88 skin-profile/t63 BRDF tables in frame14555 Skin+DualAniso GPU replay:2228736 unique input bytes equal,7419600 output words/0 unexpected differences (native half-tile races counted). Sharedd6ed5cca GlobalWorldCB2c62bc0 executable oracle:200000 cases/both float modes,59200000 words/0 differences, including null scene refs, special floats and preserved bytes. Atlas/volume/debug queries are explicit adapters; native numeric helpers execute. Logs data/scratch/engine-render/material/{captured-lookups,world-oracle}.log. Actual GTA scene bindings and playable Renderer frame integration remain; no Feel claim.
+
+## 2026-10-03 — Audio decoding without the executable (anim-blend, inherited swing-port)
+
+Shared420a9ee6 loads71991 packed Vorbis codebook bytes from ignored imported data; all598 entries equal
+MSM2's native table. Removed the unused executable-data loader. Linux/Windows PASS;7842 media decoder
+checks and1710-event resolver pass with existing numeric tolerances. The925-post diagnostic WAV remains
+byte-identical; runtime openat trace shows no Spider-Man2.exe read. Inspected reference sheet shows Miles
+perched, street swinging and wall-running. Positioned mix and native gameplay output remain open.
+Evidence docs/log/swing-port.md and data/scratch/swing-port/audio/codebooks-*.log, sheet_analysis.jpg.

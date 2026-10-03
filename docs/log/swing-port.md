@@ -86,3 +86,24 @@ Earlier dev/audio-ray-boundaries:67026 first rays/0 numeric mismatches,1654 inco
 because my original modulation output stack offset was wrong. The harness correction is+0x30 (input
 +0x28), retained old failure evidence. Logs data/scratch/swing-port/attenuation_replay{,_modulation}.log.
 The game/contact sheet belongs to msm2-harness: audio-ray-modulation.jpg, Miles perch-jump/fall/ledge/crawl.
+
+## 2026-10-03 15:30 — packed codebooks, executable-data loader removed
+
+- Consolidated anim-blend continued the clean inherited swing-port branch. Codebooks now accepts/owns
+  ww2ogg-format packed data (books then LE u32 offsets, final offset locating the table). Constructor checks
+  the598-book count, zero first offset, strict order and table bounds. tools/wwise_codebooks.py imports only
+  the installed library into ignored data/audio/packed_codebooks_aoTuV_603.bin:71991 data bytes/74387 packed.
+  Runtime callers read the data file; removed the now-unused image loader/header/CMake source in this change.
+- Independently compared all598 extracted entries/71991 bytes with the installed vgmstream aoTuV603
+  library, all equal. Packed sha25600a93eab267d281401b1efd54e888a2e183299b9e6c446c48d09f701a89d9d27.
+  Format source https://github.com/hcs64/ww2ogg/blob/master/src/codebook.cpp; no game-derived table committed.
+- First build caught constructor Get name shadowing, corrected with explicit LE byte reads. Published420a9ee6
+  Linux/all-target and Windows plugin PASS. Native codebook comparison598/0; existing decoder suite7842
+  media passes:830 Vorbis/74286533 samples,7012 Opus/174235875 samples within existing1/4 tolerances.
+  Player resolver1710 TXTPs/19745 leaves/0. Logs codebooks-{headcheck,tests,stdlib}.log and shared LastTest.log.
+- Re-rendered unchanged dev/abilities_ground925 posts/189.7s from15 real banks, PCM WAV byte-identical to
+  existing abilities_ground_analysis.wav; runtime openat trace has zero Spider-Man2.exe opens. Duplicate
+  output removed after comparison; canonical audio retained. Inspected existing six-frame reference sheet
+  sheet_analysis.jpg: Miles perched, by dumpsters, then street swinging and wall-running. Diagnostic only;
+  positioned mix, hierarchy/modulation and native gameplay/audio-output integration remain open. Evidence
+  data/scratch/swing-port/audio/codebooks-{render,openat,wave-compare}.log, sheet_analysis.jpg.
