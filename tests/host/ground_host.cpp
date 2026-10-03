@@ -324,10 +324,10 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
   runData.vy = data.vy;
   runData.speed = hard ? 20.0f : 3.0f;
   st::JumpLandF45(runData) = 1;
-  // FallCheckLanding's default roll request (landing.cpp 12e71c0), including the root-direction reset.
+  // FallCheckLanding's recorded-animation branch (landing.cpp), with each hero's native Roll_ToHandspring class.
   auto rollData = st::MakeAnimMotionData(0);
   rollData.f68 = {};
-  rollData.anim = 0x629b87a0;
+  rollData.anim = 0x5cd5161f; // Fall_Land_Roll_ToHandspring in both installed traversal animsets
   rollData.flags |= 0x20;
   int idle = -1, ran = -1;
   int rollFrames = 0;
