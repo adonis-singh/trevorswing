@@ -105,15 +105,26 @@ uint64_t frameStack() {
     return gGameLoopRsp;
 }
 
-uint64_t runCallback(uint64_t rsp, uint64_t routine, uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9,
-                     std::array<uint32_t, 3> xmm) {
+void runCallback(uint64_t rsp, uint64_t routine, CallbackRegisters& registers) {
     if (!rsp || (rsp & 15) != 8) fatal("boot: callback needs an aligned entry stack");
     LiftCpu cpu{};
+    static_assert(sizeof cpu.x == sizeof registers.xmm && sizeof cpu.g == sizeof registers.gpr);
+    std::memcpy(cpu.x, registers.xmm.data(), sizeof cpu.x);
+    std::memcpy(cpu.g, registers.gpr.data(), sizeof cpu.g);
     cpu.g[4] = rsp;
-    cpu.g[1] = rcx; cpu.g[2] = rdx; cpu.g[8] = r8; cpu.g[9] = r9;
-    for (unsigned i = 0; i < xmm.size(); ++i) std::memcpy(&cpu.x[i], &xmm[i], sizeof xmm[i]);
     f10460e0::liftDispatch(cpu, 0, liftCode(routine));
-    return cpu.g[0];
+    std::memcpy(registers.xmm.data(), cpu.x, sizeof cpu.x);
+    std::memcpy(registers.gpr.data(), cpu.g, sizeof cpu.g);
+}
+
+uint64_t runCallback(uint64_t rsp, uint64_t routine, uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9,
+                     std::array<uint32_t, 3> xmm) {
+    CallbackRegisters registers{};
+    registers.gpr[1] = rcx; registers.gpr[2] = rdx;
+    registers.gpr[8] = r8; registers.gpr[9] = r9;
+    for (unsigned i = 0; i < xmm.size(); ++i) registers.xmm[i][0] = xmm[i];
+    runCallback(rsp, routine, registers);
+    return registers.gpr[0];
 }
 
 uint32_t addFixedObject(uint64_t simulator, uint64_t inst) {

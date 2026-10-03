@@ -694,3 +694,11 @@ existing dispatcher owns execution. Added native leaf callback oracle and routed
 real resource Map through allfour arguments. SyntaxPASS, shared tests pending.
 CRT a458aca8d requeued after vehicle helper POP-alias/snapshot fixes; emitted
 2479f10/20/30 oracle300k calls/10.2M checks0 including destination-stack aliases.
+
+21:11 resumed Sol/xhigh; branch clean at31fd48727. Published callback/resource
+CTest2/2PASS; callback300k native leaves/300k guarded comparisons0. Window icon
+native probeCOMPLETE,32px group32512 selectsRT_ICON12; all4096 top-down RGBA bytes
+match installed DIB after BGRA conversion. Other selectors16/24/48/64 choose4/8/16/20.
+Outer probe exits139 afterCOMPLETE (not process pass). Native UI worker/thread
+constraint handed renderer/lead. Population requested full volatile register output;
+adding caller-owned CallbackRegisters export over existing dispatcher, no memory seed.

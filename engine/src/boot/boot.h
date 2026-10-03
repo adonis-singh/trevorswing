@@ -36,6 +36,14 @@ void boot(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
 // Retained main-thread stack after successful startup. Fails until boot() has returned.
 // Frame calls run serially on the same host thread/TLS; do not overwrite live startup frames above this slot.
 uint64_t frameStack();
+// Caller-owned Windows CPU register file for population/physics services that consume volatile outputs.
+struct alignas(16) CallbackRegisters {
+    std::array<std::array<uint32_t, 4>, 16> xmm{};
+    std::array<uint64_t, 16> gpr{};
+};
+// Sets GPR4 to entry RSP, runs the existing translated body and retains every resulting register.
+void runCallback(uint64_t rsp, uint64_t routine, CallbackRegisters& registers);
+
 // Dispatch translated code at the image VA with the four Windows register arguments and return RAX.
 // The supplied entry RSP and current host/TLS services also support simulator submission1053e30.
 // xmm supplies raw scalar bits for XMM0..2 (physics frame dt); other vector lanes start at zero.
