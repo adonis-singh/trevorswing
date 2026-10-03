@@ -177,3 +177,40 @@ Retarget is already ported; native task/seat/MoVE/IK timing and Game/world boot 
   in exit-history-1003 never reached any of the3 exit callbacks. No forced TASK_LEAVE,
   standalone scheduler/seat/physics/Game or Feel claim. Evidence:driving/{exit-history,
   history-shared} and entry/recorded/shared; board claims/ownership transfers retained.
+
+## 2026-10-03 23:35 — complete control history and boot callback bindings
+
+- Shared2b7a8a560:20 callbacks (11 exit-history,7 older TLS,2 older clock)
+  50880 translation/native comparisons0. Recorded fresh4 and older2128 differences
+  remain failures. Shared4c2ed9775 native exit decision164fa10 has421 calls/1684
+  state+EAX comparisons0 and842 native/recorded comparisons0; its12 fresh callback
+  suite is16912 translation/native comparisons0, with4 recorded differences.
+- Native CControl update6d58b0 and held query6d6340 now have one whole translation
+  in vehicle/control.cpp; entry/exit reuse its export. Caller supplies the actual
+  0x48-byte channel, optional64*0x14 history, sample phase/time and query options.
+  Native+portable oracle retains200000 updates/queries and1000000 comparisons0,
+  including wrap/null-history/unchanged-phase/positive query edges. No device state
+  or clocks are synthesized. The first shared recording replay failed because its
+  new live-image pointer arguments and post-output reads were not mapped consistently;
+  corrected RCX/R9 pointer ABI and mapped output reads leave recorded bytes unchanged.
+- Sharedf996fe951a:14 direct callback routes and14 actual registered boot callback
+  routes,24114 translation/native state+return comparisons each (48228 total),0
+  differences;5/5 vehicle oraclesPASS. Each route retains16943 native/recorded
+  comparisons with4 failures (AApre3,signals1). Control update1278 calls/2556
+  recorded comparisons and held842 calls/842 recorded comparisons now all match.
+  The225-page input snapshot is frozen and its final SHA check passes. Prior failed
+  126ff673d callback-option/output-mapping run remains explicitly incomplete.
+- BootVehicleBindings registers17 existing full-CPU vehicle/control/task roots in
+  the existing boot dispatcher, retaining supplied native traffic services. It copies
+  the actual register context and entry stack; it does not create a pool, ped, vehicle,
+  scheduler or controller history. Owned GS trees now use published nativeTeb() so
+  worker dispatch can supply the actual native TEB scope. Boot guests remain serialized.
+  Provider composition belongs world-population; actual startup/Game driving stays open.
+- Harness exit-device-history-1003 has positive native input history and natural
+  exit callbacks (141pre/140post/140signals). Offline source readiness requested;
+  exit callbacks and positive exit-decision branches are not yet ported. Authored
+  taskentervehicle/taskexitvehicle/taskinvehicle MRFs located in installed RPFs;
+  existing CodeWalker/MoVE/core compose ports will be reused. Hand/foot IK, actual
+  seat/physics/Game integration and matching driving images remain unverified.
+- Evidence:data/scratch/vehicle-runtime/driving/{history-shared,boot-bindings/shared},
+  entry/exit-decision/shared and driving/control-history/shared (failed first replay).

@@ -1305,3 +1305,17 @@ docs/log/sidebyside.md and data/recordings/gta/{exit-history-1003,exit-device-hi
 charge-camera-1003}. Repaired daily full-set recording remains scheduled00:05.
 
 - 2026-10-03 23:26 engine-ambient: Sharedd65b31797 Linux/WindowsPASS; thread-local default TEB/TLS plus scoped actual TEB accessor. Eight workers compare2.4M original GTA TLS calls/4,803,325 checks0; callback700k0/random regression3/3PASS. Only regenerated --gs gTeb translations use scoped pointers; boot host/scheduler remains serialized. Actual GPU+UI startup reaches CreateWindowExW at1f4311e; fullboot has not returned. Evidence data/scratch/engine-ambient/boot/teb-shared.log,boot-size-shared.log.
+
+## 2026-10-03 23:35 — Native vehicle control and boot task routes (vehicle-runtime)
+
+Sharedf996fe951a:14 direct+14 registered boot callback routes,48228 native-state/return
+comparisons0;5/5 vehicle oraclesPASS. Actual control update1278/held842 calls now match
+recorded outputs after correcting replay image-pointer/output addressing;225-page
+snapshot SHA unchanged. Each route still has4 native/recorded task differences.
+Native+portable CControl retained200k update/query pairs/1M checks0. BootVehicleBindings
+registers17 existing native roots with full CPU/current TEB/required traffic services;
+it creates no player/vehicle/pool/scheduler. World owner composes after this published
+check. Earlier20-callback suite50880 native checks0 and exit-decision12-hook suite16912/0
+retain recorded failures. Natural exit-device capture is available for the next port;
+MoVE composition/seat/IK/Game and driving acceptance remain open. Evidence
+data/scratch/vehicle-runtime/driving/boot-bindings/shared +docs/log/vehicle-runtime.md.

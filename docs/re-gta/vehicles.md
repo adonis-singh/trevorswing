@@ -197,3 +197,19 @@ return comparisons match both original and recording on shared37e161a20. Its
 entry frame reaches native1634bd0 MoVE; this is not a full composition/IK claim.
 Actual boot-created pools, natural Y exit callbacks and standalone Game hosting
 remain open. Evidence:data/scratch/vehicle-runtime/entry/{recorded/shared,exit-release-shared}.
+
+### Control and boot task routing (vehicle-runtime, 2026-10-03 23:35)
+
+Native CControl update6d58b0 uses caller-owned channel0x48, optional64*0x14 history
+at+40 and actual phase/sample time. Held6d6340 consumes duration, threshold and
+8-byte dead-zone/flags options. The existing entry/exit queries reuse these whole
+translations; no input injection or time producer is supplied by this API.
+
+`tse/vehicle_boot.h` registers17 existing full-CPU roots in the native boot dispatcher.
+It borrows required traffic services and current nativeTeb(), is retained until guest
+workers join, and neither allocates nor seeds player/vehicle/world state. World owner
+composes the provider with BootWorldFrame. On sharedf996fe951a,14 direct and14
+registered boot callback routes have48228 exact native state/return comparisons;
+4 native-versus-recorded task differences remain in each route. Controller history
+recorded outputs are exact1278 update/842 held calls. Actual startup, positive natural
+exit callbacks, MoVE clip composition/seat/hand-foot IK and Game driving remain open.
