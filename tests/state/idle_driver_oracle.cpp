@@ -45,7 +45,7 @@ enum Call : uint32_t {
   kInitDriver, kMsgType, kSubscribe, kBaseEnter, kBaseExit, kLookTarget, kComp54, kVelocity, kGraphTag, kStick,
   kGraphFacing, kSet, kSend, kTm, kTmB030, kTmB8b0, kTmB4e0, kStrafeData, kToggle, kCharging, kCamX, kCamY,
   kLookUpdate, kLookYaw, kLookPitch, kTis, kGraphUpdate, kMoverTurn, kTsm, kUpdDir, kUpdTime1, kUpdTime2, kUpdSend,
-  kVf19, kVf20, kVf21, kVf22, kVf23, kCount
+  kVf19, kVf20, kVf21, kVf22, kVf23, kTip, kCount
 };
 
 constexpr uint32_t kHashes[] = {0xcb86ef8f, 0xb37847ee, 0x7a248ff0, 0xbed7d58d, 0x3cb31d7d, 0x3ecc7218};
@@ -68,12 +68,12 @@ struct Ctx {
   int took[0x800 / 8] = {};
   const uint8_t* base;
   // Answers.
-  int taker, tisN;
+  int taker, tisN, tipN;
   bool b030, b8b0, b4e0, stick, gok, charging, vf20, vf21, vf22, vf23, comp54Ok;
   bool present[2][kNumHashes];
   uint8_t idx[2][kNumHashes];
   uint32_t tag;
-  float camX, camY, yaw, pitch, tis[2], tsm, tip;
+  float camX, camY, yaw, pitch, tis[2], tsm, tip[3];
   Vec3 vel, gdir;
   Quat q;
   int curType;  // the port's message: 0 move, 1 update
@@ -209,7 +209,10 @@ MSABI void s_updTime1(void* d, const uint8_t* m, float t) {
 MSABI void s_updTime2(void* d, const uint8_t* m) { need(d == c.drv && typeOf(get<const void*>(m)) == 1), call(1, kUpdTime2); }
 MSABI void s_updSend(void* d, const uint8_t* m) { need(d == c.drv && typeOf(get<const void*>(m)) == 1), call(1, kUpdSend); }
 MSABI void* s_proc(void* d) { return need(d == c.drv), c.proc; }
-MSABI float s_tip(void* p, uint32_t z) { return need(p == c.proc && z == 0), c.tip; }
+MSABI float s_tip(void* p, uint32_t z) {
+  need(p == c.proc && z == 0 && c.tipN < 3);
+  return call(1, kTip), c.tip[c.tipN++];
+}
 
 // The TM slots.
 template <uint32_t S>
@@ -397,7 +400,10 @@ struct Port final : IdleDriverEnv {
   }
   int32_t CombatStance() override { return get<int32_t>(c.stance + 0x50); }
   bool HoldButton() override { return get<uint32_t>(c.button + 0x174) >> 1 & 1; }
-  float ProcTimeInPhase() override { return c.tip; }
+  float ProcTimeInPhase() override {
+    need(c.tipN < 3);
+    return call(0, kTip), c.tip[c.tipN++];
+  }
   bool Vf20() override { return call(0, kVf20), c.vf20; }
   bool Vf21() override { return call(0, kVf21), c.vf21; }
   bool Vf22() override { return call(0, kVf22), c.vf22; }
@@ -476,7 +482,8 @@ void randomize(Rng& r, int f) {
   c.camX = r.chance(50) ? 0.0f : val(r, -1, 1), c.camY = r.chance(50) ? 0.0f : val(r, -1, 1);
   c.yaw = val(r, -2, 2), c.pitch = val(r, -1, 1);
   c.tis[0] = val(r, 0, 2), c.tis[1] = r.chance(70) ? c.tis[0] : val(r, 0, 2);
-  c.tsm = val(r, 0, 0.3f), c.tip = val(r, -0.5f, 2.5f);
+  c.tsm = val(r, 0, 0.3f);
+  for (float& t : c.tip) t = val(r, -0.5f, 2.5f);
   c.vel = {val(r, -6, 6), val(r, -6, 6), val(r, -6, 6)};
   c.gdir = {val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
   c.q = {val(r, -1, 1), val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
@@ -573,7 +580,7 @@ int main(int argc, char** argv) {
       std::memcpy(g0, c.graph, sizeof g0);
       std::memcpy(cb0, c.combat, sizeof cb0);
       for (auto& l : c.log) l.clear();
-      c.tisN = 0;
+      c.tisN = c.tipN = 0;
       uint32_t want = 0, got = 0;
       switch (f) {
         case 0: o_reset(c.drv); break;
@@ -600,7 +607,7 @@ int main(int argc, char** argv) {
       std::memcpy(c.look, l0, sizeof l0);
       std::memcpy(c.graph, g0, sizeof g0);
       std::memcpy(c.combat, cb0, sizeof cb0);
-      c.tisN = 0;
+      c.tisN = c.tipN = 0;
       c.curType = 0;
       auto& d = *reinterpret_cast<IdleDriver*>(c.drv);
       auto& p = *reinterpret_cast<IdleProc*>(c.proc);

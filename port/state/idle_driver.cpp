@@ -145,10 +145,11 @@ bool IdleDriverTransitions(IdleDriverEnv& env) {
 
 bool IdleDriverRunExit(IdleDriver& d, const IdleProc& p, IdleDriverEnv& env) {
   const bool clip = IdleProcClipMode(p);
-  const float t = clip ? env.ProcTimeInPhase() : 0.0f;
-  const bool allow = !clip || IdleProcAllowIdle(p, t);
+  const bool allow = !clip || IdleProcAllowIdle(p, env.ProcTimeInPhase());
+  // 0x1363f40 also calls 0x1361c20; its result is unused, but it reads the clip clock again.
+  if (clip) (void)IdleProcClipEnded(p, env.ProcTimeInPhase());
   bool hold = env.HoldButton();
-  const bool ready = !clip || IdleProcExitReady(p, t, &hold);
+  const bool ready = !clip || IdleProcExitReady(p, env.ProcTimeInPhase(), &hold);
   if (ready && env.TmRun(2 - hold)) return true;
   if (allow && env.TmRunFacing(d.flags & 0x40 ? &d.runFacing : nullptr)) return true;
   if (env.Tm113b4e0()) return true;

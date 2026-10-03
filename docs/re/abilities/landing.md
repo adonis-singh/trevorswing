@@ -73,6 +73,25 @@ speed along the mover's up, Fall, vf22, Run mode 1/2/6, vf23 Idle or StrafeStand
 0x12c53a0 (end 0x3bff28c9, run 0x4e54fa8f and idle 0x372bbe14 ranges with their transition events). Ported in
 port/state/anim_motion.cpp, checked by state_anim_motion_oracle (0 mismatches).
 
+## Animation transition window
+
+JumpLandIdleLocal +0x180 is a 0x30-byte `TransitionWindow`, not just its seven starts and end time. The last
+0x10 bytes hold the lock/unlock interval, combo time and allowed-transition mask. `TransitionWindowInit`
+0x1456b20 preserves the lock interval; `TransitionWindowFill` 0x1456490 (called by reset 0x14563e0) reads the
+clip's AllowHeroTransitionEvent entries in order, plus Early/Lock/Unlock/Combo event ranges. It returns false
+without a clip or without an early end and hero-transition events. With no events, the previous mask stays.
+
+`TransitionWindowFlags` 0x14568e0 applies the kind times and lock interval. `AnimTransition` 0x11a0420 then
+tries the allowed TM exits in their exe order, including the combat query, action-held gates, jump flags,
+Run/Idle tail and stamp. Interfaces and layouts are in `msm2/transition_window.h`; the clip's decoded event
+list and TM environment are provided by the caller. The fill and flags handle ModeB's kind-6 timing.
+
+Shared build fae7e649: `state_transition_window_oracle`, 300,000 cases, 1,800,000 checks, 0 mismatches;
+`state_jump_land_idle_oracle`, 300,000 cases, 12,000,000 checks, 0 mismatches. Recorded JumpLandIdle checks
+on dev/post0005-ground, dev/post0005-peterground and dev/post0005-dodge: 6,500 checks, 0 mismatches (the
+dodge take has no such calls). `ld_winreset` now dumps all 0x30 bytes. Older 0x20-byte captures leave the
+last fields unknown and retain the +0x1a0 replay failures; this does not verify the old full test set.
+
 ## Next
 
 The replays state_jump_land / state_jump_land_idle run on recordings with the 22:30 land_states.spec; RollLand's
