@@ -20,6 +20,31 @@ hook ak_set_state 4d640e0
 # SetRTPCValue(u32 rtpc, float value, u64 obj, i32 ms, ...)
 hook ak_set_rtpc 4d63b20
   pre args reg:rcx,xmm1,r8 32
+# SetPositionInternal(u64 obj, const AkWorldTransform*, u8 flags); exported SetPosition 0x4d63950 jumps here.
+# AkWorldTransform 0x30: front f32[3] +0, top f32[3] +0xc, position f64[3] +0x18 (its isfinite checks read +0x18..+0x28).
+# Listeners are game objects too, placed with this call.
+hook ak_set_position 4d63970
+  pre args reg:rcx,r8 16
+  pre transform rdx 0x30
+# SetMultiplePositions(u64 obj, const AkChannelEmitter* (0x38 each), u16 n, u8 type, flags): the first 2 of n
+hook ak_set_multi_emitters 4d58180
+  pre args reg:rcx,r8,r9 24
+  pre emitters rdx 0x70
+# SetMultiplePositions(u64 obj, const AkWorldTransform*, u16 n, u8 type, flags): the first 2 of n
+hook ak_set_multi_positions 4d58430
+  pre args reg:rcx,r8,r9 24
+  pre positions rdx 0x60
+# default listeners (const u64* objs, u32 n, u32 op): op 0 SetDefaultListeners, 1 AddDefaultListener, 2 Remove; first 4
+hook ak_default_listeners 4d58cb0
+  pre args reg:rcx,rdx,r8 24
+  pre objs rcx 32
+# an emitter's listeners (u64 obj, const u64* listeners, u32 n, u32 op): op 0 SetListeners, 1 Add, 2 Remove; first 4
+hook ak_listeners 4d58db0
+  pre args reg:rcx,r8,r9 24
+  pre objs rdx 32
+# SetScalingFactor(u64 obj, float): scales the object's attenuation distances
+hook ak_scaling 4d63ef0
+  pre args reg:rcx,xmm1 16
 # RegisterGameObj(u64 obj, const char* name)
 hook ak_register_obj 4d60390
   pre args reg:rcx 8
