@@ -195,8 +195,8 @@ remain required runtime services. The controlled oracle retains resource counts>
 Four entry callbacks are translated on exit-history-1003:861calls/3444 state and
 return comparisons match both original and recording on shared37e161a20. Its
 entry frame reaches native1634bd0 MoVE; this is not a full composition/IK claim.
-Actual boot-created pools, natural Y exit callbacks and standalone Game hosting
-remain open. Evidence:data/scratch/vehicle-runtime/entry/{recorded/shared,exit-release-shared}.
+Actual boot-created pools and standalone Game hosting remain open. Physical Y
+exit callbacks are now captured and ported below; full lifecycle coverage is incomplete. Evidence:data/scratch/vehicle-runtime/entry/{recorded/shared,exit-release-shared}.
 
 ### Control and boot task routing (vehicle-runtime, 2026-10-03 23:35)
 
@@ -205,11 +205,53 @@ at+40 and actual phase/sample time. Held6d6340 consumes duration, threshold and
 8-byte dead-zone/flags options. The existing entry/exit queries reuse these whole
 translations; no input injection or time producer is supplied by this API.
 
-`tse/vehicle_boot.h` registers17 existing full-CPU roots in the native boot dispatcher.
+`tse/vehicle_boot.h` registers21 existing full-CPU roots in the native boot dispatcher.
 It borrows required traffic services and current nativeTeb(), is retained until guest
 workers join, and neither allocates nor seeds player/vehicle/world state. World owner
 composes the provider with BootWorldFrame. On sharedf996fe951a,14 direct and14
 registered boot callback routes have48228 exact native state/return comparisons;
 4 native-versus-recorded task differences remain in each route. Controller history
-recorded outputs are exact1278 update/842 held calls. Actual startup, positive natural
-exit callbacks, MoVE clip composition/seat/hand-foot IK and Game driving remain open.
+recorded outputs are exact1278 update/842 held calls. Actual startup, complete native
+entry/exit coverage, MoVE clip composition/seat/hand-foot IK and Game driving remain open.
+
+### Physical exit callback and authored network inputs (2026-10-04 00:26)
+
+The physical-device take `exit-device-history-1003` contains637frames and1,202
+paired enter/exit calls, with no forced task. Sharedda43b58bf8a has421exit calls
+/1,684 state-and-return checks exact against both original and recording. Its
+four entry roots have3,124 original-recorded checks exact, but uncovered native
+branches still stop the older translation. The new instruction-trace union keeps
+the older corpus and covers these actual branches; sharedf9c13a885 now passes all
+781entry and421exit calls against both original and recording, direct and boot.
+AD frame16d5bf0's180 captured calls all see pedmode2 and return0 without MoVE;
+the other mode branch remains an explicit stop. There is no pose/IK claim here.
+
+Exit decision consumes the same-thread nested controller query PRE memory, and
+TLS only when its two bracketing dumps have identical full bytes. No task output
+or query result is used as input. Release594 now matches; press582 still returns
+native5 versus recorded1 and writes task+144. Its actual timed/edge queries agree
+with the recording. Native code also reads current `[ped+10a8]+81c` and
+`[ped+10a0]+be4`; these child objects were not captured by that root. The late
+snapshot is not evidence of their call-time values. Narrow PRE capture was
+requested from the harness for the next natural vehicle take only.
+
+The installed native authored taskentervehicle/taskexitvehicle/taskinvehicle
+networks load through the existing mrftool→mrf_export→gtaport reader,3/3:87/88/555
+nodes and26/28/230 clips. Extracted game content remains ignored in
+`data/engine/vehicles/move`. Clip containers use the existing reader; no replacement
+network is authored. The existing player compose capture already follows director
+root/worker ownership; mvparams' nps tracking finds arbitrary vehicle helpers,
+but GetFlag/GetFloat caller filters need bounded vehicle caller coverage. Runtime
+network construction, native solver input/output and Peter/Miles Game consumption
+remain required.
+
+Sharedf9c13a885 complete64-route replay:77,248 port/original comparisons with
+zero differences,5/5 oracles pass and frozen190/225-page snapshots unchanged.
+The physical take's two AA boundaries fault at162d445 in361 original calls per
+route before comparison: task+1a0's helper+10 contains reused end-of-take bytes
+422721da41e4bc23. The current helper/network objects were not captured. AD pre
+has360 recorded state/return differences; exit decision has2; the older take
+retains4 recorded differences per route. These are explicit input failures and
+prevent whole-driving verification. The new AD frame has180calls/720 port-native
+and540 native-recorded checks exact per route, mode2 only. Evidence:
+`data/scratch/vehicle-runtime/entry/native-exit/covered-shared/verdict.json`.

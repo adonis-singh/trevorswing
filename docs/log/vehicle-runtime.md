@@ -248,3 +248,34 @@ An isolated changed-unit check against the pinned shared libraries reports the
 same 196 calls / 61 unobserved sites and exits1 instead of aborting134; native
 recorded784/0 remains exact. Guard evidence: `native-exit/guard-dev`. Syntax and
 recipe shell checks pass. Shared coverage replay is the next check.
+
+## 2026-10-04 00:36 — complete two-corpus task dispatch replay
+
+Sharedf9c13a8854fc3192eb88a0a908bd4ee8d07ce7df finished all64 routes:18 physical
+device +14 older boundaries, each direct and registered boot. Port/original
+77,248 comparisons have zero differences;5/5 oracles pass. Native snapshots190
+and225pages stay SHA-identical after filling10 missing device pages,0 unreadable.
+Physical entry781calls/3,124checks and exit421/1,684checks match both original
+and recording on each route. AD frame180calls/720port-native+540recorded exact
+is still the mode2 branch only. Unobserved-branch guard teardown now returns
+normal replay failure and boot/provider teardown completes.
+
+This is NOT full-driving verification. Physical AA pre180+signals181 original
+calls fault before comparison at162d445. An unmodified original-call GDB probe
+(frame465) finds task7d44d80+1a0→helper7d2e4c8, whose+10 has the noncanonical
+reused snapshot word422721da41e4bc23. No task-time helper/network dump exists.
+The physical AD pre has360 original/recording state-return differences; exit
+decision press582 has2; the older take retains4 per route. Complete verdict
+retains all zero-check fault rows as failures. Narrow current helper/network
+pre/post capture is harness-owned and queued only for the next natural take.
+Evidence: `entry/native-exit/covered-shared/{verdict.json,oracles.log,snapshot-check.log}`
+and `entry/native-exit/network-pre.log`.
+
+Lead and ambient acknowledged the next boundary: vehicle owns pure native
+XInput ABI/services; ambient retains boot import registration and lead retains
+actual SDL device/packet/rumble production. Installed game proxy and Wine
+XINPUT1_4 both export ordinal2 GetState, ordinal3 SetState. SDK layout is state16,
+gamepad12,vibration4 bytes; native Wine wrapper strips Guide0400, returns160
+for invalid GetState arguments,1167 disconnected, and disables motor writes
+while input is disabled. No input reader, packet/history synthesis or production
+no-op rumble is permitted. Independent installed-DLL CPU contract check follows.

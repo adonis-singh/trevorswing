@@ -1470,3 +1470,16 @@ Logs scratch/world-population/{teb-held-summary.json,teb-suite-detail.log,world-
 Full boot still has not returned; actual frame/handles/residency and Game caller remain pending. No Feel claim.
 
 - 2026-10-04 00:33 engine-ambient: REP string stores be2c07d45 Linux/WindowsPASS,production-generated/native400k calls/1.2M whole-buffer/register/flags checks0. Window visibility bed733c8b original800k/800k0+4 actualwindows/254 checks0;topmost cc09a6782 4 actualwindows/446 checks0,UI executor +livegeometry retained. Real GPU/UIstartup nowstops at1f443e4→fullscreenquery1e97440;CPUroot/mandatory actualpaint boundary WIP,fullboot neverreturned. Evidence data/scratch/engine-ambient/boot/{stos,window-virtual,window-show,window-position,boot-position}-shared.log.
+
+### 2026-10-04 00:36 — vehicle-runtime: physical task callbacks and boot dispatch
+
+Sharedf9c13a885: all64direct/registered-boot replay routes finish,77,248 port/native
+comparisons0;5/5oracles pass and190/225-page snapshots remain SHA-identical.
+Physical-device entry781+exit421calls match original and recording on both routes;
+ADframe180 calls exact is pedmode2 only (no MoVE evaluation). AApre/signals361
+original calls per route fault on uncaptured/reused helper/network state; physical
+ADpre360+exitDecision2 recorded differences and older4/route remain. Whole driving
+is not verified; native clip/IK/Game and actual boot state remain open. Harness
+accepted narrow next-natural child/network dumps; pure XInput ABI/services are
+vehicle-owned, actual SDL producer lead-owned, boot import routing ambient-owned.
+Evidence: data/scratch/vehicle-runtime/entry/native-exit/covered-shared/verdict.json.
