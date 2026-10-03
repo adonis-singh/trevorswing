@@ -8,6 +8,7 @@
 #include <bit>
 #include <mutex>
 #include <set>
+#include <stdexcept>
 
 namespace tse::vk {
 
