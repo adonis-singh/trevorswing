@@ -119,7 +119,9 @@ int main(int argc,char** argv) {
     wr(base+0x4ef0468,ptr(state.level));wr(base+0x4469f18,ptr(simulator));wr(ptr(simulator)+0x960,uint64_t(0x777));
     wr(base+0x44696f0,uint64_t(0x111));wr(base+0x44696c8,uint64_t(0x222));wr(base+0x4454660,uint64_t(0x333));
     wr(base+0x44696e8,ptr(state.view));wr(base+0x434a958,ptr(player));player[1]=0x444;
-    for(unsigned i=0;i<3;++i)wr(base+0x2e977e0+0xab8+i*8,ptr(state.packet));
+    // Index2e9829c overlaps the first slot of the containing object's storage header.
+    // Use actual non-header slots for the controlled camera-buffer input.
+    for(unsigned i=2;i<5;++i)wr(base+0x2e977e0+0xab8+i*8,ptr(state.packet));
     alignas(16) std::array<uint8_t,0x20000> stack{};Host host;host.rsp=ptr(stack)+stack.size()-0x1000+8;
     using Fn=void(__attribute__((ms_abi)) *)();auto original=reinterpret_cast<Fn>(base+0x1049720);
     std::mt19937_64 rng(0x1049720);uint64_t checks=0,frames=0,inits=0,slices=0,tails=0;
@@ -129,7 +131,7 @@ int main(int argc,char** argv) {
         state.epoch=1;restore(state);
         wr(base+0x29caf38,int32_t(i%3==0?2:i%3==1?0:-1));
         wr(base+0x44696b7,uint8_t(i&1));wr(base+0x44696b6,uint8_t(i&2));wr(base+0x3e80ec6,uint8_t(i&4));
-        wr(base+0x2e9829c,uint32_t(i%3));config[0x184]=uint8_t(i&8);
+        wr(base+0x2e9829c,uint32_t(i%3+2));config[0x184]=uint8_t(i&8);
         wr(base+0x2e97274,i%2?uint32_t(rng()):bits(1.0f/30));
         wr(base+0x2e97234,i%2?uint32_t(rng()):bits(1.0f/120));
         for(unsigned frame=0;frame<3;++frame) {
