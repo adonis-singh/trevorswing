@@ -61,15 +61,6 @@ void AnimRequest(SwingDriver& d, SwingProcessor& p, uint32_t hash, uint32_t flag
   p.anim_flag2 = (flags >> 2) & 1;
 }
 
-// 0x350f0e0 MoverStandard_GetVelocity(mover, out, withOffset).
-Vec3 SwingMotionWorld::MoverVelocity(const MoverStandard& m, bool withOffset) {
-  float inv = 1.0f / m.step_dt;
-  float k = 0.0f < m.step_dt ? inv : 0.0f;
-  Vec3 d = {m.pos.x - m.prev_pos.x, m.pos.y - m.prev_pos.y, m.pos.z - m.prev_pos.z};
-  if (withOffset) d = {d.x - m.offset.x, d.y - m.offset.y, d.z - m.offset.z};
-  return {d.x * k, d.y * k, d.z * k};
-}
-
 // 0x133b020: yaw rate of the velocity heading (+0x634) and the camera swing turn.
 void YawRate(SwingDriver& d, SwingMotionWorld& w) {
   float a0 = Atan2(d.prev_vel.x, d.prev_vel.z);
@@ -205,6 +196,15 @@ void PitchCategory(SwingDriver& d, const SwingEnv& e, SwingMotionWorld& w) {
 }
 
 }  // namespace
+
+// 0x350f0e0 MoverStandard_GetVelocity(mover, out, withOffset).
+Vec3 SwingMotionWorld::MoverVelocity(const MoverStandard& m, bool withOffset) {
+  float inv = 1.0f / m.step_dt;
+  float k = 0.0f < m.step_dt ? inv : 0.0f;
+  Vec3 d = {m.pos.x - m.prev_pos.x, m.pos.y - m.prev_pos.y, m.pos.z - m.prev_pos.z};
+  if (withOffset) d = {d.x - m.offset.x, d.y - m.offset.y, d.z - m.offset.z};
+  return {d.x * k, d.y * k, d.z * k};
+}
 
 void Swing_UpdateMotion(SwingDriver& d, SwingMotionEnv& e, SwingMotionWorld& w, float dt) {
   const Mat4& xf = **static_cast<const Mat4* const*>(d.actor);
