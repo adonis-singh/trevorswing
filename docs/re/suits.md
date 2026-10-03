@@ -31,6 +31,10 @@ HeroTransitionManager+801 byte. The native default emits root-space joint `0x0b1
 gravity `{-0,-9.8,-0}`; the bit1 world-mode transition and subsequent no-write edge are
 preserved. The frame CSV records the actual optional command. Axis and wind actor
 messages still require their native producers, so complete cloth controls remain unavailable.
+`tse_play` uses a separate simulation frame counter while the suit menu pauses Game,
+so closing it resumes the native timer at one1/60-second step. New hero entity/prior poses
+initialize after the first native state frame has requested its own animation class;
+the first presented frame of the new hero has its actual evaluated pose.
 tests/assets/msm2_suits_test checks the counts above, resolves all 264 suit/variant looks, finds every suit's name
 text and round-trips a choice.
 

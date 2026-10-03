@@ -1194,6 +1194,24 @@ placement/velocity/camera at four hero changes and releases103 cape allocations 
 each new graph has one frame without entity/prior pose. That gap is retained as a failure
 pending checked graph initialization. Suit changes evaluate on their next simulation step.
 
+## 2026-10-04 00:12 (lead) Native hero swaps stay visible; menu game clock stays paused
+
+Shared375e659e8/ce614759d Linux/Windows PASS. The same80 SDL presented-frame input
+sequence makes49 actual Game calls. Simulation frames remain0..48 through31 paused
+menu frames; three return steps are16.7ms,versus66.7ms in the old shared build. Actual
+renderer stats record10 Peter/13 Miles meshes on all49 steps,including initial frame0
+and the first frames after both hero swaps. Viewed12-frame menu-hero-after-frame/sheet.jpg:
+both native heroes stand through suit-menu switches without disappearing. Scratch menu
+preferences only. The four Run/Swing API swaps retain call placement/velocity/camera,
+have current/prior pose+suit ready on the next actual step and release old cloth to0.
+Default Peter/Miles and Arachnight each1280 rows now1280playing/pose-ready,3840part rows,
+3837prior chains0; all prior motion/graph/camera and non-cloth matrix outputs remain exact.
+Ground/crawl/part/input/menu5/5 PASS. Native Idle requests its class during the first frame;
+initialization runs after that step,without extra clock/physics/request. An earlier too-early
+placement aborted and remains in diagnostic logs. Animation owner is refining the API
+to retain the first full emitted command-tree pose. Matching MSM2 reference/Feel remains
+open; no READY. Runtime wind/axes messages,actual world/actor/voice and driving still open.
+
 ## 2026-10-03 21:46 (engine-render) Actual upload commands and GPU completion
 
 5014b6d52:64 DIRECT/COMPUTE buffer uploads1,048,396words0; held actual GPU verifies busy reset/timeout and client-release lifetimes. Buffer BDA9,450,837words0 retained. Native12-frame PNGs exact,Vulkan clean; viewed `native-scene/queue/sheet.jpg`:Peter/Miles crouch/raise arm above sunny/dusk roof,roll intact. Native COM/allocator/event integration remains ambient-owned; monotonic upload signals only, no boot return/Feel. Logs `data/scratch/engine-render/buffer/queue{,-detail}.log`, `native-scene/queue.log`.

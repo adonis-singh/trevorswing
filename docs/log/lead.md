@@ -859,3 +859,44 @@ actual80-frame presented trace confirms three return steps at dt0.06666667 inste
 0.0166666,while the pause itself retains timer. Input-only preload captures real SDL
 presented pixels and redirects menu preference into scratch; no native pose/physics
 overrides. The probe keeps frozen input/presentation and shared executable hashes.
+
+2026-10-04 00:12 — Native menu clock and hero swap presentation proof
+
+Shared375e659e8 Linux/WindowsPASS. Old ee5 actual80 SDL presentation frames call Game
+with display indices0..9,31..39,45..59,65..79; native timer returns after each pause at
+dt0.0666666701. New simulation-only counter gives49 contiguous calls0..48. All31 paused
+rows retain timer; all80 presented rows report dt~0.0166667. Actual menu-clock-fixed
+12-sheet viewed: Peter/Miles Idle and native suit menu; pose first45/65 still empty on
+this clock-only pin. No player preferences changed: isolated scratch SDL_GetPrefPath.
+
+Native initializePose9292e49f6 API is animator-owned. First Game placement2209780d9
+after OnEnter fails: Idle requests no layer0 until its first state frame. Actual swap,
+script and live menu failures retained in hero-initialize logs. Corrected ce614759d
+calls after actual traversal step,before hands/suit/render,at current native clock.
+No extra graph Advance,physics frame,request,event or cross-hero pose copy. Animator
+has agreed to prefer actual queued full command-tree output when available in the next
+API bundle; current shared current-instance path already preserves tested outputs.
+
+Sharedce614 Linux/WindowsPASS; ground/crawl/part/live-pad/menu5/5PASS. Swap API956
+observations: two suit changes/four Run/Swing hero swaps preserve all16 call placement,
+velocity,camera/FOV cells,all six next steps have entity/prior/suit ready,old cape103
+allocations release0 and both Game destructions0. Three unchanged1280-row loops for
+Peter/Miles/Arachnight:1280playing/pose-ready,all37 checked gameplay/graph/camera columns
+exact,3840part rows/3837history chains0 and all old non-cloth current hashes identical.
+Arachnight1288 native tasks now includes its first actual initialized pose step.
+
+Actual same80-frame live menu+hero sequence on ce614: all49 Game steps draw actual
+10 Peter/13 Miles meshes,including firstPeter0,firstMiles display45/step19,and Peter
+return65/step34.98 actual Renderer::lastStats returns occur because Game reads it once
+for character and once for webs; each pair exactly agrees. First reader expected only
+49getter returns and failed; corrected reader validates both per-frame reads against
+all49 step IDs,without rerunning/altering captured data. The initial reader failure is
+retained hero-initialize-after-frame/menu-check.log; corrected menu-hero-after-frame
+reader-check.log/check.json stores current reader hash. All timer pause/resume gates
+pass,Vulkan clean. Viewed12-sheet menu-hero-after-frame/sheet.jpg: native Peter remains
+visible at0,menu opens on his suit,first Miles and first Peter return both visible.
+This is actual presented-image evidence,not an offscreen replacement. No MSM2 reference,
+Feel/READY. NativeWeb producer also copies actual Rope878/87c..89c/8a0; count0 remains
+absent list,not guessed default knots. Renderer requires actual listAssetId on nonempty.
+Artifacts game-loop/{swap-after-frame,hero-initialized-after-frame,menu-hero-after-frame}
+retain shared binaries/input/probe hashes,frames/current-prior matrices and actual draws.
