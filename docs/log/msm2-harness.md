@@ -68,6 +68,22 @@ bit patterns, max source error0.5us). Five cache refresh/reuse cases pass. Actua
 Swing launch, runtime, limits and verdicts are unchanged. Evidence: sidebyside/resume/recorded-dt/.
 Native Swing velocity/path and charge cuts still fail; no whole-suite or Feel promotion.
 
+## 2026-10-04 01:30 — Daily prepublication audit and verifier coverage labels
+
+Completed25 sessions/55009 native frames/59813 video rows pass frozen-union, TSREC001 magic/size,
+expected-state, source-clock/map count and missing-row manifest audits. All3191 missing mapped video
+rows remain explicit (swing_hang647, peter_zip_wings309); capture validity does not prove continuous
+acceptance video. Additional paired-clock captures bring that audit to12 sessions/28949 packets/CSV
+rows, original reader pairs exact, maximum MONO bracket104268ns. The corpus remains partial/unpinned.
+Evidence: daily-1004-prepublication.json and daily-clock-audit/check.json under this owner's scratch.
+
+Verifier coverage labels mergede682d9754: DIFFPASS requires positive-check PASS on every pinned
+session; PARTIAL retains missing/empty/PART coverage. Ten controlled cases pass. Original run13
+results classify172 DIFFPASS/72 PARTIAL/15 ZERO/7 FAIL, with8512 jobs/all counts and results SHA
+unchanged; original historical table retained. No numeric, per-run status or Feel change.
+Evidence: scratch/testset-verify/evidence-labels/{check.json,table.txt}. Daily/run14 remain the only
+required owned jobs; next fresh suite will freeze whichever published source it selects.
+
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
 - `harness/run-msm2.sh`: own headless gamescope on the RTX 5090 (`--prefer-vk-device 10de:2b85`,
