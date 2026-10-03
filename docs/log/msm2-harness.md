@@ -550,3 +550,20 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - dev/crawl-size: 1,549 frames, 19,848,097 bytes, state PASS. hmm_size/bodysel/upd 1,427/1,425/1,400, all readable. Six distinct video frames in data/scratch/msm2-harness/crawl-size.jpg inspected: Peter leaves the perch, zips to the tower, crawls and jumps off. dev/dodge-boundaries: 4,046 frames, 34,791,924 bytes, state PASS; vf27/33/56 = 58/59/60, ad_b8 24, all readable; unfiltered ad_rate 12,368. Six-frame sheet data/scratch/msm2-harness/dodge-boundaries.jpg inspected: Peter swing-jumps, dodges and runs/crawls on walls. msm2b released after both; owners have inputs.
 - Air route trial deferred by the temporary consolidation STOP, then restarted after these takes. Graph-seed extraction is inherited SBS work: real recordings advance the old layer after driver entry, before querying its time and requesting the new class. The reader now uses that exact last pre-request query; standalone --seed-graph parser is missing and being wired through the lead's Game::Enter API. No seeded replay/render or Feel result yet.
 - Recorder screenshot scratch now lives under data/scratch/msm2-harness instead of /tmp, matching the current repo rule.
+
+### 2026-10-03 12:15 — Paired dodge forwarding and full-union air-trick route
+
+- dev/dodge-rate: 3948 frames, 33,683,094 bytes; ad_rate4161 paired pre/post calls, vf27/33/56=101/103/103,
+  ad_b8=46, all readable. Lead's state_air_dodge replay on fb43d44a subsequently passed1896/0; the return
+  boundaries preserve nested Graph::SetRate forwarding. Sheet dodge-rate.jpg viewed: Peter swings, dodges,
+  zips onto walls, then wall-runs. No full legacy-suite verification claimed.
+- dev/air-tricks-midtown validates d3e378e2's later camera turns with the full committed2758-hook union:
+  6215 frames,13,437,121,522 bytes, nine HeroStateAirTrick2 entries (min5), no Swim, state check PASS.
+  Video6410 frames at46.18fps, both clock-sync samples and video_map.csv intact, clean recorded sourcead9ea79f.
+  Sheet air-midtown.jpg viewed: Miles tricks between towers, lands on roofs, then wall-runs/crawls.
+  The prototype's missing clock metadata remains diagnostic; this complete take is the route evidence.
+  No second daily full set recorded; the next scheduled set will use the repaired pad.
+- Fresh ledge_fill on da4bd3e8, dev/ground-boundaries:256939 checks/0 mismatches. All46892 captured frozen
+  limit samples equal the live configuration; no unreadables. The older1002-1507 abilities_ground/frame10244
+  rejection remains unexplained and retained. New evidence does not establish the stale-limit hypothesis.
+  Logs under data/scratch/testset-verify/probe/{ground-fill,frozen-limits}.log.
