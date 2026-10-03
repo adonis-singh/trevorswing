@@ -17,6 +17,7 @@
 #include "coords.h"
 #include "dropoff.h"
 #include "freerun.h"
+#include "ground.h"
 #include "hunter.h"
 #include "launch.h"
 #include "ledgegrab.h"
@@ -49,6 +50,7 @@
 #include "perch.h"
 #include "perks.h"
 #include "pivot_dismount.h"
+#include "run.h"
 #include "slingshot.h"
 #include "sprintmount.h"
 #include "swing_anim_graph.h"
@@ -258,10 +260,12 @@ public:
            const std::string& trickPath, const std::string& wallRunPath, const std::string& crawlPath,
            const std::string& kickPath, const std::string& overLedgePath, const std::string& shakePath,
            const std::string& freeRunPath, const std::string& ledgeGrabPath, const std::string& heroMoverPath,
-           const std::string& beamPath, const std::string& chargePath, const std::string& weblinePath, SwingAnim& anim)
+           const std::string& beamPath, const std::string& chargePath, const std::string& weblinePath,
+           const std::string& runPath, SwingAnim& anim)
         : inputPath_(inputPath),
           wallRunPath_(wallRunPath),
           crawlPath_(crawlPath),
+          runPath_(runPath),
           tun_(std::move(t)),
           airTun_(std::move(at)),
           trickTun_(loadTrickTuning(trickPath)),
@@ -301,6 +305,7 @@ public:
         scaledLedgeExits_.o = this;
         pivotHost_.o = this;
         groundEnv_.o = this;
+        nativeGroundHost_.o = this;
         freeRunLaunchEnv_.o = this;
         launchHost_.o = this;
         launchCam_.o = this;
@@ -456,6 +461,15 @@ public:
             for (const auto& [hash, value] : s.graph->tags) graph.SetTag(hash, value);
             anim_.seedPredecessor(s.graph->anim, s.graph->time);
         }
+        if (s.ground) {
+            nativeGround_ = true;
+            if (!run_) run_ = std::make_unique<HostRun>(runPath_, anim_, hostMover_, rng_);
+            if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
+            ground_->reset();
+            move_ = Move::Ground;
+            stateChange(ZipState::Ground);
+            return;
+        }
         if (s.perch) {
             const msm2::ledge::Entry e = beam_.nearestPointPerch(pos_);
             pos_ = prevPos_ = e.point;
@@ -521,6 +535,8 @@ public:
         hunter_.reset();
         dropoff_.reset(xf_);
         air_.reset();
+        nativeGround_ = false;
+        if (ground_) ground_->reset();
         zip_.reset();
         zip_.hands(s.zipHands);
         afterZip_ = false;
@@ -572,7 +588,7 @@ public:
         // After a ground() that requested this state, the frame's clock, input, mover, tracker and prompt ran there.
         const bool entry = groundEntry_;
         groundEntry_ = false;
-        onGround_ = false;
+        onGround_ = move_ == Move::Ground;
         if (!entry) {
             dt_ = dt;
             now_ += dt;
@@ -618,7 +634,8 @@ public:
         }
 
         const bool wasSwing = move_ == Move::Swing;
-        if (move_ == Move::Swing) swingFrame(dt);
+        if (move_ == Move::Ground) nativeGroundFrame();
+        else if (move_ == Move::Swing) swingFrame(dt);
         else if (move_ == Move::Zip) zipFrame();
         else if (move_ == Move::Glide) glideFrame(dt);
         else if (move_ == Move::LaunchPull) launchFrame();
@@ -661,12 +678,16 @@ public:
         seedVelocity_.reset();  // the first scripted frame has submitted its own motion now
         moverFrame();
         if (move_ != Move::WallCrawl) pos_ = hostMover_.ActorPosition();  // the crawl's pose is the mover's actor
+        if (move_ == Move::Ground) {
+            xf_ = hostMover_.actor;
+            forward_ = pedForward(xf_);
+        }
         setActorPos(pos_);
         cameraFrame(dt, xf_, wasSwing);
 
         Output o{};
         o.grounded = grounded_;
-        o.cancelled = (pad.buttons & Pad::B) != 0;
+        o.cancelled = !nativeGround_ && (pad.buttons & Pad::B) != 0;
         o.forward = forward_;
         const bool posed = move_ == Move::WallCrawl || move_ == Move::Perch || move_ == Move::LaunchPull;
         o.up = posed ? xyz(xf_.r[1]) : kUp;
@@ -992,7 +1013,7 @@ private:
     // ground record's found byte (+0x24c).
     void moverFrame() {
         msm2::mover::MoverStandard& m = moverFull();
-        hostMover_.posed = move_ == Move::Perch || onGround_;
+        hostMover_.posed = move_ == Move::Perch || (onGround_ && move_ != Move::Ground);
         if (move_ == Move::WallCrawl) {
             carry_ = {};
         } else {
@@ -1000,7 +1021,7 @@ private:
             hostMover_.actor = xf_;
             hostMover_.step(moverDt_);
             carry_ = m.groundOffset + m.groundLift;
-            std::memcpy(mover_ + 0x680, &forward_, 12);
+            if (move_ != Move::Ground) std::memcpy(mover_ + 0x680, &forward_, 12);
         }
         // HeroMoverManager's frame update 0x350abc0 pushes the history after the mover job; HostMover queues a move
         // every frame (+0x2b8).
@@ -1385,6 +1406,7 @@ private:
         // ground() frames are MSM2's Run/Idle: macro 0 (dev/dropoff-1, docs/re/dropoff-hunter.md).
         if (onGround_) return 0;
         switch (move_) {
+            case Move::Ground: return 0;
             case Move::Swing: return 0x1000;
             case Move::Zip: return 0x2000;
             case Move::Glide: return 0x10000000;
@@ -1430,7 +1452,8 @@ private:
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull &&
                       move_ != Move::LedgeCrest && move_ != Move::WallRun && move_ != Move::WallCrawl &&
                       move_ != Move::SprintMount && move_ != Move::PivotDismount && move_ != Move::Perch &&
-                      move_ != Move::ScaledLedge && move_ != Move::LedgeVault && move_ != Move::VaultDismount;
+                      move_ != Move::ScaledLedge && move_ != Move::LedgeVault && move_ != Move::VaultDismount &&
+                      move_ != Move::Ground;
         if (f.swingState) {
             f.swingAttach = msm2::Swing_WorldAttachA(d());
             f.swingFloor = d().floor_h;
@@ -2414,7 +2437,9 @@ private:
 
     // STAND-IN for HeroStateRun's layer 0: the ground is GTA's. Run plays Move (0xdfaef7c8), the class the mount's
     // clip pick reads (SprintMountPick::prev).
-    void groundRunLayer() { anim_.heroGraph().Request(0xdfaef7c8, 0.0f); }
+    void groundRunLayer() {
+        if (!nativeGround_) anim_.heroGraph().Request(0xdfaef7c8, 0.0f);
+    }
 
     // The request frame: the air OnExit is not hosted; SprintMount's OnEnters and batches run this frame.
     void sprintMountEnter() {
@@ -3495,6 +3520,7 @@ private:
     }
 
     const char* stateName() const {
+        if (move_ == Move::Ground) return ground_->state() == HostGround::State::Run ? "run" : "idle";
         if (air_.diving()) return "airdive";
         if (air_.tricking()) return "air_trick";
         if (air_.windup()) return "melee_air";
@@ -3533,6 +3559,7 @@ private:
     }
 
     bool freeFall() const {
+        if (move_ == Move::Ground) return false;
         if (air_.diving() || air_.tricking()) return true;
         if (air_.windup() || air_.overLedge()) return false;
         switch (move_) {
@@ -3933,12 +3960,127 @@ private:
         }
     };
 
+    // ---- standalone Idle/Run: the states submit their own motion and leave before a requested state enters
+
+    GroundFrame groundFrameIn() {
+        float sx, sy;
+        msm2::input::CameraStick(rawPad(pad_).rx, rawPad(pad_).ry, camTun_->stick_snap != 0, &sx, &sy);
+        return {now_, dt_, double(dt_), cam_, sx, sy, &tm(), input_.get(), this, &aim_, &tracker(), &lock_,
+                &dropoff_.state()};
+    }
+
+    st::GroundJumpWorld groundJumpWorld() {
+        return {false, mover_[0x45c] != 0, moverFull().contactTime, trkF(0x2fc), airTun_->stickMin,
+                air_.jumpTemplate(kJumpGround).typeId, 0};
+    }
+
+    struct NativeGroundHost final : GroundHost {
+        Ported* o = nullptr;
+        bool fall(const Vec3& vel, bool force, bool sprint) override {
+            if (!force && !(-0.07f > o->moverFull().contactTime)) return false;
+            o->groundFall_ = st::DefaultFallRequest();
+            if (sprint) o->groundFall_.flags98 |= 8;
+            o->groundFallVel_ = vel;
+            o->groundFallReq_ = true;
+            return true;
+        }
+        bool jump() override {
+            const st::RunDriver& d = o->run_->driver();
+            const st::RunJumpIn in{d.sprint != 0, false, d.momentum, d.dir, o->airTun_->sprintAngleMax,
+                                   o->airTun_->sprintMoveStart};
+            const st::RunJump j = st::RunJumpRequest(in, o->groundEnv_);
+            return st::TransitionGroundJump(o->tm(), j.type, 0x22, nullptr, &j.data, 0.2f, o->groundJumpWorld(),
+                                            o->groundEnv_);
+        }
+        bool groundJump(uint8_t type, uint32_t flags, float window) override {
+            return st::TransitionGroundJump(o->tm(), type, flags, nullptr, nullptr, window, o->groundJumpWorld(),
+                                            o->groundEnv_);
+        }
+        bool wallEngage() override {
+            o->groundWallCheck();
+            return o->groundWall_ != GroundWall::None;
+        }
+        bool wallRun() override {
+            if (!o->wallRun_->request(8, nullptr, 0, 0.0f, o->wallRunFrameIn(), o->wallRunHost_)) return false;
+            o->groundWall_ = GroundWall::WallRun;
+            return true;
+        }
+        bool webZip(uint32_t mode) override {
+            const WebZipResult r = o->webZip(mode, 0);
+            if (r == WebZipResult::PointLaunch) o->groundLaunchReq_ = true;
+            return r != WebZipResult::None;
+        }
+        // STAND-IN: ground TransitionPerchEnter/BeamMove and dodge roll need their own TM request adapters.
+        bool perch() override { return false; }
+        bool beamMove(uint8_t) override { return false; }
+        bool roll(float) override { return false; }
+        bool freeRun() override {
+            if (!o->groundFreeRunCheck()) return false;
+            o->groundMountReq_ = !o->groundJumpReq_ && o->downNext_ == DownNext::None;
+            return true;
+        }
+        void animAdvance() override { o->animAdvance(); }
+    };
+
+    void nativeGroundFrame() {
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = false;
+        groundWall_ = GroundWall::None;
+        downNext_ = DownNext::None;
+        hostMover_.actor = xf_;
+        hostMover_.frameDt(dt_);
+        const HostGround::State before = ground_->state();
+        const GroundFrame f = groundFrameIn();
+        const bool alive = before == HostGround::State::None
+                               ? ground_->enterIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false,
+                                                       false, false, false, 0.0f, false}, nativeGroundHost_)
+                               : ground_->frame(f, nativeGroundHost_);
+        if (alive) {
+            if (before != HostGround::State::None && before != ground_->state()) stateChange(ZipState::Ground);
+            // Idle/Run already called MoverStandard_Move/Face/Hold. Keep the queued position and its turn.
+            xf_ = hostMover_.actor;
+            forward_ = pedForward(xf_);
+            disp_ = moverFull().queued - pos_;
+            return;
+        }
+        onGround_ = false;
+        if (groundFallReq_) {
+            groundFallReq_ = false;
+            AirFrame af = airFrame();
+            af.vel = groundFallVel_;
+            air_.enterFall(af, &groundFall_);
+            move_ = Move::Fall;
+            stateChange(ZipState::Fall);
+            airMotion();
+            return;
+        }
+        if (zip_.requested()) {
+            zipEnter();
+            return;
+        }
+        if (!(groundJumpReq_ || groundLaunchReq_ || groundMountReq_ || groundSlingReq_ ||
+              groundWall_ != GroundWall::None || downNext_ != DownNext::None))
+            throw std::logic_error("ground: state left without a hosted request");
+        const Seed s{pos_ + kUp * kPedOrigin, moverVel(false), forward_, cam_, verticalFov(fov_), 0.0f, 0.0f};
+        enter(s, *world_);
+        switch (move_) {
+            case Move::Jump: airMotion(); return;
+            case Move::LaunchPull: launchFrame(); return;
+            case Move::WallRun: wallRunFrame(); return;
+            case Move::WallCrawl: crawlFrame(); return;
+            case Move::SprintMount: sprintMountFrame(); return;
+            case Move::PivotDismount: pivotFrame(); return;
+            case Move::Slingshot: slingFrame(); return;
+            default: throw std::logic_error("ground: requested state has no first-frame handler");
+        }
+    }
+
     // ---- ground jump: HeroStateRun vf45 0x1305920 and HeroStateIdle vf20 0x1363bf0 -> TransitionGroundJump 0x110f620
 
     // The classes 0xf34cb0 tests the hero state against, a bit per ChargeJumpState: GTA's ground is Idle or Run
     // (STAND-IN for MSM2's choice, as below), the perch states are HeroStateBeamBase.
     uint32_t chargeStates() {
         using CS = msm2::abilities::ChargeJumpState;
+        if (move_ == Move::Ground) return 1u << int(ground_->state() == HostGround::State::Run ? CS::Run : CS::Idle);
         if (onGround_) return 1u << int(tm().f7d4 > airTun_->stickMin ? CS::Run : CS::Idle);
         if (move_ == Move::Perch) return 1u << int(CS::BeamBase);
         if (move_ == Move::SprintMount) return 1u << int(CS::SprintMount);
@@ -4108,7 +4250,7 @@ private:
             // STAND-IN for the ground states' layer-0 classes: in MSM2 Idle and Run hold layer 0, so the jump class
             // starts at phase 0. The host's ground is GTA's and layer 0 may still hold the last jump's class: the
             // request is forced (+0x9a bit 0).
-            o->groundJump_.f9a |= 1;
+            if (!o->nativeGround_) o->groundJump_.f9a |= 1;
             o->groundJumpReq_ = true;
             return true;
         }
@@ -4210,6 +4352,7 @@ private:
     std::string inputPath_;
     std::string wallRunPath_;
     std::string crawlPath_;
+    std::string runPath_;
     std::unique_ptr<HostTmInput> input_;
     double inputNow_ = 0.0;  // MSM2's input clock 0xc10e6f8, from the snapshot's
     std::unique_ptr<Tuning> tun_;
@@ -4253,7 +4396,14 @@ private:
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
-    bool onGround_ = false;  // ground() runs this frame: GTA's locomotion holds the hero
+    bool onGround_ = false;  // ground() or standalone Idle/Run: ground macro and transition queries
+    bool nativeGround_ = false;
+    std::unique_ptr<HostRun> run_;
+    std::unique_ptr<HostGround> ground_;
+    NativeGroundHost nativeGroundHost_;
+    bool groundFallReq_ = false;
+    Vec3 groundFallVel_{};
+    st::FallRequest groundFall_{};
     bool jumpState_ = false;  // the air driver is the hero state at this frame's batch (batchFrame)
     bool animAdvanced_ = false;  // animAdvance ran this frame (ground() or step() starts it)
     bool eventsPending_ = false;  // the last advance's events are not delivered yet
@@ -4472,7 +4622,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
                                     dir + "wallrun.tswr7", dir + "wallcrawl.twc5", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
                                     dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm3", dir + "charge.tscj",
-                                    dir + "webline.tswl2", anim);
+                                    dir + "webline.tswl2", dir + "run.tsrn", anim);
 }
 
 }  // namespace msm2host

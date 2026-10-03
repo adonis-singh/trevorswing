@@ -98,6 +98,7 @@ struct Game::Impl {
           anim(clipSink),
           aim(s.aim),
           zipHands(s.zipHands),
+          nativeGround(s.nativeGround),
           cameraIdle(s.cameraIdle) {
         wind::gWindHost = &windHost;
         wind::windInit(ambient.weather);
@@ -141,6 +142,7 @@ struct Game::Impl {
     StandInPed ped;
     CameraAim aim;
     std::string zipHands;
+    bool nativeGround;
     std::unique_ptr<mh::GraphSwingAnim> swingAnim;
     std::unique_ptr<mh::Traversal> trav;
     bool active = false, groundPrev = false, stepped = false;
@@ -184,6 +186,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
             s.camera = enter->camera;
             start = true;
         }
+        else if (!armed && i.nativeGround && i.ped.grounded) s.ground = true, start = true;
         else start = i.ped.grounded ? !armed && i.trav->ground(!i.groundPrev, dt, pad, s, i.world) : press;
         i.groundPrev = i.ped.grounded && !start;
         if (start) {

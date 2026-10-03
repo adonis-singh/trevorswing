@@ -2,7 +2,8 @@
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --msm2 <MSM2 dir>
 //            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
 //            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ]
-//            [--camera-idle S] [--answers <file>]
+//            [--camera-idle S] [--ground 1] [--answers <file>]
+// --ground 1 starts the standalone Idle/Run loop when grounded; tse_play uses it by default.
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame. --msm2 is the player's Marvel's
 // Spider-Man 2 install, whose hero rig and clips the hero graph's pose runs on.
@@ -50,7 +51,7 @@ int main(int argc, char** argv) {
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --msm2 <dir> --tuning <.tst> "
               "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
-              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--answers <file>]");
+              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--answers <file>]");
     GameSetup setup;
     setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
     setup.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
@@ -79,6 +80,7 @@ int main(int argc, char** argv) {
         else if (k == "--zip-hands") setup.zipHands = v;
         else if (k == "--initanim-rng") setup.initAnimRng = v;
         else if (k == "--camera-idle") setup.cameraIdle = std::stof(v);
+        else if (k == "--ground") setup.nativeGround = std::stoi(v) != 0;
         else if (k == "--cond") setup.cond.hour = std::stoi(v.substr(0, 2)), setup.cond.minute = std::stoi(v.substr(2, 2)), setup.cond.weather = v.substr(5);
         else if (k == "--enter-jump") {
             if (i + 4 >= argc) fatal("--enter-jump ROW HEX FX FZ");

@@ -184,10 +184,51 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
   return r;
 }
 
+#ifdef TS_GROUND_TRAVERSAL
+// Full host path: TM input, tracker, hunters, state dispatch, mover job and camera, without GTA locomotion.
+void traversalScenario(const char* tuning, const char* graph, bool jump) {
+  Floor floor;
+  GraphSwingAnim anim(graph);
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 50.0f, 0.0f, 0.0f};
+  seed.ground = true;
+  traversal->enter(seed, floor);
+  Observed observed{seed.pos, seed.vel};
+  int ran = -1, stopped = -1, jumped = -1;
+  Output out{};
+  for (int f = 0; f < 180; ++f) {
+    Pad pad;
+    pad.ly = f >= 30 && f < 90 ? 1.0f : 0.0f;
+    if (jump && f == 70) pad.buttons = Pad::A;
+    out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    observed = {out.pos, out.vel};
+    if (out.grounded || out.cancelled) fail(Kind::Go, f, "Traversal handed back during the ground/jump scenario");
+    if (std::strcmp(out.state, "run") == 0 && ran < 0) ran = f;
+    if (ran >= 0 && std::strcmp(out.state, "idle") == 0 && stopped < 0) stopped = f;
+    if (std::strcmp(out.state, "jump") == 0) {
+      jumped = f;
+      if (!(out.vel.y > 0.0f)) fail(Kind::Go, f, "ground jump has no upward velocity");
+      break;
+    }
+    if (!(std::fabs(out.pos.y - kPedOrigin) < 0.01f && out.up.y > 0.999f))
+      fail(Kind::Go, f, "Traversal leaves the ground or tilts during Idle/Run");
+    if (!anim.heroGraph().Current(0)) fail(Kind::Go, f, "Traversal ground state has no graph class");
+  }
+  if (ran < 30 || ran > 40) fail(Kind::Go, ran, "Traversal did not enter Run after stick push");
+  if (jump) {
+    if (jumped != 70) fail(Kind::Go, jumped, "Traversal did not jump on the requested frame");
+  } else {
+    if (stopped < 90 || stopped > 135) fail(Kind::Go, stopped, "Traversal did not return to Idle after release");
+    if (!(out.pos.z > 1.0f)) fail(Kind::Go, 179, "Traversal Run did not move a metre");
+  }
+  std::printf("ground_traversal: run %d, idle %d, jump %d, forward %.2f m\n", ran, stopped, jumped, out.pos.z);
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 5) {
+  if (argc != 5 && argc != 6) {
     std::fprintf(stderr, "usage: ground_host run.tsrn buttons.tbc data/anim/graph hero_mover.tmv\n");
     return 2;
   }
@@ -226,5 +267,11 @@ int main(int argc, char** argv) {
   if (go.runFrame < 0 || go.runFrame > 40) fail(Kind::Go, go.runFrame, "not in Run within 10 frames of the push");
   if (!(go.runDist >= 1.0f)) fail(Kind::Go, go.idleFrame, "under 1 m along +z");
   if (go.idleFrame < 0 || go.idleFrame > 90 + 45) fail(Kind::Go, go.idleFrame, "not back in Idle within 1.5 s");
+#ifdef TS_GROUND_TRAVERSAL
+  if (argc == 6) {
+    traversalScenario(argv[5], argv[3], false);
+    traversalScenario(argv[5], argv[3], true);
+  }
+#endif
   return 0;
 }

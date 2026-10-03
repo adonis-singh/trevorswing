@@ -37,6 +37,7 @@ struct GameSetup {
     Conditions cond;
     CameraAim aim;
     float cameraIdle = 0;  // seconds since the player last turned the camera before the first frame
+    bool nativeGround = false;  // standalone Idle/Run; scripted oracle runs opt in explicitly
     bool render = false;   // load the renderer and the player's ped model
     std::vector<const char*> instanceExtensions;  // the renderer's, for a window's presentation (tse::Renderer)
 };

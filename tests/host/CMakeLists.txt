@@ -64,6 +64,15 @@ add_executable(ground_host ground_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/groun
                            ${MSM2HOST}/tminput.cpp)
 target_include_directories(ground_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(ground_host PRIVATE msm2port tsrec)
+if(NOT CMAKE_CROSSCOMPILING)
+  target_compile_definitions(ground_host PRIVATE TS_GROUND_TRAVERSAL)
+  target_link_libraries(ground_host PRIVATE tse_traversal)
+  add_test(NAME ground_host COMMAND ground_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/run.tsrn
+                                               ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
+                                               ${CMAKE_SOURCE_DIR}/data/anim/graph
+                                               ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_mover.tmv
+                                               ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst)
+endif()
 
 # GTA host web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's HeroSwingConfig and
 # data/gta/tuning/webline.tswl2 (gta/plugin/tools/webline_tuning.py).

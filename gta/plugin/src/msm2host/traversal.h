@@ -75,6 +75,7 @@ struct Seed {
     const WallRunStart* wallRun = nullptr;  // scripted TransitionWallRun start on a world wall
     const GraphStart* graph = nullptr;  // recorded predecessor, evaluated before the scripted state's OnEnter
     std::string zipHands;  // MSM2's hand per zip of a side-by-side script (HostZip::hands), or empty
+    bool ground = false;  // standalone entry through TransitionIdle, then MSM2's Idle/Run states
 };
 
 // Per-frame observation of the ped after GTA's own collision resolved last frame's motion.
@@ -104,6 +105,7 @@ enum class Move {
     LedgeVault,    // HeroStateLedgeVault: the vault up from a ledge grab onto a low ledge
     Slingshot,     // HeroStateSlingshotPlant: the ground slingshot's charge (then HeroStateSwingJump type 0x12)
     VaultDismount,  // HeroStateVaultDismount: the drop down the far side of a wall after SprintMountToVault
+    Ground,        // HeroStateIdle / HeroStateRun, with their own mover motion
 };
 
 struct AnimState {

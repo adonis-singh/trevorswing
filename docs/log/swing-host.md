@@ -403,3 +403,22 @@
 - zip_host checks that web-zip and crest requests leave driver, processor and camera untouched, then compares
   the entered states with the recorded driver/processor images. beam_host and wallcrawl_host assert that the
   request has not activated the state before entry. Checks on the published build follow.
+
+- HTM tail executable oracle (bb604be8 published build): 100,000 cases, 200,000 checks, 0 mismatches.
+  Zero/3/decrement/clear branches: 8,333/8,333/41,666/41,668. The original prologue and tail run; unrelated
+  component callbacks are skipped. Both next-state ClassInfo outcomes and wrapping uint32 counters are covered.
+  Recorded repaired post0005-ground/dodge/peterground: 251 calls, 1,506 checks, 0 mismatches; none sets the
+  two countdowns, so the oracle supplies their branch coverage. Logs data/scratch/swing-host/resume/tm-*.log.
+- Air-entry fix shared 69776b97: beam_host, wallcrawl_host and crest_host pass. Offline tse_game completes
+  peter_wallcrawl (580 frames, former fatal Zip153), peter_jump_zips (426), peter_fall_rt140 (560). No render.
+  Full zip replay has 123 entry/1,474 frame mismatches; the old e402d3f3 binary has the same failure on
+  abilities_ground (1 entry/9 frames). The replay omitted mover +0x600, already in zip_p_enter's input dump.
+  88388427 adds that input; rerun is pinned to testset.1003-0354. Remaining first difference +0x180 is the
+  graph-derived web-line event time, under investigation; no PASS claimed for zip_host.
+- Standalone Idle/Run integration: Seed.ground creates HostGround/HostRun lazily, lets their ported requests
+  and motion drive the common tracker/mover/camera loop, and uses the real RunDriver sprint/momentum/direction
+  for its jump. Normal ground collision runs; the request exits before entering air/zip/wall/mount states.
+  tse_play enables the loop; tse_game opts in with --ground 1. GTA's ground hand-back stays on its current path.
+  ground_host gains full Traversal stop/run and jump-exit scenarios. Build and runtime checks pending.
+  Still incomplete: landing-family hosting, ground dodge/perch/beam requests, IdleChargeJump and the existing
+  HostGround/HostRun component stand-ins. No feel acceptance or render claim.
