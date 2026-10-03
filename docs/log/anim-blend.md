@@ -959,7 +959,7 @@ has12 active slots/mask0xfff, rather than the eight slots the initial spec captu
 Slot0 has no classes and six lookup keys; its dynamic asset ID is not a named DAG asset.
 Slots1–7 match the installed actor's ordered Vehicle/Traversal/PeterCombat/Base/Swim/
 Interact/SuitPowers sets by asset ID, entry cookie, class count and16 sorted keys.
-Three entries/21 named slot matches/405 exact checks pass. Slots8–11 and the local
+Three entries/21 named slot matches/369 exact checks pass. Slots8–11 and the local
 lookup keys are requested at the next natural take, not assumed captured.
 
 The typed AnimControllerComponent.AnimSets is serialized in each body actor.
