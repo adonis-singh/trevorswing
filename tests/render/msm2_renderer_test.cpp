@@ -225,6 +225,21 @@ int main(int argc,char** argv) {
             if(frame>=4)camera.width=384,camera.height=256;
             Conditions conditions;conditions.hour=frame>=3?19:13;conditions.minute=frame>=3?30:0;
             conditions.timerMs=1000+frame*17;conditions.wetness=frame==5?.5f:0;
+            if(cones&&frame==0) {
+                const auto reject=[&](std::span<const NativeWebCone> snapshots) {
+                    character.cones=snapshots;
+                    bool rejected=false;try {renderer.present(camera,conditions,{},&character);}
+                    catch(const std::invalid_argument&) {rejected=true;}
+                    if(!rejected)throw std::runtime_error("native renderer: invalid cone snapshot accepted");
+                };
+                auto bad=coneSnapshots;
+                bad[0].modelAssetId^=1;reject({bad.data(),1});
+                bad=coneSnapshots;bad[0].previous=conePrevious.empty()?std::span<const msm2::pose::Matrix>{}:
+                    std::span<const msm2::pose::Matrix>(conePrevious).first(conePrevious.size()-1);reject({bad.data(),1});
+                bad=coneSnapshots;bad[1].identity=bad[0].identity;reject(bad);
+                character.cones={coneSnapshots.data(),coneCount};
+                std::printf("%s invalid cone asset/prior/duplicate guards PASS; rendering resumes\n",name);
+            }
             const auto start=std::chrono::steady_clock::now();
             RenderStats stats;
             uint64_t presented=0;

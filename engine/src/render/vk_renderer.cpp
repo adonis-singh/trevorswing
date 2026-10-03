@@ -2019,7 +2019,6 @@ struct Renderer::Impl {
         FrameSlot& slot = slots[frameCount++ % kFramesInFlight];
         VK(vkWaitForFences(ctx.dev, 1, &slot.done, VK_TRUE, UINT64_MAX));
         slot.nativeRecorded.clear();slot.nativeConeAssets.clear();
-        VK(vkResetFences(ctx.dev, 1, &slot.done));
         auto& [frameSet, drawBuf, cmdBuf, dynVB, dynIB, lightBuf, spriteBuf, hatBuf, coronaBuf, terrainBuf, furBuf, cubeLightBuf, cb, done,nativeRecorded,nativeConeAssets] = slot;
         constexpr VkBufferUsageFlags SSBO = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         fill(drawBuf, SSBO, draws);
@@ -2639,6 +2638,9 @@ struct Renderer::Impl {
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         si.commandBufferCount = 1;
         si.pCommandBuffers = &cb;
+        // Preparation can reject an invalid native snapshot. Keep the completed
+        // fence signalled until there is actual work to submit, so retry remains safe.
+        VK(vkResetFences(ctx.dev, 1, &slot.done));
         VK(vkQueueSubmit(ctx.queue, 1, &si, done));
 
         float ev = 0.0f, lum = 0.0f;
