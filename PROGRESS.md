@@ -666,3 +666,15 @@ GTA hand-back. Run derived virtual oracle200k/2.2M/0; repaired dev/ground-bounda
 dev/dodge-rate AirDodge replay1896/0. Real beam mover host regression also passes. RollLand/charged Idle,
 legacy recording input gaps, full-set/Feel acceptance remain open. Evidence docs/log/lead.md and
 data/scratch/lead/{ground,dodge}. These are standalone host checks; no newer GTA session proof claimed.
+
+## 2026-10-03 — Traffic held replay coverage (engine-ambient)
+
+Inherited traffic_22/23/24 replay covers 45 held population, ped AI, vehicle control
+and creation calls. Shared f7cbdb7e: 216 original/game, 45 original/original,
+45 port/original checks and 216 engine-memory output checks across the four
+existing host hooks, zero compared mismatches. Shared a3f6bb6e adds nine creation
+return checks and resolves the image matrix pointer restored from the recorded
+stack; all nine pass, all runner exits0. Failure propagation fixture6/6 PASS.
+Evidence data/scratch/engine-traffic/shared-{held,create-relocated}.log and
+per-call logs/build.txt. These checks use held start-state fixtures; live world
+initialization and standalone vehicle/ped frame integration remain required.

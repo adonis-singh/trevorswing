@@ -447,3 +447,14 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
 - Added replay-binary path validation before writing build provenance, after my
   first creation runner used an incorrect full directory name and exited127.
   The corrected runner resolves the commit from git. Full final recheck pending.
+
+- Final shared a3f6bb6e creation recheck: all nine held calls PASS on engine
+  memory (nine returned-vehicle RAX checks); original/original and port/original
+  each pass nine full-state comparisons. All three session runners exit0.
+  Together with f7cbdb7e's unchanged four hooks: 45 held calls, 216 original/game
+  checks, 45 original/original and 45 port/original checks, 225 engine-memory
+  output checks, zero compared mismatches. Recorded-only and port-only writes
+  remain reported separately; return equality does not prove placed model assets.
+  Evidence: data/scratch/engine-traffic/shared-{held,create-relocated}.log and
+  traffic_{22,23,24}/held-check/build.txt with per-call host logs. Runtime
+  integration still needs boot-created pools/models/world state.
