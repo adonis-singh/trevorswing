@@ -1028,3 +1028,45 @@ mismatches remain at the same entry windows; the delta did not explain them.
 Pinned1003-0354/peter_fall_rt140:388 legacy delta inputs, roots6/0 and locators4/0;
 entity2/260 mismatches unchanged. No runtime numeric change or verification claim.
 Logs data/scratch/anim-blend/advance-dt/{headcheck,fresh,peter_fall_rt140}.log.
+
+## 2026-10-03 18:34 — native suit joint maps and entity binding
+
+SkinManagerBase::BuildJointMapAndUnMatchedTrees365d4f0 builds matching joint records
+and unmatched branch records from the source and target primary Model+138 rigs.
+The native365ff40 consumer copies matching matrices, or with part+754 bit4000
+calls2b1aaa0 to apply a joint-world transform to its contiguous descendants.
+Bit2 uses the original mirror-pair lookup and mirror matrix. QST tree records,
+hash lookup, inverse and descendant placement execute the translated functions;
+allocation, model handles and writable-buffer placement are host boundaries.
+
+The original consumer passes an unmatched tree's stored target INDEX to2b12a70,
+whose lookup is by HASH. Preserving this native miss is required: the first
+index-placement interpretation failed896/1512 comparisons. Corrected code
+matches all installed rigs, and14 controlled low-hash copies reach the non-miss
+branch without replacing the original callee. Target matrices retain their
+prior state; initialize once with native Empty0 and apply subsequent cloth or
+other native modifiers before skinning. Unmapped indices report actual write
+coverage, including hash misses; they are not guessed body joints.
+
+Sharede29b9545 Linux/all-targets and Windows headchecks PASS. Original builder
+and frame vs port:21 installed suit rigs x4 modes x32 frames, plus14 controlled
+branch rigs,4480 frames/28,309,504 matrix words/5040 comparisons/0 mismatches.
+Includes random source matrices, world actor frames, mirrored mapping and
+cloth-like perturbations of prior target matrices. msm2_suits_test resolves all
+264 looks PASS. Lifter vextractf128/i128 support covers the emitted tree QST
+matrix; native and portable extraction fixture11.2M words/0 (memory/register,
+selector high bits, alias and upper-register clearing).
+
+SuitPart.skinFlags reads SkinItemConfig's six bools;3650ba0 maps SkinToHead=1,
+Flip=2, Mirror=4, ApplyOverridesToHead=8, ApplyOverridesToBody=10hex and
+UpdateChildJoints=4000hex. Native3952180/3954be0 zero these defaults; all269
+installed catalogue parts omit them. Normal suit parts therefore use mode0,
+not a guessed descendant mode. SkinBinding currently supports pose modes0,
+2,4000,4002; alternate source, duplicate mirror part and locator attachment
+paths remain explicit unsupported modes. Rig references must outlive the
+binding. Renderer owns integration/current-prior retention; cloth hosting and
+actual gameplay capture remain open. No bone-for-bone/Feel verification.
+
+Evidence data/scratch/anim-blend/skin-binding/{headcheck3,oracle3,suits3}.log,
+skin-{flags-setup,default-load,default-fill,runtime-flags}.s and independent
+suit-binding-configs.json. No game or render performed for this change.

@@ -138,3 +138,25 @@ counts, +0x18 the key, +0x30 joint indices (rotations then scales), +0x38 quater
 +0x4c/+0x54 source and destination assets. 0x2940780/0x29407a0 rotate/scale local translations.
 `pose::Modifier` retains this record; Commands::ClipModified registers it in the command buffer for both
 AnimOps_Run and RootMotion. Clips binds modifiers to the rig selected for the worn model.
+
+### SkinManager suit binding
+
+The primary body graph pose is mapped into each part's Model+138 rig by
+SkinManagerBase365d4f0. `pose::SkinBinding` preserves its8-byte matched joint
+records and68-byte unmatched-tree records. The365ff40 pose consumer copies
+matches, premultiplies the native mirror when part bit2 is set, and with bit4000
+uses2b1aaa0 to place matches and their contiguous descendants in the part frame.
+A tree delta is `(local*sourceParent)*inverse(existingTargetRoot)`, passed to
+2b12a70 with the stored target index. That callee performs a hash lookup; the
+native index-as-hash misses must remain misses. Keep each part's prior entity
+matrices rather than reinitializing the unmapped joints each frame.
+
+The config mode comes from SkinItemConfig+90..95 through3650ba0; bool defaults
+are zero in3952180/3954be0. `SuitPart::skinFlags` retains the config bits. The
+269 installed catalogue parts all omit these fields, hence native mode0.
+UpdateChildJoints is bit4000 and opt-in. Build native Empty0 once on the target
+rig, then apply the body mapping and native cloth before inverseBind*entity.
+The public binding supports modes0/2/4000/4002 and rejects other pose paths;
+attached parts and custom source selection require their native adapters.
+Original builder/frame oracle covers21 real rigs and14 controlled low-hash
+copies,4 modes,4480 frames/28,309,504 matrix words/0 differences.

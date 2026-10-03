@@ -116,66 +116,66 @@ int main(int argc, char** argv) {
   while (std::getline(list, path)) {
     const Rig& source = path.find("miles") == std::string::npos ? peter : miles;
     for (bool lowHash : {false, true}) {
-    Rig target(archives.Extract(path));
-    if (lowHash) {
-      if (!lowHashBranch(source, target)) continue;
-      ++lowHashRigs;
-    }
-    Matrix identity{};
-    for (size_t i = 0; i < 4; ++i) identity.m[i][i] = 1;
-    Commands bind(0x2000, 0x32, 0);
-    bind.Empty(0, 0);
-    bind.Finish();
-    const auto initial = Run(bind, target, identity).model;
-    for (uint16_t flags : {uint16_t(0), uint16_t(2), uint16_t(0x4000), uint16_t(0x4002)}) {
-      const bool mirrored = flags & 2, subtrees = flags & 0x4000;
-      const SkinBinding port(source, target, flags);
-      State native(source, target, flags);
-      bindingState = &native;
-      build(native.component.data(), native.part.data());
-      const uint32_t count = get<uint32_t>(native.part.data(), 0x38);
-      const uint32_t branchCount = get<uint32_t>(native.part.data(), 0x34);
-      k.eq_u32(port.Matches().size(), count, "matched count", cases);
-      k.eq_u32(port.Trees().size(), branchCount, "tree count", cases);
-      k.eq_bytes(bytes(port.Matches()), {get<const uint8_t*>(native.part.data(), 0x10), count * sizeof(SkinBinding::Match)}, "joint map", cases);
-      k.eq_bytes(bytes(port.Trees()), {get<const uint8_t*>(native.part.data(), 0x20), branchCount * sizeof(SkinBinding::Tree)}, "unmatched local matrices", cases);
-      std::vector<Matrix> sourcePose(source.Joints()), original = initial, got = initial;
-      put(native.instances[0].data(), 0xd8, uint64_t(original.data()));
-      put(native.instances[1].data(), 0xd8, uint64_t(sourcePose.data()));
-      for (uint32_t f = 0; f < frames; ++f) {
-        Mat4 actorMat = QuatToMat4(AxisAngle({0.1f, 0.9f, 0.3f}, random(3.0f)));
-        actorMat.r[3] = {random(100), random(100), random(100), 1};
-        const Matrix actor = matrix(actorMat);
-        std::memcpy(native.instances[1].data(), &actor, sizeof actor);
-        for (Matrix& m : sourcePose) {
-          Mat4 mat = QuatToMat4(AxisAngle({0.2f, 0.8f, 0.5f}, random(3.0f)));
-          mat.r[3] = {random(8), random(8), random(8), 1};
-          m = matrix(mat);
-        }
-        // Perturb prior helper poses as cloth would; copied joints and native subtree preservation still agree.
-        if (f & 1) for (size_t i = 0; i < got.size(); ++i) {
-          const float offset = random(0.05f);
-          original[i].m[3][0] += offset;
-          got[i].m[3][0] += offset;
-        }
-        frame(native.component.data(), native.part.data(), nullptr);
-        port.Apply(sourcePose, got, mirrored ? &mirror : nullptr, subtrees ? &actor : nullptr);
-        if (std::memcmp(got.data(), original.data(), got.size() * sizeof(Matrix)) && k.failed < 8) {
-          for (size_t j = 0; j < got.size(); ++j) if (std::memcmp(&got[j], &original[j], sizeof(Matrix))) {
-            std::printf("%s flags%04x frame%u first joint%zu\n", path.c_str(), flags, f, j);
-            break;
-          }
-        }
-        k.eq_bytes(bytes(got), bytes(original), "full target entity matrices", cases);
-        jointWords += uint64_t(target.Joints()) * 16;
-        ++cases;
+      Rig target(archives.Extract(path));
+      if (lowHash) {
+        if (!lowHashBranch(source, target)) continue;
+        ++lowHashRigs;
       }
-      matches += count;
-      trees += branchCount;
-      unmapped += port.Unmapped().size();
-      std::printf("%s lowhash%d flags%04x: joints%u matches%u trees%u unmapped%zu\n", path.c_str(), lowHash, flags,
-                  target.Joints(), count, branchCount, port.Unmapped().size());
-    }
+      Matrix identity{};
+      for (size_t i = 0; i < 4; ++i) identity.m[i][i] = 1;
+      Commands bind(0x2000, 0x32, 0);
+      bind.Empty(0, 0);
+      bind.Finish();
+      const auto initial = Run(bind, target, identity).model;
+      for (uint16_t flags : {uint16_t(0), uint16_t(2), uint16_t(0x4000), uint16_t(0x4002)}) {
+        const bool mirrored = flags & 2, subtrees = flags & 0x4000;
+        const SkinBinding port(source, target, flags);
+        State native(source, target, flags);
+        bindingState = &native;
+        build(native.component.data(), native.part.data());
+        const uint32_t count = get<uint32_t>(native.part.data(), 0x38);
+        const uint32_t branchCount = get<uint32_t>(native.part.data(), 0x34);
+        k.eq_u32(port.Matches().size(), count, "matched count", cases);
+        k.eq_u32(port.Trees().size(), branchCount, "tree count", cases);
+        k.eq_bytes(bytes(port.Matches()), {get<const uint8_t*>(native.part.data(), 0x10), count * sizeof(SkinBinding::Match)}, "joint map", cases);
+        k.eq_bytes(bytes(port.Trees()), {get<const uint8_t*>(native.part.data(), 0x20), branchCount * sizeof(SkinBinding::Tree)}, "unmatched local matrices", cases);
+        std::vector<Matrix> sourcePose(source.Joints()), original = initial, got = initial;
+        put(native.instances[0].data(), 0xd8, uint64_t(original.data()));
+        put(native.instances[1].data(), 0xd8, uint64_t(sourcePose.data()));
+        for (uint32_t f = 0; f < frames; ++f) {
+          Mat4 actorMat = QuatToMat4(AxisAngle({0.1f, 0.9f, 0.3f}, random(3.0f)));
+          actorMat.r[3] = {random(100), random(100), random(100), 1};
+          const Matrix actor = matrix(actorMat);
+          std::memcpy(native.instances[1].data(), &actor, sizeof actor);
+          for (Matrix& m : sourcePose) {
+            Mat4 mat = QuatToMat4(AxisAngle({0.2f, 0.8f, 0.5f}, random(3.0f)));
+            mat.r[3] = {random(8), random(8), random(8), 1};
+            m = matrix(mat);
+          }
+          // Perturb prior helper poses as cloth would; copied joints and native subtree preservation still agree.
+          if (f & 1) for (size_t i = 0; i < got.size(); ++i) {
+            const float offset = random(0.05f);
+            original[i].m[3][0] += offset;
+            got[i].m[3][0] += offset;
+          }
+          frame(native.component.data(), native.part.data(), nullptr);
+          port.Apply(sourcePose, got, mirrored ? &mirror : nullptr, subtrees ? &actor : nullptr);
+          if (std::memcmp(got.data(), original.data(), got.size() * sizeof(Matrix)) && k.failed < 8) {
+            for (size_t j = 0; j < got.size(); ++j) if (std::memcmp(&got[j], &original[j], sizeof(Matrix))) {
+              std::printf("%s flags%04x frame%u first joint%zu\n", path.c_str(), flags, f, j);
+              break;
+            }
+          }
+          k.eq_bytes(bytes(got), bytes(original), "full target entity matrices", cases);
+          jointWords += uint64_t(target.Joints()) * 16;
+          ++cases;
+        }
+        matches += count;
+        trees += branchCount;
+        unmapped += port.Unmapped().size();
+        std::printf("%s lowhash%d flags%04x: joints%u matches%u trees%u unmapped%zu\n", path.c_str(), lowHash, flags,
+                    target.Joints(), count, branchCount, port.Unmapped().size());
+      }
     }
   }
   std::printf("skin_binding_oracle: %llu frames, %llu matrix words, %llu matches, %llu trees, %llu unmapped\n",

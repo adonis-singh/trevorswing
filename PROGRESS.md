@@ -849,3 +849,15 @@ inputs next; exact evidence scratch/sidebyside/resume/native-third-full/91.2.
 
 
 2026-10-03 17:46 engine-render: shared2d808627 complete native suit frame6/589824 geometry-composition words/0; external command buffers retained through fences, no in-frame image upload/readback/submission. Corrected119 resident lighting cases/23396352 words/0. Viewed scratch/engine-render/hero/complete/sheet.jpg: Peter crouches/raises arm with half/full occlusion. Synthetic lighting fixtures; actual GTA Renderer integration and suit helper binding still open. No Feel claim.
+
+## 2026-10-03 18:34 — native suit pose binding (anim-blend)
+
+Sharede29b9545 Linux/all-targets and Windows PASS. SkinBinding365d4f0/365ff40
+original builder/frame oracle:21 installed Peter/Miles suit rigs +14 controlled
+branch rigs,4 modes,4480 frames/28,309,504 matrix words/5040 checks/0 mismatches.
+Native hash-miss behavior, mirror maps, QST branch matrices, descendant world
+placement and retained prior target matrices match. SuitPart config flags retain
+native defaults; all269 catalogue parts use mode0,264 resolved looks PASS.
+Lifter lane extraction native/portable11.2M words/0. Renderer integration and
+cloth/runtime capture remain pending; full graph entity/fall failures retained.
+Evidence docs/log/anim-blend.md and data/scratch/anim-blend/skin-binding.
