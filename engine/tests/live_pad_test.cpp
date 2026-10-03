@@ -147,6 +147,7 @@ int main() {
     live.inputAllowed(true);
     tse::nativeXInputGetState(live, 0, &native);
     check(std::memcmp(&native, &focusedOutput, sizeof native) == 0, "focus return preserves actual cached packet");
+    check(SDL_PushEvent(&report), "actual SDK event is pending before suspend");
     tse::nativeXInputEnable(live, 0);
     check(motorWrites.back() == std::pair<uint16_t, uint16_t>{0, 0}, "suspend clears actual motors before polling stops");
     const auto suspended = live.snapshot(0).state;
@@ -163,6 +164,9 @@ int main() {
     tse::nativeXInputEnable(live, -1);
     check(live.snapshot(0).state.packet == focused.packet && live.snapshot(0).state.gamepad.leftX == -12345,
           "nonzero native BOOL resumes device without manufacturing an input report");
+    live.read();
+    check(live.snapshot(0).state.packet == focused.packet,
+          "resume does not publish a completion cancelled by suspend");
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, 23456);
     live.read();
     check(live.snapshot(0).state.packet == focused.packet + 1 && live.snapshot(0).state.gamepad.leftX == 23456,
@@ -184,7 +188,13 @@ int main() {
     const SDL_JoystickID quietId = SDL_AttachVirtualJoystick(&d);
     SDL_Joystick* quiet = SDL_OpenJoystick(quietId);
     check(quiet != nullptr, "actual SDL device without motors");
-    live.read();
+    SDL_SetJoystickVirtualButton(quiet, SDL_GAMEPAD_BUTTON_SOUTH, true);
+    SDL_SetJoystickVirtualAxis(quiet, SDL_GAMEPAD_AXIS_LEFTX, 12345);
+    SDL_UpdateGamepads();  // The SDK has held input before the provider opens this device.
+    const auto held = live.read();
+    check(held.buttons == Pad::A && live.snapshot(0).state.packet == 1 &&
+          live.snapshot(0).state.gamepad.buttons == Pad::A && live.snapshot(0).state.gamepad.leftX == 12345,
+          "initial actual SDK cache publishes held input at connection revision");
     check(live.snapshot(0).connected && !live.snapshot(0).rumbleCapable,
           "actual absent rumble capability is exposed");
     check(tse::nativeXInputSetState(live, 0, nullptr) == tse::kXInputSuccess,

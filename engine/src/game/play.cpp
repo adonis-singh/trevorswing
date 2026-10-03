@@ -56,6 +56,7 @@ int main(int argc, char** argv) {
     PlatformWindow window({"trevorswing",1280,720,{}, {}});
     setup.instanceExtensions = window.instanceExtensions();
     LivePad live;
+    live.inputAllowed(window.state().keyboardFocus);
     setup.nativeInput = &live;
     char* prefs = SDL_GetPrefPath("trevorswing", "tse_play");
     if (!prefs) fatal(std::string("SDL pref path: ") + SDL_GetError());

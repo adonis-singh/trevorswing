@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -43,6 +42,7 @@ Pad LivePad::read() {
     const JoystickLock joystickLock;
     SDL_UpdateGamepads();
     if (pad_ && !SDL_GamepadConnected(pad_)) closeDevice();
+    bool connectedThisRead = false;
     if (!pad_) {
         int n = 0;
         SDL_JoystickID* ids = SDL_GetGamepads(&n);
@@ -58,7 +58,8 @@ Pad LivePad::read() {
         native_.rumbleCapable = SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad_),
                                                       SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
         native_.state = {};
-        native_.state.packet = 1;  // Installed Wine device-open: neutral cache before the first completed report.
+        native_.state.packet = 1;
+        connectedThisRead = true;
     }
     static const std::pair<SDL_GamepadButton, uint32_t> buttons[] = {
         {SDL_GAMEPAD_BUTTON_DPAD_UP, Pad::Up},        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, Pad::Down},
@@ -86,6 +87,9 @@ Pad LivePad::read() {
                 axes[SDL_GAMEPAD_AXIS_LEFTX], nativeXInputSDLStickY(axes[SDL_GAMEPAD_AXIS_LEFTY]),
                 axes[SDL_GAMEPAD_AXIS_RIGHTX], nativeXInputSDLStickY(axes[SDL_GAMEPAD_AXIS_RIGHTY])};
     if (SDL_GetGamepadButton(pad_, SDL_GAMEPAD_BUTTON_GUIDE)) sampled_.buttons |= 0x0400;
+    // SDL may have cached held input before this device opened, with no new completion event.
+    // Transfer that actual initial SDK sample once; Wine's neutral-open/first-HID-report timing is unavailable.
+    if (connectedThisRead) native_.state.gamepad = sampled_;
     if (polling_) publishSample();
     return p;
 }
@@ -138,6 +142,7 @@ void LivePad::suspend(uint32_t user) {
     requested_ = {};
     motors(requested_);
     polling_ = false;
+    reports_ = 0;  // Cancel pending SDK completions with the suspended native read.
 }
 
 bool LivePad::resume(uint32_t user) {
