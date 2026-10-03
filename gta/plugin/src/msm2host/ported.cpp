@@ -450,6 +450,14 @@ public:
             perchEntered();
             return;
         }
+        if (s.swing) {
+            st::SwingEnterData d;
+            std::memcpy(&d, s.swing, sizeof d);
+            for (uint8_t b : d.target)
+                if (b) throw std::runtime_error("seeded swing: the recorded attach is on an entity, not the world");
+            enterSwing(d);
+            return;
+        }
         if (s.jump) {
             st::FallData d;
             std::memcpy(&d, s.jump, sizeof d);
@@ -1204,8 +1212,8 @@ private:
     }
 
     // TransitionSwing accepted: HeroStateSwing transition data (0x13296d0 + 0x132c1a0, world attach: entity-local
-    // = world), then the driver's and the processor's OnEnter. From the glide's CheckTransitions the OnEnter waits
-    // for the glide's OnExit.
+    // = world), then the driver's and the processor's OnEnter (enterSwing; a seeded start enters there with recorded
+    // data). From the glide's CheckTransitions the OnEnter waits for the glide's OnExit.
     void startSwing(const st::SwingStartData& start) override {
         if (glideNext_ == GlideNext::Swing) {
             glideSwing_ = start;
@@ -1217,6 +1225,11 @@ private:
         data.localP = point_.point;
         data.localA = point_.pivot;
         data.start = start;
+        enterSwing(data);
+        hunter_.commit();
+    }
+
+    void enterSwing(const st::SwingEnterData& data) {
         s().enterTime = now_;
         camTarget_.stateChange();
         st::SwingProcActivate(p(), p().cache, p().phaseActorHandle, animIn(), anim_.selection());
@@ -1225,7 +1238,6 @@ private:
         st::SwingProcEnterObjects o{&xf_, mover_, tun_->trk730, tun_->g632[0], tun_->g632[1], counters_,
                                     tun_->animVars, false};
         st::SwingProcOnEnter(p(), data, o, *this);
-        hunter_.commit();
         air_.stateChanged(now_);
         move_ = Move::Swing;
         afterZip_ = false;

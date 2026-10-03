@@ -101,6 +101,12 @@ struct ArmedJump {
 // swing_enter_perch: the row of the next padscript on which the traversal starts perched (-1: none).
 int g_armedPerch = -1;
 
+// swing_enter_swing: the swing the next padscript starts in on the frame that reads `row` (-1: none).
+struct ArmedSwing {
+    int row = -1;
+    msm2host::SwingSeed seed;
+} g_armedSwing;
+
 // padscript_camera: the gameplay camera yaw and pitch (GET_GAMEPLAY_CAM_ROT z, x) the next padscript sets on the
 // frame that reads `row` (-1: none); the pitch is held from then until the traversal takes over (GTA pitches its
 // camera as the ped starts walking: -13 instead of -10 at the hand-over in sbs-20261002-104440).
@@ -827,13 +833,22 @@ void handle(long id, const std::vector<std::string>& a) {
                                    ENTITY::FREEZE_ENTITY_POSITION(PLAYER::PLAYER_PED_ID(),
                                                                   frame < msm2host::g_padScript.startFrame + g_armedJump.row);
                                if (g_armedJump.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedJump.row) {
-                                   g_host.groundEntry = true;
+                                   g_host.ownEntry = true;
                                    g_host.forceEnter(nullptr, &g_armedJump.seed);
                                    reply(0, "evt", fmt("enter_jump frame=%d row=%d", frame, g_armedJump.row));
                                    g_armedJump.row = -1;
                                }
+                               if (g_armedSwing.row >= 0)
+                                   ENTITY::FREEZE_ENTITY_POSITION(PLAYER::PLAYER_PED_ID(),
+                                                                  frame < msm2host::g_padScript.startFrame + g_armedSwing.row);
+                               if (g_armedSwing.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedSwing.row) {
+                                   g_host.ownEntry = true;
+                                   g_host.forceEnter(nullptr, nullptr, false, &g_armedSwing.seed);
+                                   reply(0, "evt", fmt("enter_swing frame=%d row=%d", frame, g_armedSwing.row));
+                                   g_armedSwing.row = -1;
+                               }
                                if (g_armedPerch >= 0 && frame == msm2host::g_padScript.startFrame + g_armedPerch) {
-                                   g_host.groundEntry = true;
+                                   g_host.ownEntry = true;
                                    g_host.forceEnter(nullptr, nullptr, true);
                                    reply(0, "evt", fmt("enter_perch frame=%d row=%d", frame, g_armedPerch));
                                    g_armedPerch = -1;
@@ -853,6 +868,8 @@ void handle(long id, const std::vector<std::string>& a) {
                                    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(g_armedCamera.pitch - g_armedCamera.restPitch, 1.0f);
                                if (done && g_armedJump.row >= 0)
                                    throw std::runtime_error(fmt("swing_enter_jump: row %d past the script", g_armedJump.row));
+                               if (done && g_armedSwing.row >= 0)
+                                   throw std::runtime_error(fmt("swing_enter_swing: row %d past the script", g_armedSwing.row));
                                if (done && g_armedPerch >= 0)
                                    throw std::runtime_error(fmt("swing_enter_perch: row %d past the script", g_armedPerch));
                                if (done && g_armedCamera.row >= 0)
@@ -888,7 +905,7 @@ void handle(long id, const std::vector<std::string>& a) {
             g_armedJump.seed.req[i] = uint8_t(std::stoul(h.substr(2 * i, 2), nullptr, 16));
         g_armedJump.seed.forward = {std::stof(a.at(3)), 0.0f, std::stof(a.at(4))};
         g_armedJump.row = n(a, 1);
-        g_host.groundEntry = false;
+        g_host.ownEntry = false;
         reply(id, "ok", fmt("armed row=%d", g_armedJump.row));
     } else if (c == "zip_hands") {
         // zip_hands HANDS: for the next padscript, MSM2's hand per zip ('L', 'R', '-' none: zip_p_enter td +0x83),
@@ -905,8 +922,29 @@ void handle(long id, const std::vector<std::string>& a) {
         // perch nearest the ped (Seed::perch, at most 5 m) on the frame that reads row ROW; until then the host takes
         // no ground jump of its own. The recorded openings start on a point perch.
         g_armedPerch = n(a, 1);
-        g_host.groundEntry = false;
+        g_host.ownEntry = false;
         reply(id, "ok", fmt("armed perch row=%d", g_armedPerch));
+    } else if (c == "swing_enter_swing") {
+        // swing_enter_swing ROW HEX PX PY PZ VX VY VZ FX FZ C0..C11: for the next padscript, move the ped to Peter's
+        // position and enter traversal mode in HeroStateSwing with his recorded transition data on the frame that
+        // reads row ROW (no hunter: the attach is his); until then the ped is held in place and the host enters on
+        // nothing of its own. The seeded side-by-sides start at Peter's first attach.
+        // HEX: the 0x84 bytes of a recorded HeroStateSwingLocal_OnEnter 'data' (SwingEnterData, world attach), P V
+        // the hero's feet position and velocity, FX FZ his forward, C the camera rows X, Y, Z, translation; all in
+        // the host's frame (MSM2 space).
+        const std::string& h = a.at(2);
+        msm2host::SwingSeed& s = g_armedSwing.seed;
+        if (h.size() != 2 * sizeof s.data) throw std::runtime_error("swing_enter_swing: want 0x84 bytes of hex");
+        if (a.size() != 23) throw std::runtime_error("swing_enter_swing: want ROW HEX P V FX FZ and 12 camera floats");
+        for (size_t i = 0; i < sizeof s.data; ++i) s.data[i] = uint8_t(std::stoul(h.substr(2 * i, 2), nullptr, 16));
+        s.pos = {f(a, 3), f(a, 4), f(a, 5)};
+        s.vel = {f(a, 6), f(a, 7), f(a, 8)};
+        s.forward = {f(a, 9), 0.0f, f(a, 10)};
+        for (int r = 0; r < 4; ++r)
+            s.camera.r[r] = {f(a, 11 + 3 * r), f(a, 12 + 3 * r), f(a, 13 + 3 * r), r == 3 ? 1.0f : 0.0f};
+        g_armedSwing.row = n(a, 1);
+        g_host.ownEntry = false;
+        reply(id, "ok", fmt("armed swing row=%d", g_armedSwing.row));
     } else if (c == "padscript_camera") {
         // padscript_camera ROW YAW PITCH: for the next padscript, turn the gameplay camera to world yaw YAW and pitch
         // PITCH (degrees, as GET_GAMEPLAY_CAM_ROT z, x) on the frame that reads ROW: GTA turns its camera by rate x

@@ -39,6 +39,14 @@ struct JumpSeed {
     Vec3 forward;
 };
 
+// swing_enter_swing's start (MSM2 space at the LS spot): a recorded HeroStateSwing transition data (Seed::swing), the
+// hero's position (feet), velocity and forward and the camera (rows X, Y, Z, translation) on that frame.
+struct SwingSeed {
+    uint8_t data[0x84];
+    Vec3 pos, vel, forward;
+    Mat4 camera;
+};
+
 class Host {
 public:
     void init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir,
@@ -47,21 +55,23 @@ public:
     void shutdown();
     // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space),
     // in HeroStateJump with `jump` (Seed::jump, facing its forward) when given, perched (Seed::perch) with `perch`,
-    // else in Fall.
-    void forceEnter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false);
+    // in HeroStateSwing with `swing` (the ped moved to its position), else in Fall.
+    void forceEnter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false,
+                    const SwingSeed* swing = nullptr);
     // End traversal mode now and hand the ped back to GTA with the traversal's last velocity.
     void forceExit();
     // The ped was moved by a teleport: the next ground() frame starts over (Traversal reset), so the jump is not
     // mover motion (else the mover speed is distance/dt, ~1e5 m/s, and the tracker's held fall momentum maxes out).
     void teleported() { groundPrev_ = false; }
     // Back to the host init() left, keeping what was armed for the next padscript (initAnimRng, zipHands,
-    // groundEntry): the traversal is rebuilt, since its tracker, perch, launch and camera state live across entries
+    // ownEntry): the traversal is rebuilt, since its tracker, perch, launch and camera state live across entries
     // (sbs-20261003-003232: the tracker kept charge_jump's position into rt140, which took another swing point).
     void restart();
 
     bool enabled = true;
-    // MSM2's ground jump check on foot (Traversal::ground); off while a scripted entry waits for its frame.
-    bool groundEntry = true;
+    // The host's own entries: MSM2's ground jump check on foot (Traversal::ground) and an RT press in the air; off
+    // while a scripted entry waits for its frame (Peter's RT press before his recorded attach).
+    bool ownEntry = true;
     std::string zipHands;  // Seed::zipHands of the next entries
     void initAnimRng(const std::string& states) { swingAnim_->initAnimRng(states); }  // GraphSwingAnim::initAnimRng
     bool active() const { return active_; }
@@ -76,7 +86,8 @@ public:
 
 private:
     Seed seed(const float* velGta) const;
-    void enter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false);
+    void enter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false,
+               const SwingSeed* swing = nullptr);
     void exit(const char* why);
     void endEase();  // destroys the camera the hand-back eases out of
 

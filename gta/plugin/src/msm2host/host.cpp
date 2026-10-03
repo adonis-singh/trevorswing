@@ -109,9 +109,9 @@ void Host::restart() {
     last_ = {};
 }
 
-void Host::forceEnter(const float* velGta, const JumpSeed* jump, bool perch) {
+void Host::forceEnter(const float* velGta, const JumpSeed* jump, bool perch, const SwingSeed* swing) {
     if (active_) throw std::runtime_error("traversal already active");
-    enter(velGta, jump, perch);
+    enter(velGta, jump, perch, swing);
 }
 
 void Host::forceExit() {
@@ -133,11 +133,21 @@ Seed Host::seed(const float* velGta) const {
     return s;
 }
 
-void Host::enter(const float* velGta, const JumpSeed* jump, bool perch) {
+void Host::enter(const float* velGta, const JumpSeed* jump, bool perch, const SwingSeed* swing) {
     Ped p = player();
     Seed s = seed(velGta);
     if (jump) s.jump = jump->req, s.forward = jump->forward;
     s.perch = perch;
+    if (swing) {
+        s.swing = swing->data;
+        s.pos = {swing->pos.x, swing->pos.y + kPedOrigin, swing->pos.z};
+        s.vel = swing->vel;
+        s.forward = swing->forward;
+        s.camera = swing->camera;
+        const GVec at = toGta(s.pos), v = toGta(s.vel);
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, at.x, at.y, at.z, false, false, false);
+        ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
+    }
     fallHold_ = false;
     setRagdoll(p, false);
     // GTA's tasks keep driving the ped and override SET_ENTITY_VELOCITY: the skydive task, the fall task once it
@@ -246,7 +256,7 @@ void Host::tick() {
         bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
         rtPrev_ = pad.rt;
         // On the ground MSM2's ground states decide (A jumps; RT alone stays GTA's); in the air an RT press enters.
-        bool ground = ready && !airborne && groundEntry;
+        bool ground = ready && !airborne && ownEntry;
         if (ground) {
             Seed s = seed(nullptr);
             world_.beginFrame(s.pos, 150.0f, p);
@@ -256,7 +266,7 @@ void Host::tick() {
                 jump = trav_->ground(!groundPrev_, dt, pad, s, world_);
             }
             if (jump) enter(nullptr);
-        } else if (ready && press) {
+        } else if (ready && press && ownEntry) {
             enter(nullptr);
         }
         groundPrev_ = ground && !active_;

@@ -47,6 +47,8 @@ struct Seed {
     float cameraIdle;  // seconds since the player last turned the camera (MSM2's camera Follower waits 4 s after it)
     const uint8_t* jump = nullptr;  // a HeroStateJump request (FallData, 0xb0 bytes, MSM2 space) to start, or none
     bool perch = false;  // start in HeroStateBeamIdle on the LS point perch closest to pos (the perched openings)
+    // A HeroStateSwing transition data (SwingEnterData, 0x84 bytes, MSM2 space, world attach) to start in, or none.
+    const uint8_t* swing = nullptr;
     std::string zipHands;  // MSM2's hand per zip of a side-by-side script (HostZip::hands), or empty
 };
 
