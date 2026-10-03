@@ -2,7 +2,7 @@
 # Regenerates engine/src/vehicle/db8a00.inc, one translation of the vehicle step's entries below by engine/tools/lift.py
 # (each function once), along the instructions tse_vehphys_replay --trace saw execute (data/engine/vehicles/exec/
 # exec_<rva>.txt, the union over the recordings' per-call and --loop --hook traces) and the virtual call targets it saw
-# (exec_<rva>.txt.icalls):
+# (exec_<rva>.txt.icalls), including veh-traffic-1 (80 vehicle ProcessPhysics objects):
 #   0xdb8a00 CAutomobile::ProcessPhysics(vehicle, dt, canPostpone, timeslice). The job enqueue 0x141f70 hands the
 #     integrator job to the engine (enqueueJob); the external module query 0x701cb0 returns 0 (the replay's binding:
 #     the player's CControl).
