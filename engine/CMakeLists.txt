@@ -310,16 +310,16 @@ target_include_directories(tse_ped_dump_trace PRIVATE include)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)
 # The simulator step 0x1080ae0 and the ragdoll switch 0x1b44430, one translation (src/physics/simulator), with the
 # Euphoria functions it calls (src/euphoria).
-add_library(tse_simulator STATIC src/physics/simulator/simulator.cpp src/physics/simulator/update.cpp src/physics/simulator/runtime.cpp src/euphoria/nm.cpp)
+add_library(tse_simulator STATIC src/physics/simulator/simulator.cpp src/physics/simulator/update.cpp src/physics/simulator/runtime.cpp src/physics/simulator/entity_pass.cpp src/euphoria/nm.cpp)
 target_link_libraries(tse_simulator PUBLIC tse_winemath tse_traffic)
 target_compile_options(tse_simulator PRIVATE -g)
 add_executable(tse_physics_update_oracle tests/physics_update_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_physics_update_oracle tse_simulator)
 add_test(NAME physics_update_oracle COMMAND tse_physics_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
-add_executable(tse_physics_update_portable_oracle tests/physics_update_oracle.cpp src/physics/simulator/update.cpp src/physics/simulator/runtime.cpp
+add_executable(tse_physics_update_portable_oracle tests/physics_update_oracle.cpp src/physics/simulator/update.cpp src/physics/simulator/runtime.cpp src/physics/simulator/entity_pass.cpp
                ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_physics_update_portable_oracle PRIVATE TSE_SIMD_PORTABLE)
-target_link_libraries(tse_physics_update_portable_oracle tse_winemath)
+target_link_libraries(tse_physics_update_portable_oracle tse_winemath tse_traffic)
 add_test(NAME physics_update_portable_oracle COMMAND tse_physics_update_portable_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 foreach(kind native portable)
     add_executable(tse_physics_frame_${kind}_oracle tests/physics_frame_oracle.cpp src/physics/simulator/update.cpp
@@ -329,6 +329,15 @@ foreach(kind native portable)
         target_compile_definitions(tse_physics_frame_${kind}_oracle PRIVATE TSE_SIMD_PORTABLE)
     endif()
     add_test(NAME physics_frame_${kind}_oracle COMMAND tse_physics_frame_${kind}_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+endforeach()
+foreach(kind native portable)
+    add_executable(tse_physics_entity_${kind}_oracle tests/physics_entity_oracle.cpp src/physics/simulator/entity_pass.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+    target_link_libraries(tse_physics_entity_${kind}_oracle tse_winemath tse_traffic)
+    if(kind STREQUAL portable)
+        target_compile_definitions(tse_physics_entity_${kind}_oracle PRIVATE TSE_SIMD_PORTABLE)
+    endif()
+    add_test(NAME physics_entity_${kind}_oracle COMMAND tse_physics_entity_${kind}_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 endforeach()
 # tse_simulator_replay: the simulator step translation and the original code on a held GTA step.
 add_executable(tse_physics_completion_replay tests/physics_completion_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)

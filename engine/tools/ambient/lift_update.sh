@@ -45,3 +45,44 @@ python3 engine/tools/lift.py 1049720 liftedPhysicsFrame '->void' --follow --open
   --call '241a7cc=g[0]=frameHost->call(g[4]-8,G(0x241a7cc),g[1]);' \
   --call '241a624=g[0]=frameHost->call(g[4]-8,G(0x241a624),g[1]);' \
   > engine/src/physics/simulator/frame.inc
+# Entity passes keep their own control flow and native stack; all called systems retain full CPU effects.
+python3 - <<'PY'
+import importlib.util,sys,subprocess
+from pathlib import Path
+sys.path.insert(0,'gta-re')
+from gta5 import img,BASE
+import capstone
+spec=importlib.util.spec_from_file_location('physics_lift','engine/tools/lift.py')
+lift=importlib.util.module_from_spec(spec);spec.loader.exec_module(lift)
+im=img();md=capstone.Cs(capstone.CS_ARCH_X86,capstone.CS_MODE_64);md.detail=True
+for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->void','entities.inc'),
+                          (0x1049b30,'liftedEntityWriteback','rcx:u32,xmm1:f32->void','writeback.inc')]:
+    ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
+    args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
+    for i in ins:
+        site=i.address-BASE
+        if site in skip or (i.mnemonic!='call' and site not in tails):continue
+        op=i.operands[0];is_import=False
+        if op.type==capstone.x86.X86_OP_IMM:
+            target=f'G(0x{op.imm-BASE:x})'
+        elif op.type==capstone.x86.X86_OP_REG:
+            target=f'g[{lift.GPR[md.reg_name(op.reg)][0]}]'
+        elif op.type==capstone.x86.X86_OP_MEM:
+            if op.mem.base==capstone.x86.X86_REG_RIP:
+                address=i.address+i.size+op.mem.disp-BASE
+                is_import=address in lift.imports() or im.section_of(address)=='.idata'
+                target=f'rd<uint64_t>(G(0x{address:x}))'
+                if is_import:target=f'G(0x{address:x})'
+            else:
+                terms=[]
+                if op.mem.base:terms.append(f'g[{lift.GPR[md.reg_name(op.mem.base)][0]}]')
+                if op.mem.index:terms.append(f'g[{lift.GPR[md.reg_name(op.mem.index)][0]}]*{op.mem.scale}')
+                if op.mem.disp:terms.append(f'({op.mem.disp}ll)')
+                target='rd<uint64_t>('+(' + '.join(terms) or '0')+')'
+        else:raise ValueError(i.op_str)
+        entry='g[4]' if site in tails else '(g[4]-8)'
+        push='' if site in tails else f'wr<uint64_t>(g[4]-8,G(0x{site+i.size:x})); '
+        stmt=push+f'tse::traffic::CallTrafficService(c,{target},{entry},{str(is_import).lower()});'
+        args+=['--site',f'{site:x}={stmt}']
+    with Path('engine/src/physics/simulator',out).open('w') as f:subprocess.run(args,stdout=f,check=True)
+PY

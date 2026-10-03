@@ -16,7 +16,8 @@ struct PhysicsServices {
 
 // The world supplies its actual thread state and initialized heap/globals/stack. No state is loaded,
 // seeded or owned here. The remaining service can bind existing simulatorStep/flushLevel and boot's
-// translated dispatcher; missing entity physics, fragment and explosion reactions remain failures.
+// translated dispatcher; the entity passes retain mandatory fullCPU service calls. Missing entity bodies, fragment and
+// explosion reactions remain failures.
 class NativePhysicsServices final : public PhysicsServices, private FrameServices,
                                     private SliceServices, private UpdateServices,
                                     private CompletionServices {

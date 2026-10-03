@@ -1,0 +1,312 @@
+// Original CPhysics entity passes on the same guest stack; called systems are controlled, not replaced in runtime.
+#include <array>
+#include <bit>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <vector>
+#include "../../tests/math/pe.h"
+#include "tse/physics_update.h"
+#include "tse/traffic.h"
+#include "../src/core/lifted/runtime.h"
+extern "C" {
+LiftCpu entityInput{},entityOutput{},entityCallCpu{};
+uint64_t entityHostRsp{},entityTarget{},entityServiceRsp{};
+void entityNativeInvoke();void entityNativeCall();void entityServiceBody();
+}
+asm(R"ASM(
+.text
+.global entityNativeInvoke
+entityNativeInvoke:
+push %rbx
+push %rbp
+push %r12
+push %r13
+push %r14
+push %r15
+mov %rsp,entityHostRsp(%rip)
+movdqu entityInput+0(%rip),%xmm0
+movdqu entityInput+16(%rip),%xmm1
+movdqu entityInput+32(%rip),%xmm2
+movdqu entityInput+48(%rip),%xmm3
+movdqu entityInput+64(%rip),%xmm4
+movdqu entityInput+80(%rip),%xmm5
+movdqu entityInput+96(%rip),%xmm6
+movdqu entityInput+112(%rip),%xmm7
+movdqu entityInput+128(%rip),%xmm8
+movdqu entityInput+144(%rip),%xmm9
+movdqu entityInput+160(%rip),%xmm10
+movdqu entityInput+176(%rip),%xmm11
+movdqu entityInput+192(%rip),%xmm12
+movdqu entityInput+208(%rip),%xmm13
+movdqu entityInput+224(%rip),%xmm14
+movdqu entityInput+240(%rip),%xmm15
+mov entityInput+256(%rip),%rax
+mov entityInput+264(%rip),%rcx
+mov entityInput+272(%rip),%rdx
+mov entityInput+280(%rip),%rbx
+mov entityInput+288(%rip),%rsp
+mov entityInput+296(%rip),%rbp
+mov entityInput+304(%rip),%rsi
+mov entityInput+312(%rip),%rdi
+mov entityInput+320(%rip),%r8
+mov entityInput+328(%rip),%r9
+mov entityInput+336(%rip),%r10
+mov entityInput+344(%rip),%r11
+mov entityInput+352(%rip),%r12
+mov entityInput+360(%rip),%r13
+mov entityInput+368(%rip),%r14
+mov entityInput+376(%rip),%r15
+add $8,%rsp
+call *entityTarget(%rip)
+movdqu %xmm0,entityOutput+0(%rip)
+movdqu %xmm1,entityOutput+16(%rip)
+movdqu %xmm2,entityOutput+32(%rip)
+movdqu %xmm3,entityOutput+48(%rip)
+movdqu %xmm4,entityOutput+64(%rip)
+movdqu %xmm5,entityOutput+80(%rip)
+movdqu %xmm6,entityOutput+96(%rip)
+movdqu %xmm7,entityOutput+112(%rip)
+movdqu %xmm8,entityOutput+128(%rip)
+movdqu %xmm9,entityOutput+144(%rip)
+movdqu %xmm10,entityOutput+160(%rip)
+movdqu %xmm11,entityOutput+176(%rip)
+movdqu %xmm12,entityOutput+192(%rip)
+movdqu %xmm13,entityOutput+208(%rip)
+movdqu %xmm14,entityOutput+224(%rip)
+movdqu %xmm15,entityOutput+240(%rip)
+mov %rax,entityOutput+256(%rip)
+mov %rcx,entityOutput+264(%rip)
+mov %rdx,entityOutput+272(%rip)
+mov %rbx,entityOutput+280(%rip)
+mov %rsp,entityOutput+288(%rip)
+mov %rbp,entityOutput+296(%rip)
+mov %rsi,entityOutput+304(%rip)
+mov %rdi,entityOutput+312(%rip)
+mov %r8,entityOutput+320(%rip)
+mov %r9,entityOutput+328(%rip)
+mov %r10,entityOutput+336(%rip)
+mov %r11,entityOutput+344(%rip)
+mov %r12,entityOutput+352(%rip)
+mov %r13,entityOutput+360(%rip)
+mov %r14,entityOutput+368(%rip)
+mov %r15,entityOutput+376(%rip)
+mov entityHostRsp(%rip),%rsp
+pop %r15
+pop %r14
+pop %r13
+pop %r12
+pop %rbp
+pop %rbx
+ret
+.global entityNativeCall
+entityNativeCall:
+movdqu %xmm0,entityCallCpu+0(%rip)
+movdqu %xmm1,entityCallCpu+16(%rip)
+movdqu %xmm2,entityCallCpu+32(%rip)
+movdqu %xmm3,entityCallCpu+48(%rip)
+movdqu %xmm4,entityCallCpu+64(%rip)
+movdqu %xmm5,entityCallCpu+80(%rip)
+movdqu %xmm6,entityCallCpu+96(%rip)
+movdqu %xmm7,entityCallCpu+112(%rip)
+movdqu %xmm8,entityCallCpu+128(%rip)
+movdqu %xmm9,entityCallCpu+144(%rip)
+movdqu %xmm10,entityCallCpu+160(%rip)
+movdqu %xmm11,entityCallCpu+176(%rip)
+movdqu %xmm12,entityCallCpu+192(%rip)
+movdqu %xmm13,entityCallCpu+208(%rip)
+movdqu %xmm14,entityCallCpu+224(%rip)
+movdqu %xmm15,entityCallCpu+240(%rip)
+mov %rax,entityCallCpu+256(%rip)
+mov %rcx,entityCallCpu+264(%rip)
+mov %rdx,entityCallCpu+272(%rip)
+mov %rbx,entityCallCpu+280(%rip)
+mov %rsp,entityCallCpu+288(%rip)
+mov %rbp,entityCallCpu+296(%rip)
+mov %rsi,entityCallCpu+304(%rip)
+mov %rdi,entityCallCpu+312(%rip)
+mov %r8,entityCallCpu+320(%rip)
+mov %r9,entityCallCpu+328(%rip)
+mov %r10,entityCallCpu+336(%rip)
+mov %r11,entityCallCpu+344(%rip)
+mov %r12,entityCallCpu+352(%rip)
+mov %r13,entityCallCpu+360(%rip)
+mov %r14,entityCallCpu+368(%rip)
+mov %r15,entityCallCpu+376(%rip)
+mov entityServiceRsp(%rip),%rsp
+call entityServiceBody
+movdqu entityCallCpu+0(%rip),%xmm0
+movdqu entityCallCpu+16(%rip),%xmm1
+movdqu entityCallCpu+32(%rip),%xmm2
+movdqu entityCallCpu+48(%rip),%xmm3
+movdqu entityCallCpu+64(%rip),%xmm4
+movdqu entityCallCpu+80(%rip),%xmm5
+movdqu entityCallCpu+96(%rip),%xmm6
+movdqu entityCallCpu+112(%rip),%xmm7
+movdqu entityCallCpu+128(%rip),%xmm8
+movdqu entityCallCpu+144(%rip),%xmm9
+movdqu entityCallCpu+160(%rip),%xmm10
+movdqu entityCallCpu+176(%rip),%xmm11
+movdqu entityCallCpu+192(%rip),%xmm12
+movdqu entityCallCpu+208(%rip),%xmm13
+movdqu entityCallCpu+224(%rip),%xmm14
+movdqu entityCallCpu+240(%rip),%xmm15
+mov entityCallCpu+256(%rip),%rax
+mov entityCallCpu+264(%rip),%rcx
+mov entityCallCpu+272(%rip),%rdx
+mov entityCallCpu+280(%rip),%rbx
+mov entityCallCpu+288(%rip),%rsp
+mov entityCallCpu+296(%rip),%rbp
+mov entityCallCpu+304(%rip),%rsi
+mov entityCallCpu+312(%rip),%rdi
+mov entityCallCpu+320(%rip),%r8
+mov entityCallCpu+328(%rip),%r9
+mov entityCallCpu+336(%rip),%r10
+mov entityCallCpu+344(%rip),%r11
+mov entityCallCpu+352(%rip),%r12
+mov entityCallCpu+360(%rip),%r13
+mov entityCallCpu+368(%rip),%r14
+mov entityCallCpu+376(%rip),%r15
+ret
+)ASM");
+namespace {
+uint64_t base,rootRsp;unsigned scenario,cursor,bodyCalls;
+struct Site {uint32_t after,target;};
+constexpr Site sites[]={{0x1047f25,0x1047d90},{0x1047f44,0x13bf4f0},{0x1047f88,0xebb710},{0x1047f9f,0x241aa30},{0x1047fb5,0xebb710},{0x1047fcc,0x241aa30},{0x1047feb,0xfed690},{0x104807b,0x10485c0},{0x10480b2,0x7142e0},{0x10480cd,0x61b8},{0x10480e1,0x7142e0},{0x10480f2,0x6030},{0x1048119,0x63b8},{0x1048166,0x7142e0},{0x1048185,0x61b8},{0x104819d,0x7142e0},{0x10481ae,0x6030},{0x104821b,0x63c0},{0x1048230,0x10485c0},{0x104826c,0x7142e0},{0x1048287,0x61b8},{0x104829f,0x7142e0},{0x10482b0,0x6030},{0x1048303,0x63c8},{0x1048319,0x10485c0},{0x1048357,0x7142e0},{0x1048373,0x61b8},{0x104838b,0x7142e0},{0x104839c,0x6030},{0x10483ed,0x63b8},{0x104841e,0x7142e0},{0x1048439,0x61b8},{0x1048451,0x7142e0},{0x1048462,0x6030},{0x104847e,0x2116df0},{0x1048495,0x1079b40},{0x10484fc,0x105e610},{0x1048553,0x33580},{0x1048572,0x1034b90},{0x10485a0,0x1448b0},{0x1049b46,0x241aa30},{0x1049bb9,0x1ec9220},{0x1049c40,0x1ec9250},{0x1049d2e,0xe869a0},{0x1049d43,0xdb2000},{0x1049d6a,0x65a8},{0x1049d88,0x6488},{0x1049e49,0xd45110},{0x1049ec6,0xe08af0},{0x1049f16,0xde5620},{0x1049f79,0xa15340},{0x1049fc1,0xdd2960},{0x1049ff2,0xc1c460},{0x104a003,0x6070},{0x104a07e,0x12cd100},{0x104a0cd,0xd47b80},{0x104a16d,0xe1eae0},{0x104a19c,0xc1c3b0},{0x104a1c6,0xc1c3b0},{0x104a239,0x6048},{0x104a250,0x6048},{0x104a2f9,0x61b0},{0x104a31a,0x61b0},{0x104a397,0x6068},{0x104a3ac,0x6060},{0x104a3e0,0xd45110},{0x104a435,0x7000},{0x104a4f2,0xe1eae0},{0x104a522,0xe1eae0},{0x104a537,0xc1c460},{0x104a548,0x6070},{0x104a583,0xc45300},{0x104a5bd,0xc1c3b0},{0x104a5d2,0xc1c3b0},{0x104a61f,0xc45300},{0x104a65c,0xff8440},{0x104a689,0xdce9d0},{0x104a6c3,0xe1eae0},{0x104a762,0x1b450c0},{0x104a791,0x60c8},{0x104a7b2,0x21187d0},{0x104a7cc,0x21134c0},{0x104a7ea,0x2112c50},{0x104a815,0x64c0},{0x104a83d,0x241aa30},{0x104a99d,0x7142e0},{0x104a9b9,0x61b8},{0x104a9cd,0x7142e0},{0x104a9de,0x6058},{0x104aa0a,0x6370},{0x104aa47,0x6378},{0x104aa8a,0x33e90},{0x104aaa2,0xc1c140},{0x104aaba,0x1115a50},{0x104aad7,0x2116fc0},{0x104aae0,0x1831730},{0x104aaf0,0xe53fd0},{0x104ab32,0x1b42350}};
+struct Global {uint32_t rva,size;};
+constexpr Global globals[]={{0x28d4b60,4},{0x28efec8,1},{0x2926200,8},{0x2927080,8},{0x2e977e0,8},{0x2e9829c,4},{0x4359a30,8},{0x4455ef0,8},{0x4468af0,4},{0x4468b00,4},{0x4468c90,8},{0x4468dd0,4},{0x44696b8,8},{0x44696c0,8},{0x44696f0,8},{0x446971d,1},{0x4469720,1},{0x4469724,4},{0x4728790,1},{0x481dd50,8},{0x481dd50,16},{0x4ef0ab8,8},{0x4f45e08,8},{0x51226fc,8}};
+struct Heap {
+    alignas(16) std::array<std::array<uint8_t,0x1800>,32> entities{};
+    alignas(16) std::array<std::array<uint8_t,0x90>,32> components{},animation{},instances{};
+    alignas(16) std::array<uint8_t,0x200> level{},intelligence{},manager{};
+    std::array<uint8_t,0x28> extraHeader{};
+    std::array<std::array<uint64_t,3>,3> extras{};
+    std::array<std::array<uint8_t,0x30>,32> slots{};
+    std::array<uint16_t,32> active{};
+    std::array<uint64_t,0x100> vtable{};
+    std::array<uint8_t,0x40> camera{};
+    bool operator==(const Heap&) const=default;
+} heap;
+template<class T> uint64_t ptr(T& v) {return reinterpret_cast<uint64_t>(&v);}
+struct Event {
+    uint64_t target;std::array<uint64_t,16> g;std::array<uint8_t,256> x;
+    bool operator==(const Event&) const=default;
+};
+std::vector<Event> events;
+struct Services:tse::traffic::TrafficServices {
+    uint64_t checks=0;
+    void call(LiftCpu& c,uint64_t target,bool import) override {
+        if(import)std::abort();
+        const auto r=uint32_t(target-base);const auto sp=c.g[4];
+        bool known=false;for(auto s:sites)known|=rd<uint64_t>(sp)==base+s.after && r==s.target;
+        if(!known){std::fprintf(stderr,"unknown entity service%x return%llx\n",r,(unsigned long long)(rd<uint64_t>(sp)-base));std::abort();}
+        ++checks;
+        Event event{};event.target=r;std::memcpy(event.g.data(),c.g,sizeof c.g);std::memcpy(event.x.data(),c.x,sizeof c.x);events.push_back(event);
+        const auto a=c.g[1],b=c.g[2];unsigned index=0;
+        for(unsigned i=0;i<heap.entities.size();++i)if(a==ptr(heap.entities[i])||a==ptr(heap.components[i])||a==ptr(heap.animation[i]))index=i;
+        if(r==0x241aa30)return; // Native stack probe: caller reserves the actual bytes, RAX retained.
+        c.g[0]=0;
+        if(r==0xebb710)c.g[0]=32;
+        if(r==0xfed690) {
+            const unsigned n=scenario%9;
+            wr<uint32_t>(b+0x190,n);for(unsigned i=0;i<n;++i)wr<uint64_t>(b+i*8,ptr(heap.entities[i]));
+            const unsigned initial=n?scenario%3:0;
+            for(unsigned i=0;i<initial;++i) {
+                wr<uint64_t>(rd<uint64_t>(b+0x330)+i*8,ptr(heap.entities[i]));
+                wr<uint64_t>(rd<uint64_t>(b+0x340)+i*8,ptr(heap.entities[i]));
+                wr<uint64_t>(b+0x198+i*8,ptr(heap.entities[i]));
+            }
+            wr<uint32_t>(b+0x328,initial);wr<uint32_t>(b+0x338,initial);wr<uint32_t>(b+0x348,initial);
+        }
+        if(r==0x10485c0)c.g[0]=(scenario+index)%2;
+        if(r==0x7142e0)c.g[0]=(scenario+index)%5?ptr(heap.animation[index]):0;
+        if(r==0x61b8)c.g[0]=(scenario+index)%3!=0;
+        if(r==0x63b8)c.g[0]=(scenario+index)%3==0?3:1;
+        if(r==0x63c0)c.g[0]=(scenario+index)%3==1?4:1;
+        if(r==0x63b8||r==0x63c0||r==0x63c8||r==0x6370||r==0x6378) {
+            auto p=ptr(heap.entities[index])+0x1500;wr<uint32_t>(p,rd<uint32_t>(p)+1);
+            if(r==0x6370)wr<uint32_t>(a+0x60,rd<uint32_t>(a+0x60)^0x80000000u);
+        }
+        if(r==0x6030||r==0x6058)wr<uint32_t>(a+0x80,rd<uint32_t>(a+0x80)+1);
+        if(r==0x6488)c.g[0]=ptr(heap.animation[index]);
+        if(r==0x1ec9220){cursor=0;c.g[0]=scenario%33?0:0xffff;}
+        if(r==0x1ec9250)c.g[0]=++cursor<scenario%33?cursor:0xffff;
+        if(r==0x2116df0||r==0x2116fc0){++bodyCalls;wr<uint32_t>(base+0x4468afa,rd<uint32_t>(base+0x4468afa)+1);}
+        if(r==0x33580)wr<uint64_t>(b,0);
+        if(r==0xc1c140)c.g[0]=(scenario+index)&1;
+        if(r==0x1b42350 && scenario%7==0)wr<int32_t>(base+0x4468dd0,0);
+    }
+} services;
+void patch(uint64_t p,uint64_t target) {wr<uint16_t>(p,0x25ff);wr<uint32_t>(p+2,0);wr<uint64_t>(p+6,target);}
+void setup() {
+    heap=Heap{};cursor=bodyCalls=0;
+    for(unsigned i=0;i<heap.vtable.size();++i)heap.vtable[i]=base+0x6000+i*8;
+    const unsigned n=scenario%33;
+    for(unsigned i=0;i<heap.entities.size();++i) {
+        auto e=ptr(heap.entities[i]),co=ptr(heap.components[i]),an=ptr(heap.animation[i]),inst=ptr(heap.instances[i]);
+        wr<uint64_t>(e,ptr(heap.vtable));wr<uint64_t>(co,ptr(heap.vtable));wr<uint64_t>(an,ptr(heap.vtable));
+        wr<uint8_t>(e+0x28,2+i%5);wr<uint64_t>(e+0xd0,co);wr<uint8_t>(co+0x4b,uint8_t((i+scenario)%3));
+        wr<uint64_t>(e+0x1430,inst);wr<uint32_t>(e+0xc28,i%3?7:11);
+        wr<uint8_t>(e+0x1405,uint8_t(scenario&1));wr<uint32_t>(e+0x2d4,uint32_t(scenario&2));
+        wr<uint64_t>(e+0x10a0,ptr(heap.intelligence));
+        wr<uint8_t>(inst+0x1b,uint8_t((i+scenario)%4?2:0));
+        wr<uint32_t>(inst+0x4c,uint32_t(e>>32));wr<uint32_t>(inst+0x5c,uint32_t(e));
+        wr<uint64_t>(ptr(heap.slots[i])+0x20,(i+scenario)%7?inst|3:0);
+        heap.active[i]=uint16_t(i);
+        wr<uint32_t>(e+0x60,std::bit_cast<uint32_t>(float(i)-3.0f));
+    }
+    wr<uint64_t>(ptr(heap.level)+0x50,ptr(heap.slots));wr<uint16_t>(ptr(heap.level)+0x14,uint16_t(n));
+    wr<uint64_t>(ptr(heap.level)+0x78,ptr(heap.active));
+    wr<uint64_t>(ptr(heap.level)+0x180,ptr(heap.extraHeader));
+    wr<uint64_t>(ptr(heap.extraHeader)+8,ptr(heap.extras));wr<int32_t>(ptr(heap.extraHeader)+0x10,3);
+    for(unsigned i=0;i<3;++i)heap.extras[i][1]=i%2?ptr(heap.entities[i]):0;
+    wr<uint64_t>(base+0x44696b8,ptr(heap.level));wr<uint64_t>(base+0x44696c0,ptr(heap.level));
+    wr<uint64_t>(base+0x4469728,ptr(heap.manager));wr<uint64_t>(base+0x4f45e10,ptr(heap.manager));
+    wr<uint64_t>(base+0x44696e8,ptr(heap.camera));
+    wr<uint8_t>(base+0x28efec8,uint8_t(scenario&1));wr<uint8_t>(base+0x47287c8,uint8_t(scenario&2));
+    wr<uint8_t>(base+0x446971b,uint8_t(scenario&4));wr<int32_t>(base+0x4469720,int32_t(scenario%4));
+    wr<int32_t>(base+0x4468af0,int32_t(scenario%4));wr<uint32_t>(base+0x4468afa,uint32_t(scenario));
+    for(unsigned i=0;i<3;++i)wr<uint64_t>(base+0x4455ef0+i*0x80,i%2?ptr(heap.entities[i]):0);
+    wr<int32_t>(base+0x4468dd0,int32_t(scenario%4));
+    for(unsigned i=0;i<3;++i)wr<uint64_t>(base+0x4468c90+i*8,i%2?ptr(heap.entities[i]):0);
+    wr<uint32_t>(base+0x28d4b60,2);wr<int32_t>(base+0x2e9829c,2);
+    wr<uint64_t>(base+0x2e977e0+0xab8+16,ptr(heap.camera));
+    wr<uint8_t>(base+0x2635ad0,uint8_t(scenario&8));
+}
+std::vector<uint8_t> saveGlobals(){std::vector<uint8_t> v;for(auto g:globals){auto p=(uint8_t*)(base+g.rva);v.insert(v.end(),p,p+g.size);}return v;}
+void restoreGlobals(const std::vector<uint8_t>& v){size_t offset=0;for(auto g:globals){std::memcpy((void*)(base+g.rva),v.data()+offset,g.size);offset+=g.size;}}
+}
+extern "C" void entityServiceBody() {
+    const auto after=rd<uint64_t>(entityCallCpu.g[4])-base;
+    for(auto s:sites)if(s.after==after){services.call(entityCallCpu,base+s.target,false);return;}
+    std::fprintf(stderr,"native callback after%llx\n",(unsigned long long)after);std::abort();
+}
+uint64_t G(uint64_t r){return base+r;}uint64_t liftCode(uint64_t p){return p-base;}
+[[noreturn]] void liftBadTarget(uint64_t s,uint64_t t){std::fprintf(stderr,"bad target%llx site%llx\n",(unsigned long long)t,(unsigned long long)s);std::abort();}
+[[noreturn]] void liftUnreached(uint64_t r){liftBadTarget(r,r);}
+int main(int argc,char** argv) {
+    if(argc!=2)return 2;auto image=pe::map(argv[1]);base=image.base;
+    for(auto s:sites)patch(base+s.target,reinterpret_cast<uint64_t>(&entityNativeCall));
+    alignas(16) static std::array<uint8_t,0x10000> stack{},hostStack{};
+    entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;rootRsp=ptr(stack)+stack.size()-0x108;
+    tse::traffic::TrafficServiceScope scope(services);std::mt19937_64 rng(0x1047ef01049b30);
+    uint64_t checks=0,bad=0,totalCalls=0;
+    for(unsigned kind=0;kind<2;++kind)for(unsigned i=0;i<20000;++i) {
+        scenario=i;setup();for(auto& b:stack)b=uint8_t(rng());
+        for(auto& g:entityInput.g)g=rng();for(auto& x:entityInput.x){std::array<uint32_t,4> v;for(auto& w:v)w=uint32_t(rng());std::memcpy(&x,v.data(),16);}
+        entityInput.g[4]=rootRsp;entityInput.g[1]=i%3;entityInput.g[2]=i%3;
+        entityInput.x[kind]=simd::set_ss(i%2?std::bit_cast<float>(uint32_t(rng())):1.0f/30);
+        const auto input=entityInput;const auto before=heap;const auto initialGlobals=saveGlobals();const auto stackBefore=stack;
+        events.clear();simd::setcsr(i&1?0x9f80:0x1f80);entityTarget=base+(kind?0x1049b30:0x1047ef0);entityNativeInvoke();entityOutput.g[4]-=8;
+        const auto expected=heap;const auto expectedGlobals=saveGlobals();const auto expectedEvents=events;const auto expectedStack=stack;
+        heap=before;restoreGlobals(initialGlobals);stack=stackBefore;wr<uint64_t>(rootRsp,rd<uint64_t>(reinterpret_cast<uint64_t>(expectedStack.data())+stack.size()-0x108));
+        cursor=bodyCalls=0;events.clear();auto actual=input;simd::setcsr(i&1?0x9f80:0x1f80);
+        if(kind)tse::physics::entityWriteback(actual,0);else tse::physics::entityPhysics(actual,0);
+        auto check=[&](bool pass,const char* what){++checks;if(!pass&&bad++<8)std::printf("entity %u case%u %s differs\n",kind,i,what);};
+        check(heap==expected,"heap");check(saveGlobals()==expectedGlobals,"globals");check(events==expectedEvents,"callback registers/order");check(stack==expectedStack,"whole guest stack");
+        for(unsigned r=0;r<16;++r){check(actual.g[r]==entityOutput.g[r],("g"+std::to_string(r)).c_str());check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());}
+        totalCalls+=events.size();if(bad)return 1;
+    }
+    std::printf("entity passes:40000 retained calls/%llu service calls/%llu register-stack-state checks/0 differences PASS (controlled callees)\n",(unsigned long long)totalCalls,(unsigned long long)checks);return 0;
+}

@@ -7,6 +7,12 @@ uint64_t NativePhysicsServices::call(uint64_t rsp, uint64_t target, uint64_t a, 
                                      uint64_t c, uint64_t d, std::array<uint32_t,3> x) {
     switch(liftCode(target)) {
     case 0x1049720: physicsFrame(rsp,teb_,*this); break;
+    case 0x1047ef0: case 0x1049b30: {
+        LiftCpu cpu{};cpu.g[4]=rsp;cpu.g[1]=a;cpu.g[2]=b;cpu.g[8]=c;cpu.g[9]=d;
+        for(unsigned i=0;i<x.size();++i)cpu.x[i]=simd::set_ss(std::bit_cast<float>(x[i]));
+        if(liftCode(target)==0x1047ef0)entityPhysics(cpu,teb_);else entityWriteback(cpu,teb_);
+        break;
+    }
     case 0x1049a80: simulationSlice(rsp,std::bit_cast<float>(x[0]),uint32_t(b),*this); break;
     case 0x1080dd0: simulatorUpdate(rsp,a,std::bit_cast<float>(x[1]),uint32_t(c),*this); break;
     case 0x1828060: collisionCompletion(rsp,*this); break;

@@ -3,6 +3,8 @@
 #include <cstdint>
 #include "tse/gta_timer.h"
 
+struct LiftCpu;
+
 namespace tse::physics {
 
 struct SlicePlan {
@@ -81,5 +83,12 @@ struct FrameServices {
 // Entity1047ef0, simulator1049a80 and write-back1049b30 run once per selected slice, with
 // native level flags and live globals. Requires initialized world/physics objects, not a snapshot.
 void physicsFrame(uint64_t rsp, uint64_t teb, FrameServices& services);
+
+// CPhysics entity passes1047ef0 (XMM0 dt,EDX slice) and1049b30 (ECX slice,XMM1 dt).
+// Full register/stack context is retained because virtual entity calls return native status enums
+// and write temporary lists. The caller binds TrafficServiceScope for every required callee.
+// teb is the actual guest thread state; no state initialization, worker substitute or body selection.
+void entityPhysics(LiftCpu& cpu, uint64_t teb);
+void entityWriteback(LiftCpu& cpu, uint64_t teb);
 
 } // namespace tse::physics
