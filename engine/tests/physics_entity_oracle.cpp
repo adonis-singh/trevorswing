@@ -351,7 +351,7 @@ void setup() {
     for(unsigned i=0;i<3;++i)wr<uint64_t>(base+0x4468c90+i*8,i%2?ptr(heap.entities[i]):0);
     wr<uint32_t>(base+0x28d4b60,2);wr<int32_t>(base+0x2e9829c,2);
     wr<uint64_t>(base+0x2e977e0+0xab8+16,ptr(heap.camera));
-    auto materials=ptr(heap.materialManager);wr<uint64_t>(base+0x4ef0ac0,materials);wr<uint64_t>(base+0x3d73d58,ptr(heap.manager));
+    auto materials=ptr(heap.materialManager);wr<uint64_t>(base+0x4ef0ac0,materials);wr<uint64_t>(base+0x4ef0ab8,materials);wr<uint64_t>(base+0x3d73d58,ptr(heap.manager));
     wr<uint64_t>(materials+0x10,0x1ff);wr<uint32_t>(materials+0x18,8);wr<uint32_t>(materials+0x1c,0x40);
     wr<uint64_t>(materials+0x20,ptr(heap.materialRows));
     constexpr unsigned fields[]={0x1e0,0x1e8,0x1f0,0x1f8,0x228};

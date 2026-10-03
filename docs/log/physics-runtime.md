@@ -438,3 +438,15 @@ callbacks withnativepacket mutation/order. Nativehelper rootsunpatched;positive
 owner callbacks required. Remainingc45f10 (existingped/vehicle),b5ba80 and threshold
 lookups/owner vf270 remainrequiredservices. SyntaxPASS;sharedproof+full19NM
 aftercorrected6/6 pending. No actual collision capture or physics runtime claim.
+
+
+## 2026-10-04 01:23 — Contact material-manager fixture correction
+
+Original packet oracle crashed104c1b1 on G4ef0ab8, while fixture only populated
+G4ef0ac0. Initialize both actual material-manager globals; runtime bodies unchanged.
+Single owned test-unit development check against814 sharedlibs now380000 calls/
+3169842 services/13680000 wholeCPU-stack-state checks0,5192 ownercallbacks,
+11119 active/4610 queued contacts. Diagnostic only; original GDB inferior exits0
+(the trailing bt/register query returns1 after normal exit). Preserved
+contact-packet/{native-crash.log,dev.log,physics.log}. Sharednative+portable6/6
+and changed-solver full19NM next; no runtime/Feel claim.
