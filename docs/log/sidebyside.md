@@ -918,3 +918,18 @@ receives exact bytes via --seed-swing-camera and restores its approved local fie
 invocation.json retains source seq/thread/address/QPC/hash. Actual row668 extracts
 776 bytes,seq1629,SHA256 bedaf5bdc85f473479fdf1f5a524f580761346e7a83824c71bb1f39837797585.
 Python/diff pass;runtime check waits for lead7dbbd66a6 published build. No new images.
+
+### 2026-10-03 21:00 camera-history seed native comparison
+
+Actual native Game5293f7c5df51b6af24a9b8ff435c6e7aba3ca6c0, unchanged third
+Swing entry668/heading91.2 and exact tracker/predecessor:all58 camera distance/yaw/
+pitch and per-frame/cut gates now pass with the approved f74650 history seed.
+Position mean0.1089/max0.2845m;state/class/clip/graph variables, height,rope and
+energy remain within. Velocity first695 still fails17/57 frames; predecessor
+wall_run_jump_spin_lf_toswing_lh facing fails11 rows668..678 (8.23..10.04deg vs4.1).
+Native playing/ready58/58,234 joints,current/prior continuity exact;root step
+11.075deg. Headless draw0/source unrendered is explicit,so no image or acceptance
+claim. No image rerun while physics/facing fails. Exact invocation, seed provenance
+and comparison: scratch/sidebyside/resume/native-third-camera/91.2. Existing58-frame
+render remains a separately labeled diagnostic;missing real reference rows are not
+filled or replaced. Lead owns remaining query/velocity divergence.
