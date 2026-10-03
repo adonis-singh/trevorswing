@@ -798,6 +798,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
   for(const Case& c:cases) {
     Scene scene=Build(c,1);
     std::vector<uint32_t> expected[kOutputs];
+    std::vector<uint32_t> expectedHair;
     auto direct=Bind(scene,expected,nullptr);
     Programs::Resources classify;
     for(const auto& buffer:direct.buffers)
@@ -814,11 +815,16 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
     }
     // Each pixel belongs to one native kind; separate dispatches preserve outputs from the preceding kind.
     for(uint32_t kind=0;kind<programs.apply.size();++kind) {
+      direct=Bind(scene,expected,nullptr);
       for(size_t i=0;i<direct.storageImages.size();++i) {
         auto& output=direct.storageImages[i];
         const uint32_t shift=i>=3?uint32_t(i-2):0;
         output.width=kW>>shift;output.height=kH>>shift;
         output.initial=expected[i].empty()?nullptr:&expected[i];
+      }
+      if(kind==3) {
+        direct.storageImages[2].data=&expectedHair;
+        direct.storageImages[2].initial=expectedHair.empty()?nullptr:&expectedHair;
       }
       gpu.compute(programs.apply[kind],uint32_t(scene.work.size()),direct);
     }
@@ -829,7 +835,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
              image.at.binding==50||image.at.binding==51||image.at.binding==52;
     });
     std::array<std::vector<uint8_t>,kOutputs> outputBytes;
-    constexpr uint32_t sssBindings[]{0,3,4,50,51,52};
+    constexpr uint32_t sssBindings[]{0,4,3,50,51,52};
     for(size_t i=0;i<outputBytes.size();++i) {
       outputBytes[i]=Bytes(expected[i]);
       const uint32_t shift=i>=3?uint32_t(i-2):0;
@@ -871,8 +877,14 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
       std::array<std::vector<uint32_t>,1> actual;std::vector<uint32_t> depth;
       gpu.readTargets(*lighting.outputs[i],actual,depth);
       if(actual[0].size()!=expected[i].size())Fail("native full-frame output size differs");
-      for(size_t word=0;word<expected[i].size();++word)++checks,different+=actual[0][word]!=expected[i][word];
+      size_t targetDifferences=0;
+      for(size_t word=0;word<expected[i].size();++word)++checks,targetDifferences+=actual[0][word]!=expected[i][word];
+      different+=targetDifferences;
+      if(targetDifferences)std::printf("  output%zu: %zu differences\n",i,targetDifferences);
     }
+    std::array<std::vector<uint32_t>,1> hair;std::vector<uint32_t> ignored;
+    gpu.readTargets(*lighting.hairMask,hair,ignored);
+    for(size_t word=0;word<expectedHair.size();++word)++checks,different+=hair[0][word]!=expectedHair[word];
     ++tested;differences+=different;
     std::printf("native deferred+SSS %-10s: %zu differences\n",c.name,different);
   }

@@ -32,11 +32,11 @@ void applyLighting(Programs& gpu, const LightingPrograms& programs, LightingQueu
 void bindLightingGBuffer(Programs::Resources& inputs, Programs::Targets& gbuffer);
 
 // Native lighting/SSS targets, retained for the frame size. Skin's u0 diffuse is copied before the blur writes the
-// final HDR image; its other UAVs are mask, specular, half, quarter and eighth colour. Shader #68 adds specular.
+// final HDR image; its other UAVs are specular, mask, half, quarter and eighth colour. Shader #68 adds specular.
 struct HeroLighting {
     LightingQueue queue;
     std::array<std::unique_ptr<Programs::Targets>,6> outputs;
-    std::unique_ptr<Programs::Targets> skinColour;
+    std::unique_ptr<Programs::Targets> skinColour,hairMask;
     HeroLighting(Programs& gpu,uint32_t width,uint32_t height,VkFormat hdr=VK_FORMAT_R16G16B16A16_SFLOAT);
 };
 // Caller supplies native scene bindings, including SkinSSSCBuffer b2 (16 B). G-buffer/queue/UAV/SSS bindings are

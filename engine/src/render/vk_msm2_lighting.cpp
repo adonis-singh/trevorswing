@@ -66,10 +66,12 @@ void bindLightingGBuffer(Programs::Resources& inputs, Programs::Targets& gbuffer
 HeroLighting::HeroLighting(Programs& gpu,uint32_t w,uint32_t h,VkFormat hdr):queue(gpu,w,h) {
     for(size_t i=0;i<outputs.size();++i) {
         const uint32_t shift=i>=3?uint32_t(i-2):0;
-        const VkFormat format=i==1&&hdr!=VK_FORMAT_R32G32B32A32_SFLOAT?VK_FORMAT_R8_UNORM:hdr;
+        const VkFormat format=i==2&&hdr!=VK_FORMAT_R32G32B32A32_SFLOAT?VK_FORMAT_R8_UNORM:hdr;
         outputs[i]=gpu.createTargets(std::max(1u,w>>shift),std::max(1u,h>>shift),{&format,1});
     }
     skinColour=gpu.createTargets(w,h,{&hdr,1});
+    const VkFormat mask=hdr==VK_FORMAT_R32G32B32A32_SFLOAT?hdr:VK_FORMAT_R8_UNORM;
+    hairMask=gpu.createTargets(w,h,{&mask,1});
 }
 void lightHeroFrame(Programs& gpu,const LightingPrograms& p,HeroLighting& lighting,
                     Programs::Targets& gbuffer,Programs::Resources scene) {
@@ -96,15 +98,21 @@ void lightHeroFrame(Programs& gpu,const LightingPrograms& p,HeroLighting& lighti
         if(image.at.set==1&&(image.at.binding==118||image.at.binding==119))classify.residentImages.push_back(image);
     classifyLighting(gpu,p,lighting.queue,classify);
     for(auto& target:lighting.outputs)gpu.clearTargets(*target);
+    gpu.clearTargets(*lighting.hairMask);
     auto apply=scene;
     for(size_t i=0;i<lighting.outputs.size();++i)
         apply.residentImages.push_back({{5,uint32_t(i)},&lighting.outputs[i]->colour[0],VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
-    for(uint32_t kind=0;kind<p.apply.size();++kind)applyLighting(gpu,p,lighting.queue,kind,apply);
+    for(uint32_t kind=0;kind<p.apply.size();++kind) {
+        auto inputs=apply;
+        if(kind==3) for(auto& image:inputs.residentImages)
+            if(image.at.set==5&&image.at.binding==2)image.surface=&lighting.hairMask->colour[0];
+        applyLighting(gpu,p,lighting.queue,kind,inputs);
+    }
     gpu.copySurface(lighting.outputs[0]->colour[0],lighting.skinColour->colour[0]);
     erase(1,{0,1,3,4,50,51,52});
     scene.residentImages.insert(scene.residentImages.end(),{
         {{1,0},&lighting.skinColour->colour[0]},{{1,1},&gbuffer.colour[0]},
-        {{1,3},&lighting.outputs[1]->colour[0]},{{1,4},&lighting.outputs[2]->colour[0]},
+        {{1,3},&lighting.outputs[2]->colour[0]},{{1,4},&lighting.outputs[1]->colour[0]},
         {{1,50},&lighting.outputs[3]->colour[0]},{{1,51},&lighting.outputs[4]->colour[0]},
         {{1,52},&lighting.outputs[5]->colour[0]},
         {{5,0},&lighting.outputs[0]->colour[0],VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}});
