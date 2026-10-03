@@ -378,6 +378,9 @@ inline int64_t cvtsi128_si64(i32x4 a) { return int64_t(uint64_t(a.u[1]) << 32 | 
 // ---- float arithmetic ----
 inline f32x4 add_ps(f32x4 a, f32x4 b) { return map_ps(a, b, add32); }
 inline f32x4 sub_ps(f32x4 a, f32x4 b) { return map_ps(a, b, sub32); }
+inline f32x4 addsub_ps(f32x4 a, f32x4 b) {
+  return {{sub32(a.u[0], b.u[0]), add32(a.u[1], b.u[1]), sub32(a.u[2], b.u[2]), add32(a.u[3], b.u[3])}};
+}
 inline f32x4 mul_ps(f32x4 a, f32x4 b) { return map_ps(a, b, mul32); }
 inline f32x4 div_ps(f32x4 a, f32x4 b) { return map_ps(a, b, div32); }
 inline f32x4 min_ps(f32x4 a, f32x4 b) { return map_ps(a, b, min32); }
@@ -1061,6 +1064,7 @@ TSE_SIMD_STRICT(f64x2, mul_pd, "vmulpd")
 TSE_SIMD_STRICT(f64x2, add_sd, "vaddsd")
 TSE_SIMD_STRICT(f64x2, mul_sd, "vmulsd")
 TSE_SIMD_STRICT(f32x4, sub_ps, "vsubps")
+TSE_SIMD_STRICT(f32x4, addsub_ps, "vaddsubps")
 TSE_SIMD_STRICT(f32x4, div_ps, "vdivps")
 TSE_SIMD_STRICT(f32x4, sub_ss, "vsubss")
 TSE_SIMD_STRICT(f32x4, div_ss, "vdivss")

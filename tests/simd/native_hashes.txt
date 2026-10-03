@@ -7,6 +7,7 @@ f3f21c9386adc80e add_sd
 ec036c1d2d83b502 add_sd(double)
 54d577a3cc01fc91 add_ss
 572111a619293cfd add_ss(float)
+c738bf2b75f4cb02 addsub_ps
 ffe64ba9181cd075 alignr_epi8<0>
 ad8ef95af5636b2d alignr_epi8<10>
 99e1e4639a4a78fd alignr_epi8<11>

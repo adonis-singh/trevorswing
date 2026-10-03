@@ -38,9 +38,11 @@ HOST=(--call '701cb0=g[0]=0;' --call '1392b0=g[0]=gAlloc(g[2]);' --call '139650=
 SITES=($(python3 engine/tools/traffic/icall_sites.py "${TRACES[@]/%/.icalls}"))
 lift() {  # rva name signature [lift.py args]
   local rva=$1 name=$2 sig=$3
+  local output=$S/lift.$rva.inc
   shift 3
   python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --rdata-global --gs gTeb --rsp-arg \
-    "${EXECUTED[@]}" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > engine/src/traffic/lifted/$rva.inc
+    "${EXECUTED[@]}" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > "$output"
+  mv "$output" engine/src/traffic/lifted/$rva.inc
 }
 lift dd2140 liftedVehicleAI 'rcx:ptr,rdx:u64,xmm2:f32->void'
 lift f7a350 liftedDeferredDrain '->void' --entry 'f79a50=liftedVehicleControls=rcx:ptr,rdx:ptr->void'

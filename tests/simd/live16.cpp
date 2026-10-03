@@ -61,6 +61,7 @@ void high_registers(const std::vector<In>& ins) {
           [](ToP<V> a, ToP<V> b) { return P::name(a, b); })
   HIGH(N::f32x4, add_ps);
   HIGH(N::f32x4, sub_ps);
+  HIGH(N::f32x4, addsub_ps);
   HIGH(N::f32x4, mul_ps);
   HIGH(N::f32x4, div_ps);
   HIGH(N::f32x4, min_ps);

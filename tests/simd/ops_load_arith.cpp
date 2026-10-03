@@ -67,6 +67,7 @@ void ops_load_arith([[maybe_unused]] const std::vector<In>& ins, [[maybe_unused]
 
   OP(F, add_ps, F, F);
   OP(F, sub_ps, F, F);
+  OP(F, addsub_ps, F, F);
   OP(F, mul_ps, F, F);
   OP(F, div_ps, F, F);
   OP(F, fmadd_ps, F, F, F);
