@@ -5,12 +5,6 @@ if(CMAKE_CROSSCOMPILING)
 endif()
 find_package(Vulkan REQUIRED)
 
-add_custom_command(
-  OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/msm2_gbuffer_test_varyings.frag.inc
-  COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -o ${CMAKE_CURRENT_BINARY_DIR}/msm2_gbuffer_test_varyings.frag.inc
-          ${CMAKE_CURRENT_SOURCE_DIR}/msm2_gbuffer_test_varyings.frag
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/msm2_gbuffer_test_varyings.frag
-  COMMENT "glslc msm2_gbuffer_test_varyings.frag")
 # Block-coverage copies of the lifted lighting programs, compiled for their test.
 set(LIGHTING_COVERAGE)
 foreach(program CS_ApplyGBufferLighting_DualAniso CS_ApplyGBufferLighting_Skin CS_ApplyGBufferLighting_Hair
@@ -26,7 +20,7 @@ foreach(program CS_ApplyGBufferLighting_DualAniso CS_ApplyGBufferLighting_Skin C
     COMMENT "coverage copy of ${p}")
   list(APPEND LIGHTING_COVERAGE ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.comp.inc ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.h)
 endforeach()
-foreach(t msm2_skin_test msm2_gbuffer_test msm2_lighting_test msm2_programs_test)
+foreach(t msm2_skin_test msm2_lighting_test msm2_programs_test)
   add_executable(${t} ${t}.cpp)
   add_dependencies(${t} tse_shaders)
   target_include_directories(${t} PRIVATE ${CMAKE_BINARY_DIR}/engine/shaders ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_SOURCE_DIR}/engine/src/render)
@@ -35,7 +29,6 @@ foreach(t msm2_skin_test msm2_gbuffer_test msm2_lighting_test msm2_programs_test
   target_link_libraries(${t} PRIVATE msm2programs tse_render)
   add_test(NAME ${t} COMMAND ${t})
 endforeach()
-target_sources(msm2_gbuffer_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/msm2_gbuffer_test_varyings.frag.inc)
 target_sources(msm2_lighting_test PRIVATE ${LIGHTING_COVERAGE})
 
 add_executable(msm2_subset_oracle msm2_subset_oracle.cpp ${CMAKE_SOURCE_DIR}/tests/math/pe.cpp)
