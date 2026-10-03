@@ -152,6 +152,10 @@ int main() {
       std::printf("case %u config/default %d/%d: dry/aux port %a %a %a, exe %a %a %a; cone %a/%a\n", n,
                   c.configured, c.useDefaults, rays[0].dry, rays[0].gameAux, rays[0].userAux,
                   expected[0].dry, expected[0].gameAux, expected[0].userAux, rays[0].cone, expected[0].cone);
+      std::printf("  flags %x queries %zu/%zu inputs %g %g %g %g gain %g\n", context[0x1e8],
+                  env.queries.size(), expectedQueries.size(), rays[0].occlusion, rays[0].occlusionAux,
+                  rays[0].obstruction, rays[0].obstructionAux, rays[0].gain);
+      for (unsigned k = 0; k < 4; ++k) std::printf("  modulation %u found %d db %g\n", k, env.found[k], env.db[k]);
     }
   }
   std::printf("wwise_attenuation_oracle: 100000 cases, %zu checks, %zu mismatches -> %s\n", checks, bad, bad ? "FAIL" : "PASS");
