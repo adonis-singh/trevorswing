@@ -311,17 +311,37 @@ def engine_checks(directory: Path, frames: list[int]) -> dict:
                 off = math.degrees(math.acos(np.clip(v @ f / (np.linalg.norm(v) * np.linalg.norm(f)), -1, 1)))
                 if off > msm2_facing[cls]["off_deg"][0]:
                     facing.append([s, cls, off, msm2_facing[cls]["off_deg"][0]])
+    cuts, cut_short = [], []
+    for s in frames:
+        if s - 1 not in selected or rows[s]["state"] == rows[s - 1]["state"]:
+            continue
+        states = (rows[s - 1]["state"], rows[s]["state"])
+        if not set(states) <= limits.keys():
+            continue  # The missing-state guard already fails these inputs.
+        lim = max(limits[state][2] for state in states)
+        # Same cut_excess and recorded p99 bound as the plugin; Game cameras use the current frame.
+        for g in (s, s + 1):
+            triple = (g - 2, g - 1, g)
+            if any(n not in selected for n in triple):
+                cut_short.append([s, ">".join(states)])
+                break
+            eye = [camera(n)[0] for n in triple]
+            ped = [[float(rows[n][k]) for k in "xyz"] for n in triple]
+            excess = cut_excess(eye, ped)
+            if excess > lim:
+                cuts.append([g, ">".join(states), excess, lim])
     result = {"anim_playing_same_frame": f"{playing}/{len(native)}", "native_pose_ready": f"{ready}/{len(native)}",
               "native_joint_counts": sorted(set(counts.values())), "native_pose_history_failures": pose_history,
               "actor_history_failures": history, "root_step_max": [worst[0], worst[1]],
               "root_invalid_rotation": bad_rotation, "camera_over_msm2": over,
+              "camera_cuts_over_msm2": cuts, "camera_cut_window_short": cut_short,
               "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": voiced_landings,
               "ragdoll": ragdoll, "landing_falls": landing_bad, "landing_window_short": landing_short,
               "swing_facing_over_msm2": facing, "missing_msm2_limits": sorted(unknown),
               "unavailable": unavailable, "pose_sources": sources, "limits_testset": limit_data["testset"]}
     result["numeric_pass"] = bool(native) and (playing >= ANIM_PLAYING_MIN * len(native) and ready == len(native)
                               and all(counts.values()) and not pose_history and not history and not bad_rotation
-                              and worst[0] <= ROOT_STEP_MAX and not over and not facing and not unknown
+                              and worst[0] <= ROOT_STEP_MAX and not over and not cuts and not cut_short and not facing and not unknown
                               and not bad_start and not voiced_landings and not ragdoll and not landing_bad and not landing_short)
     result["pass"] = result["numeric_pass"] and not unavailable
     return result

@@ -814,3 +814,17 @@
  234 joints and previous pose/actor exact. Old facing cap and unavailable audio/ragdoll/native renderer
   remain explicit. Actual exact blob/argv retained in native-third-tracker/91.2/invocation.json; that launch
   preceded the source-proof metadata addition and is not retroactively rewritten. No GTA/render/READY.
+
+## 2026-10-03 19:12 — Standalone state-change camera cuts
+
+- Native engine_checks now applies the existing cut_excess calculation and recorded state cut-p99 bounds
+  at state changes. Both current-frame camera triples must be present in the shown window; a crop omitting
+  the preceding or following triple is explicitly incomplete. Seeded initial conditions remain the start
+  of the segment, with no invented preceding state. Existing plugin calculations/verdicts are unchanged.
+- Actual58-row third-tracker Swing trace has no state edge/cut; its velocity/pitch/unavailable failures
+  remain. Controlled fall state at700 with its unchanged camera has no cut. Camera-only persistent offset
+  produces excess0.76294/0.76778m at700/701 above0.653m while ordinary offset/view-step checks stay within:
+  the new cut guard rejects it. Cropped pre/post triples fail with explicit coverage. Original recordings,
+  launch metadata and poses untouched; only derived fixture CSV changes. Python compile/diff PASS.
+- Evidence scratch/sidebyside/resume/camera-cut/{check.py,check.log,results.json}. No game/render/new
+  candidate or acceptance claim. Same-frame native render draw CSV has been requested from Game's owner.
