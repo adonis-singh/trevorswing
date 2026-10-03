@@ -28,6 +28,9 @@
   Both camera snapshot streams are fully readable; native +494 drops three degrees at handback,
   while +440/+444 remain -pi/+pi. Raw fields and rotation/relative-pitch queries are handed to
   host-integration; no field-default interpretation or camera implementation change.
+- Published db9620a6a handback regression charge-camera-fixed-1003 removes the three-degree
+  drop;576/575 snapshots readable. Cancel117/unwind2 smaller camera rows still fail under
+  unchanged limits. Both nine-sheets viewed:crouch/stand. Owner notified; no unchanged retry.
 - Native reference export carries a recorded pre-script locomotion entry only for the actual script
   hero. Peter ground-outputs59 and Miles ground-boundaries15 initial rows are proven BeamIdle,
   not ground Idle; all positions/velocities and later states stay exact. Missing prior stays unknown.
@@ -988,3 +991,26 @@ once under tools/heavy.sh; Python/diff PASS. Raw audit and original/current comp
 in data/scratch/msm2-harness/initial-state-{actual.json,guards.log}. No new game/render
 or acceptance claim. Companion SBS export cache refreshes after either reader changes;
 native state coverage is required for every shown row, separately from numeric gates.
+
+## 2026-10-03 23:17 — Published native pitch-bias handback regression
+
+Owner db9620a6a published Linux/Windows PASS and native query/setter oracle20005/0,
+then requested the prepared bounded same-script regression. charge-camera-fixed-1003
+uses identical saved cancel/unwind pads and frame+camera watches, actual native camera
+queries, and coreSHA117acea85c7c1da780fc03528bab3085bc02d9339. Prior capture remains
+frozen. No harness hook/DLL/runtime/camera/tolerance changes.
+
+Cancel576/unwind575 active-camera snapshots fully readable,0 missing. The former
+three-degree drop is absent: +494 cancel -.0226794966 -> -.0216077846 (+.001071712rad),
+unwind -.0464695394 -> -.0464696065 (-.000000067rad). Native relative pitch
+-1.299440 -> -1.232859deg and -2.903390 -> -2.903715deg. Initial camera differs from
+the earlier boot, so these are measured new-run deltas, not an identical initial view.
+Native +444 remains raw field pi; no default interpretation added.
+
+Smaller camera steps still fail unchanged limits: cancel117 rows(first game3671,
+script84), unwind2(first4548,script145). Animation37/38 and42/43; root maxima6.9/6.3deg,
+no fall/ragdoll/outside-fall line or short return window. Viewed both nine-sheets:
+Trevor crouches then stands in sunny Legion plaza; a pedestrian walks past in unwind.
+Diagnostic only,no reference/READY. Owner has raw camera-fields.csv,pluginCSV/native
+queries/audit/spec/video metadata. GTA5b stopped/lock free,service inactive/MainPID0.
+No new same-source rerun; remaining camera cause/fix belongs to host-integration.
