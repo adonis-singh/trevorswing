@@ -82,6 +82,16 @@ def write_map(sdir, latency_ms):
         for v, q, fr in rows:
             f.write(f"{v},{q},{'' if fr is None else fr},{'' if fr is None else fr - start}\n")
     meta["video"]["latency_ms"] = latency_ms
+    script_rows = {fr - start for _, _, fr in rows if fr is not None and fr >= start}
+    missing = sorted(set(range(min(script_rows), max(script_rows) + 1)) - script_rows) if script_rows else []
+    meta["video"]["mapping"] = {
+        "method": "capture_arrival_minus_latency_half_frame",
+        "half_frame_ms": 8.3,
+        "script_span": [min(script_rows), max(script_rows)] if script_rows else None,
+        "mapped_script_rows": len(script_rows),
+        "missing_inside_span": missing,
+    }
+    print(f"video map: {len(script_rows)} script rows, {len(missing)} gaps inside mapped span")
     (sdir / "session.json").write_text(json.dumps(meta, indent=2) + "\n")
     return rows
 

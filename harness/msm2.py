@@ -725,6 +725,8 @@ def _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud
     (out / "session.json").write_text(json.dumps(meta, indent=2) + "\n")
     if cap and V.LATENCY_MS is not None:
         V.write_map(out, V.LATENCY_MS)
+        # record_testset adds fields and writes this returned object; retain the map's calibration/provenance.
+        meta = json.loads((out / "session.json").read_text())
     if uncalled:
         print(f"WARNING: {len(uncalled)} hooks never called during {session}: {' '.join(uncalled)}")
     print(f"recorded {out}: {frames} frames, {meta['rec_bytes'] / 1e6:.1f} MB, calls "

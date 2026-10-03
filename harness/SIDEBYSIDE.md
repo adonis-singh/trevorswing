@@ -14,8 +14,10 @@ has one), e.g. `data/recordings/testset/high_swings` or just `testset/high_swing
   camera as a short arrow, the hero states of both, the position error, and a top-down inset of the whole
   session.
 
-Frame sync: `video_map.csv` in the session maps every video frame to the recording frame it shows
-(`harness/video.py`, measured display latency). The right panel draws the recording frame of the left one.
+Frame sync: `video_map.csv` estimates the recording frame for each captured video frame
+(`harness/video.py`, capture arrival time minus calibrated display latency). `session.json` retains
+the latency, mapping method and missing script rows inside the mapped span. Async capture can skip
+a game-frame interval; this mapping is not a native present-frame identifier. The right panel draws the recording frame of the left one.
 
 ## Port output CSV
 

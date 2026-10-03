@@ -773,3 +773,12 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Current native Swing render completed58 PNGs and inspected six-pair sheet; missing reference mapping
  rows692/705/717 block full MP4, velocity/pitch fail. Details docs/log/sidebyside.md. Existing post camera
  effect matrices also have zero roll, so tilted building lines are not evidence of absent roll.
+
+## 2026-10-03 20:16 — Preserve video mapping provenance
+
+- _record now returns the metadata saved by write_map; record_testset's outer annotations no longer
+ discard latency_ms. Mapping records the arrival/latency method,8.3ms centering,covered script span,
+ mapped count and missing rows inside that span. Missing edge coverage is not inferred.
+- Existing swing-binding-inputs map regenerated in scratch: byte-identical CSV, same three selected
+ gaps692/705/717 retained. Metadata survives outer annotations. No source session changed or neighbor
+ substituted. Python/diff PASS; data/scratch/msm2-harness/video-map-provenance.log.
