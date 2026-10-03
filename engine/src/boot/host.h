@@ -137,6 +137,12 @@ uint64_t hostEnumAdapterByGpuPreference(uint64_t factory, uint64_t index, uint64
 uint64_t hostGetDesc1(uint64_t adapter, uint64_t desc);
 uint64_t hostEnumOutputs(uint64_t adapter, uint64_t index, uint64_t output);
 uint64_t hostGetOutputDesc(uint64_t output, uint64_t desc);
+uint64_t hostOutputQueryInterface(uint64_t output, uint64_t riid, uint64_t result);
+uint64_t hostGetOutputDesc1(uint64_t output, uint64_t desc);
+uint64_t hostGetMonitorInfoA(uint64_t monitor, uint64_t info);
+uint64_t hostGetSystemMetrics(uint64_t metric);
+uint64_t hostEnumDisplaySettingsW(uint64_t device, uint64_t mode, uint64_t settings);
+uint64_t hostGetDisplayModeList1(uint64_t output, uint64_t format, uint64_t flags, uint64_t count, uint64_t rsp);
 uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc);
 uint64_t hostAdapterCheckInterfaceSupport(uint64_t adapter, uint64_t riid, uint64_t version);
 uint64_t hostD3d12CreateDevice(uint64_t target, uint64_t adapter, uint64_t level, uint64_t riid, uint64_t device);

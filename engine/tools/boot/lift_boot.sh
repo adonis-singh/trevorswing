@@ -139,7 +139,7 @@ host=(
   --icall '283dbe0=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],0)));'
   --icall '51225f4=hostUnportedImport("localeconv",g[4]);' --icall '512242c=hostUnportedImport("__stdio_common_vfprintf",g[4]);' --icall '5121a9c=g[0]=hostCreateWellKnownSid(g[1],g[2],g[8],g[9]);'
   --icall '51219f4=wr<uint64_t>(g[9],0); g[0]=0x80004005;'
-  --icall '51218ac=hostUnportedImport("GetSystemMetrics",g[4]);'
+  --icall '51218ac=g[0]=hostGetSystemMetrics(g[1]);'
   --qsort 10f82f0 --qsort 158a090 --qsort 1d41ac0 --qsort 1d456e0
   --icall '5121b74=hostUnportedImport("PSGetPropertyKeyFromName",g[4]);' --icall '5121a94=g[0]=hostCheckTokenMembership(g[8]);' --icall '5121a2c=hostUnportedImport("CoCreateInstance",g[4]);'
   --icall '5121af4=g[0]=hostRegQueryValueExA(g[1],g[2],g[9],g[4]);' --icall '512243c=hostUnportedImport("__stdio_common_vsnprintf_s",g[4]);'
@@ -163,7 +163,7 @@ host=(
   --icall '51221dc=g[0]=hostCmInterfaceSize(g[1],g[2],g[8],g[9]);' --icall '51216dc=hostSetLastError(g[1]);'
   --icall '5121ac4=hostUnportedImport("RegEnumKeyA",g[4]);' --icall '512182c=hostUnportedImport("EnumDisplaySettingsA",g[4]);'
   --icall '5121904=hostUnportedImport("MonitorFromPoint",g[4]);' --icall '51221d4=g[0]=hostCmInterfaceList(g[1],g[2],g[8],g[9],g[4]);'
-  --icall '5121894=hostUnportedImport("GetMonitorInfoA",g[4]);'
+  --icall '5121894=g[0]=hostGetMonitorInfoA(g[1],g[2]);'
   --icall '512283c=hostUnportedImport("isdigit",g[4]);' --icall '512147c=g[0]=hostGetModuleFileNameA(g[1],g[2],g[8]);'
   --icall '5121754=g[0]=hostVerifyVersionInfoW(g[1],g[2],g[8]);'
   --icall '51223fc=hostUnportedImport("wcsstr",g[4]);'  # wcsstr: display/driver path not yet hosted
@@ -171,7 +171,7 @@ host=(
   --icall '51215c4=g[0]=hostLoadLibraryExW(g[1],g[2],g[8]);'  # 23eae40: measured system32 driver-library queries
   --icall '51215d4=g[0]=hostLocalAlloc(g[1],g[2]);'  # Fixed local blocks in the driver-library resolver
   --icall '512174c=g[0]=hostVerSetConditionMask(g[1],g[2],g[8]);'
-  --icall '5121834=hostUnportedImport("EnumDisplaySettingsW",g[4]);'  # EnumDisplaySettingsW: display/driver path not yet hosted
+  --icall '5121834=g[0]=hostEnumDisplaySettingsW(g[1],g[2],g[8]);'  # EnumDisplaySettingsW: display/driver path not yet hosted
   --icall '512190c=hostUnportedImport("MonitorFromRect",g[4]);'  # MonitorFromRect: display/driver path not yet hosted
   --icall '51221ec=hostUnportedImport("GetDpiForMonitor",g[4]);'  # GetDpiForMonitor: display/driver path not yet hosted
   --icall '5122814=hostUnportedImport("_wcsicmp",g[4]);'  # _wcsicmp: display/driver path not yet hosted
@@ -265,6 +265,14 @@ entries=(
   --site '148464=g[0]=hostRegisterAdaptersChangedEvent(g[1],g[2],g[8]);'
   --site '148526=g[0]=hostFactoryCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
   # Display init uses the same adapter4/12_0 queries measured by d3d_probe.c's 1ecd390 order.
+  --site '147163=g[0]=hostGetDisplayModeList1(g[1],g[2],g[8],g[9],g[4]);'
+  --site '14718a=g[0]=hostGetDisplayModeList1(g[1],g[2],g[8],g[9],g[4]);'
+  --site '1474bd=g[0]=hostGetDisplayModeList1(g[1],g[2],g[8],g[9],g[4]);'
+  --site '147241=g[0]=hostGetOutputDesc(g[1],g[2]);'
+  --site '146f9b=g[0]=hostOutputQueryInterface(g[1],g[2],g[8]);'
+  --site '147311=g[0]=hostOutputQueryInterface(g[1],g[2],g[8]);'
+  --site '146fae=g[0]=hostGetOutputDesc1(g[1],g[2]);'
+  --site '146ffb=g[0]=hostComRelease(g[1]);'
   --site '147bca=g[0]=hostGetDesc1(g[1],g[2]);'
   --site '147bda=g[0]=hostEnumOutputs(g[1],g[2],g[8]);'
   --site '147c09=g[0]=hostEnumOutputs(g[1],g[2],g[8]);'

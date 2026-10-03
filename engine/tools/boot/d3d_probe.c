@@ -62,36 +62,6 @@ int main(int argc, char** argv) {
         bytes(&desc, sizeof desc);
         printf("\n");
 
-        // 147bca reads Desc1; measure writes into zero and poisoned descriptor storage with guards.
-        for(unsigned fill=0;fill<2;++fill){
-            struct {DXGI_ADAPTER_DESC1 desc;BYTE tail[16];} data;
-            memset(&data,fill?0xcd:0,sizeof data);
-            hr=IDXGIAdapter4_GetDesc1(adapter,&data.desc);
-            printf("GetDesc1 fill %u hr %lx size %u bytes",fill,hr,(unsigned)sizeof data);
-            bytes(&data,sizeof data);puts("");
-        }
-        const UINT outputIndices[]={0,0,1,2};
-        for(UINT oi=0;oi<4;++oi){
-            UINT outputIndex=outputIndices[oi];
-            IDXGIOutput* output=(IDXGIOutput*)(UINT_PTR)0xcdcdcdcdcdcdcdcdull;
-            SetLastError(0xdeadbeef);
-            hr=IDXGIAdapter4_EnumOutputs(adapter,outputIndex,&output);
-            printf("EnumOutputs %u hr %lx output %p error %lu\n",outputIndex,hr,output,GetLastError());
-            if(SUCCEEDED(hr)){
-                printf("Output GetDesc target %p\n",output->lpVtbl->GetDesc);
-                for(unsigned fill=0;fill<2;++fill){
-                    struct {DXGI_OUTPUT_DESC desc;BYTE tail[16];} data;
-                    memset(&data,fill?0xcd:0,sizeof data);
-                    SetLastError(0xdeadbeef);
-                    hr=IDXGIOutput_GetDesc(output,&data.desc);
-                    printf("OutputDesc error %lu\n",GetLastError());
-                    printf("OutputDesc %u fill %u hr %lx size %u bytes",outputIndex,fill,hr,(unsigned)sizeof data);
-                    bytes(&data,sizeof data);puts("");
-                }
-                IDXGIOutput_Release(output);
-            }
-        }
-
         ID3D12Device* device = 0;
         hr = createDevice((IUnknown*)adapter, D3D_FEATURE_LEVEL_12_0, &IID_ID3D12Device, (void**)&device);
         printf("D3D12CreateDevice hr %08lx\n", (unsigned long)hr);
@@ -146,6 +116,82 @@ int main(int argc, char** argv) {
                 D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS msaa = {DXGI_FORMAT_R8G8B8A8_UNORM, count, 0, 0};
                 feature(device, D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &msaa, sizeof msaa);
             }
+            // GTA's147ab6 sets process DPI after device creation and before enumerating its outputs.
+            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        // 147bca reads Desc1; measure writes into zero and poisoned descriptor storage with guards.
+        for(unsigned fill=0;fill<2;++fill){
+            struct {DXGI_ADAPTER_DESC1 desc;BYTE tail[16];} data;
+            memset(&data,fill?0xcd:0,sizeof data);
+            hr=IDXGIAdapter4_GetDesc1(adapter,&data.desc);
+            printf("GetDesc1 fill %u hr %lx size %u bytes",fill,hr,(unsigned)sizeof data);
+            bytes(&data,sizeof data);puts("");
+        }
+        const UINT outputIndices[]={0,0,1,2};
+        for(UINT oi=0;oi<4;++oi){
+            UINT outputIndex=outputIndices[oi];
+            IDXGIOutput* output=(IDXGIOutput*)(UINT_PTR)0xcdcdcdcdcdcdcdcdull;
+            SetLastError(0xdeadbeef);
+            hr=IDXGIAdapter4_EnumOutputs(adapter,outputIndex,&output);
+            printf("EnumOutputs %u hr %lx output %p error %lu\n",outputIndex,hr,output,GetLastError());
+            if(SUCCEEDED(hr)){
+                printf("Output GetDesc target %p\n",output->lpVtbl->GetDesc);
+                for(unsigned fill=0;fill<2;++fill){
+                    struct {DXGI_OUTPUT_DESC desc;BYTE tail[16];} data;
+                    memset(&data,fill?0xcd:0,sizeof data);
+                    SetLastError(0xdeadbeef);
+                    hr=IDXGIOutput_GetDesc(output,&data.desc);
+                    printf("OutputDesc error %lu\n",GetLastError());
+                    printf("OutputDesc %u fill %u hr %lx size %u bytes",outputIndex,fill,hr,(unsigned)sizeof data);
+                    bytes(&data,sizeof data);puts("");
+                    struct{MONITORINFO info;BYTE tail[16];} monitor;
+                    memset(&monitor,fill?0xcd:0,sizeof monitor);monitor.info.cbSize=sizeof monitor.info;
+                    SetLastError(0xdeadbeef);BOOL ok=GetMonitorInfoA(data.desc.Monitor,&monitor.info);
+                    printf("WarmMonitor fill %u result %d error %lu size %u bytes",fill,ok,GetLastError(),(unsigned)sizeof monitor);
+                    bytes(&monitor,sizeof monitor);puts("");
+                    struct{DEVMODEW mode;BYTE tail[16];} settings;
+                    memset(&settings,fill?0xcd:0,sizeof settings);
+                    settings.mode.dmSize=0;SetLastError(0xdeadbeef);
+                    ok=EnumDisplaySettingsW(data.desc.DeviceName,ENUM_CURRENT_SETTINGS,&settings.mode);
+                    printf("DisplaySettings fill %u result %d error %lu size %u bytes",fill,ok,GetLastError(),(unsigned)sizeof settings);
+                    bytes(&settings,sizeof settings);puts("");
+                }
+                const GUID output6Iid={0x068346e8,0xaaec,0x4b84,{0xad,0xd7,0x13,0x7f,0x51,0x3f,0x77,0xa1}};
+                IDXGIOutput6* output6=0;SetLastError(0xdeadbeef);
+                hr=IDXGIOutput_QueryInterface(output,&output6Iid,(void**)&output6);
+                printf("Output6 query hr %lx same %u error %lu\n",hr,(void*)output6==(void*)output,GetLastError());
+                if(SUCCEEDED(hr)){
+                    for(unsigned fill=0;fill<2;++fill){
+                        struct{DXGI_OUTPUT_DESC1 desc;BYTE tail[16];} data;
+                        memset(&data,fill?0xcd:0,sizeof data);SetLastError(0xdeadbeef);
+                        hr=IDXGIOutput6_GetDesc1(output6,&data.desc);
+                        printf("Output6Desc fill %u hr %lx error %lu size %u bytes",fill,hr,GetLastError(),(unsigned)sizeof data);
+                        bytes(&data,sizeof data);puts("");
+                    }
+                    if(oi==0){
+                        const UINT formats[]={28,29,24,10,87,27,0};
+                        for(unsigned fi=0;fi<sizeof formats/sizeof formats[0];++fi){
+                            UINT count=0;SetLastError(0xdeadbeef);
+                            hr=IDXGIOutput6_GetDisplayModeList1(output6,(DXGI_FORMAT)formats[fi],0,&count,0);
+                            printf("Modes count format %u hr %lx count %u error %lu\n",formats[fi],hr,count,GetLastError());
+                            if(FAILED(hr)||count>512)continue;
+                            const UINT capacities[]={0,1,count?count-1:0,count,count+1,768};
+                            for(unsigned ci=0;ci<6;++ci){
+                                struct{DXGI_MODE_DESC1 modes[768];BYTE tail[16];} data;
+                                memset(&data,0xcd,sizeof data);UINT written=capacities[ci];SetLastError(0xdeadbeef);
+                                hr=IDXGIOutput6_GetDisplayModeList1(output6,(DXGI_FORMAT)formats[fi],0,&written,data.modes);
+                                unsigned changed=0;const BYTE* raw=(const BYTE*)&data;
+                                for(unsigned k=0;k<sizeof data;++k)if(raw[k]!=0xcd)changed=k+1;
+                                printf("Modes data format %u cap %u hr %lx count %u error %lu changed %u bytes",formats[fi],capacities[ci],hr,written,GetLastError(),changed);
+                                bytes(&data,changed+16<sizeof data?changed+16:sizeof data);puts("");
+                            }
+                        }
+                    }
+                    printf("Output6 release %lu\n",IDXGIOutput6_Release(output6));
+                }
+                printf("Output release %lu\n",IDXGIOutput_Release(output));
+            }
+        }
+
             ID3D12Device_Release(device);
         }
         IDXGIAdapter4_Release(adapter);

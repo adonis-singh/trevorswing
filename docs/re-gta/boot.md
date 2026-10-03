@@ -343,3 +343,11 @@ output fields match one1920x1080 Wine display. DeviceName's bytes after NUL are
 uninitialized DXVK local-stack residue and normalized to zero in the host, so
 this descriptor has defined-field equivalence only. Display fixture10/0. Current
 boot still has not returned; work-area/display-mode boundaries follow.
+
+Output6 query aliases its parent with a retained reference (native releases1/0).
+Work-area/mode-list/current-settings/remote-session contracts match61 native
+requests. Six formats share31 display modes, including native partial-buffer
+writes and MORE_DATA/count behavior. Settings preserve the name suffix afterNUL
+and data past188. Native probe order matches device creation before outputs.
+Current diagnostic reaches EnumDisplayMonitors1477af; its GTA callback must run
+in the translation. Boot has not returned.

@@ -1563,17 +1563,18 @@ uint64_t hostGetLogicalProcessorInformation(uint64_t target, uint64_t buffer, ui
 // 0x2e89660 byte for byte as in the reference's memory dumps. GTA reads each method pointer from the object's
 // vtable before the call lift_boot.sh hosts, so the objects' vtable is readable zeros.
 enum class ComObject { Factory, Adapter, Device, Output };
-std::map<uint64_t, ComObject> gComObjects;
+struct ComState { ComObject kind; uint32_t refs; };
+std::map<uint64_t, ComState> gComObjects;
 uint64_t comObject(ComObject kind) {
     static const uint64_t vtable = hostAlloc(0x100, 16);
     const uint64_t p = hostAlloc(16, 16);
     wr<uint64_t>(p, vtable);
-    gComObjects[p] = kind;
+    gComObjects[p] = {kind, 1};
     return p;
 }
 void checkObject(uint64_t p, ComObject kind, const char* method) {
     const auto it = gComObjects.find(p);
-    if (it == gComObjects.end() || it->second != kind) fatal(std::string("boot: ") + method + " on another object");
+    if (it == gComObjects.end() || it->second.kind != kind) fatal(std::string("boot: ") + method + " on another object");
 }
 void checkIid(uint64_t riid, const uint8_t (&iid)[16], const char* method) {
     for (size_t k = 0; k < sizeof iid; ++k)
@@ -1673,6 +1674,108 @@ uint64_t hostGetOutputDesc(uint64_t output, uint64_t desc) {
     wr<uint32_t>(desc + 80, 1);
     wr<uint32_t>(desc + 84, 0);
     wr<uint64_t>(desc + 88, 1);
+    return 0;
+}
+// 146f9b/147311 query IID_IDXGIOutput6 at248f138; native aliases the same object and increments its reference.
+uint64_t hostOutputQueryInterface(uint64_t output, uint64_t riid, uint64_t result) {
+    constexpr uint8_t kOutput6[16] = {0xe8, 0x46, 0x83, 0x06, 0xec, 0xaa, 0x84, 0x4b,
+                                      0xad, 0xd7, 0x13, 0x7f, 0x51, 0x3f, 0x77, 0xa1};
+    checkObject(output, ComObject::Output, "OutputQueryInterface");
+    checkIid(riid, kOutput6, "OutputQueryInterface");
+    if (!result) fatal("boot: missing output interface storage");
+    ++gComObjects.at(output).refs;
+    wr<uint64_t>(result, output);
+    return 0;
+}
+// 1472a1 asks MONITORINFO40 after display initialization; native full/work rectangles match, LastError preserved.
+uint64_t hostGetMonitorInfoA(uint64_t monitor, uint64_t info) {
+    if (!gOutputInitialized || monitor != 1 || rd<uint32_t>(info) != 40)
+        fatal("boot: unmeasured monitor information request");
+    constexpr uint32_t kInfo[9] = {0, 0, 1920, 1080, 0, 0, 1920, 1080, 1};
+    for (uint64_t k = 0; k < std::size(kInfo); ++k) wr<uint32_t>(info + 4 + 4*k, kInfo[k]);
+    return 1;
+}
+// DXVK GetDisplayModeList1 flags0 on the headless reference output:31 modes; format is the requested enum.
+uint64_t hostGetDisplayModeList1(uint64_t output, uint64_t format, uint64_t flags, uint64_t count, uint64_t rsp) {
+    checkObject(output, ComObject::Output, "GetDisplayModeList1");
+    const uint32_t f = static_cast<uint32_t>(format);
+    if (flags || !count) fatal("boot: unmeasured display-mode flags/count");
+    if (f == 0) { wr<uint32_t>(count, 0); return 0; }
+    if (f != 28 && f != 29 && f != 24 && f != 10 && f != 87 && f != 27)
+        fatal("boot: unmeasured display-mode format " + std::to_string(f));
+    constexpr uint32_t kModes[31][7] = {
+        {320, 200, 60000, 1000, 1, 0, 0},
+        {320, 240, 60000, 1000, 1, 0, 0},
+        {640, 350, 60000, 1000, 1, 0, 0},
+        {640, 400, 60000, 1000, 1, 0, 0},
+        {640, 480, 60000, 1000, 1, 0, 0},
+        {720, 400, 60000, 1000, 1, 0, 0},
+        {720, 480, 60000, 1000, 1, 0, 0},
+        {768, 480, 60000, 1000, 1, 0, 0},
+        {800, 500, 60000, 1000, 1, 0, 0},
+        {800, 600, 60000, 1000, 1, 0, 0},
+        {864, 486, 60000, 1000, 1, 0, 0},
+        {928, 580, 60000, 1000, 1, 0, 0},
+        {960, 540, 60000, 1000, 1, 0, 0},
+        {960, 600, 60000, 1000, 1, 0, 0},
+        {1024, 576, 60000, 1000, 1, 0, 0},
+        {1024, 768, 60000, 1000, 1, 0, 0},
+        {1152, 720, 60000, 1000, 1, 0, 0},
+        {1152, 864, 60000, 1000, 1, 0, 0},
+        {1280, 720, 60000, 1000, 1, 0, 0},
+        {1280, 800, 60000, 1000, 1, 0, 0},
+        {1280, 960, 60000, 1000, 1, 0, 0},
+        {1280, 1024, 60000, 1000, 1, 0, 0},
+        {1368, 768, 60000, 1000, 1, 0, 0},
+        {1400, 1050, 60000, 1000, 1, 0, 0},
+        {1440, 900, 60000, 1000, 1, 0, 0},
+        {1440, 960, 60000, 1000, 1, 0, 0},
+        {1440, 1080, 60000, 1000, 1, 0, 0},
+        {1600, 900, 60000, 1000, 1, 0, 0},
+        {1680, 1050, 60000, 1000, 1, 0, 0},
+        {1920, 800, 60000, 1000, 1, 0, 0},
+        {1920, 1080, 60000, 1000, 1, 0, 0}
+    };
+    const uint64_t modes = rd<uint64_t>(rsp + 0x20);
+    hostSetLastError(18);  // native EnumDisplaySettings end:ERROR_NO_MORE_FILES, including count-only queries
+    if (!modes) { wr<uint32_t>(count, std::size(kModes)); return 0; }
+    const uint32_t capacity = rd<uint32_t>(count);
+    const uint32_t n = std::min<uint32_t>(capacity, std::size(kModes));
+    for (uint32_t k = 0; k < n; ++k) {
+        for (uint32_t j = 0; j < 4; ++j) wr<uint32_t>(modes + 32*k + 4*j, kModes[k][j]);
+        wr<uint32_t>(modes + 32*k + 16, f);
+        for (uint32_t j = 4; j < 7; ++j) wr<uint32_t>(modes + 32*k + 4*(j+1), kModes[k][j]);
+    }
+    wr<uint32_t>(count, n);
+    return capacity < std::size(kModes) ? 0x887a0003 : 0;
+}
+// 1ecb768 current settings, dmSize0: native writes name through NUL and bytes64..187; preserves both tails.
+uint64_t hostEnumDisplaySettingsW(uint64_t device, uint64_t mode, uint64_t settings) {
+    if (!gOutputInitialized || !device || wideString(device) != "\\\\.\\DISPLAY1" ||
+        static_cast<uint32_t>(mode) != 0xffffffff || !settings || rd<uint16_t>(settings + 68))
+        fatal("boot: unmeasured display settings request");
+    for (uint64_t k = 64; k < 188; k += 4) wr<uint32_t>(settings + k, 0);
+    writeWide(settings, "Wine Display Driver");
+    wr<uint16_t>(settings + 64, 0x401);
+    wr<uint16_t>(settings + 66, 0x401);
+    wr<uint16_t>(settings + 68, 188);
+    wr<uint32_t>(settings + 72, 0x7c00a0);
+    wr<uint32_t>(settings + 168, 32);
+    wr<uint32_t>(settings + 172, 1920);
+    wr<uint32_t>(settings + 176, 1080);
+    wr<uint32_t>(settings + 184, 60);
+    return 1;
+}
+// 15b94e8 SM_REMOTESESSION: native Wine returns0 and preserves LastError on first/repeated calls.
+uint64_t hostGetSystemMetrics(uint64_t metric) {
+    if (static_cast<uint32_t>(metric) != 0x1000) fatal("boot: unmeasured system metric " + std::to_string(metric));
+    return 0;
+}
+// Native output6 desc:10-bit/SRGB, measured chromaticities/luminances; four trailing padding bytes untouched.
+uint64_t hostGetOutputDesc1(uint64_t output, uint64_t desc) {
+    hostGetOutputDesc(output, desc);
+    constexpr uint32_t kMetadata[13] = {0xa, 0x0, 0x3f23d70a, 0x3ea8f5c3, 0x3e99999a, 0x3f19999a, 0x3e19999a, 0x3d75c28f, 0x3ea01a37, 0x3ea872b0, 0x3f000000, 0x43870000, 0x43870000};
+    for (uint64_t k = 0; k < std::size(kMetadata); ++k) wr<uint32_t>(desc + 96 + 4*k, kMetadata[k]);
     return 0;
 }
 // IDXGIAdapter::CheckInterfaceSupport at146d8d: native DXVK, IID_IDXGIDevice at248f158.
@@ -1800,7 +1903,10 @@ uint64_t hostCheckFeatureSupport(uint64_t device, uint64_t feature, uint64_t dat
     fatal("boot: CheckFeatureSupport of feature " + std::to_string(f));
 }
 uint64_t hostComRelease(uint64_t object) {
-    if (!gComObjects.erase(object)) fatal("boot: Release of an unknown object");
+    const auto it = gComObjects.find(object);
+    if (it == gComObjects.end()) fatal("boot: Release of an unknown object");
+    if (--it->second.refs) return it->second.refs;
+    gComObjects.erase(it);
     hostFree(object);
     return 0;
 }

@@ -382,6 +382,30 @@ static int openAdapters(void) {
     return 0;
 }
 
+// 15b94e8 checks SM_REMOTESESSION before testing remote-session registry keys.
+static int metrics(void) {
+    for(unsigned call=0;call<3;++call){
+        SetLastError(0xdeadbeef);
+        int result=GetSystemMetrics(SM_REMOTESESSION);
+        printf("Metric remote call %u result %d error %lu\n",call,result,GetLastError());
+    }
+    puts("COMPLETE");return 0;
+}
+
+// 1472a1 requests MONITORINFO size40 for output monitor identity1.
+static int monitor(void) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    for(unsigned fill=0;fill<2;++fill){
+        struct{MONITORINFO info;BYTE tail[16];} data;
+        memset(&data,fill?0xcd:0,sizeof data);data.info.cbSize=sizeof data.info;
+        SetLastError(0xdeadbeef);
+        BOOL result=GetMonitorInfoA((HMONITOR)(UINT_PTR)1,&data.info);
+        printf("Monitor fill %u result %d error %lu size %u bytes",fill,result,GetLastError(),(unsigned)sizeof data);
+        bytes(&data,sizeof data);puts("");
+    }
+    puts("COMPLETE");return 0;
+}
+
 // 147ab6 asks PER_MONITOR_AWARE_V2; GTA manifest and actual first/repeated process requests.
 static int dpi(void) {
     DPI_AWARENESS_CONTEXT context=GetThreadDpiAwarenessContext();
@@ -398,6 +422,8 @@ static int dpi(void) {
 int main(int argc, char** argv) {
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
+    if (argc >= 2 && !strcmp(argv[1], "--metrics")) return metrics();
+    if (argc >= 2 && !strcmp(argv[1], "--monitor")) return monitor();
     if (argc >= 2 && !strcmp(argv[1], "--dpi")) return dpi();
     if (argc >= 2 && !strcmp(argv[1], "--nvapi")) return nvapi();
     if (argc >= 2 && !strcmp(argv[1], "--gdi")) return gdi();

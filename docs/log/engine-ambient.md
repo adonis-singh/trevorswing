@@ -527,3 +527,28 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
 - Development boot now reaches the second output GetDesc at147241, before work-area/mode
   enumeration. Current fixtures under boot/{sdk-check,dpi-check,display-check}.log; native
   outputs under probe/{d3d_probe.display.out,dpi-display.out}. Runtime executes no DLL code.
+
+## 10-03 17:04 Output6 and display modes
+
+- SDK/DPI/display checkpoint3cee7c4a merged fbf18895 Linux/Windows PASS. Published SDK3,
+  DPI3, display10 contracts/0; shared boot reproduces147241 output GetDesc stop. No boot return.
+- Native Output6 QI at146f9b/147311 aliases its parent and increments the reference count;
+  releases return1 then0. Host COM objects now retain that reference rather than free on the
+  first Release. Native Desc1 writes measured 10-bit/SRGB/chromaticity/luminance words at96..147,
+  leaves its four padding bytes/tail; DeviceName suffix normalization remains explicit.
+- Warm GetMonitorInfoA size40 returns full/work rectangles0,0,1920,1080 and flag1; preserves
+  LastError. Native cold first query clears error0; excluded after matching DXGI setup order.
+- Mode-list1 flags0: formats28/29/24/10/87/27 share31 modes, with requested format written into
+  each32B row. Count query writes31; insufficient capacity fills that many entries and returns
+  MORE_DATA887a0003/countcapacity. Enough writes31/0. All nonempty queries set LastError18;
+  format0 returns empty/preserves error. Whole768-row poison buffers/count guards checked.
+- EnumDisplaySettingsW display1/current/dmSize0 copies name throughNUL, writes bytes64..187,
+  preserves name suffix40..63 and the220B structure's32-byte tail. Native header specs401,
+  size188,fields7c00a0;32bpp/1920x1080/60Hz. Initial broad prefix clearing failed the poison
+  fixture; fixed to preserve the name suffix. SM_REMOTESESSION4096 returns0/preserves error.
+- Combined61 native requests/0: aliases/release lifetime, descriptor guards, warm work area,
+  seven formats/count and six capacities each, current settings zero/CD, metrics first/repeats.
+  Identity/undefined output-name suffix normalization is labeled; this is not whole-byte
+  equivalence for that output string tail. Log:boot/output-modes-check.log; native d3d_probe
+  follows GTA's device-creation-before-output order. Current diagnostic stops EnumDisplayMonitors
+  return1477af; next step runs its translated GTA callback. No runtime graphics/boot return claim.
