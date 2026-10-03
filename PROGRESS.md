@@ -1706,3 +1706,9 @@ command trees/2.8M checks0; shared build/regression pending, no Feel claim. docs
 2026-10-04 01:42 anim-blend: root-from-start cache b45081252 Linux/WindowsPASS, pose/facing/Run/Ground/
 Perch/Launch/Crawl8/8PASS. Native+portable400k trees/2.8M0; GraphFacing and ACKed crawl/launch5b0 reads now
 use actual controller cache. No render/Feel; docs/log/anim-blend.md and frame-root/from-start-final.
+
+## 2026-10-04 01:54 — Native boot reaches window-message wait (engine-ambient)
+
+Published28c3a3017 Linux/WindowsPASS:originalcallback1,600,000 calls/1,600,000 surroundingflags/windowobject/callerstack+getter checks0. ActualGPU/UIstartup nowreaches nativewindowworker WaitMessage(return1f43426). Windowcreate09c1040b4 actual4creations/2realdevicepaints/472 callback/rectangle/style/DPI/rejection/lifetime checks0 remains scopedUIservice proof. Fullboot has neverreturned; no liveworld/frame/Feel claim.
+
+Published a0392b829 binds actualXInput provider throughoriginalIAT2/3; vehicle/lead own originaladapter and actualSDLproducer. Published efa75021d nativeposted queue/guestWait/Peek passes61 originalMSG48+outputguards/newness/productionGPR/XMM/stack/error/lifetime checks0; a peekedoldmessage cannotwake, a reallaterpost wakes theparkedguest. TheactualSDL/nativepostedmessage producer remainsmandatory; sourceclock/point are not synthesized, system/key/timer/paint and lifecycle conversions remainrequired. Evidence scratch/engine-ambient/boot/{window-flags,message}-shared.log,boot-flags-shared.log and originalprobe/window-messages.out.
