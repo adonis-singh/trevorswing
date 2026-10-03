@@ -30,6 +30,7 @@
 #include "../../tests/common/recording.h"
 #include "../src/core/lifted/runtime.h"
 #include "../src/physics/ped/pedphys.h"
+#include "ped_fixture.h"
 #include "tse/gta_image.h"
 #include "tse/gta_capture.h"
 
@@ -170,6 +171,7 @@ void writeAccess(FILE* f, size_t n, const ts::Call& c, const tse::GtaCapture& pe
 }
 
 int main(int argc, char** argv) {
+    PedFixture physicsFixture(tse::pedphys::cameraHeading,tse::pedphys::cameraPitch);tse::traffic::TrafficServiceScope physicsServices(physicsFixture);
     if (argc < 5) {
         std::fprintf(stderr, "usage: %s <capture> <GTA dir> <out> [--inputs file] [--access out] <recording dir>...\n",
                      argv[0]);

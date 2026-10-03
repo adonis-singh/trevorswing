@@ -316,5 +316,5 @@ int main(int argc,char** argv) {
             return 1;
         }
     }
-    std::printf("entity passes:40000 retained calls/%llu service calls/%llu register-stack-state checks/0 differences PASS (controlled callees)\n",(unsigned long long)totalCalls,(unsigned long long)checks);return 0;
+    std::printf("entity passes:40000 calls/%llu service calls/%llu register-stack-state checks/0 differences PASS (controlled callees)\n",(unsigned long long)totalCalls,(unsigned long long)checks);return 0;
 }

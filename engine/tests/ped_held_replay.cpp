@@ -4,6 +4,7 @@
 //   tse_ped_held_replay <dir> [--missing out] [--trace out] [--serial out]
 #include "held_step.h"
 #include "../src/physics/ped/pedphys.h"
+#include "ped_fixture.h"
 
 #include <string>
 
@@ -26,6 +27,7 @@ held::Call pedCall(const char* hook, uint64_t rva, std::function<void(const ts::
 }  // namespace
 
 int main(int argc, char** argv) {
+    PedFixture physicsFixture;tse::traffic::TrafficServiceScope physicsServices(physicsFixture);
     const held::Call calls[] = {
         pedCall("pp_process", 0x1b67620,
                 [](const ts::Regs& r) { pp::processPhysics(r.rsp, r.rcx, r.xmm_f(1), r.r8, r.r9); }, true),

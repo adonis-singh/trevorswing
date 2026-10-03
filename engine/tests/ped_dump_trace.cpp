@@ -1013,7 +1013,7 @@ void patchAnswers() {
 }  // namespace tse::pedtask
 
 int main(int argc, char** argv) {
-    PedFixture physicsFixture;tse::traffic::TrafficServiceScope physicsServices(physicsFixture);
+    PedFixture physicsFixture(tse::pedphys::cameraHeading,tse::pedphys::cameraPitch);tse::traffic::TrafficServiceScope physicsServices(physicsFixture);
     if (argc < 3) {
         std::fprintf(stderr,
                      "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> [--snap file] [--missing out] [--trace out] "

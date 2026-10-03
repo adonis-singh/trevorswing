@@ -309,10 +309,9 @@ target_compile_options(tse_ped_replay PRIVATE -g)
 # tse_ped_dump_trace: the original code on recorded calls; --lifted also runs the translations (engine build of the
 # lifted runtime, on the natively mapped dump memory) and compares.
 add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
-                                  src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp
-                                  src/physics/ped/mover.cpp src/physics/ped/teb.cpp src/ped/motion_task.cpp
+                                  src/ped/motion_task.cpp
                                   src/core/lifted/crt.cpp)
-target_link_libraries(tse_ped_dump_trace tsrec tse_winemath tse_traffic)
+target_link_libraries(tse_ped_dump_trace tsrec tse_ped_runtime)
 target_include_directories(tse_ped_dump_trace PRIVATE include)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)
 # Existing ped trees exposed as full native CPU calls with mandatory guest TLS/services.
@@ -409,12 +408,11 @@ foreach(capture single xfade blend)
            ${CMAKE_SOURCE_DIR}/data/recordings/gta/compose_job_scripted_${capture} ${CMAKE_SOURCE_DIR}/data/engine/cache)
 endforeach()
 # tse_ped_held_replay: the ped physics translations (src/physics/ped) and the original code on a held GTA call.
-add_executable(tse_ped_held_replay tests/ped_held_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
-                                   src/physics/ped/process_physics.cpp src/physics/ped/teb.cpp)
+add_executable(tse_ped_held_replay tests/ped_held_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_ped_held_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_ped_held_replay PRIVATE include)
-target_link_libraries(tse_ped_held_replay tsrec tse_winemath)
+target_link_libraries(tse_ped_held_replay tsrec tse_ped_runtime)
 # GTA's collision bounds placed from the raw .ybn resources (src/physics/bounds, lift.py translation).
 add_library(tse_bounds STATIC src/physics/bounds/bounds.cpp)
 target_link_libraries(tse_bounds PUBLIC tse_winemath)
@@ -446,9 +444,8 @@ endforeach()
 target_compile_options(tse_camera_replay PRIVATE -g)
 # tse_ped_host_replay: the translations on an engine-built ped (mapGtaImage + tse::GtaCapture), no dump.
 add_executable(tse_ped_host_replay tests/ped_host_replay.cpp src/physics/gta_capture.cpp
-                                   src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp
-                                   src/physics/ped/teb.cpp src/core/lifted/crt.cpp src/core/gta_image.cpp
+                                   src/core/lifted/crt.cpp src/core/gta_image.cpp
                                    src/core/cache.cpp)
 target_include_directories(tse_ped_host_replay PRIVATE include)
-target_link_libraries(tse_ped_host_replay tsrec tse_winemath)
+target_link_libraries(tse_ped_host_replay tsrec tse_ped_runtime)
 target_compile_options(tse_ped_host_replay PRIVATE -g)
