@@ -369,3 +369,34 @@
   ClassInfo batches12fc8c0/12fc930 and ported their root-to-message math plus timed update boundary.
   Shared6f334565 small oracle initially4000 checks/99 mismatches; unordered drop-edge comparison and
   root Y operand order corrected, new shared run pending. RollLand is still not hosted.
+
+
+### 2026-10-03 14:18 — native RollLand hosting
+
+Shared38e063a9 AnimMotion frame oracle:200,000 cases/800,000 checks/0,
+600,000 field writes,75,144 rescaled clip clocks,46,239 timed updates. Tests include
+random/special floats and missing actor transforms; native294fa0 initializes the
+fallback identity. The earlier small-run failures remain recorded above; subsequent
+fixes preserve exact unordered comparisons/NaN operand order.
+
+RollLand hosting uses the inherited driver/processor and the new native phases,
+real graph events/root motion, mover messages, camera mode1/blend2, Idle/Run/jump/fall
+requests and RollLand state classification. The duplicated Layer0FrameRoot helper
+now calls the existing SwingAnim::frameRoot so its translation uses the step's
+starting root frame. Loop-wrap behavior remains explicitly incomplete in that API.
+
+Shared9aa7af67 Linux/Windows headcheck PASS; ground_host + wallcrawl_host PASS.
+Fastfall_Land_Roll41553f1f, native prior-fall tags kSpeed and kFallModeFastFall:
+Peter Idle39/Miles Idle34 after1.54m; both Run44 after8.01m, then Idle63.
+All four roll scenarios stay upright/on the floor180 frames, clear macro400 and
+request camera1/2 exactly once. Existing soft/hard standing/running landing,
+full Traversal jump and50m charged-jump scenarios pass. wallcrawl_host48/0.
+Evidence: data/build-head/9aa7af676eb159c7eb9f2387da11fc1b52d7107b/build/Testing/Temporary/LastTest.log.
+
+The fallback roll hash629b87a0 is absent from every installed traversal/base animset;
+no runtime class substitution was added. Initial test class5cd5161f Roll_ToHandspring
+has a genuine launch arc (+.423m Y/+.677m Z on frame1 in both installed tracks),
+so it cannot test a grounded roll. The native grounded class is tested separately.
+AllowRunTransitionEvent1f2f2bea is missing from graph_data.py's export filter;
+handoff to anim-blend posted14:17. Native Handspring launch/unused default path,
+full recorded RollLand replay and user Feel acceptance remain open.

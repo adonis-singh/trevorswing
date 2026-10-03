@@ -740,3 +740,14 @@ aim/root/rotated-seat checks,0 failures. Native GTA clip oracle24435755 checks/0
 passes. Inspected eight-frame skeleton sheet: seated steering/braking/reversing and vehicle entry/exit.
 Native task/seat/IK, textured Game integration and driving Feel evidence remain required.
 Logs and sheet under data/scratch/anim-blend/driving_*; details docs/log/anim-blend.md.
+
+## 2026-10-03 14:18 — native RollLand ground integration
+
+Shared9aa7af67: ground_host and wallcrawl_host PASS; Linux/Windows headcheck PASS.
+Peter/Miles use the native RollLand driver/processor, graph root phases, real mover
+and camera1/2. Four grounded roll scenarios: Idle39/34 after1.54m, or Run44 after8.01m
+then Idle63,180 upright floor frames and cleared landing macro. Existing normal/hard
+landings, full traversal jump and charged50m arc pass. AnimMotion frame exe oracle
+200k cases/800k checks/0 on38e063a9. Evidence docs/log/lead.md and published LastTest.log.
+Missing AllowRun event export, Handspring/default-path coverage, full recording replay
+and user Feel acceptance remain open. No render or acceptance claim.
