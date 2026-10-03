@@ -702,3 +702,12 @@ match installed DIB after BGRA conversion. Other selectors16/24/48/64 choose4/8/
 Outer probe exits139 afterCOMPLETE (not process pass). Native UI worker/thread
 constraint handed renderer/lead. Population requested full volatile register output;
 adding caller-owned CallbackRegisters export over existing dispatcher, no memory seed.
+
+21:18 emitter {entry_rsp} follows native CALL(g4-8)/tail(g4) in explicit call
+and import mappings; dispatcher restores caller-style g4 before expansion.
+Generated CALL/import-tail memory snippets compared with installed UCRT:300k
+calls/10.2M register/vector/whole-stack/overlap checks0 (`boot/entry-rsp-check.log`).
+Window resource reader retains measured32-bit exact-size group entries, decodes
+bottom-up BGRA toRGBA; native32px4096 bytes0 differences. LoadIconA now owns that
+asset and forwards its identity to native WNDCLASS. No fake window; other platform
+services remain stops. Native executor shared build is renderer-owned dependency.

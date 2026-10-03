@@ -23,6 +23,7 @@ unmapped indirect call, and every indirect jump that is not a jump table (a virt
 the lifted function of the tree its run-time target is, or liftBadTarget, which names the target and aborts (a replay
 then lists the targets to add to the tree, e.g. with --site INSN=@RVA).
 
+--call/--icall statements may use {entry_rsp}: the native callee entry stack, g[4]-8 for CALL and g[4] for tail JMP.
 --gs EXPR: gs-relative operands (TEB fields, e.g. the TLS array at gs:[0x58]) address EXPR + displacement.
 --pause STMT: a pause instruction (a spin-wait for another thread) runs STMT; without it, nothing.
 --stack: size of the translation's private stack (default 0x2000; entry rsp 0x1000 below its top, the top 0x1000
@@ -1551,11 +1552,15 @@ class Lifter:
         self.one(legacy)
         E(f"{self.xreg(d)} = vt; }}")
 
+    @staticmethod
+    def host_statement(statement, tail=False):
+        return statement.replace("{entry_rsp}", "g[4]" if tail else "(g[4] - 8)")
+
     def icall(self, slot, rva, tail=False):
         """Call through an import slot: its --icall statement, or the engine's copy of the Wine ucrtbase function.
         With --open-sites a function pointer in .data is called through liftDispatch."""
         if slot in self.icalls:
-            return self.icalls[slot]
+            return self.host_statement(self.icalls[slot], tail)
         name = imports().get(slot)
         if name is None and self.im.section_of(slot) == ".00cfg":
             # Control Flow Guard: the check pointer is a ret, the dispatch pointer a jmp rax
@@ -1594,7 +1599,8 @@ class Lifter:
         shared register file (the call pushes its return address ret, the exe's at its base G, the callee's ret pops
         it; code reads it back as stale stack, e.g. the w lane of a vector it builds from three floats)."""
         if t in self.calls:
-            return self.calls[t] + " goto Lret;" if tail else f"wr<uint64_t>(g[4] - 8, G({ret - BASE:#x}ull)); " + self.calls[t]
+            stmt = self.host_statement(self.calls[t], tail)
+            return stmt + " goto Lret;" if tail else f"wr<uint64_t>(g[4] - 8, G({ret - BASE:#x}ull)); " + stmt
         if t in self.prog.externs:
             fn = f"lift_{t:x}"
         elif not self.prog.follow:
@@ -1735,7 +1741,7 @@ def main():
                 print(f"    case {f:#x}: f{f:x}(c); return;")
         # g[4] in a --call statement is the rsp at the call; here it points at the pushed return address
         for f, stmt in sorted(prog.calls.items()):
-            print(f"    case {f:#x}: g[4] += 8; {stmt} g[4] -= 8; return;")
+            print(f"    case {f:#x}: g[4] += 8; {Lifter.host_statement(stmt)} g[4] -= 8; return;")
         print("    default: liftBadTarget(site, target);")
         print("    }")
         print("}")
