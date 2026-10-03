@@ -21,7 +21,11 @@ for root in roots:
     p=Path(f'engine/src/physics/ped/{root}.inc')
     args=shlex.split(p.read_text().splitlines()[1][3:])
     args[args.index('--gs')+1]='pedTeb()'
-    if not any(args[i]=='--export' and args[i+1]==root for i in range(len(args)-1)):args+=['--export',root]
+    if root=='1077ec0':
+        # Simulator owns this existing shared C export; colliderCall invokes the local retained root.
+        for i in range(len(args)-2,-1,-1):
+            if args[i]=='--export' and args[i+1]==root:del args[i:i+2]
+    elif not any(args[i]=='--export' and args[i+1]==root for i in range(len(args)-1)):args+=['--export',root]
     for k in range(len(args)-1):
         if args[k] not in ('--call','--icall'):continue
         address=args[k+1].split('=')[0]
