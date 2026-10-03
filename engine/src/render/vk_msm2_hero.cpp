@@ -59,11 +59,14 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
     std::vector<uint32_t> constants(std::max<size_t>(516, (mat.data.constants.size() + 3) & ~size_t(3)));
     std::memcpy(constants.data(), mat.data.constants.data(), mat.data.constants.size() * 4);
     std::vector<uint32_t> heap(24);
+    // Eye-lens graph RDEF: MatBuilderLoDHintCBuffer b12, 16 B, m_LoDHintZero +0 and padding +4.
+    std::vector<uint32_t> lodHint(4);
     for (uint32_t i = 0; i < 32; ++i) heap[i / 2] |= i << (16 * (i % 2));
     for (uint32_t i = 0; i < 16; ++i) heap[16 + i / 2] |= i << (16 * (i % 2));
     using K = Programs::BufferKind;
     Programs::Resources r = frame.globals;
-    r.buffers.insert(r.buffers.end(), {{{0, 1}, K::Uniform, &draw}, {{0, 13}, K::Uniform, &constants}, {{0, 15}, K::Uniform, &heap},
+    r.buffers.insert(r.buffers.end(), {{{0, 1}, K::Uniform, &draw}, {{0, 12}, K::Uniform, &lodHint},
+                                     {{0, 13}, K::Uniform, &constants}, {{0, 15}, K::Uniform, &heap},
                                      {{1, 78}, K::UniformTexel, &m.vertices, VK_FORMAT_A2B10G10R10_UNORM_PACK32},
                                      {{1, 79}, K::UniformTexel, &m.vertices, VK_FORMAT_R16G16B16A16_SINT},
                                      {{1, 94}, K::UniformTexel, &m.vertices, VK_FORMAT_R16G16B16A16_SINT},
