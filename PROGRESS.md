@@ -1357,3 +1357,15 @@ Native knot prerequisites:102 installed headers/918 fields0; classified placemen
 still pending. Details and failed/corrected motion-reader logs:docs/log/engine-render.md.
 
 - 2026-10-03 23:38 engine-ambient: Native window adapter904de0fc7 Linux/WindowsPASS;4 actual PlatformWindow creations/166 callback/live rectangle/style/DPI/rejection/lifetime checks0 on UI executor. Installed icon retained, construction callbacks run on requesting guest. Original GTA WndProc now reaches WM_CREATE input router6d8cdc/GetKeyboardLayout. Focus/position/message pump remain explicit gaps; boot has not returned. Evidence data/scratch/engine-ambient/boot/window-create-shared.log,boot-window-shared.log.
+
+## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
+
+Fresh GTA seeds now use the native previous-view camera activation, consumed
+once after binding the world; recorded Swing/Wall and standalone defaults
+retain their prior path. Shared2dd83c8b9 Linux/WindowsPASS, camera seed/activate/
+blend,ground,crawl,padscript6/6PASS. Rolled-GTA flat-floor charge/cancel/unwind
+first visible step1.741mm versus raw Follow0.630m; charge42/jump180/handback291,
+cancel80/unwind85 unchanged. Integration fixture only; actual capture pending.
+Native device clock capture later shows plugin and vehicle input consumption
+one frame after raw device return; authored dt alignment still needs the
+harness's explicit consumer-clock proof. No Feel/READY. docs/log/host-integration.md.

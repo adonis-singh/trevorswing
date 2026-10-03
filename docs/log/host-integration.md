@@ -230,8 +230,8 @@ negative. Final shared bb0bbc377 Linux/WindowsPASS. Native query/set20005 checks
 
 Code4841b63bf queuedcaeff6660, mergedfe94513b6. `padscript_device PATH N` arms
 plugin timing at a future native GET_FRAME_COUNT N. The harness recorder owns
-XInput and arms the same expanded rows at N; native frame-N selects both the
-actual input row and its optional MSM2 dt. The plugin retains existing forced
+XInput and arms expanded rows at its device-return frame N. Plugin frame-N
+selects timing/events; actual input consumption is audited separately below. The plugin retains existing forced
 entry/camera events, clears software injection and performs no device-mode
 SETNEXT/frontend writes or held-A jump shim. The existing software path still
 injects one frame ahead and completes on the last read frame. Past starts,
@@ -299,3 +299,40 @@ for lead review/ownership ACK: defaultfalse Seed flag, natural GTA true,
 recorded Swing/Wall false; previous native node queued on placeCamera and
 consumed once after World bind before first CameraEnter/cameraFrame. The
 existing actual-native blend API is50048 words0. Do not apply before ACK.
+
+
+## 10-04 00:01 — Fresh GTA camera entry and device consumption phase
+
+Lead transferred narrow Seed/placeCamera/first-bind ownership at23:41. Code
+aa27ef21c +2dd83c8b9 sets externalCamera only for fresh GTA camera seeds;
+recorded Swing/Wall and default standalone seeds retain false. The placed native
+CameraNode is held until the first bound CameraWorld, then consumed once by the
+checked native activateFrom API before CameraEnter/cameraFrame. The node getter
+returns actual placed state/lens; no metadata reconstruction. Lead's distinct
+Output TM801 gravity field remains outside this change.
+
+Shared2dd83c8b962b20ffb727aadbe5448b3999c2a1cc Linux/WindowsPASS;
+ground_host,wallcrawl_host,camera_seed_oracle,padscript_host and native
+camera_activate_oracle/camera_blend_oracle6/6PASS. Captured rolled-GTA view on a
+flat-floor fixture: charge/cancel/unwind each first visible position step
+0.001740658m versus raw Follow0.629837155m. Charge42/jump180/handback291,
+cancel80 and unwind85 unchanged; full charge reaches50m. This is an integration
+fixture, not the live0.0575m diagnostic or a Feel claim. Logs camera/
+entry-node-{build,tests}.log and entry-native-tests.log. Earlier missing-node
+accessor build failure retained in entry-build.log.
+
+Corrected a read-only audit error immediately: plugin CSV buttons is decimal,
+so32768 is Y; interpreting it as hex falsely reported no frontend input. Actual
+exit-device-clock-1003 plugin readPad has Y on native3402..3413 and3714..3725,
+relative rows1..12/313..324. These match native vehicle consumer frames exactly;
+raw device returns are0..11/312..323. Harness all128 decision live timers are
+last PAD watch+1. Thus the624-row clock identity proves raw device return timing,
+not authored dt/input consumption alignment. No raw XInput bypass or alias patch
+is needed. Evidence scratch/host-integration/device-plugin-phase.json plus
+recording control-clock-observation.json.
+
+Proposed harness contract: raw recorder startsN, plugin padscript_device starts
+at the observed consumer frameN+1, retaining the command's existing semantics.
+Harness must validate actual A/B/RT/stick and authored dt before mixed motion;
+no guessed universal offset or unchanged capture retry. Prior camera and replay
+failures stay retained; no READY.
