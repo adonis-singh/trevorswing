@@ -102,6 +102,19 @@ Reports: data/scratch/engine-traffic/init5_{report,intervals,writers}.txt; check
 Diagnostic contact sheet: data/screenshots/gta/init_5/contact.jpg, inspected (Trevor stands idle at Legion Square
 after the boot screens); no traversal is shown.
 
+The candidate scan completed: 1,158 samples have RIP-relative stores (5,119 store/sample associations, including
+overlapping writes). Important pool/factory candidates in the CStreaming-to-CObjectPopulationNY core gap:
+
+| Global sample | Owning function | Store instruction |
+|---|---|---|
+| +0x434a958 ped factory | 0xd4ef80 / 0xd4f000 | 0xd4eff3 / 0xd4f01a |
+| +0x434d128 ped pool | 0x3030 / 0x4450 | 0x30d8 / 0x452d |
+| +0x435f240 vehicle pool | 0xecf8e0 / 0xed0350 | 0xecf924 / 0xed0371 |
+
+CPedPopulation(session)'s +0x434d338 has an allocation store at 0xd6a76f in its init 0xd6a6d0, and a shutdown store
+at 0xd6a89c in 0xd6a880. CPopCycle(after map)'s +0x43528c8 has stores in 0xd90100 (0xd9011d/0xd90144/0xd90154)
+and 0xdae890 (0xdb0917). These candidates still need an executed trace to assign the writer definitively.
+
 ## Update tree layout
 
 - Group: vtable 0x248fce0 (dtor 0x15c210, Update 0x15c260: runs each child's vf1 in list order). Element: vtable

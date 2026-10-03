@@ -20,7 +20,8 @@ then Trevor idle in underwear at Legion Square. This is a boot diagnostic, with 
 candidate static stores, not executed-writer attribution. It uses the installed exe's initial .data, not the
 decrypted dump's live .data. On traffic_23/held/veh_population.4509.bin: 1,749 eight-byte samples, 924 changed
 from file state; 395 already changed before the first snapshot. Checks in init5_checks.txt; reports
-init5_report.txt, init5_intervals.txt, init5_writers.txt (candidate scan in progress).
+init5_report.txt, init5_intervals.txt, init5_writers.txt. Candidate scan complete: 1,158 samples have direct
+RIP-relative stores, 5,119 store/sample associations; pool/factory candidates added to skeleton.md.
 
 Coordination: engine-ambient owns the translated whole boot/init chain; engine-vehicle owns vehicle CModelInfo
 registration, handling and fragment setup. I keep the population/ped state inventory and traffic replays.
