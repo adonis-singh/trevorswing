@@ -73,14 +73,14 @@ void TmClearDiveState(TransitionManager& tm) {
 }
 
 void TmStateChange(TransitionManager& tm, bool nextIsJump) {
-  const int32_t ae0 = TmGet<int32_t>(tm, 0xae0);
-  if (ae0 == 3) TmSet<int32_t>(tm, 0xae0, 2);
-  else if (ae0 != 0) TmSet<int32_t>(tm, 0xae0, nextIsJump ? ae0 - 1 : 0);
+  const uint32_t ae0 = TmGet<uint32_t>(tm, 0xae0);
+  if (ae0 == 3) TmSet<uint32_t>(tm, 0xae0, 2);
+  else if (ae0 != 0) TmSet<uint32_t>(tm, 0xae0, nextIsJump ? ae0 - 1 : 0);
   TmSet<float>(tm, 0x9c, std::bit_cast<float>(0x3e4ccccdu));
   TmSet<uint16_t>(tm, 0xa54, 0);
   TmSet<uint8_t>(tm, 0xa56, 0);
-  const int32_t a88 = TmGet<int32_t>(tm, 0xa88);
-  TmSet<int32_t>(tm, 0xa88, a88 == 0 ? 0 : a88 - 1);
+  const uint32_t a88 = TmGet<uint32_t>(tm, 0xa88);
+  TmSet<uint32_t>(tm, 0xa88, a88 == 0 ? 0 : a88 - 1);
   TmSet<int32_t>(tm, 0xa7c, 0);
 }
 
