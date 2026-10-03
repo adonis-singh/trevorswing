@@ -805,3 +805,8 @@ checks and1710-event resolver pass with existing numeric tolerances. The925-post
 byte-identical; runtime openat trace shows no Spider-Man2.exe read. Inspected reference sheet shows Miles
 perched, street swinging and wall-running. Positioned mix and native gameplay output remain open.
 Evidence docs/log/swing-port.md and data/scratch/swing-port/audio/codebooks-*.log, sheet_analysis.jpg.
+
+## 2026-10-03 15:55 — GTA/native hero shadow receiver bridge (engine-render)
+
+Sharedc0f866da Linux/Windows headcheck PASS; msm2_shadow_test284256 packed comparisons/0 over24 external GPU frames.
+Native t99 UNORM22 consumes the existing GTA CSM/cloud/fog-height resolve at hero depth, with no submission/upload/readback inside frame batches. Cloud mip derivatives and empty-depth helper behavior checked; six dusk/night world renders byte-identical to pre-refactorf88ab0b2. Contact sheet inspected: static downtown views, hidden character. Evidence data/scratch/engine-render/shadow; docs/log/engine-render.md. Actual Game/Renderer frame wiring and remaining lighting bindings stay in progress; no Feel/acceptance claim.
