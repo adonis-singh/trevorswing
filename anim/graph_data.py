@@ -141,6 +141,11 @@ FLOAT_FIELDS = {
     0x6BB904B2,  # SwingTroughEvent MaxRiseAngle (+0x138)
     0xE57D12EA,  # SwingTroughEvent StartRiseTime (+0x13c)
 }
+# Native HeroTransition flags: names at .data 0x9ac67d0, values at 0x9ac67b0. The asset stores a string array.
+TRANSITION_FLAGS = {
+    "kDefensive": 0x01, "kOffensive": 0x02, "kMove": 0x04, "kFall": 0x08,
+    "kActiveFinisher": 0x10, "kSlottedAbilities": 0x20, "kParry": 0x40,
+}
 
 
 def payload_fields(d, base, p):
@@ -154,6 +159,19 @@ def payload_fields(d, base, p):
         q += -(q - base) % 4
     out = []
     for h, flags, _, nt in heads:
+        if flags & 1 and h == 0x6B90827D:
+            assert nt == config.T_STRING, "AllowedTransitions must contain enum names"
+            mask, count = 0, flags >> 4
+            if not count:
+                q += 1
+            for _ in range(count):
+                ln, = struct.unpack_from("<I", d, q)
+                name = d[q + 16:q + 16 + ln].decode("utf-8")
+                mask |= TRANSITION_FLAGS[name]
+                q += 16 + ln + 1
+                q += -(ln + 1) % 4
+            out.append((h, mask))
+            continue
         assert not flags & 1, f"array field {h:#x}"
         if nt == config.T_STRING:
             ln, crc = struct.unpack_from("<II", d, q)
