@@ -1,8 +1,5 @@
 // HeroTransitionManager vf131 0x111e330: the ZipToWall request onto the targeting's wall target. docs/re/pointlaunch.md
 // section 6b.
-#include <cstdio>
-#include <cstdlib>
-
 #include "msm2/launch_wall.h"
 
 namespace msm2::launch {
@@ -10,6 +7,7 @@ namespace msm2::launch {
 namespace {
 
 uint8_t Bit(uint32_t v, int b) { return (v >> b) & 1; }
+Vec3 CrawlWorldTangent(const ledge::CurveXform& path, float t);
 
 }  // namespace
 
@@ -46,8 +44,9 @@ bool TransitionZipToWall(const TmFields& tm, uint32_t flags, WallTmQueries& q) {
     else
       lineAlways = we.LineAlways;
     if (we.Curve) {
-      std::fprintf(stderr, "TransitionZipToWall: LedgePath curve target (vf132 0x111ea60) not ported\n");
-      std::abort();
+      float t = 0.0f;
+      ledge::ClosestSplineWorld(*we.CurvePath, e->Pos, &t, nullptr, 8);
+      return q.CurveCrawl(tm, flags, *e, we, CrawlWorldTangent(*we.CurvePath, t));
     }
   }
 
@@ -158,6 +157,153 @@ bool TransitionZipToFloor(const TmFields& tm, uint32_t flags, WallTmQueries& q) 
     if (NegElev(d) * FloatFromBits(0x42652ee0) > 35.0f) b.F80 = 2;
   }
   return q.RequestGround(td);
+}
+
+// Shape membership 0x2df8f30. Scale the inverse rows before applying the point, as the exe does.
+bool CrawlRegionContains(const CrawlRegion& r, const Vec3& point, float height) {
+  const Mat4 inv = InverseRigid(r.World);
+  const Vec3 s = {1.0f / r.Half.x, 1.0f / r.Half.y, 1.0f / r.Half.z};
+  const auto local = [&](int k, float scale) {
+    const float* m = reinterpret_cast<const float*>(&inv);
+    return (scale * m[12 + k] + point.z * (scale * m[8 + k])) +
+           (point.x * (scale * m[k]) + point.y * (scale * m[4 + k]));
+  };
+  const Vec3 p = {local(0, s.x), local(1, s.y), local(2, s.z)};
+  switch (r.Shape) {
+    case 1: {
+      const auto fits = [](float x) {
+        const float clamp = fmin_sse(fmax_sse(x, -1.0f), 1.0f);
+        // vucomiss/jne treats unordered as equal in the original box branch.
+        return !(clamp < x || clamp > x);
+      };
+      return fits(p.x) && fits(p.y) && fits(p.z);
+    }
+    case 2: return !((p.y * p.y + p.x * p.x) + p.z * p.z >= 1.0f);  // setb: unordered passes
+    case 3:
+      return !(p.z * p.z + p.x * p.x > 1.0f) && p.y >= -1.0f && !(p.y > 1.0f);
+    case 4: {
+      const float y = (p.y - fmin_sse(fmax_sse(float(FlipSign(height)), p.y), height)) / (1.0f - height);
+      return !((p.x * p.x + y * y) + p.z * p.z > 1.0f);
+    }
+    default: return false;
+  }
+}
+
+bool CrawlSplineUp(const CrawlSplineTarget& target, const Vec3& point, Vec3* up, SplineCrawlQueries& q) {
+  const Vec3 p = target.Path ? ledge::ClosestSplineWorld(*target.Path, point, nullptr, nullptr, 8) : point;
+  const CrawlRegion* region = q.CrawlUpRegion(target.Region);
+  if (!region || !CrawlRegionContains(*region, p, 0.5f)) return false;
+  *up = {region->World.r[1].x, region->World.r[1].y, region->World.r[1].z};
+  return true;
+}
+
+namespace {
+
+Vec3 CrawlPlaneDirection(const Vec3& v, const Vec3& axis) {
+  const float dot = (v.x * axis.x + v.y * axis.y) + v.z * axis.z;
+  return Norm({v.x - dot * axis.x, v.y - dot * axis.y, v.z - dot * axis.z});
+}
+
+Vec3 CrawlWorldTangent(const ledge::CurveXform& path, float t) {
+  const Vec3 d = ledge::Tangent(path.curve, t);
+  const Mat4& m = path.m;
+  return {(d.y * m.r[1].x + d.x * m.r[0].x) + d.z * m.r[2].x,
+          (d.y * m.r[1].y + d.x * m.r[0].y) + d.z * m.r[2].y,
+          (d.y * m.r[1].z + d.x * m.r[0].z) + d.z * m.r[2].z};
+}
+
+struct CrawlRayLifetime {
+  SplineCrawlQueries& q;
+  explicit CrawlRayLifetime(SplineCrawlQueries& queries) : q(queries) { q.CrawlRayBegin(); }
+  ~CrawlRayLifetime() { q.CrawlRayEnd(); }
+};
+
+}  // namespace
+
+bool TransitionZipToSplineCrawl(const TmFields& tm, uint32_t flags, const EntHandle& actor,
+                                const Vec3& point, const Vec3& axis, bool nearCurve,
+                                const WallEntity* markup, SplineCrawlQueries& q) {
+  const CrawlSplineTarget* target = q.CrawlSpline(actor);
+  if (!target) return false;
+  CrawlRayLifetime ray(q);
+  Vec3 up = {0.0f, 1.0f, 0.0f}, hit;
+  Vec3 direction;
+  if (CrawlSplineUp(*target, point, &up, q)) {
+    direction = CrawlPlaneDirection(up, axis);
+    if (!q.CrawlRay(point + direction * 0.5f, point - direction * target->Radius, &hit)) return false;
+  } else if (nearCurve) {
+    if (!target->Path) return false;
+    const Vec3 p = ledge::ClosestSplineWorld(*target->Path, point, nullptr, nullptr, 8);
+    const Vec3 radial = target->Invert ? point - p : p - point;
+    const Vec3 d = CrawlPlaneDirection(radial, axis);
+    if (!q.CrawlRay(point - d * 0.5f, point + d * 0.5f, &hit)) return false;
+    direction = -d;
+  } else {
+    direction = CrawlPlaneDirection(tm.Eye - point, axis);
+    if (!q.CrawlRay(point + direction * 0.5f, point - direction * target->Radius, &hit)) return false;
+  }
+
+  const bool ceiling = direction.y < -0.8f;
+  const bool floor = direction.y > 0.71f;
+  ZipToWallTD td = WallTdInit();
+  PointLaunchTD& b = td.Base;
+  b.Entity = q.EntityOf(target->Id);
+  b.Local = q.ToLocal(b.Entity, hit);
+  td.Normal = q.DirToLocal(b.Entity, direction);
+  uint8_t bits = Bit(flags, 12);
+  bits = uint8_t(bits << 1) | Bit(flags, 11);
+  bits = uint8_t(bits << 1) | Bit(flags, 1);
+  bits = uint8_t(bits << 1) | Bit(tm.F7d0, 11);
+  bits = uint8_t(bits << 1) | Bit(tm.F7d0, 19);
+  bits = uint8_t(bits << 1) | Bit(tm.F7d0, 20);
+  b.F82 = uint8_t(bits << 1) | (b.F82 & 0x81);
+  b.F83 = (b.F83 & 0xfe) | Bit(flags, 13);
+  b.F80 = 2;
+  TdAnims(b, tm.Hero, false, true, q);
+  TdAnim70(b, tm.Hero, true, q.Ledge(b.Entity), q);
+  if (b.F82 & 0x20) {
+    if (tm.Hero[1][1] < -0.7f) {
+      b.Anim6c = 0xa164811e;
+      b.Anim68 = 0xe07f6bab;
+      b.Anim60 = 0;
+    } else if (!(tm.Hero[1][1] >= 0.7f)) {
+      const float dot = (direction.y * tm.Hero[1][1] + direction.x * tm.Hero[1][0]) +
+                        direction.z * tm.Hero[1][2];
+      if (dot > 0.85f) {
+        b.Anim6c = 0x7288f63b;
+        b.Anim68 = 0xe07f6bab;
+        b.Anim60 = 0;
+      }
+    }
+  }
+  if (ceiling) b.Anim70 = 0x3255674c;
+  b.Anim74 = floor ? 0xff52b934 : ceiling ? 0x45f0577d : 0xba600e21;
+  td.Surface = target->Surface;
+  uint32_t reference = target->Reference;
+  if (markup) {
+    td.Line = q.CrawlLine(*markup);
+    td.LineAlways = markup->LineAlways;
+    if (markup->UseForward) {
+      const Vec4& f = markup->World.r[2];
+      const float dot = (f.y * axis.y + f.x * axis.x) + f.z * axis.z;
+      if (dot > 0.5f) reference = 1;
+      else if (dot < -0.5f) reference = 2;
+    }
+    if (q.ZipTargetId() == markup->Id) {
+      b.F85 |= 3;
+      q.ZipTargetClear();
+    }
+  }
+  if (reference == 1) td.Ref = q.DirToLocal(b.Entity, axis);
+  else if (reference == 2) td.Ref = q.DirToLocal(b.Entity, -axis);
+  else if (reference == 3 && target->Path) {
+    float t = 0.0f;
+    ledge::ClosestSplineWorld(*target->Path, point, &t, nullptr, 8);
+    Vec3 tangent = CrawlWorldTangent(*target->Path, t);
+    if (!(t < 0.5f)) tangent = -tangent;
+    td.Ref = q.DirToLocal(b.Entity, tangent);
+  }
+  return q.RequestWall(td);
 }
 
 }  // namespace msm2::launch
