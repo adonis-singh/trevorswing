@@ -45,6 +45,7 @@ void CallTrafficService(LiftCpu& cpu, uint64_t target, uint64_t entryRsp, bool i
 namespace {
 #include "lifted/f02a30.inc"
 #include "lifted/94ec30.inc"
+#include "lifted/ped_intelligence_init.inc"
 
 #include "lifted/dd2140.inc"
 #include "lifted/f7a350.inc"
@@ -71,6 +72,14 @@ void TaskReleaseCall(LiftCpu& cpu,uint64_t routine) {
     case 0x162b9d0: ff7a350::f162b9d0(cpu); return;
     case 0xcd3dc0: ff7a350::fcd3dc0(cpu); return;
     default: liftBadTarget(0x165c0a0,liftCode(routine));
+    }
+}
+
+void PedIntelligenceInit(LiftCpu& cpu,uint64_t routine) {
+    switch(liftCode(routine)) {
+    case 0xd69050: fd69050::lift_d69050(cpu); return;
+    case 0xd4e8d0: fd69050::lift_d4e8d0(cpu); return;
+    default: liftBadTarget(0xd69070,liftCode(routine));
     }
 }
 
