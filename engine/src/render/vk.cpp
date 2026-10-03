@@ -102,6 +102,8 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
     mutableTypes.mutableDescriptorType = VK_TRUE;
     if (msm2Programs) {
         f12.bufferDeviceAddress = VK_TRUE;
+        // Original CS_GenerateUberBrdfWorkQueues indexes its eight append UAV/counter texel buffers.
+        f12.shaderStorageTexelBufferArrayDynamicIndexing = VK_TRUE;
         f12.shaderUniformTexelBufferArrayNonUniformIndexing = VK_TRUE;
         f12.shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
         f12.shaderUniformBufferArrayNonUniformIndexing = VK_TRUE;
