@@ -160,9 +160,15 @@ unsigned handbackChecks(const pe::Image& image) {
         const float desired = -0.9f + float(i % 100) * 0.018f;
         const float sourceBias = -15.f + float(i % 101) * 0.3f;
         put(camera, 0x56c, sourceBias);
+        const float zoom = float(i % 5) * 0.25f;
+        const float alternateBias = 5.f;
+        metadata[0x64] = i % 2;
+        put(camera, 0x254, zoom);
+        put(camera, 0x584, alternateBias);
+        const float expectedBias = i % 2 ? (zoom * (alternateBias - sourceBias) + sourceBias) * kDeg : sourceBias * kDeg;
         const auto bias = gameplayPitchBias(image.base);
         ++checks;
-        if (!bias || std::bit_cast<uint32_t>(*bias) != std::bit_cast<uint32_t>(sourceBias * kDeg)) { ++bad; continue; }
+        if (!bias || std::bit_cast<uint32_t>(*bias) != std::bit_cast<uint32_t>(expectedBias)) { ++bad; continue; }
         alignas(16) unsigned char args[16]{}, context[0x20]{};
         put(args, 0, (desired - *bias) * 57.2957795f);
         put(args, 8, 1.f);
@@ -177,9 +183,14 @@ unsigned handbackChecks(const pe::Image& image) {
     vt[51] = image.va(0x1cbe50) + 1;
     ++checks;
     if (gameplayPitchBias(image.base)) ++bad;
+    put(camera, 0, uintptr_t(0));
+    ++checks;
+    if (gameplayPitchBias(image.base)) ++bad;
     put(director, 0x3c0, uintptr_t(0));
     ++checks;
     if (gameplayPitchBias(image.base)) ++bad;
+    ++checks;
+    if (gameplayPitchBias(0)) ++bad;
     put(reinterpret_cast<void*>(image.va(0x2e97778)), 0, uintptr_t(0));
     ++checks;
     if (gameplayPitchBias(image.base)) ++bad;
