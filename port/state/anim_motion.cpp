@@ -222,7 +222,7 @@ bool ZeroUnordered(const Vec3& v) {
 }
 Vec3 FrameVector(const Mat4& a, const Vec3& t) {
   return {float((sf(a.r[1].x) * t.y + sf(a.r[0].x) * t.x) + sf(a.r[2].x) * t.z),
-          float((sf(a.r[1].y) * t.y + sf(a.r[0].y) * t.x) + sf(a.r[2].y) * t.z),
+          float((sf(a.r[0].y) * t.x + sf(a.r[1].y) * t.y) + sf(a.r[2].y) * t.z),
           float((sf(a.r[1].z) * t.y + sf(a.r[0].z) * t.x) + sf(a.r[2].z) * t.z)};
 }
 Vec3 WarpPoint(const Mat4& a, const Vec3& t) {
@@ -236,7 +236,7 @@ void AnimMotionPhaseA(const AnimMotionDriver& d, float dt, AnimMotionFrameEnv& e
   bool stopped = false;
   if (!d.waitEnd) {
     float distance;
-    if (env.DropEdge(&distance)) stopped = sf(distance) < sf(0.4f);
+    if (env.DropEdge(&distance)) stopped = !(sf(distance) >= sf(0.4f)); // COMISS/CMOVB includes unordered
   }
   const Mat4* actor = env.ActorMatrix();
   const Mat4 a = actor ? *actor : Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};

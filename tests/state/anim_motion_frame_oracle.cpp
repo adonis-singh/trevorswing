@@ -116,6 +116,7 @@ int main(int argc, char** argv) {
   ts::Checker checker{"state_anim_motion_frame_oracle"};
   const int count = argc > 3 ? std::atoi(argv[3]) : 200000;
   uint32_t branches[4]{};
+  uint32_t diagnostics = 0;
   for (int i = 0; i != count; ++i) {
     AnimMotionDriver d{};
     d.updateTag = 0x12345678654321ull; d.actionTag = 0x87654321234567ull;
@@ -145,6 +146,15 @@ int main(int argc, char** argv) {
       c.log[0].clear(); c.log[1].clear();
       o.fn<void(MSABI*)(void*, float)>(phase ? 0x12c62d0 : 0x12c5ba0)(c.driver, dt);
       if (phase) AnimMotionPhaseB(d, dt, port); else AnimMotionPhaseA(d, dt, port);
+      if (c.log[0] != c.log[1] && diagnostics++ < 3) {
+        std::fprintf(stderr, "case%d phase%d branch%d wait%u drop%d distance%a, actor%d, scale%u dt%a\n",
+                     i, phase, branch, d.waitEnd, c.drop, c.distance, bool(get<uint64_t>(c.actor)), d.f17d, dt);
+        for (int who = 0; who != 2; ++who) {
+          std::fprintf(stderr, "%s:", who ? "exe" : "port");
+          for (uint8_t b : c.log[who]) std::fprintf(stderr, "%02x", b);
+          std::fprintf(stderr, "\n");
+        }
+      }
       checker.eq_bytes(c.log[0], c.log[1], phase ? "phase B calls" : "phase A motion/calls", i);
       // Phases own no persistent writes; compare every driver byte, including its base and padding.
       AnimMotionDriver relocated = d;
