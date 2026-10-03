@@ -3528,6 +3528,7 @@ private:
         if (move_ == Move::Ground) {
             if (ground_->state() == HostGround::State::Run) return "run";
             if (ground_->state() == HostGround::State::JumpLandIdle) return "jump_land_idle";
+            if (ground_->state() == HostGround::State::JumpLand) return "jump_land";
             return "idle";
         }
         if (air_.diving()) return "airdive";
@@ -3983,13 +3984,15 @@ private:
             case HostGround::State::Idle: return ZipState::Idle;
             case HostGround::State::Run: return ZipState::Run;
             case HostGround::State::JumpLandIdle: return ZipState::JumpLandIdle;
+            case HostGround::State::JumpLand: return ZipState::Ground;
             default: throw std::logic_error("ground: no active state for HTM state change");
         }
     }
 
     void nativeLanding(const LandRequest& request) {
         const auto* idle = std::get_if<st::JumpLandIdleData>(&request.data);
-        if (!idle) throw std::logic_error("ground: running/roll landing hosting is incomplete");
+        const auto* run = std::get_if<st::JumpLandData>(&request.data);
+        if (!idle && !run) throw std::logic_error("ground: roll landing hosting is incomplete");
         // AirDriver::check ran its driver/processor OnExits before returning this request.
         if (request.transform) {
             xf_ = *request.transform;
@@ -4001,7 +4004,8 @@ private:
         hostMover_.actor = xf_;
         hostMover_.frameDt(dt_);
         const GroundFrame f = groundFrameIn();
-        ground_->enterLanding(f, *idle, nativeGroundHost_);
+        if (idle) ground_->enterLanding(f, *idle, nativeGroundHost_);
+        else ground_->enterLanding(f, *run, nativeGroundHost_);
         stateChange(groundZipState());
         xf_ = hostMover_.actor;
         forward_ = pedForward(xf_);
@@ -4034,6 +4038,16 @@ private:
         bool groundJump(uint8_t type, uint32_t flags, float window) override {
             return st::TransitionGroundJump(o->tm(), type, flags, nullptr, nullptr, window, o->groundJumpWorld(),
                                             o->groundEnv_);
+        }
+        bool landingJump(uint8_t type, uint32_t flags, const st::SwingJumpData& data, float window) override {
+            return st::TransitionGroundJump(o->tm(), type, flags, nullptr, &data, window, o->groundJumpWorld(),
+                                            o->groundEnv_);
+        }
+        int32_t cameraMode() override { return o->camera_.controller().mode; }
+        void cameraLandBlend() override {
+            auto& c = o->camera_.controller();
+            c.eb0 = 1.0f;
+            c.ebb = 1;  // 0xf7dec0(controller, 1): eb0=max(1,0), ebb=1
         }
         bool wallEngage() override {
             o->groundWallCheck();

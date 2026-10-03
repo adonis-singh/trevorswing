@@ -97,6 +97,9 @@ struct Host final : GroundHost {
   bool fall(const Vec3&, bool force, bool) override { return (force || -0.07f > mover->contactTime) && (fell = true); }
   bool jump() override { return false; }
   bool groundJump(uint8_t, uint32_t, float) override { return false; }
+  bool landingJump(uint8_t, uint32_t, const st::SwingJumpData&, float) override { return false; }
+  int32_t cameraMode() override { return 0; }
+  void cameraLandBlend() override { std::abort(); }
   bool wallEngage() override { return false; }
   bool wallRun() override { return false; }
   bool webZip(uint32_t) override { return false; }
@@ -231,7 +234,8 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
 }
 #endif
 
-void landingScenario(const char* tuning, const char* buttons, const char* graph, const char* moverTuning, bool hard) {
+void landingScenario(const char* tuning, const char* buttons, const char* graph, const char* moverTuning,
+                     bool hard, bool running) {
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   msm2::mover::MoverStandard state;
@@ -269,10 +273,17 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
   data.f4e = data.f4f = 1;
   data.f51 = uint8_t(hard);
   data.idle.stance = 1;
-  int idle = -1;
+  auto runData = st::MakeJumpLandData(0);
+  runData.fallDist = data.fallDist;
+  runData.vy = data.vy;
+  runData.speed = hard ? 20.0f : 3.0f;
+  st::JumpLandF45(runData) = 1;
+  int idle = -1, ran = -1;
   for (int f = 0; f < 180; ++f) {
     const double now = 100.0 + double(f + 1) * host.dt;
-    input.frame({}, input.startTime() + double(f + 1) * host.dt, host.dt);
+    RawPad pad{};
+    pad.ly = running && f < 60 ? 32767 : 0;
+    input.frame(pad, input.startTime() + double(f + 1) * host.dt, host.dt);
     st::TmSet<Mat4>(tm, 0x6e0, mover.actor);
     st::TmSet<Vec3>(tm, 0x740, Vec3{0, 0, 1});
     tm.heroVel = st::MoverVelocity(*reinterpret_cast<const st::MoverStandard*>(&state), true);
@@ -283,11 +294,17 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
     input.update(tm, clock, ih);
     mover.frameDt(host.dt);
     GroundFrame frame{now, host.dt, host.dt, kCamera, 0, 0, &tm, &input, &ih, &aim, &tracker, &lock, &dropoff};
-    if (f == 0) ground.enterLanding(frame, data, host);
+    if (f == 0) {
+      if (running) ground.enterLanding(frame, runData, host);
+      else ground.enterLanding(frame, data, host);
+    }
     else if (!ground.frame(frame, host)) fail(Kind::Stand, f, "landing handed back to external locomotion");
-    if (f == 0 && ground.state() != HostGround::State::JumpLandIdle)
+    if (f == 0 && ground.state() != (running ? HostGround::State::JumpLand : HostGround::State::JumpLandIdle))
       fail(Kind::Stand, f, "landing did not enter its native state");
     if (f == 0 && ground.macro() != 0x40) fail(Kind::Stand, f, "landing macro flag missing");
+    if (f == 0 && anim.heroGraph().Tag(0x7e41973b) != (hard ? 0x3b482ae0 : 0xbe49abbe))
+      fail(Kind::Stand, f, "landing ignores captured soft/hard limits");
+    if (ground.state() == HostGround::State::Run && ran < 0) ran = f;
     if (ground.state() == HostGround::State::Idle && idle < 0) idle = f;
     surfaces.frame(floor, state.position, host.dt);
     mover.step(host.dt);
@@ -296,10 +313,11 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
     if (!anim.heroGraph().Current(0)) fail(Kind::Stand, f, "landing has no native graph class");
   }
   if (idle < 1) fail(Kind::Stand, idle, "landing never returned to Idle");
+  if (running && (ran < 1 || idle <= ran)) fail(Kind::Go, idle, "running landing did not enter Run before Idle");
   if (ground.macro() != 0) fail(Kind::Stand, 179, "landing retains its macro flag in Idle");
   if (msm2::abilitylock::Locked(lock, 0, 107.0)) fail(Kind::Stand, 179, "landing retains its hard-land lock");
-  std::printf("ground_landing: %s enters JumpLandIdle, returns Idle at %d, upright for 180 frames\n",
-              hard ? "hard" : "soft", idle);
+  std::printf("ground_landing: %s %s, Run %d, Idle %d, upright for 180 frames\n",
+              hard ? "hard" : "soft", running ? "JumpLand" : "JumpLandIdle", ran, idle);
 }
 
 }  // namespace
@@ -344,8 +362,10 @@ int main(int argc, char** argv) {
   if (go.runFrame < 0 || go.runFrame > 40) fail(Kind::Go, go.runFrame, "not in Run within 10 frames of the push");
   if (!(go.runDist >= 1.0f)) fail(Kind::Go, go.idleFrame, "under 1 m along +z");
   if (go.idleFrame < 0 || go.idleFrame > 90 + 45) fail(Kind::Go, go.idleFrame, "not back in Idle within 1.5 s");
-  landingScenario(argv[1], argv[2], argv[3], argv[4], false);
-  landingScenario(argv[1], argv[2], argv[3], argv[4], true);
+  landingScenario(argv[1], argv[2], argv[3], argv[4], false, false);
+  landingScenario(argv[1], argv[2], argv[3], argv[4], true, false);
+  landingScenario(argv[1], argv[2], argv[3], argv[4], false, true);
+  landingScenario(argv[1], argv[2], argv[3], argv[4], true, true);
 #ifdef TS_GROUND_TRAVERSAL
   if (argc == 6) {
     traversalScenario(argv[5], argv[3], false);

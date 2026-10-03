@@ -1087,7 +1087,7 @@ static bool IdleAllowed(const RunDriver& d, RunStateEnv& env) {
 }
 
 // Driver vf37 0x13054f0: the graph is past the stop's end +0x20c (not in phases 4 and 7).
-static bool PastStopEnd(const RunDriver& d, RunGroundEnv& env) {
+bool RunPastStopEnd(const RunDriver& d, RunGroundEnv& env) {
   if (d.phase == 7 || d.phase == 4 || 0.0f > d.f20c) return false;
   return env.GraphTime() >= d.f20c;
 }
@@ -1104,7 +1104,7 @@ bool RunGroundTransitions(const RunDriver& d, RunGroundEnv& env) {
                env.PerchEnter() || env.Tm1c0() || env.Parry() || env.Tm1f8()))
     return true;
   if (env.BotStruggle()) return true;
-  if (free && (env.Tm170(0.2f) || (PastStopEnd(d, env) && env.Tm688()) || env.WebYank() ||
+  if (free && (env.Tm170(0.2f) || (RunPastStopEnd(d, env) && env.Tm688()) || env.WebYank() ||
                env.WebZip(d.gait == kGaitWalk ? 2 : 0x102) || env.WebLineFire() || env.RunJump() || env.Roll(0.2f)))
     return true;
   if (env.Tm98()) return true;

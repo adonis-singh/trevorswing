@@ -121,6 +121,11 @@ struct Host final : RunHost {
   // The TM's own checks of these decline on a flat floor without buttons: no ledge, perch, wall or zip point.
   bool jump() override { return false; }
   bool idle(uint8_t, uint32_t, const Vec3*, float) override { return take(Exit::Idle); }
+  bool landingIdle(bool, bool, uint32_t) override { return take(Exit::Idle); }
+  bool run(int32_t) override { return false; }
+  bool landingJump(uint8_t, uint32_t, const st::SwingJumpData&, float) override { return false; }
+  int32_t cameraMode() override { return 0; }
+  void cameraLandBlend() override { std::abort(); }
   // TM vf17 0x1103a90(1, 0) stops only with the stick released (0.02 > +0x7d4) and +0x7c0 bit 4 clear.
   bool blockedStop() override { return !(tm->f7c0 >> 4 & 1) && 0.02f > tm->f7d4 && take(Exit::BlockedStop); }
   bool wallEngage() override { return false; }

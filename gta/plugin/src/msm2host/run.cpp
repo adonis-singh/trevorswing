@@ -87,8 +87,12 @@ struct HostRun::Impl {
     HostMover& hm;
     uint32_t (&rng)[4];
 
-    st::RunDriver d{};
-    st::RunProc p{};
+    st::JumpLandDriver landD{};
+    alignas(st::RunProc) st::JumpLandProc landP{};
+    st::RunDriver& d = landD.run;
+    st::RunProc& p = *reinterpret_cast<st::RunProc*>(&landP);
+    bool landing = false;
+    uint32_t flags = 0;  // HeroMacroState +0x4c, JumpLand sets/clears 0x40
     st::RunRestart restart{};
     bool active = false;
     double enterTime = 0, procEnterTime = 0;  // State +0xe0 of the driver and of the processor
@@ -173,11 +177,17 @@ struct HostRun::Impl {
 
     struct DriverEnv;
     struct ProcEnv;
+    struct LandProcEnv;
+    struct LandEnterEnv;
+    struct LandCheckEnv;
+    struct LandJumpEnv;
 };
 
 struct HostRun::Impl::ProcEnv final : st::RunProcEnv {
     Impl& m;
     explicit ProcEnv(Impl& i) : m(i) {}
+    uint32_t IdleAnim(const st::RunProc& p) override;
+    bool StopRate(st::RunProc& p, float* rate) override;
     bool HasGraph() override { return true; }
     uint32_t GraphU(uint32_t hash) override { return m.graph.Tag(hash); }
     void GraphTag(uint32_t hash, uint32_t v) override { m.graph.SetTag(hash, v); }
@@ -430,6 +440,14 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     void WallContactEnded(uint8_t) override {}  // STAND-IN: [cache+0x2b8] not hosted
 
     // RunFrameEnv
+    void PhaseEvents(st::RunDriver& d) override {
+        st::RunPhaseEvents(d, *this);
+        if (m.landing) st::RunAllowIdleTransitions(d, *this);  // JumpLand vf40 0x12e68f0
+    }
+    void SprintEffects(st::RunDriver& d, const st::RunFrameIn& in) override {
+        if (m.landing) st::JumpLandVf51(m.landD);
+        else st::RunFrameEnv::SprintEffects(d, in);
+    }
     void ComponentTick(float) override {}  // STAND-IN: 0x29ba030 driver batch
     void LiftFeet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
     bool IsMaryJane() override { return false; }
@@ -560,12 +578,150 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     }
 };
 
+namespace {
+st::RunEnterData landRunData(const st::JumpLandData& data) {
+    // JumpLanding/FallLanding construct Run's data with no forced direction; fields retain their recorded bytes.
+    const uint8_t* b = reinterpret_cast<const uint8_t*>(&data);
+    st::RunEnterData d{};
+    const auto read = [&](auto& out, size_t off) { std::memcpy(&out, b + off, sizeof out); };
+    read(d.startClip, 0x23); read(d.clip2a8, 0x27); read(d.turnClip, 0x2b); read(d.idleAnim, 0x2f);
+    read(d.forcedTime, 0x33); read(d.forcedGait, 0x37); read(d.forcedSprint, 0x3b); read(d.timer, 0x3f);
+    read(d.gaitIndex, 0x45); read(d.flags, 0x46);
+    return d;
+}
+}  // namespace
+
+struct HostRun::Impl::LandProcEnv final : st::JumpLandProcEnv {
+    Impl& m;
+    ProcEnv& base;
+    LandProcEnv(Impl& i, ProcEnv& b) : m(i), base(b) {}
+    void RunOnEnter(const st::JumpLandData& data) override {
+        st::RunProcEnter(m.p, m.mv(), m.f->now, landRunData(data), base);
+    }
+    void RunReset() override { st::RunProcInit(m.p, base); }
+    void RunOnExit() override { st::RunProcExit(m.p, base); }
+    uint32_t RunAnim() override { return st::RunProcIdleAnim(m.p, base.AvoidFlags()); }
+    bool RunVf25(float* rate) override { return st::RunProcStopRate(m.p, rate, base); }
+    int32_t Mode2a8() override { return 0; }  // no combat stance component
+    bool Flag(uint32_t bit) override { return (m.flags & bit) != 0; }
+    void SetFlag(uint32_t bit) override { m.flags |= bit; }
+    void ClearFlag(uint32_t bit) override { m.flags &= ~bit; }
+    bool Combat() override { return false; }
+    void RunLandLimits(float* fall, float* speed) override {
+        if (!m.tun->landLimits) throw std::logic_error("HostRun: landing requires TSRN0002");
+        *fall = m.tun->landLimits->fall;
+        *speed = m.tun->landLimits->speed;
+    }
+    void SetGraphVar(uint32_t name, uint32_t value) override { m.graph.SetTag(name, value); }
+    bool GraphHas(uint32_t anim) override { return m.graph.data().classes.count(anim) != 0; }
+    void Clear2d8() override {}  // no landing-effect component
+};
+
+uint32_t HostRun::Impl::ProcEnv::IdleAnim(const st::RunProc& p) {
+    if (!m.landing) return st::RunProcGraphEnv::IdleAnim(p);
+    LandProcEnv env(m, *this);
+    return st::JumpLandProcAnim(m.landP, env);
+}
+bool HostRun::Impl::ProcEnv::StopRate(st::RunProc& p, float* rate) {
+    if (!m.landing) return st::RunProcGraphEnv::StopRate(p, rate);
+    LandProcEnv env(m, *this);
+    return st::JumpLandProcVf25(rate, env);
+}
+
+struct HostRun::Impl::LandEnterEnv final : st::JumpLandEnterEnv {
+    Impl& m;
+    DriverEnv& base;
+    LandEnterEnv(Impl& i, DriverEnv& b) : m(i), base(b) {}
+    void RunOnEnter(const st::JumpLandData& data) override {
+        st::RunEnter(m.d, m.p, m.mv(), landRunData(data), m.frameIn(), base);
+    }
+    void RunReset() override { st::RunActivate(m.d, m.restart, m.mv(), base); }
+    int32_t CameraMode() override { return m.h->cameraMode(); }
+    void CameraLandBlend() override { m.h->cameraLandBlend(); }
+    void SubscribeEvents() override {}  // graph event dispatch in the hosted frame below
+};
+
+struct HostRun::Impl::LandJumpEnv final : st::JumpLandJumpEnv {
+    Impl& m;
+    LandJumpEnv(Impl& i) : m(i) {}
+    void TmSetA58(uint8_t events) override { st::TmSet<uint8_t>(m.tm(), 0xa58, events); }
+    bool Indoors() override { return false; }  // no indoor traversal restriction component
+    bool Tm2a8(uint8_t type, uint32_t flags, const st::SwingJumpData& data) override {
+        return m.exit(st::RunNext::kJump, m.h->landingJump(type, flags, data, 0.2f));
+    }
+    void TrackerJumped() override {
+        m.tracker().pad_76f |= 0x20;  // 0xf32200; event 568f249b has no hosted receiver yet
+    }
+    bool RunJump() override { return m.exit(st::RunNext::kJump, m.h->jump()); }
+};
+
+struct HostRun::Impl::LandCheckEnv final : st::JumpLandCheckEnv {
+    Impl& m;
+    ProcEnv& proc;
+    DriverEnv& base;
+    LandCheckEnv(Impl& i, ProcEnv& p, DriverEnv& b) : m(i), proc(p), base(b) {}
+    uint32_t ProcAnim() override { return proc.IdleAnim(m.p); }
+    bool ClipRanges(uint32_t anim, float* end, float* fall, float* length) override {
+        if (!m.graph.data().classes.count(anim)) return false;
+        const auto& clip = m.graph.Probe(anim);
+        const auto range = [&](uint32_t key) {
+            const auto e = m.graph.FirstEvent(clip, key);
+            return e ? e->time : -1.0f;
+        };
+        *end = range(0x3bff28c9);
+        *fall = range(0x4b4fc056);
+        *length = clip.duration;
+        return true;
+    }
+    uint32_t CurrentAnim() override { return uint32_t(base.CurrentClipId()); }
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    bool GraphA0() override { return m.graph.Current(0) != nullptr; }
+    bool GraphA8() override { return m.graph.NearEnd(0.0f, 0); }
+    bool GraphEvent() override { return base.LayerLooping(); }
+    bool Ready() override { return base.Ready(); }
+    float TimeInState() override { return base.TimeInState(); }
+    Vec3 MoverVelocity() override { return st::MoverVelocity(m.smv(), false); }
+    bool Lock128() override { return false; }  // no alert object
+    bool DriverVf37() override { return st::RunPastStopEnd(m.d, base); }
+    bool Jump() override {
+        LandJumpEnv env(m);
+        return st::JumpLandJump(m.landD, env);
+    }
+    bool Tm6f8() override { return false; }
+    bool Tm700() override { return false; }
+    bool TmB0(const Vec3& vel) override { return base.Fall(vel, false, false); }
+    bool Tm7c0() override { return false; }
+    bool Tm68(uint8_t force, uint8_t flag, uint32_t anim) override {
+        return m.exit(st::RunNext::kOther, m.h->landingIdle(force != 0, flag != 0, anim));
+    }
+    bool Tm70(uint32_t mode) override { return m.exit(st::RunNext::kRun, m.h->run(int32_t(mode))); }
+    bool Tm1c0() override { return base.Tm1c0(); }
+    bool TmF8() override { return base.Parry(); }
+    bool Tm1f8() override { return base.Tm1f8(); }
+    bool Tm170() override { return base.Tm170(0.2f); }
+    bool TmC8() override { return base.Roll(0.2f); }
+    bool Tm330() override { return base.FreeRunLaunch(); }
+    bool Tm78() override { return false; }  // 0x11035c0 only restarts Run with a stop-target component
+    bool Tm260() override { return false; }
+    bool Tm270() override { return base.WebYank(); }
+    bool Tm3e0() override { return base.WebZip(2); }
+    bool Tm490() override { return false; }
+    bool Tm688() override { return base.Tm688(); }
+    bool Tm640() override { return base.GroundWallEngage(); }
+    bool Tm6b8() override { return base.BeamMove(); }
+    bool Tm6f0(const st::StrafeStandData&) override { return false; }
+    bool Tm6e8() override { return false; }
+    bool Tm250() override { return base.YankCollectible(); }
+};
+
 HostRun::HostRun(const std::string& tuningPath, SwingAnim& anim, HostMover& mover, uint32_t (&rng)[4])
     : m_(std::make_unique<Impl>(tuningPath, anim, mover, rng)) {}
 HostRun::~HostRun() = default;
 
 void HostRun::reset() {
     m_->active = false;
+    m_->landing = false;
+    m_->flags = 0;
     m_->restart = {};
 }
 
@@ -576,13 +732,34 @@ void HostRun::enter(const RunFrame& f, const st::RunEnterData& data, RunHost& h)
     m.h = &h;
     Impl::ProcEnv pe(m);
     Impl::DriverEnv de(m, pe);
-    m.d = {};
-    m.p = {};
+    m.landing = false;
+    m.landD = {};
+    m.landP = {};
     m.msgTime = -1.0f;
     st::RunActivate(m.d, m.restart, m.mv(), de);
     st::RunProcInit(m.p, pe);
     st::RunEnter(m.d, m.p, m.mv(), data, m.frameIn(), de);
     st::RunProcEnter(m.p, m.mv(), f.now, data, pe);
+    m.active = true;
+    m.update(de, de);
+}
+
+void HostRun::enterLanding(const RunFrame& f, const st::JumpLandData& data, RunHost& h) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.h = &h;
+    Impl::ProcEnv pe(m);
+    Impl::DriverEnv de(m, pe);
+    Impl::LandProcEnv lp(m, pe);
+    Impl::LandEnterEnv ld(m, de);
+    m.landD = {};
+    m.landP = {};
+    m.landing = true;
+    m.msgTime = -1.0f;
+    st::JumpLandDriverReset(m.landD, ld);
+    st::JumpLandProcReset(m.landP, lp);
+    st::JumpLandDriverOnEnter(m.landD, data, ld);
+    st::JumpLandProcOnEnter(m.landP, data, lp);
     m.active = true;
     m.update(de, de);
 }
@@ -594,10 +771,29 @@ bool HostRun::frame(const RunFrame& f, RunHost& h) {
     Impl::ProcEnv pe(m);
     Impl::DriverEnv de(m, pe);
     m.next = st::RunNext::kNone;
-    if (st::RunTransitions(m.d, de)) {
+    if (m.landing) {
+        for (const auto& e : m.graph.Events()) {
+            if (e.ev->type != 0x2d62526c && e.ev->type != 0xb9c3ece6) continue;
+            const auto* anim = e.ev->Field(0x3f6b1c39);  // HandspringExitOnEvent.JumpDriverName, parsed hash +0x144
+            const auto* resume = e.ev->Field(0xb6db6492);  // HandspringExitOffEvent.ResumeStandardJumps (+0x138)
+            st::JumpLandEvent(m.landD, e.ev->type, anim ? *anim : 0, uint8_t(resume ? *resume : 0));
+        }
+    }
+    bool leave;
+    if (m.landing) {
+        Impl::LandCheckEnv env(m, pe, de);
+        leave = st::JumpLandCheckTransitions(m.landD, env);
+    } else {
+        leave = st::RunTransitions(m.d, de);
+    }
+    if (leave) {
         if (m.next == st::RunNext::kNone) throw std::logic_error("HostRun: a transition without a RunHost exit");
         st::RunExit(m.d, m.next, m.restart, de);
-        st::RunProcExit(m.p, pe);
+        if (m.landing) {
+            Impl::LandProcEnv env(m, pe);
+            st::JumpLandProcOnExit(env);
+        } else st::RunProcExit(m.p, pe);
+        m.landing = false;
         m.active = false;
         return false;
     }
@@ -606,6 +802,7 @@ bool HostRun::frame(const RunFrame& f, RunHost& h) {
 }
 
 bool HostRun::active() const { return m_->active; }
+uint32_t HostRun::macro() const { return m_->flags; }
 const RunTuning& HostRun::tuning() const { return *m_->tun; }
 const st::RunDriver& HostRun::driver() const { return m_->d; }
 const st::RunProc& HostRun::proc() const { return m_->p; }

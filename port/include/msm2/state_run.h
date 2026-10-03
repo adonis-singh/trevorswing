@@ -310,6 +310,7 @@ struct RunGroundEnv : virtual RunStateEnv {
 // Driver vf 0xd8 0x1304320: the ground exits Run shares with 3 other classes (death, swim, drag, fall, the
 // requests in between, while +0x28c is 0 the ones that need a free hero); true when one is taken.
 bool RunGroundTransitions(const RunDriver& d, RunGroundEnv& env);
+bool RunPastStopEnd(const RunDriver& d, RunGroundEnv& env);  // vf37 0x13054f0
 
 struct RunTransitionsEnv : RunGroundEnv, virtual RunTransitionEnv {
   virtual bool Ready() = 0;                         // 0x115e000([cache+0xd8])

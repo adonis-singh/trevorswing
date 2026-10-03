@@ -62,6 +62,9 @@ public:
     virtual bool jump() = 0;
     // TM +0x2a8 TransitionGroundJump 0x110f620(type, flags, no direction, no data, window): Idle vf20.
     virtual bool groundJump(uint8_t type, uint32_t flags, float window) = 0;
+    virtual bool landingJump(uint8_t type, uint32_t flags, const msm2::state::SwingJumpData& data, float window) = 0;
+    virtual int32_t cameraMode() = 0;
+    virtual void cameraLandBlend() = 0;
     // TM +0x640 0x112b6c0: the crawl's Enter or the wall run (HostWallCrawl::groundEngage).
     virtual bool wallEngage() = 0;
     // TM +0x5c8 TransitionWallRun 0x1127070(8, 0, 0, 0.0).
@@ -81,7 +84,7 @@ public:
 
 class HostGround {
 public:
-    enum class State { None, Idle, Run, JumpLandIdle };
+    enum class State { None, Idle, Run, JumpLandIdle, JumpLand };
 
     // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8). The stance tags come from run's tuning (gaitEnum).
     HostGround(SwingAnim& anim, HostMover& mover, HostRun& run, uint32_t (&rng)[4]);
@@ -91,6 +94,7 @@ public:
     // HeroStateIdle from another state's TM +0x68 TransitionIdle 0x1103080; false when it declined.
     bool enterIdle(const GroundFrame& f, const msm2::state::TransitionIdleArgs& a, GroundHost& h);
     void enterLanding(const GroundFrame& f, const msm2::state::JumpLandIdleData& data, GroundHost& h);
+    void enterLanding(const GroundFrame& f, const msm2::state::JumpLandData& data, GroundHost& h);
     // One frame of the active state. false: it was left through `h` and nothing else of it ran.
     bool frame(const GroundFrame& f, GroundHost& h);
     uint32_t macro() const;  // HeroMacroState flags written by the hosted processors

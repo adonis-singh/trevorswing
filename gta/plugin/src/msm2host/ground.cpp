@@ -597,6 +597,15 @@ struct HostGround::Impl::RunExits final : RunHost {
     bool idle(uint8_t flag, uint32_t anim, const Vec3* dir, float blend) override {
         return req.idle({false, false, false, flag != 0, anim, dir, blend, false, false, false, false, 0.0f, false});
     }
+    bool landingIdle(bool force, bool flag, uint32_t anim) override {
+        return req.idle({force, false, false, flag, anim, nullptr, 1.0f, false, false, false, false, 0.0f, false});
+    }
+    bool run(int32_t mode) override { return req.runRequest(mode); }
+    bool landingJump(uint8_t type, uint32_t flags, const st::SwingJumpData& data, float window) override {
+        return m.h->landingJump(type, flags, data, window);
+    }
+    int32_t cameraMode() override { return m.h->cameraMode(); }
+    void cameraLandBlend() override { m.h->cameraLandBlend(); }
     bool blockedStop() override { return req.blockedStop(true, nullptr); }  // vf+0x88(1, 0)
     bool wallEngage() override { return m.h->wallEngage(); }
     bool wallRun() override { return m.h->wallRun(); }
@@ -710,7 +719,9 @@ void HostGround::reset() {
     m_->run.reset();
 }
 
-uint32_t HostGround::macro() const { return m_->flags; }
+uint32_t HostGround::macro() const {
+    return m_->state == State::JumpLand ? m_->run.macro() : m_->flags;
+}
 
 bool HostGround::enterIdle(const GroundFrame& f, const st::TransitionIdleArgs& a, GroundHost& h) {
     Impl& m = *m_;
@@ -728,6 +739,18 @@ void HostGround::enterLanding(const GroundFrame& f, const st::JumpLandIdleData& 
     m.h = &h;
     m.next = {};
     m.landIdleEnter(data);
+}
+
+void HostGround::enterLanding(const GroundFrame& f, const st::JumpLandData& data, GroundHost& h) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.h = &h;
+    m.next = {};
+    Impl::Requests rq(m);
+    Impl::RunExits rx(m, rq);
+    const RunFrame rf = m.runFrame();
+    m.run.enterLanding(rf, data, rx);
+    m.state = State::JumpLand;
 }
 
 bool HostGround::frame(const GroundFrame& f, GroundHost& h) {
@@ -755,7 +778,8 @@ bool HostGround::frame(const GroundFrame& f, GroundHost& h) {
             m.idleUpdate();
             return true;
         }
-        case State::Run: {
+        case State::Run:
+        case State::JumpLand: {
             Impl::Requests rq(m);
             Impl::RunExits rx(m, rq);
             const RunFrame rf = m.runFrame();

@@ -24,6 +24,7 @@
 #include "msm2/ability_lock.h"
 #include "msm2/state.h"
 #include "msm2/state_run.h"
+#include "msm2/state_jump_land.h"
 #include "msm2/tracker.h"
 #include "tminput.h"
 #include "traversal.h"
@@ -74,6 +75,11 @@ public:
     virtual bool jump() = 0;
     // TM +0x68 TransitionIdle 0x1103080(0, 0, 0, flag, anim, dir, blend, ...): HeroStateIdle.
     virtual bool idle(uint8_t flag, uint32_t anim, const Vec3* dir, float blend) = 0;
+    virtual bool landingIdle(bool force, bool flag, uint32_t anim) = 0;
+    virtual bool run(int32_t mode) = 0;
+    virtual bool landingJump(uint8_t type, uint32_t flags, const msm2::state::SwingJumpData& data, float window) = 0;
+    virtual int32_t cameraMode() = 0;
+    virtual void cameraLandBlend() = 0;
     // TM +0x88 0x1103a90(1, 0): Idle with anim 0xcfaf971b.
     virtual bool blockedStop() = 0;
     // TM +0x640 0x112b6c0: the crawl's Enter or the wall run (HostWallCrawl::groundEngage).
@@ -101,11 +107,13 @@ public:
     void reset();
     // Activation and OnEnter of the Run a TM +0x78 request started (driver, then processor), then its phase A and B.
     void enter(const RunFrame& f, const msm2::state::RunEnterData& data, RunHost& h);
+    void enterLanding(const RunFrame& f, const msm2::state::JumpLandData& data, RunHost& h);
     // One frame of the active Run: CheckTransitions, then (none taken) the graph advance, phase A and phase B. false:
     // an exit through `h` was requested, Run's OnExits ran, and nothing else of Run ran this frame.
     bool frame(const RunFrame& f, RunHost& h);
 
     bool active() const;
+    uint32_t macro() const;
     const RunTuning& tuning() const;
     const msm2::state::RunDriver& driver() const;
     const msm2::state::RunProc& proc() const;
