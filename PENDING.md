@@ -13,9 +13,12 @@ clips, ported camera, same hero's clips) exists and the user accepts it, no trav
 **ported (tests verified; Feel pending)**. Only helper rows (input, math) may read **verified**.
 For non-port items: **not started**, **in progress**, **done** (with evidence).
 
-Test set: `tests/testset.txt`, 23 sessions (testset.1001-1957), 18 Miles (midtown save) and 5 Peter
-(`corners_turns`, `high_swings`, `peter_zip_wings`, `peter_swing_jump_chain`, `peter_fall_rt170`; peter_tower
-save). `peter_fall_rt170` is the RT-at-140 pad and is named `peter_fall_rt140` from the next set on. Full-suite table: testset-verify (board, `docs/log/testset-verify.md`).
+Test set: `tests/testset.txt`, 32 sessions (testset.1003-0354, recorded 10-03 03:54), 17 Miles and 15
+Peter (hero recorded in each session.json). The failed `air_tricks` folder is excluded. Run 12 is pinned to
+this set and `ec091726`; its recovered 30-session results are partial until the two largest sessions and
+run-once checks finish. The set lacks the repaired late ground/mover/audio hooks; short dev takes cover
+those new specs and do not replace this pinned set. Full-suite table: testset-verify (board,
+`docs/log/testset-verify.md`).
 
 ## Phase 1 — MSM2 traversal ported, GTA V as host
 

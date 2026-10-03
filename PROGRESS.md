@@ -573,3 +573,14 @@ No render or Feel acceptance. Repaired dev/hdr-ground is the next replay input.
   the filtered hook excludes it. msm2-harness owns the capture fix/retake; tests remain strict.
 - Standalone remains the end goal, Peter/Miles on their own movement, skeletons, suits and shaders.
   Driving remains an unanswered user choice in BLOCKED.md.
+
+## 2026-10-03 11:23 (testset-verify) Freerun replay on the pinned October 3 set
+
+- `freerun_replay` on published `bb604be8`, all 32 sessions of testset.1003-0354: 4,647,953 checks,
+  0 mismatches (`data/scratch/testset-verify/probe/freerun-full.log`). The previous one-frame failure was
+  unwritten stack bytes in the melee-vault fit; replay now uses the same mask as its existing exe oracle
+  (`cafc2c0c`, merged `554526bc`). No port behavior or Feel status changed.
+- Run 12 recovered after the Codex migration with 30/32 session batches saved and resumed on its original
+  `ec091726` snapshot. Whole-suite verdict remains pending. The verifier now preserves both its session
+  list and resolved recording paths across restarts, writes results atomically, and checkpoints unfinished
+  sessions (`3672c09d` / `31b7c6f8`; synthetic resume checks pass). Details in docs/log/testset-verify.md.

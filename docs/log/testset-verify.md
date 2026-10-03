@@ -12,7 +12,7 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   It calls the verifier directly with the preserved snapshot, so the wrapper cannot overwrite its list.
   Run-once checks remain after the two large sessions. Keep this run to the end; then rerun only failures
   on a newer published head with the same set.
-- Freerun stack-mask fix `cafc2c0c` merged as `554526bc`; full-set recheck in tmux `verify-freerun`,
+- Freerun stack-mask fix `cafc2c0c` merged as `554526bc`; full-set recheck passed (32 sessions, 4,647,953 checks, 0 mismatches) on `bb604be8`,
   `data/scratch/testset-verify/probe/freerun-full.log`, build recorded in `probe/freerun-head`.
 - Ledge failure remains: 1507 abilities_ground frame 10244, suspect live config versus frozen stack limits.
   Harness request on board: lp_dec `pre limits rbp-0x80 16`. Do not mask the accept mismatch without that
@@ -382,7 +382,8 @@ Reproduced both unclaimed failures on published head `e402d3f3`:
   melee-vault FitTarget's unused stack fields (+0x1c/+0x24/prio/blockAlong). Original 0x109e0db copies the
   stack fit into the whole kept target. fit_oracle already masks these exact fields for SelectMeleeVault;
   replay did so for run-launch/step-up/list targets but omitted meleeVault. Added that existing mask to
-  meleeVault; port behavior is unchanged. Full pinned-set recheck follows in probe/freerun-full.log.
+  meleeVault; port behavior is unchanged. Full pinned-set recheck on published `bb604be8`: 32 sessions, 4,647,953 checks, 0 mismatches;
+  `probe/freerun-full.log`.
 
 Verifier resume changes preserve testset.txt once, persist all resolved paths in sessions.json, recover
 old partial runs from their existing session links, reject a changed list or contradictory link, and write
@@ -390,3 +391,8 @@ results.json atomically. Byte-difference/exception text now appears in table fai
 checks passed: resume after symlink swap, legacy incomplete-run recovery, changed-list rejection,
 preservation of prior filtered tests, and byte-difference failure summary. Shell/Python syntax checks and
 git diff --check passed. Completed capped tests checkpoint every 10 seconds to limit work lost at a stop.
+
+The 06:30 cleanup notice expired without objection. Re-audited tracked runtime references, every worktree's
+SBS JSONs, recording symlinks and live process arguments; deleted the unused testset.1002-1015 (153 GiB),
+run10's 5eed455/head-rerun/run10.log. The only remaining mentions of the old set are provenance comments;
+1002-1507 stays for SBS configs and the open ledge reproduction.
