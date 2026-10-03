@@ -39,6 +39,7 @@ MSABI void SetBuiltin(void*, uint32_t id, const void* key, float value) {
 }
 int main() {
   auto& o = ts::Oracle::get();
+  const auto setListener = o.fn<MSABI void (*)(void*, const SoundPosition*)>(0x4dbbbf0);
   const auto position = o.fn<MSABI float (*)(const void*, const void*, void*)>(0x4db82a0);
   const auto angles = o.fn<MSABI void (*)(const void*, const void*, float*, float*)>(0x4dba790);
   const auto parameters = o.fn<MSABI void (*)(const void*, const void*, const void*, float, float)>(0x4df7d60);
@@ -108,6 +109,17 @@ int main() {
         Put(probeOwner.data(), 0x38, uint16_t(l.probePosition.has_value()));
         probePos.position = l.probePosition.value_or(l.position);
         Put(probeOwner.data(), 0x20, &probePos);
+      }
+      if (n % 2 == 0) {
+        SoundPosition transform;
+        transform.position = l.position;
+        transform.front = l.front;
+        transform.up = l.basis[1];
+        setListener(listener.data(), &transform);
+        SetListenerPosition(l, transform);
+        check(listener.data() + 0x3c, l.basis.data(), 36, n, "listener basis");
+        check(listener.data() + 0x60, l.front.data(), 12, n, "listener front");
+        check(listener.data() + 0x78, l.position.data(), 24, n, "listener position");
       }
       AttenuationRay a, b;
       auto* bytes = reinterpret_cast<uint8_t*>(&a);

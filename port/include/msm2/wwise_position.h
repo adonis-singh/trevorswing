@@ -23,6 +23,9 @@ struct AudioListener {
   std::optional<std::array<double, 3>> probePosition;
 };
 
+// Listener transform setter0x4dbbbf0; copies front/up and forms up-cross-front without normalization.
+void SetListenerPosition(AudioListener& listener, const SoundPosition& position);
+
 // Changes only distance/+0x30, emitter angle/+0x34, listener angle/+0x38 and scale/+0x60.
 // Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray);

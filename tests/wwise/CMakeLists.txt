@@ -51,3 +51,6 @@ add_test(NAME wwise_bank_test COMMAND wwise_bank_test ${CMAKE_SOURCE_DIR}/data/m
 add_executable(wwise_position_oracle wwise_position_oracle.cpp)
 target_link_libraries(wwise_position_oracle PRIVATE swingoracle)
 add_test(NAME wwise_position_oracle COMMAND wwise_position_oracle)
+
+add_executable(wwise_position_replay wwise_position_replay.cpp)
+target_link_libraries(wwise_position_replay PRIVATE tsrec msm2port)

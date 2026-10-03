@@ -49,6 +49,17 @@ float ConeAngle(float x) {
 }
 }  // namespace
 
+void SetListenerPosition(AudioListener& listener, const SoundPosition& position) {
+  listener.position = position.position;
+  listener.front = listener.basis[2] = position.front;
+  listener.basis[1] = position.up;
+  const auto& f = position.front;
+  const auto& u = position.up;
+  listener.basis[0] = {sub_ss(mul_ss(f[2], u[1]), mul_ss(f[1], u[2])),
+                       sub_ss(mul_ss(f[0], u[2]), mul_ss(u[0], f[2])),
+                       sub_ss(mul_ss(u[0], f[1]), mul_ss(f[0], u[1]))};
+}
+
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray) {
   const auto emitter = Position(ray);
   const auto delta = Delta(emitter.position, listener.position);

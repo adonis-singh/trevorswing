@@ -347,3 +347,32 @@ curve interpolation/scaling. Native curve evaluation executes in the oracle, onl
 The same test with the parameter reader/oracle arithmetic compiled TSE_SIMD_PORTABLE passes81.6M/0.
 Binding initialization/subscription and Player/ray integration remain separate; callers supply actual cache
 state. Logs data/scratch/swing-port/audio/parameter-{headcheck,oracle,portable}.log.
+
+## Listener geometry and built-in parameters
+
+`wwise_position.h` ports ray geometry0x4db82a0, listener spherical angles0x4dba790,
+listener transform setter0x4dbbbf0 and built-in dispatch0x4df7d60. AkTransform has
+float front/up followed by three double position coordinates. Ray+0..2f holds that
+transform; geometry writes distance30, emitter angle34, listener angle38 and effective
+scale60, preserving every other byte. Double position subtraction precedes float
+conversion; squared lengths add Y,X,Z. Listener scale90 multiplies emitter scale78
+only when their owning objects' +58 identities differ. A nonnull distance probe98
+uses its owner's first position when count38 is nonzero, otherwise listener position;
+probe distance changes attenuation but never the angular origin. Listener spherical
+angles use unscaled geometric distance when the probe exists, otherwise ray distance.
+Native polynomial/branch order is retained, including zero/NaN comparisons.
+
+The transform setter copies up and front into the basis and computes up-cross-front
+without normalization. Built-in ids1..9 are distance, azimuth, elevation, emitter angle,
+obstruction, occlusion, listener angle and caller inputs8/9. Dispatch order is1,4,7,2,3,5,6,8,9,
+filtered by the object's 9-bit subscription mask; angular outputs convert to degrees.
+The parameter manager's actual subscription/value propagation remains outside this port.
+
+`wwise_position_oracle` compares full rays, setter outputs, angles and ordered built-in
+calls with the executable across400k cases/two float modes:2.2M checks/0. Includes
+empty/nonempty probes, shared/distinct object identity, zero scales, coincident points,
+axis boundaries, nonunit bases, subnormals and NaN front components. Initial geometry/
+angles/dispatch shared d6bfebdfa passed1.6M/0, along with existing attenuation/parameter
+oracles. `wwise_position_replay` expects `ak_ray_position` and exact pointer-checked
+listener/emitter/owner/probe dumps; missing required targets and unmatched calls fail.
+Capture requested from msm2-harness; no recorded geometry, Player mix or Feel claim yet.
