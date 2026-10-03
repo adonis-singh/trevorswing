@@ -57,6 +57,7 @@ public:
         msm2host::Vec3 pos{}, vel{};  // the recorded hero's feet and velocity at the scripted entry
         msm2host::Mat4 camera{};
         const msm2host::WallRunStart* wallRun = nullptr;
+        const msm2host::GraphStart* graph = nullptr;
     };
     // Frame `frame` (from 0) on `pad`; the traversal steps `dt`, everything else 1/60 s. On the ground the traversal's
     // jump check hands the ped over, in the air a fresh RT press, unless `enter` starts it now or `armed` says a scripted

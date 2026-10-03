@@ -174,6 +174,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
         mh::Seed s{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)), i.cam, i.fov, i.airTime,
                    i.cameraIdle};
         s.zipHands = i.zipHands;
+        s.graph = enter ? enter->graph : nullptr;
         mh::GameMxcsr game;
         if (enter && enter->jump) s.jump = enter->jump, s.forward = enter->forward, start = true;
         else if (enter && enter->perch) s.perch = true, start = true;
