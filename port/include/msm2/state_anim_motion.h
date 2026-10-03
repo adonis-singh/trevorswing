@@ -158,6 +158,33 @@ bool AnimMotionVf23(const AnimMotionDriver& d, bool a, AnimMotionEnv& env);     
 void AnimMotionRunEvent(AnimMotionDriver& d, uint8_t e138, uint8_t e139);                          // 0x12c5b50
 void AnimMotionIdleEvent(AnimMotionDriver& d, uint32_t e144, uint8_t e148, uint8_t e149);          // 0x12c5b20
 
+// Per-frame message phases shared by AnimMotionLocal and RollLandLocal (ClassInfo batches 12fc8c0/12fc930).
+struct AnimMotionRoot {
+  Quat q;
+  Vec3 t;
+};
+struct AnimMotionFrameEnv {
+  virtual ~AnimMotionFrameEnv() = default;
+  virtual bool DropEdge(float* distance) = 0;  // f0c660(actor, distance, height, 2, 11.5)
+  virtual const Mat4* ActorMatrix() = 0;       // [actor], identity without
+  virtual AnimMotionRoot FrameRoot() = 0;     // graph +0x538
+  virtual AnimMotionRoot RootFromStart() = 0; // graph +0x5b0
+  virtual bool GraphA0() = 0;
+  virtual bool GraphA8() = 0;
+  virtual void ClipClock(float* previous, float* phase, float* length) = 0; // current instance +3f0/+3f4/+400
+  virtual void MessageBegin(uint64_t type) = 0;
+  virtual void MessageSet(uint32_t hash, const void* value, uint32_t size) = 0;
+  virtual void SendMessageA() = 0;             // 3678bf0
+  virtual void PhaseBegin(float dt) = 0;       // 29ba030(driver, b243260, 3, dt)
+  virtual float TimeInState() = 0;             // 3673d70
+  virtual float TimeSinceMessage() = 0;        // 3678de0
+  virtual void UpdateDirection() = 0;          // 3536d00(msg, actor, nullptr)
+  virtual void UpdateTime() = 0;               // 3678d40(driver, msg, .05)
+  virtual void SendUpdate() = 0;               // 3678e20
+};
+void AnimMotionPhaseA(const AnimMotionDriver& d, float dt, AnimMotionFrameEnv& env); // 12c5ba0
+void AnimMotionPhaseB(const AnimMotionDriver& d, float dt, AnimMotionFrameEnv& env); // 12c62d0
+
 void RollLandDriverReset(RollLandDriver& d, AnimMotionEnv& env);                                   // vf10 0x12fc530
 void RollLandDriverOnEnter(RollLandDriver& d, const AnimMotionData& data, AnimMotionEnv& env);     // vf11 0x12fc560
 inline void RollLandDriverOnExit(AnimMotionEnv& env) { env.BaseLocalOnExit(); }                    // vf13 0x12fc6b0

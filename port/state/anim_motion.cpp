@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstring>
 
 #include "msm2/state_anim_motion.h"
@@ -211,6 +212,80 @@ void AnimMotionIdleEvent(AnimMotionDriver& d, uint32_t e144, uint8_t e148, uint8
   d.idleArg = e148;
   d.idleClip = e149;
   d.idleAnim = e144;
+}
+
+namespace {
+// UCOMISS / JNE treats an unordered component like zero in 12c5c5c and 12c5e9e.
+bool ZeroUnordered(const Vec3& v) {
+  const auto zero = [](float f) { return f == 0.0f || std::isnan(f); };
+  return zero(v.x) && zero(v.y) && zero(v.z);
+}
+Vec3 FrameVector(const Mat4& a, const Vec3& t) {
+  return {float((sf(a.r[1].x) * t.y + sf(a.r[0].x) * t.x) + sf(a.r[2].x) * t.z),
+          float((sf(a.r[1].y) * t.y + sf(a.r[0].y) * t.x) + sf(a.r[2].y) * t.z),
+          float((sf(a.r[1].z) * t.y + sf(a.r[0].z) * t.x) + sf(a.r[2].z) * t.z)};
+}
+Vec3 WarpPoint(const Mat4& a, const Vec3& t) {
+  return {float(((sf(a.r[0].x) * t.x + sf(a.r[1].x) * t.y) + sf(a.r[2].x) * t.z) + a.r[3].x),
+          float(((sf(a.r[0].y) * t.x + sf(a.r[1].y) * t.y) + sf(a.r[2].y) * t.z) + a.r[3].y),
+          float(((sf(a.r[1].z) * t.y + sf(a.r[0].z) * t.x) + sf(a.r[2].z) * t.z) + a.r[3].z)};
+}
+} // namespace
+
+void AnimMotionPhaseA(const AnimMotionDriver& d, float dt, AnimMotionFrameEnv& env) {
+  bool stopped = false;
+  if (!d.waitEnd) {
+    float distance;
+    if (env.DropEdge(&distance)) stopped = sf(distance) < sf(0.4f);
+  }
+  const Mat4* actor = env.ActorMatrix();
+  const Mat4 a = actor ? *actor : Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+  Vec3 motion, facing{a.r[2].x, a.r[2].y, a.r[2].z};
+  if (!ZeroUnordered(d.f140)) {
+    const AnimMotionRoot root = env.RootFromStart();
+    const Mat4 basis = BasisFromDirPos(d.f140, d.f14c, {0, 1, 0});
+    const Vec3 p = WarpPoint(basis, root.t);
+    motion = {float(sf(p.x) - a.r[3].x), float(sf(p.y) - a.r[3].y), float(sf(p.z) - a.r[3].z)};
+    facing = Rotate(d.f14c, root.q);
+  } else {
+    const AnimMotionRoot root = env.FrameRoot();
+    if (ZeroUnordered(d.f14c)) {
+      motion = stopped ? Vec3{} : FrameVector(a, root.t);
+      facing = Rotate(facing, root.q);
+    } else {
+      facing = d.f14c;
+      if (stopped) motion = {};
+      else {
+        const sf mx = fmax_sse(fmax_sse(fabs_bits(sf(root.t.z)), fabs_bits(sf(root.t.y))), fabs_bits(sf(root.t.x)));
+        const sf inv = sf(1.0f) / mx;
+        const sf x = inv * root.t.x, y = inv * root.t.y, z = sf(root.t.z) * inv;
+        const sf len = sf(0.0f) < mx ? sqrt_ss((y * y + x * x) + z * z) * mx : sf(0.0f);
+        motion = {float(len * d.f14c.x), float(len * d.f14c.y), float(len * d.f14c.z)};
+      }
+    }
+  }
+  if (d.f17d && (!env.GraphA0() || env.GraphA8())) {
+    float previous, phase, length;
+    env.ClipClock(&previous, &phase, &length);
+    const sf k = sf(dt) / ((sf(phase) - previous) * length);
+    motion.x = float(k * motion.x);
+    motion.z = float(k * motion.z);
+  }
+  env.MessageBegin(d.actionTag);
+  env.MessageSet(0xcb86ef8f, &motion, 12);
+  env.MessageSet(0xb37847ee, &facing, 12);
+  env.MessageSet(0x7a248ff0, &d.f17e, 1);
+  env.SendMessageA();
+}
+
+void AnimMotionPhaseB(const AnimMotionDriver& d, float dt, AnimMotionFrameEnv& env) {
+  env.PhaseBegin(dt);
+  if (!(sf(env.TimeInState()) > sf(0.005f))) return;
+  if (!(sf(env.TimeSinceMessage()) >= sf(0.15f))) return;
+  env.MessageBegin(d.updateTag);
+  env.UpdateDirection();
+  env.UpdateTime();
+  env.SendUpdate();
 }
 
 void RollLandDriverReset(RollLandDriver& d, AnimMotionEnv& env) {
