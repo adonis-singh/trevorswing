@@ -16,6 +16,30 @@ PASS; `ctest -R wwise` 6/6 PASS. `wwise_analysis_oracle`: 100,000 random envelop
 clamping and bitwise output from all three readers. Evidence: `data/scratch/swing-port/analysis-tests.log`
 and the shared build's `Testing/Temporary/LastTest.log`. No render or acceptance claim.
 
-Next: repaired `data/recordings/dev/hdr-ground` has 8,553 HDR window pre/post pairs and recorded object
+Next: repaired `data/recordings/dev/hdr-ground` has 19,120 HDR window pre/post pairs and recorded object
 positions/listeners. Compare the original bus update and inspect the normalization gain's caller before
 applying it to the player; then distance attenuation.
+
+## 2026-10-03 — Normalization and HDR replay
+
+6150b04a / 625d8821 / a0387580: normalization factor from VPL gain update 0x4ded740, and an isolated
+CAkHdrBus exponential window update with exe oracle. The release callback in the first oracle had swapped
+output arguments; corrected before queueing. Shared a0387580 headcheck PASS. All seven Wwise tests PASS;
+analysis/gain oracle 50,469,689 checks/0; HDR oracle 200,000 random updates plus all 19,120 calls in
+dev/hdr-ground, 1,172,080 checks/0, no missing dumps. Parameter lookup results are taken from the recorded
+cache, not re-derived. Evidence: hdr-release-tests.log, hdr-ground-replay.log under data/scratch/swing-port.
+
+The exe settings 0xaaae904/0xaaae90c are 48000 Hz/512 samples; player frame size corrected from 1024.
+The recorded HDR release coefficient 0.807886779 matches 512 / (48000 * 0.05). The recorded bus window
+stays at zero because all peaks are below threshold: it does not identify which voices contributed.
+
+Audio render on the same old dev/abilities_ground call table: 925 posts, mean -37.6 dB / peak -7.6
+(recorded mean -33.5 / peak -7.6, includes city bed). data/scratch/swing-port/audio/analysis-render.log,
+abilities_ground_analysis.wav, sheet_analysis.jpg. Sheet inspected: Miles perches on the roof, drops by
+the dumpsters, moves through the street and wall-runs. Diagnostic only, no Feel acceptance.
+
+Next attenuation: ak_set_position captures front/up float vectors and f64 position at +0x18. Repaired
+hdr-ground has 52,073 position calls, 20,511 multi-position calls, 1,897 listener-list calls. Attenuation
+curves are already parsed (ReadAttenuation); property 0x46 is AttenuationID. Exe paths: 0x4db5810 and
+0x4db67e0 evaluate ray attenuation; 0x4db7870 prepares positioned spread/focus; 0x4e3a580 calls it.
+Saved disassembly under data/scratch/swing-port/{attenuation,attenuation_secondary,attenuation_rays,emitter_rays}.asm.

@@ -608,3 +608,13 @@ end cone 200k cases/2.6M checks/0 mismatches (`data/scratch/webline/shared-cone.
 original model joint+descendant placement 0x2b1aaa0 next: expanded development oracle 200k cases,
 614,975 actual exe joint placements, 3.4M checks/0 mismatches (`data/scratch/webline/cone-joint.log`).
 Recorded replay/model collision adapter remain pending; no render or Feel acceptance claimed.
+
+## 2026-10-03 — Row 11 normalization and recorded HDR (swing-port)
+
+Shared a0387580: Linux/Windows headcheck PASS, seven Wwise tests PASS. Media analysis/gain oracle
+50,469,689 checks/0. HDR update oracle 200k random + dev/hdr-ground all 19,120 recorded calls, including
+release coefficient and changing flag: 1,172,080 checks/0, no missing dumps. Player uses the exe's 512-sample
+frame and media normalization factor. Diagnostic 925-post audio render: mean -37.6 dB, peak -7.6, recorded
+-33.5/-7.6 including city bed; inspected sheet shows Miles perched, street movement and wall-running.
+Evidence docs/log/swing-port.md, data/scratch/swing-port/audio/{analysis-render.log,sheet_analysis.jpg}.
+HDR voice participation and full positioning/mix chain remain unverified; no Feel acceptance.

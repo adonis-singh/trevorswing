@@ -122,7 +122,7 @@ The same generator draws an action's ranged properties and the play probability 
 ## Runtime player
 
 `msm2::wwise::Player` (`port/wwise/player.cpp`) runs posted events over time: actions wait for their delay and run
-at the start of a 1024-frame audio frame. Play walks the hierarchy as the resolver does, picking one child per
+at the start of a 512-sample audio frame (exe settings 0xaaae90c = 512, 0xaaae904 = 48000 Hz). Play walks the hierarchy as the resolver does, picking one child per
 random/sequence container per post (state per game object or global); Stop_E/Stop_E_O remove the target's voices
 (all objects / the action's); SetState and SetSwitch set gamesyncs; Seek_E/Seek_E_O move the target's voices to the
 drawn position (a fraction of the sound when relative); Set/ResetPitch and Set/ResetVolume keep a modifier per node
@@ -164,7 +164,7 @@ band on at 0 dB gain). The exe's volume pass 0x4dd3630 runs once per audio frame
   (level - threshold - o) (1 - 1/ratio) when positive, o being the HDR bus's +0x14.
 - HDR buses (0x4dd3f90, CAkHdrBus of 0x1e0 bytes made by 0x4dd3000 when the bus flags 0xe0000 are set): target =
   threshold, plus (peak - o - threshold) (1 - 1/ratio) when positive; the window top +0x1cc takes a higher target
-  at once and otherwise moves to (1 - c) target + c top, c = expf(-1024 / (48000 release)) (+0x1d4); +0x1d0 =
+  at once and otherwise moves to (1 - c) target + c top, c = expf(-512 / (48000 release)) (+0x1d4); +0x1d0 =
   top + o; the peak goes back to -4096. Threshold, ratio and release come from 0x4dd6330 / 0x4dd6230: an RTPC
   curve on parameter 0x22, 0x24 or 0x23 when the bus has one, else the prop 0x1b, 0x1c or 0x1d, else the AkPropID
   defaults at 0xaaae5c0 (96, 16, 1; HDRActiveRange 0x21 is 12). The linear release mode keeps the top in linear
@@ -175,7 +175,7 @@ band on at 0 dB gain). The exe's volume pass 0x4dd3630 runs once per audio frame
 The port follows these steps with dB sums for the levels. Two parts are not traced and are inferred: which voices
 have bit 7 (the port counts every voice) and where the active range comes from (the port takes prop 0x21 of the
 nearest node with bOverrideHdrEnvelope, else the top node; 6,093 hero nodes set it to 0, so those never raise the
-window). Loudness normalization is not applied yet. 6,517 hero sounds have bNormalizeLoudness and
+window). 6,517 hero sounds have bNormalizeLoudness and
 bEnableEnvelope in their advanced settings (wwiser `bOverride*` bits 0-1). Both come from the media's `akd ` chunk
 (1,736 of 1,858 hero media; parsed by 0x4daf740 into the source's +0x10): f32 loudness normalization gain (linear,
 0.26-0.69 in the samples read), f32 downmix normalization gain (1), u32 envelope points, f32 envelope peak (dB),
@@ -190,6 +190,22 @@ missing chunk or empty envelope returns zero. The player evaluates at its decode
 frame, when the nearest envelope override enables it, and adds the result to the level that raises the HDR
 peak. Its source position and pipeline timing still need comparison with a recorded voice; the recorded HDR
 bus window alone checks the aggregate.
+
+Normalization gain is read by the VPL gain update 0x4ded740 (callers 0x4debec4 and 0x4decc12): with media
+analysis it always takes the downmix gain at +4, and multiplies the loudness gain at +0 when the source PBI's
++0x156 bit 5 is set. Missing analysis gives gain 1. It multiplies the fast dB-to-linear gain and caches the
+dB sum; unchanged dB keeps the previous gain. `Analysis::Gain` supplies this media factor to the mix after
+the HDR volume pass. The player's setting comes from the nearest analysis override's bNormalizeLoudness.
+The full VPL volume and positioning chain still needs replay.
+
+`HdrWindow::Update` is the exponential 0x4dd3f90 step, including the changing flag and peak reset. Release
+uses the exe's 512-sample frame size; the old player used Wwise's default 1024 and has been corrected.
+`wwise_hdr_oracle` compares 200,000 random updates, including changed release parameters, with the exe.
+On dev/hdr-ground it also compares all 19,120 pre/post calls using the cached parameter lookup results:
+1,172,080 checks, zero mismatches, no missing dumps. The bus level is always -6.113458 dB, and peaks never
+exceed -6.305679, so its threshold-0 window remains at 0. This recording cannot discriminate voice peak
+participation. No whole-set or Feel verification is claimed.
+
 
 Continuous containers (20 in the hero banks, all random, most looping forever; transition modes 0 none x1, 1
 crossfade amp x9, 2 crossfade power x3, 5 trigger rate x7) play a chain of children per post. Traced:
@@ -211,8 +227,7 @@ its chain. Stop actions end the chains under their target.
 Not ported, counted by `Player::skipped`: the output to the other devices, source plugins (SoundSeed Woosh
 0x00780002, Sine 0x00640002), media with more than 2 channels (downmix), game parameter
 actions, game parameter ramping (applied at once), built-in game parameters (default used), RTPC curves on other
-parameters or of a type other than a game parameter, set/reset actions on buses, loudness normalization,
-ducking, fade curves other than linear (applied at once),
+parameters or of a type other than a game parameter, set/reset actions on buses, ducking, fade curves other than linear (applied at once),
 attenuation and positioning, effects. Node props with a range still use the mean of the range. The 0x00830402
 sounds name a CAkFxCustom with a 774-byte block of synthesis parameters (frequencies, gains, envelopes) and no
 media: Sony's Seismix haptics synthesizer (company 64; source plugin vtable 0x8c4fee0, Init 0x4f0c640, Execute
@@ -271,3 +286,10 @@ parameters on the 3 hero objects. The take also has the city bed, and ours is 5.
 -28.5 dB against -33.5; -26.4 before HDR, -25.8 before RTPC curves, -18.8 with the Motion voices, -17.2 before bus
 volumes) without loudness normalization, the HDR envelope or attenuation (382 and 380 of the take's sounds use the
 first two); 29 RTPC curves on parameters 3, 4, 16, 17, 24, 29-32 and 38-40 are not applied.
+
+After analysis/envelope and the 512-sample correction (shared a0387580), the same dev/abilities_ground calls
+render at mean -37.6 dB, peak -7.6, against the recording's mean -33.5 and peak -7.6. The recording includes
+the city bed, whereas this player renders hero events only. Evidence: data/scratch/swing-port/audio/analysis-render.log
+and abilities_ground_analysis.wav; inspected six-frame reference sheet sheet_analysis.jpg shows Miles perched,
+dropping into the street, moving by dumpsters and wall-running. This is diagnostic audio evidence, not a demo
+or side-by-side acceptance. Seven Wwise tests pass; expanded media analysis/gain oracle: 50,469,689 checks/0.
