@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-03 02:50)
+## Handoff (10-03 03:00)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -62,8 +62,13 @@ Since: AllowIdle +0x148 = payload field 0xb095e675 (default 1); TmBusy is a decl
 from macro flags 0x3000000 and ability lock 0x14 (RunFrame carries the lock; HMM walk modes STAND-IN 0); RunSpeedCut
 STAND-IN 0 (0x10a7a00 is 0 below its threshold; Run subtracts it); Graph::Release 0x28cadb0 and SetInstanceVar
 0x28dafe0 (animgraph whole set identical to head), so the twist release and the start-direction enum run.
+RunSpeedCut is the melee drag: [cache+0x98] is the hero health, +0x4c its melee hit count, the config
+SharedHeroHealthConfig (SharedHeroConfig +0x880) MeleeMoveDrag* (class defaults, heroconfigshared.config leaves
+them). eecdecc7 records rn_cut hits, rn_full modes (HMM +0xec4/+0xec8/+0xecc) and rn_shared drag (+0x8b0, 0x18);
+rn_stats prints them. HostRun inside HostGround is zip-port's (its worktree, 10-03 02:40; it added
+HostRun::tuning()).
 Next on the take: data/scratch/abilities/ground/on_take.sh <sessions> (run.tsrn, rn_stats, state_run, run_host),
-then add_test run_host, then hook HostRun into zip-port's HostGround.
+then add_test run_host; drop the two STAND-INs when rn_stats shows HitsMin > 0 and the modes 0 while running.
 
 ## State (10-02 00:30)
 
