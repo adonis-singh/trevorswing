@@ -122,9 +122,32 @@ muscles to the defaults above; it is called from 0x100e9c0, 0x100fcf0, the NM ta
 0x2114ef0. So NM drives the body by writing those target and strength fields; which NM functions write them is
 for the probe (`euphoria.md`).
 
-## Not located yet
+## Runtime update boundary 0x1080dd0
 
-The articulated body's part of the contact solver
-0x1f17f00, and whether the articulated path of `1077ec0.inc` has ever run on an articulated collider (the ped
-replays only have the capsule). The probe's watchpoints name the writers of the link velocities, link 0, joint 0
-and the inst matrix during a ragdoll, and its per-frame joint dumps show which joint fields NM changes.
+`tse::physics::simulatorUpdate` (`tse/physics_update.h`) exposes the outer boundary
+already present in the boot translation, with explicit services for its calls.
+Its order is:
+
+1. Set simulator +0x85d to 1 and clear articulated solver count 0x481fac8.
+2. For each of the six job pairs above, set inline flag to 1 only when both the
+   flag and worker count are zero. It does not reset a nonzero worker count.
+3. Set active level `[0x4ef0468]+0x110` to 0 and call 1080ae0 with dt/lastSlice.
+4. Flush `[simulator+8]` through 1ec8f30. Clear peak 0x44733e4, then compute the
+   unsigned maximum first word of the nonnull entries in `[0x4469f58]`, using
+   signed count 0x44733e0 (nonpositive counts skip the array).
+5. When byte 0x4469f32 is nonzero, run 107d630, a level/broadphase iteration pass.
+6. Clear simulator +0x85d, invoke `[simulator+0x8b0]` with simulator +0x898,
+   set the active level +0x110 to 1 and clear 0x481fac8 again.
+
+The completion callback therefore observes busy=0 and level flag=0. Each service
+gets its native return-address slot on the persistent caller stack. The
+`NativeUpdateServices` adapter uses the existing solver and level-flush
+translation; boot/world owns the remaining pass and callback dispatcher.
+This boundary preserves live objects but does not initialize them or replace
+the outer CPhysics/world slice scheduler. Its controlled-service native oracle
+and current integration limits are in `docs/log/physics-runtime.md`.
+
+The older "not located" note predates the completed articulated-body captures.
+The current solver includes 1f17f00 and articulated collider paths; the pinned
+19-life shared-build evidence is in `docs/log/euphoria.md`. Standalone boot and
+ped/world hosting remain open.

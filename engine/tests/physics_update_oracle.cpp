@@ -8,6 +8,7 @@
 #include <vector>
 #include "../../tests/math/pe.h"
 #include "tse/physics_update.h"
+#include "tse/simd.h"
 
 namespace {
 uint64_t imageBase;
@@ -46,6 +47,53 @@ void __attribute__((ms_abi)) completed(uint64_t context) { observe(3,context,rei
 void patch(uint32_t rva,uint64_t target) {
     auto p=reinterpret_cast<uint8_t*>(imageBase+rva);
     p[0]=0x48;p[1]=0xb8;std::memcpy(p+2,&target,8);p[10]=0xff;p[11]=0xe0;
+}
+void jump(uint32_t from,uint32_t to) {
+    write(imageBase+from,uint8_t(0xe9));write(imageBase+from+1,int32_t(to-from-5));
+}
+std::array<uint8_t,0x188> setting;
+uint64_t __attribute__((ms_abi)) querySetting(uint64_t) { return reinterpret_cast<uint64_t>(setting.data()); }
+uint32_t __attribute__((ms_abi)) frameQuery() { return 0; }
+bool slicePolicy() {
+    // Run the original selection instructions with the setting query as an input boundary.
+    // Bypass only that query's TLS static-initialization guard, and return through the native
+    // epilogue immediately after the selection. No slice-policy instruction is replaced.
+    patch(0x7c70e0,reinterpret_cast<uint64_t>(&frameQuery));
+    patch(0x4b9000,reinterpret_cast<uint64_t>(&querySetting));
+    jump(0x1049773,0x1049798);
+    jump(0x10497ef,0x1049a08);
+    using Fn=void(__attribute__((ms_abi)) *)();
+    auto original=reinterpret_cast<Fn>(imageBase+0x1049720);
+    std::mt19937_64 rng(0x1049720);
+    constexpr std::array<uint32_t,18> edge{0,0x80000000,1,0x807fffff,0x800000,0x3c888888,0x3c888889,
+        0x3c88888a,0x3d088888,0x3d088889,0x3d08888a,0x7f800000,0xff800000,0x7fc00001,0xffc00001,
+        0x7f800001,0xff800001,0x3f800000};
+    unsigned prior=simd::getcsr();uint64_t checks=0,single=0;
+    for(unsigned mode:{0x1f80u,0x9f80u})for(unsigned i=0;i<200000;++i) {
+        const uint32_t stepBits=i%2?uint32_t(rng()):edge[(i/2)%edge.size()];
+        const uint32_t rawBits=i%2?uint32_t(rng()):edge[(i/(2*edge.size()))%edge.size()];
+        float stepDt,rawDt;std::memcpy(&stepDt,&stepBits,4);std::memcpy(&rawDt,&rawBits,4);
+        const uint8_t coarse=i%3?0:uint8_t(i%255+1),config=i%5?0:uint8_t(i%255+1),inhibit=i%7?0:uint8_t(i%255+1);
+        setting[0x184]=config;
+        write(imageBase+0x2e97274,stepBits);write(imageBase+0x2e97234,rawBits);
+        write(imageBase+0x44696b7,coarse);write(imageBase+0x44696b6,inhibit);
+        simd::setcsr(mode);original();
+        const uint32_t expectedCount=read<uint32_t>(imageBase+0x28d4b60),expectedDt=read<uint32_t>(imageBase+0x2e97420);
+        const uint8_t expectedInhibit=read<uint8_t>(imageBase+0x44696b6);
+        simd::setcsr(mode);
+        auto plan=tse::physics::physicsSlices(stepDt,rawDt,coarse,config,inhibit);
+        uint32_t actualDt;std::memcpy(&actualDt,&plan.dt,4);
+        if(plan.count!=expectedCount||actualDt!=expectedDt||plan.inhibitSingleSlice!=expectedInhibit) {
+            std::printf("slice policy mode%x case%u step%x raw%x count%u/%u dt%x/%x inhibit%u/%u FAIL\n",
+                mode,i,stepBits,rawBits,plan.count,expectedCount,actualDt,expectedDt,plan.inhibitSingleSlice,expectedInhibit);
+            simd::setcsr(prior);return false;
+        }
+        checks+=3;single+=plan.count==1;
+    }
+    simd::setcsr(prior);
+    std::printf("slice policy:400000 cases/%llu checks/%llu single slices/0 mismatches PASS (native query/init boundary controlled)\n",
+                (unsigned long long)checks,(unsigned long long)single);
+    return true;
 }
 void install(const State& s) {
     state=s;
@@ -129,4 +177,5 @@ int main(int argc,char** argv) {
     }
     std::printf("physics update: 50000 retained chains/%llu frames/%llu state+order checks/%u stack checks/0 mismatches PASS (controlled services)\n",
                 (unsigned long long)frames,(unsigned long long)checks,services.stackChecks);
+    return slicePolicy()?0:1;
 }

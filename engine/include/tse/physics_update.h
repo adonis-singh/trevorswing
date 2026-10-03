@@ -5,6 +5,17 @@
 
 namespace tse::physics {
 
+struct SlicePlan {
+    uint32_t count;
+    float dt;
+    uint8_t inhibitSingleSlice;
+};
+// 1049744..10497e8 and 1049a1b..1049a30: CPhysics' slice selection after its external query.
+// gameStep=G2e97274, rawFrameTime=G2e97234, coarse=G44696b7, inhibit=G44696b6,
+// setting=[4b9000(G29c8818)+184]. The caller writes count/dt/inhibit back to native state.
+SlicePlan physicsSlices(float gameStep, float rawFrameTime, uint8_t coarse, uint8_t setting,
+                        uint8_t inhibitSingleSlice);
+
 // Services called by the native update boundary, in native order. All addresses refer to the
 // caller's persistent GTA-layout objects. Implementations must run the corresponding translated
 // operation; no service is optional. rsp is the callee's return-address slot on the caller's stack.
