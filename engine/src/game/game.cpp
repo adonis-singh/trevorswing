@@ -286,7 +286,7 @@ void Game::wear(const msm2::SuitLook& look) {
 
 Camera Game::view() const {
     const Vec3 ce = cameraEye(), cf = cameraForward();
-    return {ce, {ce.x + cf.x, ce.y + cf.y, ce.z + cf.z}, impl_->fov, 1280, 720};
+    return {ce, {ce.x + cf.x, ce.y + cf.y, ce.z + cf.z}, impl_->fov, 1280, 720, cameraUp()};
 }
 
 NativeCharacter Game::nativeCharacter() const {
@@ -310,6 +310,7 @@ const char* Game::host() const { return impl_->active ? impl_->trav->name() : "g
 const char* Game::state() const { return impl_->active ? impl_->o.state : "gta"; }
 Vec3 Game::cameraEye() const { return g(mh::row(impl_->cam, 3)); }
 Vec3 Game::cameraForward() const { return g(mh::row(impl_->cam, 2)); }
+Vec3 Game::cameraUp() const { return g(mh::row(impl_->cam, 1)); }
 float Game::fov() const { return impl_->fov; }
 uint32_t Game::graphClass() const {
     const msm2::animgraph::Instance* layer0 = impl_->swingAnim->heroGraph().Current(0);

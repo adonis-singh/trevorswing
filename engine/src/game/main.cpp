@@ -1,6 +1,6 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --msm2 <MSM2 dir>
-//            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
+//            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--frames-from ROW] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
 //            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ]
 //            [--camera-idle S] [--ground 1] [--hero peter|miles] [--answers <file>]
 // --ground 1 starts the standalone Idle/Run loop when grounded; tse_play uses it by default.
@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
     simd::setcsr(kGtaMxcsr);
     if (argc < 18)
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --msm2 <dir> --tuning <.tst> "
-              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
+              "--anim-graph <dir> [--frames-every N] [--frames-from ROW] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
               "[--seed-graph CLASS TIME NV NT VARS TAGS] "
               "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--hero peter|miles] [--answers <file>]");
@@ -260,6 +260,7 @@ int main(int argc, char** argv) {
     matrixHeader(csv, "actor");
     matrixHeader(csv, "previous_actor");
     matrixHeader(csv, "root_entity");
+    std::fprintf(csv, ",ux,uy,uz");
     std::fputc('\n', csv);
     FILE* nativeCsv = std::fopen((outDir + "/native_pose.csv").c_str(), "w");
     FILE* graphCsv = std::fopen((outDir + "/graph.csv").c_str(), "w");
@@ -320,6 +321,8 @@ int main(int argc, char** argv) {
         matrixCells(csv, character.placed ? reinterpret_cast<const float*>(&character.actor) : nullptr);
         matrixCells(csv, character.placed ? reinterpret_cast<const float*>(&character.previousActor) : nullptr);
         matrixCells(csv, character.current && !character.current->model.empty() ? &character.current->model[0].m[0][0] : nullptr);
+        const Vec3 cu = game.cameraUp();
+        std::fprintf(csv, ",%.9g,%.9g,%.9g", cu.x, cu.y, cu.z);
         std::fputc('\n', csv);
         nativePoseRows(nativeCsv, f, "current", character.current);
         nativePoseRows(nativeCsv, f, "previous", character.previous);

@@ -90,6 +90,7 @@ public:
     const char* state() const;  // the traversal state, or "gta"
     Vec3 cameraEye() const;
     Vec3 cameraForward() const;
+    Vec3 cameraUp() const;  // actual camera row 1, including the ported roll/pitch effects
     float fov() const;
     const Conditions& conditions() const;  // the clock and weather as the ported ambient left them
     uint32_t graphClass() const;  // the hero graph's layer 0 instance class hash, 0 for none

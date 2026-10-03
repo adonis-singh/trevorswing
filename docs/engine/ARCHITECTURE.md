@@ -241,6 +241,11 @@ actor placement for the native Renderer; pointers are valid until the next step.
 The renderer receives the matching Rig, selected SuitLook and actual frame time,
 and owns the part bindings and current/prior part matrices. Suit menu confirmations
 feed the installed material variants and traversal flags to Game.
+Game passes the actual camera up axis (camera matrix row1 converted to GTA axes)
+with eye/forward/FOV; the renderer uses that basis so native roll/pitch effects
+reach the image. `frames.csv` appends `ux,uy,uz` at full float precision for
+comparison. `--frames-from ROW` defaults0 and limits image generation without
+truncating physics/CSV; with `--frames-every1`,PNG names preserve actual rows.
 The harness owns comparisons and acceptance gates for these outputs.
 
 ### 4.5 Scripted traversal start context
