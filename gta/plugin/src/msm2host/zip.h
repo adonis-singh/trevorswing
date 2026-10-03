@@ -258,6 +258,8 @@ public:
     void frameStart(float dt);
     // Every hero state change the host makes (also the stick lock's).
     void stateChanged(ZipState s);
+    // The last stateChanged state IsA HeroStateJump 0xb245e90.
+    bool stateIsJump() const;
     // 0x1162150 from outside the zip (slingshot launch 0x1311f20: lockout(1, false)).
     void lockout(float t, bool inc);
     // The hero's stick lock: the host's swing and air states read it, the swing renews it, the host updates it after

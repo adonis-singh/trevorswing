@@ -584,6 +584,8 @@ void HostZip::stateChanged(ZipState s) {
     z::ManagerStateChange(m.mgr, m);
 }
 
+bool HostZip::stateIsJump() const { return m_->IsA(z::kCiHeroStateJump); }
+
 void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points, const ZipLedges& ledges) {
     Impl& m = *m_;
     m.q.world = &w;

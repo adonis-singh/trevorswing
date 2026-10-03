@@ -259,7 +259,13 @@ public:
     bool Vf35() override { return false; }
     // HeroStateAirTrick2Local vf36 0x12c43d0 passes flags 0 and the anim id pair driver +0x3b0/+0x3b4, which the
     // host zip does not take.
-    bool Vf36() override { return webZip(inTrick ? 0 : AirZipFlags(d_.type, f_.tmAe0), d_.type); }
+    bool Vf36() override {
+        if (inTrick) return webZip(0, d_.type);
+        const uint32_t flags = AirZipFlags(d_.type, f_.tmAe0);
+        if (!webZip(flags, d_.type)) return false;
+        if (flags & 0x8000) d_.f37a = 1;
+        return true;
+    }
     bool webZip(uint32_t flags, uint32_t type) {
         switch (h_.webZip(flags, type)) {
             case AirHooks::WebZipResult::None: return false;

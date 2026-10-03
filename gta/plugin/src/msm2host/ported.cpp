@@ -37,6 +37,7 @@
 #include "msm2/state_enter.h"
 #include "msm2/state_jump_down.h"
 #include "msm2/state_swing_proc.h"
+#include "msm2/tm_update.h"
 #include "msm2/traversal_shaker.h"
 #include "msm2/swing.h"
 #include "msm2/tracker_frame.h"
@@ -397,7 +398,7 @@ public:
             sling_.enter(slingFrameIn());
             move_ = Move::Slingshot;
             slingEntry_ = true;
-            zip_.stateChanged(ZipState::Slingshot);
+            stateChange(ZipState::Slingshot);
             return;
         }
         if (groundLaunchReq_) {
@@ -437,7 +438,7 @@ public:
             placeCamera(s);
             air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
             move_ = Move::Jump;
-            zip_.stateChanged(ZipState::Jump);
+            stateChange(ZipState::Jump);
             return;
         }
         reset(s, world);
@@ -464,7 +465,7 @@ public:
             std::memcpy(&d, s.jump, sizeof d);
             air_.enterJumpData(d.type, d, airFrame());
             move_ = Move::Jump;
-            zip_.stateChanged(ZipState::Jump);
+            stateChange(ZipState::Jump);
             // The transition that made the request consumed kJump in its frame (TransitionGroundJump 0x110f620 on
             // peter_fall_rt140); unconsumed, the press opens the air web zip's 0.35 s window.
             seedConsume_ = true;
@@ -472,7 +473,7 @@ public:
         }
         air_.enterFall(airFrame(), nullptr);
         move_ = Move::Fall;
-        zip_.stateChanged(ZipState::Fall);
+        stateChange(ZipState::Fall);
     }
 
     void reset(const Seed& s, World& world) {
@@ -728,6 +729,12 @@ private:
     msm2::mover::MoverStandard& moverFull() { return *reinterpret_cast<msm2::mover::MoverStandard*>(mover_); }
     const st::MoverStandard& smover() { return *reinterpret_cast<const st::MoverStandard*>(mover_); }
     st::TransitionManager& tm() { return air_.tm(); }
+    // Every hero state change, HTM 0x11396f0: WebZipManager_StateChange 0x1162000 and the TM fields. STAND-IN: its
+    // other component calls (camera manager vf34, tracker 0xf322b0, ...) are not made here.
+    void stateChange(ZipState s) {
+        zip_.stateChanged(s);
+        st::TmStateChange(tm(), zip_.stateIsJump());
+    }
     float timeInState() { return static_cast<float>(now_ - s().enterTime); }
 
     msm2::SwingEnv swingEnv() {
@@ -1055,7 +1062,7 @@ private:
                 stickDir_, stickMag_, input_->stickPolar(&angle),
                 input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
                 &tracker(), &trackerHost_, &momentumCfg(),
-                zip_.speedStacks(), false, &lock_, input_.get(), world_,
+                zip_.speedStacks(), st::TmGet<uint32_t>(tm(), 0xae0) != 0, &lock_, input_.get(), world_,
                 &camera_.blender(), tun_->cfg, &zip_.stickLock(), &surfaces_, &camTarget_,
                 &stateLines_, &aim_, this};
     }
@@ -1063,13 +1070,13 @@ private:
     void airFrame(float dt) {
         const bool diving = air_.diving(), tricking = air_.tricking(), fall = air_.fall();
         AirDriver::Result r = air_.check(airFrame(), *this);
-        if (!diving && air_.diving()) zip_.stateChanged(ZipState::AirDive);
+        if (!diving && air_.diving()) stateChange(ZipState::AirDive);
         // HeroStateAirTrick2 is a HeroStateJump, the only class test the zip manager makes for it.
-        if (!tricking && air_.tricking()) zip_.stateChanged(ZipState::Jump);
+        if (!tricking && air_.tricking()) stateChange(ZipState::Jump);
         if ((diving && !air_.diving()) || (tricking && !air_.tricking() && air_.fall()) ||
             (!diving && !tricking && !fall && air_.fall())) {
             move_ = Move::Fall;
-            zip_.stateChanged(ZipState::Fall);
+            stateChange(ZipState::Fall);
         }
         if (r == AirDriver::Result::Land) {
             grounded_ = true;
@@ -1247,7 +1254,7 @@ private:
         air_.stateChanged(now_);
         move_ = Move::Swing;
         afterZip_ = false;
-        zip_.stateChanged(ZipState::Swing);
+        stateChange(ZipState::Swing);
     }
 
     // ---- swing
@@ -1328,7 +1335,7 @@ private:
         }
         if (!jumpReq_) throw std::runtime_error("swing left for a state the host does not run");
         move_ = s().releaseAuto ? Move::SwingJump : Move::SwingRelease;
-        zip_.stateChanged(ZipState::SwingJump);
+        stateChange(ZipState::SwingJump);
         air_.enterSwingJump(*jumpReq_, airFrame());
         airMotion();
     }
@@ -1409,8 +1416,7 @@ private:
         f.camD4 = static_cast<uint32_t>(camera_.targetState().prev.mode);
         f.camMode = static_cast<uint32_t>(camera_.targetState().src.mode);
         std::memcpy(f.trackerWall, tun_->trk + 0x104, sizeof f.trackerWall);
-        // STAND-IN: HTM +0x801, +0xa7c (zip kind) and +0xae0 stay 0: the host does not model their state-change
-        // writers.
+        // STAND-IN: HTM +0x801 and +0xa7c (zip kind) stay 0: the host does not model their writers.
         return f;
     }
 
@@ -1421,7 +1427,7 @@ private:
         zipEnterMover_ = true;
         moverFull().facingRates = zip_.facingRates();
         air_.stateChanged(now_);
-        zip_.stateChanged(ZipState::WebZip);
+        stateChange(ZipState::WebZip);
         return true;
     }
 
@@ -1447,7 +1453,7 @@ private:
             if (!jumpReq_) throw std::runtime_error("web zip ended without its exit jump");
             move_ = Move::SwingJump;
             afterZip_ = true;
-            zip_.stateChanged(ZipState::SwingJump);
+            stateChange(ZipState::SwingJump);
             air_.enterSwingJump(*jumpReq_, airFrame());
             airMotion();
             return;
@@ -1506,7 +1512,7 @@ private:
             zipEnterMover_ = true;
             moverFull().facingRates = zip_.facingRates();
             air_.stateChanged(now_);
-            zip_.stateChanged(ZipState::Sling);
+            stateChange(ZipState::Sling);
         }
         return r;
     }
@@ -1516,7 +1522,7 @@ private:
         move_ = Move::LedgeCrest;
         afterZip_ = false;
         air_.stateChanged(now_);
-        zip_.stateChanged(ZipState::LedgeCrest);
+        stateChange(ZipState::LedgeCrest);
         camTarget_.stateChange();
         ledgeCrest_.enter(crestHost_.td, xf_, crestHost_);
         ledgeCrestMotion();
@@ -1529,7 +1535,7 @@ private:
         }
         ledgeCrest_.exit(true, tracker(), trackerHost_, stateLines_);
         move_ = Move::LaunchAir;
-        zip_.stateChanged(ZipState::Jump);
+        stateChange(ZipState::Jump);
         air_.enterJumpData(msm2::zip::kLedgeCrestJumpType, crestJump_, airFrame());
         airMotion();
     }
@@ -1764,7 +1770,7 @@ private:
         air_.stateChanged(now_);
         move_ = Move::LaunchPull;
         afterZip_ = false;
-        zip_.stateChanged(ZipState::PointLaunch);
+        stateChange(ZipState::PointLaunch);
     }
 
     void launchFrame() {
@@ -1778,7 +1784,7 @@ private:
         switch (launchNext_) {
             case LaunchNext::Jump:
                 move_ = Move::LaunchAir;
-                zip_.stateChanged(ZipState::Jump);
+                stateChange(ZipState::Jump);
                 air_.enterJumpData(kJumpPointLaunch, launchJump_, airFrame());
                 break;
             case LaunchNext::Fall: {
@@ -1786,7 +1792,7 @@ private:
                 af.vel = launchFallVel_;
                 air_.enterFall(af, nullptr);
                 move_ = Move::Fall;
-                zip_.stateChanged(ZipState::Fall);
+                stateChange(ZipState::Fall);
                 break;
             }
             case LaunchNext::Perch: perchEntered(); return;
@@ -2006,7 +2012,7 @@ private:
         move_ = Move::WallRun;
         afterZip_ = false;
         air_.stateChanged(now_);
-        zip_.stateChanged(ZipState::WallRun);
+        stateChange(ZipState::WallRun);
         const WallRunFrame f = wallRunFrameIn();
         camTarget_.stateChange();
         if (ledge)
@@ -2027,7 +2033,7 @@ private:
         const WallRunFrame f = wallRunFrameIn();
         if (!wallRun_->check(f, wallRunHost_)) {
             if (wallRun_->jumping() != jumping)
-                zip_.stateChanged(wallRun_->jumping() ? ZipState::WallRunJump : ZipState::WallRun);
+                stateChange(wallRun_->jumping() ? ZipState::WallRunJump : ZipState::WallRun);
             wallRunMotion(f);
             return;
         }
@@ -2037,7 +2043,7 @@ private:
         switch (next) {
             case WallNext::Jump:
                 move_ = Move::Jump;
-                zip_.stateChanged(ZipState::Jump);
+                stateChange(ZipState::Jump);
                 // STAND-IN: CornerHook's jump (type 0x17) runs on the wall jump's air kind until TSAIR has a 0x17 kind.
                 air_.enterJumpData(kJumpWall, wallJump_, airFrame());
                 airMotion();
@@ -2047,13 +2053,13 @@ private:
                 af.vel = wallFallVel_;
                 air_.enterFall(af, nullptr);
                 move_ = Move::Fall;
-                zip_.stateChanged(ZipState::Fall);
+                stateChange(ZipState::Fall);
                 airMotion();
                 return;
             }
             case WallNext::OverLedge:
                 move_ = Move::Jump;
-                zip_.stateChanged(overLedge_.kind() == HostOverLedge::Kind::TopCrest ? ZipState::TopCrest
+                stateChange(overLedge_.kind() == HostOverLedge::Kind::TopCrest ? ZipState::TopCrest
                                                                                       : ZipState::JumpOverLedge);
                 air_.enterOverLedge(overLedge_, airFrame(), *ledges_, camera_, camera_.managerBytes());
                 airMotion();
@@ -2072,7 +2078,7 @@ private:
                 return;
             case WallNext::GroundJump:
                 move_ = Move::Jump;
-                zip_.stateChanged(ZipState::Jump);
+                stateChange(ZipState::Jump);
                 air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
                 airMotion();
                 return;
@@ -2257,7 +2263,7 @@ private:
         switch (next) {
             case CrawlNext::Jump:
                 move_ = Move::Jump;
-                zip_.stateChanged(ZipState::Jump);
+                stateChange(ZipState::Jump);
                 air_.enterJumpData(kJumpWallAttach, crawlJump_, airFrame());
                 airMotion();
                 return;
@@ -2266,13 +2272,13 @@ private:
                 af.vel = crawlFallVel_;
                 air_.enterFall(af, crawlFallReq_);
                 move_ = Move::Fall;
-                zip_.stateChanged(ZipState::Fall);
+                stateChange(ZipState::Fall);
                 airMotion();
                 return;
             }
             case CrawlNext::SwingJump:
                 move_ = Move::SwingJump;
-                zip_.stateChanged(ZipState::SwingJump);
+                stateChange(ZipState::SwingJump);
                 air_.enterSwingJump(*jumpReq_, airFrame());
                 airMotion();
                 return;
@@ -2291,7 +2297,7 @@ private:
                 return;
             case CrawlNext::WallRun: {
                 move_ = Move::WallRun;
-                zip_.stateChanged(ZipState::WallRun);
+                stateChange(ZipState::WallRun);
                 const WallRunFrame f = wallRunFrameIn();
                 wallRun_->reenter(crawlReentry_, f, wallRunHost_);
                 wallRunMotion(f);
@@ -2388,11 +2394,11 @@ private:
         air_.stateChanged(now_);
         mountNext_ = MountNext::None;
         if (sprintMountVault_) {
-            zip_.stateChanged(ZipState::SprintMountToVault);
+            stateChange(ZipState::SprintMountToVault);
             ledgeMotion(sprintMount_->enter(vaultReq_, sprintMountFrameIn(), sprintMountHost_, sprintMountCam_));
             return;
         }
-        zip_.stateChanged(ZipState::SprintMount);
+        stateChange(ZipState::SprintMount);
         ledgeMotion(sprintMount_->enter(sprintMountReq_, sprintMountFrameIn(), sprintMountHost_, sprintMountCam_));
     }
 
@@ -2411,7 +2417,7 @@ private:
 
     void vaultDismountEnter() {
         move_ = Move::VaultDismount;
-        zip_.stateChanged(ZipState::VaultDismount);
+        stateChange(ZipState::VaultDismount);
         const VaultDismountReq& r = vaultDismountReq_;
         const VaultDismountFrame f = vaultDismountFrameIn();
         vaultDismount_->enter(r.anim, r.radius, r.bits, r.hasDir ? &r.dir : nullptr, f, vaultDismountCam_);
@@ -2444,13 +2450,13 @@ private:
                 af.vel = mountFallVel_;
                 air_.enterFall(af, nullptr);
                 move_ = Move::Fall;
-                zip_.stateChanged(ZipState::Fall);
+                stateChange(ZipState::Fall);
                 airMotion();
                 return;
             }
             case MountNext::Jump:
                 move_ = Move::Jump;
-                zip_.stateChanged(ZipState::Jump);
+                stateChange(ZipState::Jump);
                 air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
                 airMotion();
                 return;
@@ -2505,7 +2511,7 @@ private:
         move_ = Move::ScaledLedge;
         afterZip_ = false;
         air_.stateChanged(now_);
-        zip_.stateChanged(jump ? ZipState::ScaledLedgeJump : ZipState::ScaledLedge);
+        stateChange(jump ? ZipState::ScaledLedgeJump : ZipState::ScaledLedge);
         camTarget_.stateChange();
         const ScaledLedgeFrame f = scaledLedgeFrameIn();
         scaledLedge_->enter(req, jump, f, sprintMountCam_);
@@ -2532,7 +2538,7 @@ private:
                 msm2::tracker::SetF3d8(tun_->trk, timersHost_, b.f3d8);
                 overLedge_.requested(scaledLedge_->overLedge());
                 move_ = Move::Jump;
-                zip_.stateChanged(ZipState::JumpOverLedge);
+                stateChange(ZipState::JumpOverLedge);
                 air_.enterOverLedge(overLedge_, airFrame(), *ledges_, camera_, camera_.managerBytes());
                 airMotion();
                 return;
@@ -2542,7 +2548,7 @@ private:
                 return;
             case ScaledLedgeExit::LedgeVault:
                 move_ = Move::LedgeVault;
-                zip_.stateChanged(ZipState::LedgeVault);
+                stateChange(ZipState::LedgeVault);
                 camTarget_.stateChange();
                 vaultNext_ = VaultNext::None;
                 ledgeVault_->enter(scaledLedge_->ledgeVault(), ledgeVaultCam_, tracker(), now_);
@@ -2554,7 +2560,7 @@ private:
                 af.vel = {0.0f, 0.0f, 0.0f};
                 air_.enterFall(af, nullptr);
                 move_ = Move::Fall;
-                zip_.stateChanged(ZipState::Fall);
+                stateChange(ZipState::Fall);
                 airMotion();
                 return;
             }
@@ -2601,7 +2607,7 @@ private:
         switch (vaultNext_) {
             case VaultNext::GroundJump:
                 move_ = Move::Jump;
-                zip_.stateChanged(ZipState::Jump);
+                stateChange(ZipState::Jump);
                 air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
                 airMotion();
                 return;
@@ -2690,7 +2696,7 @@ private:
         else
             throw std::logic_error("ledge drop entry without a request");
         move_ = Move::Jump;
-        zip_.stateChanged(ZipState::Jump);
+        stateChange(ZipState::Jump);
         if (inStep) airMotion();
     }
 
@@ -2977,7 +2983,7 @@ private:
             case BeamNext::Jump:
                 air_.stateChanged(now_);
                 move_ = Move::Jump;
-                zip_.stateChanged(ZipState::Jump);
+                stateChange(ZipState::Jump);
                 air_.enterJumpData(beamJump_.type, beamJump_, airFrame());
                 airMotion();
                 return;
@@ -2987,7 +2993,7 @@ private:
                 af.vel = beamFallVel_;
                 air_.enterFall(af, nullptr);
                 move_ = Move::Fall;
-                zip_.stateChanged(ZipState::Fall);
+                stateChange(ZipState::Fall);
                 airMotion();
                 return;
             }
@@ -3007,7 +3013,7 @@ private:
     void perchPose() {
         const HostBeam::State st = beam_.state();
         if (st != beamState_) {
-            zip_.stateChanged(st == HostBeam::State::PerchEnter ? ZipState::PerchEnter
+            stateChange(st == HostBeam::State::PerchEnter ? ZipState::PerchEnter
                               : st == HostBeam::State::BeamIdle ? ZipState::BeamIdle
                               : st == HostBeam::State::ChargeJump ? ZipState::BeamIdleChargeJump
                                                                 : ZipState::BeamMove);
@@ -3105,7 +3111,7 @@ private:
             grounded_ = true;
             return;
         }
-        zip_.stateChanged(ZipState::Fall);
+        stateChange(ZipState::Fall);
         air_.enterFall(airFrame(), nullptr);
         airMotion();
     }
@@ -3128,7 +3134,7 @@ private:
     void crawlPose() {
         const HostWallCrawl::State st = crawl_->state();
         if (st != crawlState_) {
-            zip_.stateChanged(zipCrawlState(st));
+            stateChange(zipCrawlState(st));
             crawlState_ = st;
         }
         const Mat4& p = crawl_->pose();
@@ -3295,7 +3301,7 @@ private:
         camTarget_.stateChange();
         wings_.enter(f, *this);
         move_ = Move::Glide;
-        zip_.stateChanged(ZipState::Glide);
+        stateChange(ZipState::Glide);
         glideMotion(f);
     }
 
@@ -3324,7 +3330,7 @@ private:
                 af.vel = glideFallVel_;
                 air_.enterFall(af, &glideFall_);
                 move_ = Move::Fall;
-                zip_.stateChanged(ZipState::Fall);
+                stateChange(ZipState::Fall);
                 airMotion();
                 return;
             }
@@ -3861,7 +3867,7 @@ private:
                 if (!jumpReq_) throw std::logic_error("slingshot launch without its jump request");
                 air_.stateChanged(now_);
                 move_ = Move::SwingJump;
-                zip_.stateChanged(ZipState::SwingJump);
+                stateChange(ZipState::SwingJump);
                 air_.enterSwingJump(*jumpReq_, airFrame());
                 airMotion();
                 return;

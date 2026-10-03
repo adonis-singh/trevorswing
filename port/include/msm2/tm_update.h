@@ -26,4 +26,9 @@ void TmUpdate(TransitionManager& tm, float dt, float frameValue, uint8_t mover71
 // TM_ClearDiveState 0x1136110 (the value it reads with 0x3603cd0 is discarded).
 void TmClearDiveState(TransitionManager& tm);
 
+// The TM fields of the hero state change 0x11396f0(tm, next ClassInfo) (from +0x1139aa7, after its component calls):
+// +0xae0 3 -> 2, else nonzero counts down when the next state IsA HeroStateJump 0xb245e90 and clears otherwise;
+// +0x9c = 0.2 (.data 0x99e7aac); +0xa54 (word), +0xa56, +0xa7c cleared; +0xa88 counts down to 0.
+void TmStateChange(TransitionManager& tm, bool nextIsJump);
+
 }  // namespace msm2::state

@@ -90,7 +90,9 @@ struct JumpLocal {
   uint8_t swingAuto;  // +0x375 SwingRequest +0x34 (start without the hold time)
   uint8_t f376;      // +0x376 enables vf32
   uint8_t landed;    // +0x377 landing event sent
-  uint8_t pad378[0x3a0 - 0x378];
+  uint8_t pad378[0x37a - 0x378];
+  uint8_t f37a;      // +0x37a vf36 0x12eab40 took a chained zip (flag 0x8000); OnExit: TM +0xae0 = 3 into WebZip
+  uint8_t pad37b[0x3a0 - 0x37b];
 };
 static_assert(sizeof(JumpLocal) == 0x3a0 && offsetof(JumpLocal, dtScale) == 0x18 && offsetof(JumpLocal, enterTime) == 0xe0 &&
               offsetof(JumpLocal, gravity) == 0x24c && offsetof(JumpLocal, vy) == 0x25c && offsetof(JumpLocal, f270) == 0x270 &&
