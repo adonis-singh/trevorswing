@@ -54,3 +54,16 @@ hook ak_register_obj 4d60390
 hook hdr_window 4dd3f90
   pre hdr rcx 0x1e0
   post hdr @rcx 0x1e0
+# Per-ray gain pass 0x4db67e0 and its attenuation query 0x4d69ed0 (docs/re/wwise.md); first ray only.
+hook ak_ray_gain 4db67e0
+  pre regs
+  pre ctx rcx 0x1f0
+  pre array rdx 0x10
+  pre ray [rdx] 0x98
+  pre defaults [img+0xc2e9c90] 0x70
+  post ctx @rcx 0x1f0
+  post ray [@rdx] 0x98
+hook ak_ray_atten 4d69ed0
+  callers 4db685f-4db6864
+  post regs
+  post atten rax 0x220
