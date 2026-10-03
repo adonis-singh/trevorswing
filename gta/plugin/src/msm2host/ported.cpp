@@ -342,7 +342,11 @@ public:
     }
 
     bool ground(bool first, float dt, const Pad& pad, const Seed& s, World& world) override {
-        if (first) reset(s, world);
+        if (first) {
+            const bool cancelledCharge = groundChargeCancelled_;
+            reset(s, world);
+            groundChargeCancelled_ = cancelledCharge;
+        }
         onGround_ = true;
         world_ = &world;
         cq_.world = &world;
@@ -384,7 +388,8 @@ public:
         // GTA owns ordinary Idle/Run. IdleDriverStance 0x1364060 reads the charge bit written by
         // IdleDriverPhaseA 0x1364850 on the prior frame; TransitionIdle 0x1103080 selects IdleChargeJump.
         const bool idleCharge = tm().f7d4 <= airTun_->stickMin && tracker().charge > 0.0001f;
-        groundChargeReq_ = groundChargePrev_ && idleCharge && !groundLaunchReq_ && !groundSlingReq_ &&
+        if (!(tracker().charge > 0.0001f)) groundChargeCancelled_ = false;
+        groundChargeReq_ = !groundChargeCancelled_ && groundChargePrev_ && idleCharge && !groundLaunchReq_ && !groundSlingReq_ &&
                            !groundJumpReq_ && !groundMountReq_ && groundWall_ == GroundWall::None &&
                            downNext_ == DownNext::None;
         groundChargePrev_ = idleCharge;
@@ -562,7 +567,7 @@ public:
         dropoff_.reset(xf_);
         air_.reset();
         nativeGround_ = false;
-        groundChargeReq_ = groundChargePrev_ = false;
+        groundChargeReq_ = groundChargePrev_ = groundChargeCancelled_ = false;
         if (ground_) ground_->reset();
         zip_.reset();
         zip_.hands(s.zipHands);
@@ -729,6 +734,8 @@ public:
         o.moverContactTime = moverFull().contactTime;
         o.grounded = grounded_;
         o.cancelled = !nativeGround_ && (pad.buttons & Pad::B) != 0;
+        // GTA's explicit cancel must survive the native charge release grace period before another Idle entry.
+        if (o.cancelled && move_ == Move::Ground) groundChargeCancelled_ = true;
         o.forward = forward_;
         const bool posed = move_ == Move::WallCrawl || move_ == Move::Perch || move_ == Move::LaunchPull;
         o.up = posed ? xyz(xf_.r[1]) : kUp;
@@ -4540,6 +4547,7 @@ private:
     bool onGround_ = false;  // ground() or standalone Idle/Run: ground macro and transition queries
     bool nativeGround_ = false;
     bool groundChargeReq_ = false, groundChargePrev_ = false;
+    bool groundChargeCancelled_ = false;
     std::unique_ptr<HostRun> run_;
     std::unique_ptr<HostGround> ground_;
     NativeGroundHost nativeGroundHost_;
