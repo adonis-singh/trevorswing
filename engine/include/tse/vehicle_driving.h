@@ -4,6 +4,7 @@
 
 namespace tse::veh {
 // Caller-owned stack at entry rsp, as the vehicle physics translations. All task/vehicle bytes are native layouts.
+uint32_t drivingAAPre(uint64_t rsp, uint64_t task);  // 16d7130, vf+a8: native task/TLS allocator and clocks
 uint32_t drivingAAPost(uint64_t rsp, uint64_t task);  // 16df240, vf+b0: clear task+274 bit5
 uint32_t drivingADPost(uint64_t rsp, uint64_t task);  // 16d5ba0, vf+b0: vehicle+ca0 seat membership
 uint32_t drivingAAFrame(uint64_t rsp, uint64_t task);  // 16df820, vf+f0
