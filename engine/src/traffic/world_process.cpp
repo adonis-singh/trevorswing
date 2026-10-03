@@ -1,6 +1,7 @@
 #include "tse/world_process.h"
 #include <bit>
 #include "../core/lifted/runtime.h"
+#include "../core/lifted/teb.h"
 
 namespace tse::traffic {
 
@@ -183,6 +184,45 @@ void WorldControl(uint64_t rsp, ControlServices& services) {
         const auto slot=local+0x6d0+8*i;
         if (const auto p=rd<uint64_t>(slot)) call(0x33580,0xc513a3,p,slot);
         wr<uint64_t>(slot,0);
+    }
+}
+
+void UpdateEntities(uint64_t rsp, uint32_t mask, uint64_t context, ControlServices& services) {
+    // fed690's scalar bit count indexes the callback table by popcount(mask-1), including mask0 -> slot32.
+    const auto target=rd<uint64_t>(G(0x4454470)+8ull*std::popcount(mask-1));
+    // fed6e0: six saved registers,18 locals; rbp=entryRsp-38, local removal descriptor at rbp-8.
+    uint64_t current=rsp-0x48;
+    const auto descriptor=rsp-0x40;
+    wr<uint32_t>(rsp-0x38,0);wr<uint64_t>(descriptor,0);
+    const auto tls=[] {
+        return rd<uint64_t>(rd<uint64_t>((uint64_t)gTeb+0x58)+8ull*rd<uint32_t>(G(0x2e97518)));
+    };
+    const auto call=[&](uint64_t fn,uint32_t after,uint64_t a=0,uint64_t b=0,uint64_t c=0) {
+        wr<uint64_t>(current-0x28,G(after));
+        return services.call(current-0x28,fn,a,b,c);
+    };
+    if (!rd<uint8_t>(tls()+0x638)) call(G(0x241a7bc),0xfed72d);
+    if (rd<uint8_t>(tls()+0x590)&1) {
+        current-=0x30c0;
+        wr<uint64_t>(descriptor,current);
+        wr<uint32_t>(rsp-0x38,0x06180000); // u16 count0, u16 capacity1560 (0x30c0/8)
+        wr<uint64_t>(G(0x4454570),descriptor);
+    }
+    auto count=rd<int32_t>(G(0x4454468));
+    for (int64_t i=0;i<count;++i) {
+        const auto entry=G(0x444b230)+24*i;
+        if (rd<uint32_t>(entry+8)&mask) {
+            call(target,0xfed7b1,rd<uint64_t>(entry),context);
+            count=rd<int32_t>(G(0x4454468)); // native reload only after an actual callback
+        }
+    }
+    if (!rd<uint8_t>(tls()+0x638)) call(G(0x241a7bc),0xfed7e2);
+    if (rd<uint8_t>(tls()+0x590)&1) {
+        const auto pending=rd<uint64_t>(G(0x4454570));
+        wr<uint64_t>(G(0x4454570),0);
+        const auto removals=rd<uint16_t>(pending+8);
+        for (uint64_t i=0;i<removals;++i)
+            call(G(0xfed410),0xfed835,rd<uint64_t>(rd<uint64_t>(pending)+8*i),0,0);
     }
 }
 

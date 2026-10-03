@@ -1,0 +1,131 @@
+// Native fed690/fed6e0 with controlled callback/TLS-init/removal boundaries, using one real guest stack.
+#include <asm/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <array>
+#include <bit>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <vector>
+#include "../../tests/math/pe.h"
+#include "../src/core/lifted/teb.h"
+#include "tse/world_process.h"
+
+extern "C" {
+uint64_t entityNativeTarget=0,entityStackRsp=0,entityHostRsp=0;
+void __attribute__((ms_abi)) entityNativeRoot(uint32_t,uint64_t);
+void __attribute__((ms_abi)) entityNativeCall();
+uint64_t __attribute__((ms_abi)) entityNativeBody(uint64_t,uint64_t,uint64_t,uint64_t);
+}
+asm(".text\n"
+    "entityNativeRoot:\n mov %rsp,entityHostRsp(%rip)\n mov entityStackRsp(%rip),%rsp\n"
+    " lea entityNativeDone(%rip),%rax\n mov %rax,(%rsp)\n jmp *entityNativeTarget(%rip)\n"
+    "entityNativeDone:\n mov entityHostRsp(%rip),%rsp\n ret\n"
+    "entityNativeCall:\n mov %rsp,%r9\n jmp entityNativeBody\n");
+namespace {
+uint64_t base;
+template<class T> T rd(uint64_t p) {T v;std::memcpy(&v,(void*)p,sizeof v);return v;}
+template<class T> void wr(uint64_t p,T v) {std::memcpy((void*)p,&v,sizeof v);}
+struct Event {uint64_t target,a,b,c,depth,after;bool operator==(const Event&) const=default;};
+struct Services:tse::traffic::ControlServices {
+    std::vector<Event> events;unsigned scenario=0,updates=0,inits=0,removals=0;
+    uint64_t call(uint64_t rsp,uint64_t target,uint64_t a=0,uint64_t b=0,uint64_t c=0,uint64_t=0,uint32_t=0) override {
+        const auto after=rd<uint64_t>(rsp)-base;
+        if(target==base+0x241a7bc)a=b=c=0;
+        else if(after==0xfed7b1)c=0; // entity callback has RCX/RDX only
+        events.push_back({target,a,b,c,entityStackRsp-rsp,after});
+        if(target==base+0x241a7bc) {gTlsBlock[0x638]=1;++inits;return 0;}
+        if(after==0xfed7b1) {
+            ++updates;
+            if(scenario&4)wr<int32_t>(base+0x4454468,1+int32_t(updates%8));
+            const auto index=unsigned((a-0x10000)/16);
+            if((scenario&8)&&index<31)wr<uint32_t>(base+0x444b238+24*(index+1),0xffffffff);
+            if(scenario&16)gTlsBlock[0x638]=0;
+            if(const auto desc=rd<uint64_t>(base+0x4454570);desc && (gTlsBlock[0x590]&1)) {
+                const auto n=rd<uint16_t>(desc+8);
+                if(n<4) {wr<uint64_t>(rd<uint64_t>(desc)+8*n,a);wr<uint16_t>(desc+8,n+1);}
+            }
+            if((scenario&32)&&updates==2)gTlsBlock[0x590]&=~1;
+        } else if(target==base+0xfed410) {
+            ++removals;
+            if((scenario&64)&&removals==1)wr<uint64_t>(entityStackRsp-0x3108+8,0xbeef1234);
+        }
+        return 0;
+    }
+};
+Services* active;
+void patch(uint64_t at,uint64_t target,bool tag=false) {
+    auto* p=(uint8_t*)at;
+    if(tag) {p[0]=0x49;p[1]=0xb8;wr<uint64_t>(at+2,at);p+=10;at+=10;}
+    p[0]=0x48;p[1]=0xb8;wr<uint64_t>(at+2,target);p[10]=0xff;p[11]=0xe0;
+}
+}
+extern "C" uint64_t __attribute__((ms_abi)) entityNativeBody(uint64_t a,uint64_t b,uint64_t tag,uint64_t rsp) {
+    const auto after=rd<uint64_t>(rsp)-base;
+    if(after==0xfed72d||after==0xfed7e2)return active->call(rsp,base+0x241a7bc);
+    if(after==0xfed835)return active->call(rsp,base+0xfed410,a,b,tag);
+    if(after==0xfed7b1)return active->call(rsp,tag,a,b);
+    std::fprintf(stderr,"unknown entity call return%llx\n",(unsigned long long)after);std::exit(2);
+}
+uint64_t G(uint64_t rva) {return base+rva;}
+uint64_t liftCode(uint64_t p) {return p-base;}
+int main(int argc,char** argv) {
+    if(argc!=2)return 2;
+    const auto image=pe::map(argv[1]);base=image.base;entityNativeTarget=G(0xfed690);
+    patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
+    // Two distinct selected functions; tags report which native target actually ran.
+    patch(G(0xc7fa50),(uint64_t)&entityNativeCall,true);patch(G(0xc7fd50),(uint64_t)&entityNativeCall,true);
+    wr<uint8_t>(G(0x241aa30),0xc3); // pure stack probe, reservation supplied by native sub rsp,rax
+    alignas(16) static std::array<uint8_t,1<<20> stack{};
+    entityStackRsp=(uint64_t)stack.data()+stack.size()-0x108;
+    useTls((uint64_t)gTlsBlock);wr<uint32_t>(G(0x2e97518),7);
+    unsigned long oldGs=0;
+    if(syscall(SYS_arch_prctl,ARCH_GET_GS,&oldGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,gTeb))return 2;
+    std::array<uint8_t,24*32> beforeRegistry{},nativeRegistry{};
+    std::array<uint8_t,0x640> beforeTls{},nativeTls{};
+    std::array<uint8_t,12> nativeDescriptor{};
+    std::array<uint8_t,32> nativeDeferred{};
+    std::mt19937_64 rng(0xfed690fed6e0ull);
+    uint64_t checks=0,bad=0,updates=0,inits=0,removals=0,empty=0,zeroMask=0;
+    for(unsigned trial=0;trial<100000;++trial) {
+        uint32_t mask=trial%5?uint32_t(1u<<(trial%32)):uint32_t(rng());
+        if(trial%31==0)mask=0;
+        zeroMask+=mask==0;
+        for(unsigned i=0;i<33;++i)wr<uint64_t>(G(0x4454470)+8*i,G((i&1)?0xc7fa50:0xc7fd50));
+        for(unsigned i=0;i<32;++i) {
+            wr<uint64_t>(G(0x444b230)+24*i,0x10000+16*i);
+            wr<uint32_t>(G(0x444b238)+24*i,uint32_t(rng()));
+        }
+        const int32_t count=int32_t(trial%34)-1;empty+=count<=0;
+        wr<int32_t>(G(0x4454468),count);wr<uint64_t>(G(0x4454570),0);
+        std::memcpy(beforeRegistry.data(),(void*)G(0x444b230),beforeRegistry.size());
+        for(auto& b:beforeTls)b=uint8_t(rng());beforeTls[0x590]=uint8_t(trial&1);beforeTls[0x638]=uint8_t((trial>>1)&1);
+        std::memcpy(gTlsBlock,beforeTls.data(),beforeTls.size());
+        std::memset((void*)(entityStackRsp-0x3200),0xa5,0x3200);
+        const uint64_t context=rng();Services native;native.scenario=trial;active=&native;entityNativeRoot(mask,context);
+        const auto nativeCount=rd<int32_t>(G(0x4454468));const auto nativePending=rd<uint64_t>(G(0x4454570));
+        std::memcpy(nativeRegistry.data(),(void*)G(0x444b230),nativeRegistry.size());
+        std::memcpy(nativeTls.data(),gTlsBlock,nativeTls.size());
+        std::memcpy(nativeDescriptor.data(),(void*)(entityStackRsp-0x40),nativeDescriptor.size());
+        std::memcpy(nativeDeferred.data(),(void*)(entityStackRsp-0x3108),nativeDeferred.size());
+        std::memcpy((void*)G(0x444b230),beforeRegistry.data(),beforeRegistry.size());
+        wr<int32_t>(G(0x4454468),count);wr<uint64_t>(G(0x4454570),0);
+        std::memcpy(gTlsBlock,beforeTls.data(),beforeTls.size());std::memset((void*)(entityStackRsp-0x3200),0xa5,0x3200);
+        Services port;port.scenario=trial;tse::traffic::UpdateEntities(entityStackRsp,mask,context,port);
+        const bool order=native.events==port.events;
+        const bool state=nativeCount==rd<int32_t>(G(0x4454468)) && nativePending==rd<uint64_t>(G(0x4454570)) &&
+            !std::memcmp(nativeRegistry.data(),(void*)G(0x444b230),nativeRegistry.size()) &&
+            !std::memcmp(nativeTls.data(),gTlsBlock,nativeTls.size());
+        const bool locals=!std::memcmp(nativeDescriptor.data(),(void*)(entityStackRsp-0x40),nativeDescriptor.size()) &&
+            (!(trial&1)||!std::memcmp(nativeDeferred.data(),(void*)(entityStackRsp-0x3108),nativeDeferred.size()));
+        checks+=3;updates+=native.updates;inits+=native.inits;removals+=native.removals;
+        if((!order||!state||!locals)&&bad++<5)
+            std::printf("case%u mask%x count%d order%d state%d locals%d native%zu port%zu\n",trial,mask,count,order,state,locals,native.events.size(),port.events.size());
+    }
+    syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs);
+    std::printf("entity-update100000 cases/%llu updates/%llu inits/%llu removals/%llu checks/%llu mismatches;empty%llu zeroMask%llu: %s\n",
+        (unsigned long long)updates,(unsigned long long)inits,(unsigned long long)removals,(unsigned long long)checks,
+        (unsigned long long)bad,(unsigned long long)empty,(unsigned long long)zeroMask,bad?"FAIL":"PASS");return bad?1:0;
+}

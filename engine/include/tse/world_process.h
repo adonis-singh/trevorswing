@@ -28,4 +28,8 @@ struct ControlServices {
 // Requires at least 0x1720 bytes below rsp plus the callees' stack needs; buffers retain native addresses.
 void WorldControl(uint64_t rsp, ControlServices& services);
 
+// fed690/fed6e0: update registered entities whose flags match mask. The callback table and registry are live
+// boot-owned globals. TLS590 bit0 enables native deferred removals; needs a further0x30c0 bytes of stack there.
+void UpdateEntities(uint64_t rsp, uint32_t mask, uint64_t context, ControlServices& services);
+
 }  // namespace tse::traffic

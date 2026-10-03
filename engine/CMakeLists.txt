@@ -129,6 +129,9 @@ add_executable(tse_world_control_portable_oracle tests/world_control_oracle.cpp 
 target_link_libraries(tse_world_control_portable_oracle tse_core)
 target_compile_definitions(tse_world_control_portable_oracle PRIVATE TSE_SIMD_PORTABLE)
 add_test(NAME world_control_portable_oracle COMMAND tse_world_control_portable_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(tse_entity_update_oracle tests/entity_update_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_entity_update_oracle tse_traffic)
+add_test(NAME entity_update_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 # paths.tsc vs the regions a running game holds (gta_paths_probe.py dump).
 add_executable(tse_paths_live tests/paths_live.cpp)
 target_link_libraries(tse_paths_live tse_traffic)
