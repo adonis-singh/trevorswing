@@ -37,12 +37,14 @@ float axis(int group, int action) {
 
 Pad readPad() {
     Pad p;
-    p.lx = axis(kPlayer, 30);
-    p.ly = -axis(kPlayer, 31);
+    const bool vehicle = PED::IS_PED_IN_ANY_VEHICLE(PLAYER::PLAYER_PED_ID(), false);
+    // Read the same active control context that gtaControls injects; foot attack is zero while driving.
+    p.lx = axis(kPlayer, vehicle ? 59 : 30);
+    p.ly = -axis(kPlayer, vehicle ? 60 : 31);
     p.rx = axis(kPlayer, 1);
     p.ry = -axis(kPlayer, 2);
-    p.rt = axis(kPlayer, kInputAttack);
-    p.lt = axis(kPlayer, kInputAim);
+    p.rt = axis(kPlayer, vehicle ? 71 : kInputAttack);
+    p.lt = axis(kPlayer, vehicle ? 72 : kInputAim);
     for (const ButtonAction& b : kButtons)
         if (PAD::IS_DISABLED_CONTROL_PRESSED(kFrontend, b.action)) p.buttons |= b.bit;
     return p;
