@@ -94,6 +94,9 @@ void setExternalCallback(uint64_t routine,ExternalCallback callback) {
 }
 
 void host::runThread(const host::ThreadStart& t) {
+    // The process thread and GTA main share this host thread, but are distinct
+    // native UCRT threads. This runs once at guest creation, never on resumption.
+    crtRandSeed = 1;
     startTls(t.tls);
     simd::setcsr(kThreadStartMxcsr);
     f10460e0::liftedCall(t.rsp, t.parameter, liftCode(t.routine));

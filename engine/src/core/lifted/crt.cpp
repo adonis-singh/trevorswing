@@ -16,7 +16,7 @@ float crtAtan2f(float y, float x) { return msm2::crt_atan2f(y, x); }
 float crtPowf(float x, float y) { return msm2::crt_powf(x, y); }
 float crtSqrtf(float x) { return msm2::crt_sqrtf(x); }
 
-uint32_t crtRandSeed = 1;
+thread_local uint32_t crtRandSeed = 1;
 
 uint64_t crtRand() {
     crtRandSeed = crtRandSeed * 214013 + 2531011;

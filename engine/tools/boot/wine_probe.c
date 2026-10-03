@@ -13,6 +13,38 @@
 #include <stdio.h>
 #include <wchar.h>
 
+// Installed UCRT, not the probe compiler's msvcrt import library.
+typedef int (__cdecl *RandFunction)(void);
+typedef void (__cdecl *SeedFunction)(unsigned);
+static RandFunction nativeRand;
+static SeedFunction nativeSeed;
+struct RandThread {unsigned seed;int fresh[8],seeded[8];DWORD freshError,seedError;};
+static DWORD WINAPI randomThread(void* argument) {
+    struct RandThread* state=argument;
+    SetLastError(0xdeadbeef);
+    for(unsigned i=0;i<8;++i){state->fresh[i]=nativeRand();Sleep(1);}
+    state->freshError=GetLastError();SetLastError(0xdeadbeef);nativeSeed(state->seed);
+    state->seedError=GetLastError();
+    for(unsigned i=0;i<8;++i){state->seeded[i]=nativeRand();Sleep(1);}
+    return 0;
+}
+static int randomStreams(void) {
+    HMODULE library=LoadLibraryW(L"ucrtbase.dll");
+    nativeRand=(RandFunction)GetProcAddress(library,"rand");nativeSeed=(SeedFunction)GetProcAddress(library,"srand");
+    if(!nativeRand||!nativeSeed)return 2;
+    struct RandThread states[2]={{.seed=0x12345678},{.seed=0xfedcba98}};
+    HANDLE threads[2];nativeSeed(0x76543210);
+    for(unsigned k=0;k<2;++k)threads[k]=CreateThread(0,0,randomThread,&states[k],0,0);
+    int mainValues[8];for(unsigned i=0;i<8;++i){mainValues[i]=nativeRand();Sleep(1);}
+    for(unsigned k=0;k<2;++k){
+        if(!threads[k]||WaitForSingleObject(threads[k],5000)!=0)return 3;
+        printf("RandThread%u seed%08x errors%lu/%lu fresh",k,states[k].seed,states[k].freshError,states[k].seedError);
+        for(unsigned i=0;i<8;++i)printf(" %d",states[k].fresh[i]);printf(" seeded");
+        for(unsigned i=0;i<8;++i)printf(" %d",states[k].seeded[i]);puts("");CloseHandle(threads[k]);
+    }
+    printf("RandMain seed76543210 values");for(unsigned i=0;i<8;++i)printf(" %d",mainValues[i]);
+    puts("\nCOMPLETE");return 0;
+}
 static void bytes(const void* p, size_t n) {
     for (size_t k = 0; k < n; k++) printf(" %02x", ((const BYTE*)p)[k]);
 }
@@ -588,6 +620,7 @@ int main(int argc, char** argv) {
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
     if (argc >= 2 && !strcmp(argv[1], "--window-icon")) return windowIcon();
+    if (argc >= 2 && !strcmp(argv[1], "--rand-threads")) return randomStreams();
     if (argc >= 2 && !strcmp(argv[1], "--window-metadata")) return windowMetadata();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
