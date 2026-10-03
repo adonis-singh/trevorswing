@@ -32,6 +32,7 @@ struct RenderStats {
     uint32_t entityCoronas, lodCoronas, coronas;  // corona records registered, and drawn after the main view's culling
     uint32_t nativeCharacterDraws = 0;  // meshes actually recorded through the installed MSM2 programs
     uint64_t nativePipelineBuilds = 0;  // native pipelines built by this frame, including first suit use
+    uint64_t nativeTextureUploads = 0;  // static native textures uploaded; warm/resize frames must reuse them
     uint32_t sceneSamples = 0, obscuranceSteps = 0;  // present:1/1; snapshot render:8/32
 };
 

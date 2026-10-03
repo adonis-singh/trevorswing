@@ -1262,6 +1262,7 @@ struct Renderer::Impl {
         }
         if(!nativeFrame)nativeFrame=std::make_unique<vk::HeroFrameGpu>(*nativePrograms,*nativeHero,
                                     uint32_t(cam.width),uint32_t(cam.height),msm2Dir,programCache);
+        else nativeFrame->resize(*nativePrograms,uint32_t(cam.width),uint32_t(cam.height));
         if(!nativeEnvironment)nativeEnvironment=std::make_unique<vk::HeroEnvironment>(ctx,reflection.s,reflection.mips);
         if(!nativeLightLookup)nativeLightLookup=std::make_unique<vk::HeroLightLookup>(ctx,uint32_t(cam.width),uint32_t(cam.height),
             uint32_t(SceneLights::kMaxLights)+SceneLights::kMaxLodLights[0]+SceneLights::kMaxLodLights[1]+SceneLights::kMaxLodLights[2]);
@@ -1299,7 +1300,7 @@ struct Renderer::Impl {
     }
 
     void destroyTargets() {
-        nativeFrame.reset();nativeLightLookup.reset();nativeEnvironment.reset();
+        nativeLightLookup.reset();nativeEnvironment.reset();
         if(nativeAoView)vkDestroyImageView(ctx.dev,nativeAoView,nullptr);
         nativeAoView=VK_NULL_HANDLE;
         for (Target* t : tg.all()) {
@@ -1594,6 +1595,7 @@ struct Renderer::Impl {
     RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>* out, std::span<const SkinnedMesh> meshes,
                        const NativeCharacter* character) {
         const auto nativeBuildsBefore=nativePrograms?nativePrograms->stats().pipelineBuilds:0;
+        const auto nativeTexturesBefore=nativePrograms?nativePrograms->stats().imageUploads:0;
         const uint32_t sceneSamples=out?kTaaFrames:1,obscuranceSteps=out?kSsdoFrames:1;
         uint32_t W = cam.width, H = cam.height;
         Conditions c = cond;
@@ -2457,6 +2459,7 @@ struct Renderer::Impl {
                 static_cast<uint32_t>(lightList.coronas.size()) - lightList.entityCoronas,
                 mainCoronas,nativeDraws,
                 (nativePrograms?nativePrograms->stats().pipelineBuilds:0)-nativeBuildsBefore,
+                (nativePrograms?nativePrograms->stats().imageUploads:0)-nativeTexturesBefore,
                 sceneSamples,obscuranceSteps};
         return lastStats;
     }

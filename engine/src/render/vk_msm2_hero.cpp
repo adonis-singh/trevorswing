@@ -238,6 +238,14 @@ HeroFrameGpu::HeroFrameGpu(Programs& gpu,const Msm2Hero& hero,uint32_t width,uin
     const VkFormat format=VK_FORMAT_R32_UINT;
     shadow=gpu.createTargets(width,height,{&format,1});
 }
+void HeroFrameGpu::resize(Programs& gpu,uint32_t width,uint32_t height) {
+    if(gbuffer->width==width&&gbuffer->height==height)return;
+    auto newGbuffer=createHeroTargets(gpu,width,height);
+    const VkFormat format=VK_FORMAT_R32_UINT;
+    auto newShadow=gpu.createTargets(width,height,{&format,1});
+    HeroLighting newLighting(gpu,width,height);
+    gbuffer=std::move(newGbuffer);shadow=std::move(newShadow);lighting=std::move(newLighting);
+}
 uint32_t recordHeroFrame(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
                          const HeroShadowFrame& shadowFrame,Programs::Surface& atlas,Programs::Surface& cloudNoise,
                          Programs::Surface& worldHdr,Programs::Surface& worldDepth,bool subsurface) {

@@ -61,8 +61,8 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& mesh, const Msm2Hero::Material& mater
 uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
                   HeroGpu* resident = nullptr);
 
-// One selected suit and frame-size target set on the renderer's Programs device. Recreate only after all frame
-// fences using it complete; the CPU hero/context outlive it. Scene globals and placed poses remain caller inputs.
+// One selected suit and frame-size target set on the renderer's Programs device. Resize targets only after all
+// frame fences complete; static suit/program residency survives. CPU hero/context outlive this object.
 struct HeroFrameGpu {
     HeroGpu suit;
     LightingPrograms lightingPrograms;
@@ -71,6 +71,7 @@ struct HeroFrameGpu {
     HeroLighting lighting;
     HeroFrameGpu(Programs& gpu,const Msm2Hero& hero,uint32_t width,uint32_t height,
                  const std::string& install,const std::string& programCache);
+    void resize(Programs& gpu,uint32_t width,uint32_t height);
 };
 // Record into an active batch, after world lighting and before fog/post. Scene bindings are native, including b2
 // kernel and b6 RT shadow bit8/radiance boost1 for the GTA shadow bridge. Borrowed images track their new layouts.
