@@ -168,7 +168,16 @@ int main(int argc, char **argv) {
       allocations.clear();
       const auto asset = archives.Extract(path);
       const msm2::assets::Dat1 d(asset);
-      const auto h = d.Section(0xD614B18B), bones = d.Section(0x42F16D0C);
+      M port(rig, asset);
+      const auto h = d.Find(0xD614B18B);
+      // Animsets without an authoring skeleton pass a null source;293fa40 returns null before any match.
+      if (h.empty()) {
+        compare(k, port, match(model, nullptr, 0.9999984502792358f, 1.0f), cases + assets, rig.Joints(), r);
+        ++assets;
+        std::printf("%s %s: no authoring skeleton\n", hero, path.c_str());
+        continue;
+      }
+      const auto bones = d.Section(0x42F16D0C);
       alignas(16) uint8_t source[0x38] = {};
       put(source, get<uint16_t>(h.data()));
       put(source + 8, get<uint64_t>(h.data() + 0x18));
@@ -177,7 +186,6 @@ int main(int argc, char **argv) {
           uint64_t(bones.data() + get<uint32_t>(h.data() + 0x10)));
       put(source + 0x20,
           uint64_t(bones.data() + get<uint32_t>(h.data() + 0x14)));
-      M port(rig, asset);
       auto *exe = match(model, source, 0.9999984502792358f, 1.0f);
       compare(k, port, exe, cases + assets, rig.Joints(), r);
       ++assets;
