@@ -399,6 +399,38 @@ void hostSleep(uint64_t milliseconds) {
 }
 // the pause of a spin-wait: the other ready threads run first
 void hostYield() { switchFrom(*gCurrent); }
+// Wine's synchronous RTL_RUN_ONCE states: 0 unused, 1 pending, context|2 completed.
+// GTA 15b8f70 uses Begin/Complete flags 0; contention waits on the boot scheduler's manual-reset event.
+std::map<uint64_t, uint64_t> gOnceEvents;
+uint64_t hostInitOnceBeginInitialize(uint64_t once, uint64_t flags, uint64_t pending, uint64_t context) {
+    if (flags) fatal("boot: InitOnceBeginInitialize flags outside the synchronous path");
+    for (;;) {
+        const uint64_t state = rd<uint64_t>(once);
+        if ((state & 3) == 2) {
+            wr<uint32_t>(pending, 0);
+            if (context) wr<uint64_t>(context, state & ~3ull);
+            return 1;
+        }
+        uint64_t& event = gOnceEvents[once];
+        if (!event) event = hostCreateEvent(1, 0, 0);
+        if (state == 0) {
+            hostSetEvent(event, false);
+            wr<uint64_t>(once, 1);
+            wr<uint32_t>(pending, 1);
+            return 1;
+        }
+        if ((state & 3) != 1) fatal("boot: invalid InitOnce state");
+        hostWaitForSingleObject(event, kInfinite);
+    }
+}
+uint64_t hostInitOnceComplete(uint64_t once, uint64_t flags, uint64_t context) {
+    if ((flags != 0 && flags != 4) || (context & 3) || (flags == 4 && context))
+        fatal("boot: InitOnceComplete flags/context outside the synchronous path");
+    if (rd<uint64_t>(once) != 1) fatal("boot: InitOnceComplete without a pending initialization");
+    wr<uint64_t>(once, flags == 4 ? 0 : context | 2);
+    hostSetEvent(gOnceEvents.at(once), true);
+    return 1;
+}
 // CreateSemaphoreA/W(security, initial, maximum, name), unnamed
 uint64_t hostCreateSemaphore(uint64_t initial, uint64_t maximum, uint64_t name) {
     if (name) fatal("boot: CreateSemaphore with a name");
@@ -425,7 +457,7 @@ uint64_t hostCreateMutex(uint64_t initialOwner, uint64_t name) {
     gObjects[h] = {WaitObject::kMutex, 0, 0, owned ? gCurrent : nullptr, owned ? 1u : 0u, false};
     return h;
 }
-// CreateEventA(security, manual reset, initial state, name), unnamed
+// CreateEventA/CreateEventW(security, manual reset, initial state, name), unnamed
 uint64_t hostCreateEvent(uint64_t manualReset, uint64_t initialState, uint64_t name) {
     if (name) fatal("boot: CreateEvent with a name");
     const uint64_t h = hostHandle();
@@ -1119,8 +1151,34 @@ const Module kModules[] = {
      {{"SleepConditionVariableCS", 0x6fffffc12b10}, {"WakeAllConditionVariable", 0x6ffffff2ab70}}},
     {"dbghelp.dll", 0x6ffffe600000, {{"MiniDumpWriteDump", 0x6ffffe6049d0}}},
     {"rpcrt4.dll", 0x6fffff800000, {{"UuidCreate", 0x6fffff836ef0}}},
+    // 781ab0 resolves these from the installed sl.interposer.dll (PE exports, recorded module base).
+    {"sl.interposer.dll", 0x6ffff4890000, {
+        {"CreateDXGIFactory", 0x6ffff48b66e0},
+        {"CreateDXGIFactory1", 0x6ffff48b6730},
+        {"CreateDXGIFactory2", 0x6ffff48b6780},
+        {"D3D12CreateDevice", 0x6ffff48b0d90},
+        {"DXGIGetDebugInterface1", 0x6ffff48b67e0},
+        {"slAllocateResources", 0x6ffff4897320},
+        {"slEvaluateFeature", 0x6ffff48975a0},
+        {"slFreeResources", 0x6ffff4897470},
+        {"slGetFeatureFunction", 0x6ffff489abc0},
+        {"slGetFeatureRequirements", 0x6ffff48994e0},
+        {"slGetNewFrameToken", 0x6ffff489ad60},
+        {"slInit", 0x6ffff4896710},
+        {"slIsFeatureLoaded", 0x6ffff4896d80},
+        {"slIsFeatureSupported", 0x6ffff4898440},
+        {"slSetConstants", 0x6ffff48972c0},
+        {"slSetD3DDevice", 0x6ffff48976b0},
+        {"slSetFeatureLoaded", 0x6ffff4896dd0},
+        {"slSetTagForFrame", 0x6ffff4897180},
+        {"slShutdown", 0x6ffff4896ad0},
+    }},
     {"d3d12.dll", 0x6ffffdae0000, {{"D3D12CreateDevice", 0x6ffffdaef610}}},
-    {"dxgi.dll", 0x6ffffd650000, {{"CreateDXGIFactory2", 0x6ffffd669190}}},
+    // GE-Proton11-3's installed dxgi.dll exports; 146ab0 resolves these before choosing the CPU RAGE device.
+    {"dxgi.dll", 0x6ffffd650000, {{"CreateDXGIFactory", 0x6ffffd669170},
+                               {"CreateDXGIFactory1", 0x6ffffd669180},
+                               {"CreateDXGIFactory2", 0x6ffffd669190},
+                               {"DXGIGetDebugInterface1", 0x6ffffd669360}}},
 };
 const Module& moduleNamed(const std::string& name) {
     for (const Module& m : kModules)
@@ -1148,6 +1206,13 @@ uint64_t hostGetProcAddress(uint64_t module, uint64_t name) {
 }
 void checkTarget(uint64_t target, const char* module, const char* name) {
     if (target != procAddress(moduleNamed(module), name)) fatal(std::string("boot: call meant for ") + name);
+}
+// 146ab0 chooses the Streamline proxies after 781ab0 has resolved them; the host graphics
+// service owns the COM call for either export. No Streamline code is executed by the engine.
+void checkGraphicsTarget(uint64_t target, const char* module, const char* name) {
+    if (target == procAddress(moduleNamed(module), name) ||
+        target == procAddress(moduleNamed("sl.interposer.dll"), name)) return;
+    fatal(std::string("boot: graphics call meant for ") + name);
 }
 // UuidCreate(uuid) as Wine's rpcrt4: random bytes, then the version 4 and RFC 4122 variant bits
 uint64_t hostUuidCreate(uint64_t target, uint64_t uuid) {
@@ -1229,7 +1294,7 @@ constexpr uint32_t kEFail = 0x80004005, kDxgiErrorNotFound = 0x887a0002;
 uint64_t hostCreateDxgiFactory2(uint64_t target, uint64_t flags, uint64_t riid, uint64_t factory) {
     constexpr uint8_t kFactory7[16] = {0xed, 0x6e, 0x96, 0xa4, 0xdb, 0x76, 0xda, 0x44,
                                        0x84, 0xc1, 0xee, 0x9a, 0x7a, 0xfb, 0x20, 0xa8};
-    checkTarget(target, "dxgi.dll", "CreateDXGIFactory2");
+    checkGraphicsTarget(target, "dxgi.dll", "CreateDXGIFactory2");
     if (static_cast<uint32_t>(flags)) fatal("boot: CreateDXGIFactory2 flags");
     checkIid(riid, kFactory7, "CreateDXGIFactory2");
     wr<uint64_t>(factory, comObject(ComObject::Factory));
@@ -1275,7 +1340,7 @@ uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc) {
 uint64_t hostD3d12CreateDevice(uint64_t target, uint64_t adapter, uint64_t level, uint64_t riid, uint64_t device) {
     constexpr uint8_t kDevice[16] = {0xf1, 0x19, 0x98, 0x18, 0xb6, 0x1d, 0x57, 0x4b,
                                      0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7};
-    checkTarget(target, "d3d12.dll", "D3D12CreateDevice");
+    checkGraphicsTarget(target, "d3d12.dll", "D3D12CreateDevice");
     checkObject(adapter, ComObject::Adapter, "D3D12CreateDevice");
     if (static_cast<uint32_t>(level) != 0xc000) fatal("boot: D3D12CreateDevice feature level");
     checkIid(riid, kDevice, "D3D12CreateDevice");
@@ -1640,6 +1705,11 @@ uint64_t hostStrtol(uint64_t s, uint64_t end, uint64_t base) {
     return static_cast<uint32_t>(r);
 }
 uint64_t hostWcslen(uint64_t s) { return wideLength(s); }
+uint64_t hostWcscpy(uint64_t dst, uint64_t src) {
+    const uint64_t bytes = 2 * (wideLength(src) + 1);
+    std::memcpy(reinterpret_cast<void*>(dst), reinterpret_cast<const void*>(src), bytes);
+    return dst;
+}
 
 // strcpy_s / strncpy_s / wcsncpy_s / wcsncat_s: up to count characters of src at dst + at; a copy that does not
 // fit is fatal unless count is _TRUNCATE (~0), which cuts it and returns STRUNCATE (80)
@@ -1865,6 +1935,7 @@ uint64_t hostStrncat(uint64_t d, uint64_t s, uint64_t n) {
 }
 
 uint32_t hostGetLastError() { return gLastError; }
+void hostSetLastError(uint64_t error) { gLastError = static_cast<uint32_t>(error); }
 
 void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency) {
     gGameDir = gtaDir;

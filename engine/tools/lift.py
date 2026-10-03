@@ -291,6 +291,7 @@ def jump_table(im, seen, jmp, dispatch):
     # registers other than the base and index (0xf7add2, 0x10541c2, movzx 0x1c57bde), register adds that leave the index
     # alone, immediate adds and moves to other registers (0x1054464, 0x1a678ae) and anything writing an xmm register (0x2219e6a); without a lea there, the base is the
     # function's one lea of it
+    # 0x12785da also computes an unrelated pointer index with sub/shr/imul; its table base is reused before its lea.
     # or, instead of cmp / ja, the index capped by 'mov I, N; cmovCC I, R' (0x183e5d): cases 0..N, others abort
     # or masked by 'and I, 2^k - 1' (zlib's inflate block type 0x11fff1): cases 0..2^k - 1
     # or, instead of a bound, the index fetched as a byte (an interpreter's opcode, 'movzx I, byte ptr [P]; inc P'):
@@ -334,6 +335,10 @@ def jump_table(im, seen, jmp, dispatch):
                   or (ja.mnemonic in ("add", "mov") and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_IMM
                       and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(mm.base)][0],
                                                                  GPR[ja.reg_name(mm.index)][0]))
+                  or (ja.mnemonic in ("sub", "shr", "shl", "sar", "imul") and len(ops) >= 2
+                      and ops[0].type == x86.X86_OP_REG
+                      and GPR[ja.reg_name(ops[0].reg)][0] != GPR[ja.reg_name(mm.index)][0]
+                      and (lea is not None or GPR[ja.reg_name(ops[0].reg)][0] != GPR[ja.reg_name(mm.base)][0]))
                   or (ops and ops[0].type == x86.X86_OP_REG and ja.reg_name(ops[0].reg).startswith("xmm"))):
             raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
         ja = before(ja)
@@ -394,6 +399,11 @@ def jump_table(im, seen, jmp, dispatch):
     return mov.address - BASE, mm.index, cases, [add] + between + [jmp], between
 
 
+def is_ret(insn):
+    # Capstone calls F3 C3 "repz ret" (GTA 23eabff); the prefix does not change RET's transfer.
+    return insn.id == x86.X86_INS_RET
+
+
 def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=False, dispatch=None, stops=()):
     """The function's instructions in address order: everything reachable from rva through jumps, so chunks that
     the obfuscation scattered and chained with jmp belong to the function. Returns (insns, pseudo, tails):
@@ -437,9 +447,9 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
                             r2 = at(r1.address - BASE + r1.size)
                             if r2.mnemonic == "jmp" and r2.op_str == "qword ptr [rsp - 8]":
                                 rest.append(r2)
-                        elif r1.mnemonic != "ret":
+                        elif not is_ret(r1):
                             rest = []
-                        if not rest or (len(rest) == 1 and r1.mnemonic != "ret"):
+                        if not rest or (len(rest) == 1 and not is_ret(r1)):
                             raise SystemExit(f"push/lea/xchg without ret at 0x{a:x} (pushed return address)")
                         t = l1.address + l1.size + l1.operands[1].mem.disp - BASE
                         pseudo[a] = ("jmp", t)
@@ -486,7 +496,7 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
                 todo.append(t)
                 if i.mnemonic == "jmp":
                     break
-            if i.mnemonic in ("ret", "int3", "ud2"):
+            if is_ret(i) or i.mnemonic in ("int3", "ud2"):
                 break
             a += i.size
     order = sorted(seen)
@@ -610,7 +620,7 @@ class Lifter:
         targets = set()
         inside = {i.address - BASE for i in self.insns}
         for i, n in zip(self.insns, self.insns[1:]):
-            if i.mnemonic == "push" and n.mnemonic == "ret" and n.address == i.address + i.size:
+            if i.mnemonic == "push" and is_ret(n) and n.address == i.address + i.size:
                 raise SystemExit(f"push; ret jump at 0x{i.address - BASE:x} (code overwritten in the dump, e.g. 0x149060)")
         for i in self.insns:
             a = i.address - BASE
@@ -670,6 +680,27 @@ class Lifter:
             return
         if m == "pause" and self.prog.pause:
             E(self.prog.pause)
+            return
+        strings = {f"{rep} {op}{suffix}": (op, bits)
+                   for rep, op in (("repne", "scas"), ("repe", "cmps"))
+                   for suffix, bits in (("b", 8), ("w", 16), ("d", 32), ("q", 64))}
+        if m in strings and i.addr_size == 8:
+            # GTA 23ed471/23ea923/23eae9c use the Win64 ABI's clear direction flag.
+            # Zero RCX leaves flags unchanged; decrement/increment do not alter comparison flags.
+            op, bits = strings[m]
+            left = f"rd<{UTYPE[bits]}>(g[6])" if op == "cmps" else f"g[0] & {MASK[bits]}"
+            advance = f"g[6] += {bits // 8}; " if op == "cmps" else ""
+            stop = "!zf" if op == "cmps" else "zf"
+            E(f"while (g[1]) {{ const uint64_t aa = {left}, bb = rd<{UTYPE[bits]}>(g[7]); "
+              f"const uint64_t rr = (aa - bb) & {MASK[bits]}; cf = aa < bb; "
+              f"of = (((aa ^ bb) & (aa ^ rr)) >> {bits - 1}) & 1; "
+              + self.flags_logic("rr", bits) + f" {advance}g[7] += {bits // 8}; --g[1]; if ({stop}) break; }}")
+            return
+        if m == "mfence":
+            E("simd::mfence();")
+            return
+        if m == "clflush":
+            E(f"simd::clflush(reinterpret_cast<const void*>({self.addr(i, ops[0])}));")
             return
         if m in ("nop", "pause") or m.startswith("nop"):
             return
@@ -1416,7 +1447,7 @@ class Lifter:
                   f"{self.returned(i.address + i.size, rva)}g[4] += 8; }}")
                 return
             raise SystemExit(f"indirect call at 0x{rva:x} has no --site statement")
-        if m == "ret":
+        if is_ret(i):
             E("goto Lret;")
             return
         if m == "rdtsc":
@@ -1505,7 +1536,7 @@ class Lifter:
             # Control Flow Guard: the check pointer is a ret, the dispatch pointer a jmp rax
             t = (self.im.u64(slot) - BASE) % 2**64
             j = next(self.md.disasm(self.im.bytes(t, 16), BASE + t))
-            if j.mnemonic == "ret":
+            if is_ret(j):
                 return "(void)0;"
             if j.mnemonic == "jmp" and j.op_str == "rax" and self.prog.open_sites:
                 return (f"liftDispatch(c, {rva:#x}, liftCode(g[0]));" if tail

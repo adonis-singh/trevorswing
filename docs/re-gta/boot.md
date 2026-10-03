@@ -226,11 +226,11 @@ The level's add-object 0x1ec7110(level, inst, state, ...) is reached from the si
 
 ## In the engine
 
-One translated tree (lift.py `--open-sites --rdata-global --return-rewrites --text-pool`, 9149 functions): the
+One translated tree (lift.py `--open-sites --rdata-global --return-rewrites --text-pool`, 9154 functions): the
 initializers (each a `--root`, run through `liftedCall`), WinMain and the main thread's start routine up to their
 `--stop`s, the 2315 functions of the init list [0x4152180] that
 0xac1fb0 calls (pushed by the initializers; `engine/tools/boot/init_list.py`), the methods of the vtables the boot stores (device, config), the functions
-whose address the boot takes (`--taken`), the guards' return targets, 0x509bf0 cut at 0x509ecd after the config load
+whose address the boot takes (`--taken`), the guards' return targets, 0x509bf0 cut at 0x509f9b after the config load and pool sizes
 (`--stop`), CPhysics init
 and the add-fixed. 0x509bf0's prefix before the config: 0x12e400, the parser [0x4152170] (0xac1ea0, 0xaf14c0),
 0xaa02e0, 0xac1fb0, 0x137f00, 0x12e9d0, the devices 0x4f8660, 0x509270, and 0x1dd0, which reads the physical
@@ -239,7 +239,7 @@ slots go to the target (0x5081008 is `jmp rax`; 0x5081000 is `ret`). The host gi
 and the CRT string and Win32 calls, the registry keys GTA reads from a table; COM, WMI and windowing calls the boot
 does not reach trap, as do the imports on paths the reference does not take. The worker and job counts come from the
 recording machine's 32 logical processors ([0x286b7bc], 0x141bc0): 30 dependency workers 0x142760 (0x142620), each
-waiting on its auto-reset event (CreateEventA, SetEvent). Not yet: shaders and GTA's heap (blocks come from the host).
+waiting on its auto-reset event (CreateEventA, SetEvent). GTA's heap runs on the host's VirtualAlloc reservations. Boot completion remains pending at display/D3D service boundaries, then renderer shader lookup.
 
 ### Threads
 
@@ -268,3 +268,36 @@ order.
 The startup's last step before the game loop, 0x12c8e0, starts the hang watchdog 0x12c4c0: it sleeps 1000 ms at a
 time and, when the heartbeat 0x2e1d4f0 (QueryPerformanceCounter, written by 0xcf03f0 each frame) has not changed for
 [0x286b710] = 60 wakes, calls the hook [0x2e1d4f8] and writes to address 0. It ends when bit 0 of 0x2e1d4e8 is set.
+
+### 2026-10-03 frontier
+
+Fragment completion now runs after correcting overwritten SetEvent/ResetEvent
+imports. Streamer switch 0x12785da resolves all four targets; an index-writing
+variant is rejected. Completion 0x1279830 uses portable simd::mfence/clflush.
+The closure includes callbacks 0x1275780/0x1276350 and fragment XML 0xd392c0.
+
+CPhysics rope init calls sampler creation through the RAGE device at [0x44c3950].
+Native render init 0x11941eb stores the result of factory 0x1e7f910 there. The
+factory selects [0x2944708] but also initializes the display singleton
+(0x15b8ea0 -> 0x15b8fc0 -> 0x15b9080). Sampler vf+0x2b8 = 0x1e87a90
+allocates a CPU descriptor, with no D3D12 resource call. The factory is translated;
+its display calls remain explicit platform boundaries, not guessed answers.
+
+The graphics predicate 0x12280 is an obfuscated constant true. Export init
+0x146ab0 therefore copies [0x3e2ce78..0x3e2ce98] resolved by 0x781ab0 from
+sl.interposer.dll; that resolver normally runs in graphics init 0x781c90, beyond
+our current game-init cut. Boot runs the translated resolver before the device
+factory. Its module/export metadata matches the installed PE; host services
+accept both DXGI/D3D12 exports and their Streamline proxy identities. No DLL
+code executes in the engine. Latest diagnostic passes CreateDXGIFactory2
+0x148424 and unnamed CreateEventW 0x14843e, then fails explicitly at factory
+vf+0xf0 RegisterAdaptersChangedEvent 0x148464. Boot has not returned.
+
+InitOnceBeginInitialize/Complete use Wine's synchronous 0 -> 1 -> context|2
+state machine, including failure reset and context output behavior: five probe
+cases pass. The expanded lifter handles prefixed RET and eight REP compare/scan
+forms; 800,000 native/translated cases match count, pointers and CF/PF/ZF/SF/OF,
+including zero count. Evidence: data/scratch/engine-ambient/boot/{strings_check,
+init_once_check,switch-check}.log (switch evidence is .txt), display-stop-gdb.log
+and develop.log. Development boot binary is a diagnostic, not a shared-head
+verification or gameplay result.

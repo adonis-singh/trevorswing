@@ -19,6 +19,7 @@
 // tests/simd runs both paths on x86 over random and special inputs in both MXCSR modes and requires equal bits.
 #pragma once
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -34,6 +35,18 @@
 #endif
 
 namespace tse::simd {
+
+// The streamer's full memory barrier (GTA 0x127987f); C++ keeps it portable across host architectures.
+inline void mfence() { std::atomic_thread_fence(std::memory_order_seq_cst); }
+// GTA 0x1279890 flushes completed read buffers before their callback; portable hosts use coherent RAM.
+inline void clflush(const void* p) {
+#if TSE_SIMD_NATIVE
+  _mm_clflush(p);
+#else
+  (void)p;
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+#endif
+}
 
 // Rounding immediates of round_ps / round_ss / round_sd.
 inline constexpr int kRoundNearest = 0, kRoundFloor = 1, kRoundCeil = 2, kRoundTrunc = 3, kRoundCurrent = 4;
@@ -471,8 +484,6 @@ inline int cvttsd_si32(f64x2 a) { return cvtt64<int32_t>(a.u[0]); }
 inline int64_t cvttsd_si64(f64x2 a) { return cvtt64<int64_t>(a.u[0]); }
 inline int cvtss_si32(f32x4 a) { return cvtn<int32_t>(a.u[0]); }
 inline int64_t cvtss_si64(f32x4 a) { return cvtn<int64_t>(a.u[0]); }
-inline int cvttsd_si32(f64x2 a) { return cvtt64<int32_t>(a.u[0]); }
-inline int64_t cvttsd_si64(f64x2 a) { return cvtt64<int64_t>(a.u[0]); }
 inline i32x4 cvttpd_epi32(f64x2 a) {
   return {{uint32_t(cvtt64<int32_t>(a.u[0])), uint32_t(cvtt64<int32_t>(a.u[1])), 0, 0}};
 }
@@ -883,19 +894,6 @@ inline i32x4 aeskeygenassist_si128(i32x4 a) {
   const uint32_t x1 = sub(lane<uint32_t>(a, 1)), x3 = sub(lane<uint32_t>(a, 3)), rcon = uint32_t(imm & 0xff);
   return {{x1, (x1 >> 8 | x1 << 24) ^ rcon, x3, (x3 >> 8 | x3 << 24) ^ rcon}};
 }
-// byte shifts of the whole register (0 shifted in; 16 or more gives 0)
-template <int imm>
-inline i32x4 slli_si128(i32x4 a) {
-  i32x4 r;
-  for (int i = 0; i < 16; ++i) setlane<uint8_t>(r, i, i >= (imm & 0xff) ? lane<uint8_t>(a, i - (imm & 0xff)) : 0);
-  return r;
-}
-template <int imm>
-inline i32x4 srli_si128(i32x4 a) {
-  i32x4 r;
-  for (int i = 0; i < 16; ++i) setlane<uint8_t>(r, i, i + (imm & 0xff) < 16 ? lane<uint8_t>(a, i + (imm & 0xff)) : 0);
-  return r;
-}
 // carry-less product of the 64-bit lane imm & 1 of a and the lane imm >> 4 & 1 of b
 template <int imm>
 inline i32x4 clmulepi64_si128(i32x4 a, i32x4 b) {
@@ -1072,8 +1070,6 @@ TSE_SIMD_1(int, cvttsd_si32, f64x2)
 TSE_SIMD_1(int64_t, cvttsd_si64, f64x2)
 TSE_SIMD_1(int, cvtss_si32, f32x4)
 TSE_SIMD_1(int64_t, cvtss_si64, f32x4)
-TSE_SIMD_1(int, cvttsd_si32, f64x2)
-TSE_SIMD_1(int64_t, cvttsd_si64, f64x2)
 TSE_SIMD_1(i32x4, cvttpd_epi32, f64x2)
 TSE_SIMD_1(i32x4, cvttps_epi32, f32x4)
 TSE_SIMD_1(i32x4, cvtps_epi32, f32x4)

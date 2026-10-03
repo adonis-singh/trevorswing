@@ -8,7 +8,7 @@
 //      the instance pools, the fragment, rope, glass and shape test managers.
 // GTA's threads (the streamers, the shape test worker, the watchdog, 30 dependency workers) run one at a time and
 // switch where GTA waits (boot/host.h). GTA's heap runs on host VirtualAlloc reservations.
-// Not yet: renderer shaders; the rope/glass shader lookups currently stop the boot.
+// Not yet: display/D3D service boundaries and renderer shaders; boot still stops at an unhosted display call.
 #pragma once
 
 #include <cstdint>

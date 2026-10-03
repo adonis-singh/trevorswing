@@ -382,3 +382,27 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   9149 functions, 2049693 lines; data/scratch/engine-ambient/boot/lift-resume.log. No boot completion claimed.
 - git diff --check, bash -n lift_boot.sh and py_compile of lift.py/thread_routines.py pass.
 - Main has Game extraction; port the startup call to shared Game setup during rebase, retaining tse_play.
+- Rebased 29 retained commits on current main; removed duplicate SIMD byte-shift/conversion declarations and
+  duplicate differential vectors. Game setup integration remains unqueued until boot returns.
+- Boot-only diagnostic (`data/scratch/engine-ambient/boot/develop.sh`, -O0) reached CPhysics fragment loading,
+  then watchdog 0x12c4c0 deliberately crashed at 0x12c6eb after 60 missed heartbeats. Main waited on semaphore
+  0x1c74; streamer consumer waited on completion event 0x1c78. Read worker 0x10ec70 completed three reads but
+  signaled no event (`signals.log`, `waits.log`). Cause: lift_boot.sh's duplicate --icall mappings for
+  SetEvent/ResetEvent silently replaced hostSetEvent with g[0]=1. Removed the stale mappings; lifter now rejects
+  conflicting duplicates (72e82b91; duplicate.err). No startup completion or shared-head verification yet.
+
+## 2026-10-03 consolidated world checkpoint
+
+- Continued inherited traffic/vehicle/Euphoria in their preserved worktrees.
+  Euphoria 19 lives/6,644 calls PASS on shared08dbd6c2; all five XML body tables
+  match the full vehicle dump (3,260 words/240 Boolean bytes). Traffic held
+  evidence and creation pointer relocation are in docs/log/engine-traffic.md.
+- Boot now passes fragment completion; added conservative streamer switch
+  recognition (4/4 targets, invalid index write rejected), callback roots,
+  portable fence/cache flush and atomic generation. Synchronous InitOnce probe
+  five cases PASS; REP string native oracle 800,000 cases PASS.
+- CPU device factory closure reveals display initialization dependency. Added
+  exact translated graphics export resolver (Streamline proxy identities from
+  installed PE); latest diagnostic stops at unhosted RegisterAdaptersChangedEvent
+  0x148464. CPhysics/boot completion is not claimed. Game invocation WIP stays
+  separate while the uninvoked boot library goes through shared headcheck.

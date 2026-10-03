@@ -39,6 +39,24 @@ static void key(const char* name) {
 }
 
 int main(void) {
+    // 15b8f70's adapter singleton uses the synchronous InitOnce path.
+    INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    BOOL pending = 0;
+    void* context = (void*)0xdeadbeef;
+    BOOL begin = InitOnceBeginInitialize(&once, 0, &pending, &context);
+    printf("InitOnce first -> %d pending %d state %llx context %p\n", begin, pending,
+           (unsigned long long)(uintptr_t)once.Ptr, context);
+    BOOL done = InitOnceComplete(&once, INIT_ONCE_INIT_FAILED, 0);
+    printf("InitOnce failed complete -> %d state %llx\n", done, (unsigned long long)(uintptr_t)once.Ptr);
+    begin = InitOnceBeginInitialize(&once, 0, &pending, &context);
+    printf("InitOnce retry -> %d pending %d state %llx context %p\n", begin, pending,
+           (unsigned long long)(uintptr_t)once.Ptr, context);
+    done = InitOnceComplete(&once, 0, (void*)0x1000);
+    printf("InitOnce complete -> %d state %llx\n", done, (unsigned long long)(uintptr_t)once.Ptr);
+    pending = 1;
+    begin = InitOnceBeginInitialize(&once, 0, &pending, &context);
+    printf("InitOnce reused -> %d pending %d state %llx context %p\n", begin, pending,
+           (unsigned long long)(uintptr_t)once.Ptr, context);
     key("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0\\");
     key("HARDWARE\\DESCRIPTION\\System\\BIOS\\");
     key("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\");

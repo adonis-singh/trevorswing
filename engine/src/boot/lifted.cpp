@@ -81,6 +81,13 @@ void boot(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
     liftedGameInit(gGameLoopRsp, nullptr);
     liftedPedPoolInit(gGameLoopRsp);
     liftedVehiclePoolInit(gGameLoopRsp);
+    // The native resolver 781ab0 normally runs in graphics init 781c90, beyond our game-init
+    // cut. 146ab0 copies its export slots because the native predicate 12280 returns true.
+    liftedGraphicsExports(gGameLoopRsp);
+    // Render init 1194140 stores the selected RAGE device at 11941eb. Its factory initializes
+    // display metadata and selects the static object; sampler creation 1e87a90 needs no native graphics device.
+    // GPU device creation and resources remain the renderer's service boundary.
+    wr<uint64_t>(G(0x44c3950), liftedGraphicsDevice(gGameLoopRsp));
     liftedPhysicsInit(gGameLoopRsp);
     host::finish();
 }

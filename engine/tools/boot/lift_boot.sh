@@ -94,8 +94,8 @@ host=(
   # (_set_app_type, _set_fmode, __p__commode, __setusermatherr, _configthreadlocale answering the global locale 2,
   # _initialize_wide_environment, _set_new_mode); InitializeSListHead zeroes the header. The exe's onexit tables
   # take 0x241a990's -1 path without _initialize_onexit_table. Not taken: the CRT's fast fail 0x241b1a0, and
-  # CreateEventW, the thread-safe statics' when the condition variable functions are missing
-  --call '241b1a0=__builtin_trap();' --icall '51212f4=__builtin_trap();'
+  # The same unnamed event host handles CreateEventW in display init and the statics' fallback.
+  --call '241b1a0=__builtin_trap();' --icall '51212f4=g[0]=hostCreateEvent(g[2],g[8],g[9]);'
   # Breakpad's minidump (0x242e5b0, 0x241e700): its thread 0x241dd80 writes one after a crash
   --call '242e5b0=__builtin_trap();' --call '241e700=__builtin_trap();'
   --icall '51225a4=(void)0;' --icall '5122484=g[0]=0;' --icall '5122424=g[0]=hostCommode();'
@@ -153,7 +153,29 @@ host=(
   --icall '5121b1c=__builtin_trap();' --icall '5121b54=__builtin_trap();'
   --icall '5121b2c=__builtin_trap();' --icall '5121b24=__builtin_trap();' --icall '5121b14=__builtin_trap();'
   --icall '5121b0c=__builtin_trap();' --icall '51213d4=__builtin_trap();'
-  --icall '51216ac=g[0]=1;' --icall '5121664=g[0]=1;' --icall '512178c=__builtin_trap();'
+  --icall '512178c=__builtin_trap();' --icall '51213cc=__builtin_trap();'
+  --icall '5121564=g[0]=hostInitOnceBeginInitialize(g[1],g[2],g[8],g[9]);'
+  --icall '512156c=g[0]=hostInitOnceComplete(g[1],g[2],g[8]);'
+  # Unported display enumeration and its error paths fail explicitly.
+  --icall '51215dc=__builtin_trap();' --icall '512196c=__builtin_trap();'
+  --icall '5121ad4=__builtin_trap();' --icall '5121824=__builtin_trap();'
+  --icall '51228dc=g[0]=hostWcscpy(g[1],g[2]);' --icall '5121924=__builtin_trap();'
+  --icall '51221dc=__builtin_trap();' --icall '51216dc=hostSetLastError(g[1]);'
+  --icall '5121ac4=__builtin_trap();' --icall '512182c=__builtin_trap();'
+  --icall '5121904=__builtin_trap();' --icall '51221d4=__builtin_trap();'
+  --icall '5121894=__builtin_trap();'
+  --icall '512283c=__builtin_trap();' --icall '512147c=__builtin_trap();'
+  --icall '5121754=__builtin_trap();'  # VerifyVersionInfoW: display/driver path not yet hosted
+  --icall '51223fc=__builtin_trap();'  # wcsstr: display/driver path not yet hosted
+  --icall '51214ec=__builtin_trap();'  # GetSystemDirectoryW: display/driver path not yet hosted
+  --icall '51215c4=__builtin_trap();'  # LoadLibraryExW: display/driver path not yet hosted
+  --icall '51215d4=__builtin_trap();'  # LocalAlloc: display/driver path not yet hosted
+  --icall '512174c=__builtin_trap();'  # VerSetConditionMask: display/driver path not yet hosted
+  --icall '5121834=__builtin_trap();'  # EnumDisplaySettingsW: display/driver path not yet hosted
+  --icall '512190c=__builtin_trap();'  # MonitorFromRect: display/driver path not yet hosted
+  --icall '51221ec=__builtin_trap();'  # GetDpiForMonitor: display/driver path not yet hosted
+  --icall '5122814=__builtin_trap();'  # _wcsicmp: display/driver path not yet hosted
+  --icall '5122834=__builtin_trap();'  # isalpha: display/driver path not yet hosted
   --site '1ef23fb=@1f119c0' --site '1ed32f6=@1f118c0'
   # the adapter query 0x1ecd390: CreateDXGIFactory2, EnumAdapterByGpuPreference, GetDesc3, D3D12CreateDevice,
   # GetNodeCount, CheckFeatureSupport and Release
@@ -189,6 +211,28 @@ entries=(
   --site '1003f3=hostGameLoop(g[4]);' --stop 1003f8 --taken 138370 --stop 13871e
   --entry '509bf0=liftedGameInit=rcx:ptr->void' --stop 509f9b
   --entry 'd4ef80=liftedPedPoolInit=->void' --entry 'ed0620=liftedVehiclePoolInit=->void'
+  # 1e7f910 selects the static RAGE device; sampler vf+2b8 1e87a90 builds CPU metadata only.
+  --site '781ada=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781af1=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781b08=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781b1f=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781b36=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781b4d=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781b64=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781b7b=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781b92=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781ba9=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781bc0=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781bd7=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781bee=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781c05=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781c33=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781c4a=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781c61=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --site '781c78=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --entry '781ab0=liftedGraphicsExports=->void' --site '781c1c=g[0]=hostGetProcAddress(g[1],g[2]);'
+  --entry '1e7f910=liftedGraphicsDevice=->rax' --site '118da5f=@1e87a90'
+  --site '148424=g[0]=hostCreateDxgiFactory2(rd<uint64_t>(G(0x2e89650)),g[1],g[2],g[8]);'
   --entry '107f1b0=liftedAddFixedObject=rcx:ptr,rdx:ptr->eax'
 )
 # vtables of objects the boot calls virtually (the local device 0x24892c0, the relative device 0x2489490, the
@@ -255,6 +299,14 @@ print(' '.join(f'{f:x}' for f in sorted(fs)))" "${vtables[@]}")
 # (0x22ca330 ...); the config's registrations, static initializers and callbacks take the parser callbacks, the
 # container factories and what the constructors install
 roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20 --taken 11f060 --taken 22ca100 --taken 22c9f20)
+# The streamer's request wrapper stores completion callback 0x1275780 at 0x1275850.
+roots+=(--taken 12757e0)
+# 0x1275940/0x1276000 store this pdata-less completion callback (0x1275976/0x1276028).
+roots+=(--root 1276350)
+# Fragment manager loader 0xd39210 passes its callback at 0xd39244 to the async parser.
+roots+=(--taken d39210)
+# Adapter-selection singleton passes its initializer as a function pointer at 15b8eab.
+roots+=(--taken 15b8ea0)
 for f in $config_taken; do roots+=(--taken "$f"); done
 # the routines of the threads the tree creates (the first argument of 0x12c930 and 0x138370, which the thread
 # wrapper 0x138660 calls): the streaming init 0x1276b90's (0x1279090 RageHddStreamer, 0x127a6b0 the request queue's),
@@ -275,7 +327,12 @@ if [ "${1:-}" = check ]; then
   python3 engine/tools/lift.py "${args[@]}" --check
   exit
 fi
-python3 engine/tools/lift.py "${args[@]}" > engine/src/boot/boot.inc
+# A missing import/instruction must not truncate the last complete generated translation.
+mkdir -p data/scratch/engine-ambient/boot
+boot_output=$(mktemp data/scratch/engine-ambient/boot/lift.XXXXXX.inc)
+trap 'command rm -f "$boot_output"' EXIT
+python3 engine/tools/lift.py "${args[@]}" > "$boot_output"
+mv "$boot_output" engine/src/boot/boot.inc
 wc -l engine/src/boot/boot.inc
 # GTA's two code sections from the same dump, for tse::mapGtaCode: records {u32 rva, u32 size, bytes}
 python3 -c "
