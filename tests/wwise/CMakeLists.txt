@@ -142,3 +142,7 @@ add_test(NAME actor_source_oracle COMMAND actor_source_oracle)
 add_executable(shared_source_oracle shared_source_oracle.cpp)
 target_link_libraries(shared_source_oracle PRIVATE swingoracle)
 add_test(NAME shared_source_oracle COMMAND shared_source_oracle)
+
+add_executable(wwise_command_oracle wwise_command_oracle.cpp)
+target_link_libraries(wwise_command_oracle PRIVATE swingoracle)
+add_test(NAME wwise_command_oracle COMMAND wwise_command_oracle)

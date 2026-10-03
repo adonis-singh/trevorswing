@@ -229,3 +229,16 @@ Original native+portable100000 matrix operations/300000 checks0 plus320000
 settings merges/640000 checks0, including allocator metadata mutations and
 allocation/header overlap. Combined1120000 checks0; voice-settings-lifetime logs.
 Enclosing live listener/context and Player PCM/timing remain unbound.
+
+
+## Audio command writer boundary
+
+Native source-pool registration4d60390 and RTPC caller2d53300 pass their live
+SourceRecord address as the Wwise object key; actor ID remains row+68. The owned
+record must stay stable through its native release lifecycle. QueueRegisterAudioObject/
+QueueUnregisterAudioObject/QueueRtpcValue port the original command writers,
+retaining status/key/float gates, exact partial message writes, actual playing
+scope and atomic publication to the current queue. Reservation/drain/thread
+services remain mandatory. Native+portable400000 cases/1600000 checks0,
+including live queue replacement and record/counter aliases; command-* logs.
+This does not initialize the native registry or connect audible Player playback.

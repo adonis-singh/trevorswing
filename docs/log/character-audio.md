@@ -691,3 +691,32 @@ Logs voice-settings-lifetime{,-portable}.log; earlier matrix-only proof100000/
 114400 services/8559 failures also retained. Shared publication check follows.
 Actual enclosing live listener/voice/context, Player PCM and native timing remain
 open; no audible/Feel claim.
+
+## 2026-10-04 01:53 — Native audio command writers
+
+QueueRegisterAudioObject4d60390 and QueueUnregisterAudioObject4d65e60 preserve
+readiness-first status102, reserved top32 key status31, actual queue reservation
+kinds11/12 and native16/12B record sizes. Register writes object key+4 and byte+c0;
+unregister writes only key+4. QueueRtpcValue4d66460 (object wrapper4d63b20 playing0)
+rejects nonfinite values and positive FLT_MAX with95 after readiness, but accepts
+negative FLT_MAX. It retains native command2/24B or command3/36B selection from
+milliseconds/bypass, key/id/value/playing fields and optional fade/curve/bypass.
+Initial header and every unused byte stay with the actual reservation service.
+Publication reloads the actual current queue writer counter after reservation and
+atomically decrements it. No replacement ring allocator/drain/thread scheduler.
+
+Original complete writers/object wrapper and size getters remain unmodified;
+only4d85e40 reservation is controlled. Native+portable400000 cases/224431 actual
+reservations/20458 queue changes/17233 record/counter overlaps/1600000 whole
+record/queue/return/order checks0. Includes raw key boundaries, readiness priority,
+float payloads, atomic wrap, current queue replacement and unused-byte guards.
+Logs command-{oracle,portable}.log. Both source-registration and lower RTPC call
+sites pass their ACTUAL live SourceRecord address as Wwise object key. Actor
+identity is separate row+68; this is not permission to use a Rig/other pointer.
+Source pool lifetime/actual queue reservation/drain/registry and Player binding
+still required; no audible/Feel claim.
+
+Read COMPLETE4d85e40 reservation and4d85d50 fast ring body (command-reserve*.asm).
+The slow path retains critical-section/counter/wait/4d82b80 consume services.
+command-consume.asm2383lines has been created but NOT completely read or ported.
+Source component vf5 2d33e10 is a destructor, not its per-frame position update.
