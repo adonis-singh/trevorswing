@@ -406,3 +406,35 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   installed PE); latest diagnostic stops at unhosted RegisterAdaptersChangedEvent
   0x148464. CPhysics/boot completion is not claimed. Game invocation WIP stays
   separate while the uninvoked boot library goes through shared headcheck.
+
+- Foundation merged d024ca76 with Linux/Windows headcheck. Pinned shared
+  libraries reproduce the display148464 stop; Game remains uninvoked. Sampled
+  SIMD2501 ops/134,044,256 comparisons0 (new AES/CLMUL/conversions included).
+  Corrected an initial stale merge-result reading: e1b51d1a was a 10-02 result
+  with no retained binary, so that launch did no checks. Current build path is
+  recorded in shared-build.txt and binary availability checked before launch.
+- Native display probe completes all requested API rows, including adapter1
+  NOT_FOUND; outer gamescope exits139 during shutdown. Registration80004001
+  leaves deadbeef cookie untouched/event unsignaled; factory tearing query0/out1.
+  Installed DXVK vf+f0 at RVA2a100 independently confirms E_NOTIMPL/no writes.
+  d3d_probe.display.out and display.log retained; this was an API probe, no GTA
+  game or gameplay/render result.
+
+## 10-03 13:58 Display and Windows version boundaries
+
+- Hosted measured factory registration E_NOTIMPL (untouched cookie/event) and
+  tearing0/out1; display adapter/desc/device queries reuse the existing native
+  probe's interface checks. Boot passes native driver helper23eae40's
+  GetModuleFileNameA (same ASCII executable path as startup's W query), then
+  stops explicitly at LoadLibraryExW, return RVA23eafb2. Unsupported imports
+  now print their PE name and translated return address; no success is guessed.
+- Exact VerSetConditionMask from installed ntdll3e530: 524,288 native calls/0.
+  VerifyVersionInfoW build>=threshold:22 probe requests (size0 and284)/0 with
+  GTA RT_MANIFEST. Unmanifested probe reports6.2/9200 and was correctly rejected
+  as the game's environment. Success leaves last-error, false sets1150.
+  Probe versions-manifest.out; host version-check.log. These are adapter tests,
+  not startup completion or gameplay. Latest dev build remains diagnostic only.
+- Lifter AVX immediate extraction fix f8cc1f7b handed to engine-render:160
+  Capstone-decoded register/memory forms x4,096 random states,655,360 checks/0
+  both native and portable C++; selectors retained, extractps masks selector2bits.
+  data/scratch/engine-ambient/boot/extract-check*.log.

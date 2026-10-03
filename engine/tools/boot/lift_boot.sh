@@ -38,40 +38,40 @@ host=(
   # the startup hook's hardware info thread 0x1300a0 (WMI, for the telemetry writers 0xedc10/0xee020 only) is not
   # started; its readers wait on 0x2e2a1b1, which stays 1
   --site '132b89=g[0]=0;'
-  --icall '5121c3c=__builtin_trap();' --icall '5121334=g[0]=hostCreateThread(g[2],g[8],g[9],g[4]);'
+  --icall '5121c3c=hostUnportedImport("?_Xlength_error@std@@YAXPEBD@Z",g[4]);' --icall '5121334=g[0]=hostCreateThread(g[2],g[8],g[9],g[4]);'
   --icall '481fb40=__builtin_trap();'
   --icall '51216fc=g[0]=1;' --icall '512145c=g[0]=hostGetFullPathName(g[1],static_cast<uint32_t>(g[2]),g[8],g[9]);'
-  --icall '512282c=__builtin_trap();'
+  --icall '512282c=hostUnportedImport("_wcsupr_s",g[4]);'
   --icall '512148c=g[0]=hostGetModuleHandleA(g[1]);'
   --icall '51217a4=g[0]=hostWideCharToMultiByte(g[8],g[9],g[4]);' --icall '51228ec=g[0]=hostWcslen(g[1]);'
-  --icall '51218fc=hostMessageBox(g[2],g[8]);' --icall '5122584=__builtin_trap();' --icall '512234c=__builtin_trap();'
+  --icall '51218fc=hostMessageBox(g[2],g[8]);' --icall '5122584=hostUnportedImport("_invalid_parameter_noinfo_noreturn",g[4]);' --icall '512234c=hostUnportedImport("_CxxThrowException",g[4]);'
   --icall '51214b4=g[0]=hostGetProcAddress(g[1],g[2]);' --icall '512289c=g[0]=hostStrncpyS(g[1],g[2],g[8],g[9]);'
   --icall '51213f4=g[0]=~0ull;'
   --icall '512278c=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],g[2])));'
   --icall '283dbf0=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],g[2])));'
   --icall '5122774=g[0]=hostStrtoui64(g[1],g[2],g[8]);' --icall '283dbd8=g[0]=hostStrtoui64(g[1],g[2],g[8]);'
   --icall '5122794=g[0]=hostStrtol(g[1],g[2],g[8]);' --icall '283dbf8=g[0]=hostStrtol(g[1],g[2],g[8]);'
-  --icall '512279c=g[0]=hostStrtoul(g[1],g[2],g[8]);' --icall '5121724=__builtin_trap();'
+  --icall '512279c=g[0]=hostStrtoul(g[1],g[2],g[8]);' --icall '5121724=hostUnportedImport("TerminateProcess",g[4]);'
   --icall '51225ac=g[0]=hostSetErrno(g[1]);' --icall '512254c=g[0]=hostGetErrno(g[1]);'
-  --icall '51225c4=__builtin_trap();' --icall '283d7f8=__builtin_trap();'
-  --icall '5122384=__builtin_trap();' --icall '5121c34=__builtin_trap();'
+  --icall '51225c4=hostUnportedImport("abort",g[4]);' --icall '283d7f8=hostUnportedImport("_purecall",g[4]);'
+  --icall '5122384=hostUnportedImport("__std_exception_destroy",g[4]);' --icall '5121c34=hostUnportedImport("?_Xbad_function_call@std@@YAXXZ",g[4]);'
   --icall '512140c=g[0]=hostGetCurrentThreadId();' --icall '51214fc=hostSystemInfo(g[1]);' --icall '5121604=g[0]=hostHandle();'
-  --icall '5121674=g[0]=hostResumeThread(g[1]);' --icall '283c7e0=__builtin_trap();'
-  --icall '512249c=__builtin_trap();'
+  --icall '5121674=g[0]=hostResumeThread(g[1]);' --icall '283c7e0=hostUnportedImport("ExitProcess",g[4]);'
+  --icall '512249c=hostUnportedImport("fflush",g[4]);'
   --icall '5122804=g[0]=hostStrnicmp(g[1],g[2],g[8]);'
   # not taken under the reference: GetLogicalProcessorInformationEx (GetProcessGroupAffinity fails), the DirectStorage
   # device 0x107700 (only with -forceds, or on Windows 11 from an NVMe drive), Breakpad's crash server client
   # (GTA passes no pipe) and the exit file's write (GetCurrentProcessId)
   --icall '51228e4=g[0]=hostWcscpyS(g[1],g[2],g[8]);'
-  --icall '51214bc=g[0]=hostGetProcessAffinityMask(g[2],g[8]);' --icall '5121474=__builtin_trap();'
-  --icall '5121f34=__builtin_trap();' --icall '51213fc=__builtin_trap();'
+  --icall '51214bc=g[0]=hostGetProcessAffinityMask(g[2],g[8]);' --icall '5121474=hostUnportedImport("GetLogicalProcessorInformationEx",g[4]);'
+  --icall '5121f34=hostUnportedImport("CallNtPowerInformation",g[4]);' --icall '51213fc=hostUnportedImport("GetCurrentProcessId",g[4]);'
   # GetConsoleWindow: a GUI exe has no console under Wine (0, measured), so the startup hook does not ShowWindow it
-  --icall '51213ec=g[0]=0;' --icall '51219a4=__builtin_trap();'
+  --icall '51213ec=g[0]=0;' --icall '51219a4=hostUnportedImport("ShowWindow",g[4]);'
   --icall '512248c=g[0]=hostWfopen(g[1],g[2]);' --icall '51224b4=g[0]=hostFgetws(g[1],g[2],g[8]);'
   --icall '5122494=g[0]=hostFclose(g[1]);' --icall '512290c=g[0]=hostWcstokS(g[1],g[2],g[8]);'
   --icall '51227ac=g[0]=hostWcstombs(g[1],g[2],g[8]);'
   # GetUserDefaultLocaleName and LocaleNameToLCID: the language comes from -rglLanguage (0x12f440)
-  --icall '5121524=__builtin_trap();' --icall '51215e4=__builtin_trap();'
+  --icall '5121524=hostUnportedImport("GetUserDefaultLocaleName",g[4]);' --icall '51215e4=hostUnportedImport("LocaleNameToLCID",g[4]);'
   --icall '51225bc=hostWassert(g[1],g[2],g[8]);' --icall '512170c=g[0]=hostSetUnhandledExceptionFilter(g[1]);'
   --icall '51225b4=g[0]=hostSetInvalidParameterHandler(g[1]);' --icall '512239c=g[0]=hostSetPurecallHandler(g[1]);'
   --icall '512246c=g[0]=hostVswprintf(g[1],g[2],g[8],g[9],g[4]);' --site '241e9ab=g[0]=hostUuidCreate(g[0],g[1]);'
@@ -84,7 +84,7 @@ host=(
   --icall '5121454=g[0]=hostGetFinalPathNameByHandle(g[1],g[2],g[8],g[9]);' --icall '5121abc=g[0]=hostRegCloseKey(g[1]);'
   --icall '5121a64=hostFree(g[1]);' --icall '51214c4=g[0]=hostGetProcessGroupAffinity();'
   --icall '512136c=g[0]=hostDeviceIoControl(g[1],g[2]);'
-  --icall '5121ae4=g[0]=hostRegOpenKeyExW(g[1],g[2],g[4]);' --icall '5121ddc=__builtin_trap();'
+  --icall '5121ae4=g[0]=hostRegOpenKeyExW(g[1],g[2],g[4]);' --icall '5121ddc=hostUnportedImport("VerQueryValueW",g[4]);'
   --icall '5121dc4=g[0]=hostGetFileVersionInfoSize(g[1],g[2]);'
   --icall '5121dcc=g[0]=hostGetFileVersionInfo(g[1],g[8],g[9]);'
   --icall '5121dd4=g[0]=hostVerQueryValue(g[1],g[2],g[8],g[9]);'
@@ -101,23 +101,23 @@ host=(
   --icall '51225a4=(void)0;' --icall '5122484=g[0]=0;' --icall '5122424=g[0]=hostCommode();'
   --icall '5122604=(void)0;' --icall '51225ec=g[0]=2;' --icall '5122564=g[0]=0;' --icall '5122944=g[0]=0;'
   --icall '5121584=wr<uint64_t>(g[1],0); wr<uint64_t>(g[1]+8,0);'
-  --icall '512255c=__builtin_trap();'
+  --icall '512255c=hostUnportedImport("_initialize_onexit_table",g[4]);'
   --icall '5121494=g[0]=hostGetModuleHandleW(g[1]);' --icall '512179c=g[0]=0;'
   --icall '5121484=g[0]=hostGetModuleFileName(g[1],g[2],g[8]);' --icall '5121694=g[0]=hostSetCurrentDirectory(g[1]);'
   --icall '5121e0c=g[0]=hostWsaStartup(g[1],g[2]);' --icall '5121df4=g[0]=hostWsaCleanup();'
   --icall '5121ef4=g[0]=0;'
-  --icall '5121594=__builtin_trap();' --icall '5121afc=__builtin_trap();'
+  --icall '5121594=hostUnportedImport("IsProcessorFeaturePresent",g[4]);' --icall '5121afc=hostUnportedImport("RegQueryValueExW",g[4]);'
   --site '242edb2=__builtin_trap();' --call '242ea70=__builtin_trap();' --call '242da24=__builtin_trap();'
   --icall '5121304=g[0]=hostCreateFile(g[1],g[2],g[4]);' --icall '512163c=g[0]=hostReadFile(g[1],g[2],g[8],g[9],g[4]);'
   --icall '51216c4=g[0]=hostSetFilePointerEx(g[1],g[2],g[8],g[9]);' --icall '5121444=g[0]=hostGetFileSizeEx(g[1],g[2]);'
   --icall '512142c=g[0]=hostGetFileAttributesEx(g[1],g[2],g[8]);' --icall '5121434=g[0]=hostGetFileAttributes(g[1]);'
   --icall '5121464=g[0]=hostGetLastError();' --icall '5122884=g[0]=hostStrncat(g[1],g[2],g[8]);'
-  --icall '51216b4=__builtin_trap();' --icall '51213c4=__builtin_trap();' --icall '512139c=__builtin_trap();'
-  --icall '5121364=__builtin_trap();' --icall '51217ac=__builtin_trap();' --icall '51213b4=__builtin_trap();'
-  --icall '512169c=__builtin_trap();' --icall '51215ec=__builtin_trap();' --icall '51212dc=g[0]=hostCreateDirectory(g[1]);'
+  --icall '51216b4=hostUnportedImport("SetFileAttributesW",g[4]);' --icall '51213c4=hostUnportedImport("FindNextFileW",g[4]);' --icall '512139c=hostUnportedImport("FindClose",g[4]);'
+  --icall '5121364=hostUnportedImport("DeleteFileW",g[4]);' --icall '51217ac=hostUnportedImport("WriteFile",g[4]);' --icall '51213b4=hostUnportedImport("FindFirstFileW",g[4]);'
+  --icall '512169c=hostUnportedImport("SetEndOfFile",g[4]);' --icall '51215ec=hostUnportedImport("MoveFileExW",g[4]);' --icall '51212dc=g[0]=hostCreateDirectory(g[1]);'
   --icall '51228cc=g[0]=hostWcscmp(g[1],g[2]);' --icall '51223f4=g[0]=hostWcsrchr(g[1],g[2]);'
   --icall '512286c=g[0]=hostStrcpyS(g[1],g[2],g[8]);' --icall '51212e4=g[0]=hostCreateEvent(g[2],g[8],g[9]);'
-  --icall '51216cc=__builtin_trap();' --icall '512165c=__builtin_trap();'
+  --icall '51216cc=hostUnportedImport("SetFileTime",g[4]);' --icall '512165c=hostUnportedImport("RemoveDirectoryW",g[4]);'
   --icall '5122464=g[0]=hostVswprintf(g[1],g[2],g[8],g[9],g[4]);'
   --icall '5122454=g[0]=hostVsprintf(g[1],g[2],g[8],g[9],g[4]);'
   --icall '283d8b8=g[0]=hostVsprintf(g[1],g[2],g[8],g[9],g[4]);'
@@ -126,7 +126,7 @@ host=(
   --icall '5122064=wr<uint64_t>(g[1],hostHandle()); g[0]=0;' --icall '5122034=g[0]=hostGenRandom(g[2],g[8]);'
   --icall '5121fdc=g[0]=0;' --icall '512241c=g[0]=0;' --icall '51224dc=g[0]=0;'
   --icall '512176c=wr<uint32_t>(g[9],4); g[0]=1;' --icall '5122084=hostGenRandom(g[1],16); g[0]=0;'
-  --icall '5121e54=g[0]=hostGethostname(g[1],g[2]);' --icall '5121e44=g[0]=11001;' --icall '5121e3c=__builtin_trap();'
+  --icall '5121e54=g[0]=hostGethostname(g[1],g[2]);' --icall '5121e44=g[0]=11001;' --icall '5121e3c=hostUnportedImport("freeaddrinfo",g[4]);'
   --icall '5122874=g[0]=hostStrcspn(g[1],g[2]);' --icall '51223ac=g[0]=hostMemchr(g[1],g[2],g[8]);'
   --icall '51223b4=g[0]=hostMemcmp(g[1],g[2],g[8]);'
   --site '241a6ae=__builtin_trap();' --site '241a703=(void)0;'
@@ -134,48 +134,48 @@ host=(
   --icall '5121a3c=g[0]=0;' --icall '5121ab4=g[0]=hostOpenProcessToken(g[8]);' --icall '51215b4=g[0]=hostLoadLibraryA(g[1]);'
   --icall '51228ac=g[0]=hostStrtok(g[1],g[2]);' --icall '5121534=g[0]=hostGetVersionEx(g[1]);'
   --icall '5122854=g[0]=hostStrcat(g[1],g[2]);' --icall '51228a4=g[0]=hostStrspn(g[1],g[2]);'
-  --icall '5121adc=g[0]=hostRegOpenKeyExA(g[1],g[2],g[4]);' --icall '5121a44=g[0]=0;' --icall '512291c=__builtin_trap();'
+  --icall '5121adc=g[0]=hostRegOpenKeyExA(g[1],g[2],g[4]);' --icall '5121a44=g[0]=0;' --icall '512291c=hostUnportedImport("bsearch",g[4]);'
   --icall '512277c=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],0)));'
   --icall '283dbe0=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],0)));'
-  --icall '51225f4=__builtin_trap();' --icall '512242c=__builtin_trap();' --icall '5121a9c=g[0]=hostCreateWellKnownSid(g[1],g[2],g[8],g[9]);'
+  --icall '51225f4=hostUnportedImport("localeconv",g[4]);' --icall '512242c=hostUnportedImport("__stdio_common_vfprintf",g[4]);' --icall '5121a9c=g[0]=hostCreateWellKnownSid(g[1],g[2],g[8],g[9]);'
   --icall '51219f4=wr<uint64_t>(g[9],0); g[0]=0x80004005;'
-  --icall '51218ac=__builtin_trap();'
+  --icall '51218ac=hostUnportedImport("GetSystemMetrics",g[4]);'
   --qsort 10f82f0 --qsort 158a090 --qsort 1d41ac0 --qsort 1d456e0
-  --icall '5121b74=__builtin_trap();' --icall '5121a94=g[0]=hostCheckTokenMembership(g[8]);' --icall '5121a2c=__builtin_trap();'
-  --icall '5121af4=g[0]=hostRegQueryValueExA(g[1],g[2],g[9],g[4]);' --icall '512243c=__builtin_trap();'
-  --icall '5121a6c=(void)0;' --icall '5121aac=__builtin_trap();' --icall '5121b34=__builtin_trap();'
-  --icall '5121a54=__builtin_trap();'
-  --icall '5121b44=__builtin_trap();' --icall '5121544=g[0]=hostGetVolumeNameForVolumeMountPoint(g[1]);' --icall '51219d4=__builtin_trap();'
-  --icall '5121c44=__builtin_trap();'
-  --icall '5121b64=__builtin_trap();' --icall '51215cc=g[0]=hostLoadLibraryW(g[1]);' --icall '5121a04=g[0]=hostShGetKnownFolderPath(g[1],g[2],g[9]);'
-  --icall '5121b5c=__builtin_trap();' --icall '51218cc=__builtin_trap();' --icall '5121e2c=__builtin_trap();'
+  --icall '5121b74=hostUnportedImport("PSGetPropertyKeyFromName",g[4]);' --icall '5121a94=g[0]=hostCheckTokenMembership(g[8]);' --icall '5121a2c=hostUnportedImport("CoCreateInstance",g[4]);'
+  --icall '5121af4=g[0]=hostRegQueryValueExA(g[1],g[2],g[9],g[4]);' --icall '512243c=hostUnportedImport("__stdio_common_vsnprintf_s",g[4]);'
+  --icall '5121a6c=(void)0;' --icall '5121aac=hostUnportedImport("GetTokenInformation",g[4]);' --icall '5121b34=hostUnportedImport("SysAllocString",g[4]);'
+  --icall '5121a54=hostUnportedImport("CoSetProxyBlanket",g[4]);'
+  --icall '5121b44=hostUnportedImport("SysFreeString",g[4]);' --icall '5121544=g[0]=hostGetVolumeNameForVolumeMountPoint(g[1]);' --icall '51219d4=hostUnportedImport("wsprintfW",g[4]);'
+  --icall '5121c44=hostUnportedImport("?_Xout_of_range@std@@YAXPEBD@Z",g[4]);'
+  --icall '5121b64=hostUnportedImport("VariantInit",g[4]);' --icall '51215cc=g[0]=hostLoadLibraryW(g[1]);' --icall '5121a04=g[0]=hostShGetKnownFolderPath(g[1],g[2],g[9]);'
+  --icall '5121b5c=hostUnportedImport("VariantClear",g[4]);' --icall '51218cc=hostUnportedImport("GetWindowLongPtrA",g[4]);' --icall '5121e2c=hostUnportedImport("closesocket",g[4]);'
   --icall '5122124=g[0]=1;'
-  --icall '5121b1c=__builtin_trap();' --icall '5121b54=__builtin_trap();'
-  --icall '5121b2c=__builtin_trap();' --icall '5121b24=__builtin_trap();' --icall '5121b14=__builtin_trap();'
-  --icall '5121b0c=__builtin_trap();' --icall '51213d4=__builtin_trap();'
-  --icall '512178c=__builtin_trap();' --icall '51213cc=__builtin_trap();'
+  --icall '5121b1c=hostUnportedImport("SafeArrayDestroy",g[4]);' --icall '5121b54=hostUnportedImport("VariantChangeType",g[4]);'
+  --icall '5121b2c=hostUnportedImport("SafeArrayGetUBound",g[4]);' --icall '5121b24=hostUnportedImport("SafeArrayGetLBound",g[4]);' --icall '5121b14=hostUnportedImport("SafeArrayAccessData",g[4]);'
+  --icall '5121b0c=hostUnportedImport("GetErrorInfo",g[4]);' --icall '51213d4=hostUnportedImport("FormatMessageW",g[4]);'
+  --icall '512178c=hostUnportedImport("WaitForSingleObjectEx",g[4]);' --icall '51213cc=hostUnportedImport("FormatMessageA",g[4]);'
   --icall '5121564=g[0]=hostInitOnceBeginInitialize(g[1],g[2],g[8],g[9]);'
   --icall '512156c=g[0]=hostInitOnceComplete(g[1],g[2],g[8]);'
   # Unported display enumeration and its error paths fail explicitly.
-  --icall '51215dc=__builtin_trap();' --icall '512196c=__builtin_trap();'
-  --icall '5121ad4=__builtin_trap();' --icall '5121824=__builtin_trap();'
-  --icall '51228dc=g[0]=hostWcscpy(g[1],g[2]);' --icall '5121924=__builtin_trap();'
-  --icall '51221dc=__builtin_trap();' --icall '51216dc=hostSetLastError(g[1]);'
-  --icall '5121ac4=__builtin_trap();' --icall '512182c=__builtin_trap();'
-  --icall '5121904=__builtin_trap();' --icall '51221d4=__builtin_trap();'
-  --icall '5121894=__builtin_trap();'
-  --icall '512283c=__builtin_trap();' --icall '512147c=__builtin_trap();'
-  --icall '5121754=__builtin_trap();'  # VerifyVersionInfoW: display/driver path not yet hosted
-  --icall '51223fc=__builtin_trap();'  # wcsstr: display/driver path not yet hosted
-  --icall '51214ec=__builtin_trap();'  # GetSystemDirectoryW: display/driver path not yet hosted
-  --icall '51215c4=__builtin_trap();'  # LoadLibraryExW: display/driver path not yet hosted
-  --icall '51215d4=__builtin_trap();'  # LocalAlloc: display/driver path not yet hosted
-  --icall '512174c=__builtin_trap();'  # VerSetConditionMask: display/driver path not yet hosted
-  --icall '5121834=__builtin_trap();'  # EnumDisplaySettingsW: display/driver path not yet hosted
-  --icall '512190c=__builtin_trap();'  # MonitorFromRect: display/driver path not yet hosted
-  --icall '51221ec=__builtin_trap();'  # GetDpiForMonitor: display/driver path not yet hosted
-  --icall '5122814=__builtin_trap();'  # _wcsicmp: display/driver path not yet hosted
-  --icall '5122834=__builtin_trap();'  # isalpha: display/driver path not yet hosted
+  --icall '51215dc=hostUnportedImport("LocalFree",g[4]);' --icall '512196c=hostUnportedImport("SetProcessDpiAwarenessContext",g[4]);'
+  --icall '5121ad4=hostUnportedImport("RegOpenKeyA",g[4]);' --icall '5121824=hostUnportedImport("EnumDisplayMonitors",g[4]);'
+  --icall '51228dc=g[0]=hostWcscpy(g[1],g[2]);' --icall '5121924=hostUnportedImport("QueryDisplayConfig",g[4]);'
+  --icall '51221dc=hostUnportedImport("CM_Get_Device_Interface_List_SizeW",g[4]);' --icall '51216dc=hostSetLastError(g[1]);'
+  --icall '5121ac4=hostUnportedImport("RegEnumKeyA",g[4]);' --icall '512182c=hostUnportedImport("EnumDisplaySettingsA",g[4]);'
+  --icall '5121904=hostUnportedImport("MonitorFromPoint",g[4]);' --icall '51221d4=hostUnportedImport("CM_Get_Device_Interface_ListW",g[4]);'
+  --icall '5121894=hostUnportedImport("GetMonitorInfoA",g[4]);'
+  --icall '512283c=hostUnportedImport("isdigit",g[4]);' --icall '512147c=g[0]=hostGetModuleFileNameA(g[1],g[2],g[8]);'
+  --icall '5121754=g[0]=hostVerifyVersionInfoW(g[1],g[2],g[8]);'
+  --icall '51223fc=hostUnportedImport("wcsstr",g[4]);'  # wcsstr: display/driver path not yet hosted
+  --icall '51214ec=hostUnportedImport("GetSystemDirectoryW",g[4]);'  # GetSystemDirectoryW: display/driver path not yet hosted
+  --icall '51215c4=hostUnportedImport("LoadLibraryExW",g[4]);'  # LoadLibraryExW: display/driver path not yet hosted
+  --icall '51215d4=hostUnportedImport("LocalAlloc",g[4]);'  # LocalAlloc: display/driver path not yet hosted
+  --icall '512174c=g[0]=hostVerSetConditionMask(g[1],g[2],g[8]);'
+  --icall '5121834=hostUnportedImport("EnumDisplaySettingsW",g[4]);'  # EnumDisplaySettingsW: display/driver path not yet hosted
+  --icall '512190c=hostUnportedImport("MonitorFromRect",g[4]);'  # MonitorFromRect: display/driver path not yet hosted
+  --icall '51221ec=hostUnportedImport("GetDpiForMonitor",g[4]);'  # GetDpiForMonitor: display/driver path not yet hosted
+  --icall '5122814=hostUnportedImport("_wcsicmp",g[4]);'  # _wcsicmp: display/driver path not yet hosted
+  --icall '5122834=hostUnportedImport("isalpha",g[4]);'  # isalpha: display/driver path not yet hosted
   --site '1ef23fb=@1f119c0' --site '1ed32f6=@1f118c0'
   # the adapter query 0x1ecd390: CreateDXGIFactory2, EnumAdapterByGpuPreference, GetDesc3, D3D12CreateDevice,
   # GetNodeCount, CheckFeatureSupport and Release
@@ -233,6 +233,15 @@ entries=(
   --entry '781ab0=liftedGraphicsExports=->void' --site '781c1c=g[0]=hostGetProcAddress(g[1],g[2]);'
   --entry '1e7f910=liftedGraphicsDevice=->rax' --site '118da5f=@1e87a90'
   --site '148424=g[0]=hostCreateDxgiFactory2(rd<uint64_t>(G(0x2e89650)),g[1],g[2],g[8]);'
+  --site '148464=g[0]=hostRegisterAdaptersChangedEvent(g[1],g[2],g[8]);'
+  --site '148526=g[0]=hostFactoryCheckFeatureSupport(g[1],g[2],g[8],g[9]);'
+  # Display init uses the same adapter4/12_0 queries measured by d3d_probe.c's 1ecd390 order.
+  --site '148572=g[0]=hostEnumAdapterByGpuPreference(g[1],g[2],g[8],g[9],g[4]);'
+  --site '14860c=g[0]=hostEnumAdapterByGpuPreference(g[1],g[2],g[8],g[9],g[4]);'
+  --site '14862a=g[0]=hostGetDesc3(g[1],g[2]);' --site '1486f8=g[0]=hostGetDesc3(g[1],g[2]);'
+  --site '14869b=g[0]=hostD3d12CreateDevice(g[3],g[1],g[2],g[8],g[9]);'
+  --site '14875b=g[0]=hostComRelease(g[1]);' --site '148785=g[0]=hostComRelease(g[1]);'
+  --site '1487de=g[0]=hostComRelease(g[1]);'
   --entry '107f1b0=liftedAddFixedObject=rcx:ptr,rdx:ptr->eax'
 )
 # vtables of objects the boot calls virtually (the local device 0x24892c0, the relative device 0x2489490, the

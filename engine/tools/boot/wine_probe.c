@@ -38,7 +38,32 @@ static void key(const char* name) {
     RegCloseKey(k);
 }
 
-int main(void) {
+// --versions must be built with the GTA executable's RT_MANIFEST to query its Windows10 view.
+static int versions(void) {
+    OSVERSIONINFOEXW version = {0};
+    version.dwOSVersionInfoSize = sizeof version;
+    GetVersionExW((OSVERSIONINFOW*)&version);
+    printf("OS version %lu.%lu build %lu size %u\n", version.dwMajorVersion, version.dwMinorVersion,
+           version.dwBuildNumber, (unsigned)sizeof version);
+    const DWORD builds[] = {0, 7600, 9200, 14394, 18362, 19041, 19045, 19046, 22000, 26000, 0xffffffff};
+    const DWORD sizes[] = {0, sizeof version};  // 23ebb00 leaves size0; system adapter query uses sizeof.
+    for (unsigned j = 0; j < sizeof sizes / sizeof sizes[0]; ++j)
+    for (unsigned k = 0; k < sizeof builds / sizeof builds[0]; ++k) {
+        memset(&version, 0, sizeof version);
+        version.dwOSVersionInfoSize = sizes[j];
+        version.dwBuildNumber = builds[k];
+        ULONGLONG mask = VerSetConditionMask(0, VER_BUILDNUMBER, VER_GREATER_EQUAL);
+        SetLastError(0xdeadbeef);
+        BOOL ok = VerifyVersionInfoW(&version, VER_BUILDNUMBER, mask);
+        printf("Verify size %lu build %lu mask %llx -> %d error %lu\n", sizes[j], builds[k],
+               (unsigned long long)mask, ok, GetLastError());
+    }
+    puts("COMPLETE");
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--versions")) return versions();
     // 15b8f70's adapter singleton uses the synchronous InitOnce path.
     INIT_ONCE once = INIT_ONCE_STATIC_INIT;
     BOOL pending = 0;

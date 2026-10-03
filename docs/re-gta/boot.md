@@ -289,9 +289,23 @@ sl.interposer.dll; that resolver normally runs in graphics init 0x781c90, beyond
 our current game-init cut. Boot runs the translated resolver before the device
 factory. Its module/export metadata matches the installed PE; host services
 accept both DXGI/D3D12 exports and their Streamline proxy identities. No DLL
-code executes in the engine. Latest diagnostic passes CreateDXGIFactory2
-0x148424 and unnamed CreateEventW 0x14843e, then fails explicitly at factory
-vf+0xf0 RegisterAdaptersChangedEvent 0x148464. Boot has not returned.
+code executes in the engine. Display initialization now uses measured adapters:
+RegisterAdaptersChangedEvent 0x148464 returns E_NOTIMPL without writing its
+cookie or signaling the event (DXVK vf+f0/RVA2a100; native probe matches), and
+CheckFeatureSupport 0x148526 returns PRESENT_ALLOW_TEARING=true. Adapter
+queries 0x148572/14860c and GetDesc3/device creation reuse the measured 1ecd390
+interfaces. GetModuleFileNameA returns the same executable path as the startup W
+query. Latest diagnostic stops at LoadLibraryExW, return RVA23eafb2; remaining
+unsupported imports print their name and return address. Boot has not returned.
+
+The next closure's Windows build test 0x23ebb00 uses VER_BUILDNUMBER with
+VER_GREATER_EQUAL and leaves OSVERSIONINFOEXW size0. Wine ignores that size.
+The native probe must carry GTA's RT_MANIFEST: without it Windows reports6.2/
+9200; with it10.0/19045. All22 size0/284 threshold requests match the hosted
+build query, including preserved success last-error and failure1150. The installed
+ntdll VerSetConditionMask RVA3e530 chooses the highest selected type bit and ORs
+(condition&7) into its three-bit slot; 524,288 native/host cases pass. Probe data
+and manifest stay under data/scratch/engine-ambient; no game resource is committed.
 
 InitOnceBeginInitialize/Complete use Wine's synchronous 0 -> 1 -> context|2
 state machine, including failure reset and context output behavior: five probe

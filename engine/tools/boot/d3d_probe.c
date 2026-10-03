@@ -38,6 +38,17 @@ int main(int argc, char** argv) {
 
     IDXGIFactory6* factory = 0;
     printf("CreateDXGIFactory2 hr %08lx\n", (unsigned long)createFactory(0, &kFactory7, (void**)&factory));
+    // Display singleton 148464/148526: registration failure leaves the cookie untouched.
+    HANDLE changed = CreateEventW(0, FALSE, FALSE, 0);
+    DWORD cookie = 0xdeadbeef, tearing = 0xdecafbad;
+    HRESULT displayHr = IDXGIFactory7_RegisterAdaptersChangedEvent((IDXGIFactory7*)factory, changed, &cookie);
+    printf("RegisterAdaptersChangedEvent hr %08lx cookie %08lx event wait %lu\n",
+           (unsigned long)displayHr, (unsigned long)cookie, WaitForSingleObject(changed, 0));
+    displayHr = IDXGIFactory7_CheckFeatureSupport((IDXGIFactory7*)factory, DXGI_FEATURE_PRESENT_ALLOW_TEARING,
+                                                &tearing, sizeof tearing);
+    printf("Factory CheckFeatureSupport tearing hr %08lx out %08lx\n",
+           (unsigned long)displayHr, (unsigned long)tearing);
+    CloseHandle(changed);
     for (UINT i = 0;; i++) {
         IDXGIAdapter4* adapter = 0;
         HRESULT hr = IDXGIFactory6_EnumAdapterByGpuPreference(factory, i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,

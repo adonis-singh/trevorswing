@@ -10,6 +10,8 @@
 
 namespace tse::boot::host {
 
+[[noreturn]] void hostUnportedImport(const char* name, uint64_t rsp);
+
 // gtaDir is GTA's working directory, cacheDir's files/ the user folders; QueryPerformanceCounter is timer.counter()
 void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency);
 void finish();
@@ -69,12 +71,15 @@ void hostLeaveCriticalSection(uint64_t cs);
 void hostSystemInfo(uint64_t p);
 uint64_t hostGlobalMemoryStatusEx(uint64_t p);
 uint64_t hostGetVersionEx(uint64_t p);
+uint64_t hostVerSetConditionMask(uint64_t mask, uint64_t type, uint64_t condition);
+uint64_t hostVerifyVersionInfoW(uint64_t info, uint64_t type, uint64_t mask);
 uint32_t hostGetLastError();
 void hostSetLastError(uint64_t error);
 [[noreturn]] void hostMessageBox(uint64_t text, uint64_t caption);
 [[noreturn]] void hostWassert(uint64_t message, uint64_t file, uint64_t line);
 uint64_t hostLoadLibraryA(uint64_t name);
 uint64_t hostGetModuleFileName(uint64_t module, uint64_t buffer, uint64_t size);
+uint64_t hostGetModuleFileNameA(uint64_t module, uint64_t buffer, uint64_t size);
 uint64_t hostSetCurrentDirectory(uint64_t path);
 uint64_t hostArgc();
 uint64_t hostArgv();
@@ -106,6 +111,8 @@ uint64_t hostSetPurecallHandler(uint64_t handler);
 uint64_t hostGetLogicalProcessorInformation(uint64_t target, uint64_t buffer, uint64_t length);
 uint64_t hostFreeLibrary(uint64_t module);
 uint64_t hostCreateDxgiFactory2(uint64_t target, uint64_t flags, uint64_t riid, uint64_t factory);
+uint64_t hostRegisterAdaptersChangedEvent(uint64_t factory, uint64_t event, uint64_t cookie);
+uint64_t hostFactoryCheckFeatureSupport(uint64_t factory, uint64_t feature, uint64_t output, uint64_t size);
 uint64_t hostEnumAdapterByGpuPreference(uint64_t factory, uint64_t index, uint64_t preference, uint64_t riid,
                                         uint64_t rsp);
 uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc);

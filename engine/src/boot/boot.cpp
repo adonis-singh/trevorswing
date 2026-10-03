@@ -30,6 +30,15 @@ namespace tse::boot::host {
 
 uint64_t G(uint64_t rva) { return gtaAddr(rva); }
 
+// Explicit platform boundary; lift.py leaves the import call's return address below rsp.
+[[noreturn]] void hostUnportedImport(const char* name, uint64_t rsp) {
+    char where[64];
+    std::snprintf(where, sizeof where, " (return RVA %#llx)",
+                  static_cast<unsigned long long>(rd<uint64_t>(rsp - 8) - G(0)));
+    fatal(std::string("boot: unported import ") + name + where);
+}
+
+
 timer::TimerHost* gTimer = nullptr;
 uint64_t gFrequency = 0;
 std::set<uint64_t> gBlocks;
@@ -567,6 +576,20 @@ uint64_t hostGetVersionEx(uint64_t p) {
     wr<uint8_t>(p + 0x14, 0);
     return 1;
 }
+// Installed ntdll.dll VerSetConditionMask RVA3e530: OR condition&7 at the highest selected type bit.
+uint64_t hostVerSetConditionMask(uint64_t mask, uint64_t type, uint64_t condition) {
+    for (unsigned bit = 8; bit-- > 0;)
+        if (type & (1ull << bit)) return mask | ((condition & 7) << (bit * 3));
+    return mask;
+}
+// 23ebb00 asks only build >= threshold and leaves OSVERSIONINFOEXW size0; installed Wine ignores that size.
+uint64_t hostVerifyVersionInfoW(uint64_t info, uint64_t type, uint64_t mask) {
+    if (static_cast<uint32_t>(type) != 4 || mask != (3ull << 6))
+        fatal("boot: unmeasured VerifyVersionInfoW request");
+    const bool ok = rd<uint32_t>(info + 0xc) <= 19045;
+    if (!ok) hostSetLastError(1150);
+    return ok;
+}
 // Files: GTA's working directory is the player's GTA directory (--gta), named kGameDir in Win32 paths, read-only, and
 // Wine's users directory is the cache's files/users, with the local AppData and Documents folders of the user (a
 // fresh install: empty until GTA creates directories); every path GTA opens must be inside one of them. Error codes
@@ -833,6 +856,14 @@ uint64_t hostGetModuleFileName(uint64_t module, uint64_t buffer, uint64_t size) 
     if (module) fatal("boot: GetModuleFileNameW of a DLL");
     if (path.size() + 1 > size) fatal("boot: GetModuleFileNameW buffer");
     writeWide(buffer, path);
+    return path.size();
+}
+// GetModuleFileNameA(NULL,buffer,260) in23eae40: same executable path as the W startup query.
+uint64_t hostGetModuleFileNameA(uint64_t module, uint64_t buffer, uint64_t size) {
+    const std::string path = std::string(kGameDir) + kExe;
+    if (module) fatal("boot: GetModuleFileNameA of a DLL");
+    if (path.size() + 1 > size) fatal("boot: GetModuleFileNameA buffer");
+    for (size_t k = 0; k <= path.size(); ++k) wr<uint8_t>(buffer + k, static_cast<uint8_t>(path[k]));
     return path.size();
 }
 // SetCurrentDirectoryW: GTA's own directory, which already is the working directory
@@ -1298,6 +1329,22 @@ uint64_t hostCreateDxgiFactory2(uint64_t target, uint64_t flags, uint64_t riid, 
     if (static_cast<uint32_t>(flags)) fatal("boot: CreateDXGIFactory2 flags");
     checkIid(riid, kFactory7, "CreateDXGIFactory2");
     wr<uint64_t>(factory, comObject(ComObject::Factory));
+    return 0;
+}
+// Installed DXVK dxgi.dll vf+f0 RVA2a100 returns E_NOTIMPL without writing the cookie.
+// The reference-probe confirms 80004001/deadbeef and the event remains unsignaled.
+uint64_t hostRegisterAdaptersChangedEvent(uint64_t factory, uint64_t event, uint64_t cookie) {
+    checkObject(factory, ComObject::Factory, "RegisterAdaptersChangedEvent");
+    if (objectOf(event).kind != WaitObject::kEvent) fatal("boot: adapter registration without an event");
+    (void)cookie;
+    return 0x80004001;
+}
+// IDXGIFactory5::CheckFeatureSupport(PRESENT_ALLOW_TEARING, BOOL*, 4), measured in d3d_probe.display.out.
+uint64_t hostFactoryCheckFeatureSupport(uint64_t factory, uint64_t feature, uint64_t output, uint64_t size) {
+    checkObject(factory, ComObject::Factory, "FactoryCheckFeatureSupport");
+    if (static_cast<uint32_t>(feature) || static_cast<uint32_t>(size) != 4)
+        fatal("boot: unmeasured DXGI factory feature");
+    wr<uint32_t>(output, 1);
     return 0;
 }
 // IDXGIFactory6::EnumAdapterByGpuPreference(index, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_IDXGIAdapter4,

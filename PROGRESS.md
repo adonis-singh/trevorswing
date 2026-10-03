@@ -706,3 +706,22 @@ The asset initializer and GPU upload builder execute in the installed MSM2 execu
 the runtime reads asset metadata and runs portable C++. Eight fur materials need a separate native path
 and remain explicitly excluded. `msm2_assets_test` PASS; logs under data/scratch/engine-render/material.
 Scene configuration capture, object records and actual Renderer frame integration remain; no Feel claim.
+
+## 2026-10-03 — Standalone boot foundation (engine-ambient)
+
+Published d024ca76 Linux/Windows headcheck PASS includes the 29 preserved boot
+commits: native static initialization, startup, files/game config, pools, thread
+scheduler and asynchronous fragment completion. Native/portable SIMD sample
+2501 operations/134,044,256 checks/0 mismatches, including added AES/CLMUL and
+conversions. The published boot library diagnostic reaches display registration
+148464; startup has not returned and Game does not invoke this unfinished boot.
+REP string native oracle800k/0 and InitOnce Wine cases5/5 passed. Evidence
+data/scratch/engine-ambient/boot/{shared-build.txt,shared-probe.log,shared-boot-simd.log}.
+Remaining dependencies include display/D3D services, shaders/model streaming and
+live world/vehicle/ped integration. No gameplay or whole-suite verification claim.
+
+Further display adapters measured: E_NOTIMPL registration with untouched cookie/event
+and tearing support true. Native Windows-build query22 requests/0 with GTA manifest;
+condition-mask524,288/0. Diagnostic passes these boundaries and stops at LoadLibraryExW
+(return23eafb2). Boot completion and Game invocation remain pending. Evidence
+docs/re-gta/boot.md and docs/log/engine-ambient.md.
