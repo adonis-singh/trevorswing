@@ -630,3 +630,15 @@
   resume/seed-anchor.log. The scripted-entry spot camera gate now checks its actual first shown row rather
   than entry+1; old9/136 basic passes did not establish first-frame camera agreement. No new game or READY.
   Python syntax/diff checks pass; all evidence comes from original/native recorded outputs, no inferred anchors.
+
+## 2026-10-03 14:09 — Reject actual-entry camera candidates
+
+- Headless audit pins shared0f6073ec and checks row137, the actual scripted Swing entry. Eight of the nine
+  prior basic passes fail first-frame camera distance by0.53-0.87m. The configured heading227.5 starts4.387m
+  from the hero versus MSM2's5.213m. Only the same spot at heading212.5 initially passes:4.774 versus5.213m.
+- Full-path replay of that survivor also fails: mean1.109/max3.006m position error, camera row1415.63 versus
+  5.00m, height row157+0.314m and position row1600.510m. No candidate passes both first-frame and subsequent
+  gates. Preserve the configured diagnostic spot; do not replace it with the poorer survivor or boot GTA again
+  on these candidates. Logs resume/{first-camera,survivor-path}.log and corresponding frame outputs retained.
+- Next useful seed evidence is exact native entry variable/tag snapshots; setter history can miss native binding
+  resets, as the Zip/InitAnim dev replays already show. Domain physics/camera changes remain lead-owned.
