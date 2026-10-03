@@ -33,3 +33,8 @@ add_test(NAME camera_blend_oracle COMMAND camera_blend_oracle)
 add_executable(camera_activate_oracle camera_activate_oracle.cpp)
 target_link_libraries(camera_activate_oracle PRIVATE msm2port swingoracle)
 add_test(NAME camera_activate_oracle COMMAND camera_activate_oracle)
+# ZipTo point driver camera vf20 0x13a9650 / vf21 0x13a7290 and processor vf+0xa8 0x139b110 (port/camera/launch_camera.cpp)
+# against the originals on random cases.
+add_executable(launch_camera_oracle launch_camera_oracle.cpp)
+target_link_libraries(launch_camera_oracle PRIVATE msm2port swingoracle)
+add_test(NAME launch_camera_oracle COMMAND launch_camera_oracle)

@@ -95,7 +95,7 @@ void OnEnter(ZipToPointLaunchLocal& d, const PointLaunchTD& t, const TmFields& t
     d.Flags3a6 &= 0xfd;
   }
   d.Flags3a6 = (uint8_t)((d.Flags3a6 & 0xfb) | (bit7 << 2));
-  d.StartPos = q.HeroPos();
+  d.CamPoint = q.HeroPos();
   d.BaseExitDir = {0.0f, 0.0f, 0.0f};
   d.ExitDir = {0.0f, 0.0f, 0.0f};
   d.F370 = 0;

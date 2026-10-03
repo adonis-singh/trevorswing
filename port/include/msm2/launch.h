@@ -108,8 +108,11 @@ struct ZipToPointLaunchLocal {
   float SpeedSample;   // +0x32c
   float SlowTime;      // +0x330
   float F334;          // +0x334 transition data +0x5c
-  Vec3 StartPos;       // +0x338 hero position at entry
-  uint8_t pad344[0x36c - 0x344];
+  Vec3 CamPoint;       // +0x338 camera target point: hero position at entry, then vf20 / vf22 (msm2/launch_camera.h);
+                       //        in target entity space with +0x3aa bit 2
+  Vec3 CamOffset;      // +0x344 CamPoint minus the hero position (same space)
+  Vec3 CamVel[2];      // +0x350 mover velocity at this and the previous camera follow
+  float CamWeight;     // +0x368 follow distance weight, 1e30 = unset
   int32_t F36c;        // +0x36c
   uint8_t F370, F371, F372;  // +0x370, +0x371 transition data +0x80, +0x372
   uint8_t pad373[9];
@@ -134,7 +137,8 @@ static_assert(offsetof(ZipToPointLaunchLocal, Flags3a5) == 0x3a5 && offsetof(Zip
 static_assert(offsetof(ZipToPointLaunchLocal, F1bc) == 0x1bc && offsetof(ZipToPointLaunchLocal, TargetId) == 0x1d4 &&
               offsetof(ZipToPointLaunchLocal, Id25c) == 0x25c && offsetof(ZipToPointLaunchLocal, Handle2e0) == 0x2e0 &&
               offsetof(ZipToPointLaunchLocal, TargetInv) == 0x21c && offsetof(ZipToPointLaunchLocal, Inv25c) == 0x2a0);
-static_assert(offsetof(ZipToPointLaunchLocal, StartPos) == 0x338 && offsetof(ZipToPointLaunchLocal, F36c) == 0x36c &&
+static_assert(offsetof(ZipToPointLaunchLocal, CamPoint) == 0x338 && offsetof(ZipToPointLaunchLocal, CamWeight) == 0x368 &&
+              offsetof(ZipToPointLaunchLocal, F36c) == 0x36c &&
               offsetof(ZipToPointLaunchLocal, F372) == 0x372 && offsetof(ZipToPointLaunchLocal, F37c) == 0x37c &&
               offsetof(ZipToPointLaunchLocal, F384) == 0x384 && offsetof(ZipToPointLaunchLocal, F3a4) == 0x3a4);
 
