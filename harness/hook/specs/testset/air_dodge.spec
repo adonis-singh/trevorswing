@@ -14,8 +14,8 @@ hook AirDodgeLocal_vf27 12bfd30
   pre  regs
   pre  drv    rcx 0x3d8
   pre  entry  [rcx+0x3a8] 0xd8
-  pre  mover  [[rcx+0x128]+0xf8]+0x6dc 4
-  pre  graph  [[rcx+0x128]+0x50]+0xa0 12
+  pre  mover6dc  [[rcx+0x128]+0xf8]+0x6dc 4
+  pre  graphflags  [[rcx+0x128]+0x50]+0xa0 12
   post regs
 hook AirDodgeLocal_vf29 12bfb70
   pre  regs

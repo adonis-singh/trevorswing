@@ -53,6 +53,8 @@ hook lp_dec fa1fe8
   pre  seg   [[rbx+0x90]+0x10] 0x100
   pre  cfg   rdi+0x4c8b0 0xc0
   pre  cnt   rdi+0x4c860 0x48
+  # 0xfa1d18..0xfa1d61 freezes these four list limits before filtering candidates.
+  pre  limits rbp-0x80 16
   pre  P     rsp+0x50 12
   pre  k     rbp-0x48 8
 # Entry write 0xfaa110 (accepted candidates only), keyed to lp_dec by candidate index and entry address: every
