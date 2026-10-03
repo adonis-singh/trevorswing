@@ -33,7 +33,10 @@ for t in "${traces[@]}"; do
   icalls+=("$t.icalls")
 done
 sites=()
-while read -r flag site; do sites+=("$flag" "$site"); done < <(python3 engine/tools/traffic/icall_sites.py <(sort -u "${icalls[@]}"))
+while read -r flag site; do
+  # The recorded wake-all target is replaced explicitly below for the single-thread runtime.
+  case $site in 241a703=*) ;; *) sites+=("$flag" "$site");; esac
+done < <(python3 engine/tools/traffic/icall_sites.py <(sort -u "${icalls[@]}"))
 shared=()
 for f in $(sort -u <(printf '%s\n' $VEHICLE) engine/tools/euphoria/rage_externs.txt); do shared+=(--export "$f"); done
 while read -r f; do shared+=(--extern "$f"); done < engine/tools/euphoria/nm_exports.txt
