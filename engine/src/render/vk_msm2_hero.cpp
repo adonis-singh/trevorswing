@@ -35,6 +35,41 @@ std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t wid
     return gpu.createTargets(width, height, kFormats);
 }
 
+HeroGpu::HeroGpu(Programs& gpu, const Msm2Hero& source) : hero(&source) {
+    for (const auto& sourcePart : source.parts) {
+        Part part;
+        for (const auto& sourceMesh : sourcePart.meshes) {
+            Mesh mesh;
+            mesh.raw = gpu.createBuffer(sourceMesh.raw);
+            mesh.subsets = gpu.createBuffer(sourceMesh.subsets);
+            mesh.vertices = gpu.createBuffer(sourceMesh.vertices);
+            mesh.previousVertices = gpu.createBuffer(sourceMesh.previousVertices);
+            if (!sourceMesh.skinRecords.empty()) {
+                mesh.skin = gpu.createBuffer(sourceMesh.skin);
+                mesh.skinRecords = gpu.createBuffer(sourceMesh.skinRecords);
+            }
+            part.meshes.push_back(std::move(mesh));
+        }
+        const std::vector<uint32_t> matrixWords(sourcePart.model.joints.size() * 16);
+        part.matrices = gpu.createBuffer(matrixWords), part.previousMatrices = gpu.createBuffer(matrixWords);
+        for (const auto& material : sourcePart.materials) {
+            std::vector<Programs::Texture*> slots;
+            for (size_t i = 0; i < material.textures.size(); ++i) {
+                const auto& texture = material.textures[i];
+                auto [cached, fresh] = textures.try_emplace(material.data.slots[i].texture);
+                if (fresh) {
+                    const Programs::Image image{{0, 0}, format(texture.dxgiFormat), VK_IMAGE_VIEW_TYPE_2D_ARRAY,
+                                                texture.width, texture.height, 1, texture.layers, texture.mips, &texture.data};
+                    cached->second = gpu.createTexture(image);
+                }
+                slots.push_back(cached->second.get());
+            }
+            part.textures.push_back(std::move(slots));
+        }
+        parts.push_back(std::move(part));
+    }
+}
+
 void setHeroPose(HeroFrame& frame, const Msm2Hero& hero, const msm2::pose::Pose& current, const msm2::pose::Pose* previous) {
     frame.skinMatrices.clear(), frame.previousSkinMatrices.clear();
     for (const auto& part : hero.parts) {
@@ -43,7 +78,8 @@ void setHeroPose(HeroFrame& frame, const Msm2Hero& hero, const msm2::pose::Pose&
     }
 }
 
-void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& m, std::span<const Msm2Matrix> matrices, bool previous) {
+void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& m, std::span<const Msm2Matrix> matrices,
+                  bool previous, HeroGpu::Mesh* resident, Programs::DeviceBuffer* matrixBuffer) {
     if (m.skinRecords.empty()) return;
     if (matrices.empty()) throw std::runtime_error("MSM2 hero skin has no matrices");
     std::vector<uint32_t> words(matrices.size() * 16);
@@ -54,11 +90,18 @@ void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh&
                  {{1, 0}, K::UniformTexel, &words}, {{1, 1}, K::UniformTexel, &m.skin},
                  {{1, 2}, K::UniformTexel, &m.skinRecords},
                  {{5, 0}, K::StorageTexel, previous ? &m.previousVertices : &m.vertices, VK_FORMAT_R32G32B32A32_UINT}};
+    if (resident) {
+        if (!matrixBuffer) throw std::runtime_error("resident skin has no matrix buffer");
+        const std::array<Programs::DeviceBuffer*, 6> buffers{resident->raw.get(), resident->subsets.get(), matrixBuffer,
+                     resident->skin.get(), resident->skinRecords.get(), previous ? resident->previousVertices.get() : resident->vertices.get()};
+        for (size_t i = 0; i < buffers.size(); ++i) r.buffers[i].resident = buffers[i];
+    }
     gpu.compute(program, uint32_t(m.skinRecords.size() / 8), r);
 }
 
 void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, HeroFrame& frame,
-                  HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex) {
+                  HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex,
+                  HeroGpu::Mesh* resident, const std::vector<Programs::Texture*>* textures) {
     if (mat.vs.empty() || mat.ps.empty()) throw std::runtime_error("MSM2 hero material has no G-buffer pass: " + mat.path);
     if (frame.materials.size() < 24 * size_t(materialIndex + 1) || frame.objects.size() < 32 * size_t(objectIndex + 1) ||
         frame.dynamics.size() < 12 * size_t(objectIndex + 1)) throw std::runtime_error("MSM2 hero scene records missing");
@@ -81,10 +124,19 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
                                      {{1, 97}, K::UniformTexel, &m.raw}, {{1, 101}, K::UniformTexel, &m.subsets},
                                      {{1, 102}, K::UniformTexel, &frame.materials}, {{1, 103}, K::UniformTexel, &frame.objects},
                                      {{1, 104}, K::UniformTexel, &frame.dynamics}});
+    if (resident) for (auto& buffer : r.buffers) if (buffer.at.set == 1) {
+        switch (buffer.at.binding) {
+            case 78: case 79: buffer.resident = resident->vertices.get(); break;
+            case 94: buffer.resident = resident->previousVertices.get(); break;
+            case 97: buffer.resident = resident->raw.get(); break;
+            case 101: buffer.resident = resident->subsets.get(); break;
+        }
+    }
     for (size_t i = 0; i < mat.data.slots.size(); ++i) {
         const auto& tex = mat.textures.at(i);
         r.images.push_back({{2, 0, mat.data.slots[i].unit}, format(tex.dxgiFormat), VK_IMAGE_VIEW_TYPE_2D_ARRAY,
                             tex.width, tex.height, 1, tex.layers, tex.mips, &tex.data});
+        if (textures) r.images.back().resident = textures->at(i);
     }
     for (uint32_t i = 0; i < 16; ++i) {
         Programs::Sampler s{{3, i}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR,
@@ -104,7 +156,9 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
     gpu.draw(d, r);
 }
 
-uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets) {
+uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
+                  HeroGpu* residency) {
+    if (residency && (residency->hero != &hero || !targets.resident)) throw std::runtime_error("resident hero/target set differs");
     auto* resident = targets.resident;
     targets = {{}, {}, resident};
     if (resident) gpu.clearTargets(*resident);
@@ -117,13 +171,25 @@ uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2H
         if (frame.skinMatrices[p].size() != part.model.joints.size()) throw std::runtime_error("MSM2 hero model joint count differs");
         if (!frame.previousSkinMatrices.empty() && frame.previousSkinMatrices[p].size() != part.model.joints.size())
             throw std::runtime_error("MSM2 hero prior model joint count differs");
+        auto* gpuPart = residency ? &residency->parts.at(p) : nullptr;
+        if (gpuPart && !part.model.joints.empty()) {
+            std::vector<uint32_t> words(part.model.joints.size() * 16);
+            std::memcpy(words.data(), frame.skinMatrices[p].data(), words.size() * 4);
+            gpu.updateBuffer(*gpuPart->matrices, words);
+            const auto& prior = frame.previousSkinMatrices.empty() ? frame.skinMatrices[p] : frame.previousSkinMatrices[p];
+            std::memcpy(words.data(), prior.data(), words.size() * 4);
+            gpu.updateBuffer(*gpuPart->previousMatrices, words);
+        }
         for (size_t i = 0; i < part.meshes.size(); ++i) {
             const uint32_t material = part.model.meshes[i].material;
             if (part.materials[material].vs.empty()) continue;
-            skinHeroMesh(gpu, skinProgram, part.meshes[i], frame.skinMatrices[p]);
-            if (frame.previousSkinMatrices.empty()) part.meshes[i].previousVertices = part.meshes[i].vertices;
-            else skinHeroMesh(gpu, skinProgram, part.meshes[i], frame.previousSkinMatrices[p], true);
-            drawHeroMesh(gpu, part.meshes[i], part.materials[material], frame, targets, materialBase + material);
+            auto* mesh = gpuPart ? &gpuPart->meshes.at(i) : nullptr;
+            skinHeroMesh(gpu, skinProgram, part.meshes[i], frame.skinMatrices[p], false, mesh, gpuPart ? gpuPart->matrices.get() : nullptr);
+            if (frame.previousSkinMatrices.empty() && !gpuPart) part.meshes[i].previousVertices = part.meshes[i].vertices;
+            else skinHeroMesh(gpu, skinProgram, part.meshes[i], frame.previousSkinMatrices.empty() ? frame.skinMatrices[p] : frame.previousSkinMatrices[p],
+                               true, mesh, gpuPart ? gpuPart->previousMatrices.get() : nullptr);
+            drawHeroMesh(gpu, part.meshes[i], part.materials[material], frame, targets, materialBase + material, 0, mesh,
+                          gpuPart ? &gpuPart->textures.at(material) : nullptr);
             ++drawn;
         }
         materialBase += uint32_t(part.materials.size());

@@ -183,8 +183,6 @@ struct Programs::Pipeline {
   }
 };
 
-Programs::~Programs() = default;
-
 namespace {
 
 void Barrier(VkCommandBuffer cb, VkImage im, VkImageAspectFlags aspect, VkImageLayout from, VkImageLayout to) {
@@ -235,6 +233,78 @@ struct Submission {
 
 }  // namespace
 
+struct Programs::Batch {
+  std::unique_ptr<Submission> submission;
+  std::vector<std::unique_ptr<Bound>> resources;
+};
+
+Programs::~Programs() { if (batch_) endBatch(); }
+Programs::DeviceBuffer::~DeviceBuffer() {
+  if (buffer) vkDestroyBuffer(device_, buffer, nullptr);
+  if (memory) vkFreeMemory(device_, memory, nullptr);
+}
+Programs::Texture::~Texture() {
+  if (view) vkDestroyImageView(device_, view, nullptr);
+  if (image) vkDestroyImage(device_, image, nullptr);
+  if (memory) vkFreeMemory(device_, memory, nullptr);
+}
+
+void Programs::beginBatch() {
+  if (batch_) Fail("nested GPU batch");
+  batch_ = std::make_unique<Batch>();
+  batch_->submission = std::make_unique<Submission>(device_, queue_, family_);
+}
+void Programs::endBatch() {
+  if (!batch_) Fail("end without GPU batch");
+  batch_->submission->finish();
+  ++stats_.submissions;
+  batch_.reset();
+}
+
+std::unique_ptr<Programs::DeviceBuffer> Programs::createBuffer(std::span<const uint32_t> data) {
+  if (batch_) Fail("create static buffer before beginning GPU batch");
+  auto out = std::unique_ptr<DeviceBuffer>(new DeviceBuffer(device_));
+  out->bytes = std::max<size_t>(16, data.size_bytes());
+  VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+  bci.size = (out->bytes + 15) / 16 * 16;
+  bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+              VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT |
+              VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
+  Check(vkCreateBuffer(device_, &bci, nullptr, &out->buffer), "vkCreateBuffer");
+  VkMemoryRequirements mr;
+  vkGetBufferMemoryRequirements(device_, out->buffer, &mr);
+  Bound staging{device_, {}, {}, {}, {}, {}};
+  vkGetPhysicalDeviceMemoryProperties(gpu_, &staging.mp);
+  out->memory = staging.Allocate(mr, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+  Check(vkBindBufferMemory(device_, out->buffer, out->memory, 0), "vkBindBufferMemory");
+  const VkBuffer source = staging.HostBuffer(nullptr, bci.size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  if (!data.empty()) {
+    void* p;
+    Check(vkMapMemory(device_, staging.buffers.back().second, 0, VK_WHOLE_SIZE, 0, &p), "vkMapMemory");
+    std::memcpy(p, data.data(), data.size_bytes());
+    vkUnmapMemory(device_, staging.buffers.back().second);
+  }
+  Submission submission(device_, queue_, family_);
+  const VkBufferCopy copy{0, 0, bci.size};
+  vkCmdCopyBuffer(submission.cb, source, out->buffer, 1, &copy);
+  submission.finish();
+  ++stats_.bufferUploads, ++stats_.submissions;
+  return out;
+}
+
+void Programs::updateBuffer(DeviceBuffer& buffer, std::span<const uint32_t> data) {
+  if (buffer.device_ != device_ || data.empty() || data.size_bytes() > buffer.bytes || data.size_bytes() > 65536)
+    Fail("dynamic buffer update size/device");
+  auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
+  const VkCommandBuffer cb = batch_ ? batch_->submission->cb : submission->cb;
+  const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                                VK_ACCESS_TRANSFER_WRITE_BIT};
+  vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+  vkCmdUpdateBuffer(cb, buffer.buffer, 0, data.size_bytes(), data.data());
+  ++stats_.bufferUploads;
+  if (submission) { submission->finish(); ++stats_.submissions; }
+}
+
 Programs::Targets::Targets(VkDevice device, uint32_t width, uint32_t height) : width(width), height(height), device_(device) {}
 Programs::Targets::~Targets() {
   auto destroy = [&](Surface& s) {
@@ -284,8 +354,8 @@ std::unique_ptr<Programs::Targets> Programs::createTargets(uint32_t width, uint3
 
 void Programs::clearTargets(Targets& targets) {
   if (targets.device_ != device_) Fail("targets belong to a different device");
-  Submission submission(device_, queue_, family_);
-  const VkCommandBuffer cb = submission.cb;
+  auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
+  const VkCommandBuffer cb = batch_ ? batch_->submission->cb : submission->cb;
   const VkImageSubresourceRange colour{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}, depth{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
   const VkClearColorValue zero{};
   for (auto& s : targets.colour) {
@@ -295,10 +365,11 @@ void Programs::clearTargets(Targets& targets) {
   Transition(cb, targets.depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
   const VkClearDepthStencilValue one{1, 0};
   vkCmdClearDepthStencilImage(cb, targets.depth.image, targets.depth.layout, &one, 1, &depth);
-  submission.finish();
+  if (submission) { submission->finish(); ++stats_.submissions; }
 }
 
 void Programs::readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth) {
+  if (batch_) Fail("read targets after ending GPU batch");
   if (targets.device_ != device_ || colour.size() != targets.colour.size()) Fail("read target set differs");
   Bound bound{device_, {}, {}, {}, {}, {}};
   vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
@@ -316,16 +387,81 @@ void Programs::readTargets(Targets& targets, std::span<std::vector<uint32_t>> co
   for (size_t i = 0; i < colour.size(); ++i) copy(targets.colour[i], colour[i]);
   copy(targets.depth, depth);
   submission.finish();
+  ++stats_.submissions;
   stats_.imageReadbacks += colour.size() + 1;
   for (size_t i = 0; i < colour.size(); ++i) bound.Read(staging[i], colour[i].data(), colour[i].size() * 4);
   bound.Read(staging.back(), depth.data(), depth.size() * 4);
+}
+
+VkImageView Programs::uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound& uploads, const Image& i) {
+    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    const bool cube = i.view == VK_IMAGE_VIEW_TYPE_CUBE || i.view == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
+    ici.flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+    ici.imageType = i.view == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_TYPE_3D
+                    : i.view == VK_IMAGE_VIEW_TYPE_1D || i.view == VK_IMAGE_VIEW_TYPE_1D_ARRAY ? VK_IMAGE_TYPE_1D
+                                                                                                : VK_IMAGE_TYPE_2D;
+    ici.format = i.format;
+    ici.extent = {i.width, i.height, i.depth};
+    ici.mipLevels = i.mips;
+    ici.arrayLayers = i.layers;
+    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    const VkImage im = allocation.DeviceImage(ici);
+    std::vector<VkBufferImageCopy> regions;
+    size_t at = 0;
+    for (uint32_t l = 0; l < i.layers; ++l)
+      for (uint32_t m = 0; m < i.mips; ++m) {
+        const uint32_t w = std::max(1u, i.width >> m), h = std::max(1u, i.height >> m), dd = std::max(1u, i.depth >> m);
+        regions.push_back({at, 0, 0, {AspectOf(i.format), m, l, 1}, {0, 0, 0}, {w, h, dd}});
+        at += MipBytes(i.format, w, h, dd);
+      }
+    if (at != i.data->size()) Fail("image data size does not match its mips");
+    const VkBuffer staging = uploads.HostBuffer(i.data->data(), at, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    Barrier(cb, im, AspectOf(i.format), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    vkCmdCopyBufferToImage(cb, staging, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(regions.size()), regions.data());
+    Barrier(cb, im, AspectOf(i.format), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    const VkImageViewMinLodCreateInfoEXT mlci{VK_STRUCTURE_TYPE_IMAGE_VIEW_MIN_LOD_CREATE_INFO_EXT, nullptr, i.minLod};
+    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, &mlci};
+    vci.image = im;
+    vci.viewType = i.view;
+    vci.format = i.format;
+    vci.components = i.swizzle;
+    vci.subresourceRange = {AspectOf(i.format), 0, i.mips, 0, i.layers};
+    VkImageView view;
+    Check(vkCreateImageView(device_, &vci, nullptr, &view), "vkCreateImageView");
+    allocation.imageViews.push_back(view);
+    ++stats_.imageUploads;
+    return view;
+}
+
+std::unique_ptr<Programs::Texture> Programs::createTexture(const Image& image) {
+  if (batch_ || image.resident) Fail("create static texture before beginning GPU batch");
+  Bound allocation{device_, {}, {}, {}, {}, {}}, uploads{device_, {}, {}, {}, {}, {}};
+  vkGetPhysicalDeviceMemoryProperties(gpu_, &allocation.mp);
+  uploads.mp = allocation.mp;
+  Submission submission(device_, queue_, family_);
+  auto out = std::unique_ptr<Texture>(new Texture(device_));
+  out->view = uploadTexture(submission.cb, allocation, uploads, image);
+  out->image = allocation.images.back().first;
+  out->memory = allocation.images.back().second;
+  allocation.images.clear(), allocation.imageViews.clear();
+  submission.finish();
+  ++stats_.submissions;
+  return out;
 }
 
 void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups) {
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
   if (d && d->resident && (d->resident->device_ != device_ || d->resident->width != d->width ||
       d->resident->height != d->height || !d->targets.empty() || d->depth)) Fail("resident draw targets differ");
-  Bound bound{device_, {}, {}, {}, {}, {}};
+  if (batch_) {
+    if (!r.storageImages.empty() || (d && !d->resident)) Fail("CPU image outputs cannot be used in a GPU batch");
+    for (const Buffer& b : r.buffers)
+      if (b.kind == BufferKind::StorageTexel && !b.resident) Fail("CPU buffer outputs cannot be used in a GPU batch");
+  }
+  auto allocation = std::make_unique<Bound>(Bound{device_, {}, {}, {}, {}, {}});
+  Bound& bound = *allocation;
   vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
 
   // Layout: per set, per binding the descriptor types and count (highest element + 1).
@@ -421,8 +557,11 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   }
   std::vector<uint8_t> descriptors(std::max<VkDeviceSize>(descriptorBytes, 16));
 
-  Submission submission(device_, queue_, family_);
-  const VkCommandBuffer cb = submission.cb;
+  auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
+  const VkCommandBuffer cb = batch_ ? batch_->submission->cb : submission->cb;
+  const VkMemoryBarrier dependency{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT,
+                                   VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
+  vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &dependency, 0, nullptr, 0, nullptr);
 
   auto write = [&](const At& at, VkDescriptorType t, VkDescriptorDataEXT data) {
     VkDeviceSize offset;
@@ -439,53 +578,21 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
                                      : b.kind == BufferKind::UniformTexel ? VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT
                                      : b.kind == BufferKind::Storage      ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
                                                                           : VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
-    const VkBuffer buf = bound.HostBuffer(b.data->data(), b.data->size() * 4, usage);
+    if (b.resident && b.resident->device_ != device_) Fail("buffer belongs to another device");
+    if (!b.resident && !b.data) Fail("buffer has no data or resident resource");
+    const VkBuffer buf = b.resident ? b.resident->buffer : bound.HostBuffer(b.data->data(), b.data->size() * 4, usage);
+    if (!b.resident) ++stats_.bufferUploads;
     const bool texel = b.kind == BufferKind::UniformTexel || b.kind == BufferKind::StorageTexel;
-    const VkDescriptorAddressInfoEXT ai{VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT, nullptr, bound.Address(buf), b.data->size() * 4,
+    const VkDescriptorAddressInfoEXT ai{VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT, nullptr, bound.Address(buf), b.resident ? b.resident->bytes : b.data->size() * 4,
                                         texel ? b.format : VK_FORMAT_UNDEFINED};
     VkDescriptorDataEXT data;
     data.pUniformBuffer = &ai;  // every buffer member of the union is this pointer type
     write(b.at, TypeOf(b.kind), data);
-    if (b.kind == BufferKind::StorageTexel) storage[i] = buf;
+    if (b.kind == BufferKind::StorageTexel && !b.resident) storage[i] = buf;
   }
   for (const Image& i : r.images) {
-    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    const bool cube = i.view == VK_IMAGE_VIEW_TYPE_CUBE || i.view == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
-    ici.flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
-    ici.imageType = i.view == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_TYPE_3D
-                    : i.view == VK_IMAGE_VIEW_TYPE_1D || i.view == VK_IMAGE_VIEW_TYPE_1D_ARRAY ? VK_IMAGE_TYPE_1D
-                                                                                                : VK_IMAGE_TYPE_2D;
-    ici.format = i.format;
-    ici.extent = {i.width, i.height, i.depth};
-    ici.mipLevels = i.mips;
-    ici.arrayLayers = i.layers;
-    ici.samples = VK_SAMPLE_COUNT_1_BIT;
-    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    const VkImage im = bound.DeviceImage(ici);
-    std::vector<VkBufferImageCopy> regions;
-    size_t at = 0;
-    for (uint32_t l = 0; l < i.layers; ++l)
-      for (uint32_t m = 0; m < i.mips; ++m) {
-        const uint32_t w = std::max(1u, i.width >> m), h = std::max(1u, i.height >> m), dd = std::max(1u, i.depth >> m);
-        regions.push_back({at, 0, 0, {AspectOf(i.format), m, l, 1}, {0, 0, 0}, {w, h, dd}});
-        at += MipBytes(i.format, w, h, dd);
-      }
-    if (at != i.data->size()) Fail("image data size does not match its mips");
-    const VkBuffer staging = bound.HostBuffer(i.data->data(), at, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-    Barrier(cb, im, AspectOf(i.format), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    vkCmdCopyBufferToImage(cb, staging, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(regions.size()), regions.data());
-    Barrier(cb, im, AspectOf(i.format), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    const VkImageViewMinLodCreateInfoEXT mlci{VK_STRUCTURE_TYPE_IMAGE_VIEW_MIN_LOD_CREATE_INFO_EXT, nullptr, i.minLod};
-    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, &mlci};
-    vci.image = im;
-    vci.viewType = i.view;
-    vci.format = i.format;
-    vci.components = i.swizzle;
-    vci.subresourceRange = {AspectOf(i.format), 0, i.mips, 0, i.layers};
-    VkImageView view;
-    Check(vkCreateImageView(device_, &vci, nullptr, &view), "vkCreateImageView");
-    bound.imageViews.push_back(view);
+    if (i.resident && i.resident->device_ != device_) Fail("texture belongs to another device");
+    const VkImageView view = i.resident ? i.resident->view : uploadTexture(cb, bound, bound, i);
     const VkDescriptorImageInfo ii{VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkDescriptorDataEXT data;
     data.pSampledImage = &ii;
@@ -766,7 +873,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       vkCmdCopyImageToBuffer(cb, targets[t], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.back(), 1, &region);
     }
   }
-  submission.finish();
+  if (submission) { submission->finish(); ++stats_.submissions; }
   if (fresh) ++stats_.pipelineBuilds;
   stats_.imageReadbacks += readback.size() + (depthReadback ? 1 : 0);
 
@@ -784,6 +891,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     bound.Read(readback[t], out.data(), out.size() * 4);
   }
   for (VkShaderModule m : modules) vkDestroyShaderModule(device_, m, nullptr);
+  if (batch_) batch_->resources.push_back(std::move(allocation));
 }
 
 }  // namespace tse::vk

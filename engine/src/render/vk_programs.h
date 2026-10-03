@@ -17,6 +17,32 @@ namespace tse::vk {
 
 class Programs {
  public:
+  class DeviceBuffer {
+   public:
+    ~DeviceBuffer();
+    DeviceBuffer(const DeviceBuffer&) = delete;
+    DeviceBuffer& operator=(const DeviceBuffer&) = delete;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    size_t bytes = 0;
+   private:
+    friend class Programs;
+    explicit DeviceBuffer(VkDevice device) : device_(device) {}
+    VkDevice device_;
+  };
+  class Texture {
+   public:
+    ~Texture();
+    Texture(const Texture&) = delete;
+    Texture& operator=(const Texture&) = delete;
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+   private:
+    friend class Programs;
+    explicit Texture(VkDevice device) : device_(device) {}
+    VkDevice device_;
+  };
   struct At {
     uint32_t set, binding, element = 0;
   };
@@ -26,6 +52,7 @@ class Programs {
     BufferKind kind;
     std::vector<uint32_t>* data;
     VkFormat format = VK_FORMAT_R32_UINT;  // of a texel buffer's view
+    DeviceBuffer* resident = nullptr;
   };
   struct Image {  // sampled (depth formats as depth); data in D3D subresource order (each layer's mips, mip 0 first)
     At at;
@@ -35,6 +62,7 @@ class Programs {
     const std::vector<uint8_t>* data;
     float minLod = 0;              // the view's (VK_EXT_image_view_min_lod, D3D12's ResourceMinLODClamp)
     VkComponentMapping swizzle{};  // the view's
+    Texture* resident = nullptr;
   };
   struct Sampler {
     At at;
@@ -112,7 +140,12 @@ class Programs {
   std::unique_ptr<Targets> createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats);
   void clearTargets(Targets& targets);
   void readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth);
-  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0; };
+  std::unique_ptr<DeviceBuffer> createBuffer(std::span<const uint32_t> data);
+  void updateBuffer(DeviceBuffer& buffer, std::span<const uint32_t> data);
+  std::unique_ptr<Texture> createTexture(const Image& image);
+  void beginBatch();  // GPU-only commands, resources held until endBatch; no output is read back in a batch
+  void endBatch();    // submits all queued commands once and waits
+  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, imageUploads = 0, submissions = 0; };
   const Stats& stats() const { return stats_; }
 
  private:
@@ -120,9 +153,12 @@ class Programs {
   void init(Context& context);
   struct Bound;
   struct Pipeline;
+  struct Batch;
+  std::unique_ptr<Batch> batch_;
   std::map<std::vector<uint32_t>, std::unique_ptr<Pipeline>> pipelines_;
   Stats stats_;
   Surface surface(uint32_t width, uint32_t height, VkFormat format);
+  VkImageView uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound& staging, const Image& image);
   void run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups);
   VkInstance instance_;
   VkPhysicalDevice gpu_;

@@ -75,6 +75,12 @@ int main(int argc, char** argv) {
     frame.dynamics[0] = frame.dynamics[5] = frame.dynamics[10] = bits(1);
     frame.skinMatrices.resize(1);
     frame.skinMatrices[0].resize(hero.parts[0].model.joints.size());
+    HeroGpu residentHero(gpu, hero);
+    std::vector<std::unique_ptr<Programs::Texture>> globals;
+    for (auto& image : frame.globals.images) {
+        globals.push_back(gpu.createTexture(image));
+        image.resident = globals.back().get();
+    }
     auto resident = createHeroTargets(gpu, width, height);
     const uint32_t copyShader[] = {
 #include "msm2_targets_test.comp.inc"
@@ -115,9 +121,10 @@ int main(int argc, char** argv) {
         const uint32_t drawn = drawHero(gpu, skin, hero, frame, actual);
         HeroTargets retained{{}, {}, resident.get()};
         const uint64_t beforeReadbacks = gpu.stats().imageReadbacks;
+        const uint64_t beforeUploads = gpu.stats().imageUploads, beforeSubmissions = gpu.stats().submissions;
         const auto start = std::chrono::steady_clock::now();
-        const uint32_t residentDrawn = drawHero(gpu, skin, hero, frame, retained);
-        const double residentMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        gpu.beginBatch();
+        const uint32_t residentDrawn = drawHero(gpu, skin, hero, frame, retained, &residentHero);
         if (!retained.depth.empty() || std::any_of(retained.colour.begin(), retained.colour.end(), [](const auto& v) { return !v.empty(); }))
             throw std::runtime_error("resident draws performed a CPU readback");
         if (gpu.stats().imageReadbacks != beforeReadbacks) throw std::runtime_error("resident draw read targets back");
@@ -127,6 +134,10 @@ int main(int argc, char** argv) {
         copy.residentImages = {{{1, 0}, &resident->colour[3]}, {{1, 1}, &resident->depth},
                                {{5, 0}, &copied->colour[0], VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}};
         gpu.compute(copyProgram, (width * height + 63) / 64, copy);
+        gpu.endBatch();
+        const double residentMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        if (gpu.stats().imageUploads != beforeUploads) throw std::runtime_error("resident frame uploaded a texture");
+        if (gpu.stats().submissions != beforeSubmissions + 1) throw std::runtime_error("resident frame submitted more than once");
         std::array<std::vector<uint32_t>, 1> copiedColour;
         std::vector<uint32_t> copiedDepth;
         gpu.readTargets(*copied, copiedColour, copiedDepth);
@@ -180,7 +191,7 @@ int main(int argc, char** argv) {
         failures += different != 0 || residentDifferent != 0 || residentDrawn != drawn || covered < 1000 || drawn == 0;
         if (f == 0) warmBuilds = gpu.stats().pipelineBuilds;
         else if (gpu.stats().pipelineBuilds != warmBuilds) throw std::runtime_error("repeated frame rebuilt a pipeline");
-        std::printf("resident phase %.2f ms, %llu cached pipelines, 0 target readbacks\n", residentMs, (unsigned long long)warmBuilds);
+        std::printf("resident phase %.2f ms, %llu cached pipelines, 0 texture uploads/readbacks, 1 submission\n", residentMs, (unsigned long long)warmBuilds);
         if (argc > 1 && !failures) {
             std::filesystem::create_directories(argv[1]);
             save(actual, width, height, std::string(argv[1]) + "/frame" + std::to_string(f) + ".png");

@@ -19,18 +19,36 @@ struct HeroTargets {
     Programs::Targets* resident = nullptr;  // optional GPU targets; colour/depth stay empty until explicit readTargets
 };
 
+// Static suit assets and skin outputs kept on this Programs device. The CPU hero and device must outlive it.
+struct HeroGpu {
+    struct Mesh {
+        std::unique_ptr<Programs::DeviceBuffer> raw, subsets, skin, skinRecords, vertices, previousVertices;
+    };
+    struct Part {
+        std::vector<Mesh> meshes;
+        std::unique_ptr<Programs::DeviceBuffer> matrices, previousMatrices;
+        std::vector<std::vector<Programs::Texture*>> textures;
+    };
+    const Msm2Hero* hero;
+    std::vector<Part> parts;
+    std::map<std::string, std::unique_ptr<Programs::Texture>> textures;
+    HeroGpu(Programs& gpu, const Msm2Hero& hero);
+};
+
 std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t width, uint32_t height);
 
 // CS_ModelSkinning on the mesh's own records. Input matrices are the model's skin matrices in row-vector order.
 void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& mesh, std::span<const Msm2Matrix> matrices,
-                  bool previous = false);
+                  bool previous = false, HeroGpu::Mesh* resident = nullptr, Programs::DeviceBuffer* matrixBuffer = nullptr);
 void setHeroPose(HeroFrame& frame, const Msm2Hero& hero, const msm2::pose::Pose& current, const msm2::pose::Pose* previous);
 // Indexed G-buffer draw; targets preserve colour/depth across meshes. materialIndex selects the scene's MaterialView
 // record (the material's graph constants/textures come from material). The caller supplies every referenced global.
 void drawHeroMesh(Programs& gpu, Msm2Mesh& mesh, const Msm2Hero::Material& material, HeroFrame& frame,
-                  HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex = 0);
+                  HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex = 0,
+                  HeroGpu::Mesh* resident = nullptr, const std::vector<Programs::Texture*>* textures = nullptr);
 // All parts of the chosen suit through their runtime-translated G-buffer programs. Returns the number of drawn
 // meshes; forward-only materials await the forward pass and are not included in that count.
-uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets);
+uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
+                  HeroGpu* resident = nullptr);
 
 }  // namespace tse::vk
