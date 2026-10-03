@@ -171,6 +171,10 @@ public:
     // (the world supplies dt 0.01) with snap when the camera component's 0x29838f0 value is 0, the camera-system
     // activation (not part of the host camera), then reset().
     void resetInactive(bool snap, CameraWorld& w);
+    // 0x105f0e0 returning from an external camera with no MSM2 LookCameraMover: componentBlend is the own
+    // camera's 0x29838f0 result, previous is the camera-system top node. Negative time selects native 0.75 s.
+    // The activation is queued before any self-cut and consumed by systemUpdate (0x35df670 -> 0x2986790).
+    void activateFrom(const cam::CameraNode& previous, float componentBlend, float time, CameraWorld& w);
     // CameraTargetBlender update 0x33343f0 of the camera's blender, between update() and frameA(). The mover pivots
     // on its position (0x3333780) in the frame of the target matrix (camera object vf 0x58).
     void targetUpdate(CameraWorld& w);
@@ -339,7 +343,7 @@ private:
     };
 
     void bind(cam::MoverPosGame& g);
-    void push(float time, CameraWorld& w);
+    void push(float time, CameraWorld& w, const cam::CameraNode* previous = nullptr, float componentBlend = 0);
     void blendUpdate(float dt);
     void controllerUpdate(bool snap, CameraWorld& w);
     void select(CameraWorld& w);
@@ -384,6 +388,9 @@ private:
     bool blending_ = false;
     bool pushPending_ = false;
     float pushTime_ = 0.0f;
+    bool externalPending_ = false;
+    cam::CameraNode externalFrom_{};
+    float externalBlend_ = 0, externalTime_ = 0;
 };
 
 // The hero states' calls of the hero camera target during the hero update (docs/re/swing-camera.md 5d), with the

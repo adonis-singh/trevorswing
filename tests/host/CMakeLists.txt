@@ -8,7 +8,7 @@ set(MSM2HOST ${CMAKE_SOURCE_DIR}/gta/plugin/src/msm2host)
 if(NOT CMAKE_CROSSCOMPILING)
   add_executable(camera_seed_oracle camera_seed_oracle.cpp ../math/pe.cpp)
   target_include_directories(camera_seed_oracle PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
-  target_link_libraries(camera_seed_oracle PRIVATE tse_traversal)
+  target_link_libraries(camera_seed_oracle PRIVATE tse_traversal swingoracle)
   add_test(NAME camera_seed_oracle COMMAND camera_seed_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
                                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/camera.tct5)
 endif()

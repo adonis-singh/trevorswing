@@ -6,6 +6,7 @@
 #include "coords.h"
 #include "camera_world.h"
 #include "../math/pe.h"
+#include "oracle.h"
 
 namespace {
 __attribute__((ms_abi)) float hostCos(float x) { return std::cos(x); }
@@ -13,6 +14,8 @@ __attribute__((ms_abi)) float hostSin(float x) { return std::sin(x); }
 __attribute__((ms_abi)) float hostAsin(float x) { return std::asin(x); }
 __attribute__((ms_abi)) float hostAtan2(float y, float x) { return std::atan2(y, x); }
 __attribute__((ms_abi)) float hostSqrt(float x) { return std::sqrt(x); }
+__attribute__((ms_abi)) void* noCameraObject(void*) { return nullptr; }
+__attribute__((ms_abi)) void noNodeRelease() {}
 
 struct EmptyWorld final : msm2host::CameraQueries {
     bool sweep(const msm2::Vec3&, const msm2::Vec3&, float, msm2::camera::SweepSet,
@@ -59,11 +62,89 @@ unsigned placementChecks(const char* tuning) {
     std::printf("camera placement: 64 prior views/first pushes, %u words, %u mismatches\n", words, bad);
     return bad;
 }
+
+unsigned activationChecks(const char* tuning) {
+    using namespace msm2host;
+    auto& original = ts::Oracle::get();
+    // Native node focus/release services have no readers or owners in this controlled host layer.
+    original.exe.patch_jump(0x2d40a60, reinterpret_cast<const void*>(&noNodeRelease));
+    original.exe.patch_jump(0x2984f10, reinterpret_cast<const void*>(&noNodeRelease));
+    original.exe.patch_jump(0x312b540, reinterpret_cast<const void*>(&noNodeRelease));
+    const auto nativeUpdate = original.fn<void(__attribute__((ms_abi)) *)(void*, cam::CameraNode*, void*, cam::CameraNode*)>(0x2987f60);
+    void* vt[8]{};
+    vt[2] = reinterpret_cast<void*>(&noCameraObject);
+    const auto t = loadCameraTuning(tuning);
+    EmptyWorld queries;
+    GtaCameraWorld world(t, 0x140000000, queries);
+    unsigned bad = 0, words = 0, frames = 0;
+    for (unsigned i = 0; i < 64; ++i) {
+        const auto actor = msm2::BasisFromDirPos({195.f + i, 29.68f, 933.f}, {0, 0, 1}, {0, 1, 0});
+        auto camera = GtaCameraWorld::place(t, cameraFromGta({196.f + i, -928.f, 31.5f}, {-10, 0, 150}), 60, actor, 0);
+        unsigned char tracker[0x1000]{};
+        msm2::mover::MoverStandard mover{};
+        mover.refUp = {0, 1, 0};
+        CameraHero hero;
+        hero.actor = actor;
+        hero.tracker = tracker;
+        hero.mover = &mover;
+        hero.pivotUp = {0, 1, 0};
+        hero.collision = false;
+        world.frame(hero, camera);
+        cam::CameraNode previous{};
+        previous.m = previous.pose = cameraFromGta({200.f + i, -918.f, 36.f}, {float(i % 5) * -10, float(i % 7) * 4, float(i * 5)});
+        previous.fov = (65.f + i) * kDeg;
+        previous.nearZ = 0.05f;
+        previous.farZ = 10000;
+        const float requested = i % 4 == 0 ? -1.f : i % 4 == 1 ? 0.f : i % 4 == 2 ? 0.2f : 1.f;
+        camera.mover().turn_vx = 15;
+        camera.mover().turn_vy = -22;
+        camera.activateFrom(previous, i % 2 ? 0.5f : 0.f, requested, world);
+        cam::CameraNode from = previous, to{}, blend{};
+        blend.vtable = vt;
+        blend.kind = 2;
+        blend.from = &from;
+        blend.to = &to;
+        blend.duration = requested < 0 ? 0.75f : requested;
+        blend.type = 0;
+        blend.flags = 0x81 | (blend.duration < 1e-4f ? 2 : 0);
+        blend.easeIn = blend.easeOut = 1;
+        bool done = false;
+        for (unsigned frame = 0; frame < 46; ++frame) {
+            const float dt = frame == 0 ? 0.f : 1.f / 30;
+            camera.systemUpdate(dt, world);
+            to.m = camera.matrix();
+            to.fov = camera.lensFov();
+            if (!done) {
+                void* nodes[4] = {&blend};
+                unsigned char system[0x60]{};
+                void* slots = nodes;
+                std::memcpy(system, &slots, sizeof slots);
+                unsigned char layer[0x10]{};
+                blend.dt = dt;
+                nativeUpdate(system, &blend, layer, nullptr);
+                done = nodes[0] == &to;
+            }
+            const auto& expected = done ? to : blend;
+            words += 17;
+            ++frames;
+            if (std::memcmp(&camera.view(), &expected.m, sizeof expected.m) ||
+                std::bit_cast<uint32_t>(camera.viewFov()) != std::bit_cast<uint32_t>(expected.fov) ||
+                camera.blending() == done) ++bad;
+            if (frame == 0 && (camera.mover().turn_vx != 0 || camera.mover().turn_vy != 0)) ++bad;
+            // A world blend retains its source while the new camera continues moving.
+            camera.matrixState().r[3].x += 0.05f;
+            camera.matrixState().r[3].z -= 0.03f;
+        }
+    }
+    std::printf("external camera activation: 64 lifecycles/%u frames, %u native view words, %u mismatches\n", frames, words, bad);
+    return bad;
+}
 }
 
 int main(int argc, char** argv) {
     if (argc != 3) return 2;
-    auto image = pe::map(argv[1]);
+    // MSM2's oracle also uses its preferred 0x140000000 base in the activation checks below.
+    auto image = pe::map(argv[1], 0x600000000);
     // IAT operands at 13d4867 / 13d4874 (cosf / sinf).
     auto cosFn = &hostCos, sinFn = &hostSin;
     std::memcpy(reinterpret_cast<void*>(image.va(0x512265c)), &cosFn, 8);
@@ -136,5 +217,5 @@ int main(int argc, char** argv) {
     }
     std::printf("camera seed: 100025 cases, %u words, %u mismatches; roll omission caught %u cases\n",
                 checks, bad, rollMutation);
-    return bad || rollMutation < 90000 || placementChecks(argv[2]);
+    return bad || rollMutation < 90000 || placementChecks(argv[2]) || activationChecks(argv[2]);
 }

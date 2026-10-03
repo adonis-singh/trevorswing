@@ -84,15 +84,16 @@ void HostCamera::ActivateCalls::snap() {
     cam::FollowCameraMover_Snap(c->mv_, c->matrix_, c->lens_, g);
 }
 
-void HostCamera::push(float time, CameraWorld& w) {
-    const cam::CameraNode& top = blending_ ? blend_ : node_;
+void HostCamera::push(float time, CameraWorld& w, const cam::CameraNode* previous, float componentBlend) {
+    const cam::CameraNode& top = previous ? *previous : blending_ ? blend_ : node_;
     cam::MoverActivateGame g{};
-    g.flags = 0x2181;
+    g.flags = previous ? 0x81u | (time < std::bit_cast<float>(0x38d1b717u) ? 2u : 0u) : 0x2181u;
     g.time = time;
+    g.blend = componentBlend;
     g.prev = true;
-    g.prev_own = true;
-    g.prev_mat = matrix_;
-    g.prev_mover = &mv_;
+    g.prev_own = previous == nullptr;
+    g.prev_mat = previous ? top.m : matrix_;
+    g.prev_mover = previous ? nullptr : &mv_;
     g.system_mat = top.m;
     g.target = true;
     g.target_mat = target_.mat;
@@ -115,8 +116,8 @@ void HostCamera::push(float time, CameraWorld& w) {
     b.farZ = top.farZ;
     b.fov = top.fov;
     b.duration = time;
-    b.type = 1;
-    b.flags = 0x2181;
+    b.type = previous ? 0 : 1;
+    b.flags = g.flags;
     b.easeIn = b.easeOut = std::bit_cast<float>(0x40a00000u) * std::bit_cast<float>(0x3e4ccccdu);
     blendFrom_ = from;
     blend_ = b;
@@ -134,6 +135,10 @@ void HostCamera::blendUpdate(float dt) {
 }
 
 void HostCamera::systemUpdate(float dt, CameraWorld& w) {
+    if (externalPending_) {
+        externalPending_ = false;
+        push(externalTime_, w, &externalFrom_, externalBlend_);
+    }
     if (pushPending_) {
         pushPending_ = false;
         push(pushTime_, w);
@@ -160,6 +165,15 @@ void HostCamera::reset(CameraWorld& w) {
 
 void HostCamera::resetInactive(bool snap, CameraWorld& w) {
     controllerUpdate(snap, w);
+    reset(w);
+}
+
+void HostCamera::activateFrom(const cam::CameraNode& previous, float componentBlend, float time, CameraWorld& w) {
+    controllerUpdate(componentBlend == 0, w);
+    externalFrom_ = previous;
+    externalBlend_ = componentBlend;
+    externalTime_ = time < 0 ? std::bit_cast<float>(0x3f400000u) : time; // 0x105f219, .rdata 0x52f91cc.
+    externalPending_ = true;
     reset(w);
 }
 
