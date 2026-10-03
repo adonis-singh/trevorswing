@@ -70,6 +70,7 @@ void WorldEntityCallback(LiftCpu& cpu,uint64_t target) {
     case 0xc7f560:fc7f560::lift_c7f560(cpu);return;
     case 0xc7f580:fc7f560::lift_c7f580(cpu);return;
     case 0xc7f5a0:fc7f560::lift_c7f5a0(cpu);return;
+    case 0xc7f6b0:fc7f560::lift_c7f6b0(cpu);return;
     case 0xc7f780:fc7f560::lift_c7f780(cpu);return;
     case 0xc7f7a0:fc7f560::lift_c7f7a0(cpu);return;
     case 0xc7f940:fc7f560::lift_c7f940(cpu);return;
