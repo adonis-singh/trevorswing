@@ -28,6 +28,7 @@ uint64_t liftCode(uint64_t address) { return address-imageBase; }
 int main(int argc,char** argv) {
     if(argc!=2&&argc!=3&&argc!=5)return 2;
     gd::load_images(argv[1],tse::veh::kGtaBase); imageBase=gd::g_exe.base;
+    gd::thread_setup(); // Wine sqrtf error paths read the native Windows TEB.
     tse::simd::setcsr(0x9f80);
     using Setup=void(__attribute__((ms_abi)) *)(void*);
     using Speed=void(__attribute__((ms_abi)) *)(void*,void*);
