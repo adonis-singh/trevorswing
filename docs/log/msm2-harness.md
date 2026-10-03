@@ -9,8 +9,9 @@
   scheduler harness-rec PID610260 waits for Oct4 at00:05 in this worktree. Verify that PID before restarting.
   STOP/DONE/ownerSTOP-aware; hook fatal exits78 without repeating. Keep the primary branch synced before run.
   record_testset publishes in this worktree, then its manifest is committed/queued; do not edit main manually.
-- Full union2762 hooks; GPR8/XMM16 preflight, entry pointer tracking, dynamic stub alignment and bounded nested
-  audio-ray sampling are installed. Production fixture7012 address/alignment posts plus scoped calls passes.
+- Full union2763 hooks; GPR8/XMM16 preflight,entry pointer tracking,dynamic stub alignment,bounded nested
+  audio-ray sampling and checked range/expression/frame-dt reads are installed. Production fixtures pass
+ 7012 address/alignment posts plus1004 changing-memory pairs/frame ticks.
   within retains all selected-parent helpers on the same thread, at most one ray-gain parent/gameframe.
 - Games currently free. Use msm2.py locks for MSM2 and gtalock/vehicle session for GTA. Only stop owned scopes.
   GTA captures run on gta5b; gta5 has SBS priority. The vehicle session honors GTA_OWNER=msm2-harness.
@@ -26,9 +27,12 @@
 - Whole32 verification: run12 finished232 differential passes/71 run-once/51 no checks/10 failures. Current
   changed tests AirTrick15577/0 and SwingKick17079/0 passed on d9dc453; remaining old capture/input gaps are
   explicit failures. Do not repeat unchanged tests. Detailed snapshots/logs belong to testset-verify.
-- SBS: actual loaded Core hashing is enforced. Current rt140 regression passes through accepted split131.
-  All nine prior seeded Swing spots fail actual-entry/full-path gates; no READY. Exact native binding reader
-  and c797eeb6 five-row Swing smoke pass; geometry/Feel not tested by that smoke. See sidebyside log.
+- SBS:actual loaded Core hashing is enforced; rt140 passes accepted split131. Exact native seed reader
+  smoke passes. Fresh64 geometry candidates fail strict path/camera; top3 recheck917f6d77 has identical
+  CSVs. Lead owns divergence; no GTA boot/READY. Active animset/gait/world inputs await natural takes.
+- Full pinned replay run13 active:systemd harness-verify13 PID818739/verifier818812,266 tests/all32
+ 1003-0354 sessions on immutable112749e5. Supervisor STOP-aware; no once-oracles. Manifest/checkpoints/logs
+  scratch/testset-verify/112749e. Keep to end; old schema/missing hooks remain failures.
 - Publish no longer automatically deletes old sets. Cleanup requires active-reader/job audit, a board notice
   and30 minutes without objection. Recordings/assets/binaries and scratch remain under gitignored data/.
 
