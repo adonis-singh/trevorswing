@@ -16,25 +16,26 @@ uint64_t imageAddr(uint64_t rva);
 // RVAs of the exe functions behind each call, for the oracle.
 // hclWorld::hclWorld(world 0x130 bytes, cinfo {u8 ?, u8 ?}); PhysicsSystem 0x2bfd820 passes {1, 1}.
 void worldCtor(void* world, const void* cinfo);                                    // 0x454bf50
-void setupDefaults(void* setup);                                                    // 0x45520f0
-void* createInstance(void* clothData, const void* setup);                           // 0x4552570
-void bindTransformSet(void* instance, uint32_t index, void* transformSet);          // 0x4555000
-void instantiate(void* util);                                                       // 0x454b1d0
-void addInstance(void* world, void* instance);                                      // 0x454d750
-void setActive(void* instance, bool on);                                            // 0x4554670
-// The step memory hclWorld::step needs for threads (out: shared flag, size), over the instances array (+0x18).
-void stepMemory(void* world, uint32_t threads, uint8_t* shared, uint32_t* size, void* instances);  // 0x454ca20
-// Insomniac's per-frame fill of a cloth record's transform sets from its model instance's joints (0x2be2560): each
-// transform k = the matrix of joint remap[k] times root, rows normalized, translation relative to the instance's
-// origin, then their inverse transposes. Record +0xb4 instance count, +0xd0 instances (0x18 apart, the instance
-// first); model instance +0x80 the model, +0x94 0xffff, +0xd8 joint matrices; model +0x138 the skeleton (u16 +2 joint
-// count), +0xc0 a block with the u16 transform list at +0x18 and its count at +0x3e, +0x168 the cloth joint remap
-// (model section 0x5A39FAB7). Instances sharing a set are consecutive.
-void fillTransforms(void* record, void* modelInstance, const float* root);        // 0x2be2560
-// hclWorld::step: assigns the memory and adds the frame's hkTasks (taken by the next runTasks).
-void worldStep(void* world, uint32_t threads, float dt, void* memory);             // 0x454e660
-// Processes the tasks the last worldStep added, Post tasks last, and releases them; returns how many ran.
-size_t runTasks();
-void removeReference(void* object);                                                 // 0x4781730
+// Insomniac's cloth setup of a model instance (the handle's; the host's lookup returns modelInstance): a record
+// (pool index 0) from its config (+0xd0), and per cloth data of container (the model's root container's
+// hclClothContainer, model +0x150) an instance placed at the root, its transform set (shared by consecutive datas with
+// the same set name), its IgWindAction and its Sim and Skin states, added to the world (system +0x277d8) inactive;
+// then, with model instance +0x88 bit 60, each sim instance placed at the root joint (hash 0xb11bab9).
+void setup(void* system, uint32_t handle, void* modelInstance, void* container);  // 0x2bdc220
+// Insomniac's cloth system frame 0x2bdec70 with frame time dt (.data 0x9f574a8, time scale 0x9f574b0 1): the pending
+// records (0x2be2290), the pre-step 0x2be1250 (per active record: the root, model instance +0 matrix with scale
+// removed, each instance's origin, the fill 0x2be2560 of the transform sets from the joints, a teleport when the root
+// moved further than record +0x90, squared), the gravity 0x2be1700 (the records of the bitset at system +0x27830:
+// record +0xa4 in the space of joint hash +0xb0, then the record's root), the instances' activation (0x2bdfea0) and
+// hclWorld::step over max(dt, 1/60) with its tasks; returns the tasks run. Record (0xe0 bytes): +0 root, +0x40
+// previous root, +0xb4 instance count, +0xb6 active count, +0xbb flags, +0xd0 instances (0x18 apart, the instance
+// first). Model instance: +0 world matrix, +0x80 model, +0x94 and +0x98 0xffff, +0xd8 joint matrices. Model: +0xc0
+// section 0x811902D7 (u16 list A at +0x10, count +0x3c; list at +0x18, count +0x3e), +0x138 skeleton (u16 +2 joint
+// count, +8 +0x10 +0x18 +0x20 sections 0x15DF9D3B 0xEE31971C 0xDCC88A19 0x2C2CA205), +0x150 the root container,
+// +0x168 joint remap 0x5A39FAB7.
+size_t frame(void* system, void* modelInstance, float dt);                         // 0x2bdec70
+// After the frame's tasks: the state switches of the instances in list A, then each cloth transform back into its
+// joint's matrix in model space (keeping the joint's row lengths).
+void postStep(void* system, void* modelInstance);                                  // 0x2be1920
 
 }  // namespace msm2::hcl

@@ -1,0 +1,52 @@
+// A suit's cloth on its model instance, as Insomniac's cloth system has it: an hclWorld, the system, its record, the
+// model instance, model and skeleton (layouts in msm2/cloth_hcl.h) around the model's cloth tagfile (section
+// 0xEFD92E68), set up by Insomniac's setup 0x2bdc220 (one instance per cloth data). Each step runs the system's frame
+// and the post-step, which writes the cloth joints into the caller's joint matrices.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "msm2/assets.h"
+#include "msm2/havok_tagfile.h"
+
+namespace msm2::cloth {
+
+// The calls that build and step the world: msm2::hcl's (lifted()), or the exe's (tests/cloth/cloth_oracle).
+struct Calls {
+  void (*worldCtor)(void* world, const void* cinfo);
+  void (*setup)(void* system, uint32_t handle, void* modelInstance, void* container);
+  size_t (*frame)(void* system, void* modelInstance, float dt);
+  void (*postStep)(void* system, void* modelInstance);
+  uint64_t image;  // the exe image the calls read .rdata and .data from (vtables are image + RVA)
+};
+// msm2::hcl's calls, on the image given to msm2::hcl::setImage.
+Calls lifted();
+
+class Rig {
+ public:
+  // joints: the model instance's joint matrices (skeleton order, hkMatrix4 storage, model space), which the caller
+  // animates before each step; root: the model's world matrix (hkMatrix4 storage).
+  Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t joints_count, const float root[16]);
+  Rig(const Rig&) = delete;
+
+  // One frame of dt seconds with the model at root: Insomniac's cloth frame and post-step, which overwrites the cloth
+  // joints; returns the number of tasks run.
+  size_t step(const float root[16], float dt);
+
+  const std::vector<uint8_t*>& instances() const { return insts_; }
+  const std::vector<uint8_t*>& transformSets() const { return sets_; }
+  uint8_t* record() { return record_; }
+
+ private:
+  const Calls calls_;
+  havok::Tagfile tag_;
+  uint8_t* world_;
+  std::vector<uint8_t*> insts_, sets_;
+  std::vector<uint8_t> system_, lists_, meshes_, looks_, remap_, skeletonSections_[4];
+  alignas(16) uint8_t record_[0xe0] = {}, minst_[0x100] = {}, model_[0x180] = {}, skeleton_[0x50] = {},
+                      config_[8] = {};
+  uint64_t bitsetWords_[4][3] = {};
+};
+
+}  // namespace msm2::cloth

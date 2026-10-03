@@ -1,0 +1,89 @@
+// MSM2's suit cloth against the cloth takes (take.h) on msm2::cloth::Rig with msm2::hcl. Per fill call of the hero's
+// cloth record, one rig step from the call's joints, root, record roots and dt, then against MSM2's transform set
+// after its step (the next call's pre xf):
+//   checked: the transforms MSM2's step kept from the fill (cl_fill post xf), bitwise;
+//   reported: how far the simulated ones are from MSM2's, in metres (the rig starts from its own setup, the take
+//   after the cloth was created).
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "msm2/assets.h"
+#include "msm2/cloth.h"
+#include "msm2/cloth_hcl.h"
+#include "msm2/image.h"
+#include "recording.h"
+#include "take.h"
+
+namespace {
+
+std::span<const uint8_t> transforms(uint8_t* set, size_t off) {
+  return {*reinterpret_cast<const uint8_t* const*>(set + off), size_t(*reinterpret_cast<uint32_t*>(set + off + 8)) * 64};
+}
+
+}  // namespace
+
+int main(int, char** argv) {
+  ts::set_game_mxcsr();
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  const std::string game = std::string(std::getenv("HOME")) + "/Games/MSM2";
+  msm2::hcl::setImage(msm2::loadImage(game));
+  const msm2::assets::Archives archives(game);
+
+  ts::Checker ck{"cloth_take"};
+  for (const std::string& session : clothSessions(argv[1], argv[2]))
+    for (const ClothTake& take : loadClothTakes(session, archives)) {
+      const auto& calls = take.calls;
+      std::printf("%s: %s, %zu fill calls\n", session.c_str(), take.model.c_str(), calls.size());
+      const msm2::assets::Dat1 d(take.asset);
+      std::vector<float> joints(take.joints() * 16);
+      const std::span<const uint8_t> first = calls[0].pre_dump("joints");
+      if (first.size() != joints.size() * 4) {
+        std::fprintf(stderr, "cloth_take: joints dump %zu bytes for %zu joints\n", first.size(), take.joints());
+        return 1;
+      }
+      std::memcpy(joints.data(), first.data(), first.size());
+      msm2::cloth::Rig rig(msm2::cloth::lifted(), d, joints.data(), take.joints(),
+                           reinterpret_cast<const float*>(calls[0].pre_dump("minst").data()));
+      uint8_t* set = rig.transformSets()[0];
+      double worst = 0;
+      for (size_t k = 0; k + 1 < calls.size(); k++) {
+        const ts::Call& c = calls[k];
+        const std::span<const uint8_t> j = c.pre_dump("joints"), filled = c.post_dump("xf");
+        const std::span<const uint8_t> next = calls[k + 1].pre_dump("xf");
+        if (j.size() != joints.size() * 4 || filled.size() != transforms(set, 0x18).size()) {
+          std::fprintf(stderr, "cloth_take: call %zu: joints dump %zu bytes, xf dump %zu bytes for the set's %zu\n", k,
+                       j.size(), filled.size(), transforms(set, 0x18).size());
+          return 1;
+        }
+        std::memcpy(joints.data(), j.data(), j.size());
+        std::memcpy(rig.record(), c.pre_dump("record").data(), 0x80);
+        rig.step(reinterpret_cast<const float*>(c.pre_dump("minst").data()), take.dt.at(c.frame));
+        const std::span<const uint8_t> ours = transforms(set, 0x18);
+        std::vector<uint8_t> keptOurs, kept;
+        double far = 0;
+        for (size_t t = 0; t < ours.size() / 64; t++) {
+          if (!std::memcmp(filled.data() + t * 64, next.data() + t * 64, 64)) {
+            keptOurs.insert(keptOurs.end(), ours.begin() + t * 64, ours.begin() + t * 64 + 64);
+            kept.insert(kept.end(), next.begin() + t * 64, next.begin() + t * 64 + 64);
+            continue;
+          }
+          const float* a = reinterpret_cast<const float*>(ours.data() + t * 64);
+          const float* b = reinterpret_cast<const float*>(next.data() + t * 64);
+          double d2 = 0;
+          for (int e = 12; e < 15; e++) d2 += std::pow(double(a[e]) - b[e], 2);
+          far = std::max(far, std::sqrt(d2));
+        }
+        ck.eq_bytes(keptOurs, kept, "transforms the step keeps", c.frame);
+        worst = std::max(worst, far);
+        if (k % 300 == 0 || k + 2 == calls.size())
+          std::printf("  call %zu (frame %llu, dt %.5f): %zu simulated transforms, at most %.4f m from MSM2's\n", k,
+                      (unsigned long long)c.frame, take.dt.at(c.frame), ours.size() / 64 - kept.size() / 64, far);
+      }
+      std::printf("  simulated transforms: at most %.4f m from MSM2's over the take\n", worst);
+    }
+  return ck.report();
+}

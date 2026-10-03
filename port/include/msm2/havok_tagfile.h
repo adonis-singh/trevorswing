@@ -34,6 +34,7 @@ class Tagfile {
  public:
   explicit Tagfile(std::span<const uint8_t> file);
   Tagfile(const Tagfile&) = delete;
+  ~Tagfile();
 
   const std::vector<Type>& types() const { return types_; }
   const std::vector<Item>& items() const { return items_; }
@@ -53,7 +54,12 @@ class Tagfile {
   }
 
  private:
-  std::vector<uint8_t> storage_;
+  // The DATA chunk starts on a 4 GB boundary, so the low 32 bits of a pointer into it are its offset: the cloth reads
+  // an hclConvexGeometryShape's array pointer (+0x20) as a sphere centre (0x46d6ef0, sphere 0x460f610), and those
+  // bits must not change from run to run.
+  static constexpr size_t kDataAlign = size_t(1) << 32;
+  uint8_t* reservation_ = nullptr;
+  size_t reserved_ = 0;
   uint8_t* data_ = nullptr;
   std::vector<Type> types_;
   std::vector<Item> items_;

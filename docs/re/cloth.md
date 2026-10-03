@@ -10,7 +10,12 @@ tests/cloth/cloth_oracle against the exe (re/cloth/run.sh).
   and corduroy all use "skeleton", 812 transforms).
 - 0x5A39FAB7 cloth joint remap: u16 header pairs (pair 0: offset in 16-byte units, count = all sets' transforms),
   then u16 joint per transform (0xffff: none). The second pair is read by the util vf3 0x2bdb590 for user sets.
-- 0x811902D7 (model +0xc0): offsets at +0..+0x30 rebased to pointers by the loader 0x2afe9d2. +0x10 list A
+- Model loader 0x2afe8b0: 0x06EB7EFC the meshes (+0x52 count = size / 0x40, +0x90), 0x4CCEA4AD the looks (+0x54
+  count = byte 0, +0xc8 = byte 1 on: {u16* meshes, u16 count, u64 hash} 0x18 apart, the meshes an offset from the
+  first look; arachknight: one look, meshes 0..3 of 6). 0x2b16da0(model instance, mesh) is a mesh shown: +0x88 bit
+  26 hides all, +0x94 != 0xffff the instance's mask (pool .data 0xc0bd450 + 0xc0 * index, +0x30 -> +0 bits), else in
+  look 0.
+- 0x811902D7 (model +0xc0): one 0x50 entry per mesh, offsets at +0..+0x30 rebased to pointers. +0x10 list A
   (count +0x3c): the instances whose state the post-step switches. +0x18 the transform list (count +0x3e): Peter
   0..306 of 812 (the body and flannel joints; the other jackets' transforms stay identity), arachknight 0..164 of
   165. A model instance with +0x94 != 0xffff reads both lists from pool .data 0xc0bd450 + 0xc0 * index, +0x30.
@@ -18,6 +23,18 @@ tests/cloth/cloth_oracle against the exe (re/cloth/run.sh).
   joint, joint 0 hash 0xb11bab9), +0x10 section 0xEE31971C (sorted {u32 hash, u32 joint}, searched by 0x307b2c0).
 
 ## Per frame
+
+The frame 0x2bdec70(system): 0x2be2290 creates the records in bitset +0x27858, the pre-step 0x2be1250, gravity
+0x2be1700, the warm-up 0x2bdfea0, step memory 0x454daf0 from the thread's lifo, then 0x2bdbb00 (hclWorld::step and
+its tasks) with dt = max(.data 0x9f574a8 * 0x9f574b0, 1/60). The post-step 0x2be1920 runs after the frame. The
+system's record bitsets (0x28 bytes: +0x10 the words, bit k = word k / 64 bit 63 - k % 64, +8 and +0 a bit per full
+word below; +0x18 capacity, +0x1c count, +0x20 highest, +0x24 most ever): +0x277e0 used, +0x27808 stepping
+normally, +0x27830 own gravity, +0x27858 to create. 0x2be0980(system, handle, flag), from the setup, picks the
+instances to simulate from the meshes the model instance shows (0x2b16da0) and model +0xc0's lists.
+
+Warm-up 0x2bdfea0, only when the pre-step set system +0x27888 (a record with +0xbb bit 3, which also gets
+0x2bdd210 and counts +0xbd down): it deactivates the records stepping normally (+0x27808), steps the world up to
+record +0xc0 times with a blend (0x2bde570), then activates all again. In dev/cloth-arachknight1 it never runs.
 
 1. 0x2be1250 pre-step, per active record (system +0x1ea88 set, record = pool +0x1ea80 + 0xe0 * index):
    root = model instance +0 matrix with rows divided by their lengths (0x40e0a0); each instance's origin =
@@ -33,6 +50,24 @@ tests/cloth/cloth_oracle against the exe (re/cloth/run.sh).
    instance's transforms: joint = remap[list[i]] (0xffff skipped), M = transform + origin with each row scaled to
    the length of the joint's current row, joint matrix = M * inverse(record root) (model space). Model instance
    +0x88 |= 1 << 45; record +0x98 = world position of joint 0xb11bab9; record +0x40 = record +0.
+
+## In game (dev/cloth-arachknight1, Peter in Arachknight, high_swings)
+
+- One hclWorld step per frame (cl_step 3394 of 3395 frames), dt in xmm3; two cloth records filled every frame: the
+  hero's cape (record pool +0xe0, 165 transforms) and another character's model 3 km away (pool +0, 148 transforms).
+- The cape's record: +0x90 4.0 (teleport past 2 m), +0xb4 = +0xb6 = 1, +0xb8 165, +0xba 3, +0xbb 0x02 (no QST path),
+  +0xbc 1, +0xbf 8, +0xc0 8. The hero's model instance has +0x94 0x0513 (the list getters 0x2b159b0 .. 0x2b15aa0
+  read the block at [.data 0xc0bd450] + 0xc0 * index, +0x30 when it is set: counts +0x48/+0x4a, list +0x20, else the
+  model's) and +0x98 0x0808: the post-step's 0x2b3e530 then locks render pool entry +0x98 (64 bytes) and calls
+  0x2b26cb0(entry data, model instance, model), the renderer taking the new joints; not cloth state.
+- Havok reads an hclConvexGeometryShape's array pointer (+0x20, its data inline in the tagfile) as a sphere centre
+  (0x46d6ef0 builds an hclSphereShape with 0x460f610 from shape +0x20 and radius +0x2c), so the low 32 bits of that
+  pointer enter the collision; MSM2's own cape depends on its heap addresses at the last-bit level. The port's
+  tagfile data starts on a 4 GB boundary, which makes those bits the data offset.
+- IgWindAction (vtable 0x5d4e318, created by the setup at record entry +8) never applies in our replay (its apply
+  0x2bd75e0 is not reached); spec hook cl_wind in re/specs/cloth/arachknight.spec captures its caller in game.
+- 0x2bdc220 runs 4145 times in the take (rcx the same object, rdx 2941 different handles), so it also runs for
+  model instances without cloth.
 
 ## Record (0xe0, setup 0x2bdc220)
 

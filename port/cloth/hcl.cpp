@@ -78,6 +78,27 @@ uint64_t clothAddTask(uint64_t handle, uint64_t task) {
   return handle;
 }
 
+// The glue's per-call scratch (0x2af4490(bytes, 0, 0) inside a 0x2af35f0 scope): a bump buffer reset per call, and
+// the model instance its handle lookup 0x2cf61a0 returns.
+alignas(16) uint8_t g_scratch[0x1000];
+size_t g_scratchUsed = 0;
+uint64_t clothScratch(uint64_t bytes) {
+  const size_t at = g_scratchUsed;
+  g_scratchUsed += (bytes + 15) & ~uint64_t(15);
+  if (g_scratchUsed > sizeof g_scratch) std::abort();
+  return uint64_t(g_scratch + at);
+}
+uint64_t clothModelInstance = 0;
+// the hclClothContainer the setup's root container lookup 0x4c525e0 returns
+uint64_t clothContainer = 0;
+// The frame time the frame 0x2bdec70 steps by: .data 0x9f574a8 times the time scale 0x9f574b0.
+constexpr uint64_t kFrameTime = 0x9f574a8, kTimeScale = 0x9f574b0;
+constexpr float kOne = 1;
+// The frame's step 0x2bdbb00(context, world, dt, memory, ...) on the job queue: hclWorld::step on one thread, then
+// its tasks (after the definitions of hcl.inc).
+size_t g_tasksRun = 0;
+void clothStep(uint64_t world, float dt, uint64_t memory);
+
 inline float crtPowf(float x, float y) { return msm2::crt_powf(x, y); }
 
 #include "../../engine/src/core/lifted/runtime.h"
@@ -106,39 +127,10 @@ uint64_t processOf(uint64_t task) {
   return liftCode(*reinterpret_cast<uint64_t*>(*reinterpret_cast<uint64_t*>(task + 0x20) + 0x10));
 }
 
-}  // namespace lifted
-
-using namespace lifted;
-
-void setImage(uint64_t base) {
-  g_image = base;
-  threadOnce();
-  put(reinterpret_cast<uint8_t*>(G(kContainerAllocator)), uint64_t(g_noSlots));
-}
-uint64_t imageAddr(uint64_t rva) { return G(rva); }
-
-void worldCtor(void* world, const void* cinfo) { f461f0a0::clothWorldCtor(world, cinfo); }
-void setupDefaults(void* setup) { f461f0a0::clothSetupDefaults(setup); }
-void* createInstance(void* clothData, const void* setup) {
-  return reinterpret_cast<void*>(f461f0a0::clothCreateInstance(clothData, setup));
-}
-void bindTransformSet(void* instance, uint32_t index, void* transformSet) {
-  f461f0a0::clothBindTransformSet(instance, index, transformSet);
-}
-void instantiate(void* util) { f461f0a0::clothInstantiate(util); }
-void addInstance(void* world, void* instance) { f461f0a0::clothAddInstance(world, instance); }
-void setActive(void* instance, bool on) { f461f0a0::clothSetActive(instance, on); }
-void stepMemory(void* world, uint32_t threads, uint8_t* shared, uint32_t* size, void* instances) {
-  f461f0a0::clothStepMemory(world, threads, shared, size, instances);
-}
-void fillTransforms(void* record, void* modelInstance, const float* root) {
-  f461f0a0::clothFillTransforms(record, modelInstance, root);
-}
-void worldStep(void* world, uint32_t threads, float dt, void* memory) {
+// Post tasks run last; each task is released after it ran.
+void clothStep(uint64_t world, float dt, uint64_t memory) {
   g_tasks.clear();
-  f461f0a0::clothWorldStep(world, g_queue, threads, dt, memory);
-}
-size_t runTasks() {
+  f461f0a0::clothWorldStep(ptr(world), g_queue, 1, dt, ptr(memory));
   std::stable_partition(g_tasks.begin(), g_tasks.end(), [](uint64_t t) { return processOf(t) != kPostProcess; });
   for (uint64_t t : g_tasks) {
     const void* task = ptr(t + 0x20);
@@ -151,8 +143,40 @@ size_t runTasks() {
     }
     f461f0a0::clothRemoveReference(ptr(t));
   }
-  return g_tasks.size();
+  g_tasksRun += g_tasks.size();
 }
-void removeReference(void* object) { f461f0a0::clothRemoveReference(object); }
+
+}  // namespace lifted
+
+using namespace lifted;
+
+void setImage(uint64_t base) {
+  g_image = base;
+  threadOnce();
+  put(reinterpret_cast<uint8_t*>(G(kContainerAllocator)), uint64_t(g_noSlots));
+}
+uint64_t imageAddr(uint64_t rva) { return G(rva); }
+
+void worldCtor(void* world, const void* cinfo) { f461f0a0::clothWorldCtor(world, cinfo); }
+void setup(void* system, uint32_t handle, void* modelInstance, void* container) {
+  g_scratchUsed = 0;
+  clothModelInstance = uint64_t(modelInstance);
+  clothContainer = uint64_t(container);
+  f461f0a0::clothSetup(system, handle);
+}
+size_t frame(void* system, void* modelInstance, float dt) {
+  g_scratchUsed = 0;
+  g_tasksRun = 0;
+  clothModelInstance = uint64_t(modelInstance);
+  std::memcpy(reinterpret_cast<void*>(G(kFrameTime)), &dt, 4);
+  std::memcpy(reinterpret_cast<void*>(G(kTimeScale)), &kOne, 4);
+  f461f0a0::clothFrame(system);
+  return g_tasksRun;
+}
+void postStep(void* system, void* modelInstance) {
+  g_scratchUsed = 0;
+  clothModelInstance = uint64_t(modelInstance);
+  f461f0a0::clothPostStep(system);
+}
 
 }  // namespace msm2::hcl

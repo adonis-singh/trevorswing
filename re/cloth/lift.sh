@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# Regenerates port/cloth/hcl.inc: MSM2's Havok Cloth runtime and Insomniac's transform fill (the functions msm2::hcl
-# exposes) lifted by re/lift_msm2.py over the executed RVAs of data/cloth/traces (run.sh trace).
+# Regenerates port/cloth/hcl.inc: MSM2's Havok Cloth runtime and Insomniac's per-frame cloth glue (the functions
+# msm2::hcl exposes) lifted by re/lift_msm2.py over the executed RVAs of data/cloth/traces (run.sh trace, extend).
 # The Havok heap, hkMemoryAllocator calls, the task queue and the system clock are the host's (port/cloth/hcl.cpp);
-# every indirect call site gets the targets the traces saw (sites.py).
+# so are the glue's active-record lists (one record, index 0), scratch scope and allocator, and the model instance
+# lookup, the job queue (0x2bdbae0 one thread; the step 0x2bdbb00 is hclWorld::step and its tasks, clothStep), and
+# the record pool's handle map (system +0x1ea88; one record: 0x308f4a0 insert keeps its index in the map's first
+# words, 0x308f780 finds it), the setup's allocations (0x2af3e10, 0x2bdbfc0 an hkArray<hkMatrix4> and its capacity)
+# and the root container's object of a type (0x478c970, 0x4c525e0: the hclClothContainer, no hkxScene). Every indirect call site gets the targets the
+# traces saw (sites.py).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 TR=data/cloth/traces
@@ -15,19 +20,25 @@ while read -r a rest; do
 done < <(data/venv/bin/python re/cloth/sites.py $TR/*.edges | rg -v "jmp (rcx|rdx|rax|r[0-9]+):|HOST|0x47834dc|0x4783ee3")
 data/venv/bin/python re/lift_msm2.py 0x461f0a0 clothTaskProcess 'rcx:ptr->void' --follow --stack 0x10000 --gs liftTeb --rdata-global \
   --entry 0x454bf50=clothWorldCtor='rcx:ptr,rdx:ptr->rax' \
-  --entry 0x45520f0=clothSetupDefaults='rcx:ptr->rax' \
-  --entry 0x4552570=clothCreateInstance='rcx:ptr,rdx:ptr->rax' \
-  --entry 0x4555000=clothBindTransformSet='rcx:ptr,edx:u32,r8:ptr->void' \
-  --entry 0x454b1d0=clothInstantiate='rcx:ptr->void' \
-  --entry 0x454d750=clothAddInstance='rcx:ptr,rdx:ptr->void' \
-  --entry 0x4554670=clothSetActive='rcx:ptr,edx:u32->void' \
-  --entry 0x454ca20=clothStepMemory='rcx:ptr,edx:u32,r8:ptr,r9:ptr,s28:ptr->void' \
   --entry 0x454e660=clothWorldStep='rcx:ptr,rdx:ptr,r8d:u32,xmm3:f32,s28:ptr->void' \
   --entry 0x4781730=clothRemoveReference='rcx:ptr->void' \
   --entry 0x46202b0=clothPreTaskProcess='rcx:ptr->void' \
   --entry 0x46200a0=clothPostTaskProcess='rcx:ptr->void' \
   --entry 0x461fbe0=clothBranchTaskProcess='rcx:ptr->void' \
-  --entry 0x2be2560=clothFillTransforms='rcx:ptr,rdx:ptr,r8:ptr->void' \
+  --entry 0x2bdc220=clothSetup='rcx:ptr,edx:u32->void' \
+  --entry 0x2bdec70=clothFrame='rcx:ptr->void' \
+  --entry 0x2be1920=clothPostStep='rcx:ptr->void' \
+  --call 0x308fcf0='g[0] = 1;' \
+  --call 0x308fab0='wr<uint32_t>(g[2], 0); wr<uint32_t>(g[8], 0); g[0] = 1;' \
+  --call 0x2af35f0='g[0] = g[1];' --call 0x2af3660='' \
+  --call 0x2af4490='g[0] = clothScratch(g[1]);' \
+  --call 0x2cf61a0='g[0] = clothModelInstance;' \
+  --call 0x308f780='g[0] = rd<uint32_t>(g[1]); if (g[0]) wr<uint32_t>(g[8], rd<uint32_t>(g[1] + 4));' \
+  --call 0x308f4a0='wr<uint32_t>(g[1], 1); wr<uint32_t>(g[1] + 4, uint32_t(g[8]));' \
+  --call 0x2bdbae0='g[0] = 1;' --call 0x2bdbb00='clothStep(g[2], lane0(x[2]), g[9]);' \
+  --call 0x478c970='g[0] = g[1];' --call 0x4c525e0='g[0] = g[2] == G(0xaa6d530) ? clothContainer : 0;' \
+  --call 0x2af3e10='g[0] = clothAlloc(g[1]);' \
+  --call 0x2bdbfc0='g[0] = clothAlloc(uint32_t(g[2]) * 64); wr<uint32_t>(rd<uint64_t>(g[4] + 0x20), uint32_t(g[2]));' \
   --call 0x4783ce0='g[0] = clothAlloc(g[1]);' \
   --call 0x4783d80='clothFree(g[1]);' \
   --call 0x4798570='g[0] = clothAddTask(g[2], g[8]);' \

@@ -507,3 +507,42 @@ Fixes made while comparing:
   per transform), transform = rows-normalized(jointMatrix[j] (modelInst +0xd8) * root), translation minus
   0x4554c50(instance), then 0x4555340(set) (the inverse transposes). Setup 0x2bdc220 shares a transform set
   between cloth datas with the same transform set name, util args {inst, ?, 1, 3x4 at +0x20, +0x68}.
+
+## 2026-10-03 01:00: row 14, Insomniac's cloth glue lifted; msm2::cloth::Rig; the first cloth take
+
+- msm2::cloth::Rig (port/include/msm2/cloth.h, port/cloth/rig.cpp): the hclWorld and Insomniac's cloth record, model
+  instance, model and skeleton around a suit's cloth, built as the setup 0x2bdc220 does, stepped per frame like
+  0x2bdec70: pre-step 0x2be1250 (root, origins, transform fill 0x2be2560, teleport), gravity 0x2be1700, hclWorld
+  step and its tasks, post-step 0x2be1920 (the cloth joints back into the model instance's joint matrices). Calls
+  are a table, msm2::hcl's (lifted) or the exe's (cloth_oracle). Layouts: docs/re/cloth.md.
+- cloth_oracle on the rig: Peter, lifted == exe over 300 frames, joint matrices and every instance buffer
+  (9.58M floats). An experiment copying instance buffers, transform sets and record values from the exe rig into
+  the lifted one at frame 100 mismatched right after (joint 869 by 0.04): the simulation keeps more state (deeper
+  in the instance), so a take that starts after the cloth exists can't be replayed bitwise from mid-take.
+- dev/cloth-arachknight1 (msm2-harness, high_swings, Peter in Arachknight): two cloth records per frame (the cape,
+  and another character's model 3 km away), one world step per frame. The cape's record: teleport 4.0 (2 m), flags
+  0x02, gravity (-0, -9.8, -0) along the root joint 0xb11bab9 (set through 0x2bdf650 by HeroClothGravityManager),
+  constant over 3395 frames. The hero's model instance reads its lists from pool [.data 0xc0bd450] (+0x94 0x0513).
+- tests/cloth/take.{h,cpp}: the hero's cloth record of a take (matched to a suit by its joint remap dump);
+  cloth_take checks the pre-step's transform set and inverse transposes bitwise per frame and reports the rig's
+  simulated distance from MSM2's cape; cloth_oracle --take replays a take's joints, roots and dt (exe vs lifted,
+  and traces for the lift).
+
+## 2026-10-03 03:00: row 14, the frame 0x2bdec70 lifted whole; run-to-run determinism
+
+- The rig now runs Insomniac's frame 0x2bdec70 and the setup 0x2bdc220 as lifted whole functions, with real record
+  bitsets (three levels; 0x312af80 walks +0/+8/+0x10), the pool's handle map stub (one record: insert keeps the
+  index, find returns it), and the model's meshes, looks and per-mesh lists (0x2afe8b0). Before the map stub
+  0x2be0980 found no record, so no instance was ever activated and the frame ran 0 tasks.
+- lift.py: vbroadcastss xmm (the setup at 0x2bdcb66).
+- Coverage: 3 extend rounds (21 suits at 600 frames and the take, each run directly, ~1.4 s) until no new
+  instruction. cloth_oracle --lifted: 21 suits identical over 3600 frames; dev/cloth-arachknight1 identical over
+  3394 frames in 25 of 25 runs. cloth_take: 3393 checks, 0 mismatches (the 44 transforms the step keeps, bitwise);
+  the 121 simulated transforms at most 1.94 m from MSM2's (model space; a cape about 1 m long).
+- Run-to-run: before, about 1 take run in 10 mismatched by one ulp (frames 6, 28, 39, 88), and even matching runs
+  fell into two result classes. The class followed bit 30 of the heap's address exactly (22 runs); not the stack
+  offset, not stale allocation bytes, not mmap or brk shifts. A load check in a scratch build of hcl.inc found it:
+  0x46d6ef0 reads an hclConvexGeometryShape's +0x20 (an hkArray pointer into the tagfile data) as a sphere centre.
+  Fix: havok::Tagfile maps its DATA chunk at a 4 GB boundary (POSIX mmap, Win32 VirtualAlloc for the plugin).
+- The cape still differs (0.3-1.4 m). The IgWindAction's apply 0x2bd75e0 is never reached in our replay; hook
+  cl_wind (spec 6d6a0e7d) records its caller in game with dev/cloth-arachknight2.

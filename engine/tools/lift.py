@@ -1316,6 +1316,10 @@ class Lifter:
                 raise SystemExit(f"vpermilps by register at 0x{i.address - BASE:x}")
             E(f"{{ simd::f32x4 vt = {self.xsrc128(i, s)}; {self.xreg(d)} = simd::shuffle_ps<{k.imm}>(vt, vt); }}")
             return
+        if m == "broadcastss":
+            d, s = ops
+            E(f"{{ simd::f32x4 vt = {self.xsrc32(i, s)}; {self.xreg(d)} = simd::shuffle_ps<0>(vt, vt); }}")
+            return
         if m == "blendvps":
             d, a, b, k = ops
             E(f"{self.xreg(d)} = simd::blendv_ps({self.xreg(a)}, {self.xsrc128(i, b)}, {self.xreg(k)});")
