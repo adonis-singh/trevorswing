@@ -15,6 +15,7 @@
 
 #include "tse/simd.h"
 #include "tse/traffic.h"
+#include "tse/world_process.h"
 #include "../core/lifted/runtime.h"
 #include "../core/lifted/teb.h"
 
@@ -49,6 +50,7 @@ namespace {
 #include "lifted/population_config.inc"
 #include "lifted/vehicle_intelligence_init.inc"
 #include "lifted/population_lod.inc"
+#include "lifted/world_entity.inc"
 
 #include "lifted/dd2140.inc"
 #include "lifted/f7a350.inc"
@@ -61,6 +63,21 @@ namespace {
 TrafficServiceScope::TrafficServiceScope(TrafficServices& services)
     : prior_(trafficServices.exchange(&services,std::memory_order_acq_rel)) {}
 TrafficServiceScope::~TrafficServiceScope() {trafficServices.store(prior_,std::memory_order_release);}
+
+
+void WorldEntityCallback(LiftCpu& cpu,uint64_t target) {
+    switch(liftCode(target)) {
+    case 0xc7f560:fc7f560::lift_c7f560(cpu);return;
+    case 0xc7f580:fc7f560::lift_c7f580(cpu);return;
+    case 0xc7f5a0:fc7f560::lift_c7f5a0(cpu);return;
+    case 0xc7f780:fc7f560::lift_c7f780(cpu);return;
+    case 0xc7f7a0:fc7f560::lift_c7f7a0(cpu);return;
+    case 0xc7f940:fc7f560::lift_c7f940(cpu);return;
+    case 0xc7f950:fc7f560::lift_c7f950(cpu);return;
+    default:liftBadTarget(0xfed690,liftCode(target));
+    }
+}
+
 
 void PopulationJob(LiftCpu& cpu,uint64_t routine) {
     switch(liftCode(routine)) {

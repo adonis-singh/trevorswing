@@ -46,6 +46,10 @@ void RegisterEntityCallback(LiftCpu& cpu);
 // Requires the initialized pool; cached calls retain its native clock/return/register behavior.
 void PopulationPedCount(LiftCpu& cpu);
 
+// Native c7f560/580/5a0/780/7a0/940/950 entity registry callbacks. Virtual tails
+// require the caller-bound TrafficServiceScope, with actual entity/stack inputs.
+void WorldEntityCallback(LiftCpu& cpu,uint64_t target);
+
 // fed690/fed6e0: update registered entities whose flags match mask. The callback table and registry are live
 // boot-owned globals. TLS590 bit0 enables native deferred removals; needs a further0x30c0 bytes of stack there.
 void UpdateEntities(uint64_t rsp, uint32_t mask, uint64_t context, ControlServices& services);
