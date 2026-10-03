@@ -879,3 +879,9 @@ actual/empty/reversed selected joint lists.112 native helper-placement flags
 agree; later4480 binding frames/28,309,504 words/0. Combined5880 checks/0;
 Linux/Windows headcheck PASS. Initialize replaces incomplete Empty0-only part
 setup; cloth config/render hosting remains open. No runtime/Feel claim.
+
+2026-10-03 19:07 msm2-harness: full replay run13 on immutable112749e5 completed all32 pinned
+testset.1003-0354 sessions,266 tests/8512 jobs in13648s.244 differential tests pass,15 have no checks,
+seven fail (118 session results);20,381,008,411 checks/29,650 mismatches. Animation/legacy schema/Zip
+failures remain recorded; unchanged once-oracles skipped. AirTrick15577/0 and SwingKick17079/0 pass
+whole32. Table/logs data/scratch/testset-verify/112749e; details docs/log/testset-verify.md. No Feel claim.

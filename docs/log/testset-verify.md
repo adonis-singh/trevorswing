@@ -468,3 +468,21 @@ run10's 5eed455/head-rerun/run10.log. The only remaining mentions of the old set
 - Live run13 retains its loaded verifier and immutable112749e5 pin;18/32 sessions done at16:05. Current
   failures remain anim_modifier,Run input,JumpLandIdle reset,Idle callee order and Zip processor categories.
   The next verifier invocation will include the new reason; original run13 logs remain its evidence.
+
+## 2026-10-03 19:07 — Run13 finished on its immutable replay snapshot
+
+- Published112749e5be5b0773e82fe3ae266804ad73134d94,32 explicit1003-0354 paths,266 replay tests:
+  all8512 jobs completed in13648s. 244 differential tests pass,15 have no checks,seven fail. Per-session
+  statuses6923 PASS/1420 EMPTY/51 PART/118 FAIL. Total20,381,008,411 checks/29,650 mismatches.
+  Unchanged once-oracles skipped. Service exited0 after saving the table; this is successful collection,
+  not a passing suite. Generated graph/cache/tuning inputs remain pinned despite later cache replacements.
+- Failing tests:anim_swing104036/2 (abilities_ground9663); anim_initanim55328/1 (high_swings5666+234);
+  anim_modifier0 checks/32 missing-hook aborts; state_jump_land_idle22239/37 across17 sessions (legacy
+  winreset+1a0); state_idle_driver67924/29153 across24 sessions (old helper aliases/hold/stance inputs);
+  state_run0 checks/31 missing-frame-input failures; zip_host7399355/457 across12 sessions (processor181).
+  Original logs and failed verdicts retained; no missing input is converted into a passing answer.
+- Whole-set airtrick_host15577/0 and swingkick_host_testset17079/0 remain passing after the earlier native
+  fixes. Zero-check tests stay unverified, including old animgraph/cloth/state_tm captures and empty helper
+  invocations. No traversal row becomes Feel-accepted. Next full set Oct4/00:05 carries repaired specs.
+- Evidence:data/scratch/testset-verify/112749e/{table.txt,results.json,final-audit.json,sessions.json,runs/}.
+  Verification process818812 and service818739 are finished; daily recorder610260 is still waiting.

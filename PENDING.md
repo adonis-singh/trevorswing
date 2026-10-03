@@ -23,8 +23,10 @@ all32 on `ec091726`:232 passing differential tests,71 run-once with checks,51 wi
 Table:`data/scratch/testset-verify/ec09172/table.txt`. Five numeric failures were rechecked on `beabcfae`,all32;
 AirTrick/SwingKick fixes subsequently pass on `d9dc453d`:15,577/17,079 checks,zero mismatches. Remaining
 animation/Zip failures and old input gaps stay explicit in `data/scratch/testset-verify/current-failures`.
-Full replay run13 on immutable `112749e5` is in progress:266 replay tests,all32 pinned paths; unchanged
-run-once oracles skipped. Checkpoints/logs:`data/scratch/testset-verify/112749e`. The set lacks repaired
+Full replay run13 on immutable `112749e5` completed all32 pinned paths and266 replay tests in13648s:
+244 differential pass,15 zero-check,seven failing tests (118 failed session results),20,381,008,411 checks/
+29,650 mismatches. Unchanged run-once oracles skipped. Table/logs:`data/scratch/testset-verify/112749e`.
+Animation/old-schema/Zip failures remain explicit; no Feel acceptance. The set lacks repaired
 late ground/mover/audio/graph-entry inputs; short dev takes cover them without replacing this pin.
 Repaired air-tricks route passes full-union dev capture (nine tricks/no Swim); next daily set Oct4/00:05.
 Details:`docs/log/{msm2-harness,testset-verify}.md`.
