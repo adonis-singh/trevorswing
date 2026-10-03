@@ -9,7 +9,7 @@
   scheduler harness-rec PID610260 waits for Oct4 at00:05 in this worktree. Verify that PID before restarting.
   STOP/DONE/ownerSTOP-aware; hook fatal exits78 without repeating. Keep the primary branch synced before run.
   record_testset publishes in this worktree, then its manifest is committed/queued; do not edit main manually.
-- Full union2763 hooks; GPR8/XMM16 preflight,entry pointer tracking,dynamic stub alignment,bounded nested
+- Full union2764 hooks; GPR8/XMM16 preflight,entry pointer tracking,dynamic stub alignment,bounded nested
   audio-ray sampling and checked range/expression/frame-dt reads are installed. Production fixtures pass
  7012 address/alignment posts plus1004 changing-memory pairs/frame ticks.
   within retains all selected-parent helpers on the same thread, at most one ray-gain parent/gameframe.
@@ -704,3 +704,20 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   calls inside the selected sampled ak_ray_gain are captured,pre/post registers; same parent caller range.
   2764-hook union merge/register-size/scope validation PASS. Game arm/coverage awaits the short natural Swing
   capture,which also carries earlier queued active animset/world inputs. Audit scratch/nightly-hook-audit.json.
+
+## 2026-10-03 16:41 — Natural Swing context inputs
+
+- New dev/swing-contexts keeps old references intact:580 recorded frames,1,303,984,408 bytes,statePASS
+  (3Swing/3SwingJump),772 video frames/45.07fps with clock sync. Viewed nine-frame swing-contexts.jpg:
+  Peter perches,jumps,swings and wall-runs. msm2b released; no game remains.
+- 579 paired obstruction queries and579 sampled gains,571 attenuation pairs/12 null returns,3974 curve pairs,
+ 110 modulation pairs;zero unreadable obstruction/curve/mod dumps,unscoped calls or incomplete pairs.
+  Scope max1 gain/gameframe. Audit swing-context-rays.log; no audio Player/Feel verification claim.
+- Swing entries100/301/481 stack/refs/all8 aset headers readable,counts0/295/895/485/549/21/10/10;
+  class table slot0 unreadable becausecount0,seven nonempty prefixes readable. All57377 anim_advance pre
+  register snapshots readable. Raw input snapshots swing-context-audit.json handed to anim-blend.
+- Native world writer10384 paired calls:ctx/renderCfg/hdrCfg readable,184 view/atmo absent. Every post world
+  dump unreadable at actual/frozen RCX0x7f6e0b215200/0x7f6e0b304900 (exampleaddresses). Handed inputs/regs
+  to engine-render; no output claim. Investigating whether Wine can read host-mapped upload buffers.
+- Launcher first omitted MSM2_OWNER and stopped before any game boot. Verified dead helper,no gamescope,
+  released only our lock and relaunched with correct owner; failed launcher log preserved. No hook retry.
