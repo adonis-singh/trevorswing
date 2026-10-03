@@ -70,6 +70,12 @@ hook ak_ray_atten 4d69ed0
   callers 4db685f-4db6864
   post regs
   post atten rax 0x220
+# Attached context vf8 obstruction enable query (native attenuation oracle; 0x4db67e0 gain pass).
+hook ak_ray_obstruction 4d69170
+  within ak_ray_gain
+  callers 4db67e0-4db7217
+  pre regs
+  post regs
 # Curve and modulation calls nested in the gain pass; retain the incoming output pointer before stack reuse.
 hook ak_ray_curve 4cf34f0
   within ak_ray_gain

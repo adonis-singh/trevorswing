@@ -693,3 +693,14 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Cleanup notice15:33,deadline16:03:34 old dev/*.union.spec files,4369742 bytes,each byte-identical to its
   retained capture/spec.spec. Manifest scratch/msm2-harness/union-cleanup.json lists hashes and retained
   paths. Recheck identity,active jobs/readers and board objections before command rm; recordings stay.
+
+## 2026-10-03 16:26 — Nightly literal hook coverage audit
+
+- 794 distinct literal replay hook names against2763 committed hooks;30 absent names inspected manually:
+ 24 GTA names in separate oracle specs,cloth2 dedicated suit captures,Surface1 dev-only/unregistered,
+ 1 definition-only sentinel,guarded Dive1 legacy alias (bc_pressed already captures1056720),audio1 boundary.
+  Variable-generated hook names are outside this static audit; this is capture preflight,not test verification.
+- Added ak_ray_obstruction4d69170,attached context vf8 observed by native attenuation oracle. Only nested
+  calls inside the selected sampled ak_ray_gain are captured,pre/post registers; same parent caller range.
+  2764-hook union merge/register-size/scope validation PASS. Game arm/coverage awaits the short natural Swing
+  capture,which also carries earlier queued active animset/world inputs. Audit scratch/nightly-hook-audit.json.
