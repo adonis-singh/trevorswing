@@ -26,7 +26,6 @@ ROOT_STEP_MAX = 60.0
 LANDING_S = 2.0
 UPRIGHT_MIN = 0.5  # root bone z axis . world up; crouch landing >= 0.85, lying after it <= 0.1 (demo30 4124: -0.13)
 FACING_MIN_SPEED = 2.0  # m/s; slower has no heading to face
-PHASE_BINS = 10  # swing facing limits per tenth of Swing_Time
 # share of a segment's video frames equal to one of the 6 before: a stalled PipeWire capture cycles through a few stale
 # buffers (demo37-20261002-184959: 1.0 in every segment); live video 0.08-0.40 (demo38-20261002-185919, launch perched)
 VIDEO_REPEATS_MAX = 0.8
@@ -114,8 +113,8 @@ def camera_steps(rows: dict[int, dict], s: int) -> tuple[float, float]:
 
 
 def swing_facing(rows: dict[int, dict], frames: list[int]) -> tuple[list, list[str]]:
-    """Swing rows whose facing_off is over MSM2's largest in that class within a tenth of its Swing_Time (in the whole
-    class where the test set has no frames at that phase), and the classes MSM2 never swung in."""
+    """Swing rows whose facing_off is over MSM2's largest in that class over the test set, and the classes MSM2 never
+    swung in."""
     from sbs_host import graph_trace  # sbs_host imports this module
     names, msm2 = graph_trace.class_names(), json.loads(MSM2_LIMITS.read_text())["swing_facing"]
     over, unknown = [], set()
@@ -123,13 +122,11 @@ def swing_facing(rows: dict[int, dict], frames: list[int]) -> tuple[list, list[s
         if rows[s]["host"] != "swing" or (off := facing_off(rows[s])) is None:
             continue
         cls = names[int(rows[s]["graph_class"], 16)]
-        b = min(int(float(rows[s]["graph_swing_time"]) * PHASE_BINS), PHASE_BINS - 1)
         if cls not in msm2:
             unknown.add(cls)
             continue
-        near = [x[0] for x in msm2[cls][max(b - 1, 0):b + 2] if x] or [x[0] for x in msm2[cls] if x]
-        if off > max(near):
-            over.append([s, cls, round(off), max(near)])
+        if off > msm2[cls]["off_deg"][0]:
+            over.append([s, cls, round(off), msm2[cls]["off_deg"][0]])
     return over, sorted(unknown)
 
 

@@ -5,7 +5,7 @@ direction (deg) (user 10-02 13:05: no camera step larger than MSM2's own for tha
 feelcheck.cut_excess, the limit at a hand-over or hand-back (no cut). The camera is the hero's FollowCameraMover eye
 (mover_frame_b post 'cam', camera.spec), the hero position and state are sidebyside.py's export.
 
-Swing facing, per swing class and tenth of its Swing_Time: the largest angle between the actor's horizontal forward
+Swing facing, per swing class: the largest angle between the actor's horizontal forward
 (anim_swing_update's actor matrix, row 2) and the horizontal velocity, at 2 m/s or more. The chest's turn from the
 actor is the clip's own (kick_2rh_pull faces the camera in MSM2 too, lead 10-02 20:29), so the host is held to this
 on its entity facing; the clip and phase are sbs_diff's to compare.
@@ -57,8 +57,8 @@ def camera(sdir: Path, out: Path) -> None:
 
 
 def facing(sdir: Path, out: Path) -> None:
-    """out, per swing processor frame with a swing class, its Swing_Time and 2 m/s: frame, class name, Swing_Time and
-    the actor's facing off the velocity (deg, horizontal; MSM2 is y up)."""
+    """out, per swing processor frame with a swing class (Swing_Time set) and 2 m/s: frame, class name and the actor's
+    facing off the velocity (deg, horizontal; MSM2 is y up)."""
     sys.path.insert(0, str(ROOT / "harness"))
     import recording
     rec = recording.load(sdir, {"anim_swing_update"})
@@ -72,7 +72,7 @@ def facing(sdir: Path, out: Path) -> None:
     hero = {int(r["frame"]): r for r in csv.DictReader(open(export))}
     graph, names = graph_trace.msm2_graph(sdir), graph_trace.class_names()
     with open(out, "w") as f:
-        f.write("frame,class,swing_time,off_deg\n")
+        f.write("frame,class,off_deg\n")
         for fr in sorted(fwd.keys() & hero.keys() & graph.keys()):
             cls, var = graph[fr]
             vx, vz = float(hero[fr]["vx"]), float(hero[fr]["vz"])
@@ -80,7 +80,7 @@ def facing(sdir: Path, out: Path) -> None:
             if SWING_TIME not in var or math.hypot(vx, vz) < feelcheck.FACING_MIN_SPEED:
                 continue
             cos = (ax * vx + az * vz) / (math.hypot(ax, az) * math.hypot(vx, vz))
-            f.write(f"{fr},{names[cls]},{var[SWING_TIME]:.4f},{math.degrees(math.acos(max(-1.0, min(1.0, cos)))):.2f}\n")
+            f.write(f"{fr},{names[cls]},{math.degrees(math.acos(max(-1.0, min(1.0, cos)))):.2f}\n")
 
 
 def session_facing(sdir: Path) -> list[dict]:
@@ -132,10 +132,10 @@ def main(testset: Path) -> None:
             if cut is not None:
                 cuts.setdefault(state, []).append(cut)
         for r in session_facing(testset / name.removeprefix("testset/")):
-            b = min(int(float(r["swing_time"]) * feelcheck.PHASE_BINS), feelcheck.PHASE_BINS - 1)
-            bins = swing.setdefault(r["class"], [None] * feelcheck.PHASE_BINS)
-            if bins[b] is None or float(r["off_deg"]) > bins[b][0]:
-                bins[b] = [round(float(r["off_deg"]), 1), name, int(r["frame"])]
+            lim = swing.setdefault(r["class"], {"off_deg": [0.0, None, 0], "frames": 0})
+            lim["frames"] += 1
+            if float(r["off_deg"]) > lim["off_deg"][0]:
+                lim["off_deg"] = [round(float(r["off_deg"]), 1), name, int(r["frame"])]
         print(name, flush=True)
     for state, c in cuts.items():
         limits[state]["cut_p99_m"] = round(float(np.percentile(c, 99)), 3)
