@@ -84,6 +84,8 @@ EVENT_TYPES = {
     0xAD5D536A,  # AllowHeroTransitionEvent, AllowedTransitions field 0x6B90827D
     0x74AFCC3F,  # LockHeroTransitionEvent
     0xCFA2C928,  # UnlockHeroTransitionEvent
+    0x2D62526C,  # HandspringExitOnEvent, JumpDriverName 0x3F6B1C39 (JumpLand/RollLand subscriptions)
+    0xB9C3ECE6,  # HandspringExitOffEvent, ResumeStandardJumps 0xB6DB6492
     0x3BFF28C9,  # AllowEarlyTransitionEvent
     0xA959982C,  # SwingAllowKickEvent
     0xBE47E933,  # SwingAllowFlopEvent
