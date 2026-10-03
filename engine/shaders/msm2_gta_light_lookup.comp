@@ -1,0 +1,19 @@
+#version 460
+// Conservative tile rectangles of actual GTA scene light bounds. The original native BRDF does its own exact
+// attenuation/cone tests; a rectangle can add zero-contribution lights but cannot remove a lit surface.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=1,binding=0,std430) readonly buffer Bounds { uvec4 rect[]; } B;
+layout(set=5,binding=0,r32ui) uniform writeonly uimage2DArray nativeLookup;
+layout(push_constant) uniform Params { uint width,height,count; } P;
+void main() {
+    uvec3 p=gl_GlobalInvocationID;
+    if(p.x>=P.width||p.y>=P.height) return;
+    uint mask=0;
+    for(uint b=0;b<32;++b) {
+        uint i=p.z*32+b;
+        if(i>=P.count)break;
+        uvec4 r=B.rect[i];
+        if(p.x>=r.x&&p.y>=r.y&&p.x<r.z&&p.y<r.w)mask|=1u<<b;
+    }
+    imageStore(nativeLookup,ivec3(p),uvec4(mask));
+}

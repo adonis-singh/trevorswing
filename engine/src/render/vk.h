@@ -42,9 +42,11 @@ public:
 
     Buffer buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props);
     void destroy(Buffer& b);
-    // Device-local 2D image with its own allocation and a view over all mips; layers 6 makes a cube and a cube view.
+    // Device-local image and view over all mips. Auto: six layers make a cube, other multiple layers an array;
+    // explicit viewType also permits a six-layer 2D array or one-layer array.
     Image image(VkFormat format, uint32_t w, uint32_t h, uint32_t mips, VkImageUsageFlags usage, VkImageAspectFlags aspect,
-                VkComponentMapping swizzle = {}, uint32_t layers = 1);
+                VkComponentMapping swizzle = {}, uint32_t layers = 1,
+                VkImageViewType viewType = VK_IMAGE_VIEW_TYPE_MAX_ENUM);
     // 2D colour view of one mip of one layer; the caller destroys it.
     VkImageView view(const Image& i, uint32_t mip, uint32_t layer);
     void destroy(Image& i);

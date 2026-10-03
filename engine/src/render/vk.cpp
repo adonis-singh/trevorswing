@@ -168,14 +168,16 @@ void Context::destroy(Buffer& b) {
 }
 
 Image Context::image(VkFormat format, uint32_t w, uint32_t h, uint32_t mips, VkImageUsageFlags usage, VkImageAspectFlags aspect,
-                     VkComponentMapping swizzle, uint32_t layers) {
+                     VkComponentMapping swizzle, uint32_t layers, VkImageViewType viewType) {
     Image im;
     im.format = format;
     im.width = w;
     im.height = h;
     im.mips = mips;
+    if(viewType==VK_IMAGE_VIEW_TYPE_MAX_ENUM)
+        viewType=layers==6?VK_IMAGE_VIEW_TYPE_CUBE:layers>1?VK_IMAGE_VIEW_TYPE_2D_ARRAY:VK_IMAGE_VIEW_TYPE_2D;
     VkImageCreateInfo ic{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    if (layers == 6) ic.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+    if(viewType==VK_IMAGE_VIEW_TYPE_CUBE||viewType==VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)ic.flags=VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
     ic.imageType = VK_IMAGE_TYPE_2D;
     ic.format = format;
     ic.extent = {w, h, 1};
@@ -196,7 +198,7 @@ Image Context::image(VkFormat format, uint32_t w, uint32_t h, uint32_t mips, VkI
     deviceLocalUsed_ += req.size;
     VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vci.image = im.img;
-    vci.viewType = layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
+    vci.viewType = viewType;
     vci.format = format;
     vci.components = swizzle;
     vci.subresourceRange = {aspect, 0, mips, 0, layers};
