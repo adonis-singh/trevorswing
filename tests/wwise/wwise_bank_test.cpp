@@ -2,6 +2,7 @@
 // ends at its size (ReadBank is fatal otherwise). On the hero banks of wwiser_refs.py (data/audio/wwiser), every
 // object's fields equal wwiser's.
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -86,6 +87,9 @@ std::vector<std::string> Lines(const Bank& b) {
     out.push_back(Fmt("%d %x parent=%x ", int(u.type), id, u.parent) + PropsLine(u.props) + " " + RtpcsLine(u.rtpcs) +
                   " states=" + Join(u.stateGroups, ",", [](auto& g) { return Fmt("%x:%zu", g.group, g.states.size()); }) +
                   Fmt(" ducks=%zu fx=%zu mixer=%x", u.ducks.size(), u.fx.size(), u.mixer));
+  for (const auto& [id, g] : b.gameParameters)
+    out.push_back(Fmt("gp %x value=%x ramp=%u/%x/%x bind=%u", id, std::bit_cast<uint32_t>(g.value), g.rampType,
+                      std::bit_cast<uint32_t>(g.rampUp), std::bit_cast<uint32_t>(g.rampDown), unsigned(g.builtIn)));
   std::sort(out.begin(), out.end());
   return out;
 }

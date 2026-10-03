@@ -8,8 +8,10 @@
 #include <functional>
 #include <map>
 #include <numbers>
+#include <set>
 #include <tuple>
 
+#include "msm2/wwise_curve.h"
 #include "msm2/wwise_random.h"
 
 namespace msm2::wwise {
@@ -158,11 +160,18 @@ void Hierarchy::Add(const Bank& bank) {
   for (const auto& [id, a] : bank.actions) actions_[id] = &a;
   for (const auto& [id, s] : bank.states) states_[id] = &s;
   for (const auto& [id, b] : bank.buses) buses_[id] = &b;
+  for (const auto& [id, g] : bank.gameParameters) gameParameters_[id] = &g;
 }
 
 const Bus& Hierarchy::BusAt(uint32_t id) const {
   const auto it = buses_.find(id);
   if (it == buses_.end()) Fail("bus not loaded", id);
+  return *it->second;
+}
+
+const GameParameter& Hierarchy::GameParameterAt(uint32_t id) const {
+  const auto it = gameParameters_.find(id);
+  if (it == gameParameters_.end()) Fail("game parameter not loaded", id);
   return *it->second;
 }
 
@@ -266,7 +275,57 @@ struct Player::Impl {
   std::map<std::tuple<uint64_t, uint32_t, Prop>, Modifier> modifiers;  // object, node, Volume or Pitch
   std::vector<Chain> chains;
   uint64_t chainIds = 0;
+  std::unordered_map<uint64_t, std::unordered_map<uint32_t, float>> rtpcs;  // object (0 global) -> game parameter
+  std::map<const RtpcCurve*, CurveTable> tables;
   std::map<std::string, uint32_t> skipped;
+  std::set<std::pair<const void*, std::string>> noted;
+
+  // Counts `kind` in skipped once per curve or game parameter.
+  void Note(const void* what, const std::string& kind) {
+    if (noted.insert({what, kind}).second) ++skipped[kind];
+  }
+
+  // A game parameter's value for `obj`: the object's, else the global one, else its default.
+  float GameParameterValue(uint64_t obj, uint32_t id) {
+    for (const uint64_t o : {obj, uint64_t(0)})
+      if (const auto values = rtpcs.find(o); values != rtpcs.end())
+        if (const auto v = values->second.find(id); v != values->second.end()) return v->second;
+    const GameParameter& g = h.GameParameterAt(id);
+    if (g.builtIn) Note(&g, "built-in game parameter " + std::to_string(g.builtIn) + ", default used");
+    return g.value;
+  }
+
+  // The sum of the RTPC curves on `params` (additive) at `obj`'s game parameter values. The exe keeps each curve's
+  // last segment to start its search from (0x4cf34f0); the segment found does not depend on it.
+  float RtpcSum(uint64_t obj, const std::vector<RtpcCurve>& curves, std::initializer_list<Param> params) {
+    float sum = 0;
+    for (const RtpcCurve& r : curves) {
+      if (std::find(params.begin(), params.end(), Param(r.param)) == params.end()) continue;
+      if (r.type != 0) {
+        Note(&r, "RTPC curve of type " + std::to_string(r.type) + " (not a game parameter)");
+        continue;
+      }
+      if (r.accum != 2) Fail("RTPC accumulation not ported", r.accum);
+      uint32_t segment = 0;
+      sum += tables.try_emplace(&r, r.curve).first->second.Eval(GameParameterValue(obj, r.rtpc), segment);
+    }
+    return sum;
+  }
+
+  // Notes the RTPC curves on the sound's nodes and buses that the mix does not apply.
+  void NoteUnappliedRtpcs(const Node& sound) {
+    const auto note = [&](const std::vector<RtpcCurve>& curves, std::initializer_list<Param> applied) {
+      for (const RtpcCurve& r : curves)
+        if (std::find(applied.begin(), applied.end(), Param(r.param)) == applied.end())
+          Note(&r, "RTPC curve on parameter " + std::to_string(r.param));
+    };
+    for (const Node* n = &sound; n; n = h.FindNode(n->base.parent))
+      note(n->base.rtpcs, {Param::Volume, Param::Pitch, Param::MakeUpGain, Param::OutputBusVolume});
+    for (const Bus* b = &OutputBus(sound);; b = &h.BusAt(b->parent)) {
+      note(b->rtpcs, {Param::Volume, Param::Pitch, Param::BusVolume, Param::MakeUpGain});
+      if (!b->parent) return;
+    }
+  }
 
   // The step pick of 0x4de3300 with the container's state for `obj` (or its global one); a continuous container
   // starts a chain instead.
@@ -407,6 +466,7 @@ struct Player::Impl {
         ++skipped["media with " + std::to_string(pcm.channels) + " channels (downmix)"];
         continue;
       }
+      NoteUnappliedRtpcs(*v.sound);
       playing.push_back({obj, now + uint64_t(std::lround(v.delay * kRate)), v.sound, &pcm, 0, double(pcm.rate) / kRate,
                          v.volume, v.pitch, v.loop, 0, 0, 0, 0, 0});
     }
@@ -496,15 +556,31 @@ struct Player::Impl {
     return b->device;
   }
 
-  float BusVolume(const Node& sound) const {
+  // The voice's volume in dB beyond its own: OutputBusVolume and the RTPC curves over its nodes, then each bus's
+  // volumes, makeup gain, states and RTPC curves up to the device.
+  float ChainVolume(const Playing& v) {
     float db = 0;
-    for (const Node* n = &sound; n; n = h.FindNode(n->base.parent))
+    for (const Node* n = v.sound; n; n = h.FindNode(n->base.parent))
       db += PropF(n->base.props, Prop::OutputBusVolume) +
-            StateSum(h, n->base.stateGroups, states, {Param::OutputBusVolume});
-    for (const Bus* b = &OutputBus(sound);; b = &h.BusAt(b->parent)) {
-      db += PropF(b->props, Prop::Volume) + PropF(b->props, Prop::BusVolume) +
-            StateSum(h, b->stateGroups, states, {Param::Volume, Param::BusVolume});
+            StateSum(h, n->base.stateGroups, states, {Param::OutputBusVolume}) +
+            RtpcSum(v.obj, n->base.rtpcs, {Param::Volume, Param::MakeUpGain, Param::OutputBusVolume});
+    for (const Bus* b = &OutputBus(*v.sound);; b = &h.BusAt(b->parent)) {
+      db += PropF(b->props, Prop::Volume) + PropF(b->props, Prop::BusVolume) + PropF(b->props, Prop::MakeUpGain) +
+            StateSum(h, b->stateGroups, states, {Param::Volume, Param::BusVolume, Param::MakeUpGain}) +
+            RtpcSum(v.obj, b->rtpcs, {Param::Volume, Param::BusVolume, Param::MakeUpGain});
       if (!b->parent) return db;
+    }
+  }
+
+  // The voice's pitch in cents beyond its own: the RTPC curves over its nodes, then each bus's pitch, states and RTPC
+  // curves.
+  float ChainPitch(const Playing& v) {
+    float cents = 0;
+    for (const Node* n = v.sound; n; n = h.FindNode(n->base.parent)) cents += RtpcSum(v.obj, n->base.rtpcs, {Param::Pitch});
+    for (const Bus* b = &OutputBus(*v.sound);; b = &h.BusAt(b->parent)) {
+      cents += PropF(b->props, Prop::Pitch) + StateSum(h, b->stateGroups, states, {Param::Pitch}) +
+               RtpcSum(v.obj, b->rtpcs, {Param::Pitch});
+      if (!b->parent) return cents;
     }
   }
 
@@ -581,6 +657,12 @@ void Player::SetSwitch(uint64_t obj, uint32_t group, uint32_t value) { impl_->sw
 
 void Player::SetState(uint32_t group, uint32_t value) { impl_->states[group] = value; }
 
+void Player::SetRtpc(uint64_t obj, uint32_t rtpc, float value) {
+  const GameParameter& g = impl_->h.GameParameterAt(rtpc);
+  if (g.rampType) impl_->Note(&g, "game parameter ramping, applied at once");
+  impl_->rtpcs[obj][rtpc] = value;
+}
+
 void Player::PostEvent(uint64_t obj, uint32_t event) { impl_->Post(obj, event, now_); }
 
 const std::map<std::string, uint32_t>& Player::skipped() const { return impl_->skipped; }
@@ -601,8 +683,8 @@ void Player::RenderFrame(std::span<float, 2 * kFrame> out) {
   m.RunChains(end);
   for (auto& v : m.playing) {
     const size_t frames = v.pcm->samples.size() / v.pcm->channels;
-    const float base = std::pow(10.f, (v.volume + m.Modified(v, Prop::Volume, now_) + m.BusVolume(*v.sound)) / 20);
-    const double step = v.rate * std::exp2((v.pitch + m.Modified(v, Prop::Pitch, now_)) / 1200);
+    const float base = std::pow(10.f, (v.volume + m.Modified(v, Prop::Volume, now_) + m.ChainVolume(v)) / 20);
+    const double step = v.rate * std::exp2((v.pitch + m.Modified(v, Prop::Pitch, now_) + m.ChainPitch(v)) / 1200);
     for (uint64_t f = std::max(v.start, now_); f < end && v.pcm; ++f) {
       const size_t i = size_t(v.pos);
       const double t = v.pos - double(i);

@@ -202,8 +202,17 @@ struct Bus {
   std::vector<RtpcCurve> rtpcs;
 };
 
+// A game parameter's global settings (STMG's RTPCRamping, in init): its default value and how changes ramp.
+struct GameParameter {
+  float value;
+  uint32_t rampType;  // AkTransitionRampingType: 0 none, 1 slew rate, 2 filtering over time
+  float rampUp, rampDown;
+  uint8_t builtIn;  // AkBuiltInParam
+};
+
 struct Bank {
   uint32_t id;
+  std::unordered_map<uint32_t, GameParameter> gameParameters;
   std::unordered_map<uint32_t, std::span<const uint8_t>> media;  // DIDX: id -> bytes in DATA (of the caller's buffer)
   std::unordered_map<uint32_t, Node> nodes;
   std::unordered_map<uint32_t, Action> actions;

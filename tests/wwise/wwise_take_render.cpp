@@ -27,6 +27,7 @@ struct Call {
   std::string kind;
   uint64_t obj;
   uint32_t a, b;
+  float value;
 };
 
 void WriteWav(const char* path, const std::vector<float>& stereo) {
@@ -71,8 +72,8 @@ int main(int argc, char** argv) {
   while (std::getline(in, line)) {
     std::istringstream f(line);
     Call c;
-    f >> c.t >> c.kind >> c.obj >> c.a >> c.b;
-    if (c.kind != "rtpc") calls.push_back(c);
+    f >> c.t >> c.kind >> c.obj >> c.a >> c.b >> c.value;
+    calls.push_back(c);
   }
 
   Player player(h, media, 0);
@@ -91,6 +92,7 @@ int main(int argc, char** argv) {
     if (c.kind == "post") player.PostEvent(c.obj, c.a), ++posts;
     if (c.kind == "switch") player.SetSwitch(c.obj, c.a, c.b);
     if (c.kind == "state") player.SetState(c.a, c.b);
+    if (c.kind == "rtpc") player.SetRtpc(c.obj, c.a, c.value);
   }
   render(calls.back().t + 5);
   WriteWav(argv[2], out);

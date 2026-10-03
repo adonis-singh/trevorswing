@@ -126,6 +126,10 @@ for bank in BANKS + BUS_BANKS:
     root = ET.parse(OUT / f"{bank}.xml").getroot()
     hirc = next(o for o in root.iter("object") if o.get("name") == "HircChunk")
     lines = [s for o in child(hirc, "listLoadedItem") if (s := line(o, raw))]
+    for g in (o for o in root.iter("object") if o.get("name") == "RTPCRamping"):
+        raw32 = [struct.unpack_from("<I", raw, int(fields(g, n)[0].get("offset")))[0] for n in ("fValue", "fRampUp", "fRampDown")]
+        lines.append(f"gp {val(g, 'RTPC_ID'):x} value={raw32[0]:x} ramp={val(g, 'rampType')}/{raw32[1]:x}/{raw32[2]:x} "
+                     f"bind={val(g, 'eBindToBuiltInParam')}")
     (OUT / f"{bank}.txt").write_text("\n".join(sorted(lines)) + "\n")
     (OUT / f"{bank}.xml").unlink()
     print(bank, len(lines))

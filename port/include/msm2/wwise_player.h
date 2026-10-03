@@ -49,6 +49,7 @@ class Hierarchy {
   const Action& ActionAt(uint32_t id) const;  // fatal when not loaded
   const State& StateAt(uint32_t id) const;    // fatal when not loaded
   const Bus& BusAt(uint32_t id) const;        // fatal when not loaded
+  const GameParameter& GameParameterAt(uint32_t id) const;  // fatal when not in a loaded bank (init)
 
  private:
   std::unordered_map<uint32_t, const Node*> nodes_;
@@ -56,6 +57,7 @@ class Hierarchy {
   std::unordered_map<uint32_t, const Action*> actions_;
   std::unordered_map<uint32_t, const State*> states_;
   std::unordered_map<uint32_t, const Bus*> buses_;
+  std::unordered_map<uint32_t, const GameParameter*> gameParameters_;
 };
 
 struct Gamesyncs {
@@ -105,6 +107,9 @@ class Player {
   ~Player();
   void SetSwitch(uint64_t obj, uint32_t group, uint32_t value);
   void SetState(uint32_t group, uint32_t value);
+  // A game parameter's value on `obj` (0: global); a voice reads its object's value, else the global one, else the
+  // default from init.
+  void SetRtpc(uint64_t obj, uint32_t rtpc, float value);
   void PostEvent(uint64_t obj, uint32_t event);
   // Mixes the next audio frame (kFrame stereo frames, interleaved) into `out`: each sound resampled linearly by its
   // pitch, a mono one on both channels at -3 dB.
@@ -113,8 +118,10 @@ class Player {
   // What was not ported and did nothing, with counts: sounds whose bus chain ends on a device other than the speakers
   // (the controller's haptics: every Seismix sound), sounds from a source plugin (SoundSeed Woosh 0x00780002, Sine
   // 0x00640002) or with more than 2 channels (no downmix), continuous containers ended by a child that rendered nothing,
-  // power crossfades (played linear), game parameter actions (RTPCs are not ported), set/reset actions on a bus, and
-  // transitions on a curve other than linear (applied at once).
+  // power crossfades (played linear), game parameter actions, set/reset actions on a bus, transitions on a curve other
+  // than linear (applied at once); per curve or game parameter once: RTPC curves on parameters other than volume,
+  // makeup gain, pitch, output bus volume (nodes) and bus volume (buses), RTPC curves not on a game parameter, game
+  // parameter ramping (applied at once) and built-in game parameters (their default used).
   const std::map<std::string, uint32_t>& skipped() const;
 
  private:

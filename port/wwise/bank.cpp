@@ -436,6 +436,34 @@ Attenuation ReadAttenuation(Reader& r, uint32_t id) {
   return a;
 }
 
+// CAkBankMgr::ProcessGlobalSettingsChunk up to the game parameters (the state and switch groups are skipped).
+void ReadGlobalSettings(Reader r, Bank& b) {
+  r.U16();
+  r.F32();
+  r.U16();
+  r.U16();
+  for (uint32_t i = 0, n = r.U32(); i < n; i++) {
+    r.U32();
+    r.U32();
+    for (uint32_t k = 0, t = r.U32(); k < t; k++) r.U32(), r.U32(), r.U32();
+  }
+  for (uint32_t i = 0, n = r.U32(); i < n; i++) {
+    r.U32();
+    r.U32();
+    r.U8();
+    for (uint32_t k = 0, t = r.U32(); k < t; k++) r.F32(), r.U32(), r.U32();
+  }
+  for (uint32_t i = 0, n = r.U32(); i < n; i++) {
+    const uint32_t id = r.U32();
+    GameParameter& g = b.gameParameters[id];
+    g.value = r.F32();
+    g.rampType = r.U32();
+    g.rampUp = r.F32();
+    g.rampDown = r.F32();
+    g.builtIn = r.U8();
+  }
+}
+
 }  // namespace
 
 Bank ReadBank(std::span<const uint8_t> bnk) {
@@ -454,6 +482,7 @@ Bank ReadBank(std::span<const uint8_t> bnk) {
     if (!std::memcmp(&bnk[at], "DIDX", 4)) didx = body;
     if (!std::memcmp(&bnk[at], "DATA", 4)) data = body;
     if (!std::memcmp(&bnk[at], "HIRC", 4)) hirc = body;
+    if (!std::memcmp(&bnk[at], "STMG", 4)) ReadGlobalSettings(Reader{body}, b);
     at += 8 + size;
   }
   for (Reader r{didx}; r.p < didx.size();) {

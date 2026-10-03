@@ -129,8 +129,23 @@ drawn position (a fraction of the sound when relative); Set/ResetPitch and Set/R
 and object (absolute or offset values, reset to 0) that ramps over the transition time and adds to every voice
 under the node; a play action's transition time is a fade-in. Each audio frame a voice's gain adds OutputBusVolume
 (prop 0x18, state param 0x2b) over its nodes and Volume + BusVolume (0x00, 0x05) with their states up the bus
-chain from the nearest node's output bus. Media come from the bank or, streamed, from the
+chain from the nearest node's output bus, plus the RTPC curves on Volume, MakeUpGain and OutputBusVolume (nodes) or
+Volume, BusVolume and MakeUpGain (buses); its pitch adds the Pitch curves of its nodes and Pitch with its states and
+curves up the bus chain. Media come from the bank or, streamed, from the
 asset `0xE000000000000000 | media id`. The mix resamples linearly by pitch and puts mono on both channels at -3 dB.
+
+RTPC curves are the exe's CAkConversionTable {GraphPoint* points; u32 count; u32 scaling}, ported exactly in
+`port/wwise/curve.cpp` (`msm2/wwise_curve.h`). Build 0x4cf39e0 (copies at 0x4d0abb0 and 0x4de66b0) allocates
+(n + 2) x 20 bytes: the 12-byte points with sentinels {-FLT_MAX, first y, constant} and {FLT_MAX, last y, constant}
+around them, then 8 bytes {a, b} per segment, b = dy and a = 1 / dx, then by interpolation: constant a = 0, linear
+a = dy / dx, sine and sine-recip a x pi/2, S-curve and inverted S-curve a x pi, log1 b x -0.5, exp1 b x 0.5. Eval
+0x4cf34f0 walks from the cached segment, takes t = (x - from) a and, through the jump table at 0x4cf39b8, returns
+t + y (linear, constant) or the segment's polynomial; the scaling then maps the value: 2 (dB, values in [-1, 1])
+sign x -20 log10(1 - |v|) with a bit-trick log, 3 a fast 10^v (0 below -37), 4 that of v x 0.05. Every hero
+Volume curve is scaled 2 and additive (accumulation 2). A curve's x is its game parameter's value on the voice's game
+object, else the global value (game object 0), else the default from init's STMG chunk (u16 filter behaviour, f32
+volume threshold, u16, u16, state groups, switch groups, then u32 n x {id, f32 value, u32 ramp type, f32 up, f32
+down, u8 built-in}).
 
 Only voices whose bus chain ends on init's "System" device 3859886410 (plugin 0x00AE0007) are mixed. init has
 three more devices: Wwise Motion 1156359885 (0x01FB0007, the controller's haptics; its top bus is 991002117),
@@ -157,7 +172,8 @@ its chain. Stop actions end the chains under their target.
 
 Not ported, counted by `Player::skipped`: the output to the other devices, source plugins (SoundSeed Woosh
 0x00780002, Sine 0x00640002), media with more than 2 channels (downmix), game parameter
-actions and RTPC curves, set/reset actions on buses, HDR (every hero sound reaches the speakers through HDR bus
+actions, game parameter ramping (applied at once), built-in game parameters (default used), RTPC curves on other
+parameters or of a type other than a game parameter, set/reset actions on buses, HDR (every hero sound reaches the speakers through HDR bus
 3587590657: threshold 0, ratio 2, release 0.05 s), ducking, fade curves other than linear (applied at once),
 attenuation and positioning, effects. Node props with a range still use the mean of the range. The 0x00830402
 sounds name a CAkFxCustom with a 774-byte block of synthesis parameters (frequencies, gains, envelopes) and no
@@ -172,8 +188,13 @@ registers at 0xaaaf718 (create 0x4e71ef0, params 0x4e73100).
 `wwise_bank_test` reads all 3,018 soundbanks in the install (`data/msm2/asset_list.txt`): every object it reads ends
 at its section size (383,000 objects with 1,353 buses; 87,526 events, the same count as a Python HIRC scan).
 `tests/wwise/wwiser_refs.py` writes 13 hero banks and `init` with one line of fields per object from wwiser's XML dump
-(prop values as the raw u32 at wwiser's offsets) to `data/audio/wwiser`. The test prints the same fields from its
-structs: 29,677 objects, 0 lines differ.
+(prop values as the raw u32 at wwiser's offsets, and init's STMG game parameters) to `data/audio/wwiser`. The test
+prints the same fields from its structs: 30,070 objects, 0 lines differ.
+
+`wwise_curve_oracle` builds 100,000 random curves (1-8 points, every interpolation, scalings 0-4) through the exe's
+0x4cf39e0 and the port, compares the built tables byte for byte, and evaluates each at 50 points through 0x4cf34f0
+and `CurveTable::Eval`: 0 built differently, 5,000,000 evaluations, 0 mismatched. Planted changes (log1's b factor,
+the S-curve's clamp) fail it with 35,828 tables and 2,020 evaluations.
 
 `tests/wwise/vgmstream_refs.py` writes every Vorbis and Opus medium of the hero traversal (shared, spiderpete,
 spidermiles), foley and footstep (spih, spim_classic) banks, whole, with vgmstream-cli's `-i` decode (loops ignored)
@@ -201,6 +222,7 @@ take's audio.wav clock) to `data/audio/takes/<session>.tsv`; `wwise_take_render`
 from `init` and the 14 banks into a wav. dev/abilities_ground (925 posts, 185 s): the hero sounds' bursts fall
 where the take's do; continuous container 358944329 (crossfade amp, 1 s, forever) starts 23 times, each ended by
 the take's stops, the longest running children 2-8 from 112 to 128 s; 202856219 (trigger rate) ends at its child,
-which goes to Wwise Motion. 373 voices go to Wwise Motion (295 Seismix, 78 media). The take also has the city bed,
-and ours is 7.7 dB louder on average (mean -25.8 dB against -33.5, peaks clipping; -18.8 with the Motion voices,
--17.2 before bus volumes) with no HDR, attenuation or RTPCs.
+which goes to Wwise Motion. 373 voices go to Wwise Motion (295 Seismix, 78 media). The take sets 17 game
+parameters on the 3 hero objects. The take also has the city bed, and ours is 7.1 dB louder on average (mean
+-26.4 dB against -33.5; -25.8 before RTPC curves, -18.8 with the Motion voices, -17.2 before bus volumes) with no
+HDR or attenuation; 30 RTPC curves on parameters 3, 4, 16, 17, 24, 29-32, 36 and 38-40 are not applied.
