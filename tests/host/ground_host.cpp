@@ -128,7 +128,7 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
   st::TransitionManager tm{};
   HostAim aim(anim);
   msm2::tracker::Tracker trk{};
-  const msm2::abilitylock::Lock lock{};
+  msm2::abilitylock::Lock lock{};
   ground.reset();
   const Vec3 start{0.0f, 0.0f, 0.0f};
   *mover.mover = heroMover;
@@ -226,6 +226,75 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
 }
 #endif
 
+void landingScenario(const char* tuning, const char* buttons, const char* graph, const char* moverTuning, bool hard) {
+  Floor floor;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  msm2::mover::MoverStandard state;
+  loadHeroMover(moverTuning, state);
+  HostSurfaces surfaces;
+  HostMover mover;
+  mover.world = &floor;
+  mover.mover = &state;
+  mover.surfaces = &surfaces;
+  mover.actor = msm2::BasisFromDirPos({0, 0, 0}, {0, 0, 1}, {0, 1, 0});
+  mover.place({0, 0, 0});
+  uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
+  HostRun run(tuning, anim, mover, rng);
+  if (!run.tuning().landLimits) {
+    std::printf("ground_landing: legacy tuning has no landing limits; scenario not run\n");
+    return;
+  }
+  HostGround ground(anim, mover, run, rng);
+  HostTmInput input(buttons);
+  InputHost ih;
+  HostAim aim(anim);
+  msm2::tracker::Tracker tracker{};
+  msm2::abilitylock::Lock lock{};
+  msm2::dropoff::DropoffHunter dropoff{};
+  msm2::dropoff::init_dropoff(dropoff);
+  msm2::dropoff::activate_dropoff(dropoff, reinterpret_cast<const float(*)[4]>(&mover.actor));
+  st::TransitionManager tm{};
+  Host host;
+  host.anim = &anim;
+  host.mover = &state;
+  host.dt = 1.0f / 30.0f;
+  auto data = st::MakeJumpLandIdleData(0);
+  data.fallDist = hard ? 8.0f : 1.0f;
+  data.vy = hard ? -15.0f : -3.0f;
+  data.f4e = data.f4f = 1;
+  data.f51 = uint8_t(hard);
+  data.idle.stance = 1;
+  int idle = -1;
+  for (int f = 0; f < 180; ++f) {
+    const double now = 100.0 + double(f + 1) * host.dt;
+    input.frame({}, input.startTime() + double(f + 1) * host.dt, host.dt);
+    st::TmSet<Mat4>(tm, 0x6e0, mover.actor);
+    st::TmSet<Vec3>(tm, 0x740, Vec3{0, 0, 1});
+    tm.heroVel = st::MoverVelocity(*reinterpret_cast<const st::MoverStandard*>(&state), true);
+    st::FrameClock clock{};
+    clock.now = now;
+    clock.frameDt = clock.inputDt = host.dt;
+    clock.frameValue = float(f);
+    input.update(tm, clock, ih);
+    mover.frameDt(host.dt);
+    GroundFrame frame{now, host.dt, host.dt, kCamera, 0, 0, &tm, &input, &ih, &aim, &tracker, &lock, &dropoff};
+    if (f == 0) ground.enterLanding(frame, data, host);
+    else if (!ground.frame(frame, host)) fail(Kind::Stand, f, "landing handed back to external locomotion");
+    if (f == 0 && ground.state() != HostGround::State::JumpLandIdle)
+      fail(Kind::Stand, f, "landing did not enter its native state");
+    if (ground.state() == HostGround::State::Idle && idle < 0) idle = f;
+    surfaces.frame(floor, state.position, host.dt);
+    mover.step(host.dt);
+    if (!(std::fabs(mover.actor.r[3].y) < 0.01f && mover.actor.r[1].y > 0.999f))
+      fail(Kind::Stand, f, "landing leaves the floor or tilts");
+    if (!anim.heroGraph().Current(0)) fail(Kind::Stand, f, "landing has no native graph class");
+  }
+  if (idle < 1) fail(Kind::Stand, idle, "landing never returned to Idle");
+  if (msm2::abilitylock::Locked(lock, 0, 107.0)) fail(Kind::Stand, 179, "landing retains its hard-land lock");
+  std::printf("ground_landing: %s enters JumpLandIdle, returns Idle at %d, upright for 180 frames\n",
+              hard ? "hard" : "soft", idle);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -268,6 +337,8 @@ int main(int argc, char** argv) {
   if (go.runFrame < 0 || go.runFrame > 40) fail(Kind::Go, go.runFrame, "not in Run within 10 frames of the push");
   if (!(go.runDist >= 1.0f)) fail(Kind::Go, go.idleFrame, "under 1 m along +z");
   if (go.idleFrame < 0 || go.idleFrame > 90 + 45) fail(Kind::Go, go.idleFrame, "not back in Idle within 1.5 s");
+  landingScenario(argv[1], argv[2], argv[3], argv[4], false);
+  landingScenario(argv[1], argv[2], argv[3], argv[4], true);
 #ifdef TS_GROUND_TRAVERSAL
   if (argc == 6) {
     traversalScenario(argv[5], argv[3], false);

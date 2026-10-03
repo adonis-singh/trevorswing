@@ -22,6 +22,7 @@
 #include "msm2/dropoff.h"
 #include "msm2/state.h"
 #include "msm2/state_idle.h"
+#include "msm2/state_jump_land_idle.h"
 #include "msm2/tracker.h"
 #include "tminput.h"
 #include "traversal.h"
@@ -45,7 +46,7 @@ struct GroundFrame {
     TmInputHost* inputHost;              // StickWorldDirection's hero reads
     HostAim* aim;                        // [cache+0x118] AimAngleGeneratorLocal
     msm2::tracker::Tracker* tracker;     // [cache+0x250] HeroTraversalTracker
-    const msm2::abilitylock::Lock* lock;  // [cache+0x60] HeroAbilityLock
+    msm2::abilitylock::Lock* lock;        // [cache+0x60] HeroAbilityLock
     const msm2::dropoff::DropoffHunter* dropoff;  // the hero's DropoffHunter after this frame's collect
 };
 
@@ -80,7 +81,7 @@ public:
 
 class HostGround {
 public:
-    enum class State { None, Idle, Run };
+    enum class State { None, Idle, Run, JumpLandIdle };
 
     // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8). The stance tags come from run's tuning (gaitEnum).
     HostGround(SwingAnim& anim, HostMover& mover, HostRun& run, uint32_t (&rng)[4]);
@@ -89,6 +90,7 @@ public:
     void reset();
     // HeroStateIdle from another state's TM +0x68 TransitionIdle 0x1103080; false when it declined.
     bool enterIdle(const GroundFrame& f, const msm2::state::TransitionIdleArgs& a, GroundHost& h);
+    void enterLanding(const GroundFrame& f, const msm2::state::JumpLandIdleData& data, GroundHost& h);
     // One frame of the active state. false: it was left through `h` and nothing else of it ran.
     bool frame(const GroundFrame& f, GroundHost& h);
 

@@ -11,9 +11,10 @@ HeroTraversalConfig +0x1cc0 (rn_trav), the slope rate SharedHeroConfig +0xd90 (r
 [[0x9e9ba70] +0x20] with its count [0x9e9ba70] +0xc (run_paction), and the processor's variant container (rn_vf32:
 count +0x10) with every variant 0x1eff7d0 (rn_variant by index rdx).
 
-File (little endian): "TSRN0001", speed configs (3 x 0x38: walk, run, sprint), steering configs (3 x 0x48), speed
+File (little endian): "TSRN0002", speed configs (3 x 0x38: walk, run, sprint), steering configs (3 x 0x48), speed
 table (0x48), momentum (4 f32), slope rate (f32), enum count (u32) and hashes (u32 each), variant count (u32) and
-variants (0x10 each).
+variants (0x10 each), then the landing fall/speed limits (2 f32, 0x144c000). TSRN0002 reads FlavorAnim
+from idle_flavor and its optional idle_flavorovr; an unreadable non-null override is an error.
 """
 import struct
 import sys
@@ -25,7 +26,8 @@ import recording  # noqa: E402
 
 CFGS = [("gm_walkcfg", 0x38), ("gm_speedcfg", 0x38), ("gm_sprintcfg", 0x38),
         ("gm_steerwalk", 0x48), ("gm_steercfg", 0x48), ("gm_steersprint", 0x48)]
-HOOKS = {n for n, _ in CFGS} | {"rn_tblbase", "rn_trav", "rn_shared", "run_paction", "rn_vf32", "rn_variant"}
+HOOKS = {n for n, _ in CFGS} | {"rn_tblbase", "rn_trav", "rn_shared", "run_paction", "rn_vf32", "rn_variant",
+                             "idle_flavor", "idle_flavorovr"}
 
 
 def calls(path):
@@ -37,6 +39,10 @@ def calls(path):
             continue
         h = rec.hooks[c.hook]
         labels = {d.id: ("post " if d.phase else "pre ") + d.label for d in h.dumps}
+        if h.name == "idle_flavorovr" and c.phase == 1:
+            for x in c.dumps:
+                if labels[x.id] == "post ovr" and not x.ok and x.addr:
+                    raise SystemExit(f"{path} frame {c.frame}: unreadable non-null FlavorAnim override")
         yield h.name, c.tid, c.phase, c.frame, {labels[x.id]: bytes(x.data) for x in c.dumps if x.ok}
 
 
@@ -62,6 +68,11 @@ def main():
                 same("momentum", d["post mom"], where)
             elif phase == 1 and name == "rn_shared":
                 same("slope", d["post rate"], where)
+            elif phase == 1 and name == "idle_flavor":
+                same("land", d["post cfg"][0x28:0x30], where)
+            elif phase == 1 and name == "idle_flavorovr":
+                ovr = d.get("post ovr")
+                same("landOverride", ovr[0x70:0x78] if ovr and ovr[0x60] else b"", where)
             elif phase == 0 and name == "run_paction":
                 n = struct.unpack("<I", d["pre enumn"])[0]
                 if n * 4 > len(d["pre enums"]):
@@ -73,7 +84,7 @@ def main():
                 variant[tid] = recording.regs(d["pre regs"])["rdx"] & 0xffffffff
             elif phase == 1 and name == "rn_variant":
                 same(f"variant{variant.pop(tid)}", d["post v"], where)
-    keys = [n for n, _ in CFGS] + ["table", "momentum", "slope", "enums", "variants"]
+    keys = [n for n, _ in CFGS] + ["table", "momentum", "slope", "enums", "variants", "land", "landOverride"]
     missing = [k for k in keys if k not in got]
     if missing:
         raise SystemExit(f"no {', '.join(missing)} in the sessions")
@@ -81,8 +92,9 @@ def main():
     absent = [i for i in range(count) if f"variant{i}" not in got]
     if absent:
         raise SystemExit(f"variants {absent} of {count} never read")
-    blob = b"TSRN0001" + b"".join(got[n] for n, _ in CFGS) + got["table"] + got["momentum"] + got["slope"]
+    blob = b"TSRN0002" + b"".join(got[n] for n, _ in CFGS) + got["table"] + got["momentum"] + got["slope"]
     blob += got["enums"] + got["variants"] + b"".join(got[f"variant{i}"] for i in range(count))
+    blob += got["landOverride"] or got["land"]
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(blob)
     mom = struct.unpack("<4f", got["momentum"])

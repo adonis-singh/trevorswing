@@ -55,7 +55,9 @@ std::unique_ptr<RunTuning> loadRunTuning(const std::string& path) {
     if (!in) throw std::runtime_error("loadRunTuning: cannot open " + path);
     char magic[8];
     readAll(in, magic, 8, path);
-    if (std::memcmp(magic, "TSRN0001", 8)) throw std::runtime_error("loadRunTuning: not TSRN0001: " + path);
+    const bool landing = std::memcmp(magic, "TSRN0002", 8) == 0;
+    if (!landing && std::memcmp(magic, "TSRN0001", 8))
+        throw std::runtime_error("loadRunTuning: not TSRN0001/2: " + path);
     auto t = std::make_unique<RunTuning>();
     readAll(in, t->speed, 3, path);
     readAll(in, t->steer, 3, path);
@@ -69,6 +71,11 @@ std::unique_ptr<RunTuning> loadRunTuning(const std::string& path) {
     readAll(in, &n, 1, path);
     t->variants.resize(n);
     readAll(in, t->variants.data(), n, path);
+    if (landing) {
+        RunTuning::LandLimits limits;
+        readAll(in, &limits, 1, path);
+        t->landLimits = limits;
+    }
     if (in.peek() != std::char_traits<char>::eof()) throw std::runtime_error("loadRunTuning: trailing bytes " + path);
     return t;
 }

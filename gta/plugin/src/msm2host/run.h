@@ -17,6 +17,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,8 @@ struct RunTuning {
     float slopeRate;                     // SharedHeroConfig 0x107df40 +0xd90
     std::vector<uint32_t> gaitEnum;      // [[0x9e9ba70] +0x20]
     std::vector<msm2::state::RunVariant> variants;  // processor vf32 0x1301c40's container (0x1eff7d0)
+    struct LandLimits { float fall, speed; };  // 0x144c000: FlavorAnim.LandData +8/+12, or the enabled override
+    std::optional<LandLimits> landLimits;      // TSRN0002; legacy snapshots cannot host a landing
 };
 std::unique_ptr<RunTuning> loadRunTuning(const std::string& path);
 
