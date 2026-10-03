@@ -1451,3 +1451,34 @@ next_ command-tree pose, retaining that queue and setting entity/prior from it;
 InstancePose is the fallback only before any native queue exists. This preserves
 layer blends instead of reevaluating a single current class. Hosting and actual
 render checks remain lead-owned.
+
+
+2026-10-04 00:19 — Shared frame root and first queued pose checks
+
+Shared committed ca5ffcddd0f468cdf9ef3aea9badac3c8bcce795 Linux/all-targets and Windows plugin headcheck PASS.
+Published pose_oracle/Peter and Miles each2,000 native trees pass (2,296,000 checks total), including entity
+matrices, all locators, interval roots and the new original frame executor/local block. Each hero's native
+root-only sweep50,000 trees/250,000 checks0; the same portable-source sweeps100,000 trees/500,000 checks0.
+Across each100,000-tree pair:137,788 descending windows,34,514 loops,34,240 reverse,34,280 held,49,900 mirrors,
+200,338 blends and85,440 subtree marks; every seventh tree has no mark. No interval query implementation changed.
+
+Published CTest pose_oracle/pose_oracle_miles/beam_host/run_host/ground_host/launch_host/wallcrawl_host all7 PASS;
+Miles run_host also PASS. The additional wallrun CTest fixture cannot find its untracked virtualenv inside the
+published source snapshot; the failed log is retained. Ran that exact published gen_box_ledge.py with the
+existing main volumes/.venv Python, then the same published wallrun_host/arguments:118 checks/0 mismatches.
+No private whole-tree build or environment/source substitute. Logs scratch/anim-blend/frame-root/shared-*.log,
+wallrun-{fixture,host}.log and matching exit files.
+
+The shared first-pose lifecycle retains all12 original Peter/Miles class/time cases and adds4 real two-instance
+transition blends. initializePose after frameStart promotes the existing next_ into current/prior, retains the
+queue, and produces the same entity matrices as the normal next-frame handoff; node blobs, clocks, weights,
+frame root and events remain unchanged. Before a queue exists, the current InstancePose fallback remains.
+Existing live poses are retained. Evidence frame-root/initial-lifecycle.log. No runtime render or Feel claim.
+
+Character-audio handoff: SoundEvent's native loader2fadee0 tail-calls30a38f0 with descriptor9fd91f0; scalar string
+branch30a3772 calls30c91f0. That function reads length then serialized hash with309f8a0 and writes hash to its
+DDLString+c at30c9270; TriggerLocator starts168, so its raw hash is174. ConfigNode.stringHash already preserves
+that source word. Action member9's descriptor chain9fd91f0+50[9]→9fd8da0→832d5b0 has count4, name pointers+28
+and hash words+20: kSoundEventActionPlay/Pause/Resume/Stop map0/1/2/3 with87e724f8/9d933326/be3f2db4/6038ecf4.
+Native30a37c5 selects the enum descriptor and30bcfd0 returns its hash's first index, orffffffff if absent.
+Read-only disassembly in leaf-audit/ddl-{read-all,final,load-proofs}.asm; no audio/common-reader edits made.
