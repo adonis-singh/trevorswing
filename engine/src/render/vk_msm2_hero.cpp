@@ -1,6 +1,8 @@
 #include "vk_msm2_hero.h"
 #include "vk_msm2_composite.h"
 
+#include "msm2/programs.h"
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
