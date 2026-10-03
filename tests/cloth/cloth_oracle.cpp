@@ -139,7 +139,8 @@ size_t g_tasksRun = 0;
 MSABI uint32_t s_threads() { return 1; }
 // The frame's step on one thread: hclWorld::step, then its tasks, Post tasks last, each released after it ran.
 MSABI void s_step(void*, void* world, float dt, void* memory, void*, uint32_t) {
-  alignas(16) static uint8_t queue[0x1000];
+  alignas(16) uint8_t queue[0x4c8]{};
+  exe<void*(MSABI*)(void*)>(0x4798040, queue);
   g_tasks.clear();
   exe<void(MSABI*)(void*, void*, uint32_t, float, void*)>(kWorldStep, world, queue, 1, dt, memory);
   const uint64_t postVt = ts::Oracle::get().exe.base + kPostTaskVt;
@@ -152,6 +153,8 @@ MSABI void s_step(void*, void* world, float dt, void* memory, void*, uint32_t) {
     exe<void(MSABI*)(void*)>(kRemoveReference, t);
   }
   g_tasksRun += g_tasks.size();
+  exe<void(MSABI*)(void*)>(0x4798b60, queue);
+  exe<void(MSABI*)(void*)>(0x47980b0, queue);
 }
 
 size_t g_nativeAllocations = 0;

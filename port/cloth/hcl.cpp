@@ -76,7 +76,6 @@ void clothHeapFree(uint64_t p) { clothFree(p); }
 // The hkTaskQueue hclWorld::step adds to (0x4798570(queue, &handle, task, priority)): the tasks in order, each
 // referenced as 0x47816a0 does (+0x10 count, when +8 is set), the handle their index.
 std::vector<uint64_t> g_tasks;
-alignas(16) uint8_t g_queue[0x1000];
 uint64_t clothAddTask(uint64_t handle, uint64_t task) {
   if (*reinterpret_cast<uint64_t*>(task + 8)) ++*reinterpret_cast<uint64_t*>(task + 0x10);
   const uint16_t h = uint16_t(g_tasks.size());
@@ -150,8 +149,11 @@ uint64_t processOf(uint64_t task) {
 
 // Post tasks run last; each task is released after it ran.
 void clothStep(uint64_t world, float dt, uint64_t memory) {
+  // hkTaskGraph 0x4798040 owns inline arrays; vf3 0x4798b60 resets dependency edges after completion.
+  alignas(16) uint8_t queue[0x4c8]{};
+  f461f0a0::clothTaskGraphCtor(queue);
   g_tasks.clear();
-  f461f0a0::clothWorldStep(ptr(world), g_queue, 1, dt, ptr(memory));
+  f461f0a0::clothWorldStep(ptr(world), queue, 1, dt, ptr(memory));
   std::stable_partition(g_tasks.begin(), g_tasks.end(), [](uint64_t t) { return processOf(t) != kPostProcess; });
   for (uint64_t t : g_tasks) {
     const void* task = ptr(t + 0x20);
@@ -165,6 +167,8 @@ void clothStep(uint64_t world, float dt, uint64_t memory) {
     f461f0a0::clothRemoveReference(ptr(t));
   }
   g_tasksRun += g_tasks.size();
+  f461f0a0::clothTaskGraphReset(queue);
+  f461f0a0::clothTaskGraphDtor(queue);
 }
 
 }  // namespace lifted

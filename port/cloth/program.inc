@@ -567,6 +567,9 @@ alignas(16) uint32_t kProgram8ad4180[] = {0x00000000u, 0x80000000u, 0x80000000u,
 // 0x8ad4190: 0x479356b, 0x4793963.
 alignas(16) uint32_t kProgram8ad4190[] = {0x80000000u, 0x00000000u, 0x80000000u, 0x80000000u};
 
+// 0x8ad41e0: 0x4798056, 0x47980c4.
+const uint64_t kProgram8ad41e0[] = {0x478a1f0ull, 0x47981f0ull, 0x47814a0ull, 0x4798b60ull};
+
 // 0x8bd2988: hknpRefDragProperties.
 const uint64_t kProgram8bd2988[] = {0x49f82c0ull, 0x49f83c0ull, 0x47814a0ull};
 
@@ -854,6 +857,7 @@ const ProgramEntry kProgram[] = {
     {0x8ac58e0, 16, &kProgram8ac58e0},
     {0x8ad4180, 16, &kProgram8ad4180},
     {0x8ad4190, 16, &kProgram8ad4190},
+    {0x8ad41e0, 32, &kProgram8ad41e0},
     {0x8bd2988, 24, &kProgram8bd2988},
     {0x8bd8120, 24, &kProgram8bd8120},
     {0x8bd9bd8, 24, &kProgram8bd9bd8},

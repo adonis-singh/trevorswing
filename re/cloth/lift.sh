@@ -32,6 +32,9 @@ data/venv/bin/python re/lift_msm2.py 0x461f0a0 clothTaskProcess 'rcx:ptr->void' 
   --entry 0x2bdf700=clothWorldGravity='rcx:ptr,rdx:ptr->void' \
   --entry 0x2bdf800=clothRemoveRecord='rcx:ptr,edx:u32->void' \
   --entry 0x454c1c0=clothWorldDtor='rcx:ptr->void' \
+  --entry 0x4798040=clothTaskGraphCtor='rcx:ptr->rax' \
+  --entry 0x4798b60=clothTaskGraphReset='rcx:ptr->void' \
+  --entry 0x47980b0=clothTaskGraphDtor='rcx:ptr->void' \
   --call 0x308fcf0='g[0] = 1;' \
   --call 0x308fab0='wr<uint32_t>(g[2], 0); wr<uint32_t>(g[8], 0); g[0] = 1;' \
   --call 0x2af35f0='g[0] = g[1];' --call 0x2af3660='' \
