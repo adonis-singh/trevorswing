@@ -69,6 +69,16 @@ hook flare_draw b602b0
   pre flare rcx 0x1b0
   pre color r8 0xc
   pre light [rsp+0x28] 0x10
+  pre effects [rcx+0xb8+0x58*w[rcx+0x178]] 0xa50
+  pre directions [img+0x4152490] 0xb00
+  pre rectangles [img+0x42dcbe0] 0x50
+  pre context [[[teb+0x58]+8*w[img+0x2e97518]]+0x15c48] 0x460
+  pre tex0 [rcx+0x8] 0x38
+  pre tex1 [rcx+0x10] 0x38
+  pre tex2 [rcx+0x18] 0x38
+  pre dt img+0x2e97274 4
+  pre render_time img+0x2e97268 4
+  post effects [@rcx+0xb8+0x58*w[@rcx+0x178]] 0xa50
 hook flare_source b5f980
   when rcx == img+0x415ecf0
   pre flare rcx 0x1b0
@@ -92,6 +102,24 @@ hook flare_vertex 1c106f0
   max_calls_per_frame 16384
   pre regs
   pre attrs rsp+0x28 0x28
+hook flare_end 1c10790
+  callers b602b0-b620c3
+  pre regs
+hook flare_quad 1c1f300
+  callers b602b0-b620c3
+  pre regs
+  pre attrs rsp+0x28 0x28
+  pre color [rsp+0x50] 4
+hook flare_params 302e70
+  callers b602b0-b620c3
+  pre scale rcx 0x10
+  pre bias rdx 0x10
+hook flare_intensity c039d0
+  callers b602b0-b620c3
+  pre regs
+hook flare_texture 335400
+  callers b602b0-b620c3
+  pre regs
 """
 # fn_2c3b90 sets a postfx texture variable: ecx handle (BloomTexture 0x2ed2d9c, PostFxTexture2 0x2ed2d60, SSLRTex
 # 0x2ed2cd4), rdx the texture = [render target global] + 8 (0x2f778b)
@@ -117,6 +145,10 @@ def fields():
 
 def capture(shots, frames, out, flare=False):
     cams = L.read_cameras()
+    for shot in shots:
+        name, hhmm, weather = shot.split(":")
+        if name not in cams:
+            raise ValueError(f"unknown oracle camera: {name}")
     send, parse = L.gtactl.send, L.gtactl.parse
     spec = out.with_suffix(".spec")
     spec.write_text(SPEC + (FLARE_SPEC if flare else ""))
@@ -311,8 +343,12 @@ def main():
         return
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
+    shots = a.shots.split(",")
+    unknown = {s.split(":")[0] for s in shots} - L.read_cameras().keys()
+    if unknown:
+        ap.error("unknown oracle cameras: " + ", ".join(sorted(unknown)))
     with L.game():
-        capture(a.shots.split(","), a.frames, out, a.flare)
+        capture(shots, a.frames, out, a.flare)
 
 
 if __name__ == "__main__":
