@@ -893,3 +893,7 @@
  sbs_diffPASS(split131);Swing69 frames/rc1,checks65/69 butdiffFAIL. Both nine-frame sheets viewed:
  jump/swing/release;hold/point-launch versus freeway swing. Numeric/event/camera reports unchanged;
  only absolute answer-log paths differ. Artifacts resume/retired-adapter. Python compile/diff PASS.
+- Roll attribution correction20:12: existing fx_roll/fx_pitch post matrices also have roll~0 throughout
+ all58 rows. Re-viewed six-pair sheet; perspective/pitch can account for the slanted building lines.
+ Missing camera roll is not established by this image. Raw effect-camera-basis.json/log retained;
+ no assertion that new Camera::up will fix this run. Measured pitch690 failure remains the real gate.
