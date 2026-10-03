@@ -161,3 +161,20 @@
   142c40 through1d84ae3/GetSystemInfo. Audit handed to ambient; no prefix skipped, no broad boot helper
   duplicate. Only d6a5a0/13b9040 completed. Actual startup, model/path/pop-cycle residency and Game
   population frames remain pending. No live-frame, render or Feel claim.
+
+## 2026-10-03 23:00: vehicle-intelligence factory and encoded pools
+
+- Full native f781a0/f66600/f781e0 translated, existing ebb710/TLS/allocator/config/pool services
+  required. Factory constructs stridea80 intelligence pool and stride8 optional-entry pool in order.
+  Both advance live28d2dd4; encoded pools4437460/key4437468/valid4437458 and444a2b0/key444a2b8/
+  valid444a2a8 remain native. New VehicleIntelligenceInit exports and actual boot registrations reuse
+  BootPopulationBindings; no vehicle task/input/control edits. Startup443beb0 factory store30f4
+  remains boot integration pending; constructors alone do not create Game vehicle handles.
+- Shared6cbce8b05e717f4d41f067a9313f34a7bef7eefc direct+actualboot pool/config6/6PASS. Each vehicle
+  oracle20k cases/110,002 callbacks/10,001 TLS inits/200k heap/global/TLS/order/return checks0.
+  Original functions unmodified; required allocators/config/pool/TLS controlled. Existing ped pool
+  remains20k/180k0 and config20k/200k0 on both paths. Syntax +Linux/Windows headcheckPASS.
+  Evidence `vehicle-pool-suite{,-detail}.log`, `vehicle-intel-{factory,pool}.asm`, recipe lift_pools.sh.
+- Protected d6a6d0 prefix audit corrected:6a1d56 calls9511f6->70cb09 then reaches389ab2, relying
+  on protection return rewrites before d6a6dd. This is not a normal leaf callback to omit. Full array
+  initializer remains open, guard/source audit handed to ambient22:58. No live-world/runtime claim.

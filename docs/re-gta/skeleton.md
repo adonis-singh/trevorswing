@@ -136,7 +136,7 @@ allocate eight bytes / construct `0xd69050` / store `0x434d128`, then allocate e
 | CPed factory and CPed pool | `d4ef80 -> d4e7a0`, gameconfig hash `8da12117`, stride `1980`; encoded pool at `434a928`, key `434a930`, valid bit `434a920`; factory at `434a958` | Store instructions `d4e868` / `d4eff3` present; explicit boot call retained |
 | Vehicle pool | `ed0620 -> ecf8e0`, pool manager `435f238`, pointer wrapper `435f240` | Store `ecf924` present; explicit boot call retained |
 | Ped-intelligence factory and pool | `3030 -> d69050 -> d4e8d0`, hash `394ac584`, stride `db0`; encoded pool `434a940`, key `434a948`, valid bit `434a938`; factory `434d128` | Constructors translated and boot external callbacks registered; native direct/boot20k cases/180k checks0 each. Pool publication `d4e998` retained; startup factory store `30d8` integration pending |
-| Vehicle-intelligence factory | `3030 -> f781a0 -> f66600/f781e0`; factory at `443beb0` | Constructors and store `30f4` absent |
+| Vehicle-intelligence factory | `3030 -> f781a0 -> f66600/f781e0`; factory at `443beb0` | Constructors translated and boot external callbacks registered; native direct/boot20k cases/200k checks0 each, both encoded pools retained. Startup factory store `30f4` integration pending |
 | Ped population session arrays | `d6a6d0(type=8)`, count `434ab4c`, allocates count*16 at `434d338` and count*4 at `434d340`, resets population flags/counters, then `10af9f0` and `d6a5a0` | Entry and stores `d6a76f` / `d6a782` absent; tail configuration `d6a5a0` and helper `13b9040` translated/registered, direct+boot20k cases/200k checks0 each |
 
 All sixteen hooked init entries listed above are absent as definitions from the audited `boot.inc`; their
