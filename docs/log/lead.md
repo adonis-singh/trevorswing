@@ -421,3 +421,26 @@ AllowRun event export handoff is closed by anim-blend01ee194c: Peter9/Miles8 add
 every prior graph payload unchanged. Sharedcd097965 ground_host PASS with those caches.
 Dodge landing is ported, not yet hosted; native constructor/window setup and request
 integration are the next dependency. No recording replay or Feel acceptance claimed.
+
+### 2026-10-03 15:12 — dodge landing frame and ground edge dependencies
+
+Shared1a1453df Linux/Windows PASS; state_jump_dodge_land_oracle expanded to200k
+cases x13 paths/20,800,000 checks/0. Native window1456350, loader12e1e80, phaseA12e1f00
+and gated clock-scaled batches12e1c90/12e1dc0 retain all object writes/call order.
+450222 phaseA,49902 phaseB,325099 window fills and151419 length fallbacks.
+Recovery time uses layer length for a negative or unordered actor value; alignOn
+is cleared after IdlePhaseA, and the loader does not set f1cc.
+
+Sharedceba3a96 state_ground_motion_oracle200k cases/600k checks/0: exact1458ce0
+actor/component lookup order, default distances/heights, synced-animation height
+queries, ground/contact correction and DropoffHunter edge test.37399 height
+ownership calls,18649 height queries and30643 edge queries. f0cb30 only requests
+the next probe direction (+438/+444), now named RequestDirection. Both shared
+CTests and Linux/Windows headchecks passed; no hosting or Feel claim.
+
+DodgeLand host dependencies: current cache omits native e055d1ac/821d6807 land
+classes (anim-blend active animset work). IdleDriver1363450 directly indexes gait
+tags with request stance=-1; existing tuning omits the preceding table word.
+Future natural capture handoff posted; do not replace stance or clip. Native Idle
+ability lock vf11 Release(1,3) was a host noop; adapter and selective-release
+regression queued6b19cdf4. WaitForDodgeRecovery is now named at entry+19.

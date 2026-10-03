@@ -773,3 +773,12 @@ coverage remain required. Evidence docs/log/lead.md and the published build Last
 ## 2026-10-03 14:44 — suit records and world camera compatibility
 
 Sharedcc79670b native material initialization/upload matches6846 installed asset cases/164304 words; all605 fresh dev/swing-seed-inputs material-global records match native baseline. Sharedc797eeb6 GTA→MSM2 viewport bridge passes589824 independent CPU projection/depth/reconstruction checks and46572 native G-buffer/hardware reversed-Z depth samples (max relative1.6e-7). Existing indexed/resident/composition comparisons remain exact; Vulkan validation clean. Inspected six-frame data/scratch/engine-render/hero/viewport/sheet.jpg: Peter's native charge-jump crouch from six camera/FOVs. Diagnostic albedo only; GTA scene lighting and playable frame wiring remain. Details docs/log/engine-render.md.
+
+## 2026-10-03 15:12 — native dodge landing frame and edge guard (lead)
+
+Shared1a1453df DodgeLand window/constructor/batch frames and seven callbacks:
+200k cases x13 paths/20.8M checks/0; Linux/Windows PASS. Sharedceba3a96 native
+ground-motion edge guard and Dropoff direction request:200k cases/600k checks/0,
+including synced-height and contact correction branches. Native combat animset
+clips, gait-table[-1] capture and host request integration remain required.
+No recorded landing replay, render or Feel acceptance claimed. Details docs/log/lead.md.

@@ -195,7 +195,8 @@ random drivers, entries, movers, requests and answers, and compares result, call
 request bytes), driver bytes, the +0x1000c mark and the WAMTarget flag: 1M cases each of 20 functions (vf28 too),
 0 mismatches; mutations 32/32, 48/49 (the survivor lets mover dt 0 through, which still gives no velocity) and 9/9
 for vf28. No recorded session enters HeroStateJumpDodge yet, so the `jd` wiring in air_motion.cpp has no recorded
-test. Not ported: HeroStateJumpDodgeLand.
+test. JumpDodgeLand's native Idle-derived callbacks and frame paths are ported below;
+their host integration is still required.
 
 ## HeroStateJumpDodge (processor, ClassInfo 0xb2464b0, vtable 0x54560a8, ctor 0x12e1050, 0x4b8 bytes)
 
@@ -226,11 +227,28 @@ port/state/direction_tag.cpp. state_jump_dodge_proc_oracle runs OnEnter, OnExit,
 from the exe (the direction tags and HeroStateJump vf28 real): 1M cases each, 14M checks, 0 mismatches; mutations
 54/55 (the survivor drops a max with 0 under fabs).
 
-## Not ported: HeroStateJumpDodgeLand and HeroStateSplineDodge
+## HeroStateJumpDodgeLand (Idle-derived ground landing)
 
-HeroStateJumpDodgeLand (processor vtable 0x5456250, driver 0x5456378) derives from HeroStateIdle/IdleLocal, a
-ground state. Under GOAL's mode switch a grounded state returns the ped to GTA, so JumpDodge vf28's land request
-(0x6c bytes, above) is where the host hands over.
+HeroStateJumpDodgeLand (processor vtable 0x5456250, driver 0x5456378) derives from HeroStateIdle/IdleLocal.
+The standalone runtime must retain this ground state and consume JumpDodge vf28's 0x6c-byte request.
+`state_jump_dodge_land.{h,cpp}` ports processor enter/exit/clip choice and driver enter/exit/check/root motion.
+The processor preserves native target start/focus/end calls, macro40 and mover limits. The driver requests
+the next DropoffHunter direction (f0cb30), applies the ground edge guard (1458ce0), and sends facing and
+displacement fields to the Idle processor. f0cb30 writes +438 and +444; it does not clamp the displacement.
+
+Constructor12e1e30 initializes the transition window through1456350. Lazy loader12e1e80 fills it from graph
+events and reads landing recovery time ad0aa0d9, using layer length for a negative or unordered result.
+BatchA12e1c90/12e1f00 sets the minimum transition time, loads the window, executes IdlePhaseA and then clears
+alignOn. BatchB12e1dc0 executes IdlePhaseB. Both loops retain component activation and clock scaling.
+Shared1a1453df executable oracle:200k cases x13 paths,20.8M checks/0, including complete object writes and
+ordered callbacks. Sharedceba3a96 ground-motion/direction oracle:200k cases/600k checks/0.
+
+Native clip/config/request hosting and recorded replay remain open. The current traversal graph cache
+lacks Dodge_Jump_Land e055d1ac and type21's override821d6807; the native active-animset stack is being recovered.
+IdleDriver1363450 also reads the gait table at the request's signed stance, including -1. Its preceding
+table word is not in the current run tuning snapshot; no replacement stance or clip is assumed.
+
+## HeroStateSplineDodge (hosting pending)
 
 HeroStateSplineDodge (processor vtable 0x5459b10, driver 0x5459be0) is entered only from vf29, which needs a
 tracker target (0xf310a0). The host never sets one. The state is an animation-driven dodge around that target:
