@@ -10,22 +10,6 @@ namespace {
 // One lane of vfmadd231ps: a * b + c, rounded once.
 sf Fma(sf a, sf b, sf c) { return sf(__builtin_fmaf(a.v, b.v, c.v)); }
 
-// 0x2cf5bd0(x, m, centre + radius, half): the matrix with its w column forced, bounds, matrix class and scale
-// (0x3116f10), and x.f6c = clock (the global at 0xc10e6f4).
-void SetHeader(CurveXform& x, const Mat4& m, const Vec3& center, float radius, const Vec3& half, float clock) {
-  Vec3 scale;
-  const uint8_t cls = MatrixClass(m, &scale);
-  x.m = m;
-  x.m.r[0].w = x.m.r[1].w = x.m.r[2].w = 0.0f;
-  x.m.r[3].w = 1.0f;
-  x.center = center;
-  x.radius = radius;
-  x.half = half;
-  x.scale = scale;
-  x.f5c = (x.f5c & ~0x1fu) | cls;
-  x.f6c = clock;
-}
-
 // 0x3109290 then 0x3108f30: the centripetal Catmull-Rom cubic of segment B-C (k = a, b, c, d; a = B), knot
 // intervals the square roots of the chord lengths A-B, B-C, C-D.
 void CatmullRom(Vec3* k, const Vec3& A, const Vec3& B, const Vec3& C, const Vec3& D) {
@@ -120,6 +104,21 @@ const uint8_t* arr(const uint8_t* S, size_t off) {
 }
 
 }  // namespace
+
+uint32_t SetHeader(CurveXform& x, const Mat4& m, const Vec3& center, float radius, const Vec3& half, float clock) {
+  Vec3 scale;
+  const uint8_t cls = MatrixClass(m, &scale);
+  x.m = m;
+  x.m.r[0].w = x.m.r[1].w = x.m.r[2].w = 0.0f;
+  x.m.r[3].w = 1.0f;
+  x.center = center;
+  x.radius = radius;
+  x.half = half;
+  x.scale = scale;
+  x.f5c = (x.f5c & ~0x1fu) | cls;
+  x.f6c = clock;
+  return x.f64;
+}
 
 uint8_t MatrixClass(const Mat4& M, Vec3* scale) {
   const float* m = &M.r[0].x;

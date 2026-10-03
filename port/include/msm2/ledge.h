@@ -67,6 +67,10 @@ static_assert(sizeof(CurveXform) == 0xc0 && offsetof(CurveXform, f5c) == 0x5c &&
 // 0x3116f10: matrix class (bit 2 negative determinant, bit 4 uniform scale, bits 0-1 the middle row) and the
 // row lengths (w column included) as scale.
 uint8_t MatrixClass(const Mat4& m, Vec3* scale);
+// Shared model/curve transform prefix 0x2cf5bd0: native matrix/bounds/class/scale
+// and clock stores. Returns the preserved +64 registry id; when nonzero, caller
+// marks registry[id>>6 & 0x3ffff] bit (id & 63). No curve fields are changed.
+uint32_t SetHeader(CurveXform&,const Mat4&,const Vec3& centre,float radius,const Vec3& half,float clock);
 
 // A curve transform with the storage its curve points into (not copyable).
 struct CurveObject {

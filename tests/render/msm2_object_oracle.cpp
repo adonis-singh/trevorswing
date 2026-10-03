@@ -10,6 +10,7 @@
 #include <random>
 #include "../math/pe.h"
 #include "msm2_hero.h"
+#include "msm2/ledge.h"
 #define MSABI __attribute__((ms_abi))
 namespace {
 template<class T> void put(void* p,size_t offset,T value) { std::memcpy(static_cast<char*>(p)+offset,&value,sizeof value); }
@@ -29,8 +30,11 @@ int main() {
     *reinterpret_cast<uint64_t*>(exe.va(0x529b7d8))=ucrt.export_va("roundf");
     const auto init=reinterpret_cast<void(MSABI*)(void*,const void*)>(exe.va(0x2b16b20));
     const auto pack=reinterpret_cast<void(MSABI*)(const void*,void*)>(exe.va(0x2b18450));
+    const auto transform=reinterpret_cast<void(MSABI*)(void*,const void*,const void*,const void*)>(exe.va(0x2cf5bd0));
     const auto table=tse::msm2ObjectDither(install);
-    size_t failures=0,initChecks=0,packChecks=0;
+    size_t failures=0,initChecks=0,packChecks=0,transformChecks=0;
+    std::vector<uint64_t> registry(0x40000);
+    put(reinterpret_cast<void*>(exe.base),0xc0bdbf8,reinterpret_cast<uint64_t>(registry.data()));
     if(std::memcmp(table.data(),reinterpret_cast<void*>(exe.va(0xa018890)),512)) {
         std::puts("installed dither table differs from mapped original");return 1;
     }
@@ -52,6 +56,29 @@ int main() {
         }
         tse::Msm2SceneObject native,ported;
         for(auto& b:native) b=uint8_t(rng());
+        // Whole native placement keeps the same 128-byte model/curve prefix.
+        // Compare every byte (including caller-owned fields) and its actual dirty
+        // registry side effect; the matrix classifier is not stubbed.
+        msm2::Mat4 m;std::memcpy(&m,matrix.data(),sizeof m);
+        const msm2::Vec3 centre{value(),value(),value()},half{value(),value(),value()};
+        const std::array<float,4> sphere{centre.x,centre.y,centre.z,value()};
+        const uint32_t id=n%3?uint32_t(rng()):0,word=(id>>6)&0x3ffff;
+        put(native.data(),0x64,id);
+        msm2::ledge::CurveXform header;std::memcpy(&header,native.data(),sizeof header);
+        const float clock=value();put(reinterpret_cast<void*>(exe.base),0xc10e6f4,clock);
+        const uint64_t initial=(uint64_t(rng())<<32)|rng();registry[word]=initial;
+        const size_t neighbour=(word+1)%registry.size();const uint64_t guard=(uint64_t(rng())<<32)|rng();registry[neighbour]=guard;
+        transform(native.data(),matrix.data(),sphere.data(),&half);
+        const auto dirty=msm2::ledge::SetHeader(header,m,centre,sphere[3],half,clock);
+        for(size_t byte=0;byte<sizeof header;++byte) {
+            ++transformChecks;const auto result=reinterpret_cast<const uint8_t*>(&header)[byte];
+            if(native[byte]!=result&&failures++<12)
+                std::printf("transform csr%x case%zu byte%zx: port%02x native%02x\n",mode,n,byte,result,native[byte]);
+        }
+        const uint64_t expectedDirty=initial|(id?(uint64_t(1)<<(id&63)):0);
+        transformChecks+=3;
+        if((dirty!=id||registry[word]!=expectedDirty||registry[neighbour]!=guard)&&failures++<12)
+            std::printf("transform dirty csr%x case%zu id%x result%x\n",mode,n,id,dirty);
         ported=native;
         init(native.data(),matrix.data());
         tse::msm2InitSceneObject(ported,matrix);
@@ -124,7 +151,7 @@ int main() {
         }
     }
     std::printf("native model header: %zu installed models/%zu fields/%zu total mismatches\n",models.size(),modelChecks,failures);
-    std::printf("objects: 400000 cases (both FTZ/DAZ modes), %zu initialization bytes, %zu GPU words, %zu mismatches\n%s\n",
-                initChecks,packChecks,failures,failures?"FAIL":"PASS");
+    std::printf("objects: 400000 cases (both FTZ/DAZ modes), %zu transform/dirty checks, %zu initialization bytes, %zu GPU words, %zu mismatches\n%s\n",
+                transformChecks,initChecks,packChecks,failures,failures?"FAIL":"PASS");
     return failures?1:0;
 }
