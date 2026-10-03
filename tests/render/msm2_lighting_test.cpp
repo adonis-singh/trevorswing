@@ -665,6 +665,7 @@ int CaptureMode(VkOracle& gpu, const std::string& install, int n, char** dirs) {
       const std::vector<uint32_t>& program = run == kGame ? c.game.module : run == kDxil ? ref : p->lifted;
       gpu.compute(program, run == kGame ? c.groups : uint32_t(work->data->size()), b.resources);
     }
+    size_t writtenWords=0;
     for (size_t k = 0, gk = 0, e = 0; k < c.ours.resources.storageImages.size(); ++k) {
       const std::vector<uint32_t>* before = c.ours.resources.storageImages[k].initial;
       if (!before) continue;
@@ -703,9 +704,13 @@ int CaptureMode(VkOracle& gpu, const std::string& install, int n, char** dirs) {
                   "game's program %zu (%zu), DXIL %zu (%zu), lifted %zu (%zu; channel steps 1: %zu, 2: %zu, 3-15: %zu, 16+: %zu)\n",
                   p->name, dirs[i], c.ours.resources.storageImages[k].at.binding, game.size(), changed, dg.differ, dg.raced,
                   dd.differ, dd.raced, dl.differ, dl.raced, dl.steps[0], dl.steps[1], dl.steps[2], dl.steps[3]);
-      failures += dg.differ != 0 || dl.differ != 0 || changed == 0;
+      failures += dg.differ != 0 || dl.differ != 0;
+      writtenWords+=changed;
       ++e;
     }
+    // A capture may leave an optional output unchanged (Skin u1 in frame14555); every output still compares
+    // against the game. Require work at dispatch level rather than incorrectly requiring each UAV to change.
+    failures+=writtenWords==0;
   }
   std::printf(failures ? "FAIL\n" : "PASS\n");
   return failures;
