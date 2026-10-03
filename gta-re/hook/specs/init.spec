@@ -1,9 +1,6 @@
 # GTA's registered system init functions (engine/tools/gta_skeleton.py --spec; .data 0x29c7b10 +0x18):
 # which run, in which order and with which init type (ecx), after the hook loads.
 
-hook init_CPortalTracker_1f90 1f90
-  pre regs
-
 hook init_04ab9c4f_de10 de10
   pre regs
 

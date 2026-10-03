@@ -30,6 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gta_memory import GtaMemory  # noqa: E402
 
 SKELETON = 0x29c7b10
+# Registered as the init of 11 systems; a jmp into the second .text that other code calls ~1,000 times a second from
+# two threads (init_1), so --spec leaves it out.
+SHARED_STUB = 0x1f90
 GROUP_VT = 0x248fce0
 # System names the exe holds no string for, resolved against the dump's hashes.
 NAMES = """CVehiclePopulation CPedPopulation CPopZones CMapAreas CVehicleAILodManager CPedAILodManager
@@ -95,8 +98,8 @@ def main(dump, exe, spec=None):
         pe = pefile.PE(exe, fast_load=True)
         fns = {}
         for e in system:
-            # no init function, or ret or a 2-byte jmp: shorter than MinHook's patch
-            if q(e) and pe.get_data(q(e) - base, 1)[0] not in (0xc3, 0xeb):
+            # no init function, the shared stub, or ret or a 2-byte jmp: shorter than MinHook's patch
+            if q(e) and q(e) - base != SHARED_STUB and pe.get_data(q(e) - base, 1)[0] not in (0xc3, 0xeb):
                 fns.setdefault(q(e) - base, label(u32(e + 0x20)).split(" ")[0])
         with open(spec, "w") as f:
             f.write("# GTA's registered system init functions (engine/tools/gta_skeleton.py --spec; .data 0x29c7b10 +0x18):\n"

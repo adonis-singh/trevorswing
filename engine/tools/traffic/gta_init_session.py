@@ -46,10 +46,13 @@ def decrypted(boot):
 
 
 def calls(rec):
-    m = mmap.mmap(rec.open("rb").fileno(), 0, access=mmap.ACCESS_READ)
+    f = rec.open("rb")
+    m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
     names, o = {}, 32
     while o + 8 <= len(m):
         typ, ln = struct.unpack_from("<II", m, o)
+        if typ == 0 or o + 8 + ln > len(m):
+            break
         p = o + 8
         if typ == HOOKDEF:
             h, _, _ = struct.unpack_from("<IQB", m, p)
@@ -57,8 +60,8 @@ def calls(rec):
             names[h] = bytes(m[p + 15:p + 15 + n]).decode()
         elif typ == CALL:
             h, phase, _, _, tid, seq, frame = struct.unpack_from("<IBBHIQQ", m, p)
-            # one dump (regs, 16 gprs from rax): did, ok, kind, len, addr, then the bytes
-            rcx = struct.unpack_from("<Q", m, p + 38 + 16 + 8)[0]
+            # one dump header (did, ok, kind, len, addr), then the regs Ctx: 16 xmm, then rax, rcx, ...
+            rcx = struct.unpack_from("<Q", m, p + 38 + 16 + 256 + 8)[0]
             yield names[h], tid, seq, frame, rcx
         o = p + ln
 
