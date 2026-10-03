@@ -81,13 +81,13 @@ def facing(sdir: Path, out: Path, graph_dir: Path = graph_trace.GRAPH) -> None:
             if SWING_TIME not in var or math.hypot(vx, vz) < feelcheck.FACING_MIN_SPEED:
                 continue
             cos = (ax * vx + az * vz) / (math.hypot(ax, az) * math.hypot(vx, vz))
-            f.write(f"{fr},{names[cls]},{math.degrees(math.acos(max(-1.0, min(1.0, cos)))):.2f}\n")
+            f.write(f"{fr},{names[cls]},{math.degrees(math.acos(max(-1.0, min(1.0, cos)))):.17g}\n")
 
 
 def session_facing(sdir: Path) -> list[dict]:
     export, _ = sbs_host.msm2_export(sdir)
     out = sbs_host.SCRATCH / f"{export.stem.removesuffix('_game')}_facing.csv"
-    if not out.exists():
+    if not out.exists() or out.stat().st_mtime < Path(__file__).stat().st_mtime:
         subprocess.run([sbs_host.HEAVY, sys.executable, __file__, "facing", str(sdir), str(out)], check=True)
     return list(csv.DictReader(open(out)))
 
@@ -109,7 +109,7 @@ def session_steps(sdir: Path) -> list[tuple[str, int, float, float, float | None
         a, b, ha, hb = cam[f - 1], cam[f], hero[f], hero[f + 1]
         off = [float(b[e]) - float(hb[p]) - (float(a[e]) - float(ha[p])) for e, p in zip("ex ey ez".split(), "px py pz".split())]
         fa, fb = [float(a[k]) for k in ("fx", "fy", "fz")], [float(b[k]) for k in ("fx", "fy", "fz")]
-        ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(fa, fb))))))
+        ang = feelcheck.view_angle(fa, fb)
         cut = None
         if f - 2 in cam and f - 1 in hero:
             eye = [[float(cam[g][k]) for k in ("ex", "ey", "ez")] for g in (f - 2, f - 1, f)]
@@ -130,17 +130,17 @@ def main(testset: Path) -> None:
             lim["frames"] += 1
             for k, v in (("offset_m", pos), ("view_deg", ang)):
                 if v > lim[k][0]:
-                    lim[k] = [round(v, 3), name, f]
+                    lim[k] = [v, name, f]
             if cut is not None:
                 cuts.setdefault(state, []).append(cut)
         for r in session_facing(testset / name.removeprefix("testset/")):
             lim = swing.setdefault(r["class"], {"off_deg": [0.0, None, 0], "frames": 0})
             lim["frames"] += 1
             if float(r["off_deg"]) > lim["off_deg"][0]:
-                lim["off_deg"] = [round(float(r["off_deg"]), 1), name, int(r["frame"])]
+                lim["off_deg"] = [float(r["off_deg"]), name, int(r["frame"])]
         print(name, flush=True)
     for state, c in cuts.items():
-        limits[state]["cut_p99_m"] = round(float(np.percentile(c, 99)), 3)
+        limits[state]["cut_p99_m"] = float(np.percentile(c, 99))
     OUT.write_text(json.dumps({"testset": testset.resolve().name, "states": limits, "swing_facing": swing}, indent=1)
                    + "\n")
     print(f"wrote {OUT}: {len(limits)} states, {len(swing)} swing classes")

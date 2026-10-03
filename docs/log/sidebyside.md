@@ -949,3 +949,29 @@ it. Actual same668/91.2 headless check waits for shared build. Full frozen58-row
 comparison stays retained; native avoidance first686 is a world geometry split,
 not a physics correction. Existing predecessor facing11 FAIL remains before it;
 no cropped READY/image rerun. Fixture output resume/follow-turn-check.
+
+### 2026-10-03 21:46 production follower seed and fresh baseline audit
+
+Actual published5941450035cedd8a311cc022cfac78b86085a456,unchanged668/91.2
+with exact tracker/SwingCam/follower history:camera58within,playing/pose58/58,
+current/prior exact;velocity first694 fails27/57 and path first723 fails3/58
+(mean0.1695/max0.5074m). Own-world queries only. Native avoidance starts686;
+lead's controlled-distance pass is a separate frozen diagnostic,never supplied
+as production answers. No images/READY. Exact invocation provenance and full
+726-row logs:resume/native-third-follow/91.2. Service finished/MainPID0.
+
+Facing failures use native actor-vs-velocity,not root-pose yaw. Fresh native
+anim_swing_update actor matrix vs recorded velocity668..678 is9.642719->6.11deg,
+while old1002-1507 class cap4.1 rejects the original too. Host10.04->8.26 still
+differs up to2.15deg. No published cap changed;lead notified. Fresh raw native
+CSV and entry subset are retained beside the full diagnostic.
+
+Baseline generator now preserves full measured floats: facing CSV and class
+maxima, camera step maxima and cut-p99 (same percentile). Uses existing stable
+view_angle for camera vectors,so identical quantized directions report0; CSV
+facing cache invalidates on generator changes. Controlled actual aggregation
+checks424 measured native facing samples/all within exact generated maxima,
+unchanged quantized camera0 and full offset precision. Published limits JSON
+SHA d5b6ebcd2eac74659f70e7c59f36b0a9afbc10d787c0ab28f4dc181b619d09a8 unchanged.
+This changes future measurement serialization,not tolerances,reference corpus
+or current verdicts. Fixture output resume/baseline-precision. Python/diffPASS.
