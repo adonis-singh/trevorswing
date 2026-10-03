@@ -107,6 +107,10 @@ void WallOnEnter(ZipToWall& w, const ZipToWallTD& td, anim::AnimGraph& g, ProcEn
   w.P.F503 = 1;
 }
 
+float WallTimeToTarget(const ZipToPointLaunch& p, QueryEngine& e) {
+  return Window(p, false, e) ? 0.0f : TimeToTarget(p, e);
+}
+
 void WallClipStarted(ZipToWall& w, uint32_t clip, float range) {
   if (clip != w.P.PhasePlanted) return;
   w.LeaveT = range < 0.0f ? 1e30f : range;

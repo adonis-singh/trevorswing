@@ -24,6 +24,7 @@
 
 #include "../math/pe.h"
 #include "msm2/launch_motion.h"
+#include "msm2/launch_wall.h"
 
 using namespace msm2;
 using namespace msm2::launch;
@@ -561,6 +562,8 @@ int main(int argc, char** argv) {
   auto canLaunch = (Q)RVA(0x13a0500);
   auto window = (QW)RVA(0x13a0000);
   auto ttt = (QT)RVA(0x139ab60);
+  auto wallttt = (QT)RVA(0x13b20a0);
+  g_procVt[0xa0 / 8] = (void*)ttt;
   {
     Rng r(11);
     uint64_t bad = 0, nIntro = 0, nWin = 0, nTime = 0, nDist = 0, nMoving = 0, nDrag = 0;
@@ -591,6 +594,8 @@ int main(int argc, char** argv) {
       cmp("0x13a0500 CanLaunch", CanLaunch(p, e), canLaunch(g_proc));
       const float got = TimeToTarget(p, e), want = ttt(g_proc);
       f |= report_first(bad, "0x139ab60 TimeToTarget", i, &got, &want, 4);
+      const float wallGot = WallTimeToTarget(p, e), wallWant = wallttt(g_proc);
+      f |= report_first(bad, "0x13b20a0 WallTimeToTarget", i, &wallGot, &wallWant, 4);
       f |= report_first(bad, "processor unchanged", i, g_proc + 0x100, reinterpret_cast<uint8_t*>(&p) + 0x100,
                         sizeof p - 0x100);
       nIntro += IntroGroup(p);

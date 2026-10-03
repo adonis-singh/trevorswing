@@ -77,6 +77,8 @@ void WallWorldRefresh(ZipToWall& w);
 // vf11 0x13b1fb0: ProcOnEnter, the td fields, the frame, vf27, +0x50b = 0, +0x50c = 1, +0x503 = 1.
 void WallOnEnter(ZipToWall& w, const ZipToWallTD& td, anim::AnimGraph& g, ProcEngine& pe, EnterEngine& e,
                  WallFrameEngine& fe);
+// vf21 0x13b20a0: zero while the launch window is open, otherwise vf20 0x139ab60.
+float WallTimeToTarget(const ZipToPointLaunch& p, QueryEngine& e);
 // vf31 0x13b2310(p, inst, clip): the planted clip started; range = EntityConfig_Range(actor, inst, 0x669c4718).
 void WallClipStarted(ZipToWall& w, uint32_t clip, float range);
 // vf34 0x13b2160 in PhasePlanted (other phases: the base PhaseChange).
