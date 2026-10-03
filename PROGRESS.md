@@ -1087,6 +1087,17 @@ both jump,crouch→stand,then running jump and final Idle;running landing1830 ar
 to diagnose.17 PNGs each,same-frame draw/source/playback gatesPASS;all2031 physics rows equal
 the headless run. Diagnostic without a matching MSM2 reference.
 
+## 2026-10-03 22:35 (lead) Unseeded native walk/jump/swing/landing loop
+
+Actual Game Peter/Miles each1160 frames,1159 positive native playback rows,finite motion:
+walk→charge262→50m Jump540→natural hunter Swing725→release742→landing755→Idle788→Run920→Idle1045.
+No scripted state/graph/tracker/camera history entry seeds. This is headless gameplay evidence,
+not Feel acceptance. The Game omitted WebRopes::update; shared6ccade76b now advances the native
+manager each simulation step using installed igLoc hand matrices times the actual actor.
+All previous logged cells remain identical on both1160-row runs; webropes/ground/crawl3/3PASS,
+Linux/WindowsPASS. Actual live-point native web draw and matching reference remain pending.
+Evidence data/scratch/lead/game-loop/playable andweb-update; details docs/log/lead.md.
+
 ## 2026-10-03 21:46 (engine-render) Actual upload commands and GPU completion
 
 5014b6d52:64 DIRECT/COMPUTE buffer uploads1,048,396words0; held actual GPU verifies busy reset/timeout and client-release lifetimes. Buffer BDA9,450,837words0 retained. Native12-frame PNGs exact,Vulkan clean; viewed `native-scene/queue/sheet.jpg`:Peter/Miles crouch/raise arm above sunny/dusk roof,roll intact. Native COM/allocator/event integration remains ambient-owned; monotonic upload signals only, no boot return/Feel. Logs `data/scratch/engine-render/buffer/queue{,-detail}.log`, `native-scene/queue.log`.

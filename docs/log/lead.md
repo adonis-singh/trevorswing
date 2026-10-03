@@ -730,3 +730,29 @@ Same-frame actual draws/source/positive playback gates pass. Viewed12-frame rend
 both jump, crouch after the standing landing, stand, then running jump and final Idle;
 running landing1830 shows arms out, so its pose/graph input still needs diagnosis. No MSM2
 reference/Feel/READY claim. Render provenance and check.log retain the exact invocation.
+
+2026-10-03 22:35 — actual unseeded Game loop and native web hand slots
+
+Scratch playable.pad uses the existing plaza start, native ground, both installed heroes,
+and no entry/graph/tracker/camera history seeds. Sharedca41aa749:1160 rows each,1159playing,
+finite motion,walk→charge262→Jump540(max49.997m)→Fall648→AirDive685→Fall715→natural hunter
+Swing725→release742→JumpLandIdle755→Idle788→Run920→Idle1045. Physics/animation source only;
+no rendered/Feel claim. Exact argv/exe/pad fingerprints in game-loop/playable/{peter,miles}.
+
+Found standalone Game never advances Output.webs; Phase1 host.cpp does after pose. Added
+Game-only per-step update with six native igLoc LF/RT webStart/gunAttach/webAttach hashes,
+Pose::Locator from installed model tables and exact Mul(local,actual actor). Matches native
+hand refreshaab480→2b15fe0→31151c0; missing locators still fail, no GTA offsets or straight
+line substitute. Animator owns original-wrapper locator coverage and confirms existing
+recorded coverage, extending the six specific hash checks. No rope math/core edits.
+
+Shared6ccade76b Linux/WindowsPASS; webropes_host,ground_host,wallcrawl_host3/3PASS. Both
+unchanged1160-row scripts complete with1159playing/finite and every old CSVcell unchanged.
+Logs game-loop/web-{headcheck,check,host-tests}.log; out web-update/{peter,miles}. Queued
+9e0d2bbf0. Renderer owns checked NativeWeb/Draw API; Game live snapshots and same-frame
+native_web_draws counters follow its publication. No image/READY yet.
+
+The sampled running landing1830 is a real transition, not unresolved clip groups:
+anim-blend isolated class98901568 clip228ad936 at .0500000007 and actual current1832
+match3744/3744 words. Current exposed pose trails graph next_ by one step;1830 still shows
+preceding transition blend. No forced tag/class/timing change from the diagnostic image.
