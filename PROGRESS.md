@@ -861,3 +861,15 @@ native defaults; all269 catalogue parts use mode0,264 resolved looks PASS.
 Lifter lane extraction native/portable11.2M words/0. Renderer integration and
 cloth/runtime capture remain pending; full graph entity/fall failures retained.
 Evidence docs/log/anim-blend.md and data/scratch/anim-blend/skin-binding.
+
+
+## 2026-10-03 18:52 — seeded traversal context and Swing camera order (lead)
+
+Shared7553e4b4 explicit prior-frame tracker seed retains native momentum/setup/
+exertion while preserving host references and clocks. Shared2b2a5a01 places
+CameraEnter105ea30 at native SwingOnEnter132fe71 before physics; GDB call order
+matches recorded668. Linux/Windows PASS; ground_host/wallcrawl_host2/2 PASS.
+Same frozen668/heading91.2 full58-row numeric comparison keeps position/height/
+rope/graph/spacing/yaw within and energy57/57 within, but velocity first695
+17/57 and pitch69029/58 fail. No render/Feel/READY. Exact manifests and traces
+in scratch/lead/swing/third-camera-order; details docs/log/lead.md18:52.

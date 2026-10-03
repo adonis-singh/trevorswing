@@ -232,6 +232,22 @@ using column vectors. Those matrices describe the character actually drawn.
 actor placement for the native Renderer; pointers are valid until the next step.
 The harness owns comparisons and acceptance gates for these outputs.
 
+### 4.5 Scripted traversal start context
+
+`tse_game --enter-swing` and plugin `swing_enter_swing` enter through the native
+Swing driver and processor with the recorded request and hero placement. Setup
+precedes the shown segment; the runtime computes subsequent movement and camera.
+The harness records which row and attach are seeded.
+
+`--seed-swing-tracker HEX` (plugin `swing_seed_swing_tracker HEX`) supplies the
+1920-byte native traversal tracker snapshot from the actual frame before that
+entry. It accompanies a Swing start and is consumed once, after the initial
+tracker update and before `SwingOnEnter`. Only the numeric momentum, setup,
+exertion and flag ranges declared in `Ported::restoreSwingTracker` are restored;
+the runtime retains its own references, targets and clock history. A tracker seed
+does not supply future answers or imply a matching camera history. The harness
+owns snapshot selection, readability checks and invocation hashes.
+
 ## 5. Current state and open problems
 
 - Imported (downtown, x -1100..700, y -1500..100, +60 m): 75,785 entities, 16,072 archetypes, 16,070

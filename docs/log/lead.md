@@ -566,3 +566,36 @@ Do not present the stale bound as a fresh native failure. Extending same-candida
 physics/camera trace to the full58 frames; no tuning/heading/tolerance changes.
 Evidence scratch/sidebyside/resume/{native-third-full/91.2,native-third-full-diff.log,
 native-third-fresh-facing.csv}. Diagnostics only; no READY.
+
+### 2026-10-03 18:52 — seeded Swing context and native camera entry order
+
+The frozen edc373d5 inputs reproduce all726 frame rows exactly under GDB.
+Native prior tracker667/trk_update post1036 carries momentum1.333631,
+TruePivot0.90/0.66/0.66 and exertion9.02568; reset host0/0.95/0.75/0.75/0.
+This explains initial cap37.417 vs35.922. Shared7553e4b4 adds explicit
+--seed-swing-tracker HEX / swing_seed_swing_tracker HEX (1920B), consumed
+once after the initial tracker update/before SwingOnEnter. Only documented
+numeric ranges are copied; pointers/targets/clock history stay host-owned.
+The CLI exactly matches the scratch context experiment all726 common rows.
+Energy is within tolerance; velocity/pitch remain failures. Harness selects
+actual paired/readable prior-owner snapshots, no new recording requested.
+
+Shared7fd7536e first preserves scripted camera state edge. Shared2b2a5a01
+replaces that late entry with the real SwingOnEnter callback: native132fe71
+calls105ea30 before physics and processor OnEnter. The host callback was
+empty and cameraFrame ran it after movement. Shared cameraHero supplies
+pre-motion actor/velocity/current Swing macro at the actual callback; the
+late duplicate is removed. GDB order enter/initvel/SwingCam0/Physics0/
+SwingCam1 agrees with native668. Linux/all-targets+Windows PASS and
+shared ground_host/wallcrawl_host2/2 PASS(0.75s).
+
+Same frozen668/heading91.2 full58-row numeric diff: state/class/clip/four
+variables/position/height/rope/camera-spacing/yaw within, energy57/57
+within; velocity first69517/57 over, camera pitch first69029/58 over.
+Native SwingCam internal pitch differs only0.02deg at689; controller/
+mover initial history still differs (base blend, Z override, elapsed time).
+No context guesses, geometry search or tolerance changes. Old57-row
+counts are labeled separately. Diagnostic only, no render/Feel/READY.
+Evidence data/scratch/lead/swing/{third-full-trace,third-tracker-seed,
+third-camera-entry,third-camera-order}/{invocation,host,analysis,diff}.logs
+and manifests. Runtime seed interface docs/engine/ARCHITECTURE.md4.5.
