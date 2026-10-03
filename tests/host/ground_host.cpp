@@ -247,8 +247,9 @@ void chargeScenario(const char* tuning, const char* graph) {
   Output out{};
   for (int f = 0; f < 420; ++f) {
     Pad pad;
-    pad.rt = f >= 30 && f < 124 ? 1.0f : 0.0f;
-    if (f >= 40 && f < 120) pad.buttons = Pad::A;
+    // Peter's native intro lasts100frames at30Hz; hold140 to exercise its actual transition into the loop.
+    pad.rt = f >= 30 && f < 184 ? 1.0f : 0.0f;
+    if (f >= 40 && f < 180) pad.buttons = Pad::A;
     out = traversal->step(1.0f / 30.0f, pad, observed, floor);
     observed = {out.pos, out.vel};
     maxHeight = std::fmax(maxHeight, out.pos.y - kPedOrigin);
@@ -267,7 +268,7 @@ void chargeScenario(const char* tuning, const char* graph) {
   }
   if (charged < 40 || charged >= 60 || !crouchFrames)
     fail(Kind::Stand, charged, "tracker charge never entered the charged Idle intro/loop");
-  if (jumped < 120 || jumped > 124) fail(Kind::Stand, jumped, "charged jump failed the release binding");
+  if (jumped < 180 || jumped > 184) fail(Kind::Stand, jumped, "charged jump failed the release binding");
   if (!(maxHeight > 20.0f)) fail(Kind::Stand, jumped, "charged launch did not reach its recorded high arc");
   if (landed <= jumped || settled <= landed || std::strcmp(out.state, "idle"))
     fail(Kind::Stand, settled, "charged jump did not land and settle in native Idle");
