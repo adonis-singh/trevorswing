@@ -113,6 +113,15 @@ uint64_t hostLoadIconA(uint64_t module,uint64_t resource);
 uint64_t hostLoadCursorA(uint64_t module,uint64_t resource);
 uint64_t hostGetStockObject(uint64_t index);
 uint64_t hostRegisterClassW(uint64_t definition);
+uint64_t hostCreateWindowExW(uint64_t extended,uint64_t className,uint64_t title,uint64_t style,uint64_t rsp);
+uint64_t hostGetClientRect(uint64_t handle,uint64_t output);
+uint64_t hostGetWindowRect(uint64_t handle,uint64_t output);
+uint64_t hostGetWindowLongPtrA(uint64_t handle,uint64_t field);
+uint64_t hostGetWindowDpiAwarenessContext(uint64_t handle);
+uint64_t hostGetWindowDpiHostingBehavior(uint64_t handle);
+uint64_t hostDestroyWindow(uint64_t handle);
+uint64_t hostEnableNonClientDpiScaling(uint64_t handle);
+uint64_t hostDefWindowProcW(uint64_t handle,uint64_t message,uint64_t wparam,uint64_t lparam);
 // Native D3D12 upload boundary: docs/re-gta/boot.md command/fence layouts.
 uint64_t hostCreateCommandQueue(uint64_t device,uint64_t desc,uint64_t iid,uint64_t output);
 uint64_t hostCreateCommandAllocator(uint64_t device,uint64_t type,uint64_t iid,uint64_t output);

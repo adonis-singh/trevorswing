@@ -578,13 +578,21 @@ static int windowIcon(void) {
 // Actual native create/focus/position/destroy protocol, not a gameplay window.
 static const char* windowPhase="class";
 static unsigned windowSequence=0;
+static unsigned windowReject=0;
 static LRESULT CALLBACK measuredWindow(HWND window,UINT message,WPARAM wparam,LPARAM lparam) {
     unsigned sequence=++windowSequence;
     printf("WindowMessage seq%u phase%s begin%04x w%llu",sequence,windowPhase,message,(unsigned long long)wparam);
     if(message==WM_GETMINMAXINFO||message==WM_NCCALCSIZE||message==WM_WINDOWPOSCHANGING||message==WM_WINDOWPOSCHANGED) {
         printf(" data");bytes((const void*)lparam,message==WM_GETMINMAXINFO?40:message==WM_NCCALCSIZE?(wparam?56:16):40);
     }
-    puts("");LRESULT result=DefWindowProcW(window,message,wparam,lparam);
+    if(message==WM_NCCREATE||message==WM_CREATE){
+        const CREATESTRUCTW* create=(const CREATESTRUCTW*)lparam;
+        printf(" createStyle%lx createEx%lx xy%d,%d wh%d,%d moduleSame%u parentNull%u menuNull%u paramNull%u",
+            create->style,create->dwExStyle,create->x,create->y,create->cx,create->cy,
+            create->hInstance==GetModuleHandleW(0),!create->hwndParent,!create->hMenu,!create->lpCreateParams);
+    }
+    puts("");LRESULT result=(windowReject==1&&message==WM_NCCREATE)?0:
+        (windowReject==2&&message==WM_CREATE)?-1:DefWindowProcW(window,message,wparam,lparam);
     printf("WindowMessage seq%u phase%s end%04x result%lld\n",sequence,windowPhase,message,(long long)result);
     return result;
 }
@@ -607,6 +615,12 @@ static int windowCreate(void) {
         printf("WindowContext context%lld error%lu\n",(long long)context,error);
         SetLastError(0xdeadbeef);DPI_HOSTING_BEHAVIOR hosting=GetWindowDpiHostingBehavior(window);error=GetLastError();
         printf("WindowHosting result%ld error%lu\n",(long)hosting,error);
+        SetLastError(0xdeadbeef);ok=EnableNonClientDpiScaling(window);error=GetLastError();
+        printf("WindowNonClientDpi result%d error%lu\n",ok,error);
+        for(int field=-20;field<=-16;field+=4){
+            SetLastError(0xdeadbeef);LONG_PTR value=GetWindowLongPtrA(window,field);error=GetLastError();
+            printf("WindowLong field%d value%llx error%lu\n",field,(unsigned long long)value,error);
+        }
         windowPhase="position";SetLastError(0xdeadbeef);ok=SetWindowPos(window,0,70,80,800,450,3);error=GetLastError();
         printf("WindowPos result%d error%lu\n",ok,error);
         windowPhase="update";SetLastError(0xdeadbeef);ok=UpdateWindow(window);error=GetLastError();
@@ -615,6 +629,12 @@ static int windowCreate(void) {
         printf("WindowFocus priorNull%u priorSame%u error%lu\n",prior==0,prior==window,error);
         windowPhase="destroy";SetLastError(0xdeadbeef);ok=DestroyWindow(window);error=GetLastError();
         printf("WindowDestroy result%d error%lu\n",ok,error);
+    }
+    for(windowReject=1;windowReject<=2;++windowReject){
+        windowPhase="reject";SetLastError(0xdeadbeef);
+        HWND window=CreateWindowExW(0,wc.lpszClassName,L"Native Window Reject Probe",0x90000000,40,50,640,360,0,0,wc.hInstance,0);
+        printf("WindowReject stage%u valid%u error%lu\n",windowReject,window!=0,GetLastError());
+        if(window){DestroyWindow(window);return 4;}
     }
     UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
 }

@@ -1292,3 +1292,5 @@ Swing verdict remains velocity/path FAIL. Ownership/prior guards12, coverage11, 
 cases and Python checks PASS. Exact evidence and hashes in docs/log/msm2-harness.md,
 docs/log/sidebyside.md and data/recordings/gta/{exit-history-1003,exit-device-history-1003,
 charge-camera-1003}. Repaired daily full-set recording remains scheduled00:05.
+
+- 2026-10-03 23:26 engine-ambient: Sharedd65b31797 Linux/WindowsPASS; thread-local default TEB/TLS plus scoped actual TEB accessor. Eight workers compare2.4M original GTA TLS calls/4,803,325 checks0; callback700k0/random regression3/3PASS. Only regenerated --gs gTeb translations use scoped pointers; boot host/scheduler remains serialized. Actual GPU+UI startup reaches CreateWindowExW at1f4311e; fullboot has not returned. Evidence data/scratch/engine-ambient/boot/teb-shared.log,boot-size-shared.log.

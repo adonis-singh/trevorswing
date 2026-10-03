@@ -1,0 +1,94 @@
+// Wine create protocol fields/rejection and actual SDL ownership, across the UI executor.
+#include "boot.h"
+#include "host.h"
+#include "tse/platform_window.h"
+#include "tse/gta_image.h"
+#include <array>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <exception>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+struct Counter : tse::timer::TimerHost {uint64_t counter()override{return 0;}};
+int main(int argc,char** argv) try {
+    if(argc!=3)return 2;
+    tse::PlatformVideo video;tse::PlatformExecutor executor;
+    tse::boot::setWindowServices(&video,[&](auto operation){executor.invoke(std::move(operation));});
+    std::atomic<bool> done=false;std::exception_ptr failure;unsigned checks=0,creates=0;
+    Counter counter;
+    std::thread worker([&]{try {
+        auto check=[&](bool ok){++checks;if(!ok)throw std::runtime_error("window-create check"+std::to_string(checks));};
+        tse::mapGtaImage(argv[2]);tse::boot::host::init(argv[1],argv[2],counter,10000000);
+        using namespace tse::boot::host;
+        check(hostSetProcessDpiAwarenessContext(uint64_t(-4))==1);
+        alignas(16)std::array<uint8_t,4096> stack{};
+        const uint64_t rsp=(uint64_t)stack.data()+stack.size()-256+8;
+        auto invoke=[&](uint64_t slot,uint64_t a=0,uint64_t b=0,uint64_t c=0,uint64_t d=0){
+            tse::boot::CallbackRegisters r{};r.gpr[1]=a;r.gpr[2]=b;r.gpr[8]=c;r.gpr[9]=d;
+            tse::boot::runImportCallback(rsp,slot,r);check(r.gpr[4]==rsp);return r.gpr[0];
+        };
+        auto put=[]<class T>(void* pointer,unsigned offset,T value){std::memcpy((uint8_t*)pointer+offset,&value,sizeof value);};
+        auto read=[]<class T>(uint64_t pointer,unsigned offset){T value;std::memcpy(&value,(void*)(pointer+offset),sizeof value);return value;};
+        const auto icon=invoke(0x51218e4,tse::kGtaImageBase,32512),cursor=invoke(0x51218dc,0,32512),brush=invoke(0x5121f44,4);
+        const char16_t name[]=u"TrevorSwingNativeCreateContract",title[]=u"Native Window CPU Probe";
+        const auto callback=tse::gtaAddr(0xf02a30);uint32_t requested=0;unsigned reject=0;
+        std::vector<uint32_t> messages;
+        const auto requestingThread=std::this_thread::get_id();
+        tse::boot::setExternalCallback(callback,[&](auto& r){
+            check(std::this_thread::get_id()==requestingThread);check((r.gpr[4]&15)==8);
+            const auto handle=r.gpr[1],data=r.gpr[9];const auto message=uint32_t(r.gpr[2]);messages.push_back(message);
+            if(message==0x81||message==1) {
+                check(read.template operator()<uint32_t>(data,48)==requested);
+                check(read.template operator()<uint32_t>(data,72)==((requested&0xc00000)?0x100u:0));
+                check(read.template operator()<int32_t>(data,32)==360&&read.template operator()<int32_t>(data,36)==640);
+                check(read.template operator()<int32_t>(data,40)==50&&read.template operator()<int32_t>(data,44)==40);
+                check(read.template operator()<uint64_t>(data,8)==tse::kGtaImageBase);
+                check(read.template operator()<uint64_t>(data,24)==0&&read.template operator()<uint64_t>(data,16)==0);
+                check(read.template operator()<uint64_t>(data,56)==(uint64_t)title&&read.template operator()<uint64_t>(data,64)==(uint64_t)name);
+                check(read.template operator()<uint64_t>(data,0)==0);
+                std::array<int32_t,4> client{};check(hostGetClientRect(handle,(uint64_t)client.data())==1);
+                check(client==std::array<int32_t,4>{0,0,640,360});
+            }
+            r.gpr[0]=((reject==1&&message==0x81)?0:(reject==2&&message==1)?uint64_t(-1):hostDefWindowProcW(handle,message,r.gpr[8],data));
+        });
+        std::array<uint8_t,72> definition{};
+        put(definition.data(),0,uint32_t(8));put(definition.data(),8,callback);put(definition.data(),24,tse::kGtaImageBase);
+        put(definition.data(),32,icon);put(definition.data(),40,cursor);put(definition.data(),48,brush);put(definition.data(),64,(uint64_t)name);
+        check(invoke(0x512192c,(uint64_t)definition.data())!=0);
+        for(unsigned i=0;i<4;++i) {
+            requested=i==0?0x10cf0000:0x90000000;reject=i<2?0:i-1;messages.clear();
+            put((void*)rsp,0x28,uint64_t(40));put((void*)rsp,0x30,uint64_t(50));
+            put((void*)rsp,0x38,uint64_t(640));put((void*)rsp,0x40,uint64_t(360));
+            put((void*)rsp,0x48,uint64_t(0));put((void*)rsp,0x50,uint64_t(0));
+            put((void*)rsp,0x58,tse::kGtaImageBase);put((void*)rsp,0x60,uint64_t(0));
+            const auto guarded=stack;
+            hostSetLastError(0xdeadbeef);
+            const auto handle=invoke(0x51217fc,0,(uint64_t)name,(uint64_t)title,requested);++creates;
+            check(stack==guarded);
+            if(reject) {
+                check(!handle&&hostGetLastError()==1400);
+                const std::vector<uint32_t> expected=reject==1?std::vector<uint32_t>{0x81,0x82}:std::vector<uint32_t>{0x81,0x83,1,0x82};
+                check(messages==expected);continue;
+            }
+            check(handle!=0);check(messages==((i==0)?std::vector<uint32_t>{0x24,0x81,0x83,1}:std::vector<uint32_t>{0x81,0x83,1}));
+            hostSetLastError(0xdeadbeef);std::array<int32_t,8> rect{};rect.fill(int32_t(0xcdcdcdcd));
+            check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==1&&hostGetLastError()==0xdeadbeef);
+            check(rect==std::array<int32_t,8>{int32_t(0xcdcdcdcd),int32_t(0xcdcdcdcd),40,50,680,410,int32_t(0xcdcdcdcd),int32_t(0xcdcdcdcd)});
+            check(invoke(0x51218cc,handle,uint64_t(-16))==(requested|0x4000000));
+            check(invoke(0x51218cc,handle,uint64_t(-20))==((requested&0xc00000)?0x100u:0));
+            check(invoke(0x51218bc,handle)==18&&hostGetLastError()==0xdeadbeef);
+            check(invoke(0x51218c4,handle)==0&&hostGetLastError()==0xdeadbeef);
+            check(invoke(0x512181c,handle)==0&&hostGetLastError()==120);
+            bool refused=false;try{tse::boot::setWindowServices(nullptr);}catch(const std::logic_error&){refused=true;}check(refused);
+            check(invoke(0x512180c,handle)==1);check(messages[messages.size()-2]==2&&messages.back()==0x82);
+            const auto afterDestroy=rect;check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==0&&hostGetLastError()==1400);check(rect==afterDestroy);
+        }
+        tse::boot::setExternalCallback(callback,{});
+    }catch(...){failure=std::current_exception();}done=true;});
+    while(!done)executor.pump(10);
+    worker.join();if(failure)std::rethrow_exception(failure);
+    tse::boot::setWindowServices(nullptr);executor.close();
+    std::printf("boot_window_create_test:%u actual creations/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,checks);
+}catch(const std::exception& e){std::fprintf(stderr,"boot_window_create_test:%s\n",e.what());return 1;}

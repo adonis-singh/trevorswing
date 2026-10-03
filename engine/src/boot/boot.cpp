@@ -1335,6 +1335,132 @@ struct WindowClass {
     std::u16string name; uint16_t atom;
 };
 std::map<std::u16string,WindowClass> gWindowClasses;
+std::unique_ptr<WindowIcon> gWindowIcon;
+struct NativeWindow {
+    std::unique_ptr<PlatformWindow> platform;
+    uint64_t procedure,parent,module;
+    uint32_t style,extended;
+};
+std::map<uint64_t,std::unique_ptr<NativeWindow>> gWindows;
+NativeWindow* windowOf(uint64_t handle) {
+    const auto found=gWindows.find(handle);
+    if(found==gWindows.end()){hostSetLastError(1400);return nullptr;}
+    return found->second.get();
+}
+uint64_t windowMessage(uint64_t handle,uint32_t message,uint64_t wparam,uint64_t lparam) {
+    auto* window=windowOf(handle);if(!window)return 0;
+    // A real Win32 callback owns an entry frame below the API's frame. Keep the
+    // translated callback on the requesting guest/TLS, away from the UI executor.
+    alignas(16)std::array<uint8_t,0x20000> stack{};
+    const auto rsp=(uint64_t)stack.data()+stack.size()-0x100+8;
+    return runCallback(rsp,window->procedure,handle,message,wparam,lparam);
+}
+void releaseWindow(uint64_t handle) {
+    auto found=gWindows.find(handle);if(found==gWindows.end())return;
+    gWindowInvoke([&]{found->second->platform.reset();});
+    gWindows.erase(found);
+}
+uint64_t hostGetClientRect(uint64_t handle,uint64_t output) {
+    auto* window=windowOf(handle);if(!window)return 0;
+    WindowRect rect{};gWindowInvoke([&]{rect=window->platform->rectangle();});
+    wr<int32_t>(output,0);wr<int32_t>(output+4,0);
+    wr<int32_t>(output+8,rect.width);wr<int32_t>(output+12,rect.height);return 1;
+}
+uint64_t hostGetWindowRect(uint64_t handle,uint64_t output) {
+    auto* window=windowOf(handle);if(!window)return 0;
+    WindowRect rect{};WindowBorders borders{};std::array<int,2> origin{};
+    gWindowInvoke([&]{rect=window->platform->rectangle();borders=window->platform->borders();origin=window->platform->clientToScreen(0,0);});
+    wr<uint32_t>(output,uint32_t(origin[0])-uint32_t(borders.left));
+    wr<uint32_t>(output+4,uint32_t(origin[1])-uint32_t(borders.top));
+    wr<uint32_t>(output+8,uint32_t(origin[0])+uint32_t(rect.width)+uint32_t(borders.right));
+    wr<uint32_t>(output+12,uint32_t(origin[1])+uint32_t(rect.height)+uint32_t(borders.bottom));return 1;
+}
+uint64_t hostGetWindowLongPtrA(uint64_t handle,uint64_t field) {
+    auto* window=windowOf(handle);if(!window)return 0;
+    if(int32_t(field)==-16)return window->style;
+    if(int32_t(field)==-20)return window->extended;
+    fatal("boot: unmeasured window-long field");
+}
+uint64_t hostGetWindowDpiAwarenessContext(uint64_t handle) {return windowOf(handle)?18:0;}
+uint64_t hostGetWindowDpiHostingBehavior(uint64_t handle) {return windowOf(handle)?0:uint64_t(-1);}
+uint64_t hostDestroyWindow(uint64_t handle) {
+    if(!windowOf(handle))return 0;
+    windowMessage(handle,2,0,0);windowMessage(handle,0x82,0,0);releaseWindow(handle);return 1;
+}
+uint64_t hostEnableNonClientDpiScaling(uint64_t handle) {
+    if(!windowOf(handle))return 0;
+    hostSetLastError(120);return 0; // Reference user32 on PER_MONITOR_V2 windows, window-create probe.
+}
+uint64_t hostDefWindowProcW(uint64_t handle,uint64_t message,uint64_t wparam,uint64_t lparam) {
+    if(!windowOf(handle))return 0;
+    switch(uint32_t(message)) {
+    case 0x81:return 1; // WM_NCCREATE accepts the construction.
+    case 0x1:case 0x2:case 0x82:return 0; // WM_CREATE / WM_DESTROY / WM_NCDESTROY.
+    case 0x83: { // WM_NCCALCSIZE: retain actual platform client bounds inside the outer rectangle.
+        if(wparam)fatal("boot: unported NCCALCSIZE extended request");
+        auto& window=*windowOf(handle);WindowBorders borders{};
+        gWindowInvoke([&]{borders=window.platform->borders();});
+        wr<uint32_t>(lparam,rd<uint32_t>(lparam)+uint32_t(borders.left));
+        wr<uint32_t>(lparam+4,rd<uint32_t>(lparam+4)+uint32_t(borders.top));
+        wr<uint32_t>(lparam+8,rd<uint32_t>(lparam+8)-uint32_t(borders.right));
+        wr<uint32_t>(lparam+12,rd<uint32_t>(lparam+12)-uint32_t(borders.bottom));return 0;
+    }
+    case 0x24: { // WM_GETMINMAXINFO: native119x34 minimum, actual display maximum/tracking extent.
+        WindowDisplay display{};gWindowInvoke([&]{display=windowOf(handle)->platform->display();});
+        wr<int32_t>(lparam+8,display.bounds.width);wr<int32_t>(lparam+12,display.bounds.height);
+        wr<int32_t>(lparam+16,0);wr<int32_t>(lparam+20,0);
+        wr<int32_t>(lparam+24,119);wr<int32_t>(lparam+28,34);
+        wr<uint32_t>(lparam+32,uint32_t(display.bounds.width)+12);
+        wr<uint32_t>(lparam+36,uint32_t(display.bounds.height)+12);return 0;
+    }
+    default:fatal("boot: unported default window message "+std::to_string(uint32_t(message)));
+    }
+}
+uint64_t hostCreateWindowExW(uint64_t extended,uint64_t className,uint64_t title,uint64_t style,uint64_t rsp) {
+    if(!gWindowVideo||!gWindowInvoke)fatal("boot: window video/executor service is not bound");
+    if(className<=0xffff||!title)fatal("boot: unported window class atom/title request");
+    std::u16string name;
+    for(unsigned i=0;;++i){const auto ch=rd<uint16_t>(className+2*i);if(!ch)break;name.push_back(char16_t(ch));}
+    const auto found=gWindowClasses.find(name);
+    if(found==gWindowClasses.end()){hostSetLastError(1407);return 0;}
+    const int32_t x=rd<int32_t>(rsp+0x20),y=rd<int32_t>(rsp+0x28);
+    const int32_t width=rd<int32_t>(rsp+0x30),height=rd<int32_t>(rsp+0x38);
+    const auto parent=rd<uint64_t>(rsp+0x40),menu=rd<uint64_t>(rsp+0x48);
+    const auto module=rd<uint64_t>(rsp+0x50),parameter=rd<uint64_t>(rsp+0x58);
+    if(parent||menu||parameter||(module&&module!=G(0))||width<=0||height<=0||
+       (uint32_t(extended)&~0x100u)||(uint32_t(style)&0x40000000))
+        fatal("boot: unported child/default-size window creation");
+    const auto& definition=found->second;
+    const uint32_t requested=uint32_t(style),ex=uint32_t(extended)|((requested&0xc00000)?0x100:0);
+    auto window=std::make_unique<NativeWindow>();
+    window->procedure=definition.procedure;window->parent=parent;window->module=module?module:definition.module;
+    window->style=requested|0x4000000;window->extended=ex;
+    uint64_t handle=0;
+    gWindowInvoke([&]{
+        WindowSpec spec{wideString(title),width,height,x,y,true,!(requested&0x80000000),bool(requested&0x40000),bool(ex&8)};
+        auto created=std::make_unique<PlatformWindow>(spec);
+        created->icon(gWindowIcon->rgba,int(gWindowIcon->width),int(gWindowIcon->height),int(gWindowIcon->width*4));
+        handle=reinterpret_cast<uint64_t>(created->handle());window->platform=std::move(created);
+    });
+    if(!handle||gWindows.contains(handle))fatal("boot: actual window identity collision");
+    gWindows.emplace(handle,std::move(window));
+    try {
+        alignas(16)std::array<uint8_t,80> create{};
+        const auto cs=(uint64_t)create.data();
+        wr<uint64_t>(cs,parameter);wr<uint64_t>(cs+8,module?module:definition.module);
+        wr<uint64_t>(cs+16,menu);wr<uint64_t>(cs+24,parent);
+        wr<int32_t>(cs+32,height);wr<int32_t>(cs+36,width);wr<int32_t>(cs+40,y);wr<int32_t>(cs+44,x);
+        wr<uint32_t>(cs+48,requested);wr<uint64_t>(cs+56,title);wr<uint64_t>(cs+64,className);wr<uint32_t>(cs+72,ex);
+        if(requested&0x40000){alignas(16)std::array<uint8_t,40> minmax{};
+            hostDefWindowProcW(handle,0x24,0,(uint64_t)minmax.data());windowMessage(handle,0x24,0,(uint64_t)minmax.data());}
+        bool accepted=windowMessage(handle,0x81,0,cs)!=0;
+        if(accepted){alignas(16)std::array<uint8_t,16> rect{};hostGetWindowRect(handle,(uint64_t)rect.data());
+            windowMessage(handle,0x83,0,(uint64_t)rect.data());accepted=windowMessage(handle,1,0,cs)!=uint64_t(-1);}
+        if(!accepted){windowMessage(handle,0x82,0,0);releaseWindow(handle);hostSetLastError(1400);return 0;}
+        if(requested&0x10000000)gWindowInvoke([&]{gWindows.at(handle)->platform->show();});
+        hostSetLastError(0);return handle;
+    }catch(...){releaseWindow(handle);throw;}
+}
 // Wine user32 CPU contracts around1f42dd0, wine_probe --window-dpi/--window-metadata.
 uint64_t hostGetDpiAwarenessContextForProcess(uint64_t process) {
     if(process||!gProcessDpiSet)fatal("boot: unmeasured process DPI query");
@@ -1397,7 +1523,6 @@ uint64_t hostGetStockObject(uint64_t index) {
     return reinterpret_cast<uint64_t>(gBlackBrush);
 }
 // LoadIconA(GTA module,32512): installed group at native32px, shared identity and LastError0.
-std::unique_ptr<WindowIcon> gWindowIcon;
 uint64_t hostLoadIconA(uint64_t module,uint64_t resource) {
     if(module!=G(0)||resource!=32512)fatal("boot: unmeasured LoadIconA request");
     if(!gWindowIcon){
@@ -1408,7 +1533,7 @@ uint64_t hostLoadIconA(uint64_t module,uint64_t resource) {
 }
 // RegisterClassW retains the native72-byte definition for later real window creation.
 uint64_t hostRegisterClassW(uint64_t definition) {
-    if(rd<uint32_t>(definition)!=8||rd<uint64_t>(definition+8)!=G(0x1f435f0)||
+    if(rd<uint32_t>(definition)!=8||rd<uint64_t>(definition+8)<G(0)||rd<uint64_t>(definition+8)-G(0)>UINT32_MAX||
        rd<uint32_t>(definition+16)||rd<uint32_t>(definition+20)||rd<uint64_t>(definition+24)!=G(0)||
        rd<uint64_t>(definition+32)!=reinterpret_cast<uint64_t>(gWindowIcon.get())||
        !gWindowCursor||rd<uint64_t>(definition+40)!=gWindowCursor||
@@ -1420,7 +1545,7 @@ uint64_t hostRegisterClassW(uint64_t definition) {
     if(gWindowClasses.contains(name)){hostSetLastError(1410);return 0;}
     const uint16_t atom=uint16_t(0xc000+gWindowClasses.size());
     if(!atom)fatal("boot: window class atom exhausted");
-    gWindowClasses.emplace(name,WindowClass{8,G(0x1f435f0),G(0),reinterpret_cast<uint64_t>(gWindowIcon.get()),
+    gWindowClasses.emplace(name,WindowClass{8,rd<uint64_t>(definition+8),G(0),reinterpret_cast<uint64_t>(gWindowIcon.get()),
         gWindowCursor,reinterpret_cast<uint64_t>(gBlackBrush),name,atom});
     return atom;
 }
@@ -2970,6 +3095,7 @@ void setCommandFactories(QueueFactory queue,CommandListFactory list,FenceFactory
 }
 void setWindowServices(PlatformVideo* video, UiInvoke invoke) {
     if(bool(video)!=bool(invoke))throw std::invalid_argument("boot: video and UI executor must be bound together");
+    if(!host::gWindows.empty())throw std::logic_error("boot: window services still own live windows");
     host::gWindowVideo=video;host::gWindowInvoke=std::move(invoke);
     if(!video)host::gWindowCursor=0;
 }
