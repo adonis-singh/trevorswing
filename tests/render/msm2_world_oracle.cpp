@@ -1,11 +1,14 @@
 // GlobalWorldCB 0x2c62bc0 against MSM2's original. Adapt scene/atlas queries only; exposure, HDR, colour,
 // default ray region, shadow selection, flags and every output/preserved word execute in the original.
 #include <array>
+#include <asm/prctl.h>
 #include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include "../math/pe.h"
 #include "msm2_hero.h"
 #define MSABI __attribute__((ms_abi))
@@ -14,6 +17,11 @@ const tse::Msm2WorldGpuInput* current;
 size_t cascadeCalls=0,volumeCalls=0,debugCalls=0;
 std::array<uint8_t,0x110> volume;
 const void* volumePtr=volume.data();
+std::array<uint8_t,4096> threadData;
+std::array<uint8_t,0x2000> teb;
+MSABI uint64_t zero() { return 0; }
+MSABI void nothing() {}
+MSABI void* tlsGet(uint32_t) { return threadData.data(); }
 MSABI uint64_t actorId(const void* actor) {
     if(actor!=current->view.data()+0x5a0)std::abort();
     return current->rippleBlockerId==UINT32_MAX?0:64;
@@ -48,6 +56,20 @@ int main() {
     const std::string games=std::string(std::getenv("HOME"))+"/Games/";
     const auto exe=pe::map(games+"MSM2/Spider-Man2.exe");
     const auto ucrt=pe::map(games+"prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+    // Wine's real math overflow/domain paths use Win32 errno/thread storage, as in tests/math/oracle.cpp.
+    pe::Image crt=ucrt;
+    pe::bind_imports(crt,[](const std::string&,const std::string& name)->uint64_t {
+        if(name=="GetLastError"||name=="__wine_dbg_get_channel_flags"||name=="IsBadStringPtrA")return reinterpret_cast<uint64_t>(&zero);
+        if(name=="SetLastError")return reinterpret_cast<uint64_t>(&nothing);
+        if(name=="TlsGetValue")return reinterpret_cast<uint64_t>(&tlsGet);
+        return 0;
+    });
+    for(auto* p=reinterpret_cast<uint8_t*>(ucrt.base);p+8<reinterpret_cast<uint8_t*>(ucrt.base+ucrt.size);++p)
+        if(p[0]==0xff&&!std::memcmp(p+1,"msvcrt",7))p[0]=0;
+    uint64_t previousGs;
+    if(syscall(SYS_arch_prctl,ARCH_GET_GS,&previousGs))std::abort();
+    put(teb.data(),0x30,reinterpret_cast<uint64_t>(teb.data()));
+    if(syscall(SYS_arch_prctl,ARCH_SET_GS,teb.data()))std::abort();
     global(exe,0x529b860,ucrt.export_va("expf"));global(exe,0x529b810,ucrt.export_va("powf"));
     jump(exe,0x2cf6130,reinterpret_cast<void*>(&actorId));
     jump(exe,0x3093c70,reinterpret_cast<void*>(&lookupVolume));
@@ -141,6 +163,7 @@ int main() {
         }
     }
     simd::setcsr(previousCsr);
+    if(syscall(SYS_arch_prctl,ARCH_SET_GS,previousGs))std::abort();
     for(size_t w=0;w<offsets.size();++w)if(offsets[w])std::printf("offset +%03zx: %zu differences\n",w*4,offsets[w]);
     std::printf("world:200000 cases/both FTZ-DAZ modes,%zu words,%zu mismatches; no view%zu/atmosphere%zu/shadow%zu, active shadow%zu; queries cascade%zu/volume%zu/debug%zu\n%s\n",
         words,failures,missingView,missingAtmo,missingShadow,activeShadow,cascadeCalls,volumeCalls,debugCalls,failures?"FAIL":"PASS");
