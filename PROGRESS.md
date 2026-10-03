@@ -985,14 +985,24 @@ Completion1828060 shared e480ecfac each50k calls/100k state-order checks/0, with
 Linux/Windows headchecks pass. Boot-created objects, downstream native services
 and Game integration remain pending; no runtime/render/Feel claim. Evidence in
 docs/log/physics-runtime.md and data/scratch/physics-runtime/update.
-Required lock/job/clock-service pin790a41d9b full19 NM lives6644/6644,30,920,984
-written words0 translation/recorded/carried;recordings unchanged. Entity1047ef0/
-1049b30 shared790a41d9b each native+portable40k calls/1,865,569 callbacks/1.44M
-register-stack-state checks0. Sharedfe94513b6 adds original frame aliases2116df0/
-2116fc0:each80k entity+alias cases;physics6/6PASS,callees controlled. Full public
-ped actual-Teb replay is running on all five sessions;saved native traces extend
-remaining process/post/impact/mover paths. No live-world or player ragdoll claim.
-Logs data/scratch/physics-runtime/{clock-services/lives,entity-passes,ped-runtime}.
+Required lock/job/clock-service+actual-Teb GS pin98af25a85 full19 NM lives
+6644/6644,30,920,984 written words0 translation/recorded/carried;unchanged takes.
+Shared56e9af3cd checked five entity/seven slice/two NM alias roots: native+portable
+each280k calls/3,075,049 services/10.08M wholeCPU-stack-state checks0;740 positive
+classifications,11888 active/4626 queued contact reactions (callees controlled).
+physics6/6PASS. Shared85750c66d explicit fragment zero/infinity/NaN/denormal
+dt/config edges each260k/9.36M0. Collider strong symbol duplicate removed without
+changing the80-function body;shared72bab3123 allfive sessions6073checks0.
+
+Whole public ped actual-Teb pin da43b58bf five sessions/six hooks ran to end:
+46448calls/5161 original snapshot faults/576 uncovered/40711 equal/0 differ;
+27/30 hook runsPASS. Process/post/ground/narrow have0 coverage stops;impact360/
+mover216 still uncovered. Seven successful original saved-call traces extend only
+impact77/mover14 trees;new shared full-hook replay pending. No status promotion,
+complete live world or player ragdoll choice. Native runEntityPhysics/runSlicePhysics
+APIs handed to world-population; geometry/virtual reactions/event services required.
+Evidence data/scratch/physics-runtime/{native-teb/lives,ped-coverage,contact-reaction,
+fragment-edges} and docs/log/physics-runtime.md.
 
 ## 2026-10-03 20:34 (engine-render) Actual shared window/presentation
 

@@ -367,3 +367,31 @@ zero/multiple points,both bound forms,owners/types and required queue services;
 allCPU/whole-stack/state compare plus mandatory positive reaction/queue coverage.
 SyntaxPASS;shared result pending. Existing1071e10 solver body is retained as the
 required service and remains partial,not silently duplicated or promoted.
+
+
+## 2026-10-04 00:55 — Contact response proof and complete ped coverage replay
+
+Shared56e9af3cd Linux/Windows headchecksPASS,physics6/6PASS. Original+native SIMD
+and original+portable SIMD each280000 entity/slice/alias/contact calls,3075049
+services,10080000 whole-register/guest-stack/state checks0;740 classifiers.
+Contact response positive coverage11888 active/4626 queued cases,remaining
+geometry/virtual owner/event services controlled in this oracle and required at
+runtime. Native root104af80 is unpatched;every call return slot and every temporary
+output remains compared. Seven runSlicePhysics roots handed to world owner.
+Evidence contact-reaction/{build.json,check.log};no actual frame or Feel claim.
+
+Pinned da43b58bf complete5sessions/30hooks:46448 calls/5161 original snapshot
+faults/576 uncovered/40711 equal/0 differ;27/30 hook runsPASS. Perhook calls/
+faults/uncovered/equal:narrow13394/3254/0/10140,process7841/1886/0/5955,
+post6881/0/0/6881,ground6881/0/0/6881,impacts7422/21/360/7041,
+mover4029/0/216/3813. Original narrow snapshot faults observed3254 vs previous
+3253;no recording or fault replacement. Authoritative machine-generated
+ped-coverage/totals.json. Process/post/narrow are nowcovered on returning calls;
+remaining turn impacts19,terrain impacts341 and terrain mover216 were not hidden.
+
+Seven original bounded traces completed with0 missing snapshot pages and0 recorded
+ped post differences:turns impacts1488/1752,terrain impacts175/235/278/301 and
+terrain mover4. Existing trace unions retained. Only impact77/mover14 trees
+regenerated via lift_ped.sh selected-root support;other5 source hashes unchanged.
+Full shared impact+mover replay across allfive sessions follows publication;
+unchanged passing hooks need no duplicate replay. No verified row/runtime claim.

@@ -2,18 +2,24 @@
 # Regenerate the retained ped trees; native services and actual per-call TEB are required by the runtime.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-python3 - <<'PY'
+python3 - "$@" <<'PY'
 from pathlib import Path
-import re,shlex,subprocess
+import re,shlex,subprocess,sys
 roots=['1b67620','1b42d00','1b50640','1b53480','1b49250','1077ec0','106f530']
+selected=set(sys.argv[1:])
+if selected-set(roots):raise SystemExit(f'unknown ped roots {sorted(selected-set(roots))}')
+if selected:roots=[root for root in roots if root in selected]
 bounded={
     '1b67620':['narrow/process-walk-118','ped-runtime/traces/turns-pp_process-1008',
                'ped-runtime/traces/terrain-pp_process-42','ped-runtime/traces/terrain-pp_process-298'],
     '1b42d00':['narrow/post-walk-1','ped-runtime/traces/turns-pp_post-0'],
     '1b53480':['narrow/impacts-walk-903','ped-runtime/traces/turns-pp_impacts-1751',
-               'ped-runtime/traces/terrain-pp_impacts-160','ped-runtime/traces/terrain-pp_impacts-257'],
+               'ped-runtime/traces/terrain-pp_impacts-160','ped-runtime/traces/terrain-pp_impacts-257',
+               'ped-runtime/traces/turns-pp_impacts-1488','ped-runtime/traces/turns-pp_impacts-1752',
+               'ped-runtime/traces/terrain-pp_impacts-175','ped-runtime/traces/terrain-pp_impacts-235',
+               'ped-runtime/traces/terrain-pp_impacts-278','ped-runtime/traces/terrain-pp_impacts-301'],
     '1b49250':['ped-runtime/traces/turns-pp_mover-14','ped-runtime/traces/turns-pp_mover-15',
-               'ped-runtime/traces/terrain-pp_mover-0'],
+               'ped-runtime/traces/terrain-pp_mover-0','ped-runtime/traces/terrain-pp_mover-4'],
     '106f530':[f'narrow/{name}-{index}' for name,indices in [('turns',[1850,2857,2873]),('terrain',[1432,1631,2442,4466])] for index in indices]
                +['ped-runtime/traces/terrain-nf_pair-4479','ped-runtime/traces/terrain-nf_pair-4481'],
 }
