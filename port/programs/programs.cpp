@@ -58,6 +58,12 @@ dxil_spv_bool RemapUav(void*, const dxil_spv_uav_d3d_binding* d, dxil_spv_uav_vu
   *v = {};
   v->buffer_binding.set = 5;
   v->buffer_binding.binding = d->d3d_binding.register_index;
+  // Append/consume counters are a separate texel UAV, matching dxil-spirv's set-7 counter layout.
+  if (d->has_counter) {
+    v->counter_binding.set = 7;
+    v->counter_binding.binding = d->d3d_binding.register_index;
+    v->counter_binding.descriptor_type = DXIL_SPV_VULKAN_DESCRIPTOR_TYPE_TEXEL_BUFFER;
+  }
   return DXIL_SPV_TRUE;
 }
 
@@ -140,7 +146,7 @@ std::vector<uint32_t> Translate(const std::vector<uint8_t>& dxil) {
 
 std::vector<uint32_t> CachedTranslate(const std::string& dir, const std::vector<uint8_t>& dxil) {
   // Bump when the remappers or options in Translate change.
-  constexpr uint32_t kLayout = 1;
+  constexpr uint32_t kLayout = 2;
   unsigned version[3];
   dxil_spv_get_version(&version[0], &version[1], &version[2]);
   uint64_t h = 0xCBF29CE484222325ull;

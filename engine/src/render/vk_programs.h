@@ -135,13 +135,16 @@ class Programs {
   ~Programs();
   Programs(const Programs&) = delete;
   Programs& operator=(const Programs&) = delete;
-  void compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r);
+  void compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r, uint32_t groupsY = 1, uint32_t groupsZ = 1);
+  void computeIndirect(const std::vector<uint32_t>& spirv, DeviceBuffer& arguments, const Resources& r, size_t offset = 0);
   void draw(const Draw& d, const Resources& r);
   std::unique_ptr<Targets> createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats);
   void clearTargets(Targets& targets);
   void readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth);
   std::unique_ptr<DeviceBuffer> createBuffer(std::span<const uint32_t> data);
   void updateBuffer(DeviceBuffer& buffer, std::span<const uint32_t> data);
+  // Diagnostic readback only; not permitted inside a frame batch.
+  void readBuffer(DeviceBuffer& buffer, std::span<uint32_t> data);
   std::unique_ptr<Texture> createTexture(const Image& image);
   class Recorded {
    public:
@@ -158,7 +161,7 @@ class Programs {
   // device: records into that frame, returns its temporary resources; retain them until the frame fence signals.
   void beginBatch(VkCommandBuffer external = VK_NULL_HANDLE);
   std::unique_ptr<Recorded> endBatch();
-  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, imageUploads = 0, submissions = 0; };
+  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, bufferReadbacks = 0, imageUploads = 0, submissions = 0; };
   const Stats& stats() const { return stats_; }
 
  private:
@@ -172,7 +175,7 @@ class Programs {
   Stats stats_;
   Surface surface(uint32_t width, uint32_t height, VkFormat format);
   VkImageView uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound& staging, const Image& image);
-  void run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups);
+  void run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups, uint32_t groupsY = 1, uint32_t groupsZ = 1, DeviceBuffer* indirect = nullptr, size_t indirectOffset = 0);
   VkInstance instance_;
   VkPhysicalDevice gpu_;
   VkDevice device_;

@@ -1,7 +1,7 @@
 // MSM2's own shader programs, read from the player's install at run time and translated to SPIR-V with dxil-spirv as
 // vkd3d-proton translates them for the game. Bindings: constant buffers at set 0, SRVs at set 1, the SM6.6 resource
 // heap at set 2 binding 0, samplers at set 3, the sampler heap at set 4 binding 0, UAVs at set 5; binding = HLSL
-// register. Formats in docs/re/webline-render.md (Character shaders).
+// register; append/consume counters are at set 7, binding = UAV register. Formats in docs/re/webline-render.md (Character shaders).
 #pragma once
 #include <cstdint>
 #include <string>

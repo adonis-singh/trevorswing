@@ -1,0 +1,12 @@
+// Independent queue consumer: one 32-thread group per native work word; writes that word across its 8x4 half tile.
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+layout(local_size_x=32) in;
+layout(set=1,binding=56) uniform usamplerBuffer work;
+layout(set=5,binding=0,r32ui) uniform writeonly uimage2D outputImage;
+void main() {
+    uint entry = texelFetch(work, int(gl_WorkGroupID.x)).x;
+    uvec2 xy = uvec2((entry & 2047u) * 8u + (gl_LocalInvocationID.x & 7u),
+                    ((entry >> 12u) & 1023u) * 8u + ((entry & 2048u) != 0u ? 4u : 0u) + (gl_LocalInvocationID.x >> 3u));
+    imageStore(outputImage, ivec2(xy), uvec4(entry));
+}

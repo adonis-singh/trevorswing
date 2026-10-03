@@ -87,7 +87,13 @@ void Programs::init(Context& context) {
   setDescriptorBufferOffsets_ = PFN_vkCmdSetDescriptorBufferOffsetsEXT(load("vkCmdSetDescriptorBufferOffsetsEXT"));
 }
 
-void Programs::compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r) { run(r, nullptr, &spirv, groups); }
+void Programs::compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r, uint32_t groupsY, uint32_t groupsZ) {
+  run(r, nullptr, &spirv, groups, groupsY, groupsZ);
+}
+void Programs::computeIndirect(const std::vector<uint32_t>& spirv, DeviceBuffer& arguments, const Resources& r, size_t offset) {
+  if (arguments.device_ != device_ || offset % 4 || offset + 12 > arguments.bytes) Fail("indirect arguments size/device");
+  run(r, nullptr, &spirv, 0, 1, 1, &arguments, offset);
+}
 
 void Programs::draw(const Draw& d, const Resources& r) { run(r, &d, nullptr, 0); }
 
@@ -287,7 +293,7 @@ std::unique_ptr<Programs::DeviceBuffer> Programs::createBuffer(std::span<const u
   bci.size = (out->bytes + 15) / 16 * 16;
   bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
               VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT |
-              VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
+              VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
   Check(vkCreateBuffer(device_, &bci, nullptr, &out->buffer), "vkCreateBuffer");
   VkMemoryRequirements mr;
   vkGetBufferMemoryRequirements(device_, out->buffer, &mr);
@@ -453,6 +459,21 @@ VkImageView Programs::uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound
     return view;
 }
 
+void Programs::readBuffer(DeviceBuffer& buffer, std::span<uint32_t> data) {
+  if (batch_ || buffer.device_ != device_ || data.size_bytes() > buffer.bytes) Fail("buffer readback size/device/batch");
+  Bound staging{device_, {}, {}, {}, {}, {}};
+  vkGetPhysicalDeviceMemoryProperties(gpu_, &staging.mp);
+  const VkBuffer output = staging.HostBuffer(nullptr, data.size_bytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+  Submission submission(device_, queue_, family_);
+  const VkMemoryBarrier dependency{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT};
+  vkCmdPipelineBarrier(submission.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &dependency, 0, nullptr, 0, nullptr);
+  const VkBufferCopy copy{0, 0, data.size_bytes()};
+  vkCmdCopyBuffer(submission.cb, buffer.buffer, output, 1, &copy);
+  submission.finish();
+  staging.Read(output, data.data(), data.size_bytes());
+  ++stats_.bufferReadbacks, ++stats_.submissions;
+}
+
 std::unique_ptr<Programs::Texture> Programs::createTexture(const Image& image) {
   if (batch_ || image.resident) Fail("create static texture before beginning GPU batch");
   Bound allocation{device_, {}, {}, {}, {}, {}}, uploads{device_, {}, {}, {}, {}, {}};
@@ -469,7 +490,7 @@ std::unique_ptr<Programs::Texture> Programs::createTexture(const Image& image) {
   return out;
 }
 
-void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups) {
+void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups, uint32_t groupsY, uint32_t groupsZ, DeviceBuffer* indirect, size_t indirectOffset) {
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
   if (d && d->resident && (d->resident->device_ != device_ || d->resident->width != d->width ||
       d->resident->height != d->height || !d->targets.empty() || d->depth)) Fail("resident draw targets differ");
@@ -726,7 +747,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     vkCmdBindPipeline(cb, point, pipeline);
     bindDescriptors(point, pipelineLayout);
     if (!r.pushConstants.empty()) vkCmdPushConstants(cb, pipelineLayout, VK_SHADER_STAGE_ALL, 0, push.size, r.pushConstants.data());
-    vkCmdDispatch(cb, groups, 1, 1);
+    if (indirect) vkCmdDispatchIndirect(cb, indirect->buffer, indirectOffset);
+    else vkCmdDispatch(cb, groups, groupsY, groupsZ);
     for (size_t k = 0; k < storageImages.size(); ++k) {
       const StorageImage& s = r.storageImages[k];
       readback.push_back(bound.HostBuffer(nullptr, MipBytes(s.format, s.width, s.height, 1), VK_BUFFER_USAGE_TRANSFER_DST_BIT));
