@@ -142,16 +142,24 @@ void Rig::setWind(uint32_t slot, const WindSource& source) {
 }
 
 void Rig::setGravity(const Vec3& source, uint32_t joint, bool enabled) {
-  if (enabled) {
-    std::memcpy(record_ + 0xa4, &source, sizeof source);
-    std::memcpy(record_ + 0xb0, &joint, sizeof joint);
+  if (!enabled) {
+    clearJointGravity();
+    calls_.worldGravity(record_, &source);
+    return;
   }
-  record_[0xbb] = (record_[0xbb] & ~2) | (enabled ? 2 : 0);
+  std::memcpy(record_ + 0xa4, &source, sizeof source);
+  std::memcpy(record_ + 0xb0, &joint, sizeof joint);
+  record_[0xbb] |= 2;
   uint8_t* bitset = system_.data() + kGravityRecords;
-  bitsetWords_[2][2] = enabled ? 1ull << 63 : 0;
-  *reinterpret_cast<uint32_t*>(bitset + 0x1c) = enabled ? 1 : 0;
-  if (enabled) *reinterpret_cast<uint32_t*>(bitset + 0x24) = 1;
-  else calls_.worldGravity(record_, &source);  //2bdf5a0 clears the joint-space bit/list before2bdf700
+  bitsetWords_[2][2] = 1ull << 63;
+  *reinterpret_cast<uint32_t*>(bitset + 0x1c) = 1;
+  *reinterpret_cast<uint32_t*>(bitset + 0x24) = 1;
+}
+
+void Rig::clearJointGravity() {
+  record_[0xbb] &= uint8_t(~2);
+  bitsetWords_[2][2] = 0;
+  *reinterpret_cast<uint32_t*>(system_.data() + kGravityRecords + 0x1c) = 0;
 }
 
 }  // namespace msm2::cloth

@@ -53,6 +53,8 @@ void eq(ts::Checker& k, const Gravity& a, const Gravity& b, uint64_t frame) {
 
 int main() {
   auto& o = ts::Oracle::get();
+  // Native identity static initializer294fa0 fills a019990..b0; the file image has only its first1.
+  o.fn<MSABI void (*)()>(0x294fa0)();
   o.exe.patch_jump(0x29b9e00, (const void*)&Boundary);
   o.exe.patch_jump(0x29b9ef0, (const void*)&Boundary);
   o.exe.patch_jump(0x11387c0, (const void*)&Tm);

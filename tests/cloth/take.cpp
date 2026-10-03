@@ -26,7 +26,9 @@ msm2::cloth::Config ClothTake::config() const {
 void ClothTake::sources(msm2::cloth::Rig& rig, size_t call) const {
   const ts::Call& c = calls[call];
   const auto record = c.pre_dump("record");
-  rig.setGravity(ts::at<msm2::Vec3>(record, 0xa4), ts::at<uint32_t>(record, 0xb0), record[0xbb] & 2);
+  if (record[0xbb] & 2)
+    rig.setGravity(ts::at<msm2::Vec3>(record, 0xa4), ts::at<uint32_t>(record, 0xb0));
+  else rig.clearJointGravity();  //a4 is ONLY the joint-space source; preserve the loaded simulation's world gravity
   // Earlier takes did not dump the actions: leave their wind disabled and keep the cape distance diagnostic.
   for (const ts::DumpDef& d : c.hook->dumps)
     if (d.phase == 0 && d.label == "wind") {

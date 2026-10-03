@@ -61,6 +61,8 @@ class Rig {
   void setWind(uint32_t slot, const WindSource& source);
   // HeroClothGravityManager's source:2bdf650 joint-space,2bdf5a0/2bdf700 world-space when enabled=false.
   void setGravity(const Vec3& gravity, uint32_t joint, bool enabled = true);
+  //2bdf5fa..2bdf620: remove joint-space tracking without overwriting existing simulation gravity.
+  void clearJointGravity();
 
   const std::vector<uint8_t*>& instances() const { return insts_; }
   const std::vector<uint8_t*>& transformSets() const { return sets_; }
