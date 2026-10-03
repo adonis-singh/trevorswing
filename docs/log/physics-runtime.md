@@ -67,3 +67,35 @@ only setting-query/static-init services and the post-selection continuation are
 controlled. Modes1f80/9f80, random bits and exact threshold neighbors include NaNs,
 infinities, signed zeros and subnormals. Logs: update/slice-native.log and
 update/slice-portable.log. The complete entity/write-back frame is still open.
+
+Sharedc74fd318e adds simulator-slice1049a80 (`simulationSlice`): native final-slice
+flags, update vtable dispatch, after-update104acd0, fragment1003f60, simulator
+finish1079b90 and optional13bf4f0 tail. External bodies are required services.
+Native and portable oracles each pass200,000 cases/600,000 state/order checks,
+850,000 return-slot checks and50,000 optional tails, zero differences. Earlier
+outer200,000 and policy400,000 cases still pass. Optional gates are changed by a
+controlled earlier callback to check the actual native reread. Logs:
+`update/slice-boundary-{native,portable}.log`.
+
+Saved rag_step, rag_drop_0 and rag_switch simulator+898/+8b0 fields all identify
+callback33e80 dispatching1828060 after rebasing the actual live image. That
+completion is absent from boot and the simulator; calling boot::runCallback is
+not sufficient. Evidence: `update/callbacks.json`. Ported1828060 and its native
+sort helpers as `collisionCompletion`. It prunes stale level generation handles,
+sorts16-byte collision records, groups equal object pointers, passes the native
+stack batch through reaction1828490 and gates submission1053e30/releasee8710.
+The three deeper bodies remain explicit required services, not empty callbacks.
+Shared e480ecfac, Linux/Windows PASS: native and portable each50,000 retained
+calls/100,000 whole-state/order checks/2,224,868 return-slot checks/0. These cover
+2,208,742 groups,3,771 submissions and12,355 releases; empty/negative/full lists,
+handle generations/flags, duplicate/high-bit/sorted/reversed keys, native insertion
+and partition sorting, retained empty next calls. Logs:
+`update/completion-{native,portable}.log`. All prior boundary tests still0.
+
+Harness agreed sim_complete1828060 (event count47cb660>0) and nested
+sim_response1828490 (r8d>0), including TLS and held full page fetch. Added
+`tse_physics_completion_replay` using the existing held_step runner; until the
+actual reaction is ported it intentionally supports original-code page discovery
+and tracing only, with no translation verdict. No new game run from this owner.
+CPhysics1049720 complete frame orchestration is the next independent work item;
+world-population retains WorldControl and its exact1049720 call boundary.
