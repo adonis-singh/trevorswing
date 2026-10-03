@@ -103,12 +103,20 @@ def cut_excess(eye: list[list[float]], ped: list[list[float]]) -> float:
     return acc(eye) - acc(ped)
 
 
+def view_angle(a, b) -> float:
+    """Angle without acos roundoff inventing a step for an unchanged camera (native Idle limit is zero)."""
+    if math.hypot(*a) == 0 or math.hypot(*b) == 0:
+        raise ValueError("camera view has zero length")
+    cross = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    return math.degrees(math.atan2(math.hypot(*cross), sum(x * y for x, y in zip(a, b))))
+
+
 def camera_steps(rows: dict[int, dict], s: int) -> tuple[float, float]:
     """From row s - 1 to s: the change of the camera's offset from the ped (m) and of its view (deg). Per frame, as the
     user's rule: a collision pull-in is one frame at any frame rate (MSM2 runs ~38 fps, GTA 60)."""
     (ea, fa), (eb, fb) = camera_pose(rows, s - 1), camera_pose(rows, s)
     off = [eb[i] - float(rows[s][k]) - ea[i] + float(rows[s - 1][k]) for i, k in enumerate("xyz")]
-    ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(fa, fb))))))
+    ang = view_angle(fa, fb)
     return math.hypot(*off), ang
 
 
@@ -298,7 +306,7 @@ def engine_checks(directory: Path, frames: list[int]) -> dict:
             (ea, fa), (eb, fb) = camera(s - 1), camera(s)
             pa, pb = (np.array([float(rows[n][k]) for k in "xyz"]) for n in (s - 1, s))
             pos = float(np.linalg.norm((eb - pb) - (ea - pa)))
-            ang = math.degrees(math.acos(np.clip(fa @ fb / (np.linalg.norm(fa) * np.linalg.norm(fb)), -1, 1)))
+            ang = view_angle(fa, fb)
             a, b = limits[state], limits[rows[s - 1]["state"]]
             if pos > max(a[0], b[0]) or ang > max(a[1], b[1]):
                 over.append([s, state, pos, ang])

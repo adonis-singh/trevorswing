@@ -897,3 +897,14 @@
  all58 rows. Re-viewed six-pair sheet; perspective/pitch can account for the slanted building lines.
  Missing camera roll is not established by this image. Raw effect-camera-basis.json/log retained;
  no assertion that new Camera::up will fix this run. Measured pitch690 failure remains the real gate.
+
+### 2026-10-03 20:53 charge-state camera coverage and stable view angles
+
+Mapped `idle_charge_jump` to native `HeroStateIdleChargeJump` (ported state and vtable545f0a0),
+using that state's existing recorded limits,without widening them. Camera view steps now use
+atan2(norm(cross),dot) for both plugin and native traces:acos(dot) reported8.54e-7 degrees for
+an identical view whose native limit is zero. Unchanged,orthogonal,opposite and tiny nonzero
+angle checks pass. Actual charge_lifecycle-203350 still fails entry cut0.057m>0.020m;
+charge_cancel-204310 B/RT return windows each retain61 camera failures. No new capture/render,
+no READY. Exact checks:data/scratch/msm2-harness/charge-camera-checks.json. Both cancellation
+sheets were viewed by harness (crouch then stand); domain owner owns the actual camera fix.

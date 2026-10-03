@@ -65,7 +65,7 @@ TOL = {"X": 0.05, "Lean": 0.05, "Swing_Angle": 0.05, "Swing_Time": 0.03, "positi
        "velocity": 0.5, "energy": 10.0, "rope": 0.3, "cam_dist": 0.5, "cam_yaw": 10.0, "cam_pitch": 5.0}
 UNIT = {"position": "m", "height": "m", "velocity": "m/s", "energy": "J/kg", "rope": "m", "cam_dist": "m",
         "cam_yaw": "deg", "cam_pitch": "deg"}
-HOST_STATE = {"jump": "HeroStateJump", "fall": "HeroStateFall", "swing": "HeroStateSwing",
+HOST_STATE = {"idle_charge_jump": "HeroStateIdleChargeJump", "jump": "HeroStateJump", "fall": "HeroStateFall", "swing": "HeroStateSwing",
               "swing_release": "HeroStateSwingJump", "swing_jump": "HeroStateSwingJump",
               "perch_enter": "HeroStatePerchEnter", "beam_idle": "HeroStateBeamIdle", "beam_move": "HeroStateBeamMove",
               "beam_charge_jump": "HeroStateBeamIdleChargeJump", "zip": "HeroStateWebZip", "ledge_crest": "HeroStateLedgeCrest",
