@@ -103,6 +103,8 @@ struct Port final : AnimMotionFrameEnv {
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   auto& o = ts::Oracle::get(); c.base = reinterpret_cast<const uint8_t*>(o.exe.base);
+  // The file's a019980 is zero until MSM2's static initializer 294fa0 installs the actor fallback identity.
+  o.fn<void(MSABI*)()>(0x294fa0)();
   const std::pair<uint32_t, const void*> patches[] = {
     {0xf0c660, (const void*)&nativeDrop}, {0x3133b60, (const void*)&nativeBegin},
     {0x3093b20, (const void*)&nativeField}, {0x3505730, (const void*)&nativeSet},
