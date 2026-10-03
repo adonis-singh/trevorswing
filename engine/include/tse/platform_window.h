@@ -12,6 +12,8 @@ struct RenderDevice;
 struct WindowRect {int x,y,width,height;};
 struct WindowBorders {int top,left,bottom,right;};
 struct WindowDisplay {uint32_t id;WindowRect bounds,usable;float contentScale;};
+struct WindowPointer {float x,y;uint32_t buttons;};
+struct WindowState {bool hidden,minimized,maximized,keyboardFocus,mouseFocus,mouseCaptured;};
 struct WindowSpec {
     std::string title;
     int width,height;
@@ -41,6 +43,15 @@ public:
     PlatformVideo& operator=(const PlatformVideo&)=delete;
     std::vector<const char*> instanceExtensions() const;
     std::vector<WindowDisplay> displays() const;
+    void* defaultCursor() const; // borrowed actual SDL cursor, valid while video remains initialized
+    void setCursor(void* cursor);
+    bool cursorVisible() const;
+    void cursorVisible(bool visible);
+    void captureMouse(bool captured);
+    void* keyboardFocus() const;
+    void* mouseFocus() const;
+    WindowPointer pointer(bool global) const; // window-relative to mouse-focus window when global=false
+    void warpGlobal(float x,float y);
 };
 class PlatformWindow {
 public:
@@ -53,6 +64,8 @@ public:
     WindowRect rectangle() const;
     WindowBorders borders() const; // requires an existing window; unavailable border metrics fail
     WindowDisplay display() const;
+    WindowState state() const;
+    void warpPointer(float x,float y);
     void show();void hide();void minimize();void maximize();void restore();void focus();
     void topmost(bool);
     void position(int x,int y);

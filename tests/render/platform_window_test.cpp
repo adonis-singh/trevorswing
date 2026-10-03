@@ -119,8 +119,29 @@ int main(int argc,char** argv) try {
         }
     }
     demand(got,"event wait lost queued key");
+    // X11 is an independent observer of requested SDL pointer/focus operations.
+    XSetInputFocus(xDisplay,xWindow,RevertToParent,CurrentTime);XSync(xDisplay,False);
+    window.warpPointer(19,23);
+    bool positioned=false;
+    for(int i=0;i<100&&!positioned;++i) {
+        while(PlatformWindow::pollEvent()){}
+        ::Window root,child;int rx,ry,wx,wy;unsigned mask;
+        demand(XQueryPointer(xDisplay,xWindow,&root,&child,&rx,&ry,&wx,&wy,&mask),"X11 pointer query");
+        const auto local=video.pointer(false),global=video.pointer(true);
+        positioned=wx==19&&wy==23&&local.x==19&&local.y==23&&global.x==rx&&global.y==ry;
+        if(!positioned)SDL_Delay(1);
+    }
+    demand(positioned,"SDL local/global pointer disagrees with actual X11 position");
+    demand(video.keyboardFocus()==window.handle()&&video.mouseFocus()==window.handle(),"SDL actual focus identity");
+    const auto state=window.state();demand(state.keyboardFocus&&state.mouseFocus&&!state.hidden,"focused window state");
+    video.captureMouse(true);demand(window.state().mouseCaptured,"mouse capture state");
+    video.captureMouse(false);demand(!window.state().mouseCaptured,"mouse capture release");
+    video.setCursor(video.defaultCursor());video.cursorVisible(false);demand(!video.cursorVisible(),"cursor hide");
+    video.cursorVisible(true);demand(video.cursorVisible(),"cursor show");
+    const auto before=video.pointer(true);video.warpGlobal(before.x+7,before.y+11);XSync(xDisplay,False);
+    const auto after=video.pointer(true);demand(after.x==before.x+7&&after.y==before.y+11,"global pointer warp");
     window.hide();demand(SDL_GetWindowFlags(static_cast<SDL_Window*>(window.handle()))&SDL_WINDOW_HIDDEN,"window hide");
     window.show();demand(!(SDL_GetWindowFlags(static_cast<SDL_Window*>(window.handle()))&SDL_WINDOW_HIDDEN),"window show");
-    std::printf("platform_window_test: 6 real presented frames, %llu RGB bytes/0; resize/image replacement/retained frame/UI, owned windows and event wait PASS\n",static_cast<unsigned long long>(checked));
+    std::printf("platform_window_test: 6 real presented frames, %llu RGB bytes/0; resize/image replacement/retained frame/UI, owned windows,event wait,cursor/focus/capture PASS\n",static_cast<unsigned long long>(checked));
     return 0;
 } catch(const std::exception& e){std::fprintf(stderr,"platform_window_test: %s\n",e.what());return 1;}

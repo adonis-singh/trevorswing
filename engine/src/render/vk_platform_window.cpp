@@ -75,6 +75,19 @@ std::vector<WindowDisplay> PlatformVideo::displays() const {
     catch(...) {SDL_free(ids);throw;}
     SDL_free(ids);return result;
 }
+void* PlatformVideo::defaultCursor() const {mainThread();auto* cursor=SDL_GetDefaultCursor();checked(cursor,"SDL default cursor");return cursor;}
+void PlatformVideo::setCursor(void* cursor) {mainThread();checked(SDL_SetCursor(static_cast<SDL_Cursor*>(cursor)),"SDL cursor");}
+bool PlatformVideo::cursorVisible() const {mainThread();return SDL_CursorVisible();}
+void PlatformVideo::cursorVisible(bool visible) {mainThread();checked(visible?SDL_ShowCursor():SDL_HideCursor(),"SDL cursor visibility");}
+void PlatformVideo::captureMouse(bool captured) {mainThread();checked(SDL_CaptureMouse(captured),"SDL mouse capture");}
+void* PlatformVideo::keyboardFocus() const {mainThread();return SDL_GetKeyboardFocus();}
+void* PlatformVideo::mouseFocus() const {mainThread();return SDL_GetMouseFocus();}
+WindowPointer PlatformVideo::pointer(bool global) const {
+    mainThread();WindowPointer result{};
+    result.buttons=global?SDL_GetGlobalMouseState(&result.x,&result.y):SDL_GetMouseState(&result.x,&result.y);
+    return result;
+}
+void PlatformVideo::warpGlobal(float x,float y) {mainThread();checked(SDL_WarpMouseGlobal(x,y),"SDL global pointer warp");}
 struct PlatformWindow::Impl {
     PlatformVideo video;
     SDL_Window* window=nullptr;
@@ -110,6 +123,12 @@ WindowBorders PlatformWindow::borders() const {
 }
 WindowDisplay PlatformWindow::display() const {mainThread();return describeDisplay(SDL_GetDisplayForWindow(impl_->window));}
 
+WindowState PlatformWindow::state() const {
+    mainThread();const auto flags=SDL_GetWindowFlags(impl_->window);
+    return {bool(flags&SDL_WINDOW_HIDDEN),bool(flags&SDL_WINDOW_MINIMIZED),bool(flags&SDL_WINDOW_MAXIMIZED),
+            SDL_GetKeyboardFocus()==impl_->window,SDL_GetMouseFocus()==impl_->window,bool(flags&SDL_WINDOW_MOUSE_CAPTURE)};
+}
+void PlatformWindow::warpPointer(float x,float y) {mainThread();SDL_WarpMouseInWindow(impl_->window,x,y);}
 void PlatformWindow::show(){mainThread();checked(SDL_ShowWindow(impl_->window),"SDL show");}
 void PlatformWindow::hide(){mainThread();checked(SDL_HideWindow(impl_->window),"SDL hide");}
 void PlatformWindow::minimize(){mainThread();checked(SDL_MinimizeWindow(impl_->window),"SDL minimize");}
