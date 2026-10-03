@@ -83,7 +83,7 @@ Stand_Pivot_ToSling_2H Stand_ToPerch WallCrawl_Enter_WallGrasp WallGrasp_Enter_A
 WallGrasp_ToFall WallRun_Corner_Glance WallRun_Corner_Glance_Release WallRun_Corner_Release WallRun_JumpOff_Corner
 WallRun_Leap_Fly WallRun_Leap_Sling WallRun_Leap_ToRun WallRun_Leap_Yank WallRun_Up_Mount_R
 Wall_Run_Corner_Int_ToHoriz Wall_Run_Corner_Int_ToUp Wall_Run_Corner_ToWallRun_4m Wall_Run_Out_2m Water_Slide
-Web_Reswing_FromHighJump_RH Web_Swing_Jump_Mid_Long_8_ReSwing_Intro_Mirror
+Web_Reswing_FromHighJump_RH Web_Swing_Reverse_Jump_High Web_Swing_Jump_Mid_Long_8_ReSwing_Intro_Mirror
 Web_Swing_Jump_Mid_Long_8_ReSwing_Kick_Mirror Web_Swing_Spin_Jump_Mid_Long_LH Web_Swing_Spin_Jump_Mid_Long_RH""".split()
 # Then every class of the stack named Trick_* or Fastfall_Trick_* that has nodes and no clip node with a key missing
 # from the clip lookup (Trick_Fail_*, Trick_Mode, Trick_Mode_to_Air play no clip in the engine): the air trick clips

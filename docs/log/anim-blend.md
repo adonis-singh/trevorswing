@@ -923,3 +923,9 @@ Entry+8 is an animset record, generation/cookie at+10 must equal record+8. Nativ
 installed sets and their native precedence without oversized dumps. Requested this at the next naturally
 captured Swing entry (eight slots), plus anim_advance pre regs for actual graph dt; harness owns the spec.
 Logs/inventory data/scratch/anim-blend/{crossfade_probe.log,missing_graph_classes.json}.
+
+## 2026-10-03 16:12 — seeded reverse-jump predecessor in the GTA adapter
+
+The repaired native entry at dev/swing-binding-inputs row364 names layer-0 class9675a569, Web_Swing_Reverse_Jump_High, time0.567176163. It already exists in Peter's exported native graph and emits a single web_swing_reverse_jump_high_spiderman clip node; native seedPredecessor/InstancePose succeeded. The later AnimDriver::update lookup failed because the class is neither a previously recorded REQUESTED entry nor a hex constant in ported state sources. Added the observed predecessor to anim/bake_classes.py's existing request list. This changes only the GTA oracle adapter, not graph animset order, root motion, pose evaluation or native playback.
+
+Rebuilt the existing adapter:641 classes/2260 clips; class9675a569 yields87 frames, GTA YCD roundtrip0.0000deg, existing retarget bone-direction worst10.482deg at SKEL_R_UpperArm. The importer atomically replaced data/engine/cache/clips.tsc, including all10 existing generated dictionaries and three stock GTA sets; rc0. Evidence data/scratch/anim-blend/seed364-class.log and seed364-bake.log/exit. No render, physics match or Feel claim. The harness owns the bounded row364 rerun.
