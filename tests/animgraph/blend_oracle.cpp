@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <cstdlib>
 #include "msm2/animgraph.h"
 #include "oracle.h"
 #define MSABI __attribute__((ms_abi))
@@ -16,6 +17,12 @@ std::map<uint32_t,std::array<uint8_t,0x470>> entries;
 MSABI void* lookup(void*,uint32_t h) { auto i=entries.find(h);return i==entries.end()?nullptr:i->second.data(); }
 MSABI void release(void*,uint32_t) {}
 MSABI void* actor(void*) { return nullptr; }
+MSABI void* (*emptyCommand)(void*,uint16_t,uint8_t);
+// Prepared empty child output; the original slot mixer/weight/command logic remains native.
+MSABI void* child(void* instance,void* command,void*,float,const void*,uint8_t) {
+  if(command) { emptyCommand(command,1,get<uint8_t>(instance,0x1e)); put(instance,4,get<uint32_t>(instance,4)|kPushed); }
+  return static_cast<uint8_t*>(instance)+0x3d0;
+}
 uint64_t rng=0x189122bbe;
 uint32_t draw() { rng^=rng>>12;rng^=rng<<25;rng^=rng>>27;return uint32_t(rng*2685821657736338717ull>>32); }
 float real() { return float(draw()%10001)*.0001f; }
@@ -24,6 +31,12 @@ int main() {
   auto& o=ts::Oracle::get(); ts::Checker k{"graph_blend_oracle"};
   o.exe.patch_jump(0x28b6720,(const void*)&lookup);o.exe.patch_jump(0x28d1f80,(const void*)&release);
   o.exe.patch_jump(0x28a8970,(const void*)&actor);
+  emptyCommand=o.fn<MSABI void* (*)(void*,uint16_t,uint8_t)>(0x291fac0);
+  o.exe.patch_jump(0x28db140,(const void*)&child);
+  const auto mix=o.fn<MSABI void (*)(void*,void*,void*,uint32_t,float,uint16_t)>(0x28d4b80);
+  const assets::Archives archives(std::string(std::getenv("HOME"))+"/Games/MSM2");
+  const pose::Rig rig(archives.Extract(HeroModel("peter")));
+  const Clips clips(archives,{},rig);
   const auto update=o.fn<MSABI uint32_t (*)(void*,void*,uint32_t,float)>(0x28d5050);
   auto data=std::make_shared<Data>();
   for (uint32_t layer=0;layer!=24;++layer) {
@@ -70,7 +83,12 @@ int main() {
     }
     put(runtime.data(),0x30,presence);
     const float dt=n%17 ? real()*.1f : -.05f;
-    update(runtime.data(),output.data(),48,dt);graph.Advance(dt,nullptr);
+    pose::Commands portCommands(0x4000,0x32,0), nativeCommands(0x4000,0x32,0);
+    const auto count=update(runtime.data(),output.data(),48,dt);
+    mix(runtime.data(),const_cast<uint8_t*>(nativeCommands.Data()),output.data(),count,dt,0);
+    const Graph::Emit emit{portCommands,clips};graph.Advance(dt,&emit);
+    k.eq_bytes({portCommands.Data(),8},{nativeCommands.Data(),8},"command header",n);
+    k.eq_bytes({portCommands.Data()+16,0x4000-16},{nativeCommands.Data()+16,0x4000-16},"command tree",n);
     uint64_t portPresence=0;
     for (uint32_t layer : {0u,1u,23u}) {
       const auto& list=graph.Layer(layer);if(!list.empty())portPresence|=uint64_t(1)<<layer;
