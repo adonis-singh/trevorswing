@@ -769,3 +769,7 @@ field writes and100164 transition masks. Complete processor/driver images, optio
 ordered target/graph/mover callbacks and exact facing/motion bits match. Ground regression also
 passes with the AllowRun cache export. Native dodge landing hosting and full recorded/Feel
 coverage remain required. Evidence docs/log/lead.md and the published build LastTest.log.
+
+## 2026-10-03 14:44 — suit records and world camera compatibility
+
+Sharedcc79670b native material initialization/upload matches6846 installed asset cases/164304 words; all605 fresh dev/swing-seed-inputs material-global records match native baseline. Sharedc797eeb6 GTA→MSM2 viewport bridge passes589824 independent CPU projection/depth/reconstruction checks and46572 native G-buffer/hardware reversed-Z depth samples (max relative1.6e-7). Existing indexed/resident/composition comparisons remain exact; Vulkan validation clean. Inspected six-frame data/scratch/engine-render/hero/viewport/sheet.jpg: Peter's native charge-jump crouch from six camera/FOVs. Diagnostic albedo only; GTA scene lighting and playable frame wiring remain. Details docs/log/engine-render.md.

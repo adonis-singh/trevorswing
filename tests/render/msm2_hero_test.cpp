@@ -102,6 +102,7 @@ int main(int argc, char** argv) {
     checkViewport();
     const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
     const msm2::assets::Archives archives(install);
+    const Msm2LightingLookups lookups(archives,install);
     const std::string cache = "msm2_hero_programs_cache";
     msm2::SuitLook look;
     look.parts.push_back({"kTypeBareTorsoAndArms", "characters/hero/hero_spiderman/hero_spiderman_body.model"});
@@ -125,12 +126,12 @@ int main(int argc, char** argv) {
     vp[132] = bits(float(width)), vp[133] = bits(float(height)), vp[136] = bits(1.f / width), vp[137] = bits(1.f / height);
     vp[140] = bits(0.05f), vp[141] = bits(1000);
     world[1] = bits(1), world[8] = bits(1), world[9] = bits(1), world[230] = bits(1), world[257] = bits(0.18f);
-    std::vector<uint8_t> noise(128 * 128 * 128 * 4), flags(16 * 16 * 4);
-    for (size_t i = 0; i < noise.size(); i += 4) { const uint32_t u = bits(0.5f); std::memcpy(noise.data() + i, &u, 4); }
+    std::vector<uint8_t> flags(16 * 16 * 4);
     HeroFrame frame{width, height, {}, {}, {}, {}, {}};
     using K = Programs::BufferKind;
     frame.globals.buffers = {{{0, 0}, K::Uniform, &vp}, {{0, 6}, K::Uniform, &world}, {{0, 7}, K::Uniform, &volumes}};
-    frame.globals.images = {{{1, 107}, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 128, 128, 1, 128, 1, &noise},
+    frame.globals.images = {{{1, 107}, VK_FORMAT_R8_UNORM, VK_IMAGE_VIEW_TYPE_2D_ARRAY, lookups.noise.width, lookups.noise.height, 1,
+                            lookups.noise.layers, lookups.noise.mips, &lookups.noise.data},
                            {{1, 81}, VK_FORMAT_R32_UINT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 16, 16, 1, 1, 1, &flags}};
     frame.materials.resize(hero.parts[0].materials.size() * 24);
     for (size_t i = 0; i < hero.parts[0].materials.size(); ++i) {

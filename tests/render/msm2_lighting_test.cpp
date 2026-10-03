@@ -24,6 +24,7 @@
 #include "msm2_test.h"
 #include "vk_programs.h"
 #include "vk_msm2_lighting.h"
+#include "msm2_hero.h"
 using VkOracle = tse::vk::Programs;
 
 namespace {
@@ -607,10 +608,29 @@ void LoadBindings(const std::string& dir, const char* file, CaptureDispatch& c, 
 // shows the inputs, samplers and heap are reproduced; the other two are compared with the game word by word.
 int CaptureMode(VkOracle& gpu, const std::string& install, int n, char** dirs) {
   int failures = 0;
+  const msm2::assets::Archives archives(install);
+  const tse::Msm2LightingLookups lookups(archives,install);
+  uint64_t lookupBytes=0;
   for (int i = 0; i < n; ++i) {
     CaptureDispatch c;
     LoadBindings(dirs[i], "bindings.txt", c, c.ours);
     LoadBindings(dirs[i], "game.txt", c, c.game);
+    for(auto& image:c.ours.resources.images) if(image.at.set==1 && image.data) {
+      const msm2::assets::Texture* asset=nullptr;
+      VkFormat format=VK_FORMAT_UNDEFINED;
+      switch(image.at.binding) {
+        case 63:asset=&lookups.brdf;format=VK_FORMAT_R16G16B16A16_SFLOAT;break;
+        case 88:asset=&lookups.skinProfiles;format=VK_FORMAT_R8G8B8A8_SRGB;break;
+        case 107:asset=&lookups.noise;format=VK_FORMAT_R8_UNORM;break;
+      }
+      if(!asset)continue;
+      if(image.format!=format || image.width!=asset->width || image.height!=asset->height ||
+         image.layers!=asset->layers || image.mips!=asset->mips || *image.data!=asset->data)
+        Fail("installed native lighting lookup differs from captured binding");
+      lookupBytes+=asset->data.size();
+      image.data=&asset->data;
+    }
+    std::printf("native lookup bindings: %llu captured bytes equal; replay uses installed tables\n",(unsigned long long)lookupBytes);
     const Program* p = nullptr;
     for (const Program& q : kPrograms)
       if (c.program == q.name) p = &q;

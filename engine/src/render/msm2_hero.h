@@ -26,6 +26,13 @@ struct Msm2ViewportSettings {
 std::array<uint32_t,152> msm2Viewport(const Camera& camera, const Camera& previous,
                                     const Msm2ViewportSettings& settings);
 
+// Global noise t107, skin profiles t88 and default BRDF t63. The textures come from installed assets;
+// TextureDefaultsInit 0x2d9f630 assembles BRDF layers from installed PE data. No graphics API dependency.
+struct Msm2LightingLookups {
+    msm2::assets::Texture noise,skinProfiles,brdf;
+    Msm2LightingLookups(const msm2::assets::Archives& archives,const std::string& gameDir);
+};
+
 // MaterialManager's placed material (256 B) and graph passes (0x280 B each), read by 0x2ae7140.
 // BRDF words are the first 64 B of +0xd8, after 0x2ae6f70 merges graph defaults with the material mask.
 struct Msm2MaterialGpuInput {

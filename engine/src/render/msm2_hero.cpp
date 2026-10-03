@@ -15,6 +15,39 @@
 namespace tse {
 namespace {
 
+// Fixed game-owned tables used by native render setup. Read only the requested PE section bytes; no PE code
+// executes, and no table is copied into the repository. Shared by scene dither and default BRDF initialization.
+class InstalledRenderData {
+    std::ifstream file_;
+    struct Section { uint32_t rva,bytes,offset; };
+    std::vector<Section> sections_;
+    void read(uint64_t offset,void* out,size_t bytes) {
+        file_.seekg(std::streamoff(offset));
+        if(!file_.read(static_cast<char*>(out),std::streamsize(bytes))) throw std::runtime_error("MSM2 render data: short PE read");
+    }
+public:
+    explicit InstalledRenderData(const std::string& dir):file_(dir+"/Spider-Man2.exe",std::ios::binary) {
+        std::array<uint8_t,64> dos;read(0,dos.data(),dos.size());
+        uint32_t nt;std::memcpy(&nt,dos.data()+0x3c,4);
+        if(dos[0]!='M'||dos[1]!='Z') throw std::runtime_error("MSM2 render data: invalid DOS header");
+        std::array<uint8_t,26> head;read(nt,head.data(),head.size());
+        auto word=[](const uint8_t* p) { uint16_t v;std::memcpy(&v,p,2);return v; };
+        if(std::memcmp(head.data(),"PE\0\0",4)||word(head.data()+24)!=0x20b)
+            throw std::runtime_error("MSM2 render data: invalid PE32+ header");
+        const uint16_t count=word(head.data()+6),optional=word(head.data()+20);
+        for(uint32_t i=0;i<count;++i) {
+            std::array<uint32_t,10> s;read(uint64_t(nt)+24+optional+40*i,s.data(),40);
+            sections_.push_back({s[3],s[4],s[5]});
+        }
+    }
+    std::vector<uint8_t> bytes(uint32_t rva,uint32_t count) {
+        for(const auto& s:sections_) if(rva>=s.rva && uint64_t(rva)+count<=uint64_t(s.rva)+s.bytes) {
+            std::vector<uint8_t> data(count);read(uint64_t(s.offset)+rva-s.rva,data.data(),count);return data;
+        }
+        throw std::runtime_error("MSM2 render data: table absent from installed PE sections");
+    }
+};
+
 // Binary32 -> binary16, nearest-even as 0x3079ae0's vcvtps2ph immediate 0 (all inputs covered by the exe oracle).
 uint16_t half(float f) {
     const uint32_t u = std::bit_cast<uint32_t>(f), sign = (u >> 16) & 0x8000, e = (u >> 23) & 255, m = u & 0x7fffff;
@@ -133,26 +166,21 @@ void msm2InitSceneObject(Msm2SceneObject& a, const Msm2Matrix& world) {
 }
 
 std::array<uint16_t,256> msm2ObjectDither(const std::string& dir) {
-    std::ifstream f(dir+"/Spider-Man2.exe",std::ios::binary);
-    auto read = [&](uint64_t offset,void* out,size_t bytes) {
-        f.seekg(std::streamoff(offset));
-        if(!f.read(static_cast<char*>(out),std::streamsize(bytes))) throw std::runtime_error("MSM2 object dither: short PE read");
-    };
-    std::array<uint8_t,64> dos;read(0,dos.data(),dos.size());
-    uint32_t nt;std::memcpy(&nt,dos.data()+0x3c,4);
-    if(dos[0]!='M'||dos[1]!='Z') throw std::runtime_error("MSM2 object dither: invalid DOS header");
-    std::array<uint8_t,26> head;read(nt,head.data(),head.size());
-    auto word = [](const uint8_t* p) { uint16_t v;std::memcpy(&v,p,2);return v; };
-    if(std::memcmp(head.data(),"PE\0\0",4)||word(head.data()+24)!=0x20b)
-        throw std::runtime_error("MSM2 object dither: invalid PE32+ header");
-    const uint16_t sections=word(head.data()+6),optional=word(head.data()+20);
-    constexpr uint32_t rva=0xa018890,bytes=512;
-    for(uint32_t i=0;i<sections;++i) {
-        std::array<uint32_t,10> s;read(uint64_t(nt)+24+optional+40*i,s.data(),40);
-        if(rva<s[3] || uint64_t(rva)+bytes>uint64_t(s[3])+s[4]) continue;
-        std::array<uint16_t,256> table;read(uint64_t(s[5])+rva-s[3],table.data(),bytes);return table;
-    }
-    throw std::runtime_error("MSM2 object dither: table absent from installed PE sections");
+    const auto data=InstalledRenderData(dir).bytes(0xa018890,512);
+    std::array<uint16_t,256> out;std::memcpy(out.data(),data.data(),data.size());return out;
+}
+
+Msm2LightingLookups::Msm2LightingLookups(const msm2::assets::Archives& archives,const std::string& dir)
+    : noise(msm2::assets::LoadTexture(archives,"required/textures/bluenoise/scalar/bluenoise_scalar_128.texture")),
+      skinProfiles(msm2::assets::LoadTexture(archives,"required/textures/char-skin-profiles-srgb_1d.texture")) {
+    // TextureDefaultsInit 2d9f630..2d9f6f0: RG table expands to RGBA16F; layers1/2 are copied, layer3 stays zero.
+    InstalledRenderData native(dir);
+    brdf={64,64,4,1,10,std::vector<uint8_t>(0x20000)};
+    const auto rg=native.bytes(0x82b19b0,0x4000);
+    for(size_t i=0;i<4096;++i) std::memcpy(brdf.data.data()+8*i,rg.data()+4*i,4);
+    const auto layer1=native.bytes(0x9f81870,0x8000),layer2=native.bytes(0x9f89870,0x8000);
+    std::memcpy(brdf.data.data()+0x8000,layer1.data(),layer1.size());
+    std::memcpy(brdf.data.data()+0x10000,layer2.data(),layer2.size());
 }
 
 std::array<uint32_t,32> msm2ObjectGpu(const Msm2SceneObject& a, const Msm2ObjectGpuRefs& refs) {
