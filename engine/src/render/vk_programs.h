@@ -129,6 +129,7 @@ class Programs {
     std::vector<uint32_t>* depth = nullptr;  // D32: input if non-empty, output after draw
     Targets* resident = nullptr;  // when set, load/store these GPU attachments; targets/depth above must be empty
     bool reversedDepth = false;  // GTA main view uses reversed-Z (GREATER, far clear0)
+    DeviceBuffer* residentIndices = nullptr;  // optional static u16 index buffer; indices still supplies the count
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs

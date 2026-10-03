@@ -24,16 +24,22 @@ struct HeroTargets {
 // Static suit assets and skin outputs kept on this Programs device. The CPU hero and device must outlive it.
 struct HeroGpu {
     struct Mesh {
-        std::unique_ptr<Programs::DeviceBuffer> raw, subsets, skin, skinRecords, vertices, previousVertices;
+        std::unique_ptr<Programs::DeviceBuffer> raw, subsets, skin, skinRecords, vertices, previousVertices, indices;
+    };
+    struct Material {
+        Programs::DeviceBuffer* constants = nullptr;
+        std::vector<Programs::Texture*> textures;
     };
     struct Part {
         std::vector<Mesh> meshes;
         std::unique_ptr<Programs::DeviceBuffer> matrices, previousMatrices;
-        std::vector<std::vector<Programs::Texture*>> textures;
+        std::vector<Material> materials;
     };
     const Msm2Hero* hero;
     std::vector<Part> parts;
     std::map<std::string, std::unique_ptr<Programs::Texture>> textures;
+    std::map<std::string, std::unique_ptr<Programs::DeviceBuffer>> constants;
+    std::unique_ptr<Programs::DeviceBuffer> heap, lodHint;
     HeroGpu(Programs& gpu, const Msm2Hero& hero);
 };
 
@@ -47,7 +53,7 @@ void setHeroPose(HeroFrame& frame, const Msm2Hero& hero, const msm2::pose::Pose&
 // record (the material's graph constants/textures come from material). The caller supplies every referenced global.
 void drawHeroMesh(Programs& gpu, Msm2Mesh& mesh, const Msm2Hero::Material& material, HeroFrame& frame,
                   HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex = 0,
-                  HeroGpu::Mesh* resident = nullptr, const std::vector<Programs::Texture*>* textures = nullptr);
+                  HeroGpu::Mesh* resident = nullptr, const HeroGpu::Material* gpuMaterial = nullptr, const HeroGpu* residency = nullptr);
 // All parts of the chosen suit through their runtime-translated G-buffer programs. Returns the number of drawn
 // meshes; forward-only materials await the forward pass and are not included in that count.
 uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,

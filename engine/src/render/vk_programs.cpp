@@ -293,7 +293,7 @@ std::unique_ptr<Programs::DeviceBuffer> Programs::createBuffer(std::span<const u
   bci.size = (out->bytes + 15) / 16 * 16;
   bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
               VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT |
-              VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+              VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
   Check(vkCreateBuffer(device_, &bci, nullptr, &out->buffer), "vkCreateBuffer");
   VkMemoryRequirements mr;
   vkGetBufferMemoryRequirements(device_, out->buffer, &mr);
@@ -508,6 +508,8 @@ std::unique_ptr<Programs::Texture> Programs::createTexture(const Image& image) {
 
 void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups, uint32_t groupsY, uint32_t groupsZ, DeviceBuffer* indirect, size_t indirectOffset) {
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
+  if (d && d->residentIndices && (!d->indices || d->residentIndices->device_ != device_ ||
+      d->residentIndices->bytes < d->indices->size()*2)) Fail("resident index buffer differs");
   if (d && d->resident && (d->resident->device_ != device_ || d->resident->width != d->width ||
       d->resident->height != d->height || !d->targets.empty() || d->depth)) Fail("resident draw targets differ");
   if (batch_) {
@@ -909,7 +911,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     bindDescriptors(point, pipelineLayout);
     if (!r.pushConstants.empty()) vkCmdPushConstants(cb, pipelineLayout, VK_SHADER_STAGE_ALL, 0, push.size, r.pushConstants.data());
     if (d->indices) {
-      const VkBuffer indices = bound.HostBuffer(d->indices->data(), d->indices->size() * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+      const VkBuffer indices = d->residentIndices ? d->residentIndices->buffer :
+                                 bound.HostBuffer(d->indices->data(), d->indices->size() * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
       vkCmdBindIndexBuffer(cb, indices, 0, VK_INDEX_TYPE_UINT16);
       vkCmdDrawIndexed(cb, uint32_t(d->indices->size()), 1, 0, 0, 0);
     } else {

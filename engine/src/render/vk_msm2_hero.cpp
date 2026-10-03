@@ -29,6 +29,18 @@ VkFormat format(uint32_t dxgi) {
         default: throw std::runtime_error("MSM2 hero texture DXGI " + std::to_string(dxgi));
     }
 }
+std::vector<uint32_t> constants(const Msm2Hero::Material& material) {
+    std::vector<uint32_t> words(std::max<size_t>(516, (material.data.constants.size()+3)&~size_t(3)));
+    std::memcpy(words.data(),material.data.constants.data(),material.data.constants.size()*4);
+    return words;
+}
+std::vector<uint32_t> heap() {
+    std::vector<uint32_t> words(24);
+    for(uint32_t i=0;i<32;++i) words[i/2] |= i<<(16*(i%2));
+    for(uint32_t i=0;i<16;++i) words[16+i/2] |= i<<(16*(i%2));
+    return words;
+}
+
 }
 
 std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t width, uint32_t height) {
@@ -36,6 +48,7 @@ std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t wid
 }
 
 HeroGpu::HeroGpu(Programs& gpu, const Msm2Hero& source) : hero(&source) {
+    heap=gpu.createBuffer(tse::vk::heap()),lodHint=gpu.createBuffer(std::array<uint32_t,4>{});
     for (const auto& sourcePart : source.parts) {
         Part part;
         for (const auto& sourceMesh : sourcePart.meshes) {
@@ -44,6 +57,9 @@ HeroGpu::HeroGpu(Programs& gpu, const Msm2Hero& source) : hero(&source) {
             mesh.subsets = gpu.createBuffer(sourceMesh.subsets);
             mesh.vertices = gpu.createBuffer(sourceMesh.vertices);
             mesh.previousVertices = gpu.createBuffer(sourceMesh.previousVertices);
+            std::vector<uint32_t> indices((sourceMesh.indices.size()*2+3)/4);
+            std::memcpy(indices.data(),sourceMesh.indices.data(),sourceMesh.indices.size()*2);
+            mesh.indices = gpu.createBuffer(indices);
             if (!sourceMesh.skinRecords.empty()) {
                 mesh.skin = gpu.createBuffer(sourceMesh.skin);
                 mesh.skinRecords = gpu.createBuffer(sourceMesh.skinRecords);
@@ -53,7 +69,12 @@ HeroGpu::HeroGpu(Programs& gpu, const Msm2Hero& source) : hero(&source) {
         const std::vector<uint32_t> matrixWords(sourcePart.model.joints.size() * 16);
         part.matrices = gpu.createBuffer(matrixWords), part.previousMatrices = gpu.createBuffer(matrixWords);
         for (const auto& material : sourcePart.materials) {
-            std::vector<Programs::Texture*> slots;
+            Material gpuMaterial;
+            if(!material.vs.empty()) {
+                auto [cached,fresh]=constants.try_emplace(material.path);
+                if(fresh) cached->second=gpu.createBuffer(tse::vk::constants(material));
+                gpuMaterial.constants=cached->second.get();
+            }
             for (size_t i = 0; i < material.textures.size(); ++i) {
                 const auto& texture = material.textures[i];
                 auto [cached, fresh] = textures.try_emplace(material.data.slots[i].texture);
@@ -62,9 +83,9 @@ HeroGpu::HeroGpu(Programs& gpu, const Msm2Hero& source) : hero(&source) {
                                                 texture.width, texture.height, 1, texture.layers, texture.mips, &texture.data};
                     cached->second = gpu.createTexture(image);
                 }
-                slots.push_back(cached->second.get());
+                gpuMaterial.textures.push_back(cached->second.get());
             }
-            part.textures.push_back(std::move(slots));
+            part.materials.push_back(std::move(gpuMaterial));
         }
         parts.push_back(std::move(part));
     }
@@ -101,29 +122,34 @@ void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh&
 
 void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, HeroFrame& frame,
                   HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex,
-                  HeroGpu::Mesh* resident, const std::vector<Programs::Texture*>* textures) {
+                  HeroGpu::Mesh* resident, const HeroGpu::Material* material, const HeroGpu* residency) {
     if (mat.vs.empty() || mat.ps.empty()) throw std::runtime_error("MSM2 hero material has no G-buffer pass: " + mat.path);
     if (frame.materials.size() < 24 * size_t(materialIndex + 1) || frame.objects.size() < 32 * size_t(objectIndex + 1) ||
         frame.dynamics.size() < 12 * size_t(objectIndex + 1)) throw std::runtime_error("MSM2 hero scene records missing");
     // MatDrawCB entry 0, MultiCustomMaterialCB, and BindlessDescriptorHeapCB (same graph texture/sampler units).
     std::vector<uint32_t> draw{0, objectIndex, materialIndex << 18, 0, 0, 0, 0, 0};
-    std::vector<uint32_t> constants(std::max<size_t>(516, (mat.data.constants.size() + 3) & ~size_t(3)));
-    std::memcpy(constants.data(), mat.data.constants.data(), mat.data.constants.size() * 4);
-    std::vector<uint32_t> heap(24);
+    auto materialConstants = residency ? std::vector<uint32_t>{} : constants(mat);
+    auto heapWords = residency ? std::vector<uint32_t>{} : heap();
     // Eye-lens graph RDEF: MatBuilderLoDHintCBuffer b12, 16 B, m_LoDHintZero +0 and padding +4.
     std::vector<uint32_t> lodHint(4);
-    for (uint32_t i = 0; i < 32; ++i) heap[i / 2] |= i << (16 * (i % 2));
-    for (uint32_t i = 0; i < 16; ++i) heap[16 + i / 2] |= i << (16 * (i % 2));
     using K = Programs::BufferKind;
     Programs::Resources r = frame.globals;
     r.buffers.insert(r.buffers.end(), {{{0, 1}, K::Uniform, &draw}, {{0, 12}, K::Uniform, &lodHint},
-                                     {{0, 13}, K::Uniform, &constants}, {{0, 15}, K::Uniform, &heap},
+                                     {{0, 13}, K::Uniform, &materialConstants}, {{0, 15}, K::Uniform, &heapWords},
                                      {{1, 78}, K::UniformTexel, &m.vertices, VK_FORMAT_A2B10G10R10_UNORM_PACK32},
                                      {{1, 79}, K::UniformTexel, &m.vertices, VK_FORMAT_R16G16B16A16_SINT},
                                      {{1, 94}, K::UniformTexel, &m.previousVertices, VK_FORMAT_R16G16B16A16_SINT},
                                      {{1, 97}, K::UniformTexel, &m.raw}, {{1, 101}, K::UniformTexel, &m.subsets},
                                      {{1, 102}, K::UniformTexel, &frame.materials}, {{1, 103}, K::UniformTexel, &frame.objects},
                                      {{1, 104}, K::UniformTexel, &frame.dynamics}});
+    if (residency) {
+        if(!material || !material->constants) throw std::runtime_error("resident hero material constants missing");
+        for(auto& buffer:r.buffers) if(buffer.at.set==0) switch(buffer.at.binding) {
+            case 12: buffer.resident=residency->lodHint.get();break;
+            case 13: buffer.resident=material->constants;break;
+            case 15: buffer.resident=residency->heap.get();break;
+        }
+    }
     if (resident) for (auto& buffer : r.buffers) if (buffer.at.set == 1) {
         switch (buffer.at.binding) {
             case 78: case 79: buffer.resident = resident->vertices.get(); break;
@@ -136,7 +162,7 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
         const auto& tex = mat.textures.at(i);
         r.images.push_back({{2, 0, mat.data.slots[i].unit}, format(tex.dxgiFormat), VK_IMAGE_VIEW_TYPE_2D_ARRAY,
                             tex.width, tex.height, 1, tex.layers, tex.mips, &tex.data});
-        if (textures) r.images.back().resident = textures->at(i);
+        if (material) r.images.back().resident = material->textures.at(i);
     }
     for (uint32_t i = 0; i < 16; ++i) {
         Programs::Sampler s{{3, i}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR,
@@ -150,7 +176,7 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
         r.samplers.push_back(s);
     }
     Programs::Draw d{&mat.vs, &mat.ps, 0, frame.width, frame.height, {}, &m.indices,
-                     targets.resident ? nullptr : &targets.depth, targets.resident, frame.reversedDepth};
+                     targets.resident ? nullptr : &targets.depth, targets.resident, frame.reversedDepth, resident ? resident->indices.get() : nullptr};
     if (!targets.resident) for (size_t i = 0; i < 5; ++i) d.targets.push_back({kFormats[i], &targets.colour[i],
                                                       targets.colour[i].empty() ? nullptr : &targets.colour[i]});
     gpu.draw(d, r);
@@ -193,7 +219,7 @@ uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2H
             else skinHeroMesh(gpu, skinProgram, part.meshes[i], frame.previousSkinMatrices.empty() ? frame.skinMatrices[p] : frame.previousSkinMatrices[p],
                                true, mesh, gpuPart ? gpuPart->previousMatrices.get() : nullptr);
             drawHeroMesh(gpu, part.meshes[i], part.materials[material], frame, targets, materialBase + material, 0, mesh,
-                          gpuPart ? &gpuPart->textures.at(material) : nullptr);
+                          gpuPart ? &gpuPart->materials.at(material) : nullptr, residency);
             ++drawn;
         }
         materialBase += uint32_t(part.materials.size());
