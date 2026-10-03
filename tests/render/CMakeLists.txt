@@ -94,3 +94,15 @@ add_dependencies(msm2_shadow_test tse_shaders)
 target_include_directories(msm2_shadow_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render ${CMAKE_BINARY_DIR}/engine/shaders)
 target_link_libraries(msm2_shadow_test PRIVATE tse_render)
 add_test(NAME msm2_shadow_test COMMAND msm2_shadow_test)
+
+add_executable(gpu_buffer_test gpu_buffer_test.cpp)
+add_custom_command(
+  OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gpu_buffer_test.comp.inc
+  COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -o ${CMAKE_CURRENT_BINARY_DIR}/gpu_buffer_test.comp.inc
+          ${CMAKE_CURRENT_SOURCE_DIR}/gpu_buffer_test.comp
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gpu_buffer_test.comp)
+target_sources(gpu_buffer_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gpu_buffer_test.comp.inc)
+target_include_directories(gpu_buffer_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render ${CMAKE_CURRENT_BINARY_DIR})
+target_compile_options(gpu_buffer_test PRIVATE -Wno-missing-field-initializers)
+target_link_libraries(gpu_buffer_test PRIVATE tse_render)
+add_test(NAME gpu_buffer_test COMMAND gpu_buffer_test)
