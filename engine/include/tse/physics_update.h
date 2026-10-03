@@ -100,6 +100,9 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 //1071d60 transforms a point through both actual instance matrices;1071e10 computes
 // relative velocity from actual body/instance state. The solver imports this same
 // velocity body; articulated/virtual velocity queries remain mandatory services.
+//104bc10 updates the caller's native contact packet and dispatches eligible owner
+// callbacks;104c0b0/104bf30 retain native eligibility/material-table thresholds.
+// Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
 } // namespace tse::physics

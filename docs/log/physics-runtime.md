@@ -412,3 +412,29 @@ queries and owner/event reactions staycontrolled in oracle/required at runtime.
 First generator signature->ptr unsupported;fixed->rax without lifter edit,failed
 geometry-relift.log preserved. SyntaxPASS;shared16root320k/native+portable and
 full19 NM regression pending since a solver called body changed.
+
+
+## 2026-10-04 01:10 — Complete recorded ped branches and contact packet
+
+Sharedefc4cd6618 allfive sessions/affected10hooksPASS:11451calls/21 original
+snapshot faults/0uncovered/11430 equal/0differ. Impact7422/21/0/7401;
+mover4029/0/0/4029. Seven saved original bounded traces removed all576 previous
+coverage stops. Other20 unchanged hooks retain the full da43 replay evidence;
+no replacement state or new tolerance. ped-final/{build.json,totals.json} retained.
+Native snapshot gaps and actual world/Game integration stillgate verification.
+
+Sharedc3979be8b geometry proof failedbothSIMD builds root14case13 heaponly,
+beforefull19NM launch. Newrandomfloat matrix fixture used defaultfloat equality
+insideHeap;NaNs compareunequal and signedzero would compareequal. Replace with
+wholeHeap bytecomparison and first-byte diagnostic,no runtime/tolerance edit.
+Failedcontact-geometry/physics.log preserved;corrected proofpending.
+
+Nextpacket104bc10/eligibility104c0b0/materialthreshold104bf30 bodies nowported
+without following/duplicating existingmaterial/FX callers. Caller actualmaterial
+manager/table,ownerlinks/bodymass/contact temporary packet are retained. Parent
+contact uses actualgeometry+packet/eligibility bothsides;native19root380k cases
+add actualslot/type/null/attachment/material-ID gates,thresholdservices and owner
+callbacks withnativepacket mutation/order. Nativehelper rootsunpatched;positive
+owner callbacks required. Remainingc45f10 (existingped/vehicle),b5ba80 and threshold
+lookups/owner vf270 remainrequiredservices. SyntaxPASS;sharedproof+full19NM
+aftercorrected6/6 pending. No actual collision capture or physics runtime claim.

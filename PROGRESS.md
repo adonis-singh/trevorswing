@@ -998,7 +998,9 @@ Whole public ped actual-Teb pin da43b58bf five sessions/six hooks ran to end:
 46448calls/5161 original snapshot faults/576 uncovered/40711 equal/0 differ;
 27/30 hook runsPASS. Process/post/ground/narrow have0 coverage stops;impact360/
 mover216 still uncovered. Seven successful original saved-call traces extend only
-impact77/mover14 trees;new shared full-hook replay pending. No status promotion,
+impact77/mover14 trees;sharedefc4cd6618 allfive affected10hooksPASS:11451calls/
+21originalfaults/0uncovered/11430equal/0differ. Other20 unchangedhooks retain
+da43 proof;original snapshot gaps remain. No status promotion,
 complete live world or player ragdoll choice. Native runEntityPhysics/runSlicePhysics
 APIs handed to world-population; geometry/virtual reactions/event services required.
 Evidence data/scratch/physics-runtime/{native-teb/lives,ped-coverage,contact-reaction,
