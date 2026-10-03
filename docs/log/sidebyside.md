@@ -657,3 +657,16 @@
 - Sharedc797eeb6 first native entry runs five subsequent rows142..146 as Swing class96d8236f without aborts.
  Log resume/native-seed-smoke.log,inputs/outputs in resume/native-seed-smoke. This checks the ABI and native
  pose setup only; the reused old geometry is not a passing candidate,render or Feel evidence.
+
+## 2026-10-03 15:12 — Fresh native Swing geometry remains diagnostic
+
+- Exact native entry snapshot (20 variables/19 tags), reference dev/swing-binding-inputs rows142..200.
+  Nine old-spot headings on published1a1453df all fail later camera/path checks although entry camera passes.
+- Fresh city geometry on publishedde9241d9:16 roof spots plus four refined spots x12 headings,64 candidates.
+  All basic gates pass,zero path-max errors at or below0.5m; basic gates alone do not establish Feel.
+- Strict reruns of the three best headings88.7/91.2/93.7 fail at camera149 (~5.58m vs native5.0551),
+  height153 (-0.322/-0.328/-0.338m),position155 (0.572/0.581/0.591m). Path mean0.804/0.812/0.820m,
+  max2.086/1.922/1.764m. Retained inputs/frames and full reports resume/native-best-candidates/.
+  Geometry search spots/native-swing.jsonl; summary resume/native-best-candidates.log.
+- Evidence handed to lead for native traversal/camera integration. No GTA boot,render or READY claim;
+  runtime same-hero frame bridge remains renderer-owned. Retain original diagnostic configuration.
