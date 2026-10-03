@@ -27,7 +27,7 @@ import ctl  # noqa: E402
 import gtactl  # noqa: E402
 import boot  # noqa: E402
 
-OWNER = "engine-traffic"
+OWNER = "engine-ambient"
 CLEAR, CLEAR_WAIT = 150, 30
 PISTOL = 0x1B06D571
 
