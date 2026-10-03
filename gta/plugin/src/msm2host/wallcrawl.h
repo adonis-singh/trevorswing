@@ -29,7 +29,7 @@
 // z bias calls (no-ops),
 // WallCrawlTracker (+0x50 0, +0x58 kept), the body processor's +0x160 (0), HeroMoverManager's lift channels
 // (setters are no-ops, the capsule lift +0xd24 reads 0), the HeroCameraManager (driver +0x118: the host camera's matrix;
-// mode and target requests dropped), the graph's +0x48 root hold flag of the facing request 0x28c8f30 (clear),
+// mode and target requests dropped),
 // the Enter state's capsule shape, WallRunToWallCrawl's capsule and its anim component end test 0x3673dc0 (false:
 // the state ends at its clip's 0x3bff28c9 event), ToWallRun's HeroState_Move (MoverStandard_Move turning at once),
 // and Corner's ground processor landed bit (a ray along world up at the

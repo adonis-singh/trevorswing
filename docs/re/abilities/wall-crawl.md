@@ -852,5 +852,5 @@ target is projected off the actor's up; when the clip's remaining root rotation 
 from the previous clip time to f14; 0x28ccbe0 with graph +0x48 bit 1) turns by more than 0.001 rad, the forward is
 turned by this frame's root rotation (graph +0x53c) scaled by angle-to-target / remaining angle, so the 180 clip's
 own rotation lands the hero on the target. Exe oracle tests/facing (facing_oracle): 1,000,000 cases 0 mismatches.
-The host crawl uses it (graph +0x48 clear), and wallcrawl_host's third climb turns around and leaves at the floor
+The host crawl uses it (graph +0x48 bit 1 as Idle leaves it, Graph::flags48), and wallcrawl_host's third climb turns around and leaves at the floor
 through ToStand.

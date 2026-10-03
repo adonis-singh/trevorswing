@@ -273,7 +273,8 @@ class Graph final : public anim::AnimGraph {
   void SetInstanceFlag(uint32_t hash) override;
   void TrackerReset() override {}
 
-  // Graph +0x48. Bit 1: set by the Jump/Fall driver OnExit 0x12e8050 and Run OnExit, cleared by Run activation.
+  // Graph +0x48. Bit 1: set by the Jump/Fall driver OnExit 0x12e8050, Run OnExit and crawl Idle OnExit 0x13e7ee0,
+  // cleared by Run and crawl Idle activation; read by the facing request 0x28c8f30 (root to the clip end).
   uint32_t flags48 = 0;
 
  private:

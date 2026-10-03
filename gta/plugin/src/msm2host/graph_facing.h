@@ -47,7 +47,7 @@ struct GraphFacing final : msm2::anim::FacingWorld {
         clock = {c->prevPhase, c->phase, c->duration};
         return &clock;
     }
-    bool RootHold() override { return false; }  // STAND-IN: graph +0x48 bit 1 is not in the graph port
+    bool RootHold() override { return (graph.flags48 & 2) != 0; }
     msm2::Quat ClipRoot(float t0, float t1) override {
         const msm2::animgraph::Instance* c = graph.Current(0);
         return c ? anim.rootMotion(*c, t0, t1).q : msm2::Quat{0, 0, 0, 1};

@@ -937,3 +937,9 @@ HeroTraversalConfigSunsetOverdrive; only hero_uniqueheroconfig_maryjane override
   0x3674ba0 x50), GraphUpdate 0x28ce350 x69 (forced evaluation; anim-blend's pose emission), GraphHold x140
   (flags48, swing-host).
 - animgraph fails on head c1032d62 with the same lines as on a11e0e60 (trick 88/94, fall mode 985/1244, retag 53/60).
+
+## 10-03 03:05 crawl graph +0x48 bit 1
+swing-host's Graph::flags48 (e4b7b4b5) is on main. Crawl GraphHold writes bit 1 (Idle activation 0x13e7e60 clears,
+Idle OnExit 0x13e7ee0 sets, IdleFrame sets around the graph update); crawl RootHold and graph_facing.h GraphFacing
+RootHold read it, so the facing request 0x28c8f30 after crawl Idle (ToJump, ToStand) takes the root-to-end branch as
+in MSM2. wallcrawl_host 48 checks 0 mismatches; ground.cpp and slingshot.cpp (graph_facing.h users) compile.

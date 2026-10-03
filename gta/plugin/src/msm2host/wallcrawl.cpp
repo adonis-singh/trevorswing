@@ -885,7 +885,7 @@ struct FacingW final : msm2::anim::FacingWorld {
         clock = {c->prevPhase, c->phase, c->duration};
         return &clock;
     }
-    bool RootHold() override { return false; }  // STAND-IN: graph +0x48 bit 1 is not in the graph port
+    bool RootHold() override { return (m.graph.flags48 & 2) != 0; }
     Quat ClipRoot(float t0, float t1) override {
         const ag::Instance* c = m.graph.Current(0);
         return c ? m.anim.rootMotion(*c, t0, t1).q : Quat{0, 0, 0, 1};
@@ -1064,7 +1064,7 @@ struct MoveW final : wc::MoveWorld {
         m.tracker->flags |= 2;
         m.tracker->held = 0.0f;
     }
-    void GraphHold(bool) override {}  // STAND-IN: graph +0x48 bit 1 is not in the graph port
+    void GraphHold(bool on) override { m.graph.flags48 = on ? m.graph.flags48 | 2 : m.graph.flags48 & ~2u; }
     void GraphUpdate() override {}  // STAND-IN: 0x28ce350 RequestZeroStepEval (dt-0 advance and pose)
     void AimUpdate() override { m.f->aim->update({m.f->dt, m.f->hero, m.f->camera, m.f->input, m.f->inputHost}); }
     float AimYaw() override { return m.f->aim->yaw(); }
