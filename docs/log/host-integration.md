@@ -424,3 +424,22 @@ Its A90 pad differs from frozen mixed A140;diagnostic only,not a matching
 acceptance reference. Both hero native examples reject broad state-wide p99
 at charged startup. Runtime and limits unchanged;actual driver/Follow inputs
 remain sole-harness source handoff before further integration decisions.
+
+## 10-04 00:40 — Saved Peter boundary inputs and remaining capture gap
+
+Harness native-peter-charge-inputs.json retains52 named actual calls across
+4387..4394,not the camera callback itself. Motion XMM dt4389/4390 is
+0.0510844067/0.0540969670;OnEnter post vy58.8235245,positivegravity34.6020699.
+Post-Update driver+1c0Y is1.002387→3.962203→6.998123,carry+1fcY near zero,
++368=1/+372=0/+39d=0. Follow end eye rises2.42147→3.78906→7.02618m
+(+1.36759 then+3.23712);host at authored1/30 rises+0.6844 then+1.5186.
+Both actual cameras accelerate with the large hero move. Native precharge
+eye is1.419m above its hero versus mixed0.130m;target/config/world inputs
+remain relevant and are not replaced with guessed values.
+
+Read-only decoded boundaries/provenance in camera/peter-charge-boundaries.json.
+This does not substitute neighboring driver snapshots for callback-time input.
+Requested sole harness to reuse existing cam_update/ct_update whole-camera,
+actor and mover boundaries4388..4391 before any new spec/capture. Exact
+callback recording and matching A140/native-dt reference remain unavailable;
+no runtime camera fix or acceptance status is justified by current evidence.
