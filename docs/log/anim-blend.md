@@ -886,5 +886,12 @@ Expanded checks cover root placement and a translated, 90-degree turned seat on 
 
 Shared5ca84709 pose/root/matrix/hash queries: Peter484000/0, Miles496000/0. The full pinned32 graph rerun
 is numerically unchanged (root5131/0, instance locators3268/0, swing queries27223/0, event times1150/0,
-trick5/0; fall mode159/1085 failures, entity2586/23068 failures). Recorded entity queries exercise locators,
-so the direct hash fix does not close that remaining timing/modifier gap. Logs graph-joint-order/*.log.
+trick5/0; fall mode159/1085 failures, entity2586/23068 failures). The direct hash fix does not close the remaining recorded entity timing/modifier gap. Logs graph-joint-order/*.log.
+
+Shared8d06014b Linux/all-targets and Windows plugin PASS. Both heroes:90 stock clips x17 samples =1530
+poses each,65790 aim/root/seat checks each,0 failures. Maximum aimed-bone direction discrepancy is0.001380
+deg Peter/0.001417deg Miles, including the translated turned seat. Inspected driving_sheet.png (eight
+frames): both skeletons follow sitting, left/right steering, reversing, braking, horn and entering/exiting.
+The sheet is a skeleton diagnostic; no textured frame, native task/IK integration or Feel claim. Native clip
+composition oracle and native target matrix oracle provide the two exact boundaries; the retarget is the
+user-approved adaptation between them. Logs driving_{peter,miles}.log, driving_retarget_build.log.

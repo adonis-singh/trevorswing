@@ -725,3 +725,18 @@ and tearing support true. Native Windows-build query22 requests/0 with GTA manif
 condition-mask524,288/0. Diagnostic passes these boundaries and stops at LoadLibraryExW
 (return23eafb2). Boot completion and Game invocation remain pending. Evidence
 docs/re-gta/boot.md and docs/log/engine-ambient.md.
+
+## 2026-10-03 14:22 — Native joint lookup and standalone driving pose boundary (anim-blend)
+
+Native pose matrices/local joints are rig order, while the interpreter's sampled hashes can be sorted. Public
+Pose::Joint now uses rig-order metadata. Shared5ca84709 original executable oracle: Peter484000 and
+Miles496000 pose/root/matrix/joint checks,0 mismatches. Pinned32 graph replay remains unchanged: root5131/0,
+instance locator3268/0; entity2586/23068 and fall-mode159/1085 failures stay open.
+
+The approved DRIVING1 adapter accepts native GTA composed bone matrices and the selected MSM2 model/rig,
+using the existing55 bone mappings. Root anchoring preserves GTA's actor/seat origin; native2928670 builds
+target matrices. Shared8d06014b Linux/Windows PASS;90 stock driver clips x17 samples per hero,131580
+aim/root/rotated-seat checks,0 failures. Native GTA clip oracle24435755 checks/0; native MSM2 matrix/pose oracle
+passes. Inspected eight-frame skeleton sheet: seated steering/braking/reversing and vehicle entry/exit.
+Native task/seat/IK, textured Game integration and driving Feel evidence remain required.
+Logs and sheet under data/scratch/anim-blend/driving_*; details docs/log/anim-blend.md.
