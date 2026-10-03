@@ -66,7 +66,7 @@ void JumpDodgeLandDriverOnEnter(JumpDodgeLandDriver &d,
   d.dir = data.dir;
   std::memcpy(&d.align, data.align, sizeof d.align);
   d.alignOn = 1;
-  d.hold = reinterpret_cast<const uint8_t *>(&e.Entry(data.type))[0x19];
+  d.hold = e.Entry(data.type).waitForDodgeRecovery;
   if (const uint64_t entity = e.ResolveEntity(data.handle40))
     e.AimTarget(entity);
 }
@@ -105,7 +105,7 @@ void JumpDodgeLandDriverMotion(const JumpDodgeLandDriver &d,
                     fabs_bits(sf(d.align.z)) > sf(0.0001f) ||
                     fabs_bits(sf(d.align.w)) > sf(1.0001f)))
     facing = RotateInverse(facing, d.align);
-  e.DropoffClamp(motion);
+  e.RequestDirection(motion);
   if (e.MotionBlocked())
     motion = {};
   const int32_t facingIndex = e.MessageField(0xb37847ee);

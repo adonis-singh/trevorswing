@@ -19,7 +19,8 @@ struct DodgeEntry {
   float invulnerableTime;    // +0x10 (reflected "InvulnerabeTime")
   float knockbackImmuneTime;  // +0x14
   uint8_t noInputGoesBackward;  // +0x18 the default direction is -facing
-  uint8_t pad19[0x44 - 0x19];
+  uint8_t waitForDodgeRecovery; // +0x19: landing holds until its recovery time
+  uint8_t pad1a[0x44 - 0x1a];
   float timeToPeak, timeToFall;  // +0x44 JumpConfig (HeroJumpMotionData +0x20) +0x24, +0x28
   uint8_t pad4c[0x58 - 0x4c];
   float velocityAccelAccelMin, velocityAccelAccelMax;  // +0x58 JumpConfig +0x38, +0x3c

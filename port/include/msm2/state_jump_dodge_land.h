@@ -80,7 +80,7 @@ struct JumpDodgeLandDriverEnv {
   virtual uint8_t *Mark138() = 0;    // optional component +1000c bit0 cleared
   virtual const Mat4 *ActorMatrix() = 0;       // identity a019980 without
   virtual RootMotion FrameRoot() = 0;          // graph+538
-  virtual void DropoffClamp(const Vec3 &) = 0; // f0cb30
+  virtual void RequestDirection(const Vec3 &) = 0; // f0cb30: DropoffHunter +438/+444
   virtual bool MotionBlocked() = 0;            // 1458ce0(actor,-1,-1)
   virtual int32_t
   MessageField(uint32_t hash) = 0; // 3093b20: byte index, -1 without

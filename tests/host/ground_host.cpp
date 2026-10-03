@@ -135,6 +135,10 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
   HostAim aim(anim);
   msm2::tracker::Tracker trk{};
   msm2::abilitylock::Lock lock{};
+  // Idle1360320 releases index1/set3; locks held by other sets/indices survive entry.
+  msm2::abilitylock::Add(lock, 1, 3, 0.0f, 100.0);
+  msm2::abilitylock::Add(lock, 1, 2, 0.0f, 100.0);
+  msm2::abilitylock::Add(lock, 2, 3, 0.0f, 100.0);
   ground.reset();
   const Vec3 start{0.0f, 0.0f, 0.0f};
   *mover.mover = heroMover;
@@ -168,6 +172,9 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
       if (!ground.enterIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f,
                                 false}, h))
         fail(kind, i, "TransitionIdle declined the forced entry");
+      if (msm2::abilitylock::Count(lock, 1, 3) || msm2::abilitylock::Count(lock, 1, 2) != 1 ||
+          msm2::abilitylock::Count(lock, 2, 3) != 1)
+        fail(kind, i, "Idle entry did not release only ability lock index1/set3");
     } else if (!ground.frame(f, h)) {
       fail(kind, i, h.fell ? "fell" : "left the ground states");
     }

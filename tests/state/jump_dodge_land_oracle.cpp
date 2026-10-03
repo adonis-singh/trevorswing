@@ -538,7 +538,7 @@ struct Driver final : JumpDodgeLandDriverEnv {
   uint8_t *Mark138() override { return c.hasMark ? c.mark : nullptr; }
   const Mat4 *ActorMatrix() override { return c.hasActor ? &c.actor : nullptr; }
   RootMotion FrameRoot() override { return c.root; }
-  void DropoffClamp(const Vec3 &v) override {
+  void RequestDirection(const Vec3 &v) override {
     call(0, kClamp);
     val(0, v);
   }

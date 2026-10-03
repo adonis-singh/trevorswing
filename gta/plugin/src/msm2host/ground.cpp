@@ -194,7 +194,7 @@ struct HostGround::Impl::ProcEnv final : st::IdleProcEnv {
     uint32_t GlobalTag(int32_t i) override { return m.gaitEnum().at(size_t(i)); }
     void TraversalEvent(uint32_t) override {}  // STAND-IN: [cache+0x1f0] hero graph not hosted
     uint32_t CombatHandle() override { return 0; }  // no combat component [cache+0xd0]
-    void Lock60Set() override {}  // STAND-IN: HeroAbilityLock writes not hosted
+    void Lock60Set() override { msm2::abilitylock::Release(*m.f->lock, 1, 3); }  // Idle1360320: lock vf11
     bool Lock60Has(uint32_t bit) override { return msm2::abilitylock::Locked(*m.f->lock, bit, m.f->now); }
     void CameraTag(uint32_t) override {}  // STAND-IN: MSM2's camera hint [cache+0x98] +0x6c
     void Clear2d8() override {}           // no [cache+0x2d8] on the host
