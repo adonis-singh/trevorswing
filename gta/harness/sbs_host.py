@@ -188,7 +188,7 @@ def entry_row(cfg: dict) -> int:
     """Script frame the hero's own motion starts: MSM2's takeoff for a seed_takeoff or start_perch config, else the
     first RT row."""
     if cfg.get("seed_attach"):
-        return int(msm2_rec(ROOT / cfg["msm2"])[5].read_text().split()[0])
+        return int(attach_fields(cfg)[0])
     if cfg.get("seed_wallrun"):
         return int(msm2_wallrun(ROOT / cfg["msm2"]).read_text().split()[0])
     if cfg.get("seed_takeoff") or cfg.get("start_perch"):
@@ -582,15 +582,17 @@ FALL_DATA_UNTURNED = (0x40, 0x4c)  # f40, f4c: zero in every recorded takeoff; t
 SWING_DATA_SIZE = 0x84  # msm2/state_enter.h SwingEnterData (HeroStateSwingLocal_OnEnter 0x132f260)
 
 
-def msm2_rec(sdir: Path) -> tuple[Path, ...]:
+def msm2_rec(sdir: Path, attach_row: int | None = None) -> tuple[Path, ...]:
     """The recording's camera distance (_cam.csv), takeoff request (_takeoff.txt), frame time per script frame
-    and pad state (_frames.csv), zip hands (_hands.txt), InitAnim RNG states (_initanim.txt) and first swing attach
+    and pad state (_frames.csv), zip hands (_hands.txt), InitAnim RNG states (_initanim.txt) and swing entries
     (_attach.txt) and animation web endpoints (_line.csv), cached next to its export; one recording load
     through tools/heavy.sh writes them together."""
     export, _ = msm2_export(sdir)
     out = [export.with_name(export.name.replace("_game.csv", s))
            for s in ("_cam.csv", "_takeoff.txt", "_frames.csv", "_hands.txt", "_initanim.txt", "_attach.txt", "_line.csv")]
-    stale_attach = out[5].exists() and bool(out[5].read_text().strip()) and len(out[5].read_text().split()) != 22
+    fields = out[5].read_text().split() if out[5].exists() else []
+    stale_attach = len(fields) % 22 != 0 or (attach_row is not None and
+                                          str(attach_row) not in fields[::22])
     if not all(p.exists() for p in out) or stale_attach:
         subprocess.run([HEAVY, sys.executable, __file__, "msm2rec", str(sdir), *map(str, out)], check=True)
     return tuple(out)
@@ -610,7 +612,7 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     (td +0x83 bit 0x1000), R (0x2000), - (neither or both); the plugin's zip_hands.
     initanimf: per swing InitAnim from script frame 0 (fn_132b040 pre 'rng', anim.spec), the game's RNG state 0xc149df8
     it draws its weighted pick from, hex, comma-separated; the plugin's initanim_rng.
-    attachf: first swing OnEnter script row, 0x84-byte data, pre xform position/forward, fn_13371b0's pre mover
+    attachf: each swing OnEnter script row, 0x84-byte data, pre xform position/forward, fn_13371b0's pre mover
     velocity (0x350f0e0, excludes platform displacement) and the previous frame's
     follow camera matrix (before this frame's camera update), in MSM2 space. Empty if the recording has no swing.
     linef: post-update world endpoint matching Traversal::Output::lineAnchor: Swing processor handLocal+0x1ac
@@ -627,7 +629,7 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
             raise RuntimeError(f"{sdir}: no {need} hook ({spec})")
     label = {d.id: (d.phase, d.label) for h in rec.hooks.values() for d in h.dumps}
     m4 = lambda b: np.frombuffer(b[:64], np.float32).reshape(4, 4).astype(float)
-    follow, eye, piv, jump, hands, rngs, attach = set(), {}, {}, None, "", [], None
+    follow, eye, piv, jump, hands, rngs, attaches = set(), {}, {}, None, "", [], []
     lines = {}
     velocities = {}
     for c in rec.calls:
@@ -642,11 +644,11 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
                     raise RuntimeError(f"{sdir}: hero not upright at the takeoff (forward {fwd})")
                 jump = (c.frame - s0, dumps[(0, "data")].data, fwd[[0, 2]] / np.linalg.norm(fwd[[0, 2]]))
         elif hook == "HeroStateSwingLocal_OnEnter":
-            if attach is None and c.phase == 0 and c.frame >= s0:
+            if c.phase == 0 and c.frame >= s0:
                 xf = m4(dumps[(0, "xform")].data)
                 if abs(xf[2, 1]) > 0.01:
                     raise RuntimeError(f"{sdir}: hero not upright at the attach (forward {xf[2, :3]})")
-                attach = (c.frame, dumps[(0, "data")].data[:SWING_DATA_SIZE], xf)
+                attaches.append((c.frame, dumps[(0, "data")].data[:SWING_DATA_SIZE], xf))
         elif hook == "zip_p_enter":
             if c.phase == 0 and c.frame >= s0:
                 hand = struct.unpack_from("<I", dumps[(0, "td")].data, 0x83)[0] & 0x3000
@@ -691,14 +693,12 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     takeoff.write_text(f"{jump[0]}\n{jump[1].hex()}\n{jump[2][0]:.6f} {jump[2][1]:.6f}\n")
     handsf.write_text(hands + "\n")
     initanimf.write_text(",".join(rngs) + "\n")
-    if attach is None:
-        attachf.write_text("")
-    else:
-        fr, data, xf = attach
-        cam = eye[fr - 1]
-        attachf.write_text(f"{fr - s0}\n{data.hex()}\n" +
-                          " ".join(f"{v:.9g}" for v in (*xf[3, :3], *velocities[fr], *xf[2, [0, 2]],
-                                                         *cam[:, :3].flat)) + "\n")
+    with attachf.open("w") as f:
+        for fr, data, xf in attaches:
+            cam = eye[fr - 1]
+            f.write(f"{fr - s0} {data.hex()} " +
+                    " ".join(f"{v:.9g}" for v in (*xf[3, :3], *velocities[fr], *xf[2, [0, 2]],
+                                                   *cam[:, :3].flat)) + "\n")
     pads = {p.frame: p for p in rec.pads if p.source}
     with open(dtf, "w") as f:
         f.write("script_frame,dt,buttons,lt,rt,lx,ly,rx,ry\n")
@@ -786,14 +786,26 @@ def seed_transform(cfg: dict) -> tuple[Callable, Callable]:
             lambda v: to_msm2(spot + turn(to_gta(v) - origin)))
 
 
+def attach_fields(cfg: dict) -> list[str]:
+    """Select an actual recorded entry; seed_attach_row defaults to the first entry for existing configs."""
+    sdir = ROOT / cfg["msm2"]
+    row = cfg.get("seed_attach_row")
+    if row is not None and (type(row) is not int or row < 0):
+        raise RuntimeError(f"{sdir}: seed_attach_row must be a nonnegative integer")
+    fields = msm2_rec(sdir, row)[5].read_text().split()
+    records = [fields[i:i + 22] for i in range(0, len(fields), 22)]
+    selected = records[:1] if row is None else [r for r in records if int(r[0]) == row]
+    if len(selected) != 1 or len(selected[0]) != 22:
+        raise RuntimeError(f"{sdir}: expected one recorded Swing entry at {row}, found {len(selected)}")
+    return selected[0]
+
+
 def attach_seed(cfg: dict) -> list:
     """swing_enter_swing / --enter-swing args: ROW HEX P V FX FZ C0..C11, in MSM2 axes at the GTA spot.
     The static attach's entity-local points are world points (identity AttachTransform in SwingOnEnter); the host
     keeps no MSM2 entity reference. Position/camera translations move relative to the recording's row-0 feet."""
     sdir = ROOT / cfg["msm2"]
-    fields = msm2_rec(sdir)[5].read_text().split()
-    if not fields:
-        raise RuntimeError(f"{sdir}: no HeroStateSwingLocal_OnEnter after script frame 0")
+    fields = attach_fields(cfg)
     row, data = int(fields[0]), bytearray.fromhex(fields[1])
     p = np.array(list(map(float, fields[2:5])))
     v = np.array(list(map(float, fields[5:8])))
@@ -801,7 +813,7 @@ def attach_seed(cfg: dict) -> list:
     cam = np.array(list(map(float, fields[10:]))).reshape(4, 3)
     direction, point = seed_transform(cfg)
     if any(data[0x24:0x2c]):
-        raise RuntimeError(f"{sdir}: first swing attaches to an entity; its local points need the entity transform")
+        raise RuntimeError(f"{sdir}: selected Swing attaches to an entity; its local points need the entity transform")
     for off in (0x2c, 0x38):
         struct.pack_into("<3f", data, off, *point(np.array(struct.unpack_from("<3f", data, off))))
     struct.pack_into("<3f", data, 0x6c, *direction(np.array(struct.unpack_from("<3f", data, 0x6c))))

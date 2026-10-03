@@ -5,7 +5,10 @@
 - Consolidated msm2-harness owns this source worktree. Exact native seed reader smoke passes; legacy
   captures explicitly report setter history. Fresh64 geometry candidates all fail strict path/camera;
   top3 max1.76-2.09m. Same3 on917f6d77 after lead's camera writes produce byte-identical200-row CSVs.
-  No running SBS job/game,READY or passing candidate. Lead owns motion/camera diagnosis from fresh142-155.
+  No running SBS job/game,READY or passing candidate. Exact entry selector now supports142/364/668;
+  default142 is unchanged. Row364 aborts on missing host clip9675a569; row668 fails from horizontal motion
+  at669 (0.586m),max5.254m. Lead/anim own those dependencies; reports resume/native-{second,third}-candidates.log.
+  Lead owns motion/camera diagnosis from fresh142-155.
   Existing rt140 actual-core regression passes split131. Next rerun only after relevant source change;
   native Peter/Miles frame bridge and standalone acceptance still depend on renderer/Game integration.
 
@@ -693,3 +696,18 @@
 - Viewed both nine-frame sheets scratch/sidebyside/render-status/{rt140,swing}_sheet.png:rt140 jumps/
   swings/releases/falls;Swing shows Peter's hold/point launch versus Trevor's swing/launch beneath freeway.
   Artifacts are exit-status regression evidence,no new READY/user acceptance. Python syntax/diff PASS.
+
+## 2026-10-03 16:02 — Select later native Swing entries
+
+- Optional seed_attach_row selects an actual recorded Swing OnEnter; absent retains the first entry.
+  Existing _attach.txt cache now stores all entries as22-field records and reads the prior multiline single
+  entry format too. A requested missing entry regenerates that same cache; no second representation.
+  Missing/duplicate entries and invalid row types fail explicitly,entity attachments still require their transform.
+- Native dev/swing-binding-inputs entries142/364/668 produce22-field requests and22 host arguments;
+  entry_row agrees. Default142 fields exactly match the saved pre-change seed. Native predecessors remain
+  f7d9c7f9/9675a569/0b978139,20/30/32 variables and19/19/20 tags. Python syntax/diff checks pass.
+- Bounded published4da690f9 comparison:364's first heading aborts in GraphSwingAnim::current because the
+  GTA compatibility clip table lacks predecessor9675a569. No unchanged retry; native reader data is valid.
+  Third entry668 runs at91.2 but fails position6690.586m,camera6784.217vs4.720m,height702-0.326m,
+  path mean3.906/max5.254m. First five heights agree within0.00007m while horizontal error grows.
+  Reports resume/native-{second,third}-candidates.log plus exact commands/frames retained. No GTA/render/READY.
