@@ -62,8 +62,88 @@ static int versions(void) {
     return 0;
 }
 
+// 23eae40 driver-library initialization: search-system32 and plain-name loads.
+static int driverLibraries(void) {
+    const wchar_t* names[] = {L"msasn1.dll", L"cryptnet.dll", L"drvstore.dll", L"devobj.dll", L"wldp.dll", L"cryptbase.dll", L"nvapi64.dll"};
+    const DWORD flags[] = {0x800, 0};
+    for (unsigned j = 0; j < sizeof flags / sizeof flags[0]; ++j) {
+        HMODULE modules[7] = {0};
+        for (unsigned k = 0; k < sizeof names / sizeof names[0]; ++k) {
+            SetLastError(0xdeadbeef);
+            HMODULE module = LoadLibraryExW(names[k], 0, flags[j]);
+            printf("LoadLibraryExW %ls flags %lx -> %p error %lu\n", names[k], flags[j], module, GetLastError());
+            modules[k] = module;
+        }
+        for (unsigned k = 7; k-- > 0;) if (modules[k]) {
+            SetLastError(0xdeadbeef);
+            printf("  FreeLibrary %ls -> %d", names[k], FreeLibrary(modules[k]));
+            printf(" error %lu\n", GetLastError());
+        }
+    }
+    puts("COMPLETE");
+    return 0;
+}
+
+// LocalFree(NULL) after23eb290 and LocalAlloc fixed/zeroed buffers in23ea500.
+static int localBlocks(void) {
+    SetLastError(0xdeadbeef);
+    HLOCAL result = LocalFree(0);
+    printf("LocalFree null -> %p error %lu\n", result, GetLastError());
+    const UINT flags[] = {0, 0x40};
+    const SIZE_T sizes[] = {0, 1, 260};
+    for (unsigned j = 0; j < 2; ++j) for (unsigned k = 0; k < 3; ++k) {
+        SetLastError(0xdeadbeef);
+        HLOCAL block = LocalAlloc(flags[j], sizes[k]);
+        printf("LocalAlloc flags %x size %llu -> %s error %lu", flags[j],
+               (unsigned long long)sizes[k], block ? "block" : "null", GetLastError());
+        if (block && flags[j] == 0x40) {
+            unsigned nonzero = 0;
+            for (SIZE_T i = 0; i < sizes[k]; ++i) nonzero += ((const BYTE*)block)[i] != 0;
+            printf(" nonzero %u", nonzero);
+        }
+        puts("");
+        SetLastError(0xdeadbeef);
+        result = LocalFree(block);
+        printf("  LocalFree -> %p error %lu\n", result, GetLastError());
+    }
+    puts("COMPLETE");
+    return 0;
+}
+
+// 23a6630 asks DXVK-NVAPI's private query IDs before initialization; use the GTA display setup.
+static int nvapi(void) {
+    HMODULE module = LoadLibraryExW(L"nvapi64.dll", 0, 0x800);
+    if (!module) return 1;
+    typedef void* (__cdecl *Query)(unsigned);
+    typedef int (__cdecl *Initialize)(void);
+    Query query = (Query)GetProcAddress(module, "nvapi_QueryInterface");
+    if (!query) return 2;
+    printf("module %p query %p\n", module, query);
+    const unsigned ids[] = {0xad298d3f, 0x0150e828, 0x33c7358c, 0x593e8644};
+    for (unsigned k = 0; k < 4; ++k) {
+        void* result = query(ids[k]);
+        printf("Query %08x -> %p", ids[k], result);
+        if (result) printf(" RVA %llx", (unsigned long long)((ULONG_PTR)result - (ULONG_PTR)module));
+        puts("");
+    }
+    Initialize initialize = (Initialize)query(0x0150e828);
+    if (!initialize) return 3;
+    for (unsigned k = 0; k < 3; ++k) {
+        SetLastError(0xdeadbeef);
+        int status = initialize();
+        printf("Initialize %u status %d lastError %lu\n", k, status, GetLastError());
+    }
+    puts("COMPLETE");
+    return 0;
+}
+
 int main(int argc, char** argv) {
-    if (argc == 2 && !strcmp(argv[1], "--versions")) return versions();
+    if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
+    setvbuf(stdout, 0, _IONBF, 0);
+    if (argc >= 2 && !strcmp(argv[1], "--nvapi")) return nvapi();
+    if (argc >= 2 && !strcmp(argv[1], "--versions")) return versions();
+    if (argc >= 2 && !strcmp(argv[1], "--driver-libs")) return driverLibraries();
+    if (argc >= 2 && !strcmp(argv[1], "--local-blocks")) return localBlocks();
     // 15b8f70's adapter singleton uses the synchronous InitOnce path.
     INIT_ONCE once = INIT_ONCE_STATIC_INIT;
     BOOL pending = 0;

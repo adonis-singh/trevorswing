@@ -149,6 +149,16 @@ void hostFree(uint64_t p) {
     if (!gBlocks.erase(p)) fatal("boot: free of a block it did not allocate");
     std::free(reinterpret_cast<void*>(p));
 }
+// Wine local-blocks probe: LMEM_FIXED/LMEM_ZEROINIT preserve last-error; size0 still owns a block.
+uint64_t hostLocalAlloc(uint64_t flags, uint64_t size) {
+    if (static_cast<uint32_t>(flags) != 0 && static_cast<uint32_t>(flags) != 0x40)
+        fatal("boot: unmeasured LocalAlloc flags");
+    return hostAlloc(size ? size : 1, 16);
+}
+uint64_t hostLocalFree(uint64_t block) {
+    hostFree(block);
+    return 0;
+}
 uint64_t hostHandle() { return gNextHandle += 4; }
 
 // VirtualAlloc(address, size, type, protect): a new reservation is zeroed memory at 64 KB alignment, which the host
@@ -1182,6 +1192,12 @@ const Module kModules[] = {
      {{"SleepConditionVariableCS", 0x6fffffc12b10}, {"WakeAllConditionVariable", 0x6ffffff2ab70}}},
     {"dbghelp.dll", 0x6ffffe600000, {{"MiniDumpWriteDump", 0x6ffffe6049d0}}},
     {"rpcrt4.dll", 0x6fffff800000, {{"UuidCreate", 0x6fffff836ef0}}},
+    // 23eae40's driver libraries, held together in wine_probe --driver-libs; no DLL code runs here.
+    {"msasn1.dll", 0x6ffffe670000, {}},
+    {"cryptnet.dll", 0x6ffffe640000, {}},
+    {"wldp.dll", 0x6ffffe390000, {}},
+    {"cryptbase.dll", 0x6fffff7e0000, {}},
+    {"nvapi64.dll", 0x6ffffe1b0000, {{"nvapi_QueryInterface", 0x6ffffe307e30}}},
     // 781ab0 resolves these from the installed sl.interposer.dll (PE exports, recorded module base).
     {"sl.interposer.dll", 0x6ffff4890000, {
         {"CreateDXGIFactory", 0x6ffff48b66e0},
@@ -1220,9 +1236,28 @@ uint64_t hostGetModuleHandleA(uint64_t name) { return name ? moduleNamed(readStr
 uint64_t hostGetModuleHandleW(uint64_t name) { return name ? moduleNamed(wideString(name)).base : G(0); }
 uint64_t hostLoadLibraryA(uint64_t name) { return moduleNamed(readString(name)).base; }
 uint64_t hostLoadLibraryW(uint64_t name) { return moduleNamed(wideString(name)).base; }
+// Native GE-Proton11-3 --driver-libs: absent drvstore/devobj return126; the five loads leave203.
+uint64_t hostLoadLibraryExW(uint64_t name, uint64_t file, uint64_t flags) {
+    if (file || (static_cast<uint32_t>(flags) != 0 && static_cast<uint32_t>(flags) != 0x800))
+        fatal("boot: unmeasured LoadLibraryExW flags or file handle");
+    const std::string n = wideString(name);
+    if (sameName(n, "drvstore.dll") || sameName(n, "devobj.dll")) {
+        hostSetLastError(126);
+        return 0;
+    }
+    if (!sameName(n, "msasn1.dll") && !sameName(n, "cryptnet.dll") &&
+        !sameName(n, "wldp.dll") && !sameName(n, "cryptbase.dll") && !sameName(n, "nvapi64.dll"))
+        fatal("boot: unmeasured LoadLibraryExW module " + n);
+    const uint64_t module = moduleNamed(n).base;
+    hostSetLastError(203);
+    return module;
+}
 uint64_t hostFreeLibrary(uint64_t module) {
     for (const Module& m : kModules)
-        if (m.base == module) return 1;
+        if (m.base == module) {
+            if (sameName(m.name, "nvapi64.dll")) hostSetLastError(6);  // native DLL detach, driver-libs probe
+            return 1;
+        }
     fatal("boot: FreeLibrary of an unknown module");
 }
 uint64_t procAddress(const Module& module, const std::string& name) {
@@ -1237,6 +1272,23 @@ uint64_t hostGetProcAddress(uint64_t module, uint64_t name) {
 }
 void checkTarget(uint64_t target, const char* module, const char* name) {
     if (target != procAddress(moduleNamed(module), name)) fatal(std::string("boot: call meant for ") + name);
+}
+// 23a6630 private IDs: DXVK-NVAPI0.9.2 reports three absent; Initialize resolves to DLL RVA43e80.
+uint64_t hostNvQueryInterface(uint64_t target, uint64_t id) {
+    checkTarget(target, "nvapi64.dll", "nvapi_QueryInterface");
+    switch (static_cast<uint32_t>(id)) {
+        case 0xad298d3f: case 0x33c7358c: case 0x593e8644: return 0;
+        case 0x0150e828: return moduleNamed("nvapi64.dll").base + 0x43e80;
+        default: fatal("boot: unmeasured NVAPI query " + std::to_string(id));
+    }
+}
+bool gNvapiInitialized = false;
+// Wine probe with GTA's Proton/display setup: success0, first lastError122, later calls preserve error.
+uint64_t hostNvInitialize(uint64_t target) {
+    if (target != moduleNamed("nvapi64.dll").base + 0x43e80) fatal("boot: call meant for NvAPI_Initialize");
+    if (!gNvapiInitialized) hostSetLastError(122);
+    gNvapiInitialized = true;
+    return 0;
 }
 // 146ab0 chooses the Streamline proxies after 781ab0 has resolved them; the host graphics
 // service owns the COM call for either export. No Streamline code is executed by the engine.
@@ -1985,6 +2037,7 @@ uint32_t hostGetLastError() { return gLastError; }
 void hostSetLastError(uint64_t error) { gLastError = static_cast<uint32_t>(error); }
 
 void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency) {
+    gNvapiInitialized = false;
     gGameDir = gtaDir;
     gUsersDir = cacheDir + "/files/users";
     std::filesystem::create_directories(gUsersDir / "steamuser/AppData/Local");

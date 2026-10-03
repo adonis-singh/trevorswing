@@ -438,3 +438,19 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   Capstone-decoded register/memory forms x4,096 random states,655,360 checks/0
   both native and portable C++; selectors retained, extractps masks selector2bits.
   data/scratch/engine-ambient/boot/extract-check*.log.
+
+## 10-03 14:28 Driver module and local-block boundaries
+
+- Published ae9a3e4f Linux/Windows headcheck and shared boot diagnostic both reach LoadLibraryExW
+  (return23eafb2); display/version adapters are confirmed on the shared library. No boot return.
+- Own Wine probe holds driver libraries together: msasn1, cryptnet, wldp, cryptbase, nvapi64 load;
+  drvstore/devobj are absent/error126. Flags0/800 measured; success error203. FreeLibrary preserves
+  error except nvapi detach sets6. Hosted load/free24 requests/0; local allocation/free13 requests/0
+  including size0, fixed/zeroed blocks and unchanged error. Fixtures/probes remain under scratch.
+- Latest development diagnostic passes these boundaries and stops at native NvAPI QueryInterface
+  23a6668. Bare Wine probe resolves the four requested IDs (three absent, Initialize present) but
+  initialization reports NVIDIA_DEVICE_NOT_FOUND and is rejected as the reference environment.
+  Under GTA's Proton/display setup Initialize returns0/error122, later calls preserve error;
+  NVAPI7 requests/0. Private three IDs absent; module identities normalized by RVA. Outer gamescope
+  shutdown exits139 after complete probe outputs, so no process PASS claim. Latest diagnostic passes
+  this bootstrap and reaches the next driver-version query23a695b. No runtime DLL execution.

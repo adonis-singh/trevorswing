@@ -157,7 +157,7 @@ host=(
   --icall '5121564=g[0]=hostInitOnceBeginInitialize(g[1],g[2],g[8],g[9]);'
   --icall '512156c=g[0]=hostInitOnceComplete(g[1],g[2],g[8]);'
   # Unported display enumeration and its error paths fail explicitly.
-  --icall '51215dc=hostUnportedImport("LocalFree",g[4]);' --icall '512196c=hostUnportedImport("SetProcessDpiAwarenessContext",g[4]);'
+  --icall '51215dc=g[0]=hostLocalFree(g[1]);' --icall '512196c=hostUnportedImport("SetProcessDpiAwarenessContext",g[4]);'
   --icall '5121ad4=hostUnportedImport("RegOpenKeyA",g[4]);' --icall '5121824=hostUnportedImport("EnumDisplayMonitors",g[4]);'
   --icall '51228dc=g[0]=hostWcscpy(g[1],g[2]);' --icall '5121924=hostUnportedImport("QueryDisplayConfig",g[4]);'
   --icall '51221dc=hostUnportedImport("CM_Get_Device_Interface_List_SizeW",g[4]);' --icall '51216dc=hostSetLastError(g[1]);'
@@ -168,8 +168,8 @@ host=(
   --icall '5121754=g[0]=hostVerifyVersionInfoW(g[1],g[2],g[8]);'
   --icall '51223fc=hostUnportedImport("wcsstr",g[4]);'  # wcsstr: display/driver path not yet hosted
   --icall '51214ec=hostUnportedImport("GetSystemDirectoryW",g[4]);'  # GetSystemDirectoryW: display/driver path not yet hosted
-  --icall '51215c4=hostUnportedImport("LoadLibraryExW",g[4]);'  # LoadLibraryExW: display/driver path not yet hosted
-  --icall '51215d4=hostUnportedImport("LocalAlloc",g[4]);'  # LocalAlloc: display/driver path not yet hosted
+  --icall '51215c4=g[0]=hostLoadLibraryExW(g[1],g[2],g[8]);'  # 23eae40: measured system32 driver-library queries
+  --icall '51215d4=g[0]=hostLocalAlloc(g[1],g[2]);'  # Fixed local blocks in the driver-library resolver
   --icall '512174c=g[0]=hostVerSetConditionMask(g[1],g[2],g[8]);'
   --icall '5121834=hostUnportedImport("EnumDisplaySettingsW",g[4]);'  # EnumDisplaySettingsW: display/driver path not yet hosted
   --icall '512190c=hostUnportedImport("MonitorFromRect",g[4]);'  # MonitorFromRect: display/driver path not yet hosted
@@ -231,6 +231,10 @@ entries=(
   --site '781c61=g[0]=hostGetProcAddress(g[1],g[2]);'
   --site '781c78=g[0]=hostGetProcAddress(g[1],g[2]);'
   --entry '781ab0=liftedGraphicsExports=->void' --site '781c1c=g[0]=hostGetProcAddress(g[1],g[2]);'
+  # 23a6630 NVIDIA driver bootstrap queries, measured by wine_probe --nvapi under the GTA display setup.
+  --site '23a6668=g[0]=hostNvQueryInterface(g[0],g[1]);' --site '23a6685=g[0]=hostNvQueryInterface(g[0],g[1]);'
+  --site '23a66e8=g[0]=hostNvQueryInterface(g[0],g[1]);' --site '23a6702=g[0]=hostNvQueryInterface(g[2],g[1]);'
+  --site '23a66ce=g[0]=hostNvInitialize(g[11]);'
   --entry '1e7f910=liftedGraphicsDevice=->rax' --site '118da5f=@1e87a90'
   --site '148424=g[0]=hostCreateDxgiFactory2(rd<uint64_t>(G(0x2e89650)),g[1],g[2],g[8]);'
   --site '148464=g[0]=hostRegisterAdaptersChangedEvent(g[1],g[2],g[8]);'

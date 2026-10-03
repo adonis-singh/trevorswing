@@ -315,3 +315,14 @@ including zero count. Evidence: data/scratch/engine-ambient/boot/{strings_check,
 init_once_check,switch-check}.log (switch evidence is .txt), display-stop-gdb.log
 and develop.log. Development boot binary is a diagnostic, not a shared-head
 verification or gameplay result.
+
+Driver-library loads in23eae40/23ed440 are metadata services: Wine loads msasn1,
+cryptnet, wldp, cryptbase and nvapi64; drvstore/devobj fail with126 as GTA expects.
+Flags0/800 load/free24 native/host requests pass. Fixed LocalAlloc/LocalFree13
+requests pass, including zero-sized blocks and unchanged last-error. NVAPI's
+private three IDs are absent; Initialize resolves at DLL RVA43e80. Under GTA's
+Proton/display setup initialization succeeds0 (first lastError122, later preserved),
+seven requests/0. Bare Wine's -6 result is excluded; outer gamescope shutdown
+exits139 after complete outputs, not a successful process run. Native DLLs run
+only in probes. Latest C++ diagnostic reaches SYS_GetDriverAndBranchVersion's
+query at23a695b; startup still has not returned.
