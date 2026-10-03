@@ -132,9 +132,25 @@ under the node; a play action's transition time is a fade-in. Each audio frame a
 chain from the nearest node's output bus. Media come from the bank or, streamed, from the
 asset `0xE000000000000000 | media id`. The mix resamples linearly by pitch and puts mono on both channels at -3 dB.
 
+Continuous containers (20 in the hero banks, all random, most looping forever; transition modes 0 none x1, 1
+crossfade amp x9, 2 crossfade power x3, 5 trigger rate x7) play a chain of children per post. Traced:
+- The continuation item (40 bytes, the PBI's list at +0x388) is {container, CAkRandomInfo*, loop state, ..}; the
+  loop state at +0x10 is {s16 loops left, u8 flags: 1 looping, 2 forever}, from the container's loop count.
+- The pick 0x4de3730: no children, no child; one child counts the loop down (not when forever) and fails at 0;
+  random containers get a fresh CAkRandomInfo on the first pick and then SelectRandomly with the loop state, which
+  fails when a new cycle would start after the last loop. Sequence containers step with 0x4de49d0 (not ported).
+- The first child (0x4d9e7cd): the pick, the mode (0x4de5470), then always the transition time 0x4de54b0
+  (base + the float randomizer over [min, max]; a container with an RTPC on param 0xF is not ported).
+- The next child (CAkContinuousPBI 0x4e403c0): the pick (failure ends the chain), then the transition time again
+  only for modes 1-3.
+
+From Wwise's documented behaviour, not traced: the next child starts at the current one's end (none, sample
+accurate), the transition time before it with a linear crossfade (amp; power also linear, counted as skipped),
+that long after it (delay) or after its start (trigger rate). A child that renders nothing (a source plugin) ends
+its chain. Stop actions end the chains under their target.
+
 Not ported, counted by `Player::skipped`: source plugins (SoundSeed Woosh 0x00780002, Sine 0x00640002, company
-64's 0x00830402 and 0x00840402), media with more than 2 channels (downmix), continuous containers (CAkContinuousPBI;
-20 in the hero banks, all random, transition modes none, crossfade amp/power and trigger rate), game parameter
+64's 0x00830402 and 0x00840402), media with more than 2 channels (downmix), game parameter
 actions and RTPC curves, set/reset actions on buses, HDR (every hero sound reaches the speakers through HDR bus
 3587590657: threshold 0, ratio 2, release 0.05 s), ducking, fade curves other than linear (applied at once),
 attenuation and positioning, effects. Node props with a range still use the mean of the range. The 0x00830402
@@ -176,5 +192,7 @@ after each equal. Planted changes (shuffle's minimum avoid list, the walk's star
 `tests/wwise/take_calls.py` writes a take's hero Wwise calls (the hook's posts, switches, states and RTPCs, on the
 take's audio.wav clock) to `data/audio/takes/<session>.tsv`; `wwise_take_render` plays them through the Player
 from `init` and the 14 banks into a wav. dev/abilities_ground (925 posts, 185 s): the hero sounds' bursts fall
-where the take's do; the take also has the city bed and the skipped loops, and ours is 15 dB louder on average
+where the take's do; continuous container 358944329 (crossfade amp, 1 s, forever) starts 23 times, each ended by
+the take's stops, the longest running children 2-8 from 112 to 128 s; 202856219 (trigger rate) ends at its source
+plugin child. The take also has the city bed and the skipped sounds, and ours is 15 dB louder on average
 (mean -18.8 dB against -33.5, clipping; -17.2 before bus volumes) with no HDR, attenuation or RTPCs.
