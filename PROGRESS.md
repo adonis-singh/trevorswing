@@ -984,3 +984,12 @@ docs/log/physics-runtime.md and data/scratch/physics-runtime/update.
 ## 2026-10-03 20:34 (engine-render) Actual shared window/presentation
 
 Shared74f15deea:6 real X11 window frames/566,784 RGB bytes0, resize/image replacement/retained frame/UI/events PASS,Vulkan clean. Viewed `data/scratch/engine-render/window/presented/sheet.png`:colour fields+white overlay, no character. Sharedc8bdc9f49 tse_play180frames rc0/Vulkan clean; viewed `window/live/sheet.jpg`:roof empty during initial setup, then Peter Idle. Duplicate play Vulkan setup removed; menu/presenter/device lifetime ordered. Boot native HWND/message adaptation remains open; diagnostic only.
+
+## 2026-10-03: world process and control scheduling
+
+Sharedbd8d6409d outer worldc4fde0:100000 native cases/1562822 callbacks/600000 checks0. Sharedc50240edf
+entity-controlc50bf0:native+portable each20000 cases/929696 callbacks/476000 checks0. Native stack-backed
+reference lists, callback-mutable gates, deferred AI/physics ordering, vehicle queries and reverse cleanup
+match controlled native service calls. Frame/outer/control/portable CTest4/4PASS; Linux/Windows headcheckPASS.
+Evidence data/scratch/world-population/frame-suite{,-detail}.log. No boot return, callee implementation,
+recorded full-frame or visual claim. docs/log/world-population.md retains scope and initial oracle correction.

@@ -25,3 +25,35 @@
   init_5 still62 snapshots,937 changed samples. Of3917 distinct static candidate stores,869 instruction sites
   appear in boot.inc and3048 are absent (zero function-only). This includes shutdown/other-phase candidates;
   it is not a count of required missing startup writes. Report `data/scratch/world-population/boot-writers.txt`.
+
+## World-process and entity-control boundaries
+
+- Shared bd8d6409d `WorldProcess` ports c4fde0 around mandatory world callbacks. Native outer-function oracle:
+  100000 cases/1562822 callbacks/600000 checks/0, including mutated gates, encoded-pool argument, virtual
+  inputs, native stack slots and tail call. Log `data/scratch/world-population/world-process-oracle.log`.
+  Callees are controlled; this does not claim their implementations or a complete live world frame.
+- `WorldControl` ports c50bf0: update masks4/8000/40/4000/8, the two stack-backed registered-reference lists,
+  DeferredDrain f7a350, CPhysics1049720 boundary, vehicle-region hash lookup, player bookkeeping and reverse
+  reference cleanup. Full source disassembly saved `data/scratch/world-population/world-control.asm`.
+  The last +20 reference slot is not cleared by native cleanup itself; the port preserves this detail.
+- Initial shared3ee51f380 test gave exact ordered callbacks/global state on20000 cases, but2000 special-path
+  comparisons checked dead locals after the native frame had been released for its1178bc0 tail call. Fixed
+  the oracle to compare only initialized/live locals; runtime implementation unchanged. Portable arithmetic
+  target added. Final results follow below; no native control verification claim from the initial run.
+- Boot owner published frameStack() (rejects before successful boot) and runCallback(rsp,VA,rcx). Control
+  callbacks also need RDX/R8/R9, scalar XMM0 and RAX, so that simple callback API alone is insufficient.
+  `WorldServices`/`ControlServices` remain mandatory abstract boundaries, not no-op replacements. Physics
+  owner retains1049720/1049a80/simulator; whole-frame startup/state is still unavailable.
+- Final sharedc50240edf native+portable WorldControl tests each pass20000 cases/929696 callbacks/476000
+  checks/0 differences (2000 spatial queries,1168 actual selected-vehicle callbacks,2000 special-path tails).
+  Callback order/defined inputs/return slots, live local reference buffers and all mutated global/heap
+  inputs match. Both MXCSR modes cover signed zero/subnormal/NaN gate cases. Frame/outer/control/portable
+  CTest4/4 PASS; Linux/Windows headcheck PASS. Pinned command:
+  `ctest --test-dir data/build-head/c50240edfe10b38824e23808af054e357a816a88/build -R '^(frame_oracle|world_process_oracle|world_control_oracle|world_control_portable_oracle)$' --output-on-failure`
+  Logs `data/scratch/world-population/frame-suite.log` and `frame-suite-detail.log`. Services remain controlled
+  in this oracle; no recorded whole-frame or runtime integration claim.
+- Next dependency located: entity registry dispatchfed690 ->fed6e0, callback table4454470 indexed by
+  popcount(mask-1), inline24-byte registry entries at444b230/count4454468. Count re-read after actual callbacks,
+  TLS590 bit0 enables deferred-removal buffer4454570; TLS638 guards on-demand initialization241a7bc.
+  It is not a fixed snapshot loop. All operations belong to this scope; native control oracle is ready for
+  its future binding. No entity-dispatch code added yet.

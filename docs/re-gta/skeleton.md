@@ -200,3 +200,24 @@ In order; `group` lines are groups, the others elements with their update functi
    CLoadingScreens 0x530650, CVehicleDeformation 0xec7150, CVisualEffects 0xb14930, CSky, postFX 0x2e06b0 (45
    entries; the tool prints all).
 6. group 50dd0ef5: audio 0x960700. group cd438623: two empty entries.
+
+## World-process boundaries (2026-10-03)
+
+`tse/world_process.h` exposes `WorldProcess` (c4fde0) and `WorldControl` (c50bf0), using caller-owned global
+state and mandatory native callback services. The outer process retains every gate read, encoded pool,
+virtual call and final135ec40 tail call. Sharedbd8d6409d native boundary oracle:100000 cases/1562822
+callbacks/600000 checks0. Its callbacks are controlled; no claim about their bodies follows from this test.
+
+The control pass reserves native stack locals at entry rsp-1708. The0x1000-byte list at+6d0 and0x80-byte list
+at+20 are passed together through the descriptor at+a0; native entity processing can register/delete
+references there. It dispatches masks4 and8000 before mask40, mask4000 and the deferred-AI drainf7a350,
+then mask8. After reference actions it calls physics1049720, waits for populationf03510 under the native
+gate, updates vehicle-region and player state, and unregisters references in reverse slot order.
+Callbacks require integer inputs, scalar XMM0 and RAX results; they must bind real existing translations
+or fail explicitly. A frame that skips these services is not implemented. No runtime snapshots are loaded.
+Detailed evidence and remaining dependencies: `docs/log/world-population.md`.
+
+Sharedc50240edf control boundary: native and portable each20000 cases/929696 callbacks/476000 checks0.
+The oracle retains live stack buffers, modifies gates during callbacks and compares their order/defined inputs
+and mutable globals/heap. Special-path dead locals after tail-call frame release are not output. Frame/outer/
+control/portable CTest4/4 passes. Services are controlled; full recorded-frame replay remains required.
