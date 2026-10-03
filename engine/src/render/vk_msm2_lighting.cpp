@@ -9,6 +9,9 @@ LightingPrograms::LightingPrograms(const std::string& install, const std::string
     halfFlags = program("CS_GenerateHalfResFlags");
     tileFlags = program("CS_GenerateGBufferFlags");
     workQueue = program("CS_GenerateGBufferWorkQueue");
+    constexpr const char* names[] = {"Std", "Skin", "Cloth", "Hair", "DualAniso", "Foliage", "Subsurface"};
+    for (size_t kind = 0; kind < apply.size(); ++kind)
+        apply[kind] = program((std::string("CS_ApplyGBufferLighting_") + names[kind]).c_str());
 }
 LightingQueue::LightingQueue(Programs& gpu, uint32_t w, uint32_t h)
     : width(w), height(h), tilesX((w + 7) / 8), tilesY((h + 7) / 8) {
@@ -46,5 +49,16 @@ void buildLightingQueue(Programs& gpu, const LightingPrograms& p, LightingQueue&
                  {{7, 0}, K::StorageTexel, nullptr, VK_FORMAT_R32_UINT, q.dispatch.get()}};
     r.residentImages = {{{1, 0}, &q.tileFlags->colour[0]}};
     gpu.compute(p.workQueue, (q.tilesX + 7) / 8, r, (q.tilesY + 7) / 8);
+}
+void applyLighting(Programs& gpu, const LightingPrograms& p, LightingQueue& q, uint32_t kind, Programs::Resources inputs) {
+    if (kind >= p.apply.size()) throw std::runtime_error("MSM2 lighting kind requires Uber BRDF batch queues");
+    buildLightingQueue(gpu, p, q, 1u << kind);
+    inputs.buffers.push_back({{1, 56}, Programs::BufferKind::UniformTexel, nullptr, VK_FORMAT_R32_UINT, q.work.get()});
+    gpu.computeIndirect(p.apply[kind], *q.dispatch, inputs);
+}
+void bindLightingGBuffer(Programs::Resources& inputs, Programs::Targets& gbuffer) {
+    if (gbuffer.colour.size() != 5) throw std::runtime_error("MSM2 G-buffer output count");
+    inputs.residentImages.insert(inputs.residentImages.end(), {{{1, 116}, &gbuffer.colour[0]},
+                                {{1, 118}, &gbuffer.colour[2]}, {{1, 119}, &gbuffer.colour[3]}, {{1, 120}, &gbuffer.colour[4]}});
 }
 }  // namespace tse::vk

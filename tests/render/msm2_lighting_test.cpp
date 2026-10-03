@@ -23,6 +23,7 @@
 #include "msm2/programs.h"
 #include "msm2_test.h"
 #include "vk_programs.h"
+#include "vk_msm2_lighting.h"
 using VkOracle = tse::vk::Programs;
 
 namespace {
@@ -685,10 +686,78 @@ int CaptureMode(VkOracle& gpu, const std::string& install, int n, char** dirs) {
 
 }  // namespace
 
+// The runtime queue/lighting adapter on resident inputs and outputs versus direct dispatches of the same original
+// program with every tile. Flags come from a separate original classification pass: queue packing/reduction has
+// its independent CPU oracle in msm2_queue_test; this checks lighting bindings and GPU dependencies end to end.
+int ResidentMode(VkOracle& gpu, const std::string& install, std::span<const Case> cases) {
+  using namespace tse::vk;
+  const LightingPrograms programs(install, "msm2_hero_programs_cache");
+  LightingQueue queue(gpu, kW, kH);
+  const std::array<VkFormat, kOutputs> formats{VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT,
+      VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT};
+  auto targets = gpu.createTargets(kW, kH, formats);
+  constexpr const char* names[] = {"Std", "Skin", "Cloth", "Hair", "DualAniso", "Foliage", "Subsurface"};
+  size_t differences = 0, words = 0, tested = 0;
+  for (uint32_t kind = 0; kind < programs.apply.size(); ++kind) for (const Case& c : cases) {
+    Scene scene = Build(c, kind);
+    std::vector<uint32_t> expected[kOutputs];
+    Programs::Resources direct = Bind(scene, expected, nullptr);
+    // Classification needs only these four inputs; bindings have no conflicting per-pass b2 or UAVs.
+    Programs::Resources classify;
+    for (auto buffer : direct.buffers)
+      if ((buffer.at.set == 0 && buffer.at.binding == 6) || (buffer.at.set == 1 && buffer.at.binding == 102))
+        classify.buffers.push_back(buffer);
+    for (auto image : direct.images) if (image.at.binding == 118 || image.at.binding == 119) classify.images.push_back(image);
+    classifyLighting(gpu, programs, queue, classify);
+    std::array<std::vector<uint32_t>,1> tiles;
+    std::vector<uint32_t> depth;
+    gpu.readTargets(*queue.tileFlags, tiles, depth);
+    scene.work.clear();
+    for (uint32_t y = 0; y < queue.tilesY; ++y) for (uint32_t x = 0; x < queue.tilesX; ++x) {
+      const uint32_t entry = x | y << 12 | tiles[0][size_t(y)*queue.tilesX+x] << 22;
+      scene.work.push_back(entry), scene.work.push_back(entry | 2048u);
+    }
+    gpu.compute(programs.apply[kind], uint32_t(scene.work.size()), direct);
+    // Persist every scene texture/buffer; only the queue counter update remains dynamic in the batch.
+    Programs::Resources resident = direct;
+    resident.storageImages.clear();
+    std::erase_if(resident.buffers, [](const auto& b) { return b.at.set == 1 && b.at.binding == 56; });
+    std::vector<std::unique_ptr<Programs::DeviceBuffer>> buffers;
+    std::vector<std::unique_ptr<Programs::Texture>> textures;
+    for (auto& buffer : resident.buffers) { buffers.push_back(gpu.createBuffer(*buffer.data)); buffer.resident = buffers.back().get(); }
+    for (auto& image : resident.images) { textures.push_back(gpu.createTexture(image)); image.resident = textures.back().get(); }
+    for (uint32_t k = 0; k < kOutputs; ++k)
+      resident.residentImages.push_back({{5,k}, &targets->colour[k], VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
+    Programs::Resources residentFlags;
+    for (auto buffer : resident.buffers)
+      if ((buffer.at.set == 0 && buffer.at.binding == 6) || (buffer.at.set == 1 && buffer.at.binding == 102))
+        residentFlags.buffers.push_back(buffer);
+    for (auto image : resident.images) if (image.at.binding == 118 || image.at.binding == 119) residentFlags.images.push_back(image);
+    const auto before = gpu.stats();
+    gpu.beginBatch();
+    classifyLighting(gpu, programs, queue, residentFlags);
+    gpu.clearTargets(*targets);
+    applyLighting(gpu, programs, queue, kind, resident);
+    gpu.endBatch();
+    if (gpu.stats().bufferReadbacks != before.bufferReadbacks || gpu.stats().imageReadbacks != before.imageReadbacks ||
+        gpu.stats().imageUploads != before.imageUploads || gpu.stats().submissions != before.submissions+1)
+      Fail("resident lighting batch performed CPU round trip");
+    std::array<std::vector<uint32_t>, kOutputs> actual;
+    gpu.readTargets(*targets, actual, depth);
+    size_t different = 0;
+    for (uint32_t k = 0; k < kOutputs; ++k) for (size_t word = 0; word < expected[k].size(); ++word)
+      ++words, different += actual[k][word] != expected[k][word];
+    differences += different; ++tested;
+    std::printf("resident %-10s %-10s %zu differing words\n", names[kind], c.name, different);
+  }
+  std::printf("resident lighting: %zu cases / %zu words / %zu differences\n%s\n", tested, words, differences, differences ? "FAIL" : "PASS");
+  return differences ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
   VkOracle gpu;
-  if (argc > 1) return CaptureMode(gpu, install, argc - 1, argv + 1);
+  if (argc > 1 && std::strcmp(argv[1], "--resident") != 0) return CaptureMode(gpu, install, argc - 1, argv + 1);
   const Case cases[] = {
       {"base", 1, 0.3f, 0, 0, 0, false},
       {"far", 2, 0.3f, 0, 0, 0, true},
@@ -708,6 +777,7 @@ int main(int argc, char** argv) {
       {"thick", 16, 0.3f, 0, 64, 0, false, 1, 1, kWords, kWords, 0, true, -0.2f},
       {"holes", 17, 0.3f, 0, 0, 0, false, 1, 1, kWords, kWords, 0, true, 0.5f, true},
   };
+  if (argc > 1) return ResidentMode(gpu, install, cases);
   int failures = 0;
   for (const Program& p : kPrograms) {
     const std::vector<uint32_t> ref = msm2test::Precise(msm2::programs::Translate(msm2::programs::ExeProgram(install, p.name)));

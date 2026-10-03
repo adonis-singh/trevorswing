@@ -1,10 +1,13 @@
 // MSM2 deferred tile classification and work queues, from the installed exe's own DXIL programs.
 #pragma once
 #include "vk_programs.h"
+#include <array>
 
 namespace tse::vk {
 struct LightingPrograms {
     std::vector<uint32_t> halfFlags, tileFlags, workQueue;
+    // Lighting kinds0..6: Std, Skin, Cloth, Hair, DualAniso, Foliage, Subsurface. Uber needs its BRDF batch queues.
+    std::array<std::vector<uint32_t>, 7> apply;
     LightingPrograms(const std::string& install, const std::string& cache);
 };
 // Reused across frames. Append counter doubles as DispatchIndirect {x,1,1}; queue entries are the original packed
@@ -20,4 +23,11 @@ struct LightingQueue {
 void classifyLighting(Programs& gpu, const LightingPrograms& programs, LightingQueue& queue, Programs::Resources inputs);
 // Original #620 append: mask is MiscIntCBuffer.m_C.x, usually 1 << the GBuffer0 lighting kind. No CPU count read.
 void buildLightingQueue(Programs& gpu, const LightingPrograms& programs, LightingQueue& queue, uint32_t mask);
+// Original material lighting into caller-owned HDR/skin auxiliary images (UAV0..5); requires the exact scene
+// globals/lookups/textures at their native bindings. Builds/consumes the queue without CPU readback. Skin's SSS
+// downsample/blur remains a separate pass; this function leaves its auxiliary targets intact for that pass.
+void applyLighting(Programs& gpu, const LightingPrograms& programs, LightingQueue& queue, uint32_t kind,
+                   Programs::Resources inputs);
+// G-buffer outputs in graph PS order: T0 linear depth, T1 velocity, T2 normal/material kind, T3 albedo/material, T4.
+void bindLightingGBuffer(Programs::Resources& inputs, Programs::Targets& gbuffer);
 }  // namespace tse::vk
