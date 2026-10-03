@@ -691,7 +691,7 @@ bool HostZip::request(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost&
     z::ZipTD td;
     if (!z::BuildWebZipTD(m.inputs(flags, f), m, td)) return false;
     host.Consume(0xd69724b0);  // unless SyncStateMachine +0xe38 (the host has no synced state machine)
-    m.requested.emplace();
+    m.requested = Impl::Request{};
     std::memcpy(m.requested->data, td.b, sizeof td.b);
     return true;
 }
@@ -735,7 +735,7 @@ void HostZip::enterRequested(const ZipFrame& f) {
 
 bool HostZip::Impl::RequestSling(const uint8_t (&td)[0xb4]) {
     if (requested) throw std::logic_error("zip: a request is already pending");
-    requested.emplace();
+    requested = Request{};
     std::memcpy(requested->data, td, sizeof td);
     requested->sling = true;
     taken = HostZip::Crest::Sling;
