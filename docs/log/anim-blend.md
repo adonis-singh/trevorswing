@@ -895,3 +895,12 @@ frames): both skeletons follow sitting, left/right steering, reversing, braking,
 The sheet is a skeleton diagnostic; no textured frame, native task/IK integration or Feel claim. Native clip
 composition oracle and native target matrix oracle provide the two exact boundaries; the retarget is the
 user-approved adaptation between them. Logs driving_{peter,miles}.log, driving_retarget_build.log.
+
+## 10-03 14:27 AllowRunTransitionEvent graph export
+
+Lead's native RollLand subscription uses1f2f2bea (AnimMotionRunEvent12c5b50), which the graph cache omitted.
+Added its payload type to the existing exporter. Both caches rebuilt into scratch and were atomically replaced
+only after all prior class records/clip metadata/group records/events compared unchanged. Peter9 new events,
+Miles8. Payload fields observed:768256de=0,8e660680=0 and4e2c3285=1; empty payloads are retained.
+Audit/logs data/scratch/anim-blend/run_export_audit.log and {peter,miles}_run_export.log. No new format or
+animation substitute. Native Ground/RollLand scenario regression is running with the rebuilt caches.
