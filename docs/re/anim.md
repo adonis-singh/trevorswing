@@ -154,9 +154,18 @@ matrices rather than reinitializing the unmapped joints each frame.
 The config mode comes from SkinItemConfig+90..95 through3650ba0; bool defaults
 are zero in3952180/3954be0. `SuitPart::skinFlags` retains the config bits. The
 269 installed catalogue parts all omit these fields, hence native mode0.
-UpdateChildJoints is bit4000 and opt-in. Build native Empty0 once on the target
-rig, then apply the body mapping and native cloth before inverseBind*entity.
+UpdateChildJoints is bit4000 and opt-in. Initialize the target once through
+`SkinBinding::Initialize`: ordinary hash copies, inverse inverse-binds for
+unmatched joints, and2b1a990 descendant placement for native listed unmatched
+children with matched source parents (365dd61..365df6f). InitialJoints(Dat1)
+reads the default instance+94=ffff first-mesh list; runtime selected looks pass
+their actual list. Initialize returns the native helper-placement flag used
+by later cloth setup; bit4000 skips this creation block. Empty0 alone does not
+implement part creation. Apply body mapping and native cloth each frame before
+inverseBind*entity; model-space initialization does not apply the actor frame.
 The public binding supports modes0/2/4000/4002 and rejects other pose paths;
 attached parts and custom source selection require their native adapters.
 Original builder/frame oracle covers21 real rigs and14 controlled low-hash
 copies,4 modes,4480 frames/28,309,504 matrix words/0 differences.
+Original creation-block oracle additionally covers420 actual/empty/reversed-list
+cases/2,654,016 words/112 helper flags/0 differences (sharedee2da55a).
