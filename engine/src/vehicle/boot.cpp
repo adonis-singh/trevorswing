@@ -1,0 +1,73 @@
+#include "tse/vehicle_boot.h"
+#include "../boot/boot.h"
+#include "../core/lifted/runtime.h"
+#include <array>
+#include <cstring>
+
+extern "C" {
+void lift_165d590(LiftCpu&);
+void lift_166e2f0(LiftCpu&);
+void lift_1670b10(LiftCpu&);
+void lift_1670bd0(LiftCpu&);
+void lift_164fa10(LiftCpu&);
+void lift_165c0a0(LiftCpu&);
+void lift_16f7b50(LiftCpu&);
+void lift_1647000(LiftCpu&);
+void lift_16d7130(LiftCpu&);
+void lift_16e0140(LiftCpu&);
+void lift_16d5c20(LiftCpu&);
+void lift_16df820(LiftCpu&);
+void lift_16d43c0(LiftCpu&);
+void lift_16df240(LiftCpu&);
+void lift_16d5ba0(LiftCpu&);
+void lift_6d58b0(LiftCpu&);
+void lift_6d6340(LiftCpu&);
+}
+namespace tse::veh {
+namespace {
+constexpr std::array<uint32_t,17> roots{0x165d590,0x166e2f0,0x1670b10,0x1670bd0,0x164fa10,0x165c0a0,0x16f7b50,0x1647000,0x16d7130,0x16e0140,0x16d5c20,0x16df820,0x16d43c0,0x16df240,0x16d5ba0,0x6d58b0,0x6d6340};
+}
+bool hasVehicleTask(uint64_t routine) {
+    for(auto rva:roots)if(liftCode(routine)==rva)return true;
+    return false;
+}
+void runVehicleTask(LiftCpu& cpu,uint64_t routine) {
+    switch(liftCode(routine)) {
+    case 0x165d590: lift_165d590(cpu);return;
+    case 0x166e2f0: lift_166e2f0(cpu);return;
+    case 0x1670b10: lift_1670b10(cpu);return;
+    case 0x1670bd0: lift_1670bd0(cpu);return;
+    case 0x164fa10: lift_164fa10(cpu);return;
+    case 0x165c0a0: lift_165c0a0(cpu);return;
+    case 0x16f7b50: lift_16f7b50(cpu);return;
+    case 0x1647000: lift_1647000(cpu);return;
+    case 0x16d7130: lift_16d7130(cpu);return;
+    case 0x16e0140: lift_16e0140(cpu);return;
+    case 0x16d5c20: lift_16d5c20(cpu);return;
+    case 0x16df820: lift_16df820(cpu);return;
+    case 0x16d43c0: lift_16d43c0(cpu);return;
+    case 0x16df240: lift_16df240(cpu);return;
+    case 0x16d5ba0: lift_16d5ba0(cpu);return;
+    case 0x6d58b0: lift_6d58b0(cpu);return;
+    case 0x6d6340: lift_6d6340(cpu);return;
+    default:liftBadTarget(0,routine);
+    }
+}
+BootVehicleBindings::BootVehicleBindings(traffic::TrafficServices& services) : services_(services) {
+    for(auto rva:roots) {
+        const auto routine=G(rva);
+        boot::setExternalCallback(routine,[routine](boot::CallbackRegisters& registers) {
+            LiftCpu cpu;
+            static_assert(sizeof cpu.x==sizeof registers.xmm && sizeof cpu.g==sizeof registers.gpr);
+            std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
+            std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+            runVehicleTask(cpu,routine);
+            std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
+            std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+        });
+    }
+}
+BootVehicleBindings::~BootVehicleBindings() {
+    for(auto rva:roots)boot::setExternalCallback(G(rva),{});
+}
+} // namespace tse::veh

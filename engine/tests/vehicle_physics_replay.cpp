@@ -26,6 +26,7 @@
 //                      [--concurrent label:+off,...] [--port] [--loop out [--lifted] [--watch "hook label +off"]
 //                      [--access out]]
 //                      [--bindings]
+// --task-boot: task/control replay through actual BootVehicleBindings/full-register boot dispatch.
 // --port: after the original, the call's memory is set up again and the translation (tse::veh) runs on it; every
 // mapped heap page and the writable sections must then equal what the original left.
 // Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded. A call still running after 0.3 s (120 s with --trace) is stopped
@@ -49,6 +50,8 @@
 #include "tse/vehicle.h"
 #include "tse/vehicle_driving.h"
 #include "tse/vehicle_tasks.h"
+#include "tse/vehicle_boot.h"
+#include "../src/boot/boot.h"
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/teb.h"
 
@@ -780,10 +783,10 @@ int main(int argc, char** argv) {
   const char* loop_out = nullptr;
   const char* access_out = nullptr;
   const char* watch = nullptr;
-  bool port = false, lifted = false, bindings = false;
+  bool port = false, lifted = false, bindings = false, taskBoot = false;
   for (int i = 3; i < argc; i += 2) {
     if (i + 1 == argc && std::strcmp(argv[i], "--port") && std::strcmp(argv[i], "--lifted") &&
-        std::strcmp(argv[i], "--bindings")) {
+        std::strcmp(argv[i], "--bindings") && std::strcmp(argv[i], "--task-boot")) {
       std::fprintf(stderr, "option %s needs a value\n", argv[i]);
       return 2;
     }
@@ -817,7 +820,7 @@ int main(int argc, char** argv) {
     } else if (!std::strcmp(argv[i], "--port")) {
       port = true;
       i--;
-    } else if (!std::strcmp(argv[i], "--bindings")) {
+    } else if (!std::strcmp(argv[i], "--bindings") && std::strcmp(argv[i], "--task-boot")) {
       bindings = true;
       i--;
     } else {
@@ -839,6 +842,14 @@ int main(int argc, char** argv) {
   for (auto& h : kHostServices) patch_jump(h.rva, h.fn);
   TrafficFixture trafficFixture(arena_alloc);
   tse::traffic::TrafficServiceScope trafficScope(trafficFixture);
+  std::optional<tse::veh::BootVehicleBindings> vehicleBindings;
+  if (taskBoot) {
+    if (loop_out || trace_out || touched_out || !tse::veh::hasVehicleTask(G(rva))) {
+      std::fprintf(stderr, "--task-boot requires one supported native task/control boundary\n");
+      return 2;
+    }
+    vehicleBindings.emplace(trafficFixture);
+  }
   auto [iat, iat_bound] = bound_iat(argv[2]);
 
   g_writable = writable_sections(argv[2]);
@@ -943,7 +954,13 @@ int main(int argc, char** argv) {
     for (auto& w : writable)
       for (uint64_t p = w.lo & ~0xfffull; p < w.hi; p += 0x1000)
         if (!covered.count(p)) mprotect((void*)p, 0x1000, PROT_NONE);
-    auto& r = c.pre_regs();
+    auto r = c.pre_regs();
+    // Native CControl channel/options can be in the image, unlike heap task/vehicle arguments.
+    // Their pointer ABI slots must address the same mapped pre dumps; numeric phase/time stay unchanged.
+    if (rva == 0x6d58b0 || rva == 0x6d6340) {
+      if (in_live(r.rcx)) r.rcx = g_exe.base + (r.rcx - g_live);
+      if (rva == 0x6d6340 && in_live(r.r9)) r.r9 = g_exe.base + (r.r9 - g_live);
+    }
     g_in_call = true;
     bool faulted = sigsetjmp(g_call_jmp, 1) != 0;
     g_steps.clear();
@@ -1075,7 +1092,16 @@ int main(int argc, char** argv) {
       volatile bool port_faulted = !unreached && sigsetjmp(g_call_jmp, 1) != 0;
       if (!unreached && !port_faulted) {
         uint64_t rsp = call_stack(c);
-        kPorts.at(rva)(rsp, r, a.arg5);
+        if (taskBoot) {
+          tse::boot::CallbackRegisters registers;
+          // Match the existing native oracle trampoline: argument registers/XMM0..3,
+          // every nonargument register zero. Boot's bridge itself preserves the full supplied CPU.
+          for (unsigned i=0;i<4;++i) std::memcpy(registers.xmm[i].data(), r.xmm[i], 16);
+          registers.gpr[1]=r.rcx; registers.gpr[2]=r.rdx;
+          registers.gpr[8]=r.r8; registers.gpr[9]=r.r9;
+          tse::boot::runCallback(rsp, G(rva), registers);
+          if (kReturnMasks.count(rva)) g_port_result = registers.gpr[0] & kReturnMasks.at(rva);
+        } else kPorts.at(rva)(rsp, r, a.arg5);
         for (uint64_t j : g_port_jobs) tse::veh::integrateJob(rsp - kJobStack, j);
       }
       g_in_call = false;

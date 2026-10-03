@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../../.."
 mkdir -p data/scratch/vehicle-runtime
 vehicle_cleanup_out=$(mktemp data/scratch/vehicle-runtime/task-cleanup.XXXXXX)
 trap 'command rm -f "$vehicle_cleanup_out"' EXIT
-python3 engine/tools/lift.py 165c0a0 destroyEnterTask 'rcx:ptr->void' --follow --rsp-arg --vtables-global \
+python3 engine/tools/lift.py 165c0a0 destroyEnterTask 'rcx:ptr->void' --export 165c0a0 --export 16f7b50 --follow --rsp-arg --vtables-global \
     --entry '16f7b50=destroyExitTask=rcx:ptr,rdx:u32->rax' \
     --call '33580=tse::traffic::CallTrafficService(c,G(0x33580),{entry_rsp});' \
     --call '139650=tse::traffic::CallTrafficService(c,G(0x139650),{entry_rsp});' \

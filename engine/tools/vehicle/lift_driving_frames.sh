@@ -6,7 +6,7 @@ T=data/engine/vehicles/exec
 vehicle_frames_out=$(mktemp data/scratch/vehicle-runtime/driving-frames.XXXXXX)
 trap 'command rm -f "$vehicle_frames_out"' EXIT
 args=(16df820 drivingAAFrame 'rcx:ptr->eax' --entry '16d43c0=drivingADPre=rcx:ptr->eax'
-    --follow --open-sites --rsp-arg --gs gTeb --vtables-global
+    --export 16df820 --export 16d43c0 --follow --open-sites --rsp-arg --gs gTeb --vtables-global
     # Native runtime services; controlled recording substitutes live only in tests/traffic_fixture.h.
     --call '33e90=tse::traffic::CallTrafficService(c,G(0x33e90),{entry_rsp});'
     --call '8ba40=tse::traffic::CallTrafficService(c,G(0x8ba40),{entry_rsp});'

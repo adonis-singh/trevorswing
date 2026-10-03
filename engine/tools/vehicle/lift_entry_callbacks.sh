@@ -10,7 +10,7 @@ args=(165d590 enterPre 'rcx:ptr->eax'
       --entry '1670b10=enterFrame=rcx:ptr->eax'
       --entry '1670bd0=enterSignals=rcx:ptr->eax'
       --export 1b806f0 --export 4f0c30
-      --follow --open-sites --rsp-arg --gs gTeb --vtables-global --extern 16156b0 --extern 16157e0 --extern 6d6340)
+      --export 165d590 --export 166e2f0 --export 1670b10 --export 1670bd0 --follow --open-sites --rsp-arg --gs gTeb --vtables-global --extern 16156b0 --extern 16157e0 --extern 6d6340)
 for routine in 1392b0 139650 33580 33f90 33e90 8ba40 701cb0 138150 1381b0; do
     args+=(--call "$routine=tse::traffic::CallTrafficService(c,G(0x$routine),{entry_rsp});")
 done
