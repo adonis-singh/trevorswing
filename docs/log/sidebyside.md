@@ -546,3 +546,20 @@
 - wallrun_side now shows [218,290], labeled seeded wall-run. Its previous spot is a candidate, not evidence.
 - Folded gta-host's render metadata path fix: resolve relative to the shared data directory, so a worktree
   render of a main/data session completes JSON/contact sheet output.
+
+## 2026-10-03 12:09 — Consolidated owner, native predecessor seed
+
+- The consolidated msm2-harness owner preserves and completes the sidebyside WIP. The reader identifies the
+  hero graph through SwingVars, records its preceding layer-0 class, typed variable bits and actor tags, and
+  pairs the actual LayerTime query immediately before the entry processor requests its next class. Native
+  graph advancement occurs after driver OnEnter but before that query; using the recorded query avoids an
+  inferred animation phase. Any advance between the query and next class request rejects the seed.
+- Peter swing_launch row137: predecessor 0xf7d9c7f9 at 0.0529330969 s, query2172417558656..2172417558664,
+  driver entry2172417529924, next request2172417558808. Wallrun_side row218: predecessor0xfd91b795 at
+  0.0275379661 s, query1851172454275..1851172454283, entry1851172436936, next request1851172455530.
+  Both raw readers passed; output/provenance are under data/scratch/sidebyside/resume.
+- Plugin command and standalone --seed-graph share CLASS TIME NV NT followed by typed variables and tags.
+  Added the missing standalone CLI parser; the lead owns Game::Enter::graph propagation (58799ae0 on main).
+  Counts, variable types, duplicate flags and missing traversal entry are checked before Game creation.
+  Python syntax and diff checks pass. Shared build and the five-row seeded replay follow this commit;
+  no render or acceptance claim.

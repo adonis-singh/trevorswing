@@ -463,6 +463,9 @@ def run(cfg_path: Path) -> None:
         if seed:
             send("swing_enter_jump " + " ".join(map(str, seed)))
         send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
+    graph_seed = predecessor_seed(cfg) if seeded else None
+    if graph_seed:
+        send("swing_seed_graph " + " ".join(map(str, graph_seed)))
     if hands:
         send(f"zip_hands {hands}")
     if rngs:
@@ -495,6 +498,7 @@ def run(cfg_path: Path) -> None:
     meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "start": s, "handover_row": hand, "takeoff_seed_row": seed and seed[0], "msm2_travel_m": msm2_m,
             "attach_seed": attach,
             "wallrun_seed": wallrun,
+            "graph_seed": graph_seed,
             "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "msm2_camera_off_deg": cam_off,
             "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "camera_pitch_error": pitch_err, "camera_dist_error": dist_err, "latency_probe_frame": probe, "padscript_start": {k: int(v) for k, v in start.items()},
             "clocks_mono_raw_ns": clocks}
@@ -897,6 +901,124 @@ def seeded_entry(meta: dict) -> tuple[int, str, np.ndarray] | None:
     return int(seed[0]), label, np.array([seed[off], -seed[off + 2], seed[off + 1]])
 
 
+def predecessor_seed(cfg: dict) -> list[str]:
+    """Recorded predecessor class/time and entry variables/tags for the native pose VM."""
+    export, _ = msm2_export(ROOT / cfg["msm2"])
+    row = entry_row(cfg)
+    out = export.with_name(export.name.replace("_game.csv", f"_seedgraph_{row}.txt"))
+    if not out.exists():
+        hook = "wr_onenter" if cfg.get("seed_wallrun") else "HeroStateSwingLocal_OnEnter"
+        subprocess.run([HEAVY, sys.executable, __file__, "msm2seedgraph", str(ROOT / cfg["msm2"]), str(row), hook,
+                        str(out)], check=True)
+    return out.read_text().split()
+
+
+def msm2seedgraph(sdir: Path, row: int, enter_hook: str, out: Path) -> None:
+    """Find the hero graph through SwingVars, then take its latest real layer-0 request before OnEnter and the
+    recorded LayerTime before that layer's next request. fd_cfgctx supplies the actor tag baseline; later writes
+    update it. MSM2 advances the predecessor after driver OnEnter and before the processor's class request;
+    use its last real time query after that advance, with no further advance before the new request."""
+    sys.path.insert(0, str(ROOT / "harness"))
+    import recording
+    info = json.loads((sdir / "session.json").read_text())
+    frame = info["script_start_frame"] + row
+    names = {enter_hook, "anim_swing_vars", "anim_request", "anim_setvar", "anim_setvari", "anim_varwrite",
+             "anim_ltime", "anim_advance", "fd_cfgctx", "fn_28f3b50"}
+    stream = recording.stream(sdir, names)
+    rec = next(stream)
+    calls, entries, owners = [], [], []
+
+    def dumps(c):
+        ids = {d.id: d.label for d in rec.hooks[c.hook].dumps if d.phase == c.phase}
+        return {ids[d.id]: d for d in c.dumps}
+
+    for c in stream:
+        if isinstance(c, recording.Frame) and c.index > frame:
+            break
+        if not isinstance(c, recording.Call):
+            continue
+        hook = rec.hooks[c.hook].name
+        ds = dumps(c)
+        if any(not d.ok for name, d in ds.items() if name in ("regs", "g", "val")):
+            raise RuntimeError(f"{sdir}: unreadable graph input in {hook} at frame {c.frame}")
+        r = recording.regs(ds["regs"].data) if "regs" in ds else None
+        calls.append((c, hook, ds, r))
+        if hook == enter_hook and c.phase == 0 and c.frame == frame:
+            entries.append(c)
+        if hook == "anim_swing_vars" and c.phase == 0:
+            owners.append((c.qpc, r["r8"]))
+    if len(entries) != 1 or not owners:
+        raise RuntimeError(f"{sdir}: row {row}: {len(entries)} entries, {len(owners)} hero graph observations")
+    boundary = entries[0].qpc
+    graph = min(owners, key=lambda o: abs(o[0] - boundary))[1]
+    # Class record words 0/12 in the hero's TSAG0003 (graph_trace.layers uses the same layout).
+    data = (ROOT / "data/anim/graph" / f"{info['hero']}.tsag").read_bytes()
+    if data[:8] != b"TSAG0003":
+        raise RuntimeError("graph seed: unsupported animset format")
+    layers, off = {}, 12
+    for _ in range(struct.unpack_from("<I", data, 8)[0]):
+        w = struct.unpack_from("<20I", data, off)
+        layers[w[0]] = w[12]
+        off += 84 + struct.unpack_from("<I", data, off + 80)[0]
+    pending, requests, queries, baselines, advances = {}, [], [], [], []
+    variables, writes = {}, []
+    for c, hook, ds, r in calls:
+        if hook == "anim_request" and c.phase == 0 and r["rcx"] == graph:
+            cls = r["r8"] & 0xffffffff
+            if layers.get(cls) == 0:
+                requests.append((c.qpc, cls))
+        if hook == "anim_ltime":
+            if c.phase == 0 and r["rcx"] == graph and r["rdx"] == 0:
+                pending[c.seq] = c
+            elif c.phase == 1 and c.seq in pending:
+                pre = pending.pop(c.seq)
+                queries.append((pre.qpc, c.qpc, struct.unpack_from("<f", r["xmm"][0])[0], pre.frame))
+        if hook == "anim_advance" and ds["g"].addr == graph + 0x70:
+            advances.append(c.qpc)
+        if c.phase != 0 or c.qpc >= boundary:
+            continue
+        if hook == "fd_cfgctx" and "ent" in ds and ds["ent"].ok:
+            ent = ds["ent"].data
+            if struct.unpack_from("<Q", ent, 0x48)[0] == graph + 0xf8:
+                n = struct.unpack_from("<H", ent, 0x5a)[0]
+                baselines.append((c.qpc, dict(struct.unpack_from("<II", ent, 0x64 + 8 * i) for i in range(n))))
+        if hook == "anim_setvar" and r["rcx"] == graph:
+            variables[r["rdx"] & 0xffffffff] = (1, struct.unpack_from("<I", r["xmm"][2])[0])
+        elif hook == "anim_varwrite" and r["rcx"] == graph + 0x70:
+            typ = r["r9"] & 0xff
+            if typ not in (0, 1):
+                raise RuntimeError(f"{sdir}: unsupported graph variable type {typ}")
+            variables[r["r8"] & 0xffffffff] = (typ, struct.unpack_from("<I", ds["val"].data)[0])
+        elif ((hook == "anim_setvari" and r["rcx"] == graph) or
+              (hook == "fn_28f3b50" and r["rcx"] == graph + 0x158)):
+            writes.append((c.qpc, r["rdx"] & 0xffffffff, r["r8"] & 0xffffffff))
+    before = [r for r in requests if r[0] < boundary]
+    if not before or not baselines:
+        raise RuntimeError(f"{sdir}: row {row}: no preceding layer-0 request or actor tag snapshot")
+    request, cls = max(before)
+    following = min((q for q, _ in requests if q >= boundary), default=math.inf)
+    times = [q for q in queries if request <= q[0] < following and q[1] < following and
+             q[3] == frame and not any(q[0] < a < following for a in advances)]
+    if not times:
+        raise RuntimeError(f"{sdir}: row {row}: no recorded predecessor time at the entry boundary")
+    query_pre, query_post, time_value, _ = max(times)
+    stamp, tags = max(baselines, key=lambda b: b[0])
+    for qpc, key, val in writes:
+        if qpc > stamp:
+            if val:
+                tags[key] = val
+            else:
+                tags.pop(key, None)
+    args = [hex(cls), f"{time_value:.9g}", str(len(variables)), str(len(tags))]
+    for key, (typ, bits) in sorted(variables.items()):
+        args.extend((hex(key), str(typ), hex(bits)))
+    for key, val in sorted(tags.items()):
+        args.extend((hex(key), hex(val)))
+    out.write_text(" ".join(args) + "\n")
+    print(f"graph seed row {row}: class {cls:#x}, time {time_value:.9g}, "
+          f"query {query_pre}..{query_post}, entry {boundary}, next request {following}")
+
+
 def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
     cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
@@ -920,6 +1042,8 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
         ["--enter-swing", *map(str, attach_seed(cfg))] if cfg.get("seed_attach") else \
         ["--enter-jump", *map(str, takeoff_seed(cfg))] if cfg.get("seed_takeoff") else \
         ["--enter-perch", "0"] if cfg.get("start_perch") else []
+    if cfg.get("seed_attach") or cfg.get("seed_wallrun"):
+        seed += ["--seed-graph", *predecessor_seed(cfg)]
     hands = zip_hands(cfg)
     seed += ["--zip-hands", hands] if hands else []
     rngs = initanim_rng(cfg)
@@ -1194,6 +1318,11 @@ def main() -> None:
     w = sub.add_parser("msm2wallrun", help="First recorded wall-run transition and entry state (msm2_wallrun cache)")
     w.add_argument("session", type=Path)
     w.add_argument("out", type=Path)
+    g = sub.add_parser("msm2seedgraph", help="Recorded native graph predecessor for a scripted state entry")
+    g.add_argument("session", type=Path)
+    g.add_argument("row", type=int)
+    g.add_argument("hook")
+    g.add_argument("out", type=Path)
     a = ap.parse_args()
     if a.cmd == "run":
         run(Path(a.config).resolve())
@@ -1203,6 +1332,8 @@ def main() -> None:
         msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt, a.hands, a.initanim, a.attach)
     elif a.cmd == "msm2wallrun":
         msm2wallrun(a.session.resolve(), a.out)
+    elif a.cmd == "msm2seedgraph":
+        msm2seedgraph(a.session.resolve(), a.row, a.hook, a.out)
     elif a.cmd == "engine":
         engine(a.tse_game, Path(a.session).resolve(), a.config, a.s_to)
     else:

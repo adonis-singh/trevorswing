@@ -16,6 +16,8 @@
 // recorded feet/velocity/forward and camera XYZ rows in MSM2 space at the GTA spot. The shown segment starts there.
 // --enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12 matches
 // swing_enter_wallrun: the recorded TransitionWallRun input and its hit, turned into the host frame.
+// --seed-graph CLASS TIME NV NT [VARHASH TYPE BITS]*NV [TAGHASH VALUE]*NT matches swing_seed_graph;
+// the scripted entry consumes this recorded predecessor pose once. TYPE is 0=int or 1=float.
 // --zip-hands is the plugin's zip_hands: MSM2's hand per zip, which the zip's two-sided hand pick keeps.
 // --initanim-rng is the plugin's initanim_rng: MSM2's RNG state at each swing InitAnim (GraphSwingAnim::initAnimRng).
 // --camera-idle: seconds since the player last turned the camera before row 0 (Seed::cameraIdle; default 0).
@@ -51,6 +53,7 @@ int main(int argc, char** argv) {
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --msm2 <dir> --tuning <.tst> "
               "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
+              "[--seed-graph CLASS TIME NV NT VARS TAGS] "
               "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--answers <file>]");
     GameSetup setup;
     setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
@@ -67,6 +70,8 @@ int main(int argc, char** argv) {
     mh::WallRunStart wallRunStart;
     Game::Enter wallRun;
     wallRun.wallRun = &wallRunStart;
+    mh::GraphStart graph;
+    bool hasGraph = false;
     for (int i = 10; i + 1 < argc; i += 2) {
         std::string k = argv[i], v = argv[i + 1];
         if (k == "--gta") setup.gtaDir = v;
@@ -81,6 +86,25 @@ int main(int argc, char** argv) {
         else if (k == "--initanim-rng") setup.initAnimRng = v;
         else if (k == "--camera-idle") setup.cameraIdle = std::stof(v);
         else if (k == "--ground") setup.nativeGround = std::stoi(v) != 0;
+        else if (k == "--seed-graph") {
+            if (i + 4 >= argc) fatal("--seed-graph CLASS TIME NV NT [VARHASH TYPE BITS]*NV [TAGHASH VALUE]*NT");
+            if (hasGraph) fatal("--seed-graph: specified twice");
+            auto word = [&](size_t off) { return uint32_t(std::stoul(argv[off], nullptr, 0)); };
+            graph.anim = word(i + 1);
+            graph.time = std::stof(argv[i + 2]);
+            const size_t nv = word(i + 3), nt = word(i + 4), remaining = argc - i - 5;
+            if (nv > remaining / 3 || nt > (remaining - 3 * nv) / 2)
+                fatal("--seed-graph: variable/tag count exceeds the remaining words");
+            for (size_t n = 0, off = i + 5; n < nv; ++n, off += 3) {
+                const uint32_t type = word(off + 1);
+                if (type > 1) fatal("--seed-graph: TYPE must be 0=int or 1=float");
+                graph.vars.push_back({word(off), type, word(off + 2)});
+            }
+            for (size_t n = 0, off = i + 5 + 3 * nv; n < nt; ++n, off += 2)
+                graph.tags.emplace_back(word(off), word(off + 1));
+            hasGraph = true;
+            i += 3 + 3 * nv + 2 * nt;
+        }
         else if (k == "--cond") setup.cond.hour = std::stoi(v.substr(0, 2)), setup.cond.minute = std::stoi(v.substr(2, 2)), setup.cond.weather = v.substr(5);
         else if (k == "--enter-jump") {
             if (i + 4 >= argc) fatal("--enter-jump ROW HEX FX FZ");
@@ -156,6 +180,11 @@ int main(int argc, char** argv) {
     if (swingRow >= static_cast<int>(pads.size())) fatal("--enter-swing: row past the script");
     if (wallRunRow >= static_cast<int>(pads.size())) fatal("--enter-wallrun: row past the script");
     if ((jumpRow >= 0) + (perchRow >= 0) + (swingRow >= 0) + (wallRunRow >= 0) > 1) fatal("choose one scripted traversal entry");
+    if (hasGraph) {
+        if (jumpRow < 0 && perchRow < 0 && swingRow < 0 && wallRunRow < 0)
+            fatal("--seed-graph requires a scripted traversal entry");
+        jump.graph = perch.graph = swing.graph = wallRun.graph = &graph;
+    }
     Game game(setup);
 
     std::filesystem::create_directories(outDir);
