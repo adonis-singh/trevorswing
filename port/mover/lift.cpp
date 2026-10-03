@@ -183,4 +183,84 @@ void UpdateLifts(MoverLifts& l, MoverStandard& m, const LiftActor* actor, float 
   m.worldE0 = l.lift4.world;
 }
 
+void SettleLifts(HeroLifts& h, MoverLifts& l, MoverStandard& m, const Vec3& actorPosition, float dt) {
+  if (h.settleRestart) {
+    h.settleBlend = MoveTowards(h.settleBlend, 1.0f, 12.5f, dt);
+    h.settlePosition = actorPosition;
+    h.settleRestart = 0;
+  } else if (h.settleBlend > 0.0f) {
+    const sf y = sf(h.settlePosition.y) - actorPosition.y;
+    const sf z = sf(h.settlePosition.z) - actorPosition.z;
+    const sf x = sf(h.settlePosition.x) - actorPosition.x;
+    const sf largest = fmax_sse(fmax_sse(Abs(float(z)), Abs(float(y))), Abs(float(x)));
+    const sf inv = sf(1.0f) / largest;
+    const sf nx = x * inv, ny = y * inv, nz = z * inv;
+    const sf length = largest > 0.0f ? sqrt_ss((ny * ny + nx * nx) + nz * nz) * largest : sf(0.0f);
+    // setb on vcomiss also takes the unordered case.
+    if (m.contactTime > kSnap || std::isnan(m.contactTime) || length > 1.0f ||
+        SameU(h.settlePosition, Vec3{0, 0, 0})) {
+      h.settlePosition = {0, 0, 0};
+      h.settleBlend = MoveTowards(h.settleBlend, 0.0f, 12.5f, dt);
+    }
+  }
+  const sf blend = h.settleBlend;
+  const sf scale = blend * 0.5f + 1.0f;
+  const sf radius = (scale * l.radius) * F(0x3f6b851f);  // .rdata 0x5338e58, 0.92
+  l.radiusScale = float(scale);
+  m.radius = float((radius - m.radius) * blend + m.radius);
+}
+
+void BlendCapsule(HeroLifts& h, MoverStandard& m, const Mat4* actor, float dt) {
+  if (!h.blendOn) return;
+  h.blendPhase = float(fmin_sse(sf(dt) + dt + h.blendPhase, 1.0f));
+  h.blendOn = h.blendPhase < 1.0f || std::isnan(h.blendPhase);
+  Mat3 basis{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+  if (actor)
+    for (int i = 0; i < 3; ++i) basis.r[i] = {actor->r[i].x, actor->r[i].y, actor->r[i].z};
+  const Mat3 inv = Inverse(basis);
+  const auto blend = [&](float from, float to, float phase) {
+    const Vec3 a{float(sf(h.blendUp.x) * from), float(sf(h.blendUp.y) * from), float(sf(h.blendUp.z) * from)};
+    return Vec3{float((sf(m.refUp.x) * to - a.x) * phase + a.x),
+                float((sf(m.refUp.y) * to - a.y) * phase + a.y),
+                float((sf(m.refUp.z) * to - a.z) * phase + a.z)};
+  };
+  const auto local = [&](const Vec3& v) {
+    return Vec3{float((sf(v.y) * inv.r[1].x + sf(v.x) * inv.r[0].x) + sf(v.z) * inv.r[2].x),
+                float((sf(v.y) * inv.r[1].y + sf(v.x) * inv.r[0].y) + sf(v.z) * inv.r[2].y),
+                float((sf(v.y) * inv.r[1].z + sf(v.x) * inv.r[0].z) + sf(v.z) * inv.r[2].z)};
+  };
+  m.capsule.localLow = local(blend(h.blendLow, m.capsule.lowHeight, h.blendPhase));
+  m.capsule.localHigh = local(blend(h.blendHigh, m.capsule.highHeight, h.blendPhase));
+  const float probePhase = float(fmin_sse(fmax_sse((sf(h.blendPhase) - F(0x3ecccccd)) * F(0x3fd55555), 0.0f), 1.0f));
+  m.actorOffset = local(blend(h.blendProbe, m.upOffset, probePhase));
+  m.capsule.localEnds = m.actorOffsetOn = h.blendOn ? 1 : 0;
+}
+
+void CancelCapsuleBlend(HeroLifts& h, MoverStandard& m) {
+  if (!h.blendOn) return;
+  m.capsule.localEnds = m.actorOffsetOn = 0;
+  h.blendOn = 0;
+}
+
+void ResetLiftManager(float rate, LiftResetWorld& w) {
+  w.ResetDown();
+  w.ResetGround();
+  w.ResetOffsets(rate);
+  w.ResetFacing();
+}
+
+void ResetHeroLifts(HeroLifts& h, MoverLifts& l, MoverStandard& m, const Vec3& actorPosition, LiftResetWorld& w) {
+  ResetLiftManager(h.resetRate >= 0.0f ? h.resetRate : 1.0f, w);
+  h.resetRate = -1.0f;
+  if (h.joint) {
+    SetCapsuleLift(l, m, {0, 0, 0}, l.capsuleWorld, 1.0f, l.capsuleB1, l.capsuleCeiling);
+    SetLift(l.probe, m.offset, m.worldOffset, {0, 0, 0}, l.probe.world, 1.0f, l.probe.b1);
+    h.joint = 0;
+  }
+  SettleLifts(h, l, m, actorPosition, 0.0f);
+  m.flags &= ~0x40u;
+  h.mode = 0;
+  h.flagF30 = h.flagF12 = 0;
+}
+
 }  // namespace msm2::mover

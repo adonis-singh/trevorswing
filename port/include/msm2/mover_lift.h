@@ -113,4 +113,52 @@ struct LiftActor {
 // capsuleCeiling and recordC is valid. The deferred body size request before it (+0xe14) is not here.
 void UpdateLifts(MoverLifts& l, MoverStandard& m, const LiftActor* actor, float dt);
 
+// HeroMoverManager +0xe8c..+0xf43, read by 0x10bcb40 / 0x10bc630 / 0x10bae50. Gaps contain other hero state.
+struct HeroLifts {
+  Vec3 settlePosition;       // +0xe8c
+  float settleBlend;         // +0xe98
+  uint8_t settleRestart;     // +0xe9c
+  uint8_t padE9d[0x33];
+  Vec3 blendUp;              // +0xed0 saved world up
+  uint8_t padEdc[0xc];
+  float blendLow;            // +0xee8 saved capsule low height
+  float blendHigh;           // +0xeec saved capsule high height
+  float blendProbe;          // +0xef0 saved probe up offset
+  float blendPhase;          // +0xef4
+  uint8_t blendOn;           // +0xef8 local capsule ends / actor probe offset enabled
+  uint8_t padEf9[0x19];
+  uint8_t flagF12;
+  uint8_t padF13[0xd];
+  uint32_t mode;             // +0xf20
+  uint8_t padF24[0xc];
+  uint8_t flagF30;
+  uint8_t padF31[7];
+  float resetRate;           // +0xf38 negative (or NaN) means 1
+  uint8_t padF3c[4];
+  uint32_t joint;            // +0xf40 HeroAnimMovePillTracksJoint
+};
+static_assert(sizeof(HeroLifts) == 0xb8 && offsetof(HeroLifts, blendUp) == 0x44 &&
+              offsetof(HeroLifts, blendPhase) == 0x68 && offsetof(HeroLifts, resetRate) == 0xac);
+
+// 0x10bcb40: settle into a wider capsule/probe after a restart; fade out when grounded, moving over 1 m, or
+// without a saved position. Writes radiusScale (+0xda8) and the probe radius (+0xa4).
+void SettleLifts(HeroLifts& h, MoverLifts& l, MoverStandard& m, const Vec3& actorPosition, float dt);
+// 0x10bc630: blend the saved world-space capsule ends toward refUp * current heights over 0.5 s, write them
+// in actor space through the inverse 3x3. The probe blend starts at phase 0.4. A null actor is the identity.
+void BlendCapsule(HeroLifts& h, MoverStandard& m, const Mat4* actor, float dt);
+// 0x10ba850: clear the local-end/probe flags only when this blend is active.
+void CancelCapsuleBlend(HeroLifts& h, MoverStandard& m);
+
+// The four manager virtual calls made by 0x350cfe0; body-size selection remains a hero/cache query (vf15).
+struct LiftResetWorld {
+  virtual ~LiftResetWorld() = default;
+  virtual void ResetDown() = 0;          // vf11, 0x350ac20
+  virtual void ResetGround() = 0;        // vf12, 0x350ac70
+  virtual void ResetOffsets(float rate) = 0;  // vf14, 0x350ada0 (vf15, zero channels, ground settings)
+  virtual void ResetFacing() = 0;        // vf13, 0x350ad30
+};
+void ResetLiftManager(float rate, LiftResetWorld& w);  // 0x350cfe0
+// 0x10bae50: manager reset, release the joint lifts, settle with dt 0, clear mover flag 6 and the hero mode flags.
+void ResetHeroLifts(HeroLifts& h, MoverLifts& l, MoverStandard& m, const Vec3& actorPosition, LiftResetWorld& w);
+
 }  // namespace msm2::mover
