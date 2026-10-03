@@ -17,6 +17,33 @@ std::string g_repo;
 std::string g_dir;
 static FILE* g_log;
 static CRITICAL_SECTION g_log_cs;
+static HANDLE g_fault_log = INVALID_HANDLE_VALUE;
+static volatile LONG g_fault_count;
+
+// Preserve critical faults while recording; GTA may exit without routing them through the script plugin.
+// First-chance diagnostics do not replace the game's exception handling (some native faults are handled).
+static LONG CALLBACK record_fault(EXCEPTION_POINTERS* ep) {
+    const DWORD code = ep->ExceptionRecord->ExceptionCode;
+    if (!rec_active() || (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_STACK_OVERFLOW &&
+                         code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_PRIV_INSTRUCTION &&
+                         code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != 0xc0000409))
+        return EXCEPTION_CONTINUE_SEARCH;
+    if (InterlockedIncrement(&g_fault_count) > 32) return EXCEPTION_CONTINUE_SEARCH;
+    const CONTEXT& c = *ep->ContextRecord;
+    char buf[768];
+    const int n = snprintf(buf, sizeof buf,
+        "tid=%lu code=%08lx rip=%llx image_rva=%llx addr=%llx rsp=%llx rax=%llx rcx=%llx "
+        "rdx=%llx rbx=%llx rbp=%llx rsi=%llx rdi=%llx r8=%llx r9=%llx r10=%llx r11=%llx "
+        "r12=%llx r13=%llx r14=%llx r15=%llx\n",
+        GetCurrentThreadId(), code, c.Rip, c.Rip - g_image_base,
+        ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0ull,
+        c.Rsp, c.Rax, c.Rcx, c.Rdx, c.Rbx, c.Rbp, c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11,
+        c.R12, c.R13, c.R14, c.R15);
+    DWORD written;
+    WriteFile(g_fault_log, buf, static_cast<DWORD>(n), &written, nullptr);
+    FlushFileBuffers(g_fault_log);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
 
 void log(const char* fmt, ...) {
     SYSTEMTIME t;
@@ -70,6 +97,10 @@ static void init(HMODULE self) {
     g_image_base = (uintptr_t)GetModuleHandleA(nullptr);
     auto* nt = (IMAGE_NT_HEADERS64*)(g_image_base + ((IMAGE_DOS_HEADER*)g_image_base)->e_lfanew);
     g_image_size = nt->OptionalHeader.SizeOfImage;
+    g_fault_log = CreateFileA((g_dir + "\\fault.log").c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                             nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (g_fault_log == INVALID_HANDLE_VALUE) fatal("cannot create fault.log");
+    AddVectoredExceptionHandler(1, record_fault);
     log("TrevorSwingRE loaded into pid %lu, image base %p size %llx, preferred base %llx", GetCurrentProcessId(),
         (void*)g_image_base, (unsigned long long)g_image_size, (unsigned long long)nt->OptionalHeader.ImageBase);
     if (MH_Initialize() != MH_OK) fatal("MH_Initialize failed");
