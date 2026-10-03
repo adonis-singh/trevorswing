@@ -239,3 +239,18 @@ required caller TEB and scoped thread state. Recipes retain prior traces and req
 native lock/import/camera/animation services, replacing replay-only cuts; fixture
 answers remain in tests/ped_fixture.h. Syntax PASS; shared replay remains pending.
 Peter/Miles ragdoll body choice remains open; this work selects no player body.
+
+
+## 2026-10-03 23:07 — Entity passes shared native/portable proof
+
+Shared790a41d9b Linux/WindowsPASS,physics CTest6/6PASS. Native and portable each
+40000 entity calls/1865569 service calls/1440000 complete register/guest-stack/
+heap/global/order checks0. Write-back valid vehicle models now supplied; runtime
+body unchanged through fixture corrections. Original pre/write-back bodies are
+unpatched except their explicit callee boundaries; no call/order tolerance.
+Evidence entity-passes/build.json/check.log plus shared LastTest.log. This compares
+orchestration with controlled callees,not a booted world/recorded full frame.
+Ped fullCPU/actual-Teb API and all seven relifts are published on the same build;
+full five-session six-hook replay is running,under ped-runtime. No status promotion
+before whole-set completion. Current functions:188/20/2/72/58/7/80 for process,
+post,ground,impacts,narrow,mover,collider. Player ragdoll choice remains open.
