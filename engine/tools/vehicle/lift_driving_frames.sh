@@ -4,9 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 T=data/engine/vehicles/exec
 vehicle_frames_out=$(mktemp data/scratch/vehicle-runtime/driving-frames.XXXXXX)
-trap 'command rm -f "$vehicle_frames_out"' EXIT
-args=(16df820 drivingAAFrame 'rcx:ptr->eax' --entry '16d43c0=drivingADPre=rcx:ptr->eax' --entry '16d5bf0=drivingADFrame=rcx:ptr->eax'
-    --export 16df820 --export 16d43c0 --export 16d5bf0 --extern 1634bd0 --follow --open-sites --rsp-arg --gs gTeb --vtables-global
+vehicle_ad_frame_out=$(mktemp data/scratch/vehicle-runtime/driving-ad-frame.XXXXXX)
+trap 'command rm -f "$vehicle_frames_out" "$vehicle_ad_frame_out"' EXIT
+args=(16df820 drivingAAFrame 'rcx:ptr->eax' --entry '16d43c0=drivingADPre=rcx:ptr->eax'
+    --export 16df820 --export 16d43c0 --extern 1634bd0 --follow --open-sites --rsp-arg --gs gTeb --vtables-global
     # Native runtime services; controlled recording substitutes live only in tests/traffic_fixture.h.
     --call '33e90=tse::traffic::CallTrafficService(c,G(0x33e90),{entry_rsp});'
     --call '8ba40=tse::traffic::CallTrafficService(c,G(0x8ba40),{entry_rsp});'
@@ -18,4 +19,9 @@ args=(16df820 drivingAAFrame 'rcx:ptr->eax' --entry '16d43c0=drivingADPre=rcx:pt
     --executed "$T/drv_ad_16d5bf0_exit-device-history-1003.txt")
 args+=($(python3 engine/tools/traffic/icall_sites.py "$T/exec_16df820.txt.icalls" "$T/exec_16d43c0.txt.icalls" "$T/exec_16df820_tls.txt.icalls" "$T/exec_16d43c0_tls.txt.icalls" "$T/drv_ad_16d5bf0_exit-device-history-1003.txt.icalls"))
 python3 engine/tools/lift.py "${args[@]}" > "$vehicle_frames_out"
+# This twelve-instruction wrapper is translated whole, including the other ped modes;
+# its existing1634bd0 body stays canonical in entry_callbacks.inc, not copied here.
+python3 engine/tools/lift.py 16d5bf0 drivingADFrame 'rcx:ptr->eax' --export 16d5bf0 \
+    --extern 1634bd0 --follow --rsp-arg --gs gTeb --vtables-global > "$vehicle_ad_frame_out"
 mv "$vehicle_frames_out" engine/src/vehicle/driving_frames.inc
+mv "$vehicle_ad_frame_out" engine/src/vehicle/driving_ad_frame.inc

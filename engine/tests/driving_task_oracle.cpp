@@ -1,18 +1,42 @@
 // Full native AA/AD post callbacks vs lift: return values and every task/vehicle byte, signed seat counts,
-// absent/present/duplicate occupants, null vehicle and all flag patterns. No native callees are replaced.
+// absent/present/duplicate occupants, null vehicle and all flag patterns. Post callees are unchanged.
+// AD frame additionally checks its complete wrapper with only the existing MoVE callee controlled.
 #include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <random>
 #include <string>
+#include <vector>
 #include "../../tests/math/pe.h"
 #include "tse/vehicle_driving.h"
+#include "tse/vehicle_boot.h"
+#include "../src/core/lifted/runtime.h"
+#include "boot.h"
 
 namespace {
 uint64_t imageBase;
 template<class T> void put(void* dst, T value) { std::memcpy(dst,&value,sizeof value); }
 [[noreturn]] void unresolved(const char* what) { std::fprintf(stderr,"driving_task_oracle: %s\n",what); std::exit(2); }
+struct MoveCall {
+    uint64_t helper;
+    uint32_t dt;
+    bool operator==(const MoveCall&) const = default;
+};
+std::vector<MoveCall> moveCalls;
+uint64_t frameRsp;
+void move(uint64_t helper,uint32_t dt) {
+    moveCalls.push_back({helper,dt});
+    put(reinterpret_cast<void*>(helper+0x20),dt); // Controlled callee writes prove the actual object argument.
+}
+extern "C" void __attribute__((ms_abi)) nativeMove(void* helper,float dt) {
+    uint32_t bits;std::memcpy(&bits,&dt,4);move(reinterpret_cast<uint64_t>(helper),bits);
+}
+}
+// Linker wrapping is test-only; runtime uses the one existing entry_callbacks1634bd0 body.
+extern "C" void __wrap_lift_1634bd0(LiftCpu& cpu) {
+    if(cpu.g[4]!=frameRsp-0x30)unresolved("AD frame MoVE callee stack");
+    uint32_t bits;std::memcpy(&bits,&cpu.x[1],4);move(cpu.g[1],bits);
 }
 uint64_t G(uint64_t rva) { return imageBase+rva; }
 uint64_t liftCode(uint64_t address) { return address-imageBase; }
@@ -69,8 +93,55 @@ int main(int argc,char** argv) {
         check(er==pr,i,"AD return"); check(original==port,i,"AD task");
         check(vehicle==vehicleBefore,i,"AD port vehicle");
     }
+    const auto postChecks=checks,postBad=bad;
+    // Only the MoVE callee is replaced, on both original and translated sides. This is a wrapper
+    // contract, not native clip evaluation/IK proof; actual playback retains the existing body.
+    const uint8_t jump[]{0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};
+    std::memcpy(reinterpret_cast<void*>(image.va(0x1634bd0)),jump,sizeof jump);
+    put(reinterpret_cast<void*>(image.va(0x1634bd0)+2),reinterpret_cast<uint64_t>(&nativeMove));
+    const auto frame=reinterpret_cast<Fn>(image.va(0x16d5bf0));
+    struct Services final : tse::traffic::TrafficServices {
+        void call(LiftCpu&,uint64_t,bool) final { unresolved("AD wrapper unexpected external service"); }
+    } services;
+    tse::veh::BootVehicleBindings binding(services);
+    frameRsp=rsp;
+    alignas(16) std::array<uint8_t,0x1100> ped{};
+    for(auto& byte:ped)byte=uint8_t(rng());
+    const uint64_t taskAddress=reinterpret_cast<uint64_t>(task.data());
+    const uint64_t helper=taskAddress+0x158;
+    uint64_t frameChecks=0,frameCalls=0,skipped=0;
+    for(uint64_t i=0;i<cases;++i) {
+        for(auto& byte:task)byte=uint8_t(rng());
+        put(task.data()+0x10,reinterpret_cast<uint64_t>(ped.data()));
+        ped[0x1090]=uint8_t(i); // Every neighboring flag bit plus all four native ped modes.
+        const uint32_t dt=uint32_t(rng());put(reinterpret_cast<void*>(G(0x2e97274)),dt);
+        const auto initial=task;
+        const auto beforePed=ped;
+        moveCalls.clear();const auto er=frame(task.data());const auto expectedTask=task;
+        const auto expectedCalls=moveCalls;
+        const bool calls=(ped[0x1090]&3)!=2;
+        if(calls)++frameCalls;else ++skipped;
+        if(expectedCalls.size()!=unsigned(calls) ||
+           (calls && expectedCalls[0]!=MoveCall{helper,dt}))unresolved("native AD frame call arguments");
+        for(bool boot:{false,true}) {
+            task=initial;moveCalls.clear();uint64_t pr;
+            if(boot) {
+                tse::boot::CallbackRegisters registers{};
+                registers.gpr[0]=rng();registers.gpr[1]=taskAddress;
+                tse::boot::runCallback(rsp,G(0x16d5bf0),registers);
+                pr=registers.gpr[0];++frameChecks;
+                check(registers.gpr[4]==rsp,i,"AD boot entry stack");
+            } else pr=tse::veh::drivingADFrame(rsp,taskAddress);
+            frameChecks+=4;
+            check(pr==er,i,"AD frame return");check(task==expectedTask,i,"AD frame whole task");
+            check(ped==beforePed,i,"AD frame whole ped");check(moveCalls==expectedCalls,i,"AD frame call arguments");
+        }
+    }
     std::printf("AA/AD post %llu cases/%llu checks/%llu mismatches; null%llu nonpositive%llu present%llu absent%llu: %s\n",
-        (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)bad,
-        (unsigned long long)nulls,(unsigned long long)negative,(unsigned long long)present,(unsigned long long)absent,bad?"FAIL":"PASS");
+        (unsigned long long)cases,(unsigned long long)postChecks,(unsigned long long)postBad,
+        (unsigned long long)nulls,(unsigned long long)negative,(unsigned long long)present,(unsigned long long)absent,postBad?"FAIL":"PASS");
+    std::printf("AD frame direct+boot:%llu cases/%llu checks;MoVEcalls%llu mode2skips%llu;controlledcallee only: %s\n",
+        (unsigned long long)cases,(unsigned long long)frameChecks,(unsigned long long)frameCalls,
+        (unsigned long long)skipped,bad!=postBad?"FAIL":"PASS");
     return bad?1:0;
 }

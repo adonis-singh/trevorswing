@@ -423,3 +423,32 @@ as a runtime failure or pass. Evidence:control/xinput/dev-{backend,boot}.log.
 Raw-helper prior shared pina0392b829 passes100k/900k plus196608 checks0. Actual
 SDL producer/packet completion parity remains lead-owned; boot return, vehicle
 task scheduling, composed pose/IK and standalone driving remain open.
+
+Shared8754a40cf now passes the complete XInput CTest:100k/1M original wrapper,
+cached-state/motor/Enable checks0,800001 actual boot import route checks0,
+5 lifetime checks0 and196608 raw-axis checks0; Linux/Windows headcheck passes.
+Shared evidence:control/xinput/boot-shared/{build.txt,ctest.log,oracle.log}.
+
+## 2026-10-04 01:26 — complete AD frame wrapper
+
+Native16d5bf0 has twelve instructions. For ped+1090 low2bits equal2 it returns0;
+other modes add158 to the task pointer, load the current float dt atG2e97274,
+call the one existing1634bd0 MoVE body, then return0. Its former observed-only
+translation covered only mode2. The wrapper is now translated whole in
+driving_ad_frame.inc, and its former copy is removed from driving_frames.inc
+in the same change. lift_driving_frames.sh regenerates both; their hashes are
+unchanged on a second generation. No composition routine is copied or replaced
+in runtime code; the existing entry_callbacks1634bd0 export stays canonical.
+
+The existing driving_task_oracle retains its200k/1.2M unchanged AA/AD post checks0
+and adds200k complete wrapper cases/1.8M direct+actual boot checks0. Every ped
+flag byte and all four modes are covered, with raw dt bits including NaNs. The
+callee alone is controlled on the original and test-link sides:150k MoVE calls
+receive the actual task158 and current dt;50k mode2 cases skip it. Whole task/
+ped bytes, returned value, call sequence and boot entry stack match. This is
+wrapper/dispatch proof, not native pose/IK proof. The finished MoVE translation
+still executes in production and requires its actual graph/solver inputs.
+Development uses only the two changed owned objects with shared09b5a6805 libs;
+evidence entry/ad-frame/{dev.log,dev-build.txt,generated.sha256}. Syntax includes
+Windows; one committed shared build and the existing physical mode2 replay
+follow the queue. No new game or driving verification is claimed.

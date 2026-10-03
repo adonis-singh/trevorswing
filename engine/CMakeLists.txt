@@ -105,6 +105,7 @@ add_executable(tse_vehphys_replay tests/vehicle_physics_replay.cpp ${CMAKE_CURRE
 target_link_libraries(tse_vehphys_replay tsrec tse_vehicle)
 add_executable(tse_driving_task_oracle tests/driving_task_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_driving_task_oracle tse_vehicle)
+target_link_options(tse_driving_task_oracle PRIVATE -Wl,--wrap=lift_1634bd0)
 add_test(NAME driving_task_oracle COMMAND tse_driving_task_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 add_executable(tse_vehicle_entry_oracle tests/vehicle_entry_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_vehicle_entry_oracle tse_vehicle tse_ambient tse_traffic_boot)
