@@ -243,3 +243,35 @@ native math/cache helpers retained,only pool/OS services controlled; logs speake
 cache-{oracle,portable}.log. Shared publication pending. Common audio payload
 reader ACK from anim-blend; exact {Sound,Footstep,Dialog} fields inspected read-only,
 no common edits. Native handler trace is next alongside positioned mix boundary.
+
+
+## 2026-10-03 22:17 — Locator source lifecycle and authored events
+
+Device cache92d16c4a0 publishedf56a0c793 Linux/WindowsPASS; shared speaker/cache/
+spread3/3PASS (shared-speaker-cache.log). Authored clip event reader merged
+e44aa493b from anim-blend: Sound/Footstep/Dialog payloads and native defaults
+retained; no common reader edits by character-audio. Actual Sound rows carry
+Id+Name together (Peter8105/Miles9562); absent fields retain native defaults,
+not name-derived IDs.
+
+Added source locator acquisition2d360f0, cached switch/parameter initialization
+2d36320/2d361f0 and cached switch removal2d38220. Native fixed16 rows, first
+matching locator, count visible before CreateSource, invalid8001 on capacity;
+new entries keep reserved bytes. Original context concatenation3082180 truncates
+at63 bytes and stops at first null argument. Every cached parameter is applied,
+including inactive records; native direct initialization does not query thread
+or queue. CreateSource remains required actual actor/transform/source-pool service.
+Native200000 retained operations/50000 acquisitions/875222 boundary calls/
+650001 checks0; original context builder and actual UCRT copies retained, only
+source creation and final switch/parameter dispatch controlled. Whole component,
+locator rows, caches, returned pointer/guards and ordered call strings compared.
+Evidence source-lifecycle-oracle.log. No runtime audible/recorded acceptance.
+
+Full event2d37b10 trace saved; action0Play/1Pause/2Resume/3Stop. Required metadata
+resolves NPC variants and native distance policy2d331e0, locator source selection,
+callback/token flags and rejected newly-created source cleanup. Event wrapper
+2d38e60 filters actual Sound tag and excludes Dialog. RTTI COL addresses in prior
+handoff are not vtables: Sound actual832f5b0/default initializer2fb2090, Dialog
+832f6f0, Footstep830d070. The default Sound Id/action/NPC flag are0, strings empty.
+Standalone Player attenuation, subscriptions/HDR timing, actor/source lifecycle,
+footstep collision and voice selection remain open.

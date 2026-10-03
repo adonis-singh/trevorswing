@@ -59,4 +59,22 @@ void ResetParameter(SoundSource&, uint32_t hash, const char* name,
 void SetSwitch(SoundSource&, uint32_t group, uint32_t value, const char* groupName,
                 const char* valueName, const char* context, SourceSwitchEnv&); // 2d38b30
 
+struct SourceLocator { uint32_t source, locator, reserved; };  // component+48,stride12
+static_assert(sizeof(SourceLocator) == 12);
+struct SourceLocators {
+  std::span<SourceLocator> entries;  // native fixed16 rows
+  uint32_t count;                  // component+154
+};
+struct SourceLocatorEnv {
+  virtual void CreateSource(uint32_t& source) = 0;  //2d37330, actual actor transform/source pools
+  virtual void InitializeSwitches(uint32_t source) = 0;  //2d36320
+  virtual void InitializeParameters(uint32_t source) = 0; //2d361f0
+};
+//2d360f0: first matching locator; new row count is visible before CreateSource. Capacity returns8001.
+uint32_t AcquireLocator(SourceLocators&, uint32_t locator, SourceLocatorEnv&);
+// Applies every cached row in native order, including parameter records whose active bit is clear.
+void InitializeCachedSwitches(const SoundSource&, uint32_t source, const char* ownerName, SourceSwitchEnv&);
+void InitializeCachedParameters(const SoundSource&, uint32_t source, const char* ownerName, SourceParameterEnv&);
+void ClearCachedSwitches(const SoundSource&, uint32_t source, const char* ownerName, SourceSwitchEnv&); //2d38220
+
 }  // namespace msm2::audio

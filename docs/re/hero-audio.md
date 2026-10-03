@@ -64,3 +64,23 @@ or manager+a9 forbids restoration, dispatches value0 with diagnostic value name
 authored OnRemoveValue RTPCs follow. Add/remove/default oracle now400000 calls/
 723225 source/probe boundary calls/1420001 checks0. Runtime skin-controller slot,
 conduit/actor lifecycle and audible gameplay binding remain open.
+
+
+## SoundSource locator lifecycle
+
+AcquireLocator ports2d360f0 over the actual fixed16 locator rows. Existing first
+match returns unchanged; absent locator appends before root source creation,
+then initializes cached switches followed by all cached parameters. Capacity
+returns8001 without writes. Native source creation2d37330 still requires actual
+actor matrix/ID and source-pool services; there is no replacement transform.
+InitializeCachedSwitches/InitializeCachedParameters/ClearCachedSwitches port
+2d36320/2d361f0/2d38220. Initialization applies every parameter regardless of its
+active flag and dispatches directly; clear sets switch0/name"0", keeps caches.
+Source-lifecycle oracle200000 operations/650001 complete-state/order checks0.
+
+The graph's authored Sound/Footstep/Dialog payload API is now merged e44aa493b.
+Sound native defaults2fb2090 are action0,Id0,UseNpcVersion=false, empty names.
+Authored numeric IDs must be retained; missing fields use these defaults.
+Full source event2d37b10 applies NPC remapping, native play policy2d331e0 and
+distance rejection before posting; no name-only shortcut establishes playback.
+Source creation/destruction, metadata/locator/footstep and voice hosting remain open.
