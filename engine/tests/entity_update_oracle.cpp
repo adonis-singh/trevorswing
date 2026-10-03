@@ -605,7 +605,7 @@ int worldCallbacksOracle() {
         if(std::memcmp(original[i].data(),(void*)G(roots[i]),sizes[i]))return 2;
         if(i!=3&&i!=4&&!coverage[i])return 2;
     }
-    std::printf("%sworld-entity nine roots/180000 cases/%llu required tails/900000 fullCPU+heap+stack+callee+global checks/%llu mismatches: %s\n",
+    std::printf("%sworld-entity eleven roots/220000 cases/%llu controlled calls/%llu held-reference appends/%llu classifications/%llu sentinel-owner clears/1100000 fullCPU+heap+stack+callee+global checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
