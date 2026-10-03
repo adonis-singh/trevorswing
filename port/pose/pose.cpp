@@ -418,6 +418,23 @@ Root RootMotion(const Commands& commands) {
   return r;
 }
 
+Root FrameRoot(const Commands& commands) {
+  const ModifierScope modifiers(commands);
+  if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");
+  // 28cb4c6/28cb4bb/28cb4ac: full, marked-frame and marked-0..current records in the controller.
+  alignas(16) uint8_t controller[0x628] = {};
+  thread_local std::vector<uint8_t> scratch(1u << 20);
+  Arena arena{uint64_t(scratch.data()), uint32_t(scratch.size()), 0, 0, 16, 0};
+  frameRun(nullptr, nullptr, controller + 0x4c0, controller + 0x538, controller + 0x5b0,
+           nullptr, nullptr, nullptr, nullptr, nullptr, commands.Data(), nullptr, 0, 0, 2, &arena, 0);
+  if (arena.mark != 0) Fail("frame root executor left the arena mark");
+  frameLocal(controller);
+  Root r;
+  std::memcpy(&r.q, controller + 0x53c, sizeof r.q);
+  std::memcpy(&r.t, controller + 0x54c, sizeof r.t);
+  return r;
+}
+
 Mat4 Pose::Joint(uint32_t hash) const {
   const auto j = std::find(hashes.begin(), hashes.end(), hash);
   if (j == hashes.end()) Fail("no such joint in the rig");

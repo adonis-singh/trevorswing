@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Regenerates port/pose/vm.inc: MSM2's pose VM, AnimOps_Run 0x2921c50 with the compile 0x29292e0 and the ops it
 # dispatches, the command emitters a graph builds the buffer with, and the root motion interpreter 0x2936380 (the
-# clips' motion tracks), lifted by re/lift_msm2.py. __chkstk 0x50672d0 is a no-op (the host stack is committed). The scratch
+# clips' motion tracks), plus the controller's per-frame root executor 0x2938e10 and local-space conversion
+# 0x28cb50e..0x28cb5f5, lifted by re/lift_msm2.py. __chkstk 0x50672d0 is a no-op (the host stack is committed). The scratch
 # allocator, the clip samplers and memcpy/memset are the host's (port/pose/pose.cpp); the paths the port does not
 # take yet abort through poseUnported: op 3 (cmd 8, its clip set lookup 0x28fa6d0), op 4, op 9, op 10, op 13
 # (callbacks), the ctx flag pass 0x2929070, the skin 0x292c210 and the
@@ -26,6 +27,8 @@ data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   --entry 0x291fac0=cmdEmpty='rcx:ptr,rdx:u32,r8:u32->rax' \
   --entry 0x2920b00=cmdFinish='rcx:ptr->void' \
   --entry 0x2936380=rootRun='rcx:ptr,rdx:ptr,r8:u32->void' \
+  --entry 0x2938e10=frameRun='rcx:ptr,rdx:ptr,r8:ptr,r9:ptr,s28:ptr,s30:ptr,s38:ptr,s40:ptr,s48:ptr,s50:ptr,s58:ptr,s60:ptr,s68:u32,s70:u32,s78:u32,s80:ptr,s88:u32->void' \
+  --entry 0x28cb50e=frameLocal='rdi:ptr->void' --stop 0x28cb5f5 \
   --entry 0x293fc90=modifierBuild='rcx:u64,rdx:ptr,r8:u32,xmm3:f32,s28:f32->rax' \
   --entry 0x2940780=modifierApply='rcx:ptr,rdx:ptr->void' \
   --entry 0x2928670=modelMatrices='rcx:ptr,rdx:ptr,r8:ptr,r9:u32->void' \
@@ -46,4 +49,7 @@ data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   --call 0x2929070='poseUnported(0x2929070);' \
   --call 0x292c210='poseUnported(0x292c210);' --call 0x292bff0='poseUnported(0x292bff0);' \
   --call 0x292c040='poseUnported(0x292c040);' --call 0x50672d0=';' \
-  > port/pose/vm.inc
+  --call 0x30838d0='poseUnported(0x30838d0);' --call 0x2a6c730='poseUnported(0x2a6c730);' \
+  --call 0x2938a90='poseUnported(0x2938a90);' --call 0x28f8f00='poseUnported(0x28f8f00);' \
+  --call 0x3080580='poseUnported(0x3080580);' \
+  | sed 's/[[:blank:]]*$//' > port/pose/vm.inc

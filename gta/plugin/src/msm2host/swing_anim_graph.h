@@ -59,8 +59,9 @@ public:
     // A new hero graph and swing-anim selection state, as at construction. Every traversal entry starts from one: GTA
     // ran no hero graph since the last exit, and a layer left playing would clock the entry's request in sync with it.
     void reset();
-    // Fill a newly entered hero's entity/queued/prior pose from its current layer-0 instance (native
-    // InstancePose 0x28da330). No clock, request, physics or event step; an existing pose is retained.
+    // Fill a new hero's entity/prior from its already evaluated command-tree queue, or evaluate its current
+    // layer-0 instance (native InstancePose 0x28da330) before a queue exists. No clock, request, physics or event
+    // step; an existing pose and queued output are retained.
     // Returns false while layer 0 is empty.
     bool initializePose();
     // A scripted attach's recorded predecessor, after its tags/vars have been set on heroGraph(). Requests the
@@ -89,6 +90,7 @@ public:
     ClipPlay current() const;
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                 float t1) const override;
+    msm2::animgraph::Graph::RootPose frameRoot(const msm2::animgraph::Instance&) const override { return frameRoot_; }
     msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const override;
     std::optional<msm2::Mat4> posedJoint(uint32_t hash) const override;
     // Entity-space matrices in MSM2 axes, row-vector convention, indexed by Pose::hashes (helpers included).
@@ -169,6 +171,7 @@ private:
     // The entity's pose (entity +0xd8, AnimTreeEvaluateJob 0x2922830): the pose VM on the commands of the advance
     // before the latest one; pose_ is empty until two advances ran.
     std::optional<msm2::pose::Pose> pose_, next_, previous_;
+    msm2::animgraph::Graph::RootPose frameRoot_{{0, 0, 0, 1}, {0, 0, 0}};
     std::vector<msm2::anim::SwingAnimEntry> list_;
     // MSM2 globals 0xb24b668 (selection) and 0xc149df8 (the game-wide xorshift128, here only InitAnim's).
     msm2::anim::SwingAnimSelectState select_{};

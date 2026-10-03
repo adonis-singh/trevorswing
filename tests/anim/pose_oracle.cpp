@@ -5,7 +5,7 @@
 // mask, flags), model matrices and root motion (0x2936380, quaternion + translation) word for word.
 // Public joint hashes/queries identify matrices by the original rig table, rather than the raw sample stream.
 // Needs the game files.
-// Usage: pose_oracle [trees] [peter|miles]
+// Usage: pose_oracle [trees] [peter|miles] [roots]
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -21,6 +21,7 @@
 #include "msm2/assets.h"
 #include "msm2/pose.h"
 #include "oracle.h"
+#include "../math/site.h"
 
 #define MSABI __attribute__((ms_abi))
 
@@ -39,6 +40,8 @@ using CmdFinish = MSABI void (*)(void* buf);
 using OpsRun = MSABI uint8_t (*)(void* model, void* local, void* skin, const void* cmd, const void* rig, void* p6,
                                  void* p7, uint32_t p8, void* entity, void* arena);
 using RootRun = MSABI void (*)(void* out, const void* cmd, uint32_t mode);
+using FrameRun = MSABI void (*)(void*, void*, void*, void*, void*, void*, void*, void*, void*, void*,
+                                const void*, void*, uint32_t, uint32_t, uint32_t, void*, uint8_t);
 using Locator = MSABI void* (*)(const void* instance, void* out, uint32_t hash);
 
 // The scratch allocator 0x3132ba0 reads: base, capacity +8, mark +0xc, +0x10, minimum alignment +0x14, flags +0x18.
@@ -106,6 +109,9 @@ int main(int argc, char** argv) {
   const auto cmdFinish = o.fn<CmdFinish>(0x2920b00);
   const auto opsRun = o.fn<OpsRun>(0x2921c50);
   const auto rootRun = o.fn<RootRun>(0x2936380);
+  const auto frameRun = o.fn<FrameRun>(0x2938e10);
+  const auto markTop = o.fn<CmdFinish>(0x2920cb0);
+  site::Patch frameLocalEnd(o.exe.base + 0x28cb5f5);
   const auto locator = o.fn<Locator>(0x2b15fe0);
   const std::string game = std::string(std::getenv("HOME")) + "/Games/MSM2";
   const msm2::assets::Archives archives(game);
@@ -114,6 +120,8 @@ int main(int argc, char** argv) {
   const uint64_t trees = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 2000;
   const std::string hero = argc > 2 ? argv[2] : "peter";
   if (hero != "peter" && hero != "miles") return 2;
+  const bool rootsOnly = argc > 3 && std::string(argv[3]) == "roots";
+  if (argc > 3 && !rootsOnly) return 2;
 
   const std::string body = msm2::animgraph::HeroModel(hero);
   std::vector<uint8_t> rigAsset = archives.Extract(body);
@@ -180,7 +188,8 @@ int main(int argc, char** argv) {
   Rng r(7);
   msm2::pose::Matrix parent{};
   for (int i = 0; i < 4; ++i) parent.m[i][i] = 1.0f;
-  uint64_t ran = 0, joints = 0, locators = 0;
+  uint64_t ran = 0, joints = 0, locators = 0, marked = 0;
+  uint64_t descending = 0, looping = 0, reverse = 0, held = 0, mirrors = 0, blends = 0;
   for (uint64_t tree = 0; tree < trees; ++tree) {
     for (int row = 0; row < 4; ++row)
       for (int col = 0; col < 3; ++col) parent.m[row][col] = r.uni(-2.0f, 2.0f);
@@ -205,6 +214,10 @@ int main(int argc, char** argv) {
                           : r.uni(c.clip->flags & 0x20 ? 0.0f : -0.1f * d, 1.1f * d);
           const float t1 = r.below(2) ? t : r.uni(0.0f, d), t0 = r.uni(0.0f, d);
           const uint32_t flags = r.below(4) == 0 ? r.below(8) : 0;
+          descending += t1 < t0;
+          looping += (flags & 2) != 0;
+          reverse += (flags & 1) != 0;
+          held += (flags & 4) != 0;
           const bool modified = r.below(2) && !modifier.Empty();
           port.ClipModified(*c.port, modified ? &modifier : nullptr, t, t1, t0, flags, tag);
           cmdClip(exeCmd.data(), c.exe, modified ? 1 : 0, t, t1, t0, flags, tag);
@@ -215,6 +228,12 @@ int main(int argc, char** argv) {
           const uint8_t axis = uint8_t(r.below(3)), tag2 = uint8_t(r.below(256));
           cmdMirror(exeCmd.data(), axis, tag2);
           port.Mirror(axis, tag2);
+          ++mirrors;
+        }
+        if (tree % 7 && r.below(3) == 0) {
+          markTop(exeCmd.data());
+          port.MarkTop();
+          ++marked;
         }
       } else {
         const uint32_t pick = r.below(10);
@@ -224,6 +243,7 @@ int main(int argc, char** argv) {
         const bool bit3 = r.below(4) == 0;
         cmdBlend(exeCmd.data(), w, mode, tag, d, e, f, bit3);
         port.Blend(w, mode, tag, d, e, f, bit3);
+        ++blends;
         --depth;
       }
     }
@@ -237,59 +257,61 @@ int main(int argc, char** argv) {
       continue;
     }
 
-    std::vector<msm2::pose::Joint> local(n);
-    std::vector<uint8_t> mask(n);
-    std::vector<uint32_t> hashes(n);
-    std::vector<msm2::pose::Matrix> model(n + 1u);
-    model[0] = parent;
-    alignas(16) uint8_t localOut[0x20] = {};
-    void* ptrs[3] = {local.data(), mask.data(), hashes.data()};
-    std::memcpy(localOut + 8, ptrs, sizeof ptrs);
-    opsRun(model.data() + 1, localOut, nullptr, exeCmd.data(), exeRig, nullptr, nullptr, 0, nullptr, &arena);
-    if (arena.mark != 0) {
-      std::printf("FAIL tree %llu: 0x2921c50 left the arena mark at %u\n", (unsigned long long)tree, arena.mark);
-      ++k.failed;
-      arena.mark = 0;
+    if (!rootsOnly) {
+      std::vector<msm2::pose::Joint> local(n);
+      std::vector<uint8_t> mask(n);
+      std::vector<uint32_t> hashes(n);
+      std::vector<msm2::pose::Matrix> model(n + 1u);
+      model[0] = parent;
+      alignas(16) uint8_t localOut[0x20] = {};
+      void* ptrs[3] = {local.data(), mask.data(), hashes.data()};
+      std::memcpy(localOut + 8, ptrs, sizeof ptrs);
+      opsRun(model.data() + 1, localOut, nullptr, exeCmd.data(), exeRig, nullptr, nullptr, 0, nullptr, &arena);
+      if (arena.mark != 0) {
+        std::printf("FAIL tree %llu: 0x2921c50 left the arena mark at %u\n", (unsigned long long)tree, arena.mark);
+        ++k.failed;
+        arena.mark = 0;
+      }
+      const msm2::pose::Pose got = Run(port, rig, parent);
+      const void* modelMatrices = model.data()+1;
+      std::memcpy(locatorInstance.data()+0xd8, &modelMatrices, 8);
+      for (uint16_t i=0; i<locatorCount; ++i) {
+        uint32_t hash;
+        std::memcpy(&hash, locatorTable.data()+i*8, 4);
+        msm2::Mat4 want;
+        locator(locatorInstance.data(), &want, hash);
+        const auto actual = got.Locator(rig, hash);
+        k.eq_bytes({reinterpret_cast<const uint8_t*>(&actual), sizeof actual},
+                   {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "native entity locator", tree);
+        ++locators;
+      }
+      const auto rebuilt = msm2::pose::ModelMatrices(got.local, rig, parent);
+      k.eq_bytes({reinterpret_cast<const uint8_t*>(rebuilt.data()), rebuilt.size() * sizeof(rebuilt[0])},
+                 {reinterpret_cast<const uint8_t*>(model.data() + 1), n * sizeof(model[0])},
+                 "matrices rebuilt from local pose", tree);
+      // Native local/model arrays are remapped to rig order; the sample hashes are not. Compare every public
+      // hash query against that joint's original executable matrix, including clips, blends and Empty(0).
+      const uint8_t* table;
+      std::memcpy(&table, static_cast<const uint8_t*>(exeRig) + 8, 8);
+      for (uint16_t i = 0; i < n; ++i) {
+        std::memcpy(&hashes[i], table + i * 16 + 8, 4);
+        const auto joint = got.Joint(hashes[i]);
+        k.eq_bytes({reinterpret_cast<const uint8_t*>(&joint), sizeof joint},
+                   {reinterpret_cast<const uint8_t*>(&model[i + 1]), sizeof(model[i + 1])},
+                   "joint hash lookup", tree);
+      }
+      auto bytes = [](const auto& v) {
+        return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(v.data()), v.size() * sizeof v[0]);
+      };
+      const std::vector<msm2::pose::Matrix> wantModel(model.begin() + 1, model.end());
+      k.eq_bytes(bytes(got.local), bytes(local), "local joints", tree);
+      k.eq_bytes(got.mask, mask, "mask", tree);
+      k.eq_bytes(bytes(got.hashes), bytes(hashes), "hashes", tree);
+      k.eq_bytes(bytes(got.model), bytes(wantModel), "model matrices", tree);
+      uint16_t flags;
+      std::memcpy(&flags, localOut, 2);
+      k.eq_u32(got.flags, flags, "flags", tree);
     }
-    const msm2::pose::Pose got = Run(port, rig, parent);
-    const void* modelMatrices = model.data()+1;
-    std::memcpy(locatorInstance.data()+0xd8, &modelMatrices, 8);
-    for (uint16_t i=0; i<locatorCount; ++i) {
-      uint32_t hash;
-      std::memcpy(&hash, locatorTable.data()+i*8, 4);
-      msm2::Mat4 want;
-      locator(locatorInstance.data(), &want, hash);
-      const auto actual = got.Locator(rig, hash);
-      k.eq_bytes({reinterpret_cast<const uint8_t*>(&actual), sizeof actual},
-                 {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "native entity locator", tree);
-      ++locators;
-    }
-    const auto rebuilt = msm2::pose::ModelMatrices(got.local, rig, parent);
-    k.eq_bytes({reinterpret_cast<const uint8_t*>(rebuilt.data()), rebuilt.size() * sizeof(rebuilt[0])},
-               {reinterpret_cast<const uint8_t*>(model.data() + 1), n * sizeof(model[0])},
-               "matrices rebuilt from local pose", tree);
-    // Native local/model arrays are remapped to rig order; the sample hashes are not. Compare every public
-    // hash query against that joint's original executable matrix, including clips, blends and Empty(0).
-    const uint8_t* table;
-    std::memcpy(&table, static_cast<const uint8_t*>(exeRig) + 8, 8);
-    for (uint16_t i = 0; i < n; ++i) {
-      std::memcpy(&hashes[i], table + i * 16 + 8, 4);
-      const auto joint = got.Joint(hashes[i]);
-      k.eq_bytes({reinterpret_cast<const uint8_t*>(&joint), sizeof joint},
-                 {reinterpret_cast<const uint8_t*>(&model[i + 1]), sizeof(model[i + 1])},
-                 "joint hash lookup", tree);
-    }
-    auto bytes = [](const auto& v) {
-      return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(v.data()), v.size() * sizeof v[0]);
-    };
-    const std::vector<msm2::pose::Matrix> wantModel(model.begin() + 1, model.end());
-    k.eq_bytes(bytes(got.local), bytes(local), "local joints", tree);
-    k.eq_bytes(got.mask, mask, "mask", tree);
-    k.eq_bytes(bytes(got.hashes), bytes(hashes), "hashes", tree);
-    k.eq_bytes(bytes(got.model), bytes(wantModel), "model matrices", tree);
-    uint16_t flags;
-    std::memcpy(&flags, localOut, 2);
-    k.eq_u32(got.flags, flags, "flags", tree);
     alignas(16) uint8_t root[0x78] = {};
     rootRun(root, exeCmd.data(), 2);
     const msm2::pose::Root gotRoot = msm2::pose::RootMotion(port);
@@ -297,11 +319,29 @@ int main(int argc, char** argv) {
                std::span<const uint8_t>(root + 4, 16), "root rotation", tree);
     k.eq_bytes(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&gotRoot.t), sizeof gotRoot.t),
                std::span<const uint8_t>(root + 0x14, 12), "root translation", tree);
+    // Run the actual frame executor with only root outputs requested; no entity/event/skin services.
+    alignas(16) uint8_t controller[0x628] = {};
+    frameRun(nullptr, nullptr, controller + 0x4c0, controller + 0x538, controller + 0x5b0,
+             nullptr, nullptr, nullptr, nullptr, nullptr, exeCmd.data(), nullptr, 0, 0, 2, &arena, 0);
+    auto context = site::fresh();
+    context.gpr[site::RDI] = uint64_t(controller);
+    site::Ctx result;
+    site::run(o.exe.base + 0x28cb50e, context, result);
+    const auto frameRoot = msm2::pose::FrameRoot(port);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&frameRoot.q), sizeof frameRoot.q},
+               {controller + 0x53c, sizeof frameRoot.q}, "frame root rotation", tree);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&frameRoot.t), sizeof frameRoot.t},
+               {controller + 0x54c, sizeof frameRoot.t}, "frame root translation", tree);
+    k.eq_u32(arena.mark, 0, "frame arena restored", tree);
     ++ran;
-    joints += n;
+    if (!rootsOnly) joints += n;
   }
   std::printf("pose_oracle (%s): %zu clips, %llu trees, %llu joints, %llu native locators (%u per tree, %zu static, six hand hashes present)\n",
               hero.c_str(), clips.size(), (unsigned long long)ran,
               (unsigned long long)joints, (unsigned long long)locators, locatorCount, staticLocators);
+  std::printf("native frame root: %llu current-subtree marks, every seventh tree unmarked\n", (unsigned long long)marked);
+  std::printf("root windows: %llu descending, %llu loop, %llu reverse, %llu held; %llu mirrors, %llu blends\n",
+              (unsigned long long)descending, (unsigned long long)looping, (unsigned long long)reverse,
+              (unsigned long long)held, (unsigned long long)mirrors, (unsigned long long)blends);
   return k.report();
 }

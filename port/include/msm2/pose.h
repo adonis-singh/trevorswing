@@ -146,4 +146,10 @@ struct Root {
 };
 Root RootMotion(const Commands& commands);
 
+// Per-frame controller root (graph +0x538), not an interval query: 0x2938e10 evaluates the subtree marked by
+// Commands::MarkTop, including its 0..current motion; 0x28cb50e..0x28cb5f5 converts the step translation into
+// its starting root frame. The original executor handles clip wraps, reverse/held clocks, mirrors and blends.
+// An unmarked buffer has no current root motion. Other controller outputs (events/entity pose) are not run.
+Root FrameRoot(const Commands& commands);
+
 }  // namespace msm2::pose

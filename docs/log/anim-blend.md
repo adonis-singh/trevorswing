@@ -1424,3 +1424,30 @@ flags, handles, phase/laps and update counters unchanged by initialization.
 Evidence data/scratch/anim-blend/pose-init/lifecycle.{cpp,log,exit}; linked against
 the published port library and only the owned GraphSwingAnim translation unit.
 Full shared Linux/Windows build still required before hosting.
+
+### 2026-10-04 00:07 — controller frame root, queued initial pose
+
+Native controller frame roots use2938e10/293c830 and its marked-current subtree
+(2920cb0), not the interval-query interpreter2936380. Controlled single leaves
+match the query result;17/100 random mirrored/blended trees differ. The port now
+lifts the actual frame executor with only root outputs requested and the exact
+28cb50e..28cb5f5 local-space conversion. No graph/entity/event service is replaced
+by an inferred result. GraphSwingAnim caches the native538 record at frameStart;
+subsequent same-frame requests retain it. The manual wrap split, translation sum
+and discarded first rotation in SwingAnim::frameRoot are deleted. Existing
+interval queries and pose queue timing stay unchanged.
+
+Expanded existing pose_oracle compares the original frame executor plus original
+local conversion block in-place with this API; random markers include subtrees
+before later blends and unmarked buffers. Development native4000 Peter/Miles
+pose/locator/root trees0 differences; portable backend100k root trees/500k checks0
+(137788 descending windows,34514 looping,34240 reverse,34280 held flags,49900
+mirrors,200338 blends). Shared-source builds/tests and host regressions pending.
+Evidence scratch/anim-blend/frame-root/{oracle,portable}-{peter,miles}.log.
+
+Lead's first-frame test showed Idle requests its entry class during the traversal
+step, after an initial empty enter. initializePose therefore prefers an existing
+next_ command-tree pose, retaining that queue and setting entity/prior from it;
+InstancePose is the fallback only before any native queue exists. This preserves
+layer blends instead of reevaluating a single current class. Hosting and actual
+render checks remain lead-owned.
