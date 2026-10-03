@@ -32,7 +32,7 @@ tail (the file is flushed after every FRAME record, so a recording still being w
 | per dump: u16 | dump id (unique across all hooks in the process) |
 | u8 | phase: 0 pre (at entry), 1 post (at return) |
 | u8 | kind: 0 memory range, 1 full register context, 2 listed registers |
-| u32 | size in bytes |
+| u32 | fixed size or dynamic memory dump's hard maximum, in bytes |
 | str | label |
 | str | address expression as written in the spec (empty for `regs`) |
 
@@ -64,9 +64,9 @@ that point: `HeroLocal::UpdateA` (RVA 0xf02130) receives `(float)` of it in xmm1
 | u64 | QPC |
 | u16 | number of dumps that follow (the hook's dumps of this phase) |
 | per dump: u16 | dump id |
-| u8 | ok: 1 if the address evaluated and `size` bytes were readable |
+| u8 | ok: 1 if address/extent evaluated and the requested bytes were readable |
 | u8 | kind (as in HOOKDEF) |
-| u32 | data length (0 when not ok) |
+| u32 | actual data length (0 when not ok; also 0 for a readable empty dynamic dump) |
 | u64 | address the bytes were read from (0 for register dumps) |
 | bytes | data |
 
@@ -84,6 +84,17 @@ return address (also in its `rsp` dumps); the filter then uses the return addres
 are hooked. Recordings made before 2026-10-01 02:25 dropped such calls instead. Several hooks (different names) can share an RVA; each has
 its own HOOKDEF, id, sequence numbers and CALL records, so one call can produce CALL records for each of
 them.
+
+Dynamic memory extents (`count:<expr>:<stride>` or `bytes:<expr>`, optionally
+`capacity:<expr>`) keep this binary layout. HOOKDEF stores the maximum and the
+annotated expression; CALL stores the actual length. Unreadable or oversized
+extents are absent (`ok=0`), with no truncated payload presented as complete.
+
+MSM2 `keep <owner> <expr> <budget>` and `when <expr> in <owner>` select a nonzero
+identity across threads. Each keeper resets the matching-call budget; a new
+recording clears it. Foreign identities and exhausted budgets omit both phases
+but still consume sequence numbers. The loaded spec preserves selection rules;
+HOOKDEF/CALL have no new fields.
 
 A register dump (kind 1) is 400 bytes, the context at that phase:
 `xmm0..xmm15` (16 x 16 bytes, offset 0), `rax rcx rdx rbx rsp rbp rsi rdi r8..r15` (16 x u64, offset
