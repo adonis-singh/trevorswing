@@ -659,3 +659,12 @@ render completes58 images/nativeDraw10/playing58,prior pose exact; velocity695
 17/57 and pitch69029/58 still FAIL. Viewed harness sheet exposes dropped camera
 roll: Game.view sends eye/target only,renderer uses world up. Lead Game/log
 native up-axis feed and renderer-owner basis fix now claimed. No repeat/READY.
+
+
+2026-10-03 20:20 — native camera basis and Run readiness
+
+Camera feed4960b6e9b keeps actual Output.camera row1 through MSM2→GTA axes into Camera.up; CSV appends ux/uy/uz. Shared Linux/Windows PASS. Frozen726-row Swing check preserves98 old common columns exactly; all up axes finite/unit (scratch/lead/game-native/camera-up/check.log). Renderer owner independently checked12 rolled native frames. Harness later confirmed sampled native Follow/effects roll is zero; the visual-roll suspicion was withdrawn, while measured pitch failures remain.
+
+Run adapter7d4e578c1 now probes actual native clip readiness and reads layer presence/ended instead of unconditional true. Native graph query oracle is anim-blend-owned (3,022,049/0). Shared build PASS; ground_host PASS, run_host reverse-facing FAIL (forward/sprint/turn/stop still meet assertions). Peter/Miles180-row Game script now retains advancing Move instead of unresolved Walk_ToJog. Actual6 PNGs each,draw10/13 on rows30/60/90/120/150,played179 rows and source gates pass. Viewed12-frame scratch/lead/ground/graph-ready/render/sheet.jpg: arms/legs change through Run then Idle; first VM frame empty. Diagnostic only,no reference/READY. Native Hero::Attitude initialization/phase is next prerequisite (anim-blend owns port/oracle, lead hosting); don't insert a passive tag as a substitute.
+
+Frozen Swing numerical isolation (scratch/lead/swing/physics-frame/check.cpp): original EXE run on58 recorded Physics calls transformed to the fixed LS frame matches the port26,042 checks/0, including driver words, displacement, and query sequence. First transformed original velocity differs0.0194506m/s from rotating the original-frame result; host with exact native Physics dt differs0.0194616. Thus the first-step drift largely reproduces in native float arithmetic under translation/rotation; this does not establish the whole-run695 velocity failure's cause or justify changing tolerances. Exact-dt scratch injection alone leaves first-step error and changes final drift0.706→0.568; no runtime dt or physics change made.
