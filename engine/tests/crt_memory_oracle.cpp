@@ -114,12 +114,12 @@ int main(int argc,char** argv) {
     const char* names[]={"memcpy","memmove","memset"};
     for(unsigned kind=0;kind<3;++kind)for(uint64_t i=0;i<count;++i) {
         fill(bytes);fill(stack);fill(memoryInput);
-        const size_t n=i%13==0?i%257:i<1024?i:size_t(rng()%4097);
+        const size_t n=i%17==0?(i/17)%17:i%13==0?i%257:i<1024?i:size_t(rng()%4097);
         const size_t src=4096+(i%64);
         const int delta=int(i%17)-8;
         const size_t dst=i%4==0?size_t(int(src)+delta):i%4==1?128+(i%64):8192+(i%64);
         memoryTarget=gd::g_ucrt.exports.at(names[kind]);
-        memoryInput.g[1]=reinterpret_cast<uint64_t>(bytes.data()+dst);
+        memoryInput.g[1]=reinterpret_cast<uint64_t>(i%17==0?stack.data()+2056-n:bytes.data()+dst);
         memoryInput.g[2]=kind==2?rng():reinterpret_cast<uint64_t>(i%13==0?stack.data()+1992:bytes.data()+src);
         memoryInput.g[8]=n;
         memoryInput.g[4]=reinterpret_cast<uint64_t>(stack.data()+2048+8);

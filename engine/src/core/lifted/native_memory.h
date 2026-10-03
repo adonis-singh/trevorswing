@@ -40,6 +40,8 @@ inline void liftCrtMemmove(LiftCpu& c,uint64_t rsp) {
     if(shr(g[8],1))scalar(1);
     if(shr(g[8],1))scalar(2);
     g[0]=g[1];
+    // Native POPs observe any destination alias of the saved-register slots.
+    g[7]=rd<uint64_t>(rsp-16);g[6]=rd<uint64_t>(rsp-8);
 }
 // Installed Wine UCRT memset RVA5e520: small scalar and overlapping SIMD end stores.
 inline void liftCrtMemset(LiftCpu& c,uint64_t) {
