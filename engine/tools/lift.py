@@ -1067,7 +1067,7 @@ class Lifter:
             return
         if m == "extractps":
             d, s, k = ops
-            E(self.iwrite(i, d, f"static_cast<uint32_t>(simd::extract_ps<{k.imm}>({self.xreg(s)}))"))
+            E(self.iwrite(i, d, f"static_cast<uint32_t>(simd::extract_ps<{k.imm & 3}>({self.xreg(s)}))"))
             return
         if m == "roundss":
             d, s, k = ops
@@ -1517,7 +1517,8 @@ class Lifter:
             E(f"{dd} = simd::fmadd_ps({x}, {y}, {z});")
             return
         legacy = VexInsn(m, ops, i)
-        if len(ops) == 2 or m in ("pshufd", "pshuflw", "pshufhw"):
+        # Immediate extraction/shuffle has no vvvv source; retain destination, SIMD source and selector.
+        if len(ops) == 2 or m in ("pshufd", "pshuflw", "pshufhw", "pextrb", "pextrw", "pextrd", "pextrq", "extractps"):
             self.one(legacy)
             return
         d, a = ops[0], ops[1]
