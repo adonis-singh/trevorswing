@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -9,6 +10,7 @@
 
 #include "msm2/programs.h"
 #include "msm2/ledge.h"
+#include "tse/renderer.h"
 
 namespace tse {
 namespace {
@@ -51,6 +53,55 @@ float maximumScale(const Msm2SceneObject& a) {
 }
 
 }  // namespace
+
+std::array<uint32_t,152> msm2Viewport(const Camera& current, const Camera& previous,
+                                     const Msm2ViewportSettings& settings) {
+    std::array<uint32_t,152> out{};
+    auto store = [&](size_t offset,std::span<const float> words) {
+        std::memcpy(out.data()+offset/4,words.data(),words.size_bytes());
+    };
+    auto four = [&](size_t offset,std::array<float,4> words) { store(offset,words); };
+    auto camera = [&](const Camera& c,size_t transformOffset,size_t clipOffset,size_t screenOffset,
+                      std::array<float,2> jitter) {
+        if(c.width<=0 || c.height<=0 || !(c.vfovDeg>0 && c.vfovDeg<180))
+            throw std::runtime_error("MSM2 viewport invalid camera dimensions/FOV");
+        auto norm=[](Vec3 v) {
+            const float length=std::sqrt((v.x*v.x+v.y*v.y)+v.z*v.z);
+            if(!(length>0)) throw std::runtime_error("MSM2 viewport invalid camera direction");
+            return Vec3{v.x/length,v.y/length,v.z/length};
+        };
+        auto cross=[](Vec3 a,Vec3 b) { return Vec3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x}; };
+        auto native=[](Vec3 a) { return std::array<float,3>{a.x,a.z,-a.y}; };
+        const Vec3 f=norm({c.target.x-c.eye.x,c.target.y-c.eye.y,c.target.z-c.eye.z});
+        const Vec3 r=norm(cross(f,{0,0,1})),u=cross(r,f);
+        const auto forward=native(f),right=native(r),up=native(u),eye=native(c.eye);
+        const float tv=std::tan(c.vfovDeg*.5f*3.14159265f/180.f),th=tv*float(c.width)/float(c.height);
+        for(size_t row=0;row<3;++row) {
+            const auto& axis=row==0?right:row==1?up:forward;
+            four(transformOffset+16*row,{axis[0],axis[1],axis[2],0});
+            four(clipOffset+16*row,{right[row]/th-jitter[0]*forward[row],
+                                  -up[row]/tv-jitter[1]*forward[row],0,forward[row]});
+        }
+        four(transformOffset+48,{eye[0],eye[1],eye[2],1});
+        four(clipOffset+48,{0,0,settings.nearClip,0});
+        // Shader reconstruction: view xy = depth * (ScreenToViewA.xy * pixelUV + .zw).
+        four(screenOffset,{2*th,-2*tv,th*(jitter[0]-1),tv*(1-jitter[1])});
+        return std::array<float,4>{1/th,-1/tv,-jitter[0],-jitter[1]};
+    };
+    if(!(settings.nearClip>0 && settings.farClip>settings.nearClip))
+        throw std::runtime_error("MSM2 viewport invalid clip interval");
+    four(464,camera(current,0,64,496,settings.jitter));
+    four(480,camera(previous,192,128,256,settings.previousJitter));
+    four(272,{1,0,0,0});four(512,{1,0,settings.nearClip,1/settings.nearClip});
+    four(288,{1,float(current.width)/float(current.height),0,0});
+    four(432,{0,0,0,1e6f}); // GTA's main view supplies no custom clipping plane.
+    four(528,{float(current.width),float(current.height),1,0});
+    four(544,{1.f/current.width,1.f/current.height,2.f/current.width,2.f/current.height});
+    four(560,{settings.nearClip,settings.farClip,settings.frameRandom,settings.viewRandom});
+    four(576,{1,0,0,0});
+    out[456/4]=settings.temporalIndex,out[460/4]=settings.miscFlags;
+    return out;
+}
 
 void msm2InitSceneObject(Msm2SceneObject& a, const Msm2Matrix& world) {
     std::memcpy(a.data(),world.data(),64);

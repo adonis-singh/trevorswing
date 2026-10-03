@@ -10,6 +10,9 @@
 #include <cstring>
 #include <filesystem>
 #include <numeric>
+#include <random>
+
+#include "tse/renderer.h"
 
 #include "msm2/programs.h"
 #include "vk_msm2_hero.h"
@@ -20,6 +23,66 @@ using namespace tse;
 using namespace tse::vk;
 namespace {
 uint32_t bits(float f) { return std::bit_cast<uint32_t>(f); }
+// Independent double-precision GTA view: project world points before converting axes. Compare both current
+// and prior native records, then recover world offsets by MSM2's actual lighting reconstruction equations.
+void checkViewport() {
+    std::mt19937 random(0x123ab45);
+    std::uniform_real_distribution<float> unit(-1,1);
+    uint64_t checks=0;
+    double maxPixel=0,maxWorld=0;
+    using D=std::array<double,3>;
+    auto dot=[](D a,D b) { return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; };
+    auto norm=[&](D a) { const double n=std::sqrt(dot(a,a));for(auto& x:a)x/=n;return a; };
+    for(int view=0;view<24;++view) {
+        const float yaw=unit(random)*3.14f,pitch=unit(random)*1.4f;
+        Camera current{{unit(random)*8000,unit(random)*8000,unit(random)*2000},{},35.f+view*4,257+17*view,383+5*view};
+        current.target={current.eye.x+100*std::cos(yaw)*std::cos(pitch),current.eye.y+100*std::sin(yaw)*std::cos(pitch),current.eye.z+100*std::sin(pitch)};
+        Camera previous=current;
+        previous.eye.x+=.5f;previous.target.z+=.2f;previous.vfovDeg+=1;
+        Msm2ViewportSettings settings{.25f,10000};
+        settings.jitter={unit(random)*2/current.width,unit(random)*2/current.height};
+        settings.previousJitter={-settings.jitter[0],-settings.jitter[1]};
+        const auto record=msm2Viewport(current,previous,settings);
+        const auto value=[&](size_t byte) { return double(std::bit_cast<float>(record[byte/4])); };
+        for(int prior=0;prior<2;++prior) {
+            const auto& c=prior?previous:current;
+            const auto jitter=prior?settings.previousJitter:settings.jitter;
+            const size_t viewOffset=prior?192:0,clipOffset=prior?128:64,screenOffset=prior?256:496;
+            const D eye{c.eye.x,c.eye.y,c.eye.z};
+            const D f=norm({double(c.target.x)-c.eye.x,double(c.target.y)-c.eye.y,double(c.target.z)-c.eye.z});
+            const D r=norm({f[1],-f[0],0}),u{r[1]*f[2],-r[0]*f[2],r[0]*f[1]-r[1]*f[0]};
+            const double tv=std::tan(double(c.vfovDeg)*3.141592653589793/360),th=tv*c.width/c.height;
+            for(int point=0;point<2048;++point) {
+                const double depth=.5+999*std::abs(unit(random)),nx=unit(random)*.95,ny=unit(random)*.95;
+                D offset{};
+                for(size_t axis=0;axis<3;++axis) offset[axis]=depth*(f[axis]+nx*th*r[axis]+ny*tv*u[axis]);
+                const D native{offset[0],offset[2],-offset[1]};
+                std::array<double,4> clip{};
+                for(size_t column=0;column<4;++column) {
+                    clip[column]=value(clipOffset+48+4*column);
+                    for(size_t axis=0;axis<3;++axis) clip[column]+=native[axis]*value(clipOffset+16*axis+4*column);
+                }
+                const double gtaDepth=dot(offset,f),gx=dot(offset,r)/(th*gtaDepth)-jitter[0],gy=-dot(offset,u)/(tv*gtaDepth)-jitter[1];
+                const double pixel=std::max(std::abs(clip[0]/clip[3]-gx)*c.width/2,std::abs(clip[1]/clip[3]-gy)*c.height/2);
+                const double depthError=std::abs(clip[2]/clip[3]-settings.nearClip/gtaDepth);
+                const double px=(gx+1)/2,py=(gy+1)/2;
+                const double vx=depth*(value(screenOffset)*px+value(screenOffset+8)),vy=depth*(value(screenOffset+4)*py+value(screenOffset+12));
+                double worldError=0;
+                for(size_t axis=0;axis<3;++axis) {
+                    const double recovered=depth*value(viewOffset+32+4*axis)+vy*value(viewOffset+16+4*axis)+vx*value(viewOffset+4*axis);
+                    worldError=std::max(worldError,std::abs(recovered-native[axis]));
+                }
+                maxPixel=std::max(maxPixel,pixel),maxWorld=std::max(maxWorld,worldError);
+                if(pixel>.001 || depthError>2e-7 || worldError>.001)
+                    throw std::runtime_error("GTA/native viewport projection or reconstruction mismatch");
+                checks+=6;
+            }
+            if(value(viewOffset+48)!=eye[0] || value(viewOffset+52)!=eye[2] || value(viewOffset+56)!=-eye[1])
+                throw std::runtime_error("native current/prior camera origin mismatch");
+        }
+    }
+    std::printf("GTA viewport: %llu projection/depth/reconstruction checks, max %.6f pixels / %.6f metres\n",(unsigned long long)checks,maxPixel,maxWorld);
+}
 void save(const HeroTargets& t, uint32_t width, uint32_t height, const std::string& path) {
     // GBuffer1.x stores sqrt(linear RGB), R/G 8 bits and B 7, plus sheen; show the decoded linear RGB as sRGB.
     std::vector<uint8_t> rgb(size_t(width) * height * 3);
@@ -36,6 +99,7 @@ void save(const HeroTargets& t, uint32_t width, uint32_t height, const std::stri
 }
 }
 int main(int argc, char** argv) {
+    checkViewport();
     const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
     const msm2::assets::Archives archives(install);
     const std::string cache = "msm2_hero_programs_cache";
@@ -288,6 +352,49 @@ int main(int argc, char** argv) {
         failures += different!=0 || visible<1000 || visible>=6000;
         if(argc>1 && !failures) save(occluded,width,height,std::string(argv[1])+"/frame"+std::to_string(mask+6)+".png");
     }
+    // Native graph rasterization under real GTA eye/target/FOV/jitter and a scene object's placed transform.
+    // The G-buffer's positive linear depth must reconstruct the same surface as GTA's hardware reversed Z.
+    const auto dither=msm2ObjectDither(install);
+    const Vec3 position{303.28f,-62.07f,111.72f};
+    Msm2Matrix placed{1,0,0,0,0,1,0,0,0,0,1,0,position.x,position.z,-position.y,1};
+    Msm2SceneObject object{};
+    msm2InitSceneObject(object,placed);
+    Msm2ObjectGpuRefs refs;refs.dither=&dither; // fixture model's numeric fallbacks are explicitly zero
+    const auto objectGpu=msm2ObjectGpu(object,refs);
+    frame.objects.assign(objectGpu.begin(),objectGpu.end());
+    for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)
+        frame.dynamics[column*4+row]=bits(placed[row*4+column]);
+    frame.reversedDepth=true;
+    uint64_t depthChecks=0;
+    double maximumRelative=0;
+    for(int view=0;view<6;++view) {
+        const float angle=.7f*view,pitch=-.12f+.045f*view;
+        Camera c{{position.x+3.1f*std::sin(angle),position.y+3.1f*std::cos(angle),position.z+.9f+3.1f*pitch},
+                 {position.x,position.y,position.z+.9f},40.f+view*3,int(width),int(height)};
+        Camera previous=c;previous.eye.x+=.02f;previous.target.x+=.02f;
+        Msm2ViewportSettings settings{.25f,10000};
+        settings.jitter={float(view%3-1)/width,float(view%2?1:-1)/height};
+        settings.previousJitter={0,0};settings.miscFlags=1u<<20;
+        const auto record=msm2Viewport(c,previous,settings);
+        vp.assign(record.begin(),record.end());
+        HeroTargets visible{{},{},resident.get()};
+        gpu.beginBatch();
+        const auto drawn=drawHero(gpu,skin,hero,frame,visible,&residentHero);
+        gpu.endBatch();
+        gpu.readTargets(*resident,visible.colour,visible.depth);
+        size_t covered=0;
+        for(size_t p=0;p<size_t(width)*height;++p) if(visible.colour[2][p*2+1]) {
+            const float linear=std::bit_cast<float>(visible.colour[0][p]),hardware=std::bit_cast<float>(visible.depth[p]);
+            const double expected=settings.nearClip/double(hardware),relative=std::abs(linear-expected)/expected;
+            maximumRelative=std::max(maximumRelative,relative);
+            if(!std::isfinite(relative) || relative>8e-6) throw std::runtime_error("native graph depth does not match GTA reversed Z");
+            ++covered,++depthChecks;
+        }
+        std::printf("GTA camera %d: %u meshes / %zu depth-checked pixels\n",view,drawn,covered);
+        failures+=drawn==0 || covered<1000;
+        if(argc>1 && !failures)save(visible,width,height,std::string(argv[1])+"/frame"+std::to_string(view+12)+".png");
+    }
+    std::printf("native GTA camera depth: %llu checks, max relative %.9f\n",(unsigned long long)depthChecks,maximumRelative);
     std::printf(failures ? "FAIL\n" : "PASS\n");
     return failures ? 1 : 0;
 }

@@ -14,6 +14,17 @@
 namespace tse {
 
 using Msm2Matrix = std::array<float, 16>;  // row-vector, MSM2 Y-up, metres
+struct Camera;
+struct Msm2ViewportSettings {
+    float nearClip, farClip;
+    std::array<float,2> jitter{}, previousJitter{};  // NDC offsets used by the GTA world frame
+    uint32_t miscFlags = 0, temporalIndex = 0;
+    float frameRandom = 0, viewRandom = 0;
+};
+// Camera bridge to GlobalViewportCBuffer (608 B): camera-relative projection, positive view depth,
+// GTA reversed-Z infinite perspective and {GTA x,z,-y} -> MSM2 world axes. No graphics API dependency.
+std::array<uint32_t,152> msm2Viewport(const Camera& camera, const Camera& previous,
+                                    const Msm2ViewportSettings& settings);
 
 // MaterialManager's placed material (256 B) and graph passes (0x280 B each), read by 0x2ae7140.
 // BRDF words are the first 64 B of +0xd8, after 0x2ae6f70 merges graph defaults with the material mask.
