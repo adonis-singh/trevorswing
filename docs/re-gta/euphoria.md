@@ -37,6 +37,59 @@ Static RE so far (2026-10-01); the runtime probe is `gta-re/hook/specs/euphoria.
   +0x78 fragment type, +0xb8 an index read with the type through 0x10079e0, +0xd0 agent id (-1 when
   none).
 
+## Standalone boot dependencies (2026-10-03)
+
+The original init path is already in engine-ambient's translated boot tree. It
+must run before the four NM entries above; the held life dumps are test fixtures,
+not a way to initialise the runtime.
+
+- The CRT initializer `0x221ed90` fills the message reflection table beginning at
+  `.data+0x4f45e50`. It is registered in the initializer list at `.rdata+0x283ab10`.
+- Fragment-store vtable slot `.rdata+0x2655e80` points to `0x10572a0`, a tail jump
+  to `0x1048bd0`. That init requests five streaming entries from the fragment
+  store `.data+0x3ed6348` (hash buckets `+0x3ed6388`, entries `+0x3ed6380`), retains
+  each fragment's physics LOD group (`fragType+0xf0`) in the five 0x18-byte records
+  at `.data+0x4469730`, and references their archetypes through `0x10079e0`.
+  `0x2115010` maps the joints of LOD 1/2 back to LOD 0 using `.data+0x2948b60/70`.
+  The archive contains the five corresponding `x64a.rpf/models/z_z_{fred,wilma,
+  fred_large,wilma_large,alien}.yft` resources. Their placement is the fragment
+  store's job, shared with vehicle placement; this is not a second format reader.
+- `0x1049407` calls `0x21150e0`, which allocates a 0x38-byte wrapper at
+  `.data+0x4f45e08`. Its constructor `0x2115110` installs allocation callbacks,
+  builds the TLS-allocator adapter, allocates the 0x330-byte engine and calls its
+  constructor `0x2115890`. `0x21151f4` writes `.data+0x4f45dd8`. The engine also
+  reads `.data+0x4469f18` and `+0x4ef0468`; TLS at `+0x5c8` must hold its allocator
+  and `+0x638` must indicate it is initialised.
+- `0x104941a..0x1049466` calls `0x2115b60(wrapper, name)` for the five definitions
+  below. It appends `.xml`, opens it through the game's XML parser (`0xac5050`),
+  and fills five 0x90-byte assets at `engine+0x10`. The actual files are in
+  `common.rpf/data/naturalmotion/`. The surrounding `0x4f8a00` calls set the
+  platform directory; `0x2115e7a` also names the common directory.
+
+| XML basename | ID | Stored name | Body buoyancy |
+|---|---:|---|---:|
+| fred | 0 | Fred | 88.5 |
+| wilma | 1 | Wilma | 85.0 |
+| fred_large | 2 | FrLarge | 86.5 |
+| wilma_large | 3 | WiLarge | 86.5 |
+| alien | 4 | Alien | 88.5 |
+
+Each definition has 21 body parts, 16 three-DOF joints and four one-DOF joints,
+with per-joint muscle settings and body transforms. The asset stores the name
+inline at +0, joint counts at +8/+0xc, the transform array at +0x10, joint arrays
+at +0x20/+0x28, 21 part buoyancies at +0x30, and body buoyancy / drag / weight belt
+at +0x84/+0x88/+0x8c. Extracted XML headers, counts and buoyancies match all 140
+corresponding words of the game in `nm_life_msg_dangle/000/pre.bin` (0 mismatches;
+`data/scratch/euphoria/nm-assets-check.txt`). This check does not cover the joint
+or transform arrays. `behaviours.xml` is also present but is not read by this body
+definition loader; it does not replace the binary's message reflection table.
+
+Finally `0x104948b/9f/b3` sets engine +0x2e0/+0x2e4/+0x2e8 to 1/3/6, and
+`0x10494e3` tail-calls `0x21168d0` with Fred's LOD-0 physics to build the joint
+collision exclusions (`.data+0x4f45de8/df8/e10/e20/e30/e40`). Running a ragdoll in
+the standalone engine still needs the placed fragments, GTA-layout physics level,
+ped instance and frame order from the boot/physics owners.
+
 ## Entry and per-frame calls
 
 - Activation: 0x2114060 (fragInstNM vf32, called from 0x1041030). With no agent yet it takes a free id, builds the
@@ -59,8 +112,9 @@ Static RE so far (2026-10-01); the runtime probe is `gta-re/hook/specs/euphoria.
     then 0x212b980(char), which writes to the articulated body (0x1cade40, 0x1ca2eb0).
 - The switch of ped +0x30 to the ragdoll instance `[ped+0x1430]` is 0x1b44430 (`ragdoll.md`, with the articulated
   body and the muscle fields NM drives).
-- Not located yet: the path from GTA's message objects to a behaviour's parameter update (vf6). The probe records
-  the stacks of catchFall's vf6 and of the activation for it.
+- Message post: `0x2112c50(inst, name, parameters)` hashes the name and dispatches
+  through `0x2169fc0` to the reflected handler; this path is included in the lift
+  and whole-life replays below.
 
 ## Runtime (`nm_fall_25.5m`, euphoria.spec)
 

@@ -293,3 +293,43 @@ board 22:14).
 - 19:25 relax's first held sim_step stopped at "fetch: page 0x76c48000: fetch.<pid>.315" without "ok": fetchPage
   matched its reply id on a line the hook had not finished writing, and read on past the match. It now takes only
   a complete line and stops there (05b2a2b2). The 17 other lives are re-recorded with sim_step held.
+
+
+## 2026-10-03 (Codex continuation)
+
+- Resumed the existing row 5 claim from `.agent/swarm/euphoria/handoff.md`; the
+  worktree was clean. All eight preserved commits were queued through merge.sh
+  (ace22016) and merged in shared head 08dbd6c2. This includes both traced trees,
+  the final six life traces and held_step's fetched-page placement/timeout fixes.
+  No old chain job or game instance remained alive.
+- The six final chains had completed before migration: msg_dangle, msg_carried,
+  msg_yanked and msg_highFall 459 calls each, relax 101, high 83: 2,020 calls,
+  12,730,669 written words, translation/original/game compared differences 0,
+  carried differences 0. The leading heavy.sh queue lines in these logs were not
+  calls (the old chain_sum.sh counted them as stopped calls). All 19 per-life logs
+  contain each captured call exactly once: 6,644 calls, 30,920,984 written words,
+  0 compared differences, 0 carried. These are historical private-build runs on
+  successive relifts, not yet one full-set check of the final shared build.
+- Added engine/tools/euphoria/verify_lives.py, replacing the scratch-only chain
+  workflow for future runs. It pins one published binary and all 19 lives,
+  validates contiguous calls, preserves complete output and fails on nonzero
+  exits, timeouts, absent comparison/serialization or carried differences. Six
+  runner integration checks passed (success, exit failure, missing report,
+  timeout, carried difference, missing memory); all continued through three
+  calls and removed intermediate memory files. Keeps only two chain images per
+  life. The first launch rejected the wrong snapshot binary path before running
+  a call; fixed to snapshot/build/engine and restarted.
+- Full shared-build rerun is detached in tmux euphoria-lives: build 08dbd6c2,
+  output data/scratch/euphoria/verify-08dbd6c2, log verify-08dbd6c2.log. Its manifest
+  pins all 6,644 calls, binary SHA256 30658281352160d5f2e858bb7bd932d104b3777588063d1fb1dc01c0a07eb56c.
+  Final results follow when it ends. The current trees define 694 Euphoria and
+  609 simulator functions; the RAGE/NM split remains one copy between these trees.
+- Standalone boot dependency inventory added to docs/re-gta/euphoria.md and handed
+  to engine-ambient/engine-vehicle. The paths already occur in the boot lift:
+  fragment-store 10572a0 -> 1048bd0, engine/wrapper 21150e0/2115110/2115890,
+  body XML loader 2115b60, collision exclusions 21168d0, static reflection
+  initializer 221ed90. Existing vehtool extracted the five body XMLs, behaviours
+  XML and five z_z_*.yft templates to data/scratch/euphoria/nm-assets. The five
+  XML names/counts/buoyancies match 140/140 captured words in dangle/000 (no joint
+  or transform-array claim). Evidence: nm-assets.log, nm-fragments-extract.log,
+  nm-assets-check.txt. No game session or render was used.
