@@ -444,3 +444,34 @@ tags with request stance=-1; existing tuning omits the preceding table word.
 Future natural capture handoff posted; do not replace stance or clip. Native Idle
 ability lock vf11 Release(1,3) was a host noop; adapter and selective-release
 regression queued6b19cdf4. WaitForDodgeRecovery is now named at entry+19.
+
+### 2026-10-03 15:57 — native gait prefix and scripted Swing entry
+
+Shared4da690f9 ground_host PASS (0.33s), including native constructor stance-1
+landing scenarios for Peter and Miles. RunTuning::gaitHash preserves the native
+preceding word0 instead of converting the signed index to an invalid vector index.
+Live dev/ground-boundaries idle_denter frames6054/7046/8258 (AimModeIdleLocal)
+request stance-1 and all return driver+174=0. Captured enum address matches static
+9e9c6c0; all574 hashes match the executable's table and prefix9e9c6bc=0.
+Native Idle ability Release(1,3) is also hosted on148434a4: selective-lock regression,
+ground_host and both native landing/ground-motion oracles pass. DodgeLand still
+needs active combat clips/configuration and request integration.
+
+Shared917f6d77 wires existing native Swing camera follower roll and target up
+blender callbacks. Same fresh native142-200 candidate remains byte-identical in
+all200 output rows; those callbacks do not explain its path/camera failure.
+Shared48441a2a defers scripted Swing OnEnter until the first row clock/input are
+ready. GDB native/host first physics both age0, stick_ref-0.453464; last_dt now
+0.016635 vs native0.016635317 (padscript precision). ground_host/wallcrawl_host
+2/2 PASS and Linux/Windows builds PASS. Same91.2 candidate camera first failure
+moves149->153; path max1.9208m vs prior1.9218m remains FAIL. No tolerance change.
+
+Raw native/host velocity differs0.02-0.04m/s over the first16 frames; floor lift
+causes the position error. Native first floor maps(-544.594,47.380,-42.372),
+reset host has no previous probe result. Next host floor is11m farther/2.218m
+lower. Native attach142 starts above a sloping stepped roof, so arbitrary flat
+GTA roofs do not reproduce its geometry. Harness owns bounded native row364
+reader/check; request+30vars+19tags valid, but predecessor9675a569 is absent
+from the current cache. Anim-blend owns the active-animset dependency. No READY.
+Evidence data/scratch/lead/swing/{entry-order.log,entry-order-snapshots,
+ native142-157.json}, data/scratch/sidebyside/resume/native-second-candidates.log.

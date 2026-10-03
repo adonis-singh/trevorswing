@@ -810,3 +810,7 @@ Evidence docs/log/swing-port.md and data/scratch/swing-port/audio/codebooks-*.lo
 
 Sharedc0f866da Linux/Windows headcheck PASS; msm2_shadow_test284256 packed comparisons/0 over24 external GPU frames.
 Native t99 UNORM22 consumes the existing GTA CSM/cloud/fog-height resolve at hero depth, with no submission/upload/readback inside frame batches. Cloud mip derivatives and empty-depth helper behavior checked; six dusk/night world renders byte-identical to pre-refactorf88ab0b2. Contact sheet inspected: static downtown views, hidden character. Evidence data/scratch/engine-render/shadow; docs/log/engine-render.md. Actual Game/Renderer frame wiring and remaining lighting bindings stay in progress; no Feel/acceptance claim.
+
+## 2026-10-03 15:57 — native traversal entry dependencies (lead)
+
+Shared4da690f9 gait[-1] prefix0 matches three live Idle entries and all574 enum hashes; ground_host passes native-constructor stance-1 landing for Peter/Miles. Shared48441a2a scripted Swing first physics now uses native age0 and row stick/clock; ground_host/wallcrawl_host2/2 and Linux/Windows PASS. Fresh Swing142 camera failure moves149->153, path still FAIL (max1.9208m): sloping-roof floor lift differs. Native row364 request/graph seed reader passes but predecessor9675a569 clip is missing; active-animset recovery remains open. DodgeLand native combat clips/config/request integration and Feel acceptance remain open. Details docs/log/lead.md.

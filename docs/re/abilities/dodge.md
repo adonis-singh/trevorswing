@@ -245,8 +245,10 @@ ordered callbacks. Sharedceba3a96 ground-motion/direction oracle:200k cases/600k
 
 Native clip/config/request hosting and recorded replay remain open. The current traversal graph cache
 lacks Dodge_Jump_Land e055d1ac and type21's override821d6807; the native active-animset stack is being recovered.
-IdleDriver1363450 also reads the gait table at the request's signed stance, including -1. Its preceding
-table word is not in the current run tuning snapshot; no replacement stance or clip is assumed.
+IdleDriver1363450 indexes the native gait table with signed stance, including -1. The table at9e9c6c0
+has prefix9e9c6bc=0. dev/ground-boundaries idle_denter6054/7046/8258 each request stance-1 and return
+driver+174=0; all574 captured hashes match the static table. Shared4da690f9 retains this prefix in
+RunTuning::gaitHash and passes ground_host with native-constructor stance-1 for Peter and Miles.
 
 ## HeroStateSplineDodge (hosting pending)
 
