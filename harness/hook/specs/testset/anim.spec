@@ -1,4 +1,14 @@
 # Animation graph drivers (docs/anim.md section 5, port/anim/, tests/anim/).
+# 28d4b80 emits the hero's layer command tree; owner comes from Swing OnEnter 132f260.
+hook anim_emit 28d4b80
+  when rcx in hero_runtime
+  pre regs
+  pre runtime rcx 0x470
+  pre entries r8 count:r9d:16 0x300
+  pre stk rsp 0x40
+  post regs
+  post commands_header @rdx 0x40
+  post commands [@rdx+0x10] bytes:w[@rdx+4] capacity:w[@rdx+6] 0x2000
 #
 # Driver functions: the object before and after the call plus the inputs they read directly. Graph API calls
 # made inside them (hooks below) are replayed by the tests in call order: a port call must match the recorded

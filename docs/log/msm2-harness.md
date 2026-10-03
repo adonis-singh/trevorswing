@@ -836,3 +836,17 @@ callbacks located by vehicle-runtime: Enter165d590/166e2f0/1670b10/1670bd0(task2
 Exit168e950/16952f0/1695d20(task1f0). Vehicle offsetb8 for both;pre/post task,regs,TLS,
 CRT plus pre ped/timer/vehicle/xform/v50/col. Empty exit frame1bb0 is deliberately not
 hooked. Owner static constructor/table evidence in docs/re-gta/vehicles.md. No new take.
+
+## 2026-10-03 21:28 — bounded hero command emission
+
+Swing OnEnter132f260 now retains runtime [[rcx+128]+50]+70 with a twelve-call
+owner budget. anim_emit28d4b80 records only that runtime, including matching
+worker-thread calls; each new entry resets the budget and rec_start clears it.
+Dynamic entry count r9d*16 is bounded at0x300; command bytes come from header
+used/capacity words and are bounded at0x2000. Unreadable or oversized extents
+are absent, with raw registers/header retained. TSREC001 remains unchanged.
+Production fixture:7012 pointer/alignment posts,1004 changing-memory pairs/frame
+ticks,24 owned emission pairs and cross-recording reset all PASS. Foreign owners
+and guarded-page overreads are excluded; native outputs/returns stay exact.
+Full2768-hook union, Python syntax and diff checks PASS. Next natural Swing only;
+no game capture or animation verification claim. Log emission-check.log.

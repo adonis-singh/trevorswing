@@ -184,12 +184,87 @@ static void upload_case() {
     device->Release();
 }
 
+
+struct CommandHeader {
+    uint32_t ignored;
+    uint16_t used, capacity;
+    uint64_t stack;
+    uint8_t* data;
+};
+extern "C" __attribute__((noinline)) uint64_t owned_entry(uint64_t owner) {
+    asm volatile("nop; nop; nop; nop; nop; nop; nop; nop");
+    return owner + 5;
+}
+extern "C" __attribute__((noinline)) uint64_t emitted(uint64_t owner, CommandHeader* h, void*, uint64_t count) {
+    asm volatile("nop; nop; nop; nop; nop; nop; nop; nop");
+    h->used = uint16_t(count * 4);
+    return count + 113;
+}
+struct EmitThread { uint64_t owner; CommandHeader* header; void* entries; uint64_t count; };
+static DWORD WINAPI emit_thread(void* arg) {
+    auto& a = *static_cast<EmitThread*>(arg);
+    if (emitted(a.owner, a.header, a.entries, a.count) != a.count + 113) fatal("emitted return changed");
+    return 0;
+}
+static void emission_case() {
+    FILE* f = fopen((g_repo + "\\emission.spec").c_str(), "w");
+    fprintf(f, "hook hero_entry %llx\n  keep runtime rcx 12\n  pre owner reg:rcx 8\n"
+               "hook emit %llx\n  when rcx in runtime\n  pre regs\n"
+               "  pre entries r8 count:r9d:16 0x20\n"
+               "  post header @rdx 0x18\n"
+               "  post commands [@rdx+0x10] bytes:w[@rdx+4] capacity:w[@rdx+6] 0x10\n"
+               "  post result reg:rax 8\n",
+            (unsigned long long)((uintptr_t)&owned_entry - g_image_base),
+            (unsigned long long)((uintptr_t)&emitted - g_image_base));
+    fclose(f);
+    load_spec(g_repo + "\\emission.spec");
+    auto* pages = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x2000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    DWORD old;
+    VirtualProtect(pages + 0x1000, 0x1000, PAGE_NOACCESS, &old);
+    memset(pages, 0x67, 0x1000);
+    uint8_t data[32]; memset(data, 0x39, sizeof(data));
+    CommandHeader header{0, 0, 16, 0, data};
+    rec_start("emission");
+    const float dt = 1.0f / 60;
+    on_frame_tick(reinterpret_cast<const uint8_t*>(&dt), sizeof(dt));
+    // Calls before owner activation and to foreign runtimes never appear.
+    EmitThread a{0x1234, &header, pages + 0x1000 - 32, 1};
+    emit_thread(&a);
+    for (int cycle = 0; cycle < 2; ++cycle) {
+        if (owned_entry(a.owner) != a.owner + 5) fatal("entry return changed");
+        for (int i = 0; i < 15; ++i) {
+            const uint64_t counts[] = {0, 1, 2, 3, 7, 2};
+            a.count = i == 1 ? 0x100000001ull : counts[i % 6];
+            header.capacity = i % 6 == 3 ? 8 : 16;
+            if (i == 5) header.data = nullptr;
+            else header.data = data;
+            // Cross-thread owner match: budget is global to the owner, not a thread stack scope.
+            HANDLE t = CreateThread(nullptr, 0, emit_thread, &a, 0, nullptr);
+            if (!t || WaitForSingleObject(t, 10000) != WAIT_OBJECT_0) fatal("emission fixture thread failed");
+            CloseHandle(t);
+            const auto saved = a.owner;
+            a.owner = 0x9999; emit_thread(&a); a.owner = saved;
+        }
+    }
+    owned_entry(0);
+    emit_thread(&a);
+    rec_stop();
+    rec_start("emission-restart");
+    on_frame_tick(reinterpret_cast<const uint8_t*>(&dt), sizeof(dt));
+    a.count = 1;
+    emit_thread(&a);
+    rec_stop();
+    VirtualFree(pages, 0, MEM_RELEASE);
+    puts("PASS owned emission fixture: two 12-call budgets, foreign/null owners excluded, bounded pages and native returns");
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 && argc != 3) fatal("usage: post_address.exe <scratch Windows path> [invalid-scope]");
     const std::string invalid = argc == 3 ? argv[2] : "";
     g_repo = argv[1];
     g_image_base = (uintptr_t)GetModuleHandleA(nullptr);
     if (MH_Initialize() != MH_OK) fatal("MinHook initialization failed");
+    if (invalid == "emission") { emission_case(); return 0; }
     if (invalid == "memory") { memory_case(); return 0; }
     if (invalid == "upload") { upload_case(); return 0; }
     const std::string spec = g_repo + "\\post.spec";

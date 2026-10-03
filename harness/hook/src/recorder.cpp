@@ -69,6 +69,7 @@ static void write_hookdef(const Hook& h) {
 
 void rec_start(const std::string& session) {
     if (g_active || g_pending) fatal("rec_start while recording");
+    hooks_reset_owners();
     std::string root = g_repo + "\\data\\recordings";
     CreateDirectoryA(root.c_str(), nullptr);
     std::string dir = root + "\\" + session;
@@ -174,13 +175,15 @@ void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const 
             } else {
                 ok = eval_expr(*d.expr, cur, entry, &a);
             }
-            g_read_buf.resize(d.size);
-            ok = ok && read_memory(a, g_read_buf.data(), d.size);
+            uint32_t size = 0;
+            ok = ok && dump_size(d, cur, entry, &size);
+            g_read_buf.resize(size);
+            ok = ok && (!size || read_memory(a, g_read_buf.data(), size));
             put((uint8_t)ok);
             put((uint8_t)0);
-            put(ok ? d.size : 0u);
+            put(ok ? size : 0u);
             put(a);
-            if (ok) put_bytes(g_read_buf.data(), d.size);
+            if (ok) put_bytes(g_read_buf.data(), size);
         }
         end();
     }

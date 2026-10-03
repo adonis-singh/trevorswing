@@ -113,3 +113,40 @@ assert all(not memory.frames[i].dt for i in (2, 3))
 assert all(not frame.dt or len(frame.dt) == 8 for frame in memory.frames)
 print("PASS 1004 memory pre/post pairs + frame ticks: freed/protected/guarded reads absent, "
       "concurrent readable bytes exact, native return73 unchanged")
+
+with open(scratch / "emission.log", "w") as log:
+    subprocess.run(["wine", str(REPO / "build/hook/post_address.exe"),
+                    "Z:" + str(scratch).replace("/", "\\"), "emission"], env=env, stdout=log, stderr=log, check=True)
+rec = recording.load(scratch / "data/recordings/emission")
+msm2.merge_specs([scratch / "emission.spec"])
+pre, checked = {}, 0
+for c in rec.calls:
+    h = rec.hooks[c.hook]
+    if h.name != "emit":
+        continue
+    ids = {d.id: d.label for d in h.dumps if d.phase == c.phase}
+    ds = {ids[d.id]: d for d in c.dumps}
+    if c.phase == 0:
+        r = recording.regs(ds["regs"].data)
+        assert r["rcx"] == 0x1234
+        n = r["r9"] & 0xffffffff
+        d = ds["entries"]
+        assert d.ok == (n <= 2)
+        assert d.data == b"\x67" * (n * 16) if d.ok else not d.data
+        pre[c.seq] = (n, r["r9"])
+    else:
+        n, full = pre.pop(c.seq)
+        hdr = ds["header"].data
+        used, capacity = struct.unpack_from("<HH", hdr, 4)
+        assert used == n * 4 and capacity in (8, 16)
+        ptr = struct.unpack_from("<Q", hdr, 16)[0]
+        d = ds["commands"]
+        assert d.ok == (n * 4 <= min(16, capacity) and (ptr != 0 or n == 0))
+        assert d.data == b"\x39" * (n * 4) if d.ok else not d.data
+        assert struct.unpack("<Q", ds["result"].data)[0] == full + 113
+        checked += 1
+assert checked == 24 and not pre
+print("PASS hero-only emission: 24 paired calls, resets budget per entry, cross-thread matches, guarded extent checks")
+
+assert not recording.load(scratch / "data/recordings/emission-restart").calls
+print("PASS recording restart clears owner identity and budget")

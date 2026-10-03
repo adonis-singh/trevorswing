@@ -58,6 +58,10 @@ must treat the hooks of one address as one group.
       dt   <expr> <size>             (frame hooks only) dt bytes for the FRAME record
       max_calls_per_frame <n>        record only the first n calls per frame (1..65535), for
                                      high-frequency hooks such as leaf math functions
+      keep <owner> <expr> <budget>   save a nonzero identity from a recorded call; reset its budget
+                                     (1..65535). A later keeper replaces that identity.
+      when <expr> in <owner>         record only matching nonzero identities while the owner budget
+                                     remains; matches on any thread consume it. rec_start clears owners.
       within <parent>               record only inside a recorded <parent> call on the same thread;
                                      parent must have post dumps and a different RVA. Keeps every nested
                                      helper of selected/capped parent calls; excludes unselected parents
@@ -77,13 +81,22 @@ must treat the hooks of one address as one group.
 
 Address expressions: `atom (('+'|'-') number)*` where an atom is a register (`rcx`, `r8`, ...), `@reg`
 (the register's value at function entry, for post dumps), `img` (runtime image base), or `[expr]`
-(read a u64 at expr). Numbers are C literals (`0x404`, `16`). Examples: `rcx+0x598`, `@rdx`,
+(read a u64 at expr). `b[expr]`, `w[expr]`, `d[expr]` read 1, 2, 4 bytes; `eax` through `r15d`
+mask registers to their low 32 bits. Numbers are C literals (`0x404`, `16`). Examples: `rcx+0x598`, `@rdx`,
 `[[rcx+0x10]]` (hero world matrix via the actor pointer), `img+0xc10e6e8`.
 
 `entry:<expr>` on a post dump preserves the whole evaluated address, including dereferences. Use it when
 the callee overwrites an output-pointer stack slot or changes a pointer chain; `[@rsp+0x30]` preserves rsp
 but still reads the stack slot at return. Saved addresses belong to each pending call, including nested
 calls and multiple hooks at one address. The pointed bytes are always read at return, not copied at entry.
+
+Memory dumps can add `count:<expr>:<stride>` or `bytes:<expr>` before the final size,
+plus optional `capacity:<expr>` (capacity in bytes). The final size is the hard maximum;
+the CALL payload records the actual length, preserving TSREC001. Zero length is readable
+and empty. An unreadable extent, overflow, used size above capacity, or size above the
+maximum marks the dump absent; keep the source header/registers to report the reason.
+For example, `pre entries r8 count:r9d:16 0x300` and
+`post commands [@rdx+0x10] bytes:w[@rdx+4] capacity:w[@rdx+6] 0x2000`.
 
 Post dumps work by rewriting the return address to a stub and keeping the real one on a per-thread
 shadow stack (`src/stubs.S`, `src/hooks.cpp`). xmm registers are only available through `regs` dumps.

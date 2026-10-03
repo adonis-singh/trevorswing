@@ -12,7 +12,7 @@ extern "C" {
 }
 
 struct Term {
-    enum Op : uint8_t { Reg, Img, Add, Deref } op;
+    enum Op : uint8_t { Reg, Reg32, Img, Add, Deref } op;
     uint8_t reg;
     bool entry;  // '@reg': register value at function entry (for post dumps)
     int64_t imm;
@@ -28,11 +28,23 @@ static uint32_t g_frame_dt_size;
 
 static CRITICAL_SECTION g_hooks_cs;
 static std::vector<Hook*> g_hooks;
+struct Owner { std::string name; uint64_t value; uint32_t budget, remaining; };
+static CRITICAL_SECTION g_owner_cs;
+static std::vector<Owner*> g_owners;
+static Owner* owner_named(const std::string& name) {
+    for (auto* o : g_owners) if (o->name == name) return o;
+    auto* o = new Owner{name, 0, 0, 0};
+    g_owners.push_back(o);
+    return o;
+}
 static uint32_t g_next_id = 1;
 static uint16_t g_next_dump = 1;
 
 static const char* kRegs[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
                                 "r8",  "r9",  "r10", "r11", "r12", "r13", "r14", "r15"};
+
+static const char* kRegs32[16] = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi",
+                                  "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"};
 
 // ---- address expressions:  expr := atom (('+'|'-') number)* ;  atom := reg | @reg | img | '[' expr ']'
 struct Parser {
@@ -42,13 +54,14 @@ struct Parser {
     [[noreturn]] void fail(const char* why) { fatal("bad expression '%s': %s", src.c_str(), why); }
     void expr(std::vector<Term>& out) {
         ws();
-        if (*s == '[') {
-            s++;
+        if (*s == '[' || ((*s == 'b' || *s == 'w' || *s == 'd') && s[1] == '[')) {
+            const uint8_t width = *s == '[' ? 8 : *s == 'b' ? 1 : *s == 'w' ? 2 : 4;
+            s += width == 8 ? 1 : 2;
             expr(out);
             ws();
             if (*s != ']') fail("missing ]");
             s++;
-            out.push_back({Term::Deref, 0, false, 0});
+            out.push_back({Term::Deref, width, false, 0});
         } else {
             bool entry = false;
             if (*s == '@') { entry = true; s++; }
@@ -59,10 +72,13 @@ struct Parser {
                 out.push_back({Term::Img, 0, false, 0});
             } else {
                 int r = -1;
-                for (int i = 0; i < 16; i++)
+                Term::Op op = Term::Reg;
+                for (int i = 0; i < 16; i++) {
                     if (id == kRegs[i]) r = i;
+                    if (id == kRegs32[i]) r = i, op = Term::Reg32;
+                }
                 if (r < 0) fail("unknown register");
-                out.push_back({Term::Reg, (uint8_t)r, entry, 0});
+                out.push_back({op, (uint8_t)r, entry, 0});
             }
         }
         for (;;) {
@@ -139,15 +155,57 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
     for (const Term& t : e) {
         switch (t.op) {
             case Term::Reg: v = (t.entry ? entry : cur).gpr[t.reg]; break;
+            case Term::Reg32: v = (t.entry ? entry : cur).gpr[t.reg] & 0xffffffff; break;
             case Term::Img: v = g_image_base; break;
             case Term::Add: v += (uint64_t)t.imm; break;
-            case Term::Deref:
-                if (!read_memory(v, &v, sizeof v)) return false;
+            case Term::Deref: {
+                uint64_t value = 0;
+                if (!read_memory(v, &value, t.reg)) return false;
+                v = value;
                 break;
+            }
         }
     }
     *out = v;
     return true;
+}
+
+bool dump_size(const Dump& d, const Ctx& cur, const Ctx& entry, uint32_t* out) {
+    *out = d.size;
+    if (!d.size_expr) return true;
+    uint64_t count = 0, capacity = d.size;
+    if (!eval_expr(*d.size_expr, cur, entry, &count) ||
+        (d.capacity_expr && !eval_expr(*d.capacity_expr, cur, entry, &capacity)) ||
+        count > d.size / d.stride || count > capacity / d.stride) return false;
+    *out = uint32_t(count * d.stride);
+    return true;
+}
+
+void hooks_reset_owners() {
+    if (g_owners.empty()) return;
+    EnterCriticalSection(&g_owner_cs);
+    for (auto* o : g_owners) o->value = 0, o->remaining = 0;
+    LeaveCriticalSection(&g_owner_cs);
+}
+
+static bool owned_call(Hook* h, const Ctx& c) {
+    if (!h->owner && h->keep.empty()) return true;
+    EnterCriticalSection(&g_owner_cs);
+    for (auto& [o, expr] : h->keep) {
+        uint64_t value = 0;
+        const bool ok = eval_expr(*expr, c, c, &value);
+        o->value = ok ? value : 0;
+        o->remaining = value && ok ? o->budget : 0;
+    }
+    bool ok = true;
+    if (h->owner) {
+        uint64_t value = 0;
+        auto* o = h->owner;
+        ok = eval_expr(*h->owner_expr, c, c, &value) && value && value == o->value && o->remaining;
+        if (ok) --o->remaining;
+    }
+    LeaveCriticalSection(&g_owner_cs);
+    return ok;
 }
 
 // ---- per-thread shadow stack of pending post-calls
@@ -307,7 +365,7 @@ extern "C" void* ts_on_pre(Hook* first, Ctx* c) {
         if (!from_callers(h, caller)) continue;
         if (h->watch_expr) watch_on_call(h, *c);
         uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
-        if (!rec_active() || !recorded_within(h) || !take_slot(h)) continue;
+        if (!rec_active() || !recorded_within(h) || !take_slot(h) || !owned_call(h, *c)) continue;
         rec_call(*h, 0, seq, *c, *c);
         if (!has_post(h)) continue;
         if (!p) {
@@ -369,6 +427,7 @@ int load_spec(const std::string& path) {
     static bool inited = false;
     if (!inited) {
         InitializeCriticalSection(&g_hooks_cs);
+        InitializeCriticalSection(&g_owner_cs);
         g_tls = TlsAlloc();
         inited = true;
     }
@@ -423,6 +482,23 @@ int load_spec(const std::string& path) {
                 h->callers.push_back({lo, hi});
             }
             if (h->callers.empty()) fatal("%s:%d: callers without ranges", path.c_str(), lineno);
+        } else if (w == "keep") {
+            if (fresh.empty()) fatal("%s:%d: keep before hook", path.c_str(), lineno);
+            std::string name, expr, extra;
+            uint32_t budget = 0;
+            if (!(ls >> name >> expr >> budget) || (ls >> extra) || !budget || budget > 65535)
+                fatal("%s:%d: expected keep <owner> <expr> <budget1..65535>", path.c_str(), lineno);
+            auto* o = owner_named(name);
+            if (o->budget && o->budget != budget) fatal("%s:%d: conflicting owner budget", path.c_str(), lineno);
+            o->budget = budget;
+            fresh.back()->keep.push_back({o, parse_expr(expr)});
+        } else if (w == "when") {
+            if (fresh.empty()) fatal("%s:%d: when before hook", path.c_str(), lineno);
+            std::string expr, in, name, extra;
+            if (!(ls >> expr >> in >> name) || in != "in" || (ls >> extra) || fresh.back()->owner)
+                fatal("%s:%d: expected when <expr> in <owner>", path.c_str(), lineno);
+            fresh.back()->owner = owner_named(name);
+            fresh.back()->owner_expr = parse_expr(expr);
         } else if (w == "within") {
             if (fresh.empty()) fatal("%s:%d: within before any hook", path.c_str(), lineno);
             std::string parent, extra;
@@ -454,22 +530,41 @@ int load_spec(const std::string& path) {
                 if (tok.size() < 3) fatal("%s:%d: expected <label> <expr> <size>", path.c_str(), lineno);
                 d.label = tok[0];
                 d.size = (uint32_t)strtoul(tok.back().c_str(), nullptr, 0);
-                for (size_t i = 1; i + 1 < tok.size(); i++) d.expr_text += (i > 1 ? " " : "") + tok[i];
-                if (d.expr_text.compare(0, 4, "reg:") == 0) {
+                std::string address;
+                d.stride = 1;
+                for (size_t i = 1; i + 1 < tok.size(); i++) {
+                    const auto& t = tok[i];
+                    if (t.compare(0, 6, "count:") == 0) {
+                        auto split = t.find_last_of(':');
+                        if (split <= 6 || d.size_expr) fatal("%s:%d: invalid dynamic count", path.c_str(), lineno);
+                        d.size_expr = parse_expr(t.substr(6, split - 6));
+                        d.stride = uint32_t(strtoul(t.c_str() + split + 1, nullptr, 0));
+                    } else if (t.compare(0, 6, "bytes:") == 0) {
+                        if (d.size_expr) fatal("%s:%d: duplicate dynamic extent", path.c_str(), lineno);
+                        d.size_expr = parse_expr(t.substr(6));
+                    } else if (t.compare(0, 9, "capacity:") == 0) {
+                        if (d.capacity_expr) fatal("%s:%d: duplicate capacity", path.c_str(), lineno);
+                        d.capacity_expr = parse_expr(t.substr(9));
+                    } else address += (address.empty() ? "" : " ") + t;
+                    d.expr_text += (d.expr_text.empty() ? "" : " ") + t;
+                }
+                if (!d.stride || (d.capacity_expr && !d.size_expr))
+                    fatal("%s:%d: invalid dynamic extent/capacity", path.c_str(), lineno);
+                if (address.compare(0, 4, "reg:") == 0) {
                     d.kind = 2;
-                    d.regs = parse_reg_list(d.expr_text);
+                    d.regs = parse_reg_list(address);
                     uint32_t total = 0;
                     for (auto& r : d.regs) total += r.second;
-                    if (w == "dt" || total != d.size)
+                    if (w == "dt" || d.size_expr || total != d.size)
                         fatal("%s:%d: register list is %u bytes, size says %u", path.c_str(), lineno, total, d.size);
                 } else {
-                    d.entry_addr = d.expr_text.compare(0, 6, "entry:") == 0;
+                    d.entry_addr = address.compare(0, 6, "entry:") == 0;
                     if (d.entry_addr && w != "post")
                         fatal("%s:%d: entry: address requires a post dump", path.c_str(), lineno);
-                    d.expr = parse_expr(d.entry_addr ? d.expr_text.substr(6) : d.expr_text);
+                    d.expr = parse_expr(d.entry_addr ? address.substr(6) : address);
                 }
                 if (w == "dt") {
-                    if (!h->frame || d.size > 64) fatal("%s:%d: dt needs a frame hook and size <= 64", path.c_str(), lineno);
+                    if (!h->frame || d.size > 64 || d.size_expr) fatal("%s:%d: dt needs a frame hook and size <= 64", path.c_str(), lineno);
                     h->dt_dump = (int)h->dumps.size();
                 }
             }
@@ -478,6 +573,8 @@ int load_spec(const std::string& path) {
             fatal("%s:%d: unknown directive %s", path.c_str(), lineno, w.c_str());
         }
     }
+    for (Hook* h : fresh)
+        if (h->owner && !h->owner->budget) fatal("%s: owner %s has no keep producer", path.c_str(), h->owner->name.c_str());
     EnterCriticalSection(&g_hooks_cs);
     for (Hook* h : fresh) {
         if (h->within_name.empty()) continue;

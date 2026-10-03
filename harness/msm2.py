@@ -420,7 +420,7 @@ def merge_specs(paths):
             elif w == "hook":
                 name, rva, flag = line[1], int(line[2], 16), line[3:] == ["frame"]
                 assert len(line) == 3 or flag, f"{where}: bad hook line"
-                cur = hooks.setdefault(name, {"name": name, "rva": rva, "frame": flag, "max": None, "watch": None, "within": None, "dumps": {},
+                cur = hooks.setdefault(name, {"name": name, "rva": rva, "frame": flag, "max": None, "watch": None, "within": None, "keep": {}, "when": None, "dumps": {},
                                               "callers": set(), "all_callers": False, "where": where})
                 assert (cur["rva"], cur["frame"]) == (rva, flag), \
                     f"{where}: hook {name} {rva:x} conflicts with hook {name} {cur['rva']:x} at {cur['where']}"
@@ -435,6 +435,16 @@ def merge_specs(paths):
                 v = " ".join(line[1:])
                 assert cur["watch"] in (None, v), f"{where}: watch {v!r} vs {cur['watch']!r}"
                 cur["watch"] = v
+            elif w == "keep":
+                assert cur is not None and len(line) == 4, f"{where}: expected keep <owner> <expr> <budget>"
+                assert 0 < int(line[3]) <= 65535, f"{where}: invalid owner budget"
+                text = " ".join(line)
+                assert cur["keep"].setdefault(line[1], text) == text, f"{where}: conflicting keep producer"
+            elif w == "when":
+                assert cur is not None and len(line) == 4 and line[2] == "in", f"{where}: expected when <expr> in <owner>"
+                text = " ".join(line)
+                assert cur["when"] in (None, text), f"{where}: conflicting owner filter"
+                cur["when"] = text
             elif w == "within":
                 assert cur is not None and len(line) == 2, f"{where}: expected within <parent> after a hook"
                 assert cur["within"] in (None, line[1]), f"{where}: conflicting within parents"
@@ -458,6 +468,14 @@ def merge_specs(paths):
         for h, callers in occ:
             h["all_callers"] |= not callers
             h["callers"] |= callers
+    owners = {}
+    for h in hooks.values():
+        for name, keep in h["keep"].items():
+            budget = int(keep.split()[-1])
+            assert owners.setdefault(name, budget) == budget, f"{h['where']}: conflicting owner budget"
+    for h in hooks.values():
+        if h["when"]:
+            assert h["when"].split()[-1] in owners, f"{h['where']}: unknown owner producer"
     watched = [h["name"] for h in hooks.values() if h["watch"]]
     assert len(watched) <= 1, f"more than one watch (DR0 only): {watched}"
     for h in hooks.values():
@@ -477,6 +495,9 @@ def merge_specs(paths):
             out.append(f"  max_calls_per_frame {h['max']}")
         if h["watch"]:
             out.append(f"  watch {h['watch']}")
+        out += [f"  {v}" for v in h["keep"].values()]
+        if h["when"]:
+            out.append(f"  {h['when']}")
         if h["within"]:
             out.append(f"  within {h['within']}")
         if not h["all_callers"]:

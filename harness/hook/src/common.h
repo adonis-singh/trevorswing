@@ -30,6 +30,9 @@ struct Dump {
     uint32_t size;
     std::string label, expr_text;
     std::vector<Term>* expr;
+    std::vector<Term>* size_expr;  // dynamic count/byte extent, checked against size (the recorded maximum)
+    std::vector<Term>* capacity_expr;
+    uint32_t stride;
     bool entry_addr;  // post entry:<expr>: resolve the address before the callee changes pointed memory
     std::vector<std::pair<uint16_t, uint8_t>> regs;  // kind 2: (offset in Ctx, bytes) per listed register
 };
@@ -50,9 +53,14 @@ struct Hook {
     std::string within_name;  // spec 'within': record only inside a selected parent call on this thread
     Hook* within;
     std::vector<Term>* watch_expr;  // spec 'watch': address evaluated at the first call, nullptr = none
+    std::vector<std::pair<struct Owner*, std::vector<Term>*>> keep;
+    struct Owner* owner;
+    std::vector<Term>* owner_expr;
     Hook* next;  // next hook installed at the same address (all share the first one's detour)
 };
 
+void hooks_reset_owners();
+bool dump_size(const Dump& d, const Ctx& cur, const Ctx& entry, uint32_t* out);
 int load_spec(const std::string& path);  // installs hooks; returns number of new hooks
 std::vector<Hook*> hooks_snapshot();
 bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uint64_t* out);
