@@ -409,6 +409,11 @@ int main(int argc,char** argv) {
         entityInput.g[4]=rootRsp;entityInput.g[1]=i%3;entityInput.g[2]=i%3;
         entityInput.x[kind?1:0]=simd::set_ss(i%2?std::bit_cast<float>(uint32_t(rng())):1.0f/30);
         if(kind>=4)setupLeaf(entityInput);
+        if(currentRoot==0x1003f60) {
+            constexpr uint32_t edges[]={0,0x80000000,0x7f800000,0xff800000,0x7fc00000,0x7fa12345,1,0x80000001,0x00800000,0x80800000,0x3f800000,0xbf800000};
+            if(i%17<std::size(edges))entityInput.x[1]=simd::set_ss(std::bit_cast<float>(edges[i%17]));
+            wr<uint32_t>(ptr(heap.fragmentConfig)+0x28,edges[(i/17)%std::size(edges)]);
+        }
         const auto input=entityInput;const auto before=heap;const auto initialGlobals=saveGlobals();const auto stackBefore=stack;
         events.clear();simd::setcsr(i&1?0x9f80:0x1f80);entityTarget=base+roots[kind];entityNativeInvoke();entityOutput.g[4]-=8;
         const auto expected=heap;const auto expectedGlobals=saveGlobals();const auto expectedEvents=events;const auto expectedStack=stack;
