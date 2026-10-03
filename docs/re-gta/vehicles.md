@@ -21,10 +21,19 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   base -1; bike/submarine/seaplane go through obfuscated jumps). Slot 3 = post-load: car 0xe1ea60 (+0x38 flag string
   -> +0x3c), bike 0xe1e9f0 (+0x18/+0x1c/+0x34/+0x38/+0x50 deg->rad, +0x20 = 1/+0x18), flying 0xe1ea40 (+0x80..+0x8c
   deg->rad), special flight 0xe1eaa0 (+0xb4 -> +0xb8).
-- Runtime writes after load (not located): CHandlingData +0x140 (a float, 246 entries), +0x148 (pointer, 20 entries),
-  TRAILER's centre of mass z and its CTrailerHandlingData +0x14/+0x18.
+- Model stream-in setup 0x1337d50 reads handling index model+0x4b8 and class (model+0x548 &31).
+  It updates 23 class-statistic records (20 bytes each) at .data0x471da34, count0x471dc00.
+  Derived speed 0x134b400 writes CHandlingData+0x140, using drag/drive force and subtype1 flight
+  constants, clamped by model kind+0x340 and handling limits. +0x148's pointer writer remains unlocated.
+- 0x1337f16 compares model+0x18 against .data0x4713cc0 (cbb2be0e, model trailers). On match,
+  handling COMz+0x28 becomes -1; if subtype7 exists, spring+0x14 becomes -36 and damping+0x18
+  becomes30. These are runtime model writes, not handling.meta conversions.
 - Import: engine/importer/Vehicles.cs, check engine/tools/vehicle/handling_check.py: 826/827 CHandlingData and
-  2,439/2,440 sub-handling objects byte-exact against the live game (TRAILER is the exception).
+  2,439/2,440 sub-handling objects byte-exact against the live game before model setup (including125
+  skipped weapon bodies counted as passes by that checker). Runtime setup shared5e9368837:
+ 827/827 handling and2315/2315 compared nonweapon subhandling records exact. Pointer slots/runtime+140
+  remain excluded from this live fixture; native model-setup oracle includes+140 and all other writes,
+ 200000 cases/1.2M checks/0. See docs/log/vehicle-runtime.md for fixture limitations and boot dependency.
 
 ## CVehicle / CWheel offsets used so far
 

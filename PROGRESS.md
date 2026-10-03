@@ -922,3 +922,13 @@ existing manager1.4M/0, fresh installed entry414/3726/0; live manager hosting op
 
 
 2026-10-03 20:05 engine-render: camera-up published through world/native suit projection and CPU occlusion. Sharedd6bfebdfa12 frames PASS, validation clean;8 default-up snapshots byte-identical. Viewed native-scene/rolled/sheet.jpg: skyline and both heroes rotate together under supplied up. Rolled light bounds68,986 points/0. Shader-source index806a03288 checks all1003 native names/26,793,048 bytes0 plus source invalidation; first suit frame ~6.7/7.0s→2.7/3.0s. Game up/log feed stays lead-owned; diagnostic only.
+
+## 2026-10-03 20:08 — Vehicle model handling setup (vehicle-runtime)
+
+Shared5e9368837 Linux/Windows PASS; native1337d50/134b400 oracle200000 cases/1200000 checks/0,
+whole model/handling/subhandling/class-statistic writes. Installed-cache native comparison1654/0.
+The trailers model setup explains all three old TRAILER differences:COMz=-1,spring=-36,damping=30.
+Compared live handling now827/827 and nonweapon subhandling2315/2315;125 weapon bodies excluded,
+as are existing pointer/runtime+140 live-fixture exclusions. Native oracle does compare+140.
+Boot/model streaming and Game driving remain open; no whole-session/visual acceptance.
+Evidence:docs/log/vehicle-runtime.md and data/scratch/vehicle-runtime/handling/oracle.log.
