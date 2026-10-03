@@ -8,3 +8,12 @@ add_test(NAME simd_test COMMAND simd_test --check ${CMAKE_CURRENT_SOURCE_DIR}/na
 add_executable(simd_atomic128 atomic128.cpp)
 target_include_directories(simd_atomic128 PRIVATE ${CMAKE_SOURCE_DIR}/engine/include)
 add_test(NAME simd_atomic128 COMMAND simd_atomic128)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/stos.inc
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/stos_emit.py ${CMAKE_CURRENT_BINARY_DIR}/stos.inc
+    DEPENDS stos_emit.py ${CMAKE_SOURCE_DIR}/engine/tools/lift.py)
+  add_executable(stos_test stos.cpp ${CMAKE_CURRENT_BINARY_DIR}/stos.inc)
+  target_include_directories(stos_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+  add_test(NAME stos_test COMMAND stos_test)
+endif()

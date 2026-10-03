@@ -691,6 +691,14 @@ class Lifter:
         if m == "pause" and self.prog.pause:
             E(self.prog.pause)
             return
+        stores = {f"rep stos{suffix}": bits for suffix, bits in (("b", 8), ("w", 16), ("d", 32), ("q", 64))}
+        if m in stores and i.addr_size == 8:
+            # Win64 requires DF0; MSM2 audio4dc0ebb uses REP STOSD. String stores
+            # preserve comparison flags and RAX; every element passes through P().
+            bits = stores[m]
+            E(f"while (g[1]) {{ wr<{UTYPE[bits]}>(g[7], static_cast<{UTYPE[bits]}>(g[0])); "
+              f"g[7] += {bits // 8}; --g[1]; }}")
+            return
         strings = {f"{rep} {op}{suffix}": (op, bits)
                    for rep, op in (("repne", "scas"), ("repe", "cmps"))
                    for suffix, bits in (("b", 8), ("w", 16), ("d", 32), ("q", 64))}
