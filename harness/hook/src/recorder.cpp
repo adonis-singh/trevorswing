@@ -16,6 +16,7 @@ static volatile LONG g_active;
 static bool g_pending;  // started; calls are recorded from the first FRAME record on (a frame boundary)
 static uint64_t g_frames;
 static std::vector<uint8_t> g_buf;
+static std::vector<uint8_t> g_read_buf;  // reused under g_cs; serialized only after an entire checked read
 
 bool rec_active() { return g_active != 0; }
 
@@ -173,12 +174,13 @@ void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const 
             } else {
                 ok = eval_expr(*d.expr, cur, entry, &a);
             }
-            ok = ok && readable(a, d.size);
+            g_read_buf.resize(d.size);
+            ok = ok && read_memory(a, g_read_buf.data(), d.size);
             put((uint8_t)ok);
             put((uint8_t)0);
             put(ok ? d.size : 0u);
             put(a);
-            if (ok) put_bytes((const void*)a, d.size);
+            if (ok) put_bytes(g_read_buf.data(), d.size);
         }
         end();
     }

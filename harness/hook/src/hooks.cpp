@@ -108,25 +108,24 @@ static std::vector<Term>* parse_expr(const std::string& text) {
     return out;
 }
 
-static thread_local uint64_t t_rbase, t_rend;  // last readable region seen by this thread
-
 bool readable(uint64_t addr, uint64_t size) {
     uint64_t end = addr + size;
     if (end < addr) return false;
     while (addr < end) {
-        if (addr >= t_rbase && addr < t_rend) {
-            addr = t_rend;
-            continue;
-        }
         MEMORY_BASIC_INFORMATION mbi;
         if (!VirtualQuery((void*)addr, &mbi, sizeof mbi)) return false;
         if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || mbi.Protect == 0)
             return false;
-        t_rbase = (uint64_t)mbi.BaseAddress;
-        t_rend = t_rbase + mbi.RegionSize;
-        addr = t_rend;
+        addr = (uint64_t)mbi.BaseAddress + mbi.RegionSize;
     }
     return true;
+}
+
+bool read_memory(uint64_t addr, void* out, uint64_t size) {
+    SIZE_T got = 0;
+    // Permissions can change after VirtualQuery; the checked copy reports failure without native dereferences.
+    return readable(addr, size) &&
+           ReadProcessMemory(GetCurrentProcess(), (const void*)addr, out, size, &got) && got == size;
 }
 
 bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uint64_t* out) {
@@ -137,8 +136,7 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
             case Term::Img: v = g_image_base; break;
             case Term::Add: v += (uint64_t)t.imm; break;
             case Term::Deref:
-                if (!readable(v, 8)) return false;
-                v = *(const uint64_t*)v;
+                if (!read_memory(v, &v, sizeof v)) return false;
                 break;
         }
     }
@@ -214,8 +212,7 @@ void xinput_frame_tick() {
     if (g_frame_dt) {
         static const Ctx zero{};
         uint64_t a;
-        if (eval_expr(*g_frame_dt, zero, zero, &a) && readable(a, g_frame_dt_size)) {
-            memcpy(dt, (void*)a, g_frame_dt_size);
+        if (eval_expr(*g_frame_dt, zero, zero, &a) && read_memory(a, dt, g_frame_dt_size)) {
             dt_len = g_frame_dt_size;
         }
     }
@@ -285,8 +282,7 @@ static void frame_hook_tick(const Hook* h, const Ctx* c) {
     if (h->dt_dump >= 0) {
         const Dump& d = h->dumps[h->dt_dump];
         uint64_t a;
-        if (eval_expr(*d.expr, *c, *c, &a) && readable(a, d.size)) {
-            memcpy(dt, (void*)a, d.size);
+        if (eval_expr(*d.expr, *c, *c, &a) && read_memory(a, dt, d.size)) {
             dt_len = d.size;
         }
     }

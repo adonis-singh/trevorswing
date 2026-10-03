@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 uintptr_t g_image_base;
 std::string g_repo, g_hook_dir;
@@ -80,12 +81,75 @@ extern "C" __attribute__((noinline)) uint64_t scoped_parent(uint64_t tag) {
     return scoped_leaf(tag) + scoped_leaf(tag + 1);
 }
 
+extern "C" __attribute__((noinline)) uint64_t page_call(uint64_t) {
+    asm volatile("nop; nop; nop; nop; nop; nop; nop; nop");
+    return 73;
+}
+static uint8_t* page;
+static volatile LONG changing;
+static DWORD WINAPI permissions(void*) {
+    DWORD old;
+    while (changing) {
+        VirtualProtect(page, 0x1000, PAGE_NOACCESS, &old);
+        Sleep(0);
+        VirtualProtect(page, 0x1000, PAGE_READWRITE, &old);
+        Sleep(0);
+    }
+    return 0;
+}
+static void memory_case() {
+    FILE* f = fopen((g_repo + "\\memory.spec").c_str(), "w");
+    if (!f) fatal("cannot write memory spec");
+    fprintf(f, "hook page %llx frame\n  dt rcx 8\n  pre bytes rcx 0x1000\n"
+               "  pre pointed [rcx] 8\n  post result reg:rax 8\n",
+            (unsigned long long)((uintptr_t)&page_call - g_image_base));
+    fclose(f);
+    load_spec(g_repo + "\\memory.spec");
+    page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    auto* child = VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!page || !child) fatal("VirtualAlloc failed");
+    memset(page, 0x5a, 0x1000);
+    memset(child, 0x6b, 0x1000);
+    *reinterpret_cast<uint64_t*>(page) = reinterpret_cast<uint64_t>(child);
+    const auto call = [] {
+        if (page_call(reinterpret_cast<uint64_t>(page)) != 73) fatal("memory hook changed native return");
+    };
+    rec_start("memory");
+    call();
+    if (!readable(reinterpret_cast<uint64_t>(child), 0x1000)) fatal("child unreadable before free");
+    VirtualFree(child, 0, MEM_RELEASE);
+    if (readable(reinterpret_cast<uint64_t>(child), 0x1000)) fatal("freed page accepted by cached permissions");
+    call();
+    DWORD old;
+    if (!readable(reinterpret_cast<uint64_t>(page), 0x1000)) fatal("page unreadable before protect");
+    VirtualProtect(page, 0x1000, PAGE_NOACCESS, &old);
+    if (readable(reinterpret_cast<uint64_t>(page), 8)) fatal("protected page accepted by cached permissions");
+    call();
+    VirtualProtect(page, 0x1000, PAGE_READWRITE | PAGE_GUARD, &old);
+    call();
+    MEMORY_BASIC_INFORMATION mbi;
+    VirtualQuery(page, &mbi, sizeof mbi);
+    if (!(mbi.Protect & PAGE_GUARD)) fatal("recorder consumed native guard page");
+    VirtualProtect(page, 0x1000, PAGE_READWRITE, &old);
+    changing = 1;
+    HANDLE worker = CreateThread(nullptr, 0, permissions, nullptr, 0, nullptr);
+    if (!worker) fatal("permissions thread failed");
+    for (int i = 0; i < 1000; ++i) call();
+    changing = 0;
+    WaitForSingleObject(worker, INFINITE);
+    CloseHandle(worker);
+    rec_stop();
+    VirtualFree(page, 0, MEM_RELEASE);
+    puts("PASS freed/protected/guarded reads, 1000 concurrent permission changes, native returns intact");
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 && argc != 3) fatal("usage: post_address.exe <scratch Windows path> [invalid-scope]");
     const std::string invalid = argc == 3 ? argv[2] : "";
     g_repo = argv[1];
     g_image_base = (uintptr_t)GetModuleHandleA(nullptr);
     if (MH_Initialize() != MH_OK) fatal("MinHook initialization failed");
+    if (invalid == "memory") { memory_case(); return 0; }
     const std::string spec = g_repo + "\\post.spec";
     FILE* f = fopen(spec.c_str(), "w");
     if (!f) fatal("cannot write spec");

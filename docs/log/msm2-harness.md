@@ -662,3 +662,16 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Render world's native2c62bc0 adds pre ctx1200,renderCfg c144158/560,hdrCfg c0b28e8/34,view[rdx+650]/1e00,
   atmosphere[rdx+658]/700 and post world @rcx/4a0 plus registers. No large shadow dumps added.
 - Updated2763-hook union parses with exact labels and no conflicts; no dedicated capture for these inputs.
+
+### 2026-10-03 15:20 — Reproduce and repair stale MSM2 recorder permissions
+
+- Production MSM2 fixture reproduced `freed page accepted by cached permissions` before the fix.
+  Expressions,ranges and frame dt used the same cached VirtualQuery/raw pointer pattern as GTA's AV.
+- Query current protections and use checked ReadProcessMemory for expression dereferences,range copies and
+  both frame dt readers. Ranges serialize a reusable checked buffer,never the live pointer; partial/failed
+  reads remain explicitly unreadable/absent. Exact TSREC001 and entry-frozen pointer semantics unchanged.
+- Existing production parser/stubs/recorder fixture passes7012 posts,including10 misaligned entries,recursive/
+  shared hooks and scoped helpers. New memory mode passes1004 pre/post pairs +1004 frame ticks:freed child
+  unreadable,protected/guarded ranges and dt absent,guard preserved,1000 concurrent protection changes
+  survive; readable4096-byte ranges exact,native return73 unchanged. `make -C harness/hook check` PASS.
+  Logs scratch/msm2-harness/post-address/{memory-before,memory,check-safe-read}.log; no game retake.

@@ -69,3 +69,37 @@ print(f"PASS {checked} posts: overwritten stack pointers, recursive pointer chai
       f"10 misaligned entries; {unreadable} unreadable entry addresses retained; "
       f"{len(parents)} capped parents/{len(leaves)} scoped helpers, foreign-thread helpers excluded; "
       "4 invalid scope specs rejected")
+
+with open(scratch / "memory.log", "w") as log:
+    subprocess.run(["wine", str(REPO / "build/hook/post_address.exe"),
+                    "Z:" + str(scratch).replace("/", "\\"), "memory"],
+                   env=env, stdout=log, stderr=log, check=True)
+memory = recording.load(scratch / "data/recordings/memory")
+pre, returns = [], []
+for call in memory.calls:
+    hook = memory.hooks[call.hook]
+    labels = {dump.id: dump.label for dump in hook.dumps}
+    dumps = {labels[d.id]: d for d in call.dumps}
+    if call.phase == 1:
+        returns.append(struct.unpack("<Q", dumps["result"].data)[0])
+        continue
+    raw, pointed = dumps["bytes"], dumps["pointed"]
+    if raw.ok:
+        assert len(raw.data) == 4096 and raw.data[8:] == b"\x5a" * 4088
+    else:
+        assert not raw.data
+    if pointed.ok:
+        assert pointed.data == b"\x6b" * 8
+    else:
+        assert not pointed.data
+    pre.append((raw, pointed))
+assert len(pre) == len(returns) == 1004 and set(returns) == {73}
+assert pre[0][0].ok and pre[0][1].ok
+assert all(not pointed.ok for _, pointed in pre[1:])
+assert all(not pre[i][0].ok for i in (2, 3))
+assert any(not raw.ok for raw, _ in pre[4:]), "concurrent unreadable ranges were not exercised"
+assert len(memory.frames) == 1004
+assert all(not memory.frames[i].dt for i in (2, 3))
+assert all(not frame.dt or len(frame.dt) == 8 for frame in memory.frames)
+print("PASS 1004 memory pre/post pairs + frame ticks: freed/protected/guarded reads absent, "
+      "concurrent readable bytes exact, native return73 unchanged")
