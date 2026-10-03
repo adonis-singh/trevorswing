@@ -272,3 +272,30 @@ fixed-native-basis.json are under scratch/host-integration/camera.
 External previous-camera activation API is published7c0f3d703; narrow
 Seed/ported initial-entry wiring still awaits lead ownership ACK. The API
 native blend oracle is50048 view/FOV words0; it is not yet a live entry fix.
+
+
+## 10-03 23:41 — Actual recorder/plugin device clock proof
+
+Harness exit-device-clock-1003 completed with original device proof pads and
+published recorder3975abf22/plugin clock code. Native3401..4024 covers all624
+rows:0 PAD/watch mismatches,0 missing native/plugin rows,identical start/end;
+all24 Y rows exact. SETNEXT75 calls0;659 positive history snapshots and a true
+native timed edge. Native enter/exit1204 pairs,0 incomplete; memory4.394GB,
+0 skipped. Final onfoot/upright,no fall/ragdoll. Viewed9-frame sheet: Trevor
+gets into the Sultan,gets out,and stands beside it. No forced leave task.
+Authored dt consumer is the unit oracle; traversal was inactive in this take.
+Actual clock-audit.json/session.json/spec/PAD and original bytes are retained.
+
+The concrete next diagnostic contract is scratch/host-integration/
+device-phase1-contract.json: frozen prior charge lifecycle pads,420charge,
+90walk,192enter,210drive,252exit; native clock N per phase, actual>=2seconds
+upright after landing, Sultan spawned relative to actual after-walk pose as in
+the prior lifecycle. Natural traversal seed, no forced transition/task recovery.
+Harness alone writes/runs capture. External camera entry wiring remains its
+required published dependency; no matching standing MSM2 reference/READY yet.
+
+Prepared scratch/camera/external-entry.patch (69lines, shared source unchanged)
+for lead review/ownership ACK: defaultfalse Seed flag, natural GTA true,
+recorded Swing/Wall false; previous native node queued on placeCamera and
+consumed once after World bind before first CameraEnter/cameraFrame. The
+existing actual-native blend API is50048 words0. Do not apply before ACK.
