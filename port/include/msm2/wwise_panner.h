@@ -1,0 +1,21 @@
+// Native direction basis4dbf2d0, zero-spread directions4dc4540 and pair panning4dbe1d0.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <span>
+
+namespace msm2::wwise {
+using PanVector = std::array<float, 4>;
+using PanBasis = std::array<float, 9>;
+PanBasis DirectionBasis(const std::array<float, 3>& direction);
+// 4dca600: writes xyz only; native fourth lanes retain their prior values. In-place is supported.
+void TransformDirections(std::span<const PanVector> input, const std::array<float, 3>& direction,
+                         std::span<PanVector> output);
+void ZeroSpreadDirections(const std::array<float, 3>& direction, std::span<PanVector> output);
+struct SpeakerEdge { uint16_t angle, channel; };  // native channel-order record,4 bytes
+// Pair inverse matrices come from native speaker-cache setup; edges contain one extra wrap entry.
+// Accumulates power, not amplitude. The caller applies sample normalization and square root.
+void PanDirection(std::span<const std::array<float, 4>> inversePairs,
+                  std::span<const SpeakerEdge> edges, const std::array<float, 3>& direction,
+                  float gain, std::span<float> output);
+}  // namespace msm2::wwise

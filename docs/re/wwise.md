@@ -439,3 +439,12 @@ and layouts outside the original table domain throw, never substitute a panner.
 Original complete helpers including real UCRT memset pass400k cases/600k guarded
 matrix comparisons0. Source panning, device speaker caches and Player integration
 remain pending.
+
+`wwise_panner.h` adds native4dbf2d0 direction basis,4dca600 transforms (xyz writes,
+fourth lane untouched),4dc4540 zero-spread direction samples and4dbe1d0 horizontal
+speaker-pair powers. Basis normalization/near-axis fallback and pair half-plane
+selection preserve IEEE comparisons and original operation order; power adds to
+the two mapped channels in order, including identical indices. Full400k-case
+oracle compares basis,transform,in-place,zero-spread and pair powers:2M checks0,
+both native and portable. Native speaker-cache construction and the enclosing
+spread/normalization/square-root dispatch4dc5690 remain required before mixing.

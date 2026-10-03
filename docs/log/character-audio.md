@@ -98,3 +98,21 @@ shared publication pending. No float arithmetic in these helpers: coefficients
 are copied bitwise. Source-position panner4dc5690 remains open (2292 instructions,
 cache/speaker configuration dependencies in pan3d-core.asm). No centered-mix
 fallback or positioned-playback claim.
+
+Matrices b33dbdf41 publishede480ecfac Linux/Windows PASS; shared
+wwise_matrix_oracle600k whole matrices0 (shared-matrix.log).
+
+## 2026-10-03 20:40 — Directional panning math
+
+Added native direction rotation4dbf2d0, sample transform4dca600, zero-spread
+sample generation4dc4540 and horizontal pair power4dbe1d0. Direction rotation
+preserves near-axis,zero,NaN/signed-zero branches; transform preserves fourth
+lanes and original unrolled operand order,in-place too. Pair selection uses exact
+native half-plane tests and last-pair fallback; epsilon,power normalization and
+ordered possibly-aliased channel accumulation preserved. Native source/output
+speaker caches remain caller inputs; no hardcoded stereo pan law.
+Native+portable each400k cases/2M whole-output checks0 (panner-{oracle,portable}.log).
+Original arithmetic runs; only Windows small-stack probe bypassed for Linux.
+Shared publication pending. Next device horizontal pair builder4dc1f20, which
+uses existing SinCosF-compatible packed CRT routine5067ac3; then spread samples
+and full4dc5690 dispatch. The larger panner and Player lifecycle remain open.
