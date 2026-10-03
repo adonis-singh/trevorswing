@@ -41,8 +41,28 @@ lift() {  # rva name signature [lift.py args]
   local rva=$1 name=$2 sig=$3
   local output=$S/lift.$rva.inc
   shift 3
+  local complete=()
+  local vehicle_clip_coverage_fd
+  if [[ "$rva" == f7a350 ]]; then
+    # Native162b9d0/162ca90 timing, three clip slots and deferred release: vehicle_entry_oracle.
+    exec {vehicle_clip_coverage_fd}< <(python3 - <<'PY'
+import sys
+sys.path.insert(0, 'gta-re')
+import capstone
+from gta5 import BASE, img
+im = img()
+md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+for routine in (0x162b9d0, 0x162ca90):
+    begin, end = im.func_of(routine, root=False)
+    for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
+        print(f'{ins.address - BASE:x}')
+PY
+)
+    complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
+  fi
   python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --rdata-global --gs gTeb --rsp-arg \
-    "${EXECUTED[@]}" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > "$output"
+    "${EXECUTED[@]}" "${complete[@]}" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > "$output"
+  [[ -z "${vehicle_clip_coverage_fd:-}" ]] || exec {vehicle_clip_coverage_fd}<&-
   mv "$output" engine/src/traffic/lifted/$rva.inc
 }
 lift dd2140 liftedVehicleAI 'rcx:ptr,rdx:u64,xmm2:f32->void'

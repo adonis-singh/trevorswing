@@ -20,4 +20,14 @@ uint64_t constructEnterTask(uint64_t rsp, uint64_t task, const EnterTaskInput& i
 // Native165c0a0 releases references and clip/resource owners. The task allocation remains caller-owned;
 // release requires bound native services and must follow removal from the owning ped/task scheduler.
 void destroyEnterTask(uint64_t rsp, uint64_t task);
+struct ExitTaskInput {
+    uint64_t vehicle{};
+    std::array<uint32_t, 3> parameters{};
+    float scalar4{};
+    uint64_t reference{};
+    int32_t index6{-1};
+};
+// Native1647000 on a caller-owned aligned0x1f0-byte allocation and entry stack. Requires the live
+// boot config table and bound native services; owning ped, scheduling and vehicle exit remain separate.
+uint64_t constructExitTask(uint64_t rsp, uint64_t task, const ExitTaskInput& input);
 }  // namespace tse::veh

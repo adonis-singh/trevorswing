@@ -11,13 +11,31 @@
 #include <random>
 
 template<class T> void put(void* destination, T value) { std::memcpy(destination, &value, sizeof value); }
+namespace { uint64_t imageBase; }
+uint64_t G(uint64_t rva) { return imageBase + rva; }
+uint64_t liftCode(uint64_t address) { return address - imageBase; }
+[[noreturn]] void liftBadTarget(uint64_t site, uint64_t target) {
+    std::fprintf(stderr, "entry untranslated target %llx at %llx\n",
+                 (unsigned long long)target, (unsigned long long)site);
+    std::exit(2);
+}
+[[noreturn]] void liftUnreached(uint64_t site) { liftBadTarget(site, site); }
 
 struct ReferenceState {
     alignas(16) std::array<uint8_t, 0x40> pool{};
     alignas(16) std::array<uint8_t, 0x200> nodes{};
     alignas(16) std::array<uint8_t, 0x30> vehicle{}, reference{};
     alignas(16) std::array<uint8_t, 0x220> resource{};
+    alignas(16) std::array<uint8_t, 0x60> clip{};
+    alignas(16) std::array<uint8_t, 0x30> clipParent{};
+    alignas(16) std::array<uint8_t, 0x90> clipManager{};
     bool operator==(const ReferenceState&) const = default;
+};
+struct ExitConfigState {
+    alignas(16) std::array<uint8_t, 0x40> table{};
+    std::array<uint64_t, 4> buckets{};
+    std::array<std::array<uint8_t, 0x30>, 3> entries{};
+    bool operator==(const ExitConfigState&) const = default;
 };
 
 int main(int argc, char** argv) {
@@ -25,6 +43,7 @@ int main(int argc, char** argv) {
     const uint64_t cases = argc == 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
+    imageBase = image.base;
     using Native = void*(__attribute__((ms_abi)) *)(void*, void*, int32_t, int32_t,
                                                    const void*, float, float, void*, const void*);
     const auto native = reinterpret_cast<Native>(image.va(0x164b4b0));
@@ -32,6 +51,8 @@ int main(int argc, char** argv) {
     using NativeRegister = void(__attribute__((ms_abi)) *)(void*, void*);
     const auto nativeDestroy = reinterpret_cast<NativeDestroy>(image.va(0x165c0a0));
     const auto nativeRegister = reinterpret_cast<NativeRegister>(image.va(0x33f90));
+    using NativeExit = void*(__attribute__((ms_abi)) *)(void*, void*, const void*, float, void*, int32_t);
+    const auto nativeExit = reinterpret_cast<NativeExit>(image.va(0x1647000));
     tse::traffic::BootTrafficServices services;
     tse::traffic::TrafficServiceScope serviceScope(services);
     alignas(16) std::array<uint8_t, 0x2a0> allocation{}, initial{}, expected{};
@@ -39,6 +60,9 @@ int main(int argc, char** argv) {
     const uint64_t rsp = reinterpret_cast<uint64_t>(stack.data() + stack.size() - 0x100 + 8);
     const uint64_t task = reinterpret_cast<uint64_t>(allocation.data() + 16);
     ReferenceState references{}, beforeReferences{}, expectedReferences{};
+    ExitConfigState config{}, beforeConfig{};
+    alignas(16) std::array<uint8_t, 0x210> exitAllocation{}, initialExit{}, expectedExit{};
+    const uint64_t exitTask = reinterpret_cast<uint64_t>(exitAllocation.data() + 16);
     // Native1388f0/138920 skip the OS critical section when its header is zero.
     put(reinterpret_cast<void*>(image.va(0x2e97430)), uint64_t(0));
     std::mt19937_64 rng(0x164b4b0);
@@ -118,6 +142,26 @@ int main(int argc, char** argv) {
         put(references.resource.data() + 0x210, uint32_t(2 + rng() % 100));
         put(reinterpret_cast<void*>(task + 0x160), resourcePresent
             ? reinterpret_cast<uint64_t>(references.resource.data()) : uint64_t(0));
+        for (auto& byte : references.clip) byte = uint8_t(rng());
+        for (auto& byte : references.clipParent) byte = uint8_t(rng());
+        for (auto& byte : references.clipManager) byte = uint8_t(rng());
+        put(references.clip.data() + 0x48, uint32_t(2 + rng() % 100));
+        put(references.clip.data() + 0x28, (i & 8)
+            ? reinterpret_cast<uint64_t>(references.clipParent.data()) : uint64_t(0));
+        put(references.clipParent.data() + 0x10, uint32_t(2 + rng() % 100));
+        put(reinterpret_cast<void*>(task + 0x40), (i & 16)
+            ? reinterpret_cast<uint64_t>(references.clip.data()) : uint64_t(0));
+        put(reinterpret_cast<void*>(task + 0x60), uint32_t(i % 5));
+        const uint32_t time = uint32_t(rng());
+        put(reinterpret_cast<void*>(task + 0x64), time);
+        put(reinterpret_cast<void*>(image.va(0x2e97268)), i & 32 ? time + 1 : time);
+        put(reinterpret_cast<void*>(task + 0x70), reinterpret_cast<uint64_t>(references.clipManager.data()));
+        put(references.clipManager.data() + 0x20, uint64_t(0));
+        put(references.clipManager.data() + 0x28, uint64_t(0));
+        put(references.clipManager.data() + 0x30, uint64_t(0));
+        put(references.clipManager.data() + 0x20 + (i % 3) * 8, task + 0x40);
+        // Native deferred-release flag keeps the manager's remaining slots live; no replacement manager call.
+        put(reinterpret_cast<void*>(task + 0x7a), uint8_t(0x40));
         initial = allocation;
         beforeReferences = references;
         nativeDestroy(reinterpret_cast<void*>(task));
@@ -132,7 +176,54 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "entry lifecycle case%llu task/input/registry differs\n", (unsigned long long)i);
             return 1;
         }
+        for (auto& byte : config.table) byte = uint8_t(rng());
+        for (auto& entry : config.entries) for (auto& byte : entry) byte = uint8_t(rng());
+        const uint16_t bucketCount = uint16_t(i % 5);
+        config.buckets.fill(0);
+        put(config.table.data() + 0x30, reinterpret_cast<uint64_t>(config.buckets.data()));
+        put(config.table.data() + 0x38, bucketCount);
+        constexpr uint32_t configKey = 0xb8db31cf;
+        for (unsigned n = 0; n < config.entries.size(); ++n) {
+            put(config.entries[n].data(), n == 2 && i % 3 ? configKey : configKey ^ (n + 1));
+            put(config.entries[n].data() + 0x28, n == 2 ? uint64_t(0)
+                : reinterpret_cast<uint64_t>(config.entries[n + 1].data()));
+        }
+        put(config.entries[2].data() + 0x20, uint8_t(i & 1 ? 2 : 0));
+        put(config.entries[2].data() + 0x24, uint32_t(i & 2 ? 2 : 3));
+        put(config.entries[2].data() + 0x18, uint8_t(i & 4 ? 0 : 127));
+        if (bucketCount) config.buckets[configKey % bucketCount] = reinterpret_cast<uint64_t>(config.entries.data());
+        put(reinterpret_cast<void*>(image.va(0x29c76f0)), reinterpret_cast<uint64_t>(config.table.data()));
+        beforeConfig = config;
+        for (auto& byte : exitAllocation) byte = uint8_t(rng());
+        initialExit = exitAllocation;
+        tse::veh::ExitTaskInput exitInput{};
+        exitInput.vehicle = input.vehicle;
+        exitInput.reference = input.reference;
+        exitInput.parameters = input.parameters;
+        exitInput.scalar4 = std::bit_cast<float>(uint32_t(rng()));
+        exitInput.index6 = std::bit_cast<int32_t>(uint32_t(rng()));
+        std::array<uint8_t, sizeof exitInput> beforeExitInput{};
+        std::memcpy(beforeExitInput.data(), &exitInput, sizeof exitInput);
+        beforeReferences = references;
+        const auto exitResult = reinterpret_cast<uint64_t>(nativeExit(reinterpret_cast<void*>(exitTask),
+            reinterpret_cast<void*>(exitInput.vehicle), exitInput.parameters.data(), exitInput.scalar4,
+            reinterpret_cast<void*>(exitInput.reference), exitInput.index6));
+        expectedExit = exitAllocation;
+        expectedReferences = references;
+        exitAllocation = initialExit;
+        references = beforeReferences;
+        const auto portExitResult = tse::veh::constructExitTask(rsp, exitTask, exitInput);
+        checks += 5;
+        if (exitResult != exitTask || portExitResult != exitResult || exitAllocation != expectedExit ||
+            std::memcmp(exitAllocation.data(), initialExit.data(), 16) ||
+            std::memcmp(exitAllocation.data() + 0x200, initialExit.data() + 0x200, 16) ||
+            std::memcmp(&exitInput, beforeExitInput.data(), sizeof exitInput) ||
+            references != expectedReferences || config != beforeConfig) {
+            std::fprintf(stderr, "exit constructor case%llu return/task/input/registry/config differs\n",
+                         (unsigned long long)i);
+            return 1;
+        }
     }
-    std::printf("vehicle_entry_oracle:%llu native-reference constructors+releases/%llu return+guarded-task+input+registry checks/0\n",
+    std::printf("vehicle_entry_oracle:%llu native-reference enter/release/exit cases/%llu return+guarded-task+input+registry+config checks/0\n",
                 (unsigned long long)cases, (unsigned long long)checks);
 }

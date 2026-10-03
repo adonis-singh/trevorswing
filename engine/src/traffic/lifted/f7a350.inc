@@ -58904,6 +58904,7 @@ static void f162b9d0(Cpu& c) {
     }
     // 162ba04: jbe 0x14162ba10
     if (cf || zf) goto L162ba10;
+L162ba06:
     // 162ba06: and eax, 0xffff0000
     { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(4294901760)) & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;
@@ -58940,43 +58941,56 @@ L162ba10:
     // 162ba24: jne 0x14162ba6a
     if (!zf) goto L162ba6a;
     // 162ba26: mov r9d, dword ptr [rip + 0x186b83b]
-    liftUnreached(0x162ba26);
+    g[9] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97268ull)))) & 0xffffffffull;
     // 162ba2d: mov edi, 2
-    liftUnreached(0x162ba2d);
+    g[7] = (static_cast<uint64_t>(0x2ull)) & 0xffffffffull;
     // 162ba32: cmp r9d, dword ptr [rsi + 0x24]
-    liftUnreached(0x162ba32);
+    { uint64_t a = (g[9] & 0xffffffffull), b = static_cast<uint64_t>(rd<uint32_t>((g[6] + 0x24ull))), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+    }
     // 162ba36: ja 0x14162ba5e
-    liftUnreached(0x162ba36);
+    if (!cf && !zf) goto L162ba5e;
     // 162ba38: jmp 0x14162ba6a
-    liftUnreached(0x162ba38);
+    goto L162ba6a;
 L162ba3a:
     // 162ba3a: mov edi, dword ptr [rip + 0x186b828]
-    liftUnreached(0x162ba3a);
+    g[7] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97268ull)))) & 0xffffffffull;
     // 162ba40: mov edx, 4
-    liftUnreached(0x162ba40);
+    g[2] = (static_cast<uint64_t>(0x4ull)) & 0xffffffffull;
     // 162ba45: cmp edi, dword ptr [rsi + 0x24]
-    liftUnreached(0x162ba45);
+    { uint64_t a = (g[7] & 0xffffffffull), b = static_cast<uint64_t>(rd<uint32_t>((g[6] + 0x24ull))), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+    }
     // 162ba48: ja 0x14162ba06
-    liftUnreached(0x162ba48);
+    if (!cf && !zf) goto L162ba06;
     // 162ba4a: jmp 0x14162ba10
-    liftUnreached(0x162ba4a);
+    goto L162ba10;
 L162ba4c:
     // 162ba4c: mov r9d, dword ptr [rip + 0x186b815]
-    liftUnreached(0x162ba4c);
+    g[9] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97268ull)))) & 0xffffffffull;
     // 162ba53: mov edi, 4
-    liftUnreached(0x162ba53);
+    g[7] = (static_cast<uint64_t>(0x4ull)) & 0xffffffffull;
     // 162ba58: cmp r9d, dword ptr [rsi + 0x24]
-    liftUnreached(0x162ba58);
+    { uint64_t a = (g[9] & 0xffffffffull), b = static_cast<uint64_t>(rd<uint32_t>((g[6] + 0x24ull))), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+    }
     // 162ba5c: jbe 0x14162ba6a
-    liftUnreached(0x162ba5c);
+    if (cf || zf) goto L162ba6a;
+L162ba5e:
     // 162ba5e: and eax, 0xffff0000
-    liftUnreached(0x162ba5e);
+    { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(4294901760)) & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+      g[0] = (r) & 0xffffffffull;
+    }
     // 162ba63: or eax, edi
-    liftUnreached(0x162ba63);
+    { uint64_t a = (g[0] & 0xffffffffull), b = (g[7] & 0xffffffffull), r = (a | b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+      g[0] = (r) & 0xffffffffull;
+    }
     // 162ba65: mov dword ptr [rsi + 0x20], eax
-    liftUnreached(0x162ba65);
+    wr<uint32_t>((g[6] + 0x20ull), static_cast<uint32_t>((g[0] & 0xffffffffull)));
     // 162ba68: mov edx, edi
-    liftUnreached(0x162ba68);
+    g[2] = ((g[7] & 0xffffffffull)) & 0xffffffffull;
 L162ba6a:
     // 162ba6a: cmp edx, 2
     { uint64_t a = (g[2] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(2)) & 0xffffffffull), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
@@ -59015,11 +59029,11 @@ L162ba89:
     // 162ba91: jne 0x14162ba9e
     if (!zf) goto L162ba9e;
     // 162ba93: mov rax, qword ptr [rcx]
-    liftUnreached(0x162ba93);
+    g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1])));
     // 162ba96: mov edx, 1
-    liftUnreached(0x162ba96);
+    g[2] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 162ba9b: call qword ptr [rax + 0x30]
-    liftUnreached(0x162ba9b);
+    { uint64_t t = liftCode(rd<uint64_t>((g[0] + 0x30ull))); g[4] -= 8; wr<uint64_t>(g[4], G(0x162ba9eull)); liftDispatch(c, 0x162ba9b, t); g[4] += 8; }
 L162ba9e:
     // 162ba9e: test rdi, rdi
     { uint64_t a = (g[7] & ~0ull), b = (g[7] & ~0ull), r = (a & b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
@@ -59036,13 +59050,13 @@ L162ba9e:
     // 162baa7: jne 0x14162bab7
     if (!zf) goto L162bab7;
     // 162baa9: mov rax, qword ptr [rdi]
-    liftUnreached(0x162baa9);
+    g[0] = static_cast<uint64_t>(rd<uint64_t>((g[7])));
     // 162baac: mov rcx, rdi
-    liftUnreached(0x162baac);
+    g[1] = (g[7] & ~0ull);
     // 162baaf: mov edx, 1
-    liftUnreached(0x162baaf);
+    g[2] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 162bab4: call qword ptr [rax + 0x30]
-    liftUnreached(0x162bab4);
+    { uint64_t t = liftCode(rd<uint64_t>((g[0] + 0x30ull))); g[4] -= 8; wr<uint64_t>(g[4], G(0x162bab7ull)); liftDispatch(c, 0x162bab4, t); g[4] += 8; }
 L162bab7:
     // 162bab7: mov qword ptr [rsi], 0
     wr<uint64_t>((g[6]), static_cast<uint64_t>(static_cast<uint64_t>(0x0ull)));
@@ -86401,17 +86415,21 @@ static void f162ca90(Cpu& c) {
     // 162caa0: je 0x14162cab9
     if (zf) goto L162cab9;
     // 162caa2: cmp qword ptr [rsi + 0x28], rax
-    liftUnreached(0x162caa2);
+    { uint64_t a = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x28ull))), b = (g[0] & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
+    }
     // 162caa6: je 0x14162cabd
-    liftUnreached(0x162caa6);
+    if (zf) goto L162cabd;
     // 162caa8: cmp qword ptr [rsi + 0x30], rax
-    liftUnreached(0x162caa8);
+    { uint64_t a = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x30ull))), b = (g[0] & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
+    }
     // 162caac: jne 0x14162cb5e
-    liftUnreached(0x162caac);
+    if (!zf) goto L162cb5e;
     // 162cab2: mov edx, 2
-    liftUnreached(0x162cab2);
+    g[2] = (static_cast<uint64_t>(0x2ull)) & 0xffffffffull;
     // 162cab7: jmp 0x14162cac2
-    liftUnreached(0x162cab7);
+    goto L162cac2;
 L162cab9:
     // 162cab9: xor edx, edx
     { uint64_t a = (g[2] & 0xffffffffull), b = (g[2] & 0xffffffffull), r = (a ^ b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
@@ -86420,8 +86438,9 @@ L162cab9:
     }
     // 162cabb: jmp 0x14162cac2
     goto L162cac2;
+L162cabd:
     // 162cabd: mov edx, 1
-    liftUnreached(0x162cabd);
+    g[2] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
 L162cac2:
     // 162cac2: movaps xmm3, xmmword ptr [rip + 0xe4e9f7]
     x[3] = ld128(G(0x247b4c0ull));
@@ -86436,12 +86455,13 @@ L162cac2:
     // 162cad9: jne 0x14162cadd
     if (!zf) goto L162cadd;
     // 162cadb: jnp 0x14162cae9
-    liftUnreached(0x162cadb);
+    if (!pf) goto L162cae9;
 L162cadd:
     // 162cadd: movss xmm0, dword ptr [rip + 0xe4e7ff]
     x[0] = simd::load_ss(reinterpret_cast<const float*>(P(G(0x247b2e4ull))));
     // 162cae5: divss xmm0, xmm3
     x[0] = simd::div_ss(x[0], x[3]);
+L162cae9:
     // 162cae9: ucomiss xmm0, xmm1
     { simd::Flags f = simd::comi_ss(x[0], x[1]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 162caec: mov edi, edx
@@ -86449,7 +86469,7 @@ L162cadd:
     // 162caee: jne 0x14162caf2
     if (!zf) goto L162caf2;
     // 162caf0: jnp 0x14162cb26
-    liftUnreached(0x162caf0);
+    if (!pf) goto L162cb26;
 L162caf2:
     // 162caf2: test byte ptr [rax + 0x39], 0x80
     { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[0] + 0x39ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(128)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
@@ -86482,7 +86502,7 @@ L162caf2:
     goto L162cb2c;
 L162cb26:
     // 162cb26: mov word ptr [rax + 0x20], 4
-    liftUnreached(0x162cb26);
+    wr<uint16_t>((g[0] + 0x20ull), static_cast<uint16_t>(static_cast<uint64_t>(0x4ull)));
 L162cb2c:
     // 162cb2c: mov rax, qword ptr [rsi + rdi*8 + 0x20]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[6] + g[7] * 8 + 0x20ull)));
@@ -86502,12 +86522,13 @@ L162cb2c:
     goto L162cb55;
 L162cb4a:
     // 162cb4a: movss dword ptr [rsi + rdi*4 + 0x70], xmm2
-    liftUnreached(0x162cb4a);
+    simd::store_ss(reinterpret_cast<float*>(P((g[6] + g[7] * 4 + 0x70ull))), x[2]);
     // 162cb50: mov byte ptr [rsi + rdi + 0x6c], 3
-    liftUnreached(0x162cb50);
+    wr<uint8_t>((g[6] + g[7] * 1 + 0x6cull), static_cast<uint8_t>(static_cast<uint64_t>(0x3ull)));
 L162cb55:
     // 162cb55: mov qword ptr [rsi + rdi*8 + 0x20], 0
     wr<uint64_t>((g[6] + g[7] * 8 + 0x20ull), static_cast<uint64_t>(static_cast<uint64_t>(0x0ull)));
+L162cb5e:
     // 162cb5e: add rsp, 0x28
     { uint64_t a = (g[4] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(40)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;

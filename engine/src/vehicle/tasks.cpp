@@ -18,6 +18,7 @@ void callTaskRelease(LiftCpu& cpu, uint64_t routine, uint64_t entryRsp) {
     cpu.g[4] = callerRsp;
 }
 #include "task_cleanup.inc"
+#include "task_construction.inc"
 }
 uint64_t constructEnterTask(uint64_t rsp, uint64_t task, const EnterTaskInput& input) {
     const uint64_t parameters = reinterpret_cast<uint64_t>(input.parameters.data());
@@ -33,5 +34,13 @@ uint64_t constructEnterTask(uint64_t rsp, uint64_t task, const EnterTaskInput& i
 }
 void destroyEnterTask(uint64_t rsp, uint64_t task) {
     f165c0a0::destroyEnterTask(rsp, reinterpret_cast<const void*>(task));
+}
+uint64_t constructExitTask(uint64_t rsp, uint64_t task, const ExitTaskInput& input) {
+    // Native1647019/21 consume argument5 reference and argument6 integer at entryRSP+28/+30.
+    std::memcpy(reinterpret_cast<void*>(rsp + 0x28), &input.reference, sizeof input.reference);
+    std::memcpy(reinterpret_cast<void*>(rsp + 0x30), &input.index6, sizeof input.index6);
+    return f1647000::constructExitTask(rsp, reinterpret_cast<const void*>(task),
+                                     reinterpret_cast<const void*>(input.vehicle),
+                                     input.parameters.data(), input.scalar4);
 }
 }  // namespace tse::veh
