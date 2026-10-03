@@ -90,7 +90,7 @@ target_link_libraries(tse_compose_oracle tse_core)
 add_test(NAME compose_oracle COMMAND tse_compose_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
          ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc)
 
-add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/physics.cpp src/vehicle/model.cpp src/vehicle/driving.cpp)
+add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/physics.cpp src/vehicle/model.cpp src/vehicle/driving.cpp src/vehicle/handling.cpp)
 target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath tse_traffic tse_simulator msm2port)
 # Vehicle physics vs GTA5_Enhanced's code: vehicle.spec recordings replayed on the mapped dump (original,
 # translation, step loop).
@@ -99,6 +99,10 @@ target_link_libraries(tse_vehphys_replay tsrec tse_vehicle)
 add_executable(tse_driving_task_oracle tests/driving_task_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_driving_task_oracle tse_vehicle)
 add_test(NAME driving_task_oracle COMMAND tse_driving_task_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(tse_model_handling_oracle tests/model_handling_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_model_handling_oracle tsrec tse_vehicle)
+add_test(NAME model_handling_oracle COMMAND tse_model_handling_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
+         200000 ${CMAKE_SOURCE_DIR}/data/engine/vehicles/cache/vehicles.tsc ${CMAKE_SOURCE_DIR}/data/engine/vehicles/live_handling.bin)
 # The vehicle translations on an engine-built vehicle (mapGtaImage + tse::GtaCapture), no dump.
 add_executable(tse_vehicle_host_replay tests/vehicle_host_replay.cpp src/physics/gta_capture.cpp src/core/gta_image.cpp)
 target_include_directories(tse_vehicle_host_replay PRIVATE include)
