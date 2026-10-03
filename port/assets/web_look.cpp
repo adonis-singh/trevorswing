@@ -56,6 +56,8 @@ WebLook LoadWebLook(const assets::Archives& a) {
   pose::Matrix identity{};
   for (uint32_t i = 0; i < 4; ++i) identity.m[i][i] = 1;
   w.coneBind = pose::Run(commands, rig, identity);
+  // Empty(0) builds matrices in rig order but writes no local-pose hash table (only clip ops write it).
+  for (size_t i = 0; i < w.cone.joints.size(); ++i) w.coneBind.hashes[i] = w.cone.joints[i].hash;
   return w;
 }
 
