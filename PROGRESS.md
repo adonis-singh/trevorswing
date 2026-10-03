@@ -1113,6 +1113,20 @@ All previous logged cells remain identical on both1160-row runs; webropes/ground
 Linux/WindowsPASS. Actual live-point native web draw and matching reference remain pending.
 Evidence data/scratch/lead/game-loop/playable andweb-update; details docs/log/lead.md.
 
+## 2026-10-03 22:55 (lead) Actual native Game live web draws
+
+Shared53da4a616 Linux/WindowsPASS feeds simulation-owned live rope spans to Renderer,
+including native generation/index, points, width, tiling and linear flag. Per-step/hero-swap
+span clearing and same-frame native_web_draws/native_web_ropes/native_web_points CSV added.
+Extending only held RT at the same unseeded plaza start produces natural Swing725..825,
+SwingJump826, landing1062, Run/Idle return. Peter/Miles each1280 rows/1279 playing; live
+polylines745..945, one rope with11..80 points. All previous headless CSV cells unchanged;
+ground/web/crawl3/3PASS. Actual37 PNGs each preserve prior motion/playback cells and draw
+10/13 suit meshes plus one native web on sampled rows760..940, zero stale draw counts on
+unrendered rows. Viewed12-frame game-loop/web-render/sheet.jpg: both jump, swing on a thin
+dark web, land, then Idle. No MSM2 reference or Feel/READY claim. Cloth simulation feed,
+previous web spline/knots/cones, full world and matching traversal acceptance remain open.
+
 ## 2026-10-03 21:46 (engine-render) Actual upload commands and GPU completion
 
 5014b6d52:64 DIRECT/COMPUTE buffer uploads1,048,396words0; held actual GPU verifies busy reset/timeout and client-release lifetimes. Buffer BDA9,450,837words0 retained. Native12-frame PNGs exact,Vulkan clean; viewed `native-scene/queue/sheet.jpg`:Peter/Miles crouch/raise arm above sunny/dusk roof,roll intact. Native COM/allocator/event integration remains ambient-owned; monotonic upload signals only, no boot return/Feel. Logs `data/scratch/engine-render/buffer/queue{,-detail}.log`, `native-scene/queue.log`.

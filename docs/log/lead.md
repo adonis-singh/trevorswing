@@ -756,3 +756,36 @@ The sampled running landing1830 is a real transition, not unresolved clip groups
 anim-blend isolated class98901568 clip228ad936 at .0500000007 and actual current1832
 match3744/3744 words. Current exposed pose trails graph next_ by one step;1830 still shows
 preceding transition blend. No forced tag/class/timing change from the diagnostic image.
+
+2026-10-03 22:55 — real live rope snapshots and Game render
+
+The initial17-frame Swing725..741 ends before native SwingProc webTimer0.35s expires;
+read-only GDB confirms no UpdateRope calls. Extending only held RT by120 frames at the
+same start/heading, no state/history seeds or geometry changes, yields1280 rows each:
+1279playing/finite, unchanged first740 rows, Swing725..825→SwingJump826→landing1062→
+Run/Idle return. Native UpdateRope returns202 times each with11..80 finite points and
+positive width. Initial GDB probe attempted missing release DWARF and stopped; corrected
+read-only SystemV argument/layout probe observes the actual rope without injecting state.
+Raw points/native-layout logs remain under game-loop/web-points/web-playable/{peter,miles}.
+
+Game feeds live Rope points/count,width,f870,fixed_count and generation/index to checked
+NativeCharacter.webs. The spans are refreshed each simulation step and cleared before
+hero/traversal replacement; Renderer retains submitted GPU resources. Same-frame actual
+native_web_draws plus simulation rope/point counts are appended to CSV. No replacement
+straight line, web math/shader change or invented draw/source label.
+
+Shared53da4a616 Linux/WindowsPASS,ground_host/webropes_host/wallcrawl_host3/3PASS. Both
+headless1280-row scripts preserve every previous CSVcell; live snapshots745..945, max1
+rope/80points, draw0 and source unrendered. Actual37 PNGs each from540/every20 preserve all
+old motion/playback cells and have10/13 native suit mesh draws on each shown frame plus
+1native web on760/780/800/820/840/860/880/900/920/940. Unrendered rows have0actual draws.
+Vulkan clean. Viewed12-frame web-render/sheet.jpg: both heroes launch from the plaza,
+reach the apex, swing along the pavement on a thin dark web, land thenIdle. Peter1080 is
+still in rolling JumpLand; Miles has already returned to Run there. No matching MSM2
+reference/Feel/READY claim. Exact exe/pad hashes/argv and check.json retain provenance.
+Logs game-loop/web-feed-{headcheck,check,host-tests}.log and web-render-check.log.
+
+Renderer confirms NativeWeb first/static spline only; prior spline/knots/cones remain.
+Next Game milestone is simulation-owned native SuitPose: installed PhysicsConfig and
+ModelsPlaced creation gravity, per-step current/prior matrices even with skipped renders.
+Gravity/Wind messages and bit2 mirror must use actual hosted producers, not inferred values.
