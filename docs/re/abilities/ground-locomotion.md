@@ -200,6 +200,12 @@ lean amount `+0x14c` springs toward 1 or 0 after `+0x154` 0.07 s below 0.2.
   0); +0x728; 0x113b8b0(0); +0x78; +0x1c0; +0xf8(0); +0x1f8; +0x688(0, 0, 0); +0x98; +0x270; +0x3e0(2, 0, 0); +0x6b0;
   +0x740; +0x170(0.2); +0x260(0, 1); +0x4b0; +0x2a8(3, 0x22, 0, 0, 0.2); +0xc8(0.2, 0, 0); +0x720; +0x2a0(0x1622dd14);
   +0x298(0x1622dd14, 0); +0x250; +0x6b8(0); +0x640; then vf23.
+- Idle vf21 reads TimeInPhase separately in allow-idle 0x1361c60, clip-ended 0x1361c20 (unused result),
+  and exit-ready 0x1361ca0. The port preserves all three reads; the oracle logs and varies their answers
+  (shared 3b7b6ba2, 100k cases, 7.7M checks / 0 mismatches). `state_idle_driver` replays vf12/vf20..vf23;
+  shared 4d12b338: repaired Peter ground 79,679 / 0 and dodge 13,720 / 0. Ground's 500 missing derived
+  boundaries and the old 03:54 set's missing helpers/hold/stance dumps still fail, so no whole-set verification.
+  Dispatch follows the recorded vtable, and virtual callees' driver writes are replayed before comparison.
 
 ## Hosting map
 
