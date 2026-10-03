@@ -4,6 +4,7 @@
 // in the recorded order with the recorded arguments.
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 #include "kids.h"
 #include "msm2/abilities_dive.h"
@@ -26,10 +27,12 @@ struct FallEnv final : FallDiveEnv {
   input::ButtonCache in;
   double now;
   float f3a4;
-  bool probe;
+  const char *pressedHook, *heldHook, *holdTimeHook;
+  int nPressed = 0, nHeld = 0, nHoldTime = 0;
   int nSetDive = 0;
-  FallEnv(Kids& k, const st::Node& c, float f3a4, bool probe)
-      : k(k), c(c), now(st::load<double>(c.pre_dump("clock"), 0x18)), f3a4(f3a4), probe(probe) {
+  FallEnv(Kids& k, const st::Node& c, float f3a4, const char* pressed, const char* held, const char* holdTime)
+      : k(k), c(c), now(st::load<double>(c.pre_dump("clock"), 0x18)), f3a4(f3a4),
+        pressedHook(pressed), heldHook(held), holdTimeHook(holdTime) {
     std::memcpy(in.b, c.pre_dump("input").data(), sizeof in.b);
   }
   float ProcessorF3a4() override { return f3a4; }
@@ -41,8 +44,9 @@ struct FallEnv final : FallDiveEnv {
   }
   bool Pressed(uint32_t action, float window) override {
     const bool r = input::ButtonPressed(in, action, window, false, false, now);
-    if (probe)
-      if (auto* q = k.take("in_pressed")) {
+    if (pressedHook)
+      if (auto* q = k.take(pressedHook)) {
+        ++nPressed;
         check_query(q, action);
         k.f32(q, window, q->pre_regs().xmm_f(2), "window");
         k.u32(q, r, q->post_regs().rax & 0xff, "input model");
@@ -51,22 +55,25 @@ struct FallEnv final : FallDiveEnv {
   }
   bool Held(uint32_t action, float minHold, float maxAge, bool mode) override {
     const bool r = input::ButtonHeld(in, action, minHold, maxAge, mode, false, now);
-    if (probe)
-      if (auto* q = k.take("in_held")) {
+    if (heldHook)
+      if (auto* q = k.take(heldHook)) {
+        ++nHeld;
         check_query(q, action);
         k.f32(q, minHold, q->pre_regs().xmm_f(2), "min hold");
         k.f32(q, maxAge, q->pre_regs().xmm_f(3), "max age");
         auto stk = q->pre_dump("stk");
-        k.u32(q, mode, stk[0], "mode");
-        k.u32(q, 0, stk[8], "a6");
+        const size_t offset = std::string_view(heldHook) == "dv_held" ? 0x28 : 0;
+        k.u32(q, mode, stk[offset], "mode");
+        k.u32(q, 0, stk[offset + 8], "a6");
         k.u32(q, r, q->post_regs().rax & 0xff, "input model");
       }
     return r;
   }
   float HoldTime(uint32_t action) override {
     const float r = input::ButtonHoldTime(in, action, now);
-    if (probe)
-      if (auto* q = k.take("in_holdtime")) {
+    if (holdTimeHook)
+      if (auto* q = k.take(holdTimeHook)) {
+        ++nHoldTime;
         check_query(q, action);
         k.f32(q, r, q->post_regs().xmm_f(0), "input model");
       }
@@ -150,11 +157,11 @@ struct AirDiveCheckReplay final : AirDiveCheckEnv {
   }
 };
 
-const std::set<std::string> kFallKids = {"in_pressed", "in_held", "in_holdtime"};
 const std::set<std::string> kTmKids = {"fn_1138d30", "dv_volume", "dv_ready258", "SSM_RequestState"};
 const std::set<std::string> kCheckKids = {"anim_ltime", "fn_f2fcf0", "TM_TransitionFall"};
 const std::set<std::string> kHooks = {"dv_fall",     "dv_tm_airdive", "dv_airdive_check", "dv_airdive_enter",
                                       "dv_trkblock", "in_pressed",    "in_held",          "in_holdtime",
+                                      "bc_pressed", "dv_held",       "dv_holdtime",
                                       "fn_1138d30",  "dv_volume",     "dv_ready258",      "SSM_RequestState",
                                       "anim_ltime",  "fn_f2fcf0",     "TM_TransitionFall"};
 
@@ -170,16 +177,30 @@ int main(int argc, char** argv) {
       std::printf("%s: no dive hooks in spec, skipped\n", dir.c_str());
       continue;
     }
-    st::Tree tree(rec, kHooks);
+    // Native DiveButton12d4a10 return sites; presence of a hook restricted to another caller is not coverage.
+    auto select = [&](std::initializer_list<const char*> names, uint64_t lo, uint64_t hi) -> const char* {
+      for (const char* name : names)
+        if (rec.hook_by_name(name) && ab::hook_covers(dir, name, lo, hi)) return name;
+      return nullptr;
+    };
+    const char* pressed = select({"bc_pressed", "in_pressed"}, 0x12d4a89, 0x12d4a8a);
+    const char* held = select({"dv_held", "in_held"}, 0x12d4ab3, 0x12d4ade);
+    const char* holdTime = select({"dv_holdtime", "in_holdtime"}, 0x12d4aee, 0x12d4aef);
+    std::set<std::string> fallKids, hooks = kHooks;
+    for (const char* name : {"bc_pressed", "in_pressed", "dv_held", "in_held", "dv_holdtime", "in_holdtime"}) hooks.erase(name);
+    for (const char* name : {pressed, held, holdTime})
+      if (name) fallKids.insert(name), hooks.insert(name);
+    st::Tree tree(rec, hooks);
     ts::Checker chk{"abilities_dive " + st::session_name(dir)};
-    const bool probe = rec.hook_by_name("in_pressed") != nullptr;
+    const bool probe = pressed || held || holdTime;
+    int nPressed = 0, nHeld = 0, nHoldTime = 0;
     int nFall = 0, nDiveFrames = 0, nAuto = 0, nTm = 0, nTmOk = 0, nEnter = 0, nCheck = 0, nExit = 0;
 
     for (auto* c : tree.calls("dv_fall")) {
       auto d = st::load<FallDiveLocal>(c->pre_dump("drv"));
       const auto want = st::load<FallDiveLocal>(c->post_dump("drv"));
-      Kids k(*c, kFallKids, chk);
-      FallEnv env(k, *c, want.procF3a4, probe);
+      Kids k(*c, fallKids, chk);
+      FallEnv env(k, *c, want.procF3a4, pressed, held, holdTime);
       const uint8_t trk = st::load<uint8_t>(c->pre_dump("trk"));
       const uint32_t tm7c0 = st::load<uint32_t>(c->pre_dump("tm7c0"));
       const float minh = st::load<float>(c->pre_dump("minh"));
@@ -193,6 +214,7 @@ int main(int argc, char** argv) {
       chk.eq_bytes({(const uint8_t*)&d, sizeof d}, {(const uint8_t*)&want, sizeof want}, "fall driver", c->frame);
       nFall++;
       nDiveFrames += env.nSetDive;
+      nPressed += env.nPressed; nHeld += env.nHeld; nHoldTime += env.nHoldTime;
     }
 
     for (auto* c : tree.calls("dv_tm_airdive")) {
@@ -235,7 +257,9 @@ int main(int argc, char** argv) {
     std::printf("%s: %d fall updates (%d diving, %d auto-dive true), %d TransitionAirDive (%d taken), %d AirDive "
                 "OnEnter, %d CheckTransitions (%d exits)%s\n",
                 st::session_name(dir).c_str(), nFall, nDiveFrames, nAuto, nTm, nTmOk, nEnter, nCheck, nExit,
-                probe ? ", input queries checked against the hooked calls" : "");
+                probe ? ", captured input queries checked" : "");
+    std::printf("  input coverage: Pressed%s %d, Held%s %d, HoldTime%s %d\n", pressed ? "" : " unavailable", nPressed,
+                held ? "" : " unavailable", nHeld, holdTime ? "" : " unavailable", nHoldTime);
     all.add(chk, st::session_name(dir));
   }
   return all.report();
