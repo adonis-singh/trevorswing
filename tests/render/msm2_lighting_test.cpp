@@ -878,7 +878,14 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
       gpu.readTargets(*lighting.outputs[i],actual,depth);
       if(actual[0].size()!=expected[i].size())Fail("native full-frame output size differs");
       size_t targetDifferences=0;
-      for(size_t word=0;word<expected[i].size();++word)++checks,targetDifferences+=actual[0][word]!=expected[i][word];
+      for(size_t word=0;word<expected[i].size();++word) {
+        ++checks;
+        if(actual[0][word]==expected[i][word])continue;
+        if(tested==0&&targetDifferences<3)
+          std::printf("  output%zu word%zu: %08x/%08x (%g/%g)\n",i,word,actual[0][word],expected[i][word],
+                      std::bit_cast<float>(actual[0][word]),std::bit_cast<float>(expected[i][word]));
+        ++targetDifferences;
+      }
       different+=targetDifferences;
       if(targetDifferences)std::printf("  output%zu: %zu differences\n",i,targetDifferences);
     }
