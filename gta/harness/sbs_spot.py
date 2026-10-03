@@ -25,7 +25,7 @@ compared with the MSM2 path. The --refine spots with the fewest rejects, then th
 played again turned by up to 15 deg (2.5 deg steps). Every played spot goes to data/scratch/sidebyside/spots/<cfg>.jsonl;
 the spots no check rejects (engine_paths: tse_game's swing attaches within ATTACH_LAG rows of Peter's and its class
 at each, its wall where Peter's is and its distance from it, its perch target and launch bearing, its camera within
-CAM_DIST_M of MSM2's distance on the first compared row (the first host row, or the window start after a perch), as
+CAM_DIST_M of MSM2's distance on the first host row (sbs_diff's first compared row), as
 many point launches as Peter's over the played rows (a second launch from the perch: launch-port 21:45,
 486.5,-919.5), with zips in the played rows Peter's hand per zip (td +0x83, which also counts the zips) and his
 landing height after them within ZIP_LAND_M (lead 22:01); "abort" where tse_game stops on code not ported yet) are
@@ -41,7 +41,7 @@ perched feet: ledge_m from the nearest LedgePath, its kind, end_m along it from 
 ([tse_game, MSM2] point launches over the played rows), zip_hands ([tse_game, MSM2] hand letters per zip), land_z
 ([tse_game, MSM2] feet height from frame 0 on the first landed row after the last zip),
 wall_gap_m (tse_game's actor from the wall, median over its wall_run rows), cam_dist_m ([tse_game, MSM2] camera
-to pivot on the first compared row), rejects.
+to pivot on the first host row), rejects.
 sbs_host.py probe still checks GTA's own collision on the chosen spots.
 
 A start_perch config is tried on every LS point perch (data/gta/ledgepaths/gta_ledgepaths.tslp, perch type 4, first
@@ -83,7 +83,7 @@ PERCH_LEDGE_M = 0.5  # tse_game's perched feet from that LedgePath (sbs-20261002
 LAUNCH_BEARING_DEG = 2.0  # the plant's turn onto the target beyond Peter's (sbs-20261002-175741: 9.3 deg, root step 48.7)
 ATTACH_LAG = 2  # rows between tse_game's swing attach and Peter's (sbs_diff's state tolerance; sbs-20261003-002051
 # wallrun_side: GTA's buildings give the hunter a point at 135 and Trevor attaches at 146, Peter at 153)
-CAM_DIST_M = 0.5  # tse_game's camera from the pivot vs MSM2's on the first compared row (sbs_diff's cam_dist tolerance;
+CAM_DIST_M = 0.5  # tse_game's camera from the pivot vs MSM2's on the first host row (sbs_diff's cam_dist tolerance;
 # sbs-20261002-232717 charge_jump perch: GTA's collision held the camera at 3.5 m, Peter's 4.43)
 WALL_GAP_M = 1.0  # median actor-to-wall over the wall_run rows (wallrun_up 274.5,-49.5: 0.79, holding 0.5; swing-port
 # 18:43 wallrun_side off GTA's rotated boxes: 1.1-2.1)
@@ -390,7 +390,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     point launch in the window, tse_game's first point_launch frame (None if it does not launch). "rejects" names the
     checks a spot fails (lead 18:21): "class" unless tse_game's graph class two rows after each of its attaches is
     Peter's two rows after his, "attach" unless it attaches as often as Peter, each within ATTACH_LAG rows of his,
-    "camera" unless its camera is within CAM_DIST_M of MSM2's distance on the first compared row, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is and
+    "camera" unless its camera is within CAM_DIST_M of MSM2's distance on the first host row, "wall" unless tse_game is on a wall within WALL_LAG rows of every row Peter is and
     gets onto one within WALL_LAG rows of each row Peter does,
     "wall_gap" unless its actor's median distance from the wall (wall_gap) over its wall_run rows is within WALL_GAP_M, "perch" unless tse_game's feet perch (within PERCH_RUN rows past the window) within PERCH_LEDGE_M of a LedgePath of the kind
     Peter's target has, at least PATH_END_M from its ends, "bearing" unless tse_game launches with launch_bearing within
@@ -422,7 +422,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     cam_pitch = sbs_host.msm2_cam(cfg, pitch_row, "pitch")
     msm2_bearing = None if launch is None else round(msm2_launch_bearing(cfg, launch), 1)
     played = range(1, len(rows))
-    cam_row = max(0 if cfg.get("start_perch") else sbs_host.entry_row(cfg) + 1, cfg["window"][0])
+    cam_row = (0 if cfg.get("start_perch") else sbs_host.entry_row(cfg)) + 1
     m_cam = sbs_host.msm2_cam(cfg, cam_row, "dist")
     m_launches = sum(ex[s]["state"] == "HeroStateZipToPointLaunch" != ex[s - 1]["state"] for s in played)
     m_zips = [s for s in played if ex[s]["state"] == "HeroStateWebZip" != ex[s - 1]["state"]]

@@ -403,8 +403,8 @@ def run(cfg_path: Path) -> None:
         cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
         cam_pitch_want = msm2_cam(cfg, 0, "pitch")
         hand, msm2_m = 0, 0.0
-        # the perch's own geometry holds GTA's camera in (sbs-20261002-232717: 3.5 m, Peter's 4.43), so its distance is
-        # left to sbs_diff's cam_dist over the compared rows
+        # the perch's own geometry holds GTA's camera in (sbs-20261002-232717: 3.5 m, Peter's 4.43): no orbit distance
+        # reaches it, so sbs_diff's cam_dist from row 0 judges it
         cam_dist_want = None
         place(cam_rel, cam_pitch_want)
     else:
