@@ -6,6 +6,16 @@
 #include "../src/core/lifted/crt.h"
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/native_memory.h"
+#ifdef TSE_TRAFFIC_BOOT_ORACLE
+#include "tse/traffic_boot.h"
+uint64_t G(uint64_t rva) { return gd::g_exe.base+rva; }
+uint64_t liftCode(uint64_t p) { return p-gd::g_exe.base; }
+[[noreturn]] void liftBadTarget(uint64_t site,uint64_t target) {
+    std::fprintf(stderr,"traffic boot oracle: unknown target %#llx at %#llx\n",
+        (unsigned long long)target,(unsigned long long)site);std::abort();
+}
+[[noreturn]] void liftUnreached(uint64_t rva) { liftBadTarget(rva,rva); }
+#endif
 extern "C" {
 LiftCpu memoryInput{},memoryOutput{};
 uint64_t memoryHostRsp=0,memoryTarget=0;
@@ -104,6 +114,10 @@ ret
 int main(int argc,char** argv) {
     if(argc!=2&&argc!=3)return 2;
     gd::load_images(argv[1]);
+#ifdef TSE_TRAFFIC_BOOT_ORACLE
+    tse::traffic::BootTrafficServices services;
+    tse::traffic::TrafficServiceScope serviceScope(services);
+#endif
     const uint64_t count=argc==3?std::strtoull(argv[2],nullptr,10):100000;
     if(!count)return 2;
     alignas(64) std::array<uint8_t,16384> bytes,before,expected;
@@ -131,7 +145,18 @@ int main(int argc,char** argv) {
         // Both entries have the native caller's return address; only callee effects are compared.
         std::memcpy(stack.data()+2056,stackExpected.data()+2056,8);
         LiftCpu actual=input;
+#ifdef TSE_TRAFFIC_BOOT_ORACLE
+        // Exercise direct thunk and IAT entry paths, with both CALL's pushed slot and a tail's existing slot.
+        constexpr uint32_t routines[]={0x2479f10,0x2479f20,0x2479f30};
+        constexpr uint32_t imports[]={0x51223bc,0x51223c4,0x51223cc};
+        const bool import=i&1;
+        const auto callerRsp=input.g[4]+(i&2?8:0);
+        actual.g[4]=callerRsp;
+        tse::traffic::CallTrafficService(actual,G(import?imports[kind]:routines[kind]),input.g[4],import);
+        memoryOutput.g[4]=callerRsp;
+#else
         if(kind==2)liftCrtMemset(actual,input.g[4]);else liftCrtMemmove(actual,input.g[4]);
+#endif
         auto check=[&](bool ok,const char* what) { ++checks;if(!ok&&bad++<20)std::printf("%s case%llu n%zu delta%d %s differs\n",names[kind],(unsigned long long)i,n,delta,what); };
         check(bytes==expected,"memory");check(stack==stackExpected,"full stack");
         for(unsigned r=0;r<16;++r) {
@@ -139,6 +164,12 @@ int main(int argc,char** argv) {
             check(std::memcmp(&actual.x[r],&memoryOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());
         }
     }
-    std::printf("CRT memory: %llu calls/%llu checks/%llu mismatches\n",(unsigned long long)(count*3),(unsigned long long)checks,(unsigned long long)bad);
+    std::printf(
+#ifdef TSE_TRAFFIC_BOOT_ORACLE
+        "traffic boot CRT memory: "
+#else
+        "CRT memory: "
+#endif
+        "%llu calls/%llu checks/%llu mismatches\n",(unsigned long long)(count*3),(unsigned long long)checks,(unsigned long long)bad);
     return bad?1:0;
 }
