@@ -46,6 +46,7 @@
 #include "msm2/math.h"
 #include "tse/traffic.h"
 #include "tse/vehicle.h"
+#include "tse/vehicle_driving.h"
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/teb.h"
 
@@ -86,6 +87,8 @@ std::vector<uint64_t> g_port_jobs;  // integrator jobs the translation submitted
 
 using Port = void (*)(uint64_t rsp, const ts::Regs& r, uint64_t arg5);
 const std::map<uint64_t, Port> kPorts = {
+    {0x16df240, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::drivingAAPost(rsp, r.rcx); }},
+    {0x16d5ba0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::drivingADPost(rsp, r.rcx); }},
     {0xddd700,
      [](uint64_t rsp, const ts::Regs& r, uint64_t arg5) {
        float dt5;

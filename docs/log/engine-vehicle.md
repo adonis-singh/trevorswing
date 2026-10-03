@@ -329,3 +329,24 @@ exits the game.
   vehicle and pointed transform on aa/ad entries. Ports can compare against the original on the same
   supplied state while these original/recording failures stay explicit. Logs driving-fill.log and
   driving-native/round1-*.log; failed fields remain visible, no masks.
+
+## 10-03 15:12 Repaired DRIVING1 native replay
+
+- Harness driving-task-clock-1003:994 frames/all eight task callbacks7961 paired calls,
+  complete4.408GB memory. Extended the existing fetch_snapshot tool, pinned published626139d6;
+  added5 missing pages/0 unreadable, derived snap.bin now104pages. Both rounds kept in
+  data/scratch/engine-vehicle/driving-native-full. Snapshot helperf119e0ae merged6d3292d6.
+- Complete native vs recorded task outputs: AApost996/0, ADpost996/0, ADF0993/0,
+  ADsignals995/0. AAF0993/1 at frame250/+1e0; AApre484faults +172/512 mismatches;
+  AAsignals996/996; ADpre996/996. No missing pages on second round. The remaining
+  calls still fail on stale/missing per-frame inputs; no output masking or post-state seeding.
+- Timer+vehicle/xform inputs handed to sole harness owner for next natural drive. Porting
+  native task callbacks next; source MoVE side effects are not covered by task-only post dumps.
+
+- Native AApost16df240/ADpost16d5ba0 plus seat lookup133ced0 ported without path filtering
+  (lift_driving.sh). Differential oracle200k cases/1.2M checks/0:40k null vehicles,
+  80,599 nonpositive signed seat counts,49,788 present/29,613 absent occupants; complete
+  task/vehicle bytes and native return values compared. Existing vehicle replay now accepts
+  both ports; shared recording replay follows merge. ADF0 trace all993 calls covers only9
+  instructions and skips helper1634bd0; that helper is a full MoVE update, not a simple clock.
+  It remains unported rather than being replaced with an empty callback.
