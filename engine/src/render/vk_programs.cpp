@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <bit>
+#include <mutex>
 #include <set>
 
 namespace tse::vk {
@@ -65,6 +67,54 @@ VkDescriptorType TypeOf(Programs::BufferKind k) {
 
 }  // namespace
 
+// Whole host buffers are recycled only when their Bound/Recorded owner is released
+// after GPU completion. No allocation is reused merely because command recording ended.
+struct Programs::BufferPool {
+  struct Entry { VkBuffer buffer;VkDeviceMemory memory;void* mapped;VkDeviceSize bytes,allocationBytes;VkBufferUsageFlags usage; };
+  VkDevice device;
+  VkPhysicalDeviceMemoryProperties properties;
+  std::mutex mutex;
+  std::map<std::pair<VkDeviceSize,VkBufferUsageFlags>,std::vector<Entry>> available;
+  uint64_t allocations=0,cachedBytes=0;
+  static constexpr uint64_t budget=128ull*1024*1024;
+  explicit BufferPool(Context& context):device(context.dev),properties(context.memProps){}
+  Entry acquire(size_t bytes,VkBufferUsageFlags usage) {
+    if(uint64_t(bytes)>(uint64_t(1)<<63))Fail("pooled buffer size overflow");
+    const VkDeviceSize size=std::bit_ceil(std::max(uint64_t(bytes),uint64_t(16)));
+    usage|=VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    std::lock_guard lock(mutex);
+    auto& entries=available[{size,usage}];
+    if(!entries.empty()) {auto result=entries.back();entries.pop_back();cachedBytes-=result.allocationBytes;return result;}
+    Entry result{VK_NULL_HANDLE,VK_NULL_HANDLE,nullptr,size,0,usage};
+    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};info.size=size;info.usage=usage;
+    Check(vkCreateBuffer(device,&info,nullptr,&result.buffer),"pooled vkCreateBuffer");
+    VkMemoryRequirements req;vkGetBufferMemoryRequirements(device,result.buffer,&req);result.allocationBytes=req.size;
+    VkMemoryAllocateFlagsInfo flags{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};flags.flags=VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,&flags};allocation.allocationSize=req.size;allocation.memoryTypeIndex=UINT32_MAX;
+    constexpr auto needed=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    for(uint32_t i=0;i<properties.memoryTypeCount;++i)
+      if((req.memoryTypeBits&(1u<<i))&&(properties.memoryTypes[i].propertyFlags&needed)==needed){allocation.memoryTypeIndex=i;break;}
+    if(allocation.memoryTypeIndex==UINT32_MAX)Fail("no pooled host memory type");
+    Check(vkAllocateMemory(device,&allocation,nullptr,&result.memory),"pooled vkAllocateMemory");
+    Check(vkBindBufferMemory(device,result.buffer,result.memory,0),"pooled vkBindBufferMemory");
+    Check(vkMapMemory(device,result.memory,0,VK_WHOLE_SIZE,0,&result.mapped),"pooled vkMapMemory");
+    ++allocations;return result;
+  }
+  void destroy(const Entry& entry) {
+    vkUnmapMemory(device,entry.memory);vkDestroyBuffer(device,entry.buffer,nullptr);vkFreeMemory(device,entry.memory,nullptr);
+  }
+  void retire(Entry entry) {
+    std::lock_guard lock(mutex);
+    if(entry.allocationBytes>budget-cachedBytes){destroy(entry);return;}
+    cachedBytes+=entry.allocationBytes;available[{entry.bytes,entry.usage}].push_back(entry);
+  }
+  uint64_t count() {std::lock_guard lock(mutex);return allocations;}
+  ~BufferPool(){for(auto& [key,entries]:available)for(const auto& entry:entries)destroy(entry);}
+};
+Programs::Stats Programs::stats() const {
+  auto result=stats_;result.hostBufferAllocations=hostBuffers_?hostBuffers_->count():0;return result;
+}
+
 Programs::Programs() : owned_(std::make_unique<Context>(std::vector<const char*>{}, true)) { init(*owned_); }
 Programs::Programs(Context& context) { init(context); }
 void Programs::init(Context& context) {
@@ -73,6 +123,7 @@ void Programs::init(Context& context) {
   device_ = context.dev;
   queue_ = context.queue;
   family_ = context.queueFamily;
+  hostBuffers_=std::make_shared<BufferPool>(context);
   VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &descriptorBuffer_};
   vkGetPhysicalDeviceProperties2(gpu_, &props);
   auto load = [&](const char* name) {
@@ -104,6 +155,8 @@ struct Programs::Bound {
   std::vector<std::pair<VkBuffer, VkDeviceMemory>> buffers;
   std::vector<std::pair<VkImage, VkDeviceMemory>> images;
   std::vector<VkImageView> imageViews;
+  std::shared_ptr<BufferPool> pool;
+  std::vector<BufferPool::Entry> pooled;
 
   VkDeviceMemory Allocate(VkMemoryRequirements mr, VkMemoryPropertyFlags flags) {
     VkMemoryAllocateFlagsInfo flagsInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
@@ -120,6 +173,12 @@ struct Programs::Bound {
   }
   // Host-visible buffer holding bytes (zero-padded to 16).
   VkBuffer HostBuffer(const void* bytes, size_t n, VkBufferUsageFlags usage) {
+    if(pool) {
+      auto entry=pool->acquire(n,usage);
+      std::memset(entry.mapped,0,entry.bytes);
+      if(bytes)std::memcpy(entry.mapped,bytes,n);
+      pooled.push_back(entry);return entry.buffer;
+    }
     VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bci.size = (n + 15) / 16 * 16;
     bci.usage = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -142,6 +201,10 @@ struct Programs::Bound {
     return vkGetBufferDeviceAddress(device, &i);
   }
   void Read(VkBuffer b, void* out, size_t n) {
+    for(const auto& entry:pooled)if(entry.buffer==b) {
+      if(n>entry.bytes)Fail("pooled buffer read outside allocation");
+      std::memcpy(out,entry.mapped,n);return;
+    }
     for (auto& [buf, mem] : buffers) {
       if (buf != b) continue;
       void* p;
@@ -163,6 +226,7 @@ struct Programs::Bound {
     return im;
   }
   ~Bound() {
+    for(auto entry:pooled)pool->retire(entry);
     for (VkImageView v : imageViews) vkDestroyImageView(device, v, nullptr);
     for (auto& [im, m] : images) {
       vkDestroyImage(device, im, nullptr);
@@ -518,6 +582,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   }
   auto allocation = std::make_unique<Bound>(Bound{device_, {}, {}, {}, {}});
   Bound& bound = *allocation;
+  bound.pool=hostBuffers_;
   vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
 
   // Layout: per set, per binding the descriptor types and count (highest element + 1).

@@ -167,12 +167,14 @@ class Programs {
   void beginBatch(VkCommandBuffer external = VK_NULL_HANDLE);
   std::unique_ptr<Recorded> endBatch();
   bool recording() const { return bool(batch_); }
-  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, bufferReadbacks = 0, imageUploads = 0, submissions = 0; };
-  const Stats& stats() const { return stats_; }
+  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, bufferReadbacks = 0, imageUploads = 0, submissions = 0, hostBufferAllocations = 0; };
+  Stats stats() const;
 
  private:
   std::unique_ptr<Context> owned_;
   void init(Context& context);
+  struct BufferPool;
+  std::shared_ptr<BufferPool> hostBuffers_;
   struct Bound;
   struct Pipeline;
   struct Batch;

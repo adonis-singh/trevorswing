@@ -1596,6 +1596,7 @@ struct Renderer::Impl {
                        const NativeCharacter* character) {
         const auto nativeBuildsBefore=nativePrograms?nativePrograms->stats().pipelineBuilds:0;
         const auto nativeTexturesBefore=nativePrograms?nativePrograms->stats().imageUploads:0;
+        const auto nativeBuffersBefore=nativePrograms?nativePrograms->stats().hostBufferAllocations:0;
         const uint32_t sceneSamples=out?kTaaFrames:1,obscuranceSteps=out?kSsdoFrames:1;
         uint32_t W = cam.width, H = cam.height;
         Conditions c = cond;
@@ -2460,6 +2461,7 @@ struct Renderer::Impl {
                 mainCoronas,nativeDraws,
                 (nativePrograms?nativePrograms->stats().pipelineBuilds:0)-nativeBuildsBefore,
                 (nativePrograms?nativePrograms->stats().imageUploads:0)-nativeTexturesBefore,
+                (nativePrograms?nativePrograms->stats().hostBufferAllocations:0)-nativeBuffersBefore,
                 sceneSamples,obscuranceSteps};
         return lastStats;
     }

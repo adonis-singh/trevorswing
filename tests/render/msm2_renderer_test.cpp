@@ -140,10 +140,10 @@ int main(int argc,char** argv) {
             if(stats.sceneSamples!=(presented?1u:8u)||stats.obscuranceSteps!=(presented?1u:32u))
                 throw std::runtime_error("native renderer: live/snapshot sampling policy");
             ++frames;
-            std::printf("%s frame%u: native meshes%u, world lights%u+%u, native pipeline builds%llu/textures%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,
+            std::printf("%s frame%u: native meshes%u, world lights%u+%u, native pipeline builds%llu/textures%llu, buffers%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,
                         stats.lights,stats.lodLights,static_cast<unsigned long long>(stats.nativePipelineBuilds),
                         static_cast<unsigned long long>(stats.nativeTextureUploads),
-                        stats.sceneSamples,stats.obscuranceSteps,
+                        static_cast<unsigned long long>(stats.nativeBufferAllocations),stats.sceneSamples,stats.obscuranceSteps,
                         std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
             std::fflush(stdout);
             if(presented&&!output.empty())savePresented(renderer,presented,camera,output+"/"+name+"_"+std::to_string(frame)+".png");
@@ -163,7 +163,8 @@ int main(int argc,char** argv) {
                 if(frame==0) { check(vkQueueWaitIdle(queue(renderer)));start=std::chrono::steady_clock::now(); }
                 if(!renderer.present(camera,conditions,{},&character)||renderer.lastStats().sceneSamples!=1||
                     renderer.lastStats().obscuranceSteps!=1||!renderer.lastStats().nativeCharacterDraws||
-                    renderer.lastStats().nativePipelineBuilds||renderer.lastStats().nativeTextureUploads)
+                    renderer.lastStats().nativePipelineBuilds||renderer.lastStats().nativeTextureUploads||
+                    (frame>=0&&renderer.lastStats().nativeBufferAllocations))
                     throw std::runtime_error("native renderer: live benchmark draw/cache/sample failure");
             }
             check(vkQueueWaitIdle(queue(renderer)));
