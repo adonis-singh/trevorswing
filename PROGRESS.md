@@ -1498,3 +1498,22 @@ cc09a6782, Linux/Windows PASS; pose4000/2.296M0, native+portable roots200k/1M0,7
 New native emission capture isolates replay's skipped zero-time clock: corrected fresh AirDodge entity308/3080,
 all48 known numeric trees0; repaired Swing616/624 still fails, phase-only21/18 updates remain unsupported. No
 whole-graph verification/Feel. Wind producer lifecycle contract handed to lead; details docs/log/anim-blend.md.
+## 2026-10-04 00:50 — Native Game frame-root integration and dodge decision (lead)
+
+Published9bd4d0551 consumes animator's native controller frame-root and queued full-tree
+first-pose APIs. Unchanged unseeded Peter/Miles/Arachnight loops each retain1280 playing/
+pose-ready frames,all32 checked motion/graph/camera columns and all non-cloth current
+matrix hashes exactly;3840 part rows/3837 prior chains each pass. Two suit changes and
+four Run/Swing hero changes retain all16 placement/velocity/camera call cells;all six
+next steps have current/prior/suit,old cape103 allocations release0. Six CTest pass.
+No repeated render; prior actual diagnostic images remain unchanged for these inputs.
+
+Fresh completed daily1004 air_dodge replay:1265 checks/0,all six driver/processor
+categories have complete entry/added inputs. New native DodgeManager decision1088a70
+port on shareda174c0092 passes Linux/Windows and2,000,026 original-block checks,including
+all23 native switch types and8,431 counter queries (4284 absent/2111 unblocked/2036
+blocked). Ordered whole event/manager/output snapshots and null output are checked;
+per-target1088650 and actual actor/event services remain required. The actual B665
+Game pilot still enters no dodge: TrackerMode3 rejects before RollPressed and general
+TransitionJump is not hosted. No whole-corpus,playable Dodge or Feel claim. Evidence
+scratch/lead/ground/dodge-{daily-1004,decision-coverage-oracle.log};docs/log/lead.md.

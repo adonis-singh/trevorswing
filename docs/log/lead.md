@@ -900,3 +900,51 @@ Feel/READY. NativeWeb producer also copies actual Rope878/87c..89c/8a0; count0 r
 absent list,not guessed default knots. Renderer requires actual listAssetId on nonempty.
 Artifacts game-loop/{swap-after-frame,hero-initialized-after-frame,menu-hero-after-frame}
 retain shared binaries/input/probe hashes,frames/current-prior matrices and actual draws.
+
+2026-10-04 00:50 — Native frame-root and queued first pose in Game
+
+Clean lead fast-forward to published9bd4d05517c7d0919db2d15288ad24ee6416ebfb after
+status inspection. Animator's frameRoot2938e10/local28cb50e and queued-tree promotion
+are now exercised by Game,not merely independent trees. frame_root_check.py compares
+same unseeded1280-row Peter/Miles/cape inputs with hero-initialized-after-frame:
+1280 playing/poseReady each,all32 motion/graph/camera fields identical,all non-cloth
+current hashes exact,3840 part rows/3837 prior chains per hero0 mismatches. Swap
+probe956 observations,two Wear/four hero switches:all16 call position/velocity/camera
+cells exact,all six next steps ready,current/prior/suit source retained;old cloth103
+allocations release0 and both destructors0. run_host,ground_host,wallcrawl_host,
+suit_part_pose,live_pad,suit_menu6/6PASS. Sources and exact invocation hashes live in
+game-loop/native-frame-root/{peter,miles,cape},swap-native-frame-root;no unchanged
+render rerun/Feel promotion.
+
+2026-10-04 00:50 — Dodge gates, fresh replay and native manager decision
+
+Actual B665 pilot uses same1280-row natural walk/charge/hunter Swing route and both
+heroes' own graph;all1280 play/pose-ready/finite but no dodge. Correct installed Roll
+binding is5f911068/button6=B. Read-only GDB on Peter648..684:37 general TM Jump calls
+returnfalse via unhosted CheckEnv::Jump. Actual FallActionTrackerMode at665 is3,
+which native FallAction rejects before RollPressed. Initial DodgeCount0 hypothesis
+was incorrect;that query is not reached. Do not force tracker mode/state or search
+other timing to hide the entry gap. air-dodge-gates/{probe.gdb,run.py,queries.json}
+retains exact probes; raw BoolFinish upperRAX bits are not a bool (AL is zero).
+
+Fresh completed daily1004 air_dodge read from its frozen completed rec.bin,with one
+scratch session list and published9bd4 binary:1537frames,1265 checks/0;vf25/27/33/39/
+56/30 completed67/66/67/68/68/73,missing entry0/missing added inputs0. Corpus remains
+unpinned; this is bounded recorded coverage,not full verifier. Exact binary hash,
+record size/mtime and argv are ground/dodge-daily-1004/{invocation.json,replay.log}.
+
+f7ffa8d71 ports full1088a70 target aggregation/type flags/event lifecycle. Required
+services keep235dc60/2365a00 constructor/reset,settings107db10,per-target1088650,
+actual actor29ba730/event29ba890,clear2363190/destructor235e510. No fake sender or
+per-target reaction. Native2ffddb0 stays real in the original-block comparison;
+dirty event bytes/output flags,live mutated manager type/count/target flags,null
+output,unsigned max and clear/output/destructor order are checked. Shared Linux/
+WindowsPASS. First oracle2M/0 counter report was zero because it counted native
+callbacks while that cache query is inlined in the native body;the branch was
+already exercised. a174c0092 corrects reporting and adds deterministic coverage for
+all23 switch types and all three cache cases. Expanded200k Decision+old200k
+Continue/Hint/Direction/Start suite:2,000,026 checks/0,target reactions1,395,512,
+events183,210,null cases100,023,counter queries8,431 (4284/2111/2036). Native body
+1088a70 restored from saved original12bytes after Start's controlled boundary;
+no output/state injection. Logs ground/dodge-decision{,-coverage}-{headcheck,oracle}.log.
+This is a dependency port,not standalone Dodge hosting or whole-test-set verification.
