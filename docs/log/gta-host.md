@@ -3,6 +3,16 @@
 GTA side: the in-game harness (gta/harness), the plugin's control channel and per-frame log (gta/plugin/src/main.cpp),
 the demo scripts and the GTA reference recordings for the exit video.
 
+## Handoff (Codex, 2026-10-03 11:04)
+
+- Clean Cursor handoff preserved; the redundant limits commit 0436fca6 dropped as already applied when rebasing on main.
+- Swing-host owns the air callback/driver exit ordering repair. No plugin edits here.
+- Recovered reset2 at `data/gta/sessions/sbs_reset-20261003-062534` completed; evidence below. The same-plugin
+  clean/charge/after comparison is detached in tmux `gta-host-reset`, launcher `data/scratch/gta-host/reset/repeat.sh`,
+  log `data/scratch/gta-host/reset/repeat.log`. It owns gta5 through session.py, not gta5b. Check PID and owner before reuse.
+- Next: compare the two rt140 runs through the complete window, inspect sheets/checks; then replay the exit path
+  from a pinned build-head. Exit pose gap needs clip weights from anim-blend (requested on board).
+
 ## 2026-10-01
 
 - Second GTA instance gta5b (254cb758, user 22:05, docs/EFFICIENCY.md item 2). `GTA_INSTANCE=gta5b` (default gta5)
@@ -364,3 +374,22 @@ which holds (7.82, 120.61, 939.58), charge_jump's start in MSM2 space; the clean
 blob and, with drv/proc/counters, rng, camera, perch, launch, charge, zip and webs, is built once in Ported's
 constructor, so Host::restart (on every `padscript`) rebuilds the traversal; it also stops the hand-back clip
 (land_tocrouch still played over rt140's rows 0-93) and clears the host's per-run fields.
+
+## 10-03 11:00 Recovered reset2; camera failure still visible
+
+- `reset2.log` only showed boot/session status. `script.log` and the CSVs show both charge_jump and rt140 completed
+  under ec091726, rc=0. rt140 has all 420 requested rows, one InitAnim, attach at 141 to
+  (303.2831, -62.0665, 111.7175), rather than the contaminated anchor (304.12, -69.54, 84.58).
+- Through attach, state matches clean sbs-20261003-004239 on 142/142 rows; maximum position difference 3.4 mm.
+  Later the runs differ (1.05 m in z at 204), so a same-plugin clean/after pair is still required to rule out
+  residual state. The existing clean reference was recorded under an older build.
+- feelcheck on 0-419: 318/327 anim_playing, root max 25.6 degrees, no fall speech/landing/facing failures.
+  FAIL camera at row 204: offset step 2.794 m vs MSM2 Swing max 0.832 m. The camera moves from 3.94 m to about
+  1.10 m behind the pivot. Clean 004239 and accepted 215521 have a 0.035 m step here. Handed to camera-port.
+- sbs_diff PASS with the configured split at 131; its post-split differences remain reported. This is diagnostic,
+  not READY. `data/scratch/gta-host/reset/result.json` stores the checks and baseline comparison.
+- Inspected `data/gta/sessions/sbs_reset-20261003-062534/sbs_peter_fall_rt140_reset_sheet.png`
+  (rows 0,93,114,141,180,204,255,310,419): Trevor stands on the roof, jumps, drops, arcs up on the web, releases,
+  and descends. At 204 the camera is visibly close to his back.
+- session.py now retains its built plugin commit and full core SHA1 in session.json after boot, for oracle
+  provenance without searching launcher stdout. Python compilation passes.

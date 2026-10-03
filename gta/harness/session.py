@@ -12,13 +12,14 @@ SCRIPT is either
          session dir), `sleep SECONDS`, `# comment`; replies are written to commands.log.
 
 Output: data/gta/sessions/<name>-<YYYYmmdd-HHMMSS>/ with session.json (script, exit code, boot time,
-duration), script.log (stdout+stderr), ctl_out.txt (the control-channel replies of this session),
+duration, plugin commit and core hash), script.log (stdout+stderr), ctl_out.txt (the control-channel replies of this session),
 console.log (Proton/game console), ScriptHookV.log, CSVs written to the instance's control directory
 (gtalock.CTL) during the session, boot.png and final.png. Several scripts separated by `::` run in order in the
 same session (stopping at the first failure). Exit code: the script's, or 3 if the lock is held by someone else or OWNER's game is already running.
 If OWNER already holds the lock, it is kept afterwards; otherwise it is released.
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -88,6 +89,12 @@ def main() -> None:
     rc = 1
     try:
         info["boot_s"] = round(boot.boot(a.location, str(sdir / "boot.png")), 1)
+        # boot.install built this worktree's committed plugin; retain it with the oracle recording.
+        plugin = ROOT / "gta/plugin/build"
+        info["plugin"] = {
+            "commit": (plugin / "commit").read_text().strip(),
+            "core_sha1": hashlib.sha1((plugin / "TrevorSwingCore.dll").read_bytes()).hexdigest(),
+        }
         ts = time.time()
         for script, *args in runs:
             script = Path(script).resolve()
