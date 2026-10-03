@@ -710,13 +710,13 @@ void Graph::Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src
   }
 }
 
-void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit) const {
+void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit, uint32_t* clipHash) const {
   std::vector<uint8_t>& b = in.blob;
   pose::Commands* cmds = emit ? &emit->cmds : nullptr;
   const uint8_t tag = uint8_t(in.layer);
   auto child = [&](uint16_t w) {  // 0x28db880: true when the child pushed a node
     const uint16_t before = cmds ? cmds->Nodes() : 0;
-    Evaluate(in, w * 4u, emit);
+    Evaluate(in, w * 4u, emit, clipHash);
     return cmds && cmds->Nodes() != before;
   };
   switch (At<uint8_t>(b, off + kType)) {
@@ -761,6 +761,9 @@ void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit) const {
           cmds->ClipModified(emit->clips.Get(c->key), emit->clips.Modifier(c->key), t, t, t0, flags, tag);
         }
         ClipRecord(Rec(b, off), *c, t);
+        if (clipHash)
+          for (uint32_t shift = 0; shift != 32; shift += 8)
+            *clipHash = (*clipHash * 0x01000193u) ^ ((c->key >> shift) & 0xffu);  // 28de27a..28de2e8
       }
       At<uint16_t>(b, off + 0x28) |= 0x40;
       return;
@@ -997,6 +1000,27 @@ Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const 
 
 // ---- clock ------------------------------------------------------------------------------------------------
 
+void AdvancePhase(Instance& in, float dt, float duration) {
+  if (dt == 0.0f || std::isnan(dt)) return;
+  const float delta = duration > 1e-5f ? float((sf(dt) * sf(in.rate)) / sf(duration)) : 0.0f;
+  const float p = float(sf(in.phase) + sf(delta));
+  if (in.flags & kLoop) {
+    const int32_t previous = tse::simd::cvttss_si32(tse::simd::set_ss(float(sf(in.stepPhase) + sf(in.prevPhase))));
+    in.prevLoops = uint16_t(in.prevLoops + uint16_t(previous));
+    const int64_t whole = tse::simd::cvttss_si64(tse::simd::set_ss(p));
+    in.loops = uint16_t(in.loops + uint16_t(whole));
+    in.flags = uint32_t(whole) ? in.flags | kWrapped : in.flags & ~kWrapped;
+    in.prevPhase = in.phase;
+    in.phase = float(sf(p) - sf(std::floor(p)));
+  } else {
+    const bool ended = !(p >= 0.0f) || p >= 1.0f || !(duration > 1e-5f);
+    in.flags = (in.flags & ~kEnded) | (ended ? kEnded : 0);
+    in.prevPhase = in.phase;
+    in.phase = MinSS(MaxSS(p, 0.0f), 1.0f);
+  }
+  in.stepPhase = delta;
+}
+
 void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync, const Emit* emit) {
   if (in.cls->nodes() == 0) {
     if (emit) {
@@ -1011,22 +1035,7 @@ void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync, cons
   Node(in, in.cls->root(), sync ? 1 : 0, src);
   float dur = At<float>(in.blob, in.cls->root() + kDur);
   in.duration = dur;
-  if (dt != 0.0f) {
-    float d = dur <= 1e-5f ? 0.0f : (dt * in.rate) / dur;
-    float p = in.phase + d;
-    if (!(in.flags & kLoop)) {
-      p = MinSS(MaxSS(p, 0.0f), 1.0f);
-    } else {
-      in.prevLoops = uint16_t(in.prevLoops + int(in.prevPhase + in.stepPhase));
-      int whole = int(p);
-      in.loops = uint16_t(in.loops + whole);
-      in.flags = whole != 0 ? in.flags | kWrapped : in.flags & ~kWrapped;
-      p -= std::floor(p);
-    }
-    in.prevPhase = in.phase;
-    in.phase = p;
-    in.stepPhase = d;
-  }
+  AdvancePhase(in, dt, dur);
   in.flags &= ~kPushed;
   const uint16_t before = emit ? emit->cmds.Nodes() : 0;
   Evaluate(in, in.cls->root(), emit);
@@ -1296,6 +1305,14 @@ void Graph::Advance(float dt, const Emit* emit) {
       ++e;
     }
   }
+  completion_ = {};
+  for (const auto& [layer, instances] : layers_)
+    for (const Instance* in : instances)
+      if ((in->flags & (kActive | kLoop | kEnded)) == (kActive | kEnded)) {
+        const uint64_t bit = uint64_t(1) << (uint32_t(layer) & 63u);
+        completion_.ended |= bit;
+        if (!(in->flags & (kBlendIn | kBlendOut))) completion_.settled |= bit;
+      }
 }
 
 void Graph::StopInstance(Instance& in) {
@@ -1385,6 +1402,22 @@ const Instance& Graph::Probe(uint32_t cls) {
   Bind(in);
   Clock(in, 0.0f, nullptr, false, nullptr);
   return in;
+}
+
+uint32_t Graph::Ready(const Instance& in) const {
+  if (in.cls->nodes() == 0) return 0;
+  Instance copy = in;
+  BindTags(copy);
+  Node(copy, copy.cls->root(), 0, nullptr);
+  const float duration = At<float>(copy.blob, copy.cls->root() + kDur);
+  copy.prevPhase = 0.0f;
+  copy.phase = duration > 1e-5f ? (MinSS(duration - 1e-4f, kMinDur) / duration) : 0.0f;
+  copy.loops = copy.prevLoops = 0;
+  copy.step = std::fabs(MinSS(duration - 1e-4f, kMinDur));
+  copy.stepPhase = copy.step / duration;
+  uint32_t hash = 0x811c9dc5u;
+  Evaluate(copy, copy.cls->root(), nullptr, &hash);
+  return hash == 0x811c9dc5u ? 0 : hash;
 }
 
 uint32_t Graph::Request(uint32_t anim, float blend) {

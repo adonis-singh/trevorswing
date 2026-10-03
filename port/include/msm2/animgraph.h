@@ -118,6 +118,7 @@ enum : uint32_t {
   kBlendOut = 0x200000,
   kWeightHeld = 0x400000,
   kWrapped = 0x800000,
+  kEnded = 0x1000000,  // 28dbb30: non-looping phase outside [0,1), or duration <= 1e-5
   kFrozen = 0x2000000,    // Restart: bindings and tags no longer update
   kAutoOut = 0x8000000,   // blends out by itself word 16 seconds before the end
 };
@@ -162,6 +163,14 @@ struct Instance {
   bool subClass = false;  // a clip node plays another class (nested graph, not ported): no clip, 1/30 s
 
   float Time() const { return phase * duration; }
+};
+
+// 0x28dbb30: update phase/loops/ended flag from the already evaluated node duration. dt=0 or NaN keeps them.
+void AdvancePhase(Instance& in, float dt, float duration);
+
+struct LayerCompletion {
+  uint64_t ended = 0;    // graph runtime+38 (public graph+a0): any active non-looping ended instance
+  uint64_t settled = 0;  // runtime+40 (public graph+a8): such an instance without blend-in/out
 };
 
 // Random choices of the engine (its generator at instance +0x3b8): type 7 nodes and group variants.
@@ -255,6 +264,10 @@ class Graph final : public anim::AnimGraph {
   // A new instance of a class outside the layers (0x28ce180 / 0x28d3aa0), bound and clocked once; it lives
   // until the next Advance.
   const Instance& Probe(uint32_t cls);
+  // 0x28d7b40: hash of the resolved clips visited by the selected node tree, or 0 without one. Re-evaluates
+  // tags/durations over [0, 1/30] on a copy; the queried instance's clock, pins and node storage stay intact.
+  uint32_t Ready(const Instance& in) const;
+  LayerCompletion Completion() const { return completion_; }  // 28d4560; last Advance, unchanged by requests
   // 0x28d1f00 (0x28d7de0): class cls has tag key with value (any value when 0) in a clip group entry of one of its
   // clip nodes or in one of its tag bindings; false for a class not in the data.
   bool HasTag(uint32_t cls, uint32_t key, uint32_t value) const;
@@ -335,6 +348,7 @@ class Graph final : public anim::AnimGraph {
   uint32_t nextHandle_ = 1;
   uint32_t tagsVersion_ = 0;   // bumped when a tag changes; clip groups re-resolve
   float defaultBlend_ = 1.0f;  // graph+0x68
+  LayerCompletion completion_;
 
   Instance* Find(uint32_t handle) const;
   Instance* CurrentMut(int layer) const;
@@ -359,7 +373,7 @@ class Graph final : public anim::AnimGraph {
   void Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const;
   void ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const;  // 0x28dc900
   // 0x28d75c0's evaluation at the clocked phase: the nodes' sync records and, with emit, their pose commands.
-  void Evaluate(Instance& in, uint32_t off, const Emit* emit) const;
+  void Evaluate(Instance& in, uint32_t off, const Emit* emit, uint32_t* clipHash = nullptr) const;
   // 0x28db610 on a copy of the instance: durations without sync (0x28d9da0), the clock set to t0 .. min(t,
   // duration - 1e-4) (FLT_MAX: the end), its pose commands (0x28d75c0) into cmds.
   void EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, const Clips& clips) const;

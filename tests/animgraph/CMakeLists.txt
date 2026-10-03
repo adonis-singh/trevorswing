@@ -4,3 +4,7 @@ difftest(animgraph graph_test.cpp)
 add_executable(instance_param_oracle instance_param_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(instance_param_oracle PRIVATE msm2port)
 add_test(NAME instance_param_oracle COMMAND instance_param_oracle ${PROJECT_SOURCE_DIR}/data/anim/graph)
+
+add_executable(graph_query_oracle query_oracle.cpp)
+target_link_libraries(graph_query_oracle PRIVATE swingoracle)
+add_test(NAME graph_query_oracle COMMAND graph_query_oracle ${PROJECT_SOURCE_DIR}/data/anim/graph)
