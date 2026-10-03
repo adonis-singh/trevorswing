@@ -5,7 +5,7 @@
 // hero, camera, input and HTM values. Each collision query the host issues is checked against the game's next
 // query at the same call site and answered with the game's recorded hit. Compared: the queries, the start
 // decisions, the driver and processor after entry, the class the processor requests on the hero graph (one
-// GraphSwingAnim(data/anim/graph) for all sessions), probes and motion, the zip displacement, the exit jump, and
+// GraphSwingAnim for the session's hero), probes and motion, the zip displacement, the exit jump, and
 // the targeting flags, aim and entry. The engine RNG (.data 0xc149df8) is shared by every MSM2 system, so before
 // each fallback the host's RNG is set to the game's state at that call; the rest of the host state starts from
 // HostZip's constructor and is chained.
@@ -16,6 +16,8 @@
 // skipped (a mismatch after one of them is expected): hits the fallback rejects (flags 0 or bit 8), hits with an
 // entity id, the HTM and AirTrick2 context queries, volume heights, manager state classes outside
 // ZipState, and the zip point component 0xb2188d0 on the ground entity.
+// Preceding states' recorded graph writes are inputs: DirectionPitch, for example, selects the zip's clip
+// group and thus its web-line event. Writes inside the hosted zip entry remain the host's own outputs.
 #include <cstdlib>
 #include <algorithm>
 #include <deque>
@@ -340,13 +342,12 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
   const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
-  msm2host::GraphSwingAnim anim(std::string(argv[1]) + "/../anim/graph", std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   uint64_t nattach = 0, nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0,
-           rc_records = 0, nplatform = 0;
+           rc_records = 0, nplatform = 0, graphInputs = 0;
   Unmodelled um;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, q, st, zp, tg);
-    auto rec = ts::Recording::load(dir, {"SSM_RequestState", "anim_request", "TM_TransitionSwingJump", "cam_matrix", "ctx_floor",
+    std::set<std::string> keep = {"SSM_RequestState", "anim_request", "TM_TransitionSwingJump", "cam_matrix", "ctx_floor",
                                          "ctx_fov", "ctx_lock", "fn_1138620", "fn_f2fcd0", "hero_request_transition",
                                          "stick_world_dir", "stk_set", "stk_set_stick", "swing_volume", "zip_aim", "zip_cam_mod2",
                                          "zip_cam_mode", "zip_check",
@@ -357,11 +358,20 @@ int main(int argc, char** argv) {
                                          "zip_lc_handle", "zip_mgr_isa", "zip_mgr_state", "zip_mgr_update",
                                          "zip_motion", "zip_p_enter", "zip_pbatch", "zip_plat_pt", "zip_plat_yaw", "zip_probes", "zip_setup", "zip_sling_check", "zip_sling_enter",
                                          "zip_target_query", "zip_td_point", "zip_tm_down", "zip_tm_press",
-                                         "zip_tm_webzip", "zip_volh"});
+                                         "zip_tm_webzip", "zip_volh", "zip_anim_restart"};
+    // The union can name the same graph setter differently in each spec; discover aliases by RVA.
+    {
+      auto defs = ts::Recording::load(dir, {"hook definitions only"});
+      for (const auto& [id, h] : defs.hooks)
+        if (h.rva == 0x28cebc0 || h.rva == 0x28ce990 || h.rva == 0x28ceaf0) keep.insert(h.name);
+    }
+    auto rec = ts::Recording::load(dir, keep);
     if (!rec.hook_by_name("zip_mgr_isa") || !rec.hook_by_name("zip_cq_id") || !rec.hook_by_name("zip_ctx")) {
       std::printf("%s: skipped, recorded without the zip_mgr_isa/zip_cq_id/zip_ctx hooks\n", dir.c_str());
       continue;
     }
+    msm2host::GraphSwingAnim anim(std::string(argv[1]) + "/../anim/graph",
+                                std::string(std::getenv("HOME")) + "/Games/MSM2", ts::session_hero(dir));
     auto fallbacks = rec.calls("zip_fallback");
     uint32_t rng[4] = {};
     // The tracker effects of the zip (fall mode, momentum reward, release blend) are checked by tests/tracker; here
@@ -401,6 +411,9 @@ int main(int argc, char** argv) {
     for (auto& x : rec.calls("anim_request"))
       if (zt::ret_rva(rec, x) == 0x139153b) class_requests.push_back(x);
     uint32_t class_handle = 0;
+    std::set<uint64_t> heroGraphs;
+    for (const auto& c : class_requests) heroGraphs.insert(c.pre_regs().rcx);
+    for (const auto& c : rec.calls("zip_anim_restart")) heroGraphs.insert(c.pre_regs().rcx);
     const bool input_hooks = rec.hook_by_name("zip_tm_press") != nullptr;
     const bool numeric = rec.hook_by_name("ctx_fov") != nullptr;  // context head/tail dumps and their inputs
     std::vector<ts::Call> fovs, locks, floors;
@@ -453,6 +466,21 @@ int main(int argc, char** argv) {
         if (!zip) ev.push_back({12, &c});
       }
     }
+    std::vector<ts::Call> graphWrites;
+    for (const auto& [id, h] : rec.hooks) {
+      if (h.rva != 0x28cebc0 && h.rva != 0x28ce990 && h.rva != 0x28ceaf0) continue;
+      for (const auto& c : rec.calls(h.name)) {
+        if (!heroGraphs.contains(c.pre_regs().rcx)) continue;
+        const auto insideEntry = [&](const ts::Call& entry) {
+          return zt::idx(rec, entry.pre) < zt::idx(rec, c.pre) &&
+                 zt::idx(rec, c.pre) < zt::idx(rec, entry.post);
+        };
+        if (std::any_of(p_enters.begin(), p_enters.end(), insideEntry) ||
+            std::any_of(lists[9].begin(), lists[9].end(), insideEntry)) continue;
+        graphWrites.push_back(c);
+      }
+    }
+    for (const auto& c : graphWrites) ev.push_back({13, &c});
     std::sort(ev.begin(), ev.end(),
               [&](auto& x, auto& y) { return zt::idx(rec, x.second->pre) < zt::idx(rec, y.second->pre); });
 
@@ -486,6 +514,14 @@ int main(int argc, char** argv) {
       const ts::Call& c = *cp;
       w.frame = host.frame = c.frame;
       switch (kind) {
+        case 13: {  // Graph inputs written by preceding states, not the zip processor under test.
+          const auto& r = c.pre_regs();
+          if (c.hook->rva == 0x28cebc0) anim.heroGraph().SetVar(uint32_t(r.rdx), r.xmm_f(2));
+          else if (c.hook->rva == 0x28ce990) anim.heroGraph().SetTag(uint32_t(r.rdx), uint32_t(r.r8));
+          else anim.heroGraph().SetVarInt(uint32_t(r.rdx), int32_t(r.r8));
+          ++graphInputs;
+          break;
+        }
         case 0: {  // HeroWebZipManager update 0x1161e50
           auto pre = c.pre_dump("mgr");
           if (pre[0x25 - 0x18] != 1 || ts::at<float>(pre, 0) != 1.0f) um.mgr_args++;
@@ -877,6 +913,7 @@ int main(int argc, char** argv) {
               (unsigned long long)nexit, (unsigned long long)nmotion, (unsigned long long)nplatform);
   std::printf("camera re-aims %llu, camera exits %llu, stick locks %llu\n", (unsigned long long)RecCamera::reaims,
               (unsigned long long)RecCamera::exits, (unsigned long long)RecHost::nlocks);
+  std::printf("recorded predecessor graph writes %llu\n", (unsigned long long)graphInputs);
   std::printf("vf129 calls %llu (perch records %llu, slings %llu, perch zip points %llu); slings started from the "
               "recorded td %llu\n",
               (unsigned long long)ncrest, (unsigned long long)rc_records, (unsigned long long)nsling,
