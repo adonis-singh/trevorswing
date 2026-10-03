@@ -136,6 +136,7 @@ int main() {
     check(!motorWrites.empty() && motorWrites.back() == std::pair<uint16_t, uint16_t>{0x1357, 0x2468},
           "native requested levels reach actual SDL rumble callback");
     const auto focused = live.snapshot(0).state;
+    const auto focusedOutput = native;  // GetState masks Guide; the raw device cache retains it.
     live.inputAllowed(false);
     tse::nativeXInputGetState(live, 0, &native);
     const tse::NativeXInputState zero{};
@@ -145,7 +146,7 @@ int main() {
     check(motorWrites.size() == motorCount, "focus suppression submits no rumble");
     live.inputAllowed(true);
     tse::nativeXInputGetState(live, 0, &native);
-    check(std::memcmp(&native, &focused, sizeof native) == 0, "focus return preserves actual cached packet");
+    check(std::memcmp(&native, &focusedOutput, sizeof native) == 0, "focus return preserves actual cached packet");
     tse::nativeXInputEnable(live, 0);
     check(motorWrites.back() == std::pair<uint16_t, uint16_t>{0, 0}, "suspend clears actual motors before polling stops");
     const auto suspended = live.snapshot(0).state;
