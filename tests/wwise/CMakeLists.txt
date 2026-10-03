@@ -82,3 +82,7 @@ add_test(NAME wwise_speaker_oracle COMMAND wwise_speaker_oracle)
 add_executable(wwise_spread_oracle wwise_spread_oracle.cpp)
 target_link_libraries(wwise_spread_oracle PRIVATE swingoracle)
 add_test(NAME wwise_spread_oracle COMMAND wwise_spread_oracle)
+
+add_executable(wwise_speaker_cache_oracle wwise_speaker_cache_oracle.cpp)
+target_link_libraries(wwise_speaker_cache_oracle PRIVATE swingoracle)
+add_test(NAME wwise_speaker_cache_oracle COMMAND wwise_speaker_cache_oracle)

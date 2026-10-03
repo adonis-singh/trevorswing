@@ -503,3 +503,22 @@ Native+portable oracle each80000 retained calls/9769 allocations/1937 failures/
 original math/resize/CRT runs, only pool allocator controlled. Valid domain is
 channels1..7,finite nonnegative density and representable row counts; device
 lookup/list lifecycle and positioned Player integration remain open.
+
+
+`GetHorizontalPairs`4dc4ac0 and `GetSpreadSamples`4dc7bf0 now port persistent device
+cache lookup/creation. Pair keys preserve the entire packed channel config;
+spread keys combine channels with the3D sign bit. Cache hits retain existing
+samples even if device angles/density change. Native growth starts at1 and adds
+oldCapacity +oldCapacity/2 to oldCapacity; pair rows reallocate while spread rows
+allocate/move ownership/free their prior table. Failed creation removes its newly
+appended row, preserving unused bytes. All generators above are reused. Pool0
+allocation/reallocation/free and the two device critical sections remain mandatory
+SpeakerCacheEnv services; no process-global cache or arbitrary configuration.
+The owner supplies native invalidation/teardown and retains returned borrowed rows.
+
+Complete native cache math/builders versus typed ports:64000 retained lookups/
+185240 allocator+lock calls/6595 misses/320000 checks0, also portable. Same-address
+heap replay compares all allocated,untouched and released bytes,metadata,returned
+pointers,lock/allocator order and live ownership. Native original trigonometry and
+cache helpers run unchanged; only pool/OS locks controlled. Logs speaker-cache-
+{oracle,portable}.log. Runtime Player/emitter/HDR integration remains open.

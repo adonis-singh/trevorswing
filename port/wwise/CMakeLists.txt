@@ -1,6 +1,6 @@
 set(TP ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)
 file(GLOB OPUS_SOURCES CONFIGURE_DEPENDS ${TP}/opus/celt/*.c ${TP}/opus/silk/*.c ${TP}/opus/src/*.c)
-target_sources(msm2port PRIVATE attenuation.cpp bank.cpp curve.cpp hdr.cpp matrix.cpp opus.cpp panner.cpp parameter.cpp player.cpp position.cpp random.cpp skin_audio.cpp sound_source.cpp speaker.cpp spread.cpp vorbis.cpp wem.cpp ${TP}/stb_vorbis.c ${OPUS_SOURCES})
+target_sources(msm2port PRIVATE attenuation.cpp bank.cpp curve.cpp hdr.cpp matrix.cpp opus.cpp panner.cpp parameter.cpp player.cpp position.cpp random.cpp skin_audio.cpp sound_source.cpp speaker.cpp speaker_cache.cpp spread.cpp vorbis.cpp wem.cpp ${TP}/stb_vorbis.c ${OPUS_SOURCES})
 set_source_files_properties(${TP}/stb_vorbis.c TARGET_DIRECTORY msm2port PROPERTIES
   COMPILE_DEFINITIONS "STB_VORBIS_NO_STDIO;STB_VORBIS_NO_PUSHDATA_API" COMPILE_OPTIONS "-w")
 set_source_files_properties(${OPUS_SOURCES} TARGET_DIRECTORY msm2port PROPERTIES

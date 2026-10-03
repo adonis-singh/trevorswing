@@ -225,3 +225,21 @@ portable}.log), including both MXCSR modes and density row-boundary inputs.
 Required pool0 aligned allocator preserves data on failed realloc; caller owns
 release. Device cache lookup/lifetime, Player geometry/attenuation/subscriptions/
 timing and audible gameplay remain open. No games/jobs duplicated.
+
+
+## 2026-10-03 22:03 — Persistent device caches
+
+Spread6dad288e4 published0a67d6f91 Linux/WindowsPASS; shared240001 checks0
+(shared-spread.log). Added native device pair/spread lookups4dc4ac0/4dc7bf0,
+creation4dc2990/4dc2fb0,growth4dc7ca0/4dc7d00 and ownership move4dc9dd0. Reuses
+checked pair/sample generators. Exact full-config/sign-bit keys,hits do not
+rebuild after device inputs change; growth,move/free and append failure rollback
+preserve native bytes. Required pool0 allocator and two locks; owner retains
+native invalidation/teardown, no runtime Player behavior changed.
+Native+portable64000 retained lookups/185240 ordered services/6595 misses/
+320000 checks0: same-address heap restore checks all allocated/retained/released
+bytes,pointers,headers,live ownership and allocator/lock arguments. Complete
+native math/cache helpers retained,only pool/OS services controlled; logs speaker-
+cache-{oracle,portable}.log. Shared publication pending. Common audio payload
+reader ACK from anim-blend; exact {Sound,Footstep,Dialog} fields inspected read-only,
+no common edits. Native handler trace is next alongside positioned mix boundary.
