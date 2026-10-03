@@ -73,6 +73,13 @@ struct Clip {
   const assets::AnimClip& clip;
 };
 
+// Native 20-byte phase record (28b8830): phase, adjacent sync-track values, fractional frame and indices.
+struct SyncRecord {
+  float phase = 0, lo = -1, hi = -1, frac = 0;
+  uint16_t i = 0xffff, j = 0xffff;
+};
+static_assert(sizeof(SyncRecord) == 20);
+
 // The command buffer (0x2920c00 layout: 0x40-byte header, the node stack, the commands). Each call is the exe's
 // emitter; tag is the command's byte +1. A full buffer or a stack underflow sets the header's error bits (+0 bits
 // 16-19) and the call returns null; Run fails on them.
@@ -99,6 +106,11 @@ class Commands {
   void Finish();
   // 0x2920cb0: header +0x20 = the top node's offset relative to header +0x10 (the graph's root motion node).
   void MarkTop();
+  // Top command's relative byte offset, or 0xffff without a node (2920cb0's stack lookup).
+  uint16_t Top() const;
+  // 291f4a0: advance a retained subtree's sample times and return its native phase record; no new nodes.
+  // delta is already the instance's dt*rate. 0xffff keeps the record and returns null.
+  uint8_t* Advance(uint16_t node, float delta, SyncRecord& record);
   const uint8_t* Data() const { return buffer_.data(); }
   // Header +0x18: the nodes pushed so far (0x28db880 compares it around a child's evaluation).
   uint16_t Nodes() const;

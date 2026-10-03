@@ -1519,3 +1519,24 @@ start payload after creation. GlideExit1436940 first calls Base1436490, which em
 nonnull next processor outside WingsuitBase; its manager elapsed/payload/release order is retained. The driver
 BaseEnterNotify/EnterNotify/ExitNotify are separate services (correcting initial00:22 board wording). No state-name
 aliases or synthetic actor handle; actual actor/event/wingsuit manager services and host wiring remain required.
+
+### 2026-10-04 01:06 — retained command time update
+
+Native291f4a0 advances an existing subtree without emitting new nodes. Lifted entry cmdAdvance follows
+28b8830/28b9760 for actual clip phase/sync-track records and updates sample/start/end times with native
+loop, clamp, mirror and blend selection. Commands::Top reads the active native stack before Finish; Advance
+takes its relative offset, already rate-scaled delta and a native20-byte SyncRecord. Sentinelffff preserves
+the record and returns null. Graph's existing SyncRecord now names the same canonical pose record.
+
+Existing pose_oracle phase mode builds original and port command trees from1788 Peter/1772 Miles installed
+clips, including native Empty8-byte, Clip72-byte, Blend24-byte and Mirror12-byte commands. Five sequential
+updates per tree include held/positive/negative/random time, repeated updates and sentinel cases. It compares
+return offsets, all20 sync bytes and all command bytes after relocating only known clip pointers. Native
+CmdAdvance and its sync callees are unpatched; no recorded/native output is injected into port state.
+
+Narrow changed-unit checks linked against publishedbabdc0826 libraries: native and portable each100000
+trees per hero (400000 total),2000000 original command updates and6400000 comparisons,zero differences.
+Each run100000 held/200000 positive/200000 negative calls,49993 mirrors and200284 blends. Logs
+data/scratch/anim-blend/command-time/{native,portable}-{peter,miles}.log and matching exit0 files.
+Added two2000-tree CTests using the same oracle. Shared rebuild and default full-pose/root regression follow.
+Graph phase-only hosting/replay remains unsupported pending retained command lifetime; no runtime/Feel claim.

@@ -366,6 +366,18 @@ void Commands::MarkTop() {
   Put<uint16_t>(h + 0x20, uint16_t(Get<uint16_t>(stack + 8 * Get<int16_t>(h + 0x1c)) - Get<uint16_t>(h + 0x10)));
 }
 
+uint16_t Commands::Top() const {
+  const uint8_t* h = buffer_.data();
+  const int16_t top = Get<int16_t>(h + 0x1c);
+  if (top < 0) return 0xffff;
+  const auto* stack = reinterpret_cast<const uint8_t*>(Get<uint64_t>(h + 8));
+  return uint16_t(Get<uint64_t>(stack + 8 * top) - Get<uint64_t>(h + 0x10));
+}
+uint8_t* Commands::Advance(uint16_t node, float delta, SyncRecord& record) {
+  if (node != 0xffff && node >= Get<uint16_t>(buffer_.data() + 4)) Fail("retained command offset outside buffer");
+  return reinterpret_cast<uint8_t*>(cmdAdvance(buffer_.data(), &record, delta, node));
+}
+
 Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent) {
   const ModifierScope modifiers(commands);
   if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");

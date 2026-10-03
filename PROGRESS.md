@@ -1560,3 +1560,8 @@ checks0 with the actual counter on both sides, five other mandatory boundaries c
 physics slice callbacks reuse the owner API; prior entity bindings actualboot8/8PASS on85750c66d.
 Evidence docs/log/world-population.md and scratch/world-population/population-counter-suite{,-detail}.log.
 Native startup still pending; no complete live world/physics frame or gameplay/Feel claim.
+
+2026-10-04 01:06 anim-blend: native retained-command time291f4a0 plus actual clip sync28b8830/28b9760 ported.
+Narrow native+portable Peter/Miles400k trees/2M native updates/6.4M whole-command+phase+return comparisons0,
+linked publishedbabdc0826. Shared rebuild/default pose regression pending; Graph phase-only consumer still
+unsupported, no runtime/Feel claim. docs/log/anim-blend.md; scratch/anim-blend/command-time.

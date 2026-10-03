@@ -24,6 +24,7 @@ data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   --entry 0x291fea0=cmdClip='rcx:ptr,rdx:ptr,r8:u32,xmm3:f32,s28:f32,s30:f32,s38:u32,s40:u32->rax' \
   --entry 0x291f940=cmdBlend='rcx:ptr,xmm1:f32,r8:u32,r9:u32,s28:u32,s30:u32,s38:u32,s40:u32->rax' \
   --entry 0x2920140=cmdMirror='rcx:ptr,rdx:u32,r8:u32->rax' \
+  --entry 0x291f4a0=cmdAdvance='rcx:ptr,rdx:ptr,xmm2:f32,r9:u32->rax' \
   --entry 0x291fac0=cmdEmpty='rcx:ptr,rdx:u32,r8:u32->rax' \
   --entry 0x2920b00=cmdFinish='rcx:ptr->void' \
   --entry 0x2936380=rootRun='rcx:ptr,rdx:ptr,r8:u32->void' \

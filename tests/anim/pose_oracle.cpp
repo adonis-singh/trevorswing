@@ -5,7 +5,7 @@
 // mask, flags), model matrices and root motion (0x2936380, quaternion + translation) word for word.
 // Public joint hashes/queries identify matrices by the original rig table, rather than the raw sample stream.
 // Needs the game files.
-// Usage: pose_oracle [trees] [peter|miles] [roots]
+// Usage: pose_oracle [trees] [peter|miles] [roots|phase]
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -37,6 +37,7 @@ using CmdBlend = MSABI void* (*)(void* buf, float weight, uint8_t mode, uint8_t 
 using CmdMirror = MSABI void* (*)(void* buf, uint8_t axis, uint8_t tag);
 using CmdEmpty = MSABI void* (*)(void* buf, uint16_t kind, uint8_t tag);
 using CmdFinish = MSABI void (*)(void* buf);
+using CmdAdvance = MSABI void* (*)(void* buf, void* record, float delta, uint16_t node);
 using OpsRun = MSABI uint8_t (*)(void* model, void* local, void* skin, const void* cmd, const void* rig, void* p6,
                                  void* p7, uint32_t p8, void* entity, void* arena);
 using RootRun = MSABI void (*)(void* out, const void* cmd, uint32_t mode);
@@ -107,6 +108,7 @@ int main(int argc, char** argv) {
   const auto cmdMirror = o.fn<CmdMirror>(0x2920140);
   const auto cmdEmpty = o.fn<CmdEmpty>(0x291fac0);
   const auto cmdFinish = o.fn<CmdFinish>(0x2920b00);
+  const auto cmdAdvance = o.fn<CmdAdvance>(0x291f4a0);
   const auto opsRun = o.fn<OpsRun>(0x2921c50);
   const auto rootRun = o.fn<RootRun>(0x2936380);
   const auto frameRun = o.fn<FrameRun>(0x2938e10);
@@ -121,7 +123,8 @@ int main(int argc, char** argv) {
   const std::string hero = argc > 2 ? argv[2] : "peter";
   if (hero != "peter" && hero != "miles") return 2;
   const bool rootsOnly = argc > 3 && std::string(argv[3]) == "roots";
-  if (argc > 3 && !rootsOnly) return 2;
+  const bool phaseOnly = argc > 3 && std::string(argv[3]) == "phase";
+  if (argc > 3 && !rootsOnly && !phaseOnly) return 2;
 
   const std::string body = msm2::animgraph::HeroModel(hero);
   std::vector<uint8_t> rigAsset = archives.Extract(body);
@@ -190,6 +193,7 @@ int main(int argc, char** argv) {
   for (int i = 0; i < 4; ++i) parent.m[i][i] = 1.0f;
   uint64_t ran = 0, joints = 0, locators = 0, marked = 0;
   uint64_t descending = 0, looping = 0, reverse = 0, held = 0, mirrors = 0, blends = 0;
+  uint64_t phaseCalls = 0, phasePositive = 0, phaseNegative = 0, phaseZero = 0;
   for (uint64_t tree = 0; tree < trees; ++tree) {
     for (int row = 0; row < 4; ++row)
       for (int col = 0; col < 3; ++col) parent.m[row][col] = r.uni(-2.0f, 2.0f);
@@ -247,6 +251,13 @@ int main(int argc, char** argv) {
         --depth;
       }
     }
+    if (phaseOnly) {
+      const void* stack; int16_t top;
+      std::memcpy(&stack, exeCmd.data()+8,8);std::memcpy(&top, exeCmd.data()+0x1c,2);
+      const void* topNode; std::memcpy(&topNode,static_cast<const uint8_t*>(stack)+8*top,8);
+      const void* data;std::memcpy(&data,exeCmd.data()+0x10,8);
+      k.eq_u32(port.Top(),uint32_t(static_cast<const uint8_t*>(topNode)-static_cast<const uint8_t*>(data)),"retained top",tree);
+    }
     cmdFinish(exeCmd.data());
     port.Finish();
     uint32_t err;
@@ -254,6 +265,51 @@ int main(int argc, char** argv) {
     if (err & 0xf0000) {
       std::printf("FAIL tree %llu: exe buffer errors %#x\n", (unsigned long long)tree, err);
       ++k.failed;
+      continue;
+    }
+
+    if (phaseOnly) {
+      const uint8_t* nativeData;
+      uint16_t nativeTop;
+      std::memcpy(&nativeData, exeCmd.data() + 0x10, 8);
+      std::memcpy(&nativeTop, exeCmd.data() + 0x1e, 2);
+      const auto portData = reinterpret_cast<const uint8_t*>([&] {
+        uint64_t value; std::memcpy(&value, port.Data() + 0x10, 8); return value;
+      }());
+      uint16_t used; std::memcpy(&used, exeCmd.data() + 4, 2);
+      msm2::pose::SyncRecord nativeRecord{}, portRecord{};
+      nativeRecord.phase = portRecord.phase = -1.f;
+      for (uint32_t step = 0; step != 5; ++step) {
+        const float delta = step == 0 ? 0.f : step == 1 ? 1.f / 30.f : step == 2 ? -1.f / 30.f : r.uni(-4.f, 4.f);
+        phasePositive += delta > 0.f; phaseNegative += delta < 0.f; phaseZero += delta == 0.f;
+        const uint16_t node = step == 4 && tree % 11 == 0 ? 0xffff : nativeTop;
+        const void* expected = cmdAdvance(exeCmd.data(), &nativeRecord, delta, node);
+        const auto actual = port.Advance(node, delta, portRecord);
+        k.eq_u32(actual ? uint32_t(actual - portData) : 0xffff,
+                 expected ? uint32_t(static_cast<const uint8_t*>(expected) - nativeData) : 0xffff,
+                 "retained return node", phaseCalls);
+        k.eq_bytes({reinterpret_cast<const uint8_t*>(&portRecord), sizeof portRecord},
+                   {reinterpret_cast<const uint8_t*>(&nativeRecord), sizeof nativeRecord}, "retained phase record", phaseCalls);
+        std::vector<uint8_t> normalized(nativeData, nativeData + used);
+        for (size_t off = 0; off < used;) {
+          const uint8_t op = normalized[off];
+          if (op == 1) {
+            uint64_t pointer; std::memcpy(&pointer, normalized.data() + off + 0x38, 8);
+            auto found = std::find_if(clips.begin(), clips.end(), [&](const auto& c) { return pointer == uint64_t(c->exe); });
+            if (found == clips.end()) { std::fprintf(stderr, "unknown native retained clip tree%llu step%u off%zu op%u ptr%llx used%u\n", (unsigned long long)tree,step,off,op,(unsigned long long)pointer,used);
+              for(size_t q=0;q<used;++q)std::fprintf(stderr,"%02x",normalized[q]);std::fprintf(stderr,"\n");return 1; }
+            const uint64_t relocated = uint64_t((*found)->port.get());
+            std::memcpy(normalized.data() + off + 0x38, &relocated, 8);
+          }
+          // 291fac0 empty8, 291fea0 clip72, 291f940 blend24, 2920140 mirror12.
+          if (op != 0 && op != 1 && op != 3 && op != 7) { std::fprintf(stderr,"unknown retained op%u\n",op);return 1; }
+          off += op == 0 ? 8 : op == 1 ? 72 : op == 3 ? 24 : 12;
+          if (off > used) { std::fprintf(stderr,"retained command extent differs\n");return 1; }
+        }
+        k.eq_bytes({portData, used}, normalized, "retained whole commands", phaseCalls);
+        ++phaseCalls;
+      }
+      ++ran;
       continue;
     }
 
@@ -339,9 +395,12 @@ int main(int argc, char** argv) {
   std::printf("pose_oracle (%s): %zu clips, %llu trees, %llu joints, %llu native locators (%u per tree, %zu static, six hand hashes present)\n",
               hero.c_str(), clips.size(), (unsigned long long)ran,
               (unsigned long long)joints, (unsigned long long)locators, locatorCount, staticLocators);
-  std::printf("native frame root: %llu current-subtree marks, every seventh tree unmarked\n", (unsigned long long)marked);
-  std::printf("root windows: %llu descending, %llu loop, %llu reverse, %llu held; %llu mirrors, %llu blends\n",
+  if (!phaseOnly) std::printf("native frame root: %llu current-subtree marks, every seventh tree unmarked\n", (unsigned long long)marked);
+  std::printf("command windows: %llu descending, %llu loop, %llu reverse, %llu held; %llu mirrors, %llu blends\n",
               (unsigned long long)descending, (unsigned long long)looping, (unsigned long long)reverse,
               (unsigned long long)held, (unsigned long long)mirrors, (unsigned long long)blends);
+  if (phaseOnly) std::printf("retained command clocks %llu: positive%llu negative%llu held%llu\n",
+      (unsigned long long)phaseCalls, (unsigned long long)phasePositive,
+      (unsigned long long)phaseNegative, (unsigned long long)phaseZero);
   return k.report();
 }

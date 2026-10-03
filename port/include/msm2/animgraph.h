@@ -130,11 +130,7 @@ enum : uint32_t {
 
 // A phase sync record (node +0x14, instance +0x3d0): the clip phase t / duration (negative: the clip has no sync
 // track), the track's values at the frames i, j around t (0x28b9760) and the fraction between them.
-struct SyncRecord {
-  float phase = 0, lo = -1, hi = -1, frac = 0;
-  uint16_t i = 0xffff, j = 0xffff;
-};
-static_assert(sizeof(SyncRecord) == 20);
+using SyncRecord = pose::SyncRecord;
 
 // One requested class (0x470-byte engine instance). Comments give the engine offsets.
 struct Instance {

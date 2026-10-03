@@ -7,6 +7,8 @@ add_executable(pose_oracle pose_oracle.cpp ../math/site.cpp)
 target_link_libraries(pose_oracle PRIVATE swingoracle)
 add_test(NAME pose_oracle COMMAND pose_oracle)
 add_test(NAME pose_oracle_miles COMMAND pose_oracle 2000 miles)
+add_test(NAME pose_command_time COMMAND pose_oracle 2000 peter phase)
+add_test(NAME pose_command_time_miles COMMAND pose_oracle 2000 miles phase)
 
 add_executable(modifier_oracle modifier_oracle.cpp)
 target_link_libraries(modifier_oracle PRIVATE swingoracle)
