@@ -109,7 +109,8 @@ int main() try {
         if(field==4)bad.flags=8;
         rejects([&]{createGpuBuffer(device,standard,0,bad,0);});
     }
-    // Actual first native allocator request: flags100b emits4MiB, stateCOMMON, customCPU-unavailable.
+    // Native first request descriptor is4MiB/stateCOMMON; this fixture selects custom L1 explicitly.
+    // The startup's final heap tuple still depends on native adapter/config values.
     desc.width=4*1024*1024;
     auto first=createGpuBuffer(device,{4,1,2,1,1},0,desc,0);
     demand(first->size()==4*1024*1024 && first->gpuAddress()!=0,"native first committed buffer");

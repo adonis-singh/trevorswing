@@ -963,3 +963,7 @@ Spatial frame preparation4db7870 follow-up700k combined cases/4,303,579 checks0 
 queued separately. Recorded geometry capture requested; strict reader rejects old
 sessions missing its hook. Player positioned mix/gameplay bindings remain open;
 no audio/visual acceptance claimed. Evidence docs/log/character-audio.md.
+
+## 2026-10-03 20:20 (engine-render) Actual native-buffer storage
+
+Shared402033498 real Vulkan allocation/Map/Unmap/GPU-address backend passes27 heap/size address-compute cases,9,450,837 readback words/0; nested/concurrent mapping and invalid contracts PASS, validation clean. Native descriptor mapping is explicit; original CPU heap selection remains boot-owned. Log `data/scratch/engine-render/buffer/gpu-test.log`. Boot COM/window/message integration remains open; no boot-return/render claim.
