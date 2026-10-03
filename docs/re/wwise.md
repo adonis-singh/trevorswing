@@ -446,8 +446,8 @@ speaker-pair powers. Basis normalization/near-axis fallback and pair half-plane
 selection preserve IEEE comparisons and original operation order; power adds to
 the two mapped channels in order, including identical indices. Full400k-case
 oracle compares basis,transform,in-place,zero-spread and pair powers:2M checks0,
-both native and portable. Native speaker-cache construction and the enclosing
-spread/normalization/square-root dispatch4dc5690 remain required before mixing.
+both native and portable. Native device-cache construction remains required;
+the enclosing dispatch is checked below.
 
 `BuildHorizontalPairs` ports4dc1f20 for native horizontal counts2..7, using the
 actual device angles. The two/three-channel rings add two rear sectors; other
@@ -457,7 +457,7 @@ semantics from SinCosF: it evaluates existing vector-sine lanes on angle+0 and
 angle+pi/2. Public Vsinf exposes that already-ported lane without another sine
 implementation (shared math ownership ACK20:44). Extended400k oracle compares
 builder buffers/guards plus all earlier panner outputs:2.4M checks0 native and
-portable. Allocation/cache management and outer spread dispatch remain open.
+portable. Allocation/cache management remains open; outer spread dispatch is checked below.
 
 SoundSource switches2d38b30 now share the same explicit thread/source boundaries.
 The native48-byte cache suppresses identical existing values,retains unrelated
@@ -487,3 +487,19 @@ word/guard, ordered cache queries and input immutability on40000 cases in two
 MXCSR modes, all seven layouts, cache misses and continuous/grid-valued knobs.
 Native and portable runs each pass120001 checks. This is a math/cache-boundary
 port, not positioned Player playback or recorded-game verification.
+
+
+`BuildSpreadSamples` ports native4dc2b30 and4dc8680 resize, using actual device+88
+sample density. Horizontal sample counts round up to four; three-dimensional
+spherical-cap rows round up to two with eight azimuths each. Existing native
+SinCosF and Wine-UCRT crt_cosf ports supply all trigonometry. Native5*pi/4 uses
+literal407b53d2 (a recomputed rounded expression gives407b53d1); the initial
+mismatch and fix are retained in spread-initial.log. Buffer capacity growth is
+capacity-oldCount+newCount; allocation failure returns2 without changing metadata
+or samples. Success returns1, preserves untouched bytes and emits fourth lanes0.
+Caller owns pool0 aligned allocation and release; no device-density default.
+Native+portable oracle each80000 retained calls/9769 allocations/1937 failures/
+240001 full-buffer,metadata and ordered allocation-argument checks0. Native
+original math/resize/CRT runs, only pool allocator controlled. Valid domain is
+channels1..7,finite nonnegative density and representable row counts; device
+lookup/list lifecycle and positioned Player integration remain open.

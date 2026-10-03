@@ -208,3 +208,20 @@ Native+portable40000 cases each/120001 checks0, covering both MXCSR modes,
 continuous/grid knobs, guarded complete matrices and ordered cache calls. Logs
 speaker-{oracle,portable}.log. Shared publication pending; no Player/runtime claim.
 Next native spread template4dc2b30 and actual device cache lifecycle before wiring.
+
+
+## 2026-10-03 21:52 — Spread templates and shared speaker proof
+
+Full speaker b21450393 published2ec2a9ab8 Linux/WindowsPASS; shared speaker,
+panner,skin add/removes and installed look bindings4/4PASS (shared-speaker.log).
+Added typed native4dc2b30 templates+4dc8680 resize, actual device density/allocator
+required. Horizontal four-sample groups and3D eight-azimuth spherical-cap rows;
+reuses existing SinCosF/crt_cosf, no duplicated trig. Native5*pi/4 literal is
+407b53d2, oneULP above initially guessed407b53d1; this caused retained-buffer
+mismatches in first run (spread-initial.log), fixed by exact literal only.
+Native+portable each80000 retained calls/9769 reallocations/1937 failures/
+240001 metadata/full-sample+guard/allocation-argument checks0 (spread-{oracle,
+portable}.log), including both MXCSR modes and density row-boundary inputs.
+Required pool0 aligned allocator preserves data on failed realloc; caller owns
+release. Device cache lookup/lifetime, Player geometry/attenuation/subscriptions/
+timing and audible gameplay remain open. No games/jobs duplicated.

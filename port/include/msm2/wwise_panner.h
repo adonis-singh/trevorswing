@@ -29,6 +29,18 @@ struct SpeakerPanEnv {
   virtual std::span<const PanVector> HorizontalPairs(uint32_t outputConfig) = 0;
   virtual std::span<const PanVector> SpreadSamples(uint32_t channels, bool threeDimensional) = 0;
 };
+struct SpreadSampleBuffer {
+  PanVector* data = nullptr;
+  uint32_t count = 0, capacity = 0;
+};
+struct SpreadSampleEnv {
+  // Native4cec9a0 pool0 reallocation, preserving the current bytes on success and failure.
+  virtual PanVector* Reallocate(PanVector* current, uint64_t bytes, uint32_t alignment) = 0;
+};
+// Native4dc2b30 sample templates. Density is the actual device+88 value; channels1..7.
+// Returns native1(success) or2(allocation failure), retaining buffer metadata on failure.
+uint32_t BuildSpreadSamples(uint32_t channels, bool threeDimensional, float density,
+                            SpreadSampleBuffer&, SpreadSampleEnv&);
 // 4dc5690 standard horizontal speaker dispatch, including spread/focus/center blending and power->amplitude.
 // Caller supplies native device stereo mode and persistent caches. Matrix starts with the caller's existing values.
 void PanSpeakers(const SpatialFrame&, float center, float spread, float focus,

@@ -1043,6 +1043,20 @@ mix, native subscriptions/HDR timing and gameplay/conduit hosting remain open; n
 full-set audio/Feel acceptance. Evidence docs/log/character-audio.md and
 data/scratch/character-audio/{shared-audio-suite,skin-audio-oracle}.log.
 
+## 2026-10-03 21:52 — Native positioned speaker math (character-audio)
+
+Full horizontal dispatch4dc5690 published2ec2a9ab8, Linux/WindowsPASS; shared
+speaker/panner/suit tests4/4PASS. Mono..7,headphones,continuous spread/focus/center:
+native+portable40000 cases/77258 ordered device-cache calls/120001 whole padded
+matrix+guard checks0. Existing helper ports reused; device caches required.
+Spread template4dc2b30/resize4dc8680 ported: native+portable80000 retained calls/
+9769 allocations/1937 failures/240001 checks0, exact original trigonometry and
+allocation-failure metadata. Suit removal29138f14e shared2/2PASS, all264 installed
+looks/794 parts/4 RTPCs bind. Logs data/scratch/character-audio/{shared-speaker,
+shared-skin-remove,speaker-oracle,speaker-portable,spread-oracle,spread-portable}.log.
+No positioned Player/runtime or recorded/Feel acceptance claim; device lifecycle,
+subscriptions,HDR timing and gameplay event wiring remain open.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

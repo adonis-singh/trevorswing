@@ -78,3 +78,7 @@ add_test(NAME skin_audio_asset_test COMMAND skin_audio_asset_test)
 add_executable(wwise_speaker_oracle wwise_speaker_oracle.cpp)
 target_link_libraries(wwise_speaker_oracle PRIVATE swingoracle)
 add_test(NAME wwise_speaker_oracle COMMAND wwise_speaker_oracle)
+
+add_executable(wwise_spread_oracle wwise_spread_oracle.cpp)
+target_link_libraries(wwise_spread_oracle PRIVATE swingoracle)
+add_test(NAME wwise_spread_oracle COMMAND wwise_spread_oracle)
