@@ -90,3 +90,7 @@ add_test(NAME wwise_speaker_cache_oracle COMMAND wwise_speaker_cache_oracle)
 add_executable(source_lifecycle_oracle source_lifecycle_oracle.cpp)
 target_link_libraries(source_lifecycle_oracle PRIVATE swingoracle)
 add_test(NAME source_lifecycle_oracle COMMAND source_lifecycle_oracle)
+
+add_executable(sound_event_oracle sound_event_oracle.cpp)
+target_link_libraries(sound_event_oracle PRIVATE swingoracle)
+add_test(NAME sound_event_oracle COMMAND sound_event_oracle)

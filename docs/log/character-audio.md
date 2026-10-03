@@ -275,3 +275,17 @@ handoff are not vtables: Sound actual832f5b0/default initializer2fb2090, Dialog
 832f6f0, Footstep830d070. The default Sound Id/action/NPC flag are0, strings empty.
 Standalone Player attenuation, subscriptions/HDR timing, actor/source lifecycle,
 footstep collision and voice selection remain open.
+
+
+## 2026-10-03 22:23 — Native event play policy
+
+Locator bundleba2814b0c published538432b70 Linux/WindowsPASS; shared locator+
+source caches2/2PASS (shared-source-lifecycle.log). Added ReadEventPlayPolicy
+2d331e0 over native16-byte rows/resource offsets and24-byte output. Missing rows
+preserve all bytes; disabled matches write only resource pointer and full flags.
+Enabled kind/distance/source flags and positive-distance fallback1e30 are exact,
+including duplicates and arbitrary NaNs/subnormals under both CSR modes.
+Native+portable400000 retained queries/185292 matches/97135 enabled/800000
+complete-output/guards/metadata immutability checks0. Original native function
+and binary search unmodified; no patched services (sound-event-{oracle,portable}.log).
+Full event source2d37b10 and actual actor/source-pool/metadata/playback remain open.

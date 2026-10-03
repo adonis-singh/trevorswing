@@ -84,3 +84,11 @@ Authored numeric IDs must be retained; missing fields use these defaults.
 Full source event2d37b10 applies NPC remapping, native play policy2d331e0 and
 distance rejection before posting; no name-only shortcut establishes playback.
 Source creation/destruction, metadata/locator/footstep and voice hosting remain open.
+
+
+ReadEventPlayPolicy ports2d331e0, keeping complete24-byte result write boundaries.
+A matching disabled row updates resource/flags but preserves kind/distance and
+remaining bytes; missing metadata updates nothing. Enabled flags derive native
+kind/distance flags/source type; nonpositive or NaN distance uses1e30. Native
+binary-search middle equality selects duplicates. Native+portable400000 retained
+queries/800000 complete-output/input checks0; whole native lookup unmodified.
