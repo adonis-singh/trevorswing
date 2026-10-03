@@ -425,3 +425,32 @@ Fixture fixed, no production code or comparison relaxed.
 Pool bindings now have a checked lifetime, but actual actor/listener ownership,
 Wwise registry/queue execution, positioned Player mix and native event/parameter
 subscriptions are not yet hosted. No audible, frame or Feel claim.
+
+
+## 2026-10-03 23:44 — Native prepared channel-frame routing
+
+Source release98ec547b8 publishedc010d27c1 Linux/WindowsPASS; shared source-
+release/creation/full-event3/3PASS (shared-source-release.log).
+MixChannelFrames ports full4db8a30 for the checked horizontal-panner domain.
+It consumes actual prepared frames, source/spatial/device channel configs,
+persistent caches and caller matrices. Native spread correction, lowest
+nonnegative minimum selection, full-spread or2D base matrix and per-frame
+blend are preserved. Runtime parameter23 lookup uses the actual subscription
+context: missed queries still scale the preserved output by0.01, as native.
+Vector/scalar multiply operand order retains distinct NaN payload behavior.
+
+Original4db8a30 and full4dc5690 remain unmodified. Native+portable20000 routing
+cases/89615 prepared frames/221885 service calls,26516 parameter reads and
+16012D fallbacks:60000 wholematrix/padding/guard/input/call-order checks0
+(wwise-mix-{oracle,portable}.log). Device cache misses, all1..7 horizontal
+channel counts/headphones, distinct base/spatial counts, both CSR modes,
+NaN weights and failed/absent parameter contexts are covered. Portable check
+compiles the mixer and existing panner/matrix/speaker dependencies through
+tse/simd.h. The initial cache fixture used a non-multiple-of-four sample count
+which the existing typed panner rejected; corrected to the native cache domain.
+Actual stereo mode is device+30, not+50. No production helper changed.
+
+2D fallback and parameter queries are controlled boundaries in this oracle;
+actual2D panner and runtime subscription/initialization services remain needed.
+Player attenuation/geometry/HDR timing and gameplay bindings stay open;
+this is an enclosing routing proof, not audible or Feel acceptance.

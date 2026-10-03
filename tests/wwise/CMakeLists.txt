@@ -114,3 +114,7 @@ add_test(NAME source_pool_oracle COMMAND source_pool_oracle)
 add_executable(source_release_oracle source_release_oracle.cpp)
 target_link_libraries(source_release_oracle PRIVATE swingoracle)
 add_test(NAME source_release_oracle COMMAND source_release_oracle)
+
+add_executable(wwise_mix_oracle wwise_mix_oracle.cpp)
+target_link_libraries(wwise_mix_oracle PRIVATE swingoracle)
+add_test(NAME wwise_mix_oracle COMMAND wwise_mix_oracle)

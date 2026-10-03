@@ -1103,6 +1103,17 @@ Actual registry/queue/property services and actor/listener hosting remain
 required; positioned Player playback is open. Evidence docs/log/character-
 audio.md and scratch/character-audio/source-release-*.log.
 
+## 2026-10-03 23:44 (character-audio) Native prepared channel-frame routing
+
+Full4db8a30 routing around existing native horizontal panner matches20k
+cases/89615 prepared frames/221885 service calls/60k wholematrix/guard/order
+checks0 in native+portable modes. Minimum-ray selection, spread correction,
+2D/full-spread blend and parameter-query miss semantics are retained.
+Source lifetime sharedc010d27c1 source-release/creation/event3/3PASS. Actual
+2D and subscription services, actor/listener inputs and Player integration
+remain required; no positioned/audible acceptance. Evidence docs/log/
+character-audio.md and scratch/character-audio/wwise-mix-*.log.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
