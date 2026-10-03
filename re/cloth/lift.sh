@@ -51,3 +51,6 @@ data/venv/bin/python re/lift_msm2.py 0x461f0a0 clothTaskProcess 'rcx:ptr->void' 
   --site 0x478349a='g[0] = clothHeapAlloc(g[2], g[8]);' --site 0x478247f='g[0] = clothHeapAlloc(g[2], g[8]);' \
   --site 0x4782540='clothHeapFree(g[2]);' --site 0x478488a='clothHeapFree(g[2]);' --site 0x4552d78='clothHeapFree(g[2]);' --site 0x47834dc='clothHeapFree(g[2]);' --site 0x4783ee3='clothHeapFree(g[2]);' \
   "${SITES[@]}" "${EXEC[@]}" > port/cloth/hcl.inc
+
+# Keep the owned program data in step with every translated RIP operand and vtable.
+data/venv/bin/python re/cloth/program.py > port/cloth/program.inc

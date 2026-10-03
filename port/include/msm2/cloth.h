@@ -20,9 +20,9 @@ struct Calls {
   size_t (*frame)(void* system, void* modelInstance, float dt);
   void (*postStep)(void* system, void* modelInstance);
   void (*finishLoaded)(std::string_view type, void* object);
-  uint64_t image;  // the exe image the calls read .rdata and .data from (vtables are image + RVA)
+  uint64_t (*address)(uint64_t rva);  // resolves the original vtable RVA to this implementation's table
 };
-// msm2::hcl's calls, on the image given to msm2::hcl::setImage.
+// msm2::hcl's calls with owned constants and symbolic vtables.
 Calls lifted();
 
 // Model instance +0xd0, read by setup 0x2bdc220. The creation flags include the QST warm-up path (bit 3).
