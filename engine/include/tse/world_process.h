@@ -16,4 +16,16 @@ struct WorldServices {
 // AI drains and physics slices; supplying only a simulator step is insufficient. No captured state is loaded.
 void WorldProcess(uint64_t rsp, WorldServices& services);
 
+struct ControlServices {
+    virtual ~ControlServices() = default;
+    // Native c50bf0 callees: defined integer inputs and the raw scalar XMM0 input (15de6b0).
+    // Returns RAX. Registered-reference, query and entity callbacks may write the native stack buffers.
+    virtual uint64_t call(uint64_t rsp, uint64_t target, uint64_t rcx = 0, uint64_t rdx = 0,
+                          uint64_t r8 = 0, uint64_t r9 = 0, uint32_t xmm0 = 0) = 0;
+};
+
+// Entity control, deferred AI, physics slices and post-physics bookkeeping in native order (0xc50bf0).
+// Requires at least 0x1720 bytes below rsp plus the callees' stack needs; buffers retain native addresses.
+void WorldControl(uint64_t rsp, ControlServices& services);
+
 }  // namespace tse::traffic

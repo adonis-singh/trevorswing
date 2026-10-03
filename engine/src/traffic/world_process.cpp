@@ -60,4 +60,130 @@ void WorldProcess(uint64_t rsp, WorldServices& services) {
     services.call(rsp, G(0x135ec40));
 }
 
+void WorldControl(uint64_t rsp, ControlServices& services) {
+    // Six saved registers and a 16d8-byte local area; callees' return slots are at entry rsp-1710.
+    const uint64_t local = rsp - 0x1708;
+    const auto call = [&](uint32_t target, uint32_t after, uint64_t a=0, uint64_t b=0,
+                          uint64_t c=0, uint64_t d=0, uint32_t x=0) {
+        wr<uint64_t>(local-8,G(after));
+        return services.call(local-8,G(target),a,b,c,d,x);
+    };
+    const auto special = rd<uint8_t>(G(0x42e8e00));
+    wr<uint8_t>(G(0x42e8e00),0);
+    if (rd<uint8_t>(G(0x2e97414)) | rd<uint8_t>(G(0x2e97415)) |
+        rd<uint8_t>(G(0x2e97416)) | rd<uint8_t>(G(0x2e97417))) {
+        call(0xc7fa50,0xc50c37);
+        if (!special) return;
+        call(0x15ccbe0,0xc50c4b,G(0x47a06f0));
+        wr<uint8_t>(G(0x47a2a10),1); wr<uint32_t>(G(0x28fb300),0);
+        call(0x15de6b0,0xc50c69,0,0,0,0,rd<uint32_t>(G(0x2e97274)));
+        call(0xfed690,0xc50c75,4);
+        call(0xfed690,0xc50c81,0x8000);
+        call(0x15cb280,0xc50c86);
+        call(0xfed690,0xc50c92,8);
+        wr<uint8_t>(G(0x47a2a10),0); wr<uint32_t>(G(0x28fb300),0xfffffffe);
+        services.call(rsp,G(0x1178bc0));
+        return;
+    }
+    call(0xc7fd50,0xc50cbc); call(0x1167f50,0xc50cc1); call(0xd4a3e0,0xc50cc6); call(0xc7fad0,0xc50ccb);
+    if (const auto p=rd<uint64_t>(G(0x42eb650))) call(0x18d0,0xc50cdc,p);
+    wr<uint64_t>(G(0x42eb650),0); wr<uint32_t>(G(0x42eb658),0);
+    if (const auto p=rd<uint64_t>(G(0x42eb660))) call(0x18d0,0xc50d02,p);
+    wr<uint64_t>(G(0x42eb660),0); wr<uint32_t>(G(0x42eb668),0);
+    call(0x15ccbe0,0xc50d23,G(0x47a06f0));
+    wr<uint8_t>(G(0x47a2a10),1); wr<uint32_t>(G(0x28fb300),0);
+    call(0x15de6b0,0xc50d41,0,0,0,0,rd<uint32_t>(G(0x2e97274)));
+    call(0xfed690,0xc50d4d,4); call(0xfed690,0xc50d59,0x8000);
+    call(0xc801c0,0xc50d5e); call(0xd5f640,0xc50d63);
+    call(0xd7bb70,0xc50d73,rd<uint64_t>(rd<uint64_t>(G(0x434a958))+8));
+    // c50d86 is native memset, followed by eight zeroed XMM rows (registered reference slots).
+    liftMemset(local+0x6d0,0,0x1000); liftMemset(local+0x20,0,0x80);
+    const auto priorFlag=rd<uint8_t>(G(0x28bab54)); wr<uint8_t>(G(0x28bab54),0);
+    wr<uint64_t>(local+0xa0,local+0x6d0); wr<uint32_t>(local+0xa8,0);
+    wr<uint64_t>(local+0xb0,local+0x20); wr<uint32_t>(local+0xb8,0);
+    wr<uint8_t>(rd<uint64_t>(G(0x4ef0468))+0xc0,1);
+    call(0x117f8f0,0xc50e0d,1); call(0x1b485a0,0xc50e12); call(0xeb9130,0xc50e17);
+    call(0xfed690,0xc50e2c,0x40,local+0xa0);
+    call(0x17c6950,0xc50e38,rd<uint64_t>(G(0x47bf9c8)));
+    call(0xfed690,0xc50e45,0x4000,local+0xa0);
+    call(0xc7fbf0,0xc50e4d,local+0xa0);
+    call(0xf7a350,0xc50e52); call(0xeb91e0,0xc50e57);
+    wr<uint8_t>(rd<uint64_t>(G(0x4ef0468))+0xc0,0);
+    call(0x1a0f2a0,0xc50e71,rd<uint64_t>(G(0x47d95e0)));
+    call(0x1a5bb20,0xc50e76); call(0x18c9940,0xc50e7b); call(0x1761f40,0xc50e80);
+    call(0x10aef90,0xc50e85); call(0x15cb280,0xc50e8a); call(0xfed690,0xc50e96,8);
+    wr<uint8_t>(G(0x47a2a10),0); wr<uint32_t>(G(0x28fb300),0xfffffffe);
+    call(0x1178bc0,0xc50eac); call(0x117f8f0,0xc50eb6,2);
+    const auto count=rd<int32_t>(local+0xa8), refs=rd<int32_t>(local+0xb8);
+    wr<uint8_t>(G(0x28bab54),1);
+    for (int64_t i=0;i<count;++i) if (const auto p=rd<uint64_t>(local+0x6d0+8*i)) call(0xc4b5a0,0xc50efa,p);
+    wr<uint8_t>(G(0x28bab54),0);
+    for (int64_t i=0;i<refs;++i) if (const auto p=rd<uint64_t>(local+0x20+8*i)) call(0xfed410,0xc50f2f,p,0xffffffff,0);
+    wr<uint8_t>(G(0x28bab54),priorFlag);
+    call(0x1eb1e80,0xc50f3d);
+    const auto flags=simd::comi_ss(simd::setzero_ps(),simd::set_ss(rd<float>(G(0x3d38918))));
+    wr<uint8_t>(G(0x4efab80),!(rd<uint8_t>(G(0x3d38914))&0x40) || (flags.zf && !flags.pf));
+    call(0x1f90,0xc50f66); call(0x1049720,0xc50f6b);
+    if (rd<uint32_t>(G(0x3e31acc))==2) {
+        if (const auto p=call(0x275c00,0xc50f80,G(0x2e977e0))) {
+            call(0x1003730,0xc50f9e,rd<uint64_t>(G(0x4454660)),p,G(0x2e98380));
+            call(0x1ef6480,0xc50fa6,p);
+        }
+    }
+    wr<uint8_t>(G(0x4361571),0);
+    if (rd<uint32_t>(G(0x3e31acc))!=2) call(0xf03510,0xc50fc6);
+    call(0x1d93a50,0xc50fcb);
+    if (!rd<uint8_t>(G(0x28efec8))) call(0x13bf4f0,0xc50fd9);
+    call(0xd64e40,0xc50fde);
+    const auto phase=rd<uint32_t>(G(0x2e9722c))&7;
+    if (phase==1) call(0xc807f0,0xc50ffa);
+    else if (phase==3) {
+        st128(local+0xc0,ld128(G(0x2628600)));
+        const auto n=int32_t(call(0x1168aa0,0xc51030,rd<uint64_t>(G(0x435f760)),local+0xc0,local+0xd0,0xc0));
+        if (n>0) {
+            const auto wrapper=rd<uint64_t>(G(0x435f240));
+            for (int64_t i=0;i<n;++i) {
+                const auto manager=rd<uint64_t>(wrapper);
+                const auto buckets=rd<uint16_t>(manager+0x88);
+                if (!buckets) continue;
+                const auto component=rd<uint64_t>(local+0xd0+8*i), vehicle=component-0x1310;
+                const auto table=rd<uint64_t>(manager+0x80);
+                auto entry=rd<uint64_t>(table+8ull*(uint32_t(vehicle)%buckets));
+                while (entry && rd<uint64_t>(entry)!=vehicle) entry=rd<uint64_t>(entry+0x18);
+                if (entry && (!(rd<uint8_t>(component-0x1188)&1) || !rd<uint8_t>(component-0x66e)))
+                    call(0xc81690,0xc5104b,vehicle);
+            }
+        }
+    } else call(0xc808d0,0xc510b9);
+    const auto selected=call(0xc80a30,0xc510be);
+    const auto entity=selected?rd<uint64_t>(selected+0x20):0;
+    wr<uint64_t>(G(0x42ebd10),entity?entity+0x298:0);
+    const auto factory=rd<uint64_t>(G(0x434a958));
+    const auto ped=factory?rd<uint64_t>(factory+8):0;
+    if (ped) {
+        const auto info=rd<uint64_t>(ped+0x10a8);
+        wr<uint32_t>(G(0x42ebd18),info?rd<uint32_t>(info+0x8e8):0);
+        const auto state=rd<uint32_t>(ped+0x1098);
+        wr<int32_t>(G(0x42ebd1c),int32_t(state<<21)>>29);
+        wr<int32_t>(G(0x42ebd20),int32_t(state<<18)>>29);
+        wr<uint32_t>(G(0x42ebd24),rd<uint32_t>(ped+0x280));
+        wr<uint32_t>(G(0x42ebd28),rd<uint32_t>(ped+0x284));
+    } else {
+        for (uint32_t r=0x42ebd18;r<=0x42ebd28;r+=4) wr<uint32_t>(G(r),0);
+    }
+    constexpr uint32_t returns[]={0xc51369,0xc5134c,0xc5132f,0xc51312,0xc512f5,0xc512d8,0xc512bb,0xc5129e,
+        0xc51281,0xc51264,0xc51247,0xc5122a,0xc5120a,0xc511e4,0xc511be,0xc51198};
+    for (int i=15;i>=0;--i) {
+        const auto slot=local+0x20+8*i;
+        if (const auto p=rd<uint64_t>(slot)) call(0x33580,returns[i],p,slot);
+        // The last +20 slot is not cleared by native c51369; preserve that residue too.
+        if (i) wr<uint64_t>(slot,0);
+    }
+    for (int i=511;i>=0;--i) {
+        const auto slot=local+0x6d0+8*i;
+        if (const auto p=rd<uint64_t>(slot)) call(0x33580,0xc513a3,p,slot);
+        wr<uint64_t>(slot,0);
+    }
+}
+
 }  // namespace tse::traffic
