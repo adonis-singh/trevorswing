@@ -764,3 +764,39 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   unary operations were not repeated. No graph verification claim: pinned 1003-0354 (32 sessions) run-to-end is
   underway; recorded modifier 0x2010037 aborts in abilities_ground. msm2-harness recorded ground-outputs with
   modifier lookup/application objects; analysis continues. Existing trick/fall events and entity/locator gaps remain.
+
+## 10-03 Consolidated character scope: native modifiers and worn rigs
+
+- Inherited character/cloth/audio trees were clean; no old source jobs remained alive. Preserved and resolved
+  swing-port's PROGRESS append conflict, keeping both entries; normalization/HDR series merged ac18b8f6.
+- Native modifiers: 0x293fa40 matches animset bone translations against the model rig by hash and sorts by target
+  joint; 0x293fc90 builds sparse quaternion rotations/translation scales using 0x293ff10; 0x2940780 applies them
+  to sampled local translations before rig remapping. Builder/application lifted into the existing VM. Heap/cache
+  allocation is hosted; no correction arithmetic is replaced. Identity quaternion .data 0xa0199c0 is bound.
+- Commands own a buffer-local modifier registry, reused by the pose and root interpreters. Clips binds each key
+  to its first animset in the hero stack and that animset/model modifier; recorded node handles are game-pool
+  identifiers, not host pointers. Unsupported unregistered handles still fail.
+- ground-outputs identifies the hero target as hero_spiderman_base.model (234 joints), not the clip authoring
+  hero_spiderman_body.model (233). HeroModel now chooses the default worn Peter/Miles models (234/240 joints).
+  GraphSwingAnim's optional fourth constructor argument selects the chosen primary suit model; native current/
+  previous pose pointers and hash ordering are unchanged. Rig retains the model asset id for modifier metadata.
+- Shared 70fabf45 Linux/Windows build PASS. Modified command-tree oracle: Peter 1788 clips/2000 trees/14k
+  checks/0, Miles 1772/2000/14k/0. Includes sparse corrections and root q/t. Modifier oracle: 100k synthetic
+  builders/applications + all five hero/animset matches, 500025 checks/0. Original cache/heap/sort services are
+  hosted; the numeric functions execute unpatched. Zero-match allocator case fixed before the passing run.
+- Shared 88cfc708 Linux/Windows build PASS; anim_modifier dev/ground-outputs: 31572 hero object/index-prefix
+  checks/0. Other model objects 859393, expected null id0 711361, no unexpected unreadable nonzero object.
+  This checks the captured 0x90-byte object prefix and pointer offsets; full correction arrays are covered by
+  the builder oracle, not this take (not dumped). Logs modifier_base.log, modifier_replay.log, pose_*_base.log
+  under data/scratch/anim-blend.
+- Full pinned 1003-0354 graph rerun on shared 70fabf45 reached all32 with no modifier abort: root deltas
+  5131/5131 bit-exact; InstancePose locator matrices 3268/3268 bit-exact; swing queries 27223/27223 and event
+  times 1150/1150. Still fails: fall-mode events 926/1085; entity joints 20482/23068 (diagnostic); delivered trick
+  calls 5/5. 18 rc1/14 rc0, some zero-call sessions. Not graph/bone verified or Feel accepted. Saved all per-session
+  exits/logs and totals.json under data/scratch/anim-blend/graph-modifiers.
+- Correction to prior static-pose message: 0x2928fa0 remaps/fills local joints; 0x2928e40 builds entity matrices.
+  Empty(0) remains the exact public bind-pose path.
+
+Next: isolate entity pose scheduling/modifier paths and fall-mode delivery. Inherited cloth corrected finish-load
+paths are retraced/relifted on engine-world; suit/take comparison running. Audio attenuation remains pending
+against repaired hdr-ground; no game/render was produced by this work.

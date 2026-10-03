@@ -627,3 +627,12 @@ Shared fb43d44a: translated CLensFlare geometry replay on GTA postfx_10031129 ea
 word equal. Inspected data/scratch/engine-render/hero/sheet.jpg: red/blue Peter in static bind pose
 through six orientations, unlit diagnostic albedo. Native pose/frame lighting and GPU-resident targets
 remain pending; no render/Feel completion claim. Details docs/log/engine-render.md.
+
+## 2026-10-03 12:10 native modifiers and worn hero rigs (anim-blend)
+
+Shared 70fabf45 Linux/Windows headcheck PASS: modifier builder/application oracle 500025/0; Peter/Miles
+modified pose/root trees 28k/0. Defaults pose actual worn base rigs (234/240 joints); GraphSwingAnim accepts
+the selected suit model path. Shared 88cfc708 ground-outputs modifier object/index prefix replay 31572/0.
+Pinned 1003-0354 graph reached all32: root5131/5131 and locators3268/3268 bit-exact, no modifier abort.
+Fall-mode events926/1085 and entity20482/23068 remain mismatched; not bone verified or Feel accepted.
+Evidence docs/log/anim-blend.md and data/scratch/anim-blend/graph-modifiers.

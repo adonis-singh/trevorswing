@@ -67,9 +67,9 @@ bind pose fill 0x2928fa0/0x2928e40 from 0x292a520/0x292ab60, model matrices 0x29
 `re/pose/lift.sh` into `port/pose/vm.inc` (`msm2::pose`, `port/include/msm2/pose.h`). The host gives the scratch
 arena (0x3132ba0: {base, capacity u32 +8, mark +0xc, align +0x14}), the samplers (AnimClip::Sample, SampleSimd)
 and memcpy/memset. The rig record is 0x2afef60's (see pose.h). Paths the hero has not been seen to take abort
-through poseUnported: ops 3, 4, 9, 10, 13, pose modifiers of a nonzero handle, 0x2929070, the skin 0x292c210 and
+through poseUnported: ops 3, 4, 9, 10, 13, 0x2929070, the skin 0x292c210 and
 the entity joints 0x292bff0/0x292c040. Test `pose_oracle`: random command trees of 1-5 clips from Peter's
-traversal animset (all four blend modes, mirrors, empties, flags) on hero_spiderman_body, built and run by the
+traversal animset (all four blend modes, mirrors, empties, flags) on the worn Peter/Miles rig, including native modifiers, built and run by the
 exe's own functions in-process and by the port; local joints, mask, hashes, model matrices and flags compared.
 
 ## Root motion interpreter
@@ -122,3 +122,19 @@ current instance at the recorded time, the locator and Mul, 64 bytes bit-exact.
 BranchAll}`, `kBiBlendNodeType{Default,Additive,CombineAdditive,Difference}`, `kBlendNodeType{Default,
 CombineAdditive}`, `kTriBlendNodeType{Default,CombineAdditive}`, `kMirrorNodeAxis{YZ,XZ,XY}`,
 `kClipNodeFlagsIsAdditive`. The node blob stores these 1-based.
+
+## Animset/model pose modifiers
+
+0x28f9f20 resolves a clip stack entry's modifier with 0x293fa40. Animset 0xD614B18B
+headers (0x38 bytes each) contain joint count +0, source asset +8, bone-table offset +0x10, translation-table
+offset +0x14 and skeleton signature +0x18; tables live in 0x42F16D0C. Sorted bone entries are 12 bytes
+{hash, name offset, original index}; translation float3 values use the sorted table position. The matcher
+intersects hashes with rig +0x10, reads rig local translations +0x18 and sorts matches by target joint index.
+The cache key is target signature high32 | source signature low32. Equal signatures return null.
+
+0x293fc90/0x293ff10 create sparse rotations/scales with angle threshold bits 0x3f7fffe6 (0x536ed88) and
+translation threshold 1 (0x52f5cb8; multiplied by 0.001 in the builder). Record +0xe/+0x10 are rotation/scale
+counts, +0x18 the key, +0x30 joint indices (rotations then scales), +0x38 quaternions then scalar scales;
++0x4c/+0x54 source and destination assets. 0x2940780/0x29407a0 rotate/scale local translations.
+`pose::Modifier` retains this record; Commands::ClipModified registers it in the command buffer for both
+AnimOps_Run and RootMotion. Clips binds modifiers to the rig selected for the worn model.
