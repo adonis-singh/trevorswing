@@ -49,6 +49,7 @@ void checkSceneGeometry() {
     for(uint32_t view=0;view<32;++view) {
         const double yaw=unit(random)*3.1,pitch=unit(random)*1.4;
         Camera camera{{float(unit(random)*3000),float(unit(random)*3000),float(unit(random)*400)},{},35.f+view,257+int(view)*7,191+int(view)*3};
+        const D eye{camera.eye.x,camera.eye.y,camera.eye.z};
         camera.target={camera.eye.x+float(std::cos(yaw)*std::cos(pitch)*100),
                        camera.eye.y+float(std::sin(yaw)*std::cos(pitch)*100),camera.eye.z+float(std::sin(pitch)*100)};
         const D forward=norm({double(camera.target.x)-camera.eye.x,double(camera.target.y)-camera.eye.y,double(camera.target.z)-camera.eye.z});
@@ -59,13 +60,13 @@ void checkSceneGeometry() {
             const double depth=unit(random)*200,side=unit(random)*100,height=unit(random)*80,radius=.01+std::abs(unit(random))*40;
             D centre;for(size_t c=0;c<3;++c)centre[c]=forward[c]*depth+right[c]*side+up[c]*height;
             DeferredLight light{};
-            for(size_t c=0;c<3;++c)light.boxMin[c]=float(centre[c]+(&camera.eye.x)[c]-radius),light.boxMax[c]=float(centre[c]+(&camera.eye.x)[c]+radius);
+            for(size_t c=0;c<3;++c)light.boxMin[c]=float(centre[c]+eye[c]-radius),light.boxMax[c]=float(centre[c]+eye[c]+radius);
             const auto rectangle=msm2GtaLightBounds(light,camera);
             if(rectangle[0]>rectangle[2]||rectangle[1]>rectangle[3]||rectangle[2]>(uint32_t(camera.width)+7)/8||rectangle[3]>(uint32_t(camera.height)+7)/8)
                 throw std::runtime_error("native light tile rectangle is not bounded");
             for(uint32_t sample=0;sample<32;++sample) {
                 D point;
-                for(size_t c=0;c<3;++c)point[c]=light.boxMin[c]+(unit(random)+1)*.5*(light.boxMax[c]-light.boxMin[c])-(&camera.eye.x)[c];
+                for(size_t c=0;c<3;++c)point[c]=light.boxMin[c]+(unit(random)+1)*.5*(light.boxMax[c]-light.boxMin[c])-eye[c];
                 const double z=dot(point,forward);
                 if(z<.25)continue;
                 const double x=(.5+.5*dot(point,right)/(z*tangent*aspect))*camera.width,

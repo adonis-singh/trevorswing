@@ -360,13 +360,13 @@ struct Renderer::Impl {
     std::unique_ptr<vk::HeroFrameGpu> nativeFrame;
     std::unique_ptr<vk::HeroEnvironment> nativeEnvironment;
     std::unique_ptr<vk::HeroLightLookup> nativeLightLookup;
+    std::unique_ptr<msm2::pose::Rig> nativeSourceRig;
     struct NativePart {
         std::unique_ptr<msm2::pose::Rig> rig;
         std::unique_ptr<msm2::pose::SkinBinding> binding;
         msm2::pose::Pose current;
     };
     std::vector<NativePart> nativeParts;
-    std::unique_ptr<msm2::pose::Rig> nativeSourceRig;
     std::string nativeSuitKey;
     std::array<uint16_t,256> nativeDither{};
     vk::HeroFrame nativeInput{};
