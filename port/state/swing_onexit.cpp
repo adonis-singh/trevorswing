@@ -70,12 +70,7 @@ void SwingDriverOnExit(SwingLocal& s, const SwingExitObjects& o, SwingOnExitEnv&
   const float jumpBlendB = fmax_sse(jumpBlend, F(0x3eb33333));              // 0.35
   const float camBlend = s.releaseAuto == 0 ? 0.0f : F(0x3e99999a);          // 0.3
   if (o.obj258) *o.obj258 = s.releaseBlendIn;
-  if (o.obj248) {  // 0x10bfb90
-    const uint8_t off = !(camBlend > 0.0f);
-    o.obj248[0xf9d - 0xf98] = off;
-    const float v = off ? -1.0f : camBlend;
-    std::memcpy(o.obj248, &v, 4);
-  }
+  if (o.perch) launch::SetLockDelay(*o.perch, camBlend);
   if (o.trk) {
     TraversalTrackerExit& t = *o.trk;
     TrackerBlend(t, s.releaseBlendIn, s.releaseBlendOut, env);

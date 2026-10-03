@@ -192,14 +192,14 @@ int main(int argc, char** argv) {
       Obj trk, o258, o248, cd0, cam, tm;
       trk.load(*c, "trk", p(0x250), 0, sizeof(TraversalTrackerExit));
       o258.load(*c, "o258", p(0x258), 0x254, 0x258);
-      o248.load(*c, "o248", p(0x248), 0xf98, 0xfa0);
+      o248.load(*c, "o248", p(0x248), 0xf98, sizeof(msm2::launch::PerchTargeting));
       cd0.load(*c, "cd0", p(0xd0), 0x744, 0x748);
       cam.load(*c, "cam", p(0x108), 0x14c, 0x15c);
       tm.load(*c, "tmw", true, 0xa28, sizeof(TransitionManager));
       SwingExitObjects o{};
       o.cacheD0 = cd0.get() ? reinterpret_cast<uint32_t*>(cd0.get() + 0x744) : nullptr;
       o.obj258 = o258.get() ? reinterpret_cast<float*>(o258.get() + 0x254) : nullptr;
-      o.obj248 = o248.get() ? o248.get() + 0xf98 : nullptr;
+      o.perch = reinterpret_cast<msm2::launch::PerchTargeting*>(o248.get());
       o.trk = reinterpret_cast<TraversalTrackerExit*>(trk.get());
       o.cam = cam.get();
       o.tm = reinterpret_cast<TransitionManager*>(tm.get());

@@ -4,6 +4,7 @@
 #pragma once
 #include "msm2/anim.h"
 #include "msm2/anim_initanim.h"
+#include "msm2/launch_select.h"
 #include "msm2/state_enter.h"
 
 namespace msm2::state {
@@ -70,7 +71,7 @@ static_assert(sizeof(SwingMomentumStage) == 0x40 && sizeof(SwingMomentumConfig) 
 struct SwingExitObjects {
   uint32_t* cacheD0;           // [cache+0xd0] +0x744 flags (HeroStateBaseLocal::OnExit 0x119f330)
   float* obj258;               // [cache+0x258] +0x254
-  uint8_t* obj248;             // [cache+0x248] +0xf98 float, +0xf9d byte (0x10bfb90)
+  launch::PerchTargeting* perch;  // [cache+0x248]
   TraversalTrackerExit* trk;   // [cache+0x250]
   uint8_t* cam;                // [cache+0x108] HeroCameraManager: +0x14c..+0x158 cleared
   TransitionManager* tm;       // [drv+0x110]: +0xa28 (0x1139bb0), +0xa90 (0x113a410)

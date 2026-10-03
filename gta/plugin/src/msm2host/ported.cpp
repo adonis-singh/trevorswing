@@ -1274,7 +1274,7 @@ private:
     }
 
     void exitSwing() {
-        st::SwingExitObjects o{&cacheD0_, &obj258_, obj248_, reinterpret_cast<st::TraversalTrackerExit*>(tun_->trk),
+        st::SwingExitObjects o{&cacheD0_, &obj258_, &perch_.targeting(), reinterpret_cast<st::TraversalTrackerExit*>(tun_->trk),
                                camera_.managerBytes(), &tm(), false, false, false};
         st::SwingDriverOnExit(s(), o, *this);
         st::SwingProcExitObjects po{mover_, false, true, false, false};
@@ -4128,7 +4128,6 @@ private:
     HostSurfaces surfaces_;
     HostMover hostMover_;
     msm2::mover::History history_;
-    uint8_t obj248_[8] = {};
     uint32_t cacheD0_ = 0;
     float obj258_ = 0;
     uint32_t counters_[11];
