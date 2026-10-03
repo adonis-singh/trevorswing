@@ -171,3 +171,21 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   [rdx+0x30] dump's, caller stack inputs and fields written outside the hooks.
 - tse::GtaCapture maps each block at its address in the game process: GTA keeps pointers in forms no relocation
   finds (the child bound's dword halves above), so only pointers into the image are relocated.
+
+### Native entry/exit capture boundaries (vehicle-runtime, 2026-10-03)
+
+Resolved from the installed native-handler table and constructor writes, not community addresses:
+
+| Task | Native script path | Constructor, vtable, allocated bytes | Player callbacks |
+| --- | --- | --- | --- |
+| Enter vehicle | TASK_ENTER_VEHICLE225ca60 ->224da70 |164b4b0,26abee0,0x280 |pre165d590,post166e2f0,frame1670b10,signals1670bd0 |
+| Leave vehicle | TASK_LEAVE_VEHICLE ->224dd70 (string xref224de4b) |1647000,26ad3d0,0x1f0 |pre168e950,post16952f0,signals1695d20;frame1bb0 is empty |
+
+Both constructors call165bf20, which stores the native vehicle at task+0xb8 and
+entry/seat indices at+c4/+c8/+cc; task+10 is the owning ped after scheduling.
+Capture callbacks only when `[rcx+0x10] == [[img+0x434a958]+8]`, with exact task
+extent, ped, native vehicle+transform, TLS, timer and CRT state. Existing mvparams/
+compose specs cover the downstream pose; their jobs must stay associated with the
+same ped. Harness owns any new specs/take. These are located boundaries only:
+no entry/exit port, natural Y lifecycle coverage or standalone integration yet.
+Static evidence:data/scratch/vehicle-runtime/entry.

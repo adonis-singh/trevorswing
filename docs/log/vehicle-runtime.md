@@ -63,3 +63,11 @@ Retarget is already ported; native task/seat/MoVE/IK timing and Game/world boot 
 - No new game/render/Feel claim. Harness owns next capture; entry/exit boundaries
   must be located before requesting a natural Y-entry/exit take. Generic MoVE/compose
   stays anim-blend; driving bridge stays vehicle-runtime.
+
+- Shared e480ecfac follow-up: expanded AAframe/ADpre plus fresh AApre total4954
+  calls/19816 port-native checks/0. Both frame callbacks on fresh capture1975
+  calls/5925 native-recorded checks/0; old capture's997 known recorded failures
+  retained, its port-native7956/0 unchanged. Fresh AApre990/3960 port-native checks0,
+  native-recorded390 failures remain. Existing CRT rand input is absent from this
+  spec (16d7a61 writes task+2e0); handed to harness for the next natural take, not
+  seeded from output. Entry/exit native boundaries located in vehicles.md.
