@@ -14,6 +14,22 @@ void check(VkResult result,const char* operation) {
     if(result!=VK_SUCCESS)throw std::runtime_error(std::string(operation)+": "+std::to_string(result));
 }
 void require(bool condition,const char* message) {if(!condition)throw std::invalid_argument(message);}
+VkAccessFlags2 bufferAccess(uint32_t state) {
+    // D3D12_RESOURCE_STATES (installed d3d12.h); buffer creation supports these
+    // same states. Buffers have no Vulkan image layout to transition.
+    constexpr uint32_t reads=0xac3;
+    require(state==0||state==8||state==0x400||(state&~reads)==0,"GPU barrier: unsupported buffer state");
+    if(!state)return VK_ACCESS_2_MEMORY_READ_BIT|VK_ACCESS_2_MEMORY_WRITE_BIT;
+    if(state==8)return VK_ACCESS_2_SHADER_STORAGE_READ_BIT|VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    if(state==0x400)return VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    VkAccessFlags2 access=0;
+    if(state&1)access|=VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT|VK_ACCESS_2_UNIFORM_READ_BIT;
+    if(state&2)access|=VK_ACCESS_2_INDEX_READ_BIT;
+    if(state&0xc0)access|=VK_ACCESS_2_SHADER_READ_BIT;
+    if(state&0x200)access|=VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
+    if(state&0x800)access|=VK_ACCESS_2_TRANSFER_READ_BIT;
+    return access;
+}
 struct Completion {
     VkDevice device;VkFence fence=VK_NULL_HANDLE;
     explicit Completion(VkDevice dev):device(dev) {
@@ -55,6 +71,22 @@ public:
     std::shared_ptr<CommandStorage> storage;
     CommandList(const RenderDevice& rd,uint32_t type):storage(std::make_shared<CommandStorage>(rd,type)){}
     uint32_t type() const override{return storage->type;}
+    void bufferBarrier(GpuBuffer& resource,uint32_t before,uint32_t after,uint32_t subresource,uint32_t flags) override {
+        if(storage->closed)throw std::logic_error("GPU command list closed");
+        require(flags==0&&(subresource==UINT32_MAX||subresource==0),"GPU barrier: unsupported flags/subresource");
+        const auto view=vk::bufferView(resource);
+        require(view.device==storage->device,"GPU barrier: another device");
+        VkBufferMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
+        barrier.srcStageMask=VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT|VK_PIPELINE_STAGE_2_HOST_BIT;
+        barrier.dstStageMask=VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT|VK_PIPELINE_STAGE_2_HOST_BIT;
+        barrier.srcAccessMask=bufferAccess(before)|VK_ACCESS_2_HOST_WRITE_BIT;
+        barrier.dstAccessMask=bufferAccess(after)|VK_ACCESS_2_HOST_READ_BIT;
+        barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+        barrier.buffer=view.buffer;barrier.offset=view.offset;barrier.size=view.size;
+        VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        dependency.bufferMemoryBarrierCount=1;dependency.pBufferMemoryBarriers=&barrier;
+        vkCmdPipelineBarrier2(storage->command,&dependency);
+    }
     void copyBuffer(GpuBuffer& destination,uint64_t destinationOffset,const GpuBuffer& source,uint64_t sourceOffset,uint64_t bytes) override {
         if(storage->closed)throw std::logic_error("GPU command list closed");
         const auto dst=vk::bufferView(destination),src=vk::bufferView(source);

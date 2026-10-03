@@ -13,6 +13,11 @@ class GpuCommandList {
 public:
     virtual ~GpuCommandList()=default;
     virtual uint32_t type() const=0;
+    // Native 1e88e31/1e88ec2 transition barriers: decoded buffer resource,
+    // D3D12 before/after states, flags0 and all-subresources (or buffer subresource0).
+    // Guest resource-state/lifetime tracking remains caller-owned.
+    virtual void bufferBarrier(GpuBuffer&,uint32_t before,uint32_t after,
+                               uint32_t subresource=UINT32_MAX,uint32_t flags=0)=0;
     virtual void copyBuffer(GpuBuffer& destination,uint64_t destinationOffset,
                             const GpuBuffer& source,uint64_t sourceOffset,uint64_t bytes)=0;
     virtual void close()=0;

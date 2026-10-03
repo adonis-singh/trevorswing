@@ -51,7 +51,8 @@ int main() try {
     constexpr size_t words=16384,byteCount=words*4;
     const GpuBufferDescription description{1,0,byteCount,1,1,1,0,1,0,1,0};
     auto upload=createGpuBuffer(device,{2,0,0,1,1},0,description,0xac3);
-    auto storage=createGpuBuffer(device,{1,0,0,1,1},0,description,0);
+    auto storageDescription=description;storageDescription.flags=4;
+    auto storage=createGpuBuffer(device,{1,0,0,1,1},0,storageDescription,0);
     auto readback=createGpuBuffer(device,{3,0,0,1,1},0,description,0x400);
     size_t checks=0;
     for(const uint32_t type:{0u,2u}) {
@@ -74,12 +75,23 @@ int main() try {
             std::vector<uint32_t> expected(words);
             for(size_t i=0;i<words;++i)source[i]=expected[i]=uint32_t(i*0x9e3779b9u)^uint32_t(frame*0x71f9427u+type);
             upload->unmap(0,&whole);
+            // Native upload: transition original state -> COPY_DEST, copy,
+            // restore original state before a subsequent command-list consumer.
+            // Exercise every buffer state accepted by the backend, including
+            // read combinations, COMMON and UNORDERED_ACCESS.
+            constexpr std::array<uint32_t,9> states{0,1,2,8,0x40,0x80,0x200,0x800,0xac3};
+            const uint32_t original=states[frame%states.size()];
+            first->bufferBarrier(*storage,original,0x400);
             first->copyBuffer(*storage,0,*upload,0,byteCount);
+            first->bufferBarrier(*storage,0x400,original);
             first->close();stateError([&]{first->close();});
             stateError([&]{first->copyBuffer(*storage,0,*upload,0,4);});
+            stateError([&]{first->bufferBarrier(*storage,0,0x400);});
             // Multiple lists, actual interior offsets and dependency across copies.
             const uint64_t offset=(frame%7)*4;
+            second->bufferBarrier(*storage,original,0x800,0);
             second->copyBuffer(*readback,offset,*storage,offset,byteCount-offset);
+            second->bufferBarrier(*storage,0x800,original);
             second->close();
             std::array<GpuCommandList*,2> lists{first.get(),second.get()};queue->execute(lists);
             queue->signal(*fence,frame+7);
@@ -95,6 +107,11 @@ int main() try {
         invalid([&]{first->copyBuffer(*storage,2,*upload,0,4);});
         invalid([&]{first->copyBuffer(*storage,0,*upload,0,byteCount+4);});
         invalid([&]{first->copyBuffer(*storage,0,*storage,4,byteCount-4);});
+        invalid([&]{first->bufferBarrier(*storage,4,0x400);});
+        invalid([&]{first->bufferBarrier(*storage,0x400,0x408);});
+        invalid([&]{first->bufferBarrier(*storage,0,0x400,1);});
+        invalid([&]{first->bufferBarrier(*storage,0,0x400,UINT32_MAX,1);});
+        invalid([&]{first->bufferBarrier(*storage,0,0x400,UINT32_MAX,2);});
         // Immediate client destruction cannot destroy an in-use VkCommandPool or
         // timeline semaphore: the queue owns their submission lifetimes.
         auto transient=createGpuCommandList(device,type);
@@ -108,6 +125,6 @@ int main() try {
     invalid([&]{createGpuQueue(device,{0,0,0,2});});
     invalid([&]{createGpuCommandList(device,3);});
     invalid([&]{createGpuFence(device,0,1);});
-    std::printf("gpu_queue_test: DIRECT/COMPUTE 64 uploads, %zu words/0; offset copies, GPU timelines, reset/client-release lifecycle, unsupported contracts PASS\n",checks);
+    std::printf("gpu_queue_test: DIRECT/COMPUTE 64 uploads, %zu words/0; 256 native buffer transitions, offset copies, GPU timelines, reset/client-release lifecycle, unsupported contracts PASS\n",checks);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"gpu_queue_test: %s\n",e.what());return 1;}
