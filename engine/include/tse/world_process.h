@@ -36,4 +36,8 @@ void UpdateEntities(uint64_t rsp, uint32_t mask, uint64_t context, ControlServic
 // Worker wait, result application and enqueue remain mandatory services, including on an inline job host.
 void PopulationPost(uint64_t rsp, ControlServices& services);
 
+// f03640: apply population results from the live vehicle pool/bitmap. Uses native intelligence and velocity
+// callbacks; caller owns result storage439d960 and its capacity. No held vehicle/pool snapshot is loaded.
+void PopulationResults(uint64_t rsp, ControlServices& services);
+
 }  // namespace tse::traffic

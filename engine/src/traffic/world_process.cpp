@@ -247,4 +247,63 @@ void PopulationPost(uint64_t rsp, ControlServices& services) {
     services.call(rsp,G(0x141f70),G(0x43df8d0)); // original tail jump, original return slot
 }
 
+void PopulationResults(uint64_t rsp, ControlServices& services) {
+    // f03640 saves8 GPRs and38 local bytes; callbacks' pushed return slots are entryRsp-80.
+    const auto call=[&](uint64_t target,uint32_t after,uint64_t a) {
+        wr<uint64_t>(rsp-0x80,G(after));return services.call(rsp-0x80,target,a);
+    };
+    wr<uint32_t>(G(0x439d75c),0);st128(G(0x439d8e0),simd::setzero_ps());
+    wr<uint32_t>(G(0x439d760),0);wr<uint32_t>(G(0x439d764),0);wr<uint16_t>(G(0x439d968),0);
+    const auto wrapper=rd<uint64_t>(G(0x435f240));
+    const auto initial=rd<uint32_t>(rd<uint64_t>(wrapper)+0x10);
+    if (!initial) return;
+    uint64_t remaining=uint64_t(int64_t(int32_t(initial)));
+    do {
+        const auto prior=remaining;--remaining;
+        const auto manager=rd<uint64_t>(wrapper); // callbacks may replace the manager or shrink its live count
+        if (int64_t(prior)>int64_t(rd<int32_t>(manager+0x10))) continue;
+        const auto bitmap=rd<uint64_t>(manager+0x38);
+        if (!(rd<uint32_t>(bitmap+((remaining>>3)&0x1ffffffc))&(1u<<(uint32_t(remaining)&31)))) continue;
+        const auto slots=rd<uint64_t>(manager+8);
+        if (!slots) continue;
+        const auto vehicle=rd<uint64_t>(slots+remaining*rd<uint64_t>(manager+0x20));
+        if (!vehicle) continue;
+        if (rd<uint8_t>(vehicle+0x98b)&0x20) {
+            wr<uint32_t>(G(0x439d75c),rd<uint32_t>(G(0x439d75c))+1);continue;
+        }
+        const auto state=rd<uint32_t>(vehicle+0xc28);
+        const auto type=rd<uint16_t>(vehicle+0xd8)&7;
+        const bool excluded=state>13 || (state<=10 && ((0x702u>>state)&1)) ||
+            int8_t(rd<uint8_t>(vehicle+0x969))<0 || (rd<uint16_t>(vehicle+0xda)&0xe)==6 || type==3 || !type;
+        if (excluded) wr<uint8_t>(vehicle+0x984,rd<uint8_t>(vehicle+0x984)&0x7f);
+        else {
+            wr<uint8_t>(vehicle+0x984,rd<uint8_t>(vehicle+0x984)|0x80);
+            const auto results=rd<uint64_t>(G(0x439d960));
+            const auto count=rd<uint16_t>(G(0x439d968));wr<uint16_t>(G(0x439d968),uint16_t(count+1));
+            const auto row=results+48ull*count;
+            wr<float>(row+0x20,crtAtan2f(rd<float>(vehicle+0x64),rd<float>(vehicle+0x74)));
+            st128(row,ld128(vehicle+0x90));st128(row+0x10,ld128(vehicle+0xb40));
+            wr<uint32_t>(row+0x28,rd<uint16_t>(rd<uint64_t>(vehicle+0x20)+0x6c));
+            const auto velocity=call(rd<uint64_t>(rd<uint64_t>(vehicle)+0x388),0xf037f1,vehicle);
+            const auto x=simd::set_ss(rd<float>(velocity)),y=simd::set_ss(rd<float>(velocity+4));
+            const auto speed=simd::add_ss(simd::mul_ss(x,x),simd::mul_ss(y,y));
+            wr<float>(row+0x24,lane0(speed));
+            const auto compare=simd::comi_ss(simd::set_ss(rd<float>(G(0x247b2e8))),speed);
+            if (!compare.cf && !compare.zf) {
+                wr<uint32_t>(G(0x439d760),rd<uint32_t>(G(0x439d760))+1);
+                st128(G(0x439d8e0),simd::add_ps(ld128(row),ld128(G(0x439d8e0))));
+            }
+        }
+        if (uint8_t(call(G(0xf69bd0),0xf03745,rd<uint64_t>(vehicle+0xc10))))
+            wr<uint32_t>(G(0x439d764),rd<uint32_t>(G(0x439d764))+1);
+    } while (uint32_t(remaining));
+    const auto count=rd<int32_t>(G(0x439d760));
+    if (count>0) {
+        const auto n=simd::set1_ps(simd::cvtss_f32(simd::cvtsi32_ss(simd::setzero_ps(),count)));
+        const auto reciprocal=simd::rcp_ps(n);
+        const auto corrected=simd::add_ps(simd::mul_ps(simd::sub_ps(ld128(G(0x247b490)),simd::mul_ps(n,reciprocal)),reciprocal),reciprocal);
+        st128(G(0x439d8e0),simd::mul_ps(corrected,ld128(G(0x439d8e0))));
+    }
+}
+
 }  // namespace tse::traffic

@@ -88,7 +88,7 @@ int main(int argc,char** argv) {
         for(auto& s:spans) {
             std::memcpy(s.after.data(),(void*)G(s.rva),s.after.size());std::memcpy((void*)G(s.rva),s.before.data(),s.before.size());
         }
-        Services port;port.scenario=trial;tse::traffic::NativeWorldServices world(port);world.call(populationRsp,G(0xf03510));
+        Services port;port.scenario=trial;tse::traffic::PopulationPost(populationRsp,port);
         bool equal=native.events==port.events;++checks;
         for(const auto& s:spans) {equal&=!std::memcmp(s.after.data(),(void*)G(s.rva),s.after.size());++checks;}
         waits+=native.waits;launches+=native.launches;
