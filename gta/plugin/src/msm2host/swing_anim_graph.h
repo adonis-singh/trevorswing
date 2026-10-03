@@ -1,6 +1,5 @@
-// The swing animation side over the ported MSM2 hero graph (port/animgraph): ported.h's SwingAnim with the real
-// graph runtime, and the layer-0 instances as baked clips (anim/bake_classes.py, dictionary trevorswing@class)
-// for whoever plays them (the GTA ped in anim.cpp, the engine's ped).
+// The swing animation side over the ported MSM2 hero graph, native rig poses and root motion. current() adapts
+// layer-0 instances to baked clips (anim/bake_classes.py) for the GTA oracle's ped.
 #pragma once
 #include <array>
 #include <memory>
@@ -51,9 +50,9 @@ uint64_t WebLineRopeOf(const msm2::animgraph::ClipEvent& e);
 
 class GraphSwingAnim final : public SwingAnim, public TrickAnim {
 public:
-    // dir: data/anim/graph (<hero>.tsag from anim/graph_data.py, <hero>_clips.tsv from anim/bake_classes.py,
-    // swinganims.tsal from anim/swing_anim_list.py); msm2Dir: the MSM2 install, whose hero model (rig) and animsets
-    // the graph's pose and root motion commands run on; hero: "peter" or "miles".
+    // dir: data/anim/graph (<hero>.tsag from anim/graph_data.py, swinganims.tsal from anim/swing_anim_list.py);
+    // msm2Dir: the MSM2 install, whose hero model and animsets supply native poses and root motion; hero:
+    // "peter" or "miles". The GTA adapter current() loads <hero>_clips.tsv only when called.
     GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero);
     // A new hero graph and swing-anim selection state, as at construction. Every traversal entry starts from one: GTA
     // ran no hero graph since the last exit, and a layer left playing would clock the entry's request in sync with it.
@@ -111,6 +110,7 @@ private:
     // The grid from the instance's bound variables: a Fall entry unbinds the mirrors and Lean from the playing
     // instance (0x28db0d0) before it sets them for the next class.
     void corners(const msm2::animgraph::Instance& in, const Baked& b, ClipPlay& out) const;
+    void loadBaked() const;
 
     // The swing's engine calls. The joints are positions from the graph's pose (SwingVars reads only the position
     // rows; the rotation rows are identity); the attach space is world space (no attach entities in the host).
@@ -144,7 +144,9 @@ private:
     std::shared_ptr<const msm2::animgraph::Data> data_;  // <hero>.tsag
     msm2::animgraph::Graph graph_;
     std::vector<msm2::animgraph::Graph::Event> events_;
-    std::unordered_map<uint32_t, Baked> baked_;
+    std::string bakedPath_;
+    mutable std::unordered_map<uint32_t, Baked> baked_;
+    mutable bool bakedLoaded_ = false;
     msm2::assets::Archives archives_;
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;

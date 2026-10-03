@@ -90,15 +90,19 @@ msm2::tracker::SetFallModeEvent FallModeEventOf(const ag::ClipEvent& e) {
 GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero)
     : data_(ag::Data::Load(dir + "/" + hero + ".tsag")),
       graph_(data_, picker()),
+      bakedPath_(dir + "/" + hero + "_clips.tsv"),
       archives_(msm2Dir),
       rig_(archives_.Extract(ag::HeroModel(hero))),
       clips_(archives_, ag::Animsets(hero)),
       character_(hero == "peter" ? kPeter : kMiles),
       list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())) {
     reset();
-    const std::string clipsPath = dir + "/" + hero + "_clips.tsv";
-    std::ifstream f(clipsPath);
-    if (!f) throw std::runtime_error("cannot read " + clipsPath);
+}
+
+void GraphSwingAnim::loadBaked() const {
+    if (bakedLoaded_) return;
+    std::ifstream f(bakedPath_);
+    if (!f) throw std::runtime_error("cannot read " + bakedPath_);
     std::string line;
     auto hex = [](const std::string& v) { return uint32_t(std::stoul(v, nullptr, 16)); };
     auto floats = [](const std::string& v) {
@@ -119,10 +123,11 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
         std::istringstream s(line);
         std::string cls, clip, var, frames, xVar, xs, leanVar, leans, modes, xInt;
         s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> modes >> xInt;
-        if (xInt.empty()) throw std::runtime_error(clipsPath + ": old format, rerun anim/bake_classes.py");
+        if (xInt.empty()) throw std::runtime_error(bakedPath_ + ": old format, rerun anim/bake_classes.py");
         baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
                             hexes(modes)};
     }
+    bakedLoaded_ = true;
 }
 
 void GraphSwingAnim::reset() {
@@ -335,6 +340,7 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
 }
 
 ClipPlay GraphSwingAnim::current() const {
+    loadBaked();
     const std::vector<ag::Instance*>& list = graph_.Layer(0);
     if (list.empty()) throw std::runtime_error("swing anim: no graph instance on layer 0");
     // A request made after this frame's advance (in the motion) has weight 0 until the next advance.

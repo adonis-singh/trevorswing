@@ -66,6 +66,13 @@ alignas(16) const uint8_t kMirrorMasks[0x180] = {
 // .data 0x14c10e6a0: the double 0x2920c00 scales into the buffer's +0x34 (0 in the image).
 double g_cmdTimeScale = 0.0;
 
+// .data 0x149efc190: the root decoder's 17 translation scales, 2^-k (0x28b9150 / 0x28b8480).
+const uint32_t kTranslationScale[17] = {
+    0x3f800000, 0x3f000000, 0x3e800000, 0x3e000000, 0x3d800000, 0x3d000000,
+    0x3c800000, 0x3c000000, 0x3b800000, 0x3b000000, 0x3a800000, 0x3a000000,
+    0x39800000, 0x39000000, 0x38800000, 0x38000000, 0x37800000,
+};
+
 // The scratch arena the code allocates from (0x3132ba0 with flags 0: a bump of +0xc; callers restore +0xc).
 struct Arena {
   uint64_t base;

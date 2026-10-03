@@ -18,6 +18,7 @@ data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   --entry 0x2920b00=cmdFinish='rcx:ptr->void' \
   --entry 0x2936380=rootRun='rcx:ptr,rdx:ptr,r8:u32->void' \
   --global 0x9efcdf0=kCompact --global 0x9efcc70=kMirrorMasks --global 0xc10e6a0='&g_cmdTimeScale' \
+  --global 0x9efc190=kTranslationScale \
   --call 0x3132ba0='g[0] = poseAlloc(g[1], g[2], g[8]);' \
   --call 0x3133720='g[0] = liftMemmove(g[1], g[2], g[8]);' --call 0x3133b60='g[0] = liftMemset(g[1], g[2], g[8]);' \
   --call 0x28c4450='poseSample(c, true);' --call 0x28c5b40='poseSample(c, false);' \
