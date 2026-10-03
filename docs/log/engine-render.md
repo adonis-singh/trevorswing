@@ -513,3 +513,35 @@ GTA's night sky at persp_street_level is grey (2300 OVERCAST 36,38,42 vs engine 
   at 200-400 px where GTA matches the engine within 1. Code reverted; the chain is in LIGHTING_CONSTANTS section 9.
 - Sheet data/scratch/engine-render/sslr/sheet.jpg: GTA's three shots (silhouetted towers, round halo, at probe b a
   large radial-streaked glow), engine base and the two ray variants (orange tower faces).
+
+## 10-03 00:40 row 15: tse_play frame time
+
+- Setup: tse_play offscreen (SDL_VIDEO_DRIVER=offscreen) at the high_swings spot (-337.5 -809.5 53.8 h241.9),
+  1400_EXTRASUNNY, no pad input; script data/scratch/engine-render/play/run.sh. The machine runs other agents'
+  jobs, so whole-run means vary 27-100 ms; the split below is from timers inside one run (170 steady frames).
+- Before (main f8390a9b): step 0.6 ms, render 23.2 (draw list on the CPU 10.8, command recording 1.1, GPU 8.3 with
+  the 8 TAA passes, readback 1.1, the rest ped skinning), SDL upload and software blit 2.8.
+- perf over the steady frames (main thread 97 %): Renderer::render itself 9 %, WorldView::visibleEntities 9 %
+  (it scanned every entity for LOD roots), Occlusion fill/triangle/aabb 7 %, PedModel::skin 3 %,
+  Streamer::texture 2 %, Streamer::stats 2 % (it walked every resident drawable), lodLights/lodCoronas 3 %.
+- Done: targets kept per output size and per-frame buffers grown and reused (3 oracle shots byte-identical to
+  main); LOD roots listed once; streamer byte counters kept on load and evict.
+- Two frames in flight: per-slot frame set, buffers, command buffer and fence; globals uploaded in the command
+  buffer; a full barrier at each frame start (the targets are shared); the streamer evicts only what neither this
+  frame nor the previous one used. Renderer::present leaves the output image in the shader-read layout; tse_play's
+  SDL Vulkan renderer runs on the renderer's device and wraps it (no readback), the suit menu drawn over it.
+- The streamer's texture array binding was declared for the vertex and fragment stages only, while ssdo.comp reads
+  the blue noise from it: an undefined read. With COMPUTE added, the 3 oracle shots (persp_from_south / _east /
+  mazebank_close 1930) change on 13-20 % of pixels (max 13 levels) and all move closer to GTA (mae 1.844 -> 1.814,
+  4.494 -> 4.487, 2.883 -> 2.877). Without that one flag the frames-in-flight build is byte-identical to main.
+- Validation (TSE_VALIDATION=1, 20 frames): ours fixed (overlapping vertex / compute push constant ranges merged;
+  the scene depth made read-only at target creation, corona.vert's cube variant declares it; ldr image usage
+  + transfer dst for SDL's view). Left: VkSwapchainPresentModeInfoKHR (SDL), swapchain_maintenance1 without
+  surface_maintenance1 (gamescope's WSI layer adds it to our device).
+- tse_play needs a display: NVIDIA does not present to SDL's offscreen driver (VK_EXT_headless_surface), so the
+  runs use a headless gamescope (data/scratch/engine-render/play/gs.sh).
+- After (gamescope 1280x720 60 Hz, vsync): tse_play --frames 120 20.2 ms mean (the first frames stream the
+  world); 300 frames 19.6. Steady frames (241): step 0.5, Game::present 10.8 (CPU list 8.6: entity loop 3.1,
+  occlusion raster 1.9, globals + LOD walk 2.0, lights 0.7, ped meshes 0.5, buffer fill 0.3; recording 0.9),
+  SDL present 3.0 waiting for vsync: frames run at the 16.7 ms vsync period.
+- Sheet data/scratch/engine-render/play/fif_sheet.jpg: 8 frames, Trevor standing on the roof, towers behind.

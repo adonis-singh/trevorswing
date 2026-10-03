@@ -96,7 +96,7 @@ private:
 
     vk::Buffer vbuf_, ibuf_, staging_;
     Ranges vRanges_, iRanges_;
-    uint64_t textureBytes_ = 0;
+    uint64_t textureBytes_ = 0, vertexBytes_ = 0, indexBytes_ = 0;
     std::unordered_map<uint32_t, GeomEntry> geom_;
     std::unordered_map<uint32_t, TexEntry> tex_;
     std::vector<uint32_t> freeSlots_;

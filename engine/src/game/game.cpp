@@ -103,7 +103,7 @@ struct Game::Impl {
         wind::windInit(ambient.weather);
         anim.load();
         if (s.render) {
-            renderer = std::make_unique<Renderer>(cache, groups);
+            renderer = std::make_unique<Renderer>(cache, groups, s.instanceExtensions);
             pedModel = std::make_unique<PedModel>(cache, s.cache + "/peds.tsc");
             pedComposer = std::make_unique<PedComposer>(*pedModel, clips);
         }
@@ -223,11 +223,12 @@ std::vector<Mat34> Game::render(const std::string& png) {
     return bones;
 }
 
-std::vector<Mat34> Game::render(std::vector<uint8_t>& rgb) {
-    std::vector<Mat34> bones = pose();
-    impl_->renderer->render(view(), impl_->cond, rgb, impl_->meshes);
-    return bones;
+uint64_t Game::present() {
+    pose();
+    return impl_->renderer->present(view(), impl_->cond, impl_->meshes);
 }
+
+RenderDevice Game::renderDevice() const { return impl_->renderer->device(); }
 
 Camera Game::view() const {
     const Vec3 ce = cameraEye(), cf = cameraForward();

@@ -30,10 +30,27 @@ struct RenderStats {
     uint32_t entityCoronas, lodCoronas, coronas;  // corona records registered, and drawn after the main view's culling
 };
 
+// The renderer's Vulkan objects, for a presenter on the same device and queue (SDL's Vulkan renderer in tse_play):
+// VkInstance, VkPhysicalDevice, VkDevice, and the family of the one graphics queue (queue index 0).
+struct RenderDevice {
+    void* instance;
+    void* physicalDevice;
+    void* device;
+    uint32_t queueFamily;
+};
+
 class Renderer {
 public:
-    Renderer(const Cache& cache, const std::unordered_set<std::string>& activeIplGroups);
+    // instanceExtensions: what a window's presentation needs (SDL_Vulkan_GetInstanceExtensions); when given, the
+    // device also enables VK_KHR_swapchain.
+    Renderer(const Cache& cache, const std::unordered_set<std::string>& activeIplGroups, const std::vector<const char*>& instanceExtensions = {});
     ~Renderer();
+    RenderDevice device() const;
+    // The frame into the output image, a VkImage (R8G8B8A8_UNORM, cam.width x cam.height) returned as its handle,
+    // left in VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL for a presenter that samples it on the renderer's queue after
+    // this call. Returns once the frame is submitted; the GPU work overlaps the next frame's draw list. The handle
+    // changes only with the size.
+    uint64_t present(const Camera& cam, const Conditions& cond, std::span<const SkinnedMesh> meshes);
     RenderStats render(const Camera& cam, const Conditions& cond, const std::string& pngPath);
     // Also draws world-space meshes (the posed player ped) with their drawables.tsc materials, into the view and
     // every shadow cascade.

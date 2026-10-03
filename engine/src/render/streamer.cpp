@@ -84,7 +84,8 @@ Streamer::Streamer(vk::Context& ctx, const Cache& cache, StreamBudget budget)
     staging_ = ctx.buffer(256ull << 20, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     for (uint32_t s = kMaxTextures; s-- > 0;) freeSlots_.push_back(s);
 
-    VkDescriptorSetLayoutBinding bind{0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kMaxTextures, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    VkDescriptorSetLayoutBinding bind{0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kMaxTextures,
+                                      VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
     VkDescriptorBindingFlags bflags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
                                       VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
     VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
@@ -152,13 +153,15 @@ uint32_t Streamer::hatTexture(uint32_t t) { return texture(t | kHatKey); }
 template <class Map>
 bool Streamer::evictOne(Map& m) {
     auto victim = m.end();
+    // not used by this frame nor the previous one, which may still be on the GPU (the renderer's 2 frames in flight)
     for (auto it = m.begin(); it != m.end(); ++it)
-        if (it->second.lastUse < frame_ && (victim == m.end() || it->second.lastUse < victim->second.lastUse)) victim = it;
+        if (it->second.lastUse + 1 < frame_ && (victim == m.end() || it->second.lastUse < victim->second.lastUse)) victim = it;
     if (victim == m.end()) return false;
     if constexpr (std::is_same_v<typename Map::mapped_type, GeomEntry>) {
         auto& e = victim->second;
         vRanges_.release(e.vStart, e.vCount);
         iRanges_.release(e.iStart, e.iCount);
+        vertexBytes_ -= e.vCount * sizeof(fmt::Vertex), indexBytes_ -= e.iCount * 2;
         evictedBytes_ += e.vCount * sizeof(fmt::Vertex) + e.iCount * 2;
         drawableEvictions_++;
     } else {
@@ -239,6 +242,7 @@ void Streamer::loadDrawable(uint32_t key, GeomEntry& e) {
         v += g.vertexCount;
         i += g.indexCount;
     }
+    vertexBytes_ += e.vCount * sizeof(fmt::Vertex), indexBytes_ += e.iCount * 2;
     loadedBytes_ += e.vCount * sizeof(fmt::Vertex) + e.iCount * 2;
     drawableLoads_++;
 }
@@ -291,10 +295,8 @@ void Streamer::loadTexture(uint32_t key, TexEntry& e) {
 
 StreamStats Streamer::stats() const {
     StreamStats s{};
-    for (auto& [k, e] : geom_) {
-        s.vertexBytes += e.vCount * sizeof(fmt::Vertex);
-        s.indexBytes += e.iCount * 2;
-    }
+    s.vertexBytes = vertexBytes_;
+    s.indexBytes = indexBytes_;
     s.textureBytes = textureBytes_;
     s.drawablesResident = static_cast<uint32_t>(geom_.size());
     s.texturesResident = static_cast<uint32_t>(tex_.size());

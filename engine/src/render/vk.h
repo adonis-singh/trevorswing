@@ -3,6 +3,7 @@
 #include <vulkan/vulkan.h>
 
 #include <string>
+#include <vector>
 
 #include "tse/cache.h"
 
@@ -32,7 +33,9 @@ struct Image {
 
 class Context {
 public:
-    Context();
+    // instanceExtensions: a window's presentation needs (VK_KHR_surface and the platform's); when given, the device
+    // enables VK_KHR_swapchain
+    explicit Context(const std::vector<const char*>& instanceExtensions);
     ~Context();
     Context(const Context&) = delete;
     Context& operator=(const Context&) = delete;

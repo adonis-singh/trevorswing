@@ -327,6 +327,9 @@ struct Target {
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
 
+// the push constant range at offset 0: shadow.vert's cascade index, ssdo*.comp's frame and history
+constexpr VkShaderStageFlags kVertexCompute = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+
 // engine/shaders/bloom.frag push constants (offset 16)
 struct BloomPush {
     float texel[2], weight, pad;
@@ -368,6 +371,8 @@ struct Renderer::Impl {
     std::span<const fmt::Param> params;
     std::span<const Vec4f> values;  // float4s
     std::vector<MatInfo> mats;
+    std::vector<DrawData> matDraw;        // per material, render()'s materialDraw
+    std::vector<uint64_t> matDrawFrame;   // the frame each was built in
     std::vector<TerrainData> terrainMats;  // textures as textures.tsc indices
     std::vector<FurData> furMats;          // textures as textures.tsc indices
     std::unordered_map<uint32_t, uint32_t> geomUv2;  // grass_fur_mask geometry -> first drawables.tsc uv2 row
@@ -389,7 +394,7 @@ struct Renderer::Impl {
               trilinearWrapClampSampler = VK_NULL_HANDLE;
     VkDescriptorSetLayout frameLayout = VK_NULL_HANDLE, targetLayout = VK_NULL_HANDLE;
     VkDescriptorPool descPool = VK_NULL_HANDLE;
-    VkDescriptorSet frameSet = VK_NULL_HANDLE, targetSet = VK_NULL_HANDLE;
+    VkDescriptorSet targetSet = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pDecalEmissive = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE, pFogRays = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
@@ -420,15 +425,23 @@ struct Renderer::Impl {
             return v;
         }
     } tg;
-    // the frame's host-visible buffers, grown when a frame needs more
-    vk::Buffer drawBuf, cmdBuf, dynVB, dynIB, lightBuf, spriteBuf, hatBuf, coronaBuf, terrainBuf, furBuf, cubeLightBuf;
+    // per frame in flight: the frame set over the frame's host-visible buffers (grown when a frame needs more), the
+    // command buffer and its fence
+    static constexpr uint32_t kFramesInFlight = 2;
+    struct FrameSlot {
+        VkDescriptorSet frameSet = VK_NULL_HANDLE;
+        vk::Buffer drawBuf, cmdBuf, dynVB, dynIB, lightBuf, spriteBuf, hatBuf, coronaBuf, terrainBuf, furBuf, cubeLightBuf;
+        VkCommandBuffer cb = VK_NULL_HANDLE;
+        VkFence done = VK_NULL_HANDLE;
+    } slots[kFramesInFlight];
+    uint64_t frameCount = 0;
     const fmt::HatManager& hatManager;
     std::span<const fmt::HatFrag> hatFrags;
     std::span<const fmt::HatLayer> hatLayers;
     std::span<const fmt::HatMaterial> hatMaterials;
     std::span<const fmt::HatGeom> hatGeoms;
 
-    Impl(const Cache& c, const std::unordered_set<std::string>& ipl)
+    Impl(const Cache& c, const std::unordered_set<std::string>& ipl, const std::vector<const char*>& instanceExtensions)
         : cache(c),
           world(c, ipl),
           timecycle(c.timecycle),
@@ -465,6 +478,7 @@ struct Renderer::Impl {
                           timecycle.var("lod_mult_slod4")},
           distantHours{timecycle.visual("distantlights.hourStart"), timecycle.visual("distantlights.hourEnd"),
                        timecycle.visual("distantlights.streetLightHourStart"), timecycle.visual("distantlights.streetLighthourEnd")},
+          ctx(instanceExtensions),
           streamer(ctx, c, StreamBudget{}),
           hatManager(c.cloudhats.get<fmt::HatManager>("hatmanager")[0]),
           hatFrags(c.cloudhats.get<fmt::HatFrag>("hatfrags")),
@@ -472,6 +486,8 @@ struct Renderer::Impl {
           hatMaterials(c.cloudhats.get<fmt::HatMaterial>("hatmaterials")),
           hatGeoms(c.cloudhats.get<fmt::HatGeom>("hatgeoms")) {
         classifyMaterials();
+        matDraw.resize(mats.size());
+        matDrawFrame.assign(mats.size(), 0);
         globalsBuf = ctx.buffer(sizeof(Globals), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         exposureBuf = ctx.buffer(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -533,8 +549,12 @@ struct Renderer::Impl {
         ctx.destroy(globalsBuf);
         ctx.destroy(exposureBuf);
         destroyTargets();
-        for (vk::Buffer* b : {&drawBuf, &cmdBuf, &dynVB, &dynIB, &lightBuf, &spriteBuf, &hatBuf, &coronaBuf, &terrainBuf, &furBuf, &cubeLightBuf})
-            ctx.destroy(*b);
+        for (FrameSlot& s : slots) {
+            for (vk::Buffer* b : {&s.drawBuf, &s.cmdBuf, &s.dynVB, &s.dynIB, &s.lightBuf, &s.spriteBuf, &s.hatBuf, &s.coronaBuf, &s.terrainBuf, &s.furBuf,
+                                  &s.cubeLightBuf})
+                ctx.destroy(*b);
+            vkDestroyFence(ctx.dev, s.done, nullptr);
+        }
     }
 
     // Material setup per GTA effect (shader name) and render bucket (0 opaque, 1 alpha, 2 decal, 3 cutout, 6 water).
@@ -771,55 +791,63 @@ struct Renderer::Impl {
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
         lci.pNext = nullptr;
 
-        VkDescriptorPoolSize sizes[5] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 12},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLER, 5},
+        VkDescriptorPoolSize sizes[5] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 12 * kFramesInFlight},
+                                         {VK_DESCRIPTOR_TYPE_SAMPLER, 5 * kFramesInFlight},
                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 19 + kBloomTargets},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        dpi.maxSets = 2;
+        dpi.maxSets = kFramesInFlight + 1;
         dpi.poolSizeCount = 5;
         dpi.pPoolSizes = sizes;
         VK(vkCreateDescriptorPool(ctx.dev, &dpi, nullptr, &descPool));
-        VkDescriptorSetLayout sl[2] = {frameLayout, targetLayout};
-        VkDescriptorSet sets[2];
         VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         dai.descriptorPool = descPool;
-        dai.descriptorSetCount = 2;
-        dai.pSetLayouts = sl;
-        VK(vkAllocateDescriptorSets(ctx.dev, &dai, sets));
-        frameSet = sets[0];
-        targetSet = sets[1];
+        dai.descriptorSetCount = 1;
+        dai.pSetLayouts = &targetLayout;
+        VK(vkAllocateDescriptorSets(ctx.dev, &dai, &targetSet));
+        dai.pSetLayouts = &frameLayout;
+        VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        cai.commandPool = ctx.pool;
+        cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cai.commandBufferCount = 1;
+        VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+        for (FrameSlot& slot : slots) {
+            VK(vkAllocateDescriptorSets(ctx.dev, &dai, &slot.frameSet));
+            VK(vkAllocateCommandBuffers(ctx.dev, &cai, &slot.cb));
+            VK(vkCreateFence(ctx.dev, &fci, nullptr, &slot.done));
+        }
 
         VkDescriptorBufferInfo gi{globalsBuf.buf, 0, VK_WHOLE_SIZE}, ei{exposureBuf.buf, 0, VK_WHOLE_SIZE}, ki{skyBuf.buf, 0, VK_WHOLE_SIZE},
             hi{hatMeshBuf.buf, 0, VK_WHOLE_SIZE}, ui{uv2Buf.buf, 0, VK_WHOLE_SIZE};
         VkDescriptorImageInfo si{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, ssi2{shadowSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
             csi2{clampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, tsi{trilinearClampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
             twi{trilinearWrapClampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-        VkWriteDescriptorSet w[10]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
-        w[0].dstSet = frameSet, w[0].dstBinding = 0, w[0].descriptorCount = 1, w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, w[0].pBufferInfo = &gi;
-        w[1].dstSet = frameSet, w[1].dstBinding = 2, w[1].descriptorCount = 1, w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[1].pImageInfo = &si;
-        w[2].dstSet = frameSet, w[2].dstBinding = 3, w[2].descriptorCount = 1, w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[2].pBufferInfo = &ei;
-        w[3].dstSet = frameSet, w[3].dstBinding = 4, w[3].descriptorCount = 1, w[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[3].pImageInfo = &ssi2;
-        w[4].dstSet = frameSet, w[4].dstBinding = 7, w[4].descriptorCount = 1, w[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[4].pBufferInfo = &ki;
-        w[5].dstSet = frameSet, w[5].dstBinding = 8, w[5].descriptorCount = 1, w[5].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[5].pImageInfo = &csi2;
-        w[6].dstSet = frameSet, w[6].dstBinding = 9, w[6].descriptorCount = 1, w[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[6].pBufferInfo = &hi;
-        w[7].dstSet = frameSet, w[7].dstBinding = 13, w[7].descriptorCount = 1, w[7].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[7].pImageInfo = &tsi;
-        w[8].dstSet = frameSet, w[8].dstBinding = 15, w[8].descriptorCount = 1, w[8].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[8].pImageInfo = &twi;
-        w[9].dstSet = frameSet, w[9].dstBinding = 16, w[9].descriptorCount = 1, w[9].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[9].pBufferInfo = &ui;
-        vkUpdateDescriptorSets(ctx.dev, 10, w, 0, nullptr);
+        for (FrameSlot& slot : slots) {
+            VkWriteDescriptorSet w[10]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                       {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                       {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                       {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+            w[0].dstSet = slot.frameSet, w[0].dstBinding = 0, w[0].descriptorCount = 1, w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, w[0].pBufferInfo = &gi;
+            w[1].dstSet = slot.frameSet, w[1].dstBinding = 2, w[1].descriptorCount = 1, w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[1].pImageInfo = &si;
+            w[2].dstSet = slot.frameSet, w[2].dstBinding = 3, w[2].descriptorCount = 1, w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[2].pBufferInfo = &ei;
+            w[3].dstSet = slot.frameSet, w[3].dstBinding = 4, w[3].descriptorCount = 1, w[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[3].pImageInfo = &ssi2;
+            w[4].dstSet = slot.frameSet, w[4].dstBinding = 7, w[4].descriptorCount = 1, w[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[4].pBufferInfo = &ki;
+            w[5].dstSet = slot.frameSet, w[5].dstBinding = 8, w[5].descriptorCount = 1, w[5].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[5].pImageInfo = &csi2;
+            w[6].dstSet = slot.frameSet, w[6].dstBinding = 9, w[6].descriptorCount = 1, w[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[6].pBufferInfo = &hi;
+            w[7].dstSet = slot.frameSet, w[7].dstBinding = 13, w[7].descriptorCount = 1, w[7].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[7].pImageInfo = &tsi;
+            w[8].dstSet = slot.frameSet, w[8].dstBinding = 15, w[8].descriptorCount = 1, w[8].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[8].pImageInfo = &twi;
+            w[9].dstSet = slot.frameSet, w[9].dstBinding = 16, w[9].descriptorCount = 1, w[9].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[9].pBufferInfo = &ui;
+            vkUpdateDescriptorSets(ctx.dev, 10, w, 0, nullptr);
+        }
 
         VkDescriptorSetLayout all3[3] = {frameLayout, streamer.textureSetLayout(), targetLayout};
         VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         pli.setLayoutCount = 3;
         pli.pSetLayouts = all3;
-        VkPushConstantRange pcr[3] = {{VK_SHADER_STAGE_VERTEX_BIT, 0, 4},  // shadow cascade index
-                                      {VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(BloomPush)},
-                                      {VK_SHADER_STAGE_COMPUTE_BIT, 0, 8}};  // SSDO frame and history
-        pli.pushConstantRangeCount = 3;
+        VkPushConstantRange pcr[2] = {{kVertexCompute, 0, 8}, {VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(BloomPush)}};
+        pli.pushConstantRangeCount = 2;
         pli.pPushConstantRanges = pcr;
         VK(vkCreatePipelineLayout(ctx.dev, &pli, nullptr, &layout));
     }
@@ -1226,6 +1254,7 @@ struct Renderer::Impl {
 
     // the targets for a W x H frame and their target-set descriptors
     void createTargets(uint32_t W, uint32_t H) {
+        vkDeviceWaitIdle(ctx.dev);
         destroyTargets();
         tg.w = W, tg.h = H;
         auto& [gbuf, depth, hdr, ldr, bloom, ssdoDepth, ssdoPacked, ao, ssdoHistory, taaAcc, fogRays, reflCube, reflMap, reflGb, reflDepth] = tg.t;
@@ -1234,7 +1263,8 @@ struct Renderer::Impl {
         for (int i = 0; i < 4; i++) gbuf[i].img = ctx.image(kGbufFormats[i], W, H, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
         depth.img = ctx.image(kDepth, W, H, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
         hdr.img = ctx.image(kHdr, W, H, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
-        ldr.img = ctx.image(kLdr, W, H, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        // transfer dst: the view SDL's Vulkan renderer makes of a wrapped texture asks for it
+        ldr.img = ctx.image(kLdr, W, H, 1, rt | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         VkDescriptorImageInfo ti[8];
         for (int i = 0; i < 4; i++) ti[i] = {VK_NULL_HANDLE, gbuf[i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         ti[4] = {VK_NULL_HANDLE, depth.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -1294,6 +1324,11 @@ struct Renderer::Impl {
         vkUpdateDescriptorSets(ctx.dev, 14, wt, 0, nullptr);
         tg.readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+        // the cube faces' corona.vert declares the scene depth too (unread there) before the main view writes it; a
+        // frame leaves it read-only, so the first frame finds it that way as well
+        VkCommandBuffer cb = ctx.begin();
+        layoutTo(cb, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_NONE, 0);
+        ctx.submitWait(cb);
     }
 
     static VkRenderingAttachmentInfo attach(const Target& t, VkAttachmentLoadOp load, VkClearValue clear = {}) {
@@ -1486,7 +1521,10 @@ struct Renderer::Impl {
         }
     }
 
-    RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>& out, std::span<const SkinnedMesh> meshes) {
+    // The frame into the output image (tg.t.ldr). With `out`, waits for it and reads it back (exposure and luminance
+    // in the stats); without, leaves it in the shader-read layout for a presenter that samples it on the same queue
+    // later, and returns once it is submitted.
+    RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>* out, std::span<const SkinnedMesh> meshes) {
         uint32_t W = cam.width, H = cam.height;
         Conditions c = cond;
         c.camZ = cam.eye.z;
@@ -1515,7 +1553,6 @@ struct Renderer::Impl {
         Cascades cs = fitCascades(g, L.gDirectionalLight, tf.kf[shadowDistanceMultVar]);
         const ReflectionSize refl = reflectionSize(W, H);
         g.reflection = {static_cast<float>(refl.mips), 0.0f, 0.0f, 0.0f};
-        std::memcpy(globalsBuf.mapped, &g, sizeof(g));
         StreamStats before = streamer.stats();
 
         // draw list: LOD walk, frustum cull, stream in what the frame uses
@@ -1532,6 +1569,34 @@ struct Renderer::Impl {
                 terrains.push_back(t);
             }
             return terrainOf[m];
+        };
+        // the material's DrawData fields with this frame's texture slots, built on its first use in the frame
+        const uint64_t frameStamp = frameCount + 1;
+        auto materialDraw = [&](uint32_t m) -> const DrawData& {
+            if (matDrawFrame[m] != frameStamp) {
+                const MatInfo& mat = mats[m];
+                DrawData& dd = matDraw[m];
+                dd = {};
+                auto slot = [&](uint32_t t) { return t == kNoTex ? kNoTex : streamer.texture(t); };
+                dd.diffuse = slot(mat.diffuse);
+                dd.bump = slot(mat.bump);
+                dd.spec = slot(mat.spec);
+                dd.palette = slot(mat.palette);
+                dd.detail = slot(mat.detail);
+                std::memcpy(dd.detailSettings, mat.detailSettings, sizeof(dd.detailSettings));
+                dd.flags = mat.flags;
+                dd.alphaRef = mat.alphaRef;
+                std::memcpy(dd.specParams, mat.specParams, sizeof(dd.specParams));
+                std::memcpy(dd.specMask, mat.specMask, sizeof(dd.specMask));
+                std::memcpy(dd.tree, mat.tree, sizeof(dd.tree));
+                std::memcpy(dd.billboard, mat.billboard, sizeof(dd.billboard));
+                std::memcpy(dd.billboardNormal, mat.billboardNormal, sizeof(dd.billboardNormal));
+                dd.shadowFalloff = mat.shadowFalloff;
+                dd.wetness = mat.wetness;
+                if (mat.flags & DF::Terrain) dd.local = frameTerrain(mat.local);
+                matDrawFrame[m] = frameStamp;
+            }
+            return matDraw[m];
         };
         std::vector<FurData> furs;
         std::vector<uint32_t> furOf(furMats.size(), kNoTex);
@@ -1611,25 +1676,9 @@ struct Renderer::Impl {
                     bool drawView = inView && mat.cls != MatClass::ShadowProxy, drawShadow = anyCascade && mat.castsShadow;
                     bool drawCube = mat.cls == MatClass::Opaque && !(mat.flags & (DF::Billboard | DF::Fur | DF::EmissiveDecal));
                     if (!drawView && !drawShadow && !drawCube) continue;
-                    DrawData dd{};
+                    DrawData dd = materialDraw(geo.material);
                     std::memcpy(dd.row, m.m.data(), sizeof(dd.row));
-                    auto slot = [&](uint32_t t) { return t == kNoTex ? kNoTex : streamer.texture(t); };
-                    dd.diffuse = slot(mat.diffuse);
-                    dd.bump = slot(mat.bump);
-                    dd.spec = slot(mat.spec);
-                    dd.palette = slot(mat.palette);
-                    dd.detail = slot(mat.detail);
-                    std::memcpy(dd.detailSettings, mat.detailSettings, sizeof(dd.detailSettings));
-                    dd.flags = mat.flags | (std::min(e.tint, 255u) << 16);
-                    dd.alphaRef = mat.alphaRef;
-                    std::memcpy(dd.specParams, mat.specParams, sizeof(dd.specParams));
-                    std::memcpy(dd.specMask, mat.specMask, sizeof(dd.specMask));
-                    std::memcpy(dd.tree, mat.tree, sizeof(dd.tree));
-                    std::memcpy(dd.billboard, mat.billboard, sizeof(dd.billboard));
-                    std::memcpy(dd.billboardNormal, mat.billboardNormal, sizeof(dd.billboardNormal));
-                    dd.shadowFalloff = mat.shadowFalloff;
-                    dd.wetness = mat.wetness;
-                    if (mat.flags & DF::Terrain) dd.local = frameTerrain(mat.local);
+                    dd.flags |= std::min(e.tint, 255u) << 16;
                     if (mat.flags & DF::Fur) {
                         dd.local = frameFur(mat.local);
                         if (mat.flags & DF::FurMask) dd.uv2 = geomUv2.at(gi) - static_cast<uint32_t>(places[k].vertexOffset);
@@ -1665,24 +1714,9 @@ struct Renderer::Impl {
         for (const SkinnedMesh& sm : meshes) {
             const MatInfo& mat = mats[sm.material];
             if (mat.cls == MatClass::Skip) continue;
-            DrawData dd{};
+            DrawData dd = materialDraw(sm.material);
             Mat34 id = Mat34::identity();
             std::memcpy(dd.row, id.m.data(), sizeof(dd.row));
-            auto slot = [&](uint32_t t) { return t == kNoTex ? kNoTex : streamer.texture(t); };
-            dd.diffuse = slot(mat.diffuse);
-            dd.bump = slot(mat.bump);
-            dd.spec = slot(mat.spec);
-            dd.palette = slot(mat.palette);
-            dd.detail = slot(mat.detail);
-            std::memcpy(dd.detailSettings, mat.detailSettings, sizeof(dd.detailSettings));
-            dd.flags = mat.flags;
-            dd.alphaRef = mat.alphaRef;
-            std::memcpy(dd.specParams, mat.specParams, sizeof(dd.specParams));
-            std::memcpy(dd.specMask, mat.specMask, sizeof(dd.specMask));
-            std::memcpy(dd.tree, mat.tree, sizeof(dd.tree));
-            dd.shadowFalloff = mat.shadowFalloff;
-            dd.wetness = mat.wetness;
-            if (mat.flags & DF::Terrain) dd.local = frameTerrain(mat.local);
             VkDrawIndexedIndirectCommand cmd{static_cast<uint32_t>(sm.idx.size()), 1, static_cast<uint32_t>(dynIdx.size()),
                                              static_cast<int32_t>(dynVerts.size()), static_cast<uint32_t>(draws.size())};
             dynVerts.insert(dynVerts.end(), sm.verts.begin(), sm.verts.end());
@@ -1696,6 +1730,11 @@ struct Renderer::Impl {
         std::stable_sort(alpha.begin(), alpha.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
         for (auto& [dist, cmd] : alpha) decal.push_back(cmd);
 
+        // the slot's buffers were last read kFramesInFlight frames ago
+        FrameSlot& slot = slots[frameCount++ % kFramesInFlight];
+        VK(vkWaitForFences(ctx.dev, 1, &slot.done, VK_TRUE, UINT64_MAX));
+        VK(vkResetFences(ctx.dev, 1, &slot.done));
+        auto& [frameSet, drawBuf, cmdBuf, dynVB, dynIB, lightBuf, spriteBuf, hatBuf, coronaBuf, terrainBuf, furBuf, cubeLightBuf, cb, done] = slot;
         constexpr VkBufferUsageFlags SSBO = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         fill(drawBuf, SSBO, draws);
         const size_t cmdSize = sizeof(VkDrawIndexedIndirectCommand);
@@ -1746,8 +1785,21 @@ struct Renderer::Impl {
         const uint32_t sw = W / kSsdoDivisor, sh = H / kSsdoDivisor;
         VkExtent2D bloomSize[kBloomTargets];
         for (uint32_t i = 0; i < kBloomTargets; i++) bloomSize[i] = {W >> kBloomShift[i], H >> kBloomShift[i]};
-        const vk::Buffer& readback = tg.readback;
-        VkCommandBuffer cb = ctx.begin();
+        VK(vkResetCommandBuffer(cb, 0));
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        VK(vkBeginCommandBuffer(cb, &begin));
+        // the targets and the globals are shared by the frames in flight: this frame starts after the queue's earlier
+        // work (the previous frame and the presenter's reads of the output image)
+        VkMemoryBarrier2 fb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                            VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                            VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT};
+        VkDependencyInfo fbd{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        fbd.memoryBarrierCount = 1;
+        fbd.pMemoryBarriers = &fb;
+        vkCmdPipelineBarrier2(cb, &fbd);
+        vkCmdUpdateBuffer(cb, globalsBuf.buf, 0, sizeof(Globals), &g);
+        vkCmdPipelineBarrier2(cb, &fbd);
         VkDescriptorSet sets[3] = {frameSet, streamer.textureSet(), targetSet};
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 3, sets, 0, nullptr);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 3, sets, 0, nullptr);
@@ -1795,7 +1847,7 @@ struct Renderer::Impl {
             VkRect2D ssc{{0, static_cast<int32_t>(i * kShadowRes)}, {kShadowRes, kShadowRes}};
             vkCmdSetViewport(cb, 0, 1, &svp);
             vkCmdSetScissor(cb, 0, 1, &ssc);
-            vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 4, &i);
+            vkCmdPushConstants(cb, layout, kVertexCompute, 0, 4, &i);
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pShadow);
             drawList(shadowFirst[i], shadow[i]);
             drawDyn(dynShadow);
@@ -2046,7 +2098,7 @@ struct Renderer::Impl {
 
             for (uint32_t n = k == 0 ? kSsdoFrames - kTaaFrames + 1 : 1; n; n--, ssdoFrame++) {
                 uint32_t push[2] = {ssdoFrame & 15, ssdoFrame & 1};
-                vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), push);
+                vkCmdPushConstants(cb, layout, kVertexCompute, 0, sizeof(push), push);
                 computeDone(COMPUTE);
                 vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoDownscale);
                 vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
@@ -2219,25 +2271,38 @@ struct Renderer::Impl {
         vkCmdDraw(cb, 3, 1, 0, 0);
         vkCmdEndRendering(cb);
 
-        layoutTo(cb, ldr, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, COLOR_OUT, COLOR_W, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-        VkBufferImageCopy rc{};
-        rc.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        rc.imageExtent = {W, H, 1};
-        vkCmdCopyImageToBuffer(cb, ldr.img.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buf, 1, &rc);
-        ctx.submitWait(cb);
+        if (out) {
+            layoutTo(cb, ldr, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, COLOR_OUT, COLOR_W, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+            VkBufferImageCopy rc{};
+            rc.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            rc.imageExtent = {W, H, 1};
+            vkCmdCopyImageToBuffer(cb, ldr.img.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tg.readback.buf, 1, &rc);
+        } else {
+            layoutTo(cb, ldr, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
+        }
+        VK(vkEndCommandBuffer(cb));
+        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        si.commandBufferCount = 1;
+        si.pCommandBuffers = &cb;
+        VK(vkQueueSubmit(ctx.queue, 1, &si, done));
 
-        out.resize(size_t(W) * H * 3);
-        const uint8_t* px = static_cast<const uint8_t*>(readback.mapped);
-        for (size_t i = 0; i < size_t(W) * H; i++) std::memcpy(&out[i * 3], &px[i * 4], 3);
-        const float* ex = static_cast<const float*>(exposureBuf.mapped);
+        float ev = 0.0f, lum = 0.0f;
+        if (out) {
+            VK(vkWaitForFences(ctx.dev, 1, &done, VK_TRUE, UINT64_MAX));
+            out->resize(size_t(W) * H * 3);
+            const uint8_t* px = static_cast<const uint8_t*>(tg.readback.mapped);
+            for (size_t i = 0; i < size_t(W) * H; i++) std::memcpy(&(*out)[i * 3], &px[i * 4], 3);
+            const float* ex = static_cast<const float*>(exposureBuf.mapped);
+            ev = ex[1], lum = ex[3];
+        }
 
         StreamStats after = streamer.stats();
         return {drawnEntities,
                 static_cast<uint32_t>(draws.size()),
                 static_cast<uint32_t>(decal.size()),
                 static_cast<uint32_t>(tris),
-                ex[1],
-                ex[3],
+                ev,
+                lum,
                 after.vertexBytes + after.indexBytes + after.textureBytes,
                 after.loadedBytes - before.loadedBytes,
                 after.drawableEvictions,
@@ -2251,10 +2316,19 @@ struct Renderer::Impl {
     }
 };
 
-Renderer::Renderer(const Cache& cache, const std::unordered_set<std::string>& ipl) : impl_(std::make_unique<Impl>(cache, ipl)) {}
+Renderer::Renderer(const Cache& cache, const std::unordered_set<std::string>& ipl, const std::vector<const char*>& instanceExtensions)
+    : impl_(std::make_unique<Impl>(cache, ipl, instanceExtensions)) {}
 Renderer::~Renderer() = default;
+RenderDevice Renderer::device() const {
+    const vk::Context& c = impl_->ctx;
+    return {c.instance, c.phys, c.dev, c.queueFamily};
+}
+uint64_t Renderer::present(const Camera& cam, const Conditions& cond, std::span<const SkinnedMesh> meshes) {
+    impl_->render(cam, cond, nullptr, meshes);
+    return reinterpret_cast<uint64_t>(impl_->tg.t.ldr.img.img);
+}
 RenderStats Renderer::render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>& rgb, std::span<const SkinnedMesh> meshes) {
-    return impl_->render(cam, cond, rgb, meshes);
+    return impl_->render(cam, cond, &rgb, meshes);
 }
 RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png) { return render(cam, cond, png, {}); }
 RenderStats Renderer::render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {

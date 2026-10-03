@@ -37,6 +37,7 @@ struct GameSetup {
     CameraAim aim;
     float cameraIdle = 0;  // seconds since the player last turned the camera before the first frame
     bool render = false;   // load the renderer and the player's ped model
+    std::vector<const char*> instanceExtensions;  // the renderer's, for a window's presentation (tse::Renderer)
 };
 
 class Game {
@@ -56,10 +57,12 @@ public:
     // start is still to come (then the ped makes no ground jump of its own). Grounded or cancelled hands it back.
     // Returns whether the traversal started on this frame.
     bool step(uint32_t frame, const msm2host::Pad& pad, float dt, const Enter* enter, bool armed);
-    // The frame drawn from the active camera at 1280x720 (setup.render), the ped posed by its clips, into `png` or
-    // `rgb` (Renderer::render); returns the ped's bones' world matrices by skeleton index.
+    // The frame drawn from the active camera at 1280x720 (setup.render), the ped posed by its clips, into `png`
+    // (Renderer::render); returns the ped's bones' world matrices by skeleton index.
     std::vector<Mat34> render(const std::string& png);
-    std::vector<Mat34> render(std::vector<uint8_t>& rgb);
+    // The same frame into the renderer's output image for a presenter (Renderer::present); returns its VkImage handle.
+    uint64_t present();
+    RenderDevice renderDevice() const;
 
     // After step:
     const StandInPed& ped() const;

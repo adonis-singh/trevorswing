@@ -7,12 +7,14 @@
 
 namespace tse::vk {
 
-Context::Context() {
+Context::Context(const std::vector<const char*>& instanceExtensions) {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "trevorswing";
     app.apiVersion = VK_API_VERSION_1_3;
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ici.pApplicationInfo = &app;
+    ici.enabledExtensionCount = static_cast<uint32_t>(instanceExtensions.size());
+    ici.ppEnabledExtensionNames = instanceExtensions.data();
     const char* layer = "VK_LAYER_KHRONOS_validation";
     if (std::getenv("TSE_VALIDATION")) {
         ici.enabledLayerCount = 1;
@@ -84,6 +86,11 @@ Context::Context() {
     dci.pNext = &f2;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
+    const char* swapchain = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    if (!instanceExtensions.empty()) {
+        dci.enabledExtensionCount = 1;
+        dci.ppEnabledExtensionNames = &swapchain;
+    }
     VK(vkCreateDevice(phys, &dci, nullptr, &dev));
     vkGetDeviceQueue(dev, queueFamily, 0, &queue);
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
