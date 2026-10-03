@@ -197,7 +197,7 @@ void ResetMoverFacing(MoverStandard& m, const MoverDefaults& d);  // 0x350ad30
 
 struct LiftOffsetResetWorld {
   virtual ~LiftOffsetResetWorld() = default;
-  virtual void SelectBodySize() = 0;  // vf15, SelectHeroBodySize on the hero
+  virtual void SelectBodySize() = 0;  // vf15; its vf16 also marks flag 1 through SetRadius(size.radius, 0.25)
   virtual void MarkFlags(uint32_t mask) = 0;  // 0x29ba9f0, manager component flags
 };
 // 0x350ada0: select body size, zero all four lift targets at rate, then restore ground/up-turn defaults.

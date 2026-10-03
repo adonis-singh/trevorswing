@@ -157,6 +157,7 @@ struct BodyWorld final : BodySelectionWorld {
   MoverBody& b;
   MoverStandard& m;
   const LiftActor* actor;
+  std::vector<uint32_t>* flags = nullptr;
   std::vector<uint32_t> calls;
   BodyWorld(MoverLifts& l, MoverBody& b, MoverStandard& m, const LiftActor* a) : l(l), b(b), m(m), actor(a) {}
   bool pointerAt(size_t off) {
@@ -183,6 +184,7 @@ struct BodyWorld final : BodySelectionWorld {
   void ApplySize(const BodySize& size, float scale) override {
     bodyApplyLog(calls, size, scale, 0, 1);
     SetBodySize(l, b, m, size, scale, actor ? &actor->scale : nullptr);
+    if (flags) flags->push_back(1);  // vf16's SetRadius(size.radius, 0.25) marks the manager dirty
   }
 };
 
@@ -206,6 +208,7 @@ struct ResetWorld final : LiftResetWorld, LiftOffsetResetWorld {
   void ResetFacing() override { calls.push_back({3, 0}); ResetMoverFacing(m, defaults); }
   void SelectBodySize() override {
     BodyWorld world(l, b, m, actor);
+    world.flags = &flags;
     SelectHeroBodySize(h, l, g_override, world);
     if (world.calls != g_bodyCalls) {
       std::printf("reset body selection query mismatch\n");
