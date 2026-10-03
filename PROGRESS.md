@@ -1232,3 +1232,12 @@ configuration20k/200k0,including live config mutation/native rounding/TLS.
 Boot not returned; d6a6d0 startup prefix/arrays and actual Game world frame open.
 Evidence docs/log/world-population.md; scratch/world-population/native-services/,
 boot-workers2/ and population-config-suite{,-detail}.log. No runtime/Feel claim.
+
+## 2026-10-03 22:55 (anim-blend) GTA native pose composer CRT relift
+
+Shared850cf0f0d Linux/WindowsPASS; core17 retained composition trees use native
+UCRT register/stack effects, replacing explicit host memory-call overrides.
+compose_oracle/three bridges4/4PASS,300,000 whole-arena cases0;all11 held compose
+captures164,536 original written words0 differences. Spring held capture has no
+pages/call; no full network/driving/runtime claim. Vehicle owner reuses core API.
+Evidence docs/log/anim-blend.md and scratch/anim-blend/compose-crt/summary.json.

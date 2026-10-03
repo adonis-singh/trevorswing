@@ -1352,3 +1352,26 @@ in all3744 matrix words, because GraphSwingAnim exposes the previous graph
 step's entity output. Frame1830 is the transition blend from the preceding
 Fall. No timing, forced tag or class change was made. Evidence
 landing-{resolution,isolated,delayed}.log; render/host acceptance remains open.
+
+## 2026-10-03 22:55 — GTA core composer native memory-call effects
+
+The seventeen core22d* composition translations now follow the original
+2479f10/20/30 thunks into the shared checked native UCRT memory helpers.
+Explicit host memcpy/memmove/memset recipe overrides are deleted. This keeps
+register clobbers, return slots and saved RSI/RDI stack effects in the actual
+translated command flow. The original random-record oracle uses the same
+installed UCRT imports through gta_dump's loader; former msMem* replacement
+functions and thunk patches are deleted. Existing fmod math fixture is unchanged.
+Vehicle task/DRIVING1/IK code is untouched; vehicle-runtime acknowledged ownership.
+
+Shared850cf0f0d Linux/WindowsPASS. compose_oracle and three compose_bridge
+CTests4/4PASS:300,000 random whole-arena command cases0 mismatches. All11 saved
+held composition captures (nine job chains, expression and solver) compare
+164,536 original written words, zero translated differences and zero stack
+residue. Full-chain job original-vs-recorded output remains unscored because
+held game post captures precede command execution, as in the existing test;
+expression/solver original-vs-recorded writes remain exact. compose_spring_idle
+contains only rec.bin/base.txt and no held pages/call, so is unavailable;
+controlled spring command cases remain covered by compose_oracle. No game,
+render, native network or driving integration claim. Evidence
+scratch/anim-blend/compose-crt/{headcheck,oracle,held}.log and summary.json.
