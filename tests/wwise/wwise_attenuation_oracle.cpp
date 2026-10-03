@@ -30,7 +30,7 @@ struct Env : RayAttenuationEnv {
     return found[channel];
   }
 } env;
-MSABI void* Attenuation(void*) { return nativeAttenuation.data(); }
+MSABI void* ResolveAttenuation(void*) { return nativeAttenuation.data(); }
 MSABI bool Defaults(void*) { return useDefaults; }
 MSABI void Refresh(void*) {}
 MSABI bool Modulation(void*, uint32_t type, uint32_t id, uint32_t accum, float input, float* out) {
@@ -45,7 +45,7 @@ struct NativeCurve {
 
 int main() {
   ts::Oracle& o = ts::Oracle::get();
-  o.exe.patch_jump(0x4d69ed0, (const void*)&Attenuation);
+  o.exe.patch_jump(0x4d69ed0, (const void*)&ResolveAttenuation);
   o.exe.patch_jump(0x4d69170, (const void*)&Defaults);
   o.exe.patch_jump(0x4d6b1b0, (const void*)&Refresh);
   o.exe.patch_jump(0x4d77560, (const void*)&Modulation);
