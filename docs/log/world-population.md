@@ -123,3 +123,41 @@
   handed to physics-runtime21:51; production lock/wake behavior is not replaced.
 - Pinned45-held native-services regression runs separately from baseline; native-services-verify.log/rc
   and native-services/ contain evidence. Wait for completion before declaring that regression passed.
+
+## 2026-10-03 22:50: boot composition, constructors and population configuration
+
+- Required-service traffic regression finished on142c0ba3817602788351d45fab454090f0352cdf:
+  traffic_22/23/24 all45 held calls/engine-memory225 checks0, original-recording gates retained.
+  `native-services-verify.log/rc`, `native-services-summary.json` and `native-services/`; rc0.
+- Portable f03640 result oracle on69a09144c matches the native result test:10k live-pool cases/40k
+  state/order checks0. Existing task base destructors162b9d0/cd3dc0 exported unchanged for vehicle owner.
+  Vehicle owns the narrow162ca90/162b9d0 recorded coverage extension and vehicle_physics_replay again.
+- BootPopulationBindings registers existingf02a30/94ec30 workers and constructor/config callbacks through
+  ambient's full-register external dispatcher. The process-wide native service scope must span all workers;
+  callers join them before destruction. Shared2542b5073 held18/18 callsPASS through actual boot worker
+  dispatch, vehicle jobs9 and ped jobs0 explicitly reported. First per-run ped coverage assertion failure
+  is retained in boot-workers-verify.log; corrected coverage in boot-workers-verify2.log/rc and boot-workers2/.
+- Shared2542b5073 independent positive94ec30 original-worker test:20k cases/20k actual QPC callbacks/
+  680k full-register/stack/heap checks0. Native job completion walk remains real; unrecorded wake path is
+  excluded. Direct/IAT memory adapter300k calls/10.2M checks0 retained. Initial fixture padding mismatch
+  was fixed with complete byte snapshots, without changing production or comparison scope. Evidence
+  `boot-worker-oracle2{,-detail}.log`; failed first oracle log retained.
+- BootWorldFrame composes mandatory traffic/boot/physics services and registers existing NM worker exports
+  21b5660/21b8bd0/21b9770. Uses live skeleton, supplied actual TEB and timer, and boot::frameStack() only
+  after successful startup. Existing simulator step/flush and physicsFrame are reused; no replay state
+  or fixture initializer. Publishedf4b71e213 registrations; shared997376b6f constructor/link+boot-bound
+  ped factory/pool20k cases/180k checks0. This does not execute a complete live world frame.
+- Native d69050/d4e8d0 ped-intelligence factory/pool now translated with required allocator/config/TLS/
+  pool services. Encoded pool434a940/key434a948/valid434a938, factory vtable2633288 and count434ab4c
+  retained. Original20k cases/73,333 callbacks/6,667 TLS inits/180k checks0, both direct and actual boot
+  external dispatch. Underlying15a490 pool allocation is controlled by this oracle.
+- Native d6a5a0 population limits and13b9040 quality interpolation translated after ambient's narrow
+  helper transfer. Live config pointer rereads,32-bit subtraction, native float rounding/CVTT and unsigned
+  minimum clamps preserved. Shared3aaa0c8b4 direct/boot pool+config CTest4/4PASS; each config20k cases/
+  83,334 callbacks/13,335 TLS inits/200k whole-heap/global/TLS/order/return checks0. Includes callback-mutated
+  config endpoints/pointers,zero/subnormal/negative/infinite/NaN quality. Pools remain20k/180k0 each.
+  Evidence `population-config-suite{,-detail}.log`; Linux/Windows shared headcheckPASS.
+- d6a6d0 session-array initializer remains open: its scattered native prefix calls startup tracker9511f6/
+  142c40 through1d84ae3/GetSystemInfo. Audit handed to ambient; no prefix skipped, no broad boot helper
+  duplicate. Only d6a5a0/13b9040 completed. Actual startup, model/path/pop-cycle residency and Game
+  population frames remain pending. No live-frame, render or Feel claim.

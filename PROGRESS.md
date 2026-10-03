@@ -1205,3 +1205,16 @@ New actual inputs reduce original-recorded driving gaps to3AApre+1signals, but e
 4d7665/eb6ee0 missing port branches; recipe extension queued,20-hook regression pending.
 Evidence data/scratch/vehicle-runtime/entry/{recorded/shared,exit-release-shared},
 driving/exit-history and docs/log/vehicle-runtime.md. No gameplay/Feel verification.
+## 2026-10-03 22:50 (world-population) Required native world services and population initialization
+
+Required-service traffic142c0ba38 all45held traffic_22/23/24 calls/engine225checks0.
+Boot external population workers2542b5073 held18/18PASS,vehicle jobs9,ped0explicit;
+independent positive94ec30 native20k/680k register+stack+heap checks0. Actual
+direct/IAT boot memory adapter300k/10.2M0 retained. BootWorldFrame composes live
+skeleton/actual TEB/timer with existing physics/NM callbacks, gated on successful
+startup; no replay-state initialization. Shared3aaa0c8b4 direct+actualboot pool/
+config CTest4/4PASS:each d69050/d4e8d0 pool20k/180kchecks0,each d6a5a0/13b9040
+configuration20k/200k0,including live config mutation/native rounding/TLS.
+Boot not returned; d6a6d0 startup prefix/arrays and actual Game world frame open.
+Evidence docs/log/world-population.md; scratch/world-population/native-services/,
+boot-workers2/ and population-config-suite{,-detail}.log. No runtime/Feel claim.
