@@ -105,10 +105,10 @@ def until_grounded(seg: str, cmd: str) -> dict:
     return s
 
 
-def street(heading: float = 56) -> None:
-    # heading 56, the middle of 50-62 where offline tse_game (00a8b7ca) plays jump 6, swing 32, release 205, swing 273,
-    # release 456, fall 534, landed 591 with no wall run; at 146 the route ends on a bent wall whose AnimToWallRun
-    # entry turns the hero 63 deg in one frame (MSM2's logic there, swing-port 23:29)
+def street(heading: float = 50) -> None:
+    # heading 50: in GTA (street_gta-20261003-020750, headings 50-78) the one route of jump, swing, release, swing,
+    # release, fall, landed that passes feelcheck (54 and 66: swing facing over MSM2; 56-62 and 70-78 swing jump,
+    # wall run or the freeway underpass). Offline tse_game routes differ from GTA's here.
     send(f"tp {LX} {LY} {LZ - 0.5} {heading}", 60)
     send("gamecam 0 0")
     frames(60)
