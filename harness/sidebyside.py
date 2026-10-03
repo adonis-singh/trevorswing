@@ -37,6 +37,8 @@ def session_dir(s):
 
 def game_track(sdir):
     """{frame: row dict in the CSV format} from the recording (see SIDEBYSIDE.md)."""
+    meta = json.loads((Path(sdir) / "session.json").read_text())
+    start = meta["script_start_frame"] if meta.get("from_load") else 0
     rec = recording.load(sdir, {"hero_update", "swing_motion", "state_enter"})
     byname = {h.name: h for h in rec.hooks.values()}
 
@@ -47,6 +49,8 @@ def game_track(sdir):
     dt = {f.index: struct.unpack("<d", f.dt)[0] for f in rec.frames}
     pos, fwd, attach = {}, {}, {}
     for c in rec.calls:
+        if c.frame < start:
+            continue
         h = rec.hooks[c.hook].name
         if h == "hero_update":
             m = np.frombuffer(dump(c, "hero_update", "xform"), np.float32).reshape(4, 4)
@@ -54,7 +58,7 @@ def game_track(sdir):
         elif h == "swing_motion" and c.phase == 0:
             attach[c.frame] = np.frombuffer(dump(c, "swing_motion", "attach"), np.float32).astype(float)
     entries = {}
-    for f, cls in states.hero_states(rec):
+    for f, cls in states.hero_states(rec, start):
         name = cls.removeprefix("Hero::")
         if not name.endswith("Local"):
             entries[f] = name

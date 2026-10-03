@@ -139,7 +139,9 @@ def record_one(name, session_dir, union, sources, attempt=1, owner=OWNER, from_l
             if msm2.game_started():
                 msm2.stop()
             msm2.unlock()
-    counts = Counter(s.removeprefix("Hero::") for _, s in states.hero_states(recording.load(REC / session_dir, states.HOOKS)))
+    start = meta["script_start_frame"] if meta.get("from_load") else 0
+    counts = Counter(s.removeprefix("Hero::") for _, s in states.hero_states(
+        recording.load(REC / session_dir, states.HOOKS), start))
     meta["specs"] = [p for p, _ in sources]
     meta["spec_blobs"] = dict(sources)
     meta["covers"] = cfg["covers"]

@@ -519,3 +519,12 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - 01:30 msm2.py record --from-load (5724b225): the spec is installed and rec_start runs when the main menu appears,
   before CONTINUE, so the save's load (cloth creation 0x2bdc220 for a cloth suit) is in rec.bin; session.json says
   from_load and script_start_frame marks the pad start. Hook call counts in session.json then count from install.
+
+## 2026-10-03 11:05 — Codex resume, recovered post-set takes
+
+- Reconciled the clean branch through merge.sh; 25a38ed0 is already on main as 998f243f. No old games, recorder PIDs or game locks remained. The 06:26–06:42 retakes contain rec.bin; the 03:57 failures were replaced before migration.
+- dev/post0005-ground: 11,346 frames, 1,150,809,913 bytes, from load. Its check crashed because hero_update records a menu actor as well as the gameplay actor. states.hero_states now accepts the script-start cutoff; recorder, state CLI, evidence and export pass it on from-load takes. The recovered script passes abilities_ground's existing state checks (316 entries). Moving the recorded menu actor into the script still triggers the actor-change assertion. State counts are unchanged on the five other retakes. Captured source provenance remains 25a38ed0's ten specs.
+- Ground Run coverage: rn_cut/full/shared = 1081/1081/2103 (Miles), 813/813/1605 (Peter). Dodge: AirDodgeLocal_vf25 122, AirDodge_vf30 127. Crawl: hmm_upd 499; wall run 1270. tm_state_change: 160 ground, 70 dodge, 21 Peter ground, 14 crawl, 63 wall run. tm_sc_isa is uncalled; disassembly confirms its filter 0x1139ad1 is the correct return address, but the +0xae0 branch is not reached. SetPositionInternal: 61,927 ground calls.
+- Added swing-port's missing hdr_window hook (0x4dd3f90, 0x1e0 before/after). merge_specs now checks reg-list widths before boot, using the hook's GPR=8/XMM=16 layout; all 56 specs / 2,750 hooks merge, and the original ak_scaling reg:rcx,xmm1 16 fails in preflight.
+- beam_launch has only one ZipToPointLaunch vs two required; retained as a failed diagnostic. air_tricks failed the daily set (water), sheets compared with passing 1002-1507: the new path reaches the river; fixing its route next.
+- Daily pinned set: testset.1003-0354, 32/33 state checks pass, 111,904 frames, 2,501 hooks; air_tricks is excluded. tests/testset.txt already landed with 998f243f.

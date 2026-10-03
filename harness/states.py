@@ -29,8 +29,9 @@ def class_names():
     return names
 
 
-def hero_states(rec):
-    """[(frame, class name)] for State::OnEnter calls on the hero's actor, in call order."""
+def hero_states(rec, start_frame=0):
+    """[(frame, class name)] on the script's hero actor. From-load takes also record the menu actor;
+    pass script_start_frame to exclude it, while still rejecting actor changes during the script."""
     names = class_names()
     hooks = {h.name: h for h in rec.hooks.values()}
 
@@ -39,11 +40,11 @@ def hero_states(rec):
         return next(d for d in c.dumps if d.id in ids)
 
     hero = {struct.unpack("<Q", dump(c, "actor").data)[0]
-            for c in rec.calls if c.hook == hooks["hero_update"].id}
+            for c in rec.calls if c.hook == hooks["hero_update"].id and c.frame >= start_frame}
     assert len(hero) == 1, f"hero actor changed during the recording: {[hex(a) for a in hero]}"
     out = []
     for c in rec.calls:
-        if c.hook != hooks["state_enter"].id or struct.unpack("<Q", dump(c, "actor").data)[0] not in hero:
+        if c.frame < start_frame or c.hook != hooks["state_enter"].id or struct.unpack("<Q", dump(c, "actor").data)[0] not in hero:
             continue
         vt = struct.unpack("<Q", dump(c, "vt").data)[0] - rec.image_base
         out.append((c.frame, names.get(vt, f"vt_{vt:x}")))
@@ -52,12 +53,12 @@ def hero_states(rec):
 
 def main():
     rec = R.load(sys.argv[1], HOOKS)
-    states = hero_states(rec)
+    meta = json.loads((Path(sys.argv[1]) / "session.json").read_text())
+    states = hero_states(rec, meta["script_start_frame"] if meta.get("from_load") else 0)
     if "--count" in sys.argv:
         for cls, n in Counter(s for _, s in states).most_common():
             print(f"{n:5d} {cls}")
         return
-    meta = json.loads((Path(sys.argv[1]) / "session.json").read_text())
     if "pad_ms" not in meta:
         sys.exit("recorded before the pads played by game time: its pad records carry no line index")
     s0 = meta["script_start_frame"]

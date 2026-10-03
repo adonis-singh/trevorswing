@@ -435,6 +435,15 @@ def merge_specs(paths):
                 assert cur["watch"] in (None, v), f"{where}: watch {v!r} vs {cur['watch']!r}"
                 cur["watch"] = v
             elif w in ("pre", "post", "dt"):
+                if len(line) == 4 and line[2].startswith("reg:"):
+                    # hooks.cpp parse_reg_list stores 8 bytes per GPR, 16 per XMM register.
+                    from recording import GPR_NAMES
+                    registers = line[2][4:].split(",")
+                    sizes = {r: 8 for r in GPR_NAMES} | {f"xmm{i}": 16 for i in range(16)}
+                    unknown = set(registers) - sizes.keys()
+                    assert not unknown, f"{where}: unknown registers {sorted(unknown)}"
+                    total = sum(sizes[r] for r in registers)
+                    assert total == int(line[3], 0), f"{where}: register list is {total} bytes, size says {line[3]}"
                 key = (w, "regs" if line[1:] == ["regs"] else line[1] if w != "dt" else "dt")
                 text = " ".join(line)
                 assert cur["dumps"].setdefault(key, text) == text, \

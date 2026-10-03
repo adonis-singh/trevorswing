@@ -49,3 +49,8 @@ hook ak_scaling 4d63ef0
 hook ak_register_obj 4d60390
   pre args reg:rcx 8
   pre name rdx 64
+# CAkHdrBus window update 0x4dd3f90 (volume pass 0x4dd3630): level +0x14, peak +0x1c8,
+# top +0x1cc, window +0x1d0. Before/after per audio frame checks which voices raise its peak.
+hook hdr_window 4dd3f90
+  pre hdr rcx 0x1e0
+  post hdr @rcx 0x1e0
