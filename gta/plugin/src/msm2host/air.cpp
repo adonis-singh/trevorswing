@@ -204,7 +204,11 @@ public:
     void LandedEvent() override {}
     void FallDistanceStat(float) override {}
     bool Vf25() override { return false; }
-    bool Vf26() override { return h_.grounded(); }
+    bool Vf26() override {
+        const auto& mover = *reinterpret_cast<const msm2::mover::MoverStandard*>(f_.mover);
+        return JumpVf26(d_, Entity(), reinterpret_cast<const FallProc&>(proc_).flags474,
+                        mover.surfaceNormal.y, mover.contactTime);
+    }
     bool Vf27() override {
         ExitEnv env(*this);
         return JumpVf27(d_, env);
