@@ -12,6 +12,7 @@
 #include "mxcsr.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
+#include "webropes.h"
 #include "tse/ambient.h"
 #include "tse/gta_image.h"
 #include "tse/gta_player.h"
@@ -218,6 +219,20 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
         if (i.o.grounded || i.o.cancelled) {
             i.active = false;
             i.rtPrev = 1;
+        }
+    }
+    if (i.stepped && i.o.webs) {
+        if (const auto* pose = i.swingAnim->nativePose()) {
+            mh::GameMxcsr game;
+            // Rope slot refresh0xaab480 uses each igLoc matrix times the actual model actor matrix.
+            const auto point = [&](const char* name) {
+                const mh::Mat4 local = pose->Locator(i.swingAnim->nativeRig(), msm2::assets::NameHash(name));
+                return mh::row(msm2::Mul(local, i.o.actor), 3);
+            };
+            const mh::WebRopes::Hand hands[2] = {
+                {point("igLoc_LF_webStart"), point("igLoc_LF_gunAttach"), point("igLoc_LF_webAttach")},
+                {point("igLoc_RT_webStart"), point("igLoc_RT_gunAttach"), point("igLoc_RT_webAttach")}};
+            i.o.webs->update(hands, dt);
         }
     }
     const Vec3 ce = cameraEye(), cf = cameraForward();
