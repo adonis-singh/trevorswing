@@ -102,6 +102,7 @@ extern volatile LONG64 g_frame;
 extern bool g_frame_from_xinput;  // spec 'frame_source xinput': each XInputGetState(0) poll is a frame
 void on_frame_tick(const uint8_t* dt, uint32_t dt_len);
 void xinput_frame_tick();
+bool game_frame_count(uint32_t* out);  // checked u32 from the spec's existing frame_count watch
 
 // ---- pad.cpp
 #pragma pack(push, 1)
@@ -117,7 +118,9 @@ void pad_on_frame(uint64_t frame);
 void pad_set_live(const PadState& p);
 void pad_set_enabled(bool on);
 int pad_load_script(const std::string& path);  // returns number of frames
+std::string pad_load_script_at_game_frame(const std::string& path, uint32_t start);
 bool pad_script_running(uint64_t* end_frame);
+std::string pad_script_error();
 std::string pad_status();
 std::string pad_probe();  // real XInputGetState for indices 0-3
 std::string pad_poll_stats();  // XInputGetState calls per pad index and caller return addresses

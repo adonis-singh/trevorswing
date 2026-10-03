@@ -84,6 +84,7 @@ plus:
 
 | command | reply |
 |---|---|
+| `script_at_game_frame <path> <N>` | `ok <expanded rows> <N>`; requires pad injection, `frame_source xinput` and a readable 4-byte `frame_count` watch. Starts at future native `GET_FRAME_COUNT N`, indexes rows by native frame minus N, and keeps the same pad during repeated polls. Rejects past starts and wrapping/empty windows. Counter unreadability, regression or disabled injection aborts with an error from `wait_script`; outside the window the configured live pad applies. |
 | `base` | `ok <image base> <image size>` |
 | `dump <path>` | writes the mapped image (`TSDUMP01` header: magic, u64 base, u64 size, then the image); `gta-re/dump2pe.py` turns it into a PE for static analysis |
 | `dump_memory <path>` | writes every committed readable private region and the game image (`TSMEM001`, u64 image base, u64 image size, then {u64 address, u64 size, bytes} per chunk of at most 1 MB), with every other thread suspended for the dump (one moment of the whole process); replies `ok <chunks> <bytes> <skipped bytes> <ms> <threads suspended>`; `engine/tools/gta_memory.py` reads pages from it |

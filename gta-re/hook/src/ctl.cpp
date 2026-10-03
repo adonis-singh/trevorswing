@@ -4,7 +4,8 @@
 //   qpc                                   -> <QueryPerformanceCounter now>
 //   pad on|off                            -> ok               (own pad index 0 or pass through)
 //   live <buttons> <lt> <rt> <lx> <ly> <rx> <ry>  -> ok       (state used when no script runs)
-//   script <windows path>                 -> ok <frames> <start frame>
+//   script <windows path>                 -> ok <frames> <start poll frame>
+//   script_at_game_frame <path> <N>        -> ok <frames> <N> (future native game frame, rejects stale starts)
 //   wait_script                           -> done <frame>     (blocks until the script ends)
 //   wait_frames <n>                       -> ok <frame>       (blocks until n more frames passed)
 //   rec_start <session>                   -> ok
@@ -28,6 +29,7 @@
 //   stats                                 -> pad status and per-hook call counts
 //   calls                                 -> ok <hook>=<calls since install> ...
 #include <sstream>
+#include <cerrno>
 
 #include "common.h"
 
@@ -59,8 +61,28 @@ static std::string handle(const std::string& line) {
         pad_set_live({parse_u16_buttons(b), (uint8_t)lt, (uint8_t)rt, (int16_t)lx, (int16_t)ly, (int16_t)rx, (int16_t)ry});
         return "ok";
     }
-    if ((cmd == "script" || cmd == "wait_script" || cmd == "wait_frames") && !g_frame_from_xinput)
+    if ((cmd == "script" || cmd == "script_at_game_frame" || cmd == "wait_script" || cmd == "wait_frames") && !g_frame_from_xinput)
         return "err no frame source: load a spec with 'frame_source xinput' first";
+    if (cmd == "script_at_game_frame") {
+        std::string args;
+        std::getline(ls >> std::ws, args);
+        const auto end = args.find_last_not_of(" \t");
+        if (end == std::string::npos) return "err usage: script_at_game_frame <path> <N>";
+        args.resize(end + 1);
+        const auto split = args.find_last_of(" \t");
+        if (split == std::string::npos || split == 0) return "err usage: script_at_game_frame <path> <N>";
+        const std::string number = args.substr(split + 1);
+        if (number.empty() || number[0] < '0' || number[0] > '9') return "err invalid game frame";
+        char* rest;
+        errno = 0;
+        const auto start = strtoull(number.c_str(), &rest, 10);
+        if (errno || *rest || start > UINT32_MAX) return "err invalid game frame";
+        std::string path = args.substr(0, split);
+        const auto path_end = path.find_last_not_of(" \t");
+        if (path_end == std::string::npos) return "err usage: script_at_game_frame <path> <N>";
+        path.resize(path_end + 1);
+        return pad_load_script_at_game_frame(path, static_cast<uint32_t>(start));
+    }
     if (cmd == "script") {
         std::string path;
         std::getline(ls >> std::ws, path);
@@ -72,6 +94,7 @@ static std::string handle(const std::string& line) {
     if (cmd == "wait_script") {
         uint64_t end;
         while (pad_script_running(&end)) Sleep(5);
+        if (auto error = pad_script_error(); !error.empty()) return "err " + error;
         return "done " + std::to_string((long long)g_frame);
     }
     if (cmd == "wait_frames") {

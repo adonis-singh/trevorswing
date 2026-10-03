@@ -1014,3 +1014,24 @@ Trevor crouches then stands in sunny Legion plaza; a pedestrian walks past in un
 Diagnostic only,no reference/READY. Owner has raw camera-fields.csv,pluginCSV/native
 queries/audit/spec/video metadata. GTA5b stopped/lock free,service inactive/MainPID0.
 No new same-source rerun; remaining camera cause/fix belongs to host-integration.
+
+## 2026-10-03 23:35 — Recorder native-game-frame device clock
+
+Peer contract with host-integration23:16: recorder owns actual XInput rows; plugin
+clock-only padscript_device owns per-row dt/entry timing. Both arm at future native
+GET_FRAME_COUNT N. Recorder script_at_game_frame PATH N resolves the existing
+frame_count watch (frame.spec fwTimer2e9726c), rejects missing/unreadable/past starts,
+empty/wrapping windows and disabled injection. Repeated XInput polls retain the
+same row; native frame gaps index the actual corresponding row. Unreadable/freed/
+guarded/backwards counters or injection-off abort visibly through wait_script.
+Live pad applies outside the window; TSREC001 schema and legacy poll mode unchanged.
+Control client converts the new command's path to its Windows form.
+
+Production command/XInput fixture1307 checks PASS:307 TSREC001 watch/PAD/returned
+states exact,154 duplicate polls and10 gaps, guarded pages retain their guard.
+Legacy161 poll rows remain exact without a readable native counter. Invalid
+commands preserve armed script. Existing changing-page1004 pairs/nonempty filter
+PASS. DLL builds. Logs data/scratch/msm2-harness/gta-pad-clock{,-build.log,-asi.log}.
+Next one changed native input capture with published pluginfe94513b6; this fixture
+is not actual game/host acceptance. Current games free and daily610260 remains
+waiting00:05; no duplicate scheduler or domain port.

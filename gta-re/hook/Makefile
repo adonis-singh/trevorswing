@@ -21,6 +21,10 @@ $(OUT)/TrevorSwingRE.asi: $(OBJS)
 $(OUT)/read_memory.exe: tests/read_memory.cpp $(filter-out $(OUT)/main.o $(OUT)/pad.o $(OUT)/ctl.o,$(OBJS))
 	$(CXX) $(CXXFLAGS) -static -static-libgcc -static-libstdc++ -o $@ $^
 
+# Includes production pad/control sources to call the actual XInput and command entries.
+$(OUT)/pad_clock.exe: tests/pad_clock.cpp src/pad.cpp src/ctl.cpp $(filter-out $(OUT)/main.o $(OUT)/pad.o $(OUT)/ctl.o,$(OBJS))
+	$(CXX) $(CXXFLAGS) -static -static-libgcc -static-libstdc++ -o $@ $< $(filter %.o,$^)
+
 $(OUT)/%.o: src/%.cpp src/common.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -42,7 +46,8 @@ install: $(OUT)/TrevorSwingRE.asi
 clean:
 	rm -rf $(OUT)
 
-check: $(OUT)/read_memory.exe
+check: $(OUT)/read_memory.exe $(OUT)/pad_clock.exe
 	python3 tests/read_memory.py
+	python3 tests/pad_clock.py
 
 .PHONY: install clean check

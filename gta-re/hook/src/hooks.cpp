@@ -227,6 +227,23 @@ static bool has_post(const Hook* h) {
 }
 
 static Hook* g_watch;  // pseudo-hook 'frame' (rva 0): its pre dumps are the 'watch' lines, read at every frame tick
+
+bool game_frame_count(uint32_t* out) {
+    // frame.spec's frame_count is the same fwTimer u32 consumed by GET_FRAME_COUNT.
+    EnterCriticalSection(&g_hooks_cs);
+    bool ok = false;
+    if (g_watch) {
+        static const Ctx zero{};
+        for (const auto& d : g_watch->dumps) {
+            if (d.label != "frame_count" || d.size != sizeof(*out)) continue;
+            uint64_t addr;
+            ok = eval_expr(*d.expr, zero, zero, &addr) && read_memory(addr, out, sizeof(*out));
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_hooks_cs);
+    return ok;
+}
 static Hook* volatile g_hold[8];  // hooks whose next recorded call (of any of them) waits in ts_on_pre (hook_hold)
 static volatile LONG g_holds;      // ... how many of g_hold are set, 0 when no hold is set
 static Hook* volatile g_held;      // the hook of the waiting call

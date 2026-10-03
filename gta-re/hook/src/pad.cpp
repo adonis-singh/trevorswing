@@ -6,6 +6,7 @@
 //   <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
 // buttons: '-' | hex (0x1000) | names joined with '+': UP DOWN LEFT RIGHT START BACK LS RS LB RB A B X Y
 // A script starts on the frame tick after it is loaded and holds each line's state for <frames> frames.
+// Scheduled scripts instead index the same rows by the native frame_count watch, not by XInput poll count.
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -28,6 +29,10 @@ static DWORD g_packet;
 static std::vector<PadState> g_script;
 static uint64_t g_script_start, g_script_end;  // frames [start, end)
 static bool g_script_on;
+static bool g_script_game_frame;
+static uint32_t g_last_game_frame;
+static bool g_have_game_frame;
+static std::string g_script_error;
 static uint32_t g_polls;
 static uint64_t g_total_polls;
 
@@ -100,12 +105,30 @@ void pad_on_frame(uint64_t frame) {
     EnterCriticalSection(&g_cs);
     uint32_t polls = g_polls;
     g_polls = 0;
-    if (g_script_on && frame >= g_script_end) {
-        g_script_on = false;
-        log("pad script finished at frame %llu", frame);
+    uint64_t script_frame = frame;
+    if (g_script_on && g_script_game_frame) {
+        uint32_t native_frame;
+        if (!g_enabled) {
+            g_script_error = "pad injection disabled";
+            g_script_on = false;
+        } else if (!game_frame_count(&native_frame)) {
+            g_script_error = "native frame_count unreadable";
+            g_script_on = false;
+        } else if (g_have_game_frame && native_frame < g_last_game_frame) {
+            g_script_error = "native frame_count moved backwards";
+            g_script_on = false;
+        } else {
+            g_last_game_frame = native_frame;
+            g_have_game_frame = true;
+            script_frame = native_frame;
+        }
     }
-    if (g_script_on && frame >= g_script_start) {
-        g_cur = g_script[frame - g_script_start];
+    if (g_script_on && script_frame >= g_script_end) {
+        g_script_on = false;
+        log("pad script finished at %s frame %llu", g_script_game_frame ? "game" : "poll", script_frame);
+    }
+    if (g_script_on && script_frame >= g_script_start) {
+        g_cur = g_script[script_frame - g_script_start];
         g_source = 1;
     } else {
         g_cur = g_live;
@@ -143,7 +166,7 @@ void pad_set_enabled(bool on) {
     log("pad injection %s", on ? "on" : "off");
 }
 
-int pad_load_script(const std::string& path) {
+static std::vector<PadState> script_rows(const std::string& path) {
     std::ifstream f(path);
     if (!f) fatal("cannot open pad script %s", path.c_str());
     std::vector<PadState> s;
@@ -160,15 +183,52 @@ int pad_load_script(const std::string& path) {
         PadState p{parse_buttons(b), (uint8_t)lt, (uint8_t)rt, (int16_t)lx, (int16_t)ly, (int16_t)rx, (int16_t)ry};
         s.insert(s.end(), (size_t)n, p);
     }
+    return s;
+}
+
+int pad_load_script(const std::string& path) {
+    auto s = script_rows(path);
     EnterCriticalSection(&g_cs);
     g_script = std::move(s);
     g_script_start = (uint64_t)g_frame + 1;
     g_script_end = g_script_start + g_script.size();
     g_script_on = true;
+    g_script_game_frame = false;
+    g_have_game_frame = false;
+    g_script_error.clear();
     int n = (int)g_script.size();
     LeaveCriticalSection(&g_cs);
     log("pad script %s: %d frames, frames [%llu, %llu)", path.c_str(), n, g_script_start, g_script_end);
     return n;
+}
+
+std::string pad_load_script_at_game_frame(const std::string& path, uint32_t start) {
+    uint32_t now;
+    if (!game_frame_count(&now)) return "err native frame_count unreadable";
+    if (start <= now) return "err game-frame start is not in the future";
+    auto rows = script_rows(path);
+    if (rows.empty()) return "err empty pad script";
+    if (rows.size() > uint64_t(UINT32_MAX) - start) return "err game-frame window wraps";
+    EnterCriticalSection(&g_cs);
+    std::string error;
+    if (!g_enabled) error = "err pad injection disabled";
+    else if (!game_frame_count(&now)) error = "err native frame_count unreadable";
+    else if (start <= now) error = "err game-frame start is not in the future";
+    if (error.empty()) {
+        g_script = std::move(rows);
+        g_script_start = start;
+        g_script_end = start + g_script.size();
+        g_script_on = true;
+        g_script_game_frame = true;
+        g_last_game_frame = now;
+        g_have_game_frame = true;
+        g_script_error.clear();
+    }
+    const auto count = g_script.size();
+    LeaveCriticalSection(&g_cs);
+    if (!error.empty()) return error;
+    log("pad script %s: %llu rows, game frames [%u, %llu)", path.c_str(), count, start, start + count);
+    return "ok " + std::to_string(count) + " " + std::to_string(start);
 }
 
 bool pad_script_running(uint64_t* end_frame) {
@@ -177,6 +237,13 @@ bool pad_script_running(uint64_t* end_frame) {
     *end_frame = g_script_end;
     LeaveCriticalSection(&g_cs);
     return on;
+}
+
+std::string pad_script_error() {
+    EnterCriticalSection(&g_cs);
+    auto error = g_script_error;
+    LeaveCriticalSection(&g_cs);
+    return error;
 }
 
 std::string pad_probe() {
@@ -198,8 +265,16 @@ std::string pad_status() {
     snprintf(buf, sizeof buf, "enabled=%d source=%s frame=%lld total_polls=%llu cur=%04x,%u,%u,%d,%d,%d,%d",
              g_enabled, g_source ? "script" : "live", (long long)g_frame, g_total_polls, g_cur.buttons, g_cur.lt,
              g_cur.rt, g_cur.lx, g_cur.ly, g_cur.rx, g_cur.ry);
+    std::string r = buf;
+    if (g_script_game_frame) {
+        std::string error = g_script_error.empty() ? "none" : g_script_error;
+        for (char& c : error) if (c == ' ') c = '_';
+        r += " script_clock=game script_start=" + std::to_string(g_script_start) +
+             " script_end=" + std::to_string(g_script_end) + " native_frame=" +
+             std::to_string(g_last_game_frame) + " script_error=" + error;
+    }
     LeaveCriticalSection(&g_cs);
-    return buf;
+    return r;
 }
 
 std::string pad_poll_stats() {
