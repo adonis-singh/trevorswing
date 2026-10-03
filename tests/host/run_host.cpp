@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "attitude.h"
 #include "mover.h"
 #include "recording.h"
 #include "run.h"
@@ -160,7 +161,7 @@ struct Result {
 
 Result scenario(Kind kind, HostRun& run, HostMover& mover, const msm2::mover::MoverStandard& heroMover,
                 HostSurfaces& surfaces, Floor& floor, HostTmInput& input, double& inputNow, SwingAnim& anim,
-                const st::RunEnterData& data) {
+                HostAttitude& attitude, const st::RunEnterData& data) {
   InputHost ih;
   st::TransitionManager tm{};
   HostAim aim(anim);
@@ -194,6 +195,12 @@ Result scenario(Kind kind, HostRun& run, HostMover& mover, const msm2::mover::Mo
     st::FrameClock clk{};
     clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
     input.update(tm, clk, ih);
+    msm2::hero::AttitudeInputs attitudeInput{};
+    attitudeInput.controlActive = ih.localF134Clear();
+    attitudeInput.tmPresent = true;
+    attitudeInput.tmFlags7d0 = tm.f7d0;
+    attitudeInput.frameTime = dt;
+    attitude.phaseA(dt, attitudeInput);
     if (kind == Kind::Sprint && !((tm.f802 >> 6) & 1)) fail(kind, i, "RT does not set kSprint (TM +0x802 bit 6)");
     mover.frameDt(dt);
     const RunFrame f{now, dt, dt, kCamera, &tm, &input, &ih, &aim, &trk, &lock};
@@ -205,6 +212,7 @@ Result scenario(Kind kind, HostRun& run, HostMover& mover, const msm2::mover::Mo
       break;
     }
     surfaces.frame(floor, mover.mover->position, dt);
+    attitude.phaseB(dt, attitudeInput);
     mover.step(dt);
     const Mat4& a = mover.actor;
     vel = st::MoverVelocity(*reinterpret_cast<const st::MoverStandard*>(mover.mover), true);
@@ -241,12 +249,13 @@ int main(int argc, char** argv) {
   std::vector<Result> runs[2];
   for (std::vector<Result>& out : runs) {
     GraphSwingAnim anim(argv[3], std::string(std::getenv("HOME")) + "/Games/MSM2", argc > 5 ? argv[5] : "peter");
+    HostAttitude attitude(anim);
     uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
     HostRun run(argv[1], anim, mover, rng);
     HostTmInput input(argv[2]);
     double inputNow = input.startTime();
     for (const Kind k : {Kind::Forward, Kind::Sprint, Kind::Turn, Kind::Stop, Kind::Reverse})
-      out.push_back(scenario(k, run, mover, heroMover, surfaces, floor, input, inputNow, anim, data));
+      out.push_back(scenario(k, run, mover, heroMover, surfaces, floor, input, inputNow, anim, attitude, data));
   }
   for (size_t i = 0; i < runs[0].size(); i++)
     if (runs[0][i].poses.size() != runs[1][i].poses.size() ||

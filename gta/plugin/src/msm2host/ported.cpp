@@ -11,6 +11,7 @@
 #include "aim.h"
 #include "air.h"
 #include "answers.h"
+#include "attitude.h"
 #include "camera_shake.h"
 #include "camera_world.h"
 #include "charge.h"
@@ -270,6 +271,7 @@ public:
           airTun_(std::move(at)),
           trickTun_(loadTrickTuning(trickPath, dynamic_cast<TrickAnim&>(anim).heroTrickConfig())),
           anim_(anim),
+          attitude_(anim),
           air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40),
                *trickTun_, dynamic_cast<TrickAnim&>(anim), anim, tun_->animVars),
           zip_(zipPath, rng_, tracker(), trackerHost_, momentumCfg(), zipCamera_, anim),
@@ -364,6 +366,7 @@ public:
         moverFrame();
         trackerFrame();
         tmInput();
+        attitude_.phaseA(dt_, attitudeInputs());
         mount_.frame(mountFrameIn(), dt);
         dropoff_.collect(xf_);
         hunterFrame(dt);
@@ -402,6 +405,7 @@ public:
         zipTarget(xf_);
         perch_.issue(pf, *world_);
         moverDt_ = dt;
+        attitude_.phaseB(dt_, attitudeInputs());
         return false;
     }
 
@@ -657,6 +661,7 @@ public:
                 seedSwingTracker_.reset();
             }
             tmInput();
+            attitude_.phaseA(dt_, attitudeInputs());
             mount_.frame(mountFrameIn(), dt);
         }
         if (!entry) {
@@ -691,6 +696,7 @@ public:
         else if (move_ == Move::VaultDismount) vaultDismountFrame();
         else airFrame(dt);
         animAdvance();
+        attitude_.phaseB(dt_, attitudeInputs());
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
         msm2::wallprobe::WallBasis crawlBasis;
         if (crawl_->wallBasis(crawlFrameIn(), crawlHost_, &crawlBasis)) wallRun_->probeBasis(crawlBasis);
@@ -760,6 +766,21 @@ public:
     }
 
 private:
+    msm2::hero::AttitudeInputs attitudeInputs() {
+        msm2::hero::AttitudeInputs i{};
+        i.controlActive = localF134Clear();
+        i.tmPresent = true;
+        i.tmFlags7d0 = tm().f7d0;
+        const auto* bytes = reinterpret_cast<const uint8_t*>(&tm());
+        i.tmMode801 = (bytes[0x801] & 2) != 0;   // 0x11387c0
+        i.tmMode802 = (bytes[0x801] & 0x20) != 0;  // 0x11387f0 also reads +0x801
+        // 0x1133b70(0,0,0): cached +7fc wins; otherwise the absent combat component rejects the request.
+        i.tmVf258 = bytes[0x7fc] == 1;
+        i.frameTime = dt_;
+        // The host has no MeleeBase/WebLineFire state, combat action/target, goto component, attitude messages
+        // or Vehicle on the mover actor. Their component inputs stay absent; driving/combat must supply them.
+        return i;
+    }
     // The frame's graph advance (0x28d4560, every entity's graph): MSM2 runs it after the hero state's
     // CheckTransitions and the OnExit/OnEnter they lead to, before the motion (dev/peter_jump_zips 9185: Jump vf27,
     // TransitionFall, Fall OnEnter with its clip request, the advances, Fall batch A, Jump Motion), so checks read
@@ -4501,6 +4522,7 @@ private:
     std::unique_ptr<AirTuning> airTun_;
     std::unique_ptr<TrickTuning> trickTun_;
     SwingAnim& anim_;
+    HostAttitude attitude_;
     alignas(16) uint8_t drv_[0x730];
     alignas(16) uint8_t proc_[0x2f0];
     alignas(16) uint8_t mover_[0x780] = {};

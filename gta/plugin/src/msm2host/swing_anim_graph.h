@@ -76,6 +76,7 @@ public:
     msm2::anim::SwingAnimSelectState& selection() override { return select_; }
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
     msm2::animgraph::Graph& heroGraph() override { return graph_; }
+    int32_t heroDefaultAttitude() const override { return defaultAttitude_; }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
     // The newest layer-0 instance with weight above 0 (the oldest while none has): what the graph shows. Throws when layer 0 is empty, on a class with no baked clip
@@ -157,6 +158,7 @@ private:
     mutable bool bakedLoaded_ = false;
     msm2::assets::Archives archives_;
     msm2::abilities::HeroTrickConfig trickConfig_;
+    int32_t defaultAttitude_;
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;
     uint32_t character_;

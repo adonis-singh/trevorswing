@@ -39,6 +39,22 @@ ag::Pick picker() {
     return [rng](int count) { return int((*rng)() % unsigned(count)); };
 }
 
+int32_t defaultAttitude(const msm2::assets::Archives& archives, const std::string& hero) {
+    const char* path = hero == "peter" ? "configs/hero/hero_uniqueheroconfig_peterparker.config"
+                                     : "configs/uniqueheroconfigboxman/hero_uniqueheroconfig_milesspiderman.config";
+    const auto config = msm2::assets::LoadConfig(archives, path);
+    if (config.type != "UniqueHeroConfig") throw std::runtime_error("hero attitude: unexpected profile type");
+    const auto* field = config.content.find("HeroDefaultAttitude");
+    if (!field) return 0;  // UniqueHeroConfig defaults 0x1f05df0/0x1f0a679.
+    if (field->kind != msm2::assets::ConfigNode::Kind::String)
+        throw std::runtime_error("hero attitude: expected enum name");
+    // Enum 0x4a6aea4e, names in native order at 0x9ac02f8.
+    if (field->text == "kRelaxed") return 0;
+    if (field->text == "kAlerted") return 1;
+    if (field->text == "kScared") return 2;
+    throw std::runtime_error("hero attitude: unknown profile mode");
+}
+
 }  // namespace
 
 namespace {
@@ -95,6 +111,7 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
       bakedPath_(dir + "/" + hero + "_clips.tsv"),
       archives_(msm2Dir),
       trickConfig_(msm2::abilities::LoadHeroTrickConfig(archives_, hero)),
+      defaultAttitude_(defaultAttitude(archives_, hero)),
       rig_(archives_.Extract(model.empty() ? ag::HeroModel(hero) : model),
            msm2::assets::AssetId(model.empty() ? ag::HeroModel(hero) : model)),
       clips_(archives_, ag::Animsets(archives_, hero), rig_),
