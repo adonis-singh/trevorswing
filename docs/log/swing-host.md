@@ -371,3 +371,20 @@
   Sheet data/scratch/swing-host/feel/sbs/fme_sheet.jpg. Tracker state change 0xf322b0 (HTM 0x11396f0) is not hosted:
   the testset swing dumps show +0x1d0, the callback bank (+0x1f0..+0x2f4), +0x13c/+0x145, +0x146 and +0x76f bit 7
   always empty, and +0x3f4 is only set by the water skid exit.
+- Jump/Fall driver OnExit hosted (AirDriver::exitDriver): HeroStateJumpLocal 0x12e8050 / HeroStateFallLocal
+  0x12d2f60 (port/state/air_onexit.cpp) now run once per driver entry, with the real next ClassInfo, on every air
+  exit: begin() (next jump kind / Fall), the dive, the check and trick results (resultClass: Swing, JumpLand, WebZip
+  or vf129's AutoLaunchSling, Glide, ZipToPointLaunch, LedgeCrest, WallRunMove, WallCrawlEnter, PerchEnter,
+  MeleeTweakSync, SprintMount, ScaledAnimToLedge) and the windup's land/kick. NextIsA(JumpLocal) holds for the
+  JumpLocal children in data/re/rtti.tsv (Jump, Fall, AirTrick2, MeleeAir, JumpDismount, JumpOverLedge, SwingJump).
+  The AirTrick2 / JumpOverLedge / JumpDismount tails run after it (their "OnExit not hosted" stand-ins are gone);
+  stateChanged() throws if a driver is still live. Host effects: tracker +0x770 bit 1 clear (0xf33050), the Fall
+  exit's TrackerDive 0xf2d500 aero reward (+0x398/+0x39c, which the glide and TrackerSpeedScale read), and graph +0x48
+  bit 1 (new msm2::animgraph::Graph::flags48, also Run's
+  GraphJumpFlag and the launch's RootHold). The exit's HTM +0xae0 = 3 needs +0x37a, which vf36 sets only on a chained
+  zip (flag 0x8000 while +0xae0 != 0); the host passes +0xae0 as 0 there until the HTM state-change countdown
+  0x11396f0 is hosted. Not modelled: [cache+0xd0]/+0xd8, camera +0x1302, the moving-surface
+  landing event (STAND-IN in exitDriver); CameraPitchLimits stays a no-op as in FrameEnv.
+- Jump update aim: JumpLocal vf42 0x12ec610 calls vf51 0x12ed460 = 0xf68eb0(aim, 0) and the angle reads, then sends
+  HeroStateJumpAimAction and 0x28ce350(graph). The host's Vf42 runs HostAim's update (AirFrame.aim / inputHost) and the
+  update message reads its yaw/pitch (were 0); the AimAction message and graph call are a STAND-IN.
