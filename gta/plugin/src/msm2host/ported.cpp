@@ -3636,9 +3636,18 @@ private:
         *f720 = 1;
     }
     msm2::attach::CollisionQueries& Collisions() override { return cq_; }
-    void CameraSwingTurn(float, float) override {}
-    bool CameraBlendRange(float*, float*, float*, float*) override { return false; }
-    void SetCameraBlendRange(float, float) override {}
+    void CameraSwingTurn(float yaw, float weight) override { camera_.followerRoll(yaw, weight); }
+    bool CameraBlendRange(float* t0, float* t1, float* c0, float* c1) override {
+        const auto& b = camera_.blender();  // 33339b0/33339a0: configured/current up gain and damp
+        *t0 = b.up_gain_cfg;
+        *t1 = b.up_damp_cfg;
+        *c0 = b.up_gain;
+        *c1 = b.up_damp;
+        return true;
+    }
+    void SetCameraBlendRange(float a, float b) override {
+        msm2::camera::CameraTargetBlender_SetUp(camera_.blender(), a, b, true);  // 3333e10, snap1
+    }
     void SetSteepUpswing(bool on) override { steep_ = on; }
     // Hero graph +0xa0 bit 0 is set on the host; +0xa8 bit 0 is layer 0's clip ended (MSM2 peter_fall_rt140 4628: set
     // on the frame the kick returns to web_swing_rh_a, swing processor phase 4 -> 5).
@@ -4391,7 +4400,7 @@ private:
     void TraversalConfig(float* a, float* b) override { *a = *b = 0; }
     void RumbleA(float) override {}
     void RumbleB(float) override {}
-    void CameraExit() override {}
+    void CameraExit() override { camera_.followerRoll(0.0f, 0.0f); }  // SwingProc13313a0 ->1060cd0
     void CameraRelease(float, float) override {}
     bool SsmE38() override { return false; }
     uint32_t FrameValue() override { return frame_; }
