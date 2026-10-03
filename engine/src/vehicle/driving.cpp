@@ -1,4 +1,5 @@
 #include "tse/vehicle_driving.h"
+#include "tse/traffic.h"
 #include "../core/lifted/runtime.h"
 #include "../core/lifted/teb.h"
 

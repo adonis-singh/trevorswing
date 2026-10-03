@@ -7,11 +7,12 @@ vehicle_frames_out=$(mktemp data/scratch/vehicle-runtime/driving-frames.XXXXXX)
 trap 'command rm -f "$vehicle_frames_out"' EXIT
 args=(16df820 drivingAAFrame 'rcx:ptr->eax' --entry '16d43c0=drivingADPre=rcx:ptr->eax'
     --follow --open-sites --rsp-arg --gs gTeb --vtables-global
-    # Same registered-reference services as lift_physics.sh and gta_dump.h.
-    --call '33e90=wr<uint64_t>(g[1],g[2]);'
-    --call '8ba40=wr<uint16_t>(g[1],rd<uint16_t>(g[2]));wr<uint64_t>(g[1]+8,rd<uint64_t>(g[2]+8));g[0]=g[1];'
-    --call '33580=(void)0;' --call '33f90=(void)0;'
-    --call '701cb0=g[0]=0;'
+    # Native runtime services; controlled recording substitutes live only in tests/traffic_fixture.h.
+    --call '33e90=tse::traffic::CallTrafficService(c,G(0x33e90),{entry_rsp});'
+    --call '8ba40=tse::traffic::CallTrafficService(c,G(0x8ba40),{entry_rsp});'
+    --call '33580=tse::traffic::CallTrafficService(c,G(0x33580),{entry_rsp});'
+    --call '33f90=tse::traffic::CallTrafficService(c,G(0x33f90),{entry_rsp});'
+    --call '701cb0=tse::traffic::CallTrafficService(c,G(0x701cb0),{entry_rsp});'
     --executed "$T/exec_16df820.txt" --executed "$T/exec_16d43c0.txt"
     --executed "$T/exec_16df820_tls.txt" --executed "$T/exec_16d43c0_tls.txt")
 args+=($(python3 engine/tools/traffic/icall_sites.py "$T/exec_16df820.txt.icalls" "$T/exec_16d43c0.txt.icalls" "$T/exec_16df820_tls.txt.icalls" "$T/exec_16d43c0_tls.txt.icalls"))
