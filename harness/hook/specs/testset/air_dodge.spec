@@ -1,11 +1,14 @@
 # Air dodge (HeroStateAirDodge processor 0xb2429f0, driver HeroStateAirDodgeLocal vtable 0x5452900) overrides
-# (docs/re/abilities/dodge.md). Driver tail +0x3a0..+0x3d8, processor tail +0x430..+0x608.
+# (docs/re/abilities/dodge.md). Driver tail +0x3a0..+0x3d8, processor tail +0x430..+0x608. entry: the HeroDodgeAir
+# entry (driver +0x3a8, processor +0x498) for tests/state/air_dodge_test.cpp.
 hook AirDodgeLocal_vf12 12bf100
   pre  regs
   pre  drv    rcx 0x3d8
 hook AirDodgeLocal_vf25 12bfa90
   pre  regs
   pre  drv    rcx 0x3d8
+  pre  entry  [rcx+0x3a8] 0xd8
+  post regs
   post drv    @rcx 0x3d8
 hook AirDodgeLocal_vf27 12bfd30
   pre  regs
@@ -45,6 +48,7 @@ hook AirDodge_vf13 12be350
 hook AirDodge_vf30 12be6f0
   pre  regs
   pre  proc   rcx 0x608
+  pre  entry  [rcx+0x498] 0xd8
   post proc   @rcx 0x608
 hook AirDodge_vf37 12be590
   pre  regs
