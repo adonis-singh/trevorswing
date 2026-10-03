@@ -83,6 +83,32 @@ float Approach(float cur, float tgt, float acc, float dec, float dt) {
   return float(r * s);
 }
 
+float ApproachLinear(float* v, float up, float down, float tgt, float dt) {
+  const sf x = *v, t = tgt, zero = 0.0f;
+  const sf d = x - t;
+  if (!(fabs_bits(d) >= sf(F(0x38d1b717)))) return float(t * dt);
+  const sf tUp = fmax_sse(t - x, zero) / up;
+  const sf mid = (x + t) * sf(0.5f);
+  const sf tDown = fmax_sse(d, zero) / down;
+  const sf midDown = mid * tDown;
+  sf nv;
+  if (tUp > zero) {
+    if (sf(dt) > tUp) {
+      *v = tgt;
+      return float((sf(dt) - tUp) * t + mid * tUp);
+    }
+    nv = sf(up) * dt + x;
+  } else {
+    if (sf(dt) > tDown) {
+      *v = tgt;
+      return float((sf(dt) - tDown) * t + midDown);
+    }
+    nv = x - sf(down) * dt;
+  }
+  *v = float(nv);
+  return float((nv + x) * sf(0.5f) * dt);
+}
+
 Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt) {
   Vec3 d = b - a;
   sf l = Len(d);

@@ -278,6 +278,7 @@ using V_vvff = MSABI void* (*)(Vec3*, const Vec3*, const Vec3*, float, float);
 using V_vvf = MSABI void* (*)(Vec3*, const Vec3*, const Vec3*, float);
 using V_fff = MSABI void* (*)(Vec3*, float, float, float);
 using Spring = MSABI float (*)(float, float, float*, float, float, float, float);
+using ApproachL = MSABI float (*)(float*, float, float, float, float);
 using RotTo = MSABI void* (*)(Vec3*, const Vec3*, const Vec3*, float*, float, float, float, float);
 using AxAng = MSABI void* (*)(Quat*, const Vec3*, float);
 using Rot = MSABI void* (*)(Vec3*, const Vec3*, const Quat*);
@@ -699,6 +700,19 @@ std::vector<Test> tests() {
       float a = o(a0, b0, rt, dt), b = MoveTowards(a0, b0, rt, dt);
       if (!same(a, b))
         rep("a=" + hx(a0) + " b=" + hx(b0) + " r=" + hx(rt) + " dt=" + hx(dt) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"ApproachLinear", [] {
+    auto o = fn<ApproachL>(0x3112d20);
+    sweep("ApproachLinear", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
+      auto pick = [&](float lo, float hi) { return r.next() % 8 == 0 ? r.f() : r.uni(lo, hi); };
+      float x = pick(0, 60), tgt = r.next() % 8 == 0 ? x + r.uni(-2e-4f, 2e-4f) : pick(0, 60);
+      float up = pick(0, 60), down = pick(0, 60), dt = r.next() % 2 ? r.uni(0, 0.05f) : pick(0, 1);
+      float va = x, vb = x;
+      float a = o(&va, up, down, tgt, dt), b = ApproachLinear(&vb, up, down, tgt, dt);
+      if (!same(a, b) || !same(va, vb))
+        rep("x=" + hx(x) + " up=" + hx(up) + " down=" + hx(down) + " tgt=" + hx(tgt) + " dt=" + hx(dt) + " orig " +
+            hx(a) + "/" + hx(va) + " port " + hx(b) + "/" + hx(vb));
     });
   }});
   t.push_back({"MoveTowardsV", [] {

@@ -192,6 +192,9 @@ float Ramp(float x, float a, float b);
 float MoveTowards(float a, float b, float rate, float dt);
 // 0x3113e30: moves cur toward tgt at acc (away from 0) or dec (toward 0) per second.
 float Approach(float cur, float tgt, float acc, float dec, float dt);
+// 0x3112d20: moves *v toward tgt at up (rising) or down (falling) per second, stopping at tgt; *v is kept when
+// |*v - tgt| < 1e-4. Returns the distance covered over dt (tgt*dt when kept).
+float ApproachLinear(float* v, float up, float down, float tgt, float dt);
 // 0x3113f10: d = b-a; l = Len(d); k = (l != 0) ? min(rate*dt, l)/l : 0; returns d*k + a.
 Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt);
 // 0x3114020: d = b-a; l = Len(d); k = (l != 0) ? min(l, maxDelta)/l : 0; returns d*k + a.
