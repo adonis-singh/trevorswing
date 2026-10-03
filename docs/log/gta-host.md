@@ -426,3 +426,7 @@ constructor, so Host::restart (on every `padscript`) rebuilds the traversal; it 
   Gaps remain at intro141-143 (~1.1 m), early release312 (~0.55 m), late fall419 (~0.40 m), even with that shift.
   Engine fixed 1/60 ClipPlayer fades vs GtaClipSink startNow/blendIn+native-dt are a hypothesis to trace, not a fix.
   `engine_peter_fall_rt140/pose_diag.json` and `pose_timing_diag.json` contain the measurements. Handed to anim-blend.
+
+- The intervening charge_jump is a regression setup, not a passing Feel reference: 259/266 anim, root31.2,
+  feelcheck FAIL on two camera cuts and a short final landing window at346. Only the clean/after rt140 pair is
+  reported passing. Its existing camera/ground requirements remain with their active owners.
