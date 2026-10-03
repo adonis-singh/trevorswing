@@ -2,7 +2,8 @@
 // harness/hook/specs/testset/anim.spec). Every recorded call on the hero's graph that changes it (requests,
 // variables, rates, Restart, instance flags, tag pins, actor tags, the fall's layer time sets 0x28ce660 and removes
 // 0x28cae60) is replayed into the port in call order, the
-// port's graph advances by the captured xmm1 dt where the game's does (anim_advance; frame dt on legacy specs),
+// port's graph advances at every captured node-clock call (including dt=0), using xmm1 and emit flag 8;
+// phase-only command shifts (flags 4 without 1) remain explicitly unsupported. Legacy specs use frame dt.
 // and recorded layer queries
 // (LayerTime, LayerDuration, LayerPhase, NearEnd) must return the recorded value bit-exactly.
 //
@@ -154,7 +155,7 @@ struct Stats {
   // 0x2b15dc0 / 0x2b15fe0 (entity joint, locator) against the pose of the graph's commands (0x28d4b80) of the
   // advance before the latest one, bit-exact
   Count jointEntity;
-  uint64_t advanceCaptured = 0, advanceLegacy = 0, advanceDifferent = 0;
+  uint64_t advanceCaptured = 0, advanceLegacy = 0, advanceDifferent = 0, advanceUnsupported = 0;
 };
 
 
@@ -254,7 +255,13 @@ int main(int, char** argv) {
   Stats total;
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
-    ts::Recording rec = ts::Recording::load(dir);
+    // Retain all aliases of the native setters while skipping unrelated hook payloads.
+    const ts::Recording metadata = ts::Recording::load(dir, {"__metadata_only__"});
+    auto keep = kUsed;
+    for (const auto& [id, hook] : metadata.hooks)
+      if (hook.rva == 0x28cebc0 || hook.rva == 0x28ce990 || hook.rva == 0x28ce590 || hook.rva == 0x28cb150)
+        keep.insert(hook.name);
+    ts::Recording rec = ts::Recording::load(dir, keep);
     if (!rec.hook_by_name("anim_request") || !rec.hook_by_name("anim_ltime")) continue;
     std::string hero = SessionHero(dir);
     const Data& d = *data[hero];
@@ -299,7 +306,7 @@ int main(int, char** argv) {
     std::tuple<uint64_t, uint32_t, uint32_t> tagWrite{};  // 0x28f3b50: set, key, value
     std::map<uint64_t, uint32_t> findLayer;  // 0x28cc1a0 pre seq -> class
     std::map<uint64_t, uint32_t> probeEvent; // 0x3257000 on the retagged instance: pre seq -> payload type
-    auto advance = [&](uint64_t f) {
+    auto advance = [&](uint64_t f, bool emitPose = true) {
       probe = nullptr, probeAddr = 0;
       auto it = dt.find(f);
       if (it == dt.end()) {
@@ -308,15 +315,15 @@ int main(int, char** argv) {
       }
       pose::Commands cmds(0x4000, 0x32, 0);
       const Graph::Emit emit{cmds, heroClips};
-      g.Advance(it->second, &emit);
+      g.Advance(it->second, emitPose ? &emit : nullptr);
       cmds.Finish();
-      if (cmds.Nodes() != 0) {  // 0x28b3fc0 runs no evaluation job on an empty buffer: the entity keeps its pose
+      if (emitPose && cmds.Nodes() != 0) {  // 0x28b3fc0 runs no evaluation job on an empty buffer: the entity keeps its pose
         pose::Matrix identity{};
         for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
         prevPose = std::move(nextPose);
         nextPose = pose::Run(cmds, rig, identity);
       }
-      for (const Graph::Event& e : g.Events()) {
+      if (emitPose) for (const Graph::Event& e : g.Events()) {
         if (e.ev->type == kFallModeEvent) ++portFme[f];
         for (auto& [h, type] : kTrickHandlers)
           if (e.ev->type == type) portTrick.insert({type, f, e.in->cls->hash(), bits(e.time)});
@@ -351,7 +358,8 @@ int main(int, char** argv) {
         newHandle = 0;
       }
       if (name == "anim_advance") {
-        if (dump(rec, r, "g")->addr == graph + 0x70 && advanced != r.frame) {
+        if (dump(rec, r, "g")->addr == graph + 0x70 && (advanceHasRegs || advanced != r.frame)) {
+          bool emitPose = true;
           if (advanceHasRegs) {
             const auto* input = dump(rec, r, "regs");
             if (!input || input->data.size() != sizeof(ts::Regs)) {
@@ -369,12 +377,19 @@ int main(int, char** argv) {
             const float step = native.xmm_f(1);  //28d4560: xmm1 saved in xmm6 before child updates.
             auto prior = dt.find(r.frame);
             s.advanceDifferent += prior == dt.end() || bits(prior->second) != bits(step);
-            dt[r.frame] = step;
             ++s.advanceCaptured;
+            // 28d4560 flags 1 clocks the nodes; flags 8 builds a fresh pose tree. Native AirDodge
+            // uses a dt>0 clock before its writes, then a dt=0 pose clock. Neither may be dropped.
+            if (!(native.r8 & 1)) {
+              ++s.advanceUnsupported;  // flags 4 shift a retained command tree, not Graph::Advance.
+              continue;
+            }
+            emitPose = native.r8 & 8;
+            dt[r.frame] = step;
           } else {
             ++s.advanceLegacy;
           }
-          advance(r.frame);
+          advance(r.frame, emitPose);
           advanced = r.frame;
         }
         continue;
@@ -764,6 +779,7 @@ int main(int, char** argv) {
     total.advanceCaptured += s.advanceCaptured;
     total.advanceLegacy += s.advanceLegacy;
     total.advanceDifferent += s.advanceDifferent;
+    total.advanceUnsupported += s.advanceUnsupported;
   }
   std::printf("animgraph: swing processor queries %s match (%llu failed); approx %s; other callers %s, approx %s\n",
               total.swing.str().c_str(), (unsigned long long)total.swing.failed, total.swingApprox.str().c_str(),
@@ -788,13 +804,16 @@ int main(int, char** argv) {
   std::printf("animgraph: advance dt %llu native inputs (%llu differ from frame dt), %llu legacy frame inputs\n",
               (unsigned long long)total.advanceCaptured, (unsigned long long)total.advanceDifferent,
               (unsigned long long)total.advanceLegacy);
+  std::printf("animgraph: %llu unsupported native updates without node clocks\n",
+              (unsigned long long)total.advanceUnsupported);
   std::printf("animgraph: current of class (0x28cc1a0) %s match (%llu failed, %llu on unknown layers); retagged "
               "instance (0x28f3b50 + 0x28d7b40) %s (%llu failed)\n",
               total.findLayer.str().c_str(), (unsigned long long)total.findLayer.failed,
               (unsigned long long)total.findLayerUnknown, total.instanceTag.str().c_str(),
               (unsigned long long)total.instanceTag.failed);
   return total.swing.failed || total.event.failed || total.window.failed || total.trick.failed ||
-                 total.fallMode.failed || total.root.failed || total.findLayer.failed || total.instanceTag.failed
+                 total.fallMode.failed || total.root.failed || total.findLayer.failed || total.instanceTag.failed ||
+                 total.jointAnim.failed || total.jointEntity.failed || total.advanceUnsupported
              ? 1
              : 0;
 }

@@ -1482,3 +1482,40 @@ that source word. Action member9's descriptor chain9fd91f0+50[9]→9fd8da0→832
 and hash words+20: kSoundEventActionPlay/Pause/Resume/Stop map0/1/2/3 with87e724f8/9d933326/be3f2db4/6038ecf4.
 Native30a37c5 selects the enum descriptor and30bcfd0 returns its hash's first index, orffffffff if absent.
 Read-only disassembly in leaf-audit/ddl-{read-all,final,load-proofs}.asm; no audio/common-reader edits made.
+
+### 2026-10-04 00:49 — repeated native clocks and wind producer contract
+
+Native frame-root/queued-first-pose bundle2a9ea9eca merged atcc09a6782 with Linux/Windows checks. Lead's
+actual Game integration additionally retained3x1280 motion/graph/camera traces and native current/prior parts;
+those runtime results belong to lead. No new Feel acceptance.
+
+Fresh completed daily air_dodge supplies48 readable bounded anim_emit trees. The first replay had308 entity
+reads/22 mismatches; all tree node counts/topology matched, but9 trees differed in blend weights or sampled
+clip times. Native graph28d4560 has2366 calls:829 positive-time flags1 node clocks,829 zero-time flags203b pose
+clocks after state variable writes,687 positive-time flags3b full clocks,21 flags3c phase-only updates. The old
+replay discarded every second call in a frame. Restart consequently froze the preceding frame's bound value:
+at4263 f8d44865 port3e31c8fe vs native3e3fc068. Preserve every captured node clock and only queue poses/events
+with emit bit8. This changes the replay, not native graph arithmetic or traversal hosting.
+
+Exact changed test linked against publishedca5ffcddd libraries: daily air_dodge entity308/308, locator39/39,
+root/window128/128, Swing queries490/490 and event-time23/23 all exact. Other queries5028/5172 and fall-mode22/23
+remain failures. Repaired dev/swing-ray-position entity616/624 (was604/624); queries1026+2303, events15/15,
+locator32/32 and fall-mode10/10 exact. Eight entity failures4650..4657 remain. The phase-only calls are explicitly
+unsupported (21/18 respectively), rather than simulated as a full node clock; these and entity/locator mismatches
+now affect the executable exit. dev/dodge-rate has no graph checks; its zero-check output is not a pass.
+The reader filters unrelated hook data but retains all aliases of the four native setters by RVA. Legacy schemas
+retain their prior once-per-frame fallback. Record sizes/mtime unchanged before/after each run.
+
+Scratch stack-complete/clock-{air_dodge,swing-ray-position}.log/err/exit and emission-diff.json retain evidence.
+The48 numeric/tree comparisons exclude opaque native clip pointers/modifier handles and unwritten padding;
+those are not verified identities. No recording outputs were fed into the graph. Full daily recording/pin and
+verification remain harness-owned. Native291f4a0 command-time shifts are the next port dependency.
+
+Wind producer handoff to lead: scratch/wind-producer/contract.md and original disassembly. ProcessorBase
+OnEnter1436430 sets conduit10000000, calls actor119e1c0, then dispatches vf20 ONLY transition+23==0.
+Glide14368f0 calls Base; its vf20 override1436aa0 replaces Base14365d0. These create WingsuitStart e2d240ca via
+2a3eea0 using actual entity sender29ba730, retain actual wingsuit manager handle in traversal+78, and fill authored
+start payload after creation. GlideExit1436940 first calls Base1436490, which emits Stop09e4ff0a only for a
+nonnull next processor outside WingsuitBase; its manager elapsed/payload/release order is retained. The driver
+BaseEnterNotify/EnterNotify/ExitNotify are separate services (correcting initial00:22 board wording). No state-name
+aliases or synthetic actor handle; actual actor/event/wingsuit manager services and host wiring remain required.

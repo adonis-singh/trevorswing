@@ -1493,3 +1493,8 @@ is not verified; native clip/IK/Game and actual boot state remain open. Harness
 accepted narrow next-natural child/network dumps; pure XInput ABI/services are
 vehicle-owned, actual SDL producer lead-owned, boot import routing ambient-owned.
 Evidence: data/scratch/vehicle-runtime/entry/native-exit/covered-shared/verdict.json.
+2026-10-04 00:49 anim-blend: native frame-root/current-subtree and queued-first-pose bundle2a9ea9eca published
+cc09a6782, Linux/Windows PASS; pose4000/2.296M0, native+portable roots200k/1M0,7CTest+wallrun118/0+MilesRunPASS.
+New native emission capture isolates replay's skipped zero-time clock: corrected fresh AirDodge entity308/3080,
+all48 known numeric trees0; repaired Swing616/624 still fails, phase-only21/18 updates remain unsupported. No
+whole-graph verification/Feel. Wind producer lifecycle contract handed to lead; details docs/log/anim-blend.md.
