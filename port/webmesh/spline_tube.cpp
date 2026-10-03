@@ -252,11 +252,30 @@ void Bounds(const Vec3* pts, uint32_t count, float radius, Vec3& center, Vec3& e
   scale = (0.0f < m ? L * m : 0.0f) * 3.051851e-05f;
 }
 
+uint32_t Crc32Word(uint32_t x, uint32_t c);
+uint32_t CacheKey(const SplineTubeDesc& d, const Vec3& center, const Vec3& extent) {
+  uint32_t hash = 0xedb88320;
+  auto word = [&](float x) { uint32_t bits;std::memcpy(&bits,&x,4);hash=Crc32Word(bits,hash); };
+  word(center.x);word(center.y);word(center.z);
+  word(extent.x);word(extent.y);word(extent.z);
+  hash=Crc32Word(d.sides,hash);
+  for(float x:d.scale)word(x);
+  const auto& middle=d.points[d.count/2];word(middle.x);word(middle.y);word(middle.z);
+  return hash;
+}
+
 }  // namespace
+
+uint32_t SplineTubeCacheKey(const SplineTubeDesc& d) {
+  Vec3 center,extent;float scale;
+  Bounds(d.points,d.count,d.radius,center,extent,scale);
+  return CacheKey(d,center,extent);
+}
 
 SplineTube BuildSplineTube(const SplineTubeDesc& d, const SplineTubeHistory* previous) {
   SplineTube o{};
   Bounds(d.points, d.count, d.radius, o.center, o.extent, o.scale);
+  o.cacheKey=CacheKey(d,o.center,o.extent);
   if (previous) o.scale = std::fmax(previous->scale, o.scale);  // 0x2b1cc34 retained quantization range
   const Spline sp = FitSpline(d.points, int(d.count), d.mode);
 

@@ -219,6 +219,7 @@ struct ExeOut {
   bool built;
   Vec3 center;
   float scale;
+  uint32_t cacheKey;
   uint32_t nv, ni;
   std::array<uint32_t,32> meshRecord;
   std::array<uint32_t,16> subset;
@@ -274,6 +275,7 @@ ExeOut RunExe(const SplineTubeDesc& d, uint8_t* previous = nullptr, const Vec3& 
   o.built = true;
   std::memcpy(&o.center, rec + 0x28, 12);
   std::memcpy(&o.scale, rec + 0x34, 4);
+  std::memcpy(&o.cacheKey, rec + 0x38, 4);
   o.nv = *(uint32_t*)(rec + 0xb4);
   o.ni = *(uint32_t*)(rec + 0xb0);
   std::memcpy(o.meshRecord.data(),*(const void* const*)(rec+8),sizeof o.meshRecord);
@@ -395,6 +397,8 @@ int main(int argc, char** argv) {
     }
     if (!pb) continue;
     ++built;
+    if((p.cacheKey!=e.cacheKey||SplineTubeCacheKey(d)!=e.cacheKey)&&bad++<10)
+      std::printf("case %ld cache key port%08x exe%08x\n",c,p.cacheKey,e.cacheKey);
     const uint32_t nv = uint32_t(p.verts.size() / 16), ni = uint32_t(p.idx.size());
     std::string what;
     if (nv != e.nv || ni != e.ni) what = "counts";
@@ -501,6 +505,8 @@ int main(int argc, char** argv) {
     }
     if(!historyExe.built)continue;
     ++historyBuilt;
+    if(historyPort.cacheKey!=historyExe.cacheKey&&bad++<10)
+      std::printf("case %ld history key port%08x exe%08x\n",c,historyPort.cacheKey,historyExe.cacheKey);
     const tse::Msm2Mesh historyPacked(historyPort);
     const size_t historyDefined=historyPort.verts.size()*2+historyPort.color.size()*2+
                                 historyPort.uv1.size()*2+historyPort.idx.size()*2;

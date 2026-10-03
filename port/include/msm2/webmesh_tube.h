@@ -30,6 +30,7 @@ struct SplineTubeDesc {
 struct SplineTube {
   Vec3 center, extent;
   float scale;
+  uint32_t cacheKey;  // native2b1c805..2b1c86a, mesh+38; ready mesh skips a matching key
   float uvScale[2];
   uint16_t uvBits;  // 0x2b1f420 return: U nibble | second U nibble << 4 (third input is zero)
   uint32_t rings, sides;
@@ -51,6 +52,7 @@ struct SplineTubeHistory {
   float scale;
 };
 SplineTube BuildSplineTube(const SplineTubeDesc& d, const SplineTubeHistory* previous = nullptr);
+uint32_t SplineTubeCacheKey(const SplineTubeDesc& d);
 
 // 0xaaca50's core tube of a rope: points rope +0x2c (count +0x83c, at most 128 kept), radius +0x864 (HeroRopeConfig
 // InnerRadius), u tiling +0x870 (TileDistance), Catmull-Rom unless +0x840 is set, sides 6, scales 1, tile2 -1. Built
