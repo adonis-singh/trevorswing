@@ -639,7 +639,7 @@ def _record_run(c, out, session, save, pad, pad_ms, specs, stall, hero, cap, aud
         elif time.monotonic() - since > FROZEN_S:
             raise RuntimeError(f"game frozen at script frame {f - start_frame} for {FROZEN_S} s")
         own_gamescope()
-        png = shot(f"/tmp/msm2_rec_{os.getpid()}.png")
+        png = shot(REPO / "data/scratch/msm2-harness" / f"{INSTANCE}-rec-{os.getpid()}.png")
         Image.open(png).convert("RGB").resize((960, 540)).save(out / f"shots/{k:03d}_f{int(c.cmd('frame')) - start_frame}.jpg", quality=85)
         k += 1
         time.sleep(shot_every)
