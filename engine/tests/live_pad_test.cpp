@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "live_pad.h"
+#include "boot.h"
 
 namespace {
 
@@ -27,11 +28,22 @@ void check(bool ok, const char* what) {
     if (!ok) std::printf("FAIL %s\n", what), ++failures;
 }
 
+uint32_t imported(uint64_t slot, uint32_t user, void* payload) {
+    alignas(16) std::byte stack[128]{};
+    tse::boot::CallbackRegisters registers{};
+    registers.gpr[1] = uint64_t(user) | 0xa5a5a5a500000000ULL;
+    registers.gpr[2] = reinterpret_cast<uint64_t>(payload);
+    tse::boot::runImportCallback(reinterpret_cast<uint64_t>(stack + 72), slot, registers);
+    check(registers.gpr[0] <= UINT32_MAX, "actual boot IAT return zero extends");
+    return uint32_t(registers.gpr[0]);
+}
+
 }  // namespace
 
 int main() {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     tse::LivePad live;
+    tse::boot::setXInputServices(&live);
     live.inputAllowed(true);
     check(live.read().buttons == 0, "no gamepad: neutral");
     tse::NativeXInputState native;
@@ -54,6 +66,7 @@ int main() {
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, -32768);
     live.read();
     check(live.snapshot(0).connected && live.snapshot(0).state.packet == 1, "actual connection starts packet");
+    check(live.snapshot(0).rumbleCapable, "actual SDL virtual motor capability is exposed");
 
     const std::pair<SDL_GamepadButton, uint32_t> buttons[] = {
         {SDL_GAMEPAD_BUTTON_SOUTH, Pad::A},       {SDL_GAMEPAD_BUTTON_EAST, Pad::B},
@@ -85,6 +98,11 @@ int main() {
           native.gamepad.leftY == 32767 && native.gamepad.rightY == -32768 &&
           native.gamepad.rightTrigger == 255 && native.gamepad.leftTrigger == 127,
           "native integer axes and triggers, no float Pad roundtrip");
+    const auto rawState = native;
+    std::memset(&native, 0xa5, sizeof native);
+    check(imported(0x5121f9c, 0, &native) == tse::kXInputSuccess &&
+          std::memcmp(&native, &rawState, sizeof native) == 0,
+          "actual boot GetState consumes the same SDL cache");
     const auto before = live.snapshot(0).state;
     for (int query = 0; query < 20; ++query) {
         tse::nativeXInputGetState(live, 0, &native);
@@ -113,7 +131,8 @@ int main() {
     tse::nativeXInputGetState(live, 0, &native);
     check((native.gamepad.buttons & 0x400) == 0, "standard native GetState masks Guide");
     const tse::NativeXInputVibration vibration{0x1357, 0x2468};
-    tse::nativeXInputSetState(live, 0, &vibration);
+    check(imported(0x5121fa4, 0, const_cast<tse::NativeXInputVibration*>(&vibration)) == tse::kXInputSuccess,
+          "actual boot SetState routes to live SDL provider");
     check(!motorWrites.empty() && motorWrites.back() == std::pair<uint16_t, uint16_t>{0x1357, 0x2468},
           "native requested levels reach actual SDL rumble callback");
     const auto focused = live.snapshot(0).state;
@@ -158,6 +177,23 @@ int main() {
     check(!live.snapshot(0).connected && live.snapshot(0).state.packet == 0, "actual SDL detach invalidates native slot");
     check(tse::nativeXInputGetState(live, 0, &native) == tse::kXInputDisconnected, "native disconnected result");
     check(tse::nativeXInputSetState(live, 0, &vibration) == tse::kXInputDisconnected, "no motor submission to lost device");
+
+    // A real SDL device without a rumble callback: native1770 returns before reading its vibration input.
+    d.Rumble = nullptr;
+    const SDL_JoystickID quietId = SDL_AttachVirtualJoystick(&d);
+    SDL_Joystick* quiet = SDL_OpenJoystick(quietId);
+    check(quiet != nullptr, "actual SDL device without motors");
+    live.read();
+    check(live.snapshot(0).connected && !live.snapshot(0).rumbleCapable,
+          "actual absent rumble capability is exposed");
+    check(tse::nativeXInputSetState(live, 0, nullptr) == tse::kXInputSuccess,
+          "no-rumble native SetState does not read null input");
+    SDL_CloseJoystick(quiet);
+    SDL_DetachVirtualJoystick(quietId);
+    tse::nativeXInputEnable(live, 1);
+    check(!live.snapshot(0).connected && live.snapshot(0).state.packet == 0,
+          "native failed resume releases actual detached SDL device and cache");
+    tse::boot::setXInputServices(nullptr);
 
     std::printf("live_pad_test: %d checks/%d failures, %zu actual SDL motor writes\n", checks, failures, motorWrites.size());
     return failures ? 1 : 0;

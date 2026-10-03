@@ -7,6 +7,7 @@
 #include <unordered_set>
 
 #include "answers.h"
+#include "boot.h"
 #include "coords.h"
 #include "engine_world.h"
 #include "mxcsr.h"
@@ -74,10 +75,13 @@ struct GameAudioWorld final : audio::EngineAudio::World {
 
 // What GTA's systems need before anything else: the exe's data sections and the timers on the frame counter.
 struct Boot {
-    explicit Boot(const std::string& gtaDir) {
+    explicit Boot(const std::string& gtaDir, NativeXInputServices* input) : nativeInput(input) {
         mapGtaImage(gtaDir);
         timer::timerInit(kCounterHz);
+        if (nativeInput) tse::boot::setXInputServices(nativeInput);
     }
+    ~Boot() { if (nativeInput) tse::boot::setXInputServices(nullptr); }
+    NativeXInputServices* nativeInput;
 };
 
 msm2::SuitLook defaultLook(const msm2::assets::Archives& archives, const std::string& hero) {
@@ -93,7 +97,7 @@ msm2::SuitLook defaultLook(const msm2::assets::Archives& archives, const std::st
 
 struct Game::Impl {
     explicit Impl(const GameSetup& s)
-        : boot(s.gtaDir),
+        : boot(s.gtaDir, s.nativeInput),
           cache(s.cache),
           ambient(cache.timecycle, ambient::kPeekedSettings, {}, s.cond),
           cond(s.cond),

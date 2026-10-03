@@ -23,6 +23,8 @@ namespace msm2::animgraph { class Graph; }
 
 namespace tse {
 
+struct NativeXInputServices;
+
 // GTA's follow camera stand-in: 4 m behind and 1 m above the ped origin, 50 degrees, looking along its heading or
 // along a fixed GTA camera rotation (pitch, yaw degrees).
 struct CameraAim {
@@ -31,6 +33,7 @@ struct CameraAim {
 };
 
 struct GameSetup {
+    NativeXInputServices* nativeInput = nullptr;  // borrowed actual device; outlives Game and guest callbacks
     std::string cache, iplActive, volumes;
     std::string gtaDir;     // the player's GTA V Enhanced: its exe's data sections are mapped at boot (tse::mapGtaImage)
     std::string tuning;     // gta/plugin/tools/tuning.py's .tst

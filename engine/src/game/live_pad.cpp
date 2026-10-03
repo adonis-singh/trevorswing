@@ -55,6 +55,8 @@ Pad LivePad::read() {
         SDL_free(ids);
         if (!pad_) { device_ = 0; return {}; }
         native_.connected = true;
+        native_.rumbleCapable = SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad_),
+                                                      SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
         native_.state = {};
         native_.state.packet = 1;  // Installed Wine device-open: neutral cache before the first completed report.
     }
@@ -116,7 +118,7 @@ NativeXInputSnapshot LivePad::snapshot(uint32_t user) {
 }
 
 void LivePad::motors(const NativeXInputVibration& vibration) {
-    if (!SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad_), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false)) return;
+    if (!native_.rumbleCapable) return;
     // XInput has no duration; use SDL's maximum effect lifetime, cancelled by native zero/suspend/close.
     if (!SDL_RumbleGamepad(pad_, vibration.leftMotor, vibration.rightMotor, SDL_MAX_UINT32))
         throw std::runtime_error(std::string("SDL gamepad rumble: ") + SDL_GetError());
@@ -157,6 +159,7 @@ void LivePad::closeDevice() {
         pad_ = nullptr;
     }
     native_.connected = false;
+    native_.rumbleCapable = false;
     native_.state = {};
     sampled_ = {};
     requested_ = {};
