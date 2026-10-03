@@ -449,3 +449,25 @@ acceleration. Corrected only the controlled chain fixture to store actual
 34.6020699 and subtract it from vy;old random inputs unchanged. No native
 callback/host implementation change. Fresh shared check follows this fixture
 correction rather than claiming the prior negative-gravity chain is native.
+
+## 10-04 00:48 — Final native fixture check and handoff
+
+Shared087162403d4209b47762b7b0ad19c67f696543d6 Linux/WindowsPASS;native
+callback1Mrandom+1536controlledframes6,953,244checks0 after the positive
+downwardgravity fixture correction. Maxmove2.91233993m unchanged. Logs
+charged-gravity-{build,oracle}.log;single detached job finished.
+
+All12 actual cam_update/ct_update boundaries4388..4391 readable:mode0→3,
+zero offset,height3e4~1.348→1.345,actorDeltaY2.959816/3.035920,pub1780;
+posttarget tracks actor exactly. Native callback runs after movement before
+target update,matching hosted order. This supports preserving current
+runtime while exact callback/reference inputs remain unavailable.
+
+Viewed existing charge-sheet.png:Trevor crouches,jumps high over the plaza,
+lands and stands. It samples actual video frames0/100/…/800 with no native-row
+labels. Frozen capture lacks RAW/MONOTONIC clock pairing and latency probe;
+exact3491..3496 shown-frame pairing unavailable. Harness owns future timestamp
+parity/capture and exact callback request;no retrofilled timing or new take.
+Native Peter A90 and Miles counterexamples retain current broad-cut failure;
+matching A140/native-dt side-by-side and user Feel acceptance still required.
+No additional owned runtime change is justified by saved source.
