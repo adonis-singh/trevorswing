@@ -17,6 +17,8 @@ int main(int argc,char** argv) {
     const auto set=(Set)image.va(0x1082320);
     const auto within=(Within)image.va(0x112cca0);
     const auto point=(Point)image.va(0x1077360);
+    using Style=uint32_t(__attribute__((ms_abi)) *)(void*,uint64_t,uint64_t);
+    const auto style=(Style)image.va(0x1c393b0),extended=(Style)image.va(0x1c39410);
     alignas(16)std::array<uint8_t,4096> stack{};
     const auto rsp=(uint64_t)stack.data()+stack.size()-256+8;
     const auto storeWorker=image.va(0xf02a30),pointWorker=image.va(0x94ec30);
@@ -57,6 +59,22 @@ int main(int argc,char** argv) {
             (uint64_t)(hostOut.data()+4),(uint64_t)(actual.data()+160));
         ++checks;if(nativeOut!=hostOut||ret!=nativeOut.data()+4||hostRet!=(uint64_t)(hostOut.data()+4))
             return std::fprintf(stderr,"RCX/RDX/R8/RAX case%u\n",i),1;
+        // Actual window virtuals read both live native parent flags and object bytes.
+        uint64_t parent=(i&1)?rng():0,mode=(i&2)?rng():0;
+        std::memcpy((void*)image.va(0x2e1db18),&parent,8);
+        std::memcpy((void*)image.va(0x4f07578),&mode,8);
+        auto* nativeBytes=reinterpret_cast<uint8_t*>(expected.data());
+        nativeBytes[0x54]=uint8_t(rng()&1);nativeBytes[0x55]=uint8_t(rng()&1);nativeBytes[0x61]=uint8_t(rng()&1);
+        actual=expected;
+        const uint64_t displayMode=(rng()&~uint64_t(255))|(uint64_t(i>>2)&1);
+        const uint64_t fullscreen=(rng()&~uint64_t(255))|(uint64_t(i>>3)&1);
+        const auto guardedStack=stack;
+        for(const auto target:{uint64_t(0x1c393b0),uint64_t(0x1c39410)}) {
+            const uint32_t nativeStyle=(target==0x1c393b0?style:extended)(expected.data(),displayMode,fullscreen);
+            const auto hostStyle=tse::boot::runCallback(rsp,image.va(target),(uint64_t)actual.data(),displayMode,fullscreen);
+            ++checks;if(uint32_t(hostStyle)!=nativeStyle||actual!=expected||stack!=guardedStack)
+                return std::fprintf(stderr,"window style%llx case%u\n",(unsigned long long)target,i),1;
+        }
     }
     // A process binding is visible to a different host worker and supports nested
     // native dispatch. Its provider cannot disappear during an active invocation.
@@ -66,5 +84,5 @@ int main(int argc,char** argv) {
     });worker.join();
     if(workerState[18]!=0xdeadbeef||!activeRemovalRejected)return 1;
     tse::boot::setExternalCallback(storeWorker,{});tse::boot::setExternalCallback(pointWorker,{});
-    std::printf("boot_callback_test:300000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
+    std::printf("boot_callback_test:500000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
 }

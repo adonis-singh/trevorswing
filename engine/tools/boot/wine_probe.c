@@ -575,6 +575,50 @@ static int windowIcon(void) {
     puts("COMPLETE");return 0;
 }
 
+// Actual native create/focus/position/destroy protocol, not a gameplay window.
+static const char* windowPhase="class";
+static unsigned windowSequence=0;
+static LRESULT CALLBACK measuredWindow(HWND window,UINT message,WPARAM wparam,LPARAM lparam) {
+    unsigned sequence=++windowSequence;
+    printf("WindowMessage seq%u phase%s begin%04x w%llu",sequence,windowPhase,message,(unsigned long long)wparam);
+    if(message==WM_GETMINMAXINFO||message==WM_NCCALCSIZE||message==WM_WINDOWPOSCHANGING||message==WM_WINDOWPOSCHANGED) {
+        printf(" data");bytes((const void*)lparam,message==WM_GETMINMAXINFO?40:message==WM_NCCALCSIZE?(wparam?56:16):40);
+    }
+    puts("");LRESULT result=DefWindowProcW(window,message,wparam,lparam);
+    printf("WindowMessage seq%u phase%s end%04x result%lld\n",sequence,windowPhase,message,(long long)result);
+    return result;
+}
+static int windowCreate(void) {
+    SetProcessDpiAwarenessContext((HANDLE)-4);
+    WNDCLASSW wc={0};wc.style=8;wc.lpfnWndProc=measuredWindow;wc.hInstance=GetModuleHandleW(0);
+    wc.hIcon=LoadIconA(wc.hInstance,MAKEINTRESOURCEA(32512));wc.hCursor=LoadCursorA(0,MAKEINTRESOURCEA(32512));
+    wc.hbrBackground=GetStockObject(4);wc.lpszClassName=L"TrevorSwingNativeCreateProbe";
+    if(!RegisterClassW(&wc))return 2;
+    const DWORD styles[]={0x10cf0000,0x90000000};
+    for(unsigned i=0;i<2;++i) {
+        windowPhase="create";SetLastError(0xdeadbeef);
+        HWND window=CreateWindowExW(0,wc.lpszClassName,L"Native Window CPU Probe",styles[i],40,50,640,360,0,0,wc.hInstance,0);
+        printf("WindowCreate style%lx valid%u error%lu\n",styles[i],window!=0,GetLastError());if(!window)return 3;
+        RECT rect={0},client={0};SetLastError(0xdeadbeef);BOOL ok=GetWindowRect(window,&rect);DWORD error=GetLastError();
+        printf("WindowGetRect result%d error%lu data",ok,error);bytes(&rect,sizeof rect);puts("");
+        SetLastError(0xdeadbeef);ok=GetClientRect(window,&client);error=GetLastError();
+        printf("WindowClientRect result%d error%lu data",ok,error);bytes(&client,sizeof client);puts("");
+        SetLastError(0xdeadbeef);HANDLE context=GetWindowDpiAwarenessContext(window);error=GetLastError();
+        printf("WindowContext context%lld error%lu\n",(long long)context,error);
+        SetLastError(0xdeadbeef);DPI_HOSTING_BEHAVIOR hosting=GetWindowDpiHostingBehavior(window);error=GetLastError();
+        printf("WindowHosting result%ld error%lu\n",(long)hosting,error);
+        windowPhase="position";SetLastError(0xdeadbeef);ok=SetWindowPos(window,0,70,80,800,450,3);error=GetLastError();
+        printf("WindowPos result%d error%lu\n",ok,error);
+        windowPhase="update";SetLastError(0xdeadbeef);ok=UpdateWindow(window);error=GetLastError();
+        printf("WindowUpdate result%d error%lu\n",ok,error);
+        windowPhase="focus";SetLastError(0xdeadbeef);HWND prior=SetFocus(window);error=GetLastError();
+        printf("WindowFocus priorNull%u priorSame%u error%lu\n",prior==0,prior==window,error);
+        windowPhase="destroy";SetLastError(0xdeadbeef);ok=DestroyWindow(window);error=GetLastError();
+        printf("WindowDestroy result%d error%lu\n",ok,error);
+    }
+    UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
+}
+
 // CPU DPI identity/hosting state consumed around native window1f42dd0.
 static DWORD WINAPI dpiThread(LPVOID parameter) {
     (void)parameter;SetLastError(0xdeadbeef);
@@ -623,7 +667,7 @@ static int windowMetadata(void) {
     printf("WindowProcessDpi context%lld error%lu\n",(long long)dc,GetLastError());
     SetLastError(0xdeadbeef);BOOL equal=AreDpiAwarenessContextsEqual(dc,(HANDLE)-4);
     printf("WindowDpiEqual result%d error%lu\n",equal,GetLastError());
-    const DWORD styles[]={0,0xcf0000,0x80000000,0x40000000,0x10000000,0x20000000,0x01000000,0xffffffff,0x10cf0000,0x90000000,0x96000000};
+    const DWORD styles[]={0,0xcf0000,0x80000000,0x40000000,0x10000000,0x20000000,0x01000000,0xffffffff,0x10cf0000,0x90000000,0x96000000,0x4ca0000,0x4cb0000,0x4ce0000,0x4cf0000,0x5ca0000,0x5cb0000,0x5ce0000,0x5cf0000,0x14ca0000,0x14cb0000,0x14ce0000,0x14cf0000,0x15ca0000,0x15cb0000,0x15ce0000,0x15cf0000};
     for(unsigned d=0;d<3;++d)for(unsigned i=0;i<sizeof styles/sizeof styles[0];++i)for(unsigned ex=0;ex<3;++ex){
         DWORD ext=ex==0?0:ex==1?0x40000:0xffffffff;UINT dpi=96+48*d;
         struct{DWORD pre;RECT rect;DWORD post;} data={0x11223344,{-100,40,1180,760},0xaabbccdd};
@@ -653,6 +697,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--rand-threads")) return randomStreams();
     if (argc >= 2 && !strcmp(argv[1], "--window-metadata")) return windowMetadata();
     if (argc >= 2 && !strcmp(argv[1], "--window-dpi")) return windowDpi();
+    if (argc >= 2 && !strcmp(argv[1], "--window-create")) return windowCreate();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
     if (argc >= 2 && !strcmp(argv[1], "--streamline")) return streamline();

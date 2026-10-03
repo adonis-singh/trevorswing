@@ -267,7 +267,7 @@ entries=(
   --entry '1e7fc20=liftedGraphicsInit=rcx:ptr->eax' --root 1e7afd0  # vf+300 returns0/1 and starts this graphics worker.
   --root 1e813f0  # Graphics init's second worker, reached through the native thread wrapper13871b.
   # Keep native CPU window/rectangle setup; actual OS services remain explicit platform boundaries.
-  --root 1f42dd0
+  --root 1f42dd0 --root 1c393b0 --root 1c39410  # Native device window style/extended-style virtuals.
   --icall '51218bc=hostUnportedImport("GetWindowDpiAwarenessContext",g[4]);'
   --icall '51218c4=hostUnportedImport("GetWindowDpiHostingBehavior",g[4]);'
   --icall '5121974=g[0]=hostSetThreadDpiHostingBehavior(g[1]);'

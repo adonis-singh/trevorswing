@@ -54,7 +54,7 @@ int main(int argc,char** argv)try {
             check(hostGetLastError()==error);++metrics;
         }
     }
-    check(complete&&rectangles==99&&metrics==6);
+    check(complete&&rectangles==243&&metrics==6);
     std::ifstream states(argv[2]);check(bool(states));complete=false;
     while(std::getline(states,line)) {
         if(line=="COMPLETE"){complete=true;continue;}

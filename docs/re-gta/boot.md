@@ -638,3 +638,29 @@ clock while real completion waits advance it by elapsed wall time. The shared
 resource/command/callback suite3/3 passes, including64 uploads/262144 byte comparisons0.
 This hosts the consumed upload boundary; other COM virtuals still stop and full boot
 has not returned.
+
+### Window creation callback boundary (2026-10-03 22:47)
+
+Actual startup with bound GPU/UI services first reaches native device-window vf98
+`1c393b0` at1f42f71. This pure style selector reads object bytes54/55/61 plus
+globals2e1db18 (parent window) and4f07578. Its vfA8 companion1c39410 emits
+extended style100 only when the native global and low-byte mode are nonzero.
+Both are translated bodies, not constant answers. The selector's16 combinations
+of base4ca0000,visible10000000,frame1000000,sysmenu40000 and min/max10000 are
+now included in native rectangle probes.
+
+CreateWindowExW at1f4311e supplies exStyleRCX,classUTF16RDX,titleUTF16R8,
+styleR9; CALL-site stack+20x,+28y,+30width,+38height,+40parent,+48menu,
++50module,+58parameter. Parent is null or the existing native window; menu/
+parameter are null, module is the owned executable module. Creation requires
+real PlatformWindow ownership on the UI executor and guest WndProc1f435f0
+delivery on the requesting serialized guest thread. Merely returning an SDL
+pointer omits required native callbacks: WM_CREATE uses CREATESTRUCTW width+30
+and height+48 in the translated window manager. UI callbacks must not dispatch
+guest code while holding the UI executor/guest scheduler locks.
+
+Reference protocol probe records visible overlapped/popup classes and57 synchronous
+messages across create/position/update/focus/destroy. Pointer values are normalized
+by identity, not reusable handles. Window DPI context18 differs from process34;
+hosting behavior0. These are inputs to the remaining platform adapter, not a
+boot completion claim.

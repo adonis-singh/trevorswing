@@ -1354,7 +1354,8 @@ uint64_t hostSetThreadDpiHostingBehavior(uint64_t behavior) {
 }
 uint64_t hostAdjustWindowRectExForDpi(uint64_t rect,uint64_t style,uint64_t menu,uint64_t extended,uint64_t rsp) {
     constexpr uint32_t styles[]={0,0xcf0000,0x80000000,0x40000000,0x10000000,0x20000000,
-        0x01000000,0xffffffff,0x10cf0000,0x90000000,0x96000000};
+        0x01000000,0xffffffff,0x10cf0000,0x90000000,0x96000000,
+        0x4ca0000,0x4cb0000,0x4ce0000,0x4cf0000,0x5ca0000,0x5cb0000,0x5ce0000,0x5cf0000,0x14ca0000,0x14cb0000,0x14ce0000,0x14cf0000,0x15ca0000,0x15cb0000,0x15ce0000,0x15cf0000};
     const uint32_t s=uint32_t(style),ex=uint32_t(extended),dpi=rd<uint32_t>(rsp+0x20);
     if(!rect||uint32_t(menu)||std::find(std::begin(styles),std::end(styles),s)==std::end(styles)||
         (ex!=0&&ex!=0x40000&&ex!=0xffffffff)||(dpi!=96&&dpi!=144&&dpi!=192))
