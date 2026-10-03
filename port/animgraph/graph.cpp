@@ -1202,6 +1202,7 @@ Instance* Graph::PickCurrent(const std::vector<Instance*>& list) {
 }
 
 void Graph::UpdateBlends(float dt, bool setCurrent) {
+  dt = MaxSS(dt, 0.f);  // 28d50a8: blend clocks clamp negative/unordered frame time, phase clocks do not.
   for (auto it = layers_.begin(); it != layers_.end();) {
     std::vector<Instance*>& list = it->second;
     for (Instance* in : list) {
