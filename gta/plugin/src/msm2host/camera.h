@@ -162,6 +162,8 @@ public:
     const msm2::Mat4& view() const { return blending_ ? blend_.m : node_.m; }
     float viewFov() const { return blending_ ? blend_.fov : node_.fov; }
     bool blending() const { return blending_; }
+    // The actual unblended camera-system node, including its placed view and lens metadata.
+    const cam::CameraNode& node() const { return node_; }
     // Camera reset 0x105f0e0 while the camera system's active camera is this one (hero states call it, also from
     // their camera callbacks inside HeroCameraManager::Update before update()): the settings in force applied
     // again (0x105def0), 0x99a5c0(mover, 1) (the mover reset vf 0xf0 0x999f60 while +0x3d0 is clear, then +0x3d0 =
