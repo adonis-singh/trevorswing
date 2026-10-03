@@ -350,3 +350,8 @@ exits the game.
   both ports; shared recording replay follows merge. ADF0 trace all993 calls covers only9
   instructions and skips helper1634bd0; that helper is a full MoVE update, not a simple clock.
   It remains unported rather than being replaced with an empty callback.
+
+-65e00b7d mergedc46f1951 with Linux/Windows headcheck. Shared oracle repeats1.2M/0;
+  full fresh AA/AD post native1992/0 and port/original5976/0 (whole memory/jobs/rand).
+  Pinned path retained in driving-shared-build.txt and driving-shared-check.log. Return
+  values are covered by the independent oracle; generic replay compares memory, not returns.
