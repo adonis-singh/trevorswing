@@ -12,6 +12,10 @@ add_executable(wwise_curve_oracle wwise_curve_oracle.cpp)
 target_link_libraries(wwise_curve_oracle PRIVATE swingoracle)
 add_test(NAME wwise_curve_oracle COMMAND wwise_curve_oracle)
 
+add_executable(wwise_parameter_oracle wwise_parameter_oracle.cpp)
+target_link_libraries(wwise_parameter_oracle PRIVATE swingoracle)
+add_test(NAME wwise_parameter_oracle COMMAND wwise_parameter_oracle)
+
 add_executable(wwise_attenuation_oracle wwise_attenuation_oracle.cpp)
 target_link_libraries(wwise_attenuation_oracle PRIVATE swingoracle)
 add_test(NAME wwise_attenuation_oracle COMMAND wwise_attenuation_oracle)
