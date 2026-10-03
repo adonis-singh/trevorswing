@@ -53,3 +53,20 @@ verification or Feel acceptance. No live charge image/READY claim. The old exit1
 950ms after handback, so it fails today's two-second on-foot rule; requested120 extra pad idle frames
 before walking/Y. data/scratch/host-integration/exit13-audit.json retains this audit. Old schema lacks
 hcam_rx, so current feelcheck cannot evaluate it without a fresh capture.
+
+## 2026-10-03 20:32 — Acceptance prerequisites and zip triage
+
+Merged8ed8e61ed published ground_host/wallcrawl_host/camera_seed_oracle3/3PASS after rebasing onto current
+native graph readiness changes. Documentation row corruption from0e52f09ed repaired: Slingshot/Charged jump
+are separate again, duplicate charge tail removed, original Slingshot wording restored from history.
+
+Read-only comparator audit handed to harness: sbs_diff.HOST_STATE lacks idle_charge_jump and other native
+ground names; both GTA sides() and native engine_sides() index it. graph_trace.msm2_graph discovers the
+hero graph only from a Swing caller, so charge-only and jump_zips traces have zero class/clip comparisons.
+The preserved112601 jump_zips/crawl reports compared0 on both channels. Missing graph coverage is not
+acceptance. Harness must read an actual recorded hero graph, not infer a class by label.
+
+Jump_zips112601 failure matches documented214403 geometry issue: second zip frame150 uses right attach
+flags8192 vs native4096, different exit class at164; actual attach locations differ. First velocity failure196,
+position204, early GTA landing290 versus native333. cam_dist first149. Ported zip mover timing/displacement
+was already fixed and exe-tested; do not recreate it. Read-only triage claimed; no new port change yet.
