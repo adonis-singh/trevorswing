@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
   data.forcedGait = -1;
   std::vector<Result> runs[2];
   for (std::vector<Result>& out : runs) {
-    GraphSwingAnim anim(argv[3]);
+    GraphSwingAnim anim(argv[3], std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
     uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
     HostRun run(argv[1], anim, mover, rng);
     HostTmInput input(argv[2]);

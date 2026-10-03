@@ -729,3 +729,11 @@ Every node: +0xd u8 type, +0xe disabled (emits invalidate), +0x10 first child, +
   skeleton, arena); the job is filled by 0x28b3fc0 from 0x28cb1f0: matrices *0x3098620(skel +0xd8), local null, rig
   model +0x138, +0x70 = rig +0x28 (section 0x0AD3A708) + 0x10, +0x78 = 0x2b15b80(skel), +0xc = 0x2b15b30(skel),
   kind 3 when the buffer header has 0x40000000.
+- Layer emission (433b8807): `Graph::Advance(dt, &emit)` emits 0x28d4b80's layer commands. 0x28b3fc0 runs no job on
+  an empty buffer (node count +0x18 = 0, the first advance of a session) and the entity keeps its pose; without that
+  rule AnimOps_Run read root op -1.
+- Entity joints: 0x2b15dc0 (rig joint, anim_joint_a) and 0x2b15fe0 (locator, anim_joint_b) read the pose of the
+  advance before the latest one: air_tricks + corners_turns 2684/2998 bit-exact; the latest advance 243/2998.
+- Step 4: GraphSwingAnim(dir, msm2Dir, hero) runs the pose VM on the hero rig (`HeroModel`) every frameStart;
+  JointA/B and posedJoint read that pose, JointAnim = InstancePose(current, 0) locator. JointTracks,
+  anim/bake_joints.py and <hero>_joints.tsj are gone; tse_game takes --msm2 for the install.
