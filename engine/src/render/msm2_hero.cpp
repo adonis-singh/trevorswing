@@ -703,6 +703,9 @@ Msm2Hero::Msm2Hero(const msm2::assets::Archives& a, const msm2::SuitLook& look, 
             m.path = p.model.materials[i];
             for (const auto& o : look.materials)
                 if (p.model.materialNames[i] == o.slot) m.path = o.material;
+            // Native base actors carry a three-vertex binding model with a null material path. There is no graph
+            // or draw for that slot; retain its index so actual suit material/mesh indices remain unchanged.
+            if(m.path.empty()) { p.materials.push_back(std::move(m));continue; }
             m.data = msm2::assets::LoadMaterial(a, m.path);
             using msm2::programs::Slot;
             if (msm2::programs::HasProgram(a, m.data.graph, Slot::GBufferVs) &&
@@ -730,6 +733,7 @@ Msm2HeroScene msm2HeroScene(const Msm2Hero& hero, std::span<const Msm2HeroObject
     for(size_t p=0;p<objects.size();++p) {
         const auto& part=hero.parts[p];
         for(const auto& material:part.materials) {
+            if(material.path.empty()) { scene.materials.insert(scene.materials.end(),24,0);continue; }
             const auto packed=msm2MaterialGpu(material.data,settings);
             scene.materials.insert(scene.materials.end(),packed.begin(),packed.end());
         }
