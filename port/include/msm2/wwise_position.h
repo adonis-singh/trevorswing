@@ -1,0 +1,38 @@
+// Native emitter/listener geometry 0x4db82a0, spherical angles 0x4dba790 and built-ins 0x4df7d60.
+#pragma once
+#include <array>
+#include <optional>
+
+#include "msm2/wwise_attenuation.h"
+
+namespace msm2::wwise {
+
+// AkTransform: float front/up followed by double world position; copied into ray +0..+0x2f.
+struct SoundPosition {
+  std::array<float, 3> front{}, up{};
+  std::array<double, 3> position{};
+};
+static_assert(sizeof(SoundPosition) == 0x30);
+struct AudioListener {
+  std::array<double, 3> position{};  // native +0x78
+  std::array<float, 3> front{};     // native +0x60, emitter/listener angle
+  std::array<std::array<float, 3>, 3> basis{};  // native +0x3c/+0x48/+0x54, azimuth/elevation
+  float scaling = 1;              // native +0x90
+  // Native +0x98 distance probe; present even if its position array is empty (fallback to listener).
+  bool distanceProbe = false;
+  std::optional<std::array<double, 3>> probePosition;
+};
+
+// Changes only distance/+0x30, emitter angle/+0x34, listener angle/+0x38 and scale/+0x60.
+// Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.
+float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray);
+std::array<float, 2> ListenerAngles(const AudioListener& listener, const AttenuationRay& ray);
+
+struct BuiltinParameterEnv {
+  virtual void Set(uint64_t object, uint32_t builtin, float value) = 0;
+};
+// Native registration mask +0x48/+0x49, object +8. Queries only requested angles, preserves call order.
+void PositionParameters(uint64_t object, uint16_t mask, const AudioListener& listener,
+                        const AttenuationRay& ray, float speed, float extra, BuiltinParameterEnv& env);
+
+}  // namespace msm2::wwise

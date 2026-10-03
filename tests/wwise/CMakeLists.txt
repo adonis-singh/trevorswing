@@ -47,3 +47,7 @@ add_executable(wwise_bank_test wwise_bank_test.cpp)
 target_link_libraries(wwise_bank_test PRIVATE msm2port)
 add_test(NAME wwise_bank_test COMMAND wwise_bank_test ${CMAKE_SOURCE_DIR}/data/msm2/asset_list.txt
   ${CMAKE_SOURCE_DIR}/data/audio/wwiser)
+
+add_executable(wwise_position_oracle wwise_position_oracle.cpp)
+target_link_libraries(wwise_position_oracle PRIVATE swingoracle)
+add_test(NAME wwise_position_oracle COMMAND wwise_position_oracle)
