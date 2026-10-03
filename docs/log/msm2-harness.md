@@ -799,3 +799,21 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
  refs and lookup0;only class0 is absent(native count0),other class fingerprints readable. Anim-blend notified.
 - Recording persists mapping method/latency18.4ms and33 missing rows among683 in its span (650 mapped).
  Video875 frames/45.5fps;readable numerical capture is not complete visual coverage. No READY claim.
+
+### 2026-10-03 20:46 live charge lifecycle and next driving inputs
+
+`charge_lifecycle-20261003-203350` (published74f15deea) entered native charge at script42,
+jumped180 and handed back grounded291;49.9954m rise,244/249 playing,root turn25.7deg.
+Landing2s,voice and recorded camera-step checks pass;overall basic check fails because
+`idle_charge_jump` has no MSM2 limit mapping yet. Nine-frame sheet viewed:Trevor crouches,
+jumps,lands,walks and takes a Sultan seat. Walk moved1.075m;Y entry worked,but restarted
+RT drive moved0.017m and Y exit left him in the vehicle,stopping the script before cancel/
+unwind. No READY/no reference. CSV `rt=0` reads foot control24,not vehicle throttle71;
+that alone is not evidence of absent input. Host owner informed;next vehicle diagnostic
+must measure driver seat,control71 and engine state. Independent cancel/unwind session
+started;failed first run retained.
+
+Next-natural `driving.spec` adds AApre16d7130 CRT pre/post0x40 (native rand at16d7a61)
+and all8 task callbacks' vehicle+50 object0x100 and collider+14c0 object0x400. These live
+links disappear in the after-drive memory snapshot;owner's saved-input audit identifies
+the gap. Uses existing production expressions/CRT terms;diff check passes. No retake yet.
