@@ -980,3 +980,7 @@ CPhysics1049720 slice selection: native and portable each400k cases/1.2M checks/
 Linux/Windows headchecks pass. Boot-created objects, complete entity/NM frame and
 Game integration remain pending; no runtime/render/Feel claim. Evidence in
 docs/log/physics-runtime.md and data/scratch/physics-runtime/update.
+
+## 2026-10-03 20:34 (engine-render) Actual shared window/presentation
+
+Shared74f15deea:6 real X11 window frames/566,784 RGB bytes0, resize/image replacement/retained frame/UI/events PASS,Vulkan clean. Viewed `data/scratch/engine-render/window/presented/sheet.png`:colour fields+white overlay, no character. Sharedc8bdc9f49 tse_play180frames rc0/Vulkan clean; viewed `window/live/sheet.jpg`:roof empty during initial setup, then Peter Idle. Duplicate play Vulkan setup removed; menu/presenter/device lifetime ordered. Boot native HWND/message adaptation remains open; diagnostic only.
