@@ -174,6 +174,32 @@ int RngSteps(const uint32_t from[4], const uint32_t to[4]) {
 
 using RecordedVars = std::map<uint32_t, std::pair<bool, uint32_t>>;  // hash -> (float, bits)
 
+bool HasSnapshot(const st::Node& n) {
+  return std::any_of(n.hook->dumps.begin(), n.hook->dumps.end(),
+                     [](const ts::DumpDef& d) { return d.phase == 0 && d.label == "ia_vhdr"; });
+}
+
+// VarWrite 0x28d4340: graph+0x70 owns +0x20 -> 16-byte entries, u16 count +0x28;
+// each entry has hash +0, type +4 (0 integer, 1 float), and value +8.
+bool Snapshot(const st::Node& n, RecordedVars& vars, animgraph::Graph& graph) {
+  const auto header = n.dump(0, "ia_vhdr"), table = n.dump(0, "ia_vtab"), tags = n.dump(0, "ia_tags");
+  if (!header || !table || !tags || header->size() < 0x2a || tags->size() < 0xc) return false;
+  const uint16_t count = st::load<uint16_t>(*header, 0x28), ntags = st::load<uint16_t>(*tags, 2);
+  if (count > table->size() / 16 || ntags > (tags->size() - 0xc) / 8 ||
+      st::load<uint64_t>(*header, 0x20) != n.dump_addr(0, "ia_vtab"))
+    return false;
+  vars.clear();
+  for (uint16_t i = 0; i < count; ++i) {
+    const size_t off = 16u * i;
+    const uint8_t type = (*table)[off + 4];
+    if (type <= 1)
+      vars.emplace(st::load<uint32_t>(*table, off), std::pair{type == 1, st::load<uint32_t>(*table, off + 8)});
+  }
+  for (uint16_t i = 0; i < ntags; ++i)
+    graph.SetTag(st::load<uint32_t>(*tags, 0xc + 8u * i), st::load<uint32_t>(*tags, 0x10 + 8u * i));
+  return true;
+}
+
 // A class binding a variable that has no recorded write yet: its value comes from before the recording (Twist on
 // peter_fall_rt170's first swing is the last swing's), so the instance's blend weights and event times are unknown.
 bool UnknownVar(const animgraph::ClassDef& c, const RecordedVars& known) {
@@ -236,7 +262,12 @@ struct GraphEnv final : animgraph::GraphInitAnimEnv {
   const RecordedVars& known;
   bool tagged = false;
   bool approx = false;
-  GraphEnv(animgraph::Graph& g, const st::Node& n, const RecordedVars& known) : GraphInitAnimEnv(g), n(n), known(known) {
+  GraphEnv(animgraph::Graph& g, const st::Node& n, const RecordedVars& known, bool snapshot)
+      : GraphInitAnimEnv(g), n(n), known(known) {
+    if (snapshot) {
+      tagged = true;
+      return;
+    }
     std::optional<std::span<const uint8_t>> tags;
     for (const st::Node* k : n.kids) {
       if (k->name() == "fn_3257000") tags = k->dump(0, "ent")->subspan(kInstanceTags);
@@ -340,6 +371,8 @@ int main(int, char** argv) {
 
   st::SessionChecks all{"anim_initanim"}, tables{"anim_initanim_table"};
   st::SessionChecks graphs{"anim_initanim_graph"};
+  st::SessionChecks graphInputs{"anim_initanim_graph_inputs"};
+  uint64_t snapshotCalls = 0, legacyCalls = 0;
   uint64_t approxCalls = 0, approxAgree = 0;  // graph env calls GraphEnv marks approximate
   uint64_t racedCalls = 0;
   const std::string graphDir = std::string(argv[1]) + "/../anim/graph/";
@@ -363,6 +396,7 @@ int main(int, char** argv) {
     size_t nextWrite = 0;
     ts::Checker ck{"anim_initanim"}, tck{"anim_initanim_table"};
     ts::Checker gck{"anim_initanim_graph"};
+    ts::Checker ick{"anim_initanim_graph_inputs"};
     int shown = 0, gshown = 0;
     for (const st::Node* c : tree.calls("fn_132b040")) {
       SwingAnimProc p = st::load<SwingAnimProc>(c->pre_dump("proc"));
@@ -406,7 +440,15 @@ int main(int, char** argv) {
             graphAddr = k->pre_regs().rcx;
             break;
           }
-        const RecordedVars& known = vars[graphAddr];
+        RecordedVars known = vars[graphAddr];
+        const bool snapshot = HasSnapshot(*c);
+        const bool inputsOk = !snapshot || Snapshot(*c, known, graph);
+        if (snapshot) {
+          ++snapshotCalls;
+          ick.eq_u32(inputsOk, 1, "readable graph inputs", c->frame);
+        } else {
+          ++legacyCalls;
+        }
         for (auto& [h, v] : known) {
           if (v.first) {
             float f;
@@ -416,17 +458,19 @@ int main(int, char** argv) {
             graph.SetVarInt(h, int32_t(v.second));
           }
         }
-        GraphEnv genv(graph, *c, known);
-        SwingInitAnim(gp, in, gg, genv);
+        GraphEnv genv(graph, *c, known, snapshot);
+        if (inputsOk) SwingInitAnim(gp, in, gg, genv);
         bool gok = std::memcmp(&gp, &want, sizeof gp) == 0;
-        if (genv.approx) {
-          ++approxCalls;
-          approxAgree += gok;
-        } else {
-          gck.eq_bytes({reinterpret_cast<const uint8_t*>(&gp), sizeof gp},
-                       {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "processor", c->frame);
+        if (inputsOk) {
+          if (genv.approx) {
+            ++approxCalls;
+            approxAgree += gok;
+          } else {
+            gck.eq_bytes({reinterpret_cast<const uint8_t*>(&gp), sizeof gp},
+                         {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "processor", c->frame);
+          }
         }
-        if (!gok && !genv.approx && gshown++ < 6) {
+        if (inputsOk && !gok && !genv.approx && gshown++ < 6) {
           std::printf("  graph env, frame %llu\n", (unsigned long long)c->frame);
           diff(gp, want, c->frame);
         }
@@ -478,11 +522,14 @@ int main(int, char** argv) {
     all.add(ck, st::session_name(dir));
     tables.add(tck, st::session_name(dir));
     graphs.add(gck, st::session_name(dir));
+    graphInputs.add(ick, st::session_name(dir));
   }
   std::printf("anim_initanim graph env approximate calls (not compared): %llu, %llu equal\n",
               (unsigned long long)approxCalls, (unsigned long long)approxAgree);
   std::printf("anim_initanim raced calls (RNG drawn by another thread during the call, not compared): %llu\n",
               (unsigned long long)racedCalls);
-  int r = tables.report() | graphs.report();
+  std::printf("anim_initanim graph inputs: %llu snapshots, %llu legacy setter histories\n",
+              (unsigned long long)snapshotCalls, (unsigned long long)legacyCalls);
+  int r = tables.report() | graphs.report() | graphInputs.report();
   return all.report() | r;
 }

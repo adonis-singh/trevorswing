@@ -814,3 +814,19 @@ The native transition-window event export includes AllowHeroTransitionEvent ad5d
 both caches atomically: Peter20/Miles31 Allow events, no reachable Lock/Unlock. Every prior class, clip
 metadata, sync stream, group and event stays byte-identical (parsed audit). Evidence
 transition_export_audit.log. Landing hosting remains lead-owned; no new whole-set/Feel verification.
+
+## 10-03 13:34 InitAnim input gap at high_swings5666
+
+The remaining graph-env processor +0x234 mismatch is an event selection input gap, not clip-duration math.
+Native class26558708 has duration3f111111 (0.566666663), no SwingTroughEvent875e46a8, and uses half-duration
+3e911111. Last recorded AirTwist31b78a49 setter at5614 is3f04033e, while the native probe's binding at2a8
+is zero. A probe on the published native graph with the stale value produces the unexpected event3e90d34c;
+with zero it has no event and the same duration. Both probes preserve the other recorded bindings/tags.
+The initial board finding said duration shortened; this was corrected after the isolated probe.
+Evidence data/scratch/anim-blend/initanim_{timing,vars,allvars,probe}.log.
+
+Requested fn132b040 PRE ia_vhdr/ia_vtab/ia_tags (graph [[rcx+f0]+50], variable header+70, table+90,
+tags+158). InitAnim replay now prefers these captured inputs and validates pointer/count/readability. A
+present but unreadable snapshot fails its own input checks without falling back to old setters. Legacy
+recordings retain their comparisons and failure; separate counters identify snapshot and legacy calls.
+Fresh snapshot replay remains pending the short capture. No runtime graph or event arithmetic changed.
