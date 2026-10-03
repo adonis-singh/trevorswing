@@ -9,6 +9,10 @@ hook drv_exit_decision 164fa10
   pre regs
   pre task rcx 0x160
   pre ped rdx 0x1a00
+  # 164fa10 native exit reads component +81c/+be4 before nested input queries.
+  pre ped10a8 [rdx+0x10a8] 0x900
+  pre ped10a0 [rdx+0x10a0] 0xc00
+  pre ped1530 [rdx+0x1530] 0x2000
   pre timer img+0x2e97240 0x40
   pre stk rsp 0x40
   post regs

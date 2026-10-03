@@ -1111,8 +1111,8 @@ data/recordings/gta/input-consumption-1004. Capture/auditor in ignored scratch.
 Frozen peer mixed contract (420 charge/90 walk/192 enter/210 drive/252 exit) is now
 authorized by the passing phase proof. It retains authored pad hashes and rawN/
 consumerN+1 separately each phase, requires actual native2s upright returns, and
-uses natural GTA entry/exit without task fallback. No-shake diagnostic explicitly
-queries/stops gameplay shake; old shake baseline remains unchanged. RawFollow and
+uses natural GTA entry/exit without task fallback. The shake-stop request is explicit,
+but the actual native query still returns1; this remains shake-present evidence. RawFollow and
 actual next-row rendered camera sources are audited separately. No READY without
 an MSM2 reference and every acceptance gate.
 
@@ -1137,8 +1137,9 @@ Camera acceptance fails:the unchanged rawFollow comparator reports three rows.
 A separate actual shown-view audit reads next-row GET_FINAL_RENDERED_CAM data:entry
 3353/3354 cuts0.001389/0.003332m are within0.016m;charge-to-Jump3492 cut0.795802m
 exceeds0.24m. Fall-to-GTA3602/3603 cuts are within the recorded cap. No limits or
-source checks were changed/masked. Explicit no-shake diagnostic queried/stopped
-gameplay shake; frozen active-shake baseline retained. Host-integration ACKed the
+source checks were changed/masked. Gameplay shake-stop was requested,but the native
+query remains1 before/after and owner observes511 active-director pointers in2468
+readable snapshots. This is shake-present evidence; old shake baseline retained. Host-integration ACKed the
 actual saved failure and owns the late camera cut investigation.
 
 Viewed the nine-frame whole-run sheet:crouch/stand,walk,Sultan drives,then native
@@ -1155,3 +1156,19 @@ first two captures have144/48 paired emits(12 per12/4 entries),despite larger ra
 attempt counters. Ground has12 unreadable post command/header pairs;Dodge has0,
 handed to anim-blend. Jump vf26 body inputs769/450 captured. Run14 continues to
 wait for a completed corpus and then pins explicit paths/one published head once.
+
+## 2026-10-04 00:25 — Next natural native exit inputs
+
+Vehicle owner requested pre snapshots at the existing164fa10 player exit decision:
+ped10a8 [rdx+0x10a8]0x900, ped10a0 [rdx+0x10a0]0xc00, ped1530 [rdx+0x1530]0x2000.
+Native accesses+81c/+be4 precede nested controller queries; last saved snapshot
+differs,so no inferred values or task/output snapshots replace these inputs.
+Existing player/call-cap filtering retained; only three pre-memory dumps added.
+Capture remains next-natural only. GTA frame/watch/when grammar differs from MSM2
+merge_specs; no MSM2 union checker or unchanged game retry is used for this spec.
+Pending exact driving getflag/getfloat caller/held-solver handoff before further
+pose capture changes. Daily MSM2 union remains frozen and unaffected.
+
+Ground anim_emit12 absent post headers/commands are all actualpreRDX=null/postRAX0;
+the other132 ground pairs and48 dodge pairs have readable output. Exact GPR audit
+uses Ctx's256-byte XMM prefix; no readable destination lost,no spec fix/retake.
