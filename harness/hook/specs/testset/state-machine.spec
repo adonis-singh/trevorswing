@@ -109,6 +109,10 @@ hook fn_3678e20 3678e20
 hook HeroStateSwingLocal_OnEnter 132f260
   pre  regs
   pre  drv    rcx 0x730
+  # Native variable/tag bindings before entry writes; VarWrite 28d4340 and actor tag set graph+158.
+  pre  seed_vhdr [[rcx+0x128]+0x50]+0x70 0x30
+  pre  seed_vtab [[[rcx+0x128]+0x50]+0x90] 0x1000
+  pre  seed_tags [[rcx+0x128]+0x50]+0x158 0x10c
   pre  actor  [rcx+0x10] 0xb0
   pre  xform  [[rcx+0x10]] 64
   pre  clock  img+0xc10e6e0 0x30
