@@ -1266,6 +1266,25 @@ struct Renderer::Impl {
             nativeScene=std::make_unique<vk::HeroScene>(*nativePrograms,*msm2Assets,msm2Dir);
             nativeDither=msm2ObjectDither(msm2Dir);
         }
+        // Validate the immutable snapshots before advancing any retained rope or
+        // cone history. A rejected frame must leave the next valid frame intact.
+        std::unordered_set<uint32_t> identities,coneIdentities;
+        if(!character.webs.empty()||!character.cones.empty()) {
+            if(!nativeWebLook)nativeWebLook=std::make_unique<msm2::WebLook>(msm2::LoadWebLook(*msm2Assets));
+        }
+        for(const auto& web:character.webs) {
+            if(!identities.insert(web.identity).second)throw std::invalid_argument("native rope identity duplicated");
+            if(web.points.size()<2||web.points.size()>128)throw std::invalid_argument("native rope point count");
+            if(web.knots&&web.knots->modelCount && (web.knots->modelCount!=nativeWebLook->knotModels.size() ||
+                web.knots->listAssetId!=nativeWebLook->knotListAssetId))
+                throw std::invalid_argument("native rope knot list differs from installed manager list");
+        }
+        for(const auto& cone:character.cones) {
+            if(!coneIdentities.insert(cone.identity).second)throw std::invalid_argument("native cone identity duplicated");
+            if(cone.modelAssetId!=nativeWebLook->coneAssetId || cone.current.size()!=nativeWebLook->cone.joints.size() ||
+                cone.previous.size()!=nativeWebLook->cone.joints.size())
+                throw std::invalid_argument("native cone installed model/joint snapshot differs");
+        }
         if(!nativeHero||key!=nativeSuitKey) {
             vkDeviceWaitIdle(ctx.dev);
             for(auto& slot:slots) { slot.nativeRecorded.clear();slot.nativeConeAssets.clear(); }
@@ -1302,9 +1321,7 @@ struct Renderer::Impl {
         if(nativeRopeSourceAsset!=character.rig->AssetId()) {
             nativeRopeMeshes.clear();nativeRopeSourceAsset=character.rig->AssetId();
         }
-        std::unordered_set<uint32_t> identities;
         if(!character.webs.empty()||!character.cones.empty()) {
-            if(!nativeWebLook)nativeWebLook=std::make_unique<msm2::WebLook>(msm2::LoadWebLook(*msm2Assets));
             if(!nativeWebResidency)nativeWebResidency=std::make_unique<vk::DrawGpu>(*nativePrograms);
         }
         if(!character.webs.empty()) {
@@ -1318,8 +1335,6 @@ struct Renderer::Impl {
             nativeInput.materials.insert(nativeInput.materials.end(),material.begin(),material.end());
             nativeWebDraws.reserve(character.webs.size());
             for(const auto& web:character.webs) {
-                if(!identities.insert(web.identity).second)throw std::invalid_argument("native rope identity duplicated");
-                if(web.points.size()<2||web.points.size()>128)throw std::invalid_argument("native rope point count");
                 const msm2::SplineTubeDesc description{web.points.data(),uint32_t(web.points.size()),web.radius,
                                                        {1,1,1,1},web.tileDistance,-1,6,uint8_t(web.linear?2:3)};
                 auto& retained=nativeRopeMeshes[web.identity];
@@ -1356,9 +1371,6 @@ struct Renderer::Impl {
                 nativeWebDraws.push_back({&retained.mesh,nativeWebMaterial.get(),materialIndex,objectIndex,
                                          &nativeWebGpuMaterial,nativeWebResidency.get()});
                 if(web.knots&&web.knots->modelCount) {
-                    if(web.knots->modelCount!=nativeWebLook->knotModels.size()||
-                       web.knots->listAssetId!=nativeWebLook->knotListAssetId)
-                        throw std::invalid_argument("native rope knot list differs from installed manager list");
                     if(nativeKnotModels.empty()) {
                         Msm2MaterialLoader loader(*msm2Assets,programCache);
                         nativeKnotModels.reserve(nativeWebLook->knotModels.size());
@@ -1441,7 +1453,6 @@ struct Renderer::Impl {
             }
         }
         std::erase_if(nativeRopeMeshes,[&](const auto& entry) { return !identities.contains(entry.first); });
-        std::unordered_set<uint32_t> coneIdentities;
         if(!character.cones.empty()) {
             const auto& model=nativeWebLook->cone;
             if(nativeConeModel.meshes.empty()) {
@@ -1458,11 +1469,6 @@ struct Renderer::Impl {
                 nativeInput.materials.insert(nativeInput.materials.end(),packed.begin(),packed.end());
             }
             for(const auto& cone:character.cones) {
-                if(!coneIdentities.insert(cone.identity).second)
-                    throw std::invalid_argument("native cone identity duplicated");
-                if(cone.modelAssetId!=nativeWebLook->coneAssetId || cone.current.size()!=model.joints.size() ||
-                   cone.previous.size()!=model.joints.size())
-                    throw std::invalid_argument("native cone installed model/joint snapshot differs");
                 auto& retained=nativeConeMeshes[cone.identity];
                 if(!retained) {
                     retained=std::make_shared<NativeConeMesh>();
