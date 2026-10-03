@@ -919,3 +919,21 @@ HeroTraversalConfigSunsetOverdrive; only hero_uniqueheroconfig_maryjane override
   it into HeroMove 0x350d190); the host had written it to exitVel and read the mover velocity for it. Renamed
   HmmFeet / HmmCapsuleLift (lift, liftLocal); both no-op STAND-INs until the lifts are hosted. shared, fromwallrun
   oracles and wallcrawl_host pass.
+- 02:15 Crawl entry's 30-degree limit reads MoverStandard vf17 0x350f180 = +0x2f8 (published surface normal), not
+  the hero's up. ToFall's velocity is HeroMoverManager vf22 0x350b810(0.1, off platform) = vf29's history average
+  (vf23 also normalizes it into a temp vf22 drops); port/mover/history.cpp AverageVelocity, AverageSpeed on top.
+  history_oracle +1M velocity cases 0 mismatches (swapping the delta fields: 14536/20000). HostWallCrawl takes
+  ported.cpp's history_.
+- 02:30 Crawl clip parameters: 0x28d8c00 = 0x28d8b10 mode 1 on the instance (+0x16 binding count, +0x28 table, +0x20
+  blob; binary search, list indirection on flag bit 0, target & 0x7fff). Graph::InstanceParam, BoundBits wraps it;
+  instance_param_oracle 5222 lookups (852 through lists) 0 mismatches. MSM2's wc_param hook saw 0 calls in
+  dev/peter_wallcrawl (only clip 0x428afc8e reads them).
+- 02:40 No-op audit: tse_game with a counter in every empty adapter, peter_wallcrawl 0-470: 57 run. Real logic wired
+  (Corner MoverStop = mover::Hold 0x3514aa0, TM +0xb68 = frame value, mover +0x634 = constraint handle). Lift family
+  (HMM reset 0x10bae50 reads +0xf38, 0x10ba850 clears the +0xef8 capsule blend, zero forms 0x350c8e0/0x350cab0/
+  0x350c7e0, Grasp feet x39 per crawl) labelled STAND-IN until the lift hosting. Absent systems named in wallcrawl.h:
+  HeroTargetTrackerGame (+0x2e60 origin offset, vf11 0xf2ad20), platform component (mover +0x740, 0x3533ce0),
+  IK, look-at. Left for owners: camera mode/target requests (camera-port), state callbacks/messages (0x29ba030 x50,
+  0x3674ba0 x50), GraphUpdate 0x28ce350 x69 (forced evaluation; anim-blend's pose emission), GraphHold x140
+  (flags48, swing-host).
+- animgraph fails on head c1032d62 with the same lines as on a11e0e60 (trick 88/94, fall mode 985/1244, retag 53/60).
