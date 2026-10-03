@@ -197,6 +197,8 @@ void Host::exit(const char* why) {
     clips_.ped = p;
     if (grounded && last_.out.anim.move != Move::Ground) anim_.land();
     else anim_.stop();
+    // Charged Idle borrowed the ground input stream. Keep its held-button history on hand-back to GTA.
+    groundPrev_ = last_.out.anim.move == Move::Ground && (grounded || std::string(why) == "cancelled");
     active_ = false;
     rtPrev_ = 1;
     ++exits_;

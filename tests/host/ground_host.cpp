@@ -287,7 +287,8 @@ void chargeScenario(const char* tuning, const char* graph) {
 }
 
 // Phase 1 follows Host::tick: observe GTA ground, then enter/step only when ground() requests ownership.
-void gtaChargeScenario(const char* tuning, const char* graph, bool cancel) {
+void gtaChargeScenario(const char* tuning, const char* graph, int mode) {
+  const bool cancel = mode == 1, unwind = mode == 2;
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   auto traversal = makePorted(tuning, anim);
@@ -296,9 +297,9 @@ void gtaChargeScenario(const char* tuning, const char* graph, bool cancel) {
   bool active = false, first = true;
   int charged = -1, jumped = -1, returned = -1, crouch = 0, entries = 0;
   float maxHeight = 0;
-  for (int f = 0; f < 420; ++f) {
+  for (int f = 0; f < (unwind ? 160 : 420); ++f) {
     Pad pad;
-    pad.rt = f >= 30 && f < (cancel ? 81 : 184) ? 1.0f : 0.0f;
+    pad.rt = f >= 30 && f < (unwind ? 80 : cancel ? 81 : 184) ? 1.0f : 0.0f;
     if (f >= 40 && f < (cancel ? 81 : 180)) pad.buttons = Pad::A;
     if (cancel && f == 80) pad.buttons |= Pad::B; // Cancel while held, without a simultaneous jump release.
     if (!active) {
@@ -330,15 +331,16 @@ void gtaChargeScenario(const char* tuning, const char* graph, bool cancel) {
       if (out.cancelled != cancel) fail(Kind::Stand, f, "wrong GTA handback reason");
       returned = f;
       active = false;
-      first = true;
+      first = out.anim.move != Move::Ground; // Host::exit retains borrowed ground input history.
       observed.vel = {}; // Subsequent stationary GTA observations, not traversal motion.
     }
   }
   if (charged != 42 || entries != 1 || active) fail(Kind::Stand, charged, "GTA charge entry timing/ownership");
-  if (cancel ? (returned != 80 || jumped >= 0) : (jumped != 180 || returned <= jumped || !crouch || maxHeight < 20))
+  if (unwind ? (returned <= 80 || returned >= 160 || jumped >= 0 || maxHeight >= 0.01f) :
+      cancel ? (returned != 80 || jumped >= 0) : (jumped != 180 || returned <= jumped || !crouch || maxHeight < 20))
     fail(Kind::Stand, returned, "GTA charge release/cancel/landing sequence");
-  std::printf("gta_charge: cancel%d entry%d loop%d jump%d handback%d height%.2f\n",
-              cancel, charged, crouch, jumped, returned, maxHeight);
+  std::printf("gta_charge: mode%d entry%d loop%d jump%d handback%d height%.2f\n",
+              mode, charged, crouch, jumped, returned, maxHeight);
 }
 #endif
 
@@ -506,8 +508,9 @@ int main(int argc, char** argv) {
     traversalScenario(argv[5], argv[3], false);
     traversalScenario(argv[5], argv[3], true);
     chargeScenario(argv[5], argv[3]);
-    gtaChargeScenario(argv[5], argv[3], false);
-    gtaChargeScenario(argv[5], argv[3], true);
+    gtaChargeScenario(argv[5], argv[3], 0);
+    gtaChargeScenario(argv[5], argv[3], 1);
+    gtaChargeScenario(argv[5], argv[3], 2);
   }
 #endif
   return 0;

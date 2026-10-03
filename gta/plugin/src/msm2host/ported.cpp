@@ -342,11 +342,7 @@ public:
     }
 
     bool ground(bool first, float dt, const Pad& pad, const Seed& s, World& world) override {
-        if (first) {
-            const bool cancelledCharge = groundChargeCancelled_;
-            reset(s, world);
-            groundChargeCancelled_ = cancelledCharge;
-        }
+        if (first) reset(s, world);
         onGround_ = true;
         world_ = &world;
         cq_.world = &world;
