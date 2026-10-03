@@ -1625,6 +1625,17 @@ SBS814f1c5bc retains recorded dt precision: original504 f64 samples and429 produ
 rows have0 byte/float32-button differences; five cache cases pass. Daily recording remains active
 with frozen2769 hooks, run14 waits for the completed audited corpus, and the prior32-session pin
 remains current. No motion, full-suite or Feel acceptance claim; Swing/charge failures are retained.
+## 2026-10-04 01:43 — Preserve native graph failures in verification reports (msm2-harness)
+
+Verifier eaf85716c recognizes native graph successful/total counters that the prior checks/mismatches
+parser omitted. Ten graph formats, six legacy conventions and invalid-ratio rejection pass; all32
+saved graph logs independently yield63210 checks/2746 mismatches,27 FAIL/5 PASS instead of18 EMPTY/
+14 PASS. Nine old rc0 sessions explicitly failed entity-pose counters. Historical results/log SHA
+are unchanged, no replay/runtime change or acceptance promotion. Fresh run14 will pin this parser.
+Source9-sheet reviewed for the ongoing nightly: Peter stands/crouches/clings, Miles hangs, with two
+occluded/offscreen samples retained and estimated map labels. No matched Game/Feel evidence.
+Logs docs/log/{msm2-harness,testset-verify}.md; scratch/testset-verify/graph-counter-parser/check.json.
+
 2026-10-04 01:23 anim-blend: native retained Graph phase-only wrapper and emitted subtree offsets ported.
 Original28d4560 bit4 native+portable each40k updates/59,984 active clocks0; query3.282M0 each, emitted-offset
 blend2.073M0 each. Shared build pending; actual retained pose/event replay consumer still pending.

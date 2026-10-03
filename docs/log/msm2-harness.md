@@ -84,6 +84,23 @@ unchanged; original historical table retained. No numeric, per-run status or Fee
 Evidence: scratch/testset-verify/evidence-labels/{check.json,table.txt}. Daily/run14 remain the only
 required owned jobs; next fresh suite will freeze whichever published source it selects.
 
+## 2026-10-04 01:43 — Native graph reporting and source contact review
+
+Inherited verifier eaf85716c now parses graph_test.cpp's final successful/total match/bit-exact
+counters, multiple counters per line and positive unsupported-update failures. Ten graph formats,
+six unchanged legacy formats and invalid-ratio rejection pass. Independent parsing of32 saved
+run13 graph logs gives63210 checks/2746 mismatches,27 FAIL/5 PASS (old18 EMPTY/14 PASS), including
+nine rc0 entity-pose failures whose old binary exit gate omitted them. Original results/logs remain
+unchanged; no graph replay/runtime change. Fresh run14 will freeze the published parser.
+
+Partial prepublication metadata/state/clock/map audit now covers28 completed sessions/60874 native
+frames/66255 video rows. All3652 missing mapped rows remain explicit. Viewed9 actual source frames
+from completed Peter/Miles captures: Peter stands/crouches/clings to façades, Miles hangs, two
+occluded/offscreen views retained. Labels use actual source video IDs and estimated script mapping;
+no native present-row guarantee, matched Game/SBS or Feel claim. Evidence:
+scratch/msm2-harness/daily-1004-review/{sheet.jpg,frames.json} and daily-1004-prepublication.json;
+scratch/testset-verify/graph-counter-parser/check.json. Daily1698001/run14waiter1652002 remain live.
+
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
 - `harness/run-msm2.sh`: own headless gamescope on the RTX 5090 (`--prefer-vk-device 10de:2b85`,

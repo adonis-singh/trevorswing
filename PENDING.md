@@ -27,10 +27,13 @@ Table:`data/scratch/testset-verify/ec09172/table.txt`. Five numeric failures wer
 AirTrick/SwingKick fixes subsequently pass on `d9dc453d`:15,577/17,079 checks,zero mismatches. Remaining
 animation/Zip failures and old input gaps stay explicit in `data/scratch/testset-verify/current-failures`.
 Full replay run13 on immutable `112749e5` completed all32 pinned paths and266 replay tests in13648s:
-244 non-failing differential results (172 complete-positive,72 partial coverage),15 zero-check,
-seven failing tests (118 failed session results),20,381,008,411 checks/
-29,650 mismatches. Unchanged run-once oracles skipped. Original table/logs:`data/scratch/testset-verify/112749e`;
-coverage-only reclassification:`data/scratch/testset-verify/evidence-labels` (original results SHA unchanged).
+The original parser reported244 non-failing differential results,15 zero-check,seven failing tests
+(118 failed session results),20,381,008,411 checks/29,650 mismatches. Read-only coverage/graph-counter
+audits now give172 complete-positive,72 partial,14 zero-check,eight failing tests (145 failed session
+results),20,381,071,621 recognized checks/32,396 mismatches; graph adds63210 checks/2746 mismatches
+previously omitted,including nine rc0 pose failures. Unchanged run-once oracles skipped. Original
+table/logs:`data/scratch/testset-verify/112749e`; audits:`evidence-labels` and `graph-counter-parser`
+under `data/scratch/testset-verify` (original results SHA unchanged; no replay).
 Animation/old-schema/Zip failures remain explicit; no Feel acceptance. The set lacks repaired
 late ground/mover/audio/graph-entry inputs; short dev takes cover them without replacing this pin.
 Repaired air-tricks route passes full-union dev capture (nine tricks/no Swim). The Oct4/00:05 daily
