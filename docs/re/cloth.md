@@ -120,6 +120,35 @@ including original allocator/default initialization and first owned Arachnight
 creation config (5025 hero calls,identified by model remap; NPC calls excluded).
 Full creation replay remains10048/0. Logs scratch/anim-blend/cloth-config.
 
+### Hero gravity and wind controls
+
+`HeroGravityUpdate` ports106c260, preserving component+50's higher bits. Bit0
+is actor-axis gravity (106c150/106c140 messages); bit1 is read each frame from
+TM+801 bit1 (11387c0). Entering that TM mode emits world{+0,-9.8,+0}; remaining
+in it emits no setter. With neither bit, use{-0,-9.8,-0} in root joint b11bab9.
+Actor-axis mode divides Y/Z basis by instance+74/+78 positive scales (else0),
+normally uses-Z,controller vf12 flag40000 chooses+Y,else10000 chooses-Y; multiply
+by9.8. Absent actor uses the native identity. ModelsPlaced106c160 independently
+emits world{+0,-9.8,+0}. Callers provide the actual TM/controller/actor inputs;
+fan out a command to body and native SkinManager parts. No command preserves
+each simulation's previous gravity. Wind messages1162690..26c0 set/clear bits1/2;
+Start alone wakes update10 through29ba9f0. HeroWindUpdate still returns sleep.
+
+`Rig::setGravity(...,false)` clears joint-space tracking and calls existing
+translated2bdf700 to update all simulation parameters,matching2bdf5a0. World
+mode does not write the record's stale joint source+ a4/b0. clearJointGravity
+only removes tracking,preserving loaded world parameters when a snapshot does
+not carry a world setter. The creation take's first hero fill has bb=cc/a4=0;
+subsequent5024 fills have bb=2 and the root source. a4 must never be guessed as
+world gravity. Native oracle calls identity initializer294fa0 before using the
+no-actor branch; the executable file contains only its first diagonal1.
+
+Shared982c05c9 original manager:1.2M frames/4,262,166 target commands,20,034,644
+checks/0;62,054 no-write frames. Random/special scales/bases,both float modes,
+all wind callbacks and body/part outputs tested. Cloth root/world cycles300
+frames/16,058,400 words exact; creation10048/0; wind-source regression5,273,907/0.
+Runtime frame control/cloth application and captured world-gravity changes remain open.
+
 +0 root, +0x40 previous root, +0x80/+0x88 QST buffers (0x28 per transform: T, Q, S), +0x90 teleport distance
 squared (config [model instance +0xd0] +4), +0x94 handle, +0x98 joint 0 world position, +0xb4 instance count (every
 cloth data of the container), +0xb6 active count, +0xbb flags (config byte | 0x44), +0xbc/+0xbd/+0xc0 config bytes,

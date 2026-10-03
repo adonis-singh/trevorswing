@@ -887,6 +887,13 @@ actor-component reader/assets PASS. Creation replay10048/0 unchanged,warm-up
 300 frames/16,058,400 float words exact. Linux/Windows PASS; runtime cloth frame
 control/application pending. Evidence scratch/anim-blend/cloth-config.
 
+2026-10-03 19:43 anim-blend: shared982c05c9 HeroClothGravityManager+wind message
+controls20,034,644 native checks/0 over1.2M chained frames,4,262,166 target
+commands and62,054 exact no-write frames. World gravity now reaches native
+simulation parameters; root/world cycles300 frames/16,058,400 words0,cape
+creation10048/0,wind-source5,273,907/0. Linux/Windows PASS;runtime control inputs
+and cloth-before-skinning remain pending. docs/log/anim-blend.md.
+
 2026-10-03 19:07 msm2-harness: full replay run13 on immutable112749e5 completed all32 pinned
 testset.1003-0354 sessions,266 tests/8512 jobs in13648s.244 differential tests pass,15 have no checks,
 seven fail (118 session results);20,381,008,411 checks/29,650 mismatches. Animation/legacy schema/Zip

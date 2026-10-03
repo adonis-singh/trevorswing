@@ -1115,3 +1115,30 @@ fixed ownership selection,no tolerance change. Native allocator's memset is
 an explicit CRT boundary. Assets PASS; warm-up cloth300 frames/16,058,400
 words exact; creation cloth_take10048/0 unchanged. Logs cloth-config/oracle4,
 assets2,cloth,take2.log. Cloth frame hosting/control/wind lifecycle remains open.
+
+## 2026-10-03 19:43 — hero gravity control and actual world simulation setter
+
+Native HeroClothGravityManager106c260 is ported with explicit TM+801 bit1,
+scaled actor matrix/YZ scale and controller vf12 flag inputs. Preserve high
+component flags; root-space default,actor-axis direction,TM world transition
+and no-write repeats match. ModelsPlaced106c160 resets world gravity. Wind
+callbacks1162690..26c0 preserve unrelated flags and only Start wakes update10.
+
+This exposed an existing Rig::setGravity(false) omission:joint tracking cleared
+but simulation gravity never changed. Exported existing lifted2bdf700 through
+Calls; it writes every native simulation parameter. World mode retains the
+record's joint-space a4/b0. clearJointGravity removes tracking without inventing
+a world input from stale a4. Capture replay now uses it when bb bit2 is absent;
+first hero frame2619 has cc/a4=0,then all5024 frames have bit2/root -9.8.
+
+Shared982c05c9 Linux/all-targets and Windows PASS. Original manager chained
+1.2M frames/4,262,166 target commands:20,034,644 checks/0,both float modes,
+random/special actor/scales/controller/TM inputs;62,054 held world-mode frames.
+Initial oracle lacked identity Cinitializer294fa0 (file only first diagonal1);
+running the original initializer fixed no-actor comparisons without numeric
+port changes. Native/translated root/world cycle300 frames16,058,400 words0;
+wind source5,273,907/0; creation cloth_take10048/0. Incorrect initial replay
+using a4 as world input failed5024 frames; retained failing logs,corrected input
+space restored all10k checks. Logs cloth-gravity/{control3,cycles3,take3,wind}.log.
+Renderer/traversal must supply native state/control inputs before runtime cloth
+claim. No render/Feel result. Suit teardown and extra message routes remain open.
