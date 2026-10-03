@@ -12,6 +12,8 @@ gd::run::GameMemory memory;
 std::vector<uint64_t> extra;
 bool tracing = false;
 uint64_t liftSite = 0, liftTarget = 0;
+// The loader also reads TLS +0x15c78 (dependency stack, 0x1f119f6), beyond the physics replay block.
+alignas(16) uint8_t loaderTls[0x20000];
 
 void fault(int signal, siginfo_t* info, void* context) {
     auto& gr = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
@@ -159,9 +161,9 @@ int main(int argc, char** argv) {
         for (auto& w : globals) std::memcpy(reinterpret_cast<void*>(w.lo), w.pristine.data(), w.pristine.size());
         for (uint64_t a : extra) memory.read(a, reinterpret_cast<uint8_t*>(a));
         std::memset(stack + 0x1000, 0, 0x80000);
-        std::memset(gTlsBlock, 0, sizeof gTlsBlock);
-        gTlsBlock[0x638] = 1;
-        useTls(reinterpret_cast<uint64_t>(gTlsBlock));
+        std::memset(loaderTls, 0, sizeof loaderTls);
+        loaderTls[0x638] = 1;
+        useTls(reinterpret_cast<uint64_t>(loaderTls));
         syscall(SYS_arch_prctl, ARCH_SET_GS, reinterpret_cast<uint64_t>(gTeb));
         tse::simd::setcsr(tse::kGtaMxcsr);
         std::vector<tse::bounds::ResourcePage> mapPages;
@@ -196,8 +198,11 @@ int main(int argc, char** argv) {
             std::fclose(f);
             f = std::fopen((std::string(argv[4]) + ".icalls").c_str(), "w");
             if (!f) return 2;
-            for (auto [site, target] : gd::run::g_icalls_call)
-                std::fprintf(f, "SITE %lx %lx\n", (unsigned long)site, (unsigned long)(target - gd::g_exe.base));
+            for (auto [site, target] : gd::run::g_icalls_call) {
+                if (target - gd::g_exe.base < gd::g_exe.size)
+                    std::fprintf(f, "%lx rva %lx\n", (unsigned long)site, (unsigned long)(target - gd::g_exe.base));
+                else std::fprintf(f, "%lx %lx\n", (unsigned long)site, (unsigned long)target);
+            }
             std::fclose(f);
         }
         if (stopped) {
