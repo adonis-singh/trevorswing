@@ -300,6 +300,9 @@ MSABI uint64_t stub_enqueue(uint64_t job) {
 constexpr uint64_t kJobStack = 0x1000;
 bool g_job_pending;
 std::vector<std::vector<uint8_t>> g_before_jobs;  // each post dump's range before the jobs ran
+uint8_t* mapped_dump(uint64_t address) {
+  return reinterpret_cast<uint8_t*>(in_live(address) ? g_exe.base + address - g_live : address);
+}
 void prepare_jobs(const ts::Call& c) {
   g_job_pending = false;
   g_before_jobs.clear();
@@ -322,7 +325,7 @@ void prepare_jobs(const ts::Call& c) {
     g_job_pending |= *(const uint32_t*)(j + 0xa0) != recorded + 1;
   }
   for (auto* post : memory_dumps(*c.post))
-    g_before_jobs.emplace_back((const uint8_t*)post->addr, (const uint8_t*)post->addr + post->data.size());
+    g_before_jobs.emplace_back(mapped_dump(post->addr), mapped_dump(post->addr) + post->data.size());
 }
 
 // Heap pages of the snapshot and of the dumps, mapped once per call: snapshot bytes first (with --memory, memory.bin's
@@ -544,7 +547,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
   heap.insert(heap.end(), calls_heap.begin(), calls_heap.end());
   Memory m;
   m.map(snap, heap);
-  auto dst = [](uint64_t live) { return in_live(live) ? (uint8_t*)(g_exe.base + (live - g_live)) : (uint8_t*)live; };
+  auto dst = mapped_dump;
   auto apply = [&](const ts::Dump* d) {
     std::memcpy(dst(d->addr), d->data.data(), d->data.size());
     rebase(dst(d->addr), d->data.size(), d->addr);
@@ -1028,7 +1031,7 @@ int main(int argc, char** argv) {
     for (auto* post : memory_dumps(*c.post)) {
       size_t pi = post_i++;
       std::string label = label_of(c, post->id);
-      std::vector<uint8_t> got((const uint8_t*)post->addr, (const uint8_t*)post->addr + post->data.size());
+      std::vector<uint8_t> got(mapped_dump(post->addr), mapped_dump(post->addr) + post->data.size());
       if (label == "crt") std::memcpy(&got[0x1c], &wine_rand_seed(), 4);
       std::vector<uint8_t> want(post->data.begin(), post->data.end());
       rebase(want.data(), want.size(), post->addr);
