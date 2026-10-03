@@ -60,6 +60,8 @@
 namespace {
 
 bool g_port_running = false;
+bool g_port_boot_call = false;
+struct PortableBranchStop {};
 uint64_t g_port_unreached = 0;
 std::optional<uint64_t> g_port_bad_target;  // with g_port_unreached the site: an indirect call to an untranslated target
 sigjmp_buf g_port_jmp;
@@ -76,12 +78,14 @@ void liftBadTarget(uint64_t site, uint64_t target) {
   }
   g_port_unreached = site;
   g_port_bad_target = target;
+  if (g_port_boot_call) throw PortableBranchStop{};
   siglongjmp(g_port_jmp, 1);
 }
 void liftUnreached(uint64_t rva) {
   if (!g_port_running) std::abort();
   g_port_unreached = rva;
   g_port_bad_target.reset();
+  if (g_port_boot_call) throw PortableBranchStop{};
   siglongjmp(g_port_jmp, 1);
 }
 
@@ -93,7 +97,7 @@ using namespace gd::run;
 std::vector<uint64_t> g_port_jobs;  // integrator jobs the translation submitted
 std::optional<uint32_t> g_port_result;
 // Actual callback return ABI: signal vf118 is AL; post/pre/frame callbacks write EAX.
-const std::map<uint64_t, uint32_t> kReturnMasks={{0x16d7130,0xffffffff},{0x16df820,0xffffffff},{0x16d43c0,0xffffffff},{0x16e0140,0xff},{0x16d5c20,0xff},{0x16df240,0xffffffff},{0x16d5ba0,0xffffffff},
+const std::map<uint64_t, uint32_t> kReturnMasks={{0x16d7130,0xffffffff},{0x16df820,0xffffffff},{0x16d5bf0,0xffffffff},{0x16d43c0,0xffffffff},{0x16e0140,0xff},{0x16d5c20,0xff},{0x16df240,0xffffffff},{0x16d5ba0,0xffffffff},
     {0x165d590,0xffffffff},{0x166e2f0,0xffffffff},{0x1670b10,0xffffffff},{0x1670bd0,0xffffffff},
     {0x168e950,0xffffffff},{0x16952f0,0xffffffff},{0x1695d20,0xffffffff},{0x164fa10,0xffffffff},{0x6d6340,0xff}};
 
@@ -115,6 +119,7 @@ const std::map<uint64_t, Port> kPorts = {
     {0x1695d20, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::exitSignals(rsp, r.rcx); }},
     {0x16d7130, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingAAPre(rsp, r.rcx); }},
     {0x16df820, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingAAFrame(rsp, r.rcx); }},
+    {0x16d5bf0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingADFrame(rsp, r.rcx); }},
     {0x16d43c0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingADPre(rsp, r.rcx); }},
     {0x16e0140, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingAASignals(rsp, r.rcx); }},
     {0x16d5c20, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingADSignals(rsp, r.rcx); }},
@@ -1204,13 +1209,27 @@ int main(int argc, char** argv) {
           for (unsigned i=0;i<4;++i) std::memcpy(registers.xmm[i].data(), r.xmm[i], 16);
           registers.gpr[1]=r.rcx; registers.gpr[2]=r.rdx;
           registers.gpr[8]=r.r8; registers.gpr[9]=r.r9;
-          tse::boot::runCallback(rsp, G(rva), registers);
-          if (kReturnMasks.count(rva)) g_port_result = registers.gpr[0] & kReturnMasks.at(rva);
+          // A portable unobserved branch must unwind boot's retained callback owner.
+          // The legacy siglongjmp guard would leak that owner and abort provider teardown.
+          g_port_boot_call = true;
+          try { tse::boot::runCallback(rsp, G(rva), registers); }
+          catch (const PortableBranchStop&) { unreached = true; }
+          g_port_boot_call = false;
+          if (!unreached && kReturnMasks.count(rva)) g_port_result = registers.gpr[0] & kReturnMasks.at(rva);
         } else kPorts.at(rva)(rsp, r, a.arg5);
         for (uint64_t j : g_port_jobs) tse::veh::integrateJob(rsp - kJobStack, j);
       }
       g_in_call = false;
       g_port_running = false;
+      g_port_boot_call = false;
+      if (taskBoot && port_faulted) {
+        // A native signal cannot unwind the active C++ callback. Fail the isolated replay
+        // process immediately rather than attempting to remove a still-retained provider.
+        std::fprintf(stderr, "frame %lu: boot task replay faulted at %#lx; callback cannot unwind\n",
+                     (unsigned long)c.frame, (unsigned long)g_fault_addr);
+        std::fflush(nullptr);
+        _exit(2);
+      }
       port_calls++;
       if (unreached && g_port_bad_target) port_bad_targets[{g_port_unreached, *g_port_bad_target}]++;
       else if (unreached) port_unreached[g_port_unreached]++;

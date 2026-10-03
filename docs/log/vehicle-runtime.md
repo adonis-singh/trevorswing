@@ -214,3 +214,37 @@ Retarget is already ported; native task/seat/MoVE/IK timing and Game/world boot 
   seat/physics/Game integration and matching driving images remain unverified.
 - Evidence:data/scratch/vehicle-runtime/driving/{history-shared,boot-bindings/shared},
   entry/exit-decision/shared and driving/control-history/shared (failed first replay).
+
+## 2026-10-04 00:18 — captured device exit branches and AD frame
+
+`exit-device-history-1003` is the harness's physical-device take: 637 frames,
+24 actual Y rows, 1,202 paired native enter/exit callback records, no forced tasks.
+On shared `da43b58bf8a83cabd2badb94e8038cfdce9a566d`, three exit callbacks have
+421 calls / 1,684 port-versus-original and original-versus-recording checks,
+zero differences. Four entry callbacks have 3,124 original-versus-recording
+checks with zero differences, but the previous port reaches uncovered branches
+at `1ec5cc9`, `162d4b3` and `4d7620`; the new original instruction traces extend
+the existing translation without removing the older trace union.
+
+Native AD frame `16d5bf0` has 180 recorded calls. Every captured ped is mode2,
+so the native branch returns zero without evaluating MoVE. Its public API and
+21st `BootVehicleBindings` root preserve that branch and retain explicit stops
+for unobserved branches. `1634bd0` remains one exported MoVE body in the task
+translation. No driving pose, hand/foot IK or Game driving result is claimed.
+
+Nested exit-decision controller pre-inputs and stable, same-thread bracketing
+TLS remove the release-frame disagreement; the press frame582 still differs
+(native5 versus recorded1, task+144 changes0→40). Actual timed/edge query returns
+match their nested recorded returns. No recorded post-state or return answer is
+fed to the port. The missing current child state remains an input-gap diagnosis.
+Native trace: 1,542 executed instructions / 18 indirect targets; covered relift
+retains the existing negative-path corpus. Evidence:
+`data/scratch/vehicle-runtime/entry/native-exit/{nested-shared,device-entry-traces}`.
+
+The replay's portable boot path now unwinds an unobserved branch with an
+exception, allowing the retained callback owner to release. The former
+`siglongjmp` bypassed that owner's destructor and aborted provider teardown.
+An isolated changed-unit check against the pinned shared libraries reports the
+same 196 calls / 61 unobserved sites and exits1 instead of aborting134; native
+recorded784/0 remains exact. Guard evidence: `native-exit/guard-dev`. Syntax and
+recipe shell checks pass. Shared coverage replay is the next check.

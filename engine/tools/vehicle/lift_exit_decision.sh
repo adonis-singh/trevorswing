@@ -9,7 +9,8 @@ args=(164fa10 exitDecision 'rcx:ptr,rdx:ptr->eax' --export 164fa10 --export 6d74
       --extern 1b806f0 --extern 4f0c30 --extern 6d6340
       --call '701cb0=tse::traffic::CallTrafficService(c,G(0x701cb0),{entry_rsp});'
       --executed "$T/drv_exit_decision_exit-history-1003.txt"
-      --executed "$T/drv_exit_decision_exit-device-history-1003.txt")
-args+=($(python3 engine/tools/traffic/icall_sites.py "$T/drv_exit_decision_exit-history-1003.txt.icalls" "$T/drv_exit_decision_exit-device-history-1003.txt.icalls"))
+      --executed "$T/drv_exit_decision_exit-device-history-1003.txt"
+      --executed "$T/drv_exit_decision_exit-device-history-1003_nested.txt")
+args+=($(python3 engine/tools/traffic/icall_sites.py "$T/drv_exit_decision_exit-history-1003.txt.icalls" "$T/drv_exit_decision_exit-device-history-1003.txt.icalls" "$T/drv_exit_decision_exit-device-history-1003_nested.txt.icalls"))
 python3 engine/tools/lift.py "${args[@]}" > "$vehicle_decision_out"
 mv "$vehicle_decision_out" engine/src/vehicle/exit_decision.inc
