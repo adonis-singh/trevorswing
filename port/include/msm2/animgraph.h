@@ -43,7 +43,7 @@ struct GroupEntry {
   std::vector<uint32_t> variants;                   // clip lookup keys, one is picked at random
 };
 
-// A clip event of one of the payload types the swing processor queries (anim/graph_data.py EVENT_TYPES).
+// A clip event queried by native traversal processors (anim/graph_data.py EVENT_TYPES).
 struct ClipEvent {
   uint32_t type = 0;   // payload class hash
   uint32_t group = 0;

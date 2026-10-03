@@ -79,8 +79,11 @@ class TocIndex:
         return self.t.extract(int(self.order[j]))
 
 
-# Payload types of the events the swing processor (SwingProc_InitAnim 0x132b040) and the point launch query.
+# Payload types queried by native traversal processors and the hero transition window (0x1456490).
 EVENT_TYPES = {
+    0xAD5D536A,  # AllowHeroTransitionEvent, AllowedTransitions field 0x6B90827D
+    0x74AFCC3F,  # LockHeroTransitionEvent
+    0xCFA2C928,  # UnlockHeroTransitionEvent
     0x3BFF28C9,  # AllowEarlyTransitionEvent
     0xA959982C,  # SwingAllowKickEvent
     0xBE47E933,  # SwingAllowFlopEvent
