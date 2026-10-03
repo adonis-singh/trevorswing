@@ -21,6 +21,7 @@ void callTaskRelease(LiftCpu& cpu, uint64_t routine, uint64_t entryRsp) {
 #include "task_cleanup.inc"
 #include "task_construction.inc"
 #include "entry_callbacks.inc"
+#include "exit_decision.inc"
 }
 uint64_t constructEnterTask(uint64_t rsp, uint64_t task, const EnterTaskInput& input) {
     const uint64_t parameters = reinterpret_cast<uint64_t>(input.parameters.data());
@@ -59,5 +60,9 @@ uint32_t enterFrame(uint64_t rsp, uint64_t task) {
 }
 uint32_t enterSignals(uint64_t rsp, uint64_t task) {
     return f165d590::enterSignals(rsp, reinterpret_cast<const void*>(task));
+}
+uint32_t exitDecision(uint64_t rsp, uint64_t task, uint64_t ped) {
+    return f164fa10::exitDecision(rsp, reinterpret_cast<const void*>(task),
+                                 reinterpret_cast<const void*>(ped));
 }
 }  // namespace tse::veh

@@ -9,6 +9,7 @@ args=(165d590 enterPre 'rcx:ptr->eax'
       --entry '166e2f0=enterPost=rcx:ptr->eax'
       --entry '1670b10=enterFrame=rcx:ptr->eax'
       --entry '1670bd0=enterSignals=rcx:ptr->eax'
+      --export 1b806f0 --export 4f0c30 --export 6d6340
       --follow --open-sites --rsp-arg --gs gTeb --vtables-global --extern 16156b0 --extern 16157e0)
 for routine in 1392b0 139650 33580 33f90 33e90 8ba40 701cb0 138150 1381b0; do
     args+=(--call "$routine=tse::traffic::CallTrafficService(c,G(0x$routine),{entry_rsp});")
@@ -21,6 +22,7 @@ for name in drv_enter_pre drv_enter_post drv_enter_frame drv_enter_signals; do
     args+=(--executed "$T/$name.trace")
     traces+=("$T/$name.trace.icalls")
 done
+args+=(--executed data/scratch/vehicle-runtime/entry/exit-decision/native.trace)
 args+=($(python3 engine/tools/traffic/icall_sites.py "${traces[@]}"))
 python3 engine/tools/lift.py "${args[@]}" > "$vehicle_callbacks_out"
 mv "$vehicle_callbacks_out" engine/src/vehicle/entry_callbacks.inc

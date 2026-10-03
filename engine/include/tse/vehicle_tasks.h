@@ -38,4 +38,8 @@ uint32_t enterPre(uint64_t rsp, uint64_t task);      // 165d590, vf+a8
 uint32_t enterPost(uint64_t rsp, uint64_t task);     // 166e2f0, vf+b0
 uint32_t enterFrame(uint64_t rsp, uint64_t task);    // 1670b10, vf+f0
 uint32_t enterSignals(uint64_t rsp, uint64_t task);  // 1670bd0, vf+118
+// Native164fa10 in-vehicle decision: returns the native integer code and may update task+144/+14c.
+// task is the actual current in-vehicle task, ped its owning ped; consumes native control/history/world state.
+// Captured exit-history branches only; an unobserved request path fails explicitly rather than forcing exit.
+uint32_t exitDecision(uint64_t rsp, uint64_t task, uint64_t ped);
 }  // namespace tse::veh
