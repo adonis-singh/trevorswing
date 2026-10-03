@@ -68,4 +68,17 @@ struct CompletionServices {
 };
 void collisionCompletion(uint64_t rsp, CompletionServices& services);
 
+struct FrameServices {
+    virtual ~FrameServices() = default;
+    // Defined native inputs only; scalar XMM slots are raw float bits. Returns RAX. All calls
+    // are required, including TLS static initialization and the final140e760 tail call.
+    virtual uint64_t call(uint64_t rsp, uint64_t target, uint64_t rcx = 0, uint64_t rdx = 0,
+                          uint64_t r8 = 0, uint32_t xmm0 = 0, uint32_t xmm1 = 0,
+                          uint32_t xmm2 = 0) = 0;
+};
+// Complete CPhysics1049720 frame ordering. teb is the caller's actual GTA-layout thread state.
+// Entity1047ef0, simulator1049a80 and write-back1049b30 run once per selected slice, with
+// native level flags and live globals. Requires initialized world/physics objects, not a snapshot.
+void physicsFrame(uint64_t rsp, uint64_t teb, FrameServices& services);
+
 } // namespace tse::physics

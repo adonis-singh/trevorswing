@@ -1,4 +1,5 @@
 #include "tse/physics_update.h"
+#include <bit>
 #include "../../core/lifted/runtime.h"
 
 namespace tse::physics {
@@ -22,9 +23,13 @@ namespace {
 thread_local UpdateServices* updateHost = nullptr;
 thread_local SliceServices* sliceHost = nullptr;
 thread_local CompletionServices* completionHost = nullptr;
+thread_local FrameServices* frameHost = nullptr;
+thread_local const uint8_t* frameTeb = nullptr;
+uint32_t bits(simd::f32x4 value) { return std::bit_cast<uint32_t>(simd::cvtss_f32(value)); }
 #include "update.inc"
 #include "slice.inc"
 #include "completion.inc"
+#include "frame.inc"
 }
 
 void simulatorUpdate(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlice, UpdateServices& services) {
@@ -51,5 +56,15 @@ void collisionCompletion(uint64_t rsp, CompletionServices& services) {
     } scope;
     completionHost = &services;
     f1828060::liftedComplete(rsp);
+}
+void physicsFrame(uint64_t rsp, uint64_t teb, FrameServices& services) {
+    struct Scope {
+        FrameServices* prior = frameHost;
+        const uint8_t* priorTeb = frameTeb;
+        ~Scope() { frameHost = prior; frameTeb = priorTeb; }
+    } scope;
+    frameHost = &services;
+    frameTeb = reinterpret_cast<const uint8_t*>(teb);
+    f1049720::liftedPhysicsFrame(rsp);
 }
 } // namespace tse::physics
