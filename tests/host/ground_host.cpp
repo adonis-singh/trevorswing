@@ -365,8 +365,11 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
     surfaces.frame(floor, state.position, host.dt);
     mover.step(host.dt);
     if (ground.state() == HostGround::State::RollLand) { ++rollFrames; rollDistance = mover.actor.r[3].z; }
-    if (!(std::fabs(mover.actor.r[3].y) < 0.01f && mover.actor.r[1].y > 0.999f))
+    if (!(std::fabs(mover.actor.r[3].y) < 0.01f && mover.actor.r[1].y > 0.999f)) {
+      std::fprintf(stderr, "landing %s/%s frame %d: pos %.8g %.8g %.8g, up %.8g\n", hero, rolling ? "roll" : "jump", f,
+                   mover.actor.r[3].x, mover.actor.r[3].y, mover.actor.r[3].z, mover.actor.r[1].y);
       fail(Kind::Stand, f, "landing leaves the floor or tilts");
+    }
     if (!anim.heroGraph().Current(0)) fail(Kind::Stand, f, "landing has no native graph class");
   }
   if (idle < 1) fail(Kind::Stand, idle, "landing never returned to Idle");
