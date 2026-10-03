@@ -18,6 +18,8 @@ struct TrafficServices {
 };
 class TrafficServiceScope {
 public:
+    // One guest process at a time. Keep this binding alive until all queued native jobs have returned;
+    // boot's host worker threads share it. Nested test/service scopes restore the prior binding.
     explicit TrafficServiceScope(TrafficServices& services);
     ~TrafficServiceScope();
     TrafficServiceScope(const TrafficServiceScope&) = delete;

@@ -89,3 +89,15 @@
 - engine-ambient owns new boot fullCpu CallbackRegisters export and {entry_rsp} lifter placeholder; imports
   remain explicit required services. vehicle-runtime approved only fixture include/assignment transfer in
   vehicle_physics_replay.cpp; native CRT exports, input gates and driving replay logic remain unchanged.
+
+- Regenerated seven trees with published9e5e1681b {entry_rsp} CALL/tail expansion; syntaxPASS (vehicle
+  replay needed its usual port/include search path). Exported population workers keep the supplied fullCpu.
+  BootTrafficServices uses published CallbackRegisters direct/import APIs; binding is process-wide atomic
+  and must outlive native jobs/worker threads. No fixture fallback in production. Shared publication and
+  regression pending. Worker callbacks f02a30/94ec30 remain absent from boot dispatcher; handed off.
+- PopulationResults f03640 ports the live manager/bitmap scan, callback-mutated counts, eligibility flags,
+  48-byte rows and SIMD-refined mean. Native intelligencef69bd0 and velocity vf388 remain required; pure
+  atan2 reuses exact CRT. Native oracle pending shared build. f03510 oracle controls result service directly
+  now that the production router dispatches actual f03640. Wrong test IAT slot corrected5122640→5122644
+  from f036a2 RIP+disp before any native test run; no runtime fix/tolerance change.
+- Notice21:00 scratch pending_lift.py+relift.sh removed21:34 after30min/no objection,unused jobs finished.

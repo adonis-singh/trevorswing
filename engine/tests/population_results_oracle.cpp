@@ -62,7 +62,7 @@ int main(int argc,char** argv) {
     const auto image=pe::map(argv[1]);base=image.base;resultsTarget=G(0xf03640);
     auto* code=(uint8_t*)G(0xf69bd0);code[0]=0x48;code[1]=0xb8;
     wr<uint64_t>((uint64_t)code+2,(uint64_t)&resultsCall);code[10]=0xff;code[11]=0xe0;
-    wr<uint64_t>(G(0x5122640),(uint64_t)&nativeAtan2);
+    wr<uint64_t>(G(0x5122644),(uint64_t)&nativeAtan2);
     alignas(16) static std::array<uint8_t,1<<16> stack{};resultsRsp=(uint64_t)stack.data()+stack.size()-0x108;
     std::vector<Span> spans;
     for(auto [r,n]:std::array<std::pair<uint32_t,unsigned>,2>{{{0x439d750,0x230},{0x435f240,8}}})

@@ -6,6 +6,7 @@
 // translations that call these share one rand seed and one TEB (core/lifted/teb.h).
 
 #include <cmath>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -20,19 +21,20 @@
 namespace tse::traffic {
 
 namespace {
-thread_local TrafficServices* trafficServices = nullptr;
+std::atomic<TrafficServices*> trafficServices{nullptr};
 }
 
 // The lifter supplies CALL's pushed slot or JMP's existing slot; do not infer it from memory or a trace.
 void CallTrafficService(LiftCpu& cpu, uint64_t target, uint64_t entryRsp, bool import) {
-    if (!trafficServices) {
+    auto* services=trafficServices.load(std::memory_order_acquire);
+    if (!services) {
         std::fprintf(stderr,"traffic: native service not bound for %s %#llx\n",import?"import":"call",
                      (unsigned long long)target);
         std::abort();
     }
     const auto callerRsp=cpu.g[4];
     cpu.g[4]=entryRsp;
-    trafficServices->call(cpu,target,import);
+    services->call(cpu,target,import);
     if (cpu.g[4]!=entryRsp) {
         std::fprintf(stderr,"traffic: native service changed its entry stack pointer\n");
         std::abort();
@@ -52,10 +54,9 @@ namespace {
 
 }  // namespace
 
-TrafficServiceScope::TrafficServiceScope(TrafficServices& services) : prior_(trafficServices) {
-    trafficServices=&services;
-}
-TrafficServiceScope::~TrafficServiceScope() {trafficServices=prior_;}
+TrafficServiceScope::TrafficServiceScope(TrafficServices& services)
+    : prior_(trafficServices.exchange(&services,std::memory_order_acq_rel)) {}
+TrafficServiceScope::~TrafficServiceScope() {trafficServices.store(prior_,std::memory_order_release);}
 
 void PopulationJob(LiftCpu& cpu,uint64_t routine) {
     switch(liftCode(routine)) {
