@@ -28,6 +28,9 @@ struct ControlServices {
 // Requires at least 0x1720 bytes below rsp plus the callees' stack needs; buffers retain native addresses.
 void WorldControl(uint64_t rsp, ControlServices& services);
 
+// c7fa50: paused-world entity pass and optional phase2 zero-dt physics; preserves104ac00 tail slot.
+void PausedWorldControl(uint64_t rsp, ControlServices& services);
+
 // d8cc60 CPopCycle frame: live budget/counters, position selection and change notification. Its six
 // query/streaming/cycle callees remain mandatory; requires native stack space and boot-created state.
 void PopulationCycleUpdate(uint64_t rsp, ControlServices& services);

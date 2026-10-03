@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <span>
 #include <vector>
 #include "../../tests/math/pe.h"
 #include "tse/simd.h"
@@ -48,6 +49,10 @@ constexpr Site sites[]={
     {0xc512bb,0x33580},{0xc512d8,0x33580},{0xc512f5,0x33580},{0xc51312,0x33580},
     {0xc5132f,0x33580},{0xc5134c,0x33580},{0xc51369,0x33580},{0xc513a3,0x33580},{0,0x1178bc0}
 };
+constexpr Site pausedSites[]={{0xc7fa61,0xfed690},{0xc7fa76,0x275c00},{0xc7fa94,0x1003730},
+    {0xc7fa9c,0x1ef6480},{0xc7faa4,0x104abc0},{0xc7fab4,0x787720},{0,0x104ac00}};
+bool paused=false;
+std::span<const Site> callSites() {return paused?std::span<const Site>(pausedSites):std::span<const Site>(sites);}
 struct Event {
     uint64_t target,a,b,c,d,depth,after;uint32_t x;
     bool operator==(const Event&) const=default;
@@ -70,13 +75,13 @@ struct Services:tse::traffic::ControlServices {
         unsigned mask=0;
         switch(r) {
         case 0x15ccbe0:case 0x18d0:case 0xd7bb70:case 0x117f8f0:case 0x17c6950:case 0xc7fbf0:
-        case 0x1a0f2a0:case 0xc4b5a0:case 0x275c00:case 0x1ef6480:case 0xc81690: mask=1;break;
+        case 0x787720:case 0x104ac00:case 0x1a0f2a0:case 0xc4b5a0:case 0x275c00:case 0x1ef6480:case 0xc81690: mask=1;break;
         case 0xfed690:case 0x33580:mask=3;break;
         case 0xfed410:case 0x1003730:mask=7;break;
         case 0x1168aa0:mask=15;break;
         }
         events.push_back({target,mask&1?a:0,mask&2?b:0,mask&4?c:0,mask&8?d:0,controlStackRsp-rsp,
-            rsp==controlStackRsp?0:rd<uint64_t>(rsp)-base,r==0x15de6b0?x:0});
+            rsp==controlStackRsp?0:rd<uint64_t>(rsp)-base,r==0x15de6b0||r==0x104abc0?x:0});
         const auto local=controlStackRsp-0x1708;
         if(r==0xfed690 && a==0x40) {
             const int32_t counts[]={-1,0,1,3};const int32_t refs[]={-1,0,2,16};
@@ -113,16 +118,18 @@ extern "C" uint64_t __attribute__((ms_abi)) nativeMemset(uint64_t p,uint32_t byt
 }
 extern "C" uint64_t __attribute__((ms_abi)) controlNativeBody(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t rsp,uint32_t x) {
     const auto after=rsp==controlStackRsp?0:rd<uint64_t>(rsp)-base;
-    for(const auto& site:sites)if(site.after==after)return active->call(rsp,base+site.target,a,b,c,d,x);
+    for(const auto& site:callSites())if(site.after==after)return active->call(rsp,base+site.target,a,b,c,d,x);
     std::fprintf(stderr,"unrecognized control call return %#llx\n",(unsigned long long)after);std::exit(2);
 }
 uint64_t G(uint64_t rva) {return base+rva;}
 uint64_t liftCode(uint64_t p) {return p-base;}
 
 int main(int argc,char** argv) {
-    if(argc!=2)return 2;
-    const auto image=pe::map(argv[1]);base=image.base;controlNativeTarget=G(0xc50bf0);
-    for(const auto& site:sites)patch(G(site.target),(uint64_t)&controlNativeCall);
+    if(argc!=2&&argc!=3)return 2;
+    paused=argc==3&&std::strcmp(argv[2],"paused")==0;
+    if(argc==3&&!paused)return 2;
+    const auto image=pe::map(argv[1]);base=image.base;controlNativeTarget=G(paused?0xc7fa50:0xc50bf0);
+    for(const auto& site:callSites())patch(G(site.target),(uint64_t)&controlNativeCall);
     patch(G(0x2479f30),(uint64_t)&nativeMemset);
     wr<uint8_t>(G(0x241aa30),0xc3); // stack probe only; RAX remains native16d8, actual reserved stack supplied below
     alignas(16) static std::array<uint8_t,1<<20> stack{};
@@ -161,14 +168,16 @@ int main(int argc,char** argv) {
             heap.vehicles[i][0x188]=uint8_t((trial+i)&1);heap.vehicles[i][0xca2]=uint8_t((trial+i)%3);
         }
         for(auto& span:spans)std::memcpy(span.initial.data(),(void*)G(span.rva),span.initial.size());
-        const bool initializedLocals=rd<uint32_t>(G(0x2e97414))==0;
+        const bool initializedLocals=!paused&&rd<uint32_t>(G(0x2e97414))==0;
         auto beforeHeap=heap;
         std::memset((void*)(controlStackRsp-0x1710),0xa5,0x1710);
         Services native;native.scenario=trial;native.heap=&heap;active=&native;controlNativeRoot();
         const auto nativeHeap=heap;std::memcpy(nativeLocal.data(),(void*)(local+0x20),nativeLocal.size());
         for(auto& span:spans) {std::memcpy(span.after.data(),(void*)G(span.rva),span.after.size());std::memcpy((void*)G(span.rva),span.initial.data(),span.initial.size());}
         heap=beforeHeap;std::memset((void*)(controlStackRsp-0x1710),0xa5,0x1710);
-        Services port;port.scenario=trial;port.heap=&heap;tse::traffic::WorldControl(controlStackRsp,port);
+        Services port;port.scenario=trial;port.heap=&heap;
+        if(paused)tse::traffic::PausedWorldControl(controlStackRsp,port);
+        else tse::traffic::WorldControl(controlStackRsp,port);
         bool order=native.events==port.events, state=std::memcmp(&heap,&nativeHeap,sizeof heap)==0;
         // The special path never initializes these arrays and releases the entire frame before tail-calling
         // 1178bc0. The native observer then legally reuses that dead stack; none of it is live output.
@@ -189,7 +198,7 @@ int main(int argc,char** argv) {
         }
     }
     simd::setcsr(0x1f80);
-    std::printf("world-control20000 cases/%llu callbacks/%llu checks/%llu mismatches;queries%llu vehicle%llu tail%llu: %s\n",
-        (unsigned long long)calls,(unsigned long long)checks,(unsigned long long)bad,(unsigned long long)queries,
+    std::printf("%sworld-control20000 cases/%llu callbacks/%llu checks/%llu mismatches;queries%llu vehicle%llu tail%llu: %s\n",
+        paused?"paused: ":"",(unsigned long long)calls,(unsigned long long)checks,(unsigned long long)bad,(unsigned long long)queries,
         (unsigned long long)vehicleCalls,(unsigned long long)tailCalls,bad?"FAIL":"PASS");return bad?1:0;
 }

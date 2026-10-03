@@ -187,6 +187,22 @@ void WorldControl(uint64_t rsp, ControlServices& services) {
     }
 }
 
+void PausedWorldControl(uint64_t rsp, ControlServices& services) {
+    // c7fa50 savesRSI/reserves20 bytes; calls atentryRsp-30, final104ac00 is a tail onoriginalentryRsp.
+    const auto call=[&](uint32_t target,uint32_t after,uint64_t a=0,uint64_t b=0,uint64_t c=0,uint32_t x=0) {
+        wr<uint64_t>(rsp-0x30,G(after));return services.call(rsp-0x30,G(target),a,b,c,0,x);
+    };
+    call(0xfed690,0xc7fa61,0x10,0);
+    if(rd<uint32_t>(G(0x3e31acc))!=2)return;
+    if(const auto object=call(0x275c00,0xc7fa76,G(0x2e977e0))) {
+        call(0x1003730,0xc7fa94,rd<uint64_t>(G(0x4454660)),object,G(0x2e98380));
+        call(0x1ef6480,0xc7fa9c,object);
+    }
+    call(0x104abc0,0xc7faa4,0,0,0,0);
+    call(0x787720,0xc7fab4,rd<uint64_t>(rd<uint64_t>(G(0x434a958))+8));
+    services.call(rsp,G(0x104ac00),0x10);
+}
+
 void PopulationCycleUpdate(uint64_t rsp, ControlServices& services) {
     // d8cc60: three saved registers and30-byte locals; position atentryRsp-28, callee slotentryRsp-50.
     const auto position=rsp-0x28;
