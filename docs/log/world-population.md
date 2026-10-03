@@ -195,3 +195,48 @@
   execution remains unsafe with that header. Ambient claimed thread-local TLS+actual-TEB accessor23:07;
   regenerate only owned traffic/pool trees after published dependency, preserving vehicle-owned
   162ca90/162b9d0 coverage. Physics owns its explicit ped TLS exports; vehicle owns BootVehicleBindings.
+
+## 2026-10-03 23:58: actual thread state and world provider composition
+
+- Ambient nativeTeb()/NativeTebScope dependency consumed. Eight owned generated traffic/init trees now
+  use the actual scoped guest TEB at708 GS reads. Normalizing only that accessor leaves instruction
+  bodies identical; the sole other difference is an ephemeral /dev/fd recipe-comment number. Current
+  seven inherited trace unions and vehicle-owned162ca90/162b9d0 additions retained. No guest parallelism
+  claim: boot still serializes guest turns. UpdateEntities uses actualTEB; BootWorldFrame scopes caller's
+  retainedTEB across every frame call. Workers use the current guest-turn accessor.
+- Published7804caa1746a7b53180908a72927675ca377112f shared entity/pool/config/LOD12/12PASS,
+  Linux/WindowsPASS. Entity direct/default and direct/borrowed each100k cases/763818 updates/94446
+  TLS inits/74875 removals/300kchecks0. Actual boot/default and boot/borrowed each100k cases/763818
+  updates/300kchecks0 on initializedTLS/deferred0 subset. Borrowed defaultTLS is deliberately poisoned;
+  full direct oracle retains initializer/deferred-removal edges. Controlled callback page3200000 verified
+  whole4096 byteszero; earlier hostVA rejection and nonempty3000000 fixture failures retained.
+- Exact7804 pin full traffic_22/23/24 all45 held calls PASS (5hooks9each), engine225checks0 and native
+  recorded/self/translation gates retained. No recordings or production services changed. Capture heaps
+  remain test-only. Evidence teb-suite{,-detail}.log,teb-held-summary.json/log,teb-relift-proof.json.
+  First launcher used incorrect recording spelling and did no work; teb-held-first.log/rc retained.
+- Queued BootWorldFrame canonical vehicle provider member, seven actualTEB ped roots and six Euphoria
+  fullCPU roots beside existing three NM workers. No copied/recreated bodies. Existing translated boot
+  definitions remain dispatcher priority; required unknown services remain explicit. Provider composition
+  initially failed shared link before the updated physics dependency, and later candidate had only new
+  path-reader/oracle runtime-symbol failures. Corrected path frame operation resides in world_frame.cpp
+  so cache-only paths_live retains its existing dependencies; oracle supplies explicit image bindings.
+- Queued missing nativef4ff60 junction expiration (phase8/16,32 live entries,strict unsigned wrapped
+  timestamp+60000 comparison,timer reread after each expiry). Router+actualboot registrations and
+  original whole-object/global100k-case tests added. Also queued d8cc60 CPopCycle outer frame, native
+  signed half-budget/live counters,cached/playerposition,query-mutated change gates,force clear and six
+  required callee boundaries. Original mutable-callee/global/position/order tests added for direct and
+  boot dispatch. These new ports currently syntax PASS only; shared numerical checks remain pending.
+- Full boot has not returned. Factory stores30d8/30f4, guardedLOD/session initialization, model/path/
+  popcycle residency and complete live world frame remain open. No player/vehicle-handle or Feel claim.
+
+## 2026-10-04 00:12: canonical collider export collision
+
+- Remaining shared world-provider link failure isolated by linking owned world_boot.cpp against published
+  1aabd5a79 libraries only (link diagnostic; ABI-mixed executable was not run). libtse_simulator.a's
+  simulator.cpp.o and libtse_ped_runtime.a's collider_job.cpp.o both strongly export lift_1077ec0.
+  Physics-runtime owns both recipes/bodies and was handed the exact error; do not recreate or edit them.
+  Evidence world-boot-link.log. This explains actual-boot target failures; new direct targets linked.
+- c7fa50 paused-world boundary port prepared while that dependency is pending. Native entitymask10 pass,
+  phase2 query/fragment/release, zero-dt104abc0, actual player query787720 and104ac00 tail use mandatory
+  services. Existing world_control_oracle extended with paused mode; native+portable CTests reuse its
+  same stack/heap/event fixture. SyntaxPASS; no shared numerical verdict yet.
