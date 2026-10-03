@@ -993,3 +993,7 @@ reference lists, callback-mutable gates, deferred AI/physics ordering, vehicle q
 match controlled native service calls. Frame/outer/control/portable CTest4/4PASS; Linux/Windows headcheckPASS.
 Evidence data/scratch/world-population/frame-suite{,-detail}.log. No boot return, callee implementation,
 recorded full-frame or visual claim. docs/log/world-population.md retains scope and initial oracle correction.
+
+## 2026-10-03 20:46 — native standalone locomotion transitions (lead)
+
+Shared91e7fac75 Linux/Windows PASS: native hero Attitude lifecycle and installed profile defaults now feed graph awareness. Existing Peter/Miles Run assertions, including reverse-facing, pass; ground/crawl pass. Actual180-row native Game scripts each playing179 and10/13 drawn meshes on sampled rows. Walk_ToJog advances and returns to Move. Viewed12-frame `data/scratch/lead/ground/attitude/render/sheet.jpg`: both heroes run with changing limbs then Idle. Initial frame is empty; combat/vehicle attitude inputs remain unhosted. This repairs the held ground pose but is diagnostic, without a matching MSM2 reference or Feel acceptance. Swing velocity/pitch failures and full-world integration remain open.
