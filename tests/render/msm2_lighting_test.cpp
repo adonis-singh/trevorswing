@@ -812,6 +812,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
           "material/visualeffects/global/equipment/gbl_webline_spline_core/prop_webcone_reduced_goo.material"),tse::Msm2MaterialSettings::Defaults())};
   size_t checks=0,differences=0,tested=0;
   for(uint32_t uberMode:{0u,1u,2u})for(bool subsurface:{false,true})for(const Case& c:cases) {
+    std::printf("begin Uber%u %s %s\n",uberMode,subsurface?"Subsurface":"Skin",c.name);std::fflush(stdout);
     Scene scene=Build(c,1);
     // Uber's full decoder needs the authored complete bit-field layout, not Build's Skin-only random widths.
     if(uberMode)for(size_t i=0;i<4;++i)std::copy(authored[i%2].begin(),authored[i%2].end(),scene.materials.begin()+i*24);
@@ -855,6 +856,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
         direct.storageImages[2].data=&expectedHair;
         direct.storageImages[2].initial=expectedHair.empty()?nullptr:&expectedHair;
       }
+      if(uberMode&&tested==34) {std::printf("reference kind%u groups%zu\n",kind,scene.work.size());std::fflush(stdout);}
       gpu.compute(kind==1&&subsurface?programs.subsurface:programs.apply[kind],uint32_t(scene.work.size()),direct);
     }
     auto finalColour=expected[0];
@@ -881,6 +883,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
           output.width=kW>>shift;output.height=kH>>shift;output.initial=&expected[i];
         }
         direct.storageImages.push_back({{5,6},VK_FORMAT_R32G32B32A32_SFLOAT,kW,kH,&finalColour,&finalColour});
+        if(tested==34) {std::printf("reference Uber shader%u groups%zu\n",shader,scene.work.size());std::fflush(stdout);}
         gpu.compute(shader?graph:programs.uber,uint32_t(scene.work.size()),direct);
       }
     }
