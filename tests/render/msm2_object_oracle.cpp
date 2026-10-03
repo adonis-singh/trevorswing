@@ -135,6 +135,9 @@ int main() {
         collect(nullptr);for(const auto& variant:suit.variants)collect(&variant);
     }
     models.insert("characters/prop/prop_web_cone/prop_web_cone_spread_reduced.model");
+    const auto swing=msm2::assets::LoadConfig(archives,"configs/hero/hero_swingconfig.config");
+    const auto knots=msm2::assets::LoadConfig(archives,swing.content.at("RopeManagerData").at("KnotListConfig").text);
+    for(const auto& knot:knots.content.at("KnotList").items)models.insert(knot.at("KnotModel").text);
     size_t modelChecks=0;
     const auto place=reinterpret_cast<bool(MSABI*)(void*,const void*,void*,void*,uint32_t)>(exe.va(0x2afbfc0));
     for(const auto& path:models) {
@@ -148,6 +151,11 @@ int main() {
         for(size_t i=0;i<2;++i) {
             int16_t expected;std::memcpy(&expected,modelPlaced.data()+(i?0xa4:0x80),2);++modelChecks;
             if(expected!=loaded.sceneFields[i]) {++failures;std::printf("model %s field%zu: %d/%d\n",path.c_str(),i,loaded.sceneFields[i],expected);}
+        }
+        for(size_t i=0;i<7;++i) {
+            const auto* source=i<4?loaded.boundsSphere.data()+i:loaded.boundsHalf.data()+i-4;
+            uint32_t expected,result;std::memcpy(&expected,modelPlaced.data()+0xe0+4*i,4);std::memcpy(&result,source,4);++modelChecks;
+            if(expected!=result) {++failures;std::printf("model %s bounds%zu: %08x/%08x\n",path.c_str(),i,result,expected);}
         }
     }
     std::printf("native model header: %zu installed models/%zu fields/%zu total mismatches\n",models.size(),modelChecks,failures);

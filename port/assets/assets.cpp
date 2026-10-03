@@ -391,8 +391,10 @@ Model LoadModel(const Archives& a, std::string_view path) {
   Dat1 d(b);
   Model m;
   const auto header=d.Section(0x283D0383);
-  if(header.size()<0x16) Fail("short model header in",path);
+  if(header.size()<0x3c) Fail("short model header in",path);
   m.sceneFields={Get<int16_t>(header.data()+0x14),Get<int16_t>(header.data()+0x12)};
+  std::memcpy(m.boundsSphere.data(),header.data()+0x20,16);
+  std::memcpy(m.boundsHalf.data(),header.data()+0x30,12);
   auto mats = d.Section(0x3250BB80);
   const size_t nmat = mats.size() / 32;
   for (size_t i = 0; i < nmat; ++i) {

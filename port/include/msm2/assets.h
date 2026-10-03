@@ -135,6 +135,9 @@ struct Model {
   std::vector<ModelJoint> joints;  // empty for a rigid model without skeleton sections
   // SceneObjectGpu fallbacks: native Model +80/+a4, placed by2afbfc0 from header283d0383 +14/+12.
   std::array<int16_t,2> sceneFields{};
+  // Native2afbfc0 copies header +20/+30 to Model +e0/+f0 before stream placement.
+  std::array<float,4> boundsSphere{};
+  std::array<float,3> boundsHalf{};
 };
 Model LoadModel(const Archives& a, std::string_view path);
 // Actor's primary model: DAT1 section 0x32FAC8E0 is its path string offset. Other dependencies are effects/props.
