@@ -636,3 +636,14 @@ the selected suit model path. Shared 88cfc708 ground-outputs modifier object/ind
 Pinned 1003-0354 graph reached all32: root5131/5131 and locators3268/3268 bit-exact, no modifier abort.
 Fall-mode events926/1085 and entity20482/23068 remain mismatched; not bone verified or Feel accepted.
 Evidence docs/log/anim-blend.md and data/scratch/anim-blend/graph-modifiers.
+
+## 2026-10-03 12:10 — Euphoria full pinned lives (engine-ambient)
+
+Published 08dbd6c2: all 19 interleaved NM/simulator lives PASS, 6,644/6,644 calls,
+30,920,984 written words, zero translation/original/game compared mismatches and
+zero carried mismatches. Recording identities remained unchanged. Consolidation
+interrupted the run; --resume preserved 15 completed lives and reran the interrupted
+life on the same binary (SHA256 pinned in the manifest). Resume fixture 6/6 PASS.
+Evidence: data/scratch/euphoria/verify-08dbd6c2/{manifest,summary}.json and per-call
+logs; summary complete=true. Standalone ped/fragment/physics integration remains
+pending; documented residue and unrelated worker writes stay counted separately.

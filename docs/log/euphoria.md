@@ -347,3 +347,10 @@ board 22:14).
   changed recording rejected). Evidence: data/scratch/euphoria/runner-resume-check.log
   and runner-resume-check/out/summary.json. The remaining four lives resume under
   tmux engine-ambient-nm-verify on the same published build and output directory.
+- Resumed shared run completed: 19/19 lives, 6,644/6,644 calls PASS, 30,920,984
+  written words, zero translation/original/game compared differences and carried
+  differences; recordings_unchanged=true, complete=true. Manifest still pins the
+  08dbd6c2 binary SHA256; interrupted buoyancy restarted, the 15 completed lives
+  were retained. Per-call logs/summary in verify-08dbd6c2; continuation log
+  verify-08dbd6c2-resume.log. This verifies the captured chains; standalone
+  ragdoll integration still needs placed fragments and the ped/world frame.
