@@ -30,8 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gta_memory import GtaMemory  # noqa: E402
 
 SKELETON = 0x29c7b10
-# Registered as the init of 11 systems; a jmp into the second .text that other code calls ~1,000 times a second from
-# two threads (init_1), so --spec leaves it out.
+# Registered as the init of 11 systems; a jmp into the second .text that other code called 145k times from two threads
+# during init_1's boot, so --spec leaves it out.
 SHARED_STUB = 0x1f90
 GROUP_VT = 0x248fce0
 # System names the exe holds no string for, resolved against the dump's hashes.
