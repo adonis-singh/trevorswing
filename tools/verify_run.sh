@@ -4,10 +4,11 @@
 # data/build-head/latest points at), reflink-copied into <out>/head so headcheck's pruning cannot remove it during
 # the run. Links volumes/.venv into the copy, pins the generated data the tests read (reflink copies of PINNED,
 # the rest of data/ linked to the live tree, so an owner regenerating or deleting a file mid-run changes nothing),
-# snapshots the main checkout's tests/testset.txt once, then runs tools/verify_sessions.py. Resumes keep that list.
+# snapshots the main checkout's tests/testset.txt once, then runs the frozen head's verifier.
+# Resumes keep both that list and the runner code. heavy.sh still follows the shared scheduling policy.
 # Output: data/scratch/testset-verify/<short>/{head/,commit,testset.txt,table.txt,results.json,runs/}.
 #   tools/verify_run.sh [commit] [N jobs] [test name regex] [verify_sessions.py options, e.g. --resume]
-set -eu
+set -euo pipefail
 REPO=$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")
 HEADS="$REPO/data/build-head"
 REV=$(git -C "$REPO" rev-parse "${1:-$(basename "$(readlink -f "$HEADS/latest")")}")
@@ -43,5 +44,22 @@ fi
 [ -f "$OUT/testset.txt" ] || cp "$REPO/tests/testset.txt" "$OUT/testset.txt"
 echo "$REV" > "$OUT/commit"
 
-python3 "$REPO/tools/verify_sessions.py" "$OUT/head/build" "$OUT/testset.txt" "$OUT" -j "$J" "${FILTER[@]}" "${@:4}" |
+python3 - "$OUT" "$REPO" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+out = Path(sys.argv[1])
+files = {name: hashlib.sha256((out / "head/tools" / name).read_bytes()).hexdigest()
+         for name in ("verify_sessions.py", "quiet.sh")}
+provenance = {"root": str(out / "head/tools"), "sha256": files,
+              "heavy_scheduler": str(Path(sys.argv[2]) / "tools/heavy.sh"),
+              "heavy_policy": "current shared main scheduler, as required by heavy.sh"}
+target = out / "runner.json"
+if target.exists():
+    if json.loads(target.read_text()) != provenance:
+        raise RuntimeError("runner changed since the pinned run started")
+else:
+    target.write_text(json.dumps(provenance, indent=2) + "\n")
+PY
+
+python3 "$OUT/head/tools/verify_sessions.py" "$OUT/head/build" "$OUT/testset.txt" "$OUT" -j "$J" "${FILTER[@]}" "${@:4}" |
   tee "$OUT/table.txt"

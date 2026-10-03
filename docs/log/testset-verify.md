@@ -474,3 +474,25 @@ new summary/symlink publish. Existing verify_run.sh snapshots generated inputs
 and verify_sessions.py checkpoints completion-order results. All replay and
 once tests requested, four jobs, to end; no verification claim before final
 check/mismatch/coverage audit. Script/config/log in scratch/testset-verify.
+
+## 2026-10-04 01:08 — Freeze verifier code and propagate wrapper failure
+
+The build/data/list snapshot was retained,but verify_run.sh executed the live main
+verify_sessions.py. It now runs head/tools/verify_sessions.py from the selected
+published snapshot,retaining that code on resume. runner.json records verifier and
+capped quiet-wrapper SHA256s and rejects changes to them. The heavy wrapper's
+existing redirect to the current shared main scheduler remains explicit: global
+memory/quiet policy is not forked or bypassed. No numeric verdict/parser changes.
+
+Added pipefail so a verifier exception/nonzero exit survives tee instead of leaving
+wrapper rc0. Isolated real-shell/reflink fixture passes4/4: published verifier and
+generated input selected instead of a deliberately failing live runner; resume
+retains code/list/input after live files change; pinned verifier rc17 reaches the
+wrapper; modified retained runner is rejected. Initial fixture omitted volumes/;
+its setup error is retained and the complete-head fixture passes. Shell/diff pass.
+Evidence data/scratch/testset-verify/runner-pin-check/{check.json,*log}.
+
+Run14 remains the single live waiter1652002,not yet started. Its explicit fresh
+corpus manifest and all-replay+once plan remain unchanged. launch.json's live-main
+verifier hash is launcher observation; the wrapper's runner.json will name/hash the
+actual pinned verifier. No old-set rerun or current corpus verification claim.
