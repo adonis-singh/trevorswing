@@ -19,12 +19,13 @@ using namespace tse::vk;
 namespace {
 uint32_t bits(float f) { return std::bit_cast<uint32_t>(f); }
 void save(const HeroTargets& t, uint32_t width, uint32_t height, const std::string& path) {
-    // GBuffer1.x stores 8-bit RGB and sheen (MSM2's suit graph PS); display its linear RGB as sRGB.
+    // GBuffer1.x stores sqrt(linear RGB), R/G 8 bits and B 7, plus sheen; show the decoded linear RGB as sRGB.
     std::vector<uint8_t> rgb(size_t(width) * height * 3);
     for (size_t p = 0; p < size_t(width) * height; ++p) {
         const uint32_t c = t.colour[3][2 * p];
         for (uint32_t k = 0; k < 3; ++k) {
-            const float x = float((c >> (8 * k)) & 255) / 255;
+            const uint32_t max = k == 2 ? 127 : 255;
+            const float q = float((c >> (8 * k)) & max) / float(max), x = q * q;
             const float srgb = x <= 0.0031308f ? x * 12.92f : 1.055f * std::pow(x, 1 / 2.4f) - 0.055f;
             rgb[p * 3 + k] = uint8_t(std::clamp(std::lround(srgb * 255), 0l, 255l));
         }
