@@ -217,6 +217,8 @@ public:
     // wall run state was requested; enter() runs its OnEnter after the old state's OnExit (then motion() and batch()
     // this frame).
     bool request(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f, WallRunHost& h);
+    // A side-by-side starts at the recorded entry, with only the hunter's world hit seeded for this request.
+    bool requestSeeded(const WallRunStart& seed, const WallRunFrame& f, WallRunHost& h);
     void enter(const WallRunFrame& f, WallRunHost& h);
     // HTM +0x5c8 from the wall crawl's Move: TransitionWallRun(0x200, &dir, 0, 0), which asks for
     // HeroStateWallCrawlToWallRun instead of the wall run; corner is the hero's WallCornerHunter ([cache+0x298],

@@ -460,6 +460,13 @@ public:
             enterSwing(d);
             return;
         }
+        if (s.wallRun) {
+            move_ = Move::WallRun;
+            if (!wallRun_->requestSeeded(*s.wallRun, wallRunFrameIn(), wallRunHost_))
+                throw std::runtime_error("seeded wall run: TransitionWallRun declined");
+            wallRunEntry_ = true;
+            return;
+        }
         if (s.jump) {
             st::FallData d;
             std::memcpy(&d, s.jump, sizeof d);

@@ -107,6 +107,11 @@ struct ArmedSwing {
     msm2host::SwingSeed seed;
 } g_armedSwing;
 
+struct ArmedWallRun {
+    int row = -1;
+    msm2host::WallRunSeed seed;
+} g_armedWallRun;
+
 // padscript_camera: the gameplay camera yaw and pitch (GET_GAMEPLAY_CAM_ROT z, x) the next padscript sets on the
 // frame that reads `row` (-1: none); the pitch is held from then until the traversal takes over (GTA pitches its
 // camera as the ped starts walking: -13 instead of -10 at the hand-over in sbs-20261002-104440).
@@ -847,6 +852,15 @@ void handle(long id, const std::vector<std::string>& a) {
                                    reply(0, "evt", fmt("enter_swing frame=%d row=%d", frame, g_armedSwing.row));
                                    g_armedSwing.row = -1;
                                }
+                               if (g_armedWallRun.row >= 0)
+                                   ENTITY::FREEZE_ENTITY_POSITION(PLAYER::PLAYER_PED_ID(),
+                                                                  frame < msm2host::g_padScript.startFrame + g_armedWallRun.row);
+                               if (g_armedWallRun.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedWallRun.row) {
+                                   g_host.ownEntry = true;
+                                   g_host.forceEnter(nullptr, nullptr, false, nullptr, &g_armedWallRun.seed);
+                                   reply(0, "evt", fmt("enter_wallrun frame=%d row=%d", frame, g_armedWallRun.row));
+                                   g_armedWallRun.row = -1;
+                               }
                                if (g_armedPerch >= 0 && frame == msm2host::g_padScript.startFrame + g_armedPerch) {
                                    g_host.ownEntry = true;
                                    g_host.forceEnter(nullptr, nullptr, true);
@@ -870,6 +884,8 @@ void handle(long id, const std::vector<std::string>& a) {
                                    throw std::runtime_error(fmt("swing_enter_jump: row %d past the script", g_armedJump.row));
                                if (done && g_armedSwing.row >= 0)
                                    throw std::runtime_error(fmt("swing_enter_swing: row %d past the script", g_armedSwing.row));
+                               if (done && g_armedWallRun.row >= 0)
+                                   throw std::runtime_error(fmt("swing_enter_wallrun: row %d past the script", g_armedWallRun.row));
                                if (done && g_armedPerch >= 0)
                                    throw std::runtime_error(fmt("swing_enter_perch: row %d past the script", g_armedPerch));
                                if (done && g_armedCamera.row >= 0)
@@ -945,6 +961,47 @@ void handle(long id, const std::vector<std::string>& a) {
         g_armedSwing.row = n(a, 1);
         g_host.ownEntry = false;
         reply(id, "ok", fmt("armed swing row=%d", g_armedSwing.row));
+    } else if (c == "swing_enter_wallrun") {
+        // ROW TMHEX FLAGS DIRHEX-or-- ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12, all in MSM2 space.
+        // TMHEX is TM_TransitionWallRun's 0x420-byte 'tmf' dump (tm+0x700); DIRHEX is its optional 12-byte 'ovr'.
+        // The recording's world hit is moved to the LS facade. TransitionWallRun builds the entry request;
+        // OnEnter and every subsequent frame use the host's own wall run, probes, graph and camera.
+        if (a.size() != 33) throw std::runtime_error("swing_enter_wallrun: want ROW TMHEX FLAGS DIRHEX ANIM MINSPEED P N pos vel FX FZ camera12");
+        const std::string& hex = a.at(2);
+        if (hex.size() != 2 * 0x420) throw std::runtime_error("swing_enter_wallrun: want 0x420 bytes of tmf hex");
+        uint8_t tmf[0x420];
+        for (size_t i = 0; i < sizeof tmf; ++i) tmf[i] = uint8_t(std::stoul(hex.substr(2 * i, 2), nullptr, 16));
+        msm2host::WallRunSeed& s = g_armedWallRun.seed;
+        auto& e = s.entry;
+        auto load = [&](size_t off, auto& out) { std::memcpy(&out, tmf + off, sizeof out); };
+        // Field offsets from wallrun.spec TM_TransitionWallRun, matching wallrun_replay's EntryInput overlay.
+        load(0xc0, e.input.f7c0); load(0xd4, e.input.f7d4);
+        load(0x84, e.input.dir); load(0xa8, e.input.vel);
+        load(0, e.input.wall_dir); load(0x10, e.input.pos);
+        load(0x40, e.input.cam_x); load(0x48, e.input.cam_z);
+        load(0xe0, e.input.lane_angle); load(0xff, e.input.f7ff); load(0x102, e.input.f802);
+        load(0x404, e.input.up_override); load(0x410, e.input.min_speed);
+        e.input.g181c = 0.04f; e.input.g1820 = 0.02f;
+        e.flags = uint32_t(std::stoul(a.at(3), nullptr, 0));
+        e.anim = uint32_t(std::stoul(a.at(5), nullptr, 0));
+        e.minSpeed = f(a, 6);
+        e.hasDir = a.at(4) != "-";
+        if (e.hasDir) {
+            const std::string& dir = a.at(4);
+            if (dir.size() != 2 * sizeof e.dir) throw std::runtime_error("swing_enter_wallrun: want 12 bytes of dir hex or -");
+            auto* out = reinterpret_cast<uint8_t*>(&e.dir);
+            for (size_t i = 0; i < sizeof e.dir; ++i) out[i] = uint8_t(std::stoul(dir.substr(2 * i, 2), nullptr, 16));
+        }
+        e.point = {f(a, 7), f(a, 8), f(a, 9)};
+        e.normal = {f(a, 10), f(a, 11), f(a, 12)};
+        s.pos = {f(a, 13), f(a, 14), f(a, 15)};
+        s.vel = {f(a, 16), f(a, 17), f(a, 18)};
+        s.forward = {f(a, 19), 0.0f, f(a, 20)};
+        for (int r = 0; r < 4; ++r)
+            s.camera.r[r] = {f(a, 21 + 3 * r), f(a, 22 + 3 * r), f(a, 23 + 3 * r), r == 3 ? 1.0f : 0.0f};
+        g_armedWallRun.row = n(a, 1);
+        g_host.ownEntry = false;
+        reply(id, "ok", fmt("armed wallrun row=%d", g_armedWallRun.row));
     } else if (c == "padscript_camera") {
         // padscript_camera ROW YAW PITCH: for the next padscript, turn the gameplay camera to world yaw YAW and pitch
         // PITCH (degrees, as GET_GAMEPLAY_CAM_ROT z, x) on the frame that reads ROW: GTA turns its camera by rate x

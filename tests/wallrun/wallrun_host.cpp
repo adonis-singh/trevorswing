@@ -305,6 +305,7 @@ struct Run {
   int lineFrames[2] = {};
   Vec3 lineEnd[2]{};
   int huntOk = 0;  // frames with the probe's jump hunt ok
+  int seedRejects = 0;
   // The probe's ledge contour 0 (TryTopMount's): frames ok in the wall run, the first one's hero height and height.
   int topContourFrame = -1, topContourFrames = 0;
   float topContourHeroY = 0, topContourHeight = 0;
@@ -325,6 +326,7 @@ struct Script {
   float camYaw = 0.0f;  // the camera's turn off the face normal, degrees towards +x
   bool swinging = false;  // the request comes from HeroStateSwing with its anchor at `anchor`
   Vec3 anchor{};
+  bool seeded = false;
 };
 
 std::vector<char> readFile(const char* path) {
@@ -342,6 +344,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
   st::TransitionManager tm{};
   wr.reset();
   Vec3 pos = {0.0f, 6.0f, -5.0f}, vel = s.vel, fwd = {0, 0, 1};
+  if (s.seeded) pos.z = -0.6f;
   const float dt = 1.0f / 30.0f;
   double now = 100.0;
   Run r;
@@ -382,7 +385,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     hin.groundHeight = 0.0f;
     hin.tracker76f = 0x20;
     hin.tracker104 = h.info104, hin.tracker110 = h.info110;
-    wr.hunterFrame(hin, {});
+    if (!(s.seeded && i == 0)) wr.hunterFrame(hin, {});
     msm2::ledge::HunterFrame(lh, pos, fwd, lw, lw);
 
     heroCamera->hero = hero;
@@ -394,7 +397,32 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
                wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry(),
                wasSling = wr.cornerSling();
     if (!wr.active()) {
-      if (r.exitFrame < 0 && wr.request(0x100, nullptr, 0, 0.0f, f, h)) {
+      bool requested = false;
+      if (s.seeded && i == 0) {
+        WallRunStart seed{};
+        seed.input.dir = {0.0f, 0.0f, 1.0f};
+        seed.input.vel = vel;
+        seed.input.pos = pos;
+        seed.input.wall_dir = seed.input.dir;
+        seed.input.cam_z = 1.0f;
+        seed.input.f7d4 = 1.0f;
+        seed.input.f802 = 0x80;
+        seed.input.g181c = 0.04f;
+        seed.input.g1820 = 0.02f;
+        seed.flags = 0x100;
+        seed.point = {0.0f, 6.0f, 0.0f};
+        seed.normal = {0.0f, 0.0f, -1.0f};
+        seed.input.f7c0 = 1u << 22;
+        r.seedRejects += !wr.requestSeeded(seed, f, h);
+        seed.input.f7c0 = 0;
+        seed.input.pos.z = -50.0f;
+        r.seedRejects += !wr.requestSeeded(seed, f, h);
+        seed.input.pos = pos;
+        requested = wr.requestSeeded(seed, f, h);
+      } else if (r.exitFrame < 0) {
+        requested = wr.request(0x100, nullptr, 0, 0.0f, f, h);
+      }
+      if (requested) {
         wr.enter(f, h);
         r.startFrame = i;
         r.startY = pos.y;
@@ -1097,5 +1125,20 @@ int main(int argc, char** argv) {
   std::printf("ranged entry close: requested %d (WallRunMove %d), RangedEntry frames %d\n", int(rw.requested),
               int(rw.reentry), rw.frames);
   k.eq_u32(rw.requested && rw.reentry && rw.frames == 0, 1, "a ledge in reach asks for the WallRunMove request", 0);
+  boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
+  anim.reset();
+  Host seededHost;
+  Script seededScript;
+  seededScript.seeded = true;
+  const Run seeded = fly(wr, anim, input, inputNow, seededHost, seededScript, ledges, lh);
+  std::printf("seeded entry: frame %d, rejected gates %d, wall frames %d, top y %.2f, exit %d\n",
+              seeded.startFrame, seeded.seedRejects, seeded.wallFrames, seeded.topY, seeded.exitFrame);
+  k.eq_u32(seeded.seedRejects, 2, "seeded entry keeps ability and distance gates", 0);
+  k.eq_u32(seeded.startFrame, 0, "seeded entry needs no hunter history", 0);
+  k.eq_u32(seeded.wallFrames >= 20 && seeded.topY > seeded.startY + 3.0f, 1,
+           "seeded entry continues through live wall motion and probes", 0);
+  k.eq_u32(seeded.maxZ < 0.0f && seeded.farFrames == 0 && seeded.exitFrame >= 0, 1,
+           "seeded entry stays on the facade and exits", 0);
+  k.eq_u32(seededHost.locks, 0, "seeded entry releases the ability lock", 0);
   return k.report();
 }

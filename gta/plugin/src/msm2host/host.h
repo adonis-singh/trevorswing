@@ -47,6 +47,12 @@ struct SwingSeed {
     Mat4 camera;
 };
 
+struct WallRunSeed {
+    WallRunStart entry;
+    Vec3 pos, vel, forward;
+    Mat4 camera;
+};
+
 class Host {
 public:
     void init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir,
@@ -57,7 +63,7 @@ public:
     // in HeroStateJump with `jump` (Seed::jump, facing its forward) when given, perched (Seed::perch) with `perch`,
     // in HeroStateSwing with `swing` (the ped moved to its position), else in Fall.
     void forceEnter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false,
-                    const SwingSeed* swing = nullptr);
+                    const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr);
     // End traversal mode now and hand the ped back to GTA with the traversal's last velocity.
     void forceExit();
     // The ped was moved by a teleport: the next ground() frame starts over (Traversal reset), so the jump is not
@@ -87,7 +93,7 @@ public:
 private:
     Seed seed(const float* velGta) const;
     void enter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false,
-               const SwingSeed* swing = nullptr);
+               const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr);
     void exit(const char* why);
     void endEase();  // destroys the camera the hand-back eases out of
 

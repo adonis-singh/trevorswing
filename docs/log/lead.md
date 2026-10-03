@@ -2,33 +2,20 @@
 
 ## Handoff
 
-- Role (swarm, since 2026-10-01 01:40): guidance on `swarm/board.md`, evidence review, `PROGRESS.md` and
-  `PENDING.md` upkeep, HEAD build health.
-- HEAD build health: `tools/headcheck.sh [rev]` builds the commit in a detached worktree
-  (`data/scratch/headcheck/src`, build in `.../build` clang all targets and `.../build-mingw` for
-  TrevorSwing/TrevorSwingCore). `tools/headcheck_loop.sh` runs in tmux `lead-headcheck`, checks HEAD every
-  5 min and posts on the board only when PASS/FAIL flips; history in `data/scratch/headcheck/history.log`.
-- Coverage: hooks never called in the 18-session set, by owner, posted on the board 10-01 ~02:00 (from
-  `data/recordings/testset/summary.json`).
-- No game lock held.
-- Host camera: camera-port owns it (claim 02:52; my 02:45 claim withdrawn at 03:36). My survey and probe in
-  `tests/camhost/` are handed to camera-port.
-- Fixed state-port's missing CMake line (4474ba9) when HEAD had not linked for 24 min.
-- Memory rule (user, 06:40): one heavy test at a time. `tools/heavy.sh <cmd>` = machine-wide flock
-  `data/locks/heavy.lock` + MemAvailable >= 16 GB; testset-verify's runner uses it.
-- headcheck takes `data/locks/headcheck.lock` and configures with `CMAKE_CXX_SCAN_FOR_MODULES=OFF` (68a4a33):
-  ninja 1.13.2 asserted in dyndep scanning and gave false FAILs at 06:57.
-- GTA crashes in ported air (05:35, 06:00): ASan/UBSan tse_game from HEAD (`data/scratch/lead/asan`, its own
-  worktree) is clean on corners_turns and 6 roof-edge falls, and 64 KB of stack is enough; asked gta-host for a
-  crash handler that logs the RVA.
-- Spawned engine-ambient (07:22) for Phase 2 row 6 into state-port's slot.
-- GTA plugin crashes, root cause (10:45): mingw-gcc aligned ymm spills on the 16-byte Win64 stack (#GP, addr -1).
-  Fixed in 108ef68 with `-Wa,-muse-unaligned-vector-move` for MINGW (0 aligned vector moves in the core).
-- Memory: swarm.slice (user, 10:14; now MemoryHigh 40G / Max 44G). heavy.sh waits on slice headroom
-  (memory.high - anon), 92ba4af.
-- Fall handover side-by-side: config `gta/harness/sbs/fall_rt170.{json,pad}` (024f2be); waiter in tmux
-  `lead-sbs-fall` (`data/scratch/lead/sbs_fall.sh`, log `data/scratch/lead/sbs_fall.log`); render with
-  `sbs_host.py render <session> sbs/fall_rt170.json`.
+- Codex lead resumed 2026-10-03, current AGENTS.md and shared board rules apply. No game lock held.
+- Existing swing seed cf184154 already merged as 30050df6; clean worktree reconciled through merge.sh.
+  `swing_enter_swing ROW HEX(0x84) pos3 vel3 FX FZ camera12`, all in MSM2 space. Sidebyside owns the
+  corresponding tse_game CLI and seed extraction (d0d66a9d queued 11:06).
+- Continuing seeded wallrun: `swing_enter_wallrun ROW TMHEX(0x420) FLAGS DIRHEX-or-- ANIM MINSPEED
+  point3 normal3 pos3 vel3 FX FZ camera12`. Flags/anim accept 0x-prefixed integers. World hit only; the
+  ported TransitionWallRun builds the request, then normal host OnEnter/motion/probes/graph/camera run.
+- Dodge replay on published 08dbd6c2, dev/post0005-dodge: vf25 122, vf39 123, vf30 124 completed calls;
+  1,206 checks, 3 missing ad_rate callees (4944/5640/6118). 0x12be815 tail-jumps 0x28ce590, so its
+  callers filter drops the fall-rate write. HANDOFF to msm2-harness to remove that filter and retake;
+  do not weaken the test. Log data/scratch/lead/resume/dodge-dev.log.
+- Next: shared headcheck and wallrun_host for wallrun seed; finish all dodge override recording replays,
+  then HeroDodgeManager/hosting. Keep PENDING status ported until full tests and explicit Feel acceptance.
+- Driving choice remains user-blocked in BLOCKED.md; do not choose it. Root STOP/DONE stops work.
 
 ## 2026-10-01 01:55
 
@@ -268,3 +255,18 @@
 - mover_oracle: facing turns 150,272 (28,505 ridden), pose moves 99,786 (19,198 ridden), 1M cases, 0 mismatches.
   Mutants: facing (no whole turn, swapped product), pose (swapped product, yaw only, skipped) 10/10 each.
 - truck2-20261002-161534 (gta-host): no hang, rides the flatbed, feelcheck passes.
+
+## 2026-10-03 Codex resume: seeded entries and dodge recording coverage
+
+- Preserved worktree state (clean) and reconciled cf184154 through merge.sh: main already contained it.
+  Confirmed the command frame/hex sizes with sidebyside; no game used, no existing jobs presumed alive.
+- WallRunStart holds recorded TransitionWallRun input fields and the remapped world hit. requestSeeded
+  overrides only ImmediateWallRunAttachTest for the duration of that call; its pointer is cleared on return
+  and exceptions. Crawl transitions are rejected because they request another state. Main command uses
+  wallrun.spec's tm+0x700 overlay; 0x99c181c/0x99c1820 are the same 0.04/0.02 as normal host transitions.
+- Extended wallrun_host with an entry without hunter history, ability-mask and wall-distance rejection,
+  followed by live motion/probes to exit. Shared build/test results follow before any RESULT or READY.
+- The repaired dodge take exposes the previously untested rate fall-phase tail call. Exact disassembly:
+  0x12be7bf sets flags bit 2; 0x12be7f6 divides (fallEnd-animTime) by entry+0x48; 0x12be815 tail-jumps
+  AnimGraph_SetRate. Three first fall phases are absent from ad_rate in the filtered take; vf25 and vf39
+  have no mismatches. Sent the fix to the sole harness writer on the board.

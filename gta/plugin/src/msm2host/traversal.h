@@ -12,12 +12,23 @@
 #include <vector>
 
 #include "msm2/math.h"
+#include "msm2/wallrun_entry.h"
 #include "tsvol.h"
 
 namespace msm2host {
 
 using msm2::Mat4;
 using msm2::Vec3;
+
+// Scripted wall entry: TransitionWallRun's recorded inputs and its world-space hunter hit, moved to the LS wall.
+// The hit replaces only ImmediateWallRunAttachTest; the transition builds the request and the host runs OnEnter.
+struct WallRunStart {
+    msm2::wallrun::WallRunEntryInput input{};
+    uint32_t flags = 0, anim = 0;
+    float minSpeed = 0;
+    bool hasDir = false;
+    Vec3 dir{}, point{}, normal{};
+};
 
 constexpr float kPedOrigin = 1.0f;  // GTA ped origin above the feet; MSM2's hero origin is at the feet
 
@@ -49,6 +60,7 @@ struct Seed {
     bool perch = false;  // start in HeroStateBeamIdle on the LS point perch closest to pos (the perched openings)
     // A HeroStateSwing transition data (SwingEnterData, 0x84 bytes, MSM2 space, world attach) to start in, or none.
     const uint8_t* swing = nullptr;
+    const WallRunStart* wallRun = nullptr;  // scripted TransitionWallRun start on a world wall
     std::string zipHands;  // MSM2's hand per zip of a side-by-side script (HostZip::hands), or empty
 };
 

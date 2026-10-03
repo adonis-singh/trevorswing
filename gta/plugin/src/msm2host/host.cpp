@@ -109,9 +109,10 @@ void Host::restart() {
     last_ = {};
 }
 
-void Host::forceEnter(const float* velGta, const JumpSeed* jump, bool perch, const SwingSeed* swing) {
+void Host::forceEnter(const float* velGta, const JumpSeed* jump, bool perch, const SwingSeed* swing,
+                      const WallRunSeed* wallRun) {
     if (active_) throw std::runtime_error("traversal already active");
-    enter(velGta, jump, perch, swing);
+    enter(velGta, jump, perch, swing, wallRun);
 }
 
 void Host::forceExit() {
@@ -133,17 +134,20 @@ Seed Host::seed(const float* velGta) const {
     return s;
 }
 
-void Host::enter(const float* velGta, const JumpSeed* jump, bool perch, const SwingSeed* swing) {
+void Host::enter(const float* velGta, const JumpSeed* jump, bool perch, const SwingSeed* swing,
+                 const WallRunSeed* wallRun) {
     Ped p = player();
     Seed s = seed(velGta);
     if (jump) s.jump = jump->req, s.forward = jump->forward;
     s.perch = perch;
-    if (swing) {
-        s.swing = swing->data;
-        s.pos = {swing->pos.x, swing->pos.y + kPedOrigin, swing->pos.z};
-        s.vel = swing->vel;
-        s.forward = swing->forward;
-        s.camera = swing->camera;
+    if (swing || wallRun) {
+        s.swing = swing ? swing->data : nullptr;
+        s.wallRun = wallRun ? &wallRun->entry : nullptr;
+        const Vec3 pos = swing ? swing->pos : wallRun->pos;
+        s.pos = {pos.x, pos.y + kPedOrigin, pos.z};
+        s.vel = swing ? swing->vel : wallRun->vel;
+        s.forward = swing ? swing->forward : wallRun->forward;
+        s.camera = swing ? swing->camera : wallRun->camera;
         const GVec at = toGta(s.pos), v = toGta(s.vel);
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, at.x, at.y, at.z, false, false, false);
         ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);

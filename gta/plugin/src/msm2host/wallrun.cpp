@@ -172,6 +172,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     }
     // The entry's or re-entry's request, the jump's request, the receiver's move.
     bool requested = false;
+    const WallRunStart* seed = nullptr;  // only while requestSeeded runs the transition
     msm2::WallRunEnterRequest req{};
     bool jumpRequested = false;
     wr::WallRunJumpEnterRequest jreq{};
@@ -509,6 +510,12 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     }
     bool ActorF31010() override { return h->trackerF3e4(); }
     bool AttachTest(const Vec3& dir, const Vec3& vel, bool b17, Vec3* point, Vec3* normal, uint32_t* handle) override {
+        if (seed) {
+            *point = seed->point;
+            *normal = seed->normal;
+            *handle = 0;
+            return true;
+        }
         msm2::wallprobe::AttachHit hit{*point, *normal, *handle};
         const bool ok = hunter.attach(dir, vel, 3.0f, b17, &hit, pw);
         *point = hit.point;
@@ -1088,6 +1095,21 @@ bool HostWallRun::request(uint32_t flags, const Vec3* dir, uint32_t anim, float 
     m.bind(f, h);
     m.requested = false;
     return transitionWallRun(flags, dir, anim, minSpeed, f, m) && m.requested;
+}
+
+bool HostWallRun::requestSeeded(const WallRunStart& seed, const WallRunFrame& f, WallRunHost& h) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run: seeded request while in the wall run");
+    if (seed.flags & 0x200) throw std::logic_error("wall run: seeded crawl transition is not a wall run entry");
+    m.bind(f, h);
+    m.requested = false;
+    m.seed = &seed;
+    struct ClearSeed {
+        Impl& m;
+        ~ClearSeed() { m.seed = nullptr; }
+    } clear{m};
+    return wr::TransitionWallRun(seed.input, seed.flags, seed.hasDir ? &seed.dir : nullptr, seed.anim,
+                                seed.minSpeed, m) && m.requested;
 }
 
 bool HostWallRun::requestFromCrawl(const Vec3& dir, msm2::wallcorner::Hunter& corner, const WallRunFrame& f,
