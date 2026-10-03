@@ -1227,3 +1227,21 @@ offset proof; bracket median2494.5ns/max14257ns. Existing video.video_frames ret
 all142 frame/MONO pairs exactly,ignoring extra fields. Python/diff checks pass.
 Viewed six-frame capture-clocks/sheet.jpg:white test ball moves across black; no
 game or character/runtime evidence. Fixture/log/check.json in owned scratch.
+
+## 2026-10-04 00:55 — Next natural exact Jump camera callbacks
+
+Host-integration's decoded whole-camera boundaries agree on post-move callback
+order; exact charged callbacks remain the missing input. Existing camera.spec now
+adds jumpcam_callback12ec730 pre/post regs,drv0x3c0,cm0x1430,mover0x780 and carry
+img+0xb2471000x10,cap8/frame. jumpcam_update12ec760 has regs/driver pre/post within
+that callback; jumpcam_proc119f3f0 retains original regs+processor0x4e8 return within
+that vf44. The predictor is processor+0x108. No inferred target or output replaces
+any input,no route/task/state forcing or camera implementation change.
+
+All57 specs merge to2772 hooks; both same-thread parent scopes validate. Python
+union/diff checks pass. These new hooks are not in the already frozen nightly2769
+union; they apply to a subsequent natural/short dev capture,not a new full set.
+No exact callback samples or matching A140 Peter reference have been captured yet.
+The existing new-nightly video frame writer already carries paired source clocks
+for later capture processes; source MONO mapping remains unchanged. Display latency
+will still require its measured probe before exact reference/video row claims.

@@ -13,6 +13,31 @@ hook ct_update 1064220
   pre  actor [[rcx+0x10]] 0x40
   pre  mover [[rcx+0x78]+0xf8] 0x780
   pre  macro [[rcx+0x78]+0xa8]+0x4c 4
+# Jump-family camera event vf43 -> vf44 (msm2/jump_camera.h); capture at the callback, not ct_update.
+hook jumpcam_callback 12ec730
+  pre  regs
+  pre  drv rcx 0x3c0
+  pre  cm [[rcx+0x128]+0x108] 0x1430
+  pre  mover [[rcx+0x128]+0xf8] 0x780
+  pre  carry img+0xb247100 0x10
+  post regs
+  post drv @rcx 0x3c0
+  post cm [[@rcx+0x128]+0x108] 0x1430
+  post mover [[@rcx+0x128]+0xf8] 0x780
+  post carry img+0xb247100 0x10
+  max_calls_per_frame 8
+hook jumpcam_update 12ec760
+  within jumpcam_callback
+  pre  regs
+  pre  drv rcx 0x3c0
+  post regs
+  post drv @rcx 0x3c0
+# The processor's predictor is at +0x108; retain the original getter return inside this vf44 only.
+hook jumpcam_proc 119f3f0
+  within jumpcam_update
+  pre  regs
+  post regs
+  post proc rax 0x4e8
 # SwingCam::Update(m = cm+0xc98, float dt /*xmm1*/, bool active /*r8b*/, bool snap /*r9b*/).
 # Module is 0x308 bytes (FollowController +0x8f0..+0xbf8). *(m+0x30) = 13-float result block.
 hook swingcam f74650
