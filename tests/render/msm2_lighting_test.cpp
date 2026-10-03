@@ -805,9 +805,16 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
       msm2::programs::GraphLightingProgram(archives,
       "materialgraph/visualeffects/global/equipment/gbl_webline_spline_core/gbl_webline_spline_core.materialgraph"));
   const std::vector<uint32_t> generic;
+  const std::array<std::array<uint32_t,24>,2> authored{
+      tse::msm2MaterialGpu(msm2::assets::LoadMaterial(archives,
+          "material/visualeffects/global/equipment/gbl_webline_spline_core/prop_web_cone_reduced_threads.material"),tse::Msm2MaterialSettings::Defaults()),
+      tse::msm2MaterialGpu(msm2::assets::LoadMaterial(archives,
+          "material/visualeffects/global/equipment/gbl_webline_spline_core/prop_webcone_reduced_goo.material"),tse::Msm2MaterialSettings::Defaults())};
   size_t checks=0,differences=0,tested=0;
   for(uint32_t uberMode:{0u,1u,2u})for(bool subsurface:{false,true})for(const Case& c:cases) {
     Scene scene=Build(c,1);
+    // Uber's full decoder needs the authored complete bit-field layout, not Build's Skin-only random widths.
+    if(uberMode)for(size_t i=0;i<4;++i)std::copy(authored[i%2].begin(),authored[i%2].end(),scene.materials.begin()+i*24);
     std::vector<const std::vector<uint32_t>*> materialPrograms;
     if(uberMode==1)materialPrograms={&generic,&generic,&generic,&generic};
     if(uberMode==2)materialPrograms={&generic,&graph,nullptr,&graph};
