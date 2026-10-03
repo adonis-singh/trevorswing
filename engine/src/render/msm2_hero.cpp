@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <stdexcept>
 
 #include "msm2/programs.h"
+#include "msm2/ledge.h"
 
 namespace tse {
 namespace {
@@ -25,7 +27,134 @@ uint16_t half(float f) {
     return uint16_t(sign | ((v + 0xfff + ((v >> 13) & 1)) >> 13));
 }
 
+// Wine ucrtbase roundf: ties away from zero, integral large values/NaNs return their original bits.
+float roundAway(float f) {
+    uint32_t u = std::bit_cast<uint32_t>(f);
+    const int e = int((u >> 23) & 255) - 127;
+    if (e >= 23) return f;
+    if (e < -1) return simd::mul_ss(f, 0.f);
+    if (e == -1) return std::bit_cast<float>((u & 0x80000000u) | 0x3f800000u);
+    const uint32_t mask = 0x7fffffu >> e;
+    u = (u + (0x400000u >> e)) & ~mask;
+    return std::bit_cast<float>(u);
+}
+
+template<class T> T objectRead(const Msm2SceneObject& a, size_t off) {
+    T value; std::memcpy(&value, a.data()+off, sizeof value); return value;
+}
+template<class T> void objectWrite(Msm2SceneObject& a, size_t off, T value) {
+    std::memcpy(a.data()+off, &value, sizeof value);
+}
+float maximumScale(const Msm2SceneObject& a) {
+    auto magnitude = [&](size_t off) { return std::bit_cast<float>(objectRead<uint32_t>(a,off)&0x7fffffffu); };
+    return msm2::fmax_sse(msm2::fmax_sse(magnitude(0x78),magnitude(0x74)),magnitude(0x70));
+}
+
 }  // namespace
+
+void msm2InitSceneObject(Msm2SceneObject& a, const Msm2Matrix& world) {
+    std::memcpy(a.data(),world.data(),64);
+    std::fill(a.begin()+0x40,a.begin()+0x5c,0);
+    msm2::Mat4 matrix;std::memcpy(&matrix,world.data(),64);
+    msm2::Vec3 scale;
+    const uint8_t cls=msm2::ledge::MatrixClass(matrix,&scale);
+    objectWrite(a,0x70,scale);
+    objectWrite(a,0x5c,(objectRead<uint32_t>(a,0x5c)&0xffffffe0u)|cls);
+    a[0x5f]=0;
+    objectWrite(a,0x7c,0x140u);
+    objectWrite(a,0x80,uint64_t(0));objectWrite(a,0x88,uint64_t(0));
+    objectWrite(a,0x90,UINT64_MAX);objectWrite(a,0x98,uint16_t(0xffff));
+    float seed=simd::mul_ss(roundAway(simd::mul_ss(world[12],3.f)),std::bit_cast<float>(0x4179999au));
+    seed=simd::add_ss(simd::mul_ss(roundAway(simd::mul_ss(world[13],3.f)),std::bit_cast<float>(0x41cccccdu)),seed);
+    seed=simd::add_ss(simd::mul_ss(roundAway(simd::mul_ss(world[14],3.f)),std::bit_cast<float>(0x42366666u)),seed);
+    const uint32_t hash=uint32_t(simd::cvttss_si64(simd::set_ss(seed)));
+    objectWrite(a,0x9a,uint16_t((hash>>16)^hash));
+    objectWrite(a,0x9c,0u);objectWrite(a,0xa0,0xffffff00u);objectWrite(a,0xa4,0xffffu);
+    objectWrite(a,0xa8,0x04000000u);objectWrite(a,0xac,0xffu);
+    std::fill(a.begin()+0xb0,a.begin()+0xe8,0);
+    objectWrite(a,0xe8,0x00ffffffu);objectWrite(a,0xec,uint16_t(0xffff));a[0xef]=0xff;
+    objectWrite(a,0xf0,0u);objectWrite(a,0xf4,0x3c000000u);objectWrite(a,0xf8,uint64_t(0x3c003c00));
+    std::fill(a.begin()+0x100,a.begin()+0x110,0);
+    objectWrite(a,0x110,0xffffu);
+    std::fill(a.begin()+0x114,a.begin()+0x130,0);
+    objectWrite(a,0x130,UINT32_MAX);
+    std::fill(a.begin()+0x134,a.end(),0);
+}
+
+std::array<uint16_t,256> msm2ObjectDither(const std::string& dir) {
+    std::ifstream f(dir+"/Spider-Man2.exe",std::ios::binary);
+    auto read = [&](uint64_t offset,void* out,size_t bytes) {
+        f.seekg(std::streamoff(offset));
+        if(!f.read(static_cast<char*>(out),std::streamsize(bytes))) throw std::runtime_error("MSM2 object dither: short PE read");
+    };
+    std::array<uint8_t,64> dos;read(0,dos.data(),dos.size());
+    uint32_t nt;std::memcpy(&nt,dos.data()+0x3c,4);
+    if(dos[0]!='M'||dos[1]!='Z') throw std::runtime_error("MSM2 object dither: invalid DOS header");
+    std::array<uint8_t,26> head;read(nt,head.data(),head.size());
+    auto word = [](const uint8_t* p) { uint16_t v;std::memcpy(&v,p,2);return v; };
+    if(std::memcmp(head.data(),"PE\0\0",4)||word(head.data()+24)!=0x20b)
+        throw std::runtime_error("MSM2 object dither: invalid PE32+ header");
+    const uint16_t sections=word(head.data()+6),optional=word(head.data()+20);
+    constexpr uint32_t rva=0xa018890,bytes=512;
+    for(uint32_t i=0;i<sections;++i) {
+        std::array<uint32_t,10> s;read(uint64_t(nt)+24+optional+40*i,s.data(),40);
+        if(rva<s[3] || uint64_t(rva)+bytes>uint64_t(s[3])+s[4]) continue;
+        std::array<uint16_t,256> table;read(uint64_t(s[5])+rva-s[3],table.data(),bytes);return table;
+    }
+    throw std::runtime_error("MSM2 object dither: table absent from installed PE sections");
+}
+
+std::array<uint32_t,32> msm2ObjectGpu(const Msm2SceneObject& a, const Msm2ObjectGpuRefs& refs) {
+    std::array<uint32_t,32> out{};
+    for(size_t column=0;column<3;++column)
+        for(size_t row=0;row<4;++row) out[4*column+row]=objectRead<uint32_t>(a,16*row+4*column);
+    for(size_t row=0;row<3;++row) {
+        float inverse=1;
+        if(!(a[0x5c]&16)) {
+            const float x=objectRead<float>(a,16*row),y=objectRead<float>(a,16*row+4),z=objectRead<float>(a,16*row+8);
+            const float sum=simd::add_ss(simd::add_ss(simd::mul_ss(x,x),simd::mul_ss(y,y)),simd::mul_ss(z,z));
+            inverse=simd::div_ss(1.f,msm2::fmax_sse(sum,0x1p-15f)); // 0x3115200
+        }
+        out[12+row]=std::bit_cast<uint32_t>(inverse);
+    }
+    const float scale=maximumScale(a);
+    out[15]=std::bit_cast<uint32_t>(scale);
+    const int16_t a6=objectRead<int16_t>(a,0xa6),c9=objectRead<int16_t>(a,0x9c);
+    out[16]=half(simd::mul_ss(float(a[0xac]),std::bit_cast<float>(0x3b808081u)))|
+            (uint32_t(uint16_t(a6?a6:refs.modelA4))<<16);
+    out[17]=half(simd::mul_ss(float(c9?c9:refs.model80),-0x1p-14f));
+    uint16_t volume44=0,volume46=0;
+    if(objectRead<uint16_t>(a,0x94)!=0xffff) {
+        if(!refs.volume) throw std::runtime_error("MSM2 scene object has an unresolved volume");
+        const auto& v=*refs.volume;
+        volume44=half(simd::mul_ss(float(v.value44),1.525902189314365386962890625e-05f));
+        volume46=half(simd::mul_ss(float(v.value46),1.525902189314365386962890625e-05f));
+        out[17]|=(uint32_t(v.valueBE)|(uint32_t(v.valueBF)<<8))<<16;
+        out[18]=(v.flags40&0x200000)?v.valueB8>>1:0;
+        out[24]=std::bit_cast<uint32_t>(msm2::fmax_sse(simd::mul_ss(float(v.value78),0.0625f),0.f));
+    }
+    out[19]=objectRead<uint32_t>(a,0x120);out[20]=objectRead<uint32_t>(a,0xf6);
+    out[21]=objectRead<uint16_t>(a,0xfa)|(uint32_t(volume44)<<16);
+    out[22]=objectRead<uint32_t>(a,0xf0);
+    uint16_t dither;
+    if(refs.defaultModel) {
+        const float f=simd::mul_ss(roundAway(simd::mul_ss(float(a[0x9a]),std::bit_cast<float>(0x432b9a27u))),
+                                  std::bit_cast<float>(0x3b15f7ccu));
+        const float floor=simd::cvtss_f32(simd::round_ss<simd::kRoundFloor>(simd::setzero_ps(),simd::set_ss(f)));
+        dither=half(simd::sub_ss(f,floor));
+    } else {
+        if(!refs.dither) throw std::runtime_error("MSM2 scene object needs its native dither table");
+        dither=(*refs.dither)[a[0x9a]];
+    }
+    out[23]=objectRead<uint16_t>(a,0xf4)|(uint32_t(dither)<<16);
+    out[25]=half(simd::mul_ss(scale,objectRead<float>(a,0x4c)))|(uint32_t(volume46)<<16);
+    out[26]=objectRead<uint32_t>(a,0x7c)<<2;
+    const uint64_t flags=objectRead<uint64_t>(a,0x88);
+    uint32_t kind=uint32_t(a[0xa0])+1;
+    if((flags&(uint64_t(1)<<32))&&kind==1) kind=3;
+    out[27]=(flags&(uint64_t(1)<<33))?8:kind*4;
+    return out;
+}
 
 std::array<uint32_t, 24> msm2MaterialGpu(const Msm2MaterialGpuInput& m) {
     std::array<uint32_t, 24> out{};

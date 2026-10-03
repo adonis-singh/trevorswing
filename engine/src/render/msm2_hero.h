@@ -34,6 +34,27 @@ struct Msm2MaterialSettings { float value158, value170, value174, value178, valu
 // Asset initialization (0x2ae5dc0), relevant ready-graph fields (0x2ae5160), and BRDF mask merge (0x2ae6f70).
 std::array<uint32_t, 24> msm2MaterialGpu(const msm2::assets::Material& asset, const Msm2MaterialSettings& settings);
 
+using Msm2SceneObject = std::array<uint8_t, 320>;
+// 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.
+void msm2InitSceneObject(Msm2SceneObject& object, const Msm2Matrix& world);
+// 0x307ee10 reads this fixed binary16 dither table at a018890. Read data from the install, execute no PE code.
+std::array<uint16_t, 256> msm2ObjectDither(const std::string& gameDir);
+// Resolved references read by 0x2b18450. Model fields +80/+a4 and the scene's selected 0xc0-byte volume.
+struct Msm2ObjectGpuRefs {
+    int16_t model80 = 0, modelA4 = 0;
+    bool defaultModel = false;  // native bd55640 has a separate dither calculation
+    struct Volume {
+        uint16_t value44, value46;
+        int16_t value78;
+        uint8_t valueBE, valueBF;
+        uint32_t flags40, valueB8;
+    };
+    const Volume* volume = nullptr;
+    const std::array<uint16_t, 256>* dither = nullptr;
+};
+// Native 128-byte SceneObjectGpu record, before CS_SceneObjectRegistry copies it into the scene buffer.
+std::array<uint32_t, 32> msm2ObjectGpu(const Msm2SceneObject& object, const Msm2ObjectGpuRefs& refs);
+
 // The 16 words 0x2b22030 writes, with the managed-buffer offsets still relative to the input record.
 std::array<uint32_t, 16> msm2Subset(const std::array<uint32_t, 32>& record);
 // Remaps the native entity pose by joint hash into each suit model's order, then applies its inverse bind.
