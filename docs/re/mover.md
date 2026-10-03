@@ -373,3 +373,30 @@ Ported: port/mover/standard.cpp MovementMode; tests/mover/mover_oracle.cpp.
   HeroTraversalCameraShaker's (3.0, 1, 0) both average the last 1.0 s.
 
 Ported: port/mover/history.cpp; tests/mover/history_oracle.cpp (1M speed and 250k push cases against the exe).
+
+## MoverManager lift block: +0xd18..+0xdb3 (the states' "feet")
+
+- Four offset channels, each a current value moving toward a target at a rate per second, written into the
+  MoverStandard with a world flag (actor space otherwise): capsule +0xd18 target / +0xd24 current / +0xd30 rate /
+  +0xd34 world / +0xd36 ceiling -> capsule offset +0x4c, +0x89; probe +0xd38.. -> +0x8c, +0xb8; +0xd58.. -> +0xbc,
+  +0xdc; +0xd78.. -> +0xe0, +0x100. Radius block +0xd98 target, +0xd9c from, +0xda0 current, +0xda4 rate, +0xda8
+  scale, +0xdac t; +0xdb0 is copied to capsule.pushSpeed.
+- Setters 0x350d190 (capsule; also a ceiling flag), 0x350d2f0 (probe), 0x350d4b0, 0x350d030 `(m, &v, world, rate,
+  b1)`: a rate under 1e-4 snaps the channel and writes the mover now; the rate is kept when neither v nor world
+  changed. Zero-target forms 0x350c8e0 / 0x350cab0 / 0x350cbb0 / 0x350c7e0 `(m, rate)`. Radius 0x899210 `(m, r,
+  time)`; the body size vf16 0x350b270 calls it with the body's radius and writes the capsule heights itself.
+- Update 0x350daf0 (batch A of ClassInfo 0xc22b210; the hero's from its batch 0x10bbd60, after the joint lift):
+  radius blend, then each channel stepped with StepTowardV 0x3114020 and written; with the ceiling flag and recordC
+  valid the capsule offset is shortened so the capsule's top stays under recordC (actor rows over their scales,
+  .data 0xa019980 without an actor). +0xec = max(radius / 2, 0), +0xf4 = -highHeight.
+- Constructor 0x350a950: every channel zero in actor space, radius 0.4 (0x899210(0.4, 0)), scale 1, push 0.
+- Hero batch 0x10bbd60: while HeroAnimMovePillTracksJoint (handler 0x10bad20, registered by the constructor
+  0x10b9980) has put a joint hash in +0xf40, the joint's actor-space position within 0.2 of the ground plane sets the
+  probe and capsule lifts to its x, z at rate 2. Then 0x10bc630 (a +0xef8 capsule-ends blend), UpdateAltMoveActivation
+  0x10bb420 (collision filters 0x350d2c0 / 0x350d150 at speed), the base update, 0x1453880.
+- Wall states' feet: 0x350d190, 0x350d2f0, 0x350d030 with world 1, rate 0 (msm2::mover::WallFeet). Every crawl
+  frame of falls_landings has +0x89, +0xb8 and +0x100 set, as that call leaves them.
+
+Ported: port/mover/lift.cpp; tests/mover/lift_oracle.cpp (300k chains of setters, radius and update against the
+exe), tests/mover/lift_replay.cpp (mover_lift.spec). Not hosted yet: which of the ~40 setter callers run in the
+recorded sessions comes from mover_lift.spec.

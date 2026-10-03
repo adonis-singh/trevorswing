@@ -55,6 +55,17 @@ void SetCapsuleLift(MoverLifts& l, MoverStandard& m, const Vec3& v, uint8_t worl
 // 0x350c7e0 (rate) are these with v = 0 and the current flags.
 void SetLift(Lift& c, Vec3& offset, uint8_t& flag, const Vec3& v, uint8_t world, float rate, uint8_t b1);
 
+// 0x899210(manager, radius, time): a time up to 1e-4 (or NaN) snaps the radius (target, from and current; rate 1000,
+// t 1); otherwise a new target or rate restarts the blend from the current radius at 1 / time per second.
+void SetRadius(MoverLifts& l, float radius, float time);
+
+// The manager constructor 0x350a950's lift block: every channel zero in actor space, SetRadius(0.4, 0), scale 1.
+MoverLifts InitialLifts();
+
+// The wall states' feet: 0x350d190(m, &v, 1, 0, 1, 0), 0x350d2f0(m, &v, 1, 0, 1), 0x350d030(m, &v, 1, 0, 1), the
+// capsule, probe and +0xe0 offsets snapped to v in world space.
+void WallFeet(MoverLifts& l, MoverStandard& m, const Vec3& v);
+
 // The hero manager batch 0x10bbd60's joint lift, while HeroAnimMovePillTracksJoint (0x10bad20) has set the joint
 // hash +0xf40: with the joint's position in actor space (row 3 of 0x2b15dc0 / 0x2b15fe0) within 0.2 of the ground
 // plane, the probe and then the capsule lift go to its x, z (actor space, rate 2, b1 1, no ceiling).

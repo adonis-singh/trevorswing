@@ -1,9 +1,9 @@
-// Oracle test of port/mover/lift.cpp: runs MoverManager's lift setters 0x350d190 / 0x350d2f0 / 0x350d4b0 /
-// 0x350d030, their zero-target forms 0x350c8e0 / 0x350cab0 / 0x350cbb0 / 0x350c7e0 and the update 0x350daf0 (+0xe14
-// clear, vf40 false) from Spider-Man2.exe on random managers and movers, alone and in chains, and the port on the
-// same. The identity at .data 0xa019980 is written as the game's static initializer does. Patched: the mover handle
-// lookup 0x29bd7b0 and the component flag marks 0x29ba9f0 / 0x29ba130. Compared: the manager's +0xd18..+0xdb3 and the
-// whole MoverStandard. Needs the game files.
+// Oracle test of port/mover/lift.cpp: runs MoverManager's lift setters 0x350d190 / 0x350d2f0 / 0x350d4b0 / 0x350d030,
+// their zero-target forms 0x350c8e0 / 0x350cab0 / 0x350cbb0 / 0x350c7e0, the radius setter 0x899210 and the update
+// 0x350daf0 (+0xe14 clear, vf40 false) from Spider-Man2.exe on random managers and movers, alone and in chains, and the
+// port on the same. The identity at .data 0xa019980 is written as the game's static initializer does. Patched: the
+// mover handle lookup 0x29bd7b0 and the component flag marks 0x29ba9f0 / 0x29ba130. Compared: the manager's
+// +0xd18..+0xdb3 and the whole MoverStandard. Needs the game files.
 #include <immintrin.h>
 
 #include <cstdio>
@@ -137,6 +137,7 @@ using SetCapsuleFn = MSABI void (*)(void*, const Vec3*, uint8_t, float, uint8_t,
 using SetFn = MSABI void (*)(void*, const Vec3*, uint8_t, float, uint8_t);
 using ZeroFn = MSABI void (*)(void*, float);
 using UpdateFn = MSABI void (*)(void*, float);
+using RadiusFn = MSABI void (*)(void*, float, float);
 
 struct Channel {
   const char* name;
@@ -153,7 +154,7 @@ const Channel kChannels[] = {
 
 // One random call on both sides: a setter, a zero-target setter or the update.
 void step(Rng& r, MoverLifts& pl, MoverStandard& pm, uint64_t* kinds) {
-  const int k = (int)(r.next() % 9);
+  const int k = (int)(r.next() % 10);
   kinds[k]++;
   const Vec3 v = r.chance(25) ? mgrLifts().capsuleTarget : r.v(2.0f);
   const uint8_t world = r.b(), b1 = r.b(), ceiling = r.b();
@@ -175,6 +176,14 @@ void step(Rng& r, MoverLifts& pl, MoverStandard& pm, uint64_t* kinds) {
     Lift& lift = pl.*c.lift;
     ((ZeroFn)RVA(c.zero))(g_mgr, rate);
     SetLift(lift, pm.*c.offset, pm.*c.flag, {0, 0, 0}, lift.world, rate, lift.b1);
+  } else if (k == 9) {
+    static float radius = 0.4f, time = 0.0f;
+    if (r.chance(70)) {
+      radius = r.chance(25) ? mgrLifts().radiusTarget : r.chance(80) ? r.uni(0.1f, 0.8f) : r.f(1.0f);
+      time = r.rate();
+    }
+    ((RadiusFn)RVA(0x899210))(g_mgr, radius, time);
+    SetRadius(pl, radius, time);
   } else {
     LiftActor a;
     randomActor(r, a);
@@ -188,7 +197,7 @@ void step(Rng& r, MoverLifts& pl, MoverStandard& pm, uint64_t* kinds) {
 }
 
 const char* const kKindNames[] = {"0x350d190", "0x350c8e0", "0x350d2f0", "0x350d4b0", "0x350d030",
-                                  "0x350cab0", "0x350cbb0", "0x350c7e0", "0x350daf0"};
+                                  "0x350cab0", "0x350cbb0", "0x350c7e0", "0x350daf0", "0x899210"};
 
 }  // namespace
 
@@ -209,7 +218,7 @@ int main(int argc, char** argv) {
   std::memcpy(g_mgr + 0x10, &actorSlot, 8);
 
   Rng r(1);
-  uint64_t bad = 0, kinds[9] = {}, ceilings = 0;
+  uint64_t bad = 0, kinds[10] = {}, ceilings = 0;
   for (uint64_t i = 0; i < N; i++) {
     MoverLifts pl;
     MoverStandard pm;
@@ -227,7 +236,7 @@ int main(int argc, char** argv) {
   }
   std::printf("lift_oracle: %llu chains (%llu with the ceiling clamp armed), calls:", (unsigned long long)N,
               (unsigned long long)ceilings);
-  for (int k = 0; k < 9; k++) std::printf(" %s %llu", kKindNames[k], (unsigned long long)kinds[k]);
+  for (int k = 0; k < 10; k++) std::printf(" %s %llu", kKindNames[k], (unsigned long long)kinds[k]);
   std::printf("; %llu mismatching chains -> %s\n", (unsigned long long)bad, bad ? "FAIL" : "PASS");
   return bad ? 1 : 0;
 }

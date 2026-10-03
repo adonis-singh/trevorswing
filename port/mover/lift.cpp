@@ -94,6 +94,34 @@ void SetLift(Lift& c, Vec3& offset, uint8_t& flag, const Vec3& v, uint8_t world,
   flag = c.world;
 }
 
+void SetRadius(MoverLifts& l, float radius, float time) {
+  if (!(time > kSnap)) {
+    l.radius = l.radiusFrom = l.radiusTarget = radius;
+    l.radiusRate = 1000.0f;
+    l.radiusT = 1.0f;
+    return;
+  }
+  const float rate = float(sf(1.0f) / time);
+  if (SameU(radius, l.radiusTarget) && SameU(rate, l.radiusRate)) return;
+  l.radiusRate = rate;
+  l.radiusTarget = radius;
+  l.radiusFrom = l.radius;
+  l.radiusT = 0.0f;
+}
+
+MoverLifts InitialLifts() {
+  MoverLifts l{};
+  l.radiusScale = 1.0f;
+  SetRadius(l, F(0x3ecccccd), 0.0f);  // 0.4
+  return l;
+}
+
+void WallFeet(MoverLifts& l, MoverStandard& m, const Vec3& v) {
+  SetCapsuleLift(l, m, v, 1, 0.0f, 1, 0);
+  SetLift(l.probe, m.offset, m.worldOffset, v, 1, 0.0f, 1);
+  SetLift(l.lift4, m.offsetE0, m.worldE0, v, 1, 0.0f, 1);
+}
+
 void JointLift(MoverLifts& l, MoverStandard& m, const Vec3& joint) {
   if (std::fabs(joint.y) > 0.2f) return;
   const Vec3 v{joint.x, 0.0f, joint.z};
