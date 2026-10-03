@@ -21,6 +21,9 @@ target_link_libraries(wwise_attenuation_init_oracle PRIVATE swingoracle)
 add_test(NAME wwise_attenuation_init_oracle COMMAND wwise_attenuation_init_oracle
   ${CMAKE_SOURCE_DIR}/data/msm2/asset_list.txt)
 
+add_executable(wwise_attenuation_replay wwise_attenuation_replay.cpp)
+target_link_libraries(wwise_attenuation_replay PRIVATE tsrec msm2port)
+
 add_executable(wwise_analysis_oracle wwise_analysis_oracle.cpp)
 target_link_libraries(wwise_analysis_oracle PRIVATE swingoracle)
 add_test(NAME wwise_analysis_oracle COMMAND wwise_analysis_oracle ${CMAKE_SOURCE_DIR}/data/audio/vgmstream)
