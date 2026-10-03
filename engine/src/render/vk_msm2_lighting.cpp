@@ -169,6 +169,9 @@ void lightHeroFrame(Programs& gpu,const LightingPrograms& p,HeroLighting& lighti
         classifyUberLighting(gpu,p,lighting.queue,lighting.uber,flags,lookup);
         auto inputs=apply;
         std::erase_if(inputs.buffers,[](const auto& b){return (b.at.set==0&&b.at.binding==2)||(b.at.set==1&&(b.at.binding==52||b.at.binding==56));});
+        const auto ownsLookup=[](const auto& r){return r.at.set==1&&r.at.binding==52;};
+        std::erase_if(inputs.images,ownsLookup);std::erase_if(inputs.residentImages,ownsLookup);
+        std::erase_if(inputs.storageImages,ownsLookup);
         inputs.buffers.push_back({{1,52},Programs::BufferKind::UniformTexel,&lookup});
         inputs.residentImages.push_back({{5,6},&lighting.finalColour->colour[0],VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
         for(uint32_t offset=0;offset<shaders.size();offset+=8) {

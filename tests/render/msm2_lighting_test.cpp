@@ -875,6 +875,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
           if(any) {const uint32_t entry=x|y<<12;scene.work.push_back(entry);scene.work.push_back(entry|2048);}
         }
         direct=Bind(scene,expected,nullptr);
+        std::erase_if(direct.images,[](const auto& image){return image.at.set==1&&image.at.binding==52;});
         std::vector<uint32_t> batch{uberMode==1?1u:2u,shader,0,uberMode==1?1u:2u,0,0,0,0,0,0,kTilesX,kTilesY};
         for(auto& buffer:direct.buffers)if(buffer.at.set==0&&buffer.at.binding==2)buffer.data=&batch;
         direct.buffers.push_back({{1,52},Programs::BufferKind::UniformTexel,&lookup});
