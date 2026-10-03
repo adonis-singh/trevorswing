@@ -391,3 +391,35 @@ binary. No actual SDL report/rumble or standalone driving claim follows from
 this pure conversion check. Evidence:control/xinput/dev-axes.log, native.asm,
 muldiv.asm and source.sha256. Lead owns the actual device producer; ambient owns
 boot imports, and this oracle will also exercise that import route when published.
+
+## 2026-10-04 01:18 — rumble capability and actual boot import routes
+
+Full original motor1770 now remains unpatched in the existing oracle. It exits
+before reading the vibration input when both authored rumble capability fields
+46c/4b4 are zero. The provider snapshot therefore supplies the actual device's
+rumbleCapable property; the adapter skips the4-byte read for a device without
+rumble. Requested motor cache14/16, inactive polling and unchanged-request gates
+are compared against original1770. Only HID report packing/output services are
+controlled, including failed output submissions; native SetState still returns0.
+No-cap NULL vibration input is now exercised. Underlying real motor IO is not
+claimed by this check.
+
+The SAME device fixture additionally traverses published boot imports5121f9c
+and5121fa4 via runImportCallback/setXInputServices, against original DLL Get/Set.
+Random high32 RCX bits are ignored; RAX is zero-extended; whole output/input
+guards, native guest stack and callee-preserved registers remain intact. The
+retained provider rejects removal/replacement while active, releases on a query
+exception, and explicitly rejects missing-provider Get/Set calls. Development
+check100k/1M native state/status/motor/Enable comparisons0,800001 boot route
+checks0,5 lifetime checks0, and65536 raw axes/196608 original scaler checks0.
+This uses the two changed owned translation units with pin814f1c5bc boot libs;
+it is a development check, pending one committed shared build.
+
+An initial development link mistakenly combined the enlarged24-byte Snapshot
+with the old20-byte native_xinput library and failed its stack guard in Enable.
+Both changed units must be rebuilt together. The correctly paired development
+link passes; the failed log is retained as dev-boot-gdb.log and is not reported
+as a runtime failure or pass. Evidence:control/xinput/dev-{backend,boot}.log.
+Raw-helper prior shared pina0392b829 passes100k/900k plus196608 checks0. Actual
+SDL producer/packet completion parity remains lead-owned; boot return, vehicle
+task scheduling, composed pose/IK and standalone driving remain open.

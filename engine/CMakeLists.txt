@@ -15,7 +15,7 @@ target_link_libraries(tse_driving_retarget PRIVATE tse_character)
 add_library(tse_native_xinput STATIC src/vehicle/native_xinput.cpp)
 target_include_directories(tse_native_xinput PUBLIC include)
 add_executable(tse_native_xinput_oracle tests/native_xinput_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_native_xinput_oracle PRIVATE tse_native_xinput)
+target_link_libraries(tse_native_xinput_oracle PRIVATE tse_native_xinput tse_boot)
 set(TSE_XINPUT_DLL "$ENV{HOME}/Games/prefixes/gta5/pfx/drive_c/windows/system32/xinput1_4.dll" CACHE FILEPATH "Installed XInput DLL for the native ABI oracle")
 add_test(NAME native_xinput_oracle COMMAND tse_native_xinput_oracle ${TSE_XINPUT_DLL})
 

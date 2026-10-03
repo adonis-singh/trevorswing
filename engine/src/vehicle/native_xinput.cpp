@@ -21,7 +21,7 @@ uint32_t nativeXInputSetState(NativeXInputServices& services,uint32_t user,const
     const auto device=services.snapshot(user);
     if(!device.connected)return kXInputDisconnected;
     // Wine2210 checks the enabled event before reading or submitting either motor value.
-    if(device.inputAllowed) {
+    if(device.inputAllowed && device.rumbleCapable) {
         NativeXInputVibration vibration;
         std::memcpy(&vibration,input,sizeof vibration);
         services.rumble(user,vibration);

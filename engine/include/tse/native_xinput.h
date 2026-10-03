@@ -23,6 +23,8 @@ struct NativeXInputSnapshot {
     // inputAllowed is Wine's focus/input-disable event, separate from XInputEnable device polling.
     bool connected{}, inputAllowed{};
     NativeXInputState state{};
+    // Actual physical device capability: native1770 does not read vibration input when absent.
+    bool rumbleCapable{};
 };
 // Runtime owner supplies the actual SDL device's current raw state and packet revision.
 // Querying this snapshot must not pump another input frame or advance control/task history.
@@ -41,7 +43,7 @@ struct NativeXInputServices {
 constexpr uint32_t kXInputSuccess=0, kXInputBadArguments=160, kXInputDisconnected=1167;
 // Pointers are the guest's actual output/input allocation. Valid Get always writes16 cached bytes;
 // focus suppression zeroes the whole successful output. Invalid arguments leave output unchanged.
-// Connected, input-allowed Set requires a readable4-byte input.
+// Connected, input-allowed, rumble-capable Set requires a readable4-byte input.
 uint32_t nativeXInputGetState(NativeXInputServices& services,uint32_t user,void* output);
 uint32_t nativeXInputSetState(NativeXInputServices& services,uint32_t user,const void* input);
 // Installed ordinal5/1990; any nonzero native BOOL enables. Re-reads live device presence in order.
