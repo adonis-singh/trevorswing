@@ -5,12 +5,22 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <csetjmp>
+#include <set>
 #include <random>
 #include "../math/pe.h"
 #include "msm2_hero.h"
 #define MSABI __attribute__((ms_abi))
 namespace {
 template<class T> void put(void* p,size_t offset,T value) { std::memcpy(static_cast<char*>(p)+offset,&value,sizeof value); }
+std::jmp_buf modelStop;
+alignas(16) std::array<uint8_t,0x200> modelPlaced;
+MSABI void placedHeader() { std::longjmp(modelStop,1); }
+MSABI uint64_t nameIndex() { return 0; }
+void jump(const pe::Image& image,uint32_t rva,void* target) {
+    auto* p=reinterpret_cast<uint8_t*>(image.va(rva));p[0]=0x48;p[1]=0xb8;
+    const auto address=reinterpret_cast<uint64_t>(target);std::memcpy(p+2,&address,8);p[10]=0xff;p[11]=0xe0;
+}
 }
 int main() {
     const std::string install=std::string(std::getenv("HOME"))+"/Games/MSM2";
@@ -82,6 +92,36 @@ int main() {
     }
     }
     simd::setcsr(previousCsr);
+    // Execute the native DAT1/header placement prefix. Name registry lookup does not affect these fields;
+    // stop only after the original +80/+a4 stores, before GPU/model streaming and skeleton placement.
+    jump(exe,0x30bcfd0,reinterpret_cast<void*>(&nameIndex));
+    jump(exe,0x2afc0e8,reinterpret_cast<void*>(&placedHeader));
+    const msm2::assets::Archives archives(install);
+    std::set<std::string> models;
+    for(const auto& suit:msm2::LoadSuitCatalogue(archives)) {
+        auto collect=[&](const msm2::SuitVariant* variant) {
+            for(const auto& part:msm2::ResolveSuit(archives,suit,variant).parts)
+                if(!part.model.empty())models.insert(part.model.ends_with(".actor")?msm2::assets::ActorModel(archives,part.model):part.model);
+        };
+        collect(nullptr);for(const auto& variant:suit.variants)collect(&variant);
+    }
+    models.insert("characters/prop/prop_web_cone/prop_web_cone_spread_reduced.model");
+    size_t modelChecks=0;
+    const auto place=reinterpret_cast<bool(MSABI*)(void*,const void*,void*,void*,uint32_t)>(exe.va(0x2afbfc0));
+    for(const auto& path:models) {
+        auto bytes=archives.Extract(path);const msm2::assets::Dat1 data(bytes);
+        const auto loaded=msm2::assets::LoadModel(archives,path);
+        modelPlaced.fill(0);
+        if(!setjmp(modelStop)) {
+            place(modelPlaced.data(),data.base,nullptr,nullptr,0);
+            std::fprintf(stderr,"model header stop not reached: %s\n",path.c_str());return 1;
+        }
+        for(size_t i=0;i<2;++i) {
+            int16_t expected;std::memcpy(&expected,modelPlaced.data()+(i?0xa4:0x80),2);++modelChecks;
+            if(expected!=loaded.sceneFields[i]) {++failures;std::printf("model %s field%zu: %d/%d\n",path.c_str(),i,loaded.sceneFields[i],expected);}
+        }
+    }
+    std::printf("native model header: %zu installed models/%zu fields/%zu total mismatches\n",models.size(),modelChecks,failures);
     std::printf("objects: 400000 cases (both FTZ/DAZ modes), %zu initialization bytes, %zu GPU words, %zu mismatches\n%s\n",
                 initChecks,packChecks,failures,failures?"FAIL":"PASS");
     return failures?1:0;
