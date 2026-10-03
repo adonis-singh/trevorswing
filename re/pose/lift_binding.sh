@@ -3,6 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 data/venv/bin/python re/lift_msm2.py 0x365d4f0 skinMapBuild 'rcx:ptr,rdx:ptr->void' --follow \
+  --entry 0x2b12a70=skinTreeApply='rcx:ptr,edx:u32,r8:ptr->void' \
+  --entry 0x2b1aaa0=skinJointWorldApply='rcx:ptr,edx:u32,r8:ptr->void' \
   --call 0x2cf61a0='g[0] = skinInstance(g[1]);' \
   --call 0x2af3e10='g[0] = skinAllocate(g[1]);' \
+  --call 0x3098620='g[0] = g[1];' \
   --global 0x83e2790=kMapAllocationLabel > port/pose/binding.inc

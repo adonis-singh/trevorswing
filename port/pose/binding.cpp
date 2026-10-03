@@ -51,8 +51,9 @@ Matrix matrix(const Mat4& m) { Matrix v; std::memcpy(&v, &m, sizeof v); return v
 
 }  // namespace
 
-SkinBinding::SkinBinding(const Rig& source, const Rig& target, bool mirrored)
-    : source_(source), target_(target), mirrored_(mirrored) {
+SkinBinding::SkinBinding(const Rig& source, const Rig& target, uint16_t flags)
+    : source_(source), target_(target), flags_(flags) {
+  if (flags & ~uint16_t(0x4002)) throw std::invalid_argument("skin binding: unsupported part mode");
   MapState state;
   const Rig* rigs[] = {&target, &source};
   for (size_t i = 0; i < 2; ++i) {
@@ -63,7 +64,7 @@ SkinBinding::SkinBinding(const Rig& source, const Rig& target, bool mirrored)
   std::array<uint8_t,0x790> part{};
   put(part.data(), 0, uint32_t(1));
   put(part.data(), 8, uint32_t(2));
-  put(part.data(), 0x754, uint16_t(mirrored ? 2 : 0));
+  put(part.data(), 0x754, flags);
   MapState* prior = mapState;
   mapState = &state;
   try {
@@ -80,29 +81,48 @@ SkinBinding::SkinBinding(const Rig& source, const Rig& target, bool mirrored)
   if (matchCount) matches_.assign(matches, matches + matchCount);
   if (treeCount) trees_.assign(trees, trees + treeCount);
   std::vector<bool> covered(target.Joints());
-  for (const Match& m : matches_) covered.at(m.joint) = true;
   const auto* joints = get<const uint8_t*>(target.Record(), 8);
+  for (const Match& m : matches_) {
+    const uint16_t descendants = flags & 0x4000 ? get<uint16_t>(joints, size_t(m.joint) * 16 + 4) : 0;
+    for (uint32_t i = m.joint; i <= uint32_t(m.joint) + descendants; ++i) covered.at(i) = true;
+  }
+  const auto* lookup = get<const uint8_t*>(target.Record(), 0x10);
   for (const Tree& t : trees_) {
-    const uint16_t descendants = get<uint16_t>(joints, size_t(t.joint) * 16 + 4);
-    for (uint32_t i = t.joint; i <= uint32_t(t.joint) + descendants; ++i) covered.at(i) = true;
+    // 3660574 passes the stored index into 2b12a70's HASH lookup. Preserve the native lookup, including misses.
+    for (uint32_t k = 0; k < target.Joints(); ++k) if (get<uint32_t>(lookup, k * 8) == t.joint) {
+      const uint32_t joint = get<uint32_t>(lookup, k * 8 + 4);
+      const uint16_t descendants = get<uint16_t>(joints, size_t(joint) * 16 + 4);
+      for (uint32_t i = joint; i <= joint + descendants; ++i) covered.at(i) = true;
+      break;
+    }
   }
   for (uint16_t i = 0; i < target.Joints(); ++i) if (!covered[i]) unmapped_.push_back(i);
 }
 
-void SkinBinding::Apply(std::span<const Matrix> source, std::span<Matrix> target, const Matrix* mirror) const {
+void SkinBinding::Apply(std::span<const Matrix> source, std::span<Matrix> target, const Matrix* mirror,
+                        const Matrix* actor) const {
   if (source.size() != source_.Joints() || target.size() != target_.Joints())
     throw std::invalid_argument("skin binding: source/target joint count");
-  if (mirrored_ != (mirror != nullptr)) throw std::invalid_argument("skin binding: mirror matrix required only for mirrored map");
+  if (bool(flags_ & 2) != (mirror != nullptr)) throw std::invalid_argument("skin binding: mirror matrix required only for mirrored map");
+  if (bool(flags_ & 0x4000) != (actor != nullptr)) throw std::invalid_argument("skin binding: actor required only for subtree matches");
+  std::array<uint8_t,0x140> model{};
+  std::array<uint8_t,0xe0> instance{};
+  put(model.data(), 0x138, uint64_t(target_.Record()));
+  put(instance.data(), 0x80, uint64_t(model.data()));
+  put(instance.data(), 0xd8, uint64_t(target.data()));
+  if (actor) std::memcpy(instance.data(), actor, sizeof *actor);
   const auto from = [&](uint16_t i) { return mirror ? Mul(mat(*mirror), mat(source[i])) : mat(source[i]); };
-  for (const Match& m : matches_) target[m.joint] = matrix(from(m.source));  // 36603b0..3660454
-  const auto* joints = get<const uint8_t*>(target_.Record(), 8);
+  for (const Match& m : matches_) {
+    if (actor) {
+      const Mat4 world = Mul(from(m.source), mat(*actor));  // 3660278/3660312 then in-place31151e0
+      f365d4f0::skinJointWorldApply(instance.data(), m.hash, &world);
+    } else target[m.joint] = matrix(from(m.source));  // 36603b0..3660454
+  }
   for (const Tree& t : trees_) {
     // 3660490..3660574: local*sourceParent, then desired*inverse(existing branch root).
     const Mat4 desired = Mul(mat(t.local), from(t.source));
     const Mat4 delta = Mul(desired, InverseAffine(mat(target[t.joint])));
-    const uint16_t descendants = get<uint16_t>(joints, size_t(t.joint) * 16 + 4);
-    for (uint32_t i = t.joint; i <= uint32_t(t.joint) + descendants; ++i)
-      target[i] = matrix(Mul(mat(target[i]), delta));  // 2b12ab0 includes branch root
+    f365d4f0::skinTreeApply(instance.data(), t.joint, &delta);  // native hash lookup, not inferred index placement
   }
 }
 

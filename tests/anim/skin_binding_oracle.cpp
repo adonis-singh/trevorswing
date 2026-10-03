@@ -28,7 +28,7 @@ struct State {
   std::array<uint8_t,0x790> part{};
   std::array<uint8_t,0x18> controller{};
   std::vector<std::unique_ptr<uint8_t[]>> allocations;
-  State(const Rig& source, const Rig& target, bool mirrored) {
+  State(const Rig& source, const Rig& target, uint16_t flags) {
     const Rig* rigs[] = {&target, &source};
     for (size_t i = 0; i < 2; ++i) {
       put(models[i].data(), 0x138, uint64_t(rigs[i]->Record()));
@@ -40,7 +40,7 @@ struct State {
     put(component.data(), 0x10, uint64_t(controller.data()));
     put(part.data(), 0, uint32_t(1));
     put(part.data(), 8, uint32_t(2));
-    put(part.data(), 0x754, uint16_t(mirrored ? 2 : 0));
+    put(part.data(), 0x754, flags);
   }
 };
 State* bindingState;
@@ -103,9 +103,10 @@ int main(int argc, char** argv) {
     bind.Empty(0, 0);
     bind.Finish();
     const auto initial = Run(bind, target, identity).model;
-    for (bool mirrored : {false, true}) {
-      const SkinBinding port(source, target, mirrored);
-      State native(source, target, mirrored);
+    for (uint16_t flags : {uint16_t(0), uint16_t(2), uint16_t(0x4000), uint16_t(0x4002)}) {
+      const bool mirrored = flags & 2, subtrees = flags & 0x4000;
+      const SkinBinding port(source, target, flags);
+      State native(source, target, flags);
       bindingState = &native;
       build(native.component.data(), native.part.data());
       const uint32_t count = get<uint32_t>(native.part.data(), 0x38);
@@ -118,6 +119,10 @@ int main(int argc, char** argv) {
       put(native.instances[0].data(), 0xd8, uint64_t(original.data()));
       put(native.instances[1].data(), 0xd8, uint64_t(sourcePose.data()));
       for (uint32_t f = 0; f < frames; ++f) {
+        Mat4 actorMat = QuatToMat4(AxisAngle({0.1f, 0.9f, 0.3f}, random(3.0f)));
+        actorMat.r[3] = {random(100), random(100), random(100), 1};
+        const Matrix actor = matrix(actorMat);
+        std::memcpy(native.instances[1].data(), &actor, sizeof actor);
         for (Matrix& m : sourcePose) {
           Mat4 mat = QuatToMat4(AxisAngle({0.2f, 0.8f, 0.5f}, random(3.0f)));
           mat.r[3] = {random(8), random(8), random(8), 1};
@@ -130,7 +135,13 @@ int main(int argc, char** argv) {
           got[i].m[3][0] += offset;
         }
         frame(native.component.data(), native.part.data(), nullptr);
-        port.Apply(sourcePose, got, mirrored ? &mirror : nullptr);
+        port.Apply(sourcePose, got, mirrored ? &mirror : nullptr, subtrees ? &actor : nullptr);
+        if (std::memcmp(got.data(), original.data(), got.size() * sizeof(Matrix)) && k.failed < 8) {
+          for (size_t j = 0; j < got.size(); ++j) if (std::memcmp(&got[j], &original[j], sizeof(Matrix))) {
+            std::printf("%s flags%04x frame%u first joint%zu\n", path.c_str(), flags, f, j);
+            break;
+          }
+        }
         k.eq_bytes(bytes(got), bytes(original), "full target entity matrices", cases);
         jointWords += uint64_t(target.Joints()) * 16;
         ++cases;
@@ -138,7 +149,7 @@ int main(int argc, char** argv) {
       matches += count;
       trees += branchCount;
       unmapped += port.Unmapped().size();
-      std::printf("%s mirrored%d: joints%u matches%u trees%u unmapped%zu\n", path.c_str(), mirrored,
+      std::printf("%s flags%04x: joints%u matches%u trees%u unmapped%zu\n", path.c_str(), flags,
                   target.Joints(), count, branchCount, port.Unmapped().size());
     }
   }
