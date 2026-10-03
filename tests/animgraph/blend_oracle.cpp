@@ -47,6 +47,7 @@ int main() {
   for (uint64_t n=0;n!=50000;++n) {
     Graph graph(data,[](int){return 0;});
     for (uint32_t layer : {0u,1u,23u}) {
+      if(n%7==0 && layer!=0)continue;
       const auto count=1+draw()%6;
       for (uint32_t j=0;j!=count;++j) {
         graph.Request(layer+1,1.f);
@@ -55,7 +56,7 @@ int main() {
         }
       }
       for (auto* in:graph.Layer(layer)) {
-        in->flags=kActive|(draw()&(kBlendIn|kBlendOut|kAdditive|kWeightHeld|kAutoOut));
+        in->flags=kActive|(draw()&(kBlendIn|kBlendOut|kAdditive|kWeightHeld|kAutoOut|kAllEvents|0x4000));
         in->blendRate=real()*2;in->blendSecs=.01f+real();in->blendInv=1.f/in->blendSecs;
         in->blendElapsed=real()*in->blendSecs;in->weight=real();in->duration=.1f+real()*5;
         in->phase=real();in->words[2]=real()*.4f;
@@ -87,8 +88,15 @@ int main() {
     const auto count=update(runtime.data(),output.data(),48,dt);
     mix(runtime.data(),const_cast<uint8_t*>(nativeCommands.Data()),output.data(),count,dt,0);
     const Graph::Emit emit{portCommands,clips};graph.Advance(dt,&emit);
-    k.eq_bytes({portCommands.Data(),8},{nativeCommands.Data(),8},"command header",n);
-    k.eq_bytes({portCommands.Data()+16,0x4000-16},{nativeCommands.Data()+16,0x4000-16},"command tree",n);
+    // Command header retains its stack/base/write pointers; compare their buffer offsets.
+    std::array<uint8_t,0x4000> portBytes{}, nativeBytes{};
+    std::memcpy(portBytes.data(),portCommands.Data(),portBytes.size());
+    std::memcpy(nativeBytes.data(),nativeCommands.Data(),nativeBytes.size());
+    for(size_t off : {8u,0x10u,0x40u,0x48u}) {
+      put(portBytes.data(),off,get<uint64_t>(portBytes.data(),off) ? get<uint64_t>(portBytes.data(),off)-reinterpret_cast<uint64_t>(portCommands.Data()) : 0ull);
+      put(nativeBytes.data(),off,get<uint64_t>(nativeBytes.data(),off) ? get<uint64_t>(nativeBytes.data(),off)-reinterpret_cast<uint64_t>(nativeCommands.Data()) : 0ull);
+    }
+    k.eq_bytes(portBytes,nativeBytes,"command tree",n);
     uint64_t portPresence=0;
     for (uint32_t layer : {0u,1u,23u}) {
       const auto& list=graph.Layer(layer);if(!list.empty())portPresence|=uint64_t(1)<<layer;
