@@ -256,9 +256,12 @@ target_include_directories(tse_ped_dump_trace PRIVATE include)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)
 # The simulator step 0x1080ae0 and the ragdoll switch 0x1b44430, one translation (src/physics/simulator), with the
 # Euphoria functions it calls (src/euphoria).
-add_library(tse_simulator STATIC src/physics/simulator/simulator.cpp src/euphoria/nm.cpp)
+add_library(tse_simulator STATIC src/physics/simulator/simulator.cpp src/physics/simulator/update.cpp src/euphoria/nm.cpp)
 target_link_libraries(tse_simulator PUBLIC tse_winemath)
 target_compile_options(tse_simulator PRIVATE -g)
+add_executable(tse_physics_update_oracle tests/physics_update_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_physics_update_oracle tse_simulator)
+add_test(NAME physics_update_oracle COMMAND tse_physics_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 # tse_simulator_replay: the simulator step translation and the original code on a held GTA step.
 add_executable(tse_simulator_replay tests/simulator_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_simulator_replay PRIVATE
