@@ -1,0 +1,26 @@
+// MSM2's own shader programs, read from the player's install at run time and translated to SPIR-V with dxil-spirv as
+// vkd3d-proton translates them for the game. Bindings: constant buffers at set 0, SRVs at set 1, the SM6.6 resource
+// heap at set 2 binding 0, samplers at set 3, the sampler heap at set 4 binding 0, UAVs at set 5; binding = HLSL
+// register. Formats in docs/re/webline-render.md (Character shaders).
+#pragma once
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "msm2/assets.h"
+
+namespace msm2::programs {
+
+// A material graph's pass slots (section 0x8C049CCA, 24 bytes each: {u32 mask, u32, u64 program hash, u32 pass flags,
+// u32 IGSH record offset in the programs section 0xBBFC8900}); the slot numbers are the same in every graph.
+enum class Slot : uint32_t { ForwardPs = 1, ForwardVs = 3, GBufferPs = 8, GBufferVs = 10 };
+
+bool HasProgram(const assets::Archives& a, std::string_view graph, Slot slot);
+// The DXIL container of a graph's program in that slot (the IGSH record's second container).
+std::vector<uint8_t> GraphProgram(const assets::Archives& a, std::string_view graph, Slot slot);
+// The DXIL container of the Spider-Man2.exe program called name (the exe's program table).
+std::vector<uint8_t> ExeProgram(const std::string& install, std::string_view name);
+std::vector<uint32_t> Translate(const std::vector<uint8_t>& dxil);
+
+}  // namespace msm2::programs

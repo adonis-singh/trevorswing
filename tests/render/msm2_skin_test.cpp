@@ -1,4 +1,4 @@
-// engine/shaders/msm2_skin.comp against MSM2's own skinning program CS_ModelSkinning on the GPU (msm2_programs.h). Both
+// engine/shaders/msm2_skin.comp against MSM2's own skinning program CS_ModelSkinning on the GPU (msm2/programs.h). Both
 // skin Peter's LOD 0 meshes with random joint matrices in the three modes (from the main vertices, in place, in place
 // positions only), with and without position offsets and a joint remap table; every output word must be equal. The
 // positions MSM2 writes are also checked against a CPU blend of the same joints and weights (within half a step).
@@ -12,7 +12,8 @@
 #include <vector>
 
 #include "msm2/assets.h"
-#include "msm2_programs.h"
+#include "msm2/programs.h"
+#include "msm2_test.h"
 #include "vk_oracle.h"
 
 namespace {
@@ -152,7 +153,7 @@ int main() {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
   msm2::assets::Archives a(install);
   const msm2::assets::Model body = msm2::assets::LoadModel(a, "characters/hero/hero_spiderman/hero_spiderman_body.model");
-  const std::vector<uint32_t> ref = msm2test::Translate(msm2test::ExeProgram(install, "CS_ModelSkinning"));
+  const std::vector<uint32_t> ref = msm2::programs::Translate(msm2::programs::ExeProgram(install, "CS_ModelSkinning"));
   VkOracle gpu;
   int failures = 0;
   for (const Case& c : {Case{1, Mode::Main, false, false}, Case{2, Mode::Main, true, true}, Case{3, Mode::InPlace, true, false},

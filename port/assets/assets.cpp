@@ -232,6 +232,12 @@ Dat1::Dat1(std::span<const uint8_t> a) : asset(a) {
   size = Get<uint32_t>(base + 8);
 }
 
+bool Dat1::Has(uint32_t tag) const {
+  for (uint16_t i = 0, n = Get<uint16_t>(base + 12); i < n; ++i)
+    if (Get<uint32_t>(base + 16 + 12 * i) == tag) return true;
+  return false;
+}
+
 std::span<const uint8_t> Dat1::Section(uint32_t tag) const {
   const uint16_t n = Get<uint16_t>(base + 12);
   for (uint16_t i = 0; i < n; ++i) {
@@ -290,13 +296,18 @@ Material LoadMaterial(const Archives& a, std::string_view path) {
   const char* built = md.String(16 + 12 * Get<uint16_t>(md.base + 12) + 8 * Get<uint16_t>(md.base + 14));
   if (std::strcmp(built, "Material Built File") != 0) Fail("unexpected material strings in", path);
   Material m;
-  m.graph = Normalize(built + std::strlen(built) + 1);
-  std::vector<uint8_t> gb = a.Extract(m.graph);
-  Dat1 gd(gb);
-  auto defaults = gd.Section(0xA59F667B);
+  // A variation material carries its own baked graph (programs 0xBBFC8900, defaults, keys and slots; 0x3E45AA13 names
+  // it "<material>_Variation_<graph>"), so it is its own graph.
+  const bool baked = md.Has(0xBBFC8900);
+  m.graph = baked ? Normalize(path) : Normalize(built + std::strlen(built) + 1);
+  const std::vector<uint8_t> gb = baked ? std::vector<uint8_t>{} : a.Extract(m.graph);
+  const Dat1 gd = baked ? md : Dat1(gb);
+  // A graph without material constants has no defaults and keys, one without textures no slots.
+  auto section = [&](uint32_t tag) { return gd.Has(tag) ? gd.Section(tag) : std::span<const uint8_t>{}; };
+  auto defaults = section(0xA59F667B);
   m.constants.resize(defaults.size() / 4);
   std::memcpy(m.constants.data(), defaults.data(), defaults.size());
-  auto keys = gd.Section(0x45C4F4C0);
+  auto keys = section(0x45C4F4C0);
   auto mp = md.Section(0xF5260180);
   const uint8_t* p = mp.data();
   for (uint32_t i = 0, n = Get<uint32_t>(p + 4); i < n; ++i) {
@@ -312,7 +323,7 @@ Material LoadMaterial(const Archives& a, std::string_view path) {
       }
     }
   }
-  auto tex = gd.Section(0x1CAFE804);
+  auto tex = section(0x1CAFE804);
   for (size_t k = 0; k < tex.size(); k += 16)
     m.slots.push_back({Get<uint32_t>(tex.data() + k + 8), Get<uint16_t>(tex.data() + k + 6), Normalize(gd.String(Get<uint32_t>(tex.data() + k)))});
   const char* strings = reinterpret_cast<const char*>(p + Get<uint32_t>(p + 28));

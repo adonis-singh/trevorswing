@@ -59,6 +59,7 @@ class Dag {
 struct Dat1 {
   explicit Dat1(std::span<const uint8_t> asset);
   std::span<const uint8_t> Section(uint32_t tag) const;
+  bool Has(uint32_t tag) const;
   const char* String(uint32_t offset) const { return reinterpret_cast<const char*>(base + offset); }
   const uint8_t* base;
   uint32_t size;
@@ -75,7 +76,7 @@ struct Texture {
 };
 Texture LoadTexture(const Archives& a, std::string_view path);
 
-// A .material over its .materialgraph: the material constant buffer (graph defaults 0xA59F667B at the offsets of
+// A .material over its .materialgraph (a variation material is its own graph): the material constant buffer (graph defaults 0xA59F667B at the offsets of
 // 0x45C4F4C0, overridden by the material's 0xF5260180 values with the same name hash; names the graph lacks are
 // dropped) and the texture of each graph slot (0x1CAFE804, overridden by slot name hash).
 struct Material {

@@ -1,6 +1,6 @@
 // The lifted deferred lighting programs (engine/shaders/msm2_CS_ApplyGBufferLighting_*.comp and the skin blur
 // msm2_CS_SkinSSSBlur.comp after them) against MSM2's own
-// DXIL on the GPU (msm2_programs.h). A case lights a 128 x 64 G-buffer of random pixels in MSM2's encoding (normal,
+// DXIL on the GPU (msm2/programs.h). A case lights a 128 x 64 G-buffer of random pixels in MSM2's encoding (normal,
 // roughness, specular, albedo, flags, material, the model's T4 word) under a camera, a key light with shadow
 // cascades into a depth atlas, cloud shadow and gobo, local lights and light volumes in the tiled light lookup, env
 // probes, the sparse light grid, proxy lights, SSR, SSGI (and its history), AO, BRDF lookup, skin profile, shadow
@@ -20,7 +20,8 @@
 #include <string>
 #include <vector>
 
-#include "msm2_programs.h"
+#include "msm2/programs.h"
+#include "msm2_test.h"
 #include "vk_oracle.h"
 
 namespace {
@@ -613,7 +614,7 @@ int CaptureMode(VkOracle& gpu, const std::string& install, int n, char** dirs) {
       if (c.program == q.name) p = &q;
     if (!p) Fail(("capture program " + c.program).c_str());
     // As the game and the engine run them: no NoContraction pass, the driver contracts as it does for the game.
-    const std::vector<uint32_t> ref = msm2test::Translate(msm2test::ExeProgram(install, p->name));
+    const std::vector<uint32_t> ref = msm2::programs::Translate(msm2::programs::ExeProgram(install, p->name));
     c.ours.resources.samplers = Samplers();
     // The work list holds each 8x8 tile twice, a 32-thread group per half (bit 11); both halves store the tile's
     // texel in the lower-resolution outputs, so there the game keeps whichever group ran last. The last two runs give
@@ -708,7 +709,7 @@ int main(int argc, char** argv) {
   };
   int failures = 0;
   for (const Program& p : kPrograms) {
-    const std::vector<uint32_t> ref = msm2test::Precise(msm2test::Translate(msm2test::ExeProgram(install, p.name)));
+    const std::vector<uint32_t> ref = msm2test::Precise(msm2::programs::Translate(msm2::programs::ExeProgram(install, p.name)));
     const std::vector<uint32_t> lifted = msm2test::Precise(p.lifted), coverage = msm2test::Precise(p.coverage);
     std::vector<uint32_t> reached(p.blocks);
     std::vector<uint64_t> hashes;

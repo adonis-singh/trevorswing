@@ -1,4 +1,4 @@
-#include "msm2_programs.h"
+#include "msm2/programs.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -8,20 +8,28 @@
 
 #include "dxil_spirv_c.h"
 
-namespace msm2test {
-
-void Fail(const char* what) {
-  std::fprintf(stderr, "%s\n", what);
-  std::abort();
-}
+namespace msm2::programs {
 
 namespace {
 
+[[noreturn]] void Fail(const char* what, std::string_view detail = {}) {
+  std::fprintf(stderr, "msm2 programs: %s %.*s\n", what, int(detail.size()), detail.data());
+  std::abort();
+}
+
 template <typename T>
-T At(const std::vector<uint8_t>& b, size_t o) {
+T At(std::span<const uint8_t> b, size_t o) {
   T v;
   std::memcpy(&v, &b[o], sizeof v);
   return v;
+}
+
+// An IGSH record: {"IGSH", u32 SM5 size, u32 DXIL size}, the SM5 container, the DXIL container.
+std::vector<uint8_t> IgshDxil(std::span<const uint8_t> b, size_t record) {
+  if (record + 12 > b.size() || std::memcmp(&b[record], "IGSH", 4) != 0) Fail("no IGSH record");
+  const size_t dxil = record + 12 + At<uint32_t>(b, record + 4), size = At<uint32_t>(b, record + 8);
+  if (dxil + size > b.size()) Fail("IGSH record past its section");
+  return {b.begin() + long(dxil), b.begin() + long(dxil + size)};
 }
 
 bool Heap(const dxil_spv_d3d_binding* d) { return d->register_index == UINT32_MAX && d->register_space == UINT32_MAX; }
@@ -52,11 +60,29 @@ dxil_spv_bool RemapUav(void*, const dxil_spv_uav_d3d_binding* d, dxil_spv_uav_vu
   return DXIL_SPV_TRUE;
 }
 
+bool Filled(std::span<const uint8_t> slots, Slot slot) {
+  const size_t s = 24 * size_t(slot);
+  return s + 24 <= slots.size() && At<uint64_t>(slots, s + 8) != 0;
+}
+
 }  // namespace
 
-std::vector<uint8_t> ExeProgram(const std::string& install, const char* name) {
+bool HasProgram(const assets::Archives& a, std::string_view graph, Slot slot) {
+  const std::vector<uint8_t> g = a.Extract(graph);
+  return Filled(assets::Dat1(g).Section(0x8C049CCA), slot);
+}
+
+std::vector<uint8_t> GraphProgram(const assets::Archives& a, std::string_view graph, Slot slot) {
+  const std::vector<uint8_t> g = a.Extract(graph);
+  const assets::Dat1 d(g);
+  const std::span<const uint8_t> slots = d.Section(0x8C049CCA);
+  if (!Filled(slots, slot)) Fail("no program in that pass slot of", graph);
+  return IgshDxil(d.Section(0xBBFC8900), At<uint32_t>(slots, 24 * size_t(slot) + 20));
+}
+
+std::vector<uint8_t> ExeProgram(const std::string& install, std::string_view name) {
   std::ifstream f(install + "/Spider-Man2.exe", std::ios::binary);
-  if (!f) Fail("cannot open Spider-Man2.exe");
+  if (!f) Fail("cannot open Spider-Man2.exe in", install);
   const std::vector<uint8_t> b{std::istreambuf_iterator<char>(f), {}};
   const uint32_t pe = At<uint32_t>(b, 0x3c);
   const uint16_t nsec = At<uint16_t>(b, pe + 6), optSize = At<uint16_t>(b, pe + 20);
@@ -76,35 +102,18 @@ std::vector<uint8_t> ExeProgram(const std::string& install, const char* name) {
       if (va >= base + s.va && va < base + s.va + s.rawSize) return s.raw + size_t(va - base - s.va);
     return 0;
   };
-  // .data entries {u64 hash, IGSH record pointer, u32 size, u32 hash, name pointer}; the IGSH record is {"IGSH",
-  // u32 SM5 size, u32 DXIL size}, then the SM5 container and the DXIL container.
-  const std::string want = std::string("/") + name;
+  // .data entries {u64 hash, IGSH record pointer, u32 size, u32 hash, name pointer ("ComputeShaders/CS_...")}.
+  const std::string want = "/" + std::string(name);
   for (const Section& s : sections) {
     if (std::strcmp(s.name, ".data") != 0) continue;
     for (size_t q = s.raw; q + 32 <= s.raw + s.rawSize; q += 8) {
       const size_t record = offset(At<uint64_t>(b, q + 8)), str = offset(At<uint64_t>(b, q + 24));
       if (!record || !str || std::memcmp(&b[record], "IGSH", 4) != 0) continue;
       const std::string n(reinterpret_cast<const char*>(&b[str]));
-      if (n.size() < want.size() || n.compare(n.size() - want.size(), want.size(), want) != 0) continue;
-      const size_t dxil = record + 12 + At<uint32_t>(b, record + 4);
-      return {b.begin() + long(dxil), b.begin() + long(dxil + At<uint32_t>(b, record + 8))};
+      if (n.size() >= want.size() && n.compare(n.size() - want.size(), want.size(), want) == 0) return IgshDxil(b, record);
     }
   }
-  Fail("program not in Spider-Man2.exe's program table");
-}
-
-std::vector<uint8_t> GraphProgram(const msm2::assets::Archives& a, const char* graph, uint32_t index) {
-  const std::vector<uint8_t> g = a.Extract(graph);
-  const std::span<const uint8_t> s = msm2::assets::Dat1(g).Section(0xBBFC8900);
-  uint32_t n = 0;
-  for (size_t i = 0; i + 32 < s.size(); ++i) {
-    if (std::memcmp(&s[i], "DXBC", 4) != 0) continue;
-    uint32_t size;
-    std::memcpy(&size, &s[i + 24], 4);
-    if (n++ == index) return {s.begin() + long(i), s.begin() + long(i + size)};
-    i += size - 1;
-  }
-  Fail("program not in the material graph");
+  Fail("not in Spider-Man2.exe's program table:", name);
 }
 
 std::vector<uint32_t> Translate(const std::vector<uint8_t>& dxil) {
@@ -128,19 +137,4 @@ std::vector<uint32_t> Translate(const std::vector<uint8_t>& dxil) {
   return out;
 }
 
-std::vector<uint32_t> Precise(std::vector<uint32_t> m) {
-  std::vector<uint32_t> ids;
-  size_t annotations = 0;
-  for (size_t i = 5; i < m.size(); i += m[i] >> 16) {
-    const uint32_t op = m[i] & 0xffff;
-    if (op == 71 || op == 72) annotations = i + (m[i] >> 16);                    // OpDecorate, OpMemberDecorate
-    if (op == 129 || op == 131 || op == 133 || op == 136 || op == 142 || op == 148) ids.push_back(m[i + 2]);
-  }
-  if (annotations == 0) Fail("SPIR-V module without decorations");
-  std::vector<uint32_t> d;
-  for (uint32_t id : ids) d.insert(d.end(), {3u << 16 | 71u, id, 42u});      // OpDecorate id NoContraction
-  m.insert(m.begin() + long(annotations), d.begin(), d.end());
-  return m;
-}
-
-}  // namespace msm2test
+}  // namespace msm2::programs

@@ -4,7 +4,6 @@ if(CMAKE_CROSSCOMPILING)
   return()
 endif()
 find_package(Vulkan REQUIRED)
-find_library(DXIL_SPIRV dxil-spirv-c-shared PATHS $ENV{HOME}/Games/tools/dxil-spirv/build NO_DEFAULT_PATH REQUIRED)
 
 add_custom_command(
   OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/msm2_gbuffer_test_varyings.frag.inc
@@ -27,13 +26,13 @@ foreach(program CS_ApplyGBufferLighting_DualAniso CS_ApplyGBufferLighting_Skin C
     COMMENT "coverage copy of ${p}")
   list(APPEND LIGHTING_COVERAGE ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.comp.inc ${CMAKE_CURRENT_BINARY_DIR}/${p}.coverage.h)
 endforeach()
-foreach(t msm2_skin_test msm2_gbuffer_test msm2_lighting_test)
-  add_executable(${t} ${t}.cpp msm2_programs.cpp vk_oracle.cpp)
+foreach(t msm2_skin_test msm2_gbuffer_test msm2_lighting_test msm2_programs_test)
+  add_executable(${t} ${t}.cpp vk_oracle.cpp)
   add_dependencies(${t} tse_shaders)
-  target_include_directories(${t} PRIVATE ${CMAKE_BINARY_DIR}/engine/shaders ${CMAKE_CURRENT_BINARY_DIR} $ENV{HOME}/Games/tools/dxil-spirv)
+  target_include_directories(${t} PRIVATE ${CMAKE_BINARY_DIR}/engine/shaders ${CMAKE_CURRENT_BINARY_DIR})
   # Vulkan create-info structs are initialised with only their sType.
   target_compile_options(${t} PRIVATE -Wno-missing-field-initializers)
-  target_link_libraries(${t} PRIVATE msm2port Vulkan::Vulkan ${DXIL_SPIRV})
+  target_link_libraries(${t} PRIVATE msm2programs Vulkan::Vulkan)
   add_test(NAME ${t} COMMAND ${t})
 endforeach()
 target_sources(msm2_gbuffer_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/msm2_gbuffer_test_varyings.frag.inc)

@@ -152,6 +152,17 @@ skinning).
   RDEF reflection: cbuffer, member and resource names) followed by the same program as SM6.6 DXIL, plus one DXIL
   library (ray tracing). MSM2's global passes (deferred lighting, post) are not assets: Spider-Man2.exe embeds
   2056 DXBC containers (1004 IGSH records).
+- Pass slots (section 0x8c049cca, 24 bytes each: {u32 mask, u32, u64 program hash, u32 pass flags, u32 offset of the
+  program's IGSH record in 0xbbfc8900}; msm2/programs.h). The slot numbers are the same in every graph: 1/3 forward-lit
+  PS/VS, 4/5/6 voxelization PS/GS/VS, 7 a second G-buffer PS (some graphs), 8/10 G-buffer PS/VS, 14/16 fog PS/VS; 18
+  slots per graph (36 in the eye lens). Pass flags: 0x2af G-buffer and 0x28f forward on the suit graphs, 0x22d/0x20d on
+  the required/ graphs, 0x221 fog, 0xffffffff voxelization.
+- A variation material (e.g. a suit's var1 colours) carries its own baked graph: programs 0xbbfc8900, pass slots,
+  defaults, keys and texture slots in the .material itself, named in 0x3e45aa13 as
+  "<material>_Variation_<graph>.materialgraph". Eight suit materials have no graph (no 0xf5260180, no programs: the
+  hood fur of Miles' streetwear and The End, Fly Fresh's fabric gloves and headset); not drawn yet.
+- Suits (msm2_programs_test): 264 looks use 2287 materials over 501 graphs (variations counted as their own); all 501
+  fill the G-buffer slots and all 2004 G-buffer and forward programs translate.
 - Passes of suit_aniso (index = container order; engine/tools/shaders/msm2_decompile.py writes the named GLSL): VS 08 + PS 04/05 G-buffer (5 targets); VS 00 + PS 06/07
   voxelization (UAV writes, GlobalVoxelizationState); VS 10 + PS 14/15 forward lit (env probes, clustered
   lights, shadow atlas, AO/SSR; render target array index); VS 02 + PS 16/17 fog/volumetric (2 targets); GS 12/13.

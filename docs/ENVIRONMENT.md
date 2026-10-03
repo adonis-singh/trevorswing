@@ -49,8 +49,10 @@ Deleting: in zsh, `rm` is the user's function that moves files to `~/.local/shar
 so it frees no space. Delete repo data with `command rm` (or from bash/python). The trash is the user's; do not empty it.
 
 dxil-spirv (github.com/HansKristian-Work/dxil-spirv, built in `~/Games/tools/dxil-spirv/build`) translates D3D12
-shaders to SPIR-V: engine/tools/shaders/decompile.py uses its CLI for GTA's shaders, and tests/render links its C
-API (`libdxil-spirv-c-shared.so`) to run MSM2's own programs as the oracle for ported MSM2 shaders.
+shaders to SPIR-V: engine/tools/shaders/decompile.py uses its CLI for GTA's shaders, and msm2programs (port/programs)
+links its C API (`libdxil-spirv-c-shared.so`) to translate MSM2's own programs from the install at run time (the
+material graphs' passes, and the oracle for the lifted programs in tests/render). The game's vkd3d-proton (GE-Proton11-3,
+build 3dfc6f07) bundles dxil-spirv 7ecda135; source in `~/Games/tools/vkd3d-proton`.
 
 RenderDoc 1.45: the pacman package (`renderdoc`) supplies the capture layer (`ENABLE_VULKAN_RENDERDOC_CAPTURE=1`);
 its python module is built from the v1.45 tag in `~/Games/tools/renderdoc/build/lib` (`-DENABLE_PYRENDERDOC=ON

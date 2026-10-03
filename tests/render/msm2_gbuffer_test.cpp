@@ -18,7 +18,8 @@
 #include <vector>
 
 #include "msm2/assets.h"
-#include "msm2_programs.h"
+#include "msm2/programs.h"
+#include "msm2_test.h"
 #include "vk_oracle.h"
 
 namespace {
@@ -40,9 +41,9 @@ constexpr uint32_t kSubset = 3, kMaterial = 5, kObject = 2;
 
 using msm2test::Fail;
 using msm2test::Precise;
-using msm2test::Translate;
+using msm2::programs::Slot;
+using msm2::programs::Translate;
 
-std::vector<uint8_t> Program(const msm2::assets::Archives& a, uint32_t index) { return msm2test::GraphProgram(a, kGraph, index); }
 
 VkFormat FormatOf(uint32_t dxgi) {
   switch (dxgi) {
@@ -333,7 +334,8 @@ bool RunCase(VkOracle& gpu, const std::vector<uint32_t> (&ref)[2], const std::ve
 int main() {
   const msm2::assets::Archives a(std::string(std::getenv("HOME")) + "/Games/MSM2");
   const msm2::assets::Model body = msm2::assets::LoadModel(a, "characters/hero/hero_spiderman/hero_spiderman_body.model");
-  const std::vector<uint32_t> ref[2] = {Precise(Translate(Program(a, 9))), Precise(Translate(Program(a, 5)))};
+  const std::vector<uint32_t> ref[2] = {Precise(Translate(msm2::programs::GraphProgram(a, kGraph, Slot::GBufferVs))),
+                                       Precise(Translate(msm2::programs::GraphProgram(a, kGraph, Slot::GBufferPs)))};
   const std::vector<uint32_t> port[2] = {Precise(kPortVs), Precise(kPortPs)};
   const std::vector<uint32_t> varyings = Precise(kVaryings);
   VkOracle gpu;
