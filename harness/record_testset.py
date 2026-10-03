@@ -14,8 +14,8 @@
                                  --from-load records from the main menu on (msm2.py record --from-load)
   record_testset.py --check      fail if the committed specs do not merge; exit 1 if they differ from those
                                  the current test set used
-  record_testset.py --loop       every 5 min: re-record the whole set if --check would exit 1 (runs in tmux
-                                 session harness-rec; log data/scratch/harness/testset.log)
+  harness/testset_daily.sh       record the set every day at 00:05 on msm2b (tmux session harness-rec; log
+                                 data/scratch/harness/testset.log)
 
 Every session is recorded with the union of the harness/hook/specs/testset/*.spec files committed at HEAD
 (msm2.merge_specs), merged once at the start of the run into testset.new/union.spec so every session has the
@@ -235,9 +235,6 @@ def main():
         record_one(a.session, f"dev/{out}", union, sources, owner=os.environ["MSM2_OWNER"], from_load=a.from_load)
         return
     run_lock()
-    if sys.argv[1:2] == ["--loop"]:
-        loop()
-        return
     record_set(sources)
 
 
@@ -260,24 +257,6 @@ def run_lock():
     tmp.write_text(f"{os.getpid()} {msm2.INSTANCE}\n")
     os.replace(tmp, RUN_LOCK / "run")
     atexit.register(shutil.rmtree, RUN_LOCK)
-
-
-def loop(period=300):
-    """Re-record the whole set whenever the committed specs differ from the current set's. After a failed
-    run, wait until the committed specs change again before retrying."""
-    failed = None
-    while True:
-        sources = spec_sources()
-        if committed_specs_changed() and sources != failed:
-            print(f"{time.strftime('%H:%M:%S')} committed specs changed, recording the test set", flush=True)
-            try:
-                record_set(sources)
-                failed = None
-            except Exception as e:
-                failed = sources
-                shutil.rmtree(REC / "testset.new")
-                print(f"{time.strftime('%H:%M:%S')} TEST SET RUN FAILED: {e!r}", flush=True)
-        time.sleep(period)
 
 
 def record_set(sources):
