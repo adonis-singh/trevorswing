@@ -1,0 +1,115 @@
+// Installed audio event payloads vs msm2lib.config.Reader's independent ordered digests.
+#include <algorithm>
+#include <bit>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
+#include "msm2/animgraph.h"
+
+using namespace msm2;
+namespace {
+size_t checks=0;
+void Check(bool ok,const char* what) {++checks;if(!ok)throw std::runtime_error(what);}
+struct Digest {
+  uint64_t h=0xcbf29ce484222325ull;
+  void Byte(uint8_t v) {h=(h^v)*0x100000001b3ull;}
+  void Word(uint64_t v) {for(int i=0;i<8;++i)Byte(uint8_t(v>>(8*i)));}
+  void Text(const std::string& s) {for(uint8_t v:s)Byte(v);Byte(0);}
+  void Node(const assets::ConfigNode& n) {
+    Word(n.type);
+    using K=assets::ConfigNode::Kind;
+    Word(n.kind==K::Null?0:n.kind==K::String?1:n.kind==K::Object?2:n.kind==K::Number?3:4);
+    switch(n.kind) {
+      case K::Null:break;
+      case K::String:Text(n.text);break;
+      case K::Number:Word(n.bits);break;
+      case K::Object:Word(n.items.size());for(size_t i=0;i<n.items.size();++i){Text(n.names[i]);Node(n.items[i]);}break;
+      case K::Array:Word(n.items.size());for(const auto& v:n.items)Node(v);break;
+    }
+  }
+};
+bool Same(const animgraph::Graph::Event& a,const animgraph::Graph::Event& b) {
+  return a.ev->type==b.ev->type&&a.ev->group==b.ev->group&&a.ev->kind==b.ev->kind&&a.ev->time==b.ev->time&&
+         a.ev->fields==b.ev->fields&&std::bit_cast<uint32_t>(a.time)==std::bit_cast<uint32_t>(b.time);
+}
+void Payload(const assets::AnimEvent& event) {
+  if(auto sound=event.Sound()) {
+    const auto* name=event.payload.find("SoundEventName");
+    Check(bool(sound->name)==bool(name),"sound name presence");
+    if(name)Check(*sound->name==name->text,"sound name text");
+    const auto* id=event.payload.find("SoundEventId");
+    Check(bool(sound->id)==bool(id),"sound id presence");
+    if(id)Check(*sound->id==id->bits,"sound exact id");
+    if(sound->action)Check(std::get<std::string>(*sound->action)=="kSoundEventActionStop","authored stop action");
+  }
+  if(auto foot=event.Footstep()) {
+    const auto* locator=event.payload.find("LocatorName");
+    Check(bool(foot->locator)==bool(locator),"foot locator presence");
+    if(locator)Check(*foot->locator==locator->text,"foot locator text");
+    if(foot->foot)Check(std::get<std::string>(*foot->foot)=="Left"||std::get<std::string>(*foot->foot)=="Right","foot enum text");
+  }
+  Check(!event.Dialog(),"configured graphs contain no dialog payloads");
+}
+void Hero(const assets::Archives& archives,const std::string& dir,const std::string& hero,uint64_t wanted,size_t sounds,size_t feet) {
+  auto data=animgraph::Data::Load(dir+"/"+hero+".tsag");
+  pose::Rig rig(archives.Extract(animgraph::HeroModel(hero)));
+  const auto sets=animgraph::Animsets(archives,hero);
+  animgraph::Clips clips(archives,sets,rig);
+  std::vector<uint32_t> keys;
+  for(const auto& [key,clip]:data->clips)if(clip.kind==animgraph::ClipDef::Clip)keys.push_back(key);
+  std::sort(keys.begin(),keys.end());
+  Digest digest;size_t countSound=0,countFoot=0,metadata=0;
+  for(auto key:keys) {
+    const auto& clip=data->clips.at(key);size_t old=0;
+    for(const auto& event:clips.Events(clip)) {
+      if(!event.authored) {
+        Check(old<clip.events.size(),"extra traversal event");
+        const auto& prior=clip.events[old++];
+        Check(prior.type==event.type&&prior.group==event.group&&prior.time==event.time&&prior.kind==event.kind&&prior.fields==event.fields,"traversal order/fields");
+        ++metadata;continue;
+      }
+      const auto& source=*event.authored;
+      for(auto word:{key,source.hash,source.type,source.group,source.index,uint32_t(source.kind),uint32_t(source.time)})digest.Word(word);
+      digest.Node(source.payload);Payload(source);
+      countSound+=event.type==0x3609711f;countFoot+=event.type==0xf786c9b6;
+    }
+    Check(old==clip.events.size(),"lost traversal metadata");
+  }
+  Check(countSound==sounds&&countFoot==feet,"installed audio event counts");
+  std::printf("%s: %zu sound/%zu foot/%zu traversal, digest %016llx\n",hero.c_str(),countSound,countFoot,metadata,(unsigned long long)digest.h);
+  Check(digest.h==wanted,"independent complete audio payload digest");
+  size_t classes=0,frames=0;
+  std::vector<uint32_t> classKeys;for(const auto& [key,c]:data->classes)classKeys.push_back(key);
+  std::sort(classKeys.begin(),classKeys.end());
+  for(auto key:classKeys) {
+    const auto& c=data->classes.at(key);
+    if(c.blob.size()<c.root()+0x68||c.blob[c.root()+4]!=1)continue;
+    uint32_t clip;std::memcpy(&clip,c.blob.data()+c.root()+0x2c,4);
+    const auto found=data->clips.find(clip);if(found==data->clips.end()||found->second.kind!=animgraph::ClipDef::Clip)continue;
+    animgraph::Graph original(data,[](int){return 0;}),enriched(data,[](int){return 0;});
+    enriched.BindEvents(clips);original.Request(key,0);enriched.Request(key,0);
+    for(int f=0;f<60;++f) {
+      original.Advance(1.f/60,nullptr);enriched.Advance(1.f/60,nullptr);
+      const auto before=original.Events();auto after=enriched.Events();
+      std::erase_if(after,[](const auto& e){return e.ev->authored.has_value();});
+      Check(before.size()==after.size(),"crossed event count changed");
+      for(size_t i=0;i<before.size();++i)Check(Same(before[i],after[i]),"crossed traversal order/time changed");
+      ++frames;
+    }
+    if(++classes==50)break;
+  }
+  Check(classes==50,"leaf event clock coverage");std::printf("%s: %zu leaf classes/%zu clock frames preserve traversal events\n",hero.c_str(),classes,frames);
+}
+}
+int main(int argc,char** argv) {
+  try {
+    if(argc!=2)return 2;
+    assets::Archives archives(std::string(std::getenv("HOME"))+"/Games/MSM2");
+    Hero(archives,argv[1],"peter",0xb4fcad348f831a34ull,8478,4288);
+    Hero(archives,argv[1],"miles",0x843543866fe2fab0ull,10012,4719);
+    assets::AnimEvent empty{0,0xb3badb74,0,0,0,0,{}};
+    const auto dialog=empty.Dialog();Check(dialog&& !dialog->sound.id&&!dialog->lineIndex&&!dialog->displaySubtitle,"missing dialogue fields stay absent");
+    std::printf("clip_events: %zu checks/0 differences PASS\n",checks);return 0;
+  }catch(const std::exception& e){std::fprintf(stderr,"clip_events FAIL: %s\n",e.what());return 1;}
+}

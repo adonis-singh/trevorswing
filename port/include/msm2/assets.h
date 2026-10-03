@@ -4,11 +4,13 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <variant>
 
 namespace msm2::assets {
 
@@ -148,10 +150,49 @@ struct ConfigNode {
   std::string text;
   std::vector<ConfigNode> items;   // object fields or array elements
   std::vector<std::string> names;  // object: the field names, parallel to items
+  uint8_t type = 0x13;  // serialized scalar type; arrays retain their element type
+  uint64_t bits = 0;    // exact scalar storage, including u64 asset/instance ids
+  uint32_t nameHash = 0, stringHash = 0;  // stored field/name CRCs, without rehashing text
   const ConfigNode* find(std::string_view name) const;
   const ConfigNode& at(std::string_view name) const;
   float f32() const { return float(number); }
 };
+
+// Audio animation events: reflected SoundEvent3609711f/FootstepEventf786c9b6/
+// DialogEventb3badb74. Optional fields distinguish authored values from constructor defaults.
+using EventEnum = std::variant<uint32_t, std::string>;
+struct SoundEventFields {
+  std::optional<EventEnum> action;
+  std::optional<std::string> name, initiator, triggerLocator;
+  std::optional<uint32_t> id;
+  std::optional<bool> useNpcVersion;
+};
+struct FootstepEventFields {
+  std::optional<std::string> locator, label;
+  std::optional<float> checkDistance;
+  std::optional<std::array<float, 3>> collisionDirection;
+  std::optional<EventEnum> material, foot, strength, speed;
+  std::optional<uint64_t> materialAsset, queryHandle;
+  std::optional<uint32_t> footIndex, autoGenFrame;
+  std::optional<bool> doCollision, inWater, foundCollision;
+};
+struct DialogEventFields {
+  SoundEventFields sound;
+  std::optional<uint32_t> uniqueId, lineIndex, localizationTag, localHeroNameHash, queuedFrameNum;
+  std::optional<float> seekOffset, startTime;
+  std::optional<bool> displaySubtitle, tickSubtitlesOnPause, ignoreAnimPerformance, playOnlyOnAuthority;
+  std::optional<EventEnum> provenance;
+};
+struct AnimEvent {
+  uint32_t hash, type, group, index;  // original table order, not an event-name inference
+  uint16_t kind, time;
+  ConfigNode payload;  // Null when the event has no serialized payload
+  std::optional<SoundEventFields> Sound() const;
+  std::optional<FootstepEventFields> Footstep() const;
+  std::optional<DialogEventFields> Dialog() const;
+};
+// Native clip sections DBF17DE9/6962F7DE. Keeps table order and parses audio payloads only.
+std::vector<AnimEvent> ClipEvents(const Dat1& clip);
 struct Config {
   std::string type;
   ConfigNode content;

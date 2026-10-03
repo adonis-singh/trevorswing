@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <type_traits>
 
 #include "gdeflate.h"
 #include "msm2/assets.h"
@@ -483,10 +484,13 @@ struct ConfigReader {
     p = names + 4 * n;
     if (n) p += (4 - (p - section) % 4) % 4;
     out.kind = ConfigNode::Kind::Object;
+    out.type = 0x0d;
     for (uint32_t i = 0; i < n; ++i) {
       const uint16_t flags = Get<uint16_t>(heads + 8 * i + 4);
       const uint8_t type = heads[8 * i + 7];
       ConfigNode v;
+      v.nameHash = Get<uint32_t>(heads + 8 * i);
+      v.type = type;
       if (flags & 1) {
         v.kind = ConfigNode::Kind::Array;
         const uint32_t count = flags >> 4;
@@ -502,9 +506,11 @@ struct ConfigReader {
   }
 
   const uint8_t* Value(const uint8_t* p, uint8_t type, ConfigNode& v) const {
+    v.type = type;
     auto number = [&](double x, size_t size) {
       v.kind = ConfigNode::Kind::Number;
       v.number = x;
+      std::memcpy(&v.bits, p, size);
       return p + size;
     };
     switch (type) {
@@ -522,6 +528,7 @@ struct ConfigReader {
       case 0x0a: {
         const uint32_t len = Get<uint32_t>(p);
         v.kind = ConfigNode::Kind::String;
+        v.stringHash = Get<uint32_t>(p + 4);
         v.text.assign(reinterpret_cast<const char*>(p + 16), len);
         return p + 16 + len + 1 + (4 - (len + 1) % 4) % 4;
       }
@@ -548,6 +555,95 @@ Config LoadConfig(const Archives& a, std::string_view path) {
   auto cs = d.Section(0xE501186F);
   ConfigReader{d, cs.data()}.Object(cs.data(), c.content);
   return c;
+}
+
+namespace {
+
+template<class T> std::optional<T> EventNumber(const ConfigNode& object, const char* name) {
+  const auto* field = object.find(name);
+  if (!field) return {};
+  if (field->kind != ConfigNode::Kind::Number) Fail("event field is not numeric:", name);
+  if constexpr (std::is_same_v<T, uint64_t>) {
+    if (field->type == 3 || field->type == 0x11) return field->bits;
+  }
+  return T(field->number);
+}
+std::optional<std::string> EventString(const ConfigNode& object, const char* name) {
+  const auto* field = object.find(name);
+  if (!field) return {};
+  if (field->kind != ConfigNode::Kind::String) Fail("event field is not a string:", name);
+  return field->text;
+}
+std::optional<EventEnum> EventEnumeration(const ConfigNode& object, const char* name) {
+  const auto* field = object.find(name);
+  if (!field) return {};
+  if (field->kind == ConfigNode::Kind::String) return field->text;
+  if (field->kind == ConfigNode::Kind::Number) return uint32_t(field->number);
+  Fail("event field is not an enum:", name);
+}
+SoundEventFields SoundFields(const ConfigNode& p) {
+  return {EventEnumeration(p,"Action"), EventString(p,"SoundEventName"), EventString(p,"EventInitiator"),
+          EventString(p,"TriggerLocator"), EventNumber<uint32_t>(p,"SoundEventId"), EventNumber<bool>(p,"UseNpcVersion")};
+}
+
+}  // namespace
+
+std::optional<SoundEventFields> AnimEvent::Sound() const {
+  if (type != 0x3609711f && type != 0xb3badb74) return {};
+  return SoundFields(payload);
+}
+std::optional<FootstepEventFields> AnimEvent::Footstep() const {
+  if (type != 0xf786c9b6) return {};
+  FootstepEventFields f;
+  f.locator=EventString(payload,"LocatorName");f.label=EventString(payload,"Label");
+  f.checkDistance=EventNumber<float>(payload,"CheckDistance");
+  if (const auto* dir=payload.find("CollisionTestDirection"))
+    f.collisionDirection=std::array<float,3>{dir->at("X").f32(),dir->at("Y").f32(),dir->at("Z").f32()};
+  f.material=EventEnumeration(payload,"Material");f.foot=EventEnumeration(payload,"Foot");
+  f.strength=EventEnumeration(payload,"Strength");f.speed=EventEnumeration(payload,"Speed");
+  f.materialAsset=EventNumber<uint64_t>(payload,"MaterialAsset");f.queryHandle=EventNumber<uint64_t>(payload,"QueryHandle");
+  f.footIndex=EventNumber<uint32_t>(payload,"FootIndex");f.autoGenFrame=EventNumber<uint32_t>(payload,"AutoGenFrame");
+  f.doCollision=EventNumber<bool>(payload,"DoCollision");f.inWater=EventNumber<bool>(payload,"InWater");
+  f.foundCollision=EventNumber<bool>(payload,"FoundCollision");
+  return f;
+}
+std::optional<DialogEventFields> AnimEvent::Dialog() const {
+  if (type != 0xb3badb74) return {};
+  DialogEventFields f;f.sound=SoundFields(payload);
+  f.uniqueId=EventNumber<uint32_t>(payload,"UniqueId");f.lineIndex=EventNumber<uint32_t>(payload,"LineIndex");
+  f.localizationTag=EventNumber<uint32_t>(payload,"LocalizationTag");f.localHeroNameHash=EventNumber<uint32_t>(payload,"LocalHeroNameHash");
+  f.queuedFrameNum=EventNumber<uint32_t>(payload,"QueuedFrameNum");f.seekOffset=EventNumber<float>(payload,"SeekOffset");
+  f.startTime=EventNumber<float>(payload,"StartTime");f.displaySubtitle=EventNumber<bool>(payload,"DisplaySubtitle");
+  f.tickSubtitlesOnPause=EventNumber<bool>(payload,"TickSubtitlesOnPause");f.ignoreAnimPerformance=EventNumber<bool>(payload,"IgnoreAnimPerformance");
+  f.playOnlyOnAuthority=EventNumber<bool>(payload,"PlayOnlyOnAuthority");f.provenance=EventEnumeration(payload,"Provenance");
+  return f;
+}
+
+std::vector<AnimEvent> ClipEvents(const Dat1& clip) {
+  const auto head=clip.Find(0xdbf17de9), data=clip.Find(0x6962f7de);
+  if (head.empty()) return {};
+  if (head.size()<8) Fail("truncated clip event header", "");
+  const auto groups=Get<uint16_t>(head.data()), count=Get<uint16_t>(head.data()+2);
+  const size_t table=(groups?4*size_t(groups)+4:0)+Get<uint32_t>(head.data()+4);
+  if (table>data.size()||16*size_t(count)>data.size()-table) Fail("truncated clip event table", "");
+  std::vector<AnimEvent> out;
+  for (uint32_t i=0;i<count;++i) {
+    const auto* entry=data.data()+table+16*i;
+    const size_t offset=4*size_t(Get<uint32_t>(entry+12));
+    if (offset>data.size()||data.size()-offset<8) continue;  // native entries without a payload object
+    const auto* object=data.data()+offset;
+    if (Get<uint32_t>(object)!=0) Fail("bad clip event payload", "");
+    const auto type=Get<uint32_t>(object+4);
+    AnimEvent e{Get<uint32_t>(entry),type,Get<uint32_t>(entry+4),i,Get<uint16_t>(entry+8),Get<uint16_t>(entry+10),{}};
+    if ((type==0x3609711f||type==0xf786c9b6||type==0xb3badb74)&&data.size()-offset>=24&&Get<uint32_t>(object+12)==0x03150044) {
+      const size_t bytes=16+size_t(Get<uint32_t>(object+20));
+      const size_t fields=Get<uint32_t>(object+16);
+      if (bytes>data.size()-offset-8||fields>(bytes-16)/12) Fail("truncated clip event object", "");
+      ConfigReader{clip,data.data()}.Object(object+8,e.payload);
+    }
+    out.push_back(std::move(e));
+  }
+  return out;
 }
 
 ConfigNode ActorComponent(const Archives& a, std::string_view actor, std::string_view component) {

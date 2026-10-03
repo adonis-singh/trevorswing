@@ -10,3 +10,7 @@ add_test(NAME msm2_suits_test COMMAND msm2_suits_test)
 add_executable(animclip_oracle animclip_oracle.cpp)
 target_link_libraries(animclip_oracle PRIVATE swingoracle)
 add_test(NAME animclip_oracle COMMAND animclip_oracle)
+
+add_executable(clip_events_test clip_events_test.cpp)
+target_link_libraries(clip_events_test PRIVATE msm2port)
+add_test(NAME clip_events_test COMMAND clip_events_test ${PROJECT_SOURCE_DIR}/data/anim/graph)

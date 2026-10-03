@@ -894,7 +894,8 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, bool frame, float end, 
       } else {
         hi = frac(end * speed);
       }
-      for (const ClipEvent& e : c->events) {
+      const std::span<const ClipEvent> events=eventSource_?eventSource_->Events(*c):std::span<const ClipEvent>(c->events);
+      for (const ClipEvent& e : events) {
         if (wrap ? (e.time < lo && e.time >= hi) : e.time < lo) continue;
         if (!wrap && e.time >= hi) break;
         float t = float(e.time) * scale;
@@ -1101,6 +1102,30 @@ const pose::Modifier* Clips::Modifier(uint32_t key) const {
   const auto it = modifierOf_.find(key);
   if (it == modifierOf_.end()) Fail("modifier clip key in no animset of the stack", key);
   return it->second;
+}
+
+std::span<const ClipEvent> Clips::Events(const ClipDef& clip) const {
+  if (const auto found=events_.find(clip.key);found!=events_.end()) return found->second;
+  const auto asset=assets_.find(clip.key);
+  if (asset==assets_.end()) Fail("event clip key in no animset of the stack",clip.key);
+  const auto bytes=archives_.Extract(asset->second);
+  auto native=assets::ClipEvents(assets::Dat1(bytes));
+  std::vector<ClipEvent> events;
+  size_t metadata=0;
+  for (auto& e:native) {
+    if (metadata<clip.events.size()) {
+      const auto& prior=clip.events[metadata];
+      if (prior.type==e.type&&prior.group==e.group&&prior.time==e.time&&prior.kind==e.kind) {
+        events.push_back(prior);++metadata;continue;
+      }
+    }
+    if (e.type==0x3609711f||e.type==0xf786c9b6||e.type==0xb3badb74) {
+      ClipEvent audio;audio.type=e.type;audio.group=e.group;audio.time=e.time;audio.kind=e.kind;
+      audio.authored=std::move(e);events.push_back(std::move(audio));
+    }
+  }
+  if (metadata!=clip.events.size()) Fail("event metadata does not match the installed clip",clip.key);
+  return events_.emplace(clip.key,std::move(events)).first->second;
 }
 
 const pose::Clip& Clips::Get(uint32_t key) const {

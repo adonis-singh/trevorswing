@@ -51,6 +51,7 @@ struct ClipEvent {
   uint16_t kind = 0;
   std::vector<std::pair<uint32_t, uint32_t>> fields;  // payload {name hash, f32 bits / integer / string hash}
   const uint32_t* Field(uint32_t name) const;          // nullptr if the payload does not set it
+  std::optional<assets::AnimEvent> authored;  // native audio names/ids/enums; empty in numeric TSAG metadata
 };
 
 // Clip lookup entry referenced by a clip node (+0x2c).
@@ -76,6 +77,9 @@ class Clips {
   Clips(const assets::Archives& archives, std::span<const std::string> animsets, const pose::Rig& rig);
   const pose::Clip& Get(uint32_t key) const;  // fails on a key no animset has
   const pose::Modifier* Modifier(uint32_t key) const;
+  // Adds native audio payloads to traversal metadata in the install's original table order.
+  // Verifies every existing event against that table; never sorts equal-time events by type.
+  std::span<const ClipEvent> Events(const ClipDef& clip) const;
 
  private:
   struct Loaded {
@@ -87,6 +91,7 @@ class Clips {
   std::vector<std::unique_ptr<pose::Modifier>> modifiers_;
   std::unordered_map<uint32_t, const pose::Modifier*> modifierOf_;
   mutable std::unordered_map<uint32_t, Loaded> loaded_;
+  mutable std::unordered_map<uint32_t, std::vector<ClipEvent>> events_;
 };
 // Installed body actor and its configured AnimSets in native lookup order (28f8cb0/28f9460).
 std::string HeroActor(std::string_view hero);
@@ -181,6 +186,8 @@ using Pick = std::function<int(int count)>;
 // AnimGraph interface.
 class Graph final : public anim::AnimGraph {
  public:
+  // The caller retains Clips for this graph's lifetime. Unbound replay graphs use TSAG metadata.
+  void BindEvents(const Clips& clips) { eventSource_ = &clips; }
   Graph(std::shared_ptr<const Data> data, Pick pick);
 
   // Per frame: 0x28d5050 (crossfade weights, finished instances removed, layer currents), then 0x28d4b80 clocks
@@ -336,6 +343,7 @@ class Graph final : public anim::AnimGraph {
     uint32_t bits;
   };
   std::shared_ptr<const Data> data_;
+  const Clips* eventSource_ = nullptr;
   Pick pick_;
   std::unordered_map<uint32_t, VarValue> vars_;
   std::unordered_map<uint32_t, uint32_t> tags_;
