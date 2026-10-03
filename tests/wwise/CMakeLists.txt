@@ -110,3 +110,7 @@ add_test(NAME bank_event_metadata_oracle COMMAND bank_event_metadata_oracle ${CM
 add_executable(source_pool_oracle source_pool_oracle.cpp)
 target_link_libraries(source_pool_oracle PRIVATE swingoracle)
 add_test(NAME source_pool_oracle COMMAND source_pool_oracle)
+
+add_executable(source_release_oracle source_release_oracle.cpp)
+target_link_libraries(source_release_oracle PRIVATE swingoracle)
+add_test(NAME source_release_oracle COMMAND source_release_oracle)

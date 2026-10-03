@@ -1089,6 +1089,17 @@ explicit required inputs; Game lacks actual actor/entity and listener/probe
 objects. No positioned playback or audio acceptance claim. Evidence in
 docs/log/character-audio.md and scratch/character-audio/source-pool-*.log.
 
+## 2026-10-03 23:31 (character-audio) Native source lifetime and reuse
+
+Creation shared126ff673d source/event/bank4/4PASS. Native full release2d4eff0/
+2d4df60 and lookup2d4c6e0 pass native+portable320k retained destroys/160k
+subsequent creates/1.28M source queries/6.485M service calls/3.2M wholeheap/
+order/return checks0. Deferred generation bits,103901 released slots reused,
+failed unregister and auxiliary-link free lists match original bodies.
+Actual registry/queue/property services and actor/listener hosting remain
+required; positioned Player playback is open. Evidence docs/log/character-
+audio.md and scratch/character-audio/source-release-*.log.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

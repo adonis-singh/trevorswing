@@ -1,5 +1,6 @@
 #include "msm2/source_pool.h"
 #include "tse/simd.h"
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <stdexcept>
@@ -18,6 +19,13 @@ std::array<float,3> Basis(std::span<const float,16> root,size_t at,std::array<fl
   const float inverse=simd::div_ss(1,length);
   return {simd::mul_ss(x,inverse),simd::mul_ss(y,inverse),front?simd::mul_ss(inverse,z):simd::mul_ss(z,inverse)};
 }
+}
+SourceRecord* FindPoolSource(const SourcePool& pool,uint32_t handle) {
+  const uint32_t index=handle&0x7fff;
+  if (!handle || index==0x7fff || (handle&0x8000)) return nullptr;
+  if (index>=pool.slots.size()) throw std::invalid_argument("source handle is outside native slots");
+  const auto& slot=pool.slots[index];
+  return ((uint32_t(slot.generation)^(handle>>16))&0xffff7fff) ? nullptr : slot.source;
 }
 void InitializeSourceRecord(SourceRecord& record,std::span<const float,16> root,const char* name) {
   auto* p=record.bytes.data();const auto* matrix=root.data();
@@ -67,6 +75,51 @@ bool CreatePoolSource(SourcePool& pool,uint32_t& handle,std::span<const float,16
   pool.status[index]=0;
   if (status!=1) env.RegistrationFailed(name,status);
   if (flags&2) env.SetDefaultListener(record,1);
+  return status==1;
+}
+bool DestroyPoolSource(SourcePool& pool,SourceReleaseState& state,uint32_t handle,SourceReleaseEnv& env) {
+  if (handle==0x8001) return true;
+  const uint16_t index=uint16_t(handle&0x7fff),generation=uint16_t((handle>>16)&0x7fff);
+  if (!handle || index==0x7fff || (handle&0x8000)) return false;
+  if (index>=pool.slots.size()) throw std::invalid_argument("source handle is outside native slots");
+  auto& slot=pool.slots[index];
+  if (slot.generation!=generation) return false;
+  auto* record=slot.source;
+  if (!record) throw std::invalid_argument("source slot has no live record");
+  if (Get<uint16_t>(record->bytes.data(),0x6c)!=0xffff) {
+    slot.generation=uint16_t(slot.generation|0x8000);return true;
+  }
+  if (index>=state.keys.size() || pool.propertyCount>64)
+    throw std::invalid_argument("incomplete native source release storage");
+  if (pool.propertyCount) {
+    uint64_t mask=pool.propertyMask;
+    while (mask) {
+      const uint32_t property=std::countl_zero(mask);
+      env.ReleaseProperty(property,index,*record);
+      mask^=uint64_t(1)<<(63-property);
+    }
+  }
+  env.ClearSource(*record,0,0);
+  env.QueueRelease(Get<uint32_t>(slot.source->bytes.data(),0x54));
+  const int32_t status=env.UnregisterSource(*slot.source);
+  if (status!=1) env.UnregistrationFailed(Get<const char*>(slot.source->bytes.data(),0x40),status);
+  slot.next=pool.free;slot.index=0x7fff;--pool.active;pool.free=&slot;
+  state.keys[index]=UINT64_MAX;
+  const uint16_t first=Get<uint16_t>(record->bytes.data(),0x72);
+  if (first!=0xffff) {
+    uint16_t at=first;
+    size_t traversed=0;
+    for (;;) {
+      if (at>=state.links.size() || ++traversed>state.links.size())
+        throw std::invalid_argument("invalid native source release link chain");
+      const uint16_t next=Get<uint16_t>(state.links[at].bytes.data(),0x34);
+      if (next==0xffff) break;
+      at=next;
+    }
+    Put(state.links[at].bytes.data(),0x34,state.freeLink);state.freeLink=first;
+    Put(record->bytes.data(),0x72,uint32_t(0xffff));
+  }
+  slot.generation=std::max<uint16_t>(1,uint16_t((uint32_t(slot.generation)+1)&0x7fff));
   return status==1;
 }
 }  // namespace msm2::audio

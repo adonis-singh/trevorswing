@@ -397,3 +397,31 @@ not yet hosted by Game. Rig identity/pointers cannot substitute for them.
 GraphSwingAnim::events() already provides const, non-consuming authored
 payloads until next frameStart/reset, per anim-blend; no reader duplication.
 Source release/registry and positioned Player integration continue.
+
+
+## 2026-10-03 23:31 — Native source release, reuse and lookup
+
+Creationfecbf982d published126ff673d Linux/WindowsPASS; shared source-pool/
+locator/full-event/bank-metadata4/4PASS (shared-source-pool.log). Release ports
+complete2d4eff0→2d4df60, retaining special8001 success, invalid/stale handle
+rejection, deferred generation-bit marking, property-vf3 order, clear/queue/
+unregister calls, failed-unregister warning and unconditional storage return.
+Native active count, slot index/free head, owner keys, auxiliary-link append
+and generation wrap are preserved. Lookup2d4c6e0 ignores the pending generation
+bit as native does; destruction requires the full slot generation to match.
+Actual property/registry/command services remain explicit required boundaries.
+
+Native+portable320000 retained destroys/160000 subsequent creates/1280000
+lookups:103901 immediate releases/reused slots,52099 deferred generations,
+83204 unregister failures,6485260 service calls and3200000 wholeheap/order/
+return/handle checks0 (source-release-{oracle,portable}.log). All original
+creation/release/lookup bodies remain intact; engine services are controlled.
+Both failure paths, stale/invalid handles, free-list preservation, generation
+wrap, zero/one/multi-link auxiliary lists and callback field mutations are
+covered. Adding actual allocation after release first exposed an omitted
+fixture status-table pointer at manager+338; GDB showed native write2d4ee7a.
+Fixture fixed, no production code or comparison relaxed.
+
+Pool bindings now have a checked lifetime, but actual actor/listener ownership,
+Wwise registry/queue execution, positioned Player mix and native event/parameter
+subscriptions are not yet hosted. No audible, frame or Feel claim.
