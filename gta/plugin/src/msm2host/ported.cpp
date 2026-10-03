@@ -373,7 +373,7 @@ public:
         groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundChargeReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
-        if (!(groundLaunchReq_ = groundLaunchCheck()) && !groundSlingReq_) groundJumpCheck();
+        if (!(groundLaunchReq_ = groundLaunchCheck()) && !groundSlingReq_ && !groundChargeCancelled_) groundJumpCheck();
         if (!groundLaunchReq_ && !groundSlingReq_ && !groundJumpReq_) groundWallCheck();
         // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run with the stick out of the dead zone.
         // Run's vf27 jump goes first; its vf28 0x1304730 calls TM vf102 before its other exits, and a launch there is
