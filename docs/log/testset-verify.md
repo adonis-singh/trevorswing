@@ -433,3 +433,13 @@ run10's 5eed455/head-rerun/run10.log. The only remaining mentions of the old set
 - Handed the animation differences to anim-blend and traversal differences to lead. Exact table, immutable
   session manifest, results.json and per-session logs: data/scratch/testset-verify/current-failures.
   These are differential verdicts; no traversal row became Feel-accepted.
+
+## 2026-10-03 13:47 — Native AirTrick config and SwingKick facing, all32
+
+- Published d9dc453d with source4848d8d5/e00fd03e, reflink snapshot via verify_run.sh; pinned1003-0354
+  paths in sessions.json. The two selected tests finish all32 in186s: airtrick_host15577 checks/0 (calls in
+ 32/32), swingkick_host_testset17079 checks/0 (calls in2/32). No unchanged run-once or SIMD sweeps.
+  Native per-hero trick assets and RequestFacing resolve the prior71 clip-name/six direction differences.
+- Prior beabcfae failures remain in current-failures, and the completed ec091726 suite remains immutable.
+  Current table/logs:data/scratch/testset-verify/d9dc453. Differential tests pass; Feel still requires a
+  passing native-hero side-by-side and explicit user acceptance.
