@@ -6,12 +6,15 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 
 ## Handoff
 
-- Codex resume 10-03 11:00: run 12 is detached in tmux `verify12`, scoped in `swarm.slice`, pinned to
-  `ec091726` and `testset.1003-0354` (32 listed sessions). Saved 30/32 session batches recovered; no old
-  verifier PID survived migration. Resume script: `data/scratch/testset-verify/ec09172/resume.sh`.
-  It calls the verifier directly with the preserved snapshot, so the wrapper cannot overwrite its list.
-  Run-once checks remain after the two large sessions. Keep this run to the end; then rerun only failures
-  on a newer published head with the same set.
+- Consolidated msm2-harness owns this worktree. Run12 ec091726 is DONE:32 sessions,5005s,232 differential
+  passes,71 once,51 without checks,10 failures. Saved snapshot/results at scratch/testset-verify/ec09172.
+- Run13 started15:13 on immutable published112749e5,all32 explicit paths under testset.1003-0354.
+  Replays only:266 registered tests,--no-once; complete to end,do not switch source/data under the run.
+  Owned systemd harness-verify13.service PID818739/verifier818812,tmux harness-verify13 supervisor;
+  verify PIDs before duplicates. Supervisor stops only this service on root/owner STOP or DONE.
+  Progress/summary table.txt,atomic results.json,session manifest and full reflink build/cache snapshot
+  in data/scratch/testset-verify/112749e. Service stdout journalctl --user -u harness-verify13;
+  run13.log is launcher output. Early legacy failures handed to lead/anim-blend; no final verdict yet.
 - Freerun stack-mask fix `cafc2c0c` merged as `554526bc`; full-set recheck passed (32 sessions, 4,647,953 checks, 0 mismatches) on `bb604be8`,
   `data/scratch/testset-verify/probe/freerun-full.log`, build recorded in `probe/freerun-head`.
 - Ledge failure remains: 1507 abilities_ground frame 10244, suspect live config versus frozen stack limits.
@@ -443,3 +446,15 @@ run10's 5eed455/head-rerun/run10.log. The only remaining mentions of the old set
 - Prior beabcfae failures remain in current-failures, and the completed ec091726 suite remains immutable.
   Current table/logs:data/scratch/testset-verify/d9dc453. Differential tests pass; Feel still requires a
   passing native-hero side-by-side and explicit user acceptance.
+
+## 2026-10-03 15:26 — Full pinned replay run13
+
+- Shared112749e5 snapshot,32 explicit1003-0354 paths,266 registered per-session tests. Runtime/generated
+  tuning,ledgepaths,graph and engine caches reflink-pinned; unchanged run-once oracles deliberately skipped.
+  Two capped4GB workers; heavy fallback4 workers still respects machine-wide memory lock.
+- Existing completed32-session AirTrick/SwingKick passes on d9dc453 remain; run13 measures later integrated
+  code. Checkpoints save completed tests atomically. Four sessions touched by15:21,948 completed jobs.
+- First legacy failures:anim_modifier aborts missing hook;Run frame input dumps absent;JumpLandIdle byte1a0
+  from old winreset size;Zip processor59. Current Idle peter_wallcrawl5502 expects idle_tmb030 but recorded
+  jli_dvf23,42/94 checks differ. Routed exact logs to lead,modifier gap to anim-blend; no suppression.
+- No game lock held; full suite stays running to completion. Evidence under112749e/{results.json,runs/}.
