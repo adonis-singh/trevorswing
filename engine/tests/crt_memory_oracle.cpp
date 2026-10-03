@@ -8,6 +8,7 @@
 #include "../src/core/lifted/native_memory.h"
 #ifdef TSE_TRAFFIC_BOOT_ORACLE
 #include "tse/traffic_boot.h"
+#include "boot.h"
 uint64_t G(uint64_t rva) { return gd::g_exe.base+rva; }
 uint64_t liftCode(uint64_t p) { return p-gd::g_exe.base; }
 [[noreturn]] void liftBadTarget(uint64_t site,uint64_t target) {
@@ -111,6 +112,63 @@ pop %rbx
 ret
 .size memoryNativeInvoke,.-memoryNativeInvoke
 )ASM");
+#ifdef TSE_TRAFFIC_BOOT_ORACLE
+extern "C" { uint64_t workerCounter=0;void workerQpc(); }
+asm(".text\nworkerQpc:\n mov workerCounter(%rip),%rax\n mov %rax,(%rcx)\n mov $1,%eax\n ret\n");
+static uint64_t populationWorkerChecks() {
+    struct Fixture final : tse::traffic::TrafficServices {
+        uint64_t calls=0;
+        void call(LiftCpu& cpu,uint64_t target,bool import) final {
+            if(!import || liftCode(target)!=0x512162c)liftBadTarget(0,target);
+            wr<uint64_t>(cpu.g[1],workerCounter);cpu.g[0]=1;++calls;
+        }
+    } fixture;
+    tse::traffic::BootPopulationJobs workers(fixture);
+    wr<uint64_t>(G(0x512162c),(uint64_t)&workerQpc);
+    wr<float>(G(0x2e1dab8),1.0f);
+    struct alignas(16) Heap {
+        std::array<uint8_t,0x30> job{};
+        std::array<std::array<uint8_t,0x20>,15> nodes{};
+        std::array<uint8_t,0x80> context{};
+        uint32_t completion=0;
+    } heap,before,expected;
+    alignas(16) std::array<uint8_t,4096> stack,stackBefore,stackExpected;
+    std::mt19937_64 rng(0x94ec30f02a30ull);
+    uint64_t checks=0,bad=0;
+    auto fill=[&](auto& a) {for(size_t i=0;i<sizeof(a);i+=8) {auto v=rng();std::memcpy((uint8_t*)&a+i,&v,8);}};
+    for(unsigned trial=0;trial<20000;++trial) {
+        heap={};fill(stack);fill(memoryInput);
+        const unsigned count=1+trial%15;
+        for(unsigned i=0;i<count;++i) {
+            const auto node=(uint64_t)heap.nodes[i].data();
+            if(2*i+1<count)wr<uint64_t>(node,(uint64_t)heap.nodes[2*i+1].data());
+            if(2*i+2<count)wr<uint64_t>(node+8,(uint64_t)heap.nodes[2*i+2].data());
+            wr<uint8_t>(node+0x10,trial&1?2:6); // Native no-query leaf types; walk/job completion remains real.
+        }
+        const auto job=(uint64_t)heap.job.data();
+        wr<uint64_t>(job+0x10,(uint64_t)heap.context.data());wr<uint64_t>(job+0x20,(uint64_t)heap.nodes[0].data());
+        wr<uint64_t>(job+0x28,(uint64_t)&heap.completion);heap.completion=uint32_t(rng());
+        if(heap.completion==0x80000001)++heap.completion; // Unrecorded wake branch remains an explicit gap.
+        workerCounter=rng();memoryTarget=G(0x94ec30);
+        memoryInput.g[1]=job;memoryInput.g[4]=(uint64_t)stack.data()+2056;
+        const auto input=memoryInput;before=heap;stackBefore=stack;
+        memoryNativeInvoke();memoryOutput.g[4]-=8;expected=heap;stackExpected=stack;
+        heap=before;stack=stackBefore;std::memcpy(stack.data()+2056,stackExpected.data()+2056,8);
+        tse::boot::CallbackRegisters registers;
+        std::memcpy(registers.xmm.data(),input.x,sizeof input.x);std::memcpy(registers.gpr.data(),input.g,sizeof input.g);
+        tse::boot::runCallback(input.g[4],G(0x94ec30),registers);
+        auto check=[&](bool ok,const char* label) {++checks;if(!ok&&bad++<10)std::printf("worker94ec30 case%u %s differs\n",trial,label);};
+        check(!std::memcmp(&heap,&expected,sizeof heap),"heap");check(stack==stackExpected,"stack");
+        for(unsigned r=0;r<16;++r) {
+            check(registers.gpr[r]==memoryOutput.g[r],("g"+std::to_string(r)).c_str());
+            check(!std::memcmp(registers.xmm[r].data(),&memoryOutput.x[r],16),("x"+std::to_string(r)).c_str());
+        }
+    }
+    std::printf("boot ped worker:20000 native cases/%llu actual QPC callbacks/%llu register+stack+heap checks/%llu mismatches\n",
+        (unsigned long long)fixture.calls,(unsigned long long)checks,(unsigned long long)bad);
+    return bad || fixture.calls!=20000;
+}
+#endif
 int main(int argc,char** argv) {
     if(argc!=2&&argc!=3)return 2;
     gd::load_images(argv[1]);
@@ -171,5 +229,8 @@ int main(int argc,char** argv) {
         "CRT memory: "
 #endif
         "%llu calls/%llu checks/%llu mismatches\n",(unsigned long long)(count*3),(unsigned long long)checks,(unsigned long long)bad);
+#ifdef TSE_TRAFFIC_BOOT_ORACLE
+    bad+=populationWorkerChecks();
+#endif
     return bad?1:0;
 }
