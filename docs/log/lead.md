@@ -475,3 +475,50 @@ reader/check; request+30vars+19tags valid, but predecessor9675a569 is absent
 from the current cache. Anim-blend owns the active-animset dependency. No READY.
 Evidence data/scratch/lead/swing/{entry-order.log,entry-order-snapshots,
  native142-157.json}, data/scratch/sidebyside/resume/native-second-candidates.log.
+
+### 2026-10-03 16:27 — installed dodge config and seeded Swing velocity
+
+Shared46f53230 Linux/Windows PASS. Native defaults1f1ee30/1f1ec80/1f1e1d0,
+nested motion1939290/1939810/19392e0, entry offsets10862e0 and name CRC307b620
+match2,200,000 executable-oracle checks/0. Dirty object bytes, unchanged padding
+and ordered allocator/string calls are compared. Installed HeroDodgeConfig reader
+loads all8 Jump/3 Air entries; dev/dodge-rate captures414 FromAir entries and3726
+reflected-field checks/0. Strafe/away/Jump config coverage remains open; next natural
+capture handoff107db10 returns the entire native entry arrays. Shared ground_host
+and state_jump_dodge_land_oracle2/2 PASS. Numeric/name reader lives in port/assets
+and port/state; native manager and dodge request hosting are still open.
+Evidence data/scratch/lead/ground/dodge-config-{oracle,replay,host}.log.
+
+Shared3166ec40 routes the Swing motion's native mover-velocity query through the
+existing world boundary. Its default remains the exact350f0e0 body; standalone
+uses the recorded first-frame seed velocity for both collider and entry blend.
+OnEnter already matched native within5e-6 and Physics within0.02m/s, but entry
+blend was reading reset actorDelta0 and zeroing horizontal displacement. No tuning
+or geometry change. Same seeded row668/heading91.2 offline run: path mean3.906
+->0.123m/max5.254->0.349m; bounded position0.5m/height0.3m/camera-distance0.5m
+all pass. Full Feel/diff/render acceptance remains harness-owned and pending.
+Fresh dev/swing-binding-inputs swing_motion194656/0; ground_host/wallcrawl_host
+2/2 PASS, Linux/Windows PASS. Evidence data/scratch/lead/swing/{third-velocity.log,
+third-velocity-snapshots,third-velocity/91.2,velocity-motion-replay.log}.
+
+### 2026-10-03 16:51 — actual standalone character diagnostics
+
+Sharede469410a Linux/Windows PASS. Game exposes read-only native graph snapshots,
+current/prior Pose and actual current/prior actor placement in MSM2 axes, feet
+origin, row vectors. Traverse contact +6dc now updates the former stale grounded
+flag. Motion/camera output otherwise unchanged. Clip-playing reads ClipPlayer's
+live adapter request after update; pose_source remains gta_clip_adapter until
+native Renderer integration. Native graph and pose readiness are separate fields.
+Voice/ragdoll answer cells stay blank with availability0; no fabricated pass.
+Rendered bones retain position columns and add actual GTA world3x4 matrices.
+Native pose CSV includes current/prior local QST, masks, hashes and entity4x4;
+graph CSV logs exact typed variable bits and tags, sorted. Full schema is in
+ docs/engine/ARCHITECTURE.md4.4. Game::characterFrame is also Renderer's pose feed.
+
+Same scripted Swing668/91.2 offline check:726 frames,58 native traversal frames,
+clip-playing58/58,234 joints/27,144 current+prior pose rows,4526 variable/tag rows.
+Every pose/root float finite, unit root quaternion, prior actor equals last actor,
+actor translation agrees with feet, unknown status cells blank. Every previous
+motion/camera/graph-class column agrees byte-for-byte (grounded corrected).
+Shared ground_host/wallcrawl_host2/2 PASS. No render or Feel/READY claim.
+Evidence data/scratch/lead/game-logger/{check.log,host.log,run/invocation.json}.

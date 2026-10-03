@@ -205,6 +205,33 @@ Engine-side world queries (ground height, ray casts) are verified separately aga
 in the same sessions (for example `START_SHAPE_TEST_*` results logged by the plugin), so a replay failure can
 be attributed either to the system port or to the world.
 
+### 4.4 Standalone traversal diagnostics
+
+`tse_game` samples diagnostics after each `Game::step`. `frames.csv` retains the
+position/camera/input columns and adds actual GTA adapter dictionary/clip/playing,
+layer-0 graph handle/flags/time/phase/weight, native mover contact time and host fall
+state. Grounded on a traversal frame means native contact time is positive.
+`pose_source` identifies the character source used by `Game::render/present`;
+currently it is `gta_clip_adapter`. Native graph presence does not prove native
+character rendering. Voice and ragdoll answers are blank with availability0 until
+those systems are integrated.
+
+`native_pose.csv` records current and previous native entity poses by joint hash:
+local scale/quaternion/translation, mask, pose flags and full entity matrices.
+`frames.csv` also records native root quaternion/entity matrix and the traversal's
+actual current/previous actor matrices. These use MSM2 axes, row vectors and the
+feet origin; compose entity*actor before conversion to GTA axes. Actor cells are
+blank when the traversal did not step, and root cells are blank before a pose is
+ready. The native entity's queued pose timing is preserved.
+
+`graph.csv` snapshots actual actor variables (hash,type,raw bits;0=int/1=float) and
+tags (hash,raw value) sorted by hash. `bones.csv`, on rendered frames, retains world
+positions and adds each drawn GTA adapter bone's full3x4 world matrix in GTA axes,
+using column vectors. Those matrices describe the character actually drawn.
+`Game::characterFrame` exposes current/previous native Pose pointers with actual
+actor placement for the native Renderer; pointers are valid until the next step.
+The harness owns comparisons and acceptance gates for these outputs.
+
 ## 5. Current state and open problems
 
 - Imported (downtown, x -1100..700, y -1500..100, +60 m): 75,785 entities, 16,072 archetypes, 16,070

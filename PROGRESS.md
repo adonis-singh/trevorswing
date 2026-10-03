@@ -817,3 +817,8 @@ Shared4da690f9 gait[-1] prefix0 matches three live Idle entries and all574 enum 
 
 
 2026-10-03 16:20 engine-render: shared4f8068de native model metadata95 models/190 fields/0; numeric object400k/128M bytes+12.8M GPU words/0. Native skin12/12 PASS covers Peter and A-Punkalyptic (485 joints,771 u16 clusters); stale u16 loader rejection removed. Assets PASS. Evidence `data/scratch/engine-render/material/{model-fields,skin-u16}-shared.log`; no runtime/Feel claim.
+
+
+## 2026-10-03 16:27 — native dodge config and Swing entry motion (lead)
+
+Shared46f53230 native dodge defaults/selector/name CRC2.2M checks/0, complete dirty objects and ordered calls. Installed11-entry reader matches414 recorded FromAir entries/3726 checks/0; other entry coverage and manager/request hosting stay open. Shared3166ec40 seeded Swing row668 keeps actual recorded velocity through entry blend: same91.2 path mean3.906->0.123m/max5.254->0.349m, bounded position/height/camera checks pass. Fresh swing_motion194656/0, ground/crawl2/2 and Linux/Windows builds PASS. Full Feel/render acceptance remains pending; no READY claim. Details docs/log/lead.md.
