@@ -192,7 +192,7 @@ void SettleLifts(HeroLifts& h, MoverLifts& l, MoverStandard& m, const Vec3& acto
     const sf y = sf(h.settlePosition.y) - actorPosition.y;
     const sf z = sf(h.settlePosition.z) - actorPosition.z;
     const sf x = sf(h.settlePosition.x) - actorPosition.x;
-    const sf largest = fmax_sse(fmax_sse(Abs(float(z)), Abs(float(y))), Abs(float(x)));
+    const sf largest = fmax_sse(fmax_sse(std::fabs(float(z)), std::fabs(float(y))), std::fabs(float(x)));
     const sf inv = sf(1.0f) / largest;
     const sf nx = x * inv, ny = y * inv, nz = z * inv;
     const sf length = largest > 0.0f ? sqrt_ss((ny * ny + nx * nx) + nz * nz) * largest : sf(0.0f);
