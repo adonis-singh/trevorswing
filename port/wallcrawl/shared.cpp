@@ -52,7 +52,7 @@ void LeaveCrawl(const SharedExit& x, SharedWorld& w) {
     const Vec4& r = perch ? A.r[2] : A.r[1];
     sf y = r.y;
     sf h = (sf(1.0f) - Sat(y - F(0xbf800000))) * F(0x3f000000) + F(0x3f800000);
-    w.HmmVelocity({float(sf(F(0x3f000000)) * r.x), float(y * F(0x3f000000) - h), float(sf(F(0x3f000000)) * r.z)});
+    w.HmmFeet({float(sf(F(0x3f000000)) * r.x), float(y * F(0x3f000000) - h), float(sf(F(0x3f000000)) * r.z)});
     w.HmmF38(2.0f);
     w.HmmMode(false);
     w.ExitEvent();

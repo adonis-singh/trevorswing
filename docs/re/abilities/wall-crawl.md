@@ -445,7 +445,7 @@ Shared HeroStateWallRunToWallCrawl (ClassInfo 0xb25c8a0, 0x2c8, vtable 0x546ab28
 0x1406220, vf21 0x1406360 (world poses from the local ones), batch A 0x1406550, batch B 0x1406610 (0x13dbab0:
 vf20 refresh then vf21, then vf21 again), done 0x14068a0. Local (0xb25c9a0, 0x1e8, vtable 0x546ac98): OnEnter
 0x14077d0, CheckTransitions 0x1407820; OnExit and vf19 are the base's. Requested by TM +0x520 (below). The poses
-(start, target, rest, entry velocity) are kept in the wall entity's space between frames (0x14068e0).
+(start, target, rest, entry capsule lift) are kept in the wall entity's space between frames (0x14068e0).
 
 - OnEnter: base OnEnter; P = the request point through the entity matrix, N and U = the normal and the run
   direction through its rows; start = actor transform, target = BasisFromDirPos(P, U, N) (rows side, up = N,
@@ -809,7 +809,7 @@ crawl once while HeroMacroState bit 0x4000 is set (vf+0x60; LeaveCrawl clears it
 WallRunToWallCrawl is hosted on the crawl side: HostWallCrawl::requestFromWallRun runs TransitionFromWallRun 0x1123280
 and enterFromWallRun both activations, OnEnters and batches (State::FromWallRun, which hands over to Move or Idle);
 the wall run's TryWallCrawlTransition 0x1427930 does not call it yet (HostWallRun's LedgeCheck is false). On the host
-0x3673dc0 is false (the state ends at its clip's 0x3bff28c9 event) and the capsule and entry velocity calls are
+0x3673dc0 is false (the state ends at its clip's 0x3bff28c9 event) and the capsule and entry capsule lift calls are
 no-ops. WallCrawlToWallRun is hosted: Move's TransitionWallRun 0x1127070 (HostWallRun::requestFromCrawl through WallCrawlHost), both halves in
 HostWallCrawl State::ToWallRun, the re-entry into HostWallRun, the probe basis of phase 3 (HostWallCrawl::wallBasis);
 its TM +0x7a0, +0x5f0, +0x5f8 and +0x630 exits decline.

@@ -21,8 +21,8 @@ struct FromWallRunShared {
   Mat4 targetLocal;  // +0x248
   Vec3 rest;         // +0x288 part of target - start across the target up still to cover, world
   Vec3 restLocal;    // +0x294
-  Vec3 vel;          // +0x2a0 HMM +0xd24 at entry, world
-  Vec3 velLocal;     // +0x2ac
+  Vec3 lift;         // +0x2a0 HMM +0xd24 (the capsule lift) at entry, world
+  Vec3 liftLocal;    // +0x2ac
   float clearance;   // +0x2b8 body height free above the target point; 1e30 until measured
   float end;         // +0x2bc event 0x3bff28c9 (1e30 when negative): the state ends after this time in phase
   float blendEnd;    // +0x2c0 event 0xafea2dde, else `end`, else 0.8 of the clip
@@ -47,7 +47,7 @@ struct FromWallRunWorld {
   virtual void BaseRefresh() = 0;                  // vf20 0x13da480
   virtual Mat4 ActorTransform() = 0;               // [[state+0x10]], identity .data 0xa019980 without
   virtual Vec3 ActorPosition() = 0;                // Driver_ActorPosition 0x29ba760(state)
-  virtual Vec3 HmmVelocity() = 0;                  // HMM +0xd24
+  virtual Vec3 HmmCapsuleLift() = 0;               // HMM +0xd24
   virtual void MoverCrawlFlags() = 0;              // mover +0x77c |= 0xa0
   virtual void MoverClearFlags() = 0;              // when the mover: +0x77c &= ~0xa0, +0x154 &= ~0x4000
   virtual bool HasMover() = 0;

@@ -748,7 +748,7 @@ struct SharedW final : wc::SharedWorld {
     bool HasHmm() override { return true; }
     bool PrevWasPerch() override { return false; }
     Mat4 ActorTransform() override { return m.hm.actor; }
-    void HmmVelocity(const Vec3& v) override { m.exitVel = v; }
+    void HmmFeet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
     void HmmF38(float) override {}
     void ExitEvent() override {}
     void HmmMoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
@@ -1301,7 +1301,7 @@ struct FromWallRunW final : wc::FromWallRunWorld {
     void BaseRefresh() override { wc::SharedRefresh(m.fromS.base, sw); }
     Mat4 ActorTransform() override { return m.hm.actor; }
     Vec3 ActorPosition() override { return m.actorPos(); }
-    Vec3 HmmVelocity() override { return m.moverVelocity(true); }  // STAND-IN: HMM +0xd24 as the mover's velocity
+    Vec3 HmmCapsuleLift() override { return {0, 0, 0}; }  // STAND-IN: HeroMoverManager feet (no lift is set)
     void MoverCrawlFlags() override { m.mv().flags2 |= 0xa0; }
     void MoverClearFlags() override { m.moverFlags(false, 0x4000); }
     bool HasMover() override { return true; }

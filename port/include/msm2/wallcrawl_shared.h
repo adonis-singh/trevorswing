@@ -119,7 +119,7 @@ struct SharedWorld {
   virtual bool PrevWasPerch() = 0;
   virtual Mat4 ActorTransform() = 0;             // [actor], identity .data 0xa019980 without
   // 0x350d190(HMM, &v, 1, 0.0, 1, 0), 0x350d2f0(HMM, &v, 1, 0.0, 1), 0x350d030(HMM, &v, 1, 0.0, 1).
-  virtual void HmmVelocity(const Vec3& v) = 0;
+  virtual void HmmFeet(const Vec3& v) = 0;
   virtual void HmmF38(float v) = 0;              // HMM +0xf38
   virtual void ExitEvent() = 0;                  // 0x2a3eea0(0xbb51c20, 0x6aeec73f, *0x29ba730(HMM), ...)
   virtual void HmmMoverUp(const Vec3& up) = 0;   // 0x3509be0(0x350cf90(HMM) + 0x5f4, &up)

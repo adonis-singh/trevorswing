@@ -33,7 +33,7 @@ void WorldFromLocal(FromWallRunShared& s) {
   s.start = Mul(s.startLocal, s.base.ent);
   s.target = Mul(s.targetLocal, s.base.ent);
   s.rest = RotPose(s.restLocal, s.base.ent);
-  s.vel = RotPose(s.velLocal, s.base.ent);
+  s.lift = RotPose(s.liftLocal, s.base.ent);
 }
 
 // 0x14068e0.
@@ -41,7 +41,7 @@ void LocalFromWorld(FromWallRunShared& s) {
   s.startLocal = Mul(s.start, s.base.inv);
   s.targetLocal = Mul(s.target, s.base.inv);
   s.restLocal = RotPose(s.rest, s.base.inv);
-  s.velLocal = RotPose(s.vel, s.base.inv);
+  s.liftLocal = RotPose(s.lift, s.base.inv);
 }
 
 // 0x1406a90: sweeps from the start pose to above the target point along the target up, once.
@@ -67,10 +67,10 @@ void BodyClearance(FromWallRunShared& s, FromWallRunWorld& w) {
   }
 }
 
-// 0x1406d50: the entry velocity fades over 0.15 s; the capsule grows from the clearance left above the hero.
+// 0x1406d50: the entry capsule lift fades over 0.15 s; the capsule grows from the clearance left above the hero.
 void Body(FromWallRunShared& s, FromWallRunWorld& w) {
   const float k = float(sf(1.0f) - Sat(float(sf(w.TimeInState()) * F(0x40d55555))));
-  const Vec3 v = {float(sf(k) * s.vel.x), float(sf(k) * s.vel.y), float(sf(k) * s.vel.z)};
+  const Vec3 v = {float(sf(k) * s.lift.x), float(sf(k) * s.lift.y), float(sf(k) * s.lift.z)};
   const Vec3 U = V(s.target.r[1]), T = V(s.target.r[3]);
   const float along = D(U.y, v.y, U.x, v.x, U.z, v.z);
   const Vec3 a = Sub(V(w.ActorTransform().r[3]), T);
@@ -150,7 +150,7 @@ void FromWallRunOnEnter(FromWallRunShared& s, const FromWallRunData& d, FromWall
   s.rest = Sub(V(s.target.r[3]), V(s.start.r[3]));
   s.clearance = kUnset;
   w.MoverCrawlFlags();
-  s.vel = w.HmmVelocity();
+  s.lift = w.HmmCapsuleLift();
   w.InputMode(true);
   LocalFromWorld(s);
   s.prevTime = 0.0f;

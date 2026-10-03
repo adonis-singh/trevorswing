@@ -541,7 +541,7 @@ struct PortWorld : FromWallRunWorld {
     std::memcpy(&v, (void*)RVA(0xac3cc60), 12);
     return v;
   }
-  Vec3 HmmVelocity() override {
+  Vec3 HmmCapsuleLift() override {
     Vec3 v;
     std::memcpy(&v, hmm + 0xd24, 12);
     return v;
@@ -750,8 +750,8 @@ int main(int argc, char** argv) {
     for (size_t k = 0xd00; k < sizeof g_hmm; k += 4) *(uint32_t*)(g_hmm + k) = uint32_t(r.next());
     for (size_t k = 0x80; k < 0x90; k += 4) *(uint32_t*)(g_cam + k) = uint32_t(r.next());
     g_ground[0x778] = uint8_t(r.next() | 1);
-    const Vec3 vel = r.v(8.0f);
-    std::memcpy(g_hmm + 0xd24, &vel, 12);
+    const Vec3 lift = r.v(8.0f);
+    std::memcpy(g_hmm + 0xd24, &lift, 12);
     void* vt = g_svt;
     std::memcpy(g_S, &vt, 8);
     set_ptr(g_S, 0x10, g_actor);

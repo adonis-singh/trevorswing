@@ -884,7 +884,7 @@ struct PortWorld : SharedWorld {
     return a.prevPerch;
   }
   Mat4 ActorTransform() override { return a.actorX ? a.A : Ident(); }
-  void HmmVelocity(const Vec3& v) override {
+  void HmmFeet(const Vec3& v) override {
     log.add(kLiftFeet, W(v, 1u, fb(0.0f), 1u, 0u));
     log.add(kVel2, W(v, 1u, fb(0.0f), 1u));
     log.add(kVel3, W(v, 1u, fb(0.0f), 1u));
