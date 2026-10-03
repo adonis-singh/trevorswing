@@ -60,6 +60,10 @@ class Rig {
   // One frame of dt seconds with the model at root: Insomniac's cloth frame and post-step, which overwrites the cloth
   // joints; returns the number of tasks run.
   size_t step(const float root[16], float dt);
+  // Split the same step at the native task/finish boundary. Temporary vertex buffers
+  // are valid between these calls; finishFrame frees them and writes retained joints.
+  size_t beginFrame(const float root[16], float dt);
+  void finishFrame();
   // 0x2be0690(system, handle, slot, source): the wind source into slot (< 8) of every IgWindAction of the record.
   void setWind(uint32_t slot, const WindSource& source);
   // HeroClothGravityManager's source:2bdf650 joint-space,2bdf5a0/2bdf700 world-space when enabled=false.
@@ -80,6 +84,7 @@ class Rig {
   alignas(16) uint8_t record_[0xe0] = {}, minst_[0x100] = {}, model_[0x180] = {}, skeleton_[0x50] = {},
                       config_[8] = {};
   uint64_t bitsetWords_[4][3] = {};
+  bool framePending_ = false;
 };
 
 }  // namespace msm2::cloth

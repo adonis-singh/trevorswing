@@ -4363,7 +4363,7 @@ static void f2be0880(Cpu& c) {
       g[1] = r;
     }
     // 2be08a4: call 0x142bdbd70
-    wr<uint64_t>(g[4] - 8, G(0x2be08a9ull)); 
+    wr<uint64_t>(g[4] - 8, G(0x2be08a9ull)); /* tasks completed synchronously by clothStep */
     // 2be08a9: vmovss xmm0, dword ptr [rip + 0x7376bf7]
     x[0] = simd::load_ss(reinterpret_cast<const float*>(P(G(0x9f574a8ull))));
     // 2be08b1: vmulss xmm1, xmm0, dword ptr [rip + 0x7376bf7]

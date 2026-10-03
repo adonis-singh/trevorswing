@@ -41,7 +41,7 @@ data/venv/bin/python re/lift_msm2.py 0x461f0a0 clothTaskProcess 'rcx:ptr->void' 
   --call 0x308f130='wr<uint32_t>(g[1], 0);' \
   --call 0x308f4a0='wr<uint32_t>(g[1], 1); wr<uint32_t>(g[1] + 4, uint32_t(g[8]));' \
   --call 0x2bdbae0='g[0] = 1;' --call 0x2bdbb00='clothStep(g[2], lane0(x[2]), g[9]);' \
-  --call 0x2bdbd70='' \
+  --call 0x2bdbd70='/* tasks completed synchronously by clothStep */' \
   --call 0x478c970='g[0] = g[1];' --call 0x4c525e0='g[0] = g[2] == G(0xaa6d530) ? clothContainer : 0;' \
   --call 0x2af3e10='g[0] = clothAlloc(g[1]);' \
   --call 0x2af3ee0='clothFree(g[1]);' \

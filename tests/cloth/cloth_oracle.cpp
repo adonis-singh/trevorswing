@@ -344,7 +344,7 @@ struct Suit {
         }
       }
       wind->apply(*rig, r.data(), 1.f / 60);
-      return rig->step(r.data(), 1.f / 60);
+      return rig->beginFrame(r.data(), 1.f / 60);
     }
     const ts::Call& c = take->calls[f];
     const std::span<const uint8_t> j = c.pre_dump("joints");
@@ -353,7 +353,7 @@ struct Suit {
     input = joints;
     std::memcpy(rig->record(), c.pre_dump("record").data(), 0x80);
     take->sources(*rig, f);
-    return rig->step(takeRoot(f), take->dt.at(c.frame));
+    return rig->beginFrame(takeRoot(f), take->dt.at(c.frame));
   }
 };
 
@@ -361,9 +361,10 @@ struct Suit {
 // positions and +0x40 normals, hkArray<hkVector4>), transform sets and joint matrices, in the order the step
 // writes them, or ""; counts the compared floats.
 size_t g_compared = 0;
-std::string compare(const Suit& a, const Suit& b) {
+std::string compare(const Suit& a, const Suit& b, bool finished) {
   const std::vector<uint8_t*>&ia = a.rig->instances(), &ib = b.rig->instances();
-  for (size_t i = 0; i < ia.size(); i++) {
+  // Some hclBuffer arrays alias system+27880 frame memory;2be0880 frees it.
+  if (!finished) for (size_t i = 0; i < ia.size(); i++) {
     uint8_t** ba = *reinterpret_cast<uint8_t***>(ia[i] + 0x20);
     uint8_t** bb = *reinterpret_cast<uint8_t***>(ib[i] + 0x20);
     const uint32_t nb = *reinterpret_cast<uint32_t*>(ia[i] + 0x28);
@@ -386,6 +387,7 @@ std::string compare(const Suit& a, const Suit& b) {
                    std::to_string(pa[v]) + " vs " + std::to_string(pb[v]);
       }
   }
+  if (!finished) return "";
   const std::vector<uint8_t*>&sa = a.rig->transformSets(), &sb = b.rig->transformSets();
   for (size_t i = 0; i < sa.size(); i++)
     for (int off : {0x18, 0x28}) {
@@ -563,17 +565,26 @@ int main(int argc, char** argv) {
       for (int k = 0; k < nv; k++)
         for (int c = 0; c < 3; c++) sum[c] += v[k * 4 + c];
       std::printf("  v0 %.4f %.4f %.4f mean %.4f %.4f %.4f\n", v[0], v[1], v[2], sum[0] / nv, sum[1] / nv, sum[2] / nv);
-      size_t moved = 0;
-      for (size_t j = 0; j < ex.joints.size(); j += 16) moved += std::memcmp(&ex.joints[j], &ex.input[j], 64) != 0;
-      std::printf("  %zu joints written by the cloth\n", moved);
       if (lw) {
         const size_t ltasks = lw->step(frame);
-        const std::string diff = ltasks == tasks ? compare(ex, *lw) : "task count " + std::to_string(ltasks);
+        const std::string diff = ltasks == tasks ? compare(ex, *lw, false) : "task count " + std::to_string(ltasks);
         if (!diff.empty()) {
           std::printf("LIFTED MISMATCH frame %d: %s\n", frame, diff.c_str());
           return 1;
         }
       }
+      ex.rig->finishFrame();
+      if (lw) {
+        lw->rig->finishFrame();
+        const auto diff=compare(ex,*lw,true);
+        if (!diff.empty()) {
+          std::printf("LIFTED MISMATCH frame %d: %s\n",frame,diff.c_str());
+          return 1;
+        }
+      }
+      size_t moved = 0;
+      for (size_t j = 0; j < ex.joints.size(); j += 16) moved += std::memcmp(&ex.joints[j], &ex.input[j], 64) != 0;
+      std::printf("  %zu joints written by the cloth\n", moved);
     }
     if (lw) std::printf("lifted: identical over %d frames, %zu floats compared\n", frames, g_compared);
     ex.rig.reset();

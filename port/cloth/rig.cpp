@@ -126,6 +126,7 @@ Rig::Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t jo
 }
 
 Rig::~Rig() {
+  if (framePending_) finishFrame();
   // PhysicsSystem2bdf800 drops world references before record buffers/tagfile data go away.
   calls_.removeRecord(system_.data(), 0);
   calls_.worldDtor(world_);
@@ -133,10 +134,23 @@ Rig::~Rig() {
 }
 
 size_t Rig::step(const float root[16], float dt) {
+  const size_t tasks = beginFrame(root, dt);
+  finishFrame();
+  return tasks;
+}
+
+size_t Rig::beginFrame(const float root[16], float dt) {
+  if (framePending_) fail("frame already pending", 1, 0);
   std::memcpy(minst_, root, 0x40);
   const size_t tasks = calls_.frame(system_.data(), minst_, dt);
-  calls_.postStep(system_.data(), minst_);
+  framePending_ = true;
   return tasks;
+}
+
+void Rig::finishFrame() {
+  if (!framePending_) fail("frame not pending", 0, 1);
+  calls_.postStep(system_.data(), minst_);
+  framePending_ = false;
 }
 
 void Rig::setWind(uint32_t slot, const WindSource& source) {
