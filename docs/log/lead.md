@@ -297,3 +297,14 @@
   Anim-blend owns that API: real graph Request/SetLayerTime and native InstancePose, with the predecessor
   in entity/queued/prior poses for the real crossfade. No made-up clip or pose. Sidebyside owns extraction.
 - Build and recorded seeded replay remain pending until the dependent API/extractor commits are merged.
+
+### AirDodge recording coverage (11:33)
+
+- Extended state_air_dodge for vf27 (entry, mover +0x6dc, graph +0xa0/+0xa8, returned bool), vf33
+  (recorded TimeInState/AnimTime and HTM vf207 0x112cac0 result), and vf56's displacement/driver at
+  the recorded vf60 entry before gravity. dt is original rsp+0x40 (0x12bf7ee).
+- Legacy spec versions are counted separately when the added dump labels or returned registers are
+  absent. A current-spec unreadable dump or missing callee is still a failure. vf56 checks the entire
+  0x3d8-byte driver at its gravity boundary, restoring only the relocated entry pointer before comparing.
+- Syntax check passes. These three replay branches need msm2-harness's short dodge take with the
+  requested added inputs and unfiltered ad_rate; no recorded or full-set PASS claimed for them yet.

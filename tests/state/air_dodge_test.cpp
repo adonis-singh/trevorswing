@@ -1,7 +1,8 @@
 // Differential test of the HeroStateAirDodge overrides (port/state/air_dodge.cpp) on recordings made with
 // harness/hook/specs/testset/air_dodge.spec: the driver's vf25 0x12bfa90 (AirDodgeVf25) and vf39 0x12bf1a0
 // (AirDodgeVf39), the processor's vf30 0x12be6f0 (AirDodgeProcRate). Each recorded call runs from its pre dump; the
-// port's calls answer from the recorded callees (ad_*, AirDodge code callers only), which must come in the recorded
+// displacement vf56 up to its vf60 call, and the exit gates vf27/vf33. The port's calls answer from the recorded
+// callees (ad_*, AirDodge code callers only), which must come in the recorded
 // order with the recorded arguments. vf25 and vf30 read the HeroDodgeAir entry, so they run only where the
 // recording has it (dump "entry"); vf39's HeroStateJumpLocal_LoadEntityConfig is not recorded and is not run, so it
 // compares the driver's tail and +0x278 only.
@@ -93,12 +94,23 @@ struct Rate final : Replay, AirDodgeRateCalls {
   }
 };
 
+struct ExitGate final : Replay, AirDodgeVf33Calls {
+  using Replay::Replay;
+  float TimeInState() override { return stateTime("ad_tis"); }
+  float AnimTime() override { return layer0("ad_ltime"); }
+  bool CacheB8Vf678() override {
+    const st::Node* k = kid("ad_b8");
+    return k && uint8_t(k->post_regs().rax) != 0;
+  }
+};
+
 // Sessions recorded before the spec's entry dumps lack the label altogether.
-bool hasEntry(const st::Node& n) {
+bool hasDump(const st::Node& n, int phase, const char* label) {
   for (const auto& d : n.hook->dumps)
-    if (d.phase == 0 && d.label == "entry") return true;
+    if (d.phase == phase && d.label == label) return true;
   return false;
 }
+bool hasEntry(const st::Node& n) { return hasDump(n, 0, "entry"); }
 
 void bytes(ts::Checker& chk, const void* got, std::span<const uint8_t> want, size_t off, size_t n, const char* what,
            uint64_t frame) {
@@ -111,13 +123,15 @@ int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
   st::SessionChecks all{"state_air_dodge"};
-  const std::set<std::string> keep = {"AirDodgeLocal_vf25", "AirDodgeLocal_vf39", "AirDodge_vf30", "ad_ltime",
-                                      "ad_ldur", "ad_rate", "ad_tis", "ad_actval"};
+  const std::set<std::string> keep = {"AirDodgeLocal_vf25", "AirDodgeLocal_vf27", "AirDodgeLocal_vf33",
+                                      "AirDodgeLocal_vf39", "AirDodgeLocal_vf56", "AirDodgeLocal_vf60",
+                                      "AirDodge_vf30", "ad_ltime", "ad_ldur", "ad_rate", "ad_tis",
+                                      "ad_actval", "ad_tip", "ad_b8"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     ts::Checker chk{"state_air_dodge"};
     st::Tree tree(rec, keep);
-    int n25 = 0, n39 = 0, n30 = 0, noEntry = 0;
+    int n25 = 0, n27 = 0, n33 = 0, n39 = 0, n56 = 0, n30 = 0, noEntry = 0, noInputs = 0;
     alignas(16) DodgeAirEntry entry;
 
     for (const st::Node* on : tree.calls("AirDodgeLocal_vf25")) {
@@ -139,6 +153,36 @@ int main(int argc, char** argv) {
       n25++;
     }
 
+    for (const st::Node* on : tree.calls("AirDodgeLocal_vf27")) {
+      if (!hasEntry(*on) || !hasDump(*on, 0, "mover6dc") || !hasDump(*on, 0, "graphflags") ||
+          !hasDump(*on, 1, "regs")) {
+        noInputs++;
+        continue;
+      }
+      std::memcpy(&entry, on->pre_dump("entry").data(), sizeof entry);
+      AirDodgeTail t = st::load<AirDodgeTail>(on->pre_dump("drv"), 0x3a0);
+      t.data = &entry;
+      HeroObj50 graph{};
+      graph.fa0 = st::load<uint8_t>(on->pre_dump("graphflags"));
+      graph.fa8 = st::load<uint8_t>(on->pre_dump("graphflags"), 8);
+      const bool got = AirDodgeVf27(t, st::load<float>(on->pre_dump("mover6dc")), graph);
+      chk.eq_u32(got, uint8_t(on->post_regs().rax), "vf27 result", on->frame);
+      n27++;
+    }
+
+    for (const st::Node* on : tree.calls("AirDodgeLocal_vf33")) {
+      if (!hasDump(*on, 1, "regs")) {
+        noInputs++;
+        continue;
+      }
+      const AirDodgeTail t = st::load<AirDodgeTail>(on->pre_dump("drv"), 0x3a0);
+      ExitGate env(*on, chk);
+      const bool got = AirDodgeVf33(t, env);
+      if (!env.done()) continue;
+      chk.eq_u32(got, uint8_t(on->post_regs().rax), "vf33 result", on->frame);
+      n33++;
+    }
+
     for (const st::Node* on : tree.calls("AirDodgeLocal_vf39")) {
       alignas(16) uint8_t drv[0x3d8];
       std::memcpy(drv, on->pre_dump("drv").data(), sizeof drv);
@@ -151,6 +195,35 @@ int main(int argc, char** argv) {
       bytes(chk, drv, on->post_dump("drv"), 0x278, 4, "vf39 +0x278", on->frame);
       bytes(chk, drv, on->post_dump("drv"), 0x3a0, 0x3d8 - 0x3a0, "vf39 tail", on->frame);
       n39++;
+    }
+
+    for (const st::Node* on : tree.calls("AirDodgeLocal_vf56")) {
+      if (!hasEntry(*on) || !hasDump(*on, 0, "dir") || !hasDump(*on, 0, "stk")) {
+        noInputs++;
+        continue;
+      }
+      std::memcpy(&entry, on->pre_dump("entry").data(), sizeof entry);
+      alignas(16) uint8_t drv[0x3d8];
+      std::memcpy(drv, on->pre_dump("drv").data(), sizeof drv);
+      AirMotionDriver& d = *reinterpret_cast<AirMotionDriver*>(drv);
+      AirDodgeTail& t = *reinterpret_cast<AirDodgeTail*>(drv + 0x3a0);
+      t.data = &entry;
+      Replay env(*on, chk);
+      const st::Node* phase = env.kid("ad_tip");
+      if (!phase) continue;
+      env.arg(phase->pre_regs().rcx, on->pre_regs().rcx, "phase time driver");
+      env.arg(phase->pre_regs().rdx, 0, "phase time phase");
+      // 0x12bf7ee reads original rsp+0x40; vf60 sees the displacement and driver after this computation.
+      const Vec3 got = AirDodgeDisplacement(d, t, st::load<Vec3>(on->pre_dump("dir")),
+                                            st::load<float>(on->pre_dump("stk"), 0x40), phase->post_regs().xmm_f(0));
+      const st::Node* gravity = env.kid("AirDodgeLocal_vf60");
+      if (!gravity || !env.done()) continue;
+      env.arg(gravity->pre_regs().rcx, on->pre_regs().rcx, "vf60 driver");
+      t.data = st::load<const DodgeAirEntry*>(on->pre_dump("drv"), 0x3a8);
+      chk.eq_bytes({reinterpret_cast<const uint8_t*>(&got), sizeof got}, gravity->pre_dump("fin"),
+                   "vf56 displacement before gravity", on->frame);
+      chk.eq_bytes({drv, sizeof drv}, gravity->pre_dump("drv"), "vf56 driver before gravity", on->frame);
+      n56++;
     }
 
     for (const st::Node* on : tree.calls("AirDodge_vf30")) {
@@ -169,8 +242,9 @@ int main(int argc, char** argv) {
       n30++;
     }
 
-    std::fprintf(stderr, "%s: vf25 %d, vf39 %d, vf30 %d calls; %d without the entry dump\n",
-                 st::session_name(dir).c_str(), n25, n39, n30, noEntry);
+    std::fprintf(stderr, "%s: vf25 %d, vf27 %d, vf33 %d, vf39 %d, vf56 %d, vf30 %d calls; "
+                         "%d without entry, %d without added inputs\n",
+                 st::session_name(dir).c_str(), n25, n27, n33, n39, n56, n30, noEntry, noInputs);
     all.add(chk, st::session_name(dir));
   }
   return all.report();
