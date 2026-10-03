@@ -53,7 +53,7 @@ def write_json(path, value):
 
 
 def stopped():
-    return any((MAIN / name).exists() for name in ("STOP", "DONE", ".agent/swarm/engine-ambient/STOP"))
+    return any((MAIN / name).exists() for name in ("STOP", "DONE", ".agent/swarm/physics-runtime/STOP"))
 
 
 def verify(build, lives, output, timeout, resume=False):
@@ -173,8 +173,10 @@ def main():
     build, output = args.build.resolve(), args.output.resolve()
     if build.parent != (REPO / "data/build-head").resolve() or not (build / "build/engine/tse_nm_replay").is_file():
         parser.error("use a published data/build-head/<commit> with tse_nm_replay")
-    if not output.is_relative_to((REPO / "data/scratch/euphoria").resolve()):
-        parser.error("output must be below data/scratch/euphoria")
+    active = (REPO / "data/scratch/physics-runtime").resolve()
+    historical = (REPO / "data/scratch/euphoria").resolve()
+    if not (output.is_relative_to(active) or (args.resume and output.is_relative_to(historical))):
+        parser.error("new output must be below data/scratch/physics-runtime; historical euphoria runs may resume")
     if not 0 < args.timeout <= 300:
         parser.error("timeout must be between 0 and 300 seconds")
     try:
