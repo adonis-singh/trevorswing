@@ -51,4 +51,26 @@ struct RayAttenuationEnv {
 
 void AttenuateRays(const RayAttenuation& context, std::span<AttenuationRay> rays, RayAttenuationEnv& env);
 
+// CAkAttenuation::SetInitialValues 0x4e018d0: authored bank curves become runtime volume/filter tables.
+// Cursors belong to the attenuation object and are shared by its voices and aliased selectors.
+class AttenuationTables {
+ public:
+  explicit AttenuationTables(const Attenuation& bank);
+  AttenuationTables(const AttenuationTables&) = delete;
+  AttenuationTables& operator=(const AttenuationTables&) = delete;
+  AttenuationTables(AttenuationTables&&) = default;
+  AttenuationTables& operator=(AttenuationTables&&) = default;
+  RayAttenuation Bind();  // bank defaults; caller supplies current obstruction/modulation and cone-volume RTPCs
+  std::span<RayCurve> Curves() { return curves_; }
+  const std::array<float, 5>& Cone() const { return cone_; }  // inside/outside half radians, dB, LPF, HPF
+  bool HeightSpread() const { return heightSpread_; }
+
+ private:
+  bool heightSpread_, coneEnabled_;
+  std::array<float, 5> cone_{};
+  std::array<int8_t, 19> selectors_;
+  std::vector<RayCurve> curves_;
+  std::vector<RayCurve*> pointers_;
+};
+
 }  // namespace msm2::wwise
