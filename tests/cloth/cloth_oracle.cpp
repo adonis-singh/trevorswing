@@ -61,7 +61,8 @@ constexpr uint64_t kWorldStep = 0x454e660, kAddTask = 0x4798570, kPostTaskVt = 0
 // re/cloth/lift.sh has them.
 constexpr uint64_t kFrame = 0x2bdec70, kPostStep = 0x2be1920, kFrameTime = 0x9f574a8, kTimeScale = 0x9f574b0,
                    kActiveCount = 0x308fcf0, kActiveList = 0x308fab0, kScopeBegin = 0x2af35f0, kScopeEnd = 0x2af3660,
-                   kScratch = 0x2af4490, kModelInstance = 0x2cf61a0, kThreads = 0x2bdbae0, kStep = 0x2bdbb00;
+                   kScratch = 0x2af4490, kModelInstance = 0x2cf61a0, kThreads = 0x2bdbae0, kStep = 0x2bdbb00,
+                   kStepWait = 0x2bdbd70;
 // Insomniac's setup 0x2bdc220(system, handle) with the host's record pool handle map (one record: 0x308f4a0(map,
 // handle, index) keeps the index in the map's first words, 0x308f780(map, handle, &index) finds it), allocations (0x2af3e10(bytes, name, 0); 0x2bdbfc0(allocator, count, data, size,
 // &capacity) an hkArray<hkMatrix4>) and root container lookup (0x478c970 the type of a .data type record, here the
@@ -183,6 +184,8 @@ MSABI uint32_t s_activeList(void*, uint32_t* handles, uint32_t* records, uint32_
 }
 MSABI void* s_scopeBegin(void* scope) { return scope; }
 MSABI void s_scopeEnd(void*) {}
+// The host runs every cloth task synchronously inside s_step; the warm-up's worker-queue wait has no work left.
+MSABI void s_stepWait(void*) {}
 MSABI void* s_scratch(size_t bytes, uint64_t, uint64_t) {
   void* p = g_scratch + g_scratchUsed;
   g_scratchUsed += (bytes + 15) & ~size_t(15);
@@ -461,6 +464,7 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(kPoolInsert, (const void*)&s_poolInsert);
   o.exe.patch_jump(kThreads, (const void*)&s_threads);
   o.exe.patch_jump(kStep, (const void*)&s_step);
+  o.exe.patch_jump(kStepWait, (const void*)&s_stepWait);
   o.exe.patch_jump(kNamedAlloc, (const void*)&s_namedAlloc);
   o.exe.patch_jump(kMatrixArray, (const void*)&s_matrixArray);
   o.exe.patch_jump(kTypeOf, (const void*)&s_typeOf);
