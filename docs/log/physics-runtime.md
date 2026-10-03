@@ -44,3 +44,26 @@ Game currently maps image data and timers only. No snapshot-seeded Game, physics
 runtime, player ragdoll choice, render or Feel claim. Requested an outer1080dd0
 held capture from harness after SBS priority and boot service exports from
 engine-ambient. Peter/Miles ragdoll choice remains open.
+
+Sharedb375197f8 binds the existing solver/level flush through NativeUpdateServices.
+The 13 saved simulator slices (rag_step and 1..4; rag_drop_0..7), chained within
+each series, and rag_switch pass: 178,764 written words, zero compared or carried
+differences. Existing unwritten residue exclusions remain (rag_drop_2:31 words,
+rag_switch:12 words); rag_switch retains the known one unrelated game write.
+Logs and per-capture status: `data/scratch/physics-runtime/update/ragdoll-b375197f8`.
+The outer boundary oracle remains 200,000 frames/400,000 checks/0.
+
+Next dependency traced: CPhysics1049720 selects 1/2 slices before the entity,
+simulator1049a80 and write-back1049b30 calls. The selection uses *two* clocks: raw
+frame time2e97234 for the threshold, scaled game step2e97274 for dt. A pending
+inhibit byte44696b6 preserves two slices for one qualifying frame, then clears;
+it is not cleared when the threshold is not met. Coarse44696b7 or setting byte
+[4b9000(29c8818)+184] chooses1/30; otherwise1/60. One slice caps dt at1/30.
+Ported this policy as physicsSlices with native SIMD ordering and a prefix oracle;
+shared7d4e578c1 native and portable oracles each pass 400,000 cases/1,200,000 checks/0.
+Both arithmetic paths also repeat the 200,000-frame outer boundary with zero
+mismatches. The original-code prefix keeps every slice-selection instruction;
+only setting-query/static-init services and the post-selection continuation are
+controlled. Modes1f80/9f80, random bits and exact threshold neighbors include NaNs,
+infinities, signed zeros and subnormals. Logs: update/slice-native.log and
+update/slice-portable.log. The complete entity/write-back frame is still open.

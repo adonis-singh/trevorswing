@@ -967,3 +967,16 @@ no audio/visual acceptance claimed. Evidence docs/log/character-audio.md.
 ## 2026-10-03 20:20 (engine-render) Actual native-buffer storage
 
 Shared402033498 real Vulkan allocation/Map/Unmap/GPU-address backend passes27 heap/size address-compute cases,9,450,837 readback words/0; nested/concurrent mapping and invalid contracts PASS, validation clean. Native descriptor mapping is explicit; original CPU heap selection remains boot-owned. Log `data/scratch/engine-render/buffer/gpu-test.log`. Boot COM/window/message integration remains open; no boot-return/render claim.
+
+## 2026-10-03 20:19 — native physics update boundary (physics-runtime)
+
+Shared105ac59c3/b375197f8 exposes simulatorUpdate1080dd0 with persistent caller
+state and required native services; NativeUpdateServices reuses the existing
+solver/level flush. Native boundary oracle:50k retained chains/200k frames/400k
+whole-state+order checks/733332 stack checks/0, with controlled service bodies.
+Thirteen chained simulator captures plus rag_switch:178764 written words/0
+compared or carried, existing residue exclusions retained. Shared7d4e578c1
+CPhysics1049720 slice selection: native and portable each400k cases/1.2M checks/0.
+Linux/Windows headchecks pass. Boot-created objects, complete entity/NM frame and
+Game integration remain pending; no runtime/render/Feel claim. Evidence in
+docs/log/physics-runtime.md and data/scratch/physics-runtime/update.
