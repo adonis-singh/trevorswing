@@ -37,9 +37,9 @@ void setup(void* system, uint32_t handle, void* modelInstance, void* container);
 // count, +8 +0x10 +0x18 +0x20 sections 0x15DF9D3B 0xEE31971C 0xDCC88A19 0x2C2CA205), +0x150 the root container,
 // +0x168 joint remap 0x5A39FAB7.
 size_t frame(void* system, void* modelInstance, float dt);                         // 0x2bdec70
-// After the frame's tasks: the state switches of the instances in list A, then each cloth transform back into its
-// joint's matrix in model space (keeping the joint's row lengths).
-void postStep(void* system, void* modelInstance);                                  // 0x2be1920
+// After the frame's tasks:2be0880 finishes the world, frees frame memory at system+27880,
+// then2be1920 switches instance states and writes model-space joint matrices.
+void postStep(void* system, void* modelInstance);                                  //2be0880 ->2be1920
 void worldGravity(void* record, const void* source);                               // 0x2bdf700
 
 }  // namespace msm2::hcl

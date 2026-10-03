@@ -27,6 +27,7 @@ data/venv/bin/python re/lift_msm2.py 0x461f0a0 clothTaskProcess 'rcx:ptr->void' 
   --entry 0x461fbe0=clothBranchTaskProcess='rcx:ptr->void' \
   --entry 0x2bdc220=clothSetup='rcx:ptr,edx:u32->void' \
   --entry 0x2bdec70=clothFrame='rcx:ptr->void' \
+  --entry 0x2be0880=clothFinishFrame='rcx:ptr->void' \
   --entry 0x2be1920=clothPostStep='rcx:ptr->void' \
   --entry 0x2bdf700=clothWorldGravity='rcx:ptr,rdx:ptr->void' \
   --entry 0x2bdf800=clothRemoveRecord='rcx:ptr,edx:u32->void' \

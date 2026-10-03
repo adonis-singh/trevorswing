@@ -58,7 +58,7 @@ constexpr uint64_t kWorldStep = 0x454e660, kAddTask = 0x4798570, kPostTaskVt = 0
 // scratch scope (0x2af35f0 / 0x2af3660) and allocator (0x2af4490), model instance lookup (0x2cf61a0) and job queue
 // (0x2bdbae0 its threads, 1; 0x2bdbb00(context, world, dt, memory, instances, threads) the step on it), as
 // re/cloth/lift.sh has them.
-constexpr uint64_t kFrame = 0x2bdec70, kPostStep = 0x2be1920, kFrameTime = 0x9f574a8, kTimeScale = 0x9f574b0,
+constexpr uint64_t kFrame = 0x2bdec70, kPostStep = 0x2be0880, kFrameTime = 0x9f574a8, kTimeScale = 0x9f574b0,
                    kActiveCount = 0x308fcf0, kActiveList = 0x308fab0, kScopeBegin = 0x2af35f0, kScopeEnd = 0x2af3660,
                    kScratch = 0x2af4490, kModelInstance = 0x2cf61a0, kThreads = 0x2bdbae0, kStep = 0x2bdbb00,
                    kStepWait = 0x2bdbd70;

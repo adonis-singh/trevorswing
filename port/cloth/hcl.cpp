@@ -199,7 +199,7 @@ size_t frame(void* system, void* modelInstance, float dt) {
 void postStep(void* system, void* modelInstance) {
   g_scratchUsed = 0;
   clothModelInstance = uint64_t(modelInstance);
-  f461f0a0::clothPostStep(system);
+  f461f0a0::clothFinishFrame(system);
 }
 void worldGravity(void* record, const void* source) {
   f461f0a0::clothWorldGravity(record, source);

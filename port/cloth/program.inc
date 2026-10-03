@@ -42,7 +42,7 @@ alignas(16) uint32_t kProgram5305720[] = {0x00000000u, 0x00000000u, 0x00000000u,
 // 0x530c2a0: 0x4556572.
 alignas(16) uint32_t kProgram530c2a0[] = {0x42652ee0u};
 
-// 0x53391b8: 0x2bded4e, 0x2be024d, 0x2be1a0e.
+// 0x53391b8: 0x2bded4e, 0x2be024d, 0x2be08b9.
 alignas(16) uint32_t kProgram53391b8[] = {0x3c888889u};
 
 // 0x549f2e0: 0x455ceff.
@@ -591,10 +591,10 @@ const uint64_t kProgram8be17c0[] = {0x4a2da60ull, 0x4a2cd80ull, 0x47814a0ull};
 // 0x8be19b0: hknpBoxShape.
 const uint64_t kProgram8be19b0[] = {0x4a2d9e0ull, 0x4a2cc00ull, 0x47814a0ull};
 
-// 0x9f574a8: 0x2bded39, 0x2be023d, 0x2be1aaf.
+// 0x9f574a8: 0x2bded39, 0x2be023d, 0x2be08a9.
 alignas(16) uint32_t kProgram9f574a8[] = {0x3d088889u};
 
-// 0x9f574b0: 0x2bded41, 0x2be0245, 0x2be1ab7.
+// 0x9f574b0: 0x2bded41, 0x2be0245, 0x2be08b1.
 alignas(16) uint32_t kProgram9f574b0[] = {0x3f800000u};
 
 // 0xaa6d530: 0x2bdc3aa, 0x2bdc3b7, 0x2bdc3cc.
@@ -660,7 +660,7 @@ alignas(16) uint32_t kProgramc2d5da0[] = {0x00000000u, 0x00000000u};
 // 0xc2d5f71: 0x47aba50.
 alignas(16) uint32_t kProgramc2d5f71[] = {0x00000000u};
 
-// 0xc349cf0: 0x2bdecc3, 0x2be0019, 0x454d8fe.
+// 0xc349cf0: 0x2bdecc3, 0x2be0019, 0x2be08cd.
 alignas(16) uint32_t kProgramc349cf0[] = {0x00000000u};
 
 struct ProgramEntry { uint32_t rva, bytes; const void* data; };
