@@ -1,0 +1,72 @@
+#include "msm2/source_pool.h"
+#include "tse/simd.h"
+#include <bit>
+#include <cstring>
+#include <stdexcept>
+
+namespace msm2::audio {
+namespace {
+template<class T> T Get(const void* p,size_t at) { T v;std::memcpy(&v,static_cast<const uint8_t*>(p)+at,sizeof v);return v; }
+template<class T> void Put(void* p,size_t at,T v) { std::memcpy(static_cast<uint8_t*>(p)+at,&v,sizeof v); }
+void CopyPair(void* out,size_t to,const void* input,size_t from) { Put(out,to,Get<uint64_t>(input,from)); }
+std::array<float,3> Basis(std::span<const float,16> root,size_t at,std::array<float,3> fallback,bool front) {
+  const float x=root[at],y=root[at+1],z=root[at+2];
+  //Native UCOMISS/JNE treats unordered as equal on all three zero-axis checks.
+  const auto equalZero=[](float a) { return simd::comi_ss(simd::set_ss(a),simd::set_ss(0)).zf; };
+  if (equalZero(x) && equalZero(y) && equalZero(z)) return fallback;
+  const float length=simd::sqrt_ss(simd::add_ss(simd::add_ss(simd::mul_ss(x,x),simd::mul_ss(y,y)),simd::mul_ss(z,z)));
+  const float inverse=simd::div_ss(1,length);
+  return {simd::mul_ss(x,inverse),simd::mul_ss(y,inverse),front?simd::mul_ss(inverse,z):simd::mul_ss(z,inverse)};
+}
+}
+void InitializeSourceRecord(SourceRecord& record,std::span<const float,16> root,const char* name) {
+  auto* p=record.bytes.data();const auto* matrix=root.data();
+  Put(p,0x6c,uint32_t(0xffff));Put(p,0x50,uint64_t(UINT64_MAX));Put(p,0x40,name);Put(p,0x64,1.f);
+  CopyPair(p,0,matrix,0x30);Put(p,8,Get<uint32_t>(matrix,0x38));
+  CopyPair(p,0xc,matrix,0x20);Put(p,0x14,Get<uint32_t>(matrix,0x28));
+  CopyPair(p,0x18,matrix,0x10);Put(p,0x20,Get<uint32_t>(matrix,0x18));
+  Put(p,0x24,uint64_t(0));Put(p,0x2c,uint32_t(0));
+  CopyPair(p,0x30,p,0);Put(p,0x38,Get<uint32_t>(p,8));
+  Put(p,0x58,uint64_t(0));Put(p,0x48,uint64_t(0));Put(p,0x72,uint32_t(0xffff));
+  Put(p,0x60,uint32_t(0));Put(p,0x70,uint16_t(0x401));Put(p,0x68,uint32_t(0));
+}
+bool CreatePoolSource(SourcePool& pool,uint32_t& handle,std::span<const float,16> root,const char* name,
+                      uint32_t flags,uint32_t owner,SourcePoolEnv& env) {
+  if (!pool.free) { handle=0x8002;return false; }
+  const auto slotAddress=reinterpret_cast<uintptr_t>(pool.free),base=reinterpret_cast<uintptr_t>(pool.slots.data());
+  if (slotAddress<base || (slotAddress-base)%16 || (slotAddress-base)/16>=pool.slots.size())
+    throw std::invalid_argument("source free slot is outside native storage");
+  const uint16_t index=uint16_t((uint32_t(slotAddress)-uint32_t(base))>>4);
+  if (index>=pool.records.size() || index>=pool.status.size() || pool.propertyCount>64 ||
+      (pool.propertyCount && pool.propertyReset.size()<64))
+    throw std::invalid_argument("incomplete native source pool storage");
+  SourceSlot* slot=pool.free;pool.free=slot->next;
+  auto& record=pool.records[index];slot->source=&record;slot->index=index;
+  handle=((uint32_t(slot->generation)&0x7fff)<<16)|(uint32_t(index)&0x7fff);
+  ++pool.active;
+  InitializeSourceRecord(record,root,name);Put(record.bytes.data(),0x68,owner);
+  if (pool.propertyCount) {
+    uint64_t mask=pool.propertyMask;
+    while (mask) {
+      const uint32_t property=std::countl_zero(mask);
+      if (pool.propertyReset[property]) env.ResetProperty(property,index);
+      env.InitializeProperty(property,index,handle);
+      mask^=uint64_t(1)<<(63-property);
+    }
+  }
+  const int32_t status=env.RegisterSource(record,name);
+  const auto* p=record.bytes.data();
+  env.QueueSource(record,0,{Get<float>(p,0),Get<float>(p,4),Get<float>(p,8),Get<float>(p,0x60)});
+  const auto up=Basis(root,4,{0,1,0},false),front=Basis(root,8,{0,0,1},true);
+  env.QueuePosition(Get<uint32_t>(p,0x54),{root[12],root[13],root[14],Get<float>(p,0x60)});
+  const float dy=simd::sub_ss(root[13],Get<float>(p,4)),dz=simd::sub_ss(root[14],Get<float>(p,8)),dx=simd::sub_ss(root[12],Get<float>(p,0));
+  Put(record.bytes.data(),0x24,dx);Put(record.bytes.data(),0x28,dy);Put(record.bytes.data(),0x2c,dz);
+  //Read the translated pair before writing, retaining native matrix/source alias behavior.
+  CopyPair(record.bytes.data(),0,root.data(),0x30);Put(record.bytes.data(),8,Get<uint32_t>(root.data(),0x38));
+  Put(record.bytes.data(),0xc,front);Put(record.bytes.data(),0x18,up);
+  pool.status[index]=0;
+  if (status!=1) env.RegistrationFailed(name,status);
+  if (flags&2) env.SetDefaultListener(record,1);
+  return status==1;
+}
+}  // namespace msm2::audio

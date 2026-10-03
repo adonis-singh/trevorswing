@@ -1077,6 +1077,18 @@ Actual actor/source-pool/per-bank/player bindings, native subscriptions/HDR timi
 and audible/recorded/Feel acceptance remain open. Evidence docs/log/character-audio.md
 and data/scratch/character-audio/{shared-source-event,event-lookup-oracle}.log.
 
+## 2026-10-03 23:20 (character-audio) Native bank metadata and source allocation
+
+Per-bank playback metadata shared9f16aff36 passes all3018 installed banks/
+92245 authored policies plus100k retained initializer cases:298281 checks0.
+Source allocation2d4ea40 and row initialization2d4c130 match original native
+bodies in native+portable modes:200k retained creates/20k aliased initializers/
+160k allocations/127965 failed registrations/4.845M service calls/820k
+wholeheap/order/return checks0. Property/registry/queue/listener services are
+explicit required inputs; Game lacks actual actor/entity and listener/probe
+objects. No positioned playback or audio acceptance claim. Evidence in
+docs/log/character-audio.md and scratch/character-audio/source-pool-*.log.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

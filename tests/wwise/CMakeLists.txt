@@ -106,3 +106,7 @@ add_test(NAME event_lookup_oracle COMMAND event_lookup_oracle)
 add_executable(bank_event_metadata_oracle bank_event_metadata_oracle.cpp)
 target_link_libraries(bank_event_metadata_oracle PRIVATE swingoracle)
 add_test(NAME bank_event_metadata_oracle COMMAND bank_event_metadata_oracle ${CMAKE_SOURCE_DIR}/data/msm2/asset_list.txt)
+
+add_executable(source_pool_oracle source_pool_oracle.cpp)
+target_link_libraries(source_pool_oracle PRIVATE swingoracle)
+add_test(NAME source_pool_oracle COMMAND source_pool_oracle)

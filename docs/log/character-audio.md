@@ -362,3 +362,38 @@ Full installed bank check runs from the shared publication, not this development
 subset. Source creation/registration/listener/Player/native scheduling remain
 open; no audible/recorded acceptance. Native source pool create2d4ea40 traced
 next, requiring actual actor transform and sound-engine registration services.
+
+
+## 2026-10-03 23:20 — Native source allocation and registration
+
+Per-bank metadata396fba44e published9f16aff36 Linux/WindowsPASS. Full shared
+bank_event_metadata_oracle loads3018 installed banks/92245 authored policies
+and100000 retained initializer cases:298281 checks0 (shared-bank-event-
+metadata.log). No runtime source/Player acceptance implied.
+
+SourcePool ports original2d4ea40 and row initializer2d4c130 without executable
+data. Free slots preserve their generations and native handle masks; count
+increments before property initialization. Registered properties are visited
+high bit first, reset only when their own flag requests it, and initialized
+with the current caller output handle. Actual registry/command/listener
+services remain mandatory. Failed registration retains the allocation,
+queues both updates, clears the slot status, warns and applies requested
+default-listener work. Empty pool writes8002 and changes nothing else.
+
+Native root/source alias write order, raw initialization bytes, unordered
+zero-axis fallback, scalar normalization and NaN operand order are retained.
+The first portable run found one NaN payload difference; moving scalar
+arithmetic through tse/simd.h removes it. Canonical test constants837c640/
+644/648 are all zero; they are not an identity-axis test. SourcePool oracle
+keeps original creation/initialization bodies, with controlled property,
+Wwise registration and queue services only. Native+portable200000 retained
+creates/20000 aliased initializations,160000 allocations,127965 failed
+registrations and4845002 service calls:820000 wholeheap/ordered-call/return
+checks0 (source-pool-{oracle,portable}.log). Both MXCSR modes, empty pools,
+aliased root/output, callback mutations and untouched bytes are covered.
+
+Lead confirmed real actor/entity ownership and listener/probe objects are
+not yet hosted by Game. Rig identity/pointers cannot substitute for them.
+GraphSwingAnim::events() already provides const, non-consuming authored
+payloads until next frameStart/reset, per anim-blend; no reader duplication.
+Source release/registry and positioned Player integration continue.
