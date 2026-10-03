@@ -1,4 +1,5 @@
-// Oracle test of HeroStateJumpLocal vf27 0x12e9f30 and the layer-0 clip queries 0x28cc750 / 0x28cc330 / 0x28cb900
+// Oracle test of HeroStateJumpLocal vf26 0x12e9dc0, vf27 0x12e9f30 and the layer-0 clip queries
+// 0x28cc750 / 0x28cc330 / 0x28cb900. vf26 compares clip/processor/contact gates and all unchanged inputs.
 // (port/state/jump_exit.cpp). First the three clip queries from Spider-Man2.exe with Handle_Get 0x28d2480 and
 // EntityRegistry_Lookup 0x28b6720 stubbed over a random entity (or none), against ClipTime / ClipDuration /
 // ClipEndsWithin. Then vf27 with State_TimeInState 0x3673d70, the processor getter 0x119f3f0, the three clip
