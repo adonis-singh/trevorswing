@@ -1245,3 +1245,28 @@ No exact callback samples or matching A140 Peter reference have been captured ye
 The existing new-nightly video frame writer already carries paired source clocks
 for later capture processes; source MONO mapping remains unchanged. Display latency
 will still require its measured probe before exact reference/video row claims.
+
+## 2026-10-04 01:03 — Captured clock parity and latency calibrator
+
+Published clock writer fc3705359 and exact Jump-camera spec7b51dbcf1 are on main
+(shared merge efc4cd661). Five completed new-nightly sessions carry the four-column
+clock schema: Peter air-tricks/charge-jump/fall-rt140/ground/slingshot. ffprobe packet
+counts equal all4,456 CSV rows,with consecutive IDs and strictly increasing source
+MONO/RAW clocks. Existing video.video_frames returns the original frame/MONO pairs
+exactly. Capture brackets are positive,max20,078ns. No native video frame is filled
+or shifted. These source clocks do not prove display latency or exact rendered-row
+correspondence; existing maps and missing-frame declarations remain unchanged.
+
+Viewed nine-frame daily-clock-audit/peter-charge-sheet.jpg: native Peter perches,
+jumps off the roof,falls to the construction courtyard,charges/jumps and lands.
+Labels use actual source video indices only; no native-row mapping is claimed.
+Daily corpus is still recording/unpinned; numeric/state checks remain separate.
+
+video.calibrate successfully computes image onset but its final print referenced
+undefined k. Replaced only that label with actual turned frame minus script start;
+all clock fit/image onset/default latency/map math remain unchanged. Independent
+known-onset fixture returns30ms and script row11. Real completed high_swings probe
+returns17.6ms,script row16/onset video205; idle image difference0.30,onset15.82.
+This read-only check does not write the session's latency or mapping. Python/diff
+checks pass; scratch/video-calibration/{known-onset.py,high-swings.log} retains proof.
+Nightly610260/1698001 and run14waiter1652002 remain active; no duplicate game/job.

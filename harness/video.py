@@ -138,7 +138,8 @@ def calibrate(sdir):
     after = [i for i, q in enumerate(vq[1:]) if t_turn <= q < t_turn + 3e6]
     onset = next(i for i in after if diff[i] > max(4 * base, base + 2))
     lat = (vq[onset + 1] - t_turn) / 1e4
-    print(f"{sdir.name}: turn at script frame {k}, idle diff {base:.2f}, onset video frame {onset + 1} "
+    script_start = meta["script_start_frame"]
+    print(f"{sdir.name}: turn at script frame {turn_frame - script_start}, idle diff {base:.2f}, onset video frame {onset + 1} "
           f"(diff {diff[onset]:.2f}), latency {lat:.1f} ms")
     return lat
 
