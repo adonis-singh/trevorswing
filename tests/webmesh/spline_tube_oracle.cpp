@@ -59,11 +59,13 @@ MSABI uint64_t stub_one() { return 1; }
 struct ExeKnot {
   const void* model;
   uint8_t transform[64];
+  uint16_t dither;
 };
 std::vector<ExeKnot> g_knots;
 MSABI uint64_t stub_knot(void*, const void* model, const uint8_t* transform, uint64_t, uint8_t) {
-  ExeKnot k{model, {}};
+  ExeKnot k{model, {},0};
   std::memcpy(k.transform, transform, 64);
+  std::memcpy(&k.dither,transform+0x9a,2);
   g_knots.push_back(k);
   return 1;
 }
@@ -158,7 +160,6 @@ void load_images() {
   const uint64_t k0 = 0x2b4a4c0, k1 = 0x2b4b04c;
   patch_calls(k0, k1, 0x3132eb0, (void*)&stub_void);
   patch_calls(k0, k1, 0x3132ed0, (void*)&stub_void);
-  patch_calls(k0, k1, 0x2c6e280, (void*)&stub_one);
   patch_calls(k0, k1, 0x3132ba0, (void*)&stub_scratch);
   patch_calls(k0, k1, 0x2b122f0, (void*)&stub_void);
   patch_calls(k0, k1, 0x3116f10, (void*)&stub_zero);
@@ -298,8 +299,8 @@ static_assert(sizeof(ExeKnotBlock) == 0x48);
 
 // Runs 0x2b4a4c0 on the spline mesh the last RunExe built, with the tube model instance at slot `slot` of a
 // 16-byte grid. Returns the seed the original takes from that address.
-uint32_t RunExeKnots(const RopeKnots& k, uint32_t slot, const Vec3& eye, const void* const* models) {
-  alignas(16) static uint8_t instArea[0x10200], pool[0xc0], view[0x100], bump[0x1000000];
+uint32_t RunExeKnots(const RopeKnots& k, uint32_t slot, const Vec3& eye, const void* const* models,const RopeKnotView& cull) {
+  alignas(16) static uint8_t instArea[0x10200], pool[0xc0], view[0x340], bump[0x1000000];
   static void* outArr[1 << 20];
   const uintptr_t inst = (uintptr_t)instArea + 16 * (slot % 0x1000);
   std::memset((void*)inst, 0, 0x200);
@@ -313,6 +314,7 @@ uint32_t RunExeKnots(const RopeKnots& k, uint32_t slot, const Vec3& eye, const v
   *(uint8_t**)(pool + 0x48) = g_splineMesh;
   *(uint8_t**)RVA(0xc0bd450) = pool;
   std::memcpy(view + 0x30, &eye, 12);
+  std::memcpy(view+0x2e0,cull.planes.data(),96);
   uint8_t* bumpCursor[2] = {bump, bump + sizeof bump};
   g_knots.clear();
   using Gen = MSABI uint64_t (*)(void*, void*, uint64_t, void*, void*, void*, void*, void*);
@@ -456,13 +458,26 @@ int main(int argc, char** argv) {
     const RopeKnots k = RandomKnots(r, weights, scales);
     const Vec3& at = pts[r.next() % pts.size()];
     const Vec3 eye{at.x + r.uni(-40, 40), at.y + r.uni(-40, 40), at.z + r.uni(-40, 40)};
-    const uint32_t seed = RunExeKnots(k, uint32_t(c), eye, models);
-    const std::vector<RopeKnot> pk = BuildRopeKnots(pts.data(), d.count, d.mode == 2, k, seed, eye);
+    std::array<std::array<float,4>,8> spheres;
+    for(size_t i=0;i<spheres.size();++i) {
+      spheres[i]={r.uni(-.2f,.2f),r.uni(-.2f,.2f),r.uni(-.2f,.2f),r.uni(.01f,.4f)};
+      std::memcpy(modelObjs[i]+0xe0,spheres[i].data(),16);
+    }
+    RopeKnotView cull{spheres,{}};
+    const float range=c%4? r.uni(.01f,30.f):1e5f;
+    for(size_t i=0;i<6;++i) {
+      auto& plane=cull.planes[i];const size_t axis=i/2;plane[axis]=i%2?-1.f:1.f;
+      const float centre=axis==0?at.x:axis==1?at.y:at.z;
+      plane[3]=range-plane[axis]*centre;
+    }
+    const uint32_t seed = RunExeKnots(k, uint32_t(c), eye, models,cull);
+    const std::vector<RopeKnot> pk = BuildRopeKnots(pts.data(), d.count, d.mode == 2, k, seed, eye,&cull);
     knots += long(g_knots.size());
     what.clear();
     if (pk.size() != g_knots.size()) what = "knot count " + std::to_string(pk.size()) + " exe " + std::to_string(g_knots.size());
     for (size_t i = 0; what.empty() && i < pk.size(); ++i) {
       if (models[pk[i].model] != g_knots[i].model) what = "knot " + std::to_string(i) + " model";
+      else if(pk[i].dither!=g_knots[i].dither)what="knot "+std::to_string(i)+" dither "+std::to_string(pk[i].dither)+"/"+std::to_string(g_knots[i].dither);
       else if (std::memcmp(&pk[i].transform, g_knots[i].transform, 64)) {
         float e[16];
         std::memcpy(e, g_knots[i].transform, 64);

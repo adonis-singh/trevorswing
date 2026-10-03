@@ -3,6 +3,8 @@
 // format. The rope render update 0xaaca50 calls it every frame with the rope points. Notes: docs/re/webline-render.md.
 #pragma once
 #include <cstdint>
+#include <array>
+#include <span>
 #include <vector>
 
 #include "msm2/math.h"
@@ -73,13 +75,20 @@ struct RopeKnots {
 struct RopeKnot {
   uint32_t model;
   Mat4 transform;  // rows: model x, y (ring plane), z along the rope, then position
+  uint16_t dither; // native GenerateSplineKnots template +9a, retained RNG remainder65535
 };
+struct RopeKnotView {
+  std::span<const std::array<float,4>> modelSpheres; // installed Model +e0, in knot-model order
+  std::array<std::array<float,4>,6> planes;         // actual native view +2e0
+};
+// 0x2c6e280: sphere against six planes, including native operation order and unordered rejection.
+bool SplineSphereInFrustum(const std::array<std::array<float,4>,6>& planes,const Vec3& centre,float radius);
 
 // 0x2b4a4c0 (GenerateSplineKnots) on BuildRopeTube's spline, for a rope whose tube was built: knots every
 // [minInterval, maxInterval] metres of arc between the offsets, kept within fadeDistance of eye. The original also
-// drops knots outside the view frustum (0x2c6e280 on the model's bounding sphere); this keeps them. seed: the
+// drops knots outside the view frustum (0x2c6e280 on the model's bounding sphere), when view is supplied. seed: the
 // original's is the tube model instance's address % 65535.
 std::vector<RopeKnot> BuildRopeKnots(const Vec3* points, uint32_t count, bool linear, const RopeKnots& k, uint32_t seed,
-                                     const Vec3& eye);
+                                     const Vec3& eye,const RopeKnotView* view=nullptr);
 
 }  // namespace msm2

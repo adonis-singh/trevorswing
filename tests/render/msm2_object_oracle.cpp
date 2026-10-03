@@ -11,6 +11,7 @@
 #include "../math/pe.h"
 #include "msm2_hero.h"
 #include "msm2/ledge.h"
+#include "msm2/webmesh_tube.h"
 #define MSABI __attribute__((ms_abi))
 namespace {
 template<class T> void put(void* p,size_t offset,T value) { std::memcpy(static_cast<char*>(p)+offset,&value,sizeof value); }
@@ -32,8 +33,9 @@ int main() {
     const auto pack=reinterpret_cast<void(MSABI*)(const void*,void*)>(exe.va(0x2b18450));
     const auto transform=reinterpret_cast<void(MSABI*)(void*,const void*,const void*,const void*)>(exe.va(0x2cf5bd0));
     const auto classified=reinterpret_cast<void(MSABI*)(void*,const void*,const void*,const void*,uint8_t,const void*)>(exe.va(0x2cf5cb0));
+    const auto frustum=reinterpret_cast<bool(MSABI*)(const void*,const void*,float)>(exe.va(0x2c6e280));
     const auto table=tse::msm2ObjectDither(install);
-    size_t failures=0,initChecks=0,packChecks=0,transformChecks=0,classifiedChecks=0;
+    size_t failures=0,initChecks=0,packChecks=0,transformChecks=0,classifiedChecks=0,frustumChecks=0;
     std::vector<uint64_t> registry(0x40000);
     put(reinterpret_cast<void*>(exe.base),0xc0bdbf8,reinterpret_cast<uint64_t>(registry.data()));
     if(std::memcmp(table.data(),reinterpret_cast<void*>(exe.va(0xa018890)),512)) {
@@ -93,6 +95,20 @@ int main() {
         classifiedChecks+=3;
         if((classifiedDirty!=id||registry[word]!=expectedDirty||registry[neighbour]!=guard)&&failures++<12)
             std::printf("classified dirty csr%x case%zu id%x result%x\n",mode,n,id,classifiedDirty);
+        std::array<std::array<float,4>,6> planes;
+        for(auto& plane:planes)for(auto& v:plane)v=value();
+        msm2::Vec3 sphereCentre=centre;float sphereRadius=sphere[3];
+        if(n%8<4) {
+            sphereCentre={0,0,0};sphereRadius=.5f;
+            for(size_t i=0;i<6;++i) {planes[i]={};planes[i][i/2]=i%2?-1.f:1.f;planes[i][3]=1;}
+            if(n%8==1)planes[(n/8)%6][3]=-.5f;
+            if(n%8==2)planes[(n/8)%6][3]=value();
+            if(n%8==3)sphereCentre={value(),value(),value()};
+        }
+        std::array<uint8_t,0x340> view{};std::memcpy(view.data()+0x2e0,planes.data(),96);
+        const bool nativeVisible=frustum(view.data(),&sphereCentre,sphereRadius);
+        const bool portVisible=msm2::SplineSphereInFrustum(planes,sphereCentre,sphereRadius);++frustumChecks;
+        if(nativeVisible!=portVisible&&failures++<12)std::printf("frustum csr%x case%zu: port%d native%d\n",mode,n,portVisible,nativeVisible);
         ported=native;
         init(native.data(),matrix.data());
         tse::msm2InitSceneObject(ported,matrix);
@@ -174,6 +190,7 @@ int main() {
     }
     std::printf("native model header: %zu installed models/%zu fields/%zu total mismatches\n",models.size(),modelChecks,failures);
     std::printf("classified placement: %zu whole-header/dirty checks\n",classifiedChecks);
+    std::printf("sphere frustum: %zu original return checks\n",frustumChecks);
     std::printf("objects: 400000 cases (both FTZ/DAZ modes), %zu transform/dirty checks, %zu initialization bytes, %zu GPU words, %zu mismatches\n%s\n",
                 transformChecks,initChecks,packChecks,failures,failures?"FAIL":"PASS");
     return failures?1:0;

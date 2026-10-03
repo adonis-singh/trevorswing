@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <stdexcept>
 
 #include "msm2/webmesh_tube.h"
 
@@ -527,8 +528,18 @@ uint32_t PickWeighted(XorShift& r, const float* w, uint32_t n) {
 
 }  // namespace
 
+bool SplineSphereInFrustum(const std::array<std::array<float,4>,6>& planes,const Vec3& p,float radius) {
+  for(const auto& plane:planes) {
+    const float z=simd::add_ss(simd::add_ss(radius,plane[3]),simd::mul_ss(p.z,plane[2]));
+    const float xy=simd::add_ss(simd::mul_ss(p.y,plane[1]),simd::mul_ss(p.x,plane[0]));
+    if(!(simd::add_ss(z,xy)>0))return false;
+  }
+  return true;
+}
+
 std::vector<RopeKnot> BuildRopeKnots(const Vec3* points, uint32_t count, bool linear, const RopeKnots& k, uint32_t seed,
-                                     const Vec3& eye) {
+                                     const Vec3& eye,const RopeKnotView* view) {
+  if(view&&view->modelSpheres.size()<k.models)throw std::invalid_argument("rope knot model bounds missing");
   const Spline sp = FitSpline(points, int(std::min(count, 128u)), uint8_t(linear ? 2 : 3));
   const float length = sp.table.back(), end = length - k.endOffset;
   std::vector<RopeKnot> out;
@@ -571,12 +582,18 @@ std::vector<RopeKnot> BuildRopeKnots(const Vec3* points, uint32_t count, bool li
     s = s + interval;
     const float dx = p.x - eye.x, dy = p.y - eye.y, dz = p.z - eye.z;
     if (dx * dx + dy * dy + dz * dz > fade2) continue;
+    if(view) {
+      const auto& sphere=view->modelSpheres[m];
+      const Vec3 centre{simd::add_ss(p.x,sphere[0]),simd::add_ss(p.y,sphere[1]),simd::add_ss(sphere[2],p.z)};
+      const float radius=simd::mul_ss(fmax_sse(sxy,sz),sphere[3]);
+      if(!SplineSphereInFrustum(view->planes,centre,radius))continue;
+    }
     const Mat3 B = BasisFromDir(dir, {0.0f, 1.0f, 0.0f});
     float sn, cs;
     SinCos(&sn, &cs, roll);
     const float ms = mirror * sxy;
     const Vec3 M[3] = {{sxy * cs, sn * sxy, 0.0f}, {ms * -sn, ms * cs, 0.0f}, {0.0f, 0.0f, sz * mirror}};
-    RopeKnot knot{m, {}};
+    RopeKnot knot{m, {},uint16_t(r%65535)};
     for (int i = 0; i < 3; ++i)
       knot.transform.r[i] = {M[i].x * B.r[0].x + M[i].y * B.r[1].x + M[i].z * B.r[2].x,
                              M[i].x * B.r[0].y + M[i].y * B.r[1].y + M[i].z * B.r[2].y,
