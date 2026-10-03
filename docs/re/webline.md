@@ -99,3 +99,36 @@ or the captured frame `+0x8fc` after release), stored at `+0x8e4` while the rope
    around it (hero record, 120 degrees apart).
 9. End effects (0xab39a0: impact splat, sounds), render instance transforms; vf+0x98 (Hero 0x10ead90: strand
    visibility).
+
+## End cone (0xab39a0)
+
+Port: `port/webline/cone.cpp`, `msm2/webline_cone.h`. The runtime supplies the model/joint operations and
+collision service through `ConeCalls`; the cone state and all query/frame/length/leg math are ported.
+
+- State 2: sweep radius 0.1 from the far end toward the near end by 0.3 m (mode 0) or 2 m; user bit 1
+  uses the full near/far distance in modes 0/2. The other endpoint is 2 m beyond the far end. User bit 6
+  places the cone before the sweep. State becomes 3.
+- State 3: take the sweep result when ready; mode 2 skips entities with component type `exe+0xad6ec60`.
+  Capture its point, normal, entity, joint and shape, including the inverse entity/joint frame. On a miss,
+  keep the target point. The original proceeds to the placement/ray pass even when readiness is false.
+  Spread is interpolated between config +0x168/+0x16c with `(Xorshift128() >> 8) * 0x33800001`.
+  Impact messages are `0xae47a594` and (with a far entity) `0x480fa649`.
+- State 4: four rays, from the cone base, toward its tip with spread along local +/-up and +/-X; reach is
+  1 m for kind 3, 3 m otherwise. Each leg is placed at its hit and scaled by config +0x170. Joint hits on
+  the captured entity keep their joint/local point in rope +0x944/+0x954. A leg miss without an entity
+  collapses the leg to the tip. State becomes 5.
+- State 5: follow the target while shooting; once shooting ends, freeze the instance and enter 6.
+- State 6: follow the target, update legs on captured entity joints, update the cone frame/length.
+  Config +0x175 can bypass the leg rays (state 3 -> 5/6).
+
+Frame helper 0xab3520 reads tip joint `0x0b11bab9`. Its length is capped at one quarter of the distance
+from tip to near end and interpolated between config +0x178/+0x17c by saturated twice the spread.
+Normally its direction follows the last two polyline points, then SlerpDir bends its far endpoint from
+the captured normal toward that direction. User bit 3 takes the tip's forward; bit 7 leaves the base
+joint alone; +0x175 with config +0x176 follows the rope directly. It writes base joints `0x5a9bd765`
+and `0x21b6095e`. Config +0x177 uses the negative captured entity forward instead of the rope direction.
+
+Leg hashes, in ray order, are the table at `exe+0x9939dd0`: `0xb3c90897`, `0x0a4e820a`, `0x5ed973bb`,
+`0x7d25d4b2`. Leg scale 0x99edb0 normalizes each row independently; every degenerate row falls back to
+`(requested_scale,0,0)`, including rows 1 and 2. Model publication/bounds (`0x292c210 -> 0x2cf6450`)
+remains a runtime operation.

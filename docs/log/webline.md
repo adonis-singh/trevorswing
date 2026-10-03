@@ -1,5 +1,34 @@
 # webline
 
+## 2026-10-03 Codex resume: end cone
+
+Preserved clean branch and reconciled RopeConfig 685ce79b (merged as 5f064791). Resumed row 57's
+0xab39a0 from the saved disassembly. New `port/webline/cone.cpp` and `msm2/webline_cone.h` port states
+2..6, frame/length 0xab3520, query filter 0xab30f0, hit picker 0xaaddb0 and leg scale 0x99edb0.
+`RopeConfig` names its existing cone fields; `Rope::leg_local` names +0x954 (layouts unchanged).
+
+Development oracle (focused new source linked against the published head libraries):
+`tests/webline/cone_oracle.cpp`, 200,000 cases, frame 800,000 / state 800,000 / scale 200,000 / hit 800,000
+checks, 0 mismatches. It executes MSM2's actual state/frame/filter/picker/scale code with collision,
+model operations and message publication stubbed. Compares complete rope/model/joint memory and ordered
+query/joint/message calls. Includes empty model, short polylines, coincident endpoints, empty entity
+slots, moving entity/joint frames, out-of-range leg joints, zero/denormal/infinite/NaN basis components.
+Found and corrected the random multiplier (0x33800001, not 0x33800000) and degenerate scale rows' X
+fallback. Shared-head checks pending; no recording replay or render claimed.
+
+Recording gap: current wl_splat dumps only rope pre/post, so collision results and model state cannot
+be replayed. @msm2-harness owns the hooks. Proposed focused additions (not yet requested for a take):
+wl_splat pre mgr rcx 0x630 / cfg [rdx+0x18] 0x1c8 / RNG img+0xc149df8 0x10; model getter 0x2cf61a0
+from ab39a0-ab5067, pre handle rcx 4 / post object rax 0xe0 and joints [rax+0xd8] using skeleton count;
+model joint 0x2b15dc0 from ab3520-ab5067, pre regs / post out @rdx 0x40; ready 0x2beead0 and result
+0x2beea10 from ab39a0-ab5067, pre handle rcx 4 / post regs; getters 0x2bf1a40/1960/1ac0 (vec3),
+0x2bf1720 (slot), 0x2bf18c0/1840 (joint/shape), with regs and outputs; entity matrix 0x60df50's existing
+caller filter needs ab39a0-ab5067. The final minimal spec follows after the host adapter's input audit.
+
+Handoff to renderer: ConeCalls provides model frame, hash-addressed joints and joint-frame writes.
+webline-render's Model::joints reader landed (60662121); host collision/joint adapter is next. The
+cone model and its shader/draw stay webline-render's. No game or render ran in this resume.
+
 The web-line system [cache+0x2e8] (HeroRopeManager, vtable 0x5395950): the ropes the hero shoots, their
 polyline, waves, sway, hand curve and strands. RE notes: `docs/re/webline.md`; spec `harness/hook/specs/testset/webline.spec`.
 

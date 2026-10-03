@@ -73,10 +73,15 @@ struct RopeConfig {
   uint8_t pad_154[0x4];
   uint64_t sway;  // +0x158 the sway block (SwayBlock)
   uint64_t sway_asset;  // +0x160 the sway block's asset, its type at +8
-  uint8_t pad_168[0xc];
+  float splat_min;  // +0x168 impact spread random range (0xab39a0)
+  float splat_max;  // +0x16c
+  float splat_leg_width;  // +0x170 leg joint scale (0x99edb0)
   uint8_t splat_on;  // +0x174 the create makes the splat instance (with the manager's splat asset)
   uint8_t f175;  // +0x175 copied to rope +0x932
-  uint8_t pad_176[0xa];
+  uint8_t splat_follow;  // +0x176 align the cone to the rope when f175 is set (0xab3520)
+  uint8_t splat_entity_forward;  // +0x177 align to the negative entity forward (0xab39a0)
+  float splat_length_min;  // +0x178
+  float splat_length_max;  // +0x17c
   uint8_t f180;  // +0x180 Hero vf+0x88: the swing line starts with 8 hand points
   uint8_t pad_181[0x17];
   int32_t dissolve;  // +0x198 negative: the release plays the 'rope dissolve' sound (asset +0x188)
@@ -161,7 +166,7 @@ struct Rope {  // 0xa18 bytes
   uint8_t pad_933[0x1];
   uint32_t rays[4];  // +0x934
   int32_t f944[4];  // +0x944 -1 with a splat instance
-  uint8_t pad_954[0x30];
+  Vec3 leg_local[4];  // +0x954 hit local to the captured entity joint (0xab39a0 states 4/6)
   uint32_t f984;  // +0x984 acquire argument
   float f988;  // +0x988 the width at the create
   float f98c;  // +0x98c -1 at the create

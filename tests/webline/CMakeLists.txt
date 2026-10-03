@@ -2,3 +2,5 @@
 # random ropes (needs the game files).
 difftest(webline_oracle webline_oracle.cpp)
 target_link_libraries(webline_oracle PRIVATE swingoracle)
+difftest(webline_cone_oracle cone_oracle.cpp)
+target_link_libraries(webline_cone_oracle PRIVATE swingoracle)
