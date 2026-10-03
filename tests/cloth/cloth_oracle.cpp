@@ -154,8 +154,17 @@ MSABI void s_step(void*, void* world, float dt, void* memory, void*, uint32_t) {
   g_tasksRun += g_tasks.size();
 }
 
-MSABI void* s_alloc(int size) { return std::aligned_alloc(16, (size_t(size) + 15) & ~size_t(15)); }
-MSABI void s_free(void* p, int) { std::free(p); }
+size_t g_nativeAllocations = 0;
+void* trackedAlloc(size_t size) {
+  void* p = std::aligned_alloc(16, (size + 15) & ~size_t(15));
+  if (p) ++g_nativeAllocations;
+  return p;
+}
+void trackedFree(void* p) { if (p) --g_nativeAllocations; std::free(p); }
+MSABI void* s_alloc(int size) { return trackedAlloc(uint32_t(size)); }
+MSABI void s_free(void* p, int) { trackedFree(p); }
+MSABI void s_namedFree(void* p) { trackedFree(p); }
+MSABI void s_poolRemove(uint32_t* map, uint32_t) { map[0] = 0; }
 // Single-threaded: the world's critical sections are no-ops.
 MSABI int s_initCs(void*, uint32_t) { return 1; }
 MSABI void s_cs(void*) {}
@@ -202,11 +211,11 @@ MSABI void s_poolInsert(uint32_t* map, uint32_t, uint32_t index, uint32_t) {
   map[1] = index;
 }
 MSABI void* s_namedAlloc(size_t bytes, const char*, uint64_t) {
-  return std::aligned_alloc(16, (bytes + 15) & ~size_t(15));
+  return trackedAlloc(bytes);
 }
 MSABI void* s_matrixArray(void*, uint32_t count, void*, uint32_t, uint32_t* capacity) {
   *capacity = count;
-  return std::aligned_alloc(16, size_t(count) * 64);
+  return trackedAlloc(size_t(count) * 64);
 }
 MSABI const void* s_typeOf(const void* record) { return record; }
 MSABI void* s_findObject(void*, const void* type, void*) {
@@ -219,9 +228,9 @@ MSABI void* s_findObject(void*, const void* type, void*) {
 constexpr uint64_t kContainerAllocator = 0xc2d2b60;
 MSABI void* s_heapAlloc(void*, size_t n, size_t* out) {
   if (out) *out = n;
-  return std::aligned_alloc(16, (n + 15) & ~size_t(15));
+  return trackedAlloc(n);
 }
-MSABI void s_heapFree(void*, void* p, size_t) { std::free(p); }
+MSABI void s_heapFree(void*, void* p, size_t) { trackedFree(p); }
 template <int I>
 MSABI void s_heapSlot() {
   std::fprintf(stderr, "cloth_oracle: container allocator vf%d called\n", I);
@@ -287,6 +296,8 @@ msm2::cloth::Calls exeCalls() {
     if (const uint64_t rva = msm2::havok::ClothFinishRva(type)) exe<void(MSABI*)(void*)>(rva, object);
   };
   c.worldGravity = [](void* record, const void* source) { exe<void(MSABI*)(void*, const void*)>(0x2bdf700, record, source); };
+  c.removeRecord = [](void* system, uint32_t handle) { exe<void(MSABI*)(void*, uint32_t)>(0x2bdf800, system, handle); };
+  c.worldDtor = [](void* world) { exe<void(MSABI*)(void*)>(0x454c1c0, world); };
   return c;
 }
 
@@ -414,10 +425,12 @@ void onFault(int sig, siginfo_t* si, void* uc) {
 int main(int argc, char** argv) {
   std::string model = "characters/hero/hero_peterparker/hero_peterparker.model", tracePath, watchPath, takeDir;
   int frames = -1;
+  int cycles = 1;
   bool lifted = false, warmup = false, gravityCycles = false;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
     if (a == "--frames") frames = std::atoi(argv[++k]);
+    else if (a == "--cycles") cycles = std::atoi(argv[++k]);
     else if (a == "--trace") tracePath = argv[++k];
     else if (a == "--trace-from") watchPath = argv[++k];
     else if (a == "--lifted") lifted = true;
@@ -426,6 +439,7 @@ int main(int argc, char** argv) {
     else if (a == "--take") takeDir = argv[++k];
     else model = a;
   }
+  if (cycles < 1 || (!takeDir.empty() && cycles != 1)) return 2;
   if (gravityCycles && !takeDir.empty()) return 2;  // recorded sources retain their own mode/history
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   ts::set_game_mxcsr();
@@ -462,6 +476,8 @@ int main(int argc, char** argv) {
   g_lifo[8] = g_lifo[10] = g_lifo[11] = uint64_t(&g_hostHeap);
   if (o.exe.ref<uint32_t>(kTlsIndex) != 0) std::abort();
   if (syscall(SYS_arch_prctl, ARCH_SET_GS, teb) != 0) std::abort();
+  o.exe.patch_jump(0x2af3ee0, (const void*)&s_namedFree);
+  o.exe.patch_jump(0x308f130, (const void*)&s_poolRemove);
   o.exe.patch_jump(kAlloc, (const void*)&s_alloc);
   o.exe.patch_jump(kFree, (const void*)&s_free);
   o.exe.ref<void**>(kContainerAllocator) = g_heapVt;
@@ -530,34 +546,45 @@ int main(int argc, char** argv) {
     }
     std::fclose(f);
   }
-  Suit ex(exeCalls(), d, bind, take, warmup, gravityCycles);
-  std::unique_ptr<Suit> lw;
-  if (lifted) {
-    lw = std::make_unique<Suit>(msm2::cloth::lifted(), d, bind, take, warmup, gravityCycles);
-  }
-  for (int frame = 0; frame < frames; frame++) {
-    const size_t tasks = ex.step(frame);
-    std::printf("frame %d: %zu tasks\n", frame, tasks);
-    uint8_t* buf = (*reinterpret_cast<uint8_t***>(ex.rig->instances()[0] + 0x20))[1];
-    const float* v = *reinterpret_cast<float**>(buf + 0x18);
-    const int nv = *reinterpret_cast<int*>(buf + 0x20);
-    double sum[3] = {};
-    for (int k = 0; k < nv; k++)
-      for (int c = 0; c < 3; c++) sum[c] += v[k * 4 + c];
-    std::printf("  v0 %.4f %.4f %.4f mean %.4f %.4f %.4f\n", v[0], v[1], v[2], sum[0] / nv, sum[1] / nv, sum[2] / nv);
-    size_t moved = 0;
-    for (size_t j = 0; j < ex.joints.size(); j += 16) moved += std::memcmp(&ex.joints[j], &ex.input[j], 64) != 0;
-    std::printf("  %zu joints written by the cloth\n", moved);
-    if (lw) {
-      const size_t ltasks = lw->step(frame);
-      const std::string diff = ltasks == tasks ? compare(ex, *lw) : "task count " + std::to_string(ltasks);
-      if (!diff.empty()) {
-        std::printf("LIFTED MISMATCH frame %d: %s\n", frame, diff.c_str());
-        return 1;
+  for (int cycle = 0; cycle < cycles; ++cycle) {
+    const size_t nativeBefore = g_nativeAllocations, liftedBefore = msm2::hcl::liveAllocations();
+    Suit ex(exeCalls(), d, bind, take, warmup, gravityCycles);
+    std::unique_ptr<Suit> lw;
+    if (lifted) {
+      lw = std::make_unique<Suit>(msm2::cloth::lifted(), d, bind, take, warmup, gravityCycles);
+    }
+    for (int frame = 0; frame < frames; frame++) {
+      const size_t tasks = ex.step(frame);
+      std::printf("frame %d: %zu tasks\n", frame, tasks);
+      uint8_t* buf = (*reinterpret_cast<uint8_t***>(ex.rig->instances()[0] + 0x20))[1];
+      const float* v = *reinterpret_cast<float**>(buf + 0x18);
+      const int nv = *reinterpret_cast<int*>(buf + 0x20);
+      double sum[3] = {};
+      for (int k = 0; k < nv; k++)
+        for (int c = 0; c < 3; c++) sum[c] += v[k * 4 + c];
+      std::printf("  v0 %.4f %.4f %.4f mean %.4f %.4f %.4f\n", v[0], v[1], v[2], sum[0] / nv, sum[1] / nv, sum[2] / nv);
+      size_t moved = 0;
+      for (size_t j = 0; j < ex.joints.size(); j += 16) moved += std::memcmp(&ex.joints[j], &ex.input[j], 64) != 0;
+      std::printf("  %zu joints written by the cloth\n", moved);
+      if (lw) {
+        const size_t ltasks = lw->step(frame);
+        const std::string diff = ltasks == tasks ? compare(ex, *lw) : "task count " + std::to_string(ltasks);
+        if (!diff.empty()) {
+          std::printf("LIFTED MISMATCH frame %d: %s\n", frame, diff.c_str());
+          return 1;
+        }
       }
     }
+    if (lw) std::printf("lifted: identical over %d frames, %zu floats compared\n", frames, g_compared);
+    ex.rig.reset();
+    if (lw) lw->rig.reset();
+    if (g_nativeAllocations != nativeBefore || msm2::hcl::liveAllocations() != liftedBefore) {
+      std::printf("cloth teardown FAIL: native %zu->%zu, lifted %zu->%zu live allocations\n",
+                  nativeBefore, g_nativeAllocations, liftedBefore, msm2::hcl::liveAllocations());
+      return 1;
+    }
+    std::printf("cloth teardown PASS: native/lifted owned heap returned to baseline\n");
   }
-  if (lw) std::printf("lifted: identical over %d frames, %zu floats compared\n", frames, g_compared);
   if (!tracePath.empty()) {
     FILE* f = std::fopen(tracePath.c_str(), "w");
     for (uint64_t r : g_executed) std::fprintf(f, "%llx\n", (unsigned long long)r);

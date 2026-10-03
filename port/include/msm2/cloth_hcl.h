@@ -14,6 +14,10 @@ uint64_t address(uint64_t rva);
 
 // RVAs of the exe functions behind each call, for the oracle.
 // hclWorld::hclWorld(world 0x130 bytes, cinfo {u8 ?, u8 ?}); PhysicsSystem 0x2bfd820 passes {1, 1}.
+// Owned hcl heap allocations, excluding shared TLS/lifo and the caller's world storage.
+size_t liveAllocations();
+void removeRecord(void* system, uint32_t handle);                                //0x2bdf800
+void worldDtor(void* world);                                                     //0x454c1c0
 void worldCtor(void* world, const void* cinfo);                                    // 0x454bf50
 // Insomniac's cloth setup of a model instance (the handle's; the host's lookup returns modelInstance): a record
 // (pool index 0) from its config (+0xd0), and per cloth data of container (the model's root container's

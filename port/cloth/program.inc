@@ -54,7 +54,7 @@ alignas(16) uint32_t kProgram5d22e10[] = {0x3f000000u, 0x3f000000u, 0x3f000000u,
 // 0x5d279f0: 0x456af7a, 0x456b0b6, 0x456b1e6.
 alignas(16) uint32_t kProgram5d279f0[] = {0x3b808081u, 0x3b808081u, 0x3b808081u, 0x3b808081u};
 
-// 0x5d3a480: 0x461ef58, 0x461f899, 0x461f92d.
+// 0x5d3a480: 0x2bd7579, 0x2bdc1b6, 0x4535ad6.
 const uint64_t kProgram5d3a480[] = {0x478a1f0ull, 0x2a72170ull, 0x47814a0ull};
 
 // 0x5d45970: hknpPhysicsSystemData.
@@ -141,7 +141,7 @@ const uint64_t kProgram8aa31b8[] = {0x452e5d0ull, 0x452e5f0ull, 0x47814a0ull, 0x
 // 0x8aa34a8: hclCompressibleLinkConstraintSetMx.
 const uint64_t kProgram8aa34a8[] = {0x452d730ull, 0x452e8a0ull, 0x47814a0ull, 0x46093f0ull, 0x4609400ull, 0x4609410ull, 0x45c9c90ull};
 
-// 0x8aa46a8: 0x4552ee0.
+// 0x8aa46a8: 0x4552ee0, 0x455327f.
 const uint64_t kProgram8aa46a8[] = {0x452d760ull, 0x4530c80ull, 0x47814a0ull};
 
 // 0x8aa4c98: hclBendLinkConstraintSetMx.
@@ -195,7 +195,7 @@ const uint64_t kProgram8aac740[] = {0x4537750ull, 0x4538c80ull, 0x47814a0ull, 0x
 // 0x8aaccb8: 0x4549b81.
 const uint64_t kProgram8aaccb8[] = {0x478a1f0ull, 0x4549c60ull, 0x47814a0ull, 0x2bdae90ull, 0x2bdaea0ull, 0x2bdb040ull, 0x2bdb1f0ull, 0x2bdaeb0ull, 0x2bdb200ull};
 
-// 0x8aacea0: 0x454bf7c.
+// 0x8aacea0: 0x454bf7c, 0x454c1d7.
 const uint64_t kProgram8aacea0[] = {0x478a1f0ull, 0x454c7d0ull, 0x47814a0ull};
 
 // 0x8aaceb8: 0x454e0e4.
@@ -252,7 +252,7 @@ const char kProgram8aad4b8[] = "TtDisplay Release";
 // 0x8aad4d0: 0x4553a18.
 const char kProgram8aad4d0[] = "TtRuntime Buffers Release";
 
-// 0x8aad650: 0x4559aad.
+// 0x8aad650: 0x4559aad, 0x455a0fe.
 const uint64_t kProgram8aad650[] = {0x4549b00ull, 0x455a660ull, 0x47814a0ull};
 
 // 0x8aad668: 0x455d252.
@@ -330,7 +330,7 @@ const uint64_t kProgram8aae3e0[] = {0x4549ac0ull, 0x46098a0ull, 0x47814a0ull, 0x
 // 0x8aae5f0: 0x460bfc3.
 alignas(16) uint32_t kProgram8aae5f0[] = {0x48400000u, 0x48400000u, 0x48400000u, 0x48400000u};
 
-// 0x8aaf228: 0x461e145.
+// 0x8aaf228: 0x461e145, 0x461e23a.
 const uint64_t kProgram8aaf228[] = {0x478a1f0ull, 0x461e230ull, 0x47814a0ull, 0x461e2a0ull, 0x461e2e0ull, 0x2bdb040ull, 0x2bdb1f0ull, 0x2bdaeb0ull, 0x2bdb200ull};
 
 // 0x8aaf318: 0x461eb64.
@@ -366,7 +366,7 @@ const uint64_t kProgram8aaf4e8[] = {0x478a210ull, 0x461f8e0ull, 0x47814a0ull};
 // 0x8aaf508: 0x461f742, 0x461f8fe.
 const uint64_t kProgram8aaf508[] = {0x2bf55d8ull, 0x461f828ull, 0x46200a0ull, 0x461fbc0ull, 0x461fb50ull, 0x479bb00ull};
 
-// 0x8aaf588: 0x4621109.
+// 0x8aaf588: 0x4620fef, 0x4621109.
 const uint64_t kProgram8aaf588[] = {0x478a1f0ull, 0x4620fe0ull, 0x47814a0ull};
 
 // 0x8ab0458: 0x46a2e8d.
@@ -603,7 +603,7 @@ const uint64_t kProgramaa6d530 = 0;  // Reflected type identity; the container a
 // 0xaa7a5d0: 0x460fca1, 0x46afc52, 0x46d6894.
 alignas(16) uint32_t kProgramaa7a5d0[] = {0x34000000u, 0x34000000u, 0x34000000u, 0x34000000u};
 
-// 0xaa7ef90: 0x2bdc718, 0x2bdc758, 0x454c09f.
+// 0xaa7ef90: 0x2bdc144, 0x2bdc17d, 0x2bdc718.
 const uint64_t kProgramaa7ef90 = uint64_t(&g_heapObject);
 
 // 0xaa7f060: 0x2bdc878, 0x2be27b8, 0x45556e9.
@@ -656,6 +656,9 @@ alignas(16) uint32_t kProgramc2d5d98[] = {0x00000000u, 0x00000000u};
 
 // 0xc2d5da0: 0x478fb1b.
 alignas(16) uint32_t kProgramc2d5da0[] = {0x00000000u, 0x00000000u};
+
+// 0xc2d5f71: 0x47aba50.
+alignas(16) uint32_t kProgramc2d5f71[] = {0x00000000u};
 
 // 0xc349cf0: 0x2bdecc3, 0x2be0019, 0x454d8fe.
 alignas(16) uint32_t kProgramc349cf0[] = {0x00000000u};
@@ -881,5 +884,6 @@ const ProgramEntry kProgram[] = {
     {0xc0b28e4, 4, &kProgramc0b28e4},
     {0xc2d5d98, 8, &kProgramc2d5d98},
     {0xc2d5da0, 8, &kProgramc2d5da0},
+    {0xc2d5f71, 4, &kProgramc2d5f71},
     {0xc349cf0, 4, &kProgramc349cf0},
 };

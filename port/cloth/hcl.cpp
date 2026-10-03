@@ -1,6 +1,7 @@
 #include "msm2/cloth_hcl.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -55,13 +56,22 @@ void threadOnce() {
 
 // The Havok heap (0x4783ce0 alloc(size), 0x4783d80 free(p, size)) and every hkMemoryAllocator the code calls
 // through (vf1 alloc(this, bytes, size_t* bytesOut), vf2 free(this, p, bytes)): the host heap.
-uint64_t clothAlloc(uint64_t size) { return uint64_t(::operator new(uint32_t(size), std::align_val_t(16))); }
-void clothFree(uint64_t p) { ::operator delete(reinterpret_cast<void*>(p), std::align_val_t(16)); }
+std::atomic<size_t> g_liveAllocations = 0;
+uint64_t clothHostAlloc(size_t size) {
+  const auto p = uint64_t(::operator new(size, std::align_val_t(16)));
+  g_liveAllocations.fetch_add(1, std::memory_order_relaxed);
+  return p;
+}
+uint64_t clothAlloc(uint64_t size) { return clothHostAlloc(uint32_t(size)); }
+void clothFree(uint64_t p) {
+  if (p) g_liveAllocations.fetch_sub(1, std::memory_order_relaxed);
+  ::operator delete(reinterpret_cast<void*>(p), std::align_val_t(16));
+}
 uint64_t clothHeapAlloc(uint64_t bytes, uint64_t bytesOut) {
   if (bytesOut) std::memcpy(reinterpret_cast<void*>(bytesOut), &bytes, 8);
-  return uint64_t(::operator new(bytes, std::align_val_t(16)));
+  return clothHostAlloc(bytes);
 }
-void clothHeapFree(uint64_t p) { ::operator delete(reinterpret_cast<void*>(p), std::align_val_t(16)); }
+void clothHeapFree(uint64_t p) { clothFree(p); }
 
 // The hkTaskQueue hclWorld::step adds to (0x4798570(queue, &handle, task, priority)): the tasks in order, each
 // referenced as 0x47816a0 does (+0x10 count, when +8 is set), the handle their index.
@@ -162,6 +172,10 @@ void clothStep(uint64_t world, float dt, uint64_t memory) {
 using namespace lifted;
 
 uint64_t address(uint64_t rva) { return G(rva); }
+
+size_t liveAllocations() { return g_liveAllocations.load(std::memory_order_relaxed); }
+void removeRecord(void* system, uint32_t handle) { f461f0a0::clothRemoveRecord(system, handle); }
+void worldDtor(void* world) { f461f0a0::clothWorldDtor(world); }
 
 void worldCtor(void* world, const void* cinfo) {
   threadOnce();

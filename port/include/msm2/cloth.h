@@ -22,6 +22,8 @@ struct Calls {
   void (*finishLoaded)(std::string_view type, void* object);
   uint64_t (*address)(uint64_t rva);  // resolves the original vtable RVA to this implementation's table
   void (*worldGravity)(void* record, const void* source);  //2bdf700 applies world gravity to every simulation
+  void (*removeRecord)(void* system, uint32_t handle);   //2bdf800 removes instances and record-owned storage
+  void (*worldDtor)(void* world);                       //454c1c0; object storage remains caller-owned
 };
 // msm2::hcl's calls with owned constants and symbolic vtables.
 Calls lifted();
@@ -53,6 +55,7 @@ class Rig {
   Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t joints_count, const float root[16],
       const Config& config = {});
   Rig(const Rig&) = delete;
+  ~Rig();
 
   // One frame of dt seconds with the model at root: Insomniac's cloth frame and post-step, which overwrites the cloth
   // joints; returns the number of tasks run.

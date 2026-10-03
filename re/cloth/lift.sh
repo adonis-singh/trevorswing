@@ -29,17 +29,21 @@ data/venv/bin/python re/lift_msm2.py 0x461f0a0 clothTaskProcess 'rcx:ptr->void' 
   --entry 0x2bdec70=clothFrame='rcx:ptr->void' \
   --entry 0x2be1920=clothPostStep='rcx:ptr->void' \
   --entry 0x2bdf700=clothWorldGravity='rcx:ptr,rdx:ptr->void' \
+  --entry 0x2bdf800=clothRemoveRecord='rcx:ptr,edx:u32->void' \
+  --entry 0x454c1c0=clothWorldDtor='rcx:ptr->void' \
   --call 0x308fcf0='g[0] = 1;' \
   --call 0x308fab0='wr<uint32_t>(g[2], 0); wr<uint32_t>(g[8], 0); g[0] = 1;' \
   --call 0x2af35f0='g[0] = g[1];' --call 0x2af3660='' \
   --call 0x2af4490='g[0] = clothScratch(g[1]);' \
   --call 0x2cf61a0='g[0] = clothModelInstance;' \
   --call 0x308f780='g[0] = rd<uint32_t>(g[1]); if (g[0]) wr<uint32_t>(g[8], rd<uint32_t>(g[1] + 4));' \
+  --call 0x308f130='wr<uint32_t>(g[1], 0);' \
   --call 0x308f4a0='wr<uint32_t>(g[1], 1); wr<uint32_t>(g[1] + 4, uint32_t(g[8]));' \
   --call 0x2bdbae0='g[0] = 1;' --call 0x2bdbb00='clothStep(g[2], lane0(x[2]), g[9]);' \
   --call 0x2bdbd70='' \
   --call 0x478c970='g[0] = g[1];' --call 0x4c525e0='g[0] = g[2] == G(0xaa6d530) ? clothContainer : 0;' \
   --call 0x2af3e10='g[0] = clothAlloc(g[1]);' \
+  --call 0x2af3ee0='clothFree(g[1]);' \
   --call 0x2bdbfc0='g[0] = clothAlloc(uint32_t(g[2]) * 64); wr<uint32_t>(rd<uint64_t>(g[4] + 0x20), uint32_t(g[2]));' \
   --call 0x4783ce0='g[0] = clothAlloc(g[1]);' \
   --call 0x4783d80='clothFree(g[1]);' \

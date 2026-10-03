@@ -39,7 +39,7 @@ void* alloc(size_t bytes) { return ::operator new(bytes, std::align_val_t(16)); 
 }  // namespace
 
 Calls lifted() {
-  return {hcl::worldCtor, hcl::setup, hcl::frame, hcl::postStep, havok::ClothFinishLoaded, hcl::address, hcl::worldGravity};
+  return {hcl::worldCtor, hcl::setup, hcl::frame, hcl::postStep, havok::ClothFinishLoaded, hcl::address, hcl::worldGravity, hcl::removeRecord, hcl::worldDtor};
 }
 
 Rig::Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t joints_count, const float root[16],
@@ -123,6 +123,13 @@ Rig::Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t jo
   // remap header: u16 offset of the joint indices in 16-byte units, u16 their count (all sets back to back)
   const uint16_t remapCount = reinterpret_cast<const uint16_t*>(remap_.data())[1];
   if (remapCount != transforms) fail("remap joints vs transforms", remapCount, transforms);
+}
+
+Rig::~Rig() {
+  // PhysicsSystem2bdf800 drops world references before record buffers/tagfile data go away.
+  calls_.removeRecord(system_.data(), 0);
+  calls_.worldDtor(world_);
+  ::operator delete(world_, std::align_val_t(16));
 }
 
 size_t Rig::step(const float root[16], float dt) {
