@@ -24,6 +24,10 @@
   actual XInput12Y/release fills history and performs unforced native enter/exit. Frozen captures
   exit-history-1003 and exit-device-history-1003 handed to host-integration/vehicle-runtime.
   Games stopped/locks free; no production input repair or acceptance claim.
+- Charge handback capture charge-camera-1003 uses existing frame/camera watches and saved cancel/unwind pads.
+  Both camera snapshot streams are fully readable; native +494 drops three degrees at handback,
+  while +440/+444 remain -pi/+pi. Raw fields and rotation/relative-pitch queries are handed to
+  host-integration; no field-default interpretation or camera implementation change.
 - Run13 complete immutable112749e5/all32 pinned1003-0354:244 differentialPASS,15 zero-check,7FAIL,
   20.381B checks/29650 mismatches. Next full pin follows daily repaired captures,not unchanged old run.
 - Exact commands/hashes/source evidence below and in ignored .agent/swarm/msm2-harness/handoff.md.
@@ -928,3 +932,32 @@ Lead's next-natural JumpLocal_vf26 input request also added: internal12e9e0a aft
 its mover+604/+6dc words. Address independently disassembled; full committed57-spec
 2769-hook union parser passes. No dedicated MSM2 take. Daily bash610260 remains
 waiting00:05; next verification pins its repaired full set after publication.
+
+## 2026-10-03 22:42 — Measured charge camera handback
+
+Host-integration requested actual active-camera fields around B cancel and RT unwind
+before interpreting the native relative-pitch setter. charge-camera-1003 reuses the
+existing frame.spec and camera.spec, whose active-camera watch already captures1000B
+through [img+2e97778]+3c0. Saved charge_cancel-204310 pads run unchanged. No new hooks,
+DLL/plugin changes, task forcing, camera math, or tolerance edits.
+
+Cancel578 and unwind575 snapshots are readable,0 missing. The same camera7cdb550,
+vtable249faa0, persists: +440=-3.1415927410125732, +444=3.1415927410125732,
++488/+48c=0, +498=1, flags+658=0. These are raw measured fields; the prior proposed
+interpretation of +444 as a pitch default is not supported by this observation.
+At cancel row80, +494 changes .13235680758953094 -> .07999716699123383;
+at unwind row85, -.09372497349977493 -> -.14608421921730042. Both changes are
+approximately -.0523596rad. Actual GET_GAMEPLAY_CAM_ROT(order2) and RELATIVE_PITCH
+queries start/end4.5835->1.5871deg and -8.3700->-11.3730deg, respectively; yaw stays150.
+
+Each case still fails61 handback camera rows under the unchanged recorded limits.
+Animation37/38 and42/43, root maxima7.5/7.6deg, no jump/fall/ragdoll or shortened
+post-return window. Both nine-frame sheets viewed: Trevor crouches in charge, then
+stands on sunny Legion plaza. Diagnostic only; no matching MSM2 reference/READY.
+
+Per-frame native/game/script alignment, raw camera-fields.csv,78 native queries,
+plugin CSV/video/spec/pads and exact source/core hashes are retained under
+data/recordings/gta/charge-camera-1003. Core SHA1
+8b83defd4cb316d18a27678d5fb1463396920511. Audit/wrapper logs under
+data/scratch/msm2-harness/charge-camera*. Both games free; capture unit finished,
+MainPID0. Camera field interpretation/native entry and handback remain owner work.
