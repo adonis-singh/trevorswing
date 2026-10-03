@@ -349,6 +349,46 @@ Msm2LightingLookups::Msm2LightingLookups(const msm2::assets::Archives& archives,
     std::memcpy(brdf.data.data()+0x10000,layer2.data(),layer2.size());
 }
 
+std::array<uint32_t,32> msm2UnshadowedLightGpu(std::span<const uint8_t> light,float zBinScale) {
+    if(light.size()<0x158)throw std::runtime_error("MSM2 light entry too short");
+    auto read=[&]<class T>(size_t p) { T v;std::memcpy(&v,light.data()+p,sizeof v);return v; };
+    auto u=[&](size_t p) { return read.template operator()<uint32_t>(p); };
+    auto f=[&](size_t p) { return read.template operator()<float>(p); };
+    const uint8_t type=light[0x101];
+    if(type>2 || (light[0x100]&1) || read.template operator()<uint16_t>(0x10a) ||
+       !(f(0xcc)<=0) || (read.template operator()<uint16_t>(0x14c)&0x7fff) ||
+       read.template operator()<uint64_t>(0x138))
+        throw std::runtime_error("MSM2 light requires optional volume packing");
+    std::array<uint32_t,32> out{};
+    auto copy=[&](size_t dst,size_t src,size_t bytes) { std::memcpy(out.data()+dst/4,light.data()+src,bytes); };
+    auto put=[&](size_t p,float v) { out[p/4]=std::bit_cast<uint32_t>(v); };
+    copy(0,0x80,12);copy(16,0x90,12);copy(32,0xa0,12);
+    float radius=f(0xf0),length=f(0xf4);
+    if(radius<0) {
+        const float twice=std::bit_cast<float>(std::bit_cast<uint32_t>(simd::add_ss(radius,radius))&0x7fffffffu);
+        if(twice>length) {
+            radius=simd::mul_ss(length,-.5f);length=twice;
+            for(size_t i=0;i<3;++i)out[i]=u(0x90+4*i),out[4+i]=u(0x80+4*i)^0x80000000u;
+        }
+    }
+    put(12,radius);put(28,length);copy(44,0xf8,4);copy(48,0xb0,12);
+    put(60,simd::div_ss(1.f,msm2::fmax_sse(f(0xdc),std::bit_cast<float>(0x3727c5acu))));
+    copy(64,0x70,16);
+    if(type==1)copy(80,0xd0,8);else put(80,0),put(84,1);
+    copy(88,0x110,8);
+    auto bin=[&](float depth) {
+        const float scaled=simd::mul_ss(zBinScale,depth);
+        return uint32_t(simd::cvttss_si32(simd::round_ss<1>(simd::setzero_ps(),simd::set_ss(scaled))));
+    };
+    out[24]=((bin(f(0x11c))+1u)<<16)|bin(f(0x118));
+    const uint32_t flags=u(0x104);
+    out[25]=((flags>>11&1u)<<11)|((flags>>2&1u)<<10)|((flags>>10&1u)<<9)|((flags>>9&1u)<<8)|
+            ((flags>>6&1u)<<3)|((flags>>5&1u)<<2)|((flags>>24&1u)<<4)|uint32_t(type==0)|
+            (uint32_t(half(f(0xec)))<<16);
+    out[26]=UINT32_MAX;copy(120,0x10c,4);
+    return out;
+}
+
 std::array<uint32_t,32> msm2ObjectGpu(const Msm2SceneObject& a, const Msm2ObjectGpuRefs& refs) {
     std::array<uint32_t,32> out{};
     for(size_t column=0;column<3;++column)

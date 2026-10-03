@@ -59,6 +59,11 @@ struct Msm2WorldGpuInput {
 };
 void msm2WorldGpu(std::array<uint32_t,296>& output,const Msm2WorldGpuInput& input);
 
+// LightGpu numeric writer 2aae630, for native point/spot/capsule entries without optional volumes.
+// Input is the resolved 0x158-byte LightLookup entry; clip/gobo/shadow/projector entries are rejected.
+// Light index placement belongs to the lookup owner, outside this 128-byte shader-record calculation.
+std::array<uint32_t,32> msm2UnshadowedLightGpu(std::span<const uint8_t> light,float zBinScale);
+
 // MaterialManager's placed material (256 B) and graph passes (0x280 B each), read by 0x2ae7140.
 // BRDF words are the first 64 B of +0xd8, after 0x2ae6f70 merges graph defaults with the material mask.
 struct Msm2MaterialGpuInput {

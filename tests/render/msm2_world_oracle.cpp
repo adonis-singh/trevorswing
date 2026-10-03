@@ -217,6 +217,39 @@ int main() {
     }
     failures+=kernelDifferences;
     std::printf("native skin kernel:200000 cases/both FTZ-DAZ modes,%zu words,%zu differences\n",kernelChecks,kernelDifferences);
+    // Execute the whole native light writer with zero optional-volume capacity. The accepted source entries
+    // request no volumes, so no clip/shadow/gobo adapters or shader-record instructions are replaced.
+    const auto lightRun=reinterpret_cast<void(MSABI*)(void*,int32_t,void*,int32_t*,int32_t,void*,float)>(exe.va(0x2aae630));
+    std::array<uint8_t,0x158> light;
+    size_t lightWords=0,lightDifferences=0,lightTypes[3]{},negativeBulbs=0;
+    for(uint32_t mode:{0u,0x8040u}) {
+        simd::setcsr((previousCsr&~0x8040u)|mode);
+        std::mt19937 rng(119);
+        for(size_t n=0;n<100000;++n) {
+            auto value=[&]() { return n<4096?special[rng()%std::size(special)]:uint32_t(rng()); };
+            for(size_t p=0;p+4<=light.size();p+=4)put(light.data(),p,value());
+            light[0x100]&=~1u;light[0x101]=uint8_t(n%3);put(light.data(),0x10a,uint16_t(0));
+            put(light.data(),0xcc,-1.f);put(light.data(),0x138,uint64_t(0));put(light.data(),0x14c,uint16_t(0));
+            const float zScale=std::bit_cast<float>(value());
+            std::array<uint32_t,64> expected;
+            for(auto& word:expected)word=rng();
+            int32_t volumeCount=0;std::array<uint32_t,32> volumes;
+            ++lightTypes[light[0x101]];
+            negativeBulbs+=std::bit_cast<float>(*reinterpret_cast<uint32_t*>(light.data()+0xf0))<0;
+            const auto actual=tse::msm2UnshadowedLightGpu(light,zScale);
+            lightRun(expected.data(),1,volumes.data(),&volumeCount,0,light.data(),zScale);
+            uint16_t index;std::memcpy(&index,light.data()+0x102,2);
+            if(volumeCount!=0||index!=1)std::abort();
+            for(size_t word=0;word<32;++word) {
+                ++lightWords;
+                if(actual[word]==expected[32+word])continue;
+                if(lightDifferences++<20)std::printf("light csr%x case%zu +%zx: %08x/%08x\n",mode,n,word*4,actual[word],expected[32+word]);
+            }
+        }
+    }
+    failures+=lightDifferences;
+    std::printf("native unshadowed lights:200000 cases/both FTZ-DAZ modes,%zu words,%zu differences; point%zu/spot%zu/capsule%zu,negative bulb%zu\n",
+        lightWords,lightDifferences,lightTypes[0],lightTypes[1],lightTypes[2],negativeBulbs);
     simd::setcsr(previousCsr);
     if(syscall(SYS_arch_prctl,ARCH_SET_GS,previousGs))std::abort();
     for(size_t w=0;w<offsets.size();++w)if(offsets[w])std::printf("offset +%03zx: %zu differences\n",w*4,offsets[w]);
