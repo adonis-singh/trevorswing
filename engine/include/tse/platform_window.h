@@ -1,0 +1,72 @@
+// Actual platform window and same-device image presentation. GTA class/WndProc/Win32
+// message adaptation remains in boot; these methods do not execute guest callbacks.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace tse {
+struct RenderDevice;
+struct WindowRect {int x,y,width,height;};
+struct WindowBorders {int top,left,bottom,right;};
+struct WindowDisplay {uint32_t id;WindowRect bounds,usable;float contentScale;};
+struct WindowSpec {
+    std::string title;
+    int width,height;
+    std::optional<int> x,y;
+    bool hidden=false,bordered=true,resizable=false,topmost=false;
+};
+enum class WindowEventKind {
+    Other,Quit,Close,Moved,Resized,PixelSize,Shown,Hidden,Exposed,Minimized,Maximized,Restored,
+    FocusGained,FocusLost,MouseEnter,MouseLeave,KeyDown,KeyUp,MouseMove,MouseDown,MouseUp,MouseWheel,Text
+};
+struct WindowEvent {
+    WindowEventKind kind=WindowEventKind::Other;
+    uint32_t platformType=0;
+    uint64_t timestampNs=0;
+    void* window=nullptr; // actual SDL window, not a guest HWND or fabricated handle
+    int32_t a=0,b=0,c=0,d=0;
+    float x=0,y=0;
+    std::string text;
+};
+class PlatformWindow {
+public:
+    explicit PlatformWindow(const WindowSpec&);
+    ~PlatformWindow();
+    PlatformWindow(const PlatformWindow&)=delete;
+    PlatformWindow& operator=(const PlatformWindow&)=delete;
+    void* handle() const;
+    std::vector<const char*> instanceExtensions() const;
+    WindowRect rectangle() const;
+    WindowBorders borders() const; // requires an existing window; unavailable border metrics fail
+    WindowDisplay display() const;
+    void show();void hide();void minimize();void maximize();void restore();void focus();
+    void topmost(bool);
+    void position(int x,int y);
+    void size(int width,int height);
+    // SDL's event stream, without interpreting it as Win32 messages. Key fields are
+    // a=SDL keycode,b=USB scancode,c=modifiers,d=repeat; mouse fields retain SDL values.
+    static std::optional<WindowEvent> pollEvent();
+    static std::optional<WindowEvent> waitEvent(int timeoutMs);
+private:
+    struct Impl;std::unique_ptr<Impl> impl_;
+};
+class WindowPresenter {
+public:
+    // Window and renderer device must outlive this presenter. Uses the renderer's
+    // queue0; callers must serialize submissions. No image readback/upload occurs.
+    WindowPresenter(PlatformWindow&,const RenderDevice&,bool vsync=true);
+    ~WindowPresenter();
+    WindowPresenter(const WindowPresenter&)=delete;
+    WindowPresenter& operator=(const WindowPresenter&)=delete;
+    // Rewraps on image/size changes after completing prior presentation. Null image
+    // draws the retained frame (e.g. while the suit menu pauses simulation).
+    void draw(uint64_t image=0,int width=0,int height=0);
+    void* uiRenderer() const; // SDL_Renderer for existing suit-menu drawing only
+    void present();
+private:
+    struct Impl;std::unique_ptr<Impl> impl_;
+};
+}

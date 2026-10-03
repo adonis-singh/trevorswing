@@ -1,0 +1,96 @@
+// Real SDL/Vulkan window, foreign-image presentation and event-boundary regression.
+#include "tse/platform_window.h"
+#include "tse/renderer.h"
+#include "vk.h"
+#include <SDL3/SDL.h>
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <stdexcept>
+using namespace tse;
+namespace {
+void demand(bool condition,const char* message) {if(!condition)throw std::runtime_error(std::string(message)+": "+SDL_GetError());}
+}
+int main(int argc,char** argv) try {
+    if(!std::getenv("DISPLAY")&&!std::getenv("WAYLAND_DISPLAY")) {
+        std::puts("platform_window_test requires an actual X11/Wayland display (e.g. xvfb-run)");return 77;
+    }
+    const std::filesystem::path output=argc>1?argv[1]:"data/scratch/engine-render/window";
+    std::filesystem::create_directories(output);
+    PlatformWindow window({"trevorswing platform service",192,108,32,48,false,false,true,false});
+    demand(window.handle()!=nullptr,"actual window missing");
+    const auto display=window.display();
+    demand(display.bounds.width>0&&display.bounds.height>0&&display.usable.width>0&&display.contentScale>0,"actual display geometry");
+    {
+        PlatformWindow second({"second owned window",64,64,{}, {},true,false,false,false});
+        demand(second.handle()!=window.handle(),"distinct windows share identity");
+    }
+    demand(SDL_GetWindowFromID(SDL_GetWindowID(static_cast<SDL_Window*>(window.handle())))==window.handle(),"secondary destruction invalidated window");
+    vk::Context context(window.instanceExtensions(),true);
+    RenderDevice device{context.instance,context.phys,context.dev,context.queueFamily};
+    auto small=context.image(VK_FORMAT_R8G8B8A8_UNORM,64,36,1,
+        VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,VK_IMAGE_ASPECT_COLOR_BIT);
+    auto large=context.image(VK_FORMAT_R8G8B8A8_UNORM,128,72,1,
+        VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,VK_IMAGE_ASPECT_COLOR_BIT);
+    const std::array<std::array<uint8_t,3>,6> colours{{{255,0,0},{0,255,0},{0,0,255},{0,0,255},{255,0,255},{0,255,255}}};
+    VkImageLayout smallLayout=VK_IMAGE_LAYOUT_UNDEFINED,largeLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+    uint64_t checked=0;
+    {
+        WindowPresenter presenter(window,device,false);
+        auto* screen=static_cast<SDL_Renderer*>(presenter.uiRenderer());
+        for(unsigned n=0;n<6;++n) {
+            if(n==2){window.size(256,144);demand(SDL_SyncWindow(static_cast<SDL_Window*>(window.handle())),"window resize synchronization");}
+            while(PlatformWindow::pollEvent()){}
+            const auto size=window.rectangle();
+            demand(size.width==(n<2?192:256)&&size.height==(n<2?108:144),"actual resized client size");
+            auto& target=n<2?small:large;auto& layout=n<2?smallLayout:largeLayout;
+            if(n!=3) {
+                const auto cb=context.begin();
+                vk::transition(cb,target.img,VK_IMAGE_ASPECT_COLOR_BIT,layout,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,VK_ACCESS_2_MEMORY_READ_BIT|VK_ACCESS_2_MEMORY_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                VkClearColorValue colour{};for(unsigned c=0;c<3;++c)colour.float32[c]=colours[n][c]/255.f;colour.float32[3]=1;
+                const VkImageSubresourceRange sub{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+                vkCmdClearColorImage(cb,target.img,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&colour,1,&sub);
+                vk::transition(cb,target.img,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT);
+                context.submitWait(cb);layout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                presenter.draw(reinterpret_cast<uint64_t>(target.img),target.width,target.height);
+            }else presenter.draw(); // retained frame while simulation is paused
+            demand(SDL_SetRenderDrawColor(screen,255,255,255,255),"UI colour");
+            const SDL_FRect box{float(size.width/4),float(size.height/4),float(size.width/2),float(size.height/2)};
+            demand(SDL_RenderFillRect(screen,&box),"UI overlay");
+            SDL_Surface* pixels=SDL_RenderReadPixels(screen,nullptr);demand(pixels,"presenter readback");
+            SDL_Surface* rgba=SDL_ConvertSurface(pixels,SDL_PIXELFORMAT_RGBA32);SDL_DestroySurface(pixels);demand(rgba,"RGBA readback");
+            demand(rgba->w==size.width&&rgba->h==size.height,"presenter output dimensions");
+            for(int y=0;y<rgba->h;++y)for(int x=0;x<rgba->w;++x) {
+                const bool white=x>=size.width/4&&x<3*size.width/4&&y>=size.height/4&&y<3*size.height/4;
+                const auto* p=static_cast<const uint8_t*>(rgba->pixels)+y*rgba->pitch+x*4;
+                for(unsigned c=0;c<3;++c){demand(p[c]==(white?255:colours[n][c]),"foreign image/UI pixel mismatch");++checked;}
+            }
+            const auto file=output/ ("frame"+std::to_string(n)+".png");
+            demand(stbi_write_png(file.c_str(),rgba->w,rgba->h,4,rgba->pixels,rgba->pitch),"PNG save");SDL_DestroySurface(rgba);
+            presenter.present();
+        }
+    }
+    context.destroy(small);context.destroy(large);
+    // Real queue conversion; synthetic key is isolated from OS and does not request guest execution.
+    while(PlatformWindow::pollEvent()){}
+    SDL_Event key{};key.type=SDL_EVENT_KEY_DOWN;key.key.windowID=SDL_GetWindowID(static_cast<SDL_Window*>(window.handle()));
+    key.key.key=SDLK_A;key.key.scancode=SDL_SCANCODE_A;key.key.mod=SDL_KMOD_LSHIFT;key.key.repeat=true;
+    demand(SDL_PushEvent(&key),"key queue");
+    bool got=false;
+    for(int i=0;i<50&&!got;++i)if(auto event=PlatformWindow::waitEvent(10)) {
+        if(event->kind==WindowEventKind::KeyDown) {
+            demand(event->window==window.handle()&&event->a==SDLK_A&&event->b==SDL_SCANCODE_A&&event->c==SDL_KMOD_LSHIFT&&event->d==1,"key event fields");got=true;
+        }
+    }
+    demand(got,"event wait lost queued key");
+    window.hide();demand(SDL_GetWindowFlags(static_cast<SDL_Window*>(window.handle()))&SDL_WINDOW_HIDDEN,"window hide");
+    window.show();demand(!(SDL_GetWindowFlags(static_cast<SDL_Window*>(window.handle()))&SDL_WINDOW_HIDDEN),"window show");
+    std::printf("platform_window_test: 6 real presented frames, %llu RGB bytes/0; resize/image replacement/retained frame/UI, owned windows and event wait PASS\n",static_cast<unsigned long long>(checked));
+    return 0;
+} catch(const std::exception& e){std::fprintf(stderr,"platform_window_test: %s\n",e.what());return 1;}

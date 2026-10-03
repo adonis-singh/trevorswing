@@ -43,7 +43,7 @@ foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.f
 endforeach()
 add_custom_target(tse_shaders DEPENDS ${TSE_SHADER_INCS})
 
-add_library(tse_render STATIC src/render/vk_renderer.cpp src/render/vk.cpp src/render/vk_gpu_buffer.cpp src/render/vk_programs.cpp src/render/msm2_hero.cpp src/render/vk_msm2_hero.cpp src/render/vk_msm2_lighting.cpp src/render/vk_msm2_composite.cpp src/render/vk_msm2_shadow.cpp src/render/vk_msm2_scene.cpp src/render/vk_streamer.cpp src/render/lights.cpp src/render/coronas.cpp src/render/occlusion.cpp)
+add_library(tse_render STATIC src/render/vk_renderer.cpp src/render/vk.cpp src/render/vk_gpu_buffer.cpp src/render/vk_platform_window.cpp src/render/vk_programs.cpp src/render/msm2_hero.cpp src/render/vk_msm2_hero.cpp src/render/vk_msm2_lighting.cpp src/render/vk_msm2_composite.cpp src/render/vk_msm2_shadow.cpp src/render/vk_msm2_scene.cpp src/render/vk_streamer.cpp src/render/lights.cpp src/render/coronas.cpp src/render/occlusion.cpp)
 add_dependencies(tse_render tse_shaders)
 target_include_directories(tse_render PRIVATE ${TSE_SHADER_DIR})
 # Vulkan create-info structs are initialised with only their sType.
@@ -224,6 +224,7 @@ target_link_libraries(tse_game tse_traversal tse_render tse_ambient tse_ambient_
 
 # The player's gamepad (SDL3) as the traversal's pad.
 find_package(SDL3 REQUIRED CONFIG)
+target_link_libraries(tse_render PUBLIC SDL3::SDL3)
 add_library(tse_live_pad STATIC src/game/live_pad.cpp)
 target_include_directories(tse_live_pad PUBLIC src/game)
 target_link_libraries(tse_live_pad PUBLIC tse_traversal SDL3::SDL3)

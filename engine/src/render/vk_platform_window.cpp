@@ -1,0 +1,164 @@
+#include "tse/platform_window.h"
+#include "tse/renderer.h"
+#include <vulkan/vulkan.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
+#include <stdexcept>
+
+namespace tse {
+namespace {
+void checked(bool value,const char* operation) {
+    if(!value)throw std::runtime_error(std::string(operation)+": "+SDL_GetError());
+}
+void mainThread() {if(!SDL_IsMainThread())throw std::runtime_error("platform window requires SDL main thread");}
+WindowEvent convert(const SDL_Event& event) {
+    WindowEvent out;out.platformType=event.type;out.timestampNs=event.common.timestamp;
+    const auto id=SDL_GetWindowFromEvent(&event);out.window=id;
+    using K=WindowEventKind;
+    switch(event.type) {
+    case SDL_EVENT_QUIT:out.kind=K::Quit;break;
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:out.kind=K::Close;break;
+    case SDL_EVENT_WINDOW_MOVED:out.kind=K::Moved;break;
+    case SDL_EVENT_WINDOW_RESIZED:out.kind=K::Resized;break;
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:out.kind=K::PixelSize;break;
+    case SDL_EVENT_WINDOW_SHOWN:out.kind=K::Shown;break;
+    case SDL_EVENT_WINDOW_HIDDEN:out.kind=K::Hidden;break;
+    case SDL_EVENT_WINDOW_EXPOSED:out.kind=K::Exposed;break;
+    case SDL_EVENT_WINDOW_MINIMIZED:out.kind=K::Minimized;break;
+    case SDL_EVENT_WINDOW_MAXIMIZED:out.kind=K::Maximized;break;
+    case SDL_EVENT_WINDOW_RESTORED:out.kind=K::Restored;break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:out.kind=K::FocusGained;break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:out.kind=K::FocusLost;break;
+    case SDL_EVENT_WINDOW_MOUSE_ENTER:out.kind=K::MouseEnter;break;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:out.kind=K::MouseLeave;break;
+    case SDL_EVENT_KEY_DOWN:case SDL_EVENT_KEY_UP:
+        out.kind=event.type==SDL_EVENT_KEY_DOWN?K::KeyDown:K::KeyUp;
+        out.a=event.key.key;out.b=event.key.scancode;out.c=event.key.mod;out.d=event.key.repeat;break;
+    case SDL_EVENT_MOUSE_MOTION:
+        out.kind=K::MouseMove;out.a=event.motion.state;out.x=event.motion.x;out.y=event.motion.y;break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:case SDL_EVENT_MOUSE_BUTTON_UP:
+        out.kind=event.type==SDL_EVENT_MOUSE_BUTTON_DOWN?K::MouseDown:K::MouseUp;
+        out.a=event.button.button;out.b=event.button.clicks;out.x=event.button.x;out.y=event.button.y;break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        out.kind=K::MouseWheel;out.x=event.wheel.x;out.y=event.wheel.y;out.a=event.wheel.direction;break;
+    case SDL_EVENT_TEXT_INPUT:out.kind=K::Text;out.text=event.text.text?event.text.text:"";break;
+    default:break;
+    }
+    if(event.type>=SDL_EVENT_WINDOW_FIRST && event.type<=SDL_EVENT_WINDOW_LAST) {
+        out.a=event.window.data1;out.b=event.window.data2;
+    }
+    return out;
+}
+}
+struct PlatformWindow::Impl {
+    SDL_Window* window=nullptr;
+    Impl(const WindowSpec& spec) {
+        if(spec.width<=0||spec.height<=0)throw std::invalid_argument("window dimensions must be positive");
+        checked(SDL_InitSubSystem(SDL_INIT_VIDEO),"SDL video");
+        try {
+            mainThread();
+            SDL_WindowFlags flags=SDL_WINDOW_VULKAN;
+            if(spec.hidden)flags|=SDL_WINDOW_HIDDEN;
+            if(!spec.bordered)flags|=SDL_WINDOW_BORDERLESS;
+            if(spec.resizable)flags|=SDL_WINDOW_RESIZABLE;
+            if(spec.topmost)flags|=SDL_WINDOW_ALWAYS_ON_TOP;
+            window=SDL_CreateWindow(spec.title.c_str(),spec.width,spec.height,flags);checked(window,"SDL window");
+            if(spec.x||spec.y)checked(SDL_SetWindowPosition(window,spec.x.value_or(SDL_WINDOWPOS_UNDEFINED),
+                                                           spec.y.value_or(SDL_WINDOWPOS_UNDEFINED)),"SDL window position");
+        }catch(...) {if(window)SDL_DestroyWindow(window);SDL_QuitSubSystem(SDL_INIT_VIDEO);throw;}
+    }
+    ~Impl(){SDL_DestroyWindow(window);SDL_QuitSubSystem(SDL_INIT_VIDEO);}
+};
+PlatformWindow::PlatformWindow(const WindowSpec& spec):impl_(std::make_unique<Impl>(spec)){}
+PlatformWindow::~PlatformWindow()=default;
+void* PlatformWindow::handle() const{return impl_->window;}
+std::vector<const char*> PlatformWindow::instanceExtensions() const {
+    mainThread();Uint32 count=0;const auto* values=SDL_Vulkan_GetInstanceExtensions(&count);
+    checked(values,"SDL Vulkan extensions");return {values,values+count};
+}
+WindowRect PlatformWindow::rectangle() const {
+    mainThread();WindowRect result{};
+    checked(SDL_GetWindowPosition(impl_->window,&result.x,&result.y),"SDL window position");
+    checked(SDL_GetWindowSize(impl_->window,&result.width,&result.height),"SDL window size");return result;
+}
+WindowBorders PlatformWindow::borders() const {
+    mainThread();WindowBorders result{};
+    checked(SDL_GetWindowBordersSize(impl_->window,&result.top,&result.left,&result.bottom,&result.right),"SDL window borders");return result;
+}
+WindowDisplay PlatformWindow::display() const {
+    mainThread();WindowDisplay result{};result.id=SDL_GetDisplayForWindow(impl_->window);checked(result.id,"SDL display");
+    SDL_Rect r;checked(SDL_GetDisplayBounds(result.id,&r),"SDL display bounds");result.bounds={r.x,r.y,r.w,r.h};
+    checked(SDL_GetDisplayUsableBounds(result.id,&r),"SDL display usable bounds");result.usable={r.x,r.y,r.w,r.h};
+    result.contentScale=SDL_GetDisplayContentScale(result.id);checked(result.contentScale>0,"SDL display scale");return result;
+}
+void PlatformWindow::show(){mainThread();checked(SDL_ShowWindow(impl_->window),"SDL show");}
+void PlatformWindow::hide(){mainThread();checked(SDL_HideWindow(impl_->window),"SDL hide");}
+void PlatformWindow::minimize(){mainThread();checked(SDL_MinimizeWindow(impl_->window),"SDL minimize");}
+void PlatformWindow::maximize(){mainThread();checked(SDL_MaximizeWindow(impl_->window),"SDL maximize");}
+void PlatformWindow::restore(){mainThread();checked(SDL_RestoreWindow(impl_->window),"SDL restore");}
+void PlatformWindow::focus(){mainThread();checked(SDL_RaiseWindow(impl_->window),"SDL focus");}
+void PlatformWindow::topmost(bool on){mainThread();checked(SDL_SetWindowAlwaysOnTop(impl_->window,on),"SDL topmost");}
+void PlatformWindow::position(int x,int y){mainThread();checked(SDL_SetWindowPosition(impl_->window,x,y),"SDL position");}
+void PlatformWindow::size(int w,int h){mainThread();checked(SDL_SetWindowSize(impl_->window,w,h),"SDL size");}
+std::optional<WindowEvent> PlatformWindow::pollEvent() {
+    mainThread();SDL_Event e;if(SDL_PollEvent(&e))return convert(e);return std::nullopt;
+}
+std::optional<WindowEvent> PlatformWindow::waitEvent(int timeoutMs) {
+    mainThread();if(timeoutMs<0)throw std::invalid_argument("window wait requires bounded timeout");
+    SDL_Event e;if(SDL_WaitEventTimeout(&e,timeoutMs))return convert(e);return std::nullopt;
+}
+struct WindowPresenter::Impl {
+    RenderDevice device;
+    VkSurfaceKHR surface=VK_NULL_HANDLE;
+    SDL_Renderer* screen=nullptr;
+    SDL_Texture* frame=nullptr;
+    uint64_t image=0;int width=0,height=0;
+    Impl(PlatformWindow& window,const RenderDevice& dev,bool vsync):device(dev) {
+        mainThread();
+        try {
+            checked(SDL_Vulkan_CreateSurface(static_cast<SDL_Window*>(window.handle()),static_cast<VkInstance>(dev.instance),nullptr,&surface),"SDL surface");
+            const auto p=SDL_CreateProperties();checked(p,"SDL renderer properties");
+            SDL_SetStringProperty(p,SDL_PROP_RENDERER_CREATE_NAME_STRING,"vulkan");
+            SDL_SetPointerProperty(p,SDL_PROP_RENDERER_CREATE_WINDOW_POINTER,window.handle());
+            SDL_SetPointerProperty(p,SDL_PROP_RENDERER_CREATE_VULKAN_INSTANCE_POINTER,dev.instance);
+            SDL_SetNumberProperty(p,SDL_PROP_RENDERER_CREATE_VULKAN_SURFACE_NUMBER,static_cast<Sint64>(reinterpret_cast<uintptr_t>(surface)));
+            SDL_SetPointerProperty(p,SDL_PROP_RENDERER_CREATE_VULKAN_PHYSICAL_DEVICE_POINTER,dev.physicalDevice);
+            SDL_SetPointerProperty(p,SDL_PROP_RENDERER_CREATE_VULKAN_DEVICE_POINTER,dev.device);
+            SDL_SetNumberProperty(p,SDL_PROP_RENDERER_CREATE_VULKAN_GRAPHICS_QUEUE_FAMILY_INDEX_NUMBER,dev.queueFamily);
+            SDL_SetNumberProperty(p,SDL_PROP_RENDERER_CREATE_VULKAN_PRESENT_QUEUE_FAMILY_INDEX_NUMBER,dev.queueFamily);
+            SDL_SetNumberProperty(p,SDL_PROP_RENDERER_CREATE_PRESENT_VSYNC_NUMBER,vsync?1:0);
+            screen=SDL_CreateRendererWithProperties(p);SDL_DestroyProperties(p);checked(screen,"SDL Vulkan renderer");
+        }catch(...) {release();throw;}
+    }
+    ~Impl(){release();}
+    void release(){
+        if(device.device)vkDeviceWaitIdle(static_cast<VkDevice>(device.device));
+        if(frame)SDL_DestroyTexture(frame);
+        if(screen)SDL_DestroyRenderer(screen);
+        if(surface)SDL_Vulkan_DestroySurface(static_cast<VkInstance>(device.instance),surface,nullptr);
+    }
+};
+WindowPresenter::WindowPresenter(PlatformWindow& window,const RenderDevice& device,bool vsync):impl_(std::make_unique<Impl>(window,device,vsync)){}
+WindowPresenter::~WindowPresenter()=default;
+void WindowPresenter::draw(uint64_t image,int width,int height) {
+    mainThread();auto& p=*impl_;
+    if(image && (image!=p.image || width!=p.width || height!=p.height)) {
+        if(width<=0||height<=0)throw std::invalid_argument("presented image dimensions must be positive");
+        // Resize/image replacement must not delete the wrapper while SDL commands still reference it.
+        checked(SDL_FlushRenderer(p.screen),"SDL flush");
+        if(vkDeviceWaitIdle(static_cast<VkDevice>(p.device.device))!=VK_SUCCESS)throw std::runtime_error("presenter device wait failed");
+        if(p.frame)SDL_DestroyTexture(p.frame);p.frame=nullptr;p.image=0;
+        const auto tp=SDL_CreateProperties();checked(tp,"SDL texture properties");
+        SDL_SetNumberProperty(tp,SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_NUMBER,static_cast<Sint64>(image));
+        SDL_SetNumberProperty(tp,SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER,SDL_PIXELFORMAT_RGBA32);
+        SDL_SetNumberProperty(tp,SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER,width);
+        SDL_SetNumberProperty(tp,SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER,height);
+        p.frame=SDL_CreateTextureWithProperties(p.screen,tp);SDL_DestroyProperties(tp);checked(p.frame,"SDL frame texture");
+        checked(SDL_SetTextureBlendMode(p.frame,SDL_BLENDMODE_NONE),"SDL frame blend");
+        p.image=image;p.width=width;p.height=height;
+    }
+    if(p.frame)checked(SDL_RenderTexture(p.screen,p.frame,nullptr,nullptr),"SDL frame draw");
+}
+void* WindowPresenter::uiRenderer() const{return impl_->screen;}
+void WindowPresenter::present(){mainThread();checked(SDL_RenderPresent(impl_->screen),"SDL present");}
+}
