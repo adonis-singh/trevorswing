@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "tse/simd.h"
+#include "msm2/math.h"
 
 namespace msm2::wwise {
 namespace {
@@ -55,6 +56,38 @@ void TransformDirections(std::span<const PanVector> input, const std::array<floa
 void ZeroSpreadDirections(const std::array<float, 3>& direction, std::span<PanVector> output) {
   const std::vector<PanVector> input(output.size(), PanVector{0, 0, 1, 1});
   TransformDirections(input, direction, output);
+}
+void BuildHorizontalPairs(uint32_t channels, const std::array<float, 3>& angles,
+                          std::span<std::array<float, 4>> output) {
+  const uint32_t pairs = channels < 4 ? channels + 2 : channels;
+  if (channels < 2 || channels > 7 || output.size() < pairs)
+    throw std::invalid_argument("invalid horizontal speaker layout");
+  const auto sincos = [](float angle) {
+    // Packed5067ac3 adds {0,pi/2} then evaluates both sine lanes, including signed-zero/NaN handling.
+    return std::array{Vsinf(add_ss(angle, 0)), Vsinf(add_ss(angle, 0x1.921fb6p+0f))};
+  };
+  const auto [sa, ca] = sincos(angles[0]);
+  const auto [sb, cb] = sincos(angles[1]);
+  const auto [sc, cc] = sincos(angles[2]);
+  const auto [sm, cm] = sincos(add_ss(mul_ss(sub_ss(angles[2], angles[1]), 0.5f), angles[1]));
+  using V = std::array<float, 2>;
+  const V a{Neg(sa), ca}, ar{sa, ca}, b{Neg(sb), cb}, br{sb, cb};
+  const V c{Neg(sc), cc}, cr{sc, cc}, m{Neg(sm), cm}, mr{sm, cm}, center{0, 1};
+  std::array<V, 8> ring{};
+  switch (channels) {
+    case 2: ring = {a, ar, cr, c, a}; break;
+    case 3: ring = {a, center, ar, cr, c, a}; break;
+    case 4: ring = {m, a, ar, mr, m}; break;
+    case 5: ring = {m, a, center, ar, mr, m}; break;
+    case 6: ring = {c, b, a, ar, br, cr, c}; break;
+    case 7: ring = {c, b, a, center, ar, br, cr, c}; break;
+  }
+  for (uint32_t i = 0; i < pairs; ++i) {
+    const auto [x, z] = ring[i];
+    const auto [nx, nz] = ring[i + 1];
+    const float inv = div_ss(1, sub_ss(mul_ss(x, nz), mul_ss(z, nx)));
+    output[i] = {mul_ss(nz, inv), Neg(mul_ss(nx, inv)), Neg(mul_ss(z, inv)), mul_ss(x, inv)};
+  }
 }
 void PanDirection(std::span<const std::array<float, 4>> inversePairs,
                   std::span<const SpeakerEdge> edges, const std::array<float, 3>& direction,

@@ -21,7 +21,7 @@ struct SoundSource {
 };
 struct SourceParameterEnv {
   // 0x30838d0 compares the current TLS thread id with global0xa018c98.
-  virtual bool OnAudioThread() = 0;
+  virtual bool OnDirectThread() = 0;
   virtual void SetSource(uint32_t source, uint32_t hash, float value, const char* name,
                          const char* context, float time, uint32_t curve) = 0;  // 0x2d53300
   virtual void QueueSet(uint32_t component, uint32_t hash, float value, const char* name,

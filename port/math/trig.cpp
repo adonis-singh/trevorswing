@@ -265,6 +265,8 @@ float vsinf_lane(float v) {
 }
 }  // namespace
 
+float Vsinf(float x) { return vsinf_lane(x); }
+
 void SinCosF(float* s, float* c, float x) {
   sf ax = fabs_bits(sf(x));
   if (!(ax >= F(0x39000000))) {

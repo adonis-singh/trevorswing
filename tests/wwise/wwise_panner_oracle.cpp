@@ -17,6 +17,7 @@ int main() {
   const auto transform = o.fn<MSABI void (*)(const void*, uint32_t, const void*, void*)>(0x4dca600);
   const auto zero = o.fn<MSABI void (*)(uint32_t, const void*, void*)>(0x4dc4540);
   const auto pan = o.fn<MSABI void (*)(const void*, uint32_t, const float*, float, const void*, float*)>(0x4dbe1d0);
+  const auto build = o.fn<MSABI void (*)(uint32_t, const float*, void*)>(0x4dc1f20);
   std::mt19937 rng(0x4dbe1d0);
   const auto real = [&] { return std::uniform_real_distribution<float>(-10, 10)(rng); };
   const auto any = [&] { return std::bit_cast<float>(uint32_t(rng())); };
@@ -82,6 +83,20 @@ int main() {
       pan(pairs.data(), np, direction.data(), gain, edges.data(), powersA.data());
       PanDirection(std::span(pairs).first(np), std::span(edges).first(np + 1), direction, gain, powersB);
       check(powersA.data(), powersB.data(), sizeof powersA, n, "pair-power+guards");
+      std::array<std::array<float, 4>, 9> builtA, builtB;
+      for (auto& p : builtA) for (auto& v : p) v = any();
+      builtB = builtA;
+      std::array<float, 3> angles;
+      for (auto& v : angles) v = std::uniform_real_distribution<float>(0, 3.1415927f)(rng);
+      if (n % 7 == 0) for (auto& v : angles) v = real();
+      if (n % 19 == 0) for (auto& v : angles) v = std::uniform_real_distribution<float>(-100000, 100000)(rng);
+      if (n % 29 == 0) for (auto& v : angles) v = std::bit_cast<float>(uint32_t(rng()) & 0x807fffffu);
+      if (n % 17 == 0) angles = {0, 0, 0};
+      const uint32_t channels = 2 + n % 6;
+      auto* ptr = builtA.data();
+      build(0x100 | channels, angles.data(), &ptr);
+      BuildHorizontalPairs(channels, angles, builtB);
+      check(builtA.data(), builtB.data(), sizeof builtA, n, "pair-builder+guards");
     }
   }
   simd::setcsr(oldCsr);

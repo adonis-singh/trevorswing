@@ -448,3 +448,13 @@ the two mapped channels in order, including identical indices. Full400k-case
 oracle compares basis,transform,in-place,zero-spread and pair powers:2M checks0,
 both native and portable. Native speaker-cache construction and the enclosing
 spread/normalization/square-root dispatch4dc5690 remain required before mixing.
+
+`BuildHorizontalPairs` ports4dc1f20 for native horizontal counts2..7, using the
+actual device angles. The two/three-channel rings add two rear sectors; other
+counts retain native channel order. The inverse pair coefficients retain native
+reciprocal/multiplication order. Packed5067ac3 has different tiny/negative-angle
+semantics from SinCosF: it evaluates existing vector-sine lanes on angle+0 and
+angle+pi/2. Public Vsinf exposes that already-ported lane without another sine
+implementation (shared math ownership ACK20:44). Extended400k oracle compares
+builder buffers/guards plus all earlier panner outputs:2.4M checks0 native and
+portable. Allocation/cache management and outer spread dispatch remain open.

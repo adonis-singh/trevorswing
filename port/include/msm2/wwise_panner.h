@@ -13,6 +13,10 @@ void TransformDirections(std::span<const PanVector> input, const std::array<floa
                          std::span<PanVector> output);
 void ZeroSpreadDirections(const std::array<float, 3>& direction, std::span<PanVector> output);
 struct SpeakerEdge { uint16_t angle, channel; };  // native channel-order record,4 bytes
+// 4dc1f20: horizontal device speaker angles, radians; caller removes LFE. Counts2..7.
+// Output has count+2 pairs for stereo/three channels, otherwise count pairs.
+void BuildHorizontalPairs(uint32_t channels, const std::array<float, 3>& angles,
+                          std::span<std::array<float, 4>> output);
 // Pair inverse matrices come from native speaker-cache setup; edges contain one extra wrap entry.
 // Accumulates power, not amplitude. The caller applies sample normalization and square root.
 void PanDirection(std::span<const std::array<float, 4>> inversePairs,

@@ -318,6 +318,8 @@ float Cos(float x);                        // 0x3126af0
 // ported). The original also feeds the caller's xmm0 lane 1 into lane 2; a value there above 10000
 // switches the call to the large-argument path, which gives the same sin/cos (oracle SinCosF_lane1_1e6).
 void SinCosF(float* s, float* c, float x);
+// 0x5069580 vector-sine lane; unlike SinCosF, no tiny-input shortcut or absolute-value cosine shift.
+float Vsinf(float x);
 
 // ---- CRT math: Wine builtin ucrtbase.dll (GE-Proton 11-3), src-wine/dlls/msvcrt/math.c ------------
 float crt_expf(float x);

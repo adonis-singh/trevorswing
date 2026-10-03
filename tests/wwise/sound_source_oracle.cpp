@@ -23,11 +23,11 @@ struct Call {
   bool operator==(const Call&) const = default;
 };
 struct Env : SourceParameterEnv {
-  bool audioThread;
+  bool directThread;
   std::vector<Call> calls;
-  bool OnAudioThread() override {
-    calls.push_back({0, uint32_t(audioThread), 0, 0, 0, 0, 0, {}, {}});
-    return audioThread;
+  bool OnDirectThread() override {
+    calls.push_back({0, uint32_t(directThread), 0, 0, 0, 0, 0, {}, {}});
+    return directThread;
   }
   void Add(uint32_t kind, uint32_t target, uint32_t hash, float value, const char* name,
            const char* context, float time, uint32_t curve) {
@@ -50,7 +50,7 @@ struct Env : SourceParameterEnv {
     calls.push_back({5, cap, 0, 0, 0, 0, owner, name, {}});
   }
 } nativeEnv;
-MSABI bool Thread() { return nativeEnv.OnAudioThread(); }
+MSABI bool Thread() { return nativeEnv.OnDirectThread(); }
 MSABI void Set(uint32_t s, uint32_t h, float v, const char* n, const char* c, float t, uint32_t f) {
   nativeEnv.SetSource(s, h, v, n, c, t, f);
 }
@@ -111,7 +111,7 @@ int main() {
                          std::span(sources).first(sourceCount), std::span(b).first(capacity), count};
       Env portEnv;
       for (unsigned step = 0; step < 12; ++step) {
-        nativeEnv.audioThread = portEnv.audioThread = (rng() % 4 != 0);
+        nativeEnv.directThread = portEnv.directThread = (rng() % 4 != 0);
         nativeEnv.calls.clear(); portEnv.calls.clear();
         const uint32_t hash = rng() % 12, curve = rng();
         float value = std::bit_cast<float>(uint32_t(rng())), time = std::bit_cast<float>(uint32_t(rng()));

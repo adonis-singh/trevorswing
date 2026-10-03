@@ -116,3 +116,15 @@ Original arithmetic runs; only Windows small-stack probe bypassed for Linux.
 Shared publication pending. Next device horizontal pair builder4dc1f20, which
 uses existing SinCosF-compatible packed CRT routine5067ac3; then spread samples
 and full4dc5690 dispatch. The larger panner and Player lifecycle remain open.
+
+Base panner609550f75 published901b73db9 Linux/Windows PASS; shared2M/0
+(shared-panner.log). Added horizontal speaker-pair builder4dc1f20: exact channel
+rings2..7 and matrix inverses from actual device angles. Initial SinCosF reuse
+failed22/400k near tiny angles; retained panner-builder-initial.log. Packed5067ac3
+instead adds {0,pi/2} to each angle before native vector sine. Lead ACK20:44 narrow
+shared math wrapper: Vsinf now exposes existing private vsinf_lane with no math
+change. Builder+base each400k cases/2.4M checks0 native+portable, including signed,
+zero,subnormal and ±100000 angles; panner-builder{,-portable}.log. Published check
+pending. Renamed parameter query OnDirectThread to avoid guessing which thread id
+native a018c98 names; behavior unchanged. SuitAudio data fields4a1bad516 received,
+no reader edits by us; native suit application is next alongside panner dispatch.

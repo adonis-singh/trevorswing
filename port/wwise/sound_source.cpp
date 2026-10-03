@@ -12,7 +12,7 @@ uint32_t Find(const SoundSource& s, uint32_t hash) {
 }
 void SetParameter(SoundSource& s, uint32_t hash, float value, const char* name,
                   const char* context, float time, uint32_t curve, SourceParameterEnv& env) {
-  if (!env.OnAudioThread()) {
+  if (!env.OnDirectThread()) {
     env.QueueSet(s.component, hash, value, name, context, time, curve);
     return;
   }
@@ -41,7 +41,7 @@ void SetParameter(SoundSource& s, uint32_t hash, float value, const char* name,
 }
 void ResetParameter(SoundSource& s, uint32_t hash, const char* name,
                     const char* context, float time, uint32_t curve, SourceParameterEnv& env) {
-  if (!env.OnAudioThread()) {
+  if (!env.OnDirectThread()) {
     env.QueueReset(s.component, hash, name, context, time, curve);
     return;
   }
