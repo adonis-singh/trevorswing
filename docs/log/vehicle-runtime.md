@@ -452,3 +452,26 @@ Development uses only the two changed owned objects with shared09b5a6805 libs;
 evidence entry/ad-frame/{dev.log,dev-build.txt,generated.sha256}. Syntax includes
 Windows; one committed shared build and the existing physical mode2 replay
 follow the queue. No new game or driving verification is claimed.
+
+Shared e682d9754 now passes the complete driving_task_oracle: unchanged post
+200k/1.2M and new AD frame200k/1.8M direct+actual boot checks0. The frozen physical
+take's180 mode2 calls remain720 port/native and540 native/recorded checks0 on
+each route;190-page source SHA stays unchanged. Evidence entry/ad-frame/shared.
+
+## 2026-10-04 01:35 — model-handling callbacks in the canonical boot binding
+
+The existing1337d50 and134b400 translations now export full CPU entry points;
+BootVehicleBindings registers both alongside the21 existing task/control roots.
+The original handling bodies and mandatory traffic service boundary are reused.
+No boot recipe, model streaming caller, model pool or handling input is seeded
+or duplicated. The existing model_handling_oracle now invokes the actual boot
+dispatcher on the same native fixtures, comparing model/handling/subtype/list/
+class-stat writes, entry stack and callee-preserved registers.
+
+Development200k cases/2.8M total checks0 includes1.6M actual boot route checks.
+Installed cache3308 direct+boot checks0: raw826/827 becomes827/827 runtime
+handling entries;2315/2315 nonweapon subhandling entries remain exact;125 weapon
+bodies remain outside this layout comparison. This pairs only three changed
+owned units with sharedb0e13bba5 libraries; committed shared verification follows.
+Evidence handling/boot/{dev.log,dev-build.txt}. Native world/model startup and
+scheduled driving, composed pose/IK and matching gameplay images remain open.

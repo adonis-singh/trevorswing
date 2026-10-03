@@ -1,4 +1,4 @@
-// Native vehicle/task callbacks registered in the existing standalone boot dispatcher.
+// Native vehicle/task and model-handling callbacks registered in the existing standalone boot dispatcher.
 #pragma once
 #include "tse/traffic.h"
 

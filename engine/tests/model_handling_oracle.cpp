@@ -8,7 +8,9 @@
 #include "gta_dump.h"
 #include "tse/vehicle.h"
 #include "tse/vehicle_handling.h"
+#include "tse/vehicle_boot.h"
 #include "tse/simd.h"
+#include "boot.h"
 
 namespace {
 uint64_t imageBase;
@@ -51,6 +53,25 @@ int main(int argc,char** argv) {
             put(bytes.data()+j,v);
         }
     };
+    struct Services final : tse::traffic::TrafficServices {
+        void call(LiftCpu&,uint64_t,bool) final {
+            std::fprintf(stderr,"handling: unexpected external service\n");std::abort();
+        }
+    } services;
+    tse::veh::BootVehicleBindings binding(services);
+    uint64_t bootChecks=0;
+    auto bootCall=[&](uint32_t root,uint64_t a,uint64_t b,uint64_t i) {
+        tse::boot::CallbackRegisters registers{};
+        for(auto& reg:registers.gpr)reg=rng();
+        for(auto& lanes:registers.xmm)for(auto& lane:lanes)lane=uint32_t(rng());
+        registers.gpr[1]=a;registers.gpr[2]=b;
+        const auto initial=registers;
+        tse::boot::runCallback(rsp,G(root),registers);
+        bool preserved=registers.gpr[4]==rsp;
+        for(unsigned reg:{3u,5u,6u,7u,12u,13u,14u,15u})preserved &= registers.gpr[reg]==initial.gpr[reg];
+        for(unsigned reg=6;reg<16;++reg)preserved &= registers.xmm[reg]==initial.xmm[reg];
+        check(preserved,i,"boot nonvolatile registers/entry stack");++bootChecks;
+    };
     for(uint64_t i=0;i<cases;++i) {
         floats(s.model); floats(s.handling); floats(stats);
         for(auto& sub:s.sub)floats(sub);
@@ -85,11 +106,21 @@ int main(int argc,char** argv) {
         check(s.sub==expected.sub,i,"subhandling");
         check(s.subPointers==expected.subPointers&&s.handlingPointers==expected.handlingPointers,i,"lists");
         check(std::memcmp((void*)G(0x471da34),expectedStats.data(),stats.size())==0,i,"class stats");
+        s=before;std::memcpy((void*)G(0x471da34),stats.data(),stats.size());
+        bootCall(0x1337d50,(uint64_t)s.model.data(),0,i);
+        check(s.model==expected.model,i,"boot model");check(s.handling==expected.handling,i,"boot handling");
+        check(s.sub==expected.sub,i,"boot subhandling");
+        check(s.subPointers==expected.subPointers&&s.handlingPointers==expected.handlingPointers,i,"boot lists");
+        check(std::memcmp((void*)G(0x471da34),expectedStats.data(),stats.size())==0,i,"boot class stats");bootChecks+=5;
         s=before; speed(s.model.data(),s.handling.data()); expected=s;
         s=before; tse::veh::handlingTopSpeed(rsp,(uint64_t)s.model.data(),(uint64_t)s.handling.data());
         check(std::memcmp(&s,&expected,sizeof s)==0,i,"speed whole state");
+        s=before;bootCall(0x134b400,(uint64_t)s.model.data(),(uint64_t)s.handling.data(),i);
+        check(std::memcmp(&s,&expected,sizeof s)==0,i,"boot speed whole state");++bootChecks;
     }
     std::printf("Model handling %llu cases/%llu checks/%llu mismatches; matching model%llu empty%llu flying%llu: %s\n",(unsigned long long)cases,(unsigned long long)checks,(unsigned long long)bad,(unsigned long long)trailer,(unsigned long long)empty,(unsigned long long)flying,bad?"FAIL":"PASS");
+    std::printf("Actual boot model handling:%llu cases/%llu checks0; live input globals,23 registered roots; %s\n",
+        (unsigned long long)cases,(unsigned long long)bootChecks,bad?"FAIL":"PASS");
     if(argc==5) {
         tse::CacheFile cache(argv[3]);
         auto handling=cache.bytes("handling"),subs=cache.bytes("subhandling");
@@ -138,6 +169,10 @@ int main(int argc,char** argv) {
             tse::veh::setupModelHandling(rsp,(uint64_t)s.model.data());
             check(std::memcmp(&s,&expected,sizeof s)==0,off/0x170,"cache native state");
             check(std::memcmp((void*)G(0x471da34),expectedStats.data(),stats.size())==0,off/0x170,"cache native stats");cacheChecks+=2;
+            s=before;std::memcpy((void*)G(0x471da34),stats.data(),stats.size());
+            bootCall(0x1337d50,(uint64_t)s.model.data(),0,off/0x170);
+            check(std::memcmp(&s,&expected,sizeof s)==0,off/0x170,"cache boot state");
+            check(std::memcmp((void*)G(0x471da34),expectedStats.data(),stats.size())==0,off/0x170,"cache boot stats");cacheChecks+=2;
             const bool hOkay=equalHandling();runtimeExact+=hOkay;check(hOkay,hash,"live handling");
             static const std::map<int,unsigned> sizes={{-1,8},{0,0x60},{1,0xd0},{2,0xd0},{3,0xb0},{4,0x40},{5,0x40},{7,0x30},{8,0x50},{10,0xc0}};
             for(unsigned j=0;j<n;++j) {
