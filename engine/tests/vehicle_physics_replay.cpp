@@ -27,6 +27,8 @@
 //                      [--access out]]
 //                      [--bindings]
 // --task-boot: task/control replay through actual BootVehicleBindings/full-register boot dispatch.
+// --nested-control-inputs: exit-decision input memory from its same-thread nested query pre records;
+// rejects unreadable or changing inputs. Does not use query returns or task post state.
 // --port: after the original, the call's memory is set up again and the translation (tse::veh) runs on it; every
 // mapped heap page and the writable sections must then equal what the original left.
 // Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded. A call still running after 0.3 s (120 s with --trace) is stopped
@@ -175,6 +177,77 @@ void point_tls(const ts::Call& c) {
     if (label_of(c, d->id) == "tls") block = d->addr;
   for (auto& slot : g_tls_slots) slot = block;
   useTls(block);
+}
+
+// The outer exit-decision hook predates its controller dumps. Its nested query pre records
+// capture read-only controller/history/options inputs inside the same thread and call interval.
+// Never use a nested return or task post state, and reject inputs that change during the call.
+std::vector<const ts::Dump*> nestedControlInputs(const ts::Recording& rec, const ts::Call& outer,
+                                               const ts::Dump*& tls) {
+  std::vector<const ts::Dump*> inputs;
+  for (const auto& r : rec.records) {
+    if (r.phase || r.tid != outer.pre->tid || r.frame != outer.frame ||
+        r.qpc <= outer.pre->qpc || r.qpc >= outer.post->qpc) continue;
+    const auto& h = rec.hooks.at(r.hook);
+    if (h.name != "drv_y_held" && h.name != "drv_y_edge" && h.name != "drv_y_timed_edge") continue;
+    for (const auto& definition : h.dumps) {
+      size_t expected = definition.label == "io" ? 0x48 :
+                        definition.label == "history" ? 0x500 :
+                        definition.label == "options" ? 8 : 0;
+      if (!expected || definition.phase) continue;
+      auto found = std::find_if(r.dumps.begin(), r.dumps.end(), [&](const auto& d) { return d.id == definition.id; });
+      if (found == r.dumps.end() || !found->ok || found->kind || !found->addr || found->data.size() != expected) {
+        std::fprintf(stderr, "frame %lu: unreadable/incomplete nested %s input\n",
+                     (unsigned long)outer.frame, definition.label.c_str());
+        std::exit(2);
+      }
+      auto prior = std::find_if(inputs.begin(), inputs.end(), [&](const auto* d) {
+        return d->addr == found->addr && d->data.size() == found->data.size();
+      });
+      if (prior == inputs.end()) inputs.push_back(&*found);
+      else if (std::memcmp((*prior)->data.data(), found->data.data(), expected)) {
+        std::fprintf(stderr, "frame %lu: nested controller input changed at %#lx\n",
+                     (unsigned long)outer.frame, (unsigned long)found->addr);
+        std::exit(2);
+      }
+    }
+  }
+  if (inputs.empty()) {
+    std::fprintf(stderr, "frame %lu: no captured nested controller inputs\n", (unsigned long)outer.frame);
+    std::exit(2);
+  }
+  // ExitDecision has no TLS dump. Accept the closest same-frame/thread snapshots only when
+  // they bracket the complete call and the entire recorded TLS block stayed byte-identical.
+  const ts::Dump *before = nullptr, *after = nullptr;
+  uint64_t beforeTime = 0, afterTime = UINT64_MAX;
+  for (const auto& r : rec.records) {
+    if (r.tid != outer.pre->tid || r.frame != outer.frame) continue;
+    const auto& h = rec.hooks.at(r.hook);
+    for (const auto& definition : h.dumps) {
+      if (definition.label != "tls" || definition.phase != r.phase) continue;
+      auto d = std::find_if(r.dumps.begin(), r.dumps.end(), [&](const auto& v) { return v.id == definition.id; });
+      if (d == r.dumps.end() || !d->ok || d->kind || d->data.size() != 0x640) continue;
+      if (r.qpc < outer.pre->qpc && r.qpc > beforeTime) { before = &*d; beforeTime = r.qpc; }
+      if (r.qpc > outer.post->qpc && r.qpc < afterTime) { after = &*d; afterTime = r.qpc; }
+    }
+  }
+  if (!before || !after || before->addr != after->addr ||
+      std::memcmp(before->data.data(), after->data.data(), before->data.size())) {
+    std::fprintf(stderr, "frame %lu: missing or changing bracketing native TLS input\n", (unsigned long)outer.frame);
+    std::exit(2);
+  }
+  tls = before;
+  inputs.push_back(before);
+  return inputs;
+}
+void placeNestedControl(const std::vector<const ts::Dump*>& inputs, std::vector<const ts::Dump*>& heap) {
+  for (const auto* d : inputs) {
+    if (in_live(d->addr)) {
+      auto* dst = reinterpret_cast<uint8_t*>(g_exe.base + d->addr - g_live);
+      std::memcpy(dst, d->data.data(), d->data.size());
+      rebase(dst, d->data.size(), d->addr);
+    } else heap.push_back(d);
+  }
 }
 
 // Wine ucrtbase's rand seed in its per-thread data (msvcrt.h struct __thread_data: tid, handle, errno, doserrno,
@@ -786,10 +859,11 @@ int main(int argc, char** argv) {
   const char* loop_out = nullptr;
   const char* access_out = nullptr;
   const char* watch = nullptr;
-  bool port = false, lifted = false, bindings = false, taskBoot = false;
+  bool port = false, lifted = false, bindings = false, taskBoot = false, nestedControl = false;
   for (int i = 3; i < argc; i += 2) {
     if (i + 1 == argc && std::strcmp(argv[i], "--port") && std::strcmp(argv[i], "--lifted") &&
-        std::strcmp(argv[i], "--bindings") && std::strcmp(argv[i], "--task-boot")) {
+        std::strcmp(argv[i], "--bindings") && std::strcmp(argv[i], "--task-boot") &&
+        std::strcmp(argv[i], "--nested-control-inputs")) {
       std::fprintf(stderr, "option %s needs a value\n", argv[i]);
       return 2;
     }
@@ -826,6 +900,9 @@ int main(int argc, char** argv) {
     } else if (!std::strcmp(argv[i], "--task-boot")) {
       taskBoot = port = true;
       i--;
+    } else if (!std::strcmp(argv[i], "--nested-control-inputs")) {
+      nestedControl = true;
+      i--;
     } else if (!std::strcmp(argv[i], "--bindings")) {
       bindings = true;
       i--;
@@ -833,6 +910,10 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "unknown option %s\n", argv[i]);
       return 2;
     }
+  }
+  if (nestedControl && (rva != 0x164fa10 || loop_out || bindings)) {
+    std::fprintf(stderr, "--nested-control-inputs requires the native exit-decision boundary\n");
+    return 2;
   }
   if (memory_in && (!missing_out || port || loop_out || touched_out)) {
     std::fprintf(stderr, "--memory goes with --missing only (it changes what the calls read)\n");
@@ -931,6 +1012,7 @@ int main(int argc, char** argv) {
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
   std::map<std::string, uint64_t> unresolved;                 // unbound import -> calls
   auto calls = rec.calls(hook);
+  uint64_t nestedCalls = 0, nestedBlocks = 0;
   size_t n = 0, seen = 0;
   for (auto& c : calls) {
     if (seen++ < skip) continue;
@@ -938,6 +1020,10 @@ int main(int argc, char** argv) {
     n++;
     for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
     auto heap = place_pre(c);
+    const ts::Dump* controllerTls = nullptr;
+    const auto controllerInputs = nestedControl ? nestedControlInputs(rec, c, controllerTls) : std::vector<const ts::Dump*>{};
+    if (nestedControl) { ++nestedCalls; nestedBlocks += controllerInputs.size(); }
+    placeNestedControl(controllerInputs, heap);
     std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
     Memory m;
     g_missing_call.clear();
@@ -950,10 +1036,18 @@ int main(int argc, char** argv) {
       if (label_of(c, d->id) == "crt") std::memcpy(&wine_rand_seed(), d->data.data() + 0x1c, 4);
     uint32_t seed_before = wine_rand_seed();
     point_tls(c);
+    if (controllerTls) {
+      for (auto& slot : g_tls_slots) slot = controllerTls->addr;
+      useTls(controllerTls->addr);
+    }
     std::vector<uint8_t> tls_before(g_tls_block, g_tls_block + sizeof g_tls_block);
     g_data_call.clear();
     std::set<uint64_t> covered = g_touch ? std::set<uint64_t>{} : snap_data;
     for (auto* d : memory_dumps(*c.pre))
+      if (in_live(d->addr) && g_memory.fd < 0)
+        for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000)
+          covered.insert(p - g_live + g_exe.base);
+    for (auto* d : controllerInputs)
       if (in_live(d->addr) && g_memory.fd < 0)
         for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000)
           covered.insert(p - g_live + g_exe.base);
@@ -1080,7 +1174,8 @@ int main(int argc, char** argv) {
       g_extra.clear();
       m.unmap();
       for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
-      place_pre(c);
+      auto restoredHeap = place_pre(c);
+      placeNestedControl(controllerInputs, restoredHeap);
       std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
       m.map(snap, heap);
       for (auto [lo, hi] : faulted_in) {  // zeroed again, as the original found them
@@ -1154,6 +1249,9 @@ int main(int argc, char** argv) {
     for (auto [addr, k] : port_faults)
       std::printf("  translation faulted at address %#lx in %lu calls\n", (unsigned long)addr, (unsigned long)k);
   }
+  if (nestedControl)
+    std::printf("nested controller inputs: %lu parent calls, %lu read-only pre blocks\n",
+                (unsigned long)nestedCalls, (unsigned long)nestedBlocks);
   std::printf("%zu calls, %lu integrator jobs submitted (still pending in the recording in %lu calls, %lu words at their "
               "value before the job), %lu calls touched %zu unrecorded heap pages, %zu .data pages not covered, %zu "
               "snapshot pages\n",

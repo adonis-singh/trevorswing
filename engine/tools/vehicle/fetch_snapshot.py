@@ -33,6 +33,8 @@ parser.add_argument("--hook", action="append", default=[], metavar="NAME:RVA",
 parser.add_argument("--calls", type=int, help="Maximum calls per boundary (default limits retained otherwise)")
 parser.add_argument("--build", type=Path, help="Published build directory, resolved and pinned once")
 parser.add_argument("--log-dir", type=Path, help="Retain each native replay's complete output")
+parser.add_argument("--nested-control-inputs", action="store_true",
+                    help="Exit-decision input memory from same-thread nested query pre records")
 args = parser.parse_args()
 if args.log_dir:
     args.log_dir.mkdir(parents=True, exist_ok=True)
@@ -53,6 +55,11 @@ if args.hook:
         HOOKS[name] = (rva, [])
 if args.calls is not None:
     HOOKS = {name: (rva, ["--calls", str(args.calls)]) for name, (rva, _) in HOOKS.items()}
+if args.nested_control_inputs:
+    if not any(int(rva, 16) == 0x164fa10 for rva, _ in HOOKS.values()):
+        parser.error("--nested-control-inputs needs a native exit-decision hook")
+    HOOKS = {name: (rva, [*extra, *(["--nested-control-inputs"] if int(rva, 16) == 0x164fa10 else [])])
+             for name, (rva, extra) in HOOKS.items()}
 if args.build:
     TRACER = (args.build / "engine/tse_vehphys_replay").resolve()
 if not TRACER.is_file():
