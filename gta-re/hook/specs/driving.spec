@@ -76,6 +76,9 @@ hook drv_aa_vfa8 16d7130
   pre regs
   pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   pre task rcx 0x330
+  # Native AA task+1a0 owns helper+10 network (162d445); final dumps can outlive it.
+  pre helper [rcx+0x1a0] 0x28
+  pre np [[rcx+0x1a0]+0x10] 0x240
   pre ped [rcx+0x10] 0x1a00
   pre timer img+0x2e97240 0x40
   pre vehicle [rcx+0x1a8] 0x2000
@@ -85,11 +88,16 @@ hook drv_aa_vfa8 16d7130
   post regs
   post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   post task @rcx 0x330
+  post helper [@rcx+0x1a0] 0x28
+  post np [[@rcx+0x1a0]+0x10] 0x240
 hook drv_aa_vfb0 16df240
   when [rcx+0x10] == [[img+0x434a958]+8]
   pre regs
   pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   pre task rcx 0x330
+  # Native AA task+1a0 owns helper+10 network (162d445); final dumps can outlive it.
+  pre helper [rcx+0x1a0] 0x28
+  pre np [[rcx+0x1a0]+0x10] 0x240
   pre ped [rcx+0x10] 0x1a00
   pre timer img+0x2e97240 0x40
   pre vehicle [rcx+0x1a8] 0x2000
@@ -99,11 +107,16 @@ hook drv_aa_vfb0 16df240
   post regs
   post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   post task @rcx 0x330
+  post helper [@rcx+0x1a0] 0x28
+  post np [[@rcx+0x1a0]+0x10] 0x240
 hook drv_aa_vff0 16df820
   when [rcx+0x10] == [[img+0x434a958]+8]
   pre regs
   pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   pre task rcx 0x330
+  # Native AA task+1a0 owns helper+10 network (162d445); final dumps can outlive it.
+  pre helper [rcx+0x1a0] 0x28
+  pre np [[rcx+0x1a0]+0x10] 0x240
   pre ped [rcx+0x10] 0x1a00
   pre timer img+0x2e97240 0x40
   pre vehicle [rcx+0x1a8] 0x2000
@@ -113,11 +126,16 @@ hook drv_aa_vff0 16df820
   post regs
   post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   post task @rcx 0x330
+  post helper [@rcx+0x1a0] 0x28
+  post np [[@rcx+0x1a0]+0x10] 0x240
 hook drv_aa_vf118 16e0140
   when [rcx+0x10] == [[img+0x434a958]+8]
   pre regs
   pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   pre task rcx 0x330
+  # Native AA task+1a0 owns helper+10 network (162d445); final dumps can outlive it.
+  pre helper [rcx+0x1a0] 0x28
+  pre np [[rcx+0x1a0]+0x10] 0x240
   pre ped [rcx+0x10] 0x1a00
   pre timer img+0x2e97240 0x40
   pre vehicle [rcx+0x1a8] 0x2000
@@ -127,11 +145,15 @@ hook drv_aa_vf118 16e0140
   post regs
   post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   post task @rcx 0x330
+  post helper [@rcx+0x1a0] 0x28
+  post np [[@rcx+0x1a0]+0x10] 0x240
 hook drv_ad_16d43c0 16d43c0
   when [rcx+0x10] == [[img+0x434a958]+8]
   pre regs
   pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   pre task rcx 0x330
+  # Native AD task+168 is its live network player (vehicle-runtime replay audit).
+  pre np [rcx+0x168] 0x240
   pre ped [rcx+0x10] 0x1a00
   pre timer img+0x2e97240 0x40
   pre vehicle [rcx+0x120] 0x2000
@@ -141,11 +163,14 @@ hook drv_ad_16d43c0 16d43c0
   post regs
   post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   post task @rcx 0x330
+  post np [@rcx+0x168] 0x240
 hook drv_ad_16d5ba0 16d5ba0
   when [rcx+0x10] == [[img+0x434a958]+8]
   pre regs
   pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   pre task rcx 0x330
+  # Native AD task+168 is its live network player (vehicle-runtime replay audit).
+  pre np [rcx+0x168] 0x240
   pre ped [rcx+0x10] 0x1a00
   pre timer img+0x2e97240 0x40
   pre vehicle [rcx+0x120] 0x2000
@@ -155,11 +180,14 @@ hook drv_ad_16d5ba0 16d5ba0
   post regs
   post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   post task @rcx 0x330
+  post np [@rcx+0x168] 0x240
 hook drv_ad_16d5bf0 16d5bf0
   when [rcx+0x10] == [[img+0x434a958]+8]
   pre regs
   pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   pre task rcx 0x330
+  # Native AD task+168 is its live network player (vehicle-runtime replay audit).
+  pre np [rcx+0x168] 0x240
   pre ped [rcx+0x10] 0x1a00
   pre timer img+0x2e97240 0x40
   pre vehicle [rcx+0x120] 0x2000
@@ -169,11 +197,14 @@ hook drv_ad_16d5bf0 16d5bf0
   post regs
   post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   post task @rcx 0x330
+  post np [@rcx+0x168] 0x240
 hook drv_ad_16d5c20 16d5c20
   when [rcx+0x10] == [[img+0x434a958]+8]
   pre regs
   pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   pre task rcx 0x330
+  # Native AD task+168 is its live network player (vehicle-runtime replay audit).
+  pre np [rcx+0x168] 0x240
   pre ped [rcx+0x10] 0x1a00
   pre timer img+0x2e97240 0x40
   pre vehicle [rcx+0x120] 0x2000
@@ -183,6 +214,7 @@ hook drv_ad_16d5c20 16d5c20
   post regs
   post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   post task @rcx 0x330
+  post np [@rcx+0x168] 0x240
 
 # Native entry/exit task constructors and callback tables: docs/re-gta/vehicles.md (vehicle-runtime).
 hook drv_enter_pre 165d590

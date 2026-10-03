@@ -1172,3 +1172,28 @@ pose capture changes. Daily MSM2 union remains frozen and unaffected.
 Ground anim_emit12 absent post headers/commands are all actualpreRDX=null/postRAX0;
 the other132 ground pairs and48 dodge pairs have readable output. Exact GPR audit
 uses Ctx's256-byte XMM prefix; no readable destination lost,no spec fix/retake.
+
+## 2026-10-04 00:36 — Native charged-camera counterexample and next network inputs
+
+Reused actual Peter dev/peter_charge_jump,504 frames,script start4166; no capture
+rerun. Its charged Jump starts row223(actual4389). The existing Follow/next-hero
+reader measures next-row224 cut1.793438m,above the unchanged0.24m cap. Entry/next
+dt0.0510844/0.054097 exceed the previous random oracle's0.05 bound. Original pad
+holds A90,where the mixed GTA pad holds A140; this is a native counterexample for
+source diagnosis,not a matched input acceptance reference. All limits unchanged.
+Raw52 original OnEnter/Update/Motion/Follow/HCM boundary calls and8 dt rows221..228
+retain original bytes/address/readability/sequence/TID/QPC in scratch/msm2-harness/
+native-peter-charge-{camera,inputs}.json. Exact12ec730/760 Jump camera callbacks
+were not hooked; no callback-time inputs are inferred from neighboring calls.
+Host-integration received the data and owns its coherent native oracle extension.
+
+Vehicle's native AA replay faults162d445 because its final-snapshot network pointer
+was freed/reused. Next-natural driving.spec adds pre/post AA helper[task+1a0]0x28
+and np[helper+10]0x240,plus AD np[task+168]0x240,on all eight existing player hooks.
+Native pointer/null/readability state will be retained,never repaired from output.
+No hook/filter/cap change,no retake; future call-time snapshots remain uncaptured.
+
+Daily610260/1698001 continues the frozen2769-hook MSM2 union; run14waiter1652002
+waits for completed publication. Verifier handoff4e7429c6b mergedf9c13a885. Games
+GTA free; no duplicate capture or full-suite job. New-set input audits remain
+preflight,not a completed pin or verification claim.
