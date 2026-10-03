@@ -43,6 +43,10 @@ void TaskReleaseCall(LiftCpu& cpu, uint64_t routine);
 // actual TEB and native allocator/pool/TLS services; publishes encoded pool434a940/key434a948/valid434a938.
 void PedIntelligenceInit(LiftCpu& cpu, uint64_t routine);
 
+// f781a0 factory andf66600/f781e0 intelligence/optional-entry pools. Required native config, allocator,
+// pool and TLS services publish encoded pools4437460/444a2b0 with shared live seed28d2dd4.
+void VehicleIntelligenceInit(LiftCpu& cpu, uint64_t routine);
+
 // d6a5a0 population config limits and13b9040 integer interpolation from live settings+0xa8.
 // Preserves native rounding, uint32 products and live config rereads; actual settings/TLS are required.
 void PopulationConfigInit(LiftCpu& cpu, uint64_t routine);
