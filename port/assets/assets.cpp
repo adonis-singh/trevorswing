@@ -272,6 +272,7 @@ size_t MipBytes(uint32_t dxgi, uint32_t w, uint32_t h, std::string_view path) {
   switch (dxgi) {
     case 71: case 72: case 80: return blocks * 8;              // BC1, BC1 sRGB, BC4
     case 83: case 98: case 99: return blocks * 16;             // BC5, BC7, BC7 sRGB
+    case 61: return size_t(w) * h;                             // R8 UNORM (native scalar blue noise)
     case 16: return size_t(w) * h * 8;                         // RG32 float
     case 28: case 29: return size_t(w) * h * 4;                // RGBA8, RGBA8 sRGB
   }
