@@ -40,7 +40,10 @@
 // (+0x5f0), to ledge (+0x5f8) and anim to wall run (+0x630), and WallGrasp's attacks (TM +0x1c0, +0x1f8, +0x170),
 // perch (+0x260) and wall jumps (+0x2c8 0x1111fe0, +0x158 0x1108580). WallGrasp on the host: no grasp of vehicles
 // (as the crawl entry; their transforms are not followed), the traversal tracker arm 0xf31110,
-// the effect 0xaa3f038b, HeroMoverManager's feet and the [cache+0x140] push are no-ops.
+// the effect 0xaa3f038b, HeroMoverManager's feet and the [cache+0x140] push are no-ops. Systems the host does not
+// have, so their calls are no-ops in every state: HeroTargetTrackerGame ([cache+0x140]: 0xf2b370 / 0xf2b220 offset
+// its targeting origin by +0x2e60), the mover's platform component (+0x740: 0x3533ce0 re-arms or clears the
+// platform link, 0x35357e0 / 0x119f190 attach; no moving platforms), IK, look-at ([cache+0x2c8], [cache+0x2f8]).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>

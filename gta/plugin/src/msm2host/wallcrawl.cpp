@@ -17,6 +17,7 @@
 #include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
 #include "msm2/mover_history.h"
+#include "msm2/state_air.h"
 #include "msm2/stick.h"
 #include "msm2/wallcrawl_corner.h"
 #include "msm2/wallcrawl_corner_camera.h"
@@ -671,7 +672,7 @@ struct EnterW final : wc::EnterWorld {
         return m.nextShared == kIdle || m.nextShared == kMove || m.nextShared == kEnter;
     }
     void ActorReset() override;
-    void HeroTimeScale() override {}
+    void HeroTimeScale() override {}  // STAND-IN: HeroMoverManager lift (mover_lift.h, not hosted)
     void DriverOnEnter() override {}
     void DriverOnExit() override {}
     uint32_t ResolveHandle(uint32_t h) override { return h; }
@@ -679,7 +680,9 @@ struct EnterW final : wc::EnterWorld {
     void Look2f8Off() override {}
     void Hero140(const Vec3&) override {}
     void Hero140Off() override {}
-    void Tm113df90() override {}
+    void Tm113df90() override {
+        msm2::state::TmSet(m.tm(), msm2::state::kTmB68, std::bit_cast<uint32_t>(static_cast<float>(m.f->now)));
+    }
     bool GraphA0() override { return true; }
     bool GraphA8() override { return m.graphA8(); }
     bool CylinderValid() override { return false; }
@@ -758,7 +761,7 @@ struct SharedW final : wc::SharedWorld {
     bool PrevWasPerch() override { return false; }
     Mat4 ActorTransform() override { return m.hm.actor; }
     void HmmFeet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
-    void HmmF38(float) override {}
+    void HmmF38(float) override {}  // STAND-IN: HeroMoverManager lift (mover_lift.h, not hosted)
     void ExitEvent() override {}
     void HmmMoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
     void CameraBlend() override {}
@@ -832,7 +835,7 @@ struct SharedW final : wc::SharedWorld {
         return m.graph.ByHandle(m.graph.Request(a, blend)) != nullptr;
     }
     bool AddConstraint(uint32_t*) override { return false; }  // no MoverConstraintPosition
-    void MoverConstraint(uint32_t) override {}
+    void MoverConstraint(uint32_t h) override { m.mv().constraint = h; }
     void ReleaseHandle(uint32_t* h) override { *h = 0; }
     void CustomIkHold(bool) override {}
     void TraversalTrackerClear() override {}
@@ -1107,9 +1110,9 @@ struct ExitW : Base {
     wc::RootMotion GraphRootMotion() override { return m.clipSoFar(); }
     bool GraphA0() override { return true; }
     bool GraphA8() override { return m.graphA8(); }
-    void Hero10ba850() override {}
+    void Hero10ba850() override {}  // STAND-IN: HeroMoverManager lift (mover_lift.h, not hosted)
     void HeroVelocity(const Vec3& v) override { m.exitVel = v; }
-    void HeroSpeed(float) override {}
+    void HeroSpeed(float) override {}  // STAND-IN: HeroMoverManager lift (mover_lift.h, not hosted)
     bool HasHero() override { return true; }
     void MoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
     void MoverModes(int32_t m628, int32_t m624) override {
@@ -1274,7 +1277,7 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     void MoverMode(int32_t m628) override { m.mv().actorMode = uint32_t(m628); }
     void MoverPose(const Vec3& disp, const Mat3& rot) override { m.movePose(disp, rot, true); }
     bool HasHmm() override { return true; }
-    void HmmSpeed(float) override {}
+    void HmmSpeed(float) override {}  // STAND-IN: HeroMoverManager lift (mover_lift.h, not hosted)
     void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
     float TimeInPhase() override { return m.graph.LayerTime(0); }
     bool HeroConfigB0(float* v) override {
@@ -1335,7 +1338,7 @@ struct FromWallRunW final : wc::FromWallRunWorld {
         return true;
     }
     void BodySize(float, float, float) override {}  // STAND-IN: no capsule (MoverBodySize, HMM vf+0x80)
-    void HmmCapsule(float) override {}
+    void HmmCapsule(float) override {}  // STAND-IN: HeroMoverManager lift (mover_lift.h, not hosted)
     void HeroMove(const Vec3&) override {}  // STAND-IN: HeroMoverManager
     float AnimTime() override { return m.graph.LayerTime(0); }
     wc::RootMotion GraphRootMotion(float t0, float t1) override { return toRoot(m.anim.rootMotion(current(), t0, t1)); }
@@ -1349,7 +1352,7 @@ struct FromWallRunW final : wc::FromWallRunWorld {
     void GroundProcClear() override {
         if (m.hm.crawling) m.hm.surface.off = 0;
     }
-    void HmmExit() override {}
+    void HmmExit() override {}  // STAND-IN: HeroMoverManager lift (mover_lift.h, not hosted)
     // ---- driver
     void DriverOnEnter() override { wc::BaseOnEnter(m.fromD, mw); }
     void CameraFromWallRun() override {
@@ -1551,7 +1554,7 @@ struct GraspW final : wc::GraspHunterCalls, wc::GraspBatchCalls, wc::GraspCheckC
         msm2::mover::Move(m.mv(), disp, facing, false, false, m.hm);  // 0x119e880 passes turn 0, snap 0
     }
     float FeetReach() override { return 0.0f; }  // no HeroMoverManager feet
-    void Feet(const Vec3&) override {}
+    void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager lift (mover_lift.h, not hosted)
     void Push(const Vec3&) override {}
     // ---- CheckTransitions
     const wc::GraspConfig& Config() override { return m.t->grasp; }
