@@ -285,7 +285,7 @@ def engine_checks(directory: Path, frames: list[int]) -> dict:
     limits, over, unknown, facing = camera_limits(limit_path), [], set(), []
     from sbs_host import graph_trace
     graph_dir = directory / "inputs/anim/graph"
-    names = graph_trace.class_names(graph_dir if graph_dir.is_dir() else graph_trace.GRAPH)
+    names = graph_trace.class_names(graph_dir if graph_dir.is_dir() else graph_trace.GRAPH, cfg["hero"])
     limit_data = json.loads(limit_path.read_text())
     msm2_facing = limit_data["swing_facing"]
     camera = lambda s: (np.array([float(rows[s]["c" + k]) for k in "xyz"]),

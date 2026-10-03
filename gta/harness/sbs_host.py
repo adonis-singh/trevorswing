@@ -1073,15 +1073,7 @@ def msm2seedgraph(sdir: Path, row: int, enter_hook: str, out: Path) -> None:
         for label in ("seed_vhdr", "seed_vtab", "seed_tags"):
             if label not in entry_dumps or not entry_dumps[label].ok:
                 raise RuntimeError(f"{sdir}: row {row}: missing/unreadable {label}")
-    # Class record words 0/12 in the hero's TSAG0003 (graph_trace.layers uses the same layout).
-    data = (ROOT / "data/anim/graph" / f"{info['hero']}.tsag").read_bytes()
-    if data[:8] != b"TSAG0003":
-        raise RuntimeError("graph seed: unsupported animset format")
-    layers, off = {}, 12
-    for _ in range(struct.unpack_from("<I", data, 8)[0]):
-        w = struct.unpack_from("<20I", data, off)
-        layers[w[0]] = w[12]
-        off += 84 + struct.unpack_from("<I", data, off + 80)[0]
+    layers = graph_trace.layers(ROOT / "data/anim/graph", info["hero"])
     pending, requests, queries, baselines, advances = {}, [], [], [], []
     variables, writes = {}, []
     for c, hook, ds, r in calls:
@@ -1209,7 +1201,7 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
             "--camera", *map(str, camera), *extra]
     # Record the actual seed and inputs before starting; aborted candidates also need reproducible evidence.
     paths = [Path(p) for p in cmd if (ROOT / p).is_file()]
-    paths += [Path(__file__).resolve(), pad, ROOT / "data/engine/cache/clips.tsc",
+    paths += [Path(__file__).resolve(), pad,
               ROOT / "data/gta/tuning/high_swings.tst", ROOT / cfg["msm2"] / "session.json",
               ROOT / "data/engine/ipl_active.txt", ROOT / "data/gta/volumes/gta_swing_volumes_v1.tsvol"]
     paths += sorted((ROOT / "data/anim/graph").glob("*"))

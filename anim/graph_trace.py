@@ -35,17 +35,62 @@ def baked(graph_dir: Path = GRAPH) -> dict[int, tuple[int, int]]:
     return out
 
 
-def layers(graph_dir: Path = GRAPH) -> dict[int, int]:
-    """class hash -> layer (class record words 0 and 12 in peter.tsag)."""
-    b = (graph_dir / "peter.tsag").read_bytes()
+def class_records(graph_dir: Path = GRAPH, hero: str = "peter"):
+    """Native TSAG0003 words/node blobs (anim/graph_data.py); no GTA bake or clip cache."""
+    if hero not in ("peter", "miles"):
+        raise ValueError(f"unknown graph hero: {hero}")
+    b = (graph_dir / f"{hero}.tsag").read_bytes()
     assert b[:8] == b"TSAG0003", b[:8]
     (n,) = struct.unpack_from("<I", b, 8)
-    o, out = 12, {}
+    o = 12
     for _ in range(n):
         w = struct.unpack_from("<20I", b, o)
         (size,) = struct.unpack_from("<I", b, o + 80)
-        out[w[0]] = w[12]
+        if o + 84 + size > len(b):
+            raise ValueError(f"truncated {hero} graph class {w[0]:08x}")
+        yield w, memoryview(b)[o + 84:o + 84 + size]
         o += 84 + size
+
+
+def layers(graph_dir: Path = GRAPH, hero: str = "peter") -> dict[int, int]:
+    """class hash -> native layer (class record words 0 and 12)."""
+    return {w[0]: w[12] for w, _ in class_records(graph_dir, hero)}
+
+
+def native_grid(graph_dir: Path = GRAPH, hero: str = "peter") -> dict[int, tuple[int, int]]:
+    """Native X/Lean bindings for comparison. X uses bake_classes.x_var's documented diagnostic priority."""
+    # Name hashes from crc32_name; node sizes/binding targets from ClassDef and Graph::SetInstanceVar.
+    priority = (0x31b78a49, 0x14049a0b, 0xfc348363, 0x4c4ff823, 0x76830dab, 0xe2320803, 0xe205dc76)
+    lean = 0xf8d44865
+    sizes = (0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68)
+    out = {}
+    for w, blob in class_records(graph_dir, hero):
+        if w[12] != 0:
+            continue
+        off, axes, fields = 0, set(), {}
+        for _ in range(w[5]):
+            kind = blob[off + 4]
+            if kind >= len(sizes) or not sizes[kind] or off + sizes[kind] > len(blob):
+                raise ValueError(f"invalid {hero} class {w[0]:08x} node at {off:#x}")
+            if kind in (5, 9):
+                axes.add(off + (0x30 if kind == 5 else 0x2c))
+            off += sizes[kind]
+        for i in range(w[6]):
+            h, _, target, flags = struct.unpack_from("<IHHB", blob, w[7] + 12 * i)
+            targets = []
+            if flags & 1:
+                pos = target * 4
+                while (target := struct.unpack_from("<H", blob, pos)[0]) != 0:
+                    targets.append(target)
+                    pos += 2
+            elif target:
+                targets.append(target)
+            for target in targets:
+                if target & 0x8000 or target * 4 + 4 > len(blob):
+                    raise ValueError(f"unsupported {hero} class {w[0]:08x} binding target {target:#x}")
+                fields[target * 4] = h
+        blends = {h for field, h in fields.items() if field in axes}
+        out[w[0]] = (next((h for h in priority if h in blends), 0), lean if lean in fields.values() else 0)
     return out
 
 
@@ -90,16 +135,16 @@ def pre_calls(sdir: Path, names: set[str]):
             o += ln
 
 
-def class_names(graph_dir: Path = GRAPH) -> dict[int, str]:
-    return {int(h, 16): n.lower() for h, n in (l.rstrip("\n").split("\t") for l in open(graph_dir / "peter_classes.tsv"))}
+def class_names(graph_dir: Path = GRAPH, hero: str = "peter") -> dict[int, str]:
+    return {int(h, 16): n.lower() for h, n in (l.rstrip("\n").split("\t") for l in open(graph_dir / f"{hero}_classes.tsv"))}
 
 
-def msm2_graph(sdir: Path, graph_dir: Path = GRAPH) -> dict[int, tuple[int, dict[int, float]]]:
+def msm2_graph(sdir: Path, graph_dir: Path = GRAPH, hero: str = "peter") -> dict[int, tuple[int, dict[int, float]]]:
     """recording frame -> (class hash, every variable set so far on the swing's graph: hash -> float value), from
     the first layer-0 swing request on. The class is the latest recorded layer-0 request on the swing's graph (the
     swing processor's, or another state's entry request such as the jump OnEnter's release class); int variables
     (SwingRelease_Mirror) are absent."""
-    layer = layers(graph_dir)
+    layer = layers(graph_dir, hero)
     by_frame: dict[int, list] = {}
     for name, frame, r, ret in pre_calls(sdir, {"anim_request", "anim_setvar"}):
         by_frame.setdefault(frame, []).append((name, r, ret))

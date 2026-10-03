@@ -845,3 +845,24 @@
  705..708 rejects clip while graph_class stays unchanged; missing/zero-playing700 rejected. Caption uses
   actual native_playback_class. Evidence resume/native-playback-reader/{check.log,results.json}.
   Python compile/diff PASS. Game integration/shared actual output remains lead-owned and pending.
+
+## 2026-10-03 — Native graph metadata for both heroes
+
+- Standalone reference reads native TSAG class/node/binding records and per-hero names. Diagnostic X
+  uses the existing blend/select binding priority; Lean uses the actual bound hash. Default Peter plugin
+  readers remain compatible. Shared layers reader also replaces the duplicate predecessor parser.
+  Native comparison no longer requires peter_clips.tsv or a Miles GTA bake; it checks the selected hero's
+  graph/name/session fingerprints and rejects a reference whose recorded hero differs.
+- All768 existing Peter bake-grid entries exactly equal native metadata. Installed native layer0 counts
+  Peter2549/Miles2957,312/455 classes with X/Lean; no unknown node/binding types. Actual Miles swing_walls
+  (pinned1003-0354) resolves1286 graph frames/40 classes/1008 observed float-axis values,0 unknown classes.
+  No clips baked/runtime caches edited. Invalid hero and wrong-reference-hero negatives reject.
+- Actual publishedc4ab61d68 third-entry Game run:all58 native played-class rows parse; unchanged state/
+  class/clip/vars/path/energy within,velocity69517/57 andpitch69029/58 fail. Pose58/prior exact,playing56
+  from the then-current zero-weight Current gap (lead's later correction chooses the positive predecessor).
+  Headless draws0/unrendered stay unavailable. Re-reading with native metadata leaves every channel/check
+  identical. Exact retained binary/pad/launch:resume/native-third-game; no image/READY.
+- Future standalone manifests omit the unused clips.tsc fingerprint; original launches retain their
+  genuine input hashes. Python compile/diff PASS. Metadata inventory/check and actual Miles parsing logs
+  under resume/native-grid. Native Game rendering is now independently checked by the renderer owner;
+  full seeded native comparison remains next, with unchanged geometry/request/tracker and real images.

@@ -266,13 +266,14 @@ def engine_sides(outdir: Path) -> tuple[dict, dict, int, int, dict]:
     if invocation.get("returncode") != 0:
         raise RuntimeError(f"engine launch did not succeed: {invocation.get('returncode')}")
     cfg = invocation["config"]
-    if cfg.get("hero") != "peter":
-        raise RuntimeError("standalone graph reference metadata currently covers Peter only")
+    hero = cfg.get("hero")
+    if hero not in ("peter", "miles"):
+        raise RuntimeError(f"unknown standalone graph hero: {hero}")
     # Native graph replay still reads shared cache files; do not reinterpret a saved launch after replacement.
     graph_dir = outdir / "inputs/anim/graph"
     if not graph_dir.is_dir():
         graph_dir = graph_trace.GRAPH
-    needed = {"peter.tsag", "peter_classes.tsv", "peter_clips.tsv", "session.json"}
+    needed = {f"{hero}.tsag", f"{hero}_classes.tsv", "session.json"}
     checked = set()
     for name, sha in invocation["sha256"].items():
         path = Path(name)
@@ -284,14 +285,16 @@ def engine_sides(outdir: Path) -> tuple[dict, dict, int, int, dict]:
     if checked != needed:
         raise RuntimeError(f"missing comparison input fingerprints: {sorted(needed - checked)}")
     sdir = sbs_host.ROOT / cfg["msm2"]
+    if json.loads((sdir / "session.json").read_text()).get("hero") != hero:
+        raise RuntimeError(f"MSM2 reference hero differs from standalone {hero}")
     _, s0 = sbs_host.msm2_export(sdir)
     erows, turn = sbs_host.gta_turn(cfg)
     recorded = sbs_host.msm2_rec(sdir)
     cams = {int(r["frame"]) - s0: r for r in csv.DictReader(open(recorded[0]))}
     anchors = {int(r["frame"]) - s0: sbs_host.gta_point(r, "")
                for r in csv.DictReader(open(recorded[6]))}
-    graph = {f - s0: g for f, g in graph_trace.msm2_graph(sdir, graph_dir).items()}
-    grid, names = graph_trace.baked(graph_dir), graph_trace.class_names(graph_dir)
+    graph = {f - s0: g for f, g in graph_trace.msm2_graph(sdir, graph_dir, hero).items()}
+    grid, names = graph_trace.native_grid(graph_dir, hero), graph_trace.class_names(graph_dir, hero)
     dts = sbs_host.msm2_dts(cfg)
     rows = {int(r["frame"]): r for r in csv.DictReader(open(outdir / "frames.csv"))}
     variables = {}
