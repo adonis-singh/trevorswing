@@ -81,6 +81,7 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
     VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     f12.pNext = &f13;
     f12.descriptorIndexing = VK_TRUE;
+    f12.timelineSemaphore = VK_TRUE;
     f12.runtimeDescriptorArray = VK_TRUE;
     f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
     f12.descriptorBindingPartiallyBound = VK_TRUE;

@@ -13,7 +13,7 @@ struct RenderDevice {
     uint32_t queueFamily;
 };
 // Actual device lifetime, independent of scene loading. Enables the native shader
-// features including buffer device addresses. Pass window-required instance
+// features including buffer device addresses and timeline semaphores. Pass window-required instance
 // extensions before creation if this device will present to a window later.
 class GraphicsDevice {
 public:

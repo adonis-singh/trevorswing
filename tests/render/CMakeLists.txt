@@ -106,6 +106,10 @@ target_include_directories(gpu_buffer_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/sr
 target_compile_options(gpu_buffer_test PRIVATE -Wno-missing-field-initializers)
 target_link_libraries(gpu_buffer_test PRIVATE tse_render)
 add_test(NAME gpu_buffer_test COMMAND gpu_buffer_test)
+add_executable(gpu_queue_test gpu_queue_test.cpp)
+target_link_libraries(gpu_queue_test PRIVATE tse_render)
+add_test(NAME gpu_queue_test COMMAND gpu_queue_test)
+set_tests_properties(gpu_queue_test PROPERTIES TIMEOUT 60)
 
 find_package(X11 QUIET)
 add_executable(platform_executor_test platform_executor_test.cpp)

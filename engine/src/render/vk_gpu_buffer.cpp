@@ -115,7 +115,7 @@ public:
         visibility(range,true);
         if(!--maps){vkUnmapMemory(dev,memory);mapped=nullptr;}
     }
-    vk::BufferView view() const {return {buffer,offset,length};}
+    vk::BufferView view() const {return {buffer,offset,length,dev};}
 private:
     void validate(uint32_t subresource,const GpuRange* range) const {
         require(subresource==0,"GPU buffer: invalid subresource");
