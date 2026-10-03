@@ -90,7 +90,7 @@ class Clips {
 };
 // A hero's animset stack, in lookup order (anim/graph_data.py STACKS).
 std::vector<std::string> Animsets(std::string_view hero);
-// A hero's body model, whose skeleton (pose::Rig) the hero's clips pose.
+// A hero's default worn model, whose skeleton (pose::Rig) the hero's clips pose.
 std::string HeroModel(std::string_view hero);
 
 constexpr uint32_t kTagAny = 0xfe3ea8d6;

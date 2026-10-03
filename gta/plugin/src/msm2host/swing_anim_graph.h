@@ -53,7 +53,9 @@ public:
     // dir: data/anim/graph (<hero>.tsag from anim/graph_data.py, swinganims.tsal from anim/swing_anim_list.py);
     // msm2Dir: the MSM2 install, whose hero model and animsets supply native poses and root motion; hero:
     // "peter" or "miles". The GTA adapter current() loads <hero>_clips.tsv only when called.
-    GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero);
+    // model: chosen suit's primary .model, with its actual helpers and bind translations; empty uses HeroModel.
+    GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero,
+                   const std::string& model = {});
     // A new hero graph and swing-anim selection state, as at construction. Every traversal entry starts from one: GTA
     // ran no hero graph since the last exit, and a layer left playing would clock the entry's request in sync with it.
     void reset();

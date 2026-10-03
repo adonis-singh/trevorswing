@@ -87,12 +87,13 @@ msm2::tracker::SetFallModeEvent FallModeEventOf(const ag::ClipEvent& e) {
     return out;
 }
 
-GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero)
+GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero,
+                               const std::string& model)
     : data_(ag::Data::Load(dir + "/" + hero + ".tsag")),
       graph_(data_, picker()),
       bakedPath_(dir + "/" + hero + "_clips.tsv"),
       archives_(msm2Dir),
-      rig_(archives_.Extract(ag::HeroModel(hero))),
+      rig_(archives_.Extract(model.empty() ? ag::HeroModel(hero) : model)),
       clips_(archives_, ag::Animsets(hero), rig_),
       character_(hero == "peter" ? kPeter : kMiles),
       list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())) {

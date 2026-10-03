@@ -1109,8 +1109,10 @@ std::vector<std::string> Animsets(std::string_view hero) {
 }
 
 std::string HeroModel(std::string_view hero) {
-  if (hero == "peter") return R"(characters\hero\hero_spiderman\hero_spiderman_body.model)";
-  if (hero == "miles") return R"(characters\hero\hero_spiderman_milesmorales\hero_spiderman_milesmorales.model)";
+  // Default worn models, rather than the source models whose bone translations the animsets were authored on.
+  // ground-outputs modifier +0x54 identifies Peter's base model; the suit catalogue resolves Miles' base likewise.
+  if (hero == "peter") return R"(characters\hero\hero_spiderman_base\hero_spiderman_base.model)";
+  if (hero == "miles") return R"(characters\hero\hero_spiderman_miles_base\hero_spiderman_miles_base.model)";
   Fail("no model for this hero");
 }
 
