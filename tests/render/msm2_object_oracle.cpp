@@ -27,6 +27,10 @@ int main() {
     std::mt19937 rng(59);
     constexpr uint32_t special[]{0,0x80000000,1,0x80000001,0x7fffff,0x800000,0x38000000,0x3f000000,
         0xbf000000,0x3f800000,0xbf800000,0x477fe000,0x7f800000,0xff800000,0x7fc00000,0x7f800001,0xffc12345};
+    const uint32_t previousCsr=simd::getcsr();
+    for(uint32_t mode:{0u,0x8040u}) {
+    simd::setcsr((previousCsr&~0x8040u)|mode);
+    rng.seed(59);
     for(size_t n=0;n<200000;++n) {
         auto value=[&]() { return std::bit_cast<float>(n<2048?special[rng()%std::size(special)]:uint32_t(rng())); };
         tse::Msm2Matrix matrix;
@@ -44,7 +48,7 @@ int main() {
         for(size_t byte=0;byte<native.size();++byte) {
             ++initChecks;
             if(native[byte]==ported[byte]) continue;
-            if(failures++<12) std::printf("initialize case %zu byte %zx: port%02x native%02x\n",n,byte,ported[byte],native[byte]);
+            if(failures++<12) std::printf("initialize csr%x case %zu byte %zx: port%02x native%02x\n",mode,n,byte,ported[byte],native[byte]);
         }
         // Alternate native initialization and arbitrary placed inputs, covering optional model/volume fields.
         if(n&1) {
@@ -73,10 +77,12 @@ int main() {
         for(size_t word=0;word<result.size();++word) {
             ++packChecks;
             if(result[word]==expected[word]) continue;
-            if(failures++<12) std::printf("pack case %zu word %zu: port%08x native%08x\n",n,word,result[word],expected[word]);
+            if(failures++<12) std::printf("pack csr%x case %zu word %zu: port%08x native%08x\n",mode,n,word,result[word],expected[word]);
         }
     }
-    std::printf("objects: 200000 cases, %zu initialization bytes, %zu GPU words, %zu mismatches\n%s\n",
+    }
+    simd::setcsr(previousCsr);
+    std::printf("objects: 400000 cases (both FTZ/DAZ modes), %zu initialization bytes, %zu GPU words, %zu mismatches\n%s\n",
                 initChecks,packChecks,failures,failures?"FAIL":"PASS");
     return failures?1:0;
 }
