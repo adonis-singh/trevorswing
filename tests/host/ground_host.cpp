@@ -188,7 +188,7 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
 // Full host path: TM input, tracker, hunters, state dispatch, mover job and camera, without GTA locomotion.
 void traversalScenario(const char* tuning, const char* graph, bool jump) {
   Floor floor;
-  GraphSwingAnim anim(graph);
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   auto traversal = makePorted(tuning, anim);
   Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 50.0f, 0.0f, 0.0f};
   seed.ground = true;
