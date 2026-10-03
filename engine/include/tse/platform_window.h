@@ -91,6 +91,10 @@ public:
     WindowDisplay display() const;
     WindowState state() const;
     void warpPointer(float x,float y);
+    // Confines motion while this window has mouse focus; nullopt releases it.
+    // Client-coordinate conversion and native ClipCursor state remain boot-owned.
+    void mouseRectangle(std::optional<WindowRect>);
+    std::optional<WindowRect> mouseRectangle() const;
     // SDL window-coordinate units, relative to its top-level client origin.
     std::array<int,2> clientToScreen(int x,int y) const;
     std::array<int,2> screenToClient(int x,int y) const;

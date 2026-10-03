@@ -192,6 +192,19 @@ WindowState PlatformWindow::state() const {
             SDL_GetKeyboardFocus()==impl_->window,SDL_GetMouseFocus()==impl_->window,bool(flags&SDL_WINDOW_MOUSE_CAPTURE)};
 }
 void PlatformWindow::warpPointer(float x,float y) {mainThread();SDL_WarpMouseInWindow(impl_->window,x,y);}
+void PlatformWindow::mouseRectangle(std::optional<WindowRect> rectangle) {
+    mainThread();SDL_Rect r{};
+    if(rectangle) {
+        if(rectangle->width<=0||rectangle->height<=0)throw std::invalid_argument("empty mouse confinement rectangle");
+        r={rectangle->x,rectangle->y,rectangle->width,rectangle->height};
+    }
+    checked(SDL_SetWindowMouseRect(impl_->window,rectangle?&r:nullptr),"SDL mouse confinement");
+}
+std::optional<WindowRect> PlatformWindow::mouseRectangle() const {
+    mainThread();const auto* r=SDL_GetWindowMouseRect(impl_->window);
+    if(!r)return std::nullopt;
+    return WindowRect{r->x,r->y,r->w,r->h};
+}
 std::array<int,2> PlatformWindow::clientToScreen(int x,int y) const {
     const auto r=rectangle();return {coordinate(int64_t(r.x)+x),coordinate(int64_t(r.y)+y)};
 }

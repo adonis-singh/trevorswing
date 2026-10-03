@@ -180,12 +180,30 @@ int main(int argc,char** argv) try {
     const auto state=window.state();demand(state.keyboardFocus&&state.mouseFocus&&!state.hidden,"focused window state");
     video.captureMouse(true);demand(window.state().mouseCaptured,"mouse capture state");
     video.captureMouse(false);demand(!window.state().mouseCaptured,"mouse capture release");
+    // Server-generated relative motion must hit the real platform barrier.
+    // Absolute warps deliberately bypass X11 barriers and cannot prove confinement.
+    const WindowRect confinement{10,12,70,50};window.mouseRectangle(confinement);
+    const auto requested=window.mouseRectangle();
+    demand(requested&&requested->x==10&&requested->y==12&&requested->width==70&&requested->height==50,"mouse confinement request");
+    window.warpPointer(30,30);XSync(xDisplay,False);
+    while(PlatformWindow::pollEvent()){}
+    demand(XTestFakeRelativeMotionEvent(xDisplay,300,300,CurrentTime),"X11 confined relative motion");XSync(xDisplay,False);
+    ::Window pointerRoot,pointerChild;int pointerRootX,pointerRootY,pointerX,pointerY;unsigned pointerMask;
+    demand(XQueryPointer(xDisplay,xWindow,&pointerRoot,&pointerChild,&pointerRootX,&pointerRootY,&pointerX,&pointerY,&pointerMask),"X11 confined pointer");
+    demand(pointerX>=10&&pointerX<80&&pointerY>=12&&pointerY<62,"server pointer escaped confinement");
+    window.mouseRectangle(std::nullopt);demand(!window.mouseRectangle(),"mouse confinement release");
+    demand(XTestFakeRelativeMotionEvent(xDisplay,10,10,CurrentTime),"X11 released relative motion");XSync(xDisplay,False);
+    int releasedX,releasedY;
+    demand(XQueryPointer(xDisplay,xWindow,&pointerRoot,&pointerChild,&pointerRootX,&pointerRootY,&releasedX,&releasedY,&pointerMask),"X11 released pointer");
+    demand(releasedX==pointerX+10&&releasedY==pointerY+10,"server pointer stayed confined after release");
+    invalid=false;try{window.mouseRectangle(WindowRect{0,0,0,20});}catch(const std::invalid_argument&){invalid=true;}
+    demand(invalid,"empty confinement rectangle accepted");
     video.setCursor(video.defaultCursor());video.cursorVisible(false);demand(!video.cursorVisible(),"cursor hide");
     video.cursorVisible(true);demand(video.cursorVisible(),"cursor show");
     const auto before=video.pointer(true);video.warpGlobal(before.x+7,before.y+11);XSync(xDisplay,False);
     const auto after=video.pointer(true);demand(after.x==before.x+7&&after.y==before.y+11,"global pointer warp");
     window.hide();demand(SDL_GetWindowFlags(static_cast<SDL_Window*>(window.handle()))&SDL_WINDOW_HIDDEN,"window hide");
     window.show();demand(!(SDL_GetWindowFlags(static_cast<SDL_Window*>(window.handle()))&SDL_WINDOW_HIDDEN),"window show");
-    std::printf("platform_window_test: 6 real presented frames, %llu RGB bytes/0; resize/image replacement/retained frame/UI, owned windows,event wait,cursor/focus/capture,coordinates/keyboard/icon PASS\n",static_cast<unsigned long long>(checked));
+    std::printf("platform_window_test: 6 real presented frames, %llu RGB bytes/0; resize/image replacement/retained frame/UI, owned windows,event wait,cursor/focus/capture/confinement,coordinates/keyboard/icon PASS\n",static_cast<unsigned long long>(checked));
     return 0;
 } catch(const std::exception& e){std::fprintf(stderr,"platform_window_test: %s\n",e.what());return 1;}
