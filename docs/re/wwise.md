@@ -132,6 +132,12 @@ under the node; a play action's transition time is a fade-in. Each audio frame a
 chain from the nearest node's output bus. Media come from the bank or, streamed, from the
 asset `0xE000000000000000 | media id`. The mix resamples linearly by pitch and puts mono on both channels at -3 dB.
 
+Only voices whose bus chain ends on init's "System" device 3859886410 (plugin 0x00AE0007) are mixed. init has
+three more devices: Wwise Motion 1156359885 (0x01FB0007, the controller's haptics; its top bus is 991002117),
+Controller Speaker 1334442663 (0x00B30007) and No Output 2317455096 (0x00B50007). In the 14 hero banks 1,270
+sounds go to Wwise Motion, among them all 517 Seismix 0x00830402 and 14 0x00840402 sounds; the other 20,089 go to
+System through master 2392784291.
+
 Continuous containers (20 in the hero banks, all random, most looping forever; transition modes 0 none x1, 1
 crossfade amp x9, 2 crossfade power x3, 5 trigger rate x7) play a chain of children per post. Traced:
 - The continuation item (40 bytes, the PBI's list at +0x388) is {container, CAkRandomInfo*, loop state, ..}; the
@@ -149,13 +155,14 @@ accurate), the transition time before it with a linear crossfade (amp; power als
 that long after it (delay) or after its start (trigger rate). A child that renders nothing (a source plugin) ends
 its chain. Stop actions end the chains under their target.
 
-Not ported, counted by `Player::skipped`: source plugins (SoundSeed Woosh 0x00780002, Sine 0x00640002, company
-64's 0x00830402 and 0x00840402), media with more than 2 channels (downmix), game parameter
+Not ported, counted by `Player::skipped`: the output to the other devices, source plugins (SoundSeed Woosh
+0x00780002, Sine 0x00640002), media with more than 2 channels (downmix), game parameter
 actions and RTPC curves, set/reset actions on buses, HDR (every hero sound reaches the speakers through HDR bus
 3587590657: threshold 0, ratio 2, release 0.05 s), ducking, fade curves other than linear (applied at once),
 attenuation and positioning, effects. Node props with a range still use the mean of the range. The 0x00830402
 sounds name a CAkFxCustom with a 774-byte block of synthesis parameters (frequencies, gains, envelopes) and no
-media: Sony's Seismix synthesizer (company 64), registered in .data at 0xaab78f8 (create 0x4f08bc0, params
+media: Sony's Seismix haptics synthesizer (company 64; source plugin vtable 0x8c4fee0, Init 0x4f0c640, Execute
+0x4f0c480, GetDuration 0), registered in .data at 0xaab78f8 (create 0x4f08bc0, params
 0x4f08c20; allocations tagged `...\wws_gattaca\acx\sdk\plugins\akw2\factory\seismix_plugin.cpp`); 0x00840402 at
 0xaab7818 (create 0x4f087f0, params 0x4f08850) is its sibling from the same factory. SoundSeed Woosh 0x00780002
 registers at 0xaaaf718 (create 0x4e71ef0, params 0x4e73100).
@@ -193,6 +200,7 @@ after each equal. Planted changes (shuffle's minimum avoid list, the walk's star
 take's audio.wav clock) to `data/audio/takes/<session>.tsv`; `wwise_take_render` plays them through the Player
 from `init` and the 14 banks into a wav. dev/abilities_ground (925 posts, 185 s): the hero sounds' bursts fall
 where the take's do; continuous container 358944329 (crossfade amp, 1 s, forever) starts 23 times, each ended by
-the take's stops, the longest running children 2-8 from 112 to 128 s; 202856219 (trigger rate) ends at its source
-plugin child. The take also has the city bed and the skipped sounds, and ours is 15 dB louder on average
-(mean -18.8 dB against -33.5, clipping; -17.2 before bus volumes) with no HDR, attenuation or RTPCs.
+the take's stops, the longest running children 2-8 from 112 to 128 s; 202856219 (trigger rate) ends at its child,
+which goes to Wwise Motion. 373 voices go to Wwise Motion (295 Seismix, 78 media). The take also has the city bed,
+and ours is 7.7 dB louder on average (mean -25.8 dB against -33.5, peaks clipping; -18.8 with the Motion voices,
+-17.2 before bus volumes) with no HDR, attenuation or RTPCs.

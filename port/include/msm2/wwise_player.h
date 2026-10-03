@@ -110,9 +110,11 @@ class Player {
   // pitch, a mono one on both channels at -3 dB.
   void RenderFrame(std::span<float, 2 * kFrame> out);
   uint64_t frames() const { return now_; }
-  // What was not ported and did nothing, with counts: sounds from a source plugin (SoundSeed Woosh 0x00780002, Sine
-  // 0x00640002, company 64's 0x00830402 and 0x00840402) or with more than 2 channels (no downmix), continuous containers, game parameter
-  // actions (RTPCs are not ported), set/reset actions on a bus (buses are not ported), and transitions on a curve other than linear (applied at once).
+  // What was not ported and did nothing, with counts: sounds whose bus chain ends on a device other than the speakers
+  // (the controller's haptics: every Seismix sound), sounds from a source plugin (SoundSeed Woosh 0x00780002, Sine
+  // 0x00640002) or with more than 2 channels (no downmix), continuous containers ended by a child that rendered nothing,
+  // power crossfades (played linear), game parameter actions (RTPCs are not ported), set/reset actions on a bus, and
+  // transitions on a curve other than linear (applied at once).
   const std::map<std::string, uint32_t>& skipped() const;
 
  private:

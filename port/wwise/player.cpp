@@ -16,6 +16,10 @@ namespace msm2::wwise {
 
 namespace {
 
+// init's audio device "System" (plugin 0x00AE0007), the speakers; the others are Wwise Motion 1156359885 (the
+// controller's haptics, where every Seismix sound goes), Controller Speaker 1334442663 and No Output 2317455096.
+constexpr uint32_t kSystemDevice = 3859886410;
+
 [[noreturn]] void Fail(const char* what, uint64_t id) {
   std::fprintf(stderr, "msm2 wwise player: %s %llu\n", what, static_cast<unsigned long long>(id));
   std::abort();
@@ -386,6 +390,12 @@ struct Player::Impl {
     Walk{h, gs, &pick, voices}.Play(target, 0, 1);
     const uint64_t now = at;
     for (const Voice& v : voices) {
+      if (const uint32_t device = Device(*v.sound); device != kSystemDevice) {
+        char what[48];
+        std::snprintf(what, sizeof what, "output to device %u, not the speakers", device);
+        ++skipped[what];
+        continue;
+      }
       if ((v.sound->source.plugin & 0xf) != 1) {
         char what[32];
         std::snprintf(what, sizeof what, "source plugin %08x", v.sound->source.plugin);
@@ -472,15 +482,26 @@ struct Player::Impl {
 
   // OutputBusVolume over the sound and its parents, then Volume + BusVolume up the bus chain from the nearest
   // node's output bus to the top, each with its current states.
+  // The output bus: the nearest node's (sound first) nonzero one.
+  const Bus& OutputBus(const Node& sound) const {
+    for (const Node* n = &sound; n; n = h.FindNode(n->base.parent))
+      if (n->base.bus) return h.BusAt(n->base.bus);
+    Fail("sound without an output bus", sound.id);
+  }
+
+  // The audio device at the top of the sound's bus chain.
+  uint32_t Device(const Node& sound) const {
+    const Bus* b = &OutputBus(sound);
+    while (b->parent) b = &h.BusAt(b->parent);
+    return b->device;
+  }
+
   float BusVolume(const Node& sound) const {
     float db = 0;
-    uint32_t bus = 0;
-    for (const Node* n = &sound; n; n = h.FindNode(n->base.parent)) {
+    for (const Node* n = &sound; n; n = h.FindNode(n->base.parent))
       db += PropF(n->base.props, Prop::OutputBusVolume) +
             StateSum(h, n->base.stateGroups, states, {Param::OutputBusVolume});
-      if (!bus) bus = n->base.bus;
-    }
-    for (const Bus* b = &h.BusAt(bus);; b = &h.BusAt(b->parent)) {
+    for (const Bus* b = &OutputBus(sound);; b = &h.BusAt(b->parent)) {
       db += PropF(b->props, Prop::Volume) + PropF(b->props, Prop::BusVolume) +
             StateSum(h, b->stateGroups, states, {Param::Volume, Param::BusVolume});
       if (!b->parent) return db;
