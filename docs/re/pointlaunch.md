@@ -713,7 +713,7 @@ vf131 0x111e330 `(HTM, flags)`, zip onto the targeting's wall target (ported: Tr
    entity matrix `[ent]` (identity 0xa019980 without), unless |f.n| >= 0.95 (0x5325090); line = the handle of
    entity 0x28a8970(comp+0x4c) when it resolves, else lineAlways = comp+0x69; comp vf+0x48 == 0xae9ed10 and
    0xbbbf10(comp) -> [lp] with byte +0x5f == 4: closest point 0x29e7250 / 0x429df0 on the LedgePath curve and
-   HTM vf+0x420 (vf132 0x111ea60, not ported).
+   HTM vf+0x420 (vf132 0x111ea60, ported TransitionZipToSplineCrawl).
 6. id = 0x34d2e50(e+8); the zip targeting's 0x11486d0 (targeting+0x2fc) == id: 0x1142550 clears it.
 7. ZipToWall transition data (init 0x13b25a0): entity 0x13a0d40(id), local target 0x13a0dc0(e+0x34), local
    normal 0x13b2c00(e+0x28), local ref 0x13b2bc0(ref); td+0x80 = 0; td+0x82 as in vf130 step 7 but with
@@ -723,6 +723,35 @@ vf131 0x111e330 `(HTM, flags)`, zip onto the targeting's wall target (ported: Tr
    2 when td+0x82 & 0x60 and EngineAtan2(d.y, LenXZ(d)) x -57.2958 (0x531efd8) > 35 for d = Normalize(e.point -
    HTM `+0x710`).
 8. Request 0xb2564b0; refused -> 0; taken: HeroButtonCache_Consume(HTM+0x60, action or 0x775e96e1, 0.0), 1.
+
+**vf132 0x111ea60, TransitionZipToSplineCrawl** (ported in wall_request.cpp): actor/component
+LedgePathCylinderCrawl 0xb1f8d50 required. Query shape 0x10 with hero physics/actor filters and bit 0
+cleared has a lifetime covering the whole request. Given target point P and axis A:
+- Up query 0xf9c190: closest point on the actor's type-4 curve (8 iterations), else P. Component +0x90
+  resolves a region with transform type 2. Shape membership 0x2df8f30 scales the inverse transform's
+  rows by reciprocal half extents; shapes 1/2/3/4 are box/ellipsoid/cylinder/capsule (height 0.5).
+  On membership, up = region world row 1. D = Normalize(up - (up.A) A), ray P+0.5D -> P-radius D
+  (radius = component +0xa0). A missing ray hit refuses the transition.
+- Without the up region, nearCurve: closest curve point C, V = P-C when component +0xb0 bit 1, else
+  C-P. D = Normalize(V - (V.A) A), ray P-0.5D -> P+0.5D, normal = -D after its hit.
+- Otherwise D = Normalize((TM.Eye-P) - ((TM.Eye-P).A) A), same radius ray as the up branch.
+
+TD entity/point/normal come from the spline actor and ray hit; F82/F83 copy the same launch flags as
+vf131, F80=2. After base clip selection, F82 bit 5 chooses Anim68/6c e07f6bab/a164811e when hero up.y
+is below -0.7 or unordered; for up.y<0.7 and normal.up>0.85, e07f6bab/7288f63b instead. Anim60=0 in
+these overrides. Ceiling normal.y<-0.8 (including unordered) selects 3255674c/45f0577d; floor >0.71
+selects ff52b934 for Anim74; otherwise ba600e21. Surface handle = spline actor.
+
+Reference mode = component +0x9c. With a markup, resolve its line +0x4c again, copy LineAlways +0x69,
+and, with UseForward +0x68, dot(markup forward,A)>0.5 selects mode 1, below -0.5/unordered mode 2.
+The markup owner's id matching ZipTargetId sets TD F85 bits 0/1 and clears the target. Mode 1 uses A,
+mode 2 -A, mode 3 the nearest world tangent, flipped at t>=0.5. Request ZipToWall; query cleanup also
+runs on refused requests and failed rays. vf131 delegates directly and does not consume its button.
+
+39c7be32 shared oracle: 300,000 vf132 cases/0 (218,058 requests; all three branches), 300,000 region
+cases/0 (60,090 boundary, 15,032 NaN/Inf cases), 30,000 complete vf131->vf132 chains/0. Original
+closest spline, tangent, shape, TD builders and animation math run unchanged. Linux/Windows builds
+pass. Four NaN ceiling mismatches in the first 1,000-case run were corrected by matching setb/jae.
 
 Transition data (0xb4, init 0x13b25a0 = point launch init 0x139e3a0 then): `+0x00` type word (.data
 0xb256530), `+0x04` size 0xb4, `+0x88` wall normal in the target entity's space (0x3535910: world direction

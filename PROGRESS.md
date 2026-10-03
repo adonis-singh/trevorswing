@@ -751,3 +751,12 @@ landings, full traversal jump and charged50m arc pass. AnimMotion frame exe orac
 200k cases/800k checks/0 on38e063a9. Evidence docs/log/lead.md and published LastTest.log.
 Missing AllowRun event export, Handspring/default-path coverage, full recording replay
 and user Feel acceptance remain open. No render or acceptance claim.
+
+## 2026-10-03 — Row 60 curve ZipToWall requests (launch-port)
+
+Curve WallFrame and window time-to-target override merged cb53a4c8: curve 100k/0, query 1M/0,
+launch_host 1294/1294; RootHold bit 1 set on all 205 launch motion calls in pinned 1003-0354.
+HTM vf132 + region up/shape query ported in 39c7be32: vf132 300k/0, region shapes 300k/0,
+complete vf131->vf132 chain 30k/0, old vf130/vf131 600k/0; shared Linux/Windows headcheck PASS.
+Evidence data/scratch/launch-port/{wall-curve,spline-crawl,root-hold-1003}. Driver hands/effects,
+ZipToGround and markup gather/host placements remain. No ZipToWall recording or Feel acceptance.
