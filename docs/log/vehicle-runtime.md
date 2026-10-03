@@ -81,3 +81,33 @@ Retarget is already ported; native task/seat/MoVE/IK timing and Game/world boot 
   [vehicle+50]+50 is null at all sampled frames35..1000. Native dd0700/eb6ea0 loses
   the live velocity source; harness ACK next-natural v50/col100/400 +AApreCRT40.
   This identifies missing inputs, not a retroactive correction of recorded outputs.
+
+## 2026-10-03 21:18 — complete CRT call paths and native entry construction
+
+- Shared31fd487279 full veh-traffic-1 ProcessControl:4179 port/native checks0; the
+  former3 vector fourth-lane differences are fixed. Runtime CRT integration, native
+  UCRT exports and vehicle/traffic/simulator relifts must all be present; replacing
+  only the vehicle units kept the3 differences. Native/recorded10345 checks/383
+  failures remain from the existing snapshot and hosted-reference boundaries.
+- The pinned eight-hook job also completes ProcessPhysics10599/0, integrator2859/0
+  and probe14556/0 port/native checks so far. Recorded failures485/846/167 remain;
+  uncovered native paths/pages are still reported. Remaining hooks are running.
+  Logs:data/scratch/vehicle-runtime/control/shared; the single pin is in build.txt.
+- Explicit2479f10 std::memcpy in the integrator recipe bypassed automatic CRT
+  generation. Removed the override; generated native thunk uses liftCrtMemmove at
+  the actual entry RSP. Shared556280164 Linux/Windows PASS. Full integrator replay
+  of this correction is queued separately with the entry API check below.
+- constructEnterTask reuses boot's existing164b4b0/165bf20 translations and native
+  reference registration. Caller owns the aligned0x280-byte task, native stack and
+  parameters; the wrapper supplies exact argument5..9 slots+28..48 and returns RAX.
+  Scheduling/owning-ped assignment remain separate native boundaries. The two float
+  slots retain scalar6/scalar7 names until their semantic roles are resolved.
+- Development100000 null vehicle/reference constructors:300000 return, guarded
+  whole-task and input checks0, using the original unmodified native constructor.
+  Queued806658e7a; shared target check is running in vehicle-entry-check. Non-null
+  reference registration requires boot-created registry state and is not tested by
+  this fixture. Entry/exit lifecycle, native MoVE/IK and Game driving remain open.
+- world-population owns the approved narrow vehicle_physics_replay.cpp fixture/scope
+  change together with its TrafficServices API. Native driving's own reference and
+  critical-section shortcuts also require full-register service bindings; coordination
+  is pending. No new game/render/Feel or whole-session verification claim.
