@@ -1123,7 +1123,8 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
             "--camera", *map(str, camera), *extra]
     # Record the actual seed and inputs before starting; aborted candidates also need reproducible evidence.
     paths = [Path(p) for p in cmd if (ROOT / p).is_file()]
-    paths += [pad, ROOT / "data/gta/tuning/high_swings.tst", ROOT / cfg["msm2"] / "session.json",
+    paths += [Path(__file__).resolve(), pad, ROOT / "data/engine/cache/clips.tsc",
+              ROOT / "data/gta/tuning/high_swings.tst", ROOT / cfg["msm2"] / "session.json",
               ROOT / "data/engine/ipl_active.txt", ROOT / "data/gta/volumes/gta_swing_volumes_v1.tsvol"]
     paths += sorted((ROOT / "data/anim/graph").glob("*"))
     fingerprints = {str(p): hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in paths if (ROOT / p).is_file()}

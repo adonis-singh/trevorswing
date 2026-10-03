@@ -723,3 +723,15 @@
   or comparison rerun. Python syntax/diff checks pass. Evidence scratch/sidebyside/resume/invocation-check.
 - Previous candidate outputs predate this manifest; their configs/logs are retained. This change does not
   retroactively claim exact binary/cache fingerprints for them. Actual next comparison will create its own.
+
+## 2026-10-03 16:17 — Row364 reaches the next missing adapter class
+
+- Anim-blend exported/imported observed predecessor9675a569 (Web_Swing_Reverse_Jump_High,87 frames,
+  GTA roundtrip0deg). One unchanged-geometry/shared4da690f9 candidate88.7 now passes that lookup but aborts
+  next class83701a90 with no baked clip. No further unchanged retry; handed to anim-blend.
+- Actual invocation.json retains row364 native30vars/19tags,exit-6 and clips.tsc SHA256
+ 4a1898b8ad41da56b32e089454bf9b2a858fdfb773b1fc50c7f0e5a35e6b7db5. Provenance now fingerprints the
+  launching reader and actual compatibility clip cache too. Exact report resume/native-second-ready.log;
+  original abort preserved separately. No camera/path/Feel result,game or render.
+- Native standalone acceptance adapter awaits real Game CSV clip/pose/root/audio/graph fields; the current
+  frames.csv plus bone positions cannot establish existing mandatory checks. Lead owns those Game writes.
