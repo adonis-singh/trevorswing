@@ -44,7 +44,13 @@ target_link_libraries(msm2_subset_oracle PRIVATE tse_render)
 add_test(NAME msm2_subset_oracle COMMAND msm2_subset_oracle)
 
 add_executable(msm2_hero_test msm2_hero_test.cpp)
-target_include_directories(msm2_hero_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
+add_custom_command(
+  OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/msm2_targets_test.comp.inc
+  COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -o ${CMAKE_CURRENT_BINARY_DIR}/msm2_targets_test.comp.inc
+          ${CMAKE_CURRENT_SOURCE_DIR}/msm2_targets_test.comp
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/msm2_targets_test.comp)
+target_sources(msm2_hero_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/msm2_targets_test.comp.inc)
+target_include_directories(msm2_hero_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render ${CMAKE_CURRENT_BINARY_DIR})
 target_include_directories(msm2_hero_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)
 target_link_libraries(msm2_hero_test PRIVATE tse_render)
 add_test(NAME msm2_hero_test COMMAND msm2_hero_test)

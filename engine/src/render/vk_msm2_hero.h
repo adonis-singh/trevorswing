@@ -15,7 +15,10 @@ struct HeroFrame {
 struct HeroTargets {
     std::array<std::vector<uint32_t>, 5> colour;
     std::vector<uint32_t> depth;
+    Programs::Targets* resident = nullptr;  // optional GPU targets; colour/depth stay empty until explicit readTargets
 };
+
+std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t width, uint32_t height);
 
 // CS_ModelSkinning on the mesh's own records. Input matrices are the model's skin matrices in row-vector order.
 void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& mesh, std::span<const Msm2Matrix> matrices);

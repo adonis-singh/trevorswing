@@ -177,7 +177,7 @@ namespace {
 
 void Barrier(VkCommandBuffer cb, VkImage im, VkImageAspectFlags aspect, VkImageLayout from, VkImageLayout to) {
   VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-  b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+  b.srcAccessMask = from == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_MEMORY_WRITE_BIT;
   b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
   b.oldLayout = from;
   b.newLayout = to;
@@ -187,10 +187,131 @@ void Barrier(VkCommandBuffer cb, VkImage im, VkImageAspectFlags aspect, VkImageL
   vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
 }
 
+void Transition(VkCommandBuffer cb, Programs::Surface& surface, VkImageLayout layout) {
+  Barrier(cb, surface.image, AspectOf(surface.format), surface.layout, layout);
+  surface.layout = layout;
+}
+
+struct Submission {
+  VkDevice device;
+  VkQueue queue;
+  VkCommandPool pool;
+  VkCommandBuffer cb;
+  Submission(VkDevice device, VkQueue queue, uint32_t family) : device(device), queue(queue) {
+    VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    cpi.queueFamilyIndex = family;
+    Check(vkCreateCommandPool(device, &cpi, nullptr, &pool), "vkCreateCommandPool");
+    VkCommandBufferAllocateInfo cbai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    cbai.commandPool = pool;
+    cbai.commandBufferCount = 1;
+    Check(vkAllocateCommandBuffers(device, &cbai, &cb), "vkAllocateCommandBuffers");
+    const VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    Check(vkBeginCommandBuffer(cb, &begin), "vkBeginCommandBuffer");
+  }
+  void finish() {
+    const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+    Check(vkEndCommandBuffer(cb), "vkEndCommandBuffer");
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cb;
+    Check(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE), "vkQueueSubmit");
+    Check(vkQueueWaitIdle(queue), "vkQueueWaitIdle");
+  }
+  ~Submission() { vkDestroyCommandPool(device, pool, nullptr); }
+};
+
 }  // namespace
+
+Programs::Targets::Targets(VkDevice device, uint32_t width, uint32_t height) : width(width), height(height), device_(device) {}
+Programs::Targets::~Targets() {
+  auto destroy = [&](Surface& s) {
+    if (s.view) vkDestroyImageView(device_, s.view, nullptr);
+    if (s.image) vkDestroyImage(device_, s.image, nullptr);
+    if (s.memory) vkFreeMemory(device_, s.memory, nullptr);
+  };
+  for (auto& s : colour) destroy(s);
+  destroy(depth);
+}
+
+Programs::Surface Programs::surface(uint32_t width, uint32_t height, VkFormat format) {
+  if (!width || !height) Fail("zero target size");
+  Surface s{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE, format, VK_IMAGE_LAYOUT_UNDEFINED, width, height};
+  VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+  ici.imageType = VK_IMAGE_TYPE_2D;
+  ici.format = format;
+  ici.extent = {width, height, 1};
+  ici.mipLevels = ici.arrayLayers = 1;
+  ici.samples = VK_SAMPLE_COUNT_1_BIT;
+  ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+  const bool depth = AspectOf(format) == VK_IMAGE_ASPECT_DEPTH_BIT;
+  ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+              (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
+  Check(vkCreateImage(device_, &ici, nullptr, &s.image), "vkCreateImage");
+  VkMemoryRequirements mr;
+  vkGetImageMemoryRequirements(device_, s.image, &mr);
+  Bound bound{device_, {}, {}, {}, {}, {}};
+  vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
+  s.memory = bound.Allocate(mr, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+  Check(vkBindImageMemory(device_, s.image, s.memory, 0), "vkBindImageMemory");
+  VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+  vci.image = s.image;
+  vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  vci.format = format;
+  vci.subresourceRange = {AspectOf(format), 0, 1, 0, 1};
+  Check(vkCreateImageView(device_, &vci, nullptr, &s.view), "vkCreateImageView");
+  return s;
+}
+
+std::unique_ptr<Programs::Targets> Programs::createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats) {
+  auto targets = std::unique_ptr<Targets>(new Targets(device_, width, height));
+  for (VkFormat format : formats) targets->colour.push_back(surface(width, height, format));
+  targets->depth = surface(width, height, VK_FORMAT_D32_SFLOAT);
+  return targets;
+}
+
+void Programs::clearTargets(Targets& targets) {
+  if (targets.device_ != device_) Fail("targets belong to a different device");
+  Submission submission(device_, queue_, family_);
+  const VkCommandBuffer cb = submission.cb;
+  const VkImageSubresourceRange colour{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}, depth{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+  const VkClearColorValue zero{};
+  for (auto& s : targets.colour) {
+    Transition(cb, s, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    vkCmdClearColorImage(cb, s.image, s.layout, &zero, 1, &colour);
+  }
+  Transition(cb, targets.depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  const VkClearDepthStencilValue one{1, 0};
+  vkCmdClearDepthStencilImage(cb, targets.depth.image, targets.depth.layout, &one, 1, &depth);
+  submission.finish();
+}
+
+void Programs::readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth) {
+  if (targets.device_ != device_ || colour.size() != targets.colour.size()) Fail("read target set differs");
+  Bound bound{device_, {}, {}, {}, {}, {}};
+  vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
+  Submission submission(device_, queue_, family_);
+  std::vector<VkBuffer> staging;
+  auto copy = [&](Surface& s, std::vector<uint32_t>& out) {
+    if (s.layout == VK_IMAGE_LAYOUT_UNDEFINED) Fail("read of an uninitialized target");
+    out.resize(MipBytes(s.format, s.width, s.height, 1) / 4);
+    const VkBuffer b = bound.HostBuffer(nullptr, out.size() * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    staging.push_back(b);
+    Transition(submission.cb, s, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    const VkBufferImageCopy region{0, 0, 0, {AspectOf(s.format), 0, 0, 1}, {0, 0, 0}, {s.width, s.height, 1}};
+    vkCmdCopyImageToBuffer(submission.cb, s.image, s.layout, b, 1, &region);
+  };
+  for (size_t i = 0; i < colour.size(); ++i) copy(targets.colour[i], colour[i]);
+  copy(targets.depth, depth);
+  submission.finish();
+  for (size_t i = 0; i < colour.size(); ++i) bound.Read(staging[i], colour[i].data(), colour[i].size() * 4);
+  bound.Read(staging.back(), depth.data(), depth.size() * 4);
+}
 
 void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups) {
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
+  if (d && d->resident && (d->resident->device_ != device_ || d->resident->width != d->width ||
+      d->resident->height != d->height || !d->targets.empty() || d->depth)) Fail("resident draw targets differ");
   Bound bound{device_, {}, {}, {}, {}, {}};
   vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
 
@@ -205,6 +326,10 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   for (const Image& i : r.images) place(i.at, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
   for (const Sampler& s : r.samplers) place(s.at, VK_DESCRIPTOR_TYPE_SAMPLER);
   for (const StorageImage& s : r.storageImages) place(s.at, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+  for (const ResidentImage& i : r.residentImages) {
+    if (i.type != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE && i.type != VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) Fail("resident image descriptor type");
+    place(i.at, i.type);
+  }
   const uint32_t nsets = layout.empty() ? 0 : layout.rbegin()->first + 1;
   std::vector<VkDescriptorSetLayout> setLayouts(nsets);
   std::vector<std::vector<VkDescriptorType>> mutableLists;
@@ -256,17 +381,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   }
   std::vector<uint8_t> descriptors(std::max<VkDeviceSize>(descriptorBytes, 16));
 
-  VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-  cpi.queueFamilyIndex = family_;
-  VkCommandPool commandPool;
-  Check(vkCreateCommandPool(device_, &cpi, nullptr, &commandPool), "vkCreateCommandPool");
-  VkCommandBufferAllocateInfo cbai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-  cbai.commandPool = commandPool;
-  cbai.commandBufferCount = 1;
-  VkCommandBuffer cb;
-  Check(vkAllocateCommandBuffers(device_, &cbai, &cb), "vkAllocateCommandBuffers");
-  VkCommandBufferBeginInfo cbbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-  Check(vkBeginCommandBuffer(cb, &cbbi), "vkBeginCommandBuffer");
+  Submission submission(device_, queue_, family_);
+  const VkCommandBuffer cb = submission.cb;
 
   auto write = [&](const At& at, VkDescriptorType t, VkDescriptorDataEXT data) {
     VkDeviceSize offset;
@@ -334,6 +450,14 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     VkDescriptorDataEXT data;
     data.pSampledImage = &ii;
     write(i.at, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, data);
+  }
+  for (const ResidentImage& i : r.residentImages) {
+    if (!i.surface || i.surface->layout == VK_IMAGE_LAYOUT_UNDEFINED) Fail("resident image is uninitialized");
+    Transition(cb, *i.surface, i.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    const VkDescriptorImageInfo ii{VK_NULL_HANDLE, i.surface->view, i.surface->layout};
+    VkDescriptorDataEXT data;
+    data.pSampledImage = &ii;
+    write(i.at, i.type, data);
   }
   for (const Sampler& s : r.samplers) {
     VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -466,10 +590,11 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     ds.depthTestEnable = ds.depthWriteEnable = VK_TRUE;
     ds.depthCompareOp = VK_COMPARE_OP_LESS;
-    std::vector<VkPipelineColorBlendAttachmentState> blends(d->targets.size());
     std::vector<VkFormat> formats;
+    if (d->resident) for (const Surface& s : d->resident->colour) formats.push_back(s.format);
+    else for (const Target& t : d->targets) formats.push_back(t.format);
+    std::vector<VkPipelineColorBlendAttachmentState> blends(formats.size());
     for (auto& b : blends) b.colorWriteMask = 0xf;
-    for (const Target& t : d->targets) formats.push_back(t.format);
     VkPipelineColorBlendStateCreateInfo cbs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cbs.attachmentCount = uint32_t(blends.size());
     cbs.pAttachments = blends.data();
@@ -509,6 +634,16 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       bound.imageViews.push_back(v);
       return v;
     };
+    if (d->resident) for (Surface& s : d->resident->colour) {
+      if (s.layout == VK_IMAGE_LAYOUT_UNDEFINED) Fail("draw to an uninitialized resident target");
+      Transition(cb, s, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+      VkRenderingAttachmentInfo a{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+      a.imageView = s.view;
+      a.imageLayout = s.layout;
+      a.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+      a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+      colour.push_back(a);
+    }
     for (const Target& t : d->targets) {
       ici.format = t.format;
       ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -534,9 +669,12 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     }
     ici.format = VK_FORMAT_D32_SFLOAT;
     ici.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    const VkImage depth = bound.DeviceImage(ici);
-    const bool loadDepth = d->depth && !d->depth->empty();
-    if (loadDepth) {
+    const VkImage depth = d->resident ? d->resident->depth.image : bound.DeviceImage(ici);
+    const bool loadDepth = d->resident || (d->depth && !d->depth->empty());
+    if (d->resident) {
+      if (d->resident->depth.layout == VK_IMAGE_LAYOUT_UNDEFINED) Fail("draw to uninitialized resident depth");
+      Transition(cb, d->resident->depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+    } else if (loadDepth) {
       if (d->depth->size() != size_t(d->width) * d->height) Fail("depth initial data size");
       const VkBuffer staging = bound.HostBuffer(d->depth->data(), d->depth->size() * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
       Barrier(cb, depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -547,10 +685,10 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       Barrier(cb, depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
     }
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    da.imageView = view2d(depth, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    da.imageView = d->resident ? d->resident->depth.view : view2d(depth, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
     da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
     da.loadOp = loadDepth ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
-    da.storeOp = d->depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    da.storeOp = d->resident || d->depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     da.clearValue.depthStencil = {1, 0};
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = scissor;
@@ -584,14 +722,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       vkCmdCopyImageToBuffer(cb, targets[t], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.back(), 1, &region);
     }
   }
-  const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_HOST_READ_BIT};
-  vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-  Check(vkEndCommandBuffer(cb), "vkEndCommandBuffer");
-  VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-  si.commandBufferCount = 1;
-  si.pCommandBuffers = &cb;
-  Check(vkQueueSubmit(queue_, 1, &si, VK_NULL_HANDLE), "vkQueueSubmit");
-  Check(vkQueueWaitIdle(queue_), "vkQueueWaitIdle");
+  submission.finish();
 
   if (depthReadback) {
     d->depth->resize(size_t(d->width) * d->height);
@@ -606,7 +737,6 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     out.resize(d ? MipBytes(f, d->width, d->height, 1) / 4 : MipBytes(f, r.storageImages[t].width, r.storageImages[t].height, 1) / 4);
     bound.Read(readback[t], out.data(), out.size() * 4);
   }
-  vkDestroyCommandPool(device_, commandPool, nullptr);
   vkDestroyPipeline(device_, pipeline, nullptr);
   for (VkShaderModule m : modules) vkDestroyShaderModule(device_, m, nullptr);
   vkDestroyPipelineLayout(device_, pipelineLayout, nullptr);

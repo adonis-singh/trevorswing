@@ -5,6 +5,8 @@
 
 namespace tse::vk {
 namespace {
+constexpr VkFormat kFormats[] = {VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32G32_UINT,
+                                 VK_FORMAT_R32G32_UINT, VK_FORMAT_R32_UINT};
 VkFormat format(uint32_t dxgi) {
     switch (dxgi) {
         case 2: return VK_FORMAT_R32G32B32A32_SFLOAT;
@@ -27,6 +29,10 @@ VkFormat format(uint32_t dxgi) {
         default: throw std::runtime_error("MSM2 hero texture DXGI " + std::to_string(dxgi));
     }
 }
+}
+
+std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t width, uint32_t height) {
+    return gpu.createTargets(width, height, kFormats);
 }
 
 void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& m, std::span<const Msm2Matrix> matrices) {
@@ -80,16 +86,17 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
         s.at = {4, 0, i};
         r.samplers.push_back(s);
     }
-    const VkFormat formats[] = {VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32G32_UINT,
-                                 VK_FORMAT_R32G32_UINT, VK_FORMAT_R32_UINT};
-    Programs::Draw d{&mat.vs, &mat.ps, 0, frame.width, frame.height, {}, &m.indices, &targets.depth};
-    for (size_t i = 0; i < 5; ++i) d.targets.push_back({formats[i], &targets.colour[i],
-                                                    targets.colour[i].empty() ? nullptr : &targets.colour[i]});
+    Programs::Draw d{&mat.vs, &mat.ps, 0, frame.width, frame.height, {}, &m.indices,
+                     targets.resident ? nullptr : &targets.depth, targets.resident};
+    if (!targets.resident) for (size_t i = 0; i < 5; ++i) d.targets.push_back({kFormats[i], &targets.colour[i],
+                                                      targets.colour[i].empty() ? nullptr : &targets.colour[i]});
     gpu.draw(d, r);
 }
 
 uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets) {
-    targets = {};
+    auto* resident = targets.resident;
+    targets = {{}, {}, resident};
+    if (resident) gpu.clearTargets(*resident);
     if (frame.skinMatrices.size() != hero.parts.size()) throw std::runtime_error("MSM2 hero part pose count differs");
     uint32_t drawn = 0, materialBase = 0;
     for (size_t p = 0; p < hero.parts.size(); ++p) {

@@ -8,10 +8,11 @@
 
 #include <memory>
 #include <cstdint>
+#include <span>
+#include <vector>
 #include "vk.h"
 
 namespace tse::vk {
-#include <vector>
 
 class Programs {
  public:
@@ -49,12 +50,41 @@ class Programs {
     std::vector<uint32_t>* data;
     const std::vector<uint32_t>* initial = nullptr;
   };
+  // Images retained between draws/dispatches. Targets own their memory; the same views can be sampled by
+  // deferred lighting or written as UAVs, without a CPU round trip. The Context must outlive its Targets.
+  struct Surface {
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    uint32_t width = 0, height = 0;
+  };
+  class Targets {
+   public:
+    ~Targets();
+    Targets(const Targets&) = delete;
+    Targets& operator=(const Targets&) = delete;
+    uint32_t width, height;
+    std::vector<Surface> colour;
+    Surface depth;
+   private:
+    friend class Programs;
+    Targets(VkDevice device, uint32_t width, uint32_t height);
+    VkDevice device_;
+  };
+  struct ResidentImage {
+    At at;
+    Surface* surface;
+    VkDescriptorType type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;  // or STORAGE_IMAGE for a compute UAV
+  };
   struct Resources {
     std::vector<Buffer> buffers;
     std::vector<Image> images;
     std::vector<Sampler> samplers;
     std::vector<StorageImage> storageImages;
     std::vector<uint32_t> pushConstants;  // from offset 0, every stage
+    std::vector<ResidentImage> residentImages;
   };
   struct Target {  // colour attachment, cleared to 0, read back tightly packed
     VkFormat format;
@@ -68,6 +98,7 @@ class Programs {
     std::vector<Target> targets;
     const std::vector<uint16_t>* indices = nullptr;  // local vertex indices; no vertex input bindings
     std::vector<uint32_t>* depth = nullptr;  // D32: input if non-empty, output after draw
+    Targets* resident = nullptr;  // when set, load/store these GPU attachments; targets/depth above must be empty
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs
@@ -77,11 +108,15 @@ class Programs {
   Programs& operator=(const Programs&) = delete;
   void compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r);
   void draw(const Draw& d, const Resources& r);
+  std::unique_ptr<Targets> createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats);
+  void clearTargets(Targets& targets);
+  void readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth);
 
  private:
   std::unique_ptr<Context> owned_;
   void init(Context& context);
   struct Bound;
+  Surface surface(uint32_t width, uint32_t height, VkFormat format);
   void run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups);
   VkInstance instance_;
   VkPhysicalDevice gpu_;

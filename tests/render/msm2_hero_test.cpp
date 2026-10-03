@@ -71,12 +71,33 @@ int main(int argc, char** argv) {
     frame.dynamics[0] = frame.dynamics[5] = frame.dynamics[10] = bits(1);
     frame.skinMatrices.resize(1);
     frame.skinMatrices[0].resize(hero.parts[0].model.joints.size());
+    auto resident = createHeroTargets(gpu, width, height);
+    const uint32_t copyShader[] = {
+#include "msm2_targets_test.comp.inc"
+    };
+    const std::vector<uint32_t> copyProgram(std::begin(copyShader), std::end(copyShader));
+    const VkFormat copiedFormat = VK_FORMAT_R32G32B32A32_UINT;
+    auto copied = gpu.createTargets(width, height, {&copiedFormat, 1});
     int failures = 0;
     for (int f = 0; f < 6; ++f) {
         const float angle = -0.5f + 0.2f * f, c = std::cos(angle), s = std::sin(angle);
         for (auto& m : frame.skinMatrices[0]) m = {c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1};
         HeroTargets actual, expected;
         const uint32_t drawn = drawHero(gpu, skin, hero, frame, actual);
+        HeroTargets retained{{}, {}, resident.get()};
+        const uint32_t residentDrawn = drawHero(gpu, skin, hero, frame, retained);
+        if (!retained.depth.empty() || std::any_of(retained.colour.begin(), retained.colour.end(), [](const auto& v) { return !v.empty(); }))
+            throw std::runtime_error("resident draws performed a CPU readback");
+        gpu.clearTargets(*copied);
+        Programs::Resources copy;
+        copy.pushConstants = {width, height};
+        copy.residentImages = {{{1, 0}, &resident->colour[3]}, {{1, 1}, &resident->depth},
+                               {{5, 0}, &copied->colour[0], VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}};
+        gpu.compute(copyProgram, (width * height + 63) / 64, copy);
+        std::array<std::vector<uint32_t>, 1> copiedColour;
+        std::vector<uint32_t> copiedDepth;
+        gpu.readTargets(*copied, copiedColour, copiedDepth);
+        gpu.readTargets(*resident, retained.colour, retained.depth);
         // Expand posed positions/normal/tangent/UV0 and each extra stream in the original triangle order. Separate
         // chunks keep local indices in u16; neither the original index array nor its vertex sharing survives.
         const auto& part = hero.parts[0];
@@ -109,8 +130,18 @@ int main(int argc, char** argv) {
         for (size_t t = 0; t < 5; ++t)
             for (size_t w = 0; w < actual.colour[t].size(); ++w) different += actual.colour[t][w] != expected.colour[t][w];
         for (size_t w = 0; w < actual.depth.size(); ++w) different += actual.depth[w] != expected.depth[w];
-        std::printf("frame %d: %u drawn meshes, %zu covered pixels, %zu differing words\n", f, drawn, covered, different);
-        failures += different != 0 || covered < 1000 || drawn == 0;
+        size_t residentDifferent = 0;
+        for (size_t t = 0; t < 5; ++t)
+            for (size_t w = 0; w < actual.colour[t].size(); ++w) residentDifferent += actual.colour[t][w] != retained.colour[t][w];
+        for (size_t w = 0; w < actual.depth.size(); ++w) residentDifferent += actual.depth[w] != retained.depth[w];
+        for (size_t p = 0; p < size_t(width) * height; ++p) {
+            residentDifferent += copiedColour[0][4 * p] != actual.colour[3][2 * p];
+            residentDifferent += copiedColour[0][4 * p + 1] != actual.colour[3][2 * p + 1];
+            residentDifferent += copiedColour[0][4 * p + 2] != actual.depth[p];
+            residentDifferent += copiedColour[0][4 * p + 3] != p;
+        }
+        std::printf("frame %d: %u drawn meshes, %zu covered pixels, %zu expanded / %zu resident differing words\n", f, drawn, covered, different, residentDifferent);
+        failures += different != 0 || residentDifferent != 0 || residentDrawn != drawn || covered < 1000 || drawn == 0;
         if (argc > 1 && !failures) {
             std::filesystem::create_directories(argv[1]);
             save(actual, width, height, std::string(argv[1]) + "/frame" + std::to_string(f) + ".png");
