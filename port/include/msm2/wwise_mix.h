@@ -14,8 +14,6 @@ struct ChannelMixSettings {
 };
 static_assert(sizeof(ChannelMixSettings)==0x24 && offsetof(ChannelMixSettings,minimumControl)==0x20);
 struct ChannelMixEnv : SpeakerPanEnv {
-  //4dc50e0: complete native 2D panner, including its default/speaker/ambisonic dispatch.
-  virtual void Pan2D(const ChannelMixSettings&,uint32_t input,uint32_t output,std::span<float> matrix) = 0;
   //4d77560,property23: actual initialized context/control id/accumulation and shared subscription/cache state.
   virtual bool BlendParameter(float input,float& value) = 0;
 };

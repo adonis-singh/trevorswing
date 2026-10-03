@@ -118,3 +118,15 @@ add_test(NAME source_release_oracle COMMAND source_release_oracle)
 add_executable(wwise_mix_oracle wwise_mix_oracle.cpp)
 target_link_libraries(wwise_mix_oracle PRIVATE swingoracle)
 add_test(NAME wwise_mix_oracle COMMAND wwise_mix_oracle)
+
+add_executable(wwise_pan2d_oracle wwise_pan2d_oracle.cpp)
+target_link_libraries(wwise_pan2d_oracle PRIVATE swingoracle)
+add_test(NAME wwise_pan2d_oracle COMMAND wwise_pan2d_oracle)
+
+add_executable(parameter_mask_oracle parameter_mask_oracle.cpp)
+target_link_libraries(parameter_mask_oracle PRIVATE swingoracle)
+add_test(NAME parameter_mask_oracle COMMAND parameter_mask_oracle)
+
+add_executable(parameter_invalidation_oracle parameter_invalidation_oracle.cpp)
+target_link_libraries(parameter_invalidation_oracle PRIVATE swingoracle)
+add_test(NAME parameter_invalidation_oracle COMMAND parameter_invalidation_oracle)

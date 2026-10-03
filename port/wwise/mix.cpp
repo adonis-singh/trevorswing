@@ -1,5 +1,6 @@
 #include "msm2/wwise_mix.h"
 #include "msm2/wwise_matrix.h"
+#include "msm2/wwise_pan2d.h"
 #include "tse/simd.h"
 #include <bit>
 #include <stdexcept>
@@ -71,7 +72,7 @@ void MixChannelFrames(const ChannelMixSettings& settings,std::span<const Spatial
   if(selected) {
     const auto& frame=frames[minimumIndex];
     PanSpeakers(frame,settings.center,1,frame.focus,spatialInput,frame.channelMask,output,headphones,env,base);
-  } else env.Pan2D(settings,baseInput,output,base);
+  } else Pan2D(settings.x,settings.y,settings.z,settings.center,settings.panMode,baseInput,output,base);
   for(uint32_t i=0;i<frames.size();++i) {
     float weight=settings.blend;
     if(!Below(frames[i].minimum,0)) {

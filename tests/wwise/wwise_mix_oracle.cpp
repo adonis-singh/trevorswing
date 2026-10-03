@@ -1,4 +1,4 @@
-// Original4db8a30 and full4dc5690 panner; device caches/2D fallback/parameter service are controlled.
+// Original4db8a30, full4dc5690 and2D fallback4dc50e0; device caches/parameter service are controlled.
 #include "msm2/wwise_mix.h"
 #include "msm2/wwise_matrix.h"
 #include "oracle.h"
@@ -35,12 +35,6 @@ struct Env : ChannelMixEnv {
     calls.push_back({1,count,uint32_t(three),{}});
     return samplesAvailable?std::span(tables.samples).first(sampleCount):std::span<const PanVector>{};
   }
-  void Pan2D(const ChannelMixSettings& s,uint32_t input,uint32_t output,std::span<float> matrix) override {
-    Call c{2,input,output,{std::bit_cast<uint32_t>(s.x),std::bit_cast<uint32_t>(s.y),std::bit_cast<uint32_t>(s.z),
-                         std::bit_cast<uint32_t>(s.center),s.panMode}};calls.push_back(c);
-    //An independent controlled service result; the original enclosing mixer consumes these exact bytes.
-    for(size_t i=0;i<MatrixSize(input,output);++i)matrix[i]=float(i+1)/128;
-  }
   bool BlendParameter(float input,float& value) override {
     calls.push_back({3,std::bit_cast<uint32_t>(input),std::bit_cast<uint32_t>(value),{}});
     if(parameterWrites)value=parameterValue;
@@ -59,10 +53,6 @@ MSABI const void* Samples(const void* d,uint32_t count,uint8_t three) {
   boundaryBad+=d!=device;const auto result=env.SpreadSamples(count,three);
   static SampleRecord record;record={result.data(),uint32_t(result.size()),0};return result.empty()?nullptr:&record;
 }
-MSABI void Pan2D(float x,float y,float z,float center,uint8_t mode,uint32_t input,uint32_t output,float* matrix,const void* d) {
-  boundaryBad+=d!=device;ChannelMixSettings s{};s.x=x;s.y=y;s.z=z;s.center=center;s.panMode=mode;
-  env.Pan2D(s,input,output,{matrix,MatrixSize(input,output)});
-}
 MSABI bool Parameter(const void* node,uint32_t property,uint32_t id,uint32_t accumulation,float input,float* value) {
   boundaryBad+=node!=parameters || property!=23 || id!=control || accumulation!=accum;
   return env.BlendParameter(input,*value);
@@ -73,7 +63,7 @@ int main() {
   o.exe.set_import("vcruntime140.dll!memcpy",o.crt<const void*>("memcpy"));
   o.exe.set_import("vcruntime140.dll!memset",o.crt<const void*>("memset"));
   o.exe.patch_jump(0x4dc4ac0,(const void*)&Pairs);o.exe.patch_jump(0x4dc7bf0,(const void*)&Samples);
-  o.exe.patch_jump(0x4dc50e0,(const void*)&Pan2D);o.exe.patch_jump(0x4d77560,(const void*)&Parameter);
+  o.exe.patch_jump(0x4d77560,(const void*)&Parameter);
   const auto build=o.fn<MSABI void (*)(uint32_t,const float*,void*)>(0x4dc1f20);
   const auto mix=o.fn<MSABI void (*)(const void*,const SpatialFrame*,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,const void*,const void*,float*)>(0x4db8a30);
   const std::array<float,3> angles{0.7f,1.6f,2.6f};
@@ -82,7 +72,7 @@ int main() {
   constexpr uint32_t masks[]={4,3,7,0x603,0x607,0x633,0x637};
   constexpr float knobs[]={0,0.25f,0.5f,0.75f,1};
   constexpr float blends[]={-1,0,0.25f,0.5f,1,1.5f};
-  size_t checks=0,bad=0,frameCount=0,serviceCalls=0,blendCalls=0,baseCalls=0;
+  size_t checks=0,bad=0,frameCount=0,serviceCalls=0,blendCalls=0;
   const auto check=[&](bool good,unsigned mode,unsigned scene,const char* label) {
     ++checks;if(!good && bad++<12)std::printf("mode%u scene%u %s differs\n",mode,scene,label);
   };
@@ -130,15 +120,15 @@ int main() {
         }
       }
       frameCount+=count;serviceCalls+=expectedCalls.size();
-      for(const auto& call:expectedCalls) { blendCalls+=call.kind==3;baseCalls+=call.kind==2; }
+      for(const auto& call:expectedCalls)blendCalls+=call.kind==3;
       check(std::memcmp(expected.data(),actual.data(),expected.size()*4)==0,mode,n,"whole output/padding/guards");
-      check(env.calls==expectedCalls && nativeBad==0 && boundaryBad==0,mode,n,"cache/2D/parameter order and arguments");
+      check(env.calls==expectedCalls && nativeBad==0 && boundaryBad==0,mode,n,"cache/parameter order and arguments");
       check(std::memcmp(frames.data(),priorFrames.data(),frames.size()*sizeof(SpatialFrame))==0 &&
             std::memcmp(&settings,&priorSettings,sizeof settings)==0,mode,n,"input preservation");
     }
   }
   simd::setcsr(oldCsr);
-  std::printf("wwise-mix:20000 complete routing cases/%zu prepared frames/%zu service calls/%zu parameter reads/%zu 2D fallbacks/%zu checks/%zu mismatches\n",
-              frameCount,serviceCalls,blendCalls,baseCalls,checks,bad);
+  std::printf("wwise-mix:20000 complete routing cases/%zu prepared frames/%zu service calls/%zu parameter reads/%zu checks/%zu mismatches\n",
+              frameCount,serviceCalls,blendCalls,checks,bad);
   return bad?1:0;
 }

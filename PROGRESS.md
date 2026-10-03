@@ -1114,6 +1114,21 @@ Source lifetime sharedc010d27c1 source-release/creation/event3/3PASS. Actual
 remain required; no positioned/audible acceptance. Evidence docs/log/
 character-audio.md and scratch/character-audio/wwise-mix-*.log.
 
+## 2026-10-04 00:04 (character-audio) Native 2D channel fallback
+
+Enclosing routing dfbee0404 published bd59b7443 Linux/Windows PASS; shared
+mix/speaker/matrix/parameter4/4PASS. New full horizontal2D balance/steering
+4dc50e0 uses existing default/LFE/downmix matrices; original whole function
+native+portable40k whole matrices/padding/guards0. Mix now calls this panner
+directly:20k retained scenes/89615frames/60k wholeoutput/order/input checks0
+native+portable. Native mask allocation/update800k retained operations/2.4M checks0;
+actual invalidation4d8b60060000 cases/1.288Mcallbacks/180k checks0 native+portable.
+Live links/header mutation and audio-thread dirty routing retained. Required
+thread/allocator/subscriber services remain; Player is centered and gameplay/actor
+ownership integration open. Logs
+`data/scratch/character-audio/wwise-{pan2d,mix-native-2d}*.log`; details
+`docs/log/character-audio.md`. No audible/Feel acceptance.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

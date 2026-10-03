@@ -454,3 +454,59 @@ Actual stereo mode is device+30, not+50. No production helper changed.
 actual2D panner and runtime subscription/initialization services remain needed.
 Player attenuation/geometry/HDR timing and gameplay bindings stay open;
 this is an enclosing routing proof, not audible or Feel acceptance.
+
+## 2026-10-04 00:04 — Native 2D balance/steering and integrated fallback
+
+Enclosing mix dfbee0404 published bd59b7443, Linux/Windows PASS;
+shared mix/speaker/matrix/parameter4/4 PASS (shared-mix.log).
+
+New Pan2D reproduces native4dc50e0/4dc5440 balance4dbe2d0 and steering
+4dc8340, including default center, LFE and eight-float row padding. Existing
+DefaultMatrix/LfeMatrix/SpeakerMatrix are reused. The compiled direction and
+routing constants contain no installed media. Horizontal1..7 channels with
+optional LFE are supported; ambisonic/height configs remain explicitly rejected.
+
+Original complete2D tree, including its matrix helpers, is unmodified. Native
+and portable40000 cases across both FTZ/DAZ modes and panModes0..3 give40000
+whole matrix/padding/guard checks0; NaN controls and center are retained. Logs
+wwise-pan2d-{oracle,portable}.log. The first wrapper failed because registering
+a rejected table evaluated its throwing expression; replaced it with an absent
+pointer in the unreachable/rejected branch, not an initialized runtime table.
+
+MixChannelFrames now calls the checked2D panner directly; the former controlled
+Pan2D environment boundary is deleted. Original4db8a30/4dc5690/4dc50e0 stay
+unmodified; device caches and parameter23 subscription lookups remain required
+services. Native+portable20000 cases/89615frames/220284services/26516parameter
+reads/60000 wholeoutput/order/input checks0. Logs wwise-mix-native-2d{,-portable}.log.
+
+The initial generator hit native REP STOSD4dc0ebb. Published common emitter
+be2c07d45 now emits the complete original direction-product leaf. Regenerated
+from that exact published file without changing the dirty worktree common
+lifter; removed the temporary checked leaf helper before committing. Native
+and portable2D +enclosing tests above pass again with the full generated tree.
+No Player geometry/attenuation integration, audible runtime or Feel claim.
+
+## 2026-10-04 00:13 — Parameter masks and actual invalidation routing
+
+Native4d77330/4d773c0/4d77450/4d78670 allocate/initialize the40-byte node
+mask row, retain existing pointers, preserve allocation failures and wrap
+single-property bits modulo64. Repeated bits do not invalidate; bulk OR emits
+no callback. The reader's mask is word0, subscriptions word8; allocator and
+subscriber lifetime remain actual services.
+
+The first callback signature incorrectly treated the incoming argument
+registers as inputs. Original4d8b600 ignores them: it queries the current
+thread, sets global dirtyc2ea1f8 on the actual audio thread, otherwise walks
+all subscriber buckets and invokes vf8. Links are read after callbacks;
+bucket pointer/count reload only after nonempty subscriber chains. Typed
+InvalidateParameters now preserves that behavior and mandatory thread/vf8
+boundaries, including mutations. No parameter values/caches are inferred.
+
+Native+portable mask800000 retained operations/134884services/44596allocation
+attempts/90288invalidations/2400000 wholeheap/node/guard/order checks0.
+Native+portable invalidation60000 live cases/1288270callbacks/19920audio-thread
+dirty calls/180000 body/link/header/order checks0. Logs parameter-{mask,
+invalidation}-{oracle,portable}.log. Current-thread queries can mutate globals
+before comparison; callbacks alter live table/count/subscriber next pointers.
+Uninitialized parent/default context and full parameter manager propagation
+remain open; this does not yet wire positioned Player audio or authored events.

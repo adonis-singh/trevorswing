@@ -1,6 +1,7 @@
 #include "msm2/wwise_parameter.h"
 
 #include <limits>
+#include <cstring>
 
 #include "tse/simd.h"
 
@@ -28,6 +29,56 @@ float converted(ParameterBinding& binding, float input) {
 }
 
 }  // namespace
+
+ParameterMasks* EnsureParameterMasks(ParameterMasks*& masks,ParameterMaskEnv& env) {
+  if(masks)return masks;
+  auto* allocated=env.Allocate();
+  if(allocated) {
+    //Native initialization preserves the allocator's surrounding bytes, including unaligned stores at+21/+25.
+    auto* bytes=reinterpret_cast<uint8_t*>(allocated);
+    constexpr uint32_t zero32=0;constexpr uint16_t zero16=0;
+    std::memcpy(bytes+0x21,&zero32,4);std::memcpy(bytes+0x25,&zero16,2);bytes[0x27]=0;
+    allocated->properties=allocated->subscriptions=allocated->reserved10=allocated->reserved18=0;
+    bytes[0x20]=0;
+  }
+  masks=allocated;
+  return allocated;
+}
+bool AddParameterMask(ParameterMasks*& masks,bool subscription,uint32_t property,void* subscriber,
+                      ParameterMaskEnv& env) {
+  if(!EnsureParameterMasks(masks,env))return false;
+  auto& word=subscription?masks->subscriptions:masks->properties;
+  const uint64_t bit=uint64_t{1}<<(property&63);
+  if(!(word&bit)) {
+    word|=bit;
+    if(subscriber)env.Invalidate();
+  }
+  return true;
+}
+void AddParameterMaskBits(ParameterMasks*& masks,uint64_t bits,ParameterMaskEnv& env) {
+  if(EnsureParameterMasks(masks,env))masks->properties|=bits;
+}
+
+void InvalidateParameters(ParameterInvalidationState& state,ParameterInvalidationEnv& env) {
+  if(env.CurrentThread()==state.audioThread) { state.dirty=1;return; }
+  auto buckets=state.buckets;
+  uint32_t index=0;
+  while(index<buckets.size()) {
+    auto* entry=buckets[index];
+    while(entry) {
+      if(auto* subscriber=entry->subscribers) {
+        do {
+          env.Invalidate(*subscriber);
+          subscriber=subscriber->next;
+        } while(subscriber);
+        //Native reloads the bucket pointer/count after a nonempty subscriber chain; no reload for empty chains.
+        buckets=state.buckets;
+      }
+      entry=entry->next;
+    }
+    ++index;
+  }
+}
 
 bool ReadParameter(const ParameterNode& first, uint32_t property, uint32_t controlId, uint32_t accumulation,
                    float input, float& value, ParameterEnv& env) {
