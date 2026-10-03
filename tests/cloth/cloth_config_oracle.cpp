@@ -12,6 +12,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/cloth.h"
 #include "oracle.h"
+#include "take.h"
 
 #define MSABI __attribute__((ms_abi))
 extern "C" void PhysicsClothFieldsOriginal(void* component, const void* config, const void* entry);
@@ -111,16 +112,14 @@ int main() {
   }
   const std::string take = "data/recordings/dev/cloth-arachknight2";
   if (std::filesystem::exists(take + "/rec.bin")) {
-    const auto recording = ts::Recording::load(take, {"cl_fill"});
-    const auto calls = recording.calls("cl_fill");
-    if (calls.empty()) return 2;
-    const auto dump = calls.front().pre_dump("config");
-    if (dump.size() < sizeof(Config)) return 2;
-    Config recorded;
-    std::memcpy(&recorded, dump.data(), sizeof recorded);
+    const auto takes = loadClothTakes(take, archives);
+    const auto hero = std::find_if(takes.begin(), takes.end(), [](const ClothTake& t) {
+      return t.model == "characters/hero/hero_spiderman_arachknight/hero_spiderman_arachknight.model";
+    });
+    if (hero == takes.end() || hero->calls.empty() || hero->calls.front().pre_dump("config").size() < sizeof(Config)) return 2;
     const auto physics = LoadPhysicsConfig(archives, msm2::animgraph::HeroActor("peter"));
-    k.eq_bytes(bytes(PartConfig(physics, true)), bytes(recorded), "arachknight creation recording", 0);
-    std::printf("creation take: %zu fill calls; first config checked\n", calls.size());
+    k.eq_bytes(bytes(PartConfig(physics, true)), bytes(hero->config()), "arachknight creation recording", 0);
+    std::printf("creation take: %zu owned hero fill calls; first config checked\n", hero->calls.size());
   }
   const uint32_t special[] = {0, 0x80000000, 0x00000001, 0x007fffff, 0x00800000, 0x3f800000,
                               0x40000000, 0x41800000, 0x7f7fffff, 0x7f800000, 0xff800000,
