@@ -333,7 +333,16 @@ int main(int, char** argv) {
     Stats s;
     int printed = 0;
     for (const ts::CallRecord& r : rec.records) {
-      const std::string& name = rec.hooks.at(r.hook).name;
+      // State specs name the same graph setters differently (e.g. AirDodge ad_rate).
+      // Dispatch by native entry so captured predecessor-state writes are not lost.
+      const auto& hook = rec.hooks.at(r.hook);
+      std::string name = hook.name;
+      switch (hook.rva) {
+        case 0x28cebc0: name = "anim_setvar"; break;
+        case 0x28ce990: name = "anim_setvari"; break;
+        case 0x28ce590: name = "anim_setrate"; break;
+        case 0x28cb150: name = "anim_restart"; break;
+      }
       if (!kUsed.count(name)) continue;
       if (r.frame != frame) {
         if (frame != 0 && !marked)
