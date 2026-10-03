@@ -8,6 +8,10 @@ set -uo pipefail
 cd "$(dirname "$0")/../../.."
 R=data/recordings/gta/$1
 B=$2/engine
+if [ ! -x "$B/tse_traffic_replay" ] || [ ! -x "$B/tse_traffic_host_replay" ]; then
+  echo "traffic replay binaries missing: $B" >&2
+  exit 2
+fi
 S=data/scratch/engine-traffic/$1
 EXE=~/Games/GTAV/GTA5_Enhanced.exe
 mkdir -p "$S"

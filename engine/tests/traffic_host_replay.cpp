@@ -153,6 +153,16 @@ int main(int argc, char** argv) {
       if (lo >= blo && hi <= bhi) return true;
     return false;
   };
+  // VehicleCreate 0xed0680's fifth argument is a Matrix* at entry rsp+0x28.
+  // Restoring the recorded stack above overwrites the capture's relocation for an image-resident matrix.
+  if (hook == "veh_create") {
+    uint64_t matrix;
+    std::memcpy(&matrix, reinterpret_cast<const void*>(rsp + 0x28), 8);
+    if (in_live(matrix)) {
+      matrix = matrix - live + tse::kGtaImageBase;
+      std::memcpy(reinterpret_cast<void*>(rsp + 0x28), &matrix, 8);
+    }
+  }
   std::map<const ts::Dump*, std::vector<uint8_t>> inputs;
   for (auto& post : call->post->dumps) {
     if (!post.ok || post.kind != 0) continue;

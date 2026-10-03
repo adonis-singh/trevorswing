@@ -439,3 +439,11 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
 - Added exact existing VehicleCreate/VehicleAIStep dispatch to engine-memory
   replay; VehicleCreate also checks its returned vehicle against recorded RAX.
   Shared build and nine creation calls remain pending; no verified claim.
+- Shared 3be2c602 creation checks reach all nine calls: eight returned vehicle
+  checks pass; traffic_22 seq508 faults in c44040 reading its matrix. Cause is the
+  typed fifth stack argument: its recorded image pointer was relocated by the
+  capture, then raw pre-stack restoration overwrote it. Relocate only the known
+  Matrix* at entry rsp+0x28 after restoration; no broad pointer guessing.
+- Added replay-binary path validation before writing build provenance, after my
+  first creation runner used an incorrect full directory name and exited127.
+  The corrected runner resolves the commit from git. Full final recheck pending.
