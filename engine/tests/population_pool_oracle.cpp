@@ -9,6 +9,10 @@
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/teb.h"
 #include "tse/traffic.h"
+#ifdef TSE_BOOT_WORLD_FRAME
+#include "tse/world_boot.h"
+#include "boot.h"
+#endif
 
 extern "C" {
 uint64_t poolTarget=0,poolRsp=0,poolHostRsp=0,poolCallbackRsp=0,poolReturn=0;
@@ -77,6 +81,10 @@ int main(int argc,char** argv) {
         wr<uint64_t>(at+2,(uint64_t)&poolCall);wr<uint8_t>(at+10,0xff);wr<uint8_t>(at+11,0xe0);
     }
     useTls((uint64_t)gTlsBlock);wr<uint32_t>(G(0x2e97518),7);
+#ifdef TSE_BOOT_WORLD_FRAME
+    struct Timer final:tse::timer::TimerHost {uint64_t counter() final {return 1000000;}} timer;
+    tse::traffic::BootWorldFrame world(timer,(uint64_t)gTeb);
+#endif
     uint64_t oldGs=0;
     if(syscall(SYS_arch_prctl,ARCH_GET_GS,&oldGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,gTeb))return 2;
     alignas(16) static std::array<uint8_t,1<<16> stack{};
@@ -105,7 +113,16 @@ int main(int argc,char** argv) {
         heap=before;std::memcpy(gTlsBlock,beforeTls.data(),beforeTls.size());
         Services port;port.heap=&heap;port.scenario=trial;
         LiftCpu cpu{};cpu.g[4]=poolRsp;cpu.g[1]=a;cpu.g[2]=b;cpu.g[8]=c;
-        {tse::traffic::TrafficServiceScope scope(port);tse::traffic::PedIntelligenceInit(cpu,poolTarget);}
+        {tse::traffic::TrafficServiceScope scope(port);
+#ifdef TSE_BOOT_WORLD_FRAME
+            tse::boot::CallbackRegisters registers;
+            std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+            tse::boot::runCallback(poolRsp,poolTarget,registers);
+            std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+#else
+            tse::traffic::PedIntelligenceInit(cpu,poolTarget);
+#endif
+        }
         bool equal=native.events==port.events && !std::memcmp(&heap,&nativeHeap,sizeof heap) &&
             !std::memcmp(gTlsBlock,nativeTls.data(),nativeTls.size()) && cpu.g[0]==expectedReturn;checks+=4;
         for(auto& s:spans) {equal&=!std::memcmp(s.after.data(),(void*)G(s.rva),s.after.size());++checks;}
