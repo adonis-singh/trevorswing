@@ -37,6 +37,9 @@ struct Env : SkinAudioEnv {
   void Parameter(uint32_t hash, float value, const char* name) override {
     if (actorPresent && sourcePresent) calls.push_back({2, hash, std::bit_cast<uint32_t>(value), Text(name), {}});
   }
+  void RemoveSwitch(uint32_t group, const char* name) override {
+    if (actorPresent && sourcePresent) calls.push_back({3, group, 0, Text(name), "0"});
+  }
 } nativeEnv;
 std::array<std::array<uint8_t, 96>, 8> switchRecords;
 std::array<std::array<uint8_t, 40>, 8> parameterRecords;
@@ -55,8 +58,14 @@ MSABI void* Component(void* p, const void* cls) {
 }
 MSABI void CaptureSwitch(void* p, uint32_t group, uint32_t value, const char* name,
                      const char* valueName, const char* context) {
-  if (p != &source || std::strcmp(context, "SkinManager::ApplySwitchGroup")) ++boundaryErrors;
-  nativeEnv.Switch(group, value, name, valueName);
+  if (p != &source) ++boundaryErrors;
+  if (!std::strcmp(context, "SkinManager::RemoveSwitchGroup")) {
+    if (value != 0 || std::strcmp(valueName, "0")) ++boundaryErrors;
+    nativeEnv.RemoveSwitch(group, name);
+  } else {
+    if (std::strcmp(context, "SkinManager::ApplySwitchGroup")) ++boundaryErrors;
+    nativeEnv.Switch(group, value, name, valueName);
+  }
 }
 MSABI void CaptureParameter(void* p, uint32_t hash, float value, const char* name,
                         const char* context, float time, uint32_t curve) {
@@ -64,6 +73,7 @@ MSABI void CaptureParameter(void* p, uint32_t hash, float value, const char* nam
       std::bit_cast<uint32_t>(time) != 0 || curve != 0) ++boundaryErrors;
   nativeEnv.Parameter(hash, value, name);
 }
+MSABI void StringUnbind(void*, const void*) {}
 }
 int main() {
   auto& o = ts::Oracle::get();
@@ -77,7 +87,10 @@ int main() {
   o.exe.patch_jump(0x29bea20, (const void*)&Component);
   o.exe.patch_jump(0x2d38b30, (const void*)&CaptureSwitch);
   o.exe.patch_jump(0x2d38870, (const void*)&CaptureParameter);
+  o.exe.patch_jump(0x30c9170, (const void*)&StringUnbind);
   const auto apply = o.fn<MSABI void (*)(void*, const void*)>(0x3654250);
+  const auto remove = o.fn<MSABI void (*)(void*, const void*)>(0x3658310);
+  const auto defaults = o.fn<MSABI void (*)(void*)>(0x39550d0);
   std::mt19937 rng(0x3654250);
   size_t checks = 0, bad = 0, calls = 0;
   const auto check = [&](bool good, unsigned n, unsigned step, const char* what) {
@@ -98,9 +111,11 @@ int main() {
     for (unsigned i = 0; i < 8; ++i) {
       std::memcpy(&portParts[i], nativeParts.data() + i * 0x758 + 0x630, sizeof(SkinAudioPart));
       for (unsigned s = 0; s < 2; ++s) {
+        portParts[i].switches[s].groupName.back() = 0;
+        portParts[i].switches[s].valueName.back() = 0;
         portParts[i].switches[s].group = NameHash(text[rng() % text.size()]);
-        Put(nativeParts.data(), i * 0x758 + 0x6b0 + s * 0x88, portParts[i].switches[s].group);
       }
+      std::memcpy(nativeParts.data() + i * 0x758 + 0x630, &portParts[i], sizeof(SkinAudioPart));
     }
     auto expectedParts = nativeParts;
     std::array<uint32_t, 13> active{};
@@ -118,11 +133,13 @@ int main() {
       std::array<SkinParameterConfig, 8> parameters;
       for (unsigned i = 0; i < 8; ++i) {
         switches[i] = {text[rng() % text.size()], text[rng() % text.size()]};
-        parameters[i] = {text[rng() % text.size()], std::bit_cast<float>(uint32_t(rng()))};
+        parameters[i] = {text[rng() % text.size()], std::bit_cast<float>(uint32_t(rng())),
+                         std::bit_cast<float>(uint32_t(rng()))};
         Put(switchRecords[i].data(), 0x30, switches[i].group);
         Put(switchRecords[i].data(), 0x40, switches[i].value);
         Put(parameterRecords[i].data(), 8, parameters[i].name);
-        Put(parameterRecords[i].data(), 0x18, parameters[i].value);
+        Put(parameterRecords[i].data(), 0x18, parameters[i].onAdd);
+        Put(parameterRecords[i].data(), 0x1c, parameters[i].onRemove);
       }
       const uint32_t type = rng(), switchCount = rng() % 9, parameterCount = rng() % 9;
       nativeEnv.index = portEnv.index = rng() % 11;
@@ -130,6 +147,8 @@ int main() {
       nativeEnv.sourcePresent = portEnv.sourcePresent = rng() % 5 != 0;
       Put(actor.data(), 0x88, uint16_t(rng() % 2));
       Put(manager.data(), 0x10, nativeEnv.actorPresent ? actor.data() : nullptr);
+      state.skipSwitchRestoration = rng() % 4 == 0;
+      Put(manager.data(), 0xa9, uint8_t(state.skipSwitchRestoration));
       const auto expectedManager = manager;
       Put(config.data(), 0x8c, type);
       Put(config.data(), 0x110, switchCount);
@@ -148,10 +167,27 @@ int main() {
       const bool valid = haveConfig && nativeEnv.index < count;
       check(switchReads == (valid ? std::min(switchCount, 2u) : 0u) &&
             parameterReads == (valid ? parameterCount : 0u), n, step, "authored record reads");
+      nativeEnv.calls.clear(); portEnv.calls.clear(); switchReads = parameterReads = 0;
+      remove(manager.data(), haveConfig ? config.data() : nullptr);
+      RemoveSkinAudio(state, haveConfig ? &input : nullptr, portEnv);
+      calls += nativeEnv.calls.size();
+      check(nativeEnv.calls == portEnv.calls, n, step, "remove calls/order");
+      check(manager == expectedManager && nativeParts == expectedParts, n, step, "remove state/guards");
+      check(switchReads == 0 && parameterReads == (valid ? parameterCount : 0u), n, step, "remove record reads");
     }
+    std::array<uint8_t, 40> initialized;
+    for (auto& x : initialized) x = uint8_t(rng());
+    Put(initialized.data(), 0, o.exe.base + 0x849bf40);
+    Put(initialized.data(), 0x20, uint64_t(1)); // caller-owned reflection context, no allocation fallback
+    auto expected = initialized;
+    Put(expected.data(), 8, uint64_t(0)); Put(expected.data(), 16, uint64_t(0));
+    const SkinParameterConfig blank;
+    Put(expected.data(), 0x18, blank.onAdd); Put(expected.data(), 0x1c, blank.onRemove);
+    defaults(initialized.data());
+    check(initialized == expected, n, 10, "native RTPC defaults/guards");
   }
   check(boundaryErrors == 0, 20000, 10, "source boundary arguments");
-  std::printf("skin-audio: 20000 retained scenes/200000 applications/%zu calls/%zu checks/%zu mismatches\n",
+  std::printf("skin-audio: 20000 retained scenes/400000 add-removes/%zu calls/%zu checks/%zu mismatches\n",
               calls, checks, bad);
   return bad ? 1 : 0;
 }

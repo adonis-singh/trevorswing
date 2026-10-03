@@ -171,3 +171,20 @@ scenes/200000 applications/347751 ordered calls/800001 checks0; full part buffer
 guards, component branches, absent sources, long/high-byte/empty/null names and
 RTPC NaN bits checked. Log skin-audio-oracle.log. Runtime config defaults/conduits,
 positioned Player mix and native timing remain open; no recorded/Feel claim.
+
+## 2026-10-03 21:20 — Suit removal and authored defaults
+
+Application b43e96081 published803faf444 Linux/WindowsPASS; shared native
+skin_audio_oracle800001/0 (shared-skin-add.log). Native39529c0/39550d0 initializes
+SkinItemRTPCListElement OnAddValue=1,OnRemoveValue=0; independent reflection confirms
+these are not ParamValue. ReadSkinAudioParameters binds raw SuitAudio entries with
+exact defaults. Every installed264 looks/794 parts/4 RTPCs passes, all four have
+only ParamName (skin-audio-assets.log). Names borrow retained source strings.
+
+Native removal3658310 restores all matching active-part groups in list order,
+first match per part, then OnRemoveValue RTPCs. Manager+a9 skips restoration;
+unrestored groups setvalue0/name"0" with native RemoveSwitchGroup context. No cache
+clear. Expanded retained oracle20000 scenes/400000 add-removes/723225 calls/
+1420001 checks0; includes20k actual39550d0 defaults/whole-record guards. Native
+actor/component/source boundaries unchanged (skin-audio-remove.log). Graph audio
+payload reader requested from anim-blend on board21:19; no shared graph edits.

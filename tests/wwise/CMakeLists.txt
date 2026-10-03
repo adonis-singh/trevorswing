@@ -70,3 +70,7 @@ add_test(NAME wwise_panner_oracle COMMAND wwise_panner_oracle)
 add_executable(skin_audio_oracle skin_audio_oracle.cpp)
 target_link_libraries(skin_audio_oracle PRIVATE swingoracle)
 add_test(NAME skin_audio_oracle COMMAND skin_audio_oracle)
+
+add_executable(skin_audio_asset_test skin_audio_asset_test.cpp)
+target_link_libraries(skin_audio_asset_test PRIVATE msm2port)
+add_test(NAME skin_audio_asset_test COMMAND skin_audio_asset_test)

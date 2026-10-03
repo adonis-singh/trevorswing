@@ -47,3 +47,19 @@ truncation, overlapping active groups, excess switches, empty names and RTPC bit
 patterns. Common SuitAudio authored fields are read by ResolveSuit (4a1bad516).
 Typed RTPC defaults, controller slot resolution, conduit lifecycle and Player
 hosting remain open; this helper does not establish audible suit behavior.
+
+`SkinParameterConfig` now uses the actual SkinItemRTPCListElement fields: OnAddValue
++18 defaults to1; OnRemoveValue+1c defaults to0. Original39550d0 verifies the full
+40-byte default initialization/guards in20000 cases. `ReadSkinAudioParameters`
+binds raw authored nodes with these defaults, retaining native order and borrowing
+their name strings. All264 installed looks/794 parts/4 RTPCs pass; the four RTPCs
+author only ParamName, so their native add/remove values are1/0.
+
+`RemoveSkinAudio` ports3658310: for each nonzero cached switch group, restores the
+first matching slot of every other valid active part in active-list order (using
+the removed part's group name and the other slot's value name). If none restored,
+or manager+a9 forbids restoration, dispatches value0 with diagnostic value name
+"0" and context `SkinManager::RemoveSwitchGroup`. Cache bytes remain intact. All
+authored OnRemoveValue RTPCs follow. Add/remove/default oracle now400000 calls/
+723225 source/probe boundary calls/1420001 checks0. Runtime skin-controller slot,
+conduit/actor lifecycle and audible gameplay binding remain open.
