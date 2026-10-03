@@ -42,6 +42,7 @@ uint64_t NativeWorldServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint6
         else RegisterEntityCallback(cpu);
         return cpu.g[0];
     }
+    case 0xd8d160: {LiftCpu cpu{};cpu.g[4]=rsp;PopulationPedCount(cpu);return cpu.g[0];}
     case 0xfed690: UpdateEntities(rsp,uint32_t(a),b,*this); break;
     case 0xf03890: VehiclePopulation(rsp); break;
     case 0xd6a9d0: PedPopulation(rsp); break;

@@ -35,3 +35,7 @@ python3 engine/tools/lift.py d93a80 liftedPedLodResize 'rcx:ptr,rdx:u32->void' -
   --rdata-global --gs gTeb --rsp-arg --export d93a80 --export f64d50 \
   --call '18b0=CallTrafficService(c,G(0x18b0),{entry_rsp});' \
   --call '18d0=CallTrafficService(c,G(0x18d0),{entry_rsp});' > engine/src/traffic/lifted/population_lod.inc
+
+# d8d160 scans the native encoded CPed pool every2000ms; no initializer or replacement registry.
+python3 engine/tools/lift.py d8d160 liftedPopulationPedCount '->rax' --rdata-global --rsp-arg \
+  --export d8d160 > engine/src/traffic/lifted/population_count.inc

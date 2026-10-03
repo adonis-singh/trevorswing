@@ -11,10 +11,10 @@ namespace tse::traffic {
 namespace {
 constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
     0xd6a9d0,0xf7a350,0xf03510,0xf03640,0xf4ff60,0xd8cc60,0xc7fa50};
-enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister };
+enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice };
 struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<RuntimeCallback,23> runtimeCallbacks{{
+constexpr std::array<RuntimeCallback,30> runtimeCallbacks{{
     {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
     {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
     {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
@@ -24,7 +24,10 @@ constexpr std::array<RuntimeCallback,23> runtimeCallbacks{{
     {0x106f530,RuntimeEntry::Ped},{0x1077ec0,RuntimeEntry::Ped},
     {0x1047ef0,RuntimeEntry::Entity},{0x1049b30,RuntimeEntry::Entity},
     {0x10485c0,RuntimeEntry::Entity},{0x1079b40,RuntimeEntry::Entity},{0x1034b90,RuntimeEntry::Entity},
-    {0xfed200,RuntimeEntry::EntityClear},{0xfed280,RuntimeEntry::EntityRegister}
+    {0xfed200,RuntimeEntry::EntityClear},{0xfed280,RuntimeEntry::EntityRegister},
+    {0xd8d160,RuntimeEntry::PopulationCount},
+    {0x104acd0,RuntimeEntry::Slice},{0x1079b90,RuntimeEntry::Slice},{0x1003f60,RuntimeEntry::Slice},
+    {0x13bf4f0,RuntimeEntry::Slice},{0x1074260,RuntimeEntry::Slice},{0x1ef7b50,RuntimeEntry::Slice}
 }};
 }
 uint64_t BootPhysicsServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t b,
@@ -65,6 +68,9 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
                 physics::runEntityPhysics(cpu,target,reinterpret_cast<uint64_t>(nativeTeb()));break;
             case RuntimeEntry::EntityClear: InitializeEntityCallbacks(cpu);break;
             case RuntimeEntry::EntityRegister: RegisterEntityCallback(cpu);break;
+            case RuntimeEntry::PopulationCount: PopulationPedCount(cpu);break;
+            case RuntimeEntry::Slice:
+                physics::runSlicePhysics(cpu,target,reinterpret_cast<uint64_t>(nativeTeb()));break;
             }
             std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
             std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);

@@ -1,4 +1,4 @@
-// Original d8cc60 unchanged; six controlled query/notification callees mutate live state at native call sites.
+// Original d8cc60+d8d160 unchanged; five query/notification callees are controlled, live CPed count is actual.
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -29,7 +29,7 @@ namespace {
 uint64_t imageBase;
 struct Site {uint32_t target,after,mask;};
 constexpr Site sites[]={{0xc3ea80,0xd8ccc0,3},{0xd8d250,0xd8ccca,1},{0x4c3b70,0xd8ccfe,3},
-    {0xf14730,0xd8cd03,0},{0xd8cd20,0xd8cd0f,0},{0xd8d160,0xd8cd14,0}};
+    {0xf14730,0xd8cd03,0},{0xd8cd20,0xd8cd0f,0}};
 struct Event {
     uint64_t target,a,b,depth,after;
     std::array<uint32_t,4> position;
@@ -100,16 +100,37 @@ int main(int argc,char** argv) {
 #endif
     alignas(16) std::array<uint8_t,0x20000> stack{};
     cycleRsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
-    std::array<Span,5> spans{{{0x43528b0,std::vector<uint8_t>(0x30),{}},{0x28c44b0,std::vector<uint8_t>(0x30),{}},
+    std::array<Span,7> spans{{{0x43528b0,std::vector<uint8_t>(0xf0),{}},{0x28c44b0,std::vector<uint8_t>(0x30),{}},
         {0x4712870,std::vector<uint8_t>(0x30),{}},{0x42e6ac0,std::vector<uint8_t>(0x90),{}},
-        {0x3d73f70,std::vector<uint8_t>(0x30),{}}}};
+        {0x3d73f70,std::vector<uint8_t>(0x30),{}},{0x2e97260,std::vector<uint8_t>(16),{}},
+        {0x434a918,std::vector<uint8_t>(32),{}}}};
+    struct alignas(16) Pool {
+        std::array<uint8_t,0x30> header{};std::array<uint8_t,8> bitmap{};
+        std::array<std::array<uint8_t,0x1500>,8> peds{};
+    } pool;
+    std::memset(&pool,0xa5,sizeof pool);
+    const auto poolAddress=reinterpret_cast<uint64_t>(pool.header.data());
+    wr<uint64_t>(poolAddress+8,reinterpret_cast<uint64_t>(pool.peds.data()));
+    wr<uint64_t>(poolAddress+0x10,reinterpret_cast<uint64_t>(pool.bitmap.data()));
+    wr<uint32_t>(poolAddress+0x1c,0x1500);
     std::mt19937_64 random(0xd8cc6043528c0ull);
-    uint64_t checks=0,mismatches=0,calls=0,notifications=0,cached=0;
+    uint64_t checks=0,mismatches=0,calls=0,notifications=0,cached=0,scans=0,counted=0;
     for(unsigned trial=0;trial<100000;++trial) {
         for(auto& span:spans) {
             for(auto& byte:span.before)byte=uint8_t(random());
             std::memcpy(reinterpret_cast<void*>(G(span.rva)),span.before.data(),span.before.size());
         }
+        const auto now=uint32_t(random()),elapsed=trial&1?2000u:1999u;
+        scans+=elapsed>=2000;
+        wr<uint32_t>(G(0x2e97268),now);wr<uint32_t>(G(0x4352990),now-elapsed);
+        wr<uint32_t>(poolAddress+0x18,trial%9);
+        for(unsigned i=0;i<8;++i) {
+            pool.bitmap[i]=uint8_t(random());pool.peds[i][0x1091]=uint8_t(random());pool.peds[i][0x14b9]=uint8_t(random());
+        }
+        const auto key=std::rotl(random(),30);
+        wr<uint64_t>(G(0x434a930),std::rotr(key,30));
+        wr<uint64_t>(G(0x434a928),std::rotr(std::rotr(~poolAddress,int((key&31)+2)),32)^key);
+        wr<uint8_t>(G(0x434a920),uint8_t(random())|1);
         const int32_t budgets[]={0,1,-1,2,-2,INT32_MAX,INT32_MIN,int32_t(random())};
         const auto budget=budgets[trial%std::size(budgets)];wr<int32_t>(G(0x4712880),budget);
         wr<uint32_t>(G(0x43528c0),trial%3?uint32_t(budget/2):uint32_t(random()));
@@ -119,6 +140,8 @@ int main(int argc,char** argv) {
         for(auto& span:spans)std::memcpy(span.before.data(),reinterpret_cast<void*>(G(span.rva)),span.before.size());
         Services native;native.scenario=trial;active=&native;cycleRoot();
         const auto expectedPosition=rd<std::array<uint8_t,16>>(cycleRsp-0x28);
+        counted+=elapsed>=2000?rd<uint32_t>(G(0x435290c)):0;
+        const auto expectedPool=pool;
         for(auto& span:spans) {
             span.expected.resize(span.before.size());std::memcpy(span.expected.data(),reinterpret_cast<void*>(G(span.rva)),span.expected.size());
             std::memcpy(reinterpret_cast<void*>(G(span.rva)),span.before.data(),span.before.size());
@@ -132,6 +155,7 @@ int main(int argc,char** argv) {
 #endif
         bool same=native.events==port.events;++checks;
         same&=rd<std::array<uint8_t,16>>(cycleRsp-0x28)==expectedPosition;++checks;
+        same&=std::memcmp(&pool,&expectedPool,sizeof pool)==0;++checks;
         for(auto& span:spans){same&=std::memcmp(span.expected.data(),reinterpret_cast<void*>(G(span.rva)),span.expected.size())==0;++checks;}
         calls+=native.events.size();for(const auto& e:native.events)notifications+=e.target==G(0x4c3b70);
         if(!same&&mismatches++<8)std::printf("trial%u native%zu port%zu differ\n",trial,native.events.size(),port.events.size());
@@ -139,14 +163,14 @@ int main(int argc,char** argv) {
 #ifdef TSE_BOOT_WORLD_FRAME
     for(const auto& site:sites)tse::boot::setExternalCallback(G(site.target),{});
 #endif
-    if(std::memcmp(rootCode.data(),reinterpret_cast<void*>(cycleTarget),rootCode.size()))return 2;
-    std::printf("%spopulation-cycle100000 cases/%llu callbacks/%llu notifications/%llu cached positions/%llu whole-global+position+order checks/%llu mismatches: %s\n",
+    if(!counted||std::memcmp(rootCode.data(),reinterpret_cast<void*>(cycleTarget),rootCode.size()))return 2;
+    std::printf("%spopulation-cycle100000 cases/%llu callbacks/%llu notifications/%llu cached positions/%llu actual scans/%llu counted/%llu whole-global+pool+position+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
         "direct router: ",
 #endif
         (unsigned long long)calls,(unsigned long long)notifications,(unsigned long long)cached,
-        (unsigned long long)checks,(unsigned long long)mismatches,mismatches?"FAIL":"PASS");
+        (unsigned long long)scans,(unsigned long long)counted,(unsigned long long)checks,(unsigned long long)mismatches,mismatches?"FAIL":"PASS");
     return mismatches?1:0;
 }

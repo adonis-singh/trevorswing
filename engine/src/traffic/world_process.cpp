@@ -5,6 +5,11 @@
 
 namespace tse::traffic {
 
+namespace {
+#include "lifted/population_count.inc"
+}
+void PopulationPedCount(LiftCpu& cpu) {fd8d160::lift_d8d160(cpu);}
+
 void InitializeEntityCallbacks(LiftCpu& cpu) {
     // fed200..fed273 stores descending16-byte rows, leaving deferred pointer4454570 untouched.
     cpu.x[0]=simd::setzero_ps();

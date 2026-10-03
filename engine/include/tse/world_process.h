@@ -42,6 +42,10 @@ void PopulationCycleUpdate(uint64_t rsp, ControlServices& services);
 void InitializeEntityCallbacks(LiftCpu& cpu);
 void RegisterEntityCallback(LiftCpu& cpu);
 
+// d8d160: native2000ms counter435290c from the live encoded CPed pool434a928.
+// Requires the initialized pool; cached calls retain its native clock/return/register behavior.
+void PopulationPedCount(LiftCpu& cpu);
+
 // fed690/fed6e0: update registered entities whose flags match mask. The callback table and registry are live
 // boot-owned globals. TLS590 bit0 enables native deferred removals; needs a further0x30c0 bytes of stack there.
 void UpdateEntities(uint64_t rsp, uint32_t mask, uint64_t context, ControlServices& services);
