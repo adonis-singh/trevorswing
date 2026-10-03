@@ -9,6 +9,7 @@
 #include "../../tests/math/pe.h"
 #include "tse/physics_update.h"
 #include "tse/traffic.h"
+#include "tse/euphoria.h"
 #include "../src/core/lifted/runtime.h"
 extern "C" {
 LiftCpu entityInput{},entityOutput{},entityCallCpu{};
@@ -172,10 +173,11 @@ ret
 )ASM");
 namespace {
 uint64_t base,rootRsp;unsigned scenario,cursor,bodyCalls;
+uint32_t bodyTarget(uint32_t r) {return r==0x2116df0?0x2116e00:r==0x2116fc0?0x2116fd0:r;}
 struct Site {uint32_t after,target;};
 constexpr Site sites[]={{0x1047f25,0x1047d90},{0x1047f44,0x13bf4f0},{0x1047f88,0xebb710},{0x1047f9f,0x241aa30},{0x1047fb5,0xebb710},{0x1047fcc,0x241aa30},{0x1047feb,0xfed690},{0x104807b,0x10485c0},{0x10480b2,0x7142e0},{0x10480cd,0x66e0},{0x10480e1,0x7142e0},{0x10480f2,0x60c0},{0x1048119,0x6ee0},{0x1048166,0x7142e0},{0x1048185,0x66e0},{0x104819d,0x7142e0},{0x10481ae,0x60c0},{0x104821b,0x6f00},{0x1048230,0x10485c0},{0x104826c,0x7142e0},{0x1048287,0x66e0},{0x104829f,0x7142e0},{0x10482b0,0x60c0},{0x1048303,0x6f20},{0x1048319,0x10485c0},{0x1048357,0x7142e0},{0x1048373,0x66e0},{0x104838b,0x7142e0},{0x104839c,0x60c0},{0x10483ed,0x6ee0},{0x104841e,0x7142e0},{0x1048439,0x66e0},{0x1048451,0x7142e0},{0x1048462,0x60c0},{0x104847e,0x2116df0},{0x1048495,0x1079b40},{0x10484fc,0x105e610},{0x1048553,0x33580},{0x1048572,0x1034b90},{0x10485a0,0x1448b0},{0x1049b46,0x241aa30},{0x1049bb9,0x1ec9220},{0x1049c40,0x1ec9250},{0x1049d2e,0xe869a0},{0x1049d43,0xdb2000},{0x1049d6a,0x76a0},{0x1049d88,0x7220},{0x1049e49,0xd45110},{0x1049ec6,0xe08af0},{0x1049f16,0xde5620},{0x1049f79,0xa15340},{0x1049fc1,0xdd2960},{0x1049ff2,0xc1c460},{0x104a003,0x61c0},{0x104a07e,0x12cd100},{0x104a0cd,0xd47b80},{0x104a16d,0xe1eae0},{0x104a19c,0xc1c3b0},{0x104a1c6,0xc1c3b0},{0x104a239,0x6120},{0x104a250,0x6120},{0x104a2f9,0x66c0},{0x104a31a,0x66c0},{0x104a397,0x61a0},{0x104a3ac,0x6180},{0x104a3e0,0xd45110},{0x104a435,0xa000},{0x104a4f2,0xe1eae0},{0x104a522,0xe1eae0},{0x104a537,0xc1c460},{0x104a548,0x61c0},{0x104a583,0xc45300},{0x104a5bd,0xc1c3b0},{0x104a5d2,0xc1c3b0},{0x104a61f,0xc45300},{0x104a65c,0xff8440},{0x104a689,0xdce9d0},{0x104a6c3,0xe1eae0},{0x104a762,0x1b450c0},{0x104a791,0x6320},{0x104a7b2,0x21187d0},{0x104a7cc,0x21134c0},{0x104a7ea,0x2112c50},{0x104a815,0x7300},{0x104a83d,0x241aa30},{0x104a99d,0x7142e0},{0x104a9b9,0x66e0},{0x104a9cd,0x7142e0},{0x104a9de,0x6160},{0x104aa0a,0x6dc0},{0x104aa47,0x6de0},{0x104aa8a,0x33e90},{0x104aaa2,0xc1c140},{0x104aaba,0x1115a50},{0x104aad7,0x2116fc0},{0x104aae0,0x1831730},{0x104aaf0,0xe53fd0},{0x104ab32,0x1b42350}};
 struct Global {uint32_t rva,size;};
-constexpr Global globals[]={{0x28d4b60,4},{0x28efec8,1},{0x2926200,8},{0x2927080,8},{0x2e977e0,8},{0x2e9829c,4},{0x4359a30,8},{0x4455ef0,384},{0x4468af0,4},{0x4468b00,4},{0x4468c90,32},{0x4468dd0,4},{0x44696b8,8},{0x44696c0,8},{0x44696f0,8},{0x446971d,1},{0x4469720,1},{0x4469724,4},{0x4728790,1},{0x481dd50,8},{0x481dd50,16},{0x4ef0ab8,8},{0x4f45e08,8},{0x51226fc,8}};
+constexpr Global globals[]={{0x4f45dd8,8},{0x28d4b60,4},{0x28efec8,1},{0x2926200,8},{0x2927080,8},{0x2e977e0,8},{0x2e9829c,4},{0x4359a30,8},{0x4455ef0,384},{0x4468af0,4},{0x4468b00,4},{0x4468c90,32},{0x4468dd0,4},{0x44696b8,8},{0x44696c0,8},{0x44696f0,8},{0x446971d,1},{0x4469720,1},{0x4469724,4},{0x4728790,1},{0x481dd50,8},{0x481dd50,16},{0x4ef0ab8,8},{0x4f45e08,8},{0x51226fc,8}};
 struct Heap {
     alignas(16) std::array<std::array<uint8_t,0x1800>,32> entities{};
     alignas(16) std::array<std::array<uint8_t,0x90>,32> components{},animation{},instances{};
@@ -200,7 +202,9 @@ struct Services:tse::traffic::TrafficServices {
     void call(LiftCpu& c,uint64_t target,bool import) override {
         if(import)std::abort();
         const auto r=uint32_t(target-base);const auto sp=c.g[4];
-        bool known=false;for(auto s:sites)known|=rd<uint64_t>(sp)==base+s.after && r==s.target;
+        if(r==0x2116df0||r==0x2116fc0) {tse::euphoria::runPhysics(c,target);return;}
+        bool known=sp==rootRsp&&(r==0x2116e00||r==0x2116fd0);
+        for(auto s:sites)known|=rd<uint64_t>(sp)==base+s.after && r==bodyTarget(s.target);
         if(!known){std::fprintf(stderr,"unknown entity service%x return%llx\n",r,(unsigned long long)(rd<uint64_t>(sp)-base));std::abort();}
         ++checks;
         Event event{};event.target=r;std::memcpy(event.g.data(),c.g,sizeof c.g);std::memcpy(event.x.data(),c.x,sizeof c.x);events.push_back(event);
@@ -233,7 +237,7 @@ struct Services:tse::traffic::TrafficServices {
         if(r==0x7220)c.g[0]=ptr(heap.animation[index]);
         if(r==0x1ec9220){cursor=0;c.g[0]=scenario%33?0:0xffff;}
         if(r==0x1ec9250)c.g[0]=++cursor<scenario%33?cursor:0xffff;
-        if(r==0x2116df0||r==0x2116fc0){++bodyCalls;wr<uint32_t>(ptr(heap.manager)+0x10,rd<uint32_t>(ptr(heap.manager)+0x10)+1);}
+        if(r==0x2116e00||r==0x2116fd0){++bodyCalls;wr<uint32_t>(ptr(heap.manager)+0x10,rd<uint32_t>(ptr(heap.manager)+0x10)+1);}
         if(r==0x33580)wr<uint64_t>(b,0);
         if(r==0xc1c140)c.g[0]=(scenario+index)&1;
         if(r==0x1b42350 && scenario%7==0)wr<int32_t>(base+0x4468dd0,0);
@@ -264,7 +268,7 @@ void setup() {
     wr<uint64_t>(ptr(heap.extraHeader)+8,ptr(heap.extras));wr<int32_t>(ptr(heap.extraHeader)+0x10,3);
     for(unsigned i=0;i<3;++i)heap.extras[i][1]=i%2?ptr(heap.entities[i]):0;
     wr<uint64_t>(base+0x44696b8,ptr(heap.level));wr<uint64_t>(base+0x44696c0,ptr(heap.level));
-    wr<uint64_t>(base+0x4469728,ptr(heap.manager));wr<uint64_t>(base+0x4f45e08,ptr(heap.manager));
+    wr<uint64_t>(base+0x4469728,ptr(heap.manager));wr<uint64_t>(base+0x4f45e08,ptr(heap.manager));wr<uint64_t>(base+0x4f45dd8,ptr(heap.manager)+(scenario%4)*32);
     wr<uint64_t>(base+0x44696e8,ptr(heap.camera));
     wr<uint8_t>(base+0x28efec8,uint8_t(scenario&1));wr<uint8_t>(base+0x4728790,uint8_t(scenario&2));
     wr<uint8_t>(base+0x4469720,uint8_t(scenario&4));wr<int32_t>(base+0x4469724,int32_t(scenario%4));
@@ -280,7 +284,8 @@ void restoreGlobals(const std::vector<uint8_t>& v){size_t offset=0;for(auto g:gl
 }
 extern "C" void entityServiceBody() {
     const auto after=rd<uint64_t>(entityCallCpu.g[4])-base;
-    for(auto s:sites)if(s.after==after){services.call(entityCallCpu,base+s.target,false);return;}
+    if(entityCallCpu.g[4]==rootRsp) {services.call(entityCallCpu,base+bodyTarget(uint32_t(entityTarget-base)),false);return;}
+    for(auto s:sites)if(s.after==after){services.call(entityCallCpu,base+bodyTarget(s.target),false);return;}
     std::fprintf(stderr,"native callback after%llx\n",(unsigned long long)after);std::abort();
 }
 uint64_t G(uint64_t r){return base+r;}uint64_t liftCode(uint64_t p){return p-base;}
@@ -288,22 +293,22 @@ uint64_t G(uint64_t r){return base+r;}uint64_t liftCode(uint64_t p){return p-bas
 [[noreturn]] void liftUnreached(uint64_t r){liftBadTarget(r,r);}
 int main(int argc,char** argv) {
     if(argc!=2)return 2;auto image=pe::map(argv[1]);base=image.base;
-    for(auto s:sites)patch(base+s.target,reinterpret_cast<uint64_t>(&entityNativeCall));
+    for(auto s:sites)patch(base+bodyTarget(s.target),reinterpret_cast<uint64_t>(&entityNativeCall));
     alignas(16) static std::array<uint8_t,0x10000> stack{},hostStack{};
     entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;rootRsp=ptr(stack)+stack.size()-0x108;
     tse::traffic::TrafficServiceScope scope(services);std::mt19937_64 rng(0x1047ef01049b30);
     uint64_t checks=0,bad=0,totalCalls=0;
-    for(unsigned kind=0;kind<2;++kind)for(unsigned i=0;i<20000;++i) {
+    for(unsigned kind=0;kind<4;++kind)for(unsigned i=0;i<20000;++i) {
         scenario=i;setup();for(auto& b:stack)b=uint8_t(rng());
         for(auto& g:entityInput.g)g=rng();for(auto& x:entityInput.x){std::array<uint32_t,4> v;for(auto& w:v)w=uint32_t(rng());std::memcpy(&x,v.data(),16);}
         entityInput.g[4]=rootRsp;entityInput.g[1]=i%3;entityInput.g[2]=i%3;
-        entityInput.x[kind]=simd::set_ss(i%2?std::bit_cast<float>(uint32_t(rng())):1.0f/30);
+        entityInput.x[kind?1:0]=simd::set_ss(i%2?std::bit_cast<float>(uint32_t(rng())):1.0f/30);
         const auto input=entityInput;const auto before=heap;const auto initialGlobals=saveGlobals();const auto stackBefore=stack;
-        events.clear();simd::setcsr(i&1?0x9f80:0x1f80);entityTarget=base+(kind?0x1049b30:0x1047ef0);entityNativeInvoke();entityOutput.g[4]-=8;
+        events.clear();simd::setcsr(i&1?0x9f80:0x1f80);constexpr uint32_t roots[]={0x1047ef0,0x1049b30,0x2116df0,0x2116fc0};entityTarget=base+roots[kind];entityNativeInvoke();entityOutput.g[4]-=8;
         const auto expected=heap;const auto expectedGlobals=saveGlobals();const auto expectedEvents=events;const auto expectedStack=stack;
         heap=before;restoreGlobals(initialGlobals);stack=stackBefore;wr<uint64_t>(rootRsp,rd<uint64_t>(reinterpret_cast<uint64_t>(expectedStack.data())+stack.size()-0x108));
         cursor=bodyCalls=0;events.clear();auto actual=input;simd::setcsr(i&1?0x9f80:0x1f80);
-        if(kind)tse::physics::entityWriteback(actual,0);else tse::physics::entityPhysics(actual,0);
+        if(kind>=2)tse::euphoria::runPhysics(actual,entityTarget);else if(kind)tse::physics::entityWriteback(actual,0);else tse::physics::entityPhysics(actual,0);
         auto check=[&](bool pass,const char* what){++checks;if(!pass&&bad++<8)std::printf("entity %u case%u %s differs\n",kind,i,what);};
         check(heap==expected,"heap");check(saveGlobals()==expectedGlobals,"globals");check(events==expectedEvents,"callback registers/order");check(stack==expectedStack,"whole guest stack");
         for(unsigned r=0;r<16;++r){check(actual.g[r]==entityOutput.g[r],("g"+std::to_string(r)).c_str());check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());}
@@ -316,5 +321,5 @@ int main(int argc,char** argv) {
             return 1;
         }
     }
-    std::printf("entity passes:40000 calls/%llu service calls/%llu register-stack-state checks/0 differences PASS (controlled callees)\n",(unsigned long long)totalCalls,(unsigned long long)checks);return 0;
+    std::printf("entity passes+NM frame aliases:80000 calls/%llu service calls/%llu register-stack-state checks/0 differences PASS (controlled callees)\n",(unsigned long long)totalCalls,(unsigned long long)checks);return 0;
 }

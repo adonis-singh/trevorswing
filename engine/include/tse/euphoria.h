@@ -21,6 +21,11 @@ void nmPost(uint64_t rsp, uint64_t inst, uint64_t name, uint64_t params);
 // (0x2112cc0). Returns the base activation's result.
 uint64_t nmActivate(uint64_t rsp, uint64_t inst, uint64_t a, uint64_t b, uint64_t c);
 
+// Full native pre/step/message/activation entries plus frame aliases2116df0/2116fc0.
+// Aliases read actual engine global4f45dd8 and tail the required pre/step service on the
+// same stack. The caller supplies the serialized guest thread/TLS and keeps services alive.
+void runPhysics(LiftCpu& cpu, uint64_t target);
+
 // Existing RAGE worker wrapper141e20 and its three recorded NM task callbacks.
 // The actual queue service owns scheduling/node lifetime. These execute on its supplied CPU/stack,
 // preserving native register, task and completion writes; unknown/unrecorded paths fail explicitly.

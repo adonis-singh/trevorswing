@@ -32,6 +32,19 @@ uint64_t nmActivate(uint64_t rsp, uint64_t inst, uint64_t a, uint64_t b, uint64_
                                       reinterpret_cast<const void*>(b), reinterpret_cast<const void*>(c));
 }
 
+void runPhysics(LiftCpu& cpu,uint64_t target) {
+    switch(liftCode(target)) {
+    case 0x2116df0:case 0x2116fc0:
+        cpu.g[1]=rd<uint64_t>(G(0x4f45dd8)); // Original mov RCX,[4f45dd8],then JMP; no pushed return slot.
+        tse::traffic::CallTrafficService(cpu,G(liftCode(target)==0x2116df0?0x2116e00:0x2116fd0),cpu.g[4]);return;
+    case 0x2116e00:f2116fd0::f2116e00(cpu);return;
+    case 0x2116fd0:f2116fd0::f2116fd0(cpu);return;
+    case 0x2112c50:f2116fd0::f2112c50(cpu);return;
+    case 0x2114060:f2116fd0::f2114060(cpu);return;
+    default:liftBadTarget(0,liftCode(target));
+    }
+}
+
 void runTask(LiftCpu& cpu) { f2116fd0::f141e20(cpu); }
 void runWorker(LiftCpu& cpu, uint64_t target) {
     switch(liftCode(target)) {

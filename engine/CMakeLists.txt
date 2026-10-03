@@ -345,7 +345,7 @@ endforeach()
 foreach(kind native portable)
     add_executable(tse_physics_entity_${kind}_oracle tests/physics_entity_oracle.cpp src/physics/simulator/entity_pass.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-    target_link_libraries(tse_physics_entity_${kind}_oracle tse_winemath tse_traffic)
+    target_link_libraries(tse_physics_entity_${kind}_oracle tse_simulator)
     if(kind STREQUAL portable)
         target_compile_definitions(tse_physics_entity_${kind}_oracle PRIVATE TSE_SIMD_PORTABLE)
     endif()
