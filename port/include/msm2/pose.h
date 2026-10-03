@@ -65,12 +65,14 @@ class Modifier {
 static_assert(sizeof(Modifier::Match) == 28);
 // A clip as the emitters and ops see it: 0x28b6a50's record (+0x30 flags, with 0x8000000 when the motion track has
 // records and bit 23 for flag 0x10; u16 +0x34 frames, +0x40 fps, +0x44 duration, +0x68 the motion track, +0x80
-// joints, +0x90 base records, +0xc2 header u16 +0x32, +0xc4 header byte +0x15), and the clip the sampler stubs run.
+// joints, +0x78 placed event track, +0x90 base records, +0xc2 header u16 +0x32, +0xc4 header byte +0x15), and the
+// clip the sampler stubs run.
 struct Clip {
   explicit Clip(const assets::AnimClip& clip);
   Clip(const Clip&) = delete;
   alignas(16) uint8_t record[0xe0] = {};
   const assets::AnimClip& clip;
+  alignas(16) uint8_t events_[0x20] = {};  // 28b722a..28b72b7; pointers borrow clip.Asset()
 };
 
 // Native 20-byte phase record (28b8830): phase, adjacent sync-track values, fractional frame and indices.

@@ -1615,3 +1615,25 @@ No other crawl/launch state or scheduling changes. Final shared build/regression
 Final b45081252 Linux/all-targets+Windows plugin PASS; existing full Peter/Miles pose, facing, Run/Ground/
 Perch/Launch/Crawl8/8 CTests PASS (11.50s). Logs frame-root/from-start-final/{headcheck,shared-tests}.log.
 Broad native+portable400k trees/2.8M0 unchanged. No runtime render or Feel promotion.
+
+
+## 2026-10-04 01:48 — Native clip event-track placement
+
+Command event evaluation first requires Clip+78, which the pose Clip previously omitted. AnimClip now exposes
+its owned installed bytes as a borrowed Asset span. Clip places the actual32-byte event track just as
+28b722a..28b72b7: dbf17de9 header,6962f7de data,fb110305 optional group track, preserving unwritten bytes.
+Pointers borrow the owning AnimClip; no payload reordering/parsing, group replacement, model cast or event
+service stand-in. Existing assets::ClipEvents/audio payload reader remains unchanged.
+
+Existing pose_oracle compares track presence and all32 placed bytes against original28b6a50 for every
+traversal clip, relocating only the two known in-asset pointers. Native+portable eachPeter1788/Miles1772
+clips:2636 whole event tracks+3560 presence checks; combined12392 checks0. Full2000-tree pose perhero and
+SIMD path gives8000 trees/4,620,392 total checks0, including all local/model/joint/locator/root outputs.
+Narrow changed pose+oracle units linked against published b45081252, no private whole-tree build.
+Logs command-events/placement-full/{native,portable}-{peter,miles}.log and .exit0. Initial1000-tree root
+checks also pass, retained separately. Shared Linux/Windows and runtime regression follow this commit.
+
+Native event executor2938e10 produces32-byte array/count through its first two args; actual model locator/
+joint lookup input at s50 is required. Rig.Record is only the50-byte skeleton and must not be cast to that
+model resource. Event collection/retained graph replay integration remains pending; no actor/audio hosting
+or full-suite/Feel claim. Scratch command-events/*.asm retains complete caller/callee disassembly.

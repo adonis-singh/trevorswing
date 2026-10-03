@@ -34,6 +34,8 @@ class AnimClip {
   // The built header (section 0x9DF23F77) and the base records (0x2BB5BC8F, null when absent), as 0x28b6a50 keeps
   // them.
   std::span<const uint8_t> Header() const { return header_; }
+  // Borrowed installed DAT1/bulk bytes; the owning clip must outlive native track/payload views.
+  std::span<const uint8_t> Asset() const { return asset_; }
   const uint8_t* BaseRecords() const { return base_.data(); }
   // The root motion track (section 0xE08AA35F: u8 packing, u8 flags, u16 records, ...), empty when absent.
   std::span<const uint8_t> Motion() const { return motion_; }

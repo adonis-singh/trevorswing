@@ -163,6 +163,7 @@ int main(int argc, char** argv) {
   const msm2::pose::Modifier modifier(rig, archives.Extract("characters/hero/hma_master/spiderman_traversal.animset"));
 
   std::vector<std::unique_ptr<ClipPair>> clips;
+  size_t eventTracks = 0;
   const std::string animset = hero == "peter" ? "characters/hero/hma_master/spiderman_traversal.animset"
                                             : "characters/hero/hero_spiderman_milesmorales/miles_spiderman_traversal.animset";
   for (const std::string& path : dag.Dependencies(animset)) {
@@ -182,6 +183,26 @@ int main(int argc, char** argv) {
       std::printf("FAIL %s: 0x28b6a50 rejected the clip\n", path.c_str());
       ++k.failed;
       continue;
+    }
+    uint64_t nativeEvents, portEvents;
+    std::memcpy(&nativeEvents, c->exe + 0x78, 8);
+    std::memcpy(&portEvents, c->port->record + 0x78, 8);
+    k.eq_u32(portEvents != 0, nativeEvents != 0, "native event track presence", clips.size());
+    if (nativeEvents && portEvents) {
+      ++eventTracks;
+      std::array<uint8_t, 0x20> expected;
+      std::memcpy(expected.data(), reinterpret_cast<const void*>(nativeEvents), expected.size());
+      for (size_t offset : {8u, 0x18u}) {
+        uint64_t p; std::memcpy(&p, expected.data() + offset, 8);
+        if (p) {
+          if (p < uint64_t(c->exeAsset.data()) || p >= uint64_t(c->exeAsset.data() + c->exeAsset.size()))
+            return 1;
+          p = uint64_t(c->clip->Asset().data()) + (p - uint64_t(c->exeAsset.data()));
+          std::memcpy(expected.data() + offset, &p, 8);
+        }
+      }
+      k.eq_bytes({reinterpret_cast<const uint8_t*>(portEvents), expected.size()}, expected,
+                 "whole placed native event track", clips.size());
     }
     clips.push_back(std::move(c));
   }
@@ -399,6 +420,7 @@ int main(int argc, char** argv) {
   std::printf("pose_oracle (%s): %zu clips, %llu trees, %llu joints, %llu native locators (%u per tree, %zu static, six hand hashes present)\n",
               hero.c_str(), clips.size(), (unsigned long long)ran,
               (unsigned long long)joints, (unsigned long long)locators, locatorCount, staticLocators);
+  std::printf("native event placement: %zu whole tracks, %zu clip presence checks\n", eventTracks, clips.size());
   if (!phaseOnly) std::printf("native frame root: %llu current-subtree marks, every seventh tree unmarked\n", (unsigned long long)marked);
   std::printf("command windows: %llu descending, %llu loop, %llu reverse, %llu held; %llu mirrors, %llu blends\n",
               (unsigned long long)descending, (unsigned long long)looping, (unsigned long long)reverse,

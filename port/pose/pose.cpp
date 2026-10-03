@@ -321,6 +321,18 @@ Clip::Clip(const assets::AnimClip& c) : clip(c) {
   Put<float>(record + 0x40, c.fps);
   Put<float>(record + 0x44, c.duration);
   Put<uint64_t>(record + 0x68, uint64_t(motion.data()));
+  // 28b722a..28b72b7 places the event header while preserving its unwritten bytes.
+  const assets::Dat1 d(c.Asset());
+  const auto events = d.Find(0xdbf17de9);
+  if (!events.empty()) {
+    if (events.size() < 10 || events.data() + sizeof events_ > d.base + d.size)
+      Fail("short native clip event header");
+    std::memcpy(events_, events.data(), sizeof events_);
+    Put<uint64_t>(events_ + 8, uint64_t(d.Find(0x6962f7de).data()));
+    Put<uint16_t>(events_ + 0x10, Get<uint16_t>(events.data() + 8));
+    Put<uint64_t>(events_ + 0x18, uint64_t(d.Find(0xfb110305).data()));
+    Put<uint64_t>(record + 0x78, uint64_t(events_));
+  }
   Put<uint16_t>(record + 0x80, c.joints);
   Put<uint64_t>(record + 0x90, uint64_t(c.BaseRecords()));
   Put<uint16_t>(record + 0xc2, Get<uint16_t>(h.data() + 0x32));
