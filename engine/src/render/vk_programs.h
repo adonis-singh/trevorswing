@@ -143,8 +143,21 @@ class Programs {
   std::unique_ptr<DeviceBuffer> createBuffer(std::span<const uint32_t> data);
   void updateBuffer(DeviceBuffer& buffer, std::span<const uint32_t> data);
   std::unique_ptr<Texture> createTexture(const Image& image);
-  void beginBatch();  // GPU-only commands, resources held until endBatch; no output is read back in a batch
-  void endBatch();    // submits all queued commands once and waits
+  class Recorded {
+   public:
+    ~Recorded();
+    Recorded(const Recorded&) = delete;
+    Recorded& operator=(const Recorded&) = delete;
+   private:
+    friend class Programs;
+    Recorded();
+    struct Data;
+    std::unique_ptr<Data> data_;
+  };
+  // With no command buffer: owns/submits a batch, waits at endBatch. With a renderer command buffer from this
+  // device: records into that frame, returns its temporary resources; retain them until the frame fence signals.
+  void beginBatch(VkCommandBuffer external = VK_NULL_HANDLE);
+  std::unique_ptr<Recorded> endBatch();
   struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, imageUploads = 0, submissions = 0; };
   const Stats& stats() const { return stats_; }
 

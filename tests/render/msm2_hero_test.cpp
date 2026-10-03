@@ -45,7 +45,8 @@ int main(int argc, char** argv) {
     const msm2::assets::AnimClip nativeClip(archives.Extract("characters/hero/hero_spiderman/animations/stand_chargejump_idle_spiderman.animclip"));
     const msm2::pose::Clip clip(nativeClip);
     const auto skin = msm2::programs::CachedTranslate(cache, msm2::programs::ExeProgram(install, "CS_ModelSkinning"));
-    Programs gpu;
+    Context context({}, true);
+    Programs gpu(context);
     constexpr uint32_t width = 256, height = 384;
     std::vector<uint32_t> vp(152), world(296), volumes(1024);
     vp[0] = vp[5] = vp[15] = bits(1);
@@ -123,7 +124,9 @@ int main(int argc, char** argv) {
         const uint64_t beforeReadbacks = gpu.stats().imageReadbacks;
         const uint64_t beforeUploads = gpu.stats().imageUploads, beforeSubmissions = gpu.stats().submissions;
         const auto start = std::chrono::steady_clock::now();
-        gpu.beginBatch();
+        const bool external = (f % 2) != 0;
+        const VkCommandBuffer cb = external ? context.begin() : VK_NULL_HANDLE;
+        gpu.beginBatch(cb);
         const uint32_t residentDrawn = drawHero(gpu, skin, hero, frame, retained, &residentHero);
         if (!retained.depth.empty() || std::any_of(retained.colour.begin(), retained.colour.end(), [](const auto& v) { return !v.empty(); }))
             throw std::runtime_error("resident draws performed a CPU readback");
@@ -134,10 +137,16 @@ int main(int argc, char** argv) {
         copy.residentImages = {{{1, 0}, &resident->colour[3]}, {{1, 1}, &resident->depth},
                                {{5, 0}, &copied->colour[0], VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}};
         gpu.compute(copyProgram, (width * height + 63) / 64, copy);
-        gpu.endBatch();
+        auto recorded = gpu.endBatch();
+        if (external) {
+            if (!recorded) throw std::runtime_error("renderer frame resources were not retained");
+            context.submitWait(cb);  // the actual renderer retains recorded in its frame slot until its fence
+            recorded.reset();
+        }
         const double residentMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         if (gpu.stats().imageUploads != beforeUploads) throw std::runtime_error("resident frame uploaded a texture");
-        if (gpu.stats().submissions != beforeSubmissions + 1) throw std::runtime_error("resident frame submitted more than once");
+        if (gpu.stats().submissions != beforeSubmissions + (external ? 0 : 1))
+            throw std::runtime_error("resident frame submitted more than once");
         std::array<std::vector<uint32_t>, 1> copiedColour;
         std::vector<uint32_t> copiedDepth;
         gpu.readTargets(*copied, copiedColour, copiedDepth);

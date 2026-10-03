@@ -235,10 +235,17 @@ struct Submission {
 
 struct Programs::Batch {
   std::unique_ptr<Submission> submission;
+  VkCommandBuffer cb;
   std::vector<std::unique_ptr<Bound>> resources;
 };
+struct Programs::Recorded::Data { std::vector<std::unique_ptr<Bound>> resources; };
+Programs::Recorded::Recorded() : data_(std::make_unique<Data>()) {}
+Programs::Recorded::~Recorded() = default;
 
-Programs::~Programs() { if (batch_) endBatch(); }
+Programs::~Programs() {
+  if (batch_ && !batch_->submission) Fail("unfinished renderer command batch");
+  if (batch_) endBatch();
+}
 Programs::DeviceBuffer::~DeviceBuffer() {
   if (buffer) vkDestroyBuffer(device_, buffer, nullptr);
   if (memory) vkFreeMemory(device_, memory, nullptr);
@@ -249,16 +256,27 @@ Programs::Texture::~Texture() {
   if (memory) vkFreeMemory(device_, memory, nullptr);
 }
 
-void Programs::beginBatch() {
+void Programs::beginBatch(VkCommandBuffer external) {
   if (batch_) Fail("nested GPU batch");
   batch_ = std::make_unique<Batch>();
-  batch_->submission = std::make_unique<Submission>(device_, queue_, family_);
+  if (external) batch_->cb = external;
+  else {
+    batch_->submission = std::make_unique<Submission>(device_, queue_, family_);
+    batch_->cb = batch_->submission->cb;
+  }
 }
-void Programs::endBatch() {
+std::unique_ptr<Programs::Recorded> Programs::endBatch() {
   if (!batch_) Fail("end without GPU batch");
-  batch_->submission->finish();
-  ++stats_.submissions;
+  std::unique_ptr<Recorded> recorded;
+  if (batch_->submission) {
+    batch_->submission->finish();
+    ++stats_.submissions;
+  } else {
+    recorded = std::unique_ptr<Recorded>(new Recorded());
+    recorded->data_->resources = std::move(batch_->resources);
+  }
   batch_.reset();
+  return recorded;
 }
 
 std::unique_ptr<Programs::DeviceBuffer> Programs::createBuffer(std::span<const uint32_t> data) {
@@ -296,7 +314,7 @@ void Programs::updateBuffer(DeviceBuffer& buffer, std::span<const uint32_t> data
   if (buffer.device_ != device_ || data.empty() || data.size_bytes() > buffer.bytes || data.size_bytes() > 65536)
     Fail("dynamic buffer update size/device");
   auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
-  const VkCommandBuffer cb = batch_ ? batch_->submission->cb : submission->cb;
+  const VkCommandBuffer cb = batch_ ? batch_->cb : submission->cb;
   const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                                 VK_ACCESS_TRANSFER_WRITE_BIT};
   vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
@@ -355,7 +373,7 @@ std::unique_ptr<Programs::Targets> Programs::createTargets(uint32_t width, uint3
 void Programs::clearTargets(Targets& targets) {
   if (targets.device_ != device_) Fail("targets belong to a different device");
   auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
-  const VkCommandBuffer cb = batch_ ? batch_->submission->cb : submission->cb;
+  const VkCommandBuffer cb = batch_ ? batch_->cb : submission->cb;
   const VkImageSubresourceRange colour{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}, depth{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
   const VkClearColorValue zero{};
   for (auto& s : targets.colour) {
@@ -558,7 +576,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   std::vector<uint8_t> descriptors(std::max<VkDeviceSize>(descriptorBytes, 16));
 
   auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
-  const VkCommandBuffer cb = batch_ ? batch_->submission->cb : submission->cb;
+  const VkCommandBuffer cb = batch_ ? batch_->cb : submission->cb;
   const VkMemoryBarrier dependency{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT,
                                    VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
   vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &dependency, 0, nullptr, 0, nullptr);
