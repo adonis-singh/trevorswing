@@ -106,7 +106,7 @@ int main(int argc, char** argv) {
     setup.heading = std::stof(argv[9]);
     setup.cond.hour = 13, setup.cond.minute = 0, setup.cond.weather = "EXTRASUNNY";
     const std::string outDir = argv[5];
-    int every = 0, jumpRow = -1, perchRow = -1, swingRow = -1, wallRunRow = -1;
+    int every = 0, framesFrom = 0, jumpRow = -1, perchRow = -1, swingRow = -1, wallRunRow = -1;
     uint8_t jumpReq[0xb0];
     uint8_t swingReq[0x84];
     Game::Enter jump{jumpReq}, perch{nullptr, {}, true};
@@ -127,6 +127,7 @@ int main(int argc, char** argv) {
         else if (k == "--tuning") setup.tuning = v;
         else if (k == "--anim-graph") setup.animGraph = v;
         else if (k == "--frames-every") every = std::stoi(v);
+        else if (k == "--frames-from") framesFrom = std::stoi(v);
         else if (k == "--audio") setup.audioDir = v;
         else if (k == "--answers") mh::answers::open(v);
         else if (k == "--enter-perch") perchRow = std::stoi(v);
@@ -233,6 +234,7 @@ int main(int argc, char** argv) {
     if (jumpRow >= static_cast<int>(pads.size())) fatal("--enter-jump: row past the script");
     if (perchRow >= static_cast<int>(pads.size())) fatal("--enter-perch: row past the script");
     if (swingRow >= static_cast<int>(pads.size())) fatal("--enter-swing: row past the script");
+    if (framesFrom < 0 || framesFrom >= static_cast<int>(pads.size())) fatal("--frames-from: row outside the script");
     if (wallRunRow >= static_cast<int>(pads.size())) fatal("--enter-wallrun: row past the script");
     if ((jumpRow >= 0) + (perchRow >= 0) + (swingRow >= 0) + (wallRunRow >= 0) > 1) fatal("choose one scripted traversal entry");
     if (hasGraph) {
@@ -282,7 +284,7 @@ int main(int argc, char** argv) {
         if (game.step(static_cast<uint32_t>(f), pad, dt, enter, jumpRow >= 0 || perchRow >= 0 || swingRow >= 0 || wallRunRow >= 0))
             jumpRow = perchRow = swingRow = wallRunRow = -1;
         // Record this frame's actual native draw result, after rendering, rather than the prior frame's stats.
-        if (every > 0 && f % every == 0) {
+        if (every > 0 && f >= static_cast<size_t>(framesFrom) && f % every == 0) {
             char name[64];
             std::snprintf(name, sizeof name, "/frames/%05zu.png", f / every);
             game.render(outDir + name);
