@@ -28,6 +28,60 @@ static void feature(ID3D12Device* device, D3D12_FEATURE f, void* data, UINT size
 }
 
 // Runtime boundary1e9f5e7 and resource vf40/48/58. Pointer identities are reported relationally.
+static void queues(ID3D12Device* device) {
+    for(unsigned type=0;type<=2;type+=2) {
+        D3D12_COMMAND_QUEUE_DESC description={(D3D12_COMMAND_LIST_TYPE)type,0,0,1};
+        ID3D12CommandQueue* queue=0;ID3D12Fence* fence=0;
+        ID3D12CommandAllocator* allocator=0;ID3D12GraphicsCommandList* list=0;
+        SetLastError(0xdeadbeef);
+        HRESULT hr=ID3D12Device_CreateCommandQueue(device,&description,&IID_ID3D12CommandQueue,(void**)&queue);
+        printf("QueueCreate type%u hr%lx valid%u error%lu\n",type,hr,queue!=0,GetLastError());if(FAILED(hr))continue;
+        SetLastError(0xdeadbeef);hr=ID3D12Device_CreateFence(device,0,0,&IID_ID3D12Fence,(void**)&fence);
+        printf("FenceCreate type%u hr%lx valid%u error%lu\n",type,hr,fence!=0,GetLastError());if(FAILED(hr))return;
+        SetLastError(0xdeadbeef);hr=ID3D12Device_CreateCommandAllocator(device,(D3D12_COMMAND_LIST_TYPE)type,&IID_ID3D12CommandAllocator,(void**)&allocator);
+        printf("AllocatorCreate type%u hr%lx valid%u error%lu\n",type,hr,allocator!=0,GetLastError());if(FAILED(hr))return;
+        SetLastError(0xdeadbeef);hr=ID3D12Device_CreateCommandList(device,1,(D3D12_COMMAND_LIST_TYPE)type,allocator,0,&IID_ID3D12GraphicsCommandList,(void**)&list);
+        printf("ListCreate type%u hr%lx valid%u error%lu\n",type,hr,list!=0,GetLastError());if(FAILED(hr))return;
+        ID3D12Device* parent=0;
+        SetLastError(0xdeadbeef);hr=ID3D12CommandQueue_GetDevice(queue,&IID_ID3D12Device,(void**)&parent);
+        printf("QueueDevice type%u hr%lx same%u error%lu release%lu\n",type,hr,parent==device,GetLastError(),parent?ID3D12Device_Release(parent):0);
+        parent=0;SetLastError(0xdeadbeef);hr=ID3D12Fence_GetDevice(fence,&IID_ID3D12Device,(void**)&parent);
+        printf("FenceDevice type%u hr%lx same%u error%lu release%lu\n",type,hr,parent==device,GetLastError(),parent?ID3D12Device_Release(parent):0);
+        ULONG ar=ID3D12CommandAllocator_AddRef(allocator);ID3D12CommandAllocator_Release(allocator);
+        ULONG lr=ID3D12GraphicsCommandList_AddRef(list);ID3D12GraphicsCommandList_Release(list);
+        printf("ListAllocatorRefs type%u allocator%lu list%lu\n",type,ar,lr);
+        SetLastError(0xdeadbeef);hr=ID3D12CommandAllocator_Reset(allocator);
+        printf("AllocatorResetOpen type%u hr%lx error%lu\n",type,hr,GetLastError());
+        SetLastError(0xdeadbeef);hr=ID3D12GraphicsCommandList_Reset(list,allocator,0);
+        printf("ListResetOpen type%u hr%lx error%lu\n",type,hr,GetLastError());
+        SetLastError(0xdeadbeef);hr=ID3D12GraphicsCommandList_Close(list);
+        printf("ListClose type%u hr%lx error%lu\n",type,hr,GetLastError());
+        SetLastError(0xdeadbeef);hr=ID3D12GraphicsCommandList_Close(list);
+        printf("ListCloseRepeat type%u hr%lx error%lu\n",type,hr,GetLastError());
+        SetLastError(0xdeadbeef);hr=ID3D12CommandAllocator_Reset(allocator);
+        printf("AllocatorReset type%u hr%lx error%lu\n",type,hr,GetLastError());
+        SetLastError(0xdeadbeef);hr=ID3D12GraphicsCommandList_Reset(list,allocator,0);
+        printf("ListReset type%u hr%lx error%lu\n",type,hr,GetLastError());
+        ID3D12GraphicsCommandList_Close(list);
+        HANDLE event=CreateEventA(0,FALSE,FALSE,0);
+        SetLastError(0xdeadbeef);hr=ID3D12Fence_SetEventOnCompletion(fence,0,event);
+        DWORD error=GetLastError(),wait=WaitForSingleObject(event,0);UINT64 completed=ID3D12Fence_GetCompletedValue(fence);
+        printf("FenceImmediate type%u hr%lx error%lu wait%lu value%llu\n",type,hr,error,wait,(unsigned long long)completed);
+        SetLastError(0xdeadbeef);hr=ID3D12Fence_SetEventOnCompletion(fence,1,event);
+        error=GetLastError();wait=WaitForSingleObject(event,0);
+        printf("FencePending type%u hr%lx error%lu wait%lu\n",type,hr,error,wait);
+        ID3D12CommandList* submitted=(ID3D12CommandList*)list;
+        SetLastError(0xdeadbeef);ID3D12CommandQueue_ExecuteCommandLists(queue,1,&submitted);
+        printf("QueueExecute type%u error%lu\n",type,GetLastError());
+        SetLastError(0xdeadbeef);hr=ID3D12CommandQueue_Signal(queue,fence,1);
+        error=GetLastError();wait=WaitForSingleObject(event,5000);completed=ID3D12Fence_GetCompletedValue(fence);
+        printf("QueueSignal type%u hr%lx error%lu wait%lu value%llu\n",type,hr,error,wait,(unsigned long long)completed);
+        CloseHandle(event);
+        ULONG listRefs=ID3D12GraphicsCommandList_Release(list),allocatorRefs=ID3D12CommandAllocator_Release(allocator);
+        ULONG fenceRefs=ID3D12Fence_Release(fence),queueRefs=ID3D12CommandQueue_Release(queue);
+        printf("QueueRelease type%u list%lu allocator%lu fence%lu queue%lu\n",type,listRefs,allocatorRefs,fenceRefs,queueRefs);
+    }
+}
 static void resources(ID3D12Device* device) {
     const D3D12_HEAP_PROPERTIES heaps[]={
         {D3D12_HEAP_TYPE_DEFAULT,0,0,1,1},{D3D12_HEAP_TYPE_UPLOAD,0,0,1,1},
@@ -70,7 +124,8 @@ static void resources(ID3D12Device* device) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2 || !freopen(argv[1], "w", stdout)) return 1;
+    if ((argc != 2 && argc != 3) || !freopen(argv[1], "w", stdout)) return 1;
+    const int onlyQueues=argc==3 && !strcmp(argv[2],"--queues");
     HMODULE d3d12 = LoadLibraryA("D3D12.DLL"), dxgi = LoadLibraryA("DXGI.DLL");
     PFN_D3D12_CREATE_DEVICE createDevice = (PFN_D3D12_CREATE_DEVICE)GetProcAddress(d3d12, "D3D12CreateDevice");
     HRESULT(WINAPI * createFactory)(UINT, REFIID, void**) =
@@ -116,6 +171,7 @@ int main(int argc, char** argv) {
         hr = createDevice((IUnknown*)adapter, D3D_FEATURE_LEVEL_12_0, &IID_ID3D12Device, (void**)&device);
         printf("D3D12CreateDevice hr %08lx error%lu\n", (unsigned long)hr,GetLastError());
         if (hr >= 0) {
+            if(onlyQueues){queues(device);ID3D12Device_Release(device);IDXGIAdapter4_Release(adapter);break;}
             if(i==0)resources(device);
             // Native initializer1e7fc20 tries Device6 down to base; its SDK route queries the same interfaces.
             const GUID* initIids[]={&IID_ID3D12Device6,&IID_ID3D12Device5,&IID_ID3D12Device4,

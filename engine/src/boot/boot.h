@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include "tse/gpu_buffer.h"
+#include "tse/gpu_queue.h"
 #include <string>
 
 #include "tse/gta_timer.h"
@@ -28,6 +29,12 @@ namespace tse::boot {
 using BufferFactory = std::function<std::unique_ptr<GpuBuffer>(const GpuHeapProperties&, uint32_t,
                                                               const GpuBufferDescription&, uint32_t)>;
 void setBufferFactory(BufferFactory factory);
+// Queue/list/fence factories share the real renderer device with BufferFactory.
+// Bind together before native graphics init; retain the device through all GPU work.
+using QueueFactory = std::function<std::unique_ptr<GpuQueue>(const GpuQueueDescription&)>;
+using CommandListFactory = std::function<std::unique_ptr<GpuCommandList>(uint32_t)>;
+using FenceFactory = std::function<std::unique_ptr<GpuFence>(uint64_t,uint32_t)>;
+void setCommandFactories(QueueFactory queue, CommandListFactory list, FenceFactory fence);
 
 // Bind borrowed video + synchronous UI executor before native window-worker services.
 // Both owners must outlive boot/frame calls; empty arguments remove the binding after workers stop.

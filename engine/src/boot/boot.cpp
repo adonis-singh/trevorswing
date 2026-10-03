@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -267,6 +268,8 @@ struct WaitObject {
 std::map<uint64_t, WaitObject> gObjects;
 // critical sections a leaving owner handed on, one wakeup per waiter it lets in
 std::map<uint64_t, uint32_t> gSectionWakeups;
+void pollGpuEvents();
+bool waitGpuEvent(uint64_t timeoutNs);
 
 WaitObject& objectOf(uint64_t h) {
     const auto it = gObjects.find(h);
@@ -293,6 +296,7 @@ bool ready(const Thread& t) {
 // wake. Null when every thread waits without a timeout.
 Thread* nextReady(const Thread& me) {
     for (;;) {
+        pollGpuEvents();
         for (size_t k = 1; k <= gThreads.size(); ++k) {
             Thread& t = *gThreads[(me.index + k) % gThreads.size()];
             if (ready(t)) return &t;
@@ -300,6 +304,10 @@ Thread* nextReady(const Thread& me) {
         uint64_t wake = kNever;
         for (const auto& t : gThreads)
             if (t->started && !t->suspended && !t->waitSection) wake = std::min(wake, t->wakeAt);
+        // When no guest can run, wait for actual pending GPU completion before
+        // advancing a timed wait. Notifications are published on this guest turn.
+        const uint64_t gpuWaitMs= wake==kNever ? 50 : std::min<uint64_t>(wake-gNow,50);
+        if(waitGpuEvent(gpuWaitMs*1000000))continue;
         if (wake == kNever) return nullptr;
         gNow = wake;
     }
@@ -390,6 +398,7 @@ uint64_t hostGetCurrentThreadId() { return gCurrent->id; }
 constexpr uint32_t kInfinite = 0xffffffff, kWaitTimeout = 0x102;
 // WaitForSingleObject(handle, milliseconds): times out when the clock reaches its end with the object not signaled
 uint64_t hostWaitForSingleObject(uint64_t h, uint64_t milliseconds) {
+    pollGpuEvents();
     const uint32_t ms = static_cast<uint32_t>(milliseconds);
     Thread& me = *gCurrent;
     WaitObject& o = objectOf(h);
@@ -1630,13 +1639,13 @@ uint64_t hostGetLogicalProcessorInformation(uint64_t target, uint64_t buffer, ui
 // from engine/tools/boot/d3d_probe.c run as gta/harness/run-gta5.sh runs GTA; the answers fill GTA's adapter table
 // 0x2e89660 byte for byte as in the reference's memory dumps. GTA reads each method pointer from the object's
 // vtable before each call; supported methods use opaque translated-dispatch tokens, other slots stay zero.
-enum class ComObject { Factory, Adapter, Device, Output, Resource };
+enum class ComObject { Factory, Adapter, Device, Output, Resource, Queue, Allocator, CommandList, Fence, Count };
 struct ComState { ComObject kind; uint32_t refs; };
 std::map<uint64_t, ComState> gComObjects;
 uint64_t gGraphicsDevice = 0;  // vkd3d shares a live device across repeated creates for the one measured adapter.
 uint64_t comObject(ComObject kind) {
     // Opaque translated-dispatch tokens, never executable addresses. Reserve every Device6 slot.
-    static uint64_t tables[5]{};
+    static uint64_t tables[static_cast<unsigned>(ComObject::Count)]{};
     auto& vtable = tables[static_cast<unsigned>(kind)];
     if (!vtable) {
         vtable = hostAlloc(0x300, 16);
@@ -1646,6 +1655,10 @@ uint64_t comObject(ComObject kind) {
         if (kind == ComObject::Device) {
             wr<uint64_t>(vtable, G(0x8000090));
             wr<uint64_t>(vtable+0xd8, G(0x8000080));
+            wr<uint64_t>(vtable+0x40, G(0x80000a0));
+            wr<uint64_t>(vtable+0x48, G(0x80000b0));
+            wr<uint64_t>(vtable+0x60, G(0x80000c0));
+            wr<uint64_t>(vtable+0x120, G(0x80000d0));
         } else if (kind == ComObject::Resource) {
             wr<uint64_t>(vtable, G(0x8000000));
             wr<uint64_t>(vtable+0x38, G(0x8000030));
@@ -1653,6 +1666,22 @@ uint64_t comObject(ComObject kind) {
             wr<uint64_t>(vtable+0x48, G(0x8000050));
             wr<uint64_t>(vtable+0x58, G(0x8000060));
             wr<uint64_t>(vtable+0x70, G(0x8000070));
+        } else if(kind==ComObject::Queue||kind==ComObject::Allocator||kind==ComObject::CommandList||kind==ComObject::Fence) {
+            wr<uint64_t>(vtable,G(0x80000e0));
+            wr<uint64_t>(vtable+0x38,G(0x80000f0));
+            if(kind==ComObject::Queue){
+                wr<uint64_t>(vtable+0x50,G(0x8000100));
+                wr<uint64_t>(vtable+0x70,G(0x8000110));
+            }else if(kind==ComObject::Allocator)wr<uint64_t>(vtable+0x40,G(0x8000120));
+            else if(kind==ComObject::CommandList){
+                wr<uint64_t>(vtable+0x48,G(0x8000130));
+                wr<uint64_t>(vtable+0x50,G(0x8000140));
+                wr<uint64_t>(vtable+0x78,G(0x8000150));
+                wr<uint64_t>(vtable+0xd0,G(0x8000160));
+            }else{
+                wr<uint64_t>(vtable+0x40,G(0x8000170));
+                wr<uint64_t>(vtable+0x48,G(0x8000180));
+            }
         }
     }
     const uint64_t p = hostAlloc(16, 16);
@@ -2162,6 +2191,192 @@ uint64_t hostResourceHeapProperties(uint64_t resource,uint64_t heap,uint64_t fla
     wr<uint32_t>(heap+8,r.heap.memoryPoolPreference);wr<uint32_t>(heap+12,r.heap.creationNodeMask);
     wr<uint32_t>(heap+16,r.heap.visibleNodeMask);wr<uint32_t>(flags,r.flags);return 0;
 }
+// Measured vkd3d-proton queue/list/fence contracts, d3d_probe --queues.
+constexpr uint8_t kQueueIid[16]={0xa6,0x70,0xc8,0x0e,0x7e,0x5d,0x22,0x4c,0x8c,0xfc,0x5b,0xaa,0xe0,0x76,0x16,0xed};
+constexpr uint8_t kFenceIid[16]={0xcf,0x3d,0x75,0x0a,0xd8,0xc4,0x91,0x4b,0xad,0xf6,0xbe,0x5a,0x60,0xd9,0x5a,0x76};
+constexpr uint8_t kAllocatorIid[16]={0x0f,0x5b,0x02,0x61,0x54,0xaf,0x23,0x48,0xb4,0xd1,0x66,0x74,0x89,0x65,0x57,0xfb};
+constexpr uint8_t kListIid[16]={0xd9,0x69,0xe8,0x5b,0x28,0x37,0x5a,0x4e,0xb0,0x5d,0x60,0x64,0x65,0x14,0x51,0x70};
+QueueFactory gQueueFactory;
+CommandListFactory gCommandListFactory;
+FenceFactory gFenceFactory;
+struct CommandListState;
+struct AllocatorState {
+    uint64_t device,generation=0;uint32_t type;
+    std::vector<std::weak_ptr<CommandListState>> lists;
+};
+struct CommandListState {
+    uint64_t device,generation;uint32_t type;bool closed=false;
+    std::shared_ptr<AllocatorState> allocator;
+    std::unique_ptr<GpuCommandList> backend;
+};
+struct QueueState {
+    uint64_t device;uint32_t type;std::unique_ptr<GpuQueue> backend;
+    // Client list/allocator Release cannot discard their pending GPU lifetime.
+    std::vector<std::shared_ptr<CommandListState>> pending;
+};
+struct FenceState {uint64_t device;std::shared_ptr<GpuFence> backend;};
+std::map<uint64_t,QueueState> gQueues;
+std::map<uint64_t,std::shared_ptr<AllocatorState>> gAllocators;
+std::map<uint64_t,std::shared_ptr<CommandListState>> gCommandLists;
+std::map<uint64_t,FenceState> gFences;
+struct FenceEvent {std::shared_ptr<GpuFence> fence;uint64_t value,event;};
+std::vector<FenceEvent> gFenceEvents;
+void pollGpuEvents() {
+    std::erase_if(gFenceEvents,[](const auto& request){
+        if(request.fence->completedValue()<request.value)return false;
+        hostSetEvent(request.event,true);return true;
+    });
+}
+bool waitGpuEvent(uint64_t timeoutNs) {
+    if(gFenceEvents.empty())return false;
+    const auto begin=std::chrono::steady_clock::now();
+    auto request=gFenceEvents.front();
+    request.fence->wait(request.value,std::min<uint64_t>(timeoutNs,50000000));
+    const auto elapsed=std::chrono::ceil<std::chrono::milliseconds>(std::chrono::steady_clock::now()-begin).count();
+    gNow+=uint64_t(elapsed);pollGpuEvents();return true;
+}
+void collectQueue(QueueState& queue) {
+    std::erase_if(queue.pending,[](const auto& list){return !list->backend->inFlight();});
+}
+uint64_t commandDevice(uint64_t object) {
+    const auto found=gComObjects.find(object);
+    if(found==gComObjects.end())fatal("boot: unknown command object");
+    switch(found->second.kind){
+    case ComObject::Queue:return gQueues.at(object).device;
+    case ComObject::Allocator:return gAllocators.at(object)->device;
+    case ComObject::CommandList:return gCommandLists.at(object)->device;
+    case ComObject::Fence:return gFences.at(object).device;
+    default:fatal("boot: expected queue/list/allocator/fence");
+    }
+}
+uint64_t hostCreateCommandQueue(uint64_t device,uint64_t desc,uint64_t iid,uint64_t output) {
+    checkObject(device,ComObject::Device,"CreateCommandQueue");checkIid(iid,kQueueIid,"CreateCommandQueue");
+    if(!desc||!output||!gQueueFactory)fatal("boot: actual GPU queue service is not bound");
+    GpuQueueDescription d{rd<uint32_t>(desc),rd<int32_t>(desc+4),rd<uint32_t>(desc+8),rd<uint32_t>(desc+12)};
+    if((d.type!=0&&d.type!=2)||d.priority||d.flags||d.nodeMask!=1)fatal("boot: unmeasured command queue descriptor");
+    auto backend=gQueueFactory(d);if(!backend)fatal("boot: GPU queue factory returned null");
+    const auto object=comObject(ComObject::Queue);
+    gQueues.emplace(object,QueueState{device,d.type,std::move(backend),{}});
+    hostComAddRef(device);wr<uint64_t>(output,object);return 0;
+}
+uint64_t hostCreateFence(uint64_t device,uint64_t initial,uint64_t flags,uint64_t iid,uint64_t rsp) {
+    checkObject(device,ComObject::Device,"CreateFence");checkIid(iid,kFenceIid,"CreateFence");
+    const auto output=rd<uint64_t>(rsp+0x20);
+    if(!output||uint32_t(flags)||!gFenceFactory)fatal("boot: actual GPU fence service is not bound or flags unmeasured");
+    auto backend=gFenceFactory(initial,0);if(!backend)fatal("boot: GPU fence factory returned null");
+    const auto object=comObject(ComObject::Fence);
+    gFences.emplace(object,FenceState{device,std::move(backend)});
+    hostComAddRef(device);wr<uint64_t>(output,object);return 0;
+}
+uint64_t hostCreateCommandAllocator(uint64_t device,uint64_t type,uint64_t iid,uint64_t output) {
+    checkObject(device,ComObject::Device,"CreateCommandAllocator");checkIid(iid,kAllocatorIid,"CreateCommandAllocator");
+    if(!output||(uint32_t(type)!=0&&uint32_t(type)!=2)||!gCommandListFactory)fatal("boot: unmeasured allocator type or missing command service");
+    const auto object=comObject(ComObject::Allocator);
+    auto state=std::make_shared<AllocatorState>();state->device=device;state->type=uint32_t(type);
+    gAllocators.emplace(object,std::move(state));hostComAddRef(device);wr<uint64_t>(output,object);return 0;
+}
+uint64_t hostCreateCommandList(uint64_t device,uint64_t node,uint64_t type,uint64_t allocator,uint64_t rsp) {
+    checkObject(device,ComObject::Device,"CreateCommandList");checkObject(allocator,ComObject::Allocator,"CreateCommandList");
+    const auto pipeline=rd<uint64_t>(rsp+0x20),iid=rd<uint64_t>(rsp+0x28),output=rd<uint64_t>(rsp+0x30);
+    checkIid(iid,kListIid,"CreateCommandList");auto state=gAllocators.at(allocator);
+    if(!output||uint32_t(node)!=1||uint32_t(type)!=state->type||device!=state->device||pipeline||!gCommandListFactory)
+        fatal("boot: unmeasured command-list creation");
+    auto backend=gCommandListFactory(uint32_t(type));
+    if(!backend||backend->type()!=uint32_t(type))fatal("boot: invalid GPU command-list factory result");
+    const auto object=comObject(ComObject::CommandList);
+    auto list=std::make_shared<CommandListState>();list->device=device;list->generation=state->generation;
+    list->type=uint32_t(type);list->allocator=state;list->backend=std::move(backend);
+    state->lists.push_back(list);gCommandLists.emplace(object,std::move(list));
+    hostComAddRef(device);wr<uint64_t>(output,object);return 0;
+}
+uint64_t hostCommandGetDevice(uint64_t object,uint64_t iid,uint64_t output) {
+    return hostDeviceQueryInterface(commandDevice(object),iid,output);
+}
+uint64_t hostCommandQueryInterface(uint64_t object,uint64_t iid,uint64_t output) {
+    commandDevice(object);if(!output)fatal("boot: null command QueryInterface output");
+    const auto kind=gComObjects.at(object).kind;
+    const uint8_t (&wanted)[16]=kind==ComObject::Queue?kQueueIid:kind==ComObject::Allocator?kAllocatorIid:
+        kind==ComObject::CommandList?kListIid:kFenceIid;
+    checkIid(iid,wanted,"CommandQueryInterface");hostComAddRef(object);wr<uint64_t>(output,object);return 0;
+}
+uint64_t hostCommandAllocatorReset(uint64_t allocator) {
+    checkObject(allocator,ComObject::Allocator,"AllocatorReset");auto& state=*gAllocators.at(allocator);
+    std::erase_if(state.lists,[](const auto& list){return list.expired();});
+    for(const auto& weak:state.lists)if(auto list=weak.lock();list&&list->allocator.get()==&state){
+        if(!list->closed)return kEFail; // Native probe: allocator with an open list returns E_FAIL.
+        if(list->backend->inFlight())throw std::logic_error("boot: allocator GPU work has not completed");
+    }
+    ++state.generation;return 0;
+}
+uint64_t hostCommandListClose(uint64_t object) {
+    checkObject(object,ComObject::CommandList,"CommandListClose");auto& list=*gCommandLists.at(object);
+    if(list.closed)return kEFail;list.backend->close();list.closed=true;return 0;
+}
+uint64_t hostCommandListReset(uint64_t object,uint64_t allocator,uint64_t pipeline) {
+    checkObject(object,ComObject::CommandList,"CommandListReset");checkObject(allocator,ComObject::Allocator,"CommandListReset");
+    auto list=gCommandLists.at(object);auto state=gAllocators.at(allocator);
+    if(pipeline||list->type!=state->type||list->device!=state->device)fatal("boot: unmeasured list reset");
+    if(!list->closed)return kEFail; // Native probe: Reset of an open list returns E_FAIL.
+    list->backend->reset();list->closed=false;list->allocator=state;list->generation=state->generation;
+    std::erase_if(state->lists,[](const auto& weak){return weak.expired();});
+    if(std::none_of(state->lists.begin(),state->lists.end(),[&](const auto& weak){return weak.lock()==list;}))state->lists.push_back(list);
+    return 0;
+}
+void hostCommandListBarrier(uint64_t object,uint64_t count,uint64_t barriers) {
+    checkObject(object,ComObject::CommandList,"ResourceBarrier");auto& list=*gCommandLists.at(object);
+    if(list.closed||list.generation!=list.allocator->generation)throw std::logic_error("boot: barrier on inactive list");
+    if(!barriers||uint32_t(count)>256)fatal("boot: unmeasured barrier count");
+    for(unsigned i=0;i<uint32_t(count);++i){
+        const auto record=barriers+32*i;
+        if(rd<uint32_t>(record)!=0||rd<uint32_t>(record+4)!=0)fatal("boot: unhosted barrier kind/flags");
+        auto& resource=resourceState(rd<uint64_t>(record+8));
+        if(resource.device!=list.device)fatal("boot: barrier on another device");
+        list.backend->bufferBarrier(*resource.buffer,rd<uint32_t>(record+20),rd<uint32_t>(record+24),rd<uint32_t>(record+16),0);
+    }
+}
+void hostCommandListCopy(uint64_t object,uint64_t destination,uint64_t offset,uint64_t source,uint64_t rsp) {
+    checkObject(object,ComObject::CommandList,"CopyBufferRegion");auto& list=*gCommandLists.at(object);
+    if(list.closed||list.generation!=list.allocator->generation)throw std::logic_error("boot: copy on inactive list");
+    auto& dst=resourceState(destination);auto& src=resourceState(source);
+    if(dst.device!=list.device||src.device!=list.device)fatal("boot: copy on another device");
+    list.backend->copyBuffer(*dst.buffer,offset,*src.buffer,rd<uint64_t>(rsp+0x20),rd<uint64_t>(rsp+0x28));
+}
+void hostQueueExecute(uint64_t object,uint64_t count,uint64_t lists) {
+    checkObject(object,ComObject::Queue,"ExecuteCommandLists");auto& queue=gQueues.at(object);collectQueue(queue);
+    if(!lists||!uint32_t(count)||uint32_t(count)>256)fatal("boot: unmeasured execute count");
+    std::vector<std::shared_ptr<CommandListState>> retained;std::vector<GpuCommandList*> backends;
+    for(unsigned i=0;i<uint32_t(count);++i){
+        const auto listObject=rd<uint64_t>(lists+8*i);checkObject(listObject,ComObject::CommandList,"ExecuteCommandLists");
+        auto list=gCommandLists.at(listObject);
+        if(list->device!=queue.device||list->type!=queue.type||!list->closed||list->generation!=list->allocator->generation)
+            throw std::logic_error("boot: execute of inactive/other command list");
+        retained.push_back(list);backends.push_back(list->backend.get());
+    }
+    queue.pending.reserve(queue.pending.size()+retained.size());queue.backend->execute(backends);
+    queue.pending.insert(queue.pending.end(),retained.begin(),retained.end());
+}
+uint64_t hostQueueSignal(uint64_t object,uint64_t fence,uint64_t value) {
+    checkObject(object,ComObject::Queue,"QueueSignal");checkObject(fence,ComObject::Fence,"QueueSignal");
+    auto& queue=gQueues.at(object);auto& state=gFences.at(fence);
+    if(queue.device!=state.device)fatal("boot: signal on another device");
+    queue.backend->signal(*state.backend,value);collectQueue(queue);pollGpuEvents();return 0;
+}
+uint64_t hostFenceCompleted(uint64_t object) {
+    checkObject(object,ComObject::Fence,"GetCompletedValue");pollGpuEvents();return gFences.at(object).backend->completedValue();
+}
+uint64_t hostFenceEvent(uint64_t object,uint64_t value,uint64_t event) {
+    checkObject(object,ComObject::Fence,"SetEventOnCompletion");
+    if(objectOf(event).kind!=WaitObject::kEvent)fatal("boot: fence completion needs a native event");
+    auto backend=gFences.at(object).backend;
+    if(backend->completedValue()>=value)hostSetEvent(event,true);
+    else gFenceEvents.push_back({std::move(backend),value,event});
+    return 0;
+}
+uint64_t releaseCommandObject(uint64_t object) {
+    const auto parent=commandDevice(object);gQueues.erase(object);gAllocators.erase(object);
+    gCommandLists.erase(object);gFences.erase(object);return parent;
+}
+
 uint64_t hostComRelease(uint64_t object) {
     const auto it = gComObjects.find(object);
     if (it == gComObjects.end()) fatal("boot: Release of an unknown object");
@@ -2170,7 +2385,8 @@ uint64_t hostComRelease(uint64_t object) {
     if(const auto resource=gResources.find(object);resource!=gResources.end()) {
         parent=resource->second.device;
         gResources.erase(resource);
-    }
+    }else if(it->second.kind==ComObject::Queue||it->second.kind==ComObject::Allocator||
+             it->second.kind==ComObject::CommandList||it->second.kind==ComObject::Fence)parent=releaseCommandObject(object);
     gComObjects.erase(it);
     if(parent)hostComRelease(parent);
     if (object == gGraphicsDevice) gGraphicsDevice = 0;
@@ -2694,6 +2910,12 @@ namespace tse::boot {
 void setBufferFactory(BufferFactory factory) {
     if(!host::gResources.empty()) fatal("boot: cannot replace GPU service with live resources");
     host::gBufferFactory=std::move(factory);
+}
+void setCommandFactories(QueueFactory queue,CommandListFactory list,FenceFactory fence) {
+    if(bool(queue)!=bool(list)||bool(queue)!=bool(fence))throw std::invalid_argument("boot: command services must be bound together");
+    if(!host::gQueues.empty()||!host::gAllocators.empty()||!host::gCommandLists.empty()||!host::gFences.empty()||!host::gFenceEvents.empty())
+        throw std::logic_error("boot: cannot replace command services with live objects/work");
+    host::gQueueFactory=std::move(queue);host::gCommandListFactory=std::move(list);host::gFenceFactory=std::move(fence);
 }
 void setWindowServices(PlatformVideo* video, UiInvoke invoke) {
     if(bool(video)!=bool(invoke))throw std::invalid_argument("boot: video and UI executor must be bound together");
