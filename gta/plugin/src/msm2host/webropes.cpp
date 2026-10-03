@@ -35,14 +35,20 @@ std::vector<uint8_t> readFile(const std::string& path) {
 
 struct WebRopes::Impl final : wl::RopeCalls {
     struct Sway {
-        uint32_t offset, type;
+        const wl::RopeConfig* config;
+        uint32_t type;
         wl::SwayBlock block;
+    };
+    struct Asset {
+        uint64_t id;
+        wl::RopeConfig config;
     };
 
     const uint8_t* swing;
     msm2::ledge::RefLookup& entities;
     bool swayOn = false;
     wl::SwayBlock swayDefault{};
+    std::vector<Asset> assets;  // sized once: sways point into it
     std::vector<Sway> sways;
     wl::RopeManager m{};
     wl::Rope ropes[kRopes]{};
@@ -62,18 +68,30 @@ struct WebRopes::Impl final : wl::RopeCalls {
         };
         char magic[8];
         take(magic, 8);
-        if (std::memcmp(magic, "TSWL0001", 8) != 0) throw std::runtime_error("bad web rope tuning magic " + path);
+        if (std::memcmp(magic, "TSWL0002", 8) != 0) throw std::runtime_error("bad web rope tuning magic " + path);
         uint8_t head[4];
         take(head, 4);
         swayOn = head[0] != 0;
         take(&swayDefault, sizeof swayDefault);
-        uint32_t n;
-        take(&n, 4);
-        sways.resize(n);
-        for (Sway& s : sways) {
-            take(&s.offset, 4);
+        auto takeSway = [&](const wl::RopeConfig* config) {
+            Sway& s = sways.emplace_back(Sway{config, 0, {}});
             take(&s.type, 4);
             take(s.block.f, 8);  // type 0xc5c00b23: the rope update reads only these two
+        };
+        uint32_t n;
+        take(&n, 4);
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t offset;
+            take(&offset, 4);
+            takeSway(reinterpret_cast<const wl::RopeConfig*>(swing + offset));
+        }
+        uint32_t na;
+        take(&na, 4);
+        assets.resize(na);
+        for (Asset& a : assets) {
+            take(&a.id, 8);
+            take(&a.config, sizeof a.config);
+            takeSway(&a.config);
         }
         if (o != b.size()) throw std::runtime_error("trailing bytes in web rope tuning " + path);
 
@@ -86,17 +104,12 @@ struct WebRopes::Impl final : wl::RopeCalls {
         m.delay_timer = -1;
     }
 
-    uint32_t offsetOf(const wl::RopeConfig& c) const {
-        const auto* p = reinterpret_cast<const uint8_t*>(&c);
-        if (p < swing || p + sizeof(wl::RopeConfig) > swing + kSwingConfig) unreachable("a rope config outside HeroSwingConfig");
-        return uint32_t(p - swing);
-    }
     const Sway& sway(const wl::RopeConfig& c) const {
-        const uint32_t off = offsetOf(c);
         for (const Sway& s : sways)
-            if (s.offset == off) return s;
+            if (s.config == &c) return s;
         char buf[96];
-        snprintf(buf, sizeof buf, "HeroSwingConfig +0x%x is not a rope config in webline.tswl", off);
+        snprintf(buf, sizeof buf, "HeroSwingConfig +0x%tx is not a rope config in webline.tswl2",
+                 reinterpret_cast<const uint8_t*>(&c) - swing);
         throw std::runtime_error(buf);
     }
 
@@ -184,9 +197,13 @@ uint64_t WebRopes::config(uint32_t offset) const {
     return reinterpret_cast<uint64_t>(m_->swing + offset);
 }
 
-// STAND-IN: webline.tswl has no asset RopeConfigs until a webline.spec test set records them (their sway blocks are
-// pointers into MSM2's memory); the line takes its kind's config.
-uint64_t WebRopes::asset(uint64_t) const { return 0; }
+uint64_t WebRopes::asset(uint64_t id) const {
+    for (const Impl::Asset& a : m_->assets)
+        if (a.id == id) return reinterpret_cast<uint64_t>(&a.config);
+    char buf[96];
+    snprintf(buf, sizeof buf, "web ropes: RopeConfig asset %016llx not in webline.tswl2", (unsigned long long)id);
+    throw std::runtime_error(buf);
+}
 
 bool WebRopes::entity(uint32_t handle) const {
     Vec3 jointOffset;

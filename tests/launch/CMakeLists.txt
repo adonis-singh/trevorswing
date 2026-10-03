@@ -66,7 +66,7 @@ add_test(NAME launch_host COMMAND launch_host ${PROJECT_SOURCE_DIR}/data/gta/led
                                               ${PROJECT_SOURCE_DIR}/data/anim/graph
                                               ${PROJECT_SOURCE_DIR}/data/gta/tuning/camerashake.tcs
                                               ${PROJECT_SOURCE_DIR}/data/gta/tuning/high_swings.tst
-                                              ${PROJECT_SOURCE_DIR}/data/gta/tuning/webline.tswl)
+                                              ${PROJECT_SOURCE_DIR}/data/gta/tuning/webline.tswl2)
 
 # Oracle: HeroStateZipToWall processor and driver overrides (port/launch/wall.cpp) and the root motions 0x13a32d0 /
 # 0x13a3a90 (port/launch/proc.cpp) against the originals on random states (needs the game files).

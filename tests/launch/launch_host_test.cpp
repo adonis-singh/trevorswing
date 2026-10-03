@@ -10,7 +10,7 @@
 // pressed from the launch start: the first press sets processor +0x509, which keeps the window from ending
 // before CanLaunch; without a press the window ends on the ledge perch exit, which this host does not take.
 // HostShakes (camerashake.tcs, gta/plugin/tools/camera_shakes.py) runs after each frame on a camera behind the hero.
-// The web lines (vf36) go to a WebRopes (high_swings.tst's HeroSwingConfig, webline.tswl) updated after each frame
+// The web lines (vf36) go to a WebRopes (high_swings.tst's HeroSwingConfig, webline.tswl2) updated after each frame
 // with both hands at the hero.
 // Checked: no host query throws; every started launch reaches the launch jump within 6 s, with a finite
 // velocity, the hero within 1.5 m of the target point; the mover image holds +0x77c 0xa0 and not +0x154 bit 18 on
@@ -19,7 +19,7 @@
 // two runs give the same driver, processor and shaken camera bytes. Printed: scenarios, launches started, jumps, the largest hero-to-target distance at the jump, the frames
 // the flight shake rotated the camera.
 // Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <data/anim/graph> <camerashake.tcs> <high_swings.tst>
-//        <webline.tswl>
+//        <webline.tswl2>
 #include <cmath>
 #include <cstdio>
 #include <cstring>

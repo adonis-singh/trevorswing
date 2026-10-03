@@ -5,12 +5,12 @@ add_executable(air_survey air_survey.cpp)
 target_link_libraries(air_survey PRIVATE msm2port tsrec)
 
 set(MSM2HOST ${CMAKE_SOURCE_DIR}/gta/plugin/src/msm2host)
-add_executable(air_host air_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp ${MSM2HOST}/swing_anim_standin.cpp)
+add_executable(air_host air_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp ${MSM2HOST}/swing_anim_standin.cpp)
 target_include_directories(air_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(air_host PRIVATE msm2port tsrec)
 add_test(NAME air_host COMMAND air_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair15)
 
-add_executable(airdive_host airdive_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp)
+add_executable(airdive_host airdive_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp)
 target_include_directories(airdive_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(airdive_host PRIVATE msm2port tsrec)
 add_test(NAME airdive_host COMMAND airdive_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair15)
@@ -62,12 +62,12 @@ target_include_directories(ground_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/v
 target_link_libraries(ground_host PRIVATE msm2port tsrec)
 
 # GTA host web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's HeroSwingConfig and
-# data/gta/tuning/webline.tswl (gta/plugin/tools/webline_tuning.py).
+# data/gta/tuning/webline.tswl2 (gta/plugin/tools/webline_tuning.py).
 add_executable(webropes_host webropes_host.cpp ${MSM2HOST}/webropes.cpp)
 target_include_directories(webropes_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(webropes_host PRIVATE msm2port)
 add_test(NAME webropes_host COMMAND webropes_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst
-                                                  ${CMAKE_SOURCE_DIR}/data/gta/tuning/webline.tswl)
+                                                  ${CMAKE_SOURCE_DIR}/data/gta/tuning/webline.tswl2)
 
 # The answers tse_game --answers logged against an MSM2 recording of the same pad (a tool, not a test).
 add_executable(answer_diff answer_diff.cpp ${MSM2HOST}/answers.cpp)

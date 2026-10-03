@@ -4377,7 +4377,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
                                     dir + "wallrun.tswr7", dir + "wallcrawl.twc5", dir + "swing_kick.tssk",
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
                                     dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm3", dir + "charge.tscj",
-                                    dir + "webline.tswl", anim);
+                                    dir + "webline.tswl2", anim);
 }
 
 }  // namespace msm2host

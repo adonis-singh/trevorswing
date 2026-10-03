@@ -9,6 +9,7 @@
 #include <string>
 
 #include "air.h"
+#include "swing_anim_graph.h"
 
 namespace msm2host {
 namespace {
@@ -213,8 +214,7 @@ public:
         const auto ev = in ? g().FirstEvent(*in, hash) : std::nullopt;
         return ev ? ev->time : -1.0f;
     }
-    // STAND-IN: StartWebLineEvent's RopeConfig is a rope resource; the host has none.
-    uint64_t StartWebLineCfg() override { return 0; }
+    uint64_t StartWebLineCfg() override { return WebLineRopeOf(*cfgEvent_->ev); }
     bool JumpPeakFlag() override {
         const uint32_t* v = cfgEvent_->ev->Field(kAnimGoesToGround);
         return v && *v;

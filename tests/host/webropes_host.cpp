@@ -1,8 +1,9 @@
 // The GTA host's web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's tuning: a swing line (kind 2,
 // HeroSwingConfig +0x280) and a zip line (kind 3, +0x448) shot from a moving hand at a fixed point reach it, stay
 // finite and leave the hand; released, they die; the corner line (kind 1, +0x7d8) reaches its point; a far end on a
-// moving LedgePath entity follows it; a config that is not one of webline.tswl's fails.
-//   webropes_host <high_swings.tst> <webline.tswl>
+// moving LedgePath entity follows it; a line on a RopeConfig asset reaches its point; a config or asset that is not
+// one of webline.tswl2's fails.
+//   webropes_host <high_swings.tst> <webline.tswl2>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -97,7 +98,7 @@ void line(WebRopes& w, bool swing, int hand, Vec3 anchor, int on) {
 
 int main(int argc, char** argv) {
     if (argc != 3) {
-        std::fprintf(stderr, "usage: webropes_host <high_swings.tst> <webline.tswl>\n");
+        std::fprintf(stderr, "usage: webropes_host <high_swings.tst> <webline.tswl2>\n");
         return 2;
     }
     std::ifstream f(argv[1], std::ios::binary);
@@ -149,6 +150,29 @@ int main(int argc, char** argv) {
     std::printf("launch line: far end %.4f m from the moved entity point\n", off);
     w.release(&zip, true, false);
 
+    // A StartWebLineEvent line on its RopeConfig asset (RopeConfig_PerchToPerch, the point launch clips') reaches its
+    // point; an id that is not one of the three assets fails.
+    uint32_t perch = 0;
+    arrived = -1;
+    for (int f = 0; f < 30; f++) {
+        check(w.acquire(&perch, 3, 0, w.asset(0x886d55d0161a3ea6), 0, 0), "asset line acquired", f);
+        w.farPoint(perch, corner);
+        w.update(hands, 1.0f / 30.0f);
+        const Live l = live(w);
+        check(l.finite && l.ropes == 1, "one finite asset line", f);
+        if (arrived < 0 && length(l.last - corner) < 0.01f) arrived = f;
+    }
+    check(arrived >= 0, "asset line reaches its point", arrived);
+    std::printf("asset line: far end at the point from frame %d\n", arrived);
+    w.release(&perch, true, false);
+    bool unknown = false;
+    try {
+        w.asset(0x1234);
+    } catch (const std::runtime_error&) {
+        unknown = true;
+    }
+    check(unknown, "an asset outside webline.tswl2 fails", 0);
+
     uint32_t bad = 0;
     w.acquire(&bad, 1, 1, w.config(0x0), 0, 0);
     w.farPoint(bad, corner);
@@ -158,7 +182,7 @@ int main(int argc, char** argv) {
     } catch (const std::runtime_error& e) {
         threw = std::strstr(e.what(), "+0x0 ") != nullptr;
     }
-    check(threw, "a config outside webline.tswl fails", 0);
+    check(threw, "a config outside webline.tswl2 fails", 0);
 
     std::printf(g_fail ? "FAIL %d checks\n" : "PASS\n", g_fail);
     return g_fail ? 1 : 0;

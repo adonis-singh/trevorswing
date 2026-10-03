@@ -58,8 +58,16 @@ polyline, waves, sway, hand curve and strands. RE notes: `docs/re/webline.md`; s
   td +0x2c, has a StopWebLineEvent after 0). HostZip::lines / exitLines, Ported::ZipWebs.
 - StartWebLineEvent RopeConfigs (WebLineRopeOf): PerchToPerch on the point launch clips, wallruncrest on
   WallRun_Up_Vault_Fwd and WebZip_Auto_Ledge_Swing_Launch (the sling zip), zip_fastfade on
-  Wall_Crack_Trans_Up_Start_To_Mid (three events). STAND-IN WebRopes::asset returns 0 (the kind's config) until
-  a webline.spec test set dumps the asset configs (pointers into MSM2 memory: sway block and its asset).
+  Wall_Crack_Trans_Up_Start_To_Mid (three events). In testset.new only wallruncrest is acquired (the jump's vf35,
+  RopeAsset 0x3093c20 with 0x8509c9d4f574904d; 0x1a62aa40 in every session); PerchToPerch and zip_fastfade never.
+  So webline_tuning.py builds all three from their .config: the exe's HeroRopeConfig reflection (76 value fields,
+  data/re/reflect.tsv) maps the .config fields to offsets; fields it does not know (KnotRadius, TautTime, ...) are
+  stale and ignored. hero_swingconfig.config's five rope configs equal the .tst in all 233 fields they set; the
+  defaults (a field's value where the .config leaves it unset) agree across them, and they predict 54 of
+  wallruncrest's unset fields (the other 18 only wallruncrest leaves unset, so it supplies them). The default
+  RopePhysics is sway type 0xc5c00b23 (1, 1) everywhere. Miles' sessions have another sway switch or default
+  block, so the file takes Peter's. data/gta/tuning/webline.tswl2 (TSWL0002), WebRopes::asset returns the
+  stored config; Fall OnEnter's StartWebLineCfg is WebLineRopeOf of the event.
 - Not filled on the host: the zip's entity handles +0x10c/+0x110/+0x114 (AttachPoints 0x13928e0 via 0x34d2e50),
   so zip far ends are world points.
 - The slingshot's lines run on WebRopes: 0x1310fa0 (port/abilities/slingshot.cpp SlingshotLinesFire behind the

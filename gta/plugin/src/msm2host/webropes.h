@@ -1,8 +1,9 @@
 // The hero's web lines: MSM2's Hero::HeroRopeManager ([cache+0x2e8], port/webline, msm2/webline.h) with its 16
 // ropes and hero records, on the host. The traversal states make MSM2's calls on it (acquire, far end, slot,
 // release); once per frame the host gives it the hands' locator points and runs the manager update, then draws each
-// live rope's polyline. The rope configs are HeroSwingConfig's (the .tst), their sway blocks come from
-// data/gta/tuning/webline.tswl (gta/plugin/tools/webline_tuning.py). Up is MSM2's fixed (0, 1, 0) (dev/webline-3:
+// live rope's polyline. The rope configs are HeroSwingConfig's (the .tst) and the three StartWebLineEvent RopeConfig
+// assets; the assets and every config's sway come from data/gta/tuning/webline.tswl2
+// (gta/plugin/tools/webline_tuning.py). Up is MSM2's fixed (0, 1, 0) (dev/webline-3:
 // 469 frames), no suit flag and no forced strands (no strands in any recorded rope). Render and sound are not hosted:
 // no instances, no splat model, so the splat state machine 0xab39a0 returns at once (MSM2 runs it from state 2 and
 // freezes the far end at its impact point from state 3), no effects, no sounds.
