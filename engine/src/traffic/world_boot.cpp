@@ -6,6 +6,10 @@
 #include "../core/lifted/runtime.h"
 
 namespace tse::traffic {
+namespace {
+constexpr std::array<uint32_t,8> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
+    0xd6a9d0,0xf7a350,0xf03510,0xf03640};
+}
 uint64_t BootPhysicsServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t b,
                                  uint64_t c,uint64_t d,std::array<uint32_t,3> x) {
     switch(liftCode(target)) {
@@ -20,6 +24,14 @@ uint64_t BootWorldServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint64_
 }
 BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
     : jobs_(traffic_),remaining_(timer,teb),world_(remaining_) {
+    // These native entries return void. Forward defined inputs/stack; no volatile output residue is defined.
+    for(uint32_t rva:worldCallbacks) {
+        const auto target=G(rva);
+        boot::setExternalCallback(target,[this,target](boot::CallbackRegisters& registers) {
+            const auto& g=registers.gpr;
+            world_.call(g[4],target,g[1],g[2],g[8],g[9],registers.xmm[0][0]);
+        });
+    }
     for(uint32_t rva:{0x21b5660,0x21b8bd0,0x21b9770}) {
         const auto target=G(rva);
         boot::setExternalCallback(target,[target](boot::CallbackRegisters& registers) {
@@ -34,6 +46,7 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
     }
 }
 BootWorldFrame::~BootWorldFrame() {
+    for(uint32_t rva:worldCallbacks)boot::setExternalCallback(G(rva),{});
     for(uint32_t rva:{0x21b5660,0x21b8bd0,0x21b9770})boot::setExternalCallback(G(rva),{});
 }
 void BootWorldFrame::update(uint64_t skeleton,uint32_t mode) {

@@ -13,6 +13,10 @@
 #include "../../tests/math/pe.h"
 #include "../src/core/lifted/teb.h"
 #include "tse/world_frame.h"
+#ifdef TSE_BOOT_WORLD_FRAME
+#include "tse/world_boot.h"
+#include "boot.h"
+#endif
 
 extern "C" {
 uint64_t entityNativeTarget=0,entityStackRsp=0,entityHostRsp=0;
@@ -57,6 +61,9 @@ struct Services:tse::traffic::ControlServices {
     }
 };
 Services* active;
+#ifdef TSE_BOOT_WORLD_FRAME
+Services* bootActive;
+#endif
 void patch(uint64_t at,uint64_t target,bool tag=false) {
     auto* p=(uint8_t*)at;
     if(tag) {p[0]=0x49;p[1]=0xb8;wr<uint64_t>(at+2,at);p+=10;at+=10;}
@@ -88,6 +95,16 @@ int main(int argc,char** argv) {
     alignas(16) static std::array<uint8_t,1<<20> stack{};
     entityStackRsp=(uint64_t)stack.data()+stack.size()-0x108;
     useTls((uint64_t)gTlsBlock);wr<uint32_t>(G(0x2e97518),7);
+#ifdef TSE_BOOT_WORLD_FRAME
+    struct Timer final:tse::timer::TimerHost {uint64_t counter() final {return 1000000;}} timer;
+    tse::traffic::BootWorldFrame bootWorld(timer,(uint64_t)gTeb);
+    for(unsigned i=0;i<33;++i) {
+        const auto target=(uint64_t)callbacks+32*i;
+        tse::boot::setExternalCallback(target,[target](tse::boot::CallbackRegisters& r) {
+            r.gpr[0]=bootActive->call(r.gpr[4],target,r.gpr[1],r.gpr[2],r.gpr[8]);
+        });
+    }
+#endif
     unsigned long oldGs=0;
     if(syscall(SYS_arch_prctl,ARCH_GET_GS,&oldGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,gTeb))return 2;
     std::array<uint8_t,24*32> beforeRegistry{},nativeRegistry{};
@@ -109,9 +126,18 @@ int main(int argc,char** argv) {
         wr<int32_t>(G(0x4454468),count);wr<uint64_t>(G(0x4454570),0);
         std::memcpy(beforeRegistry.data(),(void*)G(0x444b230),beforeRegistry.size());
         for(auto& b:beforeTls)b=uint8_t(rng());beforeTls[0x590]=uint8_t(trial&1);beforeTls[0x638]=uint8_t((trial>>1)&1);
+#ifdef TSE_BOOT_WORLD_FRAME
+        // Positive boot path has initialized TLS and no deferred-removal mode; the full direct oracle retains
+        // every initializer/removal gate. Existing boot bodies take precedence over controlled replacements.
+        beforeTls[0x590]=0;beforeTls[0x638]=1;
+#endif
         std::memcpy(gTlsBlock,beforeTls.data(),beforeTls.size());
         std::memset((void*)(entityStackRsp-0x3200),0xa5,0x3200);
-        const uint64_t context=rng();Services native;native.scenario=trial;active=&native;entityNativeRoot(mask,context);
+        const uint64_t context=rng();Services native;native.scenario=trial;
+#ifdef TSE_BOOT_WORLD_FRAME
+        native.scenario&=~(16u|32u);
+#endif
+        active=&native;entityNativeRoot(mask,context);
         const auto nativeCount=rd<int32_t>(G(0x4454468));const auto nativePending=rd<uint64_t>(G(0x4454570));
         std::memcpy(nativeRegistry.data(),(void*)G(0x444b230),nativeRegistry.size());
         std::memcpy(nativeTls.data(),gTlsBlock,nativeTls.size());
@@ -120,8 +146,14 @@ int main(int argc,char** argv) {
         std::memcpy((void*)G(0x444b230),beforeRegistry.data(),beforeRegistry.size());
         wr<int32_t>(G(0x4454468),count);wr<uint64_t>(G(0x4454570),0);
         std::memcpy(gTlsBlock,beforeTls.data(),beforeTls.size());std::memset((void*)(entityStackRsp-0x3200),0xa5,0x3200);
-        Services port;port.scenario=trial;
+        Services port;port.scenario=native.scenario;
+#ifdef TSE_BOOT_WORLD_FRAME
+        bootActive=&port;
+        tse::boot::CallbackRegisters r;r.gpr[1]=mask;r.gpr[2]=context;
+        tse::boot::runCallback(entityStackRsp,G(0xfed690),r);
+#else
         tse::traffic::NativeWorldServices world(port);world.call(entityStackRsp,G(0xfed690),mask,context);
+#endif
         const bool order=native.events==port.events;
         const bool state=nativeCount==rd<int32_t>(G(0x4454468)) && nativePending==rd<uint64_t>(G(0x4454570)) &&
             !std::memcmp(nativeRegistry.data(),(void*)G(0x444b230),nativeRegistry.size()) &&
@@ -133,6 +165,10 @@ int main(int argc,char** argv) {
             std::printf("case%u mask%x count%d order%d state%d locals%d native%zu port%zu\n",trial,mask,count,order,state,locals,native.events.size(),port.events.size());
     }
     syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs);
+#ifdef TSE_BOOT_WORLD_FRAME
+    for(unsigned i=0;i<33;++i)tse::boot::setExternalCallback((uint64_t)callbacks+32*i,{});
+    std::printf("actual boot entity path (initialized TLS/deferred0): ");
+#endif
     munmap(callbacks,4096);
     std::printf("entity-update100000 cases/%llu updates/%llu inits/%llu removals/%llu checks/%llu mismatches;empty%llu zeroMask%llu: %s\n",
         (unsigned long long)updates,(unsigned long long)inits,(unsigned long long)removals,(unsigned long long)checks,
