@@ -919,3 +919,6 @@ existing manager1.4M/0, fresh installed entry414/3726/0; live manager hosting op
 
 
 2026-10-03 20:00 engine-render: shared92be97d53 passes12 native Peter/Miles render frames, validation clean, zero warm/resize native pipeline builds or texture uploads; eight snapshot PNGs unchanged. Viewed12-frame native-scene/live/sheet.jpg includes actual single-sample live frames. Resize4.9s→0.31s in validation run. Completed30-frame1280x720 throughput without validation: Peter27.04ms, Miles33.99ms, three warmups excluded; diagnostic fixed rooftop, not gameplay/Feel. Actual Game held Run pose remains visual FAIL under lead/anim-blend investigation. Shader-source index and camera-up feed are next.
+
+
+2026-10-03 20:05 engine-render: camera-up published through world/native suit projection and CPU occlusion. Sharedd6bfebdfa12 frames PASS, validation clean;8 default-up snapshots byte-identical. Viewed native-scene/rolled/sheet.jpg: skyline and both heroes rotate together under supplied up. Rolled light bounds68,986 points/0. Shader-source index806a03288 checks all1003 native names/26,793,048 bytes0 plus source invalidation; first suit frame ~6.7/7.0s→2.7/3.0s. Game up/log feed stays lead-owned; diagnostic only.
