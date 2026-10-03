@@ -251,6 +251,9 @@ add_executable(tse_traffic_boot_oracle tests/crt_memory_oracle.cpp ${CMAKE_CURRE
 target_compile_definitions(tse_traffic_boot_oracle PRIVATE TSE_TRAFFIC_BOOT_ORACLE)
 target_link_libraries(tse_traffic_boot_oracle tse_traffic_boot)
 add_test(NAME traffic_boot_oracle COMMAND tse_traffic_boot_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(tse_traffic_job_replay tests/traffic_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_compile_definitions(tse_traffic_job_replay PRIVATE TSE_BOOT_POPULATION_JOBS)
+target_link_libraries(tse_traffic_job_replay tse_traffic_boot tsrec)
 # Runs once at startup: -O1 keeps the compile of the 60 MB translation in minutes.
 target_compile_options(tse_boot PRIVATE -g -O1)
 add_executable(tse_game src/game/main.cpp src/game/game.cpp src/game/ped.cpp)

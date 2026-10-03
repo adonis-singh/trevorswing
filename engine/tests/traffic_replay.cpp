@@ -54,6 +54,10 @@
 #include "traffic_fixture.h"
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/teb.h"
+#ifdef TSE_BOOT_POPULATION_JOBS
+#include "tse/traffic_boot.h"
+#include "boot.h"
+#endif
 
 // The translation's runtime: GTA globals and code in the mapped dump.
 uint64_t G(uint64_t rva) { return gd::g_exe.base + rva; }
@@ -68,6 +72,22 @@ void liftUnreached(uint64_t rva) {
                (unsigned long long)rva);
   std::abort();
 }
+
+#ifdef TSE_BOOT_POPULATION_JOBS
+// Keep the recording's controlled allocator/locks; only the worker entry travels through boot's real dispatcher.
+struct BootJobFixture final : tse::traffic::TrafficServices {
+  explicit BootJobFixture(uint64_t (*allocate)(uint64_t)) : fixture(allocate) {}
+  void call(LiftCpu& cpu,uint64_t target,bool import) final {
+    if(import || liftCode(target)!=0x141f70) {fixture.call(cpu,target,import);return;}
+    tse::boot::CallbackRegisters job{};
+    job.gpr[4]=cpu.g[4];job.gpr[1]=cpu.g[1];
+    tse::boot::runCallback(cpu.g[4],rd<uint64_t>(cpu.g[1]+0x60),job);
+    cpu.g[0]=job.gpr[0];++jobs;
+  }
+  TrafficFixture fixture;
+  uint64_t jobs=0;
+};
+#endif
 
 // Host functions the game's code calls (bound host imports, host services) run on a stack of their own: a thunk
 // per function loads it into rax and enters tr_host_call. The replay stack then holds only what the game's code
@@ -416,7 +436,12 @@ int main(int argc, char** argv) {
   g_stack = (uint64_t)mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   tr_host_rsp = (uint64_t)mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) +
                 kStackSize - 0x20;
+#ifdef TSE_BOOT_POPULATION_JOBS
+  BootJobFixture trafficFixture(arena_alloc);
+  tse::traffic::BootPopulationJobs populationJobs(trafficFixture);
+#else
   TrafficFixture trafficFixture(arena_alloc);
+#endif
   tse::traffic::TrafficServiceScope trafficScope(trafficFixture);
   const uint64_t rand_fn = (uint64_t)&exe_rand;
   std::memcpy((void*)g_exe.va(kRandSlot), &rand_fn, 8);
