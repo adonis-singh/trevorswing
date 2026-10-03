@@ -13,6 +13,7 @@
 #include "../../tests/math/pe.h"
 #include "../src/core/lifted/teb.h"
 #include "tse/world_frame.h"
+#include "../src/core/lifted/runtime.h"
 #ifdef TSE_BOOT_WORLD_FRAME
 #include "tse/world_boot.h"
 #include "boot.h"
@@ -20,6 +21,9 @@
 
 extern "C" {
 uint64_t entityNativeTarget=0,entityStackRsp=0,entityHostRsp=0;
+LiftCpu entityRegistrationInput{},entityRegistrationOutput{};
+static_assert(offsetof(LiftCpu,g)==256&&sizeof(LiftCpu)==384);
+void entityRegistrationInvoke();
 void __attribute__((ms_abi)) entityNativeRoot(uint32_t,uint64_t);
 void __attribute__((ms_abi)) entityNativeCall();
 uint64_t __attribute__((ms_abi)) entityNativeBody(uint64_t,uint64_t,uint64_t,uint64_t);
@@ -29,11 +33,95 @@ asm(".text\n"
     " lea entityNativeDone(%rip),%rax\n mov %rax,(%rsp)\n jmp *entityNativeTarget(%rip)\n"
     "entityNativeDone:\n mov entityHostRsp(%rip),%rsp\n ret\n"
     "entityNativeCall:\n mov %rsp,%r9\n jmp entityNativeBody\n");
+asm(R"ASM(
+.text
+.global entityRegistrationInvoke
+entityRegistrationInvoke:
+push %rbx
+push %rbp
+push %r12
+push %r13
+push %r14
+push %r15
+mov %rsp,entityHostRsp(%rip)
+movdqu entityRegistrationInput+0(%rip),%xmm0
+movdqu entityRegistrationInput+16(%rip),%xmm1
+movdqu entityRegistrationInput+32(%rip),%xmm2
+movdqu entityRegistrationInput+48(%rip),%xmm3
+movdqu entityRegistrationInput+64(%rip),%xmm4
+movdqu entityRegistrationInput+80(%rip),%xmm5
+movdqu entityRegistrationInput+96(%rip),%xmm6
+movdqu entityRegistrationInput+112(%rip),%xmm7
+movdqu entityRegistrationInput+128(%rip),%xmm8
+movdqu entityRegistrationInput+144(%rip),%xmm9
+movdqu entityRegistrationInput+160(%rip),%xmm10
+movdqu entityRegistrationInput+176(%rip),%xmm11
+movdqu entityRegistrationInput+192(%rip),%xmm12
+movdqu entityRegistrationInput+208(%rip),%xmm13
+movdqu entityRegistrationInput+224(%rip),%xmm14
+movdqu entityRegistrationInput+240(%rip),%xmm15
+mov entityRegistrationInput+256(%rip),%rax
+mov entityRegistrationInput+264(%rip),%rcx
+mov entityRegistrationInput+272(%rip),%rdx
+mov entityRegistrationInput+280(%rip),%rbx
+mov entityRegistrationInput+288(%rip),%rsp
+mov entityRegistrationInput+296(%rip),%rbp
+mov entityRegistrationInput+304(%rip),%rsi
+mov entityRegistrationInput+312(%rip),%rdi
+mov entityRegistrationInput+320(%rip),%r8
+mov entityRegistrationInput+328(%rip),%r9
+mov entityRegistrationInput+336(%rip),%r10
+mov entityRegistrationInput+344(%rip),%r11
+mov entityRegistrationInput+352(%rip),%r12
+mov entityRegistrationInput+360(%rip),%r13
+mov entityRegistrationInput+368(%rip),%r14
+mov entityRegistrationInput+376(%rip),%r15
+add $8,%rsp
+call *entityNativeTarget(%rip)
+movdqu %xmm0,entityRegistrationOutput+0(%rip)
+movdqu %xmm1,entityRegistrationOutput+16(%rip)
+movdqu %xmm2,entityRegistrationOutput+32(%rip)
+movdqu %xmm3,entityRegistrationOutput+48(%rip)
+movdqu %xmm4,entityRegistrationOutput+64(%rip)
+movdqu %xmm5,entityRegistrationOutput+80(%rip)
+movdqu %xmm6,entityRegistrationOutput+96(%rip)
+movdqu %xmm7,entityRegistrationOutput+112(%rip)
+movdqu %xmm8,entityRegistrationOutput+128(%rip)
+movdqu %xmm9,entityRegistrationOutput+144(%rip)
+movdqu %xmm10,entityRegistrationOutput+160(%rip)
+movdqu %xmm11,entityRegistrationOutput+176(%rip)
+movdqu %xmm12,entityRegistrationOutput+192(%rip)
+movdqu %xmm13,entityRegistrationOutput+208(%rip)
+movdqu %xmm14,entityRegistrationOutput+224(%rip)
+movdqu %xmm15,entityRegistrationOutput+240(%rip)
+mov %rax,entityRegistrationOutput+256(%rip)
+mov %rcx,entityRegistrationOutput+264(%rip)
+mov %rdx,entityRegistrationOutput+272(%rip)
+mov %rbx,entityRegistrationOutput+280(%rip)
+mov %rsp,entityRegistrationOutput+288(%rip)
+mov %rbp,entityRegistrationOutput+296(%rip)
+mov %rsi,entityRegistrationOutput+304(%rip)
+mov %rdi,entityRegistrationOutput+312(%rip)
+mov %r8,entityRegistrationOutput+320(%rip)
+mov %r9,entityRegistrationOutput+328(%rip)
+mov %r10,entityRegistrationOutput+336(%rip)
+mov %r11,entityRegistrationOutput+344(%rip)
+mov %r12,entityRegistrationOutput+352(%rip)
+mov %r13,entityRegistrationOutput+360(%rip)
+mov %r14,entityRegistrationOutput+368(%rip)
+mov %r15,entityRegistrationOutput+376(%rip)
+mov entityHostRsp(%rip),%rsp
+pop %r15
+pop %r14
+pop %r13
+pop %r12
+pop %rbp
+pop %rbx
+ret
+)ASM");
 namespace {
 uint64_t base;
 uint8_t* oracleTls=gTlsBlock;
-template<class T> T rd(uint64_t p) {T v;std::memcpy(&v,(void*)p,sizeof v);return v;}
-template<class T> void wr(uint64_t p,T v) {std::memcpy((void*)p,&v,sizeof v);}
 struct Event {uint64_t target,a,b,c,depth,after;bool operator==(const Event&) const=default;};
 struct Services:tse::traffic::ControlServices {
     std::vector<Event> events;unsigned scenario=0,updates=0,inits=0,removals=0;
@@ -84,10 +172,90 @@ uint64_t liftCode(uint64_t p) {return p-base;}
     std::fprintf(stderr,"unexpected lifted call %llx -> %llx\n",(unsigned long long)site,(unsigned long long)target);std::exit(2);
 }
 [[noreturn]] void liftUnreached(uint64_t rva) {liftBadTarget(rva,0);}
+namespace {
+int registrationOracle() {
+    // Neither original leaf is patched; compare every CPU lane and the table plus neighboring globals.
+    std::array<uint8_t,0x74> clearCode{};std::array<uint8_t,0x40> registerCode{};
+    std::memcpy(clearCode.data(),(void*)G(0xfed200),clearCode.size());
+    std::memcpy(registerCode.data(),(void*)G(0xfed280),registerCode.size());
+    alignas(16) std::array<uint8_t,4096> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+    std::array<uint8_t,0x140> before{},expected{};
+    const auto tableSpan=G(0x4454460);
+    std::mt19937_64 random(0xfed200fed280ull);
+#ifdef TSE_BOOT_WORLD_FRAME
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+#else
+    struct Remaining final:tse::traffic::ControlServices {
+        uint64_t call(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint32_t) final {std::abort();}
+    } remaining;
+    tse::traffic::NativeWorldServices router(remaining);
+#endif
+    uint64_t bad=0,checks=0,zero=0,clear=0;
+    for(unsigned trial=0;trial<100000;++trial) {
+        for(auto& b:before)b=uint8_t(random());
+        std::memcpy((void*)tableSpan,before.data(),before.size());
+        for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityRegistrationInput+8*i,random());
+        for(auto& b:stack)b=uint8_t(random());
+        const bool initialize=trial%5==0;clear+=initialize;
+        uint32_t mask=trial%3?1u<<(trial%32):uint32_t(random());
+        if(trial%97==0)mask=0;
+        if(trial%101==0)mask=0xffffffff;
+        zero+=!initialize&&mask==0;
+        entityRegistrationInput.g[1]=(random()&0xffffffff00000000ull)|mask;
+        entityRegistrationInput.g[2]=trial%11?random():0;
+        entityRegistrationInput.g[4]=rsp;
+        entityNativeTarget=G(initialize?0xfed200:0xfed280);
+        entityRegistrationInvoke();
+        entityRegistrationOutput.g[4]-=8; // native RET popped the entry slot; dispatcher API retains entry RSP.
+        std::memcpy(expected.data(),(void*)tableSpan,expected.size());
+        const auto expectedStack=stack;
+        std::memcpy((void*)tableSpan,before.data(),before.size());
+        LiftCpu cpu=entityRegistrationInput;
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters registers;
+        std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,registers);
+        std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+#else
+        if(initialize)tse::traffic::InitializeEntityCallbacks(cpu);
+        else tse::traffic::RegisterEntityCallback(cpu);
+#endif
+        const bool state=!std::memcmp(expected.data(),(void*)tableSpan,expected.size());
+        const bool cpuSame=!std::memcmp(&entityRegistrationOutput,&cpu,sizeof cpu);
+        const bool stackSame=stack==expectedStack;
+        bool routed=true;
+#ifndef TSE_BOOT_WORLD_FRAME
+        std::memcpy((void*)tableSpan,before.data(),before.size());
+        const auto result=router.call(rsp,entityNativeTarget,entityRegistrationInput.g[1],entityRegistrationInput.g[2]);
+        routed=!std::memcmp(expected.data(),(void*)tableSpan,expected.size()) &&
+            (initialize||result==entityRegistrationOutput.g[0]);
+        ++checks;
+#endif
+        checks+=3;
+        if((!state||!cpuSame||!stackSame||!routed)&&bad++<8)
+            std::printf("registration case%u init%d mask%x state%d CPU%d stack%d route%d\n",trial,initialize,mask,state,cpuSame,stackSame,routed);
+    }
+    if(std::memcmp(clearCode.data(),(void*)G(0xfed200),clearCode.size()) ||
+       std::memcmp(registerCode.data(),(void*)G(0xfed280),registerCode.size()))return 2;
+    std::printf("%sentity registration100000 cases/%llu clears/%llu zero-mask writes/%llu CPU+table+stack checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct+router: ",
+#endif
+        (unsigned long long)clear,(unsigned long long)zero,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");
+    return bad?1:0;
+}
+}
 int main(int argc,char** argv) {
     const bool borrowed=argc==3&&!std::strcmp(argv[2],"borrowed");
-    if(argc!=2&&!borrowed)return 2;
-    const auto image=pe::map(argv[1]);base=image.base;entityNativeTarget=G(0xfed690);
+    const bool registration=argc==3&&!std::strcmp(argv[2],"register");
+    if(argc!=2&&!borrowed&&!registration)return 2;
+    const auto image=pe::map(argv[1]);base=image.base;
+    if(registration)return registrationOracle();
+    entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.
 #ifdef TSE_BOOT_WORLD_FRAME

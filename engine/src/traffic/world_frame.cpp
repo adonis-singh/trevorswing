@@ -35,6 +35,13 @@ uint64_t NativeWorldServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint6
     switch(liftCode(target)) {
     case 0xc4fde0: { OuterServices outer(*this); WorldProcess(rsp,outer); break; }
     case 0xc50bf0: WorldControl(rsp,*this); break;
+    case 0xfed200:
+    case 0xfed280: {
+        LiftCpu cpu{};cpu.g[4]=rsp;cpu.g[1]=a;cpu.g[2]=b;
+        if(liftCode(target)==0xfed200)InitializeEntityCallbacks(cpu);
+        else RegisterEntityCallback(cpu);
+        return cpu.g[0];
+    }
     case 0xfed690: UpdateEntities(rsp,uint32_t(a),b,*this); break;
     case 0xf03890: VehiclePopulation(rsp); break;
     case 0xd6a9d0: PedPopulation(rsp); break;

@@ -11,19 +11,20 @@ namespace tse::traffic {
 namespace {
 constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
     0xd6a9d0,0xf7a350,0xf03510,0xf03640,0xf4ff60,0xd8cc60,0xc7fa50};
-enum class PhysicsEntry { Worker, Euphoria, Ped, Entity };
-struct PhysicsCallback { uint32_t rva; PhysicsEntry entry; };
+enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister };
+struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<PhysicsCallback,21> physicsCallbacks{{
-    {0x21b5660,PhysicsEntry::Worker},{0x21b8bd0,PhysicsEntry::Worker},{0x21b9770,PhysicsEntry::Worker},
-    {0x2116e00,PhysicsEntry::Euphoria},{0x2116fd0,PhysicsEntry::Euphoria},
-    {0x2112c50,PhysicsEntry::Euphoria},{0x2114060,PhysicsEntry::Euphoria},
-    {0x2116df0,PhysicsEntry::Euphoria},{0x2116fc0,PhysicsEntry::Euphoria},
-    {0x1b67620,PhysicsEntry::Ped},{0x1b42d00,PhysicsEntry::Ped},{0x1b50640,PhysicsEntry::Ped},
-    {0x1b53480,PhysicsEntry::Ped},{0x1b49250,PhysicsEntry::Ped},
-    {0x106f530,PhysicsEntry::Ped},{0x1077ec0,PhysicsEntry::Ped},
-    {0x1047ef0,PhysicsEntry::Entity},{0x1049b30,PhysicsEntry::Entity},
-    {0x10485c0,PhysicsEntry::Entity},{0x1079b40,PhysicsEntry::Entity},{0x1034b90,PhysicsEntry::Entity}
+constexpr std::array<RuntimeCallback,23> runtimeCallbacks{{
+    {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
+    {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
+    {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
+    {0x2116df0,RuntimeEntry::Euphoria},{0x2116fc0,RuntimeEntry::Euphoria},
+    {0x1b67620,RuntimeEntry::Ped},{0x1b42d00,RuntimeEntry::Ped},{0x1b50640,RuntimeEntry::Ped},
+    {0x1b53480,RuntimeEntry::Ped},{0x1b49250,RuntimeEntry::Ped},
+    {0x106f530,RuntimeEntry::Ped},{0x1077ec0,RuntimeEntry::Ped},
+    {0x1047ef0,RuntimeEntry::Entity},{0x1049b30,RuntimeEntry::Entity},
+    {0x10485c0,RuntimeEntry::Entity},{0x1079b40,RuntimeEntry::Entity},{0x1034b90,RuntimeEntry::Entity},
+    {0xfed200,RuntimeEntry::EntityClear},{0xfed280,RuntimeEntry::EntityRegister}
 }};
 }
 uint64_t BootPhysicsServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t b,
@@ -48,7 +49,7 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
             world_.call(g[4],target,g[1],g[2],g[8],g[9],registers.xmm[0][0]);
         });
     }
-    for(const auto& callback:physicsCallbacks) {
+    for(const auto& callback:runtimeCallbacks) {
         const auto target=G(callback.rva);
         boot::setExternalCallback(target,[target,entry=callback.entry](boot::CallbackRegisters& registers) {
             LiftCpu cpu;
@@ -56,12 +57,14 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
             std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
             std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
             switch(entry) {
-            case PhysicsEntry::Worker: euphoria::runWorker(cpu,target);break;
-            case PhysicsEntry::Euphoria: euphoria::runPhysics(cpu,target);break;
-            case PhysicsEntry::Ped:
+            case RuntimeEntry::Worker: euphoria::runWorker(cpu,target);break;
+            case RuntimeEntry::Euphoria: euphoria::runPhysics(cpu,target);break;
+            case RuntimeEntry::Ped:
                 pedphys::runPedPhysics(cpu,target,reinterpret_cast<uint64_t>(nativeTeb()));break;
-            case PhysicsEntry::Entity:
+            case RuntimeEntry::Entity:
                 physics::runEntityPhysics(cpu,target,reinterpret_cast<uint64_t>(nativeTeb()));break;
+            case RuntimeEntry::EntityClear: InitializeEntityCallbacks(cpu);break;
+            case RuntimeEntry::EntityRegister: RegisterEntityCallback(cpu);break;
             }
             std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
             std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
@@ -70,7 +73,7 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
 }
 BootWorldFrame::~BootWorldFrame() {
     for(uint32_t rva:worldCallbacks)boot::setExternalCallback(G(rva),{});
-    for(const auto& callback:physicsCallbacks)boot::setExternalCallback(G(callback.rva),{});
+    for(const auto& callback:runtimeCallbacks)boot::setExternalCallback(G(callback.rva),{});
 }
 void BootWorldFrame::update(uint64_t skeleton,uint32_t mode) {
     NativeTebScope actual(reinterpret_cast<const uint8_t*>(teb_));

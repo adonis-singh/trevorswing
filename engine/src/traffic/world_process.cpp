@@ -5,6 +5,19 @@
 
 namespace tse::traffic {
 
+void InitializeEntityCallbacks(LiftCpu& cpu) {
+    // fed200..fed273 stores descending16-byte rows, leaving deferred pointer4454570 untouched.
+    cpu.x[0]=simd::setzero_ps();
+    for(unsigned row=16;row-- >0;)st128(G(0x4454470)+16*row,cpu.x[0]);
+}
+
+void RegisterEntityCallback(LiftCpu& cpu) {
+    // fed280..fed2bf uses uint32 decrement +SWAR popcount, including zero/non-power masks.
+    cpu.g[0]=std::popcount(uint32_t(uint32_t(cpu.g[1])-1));
+    cpu.g[1]=G(0x4454470);
+    wr<uint64_t>(cpu.g[1]+8*cpu.g[0],cpu.g[2]);
+}
+
 void WorldProcess(uint64_t rsp, WorldServices& services) {
     // c4fde0 sub rsp,28; each non-tail call pushes its own return address below that reservation.
     const auto call = [&](uint64_t target, uint32_t returnRva, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0) {

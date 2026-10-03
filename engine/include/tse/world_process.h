@@ -2,6 +2,8 @@
 #pragma once
 #include <cstdint>
 
+struct LiftCpu;
+
 namespace tse::traffic {
 
 struct WorldServices {
@@ -34,6 +36,11 @@ void PausedWorldControl(uint64_t rsp, ControlServices& services);
 // d8cc60 CPopCycle frame: live budget/counters, position selection and change notification. Its six
 // query/streaming/cycle callees remain mandatory; requires native stack space and boot-created state.
 void PopulationCycleUpdate(uint64_t rsp, ControlServices& services);
+
+// fed200/fed280: clear the32 callback slots or register RDX at popcount(uint32(RCX)-1).
+// Full register file preserves the native XMM0 clear and RAX/RCX outputs; zero mask writes slot32.
+void InitializeEntityCallbacks(LiftCpu& cpu);
+void RegisterEntityCallback(LiftCpu& cpu);
 
 // fed690/fed6e0: update registered entities whose flags match mask. The callback table and registry are live
 // boot-owned globals. TLS590 bit0 enables native deferred removals; needs a further0x30c0 bytes of stack there.
