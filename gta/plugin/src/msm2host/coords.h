@@ -45,18 +45,30 @@ inline Mat4 cameraFromGta(GVec position, GVec rotation) {
     return {{{x.x, x.y, x.z, 0}, {u.x, u.y, u.z, 0}, {f.x, f.y, f.z, 0}, {t.x, t.y, t.z, 1}}};
 }
 
-// GTA camera rotation (degrees, rotation order 2: pitch x, roll y, yaw z) from a forward and an up vector in
-// GTA space. Roll is the angle from the zero-roll up vector to `up` around `forward`.
+// GTA matrix-to-Euler order 2: 0x13d4e00 -> 0x2264d0. Normalize up/right, rebuild forward;
+// near a vertical view the native extractor fixes yaw at zero and retains orientation in roll.
 inline GVec camRotation(GVec f, GVec up) {
-    float pitch = std::asin(std::fmax(-1.0f, std::fmin(1.0f, f.z))) / kDeg;
-    float yaw = headingOf(f);
-    // Zero-roll up: world Z made orthogonal to f.
-    GVec u0{-f.z * f.x, -f.z * f.y, 1.0f - f.z * f.z};
-    float l = std::sqrt(u0.x * u0.x + u0.y * u0.y + u0.z * u0.z);
-    u0 = {u0.x / l, u0.y / l, u0.z / l};
-    GVec c{u0.y * up.z - u0.z * up.y, u0.z * up.x - u0.x * up.z, u0.x * up.y - u0.y * up.x};
-    float roll = std::atan2(c.x * f.x + c.y * f.y + c.z * f.z, u0.x * up.x + u0.y * up.y + u0.z * up.z) / kDeg;
-    return {pitch, roll, yaw};
+    auto unit = [](GVec v) {
+        const float n = v.z * v.z + (v.x * v.x + v.y * v.y);
+        const float k = n != 0.0f ? 1.0f / std::sqrt(n) : 0.0f;
+        return GVec{v.x * k, v.y * k, v.z * k};
+    };
+    up = unit(up);
+    const GVec right = unit({f.y * up.z - f.z * up.y, f.z * up.x - f.x * up.z,
+                            f.x * up.y - f.y * up.x});
+    f = {up.y * right.z - right.y * up.z, up.z * right.x - right.z * up.x,
+         up.x * right.y - right.x * up.y};
+    float yaw = 0.0f, roll = 0.0f;
+    if ((std::fabs(f.x) < 1e-6f && std::fabs(f.y) < 1e-6f) ||
+        (std::fabs(right.z) < 1e-6f && std::fabs(up.z) < 1e-6f) || std::fabs(f.z) > 0.999999f) {
+        if (up.x != 0.0f || right.x != 0.0f) roll = std::atan2(up.x, right.x);
+    } else {
+        if (f.x != 0.0f || f.y != 0.0f) yaw = std::atan2(-f.x, f.y);
+        if (up.z != 0.0f || right.z != 0.0f) roll = std::atan2(-right.z, up.z);
+    }
+    const float pitch = f.z <= -1.0f ? -1.5707963705062866f :
+                        f.z >= 1.0f ? 1.5707963705062866f : std::asin(f.z);
+    return {pitch / kDeg, roll / kDeg, yaw / kDeg};
 }
 
 struct GQuat {

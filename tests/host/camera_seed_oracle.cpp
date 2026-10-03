@@ -9,6 +9,9 @@
 namespace {
 __attribute__((ms_abi)) float hostCos(float x) { return std::cos(x); }
 __attribute__((ms_abi)) float hostSin(float x) { return std::sin(x); }
+__attribute__((ms_abi)) float hostAsin(float x) { return std::asin(x); }
+__attribute__((ms_abi)) float hostAtan2(float y, float x) { return std::atan2(y, x); }
+__attribute__((ms_abi)) float hostSqrt(float x) { return std::sqrt(x); }
 }
 
 int main(int argc, char** argv) {
@@ -18,8 +21,16 @@ int main(int argc, char** argv) {
     auto cosFn = &hostCos, sinFn = &hostSin;
     std::memcpy(reinterpret_cast<void*>(image.va(0x512265c)), &cosFn, 8);
     std::memcpy(reinterpret_cast<void*>(image.va(0x51226e4)), &sinFn, 8);
+    auto asinFn = &hostAsin, sqrtFn = &hostSqrt;
+    auto atan2Fn = &hostAtan2;
+    // Extractor's CRT imports at22676a /2266f5 /226562.
+    std::memcpy(reinterpret_cast<void*>(image.va(0x512262c)), &asinFn, 8);
+    std::memcpy(reinterpret_cast<void*>(image.va(0x5122644)), &atan2Fn, 8);
+    std::memcpy(reinterpret_cast<void*>(image.va(0x51226fc)), &sqrtFn, 8);
     using Builder = void(__attribute__((ms_abi)) *)(float*, const float*, int);
     auto build = reinterpret_cast<Builder>(image.va(0x13d45f0));
+    using Extractor = void(__attribute__((ms_abi)) *)(const float*, float*);
+    auto extract = reinterpret_cast<Extractor>(image.va(0x2264d0));
     uint32_t rng = 12345;
     auto angle = [&]() {
         rng = rng * 1664525u + 1013904223u;
@@ -53,6 +64,28 @@ int main(int argc, char** argv) {
         const auto flat = msm2host::cameraFromGta(position, {rotation.x, 0, rotation.z});
         if (std::fabs(flat.r[1].x - got.r[1].x) + std::fabs(flat.r[1].y - got.r[1].y) +
             std::fabs(flat.r[1].z - got.r[1].z) > 0.01f) ++rollMutation;
+        // Also exercise exact vertical, degenerate, scaled and imperfect host bases.
+        if (i < 2) {
+            native[4] = native[5] = 0; native[6] = i ? -1.0f : 1.0f;
+            native[8] = 1; native[9] = native[10] = 0;
+        } else if (i == 2) {
+            std::memset(native, 0, sizeof native);
+        } else if (i % 3 == 0) {
+            for (unsigned j = 4; j < 11; ++j) native[j] *= 1.25f;
+            native[8] += 0.001f;
+        }
+        float radiansOut[3];
+        extract(native, radiansOut);
+        const auto euler = msm2host::camRotation({native[4], native[5], native[6]},
+                                                {native[8], native[9], native[10]});
+        const float e[] = {euler.x, euler.y, euler.z};
+        for (unsigned j = 0; j < 3; ++j) {
+            ++checks;
+            const float expectedAngle = radiansOut[j] / msm2host::kDeg;
+            if (std::bit_cast<uint32_t>(e[j]) != std::bit_cast<uint32_t>(expectedAngle)) {
+                if (++bad <= 5) std::printf("extract case %u lane %u: %a != %a\n", i, j, e[j], expectedAngle);
+            }
+        }
     }
     std::printf("camera seed: 100025 cases, %u words, %u mismatches; roll omission caught %u cases\n",
                 checks, bad, rollMutation);
