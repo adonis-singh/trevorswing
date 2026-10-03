@@ -782,3 +782,12 @@ ground-motion edge guard and Dropoff direction request:200k cases/600k checks/0,
 including synced-height and contact correction branches. Native combat animset
 clips, gait-table[-1] capture and host request integration remain required.
 No recorded landing replay, render or Feel acceptance claimed. Details docs/log/lead.md.
+
+## 2026-10-03 — Cloth runs without the executable (anim-blend, inherited engine-world)
+
+Published87e0a628 owns cloth constants and vtable function identities (220 entries/5683B), replacing the
+executable-data image. Linux/all-target and Windows builds pass; the existing native oracle matches21 suits
+x3600 frames and both full takes (3394/5025) bitwise. Strict creation replay dev/cloth-arachknight2 remains
+10048/0 across5024 steps; its openat trace contains no Spider-Man2.exe open. Native pose/cloth/render part
+integration and other suit creation captures remain open. Evidence docs/log/engine-world.md and
+data/scratch/engine-world/cloth-metadata/owned-{headcheck,suite,take,openat}.log.

@@ -587,3 +587,25 @@ Fixes made while comparing:
 - Rig writes entity matrices in the chosen model skeleton order. Next: feed native poses to Rig, apply cloth
   before inverseBind*entity in the renderer, and capture other cloth suits from creation. No render/game lock
   or Feel acceptance claimed. Pinned full set has no cloth creation capture.
+
+## 2026-10-03 15:15 — owned cloth program data, no executable at runtime
+
+- Consolidated anim-blend continued the clean engine-world branch. Static inventory of46 existing traces
+  found33972 executed instructions and192 RIP data addresses; instrumented full suit/take execution observed
+ 194 spans/1739 bytes, including vtable slots and string comparisons. The image-backed diagnostic remained
+  bitwise identical over all21 suits x3600 frames and both full takes3394/5025.
+- 87e0a628 replaces the executable-data image with220 owned entries/5683 bytes: numeric constants and masks,
+  function RVAs for translated vtable dispatch, state/profiler strings and mutable timing/TLS/monitor values.
+  Allocator indirection resolves to the existing host heap adapter. Reflected container types remain identities
+  used only by the existing owned lookup. re/cloth/program.py derives tables from translated RIP operands and
+  known tagfile types; lift.sh regenerates them with the translation. Unknown program-data addresses abort.
+- Removed setImage/imageAddr from the cloth API. Calls::address resolves each known vtable RVA; lifted()
+  supplies owned tables and the native oracle alone supplies executable addresses. The program tables contain
+  symbolic code RVAs, not executable pointers; no executable or executable section is read by the runtime.
+- Published87e0a628 Linux/all-target and Windows plugin headcheck PASS. Existing native cloth_oracle
+  passes all21 suits x3600 frames plus both full takes bitwise. Strict cloth_take on dev/cloth-arachknight2
+  from creation remains10048 checks/0 over5024 steps (all44 kept +121 simulated matrices). strace openat
+  confirms zero Spider-Man2.exe opens during that replay. Deterministic metadata regeneration matches.
+  Logs data/scratch/engine-world/cloth-metadata/owned-{headcheck,suite,take,openat}.log.
+- Native pose/cloth/render part-joint transfer remains unhosted. No game session, textured frame or Feel
+  claim; the mid-simulation take still lacks its initial history. Other suits need creation captures.
