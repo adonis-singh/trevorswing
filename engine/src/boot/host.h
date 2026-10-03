@@ -115,6 +115,8 @@ uint64_t hostLoadIconA(uint64_t module,uint64_t resource);
 uint64_t hostLoadCursorA(uint64_t module,uint64_t resource);
 uint64_t hostGetStockObject(uint64_t index);
 uint64_t hostRegisterClassW(uint64_t definition);
+uint64_t hostGetKeyboardLayout(uint64_t thread);
+uint64_t hostGetKeyboardLayoutList(uint64_t capacity,uint64_t output);
 uint64_t hostCreateWindowExW(uint64_t extended,uint64_t className,uint64_t title,uint64_t style,uint64_t rsp);
 uint64_t hostGetClientRect(uint64_t handle,uint64_t output);
 uint64_t hostGetWindowRect(uint64_t handle,uint64_t output);

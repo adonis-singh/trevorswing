@@ -32,6 +32,17 @@ int main(int argc,char** argv) try {
         auto put=[]<class T>(void* pointer,unsigned offset,T value){std::memcpy((uint8_t*)pointer+offset,&value,sizeof value);};
         auto read=[]<class T>(uint64_t pointer,unsigned offset){T value;std::memcpy(&value,(void*)(pointer+offset),sizeof value);return value;};
         const auto icon=invoke(0x51218e4,tse::kGtaImageBase,32512),cursor=invoke(0x51218dc,0,32512),brush=invoke(0x5121f44,4);
+        hostSetLastError(0xdeadbeef);
+        check(invoke(0x5121884)==0x08090809&&hostGetLastError()==0xdeadbeef);
+        check(invoke(0x5121884,hostGetCurrentThreadId())==0x08090809&&hostGetLastError()==0xdeadbeef);
+        for(uint64_t capacity=0;capacity<=8;++capacity){
+            std::array<uint64_t,10> layouts{};layouts.fill(0xcdcdcdcdcdcdcdcd);const auto before=layouts;
+            hostSetLastError(0xdeadbeef);
+            check(invoke(0x512188c,capacity,capacity?(uint64_t)(layouts.data()+1):0)==1);
+            if(capacity){check(layouts[1]==0x08090809);layouts[1]=before[1];check(hostGetLastError()==0xdeadbeef);}
+            else check(hostGetLastError()==0);
+            check(layouts==before);
+        }
         const char16_t name[]=u"TrevorSwingNativeCreateContract",title[]=u"Native Window CPU Probe";
         const auto callback=tse::gtaAddr(0xf02a30);uint32_t requested=0;unsigned reject=0;
         std::vector<uint32_t> messages;

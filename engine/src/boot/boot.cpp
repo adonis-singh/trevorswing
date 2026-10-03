@@ -1336,6 +1336,19 @@ struct WindowClass {
 };
 std::map<std::u16string,WindowClass> gWindowClasses;
 std::unique_ptr<WindowIcon> gWindowIcon;
+// Installed user32 --keyboard-layout metadata (locale en_GB), not key events.
+// Physical key state/symbol delivery still comes from the actual platform service.
+constexpr uint64_t kKeyboardLayout=0x08090809;
+uint64_t hostGetKeyboardLayout(uint64_t thread) {
+    if(uint32_t(thread)&&uint32_t(thread)!=hostGetCurrentThreadId())
+        fatal("boot: unported other-thread keyboard layout query");
+    return kKeyboardLayout;
+}
+uint64_t hostGetKeyboardLayoutList(uint64_t capacity,uint64_t output) {
+    if(!uint32_t(capacity)){hostSetLastError(0);return 1;}
+    if(!output||int32_t(capacity)<0)fatal("boot: unmeasured keyboard layout list request");
+    wr<uint64_t>(output,kKeyboardLayout);return 1;
+}
 struct NativeWindow {
     std::unique_ptr<PlatformWindow> platform;
     uint64_t procedure,parent,module;
