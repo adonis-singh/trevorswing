@@ -7,6 +7,10 @@
 #include <map>
 #include <set>
 #include <string>
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <stdexcept>
 
 #include "msm2/assets.h"
 #include "msm2/programs.h"
@@ -14,8 +18,54 @@
 
 using msm2::programs::Slot;
 
-int main() {
+namespace {
+std::vector<uint8_t> read(const std::filesystem::path& path) {
+  std::ifstream file(path,std::ios::binary);std::vector<uint8_t> bytes(std::filesystem::file_size(path));
+  if(!file.read(reinterpret_cast<char*>(bytes.data()),std::streamsize(bytes.size())))throw std::runtime_error("program reference short read");
+  return bytes;
+}
+// References are named raw DXIL independently extracted from the installed PE; source.json retains its SHA256
+// and each original table offset/hash. Compare every byte, both lookup orders, and same-size source replacement.
+int exe(const std::string& install,const std::filesystem::path& reference) {
+  std::vector<std::filesystem::path> files;
+  for(const auto& file:std::filesystem::directory_iterator(reference))if(file.path().extension()==".dxil")files.push_back(file.path());
+  std::sort(files.begin(),files.end());
+  if(files.empty())throw std::runtime_error("no independent DXIL reference programs");
+  size_t bytes=0;const auto start=std::chrono::steady_clock::now();
+  for(int pass=0;pass<2;++pass) {
+    for(const auto& file:files) {
+      const auto expected=read(file),actual=msm2::programs::ExeProgram(install,file.stem().string());
+      if(actual!=expected)throw std::runtime_error("named native DXIL differs: "+file.stem().string());
+      bytes+=actual.size();
+    }
+    std::reverse(files.begin(),files.end());
+  }
+  // Copy only into the requested data fixture directory. The user's installed source is never changed.
+  const auto copy=reference/"replacement";
+  if(std::filesystem::exists(copy))throw std::runtime_error("replacement fixture directory already exists");
+  std::filesystem::create_directory(copy);
+  const auto source=std::filesystem::path(install)/"Spider-Man2.exe",replacement=copy/"Spider-Man2.exe";
+  std::filesystem::copy_file(source,replacement);
+  auto expected=read(files.front());const auto name=files.front().stem().string();
+  if(msm2::programs::ExeProgram(copy.string(),name)!=expected)throw std::runtime_error("distinct source DXIL differs");
+  const auto image=read(replacement);const auto found=std::search(image.begin(),image.end(),expected.begin(),expected.end());
+  if(found==image.end()||expected.size()<65)throw std::runtime_error("reference DXIL not found in source copy");
+  const auto modified=std::filesystem::last_write_time(replacement);expected[64]^=1;
+  { std::fstream file(replacement,std::ios::binary|std::ios::in|std::ios::out);
+    file.seekp((found-image.begin())+64);file.put(char(expected[64]));if(!file)throw std::runtime_error("replacement fixture write failed"); }
+  std::filesystem::last_write_time(replacement,modified+std::chrono::seconds(1));
+  if(msm2::programs::ExeProgram(copy.string(),name)!=expected)throw std::runtime_error("same-size source update reused stale DXIL");
+  if(msm2::programs::ExeProgram(install,name)!=read(files.front()))throw std::runtime_error("source caches alias");
+  std::filesystem::remove_all(copy);
+  std::printf("native programs:%zu names/%zu bytes in both orders, source separation+same-size invalidation PASS (%.3fs)\n",
+              files.size(),bytes,std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count());
+  return 0;
+}
+}
+
+int main(int argc,char** argv) {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
+  if(argc==3&&std::string(argv[1])=="--exe")return exe(install,argv[2]);
   const msm2::assets::Archives a(install);
   const msm2::assets::Dag dag(install);
   std::map<std::string, std::set<std::string>> graphLooks;
@@ -58,7 +108,7 @@ int main() {
   }
   const std::pair<Slot, const char*> slots[] = {
       {Slot::GBufferVs, "gbuffer-vs"}, {Slot::GBufferPs, "gbuffer-ps"}, {Slot::ForwardVs, "forward-vs"}, {Slot::ForwardPs, "forward-ps"}};
-  const std::string cache = "msm2_programs_cache";
+  const std::string cache = "data/scratch/engine-render/programs/translation-check";
   std::filesystem::remove_all(cache);
   size_t translated = 0, gbuffer = 0;
   for (const auto& [graph, users] : graphLooks) {

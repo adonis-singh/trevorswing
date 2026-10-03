@@ -5,6 +5,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <mutex>
+#include <limits>
 #include <span>
 
 #include "dxil_spirv_c.h"
@@ -20,6 +23,7 @@ namespace {
 
 template <typename T>
 T At(std::span<const uint8_t> b, size_t o) {
+  if(o>b.size()||sizeof(T)>b.size()-o)Fail("field past shader image");
   T v;
   std::memcpy(&v, &b[o], sizeof v);
   return v;
@@ -87,11 +91,20 @@ std::vector<uint8_t> GraphProgram(const assets::Archives& a, std::string_view gr
   return IgshDxil(d.Section(0xBBFC8900), At<uint32_t>(slots, 24 * size_t(slot) + 20));
 }
 
-std::vector<uint8_t> ExeProgram(const std::string& install, std::string_view name) {
-  std::ifstream f(install + "/Spider-Man2.exe", std::ios::binary);
-  if (!f) Fail("cannot open Spider-Man2.exe in", install);
-  const std::vector<uint8_t> b{std::istreambuf_iterator<char>(f), {}};
+namespace {
+struct ExeTable {
+  uintmax_t bytes=0;
+  std::filesystem::file_time_type modified{};
+  std::vector<std::pair<std::string,std::vector<uint8_t>>> records;
+};
+ExeTable ReadExeTable(const std::filesystem::path& source,uintmax_t bytes,std::filesystem::file_time_type modified) {
+  std::ifstream f(source,std::ios::binary);
+  if(!f)Fail("cannot open shader source",source.string());
+  if(bytes>SIZE_MAX||bytes>uintmax_t(std::numeric_limits<std::streamsize>::max()))Fail("shader source too large");
+  std::vector<uint8_t> b(size_t(bytes),0);
+  if(!f.read(reinterpret_cast<char*>(b.data()),std::streamsize(b.size())))Fail("short shader source read");
   const uint32_t pe = At<uint32_t>(b, 0x3c);
+  if(At<uint32_t>(b,pe)!=0x00004550||At<uint16_t>(b,size_t(pe)+24)!=0x20b)Fail("invalid PE32+ shader source");
   const uint16_t nsec = At<uint16_t>(b, pe + 6), optSize = At<uint16_t>(b, pe + 20);
   const uint64_t base = At<uint64_t>(b, pe + 24 + 24);
   struct Section {
@@ -102,6 +115,7 @@ std::vector<uint8_t> ExeProgram(const std::string& install, std::string_view nam
   for (uint16_t i = 0; i < nsec; ++i) {
     const size_t s = pe + 24 + optSize + 40 * i;
     sections[i] = {At<uint32_t>(b, s + 12), At<uint32_t>(b, s + 16), At<uint32_t>(b, s + 20), {}};
+    if(sections[i].raw>b.size()||sections[i].rawSize>b.size()-sections[i].raw)Fail("shader section past file");
     std::memcpy(sections[i].name, &b[s], 8);
   }
   auto offset = [&](uint64_t va) -> size_t {
@@ -110,16 +124,33 @@ std::vector<uint8_t> ExeProgram(const std::string& install, std::string_view nam
     return 0;
   };
   // .data entries {u64 hash, IGSH record pointer, u32 size, u32 hash, name pointer ("ComputeShaders/CS_...")}.
-  const std::string want = "/" + std::string(name);
+  ExeTable table{bytes,modified,{}};
   for (const Section& s : sections) {
     if (std::strcmp(s.name, ".data") != 0) continue;
     for (size_t q = s.raw; q + 32 <= s.raw + s.rawSize; q += 8) {
       const size_t record = offset(At<uint64_t>(b, q + 8)), str = offset(At<uint64_t>(b, q + 24));
-      if (!record || !str || std::memcmp(&b[record], "IGSH", 4) != 0) continue;
-      const std::string n(reinterpret_cast<const char*>(&b[str]));
-      if (n.size() >= want.size() && n.compare(n.size() - want.size(), want.size(), want) == 0) return IgshDxil(b, record);
+      if (!record || !str || record>b.size()-4 || std::memcmp(&b[record], "IGSH", 4) != 0) continue;
+      const auto* first=reinterpret_cast<const char*>(b.data()+str);
+      const auto* end=static_cast<const char*>(std::memchr(first,0,b.size()-str));
+      if(!end)Fail("program name past shader source");
+      table.records.emplace_back(std::string(first,end),IgshDxil(b,record));
     }
   }
+  return table; // Retain only named DXIL, never the whole installed executable image.
+}
+} // namespace
+
+std::vector<uint8_t> ExeProgram(const std::string& install, std::string_view name) {
+  const auto source=std::filesystem::weakly_canonical(std::filesystem::path(install)/"Spider-Man2.exe");
+  const auto bytes=std::filesystem::file_size(source);
+  const auto modified=std::filesystem::last_write_time(source);
+  static std::mutex mutex;
+  static std::map<std::filesystem::path,ExeTable> sources;
+  const std::lock_guard lock(mutex);
+  auto& table=sources[source];
+  if(table.bytes!=bytes||table.modified!=modified)table=ReadExeTable(source,bytes,modified);
+  const std::string want="/"+std::string(name);
+  for(const auto& [path,dxil]:table.records)if(path.ends_with(want))return dxil;
   Fail("not in Spider-Man2.exe's program table:", name);
 }
 
