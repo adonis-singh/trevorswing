@@ -2,6 +2,69 @@
 # TLS slot at img+2e97518 includes native allocator+5c0 (vehicle.spec); both call boundaries retained.
 # Live collider links are removed after driving; capture them with the task, not only in the final memory dump.
 # Task+10 is its ped; snapshots retain the native clocks/seat state without substituting pose or task logic.
+# Player exit decision 164fa10 -> 1b806f0 returns CControl; io75 is +b4f8,
+# and its +40 pointer owns 64 native 20-byte history rows (6d58b0/6d6340).
+hook drv_exit_decision 164fa10
+  when rdx == [[img+0x434a958]+8]
+  pre regs
+  pre task rcx 0x160
+  pre ped rdx 0x1a00
+  pre timer img+0x2e97240 0x40
+  pre stk rsp 0x40
+  post regs
+  post task @rcx 0x160
+  max_calls_per_frame 8
+hook drv_exit_control 1b806f0
+  callers 164fa5f-164fa60
+  when rcx == [[img+0x434a958]+8]
+  keep_post drv_y_io rax+0xb4f8
+  pre regs
+  post regs
+  post io75 rax+0xb4f8 0x48
+  post history75 [rax+0xb538] 0x500
+hook drv_y_set 4e92d0
+  when rdx == 75
+  pre regs
+  pre stk rsp 0x40
+  pre io75 rcx+0xb4f8 0x48
+  pre history75 [rcx+0xb538] 0x500
+  post regs
+  post io75 @rcx+0xb4f8 0x48
+  post history75 [@rcx+0xb538] 0x500
+  max_calls_per_frame 16
+hook drv_y_update 6d58b0
+  when rcx in drv_y_io
+  when rcx == img+0x3d7ec30+0xb4f8
+  when rcx == img+0x3da71f8+0xb4f8
+  pre regs
+  pre io75 rcx 0x48
+  pre history75 [rcx+0x40] 0x500
+  post regs
+  post io75 @rcx 0x48
+  post history75 [@rcx+0x40] 0x500
+  max_calls_per_frame 16
+hook drv_y_edge 6d74d0
+  callers 164fa10-16509ca
+  pre regs
+  pre io rcx 0x48
+  pre history [rcx+0x40] 0x500
+  pre options r8 8
+  post regs
+hook drv_y_held 6d6340
+  callers 164fa10-16509ca
+  pre regs
+  pre io rcx 0x48
+  pre history [rcx+0x40] 0x500
+  pre options r9 8
+  post regs
+hook drv_y_timed_edge 6d7a20
+  callers 164fa10-16509ca
+  pre regs
+  pre io rcx 0x48
+  pre history [rcx+0x40] 0x500
+  pre stk rsp 0x30
+  pre options [rsp+0x28] 8
+  post regs
 hook drv_aa_vfa8 16d7130
   pre crt crt 0x40
   post crt crt 0x40

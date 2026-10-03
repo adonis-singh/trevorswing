@@ -458,6 +458,14 @@ hook JumpLocal_vf26 12e9dc0
   pre  drv    rcx 0x3c0
   post regs
   post drv    @rcx 0x3c0
+# Same vf26 call after processor lookup 119f3f0; native landing reads these exact inputs.
+hook JumpLocal_vf26_inputs 12e9e0a
+  pre regs
+  pre processor_flags rax+0x474 1
+  pre ent rbx 0x404
+  pre drv rdi 0x3c0
+  pre mover604 [[rdi+0x128]+0xf8]+0x604 4
+  pre mover6dc [[rdi+0x128]+0xf8]+0x6dc 4
 hook JumpLocal_vf27 12e9f30
   pre  regs
   pre  drv    rcx 0x3c0
