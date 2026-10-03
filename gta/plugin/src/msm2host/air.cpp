@@ -39,6 +39,8 @@ const msm2::state::AirGlobals kCheckGlobals{0.12f, 2.2f, 0.2f, {{}, {}, -DBL_MAX
 
 [[noreturn]] void unhosted(const char* what) { throw std::runtime_error(std::string("air: not hosted: ") + what); }
 
+constexpr float kDiveMinHeight = 16.0f;  // .data 0x99c1880
+
 // Processor vf24, the landing rate floor: HeroStateJump 0x12dcd80, HeroStateJumpDismount 0x12e00c0 (0.1),
 // HeroStateJumpOverLedge 0x12f3160 (0.25).
 float LandMinRate(const FallProc& p, bool dismount, bool overLedge) {
@@ -819,8 +821,6 @@ public:
     float ProcessorVf28() override { return FallProcessorVf28(proc()); }
 
 private:
-    static constexpr float kDiveMinHeight = 16.0f;  // .data 0x99c1880
-
     class DiveEnv final : public msm2::abilities::JumpDiveEnv {
     public:
         explicit DiveEnv(FrameEnv& o) : o_(o) {}
@@ -1628,6 +1628,39 @@ bool AirDriver::transitionSwing(const AirFrame& f, AirHooks& hooks) {
     const bool taken = TransitionSwing(tm_, clk, nullptr, env);
     if (env.swing) hooks.startSwing(*env.swing);
     return taken;
+}
+
+namespace {
+// The dive tests read the time in state, the height above ground and the processor's +0x3a4; no input.
+class DiveTestEnv final : public msm2::abilities::JumpDiveEnv {
+public:
+    DiveTestEnv(float timeInState, float height, float f3a4) : t_(timeInState), height_(height), f3a4_(f3a4) {}
+    float ProcessorF3a4() override { return f3a4_; }
+    void ProcessorSetDive() override { unhosted("dive test: processor +0x4d1"); }
+    bool HasInput() override { unhosted("dive test: input"); }
+    bool Pressed(uint32_t, float) override { unhosted("dive test: input"); }
+    bool Held(uint32_t, float, float, bool) override { unhosted("dive test: input"); }
+    float HoldTime(uint32_t) override { unhosted("dive test: input"); }
+    float TimeInState() override { return t_; }
+    float HeightAboveGround() override { return height_; }
+    void DiveEnterEffects() override { unhosted("dive test: entry effects"); }
+    float TimeInPhase() override { return t_; }
+
+private:
+    float t_, height_, f3a4_;
+};
+}  // namespace
+
+bool AirDriver::diveTest(double now, const uint8_t* mover) const {
+    float height;
+    std::memcpy(&height, mover + 0x6e0, 4);
+    DiveTestEnv env(static_cast<float>(now - drv().enterTime), height,
+                    reinterpret_cast<const FallProcessor*>(proc_)->f3a4);
+    const uint32_t tm7c0 = TmGet<uint32_t>(tm_, 0x7c0);
+    if (fall_)
+        return msm2::abilities::FallCanAutoDive(*reinterpret_cast<const msm2::abilities::FallDiveLocal*>(drv_), tm7c0,
+                                                kDiveMinHeight, env);
+    return msm2::abilities::JumpCanDive(drv().f29c, tm7c0, kDiveMinHeight, env);
 }
 
 void AirDriver::jumpRate(const FallProc& p, const AirFrame& f) {

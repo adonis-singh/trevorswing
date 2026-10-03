@@ -365,6 +365,9 @@ public:
     bool fall() const { return fall_; }
     // Processor vf28 0x12dce10: the landing predictor's time to land.
     float timeToLand() const { return msm2::state::JumpVf28(*reinterpret_cast<const msm2::state::FallProc*>(proc_)); }
+    // The live state's vf19 as the tracker frame 0xf348e0 calls it: HeroStateJumpLocal 0x12e9910 (JumpCanDive) or
+    // HeroStateFallLocal 0x12d3290 (FallCanAutoDive). mover: the MoverStandard image.
+    bool diveTest(double now, const uint8_t* mover) const;
     // The landing of the last check() that returned Result::Land.
     const LandRequest& landing() const { return landing_; }
 

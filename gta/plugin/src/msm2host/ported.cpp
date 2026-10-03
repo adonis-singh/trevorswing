@@ -704,6 +704,7 @@ private:
     // MSM2 runs the HTM batch update 0x113cf10, the stick lock's 0x145c210 and the tracker frame update 0xf348e0
     // after the hero state's motion.
     void batchFrame(bool jumpState) {
+        jumpState_ = jumpState;
         float stickAngle;
         const float stickMag = input_->stickPolar(&stickAngle);
         zip_.stickLock().update(dt_, stickMag, stickAngle);
@@ -1693,7 +1694,7 @@ private:
             return true;
         }
         bool TmStateIsBeamEnter() override { return false; }
-        bool JumpLocalDive() override { return false; }  // STAND-IN: HeroStateJumpLocal vf19 0x12e9910 not ported
+        bool JumpLocalDive() override { return o->jumpState_ && o->air_.diveTest(o->now_, o->mover_); }
         bool SwingStateIsWallRunIdle() override { return false; }  // the host's wall states: WallRunMove, WallRunJump
         Vec3 CameraZ() override { return {o->cam_.r[2].x, o->cam_.r[2].y, o->cam_.r[2].z}; }
     };
@@ -4225,6 +4226,7 @@ private:
     float stickMag_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
     bool onGround_ = false;  // ground() runs this frame: GTA's locomotion holds the hero
+    bool jumpState_ = false;  // the air driver is the hero state at this frame's batch (batchFrame)
     bool animAdvanced_ = false;  // animAdvance ran this frame (ground() or step() starts it)
     bool eventsPending_ = false;  // the last advance's events are not delivered yet
     msm2::SwingAction action_{};
