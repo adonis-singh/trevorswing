@@ -114,4 +114,47 @@ void JumpDodgeLandDriverMotion(const JumpDodgeLandDriver &d,
   e.MessageSet(motionIndex, motion);
 }
 
+void JumpDodgeLandInitWindow(JumpDodgeLandDriver &d) {
+  TransitionWindowInit(d.window, FloatFromBits(0x7149f2ca));
+  d.window.lockFrom = d.window.lockTo = d.window.combo = -1;
+}
+
+void JumpDodgeLandLoadWindow(JumpDodgeLandDriver &d, JumpDodgeLandFrameEnv &e) {
+  if (d.f1cc)
+    return;
+  e.FillWindow(d.window);
+  d.landEnd = e.ActorValue(0xad0aa0d9);
+  // COMISS/JAE preserves nonnegative values; unordered also uses clip length.
+  if (!(sf(d.landEnd) >= sf(0)))
+    d.landEnd = e.LayerLength();
+}
+
+void JumpDodgeLandPhaseA(JumpDodgeLandDriver &d, float dt, float minTime,
+                         JumpDodgeLandFrameEnv &e) {
+  e.SetMinTime(minTime);
+  JumpDodgeLandLoadWindow(d, e);
+  e.IdlePhaseA(dt);
+  d.alignOn = 0;
+}
+
+void JumpDodgeLandBatchA(JumpDodgeLandDriver &d, float dt, float minTime,
+                         JumpDodgeLandFrameEnv &e) {
+  const uint8_t active = d.idle.base[0x25];
+  if ((active & 3) != 1)
+    return;
+  float scale;
+  std::memcpy(&scale, d.idle.base + 0x18, 4);
+  JumpDodgeLandPhaseA(d, float(sf(dt) * scale), minTime, e);
+}
+
+void JumpDodgeLandBatchB(JumpDodgeLandDriver &d, float dt,
+                         JumpDodgeLandFrameEnv &e) {
+  const uint8_t active = d.idle.base[0x25];
+  if ((active & 3) != 1)
+    return;
+  float scale;
+  std::memcpy(&scale, d.idle.base + 0x18, 4);
+  e.IdlePhaseB(float(sf(dt) * scale));
+}
+
 } // namespace msm2::state

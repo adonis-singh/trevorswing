@@ -95,4 +95,25 @@ void JumpDodgeLandDriverOnExit(JumpDodgeLandDriverEnv &); // 12e17f0
 void JumpDodgeLandDriverMotion(const JumpDodgeLandDriver &,
                                JumpDodgeLandDriverEnv &); // vf19 12e1870
 
+struct JumpDodgeLandFrameEnv {
+  virtual void SetMinTime(float) = 0;              // 113a470(TM, minTime)
+  virtual void FillWindow(TransitionWindow &) = 0; // 14563e0(actor,w,0)
+  virtual float ActorValue(uint32_t hash) = 0;     // 3256ed0(actor,hash,0)
+  virtual float LayerLength() = 0;                 // 28cc330(graph,0)
+  virtual void IdlePhaseA(float dt) = 0;           // 1364850
+  virtual void IdlePhaseB(float dt) = 0;           // 13649f0
+};
+// Constructor 12e1e30 invokes 1456350 on the window; other derived bytes are
+// kept.
+void JumpDodgeLandInitWindow(JumpDodgeLandDriver &);
+void JumpDodgeLandLoadWindow(JumpDodgeLandDriver &,
+                             JumpDodgeLandFrameEnv &); // 12e1e80
+void JumpDodgeLandPhaseA(JumpDodgeLandDriver &, float dt, float minTime,
+                         JumpDodgeLandFrameEnv &); // 12e1f00
+// Per-instance bodies of the batch loops: component +25 gate, +18 clock scale.
+void JumpDodgeLandBatchA(JumpDodgeLandDriver &, float dt, float minTime,
+                         JumpDodgeLandFrameEnv &); // 12e1c90
+void JumpDodgeLandBatchB(JumpDodgeLandDriver &, float dt,
+                         JumpDodgeLandFrameEnv &); // 12e1dc0
+
 } // namespace msm2::state

@@ -71,6 +71,12 @@ enum Call : uint32_t {
   kBlocked,
   kField,
   kMessage,
+  kMinTime,
+  kFillWindow,
+  kActorValue,
+  kLength,
+  kPhaseA,
+  kPhaseB,
   kCount
 };
 struct Effects {
@@ -96,7 +102,8 @@ struct Context {
       transition, blocked;
   uint32_t handle, self, anim, classHash;
   int32_t slots[2], modeXor;
-  float time;
+  float time, dt, minTime, landValue, length;
+  TransitionWindow fillWindow;
   std::vector<uint8_t> log[2];
   uint64_t counts[kCount]{};
 } c;
@@ -362,6 +369,67 @@ MSABI void s_message(void *msg, int32_t index, const Vec3 *v, uint32_t size) {
   message(1, index, *v);
 }
 
+void minTime(int side, float t) {
+  call(side, kMinTime);
+  val(side, t);
+}
+void fillWindow(int side, TransitionWindow &w) {
+  call(side, kFillWindow);
+  val(side, w);
+  w = c.fillWindow;
+}
+float actorValue(int side, uint32_t hash) {
+  call(side, kActorValue);
+  val(side, hash);
+  val(side, c.d.landEnd); // observes the preceding native window write
+  return c.landValue;
+}
+float layerLength(int side) {
+  call(side, kLength);
+  val(side, c.d.landEnd);
+  return c.length;
+}
+void phase(int side, Call which, float dt) {
+  call(side, which);
+  val(side, dt);
+  val(side, c.d.alignOn);
+  val(side, c.d.landEnd);
+  c.d.idle.flags ^= which == kPhaseA ? 0x40 : 0x80;
+}
+MSABI void s_minTime(void *tm, float t) {
+  need(tm == c.tm);
+  minTime(1, t);
+}
+MSABI bool s_fillWindow(void *actor, TransitionWindow *w, uint32_t zero) {
+  need(actor == c.actorRef && w == &c.d.window && zero == 0);
+  fillWindow(1, *w);
+  return true;
+}
+MSABI float s_actorValue(void *actor, uint32_t hash, uint32_t zero) {
+  need(actor == c.actorRef && zero == 0);
+  return actorValue(1, hash);
+}
+MSABI float s_length(void *g, uint32_t zero) {
+  need(g == c.graph && zero == 0);
+  return layerLength(1);
+}
+MSABI void s_phaseA(void *d, float dt) {
+  need(d == &c.d);
+  phase(1, kPhaseA, dt);
+}
+MSABI void s_phaseB(void *d, float dt) {
+  need(d == &c.d);
+  phase(1, kPhaseB, dt);
+}
+struct Frame final : JumpDodgeLandFrameEnv {
+  void SetMinTime(float t) override { minTime(0, t); }
+  void FillWindow(TransitionWindow &w) override { fillWindow(0, w); }
+  float ActorValue(uint32_t hash) override { return actorValue(0, hash); }
+  float LayerLength() override { return layerLength(0); }
+  void IdlePhaseA(float dt) override { phase(0, kPhaseA, dt); }
+  void IdlePhaseB(float dt) override { phase(0, kPhaseB, dt); }
+};
+
 struct Proc final : JumpDodgeLandProcEnv {
   void IdleOnEnter(const JumpDodgeLandRequest &) override { pEnter(0); }
   void IdleOnExit() override { pExit(0); }
@@ -489,6 +557,7 @@ void randomize(Rng &r, int f) {
   r.bytes(c.entry);
   r.bytes(c.actor);
   r.bytes(c.root);
+  r.bytes(c.fillWindow);
   c.hasTraversal = r.next() & 1;
   c.hasMacro = f == 0 || r.next() & 1;
   c.hasDodge = f == 2 || f == 3 || r.next() & 1;
@@ -512,6 +581,13 @@ void randomize(Rng &r, int f) {
   put(c.selfImage, c.classHash);
   c.modeXor = int32_t(r.next());
   c.time = r.number();
+  c.dt = r.number();
+  c.minTime = r.number();
+  c.landValue = r.number();
+  c.length = r.number();
+  put(c.d.idle.base + 0x18, r.number());
+  c.d.idle.base[0x25] = uint8_t(r.next());
+  c.d.f1cc = uint8_t(r.next() % 2);
   c.d.landEnd = r.number();
   c.slots[0] = r.next() % 3 ? int(r.next() % 256) : -1;
   c.slots[1] = r.next() % 3 ? int(r.next() % 256) : -1;
@@ -595,7 +671,13 @@ int main(int argc, char **argv) {
         {0xf0cb30, (const void *)&s_clamp},
         {0x1458ce0, (const void *)&s_blocked},
         {0x3093b20, (const void *)&s_field},
-        {0x3505730, (const void *)&s_message}})
+        {0x3505730, (const void *)&s_message},
+        {0x113a470, (const void *)&s_minTime},
+        {0x14563e0, (const void *)&s_fillWindow},
+        {0x3256ed0, (const void *)&s_actorValue},
+        {0x28cc330, (const void *)&s_length},
+        {0x1364850, (const void *)&s_phaseA},
+        {0x13649f0, (const void *)&s_phaseB}})
     o.exe.patch_jump(rva, fn);
   c.pvt[0xc8 / 8] = (const void *)&s_anim;
   c.fvt[0x50 / 8] = (const void *)&s_setMacro;
@@ -611,13 +693,21 @@ int main(int argc, char **argv) {
   auto dCheckFn = o.fn<MSABI bool (*)(void *)>(0x12e1750);
   auto dExitFn = o.fn<MSABI void (*)(void *)>(0x12e17f0);
   auto dMotionFn = o.fn<MSABI void (*)(void *, void *)>(0x12e1870);
+  auto loadWindowFn = o.fn<MSABI void (*)(void *)>(0x12e1e80);
+  auto phaseAFn = o.fn<MSABI void (*)(void *, float)>(0x12e1f00);
+  auto initWindowFn = o.fn<MSABI void *(*)(void *)>(0x1456350);
+  auto batchAFn = o.fn<MSABI void (*)(void **, int, float)>(0x12e1c90);
+  auto batchBFn = o.fn<MSABI void (*)(void **, int, float)>(0x12e1dc0);
+  void *list[2] = {&c.d, &c.d}; // includes the prefetched next pointer
+  Frame frame;
   Proc proc;
   Driver driver;
   Rng rng;
   ts::Checker check{"state_jump_dodge_land_oracle"};
   for (int i = 0; i < cases; ++i)
-    for (int f = 0; f < 7; ++f) {
+    for (int f = 0; f < 13; ++f) {
       randomize(rng, f);
+      put(reinterpret_cast<void *>(o.exe.base + 0x99e7ab4), c.minTime);
       const auto p = c.p;
       const auto d = c.d;
       const auto eff = effects();
@@ -643,6 +733,25 @@ int main(int argc, char **argv) {
         break;
       case 6:
         dMotionFn(&c.d, c.msg);
+        break;
+      case 7:
+        loadWindowFn(&c.d);
+        break;
+      case 8:
+        phaseAFn(&c.d, c.dt);
+        break;
+      case 9:
+        initWindowFn(&c.d.window);
+        break;
+      case 10:
+        batchAFn(list, 1, c.dt);
+        break;
+      case 11:
+        batchBFn(list, 1, c.dt);
+        break;
+      case 12:
+        phaseAFn(&c.d, c.dt);
+        want = dCheckFn(&c.d);
         break;
       }
       const auto wantP = c.p;
@@ -673,20 +782,40 @@ int main(int argc, char **argv) {
       case 6:
         JumpDodgeLandDriverMotion(c.d, driver);
         break;
+      case 7:
+        JumpDodgeLandLoadWindow(c.d, frame);
+        break;
+      case 8:
+        JumpDodgeLandPhaseA(c.d, c.dt, c.minTime, frame);
+        break;
+      case 9:
+        JumpDodgeLandInitWindow(c.d);
+        break;
+      case 10:
+        JumpDodgeLandBatchA(c.d, c.dt, c.minTime, frame);
+        break;
+      case 11:
+        JumpDodgeLandBatchB(c.d, c.dt, frame);
+        break;
+      case 12:
+        JumpDodgeLandPhaseA(c.d, c.dt, c.minTime, frame);
+        got = JumpDodgeLandDriverCheck(c.d, driver);
+        break;
       }
-      check.eq_u32(got, want, "result", 7 * i + f);
+      check.eq_u32(got, want, "result", 13 * i + f);
       check.eq_bytes({reinterpret_cast<const uint8_t *>(&c.p), sizeof c.p},
                      {reinterpret_cast<const uint8_t *>(&wantP), sizeof wantP},
-                     "processor", 7 * i + f);
+                     "processor", 13 * i + f);
       check.eq_bytes({reinterpret_cast<const uint8_t *>(&c.d), sizeof c.d},
                      {reinterpret_cast<const uint8_t *>(&wantD), sizeof wantD},
-                     "driver", 7 * i + f);
+                     "driver", 13 * i + f);
       const auto gotEff = effects();
-      check.eq_u32(gotEff.macro, wantEff.macro, "macro", 7 * i + f);
-      check.eq_u32(gotEff.traversal, wantEff.traversal, "traversal", 7 * i + f);
+      check.eq_u32(gotEff.macro, wantEff.macro, "macro", 13 * i + f);
+      check.eq_u32(gotEff.traversal, wantEff.traversal, "traversal",
+                   13 * i + f);
       check.eq_u32(gotEff.targetFlags, wantEff.targetFlags, "target",
-                   7 * i + f);
-      check.eq_u32(gotEff.mark, wantEff.mark, "mark", 7 * i + f);
+                   13 * i + f);
+      check.eq_u32(gotEff.mark, wantEff.mark, "mark", 13 * i + f);
       if (f == 6 && c.log[0] != c.log[1] && check.failed == 0) {
         const auto dump = [](const char *name, const void *p, size_t n) {
           std::fprintf(stderr, "%s", name);
@@ -718,15 +847,21 @@ int main(int argc, char **argv) {
         dump("ported log", c.log[0].data(), c.log[0].size() / 4);
       }
       check.eq_bytes(c.log[0], c.log[1], "ordered calls/message bits",
-                     7 * i + f);
+                     13 * i + f);
       if (check.failed >= 20)
         return check.report();
     }
-  std::printf("%d cases x7 overrides; calls: targetStart%llu, entries%llu, "
-              "motion fields%llu, transition masks%llu\n",
+  std::printf("%d cases x13 overrides/frame paths; calls: targetStart%llu, "
+              "entries%llu, "
+              "motion fields%llu, transition masks%llu; phasesA%llu/B%llu, "
+              "windows%llu, lengths%llu\n",
               cases, (unsigned long long)c.counts[kTargetStart],
               (unsigned long long)c.counts[kEntry],
               (unsigned long long)c.counts[kField],
-              (unsigned long long)c.counts[kTransition]);
+              (unsigned long long)c.counts[kTransition],
+              (unsigned long long)c.counts[kPhaseA],
+              (unsigned long long)c.counts[kPhaseB],
+              (unsigned long long)c.counts[kFillWindow],
+              (unsigned long long)c.counts[kLength]);
   return check.report();
 }
