@@ -330,3 +330,20 @@ provides the live lookup result (entry stack input+0x28, output pointer+0x30). H
 thread and record order. Null attenuation is allowed only for rax0, required missing data fails.
 Corrected dev/audio-ray-modulation:77994 rays/0, including1717 modulated calls. This establishes the
 ray pass on recorded inputs; geometry, multi-ray mix, full-set replay and Player integration remain open.
+
+## Parameter hierarchy conversion
+
+`ReadParameter` ports0x4d77560: a query matches binding control id(+0) and parameter id(+8), scans each
+child/parent(+0x78), then the first nonnull defaults chain(+0x80). A property-mask bit avoids the embedded
+subscriber vf3 lookup; absent/clear masks use the explicit ParameterEnv presence boundary. Bindings retain
+their shared conversion cursor and two cached input/value pairs, rotating only after evaluation. UCOMISS/JNE
+cache tests preserve native unordered equality. Accumulation0 replaces/returns early,1 adds in native operand
+order,2 uses native max; other values retain output while still reporting a match.
+
+Shared0f796d5b `wwise_parameter_oracle`:200k cases,81.6M value/cache/cursor/order checks,0 mismatches;
+1,205,528 matches and3,382,840 property queries. Six parent/default nodes and twelve aliased bindings per
+case,8 sequential queries, both FTZ/DAZ modes; cached NaNs, zero/subnormal inputs, sentinel misses and every
+curve interpolation/scaling. Native curve evaluation executes in the oracle, only property presence hosted.
+The same test with the parameter reader/oracle arithmetic compiled TSE_SIMD_PORTABLE passes81.6M/0.
+Binding initialization/subscription and Player/ray integration remain separate; callers supply actual cache
+state. Logs data/scratch/swing-port/audio/parameter-{headcheck,oracle,portable}.log.
