@@ -13,6 +13,7 @@
 #include "ported.h"
 #include "swing_anim_graph.h"
 #include "webropes.h"
+#include "msm2/suit_pose.h"
 #include "tse/ambient.h"
 #include "tse/gta_image.h"
 #include "tse/gta_player.h"
@@ -152,6 +153,8 @@ struct Game::Impl {
     std::string hero, animGraph, msm2Dir, tuning, initAnimRng;
     std::unique_ptr<mh::GraphSwingAnim> swingAnim;
     std::unique_ptr<mh::Traversal> trav;
+    std::unique_ptr<msm2::pose::SuitPose> suitPose;
+    uint32_t clothTasks = 0;
     bool active = false, groundPrev = false, stepped = false;
     float rtPrev = 1, airTime = 0, cameraIdle;
     mh::Output o{};
@@ -168,6 +171,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
     i.nativeDraws = 0;
     i.nativeWebDraws = 0;
     i.webs.clear();
+    i.clothTasks = 0;
     i.deltaTime = dt;
     bool start = false;
     const float frameTime = 1.0f / 60.0f;
@@ -245,6 +249,21 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
             });
         }
     }
+    if (i.stepped) {
+        if (const auto* pose = i.swingAnim->nativePose()) {
+            mh::GameMxcsr game;
+            msm2::pose::Matrix actor;
+            std::memcpy(&actor, &i.o.actor, sizeof actor);
+            if (!i.suitPose) {
+                const auto physics = msm2::cloth::LoadPhysicsConfig(i.suitArchives, msm2::animgraph::HeroActor(i.hero));
+                i.suitPose = std::make_unique<msm2::pose::SuitPose>(
+                    i.suitArchives, i.swingAnim->nativeRig(), i.look, pose->model, actor,
+                    physics, msm2::cloth::HeroGravityModelsPlaced());
+            }
+            // No native gravity/wind message producer is hosted yet: absent commands preserve existing state.
+            i.clothTasks = uint32_t(i.suitPose->Advance(pose->model, actor, dt, std::nullopt, {}));
+        }
+    }
     const Vec3 ce = cameraEye(), cf = cameraForward();
     i.player.set(&i.ped.pos.x, &i.ped.vel.x);
     i.ambient.step(ce.z, i.ped.pos.z);
@@ -297,6 +316,7 @@ void Game::selectHero(const std::string& hero) {
     traversal->enter(seed, i.world);
     // Destroy the former traversal before its graph; construct/evaluate the replacement before changing Game.
     i.webs.clear();
+    i.suitPose.reset();
     i.trav = std::move(traversal);
     i.swingAnim = std::move(graph);
     i.hero = hero;
@@ -304,6 +324,7 @@ void Game::selectHero(const std::string& hero) {
     i.nativeDraws = 0;
     i.nativeWebDraws = 0;
     i.o = {};
+    i.clothTasks = 0;
     i.state = {seed.pos, seed.vel};
     i.active = true;
     i.stepped = i.groundPrev = false;
@@ -311,6 +332,8 @@ void Game::selectHero(const std::string& hero) {
 }
 void Game::wear(const msm2::SuitLook& look) {
     impl_->look = look;
+    impl_->suitPose.reset();
+    impl_->clothTasks = 0;
     impl_->nativeDraws = 0;
     impl_->nativeWebDraws = 0;
 }
@@ -329,6 +352,7 @@ NativeCharacter Game::nativeCharacter() const {
         std::memcpy(c.actor.data(), &i.o.actor, sizeof i.o.actor);
         std::memcpy(c.previousActor.data(), &i.o.previousActor, sizeof i.o.previousActor);
         c.webs = i.webs;
+        c.suit = i.suitPose.get();
     }
     return c;
 }
@@ -359,15 +383,20 @@ Game::Playback Game::playback() const {
     const bool playing = i.stepped && shown && i.swingAnim->nativePose();
     uint32_t webPoints = 0;
     for (const NativeWeb& web : i.webs) webPoints += uint32_t(web.points.size());
+    uint32_t clothParts = 0;
+    if (i.suitPose)
+        for (size_t p = 0; p < i.suitPose->Parts(); ++p) clothParts += i.suitPose->Part(p).HasCloth();
     return {shown ? "msm2_graph" : nullptr, nullptr, playing, i.stepped && i.o.freeFall,
             i.stepped ? std::optional<float>(i.o.moverContactTime) : std::nullopt,
             i.nativeDraws ? "msm2_native_pose" : "unrendered", i.nativeDraws,
             playing ? shown->cls->hash() : 0, playing ? shown->handle : 0, playing ? shown->weight : 0,
-            i.nativeWebDraws, uint32_t(i.webs.size()), webPoints};
+            i.nativeWebDraws, uint32_t(i.webs.size()), webPoints,
+            i.suitPose ? uint32_t(i.suitPose->Parts()) : 0, clothParts, i.clothTasks};
 }
 Game::CharacterFrame Game::characterFrame() const {
     const Impl& i = *impl_;
-    return {i.swingAnim->nativePose(), i.swingAnim->previousNativePose(), i.o.actor, i.o.previousActor, i.stepped};
+    return {i.swingAnim->nativePose(), i.swingAnim->previousNativePose(), i.o.actor, i.o.previousActor, i.stepped,
+            i.suitPose.get()};
 }
 std::span<const audio::EngineAudio::Event> Game::audioEvents() const {
     if (!impl_->ambientAudio) return {};

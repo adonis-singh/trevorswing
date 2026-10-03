@@ -17,7 +17,7 @@
 #include "tse/renderer.h"
 #include "tse/world.h"
 
-namespace msm2::pose { struct Pose; }
+namespace msm2::pose { struct Pose; class SuitPose; }
 namespace msm2::animgraph { class Graph; }
 
 namespace tse {
@@ -109,6 +109,7 @@ public:
         float nativePlaybackWeight;
         uint32_t nativeWebDraws;  // actual procedural web draws recorded this frame
         uint32_t nativeWebRopes, nativeWebPoints;  // simulation-owned live polylines supplied to Renderer
+        uint32_t nativeSuitParts, nativeClothParts, nativeClothTasks;  // actual simulation-owned suit state
     };
     Playback playback() const;
     struct CharacterFrame {
@@ -116,6 +117,7 @@ public:
         const msm2::pose::Pose* previous;
         msm2host::Mat4 actor, previousActor;  // MSM2 axes, feet origin, row vectors
         bool placed;  // traversal stepped: these are its actual placements
+        const msm2::pose::SuitPose* suit;  // actual per-step part matrices, including native cloth
     };
     CharacterFrame characterFrame() const;  // poses belong to Game, valid until next step
     std::span<const audio::EngineAudio::Event> audioEvents() const;  // the sounds this frame started and dropped

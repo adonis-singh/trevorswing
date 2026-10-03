@@ -38,6 +38,7 @@
 // --answers logs the answers the traversal gives the ported code per pad row (msm2host/answers.h, tests/host/answer_diff).
 #include <cstdio>
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -48,6 +49,7 @@
 #include "padfile.h"
 #include "msm2/animgraph.h"
 #include "msm2/pose.h"
+#include "msm2/suit_pose.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"
 
@@ -77,6 +79,17 @@ void matrixCells(FILE* csv, const float* matrix) {
         if (matrix) std::fprintf(csv, ",%.9g", matrix[i]);
         else std::fputc(',', csv);
     }
+}
+
+uint64_t partPoseHash(std::span<const msm2::pose::Matrix> matrices) {
+    uint64_t hash = 14695981039346656037ull;
+    for (const auto& matrix : matrices)
+        for (const auto& row : matrix.m)
+            for (float value : row) {
+                const uint32_t bits = std::bit_cast<uint32_t>(value);
+                for (int byte = 0; byte < 4; ++byte) hash = (hash ^ ((bits >> (byte * 8)) & 255)) * 1099511628211ull;
+            }
+    return hash;
 }
 
 void nativePoseRows(FILE* csv, size_t frame, const char* sample, const msm2::pose::Pose* pose) {
@@ -294,15 +307,18 @@ int main(int argc, char** argv) {
     matrixHeader(csv, "actor");
     matrixHeader(csv, "previous_actor");
     matrixHeader(csv, "root_entity");
-    std::fprintf(csv, ",ux,uy,uz,native_web_draws,native_web_ropes,native_web_points");
+    std::fprintf(csv, ",ux,uy,uz,native_web_draws,native_web_ropes,native_web_points"
+                      ",native_suit_parts,native_cloth_parts,native_cloth_tasks,cloth_controls_available");
     std::fputc('\n', csv);
     FILE* nativeCsv = std::fopen((outDir + "/native_pose.csv").c_str(), "w");
     FILE* graphCsv = std::fopen((outDir + "/graph.csv").c_str(), "w");
-    if (!nativeCsv || !graphCsv) fatal("cannot write native pose/graph diagnostics in " + outDir);
+    FILE* partCsv = std::fopen((outDir + "/native_parts.csv").c_str(), "w");
+    if (!nativeCsv || !graphCsv || !partCsv) fatal("cannot write native pose/graph/part diagnostics in " + outDir);
     std::fprintf(nativeCsv, "frame,sample,joint,hash,mask,flags,sx,sy,sz,sw,qx,qy,qz,qw,tx,ty,tz,tw");
     matrixHeader(nativeCsv, "entity");
     std::fputc('\n', nativeCsv);
     std::fprintf(graphCsv, "frame,kind,hash,type,bits\n");
+    std::fprintf(partCsv, "frame,part,path,asset,joints,cloth,current_hash,previous_hash\n");
     FILE* audioCsv = nullptr;
     if (!setup.audioDir.empty()) {
         audioCsv = std::fopen((outDir + "/ambient.csv").c_str(), "w");
@@ -358,9 +374,20 @@ int main(int argc, char** argv) {
         const Vec3 cu = game.cameraUp();
         std::fprintf(csv, ",%.9g,%.9g,%.9g", cu.x, cu.y, cu.z);
         std::fprintf(csv, ",%u,%u,%u", playback.nativeWebDraws, playback.nativeWebRopes, playback.nativeWebPoints);
+        std::fprintf(csv, ",%u,%u,%u,0", playback.nativeSuitParts, playback.nativeClothParts, playback.nativeClothTasks);
         std::fputc('\n', csv);
         nativePoseRows(nativeCsv, f, "current", character.current);
         nativePoseRows(nativeCsv, f, "previous", character.previous);
+        if (character.suit)
+            for (size_t p = 0; p < character.suit->Parts(); ++p) {
+                const auto& part = character.suit->Part(p);
+                std::fprintf(partCsv, "%zu,%zu", f, p);
+                textCell(partCsv, character.suit->Path(p).c_str());
+                std::fprintf(partCsv, ",0x%016llx,%zu,%d,0x%016llx,0x%016llx\n",
+                             static_cast<unsigned long long>(part.ModelRig().AssetId()), part.Current().size(), part.HasCloth(),
+                             static_cast<unsigned long long>(partPoseHash(part.Current())),
+                             static_cast<unsigned long long>(partPoseHash(part.Previous())));
+            }
         for (const auto& v : game.graph().Variables())
             std::fprintf(graphCsv, "%zu,var,0x%08x,%u,0x%08x\n", f, v.hash, v.type, v.bits);
         auto tags = game.graph().Tags();
@@ -371,6 +398,7 @@ int main(int argc, char** argv) {
     std::fclose(csv);
     std::fclose(nativeCsv);
     std::fclose(graphCsv);
+    std::fclose(partCsv);
     if (audioCsv) std::fclose(audioCsv);
     const Conditions& cond = game.conditions();
     std::printf("%zu frames -> %s, clock %02d:%02d:%02d, weather %s\n", pads.size(), outDir.c_str(), cond.hour, cond.minute,
