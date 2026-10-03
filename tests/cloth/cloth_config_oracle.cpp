@@ -1,5 +1,6 @@
 // Native model allocator2b13070, PhysicsComponent2be2b59/2be3ce7 and suit365e00e
 // config blocks. Only allocation and unrelated custom-physics defaults are boundaries.
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdio>
