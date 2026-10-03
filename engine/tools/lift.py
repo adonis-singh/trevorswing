@@ -1219,6 +1219,11 @@ class Lifter:
             E("  " + self.iwrite(i, d, "r"))
             E("}")
             return
+        if m == "cmpxchg16b" and len(ops) == 1 and ops[0].type == x86.X86_OP_MEM and ops[0].size == 16:
+            locked = "true" if i.mnemonic.startswith("lock ") else "false"
+            E(f"zf = simd::cmpxchg16b<{locked}>(reinterpret_cast<void*>(P({self.addr(i, ops[0])}, 16)), "
+              "g[0], g[2], g[3], g[1]);")
+            return
         if m in ("xadd", "cmpxchg"):
             # lock prefix: the translations run on one thread, so the plain read-modify-write is the same
             d, s = ops

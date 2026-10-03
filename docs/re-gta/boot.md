@@ -369,3 +369,24 @@ factory1e7a380 and packed-element conversion119055c/1e87930 pass3.8M native
 comparisons0 with controlled allocation services. Next buffer placement11929ce
 uses1e89450/1e88030, requiring real backend allocation/address/upload services
 (the inherited fragment placement reached these too). Boot has not returned.
+
+Buffer CPU placement11929ce now follows1e89450/1e88030 and allocator callback
+1ea2a5e->1e9f460. Its128-bit compare/exchange1e9f0b3 goes through simd.h,
+including RAX/RDX/ZF effects (2M native cases/8M comparisons0). Like existing
+scalar translated RMWs, the portable implementation requires serialized threads.
+The device global4e87af0 is still zero: native initializer1e7fc20 (RAGE device
+vf+300) writes it. The factory alone does not initialize the native device.
+
+The callback's resource boundary1e9f5e7 is ID3D12Device::CreateCommittedResource
+(vf+d8), with heap properties20B, heap flags0, descriptor56B, initial state,
+null clear value, IID_ID3D12Resource (696442be-a72e-4059-bc79-5b5c98040fad)
+and an output resource pointer. Descriptor fields are dimension1, alignment0,
+width=max(requested32-bit size,4MiB), height1, depth1, mip1, format0, sample1/0,
+layout1, flags0. Padding4..7 and52..55 is untouched. Heap selection is native
+CPU logic over flags/config, not a renderer guess. Production-emitted callback
+vs original200k cases per native/portable SIMD passes2.8M comparisons0, including
+100k custom-heap selections per path. Allocation-context query and a failing
+resource creation are controlled test boundaries; resource lifetime and successful
+allocation are not covered. Input size/guards, defined descriptor fields, IID,
+flags, state, return and call counts are compared. Real resource creation,
+Map/Unmap and GPU addresses remain engine-render services. Boot has not returned.

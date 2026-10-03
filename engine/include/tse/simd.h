@@ -59,6 +59,22 @@ struct Flags {
 
 namespace portable {
 
+// CMPXCHG16B (GTA allocator1e9f0b3): translations serialize memory RMW, as for scalar CMPXCHG/XADD.
+template <bool Locked = false>
+inline bool cmpxchg16b(void* memory, uint64_t& low, uint64_t& high, uint64_t nextLow, uint64_t nextHigh) {
+  if (reinterpret_cast<uintptr_t>(memory) & 15) std::abort();
+  uint64_t current[2];
+  std::memcpy(current, memory, sizeof current);
+  if (current[0] == low && current[1] == high) {
+    const uint64_t next[2] = {nextLow, nextHigh};
+    std::memcpy(memory, next, sizeof next);
+    return true;
+  }
+  low = current[0];
+  high = current[1];
+  return false;
+}
+
 #include "tse/simd_tables.inc"
 
 struct alignas(16) f32x4 {
@@ -958,6 +974,19 @@ inline Flags comi_sd(f64x2 a, f64x2 b) {
 
 #if TSE_SIMD_NATIVE
 namespace native {
+
+template <bool Locked = false>
+inline bool cmpxchg16b(void* memory, uint64_t& low, uint64_t& high, uint64_t nextLow, uint64_t nextHigh) {
+  struct alignas(16) Words { uint64_t low, high; };
+  bool equal;
+  if constexpr (Locked)
+    __asm__ volatile("lock cmpxchg16b %1" : "=@ccz"(equal), "+m"(*reinterpret_cast<Words*>(memory)),
+                     "+a"(low), "+d"(high) : "b"(nextLow), "c"(nextHigh) : "memory");
+  else
+    __asm__ volatile("cmpxchg16b %1" : "=@ccz"(equal), "+m"(*reinterpret_cast<Words*>(memory)),
+                     "+a"(low), "+d"(high) : "b"(nextLow), "c"(nextHigh) : "memory");
+  return equal;
+}
 
 using f32x4 = __m128;
 using f64x2 = __m128d;

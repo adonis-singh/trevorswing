@@ -5,3 +5,6 @@ add_executable(simd_test simd_test.cpp ops_load_arith.cpp ops_cmp_cvt_logic.cpp 
   ops_blend_insert.cpp ops_int.cpp ops_scalar.cpp live16.cpp plain.cpp)
 target_include_directories(simd_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/include)
 add_test(NAME simd_test COMMAND simd_test --check ${CMAKE_CURRENT_SOURCE_DIR}/native_hashes.txt)
+add_executable(simd_atomic128 atomic128.cpp)
+target_include_directories(simd_atomic128 PRIVATE ${CMAKE_SOURCE_DIR}/engine/include)
+add_test(NAME simd_atomic128 COMMAND simd_atomic128)

@@ -269,6 +269,8 @@ entries=(
   # Declaration cache1190374 vf+a0 allocates its CPU object and trailing4B-per-element array.
   --site '1190374=@1e7a380'
   --site '119055c=@1e87930'  # Packed declaration elements -> CPU D3D input-element records, no GPU call.
+  --site '11929ce=@1e89450'  # Index-buffer CPU placement; native resource calls remain explicit backend boundaries.
+  --site '1ea2a5e=@1e9f460'  # Buffer allocation callback builds the native committed-resource request.
   --site '148424=g[0]=hostCreateDxgiFactory2(rd<uint64_t>(G(0x2e89650)),g[1],g[2],g[8]);'
   --site '148464=g[0]=hostRegisterAdaptersChangedEvent(g[1],g[2],g[8]);'
   --site '148526=g[0]=hostFactoryCheckFeatureSupport(g[1],g[2],g[8],g[9]);'

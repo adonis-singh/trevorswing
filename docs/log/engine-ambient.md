@@ -605,3 +605,23 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
 
 - Evidence:boot/{feature-check,display-check,blend-state-native,blend-state-portable,format-check,
   monitor-check-shared,declaration-check,input-elements-check}.log. No boot return or Game/runtime driving integration claim.
+
+## 2026-10-03 18:47 — buffer allocator and descriptor boundary
+
+- CPU metadata checkpointf04cf405 published1c0260c9, Linux/Windows PASS.
+- Buffer11929ce follows1e89450/1e88030; callback1ea2a5e follows1e9f460.
+  Unsupportedcmpxchg16b1e9f0b3 now emits simd.h memory/expected-register/ZF effects;
+  native/portable2M cases/8M comparisons0 (plain and locked, low/high failure,
+  success, special words, same-value replacement, whole memory guards). Portable-only
+  compilation also passes2M cases; that path uses an expected model, not native execution.
+  Serialized translated-thread RMW model retained, not concurrent atomics.
+- Exact production-emitted committed-resource CPU wrapper200k cases per native/portable
+  SIMD:2.8M comparisons0. Controlled context query and failing creation boundary;
+  no successful resource allocation/lifetime claim.100k custom-heap selections each,
+  size clamp/guards and all defined descriptor/IID/state/flags/returns/call counts match.
+  Descriptor padding4..7,52..55 is untouched and excluded explicitly.
+- Diagnostic stops on missing deviceglobal4e87af0. Its native writer is device initialization
+ 1e7fc20 (RAGE vf+300), beyond the factory. ID3D12Device::CreateCommittedResource vf+d8
+  at1e9f5e7 needs renderer service; no device pointer/resource/GPU arena fabricated.
+- Evidence scratch/engine-ambient/boot/{atomic128,atomic128-portable,committed-check,
+  committed-check-portable,resource-stop,resource-arguments}.log. Boot has not returned.
