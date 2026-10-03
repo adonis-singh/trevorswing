@@ -378,7 +378,9 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
         std::memcpy(&v, m.trackerBytes() + 0x32c, 4);
         return v;
     }
-    float RunSpeedCut() override { return 1.0f; }  // STAND-IN: 0x10a7a00 unconfirmed (rn_cut on the ground take)
+    // STAND-IN until rn_cut on the ground take: 0x10a7a00 is 0 while [cache+0x98] +0x4c is under SharedHeroConfig
+    // +0x30, else config +0x40..+0x44 by where it lies in +0x30..+0x34; Run subtracts it from the run maximum.
+    float RunSpeedCut() override { return 0.0f; }
 
     // RunStickEnv
     bool HasRawStickComponent() override { return false; }  // no component 0xb1f8110 on the hero
