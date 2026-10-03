@@ -119,8 +119,7 @@ HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, f
     mv.off_level = mv.off_neg = mv.off_pos = mv.off_local = l;
     mv.off_world = mv.offset = d;
     mv.coll_scale = 1.0f;
-    c.matrixState() = gta;
-    c.lensState() = fov * 0.0174532925f;
+    c.placeView(gta, fov * 0.0174532925f);
     return c;
 }
 

@@ -290,6 +290,11 @@ public:
     cam::CameraCollision& collision() { return coll_; }
     msm2::Mat4& matrixState() { return matrix_; }
     float& lensState() { return lens_; }
+    // Seed the camera-system base node too: the first push copies its prior view (0x2986790).
+    void placeView(const msm2::Mat4& matrix, float lensFov) {
+        matrix_ = node_.m = node_.pose = matrix;
+        lens_ = node_.fov = lensFov;
+    }
     cam::CameraTargetBlender& blender() { return blender_; }
 
 private:

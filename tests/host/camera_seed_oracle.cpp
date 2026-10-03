@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include "coords.h"
+#include "camera_world.h"
 #include "../math/pe.h"
 
 namespace {
@@ -12,10 +13,56 @@ __attribute__((ms_abi)) float hostSin(float x) { return std::sin(x); }
 __attribute__((ms_abi)) float hostAsin(float x) { return std::asin(x); }
 __attribute__((ms_abi)) float hostAtan2(float y, float x) { return std::atan2(y, x); }
 __attribute__((ms_abi)) float hostSqrt(float x) { return std::sqrt(x); }
+
+struct EmptyWorld final : msm2host::CameraQueries {
+    bool sweep(const msm2::Vec3&, const msm2::Vec3&, float, msm2::camera::SweepSet,
+               std::vector<msm2::camera::CollisionHit>& hits) override {
+        hits.clear();
+        return false;
+    }
+    bool ray(const msm2::Vec3&, const msm2::Vec3&, msm2::Vec3&) override { return false; }
+};
+
+unsigned placementChecks(const char* tuning) {
+    using namespace msm2host;
+    const auto t = loadCameraTuning(tuning);
+    EmptyWorld queries;
+    GtaCameraWorld world(t, 0x140000000, queries);
+    unsigned bad = 0, words = 0;
+    for (unsigned i = 0; i < 64; ++i) {
+        const auto actor = msm2::BasisFromDirPos({195.f + i, 29.68f, 933.f}, {0, 0, 1}, {0, 1, 0});
+        const auto seed = cameraFromGta({196.f + i, -928.f, 31.5f},
+                                       {float(i % 5) * -10, float(i % 7) * 4, float(i * 5)});
+        const float fov = 60.f + i;
+        auto camera = GtaCameraWorld::place(t, seed, fov, actor, 0);
+        // view() must be the host pose even before the first CameraSystem update.
+        words += 17;
+        if (std::memcmp(&camera.view(), &seed, sizeof seed) ||
+            std::bit_cast<uint32_t>(camera.viewFov()) != std::bit_cast<uint32_t>(camera.lensFov())) ++bad;
+        unsigned char tracker[0x1000]{};
+        msm2::mover::MoverStandard mover{};
+        mover.refUp = {0, 1, 0};
+        CameraHero hero;
+        hero.actor = actor;
+        hero.tracker = tracker;
+        hero.mover = &mover;
+        hero.pivotUp = {0, 1, 0};
+        hero.collision = false;
+        world.frame(hero, camera);
+        camera.targetMode(1, 2);
+        camera.cutPush(1);
+        camera.systemUpdate(0, world);
+        // A newly pushed blend has zero weight: its lens is the seeded source lens.
+        ++words;
+        if (std::bit_cast<uint32_t>(camera.viewFov()) != std::bit_cast<uint32_t>(fov * 0.0174532925f)) ++bad;
+    }
+    std::printf("camera placement: 64 prior views/first pushes, %u words, %u mismatches\n", words, bad);
+    return bad;
+}
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2) return 2;
+    if (argc != 3) return 2;
     auto image = pe::map(argv[1]);
     // IAT operands at 13d4867 / 13d4874 (cosf / sinf).
     auto cosFn = &hostCos, sinFn = &hostSin;
@@ -89,5 +136,5 @@ int main(int argc, char** argv) {
     }
     std::printf("camera seed: 100025 cases, %u words, %u mismatches; roll omission caught %u cases\n",
                 checks, bad, rollMutation);
-    return bad || rollMutation < 90000;
+    return bad || rollMutation < 90000 || placementChecks(argv[2]);
 }
