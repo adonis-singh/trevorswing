@@ -2,7 +2,8 @@
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --msm2 <MSM2 dir>
 //            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--frames-from ROW] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
 //            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ]
-//            [--camera-idle S] [--ground 1] [--hero peter|miles] [--answers <file>]
+//            [--camera-idle S] [--ground 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]
+// --suit-choice uses SuitMenu's saved hero/suit/variant format without changing the live menu preference.
 // --ground 1 starts the standalone Idle/Run loop when grounded; tse_play uses it by default.
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame. --msm2 is the player's Marvel's
@@ -114,7 +115,7 @@ int main(int argc, char** argv) {
               "--anim-graph <dir> [--frames-every N] [--frames-from ROW] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
               "[--seed-graph CLASS TIME NV NT VARS TAGS] [--seed-swing-tracker HEX] [--seed-swing-camera HEX] [--seed-follow-turn YAW PITCH] "
-              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--hero peter|miles] [--answers <file>]");
+              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]");
     GameSetup setup;
     setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
     setup.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
@@ -136,11 +137,17 @@ int main(int argc, char** argv) {
     bool hasSwingCamera = false;
     mh::GraphStart graph;
     bool hasGraph = false;
+    bool heroSpecified = false;
+    std::string suitChoicePath;
     for (int i = 10; i + 1 < argc; i += 2) {
         std::string k = argv[i], v = argv[i + 1];
         if (k == "--gta") setup.gtaDir = v;
         else if (k == "--msm2") setup.msm2Dir = v;
-        else if (k == "--hero") setup.hero = v;
+        else if (k == "--hero") setup.hero = v, heroSpecified = true;
+        else if (k == "--suit-choice") {
+            if (!suitChoicePath.empty()) fatal("--suit-choice: specified twice");
+            suitChoicePath = v;
+        }
         else if (k == "--tuning") setup.tuning = v;
         else if (k == "--anim-graph") setup.animGraph = v;
         else if (k == "--frames-every") every = std::stoi(v);
@@ -271,6 +278,17 @@ int main(int argc, char** argv) {
     if (setup.msm2Dir.empty()) fatal("--msm2 is required");
     if (setup.tuning.empty()) fatal("--tuning is required");
     if (setup.animGraph.empty()) fatal("--anim-graph is required");
+    if (!suitChoicePath.empty()) {
+        if (!std::filesystem::is_regular_file(suitChoicePath)) fatal("--suit-choice: saved choice file is missing");
+        const msm2::assets::Archives archives(setup.msm2Dir);
+        const auto catalogue = msm2::LoadSuitCatalogue(archives);
+        const auto choice = msm2::LoadSuitChoice(suitChoicePath, catalogue);
+        const char* hero = choice.hero == msm2::Hero::Peter ? "peter" : "miles";
+        if (heroSpecified && setup.hero != hero) fatal("--hero disagrees with --suit-choice hero");
+        setup.hero = hero;
+        const int selected = int(choice.hero);
+        setup.suit = msm2::ResolveSuit(archives, *choice.suit[selected], choice.variant[selected]);
+    }
     setup.render = every > 0;
     std::vector<mh::PadRow> pads = mh::loadPadFile(argv[4]);
     if (jumpRow >= static_cast<int>(pads.size())) fatal("--enter-jump: row past the script");
