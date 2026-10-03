@@ -168,3 +168,26 @@ flag+6c9; consumer1bb6b0 forwards to current camera+494/+49c. The plugin handbac
 passes absolute host pitch, whereas main.cpp records GTA's rest-pitch offset in
 its script camera setup. A general rest-pitch boundary is not established yet;
 no guessed pitch constant or new smoothing rule was added.
+
+## 2026-10-03 22:28 — Actual device input succeeds without leave-task recovery
+
+Contrast `exit-device-history-1003` has637frames/22hooks,allpre/post pairs
+complete,24 XInput Y frames270..281/582..593 and600neutral script frames. No
+SETNEXT calls appear;659history snapshots are positive(max12). Native timed
+edge6d7a20 returns true once; leave-task pre/post/signals run141/140/140calls.
+The final ped is onfoot,not inair/falling/ragdoll; forced_tasks=false. Viewed its
+9-frame sheet: Trevor enters the Sultan,then exits and stands alongside it.
+
+This proves ordinary GTA device input reaches the native entry/exit lifecycle;
+the earlier failure belongs to software `padscript` injection. Existing XInput
+hook is harness-owned and already works. Requested native input route for a
+mixed Phase1 regression and offered a plugin script-clock interface if needed;
+no production input/memory/task override was added. Constructor/callback replay
+remains vehicle-runtime-owned and receives both takes.
+
+Camera source isolation now includes original203414..20343d: ThirdPerson camera
+baseyaw/pitch+440/+444 is recomputed from metadata+29c/+2a0(or alternate+488/+48c);
+20fc8c initializes the same pitch. Runtime relative-pitch request is+494 and
+blendscale+49c,forwarded by1bb6b0 fromthe public setter. Requested actual
+pre/post handback camera image and getter values from harness before deciding a
+conversion. No inferred -3degree constant or altered blend policy.
