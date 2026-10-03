@@ -49,7 +49,7 @@ struct Env : ActorSourceEnv {
     if(component) {
       Put(heap.component.data(),0x10,heap.actors[size_t(component->actor-actors.data())].data());
       Put(heap.component.data(),0x160,component->flags);Put(heap.component.data(),0x188,component->value);
-      Put(heap.component.data(),0x18c,component->firstActiveFrame);
+      Put(heap.component.data(),0x18c,component->sharedSlot);
     }
   }
   void LoadActors() {
@@ -68,7 +68,7 @@ struct Env : ActorSourceEnv {
   }
   void SetFields(uint16_t flags,uint32_t value,int32_t frame) {
     Put(heap.component.data(),0x160,flags);Put(heap.component.data(),0x188,value);Put(heap.component.data(),0x18c,frame);
-    if(component) {component->flags=flags;component->value=value;component->firstActiveFrame=frame;}
+    if(component) {component->flags=flags;component->value=value;component->sharedSlot=frame;}
   }
   void Log(uint32_t kind,uint32_t value=0,SourceRecord* record=nullptr,const char* name=nullptr,
            std::span<const float> matrix={}) {
@@ -92,12 +92,12 @@ struct Env : ActorSourceEnv {
     if(normalResult==2)return roots[1].matrix;
     return output;
   }
-  uint32_t ActivationFrame() override {
+  uint32_t AllocateSharedSlot() override {
     Log(7,frameResult);
     if(mutations&8)SetFields(uint16_t(0x7613),0x26124325,73);
     return frameResult;
   }
-  void ActivateAtFrame(int32_t frame) override {
+  void RetainSharedSlot(int32_t frame) override {
     Log(8,std::bit_cast<uint32_t>(frame));
     if(mutations&8)SetFields(uint16_t(0x16a4),0x67239326,-1);
   }
@@ -126,10 +126,10 @@ MSABI bool Create(void* manager,uint32_t* handle,float* root,const char* name,ui
   env.Sync();return result;
 }
 MSABI uint32_t Frame(void* manager) {
-  env.errors+=manager!=reinterpret_cast<void*>(ts::Oracle::get().exe.base+0x9f740f0);return env.ActivationFrame();
+  env.errors+=manager!=reinterpret_cast<void*>(ts::Oracle::get().exe.base+0x9f740f0);return env.AllocateSharedSlot();
 }
 MSABI void Activate(void* manager,int32_t frame) {
-  env.errors+=manager!=reinterpret_cast<void*>(ts::Oracle::get().exe.base+0x9f740f0);env.ActivateAtFrame(frame);
+  env.errors+=manager!=reinterpret_cast<void*>(ts::Oracle::get().exe.base+0x9f740f0);env.RetainSharedSlot(frame);
 }
 }
 int main() {
@@ -197,7 +197,7 @@ int main() {
       calls+=nativeCalls.size();for(const auto& call:nativeCalls){normalized+=call.kind==0;frameQueries+=call.kind==7||call.kind==8;}
     }
   }
-  std::printf("actor-source200000 retained creates/%zu normalizations/%zu frame services/%zu calls/%zu checks/%zu differences\n",
+  std::printf("actor-source200000 retained creates/%zu normalizations/%zu shared-slot services/%zu calls/%zu checks/%zu differences\n",
               normalized,frameQueries,calls,checks,bad);
   return bad?1:0;
 }

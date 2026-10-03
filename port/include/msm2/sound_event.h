@@ -54,7 +54,7 @@ struct SourceEventResult { uint32_t status = 1; uint16_t token = 0xffff; };
 struct SourceEventContext {
   SourceLocators& locators;
   uint16_t flags;
-  int32_t& firstActiveFrame;  // component+18c, cleared to-1 when rejected source removal empties rows
+  int32_t& sharedSlot;  // component+18c, cleared to-1 when rejected source removal empties rows
   bool metadataReady;       // actual9f740e8 object exists and byte0==4
   std::array<float, 3> listenerPosition; // actualc0dbe3c
 };

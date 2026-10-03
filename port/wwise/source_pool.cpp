@@ -160,12 +160,41 @@ void CreateActorSource(ActorSoundSource& component,uint32_t& handle,SourcePool& 
   const uint32_t bits=Get<uint32_t>(activity,0)|((component.flags>>3)&1);
   Put(activity,0,bits);Put(activity,4,component.value);
   if (bits&0x40) return;
-  if (component.firstActiveFrame==-1) {
-    const uint32_t frame=env.ActivationFrame();
-    Put(activity,0xc,frame);component.firstActiveFrame=std::bit_cast<int32_t>(frame);
+  if (component.sharedSlot==-1) {
+    const uint32_t slot=env.AllocateSharedSlot();
+    Put(activity,0xc,slot);component.sharedSlot=std::bit_cast<int32_t>(slot);
   } else {
-    Put(activity,0xc,component.firstActiveFrame);
-    env.ActivateAtFrame(component.firstActiveFrame);
+    Put(activity,0xc,component.sharedSlot);
+    env.RetainSharedSlot(component.sharedSlot);
   }
+}
+uint32_t AllocateSharedSourceSlot(SourceSharedSlots& state) {
+  if (state.occupied.size()>UINT32_MAX) throw std::invalid_argument("native shared source word count overflow");
+  auto* words=state.occupied.data();const auto count=uint32_t(state.occupied.size());
+  for(uint32_t word=0;word<count;++word) {
+    const uint64_t free=~words[word];
+    if(!free)continue;
+    const uint32_t slot=(word<<6)+uint32_t(std::countl_zero(free));
+    if(slot==UINT32_MAX)return slot;
+    if(slot>=state.records.size()||slot>=state.references.size())
+      throw std::invalid_argument("incomplete native shared source storage");
+    words[slot>>6]|=uint64_t(0x8000000000000000)>>(slot&63);
+    for(size_t at=0;at<16;at+=4)Put(state.records[slot].bytes.data(),at,uint32_t(0));
+    state.references[slot]=1;return slot;
+  }
+  return UINT32_MAX;
+}
+void RetainSharedSourceSlot(SourceSharedSlots& state,int32_t slot) {
+  if(slot<0||uint32_t(slot)>=state.references.size())throw std::invalid_argument("invalid native shared source retain index");
+  ++state.references[uint32_t(slot)];
+}
+void ReleaseSharedSourceSlot(SourceSharedSlots& state,int32_t slot) {
+  if(slot==-1)return;
+  if(slot<0||uint32_t(slot)>=state.references.size())throw std::invalid_argument("invalid native shared source release index");
+  if(--state.references[uint32_t(slot)])return;
+  if(uint32_t(slot)>=state.records.size()||uint32_t(slot)>>6>=state.occupied.size())
+    throw std::invalid_argument("incomplete native shared source release storage");
+  state.occupied[uint32_t(slot)>>6]&=~(uint64_t(0x8000000000000000)>>(uint32_t(slot)&63));
+  for(size_t at=0;at<16;at+=4)Put(state.records[uint32_t(slot)].bytes.data(),at,uint32_t(0));
 }
 }  // namespace msm2::audio

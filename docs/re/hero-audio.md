@@ -107,7 +107,7 @@ uses the last; invalid handles acquire via first-match AcquireLocator. Action
 Distance kind1 without bypass compares maxDistance squared to (dy²+dx²)+dz².
 Equal distance posts; NaN/outside/null source rejects. If acquisition was attempted,
 rejection clears/destroys/removes the first matching locator via whole12-byte
-last-row swap; only empty count clears firstActiveFrame to-1. No generic fallback
+last-row swap; only empty count clears sharedSlot to-1. No generic fallback
 position or asset. Native+portable240k retained dispatches/960001 complete-state/
 service-order checks0, including16049 distance queries/9140 removals. Meaningful
 result is status/token; fallback's two tail bytes are native undefined stack.
@@ -162,9 +162,17 @@ and index as29ba730 does. A null root uses native initialized identity. Existing
 source-pool creation/lookup are reused, including allocated failed registrations.
 
 Source+70 and property buffers9f73ce8/9f73938/9f740f8 preserve native field order,
-live strides and writes. Activity bit6 suppresses frame updates. First activation
-queries2d55fb0; subsequent sources publish firstActiveFrame then call2d56160.
+live strides and writes. Activity bit6 suppresses shared-slot updates. First shared-slot acquisition
+allocates2d55fb0; subsequent sources publish sharedSlot then retain2d56160.
 Original actor caller/lookup with checked pool boundary: native+portable200000
 retained calls/800000 complete-state/order checks0. Normalization, property manager,
 registry and actual Game actor lifecycle remain required; this API does not allocate
 a hero actor or establish audible playback.
+
+Component+18c/sharedSlot is an index, not a frame/timer. Its actual manager
+2d55fb0 allocates high-bit-first occupied slots, zeroes only the first16 of a48B
+record and stores reference byte1. Retain2d56160 increments the byte with wrap;
+release2d55f20 ignores-1, decrements with wrap and clears bit/first16 bytes only
+at0. SourceSharedSlots provides actual occupied/refcount/record storage; no
+replacement clock. Native+portable800000 retained operations/1600000 whole
+state/guard/overlap checks0. Actual manager allocation/initialization still required.

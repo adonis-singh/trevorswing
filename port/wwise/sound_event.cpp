@@ -101,7 +101,7 @@ SourceEventResult DispatchSourceEvent(SourceEventContext& context, const SourceS
             env.DestroySource(locators.entries[i].source);
             --locators.count;
             locators.entries[i] = locators.entries[locators.count];
-            if (!locators.count) context.firstActiveFrame = -1;
+            if (!locators.count) context.sharedSlot = -1;
             break;
           }
         }

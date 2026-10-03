@@ -174,7 +174,7 @@ int main() {
       SourceLocators sa{std::span(reinterpret_cast<SourceLocator*>(a.data()+0x48),16),count};
       SourceLocators sb{std::span(reinterpret_cast<SourceLocator*>(b.data()+0x48),16),count};
       Env na,nb;na.tables=nb.tables=&tables;na.locators=&sa;nb.locators=&sb;nativeEnv=&na;nativeComponent=a.data();
-      int32_t firstActive=Get<int32_t>(b.data(),0x18c);
+      int32_t sharedSlot=Get<int32_t>(b.data(),0x18c);
       for(unsigned step=0;step<12;++step) {
         na.calls.clear();nb.calls.clear();
         na.hero=nb.hero=rng()%2;na.actor=nb.actor=rng();na.controlResult=nb.controlResult=rng()%2;
@@ -227,9 +227,9 @@ int main() {
         std::array<uint32_t,4> output{0x11223344,0x55667788,0x99aabbcc,0xddeeff00};
         const uint64_t cb=(uint64_t(rng())<<32)|rng(),user=(uint64_t(rng())<<32)|rng();const uint8_t flag=rng();
         const auto* result=dispatch(a.data(),output.data(),nativeEvent.data(),cb,user,flag);
-        SourceEventContext context{sb,Get<uint16_t>(b.data(),0x160),firstActive,ready,listener};
+        SourceEventContext context{sb,Get<uint16_t>(b.data(),0x160),sharedSlot,ready,listener};
         const auto actual=DispatchSourceEvent(context,event,cb,user,flag,nb);
-        Put(b.data(),0x154,sb.count);Put(b.data(),0x18c,firstActive);
+        Put(b.data(),0x154,sb.count);Put(b.data(),0x18c,sharedSlot);
         check(result==output.data() && output[0]==actual.status && uint16_t(output[1])==actual.token && output[2]==0x99aabbcc && output[3]==0xddeeff00,n,step,"return/status/token/guards");
         check(a==b,n,step,"complete component/locator rows/guards");
         check(na.calls==nb.calls,n,step,"ordered native services");

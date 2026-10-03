@@ -138,3 +138,7 @@ add_test(NAME authored_sound_oracle COMMAND authored_sound_oracle ${PROJECT_SOUR
 add_executable(actor_source_oracle actor_source_oracle.cpp)
 target_link_libraries(actor_source_oracle PRIVATE swingoracle)
 add_test(NAME actor_source_oracle COMMAND actor_source_oracle)
+
+add_executable(shared_source_oracle shared_source_oracle.cpp)
+target_link_libraries(shared_source_oracle PRIVATE swingoracle)
+add_test(NAME shared_source_oracle COMMAND shared_source_oracle)

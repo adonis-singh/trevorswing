@@ -68,7 +68,7 @@ struct ActorSoundSource {
   SourceActor* actor; //component+10, actual actor ownership
   uint16_t flags;    //component+160
   uint32_t value;    //component+188
-  int32_t firstActiveFrame; //component+18c
+  int32_t sharedSlot; //component+18c
 };
 struct SourcePropertyTable { std::span<uint8_t> bytes; size_t stride; };
 struct ActorSourceProperties {
@@ -78,9 +78,19 @@ struct ActorSourceProperties {
 };
 struct ActorSourceEnv : SourcePoolEnv {
   virtual std::span<const float,16> NormalizeTransform(const SourceActorTransform&,std::array<float,16>& output) = 0; //404800
-  virtual uint32_t ActivationFrame() = 0; //2d55fb0, actual property manager
-  virtual void ActivateAtFrame(int32_t frame) = 0; //2d56160
+  virtual uint32_t AllocateSharedSlot() = 0; //2d55fb0, actual property manager
+  virtual void RetainSharedSlot(int32_t slot) = 0; //2d56160, reference byte increment
 };
 //2d37330: uses native actor identity/root and persistent property rows; failed registration still applies properties.
 void CreateActorSource(ActorSoundSource&,uint32_t& handle,SourcePool&,const ActorSourceProperties&,ActorSourceEnv&);
+
+struct SourceSharedRecord { std::array<uint8_t,48> bytes; };
+struct SourceSharedSlots {
+  std::span<uint64_t> occupied; //manager+200,count of words+210,high bit first
+  std::span<uint8_t> references; //manager+208, native byte counts wrap
+  std::span<SourceSharedRecord> records; //manager+218, only first16 bytes reset
+};
+uint32_t AllocateSharedSourceSlot(SourceSharedSlots&); //2d55fb0,full=>ffffffff with no writes
+void RetainSharedSourceSlot(SourceSharedSlots&,int32_t slot); //2d56160
+void ReleaseSharedSourceSlot(SourceSharedSlots&,int32_t slot); //2d55f20,-1=>no writes
 }  // namespace msm2::audio

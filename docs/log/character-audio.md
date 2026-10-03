@@ -545,14 +545,14 @@ rereads the owner after that service, and packs actual generation/index. Null
 root uses native initialized identity; source creation flags7 and registration
 failure retains native property work. Source+70 flags and the three live property
 tables keep authored component flags, native strides, OR/assign write boundaries
-and order. Activity bit6 skips frame updates; otherwise first activation queries
-2d55fb0, retained firstActiveFrame calls2d56160 after publishing the property row.
-Actual normalization, property storage, registry and frame services are required.
+and order. Activity bit6 skips shared-slot updates; otherwise first shared-slot acquisition calls
+2d55fb0, retained sharedSlot increments its reference byte through2d56160 after publishing the property row.
+Actual normalization, property storage, registry and shared-slot services are required.
 
 Original2d37330/2d4c6e0 remain unmodified. Both sides use the separately checked
 source-pool creation at that boundary; this oracle checks the actor caller rather
 than rechecking the pool implementation. Native+portable200000 retained calls:
-26685 normalizations/70419 activation services/805993 service calls/800000 whole
+26685 normalizations/70419 shared-slot services/805993 service calls/800000 whole
 actor/component/root/source/properties/output/guards/order checks0. Includes
 callbacks changing owner/name/flags, failed registration, pool exhaustion, empty
 root, all nonzero normalized bytes, output/value aliases, zero/unaligned property
@@ -564,3 +564,23 @@ invalid sentinel8001, preserving its early-return check. Production unchanged.
 Game's actual native actor allocation/registry lifecycle remains absent per lead;
 29ba730 only packs existing owner fields. No Rig ID, pointer or zero identity is
 substituted. Actual listener/probe/Player wiring and audible acceptance remain open.
+
+## 2026-10-04 00:54 — Shared source-slot lifetime and naming correction
+
+Audit of the actual callees corrects the previous firstActiveFrame name:
+component+18c stores a shared-slot index. Native2d55fb0 finds the first free bit
+(high bit first), sets it, zeroes only16 of48 record bytes and sets reference byte1.
+2d56160 increments that byte with native wrap;2d55f20 ignores-1, decrements with
+wrap, and clears the occupied bit/first16 record bytes only when the count hits0.
+There is no clock input. Renamed owned actor/event APIs and docs to sharedSlot,
+AllocateSharedSlot/RetainSharedSlot. No numerical actor/event behavior changed.
+
+AllocateSharedSourceSlot/RetainSharedSourceSlot/ReleaseSharedSourceSlot now port
+the unmodified native bodies. Native+portable800000 retained operations/373376
+allocations/257710 full sentinels/213040 retains/213584 releases/1600000 whole
+manager/bitsets/refcounts/48-byte-record/guard checks0. Zero/full/nearly full pools,
+byte counts0/1/255, retained reuse and overlapping buffers covered. Logs
+shared-source-{oracle,portable}.log. Renamed actor and full-event regressions
+800000/960001 checks0. Actual initialized manager storage remains required.
+The actor caller initially published3f02f5781→ef7e957b5; this correction supersedes
+its inferred frame terminology, not its exact state/call-order evidence.

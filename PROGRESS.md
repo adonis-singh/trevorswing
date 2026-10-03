@@ -1142,12 +1142,21 @@ scratch/character-audio/authored-sound-oracle.log.
 ## 2026-10-04 00:46 — Native actor source properties (character-audio)
 
 Native actor caller2d37330 preserves cached name, root normalization, actual
-owner generation/index, source flags and live property/activation-frame writes.
+owner generation/index, source flags and live property/shared-slot writes.
 Checked pool creation/lookup reused. Native+portable200000 retained calls/
 805993 services/800000 whole state/order checks0, including callback mutations,
 failed registrations and aliases. Actual actor registry, property/normalization/
-frame services and Player playback remain required; no audible/Feel claim.
+shared-slot services and Player playback remain required; no audible/Feel claim.
 Evidence docs/log/character-audio.md and scratch/character-audio/actor-source-*.
+
+## 2026-10-04 00:54 — Native shared audio slots (character-audio)
+
+Actual source+18c is a shared-slot index, not a frame/timer; renamed owned API
+and docs. Native allocate/retain/release2d55fb0/2d56160/2d55f20 preserve high-bit
+occupancy, byte-count wrap and partial16-of48B record resets. Native+portable
+800000 retained operations/1600000 whole-state/alias checks0. Actor/event renamed
+regressions800000/960001 checks0; actual initialized storage and playback wiring
+remain required. Evidence docs/log/character-audio.md and scratch/shared-source-*.
 
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
