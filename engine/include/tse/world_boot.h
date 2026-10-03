@@ -30,7 +30,8 @@ private:
 // boot::frameStack(), and reads the live skeleton; no captured state or pool initialization is provided.
 class BootWorldFrame {
 public:
-    BootWorldFrame(timer::TimerHost& timer,uint64_t teb) : jobs_(traffic_),remaining_(timer,teb),world_(remaining_) {}
+    BootWorldFrame(timer::TimerHost& timer,uint64_t teb);
+    ~BootWorldFrame();
     void update(uint64_t skeleton,uint32_t mode=2);
 private:
     BootTrafficServices traffic_;
