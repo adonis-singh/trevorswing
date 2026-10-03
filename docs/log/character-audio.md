@@ -128,3 +128,28 @@ zero,subnormal and ±100000 angles; panner-builder{,-portable}.log. Published ch
 pending. Renamed parameter query OnDirectThread to avoid guessing which thread id
 native a018c98 names; behavior unchanged. SuitAudio data fields4a1bad516 received,
 no reader edits by us; native suit application is next alongside panner dispatch.
+
+Builder fa2a25d73 published3e35e9fb1 Linux/Windows PASS; shared2.4M/0
+(shared-panner-builder.log). Narrow shared math ownership returned after Vsinf.
+
+## 2026-10-03 20:53 — Source switches and suit dispatch trace
+
+Extended sound_source with native2d38b30 switch cache: first group match,
+identical value suppresses; changed/appended value fans out in source order;
+other threads queue without cache mutation. New48-byte entries retain31 reserved
+bytes,clear byte16,set native final-build name,publish count via atomic increment.
+Native307b760 name hash now ports C-locale tolower/FNV1 with null/empty0. Oracle
+uses actual mapped UCRT tolower,200k random byte strings incl high bytes and null.
+Combined parameter+switch oracle200k scenes/4.8M operations/22,962,229 calls/
+14.6M checks0 native+portable; sound-source-switch{,-portable}.log. Publication
+pending. Source lower dispatch remains mandatory environment,not a Player claim.
+
+Located skin audio application3654250. Config8c PartType maps to manager slot via
+3655120; missing config/slot/parts returns. First two switch records only; stores
+hashes in part+630+88*i and clears diagnostic names,then suppresses a group when
+an active higher-index part contains it. Otherwise copies63 chars+NUL and calls
+3654530 actor SoundSource lookup ->2d38b30. All authored RTPC records then hash
+ParamName and call source parameter with context SkinManager::ApplyRTPCValue,
+time0/curve0. Native RTPC entries40bytes (name+8,value+18), switch entries96bytes
+(names+30/+40). Asset string getter3098730 remains existing reader boundary.
+This audio-only application is next; no skin/cloth/graph reader edits planned.

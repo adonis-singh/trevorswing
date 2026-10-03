@@ -1,9 +1,12 @@
 // SoundSourceComponent parameter cache and thread dispatch: 0x2d38870/0x2d38900/0x2d38590.
 #pragma once
 #include <cstdint>
+#include <array>
 #include <span>
 
 namespace msm2::audio {
+
+uint32_t NameHash(const char* name);  // 0x307b760; native C-locale tolower then FNV1, null/empty=>0
 
 struct SourceParameter {
   uint32_t hash;
@@ -12,12 +15,28 @@ struct SourceParameter {
   const char* name;
 };
 static_assert(sizeof(SourceParameter) == 0x18);
+struct SourceSwitch {
+  uint32_t group, value;
+  const char* name;
+  std::array<uint8_t, 32> data;
+};
+static_assert(sizeof(SourceSwitch) == 0x30);
 struct SoundSource {
   uint64_t owner;                         // component+0x10, overflow diagnostic owner
   uint32_t component;                     // component+0x1c, queued-command destination
   std::span<const uint32_t> sources;       // component+0x48, stride12, count+0x154
   std::span<SourceParameter> parameters;   // component+0x178, capacity+0x180
   uint32_t count;                         // component+0x184
+  std::span<SourceSwitch> switches{};      // component+0x168, capacity+0x170
+  uint32_t switchCount = 0;                // component+0x174
+};
+struct SourceSwitchEnv {
+  virtual bool OnDirectThread() = 0;
+  virtual void SetSwitchSource(uint32_t source, uint32_t group, uint32_t value,
+                              const char* groupName, const char* valueName, const char* context) = 0; // 2d536a0
+  virtual void QueueSwitch(uint32_t component, uint32_t group, uint32_t value,
+                           const char* groupName, const char* valueName, const char* context) = 0; // 2d4c480
+  virtual void SwitchCapacityExceeded(uint64_t owner, const char* name, uint32_t capacity) = 0;
 };
 struct SourceParameterEnv {
   // 0x30838d0 compares the current TLS thread id with global0xa018c98.
@@ -37,5 +56,7 @@ void SetParameter(SoundSource&, uint32_t hash, float value, const char* name,
                   const char* context, float time, uint32_t curve, SourceParameterEnv&);
 void ResetParameter(SoundSource&, uint32_t hash, const char* name,
                     const char* context, float time, uint32_t curve, SourceParameterEnv&);
+void SetSwitch(SoundSource&, uint32_t group, uint32_t value, const char* groupName,
+                const char* valueName, const char* context, SourceSwitchEnv&); // 2d38b30
 
 }  // namespace msm2::audio

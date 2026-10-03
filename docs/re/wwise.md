@@ -458,3 +458,12 @@ angle+pi/2. Public Vsinf exposes that already-ported lane without another sine
 implementation (shared math ownership ACK20:44). Extended400k oracle compares
 builder buffers/guards plus all earlier panner outputs:2.4M checks0 native and
 portable. Allocation/cache management and outer spread dispatch remain open.
+
+SoundSource switches2d38b30 now share the same explicit thread/source boundaries.
+The native48-byte cache suppresses identical existing values,retains unrelated
+bytes,and atomically publishes appended entries; full capacity only reports.
+`NameHash` ports307b760's native C-locale lowercase FNV1 (multiply then XOR,
+null/empty0). Actual UCRT lowercase/native hash is checked on200k byte strings.
+Combined parameter/switch retained oracle:4.8M operations/22,962,229 ordered calls/
+14.6M full-state checks0,also portable. Skin audio application3654250 and lower
+mixer lifecycle remain separate next steps.

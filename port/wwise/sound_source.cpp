@@ -1,7 +1,17 @@
 #include "msm2/sound_source.h"
+#include <atomic>
 #include "tse/simd.h"
 
 namespace msm2::audio {
+uint32_t NameHash(const char* name) {
+  if (!name || !*name) return 0;
+  uint32_t hash = 0x811c9dc5u;
+  for (const auto* p = reinterpret_cast<const unsigned char*>(name); *p; ++p) {
+    const uint32_t c = *p >= 'A' && *p <= 'Z' ? *p + ('a' - 'A') : *p;
+    hash = (hash * 0x1000193u) ^ c;
+  }
+  return hash;
+}
 namespace {
 uint32_t Find(const SoundSource& s, uint32_t hash) {
   // 0x308e220 returns the first matching hash in native insertion order.
@@ -50,5 +60,31 @@ void ResetParameter(SoundSource& s, uint32_t hash, const char* name,
   s.parameters[index].flags &= ~1u;
   for (uint32_t i = 0; i < s.sources.size(); ++i)
     env.ResetSource(s.sources[i], hash, name, context, time, curve);
+}
+void SetSwitch(SoundSource& s, uint32_t group, uint32_t value, const char* groupName,
+                const char* valueName, const char* context, SourceSwitchEnv& env) {
+  if (!env.OnDirectThread()) {
+    env.QueueSwitch(s.component, group, value, groupName, valueName, context);
+    return;
+  }
+  uint32_t index = 0;
+  while (index < s.switchCount && s.switches[index].group != group) ++index;
+  if (index < s.switchCount) {
+    if (s.switches[index].value == value) return;
+    s.switches[index].value = value;
+  } else {
+    if (s.switchCount >= s.switches.size()) {
+      env.SwitchCapacityExceeded(s.owner, groupName, uint32_t(s.switches.size()));
+      return;
+    }
+    auto& entry = s.switches[s.switchCount];
+    entry.group = group;
+    entry.value = value;
+    entry.name = "Final-Build Switch Group";  // native string0x812d388
+    entry.data[0] = 0;                       // remaining31 bytes untouched
+    std::atomic_ref(s.switchCount).fetch_add(1);  // native LOCK INC publication after initialization
+  }
+  for (uint32_t i = 0; i < s.sources.size(); ++i)
+    env.SetSwitchSource(s.sources[i], group, value, groupName, valueName, context);
 }
 }  // namespace msm2::audio
