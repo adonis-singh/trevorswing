@@ -1,10 +1,10 @@
 // Recorded check of the wall crawl Corner (harness/hook/specs/testset/wallcrawl.spec): every recorded shared
-// OnEnter 0x13dd150 runs through wallcrawl::CornerOnEnter and every recorded batch A 0x13dd4f0 through
-// CornerFrame, with a CornerWorld that answers the engine calls from the calls the game made inside that call
-// (the wcc_* hooks, clip instances, anim time, facing; per hook, in call order) and checks the arguments the
-// port passes. Compared: the shared state at return (OnEnter: every field it writes; the base comes from
-// HeroStateWallCrawlBase::OnEnter, so it is taken from the recording) and that the port made exactly the engine
-// calls the game made.
+// OnEnter 0x13dd150, batch A 0x13dd4f0, driver OnEnter 0x13df780 and driver batch A 0x13dfba0 runs through
+// CornerOnEnter, CornerFrame, CornerLocalOnEnter and CornerLocalFrame, with a CornerWorld that answers the engine
+// calls from the calls the game made inside that call (the wcc_* and wccl_* hooks, clip instances, anim time,
+// facing; per hook, in call order) and checks the arguments the port passes. Compared: the state at return
+// (shared OnEnter: every field it writes; the bases come from HeroStateWallCrawlBase(Local)::OnEnter, so they
+// are taken from the recording) and that the port made exactly the engine calls the game made.
 // Usage: wallcrawl_corner_replay <recordings dir> <test set file> [session dir]
 #include <cstdio>
 #include <cstring>
@@ -30,15 +30,17 @@ bool inside(const ts::Call& inner, const ts::Call& outer) {
 const char* const kHooks[] = {"wcc_getvar", "wcc_setvar", "wcc_clipsel", "wcc_clipvar", "wcc_event",
                               "wcc_cliproot", "wcc_bone", "wcc_release", "wcc_request", "wcc_alen",
                               "wcc_mup",     "wcc_mmove", "wcc_mface",   "wcc_mstop",   "wrx_anim_inst",
-                              "wrx_anim_ltime", "wc_setfacing"};
+                              "wrx_anim_ltime", "wc_setfacing", "wccl_pressed", "wccl_cfg",  "wccl_stick",
+                              "wccl_rate"};
 
 struct ReplayWorld final : CornerWorld {
   ts::Checker& k;
   const ts::Call& outer;
   std::map<std::string, std::deque<const ts::Call*>> q;
   Mat4 actor{};
-  std::span<const uint8_t> postBase;  // OnEnter: the base the recorded HeroStateWallCrawlBase::OnEnter left
+  std::span<const uint8_t> postBase;  // OnEnter: the base the recorded HeroStateWallCrawlBase(Local)::OnEnter left
   CornerShared* s = nullptr;
+  CornerLocal* d = nullptr;
   bool attitude = false, crawlBit = false;
   std::span<const uint8_t> clip;      // the instance the last SelectClip resolved (+0x400 length)
   RootMotion root{};                  // graph +0x5b0 as batch A read it
@@ -147,17 +149,21 @@ struct ReplayWorld final : CornerWorld {
   void MoverStop() override { take("wcc_mstop"); }
   void LeaveCrawl() override { std::abort(); }
 
-  // ---- driver: not replayed
-  void DriverOnEnter() override { std::abort(); }
-  void Tracker58(bool) override { std::abort(); }
-  void CameraCallback() override { std::abort(); }
+  // ---- driver
+  void DriverOnEnter() override { std::memcpy(&d->b, postBase.data(), sizeof d->b); }
+  void Tracker58(bool) override {}
+  void CameraCallback() override {}
   void CameraExit(bool) override { std::abort(); }
   void TmWindow() override { std::abort(); }
   void DriverOnExit() override { std::abort(); }
-  bool Pressed(uint32_t) override { std::abort(); }
-  float StickMag() override { std::abort(); }
-  float StickFull() override { std::abort(); }
-  void GraphRate(float) override { std::abort(); }
+  bool Pressed(uint32_t hash) override {
+    const ts::Call& c = take("wccl_pressed");
+    equ(hash, c.pre_regs().rdx, "pressed button");
+    return uint8_t(c.post_regs().rax);
+  }
+  float StickMag() override { return take("wccl_stick").post_regs().xmm_f(0); }
+  float StickFull() override { return ts::at<float>(take("wccl_cfg").post_dump("full"), 0); }
+  void GraphRate(float r) override { eqf(r, take("wccl_rate").pre_regs().xmm_f(1), "graph rate"); }
   bool Tm2a8() override { std::abort(); }
   bool TmC8() override { std::abort(); }
   bool Tm70() override { std::abort(); }
@@ -200,9 +206,9 @@ CornerData request(std::span<const uint8_t> td) {
 
 uint64_t session(ts::Checker& k, const std::string& dir) {
   std::set<std::string> keep(std::begin(kHooks), std::end(kHooks));
-  keep.insert({"wc_corner_on", "wc_corner_a"});
+  keep.insert({"wc_corner_on", "wc_corner_a", "wc_cornerl_on", "wc_cornerl_a"});
   ts::Recording rec = ts::Recording::load(dir, keep);
-  if (!rec.hook_by_name("wcc_getvar")) {
+  if (!rec.hook_by_name("wccl_pressed")) {
     std::printf("%s: no Corner replay hooks\n", dir.c_str());
     return 0;
   }
@@ -247,8 +253,39 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     w.leftover();
     frames++;
   }
-  std::printf("%s: %zu Corner entries, %zu Corner frames, %llu checks\n", dir.c_str(), enters, frames,
-              (unsigned long long)(k.checked - before));
+  // The driver OnEnter gets the request the shared OnEnter of the same frame got.
+  std::map<uint64_t, CornerData> requests;
+  for (const ts::Call& c : rec.calls("wc_corner_on")) requests[c.frame] = request(c.pre_dump("td"));
+  cur.clear();
+  for (const ts::Call& c : rec.calls("wc_cornerl_on")) {
+    ReplayWorld w(k, c);
+    for (const char* h : kHooks) w.q[h] = within(calls[h], cur[h], c);
+    const std::span<const uint8_t> post = c.post_dump("drv");
+    alignas(16) CornerLocal d;
+    std::memcpy(&d, c.pre_dump("drv").data(), sizeof d);
+    w.d = &d;
+    w.postBase = post.first(sizeof d.b);
+    CornerLocalOnEnter(d, requests.at(c.frame), w);
+    k.eq_bytes(span_of(&d, sizeof d), post, "driver OnEnter", c.frame);
+    w.leftover();
+    enters++;
+  }
+
+  cur.clear();
+  for (const ts::Call& b : rec.calls("wc_cornerl_a")) {
+    if (b.pre_regs().rdx != 1) __builtin_trap();
+    ReplayWorld w(k, b);
+    for (const char* h : kHooks) w.q[h] = within(calls[h], cur[h], b);
+    alignas(16) CornerLocal d;
+    alignas(16) CornerShared s{};
+    std::memcpy(&d, b.pre_dump("drv").data(), sizeof d);
+    CornerLocalFrame(d, s, w);
+    k.eq_bytes(span_of(&d, sizeof d), b.post_dump("drv"), "driver batch A", b.frame);
+    w.leftover();
+    frames++;
+  }
+  std::printf("%s: %zu Corner entries, %zu Corner frames (shared and driver), %llu checks\n", dir.c_str(), enters,
+              frames, (unsigned long long)(k.checked - before));
   return k.checked - before;
 }
 
