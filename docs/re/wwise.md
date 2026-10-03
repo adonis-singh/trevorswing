@@ -404,3 +404,22 @@ and untransformed frames, none/either/both/aliased curves, signed zeros/subnorma
 NaN source orientation. Combined geometry/selection/preparation oracle700k cases,
 4,303,579 checks/0 on native and portable arithmetic. Runtime tests still need actual
 recorded geometry and downstream integration before claiming positioned audio.
+
+## Gameplay SoundSource parameters
+
+`sound_source.h` ports component set2d38870/2d38900 and reset2d38590. The caller
+supplies the actual thread identity result of30838d0, which compares TLS+b0 with
+globala018c98. Calls on other threads queue to component handle1c without mutating
+the cache. Direct calls search the ordered24-byte records at178/count184/capacity180.
+UCOMISS/JNE treats unordered like equal for active duplicate suppression. A changed
+entry sets flags bit0 and updates value, retaining its stored diagnostic name. New
+entries use native `Final-Build Game Parameter`, preserve reserved bytes and send the
+caller's name on the first dispatch. Full capacity reports overflow without mutation.
+Reset only clears active bit0 and sends resets when a matching active entry exists.
+Source handles at48/stride12/count154 receive ordered calls. Lower source2d53300/
+2d52830 and queued2d4c400/2d4c390 services remain explicit required boundaries.
+
+`sound_source_oracle` checks full guarded cache/component state and all boundary
+arguments against the executable:200k scenes,2.4M retained operations,10,198,326
+calls,7.2M checks/0 native and portable. This enables the existing Jump SoundParam/
+SoundDeinit boundary; hosting and actual parameter-manager propagation remain open.

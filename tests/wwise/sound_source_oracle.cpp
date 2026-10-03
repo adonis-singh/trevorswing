@@ -1,0 +1,145 @@
+// Native SoundSource set/reset with real hash search, full cache guards and ordered boundary calls.
+#include <array>
+#include <bit>
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "msm2/sound_source.h"
+#include "oracle.h"
+#include "tse/simd.h"
+
+#define MSABI __attribute__((ms_abi))
+using namespace msm2::audio;
+namespace {
+template<class T> void Put(void* p, size_t at, T v) { std::memcpy(static_cast<char*>(p) + at, &v, sizeof v); }
+template<class T> T Get(const void* p, size_t at) { T v; std::memcpy(&v, static_cast<const char*>(p) + at, sizeof v); return v; }
+struct Call {
+  uint32_t kind, target, hash, value, time, curve;
+  uint64_t owner;
+  std::string name, context;
+  bool operator==(const Call&) const = default;
+};
+struct Env : SourceParameterEnv {
+  bool audioThread;
+  std::vector<Call> calls;
+  bool OnAudioThread() override {
+    calls.push_back({0, uint32_t(audioThread), 0, 0, 0, 0, 0, {}, {}});
+    return audioThread;
+  }
+  void Add(uint32_t kind, uint32_t target, uint32_t hash, float value, const char* name,
+           const char* context, float time, uint32_t curve) {
+    calls.push_back({kind, target, hash, std::bit_cast<uint32_t>(value), std::bit_cast<uint32_t>(time),
+                     curve, 0, name, context});
+  }
+  void SetSource(uint32_t s, uint32_t h, float v, const char* n, const char* c, float t, uint32_t f) override {
+    Add(1, s, h, v, n, c, t, f);
+  }
+  void QueueSet(uint32_t s, uint32_t h, float v, const char* n, const char* c, float t, uint32_t f) override {
+    Add(2, s, h, v, n, c, t, f);
+  }
+  void ResetSource(uint32_t s, uint32_t h, const char* n, const char* c, float t, uint32_t f) override {
+    Add(3, s, h, 0, n, c, t, f);
+  }
+  void QueueReset(uint32_t s, uint32_t h, const char* n, const char* c, float t, uint32_t f) override {
+    Add(4, s, h, 0, n, c, t, f);
+  }
+  void CapacityExceeded(uint64_t owner, const char* name, uint32_t cap) override {
+    calls.push_back({5, cap, 0, 0, 0, 0, owner, name, {}});
+  }
+} nativeEnv;
+MSABI bool Thread() { return nativeEnv.OnAudioThread(); }
+MSABI void Set(uint32_t s, uint32_t h, float v, const char* n, const char* c, float t, uint32_t f) {
+  nativeEnv.SetSource(s, h, v, n, c, t, f);
+}
+MSABI void QueueSet(uint32_t s, uint32_t h, float v, const char* n, const char* c, float t, uint32_t f) {
+  nativeEnv.QueueSet(s, h, v, n, c, t, f);
+}
+MSABI void Reset(uint32_t s, uint32_t h, const char* n, const char* c, float t, uint32_t f) {
+  nativeEnv.ResetSource(s, h, n, c, t, f);
+}
+MSABI void QueueReset(uint32_t s, uint32_t h, const char* n, const char* c, float t, uint32_t f) {
+  nativeEnv.QueueReset(s, h, n, c, t, f);
+}
+MSABI void Overflow(uint64_t owner, const char*, const char*, const char* name, uint32_t cap) {
+  nativeEnv.CapacityExceeded(owner, name, cap);
+}
+}
+int main() {
+  auto& o = ts::Oracle::get();
+  o.exe.patch_jump(0x30838d0, (const void*)&Thread);
+  o.exe.patch_jump(0x2d53300, (const void*)&Set);
+  o.exe.patch_jump(0x2d4c400, (const void*)&QueueSet);
+  o.exe.patch_jump(0x2d52830, (const void*)&Reset);
+  o.exe.patch_jump(0x2d4c390, (const void*)&QueueReset);
+  o.exe.patch_jump(0x3c6900, (const void*)&Overflow);
+  const auto set = o.fn<MSABI void (*)(void*, uint32_t, float, const char*, const char*, float, uint32_t)>(0x2d38870);
+  const auto reset = o.fn<MSABI void (*)(void*, uint32_t, const char*, const char*, float, uint32_t)>(0x2d38590);
+  std::mt19937 rng(0x2d38900);
+  size_t checks = 0, bad = 0, calls = 0;
+  const auto check = [&](bool good, unsigned n, unsigned step, const char* what) {
+    ++checks;
+    if (!good && bad++ < 16) std::printf("case %u step %u %s differs\n", n, step, what);
+  };
+  constexpr const char* names[] = {"Velocity", "FallTime", "FallDistance", "LandVelocity", "stored-name"};
+  const uint32_t oldCsr = simd::getcsr();
+  for (unsigned mode = 0; mode < 2; ++mode) {
+    simd::setcsr(mode ? 0x9fc0 : 0x1f80);
+    for (unsigned n = 0; n < 100000; ++n) {
+      std::array<uint8_t, 0x1a0> component;
+      for (auto& x : component) x = uint8_t(rng());
+      std::array<SourceParameter, 18> a, b;
+      for (auto& p : a) {
+        p.hash = rng() % 9;
+        p.value = std::bit_cast<float>(uint32_t(rng()));
+        p.flags = rng(); p.reserved = rng(); p.name = names[rng() % 5];
+      }
+      b = a;
+      const uint32_t capacity = rng() % 17, count = rng() % (capacity + 1), sourceCount = rng() % 17;
+      std::array<uint32_t, 17> sources;
+      for (unsigned i = 0; i < sources.size(); ++i) {
+        sources[i] = rng(); Put(component.data(), 0x48 + 12 * i, sources[i]);
+      }
+      Put(component.data(), 0x154, sourceCount);
+      Put(component.data(), 0x178, a.data());
+      Put(component.data(), 0x180, capacity);
+      Put(component.data(), 0x184, count);
+      auto expectedComponent = component;
+      SoundSource source{Get<uint64_t>(component.data(), 0x10), Get<uint32_t>(component.data(), 0x1c),
+                         std::span(sources).first(sourceCount), std::span(b).first(capacity), count};
+      Env portEnv;
+      for (unsigned step = 0; step < 12; ++step) {
+        nativeEnv.audioThread = portEnv.audioThread = (rng() % 4 != 0);
+        nativeEnv.calls.clear(); portEnv.calls.clear();
+        const uint32_t hash = rng() % 12, curve = rng();
+        float value = std::bit_cast<float>(uint32_t(rng())), time = std::bit_cast<float>(uint32_t(rng()));
+        const char* name = names[rng() % 5];
+        if (step % 4 == 0) value = std::bit_cast<float>(0x7fc12345u);
+        if (step % 4 == 1 && source.count) value = b[0].value;
+        if (step % 4 == 2) value = std::bit_cast<float>(uint32_t(rng()) & 0x807fffffu);
+        if (rng() % 3) {
+          set(component.data(), hash, value, name, "Hero Jump Update", time, curve);
+          SetParameter(source, hash, value, name, "Hero Jump Update", time, curve, portEnv);
+        } else {
+          reset(component.data(), hash, name, "Hero Jump Deinit", time, curve);
+          ResetParameter(source, hash, name, "Hero Jump Deinit", time, curve, portEnv);
+        }
+        calls += nativeEnv.calls.size();
+        check(nativeEnv.calls == portEnv.calls, n, step, "calls");
+        Put(expectedComponent.data(), 0x184, source.count);
+        check(component == expectedComponent, n, step, "component");
+        bool same = true;
+        for (unsigned i = 0; i < a.size(); ++i) {
+          same &= std::memcmp(&a[i], &b[i], 16) == 0;
+          same &= std::strcmp(a[i].name, b[i].name) == 0;
+        }
+        check(same, n, step, "cache/guards");
+      }
+    }
+  }
+  simd::setcsr(oldCsr);
+  std::printf("sound-source: 200000 scenes/2400000 operations/%zu calls/%zu checks/%zu mismatches\n", calls, checks, bad);
+  return bad ? 1 : 0;
+}

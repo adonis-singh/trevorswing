@@ -1,0 +1,41 @@
+// SoundSourceComponent parameter cache and thread dispatch: 0x2d38870/0x2d38900/0x2d38590.
+#pragma once
+#include <cstdint>
+#include <span>
+
+namespace msm2::audio {
+
+struct SourceParameter {
+  uint32_t hash;
+  float value;
+  uint32_t flags, reserved;
+  const char* name;
+};
+static_assert(sizeof(SourceParameter) == 0x18);
+struct SoundSource {
+  uint64_t owner;                         // component+0x10, overflow diagnostic owner
+  uint32_t component;                     // component+0x1c, queued-command destination
+  std::span<const uint32_t> sources;       // component+0x48, stride12, count+0x154
+  std::span<SourceParameter> parameters;   // component+0x178, capacity+0x180
+  uint32_t count;                         // component+0x184
+};
+struct SourceParameterEnv {
+  // 0x30838d0 compares the current TLS thread id with global0xa018c98.
+  virtual bool OnAudioThread() = 0;
+  virtual void SetSource(uint32_t source, uint32_t hash, float value, const char* name,
+                         const char* context, float time, uint32_t curve) = 0;  // 0x2d53300
+  virtual void QueueSet(uint32_t component, uint32_t hash, float value, const char* name,
+                        const char* context, float time, uint32_t curve) = 0;   // 0x2d4c400
+  virtual void ResetSource(uint32_t source, uint32_t hash, const char* name,
+                           const char* context, float time, uint32_t curve) = 0; // 0x2d52830
+  virtual void QueueReset(uint32_t component, uint32_t hash, const char* name,
+                          const char* context, float time, uint32_t curve) = 0; // 0x2d4c390
+  virtual void CapacityExceeded(uint64_t owner, const char* name, uint32_t capacity) = 0;
+};
+
+void SetParameter(SoundSource&, uint32_t hash, float value, const char* name,
+                  const char* context, float time, uint32_t curve, SourceParameterEnv&);
+void ResetParameter(SoundSource&, uint32_t hash, const char* name,
+                    const char* context, float time, uint32_t curve, SourceParameterEnv&);
+
+}  // namespace msm2::audio

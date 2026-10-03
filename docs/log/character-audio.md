@@ -56,3 +56,27 @@ New source capture remains harness-owned/pending. No Player or audio/render clai
 Next downstream native panner4db9730 calls4dc50e0 (speaker-panner.asm),4db8a30,
 4dc7f10; the2D fallback is4db9570 ->4dc79d0. This is necessary before full positioned
 Player wiring. Parameter manager subscriptions/value propagation also remain open.
+
+Preparation ac6eebdba published7d4e578c1 Linux/Windows PASS; shared position oracle
+4,303,579/0 (shared-spatial.log). Harness added the requested capture and recorded
+dev/swing-ray-position681 pairs; its shared replay audit is running. Anim-blend owns
+retaining common suit switches/conduit overrides/RTPC fields, acknowledged20:21.
+
+## 2026-10-03 20:27 — Gameplay parameter cache
+
+Added SoundSourceComponent SetParameter2d38870/2d38900 and ResetParameter2d38590.
+Native30838d0 is a TLS thread-id comparison; its result is an explicit environment
+input. Other-thread calls queue to component1c without touching the cache. On the
+designated thread, first matching parameter hash wins; active equal **or unordered**
+values suppress updates. Existing entries preserve name and unrelated flags; new
+entries retain reserved bytes and use native final-build name. Capacity overflow
+only logs; reset clears active bit and fans out only when previously active. Ordered
+source callbacks are2d53300/2d52830, queued callbacks2d4c400/2d4c390. These boundaries
+remain unported here; no silent Player fallback or gameplay-host edit.
+
+Original executable lookup/dispatch/cache logic runs in sound_source_oracle; only
+thread query, lower dispatch and diagnostic logger are captured boundaries. Native
+and portable each200k scenes/2.4M chained operations/10,198,326 calls/7.2M checks/0.
+Whole cache+guard bytes and component compared after each operation, both float
+modes,0..16 sources/cache slots, duplicates,full capacity,reset/set cycles,IEEE data.
+Logs sound-source-{oracle,portable}.log. Shared publication pending.
