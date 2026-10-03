@@ -33,6 +33,8 @@ int main(int argc,char** argv) {
     const auto monitor=(Monitor)image.va(0x148bc0);
     using Show=void(__attribute__((ms_abi)) *)(void*,uint64_t);
     const auto show=(Show)image.va(0x1c39a90);
+    using Fullscreen=uint32_t(__attribute__((ms_abi)) *)(void*);
+    const auto fullscreenQuery=(Fullscreen)image.va(0x1e97440);
     // Native caller guards require its own current TLS state. Both CPU paths
     // use the same measured invalid-HWND API boundary, preserving all object bytes.
     useTls((uint64_t)gTlsBlock);gTlsBlock[0x638]=1;gTlsBlock[0x590]=0;
@@ -41,6 +43,7 @@ int main(int argc,char** argv) {
     std::memcpy((void*)image.va(0x2e97518),&tlsIndex,4);
     std::memcpy((void*)image.va(0x2e1db08),&invalidWindow,8);
     std::memcpy((void*)image.va(0x51219a4),&showImport,8);
+    std::memcpy((void*)image.va(0x4e87ac0),&invalidWindow,8); // Native pre-swapchain fallback, not a hosted GPU answer.
     alignas(16)std::array<uint8_t,4096> stack{};
     const auto rsp=(uint64_t)stack.data()+stack.size()-256+8;
     const auto storeWorker=image.va(0xf02a30),pointWorker=image.va(0x94ec30);
@@ -123,6 +126,13 @@ int main(int argc,char** argv) {
         ++checks;if(actual!=expected||afterStack!=guardedStack||
                    beforeTls!=std::array{gTlsBlock[0x590],gTlsBlock[0x638]}||tse::boot::host::hostGetLastError()!=1400)
             return std::fprintf(stderr,"native window show virtual case%u\n",i),1;
+        const uint8_t full=uint8_t(rng());std::memcpy((void*)image.va(0x44c3a2e),&full,1);
+        const auto beforeFullscreen=stack;
+        const auto nativeFullscreen=fullscreenQuery(expected.data());
+        const auto hostFullscreen=tse::boot::runCallback(rsp,image.va(0x1e97440),(uint64_t)actual.data());
+        afterStack=stack;std::memcpy(afterStack.data()+frame-64,beforeFullscreen.data()+frame-64,64);
+        ++checks;if(uint32_t(hostFullscreen)!=nativeFullscreen||actual!=expected||afterStack!=beforeFullscreen)
+            return std::fprintf(stderr,"native pre-swapchain fullscreen case%u\n",i),1;
     }
     // A process binding is visible to a different host worker and supports nested
     // native dispatch. Its provider cannot disappear during an active invocation.
@@ -133,5 +143,5 @@ int main(int argc,char** argv) {
     if(workerState[18]!=0xdeadbeef||!activeRemovalRejected)return 1;
     tse::boot::setExternalCallback(storeWorker,{});tse::boot::setExternalCallback(pointWorker,{});
     if(syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs))std::abort();
-    std::printf("boot_callback_test:800000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
+    std::printf("boot_callback_test:900000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
 }

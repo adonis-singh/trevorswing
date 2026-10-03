@@ -267,7 +267,7 @@ entries=(
   --entry '1e7fc20=liftedGraphicsInit=rcx:ptr->eax' --root 1e7afd0  # vf+300 returns0/1 and starts this graphics worker.
   --root 1e813f0  # Graphics init's second worker, reached through the native thread wrapper13871b.
   # Keep native CPU window/rectangle setup; actual OS services remain explicit platform boundaries.
-  --root 1f42dd0 --root 1c393b0 --root 1c39410 --root 148bc0 --root 1c39690 --root 1c39a90  # Native device window virtuals.
+  --root 1f42dd0 --root 1c393b0 --root 1c39410 --root 148bc0 --root 1c39690 --root 1c39a90 --root 1e97440  # Native device window virtuals.
   --icall '51218bc=g[0]=hostGetWindowDpiAwarenessContext(g[1]);'
   --icall '51218c4=g[0]=hostGetWindowDpiHostingBehavior(g[1]);'
   --icall '5121974=g[0]=hostSetThreadDpiHostingBehavior(g[1]);'
@@ -279,8 +279,8 @@ entries=(
   --icall '512186c=g[0]=hostGetDpiAwarenessContextForProcess(g[1]);'
   --icall '51217dc=g[0]=hostAreDpiAwarenessContextsEqual(g[1],g[2]);'
   --icall '512198c=g[0]=hostSetWindowPos(g[1],g[2],g[8],g[9],g[4]);'
-  --icall '51219c4=hostUnportedImport("UpdateWindow",g[4]);'
-  --icall '5121964=hostUnportedImport("SetFocus",g[4]);'
+  --icall '51219c4=g[0]=hostUpdateWindow(g[1]);'
+  --icall '5121964=g[0]=hostSetFocus(g[1]);'
   --icall '51217d4=g[0]=hostAdjustWindowRectExForDpi(g[1],g[2],g[8],g[9],g[4]);'
   --icall '51218b4=g[0]=hostGetSystemMetricsForDpi(g[1],g[2]);'
   # Opaque host COM vtable tokens (boot.cpp); no original/native code is called.

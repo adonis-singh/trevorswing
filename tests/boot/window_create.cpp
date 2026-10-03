@@ -124,10 +124,14 @@ int main(int argc,char** argv) try {
                 topmost=next;
             }
             positioning=false;
+            hostSetLastError(0xdeadbeef);const auto beforeFocus=messages;
+            check(invoke(0x5121964,handle)==handle&&hostGetLastError()==0xdeadbeef&&messages==beforeFocus);
             bool refused=false;try{tse::boot::setWindowServices(nullptr);}catch(const std::logic_error&){refused=true;}check(refused);
             check(invoke(0x512180c,handle)==1);check(messages[messages.size()-2]==2&&messages.back()==0x82);
             const auto afterDestroy=rect;check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==0&&hostGetLastError()==1400);check(rect==afterDestroy);
             check(invoke(0x51219a4,handle,9)==0&&hostGetLastError()==1400);
+            check(invoke(0x5121964,handle)==0&&hostGetLastError()==1400);
+            check(invoke(0x51219c4,handle)==0&&hostGetLastError()==1400);
         }
         tse::boot::setExternalCallback(callback,{});
     }catch(...){failure=std::current_exception();}done=true;});

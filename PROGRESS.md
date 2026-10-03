@@ -1468,3 +1468,5 @@ bindings; physics-owned duplicate collider C export fixed without body changes. 
 Cycle/physics callees remain required; these oracles control their boundary, not their implementation.
 Logs scratch/world-population/{teb-held-summary.json,teb-suite-detail.log,world-composed-suite-detail.log}.
 Full boot still has not returned; actual frame/handles/residency and Game caller remain pending. No Feel claim.
+
+- 2026-10-04 00:33 engine-ambient: REP string stores be2c07d45 Linux/WindowsPASS,production-generated/native400k calls/1.2M whole-buffer/register/flags checks0. Window visibility bed733c8b original800k/800k0+4 actualwindows/254 checks0;topmost cc09a6782 4 actualwindows/446 checks0,UI executor +livegeometry retained. Real GPU/UIstartup nowstops at1f443e4→fullscreenquery1e97440;CPUroot/mandatory actualpaint boundary WIP,fullboot neverreturned. Evidence data/scratch/engine-ambient/boot/{stos,window-virtual,window-show,window-position,boot-position}-shared.log.

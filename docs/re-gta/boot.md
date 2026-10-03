@@ -702,3 +702,24 @@ uses actualPlatformWindow::topmost onUI and livebounds after callback rewriting;
 unsupported shape/order rewrites stop. SuccessLastError varies in the reference
 and is not used by these native call sites. Otherposition/focus transitions
 remain required before claiming a complete window/message boundary.
+
+### Pending native paint and focus
+
+UpdateWindow at1f43289 sends the first pending WM_PAINT(0xf,0,0) synchronously;
+reference DefWindowProc validates it so the second call sends nothing. Boot
+retains that pending-region state. `WindowPaint`, supplied as the optional third
+`setWindowServices` argument, receives the actual PlatformWindow and COLORREF0
+from the installed black class brush. It runs onUI; no caller window/painter
+resource may outlive the synchronous call without an explicit release contract.
+Absent painter stops, and the region clears onlyafter actual painting succeeds.
+Renderer owns the device clear/present implementation. Later expose/invalidations
+must update the region through the real platform event stream.
+
+SetFocus at1f43295 currentlyhosts onlythe alreadyfocused livewindow edge: actual
+platform focus mustequal itsidentity, returnssamehandle/preservesLastError and
+emitsnomessages. Changingfocus remains explicit. These APIs do not prove boot
+return: actualcc09 startupstops within topmost's WndProc at1f443e4→1e97440.
+That CPUquery uses swapchainG4e87ac0 vf58GetFullscreenState(BOOL*out,nulltarget),
+or nativefallback byteG44c3a2e ifno swapchain exists. The root is translated;
+nonnullswapchain remains an actualdevice/window service boundary, not a guessed
+fullscreen result. All guard/TLS/error branches retain the original code.

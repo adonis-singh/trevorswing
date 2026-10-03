@@ -1327,6 +1327,7 @@ uint64_t hostSetProcessDpiAwarenessContext(uint64_t context) {
 }
 PlatformVideo* gWindowVideo = nullptr;
 UiInvoke gWindowInvoke;
+WindowPaint gWindowPaint;
 // Borrowed SDL cursor and owned native brush/class metadata; every platform query runs on the UI owner.
 uint64_t gWindowCursor = 0;
 const uint64_t gBlackBrush[2] = {0,0}; // Native LOGBRUSH: BS_SOLID0,RGB0,hatch0.
@@ -1353,6 +1354,7 @@ struct NativeWindow {
     std::unique_ptr<PlatformWindow> platform;
     uint64_t procedure,parent,module;
     uint32_t style,extended;
+    bool paintPending=true;
 };
 std::map<uint64_t,std::unique_ptr<NativeWindow>> gWindows;
 NativeWindow* windowOf(uint64_t handle) {
@@ -1404,6 +1406,19 @@ uint64_t hostShowWindow(uint64_t handle,uint64_t command) {
        (window->style&0x31000000)==0x10000000)return 1;
     fatal("boot: unported transitioning ShowWindow request "+std::to_string(uint32_t(command)));
 }
+uint64_t hostUpdateWindow(uint64_t handle) {
+    auto* window=windowOf(handle);if(!window)return 0;
+    // Native window-position probe: the initial invalid region sends one
+    // synchronous WM_PAINT; DefWindowProc validates it after actual painting.
+    if(window->paintPending)windowMessage(handle,0xf,0,0);
+    return windowOf(handle)?1:0;
+}
+uint64_t hostSetFocus(uint64_t handle) {
+    if(!windowOf(handle))return 0;
+    uint64_t focus=0;gWindowInvoke([&]{focus=(uint64_t)gWindowVideo->keyboardFocus();});
+    if(focus!=handle)fatal("boot: unported changing native window focus");
+    return handle; // Native already-focused request preserves LastError and sends no messages.
+}
 uint64_t hostSetWindowPos(uint64_t handle,uint64_t after,uint64_t x,uint64_t y,uint64_t rsp) {
     auto* window=windowOf(handle);if(!window)return 0;
     const uint32_t flags=rd<uint32_t>(rsp+0x30);
@@ -1446,6 +1461,13 @@ uint64_t hostDefWindowProcW(uint64_t handle,uint64_t message,uint64_t wparam,uin
     switch(uint32_t(message)) {
     case 0x81:return 1; // WM_NCCREATE accepts the construction.
     case 0x1:case 0x2:case 0x82:return 0; // WM_CREATE / WM_DESTROY / WM_NCDESTROY.
+    case 0xf: { // WM_PAINT: no GDI/window substitute; actual device/window backend is required.
+        if(wparam||lparam)fatal("boot: unported default paint parameters");
+        if(!gWindowPaint)fatal("boot: actual native window paint service is not bound");
+        auto* window=windowOf(handle);
+        gWindowInvoke([&]{gWindowPaint(*window->platform,0);});
+        window->paintPending=false;return 0;
+    }
     case 0x46:case 0x47: // Native unchanged geometry; no recursive WM_MOVE/WM_SIZE.
         if((rd<uint32_t>(lparam+0x20)&3)!=3)fatal("boot: unported position default geometry change");
         return 0;
@@ -3150,10 +3172,11 @@ void setCommandFactories(QueueFactory queue,CommandListFactory list,FenceFactory
         throw std::logic_error("boot: cannot replace command services with live objects/work");
     host::gQueueFactory=std::move(queue);host::gCommandListFactory=std::move(list);host::gFenceFactory=std::move(fence);
 }
-void setWindowServices(PlatformVideo* video, UiInvoke invoke) {
+void setWindowServices(PlatformVideo* video, UiInvoke invoke, WindowPaint paint) {
     if(bool(video)!=bool(invoke))throw std::invalid_argument("boot: video and UI executor must be bound together");
+    if(paint&&!video)throw std::invalid_argument("boot: painting requires bound video/UI services");
     if(!host::gWindows.empty())throw std::logic_error("boot: window services still own live windows");
-    host::gWindowVideo=video;host::gWindowInvoke=std::move(invoke);
+    host::gWindowVideo=video;host::gWindowInvoke=std::move(invoke);host::gWindowPaint=std::move(paint);
     if(!video)host::gWindowCursor=0;
 }
 

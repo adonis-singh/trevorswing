@@ -20,7 +20,7 @@
 
 #include "tse/gta_timer.h"
 
-namespace tse { class PlatformVideo; }
+namespace tse { class PlatformVideo; class PlatformWindow; }
 
 namespace tse::boot {
 
@@ -39,7 +39,12 @@ void setCommandFactories(QueueFactory queue, CommandListFactory list, FenceFacto
 // Bind borrowed video + synchronous UI executor before native window-worker services.
 // Both owners must outlive boot/frame calls; empty arguments remove the binding after workers stop.
 using UiInvoke = std::function<void(std::function<void()>)>;
-void setWindowServices(PlatformVideo* video, UiInvoke invoke = {});
+// WM_PAINT's native black class brush is COLORREF0. The backend paints the
+// actual window on UI; a missing service stops rather than validating fake paint.
+// The borrowed window is valid only during the call; painting work/resources
+// must complete/release before return until a retained-painter release API exists.
+using WindowPaint = std::function<void(PlatformWindow&,uint32_t colorRef)>;
+void setWindowServices(PlatformVideo* video, UiInvoke invoke = {}, WindowPaint paint = {});
 
 // gtaDir: the player's GTA directory, GTA's working directory (its packfiles are read there). cacheDir: the engine
 // cache; its files/ holds the user folders, and gta_code.bin (lift_boot.sh) GTA's decrypted code sections

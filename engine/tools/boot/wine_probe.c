@@ -694,6 +694,12 @@ static int windowPosition(void) {
             printf("WindowPosition style%lx after%lld result%d error%lu extended%llx rect",styles[i],(long long)after[j],ok,error,
                 (unsigned long long)GetWindowLongPtrA(window,GWL_EXSTYLE));bytes(&rect,sizeof rect);puts("");
         }
+        for(unsigned j=0;j<2;++j){
+            windowPhase="update";SetLastError(0xdeadbeef);BOOL ok=UpdateWindow(window);DWORD error=GetLastError();
+            printf("WindowPositionUpdate index%u result%d error%lu\n",j,ok,error);
+            windowPhase="focus";SetLastError(0xdeadbeef);HWND prior=SetFocus(window);error=GetLastError();
+            printf("WindowPositionFocus index%u priorSame%u priorNull%u error%lu\n",j,prior==window,prior==0,error);
+        }
         windowPhase="destroy";DestroyWindow(window);
     }
     UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
