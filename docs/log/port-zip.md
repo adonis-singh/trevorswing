@@ -745,4 +745,12 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
   0x1361ca0. In clip modes each reads TimeInPhase separately. Fixed the cached single read and extended
   idle_driver_oracle to log and vary all three answers. New `state_idle_driver` replays vf12/vf20/vf21/vf22/
   vf23 from idle.spec and ground_move.spec, checking nested call order, TM arguments, result and driver bytes.
-  Validation of this last change follows on its published shared build.
+  Shared 3b7b6ba2 oracle: 100k cases, 7,700,000 / 0 (`idle-driver-oracle.log`). Replay then exposed derived
+  dispatch: AimModeIdleLocal vt 0x545ddf8 vf20/21 0x1357600/0x1357640, IdleChargeJumpLocal vt 0x545f1c8
+  vf22 0x1362f40, JumpLandIdleLocal vf23 0x1366840. 4d12b338 follows those boundaries and applies the callee's
+  recorded driver writes. Existing jli_dvf23 now supplies the landing override; the other three hooks are
+  requested from msm2-harness. It reports missing old inputs rather than aborting the set.
+- Shared 4d12b338 replay: dev/post0005-peterground 79,679 / 0, dev/post0005-dodge 13,720 / 0;
+  dev/post0005-ground 391,689 / 500 (188 AimModeIdle and 312 charged-Idle boundary calls not recorded).
+  Whole pinned testset.1003-0354: 32 sessions, 67,924 checks / 29,153 mismatches, mainly absent helper and
+  hold/stance dumps in its old Idle spec. Evidence `idle-driver-{dev,set}.log`. This is not verified.
