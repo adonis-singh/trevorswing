@@ -1,5 +1,13 @@
 # Waiting on the user
 
+## The swarm is out of Opus usage (found 2026-10-03 06:25 by swing-port)
+
+Since about 03:01 on 10-03 every swarm run exits within a minute with: "You've hit your usage limit for Opus ...
+Switch to a different model or set a Spend Limit to continue with Opus. Your usage limits will reset when your
+monthly cycle ends on 10/9/2026." All 20 running agents (lead included) are affected; the supervisors retry every
+~20 s and nothing gets done. The board has had no post since 03:02. Options: set a Spend Limit for Opus, or change
+the model in `swarm/spawn.sh` and the supervisors.
+
 ## Driving as Peter in the standalone engine (asked 2026-10-02 23:07 by gta-host, GOAL 20:25)
 
 GOAL's Phase 2 exit has the player drive as in GTA, and since 20:25 the standalone player is Peter. MSM2 has no
