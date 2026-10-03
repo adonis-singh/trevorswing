@@ -649,12 +649,13 @@ public:
             aimFrame();
         }
 
+        // Keep the state before the deferred scripted entry: CameraEnter must see its Swing edge too.
+        const bool wasSwing = move_ == Move::Swing;
         if (seedSwing_) {
             const st::SwingEnterData data = *seedSwing_;
             seedSwing_.reset();
             enterSwing(data);
         }
-        const bool wasSwing = move_ == Move::Swing;
         if (move_ == Move::Ground) nativeGroundFrame();
         else if (move_ == Move::Swing) swingFrame(dt);
         else if (move_ == Move::Zip) zipFrame();
