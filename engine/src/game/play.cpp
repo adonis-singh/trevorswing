@@ -87,7 +87,9 @@ int main(int argc, char** argv) {
     if (!screen) fatal(std::string("SDL Vulkan renderer: ") + SDL_GetError());
     SDL_Texture* frame = nullptr;  // the renderer's output image, wrapped after the first frame
 
+    // the first frame streams in the world around the player, so it is timed apart from the rest
     const auto t0 = std::chrono::steady_clock::now();
+    auto t1 = t0;
     long n = 0;
     for (bool quit = false; !quit && n != frames; n++) {
         for (SDL_Event e; SDL_PollEvent(&e);)
@@ -114,9 +116,11 @@ int main(int argc, char** argv) {
         if (frame) SDL_RenderTexture(screen, frame, nullptr, nullptr);
         menu.draw(screen);
         SDL_RenderPresent(screen);
+        if (n == 0) t1 = std::chrono::steady_clock::now();
     }
-    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    std::printf("%ld frames in %.1f s: %.1f ms per frame\n", n, s, n ? 1000.0 * s / n : 0.0);
+    const auto t2 = std::chrono::steady_clock::now();
+    const double first = std::chrono::duration<double, std::milli>(t1 - t0).count(), rest = std::chrono::duration<double, std::milli>(t2 - t1).count();
+    std::printf("%ld frames in %.1f s: first %.0f ms, then %.1f ms per frame\n", n, (first + rest) / 1000.0, first, n > 1 ? rest / (n - 1) : 0.0);
     SDL_DestroyTexture(frame);
     SDL_DestroyRenderer(screen);
     SDL_Vulkan_DestroySurface(static_cast<VkInstance>(dev.instance), surface, nullptr);

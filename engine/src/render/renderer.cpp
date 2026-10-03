@@ -1651,10 +1651,10 @@ struct Renderer::Impl {
             const auto& e = world.entities[ei];
             const auto& a = world.archetypes[e.archetype];
             if (a.drawable == fmt::kNone) continue;
-            Mat34 em = entityMatrix(e, true);
+            const Mat34& em = world.matrices[ei];
             Vec3 c = em.apply({a.bsCentre[0], a.bsCentre[1], a.bsCentre[2]});
             float rad = a.bsRadius * std::max(e.scaleXY, e.scaleZ);
-            bool inView = inFrustum(g, c, rad) && occlusion.entity(e, a);
+            bool inView = inFrustum(g, c, rad) && occlusion.entity(em, a);
             bool inCascade[kCascades];
             bool anyCascade = false;
             for (int i = 0; i < kCascades; i++) anyCascade |= inCascade[i] = cs.touches(i, c, rad);

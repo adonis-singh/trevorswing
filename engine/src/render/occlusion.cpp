@@ -152,10 +152,24 @@ void Occlusion::build(const Camera& cam) {
         return cam.eye.x >= m.streamMin[0] && cam.eye.x <= m.streamMax[0] && cam.eye.y >= m.streamMin[1] && cam.eye.y <= m.streamMax[1] &&
                cam.eye.z >= m.streamMin[2] && cam.eye.z <= m.streamMax[2];
     };
+    // true when every point is behind the raster's near plane or past one screen edge, where its triangles cover no
+    // sample; tested at half the near distance and 5 % outside the screen, so rounding in triangle()'s clip and
+    // project() cannot bring a sample in
+    auto offView = [&](auto&& point, uint32_t n) {
+        uint32_t all = 31;
+        for (uint32_t k = 0; k < n && all; k++) {
+            Vec3 d = sub(point(k), cam.eye);
+            float z = dot(d, view_.fwd), x = dot(d, view_.right), y = dot(d, view_.up);
+            all &= (z < 0.5f * kRasterNear) | (x + 1.05f * z < 0) << 1 | (x - 1.05f * z > 0) << 2 | (y + 1.05f * z < 0) << 3 |
+                   (y - 1.05f * z > 0) << 4;
+        }
+        return all != 0;
+    };
     for (const auto& m : maps_) {
         if (!inside(m)) continue;
         for (uint32_t i = 0; i < m.boxCount; i++) {
             auto v = boxCorners(boxes_[m.boxStart + i]);
+            if (offView([&](uint32_t k) { return v[k]; }, 8)) continue;
             for (int t = 0; t < 36; t += 3) triangle(v[kBoxIndices[t]], v[kBoxIndices[t + 1]], v[kBoxIndices[t + 2]]);
             boxes++;
         }
@@ -164,11 +178,12 @@ void Occlusion::build(const Camera& cam) {
             if (om.flags & 1) continue;
             const uint8_t* d = data_.data() + om.dataStart;
             const uint8_t* idx = d + om.numVertsInBytes;
-            auto vert = [&](uint8_t k) {
+            auto vert = [&](uint32_t k) {
                 Vec3 v;
                 std::memcpy(&v, d + 12 * k, 12);
                 return v;
             };
+            if (offView(vert, om.numVertsInBytes / 12)) continue;
             for (uint32_t t = 0; t < (om.numTris & 0x7fffu); t++) triangle(vert(idx[3 * t]), vert(idx[3 * t + 1]), vert(idx[3 * t + 2]));
             models++;
         }
@@ -376,8 +391,7 @@ bool Occlusion::aabb(Vec3 mn, Vec3 mx, float bias) const {
     return false;
 }
 
-bool Occlusion::entity(const fmt::Entity& e, const fmt::Archetype& a) const {
-    Mat34 m = entityMatrix(e, true);
+bool Occlusion::entity(const Mat34& m, const fmt::Archetype& a) const {
     Vec3 mn{FLT_MAX, FLT_MAX, FLT_MAX}, mx{-FLT_MAX, -FLT_MAX, -FLT_MAX};
     for (int i = 0; i < 8; i++) {
         Vec3 p = m.apply({i & 1 ? a.bbMax[0] : a.bbMin[0], i & 2 ? a.bbMax[1] : a.bbMin[1], i & 4 ? a.bbMax[2] : a.bbMin[2]});

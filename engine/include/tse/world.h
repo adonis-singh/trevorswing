@@ -51,7 +51,20 @@ struct WorldView {
     // instances, script-only ymaps, or outside the imported region) keeps drawing, as a LOD stays drawn in GTA until
     // all its children are available.
     std::vector<uint32_t> childStart, children;
-    std::vector<uint32_t> roots;  // the loaded entities without a LOD parent
+    std::vector<uint8_t> childLodLevel;  // per children entry, its lodLevel
+    std::vector<Mat34> matrices;         // per entity, entityMatrix(e, true)
+    // The loaded entities without a LOD parent, grouped by LOD level and 32 m xy cell; a bucket keeps the
+    // box of its roots' positions and their largest lodDist, so the scan skips buckets that are out of range.
+    struct RootBucket {
+        float min[3], max[3], lodDist;
+        uint32_t lodLevel, start, count;  // the bucket's roots: roots[start, start + count)
+    };
+    std::vector<RootBucket> rootBuckets;
+    struct Root {
+        uint32_t entity;
+        float pos[3], lodDist;  // the entity's, kept here for the range test
+    };
+    std::vector<Root> roots;
     // Per ymap: loaded in this world state. A ymap loads when its parent ymap does; a map-group (IPL) ymap only when
     // its group is active; a scripted ymap never (scripts request those). Active groups are GTA's IPL state
     // (IS_IPL_ACTIVE, recorded by the Phase 1 plugin: data/gta/ipl_state.json via engine/tools/ipl_active.py).

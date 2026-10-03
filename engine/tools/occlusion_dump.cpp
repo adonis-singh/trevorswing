@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
         std::ofstream ents(base + ".entities");
         for (const tse::VisibleEntity& v : world->visibleEntities(c.eye, lodScale)) {
             const auto& e = world->entities[v.entity];
-            ents << v.entity << ' ' << occ.entity(e, world->archetypes[e.archetype]) << '\n';
+            ents << v.entity << ' ' << occ.entity(world->matrices[v.entity], world->archetypes[e.archetype]) << '\n';
         }
     }
 }

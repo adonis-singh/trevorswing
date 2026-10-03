@@ -80,8 +80,30 @@ WorldView::WorldView(const Cache& c, const std::unordered_set<std::string>& acti
     std::vector<uint32_t> fill(childStart.begin(), childStart.end() - 1);
     for (uint32_t i = 0; i < entities.size(); i++)
         if (entities[i].parent >= 0 && loaded(entities[i])) children[fill[entities[i].parent]++] = i;
-    for (uint32_t i = 0; i < entities.size(); i++)
-        if (entities[i].parent < 0 && loaded(entities[i])) roots.push_back(i);
+    matrices.reserve(entities.size());
+    for (const fmt::Entity& e : entities) matrices.push_back(entityMatrix(e, true));
+    childLodLevel.resize(children.size());
+    for (size_t k = 0; k < children.size(); k++) childLodLevel[k] = static_cast<uint8_t>(entities[children[k]].lodLevel);
+    constexpr float kRootCell = 32.0f;
+    auto bucketKey = [&](uint32_t i) {
+        const fmt::Entity& e = entities[i];
+        auto cell = [&](float v) { return static_cast<uint64_t>(static_cast<int64_t>(std::floor(v / kRootCell)) & 0xffffff); };
+        return uint64_t(e.lodLevel) << 48 | cell(e.pos[1]) << 24 | cell(e.pos[0]);
+    };
+    for (uint32_t i = 0; i < entities.size(); i++) {
+        const fmt::Entity& e = entities[i];
+        if (e.parent < 0 && loaded(e)) roots.push_back({i, {e.pos[0], e.pos[1], e.pos[2]}, lodDist(i)});
+    }
+    std::sort(roots.begin(), roots.end(), [&](const Root& a, const Root& b) { return bucketKey(a.entity) < bucketKey(b.entity); });
+    for (uint32_t k = 0; k < roots.size(); k++) {
+        const Root& r = roots[k];
+        if (k == 0 || bucketKey(r.entity) != bucketKey(roots[k - 1].entity))
+            rootBuckets.push_back({{r.pos[0], r.pos[1], r.pos[2]}, {r.pos[0], r.pos[1], r.pos[2]}, 0.0f, entities[r.entity].lodLevel, k, 0});
+        RootBucket& b = rootBuckets.back();
+        for (int a = 0; a < 3; a++) b.min[a] = std::min(b.min[a], r.pos[a]), b.max[a] = std::max(b.max[a], r.pos[a]);
+        b.lodDist = std::max(b.lodDist, r.lodDist);
+        b.count++;
+    }
 }
 
 std::unordered_set<std::string> readIplGroups(const std::string& path) {
@@ -118,8 +140,23 @@ std::vector<VisibleEntity> WorldView::visibleEntities(Vec3 cam, const std::array
     };
     std::vector<VisibleEntity> out;
     std::vector<Node> stack;
-    for (uint32_t i : roots)
-        if (dist(i) <= range(i)) stack.push_back({i, dist(i)});
+    for (const RootBucket& b : rootBuckets) {
+        // no root is nearer than the box nor has a longer range than the bucket's
+        const float c[3] = {cam.x, cam.y, cam.z};
+        float d2 = 0.0f;
+        for (int a = 0; a < 3; a++) {
+            float d = std::max({b.min[a] - c[a], 0.0f, c[a] - b.max[a]});
+            d2 += d * d;
+        }
+        if (std::sqrt(d2) > b.lodDist * lodScale[b.lodLevel] + kLodFade) continue;
+        // dist() and range() over the root's copies
+        for (uint32_t k = b.start; k < b.start + b.count; k++) {
+            const Root& r = roots[k];
+            float dx = r.pos[0] - cam.x, dy = r.pos[1] - cam.y, dz = r.pos[2] - cam.z;
+            float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (d <= r.lodDist * lodScale[b.lodLevel] + kLodFade) stack.push_back({r.entity, d});
+        }
+    }
     while (!stack.empty()) {
         auto [i, d] = stack.back();
         stack.pop_back();
@@ -129,7 +166,8 @@ std::vector<VisibleEntity> WorldView::visibleEntities(Vec3 cam, const std::array
             float self = dist(i);
             bool childrenIn = true, childFading = false;
             for (uint32_t k = childStart[i]; k < childStart[i + 1]; k++) {
-                float r = range(children[k]);
+                // range(children[k]): a child's lodDist is its parent's childLodDist
+                float r = entities[i].childLodDist * lodScale[childLodLevel[k]] + kLodFade;
                 if (self <= r) stack.push_back({children[k], self});
                 childrenIn &= self <= r - kLodFade;
                 childFading |= self <= r && self > r - kLodFade;

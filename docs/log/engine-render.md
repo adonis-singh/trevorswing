@@ -545,3 +545,22 @@ GTA's night sky at persp_street_level is grey (2300 OVERCAST 36,38,42 vs engine 
   occlusion raster 1.9, globals + LOD walk 2.0, lights 0.7, ped meshes 0.5, buffer fill 0.3; recording 0.9),
   SDL present 3.0 waiting for vsync: frames run at the 16.7 ms vsync period.
 - Sheet data/scratch/engine-render/play/fif_sheet.jpg: 8 frames, Trevor standing on the roof, towers behind.
+
+## 10-03 02:25 row 15: CPU draw list, output-identical cuts
+
+- WorldView: roots in buckets per LOD level and 32 m cell with the box of their positions and their largest
+  lodDist (a bucket is skipped when its box is farther than that range; the sqrt compare keeps it exact), roots
+  keep their position and lodDist beside the index, children their lodLevel (a child's lodDist is the parent's
+  childLodDist), entity matrices computed once at load. persp_mazebank_close: 25788 orphan roots tested per scan
+  with 256 m cells, 2897 with 32 m.
+- Occlusion::build skips a box or occlude model whose points are all behind half the raster near distance or 5 %
+  past one screen edge (its triangles cover no sample); 10-90 % fewer triangles rasterized.
+- Tried and dropped: a per-row span bound in the rasterizer (exact, with a float error margin): the double maths
+  per row cost more than the samples it skipped (fill 28 -> 42 % of tse_occlusion_dump).
+- Identity: tse_occlusion_dump over the 11 lens2 cameras, main vs branch, every .f32 buffer and .entities list
+  byte-identical; the 3 oracle shots (1930) byte-identical to the frames-in-flight build.
+- tse_occlusion_dump user time per camera (300 cameras): main 3.9-4.2 ms, branch 2.1-2.3.
+- tse_play steady frames (241, load average 30-40): globals + LOD walk 2.00 -> 0.78 ms, occlusion 1.94 -> 1.65,
+  entity loop 3.13 -> 2.78, Game::present 10.82 -> 8.56; SDL present waits 4.9 ms for vsync. tse_play prints the
+  first frame (world streaming) apart from the mean of the rest.
+- Sheet data/scratch/engine-render/play/cpu_sheet.jpg: 8 frames, Trevor standing on the roof, as before.

@@ -32,13 +32,13 @@ public:
     // fn_2c15c0, bias 0): false when the box's silhouette is off one screen edge or no buffer sample inside it is
     // farther than the box's nearest point less bias.
     bool aabb(Vec3 mn, Vec3 mx, float bias) const;
-    // fn_946680 in the main view: the box around the entity's transformed archetype bounds
-    bool entity(const fmt::Entity& e, const fmt::Archetype& a) const;
+    // fn_946680 in the main view: the box around the archetype bounds transformed by the entity matrix m
+    bool entity(const Mat34& m, const fmt::Archetype& a) const;
     struct ClipVert {
         float x, y, z, w;
     };
     std::span<const float> pixels() const { return pixels_; }  // inverse depth, row-major, y down
-    uint32_t boxes = 0, models = 0, triangles = 0;             // drawn by the last build
+    uint32_t boxes = 0, models = 0, triangles = 0;             // rasterized by the last build (in view)
 
 private:
     struct View {
