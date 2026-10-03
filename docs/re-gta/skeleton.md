@@ -26,8 +26,24 @@ The systems the traffic and ped translations depend on, by init type, level and 
 | 8 session | 2 (84) | 16 CGameWorld, 23 CObjectPopulationNY, 24 CPathFind 0xf64070, 25 CPED, 27 CPedPopulation 0xd6a6d0, 29 CPedAILodManager, 30 CVehicleAILodManager 0xf64ce0, 36 CPopCycle, 57 CVehiclePopulation |
 | 8 session | 3 (18) | 7 CPopulationStreaming 0x4d5170 |
 
-Not read yet: what runs between the init types (the data files and DLC packs that fill the model infos, handling,
-pop groups and zones are loaded by the data file manager, not by these init functions alone).
+Measured on a boot to free roam (init_3, `engine/tools/traffic/gta_init_session.py`: the hook loads
+`gta-re/hook/specs/init.spec` as soon as the code is decrypted, 4 s after the game starts, before core init), all on
+the main thread, with each call's time:
+
+- 1 core: CStreaming 0.4 ms, CObjectPopulationNY, CPopulationStreaming, CVehiclePopulation, CModelInfo 0.8 ms,
+  CGameWorld, CPedAILodManager.
+- 2 before map: CGameWorld, CHandlingDataMgr 1.0 ms, CModelInfo 0.4 ms, CPopZones 0.1 ms, CVehicleMetadataMgr.
+- 4 after map: CHandlingDataMgr 0.1 ms, CPED, CPopCycle 6.0 ms, CPopZones 0.7 ms, CPopulationStreaming 0.2 ms,
+  CVehicleModelInfo, CVehiclePopulation 0.2 ms.
+- 8 session: CStreaming 0.4 ms, CModelInfo 0.4 ms, CGameWorld, CObjectPopulationNY, CPathFind, CPED 120.7 ms,
+  CPedPopulation, CPedAILodManager, CVehicleAILodManager, CPopCycle, CVehiclePopulation, CPopulationStreaming.
+
+The init functions are short: the data files that fill the model infos, handling, pop groups and zones are not
+named in the exe (no 'popcycle', 'handling.meta' or 'vehicles.meta' strings); they come from content.xml data file
+lists and are loaded by the data file manager's per-type loaders. Every file path goes through fiDevice::GetDevice
+0x10caf0 (path rcx, read-only edx; returns the device, then device vf1 Open), called by the stream open 0x102620 under
+the fopen-style 0x4f8450. Hooking all 172 registered init functions crashes GTA at story load (no hook message); the
+16 above do not.
 
 ## Update tree layout
 

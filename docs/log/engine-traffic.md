@@ -385,3 +385,10 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   Queued on gta5b as init_1 after traffic_24. CVehiclePopulation init 0xf02370 switches on the type: 1 (tables,
   0xf01c20, 0xf02040), 4, 8 (0xe14660, resets the population state). The engine reads game data only through the
   importer (StoryMode.cs -> cache), so translated init gets its files from the cache, not through GTA's fiDevice.
+- 02:45 init_1 (173 hooks incl. the shared stub 0x1f90) and init_2 (172) both died at story load with no hook
+  FATAL; the recorder buffers 4 MB, so init_2's file was empty. No jump lands inside a hooked prologue (scan of all
+  rel32 call/jmp/jcc targets). init_3 with only the 16 traffic systems ran to free roam: all their init calls,
+  types 1/2/4/8, recorded after the hook loaded 4 s into the game (docs/re-gta/skeleton.md). Data files are not named
+  in the exe; they come through the data file manager. fiDevice::GetDevice 0x10caf0 sees every path:
+  gta-re/hook/specs/files.spec; init_4 records it with the init hooks. Traffic_24 (aim, hit, car): ped_ai trees
+  aim 0x59 > 0xe1 > 0x23 > 0xf (new), hit 0x160 > 0x1bd, car 0x160 > 0x1bd > 0xda > 0x23 > 0x26.
