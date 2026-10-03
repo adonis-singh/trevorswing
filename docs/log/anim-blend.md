@@ -1540,3 +1540,18 @@ Each run100000 held/200000 positive/200000 negative calls,49993 mirrors and20028
 data/scratch/anim-blend/command-time/{native,portable}-{peter,miles}.log and matching exit0 files.
 Added two2000-tree CTests using the same oracle. Shared rebuild and default full-pose/root regression follow.
 Graph phase-only hosting/replay remains unsupported pending retained command lifetime; no runtime/Feel claim.
+
+Shared058abe5bb Linux/all-targets+Windows plugin PASS. Seven selected CTests all pass: full Peter/Miles pose,
+Peter/Miles retained command time, run_host, ground_host and wallcrawl_host. Full pose tests retain2000 trees
+per hero /2,296,000 checks0; time CTests retain32000 checks0 each. Logs command-time/headcheck.log and
+shared-tests.log; native+portable broad oracles above are unchanged. Public command API can be consumed.
+
+Actor creation boundary requested by lead: read-only native contract scratch/actor-creation/contract.md and
+installed.json. Existing HeroActor paths resolve Petera896ee61f3c11fb8/Miles93e0b3714a2afede; their installed
+component tables have29/11 entries. 28a7060 initializes40B from an actual actor-asset manager record pointer,
+zeroes qwords8/10/18+dword20 and leaves last4B unwritten. Initialize28a5a40 copies it toactor30 and retains
+through2960c60: valid byte0, atomic count+4, byte3 ANDfa. Lookup28a7760 returns manager9efbfa0's live pool
+record40+index*stride48 after3093c20 index lookup. Release29618e0 validates pool ownership/count and calls
+actual unload services on1->0 before owned creation-data teardown28a8a60. C++ Archives/ActorComponent are
+metadata readers, not native asset refs; a native loader/resource owner remains required. No ID cast, synthetic
+reference or actor-pool/lifecycle edit. Lead retains actor creation/allocator integration ownership.

@@ -1565,3 +1565,8 @@ Native startup still pending; no complete live world/physics frame or gameplay/F
 Narrow native+portable Peter/Miles400k trees/2M native updates/6.4M whole-command+phase+return comparisons0,
 linked publishedbabdc0826. Shared rebuild/default pose regression pending; Graph phase-only consumer still
 unsupported, no runtime/Feel claim. docs/log/anim-blend.md; scratch/anim-blend/command-time.
+
+2026-10-04 01:12 anim-blend: retained-command time058abe5bb shared Linux/Windows PASS; full Peter/Miles pose,
+command-time and Run/Ground/Crawl7/7 CTests PASS. Broad native+portable400k trees/6.4M checks0 unchanged.
+Native actor-asset creation/refcount ownership contract handed to lead; metadata reader is separate from live
+manager-backed references. No Graph phase-only runtime/Feel claim.
