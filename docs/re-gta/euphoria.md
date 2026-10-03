@@ -106,3 +106,27 @@ Wine's ucrt and ntdll code and the locks the translation replaces leave stack by
 (the fourth float of vectors built from three); the translation's CRT copies run on the host stack and do not. Those
 words are listed per capture in `nm_replay.cpp` (`held::Call.residue`), and `tse_nm_replay --poison` checks that
 changing them changes only other w lanes.
+
+## Whole-life verification
+
+`engine/tools/euphoria/verify_lives.py` runs all 19 captured lives, including their
+interleaved `sim_step` calls, from one published build. For example:
+
+```sh
+tools/heavy.sh python3 -B engine/tools/euphoria/verify_lives.py data/build-head/latest \
+  --output data/scratch/euphoria/verify-1003
+```
+
+The build symlink is resolved once. `manifest.json` pins the binary hash, runner
+hash, call order and capture file sizes/timestamps; the recordings are checked
+again at the end. Every call retains its full log. `summary.json` reports each
+life's count and failures. Nonzero exits, timeouts, missing comparison reports,
+missing serialized memory and carried differences fail the run; it still checks
+the remaining calls. `--lives` selects a partial dev run, labeled as such. The
+runner keeps only two temporary chain images per life, then deletes them.
+
+The differential comparison still excludes the documented stack residue and
+worker handoff words. Writes by other game threads which neither original replay
+writes are reported separately as `outside`, as in `held_step.h`; they do not
+count as agreement of the translated code. This is replay evidence, not a rendered
+ragdoll in the standalone engine.
