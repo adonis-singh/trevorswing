@@ -429,3 +429,13 @@ recorded sessions comes from mover_lift.spec.
   Recording replay on repaired post0005-wallcrawl/-wallrun: 1,769 batches, 19,459 checks, 4 differences
   in crawl frame 5292 where batch vf15 selects a new body size. `hmm_size` input requested from the harness;
   the replay does not mask these differences. No lift hosting until that input and caller coverage pass.
+
+Body-size selection vf15 0x10b9ff0 is `SelectHeroBodySize` (shared 56dad6ad). No cache config means no writes.
+The override flag +0xe9f selects +0xe48. Otherwise macro 0x4000 without 0x10000 selects config mode 6;
+without actor-height mode its top is `0.8 - radius`, and +0xebd raises its bottom by 0.2. Default modes are
+2 for macro 0x100, 3 for current class IsA(.data 0xb23f8f0), 1 for targeting kind 0x248b72be, otherwise 0.
+A missing macro selects mode 0 directly. Every selected size calls vf16 with config scale, no deferral,
+request 1. A change of +0xebc completes the radius blend (rate 0, phase 1). `BodySelectionWorld` exposes
+the original config, macro, class, targeting and actor-height queries. Shared oracle: 300,000 chains,
+2,629,181 calls across 17 kinds, 154,967 selector calls, 0 mismatches. Real config/query recording coverage
+is still pending; the random oracle checks their order/arguments and the original vf16 numeric effects.

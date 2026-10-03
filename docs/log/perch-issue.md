@@ -966,3 +966,16 @@ in MSM2. wallcrawl_host 48 checks 0 mismatches; ground.cpp and slingshot.cpp (gr
   0x13da8ce/e7/900, Enter 0x13e27df, ToJump 0x14017bc/d5/ee, exits 0x13e129f/0x1400b69/75/81. Air, WallRun,
   AirTrick2/anim-entry and the generic root mover also set/clear channels; hand off all together to swing-host.
   No plugin integration edits from this agent after migration (current ownership). No game lock held.
+
+## 10-03 11:27 Hero body-size selection
+
+- Ported HeroMoverManager vf15 0x10b9ff0 in the existing lift API: default/alternate/override sizes,
+  actor-height and raised-body adjustments, macro/class/targeting mode selection, and radius blend
+  completion when alternate mode changes. Commit 5ad4e878 merged 56dad6ad; Linux/Windows headcheck pass.
+- Shared 56dad6ad `lift_oracle 300000`: 300,000 chains, 2,629,181 calls across 17 kinds, including 154,967
+  selector calls, 0 mismatches. Checks engine query order/arguments, the original vf16 effects, whole
+  mover, lift/body/hero bytes. Evidence data/scratch/perch-issue/lift_body_oracle.log.
+- Harness handoff refined: hmm_size 0x350b270 pre regs/size/stk plus hmm_bodysel 0x10b9ff0 pre/post
+  manager +0xd18 (0x230 bytes). The selector completes radius blending after the size call; replaying
+  size input alone would miss that write. Four differences at repaired crawl frame 5292 remain visible.
+  No render or host integration; real selector config/query coverage and full-set lift replay still pending.
