@@ -298,9 +298,9 @@ void gtaChargeScenario(const char* tuning, const char* graph, bool cancel) {
   float maxHeight = 0;
   for (int f = 0; f < 420; ++f) {
     Pad pad;
-    pad.rt = f >= 30 && f < (cancel ? 80 : 184) ? 1.0f : 0.0f;
-    if (f >= 40 && f < (cancel ? 80 : 180)) pad.buttons = Pad::A;
-    if (cancel && f == 80) pad.buttons = Pad::B;
+    pad.rt = f >= 30 && f < (cancel ? 81 : 184) ? 1.0f : 0.0f;
+    if (f >= 40 && f < (cancel ? 81 : 180)) pad.buttons = Pad::A;
+    if (cancel && f == 80) pad.buttons |= Pad::B; // Cancel while held, without a simultaneous jump release.
     if (!active) {
       seed.pos = observed.pos;
       seed.vel = observed.vel;
