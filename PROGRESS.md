@@ -942,3 +942,13 @@ Compared live handling now827/827 and nonweapon subhandling2315/2315;125 weapon 
 as are existing pointer/runtime+140 live-fixture exclusions. Native oracle does compare+140.
 Boot/model streaming and Game driving remain open; no whole-session/visual acceptance.
 Evidence:docs/log/vehicle-runtime.md and data/scratch/vehicle-runtime/handling/oracle.log.
+
+## 2026-10-03: world-population frame scheduler
+
+Shared bc88c8605 ports native gameSkeleton update-mode/group/element traversal (156fe0/15c260/15c200).
+`tse_frame_oracle`:100000 generated trees/1329388 native callbacks/200000 checks/0, including callback link
+mutation, first matching mode, exact callback RCX and stack/return slots. Linux/Windows headcheck PASS.
+Evidence data/scratch/world-population/frame-oracle.log; docs/log/world-population.md. This is scheduler
+semantics, not a booted world or full frame. Runtime integration still needs boot-created model/population
+state and all frame callbacks. Inventory corrects434d128 to ped-intelligence factory (its pool434a940),
+separate from the already-translated CPed pool434a928; no duplicate pool port or snapshot runtime added.

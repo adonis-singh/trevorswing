@@ -14,6 +14,7 @@ each file path with the vtable of the device it resolved to and the functions on
   python3 engine/tools/traffic/gta_init_session.py --writers <name> <held dump>
       with init.spec's g<rva> dumps (gta_skeleton.py --globals): last observed change interval per eight-byte .data
       sample, compared with a held call. --stores appends candidate RIP-relative stores and their owning functions.
+      --boot <boot.inc> also reports whether each candidate instruction is present in the translated boot.
       Snapshot intervals and static candidates do not establish which instruction executed a write.
 """
 import mmap
@@ -186,7 +187,30 @@ def report(name):
             print(f"frame {frame:6d} t{tid:<6d} {'  ' * depth[tid]}{nm} returned after {(qpc - entry[nm, seq]) / ms:.1f} ms")
 
 
-def writers(name, held):
+def lifted_sites(path):
+    """Index generated instruction comments by containing definition, ignoring forward declarations.
+
+    Presence is translation coverage only: it does not show that boot executed the instruction or reached its
+    containing function. In particular an open-site translation may have only a prefix of a function.
+    """
+    import re
+    definitions, sites, owner = set(), {}, None
+    definition = re.compile(r"static void f([0-9a-f]+)\(Cpu& c\) \{")
+    instruction = re.compile(r"\s+// ([0-9a-f]+): ")
+    with Path(path).open() as source:
+        for line in source:
+            match = definition.match(line)
+            if match:
+                owner = int(match[1], 16)
+                definitions.add(owner)
+            elif owner is not None:
+                match = instruction.match(line)
+                if match:
+                    sites[int(match[1], 16)] = owner
+    return definitions, sites
+
+
+def writers(name, held, boot=None):
     rec = REPO / f"data/recordings/gta/{name}/rec.bin"
     base, _ = recording_header(rec)
     # The decrypted dump's .data already contains live state. Boot comparisons start from the installed file.
@@ -239,9 +263,14 @@ def writers(name, held):
     mem = GtaMemory(held)
     hb = mem.image_base
     by_step = {}
-    stores = static_stores(rvas) if "--stores" in sys.argv else {}
+    stores = static_stores(rvas) if boot or "--stores" in sys.argv else {}
+    definitions, sites = lifted_sites(boot) if boot else (set(), {})
+    coverage = {"instruction present": set(), "function only": set(), "absent": set()}
     print(f"{len(rvas)} eight-byte global samples; {snapshots} snapshots; {len(last)} changed from file state")
     print("Intervals are observations, not executed-writer attribution; candidates include overlapping stores.")
+    if boot:
+        print(f"Boot coverage: {boot}; {len(definitions)} definitions/{len(sites)} instruction sites. "
+              "Presence is not execution or proof that a dependency was initialized.")
     for r in rvas:
         a = hb + r
         page = mem.page(a & ~0xfff)
@@ -256,12 +285,20 @@ def writers(name, held):
         print(f"{r:x} {step}: boot {show(end.get(r), base)}, held {show(v, hb)}"
               f"; {'same normalized bits' if same else 'different or unavailable held sample'}")
         for fn, site, target, width in stores.get(r, ()):
-            print(f"  candidate store fn {fn:x} insn {site:x} -> {target:x}+{width:x}")
+            status = ("instruction present" if sites.get(site) == fn else
+                      "function only" if fn in definitions else "absent")
+            coverage[status].add((fn, site))
+            print(f"  candidate store fn {fn:x} insn {site:x} -> {target:x}+{width:x}"
+                  + (f"; boot {status}" if boot else ""))
     mem.map.close()
     mem.file.close()
     print("\nglobal samples by last observed change interval:")
     for step, rs in sorted(by_step.items(), key=lambda kv: -len(kv[1])):
         print(f"  {len(rs):5d} {step}: {' '.join(f'{r:x}' for r in rs[:6])}{' ...' if len(rs) > 6 else ''}")
+    if boot:
+        print("\nunique candidate store instructions by boot translation coverage:")
+        for status, pairs in coverage.items():
+            print(f"  {len(pairs):5d} {status}")
 
 
 def static_stores(rvas):
@@ -298,7 +335,8 @@ def static_stores(rvas):
 
 if __name__ == "__main__":
     if sys.argv[1] == "--writers":
-        writers(sys.argv[2], sys.argv[3])
+        boot = sys.argv[sys.argv.index("--boot") + 1] if "--boot" in sys.argv else None
+        writers(sys.argv[2], sys.argv[3], boot)
         sys.exit()
     if sys.argv[1] != "--report":
         record(sys.argv[1])

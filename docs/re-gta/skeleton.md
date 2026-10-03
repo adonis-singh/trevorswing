@@ -92,7 +92,8 @@ contains live .data and is therefore unsuitable as this comparison's initial sta
 
 The largest later intervals are between CPopulationStreaming(core) and CVehiclePopulation(core), 112 samples;
 CStreaming(core) and CObjectPopulationNY(core), 87; CVehicleMetadataMgr(before map) and CHandlingDataMgr(after map),
-59. The ped factory pointer +0x434a958 and ped pool +0x434d128 change in the CStreaming-to-CObjectPopulationNY gap.
+59. The ped factory pointer +0x434a958 and ped-intelligence factory +0x434d128 change in the
+CStreaming-to-CObjectPopulationNY gap.
 CPedPopulation(session) changes +0x28c2324, +0x434d338/+0x434d340 and +0x434eb90/+0x434eb94/+0x434eb98.
 
 An interval is not proof that the hooked init wrote it: other systems run between hooks and worker threads can
@@ -108,12 +109,55 @@ overlapping writes). Important pool/factory candidates in the CStreaming-to-CObj
 | Global sample | Owning function | Store instruction |
 |---|---|---|
 | +0x434a958 ped factory | 0xd4ef80 / 0xd4f000 | 0xd4eff3 / 0xd4f01a |
-| +0x434d128 ped pool | 0x3030 / 0x4450 | 0x30d8 / 0x452d |
+| +0x434d128 ped-intelligence factory | 0x3030 / 0x4450 | 0x30d8 / 0x452d |
 | +0x435f240 vehicle pool | 0xecf8e0 / 0xed0350 | 0xecf924 / 0xed0371 |
 
 CPedPopulation(session)'s +0x434d338 has an allocation store at 0xd6a76f in its init 0xd6a6d0, and a shutdown store
 at 0xd6a89c in 0xd6a880. CPopCycle(after map)'s +0x43528c8 has stores in 0xd90100 (0xd9011d/0xd90144/0xd90154)
 and 0xdae890 (0xdb0917). These candidates still need an executed trace to assign the writer definitively.
+
+### Runtime dependency coverage (2026-10-03, world-population)
+
+`gta_init_session.py --writers init_5 <held dump> --boot engine/src/boot/boot.inc` adds instruction-level
+translation coverage to each static candidate. A function definition alone is insufficient: boot translations
+can stop before the store. Neither instruction presence nor a snapshot interval proves execution.
+The current traffic lift names 1,777 samples; all 1,749 shared with the preserved report retain identical
+observations. Of 3,917 distinct static candidate stores, 869 instruction sites are in boot.inc and 3,048 are
+absent. These include shutdown and other-phase writers, so this is not a count of missing startup writes.
+Report: `data/scratch/world-population/boot-writers.txt` (62 snapshots, 937 changed samples).
+
+The installed code distinguishes the CPed pool from the ped-intelligence pool; the earlier label for
+`0x434d128` was wrong. The native `0x3030` sequence is ped factory `0xd4ef80`, vehicle factory `0xed0620`,
+allocate eight bytes / construct `0xd69050` / store `0x434d128`, then allocate eight bytes / construct
+`0xf781a0` / store `0x443beb0`. Boot currently calls only the first two of these directly.
+
+| Dependency | Native construction and stored state | Current boot translation |
+|---|---|---|
+| CPed factory and CPed pool | `d4ef80 -> d4e7a0`, gameconfig hash `8da12117`, stride `1980`; encoded pool at `434a928`, key `434a930`, valid bit `434a920`; factory at `434a958` | Store instructions `d4e868` / `d4eff3` present; explicit boot call retained |
+| Vehicle pool | `ed0620 -> ecf8e0`, pool manager `435f238`, pointer wrapper `435f240` | Store `ecf924` present; explicit boot call retained |
+| Ped-intelligence factory and pool | `3030 -> d69050 -> d4e8d0`, hash `394ac584`, stride `db0`; encoded pool `434a940`, key `434a948`, valid bit `434a938`; factory `434d128` | Constructors and stores `30d8` / `d4e998` absent |
+| Vehicle-intelligence factory | `3030 -> f781a0 -> f66600/f781e0`; factory at `443beb0` | Constructors and store `30f4` absent |
+| Ped population session arrays | `d6a6d0(type=8)`, count `434ab4c`, allocates count*16 at `434d338` and count*4 at `434d340`, resets population flags/counters, then `10af9f0` and `d6a5a0` | Entry and stores `d6a76f` / `d6a782` absent |
+
+All sixteen hooked init entries listed above are absent as definitions from the audited `boot.inc`; their
+subroutines may already be translated elsewhere. Existing creation/AI ports and the imported path regions remain
+reusable. Runtime still needs registered init modes, model registration/stream-in, pop-cycle groups/zones,
+path residency, timers and the world-process callbacks. The boot owner retains startup order and integration;
+world-population owns population/frame state. Held snapshots remain test fixtures only.
+
+### Translated update traversal
+
+`tse::traffic::UpdateFrame` (`tse/frame.h`, `src/traffic/frame.cpp`) ports `156fe0`, `15c260` and `15c200`:
+first exact DWORD mode match, live sibling/child order, next-link reads after callbacks, and element tail dispatch
+with unchanged RCX/stack. The host receives the actual function pointer, node and native entry rsp, and must run
+or explicitly reject each system. There is no fallback that omits unimplemented callbacks. Input is the live
+boot-created skeleton; the implementation does not load a dump or invent a callback list.
+
+Shared `bc88c8605` `tse_frame_oracle`: 100,000 generated trees, 1,329,388 native callbacks, 200,000 order/whole-tree
+checks, zero differences. Includes nested/empty groups, custom virtual callbacks, duplicate/absent/high-bit modes,
+callback mutation of sibling links, and native return-slot/stack-depth checks. Linux/Windows build passes.
+`data/scratch/world-population/frame-oracle.log`. This proves scheduler semantics only: boot has not returned and
+the full gameplay callbacks are not yet connected. No live-frame, full-set or visual verification claim.
 
 ## Update tree layout
 
