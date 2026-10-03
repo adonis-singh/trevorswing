@@ -27,6 +27,48 @@ static void feature(ID3D12Device* device, D3D12_FEATURE f, void* data, UINT size
     printf("\n");
 }
 
+// Runtime boundary1e9f5e7 and resource vf40/48/58. Pointer identities are reported relationally.
+static void resources(ID3D12Device* device) {
+    const D3D12_HEAP_PROPERTIES heaps[]={
+        {D3D12_HEAP_TYPE_DEFAULT,0,0,1,1},{D3D12_HEAP_TYPE_UPLOAD,0,0,1,1},
+        {D3D12_HEAP_TYPE_READBACK,0,0,1,1},{D3D12_HEAP_TYPE_CUSTOM,1,2,1,1},
+        {D3D12_HEAP_TYPE_CUSTOM,2,1,1,1},{D3D12_HEAP_TYPE_CUSTOM,3,1,1,1}};
+    D3D12_RESOURCE_DESC desc={0};desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width=4096;desc.Height=1;desc.DepthOrArraySize=1;desc.MipLevels=1;
+    desc.SampleDesc.Count=1;desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    for(unsigned h=0;h<6;++h){
+        ID3D12Resource* resource=(void*)0x12345678;
+        D3D12_RESOURCE_STATES state=h==1?D3D12_RESOURCE_STATE_GENERIC_READ:h==2?D3D12_RESOURCE_STATE_COPY_DEST:0;
+        SetLastError(0xdeadbeef);
+        HRESULT hr=ID3D12Device_CreateCommittedResource(device,&heaps[h],0,&desc,state,0,&IID_ID3D12Resource,(void**)&resource);
+        DWORD error=GetLastError();printf("ResourceCreate heap%u hr%lx valid%u error%lu",h,hr,SUCCEEDED(hr)&&resource!=0,error);
+        if(FAILED(hr)){printf(" out%p\n",resource);continue;}
+        ULONG refs=ID3D12Device_AddRef(device);ID3D12Device_Release(device);printf(" deviceRefs%lu",refs);
+        UINT64 va=ID3D12Resource_GetGPUVirtualAddress(resource);printf(" addressValid%u aligned256%u\n",va!=0,(va&255)==0);
+        ID3D12Device* parent=0;SetLastError(0xdeadbeef);
+        HRESULT dh=ID3D12Resource_GetDevice(resource,&IID_ID3D12Device,(void**)&parent);error=GetLastError();
+        printf("ResourceDevice heap%u hr%lx same%u error%lu release%lu\n",h,dh,parent==device,error,parent?ID3D12Device_Release(parent):0);
+        D3D12_HEAP_PROPERTIES got;D3D12_HEAP_FLAGS flags=0xcccc;memset(&got,0xcd,sizeof got);SetLastError(0xdeadbeef);
+        HRESULT gh=ID3D12Resource_GetHeapProperties(resource,&got,&flags);error=GetLastError();
+        printf("ResourceHeap heap%u hr%lx flags%x error%lu bytes",h,gh,flags,error);bytes(&got,sizeof got);puts("");
+        for(unsigned m=0;m<4;++m){
+            void* a=(void*)0x12345678;D3D12_RANGE range={m==3?4097:0,m==3?5000:0};
+            SetLastError(0xdeadbeef);HRESULT mh=ID3D12Resource_Map(resource,m==2?1:0,m?&range:0,&a);error=GetLastError();
+            printf("ResourceMap heap%u mode%u hr%lx valid%u unchanged%u error%lu",h,m,mh,SUCCEEDED(mh)&&a!=0,a==(void*)0x12345678,error);
+            if(SUCCEEDED(mh)){
+                void* b=0;HRESULT second=ID3D12Resource_Map(resource,0,0,&b);
+                printf(" nested%lx same%u",second,a==b);
+                if(SUCCEEDED(second))ID3D12Resource_Unmap(resource,0,0);
+                ID3D12Resource_Unmap(resource,m==2?1:0,0);
+            }
+            puts("");
+        }
+        IUnknown* q=0;SetLastError(0xdeadbeef);HRESULT qh=ID3D12Resource_QueryInterface(resource,&IID_ID3D12Resource,(void**)&q);error=GetLastError();
+        printf("ResourceQI heap%u hr%lx same%u error%lu release%lu\n",h,qh,(void*)q==(void*)resource,error,q?IUnknown_Release(q):0);
+        printf("ResourceRelease heap%u count%lu\n",h,ID3D12Resource_Release(resource));
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 || !freopen(argv[1], "w", stdout)) return 1;
     HMODULE d3d12 = LoadLibraryA("D3D12.DLL"), dxgi = LoadLibraryA("DXGI.DLL");
@@ -74,6 +116,7 @@ int main(int argc, char** argv) {
         hr = createDevice((IUnknown*)adapter, D3D_FEATURE_LEVEL_12_0, &IID_ID3D12Device, (void**)&device);
         printf("D3D12CreateDevice hr %08lx error%lu\n", (unsigned long)hr,GetLastError());
         if (hr >= 0) {
+            if(i==0)resources(device);
             // Native initializer1e7fc20 tries Device6 down to base; its SDK route queries the same interfaces.
             const GUID* initIids[]={&IID_ID3D12Device6,&IID_ID3D12Device5,&IID_ID3D12Device4,
                 &IID_ID3D12Device3,&IID_ID3D12Device2,&IID_ID3D12Device1,&IID_ID3D12Device};

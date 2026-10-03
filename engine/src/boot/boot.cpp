@@ -1,6 +1,8 @@
 // The host functions the statements of GTA's translated boot steps call (host.h, lifted.cpp): heap blocks, handles,
 // files, the CRT string functions and the Win32 calls of the code they reach.
 #include "host.h"
+#include "boot.h"
+#include <stdexcept>
 
 #include <algorithm>
 #include <condition_variable>
@@ -1577,13 +1579,32 @@ uint64_t hostGetLogicalProcessorInformation(uint64_t target, uint64_t buffer, ui
 // GTA's adapter query 0x1ecd390 through DXVK's dxgi and vkd3d-proton's d3d12 as on the reference (one RTX 5090),
 // from engine/tools/boot/d3d_probe.c run as gta/harness/run-gta5.sh runs GTA; the answers fill GTA's adapter table
 // 0x2e89660 byte for byte as in the reference's memory dumps. GTA reads each method pointer from the object's
-// vtable before the call lift_boot.sh hosts, so the objects' vtable is readable zeros.
-enum class ComObject { Factory, Adapter, Device, Output };
+// vtable before each call; supported methods use opaque translated-dispatch tokens, other slots stay zero.
+enum class ComObject { Factory, Adapter, Device, Output, Resource };
 struct ComState { ComObject kind; uint32_t refs; };
 std::map<uint64_t, ComState> gComObjects;
 uint64_t gGraphicsDevice = 0;  // vkd3d shares a live device across repeated creates for the one measured adapter.
 uint64_t comObject(ComObject kind) {
-    static const uint64_t vtable = hostAlloc(0x100, 16);
+    // Opaque translated-dispatch tokens, never executable addresses. Reserve every Device6 slot.
+    static uint64_t tables[5]{};
+    auto& vtable = tables[static_cast<unsigned>(kind)];
+    if (!vtable) {
+        vtable = hostAlloc(0x300, 16);
+        std::memset(reinterpret_cast<void*>(vtable), 0, 0x300);
+        wr<uint64_t>(vtable+8, G(0x8000010));
+        wr<uint64_t>(vtable+16, G(0x8000020));
+        if (kind == ComObject::Device) {
+            wr<uint64_t>(vtable, G(0x8000090));
+            wr<uint64_t>(vtable+0xd8, G(0x8000080));
+        } else if (kind == ComObject::Resource) {
+            wr<uint64_t>(vtable, G(0x8000000));
+            wr<uint64_t>(vtable+0x38, G(0x8000030));
+            wr<uint64_t>(vtable+0x40, G(0x8000040));
+            wr<uint64_t>(vtable+0x48, G(0x8000050));
+            wr<uint64_t>(vtable+0x58, G(0x8000060));
+            wr<uint64_t>(vtable+0x70, G(0x8000070));
+        }
+    }
     const uint64_t p = hostAlloc(16, 16);
     wr<uint64_t>(p, vtable);
     gComObjects[p] = {kind, 1};
@@ -2015,11 +2036,93 @@ uint64_t hostCheckFeatureSupport(uint64_t device, uint64_t feature, uint64_t dat
     }
     fatal("boot: CheckFeatureSupport of feature " + std::to_string(f));
 }
+// Six native heap probes: resource retains the device; Map failure preserves output/LastError.
+struct ResourceState {
+    uint64_t device;
+    GpuHeapProperties heap;
+    uint32_t flags;
+    std::unique_ptr<GpuBuffer> buffer;
+};
+std::map<uint64_t, ResourceState> gResources;
+BufferFactory gBufferFactory;
+constexpr uint8_t kResourceIid[16]={0xbe,0x42,0x64,0x69,0x2e,0xa7,0x59,0x40,0xbc,0x79,0x5b,0x5c,0x98,0x04,0x0f,0xad};
+constexpr uint32_t kInvalidArg=0x80070057;
+ResourceState& resourceState(uint64_t resource) {
+    checkObject(resource, ComObject::Resource, "Resource");
+    return gResources.at(resource);
+}
+uint64_t hostComAddRef(uint64_t object) {
+    const auto it=gComObjects.find(object);
+    if(it==gComObjects.end()) fatal("boot: AddRef of an unknown object");
+    return ++it->second.refs;
+}
+uint64_t hostCreateCommittedResource(uint64_t device,uint64_t heap,uint64_t flags,uint64_t desc,
+                                     uint64_t state,uint64_t clear,uint64_t iid,uint64_t output) {
+    checkObject(device,ComObject::Device,"CreateCommittedResource");
+    checkIid(iid,kResourceIid,"CreateCommittedResource");
+    if(!heap||!desc||!output||clear) fatal("boot: unmeasured committed resource parameters");
+    if(!gBufferFactory) fatal("boot: actual GPU buffer service is not bound");
+    GpuHeapProperties h{rd<uint32_t>(heap),rd<uint32_t>(heap+4),rd<uint32_t>(heap+8),
+                        rd<uint32_t>(heap+12),rd<uint32_t>(heap+16)};
+    GpuBufferDescription d{rd<uint32_t>(desc),rd<uint64_t>(desc+8),rd<uint64_t>(desc+16),
+        rd<uint32_t>(desc+24),rd<uint16_t>(desc+28),rd<uint16_t>(desc+30),rd<uint32_t>(desc+32),
+        rd<uint32_t>(desc+36),rd<uint32_t>(desc+40),rd<uint32_t>(desc+44),rd<uint32_t>(desc+48)};
+    // Unsupported backend contracts stop explicitly; they are not a native creation failure.
+    auto storage=gBufferFactory(h,static_cast<uint32_t>(flags),d,static_cast<uint32_t>(state));
+    if(!storage || storage->size()!=d.width || !storage->gpuAddress()) fatal("boot: invalid GPU buffer service result");
+    const uint64_t resource=comObject(ComObject::Resource);
+    gResources.emplace(resource,ResourceState{device,h,static_cast<uint32_t>(flags),std::move(storage)});
+    hostComAddRef(device);
+    wr<uint64_t>(output,resource);
+    return 0;
+}
+uint64_t hostResourceQueryInterface(uint64_t resource,uint64_t iid,uint64_t output) {
+    resourceState(resource);checkIid(iid,kResourceIid,"ResourceQueryInterface");
+    if(!output) fatal("boot: unmeasured null ResourceQueryInterface output");
+    hostComAddRef(resource);wr<uint64_t>(output,resource);return 0;
+}
+uint64_t hostResourceGetDevice(uint64_t resource,uint64_t iid,uint64_t output) {
+    return hostDeviceQueryInterface(resourceState(resource).device,iid,output);
+}
+const GpuRange* resourceRange(uint64_t address,uint64_t size,GpuRange& range) {
+    if(!address)return nullptr;
+    range={rd<uint64_t>(address),rd<uint64_t>(address+8)};
+    // vkd3d accepts advisory ranges outside the resource; conservatively flush/invalidate all.
+    if(range.begin>size||range.end>size)return nullptr;
+    return &range;
+}
+uint64_t hostResourceMap(uint64_t resource,uint64_t subresource,uint64_t range,uint64_t output) {
+    auto& r=resourceState(resource);
+    if(static_cast<uint32_t>(subresource) || r.heap.type==1 || (r.heap.type==4&&r.heap.cpuPageProperty==1))return kInvalidArg;
+    if(!output) fatal("boot: unmeasured null ResourceMap output");
+    GpuRange value{};
+    void* data=r.buffer->map(0,resourceRange(range,r.buffer->size(),value));
+    if(!data)fatal("boot: GPU buffer Map returned no storage");
+    wr<uint64_t>(output,reinterpret_cast<uint64_t>(data));return 0;
+}
+void hostResourceUnmap(uint64_t resource,uint64_t subresource,uint64_t range) {
+    auto& r=resourceState(resource);GpuRange value{};
+    r.buffer->unmap(static_cast<uint32_t>(subresource),resourceRange(range,r.buffer->size(),value));
+}
+uint64_t hostResourceGpuAddress(uint64_t resource) {return resourceState(resource).buffer->gpuAddress();}
+uint64_t hostResourceHeapProperties(uint64_t resource,uint64_t heap,uint64_t flags) {
+    auto& r=resourceState(resource);
+    if(!heap||!flags)fatal("boot: unmeasured null ResourceGetHeapProperties outputs");
+    wr<uint32_t>(heap,r.heap.type);wr<uint32_t>(heap+4,r.heap.cpuPageProperty);
+    wr<uint32_t>(heap+8,r.heap.memoryPoolPreference);wr<uint32_t>(heap+12,r.heap.creationNodeMask);
+    wr<uint32_t>(heap+16,r.heap.visibleNodeMask);wr<uint32_t>(flags,r.flags);return 0;
+}
 uint64_t hostComRelease(uint64_t object) {
     const auto it = gComObjects.find(object);
     if (it == gComObjects.end()) fatal("boot: Release of an unknown object");
     if (--it->second.refs) return it->second.refs;
+    uint64_t parent=0;
+    if(const auto resource=gResources.find(object);resource!=gResources.end()) {
+        parent=resource->second.device;
+        gResources.erase(resource);
+    }
     gComObjects.erase(it);
+    if(parent)hostComRelease(parent);
     if (object == gGraphicsDevice) gGraphicsDevice = 0;
     hostFree(object);
     return 0;
@@ -2535,3 +2638,10 @@ void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
 }
 
 }  // namespace tse::boot::host
+
+namespace tse::boot {
+void setBufferFactory(BufferFactory factory) {
+    if(!host::gResources.empty()) fatal("boot: cannot replace GPU service with live resources");
+    host::gBufferFactory=std::move(factory);
+}
+} // namespace tse::boot

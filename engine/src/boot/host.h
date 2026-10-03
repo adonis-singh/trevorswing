@@ -154,6 +154,16 @@ uint64_t hostEnumDisplaySettingsW(uint64_t device, uint64_t mode, uint64_t setti
 uint64_t hostGetDisplayModeList1(uint64_t output, uint64_t format, uint64_t flags, uint64_t count, uint64_t rsp);
 uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc);
 uint64_t hostAdapterCheckInterfaceSupport(uint64_t adapter, uint64_t riid, uint64_t version);
+// Actual renderer-backed buffer resource ABI (native1e9f5e7 and ID3D12Resource vtable).
+uint64_t hostCreateCommittedResource(uint64_t device, uint64_t heap, uint64_t flags, uint64_t desc,
+                                     uint64_t state, uint64_t clear, uint64_t iid, uint64_t output);
+uint64_t hostComAddRef(uint64_t object);
+uint64_t hostResourceQueryInterface(uint64_t resource, uint64_t iid, uint64_t output);
+uint64_t hostResourceGetDevice(uint64_t resource, uint64_t iid, uint64_t output);
+uint64_t hostResourceMap(uint64_t resource, uint64_t subresource, uint64_t range, uint64_t output);
+void hostResourceUnmap(uint64_t resource, uint64_t subresource, uint64_t range);
+uint64_t hostResourceGpuAddress(uint64_t resource);
+uint64_t hostResourceHeapProperties(uint64_t resource, uint64_t heap, uint64_t flags);
 uint64_t hostD3d12CreateDevice(uint64_t target, uint64_t adapter, uint64_t level, uint64_t riid, uint64_t device);
 uint64_t hostDeviceQueryInterface(uint64_t device, uint64_t riid, uint64_t output);
 uint64_t hostGetNodeCount(uint64_t device);

@@ -283,6 +283,17 @@ entries=(
   --icall '5121964=hostUnportedImport("SetFocus",g[4]);'
   --icall '51217d4=hostUnportedImport("AdjustWindowRectExForDpi",g[4]);'
   --icall '51218b4=hostUnportedImport("GetSystemMetricsForDpi",g[4]);'
+  # Opaque host COM vtable tokens (boot.cpp); no original/native code is called.
+  --call '8000000=g[0]=hostResourceQueryInterface(g[1],g[2],g[8]);'
+  --call '8000010=g[0]=hostComAddRef(g[1]);'
+  --call '8000020=g[0]=hostComRelease(g[1]);'
+  --call '8000030=g[0]=hostResourceGetDevice(g[1],g[2],g[8]);'
+  --call '8000040=g[0]=hostResourceMap(g[1],g[2],g[8],g[9]);'
+  --call '8000050=hostResourceUnmap(g[1],g[2],g[8]);'
+  --call '8000060=g[0]=hostResourceGpuAddress(g[1]);'
+  --call '8000070=g[0]=hostResourceHeapProperties(g[1],g[2],g[8]);'
+  --call '8000080=g[0]=hostCreateCommittedResource(g[1],g[2],g[8],g[9],rd<uint64_t>(g[4]+0x20),rd<uint64_t>(g[4]+0x28),rd<uint64_t>(g[4]+0x30),rd<uint64_t>(g[4]+0x38));'
+  --call '8000090=g[0]=hostDeviceQueryInterface(g[1],g[2],g[8]);'
   --root 1f43400
   --icall '51216f4=hostUnportedImport("SetThreadExecutionState",g[4]);'
   --icall '51217ec=hostUnportedImport("ClientToScreen",g[4]);'

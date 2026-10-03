@@ -1,0 +1,7 @@
+if(CMAKE_CROSSCOMPILING)
+  return()
+endif()
+add_executable(boot_resource_test resource.cpp)
+target_include_directories(boot_resource_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
+target_link_libraries(boot_resource_test PRIVATE tse_boot tse_render tse_ambient)
+add_test(NAME boot_resource_test COMMAND boot_resource_test)

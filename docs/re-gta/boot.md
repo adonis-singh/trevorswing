@@ -501,3 +501,39 @@ removed because the same native services are used by frame callbacks.
 Publishedb161c5aec callback dispatch:100k original device-ready leaf calls match
 12.8M guarded object bytes. This checks the exported dispatch boundary without
 claiming successful boot or initialized simulator/world objects.
+
+
+### Renderer-backed COM buffers
+
+`boot::setBufferFactory` binds the real renderer allocator before resource
+creation; device lifetime must exceed every resource. The boot library stays
+independent of Vulkan. `CreateCommittedResource` reads the native20B/56B
+heap/descriptor layouts, excludes descriptor padding, passes named fields and
+initial state unchanged, and owns the returned `GpuBuffer`. No bound backend is
+an explicit stop. Unsupported backend descriptors/errors remain explicit
+exceptions, not invented native success/failure results.
+
+Device/resource vtables hold opaque dispatch tokens at image RVA8000000..8000090,
+which `liftDispatch` routes to these C++ services. They are never executable
+addresses. Supported resource slots are QI, AddRef, Release, GetDevice, Map,
+Unmap, GetGPUVirtualAddress and GetHeapProperties. Unimplemented slots remain
+explicit unknown-target failures. Resource creation retains one parent device
+reference; final Release destroys storage and releases the parent.
+
+Native `d3d_probe.c::resources` measured six heap tuples: default1,
+upload2,readback3,custom4/CPU1/pool2,custom4/CPU2/pool1,custom4/CPU3/pool1;
+node masks1/1 throughout. All create successfully. Map on default/customCPU1 or
+subresource1 returns E_INVALIDARG without writing the output; the four
+CPU-visible heaps map and nested maps return the same base pointer. A range
+4097..5000 on a4096-byte buffer succeeds too: it is advisory. The adapter treats
+out-of-bounds advisory ranges conservatively as a whole-resource visibility
+operation for the backend. Return codes, output guards, LastError and refcounts
+are checked; actual pointer/VA identity is only compared relationally. LastError
+staysDEADBEEF throughout all measured resource calls. Native probe output
+`data/scratch/engine-ambient/probe/resource.out` endsCOMPLETE; gamescope139 after
+completion is not a passing process exit.
+
+`tests/boot/resource.cpp` runs the same native contracts against actual Vulkan
+allocations plus remap contents and translated AddRef/Release dispatch. Shared
+execution is pending. This is a resource service test, not boot completion or a
+window/render result. Graphics window services still gate integrated startup.

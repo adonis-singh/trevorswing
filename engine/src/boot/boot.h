@@ -12,11 +12,19 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include "tse/gpu_buffer.h"
 #include <string>
 
 #include "tse/gta_timer.h"
 
 namespace tse::boot {
+
+// Bind the actual renderer allocator before resource creation. The captured device must outlive all resources.
+// With no service bound, resource creation fails explicitly; no CPU-only substitute is created.
+using BufferFactory = std::function<std::unique_ptr<GpuBuffer>(const GpuHeapProperties&, uint32_t,
+                                                              const GpuBufferDescription&, uint32_t)>;
+void setBufferFactory(BufferFactory factory);
 
 // gtaDir: the player's GTA directory, GTA's working directory (its packfiles are read there). cacheDir: the engine
 // cache; its files/ holds the user folders, and gta_code.bin (lift_boot.sh) GTA's decrypted code sections

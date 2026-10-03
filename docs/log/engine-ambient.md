@@ -668,3 +668,11 @@ runCallback vs original device-ready leaf100k/12.8M guarded bytes0
 translated to individual OS boundaries; outer loop original oracle200k/4,245,612
 ordered calls0. Input pump, WndProc and SDL event conversion not verified.
 Next: actual GPU buffer COM adapter over renderer published402033498.
+
+20:29 resource adapter WIP:6-heap native probeCOMPLETE (outergamescope139).
+Real GpuBuffer factory binding, layout decode, resource/device ownership and
+Map/Unmap/VA/heap services added; opaque vtable tokens dispatch translated C++.
+Default/customCPU1+badsubresource Map E_INVALIDARG/no-write; CPU-visible nested
+map aliases; invalid advisory range accepted natively, normalized conservatively.
+Test tests/boot/resource.cpp uses actual GPU allocations and guarded native
+contracts; syntaxPASS, generator/shared build next. No boot/window success.
