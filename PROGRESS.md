@@ -1168,6 +1168,16 @@ occupancy, byte-count wrap and partial16-of48B record resets. Native+portable
 regressions800000/960001 checks0; actual initialized storage and playback wiring
 remain required. Evidence docs/log/character-audio.md and scratch/shared-source-*.
 
+## 2026-10-04 01:06 — Native voice matrix routing (character-audio)
+
+Full caller4db92a0 dispatch reuses checked channel matrices/2D/positioned mixer.
+Native+portable20k voice dispatches+20k frame-mix cases/120k whole output/input/
+service-order checks0; original full helper tree untouched. Prior-matrix copies,
+object configs, device no-write and final LFE write covered. Actual voice/context,
+per-ray PCM accumulation, parameter values and HDR/audio-thread timing remain open;
+unsupported panner domains explicit, Player still centered diagnostic/no Feel.
+Evidence docs/log/character-audio.md and scratch/character-audio/voice-matrix-*.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

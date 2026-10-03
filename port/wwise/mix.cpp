@@ -2,7 +2,9 @@
 #include "msm2/wwise_matrix.h"
 #include "msm2/wwise_pan2d.h"
 #include "tse/simd.h"
+#include <algorithm>
 #include <bit>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
@@ -84,6 +86,40 @@ void MixChannelFrames(const ChannelMixSettings& settings,std::span<const Spatial
       }
     }
     Blend(matrices.subspan(size_t(i)*perFrame,perFrame),base,weight);
+  }
+}
+void UpdateVoiceChannelMatrix(bool force,uint32_t input,VoiceChannelMatrix& voice,VoiceChannelEnv& env) {
+  const uint32_t bus=env.BusChannelConfig();
+  const auto output=[&] {return (voice.output&0xf00)==0x300?voice.alternate:voice.output;};
+  if((bus&0xf00)==0x300) {DefaultMatrix(input,output(),voice.current);return;}
+  if(!voice.settings.positioned) {
+    if(!force&&!(voice.routingFlags&2)) {
+      const size_t size=MatrixStride(output())*(voice.alternate&255);
+      if(voice.current.size()<size||voice.previous.size()<size)
+        throw std::invalid_argument("incomplete native previous voice matrix storage");
+      if(size)std::memcpy(voice.current.data(),voice.previous.data(),size*sizeof(float));
+      return;
+    }
+    env.Device(); //native2D horizontal path does not dereference an absent device
+    Pan2D(voice.settings.x,voice.settings.y,voice.settings.z,voice.settings.center,voice.settings.panMode,
+          input,output(),voice.current);return;
+  }
+  const auto* device=env.Device();
+  if(!device)return;
+  uint32_t spatial=input;
+  if((input&0xf00)==0x100) {
+    const uint32_t mask=(input>>12)&0x637;
+    spatial=(mask<<12)|std::popcount(mask)|(input&0xf00);
+  }
+  const uint32_t channels=output(),size=MatrixSize(input,channels);
+  if(voice.current.size()<size)throw std::invalid_argument("incomplete native positioned voice matrix storage");
+  auto matrix=voice.current.first(size);std::fill(matrix.begin(),matrix.end(),0.f);
+  if(spatial&255)MixChannelFrames(voice.settings,std::span(&voice.frame,1),input,spatial,channels,size,
+                                 device->headphones,voice.hasParameters,env,matrix);
+  if((input>>12)&8 && (channels&0x8000)) {
+    const size_t at=size_t((input&255)-1)*MatrixStride(channels)+(channels&255)-1;
+    if(at>=matrix.size())throw std::invalid_argument("incomplete native LFE voice matrix storage");
+    matrix[at]=1;
   }
 }
 }  // namespace msm2::wwise

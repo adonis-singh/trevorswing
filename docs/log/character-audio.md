@@ -584,3 +584,33 @@ shared-source-{oracle,portable}.log. Renamed actor and full-event regressions
 800000/960001 checks0. Actual initialized manager storage remains required.
 The actor caller initially published3f02f5781→ef7e957b5; this correction supersedes
 its inferred frame terminology, not its exact state/call-order evidence.
+
+Shared-slot correction4078b9d75 publishedefc4cd661 Linux/Windows PASS;
+authored/event/pool/release/actor/shared-slot6/6 PASS (shared-actor-lifetime.log).
+
+## 2026-10-04 01:06 — Native voice channel-matrix dispatch
+
+UpdateVoiceChannelMatrix ports4db92a0 around existing DefaultMatrix, Pan2D and
+MixChannelFrames. Native bus config query comes first; object-bus routing uses
+default matrix. Non-positioned unforced voices copy the prior matrix using the
+actual alternate channel count. Forced/flagged non-positioned voices use2D;
+positioned voices require a resolved device, otherwise preserve all matrix bytes.
+Positioned routing filters spatial mask637, clears padded current rows, invokes
+one prepared-frame mix and preserves the native final LFE coefficient write.
+Actual routing flags/parameter context, bus/device and persistent caches required.
+
+Extended existing mix oracle, no duplicate panner fixture. Full native4db92a0,
+4db8a30/4dc5690/4dc50e0 and matrix helpers remain unmodified; only actual
+bus/device/cache/parameter services controlled. Native+portable20000 existing
+complete routing cases/89887 frames/221013 services/26650 parameter reads plus
+20000 voice dispatches/82409 services:120000 whole matrix/padding/guards/input/
+service-order checks0. Logs voice-matrix-{oracle,portable}.log. Parameter misses,
+device misses, object config fallback, prior-row counts and LFE-only positioned
+write are covered. Initial LFE-only non-positioned fixture selected a previously
+explicitly unsupported2D layout; bounded that fixture to positioned dispatch.
+Height/ambisonic3D and mixed horizontal+LFE3D remain explicit panner gaps.
+
+This closes the enclosing matrix dispatch in the checked panner domain, not
+actual Player PCM mixing. Native voice creation/context, per-ray accumulation,
+runtime parameter values and HDR/audio-thread scheduling are still required.
+Player remains centered diagnostic; no audible runtime/Feel claim.

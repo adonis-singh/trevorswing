@@ -176,3 +176,17 @@ release2d55f20 ignores-1, decrements with wrap and clears bit/first16 bytes only
 at0. SourceSharedSlots provides actual occupied/refcount/record storage; no
 replacement clock. Native+portable800000 retained operations/1600000 whole
 state/guard/overlap checks0. Actual manager allocation/initialization still required.
+
+## Voice matrix routing
+
+UpdateVoiceChannelMatrix reproduces4db92a0 with actual routing/voice fields:
+prepared frame+28, settings+5c (positioned+70), output config+c8/alternate+d0,
+current/previous matrices+108/+110. Bus query4e21d00 reads routing+168→168;
+device path4e21cf0 selects routing+168→70 then4dcdce0. These remain required
+actual bus/device services. Object-bus default, prior-matrix copy, forced2D and
+positioned dispatch reuse the checked matrix/panner ports. Missing positioned
+device preserves matrix; mask637 selects spatial channels before final LFE write.
+Native+portable20000 voice dispatches plus existing20000 frame-mix cases:
+120000 whole output/input/order checks0. Mixed-LFE/height/ambisonic3D panner
+domains remain explicit gaps; actual voice lifetime/PCM accumulation/Player and
+native parameter/HDR scheduling remain open.
