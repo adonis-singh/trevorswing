@@ -80,3 +80,21 @@ and portable each200k scenes/2.4M chained operations/10,198,326 calls/7.2M check
 Whole cache+guard bytes and component compared after each operation, both float
 modes,0..16 sources/cache slots, duplicates,full capacity,reset/set cycles,IEEE data.
 Logs sound-source-{oracle,portable}.log. Shared publication pending.
+
+Sound cache fb018791d published3ee51f380 Linux/Windows PASS; shared
+sound_source_oracle7.2M/0 (shared-sound-source.log). Harness shared469066f63
+recorded geometry dev/swing-ray-position681/0,0 incomplete,486 same-object;
+all probes native-null. Audit scratch/msm2-harness/swing-ray-position-inputs.json.
+
+## 2026-10-03 20:33 — Channel matrix prerequisites
+
+Native DefaultMatrix4dc79d0 (including sparse ambisonic channel order), LfeMatrix
+4dc7e50 and SpeakerMatrix4dbf660 ported. Exact native coefficient tables for18
+speaker positions, seven downmix layouts, separate height-speaker identity pass;
+unwritten rows/padding remain unchanged. Unsupported table extent/short buffers
+fail explicitly. wwise_matrix_oracle runs original full helpers plus actual UCRT
+memset:400k cases/600k whole-matrix+guard checks/0. Evidence matrix-oracle.log;
+shared publication pending. No float arithmetic in these helpers: coefficients
+are copied bitwise. Source-position panner4dc5690 remains open (2292 instructions,
+cache/speaker configuration dependencies in pan3d-core.asm). No centered-mix
+fallback or positioned-playback claim.

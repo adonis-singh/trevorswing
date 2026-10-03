@@ -375,7 +375,8 @@ axis boundaries, nonunit bases, subnormals and NaN front components. Initial geo
 angles/dispatch shared d6bfebdfa passed1.6M/0, along with existing attenuation/parameter
 oracles. `wwise_position_replay` expects `ak_ray_position` and exact pointer-checked
 listener/emitter/owner/probe dumps; missing required targets and unmatched calls fail.
-Capture requested from msm2-harness; no recorded geometry, Player mix or Feel claim yet.
+Fresh dev/swing-ray-position:681 recorded ray pairs pass with0 mismatches/incomplete,
+486 same-owner and all native-null probes (shared469066f63). Player mix/Feel remain open.
 
 `SelectListenerRays` ports0x4dbaa70: select ray listener key80, dry/game/user-aux
 routing, divide by context reference gain only above the supplied native minimum,
@@ -423,3 +424,18 @@ Source handles at48/stride12/count154 receive ordered calls. Lower source2d53300
 arguments against the executable:200k scenes,2.4M retained operations,10,198,326
 calls,7.2M checks/0 native and portable. This enables the existing Jump SoundParam/
 SoundDeinit boundary; hosting and actual parameter-manager propagation remain open.
+
+## Channel matrices
+
+`wwise_matrix.h` ports default routing4dc79d0, LFE isolation4dc7e50 and speaker
+mapping4dbf660. Configs retain native packed count/type/mask. Matrices are
+input-major with output width rounded to8 floats; default clears the full padded
+matrix, while LFE/speaker operations preserve padding and unvisited rows. The
+ambisonic default route skips native sparse-channel holes for counts1..11.
+Speaker mapping uses exact18-position coefficients for1..7 horizontal channels,
+then the native separate identity pass for common height speakers. Unrecognized
+horizontal layouts retain their native no-write behavior. Invalid buffer lengths
+and layouts outside the original table domain throw, never substitute a panner.
+Original complete helpers including real UCRT memset pass400k cases/600k guarded
+matrix comparisons0. Source panning, device speaker caches and Player integration
+remain pending.

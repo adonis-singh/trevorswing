@@ -2,8 +2,9 @@
 
 From `data/msm2/asset_list.txt`. Audio is Wwise: `.soundbank` assets (3019, in `d/soundbank`, with
 per-language copies in `d/soundbank.<lang>`) and streamed media in `d/wem_a`, `d/wem_b`, `d/wem_c`
-and `d/wem.us` (English voice). No Wwise runtime exists in the engine yet; playing these needs the
-bank format (HIRC events, actions, switches, random containers) and the Vorbis `.wem` decoder.
+and `d/wem.us` (English voice). The exe-free bank readers, packed Vorbis/Opus decoders and
+diagnostic Player are ported (`docs/re/wwise.md`). Native positioned mixing and gameplay
+event/suit/voice lifecycle are still being connected; a decoded event is not runtime acceptance.
 
 ## Banks per hero (Peter = `spip`/`spiderpete`/`spid`, Miles = `spim`/`spidermiles`)
 

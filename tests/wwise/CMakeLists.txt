@@ -58,3 +58,7 @@ target_link_libraries(wwise_position_replay PRIVATE tsrec msm2port)
 add_executable(sound_source_oracle sound_source_oracle.cpp)
 target_link_libraries(sound_source_oracle PRIVATE swingoracle)
 add_test(NAME sound_source_oracle COMMAND sound_source_oracle)
+
+add_executable(wwise_matrix_oracle wwise_matrix_oracle.cpp)
+target_link_libraries(wwise_matrix_oracle PRIVATE swingoracle)
+add_test(NAME wwise_matrix_oracle COMMAND wwise_matrix_oracle)
