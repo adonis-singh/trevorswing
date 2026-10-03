@@ -175,9 +175,13 @@ world. The GTA host build (Phase 1) keeps Trevor until the engine has Peter; not
   weather, ambient audio, and the GTA systems that react to the player (wanted, ped reactions, vehicle
   impacts). Where a GTA system needs a CPed for the player (collision capsule, targeting, wanted), the player
   is a CPed whose physics and animation are driven by MSM2's code, as the host does with Trevor today.
-- **Open, decide when reached:** driving (MSM2 has no driving; GTA's vehicle entry/exit on Peter needs GTA
-  clips retargeted or a ruling) and the player's ragdoll (Euphoria needs a character set for Peter's body).
-  Raise both on the board with options when the work gets there; do not approximate silently.
+- **Driving (user decision 2026-10-03):** in the standalone engine only, use GTA's vehicle animations
+  (entry/exit, seated, steering, bikes and aircraft) retargeted onto Peter's skeleton, preserving GTA's
+  timing and hand-on-wheel IK. This is the approved exception to native MSM2 animation above for actions
+  MSM2 does not provide. Phase 1 keeps Trevor and GTA's normal driving animations; this decision does not
+  change the host character. The choice is approved, not an implementation or verification claim.
+- **Open, decide when reached:** the player's ragdoll (Euphoria needs a character set for Peter's body).
+  Raise it on the board with options when the work gets there; do not approximate silently.
 
 ## Hero swap and suits (added 2026-10-02 20:30)
 
