@@ -1320,5 +1320,40 @@ charge-camera-1003}. Repaired daily full-set recording remains scheduled00:05.
 
 - 2026-10-03 23:26 engine-ambient: Sharedd65b31797 Linux/WindowsPASS; thread-local default TEB/TLS plus scoped actual TEB accessor. Eight workers compare2.4M original GTA TLS calls/4,803,325 checks0; callback700k0/random regression3/3PASS. Only regenerated --gs gTeb translations use scoped pointers; boot host/scheduler remains serialized. Actual GPU+UI startup reaches CreateWindowExW at1f4311e; fullboot has not returned. Evidence data/scratch/engine-ambient/boot/teb-shared.log,boot-size-shared.log.
 
+## 2026-10-03 23:35 — Native vehicle control and boot task routes (vehicle-runtime)
+
+Sharedf996fe951a:14 direct+14 registered boot callback routes,48228 native-state/return
+comparisons0;5/5 vehicle oraclesPASS. Actual control update1278/held842 calls now match
+recorded outputs after correcting replay image-pointer/output addressing;225-page
+snapshot SHA unchanged. Each route still has4 native/recorded task differences.
+Native+portable CControl retained200k update/query pairs/1M checks0. BootVehicleBindings
+registers17 existing native roots with full CPU/current TEB/required traffic services;
+it creates no player/vehicle/pool/scheduler. World owner composes after this published
+check. Earlier20-callback suite50880 native checks0 and exit-decision12-hook suite16912/0
+retain recorded failures. Natural exit-device capture is available for the next port;
+MoVE composition/seat/IK/Game and driving acceptance remain open. Evidence
+data/scratch/vehicle-runtime/driving/boot-bindings/shared +docs/log/vehicle-runtime.md.
+## 2026-10-03 23:34 — native suit and rope frame ownership (engine-render)
+
+Simulation-owned SuitPose replaces renderer-owned binding/history (e775fcf10).
+Default12-frame images exact; Arachnight/classicMiles12-frame15/13meshes pass with
+installed PhysicsConfig+ModelsPlaced gravity only. Viewed suit-cloth/sheet.jpg:
+hooded Peter cape folds behind raised-arm crouch; no runtime controls/Feel claim.
+Lead owns actual per-step Game producer.
+
+Native retained rope CRC/old-spline resampling/packed previous positions checked
+against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
+cache/rebuild/prior/release/hero-swap counters pass, warm driver allocations0.
+Projection c767cf78e moves clip-Y flip into Vulkan viewport: independent6-frame
+velocity error<=0.00214pixel;13.27M indexed/expanded/resident words0. All12 scene
+PNGs exact, Vulkan clean; viewed native-projection/sheet.jpg: Peter/Miles raised-arm
+crouch/thin core over sunny/dusk rolled roofs. History currently advances on draw,
+final-frame refraction and temporal reprojection pending; no traversal acceptance.
+
+Platform mouse confinement/release proven by real X11 server relative motion,
+6 presented frames566784RGB0; viewed window/confinement/sheet.png colour fields/UI.
+Native knot prerequisites:102 installed headers/918 fields0; classified placement
+400k/78M0; cull/dither whole20k330859knots0 +frustum400k0. Knot-model draw and cones
+still pending. Details and failed/corrected motion-reader logs:docs/log/engine-render.md.
 
 - 2026-10-03 23:38 engine-ambient: Native window adapter904de0fc7 Linux/WindowsPASS;4 actual PlatformWindow creations/166 callback/live rectangle/style/DPI/rejection/lifetime checks0 on UI executor. Installed icon retained, construction callbacks run on requesting guest. Original GTA WndProc now reaches WM_CREATE input router6d8cdc/GetKeyboardLayout. Focus/position/message pump remain explicit gaps; boot has not returned. Evidence data/scratch/engine-ambient/boot/window-create-shared.log,boot-window-shared.log.
