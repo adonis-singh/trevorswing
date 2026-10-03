@@ -532,3 +532,17 @@
   entry needs initialized mover history. The lead owns this host seed path. Offline search waits for that fix.
 - sbs_spot turned checks now use the recording's first 2m travel, same as gta_turn and the seed, even when the
   shown window starts mid-swing. Both configs' 30/48 checks have identical rounded XY under search vs replay.
+
+## 2026-10-03 11:30 — Recorded wall-run entry
+
+- Added seed_wallrun to the same run/render/diff pipeline and --enter-wallrun to tse_game, matching the lead's
+  swing_enter_wallrun command. The reader streams through the first wr_onenter frame, pairs the successful
+  TM_TransitionWallRun with its nested tw_attach hit and wrx_movervel with OnEnter by thread and call time.
+- peter_zip_wings first entry is row218, flags0x100, anim0. Command has 32 args and tmf is 0x420 bytes. World
+  hit/normal, TM directions/position/camera/up override, optional direction, entry feet/velocity and previous
+  follow matrix turn together. Recording checks preserve wall distance (<1e-5m), normal/velocity length
+  (<1e-6), camera orthonormality (<2e-5), and TM position equals entry feet (<1e-4m). Python syntax/diff check pass.
+  Raw extraction: data/scratch/sidebyside/resume/wallrun.txt. Shared C++ build/replay pending; no render.
+- wallrun_side now shows [218,290], labeled seeded wall-run. Its previous spot is a candidate, not evidence.
+- Folded gta-host's render metadata path fix: resolve relative to the shared data directory, so a worktree
+  render of a main/data session completes JSON/contact sheet output.

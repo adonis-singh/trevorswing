@@ -175,6 +175,9 @@ def start_facing(cfg: dict) -> float:
     if cfg.get("seed_attach"):
         fx, fz = attach_seed(cfg)[8:10]
         return math.degrees(math.atan2(-fx, -fz)) % 360
+    if cfg.get("seed_wallrun"):
+        fx, fz = wallrun_seed(cfg)[18:20]
+        return math.degrees(math.atan2(-fx, -fz)) % 360
     if cfg.get("seed_takeoff"):
         fx, fz = takeoff_seed(cfg)[2:]
         return math.degrees(math.atan2(-fx, -fz)) % 360  # MSM2 (x, z) is GTA (x, -y); GTA forward (-sin h, cos h)
@@ -186,6 +189,8 @@ def entry_row(cfg: dict) -> int:
     first RT row."""
     if cfg.get("seed_attach"):
         return int(msm2_rec(ROOT / cfg["msm2"])[5].read_text().split()[0])
+    if cfg.get("seed_wallrun"):
+        return int(msm2_wallrun(ROOT / cfg["msm2"]).read_text().split()[0])
     if cfg.get("seed_takeoff") or cfg.get("start_perch"):
         return int(msm2_rec(ROOT / cfg["msm2"])[1].read_text().split()[0])
     return next(i for i, r in enumerate(pad_rows(cfg)) if float(r[2]))
@@ -271,7 +276,11 @@ def run(cfg_path: Path) -> None:
     cam_off = msm2_cam_off(cfg, first)
     name = cfg_path.stem
     attach = attach_seed(cfg) if cfg.get("seed_attach") else None
-    seed = takeoff_seed(cfg) if cfg.get("seed_takeoff") and attach is None else None
+    wallrun = wallrun_seed(cfg) if cfg.get("seed_wallrun") else None
+    seeded = attach is not None or wallrun is not None
+    if attach is not None and wallrun is not None:
+        raise RuntimeError("choose one scripted traversal entry")
+    seed = takeoff_seed(cfg) if cfg.get("seed_takeoff") and not seeded else None
     hands = zip_hands(cfg)
     rngs = initanim_rng(cfg)
     perch = cfg.get("start_perch")
@@ -313,7 +322,7 @@ def run(cfg_path: Path) -> None:
     idle()
     s = ahead(0)
     entry = entry_row(cfg)
-    block = None if attach else path_block(send, parse, s, gta_path(cfg, entry))
+    block = None if seeded else path_block(send, parse, s, gta_path(cfg, entry))
     if block:
         raise RuntimeError(f"GTA collision on the hero path at script frame {block[0]} ({block[1]}); pick another spot "
                            f"(sbs_host.py probe)")
@@ -403,7 +412,7 @@ def run(cfg_path: Path) -> None:
     pos = gtactl.out_size()
     send(f"padscript {probe_pad}", 30)
     probe = int(parse(gtactl.wait_event("padscript_start", pos, 5))["frame"]) + PROBE_STILL
-    if attach:
+    if seeded:
         # Only the seeded segment is shown. Its own camera matrix starts the host camera; the held prefix is used
         # for pad history and the capture latency probe, not as a traversal comparison.
         hand, msm2_m = entry, None
@@ -446,6 +455,8 @@ def run(cfg_path: Path) -> None:
     frames(30)
     if attach:
         send("swing_enter_swing " + " ".join(map(str, attach)))
+    elif wallrun:
+        send("swing_enter_wallrun " + " ".join(map(str, wallrun)))
     elif perch:
         send("swing_enter_perch 0")
     else:
@@ -475,14 +486,15 @@ def run(cfg_path: Path) -> None:
     logged = {int(r["frame"]): r for r in csv.DictReader(open(sdir / log.name))}
     before_hand = logged[int(start["frame"]) + hand - 1]
     gta_m = math.dist(*[(float(r["x"]), float(r["y"])) for r in (logged[int(start["frame"])], before_hand)])
-    cam_err = None if attach else (float(before_hand["cam_rz"]) - cam_yaw_want + 540) % 360 - 180
-    pitch_err = None if attach else float(before_hand["cam_rx"]) - cam_pitch_want
+    cam_err = None if seeded else (float(before_hand["cam_rz"]) - cam_yaw_want + 540) % 360 - 180
+    pitch_err = None if seeded else float(before_hand["cam_rx"]) - cam_pitch_want
     dist_err = None if cam_dist_want is None else cam_dist(before_hand) - cam_dist_want
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
     meta = {"config": str(cfg_path), **cfg, "plugin": plugin, "start": s, "handover_row": hand, "takeoff_seed_row": seed and seed[0], "msm2_travel_m": msm2_m,
             "attach_seed": attach,
+            "wallrun_seed": wallrun,
             "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "msm2_camera_off_deg": cam_off,
             "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "camera_pitch_error": pitch_err, "camera_dist_error": dist_err, "latency_probe_frame": probe, "padscript_start": {k: int(v) for k, v in start.items()},
             "clocks_mono_raw_ns": clocks}
@@ -498,7 +510,7 @@ def run(cfg_path: Path) -> None:
     print(json.dumps(meta, indent=1))
     if gta_m > TRAVEL_MAX_M:
         raise RuntimeError(f"Trevor moved {gta_m:.3f} m before the hand-over at {hand}")
-    if not attach and (abs(cam_err) > 1 or abs(pitch_err) > 1 or (dist_err is not None and abs(dist_err) > 0.1)):
+    if not seeded and (abs(cam_err) > 1 or abs(pitch_err) > 1 or (dist_err is not None and abs(dist_err) > 0.1)):
         raise RuntimeError(f"camera yaw {cam_err:.2f}, pitch {pitch_err:.2f} deg, distance {dist_err:.3f} m off at the "
                            f"hand-over (padscript_camera row {cam_row}, cam_orbit)")
 
@@ -738,6 +750,17 @@ def takeoff_seed(cfg: dict) -> tuple[int, str, float, float]:
     return int(row), b.hex(), round(fx * math.cos(a) - fz * math.sin(a), 6), round(fx * math.sin(a) + fz * math.cos(a), 6)
 
 
+def seed_transform(cfg: dict) -> tuple[Callable, Callable]:
+    """Turn MSM2 directions and world points onto the spot, relative to the recording's row-0 feet."""
+    ex, turn = gta_turn(cfg)
+    origin = gta_point(ex[0], "p")
+    spot = np.array([cfg["spot"][k] for k in ("x", "y", "z")])
+    to_gta = lambda v: np.array([v[0], -v[2], v[1]])
+    to_msm2 = lambda v: np.array([v[0], v[2], -v[1]])
+    return (lambda v: to_msm2(turn(to_gta(v))),
+            lambda v: to_msm2(spot + turn(to_gta(v) - origin)))
+
+
 def attach_seed(cfg: dict) -> list:
     """swing_enter_swing / --enter-swing args: ROW HEX P V FX FZ C0..C11, in MSM2 axes at the GTA spot.
     The static attach's entity-local points are world points (identity AttachTransform in SwingOnEnter); the host
@@ -751,13 +774,7 @@ def attach_seed(cfg: dict) -> list:
     v = np.array(list(map(float, fields[5:8])))
     f = np.array([float(fields[8]), 0.0, float(fields[9])])
     cam = np.array(list(map(float, fields[10:]))).reshape(4, 3)
-    ex, turn = gta_turn(cfg)
-    origin = gta_point(ex[0], "p")
-    spot = np.array([cfg["spot"][k] for k in ("x", "y", "z")])
-    to_gta = lambda v: np.array([v[0], -v[2], v[1]])
-    to_msm2 = lambda v: np.array([v[0], v[2], -v[1]])
-    direction = lambda v: to_msm2(turn(to_gta(v)))
-    point = lambda v: to_msm2(spot + turn(to_gta(v) - origin))
+    direction, point = seed_transform(cfg)
     if any(data[0x24:0x2c]):
         raise RuntimeError(f"{sdir}: first swing attaches to an entity; its local points need the entity transform")
     for off in (0x2c, 0x38):
@@ -768,6 +785,116 @@ def attach_seed(cfg: dict) -> list:
     camera = np.vstack([*(direction(r) for r in cam[:3]), point(cam[3])])
     return [row, data.hex(), *map(float, point(p)), *map(float, velocity), float(forward[0]), float(forward[2]),
             *map(float, camera.flat)]
+
+
+def msm2_wallrun(sdir: Path) -> Path:
+    """The first wall-run's recorded TransitionWallRun arguments and entry state, cached beside its export."""
+    export, _ = msm2_export(sdir)
+    out = export.with_name(export.name.replace("_game.csv", "_wallrun.txt"))
+    if not out.exists():
+        subprocess.run([HEAVY, sys.executable, __file__, "msm2wallrun", str(sdir), str(out)], check=True)
+    return out
+
+
+def msm2wallrun(sdir: Path, out: Path) -> None:
+    """Read only through the first wr_onenter frame. Match the successful transition, its wall hit, and the
+    mover velocity inside OnEnter by thread and call times, rather than a frame's unrelated last query."""
+    sys.path.insert(0, str(ROOT / "harness"))
+    import recording
+    s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
+    stream = recording.stream(sdir, {"mover_frame_b", "TM_TransitionWallRun", "tw_attach", "wr_onenter",
+                                      "wrx_movervel"})
+    rec = next(stream)
+    pairs, eyes, follow, enter = {}, {}, set(), None
+    m4 = lambda b: np.frombuffer(b[:64], np.float32).reshape(4, 4).astype(float)
+
+    def dump(c, name):
+        ids = {d.id: d.label for d in rec.hooks[c.hook].dumps if d.phase == c.phase}
+        d = next(d for d in c.dumps if ids[d.id] == name)
+        if not d.ok:
+            raise RuntimeError(f"{sdir}: unreadable {rec.hooks[c.hook].name} {name} at frame {c.frame}")
+        return d.data
+
+    for c in stream:
+        if enter is not None and isinstance(c, recording.Frame) and c.index > enter.frame:
+            break
+        if not isinstance(c, recording.Call):
+            continue
+        hook = rec.hooks[c.hook].name
+        if hook == "mover_frame_b":
+            if c.phase == 0:
+                if struct.unpack_from("<Q", dump(c, "mv"))[0] - rec.image_base == FOLLOW_MOVER_VT:
+                    follow.add(c.seq)
+            elif c.seq in follow:
+                eyes[c.frame] = m4(dump(c, "cam"))
+                follow.remove(c.seq)
+            continue
+        # stream's data are mmap views and stay valid while the iterator is alive.
+        pairs.setdefault(hook, {}).setdefault(c.seq, {})[c.phase] = c
+        if hook == "wr_onenter" and c.phase == 0 and c.frame >= s0 and enter is None:
+            enter = c
+    if enter is None:
+        raise RuntimeError(f"{sdir}: no wr_onenter after script frame 0")
+    regs = lambda c: recording.regs(dump(c, "regs"))
+    inside = lambda pair, outer: (pair[0].tid == outer[0].tid and pair[0].qpc >= outer[0].qpc and
+                                  pair[1].qpc <= outer[1].qpc)
+    ent = pairs["wr_onenter"][enter.seq]
+    transitions = [p for p in pairs.get("TM_TransitionWallRun", {}).values()
+                   if 0 in p and 1 in p and p[0].frame == enter.frame and p[0].qpc <= enter.qpc and
+                   regs(p[1])["rax"] & 0xff]
+    if not transitions:
+        raise RuntimeError(f"{sdir}: wall entry {enter.frame} has no successful TransitionWallRun")
+    tm = max(transitions, key=lambda p: p[0].qpc)
+    hits = [p for p in pairs.get("tw_attach", {}).values()
+            if 0 in p and 1 in p and inside(p, tm) and regs(p[1])["rax"] & 0xff]
+    velocities = [p for p in pairs.get("wrx_movervel", {}).values()
+                  if 0 in p and 1 in p and inside(p, ent)]
+    if len(hits) != 1 or len(velocities) != 1:
+        raise RuntimeError(f"{sdir}: wall entry {enter.frame}: {len(hits)} wall hits, {len(velocities)} velocities")
+    r = regs(tm[0])
+    xf = m4(dump(enter, "xform"))
+    if abs(xf[2, 1]) > 0.01:
+        raise RuntimeError(f"{sdir}: hero not upright at wall entry (forward {xf[2, :3]})")
+    vec = lambda c, name: struct.unpack_from("<3f", dump(c, name))
+    data = bytes(dump(tm[0], "tmf"))
+    override = bytes(dump(tm[0], "ovr")).hex() if r["r8"] else "-"
+    args = [enter.frame - s0, data.hex(), hex(r["rdx"] & 0xffffffff), override,
+            hex(r["r9"] & 0xffffffff), struct.unpack_from("<f", dump(tm[0], "stk"), 0x28)[0],
+            *vec(hits[0][1], "p"), *vec(hits[0][1], "n"), *xf[3, :3],
+            *vec(velocities[0][1], "v"), *xf[2, [0, 2]], *eyes[enter.frame - 1][:, :3].flat]
+    out.write_text(" ".join(str(v) if isinstance(v, (str, int)) else f"{v:.9g}" for v in args) + "\n")
+
+
+def wallrun_seed(cfg: dict) -> list:
+    """swing_enter_wallrun / --enter-wallrun args, with the TM's vectors and its wall hit in the host frame."""
+    fields = msm2_wallrun(ROOT / cfg["msm2"]).read_text().split()
+    tm = bytearray.fromhex(fields[1])
+    direction, point = seed_transform(cfg)
+    # TM_TransitionWallRun's tm+0x700 overlay, matching wallrun_replay's WallRunEntryInput.
+    for off in (0, 0x40, 0x84, 0xa8, 0x404):
+        struct.pack_into("<3f", tm, off, *direction(np.array(struct.unpack_from("<3f", tm, off))))
+    struct.pack_into("<3f", tm, 0x10, *point(np.array(struct.unpack_from("<3f", tm, 0x10))))
+    override = fields[3]
+    if override != "-":
+        override = struct.pack("<3f", *direction(np.array(struct.unpack("<3f", bytes.fromhex(override))))).hex()
+    v = np.array(list(map(float, fields[6:])))
+    forward = direction(np.array([v[12], 0, v[13]]))
+    cam = v[14:].reshape(4, 3)
+    camera = np.vstack([*(direction(r) for r in cam[:3]), point(cam[3])])
+    return [int(fields[0]), tm.hex(), fields[2], override, fields[4], float(fields[5]),
+            *map(float, point(v[:3])), *map(float, direction(v[3:6])), *map(float, point(v[6:9])),
+            *map(float, direction(v[9:12])), float(forward[0]), float(forward[2]), *map(float, camera.flat)]
+
+
+def seeded_entry(meta: dict) -> tuple[int, str, np.ndarray] | None:
+    """Shown entry row/label/feet in GTA axes, from recorded attach or wall-run metadata."""
+    seed = meta.get("attach_seed")
+    label, off = "attach", 2
+    if seed is None:
+        seed, label, off = meta.get("wallrun_seed"), "wall-run", 12
+    if seed is None:
+        return None
+    return int(seed[0]), label, np.array([seed[off], -seed[off + 2], seed[off + 1]])
 
 
 def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
@@ -789,7 +916,8 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     """tse_game (`cmd`) on `pad` from start (x, y, z, heading) with the plugin's volumes, tuning and anim graph, the
     config's clock, weather, start (takeoff seed or perch) and MSM2's zip hands, and GTA's camera rotation (rx, rz) at the hand-over."""
     cond = f"{cfg['clock'][0]:02d}{cfg['clock'][1]:02d}_{cfg['weather']}"
-    seed = ["--enter-swing", *map(str, attach_seed(cfg))] if cfg.get("seed_attach") else \
+    seed = ["--enter-wallrun", *map(str, wallrun_seed(cfg))] if cfg.get("seed_wallrun") else \
+        ["--enter-swing", *map(str, attach_seed(cfg))] if cfg.get("seed_attach") else \
         ["--enter-jump", *map(str, takeoff_seed(cfg))] if cfg.get("seed_takeoff") else \
         ["--enter-perch", "0"] if cfg.get("start_perch") else []
     hands = zip_hands(cfg)
@@ -899,9 +1027,9 @@ def gta_side(sdir: Path, name: str, meta: dict, dts: list[float]) -> tuple[dict,
         # the row's step (the log row is after it; the MSM2 export's v(s) is its row's step too, sbs_diff), over the
         # time the row was stepped with: the pad's MSM2 frame time in traversal, GTA's own while GTA drives
         p, q = ([float(x[k]) for k in ("x", "y", "z")] for x in (prv, r))
-        if meta.get("attach_seed") and s == meta["attach_seed"][0]:
-            seed = meta["attach_seed"]
-            p = [seed[2], -seed[4], seed[3] + 1]
+        entry = seeded_entry(meta)
+        if entry and s == entry[0]:
+            p = entry[2] + [0, 0, 1]
         speed = math.dist(p, q) / (dts[s] if r["host"] != "gta" else float(r["dt"]))
         graph = graph_trace.gta(r)
         anim = f"graph {graph_trace.label(graph)}" if graph else f"clip {r['anim_clip']}"
@@ -916,8 +1044,9 @@ CAPTURE_SHOWN_MIN = 0.95  # video frames over the window's span per row
 def script_checks(gdir: Path, name: str, meta: dict, ss: list[int]) -> dict:
     """feelcheck's checks on the window's host frames, rows keyed by script frame."""
     rows, root = feelcheck.load(gdir / f"sbs_{name}", meta["padscript_start"]["frame"])
-    if meta.get("attach_seed"):
-        start = meta["attach_seed"][0]
+    entry = seeded_entry(meta)
+    if entry:
+        start = entry[0]
         # The setup teleport precedes the shown segment. Keep every subsequent state change and hand-back in
         # the checks; no camera/root step may be hidden inside the traversal segment.
         rows = {s: r for s, r in rows.items() if s >= start}
@@ -947,8 +1076,9 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
         ltitle, lshort = "Engine (tse_game): Trevor stand-in", "engine"
     gv, gt, latency_ms = gta_side(gdir, name, meta, msm2_dts(cfg))
     s_from = cfg["window"][0] if s_from is None else s_from
-    if meta.get("attach_seed"):
-        s_from = max(s_from, meta["attach_seed"][0])
+    entry = seeded_entry(meta)
+    if entry:
+        s_from = max(s_from, entry[0])
     s_to = cfg["window"][1] if s_to is None else s_to
     ss = [s for s in range(s_from, s_to) if s in mv and s in gv]
     if not ss:
@@ -983,8 +1113,8 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
             if extra:
                 d.text((x + 20, 80), extra, font=small, fill=(180, 200, 255))
         d.text((PW - 130, PH - 34), f"script frame {s}", font=small, fill=(255, 255, 255))
-        if meta.get("attach_seed"):
-            d.text((20, PH - 34), f"Seeded attach, row {meta['attach_seed'][0]}", font=small, fill=(255, 220, 120))
+        if entry:
+            d.text((20, PH - 34), f"Seeded {entry[1]}, row {entry[0]}", font=small, fill=(255, 220, 120))
         # strip chart: speed of both over the window, cursor at s
         y0, y1 = PH + 10, PH + STRIP - 20
         tx = lambda t: 60 + (t - s_from) / max(1, s_to - s_from) * (2 * PW - 80)
@@ -1005,7 +1135,8 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
                 ev.append([s, track[s][0], round(track[s][1], 1)])
         return ev
 
-    info = {"out": str(out), left: str(lsrc.relative_to(ROOT)), "frames": len(ss), "script_frames": [ss[0], ss[-1]],
+    info = {"out": str(out), left: str(Path("data") / lsrc.resolve().relative_to((ROOT / "data").resolve())),
+            "frames": len(ss), "script_frames": [ss[0], ss[-1]],
             "gta_latency_ms": round(latency_ms, 1), "events": {left: events(mt), "host": events(gt)},
             "checks": script_checks(gdir, name, meta, ss), "sheet": str(out.with_name(out.stem + "_sheet.png")),
             "camera_m": {k: [[t, round(tr[t][2], 2)] for t in ss[::30] if t in tr and tr[t][2] is not None]
@@ -1060,6 +1191,9 @@ def main() -> None:
     c.add_argument("hands", type=Path)
     c.add_argument("initanim", type=Path)
     c.add_argument("attach", type=Path)
+    w = sub.add_parser("msm2wallrun", help="First recorded wall-run transition and entry state (msm2_wallrun cache)")
+    w.add_argument("session", type=Path)
+    w.add_argument("out", type=Path)
     a = ap.parse_args()
     if a.cmd == "run":
         run(Path(a.config).resolve())
@@ -1067,6 +1201,8 @@ def main() -> None:
         probe(Path(a.config).resolve(), a.spots.resolve())
     elif a.cmd == "msm2rec":
         msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt, a.hands, a.initanim, a.attach)
+    elif a.cmd == "msm2wallrun":
+        msm2wallrun(a.session.resolve(), a.out)
     elif a.cmd == "engine":
         engine(a.tse_game, Path(a.session).resolve(), a.config, a.s_to)
     else:

@@ -8,15 +8,15 @@
     "z": 89.26,
     "heading": 3.1
   },
-  "spot_source": "sbs_spot.py --top 60 --refine 8 on head 1ed2fe51, the one spot of 156 that passes class, camera, wall and wall_gap: path 4.8 m mean, height 4.0 m, wall gap 0.4 m; tse_game jump 115, fall 132, swing 146, wall_run 217, jump 279 (Peter 115, 132, 153, WallRunMove 218, Jump 279)",
+  "spot_source": "Prior facade candidate from sbs_spot.py; seeded TransitionWallRun at Peter's row 218 now needs a new shared-head facade search. The recorded wall point/normal, TM arguments, mover velocity and camera move onto this spot; the shown wall-run follows the port's own probes, graph and camera.",
   "clock": [
     14,
     0
   ],
   "weather": "EXTRASUNNY",
   "window": [
-    153,
+    218,
     290
   ],
-  "seed_attach": true
+  "seed_wallrun": true
 }

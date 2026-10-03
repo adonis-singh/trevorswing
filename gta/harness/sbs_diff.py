@@ -102,10 +102,10 @@ def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
 
     mp = lambda s: sbs_host.gta_point(erows[s + 1], "p")
     hp = lambda s: np.array([float(hrows[s][k]) for k in ("x", "y", "z")]) - [0, 0, PED_ORIGIN]
-    seed = meta.get("attach_seed")
+    seed = sbs_host.seeded_entry(meta)
     # A seeded attach moves from the held roof to the recorded entry. Compare subsequent movement from that
     # supplied entry position, not from Trevor's held prefix (which is outside the shown segment).
-    hbase = np.array([seed[2], -seed[4], seed[3]]) if seed else hp(h - 1)
+    hbase = seed[2] if seed else hp(h - 1)
     m, g = {}, {}
     for s in range(h, end):
         er, hr = erows[s], hrows[s]
