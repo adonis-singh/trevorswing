@@ -11,10 +11,23 @@
 #include <exception>
 #include <stdexcept>
 #include <thread>
+#include <fstream>
+#include <sstream>
 #include <vector>
 struct Counter : tse::timer::TimerHost {uint64_t counter()override{return 0;}};
 int main(int argc,char** argv) try {
-    if(argc!=3)return 2;
+    if(argc!=3&&argc!=4)return 2;
+    tse::boot::WindowMessage postedReference{};bool havePostedReference=false;
+    if(argc==4){
+        std::ifstream input(argv[3]);
+        for(std::string line;std::getline(input,line);)if(line.starts_with("WindowPostedPeek found1 error3735928559 sameWindow1 bytes ")){
+            std::istringstream bytes(line.substr(line.find("bytes ")+6));unsigned value=0;
+            auto* out=reinterpret_cast<uint8_t*>(&postedReference);
+            for(unsigned i=0;i<sizeof postedReference;++i){if(!(bytes>>std::hex>>value)||value>255)return 2;out[i]=uint8_t(value);}
+            havePostedReference=true;
+        }
+        if(!havePostedReference||postedReference.message!=0x8017||!postedReference.window)return 2;
+    }
     tse::PlatformVideo video;tse::PlatformExecutor executor;tse::GraphicsDevice owner(video.instanceExtensions());
     const auto device=owner.handle();const auto uiThread=std::this_thread::get_id();unsigned paints=0;
     tse::boot::setWindowServices(&video,[&](auto operation){executor.invoke(std::move(operation));},[&](auto& window,uint32_t color){
@@ -51,11 +64,17 @@ int main(int argc,char** argv) try {
         const char16_t name[]=u"TrevorSwingNativeCreateContract",title[]=u"Native Window CPU Probe";
         const auto callback=tse::gtaAddr(0xf02a30);uint32_t requested=0;unsigned reject=0;
         bool positioning=false;uint64_t expectedAfter=0;
+        unsigned postedDispatches=0;
+        std::vector<tse::boot::PostedMessage> posted;
+        if(havePostedReference)tse::boot::setMessageSource([&](uint32_t timeout){
+            check(timeout==0);auto ready=std::move(posted);posted.clear();return ready;
+        });
         std::vector<uint32_t> messages;
         const auto requestingThread=std::this_thread::get_id();
         tse::boot::setExternalCallback(callback,[&](auto& r){
             check(std::this_thread::get_id()==requestingThread);check((r.gpr[4]&15)==8);
             const auto handle=r.gpr[1],data=r.gpr[9];const auto message=uint32_t(r.gpr[2]);messages.push_back(message);
+            if(message==0x8017){++postedDispatches;r.gpr[0]=r.gpr[8]^r.gpr[9];return;}
             if(message==0x81||message==1) {
                 check(read.template operator()<uint32_t>(data,48)==requested);
                 check(read.template operator()<uint32_t>(data,72)==((requested&0xc00000)?0x100u:0));
@@ -136,13 +155,33 @@ int main(int argc,char** argv) try {
             hostSetLastError(0xdeadbeef);const auto beforeFocus=messages;
             check(invoke(0x5121964,handle)==handle&&hostGetLastError()==0xdeadbeef&&messages==beforeFocus);
             bool refused=false;try{tse::boot::setWindowServices(nullptr);}catch(const std::logic_error&){refused=true;}check(refused);
+            tse::boot::WindowMessage postedMessage{};
+            if(havePostedReference){
+                postedMessage=postedReference;postedMessage.window=handle;
+                posted.push_back({uint32_t(hostGetCurrentThreadId()),postedMessage});
+                put((void*)rsp,0x28,uint32_t(1));
+                tse::boot::WindowMessage outputMessage{};const auto beforeDispatches=postedDispatches;
+                hostSetLastError(0xdeadbeef);
+                check(invoke(0x512191c,(uint64_t)&outputMessage)==1&&hostGetLastError()==0xdeadbeef);
+                check(!std::memcmp(&outputMessage,&postedMessage,sizeof postedMessage)&&postedDispatches==beforeDispatches);
+                check(invoke(0x51219b4,(uint64_t)&outputMessage)==0&&hostGetLastError()==0xdeadbeef);
+                check(invoke(0x5121814,(uint64_t)&outputMessage)==(postedMessage.wparam^postedMessage.lparam));
+                check(hostGetLastError()==0xdeadbeef&&postedDispatches==beforeDispatches+1&&messages.back()==0x8017);
+                outputMessage.window=0;
+                check(invoke(0x5121814,(uint64_t)&outputMessage)==0&&hostGetLastError()==0xdeadbeef&&postedDispatches==beforeDispatches+1);
+            }
             check(invoke(0x512180c,handle)==1);check(messages[messages.size()-2]==2&&messages.back()==0x82);
+            if(havePostedReference){
+                hostSetLastError(0xdeadbeef);const auto beforeDispatches=postedDispatches;
+                check(invoke(0x5121814,(uint64_t)&postedMessage)==0&&hostGetLastError()==1400&&postedDispatches==beforeDispatches);
+            }
             const auto afterDestroy=rect;check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==0&&hostGetLastError()==1400);check(rect==afterDestroy);
             check(invoke(0x51219a4,handle,9)==0&&hostGetLastError()==1400);
             check(invoke(0x5121964,handle)==0&&hostGetLastError()==1400);
             check(invoke(0x51219c4,handle)==0&&hostGetLastError()==1400);
         }
         tse::boot::setExternalCallback(callback,{});
+        if(havePostedReference)tse::boot::setMessageSource({});
     }catch(...){failure=std::current_exception();}done=true;});
     while(!done)executor.pump(10);
     worker.join();if(failure)std::rethrow_exception(failure);

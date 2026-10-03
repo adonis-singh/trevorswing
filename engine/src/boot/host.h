@@ -121,6 +121,8 @@ uint32_t hostXInputGetState(uint64_t user,uint64_t output);
 uint32_t hostXInputSetState(uint64_t user,uint64_t input);
 uint32_t hostWaitMessage();
 uint32_t hostPeekMessage(uint64_t output,uint64_t window,uint64_t minimum,uint64_t maximum,uint64_t rsp);
+uint32_t hostTranslateMessage(uint64_t input);
+uint64_t hostDispatchMessage(uint64_t input);
 uint64_t hostCreateWindowExW(uint64_t extended,uint64_t className,uint64_t title,uint64_t style,uint64_t rsp);
 uint64_t hostGetClientRect(uint64_t handle,uint64_t output);
 uint64_t hostGetWindowRect(uint64_t handle,uint64_t output);

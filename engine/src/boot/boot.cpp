@@ -454,6 +454,7 @@ ThreadStart enterMainThread() {
 }
 uint8_t* processThreadTls() { return gThreads[0]->tls.get(); }
 uint64_t hostGetCurrentThreadId() { return gCurrent->id; }
+void validateMessageWindow(uint64_t handle);
 
 uint32_t hostWaitMessage() {
     const auto source=messageSource();
@@ -473,8 +474,7 @@ uint32_t hostPeekMessage(uint64_t output,uint64_t window,uint64_t minimum,uint64
     if(!output||window||uint32_t(minimum)||uint32_t(maximum)||remove>1)
         throw std::invalid_argument("boot: unsupported filtered/flagged PeekMessage request");
     pollMessages(messageSource(),0);
-    if(const auto* message=gCurrent->messages.front();message&&message->window)
-        throw std::logic_error("boot: native window-message validation remains required");
+    if(const auto* message=gCurrent->messages.front();message&&message->window)validateMessageWindow(message->window);
     if(!gCurrent->messages.peek(reinterpret_cast<void*>(output),remove))return 0;
     // Original posted-thread-message probe: successful null-HWND peek leaves1400.
     // Window-message validation/error semantics are not inferred from that edge.
@@ -1442,12 +1442,18 @@ struct NativeWindow {
     uint64_t procedure,parent,module;
     uint32_t style,extended;
     bool paintPending=true;
+    Thread* owner=gCurrent;
 };
 std::map<uint64_t,std::unique_ptr<NativeWindow>> gWindows;
 NativeWindow* windowOf(uint64_t handle) {
     const auto found=gWindows.find(handle);
     if(found==gWindows.end()){hostSetLastError(1400);return nullptr;}
     return found->second.get();
+}
+void validateMessageWindow(uint64_t handle) {
+    auto* window=windowOf(handle);
+    if(!window)throw std::invalid_argument("boot: posted message refers to a dead native window");
+    if(window->owner!=gCurrent)throw std::logic_error("boot: foreign-thread message dispatch remains required");
 }
 uint64_t windowMessage(uint64_t handle,uint32_t message,uint64_t wparam,uint64_t lparam) {
     auto* window=windowOf(handle);if(!window)return 0;
@@ -1456,6 +1462,21 @@ uint64_t windowMessage(uint64_t handle,uint32_t message,uint64_t wparam,uint64_t
     alignas(16)std::array<uint8_t,0x20000> stack{};
     const auto rsp=(uint64_t)stack.data()+stack.size()-0x100+8;
     return runCallback(rsp,window->procedure,handle,message,wparam,lparam);
+}
+uint32_t hostTranslateMessage(uint64_t input) {
+    const auto message=rd<WindowMessage>(input);
+    // Original WM_APP probe: non-keyboard translation returns0/preserves error.
+    // Key/text and other system-message cases require their own native contracts.
+    if(message.message<0x8000)throw std::logic_error("boot: system/key message translation remains required");
+    return 0;
+}
+uint64_t hostDispatchMessage(uint64_t input) {
+    const auto message=rd<WindowMessage>(input);
+    if(message.message<0x8000)throw std::logic_error("boot: system/timer/paint message dispatch remains required");
+    if(!message.window)return 0; // Measured thread-message edge, no callback/error mutation.
+    auto* window=windowOf(message.window);if(!window)return 0;
+    validateMessageWindow(message.window);
+    return windowMessage(message.window,message.message,message.wparam,message.lparam);
 }
 void releaseWindow(uint64_t handle) {
     auto found=gWindows.find(handle);if(found==gWindows.end())return;
