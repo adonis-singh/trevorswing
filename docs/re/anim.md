@@ -72,6 +72,21 @@ the entity joints 0x292bff0/0x292c040. Test `pose_oracle`: random command trees 
 traversal animset (all four blend modes, mirrors, empties, flags) on hero_spiderman_body, built and run by the
 exe's own functions in-process and by the port; local joints, mask, hashes, model matrices and flags compared.
 
+## Root motion interpreter
+
+`Graph::RootMotion` follows RootDelta 0x28cbdd0: clamp the start to zero and the end to duration - 1e-4;
+when the two requested times differ by at most 1e-4, clamp both to the start. AnimInstance_RootMotion
+0x28d79e0 emits a 0x2000-byte command buffer (stack depth 0x32) through EvaluateAt 0x28db610, finishes it,
+then runs 0x2936380 in mode 2. Both loop counters are zero during EvaluateAt (0x28db79d).
+
+The interpreter and its dispatch 0x29374b0 are lifted with the pose VM by `re/pose/lift.sh`.
+`pose::Clip` exposes the install's DAT1 motion section 0xE08AA35F at record +0x68, frames at +0x34 and fps
+at +0x40; a motion track with records sets flag 0x8000000, and flag 0x10 also sets bit 23, as in
+AnimClip_Init 0x28b6a50. `pose::RootMotion` reads quaternion xyzw at output +4 and translation at +0x14.
+No baked root tracks are used. `pose_oracle` also compares these 28 bytes with the exe's interpreter on
+each random command tree; `animgraph` compares RootDelta calls with their recorded instance/blob inputs
+bit for bit.
+
 ## Pose emission (ported in `ag::Graph::Evaluate` / `InstancePose`)
 
 | RVA | Name | Role | Confidence |

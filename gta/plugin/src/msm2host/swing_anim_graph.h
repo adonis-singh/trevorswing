@@ -81,6 +81,10 @@ public:
                                                 float t1) const override;
     msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const override;
     std::optional<msm2::Mat4> posedJoint(uint32_t hash) const override;
+    // Entity-space matrices in MSM2 axes, row-vector convention, indexed by Pose::hashes (helpers included).
+    // Null until the entity's first pose is ready. The renderer applies the model's inverse binds by hash.
+    const msm2::pose::Pose* nativePose() const { return pose_ ? &*pose_ : nullptr; }
+    const msm2::pose::Pose* previousNativePose() const { return previous_ ? &*previous_ : nullptr; }
 
     // TrickAnim: HostAirTrick's clips on the hero graph. The entity of a request is its instance handle.
     bool hasGraph() override { return true; }
@@ -146,7 +150,7 @@ private:
     msm2::animgraph::Clips clips_;
     // The entity's pose (entity +0xd8, AnimTreeEvaluateJob 0x2922830): the pose VM on the commands of the advance
     // before the latest one; pose_ is empty until two advances ran.
-    std::optional<msm2::pose::Pose> pose_, next_;
+    std::optional<msm2::pose::Pose> pose_, next_, previous_;
     std::vector<msm2::anim::SwingAnimEntry> list_;
     // MSM2 globals 0xb24b668 (selection) and 0xc149df8 (the game-wide xorshift128, here only InitAnim's).
     msm2::anim::SwingAnimSelectState select_{};
