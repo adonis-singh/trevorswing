@@ -9,6 +9,78 @@
 #include "vk_msm2_lighting.h"
 
 using namespace tse::vk;
+namespace {
+void uber(Programs& gpu,const LightingPrograms& programs,LightingQueue& tiles,uint32_t w,uint32_t h,
+          std::mt19937& rng,size_t& checks,size_t& differences) {
+    UberLightingQueue queue(gpu,tiles);
+    std::vector<uint32_t> gb0(size_t(w)*h*2),gb1(gb0.size()),world(296),materials(132*24),lookup(33,UINT32_MAX);
+    for(size_t p=0;p<size_t(w)*h;++p) {
+        gb0[p*2]=rng();gb0[p*2+1]=(rng()%3==0?6u:rng()%8)<<29|(rng()%8)<<22;
+        gb1[p*2+1]=(rng()%17==0?65535u:rng()%132)<<16;
+    }
+    for(uint32_t m=0;m<128;++m) {
+        const uint32_t shift=(m&3)*8;
+        lookup[m/4]=(lookup[m/4]&~(255u<<shift))|(((m*37)%128)<<shift);
+    }
+    std::vector<uint8_t> bytes0(gb0.size()*4),bytes1(gb1.size()*4);
+    std::memcpy(bytes0.data(),gb0.data(),bytes0.size());std::memcpy(bytes1.data(),gb1.data(),bytes1.size());
+    Programs::Image image0{{1,118},VK_FORMAT_R32G32_UINT,VK_IMAGE_VIEW_TYPE_2D,w,h,1,1,1,&bytes0};
+    Programs::Image image1{{1,119},VK_FORMAT_R32G32_UINT,VK_IMAGE_VIEW_TYPE_2D,w,h,1,1,1,&bytes1};
+    auto texture0=gpu.createTexture(image0),texture1=gpu.createTexture(image1);
+    image0.resident=texture0.get();image1.resident=texture1.get();
+    using K=Programs::BufferKind;
+    Programs::Resources inputs;inputs.images={image0,image1};
+    inputs.buffers={{{0,6},K::Uniform,&world},{{1,102},K::UniformTexel,&materials}};
+    for(uint32_t mode=0;mode<2;++mode) {
+        if(mode)std::fill(lookup.begin(),lookup.end(),UINT32_MAX); // stale nonempty flags and counters must disappear
+        const auto before=gpu.stats();
+        gpu.beginBatch();classifyLighting(gpu,programs,tiles,inputs);
+        auto flagsInput=inputs;flagsInput.buffers.clear();
+        classifyUberLighting(gpu,programs,tiles,queue,flagsInput,lookup);gpu.endBatch();
+        if(gpu.stats().imageUploads!=before.imageUploads||gpu.stats().imageReadbacks!=before.imageReadbacks||
+           gpu.stats().bufferReadbacks!=before.bufferReadbacks)throw std::runtime_error("Uber flags CPU round trip");
+        std::array<std::vector<uint32_t>,1> actual;std::vector<uint32_t> depth;
+        gpu.readTargets(*queue.flags,actual,depth);
+        std::vector<std::array<uint32_t,4>> masks(size_t(tiles.tilesX)*tiles.tilesY);
+        for(uint32_t y=0;y<h;++y)for(uint32_t x=0;x<w;++x) {
+            const size_t p=size_t(y)*w+x;const uint32_t kind=gb0[p*2+1]>>29,material=gb1[p*2+1]>>16;
+            if(kind!=6||!(gb0[p*2+1]&0x1c00000)||material==65535)continue;
+            const uint32_t shader=(lookup[material/4]>>((material&3)*8))&255;
+            if(shader!=255)masks[size_t(y/8)*tiles.tilesX+x/8][shader/32]|=1u<<(shader&31);
+        }
+        constexpr std::array<std::array<uint32_t,2>,4> quadrants{{{0,1},{1,1},{1,0},{0,0}}};
+        for(uint32_t y=0;y<tiles.tilesY;++y)for(uint32_t x=0;x<tiles.tilesX;++x)for(size_t i=0;i<4;++i) {
+            ++checks;differences+=actual[0][size_t(y*2+quadrants[i][1])*tiles.tilesX*2+x*2+quadrants[i][0]]!=
+                                 masks[size_t(y)*tiles.tilesX+x][i];
+        }
+        for(uint32_t offset:{0u,24u,56u,120u})for(uint32_t count:{8u,3u,0u})for(bool cropped:{false,true}) {
+            const uint32_t origin=cropped?1:0,minX=origin,minY=origin;
+            const uint32_t maxX=cropped?std::max(1u,tiles.tilesX-1):tiles.tilesX;
+            const uint32_t maxY=cropped?std::max(1u,tiles.tilesY-1):tiles.tilesY;
+            const std::array<uint32_t,12> batch{count,0,offset,128,origin,origin,0,0,minX,minY,maxX,maxY};
+            const auto beforeQueue=gpu.stats();
+            gpu.beginBatch();buildUberLightingQueues(gpu,programs,queue,batch,(tiles.tilesX+7)/8,(tiles.tilesY+7)/8);gpu.endBatch();
+            if(gpu.stats().imageReadbacks!=beforeQueue.imageReadbacks||gpu.stats().bufferReadbacks!=beforeQueue.bufferReadbacks)
+                throw std::runtime_error("Uber append CPU round trip");
+            for(uint32_t i=0;i<8;++i) {
+                std::array<uint32_t,4> arguments{};gpu.readBuffer(*queue.dispatch[i],arguments);
+                std::vector<uint32_t> expected;
+                if(i<count)for(uint32_t y=minY;y<maxY;++y)for(uint32_t x=minX;x<maxX;++x) {
+                    const uint32_t shader=offset+i;
+                    if(!(masks[size_t(y)*tiles.tilesX+x][shader/32]&(1u<<(shader&31))))continue;
+                    const uint32_t entry=x|y<<12;expected.push_back(entry);expected.push_back(entry|2048);
+                }
+                if(arguments[0]>size_t(tiles.tilesX)*tiles.tilesY*2)throw std::runtime_error("Uber append overrun");
+                std::vector<uint32_t> work(size_t(tiles.tilesX)*tiles.tilesY*2);gpu.readBuffer(*queue.work[i],work);
+                work.resize(arguments[0]);std::sort(work.begin(),work.end());std::sort(expected.begin(),expected.end());
+                checks+=5;differences+=work!=expected;differences+=arguments[0]!=expected.size();
+                differences+=arguments[1]!=1;differences+=arguments[2]!=1;differences+=arguments[3]!=0;
+            }
+        }
+        if(mode&&gpu.stats().pipelineBuilds!=before.pipelineBuilds)throw std::runtime_error("Uber rebuilds warm pipelines");
+    }
+}
+}
 int main() {
     const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
     const LightingPrograms programs(install, "data/engine/cache/msm2_programs");
@@ -111,7 +183,8 @@ int main() {
             }
             if (mode && gpu.stats().pipelineBuilds!=builds) throw std::runtime_error("queue rebuilds cached pipelines");
         }
-        std::printf("%ux%u: CPU half/tile/queue + GPU indirect, cumulative %zu checks / %zu differences\n",w,h,checks,differences);
+        uber(gpu,programs,queue,w,h,rng,checks,differences);
+        std::printf("%ux%u: CPU half/tile/queue/Uber masks+8-array append + GPU indirect, cumulative %zu checks / %zu differences\n",w,h,checks,differences);
     }
     std::printf(differences?"FAIL\n":"PASS\n");
     return differences?1:0;

@@ -278,7 +278,20 @@ uint32_t recordHeroFrame(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrame
     std::erase_if(lighting.storageImages,own);std::erase_if(lighting.residentImages,own);
     lighting.buffers.push_back({{1,102},Programs::BufferKind::UniformTexel,&frame.materials});
     lighting.residentImages.push_back({{1,99},&resident.shadow->colour[0]});
-    lightHeroFrame(gpu,resident.lightingPrograms,resident.lighting,*resident.gbuffer,lighting,subsurface);
+    std::vector<const std::vector<uint32_t>*> materialPrograms(frame.materials.size()/24);
+    size_t materialBase=0;
+    for(const auto& part:hero.parts) {
+        for(const auto& material:part.materials) {
+            if(materialBase>=materialPrograms.size())throw std::invalid_argument("MSM2 suit material index absent from frame");
+            if(!material.path.empty())materialPrograms[materialBase]=&material.lighting;
+            ++materialBase;
+        }
+    }
+    for(const auto& draw:additional) {
+        if(draw.materialIndex>=materialPrograms.size())throw std::invalid_argument("MSM2 additional material index absent from frame");
+        materialPrograms[draw.materialIndex]=&draw.material->lighting;
+    }
+    lightHeroFrame(gpu,resident.lightingPrograms,resident.lighting,*resident.gbuffer,lighting,subsurface,materialPrograms);
     compositeHero(gpu,resident.lighting.outputs[0]->colour[0],resident.gbuffer->depth,worldHdr,worldDepth,frame.reversedDepth);
     return drawn;
 }

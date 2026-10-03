@@ -426,6 +426,7 @@ VkOracle::Resources Bind(Scene& s, std::vector<uint32_t> (&out)[kOutputs], std::
               im(120, VK_FORMAT_R32_UINT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.gb2Tex),
               im(66, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.aoSsr),
               im(115, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.ssr),
+              im(53, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.shadowPrepass),
               im(86, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kW, kH, 1, 1, &s.ssgi),
               im(107, VK_FORMAT_R8_UNORM, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 128, 128, 128, 1, &s.noise),
               im(64, VK_FORMAT_D32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, kShadow, kShadow, 1, 1, &s.atlas),
@@ -799,9 +800,17 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
   const LightingPrograms programs(install,"data/engine/cache/msm2_programs");
   HeroLighting lighting(gpu,kW,kH,VK_FORMAT_R32G32B32A32_SFLOAT);
   auto gbuffer=createHeroTargets(gpu,kW,kH);
+  const msm2::assets::Archives archives(install);
+  const auto graph=msm2::programs::CachedTranslate("data/engine/cache/msm2_programs",
+      msm2::programs::GraphLightingProgram(archives,
+      "materialgraph/visualeffects/global/equipment/gbl_webline_spline_core/gbl_webline_spline_core.materialgraph"));
+  const std::vector<uint32_t> generic;
   size_t checks=0,differences=0,tested=0;
-  for(bool subsurface:{false,true})for(const Case& c:cases) {
+  for(uint32_t uberMode:{0u,1u,2u})for(bool subsurface:{false,true})for(const Case& c:cases) {
     Scene scene=Build(c,1);
+    std::vector<const std::vector<uint32_t>*> materialPrograms;
+    if(uberMode==1)materialPrograms={&generic,&generic,&generic,&generic};
+    if(uberMode==2)materialPrograms={&generic,&graph,nullptr,&graph};
     std::vector<uint32_t> expected[kOutputs];
     std::vector<uint32_t> expectedHair;
     auto direct=Bind(scene,expected,nullptr);
@@ -841,8 +850,35 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
       }
       gpu.compute(kind==1&&subsurface?programs.subsurface:programs.apply[kind],uint32_t(scene.work.size()),direct);
     }
+    auto finalColour=expected[0];
+    if(uberMode) {
+      std::vector<uint32_t> lookup{uberMode==1?0u:0x01ff0100u};
+      for(uint32_t shader=0;shader<(uberMode==1?1u:2u);++shader) {
+        scene.work.clear();
+        for(uint32_t y=0;y<kTilesY;++y)for(uint32_t x=0;x<kTilesX;++x) {
+          bool any=false;
+          for(uint32_t dy=0;dy<8;++dy)for(uint32_t dx=0;dx<8;++dx) {
+            const size_t pixel=size_t(y*8+dy)*kW+x*8+dx;
+            const uint32_t kind=scene.gb0[pixel*2+1]>>29,material=scene.gb1[pixel*2+1]>>16;
+            any|=kind==6&&(scene.gb0[pixel*2+1]&0x1c00000)&&material<4&&
+                 ((lookup[0]>>((material&3)*8))&255)==shader;
+          }
+          if(any) {const uint32_t entry=x|y<<12;scene.work.push_back(entry);scene.work.push_back(entry|2048);}
+        }
+        direct=Bind(scene,expected,nullptr);
+        std::vector<uint32_t> batch{uberMode==1?1u:2u,shader,0,uberMode==1?1u:2u,0,0,0,0,0,0,kTilesX,kTilesY};
+        for(auto& buffer:direct.buffers)if(buffer.at.set==0&&buffer.at.binding==2)buffer.data=&batch;
+        direct.buffers.push_back({{1,52},Programs::BufferKind::UniformTexel,&lookup});
+        for(size_t i=0;i<direct.storageImages.size();++i) {
+          auto& output=direct.storageImages[i];const uint32_t shift=i>=3?uint32_t(i-2):0;
+          output.width=kW>>shift;output.height=kH>>shift;output.initial=&expected[i];
+        }
+        direct.storageImages.push_back({{5,6},VK_FORMAT_R32G32B32A32_SFLOAT,kW,kH,&finalColour,&finalColour});
+        gpu.compute(shader?graph:programs.uber,uint32_t(scene.work.size()),direct);
+      }
+    }
     // Original blur gets the actual preceding pass outputs, not independent random SSS fixtures.
-    selectTiles(1u<<1);
+    selectTiles(0x42);
     auto blur=Bind(scene,expected,nullptr);
     std::erase_if(blur.images,[](const auto& image) {
       return image.at.binding==0||image.at.binding==1||image.at.binding==3||image.at.binding==4||
@@ -857,8 +893,9 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
                             kW>>shift,kH>>shift,1,1,1,&outputBytes[i]});
     }
     blur.images.push_back({{1,1},VK_FORMAT_R32_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,kW,kH,1,1,1,&scene.depthTex});
-    blur.storageImages.resize(1);blur.storageImages[0].initial=&expected[0];
+    blur.storageImages.resize(1);blur.storageImages[0].data=&finalColour;blur.storageImages[0].initial=&finalColour;
     gpu.compute(programs.skinBlur,uint32_t(scene.work.size()),blur);
+    expected[0]=std::move(finalColour);
     // Resident scene input textures/buffers remain allocated outside the frame's command buffer.
     auto resident=Bind(scene,expected,nullptr);resident.storageImages.clear();
     std::vector<std::unique_ptr<Programs::DeviceBuffer>> buffers;
@@ -882,7 +919,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
       gpu.copySurface(source,gbuffer->colour[size_t(target)]);
     }
     const auto before=gpu.stats();
-    gpu.beginBatch();lightHeroFrame(gpu,programs,lighting,*gbuffer,resident,subsurface);gpu.endBatch();
+    gpu.beginBatch();lightHeroFrame(gpu,programs,lighting,*gbuffer,resident,subsurface,materialPrograms);gpu.endBatch();
     if(gpu.stats().imageReadbacks!=before.imageReadbacks || gpu.stats().bufferReadbacks!=before.bufferReadbacks ||
        gpu.stats().imageUploads!=before.imageUploads || gpu.stats().submissions!=before.submissions+1)
       Fail("native full-frame lighting performed CPU round trip");
@@ -907,7 +944,7 @@ int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cas
     gpu.readTargets(*lighting.hairMask,hair,ignored);
     for(size_t word=0;word<expectedHair.size();++word)++checks,different+=hair[0][word]!=expectedHair[word];
     ++tested;differences+=different;
-    std::printf("native deferred+SSS %-10s %-10s: %zu differences\n",subsurface?"Subsurface":"Skin",c.name,different);
+    std::printf("native deferred+SSS Uber%u %-10s %-10s: %zu differences\n",uberMode,subsurface?"Subsurface":"Skin",c.name,different);
   }
   std::printf("native full-frame: %zu cases/%zu words/%zu differences\n%s\n",tested,checks,differences,differences?"FAIL":"PASS");
   return differences?1:0;

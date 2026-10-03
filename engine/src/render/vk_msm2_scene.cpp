@@ -115,7 +115,8 @@ HeroScene::HeroScene(Programs& gpu,const msm2::assets::Archives& archives,const 
         texture(binding,format,view,asset->width,asset->height,asset->layers,asset->mips,asset->data);
     const std::vector<uint8_t> zero(8);
     for(uint32_t b:{115u,86u,50u})texture(b,VK_FORMAT_R16G16B16A16_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,1,1,1,1,zero);
-    for(uint32_t b:{49u,87u})texture(b,VK_FORMAT_R32_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,1,1,1,1,std::vector<uint8_t>(4));
+    // 2ab7117 binds native null at t53 when the optional Uber shadow record is absent.
+    for(uint32_t b:{49u,53u,87u})texture(b,VK_FORMAT_R32_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,1,1,1,1,std::vector<uint8_t>(4));
     texture(51,VK_FORMAT_R16G16_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,1,1,1,1,std::vector<uint8_t>(4));
     for(uint32_t b:{59u,81u})texture(b,VK_FORMAT_R32_UINT,VK_IMAGE_VIEW_TYPE_2D_ARRAY,1,1,1,1,std::vector<uint8_t>(4));
     texture(69,VK_FORMAT_R8G8B8A8_UNORM,VK_IMAGE_VIEW_TYPE_2D,1,1,1,1,std::vector<uint8_t>(4));
