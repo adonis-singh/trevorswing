@@ -27,6 +27,12 @@ struct DodgeStartConfig {
   float counterDamageImmunityTime;  // +b0
   float persistTimes[5];  // +c8 default standard/good/melee/under slam/jump off target
 };
+struct DodgeManagerConfig {
+  DodgeStartConfig start;
+  float recoveryCap;  // HeroDodgeConfig+b4 MaxDodgeEndDamageImmunityTime
+};
+// Numeric fields consumed by Start/Continue: HeroDodgeConfig defaults1f1e2f0 and PersistTimes1f1ef30.
+DodgeManagerConfig DodgeManagerConfigDefaults();
 struct DodgeStartDecision {
   uint32_t mode;
   uint8_t flags[6];  // native1088a70's10-byte output; Start reads+4/+5/+6/+8/+9

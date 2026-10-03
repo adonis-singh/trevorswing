@@ -105,6 +105,15 @@ DodgeConfig LoadDodgeConfig(const assets::Archives& archives) {
   if (config.type != "HeroDodgeConfig") throw std::runtime_error("HeroDodgeConfig: unexpected asset type");
   object(config.content);
   DodgeConfig out{};
+  out.manager = DodgeManagerConfigDefaults();
+  number(out.manager.start.airDodgeCooldown, config.content, "AirDodgeCooldown");
+  number(out.manager.start.counterDamageImmunityTime, config.content, "CounterDodgeDamageImmunityTime");
+  number(out.manager.recoveryCap, config.content, "MaxDodgeEndDamageImmunityTime");
+  if (const auto* persist = config.content.find("PersistTimes")) {
+    object(*persist);
+    constexpr const char* fields[] = {"DefaultStandardDodge", "DefaultGoodDodge", "MeleeDodge", "DodgeUnderSlam", "JumpOffTarget"};
+    for (size_t i = 0; i < std::size(fields); ++i) number(out.manager.start.persistTimes[i], *persist, fields[i]);
+  }
   constexpr const char* jumps[] = {"DodgeJumpDefault", "DodgeJumpFromPerch", "DodgeJumpFromWall", "DodgeJumpOver",
       "DodgeJumpOffTarget", "DodgeJumpOffTargetNeutralInput", "DodgeJumpOffTargetAir", "DodgeJumpOffTargetNeutralInputAir"};
   constexpr const char* airs[] = {"DodgeJumpFromAir", "DodgeCounterFromAirStrafe", "DodgeCounterFromAirAway"};

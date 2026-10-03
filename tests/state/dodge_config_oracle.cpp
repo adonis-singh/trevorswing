@@ -88,6 +88,7 @@ MSABI void setName(uint8_t* record, const char* name, uint32_t length, uint32_t 
   env.SetName(record, {name, length}, hash, allocator);
 }
 MSABI void* config(void* settings) { need(settings == c.settings); ++c.queries; return c.config; }
+MSABI bool otherConfigDefaults(void*) { return true; }
 uint64_t rng = 0x5bcc51ba5a8e731dull;
 uint64_t next() {
   uint64_t z = (rng += 0x9e3779b97f4a7c15ull);
@@ -116,6 +117,37 @@ int main() {
   using Select = void* (MSABI *)(void*, int32_t);
   using Hash = uint32_t (MSABI *)(const char*, uint32_t);
   using Type = int32_t (MSABI *)(void*, uint8_t, const void*, float, bool);
+  // Run the original manager-numeric prefix through both PersistTimes virtual calls. Unrelated ConfigBase
+  // and window defaults are boundaries; resume at its original epilogue before the unrelated entries.
+  oracle.exe.patch_jump(0x2f3e570, reinterpret_cast<const void*>(otherConfigDefaults));
+  oracle.exe.patch_jump(0x1f1e49f, oracle.exe.at(0x1f1eaae));
+  const void* windowDefaults[14]{};
+  const void* persistDefaults[14]{};
+  for (auto& slot : windowDefaults) slot = reinterpret_cast<const void*>(otherConfigDefaults);
+  for (auto& slot : persistDefaults) slot = reinterpret_cast<const void*>(otherConfigDefaults);
+  persistDefaults[10] = oracle.exe.at(0x1f1ef30);
+  const DodgeManagerConfig managerDefaults = DodgeManagerConfigDefaults();
+  const float expectedManager[] = {managerDefaults.start.airDodgeCooldown,
+      managerDefaults.start.counterDamageImmunityTime, managerDefaults.recoveryCap,
+      managerDefaults.start.persistTimes[0], managerDefaults.start.persistTimes[1],
+      managerDefaults.start.persistTimes[2], managerDefaults.start.persistTimes[3],
+      managerDefaults.start.persistTimes[4]};
+  constexpr uint32_t managerOffsets[] = {0x50, 0xb0, 0xb4, 0xc8, 0xcc, 0xd0, 0xd4, 0xd8};
+  for (uint32_t test = 0; test < 200000; ++test) {
+    for (auto& byte : c.config) byte = uint8_t(next());
+    put(c.config + 0x30, static_cast<const void*>(windowDefaults));
+    put(c.config + 0xc0, static_cast<const void*>(persistDefaults));
+    const bool result = oracle.fn<Default>(0x1f1e2f0)(c.config);
+    ++checked;
+    if (!result && failed++ < 8) std::printf("FAIL manager defaults return case%u\n", test);
+    for (size_t i = 0; i < std::size(managerOffsets); ++i) {
+      float native;
+      std::memcpy(&native, c.config + managerOffsets[i], 4);
+      ++checked;
+      if (std::bit_cast<uint32_t>(native) != std::bit_cast<uint32_t>(expectedManager[i]) && failed++ < 8)
+        std::printf("FAIL manager defaults case%u field%x\n", test, managerOffsets[i]);
+    }
+  }
   for (uint32_t test = 0; test < 200000; ++test) {
     for (size_t kind = 0; kind < 3; ++kind) {
       c.size = sizes[kind];

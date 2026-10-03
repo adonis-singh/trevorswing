@@ -3,6 +3,9 @@
 #include <cstring>
 
 namespace msm2::state {
+DodgeManagerConfig DodgeManagerConfigDefaults() {
+  return {{2.0f, 0.8f, {0.0f, 0.2f, 0.4f, 0.6f, 0.4f}}, 0.1f};
+}
 int32_t DodgeType(const DodgeTypeInput& in, DodgeTypeEnv& env) {
   // vcomiss0,contactTime/setb: unordered contact counts as grounded; stick's je counts unordered as zero.
   const bool grounded = !(0.0f >= in.contactTime);

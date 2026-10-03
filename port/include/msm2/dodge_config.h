@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include "msm2/assets.h"
+#include "msm2/dodge_manager.h"
 #include "msm2/state_transition_jump.h"
 
 namespace msm2::state {
@@ -37,6 +38,7 @@ struct DodgeTypeInput {
 int32_t DodgeType(const DodgeTypeInput& in, DodgeTypeEnv& env);
 
 struct DodgeConfig {
+  DodgeManagerConfig manager;
   // Native578..c78: default, perch, wall, over, target, neutral target, air target, neutral air target.
   std::array<DodgeJumpEntry, 8> jump;
   // Natived80/e58/f30: from air, counter strafe, counter away.
@@ -44,6 +46,6 @@ struct DodgeConfig {
   const DodgeEntry& entry(int32_t type) const;
   static uint32_t entryClass(int32_t type);
 };
-// Reads only the Jump/Air entries used by TransitionJump; other HeroDodgeConfig systems remain separate.
+// Start/Continue manager numerics and the Jump/Air entries; other HeroDodgeConfig systems remain separate.
 DodgeConfig LoadDodgeConfig(const assets::Archives& archives);
 }  // namespace msm2::state
