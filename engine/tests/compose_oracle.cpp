@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "../../tests/math/pe.h"
+#include "gta_dump.h"
 #include "tse/anim.h"
 #include "tse/compose.h"
 
@@ -20,9 +20,6 @@ namespace {
 
 using HandlerFn = uint8_t(__attribute__((ms_abi)) *)(const void* cmd);
 
-__attribute__((ms_abi)) void* msMemset(void* d, int v, size_t n) { return std::memset(d, v, n); }
-__attribute__((ms_abi)) void* msMemcpy(void* d, const void* s, size_t n) { return std::memcpy(d, s, n); }
-__attribute__((ms_abi)) void* msMemmove(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
 __attribute__((ms_abi)) float msFmodf(float a, float b) { return std::fmod(a, b); }
 
 uint64_t rngState = 0x2545f4914f6cdd1dull;
@@ -292,20 +289,12 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: tse_compose_oracle <GTA5_Enhanced.dump.exe> <clips.tsc> [cases per command]\n");
         return 2;
     }
-    pe::Image exe = pe::map(argv[1]);
+    gd::load_images(argv[1]);
+    const pe::Image& exe = gd::g_exe;
     tse::ClipSet clipSet(argv[2]);
     clips = &clipSet;
     uint32_t cases = argc > 3 ? static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 0)) : 20000;
-    // memcpy 0x2479f10, memmove 0x2479f20 and memset 0x2479f30 are the CRT's import thunks; patch in jumps.
-    auto patchJump = [&](uint32_t rva, void* target) {
-        uint8_t* p = reinterpret_cast<uint8_t*>(exe.va(rva));
-        p[0] = 0x48, p[1] = 0xb8;  // mov rax, imm64
-        std::memcpy(p + 2, &target, 8);
-        p[10] = 0xff, p[11] = 0xe0;  // jmp rax
-    };
-    patchJump(0x2479f30, reinterpret_cast<void*>(msMemset));
-    patchJump(0x2479f10, reinterpret_cast<void*>(msMemcpy));
-    patchJump(0x2479f20, reinterpret_cast<void*>(msMemmove));
+    // The original 2479f10/20/30 thunks retain installed UCRT register/stack effects.
     float(__attribute__((ms_abi)) * fmodSlot)(float, float) = msFmodf;
     std::memcpy(reinterpret_cast<void*>(exe.va(0x512268c)), &fmodSlot, 8);  // api-ms-win-crt-math fmodf import
 

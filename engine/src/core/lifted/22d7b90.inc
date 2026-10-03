@@ -2309,7 +2309,7 @@ L22d8420:
     // 22d8e1f: mov r9, rbx
     g[9] = (g[3] & ~0ull);
     // 22d8e22: call 0x1422d9080
-    g[4] -= 8; wr<uint64_t>(g[4], 0x1422d8e27ull); f22d9080(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], G(0x22d8e27ull)); f22d9080(c); g[4] += 8;
     // 22d8e27: movaps xmm10, xmmword ptr [rsp + 0x90]
     x[10] = ld128((g[4] + 0x90ull));
     // 22d8e30: movaps xmm13, xmmword ptr [rsp + 0xa0]
@@ -2449,7 +2449,7 @@ L22d8420:
     // 22d8f42: mov r9, rbx
     g[9] = (g[3] & ~0ull);
     // 22d8f45: call 0x1422d9080
-    g[4] -= 8; wr<uint64_t>(g[4], 0x1422d8f4aull); f22d9080(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], G(0x22d8f4aull)); f22d9080(c); g[4] += 8;
     // 22d8f4a: movaps xmm1, xmmword ptr [rsp + 0x90]
     x[1] = ld128((g[4] + 0x90ull));
     // 22d8f52: movaps xmmword ptr [r14], xmm1
@@ -2579,7 +2579,7 @@ L22d9011:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
     // 22d907c: pop r15
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
-    // 22d907e: ret 
+    // 22d907e: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -4198,7 +4198,7 @@ L22d9bdb:
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
       g[4] = r;
     }
-    // 22d9e0f: ret 
+    // 22d9e0f: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;

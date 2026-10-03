@@ -25,6 +25,7 @@ using namespace tse::simd::portable;
 using tse::simd::Flags;
 }  // namespace simd
 #include "runtime.h"
+#include "native_memory.h"
 
 #include "22d5b70.inc"
 #include "22d56b0.inc"

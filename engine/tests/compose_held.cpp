@@ -29,6 +29,7 @@ using namespace tse::simd::portable;
 using tse::simd::Flags;
 }  // namespace simd
 #include "../src/core/lifted/runtime.h"
+#include "../src/core/lifted/native_memory.h"
 uint64_t G(uint64_t rva) { return ::G(rva); }
 uint64_t liftCode(uint64_t p) { return ::liftCode(p); }
 void liftBadTarget(uint64_t site, uint64_t target) { ::liftBadTarget(site, target); }
