@@ -2,51 +2,35 @@
 
 ## Handoff
 
-- Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
-- Test set: `data/recordings/testset` is a symlink to `testset.<MMDD-HHMM>` (1c01a41; 3 newest kept).
-  Now testset.1002-1507 = 27 of 27 sessions (87,175 frames, 183 GB, 137 min, 17.5-49.6 fps), the first with
-  game-time pads (specs a52a719e); 1015 and 0256 are the previous ones. peter_swing_launch (launch-port,
-  5cf7127a) joins in the next set. A session failing its state check is retaken (3 tries, then a
-  second round after the others); a game whose frame counter stands still 60 s fails the try (msm2.FROZEN_S).
-  Run nothing else on the other MSM2 instance while a set records (lead 23:28; msm2.try_lock enforces it).
-- Pads play by game time (a52a719e). MSM2's dt follows the frame rate (18-52 ms per frame in the test sets),
-  so frame-indexed pads drifted by seconds between takes. Each harness/testset/*.json has `pad_ms`, the game ms
-  of each pad line. The hook plays each frame on the line its start time falls in (the sum of frame_dt) and
-  never skips a line. pad_ms of the 27 sessions comes from their passing 02:56 takes (swing_launch from
-  10:15), with boundaries halfway between frames. New pads: harness/pad_ms.py <json> <fps>. Pad files keep
-  <frames> for tse_game and the GTA plugin.
-- Commits: from data/worktrees/msm2-harness, merged with tools/merge.sh (cutover 23:00). The recorder runs
-  from the main checkout; after a publish, tests/testset.txt there is a local change: copy it to the
-  worktree, commit, merge.sh, then `git checkout -- tests/testset.txt` in main.
-- Memory: the recorder mmaps rec.bin and loads only states.HOOKS for checks (7bcd72b). Anything over
-  ~2 GB goes through tools/heavy.sh (lead's rule 10:16; the swarm slice has 36 GB incl. the games).
-- Running a test set: `tmux new-session -d -s harness-rec -c ~/Projects/trevorswing fish -c 'for i in (seq 5);
-  env MSM2_INSTANCE=msm2b python3 -u harness/record_testset.py >> data/scratch/harness/testset.log 2>&1; and
-  break; sleep 60; end'`. To retake a finished session, kill the tmux session between sessions, delete
-  testset.new/<name> and start it again. A run
-  that dies resumes with its own specs (testset.new/spec_blobs.json); a session failing its check is
-  recorded up to 3 times (7905de6), and so is a session whose recording raises, except on a hook FATAL
-  (d758356, msm2.HookFatal). Kill the recorder only while the log's last line is "<instance> lock: waiting/held by".
-- Instances (engine-ambient, 71b2989/7a52558): MSM2_INSTANCE=msm2|msm2b, each with its own tmux session, lock,
-  prefix (~/Games/prefixes/msm2b is a copy), control port and hook log; version.dll is shared (replace it with
-  mv, a running game maps it). The recorder can run on msm2b (MSM2_INSTANCE=msm2b; zip_wall of the 17:27 set was).
-- `msm2.py record` stops its game on failure, SIGTERM and SIGHUP, so a dead recorder's lock goes stale after
-  45 min instead of blocking the queue.
-- Hook DLL (installed in ~/Games/MSM2/version.dll): up to 64 hooks per address (321993fe; 17 at 0x28a8970 on 10-02); posts of hooks
-  sharing an address come in pre order, not nested (README); `callers` uses the real return address
-  through tail jumps and post stubs, and maps return addresses inside a trampoline (calls relocated by a
-  mid-function hook) back to the original call site (11457fb; camera.spec sv_clk_* vs wrx_eclock).
-  `watch <expr> <len>` under a hook: hardware write watchpoint (DR0) armed at the hook's first call, sites in
-  session.json "watch", value changes in hook.log (dev/harness-watch1: TM +0xa7c, 109 writes, 1 site).
-  tests/state/tree.h needs volumes' patch .agent/volumes/tree_shared_rva.patch (state-port's file).
-- Works: recorder starts at a frame boundary; `msm2.py record [--video]`; lock ownership + queue;
-  `record_testset.py`; video capture + map; `sidebyside.py`; `evidence.py`.
-- Ports: StickWorldDirection 0x144e060 (docs/re/stick.md) and pad -> Input_Axis (docs/re/input.md,
-  msm2::input: XInputStick, ShapeStick, SourceValue, MoveStick + Track for hosts). Tests input_stick_oracle,
-  input_stick (02:56 set 2,634,158 / 0), input_pad (4,837,416 / 0). Dev sessions: dev/harness-stick1/2,
-  dev/harness-input3. dev/air_dodge (04:25, full HEAD union with dodge.spec, 5 traversal dodges).
-- Build: data/worktrees/msm2-harness/build (tools/configure.sh); tests at HEAD in data/build-head/latest/build.
-- Lock: none held (the re-record takes it per session).
+- Five-owner consolidation: this owner also continues testset-verify and sidebyside in their preserved
+  worktrees. No extra agents. Main changes only through tools/merge.sh; tracked primary tree is clean between
+  commits. Read recent board messages and the consolidated/source handoffs before inherited edits.
+- Current pin is testset.1003-0354,32 sessions;1002-1507 remains for SBS and the old ledge mismatch. Daily
+  scheduler harness-rec PID610260 waits for Oct4 at00:05 in this worktree. Verify that PID before restarting.
+  STOP/DONE/ownerSTOP-aware; hook fatal exits78 without repeating. Keep the primary branch synced before run.
+  record_testset publishes in this worktree, then its manifest is committed/queued; do not edit main manually.
+- Full union2762 hooks; GPR8/XMM16 preflight, entry pointer tracking, dynamic stub alignment and bounded nested
+  audio-ray sampling are installed. Production fixture7012 address/alignment posts plus scoped calls passes.
+  within retains all selected-parent helpers on the same thread, at most one ray-gain parent/gameframe.
+- Games currently free. Use msm2.py locks for MSM2 and gtalock/vehicle session for GTA. Only stop owned scopes.
+  GTA captures run on gta5b; gta5 has SBS priority. The vehicle session honors GTA_OWNER=msm2-harness.
+- Latest dev captures: swing-binding-inputs790 frames,three exact preentry graph snapshots at rows142/364/668;
+  material globals all790 readable. The earlier swing-seed-inputs has point launches but no Swing and retains
+  its failed state check; its605 material snapshots are readable. Six-frame sheets for both were inspected.
+- DRIVING1 driving-task-clock-1003 completed994 frames,all eight task hooks7961 paired readable calls,
+  full memory4.408GB/zero skipped. Native task ped ownership checked, critical fault log empty;9-frame sheet
+  inspected. engine-ambient owns task/clock/seat replay. Preserve17.79GB recording and its full snapshot.
+- GTA graph/range/expression reads now use checked ReadProcessMemory copies and fresh permission checks;
+  graphs follow copied pages. Old cached permissions/raw graph copying caused the first driving attempts to
+  fault. Production freed/protected/guarded/concurrent fixture1004 pre/post pairs passes; failures preserved.
+- Whole32 verification: run12 finished232 differential passes/71 run-once/51 no checks/10 failures. Current
+  changed tests AirTrick15577/0 and SwingKick17079/0 passed on d9dc453; remaining old capture/input gaps are
+  explicit failures. Do not repeat unchanged tests. Detailed snapshots/logs belong to testset-verify.
+- SBS: actual loaded Core hashing is enforced. Current rt140 regression passes through accepted split131.
+  All nine prior seeded Swing spots fail actual-entry/full-path gates; no READY. Exact native binding reader
+  and c797eeb6 five-row Swing smoke pass; geometry/Feel not tested by that smoke. See sidebyside log.
+- Publish no longer automatically deletes old sets. Cleanup requires active-reader/job audit, a board notice
+  and30 minutes without objection. Recordings/assets/binaries and scratch remain under gitignored data/.
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
@@ -625,3 +609,37 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Real-game sampling audit covers1506 selected gain parents,1475 attenuation/10196 curve/412 modulation
   pairs across both takes: maxone recorded gain/frame, zero helpers outside their same-thread selected parent,
   zero incomplete pairs. All59 unreadable attenuation outputs are null returns. Log scoped-rays.log.
+
+### 2026-10-03 14:44 — Native driving capture and safe GTA reads
+
+- Driving spec records requested aa/ad callbacks with pre/post registers and task0x330,pre ped0x1a00;
+  filters exactly on the player ped. Existing vehicle/frame/mvparams/compose specs stay present,47 unique RVAs.
+  record_drive loads tracking before seating and records native seat/task creation, then drive1's830 pad frames.
+  It saves exact pad/specs,source commit,recorder hash and native frame bounds; --no-sim skips unrelated held work.
+- Initial two attempts failed after seating. Recording-only critical-fault diagnostics found an AV during a
+  4KB copy. Cached VirtualQuery permissions could outlive pages; graph traversal/copy also used live raw pointers.
+  Replaced expression/range reads with checked ReadProcessMemory and fresh protections; graph traversal uses
+  copies captured when accepting each page. TSREC001 unchanged; unreadable data remains explicitly absent.
+- Production GTA fixture1004 pre/post pairs passes: freed child pages omitted,protected/guarded ranges unreadable
+  without clearing the game's guard,1000 concurrent permission changes survive,all readable4096-byte payloads
+  exact,native return73 unchanged. Logs scratch/msm2-harness/gta-read-memory/run.log and fixture rec.bin.
+- Repaired driving-task-clock-1003 on58886556:994 frames,17789944225 recording bytes,4408087128 memory bytes;
+  dump4644 chunks/zero skipped/149 suspended threads. All eight hooks total7961 complete pairs,zero unreadable
+  task/ped/register dumps,zero owner mismatch. Root aa task b0bf7e0 vt26b05e0,child ad b0c3e70 vt26b0210,
+  both ped7350ff40. Critical fault log empty. Exact source/loaded Core SHA156b1dd42ae05d8b36a187430904e35fc48c56d1.
+  Viewed sheet.png: Trevor drives/spins/turns,ends at the curb; normal GTA host hero. Game stopped/released.
+  Audit scratch/msm2-harness/driving-task-audit.json; engine-ambient acknowledged native task/clock/seat ownership.
+
+### 2026-10-03 14:44 — Exact Swing bindings and material startup globals
+
+- Added seed_vhdr/vtab/tags to HeroStateSwingLocal_OnEnter through cache+128,graph+50. Native20/30/32 scalar
+  variables and19/19/20 tags at the three entries now replace setter-history inference in new SBS seeds.
+- dev/swing-seed-inputs retained original Peter swing-launch input/save;605 frames/1.21GB,point-launch coverage
+  but no Swing,failed state check preserved. Material globals605/605 readable. Then the known high_swings14-line
+  prefix yielded dev/swing-binding-inputs790 frames/1.52GB,state PASS,three Swing+three SwingJump,all requested
+  native seed snapshots/material globals readable. Clocks/maps retained; both six-frame sheets viewed.
+- Material baseline words captured at c144158/170/174/178/1d8/1dc =24/10/20/20/0.32/0.44; exact bytes in
+  scratch/msm2-harness/render-material-globals.json. engine-render confirmed its native defaults agree.
+- Legacy native seed reader output remains four variables/19 tags at old row137 and reports legacy history.
+  New source rows142/364/668 parse full native tables; sharedc797eeb6 seeded first entry runs five Swing rows
+  without aborts. This validates the seed interface,not candidate geometry or Feel; no READY posted.
