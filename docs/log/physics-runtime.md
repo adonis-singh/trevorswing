@@ -154,3 +154,33 @@ arguments and raw XMM0..2; response1828490 receives its native R9 stack-batch
 pointer. Remaining solver, allocator/job/lock, entity, fragment, explosion and
 boot services must run or reject explicitly. No captured state is loaded. Native
 and portable syntax checks pass; shared oracle verdict pending publication.
+
+
+## 2026-10-03 21:47 — Pinned results and actual explosion evidence
+
+The corrected Python NM job completed all19 lives6644/6644 on the unchanged
+86ba02584650e08cde335674bb79a33ab95318bd pin:30,920,984 written words,
+0 translation/game/carried differences. Manifest confirms all recordings unchanged.
+`crt-regression/lives/summary.json` is complete; no NM job remains running.
+NativePhysicsServices published29138f14e/merged245b640c1: both native/portable
+oracles pass200k retained update frames/400k state-order checks,200k slices/600k,
+50k completions/100k and3,808,200 return-slot checks each. Half the cases run
+through the new router; completion includes real33e80 tail shape and R9 batch
+payload. Logs `runtime-router`. Controlled external services remain explicit.
+
+Harness actual explosion-completion-1003 now supplies a nonempty successful
+completion:54 captured pages,count1→0,pre/post returned. Separate response has
+377 pre pages and no post, stopped at unsupported captured WaitForSingleObject.
+Offline GDB proves this wait is138250(handle13f0,INFINITE) through the vehicle
+path (stackec3828/ec61f5/deb1d4), not a solver queue counter; do not return success
+for that captured OS handle. Evidence `explosion/wait.log`. The successful
+completion trace DOES execute1828490 and reports4371 instructions/13 indirect
+targets (`explosion/complete.trace{,.icalls}`), including narrow1cba0ef. This
+allows reaction-path and missing narrow-branch work without another game.
+
+Native lock/job recipe drafts now require shared CallTrafficService with native
+entryRSP and fullCPU writes. Simulator waits/queues/locks and NM141f70 inline
+replacement move to explicit services; wake241a703 forwards IAT5081008 at its
+actual tail stack. World owns the shared service/fixture/header and ambient owns
+boot import/worker dispatch; publication is a dependency. Existing timer/random/
+strcmp adapters are unchanged. No regeneration/runtime verdict on these drafts.

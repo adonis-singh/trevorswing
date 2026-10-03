@@ -34,7 +34,7 @@ for t in "${traces[@]}"; do
 done
 sites=()
 while read -r flag site; do
-  # The recorded wake-all target is replaced explicitly below for the single-thread runtime.
+  # The recorded wake-all target is replaced explicitly below for the mandatory import service below.
   case $site in 241a703=*) ;; *) sites+=("$flag" "$site");; esac
 done < <(python3 engine/tools/traffic/icall_sites.py <(sort -u "${icalls[@]}"))
 shared=()
@@ -43,13 +43,21 @@ while read -r f; do shared+=(--extern "$f"); done < engine/tools/euphoria/nm_exp
 python3 engine/tools/lift.py 1080ae0 liftedSimulatorStep 'rcx:ptr,xmm1:f32,r8:u32->void' --follow --open-sites \
   --gs gTeb --rsp-arg --vtables-global --entry '1b44430=liftedRagdollSwitch=rcx:ptr->void' "${executed[@]}" "${sites[@]}" \
   "${shared[@]}" --qsort 10a7db0 --qsort 1059e20 \
-  --call '141e70=__builtin_trap();' \
-  --call '142280=__builtin_trap();' --call '12fce0=__builtin_trap();' --call '137f40=__builtin_trap();' \
-  --call '241a7bc=__builtin_trap();' \
-  --call '1388f0=(void)0;' --call '138920=(void)0;' --call '138150=(void)0;' --call '1381b0=(void)0;' \
+  --call '141e70=tse::traffic::CallTrafficService(c,G(0x141e70),{entry_rsp});' \
+  --call '142280=tse::traffic::CallTrafficService(c,G(0x142280),{entry_rsp});' \
+  --call '12fce0=tse::traffic::CallTrafficService(c,G(0x12fce0),{entry_rsp});' \
+  --call '137f40=tse::traffic::CallTrafficService(c,G(0x137f40),{entry_rsp});' \
+  --call '241a7bc=tse::traffic::CallTrafficService(c,G(0x241a7bc),{entry_rsp});' \
+  --call '1388f0=tse::traffic::CallTrafficService(c,G(0x1388f0),{entry_rsp});' \
+  --call '138920=tse::traffic::CallTrafficService(c,G(0x138920),{entry_rsp});' \
+  --call '138150=tse::traffic::CallTrafficService(c,G(0x138150),{entry_rsp});' \
+  --call '1381b0=tse::traffic::CallTrafficService(c,G(0x1381b0),{entry_rsp});' \
   --icall '512162c=wr<uint64_t>(g[1], hostCounter()); g[0] = 1;' --icall '5121634=__builtin_trap();' \
   --icall '512292c=g[0]=static_cast<uint32_t>(crtRand());' --icall '5121f0c=g[0] = liftTimeGetTime();' \
-  --icall '5081008=(void)0;' --icall '5121374=(void)0;' --icall '51215ac=(void)0;' --icall '5121784=g[0]=0;' \
-  --site '241a703=(void)0;' \
+  --icall '5081008=tse::traffic::CallTrafficService(c,G(0x5081008),{entry_rsp},true);' \
+  --icall '5121374=tse::traffic::CallTrafficService(c,G(0x5121374),{entry_rsp},true);' \
+  --icall '51215ac=tse::traffic::CallTrafficService(c,G(0x51215ac),{entry_rsp},true);' \
+  --icall '5121784=tse::traffic::CallTrafficService(c,G(0x5121784),{entry_rsp},true);' \
+  --site '241a703=tse::traffic::CallTrafficService(c,G(0x5081008),g[4],true);' \
   > engine/src/physics/simulator/1080ae0.inc
 wc -l engine/src/physics/simulator/1080ae0.inc

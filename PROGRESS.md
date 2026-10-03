@@ -985,6 +985,11 @@ Completion1828060 shared e480ecfac each50k calls/100k state-order checks/0, with
 Linux/Windows headchecks pass. Boot-created objects, downstream native services
 and Game integration remain pending; no runtime/render/Feel claim. Evidence in
 docs/log/physics-runtime.md and data/scratch/physics-runtime/update.
+CRT pin86ba02584 full19 NM lives6644/6644,30,920,984 written words0 translation/
+recorded/carried differences;recordings unchanged. Router29138f14e native+portable
+update/slice/completion checks remain0. Five narrow replays have169 uncovered calls
+and3253 original snapshot faults;full narrow coverage remains open. Logs
+data/scratch/physics-runtime/{crt-regression/lives,runtime-router}.
 
 ## 2026-10-03 20:34 (engine-render) Actual shared window/presentation
 
