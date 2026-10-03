@@ -225,3 +225,50 @@ actual vf51 when its binding is exactly1cbe50, subtracts the returned bias from 
 uses the native setter. Other camera classes retain their native pitch until their own query is bound.
 Original query+setter tests include live zoom values, wrong/missing bindings and the old absolute-input
 negative. Final shared bb0bbc377 Linux/WindowsPASS. Native query/set20005 checks0 (10k cases,zoom interpolation and5 missing/wrong binding guards); old absolute input fails9920 cases. Camera_seed/activate/blend/ground/crawl5/5PASS. Logs camera/handback-{build,tests,native}. Earlier80c queued build was stopped before acquiring the shared flock; one final bb0bbc build ran. HarnessACK23:02 matching live recapture after publication; no live fix claim yet.
+
+## 10-03 23:29 — Native frame clock for device replay
+
+Code4841b63bf queuedcaeff6660, mergedfe94513b6. `padscript_device PATH N` arms
+plugin timing at a future native GET_FRAME_COUNT N. The harness recorder owns
+XInput and arms the same expanded rows at N; native frame-N selects both the
+actual input row and its optional MSM2 dt. The plugin retains existing forced
+entry/camera events, clears software injection and performs no device-mode
+SETNEXT/frontend writes or held-A jump shim. The existing software path still
+injects one frame ahead and completes on the last read frame. Past starts,
+overflowing ends and duplicate/skipped plugin read frames reject explicitly.
+
+Shared Linux/WindowsPASS; padscript_host uses all2031 expanded peter_ground
+rows for14237 scheduling/input/dt checks0. Camera seed, ground and crawl
+regressions give4/4PASS. Logs device-clock-{build,tests}. Actual PAD/watch
+alignment and walking/driving/exit after a hosted landing remain harness-owned
+and pending; the earlier actual device exit succeeds but had no traversal clock.
+
+## 10-03 23:29 — Actual handback regression and remaining camera source
+
+Handback code mergeddb9620a6a; actual frozen baseline and changed capture are
+charge-camera-1003 and charge-camera-fixed-1003. The latter has576/575 readable
+cancel/unwind native camera snapshots,0 missing. Both9-frame sheets viewed:
+Trevor crouches and returns to standing. Native+494 loses its former three-degree
+step: cancel changes+0.001071712rad, unwind-0.000000067rad. Playing37/38 and42/43,
+no fall line/ragdoll; camera still fails117/2 rows under unchanged limits. No READY.
+
+Read-only raw CSV audit fixed-remaining.json separates116 cancel view changes
+(max0.011177273deg/frame) and one unwind0.001deg change at4548; the other failures
+are position/cut checks. The last hosted and first GTA rendered poses match.
+Raw camera-frame direction is at frame+20 (right/up at+10/+30; frame+0 is a
+header, not a matrix row), position at+40. For the FollowPed base frame+20 and
+its copy+100, cancel settles at pitch-1.232858687/yaw149.625388503. Director input
+frame+20 agrees, but director output+1e0 oscillates in both pitch and yaw.
+
+The saved cancel director has a non-null shake object+2d0=0x7d8f9a8; unwind has
+zero. Both interpolator+2d8 are zero and blend state+2e0=1. Native vf12/1bc780
+copies input+20 then applies+2d0 via1ae9a0 at1bc806. STOP_GAMEPLAY_CAM_SHAKING
+1be06b0 calls1b00c0; true clears that actual shake reference. Handed the harness
+a changed diagnostic with explicit shake query/stop before identical pads;
+retained current failures and requested no threshold change. No production
+shake suppression or new capture hook was added. Source disassemblies and
+fixed-native-basis.json are under scratch/host-integration/camera.
+
+External previous-camera activation API is published7c0f3d703; narrow
+Seed/ported initial-entry wiring still awaits lead ownership ACK. The API
+native blend oracle is50048 view/FOV words0; it is not yet a live entry fix.
