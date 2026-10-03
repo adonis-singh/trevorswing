@@ -24,8 +24,7 @@
 // The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the perch
 // classes and the event payload types the states query (0x3bff28c9, 0xfaac5e2, 0x372bbe14 with its DriverName). Not
 // MSM2 here (each
-// marked STAND-IN in beam.cpp): the hero moves by the states' displacement (no mover or capsule; the facing turns
-// through BeamHost::turn), the camera's look-at layer floats and
+// marked STAND-IN in beam.cpp): the camera's look-at layer floats and
 // jump blend, the hand IK, sounds, the processor OnExits of PerchEnter / BeamIdle and vfa0 (hand pose),
 // the source state bit 0x29deee0 tests (0 here), HeroBeamCollision's charge-jump arc tests 0xf11bc0 / 0xf120d0, the
 // BeamIdle perch mode of [cache+0x278] (-1), the [cache+0xe8] points (none near), mover mode / camera flag writes, the actor events 0xf2f3e0 / 0xf328e0 and mover 0x3514aa0, the clip
@@ -42,6 +41,7 @@
 
 #include "msm2/camera_layout.h"
 #include "msm2/launch_tm.h"
+#include "msm2/mover.h"
 #include "msm2/state.h"
 #include "msm2/state_beam.h"
 #include "msm2/state_beam_finder.h"
@@ -89,6 +89,7 @@ struct BeamFrame {
     uint8_t* moverImage;                 // MoverStandard image; the processors write +0x154 (bit 2: fixed ground)
     msm2::camera::FollowController* camera;  // HeroCameraManager +0x3a8: BeamMove's camera alignment (0x120fde0)
     HostShakes* shakes;                  // the camera shake manager HeroCameraManager vf+0xc0 spawns on
+    msm2::mover::MoverWorld* moverEnv;    // same moverImage/actor; frame dt set before the states, job after them
 };
 
 // The host side: the transitions out of the perch states (true when the host took the transition and has left the

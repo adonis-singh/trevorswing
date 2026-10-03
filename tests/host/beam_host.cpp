@@ -32,7 +32,8 @@
 //           0.255 m of ledge on both sides (the BeamPathFinder's sides after the entry) stay in BeamIdle, as BeamMove
 //           0x1204860 requires.
 // Frames at 30 Hz: pad, graph Advance, the hero's LedgePathHunter, then perchEntry / idleEntry or frame(); the hero
-// takes pose(). BeamMove's camera alignment writes a FollowController nothing reads. The world has no geometry except the walk scenario's ground; the hero capsule's radius is 0.4
+// runs HostMover::step and feeds its placed actor back on the next frame. BeamMove's camera alignment writes a
+// FollowController nothing reads. The world has no geometry except the walk scenario's ground; the hero capsule's radius is 0.4
 // (data/gta/tuning/hero_mover.tmv +0x78).
 // Checked: no host query throws; every air entry hands over to BeamIdle within 3 s with the hero within 0.5 m of the
 // perch point, and every air and idle scenario holds the hero within 0.01 m of it from 0.5 s in BeamIdle until the jump
@@ -46,7 +47,7 @@
 // the path's ends; HostShakes (camerashake.tcs) moves a camera only in scenarios that enter through PerchEnter, whose
 // impact starts the perch entry shake. Printed: scenarios per kind, hand-offs, drops to fall, jumps, the largest hold
 // distance, BeamMove entries, the longest walk, the PerchEnter scenarios with the impact shake.
-// Usage: beam_host <file.tslp> <beam.tsbm3> <buttons.tbc> <data/anim/graph> <camerashake.tcs>
+// Usage: beam_host <file.tslp> <beam.tsbm3> <buttons.tbc> <data/anim/graph> <camerashake.tcs> <hero_mover.tmv>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -63,8 +64,10 @@
 #include "ledgeworld.h"
 #include "msm2/ledge.h"
 #include "msm2/zip_perch.h"
+#include "mover.h"
 #include "recording.h"
 #include "swing_anim_graph.h"
+#include "surface.h"
 #include "tminput.h"
 
 using msm2::Mat4;
@@ -114,7 +117,15 @@ struct SideGround final : msm2host::World {
     hit.dist = s * std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z);
     return true;
   }
-  void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
+  void overlap(Vec3 c, float radius, std::vector<msm2host::RayHit>& out) override {
+    out.clear();
+    if (!on || !(c.y - point.y < radius) || !((c.x - point.x) * side.x + (c.z - point.z) * side.z > 0.0f)) return;
+    msm2host::RayHit hit{};
+    hit.pos = {c.x, point.y, c.z};
+    hit.normal = {0.0f, 1.0f, 0.0f};
+    hit.dist = std::fmax(c.y - point.y, 0.0f);
+    out.push_back(hit);
+  }
   Mat4 entityTransform(int) override { return msm2::BasisFromDirPos({}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}); }
   void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
 };
@@ -153,8 +164,7 @@ struct Host final : msm2host::BeamHost {
     skipHandle = handle;
     skipTime = time;
   }
-  // No mover here: the hero takes the facing at once.
-  msm2::Mat3 turn(const Mat4&, const Vec3& facing, bool) override { return msm2::BasisFromDir(facing, {0.0f, 1.0f, 0.0f}); }
+  msm2::Mat3 turn(const Mat4&, const Vec3&, bool) override { throw std::logic_error("BeamHost::turn no longer used"); }
   void animAdvance() override { anim->frameStart(dt); }
 };
 
@@ -192,7 +202,7 @@ struct Stats {
 }
 
 Stats run(const char* tuning, const char* buttons, const char* graphDir, const char* shakeFile,
-          tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
+          const char* moverFile, tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
   const tslp::View& v = world.view();
   msm2host::GraphSwingAnim anim(graphDir);
   uint32_t rng[4] = {123456789, 362436069, 521288629, 88675123};
@@ -200,7 +210,12 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
   uint32_t shakeRng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
   msm2host::HostShakes shakes(shakeFile, shakeRng);
   msm2::tracker::Tracker trk{};
-  alignas(16) uint8_t mover[0x780] = {};
+  alignas(16) uint8_t mover[0x780], moverTemplate[0x780];
+  msm2host::loadHeroMover(moverFile, *reinterpret_cast<msm2::mover::MoverStandard*>(moverTemplate));
+  msm2host::HostSurfaces surfaces;
+  msm2host::HostMover moverEnv;
+  moverEnv.mover = reinterpret_cast<msm2::mover::MoverStandard*>(mover);
+  moverEnv.surfaces = &surfaces;
   auto hunter = std::make_unique<lg::Hunter>();
   auto camera = std::make_unique<msm2::camera::FollowController>();
   const st::BeamWalkConfig tuningWalk = msm2host::loadBeamTuning(tuning)->walk;
@@ -262,6 +277,12 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
         tm.stick = along;
       }
       Mat4 H = msm2::BasisFromDirPos(hero, {e.tangent.x, 0.0f, e.tangent.z}, {0.0f, 1.0f, 0.0f});
+      std::memcpy(mover, moverTemplate, sizeof mover);
+      surfaces.reset();
+      moverEnv.world = &ground;
+      moverEnv.actor = H;
+      moverEnv.proc = {};
+      moverEnv.place(hero);
       double idleSince = -1.0;
       float sides[2] = {};
       bool left = false, moved = false;
@@ -298,6 +319,8 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
         bf.moverImage = mover;
         bf.camera = camera.get();
         bf.shakes = &shakes;
+        bf.moverEnv = &moverEnv;
+        moverEnv.frameDt(dt);
         bf.cameraMatrix = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
         bf.aim = &aim;
         trk.charge = kind != Kind::Crouch     ? 0.0f
@@ -306,7 +329,6 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
                                              : 0.0f;
         h.takeJump = kind == Kind::Crouch ? f >= 230 : shallow || (idleSince >= 0.0 && now - idleSince >= 2.0);
         if (f == 0) {
-          std::memset(mover, 0, sizeof mover);
           bool entered;
           if (!onPoint && kind != Kind::Move) {
             msm2::launch::PerchRecord rec{};
@@ -330,8 +352,10 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
           if (mover154 & 4) fail(i, what, "mover +0x154 bit 2 (fixed ground) still set after leaving");
           break;
         }
-        H = beam.pose();
-        vel = beam.velocity();
+        surfaces.frame(ground, moverEnv.mover->position, dt);
+        moverEnv.step(dt);
+        H = moverEnv.actor;
+        vel = st::MoverVelocity(*reinterpret_cast<const st::MoverStandard*>(moverEnv.mover), true);
         Mat4 shaken = H;
         shakes.update(dt, uint32_t(f), shaken, 1.0f);
         shook |= std::memcmp(&shaken, &H, sizeof H) != 0;
@@ -470,14 +494,14 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 6) return 2;
+  if (argc != 7) return 2;
   ts::set_game_mxcsr();
   std::ifstream f(argv[1], std::ios::binary);
   const std::vector<char> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   tslp::LedgeWorld world(file.data());
   std::vector<uint8_t> a, b;
-  const Stats s = run(argv[2], argv[3], argv[4], argv[5], world, a);
-  run(argv[2], argv[3], argv[4], argv[5], world, b);
+  const Stats s = run(argv[2], argv[3], argv[4], argv[5], argv[6], world, a);
+  run(argv[2], argv[3], argv[4], argv[5], argv[6], world, b);
   if (a != b) {
     std::fprintf(stderr, "two runs differ\n");
     std::abort();
