@@ -1,0 +1,111 @@
+// Same GTA receiver/depth/cascade/cloud inputs: native UNORM22 shadow vs the existing world raster resolve.
+// Includes cloud mips/implicit derivatives, all four cascades, fade/height terms, missing pixels and jitter.
+#include "frame_globals.h"
+#include "vk_msm2_shadow.h"
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <random>
+
+using namespace tse;
+using namespace tse::vk;
+namespace {
+const std::vector<uint32_t> vertex={
+#include "fullscreen.vert.inc"
+}, worldFragment={
+#include "shadow_resolve.frag.inc"
+};
+template<class T> std::vector<uint8_t> bytes(const std::vector<T>& data) {
+    std::vector<uint8_t> out(data.size()*sizeof(T));std::memcpy(out.data(),data.data(),out.size());return out;
+}
+Programs::Surface borrowed(const Programs::Texture& texture,VkFormat format,uint32_t w,uint32_t h) {
+    return {texture.image,texture.view,VK_NULL_HANDLE,format,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,w,h};
+}
+}
+int main() {
+    Context context({},true);Programs gpu(context);
+    constexpr uint32_t W=126,H=94,S=64,C=64,mips=7;
+    std::mt19937 random(0x951724);
+    std::uniform_real_distribution<float> unit(0,1);
+    std::vector<float> atlas(S*S*4),depth(W*H);
+    for(size_t i=0;i<atlas.size();++i)atlas[i]=.15f+.7f*unit(random);
+    // Different colours per mip make an accidental compute/lod0 replacement fail this comparison.
+    std::vector<uint8_t> cloud;
+    for(uint32_t mip=0;mip<mips;++mip)for(uint32_t i=0;i<(C>>mip)*(C>>mip);++i) {
+        cloud.push_back(0);cloud.push_back(uint8_t(24+25*mip+(random()%37)));cloud.push_back(0);cloud.push_back(255);
+    }
+    auto atlasBytes=bytes(atlas);
+    auto atlasTexture=gpu.createTexture({{1,1},VK_FORMAT_D32_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,S,S*4,1,1,1,&atlasBytes});
+    auto cloudTexture=gpu.createTexture({{1,2},VK_FORMAT_R8G8B8A8_UNORM,VK_IMAGE_VIEW_TYPE_2D,C,C,1,1,mips,&cloud});
+    auto atlasSurface=borrowed(*atlasTexture,VK_FORMAT_D32_SFLOAT,S,S*4);
+    auto cloudSurface=borrowed(*cloudTexture,VK_FORMAT_R8G8B8A8_UNORM,C,C);
+    const VkFormat packedFormat=VK_FORMAT_R32_UINT,floatFormat=VK_FORMAT_R32G32B32A32_SFLOAT;
+    auto native=gpu.createTargets(W,H,{&packedFormat,1});
+    uint64_t checks=0;uint32_t maximumDifference=0;float maximumDecodeError=0;
+    for(int test=0;test<24;++test) {
+        Globals globals{};
+        globals.camPos[0]=float(test*113-1100),globals.camPos[1]=float(1300-test*75),globals.camPos[2]=80+test*11.f;
+        globals.camRight[0]=.9f,globals.camUp[2]=.7f,globals.camForward[1]=1;
+        globals.projParams[0]=.25f,globals.projParams[2]=float(test%5-2)/W,globals.projParams[3]=float(test%3-1)/H;
+        // Rotated sun-space, nested extents, independent depth ranges. Select every cascade and outer fade.
+        for(int c=0;c<4;++c) {
+            const float r=35.f*float(1<<c);
+            auto* m=globals.shadowMat[c];
+            m[0]=.8f/r,m[4]=.6f/r,m[1]=-.6f/r,m[5]=.8f/r,m[10]=.002f;
+            m[12]=-(.8f*globals.camPos[0]+.6f*globals.camPos[1])/r;
+            m[13]=-(-.6f*globals.camPos[0]+.8f*globals.camPos[1]+r*.4f)/r;
+            m[14]=.15f+float(c)*.04f;m[15]=1;
+        }
+        globals.shadowParams[0]=1.f/S,globals.shadowParams[1]=1.5f,globals.shadowParams[2]=150,globals.shadowParams[3]=500;
+        globals.cloudShadowParams={.12f,.68f,.15f,float(test)*.019f};
+        globals.fogShadowParams={-.002f,1.2f,test%4?.25f:0.f,0};
+        for(uint32_t y=0;y<H;++y)for(uint32_t x=0;x<W;++x) {
+            const float viewZ=(test%2?10000.f:24.f)+float(x)*3.13f+float(y)*.73f;
+            depth[size_t(y)*W+x]=(x+y+uint32_t(test))%19==0?0:.25f/viewZ;
+        }
+        auto depthBytes=bytes(depth);
+        auto depthTexture=gpu.createTexture({{1,0},VK_FORMAT_D32_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,W,H,1,1,1,&depthBytes});
+        auto depthSurface=borrowed(*depthTexture,VK_FORMAT_D32_SFLOAT,W,H);
+        HeroShadowFrame frame{};
+        auto four=[](auto& dst,const float* src){std::copy_n(src,4,dst.begin());};
+        four(frame.eye,globals.camPos);four(frame.right,globals.camRight);four(frame.up,globals.camUp);
+        four(frame.forward,globals.camForward);four(frame.projection,globals.projParams);four(frame.shadowParams,globals.shadowParams);
+        std::memcpy(frame.cascades.data(),globals.shadowMat,sizeof(globals.shadowMat));
+        std::memcpy(frame.cloudParams.data(),&globals.cloudShadowParams,16);std::memcpy(frame.fogParams.data(),&globals.fogShadowParams,16);
+        const auto before=gpu.stats();
+        const VkCommandBuffer cb=context.begin();gpu.beginBatch(cb);
+        resolveHeroShadow(gpu,frame,depthSurface,atlasSurface,cloudSurface,*native);
+        auto retained=gpu.endBatch();
+        if(!retained || gpu.stats().submissions!=before.submissions || gpu.stats().imageReadbacks!=before.imageReadbacks ||
+           gpu.stats().imageUploads!=before.imageUploads)throw std::runtime_error("shadow bridge submitted/uploaded/read back inside frame");
+        context.submitWait(cb);retained.reset();
+        std::array<std::vector<uint32_t>,1> actual;std::vector<uint32_t> ignoredDepth;
+        gpu.readTargets(*native,actual,ignoredDepth);
+        // The world path keeps its full float result, including cloud derivatives and pre-existing shadow gaps.
+        std::vector<uint32_t> constants((sizeof(globals)+3)/4);std::memcpy(constants.data(),&globals,sizeof(globals));
+        Programs::Resources world;
+        world.buffers={{{0,0},Programs::BufferKind::Uniform,&constants}};
+        world.residentImages={{{2,4},&depthSurface},{{2,6},&atlasSurface},{{1,0},&cloudSurface}};
+        world.samplers={{{0,2},VK_FILTER_LINEAR,VK_SAMPLER_MIPMAP_MODE_LINEAR,VK_SAMPLER_ADDRESS_MODE_REPEAT,VK_COMPARE_OP_NEVER,16},
+                        {{0,4},VK_FILTER_LINEAR,VK_SAMPLER_MIPMAP_MODE_NEAREST,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,VK_COMPARE_OP_LESS_OR_EQUAL,0}};
+        std::vector<uint32_t> reference;
+        Programs::Draw draw{&vertex,&worldFragment,3,W,H,{{floatFormat,&reference}}};gpu.draw(draw,world);
+        for(size_t p=0;p<depth.size();++p) {
+            const float shadow=std::bit_cast<float>(reference[p*4+3]);
+            const uint32_t expected=uint32_t(std::nearbyint(std::clamp(shadow,0.f,1.f)*4194303.f));
+            const uint32_t value=actual[0][p],delta=value>expected?value-expected:expected-value;
+            maximumDifference=std::max(maximumDifference,delta);
+            const float decoded=float(value)*(1.f/4194303.f);
+            maximumDecodeError=std::max(maximumDecodeError,std::abs(decoded-shadow));
+            // The adapter and world evaluator use identical raster inputs; integer packing must be exact.
+            if(delta || (value>>22) || (!depth[p] && value)) {
+                std::fprintf(stderr,"shadow case%d pixel%zu: %08x/%08x float%.9g\n",test,p,value,expected,shadow);return 1;
+            }
+            ++checks;
+        }
+    }
+    std::printf("GTA/native shadow: %llu packed comparisons/0, max packed difference%u, UNORM22 error%.9g; 24 external GPU frames with no submissions/readbacks/uploads\n",
+                (unsigned long long)checks,maximumDifference,maximumDecodeError);
+}
