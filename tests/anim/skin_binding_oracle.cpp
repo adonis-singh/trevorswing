@@ -18,9 +18,10 @@
 
 #define MSABI __attribute__((ms_abi))
 // Enter the original creation block with its own stack/register context. The
-// original prologue has rbp=rsp+100 and xmm6=1;365df6f is patched to return before
+// original prologue has rbp=rsp+100 and xmm6=1;365df6f is patched to leave before
 // ownership/cloth allocation. All hash/copy/local/subtree code between executes.
 extern "C" uint8_t SkinInitialOriginal(void* target, void* source, const void* entry);
+extern "C" void SkinInitialOriginalReturn();
 asm(R"(
 .text
 .global SkinInitialOriginal
@@ -32,15 +33,17 @@ SkinInitialOriginal:
   push %r13
   push %r14
   push %r15
-  sub $0x400,%rsp
-  lea 0xf8(%rsp),%rbp
+  sub $0x408,%rsp
+  lea 0x100(%rsp),%rbp
   mov %rsi,%r15
   movb $0,0x278(%rbp)
   mov $0x3f800000,%eax
   movd %eax,%xmm6
-  call *%rdx
+  jmp *%rdx
+.global SkinInitialOriginalReturn
+SkinInitialOriginalReturn:
   movzbl 0x278(%rbp),%eax
-  add $0x400,%rsp
+  add $0x408,%rsp
   pop %r15
   pop %r14
   pop %r13
@@ -140,7 +143,7 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x2b13cb0, (const void*)&Boundary);
   o.exe.patch_jump(0x3661d80, (const void*)&Boundary);
   o.exe.patch_jump(0x2cf6400, (const void*)&Boundary);
-  *reinterpret_cast<uint8_t*>(o.exe.base + 0x365df6f) = 0xc3;
+  o.exe.patch_jump(0x365df6f, (const void*)&SkinInitialOriginalReturn);
   // Skip only the Windows thread-safe static guard. Compute its mirror matrix with the original initializer.
   jump(o, 0x365ffda, 0x366000b);
   const float euler[3] = {0, 0x1.921fb6p+1f, 0};
