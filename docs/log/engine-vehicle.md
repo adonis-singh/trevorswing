@@ -245,3 +245,22 @@ plugin `spawn_vehicle sultan x y z h`, seat with `native SET_PED_INTO_VEHICLE v 
 the plugin, wiggle the stick with recorder `live` so the game leaves KBM mode, RT = `live 0 0 255 0 0 0 0`.
 Recorder commands must be sent split into words (session.re) or path arguments are not converted and the recorder
 exits the game.
+
+## 10-03 11:20 FragmentStore placement oracle (WIP)
+
+- `fragment_pages.py` reads FragmentStore `.data 0x3ed6308` slots and the root's pgBase page map,
+  not a pointer histogram. `veh-drive-19`: Sultan slot 2006, 22 pages / 1,744,896 bytes;
+  Sultan_hi slot 2007, 23 pages / 3,571,712 bytes, all recovered. Fixtures in
+  `data/engine/vehicles/fragment-pages/drive19-{sultan,sultan_hi}.tsfp`; extraction log
+  `data/scratch/engine-vehicle/sultan-extract.log`. Raw files and flags come from vehtool extract.
+- FragmentStore vf12 `0x930010` calls `.data 0x3ed8d68` = `0x4dac40`; this constructs
+  datResource `0x127bf80`, places fragType via `0x103c880` -> `0x10069f0`, clears the map,
+  and destroys datResource. Bound callback `.data 0x2945eb8` = `0x1f119c0` in the dump.
+- `lift_fragment.sh` generates 177 functions with open virtual dispatch (unseen targets fail).
+  It fails on the asset error dialog, CRT exceptions and absent optional callbacks; the resource
+  bracket and single-thread locks match the bounds oracle. Syntax check of API and oracle passes;
+  shared-head build and original/translation/live comparisons are next, not verified yet.
+- `tse_fragment_place_oracle` restores recorded global/heap state for both original and translation,
+  places the same raw resource pages at the recorded addresses and compares every resource word.
+  `--trace` runs only the original and writes executed RVAs / indirect targets even on a stop.
+  Original/live differences are reported separately and fail; image pointers compare as RVAs.

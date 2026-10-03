@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# FragmentStore callback 0x4dac40 -> fragType 0x103c880 / 0x10069f0, GTA Enhanced 1.0.1158.13.
+# Placement brackets match bounds/lift.sh. Single-thread locks are no-ops; absent callbacks, CRT exceptions and the asset-error dialog 0x100480 fail.
+# Bound placement callback [.data 0x2945eb8] = 0x1f119c0 in veh-drive-19/memory.bin.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+python3 engine/tools/lift.py 4dac40 liftedPlaceFragment 'rcx:ptr,rdx:ptr,r8:u64,r9:u64->rax' \
+  --follow --open-sites --gs gTeb --rsp-arg --vtables-global \
+  --call '241aa30=(void)0;' --call '241a7bc=liftUnreached(0x241a7bc);' \
+  --icall '28de4e8=(void)0;' --icall '28de4f0=(void)0;' \
+  --icall '481fb40=liftUnreached(0x1cbb1a2);' --icall '4454748=liftUnreached(0x100745e);' \
+  --site '1edc499=@1f119c0' --site '1edc689=@1f119c0' \
+  --icall '51215ac=(void)0;' --icall '5121374=(void)0;' \
+  --icall '5121c3c=liftUnreached(0x2479850);' \
+  --call '100480=liftUnreached(0x100480);' \
+  "$@" > engine/src/vehicle/4dac40.inc

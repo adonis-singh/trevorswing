@@ -308,6 +308,14 @@ target_compile_definitions(tse_bound_place_oracle PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_bound_place_oracle PRIVATE include)
 target_link_libraries(tse_bound_place_oracle tsrec tse_bounds tse_core)
+# GTA's FragmentStore resource placement, from raw .yft pages (callback 0x4dac40).
+add_library(tse_vehicle_fragment STATIC src/vehicle/fragment.cpp)
+target_include_directories(tse_vehicle_fragment PUBLIC include)
+target_link_libraries(tse_vehicle_fragment PUBLIC tse_winemath)
+add_executable(tse_fragment_place_oracle tests/fragment_place_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_compile_definitions(tse_fragment_place_oracle PRIVATE
+                           TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
+target_link_libraries(tse_fragment_place_oracle tsrec tse_vehicle_fragment tse_bounds tse_core)
 # tse_bound_held_replay: the static-bounds instancing translation and the original code on a held GTA call.
 add_executable(tse_bound_held_replay tests/bound_held_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_bound_held_replay PRIVATE
