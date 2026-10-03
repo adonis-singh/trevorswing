@@ -8,18 +8,41 @@
 namespace msm2::audio {
 namespace {
 template<class T> T Get(const uint8_t* p) { T v; std::memcpy(&v,p,sizeof v); return v; }
+const uint8_t* SectionEntry(const assets::Dat1& d, uint32_t tag) {
+  const int64_t index=FindEventKey(d.base+16,Get<uint16_t>(d.base+12),12,tag);
+  return index<0 ? nullptr : d.base+16+index*12;
+}
 }
 bool ReadEventLookup(const assets::Dat1& d, EventLookupView& out) {
   if (Get<uint32_t>(d.base+4) != 0x3ecef00c) return false; //295bad0, no additional header side effects
   const auto section=[&](uint32_t tag) -> std::span<const uint8_t> {
-    const int64_t index=FindEventKey(d.base+16,Get<uint16_t>(d.base+12),12,tag);
-    if (index<0) return {};
-    const auto* row=d.base+16+index*12;
+    const auto* row=SectionEntry(d,tag);
+    if (!row) return {};
     return {d.base+Get<uint32_t>(row+4),Get<uint32_t>(row+8)};
   };
   const auto ids=section(0x7f9a96aa), banks=section(0x52b343e8), records=section(0x739b21e0);
   if (!ids.data() || !banks.data() || !records.data()) return false;
   out={ids.data(),banks.data(),records.data(),uint32_t(ids.size()/4),uint32_t(banks.size()/12)};
+  return true;
+}
+bool ReadBankEventMetadata(const assets::Dat1& d, BankEventMetadataView& out) {
+  if (Get<uint32_t>(d.base+4)!=0x66350fbb) return false;
+  const auto* header=SectionEntry(d,0x4765351a);
+  const auto* events=SectionEntry(d,0x0e19e37f);
+  const auto* resources=SectionEntry(d,0x3e8490a3);
+  const auto* extra=SectionEntry(d,0x024a788b);
+  if (!header) return false;
+  const auto* data=d.base+Get<uint32_t>(header+4);
+  out.bankId=Get<uint32_t>(data);out.dataSize=Get<uint32_t>(data+4);out.count38=Get<uint16_t>(data+8);
+  out.eventCount=events ? uint16_t(Get<uint32_t>(events+8)/16) : 0;
+  out.count3c=extra ? uint16_t(Get<uint32_t>(extra+8)/8) : 0;
+  out.runtimeFlags.fill(0);out.kind=data[10];
+  out.resources=resources ? reinterpret_cast<const std::byte*>(d.base+Get<uint32_t>(resources+4)) : nullptr;
+  out.events=events ? reinterpret_cast<const EventPolicyRow*>(d.base+Get<uint32_t>(events+4)) : nullptr;
+  out.extraRecords=extra ? d.base+Get<uint32_t>(extra+4) : nullptr;
+  const auto* payload=SectionEntry(d,0x53f25238);
+  out.payload=payload ? d.base+Get<uint32_t>(payload+4) : nullptr;
+  out.payloadSize=payload ? Get<uint32_t>(payload+8) : 0;
   return true;
 }
 EventLookup::EventLookup(const assets::Archives& archives)

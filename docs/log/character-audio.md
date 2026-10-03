@@ -341,3 +341,24 @@ search consolidation, policy800000 and fullsource960001 checks0 repeated in
 native+portable modes, no arithmetic/lifecycle change. Runtime bank/source/player
 binding, locator field initialization, footsteps/voice and subscriptions/HDR
 still open. No game or detached jobs started.
+
+
+## 2026-10-03 22:58 — Native per-bank playback metadata
+
+Lookup38245e2ab publishedbefdf9619 Linux/WindowsPASS; shared lookup/policy/full
+source3/3PASS (shared-event-lookup.log). BankEventMetadataView ports2d32ff0
+DAT1type66350fbb, required header4765351a. Optional events0e19e37f16-byte rows,
+resources3e8490a3,024a788b8-byte records and53f25238 payload preserve native
+pointers/nulls, uint16 count truncation and zero runtime flags. Unused metadata
+bytes/tail remain untouched; wrong type/missing header preserves whole view.
+This binds actual data for existing ReadEventPlayPolicy, no bank/player decoder
+or common reader edits.
+
+Native+portable100000 retained initializer cases (all optional combinations,
+arbitrary count overflow/truncation and header bit patterns) plus32 installed
+banks/184 authored policy queries:200248 checks0; complete original loader/
+section search/policy unmodified. Logs bank-event-metadata-{oracle,portable}.log.
+Full installed bank check runs from the shared publication, not this development
+subset. Source creation/registration/listener/Player/native scheduling remain
+open; no audible/recorded acceptance. Native source pool create2d4ea40 traced
+next, requiring actual actor transform and sound-engine registration services.

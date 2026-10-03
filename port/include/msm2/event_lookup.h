@@ -15,6 +15,23 @@ static_assert(sizeof(EventLookupView) == 32);
 // Wrong type or missing section preserves all existing view fields. Views borrow the DAT1 storage.
 bool ReadEventLookup(const assets::Dat1&, EventLookupView&);
 
+// Native SoundBank metadata30..6f, initialized by2d32ff0; unused bytes retain caller state.
+struct BankEventMetadataView {
+  uint32_t bankId, dataSize;
+  uint16_t count38, eventCount, count3c;
+  std::array<uint8_t,4> runtimeFlags;
+  uint8_t kind;
+  std::array<uint8_t,5> reserved;
+  const std::byte* resources;
+  const EventPolicyRow* events;
+  const uint8_t* extraRecords;
+  const uint8_t* payload;
+  uint32_t payloadSize, tail;
+};
+static_assert(sizeof(BankEventMetadataView) == 64);
+// DAT1type66350fbb, required4765351a header; missing optional sections produce native null/count0.
+bool ReadBankEventMetadata(const assets::Dat1&, BankEventMetadataView&);
+
 class EventLookup {
  public:
   explicit EventLookup(const assets::Archives&);

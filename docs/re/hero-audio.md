@@ -126,3 +126,12 @@ failures. Event records have bank asset64 at0,NPC index at1c,flags at22. Actual
 native loader/search. Native+portable265148 checks0, including50000 bad-type/
 missing/partial-count initializer cases. Lookup owns source storage; actor/pool
 and per-bank post policy/playback remain required runtime bindings.
+
+
+BankEventMetadataView binds native2d32ff0 over the user's soundbank DAT1 header
+and optional resource/event/payload sections. Header type66350fbb and required
+4765351a; optional sections0e19e37f/3e8490a3/024a788b/53f25238. Native30..6f
+write edges, uint16 count truncation, zero runtime flags and preserved unused
+bytes checked100k retained cases; development32 installed banks/184 exact
+ReadEventPlayPolicy queries. Original whole loader/policy are unpatched; full
+installed shared check pending. Views borrow retained bank bytes.
