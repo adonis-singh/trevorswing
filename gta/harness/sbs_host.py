@@ -1341,6 +1341,8 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
         print("\n".join(sbs_diff.lines(info["sbs_diff"])))
     if not info["checks"]["pass"]:
         raise RuntimeError(f"checks failed: {json.dumps(info['checks'])}")
+    if left == "msm2" and not info["sbs_diff"]["pass"]:
+        raise RuntimeError(f"MSM2 comparison failed; details in {out.with_name(out.stem + '_render.json')}")
 
 
 def main() -> None:

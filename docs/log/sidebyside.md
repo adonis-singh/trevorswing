@@ -682,3 +682,14 @@
   geometry and headings88.7/91.2/93.7,rows142..200. Each full200-row frames.csv has zero changed columns
   against previousde9241d9 run. First failures/max errors identical; useful evidence for lead's integration
   diagnosis,not justification for another game boot. Report resume/native-camera-recheck.log and frames.
+
+## 2026-10-03 15:43 — Render exit requires basic and reference checks
+
+- sbs_host render previously returned0 when feelcheck passed but MSM2 sbs_diff failed. Now a failed native
+  comparison returns failure too; diagnostic video,sheet and detailed render JSON remain labeled/available.
+- Re-rendered saved actual-core beabcfae sbs_seeded-123929 without a new game:rt140 exits0,basic301/310
+  and sbs_diff PASS through accepted split131. Swing exits1,basic65/69 pass but sbs_diff fails at
+  camera137/velocity139/rope158/height159/position162/clip189. Source loaded Core hash unchanged.
+- Viewed both nine-frame sheets scratch/sidebyside/render-status/{rt140,swing}_sheet.png:rt140 jumps/
+  swings/releases/falls;Swing shows Peter's hold/point launch versus Trevor's swing/launch beneath freeway.
+  Artifacts are exit-status regression evidence,no new READY/user acceptance. Python syntax/diff PASS.
