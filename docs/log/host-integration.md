@@ -353,3 +353,51 @@ Harness00:05 ACKed measured rawN/pluginN+1 and withdrew old frontend-Y claim;
 00:07 received published telemetry+entry handoff. Next sole-capture task is
 short actual A/B/RT/stick with varying authored dt, then frozen mixed contract
 only after that input/dt check passes. Live traversal/camera/Feel still pending.
+
+## 10-04 00:28 — Actual consumed-input calibration and mixed lifecycle
+
+Harness input-consumption-1004 uses published9cb877262;core SHA1
+e3e07f0b533341f937cde012584348b307d01c6d. Actual raw306/306 and consumed
+all seven controls/input_dt306/306 exact,hosted dt34/34 exact,0missing.
+Authored0.015625/0.03125;raw3805/consumer3806 proven,software control75=0.
+Viewed9-sheet:Trevor steps,jumps/cancels and stands. B airborne cancellation
+retains37 fall-flag rows and feelcheck landing-fall3920→3921;this is input
+proof only. RawFollow cut3887=0.555592m>0.24;actual next-row rendered entry
+triples3886/3887=-0.337556/-0.030045m within. Sources remain separately
+labeled in scratch/camera/input-calibration-edges.json.
+
+Harness phase1-device-1004 completes the frozen420charge/90walk/192enter/
+210drive/252exit contract,all1164 raw/consumed controls+input_dt exact,
+active host_dt exact,0missing. Natural charge42→Jump180→Fall234→GTA291
+reaches50m;walk1.060567m,native Sultan entry,drive33.087779m at max15.1065m/s,
+native Yexit without forced leave task. Charge/exit native observations
+2211/2137ms upright,0ragdoll,playing244/249,rootmax24.3deg,no fall lines
+outside Fall or after landing. Viewed9-sheet:Trevor crouches/stands,walks,
+drives and exits beside the Sultan. Frozen capture data/spec/PAD/events are
+harness-owned;lifecycle-audit.json is authoritative. NoREADY.
+
+Actual shown next-row GET_FINAL_RENDERED_CAM_COORD entry3353/3354 has cut
+0.001389244/0.003331666m<0.016;native previous-camera activation now works
+live. Handback3602/3603 has0.006433/-0.004030m within. Jump3491 entry
+-1.256074m is within but3492 next cut0.795802m>0.24 remains. RawFollow
+three failures remain under unchanged source/gates. At3491 hero ascends
+1.9415m with58.2468m/s and authored dt0.0333333;camera height grows
+0.6844m then1.5186m,an accelerating spring rather than an entry teleport.
+
+Read-only director audit:2468 readable snapshots,0unreadable;511 non-null
+shake+2d0=0x77eab00 including charge/Jump/handback,interpolator+2d8=0.
+Session query before/after requested STOP_GAMEPLAY_CAM_SHAKING(true) stays1.
+This is shake-present evidence;do not describe the diagnostic as shake-free.
+No production suppression or source change. mixed-shake-audit.json retains
+actual watch fields.
+
+Read-only native counterexample:immutable1002-1507 abilities_ground is Miles
+(SHA1 prefix5c0fce3459),not a Peter acceptance reference. Cached actual camera
+pre-effects end rows with following hero rows,using current three-frame cut
+formula:50m IdleCharge→Jump5028/5561 has next-frame cut0.504647/0.429370m
+above broad Jump p99 limit0.24 at dt0.025936/0.023781. Detailed neighboring
+rows/source CSV paths in camera/native-charge-entries.json. This diagnoses
+reference/gate specificity;no threshold relaxation or runtime fix is claimed.
+Harness owns reuse of actualdev/peter_charge_jump reference before any new
+reference capture or comparator changes. Camera ports/body interfaces remain
+unchanged while checking high-displacement native callback coverage.

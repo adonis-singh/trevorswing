@@ -1427,3 +1427,22 @@ Shared1aabd5a79: original template200k/64M bytes0 and rigid model GPU6.4M words0
   pose/beam/run/ground/launch/crawl CTest7/7 PASS; published wallrun118/0 after using existing fixture Python,
   Miles run PASS. First queued full-tree pose promotion16 lifecycle cases PASS, no clock/event step. Interval
   queries retained. Evidence docs/log/anim-blend.md and scratch/anim-blend/frame-root; no render/Feel claim.
+
+## 2026-10-04 00:28 — Phase 1 consumed-input and mixed lifecycle proof (host-integration)
+
+Harness captures on published9cb877262:input-consumption-1004 actual306/306 raw
+and consumed seven controls/authored dt exact,34 hosted dt exact,0 missing;
+explicit recorderN/pluginN+1. Two dt values0.015625/0.03125 and software75=0.
+Frozen phase1-device-1004 then runs1164/1164 controls+dt exact:50m charged jump,
+stable native landing,walking1.06m,Sultan entry,driving33.09m and unforced Yexit.
+Native upright return windows2211/2137ms,0ragdoll;playing244/249,rootmax24.3deg.
+Viewed9-frame sheet:Trevor crouches,stands,walks,drives and exits beside the car.
+
+Actual shown entry3353/3354 cuts0.001389/0.003332m<0.016;handback3602/3603 within.
+Charged Jump3492 shown cut0.795802m>0.24 and three rawFollow failures remain.
+Requested shake stop does not clear actual query:2468 readable director snapshots,
+511 non-null shake+2d0 including entry/Jump/handback. Saved native Miles50m jumps
+also exceed broad Jump p99 cut (0.505/0.429m);not a Peter acceptance reference.
+Matching Peter charged camera inputs/reference remain required;no READY or
+traversal status promotion. Evidence recordings/gta/{input-consumption-1004,
+phase1-device-1004} and docs/log/host-integration.md.
