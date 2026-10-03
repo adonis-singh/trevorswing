@@ -6,9 +6,7 @@
 #include <cstring>
 #include <unordered_set>
 
-#include "anim.h"
 #include "answers.h"
-#include "clip_sink.h"
 #include "coords.h"
 #include "engine_world.h"
 #include "mxcsr.h"
@@ -80,6 +78,15 @@ struct Boot {
     }
 };
 
+msm2::SuitLook defaultLook(const msm2::assets::Archives& archives, const std::string& hero) {
+    if (hero != "peter" && hero != "miles") fatal("hero must be peter or miles");
+    const auto suits = msm2::LoadSuitCatalogue(archives);
+    const auto kind = hero == "peter" ? msm2::Hero::Peter : msm2::Hero::Miles;
+    for (const auto& suit : suits)
+        if (suit.hero == kind) return msm2::ResolveSuit(archives, suit, nullptr);
+    fatal("installed suit catalogue has no " + hero + " suit");
+}
+
 }  // namespace
 
 struct Game::Impl {
@@ -93,9 +100,8 @@ struct Game::Impl {
           collision(cache, view, groups),
           world(collision, s.volumes),
           audioWorld(cache.heightmap),
-          clips(s.cache + "/clips.tsc"),
-          clipSink(clips),
-          anim(clipSink),
+          suitArchives(s.msm2Dir),
+          look(s.suit ? *s.suit : defaultLook(suitArchives, s.hero)),
           aim(s.aim),
           zipHands(s.zipHands),
           nativeGround(s.nativeGround),
@@ -104,11 +110,8 @@ struct Game::Impl {
         if (hero != "peter" && hero != "miles") fatal("hero must be peter or miles");
         wind::gWindHost = &windHost;
         wind::windInit(ambient.weather);
-        anim.load();
         if (s.render) {
-            renderer = std::make_unique<Renderer>(cache, groups, s.instanceExtensions);
-            pedModel = std::make_unique<PedModel>(cache, s.cache + "/peds.tsc");
-            pedComposer = std::make_unique<PedComposer>(*pedModel, clips);
+            renderer = std::make_unique<Renderer>(cache, groups, s.instanceExtensions, s.msm2Dir);
         }
         ped.pos = s.pos;
         ped.heading = s.heading;
@@ -134,14 +137,11 @@ struct Game::Impl {
     GameAudioWorld audioWorld;
     std::unique_ptr<audio::AmbientAudio> ambientAudio;
     size_t audioBefore = 0;
-    ClipSet clips;
-    EngineClipSink clipSink;
-    mh::AnimDriver anim;
+    msm2::assets::Archives suitArchives;
+    msm2::SuitLook look;
     std::unique_ptr<Renderer> renderer;
-    std::unique_ptr<PedModel> pedModel;
-    std::unique_ptr<PedComposer> pedComposer;
-    std::vector<BoneLocal> pose;
-    std::vector<SkinnedMesh> meshes;
+    uint32_t nativeDraws = 0;
+    float deltaTime = 1.0f / 60.0f;
     StandInPed ped;
     CameraAim aim;
     std::string zipHands;
@@ -162,6 +162,8 @@ Game::~Game() = default;
 
 bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter, bool armed) {
     Impl& i = *impl_;
+    i.nativeDraws = 0;
+    i.deltaTime = dt;
     bool start = false;
     const float frameTime = 1.0f / 60.0f;
     i.frameCounter.frame = frame + 1;
@@ -207,20 +209,16 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
             mh::GameMxcsr game;
             i.o = i.trav->step(dt, pad, i.state, i.world);
         }
-        i.anim.update(i.o.anim, *i.swingAnim);
         i.state = {i.o.pos, i.o.vel};
         i.ped.pos = g(i.o.pos), i.ped.vel = g(i.o.vel);
         i.ped.grounded = i.o.moverContactTime > 0.0f;
         i.ped.heading = mh::headingOf(mh::toGta(i.o.forward));
         i.cam = i.o.camera, i.fov = i.o.cameraFov;
         if (i.o.grounded || i.o.cancelled) {
-            if (i.o.grounded) i.anim.land();
-            else i.anim.stop();
             i.active = false;
             i.rtPrev = 1;
         }
     }
-    i.clipSink.player.update(frameTime);
     const Vec3 ce = cameraEye(), cf = cameraForward();
     i.player.set(&i.ped.pos.x, &i.ped.vel.x);
     i.ambient.step(ce.z, i.ped.pos.z);
@@ -236,15 +234,21 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
     return start;
 }
 
-std::vector<Mat34> Game::render(const std::string& png) {
-    std::vector<Mat34> bones = pose();
-    impl_->renderer->render(view(), impl_->cond, png, impl_->meshes);
-    return bones;
+void Game::render(const std::string& png) {
+    if (!impl_->renderer) fatal("Game::render without setup.render");
+    const NativeCharacter character = nativeCharacter();
+    const auto stats = impl_->renderer->render(view(), impl_->cond, png, {},
+                                               character.pose && character.previous ? &character : nullptr);
+    impl_->nativeDraws = stats.nativeCharacterDraws;
 }
 
 uint64_t Game::present() {
-    pose();
-    return impl_->renderer->present(view(), impl_->cond, impl_->meshes);
+    if (!impl_->renderer) fatal("Game::present without setup.render");
+    const NativeCharacter character = nativeCharacter();
+    const uint64_t image = impl_->renderer->present(view(), impl_->cond, {},
+                                                    character.pose && character.previous ? &character : nullptr);
+    impl_->nativeDraws = impl_->renderer->lastStats().nativeCharacterDraws;
+    return image;
 }
 
 RenderDevice Game::renderDevice() const { return impl_->renderer->device(); }
@@ -267,12 +271,17 @@ void Game::selectHero(const std::string& hero) {
     i.trav = std::move(traversal);
     i.swingAnim = std::move(graph);
     i.hero = hero;
-    i.anim.stop();
+    i.look = defaultLook(i.suitArchives, hero);
+    i.nativeDraws = 0;
     i.o = {};
     i.state = {seed.pos, seed.vel};
     i.active = true;
     i.stepped = i.groundPrev = false;
     i.rtPrev = 1;
+}
+void Game::wear(const msm2::SuitLook& look) {
+    impl_->look = look;
+    impl_->nativeDraws = 0;
 }
 
 Camera Game::view() const {
@@ -280,19 +289,16 @@ Camera Game::view() const {
     return {ce, {ce.x + cf.x, ce.y + cf.y, ce.z + cf.z}, impl_->fov, 1280, 720};
 }
 
-std::vector<Mat34> Game::pose() {
-    Impl& i = *impl_;
-    if (!i.renderer) fatal("Game::render without setup.render");
-    const float h = i.ped.heading * 3.14159265f / 180.0f;
-    const Vec3 up = i.stepped ? g(i.o.up) : Vec3{0, 0, 1};
-    const Vec3 fw = i.stepped ? g(i.o.front) : Vec3{-std::sin(h), std::cos(h), 0};
-    const Vec3 rt{fw.y * up.z - fw.z * up.y, fw.z * up.x - fw.x * up.z, fw.x * up.y - fw.y * up.x};
-    Mat34 toWorld{{rt.x, fw.x, up.x, i.ped.pos.x, rt.y, fw.y, up.y, i.ped.pos.y, rt.z, fw.z, up.z, i.ped.pos.z}};
-    i.pose = i.pedModel->restPose();
-    i.clipSink.player.pose(*i.pedComposer, i.pose);
-    std::vector<Mat34> bones = i.pedModel->boneWorld(i.pose, toWorld);
-    i.pedModel->skin(bones, i.meshes);
-    return bones;
+NativeCharacter Game::nativeCharacter() const {
+    const Impl& i = *impl_;
+    NativeCharacter c{&i.swingAnim->nativeRig(), nullptr, nullptr, {}, {}, &i.look, i.deltaTime};
+    if (i.stepped) {
+        c.pose = i.swingAnim->nativePose();
+        c.previous = i.swingAnim->previousNativePose();
+        std::memcpy(c.actor.data(), &i.o.actor, sizeof i.o.actor);
+        std::memcpy(c.previousActor.data(), &i.o.previousActor, sizeof i.o.previousActor);
+    }
+    return c;
 }
 
 const StandInPed& Game::ped() const { return impl_->ped; }
@@ -312,8 +318,11 @@ uint32_t Game::graphClass() const {
 const msm2::animgraph::Graph& Game::graph() const { return impl_->swingAnim->hero(); }
 Game::Playback Game::playback() const {
     const Impl& i = *impl_;
-    return {i.anim.dict(), i.anim.clip(), i.clipSink.playing(), i.stepped && i.o.freeFall,
-            i.stepped ? std::optional<float>(i.o.moverContactTime) : std::nullopt, "gta_clip_adapter"};
+    const auto* layer0 = i.swingAnim->hero().Current(0);
+    const bool playing = i.stepped && layer0 && layer0->weight > 0 && i.swingAnim->nativePose();
+    return {layer0 ? "msm2_graph" : nullptr, nullptr, playing, i.stepped && i.o.freeFall,
+            i.stepped ? std::optional<float>(i.o.moverContactTime) : std::nullopt,
+            i.nativeDraws ? "msm2_native_pose" : "unrendered", i.nativeDraws, playing ? layer0->cls->hash() : 0};
 }
 Game::CharacterFrame Game::characterFrame() const {
     const Impl& i = *impl_;

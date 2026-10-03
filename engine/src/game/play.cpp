@@ -67,6 +67,10 @@ int main(int argc, char** argv) {
     SuitMenu menu(msm2, std::string(prefs) + "suit.txt");
     SDL_free(prefs);
     setup.hero = menu.choice().hero == msm2::Hero::Peter ? "peter" : "miles";
+    const auto heroIndex = int(menu.choice().hero);
+    const msm2::Suit* worn = menu.choice().suit[heroIndex];
+    const msm2::SuitVariant* colour = menu.choice().variant[heroIndex];
+    setup.suit = msm2::ResolveSuit(msm2, *worn, colour);
     Game game(setup);
 
     const RenderDevice dev = game.renderDevice();
@@ -100,6 +104,12 @@ int main(int argc, char** argv) {
         const bool menuWasOpen = menu.open();
         menu.input(pad);
         game.selectHero(menu.choice().hero == msm2::Hero::Peter ? "peter" : "miles");
+        const auto choiceIndex = int(menu.choice().hero);
+        if (worn != menu.choice().suit[choiceIndex] || colour != menu.choice().variant[choiceIndex]) {
+            worn = menu.choice().suit[choiceIndex];
+            colour = menu.choice().variant[choiceIndex];
+            game.wear(msm2::ResolveSuit(msm2, *worn, colour));
+        }
         if (!menuWasOpen && !menu.open()) {
             pad.buttons &= ~mh::Pad::Start;
             game.step(static_cast<uint32_t>(n), pad, 1.0f / 60.0f, nullptr, false);

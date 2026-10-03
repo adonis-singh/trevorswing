@@ -11,6 +11,7 @@
 
 #include "ped.h"
 #include "traversal.h"
+#include "msm2/suits.h"
 #include "tse/ambient_audio.h"
 #include "tse/lighting.h"
 #include "tse/renderer.h"
@@ -35,6 +36,7 @@ struct GameSetup {
     std::string animGraph;  // data/anim/graph
     std::string msm2Dir;    // the player's Marvel's Spider-Man 2: the hero's rig and clips (GraphSwingAnim)
     std::string hero = "peter";  // native Peter/Miles graph, rig and traversal animation selection
+    std::optional<msm2::SuitLook> suit;  // resolved menu choice; absent uses this hero's first installed suit
     std::string audioDir;   // an audiotool export (data/engine/audio/rel): GTA's ambient audio entity runs; empty: none
     std::string zipHands, initAnimRng;  // the plugin's zip_hands and initanim_rng, or empty
     Vec3 pos{};  // the ped origin, GTA space
@@ -43,7 +45,7 @@ struct GameSetup {
     CameraAim aim;
     float cameraIdle = 0;  // seconds since the player last turned the camera before the first frame
     bool nativeGround = false;  // standalone Idle/Run; scripted oracle runs opt in explicitly
-    bool render = false;   // load the renderer and the player's ped model
+    bool render = false;   // load the renderer and the native hero's suit
     std::vector<const char*> instanceExtensions;  // the renderer's, for a window's presentation (tse::Renderer)
 };
 
@@ -70,14 +72,14 @@ public:
     // start is still to come (then the ped makes no ground jump of its own). Grounded or cancelled hands it back.
     // Returns whether the traversal started on this frame.
     bool step(uint32_t frame, const msm2host::Pad& pad, float dt, const Enter* enter, bool armed);
-    // The frame drawn from the active camera at 1280x720 (setup.render), the ped posed by its clips, into `png`
-    // (Renderer::render); returns the ped's bones' world matrices by skeleton index.
-    std::vector<Mat34> render(const std::string& png);
+    // Draw the native hero pose and selected suit from the active camera at 1280x720 (setup.render).
+    void render(const std::string& png);
     // The same frame into the renderer's output image for a presenter (Renderer::present); returns its VkImage handle.
     uint64_t present();
     RenderDevice renderDevice() const;
     const std::string& hero() const;
     void selectHero(const std::string& hero);  // retains placement/velocity; native Idle on ground, Fall in air
+    void wear(const msm2::SuitLook& look);  // already resolved from the installed suit catalogue
 
     // After step:
     const StandInPed& ped() const;
@@ -95,10 +97,12 @@ public:
     struct Playback {
         const char* dict;
         const char* clip;
-        bool playing;  // ClipPlayer's actual live request after the frame update
+        bool playing;  // native layer0 has positive weight and an evaluated entity pose
         bool hostFall;
         std::optional<float> moverContactTime;  // absent when traversal did not step
         const char* poseSource;  // the character source actually drawn by render()/present()
+        uint32_t nativeCharacterDraws;  // actual native suit meshes drawn this frame
+        uint32_t nativePlaybackClass;  // positive-weight native layer0 with a ready pose, else0
     };
     Playback playback() const;
     struct CharacterFrame {
@@ -112,7 +116,7 @@ public:
 
 private:
     Camera view() const;
-    std::vector<Mat34> pose();  // the ped posed and skinned for the frame; its bones' world matrices
+    NativeCharacter nativeCharacter() const;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

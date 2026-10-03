@@ -247,17 +247,13 @@ int main(int argc, char** argv) {
     Game game(setup);
 
     std::filesystem::create_directories(outDir);
-    FILE* bonesCsv = nullptr;
     if (every > 0) {
         std::filesystem::create_directories(outDir + "/frames");
-        // Actual rendered adapter bones, GTA axes: world positions plus full column-vector 3x4 matrices.
-        bonesCsv = std::fopen((outDir + "/bones.csv").c_str(), "w");
-        if (!bonesCsv) fatal("cannot write " + outDir);
     }
     FILE* csv = std::fopen((outDir + "/frames.csv").c_str(), "w");
     if (!csv) fatal("cannot write " + outDir);
     std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons,graph_class"
-                      ",hero,anim_dict,anim_clip,anim_playing,pose_source,native_step,native_pose_ready,graph_handle,graph_flags,graph_time,graph_phase,graph_weight"
+                      ",hero,anim_dict,anim_clip,anim_playing,pose_source,native_character_draws,native_playback_class,native_step,native_pose_ready,graph_handle,graph_flags,graph_time,graph_phase,graph_weight"
                       ",host_fall,mover_contact_time,voice_available,speech,pain,ragdoll_available,ragdoll,root_qx,root_qy,root_qz,root_qw");
     matrixHeader(csv, "actor");
     matrixHeader(csv, "previous_actor");
@@ -285,6 +281,12 @@ int main(int argc, char** argv) {
                                   static_cast<int>(f) == swingRow ? &swing : static_cast<int>(f) == wallRunRow ? &wallRun : nullptr;
         if (game.step(static_cast<uint32_t>(f), pad, dt, enter, jumpRow >= 0 || perchRow >= 0 || swingRow >= 0 || wallRunRow >= 0))
             jumpRow = perchRow = swingRow = wallRunRow = -1;
+        // Record this frame's actual native draw result, after rendering, rather than the prior frame's stats.
+        if (every > 0 && f % every == 0) {
+            char name[64];
+            std::snprintf(name, sizeof name, "/frames/%05zu.png", f / every);
+            game.render(outDir + name);
+        }
         for (const audio::EngineAudio::Event& e : game.audioEvents())
             std::fprintf(audioCsv, "%zu,%u,%c,0x%08x,%d,%.3f,%.3f,%.3f\n", f, e.timeMs, e.kind, e.id, e.byRef, e.pos[0], e.pos[1], e.pos[2]);
         const StandInPed& ped = game.ped();
@@ -299,7 +301,8 @@ int main(int argc, char** argv) {
         textCell(csv, game.hero().c_str());
         textCell(csv, playback.dict);
         textCell(csv, playback.clip);
-        std::fprintf(csv, ",%d,%s,%d,%d", playback.playing, playback.poseSource, character.placed, character.current != nullptr);
+        std::fprintf(csv, ",%d,%s,%u,0x%08x,%d,%d", playback.playing, playback.poseSource,
+                     playback.nativeCharacterDraws, playback.nativePlaybackClass, character.placed, character.current != nullptr);
         if (layer0) std::fprintf(csv, ",%u,0x%08x,%.9g,%.9g,%.9g", layer0->handle, layer0->flags, layer0->Time(), layer0->phase, layer0->weight);
         else std::fprintf(csv, ",,,,,");
         std::fprintf(csv, ",%d,", playback.hostFall);
@@ -323,32 +326,11 @@ int main(int argc, char** argv) {
         std::sort(tags.begin(), tags.end());
         for (const auto& [hash, bits] : tags)
             std::fprintf(graphCsv, "%zu,tag,0x%08x,,0x%08x\n", f, hash, bits);
-        if (every > 0 && f % every == 0) {
-            char name[64];
-            std::snprintf(name, sizeof name, "/frames/%05zu.png", f / every);
-            const std::vector<Mat34> bones = game.render(outDir + name);
-            if (f == 0) {
-                std::fprintf(bonesCsv, "frame");
-                for (size_t i = 0; i < bones.size(); i++) std::fprintf(bonesCsv, ",b%zu_x,b%zu_y,b%zu_z", i, i, i);
-                for (size_t i = 0; i < bones.size(); ++i) {
-                    char prefix[32];
-                    std::snprintf(prefix, sizeof prefix, "b%zu", i);
-                    matrixHeader(bonesCsv, prefix, 3, 4);
-                }
-                std::fprintf(bonesCsv, "\n");
-            }
-            std::fprintf(bonesCsv, "%zu", f);
-            for (const Mat34& b : bones) std::fprintf(bonesCsv, ",%.4f,%.4f,%.4f", b.m[3], b.m[7], b.m[11]);
-            for (const Mat34& b : bones)
-                for (float value : b.m) std::fprintf(bonesCsv, ",%.9g", value);
-            std::fprintf(bonesCsv, "\n");
-        }
     }
     std::fclose(csv);
     std::fclose(nativeCsv);
     std::fclose(graphCsv);
     if (audioCsv) std::fclose(audioCsv);
-    if (bonesCsv) std::fclose(bonesCsv);
     const Conditions& cond = game.conditions();
     std::printf("%zu frames -> %s, clock %02d:%02d:%02d, weather %s\n", pads.size(), outDir.c_str(), cond.hour, cond.minute,
                 cond.second, cond.weather.c_str());
