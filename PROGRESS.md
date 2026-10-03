@@ -1180,6 +1180,15 @@ per-ray PCM accumulation, parameter values and HDR/audio-thread timing remain op
 unsupported panner domains explicit, Player still centered diagnostic/no Feel.
 Evidence docs/log/character-audio.md and scratch/character-audio/voice-matrix-*.
 
+## 2026-10-04 01:14 — Native horizontal output LFE (character-audio)
+
+Corrected validation around unchanged4dc5690 native panner; output may include
+LFE while filtered spatial input remains horizontal. Native+portable40000 speaker
+cases/120001 whole matrix/cache-order checks0; enclosing20000 mixed-LFE voice
+cases+20000 routing cases/120000 checks0. Actual Player/gain/voice/timing wiring
+still open, height/ambisonic3D and pure-LFE2D unsupported; no audible/Feel claim.
+Evidence docs/log/character-audio.md, speaker-output-lfe and voice-matrix-lfe logs.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

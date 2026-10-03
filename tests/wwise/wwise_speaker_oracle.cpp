@@ -92,7 +92,8 @@ int main() {
       if (n % 19 == 0) { frame.front = {real(), real(), real()}; frame.up = {real(), real(), real()}; }
       const uint32_t inputCount = 1 + rng() % 7, outputCount = 1 + rng() % 7;
       const uint32_t input = 0x100 | inputCount | (masks[inputCount - 1] << 12);
-      const uint32_t output = 0x100 | outputCount | (masks[outputCount - 1] << 12);
+      const bool lfe=n%2!=0;
+      const uint32_t output = 0x100 | (outputCount+uint32_t(lfe)) | ((masks[outputCount - 1]|(lfe?8:0)) << 12);
       const uint32_t channels = rng() % 7 ? 0xffff : rng() & 0x637;
       std::array<float, 64> a, b;
       for (auto& v : a) v = n % 7 ? 0 : std::uniform_real_distribution<float>(0, 1)(rng);

@@ -67,7 +67,7 @@ struct SpeakerCacheEnv : SpreadSampleEnv {
 std::span<const PanVector> GetHorizontalPairs(SpeakerCacheState&, uint32_t config, SpeakerCacheEnv&);
 std::span<const PanVector> GetSpreadSamples(SpeakerCacheState&, uint32_t channels, bool threeDimensional, SpeakerCacheEnv&);
 // 4dc5690 standard horizontal speaker dispatch, including spread/focus/center blending and power->amplitude.
-// Caller supplies native device stereo mode and persistent caches. Matrix starts with the caller's existing values.
+// Input is horizontal without LFE; output may include LFE. Native device mode/caches and initial matrix remain caller-owned.
 void PanSpeakers(const SpatialFrame&, float center, float spread, float focus,
                  uint32_t inputConfig, uint32_t channelMask, uint32_t outputConfig,
                  bool headphones, SpeakerPanEnv&, std::span<float> matrix);

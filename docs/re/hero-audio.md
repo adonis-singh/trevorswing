@@ -187,6 +187,17 @@ actual bus/device services. Object-bus default, prior-matrix copy, forced2D and
 positioned dispatch reuse the checked matrix/panner ports. Missing positioned
 device preserves matrix; mask637 selects spatial channels before final LFE write.
 Native+portable20000 voice dispatches plus existing20000 frame-mix cases:
-120000 whole output/input/order checks0. Mixed-LFE/height/ambisonic3D panner
-domains remain explicit gaps; actual voice lifetime/PCM accumulation/Player and
+120000 whole output/input/order checks0. Height/ambisonic3D panner
+domains remain explicit gaps; horizontal output-LFE coverage follows below; actual voice lifetime/PCM accumulation/Player and
 native parameter/HDR scheduling remain open.
+
+
+## Horizontal output with LFE
+
+PanSpeakers4dc5690 accepts horizontal output masks with native LFE bit8; input
+remains horizontal without LFE, as its native enclosing caller filters mask637.
+Only validation changed, generated body retained. Existing native+portable
+speaker oracle40000 cases/120001 checks0, half with LFE output. Complete voice
+oracle mixed-LFE coverage20000 voices plus20000 routing cases/120000 checks0.
+Pure-LFE2D, height/ambisonic3D and actual Player/voice/gain/timing remain open.
+Evidence docs/log/character-audio.md, speaker-output-lfe and voice-matrix-lfe logs.

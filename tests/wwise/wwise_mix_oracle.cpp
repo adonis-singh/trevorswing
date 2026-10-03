@@ -152,7 +152,10 @@ int main() {
 
       // Complete enclosing voice dispatch reuses this exact panner/cache/parameter fixture and original helper tree.
       const bool lfeOnly=n%17==0;
-      const uint32_t voiceInput=lfeOnly?0x8101:baseInput,voiceOutput=lfeOnly?0xb103:output;
+      const uint32_t lfeOutput=0x100|(outCount+1)|((masks[outCount-1]|8)<<12);
+      const uint32_t lfeInput=(baseInput+1)|0x8000;
+      const uint32_t voiceInput=lfeOnly?0x8101:n%4==0?lfeInput:baseInput;
+      const uint32_t voiceOutput=lfeOnly?0xb103:n%4==0?lfeOutput:output;
       const uint32_t storedOutput=n%7==0?0x300:voiceOutput,alternate=voiceOutput;
       std::array<uint8_t,0x200> routingDevice{};device=routingDevice.data()+0xc8;
       routingDevice[0xf8]=nativeDevice[0x30];env.panDevice.headphones=routingDevice[0xf8]!=0;

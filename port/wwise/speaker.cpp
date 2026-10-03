@@ -81,12 +81,13 @@ void panZero(LiftCpu& cpu) {
 void PanSpeakers(const SpatialFrame& frame, float center, float spread, float focus,
                  uint32_t inputConfig, uint32_t channelMask, uint32_t outputConfig,
                  bool headphones, SpeakerPanEnv& env, std::span<float> matrix) {
-  const auto valid = [](uint32_t config) {
+  const auto valid = [](uint32_t config,bool output) {
     const uint32_t mask = config >> 12;
     return (config & 0xf00) == 0x100 && std::popcount(mask) == (config & 255) &&
-           std::find(std::begin(speaker::kHorizontalMasks), std::end(speaker::kHorizontalMasks), mask) != std::end(speaker::kHorizontalMasks);
+           std::find(std::begin(speaker::kHorizontalMasks), std::end(speaker::kHorizontalMasks),
+                     mask&~(output?8u:0u)) != std::end(speaker::kHorizontalMasks);
   };
-  if (!valid(inputConfig) || !valid(outputConfig) || matrix.size() < MatrixSize(inputConfig, outputConfig))
+  if (!valid(inputConfig,false) || !valid(outputConfig,true) || matrix.size() < MatrixSize(inputConfig, outputConfig))
     throw std::invalid_argument("unsupported speaker matrix domain");
   std::array<uint8_t, 0x34> device{};
   device[0x30] = uint8_t(headphones);

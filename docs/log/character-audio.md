@@ -608,9 +608,26 @@ service-order checks0. Logs voice-matrix-{oracle,portable}.log. Parameter misses
 device misses, object config fallback, prior-row counts and LFE-only positioned
 write are covered. Initial LFE-only non-positioned fixture selected a previously
 explicitly unsupported2D layout; bounded that fixture to positioned dispatch.
-Height/ambisonic3D and mixed horizontal+LFE3D remain explicit panner gaps.
+Height/ambisonic3D remain explicit panner gaps; output-LFE horizontal coverage follows below.
 
 This closes the enclosing matrix dispatch in the checked panner domain, not
 actual Player PCM mixing. Native voice creation/context, per-ray accumulation,
 runtime parameter values and HDR/audio-thread scheduling are still required.
 Player remains centered diagnostic; no audible runtime/Feel claim.
+
+## 2026-10-04 01:14 — Horizontal speaker output-LFE coverage
+
+The native4dc5690 body already accepts horizontal output plus LFE. Its port
+validation incorrectly required the entire output mask to be a horizontal mask.
+Permit output bit8 while keeping input without LFE; generated panner unchanged.
+Existing speaker oracle now includes20000 output-LFE cases:40000 total cases/
+77258 actual cache calls/120001 whole matrix/order checks0 native+portable.
+Existing complete voice fixture includes mixed horizontal+LFE inputs and outputs:
+20000 voice cases/81978 services plus20000 routing cases/89894 prepared frames/
+220675 services/26488 parameter reads/120000 whole matrix/input/order checks0
+native+portable. Full native panner/helper tree remains unmodified.
+Logs speaker-output-lfe{,-portable}.log and voice-matrix-lfe{,-portable}.log.
+
+Horizontal output-LFE is now supported in the enclosing matrix dispatch.
+Height/ambisonic3D and pure-LFE2D remain explicit unsupported domains. Actual
+Player PCM/gain accumulation, voice lifetime and native timing are still open.
