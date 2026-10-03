@@ -295,4 +295,41 @@ void SelectHeroBodySize(HeroLifts& h, MoverLifts& l, const BodySize& overrideSiz
   }
 }
 
+void ResetMoverDown(MoverStandard& m, const MoverDefaults& d) {
+  m.gravity = d.gravity;
+  m.vyMin = d.vyMin;
+}
+
+void ResetMoverGround(MoverStandard& m, const MoverDefaults& d) {
+  m.stepA = d.stepA;
+  m.stepB = d.stepB;
+  m.maxSlope = float(sf(d.maxSlopeDegrees) * F(0x3c8efa35));  // 0x52f850c, degrees to radians
+  m.leaveHeight = d.leaveHeight;
+  m.f5e4 = -std::fabs(d.downLimit);
+}
+
+void ResetMoverFacing(MoverStandard& m, const MoverDefaults& d) {
+  m.facingRates = {d.facingRates.x, d.facingRates.y, float(sf(d.facingRates.z) * F(0x3c8efa35))};
+}
+
+void ResetMoverOffsets(MoverLifts& l, MoverStandard& m, const MoverDefaults& d, float rate,
+                       LiftOffsetResetWorld& w) {
+  w.SelectBodySize();
+  SetCapsuleLift(l, m, {0, 0, 0}, l.capsuleWorld, rate, l.capsuleB1, l.capsuleCeiling);
+  w.MarkFlags(1);
+  w.MarkFlags(0x20);
+  SetLift(l.probe, m.offset, m.worldOffset, {0, 0, 0}, l.probe.world, rate, l.probe.b1);
+  w.MarkFlags(1);
+  w.MarkFlags(0x20);
+  SetLift(l.lift3, m.offsetBC, m.worldBC, {0, 0, 0}, l.lift3.world, rate, l.lift3.b1);
+  w.MarkFlags(1);
+  w.MarkFlags(0x20);
+  SetLift(l.lift4, m.offsetE0, m.worldE0, {0, 0, 0}, l.lift4.world, rate, l.lift4.b1);
+  w.MarkFlags(1);
+  w.MarkFlags(0x20);
+  ResetMoverGround(m, d);
+  m.turnC1 = d.turnC1;
+  m.turnC2 = d.turnC2;
+}
+
 }  // namespace msm2::mover

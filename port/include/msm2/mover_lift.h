@@ -184,4 +184,24 @@ struct BodySelectionWorld {
 // overrideSize is +0xe48 (set by 0x10bb290). A change of alternateBody completes the radius blend immediately.
 void SelectHeroBodySize(HeroLifts& h, MoverLifts& l, const BodySize& overrideSize, BodySelectionWorld& w);
 
+// MoverManager config +0x30..+0x5f (manager +0x48); used by vf11..vf14 in the HeroMoverManager vtable.
+struct MoverDefaults {
+  float gravity, vyMin;
+  Vec3 facingRates;  // third component is degrees/s in the config
+  float stepA, stepB, maxSlopeDegrees, downLimit, leaveHeight, turnC1, turnC2;
+};
+static_assert(sizeof(MoverDefaults) == 0x30);
+void ResetMoverDown(MoverStandard& m, const MoverDefaults& d);    // 0x350ac20
+void ResetMoverGround(MoverStandard& m, const MoverDefaults& d);  // 0x350ac70
+void ResetMoverFacing(MoverStandard& m, const MoverDefaults& d);  // 0x350ad30
+
+struct LiftOffsetResetWorld {
+  virtual ~LiftOffsetResetWorld() = default;
+  virtual void SelectBodySize() = 0;  // vf15, SelectHeroBodySize on the hero
+  virtual void MarkFlags(uint32_t mask) = 0;  // 0x29ba9f0, manager component flags
+};
+// 0x350ada0: select body size, zero all four lift targets at rate, then restore ground/up-turn defaults.
+void ResetMoverOffsets(MoverLifts& l, MoverStandard& m, const MoverDefaults& d, float rate,
+                       LiftOffsetResetWorld& w);
+
 }  // namespace msm2::mover

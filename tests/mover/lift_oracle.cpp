@@ -3,7 +3,8 @@
 // 0x350daf0 (+0xe14 clear, vf40 false) from Spider-Man2.exe on random managers and movers, alone and in chains, and the
 // port on the same. The identity at .data 0xa019980 is written as the game's static initializer does. Patched: the
 // mover handle lookup 0x29bd7b0, actor position (including the absent actor sentinel), component flag marks,
-// and the four reset vfuncs (their call order/arguments checked). Also runs the hero settle 0x10bcb40, capsule
+// and config/macro/class queries (their call order/arguments checked). The four reset vfuncs run their original
+// numeric code. Also runs the hero settle 0x10bcb40, capsule
 // blend 0x10bc630/cancel 0x10ba850 and reset 0x10bae50/0x350cfe0. Compared: manager lift/body/hero blocks and the
 // whole MoverStandard. Needs the game files.
 
@@ -74,28 +75,37 @@ alignas(16) uint8_t g_actor[0x80];
 void* g_actorPtr;
 uint64_t g_vtable[64];
 MSABI void* o_mover(void*) { return &g_mover; }
-MSABI void o_nop(void*, uint32_t) {}
+bool g_inOffsets;
+std::vector<uint32_t> g_resetFlags;
+MSABI void o_nop(void*, uint32_t mask) { if (g_inOffsets) g_resetFlags.push_back(mask); }
 MSABI bool o_false(void*) { return false; }
 
 struct ResetCall {
   uint32_t kind, rate;
 };
 std::vector<ResetCall> g_reset;
-MSABI void o_down(void*) { g_reset.push_back({0, 0}); }
-MSABI void o_ground(void*) { g_reset.push_back({1, 0}); }
-MSABI void o_offsets(void*, float rate) { g_reset.push_back({2, __builtin_bit_cast(uint32_t, rate)}); }
-MSABI void o_facing(void*) { g_reset.push_back({3, 0}); }
+MSABI void o_down(void* mgr) {
+  g_reset.push_back({0, 0});
+  ((MSABI void (*)(void*))RVA(0x350ac20))(mgr);
+}
+MSABI void o_ground(void* mgr) {
+  g_reset.push_back({1, 0});
+  ((MSABI void (*)(void*))RVA(0x350ac70))(mgr);
+}
+MSABI void o_offsets(void* mgr, float rate) {
+  g_reset.push_back({2, __builtin_bit_cast(uint32_t, rate)});
+  g_inOffsets = true;
+  ((MSABI void (*)(void*, float))RVA(0x350ada0))(mgr, rate);
+  g_inOffsets = false;
+}
+MSABI void o_facing(void* mgr) {
+  g_reset.push_back({3, 0});
+  ((MSABI void (*)(void*))RVA(0x350ad30))(mgr);
+}
 const Vec3 g_noActor{-1048580, -1048580, -1048580};  // 0x378800's thread-local absent-actor value
 MSABI const Vec3* o_position(void*) {
   return g_actorPtr ? reinterpret_cast<const Vec3*>(g_actor + 0x30) : &g_noActor;
 }
-struct ResetWorld final : LiftResetWorld {
-  std::vector<ResetCall> calls;
-  void ResetDown() override { calls.push_back({0, 0}); }
-  void ResetGround() override { calls.push_back({1, 0}); }
-  void ResetOffsets(float rate) override { calls.push_back({2, __builtin_bit_cast(uint32_t, rate)}); }
-  void ResetFacing() override { calls.push_back({3, 0}); }
-};
 
 MoverLifts& mgrLifts() { return *reinterpret_cast<MoverLifts*>(g_mgr + 0xd18); }
 MoverBody& mgrBody() { return *reinterpret_cast<MoverBody*>(g_mgr + 0xdb4); }
@@ -175,6 +185,43 @@ struct BodyWorld final : BodySelectionWorld {
     SetBodySize(l, b, m, size, scale, actor ? &actor->scale : nullptr);
   }
 };
+
+uint8_t g_defaultsConfig[0x60];
+struct ResetWorld final : LiftResetWorld, LiftOffsetResetWorld {
+  MoverLifts& l;
+  MoverBody& b;
+  HeroLifts& h;
+  MoverStandard& m;
+  const LiftActor* actor = nullptr;
+  MoverDefaults defaults{};
+  std::vector<ResetCall> calls;
+  std::vector<uint32_t> flags;
+  ResetWorld(MoverLifts& l, MoverBody& b, HeroLifts& h, MoverStandard& m) : l(l), b(b), h(h), m(m) {}
+  void ResetDown() override { calls.push_back({0, 0}); ResetMoverDown(m, defaults); }
+  void ResetGround() override { calls.push_back({1, 0}); ResetMoverGround(m, defaults); }
+  void ResetOffsets(float rate) override {
+    calls.push_back({2, __builtin_bit_cast(uint32_t, rate)});
+    ResetMoverOffsets(l, m, defaults, rate, *this);
+  }
+  void ResetFacing() override { calls.push_back({3, 0}); ResetMoverFacing(m, defaults); }
+  void SelectBodySize() override {
+    BodyWorld world(l, b, m, actor);
+    SelectHeroBodySize(h, l, g_override, world);
+    if (world.calls != g_bodyCalls) {
+      std::printf("reset body selection query mismatch\n");
+      std::abort();
+    }
+  }
+  void MarkFlags(uint32_t mask) override { flags.push_back(mask); }
+};
+
+void randomDefaults(Rng& r, ResetWorld& w) {
+  for (size_t i = 0; i < sizeof w.defaults; i += 4) {
+    const float v = r.f(30);
+    std::memcpy(reinterpret_cast<uint8_t*>(&w.defaults) + i, &v, 4);
+  }
+  std::memcpy(g_defaultsConfig + 0x30, &w.defaults, sizeof w.defaults);
+}
 
 void randomBodyWorld(Rng& r) {
   const auto pointer = [&](size_t off, uint64_t p) { std::memcpy(g_cache + off, &p, 8); };
@@ -304,11 +351,12 @@ const LiftActor* randomActorPtr(Rng& r, LiftActor& a) {
 
 void step(Rng& r, MoverLifts& pl, MoverBody& pb, HeroLifts& ph, MoverStandard& pm, uint64_t* kinds,
           ResetWorld& reset) {
-  const int k = (int)(r.next() % 17);
+  const int k = (int)(r.next() % 21);
   kinds[k]++;
   const Vec3 v = r.chance(25) ? mgrLifts().capsuleTarget : r.v(2.0f);
   const uint8_t world = r.b(), b1 = r.b(), ceiling = r.b();
   const float rate = r.rate();
+  g_bodyCalls.clear();
   if (k == 0) {
     ((SetCapsuleFn)RVA(0x350d190))(g_mgr, &v, world, rate, b1, ceiling);
     SetCapsuleLift(pl, pm, v, world, rate, b1, ceiling);
@@ -369,9 +417,27 @@ void step(Rng& r, MoverLifts& pl, MoverBody& pb, HeroLifts& ph, MoverStandard& p
   } else if (k == 13) {
     ((MSABI void (*)(void*))RVA(0x10ba850))(g_mgr);
     CancelCapsuleBlend(ph, pm);
-  } else if (k == 15) {
+  } else if (k == 15 || k == 17) {
+    randomBodyWorld(r);
+    randomDefaults(r, reset);
+    LiftActor a;
+    reset.actor = randomActorPtr(r, a);
+    if (k == 17) {
+      g_inOffsets = true;
+      ((UpdateFn)RVA(0x350ada0))(g_mgr, rate);
+      g_inOffsets = false;
+      ResetMoverOffsets(pl, pm, reset.defaults, rate, reset);
+      return;
+    }
     ((UpdateFn)RVA(0x350cfe0))(g_mgr, rate);
     ResetLiftManager(rate, reset);
+  } else if (k >= 18) {
+    randomDefaults(r, reset);
+    const uint64_t rva[] = {0x350ac20, 0x350ac70, 0x350ad30};
+    ((MSABI void (*)(void*))RVA(rva[k - 18]))(g_mgr);
+    if (k == 18) ResetMoverDown(pm, reset.defaults);
+    else if (k == 19) ResetMoverGround(pm, reset.defaults);
+    else ResetMoverFacing(pm, reset.defaults);
   } else {
     LiftActor a;
     const LiftActor* actor = randomActorPtr(r, a);
@@ -384,6 +450,9 @@ void step(Rng& r, MoverLifts& pl, MoverBody& pb, HeroLifts& ph, MoverStandard& p
       ((UpdateFn)RVA(0x10bc630))(g_mgr, dt);
       BlendCapsule(ph, pm, actor ? &a.m : nullptr, dt);
     } else {
+      randomBodyWorld(r);
+      randomDefaults(r, reset);
+      reset.actor = actor;
       ((MSABI void (*)(void*))RVA(0x10bae50))(g_mgr);
       ResetHeroLifts(ph, pl, pm, position, reset);
     }
@@ -392,7 +461,8 @@ void step(Rng& r, MoverLifts& pl, MoverBody& pb, HeroLifts& ph, MoverStandard& p
 
 const char* const kKindNames[] = {"0x350d190", "0x350c8e0", "0x350d2f0", "0x350d4b0", "0x350d030",
                                   "0x350cab0", "0x350cbb0", "0x350c7e0", "0x350daf0", "0x899210", "0x350b270",
-                                  "0x10bcb40", "0x10bc630", "0x10ba850", "0x10bae50", "0x350cfe0", "0x10b9ff0"};
+                                  "0x10bcb40", "0x10bc630", "0x10ba850", "0x10bae50", "0x350cfe0", "0x10b9ff0",
+                                  "0x350ada0", "0x350ac20", "0x350ac70", "0x350ad30"};
 
 }  // namespace
 
@@ -418,17 +488,20 @@ int main(int argc, char** argv) {
   g_vtable[0x70 / 8] = uint64_t(&o_offsets);
   g_vtable[0x68 / 8] = uint64_t(&o_facing);
   g_vtable[0x80 / 8] = uint64_t(&o_applySize);
+  g_vtable[0x78 / 8] = RVA(0x10b9ff0);
   g_macroVtable[0x60 / 8] = uint64_t(&o_macro);
   const uint64_t macroVt = uint64_t(g_macroVtable), cache = uint64_t(g_cache);
   std::memcpy(g_macro, &macroVt, 8);
   std::memcpy(g_mgr + 0xe30, &cache, 8);
+  const uint64_t defaultsConfig = uint64_t(g_defaultsConfig);
+  std::memcpy(g_mgr + 0x48, &defaultsConfig, 8);
   const uint64_t vt = (uint64_t)g_vtable;
   std::memcpy(g_mgr, &vt, 8);
   void* actorSlot = &g_actorPtr;
   std::memcpy(g_mgr + 0x10, &actorSlot, 8);
 
   Rng r(1);
-  uint64_t bad = 0, kinds[17] = {}, ceilings = 0;
+  uint64_t bad = 0, kinds[21] = {}, ceilings = 0;
   for (uint64_t i = 0; i < N; i++) {
     MoverLifts pl;
     MoverBody pb;
@@ -443,8 +516,9 @@ int main(int argc, char** argv) {
     ceilings += pl.capsuleCeiling && pm.validC;
     const int n = r.chance(50) ? 1 : 2 + (int)(r.next() % 30);
     for (int j = 0; j < n; j++) {
-      ResetWorld reset;
+      ResetWorld reset(pl, pb, ph, pm);
       g_reset.clear();
+      g_resetFlags.clear();
       step(r, pl, pb, ph, pm, kinds, reset);
       uint64_t f = report(bad, "lifts +0xd18", i, &pl, &mgrLifts(), sizeof pl);
       f |= report(bad, "body +0xdb4", i, &pb, &mgrBody(), sizeof pb);
@@ -457,12 +531,17 @@ int main(int argc, char** argv) {
       } else {
         f |= report(bad, "reset calls", i, reset.calls.data(), g_reset.data(), g_reset.size() * sizeof(ResetCall));
       }
+      if (reset.flags != g_resetFlags) {
+        if (bad++ < 8) std::printf("reset flags case %llu: got %zu calls want %zu\n", (unsigned long long)i,
+                                 reset.flags.size(), g_resetFlags.size());
+        f = 1;
+      }
       if (f) break;
     }
   }
   std::printf("lift_oracle: %llu chains (%llu with the ceiling clamp armed), calls:", (unsigned long long)N,
               (unsigned long long)ceilings);
-  for (int k = 0; k < 17; k++) std::printf(" %s %llu", kKindNames[k], (unsigned long long)kinds[k]);
+  for (int k = 0; k < 21; k++) std::printf(" %s %llu", kKindNames[k], (unsigned long long)kinds[k]);
   std::printf("; %llu mismatching chains -> %s\n", (unsigned long long)bad, bad ? "FAIL" : "PASS");
   return bad ? 1 : 0;
 }
