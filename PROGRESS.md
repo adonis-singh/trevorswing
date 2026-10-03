@@ -1009,3 +1009,10 @@ Shared91e7fac75 Linux/Windows PASS: native hero Attitude lifecycle and installed
 - Harness live charge_lifecycle-20261003-203350 confirms42/180/291,49.995m,244/249 playing,upright2s landing hold and walk/Y entry. Viewed9-frame charge_charge_sheet.png: Trevor crouches,lands,walks and enters parked car. Car driving/Yexit FAIL remains; injection was already71/75, readPad incorrectly logged foot24. Merged901b73db9 reads actual vehicle axes/triggers; driving cause still under harness probe.
 - charge_cancel-20261003-204310 confirms cancellation80 and RT-unwind85, no jump or reentry; viewed both9-frame sheets: crouch then stable GTA idle. No MSM2 reference/READY. Read-only exact state mapping initially reports139/61/121 camera failures; the constant charge view falsely gets8.54e-7deg from acos(dot(f,f)). Stable atan2(cross,dot),without changing limits, leaves1/61/61: charge entry cut0.06m>native0.016m and actual GTA handback view changes. scratch/host-integration/charge-stable-angle-checks.json; production comparator fix is harness-owned.
 - Camera seed roll and output rotation now use GTA native order2 algebra (builder13d45f0/extractor2264d0), including exact vertical singular branch. Shared901b73db9 Linux/WindowsPASS, camera_seed_oracle100025 finite cases/1900475 words0 at common host-libm boundary; merged ground_host/wallcrawl/camera3/3PASS. This is not a CRT port or Feel acceptance. docs/log/host-integration.md.
+
+## 2026-10-03: native entity registry dispatch
+
+Shared901b73db9 fed690/fed6e0:100000 native cases/763818 entity updates/94446 TLS initializations/74875
+deferred removals/300000 checks0. Live count changes, all33 callback-table targets, callback-mutated registry
+and deferred buffers match. Scheduler/control/entity CTest5/5PASS; Linux/Windows headcheckPASS. Evidence
+data/scratch/world-population/entity-suite{,-detail}.log. Controlled services; boot/full-world frame still open.

@@ -56,4 +56,11 @@
   popcount(mask-1), inline24-byte registry entries at444b230/count4454468. Count re-read after actual callbacks,
   TLS590 bit0 enables deferred-removal buffer4454570; TLS638 guards on-demand initialization241a7bc.
   It is not a fixed snapshot loop. All operations belong to this scope; native control oracle is ready for
-  its future binding. No entity-dispatch code added yet.
+  its future binding.
+- Shared901b73db9 entity dispatch native100000 cases/763818 updates/94446 TLS initializations/74875 removals/
+  300000 checks/0. All33 callback table indices are distinguishable, live count/mask mutations and deferred
+  removal writes agree. Scheduler/control/entity CTest5/5PASS; logs `entity-suite{,-detail}.log` in own scratch.
+- `NativeWorldServices` connects the scheduler, outer/control passes, entity registry and existing population/
+  AI drain entries without loading captures or owning/resetting their state. Every unresolved callback passes
+  to a mandatory service; boot/physics/other systems are not skipped. Population held engine-memory tests now
+  enter through this dispatcher; captures remain test-only. Shared validation pending.

@@ -26,6 +26,7 @@
 #include "tse/gta_capture.h"
 #include "tse/gta_image.h"
 #include "tse/traffic.h"
+#include "tse/world_frame.h"
 
 uint64_t G(uint64_t rva) { return tse::gtaAddr(rva); }
 uint64_t liftCode(uint64_t p) { return p - tse::kGtaImageBase; }
@@ -48,6 +49,14 @@ constexpr uint64_t kStackBelow = 0x40000;  // stack pages mapped below the entry
 constexpr uint64_t kArenaSize = 64 << 20;
 
 uint64_t g_arena = 0, g_arena_top = 0, g_createdVehicle = 0;
+struct RemainingWorld final : tse::traffic::ControlServices {
+  uint64_t call(uint64_t, uint64_t target, uint64_t, uint64_t, uint64_t, uint64_t, uint32_t) final {
+    std::fprintf(stderr, "traffic held replay reached unresolved world callback %#llx\n",
+                 (unsigned long long)liftCode(target));
+    std::abort();
+  }
+} remainingWorld;
+tse::traffic::NativeWorldServices world(remainingWorld);
 uint64_t arena_alloc(uint64_t size) {
   uint64_t p = g_arena_top;
   g_arena_top += (size + 15) & ~15ull;
@@ -74,8 +83,8 @@ int main(int argc, char** argv) {
   const std::string hook = argv[4];
   using Step = void (*)(uint64_t rsp, const ts::Regs& r);
   const std::map<std::string, Step> steps = {
-      {"veh_population", [](uint64_t rsp, const ts::Regs&) { tse::traffic::VehiclePopulation(rsp); }},
-      {"ped_population", [](uint64_t rsp, const ts::Regs&) { tse::traffic::PedPopulation(rsp); }},
+      {"veh_population", [](uint64_t rsp, const ts::Regs&) { world.call(rsp,G(0xf03890)); }},
+      {"ped_population", [](uint64_t rsp, const ts::Regs&) { world.call(rsp,G(0xd6a9d0)); }},
       {"veh_ai", [](uint64_t rsp, const ts::Regs& r) {
          float dt;
          std::memcpy(&dt, r.xmm[2], 4);

@@ -1,0 +1,37 @@
+#include "tse/world_frame.h"
+#include "tse/frame.h"
+#include "tse/traffic.h"
+#include "../core/lifted/runtime.h"
+
+namespace tse::traffic {
+namespace {
+struct OuterServices final : WorldServices {
+    explicit OuterServices(NativeWorldServices& world) : world(world) {}
+    void call(uint64_t rsp,uint64_t target,uint64_t a=0,uint64_t b=0,uint64_t c=0) final {
+        world.call(rsp,target,a,b,c);
+    }
+    NativeWorldServices& world;
+};
+}
+
+uint64_t NativeWorldServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t b,
+                                  uint64_t c,uint64_t d,uint32_t x) {
+    switch(liftCode(target)) {
+    case 0xc4fde0: { OuterServices outer(*this); WorldProcess(rsp,outer); break; }
+    case 0xc50bf0: WorldControl(rsp,*this); break;
+    case 0xfed690: UpdateEntities(rsp,uint32_t(a),b,*this); break;
+    case 0xf03890: VehiclePopulation(rsp); break;
+    case 0xd6a9d0: PedPopulation(rsp); break;
+    case 0xf7a350: DeferredDrain(rsp); break;
+    default: return remaining_.call(rsp,target,a,b,c,d,x);
+    }
+    return 0; // These native entries are void; their callers must not consume a volatile RAX residue.
+}
+
+void NativeWorldServices::update(uint64_t rsp,uint64_t skeleton,uint32_t mode) {
+    UpdateFrame(rsp,skeleton,mode,[](void* context,uint64_t target,uint64_t entry,uint64_t node) {
+        static_cast<NativeWorldServices*>(context)->call(entry,target,node);
+    },this);
+}
+
+} // namespace tse::traffic

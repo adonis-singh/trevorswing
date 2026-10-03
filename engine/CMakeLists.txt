@@ -112,7 +112,7 @@ target_include_directories(tse_vehicle_host_replay PRIVATE include)
 target_link_libraries(tse_vehicle_host_replay tsrec tse_vehicle)
 
 # Traffic and population: GTA's path nodes (paths.tsc) and the AI over them.
-add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/lifted.cpp src/traffic/frame.cpp src/traffic/world_process.cpp)
+add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/lifted.cpp src/traffic/frame.cpp src/traffic/world_process.cpp src/traffic/world_frame.cpp)
 target_link_libraries(tse_traffic PUBLIC tse_core tse_winemath)
 target_compile_options(tse_traffic PRIVATE -msse4.1)
 add_executable(tse_frame_oracle tests/frame_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
