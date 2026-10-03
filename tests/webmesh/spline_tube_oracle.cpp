@@ -425,6 +425,17 @@ int main(int argc, char** argv) {
     for(size_t i=0;i<subset.size();++i)
       if(subset[i]!=e.subset[i]&&bad++<10)
         std::printf("case %ld subset[%zu] port %08x exe %08x\n",c,i,subset[i],e.subset[i]);
+    const tse::Msm2Mesh packed(p);
+    const size_t defined=size_t(nv)*28+size_t(ni)*2;
+    if((packed.raw.size()*4!=e.buf.size()||std::memcmp(packed.raw.data(),e.buf.data(),defined))&&bad++<10)
+      std::printf("case %ld packed procedural buffer differs\n",c);
+    for(size_t i=0;i<packed.subsets.size();++i) {
+      // Original registry subset id is unallocated3ffff at this job boundary;
+      // our actually owned buffer has subset0. Defined UV bits stay unchanged.
+      const auto expected=i==12?e.subset[i]&0xfff:e.subset[i];
+      if(packed.subsets[i]!=expected&&bad++<10)
+        std::printf("case %ld placed subset[%zu] port%08x exe%08x\n",c,i,packed.subsets[i],expected);
+    }
 
     std::vector<float> weights, scales;
     const RopeKnots k = RandomKnots(r, weights, scales);

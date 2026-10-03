@@ -10,6 +10,7 @@
 #include "msm2/assets.h"
 #include "msm2/suits.h"
 #include "msm2/pose.h"
+#include "msm2/webmesh_tube.h"
 
 namespace tse {
 
@@ -142,6 +143,9 @@ struct Msm2Mesh {
     std::vector<uint16_t> indices;
     // Copies vertices and optional UV streams into the managed buffer; fixes the subset's offsets to that buffer.
     explicit Msm2Mesh(const msm2::assets::ModelMesh& mesh);
+    // Native procedural layout (2b1cccf..2b1cd4f), placed at offset/subset0 in
+    // this draw's owned buffers. First frame has no previous spline stream.
+    explicit Msm2Mesh(const msm2::SplineTube& tube);
 };
 
 struct Msm2Hero {
