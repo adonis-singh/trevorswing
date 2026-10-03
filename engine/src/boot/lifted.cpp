@@ -117,6 +117,17 @@ void runCallback(uint64_t rsp, uint64_t routine, CallbackRegisters& registers) {
     std::memcpy(registers.gpr.data(), cpu.g, sizeof cpu.g);
 }
 
+void runImportCallback(uint64_t rsp, uint64_t slotRva, CallbackRegisters& registers) {
+    if (!rsp || (rsp & 15) != 8) fatal("boot: import callback needs an aligned entry stack");
+    LiftCpu cpu{};
+    std::memcpy(cpu.x, registers.xmm.data(), sizeof cpu.x);
+    std::memcpy(cpu.g, registers.gpr.data(), sizeof cpu.g);
+    cpu.g[4] = rsp;
+    f10460e0::liftedImport(cpu, slotRva);
+    std::memcpy(registers.xmm.data(), cpu.x, sizeof cpu.x);
+    std::memcpy(registers.gpr.data(), cpu.g, sizeof cpu.g);
+}
+
 uint64_t runCallback(uint64_t rsp, uint64_t routine, uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9,
                      std::array<uint32_t, 3> xmm) {
     CallbackRegisters registers{};

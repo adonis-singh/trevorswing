@@ -711,3 +711,12 @@ Window resource reader retains measured32-bit exact-size group entries, decodes
 bottom-up BGRA toRGBA; native32px4096 bytes0 differences. LoadIconA now owns that
 asset and forwards its identity to native WNDCLASS. No fake window; other platform
 services remain stops. Native executor shared build is renderer-owned dependency.
+
+21:24 native import-call export generated fromexisting boot --icall/CRT mappings;
+original IAT slot RVA selects translated host service, unknown slots fail. Entry
+stack is converted to existing host-call convention before each service and
+restored afterward; fullCPU stays caller owned. Import/body oracle pending.
+Queue consumers handed renderer:DIRECT desc2717070{0,0,0,1},COMPUTE2717094{2,0,0,1};
+CreateFence1e8072b value0/flags0→G4e89998. Upload1e88efa/1e7ef21 queue+50 executes
+one command list,then+70 signals fence at incremented caller value. Incorrect
+second descriptor address2707094 was corrected on board immediately.

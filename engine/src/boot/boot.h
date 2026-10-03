@@ -43,6 +43,8 @@ struct alignas(16) CallbackRegisters {
 };
 // Sets GPR4 to entry RSP, runs the existing translated body and retains every resulting register.
 void runCallback(uint64_t rsp, uint64_t routine, CallbackRegisters& registers);
+// Existing boot import services selected by original IAT slot RVA, never by a host function pointer.
+void runImportCallback(uint64_t rsp, uint64_t slotRva, CallbackRegisters& registers);
 
 // Dispatch translated code at the image VA with the four Windows register arguments and return RAX.
 // The supplied entry RSP and current host/TLS services also support simulator submission1053e30.

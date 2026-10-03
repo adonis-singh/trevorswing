@@ -6,7 +6,7 @@
       [--pause STMT]
       [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE ...] [--qsort CMP_RVA ...]
       [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] [--rdata-global] [--taken RVA ...] [--stop INSN ...]
-      [--export RVA ...] [--root RVA ...] [--call-entry NAME] [--extern RVA ...] > out.inc
+      [--export RVA ...] [--root RVA ...] [--call-entry NAME] [--import-entry NAME] [--extern RVA ...] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -41,6 +41,8 @@ virtual function the tree's code calls through an object it builds).
 --call-entry NAME: an entry NAME(..., uint64_t a_rcx, uint64_t a_target) that runs the tree's function at the
 run-time RVA a_target with rcx a_rcx (liftDispatch; with --open-sites), e.g. each function of an initializer table or
 a thread's start routine.
+--import-entry NAME: emit NAME(Cpu&, slotRVA) for existing --icall and supported CRT services at native entry RSP.
+Unknown slots fail explicitly; it never executes a host import pointer.
 --extern RVA: calls to RVA go to lift_<rva> of the translation that exports it (one copy of a function shared by
 several trees), which is not followed into. The exporter's --executed must include the importers' traces. An entry
 that is --extern gets only its C++ entry function, calling lift_<rva>.
@@ -1681,8 +1683,8 @@ def main():
             stack = int(args[k + 1], 0)
             k += 2
             continue
-        if flag == "--call-entry":
-            prog.call_entry = args[k + 1]
+        if flag in ("--call-entry", "--import-entry"):
+            setattr(prog, flag[2:].replace("-", "_"), args[k + 1])
             k += 2
             continue
         if flag == "--rsp-arg":
@@ -1743,6 +1745,17 @@ def main():
         for f, stmt in sorted(prog.calls.items()):
             print(f"    case {f:#x}: g[4] += 8; {Lifter.host_statement(stmt)} g[4] -= 8; return;")
         print("    default: liftBadTarget(site, target);")
+        print("    }")
+        print("}")
+    if prog.import_entry:
+        print(f"static void {prog.import_entry}(Cpu& c, uint64_t slot) {{")
+        print("    simd::f32x4* x = c.x; uint64_t* g = c.g; (void)x;")
+        print("    switch (slot) {")
+        statements = {slot: CRT[name] for slot, name in imports().items() if name in CRT and name != "qsort"}
+        statements.update(prog.icalls)
+        for slot, stmt in sorted(statements.items()):
+            print(f"    case {slot:#x}: g[4] += 8; {Lifter.host_statement(stmt)} g[4] -= 8; return;")
+        print("    default: liftBadTarget(0, slot);")
         print("    }")
         print("}")
     for f in sorted(prog.exports):
@@ -1825,6 +1838,7 @@ class Program:
         self.dispatch = {}  # --dispatch: opcode table rva -> number of opcodes
         self.exports, self.externs = set(), set()  # --export / --extern: function rvas
         self.roots = set()  # --root: function rvas lifted into the tree for liftDispatch
+        self.import_entry = None  # --import-entry: native-entry register file to existing import services
         self.call_entry = None  # --call-entry: name of the entry that runs the tree function at a run-time rva
         self.executed = None  # --executed: instruction rvas seen executing
         self.todo, self.order = [], []

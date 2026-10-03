@@ -477,7 +477,7 @@ guarded=(599509 4d6be 522ca c33e5 142bf40 148ce60 1493b40 1522740 15d1700 15d78c
 for f in $methods "${indirect[@]}" $inits $listed "${guarded[@]}"; do roots+=(--root "$f"); done
 args=(10460e0 liftedPhysicsInit '->void' --follow --gs gTeb --rsp-arg --vtables-global --rdata-global --open-sites
       --return-rewrites --text-pool
-      --call-entry liftedCall "${entries[@]}" "${roots[@]}" "${host[@]}")
+      --call-entry liftedCall --import-entry liftedImport "${entries[@]}" "${roots[@]}" "${host[@]}")
 if [ "${1:-}" = check ]; then
   python3 engine/tools/lift.py "${args[@]}" --check
   exit
