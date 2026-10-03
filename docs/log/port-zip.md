@@ -702,3 +702,28 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
 - MSM2's Idle data from JumpLand: base +0x05 the position, +0x22 the packed yaw (flags bit 4 clear, so the
   processor's facing is 0x3674d60's). YawToByte 0x3505fa0 / ByteToYawDir 0x35064d0 in msm2/math.h, math_oracle
   16.7M / 256 inputs 0 mismatches. TransitionIdle 0x1103080 (the Idle request every state makes) is not ported yet.
+
+## 2026-10-03 03:10 Idle and Run hosted as one ground driver (row 10, queued c803c32d)
+
+- Ported with exe oracles (idle_request_oracle): TransitionIdle 0x1103080, PathBlockedStop 0x1103a90 (TM +0x88);
+  TransitionRun 0x1103340 (run_request_oracle); mover Face 0x35144f0 / Hold 0x3514aa0 (mover_oracle picks 50-53).
+  The TransitionIdle gate 0x1138320 is stickMin 0x99c1820 < TM +0x7d4 && StickGate 0x144ec00 (true on the host).
+- msm2host/ground.{h,cpp} HostGround: Idle's driver and processor on the host, HostRun as a member. Internal
+  transitions complete in the same frame: a TM request (TransitionIdle / TransitionRun / PathBlockedStop) only
+  records the next state; the current state's OnExits run, then the next one's activation, OnEnters, graph advance,
+  phase A and B. Run's idle and blockedStop stay inside; its other exits go to GroundHost.
+- Idle's env answers: the request stamps base +0x05 = actor position and +0x22 = YawToByte(actor row 2) (4 of 4
+  falls_landings entries); IdleData type id 0x8099d5a6. FidgetData {3, 8, 10, 18} at block +8 (class defaults vf10
+  0x1f03050 = 3/5/30/60 under heroconfigshared FlavorAnim.FidgetData; only Venom overrides). Look limits 0x99c191c
+  30 deg, 0x99c1918 65 deg. Vf20's TM slots: 0xb0 fall, 0x3e0 zip(2), 0x6b0 perch, 0x2a8 groundJump(3, 0x22, 0.2),
+  0xc8 roll(0.2), 0x6b8 beamMove(0), 0x640 wallEngage. MessageBase 0x3674ba0: Motion+Facing -> mover::Move(turn =
+  snap), Facing -> Face, else Hold. MoverTurn 0x35137d0 = mover::RiderRotation (now public). 0xf0c660 is drop_edge
+  on the DropoffHunter (env renamed DropEdge).
+- STAND-INs: fidget gate 0xa8e4d0(0x9937b60) true (fidget mode 2 never occurs in falls_landings or abilities_ground;
+  idle_global in the 05:00 take decides), processor update vf20 placed after the graph advance (idle_pupdate),
+  graph +0x74 / +0x48, forced graph update 0x28ce350, look clamp 0x1459690, tracker path probe 0xf31740, camera hint,
+  ability lock writes. Throws: 0x28ce770 (random start), fidget picks, combat, leg IK, forced run direction.
+- tests/host/ground_host (stand 120 frames; push after 30, release at 90: Run within 10 frames, >= 1 m, Idle within
+  1.5 s; two runs identical) builds; it needs data/gta/tuning/run.tsrn (run_tuning.py on ground_move.spec, 05:00).
+- HostRun bug: ProcEnv::GraphU (0x28cc260) reads graph.Var, but 0x28cc260 is the tag read (Idle's GraphTag) and
+  Run's 0x28ce990 writes go to SetTag, so GaitIndex (0x6341694) and the 0x557e5c21 slope reads see 0.
