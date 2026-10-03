@@ -47,6 +47,10 @@ void PedIntelligenceInit(LiftCpu& cpu, uint64_t routine);
 // pool and TLS services publish encoded pools4437460/444a2b0 with shared live seed28d2dd4.
 void VehicleIntelligenceInit(LiftCpu& cpu, uint64_t routine);
 
+// d93a80/f64d50 resize the ped/vehicle AI-LOD registries (24/16-byte entries), preserving native
+// count/capacity and every copied byte. The caller owns the live registry; allocation/free are required.
+void PopulationLodResize(LiftCpu& cpu, uint64_t routine);
+
 // d6a5a0 population config limits and13b9040 integer interpolation from live settings+0xa8.
 // Preserves native rounding, uint32 products and live config rereads; actual settings/TLS are required.
 void PopulationConfigInit(LiftCpu& cpu, uint64_t routine);

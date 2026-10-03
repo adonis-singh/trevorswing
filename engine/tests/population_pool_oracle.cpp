@@ -30,7 +30,7 @@ uint64_t base;
 struct alignas(16) Heap {
     std::array<uint8_t,0x30> pool,extraPool;std::array<uint8_t,0x20> factory;
     std::array<uint8_t,0x20> config;std::array<std::array<uint8_t,0x2b0>,2> params;
-    std::array<uint8_t,0xb0> settings;
+    std::array<uint8_t,0xb0> settings;std::array<uint8_t,0x400> oldItems,newItems;
 };
 struct Event {uint64_t target,a,b,c,d,e,f,depth,after;bool operator==(const Event&) const=default;};
 struct Services:tse::traffic::TrafficServices {
@@ -40,12 +40,15 @@ struct Services:tse::traffic::TrafficServices {
         const auto r=target-base,rsp=cpu.g[4];
         uint64_t a=r==0xebb710?0:cpu.g[1],b=0,c=0,d=0,e=0,f=0;
         if(r==0x149060) {b=cpu.g[2];c=cpu.g[8];}
+        if(r==0x18b0)b=cpu.g[2];
         if(r==0x15a490) {b=cpu.g[2];c=cpu.g[8];d=cpu.g[9];e=rd<uint32_t>(rsp+0x28);f=rd<uint64_t>(rsp+0x30);}
         events.push_back({target,a,b,c,d,e,f,poolRsp-rsp,rd<uint64_t>(rsp)-base});
         switch(r) {
         case 0x18a0:
             if(!vehicle)wr<uint32_t>(base+0x434ab4c,scenario^0xdead);
             cpu.g[0]=(uint64_t)((allocCalls++&1)?heap->extraPool.data():heap->pool.data());return;
+        case 0x18b0: cpu.g[0]=(uint64_t)heap->newItems.data();return;
+        case 0x18d0: std::memset(heap->oldItems.data(),0xdd,heap->oldItems.size());cpu.g[0]=0;return;
         case 0x149060: cpu.g[0]=scenario%1025;return;
         case 0xebb710: cpu.g[0]=rd<uint32_t>(base+0x436025c);return;
         case 0x15a490:
@@ -84,6 +87,8 @@ extern "C" uint64_t __attribute__((ms_abi)) poolBody(uint64_t a,uint64_t b,uint6
     case 0xf6670e:case 0xf782dc:rva=0x241a5bc;break;
     case 0xf66727:case 0xf782f5:rva=0x241a7cc;break;
     case 0xf66733:case 0xf78301:rva=0x241a624;break;
+    case 0xd93abc:case 0xd93afe:case 0xf64d84:case 0xf64db5:rva=0x18b0;break;
+    case 0xd93b7b:case 0xf64e09:rva=0x18d0;break;
     default:std::abort();
     }
     LiftCpu cpu{};cpu.g[4]=poolCallbackRsp;cpu.g[1]=a;cpu.g[2]=b;cpu.g[8]=c;cpu.g[9]=d;
@@ -103,9 +108,10 @@ int main(int argc,char** argv) {
     if(argc!=2&&argc!=3)return 2;
     const bool config=argc==3 && !std::strcmp(argv[2],"config");
     const bool vehicle=argc==3 && !std::strcmp(argv[2],"vehicle");
-    if(argc==3&&!config&&!vehicle)return 2;
+    const bool lod=argc==3 && !std::strcmp(argv[2],"lod");
+    if(argc==3&&!config&&!vehicle&&!lod)return 2;
     base=pe::map(argv[1]).base;
-    for(uint32_t r:{0x18a0,0x149060,0x15a490,0x241a5bc,0x241a7cc,0x241a624,0x4b9000,0x507630,0xebb710}) {
+    for(uint32_t r:{0x18a0,0x149060,0x15a490,0x241a5bc,0x241a7cc,0x241a624,0x4b9000,0x507630,0xebb710,0x18b0,0x18d0}) {
         const auto at=G(r);wr<uint8_t>(at,0x48);wr<uint8_t>(at+1,0xb8);
         wr<uint64_t>(at+2,(uint64_t)&poolCall);wr<uint8_t>(at+10,0xff);wr<uint8_t>(at+11,0xe0);
     }
@@ -119,7 +125,7 @@ int main(int argc,char** argv) {
     alignas(16) static std::array<uint8_t,1<<16> stack{};
     poolRsp=(uint64_t)stack.data()+stack.size()-0x108;
     std::vector<Span> spans;
-    const std::vector<std::pair<uint32_t,unsigned>> ranges=vehicle?
+    const std::vector<std::pair<uint32_t,unsigned>> ranges=lod?std::vector<std::pair<uint32_t,unsigned>>{}:vehicle?
         std::vector<std::pair<uint32_t,unsigned>>{{0x4437458,24},{0x444a2a8,24},{0x28d2dd4,4},{0x29cafe8,4},{0x2e96fb0,8},{0x436025c,4}}:config?
         std::vector<std::pair<uint32_t,unsigned>>{{0x28c2408,16},{0x434eb94,8},{0x28c2328,4},{0x29caf38,4},{0x2e96fb0,8},{0x29c8818,8}}:
         std::vector<std::pair<uint32_t,unsigned>>{{0x434a938,24},{0x434ab4c,4},{0x28c67ac,4},{0x29cafe8,4},{0x2e96fb0,8}};
@@ -144,8 +150,15 @@ int main(int argc,char** argv) {
         const auto count=uint32_t(rng()),flags=uint32_t(rng());
         if(config)poolTarget=G(factory?0x13b9040:0xd6a5a0);
         if(vehicle)poolTarget=G(trial%3==0?0xf781a0:trial%3==1?0xf66600:0xf781e0);
-        const auto a=vehicle?(uint64_t)heap.factory.data():config?(uint64_t)heap.params[0].data()+0x288:factory?(uint64_t)heap.factory.data():uint64_t(count);
-        const auto b=vehicle?uint64_t(flags):config?(uint64_t)heap.params[0].data()+0x284:factory?uint64_t(rng()):4;
+        if(lod) {
+            poolTarget=G(factory?0xd93a80:0xf64d50);
+            const auto capacity=uint16_t(trial%32),used=uint16_t((trial/32)%(capacity+1));
+            wr<uint64_t>((uint64_t)heap.factory.data(),capacity?(uint64_t)heap.oldItems.data():0);
+            wr<uint16_t>((uint64_t)heap.factory.data()+8,used);
+            wr<uint16_t>((uint64_t)heap.factory.data()+10,capacity);
+        }
+        const auto a=lod?(uint64_t)heap.factory.data():vehicle?(uint64_t)heap.factory.data():config?(uint64_t)heap.params[0].data()+0x288:factory?(uint64_t)heap.factory.data():uint64_t(count);
+        const auto b=lod?uint64_t(rng()%32):vehicle?uint64_t(flags):config?(uint64_t)heap.params[0].data()+0x284:factory?uint64_t(rng()):4;
         const auto c=factory?uint64_t(rng()):uint64_t(flags);
         before=heap;std::memcpy(beforeTls.data(),gTlsBlock,beforeTls.size());
         for(auto& s:spans)std::memcpy(s.before.data(),(void*)G(s.rva),s.before.size());
@@ -163,7 +176,8 @@ int main(int argc,char** argv) {
             tse::boot::runCallback(poolRsp,poolTarget,registers);
             std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
 #else
-            if(config)tse::traffic::PopulationConfigInit(cpu,poolTarget);
+            if(lod)tse::traffic::PopulationLodResize(cpu,poolTarget);
+            else if(config)tse::traffic::PopulationConfigInit(cpu,poolTarget);
             else if(vehicle)tse::traffic::VehicleIntelligenceInit(cpu,poolTarget);
             else tse::traffic::PedIntelligenceInit(cpu,poolTarget);
 #endif
@@ -176,7 +190,7 @@ int main(int argc,char** argv) {
     }
     syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs);
     std::printf("%s20000 cases/%llu callbacks/%llu TLS inits/%llu checks/%llu mismatches: %s\n",
-        vehicle?"vehicle intelligence init":config?"population config":"ped intelligence init",
+        lod?"population LOD resize":vehicle?"vehicle intelligence init":config?"population config":"ped intelligence init",
         (unsigned long long)callbacks,(unsigned long long)inits,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");
     return bad?1:0;
 }

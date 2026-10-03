@@ -29,3 +29,9 @@ python3 engine/tools/lift.py f781a0 liftedVehicleIntelligenceFactory 'rcx:ptr->r
   --call '241a5bc=CallTrafficService(c,G(0x241a5bc),{entry_rsp});' \
   --call '241a7cc=CallTrafficService(c,G(0x241a7cc),{entry_rsp});' \
   --call '241a624=CallTrafficService(c,G(0x241a624),{entry_rsp});' > engine/src/traffic/lifted/vehicle_intelligence_init.inc
+
+# AI-LOD registries resize24-byte ped and16-byte vehicle entries; native allocation/free stay required.
+python3 engine/tools/lift.py d93a80 liftedPedLodResize 'rcx:ptr,rdx:u32->void' --follow --open-sites \
+  --rdata-global --gs gTeb --rsp-arg --export d93a80 --export f64d50 \
+  --call '18b0=CallTrafficService(c,G(0x18b0),{entry_rsp});' \
+  --call '18d0=CallTrafficService(c,G(0x18d0),{entry_rsp});' > engine/src/traffic/lifted/population_lod.inc

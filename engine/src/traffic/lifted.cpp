@@ -48,6 +48,7 @@ namespace {
 #include "lifted/ped_intelligence_init.inc"
 #include "lifted/population_config.inc"
 #include "lifted/vehicle_intelligence_init.inc"
+#include "lifted/population_lod.inc"
 
 #include "lifted/dd2140.inc"
 #include "lifted/f7a350.inc"
@@ -82,6 +83,14 @@ void PedIntelligenceInit(LiftCpu& cpu,uint64_t routine) {
     case 0xd69050: fd69050::lift_d69050(cpu); return;
     case 0xd4e8d0: fd69050::lift_d4e8d0(cpu); return;
     default: liftBadTarget(0xd69070,liftCode(routine));
+    }
+}
+
+void PopulationLodResize(LiftCpu& cpu,uint64_t routine) {
+    switch(liftCode(routine)) {
+    case 0xd93a80: fd93a80::lift_d93a80(cpu); return;
+    case 0xf64d50: fd93a80::lift_f64d50(cpu); return;
+    default: liftBadTarget(0xd93a72,liftCode(routine));
     }
 }
 
