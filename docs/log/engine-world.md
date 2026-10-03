@@ -568,3 +568,22 @@ Fixes made while comparing:
   paths: new original traces + relift + full suit/take comparison are required before an accuracy claim.
 - No game locks taken or render produced. Renderer API now wants cloth applied to entity matrices before
   inverseBind*entity; own Rig already writes caller matrices in the model's skeleton order.
+
+## 2026-10-03 12:18: consolidated anim-blend, corrected cloth matched from creation
+
+- Continued the clean inherited engine-world worktree as anim-blend; no former worker restarted.
+- Finish-load oracle 5825 whole-object checks/0 across the 21 suit tagfiles. Retraced original execution
+  after restoring kinds, relifted, then extended the later collision branch at 0x460bf7b. Published 677c3f2c
+  passes all 21 suits x3600 frames and both full takes (3394/5025 frames), original == lifted bitwise.
+  Evidence data/scratch/engine-world/cloth2/{finish_oracle.log,finish_suite.log}.
+- Strengthened cloth_take to compare ALL output transform matrices bitwise, including the simulated cape.
+  Published 6b4eff9a: dev/cloth-arachknight2 from load/creation, 10048 checks/0 over 5024 steps; all 44 kept
+  and 121 simulated matrices match. Config/warm-up, roots/joints, gravity and wind come from that recording.
+  This closes the prior 0.3-1.9 m cape error on the creation take; restoring serialized types fixed it.
+- Older dev/cloth-arachknight1 starts mid-simulation and remains a strict failure: 6786 checks/3393 whole-set
+  mismatches, kept transforms exact, simulated distance at most 1.2418 m. Starting from its first posed frame
+  lacks the simulation history; no output mask or invented initial state hides that failure.
+  Evidence data/scratch/engine-world/cloth2/strict_cloth-arachknight{1,2}.log.
+- Rig writes entity matrices in the chosen model skeleton order. Next: feed native poses to Rig, apply cloth
+  before inverseBind*entity in the renderer, and capture other cloth suits from creation. No render/game lock
+  or Feel acceptance claimed. Pinned full set has no cloth creation capture.

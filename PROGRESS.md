@@ -647,3 +647,12 @@ life on the same binary (SHA256 pinned in the manifest). Resume fixture 6/6 PASS
 Evidence: data/scratch/euphoria/verify-08dbd6c2/{manifest,summary}.json and per-call
 logs; summary complete=true. Standalone ped/fragment/physics integration remains
 pending; documented residue and unrelated worker writes stay counted separately.
+
+## 2026-10-03 — Native cloth creation replay (anim-blend, inherited engine-world)
+
+Corrected reflection finish-load and relifted cloth paths: 21/21 suits x3600 frames and both full takes
+(3394/5025) bitwise equal to the executable on published 677c3f2c. Published 6b4eff9a strengthens cloth_take
+to compare every output matrix: dev/cloth-arachknight2 from creation passes 10048 checks/0 across 5024 steps
+(44 kept +121 simulated matrices). Older mid-simulation take remains FAIL, 6786 checks/3393 mismatches.
+Native suit mesh integration, other game suit captures and full-set verification remain open. Evidence
+docs/log/engine-world.md and data/scratch/engine-world/cloth2/strict_cloth-arachknight{1,2}.log.
