@@ -329,6 +329,11 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
   rollData.f68 = {};
   rollData.anim = 0x41553f1f; // Fastfall_Land_Roll in both installed base animsets
   rollData.flags |= 0x20;
+  if (rolling) {
+    // The prior fall supplies these tags; both native clip groups have no untagged default.
+    anim.heroGraph().SetTag(0xcf48f8a7, 0x46a67755); // kFallModeFastFall
+    anim.heroGraph().SetTag(0xe2e03384, running ? 0xfee3bf73 : 0x093ecf2a); // kSpeedJog / kSpeedIdle
+  }
   int idle = -1, ran = -1;
   int rollFrames = 0;
   float rollDistance = 0;
