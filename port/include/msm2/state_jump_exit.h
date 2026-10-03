@@ -1,5 +1,5 @@
-// HeroStateJumpLocal vf27 0x12e9f30: whether a Jump-family state (Jump, SwingJump, Fall; not the dives 0xb/0xc or
-// the air trick 0x38) may leave for Fall. AirCheckTransitions calls vf29 (the Fall transition) when it is true.
+// HeroStateJumpLocal landing eligibility vf26 0x12e9dc0 and Fall eligibility vf27 0x12e9f30.
+// vf27 excludes dives 0xb/0xc and air trick0x38; AirCheckTransitions calls vf29 (Fall) when it is true.
 // The clip is the hero graph's layer-0 current instance ([cache+0x50]).
 #pragma once
 #include <cstdint>

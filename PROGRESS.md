@@ -1072,6 +1072,21 @@ subscriptions,HDR timing and gameplay event wiring remain open.
 - Shared2b0b5b1bf Linux/Windows PASS. Standalone --seed-follow-turn YAW PITCH restores native Follower angular speeds once before CameraEnter,with the recorded Swing camera history. ground/crawl2/2 and5CLI guardsPASS;726-row production matches scratch across105 columns exactly,default run unchanged. Native8 restored bytes equal and1288 other Follower bytes preserved.
 - Frozen668/91.2 native camera/stick yaw initially matches,then loses existing angular speed; restoring that history reduces pre-686 yaw error3.10→0.14deg. Native ahead probes hit a Manhattan building from669,LS probes remain clear;native lateral avoidance begins686. Controlled native distances+once-only turn history pass all58 numeric gates. Actual LS run still fails velocity27/57 andposition3/58. No production query replacement,tolerance change,images or READY. Evidence scratch/lead/swing/follower-history-port andfollower-collider-port;details docs/log/lead.md.
 
+## 2026-10-03 22:10 (lead) Native landing contact eligibility
+
+Sharedca41aa749 Linux/WindowsPASS. Complete JumpLocal vf26 landing gate now feeds the air
+adapter from actual clip, processor flags and mover contact; height proxy removed from that
+gate. Native200k cases/1.2M checks0 within expanded jump-exit oracle4,000,001/0. Ground/crawl
+2/2PASS, including charge42/180/291,Bcancel80,RTreturn85 and stable-after-land guards.
+Actual unseeded unchanged peter_ground.pad,Peter/Miles2031 rows each2030playing/finite:
+state changes107→25,standing landing1580 remains grounded,no negative-contact landing rows.
+Formerly landing1578 began with contactTime-0.7166666 and oscillated Fall/Idle until1656.
+Evidence scratch/lead/ground/jump-contact; same-call recorded inputs wait next daily set,
+no whole-set verification or Feel/READY claim. Viewed12-frame jump-contact/render/sheet.jpg:
+both jump,crouch→stand,then running jump and final Idle;running landing1830 arms out remains
+to diagnose.17 PNGs each,same-frame draw/source/playback gatesPASS;all2031 physics rows equal
+the headless run. Diagnostic without a matching MSM2 reference.
+
 ## 2026-10-03 21:46 (engine-render) Actual upload commands and GPU completion
 
 5014b6d52:64 DIRECT/COMPUTE buffer uploads1,048,396words0; held actual GPU verifies busy reset/timeout and client-release lifetimes. Buffer BDA9,450,837words0 retained. Native12-frame PNGs exact,Vulkan clean; viewed `native-scene/queue/sheet.jpg`:Peter/Miles crouch/raise arm above sunny/dusk roof,roll intact. Native COM/allocator/event integration remains ambient-owned; monotonic upload signals only, no boot return/Feel. Logs `data/scratch/engine-render/buffer/queue{,-detail}.log`, `native-scene/queue.log`.

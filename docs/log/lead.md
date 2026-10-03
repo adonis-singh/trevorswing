@@ -696,3 +696,37 @@ Controlled GDB experiments: native collider distances alone leave velocity19/57 
 Shared2b0b5b1bf Linux/Windows PASS adds standalone --seed-follow-turn YAW PITCH (radians/s), requiring --seed-swing-camera. The native Follower's +11c/+120 are restored once before CameraEnter, preserving other fields and all clock/reference/world state. Actual production command exactly reproduces scratch motion/camera:726 rows,105 common columns,0 differences;8 restored bytes equal native and1288 other Follower bytes preserved. Without the new option all726 rows/105 columns remain identical to the previous production camera-seed run. ground_host/wallcrawl_host2/2PASS; five malformed/missing/duplicate/nonfinite/dependency CLI guardsPASS. Logs scratch/lead/swing/follower-history-port/{headcheck,host-tests,parser-check,diff}.log and seed-check/default-check.json; provenance identifies the native source bytes and executable.
 
 Production still fails position3/58 and velocity27/57, first694, because its probes use LS geometry. Controlled native-distance injection with the production turn seed reproduces its scratch counterpart across726 rows/105 columns exactly and passes all58 numeric gates (follower-collider-port/diff.log). No new images, renderer result, tolerance change, geometry search or READY claim. Harness owns the rate reader and any documented world-query split; retain the full frozen diagnostic.
+
+2026-10-03 22:10 — native landing contact gate
+
+Actual unseeded Game on unchanged peter_ground.pad, Peter and Miles2031 frames each,
+exposed a standing jump landing1580 predecessor bug: the former height<0.3 proxy entered
+JumpLandIdle1578 while mover contactTime was-0.7166666, then alternated Fall/JumpLandIdle
+until actual floor contact1656. This was integration behavior, not accepted traversal.
+
+Ported complete JumpLocal vf26 0x12e9dc0 in state/jump_exit.cpp: layer0 clip phase/duration,
+driver clip threshold, vertical/surface-normal sign change, processor474 landing-animation
+flag, held clip/type/gravity gates, and final actual mover6dc contact. Preserves native
+unordered float edges and does not change the contact/height thresholds. CheckEnv::Vf26
+now calls that port using actual clip, processor and full mover storage; remaining kick
+grounded() proxy stays separate. Host-integration ACKed air.cpp ownership22:00.
+
+Shared68db5bda9 Linux/WindowsPASS; original200k vf26 cases/1.2M checks0, including47391
+landed outcomes,95794 negative contacts and unchanged driver/processor/mover/entity/query
+order. Expanded existing state_jump_exit_oracle totals4,000,001/0. Source disassembly and
+logs scratch/lead/ground/jump-contact/{native.txt,oracle.log}; actual same unseeded script
+now2030playing/finite for both heroes,25 state changes instead of107,one standing landing
+1580 with no subsequent Fall until movement resumes1692,no negative-contact landing rows.
+Running jump lands1829 and returns through Run1852→Idle1853. No entry seed/history override.
+
+Sharedca41aa749 includes stable-after-landing regression assertions; Linux/WindowsPASS,
+ground_host/wallcrawl_host2/2PASS. Native charge42/jump180/handback291, Bcancel80 and RT
+unwind85 remain unchanged. Scratch game/{peter,miles}/invocation.json pins executable and
+unchanged pad hashes. Same-call vf26 body capture requested at12e9e0a (resolved processor,
+entity and mover inputs), harness ACKed next daily set only. Whole-set recorded verification
+and Feel remain pending. Bounded render onca41aa749 keeps all2031 physics/playback rows
+exactly identical to headless68db5bda9 and draws17 PNGs per hero from1530 at30-row intervals.
+Same-frame actual draws/source/positive playback gates pass. Viewed12-frame render/sheet.jpg:
+both jump, crouch after the standing landing, stand, then running jump and final Idle;
+running landing1830 shows arms out, so its pose/graph input still needs diagnosis. No MSM2
+reference/Feel/READY claim. Render provenance and check.log retain the exact invocation.
