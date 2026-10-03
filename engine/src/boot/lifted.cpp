@@ -105,9 +105,15 @@ uint64_t frameStack() {
     return gGameLoopRsp;
 }
 
-void runCallback(uint64_t rsp, uint64_t routine, uint64_t parameter) {
+uint64_t runCallback(uint64_t rsp, uint64_t routine, uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9,
+                     std::array<uint32_t, 3> xmm) {
     if (!rsp || (rsp & 15) != 8) fatal("boot: callback needs an aligned entry stack");
-    f10460e0::liftedCall(rsp, parameter, liftCode(routine));
+    LiftCpu cpu{};
+    cpu.g[4] = rsp;
+    cpu.g[1] = rcx; cpu.g[2] = rdx; cpu.g[8] = r8; cpu.g[9] = r9;
+    for (unsigned i = 0; i < xmm.size(); ++i) std::memcpy(&cpu.x[i], &xmm[i], sizeof xmm[i]);
+    f10460e0::liftDispatch(cpu, 0, liftCode(routine));
+    return cpu.g[0];
 }
 
 uint32_t addFixedObject(uint64_t simulator, uint64_t inst) {

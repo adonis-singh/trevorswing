@@ -553,3 +553,21 @@ outside the oracle. Other owners regenerate their own trees; byte-only helpers
 remain in runtime.h while older generated consumers still use them. They are not
 used for boot's CRT imports. Boot host buffer clears use ordinary memset because
 they are host operations, not native guest calls.
+
+### Window procedure and frame callback boundary (2026-10-03 20:59)
+
+WndProc1f435f0, message router6d8570 and their native input/IME closure are
+translated. Individual unsupported platform imports stop explicitly; no synthetic
+HWND, keyboard/IME state or window result is supplied. Native window worker1e813f0
+runs on a host worker thread. SDL calls must be marshalled to the platform UI
+thread or operate through an adopted live window, preserving the guest waits.
+The installed GTA RT_GROUP_ICON32512 exists and must supply the real icon asset.
+`wine_probe --window-metadata` records72 DPI/style rectangle requests and6 metrics;
+`data/scratch/engine-ambient/probe/window-metadata.out` reachedCOMPLETE (outer
+headless gamescope later exited139, so not an end-to-end process pass).
+
+`runCallback(rsp,routine,rcx,rdx,r8,r9,xmm)` dispatches the existing translated
+routine and returnsRAX. `xmm` is three raw32-bit scalar inputs forXMM0..2; remaining
+lanes/registers start zero. The guest entry stack and current TLS remain caller
+owned. This supports physics submission1053e30 and its frame dt boundaries without
+copying their already-translated bodies. It does not make an incomplete boot usable.

@@ -58,7 +58,8 @@ int main() try {
         for(unsigned mode=0;mode<4;++mode){
             out.ptr=0x12345678;GpuRange range{mode==3?4097u:0u,mode==3?5000u:0u};
             const bool allowed=h!=0&&h!=3&&mode!=2;
-            auto result=hostResourceMap(resource,(uint64_t(0x12345678)<<32)|(mode==2?1:0),mode?(uint64_t)&range:0,(uint64_t)&out.ptr);
+            auto result=boot::runCallback(rsp,get64(get64(resource)+0x40),resource,
+                (uint64_t(0x12345678)<<32)|(mode==2?1:0),mode?(uint64_t)&range:0,(uint64_t)&out.ptr);
             guards(out);check(result==(allowed?0:0x80070057));
             if(allowed){
                 check(out.ptr&&out.ptr!=0x12345678);uint64_t second=0;
@@ -71,10 +72,10 @@ int main() try {
         }
         out.ptr=0;check(!hostResourceQueryInterface(resource,(uint64_t)ri,(uint64_t)&out.ptr));
         guards(out);check(out.ptr==resource);check(hostComRelease(out.ptr)==1);
-        // Public translated dispatch exercises the opaque AddRef and Release vtable tokens.
+        // Public translated dispatch exercises all four Map arguments above and the COM RAX results.
         const auto vtable=get64(resource);
-        boot::runCallback(rsp,get64(vtable+8),resource);check(hostComRelease(resource)==1);
-        boot::runCallback(rsp,get64(vtable+16),resource);check(hostComAddRef(device)==2);check(hostComRelease(device)==1);
+        check(boot::runCallback(rsp,get64(vtable+8),resource)==2);check(hostComRelease(resource)==1);
+        check(boot::runCallback(rsp,get64(vtable+16),resource)==0);check(hostComAddRef(device)==2);check(hostComRelease(device)==1);
     }
     check(!hostComRelease(device));check(!hostComRelease(adapter));check(!hostComRelease(factory));
     boot::setBufferFactory({});

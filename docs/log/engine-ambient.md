@@ -682,3 +682,15 @@ heaps/222 checks0, clean validation (`boot/resource-gpu.log`); count corrected
 on board from an unconfirmed288. No integrated startup/window claim. CRT helper
 integration: production-emitted2479f10/20/30 vs native300k/10.2M0. Boot33 import
 tails regenerated with exact entryRSP; other generated trees remain owner work.
+
+20:59 window/callback checkpoint:WndProc1f435f0 and native message router6d8570
+translated through their real platform imports, including explicit IME/XInput
+stops (no guessed input answers). Fullboot remains gated by SDL/Win32 adaptation.
+Native --window-metadata probe completed72 DPI/style rectangle requests +6 metrics,
+real GTA group-icon32512/default arrow/black brush; process exit139 afterCOMPLETE
+is not a process PASS. `probe/window-metadata.out` preserves native outputs.
+Public runCallback now acceptsRCX/RDX/R8/R9 and rawscalarXMM0..2,returnsRAX;
+existing dispatcher owns execution. Added native leaf callback oracle and routed
+real resource Map through allfour arguments. SyntaxPASS, shared tests pending.
+CRT a458aca8d requeued after vehicle helper POP-alias/snapshot fixes; emitted
+2479f10/20/30 oracle300k calls/10.2M checks0 including destination-stack aliases.

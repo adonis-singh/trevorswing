@@ -11,6 +11,7 @@
 // Not yet: standalone window/device/resource services; display metadata contracts pass, boot has not returned.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include "tse/gpu_buffer.h"
@@ -35,9 +36,11 @@ void boot(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
 // Retained main-thread stack after successful startup. Fails until boot() has returned.
 // Frame calls run serially on the same host thread/TLS; do not overwrite live startup frames above this slot.
 uint64_t frameStack();
-// Dispatch a translated void callback taking RCX (an image VA, never executed native code), using the supplied
-// entry RSP and current host/TLS services. Includes simulator deferred processing107d630 and completion callbacks.
-void runCallback(uint64_t rsp, uint64_t routine, uint64_t parameter);
+// Dispatch translated code at the image VA with the four Windows register arguments and return RAX.
+// The supplied entry RSP and current host/TLS services also support simulator submission1053e30.
+// xmm supplies raw scalar bits for XMM0..2 (physics frame dt); other vector lanes start at zero.
+uint64_t runCallback(uint64_t rsp, uint64_t routine, uint64_t rcx, uint64_t rdx = 0,
+                     uint64_t r8 = 0, uint64_t r9 = 0, std::array<uint32_t, 3> xmm = {});
 
 // 0x107f1b0(simulator, inst): adds a fixed instance to the level (state 2); returns its level index.
 uint32_t addFixedObject(uint64_t simulator, uint64_t inst);

@@ -518,9 +518,42 @@ static int graphicsEvent(void) {
     puts("COMPLETE");return 0;
 }
 
+// Window1f42dd0 class/DPI/rectangle metadata without creating a gameplay window.
+static int windowMetadata(void) {
+    SetLastError(0xdeadbeef);BOOL set=SetProcessDpiAwarenessContext((HANDLE)-4);
+    printf("WindowDpiSet result%d error%lu\n",set,GetLastError());
+    HMODULE game=LoadLibraryExA("Z:/home/adityas/Games/GTAV/GTA5_Enhanced.exe",0,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    printf("WindowGameResources valid%u\n",game!=0);
+    if(!game)return 2;
+    SetLastError(0xdeadbeef);HICON icon=LoadIconA(game,MAKEINTRESOURCEA(32512));
+    printf("WindowIcon valid%u error%lu\n",icon!=0,GetLastError());
+    SetLastError(0xdeadbeef);HCURSOR cursor=LoadCursorA(0,MAKEINTRESOURCEA(32512));
+    printf("WindowCursor valid%u error%lu\n",cursor!=0,GetLastError());
+    SetLastError(0xdeadbeef);HBRUSH brush=GetStockObject(4);LOGBRUSH brushInfo={0};
+    int got=GetObjectA(brush,sizeof brushInfo,&brushInfo);
+    printf("WindowBrush valid%u bytes%d style%u color%lx hatch%llu error%lu\n",brush!=0,got,brushInfo.lbStyle,brushInfo.lbColor,(unsigned long long)brushInfo.lbHatch,GetLastError());
+    SetLastError(0xdeadbeef);HANDLE dc=GetDpiAwarenessContextForProcess(0);
+    printf("WindowProcessDpi context%lld error%lu\n",(long long)dc,GetLastError());
+    SetLastError(0xdeadbeef);BOOL equal=AreDpiAwarenessContextsEqual(dc,(HANDLE)-4);
+    printf("WindowDpiEqual result%d error%lu\n",equal,GetLastError());
+    const DWORD styles[]={0,0xcf0000,0x80000000,0x40000000,0x10000000,0x20000000,0x01000000,0xffffffff};
+    for(unsigned d=0;d<3;++d)for(unsigned i=0;i<8;++i)for(unsigned ex=0;ex<3;++ex){
+        DWORD ext=ex==0?0:ex==1?0x40000:0xffffffff;UINT dpi=96+48*d;
+        struct{DWORD pre;RECT rect;DWORD post;} data={0x11223344,{-100,40,1180,760},0xaabbccdd};
+        SetLastError(0xdeadbeef);BOOL result=AdjustWindowRectExForDpi(&data.rect,styles[i],0,ext,dpi);
+        printf("WindowRect dpi%u style%lx ex%lx result%d error%lu bytes",dpi,styles[i],ext,result,GetLastError());bytes(&data,sizeof data);puts("");
+    }
+    for(unsigned d=0;d<3;++d)for(unsigned metric=59;metric<=60;++metric){
+        SetLastError(0xdeadbeef);int result=GetSystemMetricsForDpi(metric,96+48*d);
+        printf("WindowMetric dpi%u index%u value%d error%lu\n",96+48*d,metric,result,GetLastError());
+    }
+    FreeLibrary(game);puts("COMPLETE");return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
+    if (argc >= 2 && !strcmp(argv[1], "--window-metadata")) return windowMetadata();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
     if (argc >= 2 && !strcmp(argv[1], "--streamline")) return streamline();
