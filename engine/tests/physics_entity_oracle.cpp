@@ -272,7 +272,6 @@ void setup() {
     for(unsigned i=0;i<3;++i)wr<uint64_t>(base+0x4468c90+i*8,i%2?ptr(heap.entities[i]):0);
     wr<uint32_t>(base+0x28d4b60,2);wr<int32_t>(base+0x2e9829c,2);
     wr<uint64_t>(base+0x2e977e0+0xab8+16,ptr(heap.camera));
-    wr<uint8_t>(base+0x2635ad0,uint8_t(scenario&8));
 }
 std::vector<uint8_t> saveGlobals(){std::vector<uint8_t> v;for(auto g:globals){auto p=(uint8_t*)(base+g.rva);v.insert(v.end(),p,p+g.size);}return v;}
 void restoreGlobals(const std::vector<uint8_t>& v){size_t offset=0;for(auto g:globals){std::memcpy((void*)(base+g.rva),v.data()+offset,g.size);offset+=g.size;}}
