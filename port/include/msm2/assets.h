@@ -156,6 +156,8 @@ struct Config {
   std::string type;
   ConfigNode content;
 };
+// Actor component properties (135832C8 records,6D4301EF objects), by serialized component name.
+ConfigNode ActorComponent(const Archives& a, std::string_view actor, std::string_view component);
 Config LoadConfig(const Archives& a, std::string_view path);
 // 307b620 with seededb88320: case-sensitive name CRC, no final xor; empty names hash to0.
 uint32_t NameHash(std::string_view name);

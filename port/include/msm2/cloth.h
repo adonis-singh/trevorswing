@@ -28,9 +28,22 @@ Calls lifted();
 // Model instance +0xd0, read by setup 0x2bdc220. The creation flags include the QST warm-up path (bit 3).
 struct Config {
   uint8_t flags = 0, warmupSteps = 8, warmupFrames = 1, pad = 0;
-  float teleportSquared = 4;
+  float teleportSquared = 256;  // model-instance allocator2b13070; actor PhysicsComponent may lower it
 };
 static_assert(sizeof(Config) == 8);
+
+// PhysicsComponentPrius defaults2f27800 and reflected fields+14..1a.
+struct PhysicsConfig {
+  float teleportDistance = 16;
+  uint8_t warmupSteps = 8, warmupFrames = 1;
+  bool settleOnSpawn = false;
+};
+PhysicsConfig LoadPhysicsConfig(const assets::Archives& archives, std::string_view actor);
+// PhysicsComponent2be3ce7..2be3d1b, applied to the body's existing model config.
+Config BodyConfig(const PhysicsConfig& physics, Config prior = {});
+// SkinManager365e00e..365e039, after SkinBinding::Initialize. Native suit creation
+// overwrites flags/threshold/steps, retaining the model's existing warmupFrames.
+Config PartConfig(const PhysicsConfig& physics, bool helperPlaced, Config prior = {});
 
 class Rig {
  public:
