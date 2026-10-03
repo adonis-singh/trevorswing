@@ -649,8 +649,6 @@ public:
             aimFrame();
         }
 
-        // Keep the state before the deferred scripted entry: CameraEnter must see its Swing edge too.
-        const bool wasSwing = move_ == Move::Swing;
         if (seedSwing_) {
             const st::SwingEnterData data = *seedSwing_;
             seedSwing_.reset();
@@ -705,7 +703,7 @@ public:
             forward_ = pedForward(xf_);
         }
         setActorPos(pos_);
-        cameraFrame(dt, xf_, wasSwing);
+        cameraFrame(dt, xf_);
 
         Output o{};
         o.actor = xf_;
@@ -833,10 +831,7 @@ private:
         camRendered_ = s.camera;
     }
 
-    // HeroCameraManager after the hero update (MSM2 space): CameraEnter at a swing entry (MSM2 runs it inside the
-    // hero update, before HeroTransitionManager vf12 copies the new state's class, so its settings choice sees the
-    // state the hero left), then Update, the camera's target blender and mover frames A and B.
-    void cameraFrame(float dt, const Mat4& moved, bool wasSwing) {
+    CameraHero cameraHero(float dt, const Mat4& actor, Move state) {
         auto raw = [](float v) { return static_cast<int16_t>(std::lround(std::fmax(-1.0f, std::fmin(v, 1.0f)) * 32767.0f)); };
         CameraHero h;
         h.collision = camCollision_;
@@ -844,22 +839,23 @@ private:
         h.dt = dt;
         h.stateDt = dt;
         h.frame = frame_;
-        h.actor = moved;
+        h.actor = actor;
         h.mover = reinterpret_cast<const msm2::mover::MoverStandard*>(mover_);
         h.pivotUp = msm2::Norm(h.mover->refUp);
         h.crawlNormal = h.mover->surfaceNormal;
         h.vel = vel_;
-        h.macro = macro();
-        h.glideState = move_ == Move::Glide;
+        // SwingOnEnter sets macro 0x1000 before CameraEnter, while move_ still holds the state being left.
+        h.macro = state == Move::Swing ? 0x1000 : macro();
+        h.glideState = state == Move::Glide;
         h.glide = h.glideState ? reinterpret_cast<const uint8_t*>(&wings_.driver()) : nullptr;
         h.tracker = tun_->trk;
-        h.swingState = move_ == Move::Swing;
-        h.jumpState = move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
-                      move_ == Move::SwingJump || move_ == Move::LaunchAir;
+        h.swingState = state == Move::Swing;
+        h.jumpState = state == Move::Jump || state == Move::Fall || state == Move::SwingRelease ||
+                      state == Move::SwingJump || state == Move::LaunchAir;
         h.landing = h.jumpState && grounded();  // STAND-IN: the host's landing test for the fall processor's flag
-        h.fallDive = move_ == Move::Fall && air_.image()[0x3a8] != 0;
+        h.fallDive = state == Move::Fall && air_.image()[0x3a8] != 0;
         h.swing = h.swingState ? &d() : nullptr;
-        if (move_ == Move::Perch) {
+        if (state == Move::Perch) {
             h.beam = true;
             h.beamIdle = beam_.state() == HostBeam::State::BeamIdle || beam_.state() == HostBeam::State::ChargeJump;
             h.beamCharge = beamCharge();
@@ -868,12 +864,14 @@ private:
         }
         h.move[0] = disp_;  // STAND-IN: movement component +0x3c4 and +0x304 are not hosted (zero)
         msm2::input::CameraStick(raw(pad_.rx), raw(pad_.ry), camTun_->stick_snap != 0, &h.stickX, &h.stickY);
+        return h;
+    }
+
+    // HeroCameraManager after the hero update (MSM2 space): Update, target blender and mover frames A and B.
+    // The Swing entry update runs at its actual OnEnter callback, before physics and the mover job.
+    void cameraFrame(float dt, const Mat4& moved) {
+        CameraHero h = cameraHero(dt, moved, move_);
         camSweeps_.world = world_;
-        if (h.swingState && !wasSwing) {
-            h.settingsSwing = false;
-            camWorld_.frame(h, camera_);
-            camera_.enter(camWorld_);
-        }
         h.settingsSwing = h.swingState;
         camWorld_.frame(h, camera_);
         // A landing frame is JumpLand's by the camera update, which registers no callback; HeroStateAirDiveLocal's
@@ -3774,7 +3772,13 @@ private:
     void MacroState() override {}
     uint32_t TmF7d0() override { return tm().f7d0; }
     void CacheD0Flag() override {}
-    void CameraEnter() override {}
+    void CameraEnter() override {
+        // HeroStateSwingLocal::OnEnter 0x132fe71 -> HeroCameraManager 0x105ea30, before motion.
+        // HTM vf12 has not copied the new state's class yet: settingsSwing remains false here.
+        camSweeps_.world = world_;
+        camWorld_.frame(cameraHero(dt_, xf_, Move::Swing), camera_);
+        camera_.enter(camWorld_);
+    }
     void Cache2d8Mode() override {}
     uint32_t ComponentF1c() override { return 0; }
     uint32_t ActorHandle() override { return 1; }
