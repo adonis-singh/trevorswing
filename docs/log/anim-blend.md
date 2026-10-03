@@ -1093,3 +1093,25 @@ The first oracle harness used a call into a block without its own return slot;
 native callees overwrote that shadow slot. Corrected jump-in/jump-out context;
 no initialization arithmetic was changed. Logs skin-binding/headcheck5.log and
 oracle5.log. Renderer consumption and cloth activation remain open; no render.
+
+## 2026-10-03 19:15 — actor cloth settings and native creation flags
+
+Generic ActorComponent reader replaces the animation-only component parser;
+ordered ActorAnimsets fingerprints remain exact. LoadPhysicsConfig consumes
+PhysicsComponentPrius's teleport distance,settle iterations,settling frames,
+settle-on-spawn fields with original2f27800 defaults16/8/1/false. Both heroes'
+installed actor objects serialize only distance2 (independent Python reader
+cloth-actor-config.json). Model allocator's actual default squared threshold
+is256,not hero4; Config now preserves this native default.
+
+BodyConfig executes the native square/minss/steps/frames/OR-bit3 semantics;
+PartConfig uses Initialize's actual placement result to select88/08,overwrites
+squared threshold/steps,and retains warmupFrames/pad. Sharedf2361166 Linux/
+Windows PASS; native allocator/defaults and isolated original component/body/
+part blocks:1,200,014 checks/0 across400k random/special cases,both FTZ modes.
+Actual first owned cape config matches8 bytes,5025 hero fill calls selected by
+existing model/remap reader. First capture check incorrectly selected an NPC;
+fixed ownership selection,no tolerance change. Native allocator's memset is
+an explicit CRT boundary. Assets PASS; warm-up cloth300 frames/16,058,400
+words exact; creation cloth_take10048/0 unchanged. Logs cloth-config/oracle4,
+assets2,cloth,take2.log. Cloth frame hosting/control/wind lifecycle remains open.

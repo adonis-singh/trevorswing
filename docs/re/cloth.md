@@ -101,6 +101,25 @@ synchronously, so the worker wait 0x2bdbd70 returns after those tasks have alrea
 
 ## Record (0xe0, setup 0x2bdc220)
 
+### Actor and part configuration
+
+Model-instance config allocation2b13070 starts flags0,settle steps8,frames1,
+teleportSquared256. PhysicsComponentPrius2f27800 defaults distance16,steps8,
+frames1,settleOnSpawn0. `cloth::LoadPhysicsConfig` reads these four reflected
+settings from the installed actor's PhysicsComponent; Peter and Miles each
+serialize only ClothTeleportDistance=2. Generic assets::ActorComponent reads
+the same serialized objects as ActorAnimsets; absent fields retain native defaults.
+
+PhysicsComponent2be2b59 squares distance. `BodyConfig` reproduces2be3ce7:
+minss(componentSquared,existingSquared),overwrite steps/frames,OR settle bit3.
+`PartConfig` reproduces365e00e:flags88 if SkinBinding::Initialize placed any
+listed helper branch,else08;overwrite threshold/steps but retain existing
+warmupFrames/pad. Neither helper infers a flag from animation or velocity.
+Native slices vs API:1,200,014 checks/0,random/special floats in both FTZ modes,
+including original allocator/default initialization and first owned Arachnight
+creation config (5025 hero calls,identified by model remap; NPC calls excluded).
+Full creation replay remains10048/0. Logs scratch/anim-blend/cloth-config.
+
 +0 root, +0x40 previous root, +0x80/+0x88 QST buffers (0x28 per transform: T, Q, S), +0x90 teleport distance
 squared (config [model instance +0xd0] +4), +0x94 handle, +0x98 joint 0 world position, +0xb4 instance count (every
 cloth data of the container), +0xb6 active count, +0xbb flags (config byte | 0x44), +0xbc/+0xbd/+0xc0 config bytes,

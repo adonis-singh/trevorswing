@@ -880,6 +880,13 @@ agree; later4480 binding frames/28,309,504 words/0. Combined5880 checks/0;
 Linux/Windows headcheck PASS. Initialize replaces incomplete Empty0-only part
 setup; cloth config/render hosting remains open. No runtime/Feel claim.
 
+2026-10-03 19:15 anim-blend: sharedf2361166 native actor/body/suit cloth config
+1,200,014 original-code comparisons/0,including defaults,NaNs,both float modes
+and Arachnight creation8-byte config selected from5025 owned hero calls. Generic
+actor-component reader/assets PASS. Creation replay10048/0 unchanged,warm-up
+300 frames/16,058,400 float words exact. Linux/Windows PASS; runtime cloth frame
+control/application pending. Evidence scratch/anim-blend/cloth-config.
+
 2026-10-03 19:07 msm2-harness: full replay run13 on immutable112749e5 completed all32 pinned
 testset.1003-0354 sessions,266 tests/8512 jobs in13648s.244 differential tests pass,15 have no checks,
 seven fail (118 session results);20,381,008,411 checks/29,650 mismatches. Animation/legacy schema/Zip
