@@ -7,6 +7,7 @@
 #include <vulkan/vulkan.h>
 
 #include <memory>
+#include <array>
 #include <map>
 #include <cstdint>
 #include <span>
@@ -177,6 +178,7 @@ class Programs {
   struct Batch;
   std::unique_ptr<Batch> batch_;
   std::map<std::vector<uint32_t>, std::unique_ptr<Pipeline>> pipelines_;
+  std::map<std::array<uint32_t,5>,VkSampler> samplers_;  // immutable sampler state, shared by all frame draws
   Stats stats_;
   Surface surface(uint32_t width, uint32_t height, VkFormat format);
   VkImageView uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound& staging, const Image& image);

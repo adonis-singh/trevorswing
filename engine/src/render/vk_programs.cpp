@@ -104,7 +104,6 @@ struct Programs::Bound {
   std::vector<std::pair<VkBuffer, VkDeviceMemory>> buffers;
   std::vector<std::pair<VkImage, VkDeviceMemory>> images;
   std::vector<VkImageView> imageViews;
-  std::vector<VkSampler> samplers;
 
   VkDeviceMemory Allocate(VkMemoryRequirements mr, VkMemoryPropertyFlags flags) {
     VkMemoryAllocateFlagsInfo flagsInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
@@ -164,7 +163,6 @@ struct Programs::Bound {
     return im;
   }
   ~Bound() {
-    for (VkSampler s : samplers) vkDestroySampler(device, s, nullptr);
     for (VkImageView v : imageViews) vkDestroyImageView(device, v, nullptr);
     for (auto& [im, m] : images) {
       vkDestroyImage(device, im, nullptr);
@@ -251,6 +249,7 @@ Programs::Recorded::~Recorded() = default;
 Programs::~Programs() {
   if (batch_ && !batch_->submission) Fail("unfinished renderer command batch");
   if (batch_) endBatch();
+  for(const auto& [state,sampler]:samplers_)vkDestroySampler(device_,sampler,nullptr);
 }
 Programs::DeviceBuffer::~DeviceBuffer() {
   if (buffer) vkDestroyBuffer(device_, buffer, nullptr);
@@ -297,7 +296,7 @@ std::unique_ptr<Programs::DeviceBuffer> Programs::createBuffer(std::span<const u
   Check(vkCreateBuffer(device_, &bci, nullptr, &out->buffer), "vkCreateBuffer");
   VkMemoryRequirements mr;
   vkGetBufferMemoryRequirements(device_, out->buffer, &mr);
-  Bound staging{device_, {}, {}, {}, {}, {}};
+  Bound staging{device_, {}, {}, {}, {}};
   vkGetPhysicalDeviceMemoryProperties(gpu_, &staging.mp);
   out->memory = staging.Allocate(mr, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
   Check(vkBindBufferMemory(device_, out->buffer, out->memory, 0), "vkBindBufferMemory");
@@ -356,7 +355,7 @@ Programs::Surface Programs::surface(uint32_t width, uint32_t height, VkFormat fo
   Check(vkCreateImage(device_, &ici, nullptr, &s.image), "vkCreateImage");
   VkMemoryRequirements mr;
   vkGetImageMemoryRequirements(device_, s.image, &mr);
-  Bound bound{device_, {}, {}, {}, {}, {}};
+  Bound bound{device_, {}, {}, {}, {}};
   vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
   s.memory = bound.Allocate(mr, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
   Check(vkBindImageMemory(device_, s.image, s.memory, 0), "vkBindImageMemory");
@@ -411,7 +410,7 @@ void Programs::copySurface(Surface& source, Surface& destination) {
 void Programs::readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth) {
   if (batch_) Fail("read targets after ending GPU batch");
   if (targets.device_ != device_ || colour.size() != targets.colour.size()) Fail("read target set differs");
-  Bound bound{device_, {}, {}, {}, {}, {}};
+  Bound bound{device_, {}, {}, {}, {}};
   vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
   Submission submission(device_, queue_, family_);
   std::vector<VkBuffer> staging;
@@ -477,7 +476,7 @@ VkImageView Programs::uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound
 
 void Programs::readBuffer(DeviceBuffer& buffer, std::span<uint32_t> data) {
   if (batch_ || buffer.device_ != device_ || data.size_bytes() > buffer.bytes) Fail("buffer readback size/device/batch");
-  Bound staging{device_, {}, {}, {}, {}, {}};
+  Bound staging{device_, {}, {}, {}, {}};
   vkGetPhysicalDeviceMemoryProperties(gpu_, &staging.mp);
   const VkBuffer output = staging.HostBuffer(nullptr, data.size_bytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
   Submission submission(device_, queue_, family_);
@@ -492,7 +491,7 @@ void Programs::readBuffer(DeviceBuffer& buffer, std::span<uint32_t> data) {
 
 std::unique_ptr<Programs::Texture> Programs::createTexture(const Image& image) {
   if (batch_ || image.resident) Fail("create static texture before beginning GPU batch");
-  Bound allocation{device_, {}, {}, {}, {}, {}}, uploads{device_, {}, {}, {}, {}, {}};
+  Bound allocation{device_, {}, {}, {}, {}}, uploads{device_, {}, {}, {}, {}};
   vkGetPhysicalDeviceMemoryProperties(gpu_, &allocation.mp);
   uploads.mp = allocation.mp;
   Submission submission(device_, queue_, family_);
@@ -517,7 +516,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     for (const Buffer& b : r.buffers)
       if (b.kind == BufferKind::StorageTexel && !b.resident) Fail("CPU buffer outputs cannot be used in a GPU batch");
   }
-  auto allocation = std::make_unique<Bound>(Bound{device_, {}, {}, {}, {}, {}});
+  auto allocation = std::make_unique<Bound>(Bound{device_, {}, {}, {}, {}});
   Bound& bound = *allocation;
   vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
 
@@ -684,11 +683,12 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     sci.compareEnable = s.compare != VK_COMPARE_OP_NEVER;
     sci.compareOp = s.compare;
     sci.maxLod = VK_LOD_CLAMP_NONE;
-    VkSampler sampler;
-    Check(vkCreateSampler(device_, &sci, nullptr, &sampler), "vkCreateSampler");
-    bound.samplers.push_back(sampler);
+    uint32_t anisotropy;std::memcpy(&anisotropy,&s.anisotropy,4);
+    const std::array<uint32_t,5> state{uint32_t(s.filter),uint32_t(s.mipmap),uint32_t(s.address),uint32_t(s.compare),anisotropy};
+    auto [cached,fresh]=samplers_.try_emplace(state,VK_NULL_HANDLE);
+    if(fresh)Check(vkCreateSampler(device_,&sci,nullptr,&cached->second),"vkCreateSampler");
     VkDescriptorDataEXT data;
-    data.pSampler = &bound.samplers.back();
+    data.pSampler = &cached->second;
     write(s.at, VK_DESCRIPTOR_TYPE_SAMPLER, data);
   }
 

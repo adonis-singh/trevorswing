@@ -1302,7 +1302,10 @@ struct Renderer::Impl {
         nativeFrame.reset();nativeLightLookup.reset();nativeEnvironment.reset();
         if(nativeAoView)vkDestroyImageView(ctx.dev,nativeAoView,nullptr);
         nativeAoView=VK_NULL_HANDLE;
-        for (Target* t : tg.all()) ctx.destroy(t->img);
+        for (Target* t : tg.all()) {
+            ctx.destroy(t->img);
+            t->layout=VK_IMAGE_LAYOUT_UNDEFINED; // replacement images do not inherit the retired image's layout
+        }
         for (VkImageView v : tg.reflViews) vkDestroyImageView(ctx.dev, v, nullptr);
         tg.reflViews.clear();
         ctx.destroy(tg.readback);
