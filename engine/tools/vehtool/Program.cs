@@ -6,7 +6,8 @@ using CodeWalker.GameFiles;
 
 // Vehicle data tool for GTA V Enhanced, on CodeWalker.Core (~/Games/tools/CodeWalker).
 //   vehtool list <gta_dir> <path regex>              every archive entry whose lowercase path matches: size and path
-//   vehtool extract <gta_dir> <path regex> <out_dir> extracted file data (decrypted, decompressed), named by RPF path
+//   vehtool extract <gta_dir> <path regex> <out_dir> extracted file data (decrypted, decompressed), named by RPF path;
+//                                                    prints size, path and, for resources, system and graphics page flags
 static class Program
 {
     static RpfManager Rpfs(string gta)
@@ -41,7 +42,8 @@ static class Program
                     var data = e.File.ExtractFile(e) ?? throw new Exception("extract failed: " + e.Path);
                     var name = e.Path.ToLowerInvariant().Replace('\\', '_').Replace('/', '_');
                     File.WriteAllBytes(Path.Combine(args[3], name), data);
-                    Console.WriteLine($"{data.Length}\t{e.Path}");
+                    var flags = e is RpfResourceFileEntry r ? $"\t{r.SystemFlags.Value:x8}\t{r.GraphicsFlags.Value:x8}" : "";
+                    Console.WriteLine($"{data.Length}\t{e.Path}{flags}");
                 }
                 return 0;
         }
