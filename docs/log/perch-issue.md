@@ -906,3 +906,16 @@ HeroTraversalConfigSunsetOverdrive; only hero_uniqueheroconfig_maryjane override
   clamps the capsule lift under recordC's ceiling in the actor frame (identity .data 0xa019980 without actor).
   tests/mover/lift_oracle: 300000 chains, 0 mismatches (manager lifts and whole MoverStandard). The oracle writes
   the identity at 0xa019980 itself: the file has only its first 1.0, a static initializer fills the rest.
+- 02:20 Lift block, rest of the manager side: radius setter 0x899210, constructor block (0x350a950: zero channels,
+  radius 0.4, scale 1), wall feet (0x350d190/0x350d2f0/0x350d030 world 1 rate 0), body size vf16 0x350b270 without
+  the deferral (size at +0xdd0 scaled by actor y/z, radius blended over 0.25 s, capsule/probe sizes and filters),
+  hero joint lift (0x10bbd60; HeroAnimMovePillTracksJoint handler 0x10bad20 sets +0xf40). lift_oracle 300,000
+  chains with all 11 call kinds, 0 mismatches; mutations (body radius time 0.5, +0xd4 0x12) fail 2055/5000 chains.
+  lift_replay (mover_lift.spec, hero batch pre/post) built, waits for msm2-harness's post-05:00 dev takes
+  (peter_wallcrawl, swing_walls). Host wiring held back (data/scratch/perch-issue/host_lifts.patch): ~40 exe
+  callers set or clear the channels (0xf38cd0 clears all three); hosting some leaves offsets stuck, so the callers
+  seen in the takes go in together.
+- Crawl: HMM +0xd24 is the capsule lift (LeaveCrawl's feet are {0.5 up.x, 0.5 up.y - h, 0.5 up.z}, FromWallRun fades
+  it into HeroMove 0x350d190); the host had written it to exitVel and read the mover velocity for it. Renamed
+  HmmFeet / HmmCapsuleLift (lift, liftLocal); both no-op STAND-INs until the lifts are hosted. shared, fromwallrun
+  oracles and wallcrawl_host pass.
