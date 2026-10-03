@@ -598,3 +598,18 @@
 - Core provenance fixture4/4 PASS: correct copy with backdated mtime, wrong-core rejection, stale-copy
   rejection, worktree source forwarded in environment. Shell/Python syntax and diff checks pass.
   Fixture/log resume/{check_core.py,core-check.log}; real-game validation follows the shared merge.
+
+## 2026-10-03 12:50 — Loaded-core validation and seeded Swing diagnostic
+
+- Provenance fix5f9fc326 mergedad559e52. GTA session sbs_seeded-20261003-123929 verifies actual beabcfae
+  Core SHA4e3a16da401335e1733488eb9697de9054b6bdd0: built source and newly loaded temp DLL match.
+  Both input scripts exit0; gta5 released. Fall_rt140 checks301/310 PASS, root step24.7deg, zero camera
+  step violations; sbs_diff PASS through split131. This is the current-core accepted-row regression.
+- Seeded Swing137..215 checks65/69 PASS, root step37deg and zero camera step violations, but sbs_diff
+  FAIL: camera137 host4.39/Peter5.21m; rope138 host46.6/Peter45.87m; velocity139; height159; position162;
+  energy169; clip189 hostair_webzip_2h_intro vs Peterwebzip_tohandplant. No acceptance claim.
+- Both automatic contact sheets viewed: rt140 jumps/swings/releases; seeded segment swings then point
+  launches under the freeway. Videos, sheets, exact first differences, CSVs, render metadata and verified
+  source/loaded DLL paths remain in data/gta/sessions/sbs_seeded-20261003-123929. GTA Trevor is diagnostic;
+  standalone rendering still needs the native Peter/Miles hero. Wall search completed136 candidates,
+  eight basic passes but best path mean5.33/max11.6m; no matching facade evidence.
