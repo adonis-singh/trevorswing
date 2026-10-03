@@ -77,6 +77,7 @@ static void f1ea2880(Cpu& c);
 static void f1ea2d60(Cpu& c);
 static void f138920(Cpu& c);
 static void f1ea2e50(Cpu& c);
+static void liftDispatch(Cpu& c, uint64_t site, uint64_t target);
 static void f4dac40(Cpu& c) {
     simd::f32x4* x = c.x;
     uint64_t* g = c.g;
@@ -140,7 +141,7 @@ static void f4dac40(Cpu& c) {
     liftUnreached(0x4daca9);
     // 4dacaa: pop rsi
     liftUnreached(0x4dacaa);
-    // 4dacab: ret 
+    // 4dacab: ret
     liftUnreached(0x4dacab);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -424,7 +425,7 @@ L127c101:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
     // 127c149: pop r14
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
-    // 127c14b: ret 
+    // 127c14b: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -522,7 +523,7 @@ static void f103c880(Cpu& c) {
     liftUnreached(0x103c91c);
     // 103c91d: pop r14
     liftUnreached(0x103c91d);
-    // 103c91f: ret 
+    // 103c91f: ret
     liftUnreached(0x103c91f);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -914,7 +915,7 @@ L127d281:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
     // 127d28f: pop r15
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
-    // 127d291: ret 
+    // 127d291: ret
     goto Lret;
     // 127d2a0: shl rbp, 4
     liftUnreached(0x127d2a0);
@@ -2298,7 +2299,7 @@ L1006b72:
     liftUnreached(0x1007557);
     // 1007559: mov edi, 1
     liftUnreached(0x1007559);
-    // 100755e: nop 
+    // 100755e: nop
     liftUnreached(0x100755e);
     // 1007560: mov rbx, rdi
     liftUnreached(0x1007560);
@@ -2456,7 +2457,7 @@ L1006b72:
     liftUnreached(0x100766c);
     // 100766e: pop r15
     liftUnreached(0x100766e);
-    // 1007670: ret 
+    // 1007670: ret
     liftUnreached(0x1007670);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -2466,7 +2467,7 @@ static void f2479f20(Cpu& c) {
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 2479f20: jmp qword ptr [rip + 0x2ca849e]
-    g[0] = liftMemmove(g[1], g[2], g[8]); goto Lret;
+    liftCrtMemmove(c, g[4]); goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
@@ -2663,7 +2664,7 @@ L127bc4a:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
     // 127bc54: pop r14
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
-    // 127bc56: ret 
+    // 127bc56: ret
     goto Lret;
 L127bc57:
     // 127bc57: cmp rdx, r8
@@ -2717,7 +2718,7 @@ L127bc57:
     // 127bc92: jmp 0x14127bc97
     goto L127bc97;
 L127bc94:
-    // 127bc94: int3 
+    // 127bc94: int3
     liftUnreached(0x127bc94);
 L127bc97:
     // 127bc97: add rax, rcx
@@ -3006,7 +3007,7 @@ L1017761:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 101776a: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 101776b: ret 
+    // 101776b: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -3154,7 +3155,7 @@ L10173cd:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 10173d6: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 10173d7: ret 
+    // 10173d7: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -3325,7 +3326,7 @@ L10179c1:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 10179ca: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 10179cb: ret 
+    // 10179cb: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -3481,7 +3482,7 @@ L1017891:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 101789a: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 101789b: ret 
+    // 101789b: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -3631,14 +3632,14 @@ L127c2f2:
     // 127c32d: jmp 0x14127c332
     goto L127c332;
 L127c32f:
-    // 127c32f: int3 
+    // 127c32f: int3
     liftUnreached(0x127c32f);
 L127c332:
     // 127c332: pop rdi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 127c333: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 127c334: ret 
+    // 127c334: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -3800,7 +3801,7 @@ static void f1004870(Cpu& c) {
     liftUnreached(0x100499c);
     // 100499d: pop r14
     liftUnreached(0x100499d);
-    // 100499f: ret 
+    // 100499f: ret
     liftUnreached(0x100499f);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -3937,7 +3938,7 @@ L127c263:
     g[0] = (g[0] & ~0xffull) | (((!cf && !zf) ? 1ull : 0ull) & 0xffull);
     // 127c27a: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 127c27b: ret 
+    // 127c27b: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -4115,7 +4116,7 @@ static void f1ebe190(Cpu& c) {
     liftUnreached(0x1ebe2a4);
     // 1ebe2a5: pop r14
     liftUnreached(0x1ebe2a5);
-    // 1ebe2a7: ret 
+    // 1ebe2a7: ret
     liftUnreached(0x1ebe2a7);
     // 1ebe2a8: mov dword ptr [rsi + 0x80], 0
     liftUnreached(0x1ebe2a8);
@@ -4308,7 +4309,7 @@ L1ec2f81:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 1ec2f8a: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 1ec2f8b: ret 
+    // 1ec2f8b: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -4479,7 +4480,7 @@ L1ec30b1:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 1ec30ba: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 1ec30bb: ret 
+    // 1ec30bb: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -4703,7 +4704,7 @@ L1ec347f:
     liftUnreached(0x1ec3488);
     // 1ec3489: pop r14
     liftUnreached(0x1ec3489);
-    // 1ec348b: ret 
+    // 1ec348b: ret
     liftUnreached(0x1ec348b);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -4935,7 +4936,7 @@ L1ed4816:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
     // 1ed4832: pop r15
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
-    // 1ed4834: ret 
+    // 1ed4834: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -5112,7 +5113,7 @@ L1ec3311:
     liftUnreached(0x1ec3319);
     // 1ec331a: pop rsi
     liftUnreached(0x1ec331a);
-    // 1ec331b: ret 
+    // 1ec331b: ret
     liftUnreached(0x1ec331b);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -5336,7 +5337,7 @@ L1edb6d0:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
     // 1edb6dc: pop r15
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
-    // 1edb6de: ret 
+    // 1edb6de: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -5458,7 +5459,7 @@ L1c11871:
     }
     // 1c11880: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 1c11881: ret 
+    // 1c11881: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -5861,7 +5862,7 @@ L1ed4a56:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
     // 1ed4a5f: pop r15
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
-    // 1ed4a61: ret 
+    // 1ed4a61: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -6109,7 +6110,7 @@ L1c4be20:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
     // 1c4be2c: pop r15
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
-    // 1c4be2e: ret 
+    // 1c4be2e: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -6177,7 +6178,7 @@ L1ed2e44:
       cf = of = false;
       g[7] = (r) & 0xffffffffull;
     }
-    // 1ed2e4f: nop 
+    // 1ed2e4f: nop
     // 1ed2e50: mov rcx, qword ptr [rsi + 8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x8ull)));
     // 1ed2e54: add rcx, rbx
@@ -6240,7 +6241,7 @@ L1ed2e6c:
     liftUnreached(0x1ed2ea8);
     // 1ed2ea9: pop r14
     liftUnreached(0x1ed2ea9);
-    // 1ed2eab: ret 
+    // 1ed2eab: ret
     liftUnreached(0x1ed2eab);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -6292,7 +6293,7 @@ static void f1edc010(Cpu& c) {
     liftUnreached(0x1edc039);
     // 1edc03f: je 0x141edc046
     liftUnreached(0x1edc03f);
-    // 1edc041: int3 
+    // 1edc041: int3
     liftUnreached(0x1edc041);
 L1edc046:
     // 1edc046: test eax, eax
@@ -6334,7 +6335,7 @@ L1edc05e:
     }
     // 1edc071: jne 0x141edc077
     if (!zf) goto L1edc077;
-    // 1edc073: int3 
+    // 1edc073: int3
     liftUnreached(0x1edc073);
 L1edc077:
     // 1edc077: mov rdi, qword ptr [r14 + 0x20]
@@ -6395,7 +6396,7 @@ L1edc0a6:
     liftUnreached(0x1edc0bc);
     // 1edc0be: jne 0x141edc0c1
     liftUnreached(0x1edc0be);
-    // 1edc0c0: int3 
+    // 1edc0c0: int3
     liftUnreached(0x1edc0c0);
     // 1edc0c1: mov dword ptr [rbp - 8], 0
     liftUnreached(0x1edc0c1);
@@ -7203,7 +7204,7 @@ L1edc5aa:
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
       g[4] = r;
     }
-    // 1edc5ae: nop 
+    // 1edc5ae: nop
 L1edc5b0:
     // 1edc5b0: inc r12
     { uint64_t a = (g[12] & ~0ull), r = (a + 1) & ~0ull;
@@ -7244,7 +7245,7 @@ L1edc5c0:
       cf = of = false;
       g[3] = (r) & 0xffffffffull;
     }
-    // 1edc5df: nop 
+    // 1edc5df: nop
 L1edc5e0:
     // 1edc5e0: cmp eax, dword ptr [r15 + rbx + 8]
     { uint64_t a = (g[0] & 0xffffffffull), b = static_cast<uint64_t>(rd<uint32_t>((g[15] + g[3] * 1 + 0x8ull))), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
@@ -7814,7 +7815,7 @@ L1edc880:
       cf = of = false;
       g[3] = (r) & 0xffffffffull;
     }
-    // 1edc8af: nop 
+    // 1edc8af: nop
 L1edc8b0:
     // 1edc8b0: mov rsi, rcx
     g[6] = (g[1] & ~0ull);
@@ -8174,7 +8175,7 @@ L1edca9e:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
     // 1edcab0: pop rbp
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[5] = v; }
-    // 1edcab1: ret 
+    // 1edcab1: ret
     goto Lret;
     // 1edcab2: mov cl, 1
     liftUnreached(0x1edcab2);
@@ -8228,7 +8229,7 @@ static void f1edf1a0(Cpu& c) {
       cf = of = false;
       g[10] = (r) & 0xffffffffull;
     }
-    // 1edf1be: nop 
+    // 1edf1be: nop
 L1edf1c0:
     // 1edf1c0: mov ecx, dword ptr [r8 + r10*8]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>((g[8] + g[10] * 8)))) & 0xffffffffull;
@@ -8254,7 +8255,7 @@ L1edf1c0:
     // 1edf1d1: jne 0x141edf1c0
     if (!zf) goto L1edf1c0;
 L1edf1d3:
-    // 1edf1d3: ret 
+    // 1edf1d3: ret
     goto Lret;
 L1edf1d4:
     // 1edf1d4: test byte ptr [r8 + r10*8], 3
@@ -8265,7 +8266,7 @@ L1edf1d4:
     if (!zf) goto L1edf1d3;
     // 1edf1db: mov eax, dword ptr [r8 + r10*8 + 4]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>((g[8] + g[10] * 8 + 0x4ull)))) & 0xffffffffull;
-    // 1edf1e0: ret 
+    // 1edf1e0: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -8302,7 +8303,7 @@ static void f11a530(Cpu& c) {
     }
     // 11a54d: jne 0x14011a580
     if (!zf) goto L11a580;
-    // 11a54f: nop 
+    // 11a54f: nop
     liftUnreached(0x11a54f);
     // 11a550: movzx eax, byte ptr [rcx]
     liftUnreached(0x11a550);
@@ -8401,7 +8402,7 @@ L11a5a5:
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
       g[0] = (r) & 0xffffffffull;
     }
-    // 11a5b6: ret 
+    // 11a5b6: ret
     goto Lret;
 L11a5b7:
     // 11a5b7: xor edx, edx
@@ -8546,7 +8547,7 @@ Lb05a59:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // b05a5e: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // b05a5f: ret 
+    // b05a5f: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -8702,7 +8703,7 @@ L1c4ff11:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 1c4ff1a: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 1c4ff1b: ret 
+    // 1c4ff1b: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -8755,7 +8756,7 @@ L11a072:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 11a07a: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 11a07b: ret 
+    // 11a07b: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -8936,7 +8937,7 @@ L1edb52f:
     liftUnreached(0x1edb537);
     // 1edb538: pop rsi
     liftUnreached(0x1edb538);
-    // 1edb539: ret 
+    // 1edb539: ret
     liftUnreached(0x1edb539);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -9068,7 +9069,7 @@ L1f121d9:
 L1f121db:
     // 1f121db: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 1f121dc: ret 
+    // 1f121dc: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -9424,7 +9425,7 @@ L1edcc40:
       cf = of = false;
       g[2] = (r) & 0xffffffffull;
     }
-    // 1edcc6f: nop 
+    // 1edcc6f: nop
 L1edcc70:
     // 1edcc70: mov rdi, rax
     g[7] = (g[0] & ~0ull);
@@ -9612,7 +9613,7 @@ L1edcd49:
       cf = of = false;
       g[6] = (r) & 0xffffffffull;
     }
-    // 1edcd4f: nop 
+    // 1edcd4f: nop
 L1edcd50:
     // 1edcd50: movzx eax, al
     g[0] = ((g[0] & 0xffull)) & 0xffffffffull;
@@ -10273,7 +10274,7 @@ static void f1edd000(Cpu& c) {
     // 1edd1b5: jmp 0x142479f10
     goto L2479f10;
 L1edd1ba:
-    // 1edd1ba: nop 
+    // 1edd1ba: nop
     liftUnreached(0x1edd1ba);
     // 1edd1bb: add rsp, 0x20
     liftUnreached(0x1edd1bb);
@@ -10291,11 +10292,11 @@ L1edd1ba:
     liftUnreached(0x1edd1c6);
     // 1edd1c8: pop r15
     liftUnreached(0x1edd1c8);
-    // 1edd1ca: ret 
+    // 1edd1ca: ret
     liftUnreached(0x1edd1ca);
 L2479f10:
     // 2479f10: jmp qword ptr [rip + 0x2ca84a6]
-    g[0] = liftMemmove(g[1], g[2], g[8]); goto Lret;
+    liftCrtMemmove(c, g[4]); goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
@@ -10544,7 +10545,7 @@ L1f11b0b:
     }
     // 1f11b12: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 1f11b13: ret 
+    // 1f11b13: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -10675,7 +10676,7 @@ static void f1ede6e0(Cpu& c) {
     // 1ede79e: mov qword ptr [r9 + rcx*8], r8
     wr<uint64_t>((g[9] + g[1] * 8), static_cast<uint64_t>((g[8] & ~0ull)));
 L1ede7a2:
-    // 1ede7a2: ret 
+    // 1ede7a2: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -10685,7 +10686,7 @@ static void f2479f10(Cpu& c) {
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 2479f10: jmp qword ptr [rip + 0x2ca84a6]
-    g[0] = liftMemmove(g[1], g[2], g[8]); goto Lret;
+    liftCrtMemmove(c, g[4]); goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
@@ -10747,13 +10748,13 @@ L18fe:
     // 1927: jmp rax
     switch (liftCode((g[0] & ~0ull))) { case 0x13cc50: f13cc50(c); goto Lret; default: liftBadTarget(0x1927, liftCode((g[0] & ~0ull))); }
 L192a:
-    // 192a: nop 
+    // 192a: nop
     liftUnreached(0x192a);
     // 192b: add rsp, 0x20
     liftUnreached(0x192b);
     // 192f: pop rsi
     liftUnreached(0x192f);
-    // 1930: ret 
+    // 1930: ret
     liftUnreached(0x1930);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -10969,7 +10970,7 @@ L1edd2dc:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
     // 1edd2e3: pop r14
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
-    // 1edd2e5: ret 
+    // 1edd2e5: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -11118,7 +11119,7 @@ L1edd38f:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 1edd395: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 1edd396: ret 
+    // 1edd396: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -11313,7 +11314,7 @@ static void f1ed6270(Cpu& c) {
     liftUnreached(0x1ed63fd);
     // 1ed63fe: pop rsi
     liftUnreached(0x1ed63fe);
-    // 1ed63ff: ret 
+    // 1ed63ff: ret
     liftUnreached(0x1ed63ff);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -11344,7 +11345,7 @@ static void f2479f30(Cpu& c) {
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 2479f30: jmp qword ptr [rip + 0x2ca8496]
-    g[0] = liftMemset(g[1], g[2], g[8]); goto Lret;
+    liftCrtMemset(c, g[4]); goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
@@ -11519,7 +11520,7 @@ L22a1169:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
     // 22a1177: pop r15
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
-    // 22a1179: ret 
+    // 22a1179: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -11546,7 +11547,7 @@ static void f1eded70(Cpu& c) {
     // 1eded82: mov eax, dword ptr [rcx + rax*4]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>((g[1] + g[0] * 4)))) & 0xffffffffull;
 L1eded85:
-    // 1eded85: ret 
+    // 1eded85: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -11708,7 +11709,7 @@ L119903b:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[7] = v; }
     // 1199045: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 1199046: ret 
+    // 1199046: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -11773,7 +11774,7 @@ static void f13cc50(Cpu& c) {
     // 13cc8f: jl 0x14013cc70
     liftUnreached(0x13cc8f);
 L13cc91:
-    // 13cc91: int3 
+    // 13cc91: int3
     liftUnreached(0x13cc91);
 L13cc92:
     // 13cc92: add rsp, 0x20
@@ -11784,7 +11785,7 @@ L13cc92:
     liftUnreached(0x13cc97);
     // 13cc98: pop rsi
     liftUnreached(0x13cc98);
-    // 13cc99: ret 
+    // 13cc99: ret
     liftUnreached(0x13cc99);
 L13cc9a:
     // 13cc9a: mov eax, ebx
@@ -11904,7 +11905,7 @@ L1edf142:
       g[0] = (r) & 0xffffffffull;
     }
 L1edf144:
-    // 1edf144: ret 
+    // 1edf144: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -12072,7 +12073,7 @@ L1edbd31:
     liftUnreached(0x1edbd39);
     // 1edbd3a: pop rsi
     liftUnreached(0x1edbd3a);
-    // 1edbd3b: ret 
+    // 1edbd3b: ret
     liftUnreached(0x1edbd3b);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -12337,7 +12338,7 @@ static void f13b6a0(Cpu& c) {
       cf = of = false;
       g[0] = (g[0] & ~0xffull) | ((r) & 0xffull);
     }
-    // 13b6bf: ret 
+    // 13b6bf: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -12407,7 +12408,7 @@ static void f1c1f740(Cpu& c) {
     liftUnreached(0x1c1f77f);
     // 1c1f780: pop rsi
     liftUnreached(0x1c1f780);
-    // 1c1f781: ret 
+    // 1c1f781: ret
     liftUnreached(0x1c1f781);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -12482,7 +12483,7 @@ static void f13b010(Cpu& c) {
     liftUnreached(0x13b057);
     // 13b05a: je 0x14013b05d
     liftUnreached(0x13b05a);
-    // 13b05c: int3 
+    // 13b05c: int3
     liftUnreached(0x13b05c);
 L13b05d:
     // 13b05d: mov eax, esi
@@ -12514,7 +12515,7 @@ L13b068:
     // 13b074: jmp 0x14013b300
     f13b300(c); goto Lret;
 L13b079:
-    // 13b079: nop 
+    // 13b079: nop
     liftUnreached(0x13b079);
     // 13b07a: add rsp, 0x28
     liftUnreached(0x13b07a);
@@ -12522,7 +12523,7 @@ L13b079:
     liftUnreached(0x13b07e);
     // 13b07f: pop rsi
     liftUnreached(0x13b07f);
-    // 13b080: ret 
+    // 13b080: ret
     liftUnreached(0x13b080);
 L13b081:
     // 13b081: mov rax, rsi
@@ -12688,7 +12689,7 @@ static void f1192680(Cpu& c) {
     liftUnreached(0x1192720);
     // 1192724: pop rsi
     liftUnreached(0x1192724);
-    // 1192725: ret 
+    // 1192725: ret
     liftUnreached(0x1192725);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -12801,7 +12802,7 @@ L13a5bd:
     liftUnreached(0x13a5e6);
     // 13a5e8: call rax
     liftUnreached(0x13a5e8);
-    // 13a5ea: int3 
+    // 13a5ea: int3
     liftUnreached(0x13a5ea);
 L13a5eb:
     // 13a5eb: mov rax, rsi
@@ -12815,7 +12816,7 @@ L13a5eb:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[3] = v; }
     // 13a5f3: pop rsi
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
-    // 13a5f4: ret 
+    // 13a5f4: ret
     goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -12868,7 +12869,7 @@ L13b329:
     }
     // 13b33a: jne 0x14013b33d
     if (!zf) goto L13b33d;
-    // 13b33c: int3 
+    // 13b33c: int3
     liftUnreached(0x13b33c);
 L13b33d:
     // 13b33d: lea rax, [rbx - 0x10]
@@ -12881,7 +12882,7 @@ L13b33d:
     }
     // 13b34a: jne 0x14013b350
     if (!zf) goto L13b350;
-    // 13b34c: int3 
+    // 13b34c: int3
     liftUnreached(0x13b34c);
 L13b350:
     // 13b350: and ecx, 0xf7ffffff
@@ -12897,7 +12898,7 @@ L13b350:
     }
     // 13b35c: je 0x14013b35f
     if (zf) goto L13b35f;
-    // 13b35e: int3 
+    // 13b35e: int3
     liftUnreached(0x13b35e);
 L13b35f:
     // 13b35f: mov ecx, dword ptr [rbx - 0xc]
@@ -12966,7 +12967,7 @@ L13b35f:
     }
     // 13b3af: je 0x14013b3b2
     if (zf) goto L13b3b2;
-    // 13b3b1: int3 
+    // 13b3b1: int3
     liftUnreached(0x13b3b1);
 L13b3b2:
     // 13b3b2: test byte ptr [rcx + 0xf], 8
@@ -13256,7 +13257,7 @@ L13b526:
     // 13b549: jmp qword ptr [rip + 0x4fe605c]
     (void)0; goto Lret;
 L13b550:
-    // 13b550: nop 
+    // 13b550: nop
     liftUnreached(0x13b550);
     // 13b551: add rsp, 0x28
     liftUnreached(0x13b551);
@@ -13268,7 +13269,7 @@ L13b550:
     liftUnreached(0x13b557);
     // 13b558: pop r14
     liftUnreached(0x13b558);
-    // 13b55a: ret 
+    // 13b55a: ret
     liftUnreached(0x13b55a);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -13455,7 +13456,7 @@ L1192542:
     liftUnreached(0x11925c8);
     // 11925c9: pop rsi
     liftUnreached(0x11925c9);
-    // 11925ca: ret 
+    // 11925ca: ret
     liftUnreached(0x11925ca);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -13597,7 +13598,7 @@ L13a8a4:
     }
     // 13a8ab: je 0x14013a8ae
     if (zf) goto L13a8ae;
-    // 13a8ad: int3 
+    // 13a8ad: int3
     liftUnreached(0x13a8ad);
 L13a8ae:
     // 13a8ae: lea rsi, [rax + rcx]
@@ -13713,7 +13714,7 @@ L13a8ed:
     liftUnreached(0x13a954);
     // 13a956: je 0x14013a959
     liftUnreached(0x13a956);
-    // 13a958: int3 
+    // 13a958: int3
     liftUnreached(0x13a958);
     // 13a959: lea rbx, [rsi + r13]
     liftUnreached(0x13a959);
@@ -13803,7 +13804,7 @@ L13a9c4:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
     // 13a9dd: pop r15
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
-    // 13a9df: ret 
+    // 13a9df: ret
     goto Lret;
 L13a9e0:
     // 13a9e0: or byte ptr [rsi + 0xf], 8
@@ -14374,7 +14375,7 @@ L11922ce:
     }
     // 11922d5: mov word ptr [rax + 0xc], r8w
     wr<uint16_t>((g[0] + 0xcull), static_cast<uint16_t>((g[8] & 0xffffull)));
-    // 11922da: ret 
+    // 11922da: ret
     goto Lret;
     // 11922db: mov r8d, r9d
     liftUnreached(0x11922db);
@@ -14416,7 +14417,7 @@ L11922ce:
     liftUnreached(0x1192327);
     // 119232a: mov dword ptr [rax + 0x10], edx
     liftUnreached(0x119232a);
-    // 119232d: ret 
+    // 119232d: ret
     liftUnreached(0x119232d);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -14465,7 +14466,7 @@ static void f1e89450(Cpu& c) {
     liftUnreached(0x1e89479);
     // 1e8947a: pop rsi
     liftUnreached(0x1e8947a);
-    // 1e8947b: ret 
+    // 1e8947b: ret
     liftUnreached(0x1e8947b);
     // 1e8947c: test rdi, rdi
     liftUnreached(0x1e8947c);
@@ -16473,7 +16474,7 @@ L1e8875f:
     liftUnreached(0x1e8906f);
     // 1e89071: pop r15
     liftUnreached(0x1e89071);
-    // 1e89073: ret 
+    // 1e89073: ret
     liftUnreached(0x1e89073);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -16491,7 +16492,7 @@ static void f1388f0(Cpu& c) {
     // 1388f6: jmp qword ptr [rip + 0x4fe8a77]
     (void)0; goto Lret;
 L1388fd:
-    // 1388fd: ret 
+    // 1388fd: ret
     liftUnreached(0x1388fd);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -16635,7 +16636,7 @@ L1ea2903:
     wr<uint64_t>((g[6] + 0x10ull), static_cast<uint64_t>((g[2] & ~0ull)));
     // 1ea294b: jmp 0x141ea297d
     goto L1ea297d;
-    // 1ea294d: int3 
+    // 1ea294d: int3
     liftUnreached(0x1ea294d);
     // 1ea2954: mov eax, dword ptr [rax + rbp*8 + 4]
     liftUnreached(0x1ea2954);
@@ -16687,7 +16688,7 @@ L1ea297d:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
     // 1ea2996: pop r15
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
-    // 1ea2998: ret 
+    // 1ea2998: ret
     goto Lret;
 L1ea2999:
     // 1ea2999: lea r14, [r12 + 0x10]
@@ -17240,7 +17241,7 @@ L1ea2db0:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[6] = v; }
     // 1ea2dbb: pop r14
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
-    // 1ea2dbd: ret 
+    // 1ea2dbd: ret
     goto Lret;
 L1ea2dbe:
     // 1ea2dbe: xor edi, edi
@@ -17361,7 +17362,7 @@ static void f138920(Cpu& c) {
     // 138926: jmp qword ptr [rip + 0x4fe8c7f]
     (void)0; goto Lret;
 L13892d:
-    // 13892d: ret 
+    // 13892d: ret
     liftUnreached(0x13892d);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
@@ -17574,7 +17575,7 @@ L1ea2f44:
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[14] = v; }
     // 1ea2f54: pop r15
     { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[15] = v; }
-    // 1ea2f56: ret 
+    // 1ea2f56: ret
     goto Lret;
 L1ea2f57:
     // 1ea2f57: mov esi, dword ptr [r12 + 0xc]
@@ -17838,6 +17839,88 @@ L1ea303f:
     liftUnreached(0x1ea311a);
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
+}
+static void liftDispatch(Cpu& c, uint64_t site, uint64_t target) {
+    simd::f32x4* x = c.x;
+    uint64_t* g = c.g;
+    (void)x;
+    switch (target) {
+    case 0x4dac40: f4dac40(c); return;
+    case 0x127bf80: f127bf80(c); return;
+    case 0x103c880: f103c880(c); return;
+    case 0x127d010: f127d010(c); return;
+    case 0x10069f0: f10069f0(c); return;
+    case 0x2479f20: f2479f20(c); return;
+    case 0x127bb30: f127bb30(c); return;
+    case 0x1017640: f1017640(c); return;
+    case 0x10172c0: f10172c0(c); return;
+    case 0x10178a0: f10178a0(c); return;
+    case 0x1017770: f1017770(c); return;
+    case 0x127c280: f127c280(c); return;
+    case 0x1004870: f1004870(c); return;
+    case 0x127c1e0: f127c1e0(c); return;
+    case 0x1f90: f1f90(c); return;
+    case 0x1ebe190: f1ebe190(c); return;
+    case 0x1ec2e60: f1ec2e60(c); return;
+    case 0x1ec2f90: f1ec2f90(c); return;
+    case 0x1ec3320: f1ec3320(c); return;
+    case 0x1ed4690: f1ed4690(c); return;
+    case 0x1c4bfe0: f1c4bfe0(c); return;
+    case 0x1ec31f0: f1ec31f0(c); return;
+    case 0x1edb540: f1edb540(c); return;
+    case 0x1c117a0: f1c117a0(c); return;
+    case 0x1ed4840: f1ed4840(c); return;
+    case 0x1c4bcf0: f1c4bcf0(c); return;
+    case 0x1ed2e10: f1ed2e10(c); return;
+    case 0x1edc010: f1edc010(c); return;
+    case 0x1edf1a0: f1edf1a0(c); return;
+    case 0x11a530: f11a530(c); return;
+    case 0xb05970: fb05970(c); return;
+    case 0x1c4fdf0: f1c4fdf0(c); return;
+    case 0x11a050: f11a050(c); return;
+    case 0x1edb400: f1edb400(c); return;
+    case 0x1f12140: f1f12140(c); return;
+    case 0x1edcad0: f1edcad0(c); return;
+    case 0x1edd000: f1edd000(c); return;
+    case 0x1f119c0: f1f119c0(c); return;
+    case 0x1ede6e0: f1ede6e0(c); return;
+    case 0x2479f10: f2479f10(c); return;
+    case 0x18d0: f18d0(c); return;
+    case 0x1edd1d0: f1edd1d0(c); return;
+    case 0x1edd2f0: f1edd2f0(c); return;
+    case 0x1ed6270: f1ed6270(c); return;
+    case 0x18a0: f18a0(c); return;
+    case 0x2479f30: f2479f30(c); return;
+    case 0x22a10c0: f22a10c0(c); return;
+    case 0x1eded70: f1eded70(c); return;
+    case 0x1198f90: f1198f90(c); return;
+    case 0x13cc50: f13cc50(c); return;
+    case 0x1edf110: f1edf110(c); return;
+    case 0x1edbc10: f1edbc10(c); return;
+    case 0x16b0: f16b0(c); return;
+    case 0x13b6a0: f13b6a0(c); return;
+    case 0x13b000: f13b000(c); return;
+    case 0x1c1f740: f1c1f740(c); return;
+    case 0x13cba0: f13cba0(c); return;
+    case 0x13b010: f13b010(c); return;
+    case 0x1192680: f1192680(c); return;
+    case 0x13a550: f13a550(c); return;
+    case 0x13b300: f13b300(c); return;
+    case 0x11924a0: f11924a0(c); return;
+    case 0x13a7f0: f13a7f0(c); return;
+    case 0x1192180: f1192180(c); return;
+    case 0x1e89450: f1e89450(c); return;
+    case 0x1e88030: f1e88030(c); return;
+    case 0x1388f0: f1388f0(c); return;
+    case 0x1ea2880: f1ea2880(c); return;
+    case 0x1ea2d60: f1ea2d60(c); return;
+    case 0x138920: f138920(c); return;
+    case 0x1ea2e50: f1ea2e50(c); return;
+    case 0x100480: g[4] += 8; liftUnreached(0x100480); g[4] -= 8; return;
+    case 0x241a7bc: g[4] += 8; liftUnreached(0x241a7bc); g[4] -= 8; return;
+    case 0x241aa30: g[4] += 8; (void)0; g[4] -= 8; return;
+    default: liftBadTarget(site, target);
+    }
 }
 uint64_t liftedPlaceFragment(uint64_t a_rsp, const void* a_rcx, const void* a_rdx, uint64_t a_r8, uint64_t a_r9) {
     Cpu c{};

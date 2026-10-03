@@ -75,9 +75,8 @@ inline void load_images(const std::string& exe, uint64_t base = 0) {
   g_exe = pe::map(exe, base);
   pe::bind_imports(g_exe, [](const std::string& dll, const std::string& n) -> uint64_t {
     if (dll == "vcruntime140.dll") {
-      if (n == "memcpy") return (uint64_t)&vc_memcpy;
-      if (n == "memmove") return (uint64_t)&vc_memmove;
-      if (n == "memset") return (uint64_t)&vc_memset;
+      // Installed vcruntime140 forwards these to UCRT. Host C++ shims leave different guest-stack bytes.
+      if (n == "memcpy" || n == "memmove" || n == "memset") return g_ucrt.exports.at(n);
       return 0;
     }
     // Locks: the replay runs one thread.
