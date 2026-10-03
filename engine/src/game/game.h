@@ -107,6 +107,8 @@ public:
         uint32_t nativePlaybackClass;  // positive-weight native layer0 with a ready pose, else0
         uint32_t nativePlaybackHandle;
         float nativePlaybackWeight;
+        uint32_t nativeWebDraws;  // actual procedural web draws recorded this frame
+        uint32_t nativeWebRopes, nativeWebPoints;  // simulation-owned live polylines supplied to Renderer
     };
     Playback playback() const;
     struct CharacterFrame {

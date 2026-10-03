@@ -294,7 +294,7 @@ int main(int argc, char** argv) {
     matrixHeader(csv, "actor");
     matrixHeader(csv, "previous_actor");
     matrixHeader(csv, "root_entity");
-    std::fprintf(csv, ",ux,uy,uz");
+    std::fprintf(csv, ",ux,uy,uz,native_web_draws,native_web_ropes,native_web_points");
     std::fputc('\n', csv);
     FILE* nativeCsv = std::fopen((outDir + "/native_pose.csv").c_str(), "w");
     FILE* graphCsv = std::fopen((outDir + "/graph.csv").c_str(), "w");
@@ -357,6 +357,7 @@ int main(int argc, char** argv) {
         matrixCells(csv, character.current && !character.current->model.empty() ? &character.current->model[0].m[0][0] : nullptr);
         const Vec3 cu = game.cameraUp();
         std::fprintf(csv, ",%.9g,%.9g,%.9g", cu.x, cu.y, cu.z);
+        std::fprintf(csv, ",%u,%u,%u", playback.nativeWebDraws, playback.nativeWebRopes, playback.nativeWebPoints);
         std::fputc('\n', csv);
         nativePoseRows(nativeCsv, f, "current", character.current);
         nativePoseRows(nativeCsv, f, "previous", character.previous);

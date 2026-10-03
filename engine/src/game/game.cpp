@@ -142,6 +142,8 @@ struct Game::Impl {
     msm2::SuitLook look;
     std::unique_ptr<Renderer> renderer;
     uint32_t nativeDraws = 0;
+    uint32_t nativeWebDraws = 0;
+    std::vector<NativeWeb> webs;
     float deltaTime = 1.0f / 60.0f;
     StandInPed ped;
     CameraAim aim;
@@ -164,6 +166,8 @@ Game::~Game() = default;
 bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter, bool armed) {
     Impl& i = *impl_;
     i.nativeDraws = 0;
+    i.nativeWebDraws = 0;
+    i.webs.clear();
     i.deltaTime = dt;
     bool start = false;
     const float frameTime = 1.0f / 60.0f;
@@ -233,6 +237,12 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
                 {point("igLoc_LF_webStart"), point("igLoc_LF_gunAttach"), point("igLoc_LF_webAttach")},
                 {point("igLoc_RT_webStart"), point("igLoc_RT_gunAttach"), point("igLoc_RT_webAttach")}};
             i.o.webs->update(hands, dt);
+            i.o.webs->forEachLive([&](const msm2::webline::Rope& rope) {
+                if (rope.count < 2) return;
+                if (uint32_t(rope.count) > std::size(rope.pts)) fatal("native web point count exceeds rope storage");
+                i.webs.push_back({uint32_t(rope.index) | (uint32_t(rope.gen) << 16),
+                                  {rope.pts, size_t(rope.count)}, rope.width, rope.f870, rope.fixed_count != 0});
+            });
         }
     }
     const Vec3 ce = cameraEye(), cf = cameraForward();
@@ -256,6 +266,7 @@ void Game::render(const std::string& png) {
     const auto stats = impl_->renderer->render(view(), impl_->cond, png, {},
                                                character.pose && character.previous ? &character : nullptr);
     impl_->nativeDraws = stats.nativeCharacterDraws;
+    impl_->nativeWebDraws = stats.nativeWebDraws;
 }
 
 uint64_t Game::present() {
@@ -264,6 +275,7 @@ uint64_t Game::present() {
     const uint64_t image = impl_->renderer->present(view(), impl_->cond, {},
                                                     character.pose && character.previous ? &character : nullptr);
     impl_->nativeDraws = impl_->renderer->lastStats().nativeCharacterDraws;
+    impl_->nativeWebDraws = impl_->renderer->lastStats().nativeWebDraws;
     return image;
 }
 
@@ -284,11 +296,13 @@ void Game::selectHero(const std::string& hero) {
     seed.zipHands = i.zipHands;
     traversal->enter(seed, i.world);
     // Destroy the former traversal before its graph; construct/evaluate the replacement before changing Game.
+    i.webs.clear();
     i.trav = std::move(traversal);
     i.swingAnim = std::move(graph);
     i.hero = hero;
     i.look = defaultLook(i.suitArchives, hero);
     i.nativeDraws = 0;
+    i.nativeWebDraws = 0;
     i.o = {};
     i.state = {seed.pos, seed.vel};
     i.active = true;
@@ -298,6 +312,7 @@ void Game::selectHero(const std::string& hero) {
 void Game::wear(const msm2::SuitLook& look) {
     impl_->look = look;
     impl_->nativeDraws = 0;
+    impl_->nativeWebDraws = 0;
 }
 
 Camera Game::view() const {
@@ -313,6 +328,7 @@ NativeCharacter Game::nativeCharacter() const {
         c.previous = i.swingAnim->previousNativePose();
         std::memcpy(c.actor.data(), &i.o.actor, sizeof i.o.actor);
         std::memcpy(c.previousActor.data(), &i.o.previousActor, sizeof i.o.previousActor);
+        c.webs = i.webs;
     }
     return c;
 }
@@ -341,10 +357,13 @@ Game::Playback Game::playback() const {
     for (auto in = layer.rbegin(); in != layer.rend(); ++in)
         if ((*in)->weight > 0) { shown = *in; break; }
     const bool playing = i.stepped && shown && i.swingAnim->nativePose();
+    uint32_t webPoints = 0;
+    for (const NativeWeb& web : i.webs) webPoints += uint32_t(web.points.size());
     return {shown ? "msm2_graph" : nullptr, nullptr, playing, i.stepped && i.o.freeFall,
             i.stepped ? std::optional<float>(i.o.moverContactTime) : std::nullopt,
             i.nativeDraws ? "msm2_native_pose" : "unrendered", i.nativeDraws,
-            playing ? shown->cls->hash() : 0, playing ? shown->handle : 0, playing ? shown->weight : 0};
+            playing ? shown->cls->hash() : 0, playing ? shown->handle : 0, playing ? shown->weight : 0,
+            i.nativeWebDraws, uint32_t(i.webs.size()), webPoints};
 }
 Game::CharacterFrame Game::characterFrame() const {
     const Impl& i = *impl_;
