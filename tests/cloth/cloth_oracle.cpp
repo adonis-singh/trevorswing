@@ -295,8 +295,13 @@ struct Suit {
        const ClothTake* t)
       : bind(bindJoints), joints(bindJoints), take(t) {
     const std::array<float, 16> r0 = root(rootAt(0));
+    if (take) {
+      const auto j = take->calls[0].pre_dump("joints");
+      if (j.size() != joints.size() * 4) std::abort();
+      std::memcpy(joints.data(), j.data(), j.size());
+    }
     rig = std::make_unique<msm2::cloth::Rig>(calls, d, joints.data(), joints.size() / 16,
-                                             take ? takeRoot(0) : r0.data());
+                                             take ? takeRoot(0) : r0.data(), take ? take->config() : msm2::cloth::Config{});
     wind = std::make_unique<RootWind>(take ? takeRoot(0) : r0.data());
   }
   static std::array<float, 16> root(const Mat& m) {
@@ -319,7 +324,7 @@ struct Suit {
     std::memcpy(joints.data(), j.data(), j.size());
     input = joints;
     std::memcpy(rig->record(), c.pre_dump("record").data(), 0x80);
-    wind->apply(*rig, takeRoot(f), take->dt.at(c.frame));
+    take->sources(*rig, f);
     return rig->step(takeRoot(f), take->dt.at(c.frame));
   }
 };

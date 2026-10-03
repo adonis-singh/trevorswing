@@ -13,10 +13,32 @@ size_t ClothTake::joints() const {
   return reinterpret_cast<const uint16_t*>(msm2::assets::Dat1(asset).Section(kSkeletonSection).data())[1];
 }
 
+msm2::cloth::Config ClothTake::config() const {
+  msm2::cloth::Config cfg;
+  for (const ts::DumpDef& d : calls[0].hook->dumps)
+    if (d.phase == 0 && d.label == "config") {
+      std::memcpy(&cfg, calls[0].pre_dump("config").data(), sizeof cfg);
+      break;
+    }
+  return cfg;
+}
+
+void ClothTake::sources(msm2::cloth::Rig& rig, size_t call) const {
+  const ts::Call& c = calls[call];
+  const auto record = c.pre_dump("record");
+  rig.setGravity(ts::at<msm2::Vec3>(record, 0xa4), ts::at<uint32_t>(record, 0xb0), record[0xbb] & 2);
+  // Earlier takes did not dump the actions: leave their wind disabled and keep the cape distance diagnostic.
+  for (const ts::DumpDef& d : c.hook->dumps)
+    if (d.phase == 0 && d.label == "wind") {
+      const auto wind = c.pre_dump("wind");
+      for (uint32_t slot = 0; slot < 8; slot++)
+        rig.setWind(slot, ts::at<msm2::cloth::WindSource>(wind, 0x18 + 0x34 * slot));
+      break;
+    }
+}
+
 std::vector<std::string> clothSessions(const std::string& recordings, const std::string& testset) {
   std::vector<std::string> dirs = ts::testset(recordings, testset);
-  for (auto& e : std::filesystem::directory_iterator(std::filesystem::path(recordings) / "dev"))
-    if (e.path().filename().string().rfind("cloth", 0) == 0) dirs.push_back(e.path().string());
   std::vector<std::string> out;
   for (const std::string& dir : dirs) {
     std::ifstream spec(dir + "/spec.spec");

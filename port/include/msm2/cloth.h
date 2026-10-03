@@ -24,11 +24,19 @@ struct Calls {
 // msm2::hcl's calls, on the image given to msm2::hcl::setImage.
 Calls lifted();
 
+// Model instance +0xd0, read by setup 0x2bdc220. The creation flags include the QST warm-up path (bit 3).
+struct Config {
+  uint8_t flags = 0, warmupSteps = 8, warmupFrames = 1, pad = 0;
+  float teleportSquared = 4;
+};
+static_assert(sizeof(Config) == 8);
+
 class Rig {
  public:
   // joints: the model instance's joint matrices (skeleton order, hkMatrix4 storage, model space), which the caller
   // animates before each step; root: the model's world matrix (hkMatrix4 storage).
-  Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t joints_count, const float root[16]);
+  Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t joints_count, const float root[16],
+      const Config& config = {});
   Rig(const Rig&) = delete;
 
   // One frame of dt seconds with the model at root: Insomniac's cloth frame and post-step, which overwrites the cloth
@@ -36,6 +44,8 @@ class Rig {
   size_t step(const float root[16], float dt);
   // 0x2be0690(system, handle, slot, source): the wind source into slot (< 8) of every IgWindAction of the record.
   void setWind(uint32_t slot, const WindSource& source);
+  // HeroClothGravityManager's source (0x2bdf650): gravity in the named joint's space, or world gravity if disabled.
+  void setGravity(const Vec3& gravity, uint32_t joint, bool enabled = true);
 
   const std::vector<uint8_t*>& instances() const { return insts_; }
   const std::vector<uint8_t*>& transformSets() const { return sets_; }

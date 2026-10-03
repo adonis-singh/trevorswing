@@ -19,9 +19,12 @@ struct ClothTake {
   std::shared_ptr<const ts::Recording> rec;  // what calls point into
 
   size_t joints() const;  // the suit skeleton's joint count
+  msm2::cloth::Config config() const;
+  // The external gravity and wind sources, as recorded at this fill. Never infer wind from the root's motion.
+  void sources(msm2::cloth::Rig& rig, size_t call) const;
 };
 
-// The sessions with cloth hooks: the test set's and data/recordings/dev/cloth*.
+// Only the supplied test set's sessions with cloth hooks; dev takes are passed explicitly to the executables.
 std::vector<std::string> clothSessions(const std::string& recordings, const std::string& testset);
 // The hero cloth records of a session (none if no record matches a cloth suit).
 std::vector<ClothTake> loadClothTakes(const std::string& session, const msm2::assets::Archives& archives);

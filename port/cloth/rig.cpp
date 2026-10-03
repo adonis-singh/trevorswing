@@ -24,14 +24,6 @@ constexpr size_t kBitsets[4] = {0x277e0, 0x27808, kGravityRecords, 0x27858};
 // The hero's model instance +0x88 flags (dev/cloth-arachknight1); the setup reads bit 60, place the sim instances at
 // the root joint.
 constexpr uint64_t kHeroModelFlags = 0x1000200390400000;
-// The hero's cloth config (model instance +0xd0): +0 flags into record +0xbb, +1 into +0xc0, +2 into +0xbc and +0xbd,
-// +4 the squared root move past which the pre-step teleports (+0x90). From the record of dev/cloth-arachknight1
-// (+0x90 4, +0xc0 8, +0xbc 1); its flags byte is not in the record.
-struct Config {
-  uint8_t flags, b1, b2, pad;
-  float teleportSquared;
-};
-constexpr Config kHeroConfig = {0, 8, 1, 0, 4.f};
 // The hero's cloth gravity: -9.8 m/s^2 along the root joint's -Y (hash 0xb11bab9), set through 0x2bdf650 (record +0xa4,
 // +0xb0, flag 2) by HeroClothGravityManager; constant over the 3395 frames of dev/cloth-arachknight1.
 constexpr float kHeroGravity[3] = {-0.f, -9.8f, -0.f};
@@ -50,7 +42,8 @@ Calls lifted() {
   return {hcl::worldCtor, hcl::setup, hcl::frame, hcl::postStep, hcl::imageAddr(0)};
 }
 
-Rig::Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t joints_count, const float root[16])
+Rig::Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t joints_count, const float root[16],
+         const Config& config)
     : calls_(calls), tag_(model.Section(kClothSection)) {
   tag_.setVtables([&](const std::string& t) { return calls_.image + havok::VtableRva(t); });
   world_ = static_cast<uint8_t*>(alloc(0x130));
@@ -70,7 +63,7 @@ Rig::Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t jo
   std::memcpy(minst_ + 0x88, &kHeroModelFlags, 8);
   *reinterpret_cast<uint16_t*>(minst_ + 0x94) = 0xffff;
   *reinterpret_cast<uint16_t*>(minst_ + 0x98) = 0xffff;
-  std::memcpy(config_, &kHeroConfig, sizeof config_);
+  std::memcpy(config_, &config, sizeof config_);
   put(minst_ + 0xd0, config_);
   put(minst_ + 0xd8, joints);
   put(minst_ + 0x80, model_);
@@ -112,13 +105,7 @@ Rig::Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t jo
   }
 
   calls_.setup(system_.data(), 0, minst_, container);
-  std::memcpy(record_ + 0xa4, kHeroGravity, 12);
-  std::memcpy(record_ + 0xb0, &kRootJointHash, 4);
-  record_[0xbb] |= 2;
-  uint8_t* gravity = system_.data() + kGravityRecords;
-  bitsetWords_[2][2] |= 1ull << 63;
-  *reinterpret_cast<uint32_t*>(gravity + 0x1c) = 1;
-  *reinterpret_cast<uint32_t*>(gravity + 0x24) = 1;
+  setGravity({kHeroGravity[0], kHeroGravity[1], kHeroGravity[2]}, kRootJointHash);
   // record +0xd0: the instances, 0x18 apart (instance, IgWindAction, Sim state, Skin state); instance +0x30: its
   // transform sets
   const uint8_t* entries = *reinterpret_cast<uint8_t* const*>(record_ + 0xd0);
@@ -151,6 +138,16 @@ void Rig::setWind(uint32_t slot, const WindSource& source) {
     uint8_t* action = *reinterpret_cast<uint8_t* const*>(entries + 0x18 * i + 8);
     std::memcpy(action + 0x18 + 0x34 * slot, &source, sizeof source);
   }
+}
+
+void Rig::setGravity(const Vec3& source, uint32_t joint, bool enabled) {
+  std::memcpy(record_ + 0xa4, &source, sizeof source);
+  std::memcpy(record_ + 0xb0, &joint, sizeof joint);
+  record_[0xbb] = (record_[0xbb] & ~2) | (enabled ? 2 : 0);
+  uint8_t* bitset = system_.data() + kGravityRecords;
+  bitsetWords_[2][2] = enabled ? 1ull << 63 : 0;
+  *reinterpret_cast<uint32_t*>(bitset + 0x1c) = enabled ? 1 : 0;
+  if (enabled) *reinterpret_cast<uint32_t*>(bitset + 0x24) = 1;
 }
 
 }  // namespace msm2::cloth

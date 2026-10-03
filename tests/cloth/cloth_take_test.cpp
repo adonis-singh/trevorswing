@@ -26,7 +26,11 @@ std::span<const uint8_t> transforms(uint8_t* set, size_t off) {
 
 }  // namespace
 
-int main(int, char** argv) {
+int main(int argc, char** argv) {
+  if (argc != 3) {
+    std::fprintf(stderr, "usage: cloth_take RECORDINGS TESTSET | --take DIR\n");
+    return 2;
+  }
   ts::set_game_mxcsr();
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   const std::string game = std::string(std::getenv("HOME")) + "/Games/MSM2";
@@ -34,7 +38,9 @@ int main(int, char** argv) {
   const msm2::assets::Archives archives(game);
 
   ts::Checker ck{"cloth_take"};
-  for (const std::string& session : clothSessions(argv[1], argv[2]))
+  const auto sessions = std::string(argv[1]) == "--take" ? std::vector<std::string>{argv[2]}
+                                                        : clothSessions(argv[1], argv[2]);
+  for (const std::string& session : sessions)
     for (const ClothTake& take : loadClothTakes(session, archives)) {
       const auto& calls = take.calls;
       std::printf("%s: %s, %zu fill calls\n", session.c_str(), take.model.c_str(), calls.size());
@@ -47,9 +53,8 @@ int main(int, char** argv) {
       }
       std::memcpy(joints.data(), first.data(), first.size());
       msm2::cloth::Rig rig(msm2::cloth::lifted(), d, joints.data(), take.joints(),
-                           reinterpret_cast<const float*>(calls[0].pre_dump("minst").data()));
+                           reinterpret_cast<const float*>(calls[0].pre_dump("minst").data()), take.config());
       uint8_t* set = rig.transformSets()[0];
-      RootWind wind(reinterpret_cast<const float*>(calls[0].pre_dump("minst").data()));
       double worst = 0;
       for (size_t k = 0; k + 1 < calls.size(); k++) {
         const ts::Call& c = calls[k];
@@ -63,7 +68,7 @@ int main(int, char** argv) {
         std::memcpy(joints.data(), j.data(), j.size());
         std::memcpy(rig.record(), c.pre_dump("record").data(), 0x80);
         const float* root = reinterpret_cast<const float*>(c.pre_dump("minst").data());
-        wind.apply(rig, root, take.dt.at(c.frame));
+        take.sources(rig, k);
         rig.step(root, take.dt.at(c.frame));
         const std::span<const uint8_t> ours = transforms(set, 0x18);
         std::vector<uint8_t> keptOurs, kept;
