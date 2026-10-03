@@ -422,3 +422,15 @@
   ground_host gains full Traversal stop/run and jump-exit scenarios. Build and runtime checks pending.
   Still incomplete: landing-family hosting, ground dodge/perch/beam requests, IdleChargeJump and the existing
   HostGround/HostRun component stand-ins. No feel acceptance or render claim.
+
+## 2026-10-03 consolidated lead: native Ground and beam mover
+
+- Ground commits preserved, reset conflict resolved with predecessor graph seed before optional Ground entry;
+  merged 2f9da0c3 after Linux/Windows headcheck. Shared ground_host Idle/Run/stop passed, jump assertion
+  failed because it expected button-down rather than the captured binding's delayed press. The Jump slot
+  +0x64 in buttons.tbc is 0.05 s: the port publishes at frame 72 for down at 70 at 30 Hz. The assertion now
+  checks that exact boundary; no input/transition code changed. Trace: data/scratch/lead/ground/trace.log.
+- Inherited abilities fcd47653 preserved via cherry-pick; its published beam_host passed (74.95 s, exit 0).
+  Traversal supplies hostMover_ with this frame's actor/dt, placed xf_ and real MoverVelocity on every beam
+  call. Perch no longer seats the body: the common mover runs the submitted move, capsule and ground job.
+  Shared checks for the integrated change follow; no render or feel acceptance claimed.

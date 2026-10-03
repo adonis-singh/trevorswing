@@ -1013,7 +1013,7 @@ private:
     // ground record's found byte (+0x24c).
     void moverFrame() {
         msm2::mover::MoverStandard& m = moverFull();
-        hostMover_.posed = move_ == Move::Perch || (onGround_ && move_ != Move::Ground);
+        hostMover_.posed = onGround_ && move_ != Move::Ground;
         if (move_ == Move::WallCrawl) {
             carry_ = {};
         } else {
@@ -2993,13 +2993,14 @@ private:
     }
 
     BeamFrame beamFrameIn() {
-        const bool on = beam_.active();
+        hostMover_.actor = xf_;
+        hostMover_.frameDt(dt_);
         BeamFrame f{};
         f.now = now_;
         f.dt = dt_;
         f.inputDt = dt_;
-        f.hero = on ? beam_.pose() : xf_;
-        f.moverVel = on ? beam_.velocity() : moverVel(true);
+        f.hero = xf_;
+        f.moverVel = moverVel(true);
         // STAND-IN: HeroCameraManager vf+0x90 / +0x98 are 0.
         f.cameraMatrix = cam_;
         f.aim = &aim_;
@@ -3011,6 +3012,7 @@ private:
         f.moverRadius = heroMover_.capsule.radius;
         f.tracker = &tracker();
         f.moverImage = mover_;
+        f.moverEnv = &hostMover_;
         f.camera = &camera_.controller();
         f.shakes = &shakes_;
         return f;
