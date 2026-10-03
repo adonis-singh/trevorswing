@@ -1,9 +1,9 @@
 // MSM2's suit cloth against the cloth takes (take.h) on msm2::cloth::Rig with msm2::hcl. Per fill call of the hero's
 // cloth record, one rig step from the call's joints, root, record roots and dt, then against MSM2's transform set
 // after its step (the next call's pre xf):
-//   checked: the transforms MSM2's step kept from the fill (cl_fill post xf), bitwise;
-//   reported: how far the simulated ones are from MSM2's, in metres (the rig starts from its own setup, the take
-//   after the cloth was created).
+//   checked: all next-frame transform matrices, including those the cloth simulates, bitwise;
+//   reported: how far the simulated translations are from MSM2's, in metres. A take starting after creation
+//   still exposes its missing initial simulation state as mismatches rather than passing only kept transforms.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -86,6 +86,7 @@ int main(int argc, char** argv) {
           far = std::max(far, std::sqrt(d2));
         }
         ck.eq_bytes(keptOurs, kept, "transforms the step keeps", c.frame);
+        ck.eq_bytes(ours, next, "all cloth transforms after the step", c.frame);
         worst = std::max(worst, far);
         if (k % 300 == 0 || k + 2 == calls.size())
           std::printf("  call %zu (frame %llu, dt %.5f): %zu simulated transforms, at most %.4f m from MSM2's\n", k,
