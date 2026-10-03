@@ -18,6 +18,8 @@ struct SwingAction {
 
 // Engine services UpdateMotion uses besides those of Physics, UpdateInputAndConfig and Facing.
 struct SwingMotionWorld : SwingWorld, SwingInputWorld, SwingFacingWorld {
+  // Mover vf16 350f0e0: collider reads flag0, entry blend flag1. Default runs the native numeric body.
+  virtual Vec3 MoverVelocity(const MoverStandard& mover, bool excludePlatform);
   // 0x2cf66b0 Transform::SetMatrix(actor transform, &m, transform+0x70).
   virtual void SetActorMatrix(const Mat4& m) = 0;
   // 0x1007ee0(&actor position): volume object stored at +0x3c8.

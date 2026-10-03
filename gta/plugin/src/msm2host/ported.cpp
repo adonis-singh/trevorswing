@@ -3682,6 +3682,9 @@ private:
     // ---- SwingInitVelEnv / SwingEnterEnv (OnEnter 0x132f260)
 
     Vec3 MoverVelocity() override { return moverVel(true); }
+    Vec3 MoverVelocity(const msm2::MoverStandard& mover, bool excludePlatform) override {
+        return seedVelocity_ ? *seedVelocity_ : msm2::SwingMotionWorld::MoverVelocity(mover, excludePlatform);
+    }
     void HunterVelOverride(Vec3* vel) override {
         if (hunter_.state().velOverrideOn) *vel = hunter_.state().velOverride;
     }

@@ -62,7 +62,7 @@ void AnimRequest(SwingDriver& d, SwingProcessor& p, uint32_t hash, uint32_t flag
 }
 
 // 0x350f0e0 MoverStandard_GetVelocity(mover, out, withOffset).
-Vec3 MoverVelocity(const MoverStandard& m, bool withOffset) {
+Vec3 SwingMotionWorld::MoverVelocity(const MoverStandard& m, bool withOffset) {
   float inv = 1.0f / m.step_dt;
   float k = 0.0f < m.step_dt ? inv : 0.0f;
   Vec3 d = {m.pos.x - m.prev_pos.x, m.pos.y - m.prev_pos.y, m.pos.z - m.prev_pos.z};
@@ -237,7 +237,7 @@ void Swing_UpdateMotion(SwingDriver& d, SwingMotionEnv& e, SwingMotionWorld& w, 
   ci.vel = d.vel;
   ci.ownerX = d.actor_xf.r[3].x;
   ci.ownerZ = d.actor_xf.r[3].z;
-  ci.moverVel = MoverVelocity(*e.mover, false);
+  ci.moverVel = w.MoverVelocity(*e.mover, false);
   ci.timeInState = TimeInState(d, e);
   attach::collider_update(d.collider, dt, ci, w.Collisions());
   Swing_UpdateInputAndConfig(d, e, w, dt);
@@ -246,7 +246,7 @@ void Swing_UpdateMotion(SwingDriver& d, SwingMotionEnv& e, SwingMotionWorld& w, 
   const Vec3 face = Swing_Facing(d, w, dt, &flag);
 
   if (1.0f > d.entry_blend) {
-    const Vec3 mv = MoverVelocity(*e.mover, true);
+    const Vec3 mv = w.MoverVelocity(*e.mover, true);
     const float b = d.entry_blend;
     const float nb = MoveTowards(b, 1.0f, 2.0f, dt);
     const float mx = dt * mv.x, mz = dt * mv.z;
