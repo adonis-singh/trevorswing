@@ -759,3 +759,17 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   dv_holdtime1056290 callers12d4aee-12d4aef pre/post regs. Native caller coverage stays explicit;
   restricted swing-corner in_held is not counted as Dive evidence. Union2766 hooks merge/preflight PASS.
   New queries await next natural take; no full-set rerun or new comparison claim.
+
+## 2026-10-03 20:13 — Recorder CLI guard and next audio geometry inputs
+
+- A --help query exposed record_testset's unknown-argument fallthrough into a full set. Interrupted
+ owned recorder1158449 during boot; finally stopped owned gamescope1158512 and released MSM2 lock.
+ No frames recorded. Newly created empty staging moved to scratch/msm2-harness/help-fallthrough-2009,
+ preserving evidence and keeping midnight's set from resuming the unintended spec pin. Daily610260 alive.
+- Help/-h now prints usage and returns before spec/lock/game access; unknown arguments (including
+ --check with extra words) exit2 before side effects. Five guarded-dispatch cases pass; syntax/diff pass.
+- Added character-audio's ak_ray_position4db82a0, bounded one/gameframe, with exact listener/emitter/ray,
+ owner/probe/first-position inputs and ray/register output labels. Union2767 hooks parses. Capture pending.
+- Current native Swing render completed58 PNGs and inspected six-pair sheet; missing reference mapping
+ rows692/705/717 block full MP4, velocity/pitch fail. Details docs/log/sidebyside.md. Existing post camera
+ effect matrices also have zero roll, so tilted building lines are not evidence of absent roll.

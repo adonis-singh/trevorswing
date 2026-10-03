@@ -201,6 +201,13 @@ def publish(new, cur):
 
 
 def main():
+    args = sys.argv[1:]
+    if args in (["--help"], ["-h"]):
+        print(__doc__)
+        return
+    if args and args != ["--check"] and args[0] != "--dev":
+        print("usage: record_testset.py [--check | --dev NAME ... | --help]", file=sys.stderr)
+        sys.exit(2)
     sources = spec_sources()
     scratch = REPO / "data/scratch" / OWNER
     scratch.mkdir(parents=True, exist_ok=True)

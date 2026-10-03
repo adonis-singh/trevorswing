@@ -93,3 +93,18 @@ hook ak_ray_mod 4d77560
   pre stk rsp 0x38
   post regs
   post db entry:[rsp+0x30] 4
+
+# CAk listener/emitter ray positioning 0x4db82a0; one complete geometry input/output per game frame.
+hook ak_ray_position 4db82a0
+  max_calls_per_frame 1
+  pre regs
+  pre listener rcx 0xa0
+  pre emitter rdx 0x80
+  pre ray r8 0x98
+  pre listener_owner [rcx+8] 0x60
+  pre emitter_owner [rdx+8] 0x60
+  pre probe [rcx+0x98] 0x10
+  pre probe_owner [[rcx+0x98]+8] 0x40
+  pre probe_position [[[rcx+0x98]+8]+0x20] 0x30
+  post ray @r8 0x98
+  post regs
