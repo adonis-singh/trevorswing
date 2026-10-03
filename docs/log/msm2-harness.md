@@ -2,42 +2,28 @@
 
 ## Handoff
 
-- Five-owner consolidation: this owner also continues testset-verify and sidebyside in their preserved
-  worktrees. No extra agents. Main changes only through tools/merge.sh; tracked primary tree is clean between
-  commits. Read recent board messages and the consolidated/source handoffs before inherited edits.
-- Current pin is testset.1003-0354,32 sessions;1002-1507 remains for SBS and the old ledge mismatch. Daily
-  scheduler harness-rec PID610260 waits for Oct4 at00:05 in this worktree. Verify that PID before restarting.
-  STOP/DONE/ownerSTOP-aware; hook fatal exits78 without repeating. Keep the primary branch synced before run.
-  record_testset publishes in this worktree, then its manifest is committed/queued; do not edit main manually.
-- Full union2766 hooks; GPR8/XMM16 preflight,entry pointer tracking,dynamic stub alignment,bounded nested
-  audio-ray sampling and checked range/expression/frame-dt reads are installed. Production fixtures pass
- 7012 address/alignment posts plus1004 changing-memory pairs/frame ticks.
-  within retains all selected-parent helpers on the same thread, at most one ray-gain parent/gameframe.
-- Games currently free. Use msm2.py locks for MSM2 and gtalock/vehicle session for GTA. Only stop owned scopes.
-  GTA captures run on gta5b; gta5 has SBS priority. The vehicle session honors GTA_OWNER=msm2-harness.
-- Latest dev captures: swing-binding-inputs790 frames,three exact preentry graph snapshots at rows142/364/668;
-  material globals all790 readable. The earlier swing-seed-inputs has point launches but no Swing and retains
-  its failed state check; its605 material snapshots are readable. Six-frame sheets for both were inspected.
-- DRIVING1 driving-task-clock-1003 completed994 frames,all eight task hooks7961 paired readable calls,
-  full memory4.408GB/zero skipped. Native task ped ownership checked, critical fault log empty;9-frame sheet
-  inspected. engine-ambient owns task/clock/seat replay. Preserve17.79GB recording and its full snapshot.
-- GTA graph/range/expression reads now use checked ReadProcessMemory copies and fresh permission checks;
-  graphs follow copied pages. Old cached permissions/raw graph copying caused the first driving attempts to
-  fault. Production freed/protected/guarded/concurrent fixture1004 pre/post pairs passes; failures preserved.
-- Whole32 verification: run12 finished232 differential passes/71 run-once/51 no checks/10 failures. Current
-  changed tests AirTrick15577/0 and SwingKick17079/0 passed on d9dc453; remaining old capture/input gaps are
-  explicit failures. Do not repeat unchanged tests. Detailed snapshots/logs belong to testset-verify.
-- SBS:actual loaded Core hashing is enforced; rt140 passes accepted split131. Exact native seed reader
-  smoke passes. Fresh64 geometry candidates fail strict path/camera; top3 recheck917f6d77 has identical
-  CSVs. Lead owns divergence; no GTA boot/READY. Active animset/gait/world inputs await natural takes.
-- Full pinned replay run13 active:systemd harness-verify13 PID818739/verifier818812,266 tests/all32
- 1003-0354 sessions on immutable112749e5. Supervisor STOP-aware; no once-oracles. Manifest/checkpoints/logs
-  scratch/testset-verify/112749e. Keep to end; old schema/missing hooks remain failures.
-- Staging cleanup666695b7 landed: --check/--dev temporary unions auto-clean under owner scratch.
-  After15:33notice/16:03deadline,34 byte-identical staged copies deleted,4369742B; capture/spec.spec retained.
-  Fresh hashes/retained bytes and live process/fd audit pass; manifest/audit scratch/msm2-harness/union-cleanup*.json.
-- Publish no longer automatically deletes old sets. Cleanup requires active-reader/job audit, a board notice
-  and30 minutes without objection. Recordings/assets/binaries and scratch remain under gitignored data/.
+- Current ten-owner roster: sole recorder/hooks/specs/game-capture writer, pinned verification and native
+  Peter/Miles side-by-side acceptance. Continue inherited sidebyside/testset-verify worktrees as this owner;
+  no domain runtime duplication. Main changes through merge.sh, own paths only. See ignored live handoff
+  .agent/swarm/msm2-harness/handoff.md for current job/PID details and source history.
+- Current pin1003-0354 has32 sessions. Run13 completed112749e5:244 passing differential tests,15 no checks,
+  seven failures,20.381B checks/29650 mismatches. Old schema/animation/Zip failures retained and handed off.
+  Daily harness-rec610260 waits Oct4/00:05 from this primary tree; verify PID,keep branch synced.
+- Hook union2767; checked reads,entry-pointer tracking,dynamic alignment and bounded nested ray capture
+  installed. MSM2 GPU-map reads fixed; production7012 pointer posts/1004 changing-memory pairs pass.
+  New ak_ray_position geometry inputs queued for short swing-ray-position capture; current state below.
+- Actual native Swing render complete58 PNGs; numeric velocity/pitch fail and3 reference-map rows absent.
+  Full MP4 blocked,not READY. Native Follow/roll/pitch share camera matrix and all58 post matrices equal;
+  image perspective did not establish missing roll. Details docs/log/sidebyside.md and resume/native-third-render.
+- Driving-task-tls-1003 completed987 frames/17.72GB,7909 task pairs,15818 readable TLS dumps with nonzero
+  allocator+5c0. Full memory4.413GB,0 skipped/faults; first child pre vehicle null,other task inputs readable.
+  Nine-frame sheet viewed: drives,collides,burnout,reverses to curb. Vehicle-runtime owns native replay.
+  Prior driving-task-clock-1003 retained; forced seating means neither take proves native Y-entry/exit.
+- --help/unknown args now stop before recorder side effects; accidental20:09 boot interrupted/owned game
+  stopped,empty testset staging parked under scratch. Video-map calibration survives outer annotations;
+  gap counts emitted,existing map unchanged. No adjacent frame substitution.
+- Preserve existing captures/test sets until reference/job audit +30-minute notice. Latest cleanup removed
+  obsolete Trevor-engine comparison after notice; real MSM2/GTA and MSM2/native render paths remain.
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
@@ -782,3 +768,19 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Existing swing-binding-inputs map regenerated in scratch: byte-identical CSV, same three selected
  gaps692/705/717 retained. Metadata survives outer annotations. No source session changed or neighbor
  substituted. Python/diff PASS; data/scratch/msm2-harness/video-map-provenance.log.
+
+
+## 2026-10-03 20:24 — DRIVING1 task allocator capture
+
+- driving-task-tls-1003,source0d5dbdf2c/loadedCoreSHA1 98cc840e124abd580f0a2ec1248a51dc05641806:
+ 987 frames,17,720,605,289 recording bytes,4,413,330,088 memory-file bytes;4649 chunks/0 skipped,
+ 149 suspended threads,critical fault log empty. Native eight task callbacks7909 complete pairs,
+ 15818 TLS snapshots readable;allocator+5c0 consistently0x6ffff9651580. Task ped owners match.
+- First child AD pre(seq1/frame35) has vehicle+120=null,so vehicle/xform absent as expected before
+ initialization. All other requested task/timer/vehicle/TLS/register snapshots readable. Preserve this
+ null edge in replay;do not invent its vehicle state. Audit driving-task-tls-audit.json/log.
+- Includes mvparams/compose loaded before forced seating:ab_job997,ab_emit997,ab_expr376935,ab_solver3032;
+ full snapshot supports owner replay. Actual Y entry/exit remains uncaptured in this forced-seat baseline.
+- Viewed nine-frame sheet.png: Trevor drives downtown,collides with another car/burns tires against wall,
+ then reverses to curb. GTA stopped/released;service success. Capture purpose is original task inputs,
+ not successful traversal/Feel acceptance. Prior994-frame capture remains intact.
