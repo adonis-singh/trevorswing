@@ -5,6 +5,7 @@
 #include <cstring>
 #include "coords.h"
 #include "camera_world.h"
+#include "gta_camera.h"
 #include "../math/pe.h"
 #include "oracle.h"
 
@@ -139,6 +140,52 @@ unsigned activationChecks(const char* tuning) {
     std::printf("external camera activation: 64 lifecycles/%u frames, %u native view words, %u mismatches\n", frames, words, bad);
     return bad;
 }
+
+unsigned handbackChecks(const pe::Image& image) {
+    using namespace msm2host;
+    alignas(16) unsigned char director[0x900]{}, camera[0x700]{}, metadata[0x900]{};
+    uintptr_t vt[80]{};
+    vt[51] = image.va(0x1cbe50);
+    vt[52] = image.va(0x2144d0);
+    auto put = [](void* p, size_t off, auto value) { std::memcpy(static_cast<unsigned char*>(p) + off, &value, sizeof value); };
+    put(reinterpret_cast<void*>(image.va(0x2e97778)), 0, reinterpret_cast<uintptr_t>(director));
+    put(director, 0x3c0, reinterpret_cast<uintptr_t>(camera));
+    put(camera, 0, reinterpret_cast<uintptr_t>(vt));
+    put(camera, 0x230, reinterpret_cast<uintptr_t>(metadata));
+    put(camera, 0x540, reinterpret_cast<uintptr_t>(metadata));
+    camera[0x678] = 0x40; // Captured FollowPed camera uses its blended native pitch metadata.
+    unsigned bad = 0, checks = 0, wrong = 0;
+    const auto setPitch = reinterpret_cast<void(__attribute__((ms_abi)) *)(void*)>(image.va(0x1be0350));
+    for (unsigned i = 0; i < 10000; ++i) {
+        const float desired = -0.9f + float(i % 100) * 0.018f;
+        const float sourceBias = -15.f + float(i % 101) * 0.3f;
+        put(camera, 0x56c, sourceBias);
+        const auto bias = gameplayPitchBias(image.base);
+        ++checks;
+        if (!bias || std::bit_cast<uint32_t>(*bias) != std::bit_cast<uint32_t>(sourceBias * kDeg)) { ++bad; continue; }
+        alignas(16) unsigned char args[16]{}, context[0x20]{};
+        put(args, 0, (desired - *bias) * 57.2957795f);
+        put(args, 8, 1.f);
+        put(context, 0x10, reinterpret_cast<uintptr_t>(args));
+        setPitch(context);
+        float nativeInput;
+        std::memcpy(&nativeInput, director + 0x68c, 4);
+        ++checks;
+        if (std::fabs((nativeInput + *bias) - desired) > 2e-7f || director[0x6c9] != 1) ++bad;
+        if (std::fabs((desired + *bias) - desired) > 0.001f) ++wrong;
+    }
+    vt[51] = image.va(0x1cbe50) + 1;
+    ++checks;
+    if (gameplayPitchBias(image.base)) ++bad;
+    put(director, 0x3c0, uintptr_t(0));
+    ++checks;
+    if (gameplayPitchBias(image.base)) ++bad;
+    put(reinterpret_cast<void*>(image.va(0x2e97778)), 0, uintptr_t(0));
+    ++checks;
+    if (gameplayPitchBias(image.base)) ++bad;
+    std::printf("GTA handback pitch: %u native query/set checks, %u mismatches; absolute-input error caught %u cases\n", checks, bad, wrong);
+    return bad || wrong < 9000;
+}
 }
 
 int main(int argc, char** argv) {
@@ -217,5 +264,5 @@ int main(int argc, char** argv) {
     }
     std::printf("camera seed: 100025 cases, %u words, %u mismatches; roll omission caught %u cases\n",
                 checks, bad, rollMutation);
-    return bad || rollMutation < 90000 || placementChecks(argv[2]) || activationChecks(argv[2]);
+    return bad || rollMutation < 90000 || handbackChecks(image) || placementChecks(argv[2]) || activationChecks(argv[2]);
 }

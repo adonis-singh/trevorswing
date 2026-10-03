@@ -3,8 +3,10 @@
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
+#include <windows.h>
 
 #include "coords.h"
+#include "gta_camera.h"
 #include "input.h"
 #include "mxcsr.h"
 #include "natives.h"
@@ -188,7 +190,10 @@ void Host::exit(const char* why) {
     // where the traversal camera looked.
     GVec camF = toGta(row(last_.out.camera, 2));
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(headingOf(camF) - ENTITY::GET_ENTITY_HEADING(p));
-    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(std::atan2(camF.z, std::hypot(camF.x, camF.y)) * 57.2957795f, 1);
+    // The setter takes input relative to GTA's current native bias, rather than an absolute view pitch.
+    // Other camera classes keep their own pitch until their corresponding bias query is hosted.
+    if (const auto bias = gameplayPitchBias(reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr))))
+        CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH((std::atan2(camF.z, std::hypot(camF.x, camF.y)) - *bias) * 57.2957795f, 1);
     CAMERA::RENDER_SCRIPT_CAMS(false, true, kHandBackEaseMs, true, false, 0);
     easeCam_ = cam_;
     easeLeft_ = kHandBackEaseMs * 0.001f;
