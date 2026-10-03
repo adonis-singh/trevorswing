@@ -45,8 +45,9 @@ calls are controlled services. Twenty thousand retained scenes/200000 applicatio
 347751 calls/800001 checks/0 include full part buffers/guards, absent actor/source,
 truncation, overlapping active groups, excess switches, empty names and RTPC bit
 patterns. Common SuitAudio authored fields are read by ResolveSuit (4a1bad516).
-Typed RTPC defaults, controller slot resolution, conduit lifecycle and Player
-hosting remain open; this helper does not establish audible suit behavior.
+Controller slot resolution, conduit lifecycle and Player hosting remain open;
+this helper does not establish audible suit behavior. Typed RTPC defaults and
+removal are checked below.
 
 `SkinParameterConfig` now uses the actual SkinItemRTPCListElement fields: OnAddValue
 +18 defaults to1; OnRemoveValue+1c defaults to0. Original39550d0 verifies the full

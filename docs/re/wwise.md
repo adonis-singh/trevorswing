@@ -467,3 +467,23 @@ null/empty0). Actual UCRT lowercase/native hash is checked on200k byte strings.
 Combined parameter/switch retained oracle:4.8M operations/22,962,229 ordered calls/
 14.6M full-state checks0,also portable. Skin audio application3654250 and lower
 mixer lifecycle remain separate next steps.
+
+
+`PanSpeakers` ports the complete native4dc5690 standard horizontal-speaker
+matrix dispatch with eight translated math functions. It reuses the checked
+DirectionBasis, TransformDirections, ZeroSpreadDirections, PanDirection and
+DefaultMatrix ports. Spread/focus transformations, center blending, selected
+input channels, native headphone mode, power normalization and padded-row
+square roots retain native operation order. Mono through seven-channel native
+horizontal layouts are supported; ambisonic, height and LFE domains are explicit
+unsupported paths. Native speaker-pair and spread-template caches remain required
+SpeakerPanEnv services, supplied from actual device inputs. Empty caches preserve
+the native no-write branches. No executable mapping or game asset is needed by
+the port; lift_panner.sh regenerates algorithm constants and source.
+
+The whole native4dc5690 oracle controls only those two cache services, retaining
+all original arithmetic and actual UCRT copies. It checks every padded matrix
+word/guard, ordered cache queries and input immutability on40000 cases in two
+MXCSR modes, all seven layouts, cache misses and continuous/grid-valued knobs.
+Native and portable runs each pass120001 checks. This is a math/cache-boundary
+port, not positioned Player playback or recorded-game verification.

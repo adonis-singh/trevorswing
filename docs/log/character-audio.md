@@ -188,3 +188,23 @@ clear. Expanded retained oracle20000 scenes/400000 add-removes/723225 calls/
 1420001 checks0; includes20k actual39550d0 defaults/whole-record guards. Native
 actor/component/source boundaries unchanged (skin-audio-remove.log). Graph audio
 payload reader requested from anim-blend on board21:19; no shared graph edits.
+
+
+## 2026-10-03 21:42 — Complete horizontal speaker dispatch
+
+Suit removal/default bundle44e1bd5c3 published29138f14e Linux/WindowsPASS;
+shared skin_audio_oracle +skin_audio_asset_test2/2PASS (shared-skin-remove.log).
+Retained add/removes1420001 checks0; installed264 looks/794 parts/4 RTPCs bind.
+
+Added full native4dc5690 horizontal dispatch in speaker.cpp/speaker.inc, generated
+with lift_panner.sh and typed algorithm-only tables. Eight new translated math
+functions reuse all existing direction/default-matrix helpers. Native device pair
+and spread caches remain mandatory services; empty caches preserve native no-write.
+Mono through seven horizontal channels, headphones, selected inputs, spread/focus,
+center blend, normalization and padded-row square roots are compared as a whole.
+Ambisonic/height/LFE unsupported; no substitutes. Oracle retains original native
+arithmetic and actual UCRT copies, controlling only two device-cache calls.
+Native+portable40000 cases each/120001 checks0, covering both MXCSR modes,
+continuous/grid knobs, guarded complete matrices and ordered cache calls. Logs
+speaker-{oracle,portable}.log. Shared publication pending; no Player/runtime claim.
+Next native spread template4dc2b30 and actual device cache lifecycle before wiring.
