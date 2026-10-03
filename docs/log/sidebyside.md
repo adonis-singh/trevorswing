@@ -2,7 +2,7 @@
 
 ## Handoff
 
-- Codex resume 10-03 11:05: seed_attach extraction/run/diff and tse_game --enter-swing are implemented. Shared-head build/replays pending. No game lock held. Next: search swing_launch/wallrun_side with their row-137/153 seeds, inspect renders and checks, then READY only if all pass. The lead owns direct wall-run entry.
+- Consolidated msm2-harness owns this source worktree. Native variable/tag snapshot reader and sharedc797eeb6 five-row Swing entry smoke pass. Legacy seeds report setter history. All nine old Swing spots fail actual-entry/full-path gates; no matching wall facade. Both games free; rt140 current-core regression still passes split131. Next: use fresh native bindings for candidate diagnostics, then same-hero standalone acceptance after renderer/Game integration. No READY claim.
 
 - Claim (board 10-01 01:40): GOAL "Feel" side-by-side video, real MSM2 (left) vs Trevor in the host build (right),
   same pad script, frame-synced.
@@ -642,3 +642,18 @@
   on these candidates. Logs resume/{first-camera,survivor-path}.log and corresponding frame outputs retained.
 - Next useful seed evidence is exact native entry variable/tag snapshots; setter history can miss native binding
   resets, as the Zip/InitAnim dev replays already show. Domain physics/camera changes remain lead-owned.
+
+
+## 2026-10-03 14:44 — Native preentry graph bindings
+
+- Fresh harness dev/swing-binding-inputs has three readable native headers/tables/tag arrays on driver entries
+ 142/364/668. The seed reader now uses their actual scalar values and tags instead of historical setters; it
+ checks graph ownership,pointer/count bounds,duplicate hashes and readability. Existing captures explicitly
+ report legacy setter history. Predecessor class/time still use the original layer request and last recorded
+ LayerTime after native advance,before the next class request; no inferred phase.
+- Fresh entries parse20/30/32 variables and19/19/20 tags; predecessor classes/times f7d9c7f9/0.155904785,
+ 9675a569/0.567176163,0b978139/0.375502259. Legacy Peter row137 remains byte-equivalent four variables/19 tags.
+ Python syntax/diff checks pass. Seed cache refreshes when its reader changes.
+- Sharedc797eeb6 first native entry runs five subsequent rows142..146 as Swing class96d8236f without aborts.
+ Log resume/native-seed-smoke.log,inputs/outputs in resume/native-seed-smoke. This checks the ABI and native
+ pose setup only; the reused old geometry is not a passing candidate,render or Feel evidence.

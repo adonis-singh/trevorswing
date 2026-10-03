@@ -927,7 +927,7 @@ def predecessor_seed(cfg: dict) -> list[str]:
     export, _ = msm2_export(ROOT / cfg["msm2"])
     row = entry_row(cfg)
     out = export.with_name(export.name.replace("_game.csv", f"_seedgraph_{row}.txt"))
-    if not out.exists():
+    if not out.exists() or out.stat().st_mtime < Path(__file__).stat().st_mtime:
         hook = "wr_onenter" if cfg.get("seed_wallrun") else "HeroStateSwingLocal_OnEnter"
         subprocess.run([HEAVY, sys.executable, __file__, "msm2seedgraph", str(ROOT / cfg["msm2"]), str(row), hook,
                         str(out)], check=True)
@@ -936,8 +936,9 @@ def predecessor_seed(cfg: dict) -> list[str]:
 
 def msm2seedgraph(sdir: Path, row: int, enter_hook: str, out: Path) -> None:
     """Find the hero graph through SwingVars, then take its latest real layer-0 request before OnEnter and the
-    recorded LayerTime before that layer's next request. fd_cfgctx supplies the actor tag baseline; later writes
-    update it. MSM2 advances the predecessor after driver OnEnter and before the processor's class request;
+    recorded LayerTime before that layer's next request. Native entry snapshots supply variables/tags;
+    older captures use the recorded setter history and actor tag baseline, explicitly reported as legacy.
+    MSM2 advances the predecessor after driver OnEnter and before the processor's class request;
     use its last real time query after that advance, with no further advance before the new request."""
     sys.path.insert(0, str(ROOT / "harness"))
     import recording
@@ -972,6 +973,13 @@ def msm2seedgraph(sdir: Path, row: int, enter_hook: str, out: Path) -> None:
         raise RuntimeError(f"{sdir}: row {row}: {len(entries)} entries, {len(owners)} hero graph observations")
     boundary = entries[0].qpc
     graph = min(owners, key=lambda o: abs(o[0] - boundary))[1]
+    entry_dumps = next(ds for c, _, ds, _ in calls if c is entries[0])
+    native_bindings = any(d.phase == 0 and d.label == "seed_vhdr"
+                          for d in rec.hooks[entries[0].hook].dumps)
+    if native_bindings:
+        for label in ("seed_vhdr", "seed_vtab", "seed_tags"):
+            if label not in entry_dumps or not entry_dumps[label].ok:
+                raise RuntimeError(f"{sdir}: row {row}: missing/unreadable {label}")
     # Class record words 0/12 in the hero's TSAG0003 (graph_trace.layers uses the same layout).
     data = (ROOT / "data/anim/graph" / f"{info['hero']}.tsag").read_bytes()
     if data[:8] != b"TSAG0003":
@@ -1014,7 +1022,7 @@ def msm2seedgraph(sdir: Path, row: int, enter_hook: str, out: Path) -> None:
               (hook == "fn_28f3b50" and r["rcx"] == graph + 0x158)):
             writes.append((c.qpc, r["rdx"] & 0xffffffff, r["r8"] & 0xffffffff))
     before = [r for r in requests if r[0] < boundary]
-    if not before or not baselines:
+    if not before or (not native_bindings and not baselines):
         raise RuntimeError(f"{sdir}: row {row}: no preceding layer-0 request or actor tag snapshot")
     request, cls = max(before)
     following = min((q for q, _ in requests if q >= boundary), default=math.inf)
@@ -1023,13 +1031,39 @@ def msm2seedgraph(sdir: Path, row: int, enter_hook: str, out: Path) -> None:
     if not times:
         raise RuntimeError(f"{sdir}: row {row}: no recorded predecessor time at the entry boundary")
     query_pre, query_post, time_value, _ = max(times)
-    stamp, tags = max(baselines, key=lambda b: b[0])
-    for qpc, key, val in writes:
-        if qpc > stamp:
-            if val:
-                tags[key] = val
-            else:
-                tags.pop(key, None)
+    if native_bindings:
+        # VarWrite 28d4340: header+20 points at 16-byte {hash,type,value} entries, count+28.
+        header, table, tag_dump = (entry_dumps[n] for n in ("seed_vhdr", "seed_vtab", "seed_tags"))
+        if (header.addr != graph + 0x70 or tag_dump.addr != graph + 0x158 or
+                len(header.data) < 0x2a or len(tag_dump.data) < 0xc):
+            raise RuntimeError(f"{sdir}: row {row}: entry snapshot does not belong to hero graph")
+        nvars = struct.unpack_from("<H", header.data, 0x28)[0]
+        ntags = struct.unpack_from("<H", tag_dump.data, 2)[0]
+        if (struct.unpack_from("<Q", header.data, 0x20)[0] != table.addr or
+                nvars > len(table.data) // 16 or ntags > (len(tag_dump.data) - 0xc) // 8):
+            raise RuntimeError(f"{sdir}: row {row}: truncated native graph bindings")
+        variables, tags = {}, {}
+        for i in range(nvars):
+            key = struct.unpack_from("<I", table.data, 16 * i)[0]
+            typ = table.data[16 * i + 4]
+            bits = struct.unpack_from("<I", table.data, 16 * i + 8)[0]
+            if typ in (0, 1):
+                if key in variables:
+                    raise RuntimeError(f"{sdir}: row {row}: duplicate variable {key:#x}")
+                variables[key] = (typ, bits)
+        for i in range(ntags):
+            key, val = struct.unpack_from("<II", tag_dump.data, 0xc + 8 * i)
+            if key in tags:
+                raise RuntimeError(f"{sdir}: row {row}: duplicate tag {key:#x}")
+            tags[key] = val
+    else:
+        stamp, tags = max(baselines, key=lambda b: b[0])
+        for qpc, key, val in writes:
+            if qpc > stamp:
+                if val:
+                    tags[key] = val
+                else:
+                    tags.pop(key, None)
     args = [hex(cls), f"{time_value:.9g}", str(len(variables)), str(len(tags))]
     for key, (typ, bits) in sorted(variables.items()):
         args.extend((hex(key), str(typ), hex(bits)))
@@ -1037,7 +1071,9 @@ def msm2seedgraph(sdir: Path, row: int, enter_hook: str, out: Path) -> None:
         args.extend((hex(key), hex(val)))
     out.write_text(" ".join(args) + "\n")
     print(f"graph seed row {row}: class {cls:#x}, time {time_value:.9g}, "
-          f"query {query_pre}..{query_post}, entry {boundary}, next request {following}")
+          f"query {query_pre}..{query_post}, entry {boundary}, next request {following}, "
+          f"bindings={'native entry snapshot' if native_bindings else 'legacy setter history'} "
+          f"({len(variables)} variables/{len(tags)} tags)")
 
 
 def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
