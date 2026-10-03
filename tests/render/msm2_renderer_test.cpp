@@ -77,10 +77,11 @@ int main(int argc,char** argv) {
     const std::string install=argc>1?argv[1]:"/home/adityas/Games/MSM2";
     const std::string output=argc>2?argv[2]:"";
     const int liveFrames=argc>3?std::stoi(argv[3]):0;
-    bool webs=false,cloth=false;
+    bool webs=false,cloth=false,knots=false;
     for(int i=4;i<argc;++i) {
         const std::string flag=argv[i];
         if(flag=="--web")webs=true;
+        else if(flag=="--knots")knots=webs=true;
         else if(flag=="--cloth")cloth=true;
         else throw std::invalid_argument("native renderer: unknown test option "+flag);
     }
@@ -138,7 +139,12 @@ int main(int argc,char** argv) {
             const std::array<msm2::Vec3,4> ropePoints{{{ropeX+.4f,feet.z+1.2f,-feet.y},
                 {ropeX+1,feet.z+2,-feet.y-.5f},{ropeX+1.4f,feet.z+3,-feet.y-1},
                 {ropeX+2,feet.z+4,-feet.y-1.5f}}};
-            const NativeWeb web{0x10001,ropePoints,webLook?webLook->innerRadius:0,webLook?webLook->tileDistance:0,false};
+            NativeWeb web{0x10001,ropePoints,webLook?webLook->innerRadius:0,webLook?webLook->tileDistance:0,false};
+            if(knots) {
+                const auto k=webLook->knots();
+                web.knots=NativeWebKnots{k.flags,{k.minInterval,k.maxInterval,k.minScaleXY,k.maxScaleXY,
+                    k.minScaleZ,k.maxScaleZ,k.fadeDistance,k.startOffset,k.endOffset},k.models};
+            }
             if(webs&&frame!=5)character.webs={&web,1}; // fixture release, no synthetic traversal input
             Camera camera{{feet.x+2.8f,feet.y-4.2f,feet.z+1.8f},{feet.x,feet.y,feet.z+.8f},45,512,288};
             if(frame==2||frame==3) {
@@ -167,7 +173,9 @@ int main(int argc,char** argv) {
                 } else stats=renderer.render(camera,conditions,output+"/"+name+"_"+std::to_string(frame)+".png",{},&character);
             }
             if(!stats.nativeCharacterDraws)throw std::runtime_error("native renderer: native meshes not recorded");
-            if(stats.nativeWebDraws!=uint32_t(webs&&frame!=5))throw std::runtime_error("native renderer: web draw/source gate");
+            if(knots?(frame==5?stats.nativeWebDraws!=0:stats.nativeWebDraws<2):
+                     stats.nativeWebDraws!=uint32_t(webs&&frame!=5))
+                throw std::runtime_error("native renderer: web draw/source gate");
             if(stats.nativeWebRebuilds!=uint32_t(webs&&frame!=1&&frame!=5)||
                stats.nativeWebHistoryDraws!=uint32_t(webs&&frame>=2&&frame!=5))
                 throw std::runtime_error("native renderer: web cache/prior/release/hero lifetime");

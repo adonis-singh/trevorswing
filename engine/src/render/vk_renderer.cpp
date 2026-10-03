@@ -369,10 +369,18 @@ struct Renderer::Impl {
     std::unique_ptr<Msm2Hero::Material> nativeWebMaterial;
     std::unique_ptr<vk::DrawGpu> nativeWebResidency;
     vk::DrawGpu::Material nativeWebGpuMaterial;
+    struct NativeKnotModel {
+        std::vector<Msm2Mesh> meshes;
+        std::vector<Msm2Hero::Material> materials;
+        std::vector<vk::HeroGpu::Mesh> gpuMeshes;
+        std::vector<vk::DrawGpu::Material> gpuMaterials;
+    };
+    std::vector<NativeKnotModel> nativeKnotModels;
     struct NativeRopeMesh {
         std::vector<msm2::Vec3> points;
         msm2::SplineTube tube;
         Msm2Mesh mesh{msm2::SplineTube{}};
+        Msm2SceneObject instance{};
     };
     std::unordered_map<uint32_t,NativeRopeMesh> nativeRopeMeshes;
     uint64_t nativeRopeSourceAsset=0;
@@ -1318,7 +1326,7 @@ struct Renderer::Impl {
                 if(tube.idx.empty())continue;
                 nativeWebHistoryDraws+=!tube.previousVerts.empty();
                 auto matrix=Msm2Matrix{1,0,0,0,0,1,0,0,0,0,1,0,tube.center.x,tube.center.y,tube.center.z,1};
-                Msm2SceneObject object{};msm2InitSceneObject(object,matrix);
+                auto& object=retained.instance;msm2InitSceneObject(object,matrix);
                 msm2::ledge::CurveXform placement{};std::memcpy(&placement,object.data(),128);
                 msm2::Mat4 nativeMatrix;std::memcpy(&nativeMatrix,matrix.data(),64);
                 // Native first spline mesh: identity translated by the tube centre, local bounds at0.
@@ -1336,6 +1344,88 @@ struct Renderer::Impl {
                     nativeInput.dynamics.push_back(std::bit_cast<uint32_t>(previousMatrix[row*4+column]));
                 nativeWebDraws.push_back({&retained.mesh,nativeWebMaterial.get(),materialIndex,objectIndex,
                                          &nativeWebGpuMaterial,nativeWebResidency.get()});
+                if(web.knots&&web.knots->modelCount) {
+                    if(web.knots->modelCount!=nativeWebLook->knotModels.size())
+                        throw std::invalid_argument("native rope knot list differs from installed manager list");
+                    if(nativeKnotModels.empty()) {
+                        Msm2MaterialLoader loader(*msm2Assets,programCache);
+                        nativeKnotModels.reserve(nativeWebLook->knotModels.size());
+                        for(const auto& model:nativeWebLook->knotModels) {
+                            auto& draw=nativeKnotModels.emplace_back();
+                            for(const auto& path:model.materials) {
+                                draw.materials.push_back(loader.load(path));
+                                draw.gpuMaterials.push_back(nativeWebResidency->load(*nativePrograms,draw.materials.back()));
+                            }
+                            for(const auto& mesh:model.meshes) {
+                                if(mesh.flags&1)throw std::invalid_argument("native rope knot requires skinning");
+                                draw.meshes.emplace_back(mesh);
+                                draw.gpuMeshes.emplace_back(*nativePrograms,draw.meshes.back());
+                            }
+                        }
+                    }
+                    auto parameters=nativeWebLook->knots();
+                    parameters.flags=web.knots->flags;
+                    float* const values[]{&parameters.minInterval,&parameters.maxInterval,&parameters.minScaleXY,
+                        &parameters.maxScaleXY,&parameters.minScaleZ,&parameters.maxScaleZ,&parameters.fadeDistance,
+                        &parameters.startOffset,&parameters.endOffset};
+                    for(size_t i=0;i<9;++i)*values[i]=web.knots->values[i];
+                    msm2::RopeKnotView view;
+                    std::vector<std::array<float,4>> spheres;
+                    for(const auto& model:nativeWebLook->knotModels)spheres.push_back(model.boundsSphere);
+                    view.modelSpheres=spheres;
+                    // The same near/far interval and supplied basis as the native viewport bridge.
+                    const Msm2ViewportSettings settings{};
+                    const auto viewport=msm2Viewport(cam,cam,settings);
+                    const auto at=[&](size_t offset){return std::bit_cast<float>(viewport[offset/4]);};
+                    const msm2::Vec3 eye{at(48),at(52),at(56)},forward{at(32),at(36),at(40)};
+                    const auto dot=[](msm2::Vec3 a,msm2::Vec3 b){return (a.x*b.x+a.y*b.y)+a.z*b.z;};
+                    const msm2::Vec3 axes[]={{at(0),at(4),at(8)},{at(16),at(20),at(24)}};
+                    const float tangent[]{at(496)*.5f,-at(500)*.5f};
+                    size_t plane=0;
+                    for(size_t axis=0;axis<2;++axis)for(float sign:{-1.f,1.f}) {
+                        const auto normal=(forward*tangent[axis]+axes[axis]*sign)*(1/std::sqrt(1+tangent[axis]*tangent[axis]));
+                        view.planes[plane++]={normal.x,normal.y,normal.z,-dot(normal,eye)};
+                    }
+                    view.planes[4]={forward.x,forward.y,forward.z,-dot(forward,eye)-settings.nearClip};
+                    view.planes[5]={-forward.x,-forward.y,-forward.z,dot(forward,eye)+settings.farClip};
+                    // Native seed is the tube instance address, not its handle. The retained
+                    // node's actual instance has stable lifetime across unordered-map rehashes.
+                    const uint32_t seed=uint32_t(reinterpret_cast<uintptr_t>(&retained.instance)%65535);
+                    const auto knots=msm2::BuildRopeKnots(web.points.data(),uint32_t(web.points.size()),web.linear,
+                                                        parameters,seed,eye,&view);
+                    std::vector<uint32_t> materialBases;
+                    for(const auto& model:nativeKnotModels) {
+                        materialBases.push_back(uint32_t(nativeInput.materials.size()/24));
+                        for(const auto& material:model.materials) {
+                            const auto record=msm2MaterialGpu(material.data,Msm2MaterialSettings::Defaults());
+                            nativeInput.materials.insert(nativeInput.materials.end(),record.begin(),record.end());
+                        }
+                    }
+                    for(const auto& knot:knots) {
+                        Msm2Matrix transform;std::memcpy(transform.data(),&knot.transform,64);
+                        Msm2SceneObject description{};msm2InitSceneTemplate(description);
+                        msm2InitSceneObject(description,transform);
+                        std::memcpy(description.data()+0x9a,&knot.dither,2);
+                        // Native generator inherits colour and shader mode bits from the core.
+                        std::memcpy(description.data()+0xf0,object.data()+0xf0,12);
+                        uint64_t flags;std::memcpy(&flags,object.data()+0x88,8);flags&=0x4300000000ull;
+                        std::memcpy(description.data()+0x88,&flags,8);
+                        const auto& source=nativeWebLook->knotModels[knot.model];
+                        const uint32_t index=uint32_t(nativeInput.objects.size()/32);
+                        const auto packed=msm2RigidObjectGpu(description,source,nativeDither);
+                        nativeInput.objects.insert(nativeInput.objects.end(),packed.begin(),packed.end());
+                        for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)
+                            nativeInput.dynamics.push_back(std::bit_cast<uint32_t>(transform[row*4+column]));
+                        auto& draw=nativeKnotModels[knot.model];
+                        for(size_t mesh=0;mesh<draw.meshes.size();++mesh) {
+                            const auto material=source.meshes[mesh].material;
+                            if(draw.materials[material].vs.empty())continue;
+                            nativeWebDraws.push_back({&draw.meshes[mesh],&draw.materials[material],
+                                materialBases[knot.model]+material,index,&draw.gpuMaterials[material],
+                                nativeWebResidency.get(),&draw.gpuMeshes[mesh]});
+                        }
+                    }
+                }
             }
         }
         std::erase_if(nativeRopeMeshes,[&](const auto& entry) { return !identities.contains(entry.first); });
