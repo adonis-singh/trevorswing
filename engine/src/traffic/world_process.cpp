@@ -226,4 +226,25 @@ void UpdateEntities(uint64_t rsp, uint32_t mask, uint64_t context, ControlServic
     }
 }
 
+void PopulationPost(uint64_t rsp, ControlServices& services) {
+    // f03520 reloads the shared completion counter after every wait service.
+    while (rd<uint32_t>(G(0x43df970))) {
+        wr<uint64_t>(rsp-0x30,G(0xf03531));
+        services.call(rsp-0x30,G(0x1387e0),0);
+    }
+    wr<uint64_t>(rsp-0x30,G(0xf03538));
+    services.call(rsp-0x30,G(0xf03640));
+    const auto now=rd<uint32_t>(G(0x2e97268)), last=rd<uint32_t>(G(0x439d808));
+    const bool reset=rd<uint8_t>(G(0x439d8c0)) || now<last || now>uint32_t(last+1000);
+    if (reset) wr<uint32_t>(G(0x439d808),now);
+    const auto count=rd<uint32_t>(G(0x439d940));
+    if (!count) return;
+    // f035f9's four-wide stores and f03592's remainder touch precisely entry+3 for every3c-byte entry.
+    if (reset) for (uint64_t i=0;i<count;++i) wr<uint8_t>(G(0x439d983)+0x3c*i,0);
+    wr<uint64_t>(G(0x43df8d0),G(0x43df978));
+    wr<uint32_t>(G(0x43df978),1);
+    wr<uint8_t>(G(0x43df974),1);
+    services.call(rsp,G(0x141f70),G(0x43df8d0)); // original tail jump, original return slot
+}
+
 }  // namespace tse::traffic

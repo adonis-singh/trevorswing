@@ -32,4 +32,8 @@ void WorldControl(uint64_t rsp, ControlServices& services);
 // boot-owned globals. TLS590 bit0 enables native deferred removals; needs a further0x30c0 bytes of stack there.
 void UpdateEntities(uint64_t rsp, uint32_t mask, uint64_t context, ControlServices& services);
 
+// f03510: wait for the vehicle-population job, consume its results and enqueue the next work descriptor.
+// Worker wait, result application and enqueue remain mandatory services, including on an inline job host.
+void PopulationPost(uint64_t rsp, ControlServices& services);
+
 }  // namespace tse::traffic
