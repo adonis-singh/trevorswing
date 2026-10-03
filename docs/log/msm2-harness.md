@@ -581,3 +581,21 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   Fixture/log:data/scratch/msm2-harness/{check_daily.py,daily-check.log}. Next capture is Oct4 at00:05;
   no second full set is recorded today. Keep this worktree synchronized before the scheduled run; inputs and
   spec blobs pin at run start, tests/testset.txt changes only in this worktree and are queued normally afterward.
+
+### 2026-10-03 13:10 — Ray gain and exact curve/modulation boundaries
+
+- dev/audio-rays:10917 frames,6970311622 bytes, state PASS; ak_ray_gain2160664 paired readable calls,
+  ak_ray_atten2153044 posts. Streaming return classification finds2076353 readable attenuation objects,
+ 76691 unreadable objects ALL null RAX returns, zero unreadable nonnull pointers. Six-frame sheet
+  audio-rays.jpg viewed: Miles street/jump/swing/wallrun. No second full test set.
+- dev/audio-ray-boundaries:344 frames,864386094 bytes; curve499110 paired readable calls. The requested
+  modulation output stack+0x28 was actually its input:7405 pairs,1084 readable/5598 null/723 invalid
+  nonnull addresses. Every post address matches its captured entry value, so entry tracking works. Audio
+  owner identified native output stack+0x30; previous modulation outputs are unsuitable for replay.
+- Corrected hero_audio.spec to pre stk0x38 and post db entry:[rsp+0x30]4; committed union2762 hooks PASS.
+  dev/audio-ray-modulation:357 frames,977985032 bytes; gain77994,curve564546,mod7669 paired calls, all
+  requested outputs readable. Streaming pointer comparison log ray-mod-corrected.log; pre/post boundary
+  counts use records rather than profiler calls after stop. Video551 frames/59.8fps, two clock samples
+  and video_map intact; no Swim. Six-frame audio-ray-modulation.jpg viewed: Miles perch-jump/fall/ledge/crawl.
+  Both takes use the same4.9s input script. msm2b stopped by its owned gamescope PID669605 and released.
+  Exact inputs handed to anim-blend; no audio playback/Feel verification claimed.
