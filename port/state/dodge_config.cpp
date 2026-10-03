@@ -1,7 +1,23 @@
 #include "msm2/dodge_config.h"
+#include <cmath>
 #include <cstring>
 
 namespace msm2::state {
+int32_t DodgeType(const DodgeTypeInput& in, DodgeTypeEnv& env) {
+  // vcomiss0,contactTime/setb: unordered contact counts as grounded; stick's je counts unordered as zero.
+  const bool grounded = !(0.0f >= in.contactTime);
+  if (in.kind) return 0x22;
+  if (in.hasStateClass && env.StateIsA(DodgeTypeState::JumpBase)) return 0x24;
+  if (in.hasTracker && env.TrackerTarget() && env.TrackerMode() != 0 && env.TrackerMode() != 1) return 0x2b;
+  if (in.targeted) {
+    const bool neutral = in.stickMagnitude == 0.0f || std::isnan(in.stickMagnitude);
+    return grounded ? (neutral ? 0x2e : 0x2d) : (neutral ? 0x30 : 0x2f);
+  }
+  if (grounded) return 0x20;
+  if (in.hasStateClass && env.StateIsA(DodgeTypeState::DodgeToWall) && in.heightAbove < 1.5f) return 0x20;
+  return 0x24;
+}
+
 namespace {
 void* allocator(void* stored, DodgeConfigEnv& env) { return stored ? stored : env.DefaultAllocator(); }
 // HeroJumpMotionData reset1939290, initialize1939810 and numeric defaults19392e0.

@@ -18,6 +18,11 @@ struct Context {
   int side;
   uint64_t allocatorCalls = 0, clears = 0, sets = 0, queries = 0;
   std::vector<uint8_t> log[2];
+  uint8_t typeCache[0x258]{}, typeMover[0x6e4]{}, stateToken, trackerToken;
+  std::vector<uint32_t> typeLog[2];
+  int typeModeCalls[2]{};
+  bool isJump, isDodgeWall, hasTarget;
+  int32_t modes[2];
 } c;
 void need(bool b) { if (!b) std::abort(); }
 template<class T> void put(void* p, const T& v) { std::memcpy(p, &v, sizeof v); }
@@ -55,6 +60,28 @@ struct Env final : DodgeConfigEnv {
     put(record + 12, hash);
   }
 } env;
+struct TypeEnv final : DodgeTypeEnv {
+  bool StateIsA(DodgeTypeState type) override {
+    c.typeLog[c.side].push_back(type == DodgeTypeState::JumpBase ? 0 : 1);
+    return type == DodgeTypeState::JumpBase ? c.isJump : c.isDodgeWall;
+  }
+  bool TrackerTarget() override { c.typeLog[c.side].push_back(2); return c.hasTarget; }
+  int32_t TrackerMode() override {
+    c.typeLog[c.side].push_back(3);
+    const int call = c.typeModeCalls[c.side]++;
+    need(call < 2);
+    return c.modes[call];
+  }
+} typeEnv;
+MSABI bool stateIsA(void* state, const void* type) {
+  need(state == &c.stateToken);
+  auto& exe = ts::Oracle::get().exe;
+  if (type == exe.at(0xb245fb0)) return typeEnv.StateIsA(DodgeTypeState::JumpBase);
+  need(type == exe.at(0xb244c70));
+  return typeEnv.StateIsA(DodgeTypeState::DodgeToWall);
+}
+MSABI bool trackerTarget(void* tracker) { need(tracker == &c.trackerToken); return typeEnv.TrackerTarget(); }
+MSABI int32_t trackerMode(void* tracker) { need(tracker == &c.trackerToken); return typeEnv.TrackerMode(); }
 MSABI void* defaultAllocator() { return env.DefaultAllocator(); }
 MSABI void clearName(uint8_t* record, void* allocator) { env.ClearName(record, allocator); }
 MSABI void setName(uint8_t* record, const char* name, uint32_t length, uint32_t hash, void* allocator, void*) {
@@ -76,6 +103,9 @@ int main() {
   oracle.exe.patch_jump(0x30c9170, reinterpret_cast<const void*>(clearName));
   oracle.exe.patch_jump(0x30c9440, reinterpret_cast<const void*>(setName));
   oracle.exe.patch_jump(0x107db10, reinterpret_cast<const void*>(config));
+  oracle.exe.patch_jump(0x29ba530, reinterpret_cast<const void*>(stateIsA));
+  oracle.exe.patch_jump(0xf310a0, reinterpret_cast<const void*>(trackerTarget));
+  oracle.exe.patch_jump(0xf30360, reinterpret_cast<const void*>(trackerMode));
   c.vt[9] = oracle.exe.at(0x1f1d390);
   put(c.manager + 0x48, static_cast<void*>(c.cache));
   put(c.cache + 0x80, static_cast<void*>(c.settings));
@@ -85,6 +115,7 @@ int main() {
   using Default = bool (MSABI *)(void*);
   using Select = void* (MSABI *)(void*, int32_t);
   using Hash = uint32_t (MSABI *)(const char*, uint32_t);
+  using Type = int32_t (MSABI *)(void*, uint8_t, const void*, float, bool);
   for (uint32_t test = 0; test < 200000; ++test) {
     for (size_t kind = 0; kind < 3; ++kind) {
       c.size = sizes[kind];
@@ -127,6 +158,42 @@ int main() {
     if (msm2::assets::NameHash({name, length}) != oracle.fn<Hash>(0x307b620)(name, 0xedb88320)) {
       if (failed++ < 8) std::printf("FAIL name length%zu\n", length);
     }
+  }
+  const uint32_t special[] = {0, 0x80000000, 1, 0x80000001, 0x3fc00000, 0x3fbfffff, 0x3fc00001,
+                             0x7f800000, 0xff800000, 0x7fc01234, 0xffc12345, 0x7f801234};
+  uint64_t typeCounts[0x31]{};
+  put(c.manager + 0x48, static_cast<void*>(c.typeCache));
+  put(c.typeCache + 0xf8, static_cast<void*>(c.typeMover));
+  for (uint32_t test = 0; test < 200000; ++test) {
+    auto value = [&] {
+      const uint32_t bits = test < 4096 || (next() & 1) ? special[next() % std::size(special)] : uint32_t(next());
+      return std::bit_cast<float>(bits);
+    };
+    const DodgeTypeInput in{value(), value(), value(), uint8_t((next() & 7) ? 0 : 1 + next() % 255),
+                           bool(next() & 1), bool(next() & 1), bool(next() & 1)};
+    c.isJump = next() & 1; c.isDodgeWall = next() & 1; c.hasTarget = next() & 1;
+    for (auto& mode : c.modes) mode = int32_t(next() % 5) - 1;
+    put(oracle.exe.at(0xb223c48), in.hasStateClass ? static_cast<void*>(&c.stateToken) : nullptr);
+    put(c.typeCache + 0x250, in.hasTracker ? static_cast<void*>(&c.trackerToken) : nullptr);
+    put(c.typeMover + 0x6dc, in.contactTime);
+    put(c.typeMover + 0x6e0, in.heightAbove);
+    c.typeLog[0].clear(); c.typeLog[1].clear(); c.typeModeCalls[0] = c.typeModeCalls[1] = 0;
+    c.side = 0;
+    const int32_t port = DodgeType(in, typeEnv);
+    c.side = 1;
+    const int32_t native = oracle.fn<Type>(0x1087060)(c.manager, in.kind,
+        reinterpret_cast<const void*>(uintptr_t(next())), in.stickMagnitude, in.targeted);
+    const bool same[] = {port == native, c.typeLog[0] == c.typeLog[1]};
+    for (size_t field = 0; field < std::size(same); ++field) {
+      ++checked;
+      if (!same[field] && failed++ < 8) std::printf("FAIL type case%u comparison%zu port%x native%x\n", test, field, port, native);
+    }
+    need(native >= 0 && native < int32_t(std::size(typeCounts)));
+    ++typeCounts[native];
+  }
+  for (uint32_t type : {0x20u, 0x22u, 0x24u, 0x2bu, 0x2du, 0x2eu, 0x2fu, 0x30u}) {
+    need(typeCounts[type] != 0);
+    std::printf("dodge_type%02x: %llu calls\n", type, (unsigned long long)typeCounts[type]);
   }
   std::printf("dodge_config_oracle: %llu checks/%llu mismatches; allocator%llu clear%llu set%llu queries%llu\n",
       (unsigned long long)checked, (unsigned long long)failed, (unsigned long long)c.allocatorCalls,

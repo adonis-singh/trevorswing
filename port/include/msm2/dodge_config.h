@@ -19,6 +19,23 @@ bool DodgeJumpDefaults(DodgeJumpEntry& entry, DodgeConfigEnv& env);
 bool DodgeAirDefaults(DodgeAirEntry& entry, DodgeConfigEnv& env);
 uint32_t DodgeEntryOffset(int32_t type);  // offset within native HeroDodgeConfig; unknown types use578
 
+// HeroDodgeManager1087060: the SwingJumpData argument is unused. ClassInfo state/global and tracker queries
+// remain external; callbacks retain native order, including two separate mode reads when the first is nonzero.
+enum class DodgeTypeState { JumpBase, DodgeToWall };  // ClassInfo b245fb0/b244c70
+struct DodgeTypeEnv {
+  virtual ~DodgeTypeEnv() = default;
+  virtual bool StateIsA(DodgeTypeState type) = 0;  // ClassInfo_IsA29ba530
+  virtual bool TrackerTarget() = 0;  // f310a0
+  virtual int32_t TrackerMode() = 0;  // f30360
+};
+struct DodgeTypeInput {
+  float contactTime, heightAbove;  // native mover+6dc/+6e0
+  float stickMagnitude;
+  uint8_t kind;
+  bool hasStateClass, hasTracker, targeted;  // targeted: TransitionJump flag bit10
+};
+int32_t DodgeType(const DodgeTypeInput& in, DodgeTypeEnv& env);
+
 struct DodgeConfig {
   // Native578..c78: default, perch, wall, over, target, neutral target, air target, neutral air target.
   std::array<DodgeJumpEntry, 8> jump;
