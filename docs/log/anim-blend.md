@@ -1584,3 +1584,26 @@ Shared30cc9c85d Linux/all-targets+Windows plugin PASS; full Peter/Miles pose, re
 query/blend and Run/Ground/Crawl9/9 CTests PASS. Logs retained-graph/headcheck.log andshared-tests.log.
 No runtime consumer/event claim; scratch retained pose replay is a separate diagnostic and keeps its phase
 coverage unsupported counter/failed exit while native event evaluation remains absent.
+
+
+## 2026-10-04 01:35 — Native root-from-start controller cache
+
+Lead ACK01:26 transferred the narrow SwingAnim rootFromStart API and GraphFacing consumer. Existing
+2938e10 frame execution already produces graph538 and graph5b0; FrameRoots now returns both records from
+that single pass. GraphSwingAnim retains both until the next advance/reset, including when a new request
+changes Current in the same frame. RootToEnd continues querying the native end interval [0,1e6], but now
+reads the actual marked-subtree 0..current cache instead of reconstructing it with RootMotion(Current).
+The stand-in throws for the unavailable cache; the existing empty-layer failure in RootToEnd is retained.
+No graph phase/pose scheduling, root interpreter or traversal state edits. Replaced singular FrameRoot API
+removed; only the existing two call sites used it.
+
+Existing pose_oracle now compares both q/t records with original2938e10 and original28cb50e starting-frame
+conversion; native functions and motion interpreter remain unpatched. Narrow changed-unit builds linked
+against published b0e13bba5: native+portable Peter/Miles each100000 trees, total400000 trees/2800000 checks0.
+Peter1788 and Miles1772 clips, descending/loop/reverse/held clocks, modifiers, mirrors and blends; every
+seventh tree unmarked. Logs frame-root/from-start/{native,portable}-{peter,miles}.log and .exit0. No recording
+or tolerance change. Shared Linux/Windows and host/facing regression pending, not runtime/Feel accepted.
+
+The retained Graph bundle merged27f65c061; scratch retained-pose replay keeps explicit unsupported event
+coverage. Immutable fresh AirDodge308/308 and repaired Swing616/624 remain unchanged; eight Swing pose
+failures are separate from phase-only clocks. Logs retained-graph/phase-{air_dodge,swing-ray-position}.log.

@@ -91,6 +91,7 @@ public:
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                 float t1) const override;
     msm2::animgraph::Graph::RootPose frameRoot(const msm2::animgraph::Instance&) const override { return frameRoot_; }
+    msm2::animgraph::Graph::RootPose rootFromStart() const override { return rootFromStart_; }
     msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const override;
     std::optional<msm2::Mat4> posedJoint(uint32_t hash) const override;
     // Entity-space matrices in MSM2 axes, row-vector convention, indexed by Pose::hashes (helpers included).
@@ -172,6 +173,7 @@ private:
     // before the latest one; pose_ is empty until two advances ran.
     std::optional<msm2::pose::Pose> pose_, next_, previous_;
     msm2::animgraph::Graph::RootPose frameRoot_{{0, 0, 0, 1}, {0, 0, 0}};
+    msm2::animgraph::Graph::RootPose rootFromStart_{{0, 0, 0, 1}, {0, 0, 0}};
     std::vector<msm2::anim::SwingAnimEntry> list_;
     // MSM2 globals 0xb24b668 (selection) and 0xc149df8 (the game-wide xorshift128, here only InitAnim's).
     msm2::anim::SwingAnimSelectState select_{};

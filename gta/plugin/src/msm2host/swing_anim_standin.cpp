@@ -102,6 +102,9 @@ public:
     msm2::animgraph::Graph::RootPose frameRoot(const msm2::animgraph::Instance&) const override {
         throw std::logic_error("swing anim stand-in has no frame root motion");
     }
+    msm2::animgraph::Graph::RootPose rootFromStart() const override {
+        throw std::logic_error("swing anim stand-in has no root-from-start cache");
+    }
     msm2::Vec3 jointPosition(const msm2::animgraph::Instance&, uint32_t) const override {
         throw std::logic_error("swing anim stand-in has no joint tracks");
     }

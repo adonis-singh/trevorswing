@@ -1689,3 +1689,6 @@ task158/currentdt at existingMoVE boundary, controlledcallee only. Physical180
 mode2 native+recorded checks remain exact on both routes. No native model/world
 startup, composed driving pose/IK, live driving or Feel claim.
 Evidence docs/log/vehicle-runtime.md and data/scratch/vehicle-runtime/handling/boot/shared.
+2026-10-04 01:35 anim-blend: native marked root-from-start5b0 now exposed alongside frame538 from the same
+2938e10 pass; GraphFacing replaces its interval reconstruction. Original native+portable Peter/Miles400k
+command trees/2.8M checks0; shared build/regression pending, no Feel claim. docs/log/anim-blend.md.

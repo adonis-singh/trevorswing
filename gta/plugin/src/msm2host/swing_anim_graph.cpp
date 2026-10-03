@@ -159,6 +159,7 @@ void GraphSwingAnim::reset() {
     next_.reset();
     previous_.reset();
     frameRoot_ = {{0, 0, 0, 1}, {0, 0, 0}};
+    rootFromStart_ = {{0, 0, 0, 1}, {0, 0, 0}};
     select_ = {};
     select_.rng[0] = 123456789;  // without initAnimRng() the game's generator is not known; Marsaglia's seed
     select_.rng[1] = 362436069;
@@ -264,8 +265,9 @@ void GraphSwingAnim::frameStart(float dt) {
     const ag::Graph::Emit emit{cmds, clips_};
     graph_.Advance(dt, &emit);
     cmds.Finish();
-    const auto root = msm2::pose::FrameRoot(cmds);
-    frameRoot_ = {root.q, root.t};
+    const auto roots = msm2::pose::FrameRoots(cmds);
+    frameRoot_ = {roots.frame.q, roots.frame.t};
+    rootFromStart_ = {roots.fromStart.q, roots.fromStart.t};
     if (cmds.Nodes() != 0) {  // 0x28b3fc0 runs no evaluation job on an empty buffer: the entity keeps its pose
         previous_ = std::move(pose_);
         pose_ = std::move(next_);

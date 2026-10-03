@@ -69,6 +69,9 @@ public:
     // subtree through 0x2938e10, then 0x28cb50e's starting-root-frame conversion. The record stays unchanged
     // across subsequent requests in the same frame; `in` identifies the caller's layer-0 instance, not a query.
     virtual msm2::animgraph::Graph::RootPose frameRoot(const msm2::animgraph::Instance& in) const = 0;
+    // Graph +0x5b0 from the same latest advance: the marked subtree's native 0..current root, retained across
+    // requests within the frame. This is not rootMotion(instance, 0, instance.Time()).
+    virtual msm2::animgraph::Graph::RootPose rootFromStart() const = 0;
     // Model-space position of rig joint `hash` in a heroGraph() instance alone at its time (Graph::InstancePose,
     // 0x28da520). Throws on a joint the hero's rig does not have.
     virtual msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const = 0;

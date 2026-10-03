@@ -383,11 +383,15 @@ int main(int argc, char** argv) {
     context.gpr[site::RDI] = uint64_t(controller);
     site::Ctx result;
     site::run(o.exe.base + 0x28cb50e, context, result);
-    const auto frameRoot = msm2::pose::FrameRoot(port);
-    k.eq_bytes({reinterpret_cast<const uint8_t*>(&frameRoot.q), sizeof frameRoot.q},
-               {controller + 0x53c, sizeof frameRoot.q}, "frame root rotation", tree);
-    k.eq_bytes({reinterpret_cast<const uint8_t*>(&frameRoot.t), sizeof frameRoot.t},
-               {controller + 0x54c, sizeof frameRoot.t}, "frame root translation", tree);
+    const auto roots = msm2::pose::FrameRoots(port);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&roots.frame.q), sizeof roots.frame.q},
+               {controller + 0x53c, sizeof roots.frame.q}, "frame root rotation", tree);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&roots.frame.t), sizeof roots.frame.t},
+               {controller + 0x54c, sizeof roots.frame.t}, "frame root translation", tree);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&roots.fromStart.q), sizeof roots.fromStart.q},
+               {controller + 0x5b4, sizeof roots.fromStart.q}, "root-from-start rotation", tree);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&roots.fromStart.t), sizeof roots.fromStart.t},
+               {controller + 0x5c4, sizeof roots.fromStart.t}, "root-from-start translation", tree);
     k.eq_u32(arena.mark, 0, "frame arena restored", tree);
     ++ran;
     if (!rootsOnly) joints += n;

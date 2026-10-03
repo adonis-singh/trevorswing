@@ -433,7 +433,7 @@ Root RootMotion(const Commands& commands) {
   return r;
 }
 
-Root FrameRoot(const Commands& commands) {
+ControllerRoots FrameRoots(const Commands& commands) {
   const ModifierScope modifiers(commands);
   if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");
   // 28cb4c6/28cb4bb/28cb4ac: full, marked-frame and marked-0..current records in the controller.
@@ -444,9 +444,11 @@ Root FrameRoot(const Commands& commands) {
            nullptr, nullptr, nullptr, nullptr, nullptr, commands.Data(), nullptr, 0, 0, 2, &arena, 0);
   if (arena.mark != 0) Fail("frame root executor left the arena mark");
   frameLocal(controller);
-  Root r;
-  std::memcpy(&r.q, controller + 0x53c, sizeof r.q);
-  std::memcpy(&r.t, controller + 0x54c, sizeof r.t);
+  ControllerRoots r;
+  std::memcpy(&r.frame.q, controller + 0x53c, sizeof r.frame.q);
+  std::memcpy(&r.frame.t, controller + 0x54c, sizeof r.frame.t);
+  std::memcpy(&r.fromStart.q, controller + 0x5b4, sizeof r.fromStart.q);
+  std::memcpy(&r.fromStart.t, controller + 0x5c4, sizeof r.fromStart.t);
   return r;
 }
 
