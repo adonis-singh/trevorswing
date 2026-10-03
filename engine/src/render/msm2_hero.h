@@ -15,6 +15,21 @@ namespace tse {
 
 using Msm2Matrix = std::array<float, 16>;  // row-vector, MSM2 Y-up, metres
 
+// MaterialManager's placed material (256 B) and graph passes (0x280 B each), read by 0x2ae7140.
+// BRDF words are the first 64 B of +0xd8, after 0x2ae6f70 merges graph defaults with the material mask.
+struct Msm2MaterialGpuInput {
+    uint64_t flags = 0, graphFlags = 0;
+    uint32_t runtimeFlags = 0, valueE0 = 0;
+    float value70 = 1, value74 = 0, value78 = 0;
+    uint8_t valueB8 = 0, fadeStart = 0, fadeEnd = 0;
+    int16_t valueF4 = 0;
+    struct Pass { uint64_t flags; float value44, value48; };
+    std::vector<Pass> passes;
+    const std::array<uint32_t, 16>* brdf = nullptr;
+};
+// The 96-byte MaterialGpu record sent by CS_MaterialRegistry. No graphics API or diagnostic defaults.
+std::array<uint32_t, 24> msm2MaterialGpu(const Msm2MaterialGpuInput& input);
+
 // The 16 words 0x2b22030 writes, with the managed-buffer offsets still relative to the input record.
 std::array<uint32_t, 16> msm2Subset(const std::array<uint32_t, 32>& record);
 // Remaps the native entity pose by joint hash into each suit model's order, then applies its inverse bind.

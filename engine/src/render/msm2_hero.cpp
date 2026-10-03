@@ -27,6 +27,37 @@ uint16_t half(float f) {
 
 }  // namespace
 
+std::array<uint32_t, 24> msm2MaterialGpu(const Msm2MaterialGpuInput& m) {
+    std::array<uint32_t, 24> out{};
+    float height = 0, pass0 = 0, pass1 = 0;
+    uint32_t graphFlag = 0;
+    if (m.runtimeFlags & 0x80) {
+        graphFlag = uint32_t((m.graphFlags >> 39) & 1) << 27;
+        if (m.runtimeFlags & 0x200) {
+            if (m.passes.empty()) throw std::runtime_error("MSM2 material parallax graph has no pass");
+            if (m.passes[0].flags & 0xc0) height = m.passes[0].value44;
+        }
+        if (!m.passes.empty()) pass0 = m.passes[0].value48;
+        if (m.passes.size() > 1) pass1 = m.passes[1].value48;
+    }
+    out[0] = half(m.value70) | (uint32_t(half(m.value74)) << 16);
+    const float first = simd::mul_ss(float(m.fadeStart), 0.0039215688593685626983642578125f);
+    const float last = simd::mul_ss(float(m.fadeEnd), 0.0039215688593685626983642578125f);
+    out[1] = half(first) | (uint32_t(half(simd::div_ss(1.f, simd::sub_ss(last, first)))) << 16);
+    out[2] = (uint32_t(m.flags) & 0xf7ffffff) | graphFlag;
+    if (m.runtimeFlags & 0x4000000) out[2] |= 0x100000;
+    out[3] = uint32_t(int32_t(m.valueF4));
+    out[4] = (m.flags & (uint64_t(1) << 32)) ? m.valueE0 : 0;
+    out[5] = half(std::bit_cast<float>(std::bit_cast<uint32_t>(m.value78) & 0x7fffffff)) | (uint32_t(half(height)) << 16);
+    out[6] = m.valueB8;
+    out[7] = half(pass0) | (uint32_t(half(pass1)) << 16);
+    // 0x2ae7736..0x2ae77f0: 0x2ae35c0's default BRDF input block (0x5d43fc0/0x5d43fa0), not a suit override.
+    constexpr std::array<uint32_t, 16> defaultBrdf{0,0,0,0,0,0,0,0,0xffffff00,0x00ff0033,0,0,0x00ffffff,0,0,0};
+    const auto& brdf = m.brdf ? *m.brdf : defaultBrdf;
+    std::copy(brdf.begin(), brdf.end(), out.begin() + 8);
+    return out;
+}
+
 std::vector<Msm2Matrix> msm2SkinMatrices(const msm2::assets::Model& model, const msm2::pose::Pose& pose) {
     if (pose.hashes.size() != pose.model.size()) throw std::runtime_error("MSM2 entity pose hash/matrix count differs");
     std::map<uint32_t, size_t> byHash;
