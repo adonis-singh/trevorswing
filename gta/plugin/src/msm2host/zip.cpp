@@ -558,6 +558,9 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::WebZip: m.rva = z::kCiHeroStateWebZip, m.base = 0; break;
         case ZipState::Sling: m.rva = z::kCiHeroStateAutoLaunchSling, m.base = 0; break;
         case ZipState::Ground: m.rva = 0xb246af0, m.base = 0; break;  // HeroStateJumpLand
+        case ZipState::Idle: m.rva = 0xb2503d0, m.base = 0; break;  // HeroStateIdle
+        case ZipState::Run: m.rva = 0xb248790, m.base = 0; break;   // HeroStateRun
+        case ZipState::JumpLandIdle: m.rva = 0xb250bc0, m.base = 0xb2503d0; break;  // Idle-derived landing
         case ZipState::Glide: m.rva = 0xb25ffc0, m.base = 0; break;  // HeroStateWingsuitGlide
         case ZipState::AirDive: m.rva = 0xb2427f0, m.base = 0; break;  // HeroStateAirDive
         case ZipState::PointLaunch: m.rva = 0xb255bb0, m.base = 0; break;  // HeroStateZipToPointLaunch

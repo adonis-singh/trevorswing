@@ -194,9 +194,9 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
   seed.ground = true;
   traversal->enter(seed, floor);
   Observed observed{seed.pos, seed.vel};
-  int ran = -1, stopped = -1, jumped = -1;
+  int ran = -1, stopped = -1, jumped = -1, landed = -1, settled = -1;
   Output out{};
-  for (int f = 0; f < 180; ++f) {
+  for (int f = 0; f < (jump ? 360 : 180); ++f) {
     Pad pad;
     pad.ly = f >= 30 && f < 90 ? 1.0f : 0.0f;
     if (jump && f == 70) pad.buttons = Pad::A;
@@ -205,12 +205,14 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
     if (out.grounded || out.cancelled) fail(Kind::Go, f, "Traversal handed back during the ground/jump scenario");
     if (std::strcmp(out.state, "run") == 0 && ran < 0) ran = f;
     if (ran >= 0 && std::strcmp(out.state, "idle") == 0 && stopped < 0) stopped = f;
-    if (std::strcmp(out.state, "jump") == 0) {
+    if (std::strcmp(out.state, "jump") == 0 && jumped < 0) {
       jumped = f;
       if (!(out.vel.y > 0.0f)) fail(Kind::Go, f, "ground jump has no upward velocity");
-      break;
     }
-    if (!(std::fabs(out.pos.y - kPedOrigin) < 0.01f && out.up.y > 0.999f))
+    if (std::strcmp(out.state, "jump_land_idle") == 0 && landed < 0) landed = f;
+    if (landed >= 0 && std::strcmp(out.state, "idle") == 0 && settled < 0) settled = f;
+    const bool onFloor = std::strcmp(out.state, "idle") == 0 || std::strcmp(out.state, "run") == 0;
+    if (!(out.up.y > 0.999f && (!onFloor || std::fabs(out.pos.y - kPedOrigin) < 0.01f)))
       fail(Kind::Go, f, "Traversal leaves the ground or tilts during Idle/Run");
     if (!anim.heroGraph().Current(0)) fail(Kind::Go, f, "Traversal ground state has no graph class");
   }
@@ -218,11 +220,14 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
   if (jump) {
     // buttons.tbc's Jump slot +0x64 is 0.05 s: ButtonCacheUpdate publishes the press two 30 Hz frames later.
     if (jumped != 72) fail(Kind::Go, jumped, "Traversal did not respect the recorded Jump binding delay");
+    if (landed <= jumped || settled <= landed)
+      fail(Kind::Go, settled, "Traversal did not land through JumpLandIdle and return to Idle");
   } else {
     if (stopped < 90 || stopped > 135) fail(Kind::Go, stopped, "Traversal did not return to Idle after release");
     if (!(out.pos.z > 1.0f)) fail(Kind::Go, 179, "Traversal Run did not move a metre");
   }
-  std::printf("ground_traversal: run %d, idle %d, jump %d, forward %.2f m\n", ran, stopped, jumped, out.pos.z);
+  std::printf("ground_traversal: run %d, idle %d, jump %d, land %d, settled %d, forward %.2f m\n",
+              ran, stopped, jumped, landed, settled, out.pos.z);
 }
 #endif
 
@@ -282,6 +287,7 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
     else if (!ground.frame(frame, host)) fail(Kind::Stand, f, "landing handed back to external locomotion");
     if (f == 0 && ground.state() != HostGround::State::JumpLandIdle)
       fail(Kind::Stand, f, "landing did not enter its native state");
+    if (f == 0 && ground.macro() != 0x40) fail(Kind::Stand, f, "landing macro flag missing");
     if (ground.state() == HostGround::State::Idle && idle < 0) idle = f;
     surfaces.frame(floor, state.position, host.dt);
     mover.step(host.dt);
@@ -290,6 +296,7 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
     if (!anim.heroGraph().Current(0)) fail(Kind::Stand, f, "landing has no native graph class");
   }
   if (idle < 1) fail(Kind::Stand, idle, "landing never returned to Idle");
+  if (ground.macro() != 0) fail(Kind::Stand, 179, "landing retains its macro flag in Idle");
   if (msm2::abilitylock::Locked(lock, 0, 107.0)) fail(Kind::Stand, 179, "landing retains its hard-land lock");
   std::printf("ground_landing: %s enters JumpLandIdle, returns Idle at %d, upright for 180 frames\n",
               hard ? "hard" : "soft", idle);

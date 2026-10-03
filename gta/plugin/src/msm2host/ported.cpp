@@ -467,7 +467,7 @@ public:
             if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
             ground_->reset();
             move_ = Move::Ground;
-            stateChange(ZipState::Ground);
+            stateChange(ZipState::Idle);
             return;
         }
         if (s.perch) {
@@ -1130,7 +1130,10 @@ private:
             stateChange(ZipState::Fall);
         }
         if (r == AirDriver::Result::Land) {
-            grounded_ = true;
+            if (nativeGround_)
+                nativeLanding(air_.landing());
+            else
+                grounded_ = true;
             return;
         }
         if (r == AirDriver::Result::Swing) {
@@ -1403,10 +1406,10 @@ private:
         return (s == HostBeam::State::BeamIdle || s == HostBeam::State::ChargeJump) && (beam_.idleProc().flags & 8);
     }
     uint32_t macro() const {
+        if (move_ == Move::Ground) return ground_->macro();
         // ground() frames are MSM2's Run/Idle: macro 0 (dev/dropoff-1, docs/re/dropoff-hunter.md).
         if (onGround_) return 0;
         switch (move_) {
-            case Move::Ground: return 0;
             case Move::Swing: return 0x1000;
             case Move::Zip: return 0x2000;
             case Move::Glide: return 0x10000000;
@@ -3522,7 +3525,11 @@ private:
     }
 
     const char* stateName() const {
-        if (move_ == Move::Ground) return ground_->state() == HostGround::State::Run ? "run" : "idle";
+        if (move_ == Move::Ground) {
+            if (ground_->state() == HostGround::State::Run) return "run";
+            if (ground_->state() == HostGround::State::JumpLandIdle) return "jump_land_idle";
+            return "idle";
+        }
         if (air_.diving()) return "airdive";
         if (air_.tricking()) return "air_trick";
         if (air_.windup()) return "melee_air";
@@ -3971,6 +3978,36 @@ private:
                 &dropoff_.state()};
     }
 
+    ZipState groundZipState() const {
+        switch (ground_->state()) {
+            case HostGround::State::Idle: return ZipState::Idle;
+            case HostGround::State::Run: return ZipState::Run;
+            case HostGround::State::JumpLandIdle: return ZipState::JumpLandIdle;
+            default: throw std::logic_error("ground: no active state for HTM state change");
+        }
+    }
+
+    void nativeLanding(const LandRequest& request) {
+        const auto* idle = std::get_if<st::JumpLandIdleData>(&request.data);
+        if (!idle) throw std::logic_error("ground: running/roll landing hosting is incomplete");
+        // AirDriver::check ran its driver/processor OnExits before returning this request.
+        if (request.transform) {
+            xf_ = *request.transform;
+            pos_ = xyz(xf_.r[3]);
+            forward_ = pedForward(xf_);
+        }
+        move_ = Move::Ground;
+        onGround_ = true;
+        hostMover_.actor = xf_;
+        hostMover_.frameDt(dt_);
+        const GroundFrame f = groundFrameIn();
+        ground_->enterLanding(f, *idle, nativeGroundHost_);
+        stateChange(groundZipState());
+        xf_ = hostMover_.actor;
+        forward_ = pedForward(xf_);
+        disp_ = moverFull().queued - pos_;
+    }
+
     st::GroundJumpWorld groundJumpWorld() {
         return {false, mover_[0x45c] != 0, moverFull().contactTime, trkF(0x2fc), airTun_->stickMin,
                 air_.jumpTemplate(kJumpGround).typeId, 0};
@@ -4037,7 +4074,7 @@ private:
                                                        false, false, false, 0.0f, false}, nativeGroundHost_)
                                : ground_->frame(f, nativeGroundHost_);
         if (alive) {
-            if (before != HostGround::State::None && before != ground_->state()) stateChange(ZipState::Ground);
+            if (before != ground_->state()) stateChange(groundZipState());
             // Idle/Run already called MoverStandard_Move/Face/Hold. Keep the queued position and its turn.
             xf_ = hostMover_.actor;
             forward_ = pedForward(xf_);

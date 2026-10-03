@@ -705,9 +705,12 @@ HostGround::~HostGround() = default;
 
 void HostGround::reset() {
     m_->state = State::None;
+    m_->flags = 0;
     m_->next = {};
     m_->run.reset();
 }
+
+uint32_t HostGround::macro() const { return m_->flags; }
 
 bool HostGround::enterIdle(const GroundFrame& f, const st::TransitionIdleArgs& a, GroundHost& h) {
     Impl& m = *m_;

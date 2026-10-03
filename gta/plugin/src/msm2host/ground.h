@@ -93,6 +93,7 @@ public:
     void enterLanding(const GroundFrame& f, const msm2::state::JumpLandIdleData& data, GroundHost& h);
     // One frame of the active state. false: it was left through `h` and nothing else of it ran.
     bool frame(const GroundFrame& f, GroundHost& h);
+    uint32_t macro() const;  // HeroMacroState flags written by the hosted processors
 
     State state() const;
     const msm2::state::IdleProc& idleProc() const;
