@@ -3,7 +3,29 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (00:30)
+## Handoff (2026-10-03 11:12, Codex)
+
+Rows 4/5/16; worktree `data/worktrees/engine-traffic`. Preserved re-lift committed as dfddd3fa:
+traffic_17/21/22/23 passed in the stopped private-build runs (`relift.log`, `verify_0622.log` under
+`data/scratch/engine-traffic`); shared-head rerun follows the merge. traffic_24 remains unverified: its
+recorded aim/damage/car reactions reach 0xd4b773 and vehicle AI calls 0x16f5ce0, absent from this lift.
+Its six t24_trace_* files and indirect-call targets exist; regenerate through lift_ai.sh after queuing this
+checkpoint, then verify on the published head.
+
+The prior init_5 job never produced a recording. Fresh init_5 captured and stopped on gta5b at 11:04;
+lock released, no game remains. Thirty-one paired init calls / 62 snapshots, all 141 global page runs readable;
+order and types equal init_3/4. Contact sheet `data/screenshots/gta/init_5/contact.jpg` inspected: boot screens,
+then Trevor idle in underwear at Legion Square. This is a boot diagnostic, with no traversal.
+`gta_init_session.py --writers init_5 <held dump> [--stores]` reports the last observed change interval and
+candidate static stores, not executed-writer attribution. It uses the installed exe's initial .data, not the
+decrypted dump's live .data. On traffic_23/held/veh_population.4509.bin: 1,749 eight-byte samples, 924 changed
+from file state; 395 already changed before the first snapshot. Checks in init5_checks.txt; reports
+init5_report.txt, init5_intervals.txt, init5_writers.txt (candidate scan in progress).
+
+Coordination: engine-ambient owns the translated whole boot/init chain; engine-vehicle owns vehicle CModelInfo
+registration, handling and fragment setup. I keep the population/ped state inventory and traffic replays.
+
+## Earlier handoff (00:30)
 
 State: e77b1cbf (main). The AI step 0xdd2140 and the drain 0xf7a350 are translated
 along the union of the traffic_3 and traffic_4 traces (data/scratch/engine-traffic/ai_trace and ai_trace.icalls,

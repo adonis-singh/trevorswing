@@ -4,6 +4,12 @@ Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when G
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
+## 2026-10-03 11:12 (engine-traffic) Traffic boot-state capture
+
+- init_5 on gta5b: 31 paired init calls, 62 snapshots, 141 readable global page runs each; init order/types equal init_3/4. 1,749 eight-byte samples, 924 differ from installed-file initial state; 395 already changed before the first snapshot. Reports in data/scratch/engine-traffic/init5_*.txt, docs/re-gta/skeleton.md. Intervals and static stores locate candidates, not executed writers.
+- Contact sheet data/screenshots/gta/init_5/contact.jpg inspected: boot screens, then Trevor idle in underwear at Legion Square. Boot diagnostic only; game stopped and lock released.
+- Preserved traffic_22/23 re-lift committed dfddd3fa. Stopped private-build evidence on traffic_17/21/22/23 is recovered; published-head rerun follows merge. traffic_24 has two unlifted paths and stays unverified. Runtime init remains with engine-ambient, vehicle model registration with engine-vehicle.
+
 ## 2026-09-30 15:40 — Kickoff
 
 - Read `GOAL.md`, `AGENTS.md`, `docs/ENVIRONMENT.md`.

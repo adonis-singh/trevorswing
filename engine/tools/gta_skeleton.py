@@ -3,8 +3,10 @@
 init functions run in per init type, and the update tree of every update mode (what runs each frame, in order).
 
   python3 engine/tools/gta_skeleton.py <dump> [GTA5_Enhanced.dump.exe]
-  python3 engine/tools/gta_skeleton.py <dump> --spec <out.spec> [system ...]   one gta-re hook per distinct init
-      function of the named systems (all when none are named); regs at entry (ecx is the init type) and at return
+  python3 engine/tools/gta_skeleton.py <dump> --spec <out.spec> [--globals <lifted dir>] [system ...]   one gta-re
+      hook per distinct init function of the named systems (all when none are named); regs at entry (ecx is the init
+      type) and at return; --globals: also the .data pages the lifted trees in <lifted dir> name (G(rva)), at entry
+      and at return, as dumps 'g<rva>'
 
 The skeleton is .data 0x29c7b10 (vtable rva 0x248f760):
   +0x18 registered systems: array, u16 count at +0x20; 0x28-byte entries {init fn, shutdown fn, u32, u32,
@@ -69,7 +71,30 @@ def names(exe):
     return table
 
 
-def main(dump, exe, spec=None, systems=()):
+def data_section(pe):
+    s = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".data")
+    return s.VirtualAddress, s.VirtualAddress + s.Misc_VirtualSize
+
+
+def lifted_globals(pe, lifted):
+    """The .data rvas the lifted trees in directory `lifted` name."""
+    lo, hi = data_section(pe)
+    rvas = {int(m, 16) for f in Path(lifted).glob("*.inc") for m in re.findall(r"G\(0x([0-9a-f]+)ull\)", f.read_text())}
+    return sorted(r for r in rvas if lo <= r < hi)
+
+
+def page_runs(rvas):
+    """Page runs covering the eight-byte samples, including a word crossing a page boundary."""
+    runs = []
+    for p in sorted({p for r in rvas for p in (r & ~0xfff, (r + 7) & ~0xfff)}):
+        if runs and runs[-1][0] + runs[-1][1] == p:
+            runs[-1][1] += 0x1000
+        else:
+            runs.append([p, 0x1000])
+    return runs
+
+
+def main(dump, exe, spec=None, systems=(), lifted=None):
     mem = GtaMemory(dump)
     base = mem.image_base
     sk = base + SKELETON
@@ -103,12 +128,16 @@ def main(dump, exe, spec=None, systems=()):
             if (q(e) and q(e) - base != SHARED_STUB and pe.get_data(q(e) - base, 1)[0] not in (0xc3, 0xeb)
                     and (not systems or nm in systems)):
                 fns.setdefault(q(e) - base, nm)
+        runs = page_runs(lifted_globals(pe, lifted)) if lifted else []
         with open(spec, "w") as f:
             f.write("# GTA's registered system init functions (engine/tools/gta_skeleton.py --spec; .data 0x29c7b10 +0x18):\n"
                     "# which run, in which order and with which init type (ecx), after the hook loads.\n"
-                    + (f"# Systems: {' '.join(systems)}.\n" if systems else ""))
+                    + (f"# Systems: {' '.join(systems)}.\n" if systems else "")
+                    + (f"# Dumps g<rva>: the .data pages {lifted} names, at entry and return.\n" if lifted else ""))
             for rva, nm in sorted(fns.items()):
                 f.write(f"\nhook init_{nm}_{rva:x} {rva:x}\n  pre regs\n  post regs\n")
+                for phase in ("pre", "post"):
+                    f.writelines(f"  {phase} g{p:x} img+{p:#x} {n:#x}\n" for p, n in runs)
         print(f"{len(fns)} init functions -> {spec}")
         return
     print(f"registered systems: {count}")
@@ -139,6 +168,11 @@ def main(dump, exe, spec=None, systems=()):
 
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[2] == "--spec":
-        main(sys.argv[1], "data/gta-re/GTA5_Enhanced.dump.exe", sys.argv[3], sys.argv[4:])
+        rest = sys.argv[4:]
+        lifted = rest[rest.index("--globals") + 1] if "--globals" in rest else None
+        if lifted:
+            rest.remove("--globals")
+            rest.remove(lifted)
+        main(sys.argv[1], "data/gta-re/GTA5_Enhanced.dump.exe", sys.argv[3], rest, lifted)
     else:
         main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "data/gta-re/GTA5_Enhanced.dump.exe")

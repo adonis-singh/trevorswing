@@ -77,6 +77,31 @@ Loaded between the init calls by other loaders (innermost function first):
 Path nodes (nodes*.ynd), model archetypes (.ytyp) and models come through the streaming system's packfile reads,
 not GetDevice.
 
+## Boot state read by traffic (init_5, 2026-10-03)
+
+`gta_skeleton.py --spec ... --globals engine/src/traffic/lifted` adds the .data page runs named by the
+translations to the same 16 init hooks, before and after each call. init_5 recorded 31 paired calls and 62
+snapshots, each with 141 readable page runs; ordered init functions and types match init_3 and init_4.
+`gta_init_session.py --writers init_5 <held dump> --stores` reports each eight-byte global sample's last observed
+change interval and candidate RIP-relative store instructions with their owning .pdata functions.
+
+There are 1,749 samples in the current traffic translation. Of them, 924 change from the installed executable's
+initial .data: 395 before the first snapshot, 529 in later intervals. The 825 unchanged boot samples can still
+differ during gameplay. Image pointers compare by RVA; other values compare as raw bits. The decrypted exe dump
+contains live .data and is therefore unsuitable as this comparison's initial state.
+
+The largest later intervals are between CPopulationStreaming(core) and CVehiclePopulation(core), 112 samples;
+CStreaming(core) and CObjectPopulationNY(core), 87; CVehicleMetadataMgr(before map) and CHandlingDataMgr(after map),
+59. The ped factory pointer +0x434a958 and ped pool +0x434d128 change in the CStreaming-to-CObjectPopulationNY gap.
+CPedPopulation(session) changes +0x28c2324, +0x434d338/+0x434d340 and +0x434eb90/+0x434eb94/+0x434eb98.
+
+An interval is not proof that the hooked init wrote it: other systems run between hooks and worker threads can
+write during a call. Static candidates do not prove execution, and indirect/indexed stores remain unassigned.
+These captures locate dependencies for the translated boot, not a replacement snapshot for runtime init.
+Reports: data/scratch/engine-traffic/init5_{report,intervals,writers}.txt; checks: init5_checks.txt.
+Diagnostic contact sheet: data/screenshots/gta/init_5/contact.jpg, inspected (Trevor stands idle at Legion Square
+after the boot screens); no traversal is shown.
+
 ## Update tree layout
 
 - Group: vtable 0x248fce0 (dtor 0x15c210, Update 0x15c260: runs each child's vf1 in list order). Element: vtable
