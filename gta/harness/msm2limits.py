@@ -13,7 +13,7 @@ on its entity facing; the clip and phase are sbs_diff's to compare.
 
   msm2limits.py <test set dir>              every session in tests/testset.txt -> data/gta/msm2_limits.json
   msm2limits.py camera <session> <out>      one recording's per-frame camera (run through tools/heavy.sh)
-  msm2limits.py facing <session> <out>      one recording's swing facing (run through tools/heavy.sh)
+  msm2limits.py facing <session> <out> [graph dir]  one recording's swing facing; optional retained graph metadata
 """
 import csv
 import json
@@ -57,7 +57,7 @@ def camera(sdir: Path, out: Path) -> None:
             f.write(f"{fr},{dt[fr]:.6f}," + ",".join(f"{x:.5f}" for x in (*m[3, :3], *fwd)) + "\n")
 
 
-def facing(sdir: Path, out: Path) -> None:
+def facing(sdir: Path, out: Path, graph_dir: Path = graph_trace.GRAPH) -> None:
     """out, per swing processor frame with a swing class (Swing_Time set) and 2 m/s: frame, class name and the actor's
     facing off the velocity (deg, horizontal; MSM2 is y up)."""
     sys.path.insert(0, str(ROOT / "harness"))
@@ -71,7 +71,7 @@ def facing(sdir: Path, out: Path) -> None:
             fwd[c.frame] = np.frombuffer(d.data[:64], np.float32).reshape(4, 4)[2, :3].astype(float)
     export, _ = sbs_host.msm2_export(sdir)
     hero = {int(r["frame"]): r for r in csv.DictReader(open(export))}
-    graph, names = graph_trace.msm2_graph(sdir), graph_trace.class_names()
+    graph, names = graph_trace.msm2_graph(sdir, graph_dir), graph_trace.class_names(graph_dir)
     with open(out, "w") as f:
         f.write("frame,class,off_deg\n")
         for fr in sorted(fwd.keys() & hero.keys() & graph.keys()):
@@ -147,7 +147,9 @@ def main(testset: Path) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] in ("camera", "facing"):
-        {"camera": camera, "facing": facing}[sys.argv[1]](Path(sys.argv[2]), Path(sys.argv[3]))
+    if sys.argv[1] == "facing":
+        facing(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]) if len(sys.argv) > 4 else graph_trace.GRAPH)
+    elif sys.argv[1] == "camera":
+        camera(Path(sys.argv[2]), Path(sys.argv[3]))
     else:
         main(Path(sys.argv[1]))

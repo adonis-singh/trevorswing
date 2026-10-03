@@ -26,18 +26,18 @@ CELL = re.compile(r"^(.*?)(?:_x(-?\d+))?(?:_l(-?\d+))?$")
 GRAPH = ROOT / "data/anim/graph"
 
 
-def baked() -> dict[int, tuple[int, int]]:
+def baked(graph_dir: Path = GRAPH) -> dict[int, tuple[int, int]]:
     """class hash -> (X variable hash or 0, Lean variable hash)."""
     out = {}
-    for line in open(GRAPH / "peter_clips.tsv"):
+    for line in open(graph_dir / "peter_clips.tsv"):
         f = line.rstrip("\n").split("\t")
         out[int(f[0], 16)] = (int(f[4], 16), int(f[6], 16))
     return out
 
 
-def layers() -> dict[int, int]:
+def layers(graph_dir: Path = GRAPH) -> dict[int, int]:
     """class hash -> layer (class record words 0 and 12 in peter.tsag)."""
-    b = (GRAPH / "peter.tsag").read_bytes()
+    b = (graph_dir / "peter.tsag").read_bytes()
     assert b[:8] == b"TSAG0003", b[:8]
     (n,) = struct.unpack_from("<I", b, 8)
     o, out = 12, {}
@@ -90,16 +90,16 @@ def pre_calls(sdir: Path, names: set[str]):
             o += ln
 
 
-def class_names() -> dict[int, str]:
-    return {int(h, 16): n.lower() for h, n in (l.rstrip("\n").split("\t") for l in open(GRAPH / "peter_classes.tsv"))}
+def class_names(graph_dir: Path = GRAPH) -> dict[int, str]:
+    return {int(h, 16): n.lower() for h, n in (l.rstrip("\n").split("\t") for l in open(graph_dir / "peter_classes.tsv"))}
 
 
-def msm2_graph(sdir: Path) -> dict[int, tuple[int, dict[int, float]]]:
+def msm2_graph(sdir: Path, graph_dir: Path = GRAPH) -> dict[int, tuple[int, dict[int, float]]]:
     """recording frame -> (class hash, every variable set so far on the swing's graph: hash -> float value), from
     the first layer-0 swing request on. The class is the latest recorded layer-0 request on the swing's graph (the
     swing processor's, or another state's entry request such as the jump OnEnter's release class); int variables
     (SwingRelease_Mirror) are absent."""
-    layer = layers()
+    layer = layers(graph_dir)
     by_frame: dict[int, list] = {}
     for name, frame, r, ret in pre_calls(sdir, {"anim_request", "anim_setvar"}):
         by_frame.setdefault(frame, []).append((name, r, ret))

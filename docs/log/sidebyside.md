@@ -735,3 +735,30 @@
   original abort preserved separately. No camera/path/Feel result,game or render.
 - Native standalone acceptance adapter awaits real Game CSV clip/pose/root/audio/graph fields; the current
   frames.csv plus bone positions cannot establish existing mandatory checks. Lead owns those Game writes.
+
+## 2026-10-03 17:40 — Standalone numeric and pose evidence
+
+- `sbs_diff.py engine <output>` reads actual Game frames/graph/native_pose CSVs and the completed
+  invocation.json. It shares the plugin channel tolerances and checks real float-variable bits and the
+  actual adapter clip. The reference is after-row export f+1; native camera/anchor outputs are GTA axes,
+  actor/root matrices are MSM2 row vectors. Required frame/graph inputs and fingerprints fail explicitly.
+- Native wall-run-to-swing class requests are legitimate Swing clips. The swing_clip guard now allows
+  classes actually recorded during Swing as well as web_swing classes; class/clip equality checks still
+  apply. Saved actual-core rt140 keeps PASS through split131, saved Swing stays FAIL. Exact regression
+  evidence scratch/sidebyside/resume/engine-adapter-regression.log also rejects missing graph variables,
+  altered prior actors at669, and changed graph fingerprints.
+- Fresh edc373d5 row668 heading91.2: position mean0.12265/max0.34885m, height/rope/camera distance/yaw,
+  state/class/clip and four graph variable channels within limits on57 rows. Velocity first695 (23/56),
+  energy711 (14/56), pitch689 (-6.7 vs -11.81deg,31/57) fail. Full report native-third-full/91.2/sbs_diff.json.
+- Native logs have57/57 current-frame playing/pose-ready,234 joints, exact previous poses/actors,
+  root rotation max11.0755deg and no camera step above the retained testset limits. Existing class-facing
+  cap4.1deg flags668-678, but fresh MSM2 itself is9.64->6.11deg there versus host10.04->8.23. These are
+  separate measurements; no new port-defect inference or threshold relaxation. Actual native facing
+  native-third-fresh-facing.csv uses retained graph metadata (msm2limits facing optional graph directory).
+- Audio/ragdoll and the native hero renderer remain explicitly unavailable; pose_source=gta_clip_adapter.
+  Overall checks/CLI fail and artifacts are diagnostic, no render/GTA/READY. Peter graph metadata only;
+  Miles needs native class/clip metadata and the native renderer, not a compatibility fallback.
+- Before actor-cache activation, retained11 exact reflink launch inputs (binary,54MB graph,150MB clip cache)
+  in native-third-full/91.2/inputs with digests; analysis limits testset.1002-1507 retained separately.
+  Engine reader uses a retained graph when present and validates it against the original launch hashes.
+  Run13 separately pins its generated data; actor-cache activation cannot alter its112749e evidence.

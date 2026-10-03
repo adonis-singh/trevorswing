@@ -2,6 +2,7 @@
 """Host against MSM2, channel by channel, per pad row: the first script frame each channel leaves its tolerance.
 
   sbs_diff.py <gta session dir> <cfg>     the report, one line per channel (sbs_host.py render runs it too)
+  sbs_diff.py engine <tse_game output>   same channels from frames.csv/graph.csv and invocation.json
 
 Rows: script frame s is the plugin CSV's frame padscript_start + s and the MSM2 export's script_start_frame + s,
 each after that row's update. The export's position is the hero's at the start of its frame (hero_update pre), so
@@ -29,8 +30,9 @@ Channels and tolerances (TOL):
                rendered camera of log row s + 1 on GTA rows)
   cam_yaw      camera heading minus the hero path's heading (host: cam_rz - spot heading; MSM2: msm2_cam_off)
   cam_pitch    degrees up (host cam_rx; MSM2 the camera matrix's forward row)
-  swing_clip   more than RUN host swing rows in a row whose layer-0 clip is not a web_swing class (every class MSM2's
-               swing graph requests is one); over the whole window, not cut by the split
+  swing_clip   more than RUN host swing rows in a row whose layer-0 clip is neither a web_swing class nor a class
+               recorded during this reference's Swing (native wall-run-to-swing transitions included);
+               over the whole window, not cut by the split
 `split` in the config ({"row", "why"}) is the documented physical split (where the city, not the port, parts the
 two); the report passes when no channel but swing_clip diverges before it (no split: the window end) and swing_clip
 never does.
@@ -41,8 +43,11 @@ same calls in the MSM2 recording. The report keeps its lines, the sheet the diff
 diff on the GTA host's own answers (the plugin's log, in script frames: sbs_<cfg>_answers.bin from sbs_host run).
 """
 import csv
+import hashlib
 import json
 import math
+import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -172,8 +177,8 @@ def answer_diff(cfg: dict, log: Path) -> list[str]:
     return res.stdout.splitlines()
 
 
-def report(gdir: Path, name: str) -> dict:
-    m, g, h, end, cfg = sides(gdir, name)
+def compare(m: dict, g: dict, h: int, end: int, cfg: dict) -> dict:
+    """Shared channel tolerances for the plugin and standalone logs; rows are [h, end)."""
     ss = range(h, end)
     stepped = range(h + 1, end)  # the hand-over row's step starts where GTA's walk left Trevor
     rows = {
@@ -196,7 +201,9 @@ def report(gdir: Path, name: str) -> dict:
                     for s in (stepped if ch == "energy" else ss)]
     rows["cam_yaw"] = [(s, round(g[s]["cam_yaw"], 1), round(m[s]["cam_yaw"], 1),
                         abs(wrap(g[s]["cam_yaw"] - m[s]["cam_yaw"])) > TOL["cam_yaw"]) for s in ss]
-    rows["swing_clip"] = [(s, g[s]["clip"], "web_swing_*", not g[s]["clip"].startswith("web_swing"))
+    swing_classes = {r["clip"] for r in m.values() if r["state"] == "HeroStateSwing" and "clip" in r}
+    rows["swing_clip"] = [(s, g[s]["clip"], "web_swing_* or reference Swing class",
+                          not (g[s]["clip"].startswith("web_swing") or g[s]["clip"] in swing_classes))
                           for s in ss if g[s]["state"] == "HeroStateSwing"]
 
     def var_rows(ch, pick):
@@ -216,12 +223,19 @@ def report(gdir: Path, name: str) -> dict:
             vh = m[s]["grid"][axis]
             if not vh or vh not in m[s]["vars"]:
                 return None
-            if vh not in HOST_VAR:
-                raise RuntimeError(f"class {m[s]['clip']}: grid variable {vh:08x} is not in the plugin log")
+            if vh not in g[s]["vars"]:
+                raise RuntimeError(f"row {s} class {m[s]['clip']}: grid variable {vh:08x} is not in the host log")
             return m[s]["vars"][vh], g[s]["vars"][vh]
         return pick
 
-    named = lambda vh: lambda s: (m[s]["vars"][vh], g[s]["vars"][vh]) if "vars" in m[s] and vh in m[s]["vars"] else None
+    def named(vh):
+        def pick(s):
+            if "vars" not in m[s] or vh not in m[s]["vars"]:
+                return None
+            if vh not in g[s]["vars"]:
+                raise RuntimeError(f"row {s}: variable {vh:08x} is not in the host log")
+            return m[s]["vars"][vh], g[s]["vars"][vh]
+        return pick
     rows["X"], rows["Lean"] = var_rows("X", grid_var(0)), var_rows("Lean", grid_var(1))
     rows["Swing_Angle"], rows["Swing_Time"] = var_rows("Swing_Angle", named(SWING_ANGLE)), var_rows("Swing_Time", named(SWING_TIME))
     split = cfg.get("split", {"row": end, "why": "no split documented: the window end"})
@@ -231,8 +245,121 @@ def report(gdir: Path, name: str) -> dict:
         out["channels"][ch] = {"tol": TOL.get(ch, f"{RUN} rows"), "compared": len(rows[ch]), **r}
     out["pass"] = all(c["first"] is None or (c["first"] >= split["row"] and ch != "swing_clip")
                       for ch, c in out["channels"].items())
+    return out
+
+
+def report(gdir: Path, name: str) -> dict:
+    out = compare(*sides(gdir, name))
     out["answers"] = answers(gdir, name)
+    cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
     out["gta_answers"] = answer_diff(cfg, gdir / f"sbs_{name}_answers.bin")
+    return out
+
+
+def engine_sides(outdir: Path) -> tuple[dict, dict, int, int, dict]:
+    """Use the recorded launch configuration, exact native seed and actual engine graph variables.
+
+    Game's positions/camera/anchors are GTA axes; its graph.csv stores IEEE float bits with type 1.
+    Anim playback is the actual rendered adapter clip, not the graph class name.
+    """
+    invocation = json.loads((outdir / "invocation.json").read_text())
+    if invocation.get("returncode") != 0:
+        raise RuntimeError(f"engine launch did not succeed: {invocation.get('returncode')}")
+    cfg = invocation["config"]
+    if cfg.get("hero") != "peter":
+        raise RuntimeError("standalone graph reference metadata currently covers Peter only")
+    # Native graph replay still reads shared cache files; do not reinterpret a saved launch after replacement.
+    graph_dir = outdir / "inputs/anim/graph"
+    if not graph_dir.is_dir():
+        graph_dir = graph_trace.GRAPH
+    needed = {"peter.tsag", "peter_classes.tsv", "peter_clips.tsv", "session.json"}
+    checked = set()
+    for name, sha in invocation["sha256"].items():
+        path = Path(name)
+        if path.name in needed:
+            source = graph_dir / path.name if path.name != "session.json" else path
+            if hashlib.sha256(source.read_bytes()).hexdigest() != sha:
+                raise RuntimeError(f"comparison input changed since launch: {source}")
+            checked.add(path.name)
+    if checked != needed:
+        raise RuntimeError(f"missing comparison input fingerprints: {sorted(needed - checked)}")
+    sdir = sbs_host.ROOT / cfg["msm2"]
+    _, s0 = sbs_host.msm2_export(sdir)
+    erows, turn = sbs_host.gta_turn(cfg)
+    recorded = sbs_host.msm2_rec(sdir)
+    cams = {int(r["frame"]) - s0: r for r in csv.DictReader(open(recorded[0]))}
+    anchors = {int(r["frame"]) - s0: sbs_host.gta_point(r, "")
+               for r in csv.DictReader(open(recorded[6]))}
+    graph = {f - s0: g for f, g in graph_trace.msm2_graph(sdir, graph_dir).items()}
+    grid, names = graph_trace.baked(graph_dir), graph_trace.class_names(graph_dir)
+    dts = sbs_host.msm2_dts(cfg)
+    rows = {int(r["frame"]): r for r in csv.DictReader(open(outdir / "frames.csv"))}
+    variables = {}
+    for r in csv.DictReader(open(outdir / "graph.csv")):
+        if r["kind"] == "var" and r["type"] == "1":
+            value = struct.unpack("<f", struct.pack("<I", int(r["bits"], 16)))[0]
+            if not math.isfinite(value):
+                raise RuntimeError(f"nonfinite graph variable at row {r['frame']}: {r['hash']}")
+            variables.setdefault(int(r["frame"]), {})[int(r["hash"], 16)] = value
+    h = sbs_host.entry_row(cfg)
+    end = cfg["window"][1] - 1
+    if end <= h or any(s not in rows for s in range(h - 1, end + 1)):
+        raise RuntimeError(f"incomplete engine frame window {h}-{end}")
+    mp = lambda s: sbs_host.gta_point(erows[s + 1], "p")
+    hp = lambda s: np.array([float(rows[s][k]) for k in "xyz"]) - [0, 0, PED_ORIGIN]
+    # The invocation is authoritative even if a reference reader/cache later changes.
+    argv = invocation["argv"]
+    if cfg.get("seed_attach"):
+        start = argv.index("--enter-swing")
+        if int(argv[start + 1]) != h:
+            raise RuntimeError("comparison window does not start at the actual recorded Swing seed")
+        x, y, z = map(float, argv[start + 3:start + 6])
+        base = np.array([x, -z, y])
+    else:
+        base = hp(h - 1)
+    path_deg = math.degrees(sbs_host.msm2_path_dir(sdir))
+    m, g = {}, {}
+    for s in range(h, end):
+        r = rows[s]
+        mo, ho = turn(mp(s) - mp(h - 1)), hp(s) - base
+        mv, hv = turn(mp(s) - mp(s - 1)) / dts[s], (hp(s) - hp(s - 1)) / dts[s]
+        m[s] = {"state": MSM2_GROUP.get(erows[s]["state"], erows[s]["state"]), "pos": mo, "vel": mv,
+                "energy": mv @ mv / 2 + G * mo[2], "rope": float(np.linalg.norm(anchors[s] - mp(s))) if s in anchors else None,
+                "cam_dist": float(cams[s]["dist"]), "cam_yaw": wrap(path_deg - float(cams[s]["yaw"])),
+                "cam_pitch": float(cams[s]["pitch"])}
+        eye, forward = (np.array([float(r[p + k]) for k in "xyz"]) for p in ("c", "f"))
+        norm = np.linalg.norm(forward)
+        if not norm or not np.isfinite(eye).all() or not np.isfinite(forward).all():
+            raise RuntimeError(f"invalid engine camera at row {s}")
+        clip = graph_trace.CELL.match(r["anim_clip"].lower()).group(1)
+        clip = re.sub(r"_f[0-9a-f]{8}$", "", clip)
+        g[s] = {"state": HOST_STATE[r["state"]] if r["state"] != "gta" else "gta", "pos": ho, "vel": hv,
+                "energy": hv @ hv / 2 + G * ho[2],
+                "rope": float(np.linalg.norm(np.array([float(r[k]) for k in ("ax", "ay", "az")]) - hp(s)))
+                        if r["line"] == "1" else None,
+                "cam_dist": float(np.linalg.norm(eye - hp(s) - [0, 0, 0.02])),
+                "cam_yaw": wrap(math.degrees(math.atan2(-forward[0], forward[1])) - cfg["spot"]["heading"]),
+                "cam_pitch": math.degrees(math.asin(np.clip(forward[2] / norm, -1, 1))),
+                "class": int(r["graph_class"], 16), "clip": clip, "vars": variables.get(s, {})}
+        if s in graph:
+            cls, var = graph[s]
+            m[s] |= {"class": cls, "clip": names[cls], "vars": var, "grid": grid.get(cls, (0, 0))}
+    return m, g, h, end, cfg
+
+
+def engine_report(outdir: Path) -> dict:
+    m, g, h, end, cfg = engine_sides(outdir)
+    out = compare(m, g, h, end, cfg)
+    out["source"] = "engine"
+    out["diagnostic"] = True
+    out["answers"] = []
+    out["coverage_missing"] = [ch for ch in ("state", "class", "clip", "position", "height", "velocity", "energy",
+                                             "rope", "cam_dist", "cam_yaw", "cam_pitch")
+                               if not out["channels"][ch]["compared"]]
+    out["pass"] &= not out["coverage_missing"]
+    out["diff_pass"] = out["pass"]
+    out["checks"] = sbs_host.feelcheck.engine_checks(outdir, list(range(h, end)))
+    out["pass"] &= out["checks"]["pass"]
     return out
 
 
@@ -246,6 +373,10 @@ def lines(rep: dict) -> list[str]:
         else:
             out.append(f"  {ch:12s} tol {tol:10s} first {c['first']:4d}  host {c['host']}  msm2 {c['msm2']}  "
                        f"({c['rows_over']}/{c['compared']} rows over)")
+    if "checks" in rep:
+        out.append(f"  diagnostic channels: {'PASS' if rep['diff_pass'] else 'FAIL'}; "
+                   f"acceptance checks: {'PASS' if rep['checks']['pass'] else 'FAIL'}")
+        out.append("  standalone checks " + json.dumps(rep["checks"], sort_keys=True))
     return out + [a for a in rep["answers"] if not a.startswith(" ") or "differs" in a]
 
 
@@ -263,4 +394,10 @@ def sheet_band(sheet: Path, rep: dict) -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "engine":
+        directory = Path(sys.argv[2]).resolve()
+        rep = engine_report(directory)
+        (directory / "sbs_diff.json").write_text(json.dumps(rep, indent=2) + "\n")
+        print("\n".join(lines(rep)))
+        sys.exit(0 if rep["pass"] else 1)
     print("\n".join(lines(report(Path(sys.argv[1]).resolve(), sys.argv[2]))))

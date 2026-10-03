@@ -72,11 +72,11 @@ def load(log: Path, f0: int = 0) -> tuple[dict[int, dict], dict[int, Mat]]:
     return rows, root
 
 
-def camera_limits() -> dict[str, tuple[float, float]]:
+def camera_limits(path: Path = MSM2_LIMITS) -> dict[str, tuple[float, float]]:
     """Host state -> (offset m, view deg per frame, cut excess m), the largest of its MSM2 states in msm2_limits.json;
     "gta" after a hand-back is a landing (HeroStateJumpLand*)."""
     from sbs_diff import HOST_STATE  # sbs_diff imports sbs_host, which imports this module
-    msm2 = json.loads(MSM2_LIMITS.read_text())["states"]
+    msm2 = json.loads(path.read_text())["states"]
     out = {}
     for host in set(HOST_STATE) | set(MSM2_FAMILY) | {"gta"}:
         family = MSM2_FAMILY.get(host, ("HeroStateJumpLand",) if host == "gta" else ())
@@ -191,6 +191,106 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> di
                  and not landed and not landing and not short and not over and not c["camera_no_msm2_state"]
                  and not turned and not no_facing)
     return c
+
+
+def engine_checks(directory: Path, frames: list[int]) -> dict:
+    """Check actual Game logs. Playback is current-frame; native matrices are row vectors in MSM2 axes.
+
+    Missing voice/ragdoll/rendered-native-pose answers keep acceptance incomplete. They are never false answers
+    fed into the plugin checker. The numeric checks remain useful before those runtime boundaries are integrated.
+    """
+    rows = {int(r["frame"]): r for r in csv.DictReader(open(directory / "frames.csv"))}
+    selected = {s: rows[s] for s in frames}
+    native = [s for s, r in selected.items() if r["native_step"] == "1"]
+    unavailable = []
+    if any(r["voice_available"] != "1" for r in selected.values()):
+        unavailable.append("fall voice")
+    if any(r["ragdoll_available"] != "1" for r in selected.values()):
+        unavailable.append("ragdoll/landing")
+    # No native rendered-pose source has been published yet; the GTA clip adapter is explicit in this logger.
+    sources = sorted({r["pose_source"] for r in selected.values()})
+    if sources:
+        unavailable.append("native hero renderer (pose_source: " + ",".join(sources) + ")")
+    playing = sum(rows[s]["anim_playing"] == "1" for s in native)
+    ready = sum(rows[s]["native_pose_ready"] == "1" for s in native)
+    matrix = lambda r, name: np.array([float(r[f"{name}_m{i}{j}"]) for i in range(4) for j in range(4)]).reshape(4, 4)
+    root, actors, bad_rotation = {}, {}, []
+    for s in native:
+        r = rows[s]
+        actor, entity = matrix(r, "actor"), matrix(r, "root_entity")
+        if not np.isfinite(actor).all() or not np.isfinite(entity).all():
+            raise ValueError(f"nonfinite native actor/root at row {s}")
+        actors[s] = actor
+        rotation = (entity @ actor)[:3, :3]
+        lengths = np.linalg.norm(rotation, axis=1)
+        if np.any(lengths < 1e-6):
+            raise ValueError(f"degenerate native root at row {s}")
+        rotation = rotation / lengths[:, None]
+        if not np.allclose(rotation @ rotation.T, np.eye(3), atol=1e-3, rtol=0) or np.linalg.det(rotation) < 0:
+            bad_rotation.append(s)
+        root[s] = rotation
+    steps = [(turn_deg(root[s - 1], root[s]), s) for s in native if s - 1 in root]
+    worst = max(steps, default=(0.0, None))
+    history = [s for s in native if s - 1 in actors and
+               not np.array_equal(matrix(rows[s], "previous_actor"), actors[s - 1])]
+    poses = {}
+    for r in csv.DictReader(open(directory / "native_pose.csv")):
+        s = int(r["frame"])
+        if s not in selected:
+            continue
+        values = tuple(v for k, v in r.items() if k not in ("frame", "sample"))
+        if any(not math.isfinite(float(v)) for k, v in r.items()
+               if k not in ("frame", "sample", "joint", "hash", "mask", "flags")):
+            raise ValueError(f"nonfinite native pose at row {s} joint {r['joint']}")
+        poses.setdefault((s, r["sample"]), {})[r["joint"]] = values
+    counts = {s: len(poses.get((s, "current"), {})) for s in native}
+    pose_history = [s for s in native if s - 1 in counts and
+                    poses.get((s, "previous")) != poses.get((s - 1, "current"))]
+    limit_path = directory / "inputs/msm2_limits.json"
+    if not limit_path.exists():
+        limit_path = MSM2_LIMITS
+    limits, over, unknown, facing = camera_limits(limit_path), [], set(), []
+    from sbs_host import graph_trace
+    graph_dir = directory / "inputs/anim/graph"
+    names = graph_trace.class_names(graph_dir if graph_dir.is_dir() else graph_trace.GRAPH)
+    limit_data = json.loads(limit_path.read_text())
+    msm2_facing = limit_data["swing_facing"]
+    camera = lambda s: (np.array([float(rows[s]["c" + k]) for k in "xyz"]),
+                        np.array([float(rows[s]["f" + k]) for k in "xyz"]))
+    for s in native:
+        state = rows[s]["state"]
+        if state not in limits:
+            unknown.add(state)
+        if s - 1 in selected and state in limits and rows[s - 1]["state"] in limits:
+            (ea, fa), (eb, fb) = camera(s - 1), camera(s)
+            pa, pb = (np.array([float(rows[n][k]) for k in "xyz"]) for n in (s - 1, s))
+            pos = float(np.linalg.norm((eb - pb) - (ea - pa)))
+            ang = math.degrees(math.acos(np.clip(fa @ fb / (np.linalg.norm(fa) * np.linalg.norm(fb)), -1, 1)))
+            a, b = limits[state], limits[rows[s - 1]["state"]]
+            if pos > max(a[0], b[0]) or ang > max(a[1], b[1]):
+                over.append([s, state, pos, ang])
+        if state == "swing":
+            cls = names[int(rows[s]["graph_class"], 16)]
+            if cls not in msm2_facing:
+                unknown.add("swing facing " + cls)
+                continue
+            v = np.array([float(rows[s][k]) for k in ("vx", "vy")])
+            f = actors[s][2, [0, 2]] * [1, -1]  # native actor row 2 -> GTA horizontal forward
+            if np.linalg.norm(v) >= FACING_MIN_SPEED:
+                off = math.degrees(math.acos(np.clip(v @ f / (np.linalg.norm(v) * np.linalg.norm(f)), -1, 1)))
+                if off > msm2_facing[cls]["off_deg"][0]:
+                    facing.append([s, cls, off, msm2_facing[cls]["off_deg"][0]])
+    result = {"anim_playing_same_frame": f"{playing}/{len(native)}", "native_pose_ready": f"{ready}/{len(native)}",
+              "native_joint_counts": sorted(set(counts.values())), "native_pose_history_failures": pose_history,
+              "actor_history_failures": history, "root_step_max": [worst[0], worst[1]],
+              "root_invalid_rotation": bad_rotation, "camera_over_msm2": over,
+              "swing_facing_over_msm2": facing, "missing_msm2_limits": sorted(unknown),
+              "unavailable": unavailable, "pose_sources": sources, "limits_testset": limit_data["testset"]}
+    result["numeric_pass"] = bool(native) and (playing >= ANIM_PLAYING_MIN * len(native) and ready == len(native)
+                              and all(counts.values()) and not pose_history and not history and not bad_rotation
+                              and worst[0] <= ROOT_STEP_MAX and not over and not facing and not unknown)
+    result["pass"] = result["numeric_pass"] and not unavailable
+    return result
 
 
 def video_repeats(video: Path, v0: int, v1: int) -> float:
