@@ -3,6 +3,7 @@
 #include "host.h"
 #include <array>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -33,26 +34,10 @@ int main(int argc,char** argv) {
     tse::boot::WindowMessage first,second;
     std::memcpy(&first,native[0].data(),48);std::memcpy(&second,native[2].data(),48);
     if(first.window||second.window||first.message!=0x8011||second.message!=0x8012)return 2;
-    tse::boot::MessageQueue queue;
     unsigned checks=0;
     auto check=[&](bool value){++checks;if(!value){std::fprintf(stderr,"message contract%u\n",checks);std::exit(1);}};
-    check(queue.empty()&&!queue.hasNew());queue.post(first);
-    // Native Wait returns on new post without consuming its wake status or message.
-    check(queue.hasNew()&&!queue.empty());check(queue.hasNew());
     std::array<uint8_t,80> output;output.fill(0xcd);
     const auto guard=output;
-    auto peek=[&](unsigned ref,uint32_t remove,bool expected){
-        output=guard;check(queue.peek(output.data()+17,remove)==expected);
-        auto wanted=guard;std::memcpy(wanted.data()+17,native[ref].data(),48);
-        check(output==wanted);check(!queue.hasNew());
-    };
-    peek(0,0,true);check(!queue.empty()&&!queue.hasNew());
-    // Only the actual second post wakes the next native wait; no elapsed-time synthesis.
-    queue.post(second);check(queue.hasNew());
-    peek(1,1,true);check(!queue.empty());peek(2,1,true);check(queue.empty());
-    peek(3,1,false);check(queue.empty());
-    bool flagsRejected=false;try{queue.peek(output.data()+17,2);}catch(const std::invalid_argument&){flagsRejected=true;}
-    check(flagsRejected&&output==guard&&queue.empty()&&!queue.hasNew());
 
     // Production import + actual serialized guest wait. The original MSG time and
     // point are the controlled source inputs; this does not invent a platform clock.
@@ -104,6 +89,8 @@ int main(int argc,char** argv) {
     check(import(0x51219cc)==1&&tse::boot::host::hostGetLastError()==0xdeadbeef);
     poster.join();check(timedPolls&&activeRejected&&replacementRejected);
     importPeek(1,1,true);importPeek(2,1,true);importPeek(3,1,false);
+    bool flagsRejected=false;try{import(0x512191c,(uint64_t)(output.data()+17),2);}
+    catch(const std::invalid_argument&){flagsRejected=true;}check(flagsRejected&&output==guard);
     // Invalid source owners fail before queue writes; retained bindings survive exceptions.
     tse::boot::setMessageSource([&](uint32_t){return std::vector<tse::boot::PostedMessage>{{UINT32_MAX,first}};});
     bool badOwner=false;try{import(0x51219cc);}catch(const std::invalid_argument&){badOwner=true;}check(badOwner);

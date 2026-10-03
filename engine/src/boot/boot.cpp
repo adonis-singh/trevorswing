@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -256,6 +257,21 @@ uint64_t hostTime64(uint64_t out) {
 // waits on an object handle until it is signaled or the clock reaches wakeAt, on a critical section, or (Sleep) for the
 // clock to reach wakeAt.
 constexpr uint64_t kNever = ~0ull;
+// Peek marks all queued messages old even with PM_NOREMOVE. Keep this private
+// implementation out of boot.h/the large generated CPU translation's dependencies.
+class MessageQueue {
+public:
+    void post(const WindowMessage& message){messages_.push_back(message);new_=true;}
+    bool hasNew()const{return new_;}
+    const WindowMessage* front()const{return messages_.empty()?nullptr:&messages_.front();}
+    bool peek(void* output,uint32_t remove){
+        new_=false;if(messages_.empty())return false;
+        std::memcpy(output,&messages_.front(),sizeof(WindowMessage));
+        if(remove)messages_.pop_front();return true;
+    }
+private:
+    std::deque<WindowMessage> messages_;bool new_=false;
+};
 struct Thread {
     size_t index;
     uint32_t id;
