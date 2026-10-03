@@ -139,7 +139,18 @@ int main() {
     std::vector<std::string> names;
     for(const auto& [id,name]:paths) names.push_back(name);
     const auto load=reinterpret_cast<uint8_t(MSABI*)(void*,const void*)>(exe.va(0x2ae5dc0));
-    for(const auto settings:{tse::Msm2MaterialSettings{.25f,.2f,.1f,.001f,.3f,.2f},
+    const auto defaults=tse::Msm2MaterialSettings::Defaults();
+    using Init=uint8_t(MSABI*)(void*);
+    reinterpret_cast<Init>(exe.va(0x2fec860))(reinterpret_cast<void*>(exe.va(0xc144158)));
+    reinterpret_cast<Init>(exe.va(0x2feca60))(reinterpret_cast<void*>(exe.va(0xc144170)));
+    reinterpret_cast<Init>(exe.va(0x2fec590))(reinterpret_cast<void*>(exe.va(0xc144190)));
+    const std::array<float,6> fields{defaults.value158,defaults.value170,defaults.value174,defaults.value178,defaults.value1D8,defaults.value1DC};
+    constexpr std::array<uint32_t,6> locations{0xc144158,0xc144170,0xc144174,0xc144178,0xc1441d8,0xc1441dc};
+    for(size_t i=0;i<fields.size();++i) {
+        uint32_t original;std::memcpy(&original,reinterpret_cast<void*>(exe.va(locations[i])),4);
+        if(std::bit_cast<uint32_t>(fields[i])!=original) { ++failures;std::printf("native setting default +%x differs\n",locations[i]); }
+    }
+    for(const auto settings:{defaults,tse::Msm2MaterialSettings{.25f,.2f,.1f,.001f,.3f,.2f},
                             tse::Msm2MaterialSettings{0,0,0,0,.1f,.8f}}) {
         *reinterpret_cast<float*>(exe.va(0xc144158))=settings.value158;
         *reinterpret_cast<float*>(exe.va(0xc144170))=settings.value170;

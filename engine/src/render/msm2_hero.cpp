@@ -187,6 +187,10 @@ std::array<uint32_t, 24> msm2MaterialGpu(const Msm2MaterialGpuInput& m) {
     return out;
 }
 
+Msm2MaterialSettings Msm2MaterialSettings::Defaults() {
+    return {24,10,20,20,std::bit_cast<float>(0x3ea3d70au),std::bit_cast<float>(0x3ee147aeu)};
+}
+
 std::array<uint32_t, 24> msm2MaterialGpu(const msm2::assets::Material& a, const Msm2MaterialSettings& settings) {
     auto read = [&]<class T>(size_t offset) { T value; std::memcpy(&value, a.sceneHeader.data()+offset, sizeof value); return value; };
     Msm2MaterialGpuInput m;

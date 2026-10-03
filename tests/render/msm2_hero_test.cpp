@@ -69,7 +69,10 @@ int main(int argc, char** argv) {
     frame.globals.images = {{{1, 107}, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 128, 128, 1, 128, 1, &noise},
                            {{1, 81}, VK_FORMAT_R32_UINT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 16, 16, 1, 1, 1, &flags}};
     frame.materials.resize(hero.parts[0].materials.size() * 24);
-    for (size_t i = 0; i < hero.parts[0].materials.size(); ++i) frame.materials[i * 24] = 0x3c00;
+    for (size_t i = 0; i < hero.parts[0].materials.size(); ++i) {
+        const auto record=msm2MaterialGpu(hero.parts[0].materials[i].data,Msm2MaterialSettings::Defaults());
+        std::copy(record.begin(),record.end(),frame.materials.begin()+24*i);
+    }
     frame.objects.resize(32), frame.dynamics.resize(12);
     frame.objects[0] = frame.objects[5] = frame.objects[10] = bits(1);
     frame.objects[12] = frame.objects[13] = frame.objects[14] = bits(1);
