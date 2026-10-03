@@ -655,8 +655,8 @@ styleR9; CALL-site stack+20x,+28y,+30width,+38height,+40parent,+48menu,
 parameter are null, module is the owned executable module. Creation requires
 real PlatformWindow ownership on the UI executor and guest WndProc1f435f0
 delivery on the requesting serialized guest thread. Merely returning an SDL
-pointer omits required native callbacks: WM_CREATE uses CREATESTRUCTW width+30
-and height+48 in the translated window manager. UI callbacks must not dispatch
+pointer omits required native callbacks: WM_CREATE reads CREATESTRUCTW style+30
+and extendedStyle+48 into the translated window manager (width+24,height+20). UI callbacks must not dispatch
 guest code while holding the UI executor/guest scheduler locks.
 
 Reference protocol probe records visible overlapped/popup classes and57 synchronous
