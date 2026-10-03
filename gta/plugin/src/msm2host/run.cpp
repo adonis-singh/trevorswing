@@ -172,7 +172,7 @@ struct HostRun::Impl::ProcEnv final : st::RunProcEnv {
     Impl& m;
     explicit ProcEnv(Impl& i) : m(i) {}
     bool HasGraph() override { return true; }
-    uint32_t GraphU(uint32_t hash) override { return __builtin_bit_cast(uint32_t, m.graph.Var(hash)); }
+    uint32_t GraphU(uint32_t hash) override { return m.graph.Tag(hash); }
     void GraphTag(uint32_t hash, uint32_t v) override { m.graph.SetTag(hash, v); }
     void GraphInt(uint32_t hash, int32_t v) override { m.graph.SetVarInt(hash, v); }
     void GraphFloat(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
