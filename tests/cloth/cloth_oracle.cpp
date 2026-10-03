@@ -1,7 +1,7 @@
 // Oracle of MSM2's suit cloth: a suit's msm2::cloth::Rig (Havok Cloth 2020.2 and Insomniac's cloth system around
 // it) on the bind pose under a moving root, built and stepped at 60 Hz by the exe's own code. Needs the game files.
 //
-//   cloth_oracle [--frames N] [--trace FILE [--trace-from RVAS] | --lifted] [suit model | --take DIR]
+//   cloth_oracle [--frames N] [--warmup] [--trace FILE [--trace-from RVAS] | --lifted] [suit model | --take DIR]
 //
 // --trace FILE: single-steps every exe call and writes the executed instruction RVAs (hex, one per line), for
 // re/lift_msm2.py --executed, and to FILE.edges every non-sequential step "from to" (indirect call targets).
@@ -285,14 +285,14 @@ msm2::cloth::Calls exeCalls() {
 }
 
 // A suit's cloth rig, moved by the bind pose under rootAt at 60 Hz, or by a cloth take's joints, root, record roots
-// and dt (from its record's values), with the hero's wind from the root's motion (RootWind).
+// and dt (from its record's values). Synthetic motion uses RootWind; takes use their recorded sources.
 struct Suit {
   std::vector<float> bind, joints, input;  // input: the joints before the frame's step
   const ClothTake* take;
   std::unique_ptr<msm2::cloth::Rig> rig;
   std::unique_ptr<RootWind> wind;
   Suit(const msm2::cloth::Calls& calls, const msm2::assets::Dat1& d, const std::vector<float>& bindJoints,
-       const ClothTake* t)
+       const ClothTake* t, bool warmup)
       : bind(bindJoints), joints(bindJoints), take(t) {
     const std::array<float, 16> r0 = root(rootAt(0));
     if (take) {
@@ -300,8 +300,10 @@ struct Suit {
       if (j.size() != joints.size() * 4) std::abort();
       std::memcpy(joints.data(), j.data(), j.size());
     }
+    auto config = take ? take->config() : msm2::cloth::Config{};
+    if (!take && warmup) config.flags = 0x88;  // creation config of dev/cloth-arachknight2
     rig = std::make_unique<msm2::cloth::Rig>(calls, d, joints.data(), joints.size() / 16,
-                                             take ? takeRoot(0) : r0.data(), take ? take->config() : msm2::cloth::Config{});
+                                          take ? takeRoot(0) : r0.data(), config);
     wind = std::make_unique<RootWind>(take ? takeRoot(0) : r0.data());
   }
   static std::array<float, 16> root(const Mat& m) {
@@ -397,13 +399,14 @@ void onFault(int sig, siginfo_t* si, void* uc) {
 int main(int argc, char** argv) {
   std::string model = "characters/hero/hero_peterparker/hero_peterparker.model", tracePath, watchPath, takeDir;
   int frames = -1;
-  bool lifted = false;
+  bool lifted = false, warmup = false;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
     if (a == "--frames") frames = std::atoi(argv[++k]);
     else if (a == "--trace") tracePath = argv[++k];
     else if (a == "--trace-from") watchPath = argv[++k];
     else if (a == "--lifted") lifted = true;
+    else if (a == "--warmup") warmup = true;
     else if (a == "--take") takeDir = argv[++k];
     else model = a;
   }
@@ -509,11 +512,11 @@ int main(int argc, char** argv) {
     }
     std::fclose(f);
   }
-  Suit ex(exeCalls(), d, bind, take);
+  Suit ex(exeCalls(), d, bind, take, warmup);
   std::unique_ptr<Suit> lw;
   if (lifted) {
     msm2::hcl::setImage(msm2::loadImage(std::string(std::getenv("HOME")) + "/Games/MSM2"));
-    lw = std::make_unique<Suit>(msm2::cloth::lifted(), d, bind, take);
+    lw = std::make_unique<Suit>(msm2::cloth::lifted(), d, bind, take, warmup);
   }
   for (int frame = 0; frame < frames; frame++) {
     const size_t tasks = ex.step(frame);
