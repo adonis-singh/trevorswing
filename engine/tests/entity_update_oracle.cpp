@@ -22,7 +22,11 @@
 
 extern "C" {
 uint64_t entityNativeTarget=0,entityStackRsp=0,entityHostRsp=0;
-LiftCpu entityInputCpu{},entityOutputCpu{},entityLeafCpu{};
+LiftCpu entityInputCpu{},entityOutputCpu{};
+struct alignas(16) EntityLeafEvent {LiftCpu cpu;uint64_t target;};
+static_assert(sizeof(EntityLeafEvent)==400);
+std::array<EntityLeafEvent,32> entityLeafEvents{};
+uint64_t entityLeafCursor=0,entityLeafSavedR11=0,entityLeafTagAddress=0;
 uint64_t entityLeafCalls=0,entityLeafReturn=0,entityLeafTouch=0;
 alignas(16) std::array<uint32_t,4> entityLeafVector{};
 void entityNativeLeaf();
@@ -127,39 +131,48 @@ asm(R"ASM(
 .text
 .global entityNativeLeaf
 entityNativeLeaf:
-movdqu %xmm0,entityLeafCpu+0(%rip)
-movdqu %xmm1,entityLeafCpu+16(%rip)
-movdqu %xmm2,entityLeafCpu+32(%rip)
-movdqu %xmm3,entityLeafCpu+48(%rip)
-movdqu %xmm4,entityLeafCpu+64(%rip)
-movdqu %xmm5,entityLeafCpu+80(%rip)
-movdqu %xmm6,entityLeafCpu+96(%rip)
-movdqu %xmm7,entityLeafCpu+112(%rip)
-movdqu %xmm8,entityLeafCpu+128(%rip)
-movdqu %xmm9,entityLeafCpu+144(%rip)
-movdqu %xmm10,entityLeafCpu+160(%rip)
-movdqu %xmm11,entityLeafCpu+176(%rip)
-movdqu %xmm12,entityLeafCpu+192(%rip)
-movdqu %xmm13,entityLeafCpu+208(%rip)
-movdqu %xmm14,entityLeafCpu+224(%rip)
-movdqu %xmm15,entityLeafCpu+240(%rip)
-mov %rax,entityLeafCpu+256(%rip)
-mov %rcx,entityLeafCpu+264(%rip)
-mov %rdx,entityLeafCpu+272(%rip)
-mov %rbx,entityLeafCpu+280(%rip)
-mov %rsp,entityLeafCpu+288(%rip)
-mov %rbp,entityLeafCpu+296(%rip)
-mov %rsi,entityLeafCpu+304(%rip)
-mov %rdi,entityLeafCpu+312(%rip)
-mov %r8,entityLeafCpu+320(%rip)
-mov %r9,entityLeafCpu+328(%rip)
-mov %r10,entityLeafCpu+336(%rip)
-mov %r11,entityLeafCpu+344(%rip)
-mov %r12,entityLeafCpu+352(%rip)
-mov %r13,entityLeafCpu+360(%rip)
-mov %r14,entityLeafCpu+368(%rip)
-mov %r15,entityLeafCpu+376(%rip)
+mov %r11,entityLeafSavedR11(%rip)
+mov entityLeafCursor(%rip),%r11
+movdqu %xmm0,0(%r11)
+movdqu %xmm1,16(%r11)
+movdqu %xmm2,32(%r11)
+movdqu %xmm3,48(%r11)
+movdqu %xmm4,64(%r11)
+movdqu %xmm5,80(%r11)
+movdqu %xmm6,96(%r11)
+movdqu %xmm7,112(%r11)
+movdqu %xmm8,128(%r11)
+movdqu %xmm9,144(%r11)
+movdqu %xmm10,160(%r11)
+movdqu %xmm11,176(%r11)
+movdqu %xmm12,192(%r11)
+movdqu %xmm13,208(%r11)
+movdqu %xmm14,224(%r11)
+movdqu %xmm15,240(%r11)
+mov %rax,256(%r11)
+mov %rcx,264(%r11)
+mov %rdx,272(%r11)
+mov %rbx,280(%r11)
+mov %rsp,288(%r11)
+mov %rbp,296(%r11)
+mov %rsi,304(%r11)
+mov %rdi,312(%r11)
+mov %r8,320(%r11)
+mov %r9,328(%r11)
+mov %r10,336(%r11)
+mov %r12,352(%r11)
+mov %r13,360(%r11)
+mov %r14,368(%r11)
+mov %r15,376(%r11)
+mov entityLeafSavedR11(%rip),%rax
+mov %rax,344(%r11)
+mov entityLeafTagAddress(%rip),%rax
+mov (%rax),%eax
+mov %rax,384(%r11)
+add $400,%r11
+mov %r11,entityLeafCursor(%rip)
 incq entityLeafCalls(%rip)
+mov entityLeafSavedR11(%rip),%r11
 mov entityLeafTouch(%rip),%rax
 movb $0x3e,(%rax)
 movdqu entityLeafVector(%rip),%xmm0
@@ -443,24 +456,29 @@ int vehicleAiRegistersOracle() {
 }
 
 int worldCallbacksOracle() {
-    constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0,0xc7f350};
-    constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0,0x20};
+    constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0,0xc7f350,0xc7f5d0};
+    constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0,0x20,0xe0};
     std::array<std::array<uint8_t,0xe0>,std::size(roots)> original{};
     for(unsigned i=0;i<std::size(roots);++i)std::memcpy(original[i].data(),(void*)G(roots[i]),sizes[i]);
-    const auto leaf=G(0x3200000);
-    for(unsigned i=0;i<16;++i)if(rd<uint8_t>(leaf+i)) {std::fprintf(stderr,"world callback controlled code span is not zero\n");return 2;}
-    // RIP-indirect jump preserves every native input register, unlike a MOV RAX trampoline.
-    wr<uint16_t>(leaf,0x25ff);wr<uint32_t>(leaf+2,0);wr<uint64_t>(leaf+6,reinterpret_cast<uint64_t>(&entityNativeLeaf));
-    const auto helper=G(0x15dd0f0);
-    wr<uint16_t>(helper,0x25ff);wr<uint32_t>(helper+2,0);wr<uint64_t>(helper+6,reinterpret_cast<uint64_t>(&entityNativeLeaf));
-    const auto managerTail=G(0x1afe150);
-    wr<uint16_t>(managerTail,0x25ff);wr<uint32_t>(managerTail+2,0);
-    wr<uint64_t>(managerTail+6,reinterpret_cast<uint64_t>(&entityNativeLeaf));
+    const auto leaf=G(0x3200000),helper=G(0x15dd0f0),managerTail=G(0x1afe150),query=G(0x787030);
+    entityLeafTagAddress=G(0x3200ff0);
+    for(unsigned i=0;i<32;++i)if(rd<uint8_t>(leaf+i)) {std::fprintf(stderr,"world callback controlled code span is not zero\n");return 2;}
+    for(unsigned i=0;i<4;++i)if(rd<uint8_t>(entityLeafTagAddress+i))return 2;
+    // Each controlled callee writes its RVA to a private fixture marker without changing CPU inputs.
+    // RIP-indirect jump then preserves all registers for the ordered fullCPU event recorder.
+    for(const auto target:{leaf,helper,managerTail,query}) {
+        wr<uint16_t>(target,0x05c7);
+        wr<int32_t>(target+2,int32_t(entityLeafTagAddress-(target+10)));
+        wr<uint32_t>(target+6,uint32_t(liftCode(target)));
+        wr<uint16_t>(target+10,0x25ff);wr<uint32_t>(target+12,0);
+        wr<uint64_t>(target+16,reinterpret_cast<uint64_t>(&entityNativeLeaf));
+    }
     struct alignas(16) Heap {
         std::array<uint8_t,0x120> manager{};
-        std::array<uint8_t,0x70> componentLink{};std::array<uint8_t,0x200> component{};
+        std::array<uint8_t,0x70> componentLink{};std::array<uint8_t,0x380> component{};
         std::array<uint8_t,0x1800> entity{};std::array<uint8_t,0xd20> intelligence{};
-        std::array<uint64_t,0x3c0/8> vtable{};std::array<uint32_t,4> context{};
+        std::array<uint64_t,0x3c0/8> vtable{};std::array<uint32_t,0x380/4> context{};
+        std::array<uint64_t,514> firstReferences{};std::array<uint64_t,18> secondReferences{};
     } heap;
     std::memset(&heap,0xa5,sizeof heap);
     const auto entity=reinterpret_cast<uint64_t>(heap.entity.data());
@@ -471,26 +489,25 @@ int worldCallbacksOracle() {
     alignas(16) std::array<uint8_t,4096> stack{};
     const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
     struct Service final:tse::traffic::TrafficServices {
-        uint64_t target=0,calls=0;LiftCpu input{};
+        std::vector<EntityLeafEvent> events;
         void call(LiftCpu& cpu,uint64_t at,bool import) final {
             if(import)std::abort();
-            if(at==G(0x1afe900)) {
-                // Canonical initialized-cache getter executes unchanged, including its guest stack writes.
+            if(at==G(0x1afe900)||at==G(0x33e90)) {
+                // Reuse the canonical cached getter and already-held-reference path, including guest stack writes.
                 tse::boot::CallbackRegisters r;
                 std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
                 tse::boot::runCallback(cpu.g[4],at,r);
                 std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);return;
             }
-            if(at!=target)std::abort();
-            input=cpu;++calls;wr<uint8_t>(entityLeafTouch,0x3e);
+            if(at!=G(0x3200000)&&at!=G(0x15dd0f0)&&at!=G(0x1afe150)&&at!=G(0x787030))std::abort();
+            events.push_back({cpu,liftCode(at)});wr<uint8_t>(entityLeafTouch,0x3e);
             cpu.g[0]=entityLeafReturn;std::memcpy(&cpu.x[0],entityLeafVector.data(),16);
         }
     } service;
-    service.target=leaf;
 #ifdef TSE_BOOT_WORLD_FRAME
     struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
     tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
-    for(const auto target:{leaf,helper,managerTail})tse::boot::setExternalCallback(target,[&service,target](tse::boot::CallbackRegisters& r) {
+    for(const auto target:{leaf,helper,managerTail,query})tse::boot::setExternalCallback(target,[&service,target](tse::boot::CallbackRegisters& r) {
         LiftCpu cpu;std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
         service.call(cpu,target,false);
         std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
@@ -499,7 +516,7 @@ int worldCallbacksOracle() {
     tse::traffic::TrafficServiceScope services(service);
 #endif
     std::mt19937_64 random(0xc7f560c7f950ull);
-    uint64_t checks=0,bad=0,calls=0;std::array<uint64_t,std::size(roots)> coverage{};
+    uint64_t checks=0,bad=0,calls=0,references=0;std::array<uint64_t,std::size(roots)> coverage{};
     for(unsigned routine=0;routine<std::size(roots);++routine)for(unsigned trial=0;trial<20000;++trial) {
         heap.entity[0x2f]=uint8_t(random());heap.entity[0xd8]=uint8_t(random());heap.entity[0xde]=uint8_t(random());
         wr<uint16_t>(entity+0xda,trial%4?uint16_t(random()):6);
@@ -518,15 +535,26 @@ int worldCallbacksOracle() {
         const auto historyBefore=rd<std::array<uint8_t,16>>(G(0x47a2fa8));
         wr<uint64_t>(G(0x4811c58),reinterpret_cast<uint64_t>(heap.manager.data()));
         const auto managerBefore=rd<std::array<uint8_t,16>>(G(0x4811c50));
-        service.target=routine==7?helper:routine==8?managerTail:leaf;
+        heap.entity[0x28]=uint8_t(random()%9);
+        wr<uint64_t>(entity+0xd0,trial%5?component:0);wr<uint64_t>(component,reinterpret_cast<uint64_t>(heap.vtable.data()));
+        heap.component[0x4b]=uint8_t(trial%3);
+        const int32_t firstCounts[]={-1,0,1,510,511,512,0x7fffffff};
+        const int32_t secondCounts[]={-1,0,1,14,15,16,0x7fffffff};
+        // Guard slots permit the native signed -1 index; every selected reference already owns this actor.
+        heap.firstReferences.fill(entity);heap.secondReferences.fill(entity);
+        wr<uint64_t>(reinterpret_cast<uint64_t>(heap.context.data()),reinterpret_cast<uint64_t>(heap.firstReferences.data()+1));
+        wr<uint64_t>(reinterpret_cast<uint64_t>(heap.context.data())+0x10,reinterpret_cast<uint64_t>(heap.secondReferences.data()+1));
+        heap.context[2]=uint32_t(firstCounts[trial%std::size(firstCounts)]);
+        heap.context[6]=uint32_t(secondCounts[(trial/7)%std::size(secondCounts)]);
         const auto beforeHeap=heap;
         for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
         entityInputCpu.g[4]=rsp;entityInputCpu.g[1]=entity;entityInputCpu.g[2]=reinterpret_cast<uint64_t>(heap.context.data());
-        entityLeafReturn=random();entityLeafCalls=0;entityNativeTarget=G(roots[routine]);
+        entityLeafReturn=random();entityLeafCalls=0;entityLeafEvents={};
+        entityLeafCursor=reinterpret_cast<uint64_t>(entityLeafEvents.data());entityNativeTarget=G(roots[routine]);
         stack.fill(0xa5);entityCpuInvoke();entityOutputCpu.g[4]-=8;
-        const auto expectedCpu=entityOutputCpu,expectedCallCpu=entityLeafCpu;
+        const auto expectedCpu=entityOutputCpu;const auto expectedEvents=entityLeafEvents;
         const auto expectedCalls=entityLeafCalls;const auto expectedHeap=heap;const auto expectedStack=stack;
-        heap=beforeHeap;service.calls=0;LiftCpu cpu=entityInputCpu;
+        heap=beforeHeap;service.events.clear();LiftCpu cpu=entityInputCpu;
 #ifdef TSE_BOOT_WORLD_FRAME
         tse::boot::CallbackRegisters registers;
         std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
@@ -537,14 +565,18 @@ int worldCallbacksOracle() {
 #endif
         const bool registersSame=!std::memcmp(&expectedCpu,&cpu,sizeof cpu);
         const bool heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap),stackSame=stack==expectedStack;
-        const bool serviceSame=service.calls==expectedCalls && (!expectedCalls||!std::memcmp(&expectedCallCpu,&service.input,sizeof cpu));
+        bool serviceSame=service.events.size()==expectedCalls;
+        if(expectedCalls>expectedEvents.size())return 2;
+        for(unsigned i=0;i<service.events.size()&&i<expectedCalls;++i)
+            serviceSame&=service.events[i].target==expectedEvents[i].target && !std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
+        if(routine==9)references+=expectedHeap.context[2]!=beforeHeap.context[2] || expectedHeap.context[6]!=beforeHeap.context[6];
         const bool globalsSame=stepBefore==rd<std::array<uint8_t,16>>(G(0x2e97270)) && phaseBefore==rd<std::array<uint8_t,16>>(G(0x42e4098)) && historyBefore==rd<std::array<uint8_t,16>>(G(0x47a2fa8)) && managerBefore==rd<std::array<uint8_t,16>>(G(0x4811c50));
         checks+=5;calls+=expectedCalls;coverage[routine]+=expectedCalls;
         if((!registersSame||!heapSame||!stackSame||!serviceSame||!globalsSame)&&bad++<8)
             std::printf("world callback%x case%u CPU%d heap%d stack%d service%d globals%d\n",roots[routine],trial,registersSame,heapSame,stackSame,serviceSame,globalsSame);
     }
 #ifdef TSE_BOOT_WORLD_FRAME
-    for(const auto target:{leaf,helper,managerTail})tse::boot::setExternalCallback(target,{});
+    for(const auto target:{leaf,helper,managerTail,query})tse::boot::setExternalCallback(target,{});
 #endif
     for(unsigned i=0;i<std::size(roots);++i) {
         if(std::memcmp(original[i].data(),(void*)G(roots[i]),sizes[i]))return 2;
@@ -556,7 +588,7 @@ int worldCallbacksOracle() {
 #else
         "direct required services: ",
 #endif
-        (unsigned long long)calls,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+        (unsigned long long)calls,(unsigned long long)references,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
 }
