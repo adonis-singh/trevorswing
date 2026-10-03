@@ -53,6 +53,8 @@ int main(int argc, char** argv) {
     const auto nativeRegister = reinterpret_cast<NativeRegister>(image.va(0x33f90));
     using NativeExit = void*(__attribute__((ms_abi)) *)(void*, void*, const void*, float, void*, int32_t);
     const auto nativeExit = reinterpret_cast<NativeExit>(image.va(0x1647000));
+    using NativeDestroyExit = void*(__attribute__((ms_abi)) *)(void*, uint32_t);
+    const auto nativeDestroyExit = reinterpret_cast<NativeDestroyExit>(image.va(0x16f7b50));
     tse::traffic::BootTrafficServices services;
     tse::traffic::TrafficServiceScope serviceScope(services);
     alignas(16) std::array<uint8_t, 0x2a0> allocation{}, initial{}, expected{};
@@ -223,7 +225,31 @@ int main(int argc, char** argv) {
                          (unsigned long long)i);
             return 1;
         }
+        if (i & 64) {
+            const auto entity = reinterpret_cast<uint64_t>(references.reference.data());
+            put(reinterpret_cast<void*>(exitTask + 0x160), entity);
+            nativeRegister(reinterpret_cast<void*>(entity), reinterpret_cast<void*>(exitTask + 0x160));
+        }
+        put(references.resource.data() + 0x210, uint32_t(2 + rng() % 100));
+        put(reinterpret_cast<void*>(exitTask + 0x140), resourcePresent
+            ? reinterpret_cast<uint64_t>(references.resource.data()) : uint64_t(0));
+        initialExit = exitAllocation;
+        beforeReferences = references;
+        const auto destroyExitResult = reinterpret_cast<uint64_t>(nativeDestroyExit(reinterpret_cast<void*>(exitTask), 0));
+        expectedExit = exitAllocation;
+        expectedReferences = references;
+        exitAllocation = initialExit;
+        references = beforeReferences;
+        const auto portDestroyExitResult = tse::veh::destroyExitTask(rsp, exitTask);
+        checks += 4;
+        if (destroyExitResult != exitTask || portDestroyExitResult != destroyExitResult ||
+            exitAllocation != expectedExit || references != expectedReferences ||
+            std::memcmp(&exitInput, beforeExitInput.data(), sizeof exitInput) || config != beforeConfig) {
+            std::fprintf(stderr, "exit release case%llu return/task/input/registry/config differs\n",
+                         (unsigned long long)i);
+            return 1;
+        }
     }
-    std::printf("vehicle_entry_oracle:%llu native-reference enter/release/exit cases/%llu return+guarded-task+input+registry+config checks/0\n",
+    std::printf("vehicle_entry_oracle:%llu native-reference enter/release/exit/release cases/%llu return+guarded-task+input+registry+config checks/0\n",
                 (unsigned long long)cases, (unsigned long long)checks);
 }

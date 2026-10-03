@@ -45,6 +45,9 @@ uint64_t constructExitTask(uint64_t rsp, uint64_t task, const ExitTaskInput& inp
                                      reinterpret_cast<const void*>(input.vehicle),
                                      input.parameters.data(), input.scalar4);
 }
+uint64_t destroyExitTask(uint64_t rsp, uint64_t task) {
+    return f165c0a0::destroyExitTask(rsp, reinterpret_cast<const void*>(task), 0);
+}
 uint32_t enterPre(uint64_t rsp, uint64_t task) {
     return f165d590::enterPre(rsp, reinterpret_cast<const void*>(task));
 }
