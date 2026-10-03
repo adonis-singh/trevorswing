@@ -178,3 +178,20 @@
 - Protected d6a6d0 prefix audit corrected:6a1d56 calls9511f6->70cb09 then reaches389ab2, relying
   on protection return rewrites before d6a6dd. This is not a normal leaf callback to omit. Full array
   initializer remains open, guard/source audit handed to ambient22:58. No live-world/runtime claim.
+
+## 2026-10-03 23:09: native AI-LOD registry resize
+
+- Full d93a80/f64d50 callees ported: ped24-byte and vehicle16-byte registries retain allocation growth,
+  capacity on shrink, requested used count, odd/even entry copies and native18d0 free order. Allocation
+  18b0/free18d0 remain required. Exports registered through the same BootPopulationBindings callback
+  list; protected init rootsd939c0/f64ce0 remain open. No old body existed in boot/traffic audit.
+- Shared3677ae182a62da037bcb34495e4a338f00c29149 direct+actualboot pool/config/LOD8/8PASS; each
+  LOD20k cases/18,789 allocator/free callbacks/80k heap/TLS/order/return checks0. Whole old/new storage
+  compared with original roots unmodified, controlled allocator/free; old storage poisoned by free so
+  copying before free is checked. Existing pool/config oracles retain their native counts/zero differences.
+  Evidence `lod-suite{,-detail}.log`, `ped-lod-resize.asm`, `vehicle-lod-resize.asm`; syntax and shared
+  Linux/Windows headcheckPASS. No live population/frame claim.
+- Current guest boot is serialized and handOff restores global TEB/TLS each guest turn. Concurrent guest
+  execution remains unsafe with that header. Ambient claimed thread-local TLS+actual-TEB accessor23:07;
+  regenerate only owned traffic/pool trees after published dependency, preserving vehicle-owned
+  162ca90/162b9d0 coverage. Physics owns its explicit ped TLS exports; vehicle owns BootVehicleBindings.
