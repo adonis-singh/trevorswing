@@ -326,3 +326,12 @@ seven requests/0. Bare Wine's -6 result is excluded; outer gamescope shutdown
 exits139 after complete outputs, not a successful process run. Native DLLs run
 only in probes. Latest C++ diagnostic reaches SYS_GetDriverAndBranchVersion's
 query at23a695b; startup still has not returned.
+
+GDI's adapter-memory path 1ecbb80 now runs through the host's measured D3DKMT
+open/query/statistics/close boundaries (24 requests, whole buffers, zero differences).
+LUIDs are native 3f2/3f3; handle identities are normalized because DXGI warmup changes
+native allocation numbers. Adapter CheckInterfaceSupport 146d8d uses IID248f158
+and writes driver version002300000013270f. Device ARCHITECTURE/OPTIONS5 and four
+RGBA8 MSAA queries 146e24..146f4b match the native probe. OPTIONS5 is output-only;
+zero and poisoned buffers both become {1,0,11}. COM fixture8/0. Current diagnostic
+stops on D3D12Core.dll metadata; standalone boot has not returned.

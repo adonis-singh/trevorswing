@@ -93,11 +93,18 @@ int main(int argc, char** argv) {
             feature(device, D3D12_FEATURE_D3D12_OPTIONS2, &options2, sizeof options2);
             D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5 = {0};
             feature(device, D3D12_FEATURE_D3D12_OPTIONS5, &options5, sizeof options5);
+            memset(&options5, 0xcd, sizeof options5);
+            feature(device, D3D12_FEATURE_D3D12_OPTIONS5, &options5, sizeof options5);
             D3D12_FEATURE_DATA_SHADER_CACHE cache = {0};
             feature(device, D3D12_FEATURE_SHADER_CACHE, &cache, sizeof cache);
             for (UINT f = 0; f < 119; f++) {
                 D3D12_FEATURE_DATA_FORMAT_SUPPORT s = {f < 116 ? f : f + 14};
                 feature(device, D3D12_FEATURE_FORMAT_SUPPORT, &s, sizeof s);
+            }
+            // 146e9d/146ed7/146f11/146f4b, input vectors at248f070..a0: RGBA8 MSAA.
+            for (UINT count = 1; count <= 8; count *= 2) {
+                D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS msaa = {DXGI_FORMAT_R8G8B8A8_UNORM, count, 0, 0};
+                feature(device, D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &msaa, sizeof msaa);
             }
             ID3D12Device_Release(device);
         }

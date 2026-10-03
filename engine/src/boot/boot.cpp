@@ -1410,6 +1410,10 @@ uint64_t hostNvClocks(uint64_t target, uint64_t gpu, uint64_t output) {
         fatal("boot: unmeasured NVIDIA clock query version/type");
     return static_cast<uint32_t>(-104);
 }
+constexpr const char* kInterfaceNames[]={
+        "\\\\?\\PCI#VEN_10DE&DEV_2503&SUBSYS_00000000&REV_00#00000000#{1ca05180-a699-450a-9a0c-de4fbe3ddd89}",
+        "\\\\?\\PCI#VEN_10DE&DEV_2B85&SUBSYS_00000000&REV_00#00000001#{1ca05180-a699-450a-9a0c-de4fbe3ddd89}",
+};
 // 1ecc14d/1ecc1a5 adapter GUID271a718: Wine CM list probe, two physical PCI interface names.
 void checkInterfaceQuery(uint64_t guid, uint64_t device, uint64_t flags) {
     constexpr uint8_t kGuid[]={0x80,0x51,0xa0,0x1c,0x99,0xa6,0x0a,0x45,0x9a,0x0c,0xde,0x4f,0xbe,0x3d,0xdd,0x89};
@@ -1430,17 +1434,55 @@ uint64_t hostCmInterfaceList(uint64_t guid, uint64_t device, uint64_t output, ui
     if (capacity>32768) fatal("boot: unmeasured CM interface list capacity");
     // Native clears the requested capacity first, then writes only whole names;194 succeeds without the extra NUL.
     for (uint64_t k=0;k<capacity;++k) wr<uint16_t>(output+2*k,0);
-    constexpr const char* kNames[]={
-        "\\\\?\\PCI#VEN_10DE&DEV_2503&SUBSYS_00000000&REV_00#00000000#{1ca05180-a699-450a-9a0c-de4fbe3ddd89}",
-        "\\\\?\\PCI#VEN_10DE&DEV_2B85&SUBSYS_00000000&REV_00#00000001#{1ca05180-a699-450a-9a0c-de4fbe3ddd89}",
-};
+
     uint64_t used=0;
-    for (const char* name:kNames) {
+    for (const char* name:kInterfaceNames) {
         const uint64_t n=std::strlen(name)+1;
         if (used+n>capacity) return 26;  // CR_BUFFER_SMALL, completed earlier names remain
         for (uint64_t k=0;k<n;++k) wr<uint16_t>(output+2*(used+k),static_cast<uint8_t>(name[k]));
         used+=n;
     }
+    return 0;
+}
+// Native GDI thunk probes: open assigns a handle/LUID, adapter-info70 writes7, types15/62/63 are NOT_IMPLEMENTED.
+// Opaque host handle identities; native handle numbers depend on earlier DXGI allocations.
+uint32_t gNextGdiAdapter=0x40000000;
+std::map<uint32_t,unsigned> gGdiAdapters;
+uint64_t hostGdiOpenAdapter(uint64_t target, uint64_t desc) {
+    checkTarget(target,"gdi32.dll","D3DKMTOpenAdapterFromDeviceName");
+    const std::string name=wideString(rd<uint64_t>(desc));
+    unsigned index=0;
+    while(index<std::size(kInterfaceNames) && name!=kInterfaceNames[index])++index;
+    if(index==std::size(kInterfaceNames))fatal("boot: unmeasured GDI device name");
+    const uint32_t handle=gNextGdiAdapter;
+    gNextGdiAdapter+=0x40;
+    gGdiAdapters.emplace(handle,index);
+    wr<uint32_t>(desc+8,handle);
+    wr<uint32_t>(desc+12,0x3f2+index);  // same RTX5090 LUID3f3 as native IDXGIAdapter4::GetDesc3
+    wr<uint32_t>(desc+16,0);
+    return 0;
+}
+uint64_t hostGdiQueryAdapter(uint64_t target, uint64_t desc) {
+    checkTarget(target,"gdi32.dll","D3DKMTQueryAdapterInfo");
+    if(!gGdiAdapters.count(rd<uint32_t>(desc)))fatal("boot: unknown GDI adapter query");
+    const uint32_t type=rd<uint32_t>(desc+4),size=rd<uint32_t>(desc+16);
+    const uint64_t output=rd<uint64_t>(desc+8);
+    if(!output)fatal("boot: invalid GDI query output");
+    if(type==70 && size==4) { wr<uint32_t>(output,7); return 0; }
+    if((type==15 && size==4)||(type==63 && size==40)||(type==62 && size==64)) return 0xc0000002;
+    fatal("boot: unmeasured GDI adapter query");
+}
+uint64_t hostGdiCloseAdapter(uint64_t target, uint64_t desc) {
+    checkTarget(target,"gdi32.dll","D3DKMTCloseAdapter");
+    if(!gGdiAdapters.erase(rd<uint32_t>(desc)))fatal("boot: unknown GDI adapter close");
+    return 0;  // input handle and LastError untouched
+}
+// Native QueryStatistics0 on either adapter LUID reports success but writes none of the824-byte request/result.
+uint64_t hostGdiStatistics(uint64_t target, uint64_t desc) {
+    checkTarget(target,"gdi32.dll","D3DKMTQueryStatistics");
+    const uint64_t luid=rd<uint64_t>(desc+4);
+    if(rd<uint32_t>(desc)!=0 || (luid!=0x3f2 && luid!=0x3f3))
+        fatal("boot: unmeasured GDI adapter statistics");
     return 0;
 }
 // 146ab0 chooses the Streamline proxies after 781ab0 has resolved them; the host graphics
@@ -1588,6 +1630,16 @@ uint64_t hostGetDesc3(uint64_t adapter, uint64_t desc) {
     wr<uint32_t>(desc + 0x138, 0);
     return 0;
 }
+// IDXGIAdapter::CheckInterfaceSupport at146d8d: native DXVK, IID_IDXGIDevice at248f158.
+uint64_t hostAdapterCheckInterfaceSupport(uint64_t adapter, uint64_t riid, uint64_t version) {
+    constexpr uint8_t kDxgiDevice[16] = {0xfa, 0x77, 0xec, 0x54, 0x77, 0x13, 0xe6, 0x44,
+                                         0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c};
+    checkObject(adapter, ComObject::Adapter, "AdapterCheckInterfaceSupport");
+    checkIid(riid, kDxgiDevice, "AdapterCheckInterfaceSupport");
+    if (!version) fatal("boot: missing adapter driver version output");
+    wr<uint64_t>(version, 0x002300000013270f);
+    return 0;
+}
 // D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_0, IID_ID3D12Device, device)
 uint64_t hostD3d12CreateDevice(uint64_t target, uint64_t adapter, uint64_t level, uint64_t riid, uint64_t device) {
     constexpr uint8_t kDevice[16] = {0xf1, 0x19, 0x98, 0x18, 0xb6, 0x1d, 0x57, 0x4b,
@@ -1680,10 +1732,21 @@ uint64_t hostCheckFeatureSupport(uint64_t device, uint64_t feature, uint64_t dat
     const uint32_t f = static_cast<uint32_t>(feature), n = static_cast<uint32_t>(size);
     if (f == 2) return checkFeatureLevels(data, n);
     if (f == 3) return checkFormatSupport(data, n);
+    // 146e9d..146f4b request RGBA8 MSAA counts1/2/4/8; native reports one quality level for each.
+    if (f == 4) {
+        const uint32_t count = rd<uint32_t>(data + 4);
+        if (n != 16 || rd<uint32_t>(data) != 28 ||
+            (count != 1 && count != 2 && count != 4 && count != 8) ||
+            rd<uint32_t>(data + 8) || rd<uint32_t>(data + 12))
+            fatal("boot: unmeasured MULTISAMPLE_QUALITY_LEVELS request");
+        wr<uint32_t>(data + 12, 1);
+        return 0;
+    }
     for (const FeatureAnswer& a : kFeatureAnswers) {
         if (a.feature != f) continue;
         if (n != 4 * a.out.size()) fatal("boot: CheckFeatureSupport size of feature " + std::to_string(f));
-        for (uint32_t k = 0; k < a.out.size(); ++k)
+        // OPTIONS5 is output-only:146e4d passes uninitialized stack; native zero/poison probes overwrite all12B.
+        for (uint32_t k = 0; f != 27 && k < a.out.size(); ++k)
             if (rd<uint32_t>(data + 4 * k) != (k < a.in.size() ? a.in[k] : 0))
                 fatal("boot: CheckFeatureSupport request of feature " + std::to_string(f));
         for (uint32_t k = 0; k < a.out.size(); ++k) wr<uint32_t>(data + 4 * k, a.out[k]);
@@ -2191,6 +2254,8 @@ void hostSetLastError(uint64_t error) { gLastError = static_cast<uint32_t>(error
 
 void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency) {
     gNvapiInitialized = false;
+    gGdiAdapters.clear();
+    gNextGdiAdapter=0x40000000;
     gGameDir = gtaDir;
     gUsersDir = cacheDir + "/files/users";
     std::filesystem::create_directories(gUsersDir / "steamuser/AppData/Local");

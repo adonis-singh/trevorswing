@@ -1,12 +1,14 @@
 // Prints what Wine answers to the Win32 calls of GTA's startup that boot.cpp hosts with fixed values: the registry
 // keys, the game directory's final path, volume and storage query, the processor topology and affinity, the DLL
 // and function addresses GetProcAddress returns, the administrator check and the local AppData folder.
-// Build: x86_64-w64-mingw32-gcc -O1 -o wine_probe.exe wine_probe.c -lshell32 -lole32 -luuid -ladvapi32
+// Build: x86_64-w64-mingw32-gcc -O1 -o wine_probe.exe wine_probe.c -lshell32 -lole32 -luuid -ladvapi32 -lcfgmgr32 -ldxguid
 // Run in a prefix with the reference's drive letters (dosdevices x: -> the home directory, as in the GTA prefix):
 //   WINEPREFIX=<prefix> <GE-Proton11-3>/files/bin/wine wine_probe.exe
 #define WIN32_LEAN_AND_MEAN
+#define COBJMACROS
 #include <windows.h>
 #include <cfgmgr32.h>
+#include <dxgi1_6.h>
 #include <shlobj.h>
 #include <stdio.h>
 #include <wchar.h>
@@ -312,6 +314,19 @@ static int deviceInterfaces(void) {
 
 // Layouts/prototypes: Wine windows/ddk/d3dkmthk.h; native adapter-memory helper1ecbb80.
 static int openAdapters(void) {
+    // GTA's adapter helper1ecd390 has created/queried DXGI before the GDI list in1ecbb80.
+    HMODULE dxgi=LoadLibraryA("dxgi.dll");
+    typedef HRESULT (WINAPI *CreateFactory)(UINT,const GUID*,void**);
+    CreateFactory create=(CreateFactory)GetProcAddress(dxgi,"CreateDXGIFactory2");
+    IDXGIFactory7* factory=0; IDXGIAdapter4* adapter=0; DXGI_ADAPTER_DESC3 info;
+    HRESULT hr=create(0,&IID_IDXGIFactory7,(void**)&factory);
+    if(FAILED(hr))return 4;
+    hr=IDXGIFactory7_EnumAdapterByGpuPreference(factory,0,DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,&IID_IDXGIAdapter4,(void**)&adapter);
+    if(FAILED(hr))return 4;
+    hr=IDXGIAdapter4_GetDesc3(adapter,&info);
+    printf("DXGI warmup status %lx luid %lx:%lx vendor %x device %x\n",hr,info.AdapterLuid.HighPart,info.AdapterLuid.LowPart,info.VendorId,info.DeviceId);
+    if(FAILED(hr))return 4;
+
     GUID guid={0x1ca05180,0xa699,0x450a,{0x9a,0x0c,0xde,0x4f,0xbe,0x3d,0xdd,0x89}};
     WCHAR names[32768];
     CONFIGRET cm=CM_Get_Device_Interface_ListW(&guid,0,names,32768,0);
@@ -320,8 +335,9 @@ static int openAdapters(void) {
     typedef LONG (WINAPI *Thunk)(void*);
     Thunk open=(Thunk)GetProcAddress(module,"D3DKMTOpenAdapterFromDeviceName"),
           query=(Thunk)GetProcAddress(module,"D3DKMTQueryAdapterInfo"),
-          close=(Thunk)GetProcAddress(module,"D3DKMTCloseAdapter");
-    if(!open||!query||!close)return 3;
+          close=(Thunk)GetProcAddress(module,"D3DKMTCloseAdapter"),
+          statistics=(Thunk)GetProcAddress(module,"D3DKMTQueryStatistics");
+    if(!open||!query||!close||!statistics)return 3;
     struct Open { const WCHAR* name; UINT handle; LUID luid; } desc;
     struct Query { UINT handle,type; void* data; UINT size; } request;
     UINT types[]={15,70,63,62}; UINT sizes[]={4,4,40,64};
@@ -342,9 +358,26 @@ static int openAdapters(void) {
             printf("Query index %u type %u size %u fill %u status %lx error %lu bytes",index,types[j],sizes[j],fill,result,GetLastError());
             bytes(data,sizeof data);puts("");
         }
+        for(unsigned fill=0;fill<2;++fill) {
+            BYTE data[0x328],before[0x328];memset(data,fill?0xcd:0,sizeof data);
+            UINT type=0;memcpy(data,&type,4);memcpy(data+4,&desc.luid,8);memcpy(before,data,sizeof data);
+            SetLastError(0xdeadbeef);result=statistics(data);
+            printf("Statistics index %u fill %u status %lx error %lu changed %d bytes",index,fill,result,GetLastError(),memcmp(data,before,sizeof data)!=0);
+            bytes(data,sizeof data);puts("");
+        }
         UINT handle=desc.handle;SetLastError(0xdeadbeef);
         result=close(&handle);printf("Close index %u status %lx handle %x error %lu\n",index,result,handle,GetLastError());
     }
+    // 146d8d checks the IID at GTA rdata248f158, after the GDI memory queries.
+    const GUID supportedInterface={0x54ec77fa,0x1377,0x44e6,{0x8c,0x32,0x88,0xfd,0x5f,0x44,0xc8,0x4c}};
+    for(unsigned fill=0;fill<2;++fill) {
+        LARGE_INTEGER version;memset(&version,fill?0xcd:0,sizeof version);
+        SetLastError(0xdeadbeef);
+        hr=IDXGIAdapter4_CheckInterfaceSupport(adapter,&supportedInterface,&version);
+        printf("CheckInterfaceSupport fill %u status %lx error %lu bytes",fill,hr,GetLastError());
+        bytes(&version,sizeof version);puts("");
+    }
+    IDXGIAdapter4_Release(adapter);IDXGIFactory7_Release(factory);
     puts("COMPLETE");
     return 0;
 }

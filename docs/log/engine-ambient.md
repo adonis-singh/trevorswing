@@ -483,3 +483,24 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
 - Host CM11 size/list requests/0, whole observed buffers and capacity guard checked
   (boot/interfaces-check.log); diagnostic passes list and reaches D3DKMTOpenAdapterFromDeviceName
   call1ecc32e. Adapter open/query/close probes in own prefix next. No boot return.
+
+## 10-03 16:07 Adapter memory and compatibility queries
+
+- GDI/CM metadata checkpoint 2d714ebe merged d3ae626c with Linux/Windows headcheck.
+  Native open/query/statistics/close on both CM interfaces: 24 requests / 0 host differences,
+  whole 80-byte query buffers and 824-byte statistics request/result checked. Type70 writes7;
+  types15/63/62 return STATUS_NOT_IMPLEMENTED and preserve outputs. Statistics0 returns success
+  with no writes. Open writes handle/LUID only; close preserves its input. Opaque handles are
+  normalized identities: earlier DXGI allocations change their numbers. Warming DXGI as GTA
+  does makes both opens preserve LastError; cold first-open clears it and is excluded.
+- IDXGIAdapter CheckInterfaceSupport at146d8d, IID248f158 (IDXGIDevice), writes driver version
+  002300000013270f and returns success with unchanged LastError from zero/CD buffers.
+  Device queries at146e24..146f4b reuse measured ARCHITECTURE/OPTIONS5 responses and RGBA8
+  MSAA counts1/2/4/8 (one quality level each). OPTIONS5 accepts its output-only uninitialized
+  stack buffer: native zero/CD inputs both produce {1,0,11}. Earlier zero-input validator
+  rejected the second site; removed only this unsupported input assumption. COM fixture 8/0,
+  with scalar guards and whole poisoned output buffers (adapter-com-check.log).
+- Development boot passes these sites and stops on missing D3D12Core.dll module metadata.
+  No boot return. Probes run installed DLLs in an isolated Wine prefix; runtime hosts their
+  measured contracts without executing them. Complete native outputs retained in probe/
+  {adapters-display.out,d3d_probe.display.out}; outer gamescope shutdown139 remains labeled.
