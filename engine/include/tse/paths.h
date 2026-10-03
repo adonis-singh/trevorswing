@@ -29,6 +29,9 @@ static_assert(sizeof(Region) == 0x70);
 
 constexpr uint32_t kRegionSlots = 2048;  // 1024 map cells, then 1024 island cells (CPathFind +0x4be6 selects them)
 
+// Native f4ff60 expires the 32 junction-use slots in the caller's live CPathFind; phase/timer stay in image state.
+void UpdateJunctions(uint64_t pathFind);
+
 // The regions of paths.tsc in CPathFind's slot order.
 struct PathFind {
     explicit PathFind(const std::string& pathsTsc);

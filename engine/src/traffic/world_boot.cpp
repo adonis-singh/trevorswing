@@ -9,8 +9,8 @@
 
 namespace tse::traffic {
 namespace {
-constexpr std::array<uint32_t,8> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
-    0xd6a9d0,0xf7a350,0xf03510,0xf03640};
+constexpr std::array<uint32_t,9> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
+    0xd6a9d0,0xf7a350,0xf03510,0xf03640,0xf4ff60};
 enum class PhysicsEntry { Worker, Euphoria, Ped };
 struct PhysicsCallback { uint32_t rva; PhysicsEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
