@@ -687,6 +687,36 @@ int main(int argc, char **argv) {
       check.eq_u32(gotEff.targetFlags, wantEff.targetFlags, "target",
                    7 * i + f);
       check.eq_u32(gotEff.mark, wantEff.mark, "mark", 7 * i + f);
+      if (f == 6 && c.log[0] != c.log[1] && check.failed == 0) {
+        const auto dump = [](const char *name, const void *p, size_t n) {
+          std::fprintf(stderr, "%s", name);
+          for (size_t j = 0; j < n; ++j)
+            std::fprintf(
+                stderr, " %08x",
+                get<uint32_t>(static_cast<const uint8_t *>(p) + 4 * j));
+          std::fprintf(stderr, "\n");
+        };
+        const Vec3 forward =
+            c.hasActor ? Vec3{c.actor.r[2].x, c.actor.r[2].y, c.actor.r[2].z}
+                       : Vec3{0, 0, 1};
+        Vec3 native;
+        o.fn<MSABI void (*)(Vec3 *, const Vec3 *, const Quat *)>(0x31297d0)(
+            &native, &forward, &c.root.rot);
+        const auto port = Rotate(forward, c.root.rot);
+        dump("forward", &forward, 3);
+        dump("root q", &c.root.rot, 4);
+        dump("align q", &c.d.align, 4);
+        dump("native Rotate", &native, 3);
+        dump("ported Rotate", &port, 3);
+        Mat3 nmat;
+        o.fn<MSABI void (*)(Mat3 *, const Quat *)>(0x311e450)(&nmat,
+                                                              &c.root.rot);
+        const auto pmat = QuatToMat(c.root.rot);
+        dump("native matrix", &nmat, 9);
+        dump("ported matrix", &pmat, 9);
+        dump("native log", c.log[1].data(), c.log[1].size() / 4);
+        dump("ported log", c.log[0].data(), c.log[0].size() / 4);
+      }
       check.eq_bytes(c.log[0], c.log[1], "ordered calls/message bits",
                      7 * i + f);
       if (check.failed >= 20)

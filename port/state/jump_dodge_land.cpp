@@ -100,10 +100,10 @@ void JumpDodgeLandDriverMotion(const JumpDodgeLandDriver &d,
       float((sf(a.r[1].x) * t.y + sf(a.r[0].x) * t.x) + sf(a.r[2].x) * t.z),
       float((sf(a.r[1].y) * t.y + sf(a.r[0].y) * t.x) + sf(a.r[2].y) * t.z),
       float((sf(a.r[1].z) * t.y + sf(a.r[0].z) * t.x) + sf(a.r[2].z) * t.z)};
-  if (d.alignOn &&
-      (fabs_bits(sf(d.align.x)) > sf(0.0001f) ||
-       fabs_bits(sf(d.align.y)) > sf(0.0001f) ||
-       fabs_bits(sf(d.align.z)) > sf(0.0001f) || sf(d.align.w) > sf(1.0001f)))
+  if (d.alignOn && (fabs_bits(sf(d.align.x)) > sf(0.0001f) ||
+                    fabs_bits(sf(d.align.y)) > sf(0.0001f) ||
+                    fabs_bits(sf(d.align.z)) > sf(0.0001f) ||
+                    fabs_bits(sf(d.align.w)) > sf(1.0001f)))
     facing = RotateInverse(facing, d.align);
   e.DropoffClamp(motion);
   if (e.MotionBlocked())
