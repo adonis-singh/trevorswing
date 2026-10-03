@@ -43,6 +43,10 @@ void TaskReleaseCall(LiftCpu& cpu, uint64_t routine);
 // actual TEB and native allocator/pool/TLS services; publishes encoded pool434a940/key434a948/valid434a938.
 void PedIntelligenceInit(LiftCpu& cpu, uint64_t routine);
 
+// d6a5a0 population config limits and13b9040 integer interpolation from live settings+0xa8.
+// Preserves native rounding, uint32 products and live config rereads; actual settings/TLS are required.
+void PopulationConfigInit(LiftCpu& cpu, uint64_t routine);
+
 // All run on the caller's stack: rsp is the entry stack pointer (the return address slot), as for the vehicle
 // translations (tse/vehicle.h); GTA's code stores stack addresses into heap objects (regd add 0x33f90).
 // 0xdd2140: per-frame vehicle AI update (vehicle, rdx of the ProcessControl call: low byte 1 for a full update,

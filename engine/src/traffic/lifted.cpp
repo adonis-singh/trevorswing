@@ -46,6 +46,7 @@ namespace {
 #include "lifted/f02a30.inc"
 #include "lifted/94ec30.inc"
 #include "lifted/ped_intelligence_init.inc"
+#include "lifted/population_config.inc"
 
 #include "lifted/dd2140.inc"
 #include "lifted/f7a350.inc"
@@ -80,6 +81,14 @@ void PedIntelligenceInit(LiftCpu& cpu,uint64_t routine) {
     case 0xd69050: fd69050::lift_d69050(cpu); return;
     case 0xd4e8d0: fd69050::lift_d4e8d0(cpu); return;
     default: liftBadTarget(0xd69070,liftCode(routine));
+    }
+}
+
+void PopulationConfigInit(LiftCpu& cpu,uint64_t routine) {
+    switch(liftCode(routine)) {
+    case 0xd6a5a0: fd6a5a0::lift_d6a5a0(cpu); return;
+    case 0x13b9040: fd6a5a0::lift_13b9040(cpu); return;
+    default: liftBadTarget(0xd6a5bd,liftCode(routine));
     }
 }
 

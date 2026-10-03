@@ -28,17 +28,18 @@ void BootTrafficServices::call(LiftCpu& cpu,uint64_t target,bool import) {
 }
 
 BootPopulationBindings::BootPopulationBindings(TrafficServices& services) : services_(services) {
-    for (uint32_t rva:{0xf02a30,0x94ec30,0xd69050,0xd4e8d0}) {
+    for (uint32_t rva:{0xf02a30,0x94ec30,0xd69050,0xd4e8d0,0xd6a5a0,0x13b9040}) {
         const auto routine=G(rva);
         boot::setExternalCallback(routine,[routine](boot::CallbackRegisters& registers) {
             auto cpu=nativeCpu(registers);
             if(liftCode(routine)==0xd69050 || liftCode(routine)==0xd4e8d0)PedIntelligenceInit(cpu,routine);
+            else if(liftCode(routine)==0xd6a5a0 || liftCode(routine)==0x13b9040)PopulationConfigInit(cpu,routine);
             else PopulationJob(cpu,routine);
             storeCpu(registers,cpu);
         });
     }
 }
 BootPopulationBindings::~BootPopulationBindings() {
-    for (uint32_t rva:{0xf02a30,0x94ec30,0xd69050,0xd4e8d0}) boot::setExternalCallback(G(rva),{});
+    for (uint32_t rva:{0xf02a30,0x94ec30,0xd69050,0xd4e8d0,0xd6a5a0,0x13b9040}) boot::setExternalCallback(G(rva),{});
 }
 } // namespace tse::traffic
