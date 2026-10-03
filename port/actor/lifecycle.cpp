@@ -52,8 +52,8 @@ void Reset(Actor& actor,const uint32_t* id,double now) {
     write<uint64_t>(b,0);
     write<uint32_t>(b+0x10,0);
     write<uint32_t>(b+0xc,*id&0xfffff);
-    write<uint32_t>(b+0x14,0);
     const uint16_t generation=uint16_t((*id>>20)&0x7ff);
+    write<uint32_t>(b+0x14,0);
     write<uint32_t>(b+0x18,0x10001);
     write<uint16_t>(b+8,generation);
     write<uint16_t>(b+0x1c,0xffff);
