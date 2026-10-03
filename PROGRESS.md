@@ -1166,3 +1166,14 @@ control/probe-prep-complete.log; details docs/log/vehicle-runtime.md.
 Shared5323c8aea six static tube frames use the installed core/knot material graph programs, authored textures and explicit scene framebuffer input. Indexed/independently expanded/resident paths match13,271,040 colour/depth words0, with1,900–2,269 covered pixels per frame; suit regression passes and Vulkan validation is clean. Viewed `data/scratch/engine-render/world/web-draw/sheet.jpg`: white curved/linear ropes on a dark field, no character. This is core/material evidence, not knot instance rendering or Feel acceptance. Native procedural packing whole20k-case oracle passes after correcting swapped colour/UV references (failed log retained); model placement400k/78M header+dirty checks0. Details `docs/log/engine-render.md`. Persistent actual Game rope feed/frame and native previous-spline history remain pending.
 
 Shared8cef3e6c3 native core scene test passes12 Peter/Miles frames with10/13 suit meshes, one rope core on0..4 and none on5; live1/1 and snapshot8/32, warm pipeline/texture/buffer allocations0, resize/hero swap and Vulkan validation pass. Both release images exactly match independently repeated no-web scenes. Viewed native-scene/web-core/sheet.jpg: crouch/raised arm above sunny/dusk roofs with a thin white core; actual Game point feed, native previous spline, knots/cones and Feel remain open.
+
+## 2026-10-03 22:44 (anim-blend) Native suit pose API
+
+Shared78abc9536 Linux/WindowsPASS; simulation-owned SuitPose retains binding,
+cloth and current/prior matrices independently of render frequency. All264
+looks/794parts (54 cloth parts) survive source replacement/prior/heap checks.
+All21 cloth suits x600frames:174,988,800 original current/prior matrix words0;
+4/4 CTestsPASS. Full installed entity-locator oracle (including six hand hashes
+and static offsets) adds1,304,000 exact matrices; pose/root/query total2.284M/0.
+Game cloth hosting and visible suit comparison remain pending; no Feel claim.
+Evidence docs/log/anim-blend.md and scratch/anim-blend/suit-pose/summary4.json.

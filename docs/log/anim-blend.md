@@ -1307,3 +1307,48 @@ Shared643503a7 all32 testset.1003-0354 sessions completed separately:14 exitPASS
 still fails. Native layer mixing/setter fixes are published86ba02584. Bounded
 hero command emission capture is installed for the next natural/daily take;
 no unchanged replay or new game take requested. graph-set-643503a7/summary.json.
+
+## 2026-10-03 22:44 — Simulation-owned native suit poses
+
+`pose::SuitPose` owns its source Rig by installed AssetId and each ordered
+SuitLook target Rig, SkinBinding, current/prior model matrices and cloth
+instance. `Advance` runs binding and native cloth once per simulation step,
+even when rendering is skipped. PhysicsComponent configuration and initial
+gravity are explicit caller inputs; omitted subsequent gravity/wind commands
+preserve native no-write behavior. Part creation uses native Initialize and its
+helper flag before PartConfig. Actor/mirror pointers are consumed only by their
+native part modes. Game and Renderer hosting remain lead/engine-render-owned.
+
+The installed Havok section alone is not a cloth predicate: twelve body models
+have Havok data without a remap. Native365dfe3..365e000 requires both the
+hclClothContainer and remap links. This gate is now used by PartPose. New
+original traces cover no-helper settling2be0380 and the second wind slot's
+2bd776f branch; neither is skipped or replaced.
+
+Shared78abc9536 Linux/Windows PASS. CTest suit_pose_test/suit_part_pose and both
+hero pose oracles4/4PASS. All264 installed looks/794 parts (54 cloth parts)
+construct, retain exact prior matrices and restore their heap baseline after
+source-rig replacement. All21 cloth suits x300 frames x2 lifetimes compare
+174,988,800 current/prior matrix words to the original, zero differences;
+12,600 simulation frames preserve task counts and all21 native/lifted heap
+baselines. Default part CTest adds900frames/35,366,400words0. Controlled wind
+slots0/7, omitted messages, moving actor and world/root gravity cycles are
+included. This is checked API coverage, not an actual Game/render cloth claim.
+Evidence scratch/anim-blend/suit-pose/{headcheck4,oracle4,suite4}.log,
+summary4.json and per-model .4.log/.exit.
+
+The expanded original2b15fe0 locator oracle found a signed joint=-1 means the
+locator's own offset, rather than indexing the current pose. Pose::Locator now
+implements native2b160f3..2b16111. Every installed locator is checked on2000
+random command trees per hero: Peter323 (four static), Miles329 (four static),
+1,304,000 native locator matrices exact, including the six igLoc hand hashes.
+Combined pose/root/joint/hash/locator checks2,284,000/0. Native lookup and
+matrix multiplication execute unpatched; only model/instance placement is a
+fixture. Existing positive-joint queries and pose VM timing are unchanged.
+
+Landing diagnostic Land98901568 has valid root/left group bindings for both
+heroes. Peter InstancePose(.0500000007) equals actual Game current frame1832
+in all3744 matrix words, because GraphSwingAnim exposes the previous graph
+step's entity output. Frame1830 is the transition blend from the preceding
+Fall. No timing, forced tag or class change was made. Evidence
+landing-{resolution,isolated,delayed}.log; render/host acceptance remains open.
