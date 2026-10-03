@@ -3,8 +3,8 @@
 init functions run in per init type, and the update tree of every update mode (what runs each frame, in order).
 
   python3 engine/tools/gta_skeleton.py <dump> [GTA5_Enhanced.dump.exe]
-  python3 engine/tools/gta_skeleton.py <dump> --spec <out.spec>   one gta-re hook per distinct init function (regs
-                                                                    at entry: ecx is the init type)
+  python3 engine/tools/gta_skeleton.py <dump> --spec <out.spec> [system ...]   one gta-re hook per distinct init
+      function of the named systems (all when none are named); regs at entry (ecx is the init type) and at return
 
 The skeleton is .data 0x29c7b10 (vtable rva 0x248f760):
   +0x18 registered systems: array, u16 count at +0x20; 0x28-byte entries {init fn, shutdown fn, u32, u32,
@@ -69,7 +69,7 @@ def names(exe):
     return table
 
 
-def main(dump, exe, spec=None):
+def main(dump, exe, spec=None, systems=()):
     mem = GtaMemory(dump)
     base = mem.image_base
     sk = base + SKELETON
@@ -99,13 +99,16 @@ def main(dump, exe, spec=None):
         fns = {}
         for e in system:
             # no init function, the shared stub, or ret or a 2-byte jmp: shorter than MinHook's patch
-            if q(e) and q(e) - base != SHARED_STUB and pe.get_data(q(e) - base, 1)[0] not in (0xc3, 0xeb):
-                fns.setdefault(q(e) - base, label(u32(e + 0x20)).split(" ")[0])
+            nm = label(u32(e + 0x20)).split(" ")[0]
+            if (q(e) and q(e) - base != SHARED_STUB and pe.get_data(q(e) - base, 1)[0] not in (0xc3, 0xeb)
+                    and (not systems or nm in systems)):
+                fns.setdefault(q(e) - base, nm)
         with open(spec, "w") as f:
             f.write("# GTA's registered system init functions (engine/tools/gta_skeleton.py --spec; .data 0x29c7b10 +0x18):\n"
-                    "# which run, in which order and with which init type (ecx), after the hook loads.\n")
+                    "# which run, in which order and with which init type (ecx), after the hook loads.\n"
+                    + (f"# Systems: {' '.join(systems)}.\n" if systems else ""))
             for rva, nm in sorted(fns.items()):
-                f.write(f"\nhook init_{nm}_{rva:x} {rva:x}\n  pre regs\n")
+                f.write(f"\nhook init_{nm}_{rva:x} {rva:x}\n  pre regs\n  post regs\n")
         print(f"{len(fns)} init functions -> {spec}")
         return
     print(f"registered systems: {count}")
@@ -136,6 +139,6 @@ def main(dump, exe, spec=None):
 
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[2] == "--spec":
-        main(sys.argv[1], "data/gta-re/GTA5_Enhanced.dump.exe", sys.argv[3])
+        main(sys.argv[1], "data/gta-re/GTA5_Enhanced.dump.exe", sys.argv[3], sys.argv[4:])
     else:
         main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "data/gta-re/GTA5_Enhanced.dump.exe")

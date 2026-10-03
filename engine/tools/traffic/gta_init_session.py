@@ -5,7 +5,7 @@ with which init type (ecx: 1 core, 2 before map loaded, 4 after map loaded, 8 se
 Boots GTA (gta-re/session.py start under the lock owner engine-traffic) and, while boot.py walks the menus, polls the
 hook's control channel until the code at the CVehiclePopulation init 0xf02370 reads as decrypted (equal to
 GTA5_Enhanced.dump.exe), then loads gta-re/hook/specs/init.spec (engine/tools/gta_skeleton.py --spec) and records as
-data/recordings/gta/<name> until free roam; prints the recorded calls in order.
+data/recordings/gta/<name> until free roam; prints the recorded calls in order, nested per thread, with their times.
 
   python3 engine/tools/traffic/gta_init_session.py <name>
 """
@@ -59,10 +59,10 @@ def calls(rec):
             (n,) = struct.unpack_from("<H", m, p + 13)
             names[h] = bytes(m[p + 15:p + 15 + n]).decode()
         elif typ == CALL:
-            h, phase, _, _, tid, seq, frame = struct.unpack_from("<IBBHIQQ", m, p)
+            h, phase, _, _, tid, seq, frame, qpc = struct.unpack_from("<IBBHIQQQ", m, p)
             # one dump header (did, ok, kind, len, addr), then the regs Ctx: 16 xmm, then rax, rcx, ...
             rcx = struct.unpack_from("<Q", m, p + 38 + 16 + 256 + 8)[0]
-            yield names[h], tid, seq, frame, rcx
+            yield names[h], phase, tid, seq, frame, qpc, rcx
         o = p + ln
 
 
@@ -83,8 +83,17 @@ def main():
         print("stats", ctl.send("stats"), flush=True)
     finally:
         session.stop()
-    for nm, tid, seq, frame, rcx in calls(REPO / f"data/recordings/gta/{name}/rec.bin"):
-        print(f"frame {frame:6d} t{tid:<6d} {nm:40s} ecx={rcx & 0xffffffff:#x}")
+    rec = REPO / f"data/recordings/gta/{name}/rec.bin"
+    ms = struct.unpack_from("<Q", rec.read_bytes()[:24], 16)[0] / 1000
+    entry, depth = {}, {}
+    for nm, phase, tid, seq, frame, qpc, rcx in calls(rec):
+        if phase == 0:
+            entry[nm, seq] = qpc
+            print(f"frame {frame:6d} t{tid:<6d} {'  ' * depth.get(tid, 0)}{nm} type {rcx & 0xffffffff:#x}")
+            depth[tid] = depth.get(tid, 0) + 1
+        else:
+            depth[tid] -= 1
+            print(f"frame {frame:6d} t{tid:<6d} {'  ' * depth[tid]}{nm} returned after {(qpc - entry[nm, seq]) / ms:.1f} ms")
 
 
 if __name__ == "__main__":
