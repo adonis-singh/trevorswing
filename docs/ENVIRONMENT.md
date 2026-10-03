@@ -77,7 +77,7 @@ nothing it downloads can leak outside the VPN.
 
 ## Codex agents (migrated at user request 2026-10-03)
 
-Lead and workers run `codex exec` with model `gpt-6-astra` and `model_reasoning_effort="high"`, using the
+Lead and workers run `codex exec` with model `gpt-6.1-sol` and `model_reasoning_effort="xhigh"`, using the
 existing ChatGPT login. The runner ignores user config and unsets API-key environment variables to avoid
 starting unrelated MCP services or routing through paid API credentials. `tools/supervise.sh` delegates
 to `swarm/run.sh lead` (tmux `lead`); workers use `swarm/spawn.sh <name>` (tmux `swarm-<name>`).

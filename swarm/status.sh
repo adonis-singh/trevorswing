@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # List swarm agents and whether their process is alive.
 cd "$HOME/Projects/trevorswing" || exit 1
-echo 'Codex swarm: gpt-6-astra / high / ChatGPT login'
+echo 'Codex swarm: gpt-6.1-sol / xhigh / ChatGPT login'
 [ ! -e STOP ] || printf 'ROOT STOP: %s\n' "$(head -1 STOP)"
 if tmux has-session -t lead 2>/dev/null; then
   printf 'lead                   session %s\n' "$(cat .agent/codex_session_id 2>/dev/null || echo starting)"

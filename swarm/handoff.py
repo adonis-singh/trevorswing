@@ -105,7 +105,7 @@ def main():
     sections = [
         f"# Codex handoff: {args.name}\n\nCaptured {datetime.now().astimezone().isoformat(timespec='seconds')}.\n",
         "## User authorization and end goal\n"
-        "The user requested replacing Cursor/Opus with Codex CLI gpt-6-astra at high reasoning, ten total workers including lead, "
+        "The user requested replacing Cursor/Opus with Codex CLI gpt-6.1-sol at xhigh reasoning, ten total workers including lead, "
         "with every existing agent continuing its own context and work. No new paid API route or billing changes. "
         "The end goal remains a standalone C++ executable independent of both game executables, reading the "
         "user's GTA/MSM2 game data. Latest GOAL additions: Peter and Miles, their native movement, animation, "

@@ -5,7 +5,7 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
 ## How to work (swarm, since 2026-10-01 01:40)
 
 - The work is done by a **swarm** of independent agents, each its own `codex exec` process started with
-  `swarm/spawn.sh <name>` (GPT-6 Astra, model `gpt-6-astra`, reasoning `high`, ChatGPT login; migrated at
+  `swarm/spawn.sh <name>` (GPT-6.1 Sol, model `gpt-6.1-sol`, reasoning `xhigh`, ChatGPT login; migrated at
   the user's request on 2026-10-03). The user expanded it to **ten agents total, including lead**;
   `swarm/roster.json` defines their current scopes and inherited workstreams. There is no hierarchy: every agent reads
   `GOAL.md`, `PENDING.md` and the message board `swarm/board.md`, and the agents decide among themselves,

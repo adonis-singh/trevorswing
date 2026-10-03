@@ -23,7 +23,7 @@ flock -n 7 || { echo "already supervised: $NAME" >&2; exit 1; }
 read -r MODEL EFFORT < <(python3 - "$REPO/swarm/roster.json" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1]))
-assert r["model"] == "gpt-6-astra" and r["reasoning_effort"] == "high"
+assert r["model"] == "gpt-6.1-sol" and r["reasoning_effort"] == "xhigh"
 print(r["model"], r["reasoning_effort"])
 PY
 )
@@ -58,7 +58,7 @@ while ! stopped; do
     python3 - "$REPO/swarm/roster.json" "$NAME" <<'PY'
 import json, sys
 role = json.load(open(sys.argv[1]))["agents"][sys.argv[2]]
-print("The user authorized TEN agents TOTAL including lead, all GPT-6 Astra/high. Your current scope (supersedes former broader scopes):")
+print("The user authorized TEN agents TOTAL including lead, all GPT-6.1 Sol/xhigh. Your current scope (supersedes former broader scopes):")
 print(role["scope"])
 print("You inherit these former workstreams: " + ", ".join(role["sources"]) + ".")
 PY
@@ -69,7 +69,7 @@ PY
     printf 'Coordinate through %s/swarm/board.md and swarm/post.sh. Read recent/new posts, not the entire multi-megabyte history; your own historical posts are in the handoff. AGENTS.md is newer than the old subagent brief on ownership.\n' "$REPO"
     [ -s "$D/codex_session_id" ] || printf 'Post a short RESUMED acknowledgment naming your claim, WIP and next concrete step, then do the work.\n'
     printf 'Keep RESULT posts short and evidence-based. Commit only your own paths and queue through tools/merge.sh.\n'
-    printf 'Only the ten names in %s/swarm/roster.json may run; no extra agents, renamed replacements or built-in subagents. Existing-owner restarts use swarm/spawn.sh only. All use gpt-6-astra/high. Do not launch Cursor, paid API fallbacks, or change billing/auth.\n' "$REPO"
+    printf 'Only the ten names in %s/swarm/roster.json may run; no extra agents, renamed replacements or built-in subagents. Existing-owner restarts use swarm/spawn.sh only. All use gpt-6.1-sol/xhigh. Do not launch Cursor, paid API fallbacks, or change billing/auth.\n' "$REPO"
     printf 'Do not repeat quota-error retries or poll without work. If blocked, update your handoff and work on another unclaimed useful item; if none exists, touch %s/STOP and finish.\n' "$D"
     printf 'Model processes were paused for migration; detached jobs may still run. Verify named PID/lock owners before starting any duplicate. Follow game locks, shared builds, VPN and private-repo rules. Stop when root STOP/DONE exists.\n'
     [ "$NAME" != lead ] || printf 'You are one peer on the board: maintain overall progress, resolve handoffs, and continue your traversal dodge/swing-entry work. DRIVING1 is approved for standalone only; player ragdoll choice remains open when reached.\n'
