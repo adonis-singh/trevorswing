@@ -17,4 +17,7 @@ struct EnterTaskInput {
 // shadow space and five argument slots above it. Non-null references require the live native registry.
 // Does not allocate, schedule or assign the owning ped; native construction preserves those boundaries.
 uint64_t constructEnterTask(uint64_t rsp, uint64_t task, const EnterTaskInput& input);
+// Native165c0a0 releases references and clip/resource owners. The task allocation remains caller-owned;
+// release requires bound native services and must follow removal from the owning ped/task scheduler.
+void destroyEnterTask(uint64_t rsp, uint64_t task);
 }  // namespace tse::veh

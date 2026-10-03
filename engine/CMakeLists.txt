@@ -100,7 +100,7 @@ add_executable(tse_driving_task_oracle tests/driving_task_oracle.cpp ${CMAKE_CUR
 target_link_libraries(tse_driving_task_oracle tse_vehicle)
 add_test(NAME driving_task_oracle COMMAND tse_driving_task_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 add_executable(tse_vehicle_entry_oracle tests/vehicle_entry_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_vehicle_entry_oracle tse_vehicle tse_ambient)
+target_link_libraries(tse_vehicle_entry_oracle tse_vehicle tse_ambient tse_traffic_boot)
 add_test(NAME vehicle_entry_oracle COMMAND tse_vehicle_entry_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 add_executable(tse_model_handling_oracle tests/model_handling_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_model_handling_oracle tsrec tse_vehicle)
