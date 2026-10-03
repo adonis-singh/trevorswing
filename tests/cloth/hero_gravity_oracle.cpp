@@ -121,7 +121,19 @@ int main() {
         const auto result = HeroGravityUpdate(state, in);
         k.eq_u32(state.flags, component[0x50], "gravity frame flags", frames);
         k.eq_u32(result.has_value(), !writes.empty(), "gravity command/no-write", frames);
-        if (result) for (const auto& original : writes) { eq(k, *result, original, frames); ++commands; }
+        if (result) for (const auto& original : writes) {
+          if (std::memcmp(&result->source, &original.source, 12) && k.failed < 4) {
+            std::printf("frame%llu actor%d axes%d tm%d/%02x ctrl%d/%08x scales%08x/%08x Y%08x,%08x,%08x Z%08x,%08x,%08x\n",
+                (unsigned long long)frames, in.actorPresent, axes, in.tmPresent, in.tmFlags801,
+                in.controllerPresent, in.controllerFlags, std::bit_cast<uint32_t>(in.scaleY), std::bit_cast<uint32_t>(in.scaleZ),
+                std::bit_cast<uint32_t>(in.actor.r[1].x), std::bit_cast<uint32_t>(in.actor.r[1].y), std::bit_cast<uint32_t>(in.actor.r[1].z),
+                std::bit_cast<uint32_t>(in.actor.r[2].x), std::bit_cast<uint32_t>(in.actor.r[2].y), std::bit_cast<uint32_t>(in.actor.r[2].z));
+            std::printf("  got%08x,%08x,%08x original%08x,%08x,%08x\n",
+                std::bit_cast<uint32_t>(result->source.x), std::bit_cast<uint32_t>(result->source.y), std::bit_cast<uint32_t>(result->source.z),
+                std::bit_cast<uint32_t>(original.source.x), std::bit_cast<uint32_t>(original.source.y), std::bit_cast<uint32_t>(original.source.z));
+          }
+          eq(k, *result, original, frames); ++commands;
+        }
         else ++held;
         if (f == 3) {
           writes.clear();
