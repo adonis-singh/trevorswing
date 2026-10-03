@@ -1057,3 +1057,28 @@ upright/onfoot; no fall/ragdoll. Viewed nine-sheet:Trevor approaches Sultan, get
 in, then gets out and stands beside it in sunny Legion plaza. Diagnostic,noREADY.
 Raw clock-audit.json,audit.json,history.csv,queries.json,pluginCSV/native events,
 recorder replies/spec/script/video/sheet retained. Game stopped,lockfree,unitinactive.
+
+## 2026-10-03 23:52 — Native control-consumption phase qualification
+
+The624/624 clock proof checks returned PAD/watch frame identifiers and plugin
+clock start/end, not the native input-consumption stage. Frozen data resolves
+that distinction: all128 player exit-decision pre timer snapshots have actual
+fwTimer frame(+2c) = last observed XInput frame watch +1. Positive current75 at
+control-return/edge/held/timed queries is labeled recorder rows312..323 (same as
+returned Y), therefore actual consumer timer rows313..324. Input update pre
+current75 appears1..12/313..324 and post clears0: it resets the prior sample.
+No recorder or plugin timing shift inferred or implemented.
+
+Raw control-clock-observation.json includes live-vs-watch pairs,header positivity
+and true query rows. Native edge true at recorded312,timed edge324. This preserves
+the successful unforced entry/exit and exact returned PAD evidence while leaving
+hosted dt/control/forced-entry phase alignment open for host-integration. Owner
+notified before mixed-motion capture; no source-independent retry or READY.
+
+Run14 is prepared as owned harness-verify14: waits for a new completed daily
+corpus, audits sizes/frame/spec/video metadata and exclusions, precreates exact
+session-path manifest, then reuses verify_run.sh on one latest published build
+with all replay and once checks. No old-suite rerun. Structural audit of frozen
+set32 paths PASS; own process-tree STOP check PASS. Only daily610260(wait00:05)
+and this waiting unit remain live. Primary tests/testset.txt must still be
+committed through its own branch after nightly publication.
