@@ -264,3 +264,32 @@
   and update boot-created skeletonG(29c7b10),mode2 only after successfulboot::frameStack(). Current Game
   Boot maps image/timer only; no tracked runtime calls fullboot/world frame. Lead/ambient own caller and
   startup completion. Do not patch their files or substitute initialized pools/handles/snapshots.
+
+
+## 2026-10-04 00:51: live callback registration and periodic population count
+
+- Five canonical entity-physics fullCPU bindings published by85750c66d; actual boot constructor/router
+  subset8/8PASS. Entity default/borrowed TEB, path/cycle and pool/config/LOD routes retained their native
+  checks. Evidence entity-bindings-suite{,-detail}.log and pin file. Initial launcher used nonexistent
+  linux/ directory and ran no tests; entity-bindings-suite-first.log retained, corrected build/engine run.
+- Published ef7e957b52dcd3894ae2fb19ab740c656a54bf85 Linux/WindowsPASS; shared15/15 entity/registration/
+  ped-count/cycle and boot composition tests PASS. Native fed200 clears exactly32 callbacks with XMM0=0,
+  leaving deferred pointer4454570 untouched. fed280 preserves native uint32 decrement/popcount, including
+  irregular masks and slot32 on zero. FullCPU direct100k/400k checks0, registered boot100k/300k0; each
+  includes20k clears and816 zero-mask writes. Original leaf bytes remain unchanged.
+- Native d8d160 counter uses unsigned2000ms elapsed, live encoded CPed pool434a928, bitmap validity and
+  actual1091/14b9 flags; no captured pool or factory is installed. Direct20k/160k checks0, boot20k/140k0:
+  each13,332 scans,13,203 counted,10k reverse-stride cases and1,177 empty pools. Signed/zero strides,
+  uint32 clock wrap and exact period equality are checked across all CPU lanes, heap, globals and stack.
+- CPopCycle parent now executes the actual counter on both sides, retaining five controlled boundaries.
+  Direct/boot each100k/444,286 callbacks/97,143 notifications/50k scans/24,797 counted/1M checks0.
+  The earlier six-boundary544,286/700k oracle remains historical evidence, not this new composed result.
+  Six physics-owned checked slice roots additionally registered via canonical runSlicePhysics/current
+  nativeTeb:104acd0/1079b90/1003f60/13bf4f0/1074260/1ef7b50. Owner native+portable9.36M0 proof reused;
+  actual boot constructor/link tested here, no duplicate body. Required reactions104af80/13bd360 remain.
+- Logs population-counter-suite{,-detail}.log and population-counter-pin.txt retain all15 native results.
+  Native CGameWorld init c4f210 registration LEAs inventoried in world-init-registrations.json; twelve
+  unique nonnull callback roots are absent from all existing generated trees. Startup root transfer
+  requested from ambient before editing; no captured table pointers are used as a runtime substitute.
+- Full native startup, actual world/frame handles, guarded initializers and model/path residency remain
+  pending. No live population frame, complete physics frame, gameplay/Feel or row verification claim.

@@ -1517,3 +1517,15 @@ per-target1088650 and actual actor/event services remain required. The actual B6
 Game pilot still enters no dodge: TrackerMode3 rejects before RollPressed and general
 TransitionJump is not hosted. No whole-corpus,playable Dodge or Feel claim. Evidence
 scratch/lead/ground/dodge-{daily-1004,decision-coverage-oracle.log};docs/log/lead.md.
+
+## 2026-10-04 00:51 — Native world callback registration and population counter
+
+World-population published ef7e957b52dcd3894ae2fb19ab740c656a54bf85 Linux/WindowsPASS,15/15 shared tests.
+Native fed200/fed280 direct100k/400k wholeCPU/table/stack checks0, boot100k/300k0;32-slot clear leaves
+deferred pointer untouched, zero-mask slot32 and irregular masks preserved. CPopCycle d8d160 periodic
+ped-pool scan direct20k/160k checks0 and boot20k/140k0, including wrap/equality, reverse/zero stride,
+empty pool and actual bitmap/status flags. Parent direct/boot each100k/1M global/pool/position/order
+checks0 with the actual counter on both sides, five other mandatory boundaries controlled. Six checked
+physics slice callbacks reuse the owner API; prior entity bindings actualboot8/8PASS on85750c66d.
+Evidence docs/log/world-population.md and scratch/world-population/population-counter-suite{,-detail}.log.
+Native startup still pending; no complete live world/physics frame or gameplay/Feel claim.
