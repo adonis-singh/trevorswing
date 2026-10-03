@@ -354,3 +354,14 @@ board 22:14).
   were retained. Per-call logs/summary in verify-08dbd6c2; continuation log
   verify-08dbd6c2-resume.log. This verifies the captured chains; standalone
   ragdoll integration still needs placed fragments and the ped/world frame.
+
+- Finished the inherited body-array audit. check_bodies.py compares all five XML
+  definitions against veh-drive-19's complete memory dump: 3,260 32-bit words and
+  240 Boolean bytes, zero missing bytes/mismatches. Includes 1/3-DOF joint and
+  muscle settings and every loader-normalized body-part transform. Held dangle
+  alone reads 876 words/48 Boolean bytes exactly but lacks 9,728 bytes; tool
+  correctly fails incomplete coverage. A mutated XML joint limit is rejected.
+  Evidence: body-arrays-full.log, body-arrays-held.log, body-array-negative.log
+  under data/scratch/euphoria. Moved the inherited scratch helper into the
+  maintained tool; loader address/layout in its header. This audits initial asset
+  state and does not claim standalone Euphoria integration.
