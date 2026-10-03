@@ -2,7 +2,8 @@
 // clips, built by the exe's emitters and run by its AnimOps_Run 0x2921c50 (Spider-Man2.exe mapped in-process,
 // clips from its init 0x28b6a50, rig from 0x2afef60) against Commands + Run. Looping clips are sampled at t >= 0
 // (a negative frame of the modulo reads before the stream). Compares the local pose (joints,
-// mask, hashes, flags), model matrices and root motion (0x2936380, quaternion + translation) word for word.
+// mask, flags), model matrices and root motion (0x2936380, quaternion + translation) word for word.
+// Public joint hashes/queries identify matrices by the original rig table, rather than the raw sample stream.
 // Needs the game files.
 // Usage: pose_oracle [trees] [peter|miles]
 #include <algorithm>
@@ -227,12 +228,16 @@ int main(int argc, char** argv) {
     k.eq_bytes({reinterpret_cast<const uint8_t*>(rebuilt.data()), rebuilt.size() * sizeof(rebuilt[0])},
                {reinterpret_cast<const uint8_t*>(model.data() + 1), n * sizeof(model[0])},
                "matrices rebuilt from local pose", tree);
-    // Empty-only commands leave the native sampled index stream zero; the public pose identifies matrices by
-    // the original model rig metadata instead, as the renderer/joint-query API requires.
-    if (std::all_of(hashes.begin(), hashes.end(), [](uint32_t h) { return h == 0; })) {
-      const uint8_t* table;
-      std::memcpy(&table, static_cast<const uint8_t*>(exeRig) + 8, 8);
-      for (uint16_t i = 0; i < n; ++i) std::memcpy(&hashes[i], table + i * 16 + 8, 4);
+    // Native local/model arrays are remapped to rig order; the sample hashes are not. Compare every public
+    // hash query against that joint's original executable matrix, including clips, blends and Empty(0).
+    const uint8_t* table;
+    std::memcpy(&table, static_cast<const uint8_t*>(exeRig) + 8, 8);
+    for (uint16_t i = 0; i < n; ++i) {
+      std::memcpy(&hashes[i], table + i * 16 + 8, 4);
+      const auto joint = got.Joint(hashes[i]);
+      k.eq_bytes({reinterpret_cast<const uint8_t*>(&joint), sizeof joint},
+                 {reinterpret_cast<const uint8_t*>(&model[i + 1]), sizeof(model[i + 1])},
+                 "joint hash lookup", tree);
     }
     auto bytes = [](const auto& v) {
       return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(v.data()), v.size() * sizeof v[0]);

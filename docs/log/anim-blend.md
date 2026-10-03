@@ -869,3 +869,12 @@ oracle:24187790 evaluations +11765 mover samples +200000 extractor +36200 mover 
 mismatches. Logs driving_{catalog,clip_import,clip_oracle}.log under data/scratch/anim-blend. The new adaptation
 test samples each source clip at17 times and checks every mapped aim's world direction on each target rig;
 no native Peter-driving reference exists for the approved adaptation. Validation pending the shared build.
+
+## 10-03 14:07 Rig-order joint metadata
+
+The driving adapter's bind check exposed a public pose lookup error on both heroes. Native2928fa0
+remaps locals and model matrices into rig joint order, but2928e40 copies the sample hash stream without
+remapping it. Empty(0) can return nonzero sorted hashes, so the earlier all-zero fallback was insufficient.
+Run now labels every matrix from the original rig joint table; its native numeric arrays remain untouched.
+The pose oracle compares every public hash query with the corresponding original executable matrix for
+every tree. Retarget tests and native pose/root/matrix checks are running on the corrected shared build.
