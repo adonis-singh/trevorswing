@@ -388,3 +388,8 @@ exits the game.
   Trace regeneration data remains ignored under data/engine/vehicles/exec. Standalone seat/MoVE
   scheduling and driving animation integration remain open; no runtime/Feel/whole-set verification.
   Logs:data/scratch/engine-vehicle/{driving-frames-dev.log,drv_aa_vff0-port-dev.log,drv_ad_16d43c0-port-dev.log}.
+
+- Published 8cbf93a8 Linux/Windows headcheck passed. Both added callbacks repeat on that exact
+  shared tse_vehphys_replay: 1,989 calls/7,956 port-native checks/0, no missing pages or unobserved
+  paths. Native-recorded 3,978 checks/997 failures remain as above, all continuation returns match.
+  Pin/log: data/scratch/engine-vehicle/driving-frames-shared{.log,-build.txt}.
