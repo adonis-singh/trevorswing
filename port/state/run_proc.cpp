@@ -174,14 +174,14 @@ float Lean(RunProc& p, const mover::MoverStandard& m, RunProcGraphEnv& env) {
 
 // vf25 0x1300fb0: while the stop anim +0x108 plays on the layer (not looping), the rate that ends it when the
 // stop target's distance is covered at +0x138; 1 below 0.0001. Without the stop target +0x108 = 0.
-void StopRate(RunProc& p, float* rate, RunProcGraphEnv& env) {
-  if (!p.idleAnim) return;
+bool StopRate(RunProc& p, float* rate, RunProcGraphEnv& env) {
+  if (!rate || !p.idleAnim || !env.HasGraph()) return false;
   if (!env.HasStopTarget()) {
     p.idleAnim = 0;
-    return;
+    return false;
   }
   const RunLayerInst* in = env.LayerInstance();
-  if (!in || in->clip != p.idleAnim || (in->flags & 4)) return;
+  if (!in || in->clip != p.idleAnim || (in->flags & 4)) return false;
   const sf dist = env.StopDistance();
   const sf s = p.speed;
   const sf x = (sf(1e-10f) < fabs_bits(s) ? sf(1.0f) / s : sf(0.0f)) * dist;
@@ -189,6 +189,7 @@ void StopRate(RunProc& p, float* rate, RunProcGraphEnv& env) {
   const sf left = dur - dur * in->phase;
   if (!(left >= sf(0.0001f)) || !(x >= sf(0.0001f))) *rate = 1.0f;
   else *rate = float(sf(1e-10f) < fabs_bits(x) ? left / x : sf(0.0f));
+  return true;
 }
 
 // vf27 0x1301250: the slope (radians) of the mover's last move (as MoverSpeed's, scaled by the inverse time first):
@@ -324,6 +325,8 @@ void PickVariant(RunProc& p, uint32_t n, RunProcGraphEnv& env) {
 
 }  // namespace
 
+bool RunProcStopRate(RunProc& p, float* rate, RunProcGraphEnv& env) { return StopRate(p, rate, env); }
+
 void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, double clock, RunProcGraphEnv& env) {
   if (!env.HasGraph()) return;
   if (!p.requested && p.f17a) PinLayerVars(env);
@@ -388,7 +391,7 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
   const RunLayerInst* layer = env.LayerInstance();
   if (looping && layer) {
     const uint32_t cls = layer->clip;
-    if (cls != RunProcIdleAnim(p, env.AvoidFlags()) && cls != uint32_t(p.prevClip)) restart = true;
+    if (cls != env.IdleAnim(p) && cls != uint32_t(p.prevClip)) restart = true;
   }
 
   if (!p.requested || (looping && (p.variant == -1 || nearEnd))) {
@@ -399,8 +402,8 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
   if (!p.requested || restart) {
     void* linked = env.LinkedGraph();
     uint32_t clip = uint32_t(p.prevClip);
-    if (!clip) clip = RunProcIdleAnim(p, env.AvoidFlags());
-    if (env.WeaponActive()) clip = RunProcIdleAnim(p, env.AvoidFlags());
+    if (!clip) clip = env.IdleAnim(p);
+    if (env.WeaponActive()) clip = env.IdleAnim(p);
     void* inst = env.Request(clip, p.requestBlend);
     if (inst && p.prevClip) {
       env.PinTag(inst, kVarGait);
@@ -422,7 +425,7 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
         env.SetClock(inst, loops, t);
       }
     } else {
-      inst = env.Request(RunProcIdleAnim(p, env.AvoidFlags()), p.requestBlend);
+      inst = env.Request(env.IdleAnim(p), p.requestBlend);
       p.variant = -1;
     }
     if (inst) {
@@ -437,7 +440,7 @@ void RunProcGraphVars(RunProc& p, bool force, const mover::MoverStandard& m, dou
   float rate = p.prevClip != 0 && !p.prevAnimRateScale
                    ? 1.0f
                    : float(fmin_sse(fmax_sse(sf(p.speed) / rootSpeed, sf(p.minRate)), sf(1.5f)));
-  StopRate(p, &rate, env);
+  env.StopRate(p, &rate);
   env.SetRate(rate, 0);
   void* twist = env.Instance(nullptr, kMoveTwist);
   if ((p.twist < 0.5f || p.twist > 0.5f) && p.prevClip == 0 && gait == 0x588b006au) {

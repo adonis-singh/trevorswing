@@ -622,8 +622,14 @@ struct RunLayerInst {
 };
 static_assert(offsetof(RunLayerInst, phase) == 0x3f4 && offsetof(RunLayerInst, duration) == 0x400);
 
+struct RunProcGraphEnv;
+uint32_t RunProcIdleAnim(const RunProc& p, uint32_t avoidFlags);
+bool RunProcStopRate(RunProc& p, float* rate, RunProcGraphEnv& env);  // vf25 0x1300fb0
+
 // Callees of vf23; graph = [cache+0x50], inst = an anim graph instance (0x28b6720's result).
 struct RunProcGraphEnv {
+  virtual uint32_t IdleAnim(const RunProc& p) { return RunProcIdleAnim(p, AvoidFlags()); }  // vf21, JumpLand overrides
+  virtual bool StopRate(RunProc& p, float* rate) { return RunProcStopRate(p, rate, *this); }  // vf25
   virtual bool HasGraph() = 0;                       // graph non-null
   virtual uint32_t GraphU(uint32_t hash) = 0;        // 0x28cc260(graph, hash)
   virtual void GraphTag(uint32_t hash, uint32_t v) = 0;  // 0x28ce990(graph, hash, v)

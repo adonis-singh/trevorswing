@@ -55,7 +55,7 @@ float val(Rng& r, float a, float b) {
 enum Ev : uint8_t { eSteer = 1, eTag, eInt, eFloat, eRequest, ePinTag, ePinValue, eRelease, eClipFx, eRate, eRandom,
                     eInstance, eField, eSize, eLocal, eMove, eHead, eFxParam, eFxOff, eFxBegin, eFxEnd, eSound, eInit,
                     eFlags, eUnlock, eSubscribe, eBaseEnter, eWeaponMode, eHeroGraph, eBaseExit, eFxStop, eReleaseCls,
-                    eRestart };
+                    eRestart, eVirtualIdle, eVirtualStop };
 
 constexpr uint32_t kKeys[] = {0xcb86ef8f, 0xb37847ee, 0x5becae87, 0x71e819a6, 0xc9a08f92, 0xc6d5613e,
                               0xbcb74ebf, 0x8011f4c8, 0xf877c628, 0x955047ae, 0xcb342342, 0x7a248ff0,
@@ -82,6 +82,9 @@ struct Ctx {
   bool stopComp = false, hasSlopeVar = false, hasTurnVar = false;
   float slopeVar = 0, slopeRate = 0, turnVar = 0;
   float stopDist = 0;
+  bool overridden = false, overrideStop = false;
+  uint32_t overrideAnim = 0;
+  float overrideRate = 0;
   float dt = 0, dur = 0, time = 0, phase = 0, rootSpeed = 0, tis = 0;
   uint32_t rand = 0, variants = 0;
   RunVariant variant[6]{};
@@ -117,6 +120,19 @@ int g_side = 0, g_clocks = 0;
 uint32_t g_enum[kEnum];
 uint8_t* g_proc = nullptr;
 uintptr_t g_base = 0;
+
+// Exercise the exe's virtual boundaries independently of the base Run implementations.
+MSABI uint32_t s_virtualIdle(void* p) {
+  if (p != g_proc) std::abort();
+  c.add(eVirtualIdle, c.overrideAnim);
+  return c.overrideAnim;
+}
+MSABI bool s_virtualStop(void* p, float* rate) {
+  if (p != g_proc || !rate) std::abort();
+  c.addf(eVirtualStop, *rate);
+  if (c.overrideStop) *rate = c.overrideRate;
+  return c.overrideStop;
+}
 
 uint32_t instIndex(const void* p) {
   for (int s = 0; s < 2; ++s)
@@ -390,6 +406,12 @@ uint8_t* cachePtr(size_t off) {
 }
 
 struct Env : RunProcEnv {
+  uint32_t IdleAnim(const RunProc& p) override {
+    return c.overridden ? s_virtualIdle(const_cast<RunProc*>(&p)) : RunProcGraphEnv::IdleAnim(p);
+  }
+  bool StopRate(RunProc& p, float* rate) override {
+    return c.overridden ? s_virtualStop(&p, rate) : RunProcGraphEnv::StopRate(p, rate);
+  }
   bool HasGraph() override {
     void* g;
     std::memcpy(&g, g_cache + 0x50, 8);
@@ -625,6 +647,7 @@ int main(int argc, char** argv) {
   auto o_vars = o.fn<MSABI void (*)(void*, uint8_t)>(0x1300360);
   auto o_message = o.fn<MSABI void (*)(void*, void*)>(0x12ff8e0);
   auto o_idle = o.fn<MSABI uint32_t (*)(void*)>(0x1300280);
+  auto o_stop = o.fn<MSABI bool (*)(void*, float*)>(0x1300fb0);
 
   static void* procVt[0x40];
   for (auto& p : procVt) p = (void*)&std::abort;
@@ -732,6 +755,12 @@ int main(int argc, char** argv) {
     c.phase = r.chance(10) ? val(r, -1, 1) : r.uni(-0.5f, 5);
     c.rootSpeed = val(r, 0, 8), c.tis = r.chance(30) ? r.uni(0, 0.2f) : val(r, 0, 3);
     c.stopComp = r.chance(80), c.stopDist = val(r, 0, 5);
+    c.overridden = r.chance(30);
+    c.overrideAnim = uint32_t(r.next());
+    c.overrideStop = r.chance(50);
+    c.overrideRate = val(r, 0, 2);
+    procVt[0xa8 / 8] = c.overridden ? (void*)&s_virtualIdle : (void*)(o.exe.base + 0x1300280);
+    procVt[0xc8 / 8] = c.overridden ? (void*)&s_virtualStop : (void*)(o.exe.base + 0x1300fb0);
     c.hasSlopeVar = r.chance(80), c.slopeVar = val(r, -60, 60), c.slopeRate = val(r, 0, 200);
     std::memcpy(g_shared + 0xd90, &c.slopeRate, 4);
     if (r.chance(50)) p.slopeInit = 0;
@@ -898,6 +927,17 @@ int main(int argc, char** argv) {
     k.eq_bytes({g_stateTag + 0x240, 4}, {exeTag, 4}, "state tag", i);
     k.eq_bytes({c.log.data(), c.log.size()}, {exeLog.data(), exeLog.size()}, "call log", i);
     k.eq_u32(RunProcIdleAnim(p, avoidFlagsNow), exeIdle, "idle anim", i);
+    float exeRate = val(r, -1, 2), portRate = exeRate;
+    const bool nullRate = r.chance(10);
+    g_proc = reinterpret_cast<uint8_t*>(&ex), g_side = 0;
+    const bool exeStop = o_stop(&ex, nullRate ? nullptr : &exeRate);
+    g_proc = reinterpret_cast<uint8_t*>(&p), g_side = 1;
+    const bool portStop = RunProcStopRate(p, nullRate ? nullptr : &portRate, env);
+    k.eq_u32(portStop, exeStop, "base stop rate return", i);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&portRate), 4},
+               {reinterpret_cast<const uint8_t*>(&exeRate), 4}, "base stop rate output", i);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&p), sizeof p},
+               {reinterpret_cast<const uint8_t*>(&ex), sizeof ex}, "base stop rate processor", i);
     for (size_t j = 0; j < exeLog.size(); j += 5) {
       requests += exeLog[j] == eRequest, randoms += exeLog[j] == eRandom;
       sounds += exeLog[j] == eSound, moves += exeLog[j] == eMove;
