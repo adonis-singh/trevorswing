@@ -1,28 +1,53 @@
 #!/usr/bin/env bash
-# cloth_oracle on every cloth suit in re/cloth/suits.txt and every cloth take (data/recordings/dev/cloth*, --take),
-# 3 at a time, each through tools/heavy.sh.
-#   run.sh trace ORACLE    executed-RVA traces (8 frames) into data/cloth/traces/<name>.txt(.edges), for lift.sh
-#   run.sh extend ORACLE   3600 frames traced from the instructions port/cloth/hcl.inc has as unreached, merged into
-#                          data/cloth/traces/<name>.from.txt(.edges); repeat with lift.sh until nothing is new
-#   run.sh lifted ORACLE   the lifted port against the exe (3600 frames); logs in data/cloth/lifted/<name>.log
-# Prints "<name> <exit code> <last log line>" per suit or take.
+# cloth_oracle on every cloth suit and recorded cloth take, including the creation warm-up.
+# run.sh trace|extend|lifted ORACLE: traces in data/cloth/traces, comparison logs in data/cloth/lifted.
+# Synthetic suits run 3600 frames for extend/lifted; takes run to their end. Any failed case fails the command.
 set -euo pipefail
 shopt -s nullglob
 cd "$(dirname "$0")/../.."
 mode=$1 oracle=$(realpath "$2")
 case $mode in
-  trace) dir=data/cloth/traces log='$n.log' args='--frames 8 --trace $dir/$n.txt' merge=: ;;
-  extend)
-    dir=data/cloth/traces log='$n.from.log'
-    rg -o 'liftUnreached\(0x([0-9a-f]+)\)' -r '$1' port/cloth/hcl.inc | sort -u > data/cloth/unreached.txt
-    args='--frames 3600 --trace $dir/$n.new --trace-from data/cloth/unreached.txt'
-    merge='for e in "" .edges; do touch $dir/$n.from.txt$e; sort -u $dir/$n.new$e $dir/$n.from.txt$e -o $dir/$n.from.txt$e; \
-      rm $dir/$n.new$e; done' ;;
-  lifted) dir=data/cloth/lifted log='$n.log' args='--frames 3600 --lifted' merge=: ;;
+  trace|extend) dir=data/cloth/traces ;;
+  lifted) dir=data/cloth/lifted ;;
   *) echo "usage: run.sh trace|extend|lifted ORACLE" >&2; exit 2 ;;
 esac
 mkdir -p "$dir"
-export dir oracle
-xargs -P 3 -I{} bash -c "n=\$(basename {} .model); tools/heavy.sh \$oracle $args {} > \$dir/$log 2>&1; \
-  r=\$?; $merge; echo \"\$n \$r \$(tail -n 1 \$dir/$log)\"" \
-  < <(cat re/cloth/suits.txt; for t in data/recordings/dev/cloth*/rec.bin; do echo "--take $(dirname "$t")"; done)
+if [ "$mode" = extend ]; then
+  rg -o 'liftUnreached\(0x([0-9a-f]+)\)' -r '$1' port/cloth/hcl.inc | sort -u > data/cloth/unreached.txt
+fi
+run_one() {
+  local entry=$1 n status=0
+  local -a input args=(--warmup)
+  if [[ $entry == '--take '* ]]; then
+    local take=${entry#--take }
+    n=$(basename "$take")
+    input=(--take "$take")
+  else
+    n=$(basename "$entry" .model)
+    input=("$entry")
+    [ "$mode" = trace ] || args+=(--frames 3600)
+  fi
+  local log="$dir/$n.log"
+  case $mode in
+    trace) args+=(--frames 8 --trace "$dir/$n.txt") ;;
+    extend)
+      log="$dir/$n.from.log"
+      args+=(--trace "$dir/$n.new" --trace-from data/cloth/unreached.txt) ;;
+    lifted) args+=(--lifted) ;;
+  esac
+  tools/heavy.sh "$oracle" "${args[@]}" "${input[@]}" > "$log" 2>&1 || status=$?
+  if [ "$mode" = extend ] && [ "$status" -eq 0 ]; then
+    local e
+    for e in '' .edges; do
+      touch "$dir/$n.from.txt$e"
+      sort -u "$dir/$n.new$e" "$dir/$n.from.txt$e" -o "$dir/$n.from.txt$e"
+      command rm "$dir/$n.new$e"
+    done
+  fi
+  echo "$n $status $(tail -n 1 "$log")"
+  return "$status"
+}
+export mode dir oracle
+export -f run_one
+{ cat re/cloth/suits.txt; for t in data/recordings/dev/cloth*/rec.bin; do echo "--take $(dirname "$t")"; done; } |
+  xargs -d '\n' -P 3 -I{} bash -c 'run_one "$1"' _ '{}'
