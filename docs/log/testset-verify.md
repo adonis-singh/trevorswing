@@ -52,6 +52,25 @@ per-run status, runtime, PENDING status or acceptance limit changes; no Feel inf
 Evidence: scratch/testset-verify/evidence-labels/{check.json,table.txt}; runner pin selects this code
 only after it appears in a published build. The single run14 waiter remains waiting for final daily data.
 
+## 2026-10-04 01:40 — Native graph counters were absent from verifier parsing
+
+The verifier recognized checks/mismatches output but missed graph_test.cpp's final successful/total
+match/bit-exact counters. It therefore called fall_rt150n EMPTY despite explicit65 entity-pose and8
+fall-event failures. The frozen graph binary also returned0 for nine sessions whose entity-pose
+counters failed; its old exit gate did not include jointEntity.failed. The current graph source already
+has that gate, and the verifier now respects actual final counters regardless of process status.
+
+Ten exact native-graph formats, six unchanged legacy conventions and invalid-ratio rejection pass.
+Independent totals over all32 saved graph logs give63210 checks/2746 mismatches:27 FAIL/5 PASS,
+previously18 EMPTY/14 PASS. Approximate ratios, unknown counts and per-session summaries are excluded;
+multiple exact counters on one line are retained, and positive unsupported-native updates fail without
+inventing numeric mismatches. First-failure notes include the actual failed graph totals.
+
+Original results/log SHA and the historical table remain untouched; this is a parser correction,
+not a replay or runtime change. Prior coverage-only labels remain accurate for the counters they
+recognized, but graph adds one failing test category and27 failed session results. Evidence:
+scratch/testset-verify/graph-counter-parser/check.json. Fresh run14 will freeze published parser source.
+
 ## 2026-10-01 02:10 — Run 1: commit 8f200c1 (01:36), test set of 01:36 (18 sessions)
 
 Build: `build-verify/` from the working tree at 8f200c1 (clang, Release, the top-level flags

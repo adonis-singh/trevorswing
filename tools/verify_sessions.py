@@ -42,22 +42,36 @@ CAPPED = ["systemd-run", "--user", "--scope", "--quiet", "--slice=swarm.slice",
           "-p", f"MemoryMax={LIGHT_MB}M", "-p", "MemorySwapMax=0", str(HEAVY.parent / "quiet.sh")]
 CHECK = re.compile(r"(\d+) checks,? +(\d+) mismatches|(?<![\w.])(\d+)\s+inputs\s+(\d+)\s+mismatches"
                    r"|(?:inputs|checks)\s+(\d+)\s+mismatches (\d+)|(\d+) cases\b.*?(\d+) mismatches")
+# graph_test.cpp final totals use successful/total, with approximate ratios kept separately.
+GRAPH_CHECK = re.compile(r"(?<![\w.])(\d+)/(\d+)\s+(?:match|bit-exact)\b"
+                         r"|(?<![\w.])(\d+)/(\d+)\s*\(\d+ failed\b")
+GRAPH_UNSUPPORTED = re.compile(r"^animgraph: (\d+) unsupported native updates\b")
 
 
 def counts(text):
     lines = text.splitlines()
     if "== total" in (l.strip() for l in lines):
         lines = lines[[l.strip() for l in lines].index("== total") + 1:]
-    found = [(l, CHECK.search(l)) for l in lines]
-    found = [(l, m) for l, m in found if m]
-    final = [(l, m) for l, m in found if re.search(r"-> (PASS|FAIL)\s*$", l)]
+    found = []
+    unsupported = False
+    for l in lines:
+        m = CHECK.search(l)
+        if m:
+            g = [int(x) for x in m.groups() if x is not None]
+            found.append((l, g[0], g[1]))
+        elif l.startswith("animgraph:"):
+            for m in GRAPH_CHECK.finditer(l):
+                passed, total = (int(x) for x in m.groups() if x is not None)
+                if passed > total:
+                    raise ValueError("invalid graph success/total counters: " + l)
+                found.append((l, total, total - passed))
+            missing = GRAPH_UNSUPPORTED.match(l)
+            unsupported |= bool(missing and int(missing[1]))
+    final = [(l, c, mm) for l, c, mm in found if re.search(r"-> (PASS|FAIL)\s*$", l)]
     use = final or found
-    c = mm = 0
-    for _, m in use:
-        g = [x for x in m.groups() if x is not None]
-        c += int(g[0])
-        mm += int(g[1])
-    any_mism = any(int([x for x in m.groups() if x is not None][1]) for _, m in found)
+    c = sum(c for _, c, _ in use)
+    mm = sum(mm for _, _, mm in use)
+    any_mism = any(mm for _, _, mm in found) or unsupported
     return c, mm, any_mism
 
 
@@ -111,7 +125,7 @@ def run(cmd, log, cwd, mode):
         status = "PASS"
     first = [l.strip()[:220] for l in text.splitlines() if "got " in l and "want " in l or "abort" in l.lower()
              or "missing" in l or "no frame" in l or "no hook named" in l or "first difference" in l or "terminate called" in l
-             or "what():" in l][:2]
+             or "what():" in l or l.startswith("animgraph:") and counts(l)[2]][:2]
     return {"rc": rc, "status": status, "checks": c, "mismatches": mm, "sec": round(time.time() - t, 1),
             "anon_mb": peak // 1024, "mode": mode, "first": first}
 
