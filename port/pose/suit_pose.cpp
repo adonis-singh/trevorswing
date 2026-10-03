@@ -13,6 +13,14 @@ uint64_t sourceAsset(const Rig& rig) {
   if (!rig.AssetId()) throw std::invalid_argument("suit pose: source requires installed asset id");
   return rig.AssetId();
 }
+bool clothModel(const assets::Dat1& model) {
+  // 365dfe3..365e000 requires both model+150 hclClothContainer and +168 remap.
+  if (!model.Has(0xEFD92E68) || !model.Has(0x5A39FAB7)) return false;
+  const havok::Tagfile tag(model.Section(0xEFD92E68));
+  for (const auto& item : tag.items())
+    if (item.flags == 0x10 && tag.types()[item.type].name == "hclClothContainer") return true;
+  return false;
+}
 void gravity(cloth::Rig& rig, const cloth::Gravity& command) {
   rig.setGravity(command.source, command.joint, command.jointSpace);
 }
@@ -29,7 +37,7 @@ PartPose::PartPose(const Rig& source, std::vector<uint8_t> model, uint64_t asset
   bind.Finish();
   current_ = Run(bind, rig_, identity()).model;
   const bool placed = binding_.Initialize(sourceJoints, current_, SkinBinding::InitialJoints(data));
-  if (data.Has(0xEFD92E68)) {
+  if (clothModel(data)) {
     const auto config = cloth::PartConfig(physics, placed);
     cloth_ = std::make_unique<cloth::Rig>(calls, data, &current_[0].m[0][0], current_.size(),
                                         &actor.m[0][0], config);
