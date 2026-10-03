@@ -17,6 +17,7 @@ thread_local const uint8_t* entityTeb=nullptr;
 #include "optional_slice.inc"
 #include "contact_owners.inc"
 #include "fragment_state.inc"
+#include "contact_reaction.inc"
 struct ThreadScope {
     const uint8_t* prior=entityTeb;
     explicit ThreadScope(uint64_t teb) {entityTeb=reinterpret_cast<const uint8_t*>(teb);}
@@ -47,6 +48,7 @@ void runSlicePhysics(LiftCpu& cpu,uint64_t target,uint64_t teb) {
     case 0x13bf4f0:f13bf4f0::lift_13bf4f0(cpu);return;
     case 0x1074260:f1074260::lift_1074260(cpu);return;
     case 0x1ef7b50:f1ef7b50::lift_1ef7b50(cpu);return;
+    case 0x104af80:f104af80::lift_104af80(cpu);return;
     default:liftBadTarget(0,liftCode(target));
     }
 }

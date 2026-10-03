@@ -94,7 +94,9 @@ void entityWriteback(LiftCpu& cpu, uint64_t teb);
 //1034b90 accumulated impact-clear. Preserves the complete native register result.
 void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // Slice boundaries104acd0/1079b90/1003f60/13bf4f0 and their already-audited small
-// state writers1074260/1ef7b50. Remaining reaction callbacks are required native services.
+// state writers1074260/1ef7b50 and contact response104af80. The fifth response argument
+// (instance B) is at entry RSP+0x28; required virtual reactions/geometry/queue services
+// retain full CPU and stack. Remaining services, including13bd360, are mandatory.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
 } // namespace tse::physics

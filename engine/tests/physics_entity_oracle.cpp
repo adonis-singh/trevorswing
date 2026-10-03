@@ -176,7 +176,7 @@ namespace {
 uint64_t base,rootRsp;unsigned scenario,cursor,bodyCalls;uint32_t currentRoot;
 uint32_t bodyTarget(uint32_t r) {return r==0x2116df0?0x2116e00:r==0x2116fc0?0x2116fd0:r;}
 struct Site {uint32_t after,target;};
-constexpr Site sites[]={{0x104ad0e,0x1074260},{0x104ad24,0x104af80},{0x104ad9a,0x1074260},{0x104adb5,0x104af80},{0x1079bc4,0x6160},{0x1003fba,0x1ef7b50},{0x13bf545,0x13bd360},{0x13bf552,0x13bd360},{0x13bf55f,0x13bd360},{0x13bf56c,0x13bd360},{0x13bf579,0x13bd360},{0x13bf586,0x13bd360},{0x13bf593,0x13bd360},{0x13bf5a0,0x13bd360},{0x13bf5ad,0x13bd360},{0x13bf5ba,0x13bd360},{0x13bf5c7,0x13bd360},{0x13bf5d4,0x13bd360},{0x13bf5e1,0x13bd360},{0x13bf5ee,0x13bd360},{0x13bf5fb,0x13bd360},{0x13bf608,0x13bd360},{0x13bf615,0x13bd360},{0x13bf622,0x13bd360},{0x13bf62f,0x13bd360},{0x13bf63c,0x13bd360},{0x13bf649,0x13bd360},{0x13bf656,0x13bd360},{0x13bf663,0x13bd360},{0x10485da,0xc1c3b0},{0x10485eb,0xc1c3b0},{0x1079b74,0x6140},{0x1034ba5,0x1ec9220},{0x1034bcc,0x1ec9250},{0x1047f25,0x1047d90},{0x1047f44,0x13bf4f0},{0x1047f88,0xebb710},{0x1047f9f,0x241aa30},{0x1047fb5,0xebb710},{0x1047fcc,0x241aa30},{0x1047feb,0xfed690},{0x104807b,0x10485c0},{0x10480b2,0x7142e0},{0x10480cd,0x66e0},{0x10480e1,0x7142e0},{0x10480f2,0x60c0},{0x1048119,0x6ee0},{0x1048166,0x7142e0},{0x1048185,0x66e0},{0x104819d,0x7142e0},{0x10481ae,0x60c0},{0x104821b,0x6f00},{0x1048230,0x10485c0},{0x104826c,0x7142e0},{0x1048287,0x66e0},{0x104829f,0x7142e0},{0x10482b0,0x60c0},{0x1048303,0x6f20},{0x1048319,0x10485c0},{0x1048357,0x7142e0},{0x1048373,0x66e0},{0x104838b,0x7142e0},{0x104839c,0x60c0},{0x10483ed,0x6ee0},{0x104841e,0x7142e0},{0x1048439,0x66e0},{0x1048451,0x7142e0},{0x1048462,0x60c0},{0x104847e,0x2116df0},{0x1048495,0x1079b40},{0x10484fc,0x105e610},{0x1048553,0x33580},{0x1048572,0x1034b90},{0x10485a0,0x1448b0},{0x1049b46,0x241aa30},{0x1049bb9,0x1ec9220},{0x1049c40,0x1ec9250},{0x1049d2e,0xe869a0},{0x1049d43,0xdb2000},{0x1049d6a,0x76a0},{0x1049d88,0x7220},{0x1049e49,0xd45110},{0x1049ec6,0xe08af0},{0x1049f16,0xde5620},{0x1049f79,0xa15340},{0x1049fc1,0xdd2960},{0x1049ff2,0xc1c460},{0x104a003,0x61c0},{0x104a07e,0x12cd100},{0x104a0cd,0xd47b80},{0x104a16d,0xe1eae0},{0x104a19c,0xc1c3b0},{0x104a1c6,0xc1c3b0},{0x104a239,0x6120},{0x104a250,0x6120},{0x104a2f9,0x66c0},{0x104a31a,0x66c0},{0x104a397,0x61a0},{0x104a3ac,0x6180},{0x104a3e0,0xd45110},{0x104a435,0xa000},{0x104a4f2,0xe1eae0},{0x104a522,0xe1eae0},{0x104a537,0xc1c460},{0x104a548,0x61c0},{0x104a583,0xc45300},{0x104a5bd,0xc1c3b0},{0x104a5d2,0xc1c3b0},{0x104a61f,0xc45300},{0x104a65c,0xff8440},{0x104a689,0xdce9d0},{0x104a6c3,0xe1eae0},{0x104a762,0x1b450c0},{0x104a791,0x6320},{0x104a7b2,0x21187d0},{0x104a7cc,0x21134c0},{0x104a7ea,0x2112c50},{0x104a815,0x7300},{0x104a83d,0x241aa30},{0x104a99d,0x7142e0},{0x104a9b9,0x66e0},{0x104a9cd,0x7142e0},{0x104a9de,0x6160},{0x104aa0a,0x6dc0},{0x104aa47,0x6de0},{0x104aa8a,0x33e90},{0x104aaa2,0xc1c140},{0x104aaba,0x1115a50},{0x104aad7,0x2116fc0},{0x104aae0,0x1831730},{0x104aaf0,0xe53fd0},{0x104ab32,0x1b42350}};
+constexpr Site sites[]={{0x104b3b7,0x71a0},{0x104b3de,0x71a0},{0x104b471,0x1071d60},{0x104b573,0x6f40},{0x104b62b,0x6f40},{0x104b6a8,0x1035640},{0x104b6fc,0x1035640},{0x104b727,0x6120},{0x104b73a,0x2e4210},{0x104b77e,0x6120},{0x104b79b,0x2e4210},{0x104b872,0x1dbeee0},{0x104b8c6,0x1dbeee0},{0x104b8e6,0x6120},{0x104b91d,0x6120},{0x104b9a7,0x6120},{0x104b9d0,0x6120},{0x104baad,0x1071e10},{0x104bbe9,0x104bc10},{0x104bc05,0x1dc1f50},{0x104ad0e,0x1074260},{0x104ad24,0x104af80},{0x104ad9a,0x1074260},{0x104adb5,0x104af80},{0x1079bc4,0x6160},{0x1003fba,0x1ef7b50},{0x13bf545,0x13bd360},{0x13bf552,0x13bd360},{0x13bf55f,0x13bd360},{0x13bf56c,0x13bd360},{0x13bf579,0x13bd360},{0x13bf586,0x13bd360},{0x13bf593,0x13bd360},{0x13bf5a0,0x13bd360},{0x13bf5ad,0x13bd360},{0x13bf5ba,0x13bd360},{0x13bf5c7,0x13bd360},{0x13bf5d4,0x13bd360},{0x13bf5e1,0x13bd360},{0x13bf5ee,0x13bd360},{0x13bf5fb,0x13bd360},{0x13bf608,0x13bd360},{0x13bf615,0x13bd360},{0x13bf622,0x13bd360},{0x13bf62f,0x13bd360},{0x13bf63c,0x13bd360},{0x13bf649,0x13bd360},{0x13bf656,0x13bd360},{0x13bf663,0x13bd360},{0x10485da,0xc1c3b0},{0x10485eb,0xc1c3b0},{0x1079b74,0x6140},{0x1034ba5,0x1ec9220},{0x1034bcc,0x1ec9250},{0x1047f25,0x1047d90},{0x1047f44,0x13bf4f0},{0x1047f88,0xebb710},{0x1047f9f,0x241aa30},{0x1047fb5,0xebb710},{0x1047fcc,0x241aa30},{0x1047feb,0xfed690},{0x104807b,0x10485c0},{0x10480b2,0x7142e0},{0x10480cd,0x66e0},{0x10480e1,0x7142e0},{0x10480f2,0x60c0},{0x1048119,0x6ee0},{0x1048166,0x7142e0},{0x1048185,0x66e0},{0x104819d,0x7142e0},{0x10481ae,0x60c0},{0x104821b,0x6f00},{0x1048230,0x10485c0},{0x104826c,0x7142e0},{0x1048287,0x66e0},{0x104829f,0x7142e0},{0x10482b0,0x60c0},{0x1048303,0x6f20},{0x1048319,0x10485c0},{0x1048357,0x7142e0},{0x1048373,0x66e0},{0x104838b,0x7142e0},{0x104839c,0x60c0},{0x10483ed,0x6ee0},{0x104841e,0x7142e0},{0x1048439,0x66e0},{0x1048451,0x7142e0},{0x1048462,0x60c0},{0x104847e,0x2116df0},{0x1048495,0x1079b40},{0x10484fc,0x105e610},{0x1048553,0x33580},{0x1048572,0x1034b90},{0x10485a0,0x1448b0},{0x1049b46,0x241aa30},{0x1049bb9,0x1ec9220},{0x1049c40,0x1ec9250},{0x1049d2e,0xe869a0},{0x1049d43,0xdb2000},{0x1049d6a,0x76a0},{0x1049d88,0x7220},{0x1049e49,0xd45110},{0x1049ec6,0xe08af0},{0x1049f16,0xde5620},{0x1049f79,0xa15340},{0x1049fc1,0xdd2960},{0x1049ff2,0xc1c460},{0x104a003,0x61c0},{0x104a07e,0x12cd100},{0x104a0cd,0xd47b80},{0x104a16d,0xe1eae0},{0x104a19c,0xc1c3b0},{0x104a1c6,0xc1c3b0},{0x104a239,0x6120},{0x104a250,0x6120},{0x104a2f9,0x66c0},{0x104a31a,0x66c0},{0x104a397,0x61a0},{0x104a3ac,0x6180},{0x104a3e0,0xd45110},{0x104a435,0xa000},{0x104a4f2,0xe1eae0},{0x104a522,0xe1eae0},{0x104a537,0xc1c460},{0x104a548,0x61c0},{0x104a583,0xc45300},{0x104a5bd,0xc1c3b0},{0x104a5d2,0xc1c3b0},{0x104a61f,0xc45300},{0x104a65c,0xff8440},{0x104a689,0xdce9d0},{0x104a6c3,0xe1eae0},{0x104a762,0x1b450c0},{0x104a791,0x6320},{0x104a7b2,0x21187d0},{0x104a7cc,0x21134c0},{0x104a7ea,0x2112c50},{0x104a815,0x7300},{0x104a83d,0x241aa30},{0x104a99d,0x7142e0},{0x104a9b9,0x66e0},{0x104a9cd,0x7142e0},{0x104a9de,0x6160},{0x104aa0a,0x6dc0},{0x104aa47,0x6de0},{0x104aa8a,0x33e90},{0x104aaa2,0xc1c140},{0x104aaba,0x1115a50},{0x104aad7,0x2116fc0},{0x104aae0,0x1831730},{0x104aaf0,0xe53fd0},{0x104ab32,0x1b42350}};
 struct Global {uint32_t rva,size;};
 constexpr Global globals[]={{0x3d73d60,8},{0x4454660,8},{0x4efab50,16},{0x4efaba4,8},{0x3e31acc,4},{0x2e97268,4},{0x2e97270,4},{0x4469f18,8},{0x4714314,4},{0x47143b4,4},{0x47148e4,4},{0x4714944,4},{0x4714014,4},{0x47140b4,4},{0x4714824,4},{0x2e9726c,1},{0x4ef0468,8},{0x4f45dd8,8},{0x28d4b60,4},{0x28efec8,1},{0x2926200,8},{0x2927080,8},{0x2e977e0,8},{0x2e9829c,4},{0x4359a30,8},{0x4455ef0,384},{0x4468af0,4},{0x4468b00,4},{0x4468c90,32},{0x4468dd0,4},{0x44696b8,8},{0x44696c0,8},{0x44696f0,8},{0x446971d,1},{0x4469720,1},{0x4469724,4},{0x4728790,1},{0x481dd50,8},{0x481dd50,16},{0x4ef0ab8,8},{0x4f45e08,8},{0x51226fc,8}};
 struct Heap {
@@ -196,6 +196,9 @@ struct Heap {
     std::array<uint64_t,32> owners{};
     alignas(16) std::array<uint8_t,0x90> physics{};
     alignas(16) std::array<uint8_t,0x30> fragmentConfig{};
+    alignas(16) std::array<std::array<uint8_t,0x100>,2> bounds{};
+    alignas(16) std::array<std::array<std::array<float,16>,4>,2> boundTransforms{};
+    std::array<std::array<uint64_t,4>,2> boundChildren{};
     std::array<uint8_t,0x28> extraHeader{};
     std::array<std::array<uint64_t,3>,3> extras{};
     std::array<std::array<uint8_t,0x30>,32> slots{};
@@ -229,6 +232,27 @@ struct Services:tse::traffic::TrafficServices {
         for(unsigned i=0;i<heap.entities.size();++i)if(a==ptr(heap.entities[i])||a==ptr(heap.components[i])||a==ptr(heap.animation[i]))index=i;
         if(r==0x241aa30)return; // Native stack probe: caller reserves the actual bytes, RAX retained.
         c.g[0]=0;
+        if(currentRoot==0x104af80) {
+            ++bodyCalls;
+            if(r==0x71a0)c.g[0]=scenario&1; // Owner virtual468 predicate.
+            if(r==0x6120) { // Instance virtual48 type query, including ped/fragment types.
+                constexpr unsigned types[]={4,6,9,12,14,19};
+                c.g[0]=types[(scenario+(a==ptr(heap.instances[1])))%std::size(types)];
+            }
+            if(r==0x1071d60) {
+                wr<uint32_t>(a+0x30,rd<uint32_t>(a+0x30)^0x80000000u);
+                wr<uint8_t>(a+0xc7,uint8_t(rd<uint8_t>(a+0xc7)+1));
+            }
+            if(r==0x1071e10) {
+                constexpr float values[][4]={{0,0,0,0},{1,-2,3,0},{-4,5,-6,0}};
+                std::memcpy(reinterpret_cast<void*>(a),values[scenario%3],16);
+            }
+            if(r==0x2e4210)c.x[0]=simd::set_ss(scenario%3==0?0.0f:scenario%3==1?1.0f:-1.0f);
+            if(r==0x1dbeee0)wr<uint32_t>(ptr(heap.manager)+0x10,rd<uint32_t>(ptr(heap.manager)+0x10)+1);
+            if(r==0x104bc10)wr<uint32_t>(a+0xa0,rd<uint32_t>(a+0xa0)^0x80000000u);
+            if(r==0x1dc1f50)wr<uint32_t>(ptr(heap.manager)+0x14,rd<uint32_t>(ptr(heap.manager)+0x14)+1);
+            return;
+        }
         if(currentRoot==0x10485c0&&r==0xc1c3b0)c.g[0]=scenario%7?ptr(heap.components[index]):0;
         if((currentRoot==0x1079b40&&r==0x6140)||(currentRoot==0x1079b90&&r==0x6160)) {
             ++bodyCalls;
@@ -374,6 +398,38 @@ void setupLeaf(LiftCpu& input) {
         wr<uint64_t>(base+0x4454660,ptr(heap.level));wr<uint64_t>(ptr(heap.level)+0x1b0,ptr(heap.manager));
         for(unsigned j=0x180;j<0x198;++j)heap.level[j]=uint8_t(rng());
         if(currentRoot==0x1ef7b50)input.g[1]=ptr(heap.level)+0x180;
+    } else if(currentRoot==0x104af80) {
+        std::mt19937 rng(scenario^currentRoot);
+        auto m=ptr(heap.manifolds[0]);input.g[1]=m;
+        input.g[2]=scenario%7?ptr(heap.entities[0]):0;
+        input.g[8]=scenario%5?ptr(heap.entities[scenario%11==0?0:1]):0;
+        input.g[9]=ptr(heap.instances[0]);wr<uint64_t>(rootRsp+0x28,ptr(heap.instances[1]));
+        wr<uint8_t>(m+0xfc,uint8_t(scenario%5));
+        wr<uint8_t>(m+0xf8,uint8_t(scenario%6));wr<uint8_t>(m+0xf9,uint8_t((scenario/6)%6));
+        wr<uint64_t>(m+0xa0,scenario%7?ptr(heap.instances[0]):0);
+        wr<uint64_t>(m+0xa8,scenario%5?ptr(heap.instances[1]):0);
+        for(unsigned j=0;j<2;++j) {
+            auto e=ptr(heap.entities[j]),inst=ptr(heap.instances[j]),model=ptr(heap.models[j]),bound=ptr(heap.bounds[j]);
+            wr<uint8_t>(e+0x28,uint8_t(2+(scenario+j)%6));
+            wr<uint8_t>(e+0x144c,uint8_t(rng()));wr<uint8_t>(e+0x1090,uint8_t(rng()));wr<uint8_t>(e+0xc0,uint8_t(rng()));
+            wr<uint64_t>(inst,ptr(heap.vtable));wr<uint64_t>(inst+0x10,model);
+            wr<uint16_t>(inst+0x18,scenario%13==0?0xffff:3);wr<uint8_t>(inst+0x1a,uint8_t(rng()));
+            wr<uint64_t>(model+0x20,bound);wr<uint32_t>(model+0x28,scenario%3?0:0x4000000);
+            wr<uint8_t>(bound+0x10,scenario%4==j?10:3);wr<uint16_t>(bound+0xa0,4);
+            wr<uint64_t>(bound+0x70,ptr(heap.boundChildren[j]));wr<uint64_t>(bound+0x78,ptr(heap.boundTransforms[j]));
+            for(unsigned k=0;k<4;++k) {
+                heap.boundChildren[j][k]=(scenario+k)%5?ptr(heap.components[k]):0;
+                for(unsigned l=0;l<16;++l)heap.boundTransforms[j][k][l]=float(int(rng()%200)-100)/16.0f;
+            }
+            for(unsigned k=0x20;k<0x60;k+=4)wr<float>(inst+k,float(int(rng()%200)-100)/16.0f);
+        }
+        for(unsigned j=0;j<4;++j) {
+            auto point=ptr(heap.children[0][j]);wr<uint64_t>(m+0x60+j*8,point);
+            for(unsigned k=0x30;k<0xa0;k+=4)wr<float>(point+k,float(int(rng()%200)-100)/8.0f);
+            wr<float>(point+0x80,scenario%3?float(j+1):0.0f);
+            wr<uint16_t>(point+0xc4,uint16_t((scenario+j)%3));wr<uint8_t>(point+0xc6,uint8_t((scenario+j)%4!=0));
+            wr<uint8_t>(point+0xc7,uint8_t(rng()));
+        }
     } else if(currentRoot==0x13bf4f0) {
         wr<uint32_t>(base+0x3e31acc,scenario%4);wr<uint32_t>(base+0x2e97268,scenario);
         wr<uint32_t>(base+0x2e97270,scenario%3?scenario-1:scenario-32);
@@ -392,16 +448,16 @@ uint64_t G(uint64_t r){return base+r;}uint64_t liftCode(uint64_t p){return p-bas
 int main(int argc,char** argv) {
     if(argc!=2)return 2;auto image=pe::map(argv[1]);base=image.base;
     constexpr uint32_t roots[]={0x1047ef0,0x1049b30,0x2116df0,0x2116fc0,0x10485c0,0x1079b40,0x1034b90,
-        0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50};
-    std::array<std::array<uint8_t,14>,9> leafBytes{};
-    for(unsigned i=0;i<9;++i)std::memcpy(leafBytes[i].data(),reinterpret_cast<void*>(base+roots[i+4]),14);
+        0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80};
+    std::array<std::array<uint8_t,14>,10> leafBytes{};
+    for(unsigned i=0;i<10;++i)std::memcpy(leafBytes[i].data(),reinterpret_cast<void*>(base+roots[i+4]),14);
     for(auto s:sites)if(s.target!=0x1074260&&s.target!=0x1ef7b50)patch(base+bodyTarget(s.target),reinterpret_cast<uint64_t>(&entityNativeCall));
     alignas(16) static std::array<uint8_t,0x10000> stack{},hostStack{};
     entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;rootRsp=ptr(stack)+stack.size()-0x108;
     tse::traffic::TrafficServiceScope scope(services);std::mt19937_64 rng(0x1047ef01049b30);
-    uint64_t checks=0,bad=0,totalCalls=0,classTrue=0;
+    uint64_t checks=0,bad=0,totalCalls=0,classTrue=0,contactActive=0,contactQueued=0;
     std::array<uint8_t,0x60> teb{};tse::NativeTebScope actualThread(teb.data());
-    for(unsigned kind=0;kind<13;++kind)for(unsigned i=0;i<20000;++i) {
+    for(unsigned kind=0;kind<std::size(roots);++kind)for(unsigned i=0;i<20000;++i) {
         currentRoot=roots[kind];
         if(kind>=4&&i==0)std::memcpy(reinterpret_cast<void*>(base+currentRoot),leafBytes[kind-4].data(),14);
         scenario=i;setup();for(auto& b:stack)b=uint8_t(rng());
@@ -425,7 +481,10 @@ int main(int argc,char** argv) {
         auto check=[&](bool pass,const char* what){++checks;if(!pass&&bad++<8)std::printf("entity %u case%u %s differs\n",kind,i,what);};
         check(heap==expected,"heap");check(saveGlobals()==expectedGlobals,"globals");check(events==expectedEvents,"callback registers/order");check(stack==expectedStack,"whole guest stack");
         for(unsigned r=0;r<16;++r){check(actual.g[r]==entityOutput.g[r],("g"+std::to_string(r)).c_str());check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());}
-        totalCalls+=events.size();classTrue+=kind==4&&(actual.g[0]&0xff)!=0;if(bad) {
+        totalCalls+=events.size();classTrue+=kind==4&&(actual.g[0]&0xff)!=0;
+        contactActive+=currentRoot==0x104af80&&bodyCalls!=0;
+        contactQueued+=currentRoot==0x104af80&&rd<uint32_t>(ptr(heap.manager)+0x14)!=0;
+        if(bad) {
             for(size_t j=0;j<stack.size();++j)if(stack[j]!=expectedStack[j]) {std::printf("stack first difference root%+lld actual%x expected%x\n",(long long)j-(long long)(stack.size()-0x108),stack[j],expectedStack[j]);break;}
             for(size_t j=0;j<events.size()&&j<expectedEvents.size();++j)if(events[j]!=expectedEvents[j]) {
                 std::printf("event%zu target%llx/%llx after%llx\n",j,(unsigned long long)events[j].target,(unsigned long long)expectedEvents[j].target,(unsigned long long)(rd<uint64_t>(events[j].g[4])-base));
@@ -434,6 +493,7 @@ int main(int argc,char** argv) {
             return 1;
         }
     }
-    if(!classTrue)return 1;
-    std::printf("entity/slice passes+NM frame aliases:260000 calls/%llu service calls/%llu register-stack-state checks/%llu positive classifications/0 differences PASS (reaction callees controlled)\n",(unsigned long long)totalCalls,(unsigned long long)checks,(unsigned long long)classTrue);return 0;
+    if(!classTrue||!contactActive||!contactQueued)return 1;
+    std::printf("contact response: %llu active/%llu queued cases (downstream bodies controlled)\n",(unsigned long long)contactActive,(unsigned long long)contactQueued);
+    std::printf("entity/slice passes+NM frame aliases:280000 calls/%llu service calls/%llu register-stack-state checks/%llu positive classifications/0 differences PASS (reaction callees controlled)\n",(unsigned long long)totalCalls,(unsigned long long)checks,(unsigned long long)classTrue);return 0;
 }

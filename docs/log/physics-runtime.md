@@ -345,3 +345,25 @@ Parents include callback-mutated contact counts,pointers,generations and owner
 cache,fragment counter/global writes and dt exceptional values. SyntaxPASS;
 shared native+portable result pending. Fullped coverage pin da43b58bf continues
 to end despite a new turns impact stop;no prematurely passing whole-set claim.
+
+
+## 2026-10-04 00:52 — Checked slice inputs and remaining contact boundary
+
+Shared7bb36bbfe entity/slice/NM alias native+portable each260000 calls/2972652
+services/9360000 whole-register-stack-state checks0;740 positive classifiers.
+Shared85750c66d adds explicit fragment dt/config zero,negative zero,infinity,
+quiet/signalling NaNs,denormal/minnormal and signed finite edges;physics6/6PASS
+and each260k/9.36M0 retained. Evidence slice-leaves/check.log and fragment-edges/
+check.log. Six fullCPU runSlicePhysics roots handed to world-population. Required
+104af80 contact response and13bd360 optional slot body remain honest boundaries.
+
+Read-only actual exit-device-history snapshot contains11 manifolds;only one has a
+point and its FF bit8 skips104acd0 reaction. All24 optional13bd slots are inactive
+and their owner pointers null. No unchanged capture requested or inferred trigger.
+Audit update/{contact,optional}-input-audit.json. Contact104af80 own fullCPU body
+is now translated without following/duplicating downstream geometry,virtual owner
+reactions or event queue bodies. Native original oracle adds20k contact cases with
+zero/multiple points,both bound forms,owners/types and required queue services;
+allCPU/whole-stack/state compare plus mandatory positive reaction/queue coverage.
+SyntaxPASS;shared result pending. Existing1071e10 solver body is retained as the
+required service and remains partial,not silently duplicated or promoted.
