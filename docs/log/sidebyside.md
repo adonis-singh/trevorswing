@@ -563,3 +563,12 @@
   Counts, variable types, duplicate flags and missing traversal entry are checked before Game creation.
   Python syntax and diff checks pass. Shared build and the five-row seeded replay follow this commit;
   no render or acceptance claim.
+
+## 2026-10-03 12:15 — Native entry smoke and pinned spot search
+
+- a560b4d7 passed shared Linux/Windows headcheck. Five subsequent rows of both entries execute on published
+  5ef7042a without aborts: Swing137 requests0x96d8236f, WallRun218 requests0x0fb9fcee. The prior facade
+  candidate leaves WallRun at220; it is not evidence of a matching segment. Log resume/smoke.log.
+- Spot search now resolves the shared build once and saves its commit with every candidate, so a moving
+  latest symlink cannot combine different traversal versions in one ranking. Search and raw checks continue;
+  no rendering/Feel result claimed.

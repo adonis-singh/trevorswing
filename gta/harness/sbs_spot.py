@@ -91,8 +91,9 @@ ZIP_LAND_M = 0.5  # tse_game's landing after the zips, height from Peter's (lead
 LAND = {"HeroStateJumpLand", "HeroStateJumpLandIdle", "HeroStateRollLand"}
 ZIP_ENTER = 5  # msm2host/answers.h Kind::ZipEnter
 NO_DATA = -1e9
-TSE_GAME = sbs_host.HEAD_BUILD / "engine/tse_game"
-TSE_RAY = sbs_host.HEAD_BUILD / "engine/tse_ray"
+BUILD = sbs_host.HEAD_BUILD.resolve()  # One published build for every spot, even when main advances mid-search.
+TSE_GAME = BUILD / "engine/tse_game"
+TSE_RAY = BUILD / "engine/tse_ray"
 TURNS_DEG = [2.5 * i for i in range(-6, 7) if i]
 
 
@@ -255,6 +256,7 @@ def main() -> None:
     ap.add_argument("--top", type=int, default=40)
     ap.add_argument("--refine", type=int, default=16)
     a = ap.parse_args()
+    print(f"build {BUILD.parent.name}", flush=True)
     cfg = json.loads(Path(a.config).read_text())
     checks = path_checks(cfg)
     path_dir = sbs_host.msm2_path_dir(ROOT / cfg["msm2"])
@@ -434,6 +436,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     m_land_z = None if m_land is None else round(float(
         sbs_host.gta_point(ex[m_land + 1], "p")[2] - sbs_host.gta_point(ex[0], "p")[2]), 2)
     for c in spots:
+        c["build"] = BUILD.parent.name
         sp = c["spot"]
         cs = {**cfg, "spot": sp}
         ex, turn = sbs_host.gta_turn(cs)
