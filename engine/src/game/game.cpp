@@ -248,8 +248,10 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
             i.o.webs->forEachLive([&](const msm2::webline::Rope& rope) {
                 if (rope.count < 2) return;
                 if (uint32_t(rope.count) > std::size(rope.pts)) fatal("native web point count exceeds rope storage");
+                NativeWebKnots knots{uint32_t(rope.f878), {}, rope.f8a0};
+                std::copy(std::begin(rope.copied), std::end(rope.copied), knots.values.begin());
                 i.webs.push_back({uint32_t(rope.index) | (uint32_t(rope.gen) << 16),
-                                  {rope.pts, size_t(rope.count)}, rope.width, rope.f870, rope.fixed_count != 0});
+                                  {rope.pts, size_t(rope.count)}, rope.width, rope.f870, rope.fixed_count != 0, knots});
             });
         }
     }
