@@ -52,27 +52,56 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n")
 
 
-def verify(build, lives, output, timeout):
+def stopped():
+    return any((MAIN / name).exists() for name in ("STOP", "DONE", ".agent/swarm/engine-ambient/STOP"))
+
+
+def verify(build, lives, output, timeout, resume=False):
     binary = build / "build/engine/tse_nm_replay"
     captures = plan(lives)
-    output.mkdir(parents=True, exist_ok=False)
+    if not resume:
+        output.mkdir(parents=True, exist_ok=False)
     manifest = {
         "build": str(build), "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "full_set": tuple(lives) == LIVES, "captures": captures,
     }
-    write_json(output / "manifest.json", manifest)
-    summary = {"build": str(build), "full_set": manifest["full_set"], "lives": {}, "complete": False}
+    if resume:
+        saved = json.loads((output / "manifest.json").read_text())
+        for key in ("build", "binary_sha256", "full_set", "captures"):
+            if saved[key] != manifest[key]:
+                raise ValueError(f"cannot resume: {key} changed")
+        summary = json.loads((output / "summary.json").read_text())
+        if summary["build"] != str(build) or summary["full_set"] != manifest["full_set"]:
+            raise ValueError("cannot resume: summary belongs to another run")
+        saved.setdefault("resume_runners", []).append(manifest["runner_sha256"])
+        write_json(output / "manifest.json", saved)
+        summary["complete"] = False
+    else:
+        write_json(output / "manifest.json", manifest)
+        summary = {"build": str(build), "full_set": manifest["full_set"], "lives": {}, "complete": False}
     for life, calls in captures.items():
+        if stopped():
+            write_json(output / "summary.json", summary)
+            print("root/owner STOP or DONE: ending verification", flush=True)
+            return 130
+        completed = summary["lives"].get(life)
+        if completed and completed["expected"] == completed["passed"] == len(calls):
+            if ([row["call"] for row in completed["calls"]] != list(calls)
+                    or not all(row["passed"] and row["exit"] == 0 and row["translation_diff"] ==
+                               row["game_diff"] == row["carried"] == 0 for row in completed["calls"])):
+                raise ValueError(f"cannot resume: inconsistent completed life {life}")
+            print(f"{life} preserved {len(calls)}/{len(calls)} completed calls", flush=True)
+            continue
         root = REPO / "data/recordings/gta" / f"nm_life_{life}"
         logs = output / life
-        logs.mkdir()
+        logs.mkdir(exist_ok=resume)
         previous = None
         rows = []
         for index, (name, expected) in enumerate(calls.items()):
-            if any((MAIN / name).exists() for name in ("STOP", "DONE", ".agent/swarm/euphoria/STOP")):
+            if stopped():
                 write_json(output / "summary.json", summary)
-                print("root STOP/DONE: ending verification", flush=True)
+                print("root/owner STOP or DONE: ending verification", flush=True)
                 return 130
             call = root / name
             if any(identity(call / f) != value for f, value in expected.items()):
@@ -135,7 +164,9 @@ def verify(build, lives, output, timeout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="data/build-head/<commit> (latest is resolved once)")
-    parser.add_argument("--output", type=Path, required=True, help="new directory below data/scratch/euphoria")
+    parser.add_argument("--output", type=Path, required=True, help="directory below data/scratch/euphoria (existing with --resume)")
+    parser.add_argument("--resume", action="store_true",
+                        help="preserve completed lives on the same pinned build; restart interrupted lives")
     parser.add_argument("--lives", nargs="+", choices=LIVES, default=LIVES, help="partial dev run only")
     parser.add_argument("--timeout", type=float, default=240, help="seconds per call (default 240)")
     args = parser.parse_args()
@@ -147,7 +178,7 @@ def main():
     if not 0 < args.timeout <= 300:
         parser.error("timeout must be between 0 and 300 seconds")
     try:
-        return verify(build, args.lives, output, args.timeout)
+        return verify(build, args.lives, output, args.timeout, args.resume)
     except (OSError, ValueError) as exc:
         print(f"verification stopped: {exc}", flush=True)
         return 2

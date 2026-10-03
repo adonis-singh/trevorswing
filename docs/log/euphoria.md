@@ -333,3 +333,17 @@ board 22:14).
   XML names/counts/buoyancies match 140/140 captured words in dangle/000 (no joint
   or transform-array claim). Evidence: nm-assets.log, nm-fragments-extract.log,
   nm-assets-check.txt. No game session or render was used.
+
+## 2026-10-03 (five-owner consolidation)
+
+- No inherited verification process remained alive. The pinned 08dbd6c2 run had
+  saved 15 complete lives, 4,808 passing calls, and stopped during buoyancy at
+  the root STOP. Added --resume: validates the pinned binary and all recording
+  identities, keeps completed lives, and restarts an interrupted life because
+  its chain state was not checkpointed. STOP now names active owner
+  engine-ambient; the retired euphoria STOP remains intact.
+- Resume integration checks: 6/6 passed (active STOP, retired STOP ignored,
+  complete life retained, interrupted life restarted, changed binary rejected,
+  changed recording rejected). Evidence: data/scratch/euphoria/runner-resume-check.log
+  and runner-resume-check/out/summary.json. The remaining four lives resume under
+  tmux engine-ambient-nm-verify on the same published build and output directory.
