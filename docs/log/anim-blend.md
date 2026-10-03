@@ -1044,7 +1044,7 @@ whose lookup is by HASH. Preserving this native miss is required: the first
 index-placement interpretation failed896/1512 comparisons. Corrected code
 matches all installed rigs, and14 controlled low-hash copies reach the non-miss
 branch without replacing the original callee. Target matrices retain their
-prior state; initialize once with native Empty0 and apply subsequent cloth or
+prior state; initialize once through native part creation and apply subsequent cloth or
 other native modifiers before skinning. Unmapped indices report actual write
 coverage, including hash misses; they are not guessed body joints.
 
@@ -1070,3 +1070,26 @@ actual gameplay capture remain open. No bone-for-bone/Feel verification.
 Evidence data/scratch/anim-blend/skin-binding/{headcheck3,oracle3,suits3}.log,
 skin-{flags-setup,default-load,default-fill,runtime-flags}.s and independent
 suit-binding-configs.json. No game or render performed for this change.
+
+## 2026-10-03 19:06 — native part creation before cloth
+
+SkinBinding::Initialize reproduces365dd61..365df6f:2b13db0 copies ordinary
+hash matches and restores unmatched matrices by inverting their inverse binds.
+For each native selected-list joint, an unmatched child whose parent exists in
+the source gets its local QST*source-parent matrix placed through2b1a990,
+including contiguous descendants. Bit4000 skips this creation block. Mirror
+mode does not affect creation. The returned helper-placement flag selects the
+part's later cloth flags88/08. Empty0 alone is not complete native creation.
+InitialJoints(Dat1) reads the default instance+94=ffff list, first811902D7 entry
+pointer+18/count+3e; selected runtime looks supply their actual list explicitly.
+Source/target matrices stay in model space; rig references must remain alive.
+
+Sharedee2da55a Linux/all-targets and Windows PASS. Original creation block runs
+with its real stack/register context, leaving before ownership/cloth allocation:
+21 installed +14 controlled rigs,4 modes,actual/empty/reversed lists,420 cases,
+2,654,016 matrix words/112 true helper flags/0 differences. Subsequent native
+frame comparison remains4480 frames/28,309,504 words/0; combined5880 checks/0.
+The first oracle harness used a call into a block without its own return slot;
+native callees overwrote that shadow slot. Corrected jump-in/jump-out context;
+no initialization arithmetic was changed. Logs skin-binding/headcheck5.log and
+oracle5.log. Renderer consumption and cloth activation remain open; no render.

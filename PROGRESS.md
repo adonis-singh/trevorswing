@@ -873,3 +873,9 @@ Same frozen668/heading91.2 full58-row numeric comparison keeps position/height/
 rope/graph/spacing/yaw within and energy57/57 within, but velocity first695
 17/57 and pitch69029/58 fail. No render/Feel/READY. Exact manifests and traces
 in scratch/lead/swing/third-camera-order; details docs/log/lead.md18:52.
+2026-10-03 19:06 anim-blend: sharedee2da55a native suit creation block passes420
+cases/2,654,016 matrix words/0 on21 installed+14 controlled rigs,4 modes and
+actual/empty/reversed selected joint lists.112 native helper-placement flags
+agree; later4480 binding frames/28,309,504 words/0. Combined5880 checks/0;
+Linux/Windows headcheck PASS. Initialize replaces incomplete Empty0-only part
+setup; cloth config/render hosting remains open. No runtime/Feel claim.
