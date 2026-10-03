@@ -91,8 +91,7 @@ public:
         if(storage->closed)throw std::logic_error("GPU command list closed");
         const auto dst=vk::bufferView(destination),src=vk::bufferView(source);
         require(dst.device==storage->device&&src.device==storage->device,"GPU copy: another device");
-        require(bytes&&!(bytes%4)&&!(destinationOffset%4)&&!(sourceOffset%4)&&
-                destinationOffset<=dst.size&&bytes<=dst.size-destinationOffset&&
+        require(bytes&&destinationOffset<=dst.size&&bytes<=dst.size-destinationOffset&&
                 sourceOffset<=src.size&&bytes<=src.size-sourceOffset,"GPU copy: invalid buffer range");
         require(dst.buffer!=src.buffer||destinationOffset+bytes<=sourceOffset||sourceOffset+bytes<=destinationOffset,
                 "GPU copy: overlapping ranges");
