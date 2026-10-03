@@ -134,6 +134,25 @@ int main() {
       void* list[]={component.data(),component.data()};
       phaseA(list,1,finiteDt);AttitudePhaseA(s,finiteDt,in);compare(k,s,"phase A",n);++calls;
     }
+    for (uint64_t chain=0;chain!=2000;++chain) {
+      Attitude s=randomState();store(s);init(component.data());AttitudeInit(s);
+      currentTag=0;
+      for (uint64_t frame=0;frame!=32;++frame) {
+        auto in=chain%2 ? randomInput() : AttitudeInputs{};
+        const float dt=1.f/60.f;in.frameTime=double(dt);
+        prepare(o,in);put(component.data(),0x18,1.f);component[0x25]=1;
+        void* list[]={component.data(),component.data()};
+        phaseA(list,1,dt);AttitudePhaseA(s,dt,in);
+        compare(k,s,"retained phase A",chain*32+frame);
+        const auto tag=AttitudeGraphTag(s,currentTag);
+        post(component.data(),dt);AttitudePhaseB(s,dt,in);
+        compare(k,s,"retained phase B",chain*32+frame);
+        k.eq_u32(tagWrites.size(),tag.has_value(),"retained graph write",chain*32+frame);
+        if (tag && !tagWrites.empty()) k.eq_u32(*tag,tagWrites[0],"retained graph tag",chain*32+frame);
+        if (!tagWrites.empty()) currentTag=tagWrites.back();
+        calls+=2;writes+=tagWrites.size();
+      }
+    }
   }
   std::printf("native Attitude %llu calls, %llu graph writes\n",(unsigned long long)calls,(unsigned long long)writes);
   return k.report();
