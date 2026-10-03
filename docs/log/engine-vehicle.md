@@ -289,7 +289,7 @@ exits the game.
   stale-task faults and differences. Traffic1 reveals missing probe/post branches: ddda52 (970 calls),
   dde67f (41), ff1c03 (5), and six post2 paths (982 total). No whole-session verification claim.
 - Native full-session traces now union into data/engine/vehicles/exec: probe113 new instructions,
-  post2 new, post2 4,585 new and22 indirect targets. Regenerated db8a00.inc atomically; shared rerun pending.
+  e0ad80 post2 new instructions, df1920 post4,585 new instructions and22 indirect targets. Regenerated db8a00.inc atomically; shared rerun pending.
   Trace provenance/data/scratch/engine-vehicle/trace-missing.log; original/recording differences and faulted
   calls remain visible, never used as translation successes.
 - Three ProcessControl memory differences (frames445/484/764) remain. Hardware access watch proves
@@ -298,3 +298,17 @@ exits the game.
   hypothesis still needs read/poison evidence before changing comparison policy; no masking was added.
   control-access.log/control-values.log hold the trace. Replay now prints differing byte values.
 - Vehicle capture helper uses active consolidated owner engine-ambient, retaining its source worktree.
+
+## 10-03 14:15 Published expanded vehicle regression
+
+- Published2033af07 Linux/Windows headcheck PASS. Both complete recordings rerun on the shared binary
+  for changed probe/post/post2 branches plus the remaining ProcessControl failures. Traffic1 translation
+  versus original: probe14,556/0 (4,852 completed calls), post5,451/0 (1,817), post2 8,640/0 (2,880).
+  No unreached branch remains in these three boundaries. Drive19 remains16,632/0,4,149/0,8,307/0.
+- Traffic1 ProcessControl still4,179 checks/3 mismatches; Drive19 control2,487/0. Native faults and
+  original/recording snapshot differences remain failures (suite exit1), so this is not whole-session
+  verification. No comparison masks or input padding changes. Logs/build provenance under
+  data/scratch/engine-vehicle/shared-2033af07cb36e3f3e9ed4d0b5fdcfaa5762c3e07; shared-expanded.log.
+- DRIVING1 native root/child seat task boundaries are handed to msm2-harness; it owns the spec and
+  recorder edits. Runtime task clocks/seat/IK remain engine-ambient's work, and character retarget is
+  anim-blend's. The approved Peter skeleton adaptation is standalone only; Phase1 Trevor stays unchanged.
