@@ -240,3 +240,27 @@
   phase2 query/fragment/release, zero-dt104abc0, actual player query787720 and104ac00 tail use mandatory
   services. Existing world_control_oracle extended with paused mode; native+portable CTests reuse its
   same stack/heap/event fixture. SyntaxPASS; no shared numerical verdict yet.
+
+## 2026-10-04 00:24: composed world boundary checks
+
+- Physics-owned duplicate collider C export removed in72bab3123; bodies unchanged. Provider composition
+  and new world ports now published35970b8444500ccff34b4291cdc8992ebc6985a0, Linux/WindowsPASS.
+  Shared25/25 scheduler/outer/control/paused/entity/post/results/pool/config/LOD/path/cycle CTestsPASS.
+  Actual-boot tests construct the canonical vehicle/ped/Euphoria provider bridge and remove bindings;
+  native boot has not returned and no complete live world/physics frame is asserted.
+- Junction direct+actualboot each100k cases/50k active phases/750008 expiries/200k whole-object/global
+  checks0. CPopCycle direct+actualboot each100k/544286 mandatory callbacks/97143 notifications/50k cached
+  positions/700k global/position/order checks0. Native roots left byte-identical; cycle callees controlled
+  at explicit boundaries and can mutate counters/type/force/settings. Signed extrema/odd half-budgets,
+  unsigned clock wraps and exact deadline equality covered.
+- Paused control native+portable each20k cases/44992 callbacks/460k checks0, including5000 original-stack
+  physics tail calls. Regular control retains20k/929696 callbacks/476kchecks0. Existing original whole
+  scheduler/entity/population and pool/config/LOD counts unchanged. Evidence world-composed-suite{,-detail}.log
+  and world-composed-pin.txt. Initial test command mistyped full SHA and ran no tests; first log retained.
+- Five checked entity-physics roots1047ef0/1049b30/10485c0/1079b40/1034b90 additionally queued in
+  BootWorldFrame fullCPU registry, currentactualTEB perguest turn. Canonical owner API only. Initial merge
+  conflict was on the same already-merged world_boot.cpp history; clean rebase requeueda66f2c529.
+- Caller handoff: retain BootWorldFrame before translated boot starts workers, then advance actual timer
+  and update boot-created skeletonG(29c7b10),mode2 only after successfulboot::frameStack(). Current Game
+  Boot maps image/timer only; no tracked runtime calls fullboot/world frame. Lead/ambient own caller and
+  startup completion. Do not patch their files or substitute initialized pools/handles/snapshots.

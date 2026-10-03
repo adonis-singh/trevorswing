@@ -1446,3 +1446,15 @@ also exceed broad Jump p99 cut (0.505/0.429m);not a Peter acceptance reference.
 Matching Peter charged camera inputs/reference remain required;no READY or
 traversal status promotion. Evidence recordings/gta/{input-consumption-1004,
 phase1-device-1004} and docs/log/host-integration.md.
+## 2026-10-04 00:24 — Native world thread state and composed service boundaries
+
+World-population published7804caa17 actual scoped TEB across708 owned GS reads. Frozen traffic_22/23/24
+all45 held calls PASS with required services, engine225checks0; inherited traces/recordings unchanged.
+Shared35970b8444500ccff34b4291cdc8992ebc6985a0 Linux/WindowsPASS and25/25 world CTestsPASS. Entity
+borrowedTEB tests poison defaultTLS; direct+actualboot tests each100k/300kchecks0 (boot initializedTLS/
+deferred0 subset, direct retains init/removal). Canonical BootWorldFrame now owns vehicle/ped/Euphoria
+bindings; physics-owned duplicate collider C export fixed without body changes. New junction direct/boot
+100k/200kchecks0 each, CPopCycle direct/boot100k/700k0 each, paused control native/portable20k/460k0 each.
+Cycle/physics callees remain required; these oracles control their boundary, not their implementation.
+Logs scratch/world-population/{teb-held-summary.json,teb-suite-detail.log,world-composed-suite-detail.log}.
+Full boot still has not returned; actual frame/handles/residency and Game caller remain pending. No Feel claim.
