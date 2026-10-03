@@ -143,3 +143,28 @@ first mode change and mover pass reproduce it approximately in a read-only publi
 901b73db9 probe (entry.cpp/log), while the rolled-basis effect alone was0.0122m. It is
 not fixed by the base-node correction. Lead retains air.cpp/native vf26 landing repair
 and standalone Swing history; those files were not edited here.
+
+## 2026-10-03 22:20 — Actual vehicle-exit history isolates the input boundary
+
+Harness take `data/recordings/gta/exit-history-1003` has639frames/22hooks,all
+pre/post pairs complete,4.393GB held memory/0 skipped. Original exit decision
+164fa10 receives the correct player on421calls; io75 current=1 onframes582..593
+and6d74d0 returns a pressed edge at582. All5609 readable64-entry history
+snapshots remain zero;842held and421timed-edge queries return false. The native
+leave-task callbacks never run. SETNEXT inputs have native source{-1,-1,-5};
+this agrees with the earlier controlled native probe and does not establish a
+manual-controller gameplay defect. No task constructor/runtime port was changed.
+
+Viewed `sheet.png` (9frames): Trevor approaches/enters the Sultan and remains
+seated through the second Y press/release. Capture has no forced tasks. Harness
+claimed the existing gta-re/hook XInput device path for the same12Y/release
+comparison with plugin injection disabled; actual native input must populate the
+history, without writing it ourselves or substituting TASK_LEAVE_VEHICLE.
+
+Camera-node bundle published asfebdeb6a3; merged camera_seed_oracle,ground_host
+andwallcrawl_host3/3PASS. Standing charge entry/handback cuts remain unresolved.
+Native GTA relative-pitch setter1be0350 writes pending radians+68c/scale+690/
+flag+6c9; consumer1bb6b0 forwards to current camera+494/+49c. The plugin handback
+passes absolute host pitch, whereas main.cpp records GTA's rest-pitch offset in
+its script camera setup. A general rest-pitch boundary is not established yet;
+no guessed pitch constant or new smoothing rule was added.
