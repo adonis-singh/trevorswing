@@ -31,6 +31,20 @@ inline float headingOf(GVec d) {
 }
 inline GVec forwardOfHeading(float h) { return {-std::sin(h * kDeg), std::cos(h * kDeg), 0}; }
 
+// SET_CAM_ROT's 0x1bdaec0 -> 0x13d45f0, order 2 (ZXY). GTA rows are right/forward/up;
+// the MSM2 camera rows are left/up/forward. Keep roll, including a camera easing out of traversal.
+inline Mat4 cameraFromGta(GVec position, GVec rotation) {
+    const float p = rotation.x * kDeg, r = rotation.y * kDeg, y = rotation.z * kDeg;
+    const float cp = std::cos(p), sp = std::sin(p), cr = std::cos(r), sr = std::sin(r);
+    const float cy = std::cos(y), sy = std::sin(y);
+    const float psr = sp * sr, pcr = sp * cr;
+    const Vec3 x = toMsm2({-(cr * cy + -psr * sy), -(cr * sy + psr * cy), sr * cp});
+    const Vec3 u = toMsm2({sr * cy + pcr * sy, sr * sy + -pcr * cy, cp * cr});
+    const Vec3 f = toMsm2({sy * -cp, cp * cy, sp});
+    const Vec3 t = toMsm2(position);
+    return {{{x.x, x.y, x.z, 0}, {u.x, u.y, u.z, 0}, {f.x, f.y, f.z, 0}, {t.x, t.y, t.z, 1}}};
+}
+
 // GTA camera rotation (degrees, rotation order 2: pitch x, roll y, yaw z) from a forward and an up vector in
 // GTA space. Roll is the angle from the zero-roll up vector to `up` around `forward`.
 inline GVec camRotation(GVec f, GVec up) {

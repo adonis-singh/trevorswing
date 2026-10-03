@@ -28,18 +28,8 @@ void setRagdoll(Ped p, bool on) {
 // The rendered camera (GTA's, or the hand-back's ease out of the traversal camera) as an MSM2-space transform: rows
 // X, Y (up), Z (forward), translation.
 Mat4 renderedCamera() {
-    GVec rot = g(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2));
-    float p = rot.x * kDeg, y = rot.z * kDeg;
-    Vec3 f = toMsm2({-std::sin(y) * std::cos(p), std::cos(y) * std::cos(p), std::sin(p)});
-    Vec3 x = normalized(cross({0, 1, 0}, f));
-    Vec3 u = cross(f, x);
-    Vec3 t = toMsm2(g(CAMERA::GET_FINAL_RENDERED_CAM_COORD()));
-    Mat4 m{};
-    m.r[0] = {x.x, x.y, x.z, 0};
-    m.r[1] = {u.x, u.y, u.z, 0};
-    m.r[2] = {f.x, f.y, f.z, 0};
-    m.r[3] = {t.x, t.y, t.z, 1};
-    return m;
+    return cameraFromGta(g(CAMERA::GET_FINAL_RENDERED_CAM_COORD()),
+                         g(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2)));
 }
 
 constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
