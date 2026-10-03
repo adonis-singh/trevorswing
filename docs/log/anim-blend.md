@@ -980,3 +980,30 @@ Miles3121/6040/657. Shared caches have not yet been replaced; build and replay p
 Evidence data/scratch/anim-blend/{actor_animsets.json,actor-stack-paths.json,
 actor-stack-audit.log,actor-stacks/*-export.log}. Dynamic local overrides and the
 remaining initial-history/entity/fall mismatches remain open. No verification claim.
+
+Shared715709f0 Linux/all-targets+Windows PASS; asset reader PASS, Peter484000/Miles496000
+pose/root/matrix/hash checks0. Expanded modifier fixture initially assumed every set had
+an authoring skeleton; optional sets lackD614B18B. Shared000a09e5 fixture now compares
+these against native293fa40(null source), which returns null, rather than skipping them.
+All24 configured sets plus100000 random modifier cases:500112 checks/0. Repaired fresh
+ground-outputs+swing-contexts modifier replay35916/0;868860 other model objects remain
+outside these two default rigs,732673 null returns/unreadables explicitly counted.
+
+The first graph isolation used a symlink for the recording root; kernel resolution of
+recordings/../anim reached the shared old caches. That32-session control completed and
+all numeric counters are identical to the previous graph-joint-order run. The corrected
+actor-replay root is a real directory with child session symlinks and fingerprinted new
+caches. Pinned1003-0354 completes all32:14 rc0/18 rc1, no aborts. Swing27223/0, event
+times1150/0, sync windows1654/0, roots5321/0 and locators3268/0. Fall events153/1084
+mismatch (previous159/1085); entity joints remain2586/23068 mismatches. Remaining missing
+classes are the four CornerBump variants from the civilian Peter base set, outside the
+default actor's configured list; do not append that set without a native activation trace.
+Fresh swing-contexts: Swing773/0, events15/0, locators63/0; fall1/9 and entity25/556
+still fail around the three entry blend windows. Logs actor-replay/{summary.json,*.log}.
+
+New source changes only two prior Peter classes and one prior Miles class (native
+Vehicle priority: Falcon_Ride_Idle; Peter's Portal_Pull_North likewise changes source).
+All prior classes remain available. Two old clip records cease to be referenced; Miles
+gains six previously missing groups plus one corrected clip metadata record. Synthetic
+local overrides still await six keys. Reader branch queued before shared-cache activation;
+the harness must retain exact graph fingerprints for its bounded/full runs.

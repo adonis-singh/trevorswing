@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Class names of a hero's animation graph (its actor's AnimSets, first animset wins), for labels.
 
-usage: data/venv/bin/python anim/class_names.py <peter|miles>   -> data/anim/graph/<hero>_classes.tsv
+usage: data/venv/bin/python anim/class_names.py <peter|miles> [out]   -> data/anim/graph/<hero>_classes.tsv
   (class hash hex, class name)
 """
 import os
@@ -19,7 +19,7 @@ def main():
     for bl in (Blobs(a) for a in animsets(hero)):
         for name, (b, _) in bl.by_name.items():
             names.setdefault(b[0], name)
-    out = os.path.join(REPO, "data/anim/graph", f"{hero}_classes.tsv")
+    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(REPO, "data/anim/graph", f"{hero}_classes.tsv")
     with open(out, "w") as f:
         for h, name in sorted(names.items()):
             f.write(f"{h:08x}\t{name}\n")

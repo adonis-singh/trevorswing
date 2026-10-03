@@ -123,3 +123,14 @@ The game/contact sheet belongs to msm2-harness: audio-ray-modulation.jpg, Miles 
   without code changes. Logs parameter-{headcheck,oracle,portable,portable-build}.log.
 - Codebook branch697c283b merged d3ae626c. No games, new render, full-recording verification or Feel claim.
   Next native binding initialization/subscription before this reader replaces Player parameter paths.
+
+## 2026-10-03 17:08 — fresh obstruction boundary replay
+
+On shared715709f0, wwise_attenuation_replay checks dev/swing-contexts579/579 first
+rays:559 configured,21 modulated, zero incomplete inputs or numeric mismatches.
+The newly captured native4d69170 obstruction answer is readable on every paired call;
+required nonzero objects and successful modulation remain strict. Earlier repaired
+audio-ray-modulation77994/0 and retained legacy-boundary failures stay as recorded.
+Evidence data/scratch/swing-port/audio/ray-swing-contexts.log/exit. No Player geometry,
+mix integration, native audio output or Feel claim; this session/contact sheet belongs
+to msm2-harness and contains Peter perched/jumping/swinging/wallrunning.
