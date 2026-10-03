@@ -107,9 +107,11 @@ using namespace simdtest;
 
 
 int main(int argc, char** argv) {
+  const bool sampled = argc > 1 && std::string(argv[1]) == "--sample";
+  if (sampled) { --argc; ++argv; }
   const std::string flag = argc == 3 ? argv[1] : "", file = argc == 3 ? argv[2] : "";
   if (!(argc == 1 || (argc == 3 && (flag == "--write" || flag == "--check")))) {
-    std::fprintf(stderr, "usage: simd_test [--write FILE | --check FILE]\n");
+    std::fprintf(stderr, "usage: simd_test [--sample] [--write FILE | --check FILE]\n");
     return 2;
   }
   if (!TSE_SIMD_NATIVE && flag != "--check") {
@@ -134,6 +136,7 @@ int main(int argc, char** argv) {
   exhaustive(#name, [](N::f32x4 a) { return N::name(a); }, [](P::f32x4 a) { return P::name(a); })
 #define ALLI(name, imm)                                                                \
   exhaustive(#name "<" #imm ">", [](N::f32x4 a) { return N::name<imm>(a); }, [](P::f32x4 a) { return P::name<imm>(a); })
+  if (!sampled) {
   ALL(rcp_ps);
   ALL(rsqrt_ps);
   ALL(sqrt_ps);
@@ -152,6 +155,7 @@ int main(int argc, char** argv) {
   exhaustive(
       "cvtss_si32", [](N::f32x4 a) { return N::set1_epi32(N::cvtss_si32(a)); },
       [](P::f32x4 a) { return P::set1_epi32(P::cvtss_si32(a)); });
+  }
 
   if (flag == "--write") {
     std::ofstream f(file);
@@ -163,7 +167,7 @@ int main(int argc, char** argv) {
     uint64_t h;
     std::string name;
     while (f >> std::hex >> h && std::getline(f >> std::ws, name)) want[name] = h;
-    if (want.size() != g_hash.size()) {
+    if (!sampled && want.size() != g_hash.size()) {
       std::printf("%s has %zu ops, the test %zu\n", file.c_str(), want.size(), g_hash.size());
       ++g_fail;
     }
