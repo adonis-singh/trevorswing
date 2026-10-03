@@ -1,5 +1,6 @@
 #include "tse/world_boot.h"
 #include "tse/euphoria.h"
+#include "tse/native_teb.h"
 #include <bit>
 #include "boot.h"
 #include "../physics/simulator/simulator.h"
@@ -23,7 +24,7 @@ uint64_t BootWorldServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint64_
     return physics_.call(rsp,target,a,b,c,d,{x,0,0});
 }
 BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
-    : jobs_(traffic_),remaining_(timer,teb),world_(remaining_) {
+    : teb_(teb),jobs_(traffic_),remaining_(timer,teb),world_(remaining_) {
     // These native entries return void. Forward defined inputs/stack; no volatile output residue is defined.
     for(uint32_t rva:worldCallbacks) {
         const auto target=G(rva);
@@ -50,6 +51,7 @@ BootWorldFrame::~BootWorldFrame() {
     for(uint32_t rva:{0x21b5660,0x21b8bd0,0x21b9770})boot::setExternalCallback(G(rva),{});
 }
 void BootWorldFrame::update(uint64_t skeleton,uint32_t mode) {
+    NativeTebScope actual(reinterpret_cast<const uint8_t*>(teb_));
     world_.update(boot::frameStack(),skeleton,mode);
 }
 } // namespace tse::traffic

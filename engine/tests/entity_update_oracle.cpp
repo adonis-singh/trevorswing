@@ -31,6 +31,7 @@ asm(".text\n"
     "entityNativeCall:\n mov %rsp,%r9\n jmp entityNativeBody\n");
 namespace {
 uint64_t base;
+uint8_t* oracleTls=gTlsBlock;
 template<class T> T rd(uint64_t p) {T v;std::memcpy(&v,(void*)p,sizeof v);return v;}
 template<class T> void wr(uint64_t p,T v) {std::memcpy((void*)p,&v,sizeof v);}
 struct Event {uint64_t target,a,b,c,depth,after;bool operator==(const Event&) const=default;};
@@ -41,18 +42,18 @@ struct Services:tse::traffic::ControlServices {
         if(target==base+0x241a7bc)a=b=c=0;
         else if(after==0xfed7b1)c=0; // entity callback has RCX/RDX only
         events.push_back({target,a,b,c,entityStackRsp-rsp,after});
-        if(target==base+0x241a7bc) {gTlsBlock[0x638]=1;++inits;return 0;}
+        if(target==base+0x241a7bc) {oracleTls[0x638]=1;++inits;return 0;}
         if(after==0xfed7b1) {
             ++updates;
             if(scenario&4)wr<int32_t>(base+0x4454468,1+int32_t(updates%8));
             const auto index=unsigned((a-0x10000)/16);
             if((scenario&8)&&index<31)wr<uint32_t>(base+0x444b238+24*(index+1),0xffffffff);
-            if(scenario&16)gTlsBlock[0x638]=0;
-            if(const auto desc=rd<uint64_t>(base+0x4454570);desc && (gTlsBlock[0x590]&1)) {
+            if(scenario&16)oracleTls[0x638]=0;
+            if(const auto desc=rd<uint64_t>(base+0x4454570);desc && (oracleTls[0x590]&1)) {
                 const auto n=rd<uint16_t>(desc+8);
                 if(n<4) {wr<uint64_t>(rd<uint64_t>(desc)+8*n,a);wr<uint16_t>(desc+8,n+1);}
             }
-            if((scenario&32)&&updates==2)gTlsBlock[0x590]&=~1;
+            if((scenario&32)&&updates==2)oracleTls[0x590]&=~1;
         } else if(target==base+0xfed410) {
             ++removals;
             if((scenario&64)&&removals==1)wr<uint64_t>(entityStackRsp-0x3108+8,0xbeef1234);
@@ -84,14 +85,17 @@ uint64_t liftCode(uint64_t p) {return p-base;}
 }
 [[noreturn]] void liftUnreached(uint64_t rva) {liftBadTarget(rva,0);}
 int main(int argc,char** argv) {
-    if(argc!=2)return 2;
+    const bool borrowed=argc==3&&!std::strcmp(argv[2],"borrowed");
+    if(argc!=2&&!borrowed)return 2;
     const auto image=pe::map(argv[1]);base=image.base;entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.
 #ifdef TSE_BOOT_WORLD_FRAME
     // Boot external targets require image VAs. Use a checked zero page untouched by these private-image roots.
-    auto* callbacks=(uint8_t*)G(0x3000000);
-    for(unsigned i=0;i<4096;++i)if(callbacks[i])return 2;
+    auto* callbacks=(uint8_t*)G(0x3200000);
+    for(unsigned i=0;i<4096;++i)if(callbacks[i]) {
+        std::fprintf(stderr,"controlled guest callback page is not empty at RVA%x\n",0x3200000+i);return 2;
+    }
 #else
     auto* callbacks=(uint8_t*)mmap(nullptr,4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     if(callbacks==MAP_FAILED)return 2;
@@ -101,9 +105,19 @@ int main(int argc,char** argv) {
     alignas(16) static std::array<uint8_t,1<<20> stack{};
     entityStackRsp=(uint64_t)stack.data()+stack.size()-0x108;
     useTls((uint64_t)gTlsBlock);wr<uint32_t>(G(0x2e97518),7);
+    alignas(16) static std::array<uint8_t,0x16000> actualTls{};
+    alignas(16) static std::array<uint8_t,0x60> actualTeb{};
+    std::array<uint64_t,1024> actualSlots{};
+    uint8_t* oracleTeb=gTeb;
+    if(borrowed) {
+        oracleTls=actualTls.data();oracleTeb=actualTeb.data();actualSlots.fill((uint64_t)oracleTls);
+        wr<uint64_t>((uint64_t)oracleTeb+0x58,(uint64_t)actualSlots.data());
+        // An ignored borrowed TEB must disagree with the original's TLS-init/deferred behavior.
+        gTlsBlock[0x638]=0;gTlsBlock[0x590]=0xff;
+    }
 #ifdef TSE_BOOT_WORLD_FRAME
     struct Timer final:tse::timer::TimerHost {uint64_t counter() final {return 1000000;}} timer;
-    tse::traffic::BootWorldFrame bootWorld(timer,(uint64_t)gTeb);
+    tse::traffic::BootWorldFrame bootWorld(timer,(uint64_t)oracleTeb);
     for(unsigned i=0;i<33;++i) {
         const auto target=(uint64_t)callbacks+32*i;
         tse::boot::setExternalCallback(target,[target](tse::boot::CallbackRegisters& r) {
@@ -112,7 +126,7 @@ int main(int argc,char** argv) {
     }
 #endif
     unsigned long oldGs=0;
-    if(syscall(SYS_arch_prctl,ARCH_GET_GS,&oldGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,gTeb))return 2;
+    if(syscall(SYS_arch_prctl,ARCH_GET_GS,&oldGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,oracleTeb))return 2;
     std::array<uint8_t,24*32> beforeRegistry{},nativeRegistry{};
     std::array<uint8_t,0x640> beforeTls{},nativeTls{};
     std::array<uint8_t,12> nativeDescriptor{};
@@ -137,7 +151,7 @@ int main(int argc,char** argv) {
         // every initializer/removal gate. Existing boot bodies take precedence over controlled replacements.
         beforeTls[0x590]=0;beforeTls[0x638]=1;
 #endif
-        std::memcpy(gTlsBlock,beforeTls.data(),beforeTls.size());
+        std::memcpy(oracleTls,beforeTls.data(),beforeTls.size());
         std::memset((void*)(entityStackRsp-0x3200),0xa5,0x3200);
         const uint64_t context=rng();Services native;native.scenario=trial;
 #ifdef TSE_BOOT_WORLD_FRAME
@@ -146,13 +160,14 @@ int main(int argc,char** argv) {
         active=&native;entityNativeRoot(mask,context);
         const auto nativeCount=rd<int32_t>(G(0x4454468));const auto nativePending=rd<uint64_t>(G(0x4454570));
         std::memcpy(nativeRegistry.data(),(void*)G(0x444b230),nativeRegistry.size());
-        std::memcpy(nativeTls.data(),gTlsBlock,nativeTls.size());
+        std::memcpy(nativeTls.data(),oracleTls,nativeTls.size());
         std::memcpy(nativeDescriptor.data(),(void*)(entityStackRsp-0x40),nativeDescriptor.size());
         std::memcpy(nativeDeferred.data(),(void*)(entityStackRsp-0x3108),nativeDeferred.size());
         std::memcpy((void*)G(0x444b230),beforeRegistry.data(),beforeRegistry.size());
         wr<int32_t>(G(0x4454468),count);wr<uint64_t>(G(0x4454570),0);
-        std::memcpy(gTlsBlock,beforeTls.data(),beforeTls.size());std::memset((void*)(entityStackRsp-0x3200),0xa5,0x3200);
+        std::memcpy(oracleTls,beforeTls.data(),beforeTls.size());std::memset((void*)(entityStackRsp-0x3200),0xa5,0x3200);
         Services port;port.scenario=native.scenario;
+        tse::NativeTebScope actual(oracleTeb);
 #ifdef TSE_BOOT_WORLD_FRAME
         bootActive=&port;
         tse::boot::CallbackRegisters r;r.gpr[1]=mask;r.gpr[2]=context;
@@ -163,7 +178,7 @@ int main(int argc,char** argv) {
         const bool order=native.events==port.events;
         const bool state=nativeCount==rd<int32_t>(G(0x4454468)) && nativePending==rd<uint64_t>(G(0x4454570)) &&
             !std::memcmp(nativeRegistry.data(),(void*)G(0x444b230),nativeRegistry.size()) &&
-            !std::memcmp(nativeTls.data(),gTlsBlock,nativeTls.size());
+            !std::memcmp(nativeTls.data(),oracleTls,nativeTls.size());
         const bool locals=!std::memcmp(nativeDescriptor.data(),(void*)(entityStackRsp-0x40),nativeDescriptor.size()) &&
             (!(trial&1)||!std::memcmp(nativeDeferred.data(),(void*)(entityStackRsp-0x3108),nativeDeferred.size()));
         checks+=3;updates+=native.updates;inits+=native.inits;removals+=native.removals;
@@ -178,6 +193,7 @@ int main(int argc,char** argv) {
 #ifndef TSE_BOOT_WORLD_FRAME
     munmap(callbacks,4096);
 #endif
+    if(borrowed)std::printf("borrowed actual TEB: ");
     std::printf("entity-update100000 cases/%llu updates/%llu inits/%llu removals/%llu checks/%llu mismatches;empty%llu zeroMask%llu: %s\n",
         (unsigned long long)updates,(unsigned long long)inits,(unsigned long long)removals,(unsigned long long)checks,
         (unsigned long long)bad,(unsigned long long)empty,(unsigned long long)zeroMask,bad?"FAIL":"PASS");return bad?1:0;

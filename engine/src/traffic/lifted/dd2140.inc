@@ -18771,7 +18771,7 @@ static void f241aa30(Cpu& c) {
     // 241aa48: cmovb r10, r11
     g[10] = (cf) ? (g[11] & ~0ull) : (g[10] & ~0ull);
     // 241aa4c: mov r11, qword ptr gs:[0x10]
-    g[11] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x10ull)));
+    g[11] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x10ull)));
     // 241aa55: cmp r10, r11
     { uint64_t a = (g[10] & ~0ull), b = (g[11] & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
@@ -19003,7 +19003,7 @@ static void fbc1390(Cpu& c) {
     // bc13a2: mov eax, dword ptr [rip + 0x22d6170]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc13a8: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc13b1: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc13b5: cmp byte ptr [rax + 0x638], 0
@@ -19018,7 +19018,7 @@ Lbc13c3:
     // bc13c3: mov eax, dword ptr [rip + 0x22d614f]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc13c9: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc13d2: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc13d6: test byte ptr [rax + 0x590], 1
@@ -19031,7 +19031,7 @@ Lbc13e3:
     // bc13e3: mov eax, dword ptr [rip + 0x22d612f]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc13e9: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc13f2: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc13f6: cmp byte ptr [rax + 0x638], 0
@@ -19046,7 +19046,7 @@ Lbc1404:
     // bc1404: mov eax, dword ptr [rip + 0x22d610e]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc140a: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc1413: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1417: cmp dword ptr [rax + 0x13098], 0
@@ -19058,7 +19058,7 @@ Lbc1404:
     // bc1424: mov eax, dword ptr [rip + 0x22d60ee]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc142a: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc1433: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1437: cmp byte ptr [rax + 0x638], 0
@@ -19073,7 +19073,7 @@ Lbc1445:
     // bc1445: mov eax, dword ptr [rip + 0x22d60cd]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc144b: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc1454: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1458: cmp dword ptr [rax + 0x130a0], 0
@@ -19092,7 +19092,7 @@ Lbc146f:
     // bc146f: mov eax, dword ptr [rip + 0x22d60a3]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc1475: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc147e: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1482: cmp byte ptr [rax + 0x638], 0
@@ -19104,7 +19104,7 @@ Lbc146f:
     // bc148b: mov eax, dword ptr [rip + 0x22d6087]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc1491: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc149a: mov rcx, qword ptr [rcx + rax*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc149e: mov eax, dword ptr [rcx + 0x130a0]
@@ -19165,7 +19165,7 @@ Lbc150e:
     // bc150e: mov eax, dword ptr [rip + 0x22d6004]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc1514: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc151d: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1521: cmp byte ptr [rax + 0x638], 0
@@ -19180,7 +19180,7 @@ Lbc152f:
     // bc152f: mov eax, dword ptr [rip + 0x22d5fe3]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc1535: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc153e: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1542: dec dword ptr [rax + 0x130a0]
@@ -19226,7 +19226,7 @@ Lbc157f:
     // bc157f: mov eax, dword ptr [rip + 0x22d5f93]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc1585: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc158e: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1592: cmp byte ptr [rax + 0x638], 0
@@ -19241,7 +19241,7 @@ Lbc15a0:
     // bc15a0: mov eax, dword ptr [rip + 0x22d5f72]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc15a6: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc15af: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc15b3: inc dword ptr [rax + 0x1309c]
@@ -19468,7 +19468,7 @@ Lbc15c0:
     // bc15d1: mov eax, dword ptr [rip + 0x22d5f41]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc15d7: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc15e0: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc15e4: cmp byte ptr [rax + 0x638], 0
@@ -19483,7 +19483,7 @@ Lbc15f2:
     // bc15f2: mov eax, dword ptr [rip + 0x22d5f20]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc15f8: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc1601: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1605: test byte ptr [rax + 0x590], 1
@@ -19496,7 +19496,7 @@ Lbc160e:
     // bc160e: mov eax, dword ptr [rip + 0x22d5f04]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc1614: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc161d: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1621: cmp byte ptr [rax + 0x638], 0
@@ -19508,7 +19508,7 @@ Lbc160e:
     // bc162a: mov eax, dword ptr [rip + 0x22d5ee8]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc1630: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc1639: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc163d: dec dword ptr [rax + 0x1309c]
@@ -19540,7 +19540,7 @@ Lbc1671:
     // bc1671: mov eax, dword ptr [rip + 0x22d5ea1]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc1677: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc1680: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1684: cmp dword ptr [rax + 0x13098], 0
@@ -88902,7 +88902,7 @@ static void f1907640(Cpu& c) {
     // 1907658: mov ecx, dword ptr [rip + 0x158feba]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 190765e: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1907667: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 190766b: cmp eax, dword ptr [rcx + 0x634]
@@ -103211,7 +103211,7 @@ static void f190e310(Cpu& c) {
     // 190e33b: mov ecx, dword ptr [rip + 0x15891d7]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 190e341: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 190e34a: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 190e34e: cmp eax, dword ptr [rcx + 0x634]
@@ -105594,7 +105594,7 @@ static void f1906e10(Cpu& c) {
     // 1906e39: mov ecx, dword ptr [rip + 0x15906d9]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1906e3f: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1906e48: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1906e4c: cmp eax, dword ptr [rcx + 0x634]
@@ -105608,7 +105608,7 @@ static void f1906e10(Cpu& c) {
     // 1906e5e: mov ecx, dword ptr [rip + 0x15906b4]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1906e64: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1906e6d: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1906e71: cmp eax, dword ptr [rcx + 0x634]
@@ -105622,7 +105622,7 @@ static void f1906e10(Cpu& c) {
     // 1906e83: mov ecx, dword ptr [rip + 0x159068f]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1906e89: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1906e92: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1906e96: cmp eax, dword ptr [rcx + 0x634]
@@ -109944,7 +109944,7 @@ Lf887b7:
     // f887bd: mov ecx, dword ptr [rip + 0x1f0ed55]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f887c3: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f887cc: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // f887d0: cmp eax, dword ptr [rcx + 0x634]
@@ -109958,7 +109958,7 @@ Lf887b7:
     // f887e2: mov ecx, dword ptr [rip + 0x1f0ed30]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f887e8: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f887f1: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // f887f5: cmp eax, dword ptr [rcx + 0x634]
@@ -109972,7 +109972,7 @@ Lf887b7:
     // f88807: mov ecx, dword ptr [rip + 0x1f0ed0b]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f8880d: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f88816: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // f8881a: cmp eax, dword ptr [rcx + 0x634]
@@ -143757,7 +143757,7 @@ static void f189f300(Cpu& c) {
     // 189f367: mov ecx, dword ptr [rip + 0x15f81ab]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 189f36d: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 189f376: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 189f37a: cmp eax, dword ptr [rcx + 0x634]
@@ -143771,7 +143771,7 @@ static void f189f300(Cpu& c) {
     // 189f38c: mov ecx, dword ptr [rip + 0x15f8186]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 189f392: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 189f39b: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 189f39f: cmp eax, dword ptr [rcx + 0x634]
@@ -143785,7 +143785,7 @@ static void f189f300(Cpu& c) {
     // 189f3b1: mov ecx, dword ptr [rip + 0x15f8161]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 189f3b7: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 189f3c0: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 189f3c4: cmp eax, dword ptr [rcx + 0x634]
@@ -143799,7 +143799,7 @@ static void f189f300(Cpu& c) {
     // 189f3d6: mov ecx, dword ptr [rip + 0x15f813c]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 189f3dc: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 189f3e5: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 189f3e9: cmp eax, dword ptr [rcx + 0x634]
@@ -143813,7 +143813,7 @@ static void f189f300(Cpu& c) {
     // 189f3fb: mov ecx, dword ptr [rip + 0x15f8117]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 189f401: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 189f40a: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 189f40e: cmp eax, dword ptr [rcx + 0x634]
@@ -143827,7 +143827,7 @@ static void f189f300(Cpu& c) {
     // 189f420: mov ecx, dword ptr [rip + 0x15f80f2]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 189f426: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 189f42f: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 189f433: cmp eax, dword ptr [rcx + 0x634]
@@ -143841,7 +143841,7 @@ static void f189f300(Cpu& c) {
     // 189f445: mov ecx, dword ptr [rip + 0x15f80cd]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 189f44b: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 189f454: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 189f458: cmp eax, dword ptr [rcx + 0x634]
@@ -143855,7 +143855,7 @@ static void f189f300(Cpu& c) {
     // 189f46a: mov ecx, dword ptr [rip + 0x15f80a8]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 189f470: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 189f479: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 189f47d: cmp eax, dword ptr [rcx + 0x634]
@@ -145927,7 +145927,7 @@ static void f1902820(Cpu& c) {
     // 1902839: mov ecx, dword ptr [rip + 0x1594cd9]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 190283f: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1902848: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 190284c: cmp eax, dword ptr [rcx + 0x634]
@@ -145941,7 +145941,7 @@ static void f1902820(Cpu& c) {
     // 190285e: mov ecx, dword ptr [rip + 0x1594cb4]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1902864: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 190286d: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1902871: cmp eax, dword ptr [rcx + 0x634]
@@ -145955,7 +145955,7 @@ static void f1902820(Cpu& c) {
     // 1902883: mov ecx, dword ptr [rip + 0x1594c8f]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1902889: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1902892: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1902896: cmp eax, dword ptr [rcx + 0x634]
@@ -147374,7 +147374,7 @@ static void f18d0(Cpu& c) {
     // 18dd: mov eax, dword ptr [rip + 0x2e95c35]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 18e3: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 18ec: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 18f0: cmp byte ptr [rax + 0x638], 0
@@ -147389,7 +147389,7 @@ L18fe:
     // 18fe: mov eax, dword ptr [rip + 0x2e95c14]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1904: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 190d: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 1911: mov rcx, qword ptr [rax + 0x5c0]
@@ -148424,7 +148424,7 @@ static void f11707d0(Cpu& c) {
     // 11707f5: mov ecx, dword ptr [rip + 0x1d26d1d]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 11707fb: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1170804: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1170808: cmp eax, dword ptr [rcx + 0x634]
@@ -148438,7 +148438,7 @@ static void f11707d0(Cpu& c) {
     // 117081a: mov ecx, dword ptr [rip + 0x1d26cf8]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1170820: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1170829: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 117082d: cmp eax, dword ptr [rcx + 0x634]
@@ -148452,7 +148452,7 @@ static void f11707d0(Cpu& c) {
     // 117083f: mov ecx, dword ptr [rip + 0x1d26cd3]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1170845: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 117084e: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1170852: cmp eax, dword ptr [rcx + 0x634]
@@ -148466,7 +148466,7 @@ static void f11707d0(Cpu& c) {
     // 1170864: mov ecx, dword ptr [rip + 0x1d26cae]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 117086a: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1170873: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1170877: cmp eax, dword ptr [rcx + 0x634]
@@ -158080,7 +158080,7 @@ Lf8d336:
     // f8d386: mov ecx, dword ptr [rip + 0x1f0a18c]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f8d38c: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f8d395: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // f8d399: cmp eax, dword ptr [rcx + 0x634]
@@ -168199,7 +168199,7 @@ L1629ae8:
     // 1629c54: mov ecx, dword ptr [rip + 0x186d8be]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1629c5a: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1629c63: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1629c67: cmp eax, dword ptr [rcx + 0x634]
@@ -179335,7 +179335,7 @@ static void f1961e90(Cpu& c) {
     // 1961ebf: mov ecx, dword ptr [rip + 0x1535653]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1961ec5: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1961ece: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1961ed2: cmp eax, dword ptr [rcx + 0x634]
@@ -179962,7 +179962,7 @@ L1901c1a:
     // 1901c35: mov ecx, dword ptr [rip + 0x15958dd]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1901c3b: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1901c44: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1901c48: cmp eax, dword ptr [rcx + 0x634]
@@ -179976,7 +179976,7 @@ L1901c1a:
     // 1901c5a: mov ecx, dword ptr [rip + 0x15958b8]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1901c60: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1901c69: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1901c6d: cmp eax, dword ptr [rcx + 0x634]
@@ -179990,7 +179990,7 @@ L1901c1a:
     // 1901c7f: mov ecx, dword ptr [rip + 0x1595893]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1901c85: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1901c8e: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1901c92: cmp eax, dword ptr [rcx + 0x634]
@@ -193343,7 +193343,7 @@ L191acff:
     // 191ad05: mov ecx, dword ptr [rip + 0x157c80d]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 191ad0b: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 191ad14: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 191ad18: cmp eax, dword ptr [rcx + 0x634]
@@ -193357,7 +193357,7 @@ L191acff:
     // 191ad2a: mov ecx, dword ptr [rip + 0x157c7e8]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 191ad30: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 191ad39: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 191ad3d: cmp eax, dword ptr [rcx + 0x634]
@@ -208126,7 +208126,7 @@ static void f1389e0(Cpu& c) {
     // 1389e0: mov eax, dword ptr [rip + 0x2d5eb32]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1389e6: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1389ef: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 1389f3: mov rcx, qword ptr [rax + 0x5c0]
@@ -208142,7 +208142,7 @@ static void f1389e0(Cpu& c) {
     // 138a06: mov r8d, dword ptr [rip + 0x2d5eb0b]
     g[8] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 138a0d: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 138a16: mov rdx, qword ptr [rdx + r8*8]
     g[2] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[8] * 8)));
     // 138a1a: mov qword ptr [rdx + 0x5e0], rcx
@@ -208161,7 +208161,7 @@ L138a3e:
     // 138a3e: mov eax, dword ptr [rip + 0x2d5ead4]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 138a44: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 138a4d: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 138a51: inc dword ptr [rax + 0x5dc]
@@ -208182,7 +208182,7 @@ static void f138a60(Cpu& c) {
     // 138a60: mov eax, dword ptr [rip + 0x2d5eab2]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 138a66: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 138a6f: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 138a73: mov eax, dword ptr [rax + 0x5dc]
@@ -208202,7 +208202,7 @@ static void f138a60(Cpu& c) {
     // 138a7f: mov ecx, dword ptr [rip + 0x2d5ea93]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 138a85: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 138a8e: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 138a92: mov dword ptr [rcx + 0x5dc], eax
@@ -208213,7 +208213,7 @@ L138a99:
     // 138a99: mov eax, dword ptr [rip + 0x2d5ea79]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 138a9f: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 138aa8: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 138aac: mov rcx, qword ptr [rax + 0x5e0]
@@ -209071,7 +209071,7 @@ L161a466:
     // 161a48b: mov ecx, dword ptr [rip + 0x187d087]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 161a491: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 161a49a: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 161a49e: cmp eax, dword ptr [rcx + 0x634]
@@ -220581,7 +220581,7 @@ static void f1628620(Cpu& c) {
     // 162867f: mov ecx, dword ptr [rip + 0x186ee93]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1628685: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 162868e: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 1628692: cmp eax, dword ptr [rcx + 0x634]
@@ -220595,7 +220595,7 @@ static void f1628620(Cpu& c) {
     // 16286a4: mov ecx, dword ptr [rip + 0x186ee6e]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 16286aa: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 16286b3: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 16286b7: cmp eax, dword ptr [rcx + 0x634]
@@ -220609,7 +220609,7 @@ static void f1628620(Cpu& c) {
     // 16286c9: mov ecx, dword ptr [rip + 0x186ee49]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 16286cf: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 16286d8: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 16286dc: cmp eax, dword ptr [rcx + 0x634]
@@ -223908,7 +223908,7 @@ L162aad8:
     // 162abe1: mov ecx, dword ptr [rip + 0x186c931]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 162abe7: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 162abf0: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 162abf4: cmp eax, dword ptr [rcx + 0x634]
@@ -263494,7 +263494,7 @@ Lf51575:
     // f5157b: mov ecx, dword ptr [rip + 0x1f45f97]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f51581: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f5158a: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // f5158e: cmp eax, dword ptr [rcx + 0x634]
@@ -265437,7 +265437,7 @@ static void f16b0(Cpu& c) {
     // 16bd: mov eax, dword ptr [rip + 0x2e95e55]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 16c3: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 16cc: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 16d0: cmp byte ptr [rax + 0x638], 0
@@ -265452,7 +265452,7 @@ L16de:
     // 16de: mov eax, dword ptr [rip + 0x2e95e34]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 16e4: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 16ed: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 16f1: cmp qword ptr [rax + 0x5c0], 0
@@ -265487,7 +265487,7 @@ L173d:
     // 173d: mov eax, dword ptr [rip + 0x2e95dd5]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1743: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 174c: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 1750: cmp byte ptr [rax + 0x638], 0
@@ -265502,7 +265502,7 @@ L175e:
     // 175e: mov eax, dword ptr [rip + 0x2e95db4]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1764: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 176d: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 1771: cmp qword ptr [rax + 0x5c8], 0
@@ -265537,7 +265537,7 @@ L17bd:
     // 17bd: mov eax, dword ptr [rip + 0x2e95d55]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 17c3: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 17cc: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 17d0: cmp byte ptr [rax + 0x638], 0
@@ -265552,7 +265552,7 @@ L17de:
     // 17de: mov eax, dword ptr [rip + 0x2e95d34]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 17e4: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 17ed: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 17f1: cmp qword ptr [rax + 0x5d0], 0
@@ -265587,7 +265587,7 @@ L183d:
     // 183d: mov eax, dword ptr [rip + 0x2e95cd5]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1843: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 184c: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 1850: cmp byte ptr [rax + 0x638], 0
@@ -265602,7 +265602,7 @@ L185e:
     // 185e: mov eax, dword ptr [rip + 0x2e95cb4]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1864: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 186d: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 1871: mov rcx, qword ptr [rax + 0x5c0]
@@ -265654,7 +265654,7 @@ static void fb05970(Cpu& c) {
     // b05979: mov eax, dword ptr [rip + 0x2391b99]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // b0597f: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // b05988: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // b0598c: cmp byte ptr [rax + 0x638], 0
@@ -265669,7 +265669,7 @@ Lb0599a:
     // b0599a: mov eax, dword ptr [rip + 0x2391b78]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // b059a0: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // b059a9: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // b059ad: mov rcx, qword ptr [rax + 0x7c0]
@@ -300034,7 +300034,7 @@ Lf18560:
     // f18566: mov ecx, dword ptr [rip + 0x1f7efac]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f1856c: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f18575: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // f18579: cmp eax, dword ptr [rcx + 0x634]
@@ -315966,7 +315966,7 @@ L10132a0:
     // 10132a0: mov eax, dword ptr [rip + 0x1e84272]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 10132a6: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 10132af: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 10132b3: cmp byte ptr [rax + 0x638], 0
@@ -315981,7 +315981,7 @@ L10132c1:
     // 10132c1: mov eax, dword ptr [rip + 0x1e84251]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 10132c7: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 10132d0: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 10132d4: mov rcx, qword ptr [rax + 0x5c8]
@@ -317435,7 +317435,7 @@ L16260ce:
     // 16260d4: mov ecx, dword ptr [rip + 0x187143e]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 16260da: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 16260e3: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 16260e7: cmp eax, dword ptr [rcx + 0x634]
@@ -330610,7 +330610,7 @@ L13ac43:
     // 13ac5f: mov ecx, dword ptr [rip + 0x2d5c8b3]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 13ac65: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 13ac6e: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 13ac72: mov ecx, dword ptr [rcx + 0x5b8]
@@ -345246,7 +345246,7 @@ L1095f73:
     // 1095f84: mov eax, dword ptr [rip + 0x1e0158e]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1095f8a: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 1095f93: mov rax, qword ptr [rdx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[0] * 8)));
     // 1095f97: lea rax, [rax + 0x130b0]
@@ -345484,7 +345484,7 @@ L109617b:
     // 109617b: mov eax, dword ptr [rip + 0x1e01397]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 1096181: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 109618a: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // 109618e: lea rax, [rax + 0x130b0]
@@ -353396,7 +353396,7 @@ static void ff35610(Cpu& c) {
     // f35618: mov eax, dword ptr [rip + 0x1f61efa]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f3561e: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f35627: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // f3562b: cmp byte ptr [rax + 0x638], 0
@@ -353411,7 +353411,7 @@ Lf35639:
     // f35639: mov eax, dword ptr [rip + 0x1f61ed9]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f3563f: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f35648: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // f3564c: cmp dword ptr [rax + 0x13098], 0
@@ -353423,7 +353423,7 @@ Lf35639:
     // f35659: mov eax, dword ptr [rip + 0x1f61eb9]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f3565f: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f35668: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // f3566c: cmp byte ptr [rax + 0x638], 0
@@ -353438,7 +353438,7 @@ Lf3567a:
     // f3567a: mov eax, dword ptr [rip + 0x1f61e98]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f35680: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f35689: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // f3568d: cmp dword ptr [rax + 0x130a0], 0
@@ -353457,7 +353457,7 @@ Lf356a4:
     // f356a4: mov eax, dword ptr [rip + 0x1f61e6e]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f356aa: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f356b3: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // f356b7: cmp byte ptr [rax + 0x638], 0
@@ -353472,7 +353472,7 @@ Lf356c5:
     // f356c5: mov eax, dword ptr [rip + 0x1f61e4d]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f356cb: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f356d4: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // f356d8: inc dword ptr [rax + 0x130a0]
@@ -353491,7 +353491,7 @@ Lf356eb:
     // f356eb: mov eax, dword ptr [rip + 0x1f61e27]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f356f1: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f356fa: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // f356fe: cmp byte ptr [rax + 0x638], 0
@@ -353506,7 +353506,7 @@ Lf3570c:
     // f3570c: mov eax, dword ptr [rip + 0x1f61e06]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // f35712: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // f3571b: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // f3571f: inc dword ptr [rax + 0x13098]
@@ -353854,7 +353854,7 @@ static void fbc16d0(Cpu& c) {
     // bc16d8: mov eax, dword ptr [rip + 0x22d5e3a]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc16de: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc16e7: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc16eb: cmp byte ptr [rax + 0x638], 0
@@ -353866,7 +353866,7 @@ static void fbc16d0(Cpu& c) {
     // bc16f4: mov eax, dword ptr [rip + 0x22d5e1e]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc16fa: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc1703: mov rcx, qword ptr [rcx + rax*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc1707: mov eax, dword ptr [rcx + 0x13098]
@@ -353920,7 +353920,7 @@ Lbc175a:
     // bc1767: mov eax, dword ptr [rip + 0x22d5dab]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc176d: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc1776: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc177a: cmp byte ptr [rax + 0x638], 0
@@ -353935,7 +353935,7 @@ Lbc1788:
     // bc1788: mov eax, dword ptr [rip + 0x22d5d8a]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc178e: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc1797: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc179b: cmp dword ptr [rax + 0x130a0], 1
@@ -353954,7 +353954,7 @@ Lbc17b2:
     // bc17b2: mov eax, dword ptr [rip + 0x22d5d60]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc17b8: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc17c1: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc17c5: cmp byte ptr [rax + 0x638], 0
@@ -353969,7 +353969,7 @@ Lbc17d3:
     // bc17d3: mov eax, dword ptr [rip + 0x22d5d3f]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // bc17d9: mov rcx, qword ptr gs:[0x58]
-    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // bc17e2: mov rax, qword ptr [rcx + rax*8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + g[0] * 8)));
     // bc17e6: dec dword ptr [rax + 0x130a0]

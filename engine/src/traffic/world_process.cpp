@@ -195,7 +195,7 @@ void UpdateEntities(uint64_t rsp, uint32_t mask, uint64_t context, ControlServic
     const auto descriptor=rsp-0x40;
     wr<uint32_t>(rsp-0x38,0);wr<uint64_t>(descriptor,0);
     const auto tls=[] {
-        return rd<uint64_t>(rd<uint64_t>((uint64_t)gTeb+0x58)+8ull*rd<uint32_t>(G(0x2e97518)));
+        return rd<uint64_t>(rd<uint64_t>((uint64_t)::tse::nativeTeb()+0x58)+8ull*rd<uint32_t>(G(0x2e97518)));
     };
     const auto call=[&](uint64_t fn,uint32_t after,uint64_t a=0,uint64_t b=0,uint64_t c=0) {
         wr<uint64_t>(current-0x28,G(after));

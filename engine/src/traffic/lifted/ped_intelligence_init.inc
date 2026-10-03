@@ -88,7 +88,7 @@ static void fd4e8d0(Cpu& c) {
     // d4e905: mov ecx, dword ptr [rip + 0x2148c0d]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // d4e90b: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // d4e914: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // d4e918: cmp eax, dword ptr [rcx + 0x634]

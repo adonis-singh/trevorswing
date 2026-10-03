@@ -172,7 +172,7 @@ static void f13b9040(Cpu& c) {
     // 13b9052: mov ecx, dword ptr [rip + 0x1ade4c0]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2e97518ull)))) & 0xffffffffull;
     // 13b9058: mov rdx, qword ptr gs:[0x58]
-    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(gTeb) + 0x58ull)));
+    g[2] = static_cast<uint64_t>(rd<uint64_t>((reinterpret_cast<uint64_t>(::tse::nativeTeb()) + 0x58ull)));
     // 13b9061: mov rcx, qword ptr [rdx + rcx*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[2] + g[1] * 8)));
     // 13b9065: cmp eax, dword ptr [rcx + 0x634]

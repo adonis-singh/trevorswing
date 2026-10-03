@@ -34,6 +34,7 @@ public:
     ~BootWorldFrame();
     void update(uint64_t skeleton,uint32_t mode=2);
 private:
+    uint64_t teb_;
     BootTrafficServices traffic_;
     BootPopulationBindings jobs_;
     BootWorldServices remaining_;
