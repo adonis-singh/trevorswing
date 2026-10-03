@@ -101,3 +101,25 @@
   now that the production router dispatches actual f03640. Wrong test IAT slot corrected5122640→5122644
   from f036a2 RIP+disp before any native test run; no runtime fix/tolerance change.
 - Notice21:00 scratch pending_lift.py+relift.sh removed21:34 after30min/no objection,unused jobs finished.
+
+## 2026-10-03 21:52: required native services and population result checks
+
+- Published142c0ba38 moves allocator/reference/lock/job substitutions into test-only TrafficFixture and
+  regenerates all seven traffic trees with native CALL/tail entry slots. BootTrafficServices retains every
+  GPR/XMM through boot direct/IAT exports; process-wide scope spans host workers. No capture loader or
+  fixture fallback in production. Boot still has not returned; full frame dispatch remains open.
+- Published142c0ba38 shared world/population7/7PASS. f03640 original10k live-pool fixtures:15,044 velocity
+  callbacks,57,344 intelligence callbacks,40k state/order checks0. Callback-mutated manager/bitmap/count,
+  missing entries, eligibility flags and zero/subnormal/infinite/NaN speeds retained. No recorded full-frame claim.
+  Evidence native-world-suite{,-detail}.log; portable result variant queued for the same fixtures.
+- Publishedff1203a32 actual required-service path CallTrafficService -> BootTrafficServices -> boot
+  dispatch vs installed UCRT:300k calls/10.2M complete register/stack/overlap checks0, alternating direct
+  thunk and IAT entry, CALL and tail stack slots. Ordinary vehicle-owned CRT target is unchanged. Native
+  trampoline was reused after owner ACK21:41; traffic-boot-oracle{,-detail}.log. Linux/Windows headcheckPASS.
+- Native UCRT rand/srand use thread data+1c; shared crtRandSeed was process-global. Proof ucrt-{rand,srand}.asm
+  handed to engine-ambient, which ACK21:51 owns per-thread seed and guest-transition reset. No shared CRT edit here.
+- Exported existing162b9d0/cd3dc0 task base destructors unchanged as TaskReleaseCall at vehicle owner's
+  request; reference/resource services remain required. Common serialphysics test-fixture extension
+  handed to physics-runtime21:51; production lock/wake behavior is not replaced.
+- Pinned45-held native-services regression runs separately from baseline; native-services-verify.log/rc
+  and native-services/ contain evidence. Wait for completion before declaring that regression passed.

@@ -1070,3 +1070,14 @@ subscriptions,HDR timing and gameplay event wiring remain open.
 ## 2026-10-03 21:46 (engine-render) Actual upload commands and GPU completion
 
 5014b6d52:64 DIRECT/COMPUTE buffer uploads1,048,396words0; held actual GPU verifies busy reset/timeout and client-release lifetimes. Buffer BDA9,450,837words0 retained. Native12-frame PNGs exact,Vulkan clean; viewed `native-scene/queue/sheet.jpg`:Peter/Miles crouch/raise arm above sunny/dusk roof,roll intact. Native COM/allocator/event integration remains ambient-owned; monotonic upload signals only, no boot return/Feel. Logs `data/scratch/engine-render/buffer/queue{,-detail}.log`, `native-scene/queue.log`.
+
+## 2026-10-03: world/population required native services
+
+Published142c0ba38 world/population7/7PASS, including new f03640 live-pool result application:
+original10k cases/15,044 velocity callbacks/57,344 intelligence callbacks/40k state/order checks0.
+Callees are controlled, while manager/count/bitmap mutation, result rows and SIMD mean are compared.
+Traffic allocator/reference/lock/job replacements moved to test-only fixtures; seven translated trees
+now require full register/stack native services. Publishedff1203a32 actual BootTrafficServices direct/IAT
+adapter matched installed UCRT300k calls/10.2M register/stack/overlap checks0. Shared Linux/WindowsPASS.
+Evidence data/scratch/world-population/{native-world-suite,traffic-boot-oracle}{,-detail}.log.
+Boot completion, external worker registration and the actual live world frame remain open.

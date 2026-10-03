@@ -141,6 +141,11 @@ add_test(NAME population_post_oracle COMMAND tse_population_post_oracle ${CMAKE_
 add_executable(tse_population_results_oracle tests/population_results_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_population_results_oracle tse_traffic)
 add_test(NAME population_results_oracle COMMAND tse_population_results_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(tse_population_results_portable_oracle tests/population_results_oracle.cpp src/traffic/world_process.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_population_results_portable_oracle tse_core)
+target_compile_definitions(tse_population_results_portable_oracle PRIVATE TSE_SIMD_PORTABLE)
+add_test(NAME population_results_portable_oracle COMMAND tse_population_results_portable_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 # paths.tsc vs the regions a running game holds (gta_paths_probe.py dump).
 add_executable(tse_paths_live tests/paths_live.cpp)
 target_link_libraries(tse_paths_live tse_traffic)
