@@ -739,7 +739,7 @@ Msm2Mesh::Msm2Mesh(const msm2::SplineTube& tube):indices(tube.idx) {
     std::array<uint32_t,32> record{};
     record[0]=uint32_t(indices.size());record[1]=count;record[3]=count*28;
     record[5]=4;record[11]=std::bit_cast<uint32_t>(12.f);
-    record[17]=count*16;record[18]=count*24;
+    record[18]=count*16;record[17]=count*24; // +48 colour stream, +44 second UV stream
     const auto sub=msm2TubeSubset(record,{tube.center.x,tube.center.y,tube.center.z},tube.scale,tube.uvBits,0);
     subsets.assign(sub.begin(),sub.end());
     const size_t byteCount=size_t(count)*28+indices.size()*2;
