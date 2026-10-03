@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""The swing's graph request and its grid variables per frame, from both games, for side-by-side labels.
+"""The hero's graph request and its grid variables per frame, for side-by-side labels.
 
-MSM2 (a recording with the anim.spec hooks): the swing processor's latest layer-0 Request class on the hero graph
-(layers from peter.tsag, names from peter_classes.tsv, anim/class_names.py), and the values of that class's X and
-Lean variables (peter_clips.tsv) after the frame's SetVariable calls.
+MSM2: identify the graph from actor-matched Idle/Run state snapshots, or the Swing caller in legacy captures.
+Read its latest layer-0 Request and float SetVariable calls. Native per-hero TSAG supplies layers/bindings;
+the legacy GTA labels additionally use peter_clips.tsv.
 GTA (a plugin CSV row): the clip set of anim_blend, and X and Lean as the weighted sum of its three corners' grid
 values (the weights are barycentric, so this gives back the graph's values clamped to the grid).
 
   anim/graph_trace.py <msm2 session dir>   one line per frame: frame class X Lean
 """
+import json
 import mmap
 import re
 import struct
@@ -139,20 +140,70 @@ def class_names(graph_dir: Path = GRAPH, hero: str = "peter") -> dict[int, str]:
     return {int(h, 16): n.lower() for h, n in (l.rstrip("\n").split("\t") for l in open(graph_dir / f"{hero}_classes.tsv"))}
 
 
+def recorded_hero_graph(sdir: Path) -> int | None:
+    """Native graph pointer proven by hero_update actor and its Idle/Run driver's cache dumps.
+
+    Driver +10 is the actor; groot/gflags/g48 addresses come from [cache+50] in the committed state specs.
+    Neither class names nor graph-request frequency establish ownership.
+    """
+    sources = {"run_dmotion": {"groot": 0x540, "gflags": 0xa0},
+               "idle_dvf19": {"groot": 0x540}, "idle_dupdate": {"g48": 0x48}}
+    meta_path = sdir / "session.json"
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    start = meta.get("script_start_frame", 0) if meta.get("from_load") else 0
+    stream = recording.stream(sdir, {"hero_update", *sources})
+    rec = next(stream)
+    actors, candidates = set(), set()
+    for call in stream:
+        if not isinstance(call, recording.Call) or call.phase or call.frame < start:
+            continue
+        hook = rec.hooks[call.hook]
+        labels = {d.id: d.label for d in hook.dumps}
+        dumps = {labels[d.id]: d for d in call.dumps}
+        if hook.name == "hero_update":
+            actor = dumps.get("actor")
+            if actor and actor.ok and len(actor.data) == 8:
+                actors.add(struct.unpack_from("<Q", actor.data)[0])
+            continue
+        drv = dumps.get("drv")
+        if not drv or not drv.ok or len(drv.data) < 0x18:
+            continue
+        actor = struct.unpack_from("<Q", drv.data, 0x10)[0]
+        graphs = {dumps[label].addr - offset for label, offset in sources[hook.name].items()
+                  if label in dumps and dumps[label].ok and dumps[label].addr > offset}
+        # Check the independently captured cache pointer too, when the Run hook has it.
+        cache = dumps.get("cache")
+        if cache and cache.ok and len(cache.data) >= 0x58 and len(drv.data) >= 0x130:
+            if cache.addr != struct.unpack_from("<Q", drv.data, 0x128)[0]:
+                raise ValueError(f"{sdir}: Run graph cache does not belong to its recorded driver")
+            graphs.add(struct.unpack_from("<Q", cache.data, 0x50)[0])
+        if len(graphs) > 1:
+            raise ValueError(f"{sdir}: conflicting recorded graph pointers for actor {actor:#x}")
+        if graphs:
+            candidates.add((actor, graphs.pop()))
+    if len(actors) > 1:
+        raise ValueError(f"{sdir}: hero actor changed during graph comparison")
+    graphs = {graph for actor, graph in candidates if actor in actors and graph}
+    if len(graphs) > 1:
+        raise ValueError(f"{sdir}: multiple graphs belong to the recorded hero actor")
+    return next(iter(graphs), None)
+
+
 def msm2_graph(sdir: Path, graph_dir: Path = GRAPH, hero: str = "peter") -> dict[int, tuple[int, dict[int, float]]]:
-    """recording frame -> (class hash, every variable set so far on the swing's graph: hash -> float value), from
-    the first layer-0 swing request on. The class is the latest recorded layer-0 request on the swing's graph (the
-    swing processor's, or another state's entry request such as the jump OnEnter's release class); int variables
-    (SwingRelease_Mirror) are absent."""
+    """frame -> (latest requested layer-0 class, float variables) on the recorded hero graph.
+
+    This is the request timeline, not proof that the class played; standalone CSV must report actual playback.
+    Int variables (SwingRelease_Mirror) are absent. Legacy captures begin at the first Swing caller.
+    """
     layer = layers(graph_dir, hero)
     by_frame: dict[int, list] = {}
     for name, frame, r, ret in pre_calls(sdir, {"anim_request", "anim_setvar"}):
         by_frame.setdefault(frame, []).append((name, r, ret))
-    graph, cls, var, out = None, None, {}, {}
+    graph, cls, var, out = recorded_hero_graph(sdir), None, {}, {}
     for f in sorted(by_frame):
         for n, r, ret in by_frame[f]:
             if n == "anim_request":
-                if SWING_LO <= ret < SWING_HI:
+                if graph is None and SWING_LO <= ret < SWING_HI:
                     graph = r["rcx"]
                 # requests of hashes that are no class in peter.tsag (testset swing_launch 5540: 0xd1efb282) set none
                 if graph is not None and r["rcx"] == graph and layer.get(r["r8"] & 0xFFFFFFFF) == 0:

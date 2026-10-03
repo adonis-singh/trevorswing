@@ -4,6 +4,9 @@
 
 - Current owner msm2-harness continues preserved SBS worktree; no active game/render/SBS job.
   Exact native graph/playback/pose/draw readers and selected entry142/364/668 are published.
+- Ground graph discovery now uses actor-matched native Idle/Run dumps; ground-outputs gains1275
+  request frames and Miles ground-boundaries2408. Old Swing frames unchanged; missing capture
+  coverage remains explicit. No playback/render acceptance from a request timeline alone.
 - Actual native Game e87ff3a94 image diagnostic:58 PNGs668..725,10 suitdraws/playing58,
   234 joints/prior continuity,Vulkan clean. Six paired sheet viewed:both Peters swing/animate.
   MP4 refuses real-reference gaps692/705/717. No substituted frames or acceptance claim.
@@ -910,3 +913,33 @@ unchanged quantized camera0 and full offset precision. Published limits JSON
 SHA d5b6ebcd2eac74659f70e7c59f36b0a9afbc10d787c0ab28f4dc181b619d09a8 unchanged.
 This changes future measurement serialization,not tolerances,reference corpus
 or current verdicts. Fixture output resume/baseline-precision. Python/diffPASS.
+
+
+## 2026-10-03 22:30 — Native ground reference graph identity
+
+anim/graph_trace.py previously identified a graph only from a Swing processor Request
+caller. A ground-only reference therefore returned zero graph classes,even when the
+native Idle/Run snapshots and graph calls were recorded. recorded_hero_graph now
+matches driver+10 to hero_update's actual actor,then derives the graph from existing
+native groot(+540),gflags(+a0),or g48(+48) snapshot addresses. Run's independently
+captured cache+50 and driver+128 pointer are checked too. Class names/frequency never
+establish ownership. From-load menu actors are excluded at the recorded script start;
+multiple actor/graph identities and conflicting cache snapshots fail explicitly.
+Missing ownership inputs retain the legacy Swing-only route; no class is fabricated.
+
+Actual Peter dev/ground-outputs:graph22359c40,0->1275 request frames across12 native
+classes(Idle,Move/intro/outro,standing/sprint jump,fall/land,perch). Actual Miles
+
+dev/ground-boundaries:graph21506f70,3666->6074 frames,2408 ground frames added;all3666
+previous rows unchanged. Peter swing-binding-inputs retains its old562 rows exactly,
+including every shown668..725 row. peter_ground has an identified graph but lacks
+request capture,so0 rows;dodge-boundaries lacks ownership/call capture and remains0.
+These gaps are retained,not treated as passing class coverage.
+
+TSREC001 guard fixture12checks PASS:matching actor/native ground request,unrelated
+actor ignored,unreadable graph inputs missing,foreign Swing graph cannot replace
+owned graph,ambiguous graph/cache pointers and changing hero reject. Python/diff
+checks PASS. Scratch resume/{ground-graph-actual.json,check_ground_graph_guards.py}.
+This remains the requested layer0 class/float-variable timeline;actual played-class,
+positive weight,pose and same-frame draw/source are separately mandatory in native
+Game CSV. No runtime/render/full-suite verification or READY claim.
