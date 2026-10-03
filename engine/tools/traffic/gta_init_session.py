@@ -39,7 +39,7 @@ from rec_stacks import after_call  # noqa: E402
 from gta_memory import GtaMemory  # noqa: E402
 from gta_skeleton import lifted_globals  # noqa: E402
 
-OWNER = "engine-traffic"
+OWNER = "engine-ambient"
 PROBE = 0xf02370
 HOOKDEF, CALL = 1, 3
 
