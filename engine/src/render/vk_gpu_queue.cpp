@@ -71,6 +71,7 @@ public:
     std::shared_ptr<CommandStorage> storage;
     CommandList(const RenderDevice& rd,uint32_t type):storage(std::make_shared<CommandStorage>(rd,type)){}
     uint32_t type() const override{return storage->type;}
+    bool inFlight() const override{return storage->pending&&!storage->pending->ready();}
     void bufferBarrier(GpuBuffer& resource,uint32_t before,uint32_t after,uint32_t subresource,uint32_t flags) override {
         if(storage->closed)throw std::logic_error("GPU command list closed");
         require(flags==0&&(subresource==UINT32_MAX||subresource==0),"GPU barrier: unsupported flags/subresource");

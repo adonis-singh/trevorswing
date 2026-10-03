@@ -13,6 +13,8 @@ class GpuCommandList {
 public:
     virtual ~GpuCommandList()=default;
     virtual uint32_t type() const=0;
+    // Actual submission completion, without resetting or changing recording state.
+    virtual bool inFlight() const=0;
     // Native 1e88e31/1e88ec2 transition barriers: decoded buffer resource,
     // D3D12 before/after states, flags0 and all-subresources (or buffer subresource0).
     // Guest resource-state/lifetime tracking remains caller-owned.

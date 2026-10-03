@@ -60,14 +60,17 @@ int main() try {
         auto fence=createGpuFence(device,5,0);
         demand(fence->completedValue()==5&&fence->wait(5,0)&&!fence->wait(6,0),"initial/completion timeout mismatch");
         auto first=createGpuCommandList(device,type),second=createGpuCommandList(device,type);
+        demand(!first->inFlight(),"new list reports GPU use");
         stateError([&]{GpuCommandList* list=first.get();queue->execute({&list,1});});
         {
             Gate gate(device);
             first->copyBuffer(*storage,0,*upload,0,4);first->close();
             GpuCommandList* list=first.get();queue->execute({&list,1});queue->signal(*fence,6);
             demand(fence->completedValue()==5&&!fence->wait(6,0),"fence completed before held GPU commands");
+            demand(first->inFlight()&&first->inFlight(),"pending query lost actual held GPU use");
             stateError([&]{first->reset();});stateError([&]{queue->execute({&list,1});});
-            gate.release();demand(fence->wait(6,5'000'000'000ull),"held GPU did not complete");first->reset();
+            gate.release();demand(fence->wait(6,5'000'000'000ull),"held GPU did not complete");
+            demand(!first->inFlight(),"completed list reports GPU use");first->reset();
         }
         for(uint64_t frame=0;frame<32;++frame) {
             const GpuRange noRead{0,0},whole{0,byteCount};
