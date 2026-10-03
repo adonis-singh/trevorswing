@@ -34,18 +34,29 @@ struct SplineTube {
   uint16_t uvBits;  // 0x2b1f420 return: U nibble | second U nibble << 4 (third input is zero)
   uint32_t rings, sides;
   std::vector<uint8_t> verts;
+  Vec3 previousCenter{};
+  std::vector<uint8_t> previousVerts;  // 0x2b5b540: duplicated four-i16 position, one16B record/current vertex
   std::vector<uint16_t> color;  // four halves per vertex (desc scale)
   std::vector<int16_t> uv1;     // u, v per vertex (uv1 * uvScale[1])
   std::vector<uint16_t> idx;    // triangle list
 };
 
 // count >= 2. rings = 0 when 0x2b1f340 gives a single ring (the original draws nothing).
-SplineTube BuildSplineTube(const SplineTubeDesc& d);
+// The previous model instance's retained control points/+0x34 scale and matrix translation.
+// 0x2b1c760 fits them using the CURRENT descriptor mode; vertex counts may differ.
+struct SplineTubeHistory {
+  const Vec3* points;
+  uint32_t count;
+  Vec3 center;
+  float scale;
+};
+SplineTube BuildSplineTube(const SplineTubeDesc& d, const SplineTubeHistory* previous = nullptr);
 
 // 0xaaca50's core tube of a rope: points rope +0x2c (count +0x83c, at most 128 kept), radius +0x864 (HeroRopeConfig
 // InnerRadius), u tiling +0x870 (TileDistance), Catmull-Rom unless +0x840 is set, sides 6, scales 1, tile2 -1. Built
 // only with count >= 2 and finite first and last points; rings = 0 otherwise.
-SplineTube BuildRopeTube(const Vec3* points, uint32_t count, float innerRadius, float tileDistance, bool linear);
+SplineTube BuildRopeTube(const Vec3* points, uint32_t count, float innerRadius, float tileDistance, bool linear,
+                         const SplineTubeHistory* previous = nullptr);
 
 // The rope's knot block (rope +0x878..+0x8bf; aaca50 hangs it on the tube's spline mesh +0x98 when the knot models
 // are loaded): flags, RopeKnotData (MinInterval .. EndOffset), the knot list's model count, cumulative weights and

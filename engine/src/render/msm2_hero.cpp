@@ -731,26 +731,32 @@ Msm2Mesh::Msm2Mesh(const msm2::assets::ModelMesh& mesh) : skin(mesh.skin), indic
 Msm2Mesh::Msm2Mesh(const msm2::SplineTube& tube):indices(tube.idx) {
     const uint32_t count=uint32_t(tube.verts.size()/16);
     if(!count)return;
-    if(tube.verts.size()%16||tube.color.size()!=size_t(count)*4||tube.uv1.size()!=size_t(count)*2)
+    if(tube.verts.size()%16||tube.color.size()!=size_t(count)*4||tube.uv1.size()!=size_t(count)*2||
+       (!tube.previousVerts.empty()&&tube.previousVerts.size()!=tube.verts.size()))
         throw std::invalid_argument("MSM2 tube streams differ in length");
     // The original zeroes its 128B mesh record, writes flags4, colour/UV/index
-    // offsets at V*16/V*24/V*28 and LOD value12. Native managed-buffer placement
-    // here is offset0/subset0, matching this draw's separate resident resources.
+    // offsets at V*16/V*24/V*28 (plus the optional previous-position16V) and
+    // LOD value12. Managed-buffer placement is offset0/subset0 for this draw.
+    const uint32_t previousBytes=uint32_t(tube.previousVerts.size());
     std::array<uint32_t,32> record{};
-    record[0]=uint32_t(indices.size());record[1]=count;record[3]=count*28;
+    record[0]=uint32_t(indices.size());record[1]=count;record[3]=count*28+previousBytes;
     record[5]=4;record[11]=std::bit_cast<uint32_t>(12.f);
-    record[18]=count*16;record[17]=count*24; // +48 colour stream, +44 second UV stream
-    const auto sub=msm2TubeSubset(record,{tube.center.x,tube.center.y,tube.center.z},tube.scale,tube.uvBits,0);
+    record[18]=count*16+previousBytes;record[17]=count*24+previousBytes; // +48 colour, +44 second UV
+    const auto sub=msm2TubeSubset(record,{tube.center.x,tube.center.y,tube.center.z},tube.scale,tube.uvBits,
+                                   previousBytes?count*16:0);
     subsets.assign(sub.begin(),sub.end());
-    const size_t byteCount=size_t(count)*28+indices.size()*2;
+    const size_t byteCount=size_t(count)*28+previousBytes+indices.size()*2;
     raw.resize((byteCount+15)/16*4);
     auto* bytes=reinterpret_cast<uint8_t*>(raw.data());
     std::memcpy(bytes,tube.verts.data(),tube.verts.size());
-    std::memcpy(bytes+size_t(count)*16,tube.color.data(),tube.color.size()*2);
-    std::memcpy(bytes+size_t(count)*24,tube.uv1.data(),tube.uv1.size()*2);
-    std::memcpy(bytes+size_t(count)*28,indices.data(),indices.size()*2);
+    if(previousBytes)std::memcpy(bytes+size_t(count)*16,tube.previousVerts.data(),previousBytes);
+    std::memcpy(bytes+size_t(count)*16+previousBytes,tube.color.data(),tube.color.size()*2);
+    std::memcpy(bytes+size_t(count)*24+previousBytes,tube.uv1.data(),tube.uv1.size()*2);
+    std::memcpy(bytes+size_t(count)*28+previousBytes,indices.data(),indices.size()*2);
     vertices.resize(size_t(count)*4);std::memcpy(vertices.data(),tube.verts.data(),tube.verts.size());
-    previousVertices=vertices;
+    if(previousBytes) {
+        previousVertices.resize(vertices.size());std::memcpy(previousVertices.data(),tube.previousVerts.data(),previousBytes);
+    } else previousVertices=vertices;
 }
 
 Msm2Hero::Material Msm2MaterialLoader::load(const std::string& path) {

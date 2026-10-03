@@ -254,9 +254,10 @@ void Bounds(const Vec3* pts, uint32_t count, float radius, Vec3& center, Vec3& e
 
 }  // namespace
 
-SplineTube BuildSplineTube(const SplineTubeDesc& d) {
+SplineTube BuildSplineTube(const SplineTubeDesc& d, const SplineTubeHistory* previous) {
   SplineTube o{};
   Bounds(d.points, d.count, d.radius, o.center, o.extent, o.scale);
+  if (previous) o.scale = std::fmax(previous->scale, o.scale);  // 0x2b1cc34 retained quantization range
   const Spline sp = FitSpline(d.points, int(d.count), d.mode);
 
   // 0x2b1f340: 24 rings per metre up to 10 m, 8 from 16 m; fewer while the vertex count exceeds 0xffff.
@@ -338,6 +339,33 @@ SplineTube BuildSplineTube(const SplineTubeDesc& d) {
     t = std::fmin(t + dt, 1.0f);
   }
 
+  // 0x2b1fbc5..0x2b1fd57 resamples the OLD spline on the NEW ring grid.
+  // It uses the current radius and {1,1,1} up even when tile2 changes the current basis.
+  if (previous) {
+    const Spline prior = FitSpline(previous->points, int(previous->count), d.mode);
+    o.previousCenter = previous->center;
+    o.previousVerts.resize(o.verts.size());
+    auto* out = o.previousVerts.data();
+    t = 0.0f;
+    for (int r = 0; r <= segs; ++r) {
+      const Vec3 dir = Direction(prior, t), p = Position(prior, t);
+      const Mat4 B = BasisFromDirPos({p.x - previous->center.x, p.y - previous->center.y,
+                                     p.z - previous->center.z}, dir, {1,1,1});
+      const f32x4 r0 = V4(B.r[0]), r1 = V4(B.r[1]), r2 = V4(B.r[2]), r3 = V4(B.r[3]);
+      for (int i = 0; i <= W; ++i) {
+        const auto n = simd::add_ps(simd::add_ps(simd::mul_ps(r1, Bc(circle[i].y)),
+                                               simd::mul_ps(r0, Bc(circle[i].x))),
+                                   simd::mul_ps(r2, Bc(circle[i].z)));
+        const auto pv = simd::add_ps(simd::mul_ps(n, rad), r3);
+        const auto q = simd::cvtps_epi32(simd::mul_ps(pv, scale4));
+        const auto pack = simd::packs_epi32(q, q);
+        const auto v = simd::unpacklo_epi64(pack, pack);  // original2b5b540, no normal/tangent/UV
+        std::memcpy(out, &v, 16); out += 16;
+      }
+      t = t + dt;  // native previous loop clamps only inside its spline queries
+    }
+  }
+
   o.idx.reserve(size_t(segs) * W * 6);
   for (int r = 0; r < segs; ++r) {
     const uint16_t base = uint16_t(r * (W + 1));
@@ -350,11 +378,12 @@ SplineTube BuildSplineTube(const SplineTubeDesc& d) {
   return o;
 }
 
-SplineTube BuildRopeTube(const Vec3* points, uint32_t count, float innerRadius, float tileDistance, bool linear) {
+SplineTube BuildRopeTube(const Vec3* points, uint32_t count, float innerRadius, float tileDistance, bool linear,
+                         const SplineTubeHistory* previous) {
   count = std::min(count, 128u);
   auto finite = [](const Vec3& p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); };
   if (count < 2 || !finite(points[0]) || !finite(points[count - 1])) return {};
-  return BuildSplineTube({points, count, innerRadius, {1, 1, 1, 1}, tileDistance, -1.0f, 6, uint8_t(linear ? 2 : 3)});
+  return BuildSplineTube({points, count, innerRadius, {1, 1, 1, 1}, tileDistance, -1.0f, 6, uint8_t(linear ? 2 : 3)}, previous);
 }
 
 namespace {

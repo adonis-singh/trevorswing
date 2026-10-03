@@ -226,8 +226,9 @@ struct ExeOut {
   std::vector<uint8_t> buf;
 };
 
-ExeOut RunExe(const SplineTubeDesc& d) {
+ExeOut RunExe(const SplineTubeDesc& d, uint8_t* previous = nullptr, const Vec3& previousCenter = {}) {
   alignas(16) static uint8_t inst[0x200], instSub[0x100], runner[0x100];
+  alignas(16) static uint8_t pool[0xc0];
   alignas(16) static uint8_t jobs[0x58 * 4];
   struct alignas(16) Queue {
     uint8_t* array;
@@ -239,6 +240,15 @@ ExeOut RunExe(const SplineTubeDesc& d) {
   std::memset(runner, 0, sizeof runner);
   std::memset(jobs, 0, sizeof jobs);
   *(uint16_t*)(inst + 0x94) = 0xffff;
+  if(previous) {
+    std::memset(pool,0,sizeof pool);
+    *(uint8_t**)(pool+0x48)=previous;
+    *(uint8_t**)RVA(0xc0bd450)=pool;
+    *(uint16_t*)(inst+0x94)=0;
+    Mat4 prior{{{1,0,0,0},{0,1,0,0},{0,0,1,0},
+                {previousCenter.x,previousCenter.y,previousCenter.z,1}}};
+    std::memcpy(inst,&prior,64);
+  }
   *(uint8_t**)(inst + 0x80) = instSub;
   *(int32_t*)(inst + 0x10c) = *(int32_t*)RVA(0xc10e708);
   queue = {jobs, 0, 0, 0, 0, 4};
@@ -358,6 +368,7 @@ int main(int argc, char** argv) {
   thread_setup();
   Rng r(0x7ebe11);
   long bad = 0, built = 0, knots = 0;
+  uint64_t historyBuilt=0,historyWords=0,historyBytes=0;
   alignas(16) static uint8_t modelObjs[8][0x100];
   const void* models[8];
   for (int i = 0; i < 8; ++i) models[i] = modelObjs[i];
@@ -462,7 +473,58 @@ int main(int argc, char** argv) {
     if (!what.empty() && bad++ < 10)
       std::printf("case %ld knots (flags %u models %u weights %d scales %d): %s\n", c, k.flags, k.models,
                   k.weights != nullptr, k.scales != nullptr, what.c_str());
+
+    // Keep the original first mesh alive and rebuild through its real retained
+    // instance slot. Different counts/modes/radii/lengths require resampling;
+    // copying previous packed vertices would fail both count and scale checks.
+    uint8_t* previousMesh=g_splineMesh;
+    auto nextPoints=RandomRope(r);
+    if(c%3==0) {
+      nextPoints=pts;
+      const float factor=r.uni(.25f,2.f);
+      for(auto& point:nextPoints)point={pts[0].x+(point.x-pts[0].x)*factor+.125f,
+                                      pts[0].y+(point.y-pts[0].y)*factor-.25f,
+                                      pts[0].z+(point.z-pts[0].z)*factor+.375f};
+    }
+    SplineTubeDesc next=d;next.points=nextPoints.data();next.count=uint32_t(nextPoints.size());
+    next.radius=r.uni(.001f,.2f);next.mode=r.chance(50)?2:3;
+    next.sides=3+uint32_t(r.next()%14);
+    next.tile2=r.chance(50)?-1.f:r.uni(.05f,12.f);
+    // A repeated CRC with ready bit2 is the native cache-hit/no-job branch;
+    // these changed controlled descriptors must take the rebuild branch.
+    const ExeOut historyExe=RunExe(next,previousMesh,e.center);
+    const SplineTubeHistory history{pts.data(),d.count,e.center,p.scale};
+    const SplineTube historyPort=BuildSplineTube(next,&history);
+    if((historyPort.rings!=0)!=historyExe.built) {
+      if(bad++<10)std::printf("case %ld history build differs\n",c);
+      continue;
+    }
+    if(!historyExe.built)continue;
+    ++historyBuilt;
+    const tse::Msm2Mesh historyPacked(historyPort);
+    const size_t historyDefined=historyPort.verts.size()*2+historyPort.color.size()*2+
+                                historyPort.uv1.size()*2+historyPort.idx.size()*2;
+    historyBytes+=historyDefined;historyWords+=16;
+    if(historyExe.previousOffset!=historyPort.verts.size()||
+       std::memcmp(&historyPort.center,&historyExe.center,12)||
+       std::memcmp(&historyPort.scale,&historyExe.scale,4)||
+       historyPacked.raw.size()*4!=historyExe.buf.size()||
+       std::memcmp(historyPacked.raw.data(),historyExe.buf.data(),historyDefined)) {
+      if(bad++<10) {
+        const auto* port=reinterpret_cast<const uint8_t*>(historyPacked.raw.data());
+        size_t first=0;while(first<std::min(historyDefined,historyExe.buf.size())&&port[first]==historyExe.buf[first])++first;
+        std::printf("case %ld history buffer/placement differs byte%zu/V%zu portscale%.9g native%.9g\n",
+                    c,first,historyPort.verts.size(),historyPort.scale,historyExe.scale);
+      }
+    }
+    for(size_t i=0;i<historyPacked.subsets.size();++i) {
+      const auto expected=i==12?historyExe.subset[i]&0xfff:historyExe.subset[i];
+      if(historyPacked.subsets[i]!=expected&&bad++<10)
+        std::printf("case %ld history subset[%zu] port%08x exe%08x\n",c,i,historyPacked.subsets[i],expected);
+    }
   }
+  std::printf("retained spline: %llu builds, %llu subset words, %llu defined GPU bytes checked\n",
+              (unsigned long long)historyBuilt,(unsigned long long)historyWords,(unsigned long long)historyBytes);
   std::printf("spline_tube_oracle: %ld cases, %ld built, %ld subset words, %ld knots, %ld mismatches -> %s\n", cases, built, built*16, knots, bad,
               bad ? "FAIL" : "PASS");
   return bad ? 1 : 0;
