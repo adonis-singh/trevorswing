@@ -274,14 +274,18 @@ class OggWriter {
 }  // namespace
 
 // ww2ogg/src/codebook.cpp: the final LE u32 points at the offset table; its final entry is data size.
+static uint32_t CodebookOffset(const uint8_t* p) {
+  return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+}
+
 Codebooks::Codebooks(std::span<const uint8_t> packed) {
   if (packed.size() < 4) Fail("packed codebooks missing index");
-  const uint32_t table = Get<uint32_t>(packed.data() + packed.size() - 4);
+  const uint32_t table = CodebookOffset(packed.data() + packed.size() - 4);
   if (table > packed.size() - 4 || packed.size() - table != 599 * 4)
     Fail("packed codebooks are not the 598-entry aoTuV6.03 library");
   offsets_.reserve(599);
   for (size_t i = 0; i < 599; ++i) {
-    const uint32_t offset = Get<uint32_t>(packed.data() + table + i * 4);
+    const uint32_t offset = CodebookOffset(packed.data() + table + i * 4);
     if (offset > table || (i == 0 ? offset != 0 : offset <= offsets_.back()))
       Fail("packed codebook offset out of range or out of order");
     offsets_.push_back(offset);
