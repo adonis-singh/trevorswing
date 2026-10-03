@@ -294,7 +294,13 @@ int main(int argc,char** argv) {
         for(size_t p=0;p<actual.depth.size();++p) {
             ++checks;different+=actual.depth[p]!=expected.depth[p];covered+=actual.colour[2][p*2+1]!=0;
         }
-        std::printf("installed cone%d: %zu meshes/%zu joints, %zu covered/%zu differing words\n",f,coneMeshes.size(),now.size(),covered,different);
+        std::array<size_t,8> kinds{};size_t lightable=0;
+        for(size_t p=0;p<actual.depth.size();++p)if(actual.colour[2][p*2+1]) {
+            const auto flags=actual.colour[2][p*2+1];++kinds[flags>>29];lightable+=((flags>>22)&7)!=0;
+        }
+        std::printf("installed cone%d: %zu meshes/%zu joints, %zu covered/%zu differing words, lightable%zu kinds",f,coneMeshes.size(),now.size(),covered,different,lightable);
+        for(size_t kind=0;kind<kinds.size();++kind)if(kinds[kind])std::printf(" %zu:%zu",kind,kinds[kind]);
+        std::puts("");
         failures+=different!=0||covered<100;
         if(argc>1&&!failures)save(actual,width,height,std::string(argv[1])+"/cone"+std::to_string(f)+".png");
     }
