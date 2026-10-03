@@ -5,9 +5,10 @@
 // and .data pages hold the dump's values, both listed as missing (--missing, live addresses, for the next snapshot
 // round). A fault outside that memory ends the call and is counted by RVA.
 //   tse_ped_dump_trace <recording dir> <GTA5_Enhanced.dump.exe> [--hook name (pp_process)] [--snap file]
-//                      [--missing out] [--trace out] [--calls N] [--lifted] [--answers] [--translation]
+//                      [--missing out] [--trace out] [--calls N] [--call-index N] [--lifted] [--answers] [--translation]
 // --snap file: records {u64 live address, u64 1 if unreadable in the game, 4096 bytes}.
 // --trace out: single-steps the calls and writes one executed RVA per line; prints the indirect call targets.
+// --call-index N: select one zero-based call of --hook for a bounded trace of a reported uncovered path.
 // --lifted: runs each call on the original code and on the translation of its hook (pp_process processPhysics, pp_post
 // postPhysics, pp_ground groundUpdate, pp_impacts impacts, the pedtask.spec motion-task methods), compares.
 // --answers: the MoVE helper calls (mvparams.spec) of the original and the translation are checked against the
@@ -537,7 +538,9 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
             else if (code == 2) std::snprintf(k, sizeof k, "unreached %#lx", (unsigned long)g_liftSite);
             else if (code == 4) std::snprintf(k, sizeof k, "helper call %s", g_answerStop.c_str());
             else std::snprintf(k, sizeof k, "bad target %#lx at %#lx", (unsigned long)g_liftTarget, (unsigned long)g_liftSite);
-            liftStops[k]++;
+            if(liftStops[k]++==0)
+                std::printf("first translation stop at call-index %zu frame %lu: %s\n",n-1,
+                            (unsigned long)c.frame,k);
             continue;
         }
         bool eq = !hasAl(h) || al == (uint8_t)a.ret;
@@ -1008,12 +1011,13 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr,
                      "usage: %s <recording dir> <GTA5_Enhanced.dump.exe> [--snap file] [--missing out] [--trace out] "
-                     "[--calls N] [--hook name] [--lifted] [--answers] [--translation] [--loop out [--access out]]\n",
+                     "[--calls N] [--call-index N] [--hook name] [--lifted] [--answers] [--translation] [--loop out [--access out]]\n",
                      argv[0]);
         return 2;
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
     size_t maxCalls = SIZE_MAX;
+    size_t callIndex = SIZE_MAX;
     const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr, *jobOut = nullptr, *accessOut = nullptr,
                *loopOut = nullptr;
     std::string hookName = "pp_process";
@@ -1030,6 +1034,7 @@ int main(int argc, char** argv) {
             return 2;
         }
         if (!std::strcmp(argv[i], "--calls")) maxCalls = std::strtoull(argv[i + 1], nullptr, 0);
+        else if (!std::strcmp(argv[i], "--call-index")) callIndex = std::strtoull(argv[i + 1], nullptr, 0);
         else if (!std::strcmp(argv[i], "--snap")) snapPath = argv[i + 1];
         else if (!std::strcmp(argv[i], "--missing")) missingOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--trace")) traceOut = argv[i + 1];
@@ -1041,6 +1046,10 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
         }
+    }
+    if(callIndex!=SIZE_MAX&&(jobOut||loopOut)) {
+        std::fprintf(stderr,"--call-index selects per-call replay; it cannot select a collider job or persistent loop\n");
+        return 2;
     }
     auto rec = ts::Recording::load(argv[1]);
     load_images(argv[2]);
@@ -1113,6 +1122,14 @@ int main(int argc, char** argv) {
         return rc;
     }
     auto calls = rec.calls(hookName);
+    if(callIndex!=SIZE_MAX) {
+        if(callIndex>=calls.size()) {
+            std::fprintf(stderr,"--call-index %zu is outside %zu %s calls\n",callIndex,calls.size(),hookName.c_str());
+            return 2;
+        }
+        auto selected=calls[callIndex];calls.assign(1,selected);
+        std::printf("selected %s call-index %zu frame %lu\n",hookName.c_str(),callIndex,(unsigned long)selected.frame);
+    }
     if (lifted) return runLifted(rec, calls, nested, snap, snapData, maxCalls);
     uint64_t entry = calls.empty() ? 0 : calls[0].hook->rva;
     std::map<std::string, uint64_t> reached;
