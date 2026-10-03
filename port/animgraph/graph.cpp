@@ -313,6 +313,27 @@ void Graph::SetInstanceTag(const Instance& probe, uint32_t key, uint32_t value) 
   in->duration = At<float>(in->blob, in->cls->root() + kDur);
 }
 
+void Graph::SetInstanceVar(const Instance& probe, uint32_t key, uint32_t bits) {
+  auto it = std::find_if(probes_.begin(), probes_.end(), [&](auto& p) { return p.get() == &probe; });
+  if (it == probes_.end()) Fail("SetInstanceVar on an instance that is not a live probe", key);
+  Instance& in = **it;
+  if (in.flags & kFrozen) return;
+  const ClassDef& c = *in.cls;
+  for (uint32_t i = 0; i < c.vars(); ++i) {
+    const uint32_t e = c.varOff() + 12 * i;
+    if (At<uint32_t>(in.blob, e) != key) continue;
+    const uint8_t flags = At<uint8_t>(in.blob, e + 8);
+    if ((flags & 0x80) || in.varOff[i]) return;
+    uint32_t list = flags & 1 ? At<uint16_t>(in.blob, e + 6) * 4u : e + 6;
+    for (uint16_t t; (t = At<uint16_t>(in.blob, list)) != 0; list += 2) {
+      if (t & 0x8000) Fail("ramp binding target", t);
+      At<uint32_t>(in.blob, t * 4u) = bits;
+      if (!(flags & 1)) break;
+    }
+    return;
+  }
+}
+
 const std::vector<Instance*>& Graph::Layer(int layer) const {
   static const std::vector<Instance*> kEmpty;
   auto it = layers_.find(layer);
@@ -1284,14 +1305,21 @@ void Graph::StopInstance(Instance& in) {
     if (const Instance* c = PickCurrent(list)) current_[layer] = c->handle;
 }
 
+void Graph::Release(uint32_t handle) {
+  Instance* in = Find(handle);
+  if (!in) return;
+  const int layer = in->layer;
+  const bool wasCurrent = !(in->flags & kBlendOut) && CurrentMut(layer) == in;
+  StopInstance(*in);
+  if (wasCurrent)
+    if (Instance* now = CurrentMut(layer)) StopInstance(*now);
+}
+
 void Graph::Remove(uint32_t cls) {
   for (int layer = 0; layer < 0x28; ++layer) {
-    Instance* in = CurrentMut(layer);
+    const Instance* in = CurrentMut(layer);
     if (!in || in->cls->hash() != cls) continue;
-    const bool wasCurrent = !(in->flags & kBlendOut);
-    StopInstance(*in);
-    if (wasCurrent)
-      if (Instance* now = CurrentMut(layer)) StopInstance(*now);
+    Release(in->handle);
     return;
   }
 }

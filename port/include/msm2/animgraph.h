@@ -172,10 +172,18 @@ class Graph final : public anim::AnimGraph {
   // 0x28f3b50 on a probe's own tag set (value 0 removes the tag), then 0x28d7b40: its clip groups re-resolved with
   // it and its durations re-evaluated at its phase (no advance). Aborts on an instance that is not a live probe.
   void SetInstanceTag(const Instance& probe, uint32_t key, uint32_t value);
-  // 0x28cae60: the current instance of the first layer that has class cls blends out over its word 16 seconds
-  // (0x28d1a20 at scale 1: not when inactive or already blending out), then the layer currents are re-picked
-  // (0x28d5610) and, if it was the layer's current and not blending out before, the layer's new current blends out
-  // as well (0x28caf40). Nothing when no layer's current has the class.
+  // 0x28dafe0(probe, bits, key): nothing on a frozen probe; else its binding of key through 0x28d9be0 (type 0):
+  // skipped with entry +8 bit 7, else bits into its target, or into each of its target list with +8 bit 0. Nothing
+  // when the class has no such binding. STAND-IN: +0x8 bit 0 on a change, as SetLayerTime. Aborts on an instance
+  // that is not a live probe.
+  void SetInstanceVar(const Instance& probe, uint32_t key, uint32_t bits);
+  // 0x28cadb0(graph, handle, 1.0, 0): the instance blends out over its word 16 seconds (0x28d1a20 at scale 1: not
+  // when inactive or already blending out), then the layer currents are re-picked (0x28d5610) and, if it was its
+  // layer's current and not blending out before, the layer's new current blends out as well (0x28caf40). Nothing
+  // for a handle that is not live.
+  void Release(uint32_t handle);
+  // 0x28cae60: Release of the current instance of the first layer whose current has class cls; nothing when none
+  // has.
   void Remove(uint32_t cls);
   // 0x28cc1a0: the current instance of the first layer (in layer order) whose current has class cls, else nullptr.
   const Instance* CurrentOf(uint32_t cls) const;

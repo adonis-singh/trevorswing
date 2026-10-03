@@ -225,7 +225,7 @@ struct HostRun::Impl::ProcEnv final : st::RunProcEnv {
     void SetClock(void* inst, uint16_t loops, float phase) override {
         m.graph.SetInstancePhase(m.handleOf(inst), loops, phase);
     }
-    void Release(void*) override { throw std::logic_error("HostRun: 0x28cadb0 not in the graph port"); }
+    void Release(void* inst) override { m.graph.Release(m.handleOf(inst)); }
     void ClipFx(uint32_t) override {}  // STAND-IN: foot effects component 0xb1f1820 not hosted
     float ActorScale() override { return 1.0f; }
     bool HasStopTarget() override { return false; }  // no component 0xb1f8210 on the hero
@@ -351,7 +351,7 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     void ClipVar(uint32_t var, int32_t index) override {
         m.graph.SetInstanceTag(*m.probe, var, m.tun->gaitEnum.at(size_t(index)));
     }
-    void ClipEnum(uint32_t, int32_t) override { throw std::logic_error("HostRun: 0x28dafe0 not in the graph port"); }
+    void ClipEnum(uint32_t var, int32_t value) override { m.graph.SetInstanceVar(*m.probe, var, uint32_t(value)); }
     bool ClipReady() override { return true; }  // 0x28d7b40: the host graph's clip groups all resolve
     void ClipRelease() override { m.probe = nullptr; }
 
