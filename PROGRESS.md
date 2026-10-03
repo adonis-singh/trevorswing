@@ -1147,3 +1147,5 @@ whole-task/input/registry checks0;4/4 vehicle oraclesPASS,Linux/WindowsPASS. Ent
 lifecycle, scheduling, MoVE/IK and Game driving remain open; no runtime/Feel claim.
 Evidence data/scratch/vehicle-runtime/{control/shared,driving/services-shared} and
 control/probe-prep-complete.log; details docs/log/vehicle-runtime.md.
+
+2026-10-03 22:32 engine-ambient: actual native upload COM bridge37e161a20 Linux/WindowsPASS; boot resource/command/callback3/3PASS. DIRECT+COMPUTE64 actual GPU uploads/262144 byte comparisons/265060 total checks0, native reset/close errors, public refcounts, entry-stack/LastError guards and real completion events. Device ownership remains renderer-bound through all work; full boot has not returned. Logs data/scratch/engine-ambient/boot/command-shared.log.

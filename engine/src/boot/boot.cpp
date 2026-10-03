@@ -1335,6 +1335,56 @@ struct WindowClass {
     std::u16string name; uint16_t atom;
 };
 std::map<std::u16string,WindowClass> gWindowClasses;
+// Wine user32 CPU contracts around1f42dd0, wine_probe --window-dpi/--window-metadata.
+uint64_t hostGetDpiAwarenessContextForProcess(uint64_t process) {
+    if(process||!gProcessDpiSet)fatal("boot: unmeasured process DPI query");
+    return 34; // Native encoded PER_MONITOR_AWARE_V2 context; equal to pseudo-handle -4.
+}
+uint64_t hostAreDpiAwarenessContextsEqual(uint64_t first,uint64_t second) {
+    if(first!=34||!(second==0||second==34||second>=uint64_t(-5)))
+        fatal("boot: unmeasured DPI context comparison");
+    return second==34||second==uint64_t(-4);
+}
+uint64_t hostSetThreadDpiHostingBehavior(uint64_t behavior) {
+    const uint32_t value=uint32_t(behavior);
+    if(value!=0&&value!=1&&value!=0xffffffff)fatal("boot: unmeasured DPI hosting behavior");
+    // Reference user32 returns DEFAULT0 on every request, including invalid-1;
+    // a real new worker and its parent both retain this result and LastError.
+    return 0;
+}
+uint64_t hostAdjustWindowRectExForDpi(uint64_t rect,uint64_t style,uint64_t menu,uint64_t extended,uint64_t rsp) {
+    constexpr uint32_t styles[]={0,0xcf0000,0x80000000,0x40000000,0x10000000,0x20000000,
+        0x01000000,0xffffffff,0x10cf0000,0x90000000,0x96000000};
+    const uint32_t s=uint32_t(style),ex=uint32_t(extended),dpi=rd<uint32_t>(rsp+0x20);
+    if(!rect||uint32_t(menu)||std::find(std::begin(styles),std::end(styles),s)==std::end(styles)||
+        (ex!=0&&ex!=0x40000&&ex!=0xffffffff)||(dpi!=96&&dpi!=144&&dpi!=192))
+        fatal("boot: unmeasured window rectangle request");
+    uint32_t border=0,caption=0;
+    if(ex==0xffffffff&&(s==0x80000000||s==0x90000000||s==0x96000000))border=5;
+    if(ex==0xffffffff&&s==0xffffffff){
+        const unsigned index=(dpi-96)/48;
+        constexpr uint32_t borders[]={6,7,7},captions[]={18,27,35};
+        border=borders[index];caption=captions[index];
+    }
+    // Native unsigned LONG additions retain wrapped coordinates without C++ signed overflow.
+    wr<uint32_t>(rect,rd<uint32_t>(rect)-border);
+    wr<uint32_t>(rect+4,rd<uint32_t>(rect+4)-border-caption);
+    wr<uint32_t>(rect+8,rd<uint32_t>(rect+8)+border);
+    wr<uint32_t>(rect+12,rd<uint32_t>(rect+12)+border);
+    return 1;
+}
+uint64_t hostGetSystemMetricsForDpi(uint64_t metric,uint64_t dpi) {
+    if((uint32_t(metric)!=59&&uint32_t(metric)!=60)||(uint32_t(dpi)!=96&&uint32_t(dpi)!=144&&uint32_t(dpi)!=192))
+        fatal("boot: unmeasured DPI system metric");
+    if(!gWindowVideo||!gWindowInvoke)fatal("boot: window video/executor service is not bound");
+    uint64_t dimension=0;
+    gWindowInvoke([&]{
+        const auto displays=gWindowVideo->displays();
+        if(displays.empty())fatal("boot: no actual display for window metric");
+        dimension=uint32_t(uint32_t(metric)==59?displays.front().bounds.width:displays.front().bounds.height);
+    });
+    return uint32_t(dimension+12); // Native MAXTRACK dimensions include12 at96/144/192 DPI.
+}
 uint64_t hostLoadCursorA(uint64_t module,uint64_t resource) {
     if(module||resource!=32512)fatal("boot: unmeasured LoadCursorA request");
     if(!gWindowVideo||!gWindowInvoke)fatal("boot: window video/executor service is not bound");

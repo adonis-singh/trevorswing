@@ -619,3 +619,22 @@ boot-owned and can publish `hostSetEvent` only on serialized guest turns;
 a GPU completion thread must not mutate guest scheduler objects directly.
 Buffer transition barriers are a required backend extension before treating
 the native upload path as complete; this schema is not a boot-return claim.
+
+### Actual command COM hosting (2026-10-03 22:32)
+
+`setCommandFactories` binds queues, command lists and timeline fences from the same actual
+GraphicsDevice as `setBufferFactory`. Device virtuals+40/+48/+60/+120 create their
+native objects. Allocator IID at2717320 is6102dee4-af59-4b09-b999-b44d73f09b24;
+base graphics-list IID2717330 is5b160d0f-ac1b-4185-8ba8-b3ae42a5a455. Native
+entry/CALL-site stack adjustment is shared with the existing resource adapter.
+
+The allocator tracks native recording generations; its backend command storage is
+owned by each real command list. Open allocator/list Reset and repeated Close return
+native E_FAIL. Unsafe reset before actual GPU completion stops explicitly. Queue
+submission retains pending lists/allocator state after client Release. Fence event
+registrations retain actual timeline storage; only the serialized guest scheduler
+polls completion and signals its Win32 event. Finite waits expire against the boot
+clock while real completion waits advance it by elapsed wall time. The shared
+resource/command/callback suite3/3 passes, including64 uploads/262144 byte comparisons0.
+This hosts the consumed upload boundary; other COM virtuals still stop and full boot
+has not returned.

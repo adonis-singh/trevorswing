@@ -575,6 +575,36 @@ static int windowIcon(void) {
     puts("COMPLETE");return 0;
 }
 
+// CPU DPI identity/hosting state consumed around native window1f42dd0.
+static DWORD WINAPI dpiThread(LPVOID parameter) {
+    (void)parameter;SetLastError(0xdeadbeef);
+    DPI_HOSTING_BEHAVIOR old=SetThreadDpiHostingBehavior(DPI_HOSTING_BEHAVIOR_MIXED);
+    printf("DpiWorker hostingPrevious%ld context%lld error%lu\n",(long)old,(long long)GetThreadDpiAwarenessContext(),GetLastError());
+    return 0;
+}
+static int windowDpi(void) {
+    SetLastError(0xdeadbeef);BOOL set=SetProcessDpiAwarenessContext((HANDLE)-4);
+    printf("DpiProcessSet result%d error%lu\n",set,GetLastError());
+    SetLastError(0xdeadbeef);HANDLE current=GetDpiAwarenessContextForProcess(0);
+    printf("DpiProcess context%lld error%lu\n",(long long)current,GetLastError());
+    const long long contexts[]={0,-1,-2,-3,-4,-5,34};
+    for(unsigned i=0;i<7;++i){
+        SetLastError(0xdeadbeef);BOOL equal=AreDpiAwarenessContextsEqual(current,(HANDLE)contexts[i]);
+        printf("DpiEqual context%lld result%d error%lu\n",contexts[i],equal,GetLastError());
+    }
+    const int behavior[]={0,1,1,0,-1};
+    for(unsigned i=0;i<5;++i){
+        SetLastError(0xdeadbeef);DPI_HOSTING_BEHAVIOR old=SetThreadDpiHostingBehavior((DPI_HOSTING_BEHAVIOR)behavior[i]);
+        printf("DpiHosting request%d previous%ld error%lu\n",behavior[i],(long)old,GetLastError());
+    }
+    SetThreadDpiHostingBehavior(DPI_HOSTING_BEHAVIOR_MIXED);
+    HANDLE worker=CreateThread(0,0,dpiThread,0,0,0);if(!worker)return 2;
+    WaitForSingleObject(worker,INFINITE);CloseHandle(worker);
+    SetLastError(0xdeadbeef);DPI_HOSTING_BEHAVIOR old=SetThreadDpiHostingBehavior(DPI_HOSTING_BEHAVIOR_DEFAULT);
+    printf("DpiParent hostingPrevious%ld error%lu\n",(long)old,GetLastError());
+    puts("COMPLETE");return 0;
+}
+
 // Window1f42dd0 class/DPI/rectangle metadata without creating a gameplay window.
 static int windowMetadata(void) {
     SetLastError(0xdeadbeef);BOOL set=SetProcessDpiAwarenessContext((HANDLE)-4);
@@ -593,8 +623,8 @@ static int windowMetadata(void) {
     printf("WindowProcessDpi context%lld error%lu\n",(long long)dc,GetLastError());
     SetLastError(0xdeadbeef);BOOL equal=AreDpiAwarenessContextsEqual(dc,(HANDLE)-4);
     printf("WindowDpiEqual result%d error%lu\n",equal,GetLastError());
-    const DWORD styles[]={0,0xcf0000,0x80000000,0x40000000,0x10000000,0x20000000,0x01000000,0xffffffff};
-    for(unsigned d=0;d<3;++d)for(unsigned i=0;i<8;++i)for(unsigned ex=0;ex<3;++ex){
+    const DWORD styles[]={0,0xcf0000,0x80000000,0x40000000,0x10000000,0x20000000,0x01000000,0xffffffff,0x10cf0000,0x90000000,0x96000000};
+    for(unsigned d=0;d<3;++d)for(unsigned i=0;i<sizeof styles/sizeof styles[0];++i)for(unsigned ex=0;ex<3;++ex){
         DWORD ext=ex==0?0:ex==1?0x40000:0xffffffff;UINT dpi=96+48*d;
         struct{DWORD pre;RECT rect;DWORD post;} data={0x11223344,{-100,40,1180,760},0xaabbccdd};
         SetLastError(0xdeadbeef);BOOL result=AdjustWindowRectExForDpi(&data.rect,styles[i],0,ext,dpi);
@@ -622,6 +652,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--window-icon")) return windowIcon();
     if (argc >= 2 && !strcmp(argv[1], "--rand-threads")) return randomStreams();
     if (argc >= 2 && !strcmp(argv[1], "--window-metadata")) return windowMetadata();
+    if (argc >= 2 && !strcmp(argv[1], "--window-dpi")) return windowDpi();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
     if (argc >= 2 && !strcmp(argv[1], "--streamline")) return streamline();
