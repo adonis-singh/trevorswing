@@ -795,3 +795,22 @@
 - Python compile/diff PASS. Logs resume/native-pipeline-regression.log,native-render-preflight.log,
   encoder-regression/{rt140,swing,timing}.log. GTA read-policy production ASI rebuilt in primary worktree,
   not installed to a game; next GTA take must install its current instance.
+
+## 2026-10-03 18:56 — Recorded prior tracker for scripted Swing
+
+- Optional `seed_swing_tracker: true` selects the last complete `trk_update` pre/post pair on the chosen
+  attach's prior frame. Entry driver+128 and tracker+48 must share the actual HeroPointerCache; native
+  update and entry threads differ, so ownership is checked by cache, paired thread/address and QPC order.
+  Missing, unreadable, incomplete or changed-owner inputs fail. Exact 1920 bytes and SHA256 stay in the
+  ignored cache; standalone/plugin commands receive that blob. Launch metadata records its source proof.
+- Actual entries142/364/668 select prior141/363/667, paired sequences510/732/1036. Third source SHA256
+  6df1e8d8d12db42a08c000a8ec23343297b8d728ca7539ab6d65a6f4813df18c matches lead's native context.
+  All three extract successfully. Source/digest metadata exists before controlled launch; altered prior-frame
+  metadata and non-Swing use are rejected. Python compile/diff PASS; tracker-reader{,-gates}.log and
+  tracker-owner-audit.json retain checks. Controlled launch does not claim engine execution.
+- One actual publishedc3568e05 row668/91.2 check: all58 rows668..725 state/class/clip/four vars/position/
+  height/rope/camera distance/yaw within; energy57 rows within. Path mean0.11446/max0.30241m versus
+  no-tracker0.12265/0.34885. Velocity first695 (18/57 over), pitch690 (29/58 over) still fail. Poses58/58,
+ 234 joints and previous pose/actor exact. Old facing cap and unavailable audio/ragdoll/native renderer
+  remain explicit. Actual exact blob/argv retained in native-third-tracker/91.2/invocation.json; that launch
+  preceded the source-proof metadata addition and is not retroactively rewritten. No GTA/render/READY.

@@ -466,6 +466,9 @@ def run(cfg_path: Path) -> None:
     graph_seed = predecessor_seed(cfg) if seeded else None
     if graph_seed:
         send("swing_seed_graph " + " ".join(map(str, graph_seed)))
+    tracker_seed = swing_tracker_seed(cfg) if cfg.get("seed_swing_tracker") else None
+    if tracker_seed:
+        send("swing_seed_swing_tracker " + tracker_seed["hex"])
     if hands:
         send(f"zip_hands {hands}")
     if rngs:
@@ -499,6 +502,7 @@ def run(cfg_path: Path) -> None:
             "attach_seed": attach,
             "wallrun_seed": wallrun,
             "graph_seed": graph_seed,
+            "swing_tracker_seed": tracker_seed,
             "gta_travel_m": gta_m, "turn_rows": first, "camera_turn_deg": turn, "msm2_camera_off_deg": cam_off,
             "camera_relative_heading": cam_rel, "camera_set_row": cam_row, "camera_yaw_error": cam_err, "camera_pitch_error": pitch_err, "camera_dist_error": dist_err, "latency_probe_frame": probe, "padscript_start": {k: int(v) for k, v in start.items()},
             "clocks_mono_raw_ns": clocks}
@@ -951,6 +955,78 @@ def predecessor_seed(cfg: dict) -> list[str]:
     return out.read_text().split()
 
 
+def swing_tracker_seed(cfg: dict) -> dict:
+    """Exact trk_update post on entry row - 1. Cache identity proves ownership across native worker threads."""
+    if not cfg.get("seed_attach"):
+        raise RuntimeError("seed_swing_tracker requires a recorded Swing attach")
+    export, _ = msm2_export(ROOT / cfg["msm2"])
+    row = entry_row(cfg)
+    out = export.with_name(export.name.replace("_game.csv", f"_swingtracker_{row}.json"))
+    if not out.exists() or out.stat().st_mtime < Path(__file__).stat().st_mtime:
+        subprocess.run([HEAVY, sys.executable, __file__, "msm2swingtracker", str(ROOT / cfg["msm2"]),
+                        str(row), str(out)], check=True)
+    data = json.loads(out.read_text())
+    blob = bytes.fromhex(data["hex"])
+    source, entry = data["source"], data["entry"]
+    s0 = json.loads((ROOT / cfg["msm2"] / "session.json").read_text())["script_start_frame"]
+    if (data["row"] != row or data["hook"] != "trk_update" or source["frame"] != s0 + row - 1 or
+            not source["cache"] or source["cache"] != entry["cache"] or
+            not source["pre_qpc"] <= source["post_qpc"] < entry["qpc"] or
+            len(blob) != 0x780 or hashlib.sha256(blob).hexdigest() != data["sha256"]):
+        raise RuntimeError(f"invalid recorded Swing tracker context at row {row}")
+    return data
+
+
+def msm2swingtracker(sdir: Path, row: int, out: Path) -> None:
+    """OnEnter drv+128 and trk_update trk+48 share the HeroPointerCache. Keep the last paired prior-frame post."""
+    sys.path.insert(0, str(ROOT / "harness"))
+    import recording
+    frame = json.loads((sdir / "session.json").read_text())["script_start_frame"] + row
+    stream = recording.stream(sdir, {"HeroStateSwingLocal_OnEnter", "trk_update"})
+    rec = next(stream)
+    pending, candidates, entries = {}, [], []
+    for c in stream:
+        if isinstance(c, recording.Frame) and c.index > frame:
+            break
+        if not isinstance(c, recording.Call) or c.frame not in (frame - 1, frame):
+            continue
+        hook = rec.hooks[c.hook]
+        labels = {d.id: d.label for d in hook.dumps if d.phase == c.phase}
+        ds = {labels[d.id]: d for d in c.dumps}
+        if hook.name == "HeroStateSwingLocal_OnEnter" and c.phase == 0 and c.frame == frame:
+            d = ds.get("drv")
+            if d is None or not d.ok or len(d.data) < 0x130:
+                raise RuntimeError(f"{sdir}: row {row}: missing/unreadable Swing entry driver")
+            entries.append({"cache": struct.unpack_from("<Q", d.data, 0x128)[0], "qpc": c.qpc,
+                            "tid": c.tid, "driver": d.addr})
+        elif hook.name == "trk_update" and c.frame == frame - 1:
+            d = ds.get("trk")
+            if d is None or not d.ok or len(d.data) != 0x780:
+                raise RuntimeError(f"{sdir}: row {row}: missing/unreadable prior tracker {c.seq}")
+            if c.phase == 0:
+                pending[c.seq] = {"frame": c.frame, "pre_qpc": c.qpc, "tid": c.tid, "tracker": d.addr,
+                                  "cache": struct.unpack_from("<Q", d.data, 0x48)[0], "seq": c.seq}
+            elif c.seq in pending:
+                pre = pending.pop(c.seq)
+                if (c.tid != pre["tid"] or d.addr != pre["tracker"] or c.qpc < pre["pre_qpc"] or
+                        struct.unpack_from("<Q", d.data, 0x48)[0] != pre["cache"]):
+                    raise RuntimeError(f"{sdir}: row {row}: tracker pair ownership/order changed")
+                candidates.append(({**pre, "post_qpc": c.qpc}, bytes(d.data)))
+    if len(entries) != 1 or not entries[0]["cache"]:
+        raise RuntimeError(f"{sdir}: row {row}: expected one owned Swing entry, got {len(entries)}")
+    entry = entries[0]
+    matches = [(meta, blob) for meta, blob in candidates if meta["cache"] == entry["cache"]
+               and meta["post_qpc"] < entry["qpc"]]
+    if not matches or any(pre["cache"] == entry["cache"] for pre in pending.values()):
+        raise RuntimeError(f"{sdir}: row {row}: missing/incomplete owned prior-frame tracker post")
+    meta, blob = max(matches, key=lambda item: item[0]["post_qpc"])
+    data = {"row": row, "hook": "trk_update", "source": meta, "entry": entry, "hex": blob.hex(),
+            "sha256": hashlib.sha256(blob).hexdigest()}
+    out.write_text(json.dumps(data, indent=2) + "\n")
+    print(f"Swing tracker row {row}: prior row {row - 1}, seq {meta['seq']}, 1920 bytes, "
+          f"cache {entry['cache']:#x}, post {meta['post_qpc']} < entry {entry['qpc']}, sha256 {data['sha256']}")
+
+
 def msm2seedgraph(sdir: Path, row: int, enter_hook: str, out: Path) -> None:
     """Find the hero graph through SwingVars, then take its latest real layer-0 request before OnEnter and the
     recorded LayerTime before that layer's next request. Native entry snapshots supply variables/tags;
@@ -1120,6 +1196,9 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
         ["--enter-perch", "0"] if cfg.get("start_perch") else []
     if cfg.get("seed_attach") or cfg.get("seed_wallrun"):
         seed += ["--seed-graph", *predecessor_seed(cfg)]
+    tracker_seed = swing_tracker_seed(cfg) if cfg.get("seed_swing_tracker") else None
+    if tracker_seed:
+        seed += ["--seed-swing-tracker", tracker_seed["hex"]]
     hands = zip_hands(cfg)
     seed += ["--zip-hands", hands] if hands else []
     rngs = initanim_rng(cfg)
@@ -1136,6 +1215,8 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     paths += sorted((ROOT / "data/anim/graph").glob("*"))
     fingerprints = {str(p): hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in paths if (ROOT / p).is_file()}
     evidence = {"argv": argv, "cwd": str(ROOT), "config": cfg, "sha256": fingerprints, "started": time.time()}
+    if tracker_seed:
+        evidence["swing_tracker_seed"] = {k: v for k, v in tracker_seed.items() if k != "hex"}
     out.mkdir(parents=True, exist_ok=True)
     manifest = out / "invocation.json"
     manifest.write_text(json.dumps(evidence, indent=2) + "\n")
@@ -1438,7 +1519,8 @@ def render_engine(directory: Path, out: Path | None) -> None:
     gt = {s: (*track[s][:3], f"{rows[s]['pose_source']}, clip {rows[s]['anim_clip']}") for s in ss}
     out = out or directory / "sbs.mp4"
     out.parent.mkdir(parents=True, exist_ok=True)
-    entry = (begin, "attach") if cfg.get("seed_attach") else (begin, "wallrun") if cfg.get("seed_wallrun") else None
+    attach_label = "attach and tracker history" if cfg.get("seed_swing_tracker") else "attach"
+    entry = (begin, attach_label) if cfg.get("seed_attach") else (begin, "wallrun") if cfg.get("seed_wallrun") else None
     diagnostic = "" if report["pass"] else " [DIAGNOSTIC]"
     encoded = encode_pair(out, ss, mv, gv, decode(reference / "video.mp4", sorted({mv[s] for s in ss})),
                           pngs(directory / "frames", ss), mt, gt, f"MSM2 (real game), {cfg['hero'].capitalize()}",
@@ -1499,6 +1581,10 @@ def main() -> None:
     g.add_argument("row", type=int)
     g.add_argument("hook")
     g.add_argument("out", type=Path)
+    t = sub.add_parser("msm2swingtracker", help="Owned trk_update prior-frame snapshot for a scripted Swing entry")
+    t.add_argument("session", type=Path)
+    t.add_argument("row", type=int)
+    t.add_argument("out", type=Path)
     a = ap.parse_args()
     if a.cmd == "run":
         run(Path(a.config).resolve())
@@ -1510,6 +1596,8 @@ def main() -> None:
         msm2wallrun(a.session.resolve(), a.out)
     elif a.cmd == "msm2seedgraph":
         msm2seedgraph(a.session.resolve(), a.row, a.hook, a.out)
+    elif a.cmd == "msm2swingtracker":
+        msm2swingtracker(a.session.resolve(), a.row, a.out)
     elif a.cmd == "engine":
         engine(a.tse_game, Path(a.session).resolve(), a.config, a.s_to)
     elif a.cmd == "render-engine":
