@@ -486,7 +486,9 @@ public:
             std::memcpy(&d, s.swing, sizeof d);
             for (uint8_t b : d.target)
                 if (b) throw std::runtime_error("seeded swing: the recorded attach is on an entity, not the world");
-            enterSwing(d);
+            // Scripted entry runs in the row's state phase, after its clock and pad update.
+            // Native Swing's first Physics reads TimeInState0 and this row's dt/stick.
+            seedSwing_ = d;
             return;
         }
         if (s.wallRun) {
@@ -524,6 +526,7 @@ public:
         drawnUp_ = kUp;
         vel_ = s.vel;
         seedVelocity_.reset();
+        seedSwing_.reset();
         forward_ = s.forward;
         input_ = std::make_unique<HostTmInput>(inputPath_);
         inputNow_ = input_->startTime();
@@ -633,6 +636,11 @@ public:
             aimFrame();
         }
 
+        if (seedSwing_) {
+            const st::SwingEnterData data = *seedSwing_;
+            seedSwing_.reset();
+            enterSwing(data);
+        }
         const bool wasSwing = move_ == Move::Swing;
         if (move_ == Move::Ground) nativeGroundFrame();
         else if (move_ == Move::Swing) swingFrame(dt);
@@ -4469,6 +4477,7 @@ private:
     Vec3 carry_{};
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
     std::optional<Vec3> seedVelocity_;
+    std::optional<st::SwingEnterData> seedSwing_;
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
