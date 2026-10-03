@@ -93,7 +93,8 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
       graph_(data_, picker()),
       bakedPath_(dir + "/" + hero + "_clips.tsv"),
       archives_(msm2Dir),
-      rig_(archives_.Extract(model.empty() ? ag::HeroModel(hero) : model)),
+      rig_(archives_.Extract(model.empty() ? ag::HeroModel(hero) : model),
+           msm2::assets::AssetId(model.empty() ? ag::HeroModel(hero) : model)),
       clips_(archives_, ag::Animsets(hero), rig_),
       character_(hero == "peter" ? kPeter : kMiles),
       list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())) {

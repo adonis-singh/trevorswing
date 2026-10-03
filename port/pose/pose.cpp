@@ -197,7 +197,7 @@ void Put(uint8_t* p, T v) {
 
 }  // namespace
 
-Rig::Rig(std::vector<uint8_t> modelAsset) : asset_(std::move(modelAsset)) {
+Rig::Rig(std::vector<uint8_t> modelAsset, uint64_t assetId) : asset_(std::move(modelAsset)), assetId_(assetId) {
   const assets::Dat1 d(asset_);
   const auto header = d.Section(0x90CDB60C);
   if (header.size() < sizeof record_) Fail("rig header shorter than 0x50");
@@ -276,7 +276,7 @@ Modifier::Modifier(const Rig& rig, std::span<const uint8_t> animset, uint64_t mo
   std::memcpy(&angle, &angleBits, 4);
   Build(key, matches, angle, 1.0f);  // 0x28fa029: .rdata 0x52f5cb8
   Put<uint64_t>(record_.data() + 0x4c, Get<uint64_t>(header.data() + 8));
-  Put<uint64_t>(record_.data() + 0x54, modelAsset);
+  Put<uint64_t>(record_.data() + 0x54, modelAsset ? modelAsset : rig.AssetId());
 }
 
 void Modifier::Apply(std::span<Joint> local) const {

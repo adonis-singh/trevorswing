@@ -19,10 +19,11 @@ namespace msm2::pose {
 // +0x48 the header's +0x10 word. Absent optional sections are null.
 class Rig {
  public:
-  explicit Rig(std::vector<uint8_t> modelAsset);
+  explicit Rig(std::vector<uint8_t> modelAsset, uint64_t assetId = 0);
   Rig(const Rig&) = delete;
   uint16_t Joints() const;
   const void* Record() const { return record_; }
+  uint64_t AssetId() const { return assetId_; }
   // A locator of the model (0x2afcb10: sorted {u32 hash, u32 index} 0x731CBC2E, 64-byte records 0x9F614FAB {u32
   // hash, u32, i32 joint, u32, the offset from the joint as 4 rows of 3 floats}); fails when the model has none.
   struct Locator {
@@ -33,6 +34,7 @@ class Rig {
 
  private:
   std::vector<uint8_t> asset_;
+  uint64_t assetId_;
   alignas(16) uint8_t record_[0x50];
 };
 
