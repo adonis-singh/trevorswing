@@ -179,6 +179,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
                    i.cameraIdle};
         s.zipHands = i.zipHands;
         s.graph = enter ? enter->graph : nullptr;
+        s.swingTracker = enter ? enter->swingTracker : nullptr;
         mh::GameMxcsr game;
         if (enter && enter->jump) s.jump = enter->jump, s.forward = enter->forward, start = true;
         else if (enter && enter->perch) s.perch = true, start = true;

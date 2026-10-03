@@ -4,6 +4,7 @@
 // The ported MSM2 hero states (port/state, port/swing, port/attach, port/zip, port/launch, port/camera) are
 // wrapped behind Traversal (ported.h: swing; air.h: Jump, Fall, SwingJump; wings.h: glide).
 #pragma once
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -30,6 +31,12 @@ struct GraphStart {
     float time = 0;
     std::vector<GraphVar> vars;
     std::vector<std::pair<uint32_t, uint32_t>> tags;
+};
+
+// Swing entry's prior-frame tracker image (trk_update post): only the documented pointer-free numeric
+// momentum/setup/exertion/flag ranges are restored. Native pointers, targets, clocks and other state stay owned by host.
+struct SwingTrackerStart {
+    std::array<uint8_t, 0x780> bytes{};
 };
 
 // Scripted wall entry: TransitionWallRun's recorded inputs and its world-space hunter hit, moved to the LS wall.
@@ -74,6 +81,7 @@ struct Seed {
     const uint8_t* swing = nullptr;
     const WallRunStart* wallRun = nullptr;  // scripted TransitionWallRun start on a world wall
     const GraphStart* graph = nullptr;  // recorded predecessor, evaluated before the scripted state's OnEnter
+    const SwingTrackerStart* swingTracker = nullptr;  // prior-frame numeric context, scripted Swing only
     std::string zipHands;  // MSM2's hand per zip of a side-by-side script (HostZip::hands), or empty
     bool ground = false;  // standalone entry through TransitionIdle, then MSM2's Idle/Run states
 };

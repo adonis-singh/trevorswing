@@ -139,6 +139,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, bool perch, const Sw
     Ped p = player();
     Seed s = seed(velGta);
     s.graph = seedGraph ? &*seedGraph : nullptr;
+    s.swingTracker = seedSwingTracker ? &*seedSwingTracker : nullptr;
     if (jump) s.jump = jump->req, s.forward = jump->forward;
     s.perch = perch;
     if (swing || wallRun) {
@@ -169,6 +170,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, bool perch, const Sw
         trav_->enter(s, world_);
     }
     seedGraph.reset();
+    seedSwingTracker.reset();
     endEase();
     GVec cp = toGta(row(s.camera, 3));
     GVec cr = g(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2));

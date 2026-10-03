@@ -18,6 +18,8 @@
 // swing_enter_wallrun: the recorded TransitionWallRun input and its hit, turned into the host frame.
 // --seed-graph CLASS TIME NV NT [VARHASH TYPE BITS]*NV [TAGHASH VALUE]*NT matches swing_seed_graph;
 // the scripted entry consumes this recorded predecessor pose once. TYPE is 0=int or 1=float.
+// --seed-swing-tracker HEX matches swing_seed_swing_tracker: the prior-frame trk_update post1920B image.
+// Only pointer-free momentum/setup/exertion/flags seed the first Swing; all subsequent updates run the port.
 // --zip-hands is the plugin's zip_hands: MSM2's hand per zip, which the zip's two-sided hand pick keeps.
 // --initanim-rng is the plugin's initanim_rng: MSM2's RNG state at each swing InitAnim (GraphSwingAnim::initAnimRng).
 // --camera-idle: seconds since the player last turned the camera before row 0 (Seed::cameraIdle; default 0).
@@ -113,6 +115,8 @@ int main(int argc, char** argv) {
     mh::WallRunStart wallRunStart;
     Game::Enter wallRun;
     wallRun.wallRun = &wallRunStart;
+    mh::SwingTrackerStart swingTracker;
+    bool hasSwingTracker = false;
     mh::GraphStart graph;
     bool hasGraph = false;
     for (int i = 10; i + 1 < argc; i += 2) {
@@ -130,6 +134,13 @@ int main(int argc, char** argv) {
         else if (k == "--initanim-rng") setup.initAnimRng = v;
         else if (k == "--camera-idle") setup.cameraIdle = std::stof(v);
         else if (k == "--ground") setup.nativeGround = std::stoi(v) != 0;
+        else if (k == "--seed-swing-tracker") {
+            if (hasSwingTracker) fatal("--seed-swing-tracker: specified twice");
+            if (v.size() != 2 * swingTracker.bytes.size()) fatal("--seed-swing-tracker: want1920 bytes of hex");
+            for (size_t b = 0; b < swingTracker.bytes.size(); ++b)
+                swingTracker.bytes[b] = uint8_t(std::stoul(v.substr(2 * b, 2), nullptr, 16));
+            hasSwingTracker = true;
+        }
         else if (k == "--seed-graph") {
             if (i + 4 >= argc) fatal("--seed-graph CLASS TIME NV NT [VARHASH TYPE BITS]*NV [TAGHASH VALUE]*NT");
             if (hasGraph) fatal("--seed-graph: specified twice");
@@ -228,6 +239,10 @@ int main(int argc, char** argv) {
         if (jumpRow < 0 && perchRow < 0 && swingRow < 0 && wallRunRow < 0)
             fatal("--seed-graph requires a scripted traversal entry");
         jump.graph = perch.graph = swing.graph = wallRun.graph = &graph;
+    }
+    if (hasSwingTracker) {
+        if (swingRow < 0) fatal("--seed-swing-tracker requires --enter-swing");
+        swing.swingTracker = &swingTracker;
     }
     Game game(setup);
 

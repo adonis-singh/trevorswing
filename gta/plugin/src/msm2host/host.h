@@ -80,6 +80,7 @@ public:
     // while a scripted entry waits for its frame (Peter's RT press before his recorded attach).
     bool ownEntry = true;
     std::string zipHands;  // Seed::zipHands of the next entries
+    std::optional<SwingTrackerStart> seedSwingTracker;  // next scripted Swing, retained across padscript restart
     std::optional<GraphStart> seedGraph;  // next scripted entry's predecessor; retained across padscript restart
     void initAnimRng(const std::string& states) { swingAnim_->initAnimRng(states); }  // GraphSwingAnim::initAnimRng
     bool active() const { return active_; }

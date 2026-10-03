@@ -933,6 +933,15 @@ void handle(long id, const std::vector<std::string>& a) {
         // call, comma-separated: fn_132b040 pre 'rng'), which the host's InitAnim draws from (GraphSwingAnim::initAnimRng).
         g_host.initAnimRng(a.at(1));
         reply(id, "ok", "armed initanim_rng");
+    } else if (c == "swing_seed_swing_tracker") {
+        // HEX is prior-frame trk_update post; pointer-free ranges only (SwingTrackerStart, ported.cpp).
+        msm2host::SwingTrackerStart start;
+        if (a.size() != 2 || a[1].size() != 2 * start.bytes.size())
+            throw std::runtime_error("swing_seed_swing_tracker: want1920 bytes of hex");
+        for (size_t i = 0; i < start.bytes.size(); ++i)
+            start.bytes[i] = uint8_t(std::stoul(a[1].substr(2 * i, 2), nullptr, 16));
+        g_host.seedSwingTracker = start;
+        reply(id, "ok", "armed prior-frame Swing tracker numeric context");
     } else if (c == "swing_seed_graph") {
         // CLASS TIME NV NT [VARHASH TYPE BITS]*NV [TAGHASH VALUE]*NT. Integer words accept 0x prefixes;
         // BITS preserves floats and integers exactly as the recorded AnimGraph variable table stores them.

@@ -448,6 +448,10 @@ public:
             return;
         }
         reset(s, world);
+        if (s.swingTracker) {
+            if (!s.swing) throw std::runtime_error("Swing tracker seed requires a scripted Swing entry");
+            seedSwingTracker_ = *s.swingTracker;
+        }
         if (s.graph) {
             auto& graph = anim_.heroGraph();
             for (const auto& v : s.graph->vars) {
@@ -528,6 +532,7 @@ public:
         vel_ = s.vel;
         seedVelocity_.reset();
         seedSwing_.reset();
+        seedSwingTracker_.reset();
         forward_ = s.forward;
         input_ = std::make_unique<HostTmInput>(inputPath_);
         inputNow_ = input_->startTime();
@@ -626,6 +631,12 @@ public:
                 setActorPos(pos_);
             }
             trackerFrame();
+            if (seedSwingTracker_) {
+                // The first trackerFrame represents the previous host frame. The recorded prior-frame context
+                // replaces that initial numeric result before SwingOnEnter; following frames run normally.
+                restoreSwingTracker(*seedSwingTracker_);
+                seedSwingTracker_.reset();
+            }
             tmInput();
             mount_.frame(mountFrameIn(), dt);
         }
@@ -1050,6 +1061,16 @@ private:
 
     // HeroTraversalTracker update 0xf2f120, run after the mover with the mover's dt. The HTM fields are last frame's
     // tmInput's: MSM2 runs it late in the frame, after the states and the mover job.
+    void restoreSwingTracker(const SwingTrackerStart& start) {
+        // f359b0/f37100/f33910: momentum history, selected numeric parameter blocks, exertion and tracker flags.
+        // Each reflected block keeps its native first8B pointer/type header from Tuning; raw game addresses never move.
+        static constexpr std::pair<size_t, size_t> ranges[] = {
+            {0x334, 0x3c}, {0x378, 0x20}, {0x398, 8}, {0x400, 0x10}, {0x488, 0x20}, {0x4b0, 0x38},
+            {0x4f0, 0x58}, {0x550, 0x24}, {0x570, 8}, {0x710, 0x28}, {0x738, 4}, {0x76c, 8}};
+        for (const auto& [offset, size] : ranges)
+            std::memcpy(tun_->trk + offset, start.bytes.data() + offset, size);
+    }
+
     void trackerFrame() {
         const msm2::tracker::UpdateIn in = trackerUpdateIn(moverDt_);
         const answers::TrackerUpdate a = answers::trackerUpdate(in, tun_->trk, mover_);
@@ -4484,6 +4505,7 @@ private:
     // motion (a landing's lift onto the ground would be +13 m/s up).
     Vec3 carry_{};
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
+    std::optional<SwingTrackerStart> seedSwingTracker_;
     std::optional<Vec3> seedVelocity_;
     std::optional<st::SwingEnterData> seedSwing_;
     Vec3 stickDir_{}, camForward_{0, 0, 1};
