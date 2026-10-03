@@ -943,3 +943,26 @@ swing-host's Graph::flags48 (e4b7b4b5) is on main. Crawl GraphHold writes bit 1 
 Idle OnExit 0x13e7ee0 sets, IdleFrame sets around the graph update); crawl RootHold and graph_facing.h GraphFacing
 RootHold read it, so the facing request 0x28c8f30 after crawl Idle (ToJump, ToStand) takes the root-to-end branch as
 in MSM2. wallcrawl_host 48 checks 0 mismatches; ground.cpp and slingshot.cpp (graph_facing.h users) compile.
+
+## 10-03 11:10 Codex resume: Corner driver and hero lifts
+
+- Preserved the Corner driver replay WIP, committed c4dc1e55, rebased/queued f484049e, merged e402d3f3.
+  Shared e402d3f3 `wallcrawl_corner_replay` ran all 32 sessions of testset.1003-0354: 7,801 checks / 0
+  mismatches, 10 shared/driver entries and 292 frames. Four sessions reach Corner: peter_fall_rt140,
+  peter_zip_wings, swing_hang, zip_wall. Evidence data/scratch/perch-issue/corner_set.log. No render; Feel pending.
+- Extended port/mover/lift.cpp + msm2/mover_lift.h with HeroLifts: settle 0x10bcb40, capsule blend 0x10bc630,
+  cancel 0x10ba850, hero reset 0x10bae50 and manager dispatch 0x350cfe0. Commit b60a0433 (two commits, after
+  fixing the initial compile error) merged de41d92b. tests/mover/lift_oracle.cpp extends the existing chains
+  with all five helper calls and checks manager/hero/mover bytes plus reset callback order/arguments.
+  Shared de41d92b: 300,000 chains / 0 mismatches (2,632,405 calls across 16 kinds; 90,106 ceiling-armed chains).
+  Evidence data/scratch/perch-issue/lift_oracle.log. Reset callbacks expose the existing manager virtuals;
+  their body/config selection effects remain outside this numeric helper port.
+- Repaired recordings recovered: shared 4c6d995e lift_replay on post0005-wallcrawl (499 batches) and
+  post0005-wallrun (1,270), 19,459 checks / 4 differences, all crawl frame 5292. Radius target, capsule
+  radius, half radius and negHigh change when the batch vf15 calls body-size selection; deferred +0xe14 is
+  zero there. Requested hmm_size 0x350b270 pre regs/size rdx 0x20 from msm2-harness. Differences stay visible.
+- Setter caller inventory (all repaired post0005 ground/dodge/peterground/wallcrawl/wallrun), streamed to
+  completion: data/scratch/perch-issue/lift_callers.log. Crawl callers: WallGrasp 0x1340e82/9a/b2, LeaveCrawl
+  0x13da8ce/e7/900, Enter 0x13e27df, ToJump 0x14017bc/d5/ee, exits 0x13e129f/0x1400b69/75/81. Air, WallRun,
+  AirTrick2/anim-entry and the generic root mover also set/clear channels; hand off all together to swing-host.
+  No plugin integration edits from this agent after migration (current ownership). No game lock held.

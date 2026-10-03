@@ -406,3 +406,26 @@ Ported: port/mover/history.cpp; tests/mover/history_oracle.cpp (1M speed, 1M vel
 Ported: port/mover/lift.cpp; tests/mover/lift_oracle.cpp (300k chains of setters, radius, body size and update
 against the exe), tests/mover/lift_replay.cpp (mover_lift.spec). Not hosted yet: which of the ~40 setter callers run in the
 recorded sessions comes from mover_lift.spec.
+
+### Hero lift reset and capsule blend
+
+- HeroMoverManager +0xe8c..+0xf43 is `HeroLifts` in `msm2/mover_lift.h` (other hero fields in the gaps are
+  preserved). Settle 0x10bcb40 uses +0xe98 as the blend, +0xe9c to restart it and +0xe8c as the saved actor
+  position: approach 1 at 12.5/s on restart; approach 0 when grounded (+0x6dc > 1e-4), over 1 m from that
+  position or without a saved position. Radius scale +0xda8 = 1 + blend/2; probe radius +0xa4 approaches
+  `0.92 * radius * scale` by the blend. The absent-actor position from 0x378800 is {-1048580, -1048580, -1048580}.
+- Capsule blend 0x10bc630 advances +0xef4 by 2*dt, capped at 1. Saved world up +0xed0 and saved capsule
+  low/high/probe heights +0xee8/+0xeec/+0xef0 blend toward the mover's refUp * current heights. Inverse of
+  the actor's 3x3 puts the capsule ends (+0x58/+0x64) and probe offset (+0x98) in actor space; the probe
+  starts at phase 0.4 (factor 1.6666666269302368). Local flags +0x8a/+0xb9 remain on until phase 1. Cancel
+  0x10ba850 clears those flags only when +0xef8 is active.
+- Reset 0x10bae50 dispatches 0x350cfe0 with +0xf38 when nonnegative, otherwise 1, then sets +0xf38=-1.
+  An active joint +0xf40 clears capsule/probe targets at rate 1; settle runs with dt 0; mover flag 6,
+  hero mode +0xf20 and flags +0xf12/+0xf30 clear. The manager dispatch is vf11 (down), vf12 (ground),
+  vf14 (body selection, offset clears and ground settings), vf13 (facing), in that order. `LiftResetWorld`
+  exposes these four engine calls; their implementations are not part of this numeric helper port.
+- Oracle on shared head de41d92b: 300,000 random/special-value chains across all 16 call kinds, 0
+  mismatches; compares lift, body, hero blocks, the whole MoverStandard and reset call order/arguments.
+  Recording replay on repaired post0005-wallcrawl/-wallrun: 1,769 batches, 19,459 checks, 4 differences
+  in crawl frame 5292 where batch vf15 selects a new body size. `hmm_size` input requested from the harness;
+  the replay does not mask these differences. No lift hosting until that input and caller coverage pass.
