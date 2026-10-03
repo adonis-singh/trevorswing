@@ -908,3 +908,13 @@ angle checks pass. Actual charge_lifecycle-203350 still fails entry cut0.057m>0.
 charge_cancel-204310 B/RT return windows each retain61 camera failures. No new capture/render,
 no READY. Exact checks:data/scratch/msm2-harness/charge-camera-checks.json. Both cancellation
 sheets were viewed by harness (crouch then stand); domain owner owns the actual camera fix.
+
+### 2026-10-03 20:57 exact Swing camera history reader
+
+Added optional `seed_swing_camera` for native seeded Swing runs,using the first f74650
+pre m0x308 at the selected recorded entry. Rejects absent/ambiguous camera or entry,
+unreadable/wrong-sized bytes,update-before-entry and bad cache hash/frame. The runtime
+receives exact bytes via --seed-swing-camera and restores its approved local fields;
+invocation.json retains source seq/thread/address/QPC/hash. Actual row668 extracts
+776 bytes,seq1629,SHA256 bedaf5bdc85f473479fdf1f5a524f580761346e7a83824c71bb1f39837797585.
+Python/diff pass;runtime check waits for lead7dbbd66a6 published build. No new images.

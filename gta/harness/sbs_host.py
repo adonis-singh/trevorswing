@@ -978,6 +978,60 @@ def swing_tracker_seed(cfg: dict) -> dict:
     return data
 
 
+def swing_camera_seed(cfg: dict) -> dict:
+    """First native SwingCam update input at the selected entry; runtime restores local history only."""
+    if not cfg.get("seed_attach"):
+        raise RuntimeError("seed_swing_camera requires a recorded Swing attach")
+    export, _ = msm2_export(ROOT / cfg["msm2"])
+    row = entry_row(cfg)
+    out = export.with_name(export.name.replace("_game.csv", f"_swingcamera_{row}.json"))
+    if not out.exists() or out.stat().st_mtime < Path(__file__).stat().st_mtime:
+        subprocess.run([HEAVY, sys.executable, __file__, "msm2swingcamera", str(ROOT / cfg["msm2"]),
+                        str(row), str(out)], check=True)
+    data = json.loads(out.read_text())
+    blob = bytes.fromhex(data["hex"])
+    frame = json.loads((ROOT / cfg["msm2"] / "session.json").read_text())["script_start_frame"] + row
+    if (data["row"] != row or data["frame"] != frame or data["hook"] != "swingcam" or
+            data["qpc"] < data["entry_qpc"] or len(blob) != 0x308 or
+            hashlib.sha256(blob).hexdigest() != data["sha256"]):
+        raise RuntimeError(f"invalid recorded Swing camera history at row {row}")
+    return data
+
+
+def msm2swingcamera(sdir: Path, row: int, out: Path) -> None:
+    sys.path.insert(0, str(ROOT / "harness"))
+    import recording
+    frame = json.loads((sdir / "session.json").read_text())["script_start_frame"] + row
+    stream = recording.stream(sdir, {"HeroStateSwingLocal_OnEnter", "swingcam"})
+    rec = next(stream)
+    entries, candidates = [], []
+    for c in stream:
+        if isinstance(c, recording.Frame) and c.index > frame:
+            break
+        if not isinstance(c, recording.Call) or c.frame != frame or c.phase != 0:
+            continue
+        hook = rec.hooks[c.hook]
+        if hook.name == "HeroStateSwingLocal_OnEnter":
+            entries.append(c.qpc)
+            continue
+        labels = {d.id: d.label for d in hook.dumps if d.phase == 0}
+        d = next((d for d in c.dumps if labels[d.id] == "m"), None)
+        if d is None or not d.ok or len(d.data) != 0x308:
+            raise RuntimeError(f"{sdir}: row {row}: missing/unreadable Swing camera input")
+        candidates.append((c, d))
+    if len(entries) != 1 or not candidates or len({d.addr for _, d in candidates}) != 1:
+        raise RuntimeError(f"{sdir}: row {row}: ambiguous/missing Swing entry or camera")
+    c, d = min(candidates, key=lambda v: v[0].qpc)
+    if c.qpc < entries[0]:
+        raise RuntimeError(f"{sdir}: row {row}: camera update precedes Swing entry")
+    blob = bytes(d.data)
+    data = {"row": row, "frame": frame, "hook": "swingcam", "seq": c.seq, "tid": c.tid,
+            "address": d.addr, "qpc": c.qpc, "entry_qpc": entries[0], "hex": blob.hex(),
+            "sha256": hashlib.sha256(blob).hexdigest()}
+    out.write_text(json.dumps(data, indent=2) + "\n")
+    print(f"Swing camera row {row}: seq {c.seq}, 776 bytes, sha256 {data['sha256']}")
+
+
 def msm2swingtracker(sdir: Path, row: int, out: Path) -> None:
     """OnEnter drv+128 and trk_update trk+48 share the HeroPointerCache. Keep the last paired prior-frame post."""
     sys.path.insert(0, str(ROOT / "harness"))
@@ -1192,6 +1246,9 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     tracker_seed = swing_tracker_seed(cfg) if cfg.get("seed_swing_tracker") else None
     if tracker_seed:
         seed += ["--seed-swing-tracker", tracker_seed["hex"]]
+    camera_seed = swing_camera_seed(cfg) if cfg.get("seed_swing_camera") else None
+    if camera_seed:
+        seed += ["--seed-swing-camera", camera_seed["hex"]]
     hands = zip_hands(cfg)
     seed += ["--zip-hands", hands] if hands else []
     rngs = initanim_rng(cfg)
@@ -1210,6 +1267,8 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     evidence = {"argv": argv, "cwd": str(ROOT), "config": cfg, "sha256": fingerprints, "started": time.time()}
     if tracker_seed:
         evidence["swing_tracker_seed"] = {k: v for k, v in tracker_seed.items() if k != "hex"}
+    if camera_seed:
+        evidence["swing_camera_seed"] = {k: v for k, v in camera_seed.items() if k != "hex"}
     out.mkdir(parents=True, exist_ok=True)
     manifest = out / "invocation.json"
     manifest.write_text(json.dumps(evidence, indent=2) + "\n")
@@ -1550,6 +1609,10 @@ def main() -> None:
     t.add_argument("session", type=Path)
     t.add_argument("row", type=int)
     t.add_argument("out", type=Path)
+    c = sub.add_parser("msm2swingcamera", help="First native SwingCam input for a scripted Swing entry")
+    c.add_argument("session", type=Path)
+    c.add_argument("row", type=int)
+    c.add_argument("out", type=Path)
     a = ap.parse_args()
     if a.cmd == "run":
         run(Path(a.config).resolve())
@@ -1563,6 +1626,8 @@ def main() -> None:
         msm2seedgraph(a.session.resolve(), a.row, a.hook, a.out)
     elif a.cmd == "msm2swingtracker":
         msm2swingtracker(a.session.resolve(), a.row, a.out)
+    elif a.cmd == "msm2swingcamera":
+        msm2swingcamera(a.session.resolve(), a.row, a.out)
     elif a.cmd == "engine":
         engine(a.tse_game, Path(a.session).resolve(), a.config, a.s_to)
     elif a.cmd == "render-engine":
