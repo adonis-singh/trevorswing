@@ -622,3 +622,6 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Added startup renderMaterialGlobals to hero_update for engine-render's next natural take; no dedicated
   retake. Daily publish now prints old-set cleanup candidates instead of deleting automatically: pinned
   readers require reference/job audit and the current30-minute board notice rule. Oct4 scheduler remains live.
+- Real-game sampling audit covers1506 selected gain parents,1475 attenuation/10196 curve/412 modulation
+  pairs across both takes: maxone recorded gain/frame, zero helpers outside their same-thread selected parent,
+  zero incomplete pairs. All59 unreadable attenuation outputs are null returns. Log scoped-rays.log.
