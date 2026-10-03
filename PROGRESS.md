@@ -1319,3 +1319,25 @@ check. Earlier20-callback suite50880 native checks0 and exit-decision12-hook sui
 retain recorded failures. Natural exit-device capture is available for the next port;
 MoVE composition/seat/IK/Game and driving acceptance remain open. Evidence
 data/scratch/vehicle-runtime/driving/boot-bindings/shared +docs/log/vehicle-runtime.md.
+## 2026-10-03 23:34 — native suit and rope frame ownership (engine-render)
+
+Simulation-owned SuitPose replaces renderer-owned binding/history (e775fcf10).
+Default12-frame images exact; Arachnight/classicMiles12-frame15/13meshes pass with
+installed PhysicsConfig+ModelsPlaced gravity only. Viewed suit-cloth/sheet.jpg:
+hooded Peter cape folds behind raised-arm crouch; no runtime controls/Feel claim.
+Lead owns actual per-step Game producer.
+
+Native retained rope CRC/old-spline resampling/packed previous positions checked
+against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
+cache/rebuild/prior/release/hero-swap counters pass, warm driver allocations0.
+Projection c767cf78e moves clip-Y flip into Vulkan viewport: independent6-frame
+velocity error<=0.00214pixel;13.27M indexed/expanded/resident words0. All12 scene
+PNGs exact, Vulkan clean; viewed native-projection/sheet.jpg: Peter/Miles raised-arm
+crouch/thin core over sunny/dusk rolled roofs. History currently advances on draw,
+final-frame refraction and temporal reprojection pending; no traversal acceptance.
+
+Platform mouse confinement/release proven by real X11 server relative motion,
+6 presented frames566784RGB0; viewed window/confinement/sheet.png colour fields/UI.
+Native knot prerequisites:102 installed headers/918 fields0; classified placement
+400k/78M0; cull/dither whole20k330859knots0 +frustum400k0. Knot-model draw and cones
+still pending. Details and failed/corrected motion-reader logs:docs/log/engine-render.md.
