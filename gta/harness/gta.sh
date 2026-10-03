@@ -41,9 +41,10 @@ case "${1:-}" in
     : > "$GTA_CTL/in.txt"
     : > "$GTA_CTL/out.txt"
     date +%s.%N > "$STATE/start_time"
+    CORE="${TREVORSWING_CORE:-$ROOT/gta/plugin/build/TrevorSwingCore.dll}"
     tmux new-session -d -s "$SESSION" -x 200 -y 50 \
       "GTA_GAME='$GTA_GAME' GTA_PREFIX='$GTA_PREFIX' \
-       TREVORSWING_CTL='$GTA_CTL' TREVORSWING_CORE='$ROOT/gta/plugin/build/TrevorSwingCore.dll' \
+       TREVORSWING_CTL='$GTA_CTL' TREVORSWING_CORE='$CORE' \
        TREVORSWING_VOLUMES='$ROOT/data/gta/volumes/gta_swing_volumes_v1.tsvol' \
        TREVORSWING_TUNING='$ROOT/data/gta/tuning/high_swings.tst' \
        TREVORSWING_ANIMGRAPH='$ROOT/data/anim/graph' \

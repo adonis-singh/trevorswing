@@ -583,3 +583,18 @@
 - WallRun search remains running on4e3f0492. Some candidate paths abort in the previously unsupported
   wall-crawl RootToEnd query0x28ccbe0 when flags48 bit1 is clear; no passing facet claimed. Domain owner
   receives the exact candidate/build rather than an inferred behavior.
+
+## 2026-10-03 12:36 — Actual GTA core provenance
+
+- sbs_seeded-122737 completed rt140, then failed before the seeded Swing script on unknown swing_seed_graph.
+  Root cause: gta.sh forwards worktree calls to main (shared launcher rules) and then hardcoded main's Core
+  DLL, while boot.install built and session.py hashed the worktree's DLL. The loaded temp332.1 SHA539f01a7
+  equals main's2d832a82 DLL; metadata claimed6089ca0f SHA89042636. Added actual loaded_plugin/mismatch fields
+  to this session; it is diagnostic old-core evidence, not a6089ca0f regression result.
+- Boot now passes the built core path through the forwarded launch, which honors that explicit source.
+  After the started event it hashes the stub's newly copied temp DLL and rejects a mismatch before scripts.
+  CopyFileA preserves mtime, so selection uses ctime from this boot; resolved paths deduplicate Wine user
+  aliases. Session metadata saves loaded/source DLL paths and the verified actual SHA.
+- Core provenance fixture4/4 PASS: correct copy with backdated mtime, wrong-core rejection, stale-copy
+  rejection, worktree source forwarded in environment. Shell/Python syntax and diff checks pass.
+  Fixture/log resume/{check_core.py,core-check.log}; real-game validation follows the shared merge.

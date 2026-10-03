@@ -19,7 +19,6 @@ same session (stopping at the first failure). Exit code: the script's, or 3 if t
 If OWNER already holds the lock, it is kept afterwards; otherwise it is released.
 """
 import argparse
-import hashlib
 import json
 import os
 import shutil
@@ -93,7 +92,7 @@ def main() -> None:
         plugin = ROOT / "gta/plugin/build"
         info["plugin"] = {
             "commit": (plugin / "commit").read_text().strip(),
-            "core_sha1": hashlib.sha1((plugin / "TrevorSwingCore.dll").read_bytes()).hexdigest(),
+            **boot.loaded_core(t0),
         }
         ts = time.time()
         for script, *args in runs:

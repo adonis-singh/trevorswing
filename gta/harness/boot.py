@@ -9,7 +9,9 @@ and weather, screenshot. Prints the boot-to-free-roam time.
 Usage: boot.py [--location legion] [--shot data/screenshots/gta/boot.png]
 """
 import argparse
+import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -30,6 +32,7 @@ PROFILE = gtalock.PREFIX / "pfx/drive_c/users/Public/Documents/Socialclub/RUNE/G
 # Enhanced). Kept outside the repo.
 SAVE = Path.home() / "Games" / "gta5-saves" / "lJ9Ss0" / "SGTA50000"
 PLUGIN = ROOT / "gta" / "plugin" / "build" / "TrevorSwing.asi"
+CORE = PLUGIN.with_name("TrevorSwingCore.dll")
 
 LOCATIONS = {
     # Legion Square, Pillbox Hill, between downtown towers.
@@ -40,7 +43,24 @@ LOCATIONS = {
 
 
 def sh(*args: str) -> str:
-    return subprocess.run([str(HARNESS), *args], check=True, capture_output=True, text=True).stdout.strip()
+    # gta.sh forwards worktree calls to main for shared launch/lock rules; retain the core install() just built.
+    env = dict(os.environ, TREVORSWING_CORE=str(CORE)) if args[:1] == ("start",) else None
+    return subprocess.run([str(HARNESS), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
+
+
+def loaded_core(since: float) -> dict:
+    """Verify the stub's copied DLL (stub.cpp loadCore), rather than merely hashing an unused build output."""
+    temp = gtalock.PREFIX / "pfx/drive_c/users"
+    copies = {p.resolve() for p in temp.glob("*/AppData/Local/Temp/TrevorSwingCore.*.dll")}
+    copies = [p for p in copies if p.stat().st_ctime >= since]  # CopyFileA preserves the source's mtime.
+    if not copies:
+        raise RuntimeError("GTA core: no DLL copy from this boot")
+    loaded = max(copies, key=lambda p: p.stat().st_ctime)
+    actual = hashlib.sha1(loaded.read_bytes()).hexdigest()
+    expected = hashlib.sha1(CORE.read_bytes()).hexdigest()
+    if actual != expected:
+        raise RuntimeError(f"GTA core: loaded {loaded} SHA1 {actual}, expected {CORE} SHA1 {expected}")
+    return {"core_sha1": actual, "loaded_core": str(loaded), "source_core": str(CORE)}
 
 
 def shot(path: Path) -> np.ndarray:
@@ -164,6 +184,8 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
         sh("shot", shot_path)
         raise TimeoutError(f"plugin did not start within 300 s after STORY; screenshot {shot_path}")
     print(f"{time.time() - t0:6.1f}s plugin started", flush=True)
+    identity = loaded_core(t0)
+    print(f"loaded core SHA1 {identity['core_sha1']}", flush=True)
     st = wait_state(lambda s: s["control"] == "1" and s["switching"] == "0", 300, "player control")
     print(f"{time.time() - t0:6.1f}s in free roam as {st['char']} at {st['pos']}", flush=True)
 
