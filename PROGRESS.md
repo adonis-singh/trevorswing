@@ -1369,3 +1369,7 @@ cancel80/unwind85 unchanged. Integration fixture only; actual capture pending.
 Native device clock capture later shows plugin and vehicle input consumption
 one frame after raw device return; authored dt alignment still needs the
 harness's explicit consumer-clock proof. No Feel/READY. docs/log/host-integration.md.
+
+## 2026-10-04 00:04 — installed web knot draw (engine-render)
+
+Shared1aabd5a79: original template200k/64M bytes0 and rigid model GPU6.4M words0;102 installed model headers1122 fields0. Seven installed knot models+six procedural/history cases28,753,920 GPU target words0;12 Peter/Miles native scene frames core+5–14knots,cache/prior/release/resize/hero swapPASS,Vulkan clean. Viewed native-scene/knots-checked/sheet.jpg: raised-arm crouches over sunny/dusk rolled roofs with thin knotted web; world/knots-draw/sheet.jpg shows seven authored white knot forms. Explicit list AssetId guards unknown lists; actual Game manager count0 remains absent, no runtime/Feel promotion. Original CRT identity and unset-frustum-interval failed logs retained before corrections. SDL keycode/KeymapChanged11f8472d0 proven by actual private X11 map mutation/shift/input;6 presented frames566784RGB0,Vulkan clean,viewed colour/UI sheet. Native HKL remains boot-owned. Details docs/log/engine-render.md.
