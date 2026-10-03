@@ -1024,3 +1024,25 @@ were generated,no existing capture/cache or frozen Swing launch was rewritten.
 Evidence scratch/sidebyside/resume/recorded-dt/{check.json,check.log,pad-read.cpp}.
 This improves future same-input comparison fidelity; it is not a motion fix or a
 matched-charge/Feel claim. No game,images,geometry search or old-suite rerun.
+
+## 2026-10-04 01:59 — Frozen Swing after native root-cache publication
+
+One headless comparison on published1064f4be62137b7c057dcdffcce96dd723e9c9c3 follows the
+native root-from-start cache/facing change. The original production594145003 third-entry
+668/heading91.2 invocation is replayed without re-extracting its request, graph variables,
+tracker/camera/follower history or pad. All existing recorded input fingerprints match;
+the exact frozen pad remains SHAe2384dd700eba457e38e2eb2dd6a5d79dff1ffdcb473c17d31bfbbadf52f9871.
+New binary, graph and engine data are copied into an owned snapshot before the launch.
+
+All726 rows and105 common frame columns are unchanged. Native_pose.csv is also byte
+identical (8,539,020B), including current/prior entity poses;13 additional cloth/web
+telemetry columns are recorded separately. Both outputs are compared with the same
+current reader, keeping the original saved verdict untouched. Camera58/58,playing58/58
+and pose58/58 remain within; velocity first694/27 of57 fails and position first723/3
+of58 fails. The native geometry split686 and fresh native-facing baseline above the
+old4.1deg class cap remain explicit. No tolerance, world answers or per-frame native
+query injection, no geometry search, images or new game take. No READY/Feel claim.
+
+Owned unit harness-swing-rootcache completed rc0/MainPID0; actual run/pin/delta reports
+are scratch/sidebyside/resume/native-third-rootcache/1064f4be6/91.2. Domain owners received
+unchanged motion/facing/camera evidence; further identical renders are not justified.
