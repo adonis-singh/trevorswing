@@ -90,5 +90,8 @@ void physicsFrame(uint64_t rsp, uint64_t teb, FrameServices& services);
 // teb is the actual guest thread state; no state initialization, worker substitute or body selection.
 void entityPhysics(LiftCpu& cpu, uint64_t teb);
 void entityWriteback(LiftCpu& cpu, uint64_t teb);
+// Existing pre/write-back passes plus10485c0 classifier,1079b40 callback-list and
+//1034b90 accumulated impact-clear. Preserves the complete native register result.
+void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
 } // namespace tse::physics

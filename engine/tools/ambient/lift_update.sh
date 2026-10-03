@@ -56,7 +56,10 @@ spec=importlib.util.spec_from_file_location('physics_lift','engine/tools/lift.py
 lift=importlib.util.module_from_spec(spec);spec.loader.exec_module(lift)
 im=img();md=capstone.Cs(capstone.CS_ARCH_X86,capstone.CS_MODE_64);md.detail=True
 for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->void','entities.inc'),
-                          (0x1049b30,'liftedEntityWriteback','rcx:u32,xmm1:f32->void','writeback.inc')]:
+                          (0x1049b30,'liftedEntityWriteback','rcx:u32,xmm1:f32->void','writeback.inc'),
+                          (0x10485c0,'liftedEntityClassify','rcx:ptr->al','classifier.inc'),
+                          (0x1079b40,'liftedSimulatorCallbacks','rcx:ptr,xmm1:f32->void','callbacks.inc'),
+                          (0x1034b90,'liftedClearEntityImpacts','->void','clear_impacts.inc')]:
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
     for i in ins:
