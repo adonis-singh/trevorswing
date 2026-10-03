@@ -89,6 +89,7 @@ struct NativeMeshDraw {
     const DrawGpu::Material* gpuMaterial;
     const DrawGpu* residency;
     HeroGpu::Mesh* residentMesh = nullptr;
+    std::span<const Msm2Matrix> currentSkin{}, previousSkin{};
 };
 // Record into an active batch, after world lighting and before fog/post. Scene bindings are native, including b2
 // kernel and b6 RT shadow bit8/radiance boost1 for the GTA shadow bridge. Borrowed images track their new layouts.

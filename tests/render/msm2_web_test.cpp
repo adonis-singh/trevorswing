@@ -13,6 +13,8 @@
 #include "tse/renderer.h"
 #include "msm2/ledge.h"
 #include "msm2/web_look.h"
+#include "msm2/webline_cone.h"
+#include "msm2/programs.h"
 #include "vk_msm2_hero.h"
 #include "stb_image_write.h"
 
@@ -219,6 +221,82 @@ int main(int argc,char** argv) {
         std::printf("installed knot%zu: %zu covered/%zu differing words\n",k,covered,different);
         failures+=different!=0||covered<100;
         if(argc>1&&!failures)save(actual,width,height,std::string(argv[1])+"/knot"+std::to_string(k)+".png");
+    }
+    // Installed cone: current/prior native joint matrices through resident skin
+    // output vs independent CPU-readback draws. Each of its authored meshes and
+    // materials is retained; no procedural substitute or endpoint-derived pose.
+    const auto skinProgram=msm2::programs::Translate(msm2::programs::ExeProgram(install,"CS_ModelSkinning"));
+    std::vector<Msm2Mesh> coneMeshes;
+    std::vector<HeroGpu::Mesh> coneGpu;
+    std::vector<Msm2Hero::Material> coneMaterials;
+    std::vector<DrawGpu::Material> coneGpuMaterials;
+    for(const auto& mesh:look.cone.meshes) {
+        coneMeshes.emplace_back(mesh);coneGpu.emplace_back(gpu,coneMeshes.back());
+    }
+    for(const auto& path:look.cone.materials) {
+        coneMaterials.push_back(loader.load(path));coneGpuMaterials.push_back(residency.load(gpu,coneMaterials.back()));
+    }
+    for(int f=0;f<6;++f) {
+        auto current=look.coneBind.model,previous=look.coneBind.model;
+        const msm2::Mat4 unit{{{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}}};
+        for(const auto hash:msm2::webline::ConeLegJoints) {
+            const auto it=std::find_if(look.cone.joints.begin(),look.cone.joints.end(),[&](const auto& j){return j.hash==hash;});
+            if(it==look.cone.joints.end())throw std::runtime_error("cone fixture missing leg");
+            const size_t at=size_t(it-look.cone.joints.begin());
+            for(auto* pose:{&current,&previous}) {
+                std::vector<msm2::Mat4> matrices(pose->size());std::memcpy(matrices.data(),pose->data(),pose->size()*64);
+                auto target=matrices[at];
+                const float scale=1+.1f*(pose==&current?f:std::max(0,f-1));
+                target.r[3].x*=scale;target.r[3].z*=scale;
+                msm2::webline::EndConeJointFrame(matrices.data()+at,it->descendants,unit,target);
+                std::memcpy(pose->data(),matrices.data(),pose->size()*64);
+            }
+        }
+        const auto now=msm2SkinMatrices(look.cone,current),prior=msm2SkinMatrices(look.cone,previous);
+        const Msm2Matrix matrix{2.5f,0,0,0,0,2.5f,0,0,0,0,2.5f,0,0,0,0,1};
+        Msm2SceneObject placed{};msm2InitSceneObject(placed,matrix);placed[0xa0]=1;
+        const auto object=msm2ObjectGpu(placed,{look.cone.sceneFields[0],look.cone.sceneFields[1],false,nullptr,&dither});
+        frame.objects.assign(object.begin(),object.end());frame.materials.clear();frame.dynamics.clear();
+        for(const auto& mat:coneMaterials) {
+            const auto record=msm2MaterialGpu(mat.data,Msm2MaterialSettings::Defaults());
+            frame.materials.insert(frame.materials.end(),record.begin(),record.end());
+        }
+        auto oldMatrix=matrix;oldMatrix[12]=f?-.025f:0;
+        for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)frame.dynamics.push_back(bits(oldMatrix[row*4+column]));
+        const Camera camera{{.22f,-.65f,.35f},{0,0,.12f},45,int(width),int(height)};
+        const auto viewport=msm2Viewport(camera,camera,{.05f,1000});vp.assign(viewport.begin(),viewport.end());
+        HeroTargets actual{{},{},targets.get()},expected{{},{},targets.get()};
+        const auto before=gpu.stats();gpu.beginBatch();gpu.clearTargets(*targets,true,0);
+        for(size_t m=0;m<coneMeshes.size();++m) {
+            const auto mat=look.cone.meshes[m].material;
+            skinHeroMesh(gpu,skinProgram,coneMeshes[m],now,false,&coneGpu[m]);
+            skinHeroMesh(gpu,skinProgram,coneMeshes[m],prior,true,&coneGpu[m]);
+            drawHeroMesh(gpu,coneMeshes[m],coneMaterials[mat],frame,actual,mat,0,&coneGpu[m],&coneGpuMaterials[mat],&residency);
+        }
+        gpu.endBatch();
+        if(gpu.stats().imageUploads!=before.imageUploads||gpu.stats().imageReadbacks!=before.imageReadbacks||
+           gpu.stats().bufferReadbacks!=before.bufferReadbacks||gpu.stats().submissions!=before.submissions+1)
+            throw std::runtime_error("cone resident batch round trip");
+        gpu.readTargets(*targets,actual.colour,actual.depth);
+        auto cpuMeshes=coneMeshes;
+        for(auto& mesh:cpuMeshes) {
+            skinHeroMesh(gpu,skinProgram,mesh,now,false);skinHeroMesh(gpu,skinProgram,mesh,prior,true);
+        }
+        gpu.clearTargets(*targets,true,0);
+        for(size_t m=0;m<cpuMeshes.size();++m) {
+            const auto mat=look.cone.meshes[m].material;
+            drawHeroMesh(gpu,cpuMeshes[m],coneMaterials[mat],frame,expected,mat);
+        }
+        gpu.readTargets(*targets,expected.colour,expected.depth);
+        size_t different=0,covered=0;
+        for(size_t t=0;t<actual.colour.size();++t)for(size_t w=0;w<actual.colour[t].size();++w)
+            ++checks,different+=actual.colour[t][w]!=expected.colour[t][w];
+        for(size_t p=0;p<actual.depth.size();++p) {
+            ++checks;different+=actual.depth[p]!=expected.depth[p];covered+=actual.colour[2][p*2+1]!=0;
+        }
+        std::printf("installed cone%d: %zu meshes/%zu joints, %zu covered/%zu differing words\n",f,coneMeshes.size(),now.size(),covered,different);
+        failures+=different!=0||covered<100;
+        if(argc>1&&!failures)save(actual,width,height,std::string(argv[1])+"/cone"+std::to_string(f)+".png");
     }
     std::printf("web indexed/expanded/resident: %llu words, %d failures -> %s\n",(unsigned long long)checks,failures,failures?"FAIL":"PASS");
     return failures?1:0;

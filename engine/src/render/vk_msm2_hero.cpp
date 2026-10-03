@@ -114,7 +114,8 @@ void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh&
                  {{1, 2}, K::UniformTexel, &m.skinRecords},
                  {{5, 0}, K::StorageTexel, previous ? &m.previousVertices : &m.vertices, VK_FORMAT_R32G32B32A32_UINT}};
     if (resident) {
-        if (!matrixBuffer) throw std::runtime_error("resident skin has no matrix buffer");
+        // A null matrix buffer uses the fence-owned host pool for this immutable
+        // snapshot. Geometry and skin outputs still stay on the resident mesh.
         const std::array<Programs::DeviceBuffer*, 6> buffers{resident->raw.get(), resident->subsets.get(), matrixBuffer,
                      resident->skin.get(), resident->skinRecords.get(), previous ? resident->previousVertices.get() : resident->vertices.get()};
         for (size_t i = 0; i < buffers.size(); ++i) r.buffers[i].resident = buffers[i];
@@ -257,9 +258,16 @@ uint32_t recordHeroFrame(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrame
     HeroTargets targets{{},{},resident.gbuffer.get(),true};
     const auto drawn=drawHero(gpu,resident.skinProgram,hero,frame,targets,&resident.suit);
     if(!additional.empty())frame.globals.residentImages.push_back({{1,32},&worldHdr}); // native web g_FrameBuffer
-    for(const auto& draw:additional)
+    for(const auto& draw:additional) {
+        if(!draw.currentSkin.empty()) {
+            if(!draw.residentMesh || draw.previousSkin.empty())
+                throw std::invalid_argument("native additional skin requires resident mesh and current/prior matrices");
+            skinHeroMesh(gpu,resident.skinProgram,*draw.mesh,draw.currentSkin,false,draw.residentMesh);
+            skinHeroMesh(gpu,resident.skinProgram,*draw.mesh,draw.previousSkin,true,draw.residentMesh);
+        }
         drawHeroMesh(gpu,*draw.mesh,*draw.material,frame,targets,draw.materialIndex,draw.objectIndex,
                      draw.residentMesh,draw.gpuMaterial,draw.residency);
+    }
     if(!additional.empty())frame.globals.residentImages.pop_back();
     resolveHeroShadow(gpu,shadowFrame,resident.gbuffer->depth,atlas,cloudNoise,*resident.shadow);
     auto lighting=frame.globals;

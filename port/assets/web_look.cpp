@@ -50,6 +50,7 @@ WebLook LoadWebLook(const assets::Archives& a) {
   }
   w.innerMaterial = manager.at("InnerMaterial").text;
   const std::string conePath = manager.at("WebConeEndModel").text;
+  w.coneAssetId = assets::AssetId(conePath);
   w.cone = assets::LoadModel(a, conePath);
   const pose::Rig rig(a.Extract(conePath));
   pose::Commands commands(0x2000, 0x32, 0);

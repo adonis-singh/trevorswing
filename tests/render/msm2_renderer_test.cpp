@@ -4,6 +4,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/suits.h"
 #include "msm2/web_look.h"
+#include "msm2/webline_cone.h"
 #include "msm2/suit_pose.h"
 #include <algorithm>
 #include <chrono>
@@ -16,6 +17,20 @@
 #include "stb_image_write.h"
 
 namespace {
+std::vector<msm2::pose::Matrix> conePose(const msm2::WebLook& look,float stretch) {
+    std::vector<msm2::Mat4> joints(look.coneBind.model.size());
+    std::memcpy(joints.data(),look.coneBind.model.data(),joints.size()*64);
+    const msm2::Mat4 identity{{{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}}};
+    for(const auto hash:msm2::webline::ConeLegJoints) {
+        const auto joint=std::find_if(look.cone.joints.begin(),look.cone.joints.end(),[&](const auto& j){return j.hash==hash;});
+        if(joint==look.cone.joints.end())throw std::runtime_error("installed cone fixture leg absent");
+        const size_t at=size_t(joint-look.cone.joints.begin());
+        auto target=joints[at];target.r[3].x*=stretch;target.r[3].z*=stretch;
+        msm2::webline::EndConeJointFrame(joints.data()+at,joint->descendants,identity,target);
+    }
+    std::vector<msm2::pose::Matrix> out(joints.size());std::memcpy(out.data(),joints.data(),out.size()*64);
+    return out;
+}
 void check(VkResult result) {
     if(result!=VK_SUCCESS)throw std::runtime_error("native renderer test Vulkan error "+std::to_string(result));
 }
@@ -77,12 +92,13 @@ int main(int argc,char** argv) {
     const std::string install=argc>1?argv[1]:"/home/adityas/Games/MSM2";
     const std::string output=argc>2?argv[2]:"";
     const int liveFrames=argc>3?std::stoi(argv[3]):0;
-    bool webs=false,cloth=false,knots=false;
+    bool webs=false,cloth=false,knots=false,cones=false;
     for(int i=4;i<argc;++i) {
         const std::string flag=argv[i];
         if(flag=="--web")webs=true;
         else if(flag=="--knots")knots=webs=true;
         else if(flag=="--cloth")cloth=true;
+        else if(flag=="--cone")cones=true;
         else throw std::invalid_argument("native renderer: unknown test option "+flag);
     }
     if(liveFrames<0)throw std::runtime_error("native renderer test: negative benchmark frames");
@@ -90,7 +106,7 @@ int main(int argc,char** argv) {
     Cache cache("data/engine/cache");
     const msm2::assets::Archives archives(install);
     const auto catalogue=msm2::LoadSuitCatalogue(archives);
-    const auto webLook=webs?std::make_unique<msm2::WebLook>(msm2::LoadWebLook(archives)):nullptr;
+    const auto webLook=(webs||cones)?std::make_unique<msm2::WebLook>(msm2::LoadWebLook(archives)):nullptr;
     GraphicsDevice owner;
     const auto device=owner.handle();
     Renderer renderer(cache,readIplGroups("data/engine/ipl_active.txt"),{},install,&device);
@@ -146,6 +162,20 @@ int main(int argc,char** argv) {
                     k.minScaleZ,k.maxScaleZ,k.fadeDistance,k.startOffset,k.endOffset},k.models,webLook->knotListAssetId};
             }
             if(webs&&frame!=5)character.webs={&web,1}; // fixture release, no synthetic traversal input
+            const auto coneCurrent=cones?conePose(*webLook,1+.2f*frame):std::vector<msm2::pose::Matrix>{};
+            const auto conePrevious=cones?conePose(*webLook,1+.2f*std::max(0,int(frame)-1)):std::vector<msm2::pose::Matrix>{};
+            const auto otherCurrent=cones?conePose(*webLook,1.8f-.1f*frame):std::vector<msm2::pose::Matrix>{};
+            const auto otherPrevious=cones?conePose(*webLook,1.8f-.1f*std::max(0,int(frame)-1)):std::vector<msm2::pose::Matrix>{};
+            auto coneActor=actor;coneActor[12]-=.7f;coneActor[13]+=1.35f;coneActor[14]+=.3f;
+            for(size_t row=0;row<3;++row)coneActor[row*4+row]=3;
+            auto conePrior=coneActor;conePrior[12]-=.05f;
+            auto otherActor=coneActor;otherActor[12]+=1.4f;otherActor[13]-=.2f;
+            auto otherPrior=otherActor;otherPrior[12]+=.03f;
+            const std::array coneSnapshots{
+                NativeWebCone{0x30001,webLook?webLook->coneAssetId:0,coneCurrent,conePrevious,coneActor,conePrior},
+                NativeWebCone{0x30002,webLook?webLook->coneAssetId:0,otherCurrent,otherPrevious,otherActor,otherPrior}};
+            const size_t coneCount=cones&&frame!=5?(frame==2||frame==3?2:1):0;
+            character.cones={coneSnapshots.data(),coneCount};
             Camera camera{{feet.x+2.8f,feet.y-4.2f,feet.z+1.8f},{feet.x,feet.y,feet.z+.8f},45,512,288};
             if(frame==2||frame==3) {
                 const double roll=frame==2?.55:-.55;
@@ -173,6 +203,8 @@ int main(int argc,char** argv) {
                 } else stats=renderer.render(camera,conditions,output+"/"+name+"_"+std::to_string(frame)+".png",{},&character);
             }
             if(!stats.nativeCharacterDraws)throw std::runtime_error("native renderer: native meshes not recorded");
+            if(stats.nativeConeDraws!=coneCount*(webLook?webLook->cone.meshes.size():0))
+                throw std::runtime_error("native renderer: independent cone draw/release count");
             if(knots?(frame==5?stats.nativeWebDraws!=0:stats.nativeWebDraws<2):
                      stats.nativeWebDraws!=uint32_t(webs&&frame!=5))
                 throw std::runtime_error("native renderer: web draw/source gate");
@@ -184,7 +216,7 @@ int main(int argc,char** argv) {
             if(stats.sceneSamples!=(presented?1u:8u)||stats.obscuranceSteps!=(presented?1u:32u))
                 throw std::runtime_error("native renderer: live/snapshot sampling policy");
             ++frames;
-            std::printf("%s frame%u: native meshes%u/webs%u/rebuilds%u/prior%u, world lights%u+%u, native pipeline builds%llu/textures%llu, buffers%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,stats.nativeWebDraws,stats.nativeWebRebuilds,stats.nativeWebHistoryDraws,
+            std::printf("%s frame%u: native meshes%u/webs%u/rebuilds%u/prior%u/cones%u, world lights%u+%u, native pipeline builds%llu/textures%llu, buffers%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,stats.nativeWebDraws,stats.nativeWebRebuilds,stats.nativeWebHistoryDraws,stats.nativeConeDraws,
                         stats.lights,stats.lodLights,static_cast<unsigned long long>(stats.nativePipelineBuilds),
                         static_cast<unsigned long long>(stats.nativeTextureUploads),
                         static_cast<unsigned long long>(stats.nativeBufferAllocations),stats.sceneSamples,stats.obscuranceSteps,

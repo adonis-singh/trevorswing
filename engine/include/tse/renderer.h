@@ -14,7 +14,7 @@
 #include "tse/ped.h"
 #include "tse/world.h"
 
-namespace msm2 { struct SuitLook; struct Vec3; namespace pose { class Rig; struct Pose; class SuitPose; } }
+namespace msm2 { struct SuitLook; struct Vec3; namespace pose { class Rig; struct Pose; struct Matrix; class SuitPose; } }
 namespace tse {
 
 struct Camera {
@@ -40,6 +40,7 @@ struct RenderStats {
     uint32_t sceneSamples = 0, obscuranceSteps = 0;  // present:1/1; snapshot render:8/32
     uint32_t nativeWebDraws = 0;  // native procedural core meshes actually recorded this frame
     uint32_t nativeWebRebuilds = 0, nativeWebHistoryDraws = 0;  // native key misses/prior streams this draw
+    uint32_t nativeConeDraws = 0;  // installed cone meshes skinned from the supplied native joint snapshot
 };
 
 // Immutable native rope snapshot for this frame (MSM2 world axes). Identity is
@@ -60,6 +61,16 @@ struct NativeWeb {
     std::optional<NativeWebKnots> knots{};
 };
 
+// A published native splat model, separate from the rope's lifetime. Model-space
+// joints are in the installed Model::joints order, after native JointFrame/Submit;
+// the renderer applies inverse bind only. Missing snapshots never imply bind pose.
+struct NativeWebCone {
+    uint32_t identity;  // splat handle including generation
+    uint64_t modelAssetId;
+    std::span<const msm2::pose::Matrix> current, previous;
+    std::array<float,16> actor, previousActor;
+};
+
 // Native graph poses and the traversal's current/prior placement. All matrices use MSM2 row vectors/metres.
 // Pointers must remain valid for this call; simulation owns binding/cloth/prior
 // part matrices. Renderer retains only GPU suit assets and consumes before inverse bind.
@@ -72,6 +83,7 @@ struct NativeCharacter {
     float deltaTime;  // actual simulation step, including recording playback
     std::span<const NativeWeb> webs{};
     const msm2::pose::SuitPose* suit{};
+    std::span<const NativeWebCone> cones{};
 };
 
 class Renderer {

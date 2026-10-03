@@ -13,6 +13,7 @@ namespace msm2 {
 
 struct WebLook {
   uint64_t knotListAssetId = 0;
+  uint64_t coneAssetId = 0;
   float innerRadius, tileDistance;
   RopeKnots knotData;  // models, weights, scales left empty; knots() fills them
   std::vector<float> knotWeights, knotScales;

@@ -163,7 +163,8 @@ int main() {
   VkOracle gpu;
   int failures = 0;
   for (const char* path : {"characters/hero/hero_spiderman/hero_spiderman_body.model",
-                          "characters/hero/hero_spiderman_apunkalyptic/hero_spiderman_apunkalyptic.model"}) {
+                          "characters/hero/hero_spiderman_apunkalyptic/hero_spiderman_apunkalyptic.model",
+                          "characters/prop/prop_web_cone/prop_web_cone_spread_reduced.model"}) {
   const msm2::assets::Model body = msm2::assets::LoadModel(a, path);
   uint32_t narrow=0, wide=0;
   for(const auto& mesh:body.meshes)for(uint32_t c=0;c<mesh.skinClusters;++c)

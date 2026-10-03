@@ -376,6 +376,13 @@ struct Renderer::Impl {
         std::vector<vk::DrawGpu::Material> gpuMaterials;
     };
     std::vector<NativeKnotModel> nativeKnotModels;
+    NativeKnotModel nativeConeModel;
+    struct NativeConeMesh {
+        std::vector<Msm2Mesh> meshes;
+        std::vector<vk::HeroGpu::Mesh> gpuMeshes;
+        std::vector<Msm2Matrix> current,previous;
+    };
+    std::unordered_map<uint32_t,std::shared_ptr<NativeConeMesh>> nativeConeMeshes;
     struct NativeRopeMesh {
         std::vector<msm2::Vec3> points;
         msm2::SplineTube tube;
@@ -385,6 +392,7 @@ struct Renderer::Impl {
     std::unordered_map<uint32_t,NativeRopeMesh> nativeRopeMeshes;
     uint64_t nativeRopeSourceAsset=0;
     uint32_t nativeWebRebuilds=0,nativeWebHistoryDraws=0;
+    uint32_t nativeConeDraws=0;
     std::vector<vk::NativeMeshDraw> nativeWebDraws;
     std::optional<Camera> previousCamera;
     VkImageView nativeAoView = VK_NULL_HANDLE;
@@ -434,6 +442,7 @@ struct Renderer::Impl {
         VkCommandBuffer cb = VK_NULL_HANDLE;
         VkFence done = VK_NULL_HANDLE;
         std::vector<std::unique_ptr<vk::Programs::Recorded>> nativeRecorded;
+        std::vector<std::shared_ptr<NativeConeMesh>> nativeConeAssets;  // retained until this frame fence
     } slots[kFramesInFlight];
     uint64_t frameCount = 0;
     const fmt::HatManager& hatManager;
@@ -531,7 +540,7 @@ struct Renderer::Impl {
 
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
-        for(auto& slot:slots)slot.nativeRecorded.clear();
+        for(auto& slot:slots) { slot.nativeRecorded.clear();slot.nativeConeAssets.clear(); }
         nativeFrame.reset();nativeLightLookup.reset();nativeEnvironment.reset();
         for (VkPipeline p : {pGbuffer, pDecal, pDecalEmissive, pLighting, pSky, pFog, pFogRays, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
                              pBloom, pLensAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
@@ -1238,7 +1247,7 @@ struct Renderer::Impl {
     }
 
     void prepareNative(const NativeCharacter& character,const Camera& cam,const LightingConstants& lighting,
-                       const Conditions& conditions,std::span<const DeferredLight> lights,const ReflectionSize& reflection) {
+                       const Conditions& conditions,std::span<const DeferredLight> lights,const ReflectionSize& reflection,FrameSlot& slot) {
         if(msm2Dir.empty()||!character.rig||!character.pose||!character.previous||!character.look||!character.suit)
             throw std::invalid_argument("native character requires install, rig, current/prior poses, suit look and simulation SuitPose");
         if(character.pose->model.size()!=character.rig->Joints()||character.previous->model.size()!=character.rig->Joints())
@@ -1259,7 +1268,7 @@ struct Renderer::Impl {
         }
         if(!nativeHero||key!=nativeSuitKey) {
             vkDeviceWaitIdle(ctx.dev);
-            for(auto& slot:slots)slot.nativeRecorded.clear();
+            for(auto& slot:slots) { slot.nativeRecorded.clear();slot.nativeConeAssets.clear(); }
             nativeFrame.reset();
             nativeHero=std::make_unique<Msm2Hero>(*msm2Assets,*character.look,programCache);
             nativeSuitKey=std::move(key);
@@ -1289,17 +1298,19 @@ struct Renderer::Impl {
         nativeInput.materials=std::move(records.materials);nativeInput.objects=std::move(records.objects);
         nativeInput.dynamics=std::move(records.dynamics);
         nativeWebDraws.clear();
-        nativeWebRebuilds=0;nativeWebHistoryDraws=0;
+        nativeWebRebuilds=0;nativeWebHistoryDraws=0;nativeConeDraws=0;
         if(nativeRopeSourceAsset!=character.rig->AssetId()) {
             nativeRopeMeshes.clear();nativeRopeSourceAsset=character.rig->AssetId();
         }
         std::unordered_set<uint32_t> identities;
+        if(!character.webs.empty()||!character.cones.empty()) {
+            if(!nativeWebLook)nativeWebLook=std::make_unique<msm2::WebLook>(msm2::LoadWebLook(*msm2Assets));
+            if(!nativeWebResidency)nativeWebResidency=std::make_unique<vk::DrawGpu>(*nativePrograms);
+        }
         if(!character.webs.empty()) {
             if(!nativeWebMaterial) {
-                nativeWebLook=std::make_unique<msm2::WebLook>(msm2::LoadWebLook(*msm2Assets));
                 Msm2MaterialLoader loader(*msm2Assets,programCache);
                 nativeWebMaterial=std::make_unique<Msm2Hero::Material>(loader.load(nativeWebLook->innerMaterial));
-                nativeWebResidency=std::make_unique<vk::DrawGpu>(*nativePrograms);
                 nativeWebGpuMaterial=nativeWebResidency->load(*nativePrograms,*nativeWebMaterial);
             }
             const uint32_t materialIndex=uint32_t(nativeInput.materials.size()/24);
@@ -1430,6 +1441,58 @@ struct Renderer::Impl {
             }
         }
         std::erase_if(nativeRopeMeshes,[&](const auto& entry) { return !identities.contains(entry.first); });
+        std::unordered_set<uint32_t> coneIdentities;
+        if(!character.cones.empty()) {
+            const auto& model=nativeWebLook->cone;
+            if(nativeConeModel.meshes.empty()) {
+                Msm2MaterialLoader loader(*msm2Assets,programCache);
+                for(const auto& path:model.materials) {
+                    nativeConeModel.materials.push_back(loader.load(path));
+                    nativeConeModel.gpuMaterials.push_back(nativeWebResidency->load(*nativePrograms,nativeConeModel.materials.back()));
+                }
+                for(const auto& mesh:model.meshes)nativeConeModel.meshes.emplace_back(mesh);
+            }
+            const uint32_t materialBase=uint32_t(nativeInput.materials.size()/24);
+            for(const auto& material:nativeConeModel.materials) {
+                const auto packed=msm2MaterialGpu(material.data,Msm2MaterialSettings::Defaults());
+                nativeInput.materials.insert(nativeInput.materials.end(),packed.begin(),packed.end());
+            }
+            for(const auto& cone:character.cones) {
+                if(!coneIdentities.insert(cone.identity).second)
+                    throw std::invalid_argument("native cone identity duplicated");
+                if(cone.modelAssetId!=nativeWebLook->coneAssetId || cone.current.size()!=model.joints.size() ||
+                   cone.previous.size()!=model.joints.size())
+                    throw std::invalid_argument("native cone installed model/joint snapshot differs");
+                auto& retained=nativeConeMeshes[cone.identity];
+                if(!retained) {
+                    retained=std::make_shared<NativeConeMesh>();
+                    retained->meshes=nativeConeModel.meshes;
+                    for(const auto& mesh:retained->meshes)retained->gpuMeshes.emplace_back(*nativePrograms,mesh);
+                }
+                retained->current=msm2SkinMatrices(model,cone.current);
+                retained->previous=msm2SkinMatrices(model,cone.previous);
+                // Same active skinned SceneObject as suit parts; native model
+                // fallback fields and prior placement remain separate records.
+                Msm2SceneObject placed{};msm2InitSceneObject(placed,cone.actor);placed[0xa0]=1;
+                const uint32_t objectIndex=uint32_t(nativeInput.objects.size()/32);
+                const auto packed=msm2ObjectGpu(placed,{model.sceneFields[0],model.sceneFields[1],false,nullptr,&nativeDither});
+                nativeInput.objects.insert(nativeInput.objects.end(),packed.begin(),packed.end());
+                for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)
+                    nativeInput.dynamics.push_back(std::bit_cast<uint32_t>(cone.previousActor[row*4+column]));
+                for(size_t m=0;m<retained->meshes.size();++m) {
+                    const auto material=model.meshes[m].material;
+                    if(nativeConeModel.materials[material].vs.empty())continue;
+                    const bool skin=!retained->meshes[m].skinRecords.empty();
+                    nativeWebDraws.push_back({&retained->meshes[m],&nativeConeModel.materials[material],
+                        materialBase+material,objectIndex,&nativeConeModel.gpuMaterials[material],nativeWebResidency.get(),
+                        &retained->gpuMeshes[m],skin?std::span<const Msm2Matrix>(retained->current):std::span<const Msm2Matrix>{},
+                        skin?std::span<const Msm2Matrix>(retained->previous):std::span<const Msm2Matrix>{}});
+                    ++nativeConeDraws;
+                }
+                slot.nativeConeAssets.push_back(retained);
+            }
+        }
+        std::erase_if(nativeConeMeshes,[&](const auto& entry) { return !coneIdentities.contains(entry.first); });
     }
 
     // b holds at least `bytes`, with half again as headroom when it grows
@@ -1462,7 +1525,7 @@ struct Renderer::Impl {
     // the targets for a W x H frame and their target-set descriptors
     void createTargets(uint32_t W, uint32_t H) {
         vkDeviceWaitIdle(ctx.dev);
-        for(auto& slot:slots)slot.nativeRecorded.clear();
+        for(auto& slot:slots) { slot.nativeRecorded.clear();slot.nativeConeAssets.clear(); }
         destroyTargets();
         tg.w = W, tg.h = H;
         auto& [gbuf, depth, hdr, ldr, bloom, ssdoDepth, ssdoPacked, ao, ssdoHistory, taaAcc, fogRays, reflCube, reflMap, reflGb, reflDepth] = tg.t;
@@ -1955,9 +2018,9 @@ struct Renderer::Impl {
         // the slot's buffers were last read kFramesInFlight frames ago
         FrameSlot& slot = slots[frameCount++ % kFramesInFlight];
         VK(vkWaitForFences(ctx.dev, 1, &slot.done, VK_TRUE, UINT64_MAX));
-        slot.nativeRecorded.clear();
+        slot.nativeRecorded.clear();slot.nativeConeAssets.clear();
         VK(vkResetFences(ctx.dev, 1, &slot.done));
-        auto& [frameSet, drawBuf, cmdBuf, dynVB, dynIB, lightBuf, spriteBuf, hatBuf, coronaBuf, terrainBuf, furBuf, cubeLightBuf, cb, done,nativeRecorded] = slot;
+        auto& [frameSet, drawBuf, cmdBuf, dynVB, dynIB, lightBuf, spriteBuf, hatBuf, coronaBuf, terrainBuf, furBuf, cubeLightBuf, cb, done,nativeRecorded,nativeConeAssets] = slot;
         constexpr VkBufferUsageFlags SSBO = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         fill(drawBuf, SSBO, draws);
         const size_t cmdSize = sizeof(VkDrawIndexedIndirectCommand);
@@ -2003,7 +2066,7 @@ struct Renderer::Impl {
         vkUpdateDescriptorSets(ctx.dev, 8, wd, 0, nullptr);
 
         if (tg.w != W || tg.h != H) createTargets(W, H);
-        if(character)prepareNative(*character,cam,L,c,lights,refl);
+        if(character)prepareNative(*character,cam,L,c,lights,refl,slot);
         for (Target* t : tg.all()) t->layout = VK_IMAGE_LAYOUT_UNDEFINED;
         auto& [gbuf, depth, hdr, ldr, bloom, ssdoDepth, ssdoPacked, ao, ssdoHistory, taaAcc, fogRays, reflCube, reflMap, reflGb, reflDepth] = tg.t;
         const uint32_t sw = W / kSsdoDivisor, sh = H / kSsdoDivisor;
@@ -2609,8 +2672,8 @@ struct Renderer::Impl {
                 (nativePrograms?nativePrograms->stats().pipelineBuilds:0)-nativeBuildsBefore,
                 (nativePrograms?nativePrograms->stats().imageUploads:0)-nativeTexturesBefore,
                 (nativePrograms?nativePrograms->stats().hostBufferAllocations:0)-nativeBuffersBefore,
-                sceneSamples,obscuranceSteps,character?uint32_t(nativeWebDraws.size()):0,
-                character?nativeWebRebuilds:0,character?nativeWebHistoryDraws:0};
+                sceneSamples,obscuranceSteps,character?uint32_t(nativeWebDraws.size())-nativeConeDraws:0,
+                character?nativeWebRebuilds:0,character?nativeWebHistoryDraws:0,character?nativeConeDraws:0};
         return lastStats;
     }
 };
