@@ -678,3 +678,12 @@ stack; all nine pass, all runner exits0. Failure propagation fixture6/6 PASS.
 Evidence data/scratch/engine-traffic/shared-{held,create-relocated}.log and
 per-call logs/build.txt. These checks use held start-state fixtures; live world
 initialization and standalone vehicle/ped frame integration remain required.
+
+## 2026-10-03 13:04 — Charged Idle hosting (lead)
+
+Shared01bbd62b Linux/Windows headcheck and ground_host PASS. Native Ground/tracker scenario:
+IdleChargeJump42,38 crouch-loop frames, release Jump180,50.00m arc, JumpLandIdle291 and Idle308.
+Actor upright throughout, no GTA hand-back. Test holds through the native3.333333s intro; rate unchanged.
+Crawl regression shared8a01ed3b wallcrawl_host48/0 and facing root-to-end oracle1M/0 also pass.
+RollLand, remaining adapters, full-set and Feel acceptance remain. Evidence docs/log/lead.md and
+published build Testing/Temporary/LastTest.log; no new render or user acceptance claimed.

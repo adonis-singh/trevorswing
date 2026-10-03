@@ -335,3 +335,15 @@
   Beam/Launch. Shared crawl regression and the exact failed search point are next.
 - GTA launcher provenance issue found by harness means newer mislabeled worktree sessions do not prove
   these changes in GTA. Harness now validates the actual loaded DLL; no new GTA evidence claimed here.
+
+### Charged Idle and crawl hosting (13:04)
+
+- Shared01bbd62b ground_host PASS (0.46s). The full native Ground/tracker scenario enters IdleChargeJump42,
+  plays38 crouch-loop frames, launches180 on release, reaches50.00m, lands JumpLandIdle291 and settles Idle308.
+  The actor stays upright without GTA hand-back. The native intro is3.333333s at rate1; the scenario holds140frames
+  to cover its real loop transition. No playback rate change. Evidence data/scratch/lead/ground/charge-full.log
+  and the published build's Testing/Temporary/LastTest.log. RollLand hosting and full-set/Feel acceptance remain.
+- Crawl FacingWorld::RootToEnd shared8a01ed3b: wallcrawl_host48/0 and facing_oracle1M root-to-end/0 PASS.
+  Exact formerly aborting wall-run search point(-347.5,-45.5,89.91,358.1) now completes0–289, including
+  WallRun218, Jump220, WallRun228, Fall233, WallCrawl261, Jump283. Path still fails9.92m mean/24.01m max;
+  camera5.02/5.21m at first attach. Harness has the handoff; no READY or render result.
