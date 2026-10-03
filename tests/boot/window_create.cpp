@@ -2,6 +2,7 @@
 #include "boot.h"
 #include "host.h"
 #include "tse/platform_window.h"
+#include "tse/render_device.h"
 #include "tse/gta_image.h"
 #include <array>
 #include <atomic>
@@ -14,8 +15,12 @@
 struct Counter : tse::timer::TimerHost {uint64_t counter()override{return 0;}};
 int main(int argc,char** argv) try {
     if(argc!=3)return 2;
-    tse::PlatformVideo video;tse::PlatformExecutor executor;
-    tse::boot::setWindowServices(&video,[&](auto operation){executor.invoke(std::move(operation));});
+    tse::PlatformVideo video;tse::PlatformExecutor executor;tse::GraphicsDevice owner(video.instanceExtensions());
+    const auto device=owner.handle();const auto uiThread=std::this_thread::get_id();unsigned paints=0;
+    tse::boot::setWindowServices(&video,[&](auto operation){executor.invoke(std::move(operation));},[&](auto& window,uint32_t color){
+        if(std::this_thread::get_id()!=uiThread||color)throw std::runtime_error("native paint service context/colour");
+        tse::paintWindow(window,device,{uint8_t(color),uint8_t(color>>8),uint8_t(color>>16)});++paints;
+    });
     std::atomic<bool> done=false;std::exception_ptr failure;unsigned checks=0,creates=0;
     Counter counter;
     std::thread worker([&]{try {
@@ -124,6 +129,10 @@ int main(int argc,char** argv) try {
                 topmost=next;
             }
             positioning=false;
+            const auto beforePaint=messages.size();const auto beforePaints=paints;
+            check(invoke(0x51219c4,handle)==1);
+            check(messages.size()==beforePaint+1&&messages.back()==0xf&&paints==beforePaints+1);
+            const auto afterPaint=messages;check(invoke(0x51219c4,handle)==1&&messages==afterPaint&&paints==beforePaints+1);
             hostSetLastError(0xdeadbeef);const auto beforeFocus=messages;
             check(invoke(0x5121964,handle)==handle&&hostGetLastError()==0xdeadbeef&&messages==beforeFocus);
             bool refused=false;try{tse::boot::setWindowServices(nullptr);}catch(const std::logic_error&){refused=true;}check(refused);
@@ -138,5 +147,5 @@ int main(int argc,char** argv) try {
     while(!done)executor.pump(10);
     worker.join();if(failure)std::rethrow_exception(failure);
     tse::boot::setWindowServices(nullptr);executor.close();
-    std::printf("boot_window_create_test:%u actual creations/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,checks);
+    std::printf("boot_window_create_test:%u actual creations/%u actual device paints/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,paints,checks);
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_create_test:%s\n",e.what());return 1;}
