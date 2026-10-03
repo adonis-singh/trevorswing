@@ -90,8 +90,8 @@ target_link_libraries(tse_compose_oracle tse_core)
 add_test(NAME compose_oracle COMMAND tse_compose_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
          ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc)
 
-add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/physics.cpp src/vehicle/model.cpp src/vehicle/driving.cpp src/vehicle/handling.cpp)
-target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath tse_traffic tse_simulator msm2port)
+add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/physics.cpp src/vehicle/model.cpp src/vehicle/driving.cpp src/vehicle/handling.cpp src/vehicle/tasks.cpp)
+target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath tse_traffic tse_simulator msm2port tse_boot)
 # Vehicle physics vs GTA5_Enhanced's code: vehicle.spec recordings replayed on the mapped dump (original,
 # translation, step loop).
 add_executable(tse_vehphys_replay tests/vehicle_physics_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
@@ -99,6 +99,9 @@ target_link_libraries(tse_vehphys_replay tsrec tse_vehicle)
 add_executable(tse_driving_task_oracle tests/driving_task_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_driving_task_oracle tse_vehicle)
 add_test(NAME driving_task_oracle COMMAND tse_driving_task_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(tse_vehicle_entry_oracle tests/vehicle_entry_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_vehicle_entry_oracle tse_vehicle tse_ambient)
+add_test(NAME vehicle_entry_oracle COMMAND tse_vehicle_entry_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 add_executable(tse_model_handling_oracle tests/model_handling_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_model_handling_oracle tsrec tse_vehicle)
 add_test(NAME model_handling_oracle COMMAND tse_model_handling_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
