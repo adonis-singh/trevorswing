@@ -19,7 +19,7 @@ extern "C" __attribute__((naked,noinline)) void runSkinKernel(void*,const void*,
     __asm__ volatile(
         "push %rbp\n push %rdi\n push %r14\n sub $0x60,%rsp\n mov %rsp,%rbp\n"
         "mov %rdx,0x20(%rbp)\n mov $1,%r14d\n mov $0x3f800000,%eax\n vmovd %eax,%xmm8\n"
-        "mov %rdi,%rax\n call *nativeSkinKernel(%rip)\n"
+        "mov %rdi,%rax\n lea 0x3340(%rsi),%rdi\n call *nativeSkinKernel(%rip)\n"
         "add $0x60,%rsp\n pop %r14\n pop %rdi\n pop %rbp\n ret\n");
 }
 namespace {
