@@ -13,6 +13,7 @@
 #endif
 
 namespace {
+uint64_t imageBase;
 struct Remaining final : tse::traffic::ControlServices {
     uint64_t call(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint32_t) final {
         std::fprintf(stderr,"junction oracle: unexpected service\n");std::abort();
@@ -25,9 +26,16 @@ struct Clock final : tse::timer::TimerHost {
 #endif
 }
 
+uint64_t G(uint64_t rva) {return imageBase+rva;}
+uint64_t liftCode(uint64_t address) {return address-imageBase;}
+[[noreturn]] void liftBadTarget(uint64_t site,uint64_t target) {
+    std::fprintf(stderr,"junction oracle: unexpected%llx at%llx\n",(unsigned long long)target,(unsigned long long)site);std::abort();
+}
+[[noreturn]] void liftUnreached(uint64_t rva) {liftBadTarget(rva,0);}
+
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
-    const auto image=pe::map(argv[1]);
+    const auto image=pe::map(argv[1]);imageBase=image.base;
     using Native=void(__attribute__((ms_abi)) *)(void*);
     const auto native=reinterpret_cast<Native>(image.va(0xf4ff60));
     Remaining remaining;tse::traffic::NativeWorldServices router(remaining);
