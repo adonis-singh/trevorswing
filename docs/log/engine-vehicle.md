@@ -374,3 +374,17 @@ exits the game.
   Native task+return7966 checks/996 failures are all previously reported AA stale-state
   task differences; its996 returns match. Shared logs driving-signals-shared.log and perhook
   *-port-shared.log. No missing heap/data pages or unobserved lifted paths in this capture.
+
+## 10-03 16:05 Driving frame callbacks
+
+- Repaired driving-task-clock-1003 traces cover parent vf+f0 16df820 (993 calls,897 instructions,
+  two indirect targets) and child pre-frame16d43c0 (996 calls,534 instructions). Combined45-function
+  translation uses the existing recorded-reference services; unobserved paths still fail explicitly.
+- Development differential replay:1,989 calls/7,956 port-native checks/0, including EAX returns,
+  all mapped writable memory, jobs and random state. No unrecorded heap/data pages. Native-recorded
+ 3,978 checks/997 differences: parent frame250 task+1e0 once; child task+130 timestamp996 times.
+  No comparison mask/post seeding. Timer capture is already handed to the sole harness writer.
+- Generated code:engine/src/vehicle/driving_frames.inc; generator:engine/tools/vehicle/lift_driving_frames.sh.
+  Trace regeneration data remains ignored under data/engine/vehicles/exec. Standalone seat/MoVE
+  scheduling and driving animation integration remain open; no runtime/Feel/whole-set verification.
+  Logs:data/scratch/engine-vehicle/{driving-frames-dev.log,drv_aa_vff0-port-dev.log,drv_ad_16d43c0-port-dev.log}.

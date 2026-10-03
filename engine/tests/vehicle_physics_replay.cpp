@@ -85,11 +85,13 @@ using namespace gd::run;
 
 std::vector<uint64_t> g_port_jobs;  // integrator jobs the translation submitted
 std::optional<uint32_t> g_port_result;
-// Actual callback return ABI: driving signal vf118 is AL, post vfB0 is EAX.
-const std::map<uint64_t, uint32_t> kReturnMasks={{0x16e0140,0xff},{0x16d5c20,0xff},{0x16df240,0xffffffff},{0x16d5ba0,0xffffffff}};
+// Actual callback return ABI: signal vf118 is AL; post/pre/frame callbacks write EAX.
+const std::map<uint64_t, uint32_t> kReturnMasks={{0x16df820,0xffffffff},{0x16d43c0,0xffffffff},{0x16e0140,0xff},{0x16d5c20,0xff},{0x16df240,0xffffffff},{0x16d5ba0,0xffffffff}};
 
 using Port = void (*)(uint64_t rsp, const ts::Regs& r, uint64_t arg5);
 const std::map<uint64_t, Port> kPorts = {
+    {0x16df820, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingAAFrame(rsp, r.rcx); }},
+    {0x16d43c0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingADPre(rsp, r.rcx); }},
     {0x16e0140, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingAASignals(rsp, r.rcx); }},
     {0x16d5c20, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingADSignals(rsp, r.rcx); }},
     {0x16df240, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingAAPost(rsp, r.rcx); }},

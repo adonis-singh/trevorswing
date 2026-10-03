@@ -6,6 +6,13 @@ namespace tse::veh {
 namespace {
 #include "driving.inc"
 #include "driving_signals.inc"
+#include "driving_frames.inc"
+}
+uint32_t drivingAAFrame(uint64_t rsp, uint64_t task) {
+    return f16df820::drivingAAFrame(rsp, reinterpret_cast<const void*>(task));
+}
+uint32_t drivingADPre(uint64_t rsp, uint64_t task) {
+    return f16df820::drivingADPre(rsp, reinterpret_cast<const void*>(task));
 }
 uint32_t drivingAAPost(uint64_t rsp, uint64_t task) {
     return f16df240::drivingAAPost(rsp, reinterpret_cast<const void*>(task));
