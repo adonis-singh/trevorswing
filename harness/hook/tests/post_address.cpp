@@ -24,6 +24,8 @@ void watch_on_call(const Hook*, const Ctx&) {}
 
 extern "C" uint64_t overwritten_slots(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
                                        uint32_t*, uint32_t*);
+extern "C" uint64_t misaligned_slots(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+                                      uint32_t*, uint32_t*);
 // Same Win64 output-pointer slots rn_headlook overwrites: entry rsp+0x30 and +0x38.
 asm(".text\n"
     ".globl overwritten_slots\n"
@@ -36,6 +38,18 @@ asm(".text\n"
     "movq $0, 0x30(%rsp)\n"
     "movq $0, 0x38(%rsp)\n"
     "mov $73, %eax\n"
+    "ret\n"
+    ".globl misaligned_slots\n"
+    "misaligned_slots:\n"
+    "sub $64, %rsp\n"  // Deliberately call with rsp % 16 = 8, as at a mid-function hook.
+    "mov 0x68(%rsp), %rax\n"
+    "mov %rax, 0x20(%rsp)\n"
+    "mov 0x70(%rsp), %rax\n"
+    "mov %rax, 0x28(%rsp)\n"
+    "mov 0x78(%rsp), %rax\n"
+    "mov %rax, 0x30(%rsp)\n"
+    "call overwritten_slots\n"
+    "add $64, %rsp\n"
     "ret\n");
 
 struct Cursor { uint32_t* output; };
@@ -83,8 +97,13 @@ int main(int argc, char** argv) {
         if (nested(3, &cursor) != 10 || output != 3)
             fatal("chain return/state changed");
     }
+    for (uint32_t i = 1000; i < 1010; i++) {
+        uint32_t y = 0, p = 0;
+        if (misaligned_slots(i, 0, 0, 0, 0, &y, &p) != 73 || y != i || p != i + 1)
+            fatal("misaligned return/state changed");
+    }
     Cursor unreadable{nullptr};
     if (nested(1, &unreadable) != 8) fatal("unreadable return changed");
     rec_stop();
-    puts("PASS callee returns/state: 1000 slot calls, 3001 nested calls, two hooks at one address");
+    puts("PASS callee returns/state: 1010 slot calls (10 misaligned), 3001 nested calls, shared hooks");
 }

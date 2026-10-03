@@ -41,6 +41,6 @@ for call in rec.calls:
         assert not dumps["invalid"].ok
     assert not dumps["stale"].ok
     checked += 1
-assert not pre and checked == 7002 and unreadable == 2, (checked, unreadable, len(pre))
+assert not pre and checked == 7012 and unreadable == 2, (checked, unreadable, len(pre))
 print(f"PASS {checked} posts: overwritten stack pointers, recursive pointer chains, shared hooks; "
-      f"{unreadable} unreadable entry addresses retained")
+      f"10 misaligned entries; {unreadable} unreadable entry addresses retained")

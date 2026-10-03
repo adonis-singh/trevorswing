@@ -326,3 +326,23 @@ hook idle_flavor 107db20
 hook idle_flavorovr 107d9d0
   callers 1360230-1365000 144c000-144c070
   post ovr    rax 0x80
+# Idle's virtual driver boundaries (derived vtables 0x545ddf8 vf20/vf21 and 0x545f1c8 vf22).
+# Base Idle calls them from 0x1360230..0x1365000; preserve the derived writes for Idle replay.
+hook idle_derived_vf20 1357600
+  callers 1360230-1365000
+  pre regs
+  pre drv rcx 0x180
+  post regs
+  post drv @rcx 0x180
+hook idle_derived_vf21 1357640
+  callers 1360230-1365000
+  pre regs
+  pre drv rcx 0x180
+  post regs
+  post drv @rcx 0x180
+hook idle_derived_vf22 1362f40
+  callers 1360230-1365000
+  pre regs
+  pre drv rcx 0x180
+  post regs
+  post drv @rcx 0x180

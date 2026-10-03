@@ -46,3 +46,12 @@ hook hmm_zerobb0 350cbb0
 hook hmm_zero7e0 350c7e0
   pre  regs
   pre  stk    rsp 8
+# Body size request 0x350b270 and HeroMoverManager's nested size selector 0x10b9ff0:
+# the latter completes radius blending after vf16 (peter_wallcrawl frame 5292).
+hook hmm_size 350b270
+  pre regs
+  pre size rdx 0x20
+  pre stk rsp 8
+hook hmm_bodysel 10b9ff0
+  pre mgr rcx+0xd18 0x230
+  post mgr @rcx+0xd18 0x230

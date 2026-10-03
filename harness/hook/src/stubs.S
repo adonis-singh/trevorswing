@@ -90,9 +90,13 @@ ts_entry:
     mov [rsp+256+4*8], rax
     mov rcx, r11
     mov rdx, rsp
+    /* Mid-function hooks need not arrive at Win64's function-entry stack alignment. r12 is
+       already saved in Ctx and is callee-preserved, so keep the context base while aligning. */
+    mov r12, rsp
+    and rsp, -16
     sub rsp, 32
     call ts_on_pre
-    add rsp, 32
+    mov rsp, r12
     mov r11, rax
     RESTORE_XMM
     RESTORE_GPR_NO_R11
@@ -111,9 +115,11 @@ ts_exit:
     lea rax, [rsp+400+16]
     mov [rsp+256+4*8], rax
     mov rcx, rsp
+    mov r12, rsp
+    and rsp, -16
     sub rsp, 32
     call ts_on_post
-    add rsp, 32
+    mov rsp, r12
     mov [rsp+400+8], rax
     RESTORE_XMM
     RESTORE_GPR_NO_R11
