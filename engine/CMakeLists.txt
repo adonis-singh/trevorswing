@@ -37,13 +37,13 @@ foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.f
 endforeach()
 add_custom_target(tse_shaders DEPENDS ${TSE_SHADER_INCS})
 
-add_library(tse_render STATIC src/render/renderer.cpp src/render/vk.cpp src/render/vk_programs.cpp src/render/streamer.cpp src/render/lights.cpp src/render/coronas.cpp src/render/occlusion.cpp)
+add_library(tse_render STATIC src/render/renderer.cpp src/render/vk.cpp src/render/vk_programs.cpp src/render/msm2_hero.cpp src/render/streamer.cpp src/render/lights.cpp src/render/coronas.cpp src/render/occlusion.cpp)
 add_dependencies(tse_render tse_shaders)
 target_include_directories(tse_render PRIVATE ${TSE_SHADER_DIR})
 # Vulkan create-info structs are initialised with only their sType.
 target_compile_options(tse_render PRIVATE -Wno-missing-field-initializers)
 target_include_directories(tse_render SYSTEM PRIVATE third_party)
-target_link_libraries(tse_render PUBLIC tse_core Vulkan::Vulkan)
+target_link_libraries(tse_render PUBLIC tse_core Vulkan::Vulkan msm2programs)
 
 add_executable(tse_verify tools/verify.cpp)
 target_link_libraries(tse_verify tse_core)

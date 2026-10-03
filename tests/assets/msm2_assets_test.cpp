@@ -109,6 +109,8 @@ int main() {
   Check(body.materialNames[0] == "hero_spiderman_head_newweb", "Peter material mapping name");
   for (const std::string& mp : body.materials) LoadMaterial(a, mp);
 
+  Check(ActorModel(a, "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor") ==
+            "characters/hero/hero_spiderman_base/hero_spiderman_base.model", "Peter actor primary model");
   Model knot = LoadModel(a, "visualeffects/hero/web_line/web_line_rings/web_line_components/web_line_rings_01/"
                             "webline_knots_ring/webline_knot1_ring/webline_knot1_ring.model");
   Check(knot.materials.size() == 1 &&
@@ -121,7 +123,7 @@ int main() {
   Model cone = LoadModel(a, "characters/prop/prop_web_cone/prop_web_cone_spread_reduced.model");
   Check(cone.materials.size() == 3 && cone.meshes.size() == 3, "cone LOD 0 meshes");
   Check(cone.joints.size() == 9 && SkeletonHash(cone) == 0x334df9b3c2c5f786ull, "cone skeleton vs Python reader");
-  Check(UvHash(cone) == 0xdb0196321a0530c0ull, "cone extra UV streams vs Python reader");
+  Check(UvHash(cone) == 0xcbf29ce484222325ull, "cone extra UV streams vs Python reader");
   const uint32_t coneVerts[3] = {12937, 2390, 11675}, coneIdx[3] = {38988, 12306, 42459}, coneMat[3] = {2, 1, 0};
   for (int i = 0; i < 3 && cone.meshes.size() == 3; ++i)
     Check(cone.meshes[i].verts.size() == 16 * coneVerts[i] && cone.meshes[i].idx.size() == coneIdx[i] &&

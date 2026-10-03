@@ -378,12 +378,15 @@ Model LoadModel(const Archives& a, std::string_view path) {
     const uint32_t ni = Get<uint32_t>(me), nv = Get<uint32_t>(me + 4);
     const uint8_t* v = geo + Get<uint32_t>(me + 0x58);
     ModelMesh mesh{Get<float>(me + 0x18), Get<uint16_t>(me + 0x1c), Get<uint32_t>(me + 0x14), {v, v + 16 * size_t(nv)},
-                   std::vector<uint16_t>(ni), {}, 0, {}};
+                   std::vector<uint16_t>(ni), {}, 0, {}, {}};
+    std::memcpy(mesh.record.data(), me, 128);
     std::memcpy(mesh.idx.data(), v + Get<uint32_t>(me + 0xc), 2 * size_t(ni));
     if (mesh.flags & 1) {
-      for (uint32_t stream = 0; stream < (mesh.flags & 16 ? 2u : 1u); ++stream) {
-        mesh.uv[stream].resize(nv);
-        std::memcpy(mesh.uv[stream].data(), v + Get<uint32_t>(me + 0x44 + 4 * stream), 4 * size_t(nv));
+      for (uint32_t stream = 0; stream < 2; ++stream) {
+        const uint32_t offset = Get<uint32_t>(me + 0x44 + 4 * stream);
+        if (offset == 0) continue;  // 0x2b22030 uses an invalid SRV offset for an absent stream.
+        mesh.uv[stream].resize(size_t(nv) * (stream == 0 && (mesh.flags & 8) ? 2 : 1));
+        std::memcpy(mesh.uv[stream].data(), v + offset, 4 * mesh.uv[stream].size());
       }
       const uint32_t weights = Get<uint32_t>(me + 0x4c), clusters = Get<uint32_t>(me + 0x50);
       mesh.skinClusters = (nv + 31) / 32;
@@ -398,6 +401,12 @@ Model LoadModel(const Archives& a, std::string_view path) {
     m.meshes.push_back(std::move(mesh));
   }
   return m;
+}
+
+std::string ActorModel(const Archives& a, std::string_view actor) {
+  const auto b = a.Extract(actor);
+  const Dat1 d(b);
+  return Normalize(d.String(Get<uint32_t>(d.Section(0x32FAC8E0).data())));
 }
 
 const ConfigNode* ConfigNode::find(std::string_view name) const {

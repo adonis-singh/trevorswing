@@ -1,0 +1,46 @@
+// MSM2's suit assets and draw records, independent of a graphics API. Source layouts: 0x2b22030 (GPU subset),
+// CS_ModelSkinning (records), and graph G-buffer VS/PS (scene/material records); docs/re/webline-render.md.
+#pragma once
+
+#include <array>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "msm2/assets.h"
+#include "msm2/suits.h"
+
+namespace tse {
+
+using Msm2Matrix = std::array<float, 16>;  // row-vector, MSM2 Y-up, metres
+
+// The 16 words 0x2b22030 writes, with the managed-buffer offsets still relative to the input record.
+std::array<uint32_t, 16> msm2Subset(const std::array<uint32_t, 32>& record);
+
+struct Msm2Mesh {
+    std::vector<uint32_t> raw, subsets, skinRecords, skin, vertices;
+    std::vector<uint16_t> indices;
+    // Copies vertices and optional UV streams into the managed buffer; fixes the subset's offsets to that buffer.
+    explicit Msm2Mesh(const msm2::assets::ModelMesh& mesh);
+};
+
+struct Msm2Hero {
+    struct Material {
+        std::string path;
+        msm2::assets::Material data;
+        std::vector<uint32_t> vs, ps;
+        std::vector<msm2::assets::Texture> textures;  // parallel to data.slots
+    };
+    struct Part {
+        std::string path;
+        msm2::assets::Model model;
+        std::vector<Material> materials;
+        std::vector<Msm2Mesh> meshes;
+    };
+    std::vector<Part> parts;
+    // Resolves an actor's primary model and the suit's material mapping overrides. Programs/textures are read
+    // from the user's install; modules come through the disk cache. A forward-only material keeps vs/ps empty.
+    Msm2Hero(const msm2::assets::Archives& archives, const msm2::SuitLook& look, const std::string& programCache);
+};
+
+}  // namespace tse

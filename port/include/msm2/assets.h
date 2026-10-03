@@ -102,7 +102,8 @@ struct ModelMesh {
   std::vector<uint16_t> idx;
   std::vector<uint32_t> skin;
   uint32_t skinClusters;
-  std::vector<uint32_t> uv[2];  // the extra streams at mesh +0x44/+0x48; the second exists with flags bit 4
+  std::vector<uint32_t> uv[2];  // streams at +0x44/+0x48 (0 means absent); +0x44 interleaves UV1/UV2 with flags bit 3
+  std::array<uint32_t, 32> record{};  // original 128-byte mesh record, consumed by the GPU subset uploader
 };
 // Model skeleton sections 0x15DF9D3B, 0xDCC88A19 and 0x2C2CA205 (assets/msm2lib/model.py).
 struct ModelJoint {
@@ -120,6 +121,8 @@ struct Model {
   std::vector<ModelJoint> joints;  // empty for a rigid model without skeleton sections
 };
 Model LoadModel(const Archives& a, std::string_view path);
+// Actor's primary model: DAT1 section 0x32FAC8E0 is its path string offset. Other dependencies are effects/props.
+std::string ActorModel(const Archives& a, std::string_view actor);
 
 // A .config's content (section 0xE501186F) as a tree; scalars as double, strings and asset paths as text. at() fails
 // fast on a missing field, find() returns null.
