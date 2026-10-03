@@ -4,6 +4,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <map>
+#include <mutex>
+#include <stdexcept>
 
 #include "../core/lifted/crt.h"
 #include "../core/lifted/teb.h"
@@ -24,6 +27,27 @@ using namespace host;
 
 uint64_t liftRdtsc() { return rdtsc(); }
 void liftCpuid(uint64_t* g) { cpuid(g); }
+
+// One guest process can schedule these workers on several host threads. Copy the
+// retained provider while locked; never hold a registry lock across translated code.
+std::mutex gExternalMutex;
+std::map<uint64_t,std::shared_ptr<ExternalCallback>> gExternalCallbacks;
+bool dispatchExternal(LiftCpu& cpu,uint64_t target) {
+    std::shared_ptr<ExternalCallback> callback;
+    {
+        std::lock_guard lock(gExternalMutex);
+        const auto found=gExternalCallbacks.find(target);
+        if(found==gExternalCallbacks.end())return false;
+        callback=found->second;
+    }
+    CallbackRegisters registers;
+    std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
+    std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+    (*callback)(registers);
+    std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
+    std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+    return true;
+}
 
 // The CRT's startup 0x2478f88 runs _initterm_e over the C initializers [0x283abb8, 0x283abd8) (the UCRT's setup,
 // the thread-safe statics 0x241a4ec; each returns 0 or fails fast), then _initterm over the C++ initializers
@@ -53,6 +77,21 @@ void startTls(uint8_t* block) {
 #include "boot.inc"
 
 }  // namespace
+
+void setExternalCallback(uint64_t routine,ExternalCallback callback) {
+    if(routine<kGtaImageBase||routine-kGtaImageBase>UINT32_MAX)
+        throw std::invalid_argument("boot: external callback requires a guest image VA");
+    std::lock_guard lock(gExternalMutex);
+    const auto target=liftCode(routine);
+    const auto found=gExternalCallbacks.find(target);
+    if(callback) {
+        if(found!=gExternalCallbacks.end())throw std::logic_error("boot: external callback already bound");
+        gExternalCallbacks.emplace(target,std::make_shared<ExternalCallback>(std::move(callback)));
+    }else if(found!=gExternalCallbacks.end()) {
+        if(found->second.use_count()!=1)throw std::logic_error("boot: external callback still active");
+        gExternalCallbacks.erase(found);
+    }
+}
 
 void host::runThread(const host::ThreadStart& t) {
     startTls(t.tls);

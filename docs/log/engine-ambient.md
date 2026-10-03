@@ -731,3 +731,7 @@ actual SDL default, stockblack brush/class records retain native metadata. Nativ
 CreateWindow still explicitstop. New worker/UI metadata regression queued for shared
 build, no initialized window/boot claim. Published29138f14e import-memory dispatcher
 300k/10.2M GPR/XMM/stack/overlap0 (`boot/import-registers-check.log`).
+
+2026-10-03 21:48: published5014b6d52 window metadata test15 contracts/0 via actual PlatformExecutor+SDL cursor on UI owner; resource/callback/icon CTest3/3 PASS. Current-module installed icon fixture establishes repeat identity/LastError preservation; API probe COMPLETE, outer139 remains separate. No window/boot-return claim.
+
+External worker dispatch now retains process-wide full-register providers behind the boot tree's existing cases. New lifter --dispatch-fallback boolean expression cannot override known translated bodies; an absent external target retains liftBadTarget. Providers receive the existing native entry RSP and every GPR/XMM, and may invoke nested translated/import services without a registry mutex held. Duplicate binding/active removal rejects; owners stop/join jobs before unbinding. f02a30/94ec30 remain world-population-owned; controlled callback test routes native leaves through these absent target slots and checks cross-thread binding/lifetime, not their worker algorithms.
