@@ -310,7 +310,7 @@ struct Port final : IdleDriverEnv {
   }
   Vec3 MoverVelocity() override { return call(0, kVelocity), c.vel; }
   uint32_t GraphTag(uint32_t h) override { return call(0, kGraphTag), val(0, h), c.tag; }
-  bool StickHeld() override { return call(0, kStick), val(0, 1.0f), val(0, 0.5f), c.stick; }
+  bool DropEdge() override { return call(0, kStick), val(0, 1.0f), val(0, 0.5f), c.stick; }
   bool GraphFacing(const Vec3& facing, Vec3* dir) override {
     call(0, kGraphFacing), put_bytes(0, dir, 12);
     uint8_t q[0x1b] = {};

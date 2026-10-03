@@ -119,7 +119,7 @@ void IdleDriverMotion(IdleDriver& d, const IdleProc& p, float dt, IdleDriverEnv&
   const sf step = fmin_sse(LenXZ_MaxZX(rx, rz), speed * dt);
   const sf m = step * (gait * d.speedScale);
   Vec3 motion{float(m * facing.x), float(m * facing.y), float(sf(facing.z) * m)};
-  if (env.StickHeld()) motion = {0.0f, 0.0f, 0.0f};
+  if (env.DropEdge()) motion = {0.0f, 0.0f, 0.0f};
   Vec3 dir = facing;
   const uint8_t snap = env.GraphFacing(facing, &dir);
   const Vec3 out = snap ? dir : facing;

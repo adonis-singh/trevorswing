@@ -1,0 +1,230 @@
+// GTA host ground states (gta/plugin/src/msm2host/ground.{h,cpp}: HeroStateIdle and HostRun) on Linux on a flat floor
+// (y = 0), with run_host's tuning, pad, graph and mover. The camera looks along +z.
+//
+// Scenarios, each entered as a forced TM +0x68 TransitionIdle (force 1, no clip, speed scale 1):
+//   stand: the stick released for 120 frames.
+//   go:    released for 30 frames, the stick forward for 60, released again for 60.
+// The host declines every exit but Fall (unforced only after 0.07 s off the ground, as TransitionFall): no ledge,
+// perch, wall, zip point or roll on a flat floor without buttons.
+// Frames at 30 Hz as run_host: the pad, the TM fields HTM vf12 writes, the HTM input update, HostGround (enterIdle on
+// frame 0, then frame()), the hero mover's step.
+// Checked: no host query throws; the hero stays on the floor (|y| < 0.01) and upright; stand stays in Idle and moves
+// under 5 cm; go is in Run within 10 frames of the push, gets at least 1 m along +z, and is back in Idle within 1.5 s
+// of the release; two runs give the same hero matrices. Printed: the frames of the state changes and the distances.
+// Usage: ground_host <run.tsrn> <buttons.tbc> <data/anim/graph> <hero_mover.tmv>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "aim.h"
+#include "ground.h"
+#include "mover.h"
+#include "recording.h"
+#include "run.h"
+#include "surface.h"
+#include "swing_anim_graph.h"
+#include "tminput.h"
+
+using namespace msm2host;
+namespace st = msm2::state;
+
+namespace {
+
+// The half space y < 0 (run_host's floor).
+class Floor final : public World {
+public:
+  void gather(Vec3, float, std::vector<Volume>&) override {}
+  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return sweep(a, b, 0.0f, hit); }
+  bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
+    if (!(a.y >= r) || !(b.y <= r) || a.y == b.y) return false;
+    const float t = (a.y - r) / (a.y - b.y);
+    hit = {};
+    hit.pos = {a.x + t * (b.x - a.x), 0.0f, a.z + t * (b.z - a.z)};
+    hit.normal = {0.0f, 1.0f, 0.0f};
+    hit.dist = t * std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+    return true;
+  }
+  bool capsuleCast(Vec3 a, Vec3 b, float r, Vec3 move, RayHit& hit) override {
+    const Vec3 low = a.y < b.y ? a : b;
+    const float gap = low.y - r;
+    if (gap < -1e-5f || (gap > 0.0f ? !(move.y < -gap) : !(move.y < 0.0f))) return false;
+    const float s = gap > 0.0f ? gap / -move.y : 0.0f;
+    hit = {};
+    hit.pos = {low.x + s * move.x, 0.0f, low.z + s * move.z};
+    hit.normal = {0.0f, 1.0f, 0.0f};
+    hit.dist = s * std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z);
+    return true;
+  }
+  void overlap(Vec3 c, float r, std::vector<RayHit>& out) override {
+    out.clear();
+    if (!(c.y < r)) return;
+    RayHit h{};
+    h.pos = {c.x, 0.0f, c.z};
+    h.normal = {0.0f, 1.0f, 0.0f};
+    h.dist = std::fmax(c.y, 0.0f);
+    out.push_back(h);
+  }
+  Mat4 entityTransform(int) override { std::abort(); }
+  void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
+};
+
+const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 2, -4, 1}}};
+
+struct InputHost final : TmInputHost {
+  msm2::Mat3 camera() override { return {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}; }
+  Vec3 up() override { return {0, 1, 0}; }
+  uint32_t macroFlags() override { return 0; }
+  bool macroF82() override { return false; }
+  void lockMask(uint32_t out[4]) override { std::memset(out, 0, 16); }
+  void addLock(uint32_t, uint32_t, float) override {}
+  bool localF134Clear() override { return true; }
+  bool cacheF1c0() override { return false; }
+  bool gate() override { return true; }
+  bool wingsuitInputTest() override { return false; }
+  bool abilityBusy(uint32_t) override { return false; }
+  int32_t moverMode() override { return 1; }
+  bool inAirTrick() override { return false; }
+};
+
+struct Host final : GroundHost {
+  SwingAnim* anim = nullptr;
+  const msm2::mover::MoverStandard* mover = nullptr;
+  float dt = 0.0f;
+  bool fell = false;
+  bool fall(const Vec3&, bool force, bool) override { return (force || -0.07f > mover->contactTime) && (fell = true); }
+  bool jump() override { return false; }
+  bool groundJump(uint8_t, uint32_t, float) override { return false; }
+  bool wallEngage() override { return false; }
+  bool wallRun() override { return false; }
+  bool webZip(uint32_t) override { return false; }
+  bool perch() override { return false; }
+  bool beamMove(uint8_t) override { return false; }
+  bool roll(float) override { return false; }
+  bool freeRun() override { return false; }
+  void animAdvance() override { anim->frameStart(dt); }
+};
+
+enum class Kind { Stand, Go };
+const char* name(Kind k) { return k == Kind::Stand ? "stand" : "go"; }
+
+struct Result {
+  int runFrame = -1, idleFrame = -1;  // go: the first frame in Run, the first frame back in Idle
+  float runDist = 0.0f;               // go: +z distance when Run ended
+  Mat4 hero{};
+  std::vector<Mat4> poses;
+};
+
+[[noreturn]] void fail(Kind k, int frame, const char* msg) {
+  std::fprintf(stderr, "%s frame %d: %s\n", name(k), frame, msg);
+  std::abort();
+}
+
+Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mover::MoverStandard& heroMover,
+                HostSurfaces& surfaces, Floor& floor, HostTmInput& input, double& inputNow, SwingAnim& anim) {
+  InputHost ih;
+  st::TransitionManager tm{};
+  HostAim aim(anim);
+  msm2::tracker::Tracker trk{};
+  const msm2::abilitylock::Lock lock{};
+  ground.reset();
+  const Vec3 start{0.0f, 0.0f, 0.0f};
+  *mover.mover = heroMover;
+  mover.actor = msm2::BasisFromDirPos(start, {0, 0, 1}, {0, 1, 0});
+  mover.place(start);
+  msm2::dropoff::DropoffHunter dropoff{};
+  msm2::dropoff::init_dropoff(dropoff);
+  msm2::dropoff::activate_dropoff(dropoff, reinterpret_cast<const float(*)[4]>(&mover.actor));
+  Host h;
+  h.anim = &anim;
+  h.mover = mover.mover;
+  const float dt = 1.0f / 30.0f;
+  h.dt = dt;
+  double now = 100.0;
+  Vec3 vel{};
+  Result r;
+  const int frames = kind == Kind::Stand ? 120 : 150;
+  for (int i = 0; i < frames; i++) {
+    now += dt, inputNow += dt;
+    const bool pushed = kind == Kind::Go && i >= 30 && i < 90;
+    input.frame(RawPad{0, 0, 0, 0, int16_t(pushed ? 32767 : 0), 0, 0}, inputNow, dt);
+    st::TmSet<Mat4>(tm, 0x6e0, mover.actor);
+    st::TmSet<Vec3>(tm, 0x740, Vec3{0, 0, 1});
+    tm.heroVel = vel;
+    st::FrameClock clk{};
+    clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
+    input.update(tm, clk, ih);
+    mover.frameDt(dt);
+    const GroundFrame f{now, dt, dt, kCamera, 0.0f, 0.0f, &tm, &input, &ih, &aim, &trk, &lock, &dropoff};
+    if (i == 0) {
+      if (!ground.enterIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f,
+                                false}, h))
+        fail(kind, i, "TransitionIdle declined the forced entry");
+    } else if (!ground.frame(f, h)) {
+      fail(kind, i, h.fell ? "fell" : "left the ground states");
+    }
+    const HostGround::State s = ground.state();
+    if (kind == Kind::Stand && s != HostGround::State::Idle) fail(kind, i, "left Idle");
+    if (kind == Kind::Go && s == HostGround::State::Run && r.runFrame < 0) r.runFrame = i;
+    if (kind == Kind::Go && s == HostGround::State::Idle && r.runFrame >= 0 && r.idleFrame < 0) {
+      r.idleFrame = i;
+      r.runDist = mover.actor.r[3].z;
+    }
+    surfaces.frame(floor, mover.mover->position, dt);
+    mover.step(dt);
+    const Mat4& a = mover.actor;
+    vel = st::MoverVelocity(*reinterpret_cast<const st::MoverStandard*>(mover.mover), true);
+    if (!(std::fabs(a.r[3].y) < 0.01f)) fail(kind, i, "off the floor");
+    if (!(a.r[1].y > 0.999f)) fail(kind, i, "not upright");
+    r.poses.push_back(a);
+  }
+  r.hero = mover.actor;
+  return r;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 5) {
+    std::fprintf(stderr, "usage: ground_host run.tsrn buttons.tbc data/anim/graph hero_mover.tmv\n");
+    return 2;
+  }
+  ts::set_game_mxcsr();
+  Floor floor;
+  msm2::mover::MoverStandard heroMover, moverState;
+  loadHeroMover(argv[4], heroMover);
+  HostSurfaces surfaces;
+  HostMover mover;
+  mover.world = &floor;
+  mover.mover = &moverState;
+  mover.surfaces = &surfaces;
+  std::vector<Result> runs[2];
+  for (std::vector<Result>& out : runs) {
+    GraphSwingAnim anim(argv[3]);
+    uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
+    HostRun run(argv[1], anim, mover, rng);
+    HostGround ground(anim, mover, run, rng);
+    HostTmInput input(argv[2]);
+    double inputNow = input.startTime();
+    for (const Kind k : {Kind::Stand, Kind::Go})
+      out.push_back(scenario(k, ground, mover, heroMover, surfaces, floor, input, inputNow, anim));
+  }
+  for (size_t i = 0; i < runs[0].size(); i++)
+    if (runs[0][i].poses.size() != runs[1][i].poses.size() ||
+        std::memcmp(runs[0][i].poses.data(), runs[1][i].poses.data(), runs[0][i].poses.size() * sizeof(Mat4)) != 0)
+      fail(Kind(i), -1, "two runs differ");
+  const Result& sd = runs[0][0];
+  const Result& go = runs[0][1];
+  const float drift = std::hypot(sd.hero.r[3].x, sd.hero.r[3].z);
+  std::printf("ground_host: stand drifts %.4f m in Idle; go enters Run on frame %d (push at 30), returns to Idle on "
+              "frame %d (release at 90) at %.2f m, ends at %.2f m; hero matrices equal over two runs\n",
+              drift, go.runFrame, go.idleFrame, go.runDist, go.hero.r[3].z);
+  std::fflush(stdout);
+  if (!(drift < 0.05f)) fail(Kind::Stand, 119, "moved 5 cm or more in Idle");
+  if (go.runFrame < 0 || go.runFrame > 40) fail(Kind::Go, go.runFrame, "not in Run within 10 frames of the push");
+  if (!(go.runDist >= 1.0f)) fail(Kind::Go, go.idleFrame, "under 1 m along +z");
+  if (go.idleFrame < 0 || go.idleFrame > 90 + 45) fail(Kind::Go, go.idleFrame, "not back in Idle within 1.5 s");
+  return 0;
+}

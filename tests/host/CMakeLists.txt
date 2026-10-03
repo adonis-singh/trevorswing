@@ -53,6 +53,14 @@ add_executable(run_host run_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/run.cpp ${M
 target_include_directories(run_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(run_host PRIVATE msm2port tsrec)
 
+# GTA host ground states (gta/plugin/src/msm2host/ground.cpp: Idle and Run) on run_host's floor and data
+# (data/gta/tuning/run.tsrn).
+add_executable(ground_host ground_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/ground.cpp ${MSM2HOST}/run.cpp
+                           ${MSM2HOST}/mover.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/swing_anim_graph.cpp
+                           ${MSM2HOST}/tminput.cpp)
+target_include_directories(ground_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
+target_link_libraries(ground_host PRIVATE msm2port tsrec)
+
 # GTA host web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's HeroSwingConfig and
 # data/gta/tuning/webline.tswl (gta/plugin/tools/webline_tuning.py).
 add_executable(webropes_host webropes_host.cpp ${MSM2HOST}/webropes.cpp)

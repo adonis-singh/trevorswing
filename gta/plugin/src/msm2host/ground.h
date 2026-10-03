@@ -1,0 +1,104 @@
+// MSM2's ground states on the host, all port code: HeroStateIdle (processor and HeroStateIdleLocal, state_idle.h) and
+// HeroStateRun (HostRun, run.h), each entering the other through the TM requests TransitionRun 0x1103340,
+// TransitionIdle 0x1103080 and PathBlockedStop 0x1103a90. RE notes: docs/re/abilities/ground-locomotion.md.
+//
+// Idle's frame (HeroStateIdleLocal on the state clock, falls_landings): CheckTransitions (vf20, then vf21); the graph
+// advance and its AllowRunTransitionEvent (the processor's IdleEvent 0x1361df0); the processor update vf20; phase A,
+// whose motion message runs the processor's vf15 (the mover move) at once; phase B (the look message). An entry runs
+// the activations (vf10) and OnEnters (driver, then processor), the graph advance, phase A and phase B. The host
+// does not advance the graph itself while a ground state runs.
+//
+// The hero moves by MoverStandard_Move on HostMover; the host steps the mover after the states. The hero graph is
+// SwingAnim::heroGraph(); its data must carry the Idle classes (0xecb475a5 loop, 0xcfaf971b turn, the landing and
+// stance clips). Not MSM2 here (each marked STAND-IN in ground.cpp): fidgets (0xa8e4d0 taken as true), the combat,
+// leg IK and camera components, graph +0x74 / +0x48 and the forced graph update, the tracker path probe 0xf31740.
+// Requests for states the host does not run decline (HeroStateIdleChargeJump, AlertedIdle, the strafe states).
+// MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
+#pragma once
+#include <cstdint>
+#include <memory>
+
+#include "msm2/ability_lock.h"
+#include "msm2/dropoff.h"
+#include "msm2/state.h"
+#include "msm2/state_idle.h"
+#include "msm2/tracker.h"
+#include "tminput.h"
+#include "traversal.h"
+
+namespace msm2host {
+
+class HostAim;
+class HostMover;
+class HostRun;
+class SwingAnim;
+
+// What the ground states read from the hero, the input and the HeroTransitionManager this frame.
+struct GroundFrame {
+    double now;       // game clock 0xc10e6e0
+    float dt;
+    double frameDt;   // global 0xc10e6e8
+    Mat4 camera;      // 0x2985240 camera matrix
+    float camTurnX, camTurnY;            // HeroCameraManager vf+0x90 / vf+0x98: the camera stick
+    msm2::state::TransitionManager* tm;  // after the HTM input update 0x113d250 of this frame
+    HostTmInput* input;                  // after HostTmInput::frame of this frame
+    TmInputHost* inputHost;              // StickWorldDirection's hero reads
+    HostAim* aim;                        // [cache+0x118] AimAngleGeneratorLocal
+    msm2::tracker::Tracker* tracker;     // [cache+0x250] HeroTraversalTracker
+    const msm2::abilitylock::Lock* lock;  // [cache+0x60] HeroAbilityLock
+    const msm2::dropoff::DropoffHunter* dropoff;  // the hero's DropoffHunter after this frame's collect
+};
+
+// The host side: the exits out of the ground states (true when the host requested the state; the states' OnExits
+// then run and frame() returns false, and the host enters it) and the graph advance.
+class GroundHost {
+public:
+    virtual ~GroundHost() = default;
+    // TM +0xb0 TransitionFall 0x1103dc0(&vel, force, &request), the request with +0x98 bit 3 = sprint. Unforced it
+    // falls only when -0.07 > MoverStandard +0x6dc; the host applies that.
+    virtual bool fall(const Vec3& vel, bool force, bool sprint) = 0;
+    // Run's vf45 0x1305920, the ground jump (port/state/ground_jump.cpp).
+    virtual bool jump() = 0;
+    // TM +0x2a8 TransitionGroundJump 0x110f620(type, flags, no direction, no data, window): Idle vf20.
+    virtual bool groundJump(uint8_t type, uint32_t flags, float window) = 0;
+    // TM +0x640 0x112b6c0: the crawl's Enter or the wall run (HostWallCrawl::groundEngage).
+    virtual bool wallEngage() = 0;
+    // TM +0x5c8 TransitionWallRun 0x1127070(8, 0, 0, 0.0).
+    virtual bool wallRun() = 0;
+    // TM +0x3e0 TransitionWebZip 0x111b670(mode, 0, 0).
+    virtual bool webZip(uint32_t mode) = 0;
+    // TM +0x6b0 0x112d740 (PerchEnter) and +0x6b8 0x112d910(a) (BeamMove: Run 1, Idle 0).
+    virtual bool perch() = 0;
+    virtual bool beamMove(uint8_t a) = 0;
+    // TM +0xc8 0x11048d0(t, 0, 0): the dodge roll.
+    virtual bool roll(float t) = 0;
+    // TM vf102 0x1114d00(0): the free-run launch off the ground.
+    virtual bool freeRun() = 0;
+    // 0x28d4560, the graph advance: after CheckTransitions and OnEnter, before the batches.
+    virtual void animAdvance() = 0;
+};
+
+class HostGround {
+public:
+    enum class State { None, Idle, Run };
+
+    // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8). The stance tags come from run's tuning (gaitEnum).
+    HostGround(SwingAnim& anim, HostMover& mover, HostRun& run, uint32_t (&rng)[4]);
+    ~HostGround();
+    // Mode entry: no ground state.
+    void reset();
+    // HeroStateIdle from another state's TM +0x68 TransitionIdle 0x1103080; false when it declined.
+    bool enterIdle(const GroundFrame& f, const msm2::state::TransitionIdleArgs& a, GroundHost& h);
+    // One frame of the active state. false: it was left through `h` and nothing else of it ran.
+    bool frame(const GroundFrame& f, GroundHost& h);
+
+    State state() const;
+    const msm2::state::IdleProc& idleProc() const;
+    const msm2::state::IdleDriver& idleDriver() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_;
+};
+
+}  // namespace msm2host

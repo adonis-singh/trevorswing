@@ -597,6 +597,7 @@ bool HostRun::frame(const RunFrame& f, RunHost& h) {
 }
 
 bool HostRun::active() const { return m_->active; }
+const RunTuning& HostRun::tuning() const { return *m_->tun; }
 const st::RunDriver& HostRun::driver() const { return m_->d; }
 const st::RunProc& HostRun::proc() const { return m_->p; }
 

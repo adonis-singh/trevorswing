@@ -609,6 +609,9 @@ void FacingTurn(MoverStandard& m, bool force, MoverWorld& w);
 // facing, position = actor position, snap: +0x140 = disp with +0x154 0x20000000, the facing turn, and the queued
 // position actor + disp.
 void Move(MoverStandard& m, const Vec3& disp, const Vec3& facing, bool turn, bool snap, MoverWorld& w);
+// 0x35137d0: the rider's platform turn this frame, its yaw (0x3534300) unless upMode is 0 or 1 and RiderTurn gives
+// the whole turn; identity without a rider.
+Quat RiderRotation(const MoverStandard& m, MoverWorld& w);
 // 0x35144f0(m, &facing, turn), unless +0x77c bit 31: turn sets +0x77c bit 0, the facing, position = actor position,
 // the facing turn and the actor position queued (Move without a displacement).
 void Face(MoverStandard& m, const Vec3& facing, bool turn, MoverWorld& w);

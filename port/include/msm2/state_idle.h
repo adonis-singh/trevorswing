@@ -308,7 +308,7 @@ struct IdleDriverEnv {
   virtual Vec3 ActorScale() = 0;                       // [actor] +0x70, (1, 1, 1) 0x837c650 without
   virtual Vec3 MoverVelocity() = 0;                    // [cache+0xf8] vf+0x80(&v, 1)
   virtual uint32_t GraphTag(uint32_t hash) = 0;        // 0x28cc260([cache+0x50], hash)
-  virtual bool StickHeld() = 0;                        // 0xf0c660(actor, &a, &b, 1.0, 0.5)
+  virtual bool DropEdge() = 0;                         // 0xf0c660(actor, &dist, &height, 1.0, 0.5): a drop-off ahead
   // 0x28c8f30(graph, &dir, &{facing, 100000, 0, 1e30, 0x100, 1}): the graph's facing toward dir.
   virtual bool GraphFacing(const Vec3& facing, Vec3* dir) = 0;
   virtual void MessageSet(uint32_t hash, const void* v, uint32_t size) = 0;

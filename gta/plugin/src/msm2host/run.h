@@ -103,6 +103,7 @@ public:
     bool frame(const RunFrame& f, RunHost& h);
 
     bool active() const;
+    const RunTuning& tuning() const;
     const msm2::state::RunDriver& driver() const;
     const msm2::state::RunProc& proc() const;
 

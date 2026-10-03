@@ -604,8 +604,8 @@ Mat3 MulRows(const Mat3& a, const Mat3& b) {
   return o;
 }
 
-// 0x35137d0: the rider's platform turn this frame, its yaw (0x3534300) unless upMode is 0 or 1 and RiderTurn gives
-// the whole turn; identity without a rider.
+}  // namespace
+
 Quat RiderRotation(const MoverStandard& m, MoverWorld& w) {
   const surface::Rider* r = w.Rider();
   if (!r) return {0.0f, 0.0f, 0.0f, 1.0f};
@@ -613,8 +613,6 @@ Quat RiderRotation(const MoverStandard& m, MoverWorld& w) {
   if (m.upMode <= 1) w.RiderTurn(m.upMode == 1, &q);
   return q;
 }
-
-}  // namespace
 
 void SetUp(MoverStandard& m, const Vec3& up) {
   m.surfaceNormal = m.refUp = up;
