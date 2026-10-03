@@ -139,7 +139,9 @@ class Programs {
   void computeIndirect(const std::vector<uint32_t>& spirv, DeviceBuffer& arguments, const Resources& r, size_t offset = 0);
   void draw(const Draw& d, const Resources& r);
   std::unique_ptr<Targets> createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats);
-  void clearTargets(Targets& targets);
+  void clearTargets(Targets& targets, bool clearDepth = true);
+  // Same-format GPU copy, including borrowed renderer images; updates both tracked layouts.
+  void copySurface(Surface& source, Surface& destination);
   void readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth);
   std::unique_ptr<DeviceBuffer> createBuffer(std::span<const uint32_t> data);
   void updateBuffer(DeviceBuffer& buffer, std::span<const uint32_t> data);

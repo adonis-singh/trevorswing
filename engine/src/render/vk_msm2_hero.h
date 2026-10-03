@@ -17,6 +17,7 @@ struct HeroTargets {
     std::array<std::vector<uint32_t>, 5> colour;
     std::vector<uint32_t> depth;
     Programs::Targets* resident = nullptr;  // optional GPU targets; colour/depth stay empty until explicit readTargets
+    bool preserveDepth = false;  // scene depth already copied here; clear only the hero colour targets
 };
 
 // Static suit assets and skin outputs kept on this Programs device. The CPU hero and device must outlive it.

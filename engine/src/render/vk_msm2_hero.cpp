@@ -160,8 +160,12 @@ uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2H
                   HeroGpu* residency) {
     if (residency && (residency->hero != &hero || !targets.resident)) throw std::runtime_error("resident hero/target set differs");
     auto* resident = targets.resident;
-    targets = {{}, {}, resident};
-    if (resident) gpu.clearTargets(*resident);
+    const bool preserveDepth = targets.preserveDepth;
+    auto depth = preserveDepth && !resident ? std::move(targets.depth) : std::vector<uint32_t>{};
+    if (preserveDepth && ((resident && resident->depth.layout == VK_IMAGE_LAYOUT_UNDEFINED) || (!resident && depth.empty())))
+        throw std::runtime_error("MSM2 hero preserved depth is not initialized");
+    targets = {{}, std::move(depth), resident, preserveDepth};
+    if (resident) gpu.clearTargets(*resident, !preserveDepth);
     if (frame.skinMatrices.size() != hero.parts.size()) throw std::runtime_error("MSM2 hero part pose count differs");
     if (!frame.previousSkinMatrices.empty() && frame.previousSkinMatrices.size() != hero.parts.size())
         throw std::runtime_error("MSM2 hero prior part pose count differs");

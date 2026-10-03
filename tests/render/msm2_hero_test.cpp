@@ -13,6 +13,7 @@
 
 #include "msm2/programs.h"
 #include "vk_msm2_hero.h"
+#include "vk_msm2_composite.h"
 #include "stb_image_write.h"
 
 using namespace tse;
@@ -91,6 +92,7 @@ int main(int argc, char** argv) {
     auto copied = gpu.createTargets(width, height, {&copiedFormat, 1});
     int failures = 0;
     uint64_t warmBuilds = 0;
+    std::vector<uint32_t> lastDepth;
     for (int f = 0; f < 6; ++f) {
         const float angle = -0.5f + 0.2f * f, c = std::cos(angle), s = std::sin(angle);
         for (auto& m : frame.skinMatrices[0]) m = {c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1};
@@ -198,6 +200,7 @@ int main(int argc, char** argv) {
         std::printf("frame %d (%s): %u drawn meshes, %zu covered pixels, %zu expanded / %zu resident differing words\n", f,
                      f < 3 ? "bind rotation" : "native charge-jump idle", drawn, covered, different, residentDifferent);
         failures += different != 0 || residentDifferent != 0 || residentDrawn != drawn || covered < 1000 || drawn == 0;
+        lastDepth = actual.depth;
         if (f == 0) warmBuilds = gpu.stats().pipelineBuilds;
         else if (gpu.stats().pipelineBuilds != warmBuilds) throw std::runtime_error("repeated frame rebuilt a pipeline");
         std::printf("resident phase %.2f ms, %llu cached pipelines, 0 texture uploads/readbacks, 1 submission\n", residentMs, (unsigned long long)warmBuilds);
@@ -205,6 +208,71 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(argv[1]);
             save(actual, width, height, std::string(argv[1]) + "/frame" + std::to_string(f) + ".png");
         }
+    }
+
+    // A world surface in front of half the hero must survive native drawing and HDR composition. Three masks
+    // exercise both sides and disconnected regions. Native HDR is a constant fixture here; arithmetic of the
+    // seven lighting models is checked separately by msm2_lighting_test --resident.
+    const VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    auto worldTargets = gpu.createTargets(width,height,{&hdrFormat,1});
+    auto occludedTargets = createHeroTargets(gpu,width,height);
+    std::vector<uint32_t> hdrSource(size_t(width)*height, (15u<<6) | (14u<<6)<<11 | (13u<<5)<<22);
+    std::vector<uint32_t> backgroundSource(size_t(width)*height*2);
+    for(size_t p=0;p<size_t(width)*height;++p) backgroundSource[p*2]=0x34003000,backgroundSource[p*2+1]=0x3a003800;
+    auto textureSurface = [&](const std::vector<uint32_t>& words, VkFormat format) {
+        std::vector<uint8_t> bytes(words.size()*4);
+        std::memcpy(bytes.data(),words.data(),bytes.size());
+        Programs::Image input{{0,0},format,VK_IMAGE_VIEW_TYPE_2D,width,height,1,1,1,&bytes};
+        return gpu.createTexture(input);
+    };
+    auto nativeHdrTexture=textureSurface(hdrSource,VK_FORMAT_B10G11R11_UFLOAT_PACK32);
+    auto backgroundTexture=textureSurface(backgroundSource,hdrFormat);
+    auto borrowed = [&](Programs::Texture& t,VkFormat format) {
+        return Programs::Surface{t.image,t.view,VK_NULL_HANDLE,format,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,width,height};
+    };
+    auto nativeHdr=borrowed(*nativeHdrTexture,VK_FORMAT_B10G11R11_UFLOAT_PACK32);
+    auto background=borrowed(*backgroundTexture,hdrFormat);
+    for(uint32_t mask=0;mask<3;++mask) {
+        std::vector<uint32_t> originalDepth(size_t(width)*height);
+        for(uint32_t y=0;y<height;++y) for(uint32_t x=0;x<width;++x) {
+            const bool covered=mask==0 ? x<width/2 : mask==1 ? y<height/2 : ((x/32+y/32)&1)==0;
+            originalDepth[size_t(y)*width+x]=bits(covered ? 0.f : 1.f);
+        }
+        auto worldDepthTexture=textureSurface(originalDepth,VK_FORMAT_D32_SFLOAT);
+        auto depthInput=borrowed(*worldDepthTexture,VK_FORMAT_D32_SFLOAT);
+        HeroTargets occluded{{},{},occludedTargets.get(),true};
+        const auto before=gpu.stats();
+        gpu.beginBatch();
+        gpu.copySurface(background,worldTargets->colour[0]);
+        gpu.copySurface(depthInput,worldTargets->depth);
+        gpu.copySurface(worldTargets->depth,occludedTargets->depth);
+        drawHero(gpu,skin,hero,frame,occluded,&residentHero);
+        compositeHero(gpu,nativeHdr,occludedTargets->depth,worldTargets->colour[0],worldTargets->depth);
+        gpu.endBatch();
+        if(gpu.stats().imageUploads!=before.imageUploads || gpu.stats().imageReadbacks!=before.imageReadbacks ||
+           gpu.stats().bufferReadbacks!=before.bufferReadbacks || gpu.stats().submissions!=before.submissions+1)
+            throw std::runtime_error("hero composition performed CPU round trip");
+        std::array<std::vector<uint32_t>,1> output;
+        std::vector<uint32_t> composedDepth;
+        gpu.readTargets(*worldTargets,output,composedDepth);
+        gpu.readTargets(*occludedTargets,occluded.colour,occluded.depth);
+        size_t different=0,visible=0;
+        for(size_t p=0;p<size_t(width)*height;++p) {
+            const bool front=std::bit_cast<float>(lastDepth[p])<std::bit_cast<float>(originalDepth[p]);
+            different += output[0][p*2] != (front ? 0x38003c00u : backgroundSource[p*2]);
+            different += output[0][p*2+1] != (front ? 0x3a003400u : backgroundSource[p*2+1]);
+            const uint32_t expectedDepth=front ? lastDepth[p] : originalDepth[p];
+            different += composedDepth[p]!=expectedDepth;
+            different += occluded.depth[p]!=expectedDepth;
+            if(!front) for(size_t t=0;t<5;++t) {
+                const size_t stride=occluded.colour[t].size()/(size_t(width)*height);
+                for(size_t k=0;k<stride;++k) different += occluded.colour[t][p*stride+k]!=0;
+            }
+            visible+=front;
+        }
+        std::printf("world occlusion %u: %zu visible hero pixels / %zu differing colour/depth words\n",mask,visible,different);
+        failures += different!=0 || visible<1000 || visible>=6000;
+        if(argc>1 && !failures) save(occluded,width,height,std::string(argv[1])+"/frame"+std::to_string(mask+6)+".png");
     }
     std::printf(failures ? "FAIL\n" : "PASS\n");
     return failures ? 1 : 0;

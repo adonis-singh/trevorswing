@@ -376,7 +376,7 @@ std::unique_ptr<Programs::Targets> Programs::createTargets(uint32_t width, uint3
   return targets;
 }
 
-void Programs::clearTargets(Targets& targets) {
+void Programs::clearTargets(Targets& targets, bool clearDepth) {
   if (targets.device_ != device_) Fail("targets belong to a different device");
   auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
   const VkCommandBuffer cb = batch_ ? batch_->cb : submission->cb;
@@ -386,9 +386,25 @@ void Programs::clearTargets(Targets& targets) {
     Transition(cb, s, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     vkCmdClearColorImage(cb, s.image, s.layout, &zero, 1, &colour);
   }
-  Transition(cb, targets.depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-  const VkClearDepthStencilValue one{1, 0};
-  vkCmdClearDepthStencilImage(cb, targets.depth.image, targets.depth.layout, &one, 1, &depth);
+  if (clearDepth) {
+    Transition(cb, targets.depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    const VkClearDepthStencilValue one{1, 0};
+    vkCmdClearDepthStencilImage(cb, targets.depth.image, targets.depth.layout, &one, 1, &depth);
+  }
+  if (submission) { submission->finish(); ++stats_.submissions; }
+}
+
+void Programs::copySurface(Surface& source, Surface& destination) {
+  if (!source.image || !destination.image || source.image == destination.image || source.layout == VK_IMAGE_LAYOUT_UNDEFINED ||
+      source.format != destination.format || source.width != destination.width || source.height != destination.height)
+    Fail("surface copy format/dimensions/initialization");
+  auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
+  const VkCommandBuffer cb = batch_ ? batch_->cb : submission->cb;
+  Transition(cb, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  Transition(cb, destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  const VkImageSubresourceLayers subresource{AspectOf(source.format), 0, 0, 1};
+  const VkImageCopy region{subresource, {0,0,0}, subresource, {0,0,0}, {source.width,source.height,1}};
+  vkCmdCopyImage(cb, source.image, source.layout, destination.image, destination.layout, 1, &region);
   if (submission) { submission->finish(); ++stats_.submissions; }
 }
 
@@ -430,7 +446,7 @@ VkImageView Programs::uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound
     ici.arrayLayers = i.layers;
     ici.samples = VK_SAMPLE_COUNT_1_BIT;
     ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     const VkImage im = allocation.DeviceImage(ici);
     std::vector<VkBufferImageCopy> regions;
     size_t at = 0;

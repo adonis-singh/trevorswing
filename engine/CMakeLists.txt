@@ -18,7 +18,7 @@ foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.f
     shadow_resolve.frag light.vert light.frag distant_lights.vert distant_lights.frag sky.vert perlin.frag bloom.frag cloudhat.vert
     cloudhat.frag skydisc.vert skydisc.frag corona.vert corona.frag billboard.vert billboard_shadow.vert ssdo_downscale.comp ssdo.comp
     ssdo_upscale.comp taa.comp taa_resolve.frag reflection_parab.frag reflection_blur.frag
-    reflection_gbuffer.frag reflection_light.frag msm2_skin.comp
+    reflection_gbuffer.frag reflection_light.frag msm2_skin.comp msm2_composite.comp
     msm2_CS_ApplyGBufferLighting_DualAniso.comp msm2_CS_ApplyGBufferLighting_Skin.comp msm2_CS_ApplyGBufferLighting_Hair.comp
     msm2_CS_ApplyGBufferLighting_Std.comp msm2_CS_SkinSSSBlur.comp)
   # MSM2's lifted programs reach the driver unoptimised, as vkd3d-proton's do: spirv-opt reassociates float multiplies
@@ -37,7 +37,7 @@ foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.f
 endforeach()
 add_custom_target(tse_shaders DEPENDS ${TSE_SHADER_INCS})
 
-add_library(tse_render STATIC src/render/renderer.cpp src/render/vk.cpp src/render/vk_programs.cpp src/render/msm2_hero.cpp src/render/vk_msm2_hero.cpp src/render/vk_msm2_lighting.cpp src/render/streamer.cpp src/render/lights.cpp src/render/coronas.cpp src/render/occlusion.cpp)
+add_library(tse_render STATIC src/render/renderer.cpp src/render/vk.cpp src/render/vk_programs.cpp src/render/msm2_hero.cpp src/render/vk_msm2_hero.cpp src/render/vk_msm2_lighting.cpp src/render/vk_msm2_composite.cpp src/render/streamer.cpp src/render/lights.cpp src/render/coronas.cpp src/render/occlusion.cpp)
 add_dependencies(tse_render tse_shaders)
 target_include_directories(tse_render PRIVATE ${TSE_SHADER_DIR})
 # Vulkan create-info structs are initialised with only their sType.
