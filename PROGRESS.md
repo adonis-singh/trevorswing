@@ -1608,3 +1608,7 @@ remains current. No motion, full-suite or Feel acceptance claim; Swing/charge fa
 Original28d4560 bit4 native+portable each40k updates/59,984 active clocks0; query3.282M0 each, emitted-offset
 blend2.073M0 each. Shared build pending; actual retained pose/event replay consumer still pending.
 Evidence docs/log/anim-blend.md and scratch/anim-blend/retained-graph; no runtime/Feel claim.
+
+2026-10-04 01:26 anim-blend: retained phase wrapper30cc9c85d Linux/WindowsPASS,9/9 selected CTests PASS
+including fullpose,command-time,graph query/blend and Run/Ground/Crawl. Broad native+portable retained/offset
+evidence unchanged; event delivery/replay/runtime consumer pending. docs/log/anim-blend.md.

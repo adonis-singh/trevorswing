@@ -1579,3 +1579,8 @@ Existing blend oracle now also compares native instance+3cc output offsets, nati
 /2,073,434 checks0. No new recording or private whole-tree build. Logs retained-graph/{native,portable}.log
 and blend-{native,portable}.log with exit0. Shared build/default pose+runtime regression follows. Retained
 command event delivery and fresh graph replay consumer remain pending, so phase-only coverage is not promoted.
+
+Shared30cc9c85d Linux/all-targets+Windows plugin PASS; full Peter/Miles pose, retained command time, graph
+query/blend and Run/Ground/Crawl9/9 CTests PASS. Logs retained-graph/headcheck.log andshared-tests.log.
+No runtime consumer/event claim; scratch retained pose replay is a separate diagnostic and keeps its phase
+coverage unsupported counter/failed exit while native event evaluation remains absent.
