@@ -17,6 +17,8 @@ hook idle_denter 1363450
   pre  regs
   pre  drv    rcx 0x180
   pre  data   rdx 0xa0
+  # Native Idle indexes request stance -1; retain the preceding gait word as well as entries 0..15.
+  pre  gaitprefix [[img+0x9e9ba70]+0x20]-4 0x44
   pre  stance [[rcx+0x128]+0x2a8]+0x50 4
   pre  look   [[rcx+0x128]+0x118]+0x1b4 4
   post drv    @rcx 0x180

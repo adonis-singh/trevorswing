@@ -654,3 +654,11 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Driving eight aa/ad hooks now record timer2e97240..27f (native ms+28/dt+34),vehicle0x2000 and
   xform0x40 through AA task+1a8 /AD task+120. Requested by engine-ambient14:53; existing successful
  7961-call capture remains useful, no urgent retake. Timer spec commitb3cfbf68 merged112749e5.
+
+### 2026-10-03 15:17 — Native gait prefix and world uniform inputs
+
+- Lead's next-natural-ground request: gaitprefix [[img+9e9ba70]+20]-4 length0x44 on IdleDriver1363450,
+  run_paction and run_penter. Retains native table[-1] beside first16 entries,without clamping stance input.
+- Render world's native2c62bc0 adds pre ctx1200,renderCfg c144158/560,hdrCfg c0b28e8/34,view[rdx+650]/1e00,
+  atmosphere[rdx+658]/700 and post world @rcx/4a0 plus registers. No large shadow dumps added.
+- Updated2763-hook union parses with exact labels and no conflicts; no dedicated capture for these inputs.
