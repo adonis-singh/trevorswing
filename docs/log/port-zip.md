@@ -727,3 +727,22 @@ frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches
   1.5 s; two runs identical) builds; it needs data/gta/tuning/run.tsrn (run_tuning.py on ground_move.spec, 05:00).
 - HostRun bug: ProcEnv::GraphU (0x28cc260) reads graph.Var, but 0x28cc260 is the tag read (Idle's GraphTag) and
   Run's 0x28ce990 writes go to SetTag, so GaitIndex (0x6341694) and the 0x557e5c21 slope reads see 0.
+
+## 2026-10-03 Codex continuation: transition windows and ground checks
+
+- Preserved all seven transition-window WIP paths, committed bbdf4b2b and fae7e649. Shared headchecks passed
+  the Linux tree and Windows plugin for both commits. TransitionWindow init/fill/flags and the complete
+  0x11a0420 exit chain are exe-oracled. Fill's return is checked as well as the window and call log.
+- fae7e649 `state_transition_window_oracle`: 300k cases, 1,800,000 checks / 0 mismatches
+  (`data/scratch/zip-port/window-oracle-final.log`). `state_jump_land_idle_oracle`: 300k cases,
+  12,000,000 / 0 (`landing-oracle.log`). Repaired landing captures: 3 sessions, 6,500 / 0
+  (`repaired-landings.log`); dev/post0005-ground 340 calls, peterground 145 calls, dodge none. Replay
+  accepts the actual recorded window size, 0x20 or 0x30; it does not hide the old truncated-capture failures.
+- bbdf4b2b `ground_host` with abilities' generated run.tsrn: Idle 120 frames with no drift, Run at frame 30
+  after input at 30, Idle at 93 after release at 90, 8.61 m travelled at release, and two runs byte equal.
+  Evidence `data/scratch/zip-port/ground-host.log`. Host integration belongs to swing-host, handoff posted.
+- IdleLocal vf21 0x1363f40 runs allow-idle 0x1361c60, clip-ended 0x1361c20 (unused result), and exit-ready
+  0x1361ca0. In clip modes each reads TimeInPhase separately. Fixed the cached single read and extended
+  idle_driver_oracle to log and vary all three answers. New `state_idle_driver` replays vf12/vf20/vf21/vf22/
+  vf23 from idle.spec and ground_move.spec, checking nested call order, TM arguments, result and driver bytes.
+  Validation of this last change follows on its published shared build.
