@@ -90,6 +90,7 @@ public:
     // Null until the entity's first pose is ready. The renderer applies the model's inverse binds by hash.
     const msm2::pose::Pose* nativePose() const { return pose_ ? &*pose_ : nullptr; }
     const msm2::pose::Pose* previousNativePose() const { return previous_ ? &*previous_ : nullptr; }
+    const msm2::pose::Rig& nativeRig() const { return rig_; }  // same skeleton/order as nativePose(); owned by this graph
 
     // TrickAnim: HostAirTrick's clips on the hero graph. The entity of a request is its instance handle.
     const msm2::abilities::HeroTrickConfig* heroTrickConfig() const override { return &trickConfig_; }
