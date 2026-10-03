@@ -15,10 +15,41 @@ struct DodgeManagerEnv {
   virtual bool HasFx() = 0;  // cache+340
   virtual void StopFx(uint32_t hash) = 0;  // 3294980(component,hash)
   virtual uint32_t ActorId() = 0;  // 29ba730(manager)->first word
-  virtual void SendEndEvent(uint32_t actor) = 0;  // 2a3eea0(bb51c20,23727292,actor,&actor,1,others0)
+  virtual void SendEvent(uint32_t hash, uint32_t actor) = 0;  // 2a3eea0(bb51c20,hash,actor,&actor,1,others0)
   virtual Vec3 TargetDirection(std::span<const uint8_t> target, const Vec3& dir, float scale) = 0;  // 1085330
 };
 void DodgeManagerContinue(DodgeManager& manager, double now, DodgeManagerEnv& env);
 Vec3 DodgeManagerDirectionHint(const DodgeManager& manager);
 Vec3 DodgeManagerDirection(const DodgeManager& manager, const Vec3& dir, DodgeManagerEnv& env);
+
+struct DodgeStartConfig {
+  float airDodgeCooldown;  // HeroDodgeConfig+50
+  float counterDamageImmunityTime;  // +b0
+  float persistTimes[5];  // +c8 default standard/good/melee/under slam/jump off target
+};
+struct DodgeStartDecision {
+  uint32_t mode;
+  uint8_t flags[6];  // native1088a70's10-byte output; Start reads+4/+5/+6/+8/+9
+};
+struct DodgeStartEnv : DodgeManagerEnv {
+  virtual const DodgeStartConfig& StartConfig() = 0;  // 107db10(settings)
+  virtual void ClearActorDamageFlags(uint32_t flags) = 0;  // fbb030, HeroDamage b216130+ec
+  virtual void SetActorDamageFlags(uint32_t flags) = 0;  // fb8ca0
+  virtual DodgeStartDecision Decision(uint32_t target) = 0;  // 1088a70
+  virtual Vec3 ActorForward() = 0;  // actor's transform row2, identity when absent
+  virtual void NotifyDirection(uint32_t target, const Vec3& dir, uint32_t type, uint32_t mode) = 0;  //103a810
+  virtual void DamageImmunity(uint32_t target, uint32_t flags, float duration) = 0;  //108a410
+  virtual float ActorRecoveryTime() = 0;  //3256ed0(actor,a1d4a502,0)
+  virtual void SetRecoveryMode(uint8_t mode) = 0;  //108a940
+  virtual const void* ResolveTarget(uint32_t target) = 0;  //28a8970
+  virtual void NotifyTarget(uint32_t kind, const void* target) = 0;  //145a610(actor,25/26,target)
+  virtual bool HasSelector() = 0;  //cache+78
+  virtual int32_t SelectorMode() = 0;  //1069280
+  virtual bool FindCooldown() = 0;  //actor component c205e40
+  virtual bool HasCooldown(uint32_t hash) = 0;  //33834b0
+  virtual void RemoveCooldown(uint32_t hash) = 0;  //3383ae0
+  virtual void SetCooldown(const char* name, uint32_t hash, float duration) = 0;  //3383690
+};
+void DodgeManagerStart(DodgeManager& manager, double now, uint32_t type, uint32_t target,
+                       const Vec3* dir, bool allowCounterImmunity, DodgeStartEnv& env);
 }  // namespace msm2::state

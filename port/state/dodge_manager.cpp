@@ -34,7 +34,7 @@ void DodgeManagerContinue(DodgeManager& m, double now, DodgeManagerEnv& env) {
   }
   if (env.HasFx()) env.StopFx(0x81887476);
   const uint32_t actor = env.ActorId();
-  env.SendEndEvent(actor);
+  env.SendEvent(0x23727292, actor);
   set(m, 0x1cf0, 0.001f);
 }
 
@@ -47,5 +47,65 @@ Vec3 DodgeManagerDirection(const DodgeManager& m, const Vec3& dir, DodgeManagerE
       return env.TargetDirection({m.b + off, 0xa0}, dir, get<float>(m, off + 0x68));
   }
   return dir;
+}
+
+void DodgeManagerStart(DodgeManager& m, double now, uint32_t type, uint32_t target,
+                       const Vec3* dir, bool allowCounterImmunity, DodgeStartEnv& env) {
+  if (type == 0) return;
+  const DodgeStartConfig& config = env.StartConfig();
+  set<uint32_t>(m, 0x1cf0, 0);
+  env.ClearActorDamageFlags(0x10);
+  if (dir) set(m, 0x1d48, *dir);
+  m.b[0x1d95] = dir != nullptr;
+  for (uint32_t i = 0; i < get<uint32_t>(m, 0xa58); ++i) {
+    const size_t off = 0xe4 + 0xa0u * i;
+    set(m, off, get<uint32_t>(m, off) & ~0x20000u);
+  }
+  set(m, 0x1d30, type);
+  if (type == 9) {
+    set(m, 0x1cf4, config.airDodgeCooldown);
+    set(m, 0x1cf8, float(sf(config.airDodgeCooldown) * sf(0.9f)));
+  }
+  set(m, 0x1d38, target);
+  m.b[0x1d97] &= 0x3f;
+  set(m, 0x1cfc, -1.0f);
+  const DodgeStartDecision decision = env.Decision(target);
+  set(m, 0x1d34, decision.mode);
+  set(m, 0x1d10, now);
+  const size_t timing = type == 0xd ? 2 : type == 0x11 ? 4 : type == 0x12 ? 3 : decision.mode != 0 ? 1 : 0;
+  set(m, 0x1ce8, config.persistTimes[timing]);
+  set(m, 0x1cec, config.persistTimes[timing]);
+  if (decision.flags[5] == 0)
+    env.NotifyDirection(target, dir ? *dir : env.ActorForward(), type, decision.mode);
+  uint32_t mode = get<uint32_t>(m, 0x1d34);
+  if (mode >= 2) {
+    if (target) env.DamageImmunity(target, 0x8000, config.counterDamageImmunityTime);
+    if (decision.flags[0] && allowCounterImmunity) {
+      env.DamageImmunity(target, 0x8000, 1.0f);
+      if (decision.flags[2]) m.b[0x1d97] |= 0x40;
+      else if (decision.flags[1]) m.b[0x1d97] |= 0x80;
+      else {
+        const float duration = env.ActorRecoveryTime();
+        set(m, 0x1cfc, duration);
+        if (duration >= 0.0f) m.b[0x1d98] = (m.b[0x1d98] & 0xfe) | (decision.flags[4] & 1);
+        else env.SetRecoveryMode(decision.flags[4]);
+      }
+    }
+    env.SetActorDamageFlags(0x10);
+    mode = get<uint32_t>(m, 0x1d34);
+    if (mode == 2 || mode == 3) {
+      const uint32_t actor = env.ActorId();
+      env.SendEvent(mode == 2 ? 0x5f9ae3a4 : 0x3cd06219, actor);
+      const void* entity = env.ResolveTarget(target);
+      env.NotifyTarget(mode == 2 ? 0x25 : 0x26, entity);
+    }
+  } else if (mode == 0) {
+    const uint32_t actor = env.ActorId();
+    env.SendEvent(0xeedb2021, actor);
+  }
+  if (env.HasSelector() && env.SelectorMode() == 4 && env.FindCooldown()) {
+    if (env.HasCooldown(0x22a872be)) env.RemoveCooldown(0x22a872be);
+    env.SetCooldown("Hero Takedown", 0x22a872be, 0.5f);
+  }
 }
 }  // namespace msm2::state

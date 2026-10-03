@@ -13,14 +13,21 @@ using namespace msm2::state;
 namespace {
 struct Context {
   DodgeManager manager, original, expected;
-  uint8_t cache[0x348]{}, settings[1]{}, config[0xb8]{}, fx;
+  uint8_t cache[0x348]{}, settings[1]{}, config[0xdc]{}, fx, notify, selector, cooldown, target;
+  uint8_t actorObject[0x90]{}, actorTransform[64]{};
   float cap;
   uint32_t actor;
   bool hasFx;
   Vec3 direction;
+  DodgeStartConfig startConfig;
+  DodgeStartDecision decision;
+  float recoveryTime;
+  bool isStart = false, hasSelector, hasCooldown, existingCooldown, hasTransform, mutateNotify;
+  int32_t selectorMode;
+  uint32_t notifyMode;
   std::vector<uint8_t> log[2];
   int side;
-  uint64_t continues = 0, targetQueries = 0, fxStops = 0;
+  uint64_t continues = 0, targetQueries = 0, fxStops = 0, starts = 0, directionNotifies = 0, cooldowns = 0;
 } c;
 void need(bool ok) { if (!ok) std::abort(); }
 template<class T> void put(void* p, const T& v) { std::memcpy(p, &v, sizeof v); }
@@ -32,36 +39,102 @@ void boundary(uint32_t kind) {
   append(kind);
   c.log[c.side].insert(c.log[c.side].end(), c.manager.b, c.manager.b + sizeof c.manager.b);
 }
-struct Env final : DodgeManagerEnv {
+struct Env final : DodgeStartEnv {
   void ClearDebugValue() override { boundary(0); if (c.side) ++c.continues; }
   float RecoveryCap() override { boundary(1); return c.cap; }
   bool HasFx() override { return c.hasFx; }
   void StopFx(uint32_t hash) override { boundary(2); append(hash); if (c.side) ++c.fxStops; }
   uint32_t ActorId() override { boundary(3); return c.actor; }
-  void SendEndEvent(uint32_t actor) override { boundary(4); append(actor); }
+  void SendEvent(uint32_t hash, uint32_t actor) override { boundary(4); append(hash); append(actor); }
   Vec3 TargetDirection(std::span<const uint8_t> target, const Vec3& dir, float scale) override {
     boundary(5); append(uint32_t(target.data() - c.manager.b)); append(dir); append(scale);
     if (c.side) ++c.targetQueries;
     return c.direction;
+  }
+  const DodgeStartConfig& StartConfig() override { boundary(6); if (c.side) ++c.starts; return c.startConfig; }
+  void ClearActorDamageFlags(uint32_t flags) override { boundary(7); append(flags); }
+  void SetActorDamageFlags(uint32_t flags) override { boundary(8); append(flags); }
+  DodgeStartDecision Decision(uint32_t target) override { boundary(9); append(target); return c.decision; }
+  Vec3 ActorForward() override {
+    Vec3 out;
+    const void* source = c.hasTransform ? static_cast<void*>(c.actorTransform + 0x20) : ts::Oracle::get().exe.at(0xa0199a0);
+    std::memcpy(&out, source, sizeof out);
+    return out;
+  }
+  void NotifyDirection(uint32_t target, const Vec3& dir, uint32_t type, uint32_t mode) override {
+    boundary(10); append(target); append(dir); append(type); append(mode);
+    if (c.mutateNotify) put(c.manager.b + 0x1d34, c.notifyMode);
+    if (c.side) ++c.directionNotifies;
+  }
+  void DamageImmunity(uint32_t target, uint32_t flags, float duration) override {
+    boundary(11); append(target); append(flags); append(duration);
+  }
+  float ActorRecoveryTime() override { boundary(12); return c.recoveryTime; }
+  void SetRecoveryMode(uint8_t mode) override { boundary(13); append(mode); }
+  const void* ResolveTarget(uint32_t target) override { boundary(14); append(target); return &c.target; }
+  void NotifyTarget(uint32_t kind, const void* target) override { boundary(15); append(kind); append(uint64_t(target)); }
+  bool HasSelector() override { return c.hasSelector; }
+  int32_t SelectorMode() override { boundary(16); return c.selectorMode; }
+  bool FindCooldown() override { boundary(17); return c.hasCooldown; }
+  bool HasCooldown(uint32_t hash) override { boundary(18); append(hash); return c.existingCooldown; }
+  void RemoveCooldown(uint32_t hash) override { boundary(19); append(hash); }
+  void SetCooldown(const char* name, uint32_t hash, float duration) override {
+    boundary(20); append(hash); append(duration); need(std::strcmp(name, "Hero Takedown") == 0);
+    if (c.side) ++c.cooldowns;
   }
 } env;
 MSABI void clearDebug(void* obj, uint32_t key, int value) {
   need(obj == ts::Oracle::get().exe.at(0x9f97420) && key == 10 && value == 0);
   env.ClearDebugValue();
 }
-MSABI void* config(void* settings) { need(settings == c.settings); env.RecoveryCap(); return c.config; }
+MSABI void* config(void* settings) {
+  need(settings == c.settings);
+  if (c.isStart) env.StartConfig(); else env.RecoveryCap();
+  return c.config;
+}
 MSABI void stopFx(void* fx, uint32_t hash) { need(fx == &c.fx); env.StopFx(hash); }
 MSABI void* actorId(void* mgr, void* out) {
   need(mgr == &c.manager); put(out, env.ActorId()); return out;
 }
 MSABI void sendEvent(void* bus, uint32_t hash, uint32_t actor, const uint32_t* payload, uint32_t kind,
                     uint8_t b6, void* p7, uint32_t w8, uint8_t b9, float f10, float f11, void* p12, void* p13) {
-  need(bus == ts::Oracle::get().exe.at(0xbb51c20) && hash == 0x23727292 && *payload == actor && kind == 1 &&
+  need(bus == ts::Oracle::get().exe.at(0xbb51c20) &&
+       (hash == 0x23727292 || hash == 0x5f9ae3a4 || hash == 0x3cd06219 || hash == 0xeedb2021) && *payload == actor && kind == 1 &&
        b6 == 0 && p7 == nullptr && w8 == 0 && b9 == 0 && f10 == 0 && f11 == 0 && p12 == nullptr && p13 == nullptr);
-  env.SendEndEvent(actor);
+  env.SendEvent(hash, actor);
 }
 MSABI void targetDirection(void* mgr, Vec3* out, const uint8_t* target, const Vec3* dir, float scale) {
   need(mgr == &c.manager); *out = env.TargetDirection({target, 0xa0}, *dir, scale);
+}
+MSABI void clearActor(void* actor, uint32_t flags) { need(actor == c.actorObject); env.ClearActorDamageFlags(flags); }
+MSABI void setActor(void* actor, uint32_t flags) { need(actor == c.actorObject); env.SetActorDamageFlags(flags); }
+MSABI void decision(void* mgr, uint32_t target, void* out) {
+  need(mgr == &c.manager); const auto d = env.Decision(target); std::memcpy(out, &d, 10);
+}
+MSABI void notifyDirection(void* obj, uint32_t target, const Vec3* dir, uint32_t type, uint32_t mode) {
+  need(obj == &c.notify); env.NotifyDirection(target, *dir, type, mode);
+}
+MSABI void immunity(void* mgr, uint32_t target, uint32_t flags, float duration) {
+  need(mgr == &c.manager); env.DamageImmunity(target, flags, duration);
+}
+MSABI float recoveryTime(void* actor, uint32_t hash, uint32_t mode) {
+  need(actor == c.actorObject && hash == 0xa1d4a502 && mode == 0); return env.ActorRecoveryTime();
+}
+MSABI void recoveryMode(void* mgr, uint8_t mode) { need(mgr == &c.manager); env.SetRecoveryMode(mode); }
+MSABI const void* resolveTarget(const uint32_t* target) { return env.ResolveTarget(*target); }
+MSABI void notifyTarget(void* actor, uint32_t kind, const void* target) { need(actor == c.actorObject); env.NotifyTarget(kind,target); }
+MSABI int32_t selectorMode(void* obj) { need(obj == &c.selector); return env.SelectorMode(); }
+MSABI void* findCooldown(void* table, const void* info) {
+  need((table == c.actorObject + 0x58 || table == c.actorObject + 0x80) && info == ts::Oracle::get().exe.at(0xc205e40));
+  return env.FindCooldown() ? &c.cooldown : nullptr;
+}
+MSABI bool hasCooldown(void* obj, uint32_t hash) { need(obj == &c.cooldown); return env.HasCooldown(hash); }
+MSABI void removeCooldown(void* obj, uint32_t hash) { need(obj == &c.cooldown); env.RemoveCooldown(hash); }
+MSABI void setCooldown(void* obj, const uint8_t* args) {
+  need(obj == &c.cooldown);
+  const char* name; uint32_t hash; float duration;
+  std::memcpy(&name,args,8); std::memcpy(&hash,args+8,4); std::memcpy(&duration,args+12,4);
+  env.SetCooldown(name,hash,duration);
 }
 uint64_t rng = 0x9bc5784094c22daa;
 uint64_t next() {
@@ -85,12 +158,29 @@ int main() {
   oracle.exe.patch_jump(0x29ba730, reinterpret_cast<const void*>(actorId));
   oracle.exe.patch_jump(0x2a3eea0, reinterpret_cast<const void*>(sendEvent));
   oracle.exe.patch_jump(0x1085330, reinterpret_cast<const void*>(targetDirection));
+  oracle.exe.patch_jump(0xfbb030, reinterpret_cast<const void*>(clearActor));
+  oracle.exe.patch_jump(0xfb8ca0, reinterpret_cast<const void*>(setActor));
+  oracle.exe.patch_jump(0x1088a70, reinterpret_cast<const void*>(decision));
+  oracle.exe.patch_jump(0x103a810, reinterpret_cast<const void*>(notifyDirection));
+  oracle.exe.patch_jump(0x108a410, reinterpret_cast<const void*>(immunity));
+  oracle.exe.patch_jump(0x3256ed0, reinterpret_cast<const void*>(recoveryTime));
+  oracle.exe.patch_jump(0x108a940, reinterpret_cast<const void*>(recoveryMode));
+  oracle.exe.patch_jump(0x28a8970, reinterpret_cast<const void*>(resolveTarget));
+  oracle.exe.patch_jump(0x145a610, reinterpret_cast<const void*>(notifyTarget));
+  oracle.exe.patch_jump(0x1069280, reinterpret_cast<const void*>(selectorMode));
+  oracle.exe.patch_jump(0x29bd860, reinterpret_cast<const void*>(findCooldown));
+  oracle.exe.patch_jump(0x29bea20, reinterpret_cast<const void*>(findCooldown));
+  oracle.exe.patch_jump(0x33834b0, reinterpret_cast<const void*>(hasCooldown));
+  oracle.exe.patch_jump(0x3383ae0, reinterpret_cast<const void*>(removeCooldown));
+  oracle.exe.patch_jump(0x3383690, reinterpret_cast<const void*>(setCooldown));
   put(c.cache + 0x80, static_cast<void*>(c.settings));
   using Continue = void (MSABI *)(void*);
   using Hint = Vec3* (MSABI *)(const void*, Vec3*);
   using Direction = Vec3* (MSABI *)(const void*, Vec3*, const Vec3*);
+  using Start = void (MSABI *)(void*, uint32_t, uint32_t, const Vec3*, bool);
   uint64_t checked = 0, failed = 0;
   for (uint32_t test = 0; test < 200000; ++test) {
+    c.isStart = false;
     for (size_t i = 0; i < sizeof c.original.b; i += 8) put(c.original.b + i, next());
     put(c.original.b + 0x48, static_cast<void*>(c.cache));
     put(c.original.b + 0xa58, uint32_t(next() % 17));
@@ -127,9 +217,45 @@ int main() {
       ++checked;
       if (!sameDirection[field] && failed++ < 8) std::printf("FAIL direction case%u comparison%zu\n", test, field);
     }
+    c.isStart = true;
+    put(c.original.b + 0x10, static_cast<void*>(c.actorObject));
+    put(c.cache + 0x110, static_cast<void*>(&c.notify));
+    c.hasSelector = next() & 1; c.hasCooldown = next() & 1; c.existingCooldown = next() & 1;
+    c.selectorMode = next() & 1 ? 4 : int32_t(next());
+    put(c.cache + 0x78, c.hasSelector ? static_cast<void*>(&c.selector) : nullptr);
+    put(c.actorObject + 0x88, uint16_t(next() & 1));
+    c.hasTransform = next() & 1;
+    put(c.actorObject, c.hasTransform ? static_cast<void*>(c.actorTransform) : nullptr);
+    put(c.actorTransform + 0x20, Vec3{value(),value(),value()});
+    c.startConfig = {value(),value(),{value(),value(),value(),value(),value()}};
+    put(c.config + 0x50, c.startConfig.airDodgeCooldown);
+    put(c.config + 0xb0, c.startConfig.counterDamageImmunityTime);
+    std::memcpy(c.config + 0xc8, c.startConfig.persistTimes, sizeof c.startConfig.persistTimes);
+    c.decision.mode = uint32_t(next() & 1 ? next() % 5 : next());
+    for (auto& flag : c.decision.flags) flag = uint8_t(next() & 1);
+    c.mutateNotify = next() & 1; c.notifyMode = uint32_t(next() & 1 ? next() % 5 : next());
+    c.recoveryTime = value();
+    const uint32_t types[] = {0,9,0xd,0x11,0x12,0x20,0x24,0x25,0x26,0xffffffff};
+    const uint32_t type = types[next() % std::size(types)], target = next() & 1 ? uint32_t(next()) : 0;
+    const bool allow = next() & 1;
+    const Vec3* pdir = next() & 1 ? &dir : nullptr;
+    c.log[0].clear(); c.log[1].clear(); c.side = 0; c.manager = c.original;
+    DodgeManagerStart(c.manager, now, type, target, pdir, allow, env); c.expected = c.manager;
+    c.side = 1; c.manager = c.original;
+    oracle.fn<Start>(0x1088d40)(&c.manager, type, target, pdir, allow);
+    const bool sameStart[] = {std::memcmp(&c.expected, &c.manager, sizeof c.manager) == 0, c.log[0] == c.log[1]};
+    for (size_t field = 0; field < std::size(sameStart); ++field) {
+      ++checked;
+      if (!sameStart[field] && failed++ < 8) {
+        std::printf("FAIL Start case%u comparison%zu type%x mode%x\n", test, field, type, c.decision.mode);
+        if (field == 0) for (size_t off = 0; off < sizeof c.manager.b; ++off)
+          if (c.expected.b[off] != c.manager.b[off]) { std::printf("first byte+%zx port%02x native%02x\n",off,c.expected.b[off],c.manager.b[off]); break; }
+      }
+    }
   }
-  std::printf("dodge_manager_oracle: %llu checks/%llu mismatches; continues%llu fxStops%llu targetQueries%llu\n",
+  std::printf("dodge_manager_oracle: %llu checks/%llu mismatches; continues%llu fxStops%llu targetQueries%llu starts%llu directionNotifies%llu cooldowns%llu\n",
       (unsigned long long)checked, (unsigned long long)failed, (unsigned long long)c.continues,
-      (unsigned long long)c.fxStops, (unsigned long long)c.targetQueries);
+      (unsigned long long)c.fxStops, (unsigned long long)c.targetQueries, (unsigned long long)c.starts,
+      (unsigned long long)c.directionNotifies, (unsigned long long)c.cooldowns);
   return failed ? 1 : 0;
 }
