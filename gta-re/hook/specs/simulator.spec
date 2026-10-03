@@ -17,7 +17,8 @@ hook step_timer 12d3c0
   post regs
   post timer rax 8
 
-# Completion event count / response count: capture only actual collision work (physics-runtime 2026-10-03).
+# Explosion-wave event count / response count (writer1827650, EXP_TAG_GRENADE; physics-runtime 2026-10-03).
+# Ordinary collision/car drops do not reach these nonempty gates; native explosion discovery does.
 # The held replay fetches event/body pages before the original runs, then captures the same pages at return.
 hook sim_complete 1828060
   when d[img+0x47cb660] != 0

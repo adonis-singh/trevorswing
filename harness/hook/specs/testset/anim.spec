@@ -1,4 +1,8 @@
 # Animation graph drivers (docs/anim.md section 5, port/anim/, tests/anim/).
+# Partial definition merges with state-machine.spec; keep the owner and consumer usable together.
+hook HeroStateSwingLocal_OnEnter 132f260
+  keep hero_runtime [[rcx+0x128]+0x50]+0x70 12
+  pre regs
 # 28d4b80 emits the hero's layer command tree; owner comes from Swing OnEnter 132f260.
 hook anim_emit 28d4b80
   when rcx in hero_runtime

@@ -850,3 +850,35 @@ ticks,24 owned emission pairs and cross-recording reset all PASS. Foreign owners
 and guarded-page overreads are excluded; native outputs/returns stay exact.
 Full2768-hook union, Python syntax and diff checks PASS. Next natural Swing only;
 no game capture or animation verification claim. Log emission-check.log.
+
+## 2026-10-03 21:31 — explosion completion discovery and evidence handoff
+
+Physics-runtime traced1828060 to explosion-wave reactions: writer1827650 requires
+wave+24>1/eligible entity, configuration1895ae8 selects EXP_TAG_GRENADE. The failed
+idle/drop take is retained; a changed trigger justifies one bounded discovery.
+explosion-completion-1003 queued native ADD_EXPLOSION type0 beside a parked Sultan
+only after each hold was armed. Completion records one readable pre +same-seq
+actual post,54 readable pre/post pages, event count1->0; original returned. Response
+seq41/r8=1 retains377 readable pre pages but original discovery stops at unresolved
+WaitForSingleObject import; no response post/verification claim. Exact commands/
+request ids, plugin loaded SHA1/source commit, pages and audit.json are retained.
+Replay pinned901b73db9360dbc63285ce3664e784ece876c575. Viewed nine-frame sheet:
+Trevor stands in Legion plaza; parked-car explosions are outside its camera view.
+GTA5b stopped/lock released, service inactive/MainPID0. Physics owner notified;
+no unchanged retry. Simulator spec comment now names explosion work accurately.
+
+Animation emission owner producer moved into anim.spec as a partial definition
+of the existing Swing OnEnter, merged by name with state-machine.spec. This fixes
+standalone anim.spec unknown-owner preflight. Individual animation51hooks, state
+330hooks and full57-spec2768-hook union pass, with exactly one merged owner/hook.
+MSM2 DLL installed under acquired/released msm2b lock, SHA256
+fcb8feff76e23b79a840a6cdc31e7ae55044787465d439752de8d12130fa4c49.
+
+Native vehicle diagnostic drive_input-20261003-210939:continuous/restarted
+scripts both Y-entered native driver seat, engine on/control71=1; max21.608/20.967
+m/s and travel34.026/30.089m. Twelve-frame Y exit failed both; restart control75=1
+was observed. Native TASK_LEAVE_VEHICLE recovery after capture is excluded from
+Y success. Both nine-frame sheets viewed:Trevor enters,drives into plaza arch,
+remains seated. Raw seat/engine/control71/75/exact pads/input-probe.json/audit.json
+retained, owner notified. Earlier short drive failure is not a general restart/
+throttle mapping failure. No matching MSM2 reference or acceptance claim.

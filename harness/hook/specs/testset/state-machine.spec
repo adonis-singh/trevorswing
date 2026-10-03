@@ -107,8 +107,6 @@ hook fn_3678e20 3678e20
   pre  drv    rcx 0x730
   post drv    @rcx 0x730
 hook HeroStateSwingLocal_OnEnter 132f260
-  # Hero graph runtime identity; emission captures the first twelve updates after each entry.
-  keep hero_runtime [[rcx+0x128]+0x50]+0x70 12
   pre  regs
   pre  drv    rcx 0x730
   # Native variable/tag bindings before entry writes; VarWrite 28d4340 and actor tag set graph+158.
