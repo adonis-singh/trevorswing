@@ -493,3 +493,25 @@ perpendicular wall's top, at z 48.23 over no support. Peter's target is kind 2 (
 - Processor OnEnter config with the new TSAG (debug print, reverted): f3c8 zip 0.733 (MSM2 0.735 / 0.733), point
   launch bbf6fd08 1.329 (MSM2 1.329), Web_Swing_Jump_Low 0.600; f3ec ground jumps 0.667 / 0.931 (MSM2 same). The
   chain does not pick Web_Swing_Jump_High, so its 1.267 is not compared here.
+
+## 10-03 Codex resume: Run tuning and replay
+
+- Preserved clean worktree and reconciled 3651913f through tools/merge.sh: GraphU -> Tag was already merged.
+- Repaired dev/post0005-ground, dev/post0005-peterground and dev/post0005-dodge contain recordings. Their Run
+  tuning is constant across all calls: run_tuning.py wrote data/gta/tuning/run.tsrn (2,836 bytes, 574 gait hashes,
+  3 variants, momentum 1.5/7/110/180, slope rate 90). Evidence: data/scratch/abilities/ground/take/tuning.txt.
+- Published 4c6d995e run_host passes: forward 25.90 m, sprint 46.31 m, turn/reverse align to the stick; release
+  at 60 requests Idle at 63; both runs' hero matrices byte-equal. run_host is now registered with CTest. zip-port
+  reports ground_host passes with this tuning (data/scratch/zip-port/ground-host.log); its wiring remains its claim.
+- rn_stats on the three repaired takes: 2,433 rn_cut calls have health hits 0 and return 0; 2,433 rn_full calls
+  have mover-manager modes (1,0,0) and return false. rn_shared drag constant on 4,760 calls: health HitsMin/Max
+  1.95/4 and amount Min/Max 0.5/1.75. HostRun's full-stick predicate now uses the existing InputMode == 2,
+  equivalent to 0x10badb0 per 0x10bac40's disassembly. No melee-health object exists in this host, so its drag is 0.
+- state_run first repaired-take run fails; not verified. Call-tree evidence (take/tree.txt) exposed pure reads,
+  tail-dispatched run_paction siblings, the driver-to-processor local Action in OnEnter, and update construction
+  before aim queries. Replay now consumes/checks these without changing ported arithmetic. HeadLook's stack
+  output-pointer slots are overwritten by the callee: handed to msm2-harness (11:07/11:09) for pre-evaluated
+  post-address capture. Missing old-frame dumps/head-look output remain failed checks, rather than aborting
+  before the rest of the session's checks. Shared-head recheck follows this commit.
+- Beam mover claim remains active. swing-host owns request/entry order changes; abilities owns its mover and
+  facing adapters. Proposed BeamFrame::moverEnv still needs host wiring, posed-body removal and placed-pose feedback.

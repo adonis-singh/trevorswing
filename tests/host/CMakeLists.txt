@@ -52,6 +52,10 @@ add_executable(run_host run_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/run.cpp ${M
                         ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/tminput.cpp)
 target_include_directories(run_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(run_host PRIVATE msm2port tsrec)
+add_test(NAME run_host COMMAND run_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/run.tsrn
+                                        ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
+                                        ${CMAKE_SOURCE_DIR}/data/anim/graph
+                                        ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_mover.tmv)
 
 # GTA host ground states (gta/plugin/src/msm2host/ground.cpp: Idle and Run) on run_host's floor and data
 # (data/gta/tuning/run.tsrn).

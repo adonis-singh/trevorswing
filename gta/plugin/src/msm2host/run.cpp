@@ -374,9 +374,11 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     const st::RunSpeedTable& SpeedTable() override { return m.tun->table; }
     // 0x10badb0: HeroMacroState vf 0x60(0x3000000), HeroAbilityLock vf14(0x14), or HeroMoverManager +0xecc == 2 or
     // (+0xecc == 0 and +0xec8 or +0xec4 == 2); +0xec8 is 0x1453880(actor)'s component mode each mover batch, 2 when
-    // 0x11387b0 and 0x11385e0([cache+0xb8], 1). STAND-IN until rn_full modes: those three modes are 0 here.
+    // 0x11387b0 and 0x11385e0([cache+0xb8], 1). InputMode 0x10bac40 returns 2 exactly on this same full-stick
+    // predicate. Repaired post0005 takes: modes (1, 0, 0), rn_full false on all 2,433 calls.
     bool WalkStickFull() override {
-        return (m.f->inputHost->macroFlags() & 0x3000000) != 0 || msm2::abilitylock::Locked(*m.f->lock, 0x14, m.f->now);
+        return (m.f->inputHost->macroFlags() & 0x3000000) != 0 ||
+               msm2::abilitylock::Locked(*m.f->lock, 0x14, m.f->now) || m.f->inputHost->moverMode() == 2;
     }
     float TrackerSprintBonus() override {
         float v;
@@ -385,8 +387,8 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     }
     // 0x10a7a00, the melee drag: 0 while the hero health's melee hit count ([cache+0x98] +0x4c) is under
     // SharedHeroHealthConfig (SharedHeroConfig +0x880) MeleeMoveDragHitsMin, else MeleeMoveDragAmountMin..Max by where
-    // it lies in HitsMin..Max; Run subtracts it from the run maximum. The host hero takes no melee hits. STAND-IN until
-    // rn_cut hits / rn_shared drag show HitsMin > 0 (the class default; heroconfigshared.config leaves it).
+    // it lies in HitsMin..Max; Run subtracts it from the run maximum. The host hero takes no melee hits. Repaired
+    // post0005 takes: hits 0 and return 0 on all 2,433 calls; rn_shared drag's HitsMin = 1.95, HitsMax = 4.
     float RunSpeedCut() override { return 0.0f; }
 
     // RunStickEnv

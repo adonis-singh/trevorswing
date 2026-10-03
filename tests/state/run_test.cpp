@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <utility>
 
 #include "msm2/state_run.h"
 #include "tree.h"
@@ -145,6 +146,17 @@ struct Seq {
 
 struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   using Seq::Seq;
+  const RunDriver* driver = nullptr;  // RunSyncProc builds its local Action before the entry subscriptions.
+  const st::Node* updateInit = nullptr;
+
+  void processorMessage() {
+    // The message dispatcher is not a child of rn_send (that wrapper tail-calls it), so the processor is
+    // its following sibling. The dedicated run_paction replay checks its body; the driver takes its mover writes.
+    if (peek() && peek()->name() == "run_paction") {
+      const st::Node* p = kid("run_paction");
+      std::memcpy(mover, p->post_dump("mover").data(), 0x780);
+    }
+  }
 
   // RunStateEnv
   Vec3 MoverVelocity() override { return vec(kid("rn_movervel"), "v"); }
@@ -195,7 +207,11 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
     const st::Node* k = kid("rn_setphase");
     return k ? st::load<float>(k->post_dump("start")) : 0.0f;
   }
-  float GraphTime() override { return xmm0(kid("gm_graphphase")); }
+  float GraphTime() override {
+    // RunMotion's current-clip lookup is a pure read; the port reads the already supplied graph root.
+    if (peek() && peek()->name() == "rn_cliplookup") calls("rn_cliplookup");
+    return xmm0(kid("gm_graphphase"));
+  }
   bool GraphNearEnd() override { return call("rn_nearend"); }
   bool LayerLooping() override { return call("rn_gevent"); }
   bool GraphRunning() override {
@@ -383,6 +399,7 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
     member(m, 0xf877c628, a.sprinting), member(m, 0x955047ae, a.f34fBit2), member(m, 0x31b78a49, a.twist);
     member(m, 0xcb342342, a.cb342342);
     arg(m.size(), 13, "action members");
+    processorMessage();
   }
   const RunMomentumCfg& MomentumCfg() override {
     static const RunMomentumCfg none{};
@@ -417,6 +434,21 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   }
   void AimEnter(bool) override {}
   void SubscribeEnter() override {
+    if (driver) {
+      const Message m = message();
+      member(m, 0xc9a08f92, driver->f1e8), member(m, 0xc6d5613e, driver->f1f4);
+      member(m, 0xbcb74ebf, driver->direction), member(m, 0x8011f4c8, driver->gait);
+      member(m, 0xf877c628, driver->sprint), member(m, 0xcb86ef8f, driver->dir);
+      arg(m.size(), 6, "sync members");
+      // 0x13021a0 reads five of the six fields directly, without a send wrapper.
+      for (const uint32_t key : {0xc9a08f92u, 0xbcb74ebfu, 0x8011f4c8u, 0xf877c628u, 0xcb86ef8fu}) {
+        const st::Node* field = kid("rn_member");
+        if (field) arg(field->pre_regs().rdx, key, "sync read key");
+        const st::Node* read = kid("rn_read");
+        if (read && !desync) chk.eq_bytes(read->post_dump("v").first(m.at(key).size()), m.at(key),
+                                         "sync read value", on.frame);
+      }
+    }
     static constexpr uint64_t kHandlers[3] = {0x13065e8, 0x13065f4, 0x1306600};
     for (uint64_t h : kHandlers) {
       const st::Node* k = kid("rn_subscribe");
@@ -471,11 +503,15 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   bool Alerted() override { return slot(0x128) && mem<uint8_t>(alert, 0, "alert"); }
   bool CombatStance() override { return slot(0x2a8) && mem<int32_t>(stance, 0, "stance") == 2; }
   Vec3 MoverFacing() override { return st::load<Vec3>({mover, 0x780}, 0x680); }
-  float LookYaw() override { return xmm0(kid("rn_lookyaw")); }
+  float LookYaw() override {
+    // RunSendUpdate allocates its message before querying the aim, while the port supplies the composed message.
+    if (peek() && peek()->name() == "rn_msginit") updateInit = kid("rn_msginit");
+    return xmm0(kid("rn_lookyaw"));
+  }
   float LookPitch() override { return xmm0(kid("rn_lookpitch")); }
   void LookRefresh(bool) override { calls("rn_lookrefresh"); }
   void SendUpdate(const RunUpdate& u) override {
-    const st::Node* init = kid("rn_msginit");
+    const st::Node* init = updateInit ? std::exchange(updateInit, nullptr) : kid("rn_msginit");
     if (!init) return;
     arg(init->dump(0, "dir").has_value(), u.startDir != nullptr, "update start dir");
     if (u.startDir) argv(init->pre_dump("dir"), *u.startDir, "update start dir");
@@ -554,6 +590,7 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
     if (!kid("rn_send")) return;
     member(m, 0x3cb31d7d, yaw), member(m, 0x3ecc7218, pitch);
     arg(m.size(), 2, "look members");
+    processorMessage();
   }
   void GraphUpdate() override { calls("rn_graphupd"); }
   void SetCombatMode(uint8_t mode) override {
@@ -627,6 +664,11 @@ struct ProcReplay final : Seq, RunProcEnv {
   RunLayerInst* LayerInstance() override { return static_cast<RunLayerInst*>(inst(kid("rn_cliplookup"))); }
   float Dt() override { return xmm0(kid("rn_dt")); }
   float GraphVarF(uint32_t hash) override {
+    // vf29 reads this tag for an unused result before the float lookup (0x130178e).
+    if (hash == 0x2960a194 && peek() && peek()->name() == "rn_graphu") {
+      const st::Node* tag = kid("rn_graphu");
+      arg(tag->pre_regs().rdx, 0x10a1907e, "unused turn tag");
+    }
     const st::Node* k = kid("rn_graphvarf");
     if (!k) return 0.0f;
     arg(k->pre_regs().r8, hash, "graph float var hash");
@@ -740,8 +782,21 @@ struct ProcReplay final : Seq, RunProcEnv {
     argf(k->pre_regs().xmm_f(2), pitch, "head look pitch");
     argf(k->pre_regs().xmm_f(3), yawMax, "head look yaw max");
     argf(st::load<float>(k->pre_dump("args")), pitchMax, "head look pitch max");
-    *yawOut = st::load<float>(k->post_dump("y"));
-    *pitchOut = st::load<float>(k->post_dump("p"));
+    for (const st::Node* result : k->kids)
+      if (result->name() == "rn_headresult") {
+        *yawOut = st::load<float>(result->pre_dump("y"));
+        *pitchOut = st::load<float>(result->pre_dump("p"));
+        return;
+      }
+    // Older specs read the output pointers from stack slots the callee overwrites. Keep that recording gap a
+    // failed replay, while allowing the rest of the session to report its checks.
+    const auto y = k->dump(1, "y"), p = k->dump(1, "p");
+    if (!y || !p) {
+      fail("head-look output not recorded");
+      return;
+    }
+    *yawOut = st::load<float>(*y);
+    *pitchOut = st::load<float>(*p);
   }
   bool HasFootFx() override { return slot(0x318) != 0; }
   void FootFxParam(uint32_t param, uint32_t value) override {
@@ -886,6 +941,11 @@ int main(int argc, char** argv) {
     const auto run = [&](const char* hook, auto&& body) {
       for (const st::Node* on : tree.calls(hook)) {
         Count& c = counts[hook];
+        if ((on->name() == "run_dmotion" || on->name() == "run_denter") && !has_dump(*on, 0, "cache")) {
+          chk.eq_u32(0, 1, "recording lacks frame input dumps", on->frame);
+          c.skipped++;
+          continue;
+        }
         body(*on) ? c.n++ : c.skipped++;
       }
     };
@@ -949,6 +1009,7 @@ int main(int argc, char** argv) {
       const Vec3 dir = take_enter_dir(env.kids);
       const FrameIn fin(on);
       RunProc proc{};
+      env.driver = &d;
       RunEnter(d, proc, mv.m(), enter_data(on.pre_dump("data"), dir), fin.in, env);
       if (!env.done()) return false;
       chk.eq_bytes(bytes(d), on.post_dump("drv"), "enter driver", on.frame);
