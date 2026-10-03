@@ -279,3 +279,28 @@ gamepad12,vibration4 bytes; native Wine wrapper strips Guide0400, returns160
 for invalid GetState arguments,1167 disconnected, and disables motor writes
 while input is disabled. No input reader, packet/history synthesis or production
 no-op rumble is permitted. Independent installed-DLL CPU contract check follows.
+
+## 2026-10-04 00:42 — installed XInput ABI/service adapter
+
+`NativeXInputServices` borrows the current actual device snapshot (connected,
+enabled,16-byte raw state/packet) and requires a real motor-output callback.
+The pure adapter does not read SDL, create device history, revise the packet or
+edit GTA control/task state. Native GetState writes16 bytes only on success,
+strips Guide0400, returns160 for null/index arguments and1167 disconnected.
+Native SetState returns160 for index>=4,1167 disconnected and does not read its
+4-byte vibration input or submit motors while disabled. Enabled+connected uses
+the actual two16-bit motor speeds. Runtime owner/lifetime and actual SDL source
+stay lead-owned; boot import configuration stays ambient-owned.
+
+Installed GTAV proxy and Wine DLL exports independently confirm ordinal2=GetState,
+3=SetState. `native_xinput_oracle` executes original Wine wrappers2080/2210 with
+controlled device read/rumble/scan and OS lock/init/enable services; the wrappers
+are not replaced. Native state/status/guards/motor effects:100k cases/500k checks0,
+60,435 connected,33,334 disabled,19,328 invalid,5,264 null Get,40,302 Guide cases.
+Packet repeats/wrap, raw signed axes, full byte triggers and reserved bits are
+retained. This proves the ABI/adaptation with controlled services, not actual
+hardware, rumble or standalone input consumption. Native DLL and SDK SHA metadata
+are in `data/scratch/vehicle-runtime/control/xinput/source.sha256`; all14 independent
+MinGW SDK size/member assertions compile. Development log `xinput/dev.log`.
+The small `tse_native_xinput` target lets boot link this adapter without a
+vehicle→boot→vehicle cycle. Shared build and oracle are the next check.

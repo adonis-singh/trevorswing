@@ -12,6 +12,13 @@ target_link_libraries(tse_character PUBLIC tse_core msm2port)
 add_executable(tse_driving_retarget tests/driving_retarget.cpp)
 target_link_libraries(tse_driving_retarget PRIVATE tse_character)
 
+add_library(tse_native_xinput STATIC src/vehicle/native_xinput.cpp)
+target_include_directories(tse_native_xinput PUBLIC include)
+add_executable(tse_native_xinput_oracle tests/native_xinput_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_native_xinput_oracle PRIVATE tse_native_xinput)
+set(TSE_XINPUT_DLL "$ENV{HOME}/Games/prefixes/gta5/pfx/drive_c/windows/system32/xinput1_4.dll" CACHE FILEPATH "Installed XInput DLL for the native ABI oracle")
+add_test(NAME native_xinput_oracle COMMAND tse_native_xinput_oracle ${TSE_XINPUT_DLL})
+
 add_library(tse_physics STATIC src/physics/collision.cpp)
 target_link_libraries(tse_physics PUBLIC tse_core)
 
@@ -263,7 +270,7 @@ target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 # GTA's own boot steps translated (src/boot/boot.h): static initializers, files, game config, CPhysics init.
 add_library(tse_boot STATIC src/boot/boot.cpp src/boot/lifted.cpp src/boot/window_resources.cpp)
 target_include_directories(tse_boot PUBLIC src/boot)
-target_link_libraries(tse_boot PUBLIC tse_core tse_winemath tse_render)
+target_link_libraries(tse_boot PUBLIC tse_core tse_winemath tse_render tse_native_xinput)
 add_library(tse_traffic_boot STATIC src/traffic/boot_services.cpp)
 target_link_libraries(tse_traffic_boot PUBLIC tse_traffic tse_boot)
 add_library(tse_world_boot STATIC src/traffic/world_boot.cpp)

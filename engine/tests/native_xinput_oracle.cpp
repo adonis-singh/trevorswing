@@ -1,0 +1,139 @@
+// Installed Wine XINPUT1_4 wrappers with controlled device/OS services, not a live hardware claim.
+#include "tse/native_xinput.h"
+#include "../../tests/math/pe.h"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <vector>
+
+namespace {
+using namespace tse;
+std::array<NativeXInputSnapshot,4> devices;
+uint64_t controllerBase;
+struct MotorWrite {
+    uint32_t user;
+    NativeXInputVibration motors;
+};
+std::vector<MotorWrite> motors;
+uint64_t getCalls=0,scanCalls=0;
+
+struct Services final : NativeXInputServices {
+    NativeXInputSnapshot snapshot(uint32_t user) final { return devices.at(user); }
+    void rumble(uint32_t user,const NativeXInputVibration& vibration) final {
+        motors.push_back({user,vibration});
+    }
+} services;
+extern "C" uint32_t __attribute__((ms_abi)) nativeRead(uint32_t user,void* output) {
+    ++getCalls;
+    if(!devices.at(user).connected)return 0xc000009d;
+    std::memcpy(output,&devices[user].state,16);
+    return 0;
+}
+extern "C" void __attribute__((ms_abi)) nativeMotors(uint64_t controller,const void* input) {
+    const auto offset=controller-controllerBase;
+    if(offset%0x500 || offset/0x500>=4)std::abort();
+    NativeXInputVibration vibration;
+    std::memcpy(&vibration,input,4);
+    motors.push_back({uint32_t(offset/0x500),vibration});
+}
+extern "C" void __attribute__((ms_abi)) scan() { ++scanCalls; }
+extern "C" uint32_t __attribute__((ms_abi)) once(uint64_t,uint64_t,uint64_t,uint64_t) { return 1; }
+extern "C" void __attribute__((ms_abi)) lock(uint64_t) {}
+extern "C" uint32_t __attribute__((ms_abi)) wait(uint64_t,uint32_t) {
+    // Native SetState's enable event is process-wide; fixtures use the same state for all four devices.
+    return devices[0].enabled?258:0;
+}
+void jump(uint64_t address,uint64_t target) {
+    // Oracle-only device service boundary: roots2080/2210 remain the installed DLL's own instructions.
+    const uint8_t code[]{0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};
+    std::memcpy(reinterpret_cast<void*>(address),code,sizeof code);
+    std::memcpy(reinterpret_cast<void*>(address+2),&target,8);
+}
+bool equal(const std::vector<MotorWrite>& a,const std::vector<MotorWrite>& b) {
+    if(a.size()!=b.size())return false;
+    for(size_t i=0;i<a.size();++i)
+        if(a[i].user!=b[i].user || std::memcmp(&a[i].motors,&b[i].motors,4))return false;
+    return true;
+}
+}
+int main(int argc,char** argv) {
+    if(argc!=2 && argc!=3)return 2;
+    const uint64_t cases=argc==3?std::strtoull(argv[2],nullptr,10):100000;
+    if(!cases)return 2;
+    auto image=pe::map(argv[1]);
+    if(image.export_va("XInputGetState")!=image.va(0x2080) ||
+       image.export_va("XInputSetState")!=image.va(0x2210)) {
+        std::fprintf(stderr,"installed XInput version differs: audit its native service sites first\n");return 2;
+    }
+    // Four actual device records from the installed Wine wrapper (6080, stride500, handle+18).
+    controllerBase=image.va(0x6080);
+    jump(image.va(0x5ee0),reinterpret_cast<uint64_t>(&nativeRead));
+    jump(image.va(0x1770),reinterpret_cast<uint64_t>(&nativeMotors));
+    jump(image.va(0x5900),reinterpret_cast<uint64_t>(&scan));
+    *reinterpret_cast<uint8_t*>(image.va(0x6060))=0; // Wine debug channel disabled, not device state.
+    pe::bind_imports(image,[](const std::string& dll,const std::string& name)->uint64_t {
+        if(dll!="kernel32.dll")return 0;
+        if(name=="InitOnceExecuteOnce")return reinterpret_cast<uint64_t>(&once);
+        if(name=="EnterCriticalSection" || name=="LeaveCriticalSection")return reinterpret_cast<uint64_t>(&lock);
+        if(name=="WaitForSingleObject")return reinterpret_cast<uint64_t>(&wait);
+        return 0;
+    });
+    using Call=uint32_t(__attribute__((ms_abi)) *)(uint32_t,void*);
+    const auto get=reinterpret_cast<Call>(image.export_va("XInputGetState"));
+    const auto set=reinterpret_cast<Call>(image.export_va("XInputSetState"));
+    std::mt19937_64 random(0x20802210);
+    uint64_t checks=0,connected=0,disabled=0,invalid=0,nullGet=0,guide=0;
+    for(uint64_t i=0;i<cases;++i) {
+        const bool enabled=i%3!=0;
+        for(uint32_t u=0;u<4;++u) {
+            auto& d=devices[u];d.connected=(random()&3)!=0;d.enabled=enabled;
+            auto* bytes=reinterpret_cast<uint8_t*>(&d.state);
+            for(size_t n=0;n<sizeof d.state;++n)bytes[n]=uint8_t(random());
+            // Repeat unchanged packet samples and wraparound without any adapter clock synthesis.
+            if(i%7==0)d.state.packet=0xffffffff;
+            if(i%11==0)d.state.gamepad.leftX=-32768;
+            if(i%13==0)d.state.gamepad.rightY=32767;
+            const uint64_t handle=d.connected?uint64_t(u+1):0;
+            std::memcpy(reinterpret_cast<void*>(controllerBase+u*0x500+0x18),&handle,8);
+        }
+        const uint32_t user=i%17==0?0xffffffff:i%7==0?4:uint32_t(random()&3);
+        const bool null=i%19==0;
+        std::array<uint8_t,48> output;
+        for(auto& byte:output)byte=uint8_t(random());
+        const auto before=output;
+        const auto expectedReturn=get(user,null?nullptr:output.data()+17);
+        const auto expected=output;output=before;
+        const auto got=nativeXInputGetState(services,user,null?nullptr:output.data()+17);
+        checks+=2;
+        if(got!=expectedReturn || output!=expected) {
+            std::fprintf(stderr,"GetState case%llu user%u return%u/%u bytes%d\n",
+                (unsigned long long)i,user,got,expectedReturn,output==expected);return 1;
+        }
+        if(null)++nullGet;
+        if(user>=4)++invalid;
+        else {
+            connected+=devices[user].connected;
+            guide+=(devices[user].state.gamepad.buttons&0x400)!=0;
+        }
+        NativeXInputVibration input{uint16_t(random()),uint16_t(random())};
+        const auto inputBefore=input;
+        // SetState must not read NULL while disconnected or disabled. Enabled+connected NULL is undefined.
+        const bool nullSet=i%23==0 && (user>=4 || !devices[user].connected || !enabled);
+        motors.clear();
+        const auto expectedSet=set(user,nullSet?nullptr:&input);
+        const auto expectedMotors=motors;motors.clear();
+        const auto gotSet=nativeXInputSetState(services,user,nullSet?nullptr:&input);
+        checks+=3;
+        if(gotSet!=expectedSet || !equal(motors,expectedMotors) || std::memcmp(&input,&inputBefore,4)) {
+            std::fprintf(stderr,"SetState case%llu user%u return%u/%u motors%zu/%zu\n",
+                (unsigned long long)i,user,gotSet,expectedSet,motors.size(),expectedMotors.size());return 1;
+        }
+        disabled+=!enabled;
+    }
+    std::printf("native_xinput_oracle: %llu cases/%llu state,return,guard,motor checks0;connected%llu disabled%llu invalid%llu null%llu guide%llu;backendreads%llu scans%llu PASS\n",
+        (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)connected,
+        (unsigned long long)disabled,(unsigned long long)invalid,(unsigned long long)nullGet,
+        (unsigned long long)guide,(unsigned long long)getCalls,(unsigned long long)scanCalls);
+}
