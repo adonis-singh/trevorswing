@@ -631,3 +631,31 @@ fixes playback selection to the newest positive-weight Layer0 instance without
 baked lookup, recording actual class/handle/weight separately from requested
 Current fields. Fresh numeric reader verification belongs to harness; existing
 velocity695/pitch690 failures remain. No camera history or physics approximation.
+
+
+### 2026-10-03 19:40 — actual native Game render exposes held Run
+
+Shared f0316075b actual Peter/Miles180-row Idle/Run/stop scripts,6 PNGs each;
+cache excludes clips.tsc. Native draws10/13 on rows30/60/90/120/150,same-frame
+source gates and actual positive-weight played handles pass. Correct playing is
+179 per hero (requested Current can be weight0 while predecessor renders).
+Viewed12-frame scratch/lead/game-native/render/sheet.jpg: characters translate
+with arms held out and no running leg cycle,then Idle; first VM frame empty.
+VisualFAIL,no Feel/READY. Full native pose/graph/CSV and exact binary/input hashes
+in scratch/lead/game-native/render/{peter,miles}/invocation.json.
+
+Run makes Move at30,Walk_ToJog76742f5b at32; handle3 stays through122,
+non-loop phase1,time0.033333335 after34. No repeated graph reset. Native
+32580f0 probes then checks28d7b40; HostRun currently returns class presence and
+ClipReady=true. GraphRunning=true also lacks the real grapha0/a8 masks.
+Anim-blend found missing kAwareness tag5398d53b required by the installed
+Walk_ToJog group; native OmniAwareness vf7 initializes it. Lead owns Run adapter
+repair; anim-blend owns exact probe API and actor component initialization.
+Do not add a tag only to force this group or label numeric playing as visual PASS.
+
+Shared e87ff3a94 --frames-from ROW defaults0; with --frames-every1 image names
+retain actual rows,all physics/CSV remain full script. Harness actual Swing668
+render completes58 images/nativeDraw10/playing58,prior pose exact; velocity695
+17/57 and pitch69029/58 still FAIL. Viewed harness sheet exposes dropped camera
+roll: Game.view sends eye/target only,renderer uses world up. Lead Game/log
+native up-axis feed and renderer-owner basis fix now claimed. No repeat/READY.

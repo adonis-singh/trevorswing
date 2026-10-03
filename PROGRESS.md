@@ -918,6 +918,16 @@ existing manager1.4M/0, fresh installed entry414/3726/0; live manager hosting op
 2026-10-03 19:30 engine-render: sharedf0316075b actual persistent GTA Renderer passes12 native Peter/Miles current/prior graph-pose frames (10/13 suit meshes), asynchronous presentation, resize and hero replacement; Vulkan validation clean. Viewed8-frame scratch/engine-render/native-scene/sheet3.jpg: both heroes crouch/raise one arm over a sunny/dusk downtown roof. Native suit graphs, skin/deferred/SSS, GTA key/local/environment/shadow receiver and HDR/depth before fog/post are wired; independent6-frame external comparison589824 words/0. Diagnostic placement only, no Feel. Warm presentation305–413ms with validation, first-use/resize stalls remain; performance, cloth/web draw and forward/fur paths still open. docs/log/engine-render.md.
 
 
+2026-10-03 19:40 lead: actual Game f0316075b Peter/Miles180 rows,6 PNGs each
+with no clips.tsc. Native draws10/13 on rows30/60/90/120/150; same-frame source,
+played handle/positive weight and finite234/240-joint poses pass. Viewed12-frame
+scratch/lead/game-native/render/sheet.jpg: both translate with arms out and no
+Run leg cycle,then Idle; first VM frame empty. VisualFAIL,no READY. Single
+Walk_ToJog request stays phase1/time1/30s; unresolved clip availability/ready and
+actor tag initialization are under repair. Numeric playing does not prove feel.
+Shared e87ff3a94 adds --frames-from ROW (default0), preserving all scripted
+physics/CSV while rendering only requested rows; Linux/Windows PASS.
+
 2026-10-03 20:00 engine-render: shared92be97d53 passes12 native Peter/Miles render frames, validation clean, zero warm/resize native pipeline builds or texture uploads; eight snapshot PNGs unchanged. Viewed12-frame native-scene/live/sheet.jpg includes actual single-sample live frames. Resize4.9s→0.31s in validation run. Completed30-frame1280x720 throughput without validation: Peter27.04ms, Miles33.99ms, three warmups excluded; diagnostic fixed rooftop, not gameplay/Feel. Actual Game held Run pose remains visual FAIL under lead/anim-blend investigation. Shader-source index and camera-up feed are next.
 
 
