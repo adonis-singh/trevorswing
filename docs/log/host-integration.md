@@ -94,3 +94,12 @@ Readback defect found: injection already uses vehicle59/60/71/72/76/75, but read
 controls (a25fccb26 queued); injection policy is unchanged. Prior drive091037 and held-pad probes091934/
 092639 showed the same RT-only/Y-exit symptom before this task; exit13's successful driving used one
 continuous pad. No driving fix claimed pending actual controls/seat/engine and restart comparison.
+
+## 2026-10-03 20:50 — Camera check correction
+
+The first state-mapped audit139/61/121 included a metric error: constant logged pitch/yaw(-1.151,148.491)
+produces8.54e-7deg from acos(dot(f,f)), although the vectors are identical. I initially misread the rounded
+position0.1 as a view change; corrected on board. Read-only atan2(norm(cross),dot), no tolerance change,
+leaves charge1/cancel61/unwind61 failures. Charge's sole failure is entry cut0.06m vsnative0.016m.
+Cancel/unwind have real GTA handback view changes. The checker is harness-owned; no production edit by me.
+Reports scratch/host-integration/charge-{mapped,stable-angle}-checks.json. Feel still pending.
