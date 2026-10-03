@@ -134,9 +134,10 @@ int main(int argc,char** argv) {
             parts->Advance(current.model,placement,1/60.f,std::nullopt,{},&placement);
             NativeCharacter character{&rig,&current,&previous,actor,priorActor,&look,1/60.f};
             character.suit=parts.get();
-            const std::array<msm2::Vec3,4> ropePoints{{{feet.x+.4f,feet.z+1.2f,-feet.y},
-                {feet.x+1,feet.z+2,-feet.y-.5f},{feet.x+1.4f,feet.z+3,-feet.y-1},
-                {feet.x+2,feet.z+4,-feet.y-1.5f}}};
+            const float ropeX=frame==1?116.f:feet.x; // unchanged native key on1; explicit rebuilds on2..4
+            const std::array<msm2::Vec3,4> ropePoints{{{ropeX+.4f,feet.z+1.2f,-feet.y},
+                {ropeX+1,feet.z+2,-feet.y-.5f},{ropeX+1.4f,feet.z+3,-feet.y-1},
+                {ropeX+2,feet.z+4,-feet.y-1.5f}}};
             const NativeWeb web{0x10001,ropePoints,webLook?webLook->innerRadius:0,webLook?webLook->tileDistance:0,false};
             if(webs&&frame!=5)character.webs={&web,1}; // fixture release, no synthetic traversal input
             Camera camera{{feet.x+2.8f,feet.y-4.2f,feet.z+1.8f},{feet.x,feet.y,feet.z+.8f},45,512,288};
@@ -167,12 +168,15 @@ int main(int argc,char** argv) {
             }
             if(!stats.nativeCharacterDraws)throw std::runtime_error("native renderer: native meshes not recorded");
             if(stats.nativeWebDraws!=uint32_t(webs&&frame!=5))throw std::runtime_error("native renderer: web draw/source gate");
+            if(stats.nativeWebRebuilds!=uint32_t(webs&&frame!=1&&frame!=5)||
+               stats.nativeWebHistoryDraws!=uint32_t(webs&&frame>=2&&frame!=5))
+                throw std::runtime_error("native renderer: web cache/prior/release/hero lifetime");
             if(frame&&stats.nativePipelineBuilds)throw std::runtime_error("native renderer: warm/resize frame rebuilt native pipelines");
             if(frame&&stats.nativeTextureUploads)throw std::runtime_error("native renderer: warm/resize frame uploaded static native textures");
             if(stats.sceneSamples!=(presented?1u:8u)||stats.obscuranceSteps!=(presented?1u:32u))
                 throw std::runtime_error("native renderer: live/snapshot sampling policy");
             ++frames;
-            std::printf("%s frame%u: native meshes%u/webs%u, world lights%u+%u, native pipeline builds%llu/textures%llu, buffers%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,stats.nativeWebDraws,
+            std::printf("%s frame%u: native meshes%u/webs%u/rebuilds%u/prior%u, world lights%u+%u, native pipeline builds%llu/textures%llu, buffers%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,stats.nativeWebDraws,stats.nativeWebRebuilds,stats.nativeWebHistoryDraws,
                         stats.lights,stats.lodLights,static_cast<unsigned long long>(stats.nativePipelineBuilds),
                         static_cast<unsigned long long>(stats.nativeTextureUploads),
                         static_cast<unsigned long long>(stats.nativeBufferAllocations),stats.sceneSamples,stats.obscuranceSteps,

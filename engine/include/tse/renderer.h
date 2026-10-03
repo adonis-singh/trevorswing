@@ -38,6 +38,7 @@ struct RenderStats {
     uint64_t nativeBufferAllocations = 0;  // transient host buffers acquired from driver, after fence-safe recycling
     uint32_t sceneSamples = 0, obscuranceSteps = 0;  // present:1/1; snapshot render:8/32
     uint32_t nativeWebDraws = 0;  // native procedural core meshes actually recorded this frame
+    uint32_t nativeWebRebuilds = 0, nativeWebHistoryDraws = 0;  // native key misses/prior streams this draw
 };
 
 // Immutable native rope snapshot for this frame (MSM2 world axes). Identity is

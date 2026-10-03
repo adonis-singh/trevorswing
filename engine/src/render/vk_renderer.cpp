@@ -376,6 +376,7 @@ struct Renderer::Impl {
     };
     std::unordered_map<uint32_t,NativeRopeMesh> nativeRopeMeshes;
     uint64_t nativeRopeSourceAsset=0;
+    uint32_t nativeWebRebuilds=0,nativeWebHistoryDraws=0;
     std::vector<vk::NativeMeshDraw> nativeWebDraws;
     std::optional<Camera> previousCamera;
     VkImageView nativeAoView = VK_NULL_HANDLE;
@@ -1280,6 +1281,7 @@ struct Renderer::Impl {
         nativeInput.materials=std::move(records.materials);nativeInput.objects=std::move(records.objects);
         nativeInput.dynamics=std::move(records.dynamics);
         nativeWebDraws.clear();
+        nativeWebRebuilds=0;nativeWebHistoryDraws=0;
         if(nativeRopeSourceAsset!=character.rig->AssetId()) {
             nativeRopeMeshes.clear();nativeRopeSourceAsset=character.rig->AssetId();
         }
@@ -1310,9 +1312,11 @@ struct Renderer::Impl {
                                                       web.tileDistance,web.linear,retained.tube.idx.empty()?nullptr:&history);
                     retained.points.assign(web.points.begin(),web.points.end());
                     retained.mesh=Msm2Mesh(retained.tube);
+                    ++nativeWebRebuilds;
                 }
                 const auto& tube=retained.tube;
                 if(tube.idx.empty())continue;
+                nativeWebHistoryDraws+=!tube.previousVerts.empty();
                 auto matrix=Msm2Matrix{1,0,0,0,0,1,0,0,0,0,1,0,tube.center.x,tube.center.y,tube.center.z,1};
                 Msm2SceneObject object{};msm2InitSceneObject(object,matrix);
                 msm2::ledge::CurveXform placement{};std::memcpy(&placement,object.data(),128);
@@ -2514,7 +2518,8 @@ struct Renderer::Impl {
                 (nativePrograms?nativePrograms->stats().pipelineBuilds:0)-nativeBuildsBefore,
                 (nativePrograms?nativePrograms->stats().imageUploads:0)-nativeTexturesBefore,
                 (nativePrograms?nativePrograms->stats().hostBufferAllocations:0)-nativeBuffersBefore,
-                sceneSamples,obscuranceSteps,character?uint32_t(nativeWebDraws.size()):0};
+                sceneSamples,obscuranceSteps,character?uint32_t(nativeWebDraws.size()):0,
+                character?nativeWebRebuilds:0,character?nativeWebHistoryDraws:0};
         return lastStats;
     }
 };
