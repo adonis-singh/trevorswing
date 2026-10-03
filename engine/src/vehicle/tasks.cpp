@@ -61,6 +61,15 @@ uint32_t enterFrame(uint64_t rsp, uint64_t task) {
 uint32_t enterSignals(uint64_t rsp, uint64_t task) {
     return f165d590::enterSignals(rsp, reinterpret_cast<const void*>(task));
 }
+uint32_t exitPre(uint64_t rsp, uint64_t task) {
+    return f165d590::exitPre(rsp, reinterpret_cast<const void*>(task));
+}
+uint32_t exitPost(uint64_t rsp, uint64_t task) {
+    return f165d590::exitPost(rsp, reinterpret_cast<const void*>(task));
+}
+uint32_t exitSignals(uint64_t rsp, uint64_t task) {
+    return f165d590::exitSignals(rsp, reinterpret_cast<const void*>(task));
+}
 uint32_t exitDecision(uint64_t rsp, uint64_t task, uint64_t ped) {
     return f164fa10::exitDecision(rsp, reinterpret_cast<const void*>(task),
                                  reinterpret_cast<const void*>(ped));

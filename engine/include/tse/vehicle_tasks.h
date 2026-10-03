@@ -38,6 +38,10 @@ uint32_t enterPre(uint64_t rsp, uint64_t task);      // 165d590, vf+a8
 uint32_t enterPost(uint64_t rsp, uint64_t task);     // 166e2f0, vf+b0
 uint32_t enterFrame(uint64_t rsp, uint64_t task);    // 1670b10, vf+f0
 uint32_t enterSignals(uint64_t rsp, uint64_t task);  // 1670bd0, vf+118
+// Exit-task callbacks with the actual owning ped, seat/vehicle, current TLS and world state.
+uint32_t exitPre(uint64_t rsp, uint64_t task);       // 168e950, vf+a8
+uint32_t exitPost(uint64_t rsp, uint64_t task);      // 16952f0, vf+b0
+uint32_t exitSignals(uint64_t rsp, uint64_t task);   // 1695d20, vf+118
 // Native164fa10 in-vehicle decision: returns the native integer code and may update task+144/+14c.
 // task is the actual current in-vehicle task, ped its owning ped; consumes native control/history/world state.
 // Captured exit-history branches only; an unobserved request path fails explicitly rather than forcing exit.
