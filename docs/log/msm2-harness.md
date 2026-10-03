@@ -4,9 +4,11 @@
 
 - Ten Sol/xhigh owners; msm2-harness alone writes hooks/specs/captures and owns native Peter/Miles
   comparisons/pinned verification. No domain implementation duplication. Source trees remain intact.
-- All current captures/render/verifier jobs finished and both games free. Sole live job is daily
-  harness-rec bash610260,parent610222,waitingOct4/00:05; verify PID before any restart. Root/owner
-  STOP/DONE aware. Keep primary clean/synced; commit its resulting tests/testset.txt through merge.sh.
+- Repaired daily record started Oct4/00:05 (scheduler610260, child1698001), currently msm2b.
+  One STOP-aware harness-verify14 waiter1652002 audits/pins the new completed set only.
+  Both GTA calibration and frozen mixed lifecycle finished; GTA locks free and units
+  inactive. The next camera fix/relevant capture request remains host-integration-owned. Verify exact PIDs/locks before starting duplicates. Commit the daily
+  resulting tests/testset.txt through this branch/merge.sh when it publishes.
 - Full2769-hook union includes same-call Jump vf26 inputs; installed bounded-emission DLL passes7012 pointer/alignment posts,
   1004 changing-memory pairs plus24 owned emissions/restart reset. anim_emit owner budget12 per
   Swing OnEnter, dynamic entries/commands fail closed above bounds. Next natural Swing only.
@@ -1082,3 +1084,74 @@ with all replay and once checks. No old-suite rerun. Structural audit of frozen
 set32 paths PASS; own process-tree STOP check PASS. Only daily610260(wait00:05)
 and this waiting unit remain live. Primary tests/testset.txt must still be
 committed through its own branch after nightly publication.
+
+## 2026-10-04 00:10 — Actual raw-device and plugin-consumer timing
+
+The peer's earlier frontend-Y=0 claim was a decimal-versus-hex CSV parsing error.
+Frozen exit-device-clock-1003 remains unchanged: raw recorder Y rows0..11/312..323
+are consumed by native vehicle logic and plugin readPad at1..12/313..324. The runner
+now uses two explicit clocks, script_at_game_frame N and padscript_device N+1; command
+semantics, game controls and task selection are unchanged. No hidden source shift.
+
+Published9cb877262 includes external camera entry plus actual input_dt/pad_rx/pad_ry
+telemetry, available while GTA or the host owns movement. New bounded calibration
+input-consumption-1004 uses306 rows with independent A/B/RT/LT and both stick axes,
+and exact authored dt0.015625/0.03125. RawN3805, consumerN3806. All306 raw rows,
+all306 actual plugin-control/dt rows and34 active-host dt rows match exactly;633
+recorded polls,0 missing/mismatching rows and no software control75 writes. State
+counts272 GTA/13 Jump/21 Swing. CoreSHA1e3e07f0b533341f937cde012584348b307d01c6d;
+scriptSHAb20bef90e89472bd496792e553b5202d2f855c8c5a577e8cbc054c27aae7ffc0.
+
+Viewed nine-frame sheet:Trevor steps,jumps/cancels,then stands in Legion Square.
+There are37 falling-flag rows95..131 (Swing then GTA),zero ragdoll; final upright/on
+foot. This proves input/dt consumption only, not acceptable traversal or landing.
+Exact script/CSV/TSREC001/events/movie/sheet/source hashes and phase-audit.json under
+data/recordings/gta/input-consumption-1004. Capture/auditor in ignored scratch.
+
+Frozen peer mixed contract (420 charge/90 walk/192 enter/210 drive/252 exit) is now
+authorized by the passing phase proof. It retains authored pad hashes and rawN/
+consumerN+1 separately each phase, requires actual native2s upright returns, and
+uses natural GTA entry/exit without task fallback. No-shake diagnostic explicitly
+queries/stops gameplay shake; old shake baseline remains unchanged. RawFollow and
+actual next-row rendered camera sources are audited separately. No READY without
+an MSM2 reference and every acceptance gate.
+
+## 2026-10-04 00:16 — Frozen natural charge/walk/drive/exit lifecycle
+
+On the same published9cb877262/coree3e07f0b533341f937cde012584348b307d01c6d,
+phase1-device-1004 completes all five frozen pads:420 charge,90 walk,192 enter,
+210 drive,252 exit. All1164 recorder device rows and actual plugin input/dt rows
+match at explicit rawN/consumerN+1; no missing rows or software control75 writes.
+The authored pad bytes/SHA hashes remain identical to device-phase1-contract.json.
+CSV dt comparison respects its six-decimal output; the preceding calibration's
+two exact binary dt values independently proved the actual consumption phase.
+
+Natural charge holds138 frames,Jump54/Fall57,lands at charge row291 and returns
+to GTA. It rises49.9999m,walks1.0606m,enters the nearby Sultan,drives33.0878m
+(max15.1065m/s),and exits with native Y. No forced traversal/task entry or exit.
+Post-charge and post-exit sampled native upright windows cover2211/2137ms; full
+CSV has zero ragdoll and one falling flag on the hand-back row. Basic animation
+244/249,root step24.3deg,landing/voice/full2s-window checks pass.
+
+Camera acceptance fails:the unchanged rawFollow comparator reports three rows.
+A separate actual shown-view audit reads next-row GET_FINAL_RENDERED_CAM data:entry
+3353/3354 cuts0.001389/0.003332m are within0.016m;charge-to-Jump3492 cut0.795802m
+exceeds0.24m. Fall-to-GTA3602/3603 cuts are within the recorded cap. No limits or
+source checks were changed/masked. Explicit no-shake diagnostic queried/stopped
+gameplay shake; frozen active-shake baseline retained. Host-integration ACKed the
+actual saved failure and owns the late camera cut investigation.
+
+Viewed the nine-frame whole-run sheet:crouch/stand,walk,Sultan drives,then native
+exit. Also viewed nine actual video frames across the initial charge:crouch,high
+jump,land,stand. The charge contact sheet is uniformly sampled video frames only;
+no native-row or SBS timing map is claimed. TSREC001/camera snapshots,CSV/bones,
+events,all five pads,video/sheets/lifecycle-audit.json live at
+data/recordings/gta/phase1-device-1004. No matching MSM2 reference,no READY.
+
+Daily Oct4/00:05 currently records the repaired union. The first abilities_ground,
+air_dodge and air_tricks sessions pass state checks; completed sessions stay in
+testset.new until final publication. Hero emission budget is correctly bounded:
+first two captures have144/48 paired emits(12 per12/4 entries),despite larger raw
+attempt counters. Ground has12 unreadable post command/header pairs;Dodge has0,
+handed to anim-blend. Jump vf26 body inputs769/450 captured. Run14 continues to
+wait for a completed corpus and then pins explicit paths/one published head once.
