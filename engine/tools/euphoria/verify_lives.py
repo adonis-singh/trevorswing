@@ -53,7 +53,7 @@ def write_json(path, value):
 
 
 def verify(build, lives, output, timeout):
-    binary = build / "engine/tse_nm_replay"
+    binary = build / "build/engine/tse_nm_replay"
     captures = plan(lives)
     output.mkdir(parents=True, exist_ok=False)
     manifest = {
@@ -140,7 +140,7 @@ def main():
     parser.add_argument("--timeout", type=float, default=240, help="seconds per call (default 240)")
     args = parser.parse_args()
     build, output = args.build.resolve(), args.output.resolve()
-    if build.parent != (REPO / "data/build-head").resolve() or not (build / "engine/tse_nm_replay").is_file():
+    if build.parent != (REPO / "data/build-head").resolve() or not (build / "build/engine/tse_nm_replay").is_file():
         parser.error("use a published data/build-head/<commit> with tse_nm_replay")
     if not output.is_relative_to((REPO / "data/scratch/euphoria").resolve()):
         parser.error("output must be below data/scratch/euphoria")
