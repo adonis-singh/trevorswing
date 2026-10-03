@@ -353,3 +353,11 @@ hook anim_ia_hascls 28cd810
   callers 1329a90-1329d6c
   pre  regs
   post regs
+# Pose/root interpreter resolves nonzero modifier IDs via 0x28b6680 (callers 0x2921f73/0x2937568).
+hook anim_modifier 28b6680
+  callers 2921f73-2921f74 2937568-2937569
+  pre id rcx 4
+  post obj rax 0x90
+hook anim_modifier_init 2940780
+  pre obj rcx 0x90
+  post obj @rcx 0x90

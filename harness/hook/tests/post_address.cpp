@@ -1,0 +1,90 @@
+// Exercises the production parser, MinHook stubs, shadow stack and recorder on overwritten pointers.
+#include "common.h"
+#include "MinHook.h"
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+
+uintptr_t g_image_base;
+std::string g_repo, g_hook_dir;
+void log(const char*, ...) {}
+[[noreturn]] void fatal(const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    exit(1);
+}
+void pad_on_frame(uint64_t, const uint8_t*, uint32_t) {}
+void scan_on_frame() {}
+void stall_on_frame(uint64_t) {}
+void watch_set(const Hook*, uint32_t) {}
+void watch_on_call(const Hook*, const Ctx&) {}
+
+extern "C" uint64_t overwritten_slots(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+                                       uint32_t*, uint32_t*);
+// Same Win64 output-pointer slots rn_headlook overwrites: entry rsp+0x30 and +0x38.
+asm(".text\n"
+    ".globl overwritten_slots\n"
+    "overwritten_slots:\n"
+    "mov 0x30(%rsp), %rax\n"
+    "mov 0x38(%rsp), %rdx\n"
+    "mov %ecx, (%rax)\n"
+    "add $1, %ecx\n"
+    "mov %ecx, (%rdx)\n"
+    "movq $0, 0x30(%rsp)\n"
+    "movq $0, 0x38(%rsp)\n"
+    "mov $73, %eax\n"
+    "ret\n");
+
+struct Cursor { uint32_t* output; };
+extern "C" __attribute__((noinline)) uint64_t nested(uint64_t tag, Cursor* cursor) {
+    uint32_t* output = cursor->output;
+    if (tag > 1) {
+        uint32_t child = 0;
+        Cursor inner{&child};
+        if (nested(tag - 1, &inner) != tag + 6 || child != tag - 1)
+            fatal("nested return/state changed");
+    }
+    if (output) *output = uint32_t(tag);
+    cursor->output = nullptr;
+    return tag + 7;
+}
+
+int main(int argc, char** argv) {
+    if (argc != 2) fatal("usage: post_address.exe <scratch Windows path>");
+    g_repo = argv[1];
+    g_image_base = (uintptr_t)GetModuleHandleA(nullptr);
+    if (MH_Initialize() != MH_OK) fatal("MinHook initialization failed");
+    const std::string spec = g_repo + "\\post.spec";
+    FILE* f = fopen(spec.c_str(), "w");
+    if (!f) fatal("cannot write spec");
+    fprintf(f, "hook slots %llx\n  pre tag reg:rcx 8\n"
+               "  post y entry:[rsp+0x30] 4\n  post p entry:[rsp+0x38] 4\n"
+               "  post stale [@rsp+0x30] 4\n",
+            (unsigned long long)((uintptr_t)&overwritten_slots - g_image_base));
+    for (int i = 0; i < 2; i++)
+        fprintf(f, "hook nested%d %llx\n  pre tag reg:rcx 8\n"
+                   "  post result entry:[rdx] 4\n  post stale [@rdx] 4\n"
+                   "  post invalid entry:[[rdx]] 4\n",
+                i, (unsigned long long)((uintptr_t)&nested - g_image_base));
+    fclose(f);
+    load_spec(spec);
+    rec_start("case");
+    double dt = 1.0 / 60;
+    on_frame_tick((const uint8_t*)&dt, sizeof(dt));
+    for (uint32_t i = 0; i < 1000; i++) {
+        uint32_t y = 0, p = 0;
+        if (overwritten_slots(i, 0, 0, 0, 0, &y, &p) != 73 || y != i || p != i + 1)
+            fatal("slot return/state changed");
+        uint32_t output = 0;
+        Cursor cursor{&output};
+        if (nested(3, &cursor) != 10 || output != 3)
+            fatal("chain return/state changed");
+    }
+    Cursor unreadable{nullptr};
+    if (nested(1, &unreadable) != 8) fatal("unreadable return changed");
+    rec_stop();
+    puts("PASS callee returns/state: 1000 slot calls, 3001 nested calls, two hooks at one address");
+}

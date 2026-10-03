@@ -9,6 +9,11 @@ builtin. All real `version.dll` exports are forwarded to `kernelbase` (`src/vers
 `VerInstallFile*` pair is stubbed. Initialisation only runs inside `Spider-Man2.exe` (the crash
 reporter in the same folder also imports version.dll).
 
+`make -C harness/hook check` tests the production parser, MinHook stubs, shadow stack and recorder under
+Wine on output-pointer slots overwritten by the callee, recursive pointer chains and two hooks sharing
+an address. Scratch stays in `data/scratch/msm2-harness/post-address`; it uses its own Wine prefix under
+`~/Games/prefixes/msm2-harness-tests` (or `WINEPREFIX` if set), without a game instance.
+
 Environment (set by `run-msm2.sh`):
 
 | Variable | Meaning |
@@ -40,6 +45,7 @@ must treat the hooks of one address as one group.
       post regs                      full register context at return
       pre  <label> <expr> <size>     <size> bytes at <expr> at entry
       post <label> <expr> <size>     <size> bytes at <expr> at return
+      post <label> entry:<expr> <size> resolve <expr> at entry, read <size> bytes at that saved address at return
       pre  <label> reg:<r>,<r>.. <size>  the listed registers' values (rcx 8 bytes, xmm1 16; size = their sum),
                                      e.g. arguments: `pre args reg:rcx,rdx,r8 24`; also as post
       dt   <expr> <size>             (frame hooks only) dt bytes for the FRAME record
@@ -62,6 +68,11 @@ Address expressions: `atom (('+'|'-') number)*` where an atom is a register (`rc
 (the register's value at function entry, for post dumps), `img` (runtime image base), or `[expr]`
 (read a u64 at expr). Numbers are C literals (`0x404`, `16`). Examples: `rcx+0x598`, `@rdx`,
 `[[rcx+0x10]]` (hero world matrix via the actor pointer), `img+0xc10e6e8`.
+
+`entry:<expr>` on a post dump preserves the whole evaluated address, including dereferences. Use it when
+the callee overwrites an output-pointer stack slot or changes a pointer chain; `[@rsp+0x30]` preserves rsp
+but still reads the stack slot at return. Saved addresses belong to each pending call, including nested
+calls and multiple hooks at one address. The pointed bytes are always read at return, not copied at entry.
 
 Post dumps work by rewriting the return address to a stub and keeping the real one on a per-thread
 shadow stack (`src/stubs.S`, `src/hooks.cpp`). xmm registers are only available through `regs` dumps.

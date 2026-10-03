@@ -13,6 +13,9 @@ OBJS = $(SRCS:src/%.cpp=$(OUT)/%.o) $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o) $(OUT)
 $(OUT)/version.dll: $(OBJS) src/version.def
 	$(CXX) $(LDFLAGS) -o $@ $(OBJS) src/version.def -lws2_32
 
+$(OUT)/post_address.exe: tests/post_address.cpp $(OUT)/hooks.o $(OUT)/recorder.o $(OUT)/stubs.o $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o)
+	$(CXX) $(CXXFLAGS) -static -static-libgcc -static-libstdc++ -o $@ $^
+
 $(OUT)/%.o: src/%.cpp src/common.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -32,4 +35,7 @@ install: $(OUT)/version.dll
 clean:
 	rm -rf $(OUT)
 
-.PHONY: install clean
+check: $(OUT)/post_address.exe
+	python3 tests/post_address.py
+
+.PHONY: install clean check

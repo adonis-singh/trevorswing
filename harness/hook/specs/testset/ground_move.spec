@@ -719,8 +719,9 @@ hook rn_headlook 1459690
   callers 12ff6f0-130a500
   pre  regs
   pre  args   rsp+0x28 0x18
-  post y      [@rsp+0x30] 4
-  post p      [@rsp+0x38] 4
+  # 0x1459729..0x1459761 overwrite these incoming output-pointer slots with clamp floats.
+  post y      entry:[rsp+0x30] 4
+  post p      entry:[rsp+0x38] 4
 hook rn_fxparam 325e780
   callers 12ff6f0-130a500
   pre  regs

@@ -127,7 +127,8 @@ void rec_frame(uint64_t frame, const uint8_t* dt, uint32_t dt_len) {
     LeaveCriticalSection(&g_cs);
 }
 
-void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const Ctx& entry) {
+void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const Ctx& entry,
+              const std::vector<SavedAddress>* saved) {
     EnterCriticalSection(&g_cs);
     if (g_active) {
         begin(kCall);
@@ -164,7 +165,15 @@ void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const 
                 continue;
             }
             uint64_t a = 0;
-            bool ok = eval_expr(*d.expr, cur, entry, &a) && readable(a, d.size);
+            bool ok = false;
+            if (d.entry_addr) {
+                if (saved)
+                    for (const SavedAddress& s : *saved)
+                        if (s.id == d.id) { a = s.addr; ok = s.ok; break; }
+            } else {
+                ok = eval_expr(*d.expr, cur, entry, &a);
+            }
+            ok = ok && readable(a, d.size);
             put((uint8_t)ok);
             put((uint8_t)0);
             put(ok ? d.size : 0u);

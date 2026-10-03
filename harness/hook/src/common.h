@@ -30,6 +30,7 @@ struct Dump {
     uint32_t size;
     std::string label, expr_text;
     std::vector<Term>* expr;
+    bool entry_addr;  // post entry:<expr>: resolve the address before the callee changes pointed memory
     std::vector<std::pair<uint16_t, uint8_t>> regs;  // kind 2: (offset in Ctx, bytes) per listed register
 };
 
@@ -61,7 +62,13 @@ uint64_t rec_stop();                          // returns frames recorded
 bool rec_active();
 void rec_hookdef(const Hook& h);
 void rec_frame(uint64_t frame, const uint8_t* dt, uint32_t dt_len);
-void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const Ctx& entry);
+struct SavedAddress {
+    uint16_t id;
+    bool ok;
+    uint64_t addr;
+};
+void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const Ctx& entry,
+              const std::vector<SavedAddress>* saved = nullptr);
 struct PadState;
 void rec_pad(uint64_t frame, uint32_t source, const PadState& p, uint32_t polls);
 

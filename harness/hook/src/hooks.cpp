@@ -154,6 +154,7 @@ struct Pending {
     uint64_t seq[kMaxPerAddress];
     uint64_t ret;
     Ctx entry;
+    std::vector<SavedAddress>* saved;  // allocated once per shadow depth, only for entry-address dumps
 };
 struct Shadow {
     int n;
@@ -304,9 +305,17 @@ extern "C" void* ts_on_pre(Hook* first, Ctx* c) {
             p->n = 0;
             p->entry = *c;
             p->ret = *ret;
+            if (p->saved) p->saved->clear();
         }
         p->hook[p->n] = h;
         p->seq[p->n++] = seq;
+        for (const Dump& d : h->dumps) {
+            if (!d.entry_addr) continue;
+            if (!p->saved) p->saved = new std::vector<SavedAddress>();
+            uint64_t addr = 0;
+            bool ok = eval_expr(*d.expr, *c, *c, &addr);
+            p->saved->push_back({d.id, ok, addr});
+        }
     }
     if (p) *ret = (uint64_t)&ts_exit;
     return first->trampoline;
@@ -317,7 +326,7 @@ extern "C" uint64_t ts_on_post(Ctx* c) {
     if (s->n == 0) fatal("shadow stack underflow");
     Pending& p = s->e[--s->n];
     if (rec_active())
-        for (int i = 0; i < p.n; i++) rec_call(*p.hook[i], 1, p.seq[i], *c, p.entry);
+        for (int i = 0; i < p.n; i++) rec_call(*p.hook[i], 1, p.seq[i], *c, p.entry, p.saved);
     return p.ret;
 }
 
@@ -436,7 +445,10 @@ int load_spec(const std::string& path) {
                     if (w == "dt" || total != d.size)
                         fatal("%s:%d: register list is %u bytes, size says %u", path.c_str(), lineno, total, d.size);
                 } else {
-                    d.expr = parse_expr(d.expr_text);
+                    d.entry_addr = d.expr_text.compare(0, 6, "entry:") == 0;
+                    if (d.entry_addr && w != "post")
+                        fatal("%s:%d: entry: address requires a post dump", path.c_str(), lineno);
+                    d.expr = parse_expr(d.entry_addr ? d.expr_text.substr(6) : d.expr_text);
                 }
                 if (w == "dt") {
                     if (!h->frame || d.size > 64) fatal("%s:%d: dt needs a frame hook and size <= 64", path.c_str(), lineno);
