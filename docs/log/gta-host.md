@@ -3,15 +3,20 @@
 GTA side: the in-game harness (gta/harness), the plugin's control channel and per-frame log (gta/plugin/src/main.cpp),
 the demo scripts and the GTA reference recordings for the exit video.
 
-## Handoff (Codex, 2026-10-03 11:04)
+## Handoff (Codex, 2026-10-03 11:17)
 
-- Clean Cursor handoff preserved; the redundant limits commit 0436fca6 dropped as already applied when rebasing on main.
-- Swing-host owns the air callback/driver exit ordering repair. No plugin edits here.
-- Recovered reset2 at `data/gta/sessions/sbs_reset-20261003-062534` completed; evidence below. The same-plugin
-  clean/charge/after comparison is detached in tmux `gta-host-reset`, launcher `data/scratch/gta-host/reset/repeat.sh`,
-  log `data/scratch/gta-host/reset/repeat.log`. It owns gta5 through session.py, not gta5b. Check PID and owner before reuse.
-- Next: compare the two rt140 runs through the complete window, inspect sheets/checks; then replay the exit path
-  from a pinned build-head. Exit pose gap needs clip weights from anim-blend (requested on board).
+- Session provenance merged as 60662121 (branch 0d22c02f): session.json now retains built plugin commit + core SHA1.
+- Reset claim closed: same-plugin `rt140 clean :: charge_jump :: rt140 after` in
+  `data/gta/sessions/reset_compare-20261003-110203`, 6d733c32 / core 7de2c52a0967. Both checks + sbs_diff pass,
+  420 states/classes equal, max position delta 6.3 cm; both nine-frame sheets inspected. See reset_result.json.
+- gta5 released; tmux gta-host-reset/gta-host-exit/gta-host-exit-render finished. No game or render owned now.
+- Exit diagnostic complete on pinned build-head 6d733c32, same clean take. 420 states/classes equal, max pivot
+  7.2 cm. Main launcher rendered successfully; worktree launcher failed metadata relative_to(ROOT).
+  Handed the one-line shared-data path fix to sidebyside; do not redo the engine frames.
+- Anim-blend has the transient pose-gap/timing evidence below; native hero/ground movement integration and
+  vehicles are other active claims. Full exit13 driving replay waits on those plus the open driving decision.
+- Next useful work: after those interfaces land, rerun the existing exit pipeline against their shared head and
+  regenerate the GTA reference if its player control changed. GTA remains the oracle, Peter/Miles the final player.
 
 ## 2026-10-01
 
@@ -393,3 +398,31 @@ constructor, so Host::restart (on every `padscript`) rebuilds the traversal; it 
   and descends. At 204 the camera is visibly close to his back.
 - session.py now retains its built plugin commit and full core SHA1 in session.json after boot, for oracle
   provenance without searching launcher stdout. Python compilation passes.
+
+## 10-03 11:10 Reset repeat and same-build engine diagnostic
+
+- GTA session `reset_compare-20261003-110203`, source 6d733c32, core 7de2c52a0967:
+  clean rt140, charge_jump, after rt140. The two rt140 runs use the same plugin, input/dt, seed and InitAnim RNG.
+  420/420 states and graph classes equal, every host_dt equal. Max position difference 0.062667 m at 419;
+  attach 141 = (303.2831,-62.0665,111.7288) clean / (303.2831,-62.0665,111.7221) after.
+- Both feelcheck and sbs_diff PASS; anim 318/327 both; root max 22.9 / 30.4 degrees; no camera/fall-speech/
+  landing/facing failures. Video repeats 0.07177 / 0.07857. Captured display latency 87.9 / 70.8 ms.
+  `reset_result.json` contains the full reports. This verifies the reset regression, not a new Feel acceptance.
+- Inspected both `clean/` and `after/sbs_peter_fall_rt140_reset_sheet.png` (nine mapped rows each): same roof
+  jump, downward web catch, upswing, release and descent. The recovered reset2 row204 camera failure does not recur.
+  No camera fix is claimed. Initial placement varies millimetres; this comparison is not a bit-exact port test.
+- Pinned standalone executable `data/build-head/6d733c323b0509e1388b6f3d1e3f93c00f2a5700/build/engine/tse_game`
+  replayed clean rt140 through 420 frames with render every frame. States AND graph classes agree on all rows:
+  Jump93, Fall114, Swing141, SwingRelease310, Fall372. Max position difference 0.0722 m (final row).
+- `sbs_peter_fall_rt140_engine.mp4`, `_engine_render.json`, `_engine_sheet.png` in the clean directory.
+  Host feelcheck PASS. The inspected sheet shows matching web arcs/releases; the engine's on-foot pose/camera and
+  outfit are still stand-ins, and its late fall pose differs. This is diagnostic only, not an exit acceptance.
+- Worktree render failed only at metadata writing: session.resolve() follows data to main, outside worktree ROOT.
+  Requested sidebyside fold in `str(Path("data") / lsrc.resolve().relative_to((ROOT / "data").resolve()))`.
+  Rerender with the main launcher succeeded. Existing engine frames were retained.
+- All-bone max is dominated by IK_L_Foot/IK_R_Foot helpers, so measured visible SKEL_ bones separately.
+  Comparing engine f to GTA f+1 reduces steady-body p90 at 255 from 9.7 to 1.2 mm, release324 from 165 to 9 mm,
+  release330 from 137 to 6 mm. Consistent with pose publication lag; no oracle comparison timing was changed.
+  Gaps remain at intro141-143 (~1.1 m), early release312 (~0.55 m), late fall419 (~0.40 m), even with that shift.
+  Engine fixed 1/60 ClipPlayer fades vs GtaClipSink startNow/blendIn+native-dt are a hypothesis to trace, not a fix.
+  `engine_peter_fall_rt140/pose_diag.json` and `pose_timing_diag.json` contain the measurements. Handed to anim-blend.
