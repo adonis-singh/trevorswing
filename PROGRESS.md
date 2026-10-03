@@ -1663,3 +1663,14 @@ assets resolve through their original store name hashes into the current821
 resource cache (83/83 identity audit);76sp references no longerhave their exact
 original memory source. Historical159-resource proof is retained. No boot,
 persistent world collision,Game ragdoll orFeel milestone is claimed.
+
+## 2026-10-04 01:25 — Native world entity callback routes
+
+World-population published7f4b18ca7 Linux/WindowsPASS; nine registered c7f entity callback proxies
+match native direct+actualboot each180k cases/85,338 tails/900k wholeCPU/heap/stack/callee/global checks0.
+Ten shared entity/registration/ped-count/callback tests PASS. Component history selection uses actual
+four-slot/sentinel/null gates; manager routing reuses existing original+translated1afe900 cached getter,
+including its guest stack writes. Other tail callees remain controlled in this boundary oracle; native
+root bytes unchanged and no runtime manager/actor snapshot is installed. Earlier seven-root60047-tail
+proof retained. Three callback roots and native world initialization/boot caller remain open; no live
+world frame or gameplay/Feel claim. Logs scratch/world-population/world-manager-callback-suite{,-detail}.log.

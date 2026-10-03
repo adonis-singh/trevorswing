@@ -293,3 +293,29 @@
   requested from ambient before editing; no captured table pointers are used as a runtime substitute.
 - Full native startup, actual world/frame handles, guarded initializers and model/path residency remain
   pending. No live population frame, complete physics frame, gameplay/Feel or row verification claim.
+
+
+## 2026-10-04 01:25: native registered entity callback composition
+
+- Published9b269ba00 seven previously absent c7f proxies:560/580/5a0/780/7a0/940/950. Direct and actual
+  boot each140k cases/60,047 virtual tails/700k completeCPU/heap/guest-stack/callee/global checks0;
+  legacy entity default+borrowed routes retained,6/6PASS. Callee return/argument effects are controlled,
+  not downstream entity-body verification. RIP-indirect native fixture jumps preserve all registers.
+  Evidence world-callback-suite{,-detail}.log and world-callback-pin.txt; original root bytes unchanged.
+- Published7f4b18ca75978a9d85325d484e44f5ae224664f8 extends the same recipe/API with c7f6b0 component
+  history selection and c7f350 manager routing. Nine roots direct+actualboot each180k cases/85,338
+  required tails/900k fullCPU/heap/stack/callee/global checks0;10/10 shared entity/registration/count/
+  callbacks testsPASS, Linux/WindowsPASS. The component selector preserves all four history slots,
+  sentinel12, null instance/slot gates and mandatory15dd0f0 tail. The manager wrapper reuses original
+  and canonical boot1afe900 cached-getter bodies, including their guest stack writes, then requires
+  1afe150. Cache-positive getter branch only; allocator branch remains existing boot owner evidence.
+- Actual canonical service scope and BootWorldFrame registered dispatch are exercised with complete
+  GPR/XMM inputs/outputs; no copied manager/helper implementation. Original proxy bodies untouched.
+  Five virtual plus two fixed tail targets are controlled in this boundary oracle, not runtime.
+  Current BootWorldFrame has11 void world roots and39 fullCPU roots, including these nine callbacks;
+  canonical vehicle provider and actual TEB lifetime remain unchanged. Recipe lift_world.sh has one
+  generated world_entity.inc and public WorldEntityCallback in existing traffic service translation.
+- Exact published pin is in world-manager-callback-pin.txt; logs world-manager-callback-suite{,-detail}.log.
+  Native c4f210 ownership transfer requested00:50/01:20, awaiting ambient ACK before startup body edits.
+  Three remaining registered roots c7f370/c7f5d0/c7f7e0 are absent; their required child bodies must be
+  reused. Full startup, actual caller/handles/world state/residency and live population frame remain open.
