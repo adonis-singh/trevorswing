@@ -1009,17 +1009,23 @@ int HeroFrameMode(tse::vk::Context& context,VkOracle& gpu,const std::string& ins
     context.submitWait(cb);recorded.reset();
     HeroTargets actual;gpu.readTargets(*resident.gbuffer,actual.colour,actual.depth);
     size_t different=0,visible=0;
+    std::array<size_t,8> groups{};
     for(size_t i=0;i<actual.colour.size();++i)for(size_t word=0;word<expected.colour[i].size();++word)
-      ++checks,different+=actual.colour[i][word]!=expected.colour[i][word];
+      ++checks,different+=actual.colour[i][word]!=expected.colour[i][word],groups[i]+=actual.colour[i][word]!=expected.colour[i][word];
     std::array<std::vector<uint32_t>,1> lit,composite;std::vector<uint32_t> ignored,compositeDepth;
     gpu.readTargets(*resident.lighting.outputs[0],lit,ignored);gpu.readTargets(*world,composite,compositeDepth);
     for(size_t p=0;p<actual.depth.size();++p) {
-      ++checks;different+=actual.depth[p]!=expected.depth[p];
-      ++checks;different+=compositeDepth[p]!=expected.depth[p];
+      ++checks;different+=actual.depth[p]!=expected.depth[p];groups[5]+=actual.depth[p]!=expected.depth[p];
+      ++checks;different+=compositeDepth[p]!=expected.depth[p];groups[6]+=compositeDepth[p]!=expected.depth[p];
       const bool covered=std::bit_cast<float>(actual.depth[p])>std::bit_cast<float>(initialDepth[p]);
       visible+=covered;
       for(size_t word=0;word<2;++word) {
-        ++checks;different+=composite[0][2*p+word]!=(covered?lit[0][2*p+word]:0);
+        ++checks;
+        const uint32_t reference=covered?lit[0][2*p+word]:0;
+        if(composite[0][2*p+word]!=reference) {
+          if(f==0&&groups[7]<4)std::printf("compose pixel%zu word%zu: %08x/%08x depth%08x initial%08x\n",p,word,composite[0][2*p+word],reference,actual.depth[p],initialDepth[p]);
+          ++different;++groups[7];
+        }
       }
     }
     if((f==2&&visible)||(f!=2&&!visible))Fail("complete hero frame has incorrect world occlusion");
@@ -1036,6 +1042,7 @@ int HeroFrameMode(tse::vk::Context& context,VkOracle& gpu,const std::string& ins
       if(!stbi_write_png(file.c_str(),kW,kH,3,rgb.data(),kW*3))Fail("hero frame PNG write");
     }
     differences+=different;
+    if(different)for(size_t i=0;i<groups.size();++i)if(groups[i])std::printf("  group%zu: %zu differences\n",i,groups[i]);
     std::printf("resident suit frame%zu %u draws/%zu visible/%zu differing words\n",f,drawn,visible,different);
   }
   std::printf("complete native hero:6 external frames/%zu geometry-composition words/%zu differences\n%s\n",checks,differences,differences?"FAIL":"PASS");
