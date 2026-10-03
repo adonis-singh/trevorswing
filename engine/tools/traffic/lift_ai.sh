@@ -19,8 +19,10 @@
 # 0x138250 / unlock 0x1382a0 succeed for any handle: the translation runs on one thread.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-S=data/scratch/engine-traffic
-TRACES=(${TRACES:-$S/ai_trace $(ls $S/t*_trace_* | grep -v "\.icalls$")
+S=data/scratch/world-population
+T=data/scratch/engine-traffic # preserved source traces; generated output belongs to the current owner
+mkdir -p "$S"
+TRACES=(${TRACES:-$T/ai_trace $(ls $T/t*_trace_* | grep -v "\.icalls$")
   data/engine/vehicles/exec/exec_dbbf90.txt})
 EXECUTED=()
 for t in "${TRACES[@]}"; do EXECUTED+=(--executed "$t"); done

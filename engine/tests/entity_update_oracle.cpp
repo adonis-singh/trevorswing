@@ -1,6 +1,7 @@
 // Native fed690/fed6e0 with controlled callback/TLS-init/removal boundaries, using one real guest stack.
 #include <asm/prctl.h>
 #include <sys/syscall.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #include <array>
 #include <bit>
@@ -75,8 +76,10 @@ int main(int argc,char** argv) {
     if(argc!=2)return 2;
     const auto image=pe::map(argv[1]);base=image.base;entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
-    // Two distinct selected functions; tags report which native target actually ran.
-    patch(G(0xc7fa50),(uint64_t)&entityNativeCall,true);patch(G(0xc7fd50),(uint64_t)&entityNativeCall,true);
+    // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.
+    auto* callbacks=(uint8_t*)mmap(nullptr,4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    if(callbacks==MAP_FAILED)return 2;
+    for(unsigned i=0;i<33;++i)patch((uint64_t)callbacks+32*i,(uint64_t)&entityNativeCall,true);
     wr<uint8_t>(G(0x241aa30),0xc3); // pure stack probe, reservation supplied by native sub rsp,rax
     alignas(16) static std::array<uint8_t,1<<20> stack{};
     entityStackRsp=(uint64_t)stack.data()+stack.size()-0x108;
@@ -93,7 +96,7 @@ int main(int argc,char** argv) {
         uint32_t mask=trial%5?uint32_t(1u<<(trial%32)):uint32_t(rng());
         if(trial%31==0)mask=0;
         zeroMask+=mask==0;
-        for(unsigned i=0;i<33;++i)wr<uint64_t>(G(0x4454470)+8*i,G((i&1)?0xc7fa50:0xc7fd50));
+        for(unsigned i=0;i<33;++i)wr<uint64_t>(G(0x4454470)+8*i,(uint64_t)callbacks+32*i);
         for(unsigned i=0;i<32;++i) {
             wr<uint64_t>(G(0x444b230)+24*i,0x10000+16*i);
             wr<uint32_t>(G(0x444b238)+24*i,uint32_t(rng()));
@@ -125,6 +128,7 @@ int main(int argc,char** argv) {
             std::printf("case%u mask%x count%d order%d state%d locals%d native%zu port%zu\n",trial,mask,count,order,state,locals,native.events.size(),port.events.size());
     }
     syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs);
+    munmap(callbacks,4096);
     std::printf("entity-update100000 cases/%llu updates/%llu inits/%llu removals/%llu checks/%llu mismatches;empty%llu zeroMask%llu: %s\n",
         (unsigned long long)updates,(unsigned long long)inits,(unsigned long long)removals,(unsigned long long)checks,
         (unsigned long long)bad,(unsigned long long)empty,(unsigned long long)zeroMask,bad?"FAIL":"PASS");return bad?1:0;

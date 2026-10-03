@@ -3,7 +3,7 @@
 # in data/recordings/gta/<name> (gta_traffic_session.py), each on its own entry dump. tse_traffic_replay --held --twice --lifted: original vs
 # recording, original vs itself, translation vs original; then per call a traffic_capture.py capture of the heap pages
 # it read (--touched) and tse_traffic_host_replay: the translation on engine memory vs the recording. Logs and
-# captures go to data/scratch/engine-traffic/<name>.
+# captures go to data/scratch/world-population/<name>.
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 R=data/recordings/gta/$1
@@ -12,12 +12,12 @@ if [ ! -x "$B/tse_traffic_replay" ] || [ ! -x "$B/tse_traffic_host_replay" ]; th
   echo "traffic replay binaries missing: $B" >&2
   exit 2
 fi
-S=data/scratch/engine-traffic/$1
+S=data/scratch/world-population/$1
 EXE=~/Games/GTAV/GTA5_Enhanced.exe
 mkdir -p "$S"
 printf '%s\n' "$(realpath "$B/..")" > "$S/build.txt"
 MAIN=$(dirname "$(realpath data)")
-stopped() { [ -e "$MAIN/STOP" ] || [ -e "$MAIN/DONE" ] || [ -e "$MAIN/.agent/swarm/engine-ambient/STOP" ]; }
+stopped() { [ -e "$MAIN/STOP" ] || [ -e "$MAIN/DONE" ] || [ -e "$MAIN/.agent/swarm/world-population/STOP" ]; }
 shift 2
 if [ "$#" -eq 0 ]; then set -- veh_population ped_population; fi
 status=0
