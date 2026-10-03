@@ -372,11 +372,11 @@ def engine_report(outdir: Path) -> dict:
     out["coverage_missing"] = [ch for ch in ("state", "class", "clip", "position", "height", "velocity", "energy",
                                              "rope", "cam_dist", "cam_yaw", "cam_pitch")
                                if not out["channels"][ch]["compared"]]
-    # A native class/clip comparison needs recorded evidence on every shown row, even after a city split.
+    # Native state/class/clip comparisons need recorded evidence on every shown row, even after a city split.
     out["coverage_incomplete"] = {}
     if "msm2_graph" in out["playback_sources"]:
-        for ch in ("class", "clip"):
-            missing = [s for s in range(h, end) if ch not in m[s]]
+        for ch in ("state", "class", "clip"):
+            missing = [s for s in range(h, end) if ch not in m[s] or (ch == "state" and not m[s][ch])]
             if missing:
                 out["coverage_incomplete"][ch] = {"expected": end - h,
                                                    "compared": out["channels"][ch]["compared"],

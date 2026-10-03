@@ -570,10 +570,11 @@ HEAD_BUILD = ROOT / "data/build-head/latest/build"  # published by tools/headche
 
 
 def msm2_export(sdir: Path) -> tuple[Path, int]:
-    """The recording's sidebyside.py export (cached per session.json hash) and its script start frame."""
+    """The recording's export, refreshed when its reader changes, and its script start frame."""
     rec = hashlib.sha1((sdir / "session.json").read_bytes()).hexdigest()[:10]
     export = SCRATCH / f"{sdir.name}_{rec}_game.csv"
-    if not export.exists():
+    readers = [ROOT / "harness" / name for name in ("sidebyside.py", "states.py")]
+    if not export.exists() or export.stat().st_mtime_ns < max(p.stat().st_mtime_ns for p in readers):
         SCRATCH.mkdir(parents=True, exist_ok=True)
         subprocess.run([HEAVY, sys.executable, str(ROOT / "harness/sidebyside.py"), "--export", str(sdir), str(export)],
                        check=True, cwd=ROOT / "harness")

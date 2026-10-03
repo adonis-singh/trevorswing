@@ -984,3 +984,21 @@ Swing channels are unchanged. Python/diff PASS. No actual Game rerun or images:
 ground-outputs/ground-boundaries contain useful graph inputs but no camera watch,
 so they cannot supply a complete acceptance reference. Repaired daily union is next.
 Evidence resume/native-ground-mode/{check.log,results.json}.
+
+## 2026-10-03 23:01 — Native state coverage and reference cache refresh
+
+The full shown-row coverage gate also requires a named recorded state on every native
+row. An unknown prefix does not count as a passing state comparison. Eleven isolated
+coverage cases pass, including first/last/all missing states, classes, clips after a
+city split; actual59414500358-row channels/verdict stay unchanged. Legacy diagnostic
+behavior remains labeled. Python/diff PASS; resume/native-coverage/check.log.
+
+MSM2 export caches now refresh at the existing session-hash path when either
+harness/sidebyside.py or states.py is newer. Seven controlled cache cases cover missing
+exports, each changed reader, unchanged reuse, and changed session identity. No extra
+cache copies per reader change. Companion primary reader retains only observed
+same-actor prior locomotion: Peter59/Miles15 ground-prefix rows are BeamIdle, not Idle.
+No prior remains unknown, so normal native_ground launch cannot silently treat these
+perched beginnings as an equivalent starting state. Complete ground references still
+need daily camera hooks. No actual export/Game rerun or images from cache fixtures.
+Evidence resume/native-ground-mode/export-cache.log.
