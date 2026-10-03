@@ -35,7 +35,15 @@ std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t wid
     return gpu.createTargets(width, height, kFormats);
 }
 
-void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& m, std::span<const Msm2Matrix> matrices) {
+void setHeroPose(HeroFrame& frame, const Msm2Hero& hero, const msm2::pose::Pose& current, const msm2::pose::Pose* previous) {
+    frame.skinMatrices.clear(), frame.previousSkinMatrices.clear();
+    for (const auto& part : hero.parts) {
+        frame.skinMatrices.push_back(msm2SkinMatrices(part.model, current));
+        frame.previousSkinMatrices.push_back(msm2SkinMatrices(part.model, previous ? *previous : current));
+    }
+}
+
+void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& m, std::span<const Msm2Matrix> matrices, bool previous) {
     if (m.skinRecords.empty()) return;
     if (matrices.empty()) throw std::runtime_error("MSM2 hero skin has no matrices");
     std::vector<uint32_t> words(matrices.size() * 16);
@@ -45,7 +53,7 @@ void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh&
     r.buffers = {{{1, 97}, K::UniformTexel, &m.raw}, {{1, 101}, K::UniformTexel, &m.subsets},
                  {{1, 0}, K::UniformTexel, &words}, {{1, 1}, K::UniformTexel, &m.skin},
                  {{1, 2}, K::UniformTexel, &m.skinRecords},
-                 {{5, 0}, K::StorageTexel, &m.vertices, VK_FORMAT_R32G32B32A32_UINT}};
+                 {{5, 0}, K::StorageTexel, previous ? &m.previousVertices : &m.vertices, VK_FORMAT_R32G32B32A32_UINT}};
     gpu.compute(program, uint32_t(m.skinRecords.size() / 8), r);
 }
 
@@ -69,7 +77,7 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
                                      {{0, 13}, K::Uniform, &constants}, {{0, 15}, K::Uniform, &heap},
                                      {{1, 78}, K::UniformTexel, &m.vertices, VK_FORMAT_A2B10G10R10_UNORM_PACK32},
                                      {{1, 79}, K::UniformTexel, &m.vertices, VK_FORMAT_R16G16B16A16_SINT},
-                                     {{1, 94}, K::UniformTexel, &m.vertices, VK_FORMAT_R16G16B16A16_SINT},
+                                     {{1, 94}, K::UniformTexel, &m.previousVertices, VK_FORMAT_R16G16B16A16_SINT},
                                      {{1, 97}, K::UniformTexel, &m.raw}, {{1, 101}, K::UniformTexel, &m.subsets},
                                      {{1, 102}, K::UniformTexel, &frame.materials}, {{1, 103}, K::UniformTexel, &frame.objects},
                                      {{1, 104}, K::UniformTexel, &frame.dynamics}});
@@ -101,14 +109,20 @@ uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2H
     targets = {{}, {}, resident};
     if (resident) gpu.clearTargets(*resident);
     if (frame.skinMatrices.size() != hero.parts.size()) throw std::runtime_error("MSM2 hero part pose count differs");
+    if (!frame.previousSkinMatrices.empty() && frame.previousSkinMatrices.size() != hero.parts.size())
+        throw std::runtime_error("MSM2 hero prior part pose count differs");
     uint32_t drawn = 0, materialBase = 0;
     for (size_t p = 0; p < hero.parts.size(); ++p) {
         auto& part = hero.parts[p];
         if (frame.skinMatrices[p].size() != part.model.joints.size()) throw std::runtime_error("MSM2 hero model joint count differs");
+        if (!frame.previousSkinMatrices.empty() && frame.previousSkinMatrices[p].size() != part.model.joints.size())
+            throw std::runtime_error("MSM2 hero prior model joint count differs");
         for (size_t i = 0; i < part.meshes.size(); ++i) {
             const uint32_t material = part.model.meshes[i].material;
             if (part.materials[material].vs.empty()) continue;
             skinHeroMesh(gpu, skinProgram, part.meshes[i], frame.skinMatrices[p]);
+            if (frame.previousSkinMatrices.empty()) part.meshes[i].previousVertices = part.meshes[i].vertices;
+            else skinHeroMesh(gpu, skinProgram, part.meshes[i], frame.previousSkinMatrices[p], true);
             drawHeroMesh(gpu, part.meshes[i], part.materials[material], frame, targets, materialBase + material);
             ++drawn;
         }

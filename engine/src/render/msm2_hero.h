@@ -9,6 +9,7 @@
 
 #include "msm2/assets.h"
 #include "msm2/suits.h"
+#include "msm2/pose.h"
 
 namespace tse {
 
@@ -16,9 +17,12 @@ using Msm2Matrix = std::array<float, 16>;  // row-vector, MSM2 Y-up, metres
 
 // The 16 words 0x2b22030 writes, with the managed-buffer offsets still relative to the input record.
 std::array<uint32_t, 16> msm2Subset(const std::array<uint32_t, 32>& record);
+// Remaps the native entity pose by joint hash into each suit model's order, then applies its inverse bind.
+// Uses MSM2's matrix multiply (0x31151c0); a missing joint is an error, including suit helpers/cloth joints.
+std::vector<Msm2Matrix> msm2SkinMatrices(const msm2::assets::Model& model, const msm2::pose::Pose& pose);
 
 struct Msm2Mesh {
-    std::vector<uint32_t> raw, subsets, skinRecords, skin, vertices;
+    std::vector<uint32_t> raw, subsets, skinRecords, skin, vertices, previousVertices;
     std::vector<uint16_t> indices;
     // Copies vertices and optional UV streams into the managed buffer; fixes the subset's offsets to that buffer.
     explicit Msm2Mesh(const msm2::assets::ModelMesh& mesh);

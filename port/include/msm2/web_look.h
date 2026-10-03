@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "msm2/assets.h"
+#include "msm2/pose.h"
 #include "msm2/webmesh_tube.h"
 
 namespace msm2 {
@@ -17,6 +18,7 @@ struct WebLook {
   std::vector<assets::Model> knotModels;
   std::string innerMaterial;
   assets::Model cone;
+  pose::Pose coneBind;  // native Empty(0) pose, model joint order, for WebRopes::bindCone
 
   RopeKnots knots() const {
     RopeKnots k = knotData;

@@ -147,6 +147,9 @@ int main() {
   Check(look.innerMaterial == "material/visualeffects/global/equipment/gbl_webline_spline_core/gbl_webline_spline_core.material" &&
             look.cone.meshes.size() == 3,
         "web look material, cone");
+  Check(look.coneBind.hashes.size() == 9 && look.coneBind.model.size() == 9, "cone native bind joint count");
+  for (size_t i = 0; i < look.cone.joints.size(); ++i)
+    Check(look.coneBind.hashes[i] == look.cone.joints[i].hash, "cone native bind joint order");
 
   std::printf("%s\n", failures ? "FAIL" : "PASS");
   return failures ? 1 : 0;

@@ -40,6 +40,9 @@ int main(int argc, char** argv) {
     msm2::SuitLook look;
     look.parts.push_back({"kTypeBareTorsoAndArms", "characters/hero/hero_spiderman/hero_spiderman_body.model"});
     Msm2Hero hero(archives, look, cache);
+    const msm2::pose::Rig rig(archives.Extract(hero.parts[0].path));
+    const msm2::assets::AnimClip nativeClip(archives.Extract("characters/hero/hero_spiderman/animations/stand_chargejump_idle_spiderman.animclip"));
+    const msm2::pose::Clip clip(nativeClip);
     const auto skin = msm2::programs::CachedTranslate(cache, msm2::programs::ExeProgram(install, "CS_ModelSkinning"));
     Programs gpu;
     constexpr uint32_t width = 256, height = 384;
@@ -82,6 +85,30 @@ int main(int argc, char** argv) {
     for (int f = 0; f < 6; ++f) {
         const float angle = -0.5f + 0.2f * f, c = std::cos(angle), s = std::sin(angle);
         for (auto& m : frame.skinMatrices[0]) m = {c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1};
+        if (f >= 3) {
+            auto native = [&](float time) {
+                msm2::pose::Commands commands(0x2000, 0x32, 0);
+                commands.Clip(clip, 0, time, time, time, 0, 0);
+                commands.Finish();
+                msm2::pose::Matrix parent{};
+                for (size_t i = 0; i < 4; ++i) parent.m[i][i] = 1;
+                return msm2::pose::Run(commands, rig, parent);
+            };
+            const float time = nativeClip.duration * (0.15f + 0.2f * (f - 3));
+            auto current = native(time), previous = native(std::max(0.f, time - 1 / 60.f));
+            setHeroPose(frame, hero, current, &previous);
+            // The rig and each suit model can have different joint orders. Permuting the rig changes none of
+            // the rendered matrices; removing a helper must fail rather than silently supply an identity.
+            std::reverse(current.hashes.begin(), current.hashes.end());
+            std::reverse(current.model.begin(), current.model.end());
+            if (msm2SkinMatrices(hero.parts[0].model, current) != frame.skinMatrices[0])
+                throw std::runtime_error("native pose depended on rig joint order");
+            current.hashes.pop_back(), current.model.pop_back();
+            bool rejected = false;
+            try { msm2SkinMatrices(hero.parts[0].model, current); }
+            catch (const std::runtime_error&) { rejected = true; }
+            if (!rejected) throw std::runtime_error("missing native joint was accepted");
+        }
         HeroTargets actual, expected;
         const uint32_t drawn = drawHero(gpu, skin, hero, frame, actual);
         HeroTargets retained{{}, {}, resident.get()};
@@ -122,6 +149,8 @@ int main(int argc, char** argv) {
                     }
                 }
                 Msm2Mesh data(expanded);
+                for (size_t i = 0; i < count; ++i)
+                    std::memcpy(data.previousVertices.data() + i * 4, posed.previousVertices.data() + input.idx[first + i] * 4, 16);
                 drawHeroMesh(gpu, data, mat, frame, expected, input.material);
             }
         }
@@ -140,7 +169,8 @@ int main(int argc, char** argv) {
             residentDifferent += copiedColour[0][4 * p + 2] != actual.depth[p];
             residentDifferent += copiedColour[0][4 * p + 3] != p;
         }
-        std::printf("frame %d: %u drawn meshes, %zu covered pixels, %zu expanded / %zu resident differing words\n", f, drawn, covered, different, residentDifferent);
+        std::printf("frame %d (%s): %u drawn meshes, %zu covered pixels, %zu expanded / %zu resident differing words\n", f,
+                     f < 3 ? "bind rotation" : "native charge-jump idle", drawn, covered, different, residentDifferent);
         failures += different != 0 || residentDifferent != 0 || residentDrawn != drawn || covered < 1000 || drawn == 0;
         if (argc > 1 && !failures) {
             std::filesystem::create_directories(argv[1]);

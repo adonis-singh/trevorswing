@@ -47,7 +47,15 @@ WebLook LoadWebLook(const assets::Archives& a) {
     w.knotScales.push_back(Field(k, "ScaleZ", 1.0f));
   }
   w.innerMaterial = manager.at("InnerMaterial").text;
-  w.cone = assets::LoadModel(a, manager.at("WebConeEndModel").text);
+  const std::string conePath = manager.at("WebConeEndModel").text;
+  w.cone = assets::LoadModel(a, conePath);
+  const pose::Rig rig(a.Extract(conePath));
+  pose::Commands commands(0x2000, 0x32, 0);
+  commands.Empty(0, 0);
+  commands.Finish();
+  pose::Matrix identity{};
+  for (uint32_t i = 0; i < 4; ++i) identity.m[i][i] = 1;
+  w.coneBind = pose::Run(commands, rig, identity);
   return w;
 }
 

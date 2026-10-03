@@ -4,6 +4,7 @@
 #include <bit>
 #include <cstring>
 #include <map>
+#include <stdexcept>
 
 #include "msm2/programs.h"
 
@@ -25,6 +26,25 @@ uint16_t half(float f) {
 }
 
 }  // namespace
+
+std::vector<Msm2Matrix> msm2SkinMatrices(const msm2::assets::Model& model, const msm2::pose::Pose& pose) {
+    if (pose.hashes.size() != pose.model.size()) throw std::runtime_error("MSM2 entity pose hash/matrix count differs");
+    std::map<uint32_t, size_t> byHash;
+    for (size_t i = 0; i < pose.hashes.size(); ++i)
+        if (!byHash.emplace(pose.hashes[i], i).second) throw std::runtime_error("MSM2 entity pose duplicate joint hash");
+    std::vector<Msm2Matrix> out(model.joints.size());
+    for (size_t i = 0; i < model.joints.size(); ++i) {
+        const auto& joint = model.joints[i];
+        const auto found = byHash.find(joint.hash);
+        if (found == byHash.end()) throw std::runtime_error("MSM2 suit pose missing joint " + joint.name);
+        msm2::Mat4 inverse, entity;
+        std::memcpy(&inverse, joint.inverseBind.data(), sizeof inverse);
+        std::memcpy(&entity, &pose.model[found->second], sizeof entity);
+        const msm2::Mat4 skin = msm2::Mul(inverse, entity);
+        std::memcpy(out[i].data(), &skin, sizeof skin);
+    }
+    return out;
+}
 
 std::array<uint32_t, 16> msm2Subset(const std::array<uint32_t, 32>& m) {
     // 0x2b22105..0x2b22221. The source mesh is the 128-byte 0x78D9CBDE record after buffer placement.
@@ -53,6 +73,7 @@ Msm2Mesh::Msm2Mesh(const msm2::assets::ModelMesh& mesh) : skin(mesh.skin), indic
     raw.resize(mesh.verts.size() / 4);
     std::memcpy(raw.data(), mesh.verts.data(), mesh.verts.size());
     vertices = raw;
+    previousVertices = raw;
     const auto sub = msm2Subset(mesh.record);
     subsets.assign(sub.begin(), sub.end());
     subsets[0] = subsets[14] = 0;
