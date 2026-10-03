@@ -71,3 +71,13 @@ Retarget is already ported; native task/seat/MoVE/IK timing and Game/world boot 
   native-recorded390 failures remain. Existing CRT rand input is absent from this
   spec (16d7a61 writes task+2e0); handed to harness for the next natural take, not
   seeded from output. Entry/exit native boundaries located in vehicles.md.
+
+- Extended CRT oracle with destinations overwriting native saved RSI/RDI slots.
+  Before fix30000 calls/1655 mismatches; native POP reads now observe copied bytes.
+  Shared50f78e074 crt_memory_oracle300000 calls/10200000 checks0, Linux/WindowsPASS.
+  Added native_memory.h to plugin snapshot manifest (queuedb4e0115be) after runtime
+  integration4a9dc4354 was rejected by Windows snapshot's missing dependency.
+- Input audit confirms fresh vehicle+14c0=13f2fc30 while the late memory snapshot's
+  [vehicle+50]+50 is null at all sampled frames35..1000. Native dd0700/eb6ea0 loses
+  the live velocity source; harness ACK next-natural v50/col100/400 +AApreCRT40.
+  This identifies missing inputs, not a retroactive correction of recorded outputs.
