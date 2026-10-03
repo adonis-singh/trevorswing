@@ -36,5 +36,6 @@ size_t frame(void* system, void* modelInstance, float dt);                      
 // After the frame's tasks: the state switches of the instances in list A, then each cloth transform back into its
 // joint's matrix in model space (keeping the joint's row lengths).
 void postStep(void* system, void* modelInstance);                                  // 0x2be1920
+void worldGravity(void* record, const void* source);                               // 0x2bdf700
 
 }  // namespace msm2::hcl

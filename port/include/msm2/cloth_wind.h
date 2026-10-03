@@ -37,6 +37,9 @@ struct HeroWind {
 
 // 0x1162380 (the component's init): from the actor's unscaled world matrix (0x3967b0).
 void HeroWindInit(HeroWind& w, const Mat4& world);
+enum class WindEvent { Start, Stop, NormalOn, NormalOff };
+//1162690/26a0/26b0/26c0: returns true only for Start's update-wake call29ba9f0(c,10).
+bool HeroWindMessage(HeroWind& w, WindEvent event);
 
 // What 0x11626d0 reads besides the component: the actor's unscaled world matrix (0x3967b0); the hero's mover
 // (HeroPointerCache +0xf8), its GetVelocity 0x350f0e0(mover, out, 0) and its surface normal vf17 0x350f180; the

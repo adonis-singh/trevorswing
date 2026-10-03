@@ -1,7 +1,7 @@
 // Oracle of MSM2's suit cloth: a suit's msm2::cloth::Rig (Havok Cloth 2020.2 and Insomniac's cloth system around
 // it) on the bind pose under a moving root, built and stepped at 60 Hz by the exe's own code. Needs the game files.
 //
-//   cloth_oracle [--frames N] [--warmup] [--trace FILE [--trace-from RVAS] | --lifted] [suit model | --take DIR]
+//   cloth_oracle [--frames N] [--warmup] [--gravity-cycles] [--trace FILE [--trace-from RVAS] | --lifted] [suit model | --take DIR]
 //
 // --trace FILE: single-steps every exe call and writes the executed instruction RVAs (hex, one per line), for
 // re/lift_msm2.py --executed, and to FILE.edges every non-sequential step "from to" (indirect call targets).
@@ -286,6 +286,7 @@ msm2::cloth::Calls exeCalls() {
   c.finishLoaded = [](std::string_view type, void* object) {
     if (const uint64_t rva = msm2::havok::ClothFinishRva(type)) exe<void(MSABI*)(void*)>(rva, object);
   };
+  c.worldGravity = [](void* record, const void* source) { exe<void(MSABI*)(void*, const void*)>(0x2bdf700, record, source); };
   return c;
 }
 
@@ -294,11 +295,12 @@ msm2::cloth::Calls exeCalls() {
 struct Suit {
   std::vector<float> bind, joints, input;  // input: the joints before the frame's step
   const ClothTake* take;
+  bool gravityCycles;
   std::unique_ptr<msm2::cloth::Rig> rig;
   std::unique_ptr<RootWind> wind;
   Suit(const msm2::cloth::Calls& calls, const msm2::assets::Dat1& d, const std::vector<float>& bindJoints,
-       const ClothTake* t, bool warmup)
-      : bind(bindJoints), joints(bindJoints), take(t) {
+       const ClothTake* t, bool warmup, bool cycles)
+      : bind(bindJoints), joints(bindJoints), take(t), gravityCycles(cycles) {
     const std::array<float, 16> r0 = root(rootAt(0));
     if (take) {
       const auto j = take->calls[0].pre_dump("joints");
@@ -322,6 +324,14 @@ struct Suit {
       std::copy(bind.begin(), bind.end(), joints.begin());
       input = joints;
       const std::array<float, 16> r = root(rootAt(f));
+      if (gravityCycles) {
+        switch ((f % 80) / 20) {
+          case 0: rig->setGravity({-0.f, -9.8f, -0.f}, 0xb11bab9, true); break;
+          case 1: rig->setGravity({-0.f, -9.8f, -0.f}, 0, false); break;
+          case 2: rig->setGravity({3, 0, -7}, 0, false); break;
+          case 3: rig->setGravity({0, 0, 9.8f}, 0xb11bab9, true); break;
+        }
+      }
       wind->apply(*rig, r.data(), 1.f / 60);
       return rig->step(r.data(), 1.f / 60);
     }
@@ -404,7 +414,7 @@ void onFault(int sig, siginfo_t* si, void* uc) {
 int main(int argc, char** argv) {
   std::string model = "characters/hero/hero_peterparker/hero_peterparker.model", tracePath, watchPath, takeDir;
   int frames = -1;
-  bool lifted = false, warmup = false;
+  bool lifted = false, warmup = false, gravityCycles = false;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
     if (a == "--frames") frames = std::atoi(argv[++k]);
@@ -412,9 +422,11 @@ int main(int argc, char** argv) {
     else if (a == "--trace-from") watchPath = argv[++k];
     else if (a == "--lifted") lifted = true;
     else if (a == "--warmup") warmup = true;
+    else if (a == "--gravity-cycles") gravityCycles = true;
     else if (a == "--take") takeDir = argv[++k];
     else model = a;
   }
+  if (gravityCycles && !takeDir.empty()) return 2;  // recorded sources retain their own mode/history
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
@@ -518,10 +530,10 @@ int main(int argc, char** argv) {
     }
     std::fclose(f);
   }
-  Suit ex(exeCalls(), d, bind, take, warmup);
+  Suit ex(exeCalls(), d, bind, take, warmup, gravityCycles);
   std::unique_ptr<Suit> lw;
   if (lifted) {
-    lw = std::make_unique<Suit>(msm2::cloth::lifted(), d, bind, take, warmup);
+    lw = std::make_unique<Suit>(msm2::cloth::lifted(), d, bind, take, warmup, gravityCycles);
   }
   for (int frame = 0; frame < frames; frame++) {
     const size_t tasks = ex.step(frame);

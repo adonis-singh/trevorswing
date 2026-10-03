@@ -1,5 +1,7 @@
 #include "msm2/cloth_wind.h"
 
+#include <stdexcept>
+
 namespace msm2::cloth {
 
 namespace {
@@ -15,6 +17,16 @@ void HeroWindInit(HeroWind& w, const Mat4& world) {
   w.targetSpeed = 0.0f;
   w.speed = 0.0f;
   w.flags = uint8_t((w.flags & 0xfc) | 4);
+}
+
+bool HeroWindMessage(HeroWind& w, WindEvent event) {
+  switch (event) {
+    case WindEvent::Start: w.flags |= 1; return true;
+    case WindEvent::Stop: w.flags &= uint8_t(~1); return false;
+    case WindEvent::NormalOn: w.flags |= 2; return false;
+    case WindEvent::NormalOff: w.flags &= uint8_t(~2); return false;
+  }
+  throw std::invalid_argument("cloth: unknown hero wind event");
 }
 
 WindSource HeroWindUpdate(HeroWind& w, const HeroWindInput& in, float dt, bool* sleep) {

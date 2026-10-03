@@ -39,7 +39,7 @@ void* alloc(size_t bytes) { return ::operator new(bytes, std::align_val_t(16)); 
 }  // namespace
 
 Calls lifted() {
-  return {hcl::worldCtor, hcl::setup, hcl::frame, hcl::postStep, havok::ClothFinishLoaded, hcl::address};
+  return {hcl::worldCtor, hcl::setup, hcl::frame, hcl::postStep, havok::ClothFinishLoaded, hcl::address, hcl::worldGravity};
 }
 
 Rig::Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t joints_count, const float root[16],
@@ -142,13 +142,16 @@ void Rig::setWind(uint32_t slot, const WindSource& source) {
 }
 
 void Rig::setGravity(const Vec3& source, uint32_t joint, bool enabled) {
-  std::memcpy(record_ + 0xa4, &source, sizeof source);
-  std::memcpy(record_ + 0xb0, &joint, sizeof joint);
+  if (enabled) {
+    std::memcpy(record_ + 0xa4, &source, sizeof source);
+    std::memcpy(record_ + 0xb0, &joint, sizeof joint);
+  }
   record_[0xbb] = (record_[0xbb] & ~2) | (enabled ? 2 : 0);
   uint8_t* bitset = system_.data() + kGravityRecords;
   bitsetWords_[2][2] = enabled ? 1ull << 63 : 0;
   *reinterpret_cast<uint32_t*>(bitset + 0x1c) = enabled ? 1 : 0;
   if (enabled) *reinterpret_cast<uint32_t*>(bitset + 0x24) = 1;
+  else calls_.worldGravity(record_, &source);  //2bdf5a0 clears the joint-space bit/list before2bdf700
 }
 
 }  // namespace msm2::cloth

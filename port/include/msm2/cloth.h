@@ -21,6 +21,7 @@ struct Calls {
   void (*postStep)(void* system, void* modelInstance);
   void (*finishLoaded)(std::string_view type, void* object);
   uint64_t (*address)(uint64_t rva);  // resolves the original vtable RVA to this implementation's table
+  void (*worldGravity)(void* record, const void* source);  //2bdf700 applies world gravity to every simulation
 };
 // msm2::hcl's calls with owned constants and symbolic vtables.
 Calls lifted();
@@ -58,7 +59,7 @@ class Rig {
   size_t step(const float root[16], float dt);
   // 0x2be0690(system, handle, slot, source): the wind source into slot (< 8) of every IgWindAction of the record.
   void setWind(uint32_t slot, const WindSource& source);
-  // HeroClothGravityManager's source (0x2bdf650): gravity in the named joint's space, or world gravity if disabled.
+  // HeroClothGravityManager's source:2bdf650 joint-space,2bdf5a0/2bdf700 world-space when enabled=false.
   void setGravity(const Vec3& gravity, uint32_t joint, bool enabled = true);
 
   const std::vector<uint8_t*>& instances() const { return insts_; }

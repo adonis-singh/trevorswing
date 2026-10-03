@@ -187,5 +187,8 @@ void postStep(void* system, void* modelInstance) {
   clothModelInstance = uint64_t(modelInstance);
   f461f0a0::clothPostStep(system);
 }
+void worldGravity(void* record, const void* source) {
+  f461f0a0::clothWorldGravity(record, source);
+}
 
 }  // namespace msm2::hcl
