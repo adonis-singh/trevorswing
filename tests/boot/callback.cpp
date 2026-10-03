@@ -133,6 +133,25 @@ int main(int argc,char** argv) {
         afterStack=stack;std::memcpy(afterStack.data()+frame-64,beforeFullscreen.data()+frame-64,64);
         ++checks;if(uint32_t(hostFullscreen)!=nativeFullscreen||actual!=expected||afterStack!=beforeFullscreen)
             return std::fprintf(stderr,"native pre-swapchain fullscreen case%u\n",i),1;
+        // Vtable2708e00's adjacent flag methods read/write live bytes481db08..0b,
+        // not the window object's bytes. Preserve surrounding native storage too.
+        std::array<uint8_t,32> initialFlags{};for(auto& byte:initialFlags)byte=uint8_t(rng());
+        const auto flagArgument=rng(),flagStorage=image.va(0x481db00);
+        for(const auto target:{uint64_t(0x1c39f90),uint64_t(0x1c39fa0),uint64_t(0x1c39fb0),
+                               uint64_t(0x1c39fe0),uint64_t(0x1c3a300),uint64_t(0x1c3a310),uint64_t(0x1c3a320)}){
+            std::memcpy((void*)flagStorage,initialFlags.data(),initialFlags.size());
+            const bool writes=target==0x1c39f90||target==0x1c3a300||target==0x1c3a310;
+            uint32_t nativeFlag=0;
+            if(writes)((Show)image.va(target))(expected.data(),flagArgument);
+            else nativeFlag=((Style)image.va(target))(expected.data(),flagArgument,0);
+            std::array<uint8_t,32> nativeFlags{};std::memcpy(nativeFlags.data(),(void*)flagStorage,nativeFlags.size());
+            std::memcpy((void*)flagStorage,initialFlags.data(),initialFlags.size());
+            const auto flagStack=stack;
+            const auto hostFlag=tse::boot::runCallback(rsp,image.va(target),(uint64_t)actual.data(),flagArgument);
+            std::array<uint8_t,32> actualFlags{};std::memcpy(actualFlags.data(),(void*)flagStorage,actualFlags.size());
+            ++checks;if(nativeFlags!=actualFlags||(!writes&&uint32_t(hostFlag)!=nativeFlag)||actual!=expected||stack!=flagStack)
+                return std::fprintf(stderr,"native window flag%llx case%u\n",(unsigned long long)target,i),1;
+        }
     }
     // A process binding is visible to a different host worker and supports nested
     // native dispatch. Its provider cannot disappear during an active invocation.
@@ -143,5 +162,5 @@ int main(int argc,char** argv) {
     if(workerState[18]!=0xdeadbeef||!activeRemovalRejected)return 1;
     tse::boot::setExternalCallback(storeWorker,{});tse::boot::setExternalCallback(pointWorker,{});
     if(syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs))std::abort();
-    std::printf("boot_callback_test:900000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
+    std::printf("boot_callback_test:1600000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
 }

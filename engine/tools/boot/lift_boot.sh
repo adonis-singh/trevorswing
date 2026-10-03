@@ -268,6 +268,7 @@ entries=(
   --root 1e813f0  # Graphics init's second worker, reached through the native thread wrapper13871b.
   # Keep native CPU window/rectangle setup; actual OS services remain explicit platform boundaries.
   --root 1f42dd0 --root 1c393b0 --root 1c39410 --root 148bc0 --root 1c39690 --root 1c39a90 --root 1e97440  # Native device window virtuals.
+  --root 1c39f90 --root 1c39fa0 --root 1c39fb0 --root 1c39fe0 --root 1c3a300 --root 1c3a310 --root 1c3a320  # 2708e00 vtable: native window/input flag bytes481db08..0b.
   --icall '51218bc=g[0]=hostGetWindowDpiAwarenessContext(g[1]);'
   --icall '51218c4=g[0]=hostGetWindowDpiHostingBehavior(g[1]);'
   --icall '5121974=g[0]=hostSetThreadDpiHostingBehavior(g[1]);'
