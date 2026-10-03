@@ -18,6 +18,9 @@ OBJS = $(SRCS:src/%.cpp=$(OUT)/%.o) $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o) $(OUT)
 $(OUT)/TrevorSwingRE.asi: $(OBJS)
 	$(CXX) $(LDFLAGS) -o $@ $(OBJS)
 
+$(OUT)/read_memory.exe: tests/read_memory.cpp $(filter-out $(OUT)/main.o $(OUT)/pad.o $(OUT)/ctl.o,$(OBJS))
+	$(CXX) $(CXXFLAGS) -static -static-libgcc -static-libstdc++ -o $@ $^
+
 $(OUT)/%.o: src/%.cpp src/common.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -39,4 +42,7 @@ install: $(OUT)/TrevorSwingRE.asi
 clean:
 	rm -rf $(OUT)
 
-.PHONY: install clean
+check: $(OUT)/read_memory.exe
+	python3 tests/read_memory.py
+
+.PHONY: install clean check

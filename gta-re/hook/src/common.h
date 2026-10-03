@@ -85,6 +85,7 @@ void hook_release();
 std::vector<Term>* parse_expr(const std::string& text);
 bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uint64_t* out);
 bool readable(uint64_t addr, uint64_t size);
+bool read_memory(uint64_t addr, void* out, uint64_t size);
 
 // ---- recorder.cpp
 void rec_start(const std::string& session);  // directory data\recordings\gta\<session>

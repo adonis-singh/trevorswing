@@ -1,6 +1,7 @@
 // Binary recorder. Format: harness/RECORDING_FORMAT.md
 #include <cstdio>
 #include <cstring>
+#include <array>
 #include <unordered_set>
 
 #include "common.h"
@@ -12,6 +13,7 @@ static FILE* g_f;
 static volatile LONG g_active;
 static uint64_t g_frames;
 static std::vector<uint8_t> g_buf;
+static std::vector<uint8_t> g_read_buf;  // reused under g_cs; never copy unchecked live game pointers
 
 bool rec_active() { return g_active != 0; }
 
@@ -138,7 +140,8 @@ static std::vector<std::pair<uint64_t, uint64_t>> writable_image() {
 }
 
 // Pages of a graph dump, breadth first from the root range.
-static std::vector<uint64_t> graph_pages(uint64_t root, const Dump& d) {
+struct GraphPage { uint64_t address; std::array<uint64_t, 512> words; };
+static std::vector<GraphPage> graph_pages(uint64_t root, const Dump& d) {
     static const auto writable = writable_image();
     auto followed = [&](uint64_t p) {
         if (p >= g_image_base && p < g_image_base + g_image_size) {
@@ -148,22 +151,23 @@ static std::vector<uint64_t> graph_pages(uint64_t root, const Dump& d) {
         }
         return p >= 0x10000 && p < 0x7fffffff0000ull;
     };
-    std::vector<uint64_t> order;
+    std::vector<GraphPage> order;
     std::unordered_set<uint64_t> seen;
-    std::vector<uint64_t> level;
-    auto add = [&](uint64_t page, std::vector<uint64_t>& to) {
-        if (order.size() >= d.max_pages || seen.count(page) || !readable(page, 0x1000)) return;
+    std::vector<size_t> level;
+    auto add = [&](uint64_t page, std::vector<size_t>& to) {
+        if (order.size() >= d.max_pages || seen.count(page)) return;
+        GraphPage copy{page, {}};
+        if (!read_memory(page, copy.words.data(), 0x1000)) return;
         seen.insert(page);
-        order.push_back(page);
-        to.push_back(page);
+        to.push_back(order.size());
+        order.push_back(copy);
     };
     for (uint64_t p = root & ~0xfffull; p < root + d.size; p += 0x1000) add(p, level);
     for (uint32_t hop = 0; hop < d.depth && !level.empty(); hop++) {
-        std::vector<uint64_t> next;
-        for (uint64_t page : level) {
-            const uint64_t* q = (const uint64_t*)page;
+        std::vector<size_t> next;
+        for (size_t page : level) {
             for (int k = 0; k < 512; k++) {
-                uint64_t v = q[k];
+                uint64_t v = order[page].words[k];
                 if (!followed(v)) continue;
                 add(v & ~0xfffull, next);
                 add((v & ~0xfffull) + 0x1000, next);
@@ -187,7 +191,7 @@ void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const 
         put((uint64_t)g_frame);
         put(qpc());
         auto wanted = [&](size_t i) { return h.dumps[i].phase == phase && (int)i != h.dt_dump; };
-        std::vector<std::vector<uint64_t>> graphs(h.dumps.size());
+        std::vector<std::vector<GraphPage>> graphs(h.dumps.size());
         uint32_t n = 0;
         for (size_t i = 0; i < h.dumps.size(); i++) {
             if (!wanted(i)) continue;
@@ -206,13 +210,13 @@ void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const 
             if (!wanted(i)) continue;
             const Dump& d = h.dumps[i];
             if (d.kind == 2) {
-                for (uint64_t page : graphs[i]) {
+                for (const GraphPage& page : graphs[i]) {
                     put(d.id);
                     put((uint8_t)1);
                     put((uint8_t)0);
                     put((uint32_t)0x1000);
-                    put(page);
-                    put_bytes((const void*)page, 0x1000);
+                    put(page.address);
+                    put_bytes(page.words.data(), 0x1000);
                 }
                 continue;
             }
@@ -226,12 +230,13 @@ void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const 
                 continue;
             }
             uint64_t a = 0;
-            bool ok = eval_expr(*d.expr, cur, entry, &a) && readable(a, d.size);
+            g_read_buf.resize(d.size);
+            bool ok = eval_expr(*d.expr, cur, entry, &a) && read_memory(a, g_read_buf.data(), d.size);
             put((uint8_t)ok);
             put((uint8_t)0);
             put(ok ? d.size : 0u);
             put(a);
-            if (ok) put_bytes((const void*)a, d.size);
+            if (ok) put_bytes(g_read_buf.data(), d.size);
         }
         end();
     }
