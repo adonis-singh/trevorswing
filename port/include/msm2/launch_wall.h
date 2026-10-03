@@ -9,6 +9,7 @@
 #include "msm2/launch.h"
 #include "msm2/launch_proc_enter.h"
 #include "msm2/launch_tm.h"
+#include "msm2/ledge.h"
 
 namespace msm2::launch {
 
@@ -64,10 +65,11 @@ Mat4 BasisFromUpRef(const Vec3& pos, const Vec3& n, const Vec3& f);
 // ---- processor ------------------------------------------------------------------------------------
 // vf10 0x13b1f70 after the base reset 0x1399c10.
 void WallReset(ZipToWall& w);
-// 0x13b2630: the surface frame. planted = vf+0xc0 0x139b230 (Mul(PlantedWorld, PlantWorld)); a surface that
-// resolves to a LedgePath curve is not ported (aborts; the engine says whether it does).
+// 0x13b2630: the surface frame. planted = vf+0xc0 0x139b230 (Mul(PlantedWorld, PlantWorld)); a LedgePath
+// surface supplies its closest tangent, flipped toward RefLocal or the target-minus-planted displacement.
 struct WallFrameEngine {
-  virtual bool SurfaceCurve(uint32_t handle) = 0;  // 0x28a8970(+0x540) with [ent] byte +0x5f == 4
+  // 0x28a8970(+0x540): [ent] when its type byte +0x5f == 4, null for another type or an unresolved handle.
+  virtual const ledge::CurveXform* SurfaceCurve(uint32_t handle) = 0;
 };
 Mat4 WallFrame(const ZipToWall& w, WallFrameEngine& e);
 // vf27 0x13b2360 after WorldRefresh (0x139b4d0).

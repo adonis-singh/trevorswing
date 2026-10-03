@@ -37,8 +37,7 @@ std::vector<const ts::Call*> merged(std::vector<const ts::Call*> a, const std::v
 }
 
 struct NoCurve final : WallFrameEngine {
-  bool curve = false;
-  bool SurfaceCurve(uint32_t) override { return curve; }
+  const ledge::CurveXform* SurfaceCurve(uint32_t) override { return nullptr; }
 };
 
 struct DriverReplay final : WallDriverEngine {
@@ -112,7 +111,7 @@ int main(int argc, char** argv) {
     for (auto& c : rec.calls("pz_frame")) {
       const auto w = loadAs<ZipToWall>(c.pre_dump("proc"), c.frame, "processor dump size");
       NoCurve fe;
-      if (!inside(fpath, c).empty()) fail(c.frame, "LedgePath curve surface (not ported)");
+      if (!inside(fpath, c).empty()) fail(c.frame, "LedgePath curve arrays not recorded by pz_fpath");
       const Mat4 m = WallFrame(w, fe);
       chk.eq_bytes({reinterpret_cast<const uint8_t*>(&m), sizeof m}, c.post_dump("m"), "surface frame", c.frame);
       n[1]++;

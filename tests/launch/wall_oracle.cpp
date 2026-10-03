@@ -213,6 +213,7 @@ uint64_t compare_logs(uint64_t& bad, const char* name, uint64_t i, const std::ve
 
 alignas(16) uint8_t g_cache[0x400], g_graph[0x700], g_mover[0x700], g_inst[0x410], g_actor[0x10];
 Mat4 g_heroM;
+const ledge::CurveXform* g_surface = nullptr;
 float g_t, g_range;
 bool g_done, g_isa;
 RootDelta g_whole, g_rest, g_groot;
@@ -243,6 +244,7 @@ void put_delta(uint8_t* out, const RootDelta& d) {
 }
 
 MSABI void* o_null(const void*) { return nullptr; }
+MSABI const ledge::CurveXform** o_surface(const uint32_t*) { return g_surface ? &g_surface : nullptr; }
 MSABI float o_range(void* actor, void* inst, uint32_t tag) {
   elog(0x3257000, (actor == g_actor) | uint64_t(inst == g_inst) << 1, tag);
   return g_range;
@@ -302,7 +304,9 @@ MSABI void o_mset(void* m, const Vec3* vel, const Mat3* basis) {
 }
 
 struct PortFrame final : WallFrameEngine {
-  bool SurfaceCurve(uint32_t) override { return false; }
+  const ledge::CurveXform* SurfaceCurve(uint32_t) override {
+    return g_surface && g_surface->f5c >> 24 == 4 ? g_surface : nullptr;
+  }
 };
 
 #define NO(...) __VA_ARGS__ override { std::abort(); }
@@ -542,6 +546,60 @@ int main(int argc, char** argv) {
     }
     result("WallFrame 0x13b2630", N, bad,
            " (" + std::to_string(nRef) + " with a reference, " + std::to_string(nProj) + " floor/ceiling projections)");
+  }
+
+  // The same frame with real closest-parameter/tangent calls on straight and cubic surfaces. Only the
+  // entity handle resolver is patched; 0x29e7250 and 0x310f410 run from the original exe on these curves.
+  {
+    patch_call(0x13b2910, (void*)&o_surface);
+    using Fn = MSABI Mat4* (*)(void*, Mat4*);
+    auto fn = (Fn)RVA(0x13b2630);
+    Rng r(13);
+    uint64_t bad = 0, nRef = 0, nStraight = 0, nOther = 0, nZero = 0;
+    for (uint64_t i = 0; i < N; i++) {
+      random_proc(r, raw);
+      ledge::CurveObject curve;
+      const int n = 2 + int(r.next() % 6);
+      Vec3 pts[7];
+      for (int j = 0; j < n; j++) pts[j] = r.v(15.0f);
+      ledge::InitFromPoints(curve, pts, n, 0.0f);
+      curve.x.m = r.rot(0, 30.0f);
+      if (r.chance(30)) {
+        const float scale = r.uni(0.5f, 2.0f);
+        for (int j = 0; j < 3; j++) {
+          curve.x.m.r[j].x *= scale;
+          curve.x.m.r[j].y *= scale;
+          curve.x.m.r[j].z *= scale;
+        }
+      }
+      curve.x.f5c = 0x04000000 | ledge::MatrixClass(curve.x.m, &curve.x.scale);
+      if (r.chance(10)) curve.x.f5c &= 0x00ffffff;
+      g_surface = &curve.x;
+      ZipToWall w;
+      std::memcpy(&w, raw, sizeof w);
+      if (r.chance(10)) {
+        // No reference and no displacement: dot zero must flip, rather than preserve, the tangent.
+        const Mat4 id{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+        std::memcpy(w.P.PlantedWorld, &id, sizeof id);
+        std::memcpy(w.P.PlantWorld, w.P.Target, sizeof w.P.Target);
+        w.RefLocal = {0.0f, 0.0f, 0.0f};
+        nZero++;
+      }
+      std::memcpy(raw, &w, sizeof w);
+      Mat4 want;
+      fn(raw, &want);
+      PortFrame fe;
+      const Mat4 got = WallFrame(w, fe);
+      nRef += fabs_bits(w.RefLocal.x) > 1e-4f || fabs_bits(w.RefLocal.y) > 1e-4f ||
+              fabs_bits(w.RefLocal.z) > 1e-4f;
+      nStraight += n == 2;
+      nOther += curve.x.f5c >> 24 != 4;
+      fails += report_first(bad, "WallFrame curve", i, &got, &want, sizeof want);
+    }
+    g_surface = nullptr;
+    result("WallFrame curve 0x13b2630", N, bad,
+           " (" + std::to_string(nStraight) + " straight, " + std::to_string(nRef) + " references, " +
+               std::to_string(nOther) + " other types, " + std::to_string(nZero) + " zero displacement)");
   }
 
   // vf27 0x13b2360(p): the base world refresh, FrameWorld and Normal.

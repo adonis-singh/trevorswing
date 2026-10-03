@@ -1,7 +1,5 @@
 // HeroStateZipToWall processor and HeroStateZipToWallLocal driver overrides. docs/re/pointlaunch.md section 6b.
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 
 #include "msm2/launch_wall.h"
@@ -68,15 +66,24 @@ Mat4 WallFrame(const ZipToWall& w, WallFrameEngine& e) {
   const Vec3 n = Rows(w.NormalLocal, p.TargetWorld);
   Vec3 f = {0.0f, 1.0f, 0.0f};
   const float eps = 1e-4f;
-  if (fabs_bits(w.RefLocal.x) > eps || fabs_bits(w.RefLocal.y) > eps || fabs_bits(w.RefLocal.z) > eps) {
+  const bool hasRef = fabs_bits(w.RefLocal.x) > eps || fabs_bits(w.RefLocal.y) > eps || fabs_bits(w.RefLocal.z) > eps;
+  if (hasRef) {
     f = Rows(w.RefLocal, p.TargetWorld);
   } else if (fabs_bits(n.y) > 0.8f) {
     const float dd = (n.x * d.x + n.y * d.y) + n.z * d.z;
     f = Norm({d.x - dd * n.x, d.y - dd * n.y, d.z - dd * n.z});
   }
-  if (e.SurfaceCurve(w.Surface)) {
-    std::fprintf(stderr, "WallFrame: LedgePath curve surface (0x29e7250 / 0x310f410 in 0x13b2630) not ported\n");
-    std::abort();
+  if (const ledge::CurveXform* x = e.SurfaceCurve(w.Surface)) {
+    float t = 0.0f;
+    ledge::ClosestSplineWorld(*x, pos, &t, nullptr, 8);
+    const Vec3 a = ledge::Tangent(x->curve, t);
+    const Vec3 v = {(a.x * x->m.r[0].x + a.y * x->m.r[1].x) + a.z * x->m.r[2].x,
+                    (a.x * x->m.r[0].y + a.y * x->m.r[1].y) + a.z * x->m.r[2].y,
+                    (a.x * x->m.r[0].z + a.y * x->m.r[1].z) + a.z * x->m.r[2].z};
+    const Vec3& ref = hasRef ? f : d;
+    // 0x13b2a70: zero and unordered dots take the sign-flipped tangent too.
+    const float dot = (v.y * ref.y + v.x * ref.x) + v.z * ref.z;
+    f = dot > 0.0f ? v : Vec3{neg_bits(v.x), neg_bits(v.y), neg_bits(v.z)};
   }
   return Mul(BasisFromUpRef(pos, n, f), M(p.TargetInv));
 }
