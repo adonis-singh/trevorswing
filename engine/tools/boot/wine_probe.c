@@ -591,6 +591,8 @@ static LRESULT CALLBACK measuredWindow(HWND window,UINT message,WPARAM wparam,LP
             create->style,create->dwExStyle,create->x,create->y,create->cx,create->cy,
             create->hInstance==GetModuleHandleW(0),!create->hwndParent,!create->hMenu,!create->lpCreateParams);
     }
+    if(message==WM_SHOWWINDOW||message==WM_SIZE||message==WM_MOVE)
+        printf(" l%llu",(unsigned long long)lparam);
     puts("");LRESULT result=(windowReject==1&&message==WM_NCCREATE)?0:
         (windowReject==2&&message==WM_CREATE)?-1:DefWindowProcW(window,message,wparam,lparam);
     printf("WindowMessage seq%u phase%s end%04x result%lld\n",sequence,windowPhase,message,(long long)result);
@@ -635,6 +637,34 @@ static int windowCreate(void) {
         HWND window=CreateWindowExW(0,wc.lpszClassName,L"Native Window Reject Probe",0x90000000,40,50,640,360,0,0,wc.hInstance,0);
         printf("WindowReject stage%u valid%u error%lu\n",windowReject,window!=0,GetLastError());
         if(window){DestroyWindow(window);return 4;}
+    }
+    UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
+}
+
+// The device-window virtual1c39a90 issues MAXIMIZE3 or RESTORE9 before the
+// startup's final NORMAL1/MINIMIZED2/MAXIMIZED3 request. Measure real user32.
+static int windowShow(void) {
+    SetProcessDpiAwarenessContext((HANDLE)-4);
+    WNDCLASSW wc={0};wc.style=8;wc.lpfnWndProc=measuredWindow;wc.hInstance=GetModuleHandleW(0);
+    wc.hIcon=LoadIconA(wc.hInstance,MAKEINTRESOURCEA(32512));wc.hCursor=LoadCursorA(0,MAKEINTRESOURCEA(32512));
+    wc.hbrBackground=GetStockObject(4);wc.lpszClassName=L"TrevorSwingNativeShowProbe";
+    if(!RegisterClassW(&wc))return 2;
+    const DWORD styles[]={0x00cf0000,0x80000000};
+    const int commands[]={3,3,9,9,2,1,0,0,9};
+    for(unsigned i=0;i<2;++i){
+        windowPhase="create";
+        HWND window=CreateWindowExW(0,wc.lpszClassName,L"Native Show CPU Probe",styles[i],40,50,640,360,0,0,wc.hInstance,0);
+        if(!window)return 3;
+        for(unsigned j=0;j<sizeof(commands)/sizeof(commands[0]);++j){
+            windowPhase="show";SetLastError(0xdeadbeef);
+            BOOL prior=ShowWindow(window,commands[j]);DWORD error=GetLastError();RECT rect={0},client={0};
+            GetWindowRect(window,&rect);GetClientRect(window,&client);
+            printf("WindowShow style%lx command%d prior%d error%lu visible%d iconic%d zoomed%d current%llx rect",
+                styles[i],commands[j],prior,error,IsWindowVisible(window),IsIconic(window),IsZoomed(window),
+                (unsigned long long)GetWindowLongPtrA(window,GWL_STYLE));
+            bytes(&rect,sizeof rect);printf(" client");bytes(&client,sizeof client);puts("");
+        }
+        windowPhase="destroy";DestroyWindow(window);
     }
     UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
 }
@@ -730,6 +760,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--window-metadata")) return windowMetadata();
     if (argc >= 2 && !strcmp(argv[1], "--window-dpi")) return windowDpi();
     if (argc >= 2 && !strcmp(argv[1], "--window-create")) return windowCreate();
+    if (argc >= 2 && !strcmp(argv[1], "--window-show")) return windowShow();
     if (argc >= 2 && !strcmp(argv[1], "--keyboard-layout")) return keyboardLayout();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
