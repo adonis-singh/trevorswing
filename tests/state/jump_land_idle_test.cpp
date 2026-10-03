@@ -82,7 +82,13 @@ struct Replay final : JumpLandIdleEnv {
     const st::Node* k = kid("ld_winreset");
     if (!k) return;
     arg(k->pre_regs().r8, 0, "window reset arg 3");
-    std::memcpy(reinterpret_cast<uint8_t*>(&d) + 0x180, k->post_dump("win").data(), 0x20);
+    const auto win = k->post_dump("win");
+    if (win.size() != 0x20 && win.size() != sizeof d.window) {
+      fail("window reset dump size");
+      return;
+    }
+    // Earlier takes end at +0x19f; the repaired ld_winreset also captures the lock, combo and mask.
+    std::memcpy(&d.window, win.data(), win.size());
   }
   float GraphTime() override { return xmm0(kid("ld_gphase")); }
   bool GraphA0() override { return graph[0] & 1; }

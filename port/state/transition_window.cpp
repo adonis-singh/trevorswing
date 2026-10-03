@@ -22,13 +22,13 @@ void TransitionWindowInit(TransitionWindow& w, float v) {
   w.mask = 0;
 }
 
-void TransitionWindowFill(TransitionWindow& w, const TransitionWindowClip* clip, bool modeB) {
+bool TransitionWindowFill(TransitionWindow& w, const TransitionWindowClip* clip, bool modeB) {
   if (!clip) {
     for (float& s : w.start) s = kUnread;
     w.end = kUnread;
     w.combo = kUnread;
     w.mask = 0;
-    return;
+    return false;
   }
   w.end = clip->end;
   w.lockFrom = clip->lock;
@@ -39,7 +39,8 @@ void TransitionWindowFill(TransitionWindow& w, const TransitionWindowClip* clip,
   } else if (sf(w.lockFrom) < sf(0.0f)) {
     w.lockFrom = 0.0f;
   }
-  if (!(sf(0.0f) <= sf(w.end))) w.end = clip->length;
+  const bool suppliedEnd = sf(0.0f) <= sf(w.end);
+  if (!suppliedEnd) w.end = clip->length;
   for (float& s : w.start) s = w.end;
   uint32_t all = 0;
   for (const TransitionWindowClip::Event& e : clip->events) all |= e.mask;
@@ -59,6 +60,7 @@ void TransitionWindowFill(TransitionWindow& w, const TransitionWindowClip* clip,
     w.mask = all;
   }
   if (sf(w.combo) < sf(0.0f)) w.combo = w.start[1];
+  return suppliedEnd || !clip->events.empty();
 }
 
 uint32_t TransitionWindowFlags(const TransitionWindow& w, float t, bool all, bool modeB) {
