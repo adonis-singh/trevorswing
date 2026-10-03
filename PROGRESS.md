@@ -846,3 +846,6 @@ energy711 and camera pitch689 exceed existing tolerances. Native pose57/57 ready
 prior pose/actor continuity pass. Facing old-set bound differs from fresh MSM2; fresh
 comparison is retained. No Feel verification or READY. Lead traces actual driver/camera
 inputs next; exact evidence scratch/sidebyside/resume/native-third-full/91.2.
+
+
+2026-10-03 17:46 engine-render: shared2d808627 complete native suit frame6/589824 geometry-composition words/0; external command buffers retained through fences, no in-frame image upload/readback/submission. Corrected119 resident lighting cases/23396352 words/0. Viewed scratch/engine-render/hero/complete/sheet.jpg: Peter crouches/raises arm with half/full occlusion. Synthetic lighting fixtures; actual GTA Renderer integration and suit helper binding still open. No Feel claim.
