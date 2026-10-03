@@ -7,10 +7,10 @@ namespace msm2::wwise {
 void AttenuateRays(const RayAttenuation& c, std::span<AttenuationRay> rays, RayAttenuationEnv& env) {
   std::array<RayCurve*, RayAttenuation::Count> curves{};
   for (unsigned role = 0; role < curves.size(); ++role) {
-    if (!c.useDefaults && (role == RayAttenuation::Obstruction || role == RayAttenuation::ObstructionAux)) continue;
+    if (!c.obstructionEnabled && (role == RayAttenuation::Obstruction || role == RayAttenuation::ObstructionAux)) continue;
     RayCurve* fallback = role == RayAttenuation::Obstruction || role == RayAttenuation::ObstructionAux
                              ? c.defaultObstruction : c.defaultOcclusion;
-    if (!c.useDefaults || role < RayAttenuation::Obstruction) fallback = nullptr;
+    if (role < RayAttenuation::Obstruction) fallback = nullptr;
     const int index = c.configured ? c.selectors[role] : -2;
     if (index == -2 && role >= RayAttenuation::Obstruction) curves[role] = fallback;
     else if (index >= 0 && c.configured) {

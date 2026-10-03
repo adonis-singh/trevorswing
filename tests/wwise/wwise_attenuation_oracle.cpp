@@ -89,7 +89,7 @@ int main() {
     }
     RayAttenuation c;
     c.configured = gen() & 1;
-    c.useDefaults = useDefaults = gen() & 1;
+    c.obstructionEnabled = useDefaults = gen() & 1;
     c.curves = curvePtrs;
     c.coneEnabled = gen() & 1;
     c.coneInside = real(0, 1.5f);
@@ -150,7 +150,7 @@ int main() {
     }
     if (!same && ++bad <= 8) {
       std::printf("case %u config/default %d/%d: dry/aux port %a %a %a, exe %a %a %a; cone %a/%a\n", n,
-                  c.configured, c.useDefaults, rays[0].dry, rays[0].gameAux, rays[0].userAux,
+                  c.configured, c.obstructionEnabled, rays[0].dry, rays[0].gameAux, rays[0].userAux,
                   expected[0].dry, expected[0].gameAux, expected[0].userAux, rays[0].cone, expected[0].cone);
       std::printf("  flags %x queries %zu/%zu inputs %g %g %g %g gain %g\n", context[0x1e8],
                   env.queries.size(), expectedQueries.size(), rays[0].occlusion, rays[0].occlusionAux,

@@ -34,7 +34,7 @@ struct RayAttenuation {
   // Native selector indices 0,1,2,7,10,13,16 (attenuation +0x1f8..+0x208).
   enum Role { Dry, GameAux, UserAux, Obstruction, Occlusion, ObstructionAux, OcclusionAux, Count };
   bool configured = false;  // behavior +0x18c bit6 and resolved attenuation at +0x178
-  bool useDefaults = true;  // 0x4d69170, disabled by the attached context's vf8
+  bool obstructionEnabled = true;  // 0x4d69170, disabled by attached context vf8; occlusion is independent
   bool coneEnabled = false;
   float coneInside = 0, coneOutside = 0, coneVolume = 0;  // runtime angles, behavior +0x180 volume in dB
   std::array<int8_t, Count> selectors{};  // -1 absent, -2 default curve (only obstruction/occlusion roles)
