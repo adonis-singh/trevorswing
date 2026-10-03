@@ -528,6 +528,12 @@ int main(int argc, char** argv) {
       if(historyPacked.subsets[i]!=expected&&bad++<10)
         std::printf("case %ld history subset[%zu] port%08x exe%08x\n",c,i,historyPacked.subsets[i],expected);
     }
+    const size_t previousByte=historyPacked.subsets[4]*16ull;
+    if(previousByte+historyPort.previousVerts.size()>historyPacked.previousVertices.size()*4||
+       std::memcmp(reinterpret_cast<const uint8_t*>(historyPacked.previousVertices.data())+previousByte,
+                   historyExe.buf.data()+historyExe.previousOffset,historyPort.previousVerts.size())) {
+      if(bad++<10)std::printf("case %ld previous shader buffer addressing differs\n",c);
+    }
   }
   std::printf("retained spline: %llu builds, %llu subset words, %llu defined GPU bytes checked\n",
               (unsigned long long)historyBuilt,(unsigned long long)historyWords,(unsigned long long)historyBytes);

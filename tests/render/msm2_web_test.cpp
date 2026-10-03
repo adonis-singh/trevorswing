@@ -1,6 +1,6 @@
 // Installed core/knot G-buffer programs over native procedural streams. Indexed
 // and independently expanded triangles must agree, including scene refraction,
-// world depth and a persistent batch. This is a static first-spline-frame fixture.
+// world depth, previous spline motion and a persistent batch.
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -25,14 +25,21 @@ msm2::SplineTube expand(const msm2::SplineTube& source) {
     const size_t count=source.idx.size();
     if(count>65535)throw std::runtime_error("web fixture expansion exceeds u16");
     out.verts.resize(count*16);out.color.resize(count*4);out.uv1.resize(count*2);
+    if(!source.previousVerts.empty())out.previousVerts.resize(count*16);
     std::iota(out.idx.begin(),out.idx.end(),uint16_t(0));
     for(size_t i=0;i<count;++i) {
         const size_t v=source.idx[i];
         std::memcpy(out.verts.data()+i*16,source.verts.data()+v*16,16);
         std::memcpy(out.color.data()+i*4,source.color.data()+v*4,8);
         std::memcpy(out.uv1.data()+i*2,source.uv1.data()+v*2,4);
+        if(!source.previousVerts.empty())std::memcpy(out.previousVerts.data()+i*16,source.previousVerts.data()+v*16,16);
     }
     return out;
+}
+float half(uint16_t word) {
+    const int e=(word>>10)&31,m=word&1023;
+    const float value=e?std::ldexp(float(1024+m),e-25):std::ldexp(float(m),-24);
+    return word&0x8000?-value:value;
 }
 void save(const HeroTargets& t,uint32_t width,uint32_t height,const std::string& path) {
     std::vector<uint8_t> rgb(size_t(width)*height*3);
@@ -83,7 +90,11 @@ int main(int argc,char** argv) {
     uint64_t checks=0;int failures=0;
     for(int f=0;f<6;++f) {
         const msm2::Vec3 points[]={{-1,.1f,0},{-.35f,.3f+.1f*f,.05f},{.35f,.15f,.1f},{1,.2f,0}};
-        const auto tube=msm2::BuildRopeTube(points,4,look.innerRadius,look.tileDistance,f%2);
+        std::array<msm2::Vec3,4> oldPoints;std::copy_n(points,4,oldPoints.begin());
+        for(auto& p:oldPoints)p.x+=.125f;
+        const auto oldTube=msm2::BuildRopeTube(oldPoints.data(),4,look.innerRadius,look.tileDistance,f%2);
+        const msm2::SplineTubeHistory history{oldPoints.data(),4,oldTube.center,oldTube.scale};
+        const auto tube=msm2::BuildRopeTube(points,4,look.innerRadius,look.tileDistance,f%2,f?&history:nullptr);
         Msm2Mesh mesh(tube),expanded(expand(tube));HeroGpu::Mesh meshGpu(gpu,mesh);
         const auto& material=materials[f/3];
         const auto packedMaterial=msm2MaterialGpu(material.data,Msm2MaterialSettings::Defaults());
@@ -96,7 +107,9 @@ int main(int argc,char** argv) {
         std::memcpy(object.data(),&placement,128);
         const auto packedObject=msm2ObjectGpu(object,{0,0,false,nullptr,&dither});
         frame.objects.assign(packedObject.begin(),packedObject.end());frame.dynamics.clear();
-        for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)frame.dynamics.push_back(bits(matrix[row*4+column]));
+        auto previousMatrix=matrix;
+        if(f)previousMatrix[12]=history.center.x,previousMatrix[13]=history.center.y,previousMatrix[14]=history.center.z;
+        for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)frame.dynamics.push_back(bits(previousMatrix[row*4+column]));
         Camera camera{{.1f*(f-2),1.8f,.35f},{0,0,.3f},45,int(width),int(height)};
         const auto viewport=msm2Viewport(camera,camera,{.05f,1000});vp.assign(viewport.begin(),viewport.end());
         HeroTargets actual{{},{},targets.get()},expected;
@@ -108,7 +121,11 @@ int main(int argc,char** argv) {
            gpu.stats().submissions!=before.submissions+1)throw std::runtime_error("web batch round trip");
         gpu.readTargets(*targets,actual.colour,actual.depth);
         drawHeroMesh(gpu,expanded,material,frame,expected,0);
-        size_t covered=0,different=0;
+        size_t covered=0,different=0;double maxMotionError=0;
+        const auto forward=msm2::Norm({camera.target.x-camera.eye.x,camera.target.y-camera.eye.y,camera.target.z-camera.eye.z});
+        const auto right=msm2::Norm({forward.y,-forward.x,0});
+        const msm2::Vec3 up{right.y*forward.z,-right.x*forward.z,right.x*forward.y-right.y*forward.x};
+        const double tanY=std::tan(camera.vfovDeg*3.141592653589793/360),tanX=tanY*width/height;
         for(size_t t=0;t<actual.colour.size();++t)for(size_t w=0;w<actual.colour[t].size();++w)
             ++checks,different+=actual.colour[t][w]!=expected.colour[t][w];
         for(size_t p=0;p<actual.depth.size();++p) {
@@ -118,10 +135,22 @@ int main(int argc,char** argv) {
                 const float linear=std::bit_cast<float>(actual.colour[0][p]),z=std::bit_cast<float>(actual.depth[p]);
                 const float relative=std::abs(linear-.05f/z)/linear;
                 if(!std::isfinite(relative)||relative>8e-6f)throw std::runtime_error("web depth differs from scene projection");
+                // Independently project a constant old-world X translation.
+                // Expected history is not reconstructed from either GPU buffer.
+                const double x=double(p%width)+.5,y=double(p/width)+.5,delta=f?.125:0;
+                const double depth=linear+forward.x*delta;
+                const double oldX=(((2*x/width-1)*tanX*linear+right.x*delta)/depth/tanX+1)*width*.5;
+                const double oldY=(1-((1-2*y/height)*tanY*linear+up.x*delta)/depth/tanY)*height*.5;
+                const uint32_t packed=actual.colour[1][p];
+                const double error=std::max(std::abs(half(uint16_t(packed))-(x-oldX)),
+                                            std::abs(half(uint16_t(packed>>16))-(y-oldY)));
+                maxMotionError=std::max(maxMotionError,error);
             }
         }
-        std::printf("web frame%d material%u: %zu covered/%zu differing words\n",f,f/3,covered,different);
-        failures+=different!=0||covered<100;
+        // Binary16 output, packed positions and native float projection bound
+        // this fixture to0.06 pixel; a missing/wrong previous stream exceeds it.
+        std::printf("web frame%d material%u: %zu covered/%zu differing words, motion error%.6gpx\n",f,f/3,covered,different,maxMotionError);
+        failures+=different!=0||covered<100||maxMotionError>.06;
         if(argc>1&&!failures) {
             std::filesystem::create_directories(argv[1]);save(actual,width,height,std::string(argv[1])+"/frame"+std::to_string(f)+".png");
         }

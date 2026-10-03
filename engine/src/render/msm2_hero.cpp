@@ -765,9 +765,9 @@ Msm2Mesh::Msm2Mesh(const msm2::SplineTube& tube):indices(tube.idx) {
     std::memcpy(bytes+size_t(count)*24+previousBytes,tube.uv1.data(),tube.uv1.size()*2);
     std::memcpy(bytes+size_t(count)*28+previousBytes,indices.data(),indices.size()*2);
     vertices.resize(size_t(count)*4);std::memcpy(vertices.data(),tube.verts.data(),tube.verts.size());
-    if(previousBytes) {
-        previousVertices.resize(vertices.size());std::memcpy(previousVertices.data(),tube.previousVerts.data(),previousBytes);
-    } else previousVertices=vertices;
+    // Unskinned graph VS addresses previous positions by subset[4] in the
+    // managed-buffer address space, not at0 (skinned meshes use a separate VB).
+    previousVertices=previousBytes?raw:vertices;
 }
 
 Msm2Hero::Material Msm2MaterialLoader::load(const std::string& path) {

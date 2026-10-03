@@ -369,7 +369,13 @@ struct Renderer::Impl {
     std::unique_ptr<Msm2Hero::Material> nativeWebMaterial;
     std::unique_ptr<vk::DrawGpu> nativeWebResidency;
     vk::DrawGpu::Material nativeWebGpuMaterial;
-    std::vector<Msm2Mesh> nativeWebMeshes;
+    struct NativeRopeMesh {
+        std::vector<msm2::Vec3> points;
+        msm2::SplineTube tube;
+        Msm2Mesh mesh{msm2::SplineTube{}};
+    };
+    std::unordered_map<uint32_t,NativeRopeMesh> nativeRopeMeshes;
+    uint64_t nativeRopeSourceAsset=0;
     std::vector<vk::NativeMeshDraw> nativeWebDraws;
     std::optional<Camera> previousCamera;
     VkImageView nativeAoView = VK_NULL_HANDLE;
@@ -1273,7 +1279,11 @@ struct Renderer::Impl {
         auto records=msm2HeroScene(*nativeHero,objects,Msm2MaterialSettings::Defaults(),nativeDither);
         nativeInput.materials=std::move(records.materials);nativeInput.objects=std::move(records.objects);
         nativeInput.dynamics=std::move(records.dynamics);
-        nativeWebDraws.clear();nativeWebMeshes.clear();
+        nativeWebDraws.clear();
+        if(nativeRopeSourceAsset!=character.rig->AssetId()) {
+            nativeRopeMeshes.clear();nativeRopeSourceAsset=character.rig->AssetId();
+        }
+        std::unordered_set<uint32_t> identities;
         if(!character.webs.empty()) {
             if(!nativeWebMaterial) {
                 nativeWebLook=std::make_unique<msm2::WebLook>(msm2::LoadWebLook(*msm2Assets));
@@ -1285,14 +1295,24 @@ struct Renderer::Impl {
             const uint32_t materialIndex=uint32_t(nativeInput.materials.size()/24);
             const auto material=msm2MaterialGpu(nativeWebMaterial->data,Msm2MaterialSettings::Defaults());
             nativeInput.materials.insert(nativeInput.materials.end(),material.begin(),material.end());
-            nativeWebMeshes.reserve(character.webs.size());nativeWebDraws.reserve(character.webs.size());
-            std::unordered_set<uint32_t> identities;
+            nativeWebDraws.reserve(character.webs.size());
             for(const auto& web:character.webs) {
                 if(!identities.insert(web.identity).second)throw std::invalid_argument("native rope identity duplicated");
                 if(web.points.size()<2||web.points.size()>128)throw std::invalid_argument("native rope point count");
-                const auto tube=msm2::BuildRopeTube(web.points.data(),uint32_t(web.points.size()),web.radius,web.tileDistance,web.linear);
+                const msm2::SplineTubeDesc description{web.points.data(),uint32_t(web.points.size()),web.radius,
+                                                       {1,1,1,1},web.tileDistance,-1,6,uint8_t(web.linear?2:3)};
+                auto& retained=nativeRopeMeshes[web.identity];
+                // Native ready-mesh cache2b1c8b2..8bb; no new prior stream on a hit.
+                if(retained.tube.idx.empty()||retained.tube.cacheKey!=msm2::SplineTubeCacheKey(description)) {
+                    const msm2::SplineTubeHistory history{retained.points.data(),uint32_t(retained.points.size()),
+                                                          retained.tube.center,retained.tube.scale};
+                    retained.tube=msm2::BuildRopeTube(web.points.data(),uint32_t(web.points.size()),web.radius,
+                                                      web.tileDistance,web.linear,retained.tube.idx.empty()?nullptr:&history);
+                    retained.points.assign(web.points.begin(),web.points.end());
+                    retained.mesh=Msm2Mesh(retained.tube);
+                }
+                const auto& tube=retained.tube;
                 if(tube.idx.empty())continue;
-                nativeWebMeshes.emplace_back(tube);
                 auto matrix=Msm2Matrix{1,0,0,0,0,1,0,0,0,0,1,0,tube.center.x,tube.center.y,tube.center.z,1};
                 Msm2SceneObject object{};msm2InitSceneObject(object,matrix);
                 msm2::ledge::CurveXform placement{};std::memcpy(&placement,object.data(),128);
@@ -1303,12 +1323,18 @@ struct Renderer::Impl {
                 const uint32_t objectIndex=uint32_t(nativeInput.objects.size()/32);
                 const auto packed=msm2ObjectGpu(object,{0,0,false,nullptr,&nativeDither});
                 nativeInput.objects.insert(nativeInput.objects.end(),packed.begin(),packed.end());
+                auto previousMatrix=matrix;
+                if(!tube.previousVerts.empty()) {
+                    previousMatrix[12]=tube.previousCenter.x;previousMatrix[13]=tube.previousCenter.y;
+                    previousMatrix[14]=tube.previousCenter.z;
+                }
                 for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)
-                    nativeInput.dynamics.push_back(std::bit_cast<uint32_t>(matrix[row*4+column]));
-                nativeWebDraws.push_back({&nativeWebMeshes.back(),nativeWebMaterial.get(),materialIndex,objectIndex,
+                    nativeInput.dynamics.push_back(std::bit_cast<uint32_t>(previousMatrix[row*4+column]));
+                nativeWebDraws.push_back({&retained.mesh,nativeWebMaterial.get(),materialIndex,objectIndex,
                                          &nativeWebGpuMaterial,nativeWebResidency.get()});
             }
         }
+        std::erase_if(nativeRopeMeshes,[&](const auto& entry) { return !identities.contains(entry.first); });
     }
 
     // b holds at least `bytes`, with half again as headroom when it grows
