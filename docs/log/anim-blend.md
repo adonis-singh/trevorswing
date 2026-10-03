@@ -1189,3 +1189,17 @@ Attitude instructions execute in the original image. Logs attitude/{headcheck,
 oracle}.log. Lead owns actual Run/Attitude integration and fresh visual check.
 Graph query fresh swing-contexts remains773/773 timing,15/15 events,63/63
 locator; known1/9 fall events and25/556 entity failures unchanged,not verified.
+
+## 2026-10-03 20:29 — authored suit audio data boundary
+
+SuitPart retains source item path and per-item ordered SwitchGroupList,
+ConduitOverrideList asset paths and RTPCList authored ConfigNodes. No switch
+deduplication or inferred RTPC values: the installed Mysterio parameter has
+only ParamName. Audio lifecycle/application stays character-audio-owned.
+
+Shared43225ac8 Linux/all-targets+Windows PASS. Existing full catalogue test
+resolves264 looks/794 parts with244 switches,260 conduits and4 RTPC entries.
+Independent Python traversal of assets/dump_configs.py JSON gives identical
+ordered FNV64 digest0c38b6b7ba109b44. Existing suit/model/variant/localization/
+selection checks pass. Logs suit-audio/{reference.json,headcheck,test}.log
+(reference.json is the independent data summary). No audio mix/runtime claim.
