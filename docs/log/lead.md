@@ -400,3 +400,24 @@ so it cannot test a grounded roll. The native grounded class is tested separatel
 AllowRunTransitionEvent1f2f2bea is missing from graph_data.py's export filter;
 handoff to anim-blend posted14:17. Native Handspring launch/unused default path,
 full recorded RollLand replay and user Feel acceptance remain open.
+
+### 2026-10-03 14:39 — JumpDodgeLand Idle-derived callbacks
+
+Seven native callbacks12e11e0/12e13a0/12e14a0/12e1670/12e1750/12e17f0/12e1870
+are now ported in state_jump_dodge_land.{h,cpp}. Base Idle remains its own port.
+Processor handles explicit/default clip choice, macro40, mover limits, optional target
+focus/start/end and target component flags. Driver handles request direction/alignment,
+entry-config hold, aiming, transition mask and graph root-to-mover messages.
+
+Shared626139d6 Linux/Windows headcheck PASS. state_jump_dodge_land_oracle200k cases x7,
+11,200,000 checks/0; targetStart66,613, entry queries266,454, motion fields400,000,
+transition masks100,164. The first shared run found20 exact-facing failures: the native
+identity gate uses abs(quat.w)>1.0001, including negative w. Restoring that comparison
+resolved all failures without tolerance or NaN masking. State images, optional component
+writes and ordered external calls compare byte-for-byte. Evidence:
+data/build-head/626139d644c821d1606be6d005fea5e069a8b6dc/build/Testing/Temporary/LastTest.log.
+
+AllowRun event export handoff is closed by anim-blend01ee194c: Peter9/Miles8 added events,
+every prior graph payload unchanged. Sharedcd097965 ground_host PASS with those caches.
+Dodge landing is ported, not yet hosted; native constructor/window setup and request
+integration are the next dependency. No recording replay or Feel acceptance claimed.

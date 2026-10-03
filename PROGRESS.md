@@ -749,8 +749,8 @@ and camera1/2. Four grounded roll scenarios: Idle39/34 after1.54m, or Run44 afte
 then Idle63,180 upright floor frames and cleared landing macro. Existing normal/hard
 landings, full traversal jump and charged50m arc pass. AnimMotion frame exe oracle
 200k cases/800k checks/0 on38e063a9. Evidence docs/log/lead.md and published LastTest.log.
-Missing AllowRun event export, Handspring/default-path coverage, full recording replay
-and user Feel acceptance remain open. No render or acceptance claim.
+AllowRun event export merged01ee194c and both hero caches rebuilt without changing prior graph data.
+Handspring/default-path coverage, full recording replay and user Feel acceptance remain open. No render or acceptance claim.
 
 ## 2026-10-03 — Row 60 curve ZipToWall requests (launch-port)
 
@@ -760,3 +760,12 @@ HTM vf132 + region up/shape query ported in 39c7be32: vf132 300k/0, region shape
 complete vf131->vf132 chain 30k/0, old vf130/vf131 600k/0; shared Linux/Windows headcheck PASS.
 Evidence data/scratch/launch-port/{wall-curve,spline-crawl,root-hold-1003}. Driver hands/effects,
 ZipToGround and markup gather/host placements remain. No ZipToWall recording or Feel acceptance.
+
+## 2026-10-03 14:39 — native dodge landing callbacks (lead)
+
+JumpDodgeLand Idle-derived processor11/13/25 and driver11/12/13/19 ported. Shared626139d6
+Linux/Windows headcheck PASS; executable oracle200k cases/11.2M checks/0, including400k motion
+field writes and100164 transition masks. Complete processor/driver images, optional components,
+ordered target/graph/mover callbacks and exact facing/motion bits match. Ground regression also
+passes with the AllowRun cache export. Native dodge landing hosting and full recorded/Feel
+coverage remain required. Evidence docs/log/lead.md and the published build LastTest.log.
