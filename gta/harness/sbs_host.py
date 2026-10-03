@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Side-by-side video: an MSM2 test set session (left, the real game) and the same pad script played by Trevor in
-the host build (right, GTA V with the plugin), frame-synced on the pad script (GOAL.md "Feel"). With `--left engine`
-the left side is the standalone engine (tse_game) on the same pad (GOAL.md Phase 2 exit video).
+the host build (right, GTA V with the plugin), frame-synced on the pad script (GOAL.md "Feel").
+`render-engine` pairs real MSM2 with the standalone native hero on the same pad.
 
   session.py --owner O --name sbs sbs_host.py run sbs/<cfg>.json [:: sbs_host.py run sbs/<cfg2>.json ...]
                                                                            GTA side, needs the gta5 lock
   session.py --owner O --name probe sbs_host.py probe sbs/<cfg>.json <sbs_spot.py output>
                                      GTA collision on each spot's hero path up to the RT (run refuses a cut path)
   sbs_host.py engine <tse_game> <gta session dir> <cfg> [--to S]           engine side -> <session>/engine_<cfg>/
-  sbs_host.py render <gta session dir> <cfg> [--left msm2|engine] [--from S] [--to S] [--out FILE]
-                                                composite -> <session>/sbs_<cfg>.mp4 (engine: sbs_<cfg>_engine.mp4)
+  sbs_host.py render <gta session dir> <cfg> [--from S] [--to S] [--out FILE]
+                                                composite -> <session>/sbs_<cfg>.mp4
+  sbs_host.py render-engine <engine output dir> [--out FILE]      real MSM2 / native standalone
 
 Config (sbs/<cfg>.json): `msm2` session dir (recorded with video), `pad` (the session's pad script), `spot` (GTA
 x, y, roof z, heading: where the hero path starts and the direction it leaves in, from sbs_spot.py), `clock`,
@@ -1230,20 +1231,6 @@ def engine_side(edir: Path) -> tuple[dict, dict]:
     return {s: s for s in track}, track
 
 
-def bone_pose(path: Path, f0: int) -> dict:
-    """frame - f0 -> every bone's world position minus bone 0's (n x 3), from the plugin's <log>_bones.csv or
-    tse_game's bones.csv (columns b<i>_x, b<i>_y, b<i>_z)."""
-    with open(path) as f:
-        head = f.readline().rstrip("\n").split(",")
-        cols = [k for k, h in enumerate(head) if h.endswith(("_x", "_y", "_z"))]
-        pose = {}
-        for line in f:
-            v = line.split(",")
-            p = np.array([float(v[k]) for k in cols]).reshape(-1, 3)
-            pose[int(v[0]) - f0] = p - p[0]
-    return pose
-
-
 def pngs(d: Path, wanted: list[int]):
     for n in wanted:
         yield n, np.asarray(Image.open(d / f"{n:05d}.png").convert("RGB").resize((W, H)))
@@ -1423,19 +1410,14 @@ def encode_pair(out: Path, ss: list[int], mv: dict, gv: dict, mframes, gframes, 
     return written
 
 
-def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | None, out: Path | None) -> None:
+def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Path | None) -> None:
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
     cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
     if cfg["pad"] != meta["pad"]:
         raise RuntimeError(f"sbs/{name}.json pad {cfg['pad']} differs from the run's {meta['pad']}")
-    if left == "msm2":
-        lsrc = ROOT / cfg["msm2"]
-        mv, mt = msm2_side(lsrc)
-        ltitle, lshort = f"MSM2 (real game), {cfg['hero'].capitalize()}", "MSM2"
-    else:
-        lsrc = gdir / f"engine_{name}"
-        mv, mt = engine_side(lsrc)
-        ltitle, lshort = "Engine (tse_game): Trevor stand-in", "engine"
+    lsrc = ROOT / cfg["msm2"]
+    mv, mt = msm2_side(lsrc)
+    ltitle, lshort = f"MSM2 (real game), {cfg['hero'].capitalize()}", "MSM2"
     gv, gt, latency_ms = gta_side(gdir, name, meta, msm2_dts(cfg))
     s_from = cfg["window"][0] if s_from is None else s_from
     entry = seeded_entry(meta)
@@ -1446,9 +1428,9 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
     if not ss:
         raise RuntimeError("no script frames with both videos")
     lwant = sorted(set(mv[s] for s in ss))
-    mframes = decode(lsrc / "video.mp4", lwant) if left == "msm2" else pngs(lsrc / "frames", lwant)
+    mframes = decode(lsrc / "video.mp4", lwant)
     gframes = decode(gdir / f"sbs_{name}.mkv", sorted(set(gv[s] for s in ss)))
-    out = out or gdir / (f"sbs_{name}.mp4" if left == "msm2" else f"sbs_{name}_engine.mp4")
+    out = out or gdir / f"sbs_{name}.mp4"
     encoded = encode_pair(out, ss, mv, gv, mframes, gframes, mt, gt, ltitle, "Host build: Trevor in GTA V",
                           lshort, s_from, s_to, entry)
     def events(track: dict) -> list:
@@ -1458,32 +1440,22 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
                 ev.append([s, track[s][0], round(track[s][1], 1)])
         return ev
 
-    info = {"out": str(out), left: str(Path("data") / lsrc.resolve().relative_to((ROOT / "data").resolve())),
+    info = {"out": str(out), "msm2": str(Path("data") / lsrc.resolve().relative_to((ROOT / "data").resolve())),
             "frames": len(ss), "script_frames": [ss[0], ss[-1]],
-            "gta_latency_ms": round(latency_ms, 1), "events": {left: events(mt), "host": events(gt)},
+            "gta_latency_ms": round(latency_ms, 1), "events": {"msm2": events(mt), "host": events(gt)},
             "checks": script_checks(gdir, name, meta, ss), "sheet": str(out.with_name(out.stem + "_sheet.png")),
             "camera_m": {k: [[t, round(tr[t][2], 2)] for t in ss[::30] if t in tr and tr[t][2] is not None]
-                         for k, tr in ((left, mt), ("host", gt))}}
-    if left == "engine":
-        info["pivot_diff_m"] = [[t, round(math.dist(mt[t][3], gt[t][4]), 2)] for t in ss[::30]]
-        info["camera_eye_diff_m"] = [[t, round(math.dist(mt[t][4], gt[t][5]), 2)] for t in ss[::30]]
-        # the largest bone distance between the two poses, each relative to its bone 0
-        eb = bone_pose(lsrc / "bones.csv", 0)
-        gb = bone_pose(gdir / f"sbs_{name}_bones.csv", meta["padscript_start"]["frame"])
-        info["bone_pose_diff_m"] = [[t, round(float(np.linalg.norm(eb[t] - gb[t], axis=1).max()), 3)]
-                                    for t in ss[::30]]
+                         for k, tr in (("msm2", mt), ("host", gt))}}
     feelcheck.contact_sheet(out, encoded, Path(info["sheet"]))
-    if left == "msm2":
-        import sbs_diff
-        info["sbs_diff"] = sbs_diff.report(gdir, name)
-        sbs_diff.sheet_band(Path(info["sheet"]), info["sbs_diff"])
+    import sbs_diff
+    info["sbs_diff"] = sbs_diff.report(gdir, name)
+    sbs_diff.sheet_band(Path(info["sheet"]), info["sbs_diff"])
     out.with_name(out.stem + "_render.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
-    if left == "msm2":
-        print("\n".join(sbs_diff.lines(info["sbs_diff"])))
+    print("\n".join(sbs_diff.lines(info["sbs_diff"])))
     if not info["checks"]["pass"]:
         raise RuntimeError(f"checks failed: {json.dumps(info['checks'])}")
-    if left == "msm2" and not info["sbs_diff"]["pass"]:
+    if not info["sbs_diff"]["pass"]:
         raise RuntimeError(f"MSM2 comparison failed; details in {out.with_name(out.stem + '_render.json')}")
 
 
@@ -1547,7 +1519,6 @@ def main() -> None:
     v = sub.add_parser("render")
     v.add_argument("session")
     v.add_argument("config", help="config name (sbs/<config>.json)")
-    v.add_argument("--left", choices=("msm2", "engine"), default="msm2")
     v.add_argument("--from", dest="s_from", type=int)
     v.add_argument("--to", dest="s_to", type=int)
     v.add_argument("--out", type=Path)
@@ -1597,7 +1568,7 @@ def main() -> None:
     elif a.cmd == "render-engine":
         render_engine(a.output.resolve(), a.out.resolve() if a.out else None)
     else:
-        render(Path(a.session).resolve(), a.config, a.left, a.s_from, a.s_to, a.out)
+        render(Path(a.session).resolve(), a.config, a.s_from, a.s_to, a.out)
 
 
 if __name__ == "__main__":

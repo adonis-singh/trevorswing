@@ -866,3 +866,30 @@
   genuine input hashes. Python compile/diff PASS. Metadata inventory/check and actual Miles parsing logs
   under resume/native-grid. Native Game rendering is now independently checked by the renderer owner;
   full seeded native comparison remains next, with unchanged geometry/request/tracker and real images.
+
+
+## 2026-10-03 20:08 — Actual native Swing images and reference coverage
+
+- Published e87ff3a94, unchanged third entry668/heading91.2 with recorded graph and tracker history:
+ 726 physics rows,58 PNGs at668..725. Every shown row has10 native suit draws,playing1 and native source;
+ 234-joint poses/current-prior actor continuity pass. Vulkan validation clean. Exact invocation/binary/pad
+ hashes and output stay in data/scratch/sidebyside/resume/native-third-render/91.2.
+- Viewed six-pair sheet.png at668/679/691/703/714/725: both Peters swing past rooftops and animate.
+ Native state/class/played clip/vars/path/height/rope/camera distance/yaw/energy within; velocity first695
+ (17/57) and camera pitch690 (29/58) fail. Audio/ragdoll unavailable. No READY or Feel claim.
+- Full render-engine refuses three real reference-map gaps692/705/717. All58 native PNGs exist.
+ Game intervals15.8946/15.6050/16.3799ms lie between PipeWire capture arrivals16.7068/16.6881/16.7133ms
+ apart at the existing18.4ms calibrated delay (minus8.3ms frame-centering). Encoded video has981 frames
+ and981 timestamps. This demonstrates map coverage gaps, not proof of absent physical game images:
+ arrival timestamps and fixed latency cannot identify the exact presented game frame. No neighboring
+ frame substituted, no latency changed to obtain a pass. video-map-audit.json preserves clock/input data.
+- Viewed real video tilts later while Game stays level. Follow mover_frame_b post basis has roll~0 on
+ all six sampled rows: it is before effects, not final video orientation. camera-basis.json retains raw
+ native matrices. Lead/renderer own final camera-up plumbing; final native view evidence remains needed.
+- After19:23 notice and no objection by19:53, removed obsolete render --left engine and bone_pose.
+ Those compare the deleted standalone Trevor adapter and its bones.csv. render still compares real
+ MSM2/GTA; render-engine compares real MSM2/native Game. Recordings and historical provenance retained.
+- Cleanup regression uses existing real captured core session:rt140399 frames/rc0,checks301/310 and
+ sbs_diffPASS(split131);Swing69 frames/rc1,checks65/69 butdiffFAIL. Both nine-frame sheets viewed:
+ jump/swing/release;hold/point-launch versus freeway swing. Numeric/event/camera reports unchanged;
+ only absolute answer-log paths differ. Artifacts resume/retired-adapter. Python compile/diff PASS.
