@@ -51,6 +51,10 @@ must treat the hooks of one address as one group.
       dt   <expr> <size>             (frame hooks only) dt bytes for the FRAME record
       max_calls_per_frame <n>        record only the first n calls per frame (1..65535), for
                                      high-frequency hooks such as leaf math functions
+      within <parent>               record only inside a recorded <parent> call on the same thread;
+                                     parent must have post dumps and a different RVA. Keeps every nested
+                                     helper of selected/capped parent calls; excludes unselected parents
+                                     and other threads. Call counters still count all matching callers.
       callers <lo>-<hi> ...          count and record only calls whose return address (at entry) has an
                                      RVA in one of the half-open hex ranges; for shared functions (collision
                                      queries, math) of which a test needs only some callers. Not allowed on

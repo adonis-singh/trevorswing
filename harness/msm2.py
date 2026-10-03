@@ -402,7 +402,8 @@ def merge_specs(paths):
     """Union of hook spec files as one spec text. Hooks with the same name are merged: they must have the
     same RVA, frame flag and max_calls_per_frame; dump lines are combined, exact duplicates dropped, and
     two different dumps with the same phase and label are an error. `callers` ranges are combined; if any
-    file hooks the function without `callers`, the merged hook records all calls. Hooks with different
+    file hooks the function without `callers`, the merged hook records all calls. `within` keeps nested dumps
+    inside selected parent calls on the same thread; the parent must have post dumps. Hooks with different
     names may share an RVA (the DLL chains them). Global directives must agree. At most one `watch`."""
     glob, hooks = {}, {}
     for p in paths:
@@ -419,7 +420,7 @@ def merge_specs(paths):
             elif w == "hook":
                 name, rva, flag = line[1], int(line[2], 16), line[3:] == ["frame"]
                 assert len(line) == 3 or flag, f"{where}: bad hook line"
-                cur = hooks.setdefault(name, {"name": name, "rva": rva, "frame": flag, "max": None, "watch": None, "dumps": {},
+                cur = hooks.setdefault(name, {"name": name, "rva": rva, "frame": flag, "max": None, "watch": None, "within": None, "dumps": {},
                                               "callers": set(), "all_callers": False, "where": where})
                 assert (cur["rva"], cur["frame"]) == (rva, flag), \
                     f"{where}: hook {name} {rva:x} conflicts with hook {name} {cur['rva']:x} at {cur['where']}"
@@ -434,6 +435,10 @@ def merge_specs(paths):
                 v = " ".join(line[1:])
                 assert cur["watch"] in (None, v), f"{where}: watch {v!r} vs {cur['watch']!r}"
                 cur["watch"] = v
+            elif w == "within":
+                assert cur is not None and len(line) == 2, f"{where}: expected within <parent> after a hook"
+                assert cur["within"] in (None, line[1]), f"{where}: conflicting within parents"
+                cur["within"] = line[1]
             elif w in ("pre", "post", "dt"):
                 if len(line) == 4 and line[2].startswith("reg:"):
                     # hooks.cpp parse_reg_list stores 8 bytes per GPR, 16 per XMM register.
@@ -455,6 +460,16 @@ def merge_specs(paths):
             h["callers"] |= callers
     watched = [h["name"] for h in hooks.values() if h["watch"]]
     assert len(watched) <= 1, f"more than one watch (DR0 only): {watched}"
+    for h in hooks.values():
+        visited, cur = set(), h
+        while cur["within"]:
+            parent = hooks.get(cur["within"])
+            assert parent is not None, f"{cur['where']}: unknown within parent {cur['within']}"
+            assert any(k[0] == "post" for k in parent["dumps"]), f"{cur['where']}: within parent needs post dumps"
+            assert parent["rva"] != cur["rva"], f"{cur['where']}: within parent must have a different RVA"
+            assert cur["name"] not in visited, f"{h['where']}: cyclic within parents"
+            visited.add(cur["name"])
+            cur = parent
     out = [glob[k] for k in ("frame_source", "frame_dt") if k in glob]
     for h in hooks.values():
         out.append(f"hook {h['name']} {h['rva']:x}" + (" frame" if h["frame"] else ""))
@@ -462,6 +477,8 @@ def merge_specs(paths):
             out.append(f"  max_calls_per_frame {h['max']}")
         if h["watch"]:
             out.append(f"  watch {h['watch']}")
+        if h["within"]:
+            out.append(f"  within {h['within']}")
         if not h["all_callers"]:
             out.append("  callers " + " ".join(f"{lo:x}-{hi:x}" for lo, hi in sorted(h["callers"])))
         out += [f"  {d}" for d in h["dumps"].values()]

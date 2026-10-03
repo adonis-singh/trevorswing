@@ -66,8 +66,23 @@ extern "C" __attribute__((noinline)) uint64_t nested(uint64_t tag, Cursor* curso
     return tag + 7;
 }
 
+extern "C" __attribute__((noinline)) uint64_t scoped_leaf(uint64_t tag) { return tag * 3 + 11; }
+static DWORD WINAPI foreign_leaf(void*) {
+    if (scoped_leaf(10000) != 30011) fatal("foreign-thread leaf return changed");
+    return 0;
+}
+extern "C" __attribute__((noinline)) uint64_t scoped_parent(uint64_t tag) {
+    if (tag == 10) {
+        HANDLE thread = CreateThread(nullptr, 0, foreign_leaf, nullptr, 0, nullptr);
+        if (!thread || WaitForSingleObject(thread, 10000) != WAIT_OBJECT_0) fatal("scope fixture thread failed");
+        CloseHandle(thread);
+    }
+    return scoped_leaf(tag) + scoped_leaf(tag + 1);
+}
+
 int main(int argc, char** argv) {
-    if (argc != 2) fatal("usage: post_address.exe <scratch Windows path>");
+    if (argc != 2 && argc != 3) fatal("usage: post_address.exe <scratch Windows path> [invalid-scope]");
+    const std::string invalid = argc == 3 ? argv[2] : "";
     g_repo = argv[1];
     g_image_base = (uintptr_t)GetModuleHandleA(nullptr);
     if (MH_Initialize() != MH_OK) fatal("MinHook initialization failed");
@@ -83,8 +98,15 @@ int main(int argc, char** argv) {
                    "  post result entry:[rdx] 4\n  post stale [@rdx] 4\n"
                    "  post invalid entry:[[rdx]] 4\n",
                 i, (unsigned long long)((uintptr_t)&nested - g_image_base));
+    fprintf(f, "hook leaf %llx\n  within %s\n  pre tag reg:rcx 8\n  post result reg:rax 8\n",
+            (unsigned long long)((uintptr_t)&scoped_leaf - g_image_base), invalid == "missing" ? "absent" : "parent");
+    fprintf(f, "hook parent %llx\n  max_calls_per_frame 2\n  pre tag reg:rcx 8\n",
+            (unsigned long long)((uintptr_t)(invalid == "same" ? &scoped_leaf : &scoped_parent) - g_image_base));
+    if (invalid != "preonly") fputs("  post result reg:rax 8\n", f);
+    if (invalid == "cycle") fputs("  within leaf\n", f);
     fclose(f);
     load_spec(spec);
+    if (!invalid.empty()) fatal("invalid scope unexpectedly accepted");
     rec_start("case");
     double dt = 1.0 / 60;
     on_frame_tick((const uint8_t*)&dt, sizeof(dt));
@@ -104,6 +126,15 @@ int main(int argc, char** argv) {
     }
     Cursor unreadable{nullptr};
     if (nested(1, &unreadable) != 8) fatal("unreadable return changed");
+    for (uint32_t frame = 1; frame <= 3; ++frame) {
+        on_frame_tick((const uint8_t*)&dt, sizeof(dt));
+        for (uint32_t i = 0; i < 5; ++i) {
+            uint32_t tag = frame * 10 + i;
+            if (scoped_parent(tag) != tag * 6 + 25) fatal("scoped return changed");
+        }
+        if (scoped_leaf(20000 + frame) != (20000 + frame) * 3 + 11) fatal("unscoped return changed");
+    }
     rec_stop();
-    puts("PASS callee returns/state: 1010 slot calls (10 misaligned), 3001 nested calls, shared hooks");
+    puts("PASS callee returns/state: 1010 slot calls (10 misaligned), 3001 nested calls, shared hooks; "
+         "scoped parent cap, nested helpers and foreign-thread/unscoped helpers");
 }

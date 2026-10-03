@@ -257,6 +257,10 @@ hook anim_blendout 28daba0
 hook fn_132b040 132b040
   callers 1328600-1328ec0
   pre  regs
+  # Exact native graph bindings at InitAnim; setters omit resets such as high_swings AirTwist.
+  pre  ia_vhdr [[rcx+0xf0]+0x50]+0x70 0x30
+  pre  ia_vtab [[[rcx+0xf0]+0x50]+0x90] 0x1000
+  pre  ia_tags [[rcx+0xf0]+0x50]+0x158 0x10c
   pre  proc   rcx 0x2f0
   post proc   @rcx 0x2f0
   pre  xform  [[rcx+0x10]] 64

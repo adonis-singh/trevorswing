@@ -177,6 +177,16 @@ static bool has_post(const Hook* h) {
     return false;
 }
 
+// Parent entries exist only for calls actually recorded (including their max_calls_per_frame selection).
+static bool recorded_within(const Hook* h) {
+    if (!h->within) return true;
+    const Shadow* s = shadow();
+    for (int depth = s->n - 1; depth >= 0; --depth)
+        for (int i = 0; i < s->e[depth].n; ++i)
+            if (s->e[depth].hook[i] == h->within) return true;
+    return false;
+}
+
 void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
     uint64_t f = (uint64_t)InterlockedIncrement64(&g_frame);
     rec_frame(f, dt, dt_len);
@@ -295,7 +305,7 @@ extern "C" void* ts_on_pre(Hook* first, Ctx* c) {
         if (!from_callers(h, caller)) continue;
         if (h->watch_expr) watch_on_call(h, *c);
         uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
-        if (!rec_active() || !take_slot(h)) continue;
+        if (!rec_active() || !recorded_within(h) || !take_slot(h)) continue;
         rec_call(*h, 0, seq, *c, *c);
         if (!has_post(h)) continue;
         if (!p) {
@@ -349,6 +359,7 @@ static void* make_thunk(Hook* h) {
 //   pre|post <label> <expr> <size>  dump <size> bytes at <expr>
 //   dt <expr> <size>                (frame hooks) frame delta time bytes, stored in FRAME records
 //   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
+//   within <parent>                record only within a recorded parent call, on the same thread (parent has post)
 //   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
 //   watch <expr> <len>              hardware write watchpoint on <expr> at the hook's first call (watch.cpp)
 // Up to kMaxPerAddress hooks (different names) can share an address; each keeps its own dumps, counters and filters.
@@ -410,6 +421,11 @@ int load_spec(const std::string& path) {
                 h->callers.push_back({lo, hi});
             }
             if (h->callers.empty()) fatal("%s:%d: callers without ranges", path.c_str(), lineno);
+        } else if (w == "within") {
+            if (fresh.empty()) fatal("%s:%d: within before any hook", path.c_str(), lineno);
+            std::string parent, extra;
+            if (!(ls >> parent) || (ls >> extra)) fatal("%s:%d: expected within <parent>", path.c_str(), lineno);
+            fresh.back()->within_name = parent;
         } else if (w == "watch") {
             if (fresh.empty()) fatal("%s:%d: watch before any hook", path.c_str(), lineno);
             std::string expr, len;
@@ -461,6 +477,22 @@ int load_spec(const std::string& path) {
         }
     }
     EnterCriticalSection(&g_hooks_cs);
+    for (Hook* h : fresh) {
+        if (h->within_name.empty()) continue;
+        for (Hook* p : fresh)
+            if (p->name == h->within_name) h->within = p;
+        for (Hook* p : g_hooks)
+            if (p->name == h->within_name) h->within = p;
+        if (!h->within || !has_post(h->within))
+            fatal("hook %s: within parent %s must exist and have post dumps", h->name.c_str(), h->within_name.c_str());
+        if (h->within->rva == h->rva)
+            fatal("hook %s: within parent must have a different RVA", h->name.c_str());
+    }
+    for (Hook* h : fresh) {
+        size_t depth = 0;
+        for (Hook* p = h; p; p = p->within)
+            if (++depth > fresh.size() + g_hooks.size()) fatal("hook %s: cyclic within parents", h->name.c_str());
+    }
     std::vector<Hook*> detoured;
     for (Hook* h : fresh) {
         Hook* first = nullptr;

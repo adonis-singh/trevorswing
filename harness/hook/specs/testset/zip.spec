@@ -8,6 +8,10 @@ hook zip_p_enter 1390520
   pre  td     rdx 0x100
   pre  xform  [[rcx+0x10]] 64
   pre  mover  [[rcx+0xf0]+0xf8]+0x2c0 0x360
+  # Entry graph bindings include updates not exposed by the graph setter hooks.
+  pre  vhdr   [[rcx+0xf0]+0x50]+0x70 0x30
+  pre  vtab   [[[rcx+0xf0]+0x50]+0x90] 0x1000
+  pre  tags   [[rcx+0xf0]+0x50]+0x158 0x10c
   post proc   @rcx 0x1c0
 # OnEnter's hero-graph calls besides the class request (anim_request): vf20's layer-0 restart and rezip tag
 # (0xfbb0a0(cache+0x1f0, td+0x9f)), then after vf23 the layer-0 duration, the ScaleAnim rate and tag 0xb7f0930d.

@@ -54,8 +54,10 @@ hook ak_register_obj 4d60390
 hook hdr_window 4dd3f90
   pre hdr rcx 0x1e0
   post hdr @rcx 0x1e0
-# Per-ray gain pass 0x4db67e0 and its attenuation query 0x4d69ed0 (docs/re/wwise.md); first ray only.
+# Per-ray gain pass 0x4db67e0 and its nested inputs. Sample one call per game frame, retaining every helper
+# inside that selected call; the ray dump is the array's first ray. Unbounded short-dev evidence is retained.
 hook ak_ray_gain 4db67e0
+  max_calls_per_frame 1
   pre regs
   pre ctx rcx 0x1f0
   pre array rdx 0x10
@@ -64,11 +66,13 @@ hook ak_ray_gain 4db67e0
   post ctx @rcx 0x1f0
   post ray [@rdx] 0x98
 hook ak_ray_atten 4d69ed0
+  within ak_ray_gain
   callers 4db685f-4db6864
   post regs
   post atten rax 0x220
 # Curve and modulation calls nested in the gain pass; retain the incoming output pointer before stack reuse.
 hook ak_ray_curve 4cf34f0
+  within ak_ray_gain
   callers 4db67e0-4db7217
   pre regs
   pre table rcx 0x18
@@ -77,6 +81,7 @@ hook ak_ray_curve 4cf34f0
   post regs
   post segment @r8 4
 hook ak_ray_mod 4d77560
+  within ak_ray_gain
   callers 4db67e0-4db7217
   pre regs
   pre stk rsp 0x38
