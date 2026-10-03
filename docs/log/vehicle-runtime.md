@@ -285,8 +285,9 @@ no-op rumble is permitted. Independent installed-DLL CPU contract check follows.
 `NativeXInputServices` borrows the current actual device snapshot (connected,
 enabled,16-byte raw state/packet) and requires a real motor-output callback.
 The pure adapter does not read SDL, create device history, revise the packet or
-edit GTA control/task state. Native GetState writes16 bytes only on success,
-strips Guide0400, returns160 for null/index arguments and1167 disconnected.
+edit GTA control/task state. The first wrapper-only check used a controlled read backend; the fuller correction
+below covers native cached-state writes and focus suppression. Standard GetState
+strips Guide0400, returns160 for null/index arguments and1167 on packet0.
 Native SetState returns160 for index>=4,1167 disconnected and does not read its
 4-byte vibration input or submit motors while disabled. Enabled+connected uses
 the actual two16-bit motor speeds. Runtime owner/lifetime and actual SDL source
@@ -304,3 +305,30 @@ are in `data/scratch/vehicle-runtime/control/xinput/source.sha256`; all14 indepe
 MinGW SDK size/member assertions compile. Development log `xinput/dev.log`.
 The small `tse_native_xinput` target lets boot link this adapter without a
 vehicle→boot→vehicle cycle. Shared build and oracle are the next check.
+
+## 2026-10-04 00:52 — full native XInput cached-read correction
+
+The first100k/500k controlled-wrapper oracle bound Wine5ee0 as a device read
+service and did not cover its own cache/enable policy. A full original5ee0 audit
+showed that it always copies16 cached bytes, including packet0/disconnected
+outputs. For nonzero cached packets, Wine's focus/input-disable event suppresses
+ALL16 output bytes while returning success. The adapter now preserves that
+behavior; Snapshot.inputAllowed names this event and is separate from the
+XInputEnable API's per-device suspend/resume state. The earlier blanket
+'failure leaves output unchanged' and process-enable interpretations are retired.
+
+The corrected oracle leaves5ee0 UNPATCHED: only OS synchronization/focus event,
+controller scan and physical motor submission are controlled services. Original
+2080/2210+5ee0 versus adapter100k/500k whole output/guard/status/motor checks0,
+including explicit packet0 with other cached bytes, packet wrap and focus loss.
+Native read paths perform22,872 actual scans. `control/xinput/dev-full.log` records
+this result; earlierdev.log/shared ef7e957b5 results remain labeled as the narrower
+controlled-read boundary. No hardware/rumble/current Game input claim.
+
+Installed XInputEnable is ordinal5/1990; it iterates connected devices, invokes
+suspend2d80/resume2e10 and disconnects failed resumes via2c40. Disable cancels
+input polling and stops motors; resume restores remembered speeds/polling. This
+is not the focus event used by Get/SetState. Its platform/API handoff remains
+explicit until that lifecycle has its own native proof; no fabricated global
+flag is supplied. Header/source API correction is queued next for the runtime
+owners before they wire the provider.

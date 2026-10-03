@@ -17,7 +17,7 @@ struct MotorWrite {
     NativeXInputVibration motors;
 };
 std::vector<MotorWrite> motors;
-uint64_t getCalls=0,scanCalls=0;
+uint64_t scanCalls=0;
 
 struct Services final : NativeXInputServices {
     NativeXInputSnapshot snapshot(uint32_t user) final { return devices.at(user); }
@@ -25,12 +25,6 @@ struct Services final : NativeXInputServices {
         motors.push_back({user,vibration});
     }
 } services;
-extern "C" uint32_t __attribute__((ms_abi)) nativeRead(uint32_t user,void* output) {
-    ++getCalls;
-    if(!devices.at(user).connected)return 0xc000009d;
-    std::memcpy(output,&devices[user].state,16);
-    return 0;
-}
 extern "C" void __attribute__((ms_abi)) nativeMotors(uint64_t controller,const void* input) {
     const auto offset=controller-controllerBase;
     if(offset%0x500 || offset/0x500>=4)std::abort();
@@ -43,7 +37,7 @@ extern "C" uint32_t __attribute__((ms_abi)) once(uint64_t,uint64_t,uint64_t,uint
 extern "C" void __attribute__((ms_abi)) lock(uint64_t) {}
 extern "C" uint32_t __attribute__((ms_abi)) wait(uint64_t,uint32_t) {
     // Native SetState's enable event is process-wide; fixtures use the same state for all four devices.
-    return devices[0].enabled?258:0;
+    return devices[0].inputAllowed?258:0;
 }
 void jump(uint64_t address,uint64_t target) {
     // Oracle-only device service boundary: roots2080/2210 remain the installed DLL's own instructions.
@@ -69,14 +63,16 @@ int main(int argc,char** argv) {
     }
     // Four actual device records from the installed Wine wrapper (6080, stride500, handle+18).
     controllerBase=image.va(0x6080);
-    jump(image.va(0x5ee0),reinterpret_cast<uint64_t>(&nativeRead));
+    // Native5ee0 reads the complete cache, handles packet0 and suppresses all16 bytes on focus loss.
+    // Keep it unpatched; controlled scan and OS synchronization are the only read-side boundaries.
     jump(image.va(0x1770),reinterpret_cast<uint64_t>(&nativeMotors));
     jump(image.va(0x5900),reinterpret_cast<uint64_t>(&scan));
     *reinterpret_cast<uint8_t*>(image.va(0x6060))=0; // Wine debug channel disabled, not device state.
     pe::bind_imports(image,[](const std::string& dll,const std::string& name)->uint64_t {
         if(dll!="kernel32.dll")return 0;
         if(name=="InitOnceExecuteOnce")return reinterpret_cast<uint64_t>(&once);
-        if(name=="EnterCriticalSection" || name=="LeaveCriticalSection")return reinterpret_cast<uint64_t>(&lock);
+        if(name=="EnterCriticalSection" || name=="LeaveCriticalSection" ||
+           name=="AcquireSRWLockShared" || name=="ReleaseSRWLockShared")return reinterpret_cast<uint64_t>(&lock);
         if(name=="WaitForSingleObject")return reinterpret_cast<uint64_t>(&wait);
         return 0;
     });
@@ -88,15 +84,17 @@ int main(int argc,char** argv) {
     for(uint64_t i=0;i<cases;++i) {
         const bool enabled=i%3!=0;
         for(uint32_t u=0;u<4;++u) {
-            auto& d=devices[u];d.connected=(random()&3)!=0;d.enabled=enabled;
+            auto& d=devices[u];d.connected=(random()&3)!=0;d.inputAllowed=enabled;
             auto* bytes=reinterpret_cast<uint8_t*>(&d.state);
             for(size_t n=0;n<sizeof d.state;++n)bytes[n]=uint8_t(random());
             // Repeat unchanged packet samples and wraparound without any adapter clock synthesis.
             if(i%7==0)d.state.packet=0xffffffff;
+            if(i%29==0)d.state.packet=0;
             if(i%11==0)d.state.gamepad.leftX=-32768;
             if(i%13==0)d.state.gamepad.rightY=32767;
             const uint64_t handle=d.connected?uint64_t(u+1):0;
             std::memcpy(reinterpret_cast<void*>(controllerBase+u*0x500+0x18),&handle,8);
+            std::memcpy(reinterpret_cast<void*>(image.va(0x7480)+u*16),&d.state,16);
         }
         const uint32_t user=i%17==0?0xffffffff:i%7==0?4:uint32_t(random()&3);
         const bool null=i%19==0;
@@ -132,8 +130,8 @@ int main(int argc,char** argv) {
         }
         disabled+=!enabled;
     }
-    std::printf("native_xinput_oracle: %llu cases/%llu state,return,guard,motor checks0;connected%llu disabled%llu invalid%llu null%llu guide%llu;backendreads%llu scans%llu PASS\n",
+    std::printf("native_xinput_oracle: %llu cases/%llu state,return,guard,motor checks0;connected%llu focusDisabled%llu invalid%llu null%llu guide%llu;fullNativeRead5ee0 scans%llu PASS\n",
         (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)connected,
         (unsigned long long)disabled,(unsigned long long)invalid,(unsigned long long)nullGet,
-        (unsigned long long)guide,(unsigned long long)getCalls,(unsigned long long)scanCalls);
+        (unsigned long long)guide,(unsigned long long)scanCalls);
 }

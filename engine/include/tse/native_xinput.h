@@ -19,7 +19,9 @@ static_assert(offsetof(NativeXInputState,gamepad)==4 && offsetof(NativeXInputGam
 static_assert(sizeof(NativeXInputVibration)==4 && offsetof(NativeXInputVibration,rightMotor)==2);
 
 struct NativeXInputSnapshot {
-    bool connected{}, enabled{};
+    // Handle presence drives SetState; packet0 marks an absent cached input state for GetState.
+    // inputAllowed is Wine's focus/input-disable event, separate from XInputEnable device polling.
+    bool connected{}, inputAllowed{};
     NativeXInputState state{};
 };
 // Runtime owner supplies the actual SDL device's current raw state and packet revision.
@@ -31,8 +33,9 @@ struct NativeXInputServices {
     virtual void rumble(uint32_t user,const NativeXInputVibration& vibration)=0;
 };
 constexpr uint32_t kXInputSuccess=0, kXInputBadArguments=160, kXInputDisconnected=1167;
-// Pointers are the guest's actual output/input allocation. A successful Get writes16 bytes;
-// failure leaves them unchanged. Connected, enabled Set requires a readable4-byte input.
+// Pointers are the guest's actual output/input allocation. Valid Get always writes16 cached bytes;
+// focus suppression zeroes the whole successful output. Invalid arguments leave output unchanged.
+// Connected, input-allowed Set requires a readable4-byte input.
 uint32_t nativeXInputGetState(NativeXInputServices& services,uint32_t user,void* output);
 uint32_t nativeXInputSetState(NativeXInputServices& services,uint32_t user,const void* input);
 } // namespace tse
