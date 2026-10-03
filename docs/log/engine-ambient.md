@@ -454,3 +454,15 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   NVAPI7 requests/0. Private three IDs absent; module identities normalized by RVA. Outer gamescope
   shutdown exits139 after complete probe outputs, so no process PASS claim. Latest diagnostic passes
   this bootstrap and reaches the next driver-version query23a695b. No runtime DLL execution.
+
+## 10-03 15:10 NVIDIA metadata boundary
+
+- Driver bootstrap21022d5c merged626139d6. Native --nvapi display-context probe now covers driver
+  version61571/branchr61050_v0.9.2, one display/physicalGPU, display→GPU identity, full GPU name,
+  core count NOT_SUPPORTED(-3), physical/virtual framebuffer33389568KiB, and clockV2/boost
+  error-104. All error queries leave outputs/LastError unchanged; successful string writes leave
+  the64-byte tails untouched. Whole arrays, scalar tails and264-byte clock buffer checked.
+- Host NVAPI30 measured requests/0 (scratch/engine-ambient/boot/nvapi-check.log). Diagnostic
+  completes these calls, then explicitly stops at missing gdi32.dll metadata; no boot return.
+  Native DLL code is only used in own Wine probes, never in standalone runtime. Native probe
+  output COMPLETE; outer gamescope shutdown139 remains separately labeled, not a process PASS.

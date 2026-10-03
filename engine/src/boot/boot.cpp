@@ -1279,6 +1279,15 @@ uint64_t hostNvQueryInterface(uint64_t target, uint64_t id) {
     switch (static_cast<uint32_t>(id)) {
         case 0xad298d3f: case 0x33c7358c: case 0x593e8644: return 0;
         case 0x0150e828: return moduleNamed("nvapi64.dll").base + 0x43e80;
+        case 0x2926aaad: return moduleNamed("nvapi64.dll").base + 0x46460;
+        case 0x9abdd40d: return moduleNamed("nvapi64.dll").base + 0x35180;
+        case 0xe5ac921f: return moduleNamed("nvapi64.dll").base + 0x356b0;
+        case 0x34ef9506: return moduleNamed("nvapi64.dll").base + 0x429f0;
+        case 0xceee8e9f: return moduleNamed("nvapi64.dll").base + 0x39dc0;
+        case 0xc7026a87: return moduleNamed("nvapi64.dll").base + 0x3a7d0;
+        case 0x46fbeb03: return moduleNamed("nvapi64.dll").base + 0x3ca50;
+        case 0x5a04b644: return moduleNamed("nvapi64.dll").base + 0x3f010;
+        case 0xdcb616c3: return moduleNamed("nvapi64.dll").base + 0x36500;
         default: fatal("boot: unmeasured NVAPI query " + std::to_string(id));
     }
 }
@@ -1289,6 +1298,61 @@ uint64_t hostNvInitialize(uint64_t target) {
     if (!gNvapiInitialized) hostSetLastError(122);
     gNvapiInitialized = true;
     return 0;
+}
+// Native SYS_GetDriverAndBranchVersion: writes version and string through its NUL, leaves the tail/error.
+uint64_t hostNvDriverVersion(uint64_t target, uint64_t version, uint64_t branch) {
+    if (target != moduleNamed("nvapi64.dll").base + 0x46460 || !gNvapiInitialized)
+        fatal("boot: invalid NvAPI_SYS_GetDriverAndBranchVersion call");
+    wr<uint32_t>(version, 61571);
+    constexpr char kBranch[] = "r61050_v0.9.2";
+    for (size_t k = 0; k < sizeof kBranch; ++k) wr<uint8_t>(branch + k, kBranch[k]);
+    return 0;
+}
+// Driver objects are opaque identities; the native display probe has one display and one physical GPU.
+constexpr uint64_t kNvGpuHandle = 0x4e56475000000001ull, kNvDisplayHandle = 0x4e56445300000001ull;
+uint64_t hostNvEnumDisplay(uint64_t target, uint64_t index, uint64_t output) {
+    if (target != moduleNamed("nvapi64.dll").base + 0x35180 || !gNvapiInitialized || !output)
+        fatal("boot: invalid NvAPI_EnumNvidiaDisplayHandle call");
+    if (static_cast<uint32_t>(index)) return static_cast<uint32_t>(-7);  // untouched output/error, incl UINT_MAX
+    wr<uint64_t>(output, kNvDisplayHandle);
+    return 0;
+}
+uint64_t hostNvEnumPhysical(uint64_t target, uint64_t handles, uint64_t count) {
+    if (target != moduleNamed("nvapi64.dll").base + 0x356b0 || !gNvapiInitialized || !handles || !count)
+        fatal("boot: invalid NvAPI_EnumPhysicalGPUs call");
+    wr<uint64_t>(handles, kNvGpuHandle);
+    wr<uint32_t>(count, 1);  // the remaining63 slots are untouched
+    return 0;
+}
+uint64_t hostNvPhysicalFromDisplay(uint64_t target, uint64_t display, uint64_t handles, uint64_t count) {
+    if (target != moduleNamed("nvapi64.dll").base + 0x429f0 || display != kNvDisplayHandle)
+        fatal("boot: invalid NvAPI_GetPhysicalGPUsFromDisplay call");
+    return hostNvEnumPhysical(moduleNamed("nvapi64.dll").base + 0x356b0, handles, count);
+}
+// wine_probe --nvapi: GPU metadata on the installed DXVK-NVAPI driver. Failed queries leave all output bytes.
+void checkNvGpu(uint64_t target, uint64_t rva, uint64_t gpu, uint64_t output) {
+    if (target != moduleNamed("nvapi64.dll").base + rva || !gNvapiInitialized || gpu != kNvGpuHandle || !output)
+        fatal("boot: invalid NVIDIA physical GPU query");
+}
+uint64_t hostNvFullName(uint64_t target, uint64_t gpu, uint64_t output) {
+    checkNvGpu(target, 0x39dc0, gpu, output);
+    constexpr char kName[] = "NVIDIA GeForce RTX 5090";
+    for (size_t k = 0; k < sizeof kName; ++k) wr<uint8_t>(output + k, kName[k]);
+    return 0;
+}
+uint64_t hostNvGpuScalar(uint64_t target, uint64_t gpu, uint64_t output, uint64_t rva) {
+    checkNvGpu(target, rva, gpu, output);
+    if (rva == 0x3a7d0) return static_cast<uint32_t>(-3);  // GPU_GetGpuCoreCount: NOT_SUPPORTED
+    if (rva != 0x3ca50 && rva != 0x3f010) fatal("boot: unmeasured NVIDIA GPU scalar query");
+    wr<uint32_t>(output, 33389568);  // physical/virtual framebuffer size, KiB
+    return 0;
+}
+uint64_t hostNvClocks(uint64_t target, uint64_t gpu, uint64_t output) {
+    checkNvGpu(target, 0x36500, gpu, output);
+    // 1ecbe05 supplies NV_GPU_CLOCK_FREQUENCIES_V2, clockType=boost; native driver leaves the whole264B.
+    if (rd<uint32_t>(output) != 0x20108 || rd<uint32_t>(output + 4) != 2)
+        fatal("boot: unmeasured NVIDIA clock query version/type");
+    return static_cast<uint32_t>(-104);
 }
 // 146ab0 chooses the Streamline proxies after 781ab0 has resolved them; the host graphics
 // service owns the COM call for either export. No Streamline code is executed by the engine.

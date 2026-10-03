@@ -133,6 +133,90 @@ static int nvapi(void) {
         int status = initialize();
         printf("Initialize %u status %d lastError %lu\n", k, status, GetLastError());
     }
+    typedef int (__cdecl *DriverVersion)(DWORD*, char*);
+    DriverVersion driver = (DriverVersion)query(0x2926aaad);
+    if (!driver) return 5;
+    printf("Driver query RVA %llx\n", (unsigned long long)((ULONG_PTR)driver - (ULONG_PTR)module));
+    DWORD version = 0xdecafbad;
+    char branch[64];
+    memset(branch, 0xcd, sizeof branch);
+    SetLastError(0xdeadbeef);
+    int status = driver(&version, branch);
+    printf("Driver status %d version %lu error %lu bytes", status, version, GetLastError());
+    bytes(branch, sizeof branch);
+    puts("");
+    const unsigned gpuIds[] = {0xe5ac921f, 0x34ef9506, 0xc7026a87, 0xceee8e9f,
+                               0x46fbeb03, 0x5a04b644, 0xdcb616c3, 0x9abdd40d};
+    for (unsigned k = 0; k < sizeof gpuIds / sizeof gpuIds[0]; ++k) {
+        void* result = query(gpuIds[k]);
+        printf("GPU query %08x -> %p", gpuIds[k], result);
+        if (result) printf(" RVA %llx", (unsigned long long)((ULONG_PTR)result - (ULONG_PTR)module));
+        puts("");
+    }
+    typedef int (__cdecl *EnumPhysical)(void**, DWORD*);
+    EnumPhysical enumerate = (EnumPhysical)query(0xe5ac921f);
+    if (!enumerate) return 6;
+    void* handles[64];
+    memset(handles, 0xcd, sizeof handles);
+    DWORD count = 0xdecafbad;
+    SetLastError(0xdeadbeef);
+    status = enumerate(handles, &count);
+    printf("EnumPhysical status %d count %lu error %lu\n", status, count, GetLastError());
+    for (unsigned k = 0; k < 64; ++k) printf(" handle%u %p\n", k, handles[k]);
+    typedef int (__cdecl *EnumDisplay)(DWORD, void**);
+    EnumDisplay enumDisplay = (EnumDisplay)query(0x9abdd40d);
+    if (!enumDisplay) return 7;
+    const DWORD indices[] = {0, 1, 2, 63, 64, 0xffffffff};
+    void* firstDisplay = 0;
+    for (unsigned k = 0; k < sizeof indices / sizeof indices[0]; ++k) {
+        void* display = (void*)(ULONG_PTR)0xcdcdcdcdcdcdcdcdULL;
+        SetLastError(0xdeadbeef);
+        status = enumDisplay(indices[k], &display);
+        printf("EnumDisplay index %lu status %d handle %p error %lu\n", indices[k], status, display, GetLastError());
+        if (indices[k] == 0 && status == 0) firstDisplay = display;
+    }
+    typedef int (__cdecl *PhysicalFromDisplay)(void*, void**, DWORD*);
+    PhysicalFromDisplay fromDisplay = (PhysicalFromDisplay)query(0x34ef9506);
+    if (!fromDisplay || !firstDisplay) return 8;
+    memset(handles, 0xcd, sizeof handles);
+    count = 0xdecafbad;
+    SetLastError(0xdeadbeef);
+    status = fromDisplay(firstDisplay, handles, &count);
+    printf("PhysicalFromDisplay status %d count %lu error %lu\n", status, count, GetLastError());
+    for (unsigned k = 0; k < 64; ++k) printf(" from%u %p\n", k, handles[k]);
+    typedef int (__cdecl *GpuName)(void*, char*);
+    GpuName fullName = (GpuName)query(0xceee8e9f);
+    if (!fullName) return 9;
+    char name[64];
+    memset(name, 0xcd, sizeof name);
+    SetLastError(0xdeadbeef);
+    status = fullName(handles[0], name);
+    printf("FullName status %d error %lu bytes", status, GetLastError());
+    bytes(name, sizeof name); puts("");
+    typedef int (__cdecl *GpuScalar)(void*, DWORD*);
+    const unsigned scalars[] = {0xc7026a87, 0x46fbeb03, 0x5a04b644};
+    for (unsigned k = 0; k < 3; ++k) {
+        GpuScalar scalar = (GpuScalar)query(scalars[k]);
+        if (!scalar) return 10;
+        DWORD value = 0xdecafbad;
+        SetLastError(0xdeadbeef);
+        status = scalar(handles[0], &value);
+        printf("Scalar %08x status %d value %lu error %lu\n", scalars[k], status, value, GetLastError());
+    }
+    typedef int (__cdecl *GpuClocks)(void*, void*);
+    GpuClocks clocks = (GpuClocks)query(0xdcb616c3);
+    if (!clocks) return 11;
+    BYTE clockData[264];
+    memset(clockData, 0, sizeof clockData);
+    ((DWORD*)clockData)[0] = 0x20108;  // 1ecbe05: V2 (264 bytes), boost clocks type2.
+    ((DWORD*)clockData)[1] = 2;
+    SetLastError(0xdeadbeef);
+    status = clocks(handles[0], clockData);
+    printf("Clocks status %d error %lu bytes", status, GetLastError());
+    bytes(clockData, sizeof clockData); puts("");
+
+
+
     puts("COMPLETE");
     return 0;
 }
