@@ -1062,6 +1062,21 @@ shared-skin-remove,speaker-oracle,speaker-portable,spread-oracle,spread-portable
 No positioned Player/runtime or recorded/Feel acceptance claim; device lifecycle,
 subscriptions,HDR timing and gameplay event wiring remain open.
 
+## 2026-10-03 22:47 — Native hero event/source lifecycle (character-audio)
+
+Source locator538432b70 shared2/2PASS, native200k retained operations/650001
+complete-component/order checks0. Play policy59c5b9584 shared2/2PASS, native+
+portable400k retained queries/800k complete-output checks0. Full source event
+60d01dc4e Linux/WindowsPASS, shared3/3PASS: native+portable240k dispatches/345044
+calls/16049 distance queries/9140 removals/960001 checks0. NPC remap, actions,
+last-locator selection, exact distance rejection and cleanup retain original
+state/call boundaries. Installed event lookup port: original unpatched loader/
+search matches115005 events/3567 banks/138 NPC mappings/50000 initializer cases/
+265148 checks0 native+portable. Owned Archives storage; no executable-data loader.
+Actual actor/source-pool/per-bank/player bindings, native subscriptions/HDR timing
+and audible/recorded/Feel acceptance remain open. Evidence docs/log/character-audio.md
+and data/scratch/character-audio/{shared-source-event,event-lookup-oracle}.log.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

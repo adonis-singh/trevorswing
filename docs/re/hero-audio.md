@@ -113,3 +113,16 @@ service-order checks0, including16049 distance queries/9140 removals. Meaningful
 result is status/token; fallback's two tail bytes are native undefined stack.
 Authored TriggerLocator hash initialization and actual runtime bindings remain
 open; this helper does not establish audible/recorded gameplay acceptance.
+
+
+## Compiled event lookup
+
+EventLookup loads the user's sound/banks/Events.wwiselookup through existing
+Archives/Dat1, retains its bytes and typed SourceEventMetadata. Native initializer
+2d53f90 requires type3ecef00c and ID/bank/event sections7f9a96aa/52b343e8/739b21e0.
+Its32-byte view matches native object30..4f, byte-size floor counts and no-write
+failures. Event records have bank asset64 at0,NPC index at1c,flags at22. Actual
+115005 IDs/3567 banks and138 NPC mappings checked against complete unpatched
+native loader/search. Native+portable265148 checks0, including50000 bad-type/
+missing/partial-count initializer cases. Lookup owns source storage; actor/pool
+and per-bank post policy/playback remain required runtime bindings.

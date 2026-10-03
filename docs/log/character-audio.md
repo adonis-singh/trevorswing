@@ -318,3 +318,26 @@ retained cases. Logs source-event-{oracle,portable}.log. Native policy2d331e0 ha
 independent unpatched400k/800k0 coverage. TriggerLocator native174 hash binding
 requested from anim-blend; common reader untouched. Player geometry/attenuation/
 subscriptions/HDR timing and live event/voice/footstep hosting still open.
+
+
+## 2026-10-03 22:47 — Installed compiled event lookup
+
+Full source handler5302f2969 published60d01dc4e Linux/WindowsPASS; shared event/
+policy/locator3/3PASS (shared-source-event.log). Added owned EventLookup using
+Archives and retained user Events.wwiselookup bytes, no executable data/runtime
+loader. Native2d53f90 binds DAT1 type3ecef00c and sections7f9a96aa IDs,52b343e8
+12-byte bank records,739b21e0 36-byte event records. Missing sections/type preserve
+all output fields; count uses native byte-size floor division. Native2d54400
+ID lookup and308def0/3099fa0 middle equality share one owned event_search helper
+with play policy. Typed asset/NPC/flags preserve exact native record fields;
+owned vectors retain pointer lifetime, copy disabled, move checked. Constructor
+also rejects truncated record data before indexing.
+
+Original complete loader,header check,section search and ID query are unmodified.
+Native+portable all115005 installed events/3567 banks,215005 ID queries/138 NPC
+mappings and50000 retained missing/type/partial-count initializer cases:265148
+whole-output/guard/input checks0 (event-lookup-{oracle,portable}.log). After shared
+search consolidation, policy800000 and fullsource960001 checks0 repeated in
+native+portable modes, no arithmetic/lifecycle change. Runtime bank/source/player
+binding, locator field initialization, footsteps/voice and subscriptions/HDR
+still open. No game or detached jobs started.

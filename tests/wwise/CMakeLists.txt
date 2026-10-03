@@ -98,3 +98,7 @@ add_test(NAME sound_event_oracle COMMAND sound_event_oracle)
 add_executable(source_event_oracle source_event_oracle.cpp)
 target_link_libraries(source_event_oracle PRIVATE swingoracle)
 add_test(NAME source_event_oracle COMMAND source_event_oracle)
+
+add_executable(event_lookup_oracle event_lookup_oracle.cpp)
+target_link_libraries(event_lookup_oracle PRIVATE swingoracle)
+add_test(NAME event_lookup_oracle COMMAND event_lookup_oracle)
