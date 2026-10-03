@@ -825,3 +825,24 @@ Shared46f53230 native dodge defaults/selector/name CRC2.2M checks/0, complete di
 
 
 2026-10-03 17:28 engine-render: shared2a803558 native resident deferred+SSS34 Skin/Subsurface cases/4,822,016 output words/0, one submission/no in-frame texture upload/readback. Native dispatcher selects Skin or Subsurface for kind1; kind6 is Uber. Shared50bc0df6 original Skin kernel800k words/0 (200k cases, both FTZ/DAZ), world writer59.2M/0 retained. Combined suit/world pass is implemented; actual Renderer/Game scene bindings and frame wiring remain open. No Feel/acceptance claim. Logs docs/log/engine-render.md.
+
+
+## 2026-10-03 17:43 — native dodge management and standalone character selection
+
+Shared7b26a0c8 DodgeType selector and config defaults/reader oracle2.6M comparisons/0;
+sharedc387a35a manager Start/Continue/direction200k dirty cases/1.4M whole-state/call-order
+comparisons/0. Linux/Windows headchecks PASS. External reaction/damage/cooldown queries,
+manager config reader and native request hosting remain required.
+
+Sharededc373d5 Dive replay passes all32 pinned1003-0354 sessions122489/0 incl10353Pressed;
+fresh396/0. Held/HoldTime unavailable in those captures, explicitly counted; next-natural
+hooks added by harness. Shared593a592d standalone hero selection uses native Peter/Miles
+graph/rig and saved/menu hero. Peter180 Idle/Run frames pass234joints/playing180/6.196676m;
+Miles aborts in the remaining GTA clip adapter on missing miles_clips.tsv. Native Renderer
+replacement remains open. Details and invocation evidence docs/log/lead.md.
+
+Full seeded Swing668 remains FAIL despite pathmean0.123/max0.349m: velocity first695,
+energy711 and camera pitch689 exceed existing tolerances. Native pose57/57 ready/playing,
+prior pose/actor continuity pass. Facing old-set bound differs from fresh MSM2; fresh
+comparison is retained. No Feel verification or READY. Lead traces actual driver/camera
+inputs next; exact evidence scratch/sidebyside/resume/native-third-full/91.2.

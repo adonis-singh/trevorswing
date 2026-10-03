@@ -522,3 +522,47 @@ actor translation agrees with feet, unknown status cells blank. Every previous
 motion/camera/graph-class column agrees byte-for-byte (grounded corrected).
 Shared ground_host/wallcrawl_host2/2 PASS. No render or Feel/READY claim.
 Evidence data/scratch/lead/game-logger/{check.log,host.log,run/invocation.json}.
+
+
+### 2026-10-03 17:43 — dodge manager, Dive coverage and native hero selection
+
+Shared7b26a0c8 ports native DodgeType selector1087280, all eight entry kinds and
+ordered state/tracker/mode queries. Extended dodge_config_oracle2,600,000 checks/0;
+Linux/Windows PASS. Native NaN/contact/stick behavior retained. State classes are
+JumpBase and DodgeToWall; no invented fall-type shortcut. Live entry/config coverage
+is still the previously captured FromAir414/3726; other entry captures remain open.
+
+Sharedc387a35a ports DodgeManager Start1088d40, Continue1089220, hint1087220 and
+active-target dispatch1085810. Oracle200k dirty cases/1.4M comparisons/0 checks
+whole1da0 bytes and ordered callback snapshots, including optional queries and
+mode writes made by DirectionNotify. Start180191/Continue99763,direction90401,
+target152929,cooldown22493. Native reaction/damage/CooldownComponent boundaries
+are explicit; manager configuration reader and gameplay request hosting remain open.
+Naming correctionc8250f97 merged75ecef4d: masked component is HeroWAMUser+ec,
+not damage flags. Evidence scratch/lead/ground/dodge-manager-oracle.log and start.txt.
+
+Sharededc373d5 Dive replay selects only aliases whose spec caller range covers the
+native query. Fresh dev/swing-contexts396 comparisons/0 incl9Pressed; pinned
+1003-0354 all32 sessions122489 comparisons/0 incl10353Pressed. Restricted legacy
+in_held is not counted as Dive coverage. Held/HoldTime remain explicitly absent;
+msm2-harness added both hooks to union2766 for the next natural take. Linux/Windows
+PASS. Evidence scratch/lead/game-logger/dive-{replay,full-replay}.log. No Feel claim.
+
+Shared593a592d adds GameSetup/--hero peter|miles and uses saved/confirmed SuitMenu
+hero for the native graph/rig, preserving player placement/velocity across a switch.
+Peter180-frame native Idle/Run run:playing180,234 joints,6.196676m,ground contact
+passes. Miles native graph/rig loads, then Game's current GTA clip adapter aborts
+on absent miles_clips.tsv; actual single-run returnSIGABRT is recorded. Adapter
+replacement belongs with the real native Renderer integration; no stand-in fallback.
+Linux/Windows builds PASS. Evidence scratch/lead/game-hero/{check.log,miles-check.log,
+peter/invocation.json,miles/invocation.json}. No rendering or Miles gameplay pass.
+
+Harness full exact row668/91.2 on edc373d5 confirms position/height/rope/graph/camera
+spacing within tolerances, but velocity first695(23/56 over),energy711(14/56),camera
+pitch689(31/57) FAIL. Pose57/57 ready/playing,234 joints,priorPose/actor exact,
+root-step max11.08deg. Historical4.1-degree facing limit is from old testset1507;
+fresh MSM2 itself has9.64->6.11deg during wall-run-to-swing668-678,host10.04->8.23.
+Do not present the stale bound as a fresh native failure. Extending same-candidate
+physics/camera trace to the full58 frames; no tuning/heading/tolerance changes.
+Evidence scratch/sidebyside/resume/{native-third-full/91.2,native-third-full-diff.log,
+native-third-fresh-facing.csv}. Diagnostics only; no READY.
