@@ -99,6 +99,23 @@ int main(void) {
            GetProcAddress(kernel32, "GetThreadGroupAffinity"), GetProcAddress(kernel32, "SetThreadGroupAffinity"));
     printf("dbghelp %p MiniDumpWriteDump %p rpcrt4 %p UuidCreate %p\n", dbghelp,
            GetProcAddress(dbghelp, "MiniDumpWriteDump"), rpcrt4, GetProcAddress(rpcrt4, "UuidCreate"));
+    HMODULE synch = GetModuleHandleW(L"api-ms-win-core-synch-l1-2-0.dll");
+    printf("api-ms-win-core-synch-l1-2-0 %p SleepConditionVariableCS %p WakeAllConditionVariable %p\n", synch,
+           GetProcAddress(synch, "SleepConditionVariableCS"), GetProcAddress(synch, "WakeAllConditionVariable"));
+    CRITICAL_SECTION cs;
+    InitializeCriticalSectionAndSpinCount(&cs, 4000);
+    printf("InitializeCriticalSectionAndSpinCount(4000):");
+    bytes(&cs, sizeof cs);
+    EnterCriticalSection(&cs);
+    EnterCriticalSection(&cs);
+    printf("\n  entered twice:");
+    bytes(&cs, sizeof cs);
+    LeaveCriticalSection(&cs);
+    LeaveCriticalSection(&cs);
+    DeleteCriticalSection(&cs);
+    printf("\n  deleted:");
+    bytes(&cs, sizeof cs);
+    printf("\n");
 
     HANDLE token = 0;
     printf("OpenProcessToken -> %d\n", OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token));

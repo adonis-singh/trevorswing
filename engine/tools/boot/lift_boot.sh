@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/boot/boot.inc, translated whole by engine/tools/lift.py: the GTA boot steps tse_game runs
 # (engine/src/boot/boot.h): the static initializers, WinMain and its main thread's startup, GTA's init 0x509bf0 up to
-# the cut below, CPhysics init 0x10460e0 and the simulator's add-object 0x107f1b0. The statements call engine/src/boot/boot.cpp. One thread:
-# locks are no-ops, the job counts are 0.
+# the cut below, CPhysics init 0x10460e0 and the simulator's add-object 0x107f1b0. The statements call engine/src/boot/boot.cpp. GTA's threads
+# run one at a time (boot.cpp switches at waits, sleeps and pause).
 # Usage: lift_boot.sh (regenerate) | lift_boot.sh check (what in the tree does not translate)
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -10,13 +10,16 @@ host=(
   --call '241acd8=g[0]=1;' --call '1ed32f0=g[0]=0;'
   --call '149060=g[0]=hostPoolSize(g[1],static_cast<uint32_t>(g[2]),static_cast<int32_t>(g[8]));'
   --call '241a7cc=g[0]=0;' --call '241a7bc=__builtin_trap();'
-  --call '241aa30=(void)0;' --call '1388f0=(void)0;' --call '138920=(void)0;' --call '138150=(void)0;'
-  --call '1381b0=(void)0;' --call '12c140=(void)0;' --call '141bc0=g[0]=0;'
+  --call '241aa30=(void)0;'
   --icall '51227f4=g[0]=hostStricmp(g[1],g[2]);'
-  --icall '512130c=g[0]=hostHandle();' --icall '5121324=g[0]=hostHandle();' --icall '5121784=g[0]=0;'
-  --icall '51212d4=g[0]=hostCloseHandle(g[1]);' --icall '5121654=g[0]=1;' --icall '5121374=(void)0;'
-  --icall '51215ac=(void)0;'
-  --icall '512157c=g[0]=1;' --icall '5121354=(void)0;'
+  --icall '512130c=g[0]=hostCreateMutex(g[2],g[8]);' --icall '5121324=g[0]=hostCreateSemaphore(g[2],g[8],g[9]);'
+  --icall '512132c=g[0]=hostCreateSemaphore(g[2],g[8],g[9]);' --icall '5121784=g[0]=hostWaitForSingleObject(g[1],g[2]);'
+  --site '138198=g[0]=hostWaitForSingleObject(g[1],g[2]);' --pause 'hostYield();'
+  --icall '51216ac=g[0]=hostSetEvent(g[1],true);' --icall '5121664=g[0]=hostSetEvent(g[1],false);'
+  --icall '51212d4=g[0]=hostCloseHandle(g[1]);' --icall '5121654=g[0]=hostReleaseSemaphore(g[1],g[2],g[8]);'
+  --icall '5121374=hostEnterCriticalSection(g[1]);' --icall '51215ac=hostLeaveCriticalSection(g[1]);'
+  --icall '512157c=g[0]=hostInitializeCriticalSection(g[1],g[2]);' --icall '5121354=hostDeleteCriticalSection(g[1]);'
+  --icall '5121574=(void)hostInitializeCriticalSection(g[1],0);' --icall '512173c=g[0]=hostTryEnterCriticalSection(g[1]);'
   --icall '512292c=g[0]=static_cast<uint32_t>(crtRand());' --icall '5121f0c=g[0]=hostTimeGetTime();'
   --icall '512162c=wr<uint64_t>(g[1], hostCounter()); g[0] = 1;'
   --icall '5121634=wr<uint64_t>(g[1], hostFrequency()); g[0] = 1;'
@@ -28,8 +31,14 @@ host=(
   --icall '512276c=g[0]=hostItowS(g[1],g[2],g[8],g[9]);'
   --icall '51215f4=g[0]=hostMultiByteToWideChar(g[1],g[2],g[8],g[9],g[4]);'
   --icall '512244c=g[0]=hostVsprintf(g[1],g[2],g[8],g[9],g[4]);' --icall '512245c=g[0]=hostVsscanf(g[1],g[2],g[8],g[9],g[4]);'
-  --icall '512171c=(void)0;'
-  --icall '5121c3c=__builtin_trap();' --icall '5121334=g[0]=hostCreateThread(g[8],g[9],g[4]);'
+  --icall '512171c=hostSleep(g[1]);'
+  # the watchdog 0x12c4c0 calls QueryPerformanceCounter, Sleep and timeGetTime through registers
+  --site '12c617=wr<uint64_t>(g[1], hostCounter()); g[0] = 1;' --site '12c6a2=hostSleep(g[1]);'
+  --site '12c6ce=g[0]=hostTimeGetTime();'
+  # the startup hook's hardware info thread 0x1300a0 (WMI, for the telemetry writers 0xedc10/0xee020 only) is not
+  # started; its readers wait on 0x2e2a1b1, which stays 1
+  --site '132b89=g[0]=0;'
+  --icall '5121c3c=__builtin_trap();' --icall '5121334=g[0]=hostCreateThread(g[2],g[8],g[9],g[4]);'
   --icall '481fb40=__builtin_trap();'
   --icall '51216fc=g[0]=1;' --icall '512145c=g[0]=hostGetFullPathName(g[1],static_cast<uint32_t>(g[2]),g[8],g[9]);'
   --icall '512282c=__builtin_trap();'
@@ -46,16 +55,16 @@ host=(
   --icall '51225ac=g[0]=hostSetErrno(g[1]);' --icall '512254c=g[0]=hostGetErrno(g[1]);'
   --icall '51225c4=__builtin_trap();' --icall '283d7f8=__builtin_trap();'
   --icall '5122384=__builtin_trap();' --icall '5121c34=__builtin_trap();'
-  --icall '512140c=g[0]=1;' --icall '51214fc=hostSystemInfo(g[1]);' --icall '5121604=g[0]=hostHandle();'
-  --icall '5121674=g[0]=1;' --icall '512173c=g[0]=1;' --icall '283c7e0=__builtin_trap();'
+  --icall '512140c=g[0]=hostGetCurrentThreadId();' --icall '51214fc=hostSystemInfo(g[1]);' --icall '5121604=g[0]=hostHandle();'
+  --icall '5121674=g[0]=hostResumeThread(g[1]);' --icall '283c7e0=__builtin_trap();'
   --icall '512249c=__builtin_trap();'
   --icall '5122804=g[0]=hostStrnicmp(g[1],g[2],g[8]);'
   # not taken under the reference: GetLogicalProcessorInformationEx (GetProcessGroupAffinity fails), the DirectStorage
   # device 0x107700 (only with -forceds, or on Windows 11 from an NVMe drive), Breakpad's crash server client
   # (GTA passes no pipe) and the exit file's write (GetCurrentProcessId)
-  --icall '51228e4=g[0]=hostWcscpyS(g[1],g[2],g[8]);' --icall '5121574=(void)0;'
+  --icall '51228e4=g[0]=hostWcscpyS(g[1],g[2],g[8]);'
   --icall '51214bc=g[0]=hostGetProcessAffinityMask(g[2],g[8]);' --icall '5121474=__builtin_trap();'
-  --icall '5121f34=__builtin_trap();' --icall '51213fc=__builtin_trap();' --icall '512132c=g[0]=hostHandle();'
+  --icall '5121f34=__builtin_trap();' --icall '51213fc=__builtin_trap();'
   # GetConsoleWindow: a GUI exe has no console under Wine (0, measured), so the startup hook does not ShowWindow it
   --icall '51213ec=g[0]=0;' --icall '51219a4=__builtin_trap();'
   --icall '512248c=g[0]=hostWfopen(g[1],g[2]);' --icall '51224b4=g[0]=hostFgetws(g[1],g[2],g[8]);'
@@ -80,7 +89,20 @@ host=(
   --icall '5121dcc=g[0]=hostGetFileVersionInfo(g[1],g[8],g[9]);'
   --icall '5121dd4=g[0]=hostVerQueryValue(g[1],g[2],g[8],g[9]);'
   --icall '5122504=g[0]=hostWargv();' --icall '51224fc=g[0]=hostArgv();' --icall '51224f4=g[0]=hostArgc();'
-  --icall '5122524=g[0]=hostConfigureWideArgv(g[1]);' --icall '512179c=g[0]=0;'
+  --icall '5122524=g[0]=hostConfigureWideArgv(g[1]);'
+  # the UCRT's setup in the CRT's C initializers: ucrtbase's own state, which the host's CRT functions stand in for
+  # (_set_app_type, _set_fmode, __p__commode, __setusermatherr, _configthreadlocale answering the global locale 2,
+  # _initialize_wide_environment, _set_new_mode); InitializeSListHead zeroes the header. The exe's onexit tables
+  # take 0x241a990's -1 path without _initialize_onexit_table. Not taken: the CRT's fast fail 0x241b1a0, and
+  # CreateEventW, the thread-safe statics' when the condition variable functions are missing
+  --call '241b1a0=__builtin_trap();' --icall '51212f4=__builtin_trap();'
+  # Breakpad's minidump (0x242e5b0, 0x241e700): its thread 0x241dd80 writes one after a crash
+  --call '242e5b0=__builtin_trap();' --call '241e700=__builtin_trap();'
+  --icall '51225a4=(void)0;' --icall '5122484=g[0]=0;' --icall '5122424=g[0]=hostCommode();'
+  --icall '5122604=(void)0;' --icall '51225ec=g[0]=2;' --icall '5122564=g[0]=0;' --icall '5122944=g[0]=0;'
+  --icall '5121584=wr<uint64_t>(g[1],0); wr<uint64_t>(g[1]+8,0);'
+  --icall '512255c=__builtin_trap();'
+  --icall '5121494=g[0]=hostGetModuleHandleW(g[1]);' --icall '512179c=g[0]=0;'
   --icall '5121484=g[0]=hostGetModuleFileName(g[1],g[2],g[8]);' --icall '5121694=g[0]=hostSetCurrentDirectory(g[1]);'
   --icall '5121e0c=g[0]=hostWsaStartup(g[1],g[2]);' --icall '5121df4=g[0]=hostWsaCleanup();'
   --icall '5121ef4=g[0]=0;'
@@ -94,7 +116,7 @@ host=(
   --icall '5121364=__builtin_trap();' --icall '51217ac=__builtin_trap();' --icall '51213b4=__builtin_trap();'
   --icall '512169c=__builtin_trap();' --icall '51215ec=__builtin_trap();' --icall '51212dc=g[0]=hostCreateDirectory(g[1]);'
   --icall '51228cc=g[0]=hostWcscmp(g[1],g[2]);' --icall '51223f4=g[0]=hostWcsrchr(g[1],g[2]);'
-  --icall '512286c=g[0]=hostStrcpyS(g[1],g[2],g[8]);' --icall '51212e4=g[0]=hostHandle();'
+  --icall '512286c=g[0]=hostStrcpyS(g[1],g[2],g[8]);' --icall '51212e4=g[0]=hostCreateEvent(g[2],g[8],g[9]);'
   --icall '51216cc=__builtin_trap();' --icall '512165c=__builtin_trap();'
   --icall '5122464=g[0]=hostVswprintf(g[1],g[2],g[8],g[9],g[4]);'
   --icall '5122454=g[0]=hostVsprintf(g[1],g[2],g[8],g[9],g[4]);'
@@ -117,7 +139,7 @@ host=(
   --icall '283dbe0=x[0]=simd::castpd_ps(simd::set_sd(hostStrtod(g[1],0)));'
   --icall '51225f4=__builtin_trap();' --icall '512242c=__builtin_trap();' --icall '5121a9c=g[0]=hostCreateWellKnownSid(g[1],g[2],g[8],g[9]);'
   --icall '51219f4=wr<uint64_t>(g[9],0); g[0]=0x80004005;'
-  --icall '51218ac=__builtin_trap();' --icall '51213dc=__builtin_trap();'
+  --icall '51218ac=__builtin_trap();'
   --qsort 10f82f0 --qsort 158a090 --qsort 1d41ac0 --qsort 1d456e0
   --icall '5121b74=__builtin_trap();' --icall '5121a94=g[0]=hostCheckTokenMembership(g[8]);' --icall '5121a2c=__builtin_trap();'
   --icall '5121af4=g[0]=hostRegQueryValueExA(g[1],g[2],g[9],g[4]);' --icall '512243c=__builtin_trap();'
@@ -189,14 +211,13 @@ r = np.load(DATA + '/riprel.npz')
 t = np.unique(r['tgt'][(r['pos'] >= 0xa90000) & (r['pos'] < 0xb20000)])
 print(' '.join(f'{v:x}' for v in t if im.section_of(int(v)) == '.rdata'
                and im.section_of((im.u64(int(v)) - BASE) % 2**64) == '.text'))"))
-# GTA's static initializers from the table 0x28386f0 slot 3 (after the CRT's pre_cpp_initialization), as many as
-# lifted.cpp runs (kStaticInits)
-count=$(sed -n 's/^constexpr int kStaticInits = \([0-9]*\);.*/\1/p' engine/src/boot/lifted.cpp)
+# the C and C++ initializers the CRT's startup runs, from the tables of lifted.cpp's kInitTables
 inits=$(python3 -c "
 import sys; sys.path.insert(0, 'gta-re')
 from gta5 import img, BASE
 im = img()
-print(' '.join(f'{im.u64(0x28386f0 + 8 * (3 + k)) - BASE:x}' for k in range($count)))")
+print(' '.join(f'{im.u64(a) - BASE:x}' for b, e in ((0x283abb8, 0x283abd8), (0x28386f8, 0x283aba0))
+               for a in range(b, e, 8) if im.u64(a)))")
 listed=$(python3 engine/tools/boot/init_list.py $inits)
 # gameconfig.xml's structures: fwAllConfigs (registered by 0x15d7d0) and the one type its items name, CGameConfig
 # (0x12bb4e0, name hash 0xfbc958e3): their registrations, the static initializers that list them (and store their
@@ -235,6 +256,14 @@ print(' '.join(f'{f:x}' for f in sorted(fs)))" "${vtables[@]}")
 # container factories and what the constructors install
 roots=(--taken aa2f70 --taken ae97f0 --taken af0ab0 --taken 1ed5f20 --taken 11f060 --taken 22ca100 --taken 22c9f20)
 for f in $config_taken; do roots+=(--taken "$f"); done
+# the routines of the threads the tree creates (the first argument of 0x12c930 and 0x138370, which the thread
+# wrapper 0x138660 calls): the streaming init 0x1276b90's (0x1279090 RageHddStreamer, 0x127a6b0 the request queue's),
+# 0x1277030's 0x1277210, the async shape test manager's 0x10835f0 (0x10832a0), 0x10eb30's 0x10ec70 and the hang
+# watchdog 0x12c4c0 (0x12c8e0, at the end of the startup), the dependency workers 0x142760 (0x142620, one per
+# logical processor but 2); and the thread Breakpad's ExceptionHandler::Initialize 0x241d890 creates directly,
+# 0x241dd80, which waits for a crash.
+roots+=(--root 1279090 --root 127a6b0 --root 1277210 --root 10835f0 --root 10ec70 --root 12c4c0 --root 142760
+  --root 241dd80)
 # where the protection's guards return to: engine/tools/boot/guards.py boot.inc prints those not yet in the tree
 guarded=(599509 4d6be 522ca c33e5 142bf40 148ce60 1493b40 1522740 15d1700 15d78ca 15d7910 15d7918 15d79ec 15d7a60
   15d7a68 15d7af4 15d7b6a 15d7bb0 15d7bb8 15d7c8c 15d7cf0 53e72e4 56c2afd 571d903 59257df 4c8f4 543ab 543c9 54580)

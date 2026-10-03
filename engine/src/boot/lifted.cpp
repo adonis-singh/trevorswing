@@ -25,21 +25,24 @@ using namespace host;
 uint64_t liftRdtsc() { return rdtsc(); }
 void liftCpuid(uint64_t* g) { cpuid(g); }
 
-constexpr int kStaticInits = 1171;  // GTA's initializers: table 0x28386f0 slots 3..1173 (then nulls and the CRT's)
+// The CRT's startup 0x2478f88 runs _initterm_e over the C initializers [0x283abb8, 0x283abd8) (the UCRT's setup,
+// the thread-safe statics 0x241a4ec; each returns 0 or fails fast), then _initterm over the C++ initializers
+// [0x28386f8, 0x283aba0) (the CRT's 0x2478f6c, then GTA's 1171), skipping nulls; lift_boot.sh reads the same tables
+struct InitTable {
+    uint64_t begin, end;
+};
+constexpr InitTable kInitTables[] = {{0x283abb8, 0x283abd8}, {0x28386f8, 0x283aba0}};
 
-// The stacks for the translated code (the entry rsp is the return address slot, with GTA's shadow space above it):
-// the process's first thread, and GTA's main thread (WinMain creates it with 0x400000 bytes)
+// The process's first thread's stack (the entry rsp is the return address slot, with GTA's shadow space above it);
+// the stacks of the threads GTA creates are boot.cpp's
 alignas(16) uint8_t gStack[1 << 20];
-alignas(16) uint8_t gMainThreadStack[0x400000];
 uint64_t stackTop() { return reinterpret_cast<uint64_t>(gStack) + sizeof gStack - 0x8000 + 8; }
-uint64_t mainThreadStackTop() {
-    return reinterpret_cast<uint64_t>(gMainThreadStack) + sizeof gMainThreadStack - 0x8000 + 8;
-}
 // the main thread's return address slot in its game loop, below the frames of its startup, which stay live
 uint64_t gGameLoopRsp = 0;
-// the main thread's TLS block: a new thread's copy of .tls, +0x638 set by the TLS callback's thread attach
-alignas(16) uint8_t gMainThreadTls[sizeof gTlsBlock];
+constexpr uint32_t kThreadStartMxcsr = 0x1f80;  // Windows starts every thread with it
 
+// a thread's TLS block starts as a copy of .tls; the TLS callback 0x241a759 then sets +0x638 and runs the
+// thread_local initializer list 0x283abb0, which is empty
 void startTls(uint8_t* block) {
     std::memcpy(block, reinterpret_cast<const void*>(G(0x5083000)), 0x15ce8);
     block[0x638] = 1;
@@ -50,25 +53,24 @@ void startTls(uint8_t* block) {
 
 }  // namespace
 
+void host::runThread(const host::ThreadStart& t) {
+    startTls(t.tls);
+    simd::setcsr(kThreadStartMxcsr);
+    f10460e0::liftedCall(t.rsp, t.parameter, liftCode(t.routine));
+}
+
 void boot(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency) {
-    constexpr uint32_t kThreadStartMxcsr = 0x1f80;  // Windows starts every thread with it
     mapGtaCode(cacheDir + "/gta_code.bin");
     host::init(cacheDir, gtaDir, timer, frequency);
-    // a thread's TLS block starts as a copy of .tls; the TLS callback 0x241a759 then sets +0x638 and runs the
-    // thread_local initializer list 0x283abb0, which is empty
-    startTls(gTlsBlock);
+    startTls(host::processThreadTls());
     simd::setcsr(kThreadStartMxcsr);
     using namespace f10460e0;
-    for (int k = 0; k < kStaticInits; ++k)
-        liftedCall(stackTop(), 0, liftCode(rd<uint64_t>(G(0x28386f0) + 8ull * (3 + k))));
+    for (const InitTable& table : kInitTables)
+        for (uint64_t slot = table.begin; slot < table.end; slot += 8)
+            if (const uint64_t init = rd<uint64_t>(G(slot))) liftedCall(stackTop(), 0, liftCode(init));
     liftedWinMain(stackTop(), reinterpret_cast<const void*>(G(0)));
-    if (host::threads().size() != 1)
-        fatal("boot: WinMain created " + std::to_string(host::threads().size()) + " threads");
-    const host::Thread mainThread = host::threads()[0];
-    startTls(gMainThreadTls);
-    simd::setcsr(kThreadStartMxcsr);
     try {
-        liftedCall(mainThreadStackTop(), mainThread.parameter, liftCode(mainThread.start));
+        host::runThread(host::enterMainThread());
         fatal("boot: GTA's main thread ended before its game loop");
     } catch (const host::GameLoop& loop) {
         gGameLoopRsp = loop.rsp - 8;

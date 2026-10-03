@@ -5,7 +5,6 @@
 
 #include <cstdint>
 #include <string>
-#include <vector>
 
 #include "tse/gta_timer.h"
 
@@ -16,11 +15,20 @@ void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
 void finish();
 uint64_t rdtsc();
 void cpuid(uint64_t* g);
-// the threads GTA created, in order (CreateThread runs none)
-struct Thread {
-    uint64_t start, parameter;
+// GTA's threads. Windows runs them in parallel; here one runs at a time, each on a host thread of its own, and the
+// running one switches only where GTA waits: it runs until it waits on an object that is not signaled, sleeps or
+// spins (pause), then the next ready thread in creation order runs. A thread runs at once when it is created or
+// resumed, before its creator goes on. The host thread that calls boot() runs the process's first thread (the static
+// initializers and WinMain), then GTA's main thread.
+struct ThreadStart {
+    uint64_t routine, parameter, rsp;
+    uint8_t* tls;
 };
-const std::vector<Thread>& threads();
+// defined by lifted.cpp: runs a thread from its start on the calling host thread (its TLS block, Windows' MXCSR)
+void runThread(const ThreadStart& t);
+uint8_t* processThreadTls();
+// the calling host thread goes on as GTA's main thread (the one WinMain created and resumed)
+ThreadStart enterMainThread();
 // GTA's main thread entering its game loop, which the engine runs: thrown with the thread's rsp at the call of the
 // app's frame (lift_boot.sh)
 struct GameLoop {
@@ -40,7 +48,22 @@ uint64_t hostVirtualFree(uint64_t address, uint64_t size, uint64_t type);
 uint64_t hostGenRandom(uint64_t buffer, uint64_t count);
 uint64_t hostGethostname(uint64_t name, uint64_t length);
 uint64_t hostTime64(uint64_t out);
-uint64_t hostCreateThread(uint64_t start, uint64_t parameter, uint64_t rsp);
+uint64_t hostCreateThread(uint64_t stackSize, uint64_t routine, uint64_t parameter, uint64_t rsp);
+uint64_t hostResumeThread(uint64_t h);
+uint64_t hostGetCurrentThreadId();
+uint64_t hostWaitForSingleObject(uint64_t h, uint64_t milliseconds);
+void hostSleep(uint64_t milliseconds);
+void hostYield();
+uint64_t hostCreateSemaphore(uint64_t initial, uint64_t maximum, uint64_t name);
+uint64_t hostReleaseSemaphore(uint64_t h, uint64_t count, uint64_t previous);
+uint64_t hostCreateMutex(uint64_t initialOwner, uint64_t name);
+uint64_t hostCreateEvent(uint64_t manualReset, uint64_t initialState, uint64_t name);
+uint64_t hostSetEvent(uint64_t h, bool set);
+uint64_t hostInitializeCriticalSection(uint64_t cs, uint64_t spinCount);
+void hostDeleteCriticalSection(uint64_t cs);
+void hostEnterCriticalSection(uint64_t cs);
+uint64_t hostTryEnterCriticalSection(uint64_t cs);
+void hostLeaveCriticalSection(uint64_t cs);
 void hostSystemInfo(uint64_t p);
 uint64_t hostGlobalMemoryStatusEx(uint64_t p);
 uint64_t hostGetVersionEx(uint64_t p);
@@ -69,6 +92,8 @@ uint64_t hostCheckTokenMembership(uint64_t member);
 uint64_t hostGetProcessGroupAffinity();
 uint64_t hostGetProcessAffinityMask(uint64_t processMask, uint64_t systemMask);
 uint64_t hostGetModuleHandleA(uint64_t name);
+uint64_t hostGetModuleHandleW(uint64_t name);
+uint64_t hostCommode();
 uint64_t hostLoadLibraryW(uint64_t name);
 uint64_t hostGetProcAddress(uint64_t module, uint64_t name);
 uint64_t hostUuidCreate(uint64_t target, uint64_t uuid);

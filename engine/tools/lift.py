@@ -3,6 +3,7 @@
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_OR_JMP_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
+      [--pause STMT]
       [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE ...] [--qsort CMP_RVA ...]
       [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] [--rdata-global] [--taken RVA ...] [--stop INSN ...]
       [--export RVA ...] [--root RVA ...] [--call-entry NAME] [--extern RVA ...] > out.inc
@@ -23,6 +24,7 @@ the lifted function of the tree its run-time target is, or liftBadTarget, which 
 then lists the targets to add to the tree, e.g. with --site INSN=@RVA).
 
 --gs EXPR: gs-relative operands (TEB fields, e.g. the TLS array at gs:[0x58]) address EXPR + displacement.
+--pause STMT: a pause instruction (a spin-wait for another thread) runs STMT; without it, nothing.
 --stack: size of the translation's private stack (default 0x2000; entry rsp 0x1000 below its top, the top 0x1000
 for stack arguments).
 --rsp-arg: no private stack; the entry takes a leading uint64_t a_rsp, the entry rsp (return address slot) on a stack
@@ -665,6 +667,9 @@ class Lifter:
         rva = i.address - BASE
         if m == "int" and ops[0].imm == 0x29:  # __fastfail: the process ends
             E("__builtin_trap();")
+            return
+        if m == "pause" and self.prog.pause:
+            E(self.prog.pause)
             return
         if m in ("nop", "pause") or m.startswith("nop"):
             return
@@ -1576,6 +1581,10 @@ def main():
             prog.gs = args[k + 1]
             k += 2
             continue
+        if flag == "--pause":
+            prog.pause = args[k + 1]
+            k += 2
+            continue
         if flag == "--executed":
             prog.executed = (prog.executed or set()) | {int(x, 16) for x in open(args[k + 1]).read().split()}
             k += 2
@@ -1742,6 +1751,7 @@ class Program:
         self.md.detail = True
         self.follow = False
         self.gs = None  # --gs: address expression of the gs segment base (Windows TEB)
+        self.pause = None  # --pause: the statement of a pause instruction (a spin-wait), else none
         self.calls, self.icalls, self.globals, self.sites = {}, {}, {}, {}
         self.consts = {}  # rva -> (name, size)
         self.probes = set()  # --probe: function rvas

@@ -3,18 +3,23 @@
 #include "host.h"
 
 #include <algorithm>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "../core/lifted/crt.h"
+#include "../core/lifted/teb.h"
 #include "tse/cache.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"
@@ -29,8 +34,6 @@ timer::TimerHost* gTimer = nullptr;
 uint64_t gFrequency = 0;
 std::set<uint64_t> gBlocks;
 uint64_t gNextHandle = 0x1000;
-
-std::vector<Thread> gThreads;
 
 uint64_t hostCounter() { return gTimer->counter(); }
 uint64_t hostFrequency() { return gFrequency; }
@@ -205,24 +208,308 @@ uint64_t hostTime64(uint64_t out) {
     return static_cast<uint64_t>(kWallClock);
 }
 
-uint64_t hostCreateThread(uint64_t start, uint64_t parameter, uint64_t rsp) {
-    gThreads.push_back({start, parameter});
-    const uint64_t id = rd<uint64_t>(rsp + 0x28);
-    if (id) wr<uint32_t>(id, static_cast<uint32_t>(gThreads.size()));
-    return hostHandle();
+// GTA's threads (host.h). [0] is the process's first thread, [1] GTA's main thread (WinMain's CreateThread). A thread
+// waits on an object handle until it is signaled or the clock reaches wakeAt, on a critical section, or (Sleep) for the
+// clock to reach wakeAt.
+constexpr uint64_t kNever = ~0ull;
+struct Thread {
+    size_t index;
+    uint32_t id;
+    uint64_t routine, parameter, handle;
+    std::unique_ptr<uint8_t[]> stack;
+    uint64_t stackSize;
+    std::unique_ptr<uint8_t[]> tls;
+    bool suspended, started;
+    uint64_t waitObject = 0, waitSection = 0;
+    uint64_t wakeAt = 0;
+};
+// the boot's clock in milliseconds, for Sleep and timed waits: it moves on to the earliest wake when no thread is
+// ready. QueryPerformanceCounter and timeGetTime do not see it (they stay on the loop's frame 0 until the boot ends).
+uint64_t gNow = 0;
+constexpr size_t kMainThread = 1;
+std::vector<std::unique_ptr<Thread>> gThreads;
+Thread* gCurrent = nullptr;
+// never destroyed: the threads waiting for their turn never leave the wait, and glibc's pthread_cond_destroy waits
+// for every waiter
+std::mutex& gTurnMutex = *new std::mutex;
+std::condition_variable& gTurn = *new std::condition_variable;
+
+struct WaitObject {
+    enum Kind { kSemaphore, kMutex, kThread, kEvent } kind;
+    int32_t count, maximum;  // semaphore; an event's count is 1 when it is set
+    Thread* owner;           // mutex
+    uint32_t recursion;
+    bool manualReset;        // event
+};
+std::map<uint64_t, WaitObject> gObjects;
+// critical sections a leaving owner handed on, one wakeup per waiter it lets in
+std::map<uint64_t, uint32_t> gSectionWakeups;
+
+WaitObject& objectOf(uint64_t h) {
+    const auto it = gObjects.find(h);
+    if (it == gObjects.end()) fatal("boot: not a wait object handle");
+    return it->second;
 }
-const std::vector<Thread>& threads() { return gThreads; }
+// GTA's threads do not end in the boot (their routines loop), so a thread handle is never signaled
+bool signaled(const WaitObject& o, const Thread& t) {
+    switch (o.kind) {
+    case WaitObject::kSemaphore: return o.count > 0;
+    case WaitObject::kMutex: return !o.owner || o.owner == &t;
+    case WaitObject::kThread: return false;
+    case WaitObject::kEvent: return o.count > 0;
+    }
+    return false;
+}
+bool ready(const Thread& t) {
+    if (!t.started || t.suspended) return false;
+    if (t.waitSection) return gSectionWakeups[t.waitSection] > 0;
+    if (t.waitObject && signaled(objectOf(t.waitObject), t)) return true;
+    return gNow >= t.wakeAt;
+}
+// the next ready thread after `me` in creation order, `me` last; when none is ready the clock moves on to the earliest
+// wake. Null when every thread waits without a timeout.
+Thread* nextReady(const Thread& me) {
+    for (;;) {
+        for (size_t k = 1; k <= gThreads.size(); ++k) {
+            Thread& t = *gThreads[(me.index + k) % gThreads.size()];
+            if (ready(t)) return &t;
+        }
+        uint64_t wake = kNever;
+        for (const auto& t : gThreads)
+            if (t->started && !t->suspended && !t->waitSection) wake = std::min(wake, t->wakeAt);
+        if (wake == kNever) return nullptr;
+        gNow = wake;
+    }
+}
+void handOff(Thread& me, Thread& next) {
+    std::unique_lock lock(gTurnMutex);
+    gCurrent = &next;
+    gTurn.notify_all();
+    gTurn.wait(lock, [&] { return gCurrent == &me; });
+    useTls(reinterpret_cast<uint64_t>(me.tls.get()));
+}
+// false when every thread waits without a timeout
+bool switchFrom(Thread& me) {
+    Thread* next = nextReady(me);
+    if (!next) return false;
+    if (next != &me) handOff(me, *next);
+    return true;
+}
+// rsp of a thread's first frame: its return address slot, 0x8000 below the top like the process's stack
+uint64_t stackTop(const Thread& t) { return reinterpret_cast<uint64_t>(t.stack.get()) + t.stackSize - 0x8000 + 8; }
+void threadBody(Thread* t) {
+    {
+        std::unique_lock lock(gTurnMutex);
+        gTurn.wait(lock, [&] { return gCurrent == t; });
+    }
+    runThread({t->routine, t->parameter, stackTop(*t), t->tls.get()});
+    fatal("boot: a GTA thread's routine returned (its teardown 0x13871e is not translated)");
+}
+void start(Thread& t) {
+    t.started = true;
+    std::thread(threadBody, &t).detach();
+    handOff(*gCurrent, t);
+}
+Thread& addThread(uint64_t routine, uint64_t parameter, uint64_t stackSize) {
+    constexpr uint64_t kTlsSize = sizeof gTlsBlock;
+    auto t = std::make_unique<Thread>();
+    t->index = gThreads.size();
+    t->id = static_cast<uint32_t>(4 * (gThreads.size() + 1));
+    t->routine = routine;
+    t->parameter = parameter;
+    t->handle = hostHandle();
+    t->stackSize = stackSize;
+    if (stackSize) t->stack = std::make_unique<uint8_t[]>(stackSize);
+    t->tls = std::make_unique<uint8_t[]>(kTlsSize);
+    gObjects[t->handle] = {WaitObject::kThread, 0, 0, nullptr, 0, false};
+    gThreads.push_back(std::move(t));
+    return *gThreads.back();
+}
+
+// CreateThread(security, stack size, routine, parameter, [rsp+0x20] flags, [rsp+0x28] id). Windows reserves the
+// exe's SizeOfStackReserve (0x100000) or the size rounded up to 1 MB, whichever is larger.
+uint64_t hostCreateThread(uint64_t stackSize, uint64_t routine, uint64_t parameter, uint64_t rsp) {
+    constexpr uint64_t kStackReserve = 0x100000;
+    constexpr uint32_t kCreateSuspended = 4;
+    const uint32_t flags = rd<uint32_t>(rsp + 0x20);
+    if (flags & ~kCreateSuspended) fatal("boot: CreateThread flags " + std::to_string(flags));
+    Thread& t = addThread(routine, parameter, std::max(kStackReserve, (stackSize + kStackReserve - 1) & ~(kStackReserve - 1)));
+    t.suspended = flags & kCreateSuspended;
+    if (const uint64_t id = rd<uint64_t>(rsp + 0x28)) wr<uint32_t>(id, t.id);
+    if (!t.suspended && t.index != kMainThread) start(t);
+    return t.handle;
+}
+// ResumeThread(thread): the previous suspend count. A resumed thread runs at once; GTA's main thread runs from
+// enterMainThread.
+uint64_t hostResumeThread(uint64_t h) {
+    const auto it = std::find_if(gThreads.begin(), gThreads.end(), [&](const auto& t) { return t->handle == h; });
+    if (it == gThreads.end()) fatal("boot: ResumeThread of no thread");
+    Thread& t = **it;
+    if (!t.suspended) return 0;
+    t.suspended = false;
+    if (t.index != kMainThread) start(t);
+    return 1;
+}
+ThreadStart enterMainThread() {
+    if (gThreads.size() != 2) fatal("boot: WinMain created " + std::to_string(gThreads.size() - 1) + " threads");
+    Thread& main = *gThreads[kMainThread];
+    if (main.suspended) fatal("boot: WinMain did not resume its main thread");
+    // the process's first thread goes on in WinMain to 0x138780, which waits for the main thread to end
+    gThreads[0]->waitObject = main.handle;
+    gThreads[0]->wakeAt = kNever;
+    main.started = true;
+    gCurrent = &main;
+    return {main.routine, main.parameter, stackTop(main), main.tls.get()};
+}
+uint8_t* processThreadTls() { return gThreads[0]->tls.get(); }
+uint64_t hostGetCurrentThreadId() { return gCurrent->id; }
+
+constexpr uint32_t kInfinite = 0xffffffff, kWaitTimeout = 0x102;
+// WaitForSingleObject(handle, milliseconds): times out when the clock reaches its end with the object not signaled
+uint64_t hostWaitForSingleObject(uint64_t h, uint64_t milliseconds) {
+    const uint32_t ms = static_cast<uint32_t>(milliseconds);
+    Thread& me = *gCurrent;
+    WaitObject& o = objectOf(h);
+    if (!signaled(o, me)) {
+        if (ms == 0) return kWaitTimeout;
+        me.waitObject = h;
+        me.wakeAt = ms == kInfinite ? kNever : gNow + ms;
+        const bool switched = switchFrom(me);
+        me.waitObject = 0;
+        me.wakeAt = 0;
+        if (!switched) fatal("boot: every GTA thread waits");
+        if (!signaled(o, me)) {
+            if (ms == kInfinite) fatal("boot: a wait woke on an object that is not signaled");
+            return kWaitTimeout;
+        }
+    }
+    if (o.kind == WaitObject::kSemaphore || (o.kind == WaitObject::kEvent && !o.manualReset)) --o.count;
+    if (o.kind == WaitObject::kMutex) {
+        o.owner = &me;
+        ++o.recursion;
+    }
+    return 0;
+}
+// Sleep(milliseconds)
+void hostSleep(uint64_t milliseconds) {
+    Thread& me = *gCurrent;
+    me.wakeAt = gNow + static_cast<uint32_t>(milliseconds);
+    switchFrom(me);
+    me.wakeAt = 0;
+}
+// the pause of a spin-wait: the other ready threads run first
+void hostYield() { switchFrom(*gCurrent); }
+// CreateSemaphoreA/W(security, initial, maximum, name), unnamed
+uint64_t hostCreateSemaphore(uint64_t initial, uint64_t maximum, uint64_t name) {
+    if (name) fatal("boot: CreateSemaphore with a name");
+    const int32_t count = static_cast<int32_t>(initial), max = static_cast<int32_t>(maximum);
+    if (max <= 0 || count < 0 || count > max) fatal("boot: CreateSemaphore counts");
+    const uint64_t h = hostHandle();
+    gObjects[h] = {WaitObject::kSemaphore, count, max, nullptr, 0, false};
+    return h;
+}
+// ReleaseSemaphore(handle, count, previous)
+uint64_t hostReleaseSemaphore(uint64_t h, uint64_t count, uint64_t previous) {
+    WaitObject& o = objectOf(h);
+    const int32_t n = static_cast<int32_t>(count);
+    if (o.kind != WaitObject::kSemaphore || n <= 0 || o.count + n > o.maximum) fatal("boot: ReleaseSemaphore");
+    if (previous) wr<int32_t>(previous, o.count);
+    o.count += n;
+    return 1;
+}
+// CreateMutexA(security, initial owner, name), unnamed
+uint64_t hostCreateMutex(uint64_t initialOwner, uint64_t name) {
+    if (name) fatal("boot: CreateMutex with a name");
+    const uint64_t h = hostHandle();
+    const bool owned = static_cast<uint32_t>(initialOwner);
+    gObjects[h] = {WaitObject::kMutex, 0, 0, owned ? gCurrent : nullptr, owned ? 1u : 0u, false};
+    return h;
+}
+// CreateEventA(security, manual reset, initial state, name), unnamed
+uint64_t hostCreateEvent(uint64_t manualReset, uint64_t initialState, uint64_t name) {
+    if (name) fatal("boot: CreateEvent with a name");
+    const uint64_t h = hostHandle();
+    gObjects[h] = {WaitObject::kEvent, static_cast<uint32_t>(initialState) ? 1 : 0, 1, nullptr, 0,
+                   static_cast<uint32_t>(manualReset) != 0};
+    return h;
+}
+// SetEvent(handle) and ResetEvent(handle)
+uint64_t hostSetEvent(uint64_t h, bool set) {
+    WaitObject& o = objectOf(h);
+    if (o.kind != WaitObject::kEvent) fatal("boot: SetEvent/ResetEvent of no event");
+    o.count = set;
+    return 1;
+}
+// RTL_CRITICAL_SECTION {DebugInfo, LockCount, RecursionCount, OwningThread, LockSemaphore, SpinCount} as GE-Proton
+// 11-3 keeps it (wine_probe.c, and 0x2e974e0 in the reference's memory): DebugInfo -1 (no debug info), LockCount -1
+// when free and +1 per enter and per waiter, the spin count as given; deleting zeroes all but the spin count.
+constexpr uint64_t kSectionLockCount = 8, kSectionRecursion = 0xc, kSectionOwner = 0x10, kSectionSemaphore = 0x18,
+                   kSectionSpinCount = 0x20;
+void clearCriticalSection(uint64_t cs, uint64_t debugInfo) {
+    wr<uint64_t>(cs, debugInfo);
+    wr<int32_t>(cs + kSectionLockCount, -1);
+    wr<int32_t>(cs + kSectionRecursion, 0);
+    wr<uint64_t>(cs + kSectionOwner, 0);
+    wr<uint64_t>(cs + kSectionSemaphore, 0);
+}
+uint64_t hostInitializeCriticalSection(uint64_t cs, uint64_t spinCount) {
+    clearCriticalSection(cs, ~0ull);
+    wr<uint64_t>(cs + kSectionSpinCount, static_cast<uint32_t>(spinCount));
+    return 1;
+}
+void hostDeleteCriticalSection(uint64_t cs) { clearCriticalSection(cs, 0); }
+void hostEnterCriticalSection(uint64_t cs) {
+    Thread& me = *gCurrent;
+    const int32_t lockCount = rd<int32_t>(cs + kSectionLockCount) + 1;
+    wr<int32_t>(cs + kSectionLockCount, lockCount);
+    if (lockCount != 0) {
+        if (rd<uint64_t>(cs + kSectionOwner) == me.id) {
+            wr<int32_t>(cs + kSectionRecursion, rd<int32_t>(cs + kSectionRecursion) + 1);
+            return;
+        }
+        me.waitSection = cs;
+        if (!switchFrom(me)) fatal("boot: every GTA thread waits");
+        me.waitSection = 0;
+        --gSectionWakeups[cs];
+    }
+    wr<uint64_t>(cs + kSectionOwner, me.id);
+    wr<int32_t>(cs + kSectionRecursion, 1);
+}
+uint64_t hostTryEnterCriticalSection(uint64_t cs) {
+    const int32_t lockCount = rd<int32_t>(cs + kSectionLockCount);
+    if (lockCount == -1) {
+        wr<int32_t>(cs + kSectionLockCount, 0);
+        wr<uint64_t>(cs + kSectionOwner, gCurrent->id);
+        wr<int32_t>(cs + kSectionRecursion, 1);
+        return 1;
+    }
+    if (rd<uint64_t>(cs + kSectionOwner) != gCurrent->id) return 0;
+    wr<int32_t>(cs + kSectionLockCount, lockCount + 1);
+    wr<int32_t>(cs + kSectionRecursion, rd<int32_t>(cs + kSectionRecursion) + 1);
+    return 1;
+}
+void hostLeaveCriticalSection(uint64_t cs) {
+    if (rd<uint64_t>(cs + kSectionOwner) != gCurrent->id) fatal("boot: LeaveCriticalSection by a thread that does not own it");
+    const int32_t recursion = rd<int32_t>(cs + kSectionRecursion) - 1;
+    const int32_t lockCount = rd<int32_t>(cs + kSectionLockCount) - 1;
+    wr<int32_t>(cs + kSectionRecursion, recursion);
+    wr<int32_t>(cs + kSectionLockCount, lockCount);
+    if (recursion) return;
+    wr<uint64_t>(cs + kSectionOwner, 0);
+    if (lockCount >= 0) ++gSectionWakeups[cs];
+}
+
 void hostGameLoop(uint64_t rsp) { throw GameLoop{rsp}; }
 
-// SYSTEM_INFO of one processor (the engine runs GTA's code on one thread)
+// SYSTEM_INFO of the recording machine's 32 logical processors (as hostGetLogicalProcessorInformation)
 void hostSystemInfo(uint64_t p) {
     liftMemset(p, 0, 0x30);
     wr<uint16_t>(p + 0x00, 9);  // PROCESSOR_ARCHITECTURE_AMD64
     wr<uint32_t>(p + 0x04, 0x1000);
     wr<uint64_t>(p + 0x08, 0x10000);
     wr<uint64_t>(p + 0x10, 0x7ffffffeffffull);
-    wr<uint64_t>(p + 0x18, 1);
-    wr<uint32_t>(p + 0x20, 1);
+    wr<uint64_t>(p + 0x18, 0xffffffffull);
+    wr<uint32_t>(p + 0x20, 32);
     wr<uint32_t>(p + 0x24, 8664);
     wr<uint32_t>(p + 0x28, 0x10000);
 }
@@ -531,21 +818,33 @@ const std::vector<std::string> kArguments = {"-nobattleye", "-noBE", "-nobattley
                                              "-rglLanguage=en-US"};
 int32_t gArgc = 0;
 uint64_t gArgv = 0, gWargv = 0;
-std::vector<std::vector<uint16_t>> gWideArguments;
-std::vector<uint64_t> gWargvArray;
+// ucrtbase's _commode, which the CRT's C initializer sets through __p__commode
+int32_t gCommode = 0;
+uint64_t hostCommode() { return reinterpret_cast<uint64_t>(&gCommode); }
 uint64_t hostArgc() { return reinterpret_cast<uint64_t>(&gArgc); }
 uint64_t hostArgv() { return reinterpret_cast<uint64_t>(&gArgv); }
 uint64_t hostWargv() { return reinterpret_cast<uint64_t>(&gWargv); }
+// each call (the CRT's C initializer 0x2478ea4, then WinMain) parses into a new block, the pointers then the
+// characters, and keeps the one before
 uint64_t hostConfigureWideArgv(uint64_t mode) {
     if (mode != 1) fatal("boot: _configure_wide_argv mode " + std::to_string(mode));
-    for (const std::string& a : kArguments) {
-        gWideArguments.emplace_back(a.begin(), a.end());
-        gWideArguments.back().push_back(0);
+    uint64_t characters = 0;
+    for (const std::string& a : kArguments) characters += a.size() + 1;
+    const uint64_t pointers = 8 * (kArguments.size() + 1);
+    const uint64_t block = hostAlloc(pointers + 2 * characters, 8);
+    uint64_t at = block + pointers;
+    for (size_t k = 0; k < kArguments.size(); ++k) {
+        wr<uint64_t>(block + 8 * k, at);
+        for (const char ch : kArguments[k]) {
+            wr<uint16_t>(at, static_cast<uint8_t>(ch));
+            at += 2;
+        }
+        wr<uint16_t>(at, 0);
+        at += 2;
     }
-    for (std::vector<uint16_t>& a : gWideArguments) gWargvArray.push_back(reinterpret_cast<uint64_t>(a.data()));
-    gWargvArray.push_back(0);
+    wr<uint64_t>(block + 8 * kArguments.size(), 0);
     gArgc = static_cast<int32_t>(kArguments.size());
-    gWargv = reinterpret_cast<uint64_t>(gWargvArray.data());
+    gWargv = block;
     return 0;
 }
 
@@ -814,6 +1113,10 @@ const Module kModules[] = {
      {{"GetLogicalProcessorInformation", 0x6fffffe7e6dc},
       {"GetThreadGroupAffinity", 0x6fffffe7ee5c},
       {"SetThreadGroupAffinity", 0x6fffffe80b84}}},
+    // the API set resolves to kernelbase; WakeAllConditionVariable is ntdll's (the thread-safe statics 0x241a4ec)
+    {"api-ms-win-core-synch-l1-2-0.dll",
+     0x6fffffbb0000,
+     {{"SleepConditionVariableCS", 0x6fffffc12b10}, {"WakeAllConditionVariable", 0x6ffffff2ab70}}},
     {"dbghelp.dll", 0x6ffffe600000, {{"MiniDumpWriteDump", 0x6ffffe6049d0}}},
     {"rpcrt4.dll", 0x6fffff800000, {{"UuidCreate", 0x6fffff836ef0}}},
     {"d3d12.dll", 0x6ffffdae0000, {{"D3D12CreateDevice", 0x6ffffdaef610}}},
@@ -825,6 +1128,7 @@ const Module& moduleNamed(const std::string& name) {
     fatal("boot: no DLL " + name);
 }
 uint64_t hostGetModuleHandleA(uint64_t name) { return name ? moduleNamed(readString(name)).base : G(0); }
+uint64_t hostGetModuleHandleW(uint64_t name) { return name ? moduleNamed(wideString(name)).base : G(0); }
 uint64_t hostLoadLibraryA(uint64_t name) { return moduleNamed(readString(name)).base; }
 uint64_t hostLoadLibraryW(uint64_t name) { return moduleNamed(wideString(name)).base; }
 uint64_t hostFreeLibrary(uint64_t module) {
@@ -1569,6 +1873,9 @@ void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
     std::filesystem::create_directories(gUsersDir / "steamuser/Documents");
     gTimer = &timer;
     gFrequency = frequency;
+    Thread& process = addThread(0, 0, 0);
+    process.started = true;
+    gCurrent = &process;
 }
 void finish() { gTimer = nullptr; }
 

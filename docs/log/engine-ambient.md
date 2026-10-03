@@ -366,3 +366,19 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   structure registrations under fwAllConfigs and CGameConfig (0x12bb4e0, joaat 0xfbc958e3 case-sensitive, the only
   type gameconfig.xml names), the container factories of the static inits that list them (0x15d7d0, 0x137c590), and
   the container vtables those factories build. All 2314 registrations' callbacks would add 10.7k functions.
+- GTA's threads in the boot (boot.cpp): every CreateThread starts a host thread, but one runs at a time and they
+  switch at waits on semaphores, mutexes and critical sections, at Sleep and at `pause` (lift.py `--pause`). Sleep and
+  timed waits use the boot's millisecond clock, which advances to the earliest wake only when no thread is ready.
+  Critical sections follow Wine's layout, measured with wine_probe.c under GE-Proton11-3: DebugInfo -1, LockCount -1
+  when free, deleting zeroes all fields but the spin count. The CRT startup now runs both of the exe's tables in order:
+  the C initializers [0x283abb8, 0x283abd8) (UCRT setup, thread-safe statics through the api-ms synch module) and then
+  the C++ [0x28386f8, 0x283aba0). Rooted routines: the streamer 0x1279090 and 0x127a6b0, 0x1277210, the shape test
+  manager 0x10835f0, 0x10ec70, the hang watchdog 0x12c4c0 and Breakpad's thread 0x241dd80. Breakpad's minidump writer
+  traps.
+
+## 10-03 11:01 Codex resume
+- Preserved boot/thread scheduler WIP. The saved 03:04 binary's 06:27 run stopped at unlifted telemetry thread
+  0x1300a0 (run1.log); lift_boot.sh's 06:29 skip at 0x132b89 had not been regenerated. Regeneration now succeeds:
+  9149 functions, 2049693 lines; data/scratch/engine-ambient/boot/lift-resume.log. No boot completion claimed.
+- git diff --check, bash -n lift_boot.sh and py_compile of lift.py/thread_routines.py pass.
+- Main has Game extraction; port the startup call to shared Game setup during rebase, retaining tse_play.

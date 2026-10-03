@@ -8,12 +8,15 @@ CPhysics is 0x10478d0, whose mode 1 calls 0x10460e0).
 
 ## Static initializers
 
-The CRT runs the 1176 functions of the initializer table 0x28386f0..0x283ac20 (`.rdata`, one duplicate) before
-WinMain. The compiler merges the statics of a group of translation units into one function, which constructs them
-and registers their destructors with atexit 0x241a7cc. `tse_game` maps only the image's static data, so a static
-object exists only once its initializer has run. Slots 0-1 are null and slot 2 (0x2478f6c) is the CRT's own
-pre-C++ setup; GTA's initializers are slots 3..1173 (1171 functions), then nulls and the CRT's own (0x2478ea4,
-0x2478f5c, 0x241a4ec) and the TLS callback 0x241a754. The engine runs all 1171 in table order: 0x5198f0 (the 1022nd)
+The CRT's startup 0x2478f88 runs, before WinMain, `_initterm_e` over the C initializers [0x283abb8, 0x283abd8)
+(0x2478ea4 the UCRT's setup: app type, argv, onexit tables, environment; 0x2478f5c; 0x241a4ec the thread-safe
+statics' lock 0x2e974e0 and condition variable functions), then `_initterm` over the C++ initializers [0x28386f8,
+0x283aba0): the CRT's 0x2478f6c (its unhandled exception filter 0x241b2ec, `_set_new_mode`), then GTA's 1171 (slots 3..1173 of 0x28386f0). The TLS callback
+0x241a754 is at 0x283abe8. The compiler merges the statics of a group of translation units into one function, which
+constructs them and registers their destructors with atexit 0x241a7cc. `tse_game` maps only the image's static
+data, so a static object exists only once its initializer has run. The engine runs both tables in that order; the
+UCRT's own state (app type, file mode, locale, math error handler, new mode) is ucrtbase's, which the host's CRT
+functions stand in for. Of GTA's: 0x5198f0 (the 1022nd)
 builds the relative devices (vtable 0x2489490, among them 0x3dd4318) the mount uses, and 0x1ec3490 (the 1134th)
 registers the parser structure 0x4ef0388 that the parser init in 0x509bf0 walks.
 Earlier ones set up what later code calls through: 0x12be8a0 (the 4th) fills the allocator table 0x41518b0 that
@@ -223,7 +226,7 @@ The level's add-object 0x1ec7110(level, inst, state, ...) is reached from the si
 
 ## In the engine
 
-One translated tree (lift.py `--open-sites --rdata-global --return-rewrites --text-pool`, 6529 functions): the
+One translated tree (lift.py `--open-sites --rdata-global --return-rewrites --text-pool`, 9149 functions): the
 initializers (each a `--root`, run through `liftedCall`), WinMain and the main thread's start routine up to their
 `--stop`s, the 2315 functions of the init list [0x4152180] that
 0xac1fb0 calls (pushed by the initializers; `engine/tools/boot/init_list.py`), the methods of the vtables the boot stores (device, config), the functions
@@ -234,6 +237,34 @@ and the add-fixed. 0x509bf0's prefix before the config: 0x12e400, the parser [0x
 memory size (GlobalMemoryStatusEx; the host reports the recording machine's). Calls through the `.00cfg` guard
 slots go to the target (0x5081008 is `jmp rax`; 0x5081000 is `ret`). The host gives heap blocks, handles, files
 and the CRT string and Win32 calls, the registry keys GTA reads from a table; COM, WMI and windowing calls the boot
-does not reach trap, as do the imports on paths the reference does not take. On one thread the job counts are 0,
-so every simulator job runs inline. Not yet: the ped and vehicle pools (CPhysics init reads their sizes), shaders,
-the created threads, and GTA's heap (blocks come from the host).
+does not reach trap, as do the imports on paths the reference does not take. The worker and job counts come from the
+recording machine's 32 logical processors ([0x286b7bc], 0x141bc0): 30 dependency workers 0x142760 (0x142620), each
+waiting on its auto-reset event (CreateEventA, SetEvent). Not yet: shaders and GTA's heap (blocks come from the host).
+
+### Threads
+
+GTA creates its threads through 0x12c930 / 0x138370: CreateThread suspended (flags 4) with the wrapper 0x138660 and
+a block {routine, parameter, ...}, then SetThreadPriority, the group affinity and ResumeThread. The wrapper stores
+GetCurrentThreadId at TLS +0x598, turns on flush-to-zero (0x1c47840) and calls the routine (`call r14`). WinMain
+then waits for its main thread (0x138780). CPhysics init needs them running: its material manager loads
+`common:/data/materials/rumbleprofiles.meta` through the parser's async load (0xac6b30), which queues a read on
+the streamer (0x12759a0 -> 0x12757e0 -> 0x1279130) into the request ring [0x4681bd0] (+0xc8c head, +0xc90 slots).
+Only the thread routine 0x127a6b0 that the streaming init 0x1276b90 starts sets that ring (and the flag
+0x4681bf0), and it serves the requests the semaphore [0x4681bc8] counts (0x12fce0 is ReleaseSemaphore).
+
+The engine runs the threads one at a time (engine/src/boot/boot.cpp), each on a host thread of its own: the running
+one keeps running until it waits on an object that is not signaled (WaitForSingleObject, GTA's semaphore wait
+0x138150), on a critical section someone else holds, sleeps (Sleep) or spins (`pause`, lift.py `--pause`); then the
+next ready thread in creation order runs. Sleep and timed waits count on the boot's own millisecond clock, which moves
+on to the earliest wake only when no thread is ready; QueryPerformanceCounter and timeGetTime stay at the loop's frame
+0 until the boot ends. A created or resumed thread runs at once, before its creator goes on (on
+Windows it starts in parallel; the main thread's first use of the streamer comes long after). The host thread that
+calls boot() runs the process's first thread and then GTA's main thread; the first thread's next step, the wait in
+0x138780, never ends. Critical sections are kept as Wine keeps them (LockCount -1 free, +1 per enter and per waiter,
+DebugInfo -1, so the wrappers 0x1388f0 / 0x138920, which skip a section whose DebugInfo is 0, enter them; measured
+with engine/tools/boot/wine_probe.c). Thread ids are 4 (the first thread), 8 (the main thread), 12, ... in creation
+order.
+
+The startup's last step before the game loop, 0x12c8e0, starts the hang watchdog 0x12c4c0: it sleeps 1000 ms at a
+time and, when the heartbeat 0x2e1d4f0 (QueryPerformanceCounter, written by 0xcf03f0 each frame) has not changed for
+[0x286b710] = 60 wakes, calls the hook [0x2e1d4f8] and writes to address 0. It ends when bit 0 of 0x2e1d4e8 is set.
