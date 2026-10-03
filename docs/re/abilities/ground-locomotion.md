@@ -227,7 +227,20 @@ Where a hosted Run (driver + processor in zip-port's ground driver) gets each en
   push (false in free roam), combat stance / alert / weapon (off), crowd mode 0, ride component (none), linked graph
   (none), Mary Jane (false), stick modifier 0xf31670 (unchanged), half-stick zone (false).
 
+## Hosted
+
+`gta/plugin/src/msm2host/run.{h,cpp}` (HostRun) runs the driver and the processor by the map above, with
+`data/gta/tuning/run.tsrn` from `gta/plugin/tools/run_tuning.py`; `tests/host/run_host` drives it on a flat floor.
+Each RunHost exit is a TM request whose TM function checks its own conditions; the host owning HostRun applies them:
+- TransitionFall 0x1103dc0 unforced falls only when -0.07 > MoverStandard +0x6dc (time on the ground).
+- TM vf17 0x1103a90(1, 0) (PathBlockedStop) stops only when TM +0x7c0 bit 4 is clear and the stick is released
+  (0.02 > TM +0x7d4), then the tracker path probe 0xf31740 and TM +0x7d3 bit 0 can still refuse.
+- The perch, beam, zip, wall, free-run, roll and jump requests decline wherever their own hunters find nothing.
+AllowIdleTransitionEvent fields: DriverName 0x7a8704f5 (+0x144), 0xb095e675 (+0x148, 1 after reset 0x20f3ba0).
+
 ## Next
 
 ground_move.spec has the Run driver's and processor's engine callees (rn_*); state_run replays them once a
-recording has them (the combined dev take after the 10-03 set). Then hosting by the map above (Idle is zip-port's).
+recording has them (the combined dev take after the 10-03 set), and the same take gives run.tsrn and the rn_* return
+counts for the host constants still marked STAND-IN (WalkStickFull, RunSpeedCut, TmBusy). Then HostRun inside
+zip-port's HostGround (Idle).
