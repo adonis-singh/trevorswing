@@ -11,6 +11,7 @@
 #include "msm2/programs.h"
 #include "msm2/ledge.h"
 #include "tse/renderer.h"
+#include "lights.h"
 
 namespace tse {
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> projection) {
@@ -387,6 +388,101 @@ std::array<uint32_t,32> msm2UnshadowedLightGpu(std::span<const uint8_t> light,fl
             (uint32_t(half(f(0xec)))<<16);
     out[26]=UINT32_MAX;copy(120,0x10c,4);
     return out;
+}
+
+std::array<uint8_t,0x158> msm2GtaLightEntry(const DeferredLight& light,float hdrScale) {
+    const auto& p=light.params;
+    const int type=int(p[4][0]);
+    if(type!=1&&type!=2&&type!=4)throw std::runtime_error("GTA light emitter family unsupported");
+    if(p[6][0]!=0||p[6][1]!=0||p[6][2]!=0||p[6][3]<0)
+        throw std::runtime_error("GTA local light needs native clip-volume bridge");
+    std::array<uint8_t,0x158> result{};
+    auto put=[&]<class T>(size_t offset,T v) { std::memcpy(result.data()+offset,&v,sizeof v); };
+    auto axis=[&](size_t offset,Vec4f v) { put(offset,v[0]);put(offset+4,v[2]);put(offset+8,-v[1]); };
+    // GTA's primitives are ideal point or line emitters; unlike MSM2's area lights they have no bulb surface.
+    if(type==1) {
+        put(0x80,1.f);put(0x94,1.f);put(0xa8,1.f);
+    } else {
+        const Vec3 direction{p[1][0],p[1][1],p[1][2]};
+        const Vec3 seed=std::abs(direction.z)<.9f?Vec3{0,0,1}:Vec3{1,0,0};
+        const Vec3 cross{direction.y*seed.z-direction.z*seed.y,direction.z*seed.x-direction.x*seed.z,direction.x*seed.y-direction.y*seed.x};
+        const float norm=std::sqrt(cross.x*cross.x+cross.y*cross.y+cross.z*cross.z);
+        if(!(norm>0))throw std::runtime_error("GTA light has no emitter direction");
+        const Vec4f perpendicular{cross.x/norm,cross.y/norm,cross.z/norm,0};
+        const Vec4f third{direction.y*perpendicular[2]-direction.z*perpendicular[1],
+                          direction.z*perpendicular[0]-direction.x*perpendicular[2],
+                          direction.x*perpendicular[1]-direction.y*perpendicular[0],0};
+        // Capsule axisX follows its segment; spot axisZ follows its beam. Other zero-radius axes only define a basis.
+        const size_t along=type==4?0x80:0xa0,across=type==4?0xa0:0x80;
+        axis(along,p[1]);
+        axis(across,perpendicular);axis(0x90,third);
+    }
+    const float length=type==4?p[5][0]:0;
+    const Vec4f centre{simd::add_ss(p[0][0],simd::mul_ss(length*.5f,p[1][0])),
+                       simd::add_ss(p[0][1],simd::mul_ss(length*.5f,p[1][1])),
+                       simd::add_ss(p[0][2],simd::mul_ss(length*.5f,p[1][2])),0};
+    axis(0xb0,centre);
+    for(size_t c=0;c<3;++c)put(0x70+4*c,simd::mul_ss(simd::mul_ss(p[3][c],p[3][3]),hdrScale));
+    put(0x7c,p[8][2]);put(0xf4,length);put(0xdc,p[4][1]);put(0xcc,-1.f);
+    result[0x101]=uint8_t(type==1?0:type==2?1:2);
+    put(0xd0,p[5][3]);put(0xd4,p[5][2]);
+    // No GTA axial cut, optional volume, gobo or local-shadow atlas is hosted by the existing scene renderer.
+    put(0x110,-1e20f);put(0x114,1e20f);put(0x11c,10000.f);
+    return result;
+}
+
+std::array<uint32_t,4> msm2GtaLightBounds(const DeferredLight& light,const Camera& camera) {
+    const auto viewport=msm2Viewport(camera,camera,{.25f,10000});
+    std::array<double,3> axis[3];
+    for(size_t row=0;row<3;++row)for(size_t c=0;c<3;++c)axis[row][c]=std::bit_cast<float>(viewport[4*row+c]);
+    const double invTanX=std::bit_cast<float>(viewport[116]),invTanY=-std::bit_cast<float>(viewport[117]);
+    double xMin=1e100,yMin=1e100,xMax=-1e100,yMax=-1e100,minDepth=1e100,maxDepth=-1e100;
+    for(uint32_t corner=0;corner<8;++corner) {
+        const double gta[]{double((corner&1?light.boxMax:light.boxMin)[0])-camera.eye.x,
+                           double((corner&2?light.boxMax:light.boxMin)[1])-camera.eye.y,
+                           double((corner&4?light.boxMax:light.boxMin)[2])-camera.eye.z};
+        const double native[]{gta[0],gta[2],-gta[1]};double ray[3]{};
+        for(size_t row=0;row<3;++row)for(size_t c=0;c<3;++c)ray[row]+=axis[row][c]*native[c];
+        minDepth=std::min(minDepth,ray[2]);maxDepth=std::max(maxDepth,ray[2]);
+        if(ray[2]<=.25)continue;
+        const double x=(.5+.5*ray[0]/ray[2]*invTanX)*camera.width;
+        const double y=(.5-.5*ray[1]/ray[2]*invTanY)*camera.height;
+        xMin=std::min(xMin,x);xMax=std::max(xMax,x);yMin=std::min(yMin,y);yMax=std::max(yMax,y);
+    }
+    const uint32_t width=(uint32_t(camera.width)+7)/8,height=(uint32_t(camera.height)+7)/8;
+    if(maxDepth<=0)return {};
+    if(minDepth<=.25)return {0,0,width,height};
+    const auto bound=[](double value,uint32_t maximum) { return uint32_t(std::clamp(value,0.,double(maximum))); };
+    return {bound(std::floor(xMin/8)-1,width),bound(std::floor(yMin/8)-1,height),
+            bound(std::ceil(xMax/8)+1,width),bound(std::ceil(yMax/8)+1,height)};
+}
+
+std::array<uint32_t,296> msm2GtaWorld(const LightingConstants& lighting,const Camera& camera,
+                                    const Conditions& conditions,uint32_t frame,uint32_t lightCount) {
+    std::array<uint8_t,0x1200> context{};
+    std::array<uint8_t,0x1e00> view{};
+    std::array<uint8_t,0x16820> targets{};
+    std::array<uint8_t,0x5100> key{};
+    std::array<uint8_t,0x80> lookup{};
+    auto put=[]<class T>(auto& data,size_t offset,T value) { std::memcpy(data.data()+offset,&value,sizeof value); };
+    const auto viewport=msm2Viewport(camera,camera,{.25f,10000});
+    for(size_t c=0;c<3;++c)put(view,0x20+4*c,std::bit_cast<float>(viewport[8+c])),put(view,0x30+4*c,std::bit_cast<float>(viewport[12+c]));
+    put(view,0x448,float(camera.width));put(view,0x44c,float(camera.height));
+    put(view,0x1980,1.f);put(view,0x1984,1.f);put(view,0x1b50,1/60.f);
+    put(targets,0x16810,uint32_t(camera.width));put(targets,0x16814,uint32_t(camera.height));put(targets,0xad40,uint32_t(64));
+    put(context,0x408,1.f);put(context,0x8ac,lighting.globalScalars3[2]);put(context,0x8f0,conditions.wetness);
+    put(context,0x79c,float(conditions.timerMs)*.001f);put(context,0x890,camera.eye.x);put(context,0x894,camera.eye.z);put(context,0x898,-camera.eye.y);
+    // The native writer negates the key vector; GTA's directional vector already points along light travel.
+    put(key,0,lighting.gDirectionalLight[0]);put(key,4,lighting.gDirectionalLight[2]);put(key,8,-lighting.gDirectionalLight[1]);
+    for(size_t c=0;c<3;++c)put(key,0x10+4*c,simd::mul_ss(lighting.gDirectionalColour[c],lighting.globalScalars3[2]));
+    put(lookup,0x18,lightCount);put(lookup,8,10000.f);
+    auto settings=Msm2WorldGpuSettings::Defaults();settings.frameIndex=frame;
+    Msm2WorldGpuInput input{context,view,targets,{},key,{},lookup,{},{}};input.settings=&settings;
+    std::array<uint32_t,296> result{};msm2WorldGpu(result,input);
+    // GTA owns the real shadow evaluation (t99 low22 bits) and post exposure; native deferred owns the suit BRDF.
+    result[1084/4]=1u<<8;
+    result[32/4]=std::bit_cast<uint32_t>(1/8.f);result[36/4]=result[32/4];
+    return result;
 }
 
 std::array<uint32_t,32> msm2ObjectGpu(const Msm2SceneObject& a, const Msm2ObjectGpuRefs& refs) {

@@ -15,6 +15,9 @@ namespace tse {
 
 using Msm2Matrix = std::array<float, 16>;  // row-vector, MSM2 Y-up, metres
 struct Camera;
+struct DeferredLight;
+struct LightingConstants;
+struct Conditions;
 struct Msm2ViewportSettings {
     float nearClip, farClip;
     std::array<float,2> jitter{}, previousJitter{};  // NDC offsets used by the GTA world frame
@@ -63,6 +66,16 @@ void msm2WorldGpu(std::array<uint32_t,296>& output,const Msm2WorldGpuInput& inpu
 // Input is the resolved 0x158-byte LightLookup entry; clip/gobo/shadow/projector entries are rejected.
 // Light index placement belongs to the lookup owner, outside this 128-byte shader-record calculation.
 std::array<uint32_t,32> msm2UnshadowedLightGpu(std::span<const uint8_t> light,float zBinScale);
+
+// Cross-engine emitter bridge: real GTA positions/cones/capsules/linear colours, evaluated by MSM2's own BRDF
+// and attenuation. A GTA culling plane needs a native clip volume and is explicitly rejected for now.
+std::array<uint8_t,0x158> msm2GtaLightEntry(const DeferredLight& light,float hdrScale);
+// Conservative half-open 8x8 tile rectangle from the scene light's world bounds, including TAA edge padding.
+std::array<uint32_t,4> msm2GtaLightBounds(const DeferredLight& light,const Camera& camera);
+// Native world writer fed by the actual GTA key light, camera, wetness, clock and output HDR scale. Optional
+// Manhattan grids/probes/volumes are absent; the scene supplies its converted GTA environment and light lookup.
+std::array<uint32_t,296> msm2GtaWorld(const LightingConstants& lighting,const Camera& camera,
+                                    const Conditions& conditions,uint32_t frame,uint32_t lightCount);
 
 // MaterialManager's placed material (256 B) and graph passes (0x280 B each), read by 0x2ae7140.
 // BRDF words are the first 64 B of +0xd8, after 0x2ae6f70 merges graph defaults with the material mask.
