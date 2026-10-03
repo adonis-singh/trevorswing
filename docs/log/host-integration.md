@@ -401,3 +401,26 @@ reference/gate specificity;no threshold relaxation or runtime fix is claimed.
 Harness owns reuse of actualdev/peter_charge_jump reference before any new
 reference capture or comparator changes. Camera ports/body interfaces remain
 unchanged while checking high-displacement native callback coverage.
+
+## 10-04 00:34 — Native charged camera callback coverage
+
+Lead00:29 transferred narrow tests/state/jump_camera_oracle.cpp ownership.
+Shared afb47bcbcff742a5e3e96e2bf0122a923cdeda00 Linux/WindowsPASS. Existing
+1M randomized callback cases remain unchanged; added24 controlled64-frame
+chains (1536 frames) retain actual driver/carry and feed native target output
+into the next callback. Launch58.2468m/s,authored1/30,0.015625,0.03125 and
+measured0.025936/0.023781 plus0.05s boundary;zero/7.5m/s planar motion and
+first-frame direct flag both branches. Max vertical mover step2.91233993m.
+Unmodified native12ec730/12ec760 versus port:6,953,244 whole driver,point,
+flags/call count and carry checks,0mismatches. This controlled input coverage
+is not an actual captured host chain or a Feel/runtime-camera fix. Logs
+camera/charged-callback-{build,oracle}.log;single detached job finished.
+
+Harness actual Peter dev/peter_charge_jump source now confirms native charged
+entry at script223(actual4389),next224cut1.793437531m>0.24,entryoffset1.59227m.
+Exact session SHA256ecd9c9e2da2385f5739b46ece71222609bc62858e276912a41d2fa674f459432;
+native-peter-charge-camera.json has reader/provenance and neighboring triples.
+Its A90 pad differs from frozen mixed A140;diagnostic only,not a matching
+acceptance reference. Both hero native examples reject broad state-wide p99
+at charged startup. Runtime and limits unchanged;actual driver/Follow inputs
+remain sole-harness source handoff before further integration decisions.
