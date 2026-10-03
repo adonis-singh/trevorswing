@@ -103,6 +103,9 @@ add_executable(tse_model_handling_oracle tests/model_handling_oracle.cpp ${CMAKE
 target_link_libraries(tse_model_handling_oracle tsrec tse_vehicle)
 add_test(NAME model_handling_oracle COMMAND tse_model_handling_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
          200000 ${CMAKE_SOURCE_DIR}/data/engine/vehicles/cache/vehicles.tsc ${CMAKE_SOURCE_DIR}/data/engine/vehicles/live_handling.bin)
+add_executable(tse_crt_memory_oracle tests/crt_memory_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_crt_memory_oracle tse_core)
+add_test(NAME crt_memory_oracle COMMAND tse_crt_memory_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 # The vehicle translations on an engine-built vehicle (mapGtaImage + tse::GtaCapture), no dump.
 add_executable(tse_vehicle_host_replay tests/vehicle_host_replay.cpp src/physics/gta_capture.cpp src/core/gta_image.cpp)
 target_include_directories(tse_vehicle_host_replay PRIVATE include)
