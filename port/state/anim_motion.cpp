@@ -222,13 +222,13 @@ bool ZeroUnordered(const Vec3& v) {
 }
 Vec3 FrameVector(const Mat4& a, const Vec3& t) {
   return {float((sf(a.r[1].x) * t.y + sf(a.r[0].x) * t.x) + sf(a.r[2].x) * t.z),
-          float((sf(a.r[0].y) * t.x + sf(a.r[1].y) * t.y) + sf(a.r[2].y) * t.z),
+          float((sf(a.r[1].y) * t.y + sf(a.r[0].y) * t.x) + sf(a.r[2].y) * t.z),
           float((sf(a.r[1].z) * t.y + sf(a.r[0].z) * t.x) + sf(a.r[2].z) * t.z)};
 }
 Vec3 WarpPoint(const Mat4& a, const Vec3& t) {
-  return {float(((sf(a.r[0].x) * t.x + sf(a.r[1].x) * t.y) + sf(a.r[2].x) * t.z) + a.r[3].x),
-          float(((sf(a.r[0].y) * t.x + sf(a.r[1].y) * t.y) + sf(a.r[2].y) * t.z) + a.r[3].y),
-          float(((sf(a.r[1].z) * t.y + sf(a.r[0].z) * t.x) + sf(a.r[2].z) * t.z) + a.r[3].z)};
+  return {float(((sf(t.x) * a.r[0].x + sf(t.y) * a.r[1].x) + sf(t.z) * a.r[2].x) + a.r[3].x),
+          float(((sf(t.x) * a.r[0].y + sf(t.y) * a.r[1].y) + sf(t.z) * a.r[2].y) + a.r[3].y),
+          float(((sf(t.y) * a.r[1].z + sf(t.x) * a.r[0].z) + sf(t.z) * a.r[2].z) + a.r[3].z)};
 }
 } // namespace
 
