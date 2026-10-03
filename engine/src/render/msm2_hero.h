@@ -127,6 +127,12 @@ std::array<uint32_t, 32> msm2ObjectGpu(const Msm2SceneObject& object, const Msm2
 
 // The 16 words 0x2b22030 writes, with the managed-buffer offsets still relative to the input record.
 std::array<uint32_t, 16> msm2Subset(const std::array<uint32_t, 32>& record);
+// Procedural tube job 0x2b17040, after spline geometry and buffer placement.
+// Mesh record is the native 128-byte record, previousOffset is spline mesh +0x84,
+// uvBits is BuildSplineTube's original 0x2b1f420 result.
+std::array<uint32_t,16> msm2TubeSubset(const std::array<uint32_t,32>& record,
+                                    std::array<float,3> centre,float positionScale,
+                                    uint16_t uvBits,uint32_t previousOffset);
 // Remaps the native entity pose by joint hash into each suit model's order, then applies its inverse bind.
 // Uses MSM2's matrix multiply (0x31151c0); a missing joint is an error, including suit helpers/cloth joints.
 std::vector<Msm2Matrix> msm2SkinMatrices(const msm2::assets::Model& model, const msm2::pose::Pose& pose);

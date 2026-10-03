@@ -684,6 +684,28 @@ std::array<uint32_t, 16> msm2Subset(const std::array<uint32_t, 32>& m) {
     return out;
 }
 
+std::array<uint32_t,16> msm2TubeSubset(const std::array<uint32_t,32>& m,
+                                    std::array<float,3> centre,float scale,
+                                    uint16_t uvBits,uint32_t previousOffset) {
+    // 0x2b17226..0x2b17353: procedural records differ from asset subsets in
+    // previous positions, position scale, bounds and the single-multiply bias.
+    std::array<uint32_t,16> out{};
+    out[0]=out[14]=(m[2]+m[16])>>4;
+    out[1]=m[18]?(m[2]+m[18])>>2:UINT32_MAX;
+    out[2]=m[17]?(m[2]+m[17])>>2:UINT32_MAX;
+    out[4]=previousOffset?(m[2]+previousOffset)>>4:UINT32_MAX;
+    out[5]=(m[2]+m[3])>>1;
+    out[6]=m[0];out[7]=m[17]&&(m[5]&8)?6:4;
+    const float extent=scale*32768.0f;
+    const auto bounds=msm2PackedBounds(centre,{extent,extent,extent},extent,scale);
+    std::copy(bounds.begin(),bounds.end(),out.begin()+8);
+    out[12]=(m[4]<<12)|(uvBits&0xfff);
+    const float bias=float(int16_t(m[7]>>16))*std::bit_cast<float>(0xb8831375u);
+    out[13]=half(bias)|(uint32_t(half(std::bit_cast<float>(m[11])))<<16);
+    out[15]=std::bit_cast<uint32_t>(scale);
+    return out;
+}
+
 Msm2Mesh::Msm2Mesh(const msm2::assets::ModelMesh& mesh) : skin(mesh.skin), indices(mesh.idx) {
     raw.resize(mesh.verts.size() / 4);
     std::memcpy(raw.data(), mesh.verts.data(), mesh.verts.size());

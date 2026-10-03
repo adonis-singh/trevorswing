@@ -283,6 +283,7 @@ SplineTube BuildSplineTube(const SplineTubeDesc& d) {
   const float a = d.tile > 0.0f ? (d.tile < 2.0f ? arcTotal / d.tile : d.tile) : 1.0f;
   const float b = d.tile2 > 0.0f ? (d.tile2 < 2.0f ? arcTotal / d.tile2 : d.tile2) : 1.0f;
   const uint16_t ub[2] = {UvBits(a), UvBits(b)};
+  o.uvBits = uint16_t(ub[0] | (ub[1] << 4));
   o.uvScale[0] = float(1 << ub[0]) * 6.1035156e-05f;
   o.uvScale[1] = float(1 << ub[1]) * 6.1035156e-05f;
   const float su = 1.0f / o.uvScale[0], sv = 1.0f / o.uvScale[1];

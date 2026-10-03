@@ -20,6 +20,7 @@
 
 #include "../math/pe.h"
 #include "msm2/webmesh_tube.h"
+#include "msm2_hero.h"
 
 using namespace msm2;
 
@@ -219,6 +220,9 @@ struct ExeOut {
   Vec3 center;
   float scale;
   uint32_t nv, ni;
+  std::array<uint32_t,32> meshRecord;
+  std::array<uint32_t,16> subset;
+  uint32_t previousOffset;
   std::vector<uint8_t> buf;
 };
 
@@ -262,6 +266,9 @@ ExeOut RunExe(const SplineTubeDesc& d) {
   std::memcpy(&o.scale, rec + 0x34, 4);
   o.nv = *(uint32_t*)(rec + 0xb4);
   o.ni = *(uint32_t*)(rec + 0xb0);
+  std::memcpy(o.meshRecord.data(),*(const void* const*)(rec+8),sizeof o.meshRecord);
+  std::memcpy(o.subset.data(),subset,sizeof o.subset);
+  std::memcpy(&o.previousOffset,rec+0x84,4);
   o.buf.assign(g_gpu.base, g_gpu.base + g_gpuSize);
   return o;
 }
@@ -411,6 +418,14 @@ int main(int argc, char** argv) {
       std::printf("case %ld (n %u mode %d sides %u tile %g tile2 %g): %s\n", c, d.count, d.mode, d.sides, d.tile,
                   d.tile2, what.c_str());
 
+    // Compare all sixteen GPU subset words emitted by the original whole job,
+    // using its placed mesh input and our independently generated UV exponent.
+    const auto subset=tse::msm2TubeSubset(e.meshRecord,{p.center.x,p.center.y,p.center.z},
+                                           p.scale,p.uvBits,e.previousOffset);
+    for(size_t i=0;i<subset.size();++i)
+      if(subset[i]!=e.subset[i]&&bad++<10)
+        std::printf("case %ld subset[%zu] port %08x exe %08x\n",c,i,subset[i],e.subset[i]);
+
     std::vector<float> weights, scales;
     const RopeKnots k = RandomKnots(r, weights, scales);
     const Vec3& at = pts[r.next() % pts.size()];
@@ -437,7 +452,7 @@ int main(int argc, char** argv) {
       std::printf("case %ld knots (flags %u models %u weights %d scales %d): %s\n", c, k.flags, k.models,
                   k.weights != nullptr, k.scales != nullptr, what.c_str());
   }
-  std::printf("spline_tube_oracle: %ld cases, %ld built, %ld knots, %ld mismatches -> %s\n", cases, built, knots, bad,
+  std::printf("spline_tube_oracle: %ld cases, %ld built, %ld subset words, %ld knots, %ld mismatches -> %s\n", cases, built, built*16, knots, bad,
               bad ? "FAIL" : "PASS");
   return bad ? 1 : 0;
 }

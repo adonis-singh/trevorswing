@@ -31,6 +31,7 @@ struct SplineTube {
   Vec3 center, extent;
   float scale;
   float uvScale[2];
+  uint16_t uvBits;  // 0x2b1f420 return: U nibble | second U nibble << 4 (third input is zero)
   uint32_t rings, sides;
   std::vector<uint8_t> verts;
   std::vector<uint16_t> color;  // four halves per vertex (desc scale)
