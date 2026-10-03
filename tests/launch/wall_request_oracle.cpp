@@ -863,6 +863,39 @@ int main(int argc, char** argv) {
               (unsigned long long)nMarkup, (unsigned long long)nReset, (unsigned long long)bad, bad ? "FAIL" : "PASS");
   fails += bad;
 
+  using ContainsFn = MSABI uint8_t (*)(const Vec3*, uint32_t, const Mat4*, const Vec3*, float);
+  auto contains = (ContainsFn)RVA(0x2df8f30);
+  bad = 0;
+  uint64_t nInside = 0, nBoundary = 0, nSpecial = 0;
+  for (uint64_t i = 0; i < N; i++) {
+    CrawlRegion region{r.rot(10, 20.0f), {r.uni(0.1f, 10), r.uni(0.1f, 10), r.uni(0.1f, 10)},
+                        uint8_t(r.next() % 7)};
+    Vec3 point = r.v(40);
+    float height = r.chance(80) ? 0.5f : r.f(2);
+    if (r.chance(20)) {
+      region.World = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+      region.Half = {1, 1, 1};
+      point = {r.chance(50) ? -1.0f : 1.0f, 0, 0};
+      nBoundary++;
+    }
+    if (r.chance(5)) {
+      point.x = FloatFromBits(r.chance(50) ? 0x7fc12345 : 0x7f800000);
+      nSpecial++;
+    }
+    if (r.chance(5)) region.Half.y = r.chance(50) ? 0.0f : -0.0f;
+    const bool want = contains(&point, region.Shape, &region.World, &region.Half, height);
+    const bool got = CrawlRegionContains(region, point, height);
+    nInside += want;
+    if (got != want && bad++ < 8)
+      std::printf("region case %llu shape %u: port %d exe %d, point %g,%g,%g, height %g\n",
+                  (unsigned long long)i, region.Shape, got, want, point.x, point.y, point.z, height);
+  }
+  std::printf("wall_request_oracle region 0x2df8f30: %llu cases (%llu inside, %llu boundary, %llu special), "
+              "%llu mismatches -> %s\n", (unsigned long long)N, (unsigned long long)nInside,
+              (unsigned long long)nBoundary, (unsigned long long)nSpecial, (unsigned long long)bad,
+              bad ? "FAIL" : "PASS");
+  fails += bad;
+
   g_runSpline = true;
   g_tmVt[0x420 / 8] = (void*)fn132;
   bad = 0;
