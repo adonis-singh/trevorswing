@@ -107,3 +107,19 @@ The game/contact sheet belongs to msm2-harness: audio-ray-modulation.jpg, Miles 
   sheet_analysis.jpg: Miles perched, by dumpsters, then street swinging and wall-running. Diagnostic only;
   positioned mix, hierarchy/modulation and native gameplay/audio-output integration remain open. Evidence
   data/scratch/swing-port/audio/codebooks-{render,openat,wave-compare}.log, sheet_analysis.jpg.
+
+## 2026-10-03 15:57 — native parent/default parameter reader
+
+- 0f796d5b adds wwise_parameter.h /parameter.cpp, ReadParameter0x4d77560 with typed nonowning parent/default
+  nodes, shared bindings and caller-initialized cache state. No guessed binding lifecycle or Player wiring.
+  Matching control/parameter ids, mask/subscriber-presence order, first defaults chain, cache priority and
+  cursor/rotation writes follow native code. UCOMISS unordered equality and add/max operand order use simd.h.
+- Shared Linux/all-target +Windows PASS. Original-executable oracle200k cases(two float modes) x8 queries,
+ 81.6M checks/0;1,205,528 matches and3,382,840 ordered property-presence queries. All native curve/math
+  bodies execute, only subscriber vf3 hosted. Checks include12 shared/aliased bindings,6 parent/default nodes,
+  repeated cache inputs, sentinel/NaN cache values, zero/subnormals, accumulation0/1/2 and unrecognized values.
+- Compiled the reader and same oracle arithmetic through TSE_SIMD_PORTABLE, linking published shared library
+  for the existing curve port:81.6M checks/0 as well. First scratch build lacked tests/common include, fixed
+  without code changes. Logs parameter-{headcheck,oracle,portable,portable-build}.log.
+- Codebook branch697c283b merged d3ae626c. No games, new render, full-recording verification or Feel claim.
+  Next native binding initialization/subscription before this reader replaces Player parameter paths.
