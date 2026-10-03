@@ -68,6 +68,8 @@ add_test(NAME sprint_mount_host COMMAND sprint_mount_host
 difftest(state_air_crest_exit_oracle air_crest_exit_oracle.cpp)
 target_link_libraries(state_air_crest_exit_oracle PRIVATE swingoracle)
 difftest(state_dodge_oracle dodge_oracle.cpp)
+difftest(state_jump_dodge_land_oracle jump_dodge_land_oracle.cpp)
+target_link_libraries(state_jump_dodge_land_oracle PRIVATE swingoracle)
 target_link_libraries(state_dodge_oracle PRIVATE swingoracle)
 difftest(state_dodge_transition_oracle dodge_transition_oracle.cpp)
 target_link_libraries(state_dodge_transition_oracle PRIVATE swingoracle)
