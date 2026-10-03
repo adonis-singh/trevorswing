@@ -1,51 +1,105 @@
 #!/usr/bin/env bash
-# Keeps one swarm agent alive: swarm/run.sh <name>. Resumes its chat if the process dies; fresh chat after
-# 3 failures in a row. Stops on DONE/STOP in the repo root.
-set -u
-NAME=$1
-cd "$HOME/Projects/trevorswing"
-D=".agent/swarm/$NAME"; mkdir -p "$D/logs"
-MODEL=claude-opus-5-5-high
-
-new_chat() { cursor-agent create-chat | tail -1 > "$D/chat_id"; }
-[ -s "$D/chat_id" ] || new_chat
-
-FIRST="You are swarm agent '$NAME', one of several independent agents working on the goal in GOAL.md. Read AGENTS.md (especially the Swarm section), GOAL.md, docs/ENVIRONMENT.md, PENDING.md, then the whole message board swarm/board.md. There is no hierarchy: nobody assigns you work. Decide with the others, through the board, how to split the work; claim what you take by posting; post results with evidence; commit your own files often in your worktree (cd \$(tools/worktree.sh $NAME)) and merge them with tools/merge.sh. Then work until the goal is met."
-NEXT="You are swarm agent '$NAME'. Re-read swarm/board.md (new posts since your last one), GOAL.md if the board says it changed, and PENDING.md. Continue your claimed work or claim the next most valuable unclaimed piece, posting on the board first. Work and commit only in your worktree: cd \$(tools/worktree.sh $NAME) at the start of the turn; RESULTs go to main through tools/merge.sh. Keep going."
-
-# Adopting a running agent from a previous supervisor: wait for it to finish first.
-if [ -f "$D/adopt_pid" ]; then
-  while kill -0 "$(cat "$D/adopt_pid")" 2>/dev/null; do sleep 30; done
-  rm -f "$D/adopt_pid"
-fi
-
+# One persistent Codex session per agent; Cursor chats remain untouched for provenance.
+set -uo pipefail
+NAME=${1:?usage: swarm/run.sh <name>}
+[[ $NAME =~ ^[a-z][a-z0-9-]*$ ]] || { echo "invalid agent name" >&2; exit 2; }
+REPO=$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")
+# Agents may call an old worktree copy: always launch the current main version.
+[ "$0" -ef "$REPO/swarm/run.sh" ] || exec "$REPO/swarm/run.sh" "$NAME"
+cd "$REPO" || exit 1
+D="$REPO/.agent/swarm/$NAME"
+[ "$NAME" != lead ] || D="$REPO/.agent"
+mkdir -p "$D/logs"
+exec 7>"$D/codex-supervisor.lock"
+flock -n 7 || { echo "already supervised: $NAME" >&2; exit 1; }
+MODEL=gpt-6.1-sol
+EFFORT=xhigh
+stopped() { [ -e "$REPO/DONE" ] || [ -e "$REPO/STOP" ] || [ -e "$D/STOP" ]; }
+stopped && exit 0
+command -v codex >/dev/null || { echo "codex CLI not installed" >&2; exit 1; }
+WT=$("$REPO/tools/worktree.sh" "$NAME") || exit 1
+[ -s "$D/handoff.md" ] || python3 "$REPO/swarm/handoff.py" "$NAME" || exit 1
+unit=""; agent=""
+stop_run() {
+  [ -z "$unit" ] || systemctl --user kill --signal=TERM "$unit.scope" 2>/dev/null || true
+  [ -z "$agent" ] || kill -TERM "$agent" 2>/dev/null || true
+}
+trap 'stop_run; exit 0' TERM INT
 run=0; fails=0
-while true; do
-  [ -f DONE ] && exit 0; [ -f STOP ] && exit 0; [ -f "$D/STOP" ] && exit 0
+while ! stopped; do
   run=$((run + 1))
-  prompt=$NEXT; [ "$run" -eq 1 ] && [ ! -f "$D/started" ] && { prompt=$FIRST; touch "$D/started"; }
-  if [ -f "$D/first_prompt" ]; then prompt=$(cat "$D/first_prompt"); rm -f "$D/first_prompt"; touch "$D/started"; fi
-  log="$D/logs/run-$(date +%Y%m%d-%H%M%S).jsonl"
-  echo "$(date -Is) $NAME run $run chat $(cat "$D/chat_id")" >> "$D/supervisor.log"
-  systemd-run --user --quiet --scope --slice=swarm.slice --unit="swarm-$NAME-$run-$$" \
-       cursor-agent -p --force --trust --model "$MODEL" --resume "$(cat "$D/chat_id")" --output-format stream-json "$prompt" > "$log" 2>&1 &
-  agent=$!
-  # Liveness: a turn that writes nothing for 20 min while running no tool, or nothing for 60 min at all, is dead.
-  while kill -0 "$agent" 2>/dev/null; do
-    sleep 60
-    quiet=$(( $(date +%s) - $(stat -c %Y "$log") ))
-    tool=$(pstree -p "$agent" | grep -v '{' | grep -cE '\-(zsh|bash|sh)\(' || true)
-    if [ "$quiet" -ge 3600 ] || { [ "$quiet" -ge 1200 ] && [ "$tool" -eq 0 ]; }; then
-      echo "$(date -Is) $NAME run $run killed: no output for ${quiet}s, tool shells $tool" >> "$D/supervisor.log"
-      systemctl --user kill --signal=TERM "swarm-$NAME-$run-$$.scope" 2>/dev/null || kill -TERM "$agent"
-      sleep 10; kill -KILL "$agent" 2>/dev/null || true
+  stamp=$(date +%Y%m%d-%H%M%S)
+  log="$D/logs/codex-$stamp-$run.jsonl"
+  prompt="$D/prompt.md"
+  python3 "$REPO/swarm/handoff.py" "$NAME" --board-updates || exit 1
+  {
+    printf "You are swarm agent '%s', continuing the existing trevorswing project.\n" "$NAME"
+    if [ -s "$D/codex_session_id" ]; then
+      printf 'Continue your existing work. Read your board_updates.md below and your latest workstream handoff.\n'
+    else
+      printf 'This is the first Codex turn after Cursor. Read the complete handoff at %s/handoff.md first.\n' "$D"
+      printf 'Your old Cursor chat cannot be resumed by Codex; the handoff preserves its visible context and unfinished work.\n'
     fi
+    printf 'Read current AGENTS.md, GOAL.md, PENDING.md and PROGRESS.md from %s, plus docs/ENVIRONMENT.md.\n' "$REPO"
+    printf 'Work in %s. Preserve its uncommitted work and continue your existing claim; inspect git status before changing anything. Do not blindly rebase a dirty worktree.\n' "$WT"
+    printf 'End goal: standalone C++ runtime, loading the user\047s GTA/MSM2 data; Peter/Miles, their own locomotion, traversal, suits and shaders. GTA host is also an oracle, not the final deliverable.\n'
+    printf 'Coordinate through %s/swarm/board.md and swarm/post.sh. Read recent/new posts, not the entire multi-megabyte history; your own historical posts are in the handoff. AGENTS.md is newer than the old subagent brief on ownership.\n' "$REPO"
+    [ -s "$D/codex_session_id" ] || printf 'Post a short RESUMED acknowledgment naming your claim, WIP and next concrete step, then do the work.\n'
+    printf 'Keep RESULT posts short and evidence-based. Commit only your own paths and queue through tools/merge.sh.\n'
+    printf 'Only spawn independent Codex agents through %s/swarm/spawn.sh; all must use gpt-6.1-sol with xhigh. Do not launch Cursor, built-in subagents, paid API fallbacks, or change billing/auth.\n' "$REPO"
+    printf 'Do not repeat quota-error retries or poll without work. If blocked, update your handoff and work on another unclaimed useful item; if none exists, touch %s/STOP and finish.\n' "$D"
+    printf 'Previous background jobs were stopped: verify named PID/lock owners before assuming jobs remain alive. Follow game locks, shared builds, VPN and private-repo rules. Stop when root STOP/DONE exists.\n'
+    [ "$NAME" != lead ] || printf 'You are one peer on the board: maintain overall progress, resolve handoffs, and continue your traversal dodge/swing-entry work. Driving choice in BLOCKED.md still needs the user; do not silently choose.\n'
+    printf '\nNew/recent board posts: %s/board_updates.md\n' "$D"
+    cat "$D/board_updates.md"
+  } > "$prompt"
+  args=(exec --ignore-user-config --json --color never -m "$MODEL"
+    -c "model_reasoning_effort=\"$EFFORT\"" -c 'approval_policy="never"'
+    -c 'sandbox_mode="danger-full-access"' -c 'forced_login_method="chatgpt"'
+    -o "$D/last-message.md")
+  if [ -s "$D/codex_session_id" ]; then
+    args+=(resume "$(cat "$D/codex_session_id")" -)
+  else
+    args+=(-C "$WT" -)
+  fi
+  unit="swarm-codex-$NAME-$run-$$"
+  printf '%s %s run %s model %s effort %s session %s\n' "$(date -Is)" "$NAME" "$run" "$MODEL" "$EFFORT" "$(cat "$D/codex_session_id" 2>/dev/null || echo new)" >> "$D/supervisor.log"
+  systemd-run --user --quiet --scope --slice=swarm.slice --unit="$unit" \
+    env -u OPENAI_API_KEY -u CODEX_API_KEY codex "${args[@]}" < "$prompt" > "$log" 2>&1 &
+  agent=$!
+  while kill -0 "$agent" 2>/dev/null; do
+    # Save the new thread ID immediately, including if a run is interrupted later.
+    if [ ! -s "$D/codex_session_id" ]; then
+      python3 "$REPO/swarm/handoff.py" "$NAME" --session-from "$log"
+    fi
+    if stopped; then stop_run; break; fi
+    quiet=$(( $(date +%s) - $(stat -c %Y "$log") ))
+    if [ "$quiet" -ge 3600 ]; then
+      printf '%s %s no output for %ss; stopping its scope\n' "$(date -Is)" "$NAME" "$quiet" >> "$D/supervisor.log"
+      stop_run; break
+    fi
+    sleep 5
   done
-  if wait "$agent"; then
+  rc=0; wait "$agent" || rc=$?
+  python3 "$REPO/swarm/handoff.py" "$NAME" --session-from "$log"
+  unit=""; agent=""
+  stopped && break
+  if [ "$rc" -ne 0 ] && grep -Eiq 'usage_limit_reached|insufficient_quota|you.ve hit your usage limit|you have hit your usage limit|credit balance is too low' "$log"; then
+    printf '%s Codex quota reached by %s. Swarm paused; resume only at user request. See %s\n' "$(date -Is)" "$NAME" "$log" > "$REPO/STOP"
+    "$REPO/swarm/post.sh" "$NAME" "BLOCKED: Codex usage limit; swarm paused instead of retrying. Log ${log#"$REPO"/}."
+    break
+  fi
+  if [ "$rc" -eq 0 ]; then
     fails=0
   else
-    fails=$((fails + 1)); echo "$(date -Is) $NAME run $run exited with error ($fails in a row)" >> "$D/supervisor.log"
-    [ "$fails" -ge 3 ] && { new_chat; fails=0; }
+    fails=$((fails + 1))
+    printf '%s %s run failed rc=%s (%s consecutive); context retained\n' "$(date -Is)" "$NAME" "$rc" "$fails" >> "$D/supervisor.log"
+    if [ "$fails" -ge 3 ]; then
+      touch "$D/STOP"
+      "$REPO/swarm/post.sh" "$NAME" "BLOCKED: three Codex failures; stopped with session/context retained. See ${log#"$REPO"/}."
+      break
+    fi
   fi
-  sleep 20
-done
+  delay=20; [ "$fails" -eq 0 ] || delay=$((fails * 60))
+  for ((i=0; i<delay; i+=5)); do stopped && break; sleep 5; done
+ done

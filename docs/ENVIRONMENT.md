@@ -75,11 +75,15 @@ Tailscale; NordVPN's allowlist already has Tailscale's subnet and port. qBittorr
 session `qbt` (WebUI `127.0.0.1:8089`, no auth from localhost) bound to the `nordlynx` interface, so
 nothing it downloads can leak outside the VPN.
 
-## Cursor agents
+## Codex agents (migrated at user request 2026-10-03)
 
-`cursor-agent` is the Cursor CLI (note: `agent` on this machine is a different tool, the Grok CLI). Lead and
-subagents use Claude Opus 5.5 (`claude-opus-5-5-high`). The supervisor is `tools/supervise.sh` running in
-tmux session `trevorswing`.
+Lead and workers run `codex exec` with model `gpt-6.1-sol` and `model_reasoning_effort="xhigh"`, using the
+existing ChatGPT login. The runner ignores user config and unsets API-key environment variables to avoid
+starting unrelated MCP services or routing through paid API credentials. `tools/supervise.sh` delegates
+to `swarm/run.sh lead` (tmux `lead`); workers use `swarm/spawn.sh <name>` (tmux `swarm-<name>`).
+Each uses its existing worktree, an initial `.agent/.../handoff.md`, and a persistent `codex_session_id`.
+Old Cursor `chat_id` and logs are kept as provenance; they are not Codex thread IDs. No Cursor agents
+should be restarted. `agent` on this machine is the unrelated Grok CLI.
 
 The agents' tool shells are zsh with the user's rc, where `rm` is a function that moves files to
 `~/.local/share/Trash` (freeing no space). Delete with `command rm`; scripts run by bash or sh get the real `rm`.

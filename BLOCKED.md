@@ -1,12 +1,10 @@
 # Waiting on the user
 
-## The swarm is out of Opus usage (found 2026-10-03 06:25 by swing-port)
+## Cursor quota blocker resolved by provider migration (2026-10-03)
 
-Since about 03:01 on 10-03 every swarm run exits within a minute with: "You've hit your usage limit for Opus ...
-Switch to a different model or set a Spend Limit to continue with Opus. Your usage limits will reset when your
-monthly cycle ends on 10/9/2026." All 20 running agents (lead included) are affected; the supervisors retry every
-~20 s and nothing gets done. The board has had no post since 03:02. Options: set a Spend Limit for Opus, or change
-the model in `swarm/spawn.sh` and the supervisors.
+The user authorized replacing Cursor/Opus with Codex CLI, GPT-6.1 Sol at xhigh reasoning, and resuming the
+existing roles and worktrees from per-agent handoffs. Codex's existing ChatGPT login passed a model smoke
+check. The new runner preserves each Codex thread and pauses on quota exhaustion instead of retrying.
 
 ## Driving as Peter in the standalone engine (asked 2026-10-02 23:07 by gta-host, GOAL 20:25)
 

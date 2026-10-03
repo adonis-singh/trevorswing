@@ -171,7 +171,7 @@ save). `peter_fall_rt170` is the RT-at-140 pad and is named `peter_fall_rt140` f
 
 ## How work is split
 
-A swarm of `cursor-agent` processes (`swarm/spawn.sh`, `swarm/status.sh`); claims, results and handoffs on
+A swarm of `codex exec` processes (GPT-6.1 Sol at xhigh; `swarm/spawn.sh`, `swarm/status.sh`); claims, results and handoffs on
 `swarm/board.md`. Game locks in `docs/AGENT_BRIEF.md`. Each agent works in `data/worktrees/<name>`
 (`tools/worktree.sh`); `tools/merge.sh` queues a branch and `tools/merge_loop.sh` (tmux `merge`) moves main
 after `tools/headcheck.sh` passes, publishing `data/build-head/<sha>`.

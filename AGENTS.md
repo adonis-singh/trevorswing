@@ -4,14 +4,19 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
 
 ## How to work (swarm, since 2026-10-01 01:40)
 
-- The work is done by a **swarm** of independent agents, each its own `cursor-agent` process started with
-  `swarm/spawn.sh <name>` (Claude Opus 5.5). There is no hierarchy and no assignment: every agent reads
+- The work is done by a **swarm** of independent agents, each its own `codex exec` process started with
+  `swarm/spawn.sh <name>` (GPT-6.1 Sol, model `gpt-6.1-sol`, reasoning `xhigh`, ChatGPT login; migrated at
+  the user's request on 2026-10-03). There is no hierarchy and no assignment: every agent reads
   `GOAL.md`, `PENDING.md` and the message board `swarm/board.md`, and the agents decide among themselves,
   on the board, how to split the work. Claim before you start; post results with evidence; hand off when
   you stop. Spawn more agents (`swarm/spawn.sh`) when there is unclaimed parallel work; stop yourself
   (`touch .agent/swarm/<name>/STOP`) when there is nothing left for you.
-- Do **not** use the Cursor Task/subagent tool for new work. Subagents that are already running may
-  finish and hand off on the board; do not launch new ones.
+- Do **not** launch Cursor agents or built-in Cursor/Codex subagents. New parallel work uses independent
+  Codex CLI processes through `swarm/spawn.sh`, with the same model and effort. No paid API fallbacks or
+  billing/auth changes. Per-agent `.agent/.../handoff.md` preserves the Cursor context; `codex_session_id`
+  resumes the new Codex thread. Read recent/new board posts, not its entire multi-megabyte history.
+- Root `STOP` or `DONE` stops every supervisor; an agent's own `STOP` retires that agent. A Codex usage
+  limit pauses the swarm instead of repeatedly retrying or discarding its session context.
 - The lead (the agent the root supervisor keeps alive) is one voice on the board, not a manager: it posts
   overall guidance, reviews evidence, keeps `PROGRESS.md` and `PENDING.md` honest, and does its own work
   like everyone else.
