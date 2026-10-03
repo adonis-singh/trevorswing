@@ -70,3 +70,27 @@ Jump_zips112601 failure matches documented214403 geometry issue: second zip fram
 flags8192 vs native4096, different exit class at164; actual attach locations differ. First velocity failure196,
 position204, early GTA landing290 versus native333. cam_dist first149. Ported zip mover timing/displacement
 was already fixed and exe-tested; do not recreate it. Read-only triage claimed; no new port change yet.
+
+## 2026-10-03 20:43 — Camera extraction and first live charge
+
+Camera output adapter camRotation used world-up projection, which divides by zero for an exact vertical
+forward vector. Native GTA order2 extraction13d4e00 ->2264d0 normalizes up and right, rebuilds forward,
+and has a singular branch fixing yaw0 while retaining orientation in roll. Implemented that boundary in
+coords.h; existing camera_seed_oracle now calls both native builder and extractor. Shared598a2b6e9 Linux/
+WindowsPASS,100025 finite cases/1900475 total words0 (vertical,zero,scaled and imperfect bases included).
+CRT asin/atan2/sqrt use the same host-libm boundary as existing cos/sin; this is not a CRT port. Camera
+patch queued1a4176b3f, no claim against the earlier pinned live take. Native disassembly and logs:
+data/scratch/host-integration/camera/extract-{native.txt,build.log,oracle.log}.
+
+Harness charge_lifecycle-20261003-203350 at74f15deea: actual charged Idle42,jump180,handback291,49.995m;
+244/249 traversal anim_playing,root step25.7deg,no landing fall/ragdoll and real2s onfoot hold PASS. Basic
+checks still FAIL because camera limits lack idle_charge_jump; no MSM2 reference/READY. Viewed its9-frame
+charge_charge_sheet.png: Trevor crouches,lands upright,walks to the Sultan and enters; the car stays parked.
+Drive210rows moved~0.017m and Y exit failed, so cancel/unwind were not run in that take. Harness now captures
+those independently, then owns a vehicle diagnostic with actual driver seat,engine and action71 readback.
+
+Readback defect found: injection already uses vehicle59/60/71/72/76/75, but readPad always read foot30/31/
+24/25. Therefore CSV rt0 while driving does not prove missing throttle. input.cpp now reads active vehicle
+controls (a25fccb26 queued); injection policy is unchanged. Prior drive091037 and held-pad probes091934/
+092639 showed the same RT-only/Y-exit symptom before this task; exit13's successful driving used one
+continuous pad. No driving fix claimed pending actual controls/seat/engine and restart comparison.
