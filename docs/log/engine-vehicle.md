@@ -264,3 +264,20 @@ exits the game.
   places the same raw resource pages at the recorded addresses and compares every resource word.
   `--trace` runs only the original and writes executed RVAs / indirect targets even on a stop.
   Original/live differences are reported separately and fail; image pointers compare as RVAs.
+
+## 10-03 11:35 Traffic vehicle trace expansion and fragment GPU service (WIP)
+
+- Merged the completed `tr_t1` traces (veh-traffic-1) into the canonical physics exec sets:
+  ProcessPhysics 16,007 distinct RVAs, ProcessControl 43,523, contact 1,819. Regenerated the vehicle
+  tree; the AI entry remains engine-traffic's VehicleAIStep. Shared-head full-session replays are next.
+- Original fragment placement reaches `0x1e88742`: ID3D12Resource vf11 GetGPUVirtualAddress.
+  The dump deliberately omits non-game MEM_IMAGE mappings (gta-re/hook/src/tools.cpp:dump_memory).
+  COM object `0xea9e1830` has vtable `0x6ffff4ac5740`; installed d3d12core.dll's vtable RVA
+  `0x425740` determines its recorded base `0x6ffff46a0000`. Getter RVA `0x3b4960` is exactly
+  `mov rax,[rcx+0x158]; ret`. Oracle --module maps that installed PE DLL at its recorded base;
+  the translation's FragmentBuffers::gpuAddress is a renderer service (oracle reads the backing field).
+- Fragment generation now consumes the original exec/indirect traces and publishes atomically; unseen
+  paths remain fatal, and --check does not destroy the current generated file. Current trace still stops
+  at the omitted DLL; complete original trace through --module and re-lift are next, no comparison PASS.
+- engine-ambient owns CHandlingDataMgr parser/init (not reached yet), so vehicles.tsc remains a
+  handling oracle instead of being placed as a second initializer.

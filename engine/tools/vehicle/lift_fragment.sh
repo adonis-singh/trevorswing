@@ -4,6 +4,14 @@
 # Bound placement callback [.data 0x2945eb8] = 0x1f119c0 in veh-drive-19/memory.bin.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+mkdir -p data/scratch/engine-vehicle
+fragment_output=$(mktemp data/scratch/engine-vehicle/fragment.XXXXXX.inc)
+trap 'command rm -f "$fragment_output"' EXIT
+args=()
+if [[ -f data/engine/vehicles/exec/exec_fragment.txt.icalls ]]; then
+  args+=(--executed data/engine/vehicles/exec/exec_fragment.txt)
+  args+=($(python3 engine/tools/traffic/icall_sites.py data/engine/vehicles/exec/exec_fragment.txt.icalls))
+fi
 python3 engine/tools/lift.py 4dac40 liftedPlaceFragment 'rcx:ptr,rdx:ptr,r8:u64,r9:u64->rax' \
   --follow --open-sites --gs gTeb --rsp-arg --vtables-global \
   --call '241aa30=(void)0;' --call '241a7bc=liftUnreached(0x241a7bc);' \
@@ -13,4 +21,6 @@ python3 engine/tools/lift.py 4dac40 liftedPlaceFragment 'rcx:ptr,rdx:ptr,r8:u64,
   --icall '51215ac=(void)0;' --icall '5121374=(void)0;' \
   --icall '5121c3c=liftUnreached(0x2479850);' \
   --call '100480=liftUnreached(0x100480);' \
-  "$@" > engine/src/vehicle/4dac40.inc
+  "${args[@]}" --site '1e88742=g[0]=fragmentBuffers->gpuAddress(g[1]);' \
+  "$@" > "$fragment_output"
+[[ ! -s "$fragment_output" ]] || mv "$fragment_output" engine/src/vehicle/4dac40.inc

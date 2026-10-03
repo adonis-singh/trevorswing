@@ -99,8 +99,19 @@ uint64_t liftCode(uint64_t p) { return p - gd::g_exe.base; }
 }
 
 int main(int argc, char** argv) {
-    if (argc != 3 && (argc != 5 || std::strcmp(argv[3], "--trace"))) {
-        std::fprintf(stderr, "usage: %s <memory.bin> <pages.tsfp> [--trace <out>]\n", argv[0]);
+    const char* tracePath = nullptr;
+    const char* modulePath = nullptr;
+    uint64_t moduleBase = 0;
+    for (int i = 3; i < argc;) {
+        if (!std::strcmp(argv[i], "--trace") && i + 1 < argc) { tracePath = argv[i + 1]; i += 2; }
+        else if (!std::strcmp(argv[i], "--module") && i + 2 < argc) {
+            modulePath = argv[i + 1];
+            moduleBase = std::strtoull(argv[i + 2], nullptr, 0);
+            i += 3;
+        } else return 2;
+    }
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: %s <memory.bin> <pages.tsfp> [--trace <out>] [--module <PE path> <base>]\n", argv[0]);
         return 2;
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -108,6 +119,12 @@ int main(int argc, char** argv) {
     auto pages = load(argv[2], imageBase);
     gd::load_images(TSE_GTA_DUMP, imageBase);
     gd::g_live = imageBase;
+    if (modulePath) pe::map(modulePath, moduleBase);
+    struct RecordedBuffers final : tse::veh::FragmentBuffers {
+        // Installed vkd3d-proton d3d12core.dll Resource vf11 at RVA 0x3b4960 is mov rax,[rcx+0x158]; ret.
+        // The original calls the mapped DLL; the translation hosts this renderer service on its recorded object.
+        uint64_t gpuAddress(uint64_t buffer) const override { return word(reinterpret_cast<const uint8_t*>(buffer + 0x158)); }
+    } buffers;
     memory.open(argv[1]);
     if (memory.image_base != imageBase) {
         std::fprintf(stderr, "fixture and dump image bases differ\n");
@@ -160,7 +177,7 @@ int main(int argc, char** argv) {
     for (auto& w : globals)
         w.pristine.assign(reinterpret_cast<const uint8_t*>(w.lo), reinterpret_cast<const uint8_t*>(w.hi));
 
-    for (int side = 0; side < (argc == 5 ? 1 : 2); ++side) {
+    for (int side = 0; side < (tracePath ? 1 : 2); ++side) {
         for (auto& w : globals) std::memcpy(reinterpret_cast<void*>(w.lo), w.pristine.data(), w.pristine.size());
         for (uint64_t a : extra) memory.read(a, reinterpret_cast<uint8_t*>(a));
         std::memset(stack + 0x1000, 0, 0x80000);
@@ -180,26 +197,26 @@ int main(int argc, char** argv) {
         args.rdx = reinterpret_cast<uint64_t>(map);
         args.fn = G(0x4dac40);
         args.rsp = rsp;
-        args.trace = argc == 5;
+        args.trace = tracePath != nullptr;
         tracing = args.trace;
         gd::run::g_in_call = true;
         const int stopped = sigsetjmp(gd::run::g_call_jmp, 1);
         if (!stopped) {
             alarm(30);
             if (side == 0) gd::run::invoke(&args);
-            else tse::veh::placeFragment(rsp, reinterpret_cast<uint64_t>(map));
+            else tse::veh::placeFragment(rsp, reinterpret_cast<uint64_t>(map), buffers);
         }
         alarm(0);
         gd::run::g_in_call = false;
         tracing = false;
-        if (argc == 5) {
+        if (tracePath) {
             std::sort(gd::run::g_steps.begin(), gd::run::g_steps.end());
             gd::run::g_steps.erase(std::unique(gd::run::g_steps.begin(), gd::run::g_steps.end()), gd::run::g_steps.end());
-            FILE* f = std::fopen(argv[4], "w");
+            FILE* f = std::fopen(tracePath, "w");
             if (!f) return 2;
             for (uint64_t rva : gd::run::g_steps) std::fprintf(f, "%lx\n", (unsigned long)rva);
             std::fclose(f);
-            f = std::fopen((std::string(argv[4]) + ".icalls").c_str(), "w");
+            f = std::fopen((std::string(tracePath) + ".icalls").c_str(), "w");
             if (!f) return 2;
             for (auto [site, target] : gd::run::g_icalls_call) {
                 if (target - gd::g_exe.base < gd::g_exe.size)
@@ -222,7 +239,7 @@ int main(int argc, char** argv) {
             std::printf("original returned; %zu heap pages read\n", extra.size());
         }
     }
-    if (argc == 5) return 0;
+    if (tracePath) return 0;
     uint64_t checks = 0, differ = 0, liveDiffer = 0;
     for (const auto& p : pages)
         for (size_t o = 0; o < p.map.size; o += 8) {
