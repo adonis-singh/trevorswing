@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 
 namespace {
 
@@ -55,6 +56,7 @@ VkDescriptorType TypeOf(VkOracle::BufferKind k) {
     case VkOracle::BufferKind::Uniform: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     case VkOracle::BufferKind::UniformTexel: return VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
     case VkOracle::BufferKind::StorageTexel: return VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
+    case VkOracle::BufferKind::Storage: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   }
   Fail("buffer kind");
 }
@@ -90,26 +92,55 @@ VkOracle::VkOracle() {
   qci.pQueuePriorities = &priority;
   VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
   f13.dynamicRendering = VK_TRUE;
-  f13.robustImageAccess = VK_TRUE;  // out-of-range image reads return 0, as in D3D12
   VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &f13};
   VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &f12};
   f11.shaderDrawParameters = VK_TRUE;
   f12.runtimeDescriptorArray = VK_TRUE;
-  f12.descriptorBindingPartiallyBound = VK_TRUE;
   f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
   f12.shaderUniformTexelBufferArrayNonUniformIndexing = VK_TRUE;
-  VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f11};
-  f.features.robustBufferAccess = VK_TRUE;  // out-of-range buffer reads return 0, as in D3D12
+  f12.shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
+  f12.shaderUniformBufferArrayNonUniformIndexing = VK_TRUE;
+  f12.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
+  f12.bufferDeviceAddress = VK_TRUE;
+  // Robustness as vkd3d-proton enables it for MSM2: out-of-range reads return 0 (D3D12), null descriptors read 0.
+  VkPhysicalDeviceRobustness2FeaturesEXT robust2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT, &f11};
+  robust2.robustBufferAccess2 = VK_TRUE;
+  robust2.robustImageAccess2 = VK_TRUE;
+  robust2.nullDescriptor = VK_TRUE;
+  VkPhysicalDeviceImageViewMinLodFeaturesEXT minLod{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_VIEW_MIN_LOD_FEATURES_EXT, &robust2};
+  minLod.minLod = VK_TRUE;
+  VkPhysicalDeviceDescriptorBufferFeaturesEXT descriptorBuffer{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, &minLod};
+  descriptorBuffer.descriptorBuffer = VK_TRUE;
+  VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutableTypes{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &descriptorBuffer};
+  mutableTypes.mutableDescriptorType = VK_TRUE;
+  VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &mutableTypes};
+  f.features.robustBufferAccess = VK_TRUE;
   f.features.shaderStorageImageReadWithoutFormat = VK_TRUE;
   f.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;
   f.features.samplerAnisotropy = VK_TRUE;
   f.features.imageCubeArray = VK_TRUE;
   f.features.textureCompressionBC = VK_TRUE;
   VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f};
+  const char* extensions[] = {VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,
+                              VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME, VK_EXT_IMAGE_VIEW_MIN_LOD_EXTENSION_NAME};
+  dci.enabledExtensionCount = 4;
+  dci.ppEnabledExtensionNames = extensions;
   dci.queueCreateInfoCount = 1;
   dci.pQueueCreateInfos = &qci;
   Check(vkCreateDevice(gpu_, &dci, nullptr, &device_), "vkCreateDevice");
   vkGetDeviceQueue(device_, family_, 0, &queue_);
+  VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &descriptorBuffer_};
+  vkGetPhysicalDeviceProperties2(gpu_, &props);
+  auto load = [&](const char* name) {
+    const PFN_vkVoidFunction f = vkGetDeviceProcAddr(device_, name);
+    if (!f) Fail(name);
+    return f;
+  };
+  layoutSize_ = PFN_vkGetDescriptorSetLayoutSizeEXT(load("vkGetDescriptorSetLayoutSizeEXT"));
+  bindingOffset_ = PFN_vkGetDescriptorSetLayoutBindingOffsetEXT(load("vkGetDescriptorSetLayoutBindingOffsetEXT"));
+  getDescriptor_ = PFN_vkGetDescriptorEXT(load("vkGetDescriptorEXT"));
+  bindDescriptorBuffers_ = PFN_vkCmdBindDescriptorBuffersEXT(load("vkCmdBindDescriptorBuffersEXT"));
+  setDescriptorBufferOffsets_ = PFN_vkCmdSetDescriptorBufferOffsetsEXT(load("vkCmdSetDescriptorBufferOffsetsEXT"));
 }
 
 VkOracle::~VkOracle() {
@@ -127,12 +158,13 @@ struct VkOracle::Bound {
   VkPhysicalDeviceMemoryProperties mp;
   std::vector<std::pair<VkBuffer, VkDeviceMemory>> buffers;
   std::vector<std::pair<VkImage, VkDeviceMemory>> images;
-  std::vector<VkBufferView> bufferViews;
   std::vector<VkImageView> imageViews;
   std::vector<VkSampler> samplers;
 
   VkDeviceMemory Allocate(VkMemoryRequirements mr, VkMemoryPropertyFlags flags) {
-    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    VkMemoryAllocateFlagsInfo flagsInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
+    flagsInfo.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &flagsInfo};
     mai.allocationSize = mr.size;
     mai.memoryTypeIndex = UINT32_MAX;
     for (uint32_t i = 0; i < mp.memoryTypeCount && mai.memoryTypeIndex == UINT32_MAX; ++i)
@@ -146,7 +178,7 @@ struct VkOracle::Bound {
   VkBuffer HostBuffer(const void* bytes, size_t n, VkBufferUsageFlags usage) {
     VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bci.size = (n + 15) / 16 * 16;
-    bci.usage = usage;
+    bci.usage = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     VkBuffer b;
     Check(vkCreateBuffer(device, &bci, nullptr, &b), "vkCreateBuffer");
     VkMemoryRequirements mr;
@@ -160,6 +192,10 @@ struct VkOracle::Bound {
     vkUnmapMemory(device, m);
     buffers.push_back({b, m});
     return b;
+  }
+  VkDeviceAddress Address(VkBuffer b) const {
+    const VkBufferDeviceAddressInfo i{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, nullptr, b};
+    return vkGetBufferDeviceAddress(device, &i);
   }
   void Read(VkBuffer b, void* out, size_t n) {
     for (auto& [buf, mem] : buffers) {
@@ -185,7 +221,6 @@ struct VkOracle::Bound {
   ~Bound() {
     for (VkSampler s : samplers) vkDestroySampler(device, s, nullptr);
     for (VkImageView v : imageViews) vkDestroyImageView(device, v, nullptr);
-    for (VkBufferView v : bufferViews) vkDestroyBufferView(device, v, nullptr);
     for (auto& [im, m] : images) {
       vkDestroyImage(device, im, nullptr);
       vkFreeMemory(device, m, nullptr);
@@ -215,15 +250,15 @@ void Barrier(VkCommandBuffer cb, VkImage im, VkImageAspectFlags aspect, VkImageL
 
 void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups) {
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
-  Bound bound{device_, {}, {}, {}, {}, {}, {}};
+  Bound bound{device_, {}, {}, {}, {}, {}};
   vkGetPhysicalDeviceMemoryProperties(gpu_, &bound.mp);
 
-  // Layout: per set, per binding the descriptor type and count (highest element + 1).
-  std::map<uint32_t, std::map<uint32_t, std::pair<VkDescriptorType, uint32_t>>> layout;
+  // Layout: per set, per binding the descriptor types and count (highest element + 1).
+  std::map<uint32_t, std::map<uint32_t, std::pair<std::set<VkDescriptorType>, uint32_t>>> layout;
   auto place = [&](const At& at, VkDescriptorType t) {
-    auto [it, fresh] = layout[at.set].try_emplace(at.binding, t, at.element + 1);
-    if (!fresh && it->second.first != t) Fail("two descriptor types at one binding");
-    it->second.second = std::max(it->second.second, at.element + 1);
+    auto& [types, count] = layout[at.set][at.binding];
+    types.insert(t);
+    count = std::max(count, at.element + 1);
   };
   for (const Buffer& b : r.buffers) place(b.at, TypeOf(b.kind));
   for (const Image& i : r.images) place(i.at, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
@@ -231,39 +266,54 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   for (const StorageImage& s : r.storageImages) place(s.at, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
   const uint32_t nsets = layout.empty() ? 0 : layout.rbegin()->first + 1;
   std::vector<VkDescriptorSetLayout> setLayouts(nsets);
-  std::map<VkDescriptorType, uint32_t> poolCounts;
+  std::vector<std::vector<VkDescriptorType>> mutableLists;
+  for (const auto& [s, bs] : layout)
+    for (const auto& [binding, tc] : bs)
+      if (tc.first.size() > 1) mutableLists.emplace_back(tc.first.begin(), tc.first.end());
   for (uint32_t s = 0; s < nsets; ++s) {
     std::vector<VkDescriptorSetLayoutBinding> bindings;
-    std::vector<VkDescriptorBindingFlags> flags;
+    std::vector<VkMutableDescriptorTypeListEXT> lists;
     for (auto& [binding, tc] : layout[s]) {
-      bindings.push_back({binding, tc.first, tc.second, VK_SHADER_STAGE_ALL, nullptr});
-      flags.push_back(VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT);
-      poolCounts[tc.first] += tc.second;
+      const bool mut = tc.first.size() > 1;
+      const VkDescriptorType t = mut ? VK_DESCRIPTOR_TYPE_MUTABLE_EXT : *tc.first.begin();
+      bindings.push_back({binding, t, tc.second, VK_SHADER_STAGE_ALL, nullptr});
+      const auto list = std::find(mutableLists.begin(), mutableLists.end(), std::vector<VkDescriptorType>(tc.first.begin(), tc.first.end()));
+      lists.push_back(mut ? VkMutableDescriptorTypeListEXT{uint32_t(list->size()), list->data()} : VkMutableDescriptorTypeListEXT{});
     }
-    VkDescriptorSetLayoutBindingFlagsCreateInfo fci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
-    fci.bindingCount = uint32_t(flags.size());
-    fci.pBindingFlags = flags.data();
-    VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, &fci};
+    VkMutableDescriptorTypeCreateInfoEXT mci{VK_STRUCTURE_TYPE_MUTABLE_DESCRIPTOR_TYPE_CREATE_INFO_EXT};
+    mci.mutableDescriptorTypeListCount = uint32_t(lists.size());
+    mci.pMutableDescriptorTypeLists = lists.data();
+    VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, &mci};
+    lci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
     lci.bindingCount = uint32_t(bindings.size());
     lci.pBindings = bindings.data();
     Check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &setLayouts[s]), "vkCreateDescriptorSetLayout");
   }
-  std::vector<VkDescriptorPoolSize> sizes;
-  for (auto& [t, n] : poolCounts) sizes.push_back({t, n});
-  VkDescriptorPool pool = VK_NULL_HANDLE;
-  std::vector<VkDescriptorSet> sets(nsets);
-  if (nsets) {
-    VkDescriptorPoolCreateInfo dpci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    dpci.maxSets = nsets;
-    dpci.poolSizeCount = uint32_t(sizes.size());
-    dpci.pPoolSizes = sizes.data();
-    Check(vkCreateDescriptorPool(device_, &dpci, nullptr, &pool), "vkCreateDescriptorPool");
-    VkDescriptorSetAllocateInfo dsai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    dsai.descriptorPool = pool;
-    dsai.descriptorSetCount = nsets;
-    dsai.pSetLayouts = setLayouts.data();
-    Check(vkAllocateDescriptorSets(device_, &dsai, sets.data()), "vkAllocateDescriptorSets");
+  // One descriptor buffer holds every set, each at an aligned offset; a binding's elements are one descriptor apart (the
+  // largest of its types' for a mutable one).
+  const VkPhysicalDeviceDescriptorBufferPropertiesEXT& db = descriptorBuffer_;
+  auto sizeOf = [&](VkDescriptorType t) -> size_t {
+    switch (t) {
+      case VK_DESCRIPTOR_TYPE_SAMPLER: return db.samplerDescriptorSize;
+      case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE: return db.sampledImageDescriptorSize;
+      case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: return db.storageImageDescriptorSize;
+      case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER: return db.robustUniformTexelBufferDescriptorSize;
+      case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: return db.robustStorageTexelBufferDescriptorSize;
+      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: return db.robustUniformBufferDescriptorSize;
+      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: return db.robustStorageBufferDescriptorSize;
+      default: Fail("descriptor type");
+    }
+  };
+  std::vector<VkDeviceSize> setOffsets(nsets);
+  VkDeviceSize descriptorBytes = 0;
+  for (uint32_t s = 0; s < nsets; ++s) {
+    setOffsets[s] = descriptorBytes;
+    VkDeviceSize n;
+    layoutSize_(device_, setLayouts[s], &n);
+    const VkDeviceSize align = db.descriptorBufferOffsetAlignment;
+    descriptorBytes = (descriptorBytes + n + align - 1) / align * align;
   }
+  std::vector<uint8_t> descriptors(std::max<VkDeviceSize>(descriptorBytes, 16));
 
   VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
   cpi.queueFamilyIndex = family_;
@@ -277,39 +327,28 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   VkCommandBufferBeginInfo cbbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   Check(vkBeginCommandBuffer(cb, &cbbi), "vkBeginCommandBuffer");
 
-  auto write = [&](const At& at, VkDescriptorType t, const VkDescriptorImageInfo* ii, const VkDescriptorBufferInfo* bi,
-                   const VkBufferView* bv) {
-    VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    w.dstSet = sets[at.set];
-    w.dstBinding = at.binding;
-    w.dstArrayElement = at.element;
-    w.descriptorCount = 1;
-    w.descriptorType = t;
-    w.pImageInfo = ii;
-    w.pBufferInfo = bi;
-    w.pTexelBufferView = bv;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+  auto write = [&](const At& at, VkDescriptorType t, VkDescriptorDataEXT data) {
+    VkDeviceSize offset;
+    bindingOffset_(device_, setLayouts[at.set], at.binding, &offset);
+    size_t stride = 0;
+    for (VkDescriptorType u : layout[at.set][at.binding].first) stride = std::max(stride, sizeOf(u));
+    const VkDescriptorGetInfoEXT gi{VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT, nullptr, t, data};
+    getDescriptor_(device_, &gi, sizeOf(t), &descriptors[setOffsets[at.set] + offset + at.element * stride]);
   };
   std::vector<VkBuffer> storage(r.buffers.size(), VK_NULL_HANDLE);
   for (size_t i = 0; i < r.buffers.size(); ++i) {
     const Buffer& b = r.buffers[i];
     const VkBufferUsageFlags usage = b.kind == BufferKind::Uniform        ? VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
                                      : b.kind == BufferKind::UniformTexel ? VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT
+                                     : b.kind == BufferKind::Storage      ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
                                                                           : VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
     const VkBuffer buf = bound.HostBuffer(b.data->data(), b.data->size() * 4, usage);
-    if (b.kind == BufferKind::Uniform) {
-      const VkDescriptorBufferInfo bi{buf, 0, VK_WHOLE_SIZE};
-      write(b.at, TypeOf(b.kind), nullptr, &bi, nullptr);
-      continue;
-    }
-    VkBufferViewCreateInfo vci{VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO};
-    vci.buffer = buf;
-    vci.format = b.format;
-    vci.range = VK_WHOLE_SIZE;
-    VkBufferView view;
-    Check(vkCreateBufferView(device_, &vci, nullptr, &view), "vkCreateBufferView");
-    bound.bufferViews.push_back(view);
-    write(b.at, TypeOf(b.kind), nullptr, nullptr, &view);
+    const bool texel = b.kind == BufferKind::UniformTexel || b.kind == BufferKind::StorageTexel;
+    const VkDescriptorAddressInfoEXT ai{VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT, nullptr, bound.Address(buf), b.data->size() * 4,
+                                        texel ? b.format : VK_FORMAT_UNDEFINED};
+    VkDescriptorDataEXT data;
+    data.pUniformBuffer = &ai;  // every buffer member of the union is this pointer type
+    write(b.at, TypeOf(b.kind), data);
     if (b.kind == BufferKind::StorageTexel) storage[i] = buf;
   }
   for (const Image& i : r.images) {
@@ -340,16 +379,20 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     Barrier(cb, im, AspectOf(i.format), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     vkCmdCopyBufferToImage(cb, staging, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(regions.size()), regions.data());
     Barrier(cb, im, AspectOf(i.format), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    const VkImageViewMinLodCreateInfoEXT mlci{VK_STRUCTURE_TYPE_IMAGE_VIEW_MIN_LOD_CREATE_INFO_EXT, nullptr, i.minLod};
+    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, &mlci};
     vci.image = im;
     vci.viewType = i.view;
     vci.format = i.format;
+    vci.components = i.swizzle;
     vci.subresourceRange = {AspectOf(i.format), 0, i.mips, 0, i.layers};
     VkImageView view;
     Check(vkCreateImageView(device_, &vci, nullptr, &view), "vkCreateImageView");
     bound.imageViews.push_back(view);
     const VkDescriptorImageInfo ii{VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    write(i.at, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii, nullptr, nullptr);
+    VkDescriptorDataEXT data;
+    data.pSampledImage = &ii;
+    write(i.at, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, data);
   }
   for (const Sampler& s : r.samplers) {
     VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -364,8 +407,9 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     VkSampler sampler;
     Check(vkCreateSampler(device_, &sci, nullptr, &sampler), "vkCreateSampler");
     bound.samplers.push_back(sampler);
-    const VkDescriptorImageInfo ii{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-    write(s.at, VK_DESCRIPTOR_TYPE_SAMPLER, &ii, nullptr, nullptr);
+    VkDescriptorDataEXT data;
+    data.pSampler = &bound.samplers.back();
+    write(s.at, VK_DESCRIPTOR_TYPE_SAMPLER, data);
   }
 
   std::vector<VkImage> storageImages;
@@ -402,12 +446,28 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     Check(vkCreateImageView(device_, &vci, nullptr, &view), "vkCreateImageView");
     bound.imageViews.push_back(view);
     const VkDescriptorImageInfo ii{VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_GENERAL};
-    write(s.at, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii, nullptr, nullptr);
+    VkDescriptorDataEXT data;
+    data.pStorageImage = &ii;
+    write(s.at, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, data);
   }
+  const VkBufferUsageFlags descriptorUsage =
+      VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT | VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT;
+  const VkBuffer descriptorBuffer = bound.HostBuffer(descriptors.data(), descriptors.size(), descriptorUsage);
+  const VkDescriptorBufferBindingInfoEXT descriptorBinding{VK_STRUCTURE_TYPE_DESCRIPTOR_BUFFER_BINDING_INFO_EXT, nullptr,
+                                                           bound.Address(descriptorBuffer), descriptorUsage};
+  const std::vector<uint32_t> bufferIndices(nsets, 0);
+  auto bindDescriptors = [&](VkPipelineBindPoint point, VkPipelineLayout pipelineLayout) {
+    if (!nsets) return;
+    bindDescriptorBuffers_(cb, 1, &descriptorBinding);
+    setDescriptorBufferOffsets_(cb, point, pipelineLayout, 0, nsets, bufferIndices.data(), setOffsets.data());
+  };
 
   VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   plci.setLayoutCount = nsets;
   plci.pSetLayouts = setLayouts.data();
+  const VkPushConstantRange push{VK_SHADER_STAGE_ALL, 0, uint32_t(r.pushConstants.size() * 4)};
+  plci.pushConstantRangeCount = r.pushConstants.empty() ? 0 : 1;
+  plci.pPushConstantRanges = &push;
   VkPipelineLayout pipelineLayout;
   Check(vkCreatePipelineLayout(device_, &plci, nullptr, &pipelineLayout), "vkCreatePipelineLayout");
   auto module = [&](const std::vector<uint32_t>& spirv) {
@@ -427,10 +487,12 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     modules.push_back(module(*cs));
     VkComputePipelineCreateInfo cpci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
     cpci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, modules[0], "main", nullptr};
+    cpci.flags = VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
     cpci.layout = pipelineLayout;
     Check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cpci, nullptr, &pipeline), "vkCreateComputePipelines");
     vkCmdBindPipeline(cb, point, pipeline);
-    if (nsets) vkCmdBindDescriptorSets(cb, point, pipelineLayout, 0, nsets, sets.data(), 0, nullptr);
+    bindDescriptors(point, pipelineLayout);
+    if (!r.pushConstants.empty()) vkCmdPushConstants(cb, pipelineLayout, VK_SHADER_STAGE_ALL, 0, push.size, r.pushConstants.data());
     vkCmdDispatch(cb, groups, 1, 1);
     for (size_t k = 0; k < storageImages.size(); ++k) {
       const StorageImage& s = r.storageImages[k];
@@ -483,6 +545,7 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     gpci.pMultisampleState = &ms;
     gpci.pDepthStencilState = &ds;
     gpci.pColorBlendState = &cbs;
+    gpci.flags = VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
     gpci.layout = pipelineLayout;
     Check(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline), "vkCreateGraphicsPipelines");
 
@@ -535,7 +598,8 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     ri.pDepthAttachment = &da;
     vkCmdBeginRendering(cb, &ri);
     vkCmdBindPipeline(cb, point, pipeline);
-    if (nsets) vkCmdBindDescriptorSets(cb, point, pipelineLayout, 0, nsets, sets.data(), 0, nullptr);
+    bindDescriptors(point, pipelineLayout);
+    if (!r.pushConstants.empty()) vkCmdPushConstants(cb, pipelineLayout, VK_SHADER_STAGE_ALL, 0, push.size, r.pushConstants.data());
     vkCmdDraw(cb, d->vertices, 1, 0, 0);
     vkCmdEndRendering(cb);
     for (size_t t = 0; t < targets.size(); ++t) {
@@ -564,7 +628,6 @@ void VkOracle::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     bound.Read(readback[t], out.data(), out.size() * 4);
   }
   vkDestroyCommandPool(device_, commandPool, nullptr);
-  if (pool) vkDestroyDescriptorPool(device_, pool, nullptr);
   vkDestroyPipeline(device_, pipeline, nullptr);
   for (VkShaderModule m : modules) vkDestroyShaderModule(device_, m, nullptr);
   vkDestroyPipelineLayout(device_, pipelineLayout, nullptr);

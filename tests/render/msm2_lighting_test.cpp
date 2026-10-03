@@ -7,8 +7,8 @@
 // prepass, ray-traced shadow and SSS blur inputs, filled by their RDEF names; the scene binds the union of the programs'
 // resources. Every word of every output must be equal. A coverage copy of each lifted program (msm2_coverage.py)
 // records which of its blocks the cases reach.
-// With arguments, each is a dispatch dumped from an MSM2 frame capture (tests/render/capture): both programs run on
-// the game's inputs and must give the game's own output images.
+// With arguments, each is a dispatch dumped from an MSM2 frame capture (tests/render/capture): the game's own compiled
+// program, MSM2's DXIL and the lifted program run on the game's inputs (CaptureMode).
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -480,57 +480,116 @@ VkImageViewType ViewNamed(const std::string& n) {
   Fail(("view " + n).c_str());
 }
 
+VkFilter FilterNamed(const std::string& n) {
+  if (n == "NEAREST") return VK_FILTER_NEAREST;
+  if (n == "LINEAR") return VK_FILTER_LINEAR;
+  Fail(("filter " + n).c_str());
+}
+
+VkSamplerAddressMode AddressNamed(const std::string& n) {
+  if (n == "CLAMP_TO_EDGE") return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  if (n == "REPEAT") return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+  if (n == "MIRRORED_REPEAT") return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+  if (n == "CLAMP_TO_BORDER") return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+  Fail(("address mode " + n).c_str());
+}
+
+// One letter per channel, RenderDoc's order: R G B A 0 1.
+VkComponentMapping SwizzleNamed(const std::string& n) {
+  if (n.size() != 4) Fail(("swizzle " + n).c_str());
+  VkComponentSwizzle c[4];
+  for (int i = 0; i < 4; ++i) {
+    const char* letters = "RGBA01";
+    const char* at = std::strchr(letters, n[size_t(i)]);
+    if (!at) Fail(("swizzle " + n).c_str());
+    const VkComponentSwizzle kinds[] = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_B,
+                                        VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ONE};
+    c[i] = kinds[at - letters];
+  }
+  return {c[0], c[1], c[2], c[3]};
+}
+
+VkCompareOp CompareNamed(const std::string& n) {
+  static const std::pair<const char*, VkCompareOp> kNames[] = {
+      {"NEVER", VK_COMPARE_OP_NEVER}, {"LESS", VK_COMPARE_OP_LESS}, {"EQUAL", VK_COMPARE_OP_EQUAL},
+      {"LESS_OR_EQUAL", VK_COMPARE_OP_LESS_OR_EQUAL}, {"GREATER", VK_COMPARE_OP_GREATER},
+      {"NOT_EQUAL", VK_COMPARE_OP_NOT_EQUAL}, {"GREATER_OR_EQUAL", VK_COMPARE_OP_GREATER_OR_EQUAL},
+      {"ALWAYS", VK_COMPARE_OP_ALWAYS}};
+  for (const auto& [name, op] : kNames)
+    if (n == name) return op;
+  Fail(("compare op " + n).c_str());
+}
+
 // One dispatch of an MSM2 frame capture (tests/render/capture: dump_dispatch.py, capture_bindings.py): its inputs as
 // the game bound them, its read-write images as they were before it. The game's images after it are the expectation.
+// `ours` binds them for the lifted program and MSM2's DXIL, `game` in vkd3d-proton's heap layout for the game's own
+// compiled program.
+struct Bindings {
+  VkOracle::Resources resources;
+  std::vector<uint32_t> module;
+  std::vector<std::string> outputNames;
+  std::vector<const std::vector<uint32_t>*> expected;
+};
 struct CaptureDispatch {
   std::string program;
   uint32_t groups = 0;
   std::deque<std::vector<uint32_t>> words;
   std::deque<std::vector<uint8_t>> bytes;
-  VkOracle::Resources resources;
-  std::vector<std::string> outputNames;
-  std::vector<std::vector<uint32_t>*> expected;
+  Bindings ours, game;
 };
 
-void LoadCapture(const std::string& dir, CaptureDispatch& c) {
+void LoadBindings(const std::string& dir, const char* file, CaptureDispatch& c, Bindings& out) {
   using K = VkOracle::BufferKind;
-  FILE* f = std::fopen((dir + "/bindings.txt").c_str(), "r");
-  if (!f) Fail(("open " + dir + "/bindings.txt").c_str());
+  FILE* f = std::fopen((dir + "/" + file).c_str(), "r");
+  if (!f) Fail(("open " + dir + "/" + file).c_str());
   char line[512];
   while (std::fgets(line, sizeof line, f)) {
     char a[64] = {}, b[64] = {}, kind[32] = {}, s1[64] = {}, s2[160] = {}, s3[160] = {};
-    uint32_t set, binding, w, h, d, layers, mips, gy, gz;
+    uint32_t set, binding, element, w, h, d, layers, mips, gy, gz;
+    float aniso, minLod;
+    VkOracle::Resources& r = out.resources;
     if (std::sscanf(line, "program %63s", a) == 1) {
       c.program = a;
     } else if (std::sscanf(line, "groups %u %u %u", &c.groups, &gy, &gz) == 3) {
       if (gy != 1 || gz != 1) Fail("capture groups are one-dimensional");
-    } else if (std::sscanf(line, "%u %u %31s", &set, &binding, kind) == 3) {
-      const VkOracle::At at{set, binding};
+    } else if (std::sscanf(line, "module %159s", s2) == 1) {
+      out.module = ReadFile<uint32_t>(dir + "/" + s2);
+    } else if (std::sscanf(line, "push %159s", s2) == 1) {
+      r.pushConstants = ReadFile<uint32_t>(dir + "/" + s2);
+    } else if (std::sscanf(line, "%u %u %u %31s", &set, &binding, &element, kind) == 4) {
+      const VkOracle::At at{set, binding, element};
       const std::string k = kind;
-      if (k == "uniform" && std::sscanf(line, "%*u %*u %*s %159s", s2) == 1) {
-        c.resources.buffers.push_back({at, K::Uniform, &c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2))});
-      } else if (k == "texel" && std::sscanf(line, "%*u %*u %*s %63s %159s", s1, s2) == 2) {
-        c.resources.buffers.push_back({at, K::UniformTexel, &c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2)), FormatNamed(s1)});
-      } else if (k == "image" && std::sscanf(line, "%*u %*u %*s %63s %63s %u %u %u %u %u %159s", a, b, &w, &h, &d, &layers, &mips, s2) == 8) {
-        c.resources.images.push_back({at, FormatNamed(b), ViewNamed(a), w, h, d, layers, mips, &c.bytes.emplace_back(ReadFile<uint8_t>(dir + "/" + s2))});
-      } else if (k == "storage" && std::sscanf(line, "%*u %*u %*s %63s %u %u %159s %159s", a, &w, &h, s2, s3) == 5) {
+      if (k == "uniform" && std::sscanf(line, "%*u %*u %*u %*s %159s", s2) == 1) {
+        r.buffers.push_back({at, K::Uniform, &c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2))});
+      } else if (k == "ssbo" && std::sscanf(line, "%*u %*u %*u %*s %159s", s2) == 1) {
+        r.buffers.push_back({at, K::Storage, &c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2))});
+      } else if (k == "texel" && std::sscanf(line, "%*u %*u %*u %*s %63s %159s", s1, s2) == 2) {
+        r.buffers.push_back({at, K::UniformTexel, &c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2)), FormatNamed(s1)});
+      } else if (k == "image" && std::sscanf(line, "%*u %*u %*u %*s %63s %63s %u %u %u %u %u %f %63s %159s", a, b, &w, &h, &d, &layers,
+                                             &mips, &minLod, s1, s2) == 10) {
+        r.images.push_back({at, FormatNamed(b), ViewNamed(a), w, h, d, layers, mips, &c.bytes.emplace_back(ReadFile<uint8_t>(dir + "/" + s2)),
+                            minLod, SwizzleNamed(s1)});
+      } else if (k == "storage" && std::sscanf(line, "%*u %*u %*u %*s %63s %u %u %159s %159s", a, &w, &h, s2, s3) == 5) {
         const std::vector<uint32_t>& before = c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s2));
-        c.expected.push_back(&c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s3)));
-        c.resources.storageImages.push_back({at, FormatNamed(a), w, h, nullptr, &before});
-        c.outputNames.push_back("u" + std::to_string(binding));
-      } else if (k == "zero" && std::sscanf(line, "%*u %*u %*s %63s", a) == 1) {
+        out.expected.push_back(&c.words.emplace_back(ReadFile<uint32_t>(dir + "/" + s3)));
+        r.storageImages.push_back({at, FormatNamed(a), w, h, nullptr, &before});
+        out.outputNames.push_back(s2);
+      } else if (k == "sampler" && std::sscanf(line, "%*u %*u %*u %*s %63s %63s %63s %159s %f", a, b, s1, s2, &aniso) == 5) {
+        const VkSamplerMipmapMode mip = FilterNamed(b) == VK_FILTER_LINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        r.samplers.push_back({at, FilterNamed(a), mip, AddressNamed(s1), CompareNamed(s2), aniso});
+      } else if (k == "zero" && std::sscanf(line, "%*u %*u %*u %*s %63s", a) == 1) {
         const std::string glsl = a;
         if (set == 0) {
-          c.resources.buffers.push_back({at, K::Uniform, &c.words.emplace_back(16384)});
+          r.buffers.push_back({at, K::Uniform, &c.words.emplace_back(16384)});
         } else if (glsl == "usamplerBuffer") {
-          c.resources.buffers.push_back({at, K::UniformTexel, &c.words.emplace_back(4)});
+          r.buffers.push_back({at, K::UniformTexel, &c.words.emplace_back(4)});
         } else if (glsl == "image2D") {
-          c.resources.storageImages.push_back({at, VK_FORMAT_R32G32B32A32_SFLOAT, 1, 1, &c.words.emplace_back()});
+          r.storageImages.push_back({at, VK_FORMAT_R32G32B32A32_SFLOAT, 1, 1, &c.words.emplace_back()});
         } else {
           const VkImageViewType v = ViewNamed(glsl);
           const uint32_t n = v == VK_IMAGE_VIEW_TYPE_CUBE || v == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY ? 6 : 1;
           const VkFormat zf = glsl[0] == 'u' ? VK_FORMAT_R32_UINT : VK_FORMAT_R32_SFLOAT;
-          c.resources.images.push_back({at, zf, v, 1, 1, 1, n, 1, &c.bytes.emplace_back(4 * n)});
+          r.images.push_back({at, zf, v, 1, 1, 1, n, 1, &c.bytes.emplace_back(4 * n)});
         }
       } else {
         Fail(("bindings line: " + std::string(line)).c_str());
@@ -540,67 +599,81 @@ void LoadCapture(const std::string& dir, CaptureDispatch& c) {
   std::fclose(f);
 }
 
-// Runs MSM2's DXIL and the lifted program on each captured dispatch: both must give the game's own output.
+// Each captured dispatch runs three programs on the game's inputs: the game's own compiled program (in vkd3d-proton's
+// layout), MSM2's DXIL through dxil-spirv and the lifted program. The first must give the game's output images, which
+// shows the inputs, samplers and heap are reproduced; the other two are compared with the game word by word.
 int CaptureMode(VkOracle& gpu, const std::string& install, int n, char** dirs) {
   int failures = 0;
   for (int i = 0; i < n; ++i) {
     CaptureDispatch c;
-    LoadCapture(dirs[i], c);
+    LoadBindings(dirs[i], "bindings.txt", c, c.ours);
+    LoadBindings(dirs[i], "game.txt", c, c.game);
     const Program* p = nullptr;
     for (const Program& q : kPrograms)
       if (c.program == q.name) p = &q;
     if (!p) Fail(("capture program " + c.program).c_str());
     // As the game and the engine run them: no NoContraction pass, the driver contracts as it does for the game.
     const std::vector<uint32_t> ref = msm2test::Translate(msm2test::ExeProgram(install, p->name));
-    const std::vector<uint32_t>& lifted = p->lifted;
-    c.resources.samplers = Samplers();
+    c.ours.resources.samplers = Samplers();
     // The work list holds each 8x8 tile twice, a 32-thread group per half (bit 11); both halves store the tile's
-    // texel in the lower-resolution outputs, so there the game keeps whichever group ran last. Runs 2 and 3 give each
-    // half's value alone.
+    // texel in the lower-resolution outputs, so there the game keeps whichever group ran last. The last two runs give
+    // each half's value alone.
     VkOracle::Buffer* work = nullptr;
-    for (VkOracle::Buffer& b : c.resources.buffers)
+    for (VkOracle::Buffer& b : c.ours.resources.buffers)
       if (b.at.set == 1 && b.at.binding == 56) work = &b;
     if (!work) Fail("capture without a work list");
     const std::vector<uint32_t> fullWork(work->data->begin(), work->data->begin() + c.groups);
     std::vector<uint32_t> halfWork[2];
     for (uint32_t x : fullWork) halfWork[x >> 11 & 1].push_back(x);
-    std::vector<std::vector<uint32_t>> out[4];
-    for (int run = 0; run < 4; ++run) {
-      out[run].resize(c.resources.storageImages.size());
-      for (size_t k = 0; k < out[run].size(); ++k) c.resources.storageImages[k].data = &out[run][k];
-      work->data = run < 2 ? &c.words.emplace_back(fullWork) : &halfWork[run - 2];
-      gpu.compute(run ? lifted : ref, uint32_t(work->data->size()), c.resources);
+    enum { kGame, kDxil, kLifted, kHalfA, kHalfB, kRuns };
+    std::vector<std::vector<uint32_t>> out[kRuns];
+    for (int run = 0; run < kRuns; ++run) {
+      Bindings& b = run == kGame ? c.game : c.ours;
+      out[run].resize(b.resources.storageImages.size());
+      for (size_t k = 0; k < out[run].size(); ++k) b.resources.storageImages[k].data = &out[run][k];
+      if (run != kGame) work->data = run <= kLifted ? &c.words.emplace_back(fullWork) : &halfWork[run - kHalfA];
+      const std::vector<uint32_t>& program = run == kGame ? c.game.module : run == kDxil ? ref : p->lifted;
+      gpu.compute(program, run == kGame ? c.groups : uint32_t(work->data->size()), b.resources);
     }
-    for (size_t k = 0, e = 0; k < c.resources.storageImages.size(); ++k) {
-      const std::vector<uint32_t>* before = c.resources.storageImages[k].initial;
+    for (size_t k = 0, gk = 0, e = 0; k < c.ours.resources.storageImages.size(); ++k) {
+      const std::vector<uint32_t>* before = c.ours.resources.storageImages[k].initial;
       if (!before) continue;
-      const std::vector<uint32_t>& game = *c.expected[e];
-      const bool packed = c.resources.storageImages[k].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+      while (c.game.outputNames[gk] != c.ours.outputNames[e]) ++gk;
+      const std::vector<uint32_t>& game = *c.ours.expected[e];
+      const bool packed = c.ours.resources.storageImages[k].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32;
       const std::vector<uint32_t> fields = packed ? std::vector<uint32_t>{0, 11, 11, 11, 22, 10} : std::vector<uint32_t>{0, 8, 8, 8, 16, 8, 24, 8};
-      size_t changed = 0, refGame = 0, liftedGame = 0, raced = 0, refLifted = 0, steps[4] = {};  // lifted vs game: 1, 2, 3-15, 16+ steps
-      for (size_t w = 0; w < game.size(); ++w) {
-        const uint32_t g = game[w], l = out[1][k][w], a = out[2][k][w], b = out[3][k][w];
-        changed += g != (*before)[w];
-        refGame += out[0][k][w] != g;
-        refLifted += out[0][k][w] != l;
-        if (l == g) continue;
-        if (a != (*before)[w] && b != (*before)[w] && (g == a || g == b)) {
-          ++raced;
-          continue;
+      size_t changed = 0;
+      for (size_t w = 0; w < game.size(); ++w) changed += game[w] != (*before)[w];
+      // Words of a run that differ from the game, those the other half-tile's group wrote (both halves write the word
+      // and the game holds one of them), and of the rest the largest channel difference in format steps.
+      struct Diff {
+        size_t differ = 0, raced = 0, steps[4] = {};  // 1, 2, 3-15, 16+ steps
+      };
+      auto compare = [&](const std::vector<uint32_t>& got) {
+        Diff d;
+        for (size_t w = 0; w < game.size(); ++w) {
+          const uint32_t g = game[w], l = got[w], a = out[kHalfA][k][w], b = out[kHalfB][k][w];
+          if (l == g) continue;
+          if (a != (*before)[w] && b != (*before)[w] && (g == a || g == b)) {
+            ++d.raced;
+            continue;
+          }
+          ++d.differ;
+          uint32_t most = 0;
+          for (size_t f = 0; f < fields.size(); f += 2) {
+            const uint32_t mask = (1u << fields[f + 1]) - 1, x = l >> fields[f] & mask, y = g >> fields[f] & mask;
+            most = std::max(most, x > y ? x - y : y - x);
+          }
+          ++d.steps[most <= 1 ? 0 : most == 2 ? 1 : most < 16 ? 2 : 3];
         }
-        ++liftedGame;
-        uint32_t most = 0;
-        for (size_t f = 0; f < fields.size(); f += 2) {
-          const uint32_t mask = (1u << fields[f + 1]) - 1, x = l >> fields[f] & mask, y = g >> fields[f] & mask;
-          most = std::max(most, x > y ? x - y : y - x);
-        }
-        ++steps[most <= 1 ? 0 : most == 2 ? 1 : most < 16 ? 2 : 3];
-      }
-      std::printf("%-33s %-24s %s: %zu words, %zu written by the game; DXIL differs from the game in %zu, from the lifted in %zu; "
-                  "lifted differs in %zu (channel steps 1: %zu, 2: %zu, 3-15: %zu, 16+: %zu), %zu more are the other half-tile's value\n",
-                  p->name, dirs[i], c.outputNames[e].c_str(), game.size(), changed, refGame, refLifted, liftedGame, steps[0], steps[1],
-                  steps[2], steps[3], raced);
-      failures += liftedGame != 0 || changed == 0;
+        return d;
+      };
+      const Diff dg = compare(out[kGame][gk]), dd = compare(out[kDxil][k]), dl = compare(out[kLifted][k]);
+      std::printf("%-33s %s u%u: %zu words, %zu written by the game; differ from the game (other half-tile's value): "
+                  "game's program %zu (%zu), DXIL %zu (%zu), lifted %zu (%zu; channel steps 1: %zu, 2: %zu, 3-15: %zu, 16+: %zu)\n",
+                  p->name, dirs[i], c.ours.resources.storageImages[k].at.binding, game.size(), changed, dg.differ, dg.raced,
+                  dd.differ, dd.raced, dl.differ, dl.raced, dl.steps[0], dl.steps[1], dl.steps[2], dl.steps[3]);
+      failures += dg.differ != 0 || dl.differ != 0 || changed == 0;
       ++e;
     }
   }

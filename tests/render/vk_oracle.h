@@ -1,6 +1,7 @@
 // Runs SPIR-V programs on the discrete GPU for the shader differential tests (Vulkan 1.3): a compute dispatch, or a
 // draw of a triangle list into colour targets with a depth test, using the buffers, images and samplers a test places
-// at (set, binding, array element). Storage texel buffers, storage images and colour targets are read back.
+// at (set, binding, array element), in descriptor buffers as vkd3d-proton binds MSM2's (a binding given several
+// descriptor types is mutable, as its heaps are). Storage texel buffers, storage images and colour targets are read back.
 #pragma once
 
 #include <vulkan/vulkan.h>
@@ -13,7 +14,7 @@ class VkOracle {
   struct At {
     uint32_t set, binding, element = 0;
   };
-  enum class BufferKind { Uniform, UniformTexel, StorageTexel };
+  enum class BufferKind { Uniform, UniformTexel, StorageTexel, Storage };  // Storage: read-only SSBO
   struct Buffer {
     At at;
     BufferKind kind;
@@ -26,6 +27,8 @@ class VkOracle {
     VkImageViewType view;
     uint32_t width, height, depth, layers, mips;
     const std::vector<uint8_t>* data;
+    float minLod = 0;              // the view's (VK_EXT_image_view_min_lod, D3D12's ResourceMinLODClamp)
+    VkComponentMapping swizzle{};  // the view's
   };
   struct Sampler {
     At at;
@@ -47,6 +50,7 @@ class VkOracle {
     std::vector<Image> images;
     std::vector<Sampler> samplers;
     std::vector<StorageImage> storageImages;
+    std::vector<uint32_t> pushConstants;  // from offset 0, every stage
   };
   struct Target {  // colour attachment, cleared to 0, read back tightly packed
     VkFormat format;
@@ -72,4 +76,10 @@ class VkOracle {
   VkDevice device_;
   VkQueue queue_;
   uint32_t family_ = 0;
+  VkPhysicalDeviceDescriptorBufferPropertiesEXT descriptorBuffer_{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_PROPERTIES_EXT};
+  PFN_vkGetDescriptorSetLayoutSizeEXT layoutSize_;
+  PFN_vkGetDescriptorSetLayoutBindingOffsetEXT bindingOffset_;
+  PFN_vkGetDescriptorEXT getDescriptor_;
+  PFN_vkCmdBindDescriptorBuffersEXT bindDescriptorBuffers_;
+  PFN_vkCmdSetDescriptorBufferOffsetsEXT setDescriptorBufferOffsets_;
 };

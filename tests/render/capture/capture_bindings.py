@@ -2,10 +2,12 @@
 
 Usage: capture_bindings.py DISPATCH_DIR...
 
-Writes DISPATCH_DIR/bindings.txt. vkd3d-proton places descriptors in one heap: the global SRVs (g_GlobalSrv_*) at
-65200 + register, and each dispatch's own table with one base per class (CBVs, UAVs, local SRVs) at the lowest heap
-index that class uses; the work list (t56) is the one non-global buffer. Declared bindings the
-dispatch never touched are bound as zeros so the pipeline layout is complete.
+Writes DISPATCH_DIR/bindings.txt (lines "set binding element kind ...") for the lifted program and MSM2's DXIL, and
+DISPATCH_DIR/game.txt, the same descriptors at their set, binding and heap index in vkd3d-proton's layout for the game's
+own program (game.spv, push constants push.bin) with the samplers it used. vkd3d-proton places descriptors in one heap:
+the global SRVs (g_GlobalSrv_*) at 65200 + register, and each dispatch's own table with one base per class (CBVs,
+UAVs, local SRVs) at the lowest heap index that class uses; the work list (t56) is the one non-global buffer. Bindings
+the lifted program declares and the dispatch never touched are bound as zeros so the pipeline layout is complete.
 """
 import json
 import re
@@ -41,11 +43,15 @@ def main():
         uav = [e for e in desc if e["class"] == "rw" and e["kind"] == "texture"]
         srv = [e for e in desc if not (e["class"] == "cb" or (e["class"] == "rw" and e["kind"] == "texture"))]
         bound = {}
+        game = ["module game.spv", "push push.bin"]
 
         def place(at, e, line):
             assert at in decl, (m["program"], at, e)
             assert at not in bound or bound[at][0]["heap"] == e["heap"], (at, e, bound[at])
             bound[at] = (e, line)
+            if e["kind"] == "buffer" and e["class"] != "cb":
+                line = f"texel {FORMAT[e['format']]} {e['file']}" if e["format"] != "Undefined" else f"ssbo {e['file']}"
+            game.append(f"{e['set']} {e['binding']} {e['heap']} {line}")
 
         base = min(e["heap"] for e in cb)
         for e in cb:
@@ -73,18 +79,23 @@ def main():
             else:
                 assert decl[at][0] in VIEW, (at, decl[at])
                 line = (f"image {VIEW[decl[at][0]]} {FORMAT[e['format']]} {e['width']} {e['height']} {e['depth']} "
-                        f"{e['layers']} {e['mips']} {e['file']}")
+                        f"{e['layers']} {e['mips']} {e['min_lod']} {e['swizzle']} {e['file']}")
             place(at, e, line)
         lines = [f"program {m['program']}", "groups " + " ".join(map(str, m["groups"]))]
         for (s, b), (glsl, name) in sorted(decl.items()):
             if s == 3 or s == 6:
                 continue
             if (s, b) in bound:
-                lines.append(f"{s} {b} {bound[(s, b)][1]}")
+                lines.append(f"{s} {b} 0 {bound[(s, b)][1]}")
             else:
-                lines.append(f"{s} {b} zero {glsl}")
-            print(f"{d.name} {m['program']} {s}/{b} {name}: {lines[-1].split(' ', 2)[2]}")
+                lines.append(f"{s} {b} 0 zero {glsl}")
+            print(f"{d.name} {m['program']} {s}/{b} {name}: {lines[-1].split(' ', 3)[3]}")
+        for e in m["samplers"]:
+            assert e["filter"][0] == e["filter"][1] and len(set(e["address"])) == 1, e
+            game.append(f"{e['set']} {e['binding']} {e['heap']} sampler {e['filter'][0]} {e['filter'][2]} {e['address'][0]} "
+                        f"{e['compare']} {e['anisotropy']}")
         (d / "bindings.txt").write_text("\n".join(lines) + "\n")
+        (d / "game.txt").write_text("\n".join(game[:2] + sorted(game[2:], key=lambda l: list(map(int, l.split()[:3])))) + "\n")
 
 
 main()
