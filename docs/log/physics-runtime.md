@@ -202,7 +202,7 @@ serial physics cases in tests/traffic_fixture.h, used by vehicle oracle bindings
 also. No replay fixture or default callback enters runtime.
 
 The successful real explosion trace extends narrow phase without replacing prior
-trace inputs:56 functions, actual1cba0ef now translated (plus visited supporting
+trace inputs:55 functions, actual1cba0ef now translated (plus visited supporting
 branches). Native_services_relift.json pins all generated source SHA256 and trace
 SHA256. Native sources and all three replay frontends syntax PASS (frontends require
 the existing CMake TSE_GTA_DUMP definition; initial manual syntax command omitted it).
