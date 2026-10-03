@@ -62,6 +62,8 @@ void PopulationConfigInit(LiftCpu& cpu, uint64_t routine);
 // (vf 0x38 0xf68200, cars; 0xf75b50 types 8/9): scanners and the task tree, whose deferred work goes to the four
 // AI queues.
 void VehicleAIStep(uint64_t rsp, uint64_t vehicle, uint64_t rdx, float dt);
+// Same existing dd2140 tree on the caller's complete register file, for native ProcessControl/frame calls.
+void VehicleAIStep(LiftCpu& cpu);
 // 0xf7a350: drains the AI queues serially, once per frame after every vehicle's step (world control pass).
 void DeferredDrain(uint64_t rsp);
 // 0xf79a50: the driving controls step of one queued CTaskVehicleGoToPointAutomobile (task, queue item {task,

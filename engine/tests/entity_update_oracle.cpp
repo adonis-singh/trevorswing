@@ -385,6 +385,63 @@ int populationCountOracle() {
         (unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
+// Existing dd2140 bodies are unchanged. These two native early gates isolate the new fullCPU ABI
+// and boot route; retained traffic/ProcessControl replays cover the traced active body separately.
+int vehicleAiRegistersOracle() {
+    std::array<uint8_t,0x200> code{};std::memcpy(code.data(),(void*)G(0xdd2140),code.size());
+    alignas(16) std::array<uint8_t,0xa00> vehicle{};
+    alignas(16) std::array<uint8_t,4096> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+#ifdef TSE_BOOT_WORLD_FRAME
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+#endif
+    std::mt19937_64 random(0xdd2140c7f560ull);
+    uint64_t checks=0,bad=0,globalGate=0,vehicleGate=0;
+    entityNativeTarget=G(0xdd2140);
+    for(unsigned trial=0;trial<100000;++trial) {
+        const bool modeGate=trial&1;
+        const auto mode=modeGate?2u:(uint32_t(random())|0x80000000u);
+        wr<uint32_t>(G(0x3e31acc),mode);
+        for(auto& b:vehicle)b=uint8_t(random());vehicle[0x98b]|=0x20;
+        for(auto& b:stack)b=uint8_t(random());const auto stackBefore=stack;
+        for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
+        // Mode2 must not dereference RCX; the other gate requires the actual native flag byte.
+        entityInputCpu.g[1]=modeGate?random():reinterpret_cast<uint64_t>(vehicle.data());
+        entityInputCpu.g[4]=rsp;
+        const auto vehicleBefore=vehicle;
+        entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;
+        vehicle=vehicleBefore;stack=stackBefore;
+        // Original CALL wrote the host return slot; the abstract dispatcher enters at that same slot.
+        std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
+        LiftCpu cpu=entityInputCpu;
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters r;
+        std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,r);
+        std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::VehicleAIStep(cpu);
+#endif
+        const bool registersSame=!std::memcmp(&expectedCpu,&cpu,sizeof cpu);
+        const bool stackSame=stack==expectedStack;
+        const bool stateSame=vehicle==vehicleBefore&&rd<uint32_t>(G(0x3e31acc))==mode;
+        checks+=3;globalGate+=modeGate;vehicleGate+=!modeGate;
+        if((!registersSame||!stackSame||!stateSame)&&bad++<8)
+            std::printf("vehicle AI ABI case%u modeGate%d CPU%d stack%d state%d\n",trial,modeGate,registersSame,stackSame,stateSame);
+    }
+    if(std::memcmp(code.data(),(void*)G(0xdd2140),code.size()))return 2;
+    std::printf("%svehicle AI fullCPU ABI100000 cases/%llu global gates/%llu vehicle gates/%llu CPU+stack+state checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)globalGate,(unsigned long long)vehicleGate,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");
+    return bad?1:0;
+}
+
 int worldCallbacksOracle() {
     constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0,0xc7f350};
     constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0,0x20};
@@ -507,12 +564,14 @@ int main(int argc,char** argv) {
     const bool borrowed=argc==3&&!std::strcmp(argv[2],"borrowed");
     const bool registration=argc==3&&!std::strcmp(argv[2],"register");
     const bool count=argc==3&&!std::strcmp(argv[2],"count");
+    const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
     if(proxies)return worldCallbacksOracle();
+    if(vehicleAi)return vehicleAiRegistersOracle();
     entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.

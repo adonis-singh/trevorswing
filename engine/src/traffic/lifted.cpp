@@ -133,6 +133,7 @@ void PopulationConfigInit(LiftCpu& cpu,uint64_t routine) {
 void VehicleAIStep(uint64_t rsp, uint64_t vehicle, uint64_t rdx, float dt) {
     fdd2140::liftedVehicleAI(rsp, reinterpret_cast<const void*>(vehicle), rdx, dt);
 }
+void VehicleAIStep(LiftCpu& cpu) { fdd2140::lift_dd2140(cpu); }
 
 void DeferredDrain(uint64_t rsp) { ff7a350::liftedDeferredDrain(rsp); }
 void VehicleControls(uint64_t rsp, uint64_t task, uint64_t item) {

@@ -11,10 +11,10 @@ namespace tse::traffic {
 namespace {
 constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
     0xd6a9d0,0xf7a350,0xf03510,0xf03640,0xf4ff60,0xd8cc60,0xc7fa50};
-enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity };
+enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI };
 struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<RuntimeCallback,39> runtimeCallbacks{{
+constexpr std::array<RuntimeCallback,40> runtimeCallbacks{{
     {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
     {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
     {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
@@ -30,7 +30,8 @@ constexpr std::array<RuntimeCallback,39> runtimeCallbacks{{
     {0x13bf4f0,RuntimeEntry::Slice},{0x1074260,RuntimeEntry::Slice},{0x1ef7b50,RuntimeEntry::Slice},
     {0xc7f350,RuntimeEntry::WorldEntity},{0xc7f560,RuntimeEntry::WorldEntity},{0xc7f580,RuntimeEntry::WorldEntity},{0xc7f5a0,RuntimeEntry::WorldEntity},
     {0xc7f6b0,RuntimeEntry::WorldEntity},{0xc7f780,RuntimeEntry::WorldEntity},{0xc7f7a0,RuntimeEntry::WorldEntity},
-    {0xc7f940,RuntimeEntry::WorldEntity},{0xc7f950,RuntimeEntry::WorldEntity}
+    {0xc7f940,RuntimeEntry::WorldEntity},{0xc7f950,RuntimeEntry::WorldEntity},
+    {0xdd2140,RuntimeEntry::VehicleAI}
 }};
 }
 uint64_t BootPhysicsServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t b,
@@ -73,6 +74,7 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
             case RuntimeEntry::EntityRegister: RegisterEntityCallback(cpu);break;
             case RuntimeEntry::PopulationCount: PopulationPedCount(cpu);break;
             case RuntimeEntry::WorldEntity: WorldEntityCallback(cpu,target);break;
+            case RuntimeEntry::VehicleAI: VehicleAIStep(cpu);break;
             case RuntimeEntry::Slice:
                 physics::runSlicePhysics(cpu,target,reinterpret_cast<uint64_t>(nativeTeb()));break;
             }

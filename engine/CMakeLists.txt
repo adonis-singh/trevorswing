@@ -288,6 +288,8 @@ add_test(NAME entity_boot_borrowed_teb_oracle COMMAND tse_entity_boot_update_ora
 add_test(NAME entity_boot_registration_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe register)
 add_test(NAME population_ped_count_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe count)
 add_test(NAME world_entity_boot_callbacks_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe proxies)
+add_test(NAME world_vehicle_ai_registers_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe vehicle-ai)
+add_test(NAME world_vehicle_ai_boot_registers_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe vehicle-ai)
 add_executable(tse_path_junction_boot_oracle tests/path_junction_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_path_junction_boot_oracle PRIVATE TSE_BOOT_WORLD_FRAME)
 target_link_libraries(tse_path_junction_boot_oracle tse_world_boot)

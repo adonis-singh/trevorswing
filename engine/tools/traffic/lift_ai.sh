@@ -65,7 +65,7 @@ PY
   [[ -z "${vehicle_clip_coverage_fd:-}" ]] || exec {vehicle_clip_coverage_fd}<&-
   mv "$output" engine/src/traffic/lifted/$rva.inc
 }
-lift dd2140 liftedVehicleAI 'rcx:ptr,rdx:u64,xmm2:f32->void'
+lift dd2140 liftedVehicleAI 'rcx:ptr,rdx:u64,xmm2:f32->void' --export dd2140
 lift f7a350 liftedDeferredDrain '->void' --entry 'f79a50=liftedVehicleControls=rcx:ptr,rdx:ptr->void'
 lift f03890 liftedVehiclePopulation '->void' --qsort 12e1cc0 --qsort d8dc30 --qsort d8dbd0 --qsort 1d41ac0 \
   --entry 'ed0680=liftedVehicleCreate=rcx:ptr,rdx:ptr,r8:u64,r9:u64->rax'
