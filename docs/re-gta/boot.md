@@ -581,3 +581,41 @@ from the user's install. Native user32 exact-size selection16/24/32/48/64 choose
 unmeasured sizes fail explicitly. LoadIconA retains that actual asset's identity;
 platform icon() copies it when a real window is created. Native probe reachedCOMPLETE
 before outergamescope139; no gameplay window/render or boot-return claim.
+
+### Native upload command schema (2026-10-03 21:53)
+
+The renderer's `gpu_queue.h` owns actual GPU recording/submission/completion;
+boot decodes these CPU/COM layouts. Disassembly evidence is
+`scratch/engine-ambient/boot/gpu-command-sites.json` (33 consumed methods,
+original .pdata boundaries, not a linear scan through padding).
+
+`1e81720` creates allocator/list arrays. At `1e817a6`, Device+48 is
+CreateCommandAllocator(type=original function EDX, IID at2717320,
+out=array element). At `1e8186e`, Device+60 is CreateCommandList(nodeMask1,
+same type, allocator selected from the first array, initial pipeline=null,
+IID at2717330, out=second array element). It immediately closes each new list
+at `1e81880` (List+48). Allocator Reset is +40; List Reset is +50 with the
+allocator and null initial pipeline. Upload `1e8897a/1e88990` resets the
+64-slot allocator/list ring after its matching fence/event wait.
+
+| Consumer | Registers at the call; stack offsets refer to CALL-site RSP |
+| --- | --- |
+| `1e88e31`, `1e88ec2` List+`d0` ResourceBarrier | RCX list, EDX1, R8 points to one32B record: type0/flags0 at+0/+4, resource qword+8, subresourceFFFFFFFF at+10, before u32+14, after u32+18. First transitions original state to COPY_DEST400, second COPY_DEST400 back to original. Tail+1c is padding. |
+| `1e88e76` List+`78` CopyBufferRegion | RCX list, RDX destination resource, R8 destination offset (native sign-bit selection from index flags), R9 upload source resource, stack+20 source offset, stack+28 byte count. These are full64B-size values; no resource-address substitution. |
+| `1e88ed6` / `1e7ef0c` List+`48` Close | RCX list; HRESULT consumed by other callers and must reflect real backend status. |
+| `1e88efa` / `1e7ef21` Queue+`50` ExecuteCommandLists | RCX queue G4e87b28, EDX1, R8 points to one list identity. |
+| `1e88f28` / `1e7ef46` Queue+`70` Signal | RCX queue G4e87b28, RDX fence, R8 incremented native context counter. Upload context fence+10/counter+50; other context fence+1a8/counter+1c0. |
+| `1e88951` Fence+`48` SetEventOnCompletion | RCX upload-context fence+10, RDX requested ring counter, R8 native event+18; immediately waits INFINITE at1e8895d. |
+| `1e7d25b` / `1e7d2e8` Fence+`40` GetCompletedValue | RCX fence. UINT64_MAX invokes device-loss path, not success. |
+| `1e7d2b5` Fence+`48` SetEventOnCompletion | RCX fence, RDX required value, R8 context event+1a0. Native loop waits50ms then rechecks actual completion. |
+
+Device-init `1e806f7` creates DIRECT queue descriptor2717070={0,0,0,1}
+into G4e87b28. `1e807bc` creates COMPUTE2717094={2,0,0,1}, then releases
+that temporary at1e807d4. `1e8072b` creates fence(initial0,flags0) into
+G4e89998. Required IIDs: queue0ec870a6-5d7e-4c22-8cfc-5baae07616ed,
+fence0a753dcf-c4d8-4b91-adf6-be5a60d95a76. These raw structures are
+already in the user's mapped image. Pending event registrations remain
+boot-owned and can publish `hostSetEvent` only on serialized guest turns;
+a GPU completion thread must not mutate guest scheduler objects directly.
+Buffer transition barriers are a required backend extension before treating
+the native upload path as complete; this schema is not a boot-return claim.
