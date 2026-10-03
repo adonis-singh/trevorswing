@@ -85,6 +85,13 @@ int main(int argc,char** argv) {
         const auto hostMonitor=tse::boot::runCallback(rsp,image.va(0x148bc0),(uint64_t)actual.data(),index);
         ++checks;if(hostMonitor!=nativeMonitor||actual!=expected||stack!=guardedStack)
             return std::fprintf(stderr,"native monitor index case%u\n",i),1;
+        using Size=void(__attribute__((ms_abi)) *)(void*,uint64_t,uint64_t);
+        const auto setSize=(Size)image.va(0x1c39690);
+        const auto width=rng(),height=rng();
+        setSize(expected.data(),width,height);
+        tse::boot::runCallback(rsp,image.va(0x1c39690),(uint64_t)actual.data(),width,height);
+        ++checks;if(actual!=expected||stack!=guardedStack)
+            return std::fprintf(stderr,"native window size case%u\n",i),1;
     }
     // A process binding is visible to a different host worker and supports nested
     // native dispatch. Its provider cannot disappear during an active invocation.
@@ -94,5 +101,5 @@ int main(int argc,char** argv) {
     });worker.join();
     if(workerState[18]!=0xdeadbeef||!activeRemovalRejected)return 1;
     tse::boot::setExternalCallback(storeWorker,{});tse::boot::setExternalCallback(pointWorker,{});
-    std::printf("boot_callback_test:600000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
+    std::printf("boot_callback_test:700000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
 }

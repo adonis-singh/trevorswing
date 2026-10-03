@@ -1649,7 +1649,7 @@ def main():
             k += 1
             continue
         if flag == "--gs":
-            prog.gs = args[k + 1]
+            prog.gs = "::tse::nativeTeb()" if args[k + 1] == "gTeb" else args[k + 1]
             k += 2
             continue
         if flag == "--pause":

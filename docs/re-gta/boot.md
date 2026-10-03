@@ -664,3 +664,9 @@ messages across create/position/update/focus/destroy. Pointer values are normali
 by identity, not reusable handles. Window DPI context18 differs from process34;
 hosting behavior0. These are inputs to the remaining platform adapter, not a
 boot completion claim.
+
+### Guest TEB ownership
+
+`engine/include/tse/native_teb.h` supplies `tse::nativeTeb()` and `NativeTebScope` for actual caller-owned Windows TEB storage. The scope borrows its pointer, preserves its TLS slots and restores the preceding scope on return or exception. Boot's default `gTeb`, slot array and `.tls` block belong to each host thread. Boot guests still take serialized turns; the host import/scheduler state does not become concurrent through this change. `useTls` initializes/restores the default guest block as before.
+
+The lifter routes `--gs gTeb` through the accessor when regenerating a translation. Other explicit GS expressions retain their own APIs. Owners must regenerate their own trees before relying on an actual-TEB scope; older generated `gTeb` expressions use only the thread-local default. Never bind one mutable TEB to guests that execute concurrently. The caller's TEB and TLS must outlive the complete worker call, including nested boot callbacks. UI requests do not run translated callbacks.
