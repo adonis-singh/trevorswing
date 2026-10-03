@@ -4,6 +4,7 @@
 #include "boot.h"
 #include "window_resources.h"
 #include "tse/platform_window.h"
+#include "tse/native_xinput.h"
 #include <stdexcept>
 
 #include <algorithm>
@@ -48,6 +49,25 @@ timer::TimerHost* gTimer = nullptr;
 uint64_t gFrequency = 0;
 std::set<uint64_t> gBlocks;
 uint64_t gNextHandle = 0x1000;
+
+// GTA's IAT5121f9c/5121fa4 import installed XINPUT1_4 ordinal2/3.
+// Retain the binding across provider calls without holding its registry lock.
+std::mutex gXInputMutex;
+struct XInputBinding { NativeXInputServices* services; };
+std::shared_ptr<XInputBinding> gXInputBinding;
+std::shared_ptr<XInputBinding> xInputBinding() {
+    std::lock_guard lock(gXInputMutex);
+    if(!gXInputBinding)throw std::logic_error("boot: actual XInput device service is not bound");
+    return gXInputBinding;
+}
+uint32_t hostXInputGetState(uint64_t user,uint64_t output) {
+    const auto binding=xInputBinding();
+    return nativeXInputGetState(*binding->services,uint32_t(user),reinterpret_cast<void*>(output));
+}
+uint32_t hostXInputSetState(uint64_t user,uint64_t input) {
+    const auto binding=xInputBinding();
+    return nativeXInputSetState(*binding->services,uint32_t(user),reinterpret_cast<const void*>(input));
+}
 
 uint64_t hostCounter() { return gTimer->counter(); }
 uint64_t hostFrequency() { return gFrequency; }
@@ -3162,6 +3182,12 @@ void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
 }  // namespace tse::boot::host
 
 namespace tse::boot {
+void setXInputServices(NativeXInputServices* services) {
+    std::lock_guard lock(host::gXInputMutex);
+    if(host::gXInputBinding&&host::gXInputBinding.use_count()!=1)
+        throw std::logic_error("boot: XInput service has an active import");
+    host::gXInputBinding=services?std::make_shared<host::XInputBinding>(host::XInputBinding{services}):nullptr;
+}
 void setBufferFactory(BufferFactory factory) {
     if(!host::gResources.empty()) fatal("boot: cannot replace GPU service with live resources");
     host::gBufferFactory=std::move(factory);

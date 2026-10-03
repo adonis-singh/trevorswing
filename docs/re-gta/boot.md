@@ -723,3 +723,9 @@ That CPUquery uses swapchainG4e87ac0 vf58GetFullscreenState(BOOL*out,nulltarget)
 or nativefallback byteG44c3a2e ifno swapchain exists. The root is translated;
 nonnullswapchain remains an actualdevice/window service boundary, not a guessed
 fullscreen result. All guard/TLS/error branches retain the original code.
+
+## Native XInput import provider
+
+Installed GTA imports XINPUT1_4 ordinal2/3 at IAT5121f9c/5121fa4. They call the shared nativeXInputGetState/nativeXInputSetState adapter through boot::setXInputServices(NativeXInputServices*); ordinal5 is not a GTA import and is not manufactured here. Bind the actual device provider before guest workers start, keep it alive through every callback, and remove it only after workers stop. A query retains its binding without holding the registry mutex across the provider; replacement/removal during an active import throws logic_error. An unbound import throws rather than supplying an absent-controller guess.
+
+The thunk masks user to the native32-bit DWORD and zero-extends the returned status; state/vibration pointers refer to the guest's actual allocation. The adapter owns the installed16-byte state/4-byte motor ABI and Guide/focus/packet gates. Snapshot returns the already sampled raw device state and report revision without pumping SDL, incrementing packet from a query or changing control/task history. inputAllowed is actual focus/input suppression, separate from polling suspend/resume. The runtime owner performs real motor/lifecycle IO and retains its device. No executable code runs in this boundary; the controlled original DLL oracle is test-only.

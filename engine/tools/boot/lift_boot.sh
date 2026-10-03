@@ -313,8 +313,8 @@ entries=(
   --call '8000180=g[0]=hostFenceEvent(g[1],g[2],g[8]);'
 
   --entry '1f435f0=liftedWindowMessage=rcx:u64,rdx:u32,r8:u64,r9:u64->rax'
-  --icall '5121f9c=hostUnportedImport("XINPUT1_4.dll!#2",g[4]);'
-  --icall '5121fa4=hostUnportedImport("XINPUT1_4.dll!#3",g[4]);'
+  --icall '5121f9c=g[0]=hostXInputGetState(g[1],g[2]);'  # Installed XINPUT1_4 ordinal2; actual borrowed device provider.
+  --icall '5121fa4=g[0]=hostXInputSetState(g[1],g[2]);'  # Ordinal3 motor request; native adapter preserves focus/read gates.
   --icall '5121f54=hostUnportedImport("ImmGetCandidateListW",g[4]);'
   --icall '5121f6c=hostUnportedImport("ImmGetConversionStatus",g[4]);'
   --icall '5121f74=hostUnportedImport("ImmNotifyIME",g[4]);'

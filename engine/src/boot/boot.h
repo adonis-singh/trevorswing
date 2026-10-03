@@ -20,7 +20,7 @@
 
 #include "tse/gta_timer.h"
 
-namespace tse { class PlatformVideo; class PlatformWindow; }
+namespace tse { class PlatformVideo; class PlatformWindow; struct NativeXInputServices; }
 
 namespace tse::boot {
 
@@ -45,6 +45,12 @@ using UiInvoke = std::function<void(std::function<void()>)>;
 // must complete/release before return until a retained-painter release API exists.
 using WindowPaint = std::function<void(PlatformWindow&,uint32_t colorRef)>;
 void setWindowServices(PlatformVideo* video, UiInvoke invoke = {}, WindowPaint paint = {});
+
+// Bind the actual device provider before guest workers start. Imports query its
+// cached raw state without pumping input or advancing game history. The borrowed
+// provider must outlive every callback; remove it after workers stop. Replacing
+// it during an active import fails, and an unbound import stops explicitly.
+void setXInputServices(NativeXInputServices* services);
 
 // gtaDir: the player's GTA directory, GTA's working directory (its packfiles are read there). cacheDir: the engine
 // cache; its files/ holds the user folders, and gta_code.bin (lift_boot.sh) GTA's decrypted code sections
