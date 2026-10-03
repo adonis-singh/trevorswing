@@ -3,6 +3,7 @@
 #include <cfloat>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "msm2/zip_target.h"
 #include "perks.h"
 #include "ported.h"
+#include "scaledledge_base.h"
 #include "zip.h"
 
 namespace msm2host {
@@ -70,6 +72,76 @@ private:
     bool dismount_, overLedge_;
 };
 
+// ---- the landing vf28: FallLanding 0x12d3d70 with its landed step 0x12d4b40, JumpLanding 0x12ea100
+
+// [cache+0x128] +0x68, the ground slingshot aim: 0 in the air (as CheckEnv::HunterF68).
+constexpr int32_t kNoSlingshotAim = 0;
+
+// Every state request is accepted.
+class LandingCalls final : public LandingEnv {
+public:
+    LandingCalls(const AirFrame& f, AirHooks& h, const TransitionManager& tm, const msm2::animgraph::Graph& g,
+                 float timeInState, float diveImpactTime)
+        : f_(f), h_(h), tm_(tm), g_(g), timeInState_(timeInState), diveImpactTime_(diveImpactTime) {
+        xf_.m = f.xf;
+        xf_.scale = {1, 1, 1};
+    }
+
+    std::optional<LandRequest> request;
+    bool perch = false;
+
+    // The local bounds sphere (+0x40) is read only by the dive impact.
+    const ActorTransformBounds* Transform() override { return &xf_; }
+    void Stick(Vec3* dir, float* mag) override {
+        *dir = f_.stickMag > 0 ? f_.stickDir : row(f_.xf, 2);
+        *mag = f_.stickMag;
+    }
+    int32_t TrackerMode() override { return msm2::tracker::JumpState(*f_.tracker); }
+    float TimeInState() override { return timeInState_; }
+    float DiveHardLandTime() override { return diveImpactTime_; }
+    bool HasCache1c0() override { return false; }  // null on every recorded frame (perch-issue-1)
+    float RunLandMaxFall() override { unhosted("0x144c000 run-landing limit (read with [cache+0x1c0])"); }
+    const msm2::state::MoverStandard& Mover() override {
+        return *reinterpret_cast<const msm2::state::MoverStandard*>(f_.mover);
+    }
+    uint32_t TmF7c0() override { return tm_.f7c0; }
+    uint8_t TmF800() override { return tm_.f800 & 1; }
+    bool Tm1138750() override { return false; }  // the WAM [tm+0x658] state machine: no combat in the host
+    const int32_t* Lock128F68() override { return &kNoSlingshotAim; }
+    bool RequestRollLand(const AnimMotionData& d) override { return request = LandRequest{d, transform_}, true; }
+    bool RequestJumpLand(const JumpLandData& d) override { return request = LandRequest{d, transform_}, true; }
+    bool RequestJumpLandIdle(const JumpLandIdleData& d) override {
+        return request = LandRequest{d, transform_}, true;
+    }
+    void SetTransform(const Mat4& m) override { xf_.m = m, transform_ = m; }
+    void LandAnimEvent() override {}
+    bool PerchLanding() override { return perch = h_.perch(true); }
+    bool ProcessorVf27() override { return false; }  // 0x1221080 in every jump processor but Fall's
+    uint32_t ParkourClip(uint32_t field) override {
+        const msm2::animgraph::Instance* in = g_.Current(0);
+        SprintMountEvent e;
+        if (!in || !TransitionEvent(g_, *in, &e)) return 0;
+        return field == 0x144 ? e.clipExit : e.clipIdle;
+    }
+    bool HasTracker() override { return true; }
+    // STAND-IN: the dive impact query 0x3409f30 knocks back MSM2 actors near the landing; GTA's peds do not react.
+    void DiveImpact(const msm2::Vec4&) override {}
+    bool TrackerPredicting() override { return false; }  // as the swing's LandingEnabled
+    void TrackerPredictReset() override { unhosted("0xf2f010 tracker prediction reset (0xf30f70 is false)"); }
+    void CameraLand() override { h_.cameraSettle(LandCameraSettle(f_.camera)); }
+    void LandedEvent() override {}
+    void FallDistanceStat(float) override {}
+
+private:
+    const AirFrame& f_;
+    AirHooks& h_;
+    const TransitionManager& tm_;
+    const msm2::animgraph::Graph& g_;
+    float timeInState_, diveImpactTime_;
+    ActorTransformBounds xf_{};
+    std::optional<Mat4> transform_;
+};
+
 // ---- CheckTransitions (AirExitEnv) and TransitionSwing (SwingStartEnv)
 
 class CheckEnv final : public AirExitEnv, public SwingStartEnv {
@@ -86,6 +158,7 @@ public:
     }
 
     AirDriver::Result result = AirDriver::Result::None;
+    std::function<AirDriver::Result()> land;  // AirDriver::land on this frame
     TransitionManager* tm = nullptr;
     HostAirTrick* trick = nullptr;
     float heroGravity = 0;
@@ -132,7 +205,7 @@ public:
         return JumpVf27(d_, env);
     }
     bool Landing() override {
-        result = AirDriver::Result::Land;
+        result = land();
         return true;
     }
     bool Vf29() override {
@@ -212,7 +285,7 @@ public:
     }
     bool Jump(const SwingJumpData&) override { return false; }
     bool Tm6d0() override {
-        if (!h_.perch()) return false;
+        if (!h_.perch(false)) return false;
         result = AirDriver::Result::Perch;
         return true;
     }
@@ -818,7 +891,7 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSAIR014", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
+    if (std::memcmp(magic, "TSAIR015", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
     auto t = std::make_unique<AirTuning>();
     for (AirTuning::Kind* k :
          {&t->swingJump, &t->jump, &t->fall, &t->launchJump, &t->pointLaunchJump, &t->airTrick, &t->wallJump,
@@ -856,6 +929,7 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     take(&t->sprintMomentum, sizeof t->sprintMomentum);
     take(&t->sprintAngleMax, 4);
     take(&t->sprintMoveStart, 4);
+    take(&t->diveImpactTime, 4);
     take(t->mover, sizeof t->mover);
     if (o != b.size()) throw std::runtime_error("trailing bytes in air tuning file " + path);
     loadAirDive(path.substr(0, path.rfind('.')) + ".tad", t->airDive);
@@ -1155,13 +1229,15 @@ void AirDriver::enterWindup(const AirFrame& f) {
 // STAND-IN for HeroStateMeleeAirLocal CheckTransitions 0x1244950, whose next move comes from the WAM combo step
 // (0x119fb80 / 0x11a0420 over the move window): the kick once the windup is kWindupTime old with melee still held
 // (the 14 recorded no-target kicks start 0.200..0.252 s in), Fall when melee is no longer held; the landing check
-// is the driver's vf26 / vf28 (0x1244cd4).
+// is the driver's vf26 / vf28 (0x1244cd4), JumpLanding here: the vf28 0x1245e80 first tries TM +0x68 TransitionIdle
+// once the driver's +0x278 time has passed.
 AirDriver::Result AirDriver::checkWindup(const AirFrame& f, AirHooks& hooks) {
     static constexpr double kWindupTime = 0.2;
     if (hooks.grounded()) {
         windup_ = false;
+        const Result r = land(f, hooks);
         leaveFall(kStateOther, nullptr, f);
-        return Result::Land;
+        return r;
     }
     if (f.now - as<msm2::state::AirDriver>().enterTime < kWindupTime) return Result::None;
     windup_ = false;
@@ -1257,6 +1333,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
                  *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph().Current(0));
     env.tm = &tm_;
     env.clk = &clk;
+    env.land = [&] { return land(f, hooks); };
     env.dive = &t_.airDive;
     env.trick = &trick_;
     env.heroGravity = heroGravity_;
@@ -1300,6 +1377,20 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     if (r != Result::None) leaveFall(r == Result::LedgeCrest ? kStateJumpOverLedge : kStateOther, nullptr, f);
     if (env.swing) hooks.startSwing(*env.swing);
     return r;
+}
+
+AirDriver::Result AirDriver::land(const AirFrame& f, AirHooks& hooks) {
+    LandingCalls env(f, hooks, tm_, anim_.heroGraph(), static_cast<float>(f.now - as<JumpLocal>().enterTime),
+                     t_.diveImpactTime);
+    // The transition data type ids are unread by the landing states' OnEnters.
+    const LandGlobals g{0, 0, 0, t_.stickMin};
+    const bool landed = fall_ ? FallLanding(as<JumpLocal>(), *reinterpret_cast<FallLocalTail*>(drv_ + 0x3a0),
+                                            *reinterpret_cast<const FallProc*>(proc_), g, env)
+                              : JumpLanding(as<JumpLocal>(), g, env);
+    if (!landed) throw std::logic_error("air: the landing vf28 refused with every request accepted");
+    if (env.perch) return Result::Perch;
+    landing_ = *env.request;
+    return Result::Land;
 }
 
 void AirDriver::tmUpdate(float dt, double now, uint8_t mover716, bool airborne) {
@@ -1350,6 +1441,7 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
                   *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph().Current(0));
     jump.tm = &tm_;
     jump.clk = &clk;
+    jump.land = [&] { return land(f, hooks); };
     jump.dive = &t_.airDive;
     jump.trick = &trick_;
     jump.heroGravity = heroGravity_;

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/camera.h"
 #include "msm2/state_air.h"
 #include "msm2/state_fall_proc.h"
 #include "msm2/state_idle.h"
@@ -146,6 +147,12 @@ struct LandingEnv {
   virtual void LandedEvent() = 0;  // 0x29ba730 + 0x2a3eea0(0xbb51c20, 0xb47a06a, handle, ...) + driver vf37 (+0x128)
   virtual void FallDistanceStat(float dist) = 0;  // 0x2d38870(stats component, id 'Fall_Distance_On_Land', dist, ...)
 };
+
+// HeroCameraManager 0x1062590(cm, name), the camera leveling after a landing (FallLanded's CameraLand, RollLand's
+// CameraTag): the TargetSettle description it gives 0x105fce0 for override slot 0, from the vf16 (vtable +0x80)
+// matrix: the flattened camera forward, rates scaled by the forward's pitch. The debug name (+0x38) is left 0;
+// 0x105fa00 does not keep it.
+camera::CameraSettleDesc LandCameraSettle(const Mat4& camera);
 
 // HeroStateFallLocal vf28 0x12d3d70. True when a landing state accepted (after the landed step).
 bool FallLanding(JumpLocal& d, FallLocalTail& t, const FallProc& p, const LandGlobals& g, LandingEnv& env);

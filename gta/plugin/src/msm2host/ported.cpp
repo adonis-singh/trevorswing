@@ -1162,7 +1162,8 @@ private:
     bool freeRun(const Vec3& fwd, bool apex) override {
         return mount_.transitionFreeRun(false, &fwd, 0.785398f, true, apex);
     }
-    bool perch() override { return beam_.perchEntry(beamFrameIn(), zip_.nearPerchTarget(), false, beamHost_); }
+    bool perch(bool force) override { return beam_.perchEntry(beamFrameIn(), zip_.nearPerchTarget(), force, beamHost_); }
+    void cameraSettle(const msm2::camera::CameraSettleDesc& d) override { camera_.settleSlot(0, d, now_); }
     // TransitionLedgeGrab over the perch hunter ([cache+0x270]); the mount it calls for ledges at hand height is
     // HostMount's, whose SprintMount request then wins; TransitionWallRunLedge is HostWallRun's.
     bool ledgeGrab(uint32_t flags) override {
@@ -4366,7 +4367,7 @@ private:
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim) {
     if (!tuningPath.ends_with(".tst")) throw std::runtime_error("tuning path does not end in .tst: " + tuningPath);
-    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair14";
+    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair15";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct5", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",

@@ -86,6 +86,38 @@ JumpLandIdleData MakeJumpLandIdleData(uint32_t typeId) {
   return d;
 }
 
+camera::CameraSettleDesc LandCameraSettle(const Mat4& camera) {
+  const sf zero = 0.0f, one = 1.0f;
+  const sf fx = camera.r[2].x, fy = camera.r[2].y, fz = camera.r[2].z;
+  // Inlined (x, z) normalize; the raw components when both are 0.
+  sf x = fx, z = fz;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(fz), zero), fabs_bits(fx));
+  if (m > zero) {
+    const sf inv = one / m;
+    const sf zs = inv * fz, xs = inv * fx;
+    const sf k = one / sqrt_ss(zs * zs + xs * xs);
+    x = k * xs;
+    z = k * zs;
+  }
+  // Inlined horizontal length of the forward, 0 when both components are 0.
+  const sf hm = fmax_sse(fabs_bits(fx), fabs_bits(fz));
+  const sf hinv = one / hm;
+  const sf hz = fz * hinv, hx = fx * hinv;
+  const sf h = zero < hm ? sqrt_ss(hz * hz + hx * hx) * hm : zero;
+  const sf s = fmax_sse(fabs_bits(sf(Atan2(float(fy), float(h))) * F(0xc2652ee0)) * F(0x3cb60b61), F(0x3ca3d70a));
+
+  camera::CameraSettleDesc d{};
+  d.dir = {float(x), 0.0f, float(z)};
+  d.acc = float(s * 1400.0f);
+  d.dec = d.vmax = float(s * 500.0f);
+  d.tolerance = 0.5f;
+  d.yaw_off_max = d.pitch_off_max = d.off_rate = 0.0f;
+  d.min_active = d.delay = d.timer = -1.0f;
+  d.flags = 0xc;
+  d.mode = 0;
+  return d;
+}
+
 bool FallLanding(JumpLocal& d, FallLocalTail& t, const FallProc& p, const LandGlobals& g, LandingEnv& env) {
   const ActorTransformBounds* xf = env.Transform();
   const float fall = float(sf(d.startY) - HeroY(xf));

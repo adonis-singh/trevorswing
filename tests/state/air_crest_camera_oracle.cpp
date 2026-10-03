@@ -1,8 +1,10 @@
-// Oracle test of the OverLedge OnEnter's camera request 0x12f4be0 (port/state/air_crest.cpp OverLedgeCameraSettle):
-// the original from Spider-Man2.exe with the HeroCameraManager vf16 (vtable +0x80) answering a random matrix and
+// Oracle test of the camera settle requests: the OverLedge OnEnter's 0x12f4be0 (port/state/air_crest.cpp
+// OverLedgeCameraSettle) and the landing's HeroCameraManager 0x1062590 (port/state/landing.cpp LandCameraSettle):
+// the originals from Spider-Man2.exe with the HeroCameraManager vf16 (vtable +0x80) answering a random matrix and
 // 0x105fce0 patched to a stub that keeps its arguments, against the port, on random camera matrices (finite rows,
 // forwards with zero horizontal part, and special values). Compares the slot, the camera manager pointer and the
-// description (+0x00..+0x38 and the mode +0x40); the debug name +0x38 must point at 'HeroStateZipJumpStartLocal'.
+// description (+0x00..+0x38 and the mode +0x40); the debug name +0x38 must point at 'HeroStateZipJumpStartLocal'
+// (0x12f4be0) or the name 0x1062590 was given ('HeroStateFallLocal').
 // Needs the game files.
 // Usage: state_air_crest_camera_oracle <recordings> <test set> [cases]
 #include <cmath>
@@ -11,6 +13,7 @@
 #include <cstring>
 
 #include "msm2/state_air_crest.h"
+#include "msm2/state_landing.h"
 #include "oracle.h"
 #include "recording.h"
 
@@ -144,7 +147,28 @@ int main(int argc, char** argv) {
     k.eq_bytes({g, 0x38}, {c.desc, 0x38}, "desc +0x00..+0x38", i);
     k.eq_bytes({g + 0x40, 4}, {c.desc + 0x40, 4}, "desc mode", i);
   }
-  std::fprintf(stderr, "0x12f4be0: %d orthonormal, %d forward straight up/down, %d tiny horizontal forward, %d special "
+  auto o_land = o.fn<MSABI void (*)(void*, const char*)>(0x1062590);
+  const char* fallName = &o.exe.ref<char>(0x5455048);
+  need(std::strcmp(fallName, "HeroStateFallLocal") == 0);
+  for (int i = 0; i < n; ++i) {
+    int kind;
+    c.m = RandomCamera(r, kind);
+    kinds[kind]++;
+    std::memset(c.desc, 0xcd, sizeof c.desc);
+    const int before = c.requests;
+    o_land(c.cam, fallName);
+    k.eq_u32(uint32_t(c.requests - before), 1, "0x1062590: 0x105fce0 calls", i);
+    k.eq_u32(uint32_t(c.cm == c.cam), 1, "0x1062590: 0x105fce0 camera manager", i);
+    k.eq_u32(uint32_t(c.slot), 0, "0x1062590: 0x105fce0 slot", i);
+    uint64_t gotName;
+    std::memcpy(&gotName, c.desc + 0x38, 8);
+    k.eq_u32(uint32_t(gotName == uint64_t(fallName)), 1, "0x1062590: desc debug name", i);
+    const camera::CameraSettleDesc got = LandCameraSettle(c.m);
+    const auto* g = reinterpret_cast<const uint8_t*>(&got);
+    k.eq_bytes({g, 0x38}, {c.desc, 0x38}, "0x1062590: desc +0x00..+0x38", i);
+    k.eq_bytes({g + 0x40, 4}, {c.desc + 0x40, 4}, "0x1062590: desc mode", i);
+  }
+  std::fprintf(stderr, "0x12f4be0 and 0x1062590: %d orthonormal, %d forward straight up/down, %d tiny horizontal forward, %d special "
                "components, %d random rows\n", kinds[0], kinds[1], kinds[2], kinds[3], kinds[4]);
   return k.report();
 }

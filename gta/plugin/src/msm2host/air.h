@@ -12,7 +12,9 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <variant>
 
 #include "msm2/abilities_dive.h"
 #include "msm2/ability_lock.h"
@@ -21,6 +23,7 @@
 #include "msm2/state_fall.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/state_ground_jump.h"
+#include "msm2/state_landing.h"
 #include "msm2/state_wall_attach_jump.h"
 #include "msm2/tracker.h"
 #include "msm2/tracker_fall.h"
@@ -93,8 +96,9 @@ struct AirTuning {
     msm2::state::GroundJumpSpeed standSpeed, sprintSpeed, parkourSpeed, perchSpeed;
     msm2::state::SprintMomentumConfig sprintMomentum;  // HeroTraversalConfig +0x1cc0 (SprintJumpMomentum)
     float sprintAngleMax, sprintMoveStart;              // +0x1cd0, +0x1cd4
+    float diveImpactTime;  // +0x1ce0 DiveImpact.DiveImpactTime: a longer dive lands hard (FallLanding)
     alignas(16) uint8_t mover[0x690];
-    // tools/airdive_tuning.py snapshot (.tad next to the .tsair14).
+    // tools/airdive_tuning.py snapshot (.tad next to the .tsair15).
     struct Dive {
         msm2::abilities::SwingFailDiveData cfg;  // HeroTraversalConfig +0x7b0
         uint32_t requestType;  // .data 0xb24286c
@@ -170,8 +174,11 @@ public:
     // HTM +0x308 TransitionFreeRun 0x1112f90(0, &fwd, 0.785398, 1, apex); true when HeroStateSprintMount was
     // requested.
     virtual bool freeRun(const Vec3& fwd, bool apex) = 0;
-    // HTM +0x6d0 TransitionPerch(0); true when HeroStatePerchEnter or HeroStateBeamIdle was entered.
-    virtual bool perch() = 0;
+    // HTM +0x6d0 TransitionPerch(force) (1 from the landing vf28); true when HeroStatePerchEnter or HeroStateBeamIdle
+    // was entered.
+    virtual bool perch(bool force) = 0;
+    // HeroCameraManager 0x105fce0(cm, &h, 0, d): override slot 0's TargetSettle (the landing's 0x1062590).
+    virtual void cameraSettle(const msm2::camera::CameraSettleDesc& d) = 0;
     // HTM +0x2b0 TransitionLedgeGrab 0x1110150(flags, actor); true when it requested HeroStateScaledAnimToLedge or the
     // mount it calls requested HeroStateSprintMount.
     virtual bool ledgeGrab(uint32_t flags) = 0;
@@ -279,6 +286,14 @@ protected:
     SwingAnim& anim_;
 };
 
+// The landing state the driver's vf28 (FallLanding 0x12d3d70 / JumpLanding 0x12ea100) requested: HeroStateRollLand
+// (HeroStateAnimMotion data), HeroStateJumpLand or HeroStateJumpLandIdle, and the actor matrix FallLanding set
+// (JumpLandIdle's turn to the driver's velocity).
+struct LandRequest {
+    std::variant<msm2::state::AnimMotionData, msm2::state::JumpLandData, msm2::state::JumpLandIdleData> data;
+    std::optional<Mat4> transform;
+};
+
 class AirDriver {
 public:
     enum class Result {
@@ -347,6 +362,8 @@ public:
     bool fall() const { return fall_; }
     // Processor vf28 0x12dce10: the landing predictor's time to land.
     float timeToLand() const { return msm2::state::JumpVf28(*reinterpret_cast<const msm2::state::FallProc*>(proc_)); }
+    // The landing of the last check() that returned Result::Land.
+    const LandRequest& landing() const { return landing_; }
 
 private:
     const msm2::state::AirDriver& drv() const { return *reinterpret_cast<const msm2::state::AirDriver*>(drv_); }
@@ -383,6 +400,8 @@ private:
     // HeroStateJumpBase vf13's mover write when a jump state is left; the HeroStateFall processor's OnExit when Fall
     // is left for state class `next` (fallproc.h), its image kept for the next Fall entry.
     void leaveFall(uint32_t next, const msm2::state::FallData* nextData, const AirFrame& f);
+    // The driver's vf28 on the landing frame: Result::Land with landing_, or Result::Perch (JumpLanding's TM +0x6d0).
+    Result land(const AirFrame& f, AirHooks& hooks);
 
     const AirTuning& t_;
     float heroGravity_;
@@ -413,6 +432,7 @@ private:
     alignas(16) uint8_t fallImage_[0x4e8];
     bool inFall_ = false;  // the Fall processor was entered and not exited
     bool inJump_ = false;  // a jump state's processor OnEnter mover writes ran and its vf13's did not
+    LandRequest landing_;
 };
 
 }  // namespace msm2host

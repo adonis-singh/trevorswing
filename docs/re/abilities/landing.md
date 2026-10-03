@@ -7,7 +7,8 @@ three states located. Phase 2 row 10 (ground locomotion), split with abilities (
 ## The landing choice
 
 HeroStateFallLocal and HeroStateJumpLocal pick the landing state in their check-transitions slot when the hero
-lands; today the host skips it (`air.cpp` `Landing()` returns Result::Land and GTA takes the ground).
+lands. The host runs it (`air.cpp` `AirDriver::land`, the env `LandingCalls`) and keeps the chosen state's data
+in `AirDriver::landing()`.
 
 HeroStateFallLocal 0x12d3d70 (`FallLanding`):
 
@@ -75,5 +76,5 @@ port/state/anim_motion.cpp, checked by state_anim_motion_oracle (0 mismatches).
 ## Next
 
 The replays state_jump_land / state_jump_land_idle run on recordings with the 22:30 land_states.spec; RollLand's
-(rl_dcheck) once a set has RollLand landings. Hosting: FallLanding / JumpLanding in place of air.cpp's Result::Land
-once Idle/Run are hosted.
+(rl_dcheck) once a set has RollLand landings. Hosting: JumpLandIdle, Idle and RollLand in
+`gta/plugin/src/msm2host/ground.{h,cpp}` (HostGround); JumpLand once Run is hosted (HostRun).

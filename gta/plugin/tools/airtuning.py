@@ -4,10 +4,10 @@ dumps). Per hosted jump type the host starts each state from the driver and tran
 state's first OnEnter, and answers the config calls with what MSM2 returned in that state.
 
   airtuning.py <out> <session>...   each part from the first listed session that has it; one process per session
-  e.g. data/gta/tuning/high_swings.tsair14 testset/high_swings testset/falls_landings testset/point_launch
+  e.g. data/gta/tuning/high_swings.tsair15 testset/high_swings testset/falls_landings testset/point_launch
   testset/air_tricks dev/ground_jump testset/swing_jump_chain (dev/ground_jump has the HeroTraversalConfig dump)
 
-File (little endian): "TSAIR014", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
+File (little endian): "TSAIR015", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
 HeroStateJumpLocal_OnEnter), Fall (type 0xb, HeroStateFallLocal_OnEnter), the web zip's exit jump (SwingJump
 type 0x12), the point launch's jump (Jump type 0x2c, testset/point_launch), the air trick (HeroStateAirTrick2Local
 type 0x38, testset/air_tricks; its OnEnter 0x12c3ba0 calls HeroStateJumpLocal_OnEnter), the wall jump (Jump type 0x14,
@@ -54,7 +54,8 @@ TAIL_CFG = [(0x1aa8, 4),                             # DiveJumpSpeed RunSpeedMax
             (0x1968, 4), (0x1980, 8),                # SprintJumpSpeed RunSpeedMaxMax, Min/MaxLaunchSpeed
             (0x19b8, 4), (0x19d0, 8),                # ParkourLaunchJumpSpeed RunSpeedMaxMax, Min/MaxLaunchSpeed
             (0x1af8, 4), (0x1b10, 8),                # PerchJumpSpeed RunSpeedMaxMax, Min/MaxLaunchSpeed
-            (0x1cc0, 0x18)]                          # SprintJumpMomentum BuildSpeed .. JumpValueMax
+            (0x1cc0, 0x18),                          # SprintJumpMomentum BuildSpeed .. JumpValueMax
+            (0x1ce0, 4)]                             # DiveImpact.DiveImpactTime (FallLanding's dive hard landing)
 # (type, OnEnter hook, driver vtable RVA)
 KINDS = [(0x11, "HeroStateJumpLocal_OnEnter", 0x5462ca8), (0, "HeroStateJumpLocal_OnEnter", 0x5446e00),
          (0xb, "HeroStateFallLocal_OnEnter", 0x5454e08), (0x12, "HeroStateJumpLocal_OnEnter", 0x5462ca8),
@@ -179,7 +180,7 @@ def main():
         sys.exit(f"not in these sessions: {missing}")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAIR014")
+        f.write(b"TSAIR015")
         for t, _, _ in KINDS:
             drv, data = entry[t]
             f.write(drv + data + cfgblock[t])
