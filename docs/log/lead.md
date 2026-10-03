@@ -789,3 +789,38 @@ Renderer confirms NativeWeb first/static spline only; prior spline/knots/cones r
 Next Game milestone is simulation-owned native SuitPose: installed PhysicsConfig and
 ModelsPlaced creation gravity, per-step current/prior matrices even with skipped renders.
 Gravity/Wind messages and bit2 mirror must use actual hosted producers, not inferred values.
+
+2026-10-03 23:20 — Game simulation-owned suit poses and real cape
+
+Game constructs SuitPose once from its actual native rig/ready entity pose/actor,installed
+animgraph::HeroActor PhysicsConfig and native ModelsPlaced creation gravity. It advances
+once every simulation step (headless and skipped-render rows included), preserves prior
+part output and resets ownership on hero/suit changes. NativeCharacter.suit feeds the
+renderer after engine-render removed its private binding/pose history. Unhosted per-step
+Gravity/Wind messages stay absent; cloth_controls_available is explicitly0. Actor is not a
+mirror matrix: native Flip uses thread-static Euler{0,pi_bits40490fdb,0},anim-blend confirms
+all installed skin bools omit/default0. Normal Game parts require no guessed mirror.
+
+Shared961e7dc2c Linux/WindowsPASS. Default Peter/Miles each1280rows,1279playing,3parts,
+3837actual part rows/3834 prior-hash chains0; every previous motion/playback cell unchanged.
+Actual37PNG each preserves all3837part hashes versus headless and everyPNG byte-identical
+to previous53da4a616. Viewed12-frame suit-render/sheet.jpg: native jump,web swing,landing,
+Idle unchanged. Default suits have0cloth parts/tasks; this is part-pipeline evidence only.
+A test runner initially reused the former web-feed output path; moved the new961 artifacts
+to suit-default with explicit artifact_moved_to metadata and restored53web-feed from the
+same pinned command. Older render/physics provenance is retained; future runs name outputs.
+
+Scripted --suit-choice FILE reuses the existing native menu LoadSuitChoice/ResolveSuit;
+missing/duplicate/wrong-hero/unknown-suit4guardsPASS. It never changes SDL menu preferences.
+Cached authored progression names SUIT_ARACH_KNIGHT; runtime resolves it from the install.
+Sharedee5ba016d Linux/WindowsPASS. Actual Arachnight same unseeded1280-row script runs1
+cloth part/1287native tasks (creation warmup included),3834 prior-hash chains0,1279playing,
+finite motion and every previous gameplay/playback cell unchanged. Controls unavailable0.
+Actual37PNG native render leaves every3837part hash identical to headless;body/web positive
+draws on shown rows,Vulkan clean. Viewed12-frame suit-cloth-render/sheet.jpg: cape folds on
+ascending jump and apex,swings over the plaza,flips with SwingJump,rolls after landing then
+settles atIdle. No matching MSM2 reference/Feel/READY claim. Game-only body pipeline complete;
+native Gravity/Wind producers,actor/entity/world/voice and acceptance remain pending.
+Logs game-loop/{suit-headcheck,suit-default-check,suit-render-check,suit-choice-headcheck,
+suit-cloth-check,suit-cloth-render-check}.log;choice guards.json,actual argv/exe/pad/choice
+hashes,per-part hashes and checks preserve the source. No private whole-tree build.

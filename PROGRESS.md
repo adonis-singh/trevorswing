@@ -1139,6 +1139,22 @@ unrendered rows. Viewed12-frame game-loop/web-render/sheet.jpg: both jump, swing
 dark web, land, then Idle. No MSM2 reference or Feel/READY claim. Cloth simulation feed,
 previous web spline/knots/cones, full world and matching traversal acceptance remain open.
 
+## 2026-10-03 23:20 (lead) Game-owned suit poses and native cape simulation
+
+Shared961e7dc2c/ee5ba016d Linux/WindowsPASS: Game owns native SuitPose and advances ordered
+part current/prior matrices every simulation step, including skipped renders. Renderer now
+consumes those cloth-modified matrices and retains GPU resources; hero/suit changes release
+old simulation state. Compact native_parts.csv records actual paths/assets/joint counts and
+current/prior matrix hashes. Default Peter/Miles1280 rows each3834 prior chains pass; all74
+sampled PNGs byte-identical to the earlier render. Viewed12-frame suit-render/sheet.jpg.
+Saved-choice CLI reuses the native suit menu format;4 malformed/mismatched choice guardsPASS.
+Actual Arachnight1280 rows/37 PNGs:1279playing,one cloth part/1287 native tasks including
+creation warmup,3834 prior chains0,part hashes identical headless/render,prior motion and
+playback unchanged,Vulkan clean. Viewed12-frame suit-cloth-render/sheet.jpg: cape folds
+through jump,web swing,rolling landing andIdle. Runtime gravity/wind controls are unavailable,
+explicitly logged0; no fabricated mirror/actor/controller values. Matching MSM2 reference,
+full native actor/world/voice and user acceptance remain open; no READY.
+
 ## 2026-10-03 21:46 (engine-render) Actual upload commands and GPU completion
 
 5014b6d52:64 DIRECT/COMPUTE buffer uploads1,048,396words0; held actual GPU verifies busy reset/timeout and client-release lifetimes. Buffer BDA9,450,837words0 retained. Native12-frame PNGs exact,Vulkan clean; viewed `native-scene/queue/sheet.jpg`:Peter/Miles crouch/raise arm above sunny/dusk roof,roll intact. Native COM/allocator/event integration remains ambient-owned; monotonic upload signals only, no boot return/Feel. Logs `data/scratch/engine-render/buffer/queue{,-detail}.log`, `native-scene/queue.log`.

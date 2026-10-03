@@ -25,7 +25,7 @@ traversal flags: `ForceBlackWebs` (3 suits, e.g. SUIT_BLACK), `ForceTentacleTrav
 have no name text, the menu shows their `Icon`. Icons are named as the source `.png` or as the `.texture`; the
 built asset is always the `.texture` (`Suit::icon` holds that); tse::SuitMenu decodes mip 0 (BC7, BC1 or RGBA8) with
 bcdec.h for SDL. All 264 decode in suit_menu_test. `msm2::SuitChoice` is the active hero and each hero's suit and variant;
-`LoadSuitChoice`/`SaveSuitChoice` keep it in a text file between runs.
+`LoadSuitChoice`/`SaveSuitChoice` keep it in a text file between runs. Scripted `tse_game --suit-choice FILE` reads the same file without changing the live menu preference. Its selected hero must agree with an explicit `--hero`; the native catalogue validates suit and variant names. Game owns each selected suit's per-step current/prior part poses and cloth, and resets them on hero/suit changes. `native_parts.csv` records the actual part assets and matrix hashes; runtime gravity/wind message hosting remains pending.
 tests/assets/msm2_suits_test checks the counts above, resolves all 264 suit/variant looks, finds every suit's name
 text and round-trips a choice.
 
