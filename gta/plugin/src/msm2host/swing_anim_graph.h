@@ -52,8 +52,8 @@ uint64_t WebLineRopeOf(const msm2::animgraph::ClipEvent& e);
 class GraphSwingAnim final : public SwingAnim, public TrickAnim {
 public:
     // dir: data/anim/graph (<hero>.tsag from anim/graph_data.py, <hero>_clips.tsv from anim/bake_classes.py,
-    // swinganims.tsal from anim/swing_anim_list.py, <hero>_root.tsr from anim/bake_root.py); msm2Dir: the MSM2
-    // install, whose hero model (rig) and animsets the graph's pose commands run on; hero: "peter" or "miles".
+    // swinganims.tsal from anim/swing_anim_list.py); msm2Dir: the MSM2 install, whose hero model (rig) and animsets
+    // the graph's pose and root motion commands run on; hero: "peter" or "miles".
     GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero);
     // A new hero graph and swing-anim selection state, as at construction. Every traversal entry starts from one: GTA
     // ran no hero graph since the last exit, and a layer left playing would clock the entry's request in sync with it.
@@ -141,7 +141,6 @@ private:
     msm2::animgraph::Graph graph_;
     std::vector<msm2::animgraph::Graph::Event> events_;
     std::unordered_map<uint32_t, Baked> baked_;
-    msm2::animgraph::RootTracks roots_;  // <hero>_root.tsr
     msm2::assets::Archives archives_;
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;

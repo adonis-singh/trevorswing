@@ -11,6 +11,7 @@ void ops_blend_insert([[maybe_unused]] const std::vector<In>& ins, [[maybe_unuse
   OPI(0, 15, F, blend_ps, F, F);
   OPI(0, 255, I, blend_epi16, I, I);
   OP(F, blendv_ps, F, F, F);
+  OP(D, blendv_pd, D, D, D);
   OP(I, blendv_epi8, I, I, I);
   OP(I, shuffle_epi8, I, I);
   OPI(0, 255, F, insert_ps, F, F);

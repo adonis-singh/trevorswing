@@ -12,7 +12,7 @@
 // Queries on an instance whose duration depends on something not ported (a random choice, a nested class) are
 // counted apart ("approx").
 // Root deltas (RootDelta 0x28cbdd0, anim_root) of hero classes are compared with Graph::RootMotion on the
-// dumped instance (class, tags, node blob), within tolerances; the dumped instance's sync window (+0x3d0) is
+// dumped instance (class, tags, node blob), 28 bytes bit-exact; the dumped instance's sync window (+0x3d0) is
 // compared with the port's live instance of that class on its layer.
 // Anim events: the port's LayerEvents of each advance against the handler calls of the next frame. The trick
 // processor's (at_evon/at_evoff/at_evfall, in its at_check frames) are keyed by type, generation frame (event
@@ -24,8 +24,8 @@
 // The fall's 0x28cc1a0 lookups (found or not) are compared with Graph::CurrentOf on layers with a seen request. Its
 // tag writes to a new 0x28ce180 instance (0x28f3b50 then 0x28d7b40) must target that instance's own tag set and are
 // replayed with Graph::SetInstanceTag; the event times 0x3257000 then reads from that instance must match.
-// Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, <hero>_root.tsr from anim/bake_root.py, the hero's
-// rig and clips from the install in ~/Games/MSM2; hero from the session's session.json.
+// Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, the hero's rig and clips from the install in
+// ~/Games/MSM2; hero from the session's session.json.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -143,7 +143,7 @@ struct Stats {
   Count window, windowApprox;
   Count trick;               // trick handler events, each recorded or port event once
   Count fallMode;            // fall mode events, counted per generation frame
-  Count root;                // 0x28cbdd0 root deltas of the hero's motion warp, within kRootTolT / kRootTolQ
+  Count root;                // 0x28cbdd0 root deltas of the hero's motion warp, bit-exact
   Count findLayer;           // 0x28cc1a0 found / not found, on layers with a seen request
   Count instanceTag;         // 0x28f3b50 targets and 0x3257000 times on the retagged 0x28ce180 instance
   uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0, rootUnknown = 0, findLayerUnknown = 0;
@@ -155,9 +155,6 @@ struct Stats {
   Count jointEntity;
 };
 
-// Graph::RootMotion composes the clips' extracted root tracks (anim/bake_root.py), not the engine's executor.
-constexpr float kRootTolT = 1e-3f;  // m, per axis
-constexpr float kRootTolQ = 1e-6f;  // per component, q or -q (the rotations are not unit: 0x31233f0 keeps |q|)
 
 // The graph's tags replaced by an instance's tag set (instance +0x58: u16 flags, u16 count, at +0xc count x
 // {u32 key, u32 value} sorted by key).
@@ -231,7 +228,6 @@ int main(int, char** argv) {
   for (auto& d : ts::testset(argv[1], argv[2])) dirs.push_back(d);
   std::filesystem::path graphDir = std::filesystem::path(argv[1]) / ".." / "anim" / "graph";
   std::map<std::string, std::shared_ptr<const Data>> data;
-  std::map<std::string, RootTracks> roots;
   const assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
   std::map<std::string, std::unique_ptr<pose::Rig>> rigs;
   std::map<std::string, std::unique_ptr<Clips>> clips;
@@ -240,7 +236,6 @@ int main(int, char** argv) {
     const std::vector<std::string> stack = Animsets(hero);
     clips.emplace(hero, std::make_unique<Clips>(archives, stack));
     data[hero] = Data::Load((graphDir / (std::string(hero) + ".tsag")).string());
-    roots.emplace(hero, RootTracks::Load((graphDir / (std::string(hero) + "_root.tsr")).string()));
   }
 
   const std::set<std::string> kGraphCalls = {"anim_request", "anim_setvar", "anim_setvari", "anim_setrate",
@@ -261,7 +256,6 @@ int main(int, char** argv) {
     if (!rec.hook_by_name("anim_request") || !rec.hook_by_name("anim_ltime")) continue;
     std::string hero = SessionHero(dir);
     const Data& d = *data[hero];
-    const RootTracks& rt = roots.at(hero);
     const pose::Rig& rig = *rigs.at(hero);
     const Clips& heroClips = *clips.at(hero);
     std::map<uint64_t, std::pair<Instance, const ts::CallRecord*>> pendingRoot;  // seq -> (recorded instance, pre)
@@ -419,16 +413,14 @@ int main(int, char** argv) {
         pendingRoot.erase(pr);
         std::span<const uint8_t> out(dump(rec, r, "d")->data);
         const float t0 = regs(rec, pre)->xmm_f(3), t1 = ts::at<float>(std::span<const uint8_t>(dump(rec, pre, "stk")->data), 0x28);
-        const Graph::RootPose p = g.RootMotion(in, t0, t1, [&](uint32_t key, float time) { return rt.At(d, key, time); });
+        const Graph::RootPose p = g.RootMotion(in, t0, t1, heroClips);
         const Quat q = ts::at<Quat>(out, 4);
         const Vec3 t = ts::at<Vec3>(out, 0x14);
         const float et = std::max({std::fabs(p.t.x - t.x), std::fabs(p.t.y - t.y), std::fabs(p.t.z - t.z)});
-        const float same = std::max({std::fabs(p.q.x - q.x), std::fabs(p.q.y - q.y), std::fabs(p.q.z - q.z), std::fabs(p.q.w - q.w)});
-        const float flip = std::max({std::fabs(p.q.x + q.x), std::fabs(p.q.y + q.y), std::fabs(p.q.z + q.z), std::fabs(p.q.w + q.w)});
-        const float eq = std::min(same, flip);
+        const float eq = std::max({std::fabs(p.q.x - q.x), std::fabs(p.q.y - q.y), std::fabs(p.q.z - q.z), std::fabs(p.q.w - q.w)});
         ++s.root.checked;
         s.rootMaxT = std::max(s.rootMaxT, et), s.rootMaxQ = std::max(s.rootMaxQ, eq);
-        if (et > kRootTolT || eq > kRootTolQ) {
+        if (std::memcmp(&p.q, out.data() + 4, 16) != 0 || std::memcmp(&p.t, out.data() + 0x14, 12) != 0) {
           ++s.root.failed;
           if (printed++ < 8)
             std::fprintf(stderr,
@@ -746,7 +738,7 @@ int main(int, char** argv) {
   std::printf("animgraph: delivered trick events %s match (%llu failed); fall mode events %s (%llu failed)\n",
               total.trick.str().c_str(), (unsigned long long)total.trick.failed, total.fallMode.str().c_str(),
               (unsigned long long)total.fallMode.failed);
-  std::printf("animgraph: root deltas of hero classes %s within tolerance (max |dt| %g m, |dq| %g); %llu "
+  std::printf("animgraph: root deltas of hero classes %s bit-exact (max |dt| %g m, |dq| %g); %llu "
               "without instance and blob dumps\n",
               total.root.str().c_str(), total.rootMaxT, total.rootMaxQ, (unsigned long long)total.rootUnknown);
   std::printf("animgraph: 0x28da620 locator matrices from InstancePose %s bit-exact (%llu failed)\n",

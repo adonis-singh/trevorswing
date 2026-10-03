@@ -149,10 +149,18 @@ def is_entry(im, rva):
 
 def image_relative_table(im, seen, jmp, add, before):
     """Spider-Man2.exe's switch 'cmp I32, N; ja D; ...; mov R32, dword ptr [B + I*4 + tb]; add R, B; jmp R' with B
-    the image base (every 'lea B, [rip+d]' of the function points at the base; the entries are RVAs). Returns
-    jump_table's tuple, or None for another shape."""
+    the image base (every 'lea B, [rip+d]' of the function points at the base; the entries are RVAs), B optionally
+    restored from the stack between add and jmp (0x28b8da7). Returns jump_table's tuple, or None for another shape."""
     a = jmp.address - BASE
     jr = jmp.operands[0].reg
+    restore = []
+    if (add.mnemonic == "mov" and add.operands[0].type == x86.X86_OP_REG and add.operands[1].type == x86.X86_OP_MEM
+            and add.operands[1].mem.base == x86.X86_REG_RSP and GPR[add.reg_name(add.operands[0].reg)][0] != GPR[
+                jmp.reg_name(jr)][0]):
+        restore = [add]
+        add = before(add)
+        if not (add.operands and add.operands[1].type == x86.X86_OP_REG and add.operands[1].reg == restore[0].operands[0].reg):
+            return None
     if not (add.mnemonic == "add" and add.operands[0].type == x86.X86_OP_REG and add.operands[0].reg == jr
             and add.operands[1].type == x86.X86_OP_REG):
         return None
@@ -199,7 +207,7 @@ def image_relative_table(im, seen, jmp, add, before):
             and GPR[cmp.reg_name(cmp.operands[0].reg)][0] == index):
         raise SystemExit(f"indirect jump at 0x{a:x} (image-relative table without cmp I, N; ja)")
     cases = [(k, struct.unpack("<I", im.bytes(mm.disp + 4 * k, 4))[0]) for k in range(cmp.operands[1].imm + 1)]
-    return mov.address - BASE, mm.index, cases, [add, jmp], []
+    return mov.address - BASE, mm.index, cases, [add, *restore, jmp], restore
 
 
 def jump_table(im, seen, jmp, dispatch):
@@ -589,7 +597,7 @@ class Lifter:
                 self.out.append(f"L{a:x}:")
             if a in self.skip:
                 continue
-            self.out.append(f"    // {a:x}: {i.mnemonic} {i.op_str}")
+            self.out.append(f"    // {a:x}: {i.mnemonic} {i.op_str}".rstrip())
             if self.prog.executed is not None and a not in self.prog.executed:
                 self.emit(f"liftUnreached({a:#x});")
                 continue
@@ -603,7 +611,7 @@ class Lifter:
                     cases = " ".join(f"case {k}: g[{r}] = G({t:#x}ull); goto L{t:x};" for k, t in p[2])
                     self.emit(f"{{ uint64_t jtIndex = {x};")
                     for k in p[4]:
-                        self.out.append(f"    // {k.address - BASE:x}: {k.mnemonic} {k.op_str}")
+                        self.out.append(f"    // {k.address - BASE:x}: {k.mnemonic} {k.op_str}".rstrip())
                         self.one(k)
                     self.emit(f"switch (jtIndex) {{ {cases} default: liftBadTarget({a:#x}, jtIndex); }} }}")
                     continue
@@ -949,6 +957,11 @@ class Lifter:
             d, s, k = ops
             E(f"{self.xreg(d)} = simd::round_ss<{k.imm}>({self.xreg(d)}, {self.xsrc32(i, s)});")
             return
+        if m == "roundsd":
+            d, s, k = ops
+            E(f"{self.xreg(d)} = simd::castpd_ps(simd::round_sd<{k.imm}>(simd::castps_pd({self.xreg(d)}), "
+              f"simd::castps_pd({self.xsrc64(i, s)})));")
+            return
         if m in ("ucomiss", "comiss"):
             a, b = ops
             E(f"{{ simd::Flags f = simd::comi_ss({self.xreg(a)}, {self.xsrc32(i, b)});"
@@ -966,6 +979,8 @@ class Lifter:
             E(f"{self.xreg(d)} = simd::castpd_ps(simd::cvtss_sd(simd::castps_pd({self.xreg(d)}), {self.xsrc32(i, s)}));")
             return
         pd = {"addsd": "simd::add_sd", "subsd": "simd::sub_sd", "mulsd": "simd::mul_sd", "divsd": "simd::div_sd",
+              "minsd": "simd::min_sd", "maxsd": "simd::max_sd", "sqrtsd": "simd::sqrt_sd",
+              **{f"cmp{c}sd": f"simd::cmp{c}_sd" for c in ("eq", "lt", "le", "unord", "neq", "nlt", "nle", "ord")},
               "addpd": "simd::add_pd", "mulpd": "simd::mul_pd", "unpcklpd": "simd::unpacklo_pd"}
         if m in pd:
             d, s = ops
@@ -1339,6 +1354,11 @@ class Lifter:
         if m == "blendvps":
             d, a, b, k = ops
             E(f"{self.xreg(d)} = simd::blendv_ps({self.xreg(a)}, {self.xsrc128(i, b)}, {self.xreg(k)});")
+            return
+        if m == "blendvpd":
+            d, a, b, k = ops
+            E(f"{self.xreg(d)} = simd::castpd_ps(simd::blendv_pd(simd::castps_pd({self.xreg(a)}), "
+              f"simd::castps_pd({self.xsrc128(i, b)}), simd::castps_pd({self.xreg(k)})));")
             return
         if m == "broadcastss":
             d, s = ops

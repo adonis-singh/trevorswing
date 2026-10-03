@@ -186,6 +186,16 @@ inline uint32_t max32(uint32_t a, uint32_t b) {
   b = daz32(b);
   return bits<float>(a) > bits<float>(b) ? a : b;
 }
+inline uint64_t min64(uint64_t a, uint64_t b) {
+  a = daz64(a);
+  b = daz64(b);
+  return bits<double>(a) < bits<double>(b) ? a : b;
+}
+inline uint64_t max64(uint64_t a, uint64_t b) {
+  a = daz64(a);
+  b = daz64(b);
+  return bits<double>(a) > bits<double>(b) ? a : b;
+}
 inline uint32_t sqrt32(uint32_t a) {
   a = daz32(a);
   if (nan32(a)) return a | 0x00400000u;
@@ -280,6 +290,24 @@ inline uint32_t cmp32(uint32_t a, uint32_t b, Cmp c) {
     case kOrd: r = !un; break;
   }
   return r ? 0xffffffffu : 0;
+}
+inline uint64_t cmp64(uint64_t a, uint64_t b, Cmp c) {
+  a = daz64(a);
+  b = daz64(b);
+  const double x = bits<double>(a), y = bits<double>(b);
+  const bool un = nan64(a) || nan64(b);
+  bool r = false;
+  switch (c) {
+    case kEq: r = x == y; break;
+    case kLt: r = x < y; break;
+    case kLe: r = x <= y; break;
+    case kUnord: r = un; break;
+    case kNeq: r = !(x == y); break;
+    case kNlt: r = !(x < y); break;
+    case kNle: r = !(x <= y); break;
+    case kOrd: r = !un; break;
+  }
+  return r ? ~0ull : 0;
 }
 
 template <class F>
@@ -381,6 +409,8 @@ inline f64x2 add_sd(f64x2 a, f64x2 b) { return {{arith64(a.u[0], b.u[0], kAdd), 
 inline f64x2 sub_sd(f64x2 a, f64x2 b) { return {{arith64(a.u[0], b.u[0], kSub), a.u[1]}}; }
 inline f64x2 mul_sd(f64x2 a, f64x2 b) { return {{arith64(a.u[0], b.u[0], kMul), a.u[1]}}; }
 inline f64x2 div_sd(f64x2 a, f64x2 b) { return {{arith64(a.u[0], b.u[0], kDiv), a.u[1]}}; }
+inline f64x2 min_sd(f64x2 a, f64x2 b) { return {{min64(a.u[0], b.u[0]), a.u[1]}}; }
+inline f64x2 max_sd(f64x2 a, f64x2 b) { return {{max64(a.u[0], b.u[0]), a.u[1]}}; }
 template <int imm>
 inline f32x4 round_ps(f32x4 a) {
   return map1_ps(a, [](uint32_t x) { return round32(x, imm); });
@@ -401,7 +431,8 @@ inline f64x2 round_sd(f64x2 a, f64x2 b) {
   }                                                                                                            \
   inline f32x4 cmp##name##_ss(f32x4 a, f32x4 b) {                                                              \
     return map_ss(a, b, [](uint32_t x, uint32_t y) { return cmp32(x, y, c); });                                \
-  }
+  }                                                                                                            \
+  inline f64x2 cmp##name##_sd(f64x2 a, f64x2 b) { return {{cmp64(a.u[0], b.u[0], c), a.u[1]}}; }
 TSE_SIMD_CMP(eq, kEq)
 TSE_SIMD_CMP(lt, kLt)
 TSE_SIMD_CMP(le, kLe)
@@ -522,6 +553,9 @@ inline i32x4 blend_epi16(i32x4 a, i32x4 b) {
 inline f32x4 blendv_ps(f32x4 a, f32x4 b, f32x4 m) {
   return {{m.u[0] >> 31 ? b.u[0] : a.u[0], m.u[1] >> 31 ? b.u[1] : a.u[1], m.u[2] >> 31 ? b.u[2] : a.u[2],
            m.u[3] >> 31 ? b.u[3] : a.u[3]}};
+}
+inline f64x2 blendv_pd(f64x2 a, f64x2 b, f64x2 m) {
+  return {{m.u[0] >> 63 ? b.u[0] : a.u[0], m.u[1] >> 63 ? b.u[1] : a.u[1]}};
 }
 inline i32x4 blendv_epi8(i32x4 a, i32x4 b, i32x4 m) {
   i32x4 r;
@@ -852,6 +886,8 @@ TSE_SIMD_2(f32x4, min_ps, f32x4, f32x4)
 TSE_SIMD_2(f32x4, max_ps, f32x4, f32x4)
 TSE_SIMD_2(f32x4, min_ss, f32x4, f32x4)
 TSE_SIMD_2(f32x4, max_ss, f32x4, f32x4)
+TSE_SIMD_2(f64x2, min_sd, f64x2, f64x2)
+TSE_SIMD_2(f64x2, max_sd, f64x2, f64x2)
 TSE_SIMD_1(f32x4, sqrt_ps, f32x4)
 TSE_SIMD_1(f32x4, rcp_ps, f32x4)
 TSE_SIMD_1(f32x4, rsqrt_ps, f32x4)
@@ -865,7 +901,8 @@ TSE_SIMD_I2(f64x2, round_sd, f64x2, f64x2)
 
 #define TSE_SIMD_CMP(name)                    \
   TSE_SIMD_2(f32x4, cmp##name##_ps, f32x4, f32x4) \
-  TSE_SIMD_2(f32x4, cmp##name##_ss, f32x4, f32x4)
+  TSE_SIMD_2(f32x4, cmp##name##_ss, f32x4, f32x4) \
+  TSE_SIMD_2(f64x2, cmp##name##_sd, f64x2, f64x2)
 TSE_SIMD_CMP(eq)
 TSE_SIMD_CMP(lt)
 TSE_SIMD_CMP(le)
@@ -930,6 +967,7 @@ TSE_SIMD_I1(i32x4, shufflehi_epi16, i32x4)
 TSE_SIMD_I2(f32x4, blend_ps, f32x4, f32x4)
 TSE_SIMD_I2(i32x4, blend_epi16, i32x4, i32x4)
 TSE_SIMD_3(f32x4, blendv_ps, f32x4, f32x4, f32x4)
+TSE_SIMD_3(f64x2, blendv_pd, f64x2, f64x2, f64x2)
 TSE_SIMD_3(i32x4, blendv_epi8, i32x4, i32x4, i32x4)
 TSE_SIMD_2(i32x4, shuffle_epi8, i32x4, i32x4)
 TSE_SIMD_I2(f32x4, insert_ps, f32x4, f32x4)

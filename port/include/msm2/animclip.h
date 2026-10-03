@@ -35,6 +35,8 @@ class AnimClip {
   // them.
   std::span<const uint8_t> Header() const { return header_; }
   const uint8_t* BaseRecords() const { return base_.data(); }
+  // The root motion track (section 0xE08AA35F: u8 packing, u8 flags, u16 records, ...), empty when absent.
+  std::span<const uint8_t> Motion() const { return motion_; }
 
   // Pose at t seconds: out gets the joints rounded up to 4 (identity padding), mask one byte per out joint (0xff,
   // the clip's mask value, 0 for padding). A clip without joints gives none (0x28c5b40 writes only the index end).
@@ -53,6 +55,7 @@ class AnimClip {
   std::span<const uint8_t> header_;
   std::span<const uint32_t> hashes_;
   std::span<const uint8_t> base_;      // joints x 16 B, overrides x 32 B, masks x 4 B
+  std::span<const uint8_t> motion_;
   std::span<const uint32_t> offsets_;  // byte offset into the integer pose per channel
   std::span<const uint8_t> widths_;    // bits - 1 (low nibble), shift (high nibble)
   std::span<const uint8_t> stream_;

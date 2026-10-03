@@ -274,20 +274,15 @@ class Graph final : public anim::AnimGraph {
   // Every layer's LayerEvents, in layer order.
   std::vector<Event> Events() const;
   // Root motion of the instance between instance times t0 and t1, 0x28cbdd0: t0 = max(t0, 0); t1 = min(t1,
-  // duration - 1e-4), or both min(t0, duration - 1e-4) when |t0 - t1| <= 1e-4; then 0x28d79e0 (the instance's
-  // node commands over [t0, t1] in root mode 0x2936380). q is the rotation from t0 to t1, t the translation in the
-  // clip start frame. Over the clips' root tracks (sample(clip key, clip time) = root relative to the clip start):
-  // a clip node maps instance times to clip times as NodeEvents does and gives conj(R(c0)) R(c1), T(c1) - T(c0),
-  // a loop past the clip end adding the next lap; two-child blends combine with NodeEvents' blend factors
-  // (translations weighted, rotations as a normalised weighted sum, additive ops apply the second on top); mirror
-  // nodes reflect across their axis plane. Not the engine's executor (no sync tracks, clip offsets or bound clip
-  // phases).
+  // duration - 1e-4), or both min(t0, duration - 1e-4) when |t0 - t1| <= 1e-4; then 0x28d79e0: the instance's
+  // commands over [t0, t1] (EvaluateAt) into a 0x2000-byte buffer of stack depth 0x32, run by the root motion
+  // interpreter 0x2936380 (pose::RootMotion). q is the rotation from t0 to t1, t the translation in the clip start
+  // frame.
   struct RootPose {
     Quat q;
     Vec3 t;
   };
-  using RootSample = std::function<RootPose(uint32_t key, float time)>;
-  RootPose RootMotion(const Instance& in, float t0, float t1, const RootSample& sample) const;
+  RootPose RootMotion(const Instance& in, float t0, float t1, const Clips& clips) const;
   // 0x28da330: the instance alone at instance time t (FLT_MAX: its end), as 0x28da620 and the motion warp evaluate
   // it. 0x28db610 on a copy: durations without sync, the clock set to 0 .. min(t, duration - 1e-4), its pose
   // commands (0x28d75c0) into a 0x2000-byte buffer of stack depth 0x32 (header flag 0x20), run on the rig under
@@ -337,7 +332,6 @@ class Graph final : public anim::AnimGraph {
   std::unique_ptr<Instance> Make(const ClassDef& cls);  // 0x28d3aa0 instance init
   // frame: the window of the last clock (+0x3f0 to +0x3f4), else 0 to instance time `end`.
   bool NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const;
-  RootPose NodeMotion(const Instance& in, uint32_t off, float t0, float t1, const RootSample& sample) const;
   // A clip node's clip time at instance phase p after `loops` laps (0x28dddf0 without a bound phase).
   float ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p, uint16_t loops) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
@@ -356,26 +350,10 @@ class Graph final : public anim::AnimGraph {
   void ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const;  // 0x28dc900
   // 0x28d75c0's evaluation at the clocked phase: the nodes' sync records and, with emit, their pose commands.
   void Evaluate(Instance& in, uint32_t off, const Emit* emit) const;
+  // 0x28db610 on a copy of the instance: durations without sync (0x28d9da0), the clock set to t0 .. min(t,
+  // duration - 1e-4) (FLT_MAX: the end), its pose commands (0x28d75c0) into cmds.
+  void EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, const Clips& clips) const;
   const ClipDef* Resolve(const ClipDef& c, Instance& in) const;  // 0x28f87c0 / 0x28f70b0
-};
-
-// Clip root tracks (anim/bake_root.py, <hero>_root.tsr "TSROOT02"): per clip lookup key the root relative to the
-// clip start, one sample per clip frame, hero space.
-class RootTracks {
- public:
-  static RootTracks Load(const std::string& path);  // aborts on a bad file
-  bool Has(uint32_t key) const { return tracks_.count(key) != 0; }
-  // The root at clip time `time` (frame time * the clip's fps from d): 0x28b9150 slerps the rotation (QuatSlerp
-  // 0x31233f0, not normalised) and lerps the translation between the two frames around it.
-  Graph::RootPose At(const Data& d, uint32_t key, float time) const;
-
- private:
-  struct Track {
-    std::vector<Vec3> t;
-    std::vector<Quat> q;
-  };
-  const Track& Get(uint32_t key) const;
-  std::unordered_map<uint32_t, Track> tracks_;
 };
 
 }  // namespace msm2::animgraph

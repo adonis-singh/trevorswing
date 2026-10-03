@@ -89,7 +89,6 @@ msm2::tracker::SetFallModeEvent FallModeEventOf(const ag::ClipEvent& e) {
 GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero)
     : data_(ag::Data::Load(dir + "/" + hero + ".tsag")),
       graph_(data_, picker()),
-      roots_(ag::RootTracks::Load(dir + "/" + hero + "_root.tsr")),
       archives_(msm2Dir),
       rig_(archives_.Extract(ag::HeroModel(hero))),
       clips_(archives_, ag::Animsets(hero)),
@@ -184,8 +183,7 @@ uint64_t WebLineRopeOf(const ag::ClipEvent& e) {
 }
 
 ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0, float t1) const {
-    return graph_.RootMotion(in, t0, t1,
-                             [this](uint32_t key, float time) { return roots_.At(graph_.data(), key, time); });
+    return graph_.RootMotion(in, t0, t1, clips_);
 }
 
 msm2::Vec3 GraphSwingAnim::jointPosition(const ag::Instance& in, uint32_t hash) const {

@@ -187,8 +187,15 @@ Rig::Locator Rig::FindLocator(uint32_t hash) const {
 Clip::Clip(const assets::AnimClip& c) : clip(c) {
   const auto h = c.Header();
   if (!(c.flags & 1) || h[0x15] == 2) Fail("clip record of a codec other than the bit-packed one");
-  Put<uint32_t>(record + 0x30, c.flags);
+  const auto motion = c.Motion();
+  uint32_t flags = c.flags;
+  if (!motion.empty() && Get<uint16_t>(motion.data() + 2) != 0) flags |= 0x8000000;
+  if (flags & 0x10) flags |= 1u << 23;
+  Put<uint32_t>(record + 0x30, flags);
+  Put<uint16_t>(record + 0x34, c.frames);
+  Put<float>(record + 0x40, c.fps);
   Put<float>(record + 0x44, c.duration);
+  Put<uint64_t>(record + 0x68, uint64_t(motion.data()));
   Put<uint16_t>(record + 0x80, c.joints);
   Put<uint64_t>(record + 0x90, uint64_t(c.BaseRecords()));
   Put<uint16_t>(record + 0xc2, Get<uint16_t>(h.data() + 0x32));
@@ -241,6 +248,16 @@ Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent) {
   out.model.assign(model.begin() + 1, model.end());
   out.flags = Get<uint16_t>(local);
   return out;
+}
+
+Root RootMotion(const Commands& commands) {
+  if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");
+  alignas(16) uint8_t out[0x78] = {};
+  rootRun(out, commands.Data(), 2);
+  Root r;
+  std::memcpy(&r.q, out + 4, sizeof r.q);
+  std::memcpy(&r.t, out + 0x14, sizeof r.t);
+  return r;
 }
 
 Mat4 Pose::Joint(uint32_t hash) const {

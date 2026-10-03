@@ -2,7 +2,8 @@
 // clips, built by the exe's emitters and run by its AnimOps_Run 0x2921c50 (Spider-Man2.exe mapped in-process,
 // clips from its init 0x28b6a50, rig from 0x2afef60) against Commands + Run. Looping clips are sampled at t >= 0
 // (a negative frame of the modulo reads before the stream). Compares the local pose (joints,
-// mask, hashes, flags) and the model matrices word for word. Needs the game files.
+// mask, hashes, flags), model matrices and root motion (0x2936380, quaternion + translation) word for word.
+// Needs the game files.
 // Usage: pose_oracle [trees]
 #include <cmath>
 #include <cstdio>
@@ -33,6 +34,7 @@ using CmdEmpty = MSABI void* (*)(void* buf, uint16_t kind, uint8_t tag);
 using CmdFinish = MSABI void (*)(void* buf);
 using OpsRun = MSABI uint8_t (*)(void* model, void* local, void* skin, const void* cmd, const void* rig, void* p6,
                                  void* p7, uint32_t p8, void* entity, void* arena);
+using RootRun = MSABI void (*)(void* out, const void* cmd, uint32_t mode);
 
 // The scratch allocator 0x3132ba0 reads: base, capacity +8, mark +0xc, +0x10, minimum alignment +0x14, flags +0x18.
 struct Arena {
@@ -90,6 +92,7 @@ int main(int argc, char** argv) {
   const auto cmdEmpty = o.fn<CmdEmpty>(0x291fac0);
   const auto cmdFinish = o.fn<CmdFinish>(0x2920b00);
   const auto opsRun = o.fn<OpsRun>(0x2921c50);
+  const auto rootRun = o.fn<RootRun>(0x2936380);
   const std::string game = std::string(std::getenv("HOME")) + "/Games/MSM2";
   const msm2::assets::Archives archives(game);
   const msm2::assets::Dag dag(game);
@@ -212,6 +215,13 @@ int main(int argc, char** argv) {
     uint16_t flags;
     std::memcpy(&flags, localOut, 2);
     k.eq_u32(got.flags, flags, "flags", tree);
+    alignas(16) uint8_t root[0x78] = {};
+    rootRun(root, exeCmd.data(), 2);
+    const msm2::pose::Root gotRoot = msm2::pose::RootMotion(port);
+    k.eq_bytes(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&gotRoot.q), sizeof gotRoot.q),
+               std::span<const uint8_t>(root + 4, 16), "root rotation", tree);
+    k.eq_bytes(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&gotRoot.t), sizeof gotRoot.t),
+               std::span<const uint8_t>(root + 0x14, 12), "root translation", tree);
     ++ran;
     joints += n;
   }

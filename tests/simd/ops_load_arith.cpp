@@ -93,6 +93,8 @@ void ops_load_arith([[maybe_unused]] const std::vector<In>& ins, [[maybe_unused]
   OP(D, sub_sd, D, D);
   OP(D, mul_sd, D, D);
   OP(D, div_sd, D, D);
+  OP(D, min_sd, D, D);
+  OP(D, max_sd, D, D);
   OPI(0, 15, F, round_ps, F);
   OPI(0, 15, F, round_ss, F, F);
   OPI(0, 15, D, round_sd, D, D);

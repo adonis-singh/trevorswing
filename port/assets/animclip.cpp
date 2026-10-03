@@ -76,6 +76,7 @@ AnimClip::AnimClip(std::vector<uint8_t> asset) : asset_(std::move(asset)) {
   if (Get<uint32_t>(h + 0x44) != 0) Fail("second channel pass 0x28c4290 not ported");
   header_ = d.Section(0x9DF23F77);
   base_ = d.Find(0x2BB5BC8F);
+  motion_ = d.Find(0xE08AA35F);
   if (joints == 0) return;
 
   hashes_ = As<uint32_t>(d.Section(0xA3B26640), joints);

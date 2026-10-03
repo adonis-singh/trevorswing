@@ -57,8 +57,8 @@ public:
     virtual void tag(uint32_t key, uint32_t value) = 0;
     // The hero graph runtime (HostLaunch requests, probes and reads its instances and clip events).
     virtual msm2::animgraph::Graph& heroGraph() = 0;
-    // RootDelta 0x28cbdd0 of a heroGraph() instance between instance times t0 and t1 (Graph::RootMotion over the
-    // clips' root tracks). Throws on a clip with no root track.
+    // RootDelta 0x28cbdd0 of a heroGraph() instance between instance times t0 and t1 (Graph::RootMotion: the
+    // root motion interpreter 0x2936380 on the instance's commands).
     virtual msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                         float t1) const = 0;
     // Graph +0x538 record (rotation +0x53c, translation +0x54c): rootMotion over this frame's clock step of `in`, the

@@ -36,8 +36,9 @@ class Rig {
   alignas(16) uint8_t record_[0x50];
 };
 
-// A clip as the emitters and ops see it: 0x28b6a50's record (+0x30 flags, +0x44 duration, +0x80 joints, +0x90 base
-// records, +0xc2 header u16 +0x32, +0xc4 header byte +0x15), and the clip the sampler stubs run.
+// A clip as the emitters and ops see it: 0x28b6a50's record (+0x30 flags, with 0x8000000 when the motion track has
+// records and bit 23 for flag 0x10; u16 +0x34 frames, +0x40 fps, +0x44 duration, +0x68 the motion track, +0x80
+// joints, +0x90 base records, +0xc2 header u16 +0x32, +0xc4 header byte +0x15), and the clip the sampler stubs run.
 struct Clip {
   explicit Clip(const assets::AnimClip& clip);
   Clip(const Clip&) = delete;
@@ -100,5 +101,13 @@ struct Pose {
 // AnimOps_Run with the model matrices and the local pose out, no entity: commands finished, parent the matrix the
 // root's model matrix is relative to.
 Pose Run(const Commands& commands, const Rig& rig, const Matrix& parent);
+
+// 0x2936380(out, commands, 2): the root motion of the finished commands, from the clips' motion tracks (DAT1
+// 0xE08AA35F) blended as the commands blend the pose; out (0x78 bytes) +4 the rotation, +0x14 the translation.
+struct Root {
+  Quat q;
+  Vec3 t;
+};
+Root RootMotion(const Commands& commands);
 
 }  // namespace msm2::pose

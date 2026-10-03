@@ -24,6 +24,14 @@ void ops_cmp_cvt_logic([[maybe_unused]] const std::vector<In>& ins, [[maybe_unus
   OP(F, cmpnlt_ss, F, F);
   OP(F, cmpnle_ss, F, F);
   OP(F, cmpord_ss, F, F);
+  OP(D, cmpeq_sd, D, D);
+  OP(D, cmplt_sd, D, D);
+  OP(D, cmple_sd, D, D);
+  OP(D, cmpunord_sd, D, D);
+  OP(D, cmpneq_sd, D, D);
+  OP(D, cmpnlt_sd, D, D);
+  OP(D, cmpnle_sd, D, D);
+  OP(D, cmpord_sd, D, D);
 
   OP(F, cvtsi32_ss, F, int);
   OP(F, cvtsi64_ss, F, int64_t);
