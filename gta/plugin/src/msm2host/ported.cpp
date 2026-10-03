@@ -3825,9 +3825,9 @@ private:
         camSweeps_.world = world_;
         camWorld_.frame(cameraHero(dt_, xf_, Move::Swing), camera_);
         if (seedSwingCamera_) {
-            // SwingCam 0xf78e00 history: durations/angles, local base and FOV/Z/Y/X/pitch springs.
+            // SwingCam::Update 0xf74650 history: durations/angles, local base and FOV/Z/Y/X/pitch springs.
             // Layout provenance is camera_layout.h. Exclude object handles, pointers, world vectors,
-            // absolute sub_time, unknown/padding bytes and airborne world-space aim state.
+            // absolute sub_time, padding bytes and airborne world-space aim state.
             constexpr std::pair<size_t, size_t> ranges[] = {
                 {0xcc, 0x14}, {0x108, 4}, {0x124, 0x38}, {0x1d0, 0x50}, {0x230, 0x14},
                 {0x250, 5}, {0x258, 0x16}, {0x270, 0x18}, {0x2a0, 0x61}};

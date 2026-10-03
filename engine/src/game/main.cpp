@@ -28,9 +28,9 @@
 // at the GTA position (ped origin). As the GTA plugin's host does (gta/plugin/src/msm2host/host.cpp), on the ground
 // the ported traversal's ground jump check runs every frame and its jump hands the ped over (msm2host::makePorted,
 // tuning from gta/plugin/tools/tuning.py); in the air a fresh RT press does; grounded or cancelled hands it back. Writes <out_dir>/frames.csv and, every N
-// frames, <out_dir>/frames/NNNNN.png rendered from the active camera, with the player ped (<cache>/peds.tsc) at the
-// ped origin, turned to its heading, posed by the GTA host's clips (msm2host::AnimDriver, <cache>/clips.tsc) over its
-// rest pose, and <out_dir>/bones.csv with its bones' world positions on those frames. --cond sets the clock and
+// frames, <out_dir>/frames/NNNNN.png rendered from the active camera with the selected native hero/suit.
+// Native graph current/prior entity poses feed the renderer; native_pose.csv records that source.
+// --cond sets the clock and
 // weather as the harness's `time` and `weather` commands do in GTA; the ported clock, weather and wind
 // (tse::ambient::Ambient, tse::wind) then run every frame, on the player as GTA's code reads it (tse::GtaPlayer). --audio (an audiotool export, data/engine/audio/rel) runs GTA's ambient audio entity
 // (tse::audio::AmbientAudio) on the camera after them and writes the sounds it starts and drops to <out_dir>/ambient.csv.
@@ -141,6 +141,8 @@ int main(int argc, char** argv) {
         else if (k == "--seed-swing-camera") {
             if (hasSwingCamera) fatal("--seed-swing-camera: specified twice");
             if (v.size() != 2 * swingCamera.bytes.size()) fatal("--seed-swing-camera: want776 bytes of hex");
+            if (v.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+                fatal("--seed-swing-camera: invalid hex byte");
             for (size_t b = 0; b < swingCamera.bytes.size(); ++b) {
                 size_t used = 0;
                 const auto value = std::stoul(v.substr(2 * b, 2), &used, 16);
