@@ -260,7 +260,7 @@ def engine_sides(outdir: Path) -> tuple[dict, dict, int, int, dict]:
     """Use the recorded launch configuration, exact native seed and actual engine graph variables.
 
     Game's positions/camera/anchors are GTA axes; its graph.csv stores IEEE float bits with type 1.
-    Anim playback is the actual rendered adapter clip, not the graph class name.
+    Playback uses the logged native played class, or the actual clip on labeled legacy adapter traces.
     """
     invocation = json.loads((outdir / "invocation.json").read_text())
     if invocation.get("returncode") != 0:
@@ -331,8 +331,18 @@ def engine_sides(outdir: Path) -> tuple[dict, dict, int, int, dict]:
         norm = np.linalg.norm(forward)
         if not norm or not np.isfinite(eye).all() or not np.isfinite(forward).all():
             raise RuntimeError(f"invalid engine camera at row {s}")
-        clip = graph_trace.CELL.match(r["anim_clip"].lower()).group(1)
-        clip = re.sub(r"_f[0-9a-f]{8}$", "", clip)
+        if r.get("anim_dict") == "msm2_graph":
+            if not r.get("native_playback_class"):
+                raise RuntimeError(f"missing actual native playback class at row {s}")
+            played = int(r["native_playback_class"], 0)
+            if not 0 <= played <= 0xffffffff or bool(played) != (r["anim_playing"] == "1"):
+                raise RuntimeError(f"inconsistent native playback class/playing at row {s}")
+            clip = names[played] if played else ""
+            playback_source = "msm2_graph"
+        else:
+            clip = graph_trace.CELL.match(r["anim_clip"].lower()).group(1)
+            clip = re.sub(r"_f[0-9a-f]{8}$", "", clip)
+            playback_source = "gta_clip_adapter"
         g[s] = {"state": HOST_STATE[r["state"]] if r["state"] != "gta" else "gta", "pos": ho, "vel": hv,
                 "energy": hv @ hv / 2 + G * ho[2],
                 "rope": float(np.linalg.norm(np.array([float(r[k]) for k in ("ax", "ay", "az")]) - hp(s)))
@@ -340,7 +350,8 @@ def engine_sides(outdir: Path) -> tuple[dict, dict, int, int, dict]:
                 "cam_dist": float(np.linalg.norm(eye - hp(s) - [0, 0, 0.02])),
                 "cam_yaw": wrap(math.degrees(math.atan2(-forward[0], forward[1])) - cfg["spot"]["heading"]),
                 "cam_pitch": math.degrees(math.asin(np.clip(forward[2] / norm, -1, 1))),
-                "class": int(r["graph_class"], 16), "clip": clip, "vars": variables.get(s, {})}
+                "class": int(r["graph_class"], 16), "clip": clip, "vars": variables.get(s, {}),
+                "playback_source": playback_source}
         if s in graph:
             cls, var = graph[s]
             m[s] |= {"class": cls, "clip": names[cls], "vars": var, "grid": grid.get(cls, (0, 0))}
@@ -351,6 +362,7 @@ def engine_report(outdir: Path) -> dict:
     m, g, h, end, cfg = engine_sides(outdir)
     out = compare(m, g, h, end, cfg)
     out["source"] = "engine"
+    out["playback_sources"] = sorted({g[s]["playback_source"] for s in range(h, end)})
     out["diagnostic"] = True
     out["answers"] = []
     out["coverage_missing"] = [ch for ch in ("state", "class", "clip", "position", "height", "velocity", "energy",

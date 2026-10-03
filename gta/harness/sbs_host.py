@@ -1516,7 +1516,9 @@ def render_engine(directory: Path, out: Path | None) -> None:
     rows = {int(r["frame"]): r for r in csv.DictReader(open(directory / "frames.csv"))}
     if any(r.get("hero") != cfg["hero"] for s, r in rows.items() if s in ss):
         raise RuntimeError("rendered engine hero differs from the reference hero")
-    gt = {s: (*track[s][:3], f"{rows[s]['pose_source']}, clip {rows[s]['anim_clip']}") for s in ss}
+    gt = {s: (*track[s][:3], f"{rows[s]['pose_source']}, playback " +
+              (rows[s]["native_playback_class"] if rows[s].get("anim_dict") == "msm2_graph" else rows[s]["anim_clip"]))
+          for s in ss}
     out = out or directory / "sbs.mp4"
     out.parent.mkdir(parents=True, exist_ok=True)
     attach_label = "attach and tracker history" if cfg.get("seed_swing_tracker") else "attach"

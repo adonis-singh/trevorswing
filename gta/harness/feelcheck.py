@@ -209,10 +209,12 @@ def engine_checks(directory: Path, frames: list[int]) -> dict:
         unavailable.append("fall voice")
     if not ragdoll_ready:
         unavailable.append("ragdoll/landing")
-    # Renderer owns this label and emits it only after nonzero actual nativeCharacterDraws (board 10-03 18:04).
+    # Game logs actual same-frame nativeCharacterDraws after render (board 10-03 19:08).
     sources = sorted({r["pose_source"] for r in selected.values()})
-    if sources != ["msm2_native_pose"]:
-        unavailable.append("native hero renderer (pose_source: " + ",".join(sources) + ")")
+    draws = {s: int(r.get("native_character_draws") or 0) for s, r in selected.items()}
+    missing_draws = [s for s, r in selected.items() if r["pose_source"] != "msm2_native_pose" or draws[s] <= 0]
+    if missing_draws:
+        unavailable.append("native hero renderer (same-frame draws/source unavailable)")
     playing = sum(rows[s]["anim_playing"] == "1" for s in native)
     ready = sum(rows[s]["native_pose_ready"] == "1" for s in native)
     matrix = lambda r, name: np.array([float(r[f"{name}_m{i}{j}"]) for i in range(4) for j in range(4)]).reshape(4, 4)
@@ -338,7 +340,10 @@ def engine_checks(directory: Path, frames: list[int]) -> dict:
               "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": voiced_landings,
               "ragdoll": ragdoll, "landing_falls": landing_bad, "landing_window_short": landing_short,
               "swing_facing_over_msm2": facing, "missing_msm2_limits": sorted(unknown),
-              "unavailable": unavailable, "pose_sources": sources, "limits_testset": limit_data["testset"]}
+              "unavailable": unavailable, "pose_sources": sources,
+              "native_rendered_frames": f"{len(frames) - len(missing_draws)}/{len(frames)}",
+              "native_renderer_missing_frames": missing_draws,
+              "native_character_draw_counts": sorted(set(draws.values())), "limits_testset": limit_data["testset"]}
     result["numeric_pass"] = bool(native) and (playing >= ANIM_PLAYING_MIN * len(native) and ready == len(native)
                               and all(counts.values()) and not pose_history and not history and not bad_rotation
                               and worst[0] <= ROOT_STEP_MAX and not over and not cuts and not cut_short and not facing and not unknown

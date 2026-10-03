@@ -828,3 +828,20 @@
   launch metadata and poses untouched; only derived fixture CSV changes. Python compile/diff PASS.
 - Evidence scratch/sidebyside/resume/camera-cut/{check.py,check.log,results.json}. No game/render/new
   candidate or acceptance claim. Same-frame native render draw CSV has been requested from Game's owner.
+
+## 2026-10-03 — Native playback and same-frame draw schema
+
+- Agreed Game CSV:anim_dict=msm2_graph,anim_clip blank,native_playback_class is the actual played layer0
+  hash only with a positive-weight layer/native pose/actual step; native_character_draws is reset each step
+  and written after current render. Comparator resolves the explicit played hash through pinned native
+  class metadata. Missing hashes and class/playing inconsistency fail; graph_class is not a substitute.
+  Retained legacy adapter traces still compare their actual adapter clip and report gta_clip_adapter.
+- Native acceptance requires every shown frame's source=msm2_native_pose and native_character_draws>0.
+  Label-only and one zero draw at700 fail. Old real non-rendered trace correctly reports0/58 rendered.
+  Controlled58-counter parser fixture is recognized but keeps physics/voice/ragdoll failures; no real
+  renderer result claimed. Evidence resume/native-draw-gate/{check.log,results.json}.
+- Controlled native playback schema over the actual58-row trace keeps physics/graph channels identical;
+  its explicit played hashes remove two legacy adapter clip-lag rows. A different valid played hash on
+ 705..708 rejects clip while graph_class stays unchanged; missing/zero-playing700 rejected. Caption uses
+  actual native_playback_class. Evidence resume/native-playback-reader/{check.log,results.json}.
+  Python compile/diff PASS. Game integration/shared actual output remains lead-owned and pending.
