@@ -99,3 +99,22 @@ actual reaction is ported it intentionally supports original-code page discovery
 and tracing only, with no translation verdict. No new game run from this owner.
 CPhysics1049720 complete frame orchestration is the next independent work item;
 world-population retains WorldControl and its exact1049720 call boundary.
+
+Shared50f78e074 completes the CPhysics1049720 orchestration API
+`physicsFrame(rsp,teb,FrameServices&)`: native TLS epoch/config initialization,
+slice policy, entity1047ef0 -> simulator1049a80 -> write-back1049b30 order, level
+flags, iteration count and post-frame services/tail. All external bodies remain
+mandatory; the supplied teb is caller-owned native-layout thread state. No
+captured objects or simplified state loop were introduced.
+`tse_physics_frame_{native,portable}_oracle` each pass90,000 retained frames,
+180,000 whole-state/order checks,1,611,144 native return-slot checks,2,502 config
+initializations,126,304 simulator slices and36,021 tails, zero differences. The
+original frame's TLS branch and every frame instruction execute; controlled
+services deliberately change slice counts, frame dt and later gates. Cases
+include no/one/two/three slices, repeat calls, raw float bits and both MXCSR modes.
+First fixture failed in original104998f because its first camera buffer slot
+overlapped index2e9829c; corrected the fixture to use non-header slots2..4 before
+comparison. Runtime port unchanged by that correction. Logs:
+`update/frame-native.log`, `update/frame-portable.log`. Linux/Windows headcheck
+PASS. world-population received the explicit API; full standalone initialization,
+service binding and collision response remain open.

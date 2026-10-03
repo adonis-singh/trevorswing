@@ -977,8 +977,13 @@ whole-state+order checks/733332 stack checks/0, with controlled service bodies.
 Thirteen chained simulator captures plus rag_switch:178764 written words/0
 compared or carried, existing residue exclusions retained. Shared7d4e578c1
 CPhysics1049720 slice selection: native and portable each400k cases/1.2M checks/0.
-Linux/Windows headchecks pass. Boot-created objects, complete entity/NM frame and
-Game integration remain pending; no runtime/render/Feel claim. Evidence in
+Shared50f78e074 full CPhysics1049720 orchestration: native+portable each90k retained
+frames/180k state-order checks/1,611,144 return-slot checks/0, including2,502 TLS
+config initializations. Simulator-slice1049a80 each200k cases/600k checks/0.
+Completion1828060 shared e480ecfac each50k calls/100k state-order checks/0, with
+2,208,742 collision groups; reaction/submission/release services remain required.
+Linux/Windows headchecks pass. Boot-created objects, downstream native services
+and Game integration remain pending; no runtime/render/Feel claim. Evidence in
 docs/log/physics-runtime.md and data/scratch/physics-runtime/update.
 
 ## 2026-10-03 20:34 (engine-render) Actual shared window/presentation
