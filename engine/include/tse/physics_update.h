@@ -1,6 +1,7 @@
 // GTA Enhanced 1.0.1158.13 phSimulator::Update, 0x1080dd0; state layout in docs/re-gta/ragdoll.md.
 #pragma once
 #include <cstdint>
+#include "tse/gta_timer.h"
 
 namespace tse::physics {
 
@@ -11,8 +12,19 @@ struct UpdateServices {
     virtual ~UpdateServices() = default;
     virtual void step(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlice) = 0; // 1080ae0
     virtual void flushLevel(uint64_t rsp, uint64_t level) = 0; // 1ec8f30
-    virtual void drainDeferred(uint64_t rsp, uint64_t simulator) = 0; // 107d630
+    virtual void postStepPass(uint64_t rsp, uint64_t simulator) = 0; // 107d630, optional native broadphase pass
     virtual void completed(uint64_t rsp, uint64_t context, uint64_t target) = 0; // [simulator+8b0]
+};
+
+// Uses the existing recorded-path solver and level flush translations. The world supplies the
+// remaining native pass and completion dispatcher, whose objects/callback targets belong to boot.
+// Unknown paths retain the translations' explicit failures. This owns no captured state.
+struct NativeUpdateServices : UpdateServices {
+    explicit NativeUpdateServices(timer::TimerHost& timer) : timer_(timer) {}
+    void step(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlice) final;
+    void flushLevel(uint64_t rsp, uint64_t level) final;
+private:
+    timer::TimerHost& timer_;
 };
 
 // Runs one native update around the solver slice. Retains all writes in the caller's simulator,

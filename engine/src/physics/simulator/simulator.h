@@ -19,6 +19,9 @@ namespace tse::physics {
 // QueryPerformanceCounter reads of 0x12c8a0 (the step's profile timers) are timer.counter().
 void simulatorStep(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlice, timer::TimerHost& timer);
 
+// 0x1ec8f30(level), the existing dirty level update used inside the solver and after its slice by 1080dd0.
+void flushLevel(uint64_t rsp, uint64_t level);
+
 // 0x1b44430(ped), the switch of ped +0x30 to the ragdoll instance (docs/re-gta/ragdoll.md), at entry rsp `rsp` as
 // above. rand is crtRand, timeGetTime the program's liftTimeGetTime and WakeAllConditionVariable (thread-safe static
 // init) wakes nobody. The Euphoria functions both call are src/euphoria's (engine/tools/euphoria/nm_exports.txt).

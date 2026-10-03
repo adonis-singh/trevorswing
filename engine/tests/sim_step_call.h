@@ -7,6 +7,7 @@
 #include "body_residue.h"
 #include "../src/core/lifted/teb.h"
 #include "../src/physics/simulator/simulator.h"
+#include "tse/physics_update.h"
 
 namespace sim_step {
 
@@ -19,6 +20,14 @@ MSABI inline int qpc(uint64_t* counter) {
 
 struct RecordedTimer : tse::timer::TimerHost {
     uint64_t counter() override { return held::counter(); }
+};
+
+// This capture starts at the inner slice. Exercise the runtime's actual solver binding; reaching
+// an outer-update service from this entry is an error, not a recorded-answer fallback.
+struct RecordedServices : tse::physics::NativeUpdateServices {
+    using NativeUpdateServices::NativeUpdateServices;
+    void postStepPass(uint64_t, uint64_t) override { std::abort(); }
+    void completed(uint64_t, uint64_t, uint64_t) override { std::abort(); }
 };
 
 inline float dtOf(const ts::Regs& r) {
@@ -55,7 +64,8 @@ inline held::Call call() {
             0x1080ae0,
             [](const ts::Regs& r) {
                 RecordedTimer timer;
-                tse::physics::simulatorStep(r.rsp, r.rcx, dtOf(r), (uint32_t)r.r8, timer);
+                RecordedServices services(timer);
+                services.step(r.rsp, r.rcx, dtOf(r), (uint32_t)r.r8);
             },
             held::placeWakeNobody,
             "step_counter",

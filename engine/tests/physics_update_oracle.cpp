@@ -68,7 +68,7 @@ struct Services : tse::physics::UpdateServices {
         stack(rsp,0x1080ea3);::step(s,dt,last);
     }
     void flushLevel(uint64_t rsp,uint64_t l) override { stack(rsp,0x1080eac);flush(l); }
-    void drainDeferred(uint64_t rsp,uint64_t s) override { stack(rsp,0x1080f00);drain(s); }
+    void postStepPass(uint64_t rsp,uint64_t s) override { stack(rsp,0x1080f00);drain(s); }
     void completed(uint64_t rsp,uint64_t context,uint64_t target) override {
         stack(rsp,0x1080f14);observe(3,context,target);
     }
