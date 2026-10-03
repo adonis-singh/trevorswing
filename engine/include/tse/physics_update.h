@@ -43,4 +43,16 @@ private:
 // initialized globals, TLS and stack. This does not replace CPhysics init or the outer world frame.
 void simulatorUpdate(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlice, UpdateServices& services);
 
+// CPhysics simulator slice1049a80, between entity ProcessPhysics and post-simulation write-back.
+// Completion flags/global queries are evaluated by the translated boundary, not by these services.
+struct SliceServices {
+    virtual ~SliceServices() = default;
+    virtual void update(uint64_t rsp, uint64_t target, uint64_t simulator, float dt, uint8_t final) = 0;
+    virtual void afterUpdate(uint64_t rsp) = 0; // 104acd0
+    virtual void fragments(uint64_t rsp, uint64_t manager, float dt) = 0; // 1003f60
+    virtual void finishSimulator(uint64_t rsp, uint64_t simulator, float dt) = 0; // 1079b90
+    virtual void optionalPass(uint64_t rsp) = 0; // 13bf4f0, tail call
+};
+void simulationSlice(uint64_t rsp, float dt, uint32_t slice, SliceServices& services);
+
 } // namespace tse::physics

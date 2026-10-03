@@ -95,6 +95,86 @@ bool slicePolicy() {
                 (unsigned long long)checks,(unsigned long long)single);
     return true;
 }
+struct SliceEvent {
+    uint64_t kind, object, target;
+    uint32_t dt;
+    uint8_t final, active;
+    bool operator==(const SliceEvent&) const = default;
+};
+std::vector<SliceEvent> sliceEvents;
+uint8_t optionalMutation;
+void sliceObserve(uint64_t kind,uint64_t object=0,uint64_t target=0,float dt=0,uint8_t final=0) {
+    uint32_t bits;std::memcpy(&bits,&dt,4);
+    sliceEvents.push_back({kind,object,target,bits,final,read<uint8_t>(imageBase+0x446971f)});
+    ++state.sim[0x910+kind];
+    if(kind==3)write(imageBase+0x28efec8,optionalMutation); // test gate after actual callbacks
+}
+void __attribute__((ms_abi)) sliceUpdate(uint64_t s,float dt,uint32_t final) {
+    sliceObserve(0,s,reinterpret_cast<uint64_t>(&sliceUpdate),dt,uint8_t(final));
+}
+void __attribute__((ms_abi)) sliceAfter() { sliceObserve(1); }
+void __attribute__((ms_abi)) sliceFragments(uint64_t manager,float dt) { sliceObserve(2,manager,0,dt); }
+void __attribute__((ms_abi)) sliceFinish(uint64_t s,float dt) { sliceObserve(3,s,0,dt); }
+void __attribute__((ms_abi)) sliceOptional() { sliceObserve(4); }
+struct SliceHost : tse::physics::SliceServices {
+    uint64_t entryRsp;uint64_t checks=0;
+    void stack(uint64_t rsp,uint32_t ret) {
+        if(rsp!=entryRsp-0x40||read<uint64_t>(rsp)!=imageBase+ret)std::abort();
+        ++checks;
+    }
+    void update(uint64_t rsp,uint64_t target,uint64_t s,float dt,uint8_t final) override {
+        stack(rsp,0x1049ad4);sliceObserve(0,s,target,dt,final);
+    }
+    void afterUpdate(uint64_t rsp) override { stack(rsp,0x1049ae0);sliceAfter(); }
+    void fragments(uint64_t rsp,uint64_t manager,float dt) override {
+        stack(rsp,0x1049aef);sliceFragments(manager,dt);
+    }
+    void finishSimulator(uint64_t rsp,uint64_t s,float dt) override {
+        stack(rsp,0x1049afe);sliceFinish(s,dt);
+    }
+    void optionalPass(uint64_t rsp) override {
+        if(rsp!=entryRsp)std::abort();++checks;sliceOptional();
+    }
+};
+bool sliceBoundary(uint64_t rsp) {
+    patch(0x104acd0,reinterpret_cast<uint64_t>(&sliceAfter));
+    patch(0x1003f60,reinterpret_cast<uint64_t>(&sliceFragments));
+    patch(0x1079b90,reinterpret_cast<uint64_t>(&sliceFinish));
+    patch(0x13bf4f0,reinterpret_cast<uint64_t>(&sliceOptional));
+    std::array<uint64_t,2> vtable{0,reinterpret_cast<uint64_t>(&sliceUpdate)};
+    write(sim(),reinterpret_cast<uint64_t>(vtable.data()));
+    write(imageBase+0x44696c0,sim());write(imageBase+0x4454660,level());
+    using Fn=void(__attribute__((ms_abi)) *)(float,uint32_t);
+    auto original=reinterpret_cast<Fn>(imageBase+0x1049a80);
+    SliceHost services;services.entryRsp=rsp;
+    std::mt19937_64 rng(0x1049a80);uint64_t checks=0,optional=0;
+    for(unsigned i=0;i<200000;++i) {
+        uint32_t count=uint32_t(rng()),slice=i%3?uint32_t(rng()):count-1,bits=uint32_t(rng());
+        write(imageBase+0x28d4b60,count);
+        for(unsigned k=0;k<3;++k) {
+            uint32_t addr=std::array<uint32_t,3>{0x446971e,0x28d4b64,0x44556b4}[k];
+            write(imageBase+addr,uint8_t(i&(1<<k)?rng()%255+1:0));
+        }
+        const uint8_t flag=uint8_t(rng()),beforeGate=uint8_t(rng());
+        write(imageBase+0x4728790,uint8_t(i&8?rng()%255+1:0));
+        optionalMutation=uint8_t(i&16?rng()%255+1:0);
+        float dt;std::memcpy(&dt,&bits,4);
+        const State before=state;
+        write(imageBase+0x446971f,flag);write(imageBase+0x28efec8,beforeGate);sliceEvents.clear();
+        original(dt,slice);
+        const State expected=state;const auto expectedEvents=sliceEvents;
+        const uint8_t expectedFlag=read<uint8_t>(imageBase+0x446971f);
+        state=before;write(imageBase+0x446971f,flag);write(imageBase+0x28efec8,beforeGate);sliceEvents.clear();
+        tse::physics::simulationSlice(rsp,dt,slice,services);
+        if(state!=expected||sliceEvents!=expectedEvents||read<uint8_t>(imageBase+0x446971f)!=expectedFlag) {
+            std::printf("simulation slice case%u FAIL\n",i);return false;
+        }
+        checks+=3;optional+=sliceEvents.size()==5;
+    }
+    std::printf("simulation slice:200000 cases/%llu checks/%llu stack checks/%llu optional tails/0 mismatches PASS (controlled services)\n",
+        (unsigned long long)checks,(unsigned long long)services.checks,(unsigned long long)optional);
+    return true;
+}
 void install(const State& s) {
     state=s;
     for(size_t i=0;i<jobs.size();++i)write(imageBase+jobs[i],s.jobs[i]);
@@ -177,5 +257,5 @@ int main(int argc,char** argv) {
     }
     std::printf("physics update: 50000 retained chains/%llu frames/%llu state+order checks/%u stack checks/0 mismatches PASS (controlled services)\n",
                 (unsigned long long)frames,(unsigned long long)checks,services.stackChecks);
-    return slicePolicy()?0:1;
+    return slicePolicy()&&sliceBoundary(services.entryRsp)?0:1;
 }
