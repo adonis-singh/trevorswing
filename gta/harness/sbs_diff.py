@@ -371,7 +371,16 @@ def engine_report(outdir: Path) -> dict:
     out["coverage_missing"] = [ch for ch in ("state", "class", "clip", "position", "height", "velocity", "energy",
                                              "rope", "cam_dist", "cam_yaw", "cam_pitch")
                                if not out["channels"][ch]["compared"]]
-    out["pass"] &= not out["coverage_missing"]
+    # A native class/clip comparison needs recorded evidence on every shown row, even after a city split.
+    out["coverage_incomplete"] = {}
+    if "msm2_graph" in out["playback_sources"]:
+        for ch in ("class", "clip"):
+            missing = [s for s in range(h, end) if ch not in m[s]]
+            if missing:
+                out["coverage_incomplete"][ch] = {"expected": end - h,
+                                                   "compared": out["channels"][ch]["compared"],
+                                                   "missing_rows": missing}
+    out["pass"] &= not out["coverage_missing"] and not out["coverage_incomplete"]
     out["diff_pass"] = out["pass"]
     out["checks"] = sbs_host.feelcheck.engine_checks(outdir, list(range(h, end)))
     out["pass"] &= out["checks"]["pass"]
@@ -389,6 +398,11 @@ def lines(rep: dict) -> list[str]:
             out.append(f"  {ch:12s} tol {tol:10s} first {c['first']:4d}  host {c['host']}  msm2 {c['msm2']}  "
                        f"({c['rows_over']}/{c['compared']} rows over)")
     if "checks" in rep:
+        if rep.get("coverage_missing"):
+            out.append("  missing comparison channels: " + ", ".join(rep["coverage_missing"]))
+        for ch, missing in rep.get("coverage_incomplete", {}).items():
+            out.append(f"  incomplete {ch} reference: {missing['compared']}/{missing['expected']} rows; "
+                       f"missing {','.join(map(str, missing['missing_rows']))}")
         out.append(f"  diagnostic channels: {'PASS' if rep['diff_pass'] else 'FAIL'}; "
                    f"acceptance checks: {'PASS' if rep['checks']['pass'] else 'FAIL'}")
         out.append("  standalone checks " + json.dumps(rep["checks"], sort_keys=True))

@@ -943,3 +943,20 @@ checks PASS. Scratch resume/{ground-graph-actual.json,check_ground_graph_guards.
 This remains the requested layer0 class/float-variable timeline;actual played-class,
 positive weight,pose and same-frame draw/source are separately mandatory in native
 Game CSV. No runtime/render/full-suite verification or READY claim.
+
+## 2026-10-03 22:47 — Partial native reference coverage fails explicitly
+
+engine_report already rejected zero compared rows. It now also requires reference
+class and clip evidence for every shown native row, including rows after a documented
+city-geometry split. Missing rows are listed in JSON and the printed report; a numeric
+channel with no divergence cannot hide incomplete animation coverage. Labeled saved
+GTA-adapter diagnostics retain their existing partial-reference behavior. No requested
+class is substituted for actual native playback, and no reference rows are filled.
+
+Actual594145003 third-entry668..725 still compares all58 class/clip rows, with every
+channel count/first failure and overall verdict unchanged. Eight isolated comparator
+cases use real reference channel values: complete coverage passes; missing first/last/
+all class or clip rows fails explicitly even after a controlled city split; legacy
+partial coverage remains a labeled diagnostic. These are schema fixtures, not Game
+executions or acceptance evidence. Logs resume/native-coverage/{check.log,results.json}.
+Python/diff checks PASS; no game, images, tolerances or published limits changed.
