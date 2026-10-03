@@ -11,12 +11,12 @@
 #   0xed0680 vehicle factory(factory, model id, r8d, r9d, [rsp+0x28] matrix) -> the vehicle, which the vehicle
 #     population calls: a second entry of 0xf03890's translation.
 #   0x1b64bf0 ped AI update(ped, dl full update, xmm2 dt): intelligence update 0xd65400 and the task tree 0xcd46e0.
-#   0xf02a30 the vehicle population job and 0x94ec30 a ped population job, which the job enqueue 0x141f70 runs (runJob,
-#     lifted.cpp) on the enqueue's entry rsp: g[4] at 0xf07670's tail jump 0xf07988, g[4] - 8 at the call 0x941604.
+#   0xf02a30 the vehicle population job and 0x94ec30 a ped population job, exposed on the native register file.
+#     Enqueue0x141f70 belongs to the bound native service; only recording fixtures run its worker inline.
 # Globals and .rdata are read at their GTA addresses (the mapped image, tse::mapGtaImage; the replay maps the dump
 # there; --rdata-global: the AI stores vtables in its objects, ped creation stores type-name strings such as 0x27fa11d).
-# Lock imports (EnterCriticalSection 0x5121374, LeaveCriticalSection 0x51215ac) are no-ops and RAGE's mutex lock
-# 0x138250 / unlock 0x1382a0 succeed for any handle: the translation runs on one thread.
+# Allocation, references, jobs, locks and clock/rand imports are mandatory full-register native services.
+# The {entry_rsp} placeholder preserves normal CALL's pushed slot versus a tail JMP's existing slot.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 S=data/scratch/world-population
@@ -26,17 +26,16 @@ TRACES=(${TRACES:-$T/ai_trace $(ls $T/t*_trace_* | grep -v "\.icalls$")
   data/engine/vehicles/exec/exec_dbbf90.txt})
 EXECUTED=()
 for t in "${TRACES[@]}"; do EXECUTED+=(--executed "$t"); done
-LOCKS=(--icall '5121374=(void)0;' --icall '51215ac=(void)0;' --call '138250=g[0]=g[1]!=0;' --call '1382a0=g[0]=g[1]!=0;')
-# host services (tse_traffic_replay binds the exe's functions to the same): pool allocation 0x1392b0(pool, size) and
-# free 0x139650(pool, p); regd references as plain pointers: set 0x33e90, copy u16 + pointer 0x8ba40, unregister 0x33580,
-# known-reference add 0x33f90;
-# rand (import slot 0x512292c) on the host's seed; QueryPerformanceCounter (0x512162c, the timer start 0x12d3c0) 0; 0x701cb0 (asks an object in another module, vtable outside the
-# image) is false, as the replay's original runs have it
-HOST=(--call '701cb0=g[0]=0;' --call '1392b0=g[0]=gAlloc(g[2]);' --call '139650=(void)0;' --icall '512292c=g[0]=crtRand();' --icall '512162c=wr<uint64_t>(g[1],0);g[0]=1;'
-  --call '33e90=wr<uint64_t>(g[1],g[2]);'
-  --call '8ba40=wr<uint16_t>(g[1],rd<uint16_t>(g[2]));wr<uint64_t>(g[1]+8,rd<uint64_t>(g[2]+8));g[0]=g[1];'
-  --call '33580=(void)0;' --call '33f90=(void)0;' --call '141f70=g[0]=runJob(g[4],g[1]);'
-  --site '941604=wr<uint64_t>(g[4]-8,G(0x941609ull));g[0]=runJob(g[4]-8,g[1]);')
+LOCKS=(--icall '5121374=CallTrafficService(c,G(0x5121374),{entry_rsp},true);'
+  --icall '51215ac=CallTrafficService(c,G(0x51215ac),{entry_rsp},true);'
+  --call '138250=CallTrafficService(c,G(0x138250),{entry_rsp});'
+  --call '1382a0=CallTrafficService(c,G(0x1382a0),{entry_rsp});')
+HOST=(--icall '512292c=CallTrafficService(c,G(0x512292c),{entry_rsp},true);'
+  --icall '512162c=CallTrafficService(c,G(0x512162c),{entry_rsp},true);'
+  --site '941604=CallTrafficService(c,G(0x141f70),g[4]-8);')
+for routine in 701cb0 1392b0 139650 33e90 8ba40 33580 33f90 141f70; do
+  HOST+=(--call "$routine=CallTrafficService(c,G(0x$routine),{entry_rsp});")
+done
 SITES=($(python3 engine/tools/traffic/icall_sites.py "${TRACES[@]/%/.icalls}"))
 lift() {  # rva name signature [lift.py args]
   local rva=$1 name=$2 sig=$3
@@ -50,7 +49,7 @@ lift dd2140 liftedVehicleAI 'rcx:ptr,rdx:u64,xmm2:f32->void'
 lift f7a350 liftedDeferredDrain '->void' --entry 'f79a50=liftedVehicleControls=rcx:ptr,rdx:ptr->void'
 lift f03890 liftedVehiclePopulation '->void' --qsort 12e1cc0 --qsort d8dc30 --qsort d8dbd0 --qsort 1d41ac0 \
   --entry 'ed0680=liftedVehicleCreate=rcx:ptr,rdx:ptr,r8:u64,r9:u64->rax'
-lift f02a30 liftedPopulationJob 'rcx:ptr->al'
-lift 94ec30 liftedPedJob 'rcx:ptr->al'
+lift f02a30 liftedPopulationJob 'rcx:ptr->al' --export f02a30
+lift 94ec30 liftedPedJob 'rcx:ptr->al' --export 94ec30
 lift 1b64bf0 liftedPedAI 'rcx:ptr,rdx:u64,xmm2:f32->void'
 lift d6a9d0 liftedPedPopulation '->void' --qsort 4d4c90 --qsort 10e0da0 --qsort 10e0de0 --qsort 10f82f0 --qsort 1d41ac0 --qsort 1d456e0

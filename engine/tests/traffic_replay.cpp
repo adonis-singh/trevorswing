@@ -51,6 +51,7 @@
 #include "gta_dump.h"
 #include "tse/paths.h"
 #include "tse/traffic.h"
+#include "traffic_fixture.h"
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/teb.h"
 
@@ -415,7 +416,8 @@ int main(int argc, char** argv) {
   g_stack = (uint64_t)mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   tr_host_rsp = (uint64_t)mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) +
                 kStackSize - 0x20;
-  tse::traffic::gAlloc = &arena_alloc;
+  TrafficFixture trafficFixture(arena_alloc);
+  tse::traffic::TrafficServiceScope trafficScope(trafficFixture);
   const uint64_t rand_fn = (uint64_t)&exe_rand;
   std::memcpy((void*)g_exe.va(kRandSlot), &rand_fn, 8);
   const uint64_t qpc_fn = (uint64_t)&exe_qpc;

@@ -75,3 +75,17 @@
   additional native instruction paths. Paired corrected gta_dump.h oracle bindings are on shared main.
   Validation of all45 held calls waits for publication; no mixed-build verdict. First tmux launch attempts
   parsed bash `$?` under the server default fish and never started; direct /bin/bash argv launch succeeded.
+
+## 2026-10-03 21:20: CRT baseline and real runtime service binding
+
+- Shared31fd4872798a83a9c9d99b3a5d9503e6076aaf2c all traffic_22/23/24 held calls completed:45
+  port/native calls0; engine-memory225 checks0 via native world dispatcher. Original-recording gates retained
+  and pass. `verify-pinned.log`, `traffic-crt-baseline.json`, per-session logs in own scratch; pinned to end rc0.
+- Production traffic still had replay-only service replacements, despite no capture loader in the dispatcher:
+  allocator1392b0 discarded pool input, free/reference operations skipped, locks skipped and jobs serialized.
+  TrafficServices/TrafficServiceScope replaces these with mandatory fullCpu/stack service dispatch. Fixtures
+  move to tests/traffic_fixture.h; population worker entries retain fullCpu exports. No runtime snapshot/arena
+  or inline enqueue substitute. WIP pending regenerated code +shared oracle validation.
+- engine-ambient owns new boot fullCpu CallbackRegisters export and {entry_rsp} lifter placeholder; imports
+  remain explicit required services. vehicle-runtime approved only fixture include/assignment transfer in
+  vehicle_physics_replay.cpp; native CRT exports, input gates and driving replay logic remain unchanged.

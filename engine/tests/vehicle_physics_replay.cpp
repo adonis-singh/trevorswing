@@ -45,6 +45,7 @@
 #include "gta_dump.h"
 #include "msm2/math.h"
 #include "tse/traffic.h"
+#include "traffic_fixture.h"
 #include "tse/vehicle.h"
 #include "tse/vehicle_driving.h"
 #include "../src/core/lifted/runtime.h"
@@ -823,7 +824,8 @@ int main(int argc, char** argv) {
   patch_jump(kEnqueue, (const void*)&stub_enqueue);
   patch_jump(kExternalQuery, (const void*)&stub_zero);
   for (auto& h : kHostServices) patch_jump(h.rva, h.fn);
-  tse::traffic::gAlloc = &arena_alloc;
+  TrafficFixture trafficFixture(arena_alloc);
+  tse::traffic::TrafficServiceScope trafficScope(trafficFixture);
   auto [iat, iat_bound] = bound_iat(argv[2]);
 
   g_writable = writable_sections(argv[2]);

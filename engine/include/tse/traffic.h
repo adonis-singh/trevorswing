@@ -4,11 +4,34 @@
 #pragma once
 #include <cstdint>
 
+struct LiftCpu;
+
 namespace tse::traffic {
 
-// Task pool allocation 0x1392b0(pool, size): 16-byte aligned blocks of size bytes. Set by the program.
-using AllocFn = uint64_t (*)(uint64_t size);
-extern AllocFn gAlloc;
+// Native pool/reference/locking/job services called by the translated traffic trees. The register file is
+// shared with the caller, and g[4] points at the actual callee return slot. Preserve native stack writes and
+// volatile outputs. An import target is its image IAT-slot address; a direct target is its code address.
+// Every service is required. Runtime code contains no arena, no-op references or inline job substitute.
+struct TrafficServices {
+    virtual ~TrafficServices() = default;
+    virtual void call(LiftCpu& cpu, uint64_t target, bool import) = 0;
+};
+class TrafficServiceScope {
+public:
+    explicit TrafficServiceScope(TrafficServices& services);
+    ~TrafficServiceScope();
+    TrafficServiceScope(const TrafficServiceScope&) = delete;
+    TrafficServiceScope& operator=(const TrafficServiceScope&) = delete;
+private:
+    TrafficServices* prior_;
+};
+// Recipe boundary shared by vehicle task translations. Temporarily sets GPR4 to the supplied callee slot;
+// keeps every other output register/stack write and restores the caller-visible RSP after return.
+void CallTrafficService(LiftCpu& cpu, uint64_t target, uint64_t entryRsp, bool import=false);
+
+// Worker entries f02a30/94ec30 on the same CPU/stack as the native job worker. Scheduling belongs to the
+// actual job service; this executes only the selected population job and never enqueues or resets state.
+void PopulationJob(LiftCpu& cpu, uint64_t routine);
 
 // All run on the caller's stack: rsp is the entry stack pointer (the return address slot), as for the vehicle
 // translations (tse/vehicle.h); GTA's code stores stack addresses into heap objects (regd add 0x33f90).

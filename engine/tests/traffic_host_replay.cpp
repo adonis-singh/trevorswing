@@ -27,6 +27,7 @@
 #include "tse/gta_image.h"
 #include "tse/traffic.h"
 #include "tse/world_frame.h"
+#include "traffic_fixture.h"
 
 uint64_t G(uint64_t rva) { return tse::gtaAddr(rva); }
 uint64_t liftCode(uint64_t p) { return p - tse::kGtaImageBase; }
@@ -129,7 +130,8 @@ int main(int argc, char** argv) {
   }
   g_arena = g_arena_top = (uint64_t)mmap(nullptr, kArenaSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   std::memset((void*)g_arena, 0xcd, kArenaSize);
-  tse::traffic::gAlloc = &arena_alloc;
+  TrafficFixture trafficFixture(arena_alloc);
+  tse::traffic::TrafficServiceScope trafficScope(trafficFixture);
   std::memcpy(&crtRandSeed, call->pre_dump("crt").data() + 0x1c, 4);
   const auto tls = call->pre_dump("tls_block");  // the game thread's TLS block, in the capture's blocks
   if (tls.size() != 8) {

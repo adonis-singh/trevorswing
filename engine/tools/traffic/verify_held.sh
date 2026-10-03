@@ -12,7 +12,7 @@ if [ ! -x "$B/tse_traffic_replay" ] || [ ! -x "$B/tse_traffic_host_replay" ]; th
   echo "traffic replay binaries missing: $B" >&2
   exit 2
 fi
-S=data/scratch/world-population/$1
+S=${TRAFFIC_SCRATCH:-data/scratch/world-population}/$1
 EXE=~/Games/GTAV/GTA5_Enhanced.exe
 mkdir -p "$S"
 printf '%s\n' "$(realpath "$B/..")" > "$S/build.txt"

@@ -19,23 +19,30 @@
 
 namespace tse::traffic {
 
-AllocFn gAlloc = nullptr;
+namespace {
+thread_local TrafficServices* trafficServices = nullptr;
+}
+
+// The lifter supplies CALL's pushed slot or JMP's existing slot; do not infer it from memory or a trace.
+void CallTrafficService(LiftCpu& cpu, uint64_t target, uint64_t entryRsp, bool import) {
+    if (!trafficServices) {
+        std::fprintf(stderr,"traffic: native service not bound for %s %#llx\n",import?"import":"call",
+                     (unsigned long long)target);
+        std::abort();
+    }
+    const auto callerRsp=cpu.g[4];
+    cpu.g[4]=entryRsp;
+    trafficServices->call(cpu,target,import);
+    if (cpu.g[4]!=entryRsp) {
+        std::fprintf(stderr,"traffic: native service changed its entry stack pointer\n");
+        std::abort();
+    }
+    cpu.g[4]=callerRsp;
+}
 
 namespace {
-
-uint64_t runJob(uint64_t rsp, uint64_t job);
-
 #include "lifted/f02a30.inc"
 #include "lifted/94ec30.inc"
-
-// 0x141f70(job), the job enqueue: the job runs on the calling thread, entered as the job worker 0x1427f0 calls it
-// ([job+0x60](job)) with the enqueue's entry rsp (lift_ai.sh binds the tail jump 0xf07988 of 0xf07670).
-uint64_t runJob(uint64_t rsp, uint64_t job) {
-    const uint64_t fn = liftCode(rd<uint64_t>(job + 0x60));
-    if (fn == 0xf02a30) return ff02a30::liftedPopulationJob(rsp, reinterpret_cast<const void*>(job));
-    if (fn == 0x94ec30) return f94ec30::liftedPedJob(rsp, reinterpret_cast<const void*>(job));
-    liftBadTarget(0x141f70, fn);
-}
 
 #include "lifted/dd2140.inc"
 #include "lifted/f7a350.inc"
@@ -44,6 +51,19 @@ uint64_t runJob(uint64_t rsp, uint64_t job) {
 #include "lifted/1b64bf0.inc"
 
 }  // namespace
+
+TrafficServiceScope::TrafficServiceScope(TrafficServices& services) : prior_(trafficServices) {
+    trafficServices=&services;
+}
+TrafficServiceScope::~TrafficServiceScope() {trafficServices=prior_;}
+
+void PopulationJob(LiftCpu& cpu,uint64_t routine) {
+    switch(liftCode(routine)) {
+    case 0xf02a30: ff02a30::lift_f02a30(cpu); return;
+    case 0x94ec30: f94ec30::lift_94ec30(cpu); return;
+    default: liftBadTarget(0x1427f0,liftCode(routine));
+    }
+}
 
 void VehicleAIStep(uint64_t rsp, uint64_t vehicle, uint64_t rdx, float dt) {
     fdd2140::liftedVehicleAI(rsp, reinterpret_cast<const void*>(vehicle), rdx, dt);
