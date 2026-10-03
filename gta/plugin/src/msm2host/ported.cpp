@@ -792,6 +792,9 @@ private:
         // vf10 0x119f2a0 registers none either (AirTrick2 0x12c3b60 and MeleeAir run the Jump's 0x12e7c20).
         if (h.jumpState && !grounded_ && !air_.diving())
             air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
+        // The web-zip driver OnEnter 0x1394260 (zip and AutoLaunchSling) registers 0x1396a10 -> vf20 0x1395320:
+        // with +0x314 (the entry effects set camera mode 3), 0x1061090(cm, 0, actor position, 0).
+        if (move_ == Move::Zip && zip_.driver().f314) camTarget_.at(xyz(moved.r[3]), 0);
         if (move_ == Move::WallCrawl) crawl_->cameraCallback(crawlFrameIn());
         camera_.targetFrame(dt, camWorld_);
         camera_.update(false, camWorld_);
