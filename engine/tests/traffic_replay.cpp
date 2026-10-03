@@ -787,5 +787,11 @@ int main(int argc, char** argv) {
     std::printf("--paths: %lu translation runs, %.1f region slots on the engine's regions per run\n",
                 (unsigned long)paths_runs, paths_runs ? (double)paths_swapped / paths_runs : 0.0);
   if (lifted) rc |= vs_lifted.report();
+#ifdef TSE_BOOT_POPULATION_JOBS
+  std::printf("boot population workers: %llu actual callbacks\n",(unsigned long long)trafficFixture.jobs);
+  if(lifted && (hook=="veh_population" || hook=="ped_population") && !trafficFixture.jobs) {
+    std::fprintf(stderr,"population worker check exercised no callbacks\n");rc=1;
+  }
+#endif
   return rc;
 }
