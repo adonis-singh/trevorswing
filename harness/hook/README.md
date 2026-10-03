@@ -14,6 +14,13 @@ Wine on output-pointer slots overwritten by the callee, recursive pointer chains
 an address. Scratch stays in `data/scratch/msm2-harness/post-address`; it uses its own Wine prefix under
 `~/Games/prefixes/msm2-harness-tests` (or `WINEPREFIX` if set), without a game instance.
 
+Range, expression and frame-dt reads use checked `ReadProcessMemory` copies. Fresh `VirtualQuery` checks
+exclude committed protected/guarded pages; host-mapped vkd3d buffers reported as `MEM_FREE` are copied only
+when the checked API returns the complete range. The strict `readable` permission query stays unchanged.
+For the optional GPU regression, run `build/hook/post_address.exe <scratch Windows path> upload` under
+Proton and a display, with the same scratch path above, then run
+`python3 harness/hook/tests/post_address.py --upload`. It checks all 4096 mapped bytes, frame dt and return73.
+
 Environment (set by `run-msm2.sh`):
 
 | Variable | Meaning |

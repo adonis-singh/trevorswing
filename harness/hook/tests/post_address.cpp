@@ -1,5 +1,7 @@
 // Exercises the production parser, MinHook stubs, shadow stack and recorder on overwritten pointers.
+#define INITGUID
 #include "common.h"
+#include <d3d12.h>
 #include "MinHook.h"
 #include <cstdarg>
 #include <cstdio>
@@ -143,6 +145,45 @@ static void memory_case() {
     puts("PASS freed/protected/guarded reads, 1000 concurrent permission changes, native returns intact");
 }
 
+// Proton's vkd3d Map returns host memory that VirtualQuery calls MEM_FREE; a checked copy can still read it.
+static void upload_case() {
+    using Create = HRESULT(WINAPI*)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**);
+    auto dll = LoadLibraryA("d3d12.dll");
+    auto create = dll ? reinterpret_cast<Create>(GetProcAddress(dll, "D3D12CreateDevice")) : nullptr;
+    if (!create) fatal("D3D12CreateDevice unavailable");
+    ID3D12Device* device = nullptr;
+    if (FAILED(create(nullptr, D3D_FEATURE_LEVEL_11_0, IID_ID3D12Device, reinterpret_cast<void**>(&device))))
+        fatal("cannot create upload device");
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width = 4096;
+    desc.Height = desc.DepthOrArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    ID3D12Resource* buffer = nullptr;
+    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                               nullptr, IID_ID3D12Resource, reinterpret_cast<void**>(&buffer))))
+        fatal("cannot create upload buffer");
+    void* mapped = nullptr;
+    D3D12_RANGE range{};
+    if (FAILED(buffer->Map(0, &range, &mapped))) fatal("cannot map upload buffer");
+    memset(mapped, 0x35, 4096);
+    FILE* f = fopen((g_repo + "\\upload.spec").c_str(), "w");
+    if (!f) fatal("cannot write upload spec");
+    fprintf(f, "hook upload %llx frame\n  dt rcx 8\n  pre bytes rcx 0x1000\n  post result reg:rax 8\n",
+            (unsigned long long)((uintptr_t)&page_call - g_image_base));
+    fclose(f);
+    load_spec(g_repo + "\\upload.spec");
+    rec_start("upload");
+    if (page_call(reinterpret_cast<uint64_t>(mapped)) != 73) fatal("upload hook changed native return");
+    rec_stop();
+    buffer->Unmap(0, nullptr);
+    buffer->Release();
+    device->Release();
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 && argc != 3) fatal("usage: post_address.exe <scratch Windows path> [invalid-scope]");
     const std::string invalid = argc == 3 ? argv[2] : "";
@@ -150,6 +191,7 @@ int main(int argc, char** argv) {
     g_image_base = (uintptr_t)GetModuleHandleA(nullptr);
     if (MH_Initialize() != MH_OK) fatal("MinHook initialization failed");
     if (invalid == "memory") { memory_case(); return 0; }
+    if (invalid == "upload") { upload_case(); return 0; }
     const std::string spec = g_repo + "\\post.spec";
     FILE* f = fopen(spec.c_str(), "w");
     if (!f) fatal("cannot write spec");

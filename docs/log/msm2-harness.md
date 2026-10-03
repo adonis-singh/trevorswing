@@ -735,3 +735,20 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   capture pre/post tls[[teb+58]+8*w[img+2e97518]]0x640,identical to vehicle.spec. Existing timer,vehicle and
   transform inputs remain. Eight pre/eight post declarations checked; no new native address or game capture.
   Next natural driving take only; repaired DRIVING1 and its original failure evidence remain available.
+
+## 2026-10-03 17:10 — Checked copies of Wine host-mapped buffers
+
+- Reproduced D3D12 upload Map under Proton/display:VirtualQuery reports MEM_FREE/PAGE_NOACCESS at a
+  real0x7f... buffer,but ReadProcessMemory copies all requested bytes. Production optional upload fixture
+  before fix records absent4096-byte pre dump/frame dt while native return73 survives (fixture-before.json).
+- Explicit checked copies now allow MEM_FREE ranges only when RPM returns the complete extent. Committed
+  guarded/protected pages stay rejected; strict readable() permission checks remain strict. Native pointers
+  are never dereferenced by the recorder. Monotone region bounds reject malformed/overflowing query results.
+  Same policy for MSM2/GTA range/expression reads; TSREC001 and full-memory region selection unchanged.
+- Production GPU fixture after fix:4096 exact0x35 bytes +frame dt +native return73 PASS. Existing MSM2
+  fixture7012 posts and1004 changing-memory/frame pairs PASS; GTA1004 memory pairs PASS,guards preserved.
+  Optional post_address upload mode and --upload record validation share the existing test path.
+  Logs scratch/msm2-harness/host-read/{fixture-before,fixture-after-check,msm2-check,gta-check}.*.
+- Probe gamescope wrapper exits139 after child shutdown; actual completed TSREC/native returns and explicit
+  output files carry the result. Bare Wine D3D12 device unsupported,Proton/display used for GPU evidence.
+  No game retake yet; this fixes recording access,not native scene/lighting output verification.

@@ -14,6 +14,16 @@ import msm2
 
 scratch = REPO / "data/scratch/msm2-harness/post-address"
 (scratch / "data/recordings").mkdir(parents=True, exist_ok=True)
+if sys.argv[1:] == ["--upload"]:
+    # Run the executable's upload mode under Proton/display first; bare Wine has no supported D3D12 device.
+    rec = recording.load(scratch / "data/recordings/upload")
+    assert len(rec.frames) == 1 and rec.frames[0].dt == b"\x35" * 8
+    assert len(rec.calls) == 2 and rec.calls[0].phase == 0 and rec.calls[1].phase == 1
+    dump = rec.calls[0].dumps[0]
+    assert dump.ok and dump.data == b"\x35" * 4096
+    assert struct.unpack("<Q", rec.calls[1].dumps[0].data)[0] == 73
+    print("PASS native D3D12 mapped upload: 4096 exact recorded bytes + frame dt, native return73 intact")
+    sys.exit(0)
 env = dict(os.environ, WINEDEBUG="-all")
 env.setdefault("WINEPREFIX", str(Path.home() / "Games/prefixes/msm2-harness-tests"))
 with open(scratch / "run.log", "w") as log:

@@ -133,22 +133,28 @@ std::vector<Term>* parse_expr(const std::string& text) {
     return out;
 }
 
-bool readable(uint64_t addr, uint64_t size) {
+static bool readable_range(uint64_t addr, uint64_t size, bool checked_copy) {
     uint64_t end = addr + size;
     if (end < addr) return false;
     while (addr < end) {
         MEMORY_BASIC_INFORMATION mbi;
         if (!VirtualQuery((void*)addr, &mbi, sizeof mbi)) return false;
-        if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || mbi.Protect == 0)
+        // vkd3d mapped upload buffers are outside Wine's VM views and report MEM_FREE. Only RPM may read them.
+        if (!(checked_copy && mbi.State == MEM_FREE) &&
+            (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || mbi.Protect == 0))
             return false;
-        addr = (uint64_t)mbi.BaseAddress + mbi.RegionSize;
+        const uint64_t next = (uint64_t)mbi.BaseAddress + mbi.RegionSize;
+        if (next <= addr) return false;
+        addr = next;
     }
     return true;
 }
 
+bool readable(uint64_t addr, uint64_t size) { return readable_range(addr, size, false); }
+
 bool read_memory(uint64_t addr, void* out, uint64_t size) {
     SIZE_T got = 0;
-    return readable(addr, size) &&
+    return readable_range(addr, size, true) &&
            ReadProcessMemory(GetCurrentProcess(), (const void*)addr, out, size, &got) && got == size;
 }
 
