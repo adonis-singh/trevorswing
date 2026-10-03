@@ -563,7 +563,7 @@ void hostGameLoop(uint64_t rsp) { throw GameLoop{rsp}; }
 
 // SYSTEM_INFO of the recording machine's 32 logical processors (as hostGetLogicalProcessorInformation)
 void hostSystemInfo(uint64_t p) {
-    liftMemset(p, 0, 0x30);
+    std::memset(reinterpret_cast<void*>(p), 0, 0x30);
     wr<uint16_t>(p + 0x00, 9);  // PROCESSOR_ARCHITECTURE_AMD64
     wr<uint32_t>(p + 0x04, 0x1000);
     wr<uint64_t>(p + 0x08, 0x10000);
@@ -862,7 +862,7 @@ uint64_t hostGetFileAttributesEx(uint64_t name, uint64_t level, uint64_t data) {
     }
     const bool dir = std::filesystem::is_directory(path);
     const uint64_t size = dir ? 0 : std::filesystem::file_size(path);
-    liftMemset(data, 0, 36);
+    std::memset(reinterpret_cast<void*>(data), 0, 36);
     wr<uint32_t>(data, dir ? kAttributeDirectory : kAttributeNormal);
     wr<uint32_t>(data + 28, static_cast<uint32_t>(size >> 32));
     wr<uint32_t>(data + 32, static_cast<uint32_t>(size));

@@ -676,3 +676,9 @@ Default/customCPU1+badsubresource Map E_INVALIDARG/no-write; CPU-visible nested
 map aliases; invalid advisory range accepted natively, normalized conservatively.
 Test tests/boot/resource.cpp uses actual GPU allocations and guarded native
 contracts; syntaxPASS, generator/shared build next. No boot/window success.
+
+20:36 publishedc50240edf Linux/WindowsPASS. boot_resource_test6 actual Vulkan
+heaps/222 checks0, clean validation (`boot/resource-gpu.log`); count corrected
+on board from an unconfirmed288. No integrated startup/window claim. CRT helper
+integration: production-emitted2479f10/20/30 vs native300k/10.2M0. Boot33 import
+tails regenerated with exact entryRSP; other generated trees remain owner work.

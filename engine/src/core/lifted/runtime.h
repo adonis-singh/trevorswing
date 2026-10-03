@@ -58,6 +58,8 @@ void wr(uint64_t a, T v) {
 
 inline simd::f32x4 ld128(uint64_t a) { return simd::loadu_ps(reinterpret_cast<const float*>(P(a, 16))); }
 inline void st128(uint64_t a, simd::f32x4 v) { simd::storeu_ps(reinterpret_cast<float*>(P(a, 16)), v); }
+#include "native_memory.h"
+
 inline float lane0(simd::f32x4 v) { return simd::cvtss_f32(v); }
 inline bool parity8(uint8_t v) { return !__builtin_parity(v); }
 

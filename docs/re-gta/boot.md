@@ -534,6 +534,22 @@ staysDEADBEEF throughout all measured resource calls. Native probe output
 completion is not a passing process exit.
 
 `tests/boot/resource.cpp` runs the same native contracts against actual Vulkan
-allocations plus remap contents and translated AddRef/Release dispatch. Shared
-execution is pending. This is a resource service test, not boot completion or a
+allocations plus remap contents and translated AddRef/Release dispatch. Publishedc50240edf Linux/Windows PASS;6 heaps/222 checks0, Vulkan clean. This is a resource service test, not boot completion or a
 window/render result. Graphics window services still gate integrated startup.
+
+
+### Native CRT memory call effects
+
+The installed UCRT memory helper also changes volatile GPRs/XMMs and, for
+memcpy/memmove, saves RSI/RDI below its entry RSP. Vehicle replay exposed these
+bytes when a later routine consumed the stale stack. `native_memory.h` (vehicle
+owner's74f15deea,300k calls/10.2M comparisons0) supplies portable full effects.
+The shared runtime includes it; lift.py now distinguishes normal CALL (entryRSP
+current-8) from import-tail JMP (currentRSP). Boot's33 import-tail statements
+are regenerated. Three production-emitted thunks2479f10/20/30 against installed
+UCRT:300k calls/10.2M register/full-stack/memory comparisons0, including overlap
+and source ranges containing the native stack saves. No original DLL code runs
+outside the oracle. Other owners regenerate their own trees; byte-only helpers
+remain in runtime.h while older generated consumers still use them. They are not
+used for boot's CRT imports. Boot host buffer clears use ordinary memset because
+they are host operations, not native guest calls.

@@ -125,8 +125,8 @@ CRT.update({n: f"x[0] = simd::set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0]), lane0
 CRT["modff"] = "x[0] = simd::set_ss(liftModff(lane0(x[0]), g[2]));"
 CRT["fmodf"] = "x[0] = simd::set_ss(std::fmod(lane0(x[0]), lane0(x[1])));"
 CRT["sqrtf"] = "x[0] = simd::sqrt_ss(x[0]);"
-CRT["memmove"] = CRT["memcpy"] = "g[0] = liftMemmove(g[1], g[2], g[8]);"
-CRT["memset"] = "g[0] = liftMemset(g[1], g[2], g[8]);"
+CRT["memmove"] = CRT["memcpy"] = "liftCrtMemmove(c, g[4] - 8);"
+CRT["memset"] = "liftCrtMemset(c, g[4] - 8);"
 CRT["strcpy"] = "g[0] = liftStrcpy(g[1], g[2]);"
 CRT["strncpy"] = "g[0] = liftStrncpy(g[1], g[2], g[8]);"
 CRT["strlen"] = "g[0] = liftStrlen(g[1]);"
@@ -1579,6 +1579,10 @@ class Lifter:
                     "return static_cast<int32_t>(g[0]); }); }")
         if name not in CRT:
             raise SystemExit(f"call through import slot 0x{slot:x} ({name}) at 0x{rva:x} has no --icall statement")
+        # A JMP shares the caller's return slot; a CALL pushed one below the current RSP.
+        # The installed memory helpers save RSI/RDI there and may copy those same stack bytes.
+        if tail and name in ("memcpy", "memmove", "memset"):
+            return CRT[name].replace("g[4] - 8", "g[4]")
         return CRT[name]
 
     def pushed(self, i):
