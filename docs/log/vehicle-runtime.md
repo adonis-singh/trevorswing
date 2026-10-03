@@ -327,7 +327,8 @@ controlled-read boundary. No hardware/rumble/current Game input claim.
 
 Installed XInputEnable is ordinal5/1990; it iterates connected devices, invokes
 suspend2d80/resume2e10 and disconnects failed resumes via2c40. Disable cancels
-input polling and stops motors; resume restores remembered speeds/polling. This
+input polling and stops motors. The deeper leaf audit below corrects the initial
+assumption that resume restores motor output. This
 is not the focus event used by Get/SetState. Its platform/API handoff remains
 explicit until that lifecycle has its own native proof; no fabricated global
 flag is supplied. Header/source API correction is queued next for the runtime
@@ -353,3 +354,40 @@ leaf bindings remain explicit in the test. The corrected full-read-only bundle
 has now passed its shared CTest; Enable's shared build follows this commit.
 Evidence `control/xinput/{dev-enable.log,shared/oracle.log}`. Earlier wrapper-only
 shared output remains `wrapper-shared`; it is not cited as full cached-read proof.
+
+## 2026-10-04 01:10 — raw SDL source conversion and native backend policy
+
+Enable's shared pin12442ab76 passes100k/900k original-wrapper checks0, including
+56,333 failed resumes. The platform leaves remain required, with these installed
+DLL instructions as the handoff to the actual device owner:
+
+- Suspend2d80 invokes motor1770 with zero speeds while still active, clearing
+  the requested motor cache14/16 as well as stopping output, then sets polling230
+  false. SetState while suspended can cache subsequent requests without motor IO.
+  Resume2e10 invokes motor1770 before setting polling true, so it does not
+  immediately submit those cached speeds. It starts the real asynchronous read;
+  a failure other than IO_PENDING causes the original wrapper to disconnect.
+- Suspend does not change cached input. Native aborted-read path3cb4 returns
+  without changing it; successful reads publish only while polling230 is true.
+  Native41a9 increments the packet for every completed enabled report, including
+  identical state; wrapffffffff becomes1. New open4c54 initializes a neutral
+  packet1; disconnect2c97 zeros all16 cached bytes. GetState/snapshot must not
+  manufacture another report or packet revision.
+
+The existing native_xinput API now provides two pure conversion helpers for
+the raw SDL axes already read by LivePad. The primary Wine SDL gamepad path
+uses Y=-raw-1, so raw0 maps to-1 and the signed end points exchange exactly.
+The authored HID descriptor uses signed16 full-range sticks and0..32767 triggers.
+Native HID scale5560 rejects negative/out-of-range trigger values and calls
+MulDiv to round to nearest when producing0..255, rather than truncating a float.
+Original installed scale5560 with original installed kernelbase MulDiv, both
+unpatched, passes all65,536 raw bit patterns/196,608 comparisons0. The existing
+100k/900k wrapper suite still passes. Source conversion is from Wine's primary
+[SDL backend](https://github.com/wine-mirror/wine/blob/master/dlls/winebus.sys/bus_sdl.c),
+[HID descriptor](https://github.com/wine-mirror/wine/blob/master/dlls/winebus.sys/hid.c)
+and [XInput backend](https://github.com/wine-mirror/wine/blob/master/dlls/xinput1_3/main.c);
+DLL offsets and scaler/rounding are independently checked against the installed
+binary. No actual SDL report/rumble or standalone driving claim follows from
+this pure conversion check. Evidence:control/xinput/dev-axes.log, native.asm,
+muldiv.asm and source.sha256. Lead owns the actual device producer; ambient owns
+boot imports, and this oracle will also exercise that import route when published.

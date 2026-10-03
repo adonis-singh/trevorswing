@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <random>
 #include <vector>
 
@@ -89,6 +90,7 @@ int main(int argc,char** argv) {
     const uint64_t cases=argc==3?std::strtoull(argv[2],nullptr,10):100000;
     if(!cases)return 2;
     auto image=pe::map(argv[1]);
+    auto kernelbase=pe::map((std::filesystem::path(argv[1]).parent_path()/"kernelbase.dll").string());
     if(image.export_va("XInputGetState")!=image.va(0x2080) ||
        image.export_va("XInputSetState")!=image.va(0x2210) ||
        image.export_va("XInputEnable")!=image.va(0x1990)) {
@@ -105,8 +107,9 @@ int main(int argc,char** argv) {
     jump(image.va(0x2e10),reinterpret_cast<uint64_t>(&resumeNative));
     jump(image.va(0x2c40),reinterpret_cast<uint64_t>(&disconnectNative));
     *reinterpret_cast<uint8_t*>(image.va(0x6060))=0; // Wine debug channel disabled, not device state.
-    pe::bind_imports(image,[](const std::string& dll,const std::string& name)->uint64_t {
+    pe::bind_imports(image,[&](const std::string& dll,const std::string& name)->uint64_t {
         if(dll!="kernel32.dll")return 0;
+        if(name=="MulDiv")return kernelbase.export_va("MulDiv");
         if(name=="InitOnceExecuteOnce")return reinterpret_cast<uint64_t>(&once);
         if(name=="EnterCriticalSection" || name=="LeaveCriticalSection" ||
            name=="AcquireSRWLockShared" || name=="ReleaseSRWLockShared")return reinterpret_cast<uint64_t>(&lock);
@@ -118,6 +121,23 @@ int main(int argc,char** argv) {
     const auto set=reinterpret_cast<Call>(image.export_va("XInputSetState"));
     using Enable=void(__attribute__((ms_abi)) *)(int32_t);
     const auto enable=reinterpret_cast<Enable>(image.export_va("XInputEnable"));
+    // Actual installed HID scaler and kernelbase MulDiv, neither replaced by a test implementation.
+    using Scale=int32_t(__attribute__((ms_abi)) *)(uint32_t,uint32_t,int32_t,int32_t,int32_t,int32_t);
+    const auto scale=reinterpret_cast<Scale>(image.va(0x5560));
+    uint64_t axisChecks=0;
+    for(uint32_t bits=0;bits<=0xffff;++bits) {
+        const int16_t raw=int16_t(bits);
+        const int16_t y=int16_t(uint16_t(bits^0xffff)); // Wine SDL's XUSB/GIP complement mapping.
+        const auto nativeX=scale(bits,16,-32768,32767,-32768,32767);
+        const auto nativeY=scale(uint16_t(y),16,-32768,32767,-32768,32767);
+        const auto nativeTrigger=scale(bits,16,0,32767,0,255);
+        axisChecks+=3;
+        if(nativeX!=raw || nativeY!=nativeXInputSDLStickY(raw) ||
+           nativeTrigger!=nativeXInputSDLTrigger(raw)) {
+            std::fprintf(stderr,"raw axis%04x x%d y%d trigger%d differs\n",bits,nativeX,nativeY,nativeTrigger);
+            return 1;
+        }
+    }
     std::mt19937_64 random(0x20802210);
     uint64_t checks=0,connected=0,disabled=0,invalid=0,nullGet=0,guide=0,resumeFailures=0;
     for(uint64_t i=0;i<cases;++i) {
@@ -191,8 +211,9 @@ int main(int argc,char** argv) {
             std::fprintf(stderr,"Enable case%llu order/state differs\n",(unsigned long long)i);return 1;
         }
     }
-    std::printf("native_xinput_oracle: %llu cases/%llu state,return,guard,motor,Enable checks0;connected%llu focusDisabled%llu invalid%llu null%llu guide%llu;fullNativeRead5ee0 scans%llu resumeFailures%llu PASS\n",
+    std::printf("native_xinput_oracle: %llu cases/%llu state,return,guard,motor,Enable checks0;connected%llu focusDisabled%llu invalid%llu null%llu guide%llu;fullNativeRead5ee0 scans%llu resumeFailures%llu;rawAxes65536/nativeScaleMulDiv%llu checks0 PASS\n",
         (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)connected,
         (unsigned long long)disabled,(unsigned long long)invalid,(unsigned long long)nullGet,
-        (unsigned long long)guide,(unsigned long long)scanCalls,(unsigned long long)resumeFailures);
+        (unsigned long long)guide,(unsigned long long)scanCalls,(unsigned long long)resumeFailures,
+        (unsigned long long)axisChecks);
 }

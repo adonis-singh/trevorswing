@@ -46,4 +46,8 @@ uint32_t nativeXInputGetState(NativeXInputServices& services,uint32_t user,void*
 uint32_t nativeXInputSetState(NativeXInputServices& services,uint32_t user,const void* input);
 // Installed ordinal5/1990; any nonzero native BOOL enables. Re-reads live device presence in order.
 void nativeXInputEnable(NativeXInputServices& services,int32_t enable);
+// Wine winebus SDL gamepad descriptor: signed16 sticks, unsigned0..32767 triggers.
+// Use the already sampled raw axes, before the MSM2 float/sign conversion; no input polling here.
+int16_t nativeXInputSDLStickY(int16_t raw);
+uint8_t nativeXInputSDLTrigger(int16_t raw);
 } // namespace tse

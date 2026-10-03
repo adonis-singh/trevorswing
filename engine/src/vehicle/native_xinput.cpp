@@ -36,4 +36,13 @@ void nativeXInputEnable(NativeXInputServices& services,int32_t enable) {
         else if(!services.resume(user))services.disconnect(user);
     }
 }
+int16_t nativeXInputSDLStickY(int16_t raw) {
+    // winebus.sys/bus_sdl.c uses -value-1 to match XUSB/GIP, including the asymmetric end points.
+    return int16_t(-int32_t(raw)-1);
+}
+uint8_t nativeXInputSDLTrigger(int16_t raw) {
+    // Native scale_value5560 rejects values outside authored0..32767; MulDiv rounds to nearest.
+    if(raw<0)return 0;
+    return uint8_t((int32_t(raw)*255+16383)/32767);
+}
 } // namespace tse
