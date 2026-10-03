@@ -42,6 +42,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 from collections import Counter
 from pathlib import Path
@@ -201,9 +202,11 @@ def publish(new, cur):
 
 def main():
     sources = spec_sources()
+    scratch = REPO / "data/scratch" / OWNER
+    scratch.mkdir(parents=True, exist_ok=True)
     if sys.argv[1:2] == ["--check"]:
-        import tempfile
-        write_union(Path(tempfile.mkdtemp(dir=REPO / "data/scratch")) / "union.spec", sources)
+        with tempfile.TemporaryDirectory(prefix="spec-check-", dir=scratch) as stage:
+            write_union(Path(stage) / "union.spec", sources)
         changed = committed_specs_changed()
         print("committed specs changed since the test set was recorded" if changed else "test set is current")
         sys.exit(1 if changed else 0)
@@ -231,10 +234,11 @@ def main():
         assert a.retake or not ref, f"dev/{out} is the MSM2 reference of gta/harness/sbs/{ref}: --as another name, " \
                                     f"or --retake to replace it"
         shutil.rmtree(REC / "dev" / out, ignore_errors=True)
-        union = REC / "dev" / f"{out}.union.spec"
-        union.unlink(missing_ok=True)
-        write_union(union, sources)
-        record_one(a.session, f"dev/{out}", union, sources, owner=os.environ["MSM2_OWNER"], from_load=a.from_load)
+        # msm2.record retains the exact merged text in the capture's spec.spec, including failed takes.
+        with tempfile.TemporaryDirectory(prefix="dev-spec-", dir=scratch) as stage:
+            union = Path(stage) / "union.spec"
+            write_union(union, sources)
+            record_one(a.session, f"dev/{out}", union, sources, owner=os.environ["MSM2_OWNER"], from_load=a.from_load)
         return
     run_lock()
     record_set(sources)

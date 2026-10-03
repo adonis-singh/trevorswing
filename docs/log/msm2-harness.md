@@ -679,3 +679,14 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   unreadable,protected/guarded ranges and dt absent,guard preserved,1000 concurrent protection changes
   survive; readable4096-byte ranges exact,native return73 unchanged. `make -C harness/hook check` PASS.
   Logs scratch/msm2-harness/post-address/{memory-before,memory,check-safe-read}.log; no game retake.
+
+### 2026-10-03 15:34 — Keep one exact spec per dev capture
+
+- --check and --dev now stage committed unions in auto-cleaned owner scratch directories. msm2.record
+  already retains exact spec.spec before boot (including failed takes); record_one also stores source paths
+  and blob identities in session.json. Full-set resumable testset.new/union.spec remains unchanged.
+- CLI --check parses current committed2763-hook union,returns1 as expected because the03:54 set is older,
+  and leaves no spec-check directory. Python syntax/diff checks pass; no game retake needed.
+- Cleanup notice15:33,deadline16:03:34 old dev/*.union.spec files,4369742 bytes,each byte-identical to its
+  retained capture/spec.spec. Manifest scratch/msm2-harness/union-cleanup.json lists hashes and retained
+  paths. Recheck identity,active jobs/readers and board objections before command rm; recordings stay.
