@@ -1375,3 +1375,35 @@ contains only rec.bin/base.txt and no held pages/call, so is unavailable;
 controlled spring command cases remain covered by compose_oracle. No game,
 render, native network or driving integration claim. Evidence
 scratch/anim-blend/compose-crt/{headcheck,oracle,held}.log and summary.json.
+
+## 2026-10-03 23:27 — legacy Swing component-index mismatch
+
+Run13's two anim_swing failures in abilities_ground9663 both compare processor
++34: pre/port18034 versus native post17ff5, during Request and its enclosing
+Update. Native Component ctor29b9fc0 initializes +28..3c to -1; these six words
+are update-list indices. Manager29c0fe0 removes entries from the selected lists,
+swaps the last component into the removed entry, and updates that other
+component's +28+4*slot (29c110c for slot3). Recursive partition movement29c04f0
+and29c05e0 also write these indices. This word is neither padding nor animation
+phase; the Swing processor itself does not write it in132e260.
+
+Scratch original-executable29c0fe0 oracle:50,000 controlled cases/250,000
+whole-buffer comparisons/0, over six lists/eight buckets, selected/unselected
+masks, last/interior removal, mismatched membership and metadata counters.
+A controlled slot3 removal also reproduces exactly18034->17ff5 in a different
+component. This identifies a possible native writer; the pinned recording
+contains neither the actual caller nor the global component lists at9663, so
+it does not establish which callback/thread caused that observed relocation.
+Both full-processor replay failures stay visible; no skip/mask or copied post
+state was added. Evidence scratch/anim-blend/leaf-audit/component-list-oracle
+.{cpp,log,exit}, component-list.asm and swing-fields.json.
+
+Revisited InitAnim high_swings5666 is the existing13:34 input gap, not a new
+numeric failure: duration remains3f111111(.566666663), native Twist0 yields no
+SwingTroughEvent, while the last visible old setter leaves port Twist.51567447
+and a blended trough event. Native absence gives duration/2=3e911111; the stale
+port selection gives3e90d34c. Full pre-variable capture already exists in the
+current spec and repaired dev/initanim-graph-inputs passed20 processor checks
+and940 table checks, as recorded above. Legacy failure remains; no new take,
+math change or tolerance was requested. Scratch diagnostic output is retained
+in leaf-audit/init.log and native/port-release.bin.
