@@ -25,7 +25,7 @@ struct WindowSpec {
 };
 enum class WindowEventKind {
     Other,Quit,Close,Moved,Resized,PixelSize,Shown,Hidden,Exposed,Minimized,Maximized,Restored,
-    FocusGained,FocusLost,MouseEnter,MouseLeave,KeyDown,KeyUp,MouseMove,MouseDown,MouseUp,MouseWheel,Text
+    FocusGained,FocusLost,MouseEnter,MouseLeave,KeyDown,KeyUp,MouseMove,MouseDown,MouseUp,MouseWheel,Text,KeymapChanged
 };
 struct WindowEvent {
     WindowEventKind kind=WindowEventKind::Other;
@@ -75,6 +75,7 @@ public:
     void* keyboardFocus() const;
     void* mouseFocus() const;
     bool keyDown(uint32_t scancode) const; // SDL/USB scancode; native virtual-key conversion stays boot-owned
+    uint32_t keycode(uint32_t scancode,uint16_t modifiers=0,bool keyEvent=false) const;
     WindowPointer pointer(bool global) const; // window-relative to mouse-focus window when global=false
     void warpGlobal(float x,float y);
 };

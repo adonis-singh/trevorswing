@@ -28,6 +28,7 @@ WindowEvent convert(const SDL_Event& event) {
     using K=WindowEventKind;
     switch(event.type) {
     case SDL_EVENT_QUIT:out.kind=K::Quit;break;
+    case SDL_EVENT_KEYMAP_CHANGED:out.kind=K::KeymapChanged;break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:out.kind=K::Close;break;
     case SDL_EVENT_WINDOW_MOVED:out.kind=K::Moved;break;
     case SDL_EVENT_WINDOW_RESIZED:out.kind=K::Resized;break;
@@ -144,6 +145,11 @@ bool PlatformVideo::keyDown(uint32_t scancode) const {
     mainThread();SDL_PumpEvents();int count=0;const bool* keys=SDL_GetKeyboardState(&count);
     if(scancode>=uint32_t(count))throw std::invalid_argument("invalid SDL scancode");
     return keys[scancode];
+}
+uint32_t PlatformVideo::keycode(uint32_t scancode,uint16_t modifiers,bool keyEvent) const {
+    mainThread();SDL_PumpEvents();
+    if(scancode>=SDL_SCANCODE_COUNT)throw std::invalid_argument("invalid SDL scancode");
+    return SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(scancode),static_cast<SDL_Keymod>(modifiers),keyEvent);
 }
 WindowPointer PlatformVideo::pointer(bool global) const {
     mainThread();WindowPointer result{};

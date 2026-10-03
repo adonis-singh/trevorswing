@@ -163,8 +163,29 @@ int main(int argc,char** argv) try {
     demand(XTestFakeKeyEvent(xDisplay,keycode,False,CurrentTime),"X11 key up");XSync(xDisplay,False);
     for(int i=0;i<100&&down;++i){down=video.keyDown(SDL_SCANCODE_A);if(down)SDL_Delay(1);}
     demand(!down,"actual keyboard release missing");
+    XKeyEvent lookup{};lookup.display=xDisplay;lookup.keycode=keycode;
+    demand(video.keycode(SDL_SCANCODE_A)==uint32_t(XLookupKeysym(&lookup,0)),"server keycode mapping");
+    demand(video.keycode(SDL_SCANCODE_A,SDL_KMOD_SHIFT)==uint32_t(XLookupKeysym(&lookup,1)),"server shifted mapping");
+    int symbolsPerKey;KeySym* originalSymbols=XGetKeyboardMapping(xDisplay,keycode,1,&symbolsPerKey);
+    demand(originalSymbols&&symbolsPerKey>=2,"server keymap read");
+    std::vector<KeySym> changedSymbols(originalSymbols,originalSymbols+symbolsPerKey);
+    changedSymbols[0]=XK_q;changedSymbols[1]=XK_Q;
+    while(PlatformWindow::pollEvent()){}
+    XChangeKeyboardMapping(xDisplay,keycode,symbolsPerKey,changedSymbols.data(),1);XSync(xDisplay,False);
+    bool mapChanged=false;
+    for(int i=0;i<100&&!mapChanged;++i) {
+        while(const auto event=PlatformWindow::pollEvent())mapChanged|=event->kind==WindowEventKind::KeymapChanged;
+        if(!mapChanged)SDL_Delay(1);
+    }
+    demand(mapChanged&&video.keycode(SDL_SCANCODE_A)==XK_q&&
+           video.keycode(SDL_SCANCODE_A,SDL_KMOD_SHIFT)==XK_Q,"actual keymap change missing");
+    XChangeKeyboardMapping(xDisplay,keycode,symbolsPerKey,originalSymbols,1);XFree(originalSymbols);XSync(xDisplay,False);
+    for(int i=0;i<100&&video.keycode(SDL_SCANCODE_A)!=XK_a;++i)SDL_Delay(1);
+    demand(video.keycode(SDL_SCANCODE_A)==XK_a,"server keymap restoration");
     bool invalid=false;try{video.keyDown(UINT32_MAX);}catch(const std::invalid_argument&){invalid=true;}
     demand(invalid,"out-of-range scancode accepted");
+    invalid=false;try{video.keycode(UINT32_MAX);}catch(const std::invalid_argument&){invalid=true;}
+    demand(invalid,"out-of-range mapping scancode accepted");
     std::array<uint8_t,16> icon{255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255};window.icon(icon,2,2,8);
     // Independent X11 icon property: width,height followed by ARGB words, copied from caller data.
     icon.fill(0);XSync(xDisplay,False);
