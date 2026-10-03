@@ -1375,7 +1375,7 @@ struct Renderer::Impl {
                     for(const auto& model:nativeWebLook->knotModels)spheres.push_back(model.boundsSphere);
                     view.modelSpheres=spheres;
                     // The same near/far interval and supplied basis as the native viewport bridge.
-                    const Msm2ViewportSettings settings{};
+                    const Msm2ViewportSettings settings{kNear,10000};
                     const auto viewport=msm2Viewport(cam,cam,settings);
                     const auto at=[&](size_t offset){return std::bit_cast<float>(viewport[offset/4]);};
                     const msm2::Vec3 eye{at(48),at(52),at(56)},forward{at(32),at(36),at(40)};

@@ -200,7 +200,7 @@ int main(int argc,char** argv) {
         frame.objects.assign(object.begin(),object.end());frame.dynamics.clear();
         for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)frame.dynamics.push_back(bits(matrix[row*4+column]));
         const Camera camera{{0,-.55f,.07f},{0,0,0},45,int(width),int(height)};
-        Msm2ViewportSettings settings;settings.nearClip=.05f;
+        const Msm2ViewportSettings settings{.05f,1000};
         const auto viewport=msm2Viewport(camera,camera,settings);vp.assign(viewport.begin(),viewport.end());
         HeroTargets actual{{},{},targets.get()},expected;
         const auto before=gpu.stats();gpu.beginBatch();gpu.clearTargets(*targets,true,0);
