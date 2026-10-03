@@ -906,3 +906,6 @@ playing178 and6.197/6.025m; shared ground/crawl2/2 and Linux/WindowsPASS. Actual
 native render and Feel remain pending; no READY. Details docs/log/lead.md19:24.
 Manager numeric defaults/reader a28fecd80: expanded original oracle4.4M/0,
 existing manager1.4M/0, fresh installed entry414/3726/0; live manager hosting open.
+
+
+2026-10-03 19:30 engine-render: sharedf0316075b actual persistent GTA Renderer passes12 native Peter/Miles current/prior graph-pose frames (10/13 suit meshes), asynchronous presentation, resize and hero replacement; Vulkan validation clean. Viewed8-frame scratch/engine-render/native-scene/sheet3.jpg: both heroes crouch/raise one arm over a sunny/dusk downtown roof. Native suit graphs, skin/deferred/SSS, GTA key/local/environment/shadow receiver and HDR/depth before fog/post are wired; independent6-frame external comparison589824 words/0. Diagnostic placement only, no Feel. Warm presentation305–413ms with validation, first-use/resize stalls remain; performance, cloth/web draw and forward/fur paths still open. docs/log/engine-render.md.

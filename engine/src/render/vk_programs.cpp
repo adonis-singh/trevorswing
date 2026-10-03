@@ -536,7 +536,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     place(i.at, i.type);
   }
   const uint32_t nsets = layout.empty() ? 0 : layout.rbegin()->first + 1;
-  // Pipeline compatibility depends on the declared layout, attachments/viewport and programs, never on resource
+  // Pipeline compatibility depends on the declared layout, attachments and programs, never on resource
   // addresses. Keep the full key rather than trusting a shader hash; a repeated mesh/frame builds nothing.
   std::vector<uint32_t> key{d ? 1u : 0u, uint32_t(r.pushConstants.size()), nsets};
   for (const auto& [s, bs] : layout) {
@@ -551,7 +551,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     key.insert(key.end(), program.begin(), program.end());
   };
   if (d) {
-    key.insert(key.end(), {d->width, d->height, uint32_t(d->resident ? d->resident->colour.size() : d->targets.size())});
+    key.push_back(uint32_t(d->resident ? d->resident->colour.size() : d->targets.size()));
     if (d->resident) for (const auto& s : d->resident->colour) key.push_back(uint32_t(s.format));
     else for (const auto& t : d->targets) key.push_back(uint32_t(t.format));
     key.push_back(d->reversedDepth);
@@ -800,8 +800,10 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     const VkRect2D scissor{{0, 0}, {d->width, d->height}};
     VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     vp.viewportCount = vp.scissorCount = 1;
-    vp.pViewports = &viewport;
-    vp.pScissors = &scissor;
+    const VkDynamicState dynamicStates[]{VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = dynamicStates;
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     rs.cullMode = VK_CULL_MODE_NONE;
     rs.lineWidth = 1;
@@ -832,6 +834,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     gpci.pMultisampleState = &ms;
     gpci.pDepthStencilState = &ds;
     gpci.pColorBlendState = &cbs;
+    gpci.pDynamicState = &dynamic;
     gpci.flags = VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
     gpci.layout = pipelineLayout;
     if (fresh) Check(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline), "vkCreateGraphicsPipelines");
@@ -918,6 +921,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     ri.pDepthAttachment = &da;
     vkCmdBeginRendering(cb, &ri);
     vkCmdBindPipeline(cb, point, pipeline);
+    vkCmdSetViewport(cb,0,1,&viewport);
+    vkCmdSetScissor(cb,0,1,&scissor);
     bindDescriptors(point, pipelineLayout);
     if (!r.pushConstants.empty()) vkCmdPushConstants(cb, pipelineLayout, VK_SHADER_STAGE_ALL, 0, push.size, r.pushConstants.data());
     if (d->indices) {

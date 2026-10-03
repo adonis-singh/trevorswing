@@ -59,9 +59,11 @@ int main(int argc,char** argv) {
                 } else stats=renderer.render(camera,conditions,output+"/"+name+"_"+std::to_string(frame)+".png",{},&character);
             }
             if(!stats.nativeCharacterDraws)throw std::runtime_error("native renderer: native meshes not recorded");
+            if(frame&&stats.nativePipelineBuilds)throw std::runtime_error("native renderer: warm/resize frame rebuilt native pipelines");
             ++frames;
-            std::printf("%s frame%u: native meshes%u, world lights%u+%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,
-                        stats.lights,stats.lodLights,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+            std::printf("%s frame%u: native meshes%u, world lights%u+%u, native pipeline builds%llu, %.1f ms\n",name,frame,stats.nativeCharacterDraws,
+                        stats.lights,stats.lodLights,static_cast<unsigned long long>(stats.nativePipelineBuilds),
+                        std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
             std::fflush(stdout);
         }
     }

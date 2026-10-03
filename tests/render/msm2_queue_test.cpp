@@ -11,7 +11,7 @@
 using namespace tse::vk;
 int main() {
     const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
-    const LightingPrograms programs(install, "msm2_hero_programs_cache");
+    const LightingPrograms programs(install, "data/engine/cache/msm2_programs");
     const uint32_t consumerBytes[] = {
 #include "msm2_queue_test.comp.inc"
     };

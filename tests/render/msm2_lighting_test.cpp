@@ -727,7 +727,7 @@ int CaptureMode(VkOracle& gpu, const std::string& install, int n, char** dirs) {
 // its independent CPU oracle in msm2_queue_test; this checks lighting bindings and GPU dependencies end to end.
 int ResidentMode(VkOracle& gpu, const std::string& install, std::span<const Case> cases) {
   using namespace tse::vk;
-  const LightingPrograms programs(install, "msm2_hero_programs_cache");
+  const LightingPrograms programs(install, "data/engine/cache/msm2_programs");
   LightingQueue queue(gpu, kW, kH);
   const std::array<VkFormat, kOutputs> formats{VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT,
       VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT};
@@ -796,7 +796,7 @@ int ResidentMode(VkOracle& gpu, const std::string& install, std::span<const Case
 // The reference binds each native SSS input independently; the runtime retains its targets/queues on the GPU.
 int FrameMode(VkOracle& gpu,const std::string& install,std::span<const Case> cases) {
   using namespace tse::vk;
-  const LightingPrograms programs(install,"msm2_hero_programs_cache");
+  const LightingPrograms programs(install,"data/engine/cache/msm2_programs");
   HeroLighting lighting(gpu,kW,kH,VK_FORMAT_R32G32B32A32_SFLOAT);
   auto gbuffer=createHeroTargets(gpu,kW,kH);
   size_t checks=0,differences=0,tested=0;
@@ -922,11 +922,11 @@ int HeroFrameMode(tse::vk::Context& context,VkOracle& gpu,const std::string& ins
   const Msm2LightingLookups lookups(archives,install);
   msm2::SuitLook look;
   look.parts.push_back({"kTypeBareTorsoAndArms","characters/hero/hero_spiderman/hero_spiderman_body.model"});
-  Msm2Hero hero(archives,look,"msm2_hero_programs_cache");
+  Msm2Hero hero(archives,look,"data/engine/cache/msm2_programs");
   const msm2::pose::Rig rig(archives.Extract(hero.parts[0].path));
   const msm2::assets::AnimClip animation(archives.Extract("characters/hero/hero_spiderman/animations/stand_chargejump_idle_spiderman.animclip"));
   const msm2::pose::Clip clip(animation);
-  HeroFrameGpu resident(gpu,hero,kW,kH,install,"msm2_hero_programs_cache");
+  HeroFrameGpu resident(gpu,hero,kW,kH,install,"data/engine/cache/msm2_programs");
   const VkFormat hdrFormat=VK_FORMAT_R16G16B16A16_SFLOAT;
   auto world=gpu.createTargets(kW,kH,{&hdrFormat,1});
   const auto dither=msm2ObjectDither(install);

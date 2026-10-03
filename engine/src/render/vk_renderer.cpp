@@ -1593,6 +1593,7 @@ struct Renderer::Impl {
     // later, and returns once it is submitted.
     RenderStats render(const Camera& cam, const Conditions& cond, std::vector<uint8_t>* out, std::span<const SkinnedMesh> meshes,
                        const NativeCharacter* character) {
+        const auto nativeBuildsBefore=nativePrograms?nativePrograms->stats().pipelineBuilds:0;
         uint32_t W = cam.width, H = cam.height;
         Conditions c = cond;
         c.camZ = cam.eye.z;
@@ -2452,7 +2453,8 @@ struct Renderer::Impl {
                 static_cast<uint32_t>(sprites.size()),
                 lightList.entityCoronas,
                 static_cast<uint32_t>(lightList.coronas.size()) - lightList.entityCoronas,
-                mainCoronas,nativeDraws};
+                mainCoronas,nativeDraws,
+                (nativePrograms?nativePrograms->stats().pipelineBuilds:0)-nativeBuildsBefore};
         return lastStats;
     }
 };

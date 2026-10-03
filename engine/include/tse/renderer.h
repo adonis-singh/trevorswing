@@ -31,6 +31,7 @@ struct RenderStats {
     uint32_t lightSprites;       // LOD light sprites drawn
     uint32_t entityCoronas, lodCoronas, coronas;  // corona records registered, and drawn after the main view's culling
     uint32_t nativeCharacterDraws = 0;  // meshes actually recorded through the installed MSM2 programs
+    uint64_t nativePipelineBuilds = 0;  // native pipelines built by this frame, including first suit use
 };
 
 // Native graph poses and the traversal's current/prior placement. All matrices use MSM2 row vectors/metres.

@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
     const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
     const msm2::assets::Archives archives(install);
     const Msm2LightingLookups lookups(archives,install);
-    const std::string cache = "msm2_hero_programs_cache";
+    const std::string cache = "data/engine/cache/msm2_programs";
     msm2::SuitLook look;
     look.parts.push_back({"kTypeBareTorsoAndArms", "characters/hero/hero_spiderman/hero_spiderman_body.model"});
     Msm2Hero hero(archives, look, cache);
