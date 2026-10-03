@@ -985,11 +985,14 @@ Completion1828060 shared e480ecfac each50k calls/100k state-order checks/0, with
 Linux/Windows headchecks pass. Boot-created objects, downstream native services
 and Game integration remain pending; no runtime/render/Feel claim. Evidence in
 docs/log/physics-runtime.md and data/scratch/physics-runtime/update.
-CRT pin86ba02584 full19 NM lives6644/6644,30,920,984 written words0 translation/
-recorded/carried differences;recordings unchanged. Router29138f14e native+portable
-update/slice/completion checks remain0. Five narrow replays have169 uncovered calls
-and3253 original snapshot faults;full narrow coverage remains open. Logs
-data/scratch/physics-runtime/{crt-regression/lives,runtime-router}.
+Required lock/job/clock-service pin790a41d9b full19 NM lives6644/6644,30,920,984
+written words0 translation/recorded/carried;recordings unchanged. Entity1047ef0/
+1049b30 shared790a41d9b each native+portable40k calls/1,865,569 callbacks/1.44M
+register-stack-state checks0. Sharedfe94513b6 adds original frame aliases2116df0/
+2116fc0:each80k entity+alias cases;physics6/6PASS,callees controlled. Full public
+ped actual-Teb replay is running on all five sessions;saved native traces extend
+remaining process/post/impact/mover paths. No live-world or player ragdoll claim.
+Logs data/scratch/physics-runtime/{clock-services/lives,entity-passes,ped-runtime}.
 
 ## 2026-10-03 20:34 (engine-render) Actual shared window/presentation
 

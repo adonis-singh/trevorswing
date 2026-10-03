@@ -15,7 +15,8 @@ struct PhysicsServices {
 };
 
 // The world supplies its actual thread state and initialized heap/globals/stack. No state is loaded,
-// seeded or owned here. The remaining service can bind existing simulatorStep/flushLevel and boot's
+// seeded or owned here. Its actual TEB remains scoped through every downstream service; guests are
+// serialized by the world host. The remaining service can bind existing simulatorStep/flushLevel and boot's
 // translated dispatcher; the entity passes retain mandatory fullCPU service calls. Missing entity bodies, fragment and
 // explosion reactions remain failures.
 class NativePhysicsServices final : public PhysicsServices, private FrameServices,

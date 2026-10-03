@@ -10,10 +10,12 @@
 #include "../../tests/math/pe.h"
 #include "tse/physics_update.h"
 #include "tse/physics_runtime.h"
+#include "tse/native_teb.h"
 #include "tse/simd.h"
 
 namespace {
 uint64_t imageBase;
+std::array<uint8_t,0x60> callerTeb{},guestTeb{};
 template<class T> T read(uint64_t p) { T v; std::memcpy(&v, reinterpret_cast<void*>(p), sizeof v); return v; }
 template<class T> void write(uint64_t p, T v) { std::memcpy(reinterpret_cast<void*>(p), &v, sizeof v); }
 constexpr std::array<uint32_t,6> jobs{0x4ef09b8,0x4ef09c8,0x4ef09d4,0x4ef09dc,0x4ef09e4,0x4ef09f0};
@@ -139,6 +141,7 @@ struct SliceHost : tse::physics::SliceServices, tse::physics::PhysicsServices {
     }
     uint64_t call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t,uint64_t c,uint64_t,
                   std::array<uint32_t,3> x) override {
+        if(tse::nativeTeb()!=guestTeb.data())std::abort();
         if(target==reinterpret_cast<uint64_t>(&sliceUpdate))update(rsp,target,a,std::bit_cast<float>(x[1]),uint8_t(c));
         else switch(target-imageBase) {
         case 0x104acd0:afterUpdate(rsp);break;
@@ -161,7 +164,7 @@ bool sliceBoundary(uint64_t rsp) {
     using Fn=void(__attribute__((ms_abi)) *)(float,uint32_t);
     auto original=reinterpret_cast<Fn>(imageBase+0x1049a80);
     SliceHost services;services.entryRsp=rsp;
-    tse::physics::NativePhysicsServices runtime(0,services);
+    tse::physics::NativePhysicsServices runtime(reinterpret_cast<uint64_t>(guestTeb.data()),services);
     std::mt19937_64 rng(0x1049a80);uint64_t checks=0,optional=0;
     for(unsigned i=0;i<200000;++i) {
         uint32_t count=uint32_t(rng()),slice=i%3?uint32_t(rng()):count-1,bits=uint32_t(rng());
@@ -182,6 +185,7 @@ bool sliceBoundary(uint64_t rsp) {
         state=before;write(imageBase+0x446971f,flag);write(imageBase+0x28efec8,beforeGate);sliceEvents.clear();
         if(i&1)runtime.call(rsp,imageBase+0x1049a80,0,slice,0,0,{bits,0,0});
         else tse::physics::simulationSlice(rsp,dt,slice,services);
+        if(tse::nativeTeb()!=callerTeb.data())std::abort();
         if(state!=expected||sliceEvents!=expectedEvents||read<uint8_t>(imageBase+0x446971f)!=expectedFlag) {
             std::printf("simulation slice case%u FAIL\n",i);return false;
         }
@@ -241,6 +245,7 @@ struct CompletionHost : tse::physics::CompletionServices, tse::physics::PhysicsS
     void release(uint64_t rsp,uint64_t batch) override { stack(rsp,0x182841b);releaseBatch(batch); }
     uint64_t call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t b,uint64_t c,uint64_t d,
                   std::array<uint32_t,3>) override {
+        if(tse::nativeTeb()!=guestTeb.data())std::abort();
         switch(target-imageBase) {
         case 0x1828490:processGroup(rsp,a,b,uint32_t(c),d);break;
         case 0x1053e30:submit(rsp,a,b);break;
@@ -266,7 +271,7 @@ bool completionBoundary(uint64_t rsp) {
     write(level()+0x58,reinterpret_cast<uint64_t>(generations.data()));
     write(level()+0x50,reinterpret_cast<uint64_t>(entries.data()));
     CompletionHost services;services.entryRsp=rsp;
-    tse::physics::NativePhysicsServices runtime(0,services);
+    tse::physics::NativePhysicsServices runtime(reinterpret_cast<uint64_t>(guestTeb.data()),services);
     const uint64_t callback=imageBase+0x1828060;
     std::mt19937_64 rng(0x1828060);uint64_t checks=0,groups=0,submits=0,releases=0;
     for(unsigned i=0;i<25000;++i) {
@@ -294,6 +299,7 @@ bool completionBoundary(uint64_t rsp) {
             restore(before);completionEvents.clear();
             if(i&1)runtime.call(rsp,imageBase+0x33e80,reinterpret_cast<uint64_t>(&callback));
             else tse::physics::collisionCompletion(rsp,services);
+            if(tse::nativeTeb()!=callerTeb.data())std::abort();
             if(snapshot()!=expected||completionEvents!=expectedEvents) {
                 std::printf("completion case%u frame%u state%d events%d FAIL\n",i,frame,snapshot()==expected,completionEvents==expectedEvents);
                 return false;
@@ -334,6 +340,7 @@ struct Services : tse::physics::UpdateServices, tse::physics::PhysicsServices {
     }
     uint64_t call(uint64_t rsp,uint64_t target,uint64_t a,uint64_t,uint64_t c,uint64_t,
                   std::array<uint32_t,3> x) override {
+        if(tse::nativeTeb()!=guestTeb.data())std::abort();
         if(target==reinterpret_cast<uint64_t>(&::completed))completed(rsp,a,target);
         else switch(target-imageBase) {
         case 0x1080ae0:step(rsp,a,std::bit_cast<float>(x[1]),uint32_t(c));break;
@@ -352,6 +359,7 @@ uint64_t liftCode(uint64_t p) { return p-imageBase; }
 
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
+    tse::NativeTebScope thread(callerTeb.data());
     auto image=pe::map(argv[1]);imageBase=image.base;
     patch(0x1080ae0,reinterpret_cast<uint64_t>(&step));
     patch(0x1ec8f30,reinterpret_cast<uint64_t>(&flush));
@@ -360,7 +368,7 @@ int main(int argc,char** argv) {
     auto original=reinterpret_cast<Fn>(image.va(0x1080dd0));
     alignas(16) std::array<uint8_t,0x10000> stack{};
     Services services;services.entryRsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x1000+8);
-    tse::physics::NativePhysicsServices runtime(0,services);
+    tse::physics::NativePhysicsServices runtime(reinterpret_cast<uint64_t>(guestTeb.data()),services);
     std::mt19937_64 rng(0x1080dd0);
     std::array<uint32_t,32> counts;
     std::array<uint64_t,32> pointers;
@@ -393,6 +401,7 @@ int main(int argc,char** argv) {
             install(retained);
             if(i&1)runtime.call(services.entryRsp,imageBase+0x1080dd0,sim(),0,last,0,{0,bits,0});
             else tse::physics::simulatorUpdate(services.entryRsp,sim(),dt,last,services);
+            if(tse::nativeTeb()!=callerTeb.data())std::abort();
             const State actual=snapshot();
             if(actual!=expected || events!=expectedEvents) {
                 std::printf("physics update case%u frame%u state=%d events=%d FAIL\n",i,f,actual==expected,events==expectedEvents);

@@ -254,3 +254,29 @@ Ped fullCPU/actual-Teb API and all seven relifts are published on the same build
 full five-session six-hook replay is running,under ped-runtime. No status promotion
 before whole-set completion. Current functions:188/20/2/72/58/7/80 for process,
 post,ground,impacts,narrow,mover,collider. Player ragdoll choice remains open.
+
+
+## 2026-10-03 23:42 — Native Euphoria aliases and actual guest TEB
+
+Sharedfe94513b6 physics CTest6/6PASS;entity+NM alias original and portable each
+80000 calls. New2116df0/2116fc0 entry APIs execute the original global load and
+tail their mandatory body service without an extra return slot. Native alias
+instructions are unpatched;selected agent bodies remain controlled. Caller CPU,
+heap/globals,entire guest stack and service order comparisons remain exact.
+Evidence entity-passes/check.log;shared LastTest.log was overwritten by another
+owner's later CTest,so that path is not retained as the alias count evidence.
+
+Required clock-service pin790a41d9b full19 lives6644/6644PASS,30920984 written
+words0 translation/recorded/carried,recordings unchanged. Clock-service/lives/
+summary.json is the pinned evidence. Whole five-session six-hook ped replay is
+still running:all returning pairs match;explicit untranslated branches in process,
+post,impacts,mover and two terrain narrow calls remain. Native-only saved snapshot
+traces cover the first gaps without a new game:process-walk118/post-walk1/impacts-
+walk903 plus turns post0/mover14,mover15/impacts1751/process1008. Both mover native
+replays differ from the recorded post on missing animation fixture effects;those
+are preserved,not acceptance evidence.
+
+New scoped guest-Teb WIP regenerates simulator609/NM694 through nativeTeb() and
+borrows caller's actual TEB across public physics/ped downstream services. Required
+external job/lock/import services and serialized-guest policy remain. No new body
+initialization,snapshot seeding or player ragdoll choice. Shared check pending.

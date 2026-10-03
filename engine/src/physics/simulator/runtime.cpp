@@ -1,10 +1,12 @@
 #include "tse/physics_runtime.h"
+#include "tse/native_teb.h"
 #include <bit>
 #include "../../core/lifted/runtime.h"
 
 namespace tse::physics {
 uint64_t NativePhysicsServices::call(uint64_t rsp, uint64_t target, uint64_t a, uint64_t b,
                                      uint64_t c, uint64_t d, std::array<uint32_t,3> x) {
+    NativeTebScope thread(reinterpret_cast<const uint8_t*>(teb_));
     switch(liftCode(target)) {
     case 0x1049720: physicsFrame(rsp,teb_,*this); break;
     case 0x1047ef0: case 0x1049b30: {

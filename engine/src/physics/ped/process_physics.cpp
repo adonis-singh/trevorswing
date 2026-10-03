@@ -7,6 +7,7 @@
 #include "pedphys.h"
 #include "tse/traffic.h"
 #include "tse/ped_runtime.h"
+#include "tse/native_teb.h"
 
 namespace tse::pedphys {
 namespace {
@@ -45,6 +46,7 @@ void narrowPair(uint64_t rsp, uint64_t pair) {
 }
 
 void runPedPhysics(LiftCpu& cpu,uint64_t target,uint64_t teb) {
+    NativeTebScope thread(reinterpret_cast<const uint8_t*>(teb));
     if(!teb) {std::fprintf(stderr,"ped physics: actual guest TEB required\n");std::abort();}
     struct Scope {const uint8_t* prior;~Scope(){setPedTeb(prior);}} scope{setPedTeb(reinterpret_cast<const uint8_t*>(teb))};
     switch(liftCode(target)) {
