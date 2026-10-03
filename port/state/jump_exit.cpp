@@ -3,6 +3,23 @@
 
 namespace msm2::state {
 
+bool JumpVf26(const JumpLocal& d, const AirEntity* clip, uint8_t processorFlags,
+              float surfaceNormalY, float contactTime) {
+  const float clipTime = clip ? float(sf(clip->f400) * clip->f3f4) : 5.0f;
+  if (d.f278 >= 0.0f && !(clipTime >= d.f278)) return false;
+  const bool signChanged = (d.vy >= 0.0f) != (surfaceNormalY >= 0.0f);
+  bool contactCheck = false;
+  if (signChanged && (processorFlags & 0x40) && !(d.f278 >= 0.0f)) {
+    const float duration = clip ? clip->f400 : 0.01f;
+    contactCheck = clipTime > float(sf(duration) - 0.05f);
+  }
+  if (!contactCheck)
+    contactCheck = (clip && (clip->flags & 4)) || uint32_t(d.type - 0xb) <= 1u || d.type == 0x38 ||
+                   eq_zf(0.0f, d.gravity);
+  // Native vcomiss(0, contactTime)/setbe also preserves the unordered edge.
+  return contactCheck && !(0.0f > contactTime);
+}
+
 bool JumpVf27(JumpLocal& d, JumpExitEnv& env) {
   if (d.type - 0xb <= 1 || d.type == 0x38) return false;
   if (!(env.TimeInState() >= 0.05f)) return false;

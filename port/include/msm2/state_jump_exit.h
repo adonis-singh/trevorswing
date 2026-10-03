@@ -10,6 +10,11 @@
 
 namespace msm2::state {
 
+// JumpLocal vf26 0x12e9dc0: clip/landing-animation gates followed by MoverStandard +0x6dc >= 0.
+// surfaceNormalY is mover +0x604; processorFlags is HeroStateJump +0x474.
+bool JumpVf26(const JumpLocal& d, const AirEntity* clip, uint8_t processorFlags,
+              float surfaceNormalY, float contactTime);
+
 struct JumpExitEnv {
   virtual float TimeInState() = 0;              // State_TimeInState 0x3673d70
   virtual const FallProc& Processor() = 0;      // 0x119f3f0(drv)

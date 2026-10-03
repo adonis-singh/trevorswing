@@ -316,6 +316,48 @@ int main(int argc, char** argv) {
     n_endsSoon += want;
   }
 
+  // vf26: the full clip/processor gates and the actual mover contact, with no height proxy.
+  o.exe.patch_jump(0x119f3f0, (const void*)&s_proc);
+  const auto o_vf26 = o.fn<MSABI bool (*)(void*)>(0x12e9dc0);
+  static const uint32_t landTypes[] = {0, 1, 3, 0xb, 0xc, 0x11, 0x12, 0x2c, 0x38};
+  int landed = 0, negativeContact = 0;
+  for (int i = 0; i < n; ++i) {
+    for (auto& b : c.drv) b = uint8_t(r.next());
+    for (auto& b : c.proc) b = uint8_t(r.next());
+    for (auto& b : c.mover) b = uint8_t(r.next());
+    for (auto& b : c.ent) b = uint8_t(r.next());
+    put<uint64_t>(c.drv + 0x128, uint64_t(c.cache));
+    put<uint64_t>(c.cache + 0x50, uint64_t(c.obj));
+    put<uint64_t>(c.cache + 0xf8, uint64_t(c.mover));
+    auto& d = *reinterpret_cast<JumpLocal*>(c.drv);
+    auto& entity = *reinterpret_cast<AirEntity*>(c.ent);
+    d.type = landTypes[r.next() % std::size(landTypes)];
+    d.gravity = val(r, -30.0f, 0.0f);
+    d.vy = val(r, -30.0f, 30.0f);
+    d.f278 = val(r, -1.0f, 3.0f);
+    entity.f400 = val(r, 0.0f, 4.0f);
+    entity.f3f4 = val(r, 0.0f, 1.2f);
+    c.present = r.chance(90);
+    const float normalY = val(r, -1.0f, 1.0f), contact = val(r, -2.0f, 2.0f);
+    put(c.mover + 0x604, normalY);
+    put(c.mover + 0x6dc, contact);
+    const std::vector<uint8_t> driver(c.drv, c.drv + sizeof c.drv), processor(c.proc, c.proc + sizeof c.proc),
+        mover(c.mover, c.mover + sizeof c.mover), clip(c.ent, c.ent + sizeof c.ent);
+    c.log[0].clear(), c.log[1].clear();
+    const bool want = o_vf26(c.drv);
+    const bool got = JumpVf26(d, c.present ? &entity : nullptr, c.proc[0x474], normalY, contact);
+    call(0, kProc);
+    k.eq_u32(got, want, "0x12e9dc0 result", i);
+    k.eq_bytes({c.drv, sizeof c.drv}, driver, "0x12e9dc0 driver unchanged", i);
+    k.eq_bytes({c.proc, sizeof c.proc}, processor, "0x12e9dc0 processor unchanged", i);
+    k.eq_bytes({c.mover, sizeof c.mover}, mover, "0x12e9dc0 mover unchanged", i);
+    k.eq_bytes({c.ent, sizeof c.ent}, clip, "0x12e9dc0 entity unchanged", i);
+    k.eq_bytes(c.log[0], c.log[1], "0x12e9dc0 query order", i);
+    landed += want;
+    negativeContact += contact < 0.0f;
+  }
+  std::fprintf(stderr, "0x12e9dc0: %d cases, %d landed, %d negative contacts\n", n, landed, negativeContact);
+
   // vf27.
   o.exe.patch_jump(0x3673d70, (const void*)&s_tis);
   o.exe.patch_jump(0x119f3f0, (const void*)&s_proc);
