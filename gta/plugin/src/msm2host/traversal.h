@@ -9,6 +9,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "msm2/math.h"
@@ -19,6 +20,17 @@ namespace msm2host {
 
 using msm2::Mat4;
 using msm2::Vec3;
+
+// Recorded graph immediately before a scripted entry: native class/time and typed variable bits/tag values.
+struct GraphVar {
+    uint32_t hash = 0, type = 0, bits = 0;  // AnimGraph variable type: 0 integer, 1 float
+};
+struct GraphStart {
+    uint32_t anim = 0;
+    float time = 0;
+    std::vector<GraphVar> vars;
+    std::vector<std::pair<uint32_t, uint32_t>> tags;
+};
 
 // Scripted wall entry: TransitionWallRun's recorded inputs and its world-space hunter hit, moved to the LS wall.
 // The hit replaces only ImmediateWallRunAttachTest; the transition builds the request and the host runs OnEnter.
@@ -61,6 +73,7 @@ struct Seed {
     // A HeroStateSwing transition data (SwingEnterData, 0x84 bytes, MSM2 space, world attach) to start in, or none.
     const uint8_t* swing = nullptr;
     const WallRunStart* wallRun = nullptr;  // scripted TransitionWallRun start on a world wall
+    const GraphStart* graph = nullptr;  // recorded predecessor, evaluated before the scripted state's OnEnter
     std::string zipHands;  // MSM2's hand per zip of a side-by-side script (HostZip::hands), or empty
 };
 

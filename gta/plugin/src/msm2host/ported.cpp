@@ -443,6 +443,19 @@ public:
             return;
         }
         reset(s, world);
+        if (s.graph) {
+            auto& graph = anim_.heroGraph();
+            for (const auto& v : s.graph->vars) {
+                if (v.type == 0)
+                    graph.SetVarInt(v.hash, __builtin_bit_cast(int32_t, v.bits));
+                else if (v.type == 1)
+                    graph.SetVar(v.hash, __builtin_bit_cast(float, v.bits));
+                else
+                    throw std::runtime_error("seeded graph: variable type must be int or float");
+            }
+            for (const auto& [hash, value] : s.graph->tags) graph.SetTag(hash, value);
+            anim_.seedPredecessor(s.graph->anim, s.graph->time);
+        }
         if (s.perch) {
             const msm2::ledge::Entry e = beam_.nearestPointPerch(pos_);
             pos_ = prevPos_ = e.point;

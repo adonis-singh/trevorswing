@@ -933,6 +933,27 @@ void handle(long id, const std::vector<std::string>& a) {
         // call, comma-separated: fn_132b040 pre 'rng'), which the host's InitAnim draws from (GraphSwingAnim::initAnimRng).
         g_host.initAnimRng(a.at(1));
         reply(id, "ok", "armed initanim_rng");
+    } else if (c == "swing_seed_graph") {
+        // CLASS TIME NV NT [VARHASH TYPE BITS]*NV [TAGHASH VALUE]*NT. Integer words accept 0x prefixes;
+        // BITS preserves floats and integers exactly as the recorded AnimGraph variable table stores them.
+        if (a.size() < 5) throw std::runtime_error("swing_seed_graph: want CLASS TIME NV NT and variable/tag words");
+        auto word = [&](size_t i) { return uint32_t(std::stoul(a.at(i), nullptr, 0)); };
+        msm2host::GraphStart graph;
+        graph.anim = word(1);
+        graph.time = f(a, 2);
+        const size_t nv = word(3), nt = word(4);
+        if (nv > (a.size() - 5) / 3 || nt > (a.size() - 5) / 2 || a.size() != 5 + 3 * nv + 2 * nt)
+            throw std::runtime_error("swing_seed_graph: variable/tag count disagrees with words");
+        for (size_t i = 0, off = 5; i < nv; ++i, off += 3) {
+            const uint32_t type = word(off + 1);
+            if (type > 1) throw std::runtime_error("swing_seed_graph: TYPE must be 0=int or 1=float");
+            graph.vars.push_back({word(off), type, word(off + 2)});
+        }
+        for (size_t i = 0, off = 5 + 3 * nv; i < nt; ++i, off += 2)
+            graph.tags.emplace_back(word(off), word(off + 1));
+        g_host.seedGraph = std::move(graph);
+        reply(id, "ok", fmt("armed graph class=%08x vars=%u tags=%u", g_host.seedGraph->anim,
+                           unsigned(nv), unsigned(nt)));
     } else if (c == "swing_enter_perch") {
         // swing_enter_perch ROW: for the next padscript, enter traversal mode in HeroStateBeamIdle on the LS point
         // perch nearest the ped (Seed::perch, at most 5 m) on the frame that reads row ROW; until then the host takes

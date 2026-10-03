@@ -13,8 +13,11 @@
   1,206 checks, 3 missing ad_rate callees (4944/5640/6118). 0x12be815 tail-jumps 0x28ce590, so its
   callers filter drops the fall-rate write. HANDOFF to msm2-harness to remove that filter and retake;
   do not weaken the test. Log data/scratch/lead/resume/dodge-dev.log.
-- Next: shared headcheck and wallrun_host for wallrun seed; finish all dodge override recording replays,
-  then HeroDodgeManager/hosting. Keep PENDING status ported until full tests and explicit Feel acceptance.
+- Wallrun seed merged 3f4108aa, shared wallrun_host 118 checks/0 mismatches. Scripted first-frame velocity
+  merged 56dad6ad. Predecessor graph seed parser/data boundary implemented; waits on anim-blend's
+  seedPredecessor API (8115c32b) and sidebyside's recorded graph extraction/replay. No READY yet.
+- Next: finish seeded attach replay and all dodge override recording replays, then HeroDodgeManager/hosting.
+  Keep PENDING status ported until full tests and explicit Feel acceptance.
 - Driving choice remains user-blocked in BLOCKED.md; do not choose it. Root STOP/DONE stops work.
 
 ## 2026-10-01 01:55
@@ -283,3 +286,14 @@
   it at that frame's own mover job. It does not reconstruct velocity from rounded LS positions.
 - Seeded Swing still needs the recording's predecessor graph pose before OnEnter's joint reads;
   fresh reset has no layer-0 pose. Coordination with anim-blend/sidebyside ongoing. No READY claimed.
+
+### Recorded predecessor graph boundary (11:27)
+
+- `swing_seed_graph CLASS TIME NV NT [VARHASH TYPE BITS]*NV [TAGHASH VALUE]*NT` arms the next entry.
+  Integer words accept decimal or 0x prefixes; variable type 0 is integer and 1 float, with raw 32-bit
+  values. `GraphStart` on `Seed::graph` shares the representation with standalone `--seed-graph`.
+- Host retains the seed across padscript restart and consumes it after entry. Traversal applies the
+  variables and tags after reset, then calls GraphSwingAnim::seedPredecessor before the state's OnEnter.
+  Anim-blend owns that API: real graph Request/SetLayerTime and native InstancePose, with the predecessor
+  in entity/queued/prior poses for the real crossfade. No made-up clip or pose. Sidebyside owns extraction.
+- Build and recorded seeded replay remain pending until the dependent API/extractor commits are merged.

@@ -11,6 +11,7 @@
 // camera's heading.
 #pragma once
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "anim.h"
@@ -70,7 +71,7 @@ public:
     // mover motion (else the mover speed is distance/dt, ~1e5 m/s, and the tracker's held fall momentum maxes out).
     void teleported() { groundPrev_ = false; }
     // Back to the host init() left, keeping what was armed for the next padscript (initAnimRng, zipHands,
-    // ownEntry): the traversal is rebuilt, since its tracker, perch, launch and camera state live across entries
+    // ownEntry, seedGraph): the traversal is rebuilt, since its tracker, perch, launch and camera state live across entries
     // (sbs-20261003-003232: the tracker kept charge_jump's position into rt140, which took another swing point).
     void restart();
 
@@ -79,6 +80,7 @@ public:
     // while a scripted entry waits for its frame (Peter's RT press before his recorded attach).
     bool ownEntry = true;
     std::string zipHands;  // Seed::zipHands of the next entries
+    std::optional<GraphStart> seedGraph;  // next scripted entry's predecessor; retained across padscript restart
     void initAnimRng(const std::string& states) { swingAnim_->initAnimRng(states); }  // GraphSwingAnim::initAnimRng
     bool active() const { return active_; }
     const Frame& last() const { return last_; }
