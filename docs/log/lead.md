@@ -347,3 +347,25 @@
   Exact formerly aborting wall-run search point(-347.5,-45.5,89.91,358.1) now completes0–289, including
   WallRun218, Jump220, WallRun228, Fall233, WallCrawl261, Jump283. Path still fails9.92m mean/24.01m max;
   camera5.02/5.21m at first attach. Harness has the handoff; no READY or render result.
+
+### Per-hero tricks and exact Zip inputs (13:49)
+
+- Shared4848d8d5 airtrick_host on pinned1003-0354:32 sessions,15577 checks/0, Peter479/0.
+  LoadHeroTrickConfig reads each installed hero_trickconfig through the existing asset Config reader;
+  selected GraphSwingAnim passes its config to HostAirTrick. NameCRC includes the native empty-string0
+  boundary. The old Miles-only tuning caused71 Peter clip mismatches. Linux/Windows headcheck PASS.
+  Evidence data/scratch/lead/tricks/all32.log. The row remains ported pending user Feel acceptance.
+- Shared e00fd03e swingkick_host pinned32:17079/0; dev/swingkick-3/4:73763/0. Native RequestFacing
+  replaces the phase0 forward-only stand-in. Peter air_tricks368/0 includes18/18 bit-exact motion floats.
+  Existing combat/native pose/root gaps stay open; no wider full-state or Feel claim.
+  Evidence data/scratch/lead/kick/{peter,all32,dev}.log; Linux/Windows headcheck PASS.
+- Shared d9dc453d zip_host on dev/zip-graph-inputs and dev/initanim-graph-inputs:4 exact pre-entry
+  graph snapshots,0 legacy entries; query70608,start7280,zip1679,target19998 checks/0. Replay uses each
+  session's hero and restores only external graph writes/exact PRE inputs, excluding writes made inside
+  the hosted processor entry. Legacy DirectionPitch writes were incomplete: applying the last observed
+  setter alone leaves launch4858 at .166407 vs recorded .165652. Its missing snapshot remains a failure.
+  Evidence data/scratch/lead/zip/entry-replay.log. Short prefixes prove these entries, not the whole route.
+- RollLand inherited state overrides omit shared AnimMotionLocal phases12c5ba0/12c62d0. Located both
+  ClassInfo batches12fc8c0/12fc930 and ported their root-to-message math plus timed update boundary.
+  Shared6f334565 small oracle initially4000 checks/99 mismatches; unordered drop-edge comparison and
+  root Y operand order corrected, new shared run pending. RollLand is still not hosted.

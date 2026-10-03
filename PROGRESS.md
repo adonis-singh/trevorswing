@@ -687,3 +687,12 @@ Actor upright throughout, no GTA hand-back. Test holds through the native3.33333
 Crawl regression shared8a01ed3b wallcrawl_host48/0 and facing root-to-end oracle1M/0 also pass.
 RollLand, remaining adapters, full-set and Feel acceptance remain. Evidence docs/log/lead.md and
 published build Testing/Temporary/LastTest.log; no new render or user acceptance claimed.
+
+## 2026-10-03 13:49 — Hero tricks and entry graph replay (lead)
+
+Airtrick_host shared4848d8d5 on pinned1003-0354 all32:15577 checks/0 after loading the selected hero's
+native trick configuration. Swingkick_host shared e00fd03e all32:17079/0 and existing dev takes73763/0
+with ported facing requests. Both Linux/Windows headchecks PASS. Fresh exact-input Zip entries on
+shared d9dc453d:query70608,start7280,zip1679,target19998 checks/0 across two dev prefixes and4 entries.
+Legacy graph-input failures remain; these do not grant Feel acceptance. Evidence docs/log/lead.md and
+data/scratch/lead/{tricks,kick,zip} logs. RollLand frame port/oracle in progress, hosting still open.
