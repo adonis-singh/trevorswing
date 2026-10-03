@@ -308,3 +308,30 @@
   0x3d8-byte driver at its gravity boundary, restoring only the relocated entry pointer before comparing.
 - Syntax check passes. These three replay branches need msm2-harness's short dodge take with the
   requested added inputs and unfiltered ad_rate; no recorded or full-set PASS claimed for them yet.
+
+### Consolidated native ground and landing (12:43)
+
+- Shared beabcfae Linux/all targets and Windows plugin headcheck PASS. Ground's Idle/Run states use the
+  real graph, RunDriver jump inputs and MoverWorld. Beam's Move/MovePose/Hold now receive that same mover
+  environment and placed actor; posed Perch seating removed. Earlier shared3689284d ground_host/beam_host
+  both passed (beam 123.4s; data/scratch/lead/ground/{integrated,beam}.log).
+- HostGround now runs JumpLandIdle over Idle and JumpLand over Run, preserving the AirDriver LandRequest
+  and transform after its real OnExit. Native layer-root motion, transition windows, ability locks and
+  landing macro40 run until the state's actual exit. Running landing retains derived clip/stop-rate
+  virtuals; expanded state_run_proc_oracle on6a6cceda passes200k cases/2.2M checks/0, including random
+  overridden vf21/vf25 plus direct stop-rate return/output/state (ground/run-proc-derived.log).
+- Published ground_host/run_host on beabcfae PASS. Soft/hard JumpLandIdle: Idle58; soft/hard JumpLand:
+  Run16 then Idle63; all180frames upright and locks released. Full Traversal: Run30, Jump72,
+  JumpLandIdle94, Idle154. Evidence build's Testing/Temporary/LastTest.log and
+  data/scratch/lead/ground/traversal-landing.log. RollLand and charged Idle hosting remain open.
+- TSRN0002 records the actual FlavorAnim.LandData fall/speed thresholds; shared run.tsrn was published
+  after harness cleared old verifier readers. Every prior locomotion payload byte stayed identical.
+- Fresh dev/ground-boundaries state_idle_driver:368147 checks/0 across5 VF families, resolving the derived
+  capture gaps in the older ground take. Fresh dev/dodge-rate state_air_dodge:1896 checks/0, including
+  vf27/vf33 and vf56 driver/displacement at vf60 entry. Legacy sets still have missing inputs; no full-set
+  verification or Feel acceptance claimed. Logs ground/idle-replay.log and dodge/rate.log.
+- Seeded wall-run search exposed the stale crawl FacingWorld::RootToEnd throw. That callback now uses
+  Layer0RootToEnd, the existing native root interpreter plus ported0x28ccbe0 rigid product also used by
+  Beam/Launch. Shared crawl regression and the exact failed search point are next.
+- GTA launcher provenance issue found by harness means newer mislabeled worktree sessions do not prove
+  these changes in GTA. Harness now validates the actual loaded DLL; no new GTA evidence claimed here.

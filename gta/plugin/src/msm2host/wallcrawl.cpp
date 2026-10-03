@@ -14,6 +14,7 @@
 #include "camera.h"
 #include "camera_shake.h"
 #include "camera_world.h"
+#include "graph_facing.h"
 #include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
 #include "msm2/mover_history.h"
@@ -890,7 +891,7 @@ struct FacingW final : msm2::anim::FacingWorld {
         const ag::Instance* c = m.graph.Current(0);
         return c ? m.anim.rootMotion(*c, t0, t1).q : Quat{0, 0, 0, 1};
     }
-    Quat RootToEnd() override { unreachable("0x28ccbe0 without the graph +0x48 hold"); }
+    Quat RootToEnd() override { return Layer0RootToEnd(m.anim, m.graph).q; }
     Quat FrameRoot() override { return m.frameRoot().q; }
 };
 

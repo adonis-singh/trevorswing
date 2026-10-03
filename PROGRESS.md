@@ -656,3 +656,13 @@ to compare every output matrix: dev/cloth-arachknight2 from creation passes 1004
 (44 kept +121 simulated matrices). Older mid-simulation take remains FAIL, 6786 checks/3393 mismatches.
 Native suit mesh integration, other game suit captures and full-set verification remain open. Evidence
 docs/log/engine-world.md and data/scratch/engine-world/cloth2/strict_cloth-arachknight{1,2}.log.
+
+## 2026-10-03 12:43 — Native ground and landing (lead)
+
+Shared beabcfae Linux/Windows headcheck and ground_host/run_host PASS: native Idle/Run movement/jump,
+soft/hard JumpLandIdle (Idle58), soft/hard JumpLand (Run16/Idle63),180frames upright/locks released.
+Full Traversal Run30/Jump72/JumpLandIdle94/Idle154 uses the actual landing request and mover without
+GTA hand-back. Run derived virtual oracle200k/2.2M/0; repaired dev/ground-boundaries Idle replay368147/0;
+dev/dodge-rate AirDodge replay1896/0. Real beam mover host regression also passes. RollLand/charged Idle,
+legacy recording input gaps, full-set/Feel acceptance remain open. Evidence docs/log/lead.md and
+data/scratch/lead/{ground,dodge}. These are standalone host checks; no newer GTA session proof claimed.
