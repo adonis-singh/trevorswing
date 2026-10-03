@@ -1245,3 +1245,65 @@ wind reference release,record arrays/QST buffers/bitsets/map cleanup) followed
 by world destructor454c1c0. Scratch original teardown after Peter warm-up and
 two frames returns;23,989 traced instructions saved under cloth-lifetime.
 Port/destructor/allocation lifecycle checks still pending,not runtime evidence.
+
+## 2026-10-03 22:10 — Cloth frame completion and owned lifetimes
+
+Rig now finishes a pending frame, removes its record through native2bdf800,
+then destroys the world through454c1c0 before freeing owned object storage.
+The callbacks retain model/tagfile/record buffers until their native releases
+complete. Heap counters independently cover the original and lifted allocator
+boundaries; shared TLS/lifo and caller-owned world storage are excluded.
+
+The full finish-frame2be0880 was missing: it waits for the completed tasks,
+finishes the world, frees system+27880 frame scratch, then writes joints through
+2be1920. Added beginFrame/finishFrame split so the oracle compares transient
+vertex storage before native release and retained joints afterward. No skipped
+values or tolerance changes. An initial dangling-buffer comparison was corrected
+at this native lifetime boundary; the old post-joint entry alone leaked9232B/frame.
+
+Young Peter exposed a second ownership gap: the raw static task graph had no
+4798040 constructor/4798b60 reset, so dependency edges at+328/+330 accumulated
+until a131072B allocation after frame3268. Each synchronous batch now constructs
+an actual0x4c8 hkTaskGraph with its native inline arrays, runs tasks, resets and
+destroys it through4798b60/47980b0. The original functions independently restore
+the baseline over two3600-frame Young runs. No generic free/reset stand-in.
+
+Shared bcebaf38a Linux/all-targets+Windows PASS. Cloth oracle/lifetime/Young
+lifetime/gravity CTest4/4 PASS. All21 suits x3600 plus both full takes3394/5025:
+1,605,936,920 float words identical; all23 tear down to the initial heap count.
+Peter32 short warm-up lifecycles and Young2 long lifecycles retain separate
+regressions. Cape creation dev/cloth-arachknight2 remains10048 checks/0.
+Logs cloth-lifetime/{headcheck4,cycles4,suite4,take4}.log and data/cloth/lifted.
+This is allocation/simulation evidence; Game per-frame hosting and rendered
+cloth on native suit poses remain pending.
+
+## 2026-10-03 22:10 — Authored clip audio payloads in native order
+
+Common ConfigNode retains serialized type/rawbits/nameHash/stringHash alongside
+existing semantic values. ClipEvents reads the native DBF17DE9/6962F7DE event
+tables without reordering, with typed optional Sound/Footstep/Dialog accessors;
+missing authored fields stay absent. Clips::Events lazily combines those audio
+payloads with the existing numeric traversal rows, requiring every traversal
+row to match native type/group/kind/time/order. GraphSwingAnim binds its retained
+Clips reader; TSAG0003 and numeric recording replay are unchanged.
+
+Shared4dda3bcb3 Linux/Windows PASS; clip_events170068 checks/0. Independent Python
+Reader payload digests Peterb4fcad348f831a34/Miles843543866fe2fab0 match every
+configured clip key:Peter5141keys8478Sound/4288Foot;Miles6040keys10012/4719.
+Traversal7406/9304 event rows and100 leaf classes/6000 clock frames preserve
+legacy event order/time exactly; host/assets/suits regression5/5PASS. Configured
+clips contain no Dialog rows, so no actual dialog playback claim. Sound IDs and
+names coexist in8105 Peter/9562 Miles rows; each hero has one zeroID/emptyname,
+373/450 rows omit both, none are id-only/name-only. Native constructor/loader
+finalization and audio event handling remain character-audio-owned. Evidence
+clip-events/{events,regression,reference,digest}.log and reference.json.
+
+## 2026-10-03 22:10 — Pinned graph run finished
+
+Shared643503a7 all32 testset.1003-0354 sessions completed separately:14 exitPASS,
+18 exitFAIL, no aborts. Swing27223/27223,events1150/1150,locator3268/3268,current
+759/759; entity20495/23068,fall931/1083,retag56/57. This replaces the earlier
+25/556 fresh and2586/23068 old totals as the current pinned result; full graph
+still fails. Native layer mixing/setter fixes are published86ba02584. Bounded
+hero command emission capture is installed for the next natural/daily take;
+no unchanged replay or new game take requested. graph-set-643503a7/summary.json.

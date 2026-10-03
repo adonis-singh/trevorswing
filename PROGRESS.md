@@ -1108,3 +1108,15 @@ edges and timed history; controlled SETNEXT→ioUpdate produces current1/one edg
 but history0, so normal75 alone is insufficient. Harness owns actual history take
 and device injection. No new Feel/READY. Evidence docs/log/host-integration.md and
 scratch/host-integration/{camera/node-tests,exit/input_native}.log.
+## 2026-10-03 22:10 (anim-blend) Native cloth lifetimes and clip event payloads
+
+Sharedbcebaf38a Linux/WindowsPASS: cloth lifetime/frame completion uses original
+record removal,world destructor and task graph constructor/reset/destructor.
+All21 suits x3600+both full takes:1,605,936,920 float words identical,23/23 heap
+baselines restored; lifecycle/gravity CTest4/4PASS,cape creation10048/0. Runtime
+Game cloth/pose hosting still pending. Shared4dda3bcb3 authored clip audio reader
+170068/0 with independent complete-payload digests,100classes/6000clock frames
+preserve traversal order/time,host/assets/suits5/5PASS. Character-audio owns
+handling/playback. Pinned32 graph643503a7 completes14pass/18fail:entity2573/23068,
+fall152/1083,retag1/57 failures remain;hero-only command capture installed for
+next natural take. Evidence docs/log/anim-blend.md and scratch/anim-blend.
