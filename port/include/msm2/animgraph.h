@@ -158,8 +158,11 @@ class Graph final : public anim::AnimGraph {
   void SetVarInt(uint32_t hash, int32_t v);  // 0x28ceaf0 (0x28ce990 is the graph's SetTag)
   float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
   int32_t VarInt(uint32_t hash) const;        // an int variable's value; 0 if never set
-  // The bits an instance's nodes hold for a variable: its binding's first target, last written by Bind (frozen once
-  // SetInstanceFlag or Restart stops the binding). Fails when the class has no such binding.
+  // 0x28d8c00 (0x28d8b10 mode 1): the bits an instance's nodes hold for a variable, at its binding's first target
+  // (bit 15 cleared), last written by Bind (frozen once SetInstanceFlag or Restart stops the binding); nothing when
+  // the class has no such binding (the engine leaves the caller's value).
+  std::optional<uint32_t> InstanceParam(const Instance& in, uint32_t hash) const;
+  // InstanceParam where the caller needs the binding: fails when the class has none.
   uint32_t BoundBits(const Instance& in, uint32_t hash) const;
 
   // 0x28ce660: the layer's current instance jumps to instance time t: u = clamp(t / duration, 0, 1) (maxss, minss);

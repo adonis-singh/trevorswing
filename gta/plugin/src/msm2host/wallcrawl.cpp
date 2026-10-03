@@ -1,6 +1,7 @@
 // HostWallCrawl (wallcrawl.h): the ported wall crawl states over the host's hero, input, hunter and hero graph.
 #include "wallcrawl.h"
 
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -240,6 +241,11 @@ struct Core {
     float timeInState() const { return float(f->now - enterTime); }
 
     msm2::mover::MoverStandard& mv() { return *hm.mover; }
+    // 0x28d8c00 on the controller clip (the instance ControllerClip / PhaseClip just reported): v kept when unbound.
+    void instanceParam(uint32_t hash, float* v) const {
+        if (const std::optional<uint32_t> bits = graph.InstanceParam(*controller(), hash))
+            *v = std::bit_cast<float>(*bits);
+    }
     Vec3 actorPos() const { return row(hm.actor, 3); }
     Vec3 moverVelocity(bool excludePlatform) const {
         return msm2::state::MoverVelocity(*reinterpret_cast<const msm2::state::MoverStandard*>(hm.mover),
@@ -821,7 +827,7 @@ struct SharedW final : wc::SharedWorld {
         *f3d0 = {c->window.phase, c->window.lo, c->window.hi};
         return true;
     }
-    void ControllerParam(uint32_t, float*) override {}  // STAND-IN: instance parameters 0x28d8c00 (absent)
+    void ControllerParam(uint32_t hash, float* v) override { m.instanceParam(hash, v); }
     bool GraphRequest(uint32_t a, float blend) override {
         return m.graph.ByHandle(m.graph.Request(a, blend)) != nullptr;
     }
@@ -954,7 +960,7 @@ struct MoveW final : wc::MoveWorld {
         *f3d0 = {c->window.phase, c->window.lo, c->window.hi};
         return true;
     }
-    void ClipParam(uint32_t, float*) override {}  // STAND-IN: instance parameters 0x28d8c00 (absent)
+    void ClipParam(uint32_t hash, float* v) override { m.instanceParam(hash, v); }
     bool Layer0(float* phase, float* len) override {
         const ag::Instance* c = m.graph.Current(0);
         if (!c) return false;

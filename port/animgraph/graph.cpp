@@ -388,16 +388,19 @@ void Graph::Bind(Instance& in) const {
   }
 }
 
-uint32_t Graph::BoundBits(const Instance& in, uint32_t hash) const {
+std::optional<uint32_t> Graph::InstanceParam(const Instance& in, uint32_t hash) const {
   const ClassDef& c = *in.cls;
   for (uint32_t i = 0; i < c.vars(); ++i) {
     uint32_t e = c.varOff() + 12 * i;
     if (At<uint32_t>(in.blob, e) != hash) continue;
     uint32_t list = At<uint8_t>(in.blob, e + 8) & 1 ? At<uint16_t>(in.blob, e + 6) * 4u : e + 6;
-    uint16_t t = At<uint16_t>(in.blob, list);
-    if (t == 0 || (t & 0x8000)) Fail("BoundBits: no plain binding target for", hash);
-    return At<uint32_t>(in.blob, t * 4u);
+    return At<uint32_t>(in.blob, (At<uint16_t>(in.blob, list) & 0x7fffu) * 4u);
   }
+  return std::nullopt;
+}
+
+uint32_t Graph::BoundBits(const Instance& in, uint32_t hash) const {
+  if (const std::optional<uint32_t> bits = InstanceParam(in, hash)) return *bits;
   Fail("BoundBits: class does not bind", hash);
 }
 
