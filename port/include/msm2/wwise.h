@@ -18,9 +18,26 @@ class Codebooks {
   const uint8_t* const* table_;
 };
 
+// Media analysis from the akd chunk (source +0x10, 0x4dae400): two linear normalization gains, envelope
+// peak in dB and packed {u32 sample, u16 attenuation} points. Envelope reads match 0x4db0110 / 0x4db2e10.
+struct Analysis {
+  struct Point {
+    uint32_t sample;
+    uint16_t attenuation;
+  };
+  float loudnessGain = 1, downmixGain = 1, peak = 0;
+  std::vector<Point> points;
+
+  // dB relative to the media's peak. The cursor survives forward playback, seeks and loops; no points yields 0.
+  float Envelope(uint32_t sample, uint32_t& cursor) const;
+};
+
+Analysis ReadAnalysis(std::span<const uint8_t> akd);
+
 struct Pcm {
   uint32_t rate, channels;
   std::vector<float> samples;  // interleaved, in the wem's channel order
+  Analysis analysis;
 };
 
 // Decodes a whole .wem: Wwise Vorbis (fmt 0xFFFF with 0x30 bytes of extradata, as Wwise v62+ writes it) or Wwise

@@ -241,6 +241,7 @@ struct Player::Impl {
     uint64_t fadeOutAt, fadeOut;  // a crossfade's linear fade-out: start frame, frames (0 none)
     const Bus* hdr;               // this frame's HDR bus (none before the voice starts), its compressed level (dB)
     float hdrTop, hdrGain;        // and the HDR gain (linear)
+    uint32_t envelopeCursor = 0;  // source +0x50 / +0x88, cached akd segment
   };
   // An HDR bus (CAkHdrBus, 0x1e0 bytes: set up by 0x4dd3000, updated by 0x4dd3f90): the frame's loudest voice
   // level (+0x1c8), the window top after release (+0x1cc) and plus the bus's level (+0x1d0), in dB.
@@ -645,10 +646,10 @@ struct Player::Impl {
       if (added) ReadHdr(*v.hdr, w);
       const float l = v.volume + Modified(v, Prop::Volume, now) + ChainVolume(v), o = level(*v.hdr);
       const Node& envelope = Overriding(*v.sound, 1);
-      if (envelope.base.hdrBits & 8) Note(v.sound, "HDR envelope, the voice's level used");
+      const float e = envelope.base.hdrBits & 8 ? v.pcm->analysis.Envelope(uint32_t(v.pos), v.envelopeCursor) : 0.f;
       if (Overriding(*v.sound, 2).base.hdrBits & 4) Note(v.sound, "loudness normalization");
       const uint32_t* range = Value(envelope.base.props, Prop::HdrActiveRange);
-      if ((range ? F(*range) : 12.f) > 0) w.peak = std::max(w.peak, l);
+      if (-e < (range ? F(*range) : 12.f)) w.peak = std::max(w.peak, l + e);
       v.hdrTop = w.threshold + o;
       if (const float over = l - v.hdrTop; over > 0) v.hdrTop = over * w.ratioCoef + v.hdrTop;
     }
