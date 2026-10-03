@@ -46,7 +46,7 @@ void RegisterEntityCallback(LiftCpu& cpu);
 // Requires the initialized pool; cached calls retain its native clock/return/register behavior.
 void PopulationPedCount(LiftCpu& cpu);
 
-// Native c7f560/580/5a0/6b0/780/7a0/940/950 entity registry callbacks. Virtual tails
+// Native c7f350/560/580/5a0/6b0/780/7a0/940/950 entity registry callbacks. Virtual tails
 // require the caller-bound TrafficServiceScope, with actual entity/stack inputs.
 void WorldEntityCallback(LiftCpu& cpu,uint64_t target);
 

@@ -280,6 +280,8 @@ target_link_libraries(tse_world_boot PUBLIC tse_traffic_boot tse_simulator tse_p
 add_executable(tse_entity_boot_update_oracle tests/entity_update_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_entity_boot_update_oracle PRIVATE TSE_BOOT_WORLD_FRAME)
 target_link_libraries(tse_entity_boot_update_oracle tse_world_boot)
+# The direct callback oracle reuses boot's existing1afe900 getter; it does not recreate that native body.
+target_link_libraries(tse_entity_update_oracle tse_world_boot)
 add_test(NAME entity_boot_update_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 add_test(NAME entity_boot_borrowed_teb_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe borrowed)
 add_test(NAME entity_boot_registration_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe register)

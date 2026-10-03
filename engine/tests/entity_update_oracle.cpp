@@ -15,9 +15,9 @@
 #include "tse/world_frame.h"
 #include "tse/traffic.h"
 #include "../src/core/lifted/runtime.h"
+#include "../src/boot/boot.h"
 #ifdef TSE_BOOT_WORLD_FRAME
 #include "tse/world_boot.h"
-#include "boot.h"
 #endif
 
 extern "C" {
@@ -386,8 +386,8 @@ int populationCountOracle() {
 }
 
 int worldCallbacksOracle() {
-    constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0};
-    constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0};
+    constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0,0xc7f350};
+    constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0,0x20};
     std::array<std::array<uint8_t,0xe0>,std::size(roots)> original{};
     for(unsigned i=0;i<std::size(roots);++i)std::memcpy(original[i].data(),(void*)G(roots[i]),sizes[i]);
     const auto leaf=G(0x3200000);
@@ -396,7 +396,11 @@ int worldCallbacksOracle() {
     wr<uint16_t>(leaf,0x25ff);wr<uint32_t>(leaf+2,0);wr<uint64_t>(leaf+6,reinterpret_cast<uint64_t>(&entityNativeLeaf));
     const auto helper=G(0x15dd0f0);
     wr<uint16_t>(helper,0x25ff);wr<uint32_t>(helper+2,0);wr<uint64_t>(helper+6,reinterpret_cast<uint64_t>(&entityNativeLeaf));
+    const auto managerTail=G(0x1afe150);
+    wr<uint16_t>(managerTail,0x25ff);wr<uint32_t>(managerTail+2,0);
+    wr<uint64_t>(managerTail+6,reinterpret_cast<uint64_t>(&entityNativeLeaf));
     struct alignas(16) Heap {
+        std::array<uint8_t,0x120> manager{};
         std::array<uint8_t,0x70> componentLink{};std::array<uint8_t,0x200> component{};
         std::array<uint8_t,0x1800> entity{};std::array<uint8_t,0xd20> intelligence{};
         std::array<uint64_t,0x3c0/8> vtable{};std::array<uint32_t,4> context{};
@@ -412,7 +416,15 @@ int worldCallbacksOracle() {
     struct Service final:tse::traffic::TrafficServices {
         uint64_t target=0,calls=0;LiftCpu input{};
         void call(LiftCpu& cpu,uint64_t at,bool import) final {
-            if(import||at!=target)std::abort();
+            if(import)std::abort();
+            if(at==G(0x1afe900)) {
+                // Canonical initialized-cache getter executes unchanged, including its guest stack writes.
+                tse::boot::CallbackRegisters r;
+                std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+                tse::boot::runCallback(cpu.g[4],at,r);
+                std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);return;
+            }
+            if(at!=target)std::abort();
             input=cpu;++calls;wr<uint8_t>(entityLeafTouch,0x3e);
             cpu.g[0]=entityLeafReturn;std::memcpy(&cpu.x[0],entityLeafVector.data(),16);
         }
@@ -421,7 +433,7 @@ int worldCallbacksOracle() {
 #ifdef TSE_BOOT_WORLD_FRAME
     struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
     tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
-    for(const auto target:{leaf,helper})tse::boot::setExternalCallback(target,[&service,target](tse::boot::CallbackRegisters& r) {
+    for(const auto target:{leaf,helper,managerTail})tse::boot::setExternalCallback(target,[&service,target](tse::boot::CallbackRegisters& r) {
         LiftCpu cpu;std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
         service.call(cpu,target,false);
         std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
@@ -447,7 +459,9 @@ int worldCallbacksOracle() {
         for(unsigned i=0;i<32;++i)heap.component[0xe4+i]=trial%11?uint8_t(random()%13):12;
         wr<uint32_t>(G(0x47a2fb0),1+trial%8);
         const auto historyBefore=rd<std::array<uint8_t,16>>(G(0x47a2fa8));
-        service.target=routine==7?helper:leaf;
+        wr<uint64_t>(G(0x4811c58),reinterpret_cast<uint64_t>(heap.manager.data()));
+        const auto managerBefore=rd<std::array<uint8_t,16>>(G(0x4811c50));
+        service.target=routine==7?helper:routine==8?managerTail:leaf;
         const auto beforeHeap=heap;
         for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
         entityInputCpu.g[4]=rsp;entityInputCpu.g[1]=entity;entityInputCpu.g[2]=reinterpret_cast<uint64_t>(heap.context.data());
@@ -467,19 +481,19 @@ int worldCallbacksOracle() {
         const bool registersSame=!std::memcmp(&expectedCpu,&cpu,sizeof cpu);
         const bool heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap),stackSame=stack==expectedStack;
         const bool serviceSame=service.calls==expectedCalls && (!expectedCalls||!std::memcmp(&expectedCallCpu,&service.input,sizeof cpu));
-        const bool globalsSame=stepBefore==rd<std::array<uint8_t,16>>(G(0x2e97270)) && phaseBefore==rd<std::array<uint8_t,16>>(G(0x42e4098)) && historyBefore==rd<std::array<uint8_t,16>>(G(0x47a2fa8));
+        const bool globalsSame=stepBefore==rd<std::array<uint8_t,16>>(G(0x2e97270)) && phaseBefore==rd<std::array<uint8_t,16>>(G(0x42e4098)) && historyBefore==rd<std::array<uint8_t,16>>(G(0x47a2fa8)) && managerBefore==rd<std::array<uint8_t,16>>(G(0x4811c50));
         checks+=5;calls+=expectedCalls;coverage[routine]+=expectedCalls;
         if((!registersSame||!heapSame||!stackSame||!serviceSame||!globalsSame)&&bad++<8)
             std::printf("world callback%x case%u CPU%d heap%d stack%d service%d globals%d\n",roots[routine],trial,registersSame,heapSame,stackSame,serviceSame,globalsSame);
     }
 #ifdef TSE_BOOT_WORLD_FRAME
-    for(const auto target:{leaf,helper})tse::boot::setExternalCallback(target,{});
+    for(const auto target:{leaf,helper,managerTail})tse::boot::setExternalCallback(target,{});
 #endif
     for(unsigned i=0;i<std::size(roots);++i) {
         if(std::memcmp(original[i].data(),(void*)G(roots[i]),sizes[i]))return 2;
         if(i!=3&&i!=4&&!coverage[i])return 2;
     }
-    std::printf("%sworld-entity eight roots/160000 cases/%llu required tails/800000 fullCPU+heap+stack+callee+global checks/%llu mismatches: %s\n",
+    std::printf("%sworld-entity nine roots/180000 cases/%llu required tails/900000 fullCPU+heap+stack+callee+global checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
