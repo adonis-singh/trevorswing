@@ -6,6 +6,17 @@ python3 - <<'PY'
 from pathlib import Path
 import re,shlex,subprocess
 roots=['1b67620','1b42d00','1b50640','1b53480','1b49250','1077ec0','106f530']
+bounded={
+    '1b67620':['narrow/process-walk-118','ped-runtime/traces/turns-pp_process-1008',
+               'ped-runtime/traces/terrain-pp_process-42','ped-runtime/traces/terrain-pp_process-298'],
+    '1b42d00':['narrow/post-walk-1','ped-runtime/traces/turns-pp_post-0'],
+    '1b53480':['narrow/impacts-walk-903','ped-runtime/traces/turns-pp_impacts-1751',
+               'ped-runtime/traces/terrain-pp_impacts-160','ped-runtime/traces/terrain-pp_impacts-257'],
+    '1b49250':['ped-runtime/traces/turns-pp_mover-14','ped-runtime/traces/turns-pp_mover-15',
+               'ped-runtime/traces/terrain-pp_mover-0'],
+    '106f530':[f'narrow/{name}-{index}' for name,indices in [('turns',[1850,2857,2873]),('terrain',[1432,1631,2442,4466])] for index in indices]
+               +['ped-runtime/traces/terrain-nf_pair-4479','ped-runtime/traces/terrain-nf_pair-4481'],
+}
 for root in roots:
     p=Path(f'engine/src/physics/ped/{root}.inc')
     args=shlex.split(p.read_text().splitlines()[1][3:])
@@ -16,8 +27,8 @@ for root in roots:
         address=args[k+1].split('=')[0]
         if address in ['241aa30','138150','1381b0','15f120','15f480','c15d50','51215ac','5121374','5121f0c']:
             args[k+1]=f'{address}=tse::traffic::CallTrafficService(c,G(0x{address}),{{entry_rsp}}'+(',true);' if args[k]=='--icall' else ');')
-    if root=='106f530':
-        traces=[Path(f'data/scratch/physics-runtime/narrow/{name}-{index}.trace') for name,indices in [('turns',[1850,2857,2873]),('terrain',[1432,1631,2442,4466])] for index in indices]
+    if root in bounded:
+        traces=[Path(f'data/scratch/physics-runtime/{name}.trace') for name in bounded[root]]
         observed={}
         for trace in traces:
             if not trace.exists():raise SystemExit(f'missing bounded trace {trace}')

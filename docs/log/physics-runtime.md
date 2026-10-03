@@ -280,3 +280,37 @@ New scoped guest-Teb WIP regenerates simulator609/NM694 through nativeTeb() and
 borrows caller's actual TEB across public physics/ped downstream services. Required
 external job/lock/import services and serialized-guest policy remain. No new body
 initialization,snapshot seeding or player ragdoll choice. Shared check pending.
+
+
+## 2026-10-03 23:57 — Complete ped baseline and bounded coverage extension
+
+Pinned790a41d9b finished every five-session six-hook call:46448 calls/5160 original
+snapshot faults/10406 untranslated/30882 equal/0 differ. Machine-generated
+ped-runtime/totals.json is authoritative;two initial hand-typed board totals were
+wrong and explicitly corrected. Per-hook calls/faults/uncovered/equal: narrow
+13394/3253/2/10139;process7841/1886/1018/4937;post6881/0/3937/2944;ground
+6881/0/0/6881;impacts7422/21/4101/3300;mover4029/0/1348/2681. Tests ran to end.
+No newly verified row. Existing original snapshot faults remain unreplaced.
+
+Successful saved native traces now extend all remaining first-gap variants in the
+owned recipes,without a new game or replacement state:process190/post20/ground2/
+impacts77/narrow58/mover11/collider80 functions. New observed in-image indirect
+targets are unioned into old site lists;native helper/import and explicit failure
+boundaries remain. ped-runtime/relift.json pins generated source and bounded trace
+hashes. Whole shared replay pending after publication.
+
+Shared98af25a85 physics6/6PASS:each native+portable80k entity/NM aliases,1905569
+services,2880000 register-stack-state checks0. Update/slice/completion controlled
+body oracles additionally check actual callback TEB and nested restoration. Full19
+NM on this GS-regenerated pin is running (native-teb/lives),not yet reported done.
+
+Three audited absent leaf bodies ported without following/duplicating callees:
+10485c0 actual classifier globals/model/component flags;1079b40 callbacks reread
+live count/pointer after each call;1034b90 clears retained impact rows only on a new
+epoch and preserves native hit flags. Required downstream services retain fullCPU
+and exact CALL return slots. Public runEntityPhysics covers these and original
+pre/write-back passes on actual caller TEB. Existing native oracle expanded to
+seven roots/140k cases,restoring actual leaf bytes for native calls and comparing
+all GPR/XMM/heap/globals/order/entire stack. Positive classification coverage is
+mandatory. SyntaxPASS;shared native+portable result pending. No boot-state or
+player-body substitute.
