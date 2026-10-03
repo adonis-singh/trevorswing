@@ -287,6 +287,10 @@ target_compile_definitions(tse_physics_update_portable_oracle PRIVATE TSE_SIMD_P
 target_link_libraries(tse_physics_update_portable_oracle tse_winemath)
 add_test(NAME physics_update_portable_oracle COMMAND tse_physics_update_portable_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 # tse_simulator_replay: the simulator step translation and the original code on a held GTA step.
+add_executable(tse_physics_completion_replay tests/physics_completion_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_compile_definitions(tse_physics_completion_replay PRIVATE
+                           TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
+target_link_libraries(tse_physics_completion_replay tsrec tse_winemath)
 add_executable(tse_simulator_replay tests/simulator_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_simulator_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
