@@ -144,3 +144,36 @@ Retarget is already ported; native task/seat/MoVE/IK timing and Game/world boot 
   their ports. Development constructor→release comparison exposes native manager
   slot1/2 and deferred release missing paths in existing162ca90; this gap is explicit
   and handed to world-population. No cleanup completion claim yet.
+
+## 2026-10-03 22:42 — native entry callbacks and object lifecycle
+
+- Native enter constructor164b4b0/release165c0a0+165c1b0 and exit constructor1647000/
+  release16f7b50(flags0) use caller allocations, the actual native reference registry
+  and required runtime services. Native exit config query4c160 is retained, including
+  absent/inactive/type-mismatch defaults and bucket chains. Existing traffic clip-manager
+  162b9d0/162ca90 uncovered states were extended through approved narrow ownership;
+  the two functions and recipes were returned to world-population after publication.
+- Shared60d01dc4e:100000 enter/release/exit/release cases,1600000 return,guarded-task,
+  unchanged-input,registry and config comparisons0;4/4 entry/driving/model/CRT oraclesPASS,
+  Linux/WindowsPASS. Counts>1 retain resource/clip last-owner virtual deletion as an
+  untested required service; the fixture does not manufacture a boot-created runtime pool.
+  Earlier shared2542b5073 entry/release/exit was1.2M/0, with7TLS callbacks27696/0 and
+  vehicle-control4179/0 retaining their recorded-input failures. Logs:entry/cleanup/shared
+  and entry/exit-release-shared. No scheduler/native entry-exit gameplay claim.
+- Harness exit-history-1003 has4 entry callbacks861calls; offline snapshot195pages0
+  unreadable, no missing heap/.data pages. Translated133 observed functions reuse the
+  existing exported16156b0/16157e0 MoVE queries, with required allocator/reference/
+  lock/CRT services. Shared37e161a20 all4 entry callbacks3444 state+return checks0,
+  both translation/native and native/recorded. Native1670b10 does reach1634bd0 MoVE;
+  this is captured-branch coverage, not completed native clip composition/IK hosting.
+- Five other driving callbacks8416 translation/native checks0 on the new take.
+  AApre and AAsignals exposed uncovered4d7665/eb6ee0 branches in the existing recipes;
+  native trace421calls each identifies3983/1605 instructions and25/6 indirect targets.
+  Original/recorded retains3 AApre failures (frame485 CRT+1c/TLS+634/task fields) and1
+  signals failure(frame553task+274); these are explicit unresolved input/history gaps.
+  Old traces retained, new trace union regenerated only existing AApre/signals units;
+  syntaxPASS, queued5befc483e. One-pin20-callback shared regression pending.
+- Harness actual native64-history input/exit investigation is separate; saved Y edges
+  in exit-history-1003 never reached any of the3 exit callbacks. No forced TASK_LEAVE,
+  standalone scheduler/seat/physics/Game or Feel claim. Evidence:driving/{exit-history,
+  history-shared} and entry/recorded/shared; board claims/ownership transfers retained.

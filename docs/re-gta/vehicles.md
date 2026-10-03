@@ -186,6 +186,14 @@ entry/seat indices at+c4/+c8/+cc; task+10 is the owning ped after scheduling.
 Capture callbacks only when `[rcx+0x10] == [[img+0x434a958]+8]`, with exact task
 extent, ped, native vehicle+transform, TLS, timer and CRT state. Existing mvparams/
 compose specs cover the downstream pose; their jobs must stay associated with the
-same ped. Harness owns any new specs/take. These are located boundaries only:
-no entry/exit port, natural Y lifecycle coverage or standalone integration yet.
-Static evidence:data/scratch/vehicle-runtime/entry.
+same ped. Harness owns any new specs/take. Entry constructor164b4b0 and destructor165c0a0/165c1b0, exit constructor1647000
+and destructor16f7b50(flags0) are now native-checked APIs in tse/vehicle_tasks.h.
+Shared60d01dc4e compares100k enter/release/exit/release cases and1.6M guarded task,
+return,input,reference-pool and exit-config checks without a mismatch. Allocation
+remains caller-owned; actual scheduler removal and last-owner virtual deletion
+remain required runtime services. The controlled oracle retains resource counts>1.
+Four entry callbacks are translated on exit-history-1003:861calls/3444 state and
+return comparisons match both original and recording on shared37e161a20. Its
+entry frame reaches native1634bd0 MoVE; this is not a full composition/IK claim.
+Actual boot-created pools, natural Y exit callbacks and standalone Game hosting
+remain open. Evidence:data/scratch/vehicle-runtime/entry/{recorded/shared,exit-release-shared}.

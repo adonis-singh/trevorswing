@@ -1192,3 +1192,16 @@ All21 cloth suits x600frames:174,988,800 original current/prior matrix words0;
 and static offsets) adds1,304,000 exact matrices; pose/root/query total2.284M/0.
 Game cloth hosting and visible suit comparison remain pending; no Feel claim.
 Evidence docs/log/anim-blend.md and scratch/anim-blend/suit-pose/summary4.json.
+
+### 2026-10-03 22:42 — native vehicle entry callbacks and lifecycle (vehicle-runtime)
+
+Shared37e161a20 exit-history-1003 four entry callbacks861calls/3444state+return checks0
+against native AND recording;195 snapshot pages0unreadable. Shared60d01dc4e native
+enter/release/exit/release100k cases/1.6M guarded-task,return,input,registry,config checks0;
+4/4 vehicle oraclesPASS,Linux/WindowsPASS. Existing native clip-manager coverage reused
+and extended by approved transfer; caller allocations retained, last-owner virtual delete
+services untested. Actual boot pools/scheduler/Game/native clip composition+IK remain open.
+New actual inputs reduce original-recorded driving gaps to3AApre+1signals, but expose
+4d7665/eb6ee0 missing port branches; recipe extension queued,20-hook regression pending.
+Evidence data/scratch/vehicle-runtime/entry/{recorded/shared,exit-release-shared},
+driving/exit-history and docs/log/vehicle-runtime.md. No gameplay/Feel verification.
