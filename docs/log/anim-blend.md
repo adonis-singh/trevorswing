@@ -845,3 +845,8 @@ sampled local pose and compares every model matrix against native AnimOps_Run un
 Published b4defc60 Linux/Windows PASS: Peter1788/Miles1772 clips, 2000 trees each, 32000 pose/root/matrix
 checks total, zero mismatches. Random affine parents exercise the new API against native AnimOps_Run. Logs
 data/scratch/anim-blend/model_matrices_{build,peter,miles}.log.
+
+Fresh dev/initanim-graph-inputs on published b4defc60: all4 captured variable/tag snapshots readable;
+processor20/0, table940/0, graph1/0, input checks4/0. Three other graph calls remain explicitly approximate
+(random/nested/unavailable graph boundaries); this prefix does not close the historical whole-set failure.
+Pinned high_swings5666 still fails1/14 graph checks and is retained. Logs initanim_snapshot_{fresh,legacy}.log.
