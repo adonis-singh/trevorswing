@@ -88,8 +88,14 @@ int main(int argc,char** argv) {
     const auto image=pe::map(argv[1]);base=image.base;entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.
+#ifdef TSE_BOOT_WORLD_FRAME
+    // Boot external targets require image VAs. Use a checked zero page untouched by these private-image roots.
+    auto* callbacks=(uint8_t*)G(0x3000000);
+    for(unsigned i=0;i<4096;++i)if(callbacks[i])return 2;
+#else
     auto* callbacks=(uint8_t*)mmap(nullptr,4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     if(callbacks==MAP_FAILED)return 2;
+#endif
     for(unsigned i=0;i<33;++i)patch((uint64_t)callbacks+32*i,(uint64_t)&entityNativeCall,true);
     wr<uint8_t>(G(0x241aa30),0xc3); // pure stack probe, reservation supplied by native sub rsp,rax
     alignas(16) static std::array<uint8_t,1<<20> stack{};
@@ -169,7 +175,9 @@ int main(int argc,char** argv) {
     for(unsigned i=0;i<33;++i)tse::boot::setExternalCallback((uint64_t)callbacks+32*i,{});
     std::printf("actual boot entity path (initialized TLS/deferred0): ");
 #endif
+#ifndef TSE_BOOT_WORLD_FRAME
     munmap(callbacks,4096);
+#endif
     std::printf("entity-update100000 cases/%llu updates/%llu inits/%llu removals/%llu checks/%llu mismatches;empty%llu zeroMask%llu: %s\n",
         (unsigned long long)updates,(unsigned long long)inits,(unsigned long long)removals,(unsigned long long)checks,
         (unsigned long long)bad,(unsigned long long)empty,(unsigned long long)zeroMask,bad?"FAIL":"PASS");return bad?1:0;
