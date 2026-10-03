@@ -1,6 +1,8 @@
 // GTA/native scene texture layout bridge. Independent CPU sampling of the GTA paraboloid and rectangle membership;
 // external frame batches retain allocations to their fence. No native suit/global lighting fixtures are involved.
 #include "vk_msm2_scene.h"
+#include "tse/renderer.h"
+#include "lights.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -35,8 +37,53 @@ uint16_t nearestHalf(float f) {
     const uint32_t word=std::bit_cast<uint32_t>(f),normal=(word&0x7fffffff)-0x38000000u;
     return uint16_t((normal+0xfffu+((normal>>13)&1u))>>13);
 }
+
+void checkSceneGeometry() {
+    using namespace tse;
+    std::mt19937 random(0xabc9621);
+    std::uniform_real_distribution<double> unit(-1,1);
+    using D=std::array<double,3>;
+    const auto dot=[](D a,D b) { return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; };
+    const auto norm=[&](D v) { const double n=std::sqrt(dot(v,v));for(auto& x:v)x/=n;return v; };
+    size_t covered=0;
+    for(uint32_t view=0;view<32;++view) {
+        const double yaw=unit(random)*3.1,pitch=unit(random)*1.4;
+        Camera camera{{float(unit(random)*3000),float(unit(random)*3000),float(unit(random)*400)},{},35.f+view,257+int(view)*7,191+int(view)*3};
+        camera.target={camera.eye.x+float(std::cos(yaw)*std::cos(pitch)*100),
+                       camera.eye.y+float(std::sin(yaw)*std::cos(pitch)*100),camera.eye.z+float(std::sin(pitch)*100)};
+        const D forward=norm({double(camera.target.x)-camera.eye.x,double(camera.target.y)-camera.eye.y,double(camera.target.z)-camera.eye.z});
+        const D right=norm({forward[1],-forward[0],0});
+        const D up{right[1]*forward[2],-right[0]*forward[2],right[0]*forward[1]-right[1]*forward[0]};
+        const double tangent=std::tan(double(camera.vfovDeg)*3.141592653589793/360),aspect=double(camera.width)/camera.height;
+        for(uint32_t box=0;box<300;++box) {
+            const double depth=unit(random)*200,side=unit(random)*100,height=unit(random)*80,radius=.01+std::abs(unit(random))*40;
+            D centre;for(size_t c=0;c<3;++c)centre[c]=forward[c]*depth+right[c]*side+up[c]*height;
+            DeferredLight light{};
+            for(size_t c=0;c<3;++c)light.boxMin[c]=float(centre[c]+(&camera.eye.x)[c]-radius),light.boxMax[c]=float(centre[c]+(&camera.eye.x)[c]+radius);
+            const auto rectangle=msm2GtaLightBounds(light,camera);
+            if(rectangle[0]>rectangle[2]||rectangle[1]>rectangle[3]||rectangle[2]>(uint32_t(camera.width)+7)/8||rectangle[3]>(uint32_t(camera.height)+7)/8)
+                throw std::runtime_error("native light tile rectangle is not bounded");
+            for(uint32_t sample=0;sample<32;++sample) {
+                D point;
+                for(size_t c=0;c<3;++c)point[c]=light.boxMin[c]+(unit(random)+1)*.5*(light.boxMax[c]-light.boxMin[c])-(&camera.eye.x)[c];
+                const double z=dot(point,forward);
+                if(z<.25)continue;
+                const double x=(.5+.5*dot(point,right)/(z*tangent*aspect))*camera.width,
+                             y=(.5-.5*dot(point,up)/(z*tangent))*camera.height;
+                if(x<0||y<0||x>=camera.width||y>=camera.height)continue;
+                const uint32_t tx=uint32_t(x)/8,ty=uint32_t(y)/8;
+                if(tx<rectangle[0]||tx>=rectangle[2]||ty<rectangle[1]||ty>=rectangle[3])
+                    throw std::runtime_error("visible scene light point omitted from native tile rectangle");
+                ++covered;
+            }
+        }
+    }
+    if(covered<10000)throw std::runtime_error("native light tile coverage insufficient");
+    std::printf("scene geometry:32 oblique/near/behind views,%zu visible light-volume points covered\n",covered);
+}
 }
 int main() {
+    checkSceneGeometry();
     Context context({},true);Programs programs(context);
     VkPhysicalDeviceProperties properties;vkGetPhysicalDeviceProperties(context.phys,&properties);
     const double filterSteps=std::ldexp(1.,int(properties.limits.subTexelPrecisionBits));
