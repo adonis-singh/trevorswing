@@ -372,6 +372,8 @@ void MaskListed(FitTarget& t, bool dismount) {
 void MaskSearch(FreeRunTargeting& h, FreeRunTargeting& want) {
   for (FreeRunTargeting* s : {&h, &want}) {
     MaskUnwritten(s->fit), MaskUnwritten(s->stepUp);
+    // 0x109e0db copies the stack FitResult into meleeVault too (as in fit_oracle's mask).
+    MaskUnwritten(s->meleeVault);
     for (int i = 0; i < 4; ++i) MaskListed(s->targets[i], h.targets[i].dismount), MaskListed(s->stepTargets[i], false);
   }
 }
