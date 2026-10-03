@@ -247,17 +247,23 @@ void HeroFrameGpu::resize(Programs& gpu,uint32_t width,uint32_t height) {
 }
 uint32_t recordHeroFrame(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
                          const HeroShadowFrame& shadowFrame,Programs::Surface& atlas,Programs::Surface& cloudNoise,
-                         Programs::Surface& worldHdr,Programs::Surface& worldDepth,bool subsurface) {
+                         Programs::Surface& worldHdr,Programs::Surface& worldDepth,bool subsurface,
+                         std::span<const NativeMeshDraw> additional) {
     if(!gpu.recording())throw std::runtime_error("MSM2 hero frame requires an active GPU batch");
     if(frame.width!=resident.gbuffer->width||frame.height!=resident.gbuffer->height)
         throw std::runtime_error("MSM2 hero frame target size differs");
     gpu.copySurface(worldDepth,resident.gbuffer->depth);
     HeroTargets targets{{},{},resident.gbuffer.get(),true};
     const auto drawn=drawHero(gpu,resident.skinProgram,hero,frame,targets,&resident.suit);
+    if(!additional.empty())frame.globals.residentImages.push_back({{1,32},&worldHdr}); // native web g_FrameBuffer
+    for(const auto& draw:additional)
+        drawHeroMesh(gpu,*draw.mesh,*draw.material,frame,targets,draw.materialIndex,draw.objectIndex,
+                     nullptr,draw.gpuMaterial,draw.residency);
+    if(!additional.empty())frame.globals.residentImages.pop_back();
     resolveHeroShadow(gpu,shadowFrame,resident.gbuffer->depth,atlas,cloudNoise,*resident.shadow);
     auto lighting=frame.globals;
     auto own=[](const auto& binding) {
-        return binding.at.set==1&&(binding.at.binding==99||binding.at.binding==102);
+        return binding.at.set==1&&(binding.at.binding==32||binding.at.binding==99||binding.at.binding==102);
     };
     std::erase_if(lighting.buffers,own);std::erase_if(lighting.images,own);
     std::erase_if(lighting.storageImages,own);std::erase_if(lighting.residentImages,own);

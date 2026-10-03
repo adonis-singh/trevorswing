@@ -13,7 +13,7 @@
 #include "tse/ped.h"
 #include "tse/world.h"
 
-namespace msm2 { struct SuitLook; namespace pose { class Rig; struct Pose; } }
+namespace msm2 { struct SuitLook; struct Vec3; namespace pose { class Rig; struct Pose; } }
 namespace tse {
 
 struct Camera {
@@ -37,6 +37,17 @@ struct RenderStats {
     uint64_t nativeTextureUploads = 0;  // static native textures uploaded; warm/resize frames must reuse them
     uint64_t nativeBufferAllocations = 0;  // transient host buffers acquired from driver, after fence-safe recycling
     uint32_t sceneSamples = 0, obscuranceSteps = 0;  // present:1/1; snapshot render:8/32
+    uint32_t nativeWebDraws = 0;  // native procedural core meshes actually recorded this frame
+};
+
+// Immutable native rope snapshot for this frame (MSM2 world axes). Identity is
+// the rope handle including generation; +2c/+83c points, +864 radius, +870 tile,
+// +840!=0 linear. Caller retains the span until the render call returns.
+struct NativeWeb {
+    uint32_t identity;
+    std::span<const msm2::Vec3> points;
+    float radius,tileDistance;
+    bool linear;
 };
 
 // Native graph poses and the traversal's current/prior placement. All matrices use MSM2 row vectors/metres.
@@ -48,6 +59,7 @@ struct NativeCharacter {
     std::array<float,16> actor, previousActor;
     const msm2::SuitLook* look;
     float deltaTime;  // actual simulation step, including recording playback
+    std::span<const NativeWeb> webs{};
 };
 
 class Renderer {

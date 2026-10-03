@@ -3,6 +3,7 @@
 #include "tse/renderer.h"
 #include "msm2/animgraph.h"
 #include "msm2/suits.h"
+#include "msm2/web_look.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -74,11 +75,13 @@ int main(int argc,char** argv) {
     const std::string install=argc>1?argv[1]:"/home/adityas/Games/MSM2";
     const std::string output=argc>2?argv[2]:"";
     const int liveFrames=argc>3?std::stoi(argv[3]):0;
+    const bool webs=argc>4&&std::string(argv[4])=="--web";
     if(liveFrames<0)throw std::runtime_error("native renderer test: negative benchmark frames");
     if(!output.empty())std::filesystem::create_directories(output);
     Cache cache("data/engine/cache");
     const msm2::assets::Archives archives(install);
     const auto catalogue=msm2::LoadSuitCatalogue(archives);
+    const auto webLook=webs?std::make_unique<msm2::WebLook>(msm2::LoadWebLook(archives)):nullptr;
     GraphicsDevice owner;
     const auto device=owner.handle();
     Renderer renderer(cache,readIplGroups("data/engine/ipl_active.txt"),{},install,&device);
@@ -107,7 +110,12 @@ int main(int argc,char** argv) {
             std::array<float,16> actor{};for(size_t i=0;i<4;++i)actor[i*5]=1;
             actor[12]=feet.x;actor[13]=feet.z;actor[14]=-feet.y;
             auto priorActor=actor;priorActor[12]-=.05f;
-            const NativeCharacter character{&rig,&current,&previous,actor,priorActor,&look,1/60.f};
+            NativeCharacter character{&rig,&current,&previous,actor,priorActor,&look,1/60.f};
+            const std::array<msm2::Vec3,4> ropePoints{{{feet.x+.4f,feet.z+1.2f,-feet.y},
+                {feet.x+1,feet.z+2,-feet.y-.5f},{feet.x+1.4f,feet.z+3,-feet.y-1},
+                {feet.x+2,feet.z+4,-feet.y-1.5f}}};
+            const NativeWeb web{0x10001,ropePoints,webLook?webLook->innerRadius:0,webLook?webLook->tileDistance:0,false};
+            if(webs&&frame!=5)character.webs={&web,1}; // fixture release, no synthetic traversal input
             Camera camera{{feet.x+2.8f,feet.y-4.2f,feet.z+1.8f},{feet.x,feet.y,feet.z+.8f},45,512,288};
             if(frame==2||frame==3) {
                 const double roll=frame==2?.55:-.55;
@@ -135,12 +143,13 @@ int main(int argc,char** argv) {
                 } else stats=renderer.render(camera,conditions,output+"/"+name+"_"+std::to_string(frame)+".png",{},&character);
             }
             if(!stats.nativeCharacterDraws)throw std::runtime_error("native renderer: native meshes not recorded");
+            if(stats.nativeWebDraws!=uint32_t(webs&&frame!=5))throw std::runtime_error("native renderer: web draw/source gate");
             if(frame&&stats.nativePipelineBuilds)throw std::runtime_error("native renderer: warm/resize frame rebuilt native pipelines");
             if(frame&&stats.nativeTextureUploads)throw std::runtime_error("native renderer: warm/resize frame uploaded static native textures");
             if(stats.sceneSamples!=(presented?1u:8u)||stats.obscuranceSteps!=(presented?1u:32u))
                 throw std::runtime_error("native renderer: live/snapshot sampling policy");
             ++frames;
-            std::printf("%s frame%u: native meshes%u, world lights%u+%u, native pipeline builds%llu/textures%llu, buffers%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,
+            std::printf("%s frame%u: native meshes%u/webs%u, world lights%u+%u, native pipeline builds%llu/textures%llu, buffers%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,stats.nativeWebDraws,
                         stats.lights,stats.lodLights,static_cast<unsigned long long>(stats.nativePipelineBuilds),
                         static_cast<unsigned long long>(stats.nativeTextureUploads),
                         static_cast<unsigned long long>(stats.nativeBufferAllocations),stats.sceneSamples,stats.obscuranceSteps,

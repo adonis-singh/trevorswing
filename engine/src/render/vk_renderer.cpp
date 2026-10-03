@@ -14,6 +14,8 @@
 #include "vk_msm2_hero.h"
 #include "vk_msm2_scene.h"
 #include "msm2/skin_binding.h"
+#include "msm2/web_look.h"
+#include "msm2/ledge.h"
 #include <filesystem>
 #include <optional>
 #include "tse/cloudhats.h"
@@ -370,6 +372,12 @@ struct Renderer::Impl {
     std::string nativeSuitKey;
     std::array<uint16_t,256> nativeDither{};
     vk::HeroFrame nativeInput{};
+    std::unique_ptr<msm2::WebLook> nativeWebLook;
+    std::unique_ptr<Msm2Hero::Material> nativeWebMaterial;
+    std::unique_ptr<vk::DrawGpu> nativeWebResidency;
+    vk::DrawGpu::Material nativeWebGpuMaterial;
+    std::vector<Msm2Mesh> nativeWebMeshes;
+    std::vector<vk::NativeMeshDraw> nativeWebDraws;
     std::optional<Camera> previousCamera;
     VkImageView nativeAoView = VK_NULL_HANDLE;
     RenderStats lastStats{};
@@ -1283,6 +1291,42 @@ struct Renderer::Impl {
         auto records=msm2HeroScene(*nativeHero,objects,Msm2MaterialSettings::Defaults(),nativeDither);
         nativeInput.materials=std::move(records.materials);nativeInput.objects=std::move(records.objects);
         nativeInput.dynamics=std::move(records.dynamics);
+        nativeWebDraws.clear();nativeWebMeshes.clear();
+        if(!character.webs.empty()) {
+            if(!nativeWebMaterial) {
+                nativeWebLook=std::make_unique<msm2::WebLook>(msm2::LoadWebLook(*msm2Assets));
+                Msm2MaterialLoader loader(*msm2Assets,programCache);
+                nativeWebMaterial=std::make_unique<Msm2Hero::Material>(loader.load(nativeWebLook->innerMaterial));
+                nativeWebResidency=std::make_unique<vk::DrawGpu>(*nativePrograms);
+                nativeWebGpuMaterial=nativeWebResidency->load(*nativePrograms,*nativeWebMaterial);
+            }
+            const uint32_t materialIndex=uint32_t(nativeInput.materials.size()/24);
+            const auto material=msm2MaterialGpu(nativeWebMaterial->data,Msm2MaterialSettings::Defaults());
+            nativeInput.materials.insert(nativeInput.materials.end(),material.begin(),material.end());
+            nativeWebMeshes.reserve(character.webs.size());nativeWebDraws.reserve(character.webs.size());
+            std::unordered_set<uint32_t> identities;
+            for(const auto& web:character.webs) {
+                if(!identities.insert(web.identity).second)throw std::invalid_argument("native rope identity duplicated");
+                if(web.points.size()<2||web.points.size()>128)throw std::invalid_argument("native rope point count");
+                const auto tube=msm2::BuildRopeTube(web.points.data(),uint32_t(web.points.size()),web.radius,web.tileDistance,web.linear);
+                if(tube.idx.empty())continue;
+                nativeWebMeshes.emplace_back(tube);
+                auto matrix=Msm2Matrix{1,0,0,0,0,1,0,0,0,0,1,0,tube.center.x,tube.center.y,tube.center.z,1};
+                Msm2SceneObject object{};msm2InitSceneObject(object,matrix);
+                msm2::ledge::CurveXform placement{};std::memcpy(&placement,object.data(),128);
+                msm2::Mat4 nativeMatrix;std::memcpy(&nativeMatrix,matrix.data(),64);
+                // Native first spline mesh: identity translated by the tube centre, local bounds at0.
+                msm2::ledge::SetHeader(placement,nativeMatrix,{},msm2::Len(tube.extent),tube.extent,0);
+                std::memcpy(object.data(),&placement,128);
+                const uint32_t objectIndex=uint32_t(nativeInput.objects.size()/32);
+                const auto packed=msm2ObjectGpu(object,{0,0,false,nullptr,&nativeDither});
+                nativeInput.objects.insert(nativeInput.objects.end(),packed.begin(),packed.end());
+                for(size_t column=0;column<3;++column)for(size_t row=0;row<4;++row)
+                    nativeInput.dynamics.push_back(std::bit_cast<uint32_t>(matrix[row*4+column]));
+                nativeWebDraws.push_back({&nativeWebMeshes.back(),nativeWebMaterial.get(),materialIndex,objectIndex,
+                                         &nativeWebGpuMaterial,nativeWebResidency.get()});
+            }
+        }
     }
 
     // b holds at least `bytes`, with half again as headroom when it grows
@@ -2254,7 +2298,7 @@ struct Renderer::Impl {
                 const auto beforeNative=nativePrograms->stats();
                 nativePrograms->beginBatch(cb);
                 const auto drawn=vk::recordHeroFrame(*nativePrograms,*nativeHero,nativeInput,*nativeFrame,
-                                                    shadows,atlas,cloud,worldHdr,worldDepth,true);
+                                                    shadows,atlas,cloud,worldHdr,worldDepth,true,nativeWebDraws);
                 nativeRecorded.push_back(nativePrograms->endBatch());
                 if(nativePrograms->stats().imageUploads!=beforeNative.imageUploads||
                    nativePrograms->stats().imageReadbacks!=beforeNative.imageReadbacks||
@@ -2462,7 +2506,7 @@ struct Renderer::Impl {
                 (nativePrograms?nativePrograms->stats().pipelineBuilds:0)-nativeBuildsBefore,
                 (nativePrograms?nativePrograms->stats().imageUploads:0)-nativeTexturesBefore,
                 (nativePrograms?nativePrograms->stats().hostBufferAllocations:0)-nativeBuffersBefore,
-                sceneSamples,obscuranceSteps};
+                sceneSamples,obscuranceSteps,character?uint32_t(nativeWebDraws.size()):0};
         return lastStats;
     }
 };

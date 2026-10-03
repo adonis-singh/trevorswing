@@ -79,11 +79,22 @@ struct HeroFrameGpu {
                  const std::string& install,const std::string& programCache);
     void resize(Programs& gpu,uint32_t width,uint32_t height);
 };
+// Additional native G-buffer meshes (e.g. procedural rope cores) in the same
+// scene registry and lighting pass. Dynamic geometry uses the fence-owned
+// Programs host-buffer pool; material constants/textures stay resident.
+struct NativeMeshDraw {
+    Msm2Mesh* mesh;
+    const Msm2Hero::Material* material;
+    uint32_t materialIndex,objectIndex;
+    const DrawGpu::Material* gpuMaterial;
+    const DrawGpu* residency;
+};
 // Record into an active batch, after world lighting and before fog/post. Scene bindings are native, including b2
 // kernel and b6 RT shadow bit8/radiance boost1 for the GTA shadow bridge. Borrowed images track their new layouts.
 // Caller retains endBatch()'s Recorded resources until its frame fence; this operation never submits or reads back.
 uint32_t recordHeroFrame(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
                          const HeroShadowFrame& shadowFrame,Programs::Surface& gtaAtlas,Programs::Surface& gtaCloudNoise,
-                         Programs::Surface& worldHdr,Programs::Surface& worldDepth,bool subsurface);
+                         Programs::Surface& worldHdr,Programs::Surface& worldDepth,bool subsurface,
+                         std::span<const NativeMeshDraw> additional = {});
 
 }  // namespace tse::vk
