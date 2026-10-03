@@ -18,10 +18,18 @@ with open(scratch / "run.log", "w") as log:
     subprocess.run(["wine", str(ROOT / "build/gta-re/read_memory.exe"),
                     "Z:" + str(scratch).replace("/", "\\")], env=env, stdout=log, stderr=log, check=True)
 rec = recording.load(scratch / "data/recordings/gta/case")
-pre, posts = [], []
+pre, posts, nonempty, nonempty_posts = [], [], [], []
 for c in rec.calls:
     h = rec.hooks[c.hook]
     labels = {d.id: d.label for d in h.dumps if d.phase == c.phase}
+    if h.name == "nonempty":
+        if c.phase == 0:
+            d = next(d for d in c.dumps if labels[d.id] == "count")
+            assert d.ok
+            nonempty.append(struct.unpack("<I", d.data)[0])
+        else:
+            nonempty_posts.append(recording.regs(c.dumps[0].data)["rax"])
+        continue
     if c.phase == 1:
         posts.append(recording.regs(c.dumps[0].data)["rax"])
         continue
@@ -44,3 +52,6 @@ assert all(not pre[i][0].ok and not pre[i][1] for i in (2, 3))
 assert any(not raw.ok for raw, _ in pre[4:]), "concurrent invalid reads were not exercised"
 print("PASS 1004 pre/post pairs: freed pages omitted, protected/guarded ranges unreadable, "
       "concurrent readable bytes exact, native return73 unchanged")
+
+assert nonempty == [1, 0xffffffff, 7] and nonempty_posts == [91] * 3
+print("PASS nonempty filter: exact nonzero values, zero/protected/null excluded, native returns intact")

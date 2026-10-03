@@ -817,3 +817,16 @@ Next-natural `driving.spec` adds AApre16d7130 CRT pre/post0x40 (native rand at16
 and all8 task callbacks' vehicle+50 object0x100 and collider+14c0 object0x400. These live
 links disappear in the after-drive memory snapshot;owner's saved-input audit identifies
 the gap. Uses existing production expressions/CRT terms;diff check passes. No retake yet.
+
+`charge_cancel-20261003-204310` publishedee616fdd7 completed both previously unrun modes:
+B cancel37/38 playing,RT unwind42/43,root7.8deg,no jump/fall/ragdoll,complete2s return
+windows. Both nine-frame sheets viewed:Trevor crouches then stands. Initial basic gate
+still lacks charge mapping;owner's mapped audit reveals real camera entry/return defects,
+so these remain diagnostic despite correct cancellation. gta5 released.
+
+Collision capture preparation: production GTA conditions now accept `!=`, checked `d[]`
+u32 reads and low32 register operands. Fixture1004 existing changing-page pairs plus
+nonempty values1/ffffffff/7 passes;zero/protected/null excluded,native returns unchanged,
+entry/current r8d upper-bit masking checked. `sim_complete`1828060 gates native event
+count47cb660;`sim_response`1828490 gates r8d. These extend the existing simulator spec
+for bounded held capture,with no changed TSREC001 layout. Log gta-filter-check.log.

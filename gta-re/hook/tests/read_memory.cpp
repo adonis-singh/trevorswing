@@ -23,6 +23,10 @@ extern "C" __attribute__((noinline)) uint64_t page_call(uint64_t) {
     asm volatile("nop; nop; nop; nop; nop; nop; nop; nop");
     return 73;
 }
+extern "C" __attribute__((noinline)) uint64_t count_call(uint64_t) {
+    asm volatile("nop; nop; nop; nop; nop; nop; nop; nop");
+    return 91;
+}
 static uint8_t* page;
 static volatile LONG running;
 static DWORD WINAPI permissions(void*) {
@@ -51,6 +55,8 @@ int main(int argc, char** argv) {
     FILE* f = fopen(spec.c_str(), "w");
     fprintf(f, "hook page %llx\n  pre regs\n  pre bytes rcx 0x1000\n  graph reach rcx 0x1000 1 4\n  post regs\n",
             reinterpret_cast<uint64_t>(&page_call) - g_image_base);
+    fprintf(f, "hook nonempty %llx\n  when d[rcx] != 0\n  pre regs\n  pre count rcx 4\n  post regs\n",
+            reinterpret_cast<uint64_t>(&count_call) - g_image_base);
     fclose(f);
     load_spec(spec);
     page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
@@ -60,6 +66,14 @@ int main(int argc, char** argv) {
     memset(child, 0x6b, 0x1000);
     *reinterpret_cast<uint64_t*>(page) = reinterpret_cast<uint64_t>(child);
     const auto deref = parse_expr("[rcx]");
+    for (const char* name : {"r8d", "@r8d"}) {
+        Ctx a{}, b{};
+        a.gpr[8] = 0xaabbccdd12345678ull;
+        b.gpr[8] = 0x1122334487654321ull;
+        uint64_t n = 0;
+        if (!eval_expr(*parse_expr(name), a, b, &n) || n != (name[0] == '@' ? 0x87654321u : 0x12345678u))
+            fatal("low32 register mismatch");
+    }
     Ctx ctx{};
     ctx.gpr[1] = reinterpret_cast<uint64_t>(page);
     uint64_t value = 0;
@@ -92,6 +106,15 @@ int main(int argc, char** argv) {
     running = 0;
     WaitForSingleObject(worker, INFINITE);
     CloseHandle(worker);
+    // Nonempty event gate must exclude zero and unreadable inputs, including protected pages.
+    const uint32_t values[] = {0, 1, 0xffffffffu, 0, 7};
+    for (const uint32_t n : values) {
+        *reinterpret_cast<uint32_t*>(page) = n;
+        if (count_call(reinterpret_cast<uint64_t>(page)) != 91) fatal("filtered return changed");
+    }
+    VirtualProtect(page, 0x1000, PAGE_NOACCESS, &old);
+    if (count_call(reinterpret_cast<uint64_t>(page)) != 91 || count_call(0) != 91) fatal("unreadable filtered return changed");
+    VirtualProtect(page, 0x1000, PAGE_READWRITE, &old);
     rec_stop();
     VirtualFree(page, 0, MEM_RELEASE);
     puts("PASS freed/protected/guarded expression reads, 1000 concurrent permission changes, native returns intact");

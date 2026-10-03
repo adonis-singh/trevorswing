@@ -49,7 +49,7 @@ struct Hook {
     volatile LONG64 window;  // (frame << 16) | calls recorded in that frame
     std::vector<std::pair<uint64_t, uint64_t>> callers;  // spec 'callers': return address RVA ranges [lo, hi), empty = all
     // spec 'when a == b' lines: only calls where, for one of them, both evaluate at entry and are equal
-    std::vector<std::pair<std::vector<Term>*, std::vector<Term>*>> when;
+    std::vector<std::pair<std::vector<Term>*, std::vector<Term>*>> when, when_not;
     // spec 'when a in <set>' lines: also calls where a evaluates at entry to a value of the set
     std::vector<std::pair<std::vector<Term>*, struct ValueSet*>> when_in;
     // spec 'keep <set> <expr>' / 'keep_post' / 'drop': each call that passes the filters adds the value at entry /

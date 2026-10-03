@@ -16,3 +16,16 @@ hook step_timer 12d3c0
   when [teb+0x48] in step_thread
   post regs
   post timer rax 8
+
+# Completion event count / response count: capture only actual collision work (physics-runtime 2026-10-03).
+# The held replay fetches event/body pages before the original runs, then captures the same pages at return.
+hook sim_complete 1828060
+  when d[img+0x47cb660] != 0
+  pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
+  post regs
+hook sim_response 1828490
+  when r8d != 0
+  pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
+  post regs

@@ -10,7 +10,7 @@
 #include <tlhelp32.h>
 
 struct Term {
-    enum Op : uint8_t { Reg, Reg8, Img, Crt, Teb, Add, Deref, Index } op;
+    enum Op : uint8_t { Reg, Reg8, Reg32, Img, Crt, Teb, Add, Deref, Deref32, Index } op;
     uint8_t reg;
     bool entry;  // '@reg': register value at function entry (for post dumps)
     int64_t imm;
@@ -35,8 +35,11 @@ static const char* kRegs[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi",
 static const char* kRegs8[16] = {"al",  "cl",  "dl",   "bl",   "spl",  "bpl",  "sil",  "dil",
                                  "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b"};
 
+static const char* kRegs32[16] = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi",
+                                  "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"};
+
 // ---- address expressions:  expr := atom (('+'|'-') number ('*w[' expr ']' | '*b[' expr ']')?)* ;
-//      atom := reg | @reg | reg8 | @reg8 | img | crt | number | '[' expr ']'
+//      atom := reg | @reg | reg8 | @reg8 | reg32 | @reg32 | img | crt | number | d[expr] | '[' expr ']'
 //      reg8 (al, dl, r8b, ...): the register's low byte, for bool arguments whose upper bits are left over
 //      number*w[e] / number*b[e]: number times the u16 / u8 at address e (an array index read at run time)
 //      crt: the calling thread's ucrtbase thread data (Wine's struct __thread_data; rand seed at +0x1c)
@@ -62,13 +65,14 @@ struct Parser {
     [[noreturn]] void fail(const char* why) { fatal("bad expression '%s': %s", src.c_str(), why); }
     void expr(std::vector<Term>& out) {
         ws();
-        if (*s == '[') {
-            s++;
+        if (*s == '[' || (*s == 'd' && s[1] == '[')) {
+            const bool dword = *s == 'd';
+            s += dword ? 2 : 1;
             expr(out);
             ws();
             if (*s != ']') fail("missing ]");
             s++;
-            out.push_back({Term::Deref, 0, false, 0});
+            out.push_back({dword ? Term::Deref32 : Term::Deref, 0, false, 0});
         } else if (isdigit((unsigned char)*s)) {
             char* end;
             out.push_back({Term::Add, 0, false, strtoll(s, &end, 0)});
@@ -92,6 +96,7 @@ struct Parser {
                 for (int i = 0; i < 16; i++) {
                     if (id == kRegs[i]) r = i;
                     if (id == kRegs8[i]) r = i, op = Term::Reg8;
+                    if (id == kRegs32[i]) r = i, op = Term::Reg32;
                 }
                 if (r < 0) fail("unknown register");
                 out.push_back({op, (uint8_t)r, entry, 0});
@@ -164,6 +169,7 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
         switch (t.op) {
             case Term::Reg: v = (t.entry ? entry : cur).gpr[t.reg]; break;
             case Term::Reg8: v = (t.entry ? entry : cur).gpr[t.reg] & 0xff; break;
+            case Term::Reg32: v = (t.entry ? entry : cur).gpr[t.reg] & 0xffffffff; break;
             case Term::Img: v = g_image_base; break;
             case Term::Crt: v = (uint64_t)g_crt_thread_data(); break;
             case Term::Teb: v = (uint64_t)NtCurrentTeb(); break;
@@ -171,6 +177,12 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
             case Term::Deref:
                 if (!read_memory(v, &v, sizeof v)) return false;
                 break;
+            case Term::Deref32: {
+                uint32_t d;
+                if (!read_memory(v, &d, sizeof d)) return false;
+                v = d;
+                break;
+            }
             case Term::Index: {
                 uint64_t a;
                 uint64_t m = 0;
@@ -310,10 +322,14 @@ static bool in_set(const ValueSet* s, uint64_t x) {
 }
 
 static bool when_holds(const Hook* h, const Ctx& c) {
-    if (h->when.empty() && h->when_in.empty()) return true;
+    if (h->when.empty() && h->when_not.empty() && h->when_in.empty()) return true;
     for (auto& [ea, eb] : h->when) {
         uint64_t a, b;
         if (eval_expr(*ea, c, c, &a) && eval_expr(*eb, c, c, &b) && a == b) return true;
+    }
+    for (auto& [ea, eb] : h->when_not) {
+        uint64_t a, b;
+        if (eval_expr(*ea, c, c, &a) && eval_expr(*eb, c, c, &b) && a != b) return true;
     }
     for (auto& [ea, s] : h->when_in) {
         uint64_t a;
@@ -422,6 +438,7 @@ static void* make_thunk(Hook* h) {
 //   graph_sample <n>                record the graph dumps only in calls whose seq is a multiple of n
 //   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
 //   when <expr> == <expr>           count and record only calls where both expressions evaluate at entry and are equal
+//   when <expr> != <expr>           unequal readable expressions; unreadable operands never match
 //   when <expr> in <set>            ... or where the expression evaluates to a value kept in <set> (several 'when'
 //                                   lines: any one holds)
 //   keep <set> <expr>               each call passing the filters adds the expression's value at entry to <set>
@@ -528,13 +545,15 @@ int load_spec(const std::string& path) {
             std::getline(ls, rest);
             if (auto eq = rest.find("=="); eq != std::string::npos) {
                 h->when.push_back({parse_expr(rest.substr(0, eq)), parse_expr(rest.substr(eq + 2))});
+            } else if (auto ne = rest.find("!="); ne != std::string::npos) {
+                h->when_not.push_back({parse_expr(rest.substr(0, ne)), parse_expr(rest.substr(ne + 2))});
             } else if (auto in = rest.find(" in "); in != std::string::npos) {
                 std::istringstream name(rest.substr(in + 4));
                 std::string set;
                 name >> set;
                 h->when_in.push_back({parse_expr(rest.substr(0, in)), value_set(set)});
             } else {
-                fatal("%s:%d: expected when <expr> == <expr> or when <expr> in <set>", path.c_str(), lineno);
+                fatal("%s:%d: expected when <expr> ==/!= <expr> or when <expr> in <set>", path.c_str(), lineno);
             }
         } else if (w == "keep" || w == "keep_post" || w == "drop") {
             if (fresh.empty()) fatal("%s:%d: %s before any hook", path.c_str(), lineno, w.c_str());
