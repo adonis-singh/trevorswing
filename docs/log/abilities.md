@@ -1,6 +1,6 @@
 # abilities: perch landing chain (MSM2 side)
 
-## Handoff (10-03 02:10)
+## Handoff (10-03 02:50)
 
 Row 10 ground locomotion (Run/Idle). Merged or queued: ground_move.spec, RunSpeed/RunFacing/RunMotion, RunFrame
 (phase A), RunStick 0x1309840, RunAvoid 0x1306c60, RunWall 0x1306610, RunInput (speed table vf98 0x1302e50, called
@@ -58,8 +58,12 @@ zero table): no host query throws, the turn ends facing the TM's world stick, th
 the release, two runs equal. 0x28db0d0 was reached: PinValue = HandleInstance + SetInstanceFlag (the same exe
 function). Every RunHost exit is a TM request whose TM function checks its own conditions (TransitionFall unforced:
 -0.07 > mover +0x6dc; vf17 0x1103a90(1, 0): stick < 0.02 and TM +0x7c0 bit 4 clear); GroundHost has to apply them.
-Next on the take: state_run, rn_stats.py (replace the STAND-IN constants WalkStickFull, RunSpeedCut, TmBusy),
-run_tuning.py -> run.tsrn, add_test run_host, then hook HostRun into zip-port's HostGround.
+Since: AllowIdle +0x148 = payload field 0xb095e675 (default 1); TmBusy is a declined TM transition; WalkStickFull
+from macro flags 0x3000000 and ability lock 0x14 (RunFrame carries the lock; HMM walk modes STAND-IN 0); RunSpeedCut
+STAND-IN 0 (0x10a7a00 is 0 below its threshold; Run subtracts it); Graph::Release 0x28cadb0 and SetInstanceVar
+0x28dafe0 (animgraph whole set identical to head), so the twist release and the start-direction enum run.
+Next on the take: data/scratch/abilities/ground/on_take.sh <sessions> (run.tsrn, rn_stats, state_run, run_host),
+then add_test run_host, then hook HostRun into zip-port's HostGround.
 
 ## State (10-02 00:30)
 
