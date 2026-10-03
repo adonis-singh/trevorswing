@@ -41,9 +41,33 @@ struct MoverLifts {
   uint32_t pushSpeed;      // +0xdb0 -> capsule.pushSpeed (copied as bits)
 };
 static_assert(sizeof(MoverLifts) == 0x9c);
+
+// MoverBodySize (0x20; built by 0x39361d0 / 0x3936970).
+struct BodySize {
+  uint8_t pad[8];
+  float bottom;     // +0x8 capsule lowHeight
+  float top;        // +0xc capsule highHeight (times the call's scale)
+  float radius;     // +0x10 capsule radius
+  float upOffset;   // +0x14 probe upOffset +0xa8; +0xcc at least 2
+  float length;     // +0x18 probe length +0xac, +0xd0
+  float radiusCap;  // +0x1c probe radii +0xa4 / +0xc8 = min(radius / 2, cap)
+};
+static_assert(sizeof(BodySize) == 0x20);
+
+// The manager's +0xdb4..+0xdef: the request filters the body size writes and the last body size.
+struct MoverBody {
+  uint32_t capsuleFilter;  // +0xdb4 -> capsule.filter (constructor 2; 0x350d2c0)
+  uint32_t probeFilter;    // +0xdb8 -> +0xb0 (7)
+  uint32_t filterF8;       // +0xdbc -> +0xf8 (2; 0x350d150)
+  uint8_t padDc0[0x10];
+  BodySize body;           // +0xdd0
+};
+static_assert(sizeof(MoverBody) == 0x3c);
 static_assert(offsetof(MoverStandard, offsetBC) == 0xbc && offsetof(MoverStandard, worldBC) == 0xdc &&
               offsetof(MoverStandard, offsetE0) == 0xe0 && offsetof(MoverStandard, halfRadius) == 0xec &&
-              offsetof(MoverStandard, negHigh) == 0xf4 && offsetof(MoverStandard, worldE0) == 0x100);
+              offsetof(MoverStandard, negHigh) == 0xf4 && offsetof(MoverStandard, worldE0) == 0x100 &&
+              offsetof(MoverStandard, radiusC8) == 0xc8 && offsetof(MoverStandard, filterD4) == 0xd4 &&
+              offsetof(MoverStandard, filterF8) == 0xf8);
 
 // 0x350d190(manager, &v, world, rate, b1, ceiling): the capsule channel's target; a rate below 1e-4 (or NaN) snaps
 // the offset to it and writes the capsule now. The rate is kept when neither v nor world changed. 0x350c8e0(rate)
@@ -61,6 +85,12 @@ void SetRadius(MoverLifts& l, float radius, float time);
 
 // The manager constructor 0x350a950's lift block: every channel zero in actor space, SetRadius(0.4, 0), scale 1.
 MoverLifts InitialLifts();
+
+// 0x350b270 (manager vf16, the hero's MoverBodySize calls) without the deferral (r9b 0): the size stored at +0xdd0
+// scaled by the actor's y / z scales (0x350c760; 1 without an actor), the radius blended to it over 0.25 s
+// (0x899210), and the mover's capsule heights and radius, 5 rounds, filters and probe sizes written.
+void SetBodySize(MoverLifts& l, MoverBody& b, MoverStandard& m, const BodySize& size, float scale,
+                 const Vec3* actorScale);
 
 // The wall states' feet: 0x350d190(m, &v, 1, 0, 1, 0), 0x350d2f0(m, &v, 1, 0, 1), 0x350d030(m, &v, 1, 0, 1), the
 // capsule, probe and +0xe0 offsets snapped to v in world space.

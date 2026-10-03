@@ -1,9 +1,9 @@
 // Oracle test of port/mover/lift.cpp: runs MoverManager's lift setters 0x350d190 / 0x350d2f0 / 0x350d4b0 / 0x350d030,
-// their zero-target forms 0x350c8e0 / 0x350cab0 / 0x350cbb0 / 0x350c7e0, the radius setter 0x899210 and the update
+// their zero-target forms 0x350c8e0 / 0x350cab0 / 0x350cbb0 / 0x350c7e0, the radius setter 0x899210, the body size 0x350b270 (no deferral) and the update
 // 0x350daf0 (+0xe14 clear, vf40 false) from Spider-Man2.exe on random managers and movers, alone and in chains, and the
 // port on the same. The identity at .data 0xa019980 is written as the game's static initializer does. Patched: the
 // mover handle lookup 0x29bd7b0 and the component flag marks 0x29ba9f0 / 0x29ba130. Compared: the manager's
-// +0xd18..+0xdb3 and the whole MoverStandard. Needs the game files.
+// +0xd18..+0xdef and the whole MoverStandard. Needs the game files.
 #include <immintrin.h>
 
 #include <cstdio>
@@ -76,6 +76,7 @@ MSABI void o_nop(void*, uint32_t) {}
 MSABI bool o_false(void*) { return false; }
 
 MoverLifts& mgrLifts() { return *reinterpret_cast<MoverLifts*>(g_mgr + 0xd18); }
+MoverBody& mgrBody() { return *reinterpret_cast<MoverBody*>(g_mgr + 0xdb4); }
 
 void randomLift(Rng& r, Lift& c) {
   c.cur = r.v(2.0f);
@@ -84,7 +85,12 @@ void randomLift(Rng& r, Lift& c) {
   c.world = r.b(), c.b1 = r.b();
 }
 
-void randomState(Rng& r, MoverLifts& l, MoverStandard& m) {
+void randomState(Rng& r, MoverLifts& l, MoverBody& b, MoverStandard& m) {
+  b.capsuleFilter = (uint32_t)r.next(), b.probeFilter = (uint32_t)r.next(), b.filterF8 = (uint32_t)r.next();
+  for (uint8_t& x : b.padDc0) x = (uint8_t)r.next();
+  for (uint8_t& x : b.body.pad) x = (uint8_t)r.next();
+  b.body.bottom = r.f(1.0f), b.body.top = r.f(1.0f), b.body.radius = r.f(1.0f);
+  b.body.upOffset = r.f(1.0f), b.body.length = r.f(1.0f), b.body.radiusCap = r.f(1.0f);
   l.capsule = r.v(2.0f);
   l.capsuleTarget = r.chance(30) ? l.capsule : r.v(2.0f);
   l.capsuleRate = r.rate();
@@ -138,6 +144,7 @@ using SetFn = MSABI void (*)(void*, const Vec3*, uint8_t, float, uint8_t);
 using ZeroFn = MSABI void (*)(void*, float);
 using UpdateFn = MSABI void (*)(void*, float);
 using RadiusFn = MSABI void (*)(void*, float, float);
+using BodySizeFn = MSABI void (*)(void*, const BodySize*, float, uint8_t, uint8_t);
 
 struct Channel {
   const char* name;
@@ -153,8 +160,17 @@ const Channel kChannels[] = {
 };
 
 // One random call on both sides: a setter, a zero-target setter or the update.
-void step(Rng& r, MoverLifts& pl, MoverStandard& pm, uint64_t* kinds) {
-  const int k = (int)(r.next() % 10);
+// The actor the update and the body size read: a random transform and scale, or none.
+const LiftActor* randomActorPtr(Rng& r, LiftActor& a) {
+  randomActor(r, a);
+  const bool hasActor = r.chance(85);
+  std::memcpy(g_actor, &a.m, sizeof a.m), std::memcpy(g_actor + 0x70, &a.scale, 12);
+  g_actorPtr = hasActor ? g_actor : nullptr;
+  return hasActor ? &a : nullptr;
+}
+
+void step(Rng& r, MoverLifts& pl, MoverBody& pb, MoverStandard& pm, uint64_t* kinds) {
+  const int k = (int)(r.next() % 11);
   kinds[k]++;
   const Vec3 v = r.chance(25) ? mgrLifts().capsuleTarget : r.v(2.0f);
   const uint8_t world = r.b(), b1 = r.b(), ceiling = r.b();
@@ -184,20 +200,31 @@ void step(Rng& r, MoverLifts& pl, MoverStandard& pm, uint64_t* kinds) {
     }
     ((RadiusFn)RVA(0x899210))(g_mgr, radius, time);
     SetRadius(pl, radius, time);
+  } else if (k == 10) {
+    BodySize size;
+    for (uint8_t& x : size.pad) x = (uint8_t)r.next();
+    size.bottom = r.chance(80) ? r.uni(0.0f, 1.0f) : r.f(1.0f);
+    size.top = r.chance(80) ? r.uni(0.3f, 2.0f) : r.f(2.0f);
+    size.radius = r.chance(80) ? r.uni(0.0f, 0.6f) : r.f(1.0f);
+    size.upOffset = r.chance(70) ? r.uni(0.0f, 3.0f) : r.f(3.0f);
+    size.length = r.f(3.0f);
+    size.radiusCap = r.chance(70) ? r.uni(0.0f, 0.5f) : r.f(1.0f);
+    const float scale = r.chance(70) ? 1.0f : r.f(2.0f);
+    LiftActor a;
+    const LiftActor* actor = randomActorPtr(r, a);
+    ((BodySizeFn)RVA(0x350b270))(g_mgr, &size, scale, 0, (uint8_t)r.next());
+    SetBodySize(pl, pb, pm, size, scale, actor ? &actor->scale : nullptr);
   } else {
     LiftActor a;
-    randomActor(r, a);
-    const bool hasActor = r.chance(85);
-    std::memcpy(g_actor, &a.m, sizeof a.m), std::memcpy(g_actor + 0x70, &a.scale, 12);
-    g_actorPtr = hasActor ? g_actor : nullptr;
+    const LiftActor* actor = randomActorPtr(r, a);
     const float dt = r.chance(90) ? r.uni(0.008f, 0.05f) : r.uni(0.0f, 0.5f);
     ((UpdateFn)RVA(0x350daf0))(g_mgr, dt);
-    UpdateLifts(pl, pm, hasActor ? &a : nullptr, dt);
+    UpdateLifts(pl, pm, actor, dt);
   }
 }
 
 const char* const kKindNames[] = {"0x350d190", "0x350c8e0", "0x350d2f0", "0x350d4b0", "0x350d030",
-                                  "0x350cab0", "0x350cbb0", "0x350c7e0", "0x350daf0", "0x899210"};
+                                  "0x350cab0", "0x350cbb0", "0x350c7e0", "0x350daf0", "0x899210", "0x350b270"};
 
 }  // namespace
 
@@ -218,25 +245,28 @@ int main(int argc, char** argv) {
   std::memcpy(g_mgr + 0x10, &actorSlot, 8);
 
   Rng r(1);
-  uint64_t bad = 0, kinds[10] = {}, ceilings = 0;
+  uint64_t bad = 0, kinds[11] = {}, ceilings = 0;
   for (uint64_t i = 0; i < N; i++) {
     MoverLifts pl;
+    MoverBody pb;
     MoverStandard pm;
-    randomState(r, pl, pm);
+    randomState(r, pl, pb, pm);
     std::memcpy(&mgrLifts(), &pl, sizeof pl);
+    std::memcpy(&mgrBody(), &pb, sizeof pb);
     std::memcpy(&g_mover, &pm, sizeof pm);
     ceilings += pl.capsuleCeiling && pm.validC;
     const int n = r.chance(50) ? 1 : 2 + (int)(r.next() % 30);
     for (int j = 0; j < n; j++) {
-      step(r, pl, pm, kinds);
+      step(r, pl, pb, pm, kinds);
       uint64_t f = report(bad, "lifts +0xd18", i, &pl, &mgrLifts(), sizeof pl);
+      f |= report(bad, "body +0xdb4", i, &pb, &mgrBody(), sizeof pb);
       f |= report(bad, "MoverStandard", i, &pm, &g_mover, sizeof pm);
       if (f) break;
     }
   }
   std::printf("lift_oracle: %llu chains (%llu with the ceiling clamp armed), calls:", (unsigned long long)N,
               (unsigned long long)ceilings);
-  for (int k = 0; k < 10; k++) std::printf(" %s %llu", kKindNames[k], (unsigned long long)kinds[k]);
+  for (int k = 0; k < 11; k++) std::printf(" %s %llu", kKindNames[k], (unsigned long long)kinds[k]);
   std::printf("; %llu mismatching chains -> %s\n", (unsigned long long)bad, bad ? "FAIL" : "PASS");
   return bad ? 1 : 0;
 }

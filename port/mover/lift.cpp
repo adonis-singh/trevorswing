@@ -116,6 +116,34 @@ MoverLifts InitialLifts() {
   return l;
 }
 
+void SetBodySize(MoverLifts& l, MoverBody& b, MoverStandard& m, const BodySize& size, float scale,
+                 const Vec3* actorScale) {
+  const sf sy = actorScale ? actorScale->y : 1.0f, sz = actorScale ? actorScale->z : 1.0f;
+  BodySize& s = b.body;
+  s.bottom = float(sy * size.bottom);
+  s.top = float(sy * size.top);
+  s.radius = float(sz * size.radius);
+  s.upOffset = float(sy * size.upOffset);
+  s.length = float(sy * size.length);
+  s.radiusCap = float(sz * size.radiusCap);
+  SetRadius(l, s.radius, 0.25f);
+  m.capsule.highHeight = float(sf(scale) * s.top);
+  m.capsule.lowHeight = s.bottom;
+  m.capsule.radius = s.radius;
+  const float half = float(sf(s.radius) * 0.5f);
+  m.capsule.rounds = 5;
+  m.capsule.filter = b.capsuleFilter;
+  m.upOffset = s.upOffset;
+  m.length = s.length;
+  m.radius = float(fmin_sse(half, s.radiusCap));
+  m.filter = b.probeFilter;
+  m.filterF8 = b.filterF8;
+  m.upOffsetCC = float(fmax_sse(s.upOffset, 2.0f));
+  m.lengthD0 = s.length;
+  m.radiusC8 = float(fmin_sse(half, s.radiusCap));
+  m.filterD4 = 0x11;
+}
+
 void WallFeet(MoverLifts& l, MoverStandard& m, const Vec3& v) {
   SetCapsuleLift(l, m, v, 1, 0.0f, 1, 0);
   SetLift(l.probe, m.offset, m.worldOffset, v, 1, 0.0f, 1);

@@ -384,7 +384,11 @@ Ported: port/mover/history.cpp; tests/mover/history_oracle.cpp (1M speed and 250
 - Setters 0x350d190 (capsule; also a ceiling flag), 0x350d2f0 (probe), 0x350d4b0, 0x350d030 `(m, &v, world, rate,
   b1)`: a rate under 1e-4 snaps the channel and writes the mover now; the rate is kept when neither v nor world
   changed. Zero-target forms 0x350c8e0 / 0x350cab0 / 0x350cbb0 / 0x350c7e0 `(m, rate)`. Radius 0x899210 `(m, r,
-  time)`; the body size vf16 0x350b270 calls it with the body's radius and writes the capsule heights itself.
+  time)`. Body size vf16 0x350b270 `(m, &MoverBodySize, scale, deferred, _)`: without the deferral it stores the size
+  at +0xdd0 scaled by the actor's y / z scales (0x350c760), blends the radius to it over 0.25 s (0x899210) and
+  writes capsule bottom / top (times scale) / radius, 5 rounds, the filters +0xdb4 / +0xdb8 / +0xdbc and the probe
+  sizes (+0xa4 / +0xc8 = min(radius / 2, cap), +0xa8, +0xac, +0xcc = max(up, 2), +0xd0, +0xd4 = 0x11). The hero's
+  callers first store it at +0xe48 (0x10bb290, +0xe9f = 1). The crawl settings are one such call (0.3, 0.775, 0.025).
 - Update 0x350daf0 (batch A of ClassInfo 0xc22b210; the hero's from its batch 0x10bbd60, after the joint lift):
   radius blend, then each channel stepped with StepTowardV 0x3114020 and written; with the ceiling flag and recordC
   valid the capsule offset is shortened so the capsule's top stays under recordC (actor rows over their scales,
@@ -397,6 +401,6 @@ Ported: port/mover/history.cpp; tests/mover/history_oracle.cpp (1M speed and 250
 - Wall states' feet: 0x350d190, 0x350d2f0, 0x350d030 with world 1, rate 0 (msm2::mover::WallFeet). Every crawl
   frame of falls_landings has +0x89, +0xb8 and +0x100 set, as that call leaves them.
 
-Ported: port/mover/lift.cpp; tests/mover/lift_oracle.cpp (300k chains of setters, radius and update against the
-exe), tests/mover/lift_replay.cpp (mover_lift.spec). Not hosted yet: which of the ~40 setter callers run in the
+Ported: port/mover/lift.cpp; tests/mover/lift_oracle.cpp (300k chains of setters, radius, body size and update
+against the exe), tests/mover/lift_replay.cpp (mover_lift.spec). Not hosted yet: which of the ~40 setter callers run in the
 recorded sessions comes from mover_lift.spec.

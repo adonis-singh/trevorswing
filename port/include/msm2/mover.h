@@ -109,14 +109,19 @@ struct MoverStandard {
   uint8_t actorOffsetOn;  // +0xb9
   uint8_t padBA[2];
   Vec3 offsetBC;        // +0xbc MoverManager lift channel 3 (0x350daf0)
-  uint8_t padC8[0x14];
+  float radiusC8;       // +0xc8 the body size 0x350b270 writes these four
+  float upOffsetCC;     // +0xcc
+  float lengthD0;       // +0xd0
+  uint32_t filterD4;    // +0xd4
+  uint8_t padD8[4];
   uint8_t worldBC;      // +0xdc
   uint8_t padDD[3];
   Vec3 offsetE0;        // +0xe0 MoverManager lift channel 4 (0x350daf0)
   float halfRadius;     // +0xec max(capsule radius / 2, 0) (0x350daf0)
   uint8_t padF0[4];
   float negHigh;        // +0xf4 -capsule.highHeight (0x350daf0)
-  uint8_t padF8[8];
+  uint32_t filterF8;    // +0xf8 (0x350b270, 0x350d150)
+  uint8_t padFC[4];
   uint8_t worldE0;      // +0x100
   uint8_t pad101[3];
   Vec3 up;              // +0x104
