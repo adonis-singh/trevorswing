@@ -7,15 +7,20 @@
 #include <atomic>
 #include <barrier>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <thread>
 #include <vector>
+#include <asm/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 using Rand=int(__attribute__((ms_abi))*)();
 using Seed=void(__attribute__((ms_abi))*)(uint32_t);
 // Native UCRT uses TlsGetValue for thread_data; the real Wine-thread probe verifies
 // the fresh +1c seed is1. Other bytes stay guarded while the original code executes.
 thread_local std::array<uint8_t,4096> nativeData{};
+thread_local std::array<uint8_t,128> nativeTeb{};
 __attribute__((ms_abi)) void* nativeTls(uint32_t){return nativeData.data();}
 __attribute__((ms_abi)) uint64_t nativeZero(){return 0;}
 __attribute__((ms_abi)) void nativeVoid(){}
@@ -35,6 +40,9 @@ int main(int argc,char** argv) {
     std::vector<std::thread> threads;
     for(unsigned index=0;index<workers;++index)threads.emplace_back([&,index] {
         auto check=[&](bool ok){++checks;if(!ok)++bad;};
+        uint64_t oldGs=0,self=(uint64_t)nativeTeb.data();
+        std::memcpy(nativeTeb.data()+0x30,&self,8);
+        if(syscall(SYS_arch_prctl,ARCH_GET_GS,&oldGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,self))std::abort();
         uint32_t one=1;std::memcpy(nativeData.data()+0x1c,&one,4);check(crtRandSeed==1);
         alignas(16)std::array<uint8_t,4096> stack{};
         const uint64_t rsp=(uint64_t)stack.data()+stack.size()-256+8;
@@ -51,6 +59,7 @@ int main(int argc,char** argv) {
             }
             if(i%997==0)std::this_thread::yield();
         }
+        if(syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs))std::abort();
     });
     for(auto& thread:threads)thread.join();++checks;if(crtRandSeed!=mainSeed)++bad;
     std::printf("boot_random_test:8 threads/2400064 rand calls/%llu checks/%llu mismatches; main seed retained\n",

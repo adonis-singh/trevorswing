@@ -2671,6 +2671,7 @@ uint32_t hostGetLastError() { return gLastError; }
 void hostSetLastError(uint64_t error) { gLastError = static_cast<uint32_t>(error); }
 
 void init(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHost& timer, uint64_t frequency) {
+    crtRandSeed = 1; // Fresh UCRT state for the process guest; new worker guests reset in runThread.
     gNvapiInitialized = false;
     gGdiAdapters.clear();
     gNextGdiAdapter=0x40000000;
