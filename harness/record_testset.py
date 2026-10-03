@@ -317,4 +317,8 @@ def record_set(sources):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except msm2.HookFatal as e:
+        print(str(e), file=sys.stderr, flush=True)
+        sys.exit(78)  # The daily launcher must not retry the same invalid hook union.

@@ -567,3 +567,17 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
   limit samples equal the live configuration; no unreadables. The older1002-1507 abilities_ground/frame10244
   rejection remains unexplained and retained. New evidence does not establish the stale-limit hypothesis.
   Logs under data/scratch/testset-verify/probe/{ground-fill,frozen-limits}.log.
+
+### 2026-10-03 12:19 — Restore daily recorder after consolidation
+
+- The old harness-rec job was stopped; no recorder PID, testset-run lock owner or duplicate tmux remained.
+  Scheduler now runs from the msm2-harness worktree and writes its owner scratch log. It checks main STOP,
+  DONE and owner STOP at most30s apart while waiting and5s during capture; it terminates/waits for only its
+  recorder child, whose existing finally block stops the owned game and releases its game lock.
+- HookFatal exits record_testset with78. The daily launcher exits on78 instead of retrying an identical
+  invalid union; transient failures still resume up to five starts. Shell/Python syntax and diff checks pass.
+- Isolated scheduler fixture4/4 PASS: stop before capture (zero starts), hook fatal (one start/exit78), transient
+  failure (two starts), stop during capture (owned child receivedTERM). Owner/instance are correct in every run.
+  Fixture/log:data/scratch/msm2-harness/{check_daily.py,daily-check.log}. Next capture is Oct4 at00:05;
+  no second full set is recorded today. Keep this worktree synchronized before the scheduled run; inputs and
+  spec blobs pin at run start, tests/testset.txt changes only in this worktree and are queued normally afterward.
