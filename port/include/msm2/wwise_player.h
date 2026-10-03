@@ -103,12 +103,12 @@ class Media {
 };
 
 // MSM2's sound engine for the hero's calls: game objects with their switches, the global states, PostEvent's
-// actions run after their DelayTime at the start of a 1024-frame audio frame (AkInitSettings' default), with the
+// actions run after their DelayTime at the start of a 512-frame audio frame (exe settings 0xaaae90c), with the
 // exe's random draws (msm2/wwise_random.h) for containers, action delays, play probability and seek positions, and
 // a stereo 48 kHz mix of the playing sounds.
 class Player {
  public:
-  static constexpr uint32_t kRate = 48000, kFrame = 1024;
+  static constexpr uint32_t kRate = 48000, kFrame = 512;
 
   Player(const Hierarchy& h, Media& media, uint64_t seed);
   ~Player();
@@ -128,8 +128,7 @@ class Player {
   // power crossfades (played linear), game parameter actions, set/reset actions on a bus, transitions on a curve other
   // than linear (applied at once); per curve or game parameter once: RTPC curves on parameters other than volume,
   // makeup gain, pitch, output bus volume (nodes) and bus volume (buses), RTPC curves not on a game parameter, game
-  // parameter ramping (applied at once) and built-in game parameters (their default used); per sound once: loudness
-  // normalization.
+  // parameter ramping (applied at once) and built-in game parameters (their default used).
   const std::map<std::string, uint32_t>& skipped() const;
 
  private:

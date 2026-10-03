@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "msm2/wwise.h"
+#include "msm2/wwise_curve.h"
 #include "oracle.h"
 
 #define MSABI __attribute__((ms_abi))
@@ -35,6 +36,8 @@ struct Test {
   const decltype(o.fn<MSABI float (*)(void*, uint32_t)>(0)) source =
       o.fn<MSABI float (*)(void*, uint32_t)>(0x4db0110);
   const decltype(source) wrapper = o.fn<MSABI float (*)(void*, uint32_t)>(0x4dadd80);
+  const decltype(o.fn<MSABI void (*)(void*, const void*, const void*)>(0)) gainUpdate =
+      o.fn<MSABI void (*)(void*, const void*, const void*)>(0x4ded740);
   std::mt19937_64 random{1};
   size_t checks = 0, bad = 0, media = 0, envelopes = 0;
 
@@ -55,7 +58,10 @@ struct Test {
     }
     uint32_t mine = a.points.empty() ? 17 : Uniform(0, uint32_t(a.points.size() - 1)), theirs = mine;
     std::array<uint8_t, 0x90> src{};
+    std::array<uint8_t, 0x258> pbi{};
+    std::array<uint8_t, 0x16c> node{};
     Put(src.data() + 0x10, data);
+    Put(src.data() + 0x18, pbi.data());
     Put(src.data() + 0x50, mine);
     Put(src.data() + 0x88, mine);
     for (size_t k = 0; k < evaluations; ++k) {
@@ -78,6 +84,21 @@ struct Test {
         std::printf("sample %u: ours %a cursor %u; exe %a/%a/%a cursors %u/%u/%u\n", sample, ours, mine,
                     original, originalSource, originalWrapper, theirs, Get<uint32_t>(src.data() + 0x50),
                     Get<uint32_t>(src.data() + 0x88));
+      const bool normalize = k & 1;
+      pbi[0x156] = normalize ? 0x20 : 0;
+      const float db1 = std::uniform_real_distribution<float>(-150.f, 24.f)(random);
+      const float db2 = std::uniform_real_distribution<float>(-12.f, 12.f)(random);
+      Put(pbi.data() + 0xb4, db1);
+      Put(pbi.data() + 0x254, db2);
+      Put(node.data() + 0x164, 101.f);  // outside the generated range, so the cache refreshes
+      gainUpdate(node.data(), pbi.data(), src.data());
+      const float mixGain = Pow10((db2 + db1) * 0.05f) * a.Gain(normalize);
+      checks += 3;
+      bad += std::bit_cast<uint32_t>(mixGain) != Get<uint32_t>(node.data() + 0x168);
+      bad += std::bit_cast<uint32_t>(db2 + db1) != Get<uint32_t>(node.data() + 0x164);
+      Put(node.data() + 0x168, 0.123f);
+      gainUpdate(node.data(), pbi.data(), src.data());
+      bad += Get<uint32_t>(node.data() + 0x168) != std::bit_cast<uint32_t>(0.123f);  // unchanged dB keeps the cache
     }
   }
 

@@ -30,6 +30,8 @@ struct Analysis {
 
   // dB relative to the media's peak. The cursor survives forward playback, seeks and loops; no points yields 0.
   float Envelope(uint32_t sample, uint32_t& cursor) const;
+  // The media factor in VPL gain update 0x4ded740: downmix gain, times loudness gain when enabled.
+  float Gain(bool normalizeLoudness) const;
 };
 
 Analysis ReadAnalysis(std::span<const uint8_t> akd);

@@ -12,6 +12,7 @@
 #include <tuple>
 
 #include "msm2/wwise_curve.h"
+#include "msm2/wwise_hdr.h"
 #include "msm2/wwise_random.h"
 
 namespace msm2::wwise {
@@ -245,10 +246,7 @@ struct Player::Impl {
   };
   // An HDR bus (CAkHdrBus, 0x1e0 bytes: set up by 0x4dd3000, updated by 0x4dd3f90): the frame's loudest voice
   // level (+0x1c8), the window top after release (+0x1cc) and plus the bus's level (+0x1d0), in dB.
-  struct Hdr {
-    float peak = -4096, top = -4096, window = -4096;
-    float threshold, ratioCoef, releaseCoef;
-  };
+  using Hdr = HdrWindow;
   // A continuous container playing on an object: its own CAkRandomInfo and loop state (the continuous pick
   // 0x4de3730), the transition mode and time (0x4de5470, 0x4de54b0), and its current child's start and end frames.
   struct Chain {
@@ -647,7 +645,6 @@ struct Player::Impl {
       const float l = v.volume + Modified(v, Prop::Volume, now) + ChainVolume(v), o = level(*v.hdr);
       const Node& envelope = Overriding(*v.sound, 1);
       const float e = envelope.base.hdrBits & 8 ? v.pcm->analysis.Envelope(uint32_t(v.pos), v.envelopeCursor) : 0.f;
-      if (Overriding(*v.sound, 2).base.hdrBits & 4) Note(v.sound, "loudness normalization");
       const uint32_t* range = Value(envelope.base.props, Prop::HdrActiveRange);
       if (-e < (range ? F(*range) : 12.f)) w.peak = std::max(w.peak, l + e);
       v.hdrTop = w.threshold + o;
@@ -656,12 +653,7 @@ struct Player::Impl {
     for (auto& [b, w] : hdrs) {
       const float o = level(*b);
       ReadHdr(*b, w);
-      float target = w.threshold;
-      if (const float over = w.peak - o - w.threshold; over > 0) target = over * w.ratioCoef + w.threshold;
-      if (target >= w.top) w.top = target;
-      else w.top = (1.f - w.releaseCoef) * target + w.top * w.releaseCoef;
-      w.window = w.top + o;
-      w.peak = -4096;
+      w.Update(o);
     }
     for (Playing& v : playing)
       v.hdrGain = v.hdr ? Pow10((level(*v.hdr) - std::max(hdrs.at(v.hdr).window, v.hdrTop)) * 0.05f) : 1.f;
@@ -779,8 +771,11 @@ void Player::RenderFrame(std::span<float, 2 * kFrame> out) {
   m.RunHdr(now_, end);
   for (auto& v : m.playing) {
     const size_t frames = v.pcm->samples.size() / v.pcm->channels;
+    // 0x4ded740 applies analysis to the source's mix gain after the HDR volume pass (caller 0x4decc12).
+    const bool normalize = m.Overriding(*v.sound, 2).base.hdrBits & 4;
     const float base =
-        std::pow(10.f, (v.volume + m.Modified(v, Prop::Volume, now_) + m.ChainVolume(v)) / 20) * v.hdrGain;
+        std::pow(10.f, (v.volume + m.Modified(v, Prop::Volume, now_) + m.ChainVolume(v)) / 20) *
+        v.pcm->analysis.Gain(normalize) * v.hdrGain;
     const double step = v.rate * std::exp2((v.pitch + m.Modified(v, Prop::Pitch, now_) + m.ChainPitch(v)) / 1200);
     for (uint64_t f = std::max(v.start, now_); f < end && v.pcm; ++f) {
       const size_t i = size_t(v.pos);

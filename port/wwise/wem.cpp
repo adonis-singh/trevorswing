@@ -6,6 +6,10 @@
 
 namespace msm2::wwise {
 
+float Analysis::Gain(bool normalizeLoudness) const {
+  return normalizeLoudness ? downmixGain * loudnessGain : downmixGain;
+}
+
 namespace {
 
 [[noreturn]] void Fail(const char* what) {
