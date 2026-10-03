@@ -26,11 +26,17 @@ struct NativeXInputSnapshot {
 };
 // Runtime owner supplies the actual SDL device's current raw state and packet revision.
 // Querying this snapshot must not pump another input frame or advance control/task history.
-// Keep the device/service alive through all native callbacks; rumble must reach its real motors.
+// Keep the device/service alive through all native callbacks. Vibration retains the requested
+// speeds and applies the actual device's capability/polling gates before motor submission.
 struct NativeXInputServices {
     virtual ~NativeXInputServices()=default;
     virtual NativeXInputSnapshot snapshot(uint32_t user)=0;
     virtual void rumble(uint32_t user,const NativeXInputVibration& vibration)=0;
+    // XInputEnable's separate device polling lifecycle; suspend is idempotent, resume reports
+    // actual device-read readiness, and failed resume releases the device and cached state.
+    virtual void suspend(uint32_t user)=0;
+    virtual bool resume(uint32_t user)=0;
+    virtual void disconnect(uint32_t user)=0;
 };
 constexpr uint32_t kXInputSuccess=0, kXInputBadArguments=160, kXInputDisconnected=1167;
 // Pointers are the guest's actual output/input allocation. Valid Get always writes16 cached bytes;
@@ -38,4 +44,6 @@ constexpr uint32_t kXInputSuccess=0, kXInputBadArguments=160, kXInputDisconnecte
 // Connected, input-allowed Set requires a readable4-byte input.
 uint32_t nativeXInputGetState(NativeXInputServices& services,uint32_t user,void* output);
 uint32_t nativeXInputSetState(NativeXInputServices& services,uint32_t user,const void* input);
+// Installed ordinal5/1990; any nonzero native BOOL enables. Re-reads live device presence in order.
+void nativeXInputEnable(NativeXInputServices& services,int32_t enable);
 } // namespace tse

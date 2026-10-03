@@ -28,4 +28,12 @@ uint32_t nativeXInputSetState(NativeXInputServices& services,uint32_t user,const
     }
     return kXInputSuccess;
 }
+void nativeXInputEnable(NativeXInputServices& services,int32_t enable) {
+    // Wine1990 iterates four live handle slots, not a manufactured process-wide input flag.
+    for(uint32_t user=0;user<4;++user) {
+        if(!services.snapshot(user).connected)continue;
+        if(!enable)services.suspend(user);
+        else if(!services.resume(user))services.disconnect(user);
+    }
+}
 } // namespace tse

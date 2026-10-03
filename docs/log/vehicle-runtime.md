@@ -332,3 +332,24 @@ is not the focus event used by Get/SetState. Its platform/API handoff remains
 explicit until that lifecycle has its own native proof; no fabricated global
 flag is supplied. Header/source API correction is queued next for the runtime
 owners before they wire the provider.
+
+## 2026-10-04 00:58 — native Enable service order
+
+`nativeXInputEnable(services,int32 BOOL)` now follows installed ordinal5/1990:
+visit the four live handle slots in order, skip disconnected devices, suspend
+for zero, resume for any nonzero, and disconnect on failed resume. Suspend,
+resume and disconnect are required platform operations, not a fabricated global
+input flag. Snapshot.inputAllowed remains the independent focus event. The
+actual SDL owner retains polling lifetime, remembered requested motors, actual
+motor output and device release; boot owns ordinal/GetProcAddress routing.
+
+The independent installed-DLL oracle retains the original Enable1990 wrapper,
+GetState2080/fullRead5ee0 and SetState2210. Controlled native device operations
+mutate connection state between iterations; ordered calls, resume failures,
+whole cached states and polling state match100k cases/900k checks0, including
+56,333 failed resumes. This proves the ABI/wrapper and required service order,
+not the underlying physical suspend/resume implementation. Native DLL service
+leaf bindings remain explicit in the test. The corrected full-read-only bundle
+has now passed its shared CTest; Enable's shared build follows this commit.
+Evidence `control/xinput/{dev-enable.log,shared/oracle.log}`. Earlier wrapper-only
+shared output remains `wrapper-shared`; it is not cited as full cached-read proof.

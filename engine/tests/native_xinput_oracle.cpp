@@ -18,19 +18,51 @@ struct MotorWrite {
 };
 std::vector<MotorWrite> motors;
 uint64_t scanCalls=0;
+std::array<bool,4> polling{},ready{};
+std::vector<std::array<uint32_t,2>> lifecycle;
+bool changeNextDevice=false;
+void publishDevice(uint32_t user) {
+    const uint64_t handle=devices[user].connected?uint64_t(user+1):0;
+    std::memcpy(reinterpret_cast<void*>(controllerBase+user*0x500+0x18),&handle,8);
+}
+void alterNext(uint32_t user) {
+    if(user==0 && changeNextDevice) {
+        devices[1].connected=!devices[1].connected;
+        publishDevice(1);
+    }
+}
 
 struct Services final : NativeXInputServices {
     NativeXInputSnapshot snapshot(uint32_t user) final { return devices.at(user); }
     void rumble(uint32_t user,const NativeXInputVibration& vibration) final {
         motors.push_back({user,vibration});
     }
+    void suspend(uint32_t user) final {
+        lifecycle.push_back({0,user});polling[user]=false;alterNext(user);
+    }
+    bool resume(uint32_t user) final {
+        lifecycle.push_back({1,user});polling[user]=ready[user];alterNext(user);
+        return ready[user];
+    }
+    void disconnect(uint32_t user) final {
+        lifecycle.push_back({2,user});devices[user].connected=false;devices[user].state={};
+        publishDevice(user);
+    }
 } services;
-extern "C" void __attribute__((ms_abi)) nativeMotors(uint64_t controller,const void* input) {
+uint32_t userOf(uint64_t controller) {
     const auto offset=controller-controllerBase;
     if(offset%0x500 || offset/0x500>=4)std::abort();
+    return uint32_t(offset/0x500);
+}
+extern "C" void __attribute__((ms_abi)) nativeMotors(uint64_t controller,const void* input) {
     NativeXInputVibration vibration;
     std::memcpy(&vibration,input,4);
-    motors.push_back({uint32_t(offset/0x500),vibration});
+    motors.push_back({userOf(controller),vibration});
+}
+extern "C" void __attribute__((ms_abi)) suspendNative(uint64_t controller) { services.suspend(userOf(controller)); }
+extern "C" uint32_t __attribute__((ms_abi)) resumeNative(uint64_t controller) { return services.resume(userOf(controller)); }
+extern "C" void __attribute__((ms_abi)) disconnectNative(uint64_t controller,uint32_t close) {
+    if(close!=1)std::abort();services.disconnect(userOf(controller));
 }
 extern "C" void __attribute__((ms_abi)) scan() { ++scanCalls; }
 extern "C" uint32_t __attribute__((ms_abi)) once(uint64_t,uint64_t,uint64_t,uint64_t) { return 1; }
@@ -58,7 +90,8 @@ int main(int argc,char** argv) {
     if(!cases)return 2;
     auto image=pe::map(argv[1]);
     if(image.export_va("XInputGetState")!=image.va(0x2080) ||
-       image.export_va("XInputSetState")!=image.va(0x2210)) {
+       image.export_va("XInputSetState")!=image.va(0x2210) ||
+       image.export_va("XInputEnable")!=image.va(0x1990)) {
         std::fprintf(stderr,"installed XInput version differs: audit its native service sites first\n");return 2;
     }
     // Four actual device records from the installed Wine wrapper (6080, stride500, handle+18).
@@ -67,6 +100,10 @@ int main(int argc,char** argv) {
     // Keep it unpatched; controlled scan and OS synchronization are the only read-side boundaries.
     jump(image.va(0x1770),reinterpret_cast<uint64_t>(&nativeMotors));
     jump(image.va(0x5900),reinterpret_cast<uint64_t>(&scan));
+    // Enable1990 remains native; device suspend/resume/disconnect are mandatory platform services.
+    jump(image.va(0x2d80),reinterpret_cast<uint64_t>(&suspendNative));
+    jump(image.va(0x2e10),reinterpret_cast<uint64_t>(&resumeNative));
+    jump(image.va(0x2c40),reinterpret_cast<uint64_t>(&disconnectNative));
     *reinterpret_cast<uint8_t*>(image.va(0x6060))=0; // Wine debug channel disabled, not device state.
     pe::bind_imports(image,[](const std::string& dll,const std::string& name)->uint64_t {
         if(dll!="kernel32.dll")return 0;
@@ -79,8 +116,10 @@ int main(int argc,char** argv) {
     using Call=uint32_t(__attribute__((ms_abi)) *)(uint32_t,void*);
     const auto get=reinterpret_cast<Call>(image.export_va("XInputGetState"));
     const auto set=reinterpret_cast<Call>(image.export_va("XInputSetState"));
+    using Enable=void(__attribute__((ms_abi)) *)(int32_t);
+    const auto enable=reinterpret_cast<Enable>(image.export_va("XInputEnable"));
     std::mt19937_64 random(0x20802210);
-    uint64_t checks=0,connected=0,disabled=0,invalid=0,nullGet=0,guide=0;
+    uint64_t checks=0,connected=0,disabled=0,invalid=0,nullGet=0,guide=0,resumeFailures=0;
     for(uint64_t i=0;i<cases;++i) {
         const bool enabled=i%3!=0;
         for(uint32_t u=0;u<4;++u) {
@@ -129,9 +168,31 @@ int main(int argc,char** argv) {
                 (unsigned long long)i,user,gotSet,expectedSet,motors.size(),expectedMotors.size());return 1;
         }
         disabled+=!enabled;
+        const auto initialDevices=devices;
+        for(uint32_t u=0;u<4;++u) { ready[u]=(random()&3)!=0;polling[u]=(random()&1)!=0; }
+        const auto initialPolling=polling;
+        changeNextDevice=i%31==0;
+        const int32_t request=i%4==0?0:i%4==1?-1:i%4==2?int32_t(0x80000000u):1;
+        lifecycle.clear();enable(request);
+        const auto expectedDevices=devices;
+        const auto expectedPolling=polling;
+        const auto expectedLifecycle=lifecycle;
+        for(const auto& action:lifecycle)resumeFailures+=action[0]==2;
+        devices=initialDevices;polling=initialPolling;lifecycle.clear();
+        for(uint32_t u=0;u<4;++u)publishDevice(u);
+        nativeXInputEnable(services,request);
+        checks+=4;
+        bool same=expectedPolling==polling && expectedLifecycle==lifecycle;
+        for(uint32_t u=0;u<4;++u)
+            same &= devices[u].connected==expectedDevices[u].connected &&
+                    devices[u].inputAllowed==expectedDevices[u].inputAllowed &&
+                    !std::memcmp(&devices[u].state,&expectedDevices[u].state,16);
+        if(!same) {
+            std::fprintf(stderr,"Enable case%llu order/state differs\n",(unsigned long long)i);return 1;
+        }
     }
-    std::printf("native_xinput_oracle: %llu cases/%llu state,return,guard,motor checks0;connected%llu focusDisabled%llu invalid%llu null%llu guide%llu;fullNativeRead5ee0 scans%llu PASS\n",
+    std::printf("native_xinput_oracle: %llu cases/%llu state,return,guard,motor,Enable checks0;connected%llu focusDisabled%llu invalid%llu null%llu guide%llu;fullNativeRead5ee0 scans%llu resumeFailures%llu PASS\n",
         (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)connected,
         (unsigned long long)disabled,(unsigned long long)invalid,(unsigned long long)nullGet,
-        (unsigned long long)guide,(unsigned long long)scanCalls);
+        (unsigned long long)guide,(unsigned long long)scanCalls,(unsigned long long)resumeFailures);
 }
