@@ -4770,15 +4770,20 @@ L6d623a:
     // 6d624e: jbe 0x1406d6307
     if (cf || zf) goto L6d6307;
     // 6d6254: mov eax, r10d
-    liftUnreached(0x6d6254);
+    g[0] = ((g[10] & 0xffffffffull)) & 0xffffffffull;
     // 6d6257: and eax, 1
-    liftUnreached(0x6d6257);
+    { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(1)) & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+      g[0] = (r) & 0xffffffffull;
+    }
     // 6d625a: jne 0x1406d6307
-    liftUnreached(0x6d625a);
+    if (!zf) goto L6d6307;
     // 6d6260: cmp r9d, 0x19
-    liftUnreached(0x6d6260);
+    { uint64_t a = (g[9] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(25)) & 0xffffffffull), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+    }
     // 6d6264: ja 0x1406d627b
-    liftUnreached(0x6d6264);
+    if (!cf && !zf) goto L6d627b;
     // 6d6266: mov eax, 0x380007e
     liftUnreached(0x6d6266);
     // 6d626b: bt eax, r9d
@@ -4789,10 +4794,11 @@ L6d623a:
     liftUnreached(0x6d6271);
     // 6d6275: je 0x1406d6307
     liftUnreached(0x6d6275);
+L6d627b:
     // 6d627b: ucomiss xmm0, xmm2
-    liftUnreached(0x6d627b);
+    { simd::Flags f = simd::comi_ss(x[0], x[2]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 6d627e: jbe 0x1406d62e1
-    liftUnreached(0x6d627e);
+    if (cf || zf) goto L6d62e1;
     // 6d6280: subss xmm0, xmm2
     liftUnreached(0x6d6280);
     // 6d6284: jmp 0x1406d62f7
@@ -4843,16 +4849,17 @@ L6d623a:
     liftUnreached(0x6d62dd);
     // 6d62e0: ret
     liftUnreached(0x6d62e0);
+L6d62e1:
     // 6d62e1: movaps xmm4, xmmword ptr [rip + 0x1da50e8]
-    liftUnreached(0x6d62e1);
+    x[4] = ld128(reinterpret_cast<uint64_t>(k247b3d0));
     // 6d62e8: xorps xmm4, xmm2
-    liftUnreached(0x6d62e8);
+    x[4] = simd::xor_ps(x[4], x[2]);
     // 6d62eb: xorps xmm3, xmm3
-    liftUnreached(0x6d62eb);
+    x[3] = simd::setzero_ps();
     // 6d62ee: ucomiss xmm4, xmm0
-    liftUnreached(0x6d62ee);
+    { simd::Flags f = simd::comi_ss(x[4], x[0]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 6d62f1: jbe 0x1406d630a
-    liftUnreached(0x6d62f1);
+    if (cf || zf) goto L6d630a;
     // 6d62f3: addss xmm0, xmm2
     liftUnreached(0x6d62f3);
     // 6d62f7: movss xmm3, dword ptr [rip + 0x1da4fe5]
@@ -4864,6 +4871,7 @@ L6d623a:
 L6d6307:
     // 6d6307: movaps xmm3, xmm0
     x[3] = x[0];
+L6d630a:
     // 6d630a: test r10b, 4
     { uint64_t a = (g[10] & 0xffull), b = (static_cast<uint64_t>(static_cast<int64_t>(4)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = of = false;
