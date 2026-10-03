@@ -643,3 +643,14 @@ dev/harness-input1 was deleted (dumps too small for the 60/300 rings).
 - Legacy native seed reader output remains four variables/19 tags at old row137 and reports legacy history.
   New source rows142/364/668 parse full native tables; sharedc797eeb6 seeded first entry runs five Swing rows
   without aborts. This validates the seed interface,not candidate geometry or Feel; no READY posted.
+
+### 2026-10-03 15:14 — Inputs queued for next natural entries
+
+- Swing OnEnter records Graph+f8 stack header,+110 eight0x30 refs,each animset0x80 header and
+  class pointer+58 first0x100 bytes. Labels seed_stack,seed_refs,seed_aset0..7,seed_classes0..7;
+  count/mask identify active slots (unused null slots remain explicitly unreadable). anim_advance adds
+  pre registers for exact native graph dt. Full2762-hook union parses without conflicting labels.
+  Requested by anim-blend14:37; no dedicated retake.
+- Driving eight aa/ad hooks now record timer2e97240..27f (native ms+28/dt+34),vehicle0x2000 and
+  xform0x40 through AA task+1a8 /AD task+120. Requested by engine-ambient14:53; existing successful
+ 7961-call capture remains useful, no urgent retake. Timer spec commitb3cfbf68 merged112749e5.

@@ -175,6 +175,7 @@ hook anim_request 28c7080
 # graph advances: requests made before it (state OnEnter, e.g. the trick processor's first clip) are clocked
 # in the same frame.
 hook anim_advance 28d4560
+  pre  regs
   pre  g      rcx 4
 # RootDelta 0x28cbdd0(comp, instance rdx, &out r8, t0 xmm3, t1 [rsp+0x28]) from the motion warp (point launch,
 # pedestrians) and the wall crawl; the instance dump gives its class (+0), tag set (+0x58) and duration (+0x400);
