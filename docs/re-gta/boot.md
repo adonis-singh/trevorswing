@@ -390,3 +390,15 @@ resource creation are controlled test boundaries; resource lifetime and successf
 allocation are not covered. Input size/guards, defined descriptor fields, IID,
 flags, state, return and call counts are compared. Real resource creation,
 Map/Unmap and GPU addresses remain engine-render services. Boot has not returned.
+
+Graphics initialization1e7fc20 (vf+300) is now a translated entry before Physics,
+with its native0/1 result checked. Workers1e7afd0 and1e813f0 are translated too.
+The second worker reaches native window creation1f42dd0/message loop1f43400;
+these stop explicitly pending the standalone SDL/platform-window bridge. No HWND
+or surface is fabricated. Window and GPU services remain required; boot has not
+returned. Metadata adapters match27 native contracts: auto-reset CreateEventExA
+sets error0, NULL MonitorFromWindow returns0/1/1 for flags0/1/2 and sets1400,
+Device0..6 QueryInterface/repeated create share the live object/refcount, queries
+preserve LastError and creates set203. Six init exports preserve LastError;
+opaque module identity is normalized, installed DLL RVAs retained. API probes
+completed before gamescope shutdown139; that outer exit is not a passing test.

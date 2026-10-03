@@ -264,6 +264,20 @@ entries=(
   --site '1ecc573=g[0]=hostGdiStatistics(rd<uint64_t>(G(0x4f5f798)),g[1]);'
 
   --entry '1e7f910=liftedGraphicsDevice=->rax' --site '118da5f=@1e87a90'
+  --entry '1e7fc20=liftedGraphicsInit=rcx:ptr->eax' --root 1e7afd0  # vf+300 returns0/1 and starts this graphics worker.
+  --root 1e813f0  # Graphics init's second worker, reached through the native thread wrapper13871b.
+  # Native window creation/message pumping must use the standalone platform window; no dummy HWND.
+  --call '1f42dd0=hostUnportedImport("graphics window creation 0x1f42dd0",g[4]);'
+  --call '1f43400=hostUnportedImport("graphics window message loop 0x1f43400",g[4]);'
+  --icall '51212ec=g[0]=hostCreateEventExA(g[1],g[2],g[8],g[9]);'
+  --icall '5121914=g[0]=hostMonitorFromWindow(g[1],g[2]);'
+  --icall '4e87ad8=g[0]=hostD3d12CreateDevice(rd<uint64_t>(G(0x4e87ad8)),g[1],g[2],g[8],g[9]);'
+  --site '1e7ffc0=g[0]=hostDeviceQueryInterface(g[1],g[2],g[8]);'
+  --site '1e7ffda=g[0]=hostDeviceQueryInterface(g[1],g[2],g[8]);'
+  --site '1e7fff4=g[0]=hostDeviceQueryInterface(g[1],g[2],g[8]);'
+  --site '1e8000e=g[0]=hostDeviceQueryInterface(g[1],g[2],g[8]);'
+  --site '1e80028=g[0]=hostDeviceQueryInterface(g[1],g[2],g[8]);'
+  --site '1e80042=g[0]=hostDeviceQueryInterface(g[1],g[2],g[8]);'
   # Blend-state cache vf+2b0 118dc1a creates only80B CPU metadata, like the sampler vf+2b8.
   --site '118dc1a=@1e87b00'
   # Declaration cache1190374 vf+a0 allocates its CPU object and trailing4B-per-element array.

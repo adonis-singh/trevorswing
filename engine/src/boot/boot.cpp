@@ -484,6 +484,13 @@ uint64_t hostCreateEvent(uint64_t manualReset, uint64_t initialState, uint64_t n
                    static_cast<uint32_t>(manualReset) != 0};
     return h;
 }
+// Graphics init1e7b721: unnamed auto-reset, initially unsignalled, EVENT_ALL_ACCESS; wine_probe --graphics-event.
+uint64_t hostCreateEventExA(uint64_t security, uint64_t name, uint64_t flags, uint64_t access) {
+    if (security || name || static_cast<uint32_t>(flags) || static_cast<uint32_t>(access) != 0x1f0003)
+        fatal("boot: unmeasured CreateEventExA inputs");
+    hostSetLastError(0);
+    return hostCreateEvent(0, 0, 0);
+}
 // SetEvent(handle) and ResetEvent(handle)
 uint64_t hostSetEvent(uint64_t h, bool set) {
     WaitObject& o = objectOf(h);
@@ -1274,7 +1281,16 @@ const Module kModules[] = {
         {"slSetTagForFrame", 0x6ffff4897180},
         {"slShutdown", 0x6ffff4896ad0},
     }},
-    {"d3d12.dll", 0x6ffffdae0000, {{"D3D12CreateDevice", 0x6ffffdaef610}}},
+    // Native init exports from d3d_probe: opaque module identity normalized, installed DLL RVAs retained.
+    {"d3d12.dll", 0x6ffffdae0000, {
+        {"D3D12CreateDevice", 0x6ffffdaef610},
+        {"D3D12SerializeVersionedRootSignature", 0x6ffffdaef9f0},
+        {"D3D12CreateVersionedRootSignatureDeserializer", 0x6ffffdaef6f0},
+        {"D3D12GetDebugInterface", 0x6ffffdaef800},
+        {"D3D12GetInterface", 0x6ffffdaef870},
+        {"D3D12SerializeRootSignature", 0x6ffffdaef980},
+        {"D3D12CreateRootSignatureDeserializer", 0x6ffffdaef680},
+    }},
     {"d3d12core.dll", 0x6ffffc5e0000,
      {{"D3D12SDKVersion", reinterpret_cast<uint64_t>(&kD3d12SdkVersion)}}},
     // GE-Proton11-3's installed dxgi.dll exports; 146ab0 resolves these before choosing the CPU RAGE device.
@@ -1565,6 +1581,7 @@ uint64_t hostGetLogicalProcessorInformation(uint64_t target, uint64_t buffer, ui
 enum class ComObject { Factory, Adapter, Device, Output };
 struct ComState { ComObject kind; uint32_t refs; };
 std::map<uint64_t, ComState> gComObjects;
+uint64_t gGraphicsDevice = 0;  // vkd3d shares a live device across repeated creates for the one measured adapter.
 uint64_t comObject(ComObject kind) {
     static const uint64_t vtable = hostAlloc(0x100, 16);
     const uint64_t p = hostAlloc(16, 16);
@@ -1731,6 +1748,12 @@ uint64_t hostMonitorFromPoint(uint64_t point, uint64_t flags) {
         fatal("boot: unmeasured monitor point " + std::to_string(point) + " flags " + std::to_string(flags));
     return 1;
 }
+//15b9381: native NULL HWND sets ERROR_INVALID_WINDOW_HANDLE, with primary fallback for flags1/2.
+uint64_t hostMonitorFromWindow(uint64_t window, uint64_t flags) {
+    if (window || static_cast<uint32_t>(flags) > 2) fatal("boot: unmeasured MonitorFromWindow request");
+    hostSetLastError(1400);
+    return static_cast<uint32_t>(flags) ? 1 : 0;
+}
 // 1ecb94f/1ecba8c effective DPI on monitor1: native shcore writes96/96, preserves guards and LastError.
 uint64_t hostGetDpiForMonitor(uint64_t monitor, uint64_t type, uint64_t x, uint64_t y) {
     if (!gOutputInitialized || monitor != 1 || static_cast<uint32_t>(type) || !x || !y)
@@ -1854,15 +1877,39 @@ uint64_t hostAdapterCheckInterfaceSupport(uint64_t adapter, uint64_t riid, uint6
     wr<uint64_t>(version, 0x002300000013270f);
     return 0;
 }
-// D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_0, IID_ID3D12Device, device)
+// Device0..6 queried/created by1e7fc20; d3d_probe measures aliases, reference counts and LastError.
+constexpr uint8_t kDeviceIids[][16] = {
+    {0xf1,0x19,0x98,0x18,0xb6,0x1d,0x57,0x4b,0xbe,0x54,0x18,0x21,0x33,0x9b,0x85,0xf7},
+    {0x80,0xce,0xac,0x77,0x8e,0x63,0x65,0x4e,0x88,0x95,0xc1,0xf2,0x33,0x86,0x86,0x3e},
+    {0x1e,0xa4,0xba,0x30,0x5b,0xb1,0x5c,0x47,0xa0,0xbb,0x1a,0xf5,0xc5,0xb6,0x43,0x28},
+    {0x15,0xdc,0xda,0x81,0xad,0x2b,0x92,0x43,0x93,0xc5,0x10,0x13,0x45,0xc4,0xaa,0x98},
+    {0x17,0xdf,0x65,0xe8,0xee,0xa9,0xf9,0x46,0xa4,0x63,0x30,0x98,0x31,0x5a,0xa2,0xe5},
+    {0x3b,0x17,0x4f,0x8b,0xea,0x2f,0x80,0x4b,0x8f,0x58,0x43,0x07,0x19,0x1a,0xb9,0x5d},
+    {0x1b,0x22,0x0b,0xc7,0xe4,0x40,0x17,0x4a,0x89,0xaf,0x02,0x5a,0x07,0x27,0xa6,0xdc},
+};
+void checkDeviceIid(uint64_t riid) {
+    if (riid)
+        for (const auto& iid : kDeviceIids)
+            if (!std::memcmp(reinterpret_cast<const void*>(riid), iid, sizeof iid)) return;
+    fatal("boot: unmeasured D3D12 device interface");
+}
+uint64_t hostDeviceQueryInterface(uint64_t device, uint64_t riid, uint64_t output) {
+    checkObject(device, ComObject::Device, "DeviceQueryInterface");
+    checkDeviceIid(riid);
+    wr<uint64_t>(output, device);
+    ++gComObjects.at(device).refs;
+    return 0;
+}
+// D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_0, IID_ID3D12Device0..6, device).
 uint64_t hostD3d12CreateDevice(uint64_t target, uint64_t adapter, uint64_t level, uint64_t riid, uint64_t device) {
-    constexpr uint8_t kDevice[16] = {0xf1, 0x19, 0x98, 0x18, 0xb6, 0x1d, 0x57, 0x4b,
-                                     0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7};
     checkGraphicsTarget(target, "d3d12.dll", "D3D12CreateDevice");
     checkObject(adapter, ComObject::Adapter, "D3D12CreateDevice");
     if (static_cast<uint32_t>(level) != 0xc000) fatal("boot: D3D12CreateDevice feature level");
-    checkIid(riid, kDevice, "D3D12CreateDevice");
-    wr<uint64_t>(device, comObject(ComObject::Device));
+    checkDeviceIid(riid);
+    if (!gGraphicsDevice) gGraphicsDevice = comObject(ComObject::Device);
+    else ++gComObjects.at(gGraphicsDevice).refs;
+    wr<uint64_t>(device, gGraphicsDevice);
+    hostSetLastError(203);
     return 0;
 }
 uint64_t hostGetNodeCount(uint64_t device) {
@@ -1973,6 +2020,7 @@ uint64_t hostComRelease(uint64_t object) {
     if (it == gComObjects.end()) fatal("boot: Release of an unknown object");
     if (--it->second.refs) return it->second.refs;
     gComObjects.erase(it);
+    if (object == gGraphicsDevice) gGraphicsDevice = 0;
     hostFree(object);
     return 0;
 }

@@ -499,12 +499,32 @@ static int dpi(void) {
     puts("COMPLETE");return 0;
 }
 
+static int graphicsEvent(void) {
+    for(unsigned call=0;call<3;++call){
+        SetLastError(0xdeadbeef);
+        HANDLE event=CreateEventExA(0,0,0,0x1f0003);DWORD error=GetLastError();
+        printf("GraphicsEvent call%u valid%u error%lu",call,event!=0,error);
+        if(!event)return 1;
+        printf(" initial%lu",WaitForSingleObject(event,0));
+        printf(" set%d",SetEvent(event));
+        DWORD first=WaitForSingleObject(event,0),second=WaitForSingleObject(event,0);
+        printf(" waits%lu,%lu close%d\n",first,second,CloseHandle(event));
+    }
+    POINT primary={0,0};MonitorFromPoint(primary,MONITOR_DEFAULTTOPRIMARY);
+    for(unsigned flags=0;flags<3;++flags){
+        SetLastError(0xdeadbeef);HMONITOR monitor=MonitorFromWindow(0,flags);
+        printf("GraphicsMonitor flags%u monitor%p error%lu\n",flags,monitor,GetLastError());
+    }
+    puts("COMPLETE");return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
     if (argc >= 2 && !strcmp(argv[1], "--streamline")) return streamline();
+    if (argc >= 2 && !strcmp(argv[1], "--graphics-event")) return graphicsEvent();
     if (argc >= 2 && !strcmp(argv[1], "--metrics")) return metrics();
     if (argc >= 2 && !strcmp(argv[1], "--monitor")) return monitor();
     if (argc >= 2 && !strcmp(argv[1], "--dpi")) return dpi();

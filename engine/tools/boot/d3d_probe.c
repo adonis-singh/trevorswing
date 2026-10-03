@@ -34,6 +34,13 @@ int main(int argc, char** argv) {
     HRESULT(WINAPI * createFactory)(UINT, REFIID, void**) =
         (HRESULT(WINAPI*)(UINT, REFIID, void**))GetProcAddress(dxgi, "CreateDXGIFactory2");
     printf("d3d12.dll %p D3D12CreateDevice %p\n", d3d12, createDevice);
+    const char* initExports[]={"D3D12SerializeVersionedRootSignature","D3D12CreateVersionedRootSignatureDeserializer",
+        "D3D12GetDebugInterface","D3D12GetInterface","D3D12SerializeRootSignature","D3D12CreateRootSignatureDeserializer"};
+    for(unsigned ex=0;ex<sizeof initExports/sizeof initExports[0];++ex){
+        SetLastError(0xdeadbeef);FARPROC proc=GetProcAddress(d3d12,initExports[ex]);
+        printf("DeviceInitExport %s ptr%p rva%llx error%lu\n",initExports[ex],proc,
+            (unsigned long long)((UINT_PTR)proc-(UINT_PTR)d3d12),GetLastError());
+    }
     printf("dxgi.dll %p CreateDXGIFactory2 %p\n", dxgi, createFactory);
 
     IDXGIFactory6* factory = 0;
@@ -63,9 +70,25 @@ int main(int argc, char** argv) {
         printf("\n");
 
         ID3D12Device* device = 0;
+        SetLastError(0xdeadbeef);
         hr = createDevice((IUnknown*)adapter, D3D_FEATURE_LEVEL_12_0, &IID_ID3D12Device, (void**)&device);
-        printf("D3D12CreateDevice hr %08lx\n", (unsigned long)hr);
+        printf("D3D12CreateDevice hr %08lx error%lu\n", (unsigned long)hr,GetLastError());
         if (hr >= 0) {
+            // Native initializer1e7fc20 tries Device6 down to base; its SDK route queries the same interfaces.
+            const GUID* initIids[]={&IID_ID3D12Device6,&IID_ID3D12Device5,&IID_ID3D12Device4,
+                &IID_ID3D12Device3,&IID_ID3D12Device2,&IID_ID3D12Device1,&IID_ID3D12Device};
+            for(unsigned ii=0;ii<7;++ii){
+                IUnknown* queried=0;SetLastError(0xdeadbeef);
+                HRESULT q=ID3D12Device_QueryInterface(device,initIids[ii],(void**)&queried);
+                DWORD qe=GetLastError();
+                printf("DeviceInitQI iid%u hr%lx valid%u same%u error%lu",6-ii,q,queried!=0,(void*)queried==(void*)device,qe);
+                if(SUCCEEDED(q))printf(" release%lu",IUnknown_Release(queried));puts("");
+                IUnknown* created=0;SetLastError(0xdeadbeef);
+                HRESULT cr=createDevice((IUnknown*)adapter,D3D_FEATURE_LEVEL_12_0,initIids[ii],(void**)&created);
+                DWORD ce=GetLastError();
+                printf("DeviceInitCreate iid%u hr%lx valid%u same%u error%lu",6-ii,cr,created!=0,(void*)created==(void*)device,ce);
+                if(SUCCEEDED(cr))printf(" release%lu",IUnknown_Release(created));puts("");
+            }
             // 781f05 asks the base304B adapter descriptor; unlike Desc1 it has no Flags word.
             for(unsigned fill=0;fill<2;++fill){
                 struct{DXGI_ADAPTER_DESC desc;BYTE tail[16];} data;memset(&data,fill?0xcd:0,sizeof data);
@@ -206,5 +229,6 @@ int main(int argc, char** argv) {
     IDXGIFactory6_Release(factory);
     FreeLibrary(dxgi);
     FreeLibrary(d3d12);
+    puts("COMPLETE");
     return 0;
 }

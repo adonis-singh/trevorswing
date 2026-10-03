@@ -625,3 +625,22 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   at1e9f5e7 needs renderer service; no device pointer/resource/GPU arena fabricated.
 - Evidence scratch/engine-ambient/boot/{atomic128,atomic128-portable,committed-check,
   committed-check-portable,resource-stop,resource-arguments}.log. Boot has not returned.
+
+## 2026-10-03 19:25 — device initialization CPU stage and window boundary
+
+- Published4bda805c Linux/Windows PASS; actual shared simd_atomic1282M cases/8M
+  comparisons0 (atomic128-shared.log), no full SIMD sweep repeated.
+- Native init1e7fc20 (RAGE vf+300) added before Physics, exact0/1 return checked.
+  Both spawned workers1e7afd0/1e813f0 translated. Diagnostic now stops explicitly
+  on graphics window creation1f42dd0, then1f43400 would pump messages. These need
+  the standalone SDL/platform-window bridge; no HWND/surface/device resource fabricated.
+  Handoff to lead/engine-render19:23; real device/resource services still required.
+- Native API adapter fixture27 contracts0: event3, NULL monitor3, live Device0..6
+  query/create aliases14, initial device create1, six init DLL exports. State/refcount,
+  LastError, pointer output guards compared; DLL identity normalized by module+RVA.
+  CreateEventExA auto-reset,error0; NULL MonitorFromWindow error1400; device creates203,
+  queries/exports preserve error. Metadata objects do not implement GPU resources.
+- Canonical native probes wine_probe/d3d_probe extended; native outputs COMPLETE,
+  gamescope later shutdown139. Runtime does not execute those DLLs. Native outputs
+  scratch/engine-ambient/probe/{graphics-event,device-init}.out; host fixture
+  boot/device-init-check.log. No render, boot return or Game/world-driving claim.

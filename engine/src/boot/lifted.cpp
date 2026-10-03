@@ -93,6 +93,8 @@ void boot(const std::string& cacheDir, const std::string& gtaDir, timer::TimerHo
     // display metadata and selects the static object; sampler creation 1e87a90 needs no native graphics device.
     // GPU device creation and resources remain the renderer's service boundary.
     wr<uint64_t>(G(0x44c3950), liftedGraphicsDevice(gGameLoopRsp));
+    if (liftedGraphicsInit(gGameLoopRsp, reinterpret_cast<const void*>(rd<uint64_t>(G(0x44c3950)))) != 1)
+        fatal("boot: native graphics initialization failed");
     liftedPhysicsInit(gGameLoopRsp);
     host::finish();
 }
