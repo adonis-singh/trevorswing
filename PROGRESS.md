@@ -814,3 +814,6 @@ Native t99 UNORM22 consumes the existing GTA CSM/cloud/fog-height resolve at her
 ## 2026-10-03 15:57 — native traversal entry dependencies (lead)
 
 Shared4da690f9 gait[-1] prefix0 matches three live Idle entries and all574 enum hashes; ground_host passes native-constructor stance-1 landing for Peter/Miles. Shared48441a2a scripted Swing first physics now uses native age0 and row stick/clock; ground_host/wallcrawl_host2/2 and Linux/Windows PASS. Fresh Swing142 camera failure moves149->153, path still FAIL (max1.9208m): sloping-roof floor lift differs. Native row364 request/graph seed reader passes but predecessor9675a569 clip is missing; active-animset recovery remains open. DodgeLand native combat clips/config/request integration and Feel acceptance remain open. Details docs/log/lead.md.
+
+
+2026-10-03 16:20 engine-render: shared4f8068de native model metadata95 models/190 fields/0; numeric object400k/128M bytes+12.8M GPU words/0. Native skin12/12 PASS covers Peter and A-Punkalyptic (485 joints,771 u16 clusters); stale u16 loader rejection removed. Assets PASS. Evidence `data/scratch/engine-render/material/{model-fields,skin-u16}-shared.log`; no runtime/Feel claim.
