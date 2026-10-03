@@ -66,6 +66,7 @@ template<class T> T get(const void* p, size_t off) { T v; std::memcpy(&v, static
 template<class T> void put(void* p, size_t off, T v) { std::memcpy(static_cast<uint8_t*>(p) + off, &v, sizeof v); }
 std::vector<uint8_t> allocation;
 MSABI void* Allocate(size_t bytes, const char*, uint32_t) { allocation.assign(bytes, 0xcc); return allocation.data(); }
+MSABI void* Memset(void* pointer, int value, size_t bytes) { return std::memset(pointer, value, bytes); }
 MSABI void Boundary() {}
 uint64_t rng = 0x231d4be72;
 uint32_t draw() { rng = rng * 6364136223846793005ull + 1442695040888963407ull; return uint32_t(rng >> 32); }
@@ -77,6 +78,7 @@ int main() {
   o.exe.patch_jump(0x2ed4c00, (const void*)&Boundary);
   o.exe.patch_jump(0x2ed4d00, (const void*)&Boundary);
   o.exe.patch_jump(0x2af3e10, (const void*)&Allocate);
+  o.exe.patch_jump(0x506fc05, (const void*)&Memset);
   for (const uint64_t rva : {0x2be2b96, 0x2be3d1b, 0x365e039})
     *reinterpret_cast<uint8_t*>(o.exe.base + rva) = 0xc3;
   std::array<uint8_t,0x160> defaults{};
