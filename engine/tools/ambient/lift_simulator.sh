@@ -41,7 +41,7 @@ for f in $(sort -u <(printf '%s\n' $VEHICLE) engine/tools/euphoria/rage_externs.
 while read -r f; do shared+=(--extern "$f"); done < engine/tools/euphoria/nm_exports.txt
 python3 engine/tools/lift.py 1080ae0 liftedSimulatorStep 'rcx:ptr,xmm1:f32,r8:u32->void' --follow --open-sites \
   --gs gTeb --rsp-arg --vtables-global --entry '1b44430=liftedRagdollSwitch=rcx:ptr->void' "${executed[@]}" "${sites[@]}" \
-  "${shared[@]}" --qsort 10a7db0 --qsort 1059e20 \
+  "${shared[@]}" --extern 1071e10 --qsort 10a7db0 --qsort 1059e20 \
   --call '141e70=tse::traffic::CallTrafficService(c,G(0x141e70),{entry_rsp});' \
   --call '142280=tse::traffic::CallTrafficService(c,G(0x142280),{entry_rsp});' \
   --call '12fce0=tse::traffic::CallTrafficService(c,G(0x12fce0),{entry_rsp});' \

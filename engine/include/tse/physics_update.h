@@ -97,6 +97,9 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // state writers1074260/1ef7b50 and contact response104af80. The fifth response argument
 // (instance B) is at entry RSP+0x28; required virtual reactions/geometry/queue services
 // retain full CPU and stack. Remaining services, including13bd360, are mandatory.
+//1071d60 transforms a point through both actual instance matrices;1071e10 computes
+// relative velocity from actual body/instance state. The solver imports this same
+// velocity body; articulated/virtual velocity queries remain mandatory services.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
 } // namespace tse::physics

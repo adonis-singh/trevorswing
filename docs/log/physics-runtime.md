@@ -395,3 +395,20 @@ terrain mover4. Existing trace unions retained. Only impact77/mover14 trees
 regenerated via lift_ped.sh selected-root support;other5 source hashes unchanged.
 Full shared impact+mover replay across allfive sessions follows publication;
 unchanged passing hooks need no duplicate replay. No verified row/runtime claim.
+
+
+## 2026-10-04 01:02 — One contact geometry/velocity body
+
+Contact1071d60 is45 native instructions/no callees:actual local points through
+both actual instance matrices,w lanes preserved;FA0 distance+temporary reset
+retained. Previously partial solver1071e10 is133 native instructions withsix
+required articulated/instance velocity queries. Its existing body is moved to
+one complete export in contact_velocity.inc;solver imports that export,with
+all original trace/site unions and the other608 private bodies unchanged. No
+duplicate full-helper copy. Public runSlicePhysics nine roots draft;native
+parent nowexecutes actual1071d60/1071e10,both standalone geometry roots tested
+with randomSIMD bits,actual body/instance slots,flags/nulls. Remaining velocity
+queries and owner/event reactions staycontrolled in oracle/required at runtime.
+First generator signature->ptr unsupported;fixed->rax without lifter edit,failed
+geometry-relift.log preserved. SyntaxPASS;shared16root320k/native+portable and
+full19 NM regression pending since a solver called body changed.

@@ -66,7 +66,9 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
                           (0x13bf4f0,'liftedOptionalSlice','->void','optional_slice.inc'),
                           (0x1074260,'liftedContactOwners','rcx:ptr->void','contact_owners.inc'),
                           (0x1ef7b50,'liftedFragmentState','rcx:ptr,rdx:u32,xmm2:f32->void','fragment_state.inc'),
-                          (0x104af80,'liftedContactReaction','rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->void','contact_reaction.inc')]:
+                          (0x104af80,'liftedContactReaction','rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->void','contact_reaction.inc'),
+                          (0x1071d60,'liftedContactPositions','rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->void','contact_positions.inc'),
+                          (0x1071e10,'liftedContactVelocity','rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->rax','contact_velocity.inc')]:
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
     for i in ins:
