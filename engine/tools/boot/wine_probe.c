@@ -518,6 +518,31 @@ static int graphicsEvent(void) {
     puts("COMPLETE");return 0;
 }
 
+// Read the installed group icon through user32 and dump the actual native bitmap (no drawing).
+static int windowIcon(void) {
+    HMODULE game=LoadLibraryExA("Z:/home/adityas/Games/GTAV/GTA5_Enhanced.exe",0,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    if(!game)return 2;
+    HRSRC resource=FindResourceW(game,MAKEINTRESOURCEW(32512),MAKEINTRESOURCEW(14));
+    BYTE* group=LockResource(LoadResource(game,resource));
+    const int sizes[]={16,24,32,48,64};
+    for(unsigned i=0;i<5;++i)printf("WindowIconSelect size%d id%d\n",sizes[i],LookupIconIdFromDirectoryEx(group,TRUE,sizes[i],sizes[i],LR_DEFAULTCOLOR));
+    HICON icon=LoadIconA(game,MAKEINTRESOURCEA(32512));ICONINFO info={0};
+    if(!icon||!GetIconInfo(icon,&info))return 3;
+    BITMAP bitmap={0};if(!GetObjectA(info.hbmColor,sizeof bitmap,&bitmap))return 4;
+    BITMAPINFO header={0};header.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    header.bmiHeader.biWidth=bitmap.bmWidth;header.bmiHeader.biHeight=-bitmap.bmHeight;
+    header.bmiHeader.biPlanes=1;header.bmiHeader.biBitCount=32;header.bmiHeader.biCompression=BI_RGB;
+    unsigned n=bitmap.bmWidth*bitmap.bmHeight*4;BYTE* pixels=malloc(n);
+    HDC dc=GetDC(0);int rows=GetDIBits(dc,info.hbmColor,0,bitmap.bmHeight,pixels,&header,DIB_RGB_COLORS);ReleaseDC(0,dc);
+    printf("WindowIconPixels width%ld height%ld rows%d bytes%u\n",bitmap.bmWidth,bitmap.bmHeight,rows,n);
+    if(rows!=bitmap.bmHeight)return 5;
+    for(unsigned j=0;j<n;j+=4){BYTE b=pixels[j];pixels[j]=pixels[j+2];pixels[j+2]=b;}
+    FILE* output=fopen("Z:/home/adityas/Projects/trevorswing/data/scratch/engine-ambient/probe/window-icon.rgba","wb");
+    if(!output)return 6;fwrite(pixels,1,n,output);fclose(output);
+    free(pixels);DeleteObject(info.hbmColor);DeleteObject(info.hbmMask);FreeLibrary(game);
+    puts("COMPLETE");return 0;
+}
+
 // Window1f42dd0 class/DPI/rectangle metadata without creating a gameplay window.
 static int windowMetadata(void) {
     SetLastError(0xdeadbeef);BOOL set=SetProcessDpiAwarenessContext((HANDLE)-4);
@@ -553,6 +578,7 @@ static int windowMetadata(void) {
 int main(int argc, char** argv) {
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
+    if (argc >= 2 && !strcmp(argv[1], "--window-icon")) return windowIcon();
     if (argc >= 2 && !strcmp(argv[1], "--window-metadata")) return windowMetadata();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();

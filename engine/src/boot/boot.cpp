@@ -2,6 +2,7 @@
 // files, the CRT string functions and the Win32 calls of the code they reach.
 #include "host.h"
 #include "boot.h"
+#include "window_resources.h"
 #include <stdexcept>
 
 #include <algorithm>
@@ -1313,6 +1314,14 @@ uint64_t hostSetProcessDpiAwarenessContext(uint64_t context) {
     if (gProcessDpiSet) { hostSetLastError(5); return 0; }
     gProcessDpiSet = true;
     return 1;
+}
+// LoadIconA(GTA module,32512): installed group at native32px, shared identity and LastError0.
+std::unique_ptr<WindowIcon> gWindowIcon;
+uint64_t hostLoadIconA(uint64_t module,uint64_t resource) {
+    if(module!=G(0)||resource!=32512)fatal("boot: unmeasured LoadIconA request");
+    if(!gWindowIcon)gWindowIcon=std::make_unique<WindowIcon>(loadWindowIcon(gGameDir.string()));
+    hostSetLastError(0);
+    return reinterpret_cast<uint64_t>(gWindowIcon.get());
 }
 uint64_t hostGetModuleHandleA(uint64_t name) { return name ? moduleNamed(readString(name)).base : G(0); }
 uint64_t hostGetModuleHandleW(uint64_t name) { return name ? moduleNamed(wideString(name)).base : G(0); }

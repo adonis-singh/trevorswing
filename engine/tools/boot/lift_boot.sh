@@ -271,7 +271,7 @@ entries=(
   --icall '51218bc=hostUnportedImport("GetWindowDpiAwarenessContext",g[4]);'
   --icall '51218c4=hostUnportedImport("GetWindowDpiHostingBehavior",g[4]);'
   --icall '5121974=hostUnportedImport("SetThreadDpiHostingBehavior",g[4]);'
-  --icall '51218e4=hostUnportedImport("LoadIconA",g[4]);'
+  --icall '51218e4=g[0]=hostLoadIconA(g[1],g[2]);'
   --icall '51218dc=hostUnportedImport("LoadCursorA",g[4]);'
   --icall '5121f44=hostUnportedImport("GetStockObject",g[4]);'
   --icall '512192c=hostUnportedImport("RegisterClassW",g[4]);'

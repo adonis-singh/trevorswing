@@ -571,3 +571,13 @@ routine and returnsRAX. `xmm` is three raw32-bit scalar inputs forXMM0..2; remai
 lanes/registers start zero. The guest entry stack and current TLS remain caller
 owned. This supports physics submission1053e30 and its frame dt boundaries without
 copying their already-translated bodies. It does not make an incomplete boot usable.
+
+### Installed window icon (2026-10-03 21:18)
+
+`window_resources.cpp` reads mapped PE resources14/32512,3/selected ID,language0409
+from the user's install. Native user32 exact-size selection16/24/32/48/64 chooses
+32-bit DIB4/8/12/16/20. Bottom-up BGRA becomes top-down RGBA, including source alpha;
+32px output matches native GetIconInfo/GetDIBits all4096 bytes. Other encodings and
+unmeasured sizes fail explicitly. LoadIconA retains that actual asset's identity;
+platform icon() copies it when a real window is created. Native probe reachedCOMPLETE
+before outergamescope139; no gameplay window/render or boot-return claim.

@@ -104,6 +104,7 @@ uint64_t hostCheckTokenMembership(uint64_t member);
 uint64_t hostGetProcessGroupAffinity();
 uint64_t hostGetProcessAffinityMask(uint64_t processMask, uint64_t systemMask);
 uint64_t hostSetProcessDpiAwarenessContext(uint64_t context);
+uint64_t hostLoadIconA(uint64_t module,uint64_t resource);
 uint64_t hostGetModuleHandleA(uint64_t name);
 uint64_t hostGetModuleHandleW(uint64_t name);
 uint64_t hostCommode();
