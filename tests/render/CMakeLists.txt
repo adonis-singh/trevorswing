@@ -30,6 +30,7 @@ foreach(t msm2_skin_test msm2_lighting_test msm2_programs_test)
   add_test(NAME ${t} COMMAND ${t})
 endforeach()
 target_sources(msm2_lighting_test PRIVATE ${LIGHTING_COVERAGE})
+add_test(NAME msm2_lighting_resident COMMAND msm2_lighting_test --resident)
 
 add_executable(msm2_subset_oracle msm2_subset_oracle.cpp ${CMAKE_SOURCE_DIR}/tests/math/pe.cpp)
 target_include_directories(msm2_subset_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
