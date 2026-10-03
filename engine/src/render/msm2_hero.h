@@ -105,6 +105,14 @@ std::array<uint32_t, 24> msm2MaterialGpu(const msm2::assets::Material& asset, co
 using Msm2SceneObject = std::array<uint8_t, 320>;
 // 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.
 void msm2InitSceneObject(Msm2SceneObject& object, const Msm2Matrix& world);
+// 2b122f0: native ModelInstanceData template constructor, including its prefix reset.
+void msm2InitSceneTemplate(Msm2SceneObject& object);
+// GPU-consumed fields of2b19ac0 placement. No native model-instance pools/handles
+// are created; the caller owns the rigid geometry and its GPU lifetime.
+std::array<uint32_t,32> msm2RigidObjectGpu(const Msm2SceneObject& description,
+                                        const msm2::assets::Model& model,
+                                        uint8_t modelKind,
+                                        const std::array<uint16_t,256>& dither);
 // 0x307ee10 reads this fixed binary16 dither table at a018890. Read data from the install, execute no PE code.
 std::array<uint16_t, 256> msm2ObjectDither(const std::string& gameDir);
 // Resolved references read by 0x2b18450. Model fields +80/+a4 and the scene's selected 0xc0-byte volume.

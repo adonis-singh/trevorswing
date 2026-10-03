@@ -259,7 +259,7 @@ uint32_t recordHeroFrame(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrame
     if(!additional.empty())frame.globals.residentImages.push_back({{1,32},&worldHdr}); // native web g_FrameBuffer
     for(const auto& draw:additional)
         drawHeroMesh(gpu,*draw.mesh,*draw.material,frame,targets,draw.materialIndex,draw.objectIndex,
-                     nullptr,draw.gpuMaterial,draw.residency);
+                     draw.residentMesh,draw.gpuMaterial,draw.residency);
     if(!additional.empty())frame.globals.residentImages.pop_back();
     resolveHeroShadow(gpu,shadowFrame,resident.gbuffer->depth,atlas,cloudNoise,*resident.shadow);
     auto lighting=frame.globals;

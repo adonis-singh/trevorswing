@@ -19,6 +19,8 @@ std::jmp_buf modelStop;
 alignas(16) std::array<uint8_t,0x200> modelPlaced;
 MSABI void placedHeader() { std::longjmp(modelStop,1); }
 MSABI uint64_t nameIndex() { return 0; }
+MSABI uint64_t instanceStorage() { return 0; }
+MSABI void instanceDirty() {}
 void jump(const pe::Image& image,uint32_t rva,void* target) {
     auto* p=reinterpret_cast<uint8_t*>(image.va(rva));p[0]=0x48;p[1]=0xb8;
     const auto address=reinterpret_cast<uint64_t>(target);std::memcpy(p+2,&address,8);p[10]=0xff;p[11]=0xe0;
@@ -149,6 +151,57 @@ int main() {
     }
     }
     simd::setcsr(previousCsr);
+    // Full native template + rigid placement + GPU builder. Only external
+    // instance storage/registry notification are stubbed; numeric placement,
+    // model flag mapping, half conversion and dither run original code.
+    jump(exe,0x2b13070,reinterpret_cast<void*>(&instanceStorage));
+    jump(exe,0x2cf6400,reinterpret_cast<void*>(&instanceDirty));
+    const auto makeTemplate=reinterpret_cast<void*(MSABI*)(void*)>(exe.va(0x2b122f0));
+    const auto rigidPlace=reinterpret_cast<bool(MSABI*)(void*,const void*,const void*,bool,bool)>(exe.va(0x2b19ac0));
+    size_t templateChecks=0,rigidChecks=0;
+    for(uint32_t mode:{0u,0x8040u}) {
+        simd::setcsr((previousCsr&~0x8040u)|mode);rng.seed(2819);
+        for(size_t n=0;n<100000;++n) {
+            auto value=[&]() {return std::bit_cast<float>(n<2048?special[rng()%std::size(special)]:uint32_t(rng()));};
+            tse::Msm2SceneObject description,ported,native;
+            for(auto& byte:description)byte=uint8_t(rng());
+            ported=description;makeTemplate(description.data());tse::msm2InitSceneTemplate(ported);
+            for(size_t byte=0;byte<description.size();++byte) {
+                ++templateChecks;
+                if(description[byte]!=ported[byte]&&failures++<12)
+                    std::printf("template csr%x case%zu byte%zx: port%02x native%02x\n",mode,n,byte,ported[byte],description[byte]);
+            }
+            for(size_t i=0;i<16;++i)put(description.data(),4*i,value());
+            description[0x5c]=uint8_t(rng());
+            for(size_t offset:{0x70u,0x74u,0x78u})put(description.data(),offset,value());
+            put(description.data(),0x88,(uint64_t(rng())<<32)|rng());
+            for(size_t offset:{0x9au,0x9cu,0xa6u,0xf0u,0xf2u,0xf4u,0xf6u,0xf8u,0xfau})
+                put(description.data(),offset,uint16_t(rng()));
+            description[0xac]=uint8_t(rng());
+            put(description.data(),0x112,uint16_t(0));
+            for(size_t offset:{0x124u,0x128u,0x12cu})put(description.data(),offset,uint32_t(0));
+            msm2::assets::Model source;const uint8_t kind=uint8_t(rng());
+            source.sceneFields={int16_t(rng()),int16_t(rng())};
+            for(auto& x:source.boundsSphere)x=value();for(auto& x:source.boundsHalf)x=value();
+            alignas(16) std::array<uint8_t,0x200> model{};
+            put(model.data(),0x40,(uint64_t(rng())<<32)|rng());model[0x56]=kind;
+            put(model.data(),0x80,source.sceneFields[0]);put(model.data(),0xa4,source.sceneFields[1]);
+            std::memcpy(model.data()+0xe0,source.boundsSphere.data(),16);
+            std::memcpy(model.data()+0xf0,source.boundsHalf.data(),12);
+            native.fill(0);makeTemplate(native.data());put(native.data(),0x64,uint32_t(0));
+            if(!rigidPlace(native.data(),model.data(),description.data(),false,true)) {
+                std::puts("native rigid placement returned false");return 1;
+            }
+            std::array<uint32_t,32> expected;pack(native.data(),expected.data());
+            const auto result=tse::msm2RigidObjectGpu(description,source,kind,table);
+            for(size_t word=0;word<result.size();++word) {
+                ++rigidChecks;
+                if(result[word]!=expected[word]&&failures++<12)
+                    std::printf("rigid csr%x case%zu word%zu: port%08x native%08x\n",mode,n,word,result[word],expected[word]);
+            }
+        }
+    }
+    simd::setcsr(previousCsr);
     // Execute the native DAT1/header placement prefix. Name registry lookup does not affect these fields;
     // stop only after the original +80/+a4 stores, before GPU/model streaming and skeleton placement.
     jump(exe,0x30bcfd0,reinterpret_cast<void*>(&nameIndex));
@@ -191,6 +244,7 @@ int main() {
     std::printf("native model header: %zu installed models/%zu fields/%zu total mismatches\n",models.size(),modelChecks,failures);
     std::printf("classified placement: %zu whole-header/dirty checks\n",classifiedChecks);
     std::printf("sphere frustum: %zu original return checks\n",frustumChecks);
+    std::printf("native template: %zu bytes; rigid placement: %zu GPU words\n",templateChecks,rigidChecks);
     std::printf("objects: 400000 cases (both FTZ/DAZ modes), %zu transform/dirty checks, %zu initialization bytes, %zu GPU words, %zu mismatches\n%s\n",
                 transformChecks,initChecks,packChecks,failures,failures?"FAIL":"PASS");
     return failures?1:0;

@@ -353,6 +353,32 @@ std::array<uint16_t,256> msm2ObjectDither(const std::string& dir) {
     std::array<uint16_t,256> out;std::memcpy(out.data(),data.data(),data.size());return out;
 }
 
+void msm2InitSceneTemplate(Msm2SceneObject& a) {
+    const Msm2Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    std::fill(a.begin()+0x40,a.begin()+0x80,0);
+    msm2InitSceneObject(a,identity);
+}
+
+std::array<uint32_t,32> msm2RigidObjectGpu(const Msm2SceneObject& description,
+                                        const msm2::assets::Model& model,uint8_t modelKind,
+                                        const std::array<uint16_t,256>& dither) {
+    Msm2SceneObject a{};msm2InitSceneTemplate(a);
+    msm2::ledge::CurveXform placed;std::memcpy(&placed,a.data(),sizeof placed);
+    msm2::Mat4 matrix;std::memcpy(&matrix,description.data(),sizeof matrix);
+    const msm2::Vec3 centre{model.boundsSphere[0],model.boundsSphere[1],model.boundsSphere[2]};
+    const msm2::Vec3 half{model.boundsHalf[0],model.boundsHalf[1],model.boundsHalf[2]};
+    const auto scale=objectRead<msm2::Vec3>(description,0x70);
+    msm2::ledge::SetHeaderClassified(placed,matrix,centre,model.boundsSphere[3],half,description[0x5c]&31,scale,0);
+    std::memcpy(a.data(),&placed,sizeof placed);
+    // 2b16990's model flag mapping does not alter bits32/33 consumed by2b18450.
+    objectWrite(a,0x88,objectRead<uint64_t>(description,0x88)&~(uint64_t(1)<<38));
+    a[0xa0]=modelKind;
+    for(const auto offset:{0x9au,0x9cu,0xa6u})objectWrite(a,offset,objectRead<uint16_t>(description,offset));
+    a[0xac]=description[0xac];
+    std::memcpy(a.data()+0xf0,description.data()+0xf0,12);
+    return msm2ObjectGpu(a,{model.sceneFields[0],model.sceneFields[1],false,nullptr,&dither});
+}
+
 Msm2LightingLookups::Msm2LightingLookups(const msm2::assets::Archives& archives,const std::string& dir)
     : noise(msm2::assets::LoadTexture(archives,"required/textures/bluenoise/scalar/bluenoise_scalar_128.texture")),
       skinProfiles(msm2::assets::LoadTexture(archives,"required/textures/char-skin-profiles-srgb_1d.texture")) {
