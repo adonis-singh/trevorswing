@@ -89,6 +89,15 @@ int main() {
     };
     const std::vector<uint32_t> consumer(std::begin(consumerBytes), std::end(consumerBytes));
     Programs gpu;
+    std::vector<uint32_t> duplicateData(4);
+    Programs::Resources ambiguous;
+    ambiguous.buffers={{{1,52},Programs::BufferKind::UniformTexel,&duplicateData}};
+    ambiguous.images={{{1,52},VK_FORMAT_R32_UINT,VK_IMAGE_VIEW_TYPE_2D,1,1,1,1,1,nullptr}};
+    const auto beforeAmbiguous=gpu.stats();bool rejected=false;
+    try {gpu.compute(consumer,1,ambiguous);}catch(const std::invalid_argument&){rejected=true;}
+    if(!rejected||gpu.stats().pipelineBuilds!=beforeAmbiguous.pipelineBuilds||
+       gpu.stats().submissions!=beforeAmbiguous.submissions)
+        throw std::runtime_error("ambiguous mutable descriptor reached GPU");
     std::mt19937 rng(20261003);
     size_t checks = 0, differences = 0;
     for (const auto [w,h] : std::array<std::pair<uint32_t,uint32_t>,6>{{{64,32},{67,39},{9,7},{127,65},{256,384},{1,1}}}) {

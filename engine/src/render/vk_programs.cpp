@@ -587,7 +587,12 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
 
   // Layout: per set, per binding the descriptor types and count (highest element + 1).
   std::map<uint32_t, std::map<uint32_t, std::pair<std::set<VkDescriptorType>, uint32_t>>> layout;
+  std::set<std::array<uint32_t,3>> occupied;
   auto place = [&](const At& at, VkDescriptorType t) {
+    // Mutable heaps may have different types at different elements, but one element has one live resource.
+    if(!occupied.insert({at.set,at.binding,at.element}).second)
+      throw std::invalid_argument("duplicate MSM2 resource at set"+std::to_string(at.set)+
+                                  " binding"+std::to_string(at.binding)+" element"+std::to_string(at.element));
     auto& [types, count] = layout[at.set][at.binding];
     types.insert(t);
     count = std::max(count, at.element + 1);
