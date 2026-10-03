@@ -10,7 +10,8 @@ struct TrafficFixture final : tse::traffic::TrafficServices {
         const auto rva=liftCode(target);
         if(import) {
             switch(rva) {
-            case 0x5121374:case 0x51215ac: return; // serialized fixture only
+            case 0x5121374:case 0x51215ac:case 0x5081008: return; // serialized fixture only
+            case 0x5121784: g[0]=0;return; // captured simulator poll/ragdoll switch, patched identically in native
             case 0x512292c: g[0]=crtRand(); return;
             case 0x512162c: wr<uint64_t>(g[1],0);g[0]=1;return;
             default: liftBadTarget(0,rva);
@@ -19,6 +20,7 @@ struct TrafficFixture final : tse::traffic::TrafficServices {
         switch(rva) {
         case 0x1392b0: g[0]=allocate(g[2]);return;
         case 0x139650:case 0x33580:case 0x33f90: return;
+        case 0x1388f0:case 0x138920:case 0x138150:case 0x1381b0: return; // single-thread physics fixture only
         case 0x701cb0: g[0]=0;return;
         case 0x138250:case 0x1382a0: g[0]=g[1]!=0;return;
         case 0x33e90: wr<uint64_t>(g[1],g[2]);return;

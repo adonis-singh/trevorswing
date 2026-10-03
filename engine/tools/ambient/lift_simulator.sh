@@ -3,12 +3,11 @@
 # 0x1080ae0 (simulator.spec sim_step) and the ragdoll switch 0x1b44430 (rag_switch; trace_build.txt the first switch
 # after boot; rag_step_1..4 the steps after rag_step, trace_0715.txt an earlier step, rag_drop_0..7 the landing of a
 # drop; sim_step the steps of the NM agent lives, engine/tools/gta_nm_session.py), along the instructions their held-call traces saw execute (tse_simulator_replay / tse_ragswitch_replay
-# --trace, data/recordings/gta/rag_*), with the virtual calls those traces saw (their .icalls, engine/tools/traffic/icall_sites.py). One thread: the locks are
-# no-ops and the thread-sync paths trap; a thread-safe static's first initialisation (the first ragdoll switch after
-# boot) runs the CRT's _Init_thread_header 0x241a5bc and _footer 0x241a624, whose wake-up of waiting threads goes
-# through the guarded call 0x5081008 and its tail jump 0x241a703 (no-ops). The profile timers' QueryPerformanceCounter is hostCounter()
-# (simulator.cpp), timeGetTime the program's liftTimeGetTime, rand the CRT's, and WaitForSingleObject 0 (the poll
-# 0x137f20 of the buffer handoff 0x22de2f0, which ignores its result).
+# --trace, data/recordings/gta/rag_*), with the virtual calls those traces saw (their .icalls,
+# engine/tools/traffic/icall_sites.py). Native lock/job/wait calls require TrafficServiceScope;
+# recorded replay answers are confined to tests. Static-init wake241a703 also uses that native
+# import service. QPC reads remain hostCounter() (simulator.cpp), timeGetTime the program's
+# liftTimeGetTime, and rand the CRT's; unknown/unrecorded paths retain explicit stops.
 # Functions shared with other translations are one copy (lift.py --export / --extern):
 #   the Euphoria functions the step calls are engine/src/euphoria's (engine/tools/euphoria/nm_exports.txt);
 #   the RAGE functions Euphoria calls are exported here (engine/tools/euphoria/rage_externs.txt), along its nm_* traces;

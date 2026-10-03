@@ -184,3 +184,28 @@ replacement move to explicit services; wake241a703 forwards IAT5081008 at its
 actual tail stack. World owns the shared service/fixture/header and ambient owns
 boot import/worker dispatch; publication is a dependency. Existing timer/random/
 strcmp adapters are unchanged. No regeneration/runtime verdict on these drafts.
+
+
+## 2026-10-03 22:00 — Required simulator/NM services draft
+
+World142c0ba38 published the shared fullCPU TrafficServiceScope/CallTrafficService;
+ambient9e5e1681b supplies exact CALL/tail entry_rsp expansion. Owned609-function
+simulator and694-function NM regenerated without the former lock/job noops/inline
+runtime substitution. Required locks/waits/queues and static-init wake imports now
+forward actual CPU/entry stack. Timer/random/strcmp adapters remain as before.
+NM public header moved to `tse/euphoria.h` (old private header removed), with
+runTask(existing141e20) and runWorker(existing21b5660/21b8bd0/21b9770) preserving
+native registers. Actual queue lifetime/scheduling stays in the external service.
+Recorded NM replay alone composes PhysicsFixture→TrafficFixture; its inline job
+matches the existing native replay patch. World explicitly transferred six common
+serial physics cases in tests/traffic_fixture.h, used by vehicle oracle bindings
+also. No replay fixture or default callback enters runtime.
+
+The successful real explosion trace extends narrow phase without replacing prior
+trace inputs:56 functions, actual1cba0ef now translated (plus visited supporting
+branches). Native_services_relift.json pins all generated source SHA256 and trace
+SHA256. Native sources and all three replay frontends syntax PASS (frontends require
+the existing CMake TSE_GTA_DUMP definition; initial manual syntax command omitted it).
+Shared publish/full19/ragdoll/five-narrow checks remain pending. World owner ACKed
+its own BootPhysicsServices adapter to existing solver/flush and full boot scalar
+callback; no physics file ownership transferred to world.

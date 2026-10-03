@@ -4,14 +4,11 @@
 # message post 0x2112c50 and the activation 0x2114060, along the instructions their held-call traces saw execute
 # (tse_nm_replay --trace, unioned into data/recordings/gta/nm_*/trace.txt) and those of the simulator's traces
 # (rag_*, and sim_step: the simulator steps of the NM lives; they call the Euphoria exports): the behaviours' feedback reaches GTA's NM tasks, whose other paths lead
-# into most of the game. Cut like the simulator step (engine/src/physics/simulator): the locks as no-ops (one
-# thread), the thread-sync paths as traps; a thread-safe static's first initialisation (injuredOnGround's first step)
-# runs the CRT's _Init_thread_header 0x241a5bc and _footer 0x241a624, whose wake-up of waiting threads (the tail jump
-# 0x241a703 through the guarded call) is a no-op; braceForImpact's qsort compares with 0x2190230; RAGE
-# tasks run when queued (the enqueue 0x141f70 runs the worker's 0x141e20 on the task, so the waits 0x142280 and
-# 0x142360 find it done; tse_nm_replay does the same to the original; the tasks keep the game's address of their
-# names, 0x27d513e, 0x27e839c and 0x27ee747). Functions shared with the simulator step's translation are one
-# copy: the Euphoria functions it calls are exported here (nm_exports.txt; their sites from its traces rag_*.icalls),
+# into most of the game. Native locks and job enqueue141f70 require TrafficServiceScope; the
+# actual service owns scheduling/lifetime and the existing141e20 worker remains exported.
+# Static-init wake241a703 uses the native import service; replay-only inline/no-wait answers
+# are defined in tests. braceForImpact's qsort compares with2190230. Euphoria exports remain
+# in nm_exports.txt; shared functions are one copy, including the simulator's RAGE exports.
 # the RAGE functions Euphoria calls are its copies (rage_externs.txt, --extern). timeGetTime (the inst's NM seed
 # +0xd8 on its first activation) is the program's liftTimeGetTime; strcmp is the C library's (ucrt's returns -1, 0
 # or 1); the other imports the activation reaches (worker thread start 0x138500, the name compares) trap. The entries

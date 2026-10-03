@@ -13,9 +13,9 @@ namespace tse::physics {
 
 // 0x1080ae0(simulator, dt, last slice) at entry rsp `rsp` (the return address slot) on a stack the caller owns: the
 // step copies stack memory it has not written into the simulator's (the w lanes of local matrices). gs is core/lifted/teb.h: useTls first (the block's +0x634 init epoch makes
-// the function-local statics count as initialised). The serial path: the job counts (u32) must be 0 and the inline flags (u8,
-// count +4) 1 at 0x4ef09b8, 0x4ef09c8, 0x4ef09d4, 0x4ef09dc, 0x4ef09e4 and 0x4ef09f0, so every job runs on the
-// calling thread and nothing is queued (the enqueue 0x141e70 traps). Locks are cut (one thread); the
+// the function-local statics use that caller's initialized epoch). Native lock/job/wait operations require
+// TrafficServiceScope. Their live counters/inline flags are retained; the service owns queue scheduling
+// and completion, with no runtime reset or inline substitute. Recorded tests alone use a serial fixture.
 // QueryPerformanceCounter reads of 0x12c8a0 (the step's profile timers) are timer.counter().
 void simulatorStep(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlice, timer::TimerHost& timer);
 
@@ -23,8 +23,8 @@ void simulatorStep(uint64_t rsp, uint64_t simulator, float dt, uint32_t lastSlic
 void flushLevel(uint64_t rsp, uint64_t level);
 
 // 0x1b44430(ped), the switch of ped +0x30 to the ragdoll instance (docs/re-gta/ragdoll.md), at entry rsp `rsp` as
-// above. rand is crtRand, timeGetTime the program's liftTimeGetTime and WakeAllConditionVariable (thread-safe static
-// init) wakes nobody. The Euphoria functions both call are src/euphoria's (engine/tools/euphoria/nm_exports.txt).
+// above. rand is crtRand, timeGetTime the program's liftTimeGetTime, and WakeAllConditionVariable uses the
+// required native import service. Both call the same Euphoria exports (engine/tools/euphoria/nm_exports.txt).
 void ragdollSwitch(uint64_t rsp, uint64_t ped);
 
 }  // namespace tse::physics
