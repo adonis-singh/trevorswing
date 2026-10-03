@@ -79,6 +79,7 @@ int main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     auto t1 = t0;
     long n = 0;
+    uint32_t simulationFrame = 0;
     for (bool quit = false; !quit && n != frames; n++) {
         while (const auto event = PlatformWindow::pollEvent())
             if (event->kind == WindowEventKind::Quit ||
@@ -96,7 +97,8 @@ int main(int argc, char** argv) {
         }
         if (!menuWasOpen && !menu.open()) {
             pad.buttons &= ~mh::Pad::Start;
-            game.step(static_cast<uint32_t>(n), pad, 1.0f / 60.0f, nullptr, false);
+            // Game's translated timer uses this frame as QPC; menu presentation must not advance it.
+            game.step(simulationFrame++, pad, 1.0f / 60.0f, nullptr, false);
             image = game.present();
         }
         presenter.draw(image,1280,720);
