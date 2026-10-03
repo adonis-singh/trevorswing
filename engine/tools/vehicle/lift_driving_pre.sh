@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# typeaa pre-frame16d7130 on driving-task-tls-1003; includes native allocator/TLS/task branches.
+# Native16d7130: union of driving-task-tls-1003 and exit-history-1003 allocator/TLS/task branches.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 T=data/engine/vehicles/exec
@@ -14,7 +14,7 @@ args=(16d7130 drivingAAPre 'rcx:ptr->eax' --follow --open-sites --rsp-arg --gs g
     --icall '512292c=tse::traffic::CallTrafficService(c,G(0x512292c),{entry_rsp},true);'
     --icall '5121374=tse::traffic::CallTrafficService(c,G(0x5121374),{entry_rsp},true);'
     --icall '51215ac=tse::traffic::CallTrafficService(c,G(0x51215ac),{entry_rsp},true);'
-    --executed "$T/exec_16d7130.txt")
-args+=($(python3 engine/tools/traffic/icall_sites.py "$T/exec_16d7130.txt.icalls"))
+    --executed "$T/exec_16d7130.txt" --executed "$T/exec_16d7130_exit-history-1003.txt")
+args+=($(python3 engine/tools/traffic/icall_sites.py "$T/exec_16d7130.txt.icalls" "$T/exec_16d7130_exit-history-1003.txt.icalls"))
 python3 engine/tools/lift.py "${args[@]}" > "$vehicle_pre_out"
 mv "$vehicle_pre_out" engine/src/vehicle/driving_pre.inc
