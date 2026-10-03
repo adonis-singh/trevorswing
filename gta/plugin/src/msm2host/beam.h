@@ -27,7 +27,7 @@
 // marked STAND-IN in beam.cpp): the camera's look-at layer floats and
 // jump blend, the hand IK, sounds, the processor OnExits of PerchEnter / BeamIdle and vfa0 (hand pose),
 // the source state bit 0x29deee0 tests (0 here), HeroBeamCollision's charge-jump arc tests 0xf11bc0 / 0xf120d0, the
-// BeamIdle perch mode of [cache+0x278] (-1), the [cache+0xe8] points (none near), mover mode / camera flag writes, the actor events 0xf2f3e0 / 0xf328e0 and mover 0x3514aa0, the clip
+// BeamIdle perch mode of [cache+0x278] (-1), the [cache+0xe8] points (none near), camera flag writes, the actor events 0xf2f3e0 / 0xf328e0, the clip
 // variant variable of its clip start (not set), its driver batch 0x29ba030 and update message (stamped only), the
 // entity clock (0: the phase clock is the game clock). The transitions to states the host does not run
 // decline: DynamicSplineMove, the side exits to free run and jump-down (0x1204be0, TM +0x340 /
@@ -74,8 +74,8 @@ struct BeamFrame {
     double now;       // game clock 0xc10e6e0
     float dt;
     double inputDt;   // the frame dt HostTmInput::frame took
-    Mat4 hero;        // hero world matrix (feet origin); while a perch state is active, its pose()
-    Vec3 moverVel;    // MoverStandard vf+0x80(m, &v, 0); while a perch state is active, its velocity()
+    Mat4 hero;        // placed hero world matrix (feet origin), after the preceding mover job
+    Vec3 moverVel;    // MoverStandard vf+0x80(m, &v, 0)
     float camTurnX, camTurnY;   // HeroCameraManager vf+0x90 / vf+0x98
     Mat4 cameraMatrix;          // [cache+0x108] vf+0x80
     HostAim* aim;               // [cache+0x118] AimAngleGeneratorLocal

@@ -216,7 +216,8 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
   }
   if (ran < 30 || ran > 40) fail(Kind::Go, ran, "Traversal did not enter Run after stick push");
   if (jump) {
-    if (jumped != 70) fail(Kind::Go, jumped, "Traversal did not jump on the requested frame");
+    // buttons.tbc's Jump slot +0x64 is 0.05 s: ButtonCacheUpdate publishes the press two 30 Hz frames later.
+    if (jumped != 72) fail(Kind::Go, jumped, "Traversal did not respect the recorded Jump binding delay");
   } else {
     if (stopped < 90 || stopped > 135) fail(Kind::Go, stopped, "Traversal did not return to Idle after release");
     if (!(out.pos.z > 1.0f)) fail(Kind::Go, 179, "Traversal Run did not move a metre");
