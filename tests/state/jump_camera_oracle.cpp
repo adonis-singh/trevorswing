@@ -286,7 +286,7 @@ int main(int argc, char** argv) {
         s.f372 = firstDirect;
         s.f1c0 = c.pos;
         s.startY = c.pos.y;
-        s.gravity = -34.61f;
+        s.gravity = 34.6020699f;  // Native Peter OnEnter stores positive downward acceleration.
         s.vy = 58.2468f;
         auto& land = at<predict::TrajectoryResult>(c.proc, 0x108);
         land.step = 0.1875f;
@@ -310,7 +310,7 @@ int main(int argc, char** argv) {
             const Vec3 p = c.ats[0].p;
             c.tgt.r[3] = {p.x, p.y, p.z, 1.0f};
           }
-          s.vy += s.gravity * dt;
+          s.vy -= s.gravity * dt;
         }
       }
     }

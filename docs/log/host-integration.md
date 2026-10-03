@@ -443,3 +443,9 @@ Requested sole harness to reuse existing cam_update/ct_update whole-camera,
 actor and mover boundaries4388..4391 before any new spec/capture. Exact
 callback recording and matching A140/native-dt reference remain unavailable;
 no runtime camera fix or acceptance status is justified by current evidence.
+
+Native Peter OnEnter evidence confirms driver gravity is a positive downward
+acceleration. Corrected only the controlled chain fixture to store actual
+34.6020699 and subtract it from vy;old random inputs unchanged. No native
+callback/host implementation change. Fresh shared check follows this fixture
+correction rather than claiming the prior negative-gravity chain is native.
