@@ -776,6 +776,44 @@ static int windowMetadata(void) {
     puts("COMPLETE");return 0;
 }
 
+// WaitMessage observes new queue bits, not merely a message left after PeekMessage.
+struct MessagePost {DWORD thread;HANDLE go;UINT message;};
+static DWORD WINAPI delayedMessage(void* argument) {
+    struct MessagePost* post=argument;
+    if(WaitForSingleObject(post->go,5000)!=WAIT_OBJECT_0)return 1;
+    Sleep(60);
+    return !PostThreadMessageW(post->thread,post->message,0x12345678,0x87654321);
+}
+static int windowMessages(void) {
+    MSG msg;while(PeekMessageW(&msg,0,0,0,PM_REMOVE)){}
+    const DWORD owner=GetCurrentThreadId();
+    // Both untouched output and native padding are logged; no cross-driver geometry answers.
+    const UINT message=WM_APP+17;
+    if(!PostThreadMessageW(owner,message,0x12345678,0x87654321))return 2;
+    SetLastError(0xdeadbeef);BOOL wake=WaitMessage();DWORD error=GetLastError();
+    printf("MessageWait posted result%d error%lu\n",wake,error);
+    memset(&msg,0xcd,sizeof msg);SetLastError(0xdeadbeef);
+    BOOL found=PeekMessageW(&msg,0,0,0,PM_NOREMOVE);error=GetLastError();
+    printf("MessagePeek noremove found%d error%lu sizeof%u bytes",found,error,(unsigned)sizeof msg);bytes(&msg,sizeof msg);puts("");
+    if(!found||msg.message!=message||msg.hwnd)return 3;
+    // Looking at the existing message clears its newness. A real later post wakes the next wait.
+    struct MessagePost post={owner,CreateEventW(0,FALSE,FALSE,0),message+1};
+    HANDLE worker=CreateThread(0,0,delayedMessage,&post,0,0);if(!worker||!post.go)return 4;
+    SetEvent(post.go);SetLastError(0xdeadbeef);
+    const ULONGLONG begin=GetTickCount64();wake=WaitMessage();error=GetLastError();
+    const ULONGLONG elapsed=GetTickCount64()-begin;
+    printf("MessageWait afterpeek result%d error%lu elapsed%llu\n",wake,error,(unsigned long long)elapsed);
+    for(unsigned i=0;i<3;++i){
+        memset(&msg,0xcd,sizeof msg);SetLastError(0xdeadbeef);
+        found=PeekMessageW(&msg,0,0,0,PM_REMOVE);error=GetLastError();
+        printf("MessagePeek remove%u found%d error%lu bytes",i,found,error);bytes(&msg,sizeof msg);puts("");
+    }
+    if(WaitForSingleObject(worker,5000)!=0)return 5;
+    DWORD workerResult=1;if(!GetExitCodeThread(worker,&workerResult)||workerResult)return 6;
+    CloseHandle(worker);CloseHandle(post.go);
+    puts("COMPLETE");return 0;
+}
+
 static int keyboardLayout(void) {
     const DWORD threads[]={0,GetCurrentThreadId()};
     for(unsigned i=0;i<2;++i){SetLastError(0xdeadbeef);HKL layout=GetKeyboardLayout(threads[i]);
@@ -799,6 +837,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--window-show")) return windowShow();
     if (argc >= 2 && !strcmp(argv[1], "--window-position")) return windowPosition();
     if (argc >= 2 && !strcmp(argv[1], "--keyboard-layout")) return keyboardLayout();
+    if (argc >= 2 && !strcmp(argv[1], "--window-messages")) return windowMessages();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
     if (argc >= 2 && !strcmp(argv[1], "--streamline")) return streamline();
