@@ -370,7 +370,7 @@ public:
         wallHunterFrame();
         promptFrame();
         deliverEvents();
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundChargeReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         if (!(groundLaunchReq_ = groundLaunchCheck()) && !groundSlingReq_) groundJumpCheck();
@@ -381,10 +381,17 @@ public:
         if (!groundLaunchReq_ && !groundSlingReq_ && !groundJumpReq_ && groundWall_ == GroundWall::None &&
             tm().f7d4 > airTun_->stickMin && groundFreeRunCheck())
             groundMountReq_ = !groundJumpReq_ && downNext_ == DownNext::None;
+        // GTA owns ordinary Idle/Run. IdleDriverStance 0x1364060 reads the charge bit written by
+        // IdleDriverPhaseA 0x1364850 on the prior frame; TransitionIdle 0x1103080 selects IdleChargeJump.
+        const bool idleCharge = tm().f7d4 <= airTun_->stickMin && tracker().charge > 0.0001f;
+        groundChargeReq_ = groundChargePrev_ && idleCharge && !groundLaunchReq_ && !groundSlingReq_ &&
+                           !groundJumpReq_ && !groundMountReq_ && groundWall_ == GroundWall::None &&
+                           downNext_ == DownNext::None;
+        groundChargePrev_ = idleCharge;
         // MSM2 enters the requested state and runs it in the same frame: enter() and step() finish this one.
         groundEntry_ =
             groundJumpReq_ || groundLaunchReq_ || groundSlingReq_ || groundMountReq_ || groundWall_ != GroundWall::None ||
-            downNext_ != DownNext::None;
+            downNext_ != DownNext::None || groundChargeReq_;
         if (groundEntry_) return true;
         batchFrame(false);
         dropoff_.issue({xf_, (macro() & 0x14004) != 0, (macro() & 0x10001000) != 0, vel_}, *world_);
@@ -398,6 +405,16 @@ public:
     }
 
     void enter(const Seed& s, World& world) override {
+        if (groundChargeReq_) {
+            groundChargeReq_ = false;
+            placeCamera(s);
+            if (!run_) run_ = std::make_unique<HostRun>(runPath_, anim_, hostMover_, rng_);
+            if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
+            ground_->reset();
+            move_ = Move::Ground;
+            // step() enters through TransitionIdle with the live tracker; no reset of charge or input clocks.
+            return;
+        }
         if (groundSlingReq_) {
             groundSlingReq_ = false;
             placeCamera(s);
@@ -545,6 +562,7 @@ public:
         dropoff_.reset(xf_);
         air_.reset();
         nativeGround_ = false;
+        groundChargeReq_ = groundChargePrev_ = false;
         if (ground_) ground_->reset();
         zip_.reset();
         zip_.hands(s.zipHands);
@@ -4154,6 +4172,9 @@ private:
             xf_ = hostMover_.actor;
             forward_ = pedForward(xf_);
             disp_ = moverFull().queued - pos_;
+            // Phase 1 borrows only charged Idle. Its native exit to Idle/Run restores GTA locomotion.
+            if (!nativeGround_ && (ground_->state() == HostGround::State::Idle ||
+                                   ground_->state() == HostGround::State::Run)) grounded_ = true;
             return;
         }
         onGround_ = false;
@@ -4518,6 +4539,7 @@ private:
     bool grounded_ = false, steep_ = false, landReq_ = false;
     bool onGround_ = false;  // ground() or standalone Idle/Run: ground macro and transition queries
     bool nativeGround_ = false;
+    bool groundChargeReq_ = false, groundChargePrev_ = false;
     std::unique_ptr<HostRun> run_;
     std::unique_ptr<HostGround> ground_;
     NativeGroundHost nativeGroundHost_;

@@ -285,6 +285,61 @@ void chargeScenario(const char* tuning, const char* graph) {
   std::printf("ground_charge: charged Idle %d (%d crouch-loop frames), jump %d, height %.2f m, landing %d, Idle %d\n",
               charged, crouchFrames, jumped, maxHeight, landed, settled);
 }
+
+// Phase 1 follows Host::tick: observe GTA ground, then enter/step only when ground() requests ownership.
+void gtaChargeScenario(const char* tuning, const char* graph, bool cancel) {
+  Floor floor;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 50.0f, 0.0f, 0.0f};
+  Observed observed{seed.pos, seed.vel};
+  bool active = false, first = true;
+  int charged = -1, jumped = -1, returned = -1, crouch = 0, entries = 0;
+  float maxHeight = 0;
+  for (int f = 0; f < 420; ++f) {
+    Pad pad;
+    pad.rt = f >= 30 && f < (cancel ? 80 : 184) ? 1.0f : 0.0f;
+    if (f >= 40 && f < (cancel ? 80 : 180)) pad.buttons = Pad::A;
+    if (cancel && f == 80) pad.buttons = Pad::B;
+    if (!active) {
+      seed.pos = observed.pos;
+      seed.vel = observed.vel;
+      if (traversal->ground(first, 1.0f / 30.0f, pad, seed, floor)) {
+        if (f < 40 || returned >= 0) fail(Kind::Stand, f, "GTA ground unexpectedly taken over");
+        anim.reset(); // Host::enter resets graph instances, while retaining the ground request/tracker.
+        traversal->enter(seed, floor);
+        active = true;
+        ++entries;
+      }
+      first = false;
+    }
+    if (!active) continue;
+    const Output out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    observed = {out.pos, out.vel};
+    maxHeight = std::fmax(maxHeight, out.pos.y - kPedOrigin);
+    if (!(out.up.y > 0.999f)) fail(Kind::Stand, f, "GTA charged jump tilts the actor");
+    const ClipPlay clip = anim.current(); // Every shown native class must also exist in the GTA bake.
+    if (clip.clips[0].empty()) fail(Kind::Stand, f, "GTA charge lacks a playable clip");
+    if (std::strcmp(out.state, "idle_charge_jump") == 0) {
+      if (charged < 0) charged = f;
+      if (anim.heroGraph().Current(0)->cls->hash() == 0x966648f2) ++crouch;
+      if (std::fabs(out.pos.y - kPedOrigin) >= 0.01f) fail(Kind::Stand, f, "GTA charge left floor");
+    }
+    if (std::strcmp(out.state, "jump") == 0 && jumped < 0) jumped = f;
+    if (out.grounded || out.cancelled) {
+      if (out.cancelled != cancel) fail(Kind::Stand, f, "wrong GTA handback reason");
+      returned = f;
+      active = false;
+      first = true;
+      observed.vel = {}; // Subsequent stationary GTA observations, not traversal motion.
+    }
+  }
+  if (charged != 42 || entries != 1 || active) fail(Kind::Stand, charged, "GTA charge entry timing/ownership");
+  if (cancel ? (returned != 80 || jumped >= 0) : (jumped != 180 || returned <= jumped || !crouch || maxHeight < 20))
+    fail(Kind::Stand, returned, "GTA charge release/cancel/landing sequence");
+  std::printf("gta_charge: cancel%d entry%d loop%d jump%d handback%d height%.2f\n",
+              cancel, charged, crouch, jumped, returned, maxHeight);
+}
 #endif
 
 void landingScenario(const char* tuning, const char* buttons, const char* graph, const char* moverTuning,
@@ -451,6 +506,8 @@ int main(int argc, char** argv) {
     traversalScenario(argv[5], argv[3], false);
     traversalScenario(argv[5], argv[3], true);
     chargeScenario(argv[5], argv[3]);
+    gtaChargeScenario(argv[5], argv[3], false);
+    gtaChargeScenario(argv[5], argv[3], true);
   }
 #endif
   return 0;

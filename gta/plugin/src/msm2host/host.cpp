@@ -195,7 +195,7 @@ void Host::exit(const char* why) {
     cam_ = 0;
     cross_.reset();
     clips_.ped = p;
-    if (grounded) anim_.land();
+    if (grounded && last_.out.anim.move != Move::Ground) anim_.land();
     else anim_.stop();
     active_ = false;
     rtPrev_ = 1;
