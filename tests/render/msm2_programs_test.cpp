@@ -67,6 +67,13 @@ int main(int argc,char** argv) {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
   if(argc==3&&std::string(argv[1])=="--exe")return exe(install,argv[2]);
   const msm2::assets::Archives a(install);
+  if(argc==4&&std::string(argv[1])=="--graph-lighting") {
+    const auto actual=msm2::programs::GraphLightingProgram(a,argv[2]),expected=read(argv[3]);
+    if(actual!=expected)throw std::runtime_error("native graph compute descriptor differs from independent DXIL");
+    const auto translated=msm2::programs::Translate(actual);
+    if(translated.size()<5||translated[0]!=0x07230203)throw std::runtime_error("native graph compute translation failed");
+    std::printf("native graph lighting: %zu independent DXIL bytes/0, translation PASS\n",actual.size());return 0;
+  }
   const msm2::assets::Dag dag(install);
   std::map<std::string, std::set<std::string>> graphLooks;
   std::map<std::string, std::string> materialGraph;
@@ -113,6 +120,13 @@ int main(int argc,char** argv) {
   size_t translated = 0, gbuffer = 0;
   for (const auto& [graph, users] : graphLooks) {
     std::string filled;
+    const auto lighting=msm2::programs::GraphLightingProgram(a,graph);
+    if(!lighting.empty()) {
+      const auto spv=msm2::programs::Translate(lighting);
+      if(msm2::programs::CachedTranslate(cache,lighting)!=spv)
+        throw std::runtime_error("cached graph lighting differs: "+graph);
+      filled+=" lighting-cs";++translated;
+    }
     for (const auto& [slot, name] : slots) {
       if (!msm2::programs::HasProgram(a, graph, slot)) continue;
       const std::vector<uint8_t> dxil = msm2::programs::GraphProgram(a, graph, slot);

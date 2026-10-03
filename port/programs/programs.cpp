@@ -91,6 +91,21 @@ std::vector<uint8_t> GraphProgram(const assets::Archives& a, std::string_view gr
   return IgshDxil(d.Section(0xBBFC8900), At<uint32_t>(slots, 24 * size_t(slot) + 20));
 }
 
+std::vector<uint8_t> GraphLightingProgram(const assets::Archives& a, std::string_view graph) {
+  const auto bytes=a.Extract(graph);
+  const assets::Dat1 data(bytes);
+  for(uint32_t tag:{0x2427efc4u,0x6b98165fu,0x3974047du}) {
+    const auto descriptor=data.Find(tag);
+    if(descriptor.empty())continue;
+    if(descriptor.size()!=24)Fail("graph lighting descriptor size",graph);
+    if(!At<uint32_t>(descriptor,12))return {};
+    // The native optional precompiled table is an optimization of this embedded program.
+    // Consume the installed graph's own DXIL, including hashes absent from that table (e.g. webline 1733eef1).
+    return IgshDxil(data.Section(0xbbfc8900),At<uint32_t>(descriptor,20));
+  }
+  return {};
+}
+
 namespace {
 struct ExeTable {
   uintmax_t bytes=0;

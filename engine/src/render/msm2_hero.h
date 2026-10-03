@@ -164,6 +164,7 @@ struct Msm2Hero {
         std::string path;
         msm2::assets::Material data;
         std::vector<uint32_t> vs, ps;
+        std::vector<uint32_t> lighting; // original graph +80 compute program; empty is native generic Uber
         std::vector<msm2::assets::Texture> textures;  // parallel to data.slots
     };
     struct Part {
@@ -184,7 +185,7 @@ struct Msm2Hero {
 class Msm2MaterialLoader {
     const msm2::assets::Archives& archives_;
     std::string cache_;
-    std::map<std::string,std::pair<std::vector<uint32_t>,std::vector<uint32_t>>> programs_;
+    std::map<std::string,std::array<std::vector<uint32_t>,3>> programs_;
 public:
     Msm2MaterialLoader(const msm2::assets::Archives& archives,std::string cache)
         :archives_(archives),cache_(std::move(cache)) {}

@@ -806,10 +806,12 @@ Msm2Hero::Material Msm2MaterialLoader::load(const std::string& path) {
        msm2::programs::HasProgram(archives_,m.data.graph,Slot::GBufferPs)) {
         auto [it,fresh]=programs_.try_emplace(m.data.graph);
         if(fresh) {
-            it->second.first=msm2::programs::CachedTranslate(cache_,msm2::programs::GraphProgram(archives_,m.data.graph,Slot::GBufferVs));
-            it->second.second=msm2::programs::CachedTranslate(cache_,msm2::programs::GraphProgram(archives_,m.data.graph,Slot::GBufferPs));
+            it->second[0]=msm2::programs::CachedTranslate(cache_,msm2::programs::GraphProgram(archives_,m.data.graph,Slot::GBufferVs));
+            it->second[1]=msm2::programs::CachedTranslate(cache_,msm2::programs::GraphProgram(archives_,m.data.graph,Slot::GBufferPs));
+            const auto lighting=msm2::programs::GraphLightingProgram(archives_,m.data.graph);
+            if(!lighting.empty())it->second[2]=msm2::programs::CachedTranslate(cache_,lighting);
         }
-        m.vs=it->second.first;m.ps=it->second.second;
+        m.vs=it->second[0];m.ps=it->second[1];m.lighting=it->second[2];
         for(const auto& slot:m.data.slots)m.textures.push_back(msm2::assets::LoadTexture(archives_,slot.texture));
     }
     return m;
