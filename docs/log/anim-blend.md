@@ -1607,3 +1607,7 @@ or tolerance change. Shared Linux/Windows and host/facing regression pending, no
 The retained Graph bundle merged27f65c061; scratch retained-pose replay keeps explicit unsupported event
 coverage. Immutable fresh AirDodge308/308 and repaired Swing616/624 remain unchanged; eight Swing pose
 failures are separate from phase-only clocks. Logs retained-graph/phase-{air_dodge,swing-ray-position}.log.
+
+Lead ACK01:35 also transferred only wallcrawl clipSoFar and launch GraphRootPose cache reads. Both now
+consume native5b0; crawl empty-layer identity and launch layer0 required-instance exception remain intact.
+No other crawl/launch state or scheduling changes. Final shared build/regression follows this second commit.

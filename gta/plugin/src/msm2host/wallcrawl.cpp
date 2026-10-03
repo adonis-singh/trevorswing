@@ -301,11 +301,11 @@ struct Core {
         if (!c) return {{0, 0, 0, 1}, {0, 0, 0}};
         return anim.frameRoot(*c);
     }
-    // Graph +0x5b0: root motion of the current clip from its start to now.
+    // Graph +0x5b0: the latest native advance's marked-subtree root-from-start cache.
     wc::RootMotion clipSoFar() const {
         const ag::Instance* c = graph.Current(0);
         if (!c) return {0, {}, {0, 0, 0, 1}, {0, 0, 0}};
-        return toRoot(anim.rootMotion(*c, 0.0f, c->Time()));
+        return toRoot(anim.rootFromStart());
     }
     bool graphA8() { return graph.NearEnd(0.0f, 0); }
     // 0x28cc530: layer 0's root speed, the length of its clip's root translation over [0, duration - 1e-4] divided

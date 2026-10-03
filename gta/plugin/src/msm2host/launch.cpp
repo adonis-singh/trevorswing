@@ -695,10 +695,10 @@ struct HostLaunch::Impl {
         }
         // 0x28ccad0: the graph +0x628 cache of 0x28cbe50 over [0, 1e6] for layer 0's current instance.
         Quat LayerRootQuat() override { return ClipRootDelta().q; }
-        // Graph +0x5b0 record: layer 0's root motion from its clip start to now.
+        // Graph +0x5b0: the latest native advance's marked-subtree root-from-start cache.
         void GraphRootPose(Quat* q, Vec3* t) override {
-            const ag::Instance& in = layer0();
-            const ag::Graph::RootPose r = m.anim.rootMotion(in, 0.0f, in.Time());
+            (void)layer0();  // retain the required layer-0 instance guard
+            const ag::Graph::RootPose r = m.anim.rootFromStart();
             *q = r.q;
             *t = r.t;
         }
