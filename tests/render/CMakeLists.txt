@@ -42,3 +42,9 @@ add_executable(msm2_subset_oracle msm2_subset_oracle.cpp ${CMAKE_SOURCE_DIR}/tes
 target_include_directories(msm2_subset_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
 target_link_libraries(msm2_subset_oracle PRIVATE tse_render)
 add_test(NAME msm2_subset_oracle COMMAND msm2_subset_oracle)
+
+add_executable(msm2_hero_test msm2_hero_test.cpp)
+target_include_directories(msm2_hero_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
+target_include_directories(msm2_hero_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)
+target_link_libraries(msm2_hero_test PRIVATE tse_render)
+add_test(NAME msm2_hero_test COMMAND msm2_hero_test)
