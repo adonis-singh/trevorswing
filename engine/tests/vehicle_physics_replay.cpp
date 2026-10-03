@@ -84,11 +84,16 @@ using namespace gd;
 using namespace gd::run;
 
 std::vector<uint64_t> g_port_jobs;  // integrator jobs the translation submitted
+std::optional<uint32_t> g_port_result;
+// Actual callback return ABI: driving signal vf118 is AL, post vfB0 is EAX.
+const std::map<uint64_t, uint32_t> kReturnMasks={{0x16e0140,0xff},{0x16d5c20,0xff},{0x16df240,0xffffffff},{0x16d5ba0,0xffffffff}};
 
 using Port = void (*)(uint64_t rsp, const ts::Regs& r, uint64_t arg5);
 const std::map<uint64_t, Port> kPorts = {
-    {0x16df240, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::drivingAAPost(rsp, r.rcx); }},
-    {0x16d5ba0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::drivingADPost(rsp, r.rcx); }},
+    {0x16e0140, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingAASignals(rsp, r.rcx); }},
+    {0x16d5c20, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingADSignals(rsp, r.rcx); }},
+    {0x16df240, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingAAPost(rsp, r.rcx); }},
+    {0x16d5ba0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::drivingADPost(rsp, r.rcx); }},
     {0xddd700,
      [](uint64_t rsp, const ts::Regs& r, uint64_t arg5) {
        float dt5;
@@ -926,12 +931,14 @@ int main(int argc, char** argv) {
     g_steps.clear();
     g_icalls_call.clear();
     g_prev = 0;
+    uint64_t original_return=0;
     Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(rva), trace_out != nullptr, 0, call_stack(c)};
     for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
     a.arg5 = call_arg5(c, a.rsp);
     if (!faulted) {
       setitimer(ITIMER_REAL, &watchdog, nullptr);
       invoke(&a);
+      original_return=g_call_result;
       prepare_jobs(c);
       for (uint64_t j : g_jobs) {
         Args job = {j, 0, 0, 0, {}, g_exe.va(0xf27cf0), 0, 0, a.rsp - kJobStack};
@@ -980,6 +987,8 @@ int main(int argc, char** argv) {
       }
     }
     icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
+    if(kReturnMasks.count(rva))
+      vs_rec.eq_u32(original_return & kReturnMasks.at(rva), c.post_regs().rax & kReturnMasks.at(rva), "return", c.frame);
     size_t post_i = 0;
     for (auto* post : memory_dumps(*c.post)) {
       size_t pi = post_i++;
@@ -1038,6 +1047,7 @@ int main(int argc, char** argv) {
         g_extra.push_back({lo, hi});
       }
       g_port_jobs.clear();
+      g_port_result.reset();
       reset_arena();
       crtRandSeed = seed_before;
       std::memcpy(g_tls_block, tls_before.data(), tls_before.size());
@@ -1072,6 +1082,8 @@ int main(int argc, char** argv) {
           break;
         }
       }
+      if(kReturnMasks.count(rva))
+        vs_port.eq_u32(g_port_result.has_value() && *g_port_result == (original_return & kReturnMasks.at(rva)), 1, "return", c.frame);
       vs_port.eq_u32(same, 1, "memory", c.frame);
       if (!unreached && !port_faulted) {
         vs_port.eq_u32(g_port_jobs == g_jobs, 1, "jobs", c.frame);

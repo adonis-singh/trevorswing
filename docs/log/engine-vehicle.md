@@ -355,3 +355,16 @@ exits the game.
   full fresh AA/AD post native1992/0 and port/original5976/0 (whole memory/jobs/rand).
   Pinned path retained in driving-shared-build.txt and driving-shared-check.log. Return
   values are covered by the independent oracle; generic replay compares memory, not returns.
+
+## 10-03 15:34 Driving signal translation
+
+- Native AA16e0140/AD16d5c20 traces over the fresh full driving capture:1578/67 executed
+  instructions,42 combined functions ported. Same external-control-module query701cb0 binding
+  as vehicle physics/gta_dump.h; task calls themselves and MoVE get/set helpers run translated.
+  Unobserved instructions/indirect targets fail explicitly. Regeneration traces retained in
+  data/engine/vehicles/exec/exec_{16e0140,16d5c20}.txt; no additional live game needed.
+- Added native RAX capture to the shared dump invocation and driving ABI return comparison:
+  signal returnsAL, post returnsEAX. Fresh recorded AA signal return996/0 despite its retained
+  996 stale-state task mismatches; translation/native3984 checks/0 (all memory, return, jobs,
+  rand). ADsignal native1990/0, translation/native3980/0. Development replay linked published
+  c46f1951 libs plus owned source; shared head replay follows queue. No native runtime/Feel claim.

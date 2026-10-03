@@ -364,7 +364,7 @@ struct Args {
   uint8_t xmm[4][16];
   uint64_t fn, trace, arg5, rsp;  // rsp: the callee's entry rsp (its return address slot)
 };
-inline uint64_t g_host_rsp = 0, g_call_target = 0;
+inline uint64_t g_host_rsp = 0, g_call_target = 0, g_call_result = 0;
 
 // ms_abi call of a->fn with the argument registers, arg5 at [rsp+0x28], and every other register zero, as a
 // translation's entry starts (Cpu c{}); with a->trace, EFLAGS.TF is set across the call.
@@ -373,8 +373,8 @@ __attribute__((noinline)) inline void invoke(Args* a) {
   asm volatile(
       "push %%rbx\n"
       "push %%rbp\n"
-      "mov %%rsp, %1\n"
-      "mov %0, %%rbx\n"
+      "mov %%rsp, %2\n"
+      "mov %1, %%rbx\n"
       "vzeroall\n"
       "movdqu 0x20(%%rbx), %%xmm0\n"
       "movdqu 0x30(%%rbx), %%xmm1\n"
@@ -405,14 +405,15 @@ __attribute__((noinline)) inline void invoke(Args* a) {
       "xor %%r13d, %%r13d\n"
       "xor %%r14d, %%r14d\n"
       "xor %%r15d, %%r15d\n"
-      "call *%2\n"
+      "call *%3\n"
+      "mov %%rax, %0\n"
       "pushfq\n"
       "andq $-0x101, (%%rsp)\n"
       "popfq\n"
-      "mov %1, %%rsp\n"
+      "mov %2, %%rsp\n"
       "pop %%rbp\n"
       "pop %%rbx\n"
-      :
+      : "=m"(g_call_result)
       : "r"(a), "m"(g_host_rsp), "m"(g_call_target)
       : "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "xmm0", "xmm1",
         "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",

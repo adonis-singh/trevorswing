@@ -6,4 +6,7 @@ namespace tse::veh {
 // Caller-owned stack at entry rsp, as the vehicle physics translations. All task/vehicle bytes are native layouts.
 uint32_t drivingAAPost(uint64_t rsp, uint64_t task);  // 16df240, vf+b0: clear task+274 bit5
 uint32_t drivingADPost(uint64_t rsp, uint64_t task);  // 16d5ba0, vf+b0: vehicle+ca0 seat membership
+// vf+118 signal paths observed in driving-task-clock-1003; unobserved branches/targets fail explicitly.
+uint8_t drivingAASignals(uint64_t rsp, uint64_t task);  // 16e0140
+uint8_t drivingADSignals(uint64_t rsp, uint64_t task);  // 16d5c20
 }  // namespace tse::veh
