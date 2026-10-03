@@ -84,6 +84,7 @@ int main(int argc, char** argv) {
         while (const auto event = PlatformWindow::pollEvent())
             if (event->kind == WindowEventKind::Quit ||
                 (event->kind == WindowEventKind::Close && event->window == window.handle())) quit = true;
+        live.inputAllowed(window.state().keyboardFocus);
         mh::Pad pad = live.read();
         if (pad.buttons & mh::Pad::Back) quit = true;
         const bool menuWasOpen = menu.open();
