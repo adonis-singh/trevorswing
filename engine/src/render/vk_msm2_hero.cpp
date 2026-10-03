@@ -1,0 +1,110 @@
+#include "vk_msm2_hero.h"
+
+#include <cstring>
+#include <stdexcept>
+
+namespace tse::vk {
+namespace {
+VkFormat format(uint32_t dxgi) {
+    switch (dxgi) {
+        case 2: return VK_FORMAT_R32G32B32A32_SFLOAT;
+        case 10: return VK_FORMAT_R16G16B16A16_SFLOAT;
+        case 16: return VK_FORMAT_R32G32_SFLOAT;
+        case 28: return VK_FORMAT_R8G8B8A8_UNORM;
+        case 29: return VK_FORMAT_R8G8B8A8_SRGB;
+        case 34: return VK_FORMAT_R16G16_SFLOAT;
+        case 41: return VK_FORMAT_R32_SFLOAT;
+        case 49: return VK_FORMAT_R8G8_UNORM;
+        case 54: return VK_FORMAT_R16_SFLOAT;
+        case 61: return VK_FORMAT_R8_UNORM;
+        case 71: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+        case 72: return VK_FORMAT_BC1_RGBA_SRGB_BLOCK;
+        case 80: return VK_FORMAT_BC4_UNORM_BLOCK;
+        case 83: return VK_FORMAT_BC5_UNORM_BLOCK;
+        case 95: return VK_FORMAT_BC6H_UFLOAT_BLOCK;
+        case 98: return VK_FORMAT_BC7_UNORM_BLOCK;
+        case 99: return VK_FORMAT_BC7_SRGB_BLOCK;
+        default: throw std::runtime_error("MSM2 hero texture DXGI " + std::to_string(dxgi));
+    }
+}
+}
+
+void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& m, std::span<const Msm2Matrix> matrices) {
+    if (m.skinRecords.empty()) return;
+    if (matrices.empty()) throw std::runtime_error("MSM2 hero skin has no matrices");
+    std::vector<uint32_t> words(matrices.size() * 16);
+    std::memcpy(words.data(), matrices.data(), words.size() * 4);
+    using K = Programs::BufferKind;
+    Programs::Resources r;
+    r.buffers = {{{1, 97}, K::UniformTexel, &m.raw}, {{1, 101}, K::UniformTexel, &m.subsets},
+                 {{1, 0}, K::UniformTexel, &words}, {{1, 1}, K::UniformTexel, &m.skin},
+                 {{1, 2}, K::UniformTexel, &m.skinRecords},
+                 {{5, 0}, K::StorageTexel, &m.vertices, VK_FORMAT_R32G32B32A32_UINT}};
+    gpu.compute(program, uint32_t(m.skinRecords.size() / 8), r);
+}
+
+void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, HeroFrame& frame,
+                  HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex) {
+    if (mat.vs.empty() || mat.ps.empty()) throw std::runtime_error("MSM2 hero material has no G-buffer pass: " + mat.path);
+    if (frame.materials.size() < 24 * size_t(materialIndex + 1) || frame.objects.size() < 32 * size_t(objectIndex + 1) ||
+        frame.dynamics.size() < 12 * size_t(objectIndex + 1)) throw std::runtime_error("MSM2 hero scene records missing");
+    // MatDrawCB entry 0, MultiCustomMaterialCB, and BindlessDescriptorHeapCB (same graph texture/sampler units).
+    std::vector<uint32_t> draw{0, objectIndex, materialIndex << 18, 0, 0, 0, 0, 0};
+    std::vector<uint32_t> constants(std::max<size_t>(516, (mat.data.constants.size() + 3) & ~size_t(3)));
+    std::memcpy(constants.data(), mat.data.constants.data(), mat.data.constants.size() * 4);
+    std::vector<uint32_t> heap(24);
+    for (uint32_t i = 0; i < 32; ++i) heap[i / 2] |= i << (16 * (i % 2));
+    for (uint32_t i = 0; i < 16; ++i) heap[16 + i / 2] |= i << (16 * (i % 2));
+    using K = Programs::BufferKind;
+    Programs::Resources r = frame.globals;
+    r.buffers.insert(r.buffers.end(), {{{0, 1}, K::Uniform, &draw}, {{0, 13}, K::Uniform, &constants}, {{0, 15}, K::Uniform, &heap},
+                                     {{1, 78}, K::UniformTexel, &m.vertices, VK_FORMAT_A2B10G10R10_UNORM_PACK32},
+                                     {{1, 79}, K::UniformTexel, &m.vertices, VK_FORMAT_R16G16B16A16_SINT},
+                                     {{1, 94}, K::UniformTexel, &m.vertices, VK_FORMAT_R16G16B16A16_SINT},
+                                     {{1, 97}, K::UniformTexel, &m.raw}, {{1, 101}, K::UniformTexel, &m.subsets},
+                                     {{1, 102}, K::UniformTexel, &frame.materials}, {{1, 103}, K::UniformTexel, &frame.objects},
+                                     {{1, 104}, K::UniformTexel, &frame.dynamics}});
+    for (size_t i = 0; i < mat.data.slots.size(); ++i) {
+        const auto& tex = mat.textures.at(i);
+        r.images.push_back({{2, 0, mat.data.slots[i].unit}, format(tex.dxgiFormat), VK_IMAGE_VIEW_TYPE_2D_ARRAY,
+                            tex.width, tex.height, 1, tex.layers, tex.mips, &tex.data});
+    }
+    for (uint32_t i = 0; i < 16; ++i) {
+        Programs::Sampler s{{3, i}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR,
+                            VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_COMPARE_OP_NEVER, i % 2 ? 8.f : 0.f};
+        if (i == 0) s.filter = VK_FILTER_NEAREST, s.mipmap = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+                    s.address = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, s.anisotropy = 0;
+        if (i == 2) s.address = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, s.anisotropy = 1;
+        if (i == 3) s.anisotropy = 0;
+        r.samplers.push_back(s);
+        s.at = {4, 0, i};
+        r.samplers.push_back(s);
+    }
+    const VkFormat formats[] = {VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32G32_UINT,
+                                 VK_FORMAT_R32G32_UINT, VK_FORMAT_R32_UINT};
+    Programs::Draw d{&mat.vs, &mat.ps, 0, frame.width, frame.height, {}, &m.indices, &targets.depth};
+    for (size_t i = 0; i < 5; ++i) d.targets.push_back({formats[i], &targets.colour[i],
+                                                    targets.colour[i].empty() ? nullptr : &targets.colour[i]});
+    gpu.draw(d, r);
+}
+
+uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets) {
+    targets = {};
+    if (frame.skinMatrices.size() != hero.parts.size()) throw std::runtime_error("MSM2 hero part pose count differs");
+    uint32_t drawn = 0, materialBase = 0;
+    for (size_t p = 0; p < hero.parts.size(); ++p) {
+        auto& part = hero.parts[p];
+        if (frame.skinMatrices[p].size() != part.model.joints.size()) throw std::runtime_error("MSM2 hero model joint count differs");
+        for (size_t i = 0; i < part.meshes.size(); ++i) {
+            const uint32_t material = part.model.meshes[i].material;
+            if (part.materials[material].vs.empty()) continue;
+            skinHeroMesh(gpu, skinProgram, part.meshes[i], frame.skinMatrices[p]);
+            drawHeroMesh(gpu, part.meshes[i], part.materials[material], frame, targets, materialBase + material);
+            ++drawn;
+        }
+        materialBase += uint32_t(part.materials.size());
+    }
+    return drawn;
+}
+
+}  // namespace tse::vk

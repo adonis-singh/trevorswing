@@ -1,0 +1,120 @@
+// Runtime hero records: indexed G-buffer draws vs independently expanded triangle lists, with MSM2's own graph
+// programs, material textures and skinning DXIL. Six camera/skin transforms; colour and depth must match word for
+// word, exercising preservation between meshes. Optional output dir writes diagnostic (unlit G-buffer) PNGs.
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <numeric>
+
+#include "msm2/programs.h"
+#include "vk_msm2_hero.h"
+#include "stb_image_write.h"
+
+using namespace tse;
+using namespace tse::vk;
+namespace {
+uint32_t bits(float f) { return std::bit_cast<uint32_t>(f); }
+void save(const HeroTargets& t, uint32_t width, uint32_t height, const std::string& path) {
+    // GBuffer1.x stores 8-bit RGB and sheen (MSM2's suit graph PS); display its linear RGB as sRGB.
+    std::vector<uint8_t> rgb(size_t(width) * height * 3);
+    for (size_t p = 0; p < size_t(width) * height; ++p) {
+        const uint32_t c = t.colour[3][2 * p];
+        for (uint32_t k = 0; k < 3; ++k) {
+            const float x = float((c >> (8 * k)) & 255) / 255;
+            const float srgb = x <= 0.0031308f ? x * 12.92f : 1.055f * std::pow(x, 1 / 2.4f) - 0.055f;
+            rgb[p * 3 + k] = uint8_t(std::clamp(std::lround(srgb * 255), 0l, 255l));
+        }
+    }
+    if (!stbi_write_png(path.c_str(), int(width), int(height), 3, rgb.data(), int(width * 3))) throw std::runtime_error("PNG write");
+}
+}
+int main(int argc, char** argv) {
+    const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
+    const msm2::assets::Archives archives(install);
+    const std::string cache = "msm2_hero_programs_cache";
+    msm2::SuitLook look;
+    look.parts.push_back({"kTypeBareTorsoAndArms", "characters/hero/hero_spiderman/hero_spiderman_body.model"});
+    Msm2Hero hero(archives, look, cache);
+    const auto skin = msm2::programs::CachedTranslate(cache, msm2::programs::ExeProgram(install, "CS_ModelSkinning"));
+    Programs gpu;
+    constexpr uint32_t width = 256, height = 384;
+    std::vector<uint32_t> vp(152), world(296), volumes(1024);
+    vp[0] = vp[5] = vp[15] = bits(1);
+    vp[10] = bits(-1), vp[13] = bits(0.9f), vp[14] = bits(3);
+    vp[16] = bits(3), vp[21] = bits(-2), vp[26] = bits(-1000 / 999.95f), vp[27] = bits(-1);
+    vp[30] = bits(-0.05f * 1000 / 999.95f);
+    std::copy(vp.begin() + 16, vp.begin() + 32, vp.begin() + 32);
+    std::copy(vp.begin(), vp.begin() + 16, vp.begin() + 48);
+    vp[111] = bits(1e6f), vp[115] = 1u << 20;
+    vp[124] = bits(2 / 3.f), vp[125] = bits(-1), vp[126] = bits(-1 / 3.f), vp[127] = bits(0.5f), vp[128] = bits(1);
+    vp[132] = bits(float(width)), vp[133] = bits(float(height)), vp[136] = bits(1.f / width), vp[137] = bits(1.f / height);
+    vp[140] = bits(0.05f), vp[141] = bits(1000);
+    world[1] = bits(1), world[8] = bits(1), world[9] = bits(1), world[230] = bits(1), world[257] = bits(0.18f);
+    std::vector<uint8_t> noise(128 * 128 * 128 * 4), flags(16 * 16 * 4);
+    for (size_t i = 0; i < noise.size(); i += 4) { const uint32_t u = bits(0.5f); std::memcpy(noise.data() + i, &u, 4); }
+    HeroFrame frame{width, height, {}, {}, {}, {}, {}};
+    using K = Programs::BufferKind;
+    frame.globals.buffers = {{{0, 0}, K::Uniform, &vp}, {{0, 6}, K::Uniform, &world}, {{0, 7}, K::Uniform, &volumes}};
+    frame.globals.images = {{{1, 107}, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 128, 128, 1, 128, 1, &noise},
+                           {{1, 81}, VK_FORMAT_R32_UINT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 16, 16, 1, 1, 1, &flags}};
+    frame.materials.resize(hero.parts[0].materials.size() * 24);
+    for (size_t i = 0; i < hero.parts[0].materials.size(); ++i) frame.materials[i * 24] = 0x3c00;
+    frame.objects.resize(32), frame.dynamics.resize(12);
+    frame.objects[0] = frame.objects[5] = frame.objects[10] = bits(1);
+    frame.objects[12] = frame.objects[13] = frame.objects[14] = bits(1);
+    frame.objects[16] = 0x3c00, frame.objects[27] = 2u << 2;
+    frame.dynamics[0] = frame.dynamics[5] = frame.dynamics[10] = bits(1);
+    frame.skinMatrices.resize(1);
+    frame.skinMatrices[0].resize(hero.parts[0].model.joints.size());
+    int failures = 0;
+    for (int f = 0; f < 6; ++f) {
+        const float angle = -0.5f + 0.2f * f, c = std::cos(angle), s = std::sin(angle);
+        for (auto& m : frame.skinMatrices[0]) m = {c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1};
+        HeroTargets actual, expected;
+        const uint32_t drawn = drawHero(gpu, skin, hero, frame, actual);
+        // Expand posed positions/normal/tangent/UV0 and each extra stream in the original triangle order. Separate
+        // chunks keep local indices in u16; neither the original index array nor its vertex sharing survives.
+        const auto& part = hero.parts[0];
+        for (size_t mesh = 0; mesh < part.meshes.size(); ++mesh) {
+            const auto& input = part.model.meshes[mesh];
+            const auto& posed = part.meshes[mesh];
+            const auto& mat = part.materials[input.material];
+            if (mat.vs.empty()) continue;
+            for (size_t first = 0; first < input.idx.size(); first += 60000) {
+                const size_t count = std::min<size_t>(60000, input.idx.size() - first);
+                auto expanded = input;
+                expanded.skin.clear(), expanded.skinClusters = 0;
+                expanded.verts.resize(count * 16), expanded.idx.resize(count);
+                std::iota(expanded.idx.begin(), expanded.idx.end(), uint16_t(0));
+                for (size_t stream = 0; stream < 2; ++stream) expanded.uv[stream].resize(count * input.uv[stream].size() / (input.verts.size() / 16));
+                for (size_t i = 0; i < count; ++i) {
+                    const uint16_t v = input.idx[first + i];
+                    std::memcpy(expanded.verts.data() + i * 16, posed.vertices.data() + v * 4, 16);
+                    for (size_t stream = 0; stream < 2; ++stream) {
+                        const size_t stride = input.uv[stream].size() / (input.verts.size() / 16);
+                        for (size_t j = 0; j < stride; ++j) expanded.uv[stream][i * stride + j] = input.uv[stream][v * stride + j];
+                    }
+                }
+                Msm2Mesh data(expanded);
+                drawHeroMesh(gpu, data, mat, frame, expected, input.material);
+            }
+        }
+        size_t covered = 0, different = 0;
+        for (size_t p = 0; p < size_t(width) * height; ++p) covered += actual.colour[2][p * 2 + 1] != 0;
+        for (size_t t = 0; t < 5; ++t)
+            for (size_t w = 0; w < actual.colour[t].size(); ++w) different += actual.colour[t][w] != expected.colour[t][w];
+        for (size_t w = 0; w < actual.depth.size(); ++w) different += actual.depth[w] != expected.depth[w];
+        std::printf("frame %d: %u drawn meshes, %zu covered pixels, %zu differing words\n", f, drawn, covered, different);
+        failures += different != 0 || covered < 1000 || drawn == 0;
+        if (argc > 1 && !failures) {
+            std::filesystem::create_directories(argv[1]);
+            save(actual, width, height, std::string(argv[1]) + "/frame" + std::to_string(f) + ".png");
+        }
+    }
+    std::printf(failures ? "FAIL\n" : "PASS\n");
+    return failures ? 1 : 0;
+}
