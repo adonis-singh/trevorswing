@@ -892,3 +892,17 @@ testset.1003-0354 sessions,266 tests/8512 jobs in13648s.244 differential tests p
 seven fail (118 session results);20,381,008,411 checks/29,650 mismatches. Animation/legacy schema/Zip
 failures remain recorded; unchanged once-oracles skipped. AirTrick15577/0 and SwingKick17079/0 pass
 whole32. Table/logs data/scratch/testset-verify/112749e; details docs/log/testset-verify.md. No Feel claim.
+
+
+## 2026-10-03 19:24 — standalone native character feed (lead)
+
+Shared4830bea44 removes Game's GTA clip adapter/PedModel; native current/prior
+poses,actual actor placement,Rig,SuitLook and dt now feed Renderer. Menu hero/suit/
+variant choices are wired. Sharedf0316075b logs the actual positive-weight native
+layer0 class/handle/weight separately from a new requested Current at weight0.
+Draw count/source are sampled after the same frame renders; headless draw0 stays
+unrendered. No-clips.tsc Peter/Miles180 Idle/Run frames each pass234/240 joints,
+playing178 and6.197/6.025m; shared ground/crawl2/2 and Linux/WindowsPASS. Actual
+native render and Feel remain pending; no READY. Details docs/log/lead.md19:24.
+Manager numeric defaults/reader a28fecd80: expanded original oracle4.4M/0,
+existing manager1.4M/0, fresh installed entry414/3726/0; live manager hosting open.

@@ -599,3 +599,35 @@ counts are labeled separately. Diagnostic only, no render/Feel/READY.
 Evidence data/scratch/lead/swing/{third-full-trace,third-tracker-seed,
 third-camera-entry,third-camera-order}/{invocation,host,analysis,diff}.logs
 and manifests. Runtime seed interface docs/engine/ARCHITECTURE.md4.5.
+
+### 2026-10-03 19:24 — native standalone character feed and manager config
+
+Shareda28fecd80 exposes the native graph Rig and adds the eight numeric manager
+configuration fields consumed by Start/Continue, with native defaults from the
+1f1e2f0 prefix through the real PersistTimes1f1ef30 virtual. Expanded original
+config oracle4,400,000/0, manager oracle1,400,000/0; installed Air entry replay
+414/3726/0 unchanged. Linux/Windows PASS. No manager live configuration capture
+or gameplay hosting claim. Evidence scratch/lead/ground/dodge-manager-config-*.log.
+
+Shared4830bea44 replaces Game's GTA ClipSet/Sink/AnimDriver/PedModel with native
+Renderer input: source Rig, current/prior entity poses and MSM2 actor placement,
+selected installed SuitLook and actual simulation dt. The obsolete clip_sink.h
+and GTA bones.csv output are removed; native_pose.csv remains the entity log.
+Suit menu saved/confirmed hero, suit and material variant feed Game. Renderer
+owns the source Rig/bindings/assets across hero changes. main renders before
+logging same-frame native_character_draws; headless/unrendered frames count0 and
+source unrendered. Source msm2_native_pose requires actual native draws>0.
+
+Published no-clips.tsc cache check: Peter/Miles180 Idle/Run frames each,playing178,
+234/240 joints,6.196676/6.024861m,ground contact/source0 gates PASS. Linux/Windows
+PASS; ground_host/wallcrawl_host2/2 PASS. Actual native render/Feel still pending,
+including renderer's null-material binding source correction. No READY.
+Evidence scratch/lead/game-native/{check.log,regressions.log,peter,miles}.
+
+The frozen726-frame Swing check matches every motion/camera/current+prior native
+pose/graph output byte-for-byte; only adapter diagnostics change. It exposed new
+Current at weight0 while its predecessor still supplies the pose. Sharedf0316075b
+fixes playback selection to the newest positive-weight Layer0 instance without
+baked lookup, recording actual class/handle/weight separately from requested
+Current fields. Fresh numeric reader verification belongs to harness; existing
+velocity695/pitch690 failures remain. No camera history or physics approximation.

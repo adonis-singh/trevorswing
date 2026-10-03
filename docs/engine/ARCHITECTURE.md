@@ -208,13 +208,22 @@ be attributed either to the system port or to the world.
 ### 4.4 Standalone traversal diagnostics
 
 `tse_game` samples diagnostics after each `Game::step`. `frames.csv` retains the
-position/camera/input columns and adds actual GTA adapter dictionary/clip/playing,
+position/camera/input columns and records native graph playback,
 layer-0 graph handle/flags/time/phase/weight, native mover contact time and host fall
 state. Grounded on a traversal frame means native contact time is positive.
-`pose_source` identifies the character source used by `Game::render/present`;
-currently it is `gta_clip_adapter`. Native graph presence does not prove native
-character rendering. Voice and ragdoll answers are blank with availability0 until
-those systems are integrated.
+`anim_dict` is `msm2_graph` when a layer0 instance has positive weight;
+`anim_clip` stays blank because the standalone runtime does not use baked GTA
+clips. `native_playback_class/handle/weight` identify the newest positive-weight
+layer0 instance, which can be the predecessor of a new weight0 request.
+`graph_class/handle/weight` describe the graph's requested Current instance.
+Playback requires a native entity pose and an actual traversal step.
+
+`pose_source` is `msm2_native_pose` only when `Game::render/present` recorded
+nonzero `native_character_draws` through the native suit renderer. Each step
+clears that count; `tse_game` renders before sampling the same frame's CSV.
+Headless and unrendered frames use `unrendered` and count0. Native graph presence
+does not prove character rendering. Voice and ragdoll answers are blank with
+availability0 until those systems are integrated.
 
 `native_pose.csv` records current and previous native entity poses by joint hash:
 local scale/quaternion/translation, mask, pose flags and full entity matrices.
@@ -225,11 +234,13 @@ blank when the traversal did not step, and root cells are blank before a pose is
 ready. The native entity's queued pose timing is preserved.
 
 `graph.csv` snapshots actual actor variables (hash,type,raw bits;0=int/1=float) and
-tags (hash,raw value) sorted by hash. `bones.csv`, on rendered frames, retains world
-positions and adds each drawn GTA adapter bone's full3x4 world matrix in GTA axes,
-using column vectors. Those matrices describe the character actually drawn.
+tags (hash,raw value) sorted by hash. The GTA adapter's `bones.csv` output and
+standalone clip player have been removed; the native entity has one pose log.
 `Game::characterFrame` exposes current/previous native Pose pointers with actual
 actor placement for the native Renderer; pointers are valid until the next step.
+The renderer receives the matching Rig, selected SuitLook and actual frame time,
+and owns the part bindings and current/prior part matrices. Suit menu confirmations
+feed the installed material variants and traversal flags to Game.
 The harness owns comparisons and acceptance gates for these outputs.
 
 ### 4.5 Scripted traversal start context
