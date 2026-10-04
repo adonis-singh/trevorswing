@@ -1279,6 +1279,12 @@ Evidence docs/log/character-audio.md and command-discard*.log.
 - Native+portable120000 records/320000 whole-record/type/actual shared-ID ordering checks0;66616 matching types,60035 no-write records. Same policy fixture keeps400000queries/800000checks0; combined1120000checks0 per build. Logs data/scratch/character-audio/footstep-prequeue{,-portable}.log.
 - Discard publishedc8948ef74; shared6aa5 command1/1PASS3720002checks0, shared-command-discard.log. No audible/Feel claim.
 
+## 2026-10-04 03:12 (character-audio) Footstep material loudness
+
+- Complete tracker refresh3c94d0/batch3c96d0/apply3c9a20 ported; native cached material, first authored reduction and RTPC3af373a3 exact. Actual registry/row-reader/parameter services required; audio runtime still open.
+- Native+portable60000 entries/180000 whole-state/service-order checks0;55605 resolves/97219 row reads/20997 parameters, including callback-mutated handles/config/count/material/later batch flags. Combined policy/footstep/loudness fixture1300000checks0 per build. Logs data/scratch/character-audio/footstep-loudness{,-portable}.log.
+- Prior Footstep preparation published321e47f0b Linux/WindowsPASS; shared sound-event1/1PASS1120000/0, shared-footstep-prequeue.log. No audible/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

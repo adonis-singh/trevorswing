@@ -911,3 +911,32 @@ SetParameter; material/source/resource resolution must stay real.
 Discard40bdcad09 publishedc8948ef7472ea187fda14b75e4cf01efb8f2b138; published
 6aa5dbc1573f6dc807c2d32c630bc35d15e96cd9 command1/1PASS. Actual
 shared-command-discard.log reports12.33s,3720002checks0. No audible/Feel claim.
+
+## 2026-10-04 03:12 — Native footstep material loudness
+
+Complete GroundMaterialLoudnessTracker roots3c94d0 refresh,3c96d0 batch and
+3c9a20 apply port in SAME sound_event files/fixture. Actual registry resolves
+borrowed handles48/4c; controller contact validity45f/material420 feed cached
+tracker70. Material cache updates before configuration/source availability
+checks. Authoring config50/count38/rows30 retain actual getter3098730: first
+material match at row+8 supplies raw float+12, absent row supplies positive0.
+Exact hash3af373a3,nameFootstep_Material_Loudness_Reduction/context/time0/curve0
+are passed to existing required2d38870 parameter service. Batch only selects
+component25 flags&3==1. All other fields retained, getter mutations observed
+through native config/material/count reloads. No constructed controller/source
+or substitute authoring asset/RTPC value. Registry/asset-reader/backend remain
+required services; shared actor startup remains lead-owned pending.
+
+Native+portable60000 entries,20000 each original root unchanged;55605 registry
+resolves/97219 row reads/20997 parameter calls/5888 contactmisses/5199 soundmisses.
+180000 full tracker/contacts/config/rows/source/guards/return/order/boundary
+checks0, including raw float payloads/duplicate/absent rows, disabled batch
+records, stale/unchanged materials and service callbacks changing actual handles,
+configuration pointers, row counts, cached materials and later batch flags.
+Combined sound-event fixture1300000checks0 PER build retains policy800000/0
+and footstep320000/0. Logs footstep-loudness{,-portable}.log. No audible/Feel.
+
+Footstep preparation03a890d8c published321e47f0bb36c7f635c54b265b201c444c0c80bd
+Linux/WindowsPASS; shared sound_event_oracle1/1PASS1120000/0,
+shared-footstep-prequeue.log. Next actual material response-to-sound dispatch
+trace; full GroundEvent collision roots only located, not implicitly ported.

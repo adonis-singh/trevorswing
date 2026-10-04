@@ -306,3 +306,12 @@ GroundEvent collision3439cb0/34399f0 is located, not ported: real actor/joint,
 controller, ray/result and material-response services remain required. The
 post-material c21b288 callbackc40ab0 is Handplant audio only. No sound name or
 actor identity synthesized; authored Footstep view and graph delivery unchanged.
+
+GroundMaterialLoudnessTracker refresh3c94d0/batch3c96d0/apply3c9a20 now ported:
+actual controller45f/420 feeds cached material70 before configuration checks.
+First authored material row selects raw reduction, missing row0; native RTPC
+3af373a3/time0/curve0 uses existing SetParameter service. Native+portable60k
+entries/180k full-memory/ordered-service checks0;20997 parameter calls. Actual
+registry, resource rows and parameter backend still required. Batch gate25&3==1
+and callback-mutated config/count/material/handles preserved. Combined existing
+sound-event fixture1.3Mchecks0 per build; no material-response sound invented.

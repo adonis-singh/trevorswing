@@ -38,6 +38,18 @@ void InitializeFootstepAudioFields(FootstepEventRecord); //2f5f3d0; only Footste
 void PrepareFootstepAudioEvent(FootstepEventRecord,const uint16_t& footstepTypeId,
                               const uint32_t& localHeroActor); //c40a20; before GroundEvent collision processing
 
+//GroundMaterialLoudnessTracker78B: actual sound/ground handles48/4c, resolved config50, cached material70.
+using GroundMaterialLoudnessRecord = std::span<std::byte,0x78>;
+struct GroundMaterialLoudnessEnv {
+  virtual std::byte* ResolveComponent(std::span<std::byte,4> handle) = 0; //29bd7b0, actual registry
+  virtual const std::byte* MaterialRows(std::span<const std::byte,16> configField) = 0; //3098730(config+30)
+  virtual void Parameter(std::byte* source,uint32_t hash,float value,const char* name,
+                         const char* context,float time,uint32_t curve) = 0; //existing2d38870 SetParameter
+};
+void ApplyGroundMaterialLoudness(GroundMaterialLoudnessRecord,GroundMaterialLoudnessEnv&); //3c9a20
+void UpdateGroundMaterialLoudness(GroundMaterialLoudnessRecord,GroundMaterialLoudnessEnv&); //3c94d0
+void UpdateGroundMaterialLoudnessBatch(std::span<std::byte*> records,GroundMaterialLoudnessEnv&); //3c96d0
+
 enum class SourceEventKind : uint8_t { Other, Sound, Dialog };
 struct SourceSoundEvent {
   SourceEventKind kind = SourceEventKind::Sound;

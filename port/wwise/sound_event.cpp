@@ -40,6 +40,44 @@ void PrepareFootstepAudioEvent(FootstepEventRecord event,const uint16_t& footste
   EventValue<uint64_t>(p,8,EventValue<uint64_t>(p,8)|UINT64_C(0x1400));
   EventValue<uint64_t>(p,0x18,EventValue<uint64_t>(p,0x18)|UINT64_C(0x1400));
 }
+void ApplyGroundMaterialLoudness(GroundMaterialLoudnessRecord record,GroundMaterialLoudnessEnv& env) {
+  auto* p=record.data();
+  if(!EventValue<const std::byte*>(p,0x50))return;
+  auto* source=env.ResolveComponent(std::span<std::byte,4>(p+0x48,4));
+  if(!source)return;
+  const auto* config=EventValue<const std::byte*>(p,0x50);
+  float value=0;
+  uint32_t i=0;
+  while(i<EventValue<uint32_t>(config,0x38)) {
+    const auto* rows=env.MaterialRows(std::span<const std::byte,16>(config+0x30,16));
+    config=EventValue<const std::byte*>(p,0x50);
+    if(EventValue<uint32_t>(rows,size_t(i)*16+8)==EventValue<uint32_t>(p,0x70)) {
+      rows=env.MaterialRows(std::span<const std::byte,16>(config+0x30,16));
+      value=EventValue<float>(rows,size_t(i)*16+12);
+      break;
+    }
+    ++i;
+  }
+  env.Parameter(source,0x3af373a3,value,"Footstep_Material_Loudness_Reduction",
+                "GroundMaterialLoudnessTracker::UpdateFootstepLoudnessRTPC",0,0);
+}
+void UpdateGroundMaterialLoudness(GroundMaterialLoudnessRecord record,GroundMaterialLoudnessEnv& env) {
+  auto* p=record.data();
+  const auto* ground=env.ResolveComponent(std::span<std::byte,4>(p+0x4c,4));
+  if(!ground||!EventValue<uint8_t>(ground,0x45f))return;
+  const uint32_t material=EventValue<uint32_t>(ground,0x420);
+  if(material==EventValue<uint32_t>(p,0x70))return;
+  EventValue<uint32_t>(p,0x70,material);
+  ApplyGroundMaterialLoudness(record,env);
+}
+void UpdateGroundMaterialLoudnessBatch(std::span<std::byte*> records,GroundMaterialLoudnessEnv& env) {
+  if(records.size()>INT32_MAX)throw std::invalid_argument("native loudness batch exceeds int32 count");
+  for(auto* record:records) {
+    const uint8_t flags=EventValue<uint8_t>(record,0x25);
+    if((flags&3)==1)UpdateGroundMaterialLoudness(GroundMaterialLoudnessRecord(record,0x78),env);
+  }
+}
+
 std::optional<SourceSoundEvent> BindAuthoredSoundEvent(const assets::AnimEvent& authored) {
   const auto fields=authored.Sound();
   if(!fields)return {};
