@@ -2227,3 +2227,28 @@ initialization/backing, class/registry/startup/Actor/clock hosting still require
 Logs linear-heap/{checks,headcheck}.log and linear-heap/composition. No images/
 live Actor/Feel claim. Next native permanent heap initializer and configured
 manager/resource→Create→Place→BuildCreation→Actor pool composition.
+
+2026-10-04 16:26 — permanent heap initialization and teardown
+
+Complete3131ab0 (134 instructions)/3131960 (46) added to the same canonical
+heap unit. Alignment rounds to power-of-two after signed64 minimum then32-bit
+truncation; reserve/initial-commit counts wrap as native. Failed reserve calls
+original teardown; failed commit uses the same ordered release/partial clear.
+Decommit success rereads base before release, preserves selected page despite
+callback mutations, and clears only native fields; retained callback+40 remains.
+Actual page sizes and Reserve/Commit/Decommit/Release are required services.
+Full2af3fa0 startup source read: actual first call reserves0x7fc00000 with
+large-page byte1/alignment8/InitAllocator. This is a native startup argument,
+not a chosen Scene/resource count or a backed live heap. Multiheap startup
+settings/configured backend/type registry remain required.
+
+Shareda245b64dd66cc429808e0f62a653889e1c1a1aec Linux/Windows+4/4PASS3.99s.
+Each appends80000 lifecycle roots/640000 full-header/log/page/result/fault/order
+checks0:44790 initialized/8395 DIV faults/40000 teardown cases/47991 nonzero
+initial-commit inputs/53332 reserves/20697 decommits/30071 releases/20000 actual
+startup argument tuples. Original3131ab0/3131960 plus allocate/commit parents
+remain intact; only platform/log/failure services controlled, including state
+mutations. Prior120000 allocation roots/1.344M checks and all50000+20000
+manager/storage inputs unchanged. Evidence linear-heap/lifecycle. No new image/
+live Actor/startup/Feel claim. Next reuse312cc30 port for native312cb60 DDL
+configuration path, then actual configured manager/resource/Actor composition.

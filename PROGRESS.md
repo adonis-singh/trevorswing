@@ -3780,3 +3780,10 @@ operations/1.344M state/order/fault0 +20k original manager→permanent allocator
 constructors/180k0; prior50k inputs/320k0 unchanged. Actual backing/platform
 commit/heap startup/class/Actor/Game still required; no live/Feel.
 Evidence linear-heap/composition;docs/log/lead.md.
+
+2026-10-04 16:26 — lead: complete permanent heap Init/Destroy3131ab0/3131960,
+shareda245b64dd Linux/Windows+4/4PASS3.99s; nativeportable each80k lifecycle/
+640k state/order/fault0 with original parents+20k native startup argument tuples.
+Prior120k allocator and70k manager/storage cases unchanged. Actual platform
+backing/multiheap settings/context/Actor/Game remain required; no live/Feel.
+Evidence linear-heap/lifecycle;docs/log/lead.md.
