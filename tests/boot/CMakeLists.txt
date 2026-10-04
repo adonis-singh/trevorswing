@@ -53,6 +53,15 @@ target_link_libraries(boot_mouse_input_portable_test PRIVATE tse_boot)
 add_test(NAME boot_mouse_input_portable_test COMMAND boot_mouse_input_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/winex11.so)
 add_executable(boot_mouse_events_test mouse_events.cpp ../math/site.cpp)
+add_executable(boot_window_expose_test window_expose.cpp ../math/site.cpp)
+target_link_libraries(boot_window_expose_test PRIVATE tse_boot)
+add_test(NAME boot_window_expose_test COMMAND boot_window_expose_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/winex11.so)
+add_executable(boot_window_expose_portable_test window_expose.cpp ../math/site.cpp ../../engine/src/boot/window_events.cpp)
+target_compile_definitions(boot_window_expose_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_window_expose_portable_test PRIVATE tse_boot)
+add_test(NAME boot_window_expose_portable_test COMMAND boot_window_expose_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/winex11.so)
 target_link_libraries(boot_mouse_events_test PRIVATE tse_boot)
 add_test(NAME boot_mouse_events_test COMMAND boot_mouse_events_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/winex11.so)
