@@ -1239,6 +1239,22 @@ void RemoveAudioEventSubscriptionProperty(std::span<uint8_t,40> record,uint8_t f
   std::span<const uint8_t,8> control,std::span<uint8_t,40> scratch,AudioEventSubscriptionEnv& env) {
   RemoveEventSubscriptionBranch(record,flag,info,control,scratch,env);
 }
+void RemoveAudioEventSubscriptions(std::span<uint8_t,40> record,uint8_t flag,std::span<const uint8_t,48> info,AudioEventSubscriptionEnv& env) {
+  std::array<uint8_t,48> scratch{};scratch[0x18]=scratch[0x20]=0xff;
+  const uint64_t key=Get<uint64_t>(info.data(),0);
+  const auto visit=[&](uint8_t* row,uint64_t entry) {
+    Put(scratch,0,entry);
+    //Native R15 caches entry; only lower scratch+8 is exposed, so local control cannot change.
+    RemoveAudioEventSubscriptionProperty(std::span<uint8_t,40>(row,40),flag,info.subspan<8,40>(),
+      std::span<const uint8_t,8>(scratch.data(),8),std::span<uint8_t,40>(scratch.data()+8,40),env);
+  };
+  if(!key) {
+    const int32_t count=Get<int32_t>(record.data(),0x20);
+    for(int32_t i=0;i<count;++i) {
+      auto* row=SubscriptionAt(Get<uint8_t*>(record.data(),0x18),uint32_t(i),40);visit(row,Get<uint64_t>(row,0));
+    }
+  } else if(auto* row=FindAudioEventSubscriptionEntry(record.subspan<0x18,16>(),key))visit(row,key);
+}
 void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
                                        AudioPlayingObserverEnv& env) {
   std::array<uint8_t,48> empty{};empty[0x18]=empty[0x20]=0xff;

@@ -894,3 +894,20 @@ callbacks/2178 storage relocations/2175 late counts/1936 negatives;
 whole state/order0,16,768,404commands0. All native lower/query bodies
 intact; required4e15b10 only controlled. Prior04cb sharedaudio6/6PASS
 87.57s. Outer4e01dd0/registry creation/Actor/thread/consumer/PCM open.
+
+## 2026-10-04 17:54 complete borrowed event subscription traversal
+
+Complete outer4e01dd0 composes checked lower40B branches with native private48B
+descriptor/control. Entry key is cached before traversal; lower scratch starts+8
+and cannot change private control through the finalizer API. Signed outercount
+cached, live data reloaded, initial source key snapshot retained. No metadata
+seed, allocator substitute or Actor/common reader edit.
+
+Native/portable each40k original687-line roots/120001 new0:1263 finalizers,2353
+input/opaque-state aliases,1291 legal negative counts,259 data relocations,279
+late counts. Only required4e15b10 finalizer controlled; all native lower/query
+bodies intact. Whole tree/reference/input/guards/order exact. Prior60k parent
+inputs unchanged; combined16,888,405checks0 per build. Logs event-subscription-
+outer-{oracle,portable}. Priorca6b733bc Linux/Windows+audio6/6PASS85.54s.
+Actual observer→outer→finalizer composition next; registry creation/Actor/time/
+thread/normal consumer/positioned PCM remain required.

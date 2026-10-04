@@ -2058,7 +2058,7 @@ MSABI uint32_t ObserverLifetimeSet(const void* event) {
   return event==observerHeap.event.data()?ObserverSignal(event):LifetimeSet(event);
 }
 std::array<uint8_t,12> subscriptionReleaseOriginal,subscriptionRemovalOriginal,subscriptionEntryRemovalOriginal,
-  subscriptionPropertyRemovalOriginal,subscriptionValueRemovalOriginal;
+  subscriptionPropertyRemovalOriginal,subscriptionValueRemovalOriginal,eventSubscriptionRemovalOriginal;
 size_t ObserverRemovals(ts::Oracle& o,size_t& totalChecks) {
   //Original typed/event routers, entry cleanup and leaf argument forwarding remain unpatched.
   o.exe.ref<std::array<uint8_t,12>>(0x4da3ab0)=playingObserverOriginal;
@@ -2069,6 +2069,7 @@ size_t ObserverRemovals(ts::Oracle& o,size_t& totalChecks) {
   o.exe.patch_jump(0x4e19060,reinterpret_cast<const void*>(&ObserverSubscriptions));
   subscriptionReleaseOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e1c2d0);
   o.exe.patch_jump(0x4e1c2d0,reinterpret_cast<const void*>(&ObserverRelease));
+  eventSubscriptionRemovalOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e01dd0);
   o.exe.patch_jump(0x4e01dd0,reinterpret_cast<const void*>(&ObserverEvent));
   o.exe.set_import("kernel32.dll!EnterCriticalSection",reinterpret_cast<const void*>(&ObserverEnter));
   o.exe.set_import("kernel32.dll!LeaveCriticalSection",reinterpret_cast<const void*>(&ObserverLeave));
@@ -3513,15 +3514,17 @@ struct EventSubscriptionBranchEnv : AudioEventSubscriptionEnv {
   }
 } eventSubscriptionBranchEnv;
 MSABI void EventSubscriptionBranchFinish(uint8_t* reference) {eventSubscriptionBranchEnv.FinishRegistration(reference);}
-size_t EventSubscriptionBranches(ts::Oracle& o,size_t& totalChecks) {
+size_t EventSubscriptionBranches(ts::Oracle& o,size_t& totalChecks,bool outer=false) {
   //All original parent/lower/query roots remain unpatched; only required4e15b10 boundary controlled.
   o.exe.patch_jump(0x4e15b10,reinterpret_cast<const void*>(&EventSubscriptionBranchFinish));
+  if(outer)o.exe.ref<std::array<uint8_t,12>>(0x4e01dd0)=eventSubscriptionRemovalOriginal;
+  const auto whole=o.fn<MSABI void(*)(uint8_t*,uint8_t,const uint8_t*)>(0x4e01dd0);
   using Native=MSABI void(*)(uint8_t*,uint8_t,const uint8_t*,const uint8_t*,uint8_t*);
   constexpr uint32_t addresses[]={0x4e03290,0x4e03950,0x4e03720};std::array<Native,3> native;
   for(unsigned i=0;i<3;++i)native[i]=o.fn<Native>(addresses[i]);
-  std::mt19937_64 rng(0x4e03720);size_t checks=0,bad=0,callbacks=0,aliases=0,negative=0,relocated=0,lateCounts=0,disabled=0;
+  std::mt19937_64 rng(outer?0x4e01dd0:0x4e03720);size_t checks=0,bad=0,callbacks=0,aliases=0,negative=0,relocated=0,lateCounts=0,disabled=0;
   const auto check=[&](bool good,unsigned n,const char* label) {++checks;if(!good&&bad++<12)std::printf("event-subscription-branch case%u %s differs\n",n,label);};
-  constexpr unsigned cases=60000;
+  const unsigned cases=outer?40000:60000;
   for(unsigned n=0;n<cases;++n) {
     InitRegistrationSelectors(rng);auto& trees=registrationSelectorHeap;auto& h=eventSubscriptionBranchHeap;
     auto* bytes=reinterpret_cast<uint8_t*>(&h);for(size_t i=0;i<sizeof h;++i)bytes[i]=uint8_t(rng());
@@ -3532,30 +3535,35 @@ size_t EventSubscriptionBranches(ts::Oracle& o,size_t& totalChecks) {
     constexpr uint32_t properties[]={0,0x123,0xffffffff},values[]={0,0x456,0xffffffff};constexpr uint8_t kinds[]={4,0xff,37};
     constexpr uint64_t contexts[]={0,0x111,0xeeee,UINT64_MAX};Store(h.info,8,properties[rng()%3]);Store(h.info,0x10,values[rng()%3]);
     h.info[0x18]=kinds[rng()%3];h.info[0x20]=kinds[rng()%3];Store(h.info,0x28,contexts[rng()%4]);
-    const unsigned mode=n%3;constexpr unsigned sizes[]={24,32,40};const size_t size=sizes[mode];
-    uint8_t* records[]={trees.eventValues[rng()%8],trees.eventProperties[rng()%4],trees.eventEntries[rng()%2]};auto* record=records[mode];
+    if(outer) {constexpr uint64_t entries[]={0,1,0xabc,UINT64_MAX};Store(h.info,0,entries[rng()%4]);Store(trees.eventEntries[0],0,uint64_t(1));}
+    const unsigned mode=outer?3:n%3;constexpr unsigned sizes[]={24,32,40,48};const size_t size=sizes[mode];
+    uint8_t* records[]={trees.eventValues[rng()%8],trees.eventProperties[rng()%4],trees.eventEntries[rng()%2],trees.eventRoot};auto* record=records[mode];
     std::memcpy(h.alternate,Load<uint8_t*>(record,0x18),80);
     auto* scratch=n%17?h.scratch:h.info;auto* control=n%13?h.control:scratch+48-size;
+    if(outer) {scratch=h.scratch;control=h.control;}
     Store(control,0,n%4?uint64_t(1):uint64_t(0));aliases+=scratch==h.info||control!=h.control;disabled+=!Load<uint64_t>(control,0);
     if(n%31==0) {
       Store(record,0x20,-int32_t(1+rng()%3));record[0x10]=0;
-      if(mode==0)h.info[48-size]=0xff;else Store(h.info,48-size,uint32_t(0));++negative;
+      if(mode==0)h.info[48-size]=0xff;else if(outer)Store(h.info,0,uint64_t(0));else Store(h.info,48-size,uint32_t(0));++negative;
     }
     auto* info=h.info+48-size;auto* work=scratch+48-size;const uint8_t flag=uint8_t(rng());
+    if(outer&&n%17==0) {std::memcpy(h.references[0]+0x78,info,48);info=h.references[0]+0x78;++aliases;}
     eventSubscriptionBranchEnv.record=record;eventSubscriptionBranchEnv.control=control;eventSubscriptionBranchEnv.mutation=uint32_t(rng())&255;
     const auto before=h;const auto beforeTrees=trees;eventSubscriptionBranchEnv.calls.clear();eventSubscriptionBranchEnv.badBoundary=0;
-    native[mode](record,flag,info,control,work);const auto expected=h;const auto expectedTrees=trees;const auto calls=eventSubscriptionBranchEnv.calls;const auto nativeBad=eventSubscriptionBranchEnv.badBoundary;
+    if(outer)whole(record,flag,info);else native[mode](record,flag,info,control,work);
+    const auto expected=h;const auto expectedTrees=trees;const auto calls=eventSubscriptionBranchEnv.calls;const auto nativeBad=eventSubscriptionBranchEnv.badBoundary;
     callbacks+=calls.size();relocated+=Load<uint8_t*>(record,0x18)==h.alternate[0];lateCounts+=!calls.empty()&&Load<uint32_t>(record,0x20)==0;
     h=before;trees=beforeTrees;eventSubscriptionBranchEnv.calls.clear();eventSubscriptionBranchEnv.badBoundary=0;
     if(mode==0)RemoveAudioEventSubscriptionKind(std::span<uint8_t,40>(record,40),flag,std::span<const uint8_t,24>(info,24),std::span<const uint8_t,8>(control,8),std::span<uint8_t,24>(work,24),eventSubscriptionBranchEnv);
     else if(mode==1)RemoveAudioEventSubscriptionEntry(std::span<uint8_t,40>(record,40),flag,std::span<const uint8_t,32>(info,32),std::span<const uint8_t,8>(control,8),std::span<uint8_t,32>(work,32),eventSubscriptionBranchEnv);
+    else if(outer)RemoveAudioEventSubscriptions(std::span<uint8_t,40>(record,40),flag,std::span<const uint8_t,48>(info,48),eventSubscriptionBranchEnv);
     else RemoveAudioEventSubscriptionProperty(std::span<uint8_t,40>(record,40),flag,std::span<const uint8_t,40>(info,40),std::span<const uint8_t,8>(control,8),std::span<uint8_t,40>(work,40),eventSubscriptionBranchEnv);
     check(std::memcmp(&h,&expected,sizeof expected)==0&&std::memcmp(&trees,&expectedTrees,sizeof expectedTrees)==0,n,"whole tree/metadata/control/scratch/reference/storage/guards");
     check(calls==eventSubscriptionBranchEnv.calls,n,"actual finalizer references/order/two-heap snapshots");
     check(!nativeBad&&!eventSubscriptionBranchEnv.badBoundary,n,"required reference/finalizer binding");
   }
   check(callbacks&&aliases&&negative&&relocated&&lateCounts&&disabled,cases,"coverage");
-  std::printf("event-subscription-branch:%u original kind/entry/property roots/%zu callbacks/%zu aliases/%zu signednegative/%zu relocated/%zu latecounts/%zu disabled/%zu added checks/%zu mismatches\n",cases,callbacks,aliases,negative,relocated,lateCounts,disabled,checks,bad);
+  std::printf("event-subscription-%s:%u original roots/%zu callbacks/%zu aliases/%zu signednegative/%zu relocated/%zu latecounts/%zu disabled/%zu added checks/%zu mismatches\n",outer?"outer":"branch",cases,callbacks,aliases,negative,relocated,lateCounts,disabled,checks,bad);
   totalChecks+=checks;return bad;
 }
 
@@ -4385,6 +4393,7 @@ int main() {
   bad+=AudioRegistrationTreeLifetimes(o,checks);
   bad+=EventSubscriptionContexts(o,checks);
   bad+=EventSubscriptionBranches(o,checks);
+  bad+=EventSubscriptionBranches(o,checks,true);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

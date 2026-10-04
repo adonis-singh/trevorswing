@@ -2583,3 +2583,20 @@ from cached entry key, never passed as mutable output to lower helpers;
 their scratch starts at+8. Its cached R15 and live local qword therefore
 remain equal through exposed finalizer API. Verify complete original
 outer before any whole-family claim; no captured controls/default seeds.
+
+## 2026-10-04 17:54 complete borrowed event subscription traversal
+
+Complete outer4e01dd0 composes checked lower40B branches with native private48B
+descriptor/control. Entry key is cached before traversal; lower scratch starts+8
+and cannot change private control through the finalizer API. Signed outercount
+cached, live data reloaded, initial source key snapshot retained. No metadata
+seed, allocator substitute or Actor/common reader edit.
+
+Native/portable each40k original687-line roots/120001 new0:1263 finalizers,2353
+input/opaque-state aliases,1291 legal negative counts,259 data relocations,279
+late counts. Only required4e15b10 finalizer controlled; all native lower/query
+bodies intact. Whole tree/reference/input/guards/order exact. Prior60k parent
+inputs unchanged; combined16,888,405checks0 per build. Logs event-subscription-
+outer-{oracle,portable}. Priorca6b733bc Linux/Windows+audio6/6PASS85.54s.
+Actual observer→outer→finalizer composition next; registry creation/Actor/time/
+thread/normal consumer/positioned PCM remain required.

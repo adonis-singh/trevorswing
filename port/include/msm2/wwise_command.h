@@ -349,6 +349,8 @@ void RemoveAudioEventSubscriptionEntry(std::span<uint8_t,40>,uint8_t flag,std::s
   std::span<const uint8_t,8> control,std::span<uint8_t,32> scratch,AudioEventSubscriptionEnv&); //4e03950
 void RemoveAudioEventSubscriptionProperty(std::span<uint8_t,40>,uint8_t flag,std::span<const uint8_t,40> info,
   std::span<const uint8_t,8> control,std::span<uint8_t,40> scratch,AudioEventSubscriptionEnv&); //4e03720
+void RemoveAudioEventSubscriptions(std::span<uint8_t,40>,uint8_t flag,std::span<const uint8_t,48> info,
+  AudioEventSubscriptionEnv&); //complete4e01dd0, caller-private descriptor/control
 struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
   //4e19060: the same initialized 48B empty descriptor is passed as native fourth AND fifth argument.
   virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,
