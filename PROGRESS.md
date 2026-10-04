@@ -1353,6 +1353,17 @@ None states. Combined command fixture5300004/0. Required actual runtime services
 and positioned PCM remain open. Logs source-gamesync-{oracle,portable}.log.
 LowerRTPC10b6e8eec sharedsound-source+command2/2PASS,Linux/WindowsPASS.
 
+## 2026-10-04 04:28 — Native voice matrix observer (character-audio)
+
+Complete4db7520 forwards actual configs/current matrix/geometry and native
+playing/bus identities through mandatory node/context/registry callbacks.
+Native+portable100k retained entries/300001 state+defined-payload+order+scratch
+checks0 each;83316 playing/16684 bus callbacks. Native unset fields retained;
+bus clears00/10 and preserves08. Combined mix fixture1420001/0.
+Initial fixture pointer fault and bus-offset mismatch logs retained; no tolerance
+change. voice-observer-{oracle,portable}.log. State/switch148d4d126 shared2/2PASS.
+Enclosing4e3aa80 and actual positioned Player remain open; no audible/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

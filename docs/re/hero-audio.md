@@ -388,3 +388,15 @@ current-queue counter publication. Native+portable100k direct writer /300k check
 and200k backend /800001 checks0 each;2625 switch posts with unknown value IDs
 prove no invented value-metadata gate. Combined command fixture5300004/0.
 Metadata/source/queue/diagnostic/reservation and normal consumer remain required.
+
+
+Native matrix observer4db7520 now ports actual child/config/matrix/geometry
+references and registered playing/bus callbacks. Its context vf1 identity and
+node queries precede receiver ID selection; bus reloads context after callbacks.
+One child supplies configs (object output falls back to input), others native300
+and no matrix. Playing payload00/10 remain unset; bus clears00/10 while retaining
+identity08. Required native context/node/bus/receiver services have no answers
+manufactured. Native+portable100k retained cases/300001 defined-payload/state/
+order/scratch checks0 each; combinedmix1420001/0. First bus-offset mismatch and
+fixture-pointer fault retained, exact native order corrected without tolerances.
+Enclosing4e3aa80 and actual Player positioning remain open.

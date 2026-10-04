@@ -111,6 +111,80 @@ MSABI void MatrixFree(uint32_t pool,void* pointer) {
   if(!activeMemory)std::abort();activeMemory->Free(pool,static_cast<uint8_t*>(pointer));
 }
 template<class T> void Put(void* p,size_t at,T value) {std::memcpy(static_cast<uint8_t*>(p)+at,&value,sizeof value);}
+template<class T> T Get(const void* p,size_t offset) { T result;std::memcpy(&result,static_cast<const uint8_t*>(p)+offset,sizeof result);return result; }
+struct ObserverState {
+  alignas(8) std::array<uint8_t,0x178> voice;
+  std::array<std::array<uint8_t,0x128>,3> children;
+  std::array<std::array<uint8_t,0x30>,3> contexts;
+  std::array<std::array<uint8_t,0xc0>,3> nodes;
+  uint32_t receiver,nodeIndex;
+  uint8_t* Voice() {return voice.data()+8;}
+  bool operator==(const ObserverState&) const = default;
+};
+struct ObserverCall {
+  uint32_t kind,id;uint64_t pointer;
+  std::array<uint8_t,0x48> payload;
+  bool operator==(const ObserverCall&) const = default;
+};
+struct ObserverEnv : VoiceMatrixObserverEnv {
+  ObserverState state;
+  std::vector<ObserverCall> calls;
+  uint32_t mutation=0,tick=0;
+  size_t errors=0;
+  unsigned Context(const std::byte* p) {
+    for(unsigned i=0;i<3;++i)if(p==reinterpret_cast<std::byte*>(state.contexts[i].data()))return i;
+    ++errors;return 0;
+  }
+  void Effect(unsigned kind) {
+    ++tick;auto* p=state.Voice();
+    if(kind==0&&(mutation&1)) {
+      Put(p,0x150,state.children[tick%3].data());Put<uint32_t>(p,0x158,tick%3);
+    }
+    if(kind==0&&(mutation&2))Put(p,0x160,state.contexts[tick%3].data());
+    if(kind==1&&(mutation&4))state.receiver=tick&1?0:tick;
+    if(kind==1&&(mutation&8))Put(p,0x160,state.contexts[(tick+1)%3].data());
+    if(kind>=3&&(mutation&16))Put<uint32_t>(p,0x158,tick^0x12345678);
+  }
+  std::byte* ObserverNode(VoiceMatrixObserverRecord record) override {
+    errors+=record.data()!=reinterpret_cast<std::byte*>(state.Voice());
+    const uint32_t index=state.nodeIndex;
+    calls.push_back({0,index,uint64_t(record.data()),{}});Effect(0);
+    return index<3?reinterpret_cast<std::byte*>(state.nodes[index].data()):nullptr;
+  }
+  uint64_t PlayingIdentity(std::byte* context) override {
+    const unsigned i=Context(context);const uint64_t id=Get<uint64_t>(context,0x18);
+    calls.push_back({1,i,uint64_t(context),{}});Effect(1);return id;
+  }
+  uint32_t BusIdentity(std::byte* context) override {
+    unsigned i=0;while(i<3&&context!=reinterpret_cast<std::byte*>(state.nodes[i].data()))++i;
+    errors+=i==3;
+    const uint32_t id=Get<uint32_t>(context,0);
+    calls.push_back({2,id,uint64_t(context),{}});Effect(2);return id;
+  }
+  void Notify(uint32_t kind,uint32_t id,VoiceMatrixObservation payload) {
+    ObserverCall call{kind,id,0,{}};std::memcpy(call.payload.data(),payload.data(),call.payload.size());
+    //Native00/10 are unset for playing callbacks; bus clears both. Compare every defined byte.
+    if(kind==3) {std::fill_n(call.payload.begin(),8,0);std::fill_n(call.payload.begin()+0x10,8,0);}
+    errors+=Get<std::byte*>(payload.data(),0x28)!=reinterpret_cast<std::byte*>(state.Voice()+0xc)||
+      Get<std::byte*>(payload.data(),0x30)!=reinterpret_cast<std::byte*>(state.Voice()+0x14)||
+      Get<std::byte*>(payload.data(),0x38)!=reinterpret_cast<std::byte*>(state.Voice());
+    calls.push_back(call);Effect(kind);
+  }
+  void NotifyPlaying(uint32_t id,VoiceMatrixObservation payload) override {Notify(3,id,payload);}
+  void NotifyBus(uint32_t id,VoiceMatrixObservation payload) override {Notify(4,id,payload);}
+} observerEnv;
+MSABI void* ObserverNode(void* voice) {
+  return observerEnv.ObserverNode(VoiceMatrixObserverRecord(static_cast<std::byte*>(voice),0x168));
+}
+MSABI uint64_t ObserverPlaying(std::byte* context) {return observerEnv.PlayingIdentity(context);}
+MSABI uint32_t ObserverBus(std::byte* context) {return observerEnv.BusIdentity(context);}
+const void* observerPlayingManager;const void* observerBusManager;
+MSABI void ObserverNotifyPlaying(const void* manager,uint32_t id,std::byte* payload) {
+  observerEnv.errors+=manager!=observerPlayingManager;observerEnv.NotifyPlaying(id,VoiceMatrixObservation(payload,0x48));
+}
+MSABI void ObserverNotifyBus(const void* manager,uint32_t id,std::byte* payload) {
+  observerEnv.errors+=manager!=observerBusManager;observerEnv.NotifyBus(id,VoiceMatrixObservation(payload,0x48));
+}
 }
 int main() {
   auto& o=ts::Oracle::get();*reinterpret_cast<uint8_t*>(o.exe.base+0x50672d0)=0xc3;
@@ -347,5 +421,55 @@ int main() {
   std::printf("voice-matrix-life:%zu retained operations/%zu allocator calls/%zu failures/%zu overlapping headers/%zu total differences\n",
               matrixCases,matrixServices,matrixFailures,matrixOverlaps,bad);
   std::printf("voice-settings:%zu retained merges/%zu self-aliases/%zu total differences\n",mergeCases,mergeAliases,bad);
+  o.exe.patch_jump(0x4e21ce0,(const void*)&ObserverNode);o.exe.patch_jump(0x4d6a0a0,(const void*)&ObserverBus);
+  o.exe.patch_jump(0x4d74500,(const void*)&ObserverNotifyPlaying);o.exe.patch_jump(0x4ddf680,(const void*)&ObserverNotifyBus);
+  const auto observe=o.fn<MSABI void (*)(uint32_t*,void*)>(0x4db7520);
+  std::array<uintptr_t,2> observerVtable{0,uintptr_t(&ObserverPlaying)};
+  observerPlayingManager=observerEnv.state.nodes[0].data();observerBusManager=observerEnv.state.nodes[1].data();
+  o.exe.ref<const void*>(0xc2e9cd8)=observerPlayingManager;o.exe.ref<const void*>(0xc2e9ce0)=observerBusManager;
+  size_t playingObservers=0,busObservers=0,singleVoices=0,objectFallbacks=0,observerNodes=0;
+  for(unsigned n=0;n<100000;++n) {
+    auto& state=observerEnv.state;
+    if(n%4==0) {
+      for(auto& b:state.voice)b=uint8_t(rng());
+      for(auto& row:state.children)for(auto& b:row)b=uint8_t(rng());
+      for(auto& row:state.contexts)for(auto& b:row)b=uint8_t(rng());
+      for(auto& row:state.nodes)for(auto& b:row)b=uint8_t(rng());
+    }
+    auto* p=state.Voice();
+    for(unsigned i=0;i<3;++i) {
+      Put(state.contexts[i].data(),0,observerVtable.data());Put(state.contexts[i].data(),8,state.nodes[i].data());
+      Put<uint32_t>(state.children[i].data(),0xc8,(rng()%4)*0x100|(rng()%8));
+      Put<uint32_t>(state.children[i].data(),0xd0,uint32_t(rng()));
+      Put(state.children[i].data(),0x108,n%7==0?p+0xc:state.nodes[i].data());
+    }
+    Put(p,0x150,state.children[rng()%3].data());Put<uint32_t>(p,0x158,rng()%4);
+    Put(p,0x160,state.contexts[rng()%3].data());state.nodeIndex=rng()%5;
+    state.receiver=n%3?uint32_t(rng()):0;
+    observerEnv.mutation=rng()%32;observerEnv.tick=0;observerEnv.calls.clear();observerEnv.errors=0;
+    const auto before=state;
+    observe(&state.receiver,p);
+    const auto expected=state;const auto expectedCalls=observerEnv.calls;const auto expectedTick=observerEnv.tick;const auto expectedErrors=observerEnv.errors;
+    state=before;observerEnv.tick=0;observerEnv.calls.clear();observerEnv.errors=0;
+    alignas(8) std::array<std::byte,0x58> scratch;for(auto& b:scratch)b=std::byte(rng());const auto beforeScratch=scratch;
+    ObserveVoiceMatrix(state.receiver,VoiceMatrixObserverRecord(reinterpret_cast<std::byte*>(p),0x168),
+      VoiceMatrixObservation(scratch.data()+8,0x48),observerEnv);
+    check(state==expected,0,n,"matrix observer complete voice/children/context/receiver guards");
+    check(observerEnv.calls==expectedCalls&&observerEnv.tick==expectedTick&&!expectedErrors&&!observerEnv.errors,0,n,"matrix observer actual receiver/config/geometry/matrix/context callbacks/order");
+    bool preserved=true;for(size_t i=0;i<8;++i)preserved&=scratch[i]==beforeScratch[i];
+    if(expectedCalls.back().kind==3)for(size_t i=8;i<16;++i)preserved&=scratch[i]==beforeScratch[i];
+    for(size_t i=0x50;i<scratch.size();++i)preserved&=scratch[i]==beforeScratch[i];
+    if(expectedCalls.back().kind==3)for(size_t i=0x18;i<0x20;++i)preserved&=scratch[i]==beforeScratch[i];
+    check(preserved,0,n,"matrix observer native unset bytes and caller scratch guards");
+    playingObservers+=expectedCalls.back().kind==3;busObservers+=expectedCalls.back().kind==4;
+    singleVoices+=Get<uint32_t>(before.voice.data()+8,0x158)==1;
+    for(const auto& call:expectedCalls)if(call.kind>=3) {
+      objectFallbacks+=Get<uint32_t>(call.payload.data(),0x24)==Get<uint32_t>(call.payload.data(),0x20);
+      observerNodes+=Get<uint64_t>(call.payload.data(),0x40)!=0;
+    }
+  }
+  check(playingObservers>10000&&busObservers>10000&&singleVoices>10000&&objectFallbacks>10000&&observerNodes>10000,0,0,"matrix observer positive playing/bus/single/object/node coverage");
+  std::printf("voice-observer:100000 retained entries/%zu playing/%zu bus/%zu single voices/%zu object/fallback configs/%zu nodes/300001 added checks/%zu combined checks/%zu differences\n",
+    playingObservers,busObservers,singleVoices,objectFallbacks,observerNodes,checks,bad);
   return bad?1:0;
 }

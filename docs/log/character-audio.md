@@ -1118,3 +1118,37 @@ Lower RTPC8d91b0641 published10b6e8eecd0e02bd05950b1fc9934b6f7e8db2c1
 Linux/Windows/shared sound-source+command2/2PASS (15.03s), shared-source-rtpc.log.
 Actual runtime registry, thread, subscriptions, actor event dispatch and positioned
 PCM remain open. No audible or Feel claim.
+
+
+## 2026-10-04 04:28 — Native voice matrix observer
+
+Complete4db7520 now ports in the existing mix files and mix oracle. The actual
+voice record supplies child count, configs/current matrix, geometry references
+and context. One child forwards its actual input/output configs and matrix;
+object output falls back to stored input. Other counts retain native300/no matrix.
+Node query and context vf1 identity occur before the actual receiver ID is read,
+so mutations can change the playing/bus branch. Playing callbacks retain native
+unset payload00/10. Bus callbacks clear00/10, retain the fetched identity08,
+then reload context and resolve the actual bus identity. Node/context/receiver
+registry callbacks remain required; no object, geometry, channel or ID is inferred.
+
+Native+portable100000 retained entries /300001 full voice/children/context/receiver,
+ordered callback/defined-payload, scratch guard/no-write and coverage checks0 each.
+83316 playing/16684 bus callbacks,25058 single voices,81230 object/fallback configs
+and60080 nodes; service mutations affect receiver/context/child/count. Existing
+matrix/gain/lifetime/settings fixture1120000 checks0 retained,combined1420001/0.
+Uninitialized native stack padding is excluded explicitly; every defined payload
+byte is compared and caller scratch no-write edges asserted. Same fixture.
+Logs voice-observer-{oracle,portable}.log.
+
+Initial fixture used controlindex164, corrupting the actual contextpointer160 high
+word; native fault4db75df/GDB saved voice-observer-initial-gdb.log. Moved only
+fixture control outside the native record. First comparison then exposed wrong
+bus offset08 clear in the port (16684 failures, one per bus): actual native
+clears00/10 and retains08. Corrected exact offset, no input/tolerance change;
+voice-observer-initial-compare.log retained.
+
+State/switch e59373483 published148d4d12600a16fc02693a3ffe6756b83f0ee506
+Linux/Windows/sharedsound-source+command2/2PASS (18.55s),5300004 checks0,
+shared-source-gamesync.log. Enclosing4e3aa80, actual voice/actor/registry/thread
+creation and positioned PCM remain open. No audible runtime/Feel claim.

@@ -255,4 +255,37 @@ uint32_t EnsureVoiceOutputMatrices(VoiceOutputMatrices& matrix,uint32_t inputs,u
   matrix.bytes=bytes;
   return 1;
 }
+namespace {
+template<class T> T ObservationValue(const void* p,size_t at) {
+  T value;std::memcpy(&value,static_cast<const std::byte*>(p)+at,sizeof value);return value;
+}
+template<class T> void ObservationValue(void* p,size_t at,T value) {
+  std::memcpy(static_cast<std::byte*>(p)+at,&value,sizeof value);
+}
+}
+void ObserveVoiceMatrix(const uint32_t& id,VoiceMatrixObserverRecord record,VoiceMatrixObservation scratch,
+                         VoiceMatrixObserverEnv& env) {
+  auto* voice=record.data();auto* output=scratch.data();
+  uint32_t input=0x300,config=0x300;const std::byte* matrix=nullptr;
+  if(ObservationValue<uint32_t>(voice,0x158)==1) {
+    const auto* child=ObservationValue<const std::byte*>(voice,0x150);
+    config=ObservationValue<uint32_t>(child,0xc8);input=ObservationValue<uint32_t>(child,0xd0);
+    matrix=ObservationValue<const std::byte*>(child,0x108);
+    if((config&0xf00)==0x300)config=input;
+  }
+  ObservationValue(output,0x18,matrix);ObservationValue(output,0x20,input);ObservationValue(output,0x24,config);
+  ObservationValue(output,0x28,voice+0xc);ObservationValue(output,0x30,voice+0x14);ObservationValue(output,0x38,voice);
+  const auto* node=env.ObserverNode(record);
+  ObservationValue(output,0x40,node?node+0xa0:nullptr);
+  const auto identity=env.PlayingIdentity(ObservationValue<std::byte*>(voice,0x160));
+  ObservationValue(output,8,identity);
+  const uint32_t receiver=id;
+  if(receiver)env.NotifyPlaying(receiver,scratch);
+  else {
+    ObservationValue<uint64_t>(output,0,0);ObservationValue<uint64_t>(output,0x10,0);
+    const auto* context=ObservationValue<const std::byte*>(voice,0x160);
+    const auto bus=env.BusIdentity(ObservationValue<std::byte*>(context,8));
+    env.NotifyBus(bus,scratch);
+  }
+}
 }  // namespace msm2::wwise

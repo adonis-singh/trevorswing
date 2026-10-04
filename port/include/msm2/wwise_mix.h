@@ -83,4 +83,15 @@ uint32_t ResetVoiceInputMatrix(VoiceInputMatrix&,uint32_t config,VoiceMatrixAllo
 //4e4a650/4e4a710: exact-size reuse, aligned double-buffer allocation and release; reserved0c remains untouched.
 uint32_t EnsureVoiceOutputMatrices(VoiceOutputMatrices&,uint32_t inputs,uint32_t outputs,VoiceMatrixAllocator&);
 void ReleaseVoiceOutputMatrices(VoiceOutputMatrices&,VoiceMatrixAllocator&);
+using VoiceMatrixObserverRecord = std::span<std::byte,0x168>;
+using VoiceMatrixObservation = std::span<std::byte,0x48>;
+struct VoiceMatrixObserverEnv {
+  virtual std::byte* ObserverNode(VoiceMatrixObserverRecord) = 0; //4e21ce0, actual voice node
+  virtual uint64_t PlayingIdentity(std::byte* context) = 0; //actual context vf1
+  virtual uint32_t BusIdentity(std::byte* context) = 0; //4d6a0a0, actual voice+160->8
+  virtual void NotifyPlaying(uint32_t id,VoiceMatrixObservation) = 0; //4d74500(actual c2e9cd8)
+  virtual void NotifyBus(uint32_t id,VoiceMatrixObservation) = 0; //4ddf680(actual c2e9ce0)
+};
+//Complete4db7520. Playing scratch retains native unset fields00/10; bus clears them. id is the actual receiver's first dword.
+void ObserveVoiceMatrix(const uint32_t& id,VoiceMatrixObserverRecord,VoiceMatrixObservation,VoiceMatrixObserverEnv&);
 }  // namespace msm2::wwise
