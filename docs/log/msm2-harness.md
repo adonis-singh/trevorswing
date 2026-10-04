@@ -20,10 +20,13 @@
 - Next-natural retained graph inputs use the actual HeroLocal cache+108/graph+50/
   runtime+70 before Swing entry, with a separate12-call budget per observed hero tick.
   PRE resident header/tree/slots and same-thread nested lookup instance/blob are
-  bounded8192/4096B. Native-null/oversize/cold-start gaps remain unavailable. No new
-  fields have been captured or replayed; original Run14 and anim_emit unchanged.
+  bounded8192/4096B. Two repaired dev takes now provide2527exact trees/128scoped
+  instance blobs,0 input pointer/extent/lineage errors. Initial instances are Idle;
+  Miles target6eb97095 requests follow the bounded anim_emit window, so that target
+  emission remains missing. Native-null/oversize gaps and original Run14 stay explicit.
 - Next-natural Run avoidance arrays use native countDWORD+184/stride36, bounded
- 64 entries. Frozen Mileschain6476 count17 needs612B but the old dump holds576B;
+  64 entries. Fresh Miles71 PRE arrays are readable count0; the17-point boundary is
+  production-fixture checked, not captured. Frozen Mileschain6476 needs612B/holds576B;
   this remains a missing-input abort in Run14. Reader guard is lead-owned.
 - Daily `testset.1004-0159` published34/34 state+metadataPASS,78340 frames/208.27GB,
   frozen57 specs/2769 hooks. Current next-natural57/2775 differs; no frozen-set mutation.
@@ -66,6 +69,34 @@
 - Existing frozen mixed input/lifecycle evidence and Peter charged camera counterexample
   handed to host-integration; no matched reference/READY. Original raw/native return
   failures remain useful in dated sections below and ignored per-owner handoff.
+
+## 2026-10-04 05:14 — Actual retained graph input takes
+
+Two bounded repaired dev sessions use the original pad rows/native pad_ms and current
+committed57/2775 union, recorded from load: Peter air_dodge first22rows and Miles
+fall_rt100 five rows. Both state checks pass without state forcing or retry. Peter
+1123frames/2,200,244,956B and Miles1048frames/2,170,037,551B preserve original inputs;
+script/source/spec/DLL hashes are saved before capture. Games and quiet locks released.
+
+Peter1248 and Miles1279 resident PRE trees have exact header pointer/used/capacity/
+extent; each includes64 retained-only trees and64 paired same-thread lookup instances
+with exact bounded blobs. Input audits report0 pointer/extent/lineage errors. Worker
+calls983/925 link prior actual HeroLocal cache/graph owners on the main thread; graph
+ownership is process-wide while nested lineage is thread-local. All initial scoped
+instances are Idle class90f34330. This is actual input evidence, not graph replay PASS.
+
+Miles actual6eb97095 requests3885/3904 follow the twelve anim_emit frames3843..3854,
+so the requested-class emission gap remains. No previous/post tree is substituted.
+Peter also has13 readable Zip aim PRE/POST target/actor/state inputs; Miles16 Run
+SendUpdate packet/type/clock inputs and69 motion+2 enter PRE arrays are readable.
+Those71 arrays have count0, preserving that coverage limit. Animator/host/lead received
+the inputs; existing roster owners resumed their own scopes. Frozen Run14 unchanged.
+
+Viewed Peter8-sheet: rooftop crouch,leap,Swing andDodge. Viewed Miles9-sheet: rooftop
+drop,Swing,wall cling andRun. Real video-map holes19/62 remain. Contact sheets are
+data/recordings/dev/{peter,miles}_retained_graph_1004/sheet.jpg; complete pointer/extent
+audits, exact provenance and target-class audit are under matching scratch directories.
+No side-by-side, whole-set numerical verification or Feel acceptance claim.
 
 ## 2026-10-04 04:53 — Original avoidance extent gap
 

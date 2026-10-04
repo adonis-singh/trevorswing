@@ -1830,6 +1830,13 @@ source9-sheet:Peter stands/crouches/clings,Miles hangs,two occluded/offscreen vi
 explicit paths +published d52d62254 and snapshot runner/data, all replays+once checks to end. No
 numerical/full-suite/Feel conclusion. Source pairing alone does not establish display latency.
 
+2026-10-04 05:14 msm2-harness: two repaired bounded Peter/Miles dev takes on57/2775 union pass state
+checks,1123/1048frames;2527 exact resident PRE trees/128 same-thread instance blobs,0 pointer/extent/
+lineage errors. Worker983/925 calls match actual prior HeroLocal ownership. Peter13 Zip aim pairs and
+Miles16 Run packet inputs/71 count0 arrays readable; target6eb97095 emission remains outside12-call
+window. Viewed8/9 sheets:Peter crouch/leap/Swing/Dodge,Miles drop/Swing/wallcling/Run;19/62 video holes
+retained. Games/quiet released; inputs handed to existing owners. Run14 immutable, no Feel claim.
+
 2026-10-04 01:23 anim-blend: native retained Graph phase-only wrapper and emitted subtree offsets ported.
 Original28d4560 bit4 native+portable each40k updates/59,984 active clocks0; query3.282M0 each, emitted-offset
 blend2.073M0 each. Shared build pending; actual retained pose/event replay consumer still pending.
