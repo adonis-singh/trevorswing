@@ -68,7 +68,9 @@ int32_t changeDirectory(int32_t fd){
 int32_t makeTemporary(char* name){
     require(!physical,"actual native directory/name generator is required");
     // Controlled boundary supplies the whole name. No name policy lives in the parent port.
-    std::memcpy(name,"native-temp-1234",16);event(5,{},name);return plan.created;
+    static constexpr char suppliedName[]="native-temp1234";
+    static_assert(sizeof(suppliedName)==16);
+    std::memcpy(name,suppliedName,sizeof(suppliedName));event(5,{},name);return plan.created;
 }
 int32_t executable(){
     require(!physical,"actual directory execution check is required");event(6);
@@ -95,6 +97,16 @@ void compare(Original original,uint64_t bytes){
     const auto result=createInputTemporaryFile(bytes,input,env);
     require(result==expected,"temporary file return mismatch");
     require(state()==after,"temporary file retained FD/error state mismatch");
+    if(calls!=sequence){
+        std::fprintf(stderr,"first order mismatch root=%llu bytes=%llx before=%d/%d/%d/cwd%d/error%x native=%zu port=%zu\n",
+                     static_cast<unsigned long long>(roots),static_cast<unsigned long long>(bytes),before.temporary,
+                     before.server,before.configuration,before.directory,before.error,sequence.size(),calls.size());
+        for(const auto* rows:std::array<const std::vector<Call>*,2>{&sequence,&calls})for(const auto& call:*rows)
+            std::fprintf(stderr,"%s kind%u args%llx/%llx/%llx name=%s state=%d/%d/%d/cwd%d/error%x\n",
+                         rows==&sequence?"native":"port",call.kind,static_cast<unsigned long long>(call.args[0]),
+                         static_cast<unsigned long long>(call.args[1]),static_cast<unsigned long long>(call.args[2]),
+                         call.name.c_str(),call.state.temporary,call.state.server,call.state.configuration,call.state.directory,call.state.error);
+    }
     require(calls==sequence,"temporary file service order/arguments/state mismatch");
     require(writes==expectedWrites&&executableCalls==expectedExecutable,"temporary file retained call counts mismatch");
     ++roots;
