@@ -24,6 +24,10 @@
   instance blobs,0 input pointer/extent/lineage errors. Initial instances are Idle;
   Miles target6eb97095 requests follow the bounded anim_emit window, so that target
   emission remains missing. Native-null/oversize gaps and original Run14 stay explicit.
+- Future anim_emit now follows the same actual HeroLocal graph with its own12-call
+  budget per tick, preserving bounded output fields and the older hero_runtime used
+  by other hooks. Production123 owner checks prove independent budgets/reset/foreign
+  exclusion; new scope is not captured. No third take or old-data substitution.
 - Next-natural Run avoidance arrays use native countDWORD+184/stride36, bounded
   64 entries. Fresh Miles71 PRE arrays are readable count0; the17-point boundary is
   production-fixture checked, not captured. Frozen Mileschain6476 needs612B/holds576B;
@@ -69,6 +73,22 @@
 - Existing frozen mixed input/lifecycle evidence and Peter charged camera counterexample
   handed to host-integration; no matched reference/READY. Original raw/native return
   failures remain useful in dated sections below and ignored per-owner handoff.
+
+## 2026-10-04 05:19 — Bound emission by actual hero tick
+
+The repaired Miles take requests6eb97095 at3885/3904 after anim_emit's twelve selected
+frames3843..3854. The old owner budget was refreshed only on Swing entry. Added a
+separate HeroLocal keep for emission, using the already proved cache+108/graph+50/
+runtime+70 expression, refreshed each actual hero tick with12 calls. Other uses of
+the original hero_runtime and the independent retained/runtime budget stay intact.
+Entry/output fields retain their existing48-entry/8192B bounds and native-null rules.
+
+Production recorder123 ownership checks prove two independent budgets, repeated
+tick refresh, foreign-owner rejection, null invalidation and recording restart;
+31 dynamic extents and existing lineage/thread/return/cap guards pass. Existing
+Run7 count patterns/612B guard pass. Full57/2775 union/diff pass. Evidence is
+retained-spec/hero-emission-check.json/hero-emission-production.log. Next-natural
+only: no third take, graph replay, frozen-input replacement or Feel claim.
 
 ## 2026-10-04 05:14 — Actual retained graph input takes
 

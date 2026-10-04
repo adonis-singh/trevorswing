@@ -7,6 +7,7 @@ hook HeroStateSwingLocal_OnEnter 132f260
 # Refresh only this actual hero's owner each tick; retain a separate bounded budget from anim_emit.
 hook hero_update f02130
   keep retained_runtime [[rcx+0x108]+0x50]+0x70 12
+  keep hero_emit_runtime [[rcx+0x108]+0x50]+0x70 12
   pre retained_cache rcx+0x108 8
   pre retained_graph [rcx+0x108]+0x50 8
   pre retained_tm [rcx+0x108]+0xb8 8
@@ -30,9 +31,9 @@ hook anim_retained_instance 28b6720
   post regs
   post inst rax 0x470
   post blob [rax+0x20] bytes:w[rax+0xe] 0x1000
-# 28d4b80 emits the hero's layer command tree; owner comes from Swing OnEnter 132f260.
+# 28d4b80 uses the actual HeroLocal graph each tick; later classes outlive Swing entry's first12 calls.
 hook anim_emit 28d4b80
-  when rcx in hero_runtime
+  when rcx in hero_emit_runtime
   pre regs
   pre runtime rcx 0x470
   pre entries r8 count:r9d:16 0x300
