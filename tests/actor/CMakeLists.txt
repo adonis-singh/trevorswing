@@ -454,3 +454,14 @@ target_include_directories(gpu_buffer_realization_portable PRIVATE ${PROJECT_SOU
 target_compile_definitions(gpu_buffer_realization_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(gpu_buffer_realization_portable PRIVATE msm2port)
 add_test(NAME gpu_buffer_realization_portable COMMAND gpu_buffer_realization_portable)
+
+add_executable(asset_queue_oracle asset_queue_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(asset_queue_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(asset_queue_oracle PRIVATE msm2port)
+add_test(NAME asset_queue_oracle COMMAND asset_queue_oracle)
+add_executable(asset_queue_portable asset_queue_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/resource_queue.cpp)
+target_include_directories(asset_queue_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(asset_queue_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(asset_queue_portable PRIVATE msm2port)
+add_test(NAME asset_queue_portable COMMAND asset_queue_portable)
