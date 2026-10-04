@@ -388761,13 +388761,19 @@ static void fc1ea30(Cpu& c) {
     switch (liftCode((g[8] & ~0ull))) { case 0x53eef0: f53eef0(c); goto Lret; case 0x975500: f975500(c); goto Lret; default: liftBadTarget(0xc1ea59, liftCode((g[8] & ~0ull))); }
 Lc1ea5c:
     // c1ea5c: xor eax, eax
-    liftUnreached(0xc1ea5c);
+    { uint64_t a = (g[0] & 0xffffffffull), b = (g[0] & 0xffffffffull), r = (a ^ b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+      g[0] = (r) & 0xffffffffull;
+    }
     // c1ea5e: add rsp, 0x20
-    liftUnreached(0xc1ea5e);
+    { uint64_t a = (g[4] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(32)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
+      g[4] = r;
+    }
     // c1ea62: pop rbx
-    liftUnreached(0xc1ea62);
+    { uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; g[3] = v; }
     // c1ea63: ret
-    liftUnreached(0xc1ea63);
+    goto Lret;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
@@ -433321,16 +433327,22 @@ Lc1ea8e:
     goto Lret;
 Lc1ea96:
     // c1ea96: test byte ptr [rcx + 0x2f8], 2
-    liftUnreached(0xc1ea96);
+    { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[1] + 0x2f8ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(2)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = of = false;
+    }
     // c1ea9d: jne 0x140c1eaa5
-    liftUnreached(0xc1ea9d);
+    if (!zf) goto Lc1eaa5;
 Lc1ea9f:
     // c1ea9f: xor ecx, ecx
-    liftUnreached(0xc1ea9f);
+    { uint64_t a = (g[1] & 0xffffffffull), b = (g[1] & 0xffffffffull), r = (a ^ b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+      g[1] = (r) & 0xffffffffull;
+    }
     // c1eaa1: mov rax, rcx
-    liftUnreached(0xc1eaa1);
+    g[0] = (g[1] & ~0ull);
     // c1eaa4: ret
-    liftUnreached(0xc1eaa4);
+    goto Lret;
+Lc1eaa5:
     // c1eaa5: jmp 0x141109390
     liftUnreached(0xc1eaa5);
 Lret:

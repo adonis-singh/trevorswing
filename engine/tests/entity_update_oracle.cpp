@@ -1977,19 +1977,25 @@ int worldComponentOracle() {
     tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
     std::mt19937_64 random(0xc1ea30c1ea70ull);
     auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
-    uint64_t checks=0,bad=0,absent=0;
+    uint64_t checks=0,bad=0,absent=0,nullComponents=0,getters=0,queries=0;
+    std::array<uint64_t,4> types{};
     entityNativeTarget=G(0xc1ea30);
     for(unsigned trial=0;trial<100000;++trial) {
         fill(heap);fill(stack);fill(entityInputCpu);
         const auto entity=reinterpret_cast<uint64_t>(heap.entity.data());
-        const uint8_t type=trial&1?3:4;const bool query=trial&2;
+        const auto mode=trial%6;
+        const uint8_t type=mode==1?4:mode==3?5:mode==4?uint8_t(random()|0x80):3;
+        const bool query=mode==1||mode==5,hasComponent=mode==0||mode==1||mode==5;
+        ++types[type==3?0:type==4?1:type==5?2:3];nullComponents+=!hasComponent;
+        getters+=hasComponent&&!query;queries+=hasComponent&&query;
         const auto component=type==4?entity+0x880:reinterpret_cast<uint64_t>(heap.component.data());
         const auto entityTable=reinterpret_cast<uint64_t>(heap.vtables[0].data());
         const auto componentTable=reinterpret_cast<uint64_t>(heap.vtables[1].data());
         wr<uint64_t>(entity,entityTable);wr<uint64_t>(entityTable+0xc8,G(0xc1ea70));wr<uint8_t>(entity+0x28,type);
-        wr<uint64_t>(entity+0x998,component);wr<uint64_t>(component,componentTable);
+        wr<uint64_t>(entity+0x998,hasComponent?component:0);wr<uint64_t>(component,componentTable);
+        if(type==5)wr<uint8_t>(entity+0x2f8,rd<uint8_t>(entity+0x2f8)&~2);
         wr<uint64_t>(componentTable+0xc8,G(query?0x975500:0x53eef0));
-        const auto value=trial%7?random():0;wr<uint64_t>(component+0x38,value);absent+=!value;
+        const auto value=trial%7?random():0;wr<uint64_t>(component+0x38,value);absent+=hasComponent&&!value;
         entityInputCpu.g[1]=entity;entityInputCpu.g[2]=query?(random()&0xffffffffffffff00ull):random();entityInputCpu.g[4]=rsp;
         const auto beforeHeap=heap;const auto beforeStack=stack;
         entityCpuInvoke();entityOutputCpu.g[4]-=8;
@@ -2009,12 +2015,14 @@ int worldComponentOracle() {
         checks+=3;if((!cpuSame||!heapSame||!stackSame)&&bad++<8)std::printf("world component query%u CPU%d heap%d stack%d\n",trial,cpuSame,heapSame,stackSame);
     }
     for(unsigned i=0;i<4;++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
-    std::printf("%sworld component100000 cases/50000 type3/50000 type4/50000 actual getter tails/50000 actual read-only query tails/%llu absent resources/%llu fullCPU+heap+stack checks/%llu mismatches: %s\n",
+    std::printf("%sworld component100000 cases/%llu type3/%llu type4/%llu disabled type5/%llu other absent types/%llu null components/%llu actual getter tails/%llu actual read-only query tails/%llu absent resources/%llu fullCPU+heap+stack checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
         "direct export: ",
 #endif
+        (unsigned long long)types[0],(unsigned long long)types[1],(unsigned long long)types[2],(unsigned long long)types[3],
+        (unsigned long long)nullComponents,(unsigned long long)getters,(unsigned long long)queries,
         (unsigned long long)absent,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 

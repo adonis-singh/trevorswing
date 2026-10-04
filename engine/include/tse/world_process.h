@@ -71,7 +71,8 @@ void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 void EntityRegionIndex(LiftCpu& cpu);
 
 // Existing c1ea30 virtual entity-component lookup/query, retaining native CALL/tail stack and outputs.
-// Live entity/component vtables are required; unrecorded null/type/creation paths stop explicitly.
+// Live entity/component vtables are required; absent/disabled components return native zero.
+// Active type5 creation and unrecorded creation-query branches stop explicitly.
 void WorldComponentQuery(LiftCpu& cpu);
 
 // Native9412e0 world-list object construction,940940 retained-node replacement and1597e0 manager

@@ -103,7 +103,7 @@ PY
     factory=(--extern 16d5790)
   fi
   if [[ "$rva" == f03890 ]]; then
-    # Originalff1b00 null owner and all three tables: world_fragment_child_enabled_oracle.
+    # Originalff1b00 all tables and c1ea30/70 absent component gates: native query oracles.
     exec {vehicle_clip_coverage_fd}< <(python3 - <<'FF_NATIVE'
 import sys
 sys.path.insert(0, 'gta-re')
@@ -111,9 +111,10 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-begin, end = im.func_of(0xff1b00, root=False)
-for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
-    print(f'{ins.address - BASE:x}')
+for routine, size in ((0xff1b00,105),(0xc1ea30,52),(0xc1ea70,58)):
+    for ins in md.disasm(im.bytes(routine, size), BASE + routine):
+        if ins.address - BASE != 0xc1eaa5:  # Active type5 creation remains required, not covered by this fixture.
+            print(f'{ins.address - BASE:x}')
 FF_NATIVE
 )
     complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
