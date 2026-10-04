@@ -182,6 +182,67 @@ uint8_t* AcquireListenerComponent(std::span<uint8_t, 0x60> owner, AudioPositionC
   return AcquirePositionComponent(owner, true, env);
 }
 
+namespace {
+void RegisterPositionComponent(uint8_t* component, AudioPositionComponentClass context) {
+  Put(component, 8, static_cast<uint8_t*>(nullptr));
+  Put(component, 0, context.baseVtable);
+  Put(component, 0x18, Get<uint8_t*>(context.list.data(), 8));
+  Put(component, 0x10, static_cast<uint8_t*>(nullptr));
+  if (!Get<uint8_t*>(context.list.data(), 0x10)) Put(context.list.data(), 0x10, component);
+  else Put(Get<uint8_t*>(context.list.data(), 8), 0x10, component);
+  Put(context.list.data(), 0, Get<uint32_t>(context.list.data(), 0) + 1u);
+  Put(context.list.data(), 8, component);
+}
+}
+uint8_t* ConstructEmitterComponent(std::span<uint8_t, 0x80> component,
+                                   AudioPositionComponentClass context) {
+  auto* record = component.data();
+  RegisterPositionComponent(record, context);
+  Put(record, 0x7c, Get<uint32_t>(record, 0x7c) | 1u);
+  Put(record, 0, context.vtable);
+  record[0x3a] &= 0xf8;
+  for (size_t offset : {0x20u, 0x28u, 0x30u, 0x40u, 0x48u, 0x60u, 0x68u, 0x70u})
+    Put(record, offset, uint64_t(0));
+  Put(record, 0x38, uint16_t(0));
+  Put(record, 0x78, uint32_t(0x3f800000));
+  return record;
+}
+uint8_t* ConstructListenerComponent(std::span<uint8_t, 0xa0> component,
+                                    AudioPositionComponentClass context) {
+  auto* record = component.data();
+  RegisterPositionComponent(record, context);
+  Put(record, 0, context.vtable);
+  Put(record, 0x38, uint32_t(0));
+  Put(record, 0x90, uint32_t(0x3f800000));
+  record[0x94] = 1;
+  for (size_t offset : {0x20u, 0x28u, 0x30u, 0x98u}) Put(record, offset, uint64_t(0));
+  // Native default transform 0x8c1b180..1a0: front(0,0,1), up(0,1,0), world(0,0,0).
+  const std::array<uint32_t, 12> transform{0,0,0x3f800000,0,0x3f800000,0,0,0,0,0,0,0};
+  std::memcpy(record + 0x60, transform.data(), sizeof transform);
+  Put(record, 0x48, Get<uint32_t>(record, 0x6c));
+  Put(record, 0x4c, Get<uint32_t>(record, 0x70));
+  Put(record, 0x50, Get<uint32_t>(record, 0x74));
+  Put(record, 0x54, Get<uint32_t>(record, 0x60));
+  Put(record, 0x58, Get<uint32_t>(record, 0x64));
+  Put(record, 0x5c, Get<uint32_t>(record, 0x68));
+  Put(record, 0x3c, uint32_t(0x3f800000));
+  Put(record, 0x40, uint32_t(0x80000000));
+  Put(record, 0x44, uint32_t(0));
+  return record;
+}
+
+uint32_t InitializeListenerComponent(std::span<uint8_t, 0xa0> component, AudioObjectPositionEnv& env) {
+  auto* owner = Get<uint8_t*>(component.data(), 8);
+  auto* emitter = Get<uint8_t*>(owner, 8);
+  if (emitter && Get<uint16_t>(emitter, 0x38)) {
+    UpdateListenerPosition(component, Get<const SoundPosition*>(emitter, 0x20), env);
+    Put(component.data(), 0x90, Get<uint32_t>(emitter, 0x78));
+    owner = Get<uint8_t*>(component.data(), 8);
+    env.RefreshListener(Get<uint64_t>(owner, 0x58));
+  }
+  return 1;
+}
+
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray) {
   const auto emitter = Position(ray);
   const auto delta = Delta(emitter.position, listener.position);

@@ -649,3 +649,14 @@ added0 each;20k cached/12465 created/7535 failed/6426 destroy-free pairs.
 Actualacquire->position composition replaces mocked acquire onlynewmode.
 Combined position4,843,581/0; position41efc sharedposition/matrix2/2PASS4.39s.
 ActualActor/startup/registry/normalconsumer/positionedPCM remainopen.
+
+
+Actualemitter4defcb0/listener4db7240 construction+listenerVFinit4dbae20
+ported,borrowed24B nativeclass roots+suppliedmetadata. Nativeappend/counter
+wrap/default fields/signedzero/preservedpadding exact. Listenerinitializer
+cachedemitter transform+live scale+two liveowner refreshes;emittervf1 native
+status1 leaf. Nativeportable60k/240002 new0 each,44853 registrations/22432
+emptyheads/3428 counterwraps;actualconstructor+VF unpatched,zero controlled
+answers. Combinedposition5,083,583/0. Acquire2e054 sharedposition/matrix
+2/2PASS6.80s. Metadata/heap/refresh/teardown/startup/Actor/normalconsumer/
+positionedPCM services remainrequired.

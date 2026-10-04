@@ -1928,3 +1928,30 @@ Linux/Windows+shared position/matrix2/2PASS4.39s,shared-object-position.log.
 Actual Actor/time/Scene startup remains lead-owned/open. Normal Wwise consumer/
 registry initialization/subscription and positioned Player integration remain
 open; checked CPU boundaries do not establish audible gameplay.
+
+
+## 2026-10-04 09:47 — Actual positioned class construction and listener initialization
+
+Ported complete emitter leaf4defcb0..4defd39 and listener4db7240 constructors
+plus listener vf1 initializer4dbae20. AudioPositionComponentClass borrows actual
+24B class-list count0/tail8/head10 and supplied base/derived metadata identities;
+no executable loader or guessed runtime vtable. Native intrusive append/counter
+wrap, padding preservation and exact default fields retained. Emitter clears
+low3 type/sets dirty/scale1; listener front(0,0,1)/up(0,1,0)/world0 and basis
+right(1,-0,0), scale1/spatial1/probeNULL. Listener vf1 caches actual owner emitter,
+skips missing/empty arrays, uses first emitter position through the existing raw
+setter+refresh, then live cached-emitter scale and second live owner-key refresh.
+Emitter vf1 is native6-ins unconditional status1 and remains original in oracle.
+
+New60k direct constructor or original registry/acquire->constructor/vf init->
+position paths,240002 added whole-heap/class-root/result/order checks0 each
+nativeportable.44853 registrations/22432 empty heads/3428 UINT32 counter wraps;
+12k cached/10285 created/1715 allocation failures/24335 actual pool4 requests.
+ZERO controlled constructor or initializer answers in this new mode. Original
+constructor and both vf1 bodies intact; required heap/spatial refresh/destruction
+providers controlled, prior full initialization-failure proof retained unchanged.
+Combined position5,083,583/0, no new numeric failures. Logs position-constructor-
+{oracle,portable}.log. Component class metadata/list initialization, full teardown
+and Game startup remain required; this is not audible gameplay or captured-set
+verification. Previous acquire2e0549219 shared position/matrix2/2PASS6.80s,
+Linux/Windows;shared-position-component.log.

@@ -1583,6 +1583,16 @@ Combined position4,843,581/0; position-component-{oracle,portable}.log.
 Previousposition41efc9e75 Linux/Windows+position/matrix2/2PASS4.39s.
 ActualActor/startup/normalconsumer/positionedPlayer remainopen;no Game/Feel.
 
+## 2026-10-04 09:47 (character-audio) Actual positioned class constructors
+
+Emitter4defcb0/listener4db7240+listenerVFinit4dbae20 ported;actualclass roots
+and suppliedmetadata/native defaults+signedzero retained. Nativeportable60k
+direct/actualregistry-acquire-constructor-initializer parents,240002 added0
+each;44853 registrations/22432 emptyheads/3428 counterwraps,zero controlled
+constructor/VF answers. Combinedposition5,083,583/0;position-constructor logs.
+Requiredheap/spatial/destruction/startup providers explicit;no Game/Feel.
+Acquire2e0549219 Linux/Windows+position/matrix2/2PASS6.80s.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

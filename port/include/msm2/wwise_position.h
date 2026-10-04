@@ -61,6 +61,21 @@ struct AudioPositionComponentEnv {
 uint8_t* AcquireEmitterComponent(std::span<uint8_t, 0x60> owner, AudioPositionComponentEnv& env);
 uint8_t* AcquireListenerComponent(std::span<uint8_t, 0x60> owner, AudioPositionComponentEnv& env);
 
+// Actual native class-list roots: count+0/tail+8/head+0x10 and supplied class metadata.
+// Vtable identities come from the runtime's class provider; these constructors do not load an exe.
+struct AudioPositionComponentClass {
+  std::span<uint8_t, 0x18> list;
+  const void* baseVtable;
+  const void* vtable;
+};
+uint8_t* ConstructEmitterComponent(std::span<uint8_t, 0x80> component,
+                                   AudioPositionComponentClass context);  // 0x4defcb0
+uint8_t* ConstructListenerComponent(std::span<uint8_t, 0xa0> component,
+                                    AudioPositionComponentClass context);  // 0x4db7240
+// Listener vf1 0x4dbae20: cached emitter, first position+scale and two live owner-key refreshes.
+// Emitter vf1 0x4d67990 is the native unconditional status1 leaf.
+uint32_t InitializeListenerComponent(std::span<uint8_t, 0xa0> component, AudioObjectPositionEnv& env);
+
 // Changes only distance/+0x30, emitter angle/+0x34, listener angle/+0x38 and scale/+0x60.
 // Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray);

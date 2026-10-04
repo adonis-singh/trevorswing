@@ -54,10 +54,14 @@ struct PositionCall {
   bool operator==(const PositionCall&) const = default;
 };
 bool componentAcquisition=false;
+bool checkedPositionConstruction=false;
 std::array<std::array<uint8_t,12>,2> acquirePositionOriginal;
+std::array<std::array<uint8_t,12>,2> constructPositionOriginal;
+std::array<std::optional<AudioPositionComponentClass>,2> positionClasses;
 std::vector<PositionCall>* positionTrace=nullptr;
 MSABI void DestroyPositionComponent(uint8_t* component,uint32_t flags);
 MSABI uint32_t InitializePositionComponent(uint8_t* component,uint64_t object);
+uint32_t InitializeCheckedPositionComponent(uint8_t* component,bool listener);
 const std::array<uint64_t,2> positionComponentVtable{
   reinterpret_cast<uint64_t>(&DestroyPositionComponent),reinterpret_cast<uint64_t>(&InitializePositionComponent)};
 struct ComponentEnv : AudioPositionComponentEnv {
@@ -78,6 +82,11 @@ struct ComponentEnv : AudioPositionComponentEnv {
     return failAllocation?nullptr:listener?positionHeap.listeners[index]:positionHeap.emitters[index];
   }
   uint8_t* ConstructComponent(uint8_t* allocation,bool isListener) override {
+    if(checkedPositionConstruction) {
+      const auto context=*positionClasses[isListener?1:0];
+      return isListener?ConstructListenerComponent(std::span<uint8_t,0xa0>(allocation,0xa0),context)
+                       :ConstructEmitterComponent(std::span<uint8_t,0x80>(allocation,0x80),context);
+    }
     ++constructions;Log(isListener?9:8,reinterpret_cast<uint64_t>(allocation));
     if(listener!=isListener)std::abort();
     if(mutation&2)Put(owner,0x58,Get<uint64_t>(owner,0x58)^0x100000000ull);
@@ -90,6 +99,7 @@ struct ComponentEnv : AudioPositionComponentEnv {
     return allocation;
   }
   uint32_t InitializeComponent(uint8_t* component,uint64_t object) override {
+    if(checkedPositionConstruction)return InitializeCheckedPositionComponent(component,listener);
     ++initializations;Log(10,object);
     if(Get<uint8_t*>(component,8)!=owner)std::abort();
     if(mutation&4)Put(owner,listener?0x20:8,listener?positionHeap.listeners[(index+1)%3]:positionHeap.emitters[(index+1)%3]);
@@ -166,6 +176,9 @@ struct PositionEnv : AudioObjectPositionEnv {
     if(mutation&128) positionHeap.registry[0x31]^=0x80;
   }
 } positionEnv;
+uint32_t InitializeCheckedPositionComponent(uint8_t* component,bool listener) {
+  return listener?InitializeListenerComponent(std::span<uint8_t,0xa0>(component,0xa0),positionEnv):1;
+}
 MSABI uint8_t* AcquireEmitter(uint8_t* owner) {return positionEnv.AcquireEmitter(owner);}
 MSABI uint8_t* AcquireListener(uint8_t* owner) {return positionEnv.AcquireListener(owner);}
 MSABI uint8_t* AllocatePositions(uint32_t pool,uint64_t bytes) {
@@ -270,17 +283,36 @@ std::pair<size_t,size_t> ObjectPositions(ts::Oracle& o) {
 }
 MSABI uint8_t* ConstructEmitter(uint8_t* allocation) {return componentEnv.ConstructComponent(allocation,false);}
 MSABI uint8_t* ConstructListener(uint8_t* allocation) {return componentEnv.ConstructComponent(allocation,true);}
-std::pair<size_t,size_t> PositionComponents(ts::Oracle& o) {
+std::pair<size_t,size_t> PositionComponents(ts::Oracle& o,bool actualConstruction=false) {
   std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4dda470),acquirePositionOriginal[0].data(),12);
   std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4dda510),acquirePositionOriginal[1].data(),12);
-  o.exe.patch_jump(0x4defcb0,reinterpret_cast<void*>(&ConstructEmitter));
-  o.exe.patch_jump(0x4db7240,reinterpret_cast<void*>(&ConstructListener));
+  if(!actualConstruction) {
+    std::memcpy(constructPositionOriginal[0].data(),reinterpret_cast<void*>(o.exe.base+0x4defcb0),12);
+    std::memcpy(constructPositionOriginal[1].data(),reinterpret_cast<void*>(o.exe.base+0x4db7240),12);
+    o.exe.patch_jump(0x4defcb0,reinterpret_cast<void*>(&ConstructEmitter));
+    o.exe.patch_jump(0x4db7240,reinterpret_cast<void*>(&ConstructListener));
+  } else {
+    std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4defcb0),constructPositionOriginal[0].data(),12);
+    std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4db7240),constructPositionOriginal[1].data(),12);
+    o.exe.patch_jump(0x4df03c0,reinterpret_cast<void*>(&DestroyPositionComponent));
+    o.exe.patch_jump(0x4db7710,reinterpret_cast<void*>(&DestroyPositionComponent));
+    for(unsigned i=0;i<2;++i) {
+      auto* list=reinterpret_cast<uint8_t*>(o.exe.base+(i?0xc2e8d30:0xc2e8d78));
+      positionClasses[i]=AudioPositionComponentClass{std::span<uint8_t,0x18>(list,0x18),
+          reinterpret_cast<void*>(o.exe.base+(i?0x8c1b160:0x8c1ef90)),
+          reinterpret_cast<void*>(o.exe.base+(i?0x8c1b170:0x8c1efa0))};
+    }
+  }
+  checkedPositionConstruction=actualConstruction;
   const auto emitter=o.fn<MSABI uint8_t*(*)(void*)>(0x4dda470);
   const auto listener=o.fn<MSABI uint8_t*(*)(void*)>(0x4dda510);
   const auto object=o.fn<MSABI uint32_t(*)(void*,uint64_t,const void*,uint32_t,uint8_t,uint8_t)>(0x4ddc440);
+  const auto constructEmitter=o.fn<MSABI uint8_t*(*)(void*)>(0x4defcb0);
+  const auto constructListener=o.fn<MSABI uint8_t*(*)(void*)>(0x4db7240);
   componentAcquisition=true;
   std::mt19937_64 rng(0xdda470);
   size_t checks=0,bad=0,cached=0,created=0,failed=0,allocs=0,ctors=0,inits=0,destroy=0,frees=0;
+  size_t classRegistrations=0,emptyLists=0,wraps=0;
   const auto check=[&](bool equal,unsigned n,const char* label) {
     ++checks;if(!equal&&bad++<12)std::printf("position-component case%u %s differs\n",n,label);
   };
@@ -303,7 +335,17 @@ std::pair<size_t,size_t> PositionComponents(ts::Oracle& o) {
     }
     Put(positionHeap.nodes[0],8,key^0x100000000ull);Put(positionHeap.nodes[0],0,positionHeap.nodes[1]);
     Put(positionHeap.nodes[1],8,key);positionHeap.buckets[uint32_t(key)%7]=positionHeap.nodes[0];
-    const uint32_t route=n%3,count=uint32_t(rng()%10);const uint8_t type=uint8_t(rng());
+    std::array<std::array<uint8_t,0x18>,2> beforeClasses{};
+    if(actualConstruction)for(unsigned i=0;i<2;++i) {
+      auto* list=positionClasses[i]->list.data();
+      for(size_t j=0;j<0x18;++j)list[j]=uint8_t(rng());
+      Put(list,0,n%7?2u:UINT32_MAX);
+      Put(list,8,n&1?positionHeap.nodes[4+i]:nullptr);
+      Put(list,0x10,n&1?positionHeap.nodes[4+i]:nullptr);
+      Put(positionHeap.nodes[4+i],0x10,static_cast<uint8_t*>(nullptr));
+      std::memcpy(beforeClasses[i].data(),list,0x18);
+    }
+    const uint32_t route=n%(actualConstruction?5:3),count=uint32_t(rng()%10);const uint8_t type=uint8_t(rng());
     auto* owner=positionHeap.owners[route==2?1:0];
     const auto before=positionHeap;
     componentEnv.owner=owner;componentEnv.index=2;componentEnv.mutation=uint32_t(rng())&63;
@@ -316,24 +358,44 @@ std::pair<size_t,size_t> PositionComponents(ts::Oracle& o) {
     uint8_t *want=nullptr,*got=nullptr;uint32_t wantStatus=0,gotStatus=0;
     if(route==0)want=emitter(owner);
     else if(route==1)want=listener(owner);
-    else wantStatus=object(positionHeap.registry,key,positionHeap.input,count,type,7);
+    else if(route==2)wantStatus=object(positionHeap.registry,key,positionHeap.input,count,type,7);
+    else if(route==3)want=constructEmitter(positionHeap.emitters[2]);
+    else want=constructListener(positionHeap.listeners[2]);
+    std::array<std::array<uint8_t,0x18>,2> expectedClasses{};
+    if(actualConstruction)for(unsigned i=0;i<2;++i) {
+      auto* list=positionClasses[i]->list.data();
+      std::memcpy(expectedClasses[i].data(),list,0x18);
+      const uint32_t delta=Get<uint32_t>(list,0)-Get<uint32_t>(beforeClasses[i].data(),0);
+      classRegistrations+=delta;
+      if(delta&&!Get<uint8_t*>(beforeClasses[i].data(),0x10))++emptyLists;
+      if(delta&&Get<uint32_t>(beforeClasses[i].data(),0)==UINT32_MAX)++wraps;
+    }
     const auto expected=positionHeap;const auto expectedTrace=trace;
     const auto expectedComponents=componentEnv.calls;const auto expectedPositions=positionEnv.calls;
     allocs+=componentEnv.allocations;ctors+=componentEnv.constructions;inits+=componentEnv.initializations;
     destroy+=componentEnv.destructions;frees+=componentEnv.frees;
-    if(route!=2) {if(!want)++failed;else if(!componentEnv.allocations)++cached;else ++created;}
+    if(route<2) {if(!want)++failed;else if(!componentEnv.allocations)++cached;else ++created;}
     positionHeap=before;componentEnv.owner=owner;componentEnv.calls.clear();positionEnv.calls.clear();trace.clear();
+    if(actualConstruction)for(unsigned i=0;i<2;++i)std::memcpy(positionClasses[i]->list.data(),beforeClasses[i].data(),0x18);
     if(route==0)got=AcquireEmitterComponent(std::span<uint8_t,0x60>(owner,0x60),componentEnv);
     else if(route==1)got=AcquireListenerComponent(std::span<uint8_t,0x60>(owner,0x60),componentEnv);
-    else gotStatus=UpdateAudioObjectPositions(std::span<uint8_t,0x38>(positionHeap.registry,0x38),key,positionHeap.input,count,type,7,positionEnv);
+    else if(route==2)gotStatus=UpdateAudioObjectPositions(std::span<uint8_t,0x38>(positionHeap.registry,0x38),key,positionHeap.input,count,type,7,positionEnv);
+    else if(route==3)got=ConstructEmitterComponent(std::span<uint8_t,0x80>(positionHeap.emitters[2],0x80),*positionClasses[0]);
+    else got=ConstructListenerComponent(std::span<uint8_t,0xa0>(positionHeap.listeners[2],0xa0),*positionClasses[1]);
     check(want==got&&wantStatus==gotStatus,n,"result");
     check(std::memcmp(&positionHeap,&expected,sizeof expected)==0,n,"whole heap");
     check(trace==expectedTrace&&componentEnv.calls==expectedComponents&&positionEnv.calls==expectedPositions,n,"required services/order");
+    if(actualConstruction)check(std::memcmp(positionClasses[0]->list.data(),expectedClasses[0].data(),0x18)==0&&
+                                 std::memcmp(positionClasses[1]->list.data(),expectedClasses[1].data(),0x18)==0,n,"actual class roots");
   }
-  positionTrace=nullptr;componentAcquisition=false;
-  check(cached&&created&&failed&&allocs&&ctors&&inits&&destroy==frees&&destroy,60000,"coverage");
-  std::printf("position-component:60000 retained lazy-acquire/actual registry parents/%zu cached/%zu created/%zu failed/%zu allocations/%zu constructors/%zu initializers/%zu destroy-free/%zu added checks/%zu mismatches\n",
+  positionTrace=nullptr;componentAcquisition=false;checkedPositionConstruction=false;
+  check(cached&&created&&failed&&allocs&&destroy==frees&&
+        (actualConstruction||(ctors&&inits&&destroy)),60000,"coverage");
+  if(actualConstruction)check(classRegistrations&&emptyLists&&wraps,60000,"class registration coverage");
+  std::printf("%s:60000 retained lazy-acquire/actual registry parents/%zu cached/%zu created/%zu failed/%zu allocations/%zu controlledconstructors/%zu initializers/%zu destroy-free/%zu added checks/%zu mismatches\n",
+              actualConstruction?"position-actual-constructor":"position-component",
               cached,created,failed,allocs,ctors,inits,destroy,checks,bad);
+  if(actualConstruction)std::printf("position-actual-constructor:%zu registrations/%zu emptyheads/%zu counterwraps\n",classRegistrations,emptyLists,wraps);
   return {checks,bad};
 }
 }
@@ -573,6 +635,8 @@ int main() {
   checks+=addedChecks;bad+=addedBad;
   const auto [componentChecks,componentBad]=PositionComponents(o);
   checks+=componentChecks;bad+=componentBad;
+  const auto [constructionChecks,constructionBad]=PositionComponents(o,true);
+  checks+=constructionChecks;bad+=constructionBad;
   simd::setcsr(oldCsr);
   std::printf("wwise position: 400000 geometry + 200000 selection + 100000 spatial cases, %zu checks, %zu mismatches\n", checks, bad);
   return bad ? 1 : 0;
