@@ -4,9 +4,11 @@
 #include <cstdint>
 
 namespace msm2::assets {class Archives;struct ArchiveLanguageState;}
+namespace msm2::actor {struct AssetSubmissionServices;}
 namespace tse {
 class Msm2SettingsHost;
 class Msm2ActorHeaps;
+class Msm2ActorScratch;
 class Msm2ActorResources {
 public:
     // Borrowed settings/heaps outlive the manager, its records and its registry.
@@ -26,6 +28,9 @@ public:
                   const msm2::assets::ArchiveLanguageState&);
     void* record(uint64_t assetId);
     bool discard(uint64_t assetId);  //29619e0 then295fc40; actual retained record lifetime.
+    //295e1e0 submits the real registered pending queues through owned identity
+    //getters and live admission/sequence. Caller supplies the actual loader.
+    void update(Msm2ActorScratch&,msm2::actor::AssetSubmissionServices&);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

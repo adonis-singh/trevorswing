@@ -1,10 +1,13 @@
 #include "msm2_actor_resources.h"
 #include "msm2_actor_heaps.h"
+#include "msm2_actor_scratch.h"
 #include "msm2_permanent.h"
 #include "msm2_heap.h"
 #include "msm2_settings.h"
 #include "msm2_settings_host.h"
 #include "msm2/actor.h"
+#include "msm2/asset_queue.h"
+#include "msm2/asset_queue_identity.h"
 #include "msm2/assets.h"
 #include "msm2/bitmap.h"
 #include "msm2/installed_image.h"
@@ -69,6 +72,7 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
                                       msm2::actor::AssetRecordLifecycleServices {
     Msm2SettingsHost& host;
     Msm2ActorHeaps& heaps;
+    msm2::assets::AssetQueueIdentities identities;
     alignas(16) std::array<uint8_t,0x140> owner;
     alignas(16) std::array<uint8_t,0x90> defaultRecord;
     std::array<uint8_t,25*32> entries;
@@ -85,12 +89,13 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     void* createdCallback;
     void* acquireFilter;
     uint32_t acquireSequence;
+    uint8_t loadAdmission;
     bool attempted=false,ready=false;
     struct Registration {void* callback;void* manager;};
     std::vector<Registration> destructors;
 
     Impl(Msm2SettingsHost& settings,Msm2ActorHeaps& allocation)
-        :host(settings),heaps(allocation),
+        :host(settings),heaps(allocation),identities(settings.image()),
          owner(Installed<decltype(owner)>(host.image(),0x9efbfa0)),
          defaultRecord(Installed<decltype(defaultRecord)>(host.image(),0xba9c820)),
          entries(Installed<decltype(entries)>(host.image(),0x9efd0a0)),
@@ -104,7 +109,8 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
          catalogueStrings(Installed<const char*>(host.image(),0xbadd198)),
          createdCallback(Installed<void*>(host.image(),0xbaa0ed8)),
          acquireFilter(Installed<void*>(host.image(),0xbaa0ec8)),
-         acquireSequence(Installed<uint32_t>(host.image(),0xbaa0ed0)) {
+         acquireSequence(Installed<uint32_t>(host.image(),0xbaa0ed0)),
+         loadAdmission(Installed<uint8_t>(host.image(),0xbaa0ee4)) {
         host.settings().assetManager(); //Parsed native storage must already exist.
         for(auto* manager:registered)if(manager)Required("live existing resource manager producer");
         //Only the Actor descriptor is selected. Every other installed descriptor
@@ -237,6 +243,21 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
         void LoadFailure(void*,void*,uint32_t,uint32_t) override {Required("actual asset failure2960500 provider");}
         void QueueLoad(void* manager,void* record) override {msm2::actor::QueueAssetRecord(manager,record,*this);}
     };
+    struct UpdateServices final : msm2::actor::AssetUpdateServices {
+        Impl& resources;
+        Msm2ActorScratch& scratch;
+        msm2::actor::AssetSubmissionServices& loader;
+        UpdateServices(Impl& owner,Msm2ActorScratch& temporary,msm2::actor::AssetSubmissionServices& consumer)
+            :resources(owner),scratch(temporary),loader(consumer) {}
+        void* EventBankIdentity(void* output) override {return resources.identities.eventBankIdentity(output);}
+        void* LocalizationIdentity(void* output) override {return resources.identities.localizationIdentity(output);}
+        void BeginScratch(msm2::scratch::Scope& scope) override {scratch.BeginScratch(scope);}
+        void EndScratch(msm2::scratch::Scope& scope) override {scratch.EndScratch(scope);}
+        void* AllocateScratch(uint64_t bytes,uint32_t alignment,uint32_t flags) override {
+            return scratch.AllocateScratch(bytes,alignment,flags);
+        }
+        void SubmitLoads(const void* request) override {loader.SubmitLoads(request);}
+    };
 };
 Msm2ActorResources::Msm2ActorResources(Msm2SettingsHost& host,Msm2ActorHeaps& heaps)
     :impl_(std::make_unique<Impl>(host,heaps)) {}
@@ -280,5 +301,10 @@ bool Msm2ActorResources::discard(uint64_t id) {
     if(!resource)return false;
     impl_->Cancel(manager(),resource,1);impl_->Remove(manager(),resource,1);
     return true;
+}
+void Msm2ActorResources::update(Msm2ActorScratch& scratch,msm2::actor::AssetSubmissionServices& loader) {
+    manager(); //Normal successful registration is required before frame updates.
+    Impl::UpdateServices services(*impl_,scratch,loader);
+    msm2::actor::UpdateAssetManagers(impl_->registered,{impl_->loadAdmission,impl_->acquireSequence},services);
 }
 } //namespace tse

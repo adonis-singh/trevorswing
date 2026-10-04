@@ -110,13 +110,21 @@ bool Msm2ActorScratch::initialize() {
 void Msm2ActorScratch::BeginScratch() {
     impl_->requireReady();
     impl_->scopes.emplace_back();
-    msm2::scratch::BeginScope(impl_->scopes.back(),impl_->main,*impl_);
+    BeginScratch(impl_->scopes.back());
 }
 void Msm2ActorScratch::EndScratch() {
     impl_->requireReady();
     if(impl_->scopes.empty())Required("matching caller-owned Scratch scope");
-    msm2::scratch::EndScope(impl_->scopes.back(),impl_->pageBytes);
+    EndScratch(impl_->scopes.back());
     impl_->scopes.pop_back();
+}
+void Msm2ActorScratch::BeginScratch(msm2::scratch::Scope& scope) {
+    impl_->requireReady();
+    msm2::scratch::BeginScope(scope,impl_->main,*impl_);
+}
+void Msm2ActorScratch::EndScratch(msm2::scratch::Scope& scope) {
+    impl_->requireReady();
+    msm2::scratch::EndScope(scope,impl_->pageBytes);
 }
 void* Msm2ActorScratch::AllocateScratch(uint64_t bytes,uint32_t alignment,uint32_t flags) {
     impl_->requireReady();

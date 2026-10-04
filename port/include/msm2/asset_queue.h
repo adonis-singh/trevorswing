@@ -18,11 +18,14 @@ struct AssetQueueServices {
 void GatherAssetLoads(void* manager,uint16_t* count,void* assetIds,void* requests,
                       uint16_t* consumerCount,void* consumerIndices,void* consumers,
                       const AssetQueueState&,AssetQueueServices&); //2961410; arrays/extent owned by caller
-struct AssetUpdateServices : AssetQueueServices {
+struct AssetSubmissionServices {
+    virtual ~AssetSubmissionServices()=default;
+    virtual void SubmitLoads(const void* request)=0; //2a42210; native return is ignored
+};
+struct AssetUpdateServices : AssetQueueServices,AssetSubmissionServices {
     virtual void BeginScratch(msm2::scratch::Scope&)=0; //2af35f0
     virtual void* AllocateScratch(uint64_t bytes,uint32_t alignment,uint32_t flags)=0; //2af4500
     virtual void EndScratch(msm2::scratch::Scope&)=0; //2af3660
-    virtual void SubmitLoads(const void* request)=0; //2a42210; native return is ignored
 };
 //295e1e0: registered25 managers are reread after scratch/provider callbacks.
 //The0x38-byte request borrows its four arrays only until SubmitLoads returns.

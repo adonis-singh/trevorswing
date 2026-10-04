@@ -19,6 +19,8 @@ public:
     void BeginScratch() override;
     void EndScratch() override;
     void* AllocateScratch(uint64_t,uint32_t alignment,uint32_t flags) override;
+    void BeginScratch(msm2::scratch::Scope&); //Actual caller-owned2af35f0 scope.
+    void EndScratch(msm2::scratch::Scope&); //Actual caller-owned2af3660 scope.
     const msm2::scratch::Header& header() const;
     const msm2::scratch::Header& persistentHeader() const;
 private:

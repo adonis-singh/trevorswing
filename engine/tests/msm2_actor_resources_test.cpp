@@ -1,11 +1,13 @@
 // Actual installed Actor manager/heap creation and pending-record teardown.
 #include "msm2_actor_resources.h"
 #include "msm2_actor_heaps.h"
+#include "msm2_actor_scratch.h"
 #include "msm2_settings_host.h"
 #include "msm2_settings.h"
 #include "msm2/assets.h"
 #include "msm2/installed_image.h"
 #include "msm2/archive_language.h"
+#include "msm2/asset_queue.h"
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +19,26 @@ namespace {
 template<class T> T Read(const void* memory) {T value;std::memcpy(&value,memory,sizeof value);return value;}
 uint64_t checks=0;
 void Require(bool value,const char* reason) {++checks;if(!value)throw std::runtime_error(reason);}
+struct PendingSubmission final : msm2::actor::AssetSubmissionServices {
+    const tse::Msm2ActorScratch& scratch;
+    unsigned calls=0;
+    explicit PendingSubmission(const tse::Msm2ActorScratch& source):scratch(source) {}
+    void SubmitLoads(const void* request) override {
+        //A controlled loader observer, not loaded data/results: native cold
+        //admission holds these BODYs until its actual producer enables them.
+        ++calls;const auto* batch=static_cast<const uint8_t*>(request);
+        Require(Read<uint16_t>(batch+0x28)==0&&Read<uint16_t>(batch+0x2a)==0,"native cold admission retains BODY requests");
+        Require(Read<uint64_t>(batch+0x20)==0&&Read<uint16_t>(batch+0x2c)==0&&
+                Read<uint32_t>(batch+0x30)==0&&batch[0x34]==0,"native loader defaults without chosen results");
+        const auto* header=scratch.header().b;
+        const uintptr_t first=uintptr_t(Read<void*>(header)),end=first+Read<uint32_t>(header+8);
+        for(unsigned field:{0u,8u,0x10u,0x18u}) {
+            const uintptr_t buffer=uintptr_t(Read<void*>(batch+field));
+            Require(buffer>=first&&buffer+4<=end,"physical initialized scratch request array");
+        }
+        Require(Read<uint32_t>(header+0xc)>0,"actual scratch allocations visible until submit returns");
+    }
+};
 }
 int main() {
     try {
@@ -140,6 +162,28 @@ int main() {
             }
             for(const char* name:names)Require(resources.discard(msm2::assets::AssetId(name)),"normal language queued teardown");
             Require(Read<uint16_t>(manager+0xc0)==0&&Read<int32_t>(manager+0x6c)==0,"normal language Acquire shutdown is empty");
+        }
+        {
+            settings.registerMainThread();
+            tse::Msm2ActorScratch scratch(settings,heaps);
+            Require(scratch.initialize(),"normal authored physical scratch startup");
+            msm2::assets::ArchiveLanguages languages(settings.image());languages.initialize(settings.settings().assetManager());
+            tse::Msm2ActorResources resources(settings,heaps);
+            Require(resources.initialize(),"normal manager update startup");
+            const auto* manager=static_cast<const uint8_t*>(resources.manager());
+            for(const char* name:names)Require(resources.acquire(msm2::assets::AssetId(name),name,archives,languages.state()),"normal pending BODY acquire for update");
+            std::array<uint8_t,0x140> priorManager;std::memcpy(priorManager.data(),manager,priorManager.size());
+            const uint32_t priorFront=Read<uint32_t>(scratch.header().b+0xc),priorScope=Read<uint32_t>(scratch.header().b+0x28);
+            PendingSubmission observer(scratch);
+            resources.update(scratch,observer);resources.update(scratch,observer);
+            Require(observer.calls==2,"native submits even a zero admitted batch");
+            Require(std::memcmp(priorManager.data(),manager,priorManager.size())==0,"cold admission preserves real pending manager state");
+            Require(Read<uint32_t>(scratch.header().b+0xc)==priorFront&&Read<uint32_t>(scratch.header().b+0x28)==priorScope,"actual scratch scope returns to prior allocation state");
+            for(const char* name:names) {
+                auto* record=static_cast<const uint8_t*>(resources.record(msm2::assets::AssetId(name)));
+                Require(record&&record[0]==2&&Read<void*>(record+0x30)==nullptr,"normal update does not fabricate a loaded Actor");
+                Require(resources.discard(msm2::assets::AssetId(name)),"updated pending BODY teardown");
+            }
         }
         std::printf("actual Actor resource startup/create/discard/shutdown: %llu checks, 0 failures\n",
                     static_cast<unsigned long long>(checks));
