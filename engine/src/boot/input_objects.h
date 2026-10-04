@@ -22,6 +22,20 @@ uint64_t allocateInputMemory(uint64_t bytes,InputObjectState&,InputObjectService
 uint64_t grabInputObject(uint64_t object);
 void releaseInputObject(uint64_t object,InputObjectServices&);
 
+struct InputObjectCleanupServices {
+    // Actual native ops+90/+80 identities and their live providers.
+    std::function<uint64_t(uint64_t getter,uint64_t object)> kernelList;
+    std::function<void(uint64_t unlink,uint64_t object,uint64_t name)> unlinkName;
+    uint64_t irpOps=0; // actual irp_call_ops; required only for a nonempty kernel list
+    std::function<uint64_t(uint64_t ops)> allocateObject;
+    std::function<void(uint64_t manager,uint64_t irp,uint64_t completion)> queueIrp;
+    std::function<void(uint64_t)> releaseObject,freeMemory;
+    std::function<void(uint64_t tree,uint64_t node)> removeTree;
+};
+// Native26a10/3d9e0, reusing25370 no_kernel_obj_list and3d060 default unlink.
+void freeInputKernelObjects(uint64_t object,InputObjectCleanupServices&);
+void unlinkInputNamedObject(uint64_t object,InputObjectCleanupServices&);
+
 struct InputSharedState {
     std::array<uint64_t,2>& blocks;
     std::array<uint64_t,2>& freeBlocks;

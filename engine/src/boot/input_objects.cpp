@@ -51,6 +51,35 @@ void releaseInputObject(uint64_t p,InputObjectServices& services){
     const auto type=read<uint64_t>(read<uint64_t>(p,8),8);
     write(type,0x28,read<uint32_t>(type,0x28)-1u);unlink(p+0x38);call(services.free,p);
 }
+void freeInputKernelObjects(uint64_t p,InputObjectCleanupServices& services){
+    const auto getter=read<uint64_t>(read<uint64_t>(p,8),0x90);
+    // Native25370 returns zero; every other virtual requires its actual provider.
+    const auto head=getter==0x25370?uint64_t(0):call(services.kernelList,getter,p);
+    if(!head)return;auto entry=read<uint64_t>(head);
+    while(entry&&entry!=head){
+        check(read<uint32_t>(entry-8)==0,"input kernel object live references");
+        const auto client=read<uint64_t>(entry-0x18);
+        check(services.irpOps!=0,"input kernel actual IRP ops required");
+        const auto irp=call(services.allocateObject,services.irpOps);
+        if(irp){
+            write(irp,0x68,std::array<uint64_t,2>{});write(irp,0x78,uint64_t(0));
+            std::array<uint8_t,32> packet{};const uint32_t type=8;
+            std::memcpy(packet.data(),&type,4);std::memcpy(packet.data()+8,&client,8);
+            write(irp,0x80,packet);write(irp,0xa0,uint64_t(0));write(irp,0xa8,uint32_t(0));write(irp,0xb0,uint64_t(0));
+            call(services.queueIrp,read<uint64_t>(entry-0x20),irp,uint64_t(0));call(services.releaseObject,irp);
+        }
+        unlink(entry);call(services.removeTree,read<uint64_t>(entry-0x20)+0x78,entry+0x10);
+        call(services.freeMemory,entry-0x20);entry=read<uint64_t>(head);
+    }
+}
+void unlinkInputNamedObject(uint64_t p,InputObjectCleanupServices& services){
+    const auto name=read<uint64_t>(p,0x20);if(!name)return;
+    const auto ops=read<uint64_t>(p,8);write(p,0x20,uint64_t(0));
+    const auto function=read<uint64_t>(ops,0x80);
+    if(function==0x3d060)unlink(name);else call(services.unlinkName,function,p,name);
+    if(const auto parent=read<uint64_t>(name,0x18))call(services.releaseObject,parent);
+    call(services.freeMemory,name);
+}
 uint64_t allocateInputShared(uint64_t bytes,InputSharedState& state,InputSharedServices& services){
     const auto size=std::max(uint64_t(0x220),bytes)+0x30;
     uint64_t block=state.freeBlocks[0];const auto freeHead=address(state.freeBlocks);
