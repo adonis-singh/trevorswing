@@ -300,7 +300,7 @@ int main() {
     ++composedRoots;
   }
   if(!foundTypes || !missingTypes || !divisionFaults)std::abort();
-  std::printf("component actual registry:100000 direct/%llu CPU-storage-result-fault checks0;found%llu missing%llu DIV%llu;composed%llu roots\n",
+  std::printf("component actual registry:100000 direct/%llu storage-result-fault checks0;found%llu missing%llu DIV%llu;composed%llu roots\n",
       (unsigned long long)directChecks,(unsigned long long)foundTypes,(unsigned long long)missingTypes,
       (unsigned long long)divisionFaults,(unsigned long long)composedRoots);
   std::printf("component combined:%llu retained roots/%llu state-order plus%llu direct lookup checks0\n",

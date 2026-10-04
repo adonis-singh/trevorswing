@@ -2236,3 +2236,34 @@ All seven prior Actor/bitmap/gravity regressions pass. Evidence components/
 stack-{headcheck,tests}.log plus exact published CTest LastTest.log. Lead retains
 ActorAsset/manager placement; actual registry/heap/refcount producers and Game
 Actor remain required. No live Actor, wholegraph or Feel claim.
+
+### 2026-10-04 12:17 — Actual component type lookup and reference release
+
+LookupType29bfbe0 reuses settings::FindMap3093b20 rather than another hash
+implementation. Caller passes actual BAE4948 map and live BAE4930 pointer
+table; the current native row index selects a type only after the canonical
+lookup succeeds. Existing Reader/Errors forward map division-fault policy;
+there is no registry-ready/default-type substitute. Original registry map
+constructor/setup/insertion produce this controlled fixture's storage. Native
+initializers run through unpatched lookup/map functions in the composed mode.
+
+ReleaseReference29ba8f0 uses the native plain wrapping u32 decrement at+8.
+Only a zero result invokes the actual type vf10 with the owned object+10, then
+clears type/object pointers and frees the wrapper. Callback mutations to
+reference count/list allocation/free flag retain native ordering; class
+destruction and named heap remain required ReferenceServices. Native last-owner
+helper and list destructor are unpatched in the composed reference fixture.
+No object factory, static class table or registration startup is fabricated.
+
+Shared285323717 Linux/Windows+6/6PASS64.18s for actual lookup: nativeportable
+each100000 direct/400000 state-result-fault checks0 (69952 types,26907 missing,
+3141 actualDIV faults) and20000 actualInit→originalregistry/map→Destroy roots/
+100000 state-order checks0. Existing60196 roots/300980 input/counters unchanged.
+Final shared84a5f104a Linux/all-targets+Windows plugin+same6/6PASS74.91s adds
+110000 original-reference roots/550000 state-heap-order checks0:16667 final
+owners,83333 retained/wrapped counts,79974 composed list row visits. Combined
+each190196 retained list/reference roots/950980 comparisons plus100000 direct
+type lookups/400000 checks =1350980 comparisons0. Prior ActorAsset and Settings
+regressions pass. Evidence components/{registry-*,reference-*} plus exact SHA
+CTest LastTest.log. Actual class registration/factories, metadata, heap and
+Game Actor producer remain required; no liveActor/wholegraph/Feel claim.

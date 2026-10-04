@@ -3497,6 +3497,15 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+### 2026-10-04 12:17 — Component registry lookup and references
+
+anim-blend composes ComponentPriusList through original type lookup/map and
+last-owner reference teardown. Canonical settings::FindMap reused; actual
+class table/factory/vf10 and heap providers required. Shared84a5f104a Linux/
+Windows+6/6PASS74.91s;nativeportable each1350980 combined state/result/order/
+fault checks0,16667 direct last owners/3141 native DIV faults,prior60196 cases
+unchanged. components/reference-tests.log; no Game Actor/wholegraph/Feel claim.
+
 ### 2026-10-04 12:07 — Native Actor component list
 
 anim-blend ports ComponentPriusList29bf5a0/29bf720/29bf510 with actual type
