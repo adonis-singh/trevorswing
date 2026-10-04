@@ -8,6 +8,11 @@ namespace msm2::state {
 struct DodgeManager {
   alignas(16) uint8_t b[0x1da0];
 };
+//108e460; packed0x80 record after its separate4-byte slot ID,32 slots of stride0x84.
+void DodgeTargetConstruct(std::span<uint8_t, 0x80> target);
+//1084130. Vtables must be actual Component/manager metadata, not invented object identities.
+//Constructor leaves Actor+10/cache48 and many fields untouched;10839d0 initialize is still required.
+void DodgeManagerConstruct(DodgeManager& manager, uint64_t componentVtable, uint64_t managerVtable);
 struct DodgeManagerEnv {
   virtual ~DodgeManagerEnv() = default;
   virtual void ClearDebugValue() = 0;  // 2db0240(9f97420,10,0)

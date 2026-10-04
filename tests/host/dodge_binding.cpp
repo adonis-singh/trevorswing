@@ -487,6 +487,50 @@ void originalBaseExit(const char* assets) {
 }
 #undef MSABI
 
+void originalManagerConstructor() {
+    auto& original = ts::Oracle::get();
+    const auto image = uintptr_t(original.exe.base);
+    // Actual LEA108414c/1084167 operands; the library receives live metadata, not baked game VAs.
+    const uint64_t componentVtable = image + 0x1084153 + get<int32_t>(reinterpret_cast<const uint8_t*>(original.exe.base), 0x108414f);
+    const uint64_t managerVtable = image + 0x108416e + get<int32_t>(reinterpret_cast<const uint8_t*>(original.exe.base), 0x108416a);
+    auto originalTarget = original.fn<__attribute__((ms_abi)) void* (*)(void*)>(0x108e460);
+    auto originalManager = original.fn<__attribute__((ms_abi)) void* (*)(void*)>(0x1084130);
+    uint64_t rng = 0x4130841300ull;
+    auto random = [&] { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return uint32_t(rng); };
+    std::array<uint8_t, 0xa0> originalRecord, portRecord;
+    for (size_t i = 0; i < 100000; ++i) {
+        for (size_t off = 0; off < originalRecord.size(); off += 4) put(originalRecord.data(), off, random());
+        portRecord = originalRecord;
+        const size_t offset = 16 + i % 8;
+        st::DodgeTargetConstruct(std::span<uint8_t, 0x80>(portRecord.data() + offset, 0x80));
+        check(originalTarget(originalRecord.data() + offset) == originalRecord.data() + offset,
+              "original target constructor return");
+        check(portRecord == originalRecord, "target constructor whole record/unaligned guards");
+    }
+    struct Packet {
+        std::array<uint8_t, 16> prefix;
+        st::DodgeManager manager;
+        std::array<uint8_t, 16> suffix;
+    };
+    static_assert(offsetof(Packet, manager) == 16 && sizeof(Packet) == sizeof(st::DodgeManager) + 32);
+    Packet nativePacket, portPacket;
+    std::memset(&nativePacket, 0x7b, sizeof nativePacket);
+    portPacket = nativePacket;
+    rejects([&] { st::DodgeManagerConstruct(portPacket.manager, 0, managerVtable); }, "missing base metadata accepted");
+    rejects([&] { st::DodgeManagerConstruct(portPacket.manager, componentVtable, 0); }, "missing manager metadata accepted");
+    check(std::memcmp(&nativePacket, &portPacket, sizeof nativePacket) == 0, "missing metadata mutated constructor storage");
+    for (size_t i = 0; i < 100000; ++i) {
+        for (size_t off = 0; off < sizeof nativePacket; off += 4)
+            put(reinterpret_cast<uint8_t*>(&nativePacket), off, random());
+        portPacket = nativePacket;
+        st::DodgeManagerConstruct(portPacket.manager, componentVtable, managerVtable);
+        check(originalManager(&nativePacket.manager) == &nativePacket.manager, "original manager constructor return");
+        check(std::memcmp(&nativePacket, &portPacket, sizeof nativePacket) == 0,
+              "manager constructor whole state/guards/unwritten bytes");
+    }
+    std::printf("Dodge constructor: 100000 packed targets +100000 complete managers, 400003 checks/0; initialize remains required\n");
+}
+
 struct World final : msm2host::World {
     void gather(Vec3, float, std::vector<Volume>&) override {}
     bool ray(Vec3, Vec3, RayHit&) override { return false; }
@@ -652,6 +696,7 @@ int main(int argc, char** argv) {
         const auto air = loadAirTuning(argv[3]);
         for (const char* hero : {"peter", "miles"}) lifecycle(argv[1], argv[2], *air, argv[4], captured, hero);
         originalBaseExit(argv[2]);
+        originalManagerConstructor();
         std::printf("dodge_binding: %llu checks, 0 failures; controlled terminal services, no live Actor claim\n",
                     static_cast<unsigned long long>(checks));
     } catch (const std::exception& e) { std::fprintf(stderr, "dodge_binding: %s\n", e.what()); return 1; }

@@ -1,5 +1,6 @@
 #include "msm2/dodge_manager.h"
 #include <cstring>
+#include <stdexcept>
 
 namespace msm2::state {
 namespace {
@@ -10,6 +11,46 @@ template<class T> T get(const DodgeManager& m, size_t off) {
 }
 template<class T> void set(DodgeManager& m, size_t off, T value) { std::memcpy(m.b + off, &value, sizeof value); }
 }  // namespace
+
+void DodgeTargetConstruct(std::span<uint8_t, 0x80> t) {
+  const auto put = [&]<class T>(size_t offset, T value) { std::memcpy(t.data() + offset, &value, sizeof value); };
+  t[0x78] &= 0xfc;
+  put(4, uint64_t{0});
+  put(0xc, uint32_t{0});
+  put(0x28, uint32_t{0});
+  put(0x14, uint64_t{0});
+  put(0x1c, uint32_t{0});
+  t[0x58] = 0;
+  put(0x4c, uint64_t{0});
+  put(0x44, uint64_t{0});
+  put(0, uint32_t{0x1078487});
+  put(0x20, uint64_t{1});
+  for (const size_t offset : {0x5cu, 0x60u, 0x64u, 0x68u, 0x6cu}) put(offset, uint32_t{0xbf800000});
+  put(0x74, uint32_t{0x3f800000});
+  put(0x54, uint32_t{0xbf800000});
+  put(0x2c, uint32_t{0x7149f2ca});
+  put(0x30, uint32_t{0x3f3504e6});
+  for (const size_t offset : {0x34u, 0x10u, 0x3cu, 0x40u}) put(offset, uint32_t{0xbf800000});
+  put(0x38, uint32_t{1});
+}
+
+void DodgeManagerConstruct(DodgeManager& m, uint64_t componentVtable, uint64_t managerVtable) {
+  if (!componentVtable || !managerVtable) throw std::logic_error("Dodge constructor requires native component metadata");
+  set(m, 0, componentVtable);
+  set(m, 0x1c, uint32_t{0});
+  set(m, 0x20, uint32_t{0xffffffff});  //2d695d0, complete leaf writes this word only
+  set(m, 0x44, uint32_t{0});
+  set(m, 0, managerVtable);
+  set(m, 0x50, uint32_t{0});
+  for (size_t slot = 0; slot < 16; ++slot)
+    for (size_t word = 0; word < 4; ++word) set(m, 0x60 + slot * 0xa0 + word * 8, uint64_t{0});
+  for (size_t slot = 0; slot < 32; ++slot) {
+    set(m, 0xa60 + slot * 0x84, uint32_t{0});
+    DodgeTargetConstruct(std::span<uint8_t, 0x80>(m.b + 0xa64 + slot * 0x84, 0x80));
+  }
+  for (size_t slot = 0; slot < 32; ++slot) set(m, 0x1ae4 + slot * 0x10, uint32_t{0});
+  for (const size_t offset : {0x1d38u, 0x1d54u, 0x1d60u, 0x1d84u}) set(m, offset, uint32_t{0});
+}
 
 void DodgeManagerContinue(DodgeManager& m, double now, DodgeManagerEnv& env) {
   if (get<uint32_t>(m, 0x1d30) == 0) return;
