@@ -1140,3 +1140,20 @@ fullCPU/stack/context/counterguard/callback-resampling order across4FTZ/DAZ
 modes. Native multiplier+threshold installed bytes untouched. SyntaxPASS;
 shared numerical pending. Original callback+QPC state after polling must match,
 no dt/framecounter substitute.
+
+2026-10-04 08:14: startup poll31e5d9004 publishedc690ed1ef Linux/Windows;
+sharedphase+collectors2/2PASS16.45s. Poll150k retained roots/750k fullCPU-
+stack-object-counterguards0;156660actualQPCqueries/6660registeredcallbacks.
+Collectors60k/420k0 retained. boot/startup-poll-shared.log. No boot return.
+
+Narrow platform mouse metadata transfer ACK engine-render08:02. Existing SDL
+native hook now correlates core/XI2 absolute motion/buttons/wheel with original
+server timestamp+root point, copying live XI2 cookie before SDL frees it. Strict
+window/kind/button/local-coordinate checks; relative, fractional-root and
+synthetic producer provenance unavailable. Existing key/clock/UI executor
+semantics retained. Source reviewed against installed SDL3.4.16 release X11+
+mouse handlers; no engine X11/Xi link dependency added. Ownboot window_events
+fixture observes real XTest requests on independent XI2 connection, delays UI
+pump then changes pointer twice; UI/worker synthetic +actual relative negatives.
+Syntax only at commit; numerical shared proof +existing rendererwindow regression
+pending. Actual native guest MSG conversion/postedsource remain required.

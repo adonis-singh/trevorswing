@@ -15,10 +15,16 @@
 #include <thread>
 #include <algorithm>
 #include <string_view>
+#include <bit>
+#include <cmath>
 #if defined(SDL_PLATFORM_LINUX) && __has_include(<X11/Xlib.h>)
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #define TSE_X11_EVENT_METADATA 1
+#if __has_include(<X11/extensions/XInput2.h>)
+#include <X11/extensions/XInput2.h>
+#define TSE_XI2_EVENT_METADATA 1
+#endif
 #endif
 
 namespace tse {
@@ -40,6 +46,11 @@ struct KeyMetadata {
     std::optional<WindowNativeEvent> native;
 };
 std::deque<KeyMetadata> queuedKeys;
+struct MouseMetadata {
+    SDL_Event event;
+    std::optional<WindowNativeEvent> native;
+};
+std::deque<MouseMetadata> queuedMouse;
 unsigned metadataOwners=0;
 thread_local bool pumpingNativeEvents=false;
 #ifdef TSE_X11_EVENT_METADATA
@@ -59,6 +70,7 @@ struct ServerClock {
     decltype(&XChangeProperty) change=nullptr;
     decltype(&XSync) sync=nullptr;
     decltype(&XCheckTypedWindowEvent) event=nullptr;
+    int xInputOpcode=0;
     template<class T> T function(const char* name) {
         const auto value=SDL_LoadFunction(library,name);checked(value,"X11 clock function");
         return reinterpret_cast<T>(value);
@@ -76,6 +88,9 @@ struct ServerClock {
             change=function<decltype(change)>("XChangeProperty");sync=function<decltype(sync)>("XSync");
             event=function<decltype(event)>("XCheckTypedWindowEvent");
             display=open(nullptr);if(!display)throw std::runtime_error("X11 clock display unavailable");
+            int eventBase=0,errorBase=0;
+            const auto query=function<decltype(&XQueryExtension)>("XQueryExtension");
+            if(!query(display,"XInputExtension",&xInputOpcode,&eventBase,&errorBase))xInputOpcode=0;
             window=create(display,DefaultRootWindow(display),0,0,1,1,0,0,InputOnly,nullptr,0,nullptr);
             if(!window)throw std::runtime_error("X11 clock window unavailable");
             property=atom(display,"_TSE_SERVER_CLOCK",False);select(display,window,PropertyChangeMask);
@@ -94,10 +109,41 @@ struct ServerClock {
 };
 std::unique_ptr<ServerClock> serverClock;
 thread_local std::optional<XKeyEvent> nativeKey;
+struct NativeMouse {
+    int type;uint64_t window;uint32_t time;unsigned button;
+    float x,y;std::array<int32_t,2> point;
+    bool motionUsed=false,actionUsed=false;
+};
+thread_local std::optional<NativeMouse> nativeMouse;
+void mouseSource(int type,uint64_t window,uint64_t time,unsigned button,double x,double y,double rootX,double rootY) {
+    // Fractional/out-of-range roots cannot satisfy the current integer pixel contract.
+    // Retain unavailability instead of inventing a rounded point or querying later.
+    if(!(rootX>=INT32_MIN&&rootX<=INT32_MAX&&rootY>=INT32_MIN&&rootY<=INT32_MAX)||
+       std::floor(rootX)!=rootX||std::floor(rootY)!=rootY)return;
+    nativeMouse=NativeMouse{type,window,uint32_t(time),button,float(x),float(y),{int32_t(rootX),int32_t(rootY)}};
+}
 bool SDLCALL nativeEvent(void*,XEvent* event) {
-    nativeKey.reset();
+    nativeKey.reset();nativeMouse.reset();
     if(pumpingNativeEvents&&(event->type==KeyPress||event->type==KeyRelease)&&event->xkey.same_screen)
         nativeKey=event->xkey;
+    if(!pumpingNativeEvents)return true;
+    if(event->type==MotionNotify&&event->xmotion.same_screen) {
+        const auto& m=event->xmotion;mouseSource(MotionNotify,m.window,m.time,0,m.x,m.y,m.x_root,m.y_root);
+    }else if((event->type==ButtonPress||event->type==ButtonRelease)&&event->xbutton.same_screen) {
+        const auto& m=event->xbutton;mouseSource(event->type,m.window,m.time,m.button,m.x,m.y,m.x_root,m.y_root);
+    }else if((event->type==EnterNotify||event->type==LeaveNotify)&&event->xcrossing.same_screen) {
+        const auto& m=event->xcrossing;mouseSource(MotionNotify,m.window,m.time,0,m.x,m.y,m.x_root,m.y_root);
+    }
+#ifdef TSE_XI2_EVENT_METADATA
+    else if(event->type==GenericEvent&&serverClock&&serverClock->xInputOpcode&&
+            event->xcookie.extension==serverClock->xInputOpcode&&event->xcookie.data&&
+            (event->xcookie.evtype==XI_Motion||event->xcookie.evtype==XI_ButtonPress||event->xcookie.evtype==XI_ButtonRelease)) {
+        // SDL3.4.16 X11_HandleGenericEvent invokes the hook while the XI2 cookie is live.
+        const auto& m=*static_cast<const XIDeviceEvent*>(event->xcookie.data);
+        const int type=m.evtype==XI_Motion?MotionNotify:m.evtype==XI_ButtonPress?ButtonPress:ButtonRelease;
+        mouseSource(type,m.event,m.time,unsigned(m.detail),m.event_x,m.event_y,m.root_x,m.root_y);
+    }
+#endif
     return true;
 }
 #endif
@@ -106,14 +152,49 @@ struct NativePump {
     NativePump(){pumpingNativeEvents=true;}
     ~NativePump(){pumpingNativeEvents=prior;
 #ifdef TSE_X11_EVENT_METADATA
-        nativeKey.reset();
+        nativeKey.reset();nativeMouse.reset();
 #endif
     }
 };
 bool SDLCALL enqueuedEvent(void*,SDL_Event* event) {
     // Watchers may run on posting workers; they have no native OS provenance.
     // Their events remain unavailable and never touch this UI-owned side queue.
-    if(!SDL_IsMainThread()||(event->type!=SDL_EVENT_KEY_DOWN&&event->type!=SDL_EVENT_KEY_UP))return true;
+    if(!SDL_IsMainThread())return true;
+    if(event->type==SDL_EVENT_MOUSE_MOTION||event->type==SDL_EVENT_MOUSE_BUTTON_DOWN||
+       event->type==SDL_EVENT_MOUSE_BUTTON_UP||event->type==SDL_EVENT_MOUSE_WHEEL) {
+        MouseMetadata record{*event,{}};
+#ifdef TSE_X11_EVENT_METADATA
+        if(nativeMouse&&pumpingNativeEvents) {
+            auto& m=*nativeMouse;auto* window=SDL_GetWindowFromEvent(event);
+            const bool sameWindow=window&&!SDL_GetWindowRelativeMouseMode(window)&&uint64_t(SDL_GetNumberProperty(SDL_GetWindowProperties(window),
+                SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0))==m.window;
+            bool same=false;
+            if(sameWindow&&event->type==SDL_EVENT_MOUSE_MOTION&&!m.motionUsed&&
+               (m.type==MotionNotify||m.type==ButtonPress)&&event->motion.x==m.x&&event->motion.y==m.y) {
+                same=true;m.motionUsed=true;
+            }else if(sameWindow&&!m.actionUsed&&event->type==SDL_EVENT_MOUSE_WHEEL&&m.type==ButtonPress) {
+                // X11_HandleButtonPress: 4/5 vertical,6/7 horizontal; releases emit no wheel.
+                const float x=m.button==6?-1.f:m.button==7?1.f:0.f;
+                const float y=m.button==4?1.f:m.button==5?-1.f:0.f;
+                same=m.button>=4&&m.button<=7&&event->wheel.direction==SDL_MOUSEWHEEL_NORMAL&&
+                     event->wheel.x==x&&event->wheel.y==y&&event->wheel.mouse_x==m.x&&event->wheel.mouse_y==m.y;
+                m.actionUsed=same;
+            }else if(sameWindow&&!m.actionUsed&&
+                     (event->type==SDL_EVENT_MOUSE_BUTTON_DOWN||event->type==SDL_EVENT_MOUSE_BUTTON_UP)) {
+                const unsigned button=m.button>7?m.button-4:m.button;
+                same=(m.button<4||m.button>7)&&event->button.button==button&&event->button.x==m.x&&event->button.y==m.y&&
+                     ((m.type==ButtonPress&&event->type==SDL_EVENT_MOUSE_BUTTON_DOWN)||
+                      (m.type==ButtonRelease&&event->type==SDL_EVENT_MOUSE_BUTTON_UP));
+                m.actionUsed=same;
+            }
+            if(same)record.native=WindowNativeEvent{WindowEventClock::X11ServerMilliseconds,m.time,m.point};
+        }
+#endif
+        try {if(queuedMouse.size()==65535)queuedMouse.pop_front();queuedMouse.push_back(record);}
+        catch(...) {queuedMouse.clear();}
+        return true;
+    }
+    if(event->type!=SDL_EVENT_KEY_DOWN&&event->type!=SDL_EVENT_KEY_UP)return true;
     KeyMetadata record{event->key,{}};
 #ifdef TSE_X11_EVENT_METADATA
     if(nativeKey&&pumpingNativeEvents&&event->key.raw==nativeKey->keycode&&
@@ -144,11 +225,31 @@ std::optional<WindowNativeEvent> takeKeyMetadata(const SDL_KeyboardEvent& key) {
     if(found==queuedKeys.end())return {};
     const auto result=found->native;queuedKeys.erase(found);return result;
 }
+std::optional<WindowNativeEvent> takeMouseMetadata(const SDL_Event& event) {
+    const auto bits=[](float a,float b){return std::bit_cast<uint32_t>(a)==std::bit_cast<uint32_t>(b);};
+    const auto same=[&](const MouseMetadata& r){
+        const auto& e=r.event;if(e.type!=event.type||e.common.timestamp!=event.common.timestamp)return false;
+        if(e.type==SDL_EVENT_MOUSE_MOTION){const auto& a=e.motion;const auto& b=event.motion;
+            return a.windowID==b.windowID&&a.which==b.which&&a.state==b.state&&bits(a.x,b.x)&&bits(a.y,b.y)&&bits(a.xrel,b.xrel)&&bits(a.yrel,b.yrel);}
+        if(e.type==SDL_EVENT_MOUSE_WHEEL){const auto& a=e.wheel;const auto& b=event.wheel;
+            return a.windowID==b.windowID&&a.which==b.which&&a.direction==b.direction&&a.integer_x==b.integer_x&&a.integer_y==b.integer_y&&
+                bits(a.x,b.x)&&bits(a.y,b.y)&&bits(a.mouse_x,b.mouse_x)&&bits(a.mouse_y,b.mouse_y);}
+        const auto& a=e.button;const auto& b=event.button;
+        return a.windowID==b.windowID&&a.which==b.which&&a.button==b.button&&a.down==b.down&&a.clicks==b.clicks&&bits(a.x,b.x)&&bits(a.y,b.y);
+    };
+    const auto found=std::find_if(queuedMouse.begin(),queuedMouse.end(),same);
+    if(found==queuedMouse.end())return {};
+    const auto result=found->native;queuedMouse.erase(found);return result;
+}
 void installEventMetadata() {
     if(metadataOwners++!=0)return;
     if(!SDL_AddEventWatch(enqueuedEvent,nullptr)){--metadataOwners;checked(false,"SDL event metadata watch");}
 #ifdef TSE_X11_EVENT_METADATA
-    if(std::string_view(SDL_GetCurrentVideoDriver())=="x11")SDL_SetX11EventHook(nativeEvent,nullptr);
+    if(std::string_view(SDL_GetCurrentVideoDriver())=="x11"){
+        try {if(!serverClock)serverClock=std::make_unique<ServerClock>();}
+        catch(...){SDL_RemoveEventWatch(enqueuedEvent,nullptr);--metadataOwners;throw;}
+        SDL_SetX11EventHook(nativeEvent,nullptr);
+    }
 #endif
 }
 void releaseEventMetadata() {
@@ -156,9 +257,9 @@ void releaseEventMetadata() {
 #ifdef TSE_X11_EVENT_METADATA
     serverClock.reset();
     if(std::string_view(SDL_GetCurrentVideoDriver())=="x11")SDL_SetX11EventHook(nullptr,nullptr);
-    nativeKey.reset();
+    nativeKey.reset();nativeMouse.reset();
 #endif
-    SDL_RemoveEventWatch(enqueuedEvent,nullptr);queuedKeys.clear();
+    SDL_RemoveEventWatch(enqueuedEvent,nullptr);queuedKeys.clear();queuedMouse.clear();
 }
 WindowEvent convert(const SDL_Event& event) {
     WindowEvent out;out.platformType=event.type;out.timestampNs=event.common.timestamp;
@@ -186,12 +287,15 @@ WindowEvent convert(const SDL_Event& event) {
         out.a=event.key.key;out.b=event.key.scancode;out.c=event.key.mod;out.d=event.key.repeat;
         out.native=takeKeyMetadata(event.key);break;
     case SDL_EVENT_MOUSE_MOTION:
-        out.kind=K::MouseMove;out.a=event.motion.state;out.x=event.motion.x;out.y=event.motion.y;break;
+        out.kind=K::MouseMove;out.a=event.motion.state;out.x=event.motion.x;out.y=event.motion.y;
+        out.native=takeMouseMetadata(event);break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:case SDL_EVENT_MOUSE_BUTTON_UP:
         out.kind=event.type==SDL_EVENT_MOUSE_BUTTON_DOWN?K::MouseDown:K::MouseUp;
-        out.a=event.button.button;out.b=event.button.clicks;out.x=event.button.x;out.y=event.button.y;break;
+        out.a=event.button.button;out.b=event.button.clicks;out.x=event.button.x;out.y=event.button.y;
+        out.native=takeMouseMetadata(event);break;
     case SDL_EVENT_MOUSE_WHEEL:
-        out.kind=K::MouseWheel;out.x=event.wheel.x;out.y=event.wheel.y;out.a=event.wheel.direction;break;
+        out.kind=K::MouseWheel;out.x=event.wheel.x;out.y=event.wheel.y;out.a=event.wheel.direction;
+        out.native=takeMouseMetadata(event);break;
     case SDL_EVENT_TEXT_INPUT:out.kind=K::Text;out.text=event.text.text?event.text.text:"";break;
     default:break;
     }
