@@ -44,4 +44,28 @@ void ClearUidMap(void* map) {
         std::memset(rows,0,size_t(Read<uint32_t>(header+0x20)*Read<uint32_t>(header+0x14)));
     Write<uint32_t>(header+0x10,0);
 }
+int32_t UidSlot(const void* map,uint64_t key,UidMapServices& services) {
+    const auto* header=static_cast<const uint8_t*>(map);
+    const uint32_t capacity=Read<uint32_t>(header+0x14);
+    const auto* keys=Read<const uint8_t*>(header);
+    const uint64_t product=key*0x9e3779b1;
+    const uint32_t hash=uint32_t(product)^uint32_t(product>>32);
+    if(!capacity)services.DivisionFault();
+    uint32_t index=hash%capacity;
+    for(;;) {
+        const uint64_t found=Read<uint64_t>(keys+int64_t(std::bit_cast<int32_t>(index))*8);
+        if(found==key)return std::bit_cast<int32_t>(index);
+        if(!found)return -1;
+        const uint32_t next=index+1;
+        index=std::bit_cast<int32_t>(next)<std::bit_cast<int32_t>(capacity)?next:next-capacity;
+    }
+}
+void* FindUidMap(const void* map,uint64_t key,UidMapServices& services) {
+    const auto* header=static_cast<const uint8_t*>(map);
+    if(!key || !Read<void*>(header))return nullptr;
+    const int32_t slot=UidSlot(map,key,services);
+    if(slot<0)return nullptr;
+    const uint32_t offset=uint32_t(slot)*Read<uint32_t>(header+0x20);
+    return reinterpret_cast<void*>(uintptr_t(Read<void*>(header+8))+offset);
+}
 }  //namespace msm2::actor

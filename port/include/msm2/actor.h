@@ -61,4 +61,13 @@ uint64_t UidStorageBytes(int32_t capacity,uint64_t entryBytes);  //3094670
 bool InitializeUidMap(void* map,void* memory,uint64_t bytes,uint64_t entryBytes,UidMapServices&);  //3095570
 void SetUidUnused(void* map,uint64_t value);  //3096e80
 void ClearUidMap(void* map);  //3096df0;native count0 preserves all storage
+int32_t UidSlot(const void* map,uint64_t key,UidMapServices&);  //30942e0;raw key0 is a valid match
+void* FindUidMap(const void* map,uint64_t key,UidMapServices&);  //3093c20;key0/null storage gate
+void* LookupAssetRecord(const void* manager,uint64_t assetId,UidMapServices&);  //28a7760;manager+8 map, +40 records/+48 stride
+struct AssetServices {
+    virtual ~AssetServices()=default;
+    virtual void LastOwner(void* manager,void* record)=0;  //actual asset-manager vf26(+d0)
+    virtual void FinishRelease(void* manager,void* record)=0;  //295f610;loader/dispatch lifetime required
+};
+bool ReleaseAsset(void* manager,void* record,const uint32_t& debugReferenceCounts,AssetServices&);  //29618e0;actual c1b108c read at entry
 }  // namespace msm2::actor
