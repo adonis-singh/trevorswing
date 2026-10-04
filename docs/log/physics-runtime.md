@@ -2430,3 +2430,30 @@ to newmode. Whole clock-provider fixture state compared, no discarded
 callee writes or timing tolerance. Numeric4new+old34/full45 next sharedpin.
 Actual pool/metadata/owner/resource/initializedlock/startup/Game providers
 still required; no Euphoria/player/Game/Feel promotion.
+
+
+### 2026-10-04 15:58 — record shared proof and next persistent producer
+
+Completeddd49ae9806940bf9b8512b349acee36b61e38855 all38 CTests and
+full45 held/225 engine checks0,all45 capture SHA exact. Directrecord2/2
+2.96s eachnativeportable20k/740kwholeCPUstackTLSstateorder0;6666
+nonnull+3334NULLrefinputs/7093clock queries+1169waits/1714globalchanges.
+Original pose→canonicalsetter→actualref+packet composition2/2 6.06s each
+20k/760k0;9410actualref+9410actualpacket calls. Required virtual/clock/
+wait boundaries controlled, actualparentsunpatched,wholeproviderfixture
+state retained and compared. Prior34 modes unchanged/pass. Logs
+registry-records-shared/{records,records-parent,pose,leaves,sources,update,
+activation,registry,suite}.log pluscomplete/verdict/jobs/hashproof/build/
+boot-query. Syntax4 and bodyaudit22previousexact retained. World APIs
+a9c140/a9be90 now source-tested; finalruntime binding peer-owned.
+
+Next actualpersistent bank producer audit: a87810 initialmanager fields/
+path setup→a87c40(166ins) resource stages→1fab540(15ins) bank wrapper→
+a9a910 (not yet audited). Complete sources saved/read for initial and
+resource stages; no edits/ownership transfer for these yet. Existing UCRT
+strcpy247a300/strlen247a310 wrappers are present and must be reused, not
+recreated. a76ed0(24ins)/20e7970(23ins) are singleton heap/zero producers,
+not found in currentboot/ambient/world. Broad a87c40 owns resource lookup/
+allocation/clock stages; cannot report actual bank state until those inputs
+and allocators are real. Existing source fixture pools remain declared
+inputs. No startup/Game/Euphoria/Feel proof from the CPU record milestone.
