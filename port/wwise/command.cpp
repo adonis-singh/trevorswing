@@ -319,4 +319,57 @@ uint32_t BuildExternalAudioCookie(uint32_t count,std::span<const uint8_t> source
   }
   return 1;
 }
+uint32_t QueueAudioEvent(AudioEventPostContext& context,uint32_t event,uint64_t key,uint32_t flags,
+                        uint64_t callback,uint64_t user,const std::array<uint8_t,20>* external,
+                        uint32_t playingScope,AudioEventPostEnv& env) {
+  if(!context.commands.ready)return 0;
+  auto* registry=context.eventRegistry;
+  if(!registry)throw std::invalid_argument("audio event registry has no native binding");
+  auto readers=std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(registry+0x108));
+  uint32_t value=readers.load(std::memory_order_seq_cst);
+  for(;;) {
+    if(std::bit_cast<int32_t>(value)>=0) {
+      if(readers.compare_exchange_strong(value,value+1,std::memory_order_seq_cst))break;
+    } else {
+      env.EnterRegistry(registry+0x110);value=readers.load(std::memory_order_seq_cst);
+      if(std::bit_cast<int32_t>(value)<0)break;
+      env.LeaveRegistry(registry+0x110);value=readers.load(std::memory_order_seq_cst);
+    }
+  }
+  uint8_t* eventContext=nullptr;
+  const uint32_t buckets=Get<uint32_t>(registry,0x150);
+  if(buckets) {
+    eventContext=Get<uint8_t**>(registry,0x148)[event%buckets];
+    while(eventContext && Get<uint32_t>(eventContext,0x10)!=event)eventContext=Get<uint8_t*>(eventContext,8);
+    if(eventContext)std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(eventContext+0x14)).fetch_add(1,std::memory_order_seq_cst);
+  }
+  value=readers.load(std::memory_order_seq_cst);
+  for(;;) {
+    if(std::bit_cast<int32_t>(value)<0) {env.LeaveRegistry(registry+0x110);break;}
+    const uint32_t next=value-1;
+    if(!readers.compare_exchange_strong(value,next,std::memory_order_seq_cst))continue;
+    if(!next && Get<int32_t>(registry,0x138)>0)env.SignalRegistry(Get<const void*>(registry,0x140));
+    break;
+  }
+  if(!eventContext)return 0;
+  auto record=Reserve(context.commands,1,52,env);
+  Put(record,0x28,eventContext);Put(record,0x30,event);
+  if(external) {
+    std::array<uint8_t,16> first;std::memcpy(first.data(),external->data(),16);
+    std::memcpy(record.data()+0x14,first.data(),16);Put(record,0x24,Get<uint32_t>(external->data(),0x10));
+  } else {Put(record,0x1c,uint64_t(0));Put(record,0x24,uint32_t(0));Put(record,0x14,uint64_t(0));}
+  const uint32_t playing=std::atomic_ref<uint32_t>(context.playingCounter).fetch_add(1,std::memory_order_seq_cst)+1;
+  Put(record,0xc,playing);Put(record,0x10,playingScope);Put(record,4,key);
+  const auto* actualEventContext=Get<uint8_t*>(record.data(),0x28);
+  const uint32_t status=env.RegisterPlaying(context.playingManager,std::span<uint8_t,12>(record.data()+4,12),
+                                           callback,user,flags,Get<uint32_t>(actualEventContext,0x10));
+  uint32_t result=0;
+  if(status==1)result=Get<uint32_t>(record.data(),0xc);
+  else {
+    const auto previous=std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(eventContext+0x14)).fetch_sub(1,std::memory_order_seq_cst);
+    if(previous==1)env.DestroyEventContext(eventContext);
+    Put(record,2,uint16_t(0x40));
+  }
+  Publish(context.commands);return result;
+}
 }  // namespace msm2::wwise

@@ -125,4 +125,23 @@ struct ExternalAudioCookieEnv {
 uint32_t BuildExternalAudioCookie(uint32_t count,std::span<const uint8_t> sources,uint8_t*& cookie,
                                  uint32_t& flags,ExternalAudioCookieEnv&);
 void ReleaseExternalAudioCookie(uint8_t* cookie,ExternalAudioCookieEnv&); //4d607f0; reload live count after each free
+
+struct AudioEventPostContext {
+  uint8_t*& eventRegistry; //actual c2e9cc8, held across the lookup's callbacks
+  uint32_t& playingCounter; //actual c2e9c58, native atomic fetch-add, no zero skip
+  const void*& playingManager; //actual c2e9cd8, reread before registration
+  AudioCommandState& commands;
+};
+struct AudioEventPostEnv : AudioCommandEnv {
+  virtual void EnterRegistry(const void* actualCriticalSection) = 0;
+  virtual void LeaveRegistry(const void* actualCriticalSection) = 0;
+  virtual void SignalRegistry(const void* actualEvent) = 0;
+  virtual uint32_t RegisterPlaying(const void* actualManager,std::span<uint8_t,12> keyAndPlaying,
+                                  uint64_t callback,uint64_t user,uint32_t flags,uint32_t event) = 0; //4d730f0
+  virtual void DestroyEventContext(uint8_t*) = 0; //actual event context vf3
+};
+//Complete4d5d700: actual event registry, source key and initialized command queue required. Return is native playing ID or0.
+uint32_t QueueAudioEvent(AudioEventPostContext&,uint32_t event,uint64_t key,uint32_t flags,
+                        uint64_t callback,uint64_t user,const std::array<uint8_t,20>* external,
+                        uint32_t playingScope,AudioEventPostEnv&);
 }  // namespace msm2::wwise

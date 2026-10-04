@@ -1322,3 +1322,34 @@ reference callback changes and output-source aliases are retained; all prior
 Source instances ecef8510b published97ae745227123d170a369129e247a35b0997a4c7
 Linux/Windows +sharedsource_pool/source_release/actor_source3/3PASS6.46s,
 shared-source-instance.log. Prior queued status superseded.
+
+## 2026-10-04 05:58 — Native audio event-post writer
+
+Complete4d5d700 and size4d86b50 now port QueueAudioEvent in existing command
+files and same command oracle. AudioEventPostContext borrows actual event registry
+c2e9cc8, playing counterc2e9c58, registration managerc2e9cd8 and checked command
+state. No playing ID is synthesized; atomic fetch-add retains wrap to0. Native
+registry108 reader lock preserves negative-count critical-section acquisition/
+retry/release, actual waiter140 event and hash-bucket/linked context lookup.
+Context14 atomic retain precedes unlock; missing/readiness return0 without a
+command. Actual Enter/Leave/SetEvent, reservation, playing registration4d730f0
+and context vf3 remain mandatory runtime services.
+
+Kind1/52B writer retains context28/event30, alias-aware20B external info copy,
+source key4, playing IDc, scope10 and every native untouched byte. Actual current
+registration manager and context eventID feed callback registration with address
+of key+playing12B; callback changes are preserved. Failure releases held context,
+vf3 only on previous1, then writes kind64; publication reloads live queue. Success
+returns actual record playing ID after callback, including callback modification.
+Registry root changes never replace the held lookup owner during that call.
+
+Original complete writer/size getter execute unchanged; only actual platform
+locks/event/reservation/registration/context destructor are controlled. Native+
+portable200k retained entries/600001 added full registry/context/external/command/
+queue/counter/guard/status/order/argument/coverage checks0 each:90470 reservations,
+72351 registration failures,43384 context destructions,50000 locks,19366 signals,
+7033 record aliases and5337 native counter wraps. Prior7460007 command+cookie
+checks0 retained,combined8060008/0. post-event-{oracle,portable}.log. This is
+single-thread controlled registry/writer evidence; runtime bank/context/playing
+registry providers, normal consumer and actual positioned PCM remain required.
+Outer4d5d620 and fullSourcePost2d51bf0 are next; no audible/Feel claim.

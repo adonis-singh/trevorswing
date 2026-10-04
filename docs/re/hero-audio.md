@@ -457,3 +457,13 @@ rows via same body. Native+portable100k builds/100k releases600001 addedchecks0
 perpath,5883 aliases/21567 failures;combinedcommands7460007/0. Full event-post
 4d5d620/4d5d700 registry/refcount/playing-ID/callback writer next; normal consumer
 and actual cookie/source/voice/thread startup remain open.
+
+
+QueueAudioEvent now ports complete4d5d700 (size4d86b50=52). Actual registry
+c2e9cc8+108 reader lock/+148 buckets/+150 count, context8 next/10id/14refs,
+playing counterc2e9c58 and registration managerc2e9cd8 are borrowed. Native
+critical-section retries/waiter signaling, retains/releases, playing wrap0,
+callback-key address and failure kind64/publication retained. Mandatory platform/
+reservation/playing registration/context-destruction services. Native+portable
+200k retained/600001 added checks0 each,combinedcommands8060008/0. Actual normal
+consumer/playing registry/thread/source/voice producers remain open; no PCM claim.
