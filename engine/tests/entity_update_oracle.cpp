@@ -1789,7 +1789,7 @@ int worldResourceLookupOracle() {
 
 
 // Native resource-handle wrappers; only the three absent/uncomposed handle services are controlled.
-int worldHandlesOracle() {
+int worldHandlesOracle(bool nativeWriters=false) {
     constexpr uint32_t roots[]={0xc6fd40,0xc67000};constexpr size_t lengths[]={222,117};
     std::array<std::vector<uint8_t>,2> original;
     for(unsigned i=0;i<2;++i) {original[i].resize(lengths[i]);std::memcpy(original[i].data(),(void*)G(roots[i]),lengths[i]);}
@@ -1801,7 +1801,9 @@ int worldHandlesOracle() {
     alignas(16) std::array<uint8_t,4096> stack{};
     const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
     entityLeafTagAddress=G(0x3200ff0);entityLeafZeroTag=0xffffffff;
-    const std::array<uint32_t,3> leaves{0x93b6e0,0x15a9c0,0x93f550};
+    const std::vector<uint32_t> leaves=nativeWriters?std::vector<uint32_t>{0x93b6e0}:std::vector<uint32_t>{0x93b6e0,0x15a9c0,0x93f550};
+    std::array<uint8_t,34> poolCode{};std::array<uint8_t,15> writerCode{};
+    if(nativeWriters) {std::memcpy(poolCode.data(),(void*)G(0x15a9c0),poolCode.size());std::memcpy(writerCode.data(),(void*)G(0x93f550),writerCode.size());}
     for(const auto rva:leaves) {
         const auto at=G(rva);wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(entityLeafTagAddress-(at+10)));
         wr<uint32_t>(at+6,rva);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);
@@ -1809,15 +1811,22 @@ int worldHandlesOracle() {
     }
     entityLeafTouch=reinterpret_cast<uint64_t>(heap.effect.data());
     struct Service final:tse::traffic::TrafficServices {
-        std::vector<EntityLeafEvent> events;
+        std::vector<EntityLeafEvent> events;bool nativeWriters=false;uint64_t actualLookups=0,actualWrites=0;
         void call(LiftCpu& cpu,uint64_t target,bool import) final {
             const auto rva=liftCode(target);if(import||(rva!=0x93b6e0&&rva!=0x15a9c0&&rva!=0x93f550))std::abort();
+            if(nativeWriters&&rva!=0x93b6e0) {
+                actualLookups+=rva==0x15a9c0;actualWrites+=rva==0x93f550;
+                tse::boot::CallbackRegisters r;std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+                tse::boot::runCallback(cpu.g[4],target,r);
+                std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);return;
+            }
             events.push_back({cpu,rva});wr<uint8_t>(entityLeafTouch,0x3e);
             if(rva==0x93b6e0) {wr<uint16_t>(cpu.g[8],entityLeafHandleIndex);wr<uint32_t>(cpu.g[9],entityLeafHandleToken);}
             if(rva==0x93f550)wr<uint16_t>(cpu.g[1]+2,uint16_t(entityLeafHandleToken));
             cpu.g[0]=entityLeafReturn;std::memcpy(&cpu.x[0],entityLeafVector.data(),16);
         }
     } service;
+    service.nativeWriters=nativeWriters;
     struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
     tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
     tse::traffic::TrafficServiceScope services(service);
@@ -1834,7 +1843,7 @@ int worldHandlesOracle() {
     const int16_t indices[]={-3,-2,-1,0,1,14,15,16};
     std::array<uint8_t,0x20> beforeGlobals{},expectedGlobals{};
     uint64_t checks=0,bad=0,calls=0,direct=0,queries=0,missing=0,inactive=0,negative=0,lookup=0,writes=0;
-    for(unsigned routine=0;routine<2;++routine)for(unsigned trial=0;trial<50000;++trial) {
+    for(unsigned routine=nativeWriters?1:0;routine<2;++routine)for(unsigned trial=0;trial<50000;++trial) {
         fill(heap);fill(stack);fill(entityInputCpu);fill(beforeGlobals);
         std::memcpy((void*)G(0x42ea610),beforeGlobals.data(),beforeGlobals.size());
         const auto entity=reinterpret_cast<uint64_t>(heap.entity.data()),model=reinterpret_cast<uint64_t>(heap.model.data());
@@ -1853,9 +1862,9 @@ int worldHandlesOracle() {
         for(auto& lane:entityLeafVector)lane=uint32_t(random());entityLeafReturn=random();
         entityInputCpu.g[1]=routine?reinterpret_cast<uint64_t>(heap.handle.data()):entity;
         if(routine) {
-            entityInputCpu.g[2]=trial%3?entity:0;
+            entityInputCpu.g[2]=trial%3?(nativeWriters?reinterpret_cast<uint64_t>(heap.slots.data()+256)+int64_t(index)*64+(trial%10==0?16:0):entity):0;
             entityInputCpu.g[8]=(random()&0xffffffff00000000ull)|(trial%2?uint32_t(random())|0x80000000u:uint32_t(random())&0x7fffffffu);
-            if(trial%5==0)wr<uint8_t>(G(0x42ea618),rd<uint8_t>(G(0x42ea618))&~1);
+            if(!nativeWriters&&trial%5==0)wr<uint8_t>(G(0x42ea618),rd<uint8_t>(G(0x42ea618))&~1);
         }
         entityInputCpu.g[4]=rsp;entityNativeTarget=G(roots[routine]);
         std::memcpy(beforeGlobals.data(),(void*)G(0x42ea610),beforeGlobals.size());
@@ -1894,12 +1903,14 @@ int worldHandlesOracle() {
             std::printf("world handle%x case%u CPU%d heap%d stack%d globals%d events%d\n",roots[routine],trial,cpuSame,heapSame,stackSame,globalsSame,eventsSame);
     }
     for(unsigned i=0;i<2;++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
-    std::printf("%sworld handles100000 cases/%llu calls/%llu direct resources/%llu resource queries/%llu missing handles/%llu inactive slots/%llu negative slots/%llu pool lookups/%llu handle writes/%llu CPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
+    if(nativeWriters&&(std::memcmp(poolCode.data(),(void*)G(0x15a9c0),poolCode.size())||std::memcmp(writerCode.data(),(void*)G(0x93f550),writerCode.size())))return 2;
+    std::printf("%sworld handles%u cases/%llu actual pool lookups/%llu actual handle writes/%llu controlled calls/%llu direct resources/%llu resource queries/%llu missing handles/%llu inactive slots/%llu negative slots/%llu pool lookups/%llu handle writes/%llu CPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
         "direct export: ",
 #endif
+        nativeWriters?50000u:100000u,(unsigned long long)service.actualLookups,(unsigned long long)service.actualWrites,
         (unsigned long long)calls,(unsigned long long)direct,(unsigned long long)queries,(unsigned long long)missing,(unsigned long long)inactive,
         (unsigned long long)negative,(unsigned long long)lookup,(unsigned long long)writes,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");
     return bad?1:0;
@@ -2178,12 +2189,13 @@ int main(int argc,char** argv) {
     const bool storageHelpers=argc==3&&!std::strcmp(argv[2],"storage-helpers");
     const bool zoneArrays=argc==3&&!std::strcmp(argv[2],"zone-arrays");
     const bool enabled=argc==3&&!std::strcmp(argv[2],"entry-enabled");
+    const bool nativeWriters=argc==3&&!std::strcmp(argv[2],"handle-writers");
     const bool resourceLookup=argc==3&&!std::strcmp(argv[2],"resource-lookup");
     const bool handles=argc==3&&!std::strcmp(argv[2],"handles");
     const bool component=argc==3&&!std::strcmp(argv[2],"component");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -2200,7 +2212,7 @@ int main(int argc,char** argv) {
     if(storageHelpers||zoneArrays)return worldStorageHelpersOracle(zoneArrays);
     if(enabled)return worldPopulationEntryOracle();
     if(component)return worldComponentOracle();
-    if(handles)return worldHandlesOracle();
+    if(handles||nativeWriters)return worldHandlesOracle(nativeWriters);
     if(resourceLookup)return worldResourceLookupOracle();
     entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
