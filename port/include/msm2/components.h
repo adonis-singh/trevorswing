@@ -56,7 +56,7 @@ struct TypeMetadataState {
   const void* registry; const uint32_t& baseUid;  // actual C14E4B0 DDL registry and BAE48AC.
 };
 // 29baad0: className + "Prius", then first non-base ancestor schema if own schema is absent.
-// Native names must leave room for the suffix in the 256-byte scratch buffer.
+// Native names must be shorter than the 256-byte scratch buffer; the suffix truncates.
 void InitializeType(void* type,const TypeMetadataState&,settings::Reader&,settings::Errors&);
 struct TypeRegistrationState {
   void*& types; int32_t& count; void*& dependencies; const uint8_t& dependencyEnabled;

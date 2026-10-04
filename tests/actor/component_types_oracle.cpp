@@ -153,6 +153,7 @@ int main() {
   const auto nativeDependency=reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x29bfb90));
   const auto nativeDependencyTwo=reinterpret_cast<void(MSABI*)(void*,void*)>(exe.at(0x29bfb30));
   uint64_t registrations=0,dependencyRegistrations=0,gateStops=0,countWraps=0,linkNoWrites=0;
+  const uint64_t builderSeed=seed;
   for(unsigned id=0;id<60000;++id) {
     Dirty(memory.data(),memory.size());*count=std::bit_cast<int32_t>(uint32_t(Random()));
     if(id%17==0)*count=-1;
@@ -180,6 +181,7 @@ int main() {
     registrations+=kind<2;dependencyRegistrations+=kind>=2;gateStops+=kind>=2 && !gate;
     countWraps+=kind<2 && beforeCount==-1;linkNoWrites+=kind<2?!beforeTypes:!beforeDependencies;
   }
+  seed=builderSeed;  // keep all existing retained builder/metadata inputs unchanged.
   std::signal(SIGFPE,DivisionSignal);
   std::array<unsigned,24> order,depth;
   for(trial=0;trial<20000;++trial) {
