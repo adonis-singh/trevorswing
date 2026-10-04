@@ -59,6 +59,8 @@ trees whose static initializers store .rdata addresses next to the exe's own. An
 (RDATA_RUNTIME) does not translate.
 --return-rewrites: after each call of a lifted function (direct, or through liftDispatch), a return address the callee
 rewrote on the stack (GTA's protection guards) is popped and jumped to through liftDispatch, which ends the caller.
+--guard-stack: retain the native ordered push/lea/xchg writes below the entry stack in disguised jumps;
+registers and flags stay unchanged. Default emission remains unchanged; unsupported forms stop explicitly.
 --text-pool: a qword the code loads from .text (the constant pools of GTA's obfuscated code) that is a code address
 lifts the function there too, for liftDispatch.
 --stop INSN: the function returns at the instruction INSN (not run, nor what only it reaches), for an entry run up to
@@ -676,6 +678,15 @@ class Lifter:
                         self.one(k)
                     self.emit(f"switch (jtIndex) {{ {cases} default: liftBadTarget({a:#x}, jtIndex); }} }}")
                     continue
+                if self.prog.guard_stack and p[0] == "jmp":
+                    # Native push/lea/xchg/return guards restore the register but retain both ordered stack writes.
+                    if (i.mnemonic != "push" or i.operands[0].type != x86.X86_OP_REG
+                            or i.operands[0].size != 8 or i.op_str == "rsp"):
+                        raise SystemExit(f"unsupported --guard-stack transfer at 0x{a:x}")
+                    reg = GPR[self.reg(i.operands[0].reg)][0]
+                    self.emit(f"{{ g[4] -= 8; wr<uint64_t>(g[4],g[{reg}]); "
+                              f"g[{reg}] = G({p[1]:#x}ull); const auto saved = rd<uint64_t>(g[4]); "
+                              f"wr<uint64_t>(g[4],g[{reg}]); g[{reg}] = saved; g[4] += 8; }}")
                 self.emit("goto Lret;" if p[0] == "ret" else f"goto L{p[1]:x};")
                 continue
             self.one(i)
@@ -1661,7 +1672,7 @@ def main():
     k = 3
     while k < len(args):
         flag = args[k]
-        if flag in ("--follow", "--check", "--open-sites", "--vtables-global", "--rdata-global", "--return-rewrites",
+        if flag in ("--follow", "--check", "--open-sites", "--vtables-global", "--rdata-global", "--return-rewrites", "--guard-stack",
                     "--text-pool"):
             setattr(prog, flag[2:].replace("-", "_"), True)
             k += 1
@@ -1873,6 +1884,7 @@ class Program:
         self.takens = set()  # --taken: function rvas whose lea of a function's address lifts that function too
         self.stops = set()  # --stop: instruction rvas where the function returns
         self.return_rewrites = False  # --return-rewrites: a call whose return address was rewritten jumps there
+        self.guard_stack = False  # --guard-stack: retain ordered push/lea/xchg stack writes in disguised jumps
         self.text_pool = False  # --text-pool: a code address the code loads from .text lifts that function too
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
