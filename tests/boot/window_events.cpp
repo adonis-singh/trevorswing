@@ -28,7 +28,10 @@ struct Source {
 };
 struct Delivered {
     int type;uint32_t time;
-    WindowX11Packet packet;
+    uint64_t serial,window,root;
+    uint32_t kind;
+    std::optional<uint32_t> xInputType,detail;
+    std::optional<std::array<double,2>> local;
 };
 struct Observer {
     Display* display=XOpenDisplay(nullptr);
@@ -71,14 +74,16 @@ struct Observer {
                 size_t size=sizeof(xEvent);
                 if(type==GenericEvent) {
                     xGenericEvent generic;std::memcpy(&generic,data->data+offset,sizeof generic);
-                    size+=uint64_t(generic.length)*4;
-                    demand(size<=data->data_len*4-offset,"truncated recorded generic event");
-                    if(generic.extension==self.xInputOpcode&&size>=sizeof(xXIDeviceEvent)) {
-                        xXIDeviceEvent p;std::memcpy(&p,data->data+offset,sizeof p);
-                        if(p.event==self.window&&(p.evtype==XI_Motion||p.evtype==XI_ButtonPress||p.evtype==XI_ButtonRelease))
+                    // This server's RECORD callback supplies only the 32-byte
+                    // GenericEvent header, not its variable XI2 payload. Check
+                    // header fields independently; localXY uses the recorded
+                    // device root and independently observed fixed window origin.
+                    demand(data->data_len*4-offset==sizeof(xEvent),"unexpected RECORD generic payload extent");
+                    if(generic.extension==self.xInputOpcode) {
+                        xXIDeviceEvent p;std::memcpy(&p,data->data+offset,sizeof(xEvent));
+                        if(data->id_base&&p.event==self.window&&(p.evtype==XI_Motion||p.evtype==XI_ButtonPress||p.evtype==XI_ButtonRelease))
                             self.delivered.push_back({p.evtype==XI_Motion?MotionNotify:p.evtype==XI_ButtonPress?ButtonPress:ButtonRelease,
-                                p.time,{p.sequenceNumber,p.event,p.root,{double(p.event_x)/65536,double(p.event_y)/65536},
-                                    GenericEvent,uint32_t(p.evtype),p.detail}});
+                                p.time,p.sequenceNumber,p.event,p.root,GenericEvent,uint32_t(p.evtype),p.detail,{}});
                     }
                     offset+=size;continue;
                 }
@@ -87,13 +92,15 @@ struct Observer {
                     self.sources.push_back({type,
                         type==MotionNotify||type==EnterNotify?0u:unsigned(event.u.u.detail),p.time,double(p.rootX-self.origin[0]),double(p.rootY-self.origin[1]),
                         double(p.rootX),double(p.rootY),p.state});
-                    if(p.event==self.window)self.delivered.push_back({type,p.time,
-                        {event.u.u.sequenceNumber,p.event,p.root,{double(p.eventX),double(p.eventY)},uint32_t(type),{},
-                            type==ButtonPress||type==ButtonRelease?std::optional<uint32_t>(event.u.u.detail):std::nullopt}});
+                    if(data->id_base&&p.event==self.window)self.delivered.push_back({type,p.time,
+                        event.u.u.sequenceNumber,p.event,p.root,uint32_t(type),{},
+                        type==ButtonPress||type==ButtonRelease?std::optional<uint32_t>(event.u.u.detail):std::nullopt,
+                        std::array<double,2>{double(p.eventX),double(p.eventY)}});
                 }
                 offset+=size;
             }
-        }catch(...){self.recordFailed=true;}
+        }catch(const std::exception& error){std::fprintf(stderr,"RECORD observer: %s\n",error.what());self.recordFailed=true;}
+        catch(...){self.recordFailed=true;}
         XRecordFreeData(data);
     }
     void drain() {
@@ -104,11 +111,10 @@ struct Observer {
         const auto& actual=*event.x11;
         // RECORD wire sequence is 16 bits. Xlib expands the retained serial;
         // check its low16 independently without guessing its upper bits.
-        for(const auto& source:delivered)if(source.type==original.type&&source.time==original.time&&
-                source.packet.localPointer==std::array<double,2>{original.x,original.y}) {
-            const auto& expected=source.packet;
+        for(const auto& expected:delivered)if(expected.type==original.type&&expected.time==original.time) {
+            const auto local=expected.local.value_or(std::array<double,2>{original.x,original.y});
             if((actual.serial&0xffff)==expected.serial&&actual.window==expected.window&&actual.root==expected.root&&
-               actual.localPointer==expected.localPointer&&actual.kind==expected.kind&&
+               actual.localPointer==local&&actual.kind==expected.kind&&
                actual.xInputType==expected.xInputType&&actual.detail==expected.detail) {
                 if(actual.xInputType)++xiChecks;else ++coreChecks;return;
             }
@@ -192,6 +198,20 @@ int main() try {
         if(trial&2)observer.key(XK_Control_L,false);
         drain();
     }
+    // Move the native window after the source packet but before SDL consumes it.
+    // Reconstructing localXY from a later window query would now be incorrect.
+    observer.motion(61,77);const auto beforeMove=observer.observe(MotionNotify,0,61,77);
+    XMoveWindow(observer.display,observer.window,100,90);XSync(observer.display,False);
+    observer.motion(170,130);video.pumpEvents();observer.drain();
+    bool movedPacket=false;
+    while(auto event=PlatformWindow::pollEvent())if(event->kind==WindowEventKind::MouseMove&&event->x==61&&event->y==77) {
+        demand(event->native&&event->native->timestampMs==beforeMove.time&&
+            event->native->globalPointer==std::array<int32_t,2>{int32_t(beforeMove.rootX),int32_t(beforeMove.rootY)},
+            "window relocation changed original mouse provenance");
+        observer.checkPacket(*event->native,beforeMove);movedPacket=true;
+    }
+    demand(movedPacket,"original mouse packet lost across native window relocation");
+    XMoveWindow(observer.display,observer.window,observer.origin[0],observer.origin[1]);XSync(observer.display,False);drain();
     // The action is observed before SDL receives it. A later server move occurs
     // before the UI pump, and a second move occurs before the retained queue is read.
     for(unsigned trial=0;trial<8;++trial)for(unsigned action=0;action<11;++action) {
@@ -289,7 +309,8 @@ int main() try {
     demand(SDL_SetWindowRelativeMouseMode(sdl,false),"release relative mode");
     std::printf("boot_window_events_test: %llu actual RECORD motion/button/wheel events+%u enters/%llu independent timestamp-root-clock-modifier-button-coverage checks/0 through pointer grabs; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives later modifier/middle-button releases and two pointer moves; higher XI2 buttons not independently covered\n",
         (unsigned long long)retained,enters,(unsigned long long)sourceChecks,synthetic,relative,oldest);
-    std::printf("delivered packet checks: %llu core/%llu XI2 records, original serial low16/window/root/localXY/kind/subtype/detail exact; upper serial bits retained, not independently checked\n",
+    std::printf("delivered packet checks: %llu core/%llu XI2 records, serial low16/window/root/kind/subtype/detail exact; core localXY from wire, XI2 localXY from RECORD root minus independent fixed origin; upper serial bits retained, not independently checked\n",
         (unsigned long long)observer.coreChecks,(unsigned long long)observer.xiChecks);
+    std::puts("original packet localXY survives native window relocation before SDL queue processing");
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_events_test: %s\n",e.what());return 1;}
