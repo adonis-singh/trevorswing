@@ -333,6 +333,16 @@ uint32_t RemoveAudioEventRegistration(uint8_t* actualEventRegistry,uint32_t even
 //4da3730: type3 uses actualc2e9c80, type4 actualc2e9cc8; neither reads the typed manager.
 uint32_t RemoveAudioRegistration(std::span<uint8_t> actualManager,uint64_t observer,uint8_t* reference,
   uint8_t* actualSource,uint8_t* actualEventRegistry,AudioRegistrationRemovalEnv&);
+struct AudioEventSubscriptionEnv {
+  virtual void FinishRegistration(uint8_t* reference)=0; //actual4e15b10, control qword gates each call
+  virtual ~AudioEventSubscriptionEnv()=default;
+};
+//4e031b0: flag is unused by native; control qword stays live, terminal16B bounds reload after callbacks.
+void RemoveAudioEventSubscriptionContext(std::span<uint8_t,40>,uint8_t flag,std::span<const uint8_t,8> key,
+  std::span<const uint8_t,8> control,std::span<uint8_t,8> scratch,AudioEventSubscriptionEnv&);
+//4e03550: byteff visits cached signed40B count with live data; scratch key resets preserve untouched bytes.
+void RemoveAudioEventSubscriptionContextKind(std::span<uint8_t,40>,uint8_t flag,std::span<const uint8_t,16> info,
+  std::span<const uint8_t,8> control,std::span<uint8_t,16> scratch,AudioEventSubscriptionEnv&);
 struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
   //4e19060: the same initialized 48B empty descriptor is passed as native fourth AND fifth argument.
   virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,

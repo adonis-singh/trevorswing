@@ -876,3 +876,13 @@ reference/registry chains/120001new0 each;17811 owner rows/5409 destroys.
 No controlled selector answers. Combined16,288,402commands0;priorf8b
 sharedaudio6/6PASS84.41s. Actual metadata/heap/OS/vf3/registry creation/
 Actor/thread/normal consumer/positioned PCM remain required.
+
+
+Event subscription4e031b0/4e03550 ported: borrowed40B branch/16B
+terminal rows, live control/default gates, cached signed outer counts/
+live storage and live terminal bounds preserved. Native scratch selective
+byteff/qword0 resets retain unrelated bytes. Nativeportable100k roots/
+300001new0 each,80191 callbacks/6217 shifted/20659 relocated/1613
+negative counts;wholeheap/order0. Only actual4e15b10 boundary controlled.
+Combined16,588,403commands0;prior9fea sharedaudio6/6PASS84.75s. Higher
+event traversal/registry creation/Actor/thread/consumer/PCM still open.

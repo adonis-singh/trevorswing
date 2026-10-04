@@ -2527,3 +2527,33 @@ parents/queries intact; wholeheap/globals/result/order0. Combined
 earlier pure-only registration-selectors-*.log16,168,4010 also retained.
 Priorf8b4404e8 Linux/Windows+audio6/6PASS84.41s. Actual registry creation/
 Actor/thread/normal consumer/positioned PCM stay open; no Game/Feel claim.
+
+### 2026-10-04 17:27 borrowed event context traversal
+
+Complete4e031b0 calls default reference if nativeflag10/control qword
+allows, then reads the current context key. Zero key visits16B rows with
+current data18/count20 bound reloaded after every callback; keyed query
+uses existing canonical16B lookup. Scratch qword0 resets after/missing
+paths; DL flag unused exactly as original. Complete4e03550 calls default
+only forff/context0 metadata; ff branch caches signed40B count and
+rereads storage18 per child, including each default/current terminal key.
+Keyed byte lookup reuses checked40B query and leaf; scratch byte resetsff,
+context qword clears only in traversed paths, other bytes untouched.
+Native control is a borrowed live qword, not a snapshot bool.
+
+Added same-oracle100k two original roots/300001 checks0 each native/
+portable:80191 finalizer calls/1504 root defaults/13123 aliases/1613
+signed negatives/6217 shifted terminal bounds/20659 relocated outer
+arrays/25000 disabled controls. Wholeheap/record/info/control/scratch/
+reference/guards and call order snapshots exact; original parents and
+queries intact, only required4e15b10 boundary controlled. Independent
+heap/RNG retains all prior16,288,402 checks. Negative-count fixture uses
+legalff signed branch with defaultflag0, avoiding invalid unsigned query
+length; no post-failure input removal. Combined16,588,403checks0 each.
+Logs event-subscription-context-*. Prior9fea7de39 Linux/Windows+audio6/6
+PASS84.75s; actual Actor/registry/thread/consumer/positioned PCM open.
+
+Next full-source4e03290/4e03950/4e03720 parents can reuse these lower
+operations. Outer4e01dd0 caches current entry key in R15 for inline gates,
+while called lower paths read live scratch control; preserve that
+distinction before any whole-family claim. No Actor/shared files edited.

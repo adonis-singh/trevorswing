@@ -1781,6 +1781,20 @@ metadata/OS/heap/vf3 required. Combined16,288,402commands0; logs
 registration-tree-lifetime-*. Priorf8b4404e8 Linux/Windows+audio6/6
 PASS84.41s. Registry creation/Actor/thread/normal consumer/PCM open.
 
+
+## 2026-10-04 17:27 (character-audio) Event subscription context traversal
+
+Complete4e031b0 leaf and4e03550 context-kind ported around required
+4e15b10 finalizer. Live control qword/terminal bounds, cached signed
+40B outer counts/live storage and selective scratch resets preserved.
+Nativeportable100k original roots/300001 new0 each;80191 callbacks/
+1504 defaults/13123 aliases/1613 negative counts/6217 shifted terminal
+bounds/20659 relocated outer arrays. Wholeheap/order0, original queries
+and parents intact; only finalizer boundary controlled. Combined
+16,588,403commands0;event-subscription-context-*. Prior9fea7de39
+Linux/Windows+audio6/6PASS84.75s. Higher event traversal/Actor/registry
+creation/thread/normal consumer/positioned PCM remain required.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

@@ -3416,6 +3416,78 @@ size_t AudioRegistrationTreeLifetimes(ts::Oracle& o,size_t& totalChecks) {
   totalChecks+=checks;return bad;
 }
 
+struct alignas(16) EventSubscriptionHeap {
+  uint8_t record[40],nodes[4][40],alternate[4][40],contexts[4][6][16],references[5][64];
+  uint8_t info[16],scratch[16],control[8],guard[16];
+} eventSubscriptionHeap;
+struct EventSubscriptionEnv : AudioEventSubscriptionEnv {
+  uint32_t mutation=0;uint8_t* control=nullptr;size_t badBoundary=0;
+  std::vector<std::array<uint64_t,3>> calls;
+  void FinishRegistration(uint8_t* reference) override {
+    calls.push_back({uint64_t(reference),Hash({reinterpret_cast<const uint8_t*>(&eventSubscriptionHeap),sizeof eventSubscriptionHeap}),Load<uint64_t>(control,0)});
+    unsigned index=5;for(unsigned i=0;i<5;++i)if(reference==eventSubscriptionHeap.references[i])index=i;
+    if(index==5) {++badBoundary;return;}
+    auto& h=eventSubscriptionHeap;
+    if(mutation&1)Store(control,0,uint64_t(0));
+    if(mutation&2)Store(h.info,8,uint64_t(0x111));
+    if(mutation&4)h.info[0]=9;
+    if(mutation&8)h.scratch[1]^=0x17;
+    if(index&&mutation&16) {
+      Store(h.nodes[index-1],0x18,h.contexts[index-1][1]+0);Store(h.nodes[index-1],0x20,uint32_t(5));
+      Store(h.alternate[index-1],0x18,h.contexts[index-1][1]+0);Store(h.alternate[index-1],0x20,uint32_t(5));
+    }
+    if(index&&mutation&32)h.nodes[index-1][0x10]=h.alternate[index-1][0x10]=0;
+    if(!index&&mutation&64)Store(h.record,0x20,uint32_t(4));
+    if(mutation&128)Store(h.record,0x18,h.alternate[0]+0);
+    if(mutation&256)reference[0x20]^=0x49;
+  }
+} eventSubscriptionEnv;
+MSABI void EventSubscriptionFinish(uint8_t* reference) {eventSubscriptionEnv.FinishRegistration(reference);}
+std::array<uint8_t,12> registrationFinalizerOriginal;
+size_t EventSubscriptionContexts(ts::Oracle& o,size_t& totalChecks) {
+  //Both original context parents/query bodies remain intact; only required4e15b10 callback is controlled.
+  registrationFinalizerOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e15b10);
+  o.exe.patch_jump(0x4e15b10,reinterpret_cast<const void*>(&EventSubscriptionFinish));
+  const auto context=o.fn<MSABI void(*)(uint8_t*,uint8_t,const uint8_t*,const uint8_t*,uint8_t*)>(0x4e031b0);
+  const auto kind=o.fn<MSABI void(*)(uint8_t*,uint8_t,const uint8_t*,const uint8_t*,uint8_t*)>(0x4e03550);
+  std::mt19937_64 rng(0x4e031b0);size_t checks=0,bad=0,callbacks=0,rootCallbacks=0,aliases=0,negative=0,shifted=0,relocated=0,disabled=0;
+  const auto check=[&](bool good,unsigned n,const char* label) {++checks;if(!good&&bad++<12)std::printf("event-subscription-context case%u %s differs\n",n,label);};
+  constexpr unsigned cases=100000;
+  for(unsigned n=0;n<cases;++n) {
+    auto& h=eventSubscriptionHeap;auto* bytes=reinterpret_cast<uint8_t*>(&h);for(size_t i=0;i<sizeof h;++i)bytes[i]=uint8_t(rng());
+    Store(h.record,8,h.references[0]+0);h.record[0x10]=uint8_t(rng()%2);Store(h.record,0x18,h.nodes[0]+0);
+    const int32_t count=n%31?int32_t(rng()%5):-int32_t(1+rng()%3);Store(h.record,0x20,count);
+    constexpr uint8_t kinds[]={4,9,37,0xff};constexpr uint64_t keys[]={0,1,0x111,0xeeee,0xffffffff,UINT64_MAX};
+    for(unsigned i=0;i<4;++i) {
+      h.nodes[i][0]=kinds[i];Store(h.nodes[i],8,h.references[i+1]+0);h.nodes[i][0x10]=uint8_t(rng()%2);
+      Store(h.nodes[i],0x18,h.contexts[i][0]+0);Store(h.nodes[i],0x20,uint32_t(rng()%7));Store(h.nodes[i],0x24,uint32_t(6));
+      for(unsigned j=0;j<6;++j) {Store(h.contexts[i][j],0,keys[j]);Store(h.contexts[i][j],8,h.references[i+1]+0);}
+      std::memcpy(h.alternate[i],h.nodes[i],40);
+    }
+    h.info[0]=kinds[rng()%4];constexpr uint64_t contextKeys[]={0,0x111,0x222,UINT64_MAX};Store(h.info,8,contextKeys[rng()%4]);
+    if(n%2&&count<0) {h.info[0]=0xff;h.record[0x10]=0;} //native signed all-branch only; no invalid unsigned query length
+    uint8_t* control=n%13?h.control:h.scratch;Store(control,0,n%4?uint64_t(rng()|1):uint64_t(0));disabled+=!Load<uint64_t>(control,0);
+    auto* scratch=n%17?h.scratch:h.info;aliases+=scratch==h.info||control==h.scratch;
+    auto* record=n%2?h.record:h.nodes[n%4];const uint8_t flag=uint8_t(rng());
+    eventSubscriptionEnv.control=control;eventSubscriptionEnv.mutation=uint32_t(rng())&511;const auto before=h;
+    eventSubscriptionEnv.calls.clear();eventSubscriptionEnv.badBoundary=0;
+    if(n%2)kind(record,flag,h.info,control,scratch);else context(record,flag,h.info+8,control,scratch+8);
+    const auto expected=h;const auto calls=eventSubscriptionEnv.calls;const auto nativeBad=eventSubscriptionEnv.badBoundary;
+    callbacks+=calls.size();for(const auto& call:calls)rootCallbacks+=call[0]==uint64_t(h.references[0]);
+    negative+=n%2&&count<0;shifted+=Load<uint8_t*>(expected.nodes[0],0x18)!=Load<uint8_t*>(before.nodes[0],0x18);
+    relocated+=Load<uint8_t*>(expected.record,0x18)!=Load<uint8_t*>(before.record,0x18);
+    h=before;eventSubscriptionEnv.calls.clear();eventSubscriptionEnv.badBoundary=0;
+    if(n%2)RemoveAudioEventSubscriptionContextKind(std::span<uint8_t,40>(record,40),flag,std::span<const uint8_t,16>(h.info,16),std::span<const uint8_t,8>(control,8),std::span<uint8_t,16>(scratch,16),eventSubscriptionEnv);
+    else RemoveAudioEventSubscriptionContext(std::span<uint8_t,40>(record,40),flag,std::span<const uint8_t,8>(h.info+8,8),std::span<const uint8_t,8>(control,8),std::span<uint8_t,8>(scratch+8,8),eventSubscriptionEnv);
+    check(std::memcmp(&h,&expected,sizeof expected)==0,n,"whole record/children/live contexts/metadata/control/scratch/reference/guards");
+    check(calls==eventSubscriptionEnv.calls,n,"actual finalizer references/order/whole-state snapshots");
+    check(!nativeBad&&!eventSubscriptionEnv.badBoundary,n,"required finalizer bindings");
+  }
+  check(callbacks&&rootCallbacks&&aliases&&negative&&shifted&&relocated&&disabled,cases,"coverage");
+  std::printf("event-subscription-context:%u original leaf/context-kind roots/%zu callbacks/%zu rootcallbacks/%zu aliases/%zu signednegative/%zu shifted/%zu relocated/%zu disabled/%zu added checks/%zu mismatches\n",cases,callbacks,rootCallbacks,aliases,negative,shifted,relocated,disabled,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
 struct CallbackHeap {
   std::array<uint64_t,1024> bitmap;
   msm2::audio::SourceInstanceRecord instance;
@@ -4240,6 +4312,7 @@ int main() {
   bad+=AudioRegistrationRouting(o,checks);
   bad+=AudioRegistrationSelectors(o,checks);
   bad+=AudioRegistrationTreeLifetimes(o,checks);
+  bad+=EventSubscriptionContexts(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

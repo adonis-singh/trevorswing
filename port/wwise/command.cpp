@@ -1160,6 +1160,46 @@ uint32_t RemoveAudioRegistration(std::span<uint8_t> manager,uint64_t observer,ui
   while(node&&Get<uint32_t>(node,0xc)!=uint32_t(observer))node=Get<uint8_t*>(node,0);
   return node?RemoveAudioTypedRegistration(std::span<uint8_t,0x71>(node,0x71),reference,env):15;
 }
+namespace {
+void FinishEventSubscriptionDefault(uint8_t* record,std::span<const uint8_t,8> control,AudioEventSubscriptionEnv& env) {
+  if(record[0x10]&&Get<uint64_t>(control.data(),0))env.FinishRegistration(Get<uint8_t*>(record,8));
+}
+void FinishEventSubscriptionContexts(uint8_t* record,uint64_t key,std::span<const uint8_t,8> control,
+  std::span<uint8_t,8> scratch,AudioEventSubscriptionEnv& env) {
+  if(!key) {
+    auto* current=Get<uint8_t*>(record,0x18);
+    while(current!=SubscriptionAt(Get<uint8_t*>(record,0x18),Get<uint32_t>(record,0x20),16)) {
+      Put(scratch,0,Get<uint64_t>(current,0));
+      if(Get<uint64_t>(control.data(),0))env.FinishRegistration(Get<uint8_t*>(current,8));
+      current+=16;
+    }
+  } else if(auto* row=FindAudioSubscriptionContext(std::span<uint8_t,16>(record+0x18,16),key)) {
+    Put(scratch,0,key);if(Get<uint64_t>(control.data(),0))env.FinishRegistration(Get<uint8_t*>(row,8));
+  }
+  Put(scratch,0,uint64_t(0));
+}
+}
+void RemoveAudioEventSubscriptionContext(std::span<uint8_t,40> record,uint8_t,std::span<const uint8_t,8> key,
+  std::span<const uint8_t,8> control,std::span<uint8_t,8> scratch,AudioEventSubscriptionEnv& env) {
+  FinishEventSubscriptionDefault(record.data(),control,env);
+  FinishEventSubscriptionContexts(record.data(),Get<uint64_t>(key.data(),0),control,scratch,env);
+}
+void RemoveAudioEventSubscriptionContextKind(std::span<uint8_t,40> record,uint8_t flag,std::span<const uint8_t,16> info,
+  std::span<const uint8_t,8> control,std::span<uint8_t,16> scratch,AudioEventSubscriptionEnv& env) {
+  if(info[0]==0xff&&!Get<uint64_t>(info.data(),8))FinishEventSubscriptionDefault(record.data(),control,env);
+  const uint8_t kind=info[0];
+  if(kind==0xff) {
+    const int32_t count=Get<int32_t>(record.data(),0x20);
+    for(int32_t i=0;i<count;++i) {
+      auto* child=SubscriptionAt(Get<uint8_t*>(record.data(),0x18),uint32_t(i),40);scratch[0]=child[0];
+      FinishEventSubscriptionDefault(child,control,env);
+      FinishEventSubscriptionContexts(child,Get<uint64_t>(info.data(),8),control,scratch.subspan<8,8>(),env);
+    }
+  } else if(auto* child=FindAudioEventSubscriptionKind(record.subspan<0x18,16>(),kind)) {
+    scratch[0]=kind;RemoveAudioEventSubscriptionContext(std::span<uint8_t,40>(child,40),flag,info.subspan<8,8>(),control,scratch.subspan<8,8>(),env);
+  }
+  scratch[0]=0xff;
+}
 void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
                                        AudioPlayingObserverEnv& env) {
   std::array<uint8_t,48> empty{};empty[0x18]=empty[0x20]=0xff;
