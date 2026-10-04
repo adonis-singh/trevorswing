@@ -12,7 +12,7 @@
   Serializer fixed offline on that same entry; incomplete hold retained, no retry.
 - Next-natural Run SendUpdate3678e20 now retains PRE packet438B/type2c8B/clock8B;
   player exit164fa10 retains direct PRE nativeTLS640B. Existing filters/caps unchanged,
-  no retake or frozen-corpus mutation. Full MSM2 union57/2775 passes conflict validation.
+  no retake or frozen-corpus mutation. Full MSM2 union57/2776 passes conflict validation.
 - Next-natural ADpre ped50/child PRE256B each merged42591f185; Zip aim11618c0
   caller1393eb8 target/actor/state+regs PRE/state POST merged51af4bbde. Original
   instruction/return/matrix-chain bytes independently checked, existing filters/caps
@@ -28,12 +28,17 @@
   budget per tick, preserving bounded output fields and the older hero_runtime used
   by other hooks. Production123 owner checks prove independent budgets/reset/foreign
   exclusion; new scope is not captured. No third take or old-data substitution.
+- Future render_view2c61a80 records actual incoming R9 basis/projection and the
+  returned260B uniform separately from context history, at three proved caller
+  returns with64/frame cap. Twelve native byte checks and production source/entry-
+  pointer/range/filter guards pass. Main displayed pass role remains unknown;
+  no camera reference is replaced and these new fields have not been captured.
 - Next-natural Run avoidance arrays use native countDWORD+184/stride36, bounded
   64 entries. Fresh Miles71 PRE arrays are readable count0; the17-point boundary is
   production-fixture checked, not captured. Frozen Mileschain6476 needs612B/holds576B;
   this remains a missing-input abort in Run14. Reader guard is lead-owned.
 - Daily `testset.1004-0159` published34/34 state+metadataPASS,78340 frames/208.27GB,
-  frozen57 specs/2769 hooks. Current next-natural57/2775 differs; no frozen-set mutation.
+  frozen57 specs/2769 hooks. Current next-natural57/2776 differs; no frozen-set mutation.
   Source9-sheet viewed;4443 actual video holes retained. No Feel claim.
 - Run14 is ACTIVE on immutable d52d62254/34 explicit sessions,271 replays+228 once,
   9442 planned jobs. Owner unit1652002/verifier1949743; daily610260 waits next day00:05.
@@ -73,6 +78,24 @@
 - Existing frozen mixed input/lifecycle evidence and Peter charged camera counterexample
   handed to host-integration; no matched reference/READY. Original raw/native return
   failures remain useful in dated sections below and ignored per-owner handoff.
+
+## 2026-10-04 05:29 — Capture the actual view-uniform source
+
+Native2c61a80 copies the positive-projection R9 basis into the current b5 uniform;
+context+650 supplies separate prior data. Existing render_world context views cannot
+substitute for this R9. Added a bounded render_view hook at three original CALL returns
+2c6603c/2c660fc/2c4ce3b: PRE registers/return/stack/R9 view/context identity/prior;
+POST registers and260B at original entry RCX. Limit64 calls/frame. Nine native
+writer-byte checks plus three CALL-target checks pass; full57/2776 union is conflict-free.
+
+Production hook fixture checks distinct current/history sources, saved entry RCX
+after clobber, exact output/adjacent guards, unreadable native NULLs, all three caller
+filters and64-call cap. The first fixture wrongly expected NULL+530 to fail expression
+evaluation; production instead correctly rejects that unreadable address. Corrected
+fixture only, retained failed log, all checks pass alongside123 owner/31 extent guards.
+Evidence: retained-spec/view-spec-check.json and view-production{,-failed}.log.
+New fields are future-natural only. Displayed pass role remains unknown; no reference
+selection, game/render, frozen capture/Run14 mutation or Feel claim.
 
 ## 2026-10-04 05:19 — Bound emission by actual hero tick
 

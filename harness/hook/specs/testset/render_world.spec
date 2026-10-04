@@ -8,3 +8,16 @@ hook render_world 2c62bc0
   pre  view [rdx+0x650] 0x1e00
   pre  atmo [rdx+0x658] 0x700
   post world @rcx 0x4a0
+# Native b5 writer: 2c66037/2c660f7/2c4ce36 CALLs return +5; R9 is distinct from ctx+650.
+# First64B of positive-projection R9 are copied to b5; displayed pass role remains unproved.
+hook render_view 2c61a80
+  callers 2c6603c-2c6603d 2c660fc-2c660fd 2c4ce3b-2c4ce3c
+  max_calls_per_frame 64
+  pre regs
+  pre ret rsp 8
+  pre stack rsp+0x28 0x10
+  pre view r9 0x470
+  pre ctx_view rdx+0x650 8
+  pre prior [rdx+0x650]+0x530 0x40
+  post regs
+  post uniform @rcx 0x260
