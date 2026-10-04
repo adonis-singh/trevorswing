@@ -274,7 +274,7 @@ target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 
 # GTA's own boot steps translated (src/boot/boot.h): static initializers, files, game config, CPhysics init.
-add_library(tse_boot STATIC src/boot/boot.cpp src/boot/lifted.cpp src/boot/window_resources.cpp src/boot/protection.cpp src/boot/shared_time.cpp src/boot/protection_time.cpp src/boot/process_debug.cpp src/boot/mouse_input.cpp)
+add_library(tse_boot STATIC src/boot/boot.cpp src/boot/lifted.cpp src/boot/window_resources.cpp src/boot/protection.cpp src/boot/shared_time.cpp src/boot/protection_time.cpp src/boot/process_debug.cpp src/boot/mouse_input.cpp src/boot/hardware_message.cpp)
 target_include_directories(tse_boot PUBLIC src/boot)
 target_link_libraries(tse_boot PUBLIC tse_core tse_winemath tse_render tse_native_xinput)
 add_library(tse_traffic_boot STATIC src/traffic/boot_services.cpp)

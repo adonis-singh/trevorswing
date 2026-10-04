@@ -70,6 +70,15 @@ target_compile_definitions(boot_mouse_hardware_portable_test PRIVATE TSE_SIMD_PO
 target_link_libraries(boot_mouse_hardware_portable_test PRIVATE tse_boot)
 add_test(NAME boot_mouse_hardware_portable_test COMMAND boot_mouse_hardware_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/win32u.so)
+add_executable(boot_hardware_message_test hardware_message.cpp)
+target_link_libraries(boot_hardware_message_test PRIVATE tse_boot)
+add_test(NAME boot_hardware_message_test COMMAND boot_hardware_message_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_hardware_message_portable_test hardware_message.cpp ../../engine/src/boot/hardware_message.cpp)
+target_compile_definitions(boot_hardware_message_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_hardware_message_portable_test PRIVATE tse_boot)
+add_test(NAME boot_hardware_message_portable_test COMMAND boot_hardware_message_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
 add_executable(boot_messages_test messages.cpp)
 target_link_libraries(boot_messages_test PRIVATE tse_boot)
 add_executable(boot_startup_registry_test startup_registry.cpp ../math/pe.cpp)
