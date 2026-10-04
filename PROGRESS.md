@@ -2471,6 +2471,13 @@ Real Select/lexer/map bodies;named-index/expected-token services stillrequired.
 Actual profile/heap/assignment/resource/component/Game actor startup open.
 Evidence settings-expressions;no Feel claim.
 
+- 2026-10-04 06:21 physics-runtime: sharedcd0655291 canonical ambient
+  curve/ramp inside retained327 maintenance,physics6/6PASS244.77s. Each
+  native+portable1.12M entries/32.4M wholeCPU-stack-state0;112714actualcurves/
+  ramps+98302requiredoriginalCRT calls. Controlled answers removed. Actual
+  source/FX/world/Game construction and production CRT provider remain open.
+  Logs data/scratch/physics-runtime/contact-maintenance-math-shared;no Feel.
+
 - 2026-10-04 06:06 physics-runtime: shared63d2f1f3e native material-limit
   predicates plus4 retained physics checks6/6PASS242.09s. Native+portable
   each1.12M entries/32.4M wholeCPU-stack-state checks0;17604positive/

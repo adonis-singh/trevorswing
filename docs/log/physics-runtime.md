@@ -1138,7 +1138,7 @@ resource was added. Evidence contact-material-limits-shared/{physics.log,
 build.json,expected.json}. Actual source/factory/world/Game integration and
 player ragdoll policy remain pending; no live/Feel claim.
 
-### 2026-10-04 06:15 — canonical maintenance curve/ramp composition
+### 2026-10-04 06:12 — canonical maintenance curve/ramp composition
 
 The existing327-ins maintenance oracle now invokes canonical ambient
 interpolateCurve(a859e0) and updateLinearRamp(a9ccc0). The two controlled
@@ -1157,3 +1157,19 @@ sides use this service at actual native CALL sites; production cannot invoke
 that DLL through this test adapter. Portable target compiles the same
 canonical ambient source under TSE_SIMD_PORTABLE. Native/portable syntax
 PASS; full shared wholeCPU/state/order/stack comparison pending.
+
+### 2026-10-04 06:21 — canonical maintenance math proof
+
+Publishedcd06552911ef19e49c4818a88e06e834983b70fe passes6/6 physics checks
+in244.77s. Native and portable each1120000 entries/19237459 required-service
+calls/32400000 wholeCPU-stack-heap-global-order comparisons0. Both execute
+112714 canonical curves/112714 canonical ramps/98302 fullCPU originalCRT
+import services. Native maintenance now reclaims64000 pool slots, clears
+103286 model histories, requests5551 source creations, releases68837 sources,
+updates33428 parameters and expires110624 owner histories. Changes from the
+prior controlled-answer counts are native behavior, not tolerated differences.
+The previous controlled fixture proof remains separately recorded above.
+Actual curve/ramp code and complete CPU/guest-stack import effects compose;
+remaining services/source factory/boot world/Game remain pending. No new
+runtime/Feel/player ragdoll claim. Evidence contact-maintenance-math-shared/
+{physics.log,expected.json,build.json}.
