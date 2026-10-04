@@ -77,6 +77,7 @@ int32_t MapSlot(const HashMap&,uint32_t hash,Reader&,Errors&);  //3093cf0; first
 void* InsertMap(HashMap&,uint32_t hash,Reader&,MapEnv&);  //3093350; retained allocation/growth
 void RegisterStruct(TypeRegistry&,void* storage,void* metadata,Reader&,MapEnv&);  //30bc4c0; native0x4b000 storage
 void InitializeSystem(SystemState&,SystemEnv&);  //31543f0;actual heap/table/profiles/default callbacks
+void SortHashes(void* data,int64_t count,SortKey);  //3080580/307f6a0;native4/16-byte hash comparator
 void Select(Reader&,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv&);  //3153360
 }  // namespace msm2::settings

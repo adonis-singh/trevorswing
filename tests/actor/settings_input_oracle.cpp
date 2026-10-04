@@ -102,6 +102,7 @@ std::vector<SystemCall> systemCalls;
 SystemState* initializingSystem;
 std::array<ContainerEntry,32> systemTable,alternateSystemTable;
 unsigned systemMutation,systemCallbacks;
+bool originalSystemSorting;
 using RawSort=void(MSABI*)(void*,int64_t,uint64_t,const void*,uint64_t);
 using SceneDefaults=void(MSABI*)(void*,SceneSettings*);
 RawSort originalSort;
@@ -136,7 +137,8 @@ struct SystemServices final : SystemEnv {
     void Sort(void* data,int64_t count,uint64_t stride,SortKey key) override {
         systemCalls.push_back({key==SortKey::Container?2u:3u,data,nullptr,uint64_t(count),stride,"",0,0,nullptr,0,initializingSystem->initialized});
         //Original3080580's two context records, invoking unchanged307f6a0 and native comparator.
-        if(count>0) {
+        if(!originalSystemSorting) SortHashes(data,count,key);
+        else if(count>0) {
             const void* compare[2]={key==SortKey::Container?containerCompare:profileCompare,nullptr};
             const void* wrapper[2]={sortContext,compare};
             originalSort(data,count,stride,wrapper,0);
@@ -853,6 +855,8 @@ int main() {
     originalSort=reinterpret_cast<RawSort>(exe.at(0x307f6a0));sortContext=exe.at(0x307f690);
     containerCompare=exe.at(0x3153fe0);profileCompare=exe.at(0x3153ff0);
     originalSceneDefaults=reinterpret_cast<SceneDefaults>(exe.at(0x2ff7500));sceneResetCallback=exe.at(0x2ff7460);
+    std::array<uint8_t,12> sortWrapper;
+    std::memcpy(sortWrapper.data(),exe.at(0x3080580),sortWrapper.size());
     exe.patch_jump(0x312cc30,reinterpret_cast<void*>(&NativeSystemHeap));
     exe.patch_jump(0x312bd60,reinterpret_cast<void*>(&NativeSystemAllocate));
     exe.patch_jump(0x3080580,reinterpret_cast<void*>(&NativeSystemSort));
@@ -889,7 +893,7 @@ int main() {
         systemNodesSaved=systemNodes;systemMetadataSaved=systemMetadata;systemObjectsSaved=systemObjects;
         systemTableSaved=systemTable;alternateSaved=alternateSystemTable;
         std::memcpy(systemGlobalsSaved.data(),systemGlobals,systemGlobalsSaved.size());
-        nativeSystem();
+        originalSystemSorting=true;nativeSystem();
         const auto expectedSystemCalls=systemCalls;
         systemNodesExpected=systemNodes;systemMetadataExpected=systemMetadata;systemObjectsExpected=systemObjects;
         systemTableExpected=systemTable;alternateExpected=alternateSystemTable;
@@ -897,7 +901,7 @@ int main() {
         systemNodes=systemNodesSaved;systemMetadata=systemMetadataSaved;systemObjects=systemObjectsSaved;
         systemTable=systemTableSaved;alternateSystemTable=alternateSaved;
         std::memcpy(systemGlobals,systemGlobalsSaved.data(),systemGlobalsSaved.size());
-        systemCallbacks=0;systemCalls.clear();InitializeSystem(systemState,systemServices);checks+=7;
+        systemCallbacks=0;systemCalls.clear();originalSystemSorting=false;InitializeSystem(systemState,systemServices);checks+=7;
         if(systemCalls!=expectedSystemCalls || systemMetadata!=systemMetadataExpected ||
            std::memcmp(systemObjects.data(),systemObjectsExpected.data(),sizeof systemObjects) ||
            std::memcmp(systemNodes.data(),systemNodesExpected.data(),sizeof systemNodes) ||
@@ -912,6 +916,43 @@ int main() {
         }
         ++systemInitializations;systemGates+=systemCallbacks==0;systemMutations+=systemMutation && systemCallbacks;
         for(const auto& call:systemCalls) {systemCustomCalls+=call.kind==4;systemDefaultCalls+=call.kind==5;}
+    }
+    //Direct full3080580 original wrapper, including its no-read count gate and unchanged307f6a0.
+    std::memcpy(exe.at(0x3080580),sortWrapper.data(),sortWrapper.size());
+    using SortCall=void(MSABI*)(void*,int64_t,uint64_t,const void*);
+    const auto nativeHashSort=reinterpret_cast<SortCall>(exe.at(0x3080580));
+    std::array<uint8_t,8320> sortBytes,sortSaved,sortExpected;
+    uint64_t hashSorts=0,sortGates=0,sortEntries=0,sortUnaligned=0;
+    for(unsigned c=0;c<100000;++c) {
+        Dirty(sortBytes.data(),sortBytes.size());
+        const SortKey key=c&1?SortKey::Container:SortKey::Profile;
+        const uint64_t stride=key==SortKey::Container?16:4;
+        int64_t count=int64_t(c%513);
+        if(c%23==0)count=-int64_t(c%5)-1;
+        if(c%29==0)count=0;
+        auto* base=sortBytes.data()+64+(c%4);
+        for(int64_t i=0;i<count;++i) {
+            uint32_t hash;
+            switch(c%7) {
+                case 0:hash=uint32_t(Random());break;
+                case 1:hash=0;break;
+                case 2:hash=uint32_t(Random()%3);break;
+                case 3:hash=uint32_t(i);break;
+                case 4:hash=uint32_t(count-i);break;
+                case 5:hash=i&1?UINT32_MAX:1;break;
+                default:hash=uint32_t(Random())&0x80000007;break;
+            }
+            Write(base+uint64_t(i)*stride,hash);
+        }
+        void* data=count>0?base:reinterpret_cast<void*>(1);
+        const void* compare[2]={key==SortKey::Container?containerCompare:profileCompare,nullptr};
+        sortSaved=sortBytes;nativeHashSort(data,count,stride,compare);sortExpected=sortBytes;
+        sortBytes=sortSaved;SortHashes(data,count,key);++checks;
+        if(sortBytes!=sortExpected) {
+            std::printf("FAIL settings sort%u count%lld stride%llu alignment%u byte+%zx\n",c,(long long)count,
+                (unsigned long long)stride,c%4,Difference(sortBytes.data(),sortExpected.data(),sortBytes.size()));return 1;
+        }
+        ++hashSorts;sortGates+=count<=0;sortEntries+=count>0?uint64_t(count):0;sortUnaligned+=count>0 && c%4;
     }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
@@ -947,4 +988,6 @@ int main() {
     std::printf("settings system original: %llu initializations/%llu gated callback lists/%llu custom/%llu default/%llu mutated lifetimes, native sorted table+profiles and whole state/order0\n",
         (unsigned long long)systemInitializations,(unsigned long long)systemGates,(unsigned long long)systemCustomCalls,
         (unsigned long long)systemDefaultCalls,(unsigned long long)systemMutations);
+    std::printf("settings sort original: %llu tables/%llu entries/%llu gated/%llu unaligned, both native strides and whole-buffer tie/order0\n",
+        (unsigned long long)hashSorts,(unsigned long long)sortEntries,(unsigned long long)sortGates,(unsigned long long)sortUnaligned);
 }

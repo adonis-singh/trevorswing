@@ -24,6 +24,91 @@ uint32_t ProfileByte(uint32_t hash,uint8_t c) {
     if (uint8_t(c-'A')<=25) c+=32;
     return (hash>>8)^profileCrc[c^uint8_t(hash)];
 }
+//307f6a0: median/pseudomedian pivot, equal-key partitions, insertion fallback and tail recursion.
+int64_t CompareHash(const uint8_t* a,const uint8_t* b) {
+    return int64_t(Read<uint32_t>(a))-int64_t(Read<uint32_t>(b));
+}
+uint8_t* MedianHash(uint8_t* a,uint8_t* b,uint8_t* c) {
+    if(CompareHash(a,b)<0) {
+        if(CompareHash(b,c)<0) return b;
+        return CompareHash(a,c)<0?c:a;
+    }
+    if(CompareHash(b,c)>0) return b;
+    return CompareHash(a,c)<0?a:c;
+}
+void SwapHashBytes(uint8_t* a,uint8_t* b,uint64_t bytes,bool words) {
+    if(words) {
+        for(uint64_t i=0;i<bytes;i+=4) {
+            const uint32_t left=Read<uint32_t>(a+i),right=Read<uint32_t>(b+i);
+            Write(a+i,right);Write(b+i,left);
+        }
+    } else {
+        for(uint64_t i=0;i<bytes;++i) {
+            const uint8_t left=a[i],right=b[i];a[i]=right;b[i]=left;
+        }
+    }
+}
+void InsertHashes(uint8_t* base,uint64_t count,uint64_t stride,bool words) {
+    const auto* end=base+count*stride;
+    for(auto* entry=base+stride;entry<end;entry+=stride) {
+        auto* p=entry;
+        while(p>base && CompareHash(p-stride,p)>0) {
+            SwapHashBytes(p-stride,p,stride,words);
+            p-=stride;
+        }
+    }
+}
+void QuickHashes(uint8_t* base,uint64_t count,uint64_t stride) {
+    const bool words=((uintptr_t(base)|stride)&3)==0;
+    for(;;) {
+        if(count<7) {InsertHashes(base,count,stride,words);return;}
+        auto* pivot=base+(count/2)*stride;
+        if(count>7) {
+            auto* left=base;
+            auto* right=base+(count-1)*stride;
+            if(count>40) {
+                const uint64_t step=(count/8)*stride;
+                left=MedianHash(left,left+step,left+step*2);
+                pivot=MedianHash(pivot-step,pivot,pivot+step);
+                right=MedianHash(right-step*2,right-step,right);
+            }
+            pivot=MedianHash(left,pivot,right);
+        }
+        SwapHashBytes(base,pivot,stride,words);
+        auto* a=base+stride;
+        auto* b=a;
+        auto* c=base+(count-1)*stride;
+        auto* d=c;
+        bool swapped=false;
+        for(;;) {
+            while(b<=c) {
+                const int64_t compared=CompareHash(b,base);
+                if(compared>0) break;
+                if(!compared) {SwapHashBytes(a,b,stride,words);a+=stride;swapped=true;}
+                b+=stride;
+            }
+            while(b<=c) {
+                const int64_t compared=CompareHash(c,base);
+                if(compared<0) break;
+                if(!compared) {SwapHashBytes(c,d,stride,words);d-=stride;swapped=true;}
+                c-=stride;
+            }
+            if(b>c) break;
+            SwapHashBytes(b,c,stride,words);
+            b+=stride;c-=stride;swapped=true;
+        }
+        if(!swapped) {InsertHashes(base,count,stride,words);return;}
+        auto* end=base+count*stride;
+        const uint64_t left=uint64_t(b-a),right=uint64_t(d-c);
+        const uint64_t leftSwap=std::min(uint64_t(a-base),left);
+        SwapHashBytes(base,b-leftSwap,leftSwap,words);
+        const uint64_t rightSwap=std::min(right,uint64_t(end-d-stride));
+        SwapHashBytes(b,end-rightSwap,rightSwap,words);
+        if(left>stride) QuickHashes(base,left/stride,stride);
+        if(right<=stride) return;
+        base=end-right;count=right/stride;
+    }
+}
 }
 
 void DecodeEmbedded(std::span<uint8_t> text,std::array<uint8_t,32>& key) {
@@ -113,6 +198,10 @@ void InitializeSystem(SystemState& s,SystemEnv& env) {
             offset+=16;
         } while(--remaining);
     }
+}
+void SortHashes(void* data,int64_t count,SortKey key) {
+    if(count<=0) return;
+    QuickHashes(static_cast<uint8_t*>(data),uint64_t(count),key==SortKey::Container?16:4);
 }
 Binding* FindContainer(Binding* out,uint32_t hash,const int32_t& count,const ContainerEntry* const& table) {
     //31546e6 captures count before zeroing the output; table is loaded afterwards and reread on hit.
