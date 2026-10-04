@@ -2060,6 +2060,17 @@ PASS/all36 stage PNGs exact/Vulkan clean;viewed voxel/batch-address-fixed sheet:
 magenta/purple planes/projected triangles,no character. Actual full shader
 lighting/volume environment,streaming/Actor/frame and Feel remain open.
 
+2026-10-04 native buffer readiness/copy659255571: nativeportable600k retained
+calls each/22,821,590 state+copy+order checks0;300k immediate/30003waits/
+10716progress/38935copies/14553actualallocation aliases/4guards. Original
+2b3e450/2c901e0/immediate2c7dd60+false2c836a0/device2c572b0 intact; terminal
+fence/progress/deviceVF controlled. Synthetic sync dependency removed because
+installed gate is literal false. Initial3GPUchecks/all36stagePNGexact/Vulkan
+clean;viewed buffer-checked sheet purpleplanes/triangles,nocharacter. OnlyCPU
+checks repeated after gate/router changes. Actual upload/environment/Actor/
+frame/Feel remainrequired. Existing14555 modules contain no native voxel draw;
+real lighting environment exports located for bounded reuse audit,no newtake.
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
