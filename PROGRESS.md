@@ -1636,6 +1636,14 @@ Source9-sheet reviewed for the ongoing nightly: Peter stands/crouches/clings, Mi
 occluded/offscreen samples retained and estimated map labels. No matched Game/Feel evidence.
 Logs docs/log/{msm2-harness,testset-verify}.md; scratch/testset-verify/graph-counter-parser/check.json.
 
+2026-10-04 02:03 msm2-harness: repaired dailytestset.1004-0159 completed34/34 state-checked captures,
+78340 frames/208.27GB,19 Miles/15 Peter, frozen57 specs/2769 hooks. Whole capture metadata/magic/union/
+map audit passes;4443 mapped video gaps,288 uncalled hooks and44 never-readable dump labels retained.
+Paired source-clock21 videos/54012 actual packets exact;13 legacy-clock videos remain valid. Viewed
+source9-sheet:Peter stands/crouches/clings,Miles hangs,two occluded/offscreen views. Run14 pins all34
+explicit paths +published d52d62254 and snapshot runner/data, all replays+once checks to end. No
+numerical/full-suite/Feel conclusion. Source pairing alone does not establish display latency.
+
 2026-10-04 01:23 anim-blend: native retained Graph phase-only wrapper and emitted subtree offsets ported.
 Original28d4560 bit4 native+portable each40k updates/59,984 active clocks0; query3.282M0 each, emitted-offset
 blend2.073M0 each. Shared build pending; actual retained pose/event replay consumer still pending.

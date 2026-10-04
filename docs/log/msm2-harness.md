@@ -1331,3 +1331,39 @@ returns17.6ms,script row16/onset video205; idle image difference0.30,onset15.82.
 This read-only check does not write the session's latency or mapping. Python/diff
 checks pass; scratch/video-calibration/{known-onset.py,high-swings.log} retains proof.
 Nightly610260/1698001 and run14waiter1652002 remain active; no duplicate game/job.
+
+## 2026-10-04 02:03 — Repaired daily corpus published, full run14 pinned
+
+The scheduled single capture publishes testset.1004-0159: all34 expected-state checks
+pass with no excluded sessions,78340 native frames/208.272987742GB,19 Miles/15 Peter.
+Its own frozen union is57 specs/2769 hooks; latest next-natural2772 includes three
+JumpCamera callbacks absent from this corpus. Air tricks and beam launch now join
+the list. Actual original metadata/spec blobs/rec magic+sizes/video IDs/map gaps and
+clock row counts all agree. All4443 missing mapped-span rows remain absent. Global
+288 uncalled hooks/44 never-readable dump labels remain explicit, including native
+nulls; this is capture integrity, not blanket helper or differential verification.
+
+Existing recorder check_set reproduces the saved aggregate exactly. Repaired Run
+rn_cut/full each8327 pairs/shared15635;Idle overrides256/251/203;TMstate2851 pairs,
+sc_isa0 throughout. HMMsize82236 inputs/body-selector81523 posts retain incomplete
+record-stop tails. HDR251624 pairs;emission2796 capped pairs retains96 unreadable
+label observations/native null outputs. Owner handoffs contain exact reports; no
+unchanged retake. Whole paired-clock21 videos has54012 original packets=CSV rows,
+legacy MONO-reader values exact and monotonic RAW/MONO. Thirteen earlier captures
+retain legacy clocks. This does not prove display latency or exact shown game rows.
+
+Source9-sheet already viewed:Peter stands/crouches/clings to facades,Miles hangs;
+two occluded/offscreen samples retained with original video IDs/estimated mapping.
+Source paths now resolve to the immutable published corpus. It is not a matched
+standalone comparison or acceptance video. No image filling or corpus/tolerance edit.
+
+Single inherited harness-verify14 waiter1652002 started at01:59:43 on published
+buildd52d622541ff7578c022eb55d6d9bd7f49e731b3,all34 explicit resolved paths,all replays
+and once checks,j4 to end. Frozen runner413195d3e2cf7a854882c60175decf68e1104b0717782faaf5188572d74bf147
+contains graph-counter and coverage-label fixes;runner.json records actual snapshot
+code,heavy scheduler remains shared. Native graph failures must retain their actual
+numeric final counters. No old-suite restart/new duplicate;root/ownerSTOP aware.
+Output scratch/testset-verify/d52d622; full run not yet complete/no Feel conclusion.
+
+Audits: scratch/msm2-harness/daily-1004-{publication,hook-coverage}.json,
+daily-clock-audit/final-check.json and daily-1004-review/{sheet.jpg,frames.json}.
