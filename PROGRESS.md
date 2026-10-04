@@ -4294,6 +4294,15 @@ Canonical object release and actual ID bank reused; signal/fsync providers
 remain required. API returned Ambient for same real process-release probe;
 no boot-return/live-frame/playable claim. input-process-lifetime-shared logs.
 
+2026-10-04 22:54 — world-population: same actual process release advanced
+through3e870/3f5d0/31a70 to required HandleTable31680. Narrow destructor
+publishedf056ee5d9 Linux/Windows; new2 PASS0.28s, each16000 process/table roots
+and88042 state/order/fault checks0,16 original parents intact,9178 close calls.
+Original allocator→canonical release chain retained; old8000 inputs unchanged.
+Retained4 PASS0.18s. Actual nonempty close virtual remains required; same real
+release confirming probe Ambient-owned. No boot-return/live-frame/playable
+claim. input-handle-table-shared logs.
+
 
 ## 2026-10-04 20:08 — physics-runtime: actual Actor settings host
 
