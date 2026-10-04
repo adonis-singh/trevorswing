@@ -928,3 +928,19 @@ its owner, and the unguarded first-material flag2/4 overrides require material0
 history state remain inputs; no runtime guard. Syntax passes; shared comparison
 pending. Native710 complete source and existing-service audit retained under
 contact-response/{1dbfa30.asm,reaction-services.json}.
+
+
+### 2026-10-04 05:04 — reaction caller fixture boundary failure
+
+First sharedbb8a6e9106ef2a53820567c0afac5824c54e2fd0 passes existing4update/
+frame tests, then native+portable entity fail710case1 on source-query service
+registers and deep gueststack. Native fixture restored1dbc870 for its prior
+159 direct-root check and left that body enabled when entering710, while the
+port-side caller oracle controlled that external source allocation. Its native
+virtual tail consequently supplied a different receiver and stack than the
+controlled port boundary. Both routes must use the same declared provider.
+Patch only fixture's native159 entry for710, retaining direct159 proof and
+runtime710 body unchanged. First failed full logs/source retained. Narrow20k
+retained710 diagnosis links unchanged published710 object; compile waits current
+capture quiet. Unrelated full-suite guard remains, so it will not be reported as
+a CTest PASS. Matching full shared rerun follows. No masks/tolerance changes.

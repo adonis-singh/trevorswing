@@ -1009,7 +1009,11 @@ int main(int argc,char** argv) {
     std::array<uint8_t,0x60> teb{};tse::NativeTebScope actualThread(teb.data());
     for(unsigned kind=0;kind<std::size(roots);++kind)for(unsigned i=0;i<20000;++i) {
         currentRoot=roots[kind];
-        if(kind>=4&&i==0)std::memcpy(reinterpret_cast<void*>(base+currentRoot),leafBytes[kind-4].data(),14);
+        if(kind>=4&&i==0) {
+            std::memcpy(reinterpret_cast<void*>(base+currentRoot),leafBytes[kind-4].data(),14);
+            // The710 caller oracle controls source allocation; its159 direct-root proof is separate.
+            if(currentRoot==0x1dbfa30)patch(base+0x1dbc870,reinterpret_cast<uint64_t>(&entityNativeCall));
+        }
         scenario=i;setup();for(auto& b:stack)b=uint8_t(rng());
         for(auto& g:entityInput.g)g=rng();for(auto& x:entityInput.x){std::array<uint32_t,4> v;for(auto& w:v)w=uint32_t(rng());std::memcpy(&x,v.data(),16);}
         entityInput.g[4]=rootRsp;entityInput.g[1]=i%3;entityInput.g[2]=i%3;
