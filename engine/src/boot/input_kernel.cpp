@@ -226,4 +226,46 @@ uint64_t createInputAnonymousFd(uint64_t fdOps,int32_t rawFd,uint64_t user,uint3
     write(fd,0x48,fdOps);write(fd,0x78,user);write(fd,0xc4,rawFd);write(fd,0xa4,options);
     return fd;
 }
+int32_t inputFsyncSupported(InputSyncServices& services){
+    call(services.probeFutexWait);
+    if(call(services.environment,std::string_view("WINEFSYNC"))&&
+       uint32_t(call(services.parseSigned,call(services.environment,std::string_view("WINEFSYNC")),int32_t(10)))){
+        const auto error=call(services.errorNumber);return error!=1&&error!=38;
+    }
+    return 0;
+}
+int32_t inputSyncDevice(InputSyncState& state,InputSyncServices& services){
+    if(state.deviceFd!=-2)return state.deviceFd;
+    if(call(services.environment,std::string_view("PROTON_NO_NTSYNC"))&&
+       uint32_t(call(services.parseSigned,call(services.environment,std::string_view("PROTON_NO_NTSYNC")),int32_t(10))))
+        state.deviceFd=-1;
+    else{
+        state.deviceFd=call(services.openDevice,std::string_view("/dev/ntsync"),uint32_t(0x80000));
+        if(state.deviceFd>=0){state.fsync=0;call(services.diagnostic,std::string_view("ntsync: up and running.\n"));return state.deviceFd;}
+    }
+    if(state.fsync==-1)state.fsync=inputFsyncSupported(services);
+    if(state.fsync){state.deviceFd=0x7eadfeef;return state.deviceFd;}
+    call(services.diagnostic,std::string_view("wineserver: using server-side synchronization.\n"));
+    return state.deviceFd;
+}
+uint64_t createInputInProcessSync(uint32_t type,uint32_t signaled,const InputKernelObjectOps& ops,
+                                InputSyncState& state,InputKernelObjectServices& objects,InputSyncServices& services){
+    const auto object=call(objects.allocateObject,ops.inProcessSync);if(!object)return 0;
+    if(state.fsync==-1)state.fsync=inputFsyncSupported(services);
+    int32_t fd;
+    if(state.fsync){
+        write(object,0x48,uint32_t(type<1?5:6));
+        fd=call(services.allocateFsync,signaled,uint32_t(0xdeadbeef));
+    }else{
+        write(object,0x48,uint32_t(1));
+        const auto device=inputSyncDevice(state,services);
+        fd=call(services.ioctlEvent,device,uint32_t(0x40084e87),std::array<uint32_t,2>{type,signaled});
+    }
+    write(object,0x4c,fd);pair(object,0x50,object+0x50);
+    if(fd==-1){
+        state.error=0xc000011f;if(state.currentThread)write(state.currentThread,0x170,state.error);
+        call(objects.releaseObject,object);return 0;
+    }
+    return object;
+}
 }

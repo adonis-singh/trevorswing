@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <string_view>
 
 namespace tse::boot {
 struct InputProcessIds {
@@ -72,7 +73,7 @@ uint64_t createInputProcess(int32_t fd,uint64_t parent,uint32_t flags,uint64_t s
 
 // Installed server28d40/31aa0/2a4b0/2ce50. Actual ops identities come from
 // InputObjectTypes; allocator/release use the canonical object provider.
-struct InputKernelObjectOps {uint64_t eventSync,handleTable,fd;};
+struct InputKernelObjectOps {uint64_t eventSync,handleTable,fd,inProcessSync;};
 struct InputFdState {
     uint64_t& freeList;
     uint32_t &capacity,&active,&used;
@@ -108,5 +109,33 @@ private:
     uint64_t freeList_=0,descriptors_=0,users_=0;
     uint32_t capacity_=0,active_=0,used_=0;
     int32_t pollFd_=-1;
+};
+struct InputSyncState {
+    int32_t &deviceFd,&fsync;
+    uint64_t& currentThread;
+    uint32_t& error;
+};
+struct InputSyncServices {
+    std::function<const char*(std::string_view name)> environment;
+    std::function<int64_t(const char* value,int32_t base)> parseSigned;
+    std::function<int32_t(std::string_view path,uint32_t flags)> openDevice;
+    std::function<void(std::string_view)> diagnostic;
+    // Native syscall449, all five arguments zero. Its errno is read after the
+    // real environment/strtol calls; no selected support result is supplied.
+    std::function<void()> probeFutexWait;
+    std::function<int32_t()> errorNumber;
+    std::function<int32_t(int32_t fd,uint32_t request,const std::array<uint32_t,2>&)> ioctlEvent;
+    std::function<int32_t(uint32_t signaled,uint32_t value)> allocateFsync;
+};
+int32_t inputFsyncSupported(InputSyncServices&);
+int32_t inputSyncDevice(InputSyncState&,InputSyncServices&);
+uint64_t createInputInProcessSync(uint32_t type,uint32_t signaled,const InputKernelObjectOps&,
+                                InputSyncState&,InputKernelObjectServices&,InputSyncServices&);
+class InputSyncStorage {
+public:
+    InputSyncState state(uint64_t& currentThread,uint32_t& error){return {fd_,fsync_,currentThread,error};}
+private:
+    // Installed linker b777c/b7778: native unopened/unchecked sentinels.
+    int32_t fd_=-2,fsync_=-1;
 };
 }
