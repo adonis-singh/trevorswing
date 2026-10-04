@@ -13,8 +13,12 @@
 #include <linux/ntsync.h>
 #include <sys/epoll.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace {
@@ -24,6 +28,39 @@ void released(int fd){struct stat s{};require(fstat(fd,&s)==-1&&errno==EBADF,"ac
 }
 int main()try{
     tse::PlatformFile backend;
+    unsigned pairs=0;
+    for(int savedError:{0,EPERM,ECHILD,EOVERFLOW}){
+        errno=savedError;const auto local=backend.createLocalStreamPair();const auto after=backend.errorNumber();
+        require(!local.error&&local.descriptors[0]>=0&&local.descriptors[1]>=0&&local.descriptors[0]!=local.descriptors[1]&&after==savedError,
+                "actual UNIX stream endpoints/result/errno failed");
+        for(unsigned end=0;end<2;++end){
+            const auto fd=local.descriptors[end];int domain=0,type=0; socklen_t bytes=sizeof(int);
+            require(getsockopt(fd,SOL_SOCKET,SO_DOMAIN,&domain,&bytes)==0&&domain==AF_UNIX&&bytes==sizeof(int),"actual endpoint is not UNIX local IPC");
+            bytes=sizeof(int);require(getsockopt(fd,SOL_SOCKET,SO_TYPE,&type,&bytes)==0&&type==SOCK_STREAM&&bytes==sizeof(int),"actual endpoint stream type differs");
+            require(fcntl(fd,F_GETFD)==0&&(fcntl(fd,F_GETFL)&O_ACCMODE)==O_RDWR,"stream endpoint flags/access changed");
+            sockaddr_un peer{};socklen_t size=sizeof(peer);
+            require(getpeername(fd,reinterpret_cast<sockaddr*>(&peer),&size)==0&&peer.sun_family==AF_UNIX,"actual stream endpoint is not connected");
+            std::array<uint8_t,256> sent{},received{};for(unsigned i=0;i<sent.size();++i)sent[i]=uint8_t(i+end*71);
+            require(write(fd,sent.data(),sent.size())==ssize_t(sent.size()),"actual connected stream write failed");
+            size_t got=0;while(got<received.size()){
+                const auto count=read(local.descriptors[1-end],received.data()+got,received.size()-got);
+                require(count>0,"actual connected stream read failed");got+=size_t(count);
+            }
+            require(sent==received,"actual connected stream payload differs");
+        }
+        for(int fd:local.descriptors){require(!backend.closeDescriptor(fd),"actual local stream close failed");released(fd);}
+        ++pairs;
+    }
+    // Exhaust only the forked child's descriptor allowance; never alter the
+    // parent's limits or other agents. The kernel supplies the failure/errno.
+    const auto child=fork();require(child>=0,"stream failure child creation failed");
+    if(!child){
+        rlimit limit{0,0};if(setrlimit(RLIMIT_NOFILE,&limit))_exit(3);
+        errno=0;const auto denied=backend.createLocalStreamPair();const auto saved=backend.errorNumber();
+        std::array<int,2> raw{};errno=0;const auto native=socketpair(AF_UNIX,SOCK_STREAM,0,raw.data());const auto actual=errno;
+        _exit(native==-1&&actual==EMFILE&&denied.descriptors==std::array<int32_t,2>{-1,-1}&&denied.error.value()==actual&&saved==actual?0:4);
+    }
+    int childStatus=0;require(waitpid(child,&childStatus,0)==child&&WIFEXITED(childStatus)&&WEXITSTATUS(childStatus)==0,"actual stream resource failure/errno differs");
     std::ifstream status("/proc/self/status");require(bool(status),"independent actual process identity unavailable");
     uint64_t processUid=UINT64_MAX;
     for(std::string line;std::getline(status,line);)if(line.starts_with("Uid:")){
@@ -123,7 +160,8 @@ int main()try{
     first.join();second.join();
     require(mainError==ECHILD&&seen[0]==EPERM&&seen[1]==EOVERFLOW,"errno is cached globally instead of actual requesting-thread state");
     require(!backend.closeDescriptor(device.fd),"actual sync device close failed");released(device.fd);
-    std::printf("platform kernel: actual UNIX uid%llu (%llu identity checks), /dev/ntsync+CLOEXEC, %u event FDs/manual/signaled, epoll128+readiness/removal, futex five-zero result%lld errno%d, thread-local errno; %llu checks, 0 mismatches\n",
+    std::printf("platform kernel: %u actual connected UNIX stream pairs/bidirectional bytes/owned close+EMFILE, actual UNIX uid%llu (%llu identity checks), /dev/ntsync+CLOEXEC, %u event FDs/manual/signaled, epoll128+readiness/removal, futex five-zero result%lld errno%d, thread-local errno; %llu checks, 0 mismatches\n",
+                pairs,
                 static_cast<unsigned long long>(processUid),static_cast<unsigned long long>(identityChecks+4),
                 events,static_cast<long long>(probe.value),probe.errorNumber,static_cast<unsigned long long>(checks));
     return 0;

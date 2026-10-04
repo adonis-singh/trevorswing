@@ -9,6 +9,7 @@ namespace tse {
 struct FileWriteResult {int64_t count=-1;std::error_code error;};
 struct FileMapping {void* address=nullptr;uint64_t bytes=0;std::error_code error;};
 struct FileDescriptorResult {int32_t fd=-1;std::error_code error;};
+struct FileDescriptorPairResult {std::array<int32_t,2> descriptors{-1,-1};std::error_code error;};
 struct FileSyscallResult {int64_t value=-1;int32_t errorNumber=0;};
 class PlatformFile {
 public:
@@ -20,6 +21,10 @@ public:
     // Native687f0/69380 needs actual UNIX getuid. Unsupported hosts throw;
     // a guest process ID or a selected UID is never supplied instead.
     uint32_t userId() const;
+    // Connected local UNIX stream endpoints for the native process/thread FD
+    // boundary. Both successful descriptors belong to the caller; no transport,
+    // client initialization, close-on-exec policy or guest identity is supplied.
+    FileDescriptorPairResult createLocalStreamPair();
     // Physical memfd_create leaf only. Native create_temp_file36650 supplies
     // its actual name/flags and owns directory fallback; no replacement here.
     // A successful descriptor belongs to the caller, including its close.

@@ -15,6 +15,7 @@
 #include <io.h>
 #elif defined(__unix__) || defined(__APPLE__)
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #endif
 #if defined(__linux__)
@@ -61,6 +62,16 @@ uint32_t PlatformFile::userId() const{
     return uint32_t(getuid());
 #else
     throw std::logic_error("actual UNIX user ID service unavailable on this host");
+#endif
+}
+FileDescriptorPairResult PlatformFile::createLocalStreamPair(){
+#if defined(__unix__) || defined(__APPLE__)
+    std::array<int32_t,2> endpoints;
+    static_assert(sizeof(int)==sizeof(int32_t));
+    if(socketpair(AF_UNIX,SOCK_STREAM,0,endpoints.data()))return {{-1,-1},osError()};
+    return {endpoints,{}};
+#else
+    return {{-1,-1},unsupported()};
 #endif
 }
 FileDescriptorResult PlatformFile::createAnonymous(const char* name,uint32_t flags){
