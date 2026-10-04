@@ -6,6 +6,47 @@ namespace msm2::settings {
 namespace {
 template<class T> T Read(const void* p) { T v;std::memcpy(&v,p,sizeof v);return v; }
 template<class T> void Write(void* p,T v) {std::memcpy(p,&v,sizeof v);}
+void ClearLinearHeap(LinearHeap& heap) {
+    for(unsigned offset:{0u,8u,0x10u,0x18u,0x34u,0x20u,0x28u})Write<uint64_t>(heap.b+offset,0);
+    Write<uint32_t>(heap.b+0x30,0);
+}
+}
+
+void DestroyLinearHeap(LinearHeap& heap,const LinearHeapState& state,LinearHeapBackingEnv& env) {
+    const uint32_t flags=Read<uint32_t>(heap.b+0x24);
+    if(flags&1)if(void* memory=Read<void*>(heap.b+8)) {
+        const uint64_t page=(flags&2)?state.largePageSize:state.pageSize;
+        const uint64_t committed=Read<uint32_t>(heap.b+0x18);
+        if(committed) {
+            if(!page)env.DivisionFault();
+            if(env.Decommit(memory,page,(committed-1+page)/page,"MemAllocLinear"))Write<uint32_t>(heap.b+0x18,0);
+        }
+        env.Release(Read<void*>(heap.b+8),page,"MemAllocLinear");
+    }
+    ClearLinearHeap(heap);
+}
+bool InitializeLinearHeap(LinearHeap& heap,uint64_t reserveBytes,uint64_t initialBytes,uint64_t commitBytes,
+                          uint64_t alignment,const char* name,void* log,int32_t logCount,uint8_t largePages,
+                          const LinearHeapState& state,LinearHeapBackingEnv& env) {
+    Write(heap.b,name);
+    const uint64_t minimum=std::bit_cast<int64_t>(alignment)>1?alignment:1;
+    const uint64_t page=largePages?state.largePageSize:state.pageSize;
+    if(!page)env.DivisionFault();
+    const uint64_t pages=(reserveBytes-1+page)/page;
+    void* memory=env.Reserve(page,pages,0,name);Write(heap.b+8,memory);
+    if(!memory) {DestroyLinearHeap(heap,state,env);return false;}
+    Write(heap.b+0x14,uint32_t(commitBytes));Write<uint64_t>(heap.b+0x18,0);Write<uint32_t>(heap.b+0x38,0);
+    Write(heap.b+0x10,uint32_t(page)*uint32_t(pages));
+    uint32_t rounded=uint32_t(minimum)-1;
+    for(unsigned shift:{1u,2u,4u,8u,16u})rounded|=rounded>>shift;
+    Write(heap.b+0x20,rounded+1);Write(heap.b+0x24,uint32_t(largePages)*2|1);
+    if(initialBytes) {
+        const uint64_t initialPages=(initialBytes-1+page)/page;
+        if(!env.Commit(memory,page,initialPages,0,name)) {DestroyLinearHeap(heap,state,env);return false;}
+        Write(heap.b+0x18,uint32_t(page)*uint32_t(initialPages));
+    }
+    Write(heap.b+0x28,log);Write(heap.b+0x34,logCount);Write<uint32_t>(heap.b+0x30,0);
+    return true;
 }
 
 bool CommitLinearHeap(LinearHeap& heap,uint64_t requested,const LinearHeapState& state,LinearHeapEnv& env) {

@@ -26,7 +26,7 @@ LinearHeap* heap;uint64_t* smallPage;uint64_t* largePage;const char* diagnostic;
 alignas(16) std::array<uint8_t,4096> logMemory,savedLog,expectedLog;
 alignas(16) std::array<uint8_t,8192> memory;
 const char* names[]{"Permanent Actor storage","Allocation purpose","Changed heap name"};
-unsigned trial;bool mutate;uint64_t commitCalls,failedCalls,exhaustedCalls;
+unsigned trial;bool mutate,lifecycle;uint64_t commitCalls,failedCalls,exhaustedCalls,reserveCalls,decommitCalls,releaseCalls;
 std::vector<uint64_t> events,expectedEvents;
 void Mutate() {
     if(!mutate)return;
@@ -35,8 +35,9 @@ void Mutate() {
     Write(heap->b+0x28,logMemory.data()+((trial&1)?192:96));
     Write<int32_t>(heap->b+0x30,int32_t(trial%8)-2);Write<int32_t>(heap->b+0x34,int32_t(trial%10)-3);
     heap->b[0x24]^=3;*smallPage=1+trial%64;*largePage=64+trial%4096;
+    if(lifecycle && trial%17==0)*smallPage=*largePage=0;
 }
-struct Env final : LinearHeapEnv {
+struct Env final : LinearHeapBackingEnv {
     [[noreturn]] void DivisionFault() override {throw Fault{};}
     bool Commit(void* address,uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name) override {
         events.insert(events.end(),{0,uintptr_t(address),pageSize,pages,flags,uintptr_t(name)});++commitCalls;
@@ -48,6 +49,18 @@ struct Env final : LinearHeapEnv {
     void LogExhausted(const char* name) override {
         events.insert(events.end(),{2,uintptr_t(diagnostic),uintptr_t(name)});++exhaustedCalls;Mutate();
     }
+    void* Reserve(uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name) override {
+        events.insert(events.end(),{3,pageSize,pages,flags,uintptr_t(name)});++reserveCalls;
+        Mutate();return trial%11==0?nullptr:memory.data()+((trial&1)?16:0);
+    }
+    bool Decommit(void* address,uint64_t pageSize,uint64_t pages,const char* name) override {
+        events.insert(events.end(),{4,uintptr_t(address),pageSize,pages});for(const char* p=name;;++p){events.push_back(uint8_t(*p));if(!*p)break;}
+        ++decommitCalls;Mutate();return trial%7!=0;
+    }
+    void Release(void* address,uint64_t pageSize,const char* name) override {
+        events.insert(events.end(),{5,uintptr_t(address),pageSize});for(const char* p=name;;++p){events.push_back(uint8_t(*p));if(!*p)break;}
+        ++releaseCalls;Mutate();
+    }
 } env;
 bool MSABI Commit(void* address,uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name) {
     return env.Commit(address,pageSize,pages,flags,name);
@@ -58,6 +71,9 @@ void MSABI Failure(LinearHeap* actual,const char* name,uint64_t bytes) {
 void MSABI Exhausted(const char* format,const char* name) {
     if(format!=diagnostic)std::abort();env.LogExhausted(name);
 }
+void* MSABI Reserve(uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name) {return env.Reserve(pageSize,pages,flags,name);}
+bool MSABI Decommit(void* address,uint64_t pageSize,uint64_t pages,const char* name) {return env.Decommit(address,pageSize,pages,name);}
+void MSABI Release(void* address,uint64_t pageSize,const char* name) {env.Release(address,pageSize,name);}
 }
 
 int main() {
@@ -124,4 +140,67 @@ int main() {
         (unsigned long long)operations,(unsigned long long)checks,(unsigned long long)success,(unsigned long long)rejected,
         (unsigned long long)faults,(unsigned long long)(commitCalls/2),(unsigned long long)(failedCalls/2),
         (unsigned long long)(exhaustedCalls/2),(unsigned long long)negativeIndex,(unsigned long long)chains);
+    // Append new lifecycle inputs after the unchanged120k allocation roots/RNG; preserve full native parents, including failed-reserve→Destroy.
+    exe.patch_jump(0x31341e0,reinterpret_cast<void*>(&Reserve));exe.patch_jump(0x3134020,reinterpret_cast<void*>(&Decommit));
+    exe.patch_jump(0x3134190,reinterpret_cast<void*>(&Release));
+    const auto initialize=reinterpret_cast<bool(MSABI*)(LinearHeap*,uint64_t,uint64_t,uint64_t,uint64_t,const char*,void*,int32_t,uint8_t)>(exe.at(0x3131ab0));
+    const auto destroy=reinterpret_cast<void(MSABI*)(LinearHeap*)>(exe.at(0x3131960));lifecycle=true;
+    uint64_t lifeChecks=0,lifeFaults=0,initialized=0,tornDown=0,initialCommit=0,sourceCalls=0;
+    for(trial=0;trial<80000;++trial) {
+        Dirty(heap->b,sizeof heap->b);Dirty(logMemory.data(),logMemory.size());
+        Write(heap->b,names[0]);Write(heap->b+8,trial%11==0?nullptr:memory.data());
+        Write<uint32_t>(heap->b+0x18,trial%5==0?0:uint32_t(Random()));heap->b[0x24]=uint8_t(trial%8);
+        Write(heap->b+0x28,logMemory.data()+96);Write<int32_t>(heap->b+0x30,0);Write<int32_t>(heap->b+0x34,16);
+        Write(heap->b+0x40,reinterpret_cast<void*>(&Failure));
+        *smallPage=pageSizes[trial%std::size(pageSizes)];*largePage=pageSizes[(trial/9)%std::size(pageSizes)];mutate=trial%3==0;
+        const unsigned family=trial%4;
+        const uint64_t reserveBytes=family==3?0x7fc00000:trial%23==0?Random():Random()%8192;
+        const uint64_t initialBytes=family==3?0:trial%5==0?0:trial%19==0?Random():Random()%8192;
+        const uint64_t quantum=family==3?0:Random();
+        const uint64_t alignment=family==3?8:alignments[trial%std::size(alignments)];
+        const uint8_t large=family==3?1:uint8_t(trial%7);
+        const char* name=family==3?reinterpret_cast<const char*>(exe.at(0x52f5450)):trial%5==0?nullptr:names[1];
+        void* log=trial%11==0?nullptr:logMemory.data()+96;const int32_t count=int32_t(trial%10)-3;
+        const uint64_t allocationBytes=Random()%2048;
+        const LinearHeap saved=*heap;savedLog=logMemory;const uint64_t savedSmall=*smallPage,savedLarge=*largePage;
+        events.clear();volatile uintptr_t expected=0,expectedAllocation=0;volatile bool expectedFault=false;
+        if(sigsetjmp(nativeFault,1))expectedFault=true;
+        else if(family==1)destroy(heap);
+        else {
+            expected=initialize(heap,reserveBytes,initialBytes,quantum,alignment,name,log,count,large);
+            if(family==2) {
+                if(expected)expectedAllocation=uintptr_t(allocate(heap,allocationBytes,16,names[1]));
+                destroy(heap);
+            }
+        }
+        const LinearHeap expectedHeap=*heap;expectedLog=logMemory;expectedEvents=events;
+        const uint64_t expectedSmall=*smallPage,expectedLarge=*largePage;
+        *heap=saved;logMemory=savedLog;*smallPage=savedSmall;*largePage=savedLarge;events.clear();
+        uintptr_t result=0,allocation=0;bool fault=false;
+        try {
+            if(family==1)DestroyLinearHeap(*heap,state,env);
+            else {
+                result=InitializeLinearHeap(*heap,reserveBytes,initialBytes,quantum,alignment,name,log,count,large,state,env);
+                if(family==2) {
+                    if(result)allocation=uintptr_t(AllocateLinearHeap(*heap,allocationBytes,16,names[1],state,env));
+                    DestroyLinearHeap(*heap,state,env);
+                }
+            }
+        } catch(const Fault&) {fault=true;}
+        lifeChecks+=8;
+        if(result!=expected || allocation!=expectedAllocation || fault!=expectedFault || std::memcmp(heap->b,expectedHeap.b,sizeof heap->b) ||
+           logMemory!=expectedLog || events!=expectedEvents || *smallPage!=expectedSmall || *largePage!=expectedLarge) {
+            std::printf("FAIL lifecycle trial%u family%u reserve%llx initial%llx align%llx large%u result%llx/%llx alloc%llx/%llx fault%d/%d heap%d log%d events%d pages%d\n",
+                trial,family,(unsigned long long)reserveBytes,(unsigned long long)initialBytes,(unsigned long long)alignment,large,
+                (unsigned long long)result,(unsigned long long)expected,(unsigned long long)allocation,(unsigned long long)expectedAllocation,
+                fault,bool(expectedFault),std::memcmp(heap->b,expectedHeap.b,sizeof heap->b)!=0,logMemory!=expectedLog,events!=expectedEvents,
+                *smallPage!=expectedSmall || *largePage!=expectedLarge);return 1;
+        }
+        lifeFaults+=fault;initialized+=result;tornDown+=family==1 || family==2;initialCommit+=initialBytes!=0;sourceCalls+=family==3;
+    }
+    if(!lifeFaults || !initialized || !tornDown || !initialCommit || !reserveCalls || !decommitCalls || !releaseCalls || !sourceCalls)return 1;
+    std::printf("Linear heap original lifecycle:80000 roots/%llu whole-state/result/order/fault checks0;initialized%llu division%llu teardown%llu initial-commit%llu reserve%llu decommit%llu release%llu original-startup-arguments%llu; prior120000 inputs unchanged\n",
+        (unsigned long long)lifeChecks,(unsigned long long)initialized,(unsigned long long)lifeFaults,(unsigned long long)tornDown,
+        (unsigned long long)initialCommit,(unsigned long long)(reserveCalls/2),(unsigned long long)(decommitCalls/2),
+        (unsigned long long)(releaseCalls/2),(unsigned long long)sourceCalls);
 }

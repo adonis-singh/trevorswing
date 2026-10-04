@@ -32,6 +32,11 @@ struct LinearHeapEnv {
     virtual void AllocationFailure(void* callback,LinearHeap&,const char* name,uint64_t requested)=0;  //heap+40
     virtual void LogExhausted(const char* heapName)=0;  //307e3b0, actual837c7a8 diagnostic
 };
+struct LinearHeapBackingEnv : LinearHeapEnv {
+    virtual void* Reserve(uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name)=0;  //31341e0
+    virtual bool Decommit(void* address,uint64_t pageSize,uint64_t pages,const char* name)=0;  //3134020
+    virtual void Release(void* address,uint64_t pageSize,const char* name)=0;  //3134190
+};
 struct HeapState {
     const uint8_t* const* types;const uint32_t& limitedMode;  //837c688/a019448;live native providers
 };
@@ -269,6 +274,10 @@ void* AllocateTlsfHeap(Heap&,uint64_t bytes,uint64_t alignment);  //3131210
 void FreeTlsfHeap(Heap&,void* allocation);  //3131260
 bool ContainsTlsfHeap(Heap&,void* allocation);  //31312a0;unsigned range,wrapped end
 bool CommitLinearHeap(LinearHeap&,uint64_t requested,const LinearHeapState&,LinearHeapEnv&);  //3131a10;live committed-count add after provider
+bool InitializeLinearHeap(LinearHeap&,uint64_t reserveBytes,uint64_t initialBytes,uint64_t commitBytes,
+                          uint64_t alignment,const char* name,void* log,int32_t logCount,uint8_t largePages,
+                          const LinearHeapState&,LinearHeapBackingEnv&);  //3131ab0;actual backing providers required
+void DestroyLinearHeap(LinearHeap&,const LinearHeapState&,LinearHeapBackingEnv&);  //3131960;partial header clear after live release
 void* AllocateLinearHeap(LinearHeap&,uint64_t bytes,uint64_t alignment,const char* name,
                          const LinearHeapState&,LinearHeapEnv&);  //3131670;2af4460 permanent allocation parent
 void* AllocateHeap(Heap&,uint64_t bytes,const char* name,uint64_t alignment,
