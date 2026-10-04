@@ -3355,3 +3355,8 @@ unchanged. Actual callerTLS/guard path and rawEAX preserved;100k directgate
 800k checks0,53056 positive AL,3244 cold guard callbacks. Terminal player,
 controller and guard outputs controlled. Vehicle/player production,seats,IK
 and Game remain open;no live driving/Feel. construction/gate/shared/verdict.json.
+2026-10-04 10:57 — lead: fullasset acquire2961000 shared67c6abab8
+Linux/Windows+nativeportable2/2PASS1.05s;each50k/400k state+order0,37729creates/
+5386activations/22697loads/5900fails/1767wraps. Realload index argument fixed
+(case1native5/port0); original bodies unchanged. Required actual record/name/
+loader/placement/components/Game Actor remainopen,noFeel. actor-acquire.

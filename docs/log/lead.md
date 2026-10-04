@@ -1955,3 +1955,32 @@ No actual loading/residency/components/Game Actor/Feel claim; next2961000
 acquire +295f800 producer still needs true loader/dispatch/storage services.
 Source read completely, logs actor-resource; prior UID queue append conflict
 will be resolved retaining peer entries before requeue.
+
+
+2026-10-04 10:57 — Full native2961000 acquire orchestration
+
+0f730c65c ports original resident/new record branches: live filter, canonical
+manager/UID lookup, parent manager priority, signed record-index range, unsigned
+priority minima, conditional vf23 activation, parent/origin linkage, atomic
+reference increment/flags, required actual record creation, consumer table,
+sequence wrap, deferred/failure/load order. No new-record extra retain or asset
+ID cast. Creation295f800 and placement/storage/loader callbacks stay required.
+
+Native event auditcd1a2efbb exposed a production error invisible in final memory:
+2960500 third argument is new-record index R12d (case1=5), not zero. Corrected
+67c6abab8 public contract/call; native code and oracle outputs unchanged. Failed
+pins and exact first-event diagnostics retained. Shared
+67c6abab8919bca0d497eca7e81a74ed7a61d997 Linux/Windows+acquire nativeportable
+2/2PASS1.05s. Each50k roots/400k whole manager/parent/memory/globals/result/
+callback-order checks0:37729 create/5386 activate/22697 load/5900 failed/37363
+parent-manager/42857 filter/1767 sequence wrap events. Original2961000 and
+UID/query helpers unpatched; required callbacks controlled and mutate key
+maps, record validity/refcount/origin, parent stride, manager base/priority/
+consumer aliases, warning flag/name and sequence. Previous nine Actor tests
+passed on0f730c65c alongside the failing initial acquire, no unchanged repeats.
+
+Actual295f800 record production/312af80 free slots/native UID insertion/name
+ownership and resource+38/+40 placement still needed before Game live Actor.
+Full295f800 source127lines and295bd70/295bdf0/30cfb30 names read. Next producer
+will reuse canonical UID and required metadata/allocator services; no full
+runtime/whole-set/Feel claim. Evidence actor-acquire/{event-audit,load-index}.
