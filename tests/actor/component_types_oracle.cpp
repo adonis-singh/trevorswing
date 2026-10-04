@@ -1,0 +1,187 @@
+// Original 29bfdf0 retained class graph; only required allocation/metadata/notice
+// services are hosted. Original parent, graph ordering and installed CRT remain intact.
+#include "msm2/components.h"
+#include "msm2/strings.h"
+#include "pe.h"
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <csetjmp>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#define MSABI __attribute__((ms_abi))
+namespace {
+template<class T> T Read(const void* p) {T v;std::memcpy(&v,p,sizeof v);return v;}
+template<class T> void Write(void* p,T v) {std::memcpy(p,&v,sizeof v);}
+uint64_t seed=0x436f6d7054797065;
+uint64_t Random() {seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;return seed;}
+void Dirty(void* p,size_t n) {auto* b=static_cast<uint8_t*>(p);while(n>=8){Write(b,Random());b+=8;n-=8;}while(n--)*b++=uint8_t(Random());}
+alignas(128) std::array<uint8_t,32768> memory;
+void **types,**dependencies;
+int32_t *count,*limit;
+uint8_t* active;
+unsigned trial,scratchCalls,cursor;
+bool allocationFailed,actualMetadata;
+constexpr int32_t limits[]{0,1,17,65535,1000000,0x7fffffff,-1,-17,std::bit_cast<int32_t>(0x80000000u)};
+constexpr const char* names[]{"Hero","PhysicsComponent","SkinComponent","AnimGraph","","MSM2"};
+struct Event {
+  uint32_t kind;uint64_t bytes;uint32_t alignment,flags;std::string label;
+  void* types;void* dependencies;int32_t count,limit;
+  std::array<uint8_t,32768> memory;
+  bool operator==(const Event&) const=default;
+};
+std::vector<Event> events;
+msm2::settings::Reader reader;
+struct DivisionFault {};
+struct Errors final : msm2::settings::Errors {
+  [[noreturn]] void Fatal(msm2::settings::Reader&,const char*) override {std::abort();}
+  [[noreturn]] void DivisionFault(msm2::settings::Reader&) override {throw ::DivisionFault{};}
+} errors;
+msm2::components::TypeMetadataState* metadata;
+struct Services final : msm2::components::TypeBuildServices {
+  void Log(uint32_t kind,uint64_t bytes=0,uint32_t alignment=0,uint32_t flags=0,const char* label="") {
+    events.push_back({kind,bytes,alignment,flags,label,*types,*dependencies,*count,*limit,memory});
+  }
+  void BeginScratch() override {
+    Log(0);*limit=limits[trial%std::size(limits)];
+    if(trial%37==0)memory[32000]^=0x41;
+  }
+  void EndScratch() override {Log(1);if(trial%31==0)memory[32001]^=0x71;}
+  void* AllocatePermanent(uint64_t bytes,uint32_t alignment,const char* label) override {
+    Log(2,bytes,alignment,0,label);
+    if(alignment!=8 || std::strcmp(label,"ComponentRegistry"))std::abort();
+    if(trial%41==0 && bytes<=24*8)++*count;
+    return allocationFailed?nullptr:memory.data()+8192;
+  }
+  void* AllocateScratch(uint64_t bytes,uint32_t alignment,uint32_t flags) override {
+    Log(3,bytes,alignment,flags);++scratchCalls;
+    if(alignment!=8 || flags || bytes>16000 || cursor+bytes+16>30000)std::abort();
+    auto* output=memory.data()+cursor;
+    cursor+=unsigned((bytes+23)&~uint64_t(7));
+    if(trial%43==0 && scratchCalls==5)++*count;
+    return output;
+  }
+  void InitializeType(void* p) override {
+    active=static_cast<uint8_t*>(p);Log(4,uintptr_t(p));
+    if(actualMetadata) {msm2::components::InitializeType(p,*metadata,reader,errors);return;}
+    const unsigned index=unsigned(active-memory.data())/256;
+    Write(active+0xc8,memory.data()+30500+index*8);
+    if(trial%5==0)*limit=limits[(index+trial)%std::size(limits)];
+    if(trial%7==0)Write<uint32_t>(active+0x78,1+((index+trial)%2048));
+    if(trial%11==0)Write<uint16_t>(active+0xe2,uint16_t(index*103+trial));
+  }
+  void ReducedCapacity(const char* name,uint32_t size,int32_t cap,uint32_t wanted,uint32_t allowed) override {
+    Log(5,(uint64_t(size)<<32)|uint32_t(cap),wanted,allowed,name?name:"<null>");
+    if(trial%13==0)Write<uint16_t>(active+0xe2,0);
+  }
+  [[noreturn]] void DivisionFault() override {throw ::DivisionFault{};}
+} services;
+void MSABI Begin(void*) {services.BeginScratch();}
+void MSABI End(void*) {services.EndScratch();}
+void* MSABI Permanent(uint64_t bytes,uint32_t align,const char* label) {return services.AllocatePermanent(bytes,align,label);}
+void* MSABI Scratch(uint64_t bytes,uint32_t align,uint32_t flags) {return services.AllocateScratch(bytes,align,flags);}
+void MSABI Initialize(void* p) {services.InitializeType(p);}
+void MSABI Notice(const char*,const char* name,uint32_t size,uint32_t wanted,int32_t cap,uint32_t allowed) {
+  services.ReducedCapacity(name,size,cap,wanted,allowed);
+}
+sigjmp_buf nativeFault;
+void DivisionSignal(int) {siglongjmp(nativeFault,1);}
+uint64_t checks=0,roots=0,successes=0,failures=0,empty=0,cycles=0,parentEdges=0,explicitEdges=0,
+         initializers=0,notices=0,faults=0,retained=0;
+bool Compare(bool(MSABI* native)(),msm2::components::TypeBuildState& state,unsigned id) {
+  const auto before=memory;void* beforeTypes=*types;void* beforeDependencies=*dependencies;
+  const int32_t beforeCount=*count,beforeLimit=*limit;
+  events.clear();scratchCalls=0;cursor=9216;active=nullptr;
+  bool expected=false;const bool expectedFault=sigsetjmp(nativeFault,1)!=0;
+  if(!expectedFault)expected=native();
+  const auto expectedMemory=memory;
+  const auto expectedEvents=events;
+  void* expectedTypes=*types;void* expectedDependencies=*dependencies;
+  const int32_t expectedCount=*count,expectedLimit=*limit;
+  memory=before;*types=beforeTypes;*dependencies=beforeDependencies;*count=beforeCount;*limit=beforeLimit;
+  events.clear();scratchCalls=0;cursor=9216;active=nullptr;
+  bool actual=false,actualFault=false;
+  try {actual=msm2::components::BuildTypes(state,services);}catch(const DivisionFault&) {actualFault=true;}
+  checks+=8;++roots;
+  if(actualFault!=expectedFault || actual!=expected || memory!=expectedMemory || events!=expectedEvents ||
+      *types!=expectedTypes || *dependencies!=expectedDependencies || *count!=expectedCount || *limit!=expectedLimit) {
+    std::printf("FAIL type builder%u result%d/%d fault%d/%d heap%d events%zu/%zu count%d/%d limit%d/%d types%d\n",
+      id,actual,expected,actualFault,expectedFault,memory!=expectedMemory,events.size(),expectedEvents.size(),
+      *count,expectedCount,*limit,expectedLimit,*types!=expectedTypes);
+    for(unsigned i=0;i<memory.size();++i)if(memory[i]!=expectedMemory[i]) {
+      std::printf("heap first+%x:%02x/%02x\n",i,memory[i],expectedMemory[i]);break;
+    }
+    for(size_t i=0;i<std::min(events.size(),expectedEvents.size());++i)if(events[i]!=expectedEvents[i]) {
+      const auto& a=events[i];const auto& b=expectedEvents[i];
+      std::printf("event%zu kind%u/%u bytes%llu/%llu align%u/%u flags%u/%u heap%d count%d/%d\n",i,a.kind,b.kind,
+        (unsigned long long)a.bytes,(unsigned long long)b.bytes,a.alignment,b.alignment,a.flags,b.flags,
+        a.memory!=b.memory,a.count,b.count);break;
+    }
+    return false;
+  }
+  successes+=actual;failures+=!actual && !actualFault;faults+=actualFault;
+  for(const auto& e:events) {initializers+=e.kind==4;notices+=e.kind==5;}
+  return true;
+}
+}
+int main() {
+  const std::string home=std::getenv("HOME");auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
+  const auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+  exe.set_import("vcruntime140.dll!memset",reinterpret_cast<void*>(crt.export_va("memset")));
+  exe.set_import("vcruntime140.dll!memcpy",reinterpret_cast<void*>(crt.export_va("memcpy")));
+  exe.patch_jump(0x2af35f0,reinterpret_cast<void*>(&Begin));exe.patch_jump(0x2af3660,reinterpret_cast<void*>(&End));
+  exe.patch_jump(0x2af4460,reinterpret_cast<void*>(&Permanent));exe.patch_jump(0x2af4490,reinterpret_cast<void*>(&Scratch));
+  exe.patch_jump(0x29baad0,reinterpret_cast<void*>(&Initialize));exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Notice));
+  types=&exe.ref<void*>(0xbae4930);count=&exe.ref<int32_t>(0xbae4938);
+  dependencies=&exe.ref<void*>(0xbae4940);limit=&exe.ref<int32_t>(0xc144c08);
+  msm2::components::TypeBuildState state{*types,*count,*dependencies,*limit};
+  const auto native=reinterpret_cast<bool(MSABI*)()>(exe.at(0x29bfdf0));
+  std::signal(SIGFPE,DivisionSignal);
+  std::array<unsigned,24> order,depth;
+  for(trial=0;trial<20000;++trial) {
+    Dirty(memory.data(),memory.size());*count=int32_t(trial%25);*limit=int32_t(Random());
+    const unsigned n=unsigned(*count);allocationFailed=trial%23==0;actualMetadata=false;
+    for(unsigned i=0;i<n;++i) {order[i]=i;depth[i]=0;}
+    for(unsigned i=n;i>1;--i)std::swap(order[i-1],order[Random()%i]);
+    for(unsigned i=0;i<n;++i) {
+      auto* type=memory.data()+i*256;Write(type+0x60,names[(i+trial)%std::size(names)]);
+      Write<uint32_t>(type+0x78,1+uint32_t(Random()%4096));
+      if(i && trial%3!=0) {
+        const unsigned parent=unsigned(Random()%i);
+        if(depth[parent]<8) {Write(type+0x80,memory.data()+parent*256);depth[i]=depth[parent]+1;++parentEdges;}
+        else Write<uint64_t>(type+0x80,0);
+      } else Write<uint64_t>(type+0x80,0);
+      Write<uint16_t>(type+0xe2,uint16_t(Random()));
+    }
+    for(unsigned i=0;i<n;++i)Write(memory.data()+order[i]*256+0x88,i+1<n?memory.data()+order[i+1]*256:nullptr);
+    *types=n?memory.data()+order[0]*256:nullptr;
+    const unsigned relations=n?unsigned(trial%17):0;
+    for(unsigned i=0;i<relations;++i) {
+      auto* relation=memory.data()+6144+i*24;
+      Write(relation,i+1<relations?relation+24:nullptr);
+      Write(relation+8,memory.data()+(Random()%n)*256);
+      Write(relation+16,memory.data()+(Random()%n)*256);++explicitEdges;
+    }
+    *dependencies=relations?memory.data()+6144:nullptr;
+    if(trial%29==0 && n)Write<uint32_t>(memory.data()+0x78,0);
+    empty+=n==0;cycles+=relations!=0;
+    if(!Compare(native,state,trial))return 1;
+    // Repeat successful ordering on retained records after restoring the actual
+    // registration links; flags/capacities/metadata from the first call persist.
+    if(trial%19==0 && n && !allocationFailed && Read<void*>(memory.data()+0x68)==nullptr) {
+      *count=int32_t(n);*types=memory.data()+order[0]*256;*dependencies=nullptr;
+      for(unsigned i=0;i<n;++i)Write(memory.data()+order[i]*256+0x88,i+1<n?memory.data()+order[i+1]*256:nullptr);
+      if(!Compare(native,state,trial))return 1;++retained;
+    }
+  }
+  if(!successes || !failures || !empty || !parentEdges || !explicitEdges || !initializers || !notices || !faults || !retained)std::abort();
+  std::printf("component types original:%llu roots/%llu state-heap-globals-result-order checks0;success%llu failure%llu empty%llu dependencyCases%llu parentEdges%llu explicitEdges%llu init%llu notices%llu DIV%llu retained%llu\n",
+    (unsigned long long)roots,(unsigned long long)checks,(unsigned long long)successes,(unsigned long long)failures,
+    (unsigned long long)empty,(unsigned long long)cycles,(unsigned long long)parentEdges,(unsigned long long)explicitEdges,
+    (unsigned long long)initializers,(unsigned long long)notices,(unsigned long long)faults,(unsigned long long)retained);
+}

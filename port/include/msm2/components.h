@@ -36,4 +36,26 @@ struct RegistryServices : settings::MapEnv {
   virtual void DuplicateType(const char* previous,const char* current) = 0;  // 0x307e3b0.
 };
 bool InitializeRegistry(settings::HashMap&,const RegistryState&,settings::Reader&,RegistryServices&);  // 0x29bfcc0.
+struct TypeBuildState {
+  void*& types; const int32_t& count; void* const& dependencies; const int32_t& allocationLimit;
+};  // BAE4930/38/40, C144C08: input types linked through +0x88, output ordered table.
+struct TypeBuildServices {
+  virtual ~TypeBuildServices() = default;
+  virtual void BeginScratch() = 0;  // 0x2af35f0, actual allocation scope.
+  virtual void EndScratch() = 0;  // 0x2af3660, called also on normal failure.
+  virtual void* AllocatePermanent(uint64_t bytes,uint32_t alignment,const char* label) = 0;  // 0x2af4460.
+  virtual void* AllocateScratch(uint64_t bytes,uint32_t alignment,uint32_t flags) = 0;  // 0x2af4490.
+  virtual void InitializeType(void* type) = 0;  // 0x29baad0, actual Prius DDL metadata.
+  virtual void ReducedCapacity(const char* name,uint32_t size,int32_t limit,uint32_t wanted,uint32_t allowed) = 0;
+  [[noreturn]] virtual void DivisionFault() = 0;
+};
+// 0x29bfdf0: actual registered class graph; scratch holds 0x40-byte temporary
+// nodes and dependency edges. Static inheritance DFS requires at most 10 levels.
+bool BuildTypes(TypeBuildState&,TypeBuildServices&);
+struct TypeMetadataState {
+  const void* registry; const uint32_t& baseUid;  // actual C14E4B0 DDL registry and BAE48AC.
+};
+// 29baad0: className + "Prius", then first non-base ancestor schema if own schema is absent.
+// Native names must leave room for the suffix in the 256-byte scratch buffer.
+void InitializeType(void* type,const TypeMetadataState&,settings::Reader&,settings::Errors&);
 }  // namespace msm2::components
