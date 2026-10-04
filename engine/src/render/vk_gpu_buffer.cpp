@@ -43,7 +43,9 @@ public:
     Buffer(const RenderDevice& rd,const GpuHeapProperties& heap,uint32_t heapFlags,
            const GpuBufferDescription& desc,uint32_t state) : dev(static_cast<VkDevice>(rd.device)), length(desc.width) {
         require(dev && rd.physicalDevice,"GPU buffer: missing device");
-        require(heapFlags==0,"GPU buffer: unsupported heap flags");
+        //2cd17e0's upload uses DENY_RT_DS_TEXTURES|DENY_NON_RT_DS_TEXTURES.
+        //These restrictions admit this buffer; no image allocation shares its memory.
+        require((heapFlags&~0xc0u)==0,"GPU buffer: unsupported heap flags");
         require(desc.dimension==1 && (desc.alignment==0 || desc.alignment==65536) && desc.width>0 &&
                 desc.width<=std::numeric_limits<uint64_t>::max()-65535 && desc.height==1 &&
                 desc.depthOrArraySize==1 && desc.mipLevels==1 && desc.format==0 && desc.sampleCount==1 &&

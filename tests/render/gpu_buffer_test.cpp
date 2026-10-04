@@ -46,12 +46,12 @@ int main() try {
     GpuBufferDescription desc{1,0,0,1,1,1,0,1,0,1,0};
     uint64_t checked=0;uint32_t cases=0;
     const GpuRange empty{0,0};
-    for(uint32_t count:{17u,1500u,1048576u})for(const auto& sourceHeap:sources)for(const auto& destHeap:destinations) {
+    for(uint32_t heapFlags:{0u,0x40u,0x80u,0xc0u})for(uint32_t count:{17u,1500u,1048576u})for(const auto& sourceHeap:sources)for(const auto& destHeap:destinations) {
         // Interior shader pointers exercise actual GPU-VA arithmetic as well as resource base alignment.
         desc.width=(uint64_t(count)+14)*4;
-        auto source=createGpuBuffer(device,sourceHeap,0,desc,sourceHeap.type==2?0xac3:0);
-        desc.flags=4;auto destination=createGpuBuffer(device,destHeap,0,desc,8);desc.flags=0;
-        auto readback=createGpuBuffer(device,{3,0,0,1,1},0,desc,0x400);
+        auto source=createGpuBuffer(device,sourceHeap,heapFlags,desc,sourceHeap.type==2?0xac3:0);
+        desc.flags=4;auto destination=createGpuBuffer(device,destHeap,heapFlags,desc,8);desc.flags=0;
+        auto readback=createGpuBuffer(device,{3,0,0,1,1},heapFlags,desc,0x400);
         demand(source->size()==desc.width && !(source->gpuAddress()%65536) && !(destination->gpuAddress()%65536),"GPU resource size/alignment");
         auto* words=static_cast<uint32_t*>(source->map(0,&empty));
         std::vector<uint32_t> expected(count);
@@ -97,6 +97,8 @@ int main() try {
     desc.width=6000;
     const GpuHeapProperties standard{1,0,0,1,1};
     rejects([&]{createGpuBuffer(device,standard,1,desc,0);});
+    rejects([&]{createGpuBuffer(device,standard,0x20,desc,0);});  //DENY_BUFFERS
+    rejects([&]{createGpuBuffer(device,standard,0xe0,desc,0);});
     rejects([&]{createGpuBuffer(device,{4,0,0,1,1},0,desc,0);});
     rejects([&]{createGpuBuffer(device,{2,0,0,1,1},0,desc,0);});
     rejects([&]{createGpuBuffer(device,{3,0,0,1,1},0,desc,0);});
@@ -120,6 +122,6 @@ int main() try {
     auto mappedAtDestruction=createGpuBuffer(device,{2,0,0,1,1},0,desc,0xac3);
     mappedAtDestruction->map(0,&empty);mappedAtDestruction.reset();
     vkDestroyPipeline(context.dev,pipeline,nullptr);vkDestroyPipelineLayout(context.dev,layout,nullptr);vkDestroyShaderModule(context.dev,module,nullptr);
-    std::printf("gpu_buffer_test: %u real GPU address cases, %llu words, 0 mismatches; nested/concurrent Map, remap, native4MiB and invalid contracts PASS\n",cases,static_cast<unsigned long long>(checked));
+    std::printf("gpu_buffer_test: %u real GPU address cases, %llu words, 0 mismatches; native0/40/80/c0 heap restrictions, nested/concurrent Map, remap, native4MiB and invalid contracts PASS\n",cases,static_cast<unsigned long long>(checked));
     return 0;
 } catch(const std::exception& e) {std::fprintf(stderr,"gpu_buffer_test: %s\n",e.what());return 1;}
