@@ -288,6 +288,46 @@ struct Event {
     bool operator==(const Event&) const=default;
 };
 std::vector<Event> events;
+struct WaveCompletionEvent {
+    uint64_t kind,object,offset;
+    uint32_t count,used;
+    uint16_t capacity;
+    uint8_t owned,active;
+    std::array<uint8_t,1024> entries;
+    bool operator==(const WaveCompletionEvent&) const=default;
+};
+std::vector<WaveCompletionEvent> waveCompletionEvents;
+void observeWaveCompletion(uint64_t kind,uint64_t object,uint64_t records,uint32_t count,uint64_t batch) {
+    WaveCompletionEvent event{};event.kind=kind;event.object=object;
+    event.offset=records?records-(base+0x47ca660):0;event.count=count;
+    event.used=rd<uint32_t>(batch+4);event.capacity=rd<uint16_t>(batch);event.owned=rd<uint8_t>(batch+2);
+    event.active=rd<uint8_t>(base+0x47cbd14);
+    std::memcpy(event.entries.data(),reinterpret_cast<void*>(rd<uint64_t>(batch+8)),event.entries.size());
+    waveCompletionEvents.push_back(event);
+    if(kind==0) {
+        // Declared reaction boundary only; actual queue keys/instances are produced by the native writers.
+        wr<uint32_t>(batch+4,(event.used+1)%5);wr<uint8_t>(batch+2,scenario&1);
+        wr<uint64_t>(rd<uint64_t>(batch+8)+(object%16)*64,object^count);
+        wr<uint32_t>(base+0x47cbd64,rd<uint32_t>(base+0x47cbd64)+count);
+    }
+}
+void __attribute__((ms_abi)) waveProcessGroup(uint64_t object,uint64_t records,uint32_t count,uint64_t batch) {
+    observeWaveCompletion(0,object,records,count,batch);
+}
+void __attribute__((ms_abi)) waveSubmit(uint64_t manager,uint64_t batch) {observeWaveCompletion(1,manager,0,0,batch);}
+void __attribute__((ms_abi)) waveRelease(uint64_t batch) {observeWaveCompletion(2,0,0,0,batch);}
+struct WaveCompletionHost final:tse::physics::CompletionServices {
+    uint64_t entryRsp=0,calls=0;
+    void entry(uint64_t rsp,uint32_t a,uint32_t b=0) {
+        if(rsp!=entryRsp-0x460||(rd<uint64_t>(rsp)!=base+a&&(!b||rd<uint64_t>(rsp)!=base+b)))std::abort();++calls;
+    }
+    void processGroup(uint64_t rsp,uint64_t object,uint64_t records,uint32_t count,uint64_t batch) override {
+        entry(rsp,0x18283f1,0x1828483);waveProcessGroup(object,records,count,batch);
+    }
+    void submit(uint64_t rsp,uint64_t manager,uint64_t batch) override {entry(rsp,0x182840a);waveSubmit(manager,batch);}
+    void release(uint64_t rsp,uint64_t batch) override {entry(rsp,0x182841b);waveRelease(batch);}
+};
+
 struct RecordInputs {
     std::array<uint8_t,0x21e60> controller{};
     std::array<uint32_t,8> clock{};
@@ -2991,12 +3031,34 @@ int explosionWaveProducer() {
     tse::NativeTebScope thread(gd::g_teb);tse::traffic::TrafficServiceScope callbacks(services);
     std::mt19937_64 random(0x18276501827580ull);
     uint64_t calls=0,checks=0,bad=0,queued=0,rejected=0,retained=0,damageEvents=0,references=0,releases=0;
+    constexpr std::array<Global,2> completionGlobals{{{0x47cb700,0x670},{0x28d4b58,8}}};
+    auto saveCompletion=[&] {
+        std::vector<uint8_t> bytes;for(auto span:completionGlobals) {
+            const auto* data=reinterpret_cast<const uint8_t*>(base+span.rva);bytes.insert(bytes.end(),data,data+span.size);
+        }return bytes;
+    };
+    auto restoreCompletion=[&](const std::vector<uint8_t>& bytes) {
+        size_t offset=0;for(auto span:completionGlobals){std::memcpy(reinterpret_cast<void*>(base+span.rva),bytes.data()+offset,span.size);offset+=span.size;}
+    };
+    constexpr std::array<uint32_t,3> completionTargets{0x1828490,0x1053e30,0xe8710};
+    std::array<std::array<uint8_t,14>,3> completionOriginal{};
+    const std::array<uint64_t,3> completionProviders{reinterpret_cast<uint64_t>(&waveProcessGroup),reinterpret_cast<uint64_t>(&waveSubmit),reinterpret_cast<uint64_t>(&waveRelease)};
+    for(unsigned index=0;index<completionTargets.size();++index) {
+        std::memcpy(completionOriginal[index].data(),reinterpret_cast<void*>(base+completionTargets[index]),14);
+        patch(base+completionTargets[index],completionProviders[index]);
+    }
+    WaveCompletionHost completion;completion.entryRsp=rootRsp;
+    using Complete=void(__attribute__((ms_abi)) *)();const auto originalComplete=reinterpret_cast<Complete>(base+0x1828060);
+    uint64_t completionFrames=0,completionChecks=0,completionGroups=0,completionRecords=0,completionSubmits=0,completionReleases=0,completionBad=0;
+
     std::array<uint64_t,8> serviceCalls{};
     constexpr std::array<uint8_t,6> types{0,3,4,5,6,255};
     constexpr std::array<uint32_t,6> ids{0,1,2,3,0xffffffffu,0x7fffffffu};
     constexpr std::array<uint32_t,5> capacities{0,3,254,255,256};
     for(unsigned caseIndex=0;caseIndex<12000;++caseIndex) {
         scenario=caseIndex;
+        for(auto span:completionGlobals)std::memset(reinterpret_cast<void*>(base+span.rva),0,span.size);
+        wr<uint32_t>(base+0x28d4b5c,caseIndex&1);
         for(size_t offset=0;offset<sizeof state;offset+=8) {
             const auto word=random();std::memcpy(reinterpret_cast<uint8_t*>(&state)+offset,&word,std::min(size_t(8),sizeof state-offset));
         }
@@ -3115,17 +3177,40 @@ int explosionWaveProducer() {
                 releases+=std::count_if(events.begin(),events.end(),[](const auto& e){return e.target==0x33580;});++calls;
             }
         }
+
+        // Consume the actual retained producer queue, then retain the emptied result through a second call.
+        for(unsigned frame=0;frame<2;++frame) {
+            const auto beforeState=state;const auto beforeQueue=save();const auto beforeGlobals=saveGlobals(),beforeCompletion=saveCompletion();
+            waveCompletionEvents.clear();originalComplete();
+            const auto expectedState=state;const auto expectedQueue=save();const auto expectedGlobals=saveGlobals(),expectedCompletion=saveCompletion();
+            const auto expectedEvents=waveCompletionEvents;
+            state=beforeState;restore(beforeQueue);restoreGlobals(beforeGlobals);restoreCompletion(beforeCompletion);
+            waveCompletionEvents.clear();tse::physics::collisionCompletion(rootRsp,completion);
+            auto check=[&](bool pass,const char* label){++completionChecks;if(!pass){++bad;if(completionBad++<12)std::printf("wave completion case%u frame%u %s differs\n",caseIndex,frame,label);}};
+            check(state==expectedState,"retained producer state");check(save()==expectedQueue,"queue/metadata/guards");
+            check(saveGlobals()==expectedGlobals,"globals");check(saveCompletion()==expectedCompletion,"completion globals/guards");
+            check(waveCompletionEvents==expectedEvents,"actual group/instance/batch/order");
+            check(rd<uint32_t>(base+0x47cb660)==0,"native queue emptied");
+            for(const auto& event:waveCompletionEvents) {
+                completionGroups+=event.kind==0;completionRecords+=event.kind==0?event.count:0;
+                completionSubmits+=event.kind==1;completionReleases+=event.kind==2;
+            }++completionFrames;
+        }
     }
+    for(unsigned index=0;index<completionTargets.size();++index)std::memcpy(reinterpret_cast<void*>(base+completionTargets[index]),completionOriginal[index].data(),14);
     services.explosionWave=false;
     for(unsigned index=0;index<targets.size();++index)std::memcpy(reinterpret_cast<void*>(base+targets[index]),original[index].data(),14);
     std::printf("explosion wave: %llu retained roots/%llu queued/%llu rejected/%llu retained appends/%llu damage events/%llu references+%llu releases/%llu wholeCPU-stack-TLS-state-order checks/%llu differences%s (original producer+enqueue+canonical queries intact; damage/reference/event services controlled)\n",
         (unsigned long long)calls,(unsigned long long)queued,(unsigned long long)rejected,(unsigned long long)retained,
-        (unsigned long long)damageEvents,(unsigned long long)references,(unsigned long long)releases,(unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
+        (unsigned long long)damageEvents,(unsigned long long)references,(unsigned long long)releases,(unsigned long long)checks,(unsigned long long)(bad-completionBad),bad==completionBad?"":" PASS");
     for(unsigned index=0;index<targets.size();++index)std::printf("wave service%x=%llu\n",targets[index],(unsigned long long)serviceCalls[index]);
     std::printf("canonical source-kind queries%llu/type predicates%llu/passenger queries%llu/actual CPed instance reads%llu\n",
         (unsigned long long)services.waveQueries,(unsigned long long)services.wavePredicates,
         (unsigned long long)services.wavePassengers,(unsigned long long)services.waveInstances);
-    return bad||calls!=96000||!queued||!rejected||!retained||!damageEvents||references!=releases||!services.waveQueries||!services.wavePredicates||!services.wavePassengers||!services.waveInstances||
+    std::printf("produced wave completion: %llu retained calls/%llu state-payload-order checks/%llu groups/%llu actual queued records/%llu submits/%llu releases/%llu differences%s (original producers/sort/group parent intact; reaction boundary controlled)\n",
+        (unsigned long long)completionFrames,(unsigned long long)completionChecks,(unsigned long long)completionGroups,
+        (unsigned long long)completionRecords,(unsigned long long)completionSubmits,(unsigned long long)completionReleases,(unsigned long long)completionBad,completionBad?"":" PASS");
+    return completionFrames!=24000||completionChecks!=144000||!completionGroups||!completionRecords||!completionSubmits||!completionReleases||bad||calls!=96000||!queued||!rejected||!retained||!damageEvents||references!=releases||!services.waveQueries||!services.wavePredicates||!services.wavePassengers||!services.waveInstances||
         std::any_of(serviceCalls.begin(),serviceCalls.end(),[](auto count){return count==0;})?1:0;
 }
 }
