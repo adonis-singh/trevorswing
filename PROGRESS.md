@@ -3309,3 +3309,9 @@ construction/initialize/shared/verdict.json;docs/log/vehicle-runtime.md.
 storage18000/108000checks0,6000unpatchedUID compositions+old12000required-service
 cases. Actual resource/allocator/components/Game Actor stillrequired,noFeel.
 Evidence actor-storage-uid;docs/log/lead.md.
+
+2026-10-04 10:44 — lead: actual Actor asset lookup/releaseca50d34f7
+Linux/Windows+Actor9/9PASS9.07s; nativeportable each200k roots/880k whole-
+state/result/fault/order checks0 incl7095lastowners/7872DIV. No AssetId casts;
+loader/residency/last-owner services/components/Game Actor stillrequired.
+Evidence actor-resource;docs/log/lead.md.

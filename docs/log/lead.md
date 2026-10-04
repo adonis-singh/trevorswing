@@ -1931,3 +1931,27 @@ proof remains independentlyd4bb3fd8c. Actual allocators/resource loading/other
 manager storage/components/Game identity remain required; no full runtime or
 Feel claim. Evidence actor-{uid/count-gate,storage-uid}. Next actual manager
 lookup/release uses canonical64-bit-key lookup, never a metadataID as a pointer.
+
+
+2026-10-04 10:44 — Actual asset-record lookup and retained release boundary
+
+ca50d34f7 ports30942e0 raw UID slot/3093c20 row lookup,28a7760 asset-record
+lookup and29618e0 release. Slot preserves full64-bit hash and signed wrap;
+find rejects key0/null table. Manager lookup returns actual record base+row
+index*stride; no AssetId cast or invented valid byte. Release uses the entry
+snapshot of native debug flag, unsigned manager range, atomic decrement/
+underflow undo and real last-owner vf26 followed by295f610. Out-of-range
+nonnull references returntrue without decrement, as native; null/invalid
+records and underflow(debug0) returnfalse. Finish callbacks stay mandatory.
+
+Sharedca50d34f7 Linux/Windows+Actor9/9PASS9.07s. Each nativeportable resource
+suite120k raw-slot/find/manager queries+80k retained releases,880k whole-
+manager/storage/result/fault/ordered callback checks0. 76628 hits/17143key0/
+7872DIV/7095lastowners/31645underflow inputs/22570 invalid outcomes. Last-owner
+callbacks mutate resource/refcount/manager base/stride/debug before final
+service snapshot; original parents and lookups stay intact. Only required
+vf26/295f610 services controlled. Earlier storage/UID/Scene/pool checks retained.
+No actual loading/residency/components/Game Actor/Feel claim; next2961000
+acquire +295f800 producer still needs true loader/dispatch/storage services.
+Source read completely, logs actor-resource; prior UID queue append conflict
+will be resolved retaining peer entries before requeue.
