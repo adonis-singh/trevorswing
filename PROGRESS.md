@@ -2149,3 +2149,13 @@ entries/18,020,966 required-service calls/25.2M wholeCPU-stack-state checks0,
 actual curve/resource/world services remain mandatory, world/Game integration
 pending. Evidence data/scratch/physics-runtime/contact-severity-shared/physics.log
 and source/build fingerprints. No runtime/Feel acceptance claim.
+
+
+2026-10-04 04:35 — physics-runtime: sharedb90fe18c3f contact source66/predicate15
+instructions passes6/6 physics tests. Eachnative+portable880k entries/18,111,909
+required-service calls/26.64M wholeCPU-stack-state checks0,39426source queries/
+27254predicate tails. Public29slice roots checked;actualworld/component/camera
+providers and runtime integration remain required. Fresh135ordinarycontact pairs
+show41created/12retained two-owner records;input audit only,held discovery incomplete.
+Evidence contact-source-shared/physics.log and contact-response/actual-pairs/audit.json
+under data/scratch/physics-runtime. No liveworld/Feel acceptance claim.

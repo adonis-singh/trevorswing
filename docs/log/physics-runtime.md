@@ -847,3 +847,34 @@ inside selector, spies the tail without changing registers, and compares full
 CPU/stack/retained state/service order across20k direct cases per root. Native
 and portable syntaxPASS; shared comparison pending. Two new canonical roots
 only, no existing-body copy. PublicrunSlice now29ported/27checked.
+
+
+### 2026-10-04 04:35 — selector proof and actual contact inputs
+
+Publishedb90fe18c3f4e7837c652d716d46c919a6c1d1d17 passes all6 physics tests.
+Native and portable each880000 entries/18111909 required-service calls/26640000
+wholeCPU-stack-heap-global-order checks0;39426 source queries and27254 original
+predicate tails. Actual966a80 body executes inside selector. Public29 slice
+roots checked; source/component/entity/camera providers remain required. Logs
+contact-source-shared/{physics.log,build.json,expected.json}. No liveworld/Feel.
+
+Fresh frozen vehicle-contact-inputs-1004 supplies135 ordinary contact pairs.
+Actual manager changes655 DWORDs across53 calls:41 create one record each,
+12 retain an occupied record;all12 PRE records have two actual nonnull owners.
+This supports the updater's legal two-owner input contract; it does not resolve
+missing reaction/world services or provide a held serial numerical comparison.
+Held discovery never fetched pages/POST; retained incomplete, no retry requested.
+Audit contact-response/actual-pairs/audit.json; original recording unchanged.
+
+Canonicalff1b00 missing null+68/header1/2 paths handed back to world owner.
+Narrow native original-machine-code diagnosis100k cases/300k fullCPU-heap-stack
+checks0 covers25k eachnull/default/header1/header2,5883 negative signed slots,
+75000 retained upperEAX cases. Distinct arrays perheader prevent false coverage.
+Four saved inputs independently emulate the original105 bytes:12 wholeCPU/heap/
+stack checks0,all31 instructions executed including six current stops. This is
+controlled branch evidence, NOT a passing current partial translation test.
+No new translated body. Existing canonical world fixture/recipe completion and
+public import into the current ped tree remain owner-coordinated next steps.
+Evidence fragment-child/{native.cpp,native.log,trace.py,trace.log,proof.json,
+all-branches.trace}; sharedcd31aa135 unchangedPE-loader object linked only for
+this narrow native diagnosis.
