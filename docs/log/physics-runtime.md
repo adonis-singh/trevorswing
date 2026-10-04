@@ -553,3 +553,8 @@ without register/stack mutation. GeneratedAPIrunSlice14roots nowdraft,fullCPU/
 actualTEB;syntaxPASS, sharedcomparison next. No runtime initializedstate or
 replacement reactions, no helper/boot duplicate. RE nativeasm/services in
 scratch/physics-runtime/contact-response. Peter/Miles body choice stillOPEN.
+
+Response oracle also retains two real calls oneach of20000 owners/manifolds,
+with32-bit clock progression including0/ffff/10000/fffffffe/ffffffff edges.
+Only definedRCX/RDX/R8/R9 request arguments restoredbefore secondcall; native
+written heap/record/manifold/CPU andgueststack carrythrough unchanged.

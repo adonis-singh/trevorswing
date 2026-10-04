@@ -561,6 +561,8 @@ void setupLeaf(LiftCpu& input) {
         wr<float>(packet+0xc0,float(scenario%7)-2.0f);wr<float>(packet+0xc4,float(scenario%9)-2.0f);
     } else if(currentRoot==0x1dc1f50) {
         auto packet=ptr(heap.contactPacket),m=ptr(heap.manifolds[0]);
+        constexpr uint32_t clockEdges[]={0,0xffff,0x10000,0xfffffffe,0xffffffff};
+        wr<uint32_t>(base+0x3fa02a0,scenario%7<std::size(clockEdges)?clockEdges[scenario%7]:scenario*0x40000013u);
         input.g[1]=base+0x499e3e0;input.g[2]=packet;input.g[8]=m;input.g[9]=scenario%7==0;
         wr<uint8_t>(input.g[4]+0x28,uint8_t(scenario%11==0));
         wr<uint32_t>(m+0xe0,(scenario%4)|(uint32_t(scenario%7)<<16));wr<uint8_t>(m+0xff,uint8_t(scenario&1));
@@ -655,10 +657,11 @@ int main(int argc,char** argv) {
         const auto input=entityInput;const auto before=heap;const auto initialGlobals=saveGlobals();const auto stackBefore=stack;
         events.clear();simd::setcsr(i&1?0x9f80:0x1f80);entityTarget=base+roots[kind];entityNativeInvoke();entityOutput.g[4]-=8;
         ++entryCalls;
-        if(currentRoot==0x1dbeee0) {
+        if(currentRoot==0x1dbeee0||currentRoot==0x1dc1f50) {
             // Retain the first call's real CPU/heap. The same owner next frame must reuse its slot.
             entityInput=entityOutput;entityInput.g[1]=input.g[1];entityInput.g[2]=input.g[2];
-            wr<uint32_t>(base+0x3fa02a0,scenario+1);
+            if(currentRoot==0x1dc1f50) {entityInput.g[8]=input.g[8];entityInput.g[9]=input.g[9];}
+            wr<uint32_t>(base+0x3fa02a0,rd<uint32_t>(base+0x3fa02a0)+1);
             entityNativeInvoke();entityOutput.g[4]-=8;++entryCalls;
         }
         const auto expected=heap;const auto expectedGlobals=saveGlobals();const auto expectedEvents=events;const auto expectedStack=stack;
@@ -667,10 +670,12 @@ int main(int argc,char** argv) {
         if(kind==2||kind==3)tse::euphoria::runPhysics(actual,entityTarget);
         else if(kind<7)tse::physics::runEntityPhysics(actual,entityTarget,reinterpret_cast<uint64_t>(teb.data()));
         else tse::physics::runSlicePhysics(actual,entityTarget,reinterpret_cast<uint64_t>(teb.data()));
-        if(currentRoot==0x1dbeee0) {
-            actual.g[1]=input.g[1];actual.g[2]=input.g[2];wr<uint32_t>(base+0x3fa02a0,scenario+1);
+        if(currentRoot==0x1dbeee0||currentRoot==0x1dc1f50) {
+            actual.g[1]=input.g[1];actual.g[2]=input.g[2];
+            if(currentRoot==0x1dc1f50) {actual.g[8]=input.g[8];actual.g[9]=input.g[9];}
+            wr<uint32_t>(base+0x3fa02a0,rd<uint32_t>(base+0x3fa02a0)+1);
             tse::physics::runSlicePhysics(actual,entityTarget,reinterpret_cast<uint64_t>(teb.data()));
-            historyWrites+=events.size();
+            if(currentRoot==0x1dbeee0)historyWrites+=events.size();
         }
         auto check=[&](bool pass,const char* what){++checks;if(!pass&&bad++<8)std::printf("entity %u case%u %s differs\n",kind,i,what);};
         check(heap==expected,"heap");check(saveGlobals()==expectedGlobals,"globals");check(events==expectedEvents,"callback registers/order");check(stack==expectedStack,"whole guest stack");
