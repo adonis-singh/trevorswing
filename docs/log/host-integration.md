@@ -696,3 +696,40 @@ padding must be preserved. No allocation/metadata or component identity is
 invented. Additional source under dodge/{manager-target-constructor,incoming-
 prius-constructor,incoming-prius-initialize,parry-prius-constructor,parry-prius-
 initialize,subscription-native}.asm; no game content committed.
+
+
+## 2026-10-04 07:48 — Native Dodge manager INITIALIZE caller
+
+DodgeManagerInitialize ports the complete10839d0 Component vf0 caller. It binds
+HeroPointerCache+168 and preserves native timers/flags/partial clears, creates the
+incoming-damage and parry components through required Actor services, and subscribes
+four native delegates before scoped cleanup. Damage handle is read after3b37030,
+Actor+10 is reread for each component creation, and the retained542a630 parry
+scope vtable is restored before1b1a250. Registered message descriptors and actual
+translated metadata addresses are required; no Actor/DDL allocation is invented.
+
+The caller owns50B incoming and58B parry workspace plus24B delegate and30B
+subscription descriptor. The earlier2cB descriptor note omitted the last four
+unwritten padding bytes. Native only writes a32-bit delegate+10 and descriptor+28;
+remaining padding is preserved. The oracle clones actual native PRE scope bytes
+and those two unwritten padding words. This is test workspace, not runtime state
+seeding. Actual constructors/defaults/destructors remain required Prius services.
+
+Source bc8a03dc5 merged ddb09b403; initial oracle stopped at unresolved
+vcruntime140.dll!memset. That failed log is retained. Owned fixture binds the
+installed UCRT export; original10839d0 remains unchanged. Follow-up004e6f63c merged
+4f3718d9dbc593467891abb8b6448ec31fcf8d73, Linux/Windows headcheck PASS.
+Ground/Dodge binding/native Dodge/crawl/crest5/5PASS5.49s.50k original initializer
+calls/1,800,002 checks0 compare whole manager/components/cache and scoped objects,
+four full descriptor records and ordered Actor/class/argument calls. Cases cover
+null/non-null cache, mutated damage handle/Actor after callbacks, parry scope
+mutation during subscription and missing-Actor rejection before state mutation.
+Fixture total3,350,746/0; prior native ctor400003, base Jump exit1,150,509 and native
+Dodge2.8M checks0 retained. Terminal Actor/Prius/component/message services are
+controlled. Evidence dodge/initialize-{summary.json,last-test.log},tests.log,pin.txt;
+first import failure initialize-import-failed-* remains.
+
+No live manager, Game Actor, complete driver/resource lifecycle, current-set or
+Feel claim. Lead retains actual Actor/resource/config producer.1083d30 deactivate
+and1083dc0 detach have been read in full; narrow ownership transfer requested before
+editing. Harness remains sole capture/SBS writer.

@@ -2775,3 +2775,15 @@ nativeportable2/2PASS36.60s;200k lifetimes/171428reserve/32036snapshots/50001fai
 76923aliases,whole heap/guards/metadata/globals/service order0;combined18.719M0.
 Real OS/backend providers required,mode1 free-list allocator located next.
 No Game Actor/bootstrap/Feel claim. Evidence settings-heap-init.
+
+## 2026-10-04 07:48 — Dodge manager initialize caller
+
+Host-integration complete10839d0 caller published4f3718d9dbc593467891abb8b6448ec31fcf8d73:
+Linux/Windows+5/5 host testsPASS5.49s.50k original calls/1,800,002 whole manager/
+cache/components/scoped-object/descriptor/ordered-argument checks0; four native
+subscriptions, callback-driven handle/Actor rereads and scoped cleanup exact.
+Terminal Actor/Prius/message services controlled; actual native UCRT memset used.
+First unresolved-import failure retained. Constructor400003/baseexit1,150,509/
+nativeDodge2.8M0 retained; totalbinding3,350,7460. Actual Actor/registry/config/
+driver/resource lifecycle and Game/current-set/SBS/Feel remain open. Evidence
+scratch/host-integration/dodge/initialize-summary.json and docs/log/host-integration.md.
