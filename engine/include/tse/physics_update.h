@@ -114,6 +114,8 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // including native reference/timestamp and free-list state. Model properties,
 // resource release and smoothing initialization remain required boot services.
 // 1dc1eb0 updates contact record A5 bit10/returns AL from actual owner types.
+// 1dc1de0 similarly handles A5 bit8 and required native owner metadata queries.
+// 1dc3c60 removes both actual owner references in native order through33580.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 

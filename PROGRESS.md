@@ -1923,3 +1923,14 @@ roots; native material/event/reaction services remain required. Logs
 `data/scratch/physics-runtime/contact-pool-shared/physics.log` and fingerprints.
 Configuration1db9580 API/oracle ported; its shared differential check pending.
 Boot-created world/Game integration and player ragdoll choice remain open.
+
+
+2026-10-04 03:20 — physics-runtime: sharedcdd31ecaa configuration335 +model-history
+36/79 +record flags20 native+portable caller proof6/6PASS. Each640kentries/
+19.44M wholeCPU-stack-heap-global-order checks0;20k retained configuration
+tables/4444 allocations,39884 model references/18286 slots. First literal
+pointer/coverage fixture failures retained;no tolerances changed. Public
+runSlice19 checked and configureContactManager(fullCPU,actualTeb),existing boot
+helpers/resources mandatory. contact-model-shared/physics.log+fingerprints.
+Adjacent record eligibility/release21-root API shared check pending;boot-created
+world/Game and player ragdoll choice remain open.

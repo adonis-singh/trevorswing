@@ -646,3 +646,26 @@ remove the three former controlled parent answers, exercise direct fullCPU roots
 and retained model history, and preserve native reference-tail identity through
 an asm spy that changes no registers/stack. Syntax PASS; full shared result pending.
 No constructed runtime world or player ragdoll choice claimed.
+
+### 2026-10-04 03:20 — configuration and model-contact shared proof
+
+Publishedcdd31ecaab2fa2f1ac1e7172f7678b5ddaf7d169 passes6/6 physics tests.
+Native and portable entity oracles each640,000 entries/17,728,275 required-service
+calls/19,440,000 wholeCPU/heap/stack/global/order checks, zero differences.
+Configuration covers20k retained tables and4444 allocations; model history39884
+reference writes/18286 selected slots; record flags13654 cases. Controlled
+missing-resource answers differ between separate process address spaces (20581
+native/20193 portable), and each is compared exactly against its own original
+execution. New lookup/history/flag bodies execute inside the parent too; all
+other native resource/event/reaction services remain required. First literal
+identity failure and capacity/length coverage failure retained. Corrected full
+suite supersedes the earlier diagnostic, with no tolerance/masking change.
+Evidence contact-model-shared/physics.log+build.json+expected.json.
+
+Adjacent record eligibility1dc1de0(57instructions) and owner removal1dc3c60(19)
+now translated through public runSlicePhysics,21 roots pending shared proof.
+They replace the remaining controlled eligibility/release answers in the parent;
+new direct cases include owner type/code edges and20k two-call release lifetimes.
+Metadata98c610 is still a required native service (absent boot body),33580 existing
+boot reference-removal body is reused. No metadata/helper copies or live world
+initialization; syntax native+portable PASS, exact shared rerun pending.
