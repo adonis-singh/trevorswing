@@ -69,7 +69,8 @@ void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 void EntityRegionIndex(LiftCpu& cpu);
 
 // Native9412e0 world-list object construction,940940 retained-node replacement and1597e0 manager
-// reset. Actual pool/allocation/reference-construction/list services and live storage are required.
+// reset, plus93e670 reference-store construction. Actual pool/allocation/list services and live storage
+// are required; encoded manager state and retained allocation headers are never initialized here.
 void WorldList(LiftCpu& cpu,uint64_t target);
 
 // fed690/fed6e0: update registered entities whose flags match mask. The callback table and registry are live
