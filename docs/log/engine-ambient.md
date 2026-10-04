@@ -911,3 +911,16 @@ now runs that actual ctor in both original and boot paths before cold/warm78e0;
 compares complete0x148-byte object plus guards and controlled heap. No translation
 changed. First SIGSEGV/GDB retained boot/startup-registration-{shared,gdb}.log.
 Shared corrected test pending; no phase-state/startup success claim.
+
+2026-10-04 05:36: constructed registration fixture99377f3cc reaches second
+original prerequisite: aa4680 calls metadata hash callback at G41518b0+28, still
+holding old process VA6ffff7743e60. GDB/SEGV retained in boot/startup-registration-
+constructed-{shared,gdb}.log. Existing native aa2f70 installs that callback and
+its bucket state through its actual allocator vf12; no callback replacement or
+translated body changed. Fixture now executes aa2f70 cold+warm and actual1561f0
+before cold+warm78e0 in both paths, binds native installed UCRT memset at its
+original IAT51223cc, and compares complete metadata/guard/phase object/1MiB
+heap/ordered allocator services/cursor/caller frame. Development fixture-only
+link against published99377f3cc libs passes1000 pairs/5000 original roots/7000
+checks0 with591000 allocator service calls. Canonical publication remains
+pending. This proves neither3030 orchestration nor full boot return.
