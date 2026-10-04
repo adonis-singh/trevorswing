@@ -2029,3 +2029,40 @@ retained-snapshots/{binding-insert,actor-time,insertion-services,insertion-queri
 Actual actor pool/global clock/registry/Ready/blend aging/initial-pose providers and
 owned Graph adapter remain open; the three captured binding-stage input gaps stay
 explicit failed coverage. No live graph, whole-graph verification or Feel claim.
+
+### 2026-10-04 08:14 — Native variable admission and preparation
+
+InsertionEnv::Admit now defaults to complete28d1060. Sorted12-byte instance
+bindings merge into the16-byte graph variable cache with the native fixed
+capacity, duplicate byte-reference counts, unsigned hashes and exact four/eight
+byte initial values.28d8c20's indirect first target masks bit15 before addressing
+the node blob. Failure retains partial writes and leaves the published count/
+sorting untouched. Successful admission uses existing msm2::Qsort, the canonical
+3080580/307f6a0 body and unsigned comparator; no second sorting implementation.
+40k direct calls include5506 capacity failures and4445 no-binding gates.20k more
+original insertion requests compose original admission and its unpatched address/
+sort helpers. Shared453ac3ff1 Linux/all-targets+Windows plugin+graph/actor5/5PASS
+40.06s; native and portable binding total1515013 checks0.
+
+WriteNativeVariable ports complete28d9be0; InsertionEnv::Prepare ports28d4ac0's
+ordered cache-to-binding walk. Frozen/disabled bindings do not write; target lists
+retain their terminator and highbit15 selects the actual ramp workspace (+38)
+rather than the node blob (+20). Kind0/1 copies4B, kind2 copies8B, other kinds
+preserve bytes. Value reads and destination writes retain the native order even
+when sources alias targets; changed bytes dirty instance+8. Prepare retains its
+initial update count and extents, duplicate-key matching and cache-byte5 gates.
+Actual ramp memory is required; the owned Graph ramp adapter remains open.
+
+100k original writer calls/16784 changed results,40000 original Prepare calls and
+20000 insertion chains compose the original writer unpatched. Fixtures include
+99999 ramp-target offsets and54286 aliased source configurations, including native
+no-write gates. Native and portable changed-unit total1755013 checks0. The first
+fixture omitted indirect-list terminators needed by Prepare; original runs exited
+139, and GDB later trapped at CALL validation after corrupt writes. The legal
+terminators were added; no runtime guard or input values were changed. Initial
+variable-binding-{first,portable-first,fault}.log retained. Shared9ad17a990 Linux/all-targets+Windows plugin PASS; graph/actor5/5PASS50.08s
+and exact published native/portable binding1755013 checks0. Evidence
+binding-refresh/variable-binding-*.
+Actor/globalclock/registry/Ready/aging/initial-pose providers and owned binding
+adapter remain required; three recorded binding PRE gaps stay explicit failures.
+No live graph, whole-set verification or Feel claim.
