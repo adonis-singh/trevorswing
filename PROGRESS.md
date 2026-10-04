@@ -2132,6 +2132,14 @@ edge/domain cases1,198,221 calls plus200k number/string/unit/filter calls,
 is explicit; dirty token bytes/null/alias/overflow/fatal boundaries retained.
 Actual profile discovery/container/DDL assignment/resource startup still required;
 no actual Game actor or wind/audio producer claim. scratch/lead/game-loop/settings-input.
+2026-10-04 04:53 lead: current-reader native camera threefresh sessions
+zip_wall/air_tricks/corners_turns504377/0 on shared5f36;frozen Run14 remains
+unchanged with24369 original failures. Actual selector identities only,
+tuning/source fingerprints unchanged; no images/Feel. Settings container
+registration5f36 +inactive filter prefix070e Linux/Windows+native/portable
+2/2PASS,each60k+60k calls/combined9,143,455 retained-state/error checks0.
+Actor registry/init/fullstatement/resource hosting still open.
+
 2026-10-04 04:40 lead: nativeDDL type table537f7dc90 Linux/Windows+
 native/portable2/2PASS;each60k original queries/11329hits/975DIVfaults,
 combined8,723,455 buffer/result/error checks0. Actual registry construction/

@@ -1322,3 +1322,31 @@ selector-identity2b2ff4e8c. New air_tricks/zip_wall/corners roles were not in th
 4-session camera regression; no whole-pin promotion or replay performed here.
 Run Peterwings first driver138/148 and phaseB108 retain prior packet/schema/
 phase gaps. Original log files stay unchanged; next natural inputs harness-owned.
+
+2026-10-04 04:53 — Registration/prefix grammar and changed-reader cameras
+
+5f36ef1e9 native settings RegisterContainer3154750 shared Linux/Windows+
+settings native/portable2/2PASS. Each60k calls/8664 disabled/initialized gates/
+34224 count-head aliases,8,843,455 combined retained-state checks0. Actual
+Scene staticctor2927c0 registers a0031d8 (nameScene,objectc144bc0,metadata
+a003090); a0031d0 is the separate serialized-DDL callback2ff74b0. Native head
+captured before counter update, node next written before head update. Actual
+registration/init/metadata heap/profile parser remains needed in Game.
+
+070e3f420 native3153af0 SkipFilters consumes inactive/alias profile prefixes
+through the actual314ff30 lexer;60k calls/21999 fatal branches/16000 unreadable-
+input gated cases per native/portable path,combined9,143,455 buffer/error
+checks0. Linux/Windows+2/2PASS. These numeric/bootstrap steps do not claim whole
+statement grammar or initialize a Game actor. settings-{register,skip} under
+scratch/lead/game-loop have exact revision/headcheck/CTest logs.
+
+Shared5f36 camera changed-reader regression3 complete fresh sessions after own
+2b2ff4e8c identity fix:zip_wall166751/0,air_tricks164731/0,corners_turns172895/0,
+total504377/0 (96 populated per-session counters;33 aggregate counters). These
+three were absent from previous4-session regression. Frozen Run14 original
+d52d622 logs had24369 mismatches here; original pin/logs remain unchanged.
+Actual cam_sel/mv_sel/ms_b identity roles only; all tuning data bytes retained.
+No game/image/Feel claim. Exact native inputs SHA256 captured before launch,
+tuning+published-source fingerprints unchanged afterwards.
+Evidence scratch/lead/camera-nightly-roles/{revision.txt,recording-sha256.txt,
+input-sha256.txt,input-after.txt,check.log,results.json}; no full-suite rerun.
