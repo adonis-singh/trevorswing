@@ -1144,3 +1144,28 @@ Old pinnedrc139 is preserved; no full34 rerun/recording mutation/Feel claim.
 Harness requested next-natural pr_motion PRE gvel[[rcx+f0]+50]+54c12 only.
 Evidence data/scratch/lead/launch-root-inputs/{check.sh,revision.txt,headcheck.log,
 regression.log}; original audit data/scratch/testset-verify/launch-proc-crash.
+
+2026-10-04 03:22 — Native actor storage allocation step
+
+4ff7b6a09 shared Linux/WindowsPASS; actor_pool_oracle and actor_storage_oracle
+2/2PASS. Storage runs original2ceb145..2ceb3bf from EntityManager2ce9f90,
+including native ResetPool2cef7f0,3133b60 and installed Wine UCRT memset.
+Allocator, direct large clears and UID-map services are required boundaries.
+12k cases/72k whole-pool/heap/order/result/allocator/config comparisons0;
+6023 callback capacity changes,4863 active-array aliases,8983 failure paths,
+1197 final-allocation-null successes preserved,one authored112640 capacity case.
+Partial allocation writes and the original final-allocation no-check remain exact.
+
+Initial oracle replaced3133b60 globally, adding three internal ResetPool clear
+log entries absent from the inline numeric port; memory and pool already matched.
+It now routes only the two new storage service calls through a test trampoline,
+leaving the real reset/clear intact. Initial and corrected scratch logs retained.
+Active-array field is reread after the inverse-array allocator callback, matching
+native aliased/mutated manager state rather than caching the first result.
+
+This is the actor-storage step, not complete EntityManager initialization.
+Actual Scene profile/parser assignment, allocator/UID service implementation,
+asset resource38/40 loading/placement/release and component startup remain needed
+for Game identity; no metadataAssetId sender or manufactured actor is installed.
+Evidence data/scratch/lead/game-loop/actor-storage/{revision.txt,headcheck.log,
+checks.log}; full oracle counts in the published build Testing/Temporary/LastTest.log.

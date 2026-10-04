@@ -1751,6 +1751,19 @@ import is bound to installed Wine CRT;first unbound-import stop retained. Actual
 resource/storage/teardown implementations remain open;no Game identity claim.
 
 
+2026-10-04 03:22 — Native actor storage step (lead)
+
+Shared4ff7b6a09 Linux/WindowsPASS; actor pool/storage2/2PASS. Original
+EntityManager actor slice2ceb145..2ceb3bf runs12k cases/72k full-pool/heap/
+service-order/result/allocator/config comparisons0,including6023 callback config
+changes/4863 active-array aliases/8983 failures/1197 final-null successes and
+the authored112640-actor capacity. Native ResetPool/large-clear/UCRT remain real;
+only allocator/UID/two direct-clear boundaries are controlled. Partial failures
+remain native. Scene profile/parser assignment, actual services/resource38/40
+placement and component startup remain required; no Game actor/wind/audio claim.
+Evidence data/scratch/lead/game-loop/actor-storage.
+
+
 2026-10-04 01:31 — Actual SDL input provider bound to standalone Game/native imports (lead)
 
 Shared d751ee319 Linux/Windows PASS. Existing live_pad fixture now uses the actual
