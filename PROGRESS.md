@@ -1661,6 +1661,11 @@ and equal-depth3003120;12 current/prior native scene images byte-identical,
 Vulkan clean. Viewed fur/sampler-raster/scene-sheet.jpg:raised-arm crouches/
 rolled roofs/whitepink cone fans. Final sampler view/update, native per-frame
 LoD/wind, full fur GPU draw/stencil/shadow pass26 remain open; diagnostic/noFeel.
+Complete GPU sampler fields b7ee69716:780 volume address/filter/border/bias/LOD
+cases199680 exact channels0; cache restore sampler/pipeline builds0,5 preGPU
+guards.12 native scene PNGs exact,Vulkan clean;viewed sampler-gpu sheets show
+colour grids and raised-arm Peter/Miles rooftop crouches. Final view selection
+and runtime fur producer/draw remain required.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
