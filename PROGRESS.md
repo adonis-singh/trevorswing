@@ -2757,3 +2757,5 @@ Logs in scratch/host-integration/dodge and docs/log/host-integration.md.
 1031wrapping lengths,whole field+source+heap order0;combined17.319M0. Real heap
 provider remains required;asset-reference caller extent,arrays/profiles/Actor
 startup stillopen. Evidence settings-string-storage;no Game/Feel promotion.
+
+2026-10-04 07:40 — world-population: actual initializer/context/parser/cache/getter/flags/query sharedcf43a5f0d Linux/Windows+32/32PASS18.73s, direct+boot each100k/500k wholeCPU-state-stack-order0;690173 actualcaches/getters,790173 flag resets. Initial64-event fixture overflow diagnosed/fixed with256+prewrite bounds(max79),failedsuite retained. Application/allocator/stream/model providers remain required. World125CPU+11void routes/all43checked Slice APIs shared9e598a24e6/6constructor/entity/initPASS2.99s;canonical bodies/fullCPU/currentTEB reused,no live startup/Feel. Evidence population-resource-cache-shared-suite.log and world-contact-routes-shared-suite.log;docs/log/world-population.md.
