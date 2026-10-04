@@ -3514,6 +3514,15 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+### 2026-10-04 12:25 — Native component registry bootstrap
+
+anim-blend ports full29bfcc0 with required type builder/permanent allocation
+and canonical name/hash-map operations. Sharede7e0106a5 Linux/Windows+8/8
+PASS75.83s;nativeportable each60k roots/420k whole-state/order checks0,184365
+duplicate notices,5000 empty no-write gates,5959 failures and wrapped counts.
+Old component/reference/ActorAsset/Settings inputs retained. Actual29bfdf0
+metadata/type producer assigned here; no Game Actor/wholegraph/Feel claim.
+
 ### 2026-10-04 12:17 — Component registry lookup and references
 
 anim-blend composes ComponentPriusList through original type lookup/map and

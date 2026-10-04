@@ -2267,3 +2267,25 @@ type lookups/400000 checks =1350980 comparisons0. Prior ActorAsset and Settings
 regressions pass. Evidence components/{registry-*,reference-*} plus exact SHA
 CTest LastTest.log. Actual class registration/factories, metadata, heap and
 Game Actor producer remain required; no liveActor/wholegraph/Feel claim.
+
+### 2026-10-04 12:25 — Component registry initialization parent
+
+InitializeRegistry29bfcc0 uses the actual live registered type count/table and
+initialized byte. Zero count returns without writes; otherwise the required
+29bfdf0 builder runs before sizing a permanent hash-map allocation. Signed
+count doubling wraps exactly, then capacity is at least8. Canonical SetupMap,
+NameHash, FindMap and InsertMap build class-name→index entries; duplicate
+diagnostics preserve native argument ordering and live count/table rereads.
+No extra hash/map implementation, registered type graph or allocator is added.
+Actual permanent heap, type builder, diagnostic and division-fault services
+remain required. Original parent/CRC/map bodies stay unpatched in the oracle.
+
+Sharede7e0106a5 Linux/all-targets+Windows plugin+8/8PASS75.83s. Native and
+portable each60000 retained roots/420000 whole-map/heap/globals/result/order
+checks0;55000 builders,51765 permanent allocations,184365 duplicate notices,
+5000 early no-write edges,5959 failures,5000 negative and10000 wrapped initial
+count cases. All prior component/reference/lookup, ActorAsset and Settings
+input cases/counters retained. Evidence components/bootstrap-* and exact
+published CTest LastTest.log. Actual component class/metadata producer29bfdf0
+is now assigned here by lead12:21; heap/Actor/Game binding stays lead-owned.
+No actual class startup, Game Actor, wholegraph or Feel claim.
