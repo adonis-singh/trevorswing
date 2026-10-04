@@ -23,6 +23,9 @@ public:
     virtual int64_t makeTime(std::tm&)=0;
     virtual void wrote(uint32_t,uint32_t) {} // optional observation of the original ordered page writes
 };
+// Native58370 samples RAW, then MONOTONIC, then the retained wall/start delta.
+// Sampling does not write the shared cache/page; actual OS leaves are required.
+int64_t sampleMonotonicCounter(const SharedTimeState&,SharedTimeServices&);
 // Caller owns native server/cache lifetime and schedules refresh at startup and
 // after actual event waits. Empty page retains the original pre-page branch.
 // This never substitutes a fresh wall query when the game reads cached+0x14.

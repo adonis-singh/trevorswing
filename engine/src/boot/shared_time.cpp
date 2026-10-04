@@ -8,14 +8,17 @@ namespace {
 int64_t signedBits(uint64_t value){return std::bit_cast<int64_t>(value);}
 int64_t difference(int64_t a,int64_t b){return signedBits(uint64_t(a)-uint64_t(b));}
 }
+int64_t sampleMonotonicCounter(const SharedTimeState& state,SharedTimeServices& services){
+    auto sample=services.monotonic(true);
+    if(!sample)sample=services.monotonic(false);
+    return sample ? signedBits(uint64_t(sample->seconds)*10000000+uint64_t(sample->subseconds/100))
+                  : difference(state.currentTime,state.serverStartTime);
+}
 void refreshSharedTime(SharedTimeState& state,std::span<uint8_t> page,SharedTimeServices& services) {
     if(!page.empty()&&page.size()!=4096)throw std::invalid_argument("boot: shared clock page extent");
     const auto wall=services.wallTime();
     state.currentTime=signedBits(uint64_t(wall.seconds)*10000000+uint64_t(wall.subseconds)*10+0x19db1ded53e8000ull);
-    auto sample=services.monotonic(true);
-    if(!sample)sample=services.monotonic(false);
-    state.monotonicTime=sample ? signedBits(uint64_t(sample->seconds)*10000000+uint64_t(sample->subseconds/100))
-                               : difference(state.currentTime,state.serverStartTime);
+    state.monotonicTime=sampleMonotonicCounter(state,services);
     if(page.empty())return;
     const auto ticks=state.monotonicTime/10000;
     const auto write=[&](uint32_t offset,uint32_t value){

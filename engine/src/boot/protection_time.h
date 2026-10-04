@@ -20,6 +20,10 @@ public:
     // Installed ntdll NtGetTickCount5c410 reads the retained shared page+320.
     // X11 event conversion uses this cached millisecond value, not fresh WinMM.
     uint32_t tickCountLow()const;
+    // Required server input producers use a fresh100ns sample, while queue
+    // recency reads the retained native monotonic_time. Neither refreshes cache.
+    int64_t monotonicCounter()const;
+    int64_t cachedMonotonicTime()const;
     uint64_t timestampCounter()const;
 private:
     struct Impl;std::unique_ptr<Impl> impl_;

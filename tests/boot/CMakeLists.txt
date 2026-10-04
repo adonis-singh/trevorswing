@@ -126,6 +126,11 @@ add_executable(boot_shared_time_test shared_time.cpp)
 target_link_libraries(boot_shared_time_test PRIVATE tse_boot)
 add_test(NAME boot_shared_time_test COMMAND boot_shared_time_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_shared_time_portable_test shared_time.cpp ../../engine/src/boot/shared_time.cpp)
+target_compile_definitions(boot_shared_time_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_shared_time_portable_test PRIVATE tse_boot)
+add_test(NAME boot_shared_time_portable_test COMMAND boot_shared_time_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
 add_executable(boot_protection_time_test protection_time.cpp)
 target_link_libraries(boot_protection_time_test PRIVATE tse_boot tse_render)
 find_program(TSE_XVFB_RUN xvfb-run)

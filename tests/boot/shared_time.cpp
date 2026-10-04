@@ -119,10 +119,12 @@ int main(int argc,char** argv)try {
     elf.bind("gmtime",utcClock);elf.bind("localtime",localClock);elf.bind("mktime",makeClock);
     StateFields fields(elf);FaultPage observed;
     const auto entry=reinterpret_cast<void(*)()>(elf.memory+elf.symbol("set_current_time"));
+    const auto counterEntry=reinterpret_cast<int64_t(*)()>(elf.memory+elf.symbol("monotonic_counter"));
     std::vector<uint8_t> before(elf.extent),wanted(elf.extent);
     std::array<uint8_t,4096> nativeBytes,portedBytes;
     std::mt19937_64 random(0x2af4058370);
     unsigned checks=0,retained=0,noPage=0,raw=0,ordinary=0,fallback=0,timezone=0,daylight=0,writeCount=0;
+    unsigned counterChecks=0;
     SharedTimeState state;
     std::memcpy(before.data(),elf.memory,elf.extent);fields.write(before.data(),state);
     if(std::memcmp(before.data(),elf.memory,elf.extent))throw std::runtime_error("native cold shared-clock sentinels differ");
@@ -150,6 +152,16 @@ int main(int argc,char** argv)try {
         const uint64_t pointer=page?nativePage:0;std::memcpy(elf.memory+elf.symbol("user_shared_data"),&pointer,8);
         for(auto& byte:nativeBytes)byte=uint8_t(random());portedBytes=nativeBytes;
         std::memcpy(before.data(),elf.memory,elf.extent);
+        std::array<uint8_t,sizeof state> initialState;
+        std::memcpy(initialState.data(),&state,sizeof state);
+        fixture=&values;values.reset();const auto expectedCounter=counterEntry();
+        const auto expectedCounterEvents=values.events;
+        values.reset();const auto actualCounter=sampleMonotonicCounter(state,values);
+        counterChecks+=4;
+        if(expectedCounter!=actualCounter||expectedCounterEvents!=values.events||
+           std::memcmp(before.data(),elf.memory,elf.extent)||std::memcmp(&state,initialState.data(),sizeof state)){
+            std::fprintf(stderr,"shared counter first difference trial%u\n",trial);return 1;
+        }
         fixture=&values;pageBytes=&nativeBytes;values.reset();entry();
         std::memcpy(wanted.data(),elf.memory,elf.extent);
         const auto nativeEvents=values.events;const auto nativeCount=values.eventCount;const auto nativeMakeCalls=values.makeCalls;
@@ -169,5 +181,6 @@ int main(int argc,char** argv)try {
     try{refreshSharedTime(state,std::span<uint8_t>(portedBytes).first(32),values);}catch(const std::invalid_argument&){rejected=true;}
     if(!rejected||values.eventCount)throw std::runtime_error("short page accepted or consumed a clock");++checks;
     std::printf("shared clock:20000 original writer+counter/%u retained/%u wholeELF-page-clock-call-write-order checks/0; %u noPage/%u raw/%u monotonic/%u wallFallback/%u timezone/%u daylight/%u observed stores; actual OS providers and scheduling still required\n",
-        retained,checks,noPage,raw,ordinary,fallback,timezone,daylight,writeCount);return 0;
+        retained,checks,noPage,raw,ordinary,fallback,timezone,daylight,writeCount);
+    std::printf("shared counter:20000 intact fresh roots/%u wholeELF-state-clock-order checks/0; original writer80002 retained\n",counterChecks);return 0;
 }catch(const std::exception& error){std::fprintf(stderr,"shared clock oracle:%s\n",error.what());return 1;}
