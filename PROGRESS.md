@@ -3448,3 +3448,5 @@ bodies;one47-ins body added/all1292 previous DD bodies exact. Direct100k
 chains600k0,14787hits/5477parenthits/11695cachewrites. Fixture-owned registry
 inputs;actual resource/camera/player/frame providers,seats/IK/Game remainopen,
 no live/Feel. construction/groups/shared/verdict.json.
+
+2026-10-04 11:24 — world-population: protectedoriginalcycle→controller93545c9c4 Linux/Windows+76/76PASS70.27s;each256cases/192retained/64RDTSC/64cachedtime/537events,2304direct+2048boot checks0 inclwholeimage. Fixturetagwrite corrected,productionunchanged148CPU/45Slices. Actualclock/data/heap/model producers+bootreturn/liveGame open,noFeel. Evidence population-guard-corrected-shared-*.

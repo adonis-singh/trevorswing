@@ -96,3 +96,13 @@ python3 engine/tools/lift.py 5906b63 liftedPopulationCyclePhase 'rcx:u32->void' 
   --call 'd8cb20=CallTrafficService(c,G(0xd8cb20),{entry_rsp});' \
   --call 'd8b2e0=CallTrafficService(c,G(0xd8b2e0),{entry_rsp});' \
   --call 'd90520=CallTrafficService(c,G(0xd90520),{entry_rsp});' > engine/src/traffic/lifted/population_cycle_phase.inc
+
+# Actual1a6db12 zone continuation consumes d90a30's existing0x48-byte outer frame.
+python3 engine/tools/lift.py 1a6db12 liftedPopulationZonePhase 'rcx:u32->void' --open-sites --rdata-global \
+  --rsp-arg --export 1a6db12 \
+  --call '18d0=CallTrafficService(c,G(0x18d0),{entry_rsp});' \
+  --call 'aa4680=CallTrafficService(c,G(0xaa4680),{entry_rsp});' \
+  --call 'aa4460=CallTrafficService(c,G(0xaa4460),{entry_rsp});' \
+  --call 'dae3e0=CallTrafficService(c,G(0xdae3e0),{entry_rsp});' \
+  --call 'dae510=CallTrafficService(c,G(0xdae510),{entry_rsp});' \
+  --call 'd90c50=CallTrafficService(c,G(0xd90c50),{entry_rsp});' > engine/src/traffic/lifted/population_zone_phase.inc

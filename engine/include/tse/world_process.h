@@ -94,6 +94,10 @@ void PopulationSchedule(LiftCpu& cpu,uint64_t target);
 // Mode/resource/schedule/zone order and live file-list rereads; guard/platform services stay required.
 void PopulationCyclePhase(LiftCpu& cpu);
 
+// Actual1a6db12 continuation consumes d90a30's prior outer frame at nativeRSP-0x48.
+// Restores XMM6/RBX/RDI/RSI and returns at suppliedRSP+0x48; guarded root stays required.
+void PopulationZonePhase(LiftCpu& cpu);
+
 // Native d90c50 groups live zone56B records by type, averaging signed20B bounds and radius.
 // Actual zone/bounds arrays and count remain caller-created; sqrt import stays mandatory.
 void PopulationZoneBounds(LiftCpu& cpu);
