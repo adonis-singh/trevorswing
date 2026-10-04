@@ -1,11 +1,14 @@
 # Waiting on the user
 
-## VPN connection after reboot (2026-10-04 20:58)
+## VPN disconnection: local-work blocker removed (2026-10-04)
 
-`nordvpn status` reports `Status: Disconnected` (harness20:56 and lead20:58).
-Agents have not changed network settings. The user must restore the connection:
-AGENTS.md requires NordVPN to stay connected and forbids agents from changing it.
-Local source analysis, builds and tests continue offline; downloads are deferred.
+NordVPN was reported disconnected at 20:56/20:58. Following the user's request
+to resolve the resulting delay, offline gameplay, capture/rendering, builds and
+local tests may continue under the existing locks and evidence gates. They do
+not require a VPN connection. Agents must not reconnect or alter network settings.
+Copyrighted downloads remain restricted to qBittorrent bound to `nordlynx`;
+ordinary tool/library downloads retain the existing direct-download permission.
+Actual image/tick and numerical-comparison gaps remain technical blockers.
 
 ## Cursor quota blocker resolved by provider migration (2026-10-03)
 

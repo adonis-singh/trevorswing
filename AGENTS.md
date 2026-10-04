@@ -111,6 +111,10 @@ Read `swarm/DELIVERY.md` and follow it before choosing another task. The immedia
 - Network: NordVPN must stay connected. Never run `nordvpn disconnect`, never change NordVPN, Tailscale,
   SSH, firewall or network settings, never reboot, shut down, log out, or suspend the machine. The user
   reaches this machine remotely; breaking the network strands it.
+- VPN disconnection does not block offline GTA story mode/MSM2 launches, local gameplay, captures,
+  rendering, builds or tests. Continue those tasks using the existing game/input locks and evidence
+  gates. Do not reconnect the VPN or alter any network settings. Report disconnection as a network
+  condition, not a prerequisite for local project work (user clarification, 2026-10-04).
 - Downloads of copyrighted material only through the existing qBittorrent (WebUI at 127.0.0.1:8089,
   bound to the VPN interface `nordlynx`). Ordinary tool and library downloads are fine directly.
 - Do not touch other projects in `~/Projects` (especially `~/Projects/re4` and `~/Projects/eyebench*`),
