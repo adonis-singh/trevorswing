@@ -2100,3 +2100,35 @@ wrappers share canonical boot constructor/register SIMD, explicitly. Five
 actual-source syntax checks pass; composed numerical proof pending.
 Actual metadata/update/initialized-lock producers, boot return and Game
 integration remain required; player ragdoll policy remains undecided.
+
+
+### 2026-10-04 11:10 — produced registry requires its constructor
+
+Shared303ff466d905fd832f9e642797f2121ef6818b3e composed activation
+checks fail2/2 in12.75s: each29,264,198 checks/4,922 differences, all
+from the extra final empty-head assertion. Every original/translated
+CPU, storage, object, stack, TLS and event comparison matches. Each path
+constructs51,622 objects, registers/removes51,616, fills2048 slots six
+times and rejects six overflow objects. Failed activation.log retained in
+registry-produced-lifetime-shared; downstream24 checks did not run.
+
+Cause is an invalid fixture prerequisite: a87520 initializes IDs/head,
+but intentionally does not initialize entity-row links. First registration
+a841f7 skips next/prior writes when the list is empty; it relies on
+existing a834c0 constructor writes a834f7/a8350c/... offfffffff. The
+fixture supplied random rows without constructing the manager. No port
+body changed and no native list convention was relaxed.
+
+The corrected composition retains the original random activation generator,
+then prepares a manager using canonical boot a834c0 (including its actual
+hosted critical-section initialization) before a second original-vs-port
+activation and the object lifetime calls. Manager construction is fixture
+preparation using the shared boot body, not an independent native ctor
+proof. Actual source IDs and slot links come from those existing producers;
+no used bitmap or handle seeded. Object padding uses a separate PRNG so
+it cannot alter the original activation generator. Lifetime still explicitly
+selects the native nullable-lock branch and external empty queue inputs.
+Boot constructor/register SIMD is shared between wrappers. Actual-source
+oracle syntax passes; one new shared26-check publication follows. Prior
+6230 full32/45held/225engine proof is unchanged and retained separately.
+Metadata/update/initialized lock providers and boot return/Game remain open.

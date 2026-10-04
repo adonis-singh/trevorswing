@@ -1769,6 +1769,7 @@ int contactActivation() {
     activationOwner=ptr(manager);rootRsp=ptr(stack)+stack.size()-0x108;
     entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;
     std::mt19937_64 random(0xa875203fa3278);
+    std::mt19937_64 objectRandom(0x20e7a10a87520);
     tse::traffic::TrafficServiceScope scope(services);services.registryActivation=true;
     constexpr std::array<uint32_t,3> boundaries{0xa87810,0xa839b0,0xa83ae0};
     std::array<std::array<uint8_t,14>,3> saved;
@@ -1777,7 +1778,7 @@ int contactActivation() {
         patch(base+boundaries[index],reinterpret_cast<uint64_t>(&entityNativeCall));
     }
     uint64_t checks=0,bad=0,calls=0,cold=0,warm=0,rejected=0,changedRead=0,callbackWarm=0;
-    uint64_t constructedObjects=0,registeredObjects=0,removedObjects=0,fullRegistries=0,rejectedObjects=0;
+    uint64_t constructedManagers=0,constructedObjects=0,registeredObjects=0,removedObjects=0,fullRegistries=0,rejectedObjects=0;
     for(unsigned caseIndex=0;caseIndex<10000;++caseIndex) {
         scenario=caseIndex;currentRoot=0xa87520;
         for(auto& byte:manager)byte=uint8_t(random());for(auto& byte:stack)byte=uint8_t(random());
@@ -1832,12 +1833,17 @@ int contactActivation() {
             check(uint32_t(events[1].g[2])==firstTick&&uint32_t(events[2].g[2])==uint32_t(firstTick+scenario+1),"actual tick reread after callback");++changedRead;
         }
         if(metadata&&!initialized) {
-            // Registry IDs came from a87520. Existing boot bodies construct/register actual GameObjects.
-            // Only the nullable lock field and external deferred queue headers are explicit test inputs.
-            wr<uint64_t>(activationOwner+0xd020,0);
-            wr<uint32_t>(base+0x4f40330,0);wr<uint32_t>(base+0x4f3ff20,0);
-            for(auto& object:objects)for(auto& byte:object)byte=uint8_t(random());
-            services.registryLifetime=true;
+            // a834c0 initializes first-slot links; a87520 deliberately leaves those bytes untouched.
+            // Reuse the canonical boot constructor as fixture preparation, then compare a new activation.
+            // The original10000 randomized activation inputs above remain unchanged.
+            auto constructorInput=entityOutput;constructorInput.g[1]=activationOwner;constructorInput.g[4]=rootRsp;
+            tse::boot::CallbackRegisters constructorRegisters;
+            std::memcpy(constructorRegisters.xmm.data(),constructorInput.x,sizeof constructorInput.x);
+            std::memcpy(constructorRegisters.gpr.data(),constructorInput.g,sizeof constructorInput.g);
+            tse::boot::runCallback(rootRsp,base+0xa834c0,constructorRegisters);++constructedManagers;
+            std::memcpy(entityOutput.x,constructorRegisters.xmm.data(),sizeof entityOutput.x);
+            std::memcpy(entityOutput.g,constructorRegisters.gpr.data(),sizeof entityOutput.g);
+            for(auto& object:objects)for(auto& byte:object)byte=uint8_t(objectRandom());
             auto exerciseObject=[&](uint32_t routine,uint64_t owner) {
                 currentRoot=routine;auto input=entityOutput;input.g[1]=owner;input.g[4]=rootRsp;
                 const auto beforeManager=manager;const auto beforeObjects=objects;const auto beforeStack=stack;
@@ -1851,7 +1857,7 @@ int contactActivation() {
                 std::memcpy(gd::g_tls_block,beforeTls.data(),beforeTls.size());
                 wr<uint64_t>(rootRsp,rd<uint64_t>(ptr(expectedStack)+stack.size()-0x108));
                 events.clear();auto actual=input;
-                if(routine==0x20e7a30)tse::traffic::WorldEntityHelper(actual,base+routine);
+                if(routine==0xa87520||routine==0x20e7a30)tse::traffic::WorldEntityHelper(actual,base+routine);
                 else {
                     tse::boot::CallbackRegisters registers;
                     std::memcpy(registers.xmm.data(),actual.x,sizeof actual.x);std::memcpy(registers.gpr.data(),actual.g,sizeof actual.g);
@@ -1869,6 +1875,14 @@ int contactActivation() {
                     check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("constructed x"+std::to_string(r)).c_str());
                 }
             };
+            exerciseObject(0xa87520,activationOwner);
+            check(rd<uint64_t>(activationOwner+0xd070)==0xffff0000ffffull,"constructed native empty heads/counts");
+            for(unsigned index=0;index<2048;++index)
+                check(rd<uint32_t>(activationOwner+0x2008+index*16)==0xffffffffu,"actual constructor initializes slot links");
+            // The nullable lock field and external deferred queue headers are explicit test inputs.
+            wr<uint64_t>(activationOwner+0xd020,0);
+            wr<uint32_t>(base+0x4f40330,0);wr<uint32_t>(base+0x4f3ff20,0);
+            services.registryLifetime=true;
             const unsigned count=caseIndex%1000==1?2049:8;fullRegistries+=count==2049;
             for(unsigned index=0;index<count;++index) {
                 const auto object=ptr(objects[index]);exerciseObject(0x20e7a10,object);++constructedObjects;
@@ -1895,10 +1909,10 @@ int contactActivation() {
     std::printf("actual registry activation: %llu roots/%llu cold/%llu warm/%llu rejected/%llu callback-warm/%llu tick rereads/%llu wholeCPU-stack-TLS-state-order checks/%llu differences%s (metadata/update services required)\n",
         (unsigned long long)calls,(unsigned long long)cold,(unsigned long long)warm,(unsigned long long)rejected,
         (unsigned long long)callbackWarm,(unsigned long long)changedRead,(unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
-    std::printf("constructed registry objects: %llu native base constructors/%llu actual registrations/%llu removals/%llu full2048 lifetimes/%llu capacity rejections (boot constructor/register SIMD; actual NULL-lock guard)\n",
-        (unsigned long long)constructedObjects,(unsigned long long)registeredObjects,(unsigned long long)removedObjects,
+    std::printf("constructed registry objects: %llu boot-produced managers/%llu native base constructors/%llu actual registrations/%llu removals/%llu full2048 lifetimes/%llu capacity rejections (boot manager preparation+constructor/register SIMD; actual NULL-lock guard)\n",
+        (unsigned long long)constructedManagers,(unsigned long long)constructedObjects,(unsigned long long)registeredObjects,(unsigned long long)removedObjects,
         (unsigned long long)fullRegistries,(unsigned long long)rejectedObjects);
-    return bad||calls!=10000||!cold||!warm||!rejected||!callbackWarm||!changedRead||!constructedObjects||
+    return bad||calls!=10000||!cold||!warm||!rejected||!callbackWarm||!changedRead||constructedManagers!=cold||!constructedObjects||
         registeredObjects!=removedObjects||!registeredObjects||!fullRegistries||!rejectedObjects?1:0;
 }
 
