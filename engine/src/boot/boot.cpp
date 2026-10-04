@@ -1598,6 +1598,18 @@ uint64_t hostDefWindowProcW(uint64_t handle,uint64_t message,uint64_t wparam,uin
     case 0x81:return 1; // WM_NCCREATE accepts the construction.
     case 0x1:case 0x2:case 0x82:return 0; // WM_CREATE / WM_DESTROY / WM_NCDESTROY.
     case 0x3:case 0x5:return 0; // Original user32 --window-geometry WM_MOVE/WM_SIZE defaults.
+    case 0x18: // Original --window-create: explicit show notification has no default mutation.
+        if(wparam!=1||lparam)fatal("boot: other default show causes remain required");
+        return 0;
+    case 0x7f: // WM_GETICON reads a per-window icon, not the registered class icon.
+        if(wparam>1||lparam)fatal("boot: other default icon requests remain required");
+        return 0; // No WM_SETICON has occurred; the actual class icon is retained separately.
+    case 0x30f: // WM_QUERYNEWPALETTE, native class has no logical palette.
+        if(wparam||lparam)fatal("boot: other palette query parameters remain required");
+        return 0;
+    case 0x129: // WM_QUERYUISTATE, before any UI-state mutation.
+        if(wparam||lparam)fatal("boot: other UI-state query parameters remain required");
+        return 0;
     case 0xf: { // WM_PAINT: no GDI/window substitute; actual device/window backend is required.
         if(wparam||lparam)fatal("boot: unported default paint parameters");
         if(!gWindowPaint)fatal("boot: actual native window paint service is not bound");
@@ -1679,6 +1691,7 @@ uint64_t hostCreateWindowExW(uint64_t extended,uint64_t className,uint64_t title
         // showing the window. Later WINDOWPOSCHANGED defaults have a different order.
         if(!(requested&0x40000)){windowGeometry(handle,true);windowGeometry(handle,false);}
         if(requested&0x10000000){
+            windowMessage(handle,0x18,1,0); // Native Show callback precedes the physical show request.
             gWindowInvoke([&]{gWindows.at(handle)->platform->show();});
             if(requested&0x40000){windowGeometry(handle,true);windowGeometry(handle,false);}
         }

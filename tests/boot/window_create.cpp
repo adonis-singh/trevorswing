@@ -80,9 +80,24 @@ GeometryReference readGeometry(const char* path){
     }
     return reference;
 }
+struct WindowDefaultReference {uint32_t style,message,error;uint64_t wparam,lparam,result;};
+std::vector<WindowDefaultReference> readDefaults(const char* path){
+    std::ifstream input(path);std::vector<WindowDefaultReference> cases;bool complete=false;
+    for(std::string line;std::getline(input,line);){
+        unsigned style=0,message=0,error=0,same=0;unsigned long long wparam=0,lparam=0;long long result=0;
+        if(std::sscanf(line.c_str(),"WindowDefault style%x message%x w%llu l%llu result%lld error%u stateSame%u",
+            &style,&message,&wparam,&lparam,&result,&error,&same)==7){
+            if(!same)throw std::runtime_error("native default handler changed observable state");
+            cases.push_back({style,message,error,wparam,lparam,uint64_t(result)});
+        }else if(line=="COMPLETE")complete=true;
+    }
+    if(!complete||cases.size()!=10)throw std::runtime_error("incomplete native default-window probe");
+    return cases;
+}
 int main(int argc,char** argv) try {
-    if(argc<3||argc>5)return 2;
-    const auto geometry=argc==5?readGeometry(argv[4]):GeometryReference{};
+    if(argc<3||argc>6)return 2;
+    const auto geometry=argc>=5?readGeometry(argv[4]):GeometryReference{};
+    const auto defaults=argc==6?readDefaults(argv[5]):std::vector<WindowDefaultReference>{};
     tse::boot::WindowMessage postedReference{};bool havePostedReference=false;
     if(argc>=4){
         std::ifstream input(argv[3]);
@@ -100,7 +115,7 @@ int main(int argc,char** argv) try {
         if(std::this_thread::get_id()!=uiThread||color)throw std::runtime_error("native paint service context/colour");
         tse::paintWindow(window,device,{uint8_t(color),uint8_t(color>>8),uint8_t(color>>16)});++paints;
     });
-    std::atomic<bool> done=false;std::exception_ptr failure;unsigned checks=0,creates=0,geometryCalls=0,pointCalls=0,monitorCalls=0;
+    std::atomic<bool> done=false;std::exception_ptr failure;unsigned checks=0,creates=0,geometryCalls=0,pointCalls=0,monitorCalls=0,defaultCalls=0;
     Counter counter;
     std::thread worker([&]{try {
         auto check=[&](bool ok){++checks;if(!ok)throw std::runtime_error("window-create check"+std::to_string(checks));};
@@ -189,7 +204,7 @@ int main(int argc,char** argv) try {
                 const std::vector<uint32_t> expected=reject==1?std::vector<uint32_t>{0x81,0x82}:std::vector<uint32_t>{0x81,0x83,1,0x82};
                 check(messages==expected);continue;
             }
-            check(handle!=0);check(messages==((i==0)?std::vector<uint32_t>{0x24,0x81,0x83,1,5,3}:std::vector<uint32_t>{0x81,0x83,1,5,3}));
+            check(handle!=0);check(messages==((i==0)?std::vector<uint32_t>{0x24,0x81,0x83,1,0x18,5,3}:std::vector<uint32_t>{0x81,0x83,1,5,3,0x18}));
             hostSetLastError(0xdeadbeef);std::array<int32_t,8> rect{};rect.fill(int32_t(0xcdcdcdcd));
             check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==1&&hostGetLastError()==0xdeadbeef);
             check(rect==std::array<int32_t,8>{int32_t(0xcdcdcdcd),int32_t(0xcdcdcdcd),40,50,680,410,int32_t(0xcdcdcdcd),int32_t(0xcdcdcdcd)});
@@ -198,6 +213,13 @@ int main(int argc,char** argv) try {
             check(invoke(0x51218bc,handle)==18&&hostGetLastError()==0xdeadbeef);
             check(invoke(0x51218c4,handle)==0&&hostGetLastError()==0xdeadbeef);
             check(invoke(0x512181c,handle)==0&&hostGetLastError()==120);
+            for(const auto& test:defaults)if(test.style==requested){
+                const auto beforeMessages=messages;const auto beforeRect=rect;
+                const auto guarded=stack;hostSetLastError(0xdeadbeef);
+                check(invoke(0x5121804,handle,test.message,test.wparam,test.lparam)==test.result);++defaultCalls;
+                check(hostGetLastError()==test.error&&stack==guarded&&messages==beforeMessages);
+                check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==1&&rect==beforeRect);
+            }
             // The native visible-normal no-op edge has no construction/focus/
             // size callbacks and preserves the previous thread error and bounds.
             const auto beforeShow=messages;
@@ -299,5 +321,5 @@ int main(int argc,char** argv) try {
     while(!done)executor.pump(10);
     worker.join();if(failure)std::rethrow_exception(failure);
     tse::boot::setWindowServices(nullptr);executor.close();
-    std::printf("boot_window_create_test:%u actual creations/%u actual device paints/%u native geometry routes/%u native DPI point routes/%u native monitor routes/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,paints,geometryCalls,pointCalls,monitorCalls,checks);
+    std::printf("boot_window_create_test:%u actual creations/%u actual device paints/%u native geometry routes/%u native DPI point routes/%u native monitor routes/%u native default routes/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,paints,geometryCalls,pointCalls,monitorCalls,defaultCalls,checks);
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_create_test:%s\n",e.what());return 1;}

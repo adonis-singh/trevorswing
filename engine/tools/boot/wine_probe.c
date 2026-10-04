@@ -591,8 +591,13 @@ static LRESULT CALLBACK measuredWindow(HWND window,UINT message,WPARAM wparam,LP
             create->style,create->dwExStyle,create->x,create->y,create->cx,create->cy,
             create->hInstance==GetModuleHandleW(0),!create->hwndParent,!create->hMenu,!create->lpCreateParams);
     }
-    if(message==WM_SHOWWINDOW||message==WM_SIZE||message==WM_MOVE)
+    // Pointer-bearing structures above are captured by value; retain scalar
+    // lifecycle parameters separately so window adapters never guess them.
+    if(message!=WM_GETMINMAXINFO&&message!=WM_NCCALCSIZE&&message!=WM_WINDOWPOSCHANGING&&
+       message!=WM_WINDOWPOSCHANGED&&message!=WM_NCCREATE&&message!=WM_CREATE)
         printf(" l%llu",(unsigned long long)lparam);
+    if(message==WM_ERASEBKGND)
+        printf(" dcType%lu dcWindowSame%u",GetObjectType((HGDIOBJ)wparam),WindowFromDC((HDC)wparam)==window);
     puts("");LRESULT result=(windowReject==1&&message==WM_NCCREATE)?0:
         (windowReject==2&&message==WM_CREATE)?-1:DefWindowProcW(window,message,wparam,lparam);
     printf("WindowMessage seq%u phase%s end%04x result%lld\n",sequence,windowPhase,message,(long long)result);
@@ -622,6 +627,19 @@ static int windowCreate(void) {
         for(int field=-20;field<=-16;field+=4){
             SetLastError(0xdeadbeef);LONG_PTR value=GetWindowLongPtrA(window,field);error=GetLastError();
             printf("WindowLong field%d value%llx error%lu\n",field,(unsigned long long)value,error);
+        }
+        // Pure default handlers needed while showing the native window. Explicit
+        // calls separate their error/state preservation from creation side effects.
+        const UINT defaultMessages[]={WM_SHOWWINDOW,WM_GETICON,WM_GETICON,WM_QUERYUISTATE,WM_QUERYNEWPALETTE};
+        const WPARAM defaultWparams[]={1,1,0,0,0};
+        for(unsigned test=0;test<5;++test){
+            RECT beforeRect,afterRect;GetWindowRect(window,&beforeRect);
+            LONG_PTR beforeStyle=GetWindowLongPtrW(window,GWL_STYLE);HWND beforeFocus=GetFocus();
+            SetLastError(0xdeadbeef);LRESULT value=DefWindowProcW(window,defaultMessages[test],defaultWparams[test],0);error=GetLastError();
+            GetWindowRect(window,&afterRect);
+            printf("WindowDefault style%lx message%x w%llu l0 result%lld error%lu stateSame%u\n",styles[i],defaultMessages[test],
+                (unsigned long long)defaultWparams[test],(long long)value,error,
+                !memcmp(&beforeRect,&afterRect,sizeof beforeRect)&&beforeStyle==GetWindowLongPtrW(window,GWL_STYLE)&&beforeFocus==GetFocus());
         }
         windowPhase="position";SetLastError(0xdeadbeef);ok=SetWindowPos(window,0,70,80,800,450,3);error=GetLastError();
         printf("WindowPos result%d error%lu\n",ok,error);
