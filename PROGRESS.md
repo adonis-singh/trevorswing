@@ -3849,6 +3849,14 @@ lock callbacks/78000 whole CPU-stack-TLS-state-order checks0. Earlier
 producer173 instructions unchanged. Actual allocator/backing/resource/
 startup/Game required;no live/Feel. registry-bank-lock-order-shared.
 
+2026-10-04 17:06 — physics-runtime simulator canonical vehicle query
+fc97bf4af Linux/Windows,14 chained ragdoll calls+all19 Euphoria lives
+6644/6644PASS,translation/game/carried0,recordings unchanged. Partial
+13662f0 removed;602 survivor bodies exact,six native LOCK increments
+corrected by published lifter/shared SIMD. Only replay consumers bind
+vehicle; runtime fullCPU service remains required. Actual heap/world/
+NPC state/Game providers pending,no live/Feel. simulator-canonical-vehicle.
+
 2026-10-04 16:35 — vehicle-runtime: canonical model lookup13662f0 and
 predicatesde87f0/df5670 publishedfdebee66b, shared37925a9b Linux/Windows+
 5/5PASS5.85s. New100k original roots/6.8M wholeCPU/stack/metadata0; all18

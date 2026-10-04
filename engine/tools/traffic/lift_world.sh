@@ -34,7 +34,7 @@ python3 engine/tools/lift.py c4f210 liftedInitializeWorld 'rcx:u32->rax' --rdata
 
 # Native entity region/reaction wrappers reuse the existing entity-to-region selector791610.
 python3 engine/tools/lift.py 787030 liftedWorldEntityQuery 'rcx:ptr->rax' --follow --rdata-global --rsp-arg --open-sites --guard-stack \
-  --export 787030 --export c1f7a0 --export 15c6d30 --export e153e0 --export c6fd40 --export c67000 --export 93b6e0 --export c10830 --export 1109390 --export 20e7a30 --export a84250 --export a9c120 --export a87520 --export a839b0 --export a83ae0 --export a83720 --export a83d40 --export 1fabd50 --export 1fac130 --export 1f9ce90 --export 1fabc80 --export a9c140 --export a9be90 --export 1fab540 --export a9a910 \
+  --export 787030 --export c1f7a0 --export 15c6d30 --export e153e0 --export c6fd40 --export c67000 --export 93b6e0 --export c10830 --export 1109390 --export 20e7a30 --export a84250 --export a9c120 --export a87520 --export a839b0 --export a83ae0 --export a83720 --export a83d40 --export 1fabd50 --export 1fac130 --export 1f9ce90 --export 1fabc80 --export a9c140 --export a9be90 --export 1fab540 --export a9a910 --export a76ed0 --export 20e7970 \
   --call 'a87810=CallTrafficService(c,G(0xa87810),{entry_rsp});' \
   --call 'a839b0=CallTrafficService(c,G(0xa839b0),{entry_rsp});' \
   --call 'a83ae0=CallTrafficService(c,G(0xa83ae0),{entry_rsp});' \

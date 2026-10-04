@@ -2556,3 +2556,41 @@ left intact. Four changed translation/replay source syntax checksPASS.
 Shared full19-life and14 ragdoll call chains follow publication; current
 change has no numeric or runtime/Feel verdict yet. Prior recorded game
 outside writes/residue exclusions retained; no tolerance changes.
+
+
+### 2026-10-04 17:06 — canonical simulator query full recorded proof
+
+Sharedfc97bf4afbf5ac64009422a5bec903805906a262 Linux/Windows build
+passed. All14 chained ragdoll calls retained their original exact counts;
+all19 Euphoria lives6644/6644PASS with zero translation/game/carried
+differences,recordings unchanged. Existing residue/other-thread write
+policies unchanged (rag_switch outsidewrite1 remains observed). Sources
+and sole canonical13662f0 body/dispatch frozen; unrelated peer vehicle
+and traffic bodies fingerprinted. Six native LOCK INC corrections came
+from published e2da58a93 normal lifter, shared implementation unchanged.
+602 earlier bodies exact; no simulator-library vehicle dependency.
+Evidence simulator-canonical-vehicle/{complete,build,body-audit,vehicle-
+query,shared-boundaries,ragdoll-results}.json,14 ragdoll logs and
+lives/{manifest,summary}.json+every call log. Required actual services,
+heap/model/world/NPC state and Game integration remain open,no Feel.
+
+### 2026-10-04 17:06 — native singleton startup source/test bundle
+
+Ambient16:56 and World17:02 transferred a76ed0/20e7970 full sources/
+helper/recipe/API. Normal helper adds2 bodies/47 measured instructions
+(includes existing CRT tail);all26 previous bodies byte-identical.
+Required18a0 supplies60/600 stable backing; existing2479f30 native
+CRT thunk reused, no custom allocation/zero implementation. Native
+parents publish3f9e9c0/4f33f10 and clear exact tables/counts, no runtime
+metadata/default pool seed. Final boot routes remain World-owned.
+
+Independent --contact-registry-startup fixture:2000 cases/two roots/two
+retained calls=8000. Original parents/UCRT intact,only18a0 required
+allocation boundary controlled. Compare whole guarded backing/allocator
+counter/C++padding,source tables/counts/pointers/adjacent guards,native
+globals,stack/TLS/all GPR/XMM and allocation fullCPU call order. Old
+fixtures/RNG/snapshots unchanged; extra table snapshots local to newmode.
+Four source syntax checks/bodyaudit positive; newtwo sharedchecks next.
+Earlier40/full45 and full19 simulator proof retained separately. Actual
+allocator/resource/backing/startup/Game still required,no runtime/Feel.
+Evidence registry-startup-singletons/{plan,body-audit,syntax}.json/txt.

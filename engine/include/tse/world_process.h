@@ -135,6 +135,8 @@ void PopulationResourceList(LiftCpu& cpu,uint64_t target);
 // stack+28 bank count/+30 reserved count. a9a910 uses RCX header, EDX source size, R8D source count,
 // R9D record size, stack+28 record count/+30 bank count/+38 reserved count. Counts/divisors/backing must be valid.
 // It produces native aligned strides, bank pointers/free lists and locks via required allocator/18a0/12c140/CRT services.
+// Startup a76ed0/20e7970 allocate60/600 backing via required18a0 and clear their native global tables/counts.
+// They publish3f9e9c0/4f33f10; actual stable backing and existing native CRT services must outlive consumers.
 // No metadata/pool input is synthesized.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 

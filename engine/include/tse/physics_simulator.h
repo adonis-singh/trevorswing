@@ -12,6 +12,7 @@ namespace tse::physics {
 // 1b44430 NPC ragdoll switch,1077ec0 collider job,10768f0 integration,10767e0
 // post-integration. No model, heap, TLS, job flags or active-body state is seeded.
 // Required TrafficServiceScope owns locks/jobs/waits and must outlive all native jobs.
+// It also supplies canonical vehicle model query13662f0 on the complete caller CPU/stack/TLS.
 // Step1080ae0 requires the caller's TimerHost; counter-free collider/flush/switch
 // entries accept nullptr. Any counter read without a host fails; no clock is substituted.
 // Nested calls restore the previous timer/TEB.
