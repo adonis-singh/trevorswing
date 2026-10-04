@@ -1,6 +1,7 @@
 // Native world entity callbacks/regions/init and live population budgets; lift_world.sh/lift_pools.sh.
 #include "tse/world_process.h"
 #include "tse/traffic.h"
+#include "tse/native_teb.h"
 #include "../core/lifted/runtime.h"
 
 namespace tse::traffic {
