@@ -842,3 +842,14 @@ Original3654250 oracle nativeportable20k scenes/400k add-removes/
 1,420,001 checks0 each,unchanged inputs/truncation/terminator/untouched tail.
 No asset/graph/cloth/common-reader edits. Actual gameplay source binding
 and positioned PCM remain open.
+
+
+Registration cleanup4e06b50/4d8d380/4dac6e0/4e15b10 ported. First matching
+reference removed from ordered16B rows; source list removes/defer matches
+with live owned range/free-list and post-free count reload. ID drain
+rereads actualc2e9cd0 and live data38/count40 for every ID, then clears
+count; finalizer writesc0=3 before/98=0 after. Original parents intact,
+4da3730 routing/heap required. Nativeportable80k/320001new0 each,whole
+state/global/result/order0;combined15,408,399commands0. Priorce8f2399c
+sharedaudio8/8PASS83.22s. Actual Actor/registry/thread/normal consumer/
+positionedPCM remain open.

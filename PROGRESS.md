@@ -1738,6 +1738,21 @@ unchanged prefix/truncation/terminator/tail. skin-audio-strings-{oracle,portable
 Typed-removal6d266380c publishedf4006796c Linux/Windows; one combined
 shared audio pin follows. Actual Actor/thread/consumer/positionedPCM open.
 
+
+## 2026-10-04 16:46 (character-audio) Native registration cleanup
+
+Complete4e06b50 first-reference16B row removal,4d8d380 source-list
+unlink/defer/free-list,4dac6e0 ID drain and4e15b10 finalizer ported.
+Nativeportable80k original roots/320001 new checks0 each;17111 found/
+2889 missing/8467 duplicate rows,1294 inline/15588 heap/16803 deferred,
+99660 registered removals/14984 live-manager changes/15883 shifted
+bounds/5917 expanded/5417 late counts. Wholeheap/globals/result/order0;
+original parents intact,4da3730 router+heap required and controlled.
+Combined15,408,399commands0; logs registration-cleanup-{oracle,portable}.log.
+Priorce8f2399c Linux/Windows+audio8/8PASS83.22s,including264 actual suit
+looks and position7,353,593/0. Actor/registry/thread/normal consumer/
+positionedPCM remain required; no audible Game or Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

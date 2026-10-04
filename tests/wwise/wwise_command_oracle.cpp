@@ -2989,6 +2989,115 @@ size_t SubscriptionTrees(ts::Oracle& o,size_t& totalChecks) {
   totalChecks+=checks;return bad;
 }
 
+struct alignas(16) AudioRegistrationHeap {
+  uint8_t guard[16],rowsHeader[24],rows[6][16],source[64],nodes[8][24],reference[0xc4];
+  uint64_t observers[6];uint8_t managers[2][16],tail[16];
+} audioRegistrationHeap;
+struct AudioRegistrationEnv : AudioSubscriptionLifetimeEnv,AudioRegistrationDrainEnv {
+  const void** manager=nullptr;uint32_t mutation=0;size_t removed=0,freed=0,badBoundary=0;
+  std::vector<std::array<uint64_t,6>> calls;
+  void Log(uint32_t kind,uint64_t a,uint64_t b=0,uint64_t c=0) {
+    calls.push_back({kind,a,b,c,Hash({reinterpret_cast<const uint8_t*>(&audioRegistrationHeap),sizeof audioRegistrationHeap}),uint64_t(*manager)});
+  }
+  uint32_t RemoveRegistration(const void* actualManager,uint64_t observer,uint8_t* reference) override {
+    Log(32,uint64_t(actualManager),observer,uint64_t(reference));
+    badBoundary+=reference!=audioRegistrationHeap.reference||
+      (actualManager!=audioRegistrationHeap.managers[0]&&actualManager!=audioRegistrationHeap.managers[1]);
+    if(!removed++) {
+      auto* data=Load<uint8_t*>(reference,0x38);
+      if(mutation&1)Store(reference,0x40,uint32_t(4));
+      if(mutation&2) {Store(reference,0x38,data+8);Store(reference,0x40,uint32_t(2));}
+      if(mutation&4)*manager=*manager==audioRegistrationHeap.managers[0]?audioRegistrationHeap.managers[1]:audioRegistrationHeap.managers[0];
+      if(mutation&8)Store(data,8,Load<uint64_t>(data,8)^uint64_t(0x12345678));
+    }
+    return observer&1?15:1;
+  }
+  void FreeSubscriptionResource(uint32_t pool,uint8_t* resource) override {
+    badBoundary+=pool!=0;Log(pool,uint64_t(resource));++freed;
+    if(mutation&16)Store(audioRegistrationHeap.source,0x34,uint32_t(0xfffffff1));
+    if(mutation&32)audioRegistrationHeap.source[0x38]=1;
+    if(mutation&64) {Store(audioRegistrationHeap.source,0x28,audioRegistrationHeap.nodes[4]+0);Store(audioRegistrationHeap.source,0x30,uint32_t(2));}
+  }
+  void UnregisterSubscriptionObject(uint8_t*,uint8_t*) override {++badBoundary;}
+} audioRegistrationEnv;
+MSABI uint32_t RemoveAudioRegistration(const void* manager,uint64_t observer,uint8_t* reference) {
+  return audioRegistrationEnv.RemoveRegistration(manager,observer,reference);
+}
+MSABI void FreeAudioRegistration(uint32_t pool,uint8_t* resource) {audioRegistrationEnv.FreeSubscriptionResource(pool,resource);}
+size_t AudioRegistrations(ts::Oracle& o,size_t& totalChecks) {
+  //Original flat rows, source list, ID drain and finalizer remain intact; only4da3730 and heap are controlled.
+  o.exe.patch_jump(0x4da3730,reinterpret_cast<const void*>(&RemoveAudioRegistration));
+  o.exe.patch_jump(0x4cec920,reinterpret_cast<const void*>(&FreeAudioRegistration));
+  const auto removeRows=o.fn<MSABI uint32_t(*)(uint8_t*,const void*)>(0x4e06b50);
+  const auto removeSource=o.fn<MSABI uint32_t(*)(uint8_t*,const void*)>(0x4d8d380);
+  const auto drain=o.fn<MSABI void(*)(uint8_t*)>(0x4dac6e0);
+  const auto finish=o.fn<MSABI void(*)(uint8_t*)>(0x4e15b10);
+  auto& manager=o.exe.ref<const void*>(0xc2e9cd0);audioRegistrationEnv.manager=&manager;
+  std::mt19937_64 rng(0x4dac6e0);
+  size_t checks=0,bad=0,found=0,missing=0,duplicates=0,nulls=0,inlineNodes=0,heapNodes=0,deferredNodes=0,removals=0,
+    liveManagers=0,shiftedBounds=0,expandedBounds=0,lateCounts=0,empty=0;
+  const auto check=[&](bool equal,unsigned n,const char* label) {++checks;if(!equal&&bad++<12)std::printf("audio-registration case%u %s differs\n",n,label);};
+  constexpr unsigned cases=80000;
+  for(unsigned n=0;n<cases;++n) {
+    auto* bytes=reinterpret_cast<uint8_t*>(&audioRegistrationHeap);
+    for(size_t i=0;i<sizeof audioRegistrationHeap;++i)bytes[i]=uint8_t(rng());
+    const unsigned mode=n%4;const void* reference=n%7?audioRegistrationHeap.reference:nullptr;nulls+=!reference;
+    auto* rows=audioRegistrationHeap.rowsHeader;const uint32_t rowCount=uint32_t(rng()%7);
+    Store(rows,0,rowCount||n&8?audioRegistrationHeap.rows[0]:nullptr);Store(rows,8,rowCount);Store(rows,0xc,uint32_t(6));
+    unsigned matching=0;
+    for(unsigned i=0;i<6;++i) {
+      const void* value=i%3==0?reference:static_cast<void*>(audioRegistrationHeap.nodes[i]);
+      Store(audioRegistrationHeap.rows[i],0,value);matching+=i<rowCount&&value==reference;
+    }
+    duplicates+=mode==0&&matching>1;
+    auto* source=audioRegistrationHeap.source;const uint32_t nodes=uint32_t(rng()%9);
+    Store(source,0x10,nodes?audioRegistrationHeap.nodes[0]:nullptr);Store(source,0x18,nodes?audioRegistrationHeap.nodes[nodes-1]:nullptr);
+    Store(source,0x20,static_cast<uint8_t*>(nullptr));Store(source,0x28,audioRegistrationHeap.nodes[2]+0);
+    Store(source,0x30,uint32_t(rng()%7));Store(source,0x34,uint32_t(rng()));source[0x38]=uint8_t(n%3==0);source[0x39]=uint8_t(rng());
+    for(unsigned i=0;i<8;++i) {
+      Store(audioRegistrationHeap.nodes[i],0,i+1<nodes?audioRegistrationHeap.nodes[i+1]:nullptr);
+      Store(audioRegistrationHeap.nodes[i],8,i%3==0?reference:static_cast<void*>(audioRegistrationHeap.rows[i%6]));
+    }
+    auto* object=audioRegistrationHeap.reference;const unsigned start=rng()%3;const uint32_t count=uint32_t(rng()%5);
+    Store(object,0x38,count||n&16?reinterpret_cast<uint8_t*>(audioRegistrationHeap.observers+start):nullptr);Store(object,0x40,count);
+    for(auto& observer:audioRegistrationHeap.observers)observer=rng();
+    manager=audioRegistrationHeap.managers[n%2];audioRegistrationEnv.mutation=uint32_t(rng())&127u;
+    const auto before=audioRegistrationHeap;const auto beforeManager=manager;
+    const auto clear=[&] {audioRegistrationEnv.calls.clear();audioRegistrationEnv.removed=audioRegistrationEnv.freed=audioRegistrationEnv.badBoundary=0;};
+    clear();uint32_t want=0;
+    if(mode==0)want=removeRows(rows,reference);else if(mode==1)want=removeSource(source,reference);
+    else if(mode==2)drain(object);else finish(object);
+    const auto expected=audioRegistrationHeap;const auto expectedManager=manager;const auto calls=audioRegistrationEnv.calls;const auto boundary=audioRegistrationEnv.badBoundary;
+    found+=mode==0&&want==1;missing+=mode==0&&want==2;heapNodes+=audioRegistrationEnv.freed;removals+=audioRegistrationEnv.removed;
+    if(mode==1) {
+      for(unsigned i=0;i<nodes;++i) {
+        inlineNodes+=Load<const void*>(before.nodes[i],8)==reference&&Load<const void*>(expected.nodes[i],8)==reference&&
+          Load<uint8_t*>(expected.source,0x20)==audioRegistrationHeap.nodes[i];
+        deferredNodes+=Load<const void*>(before.nodes[i],8)==reference&&!Load<const void*>(expected.nodes[i],8)&&expected.source[0x39]==1;
+      }
+      lateCounts+=audioRegistrationEnv.freed&&(audioRegistrationEnv.mutation&16)&&Load<uint32_t>(expected.source,0x34)==0xfffffff0;
+    }
+    if(mode>=2) {
+      empty+=count==0;liveManagers+=audioRegistrationEnv.removed>1&&manager!=beforeManager;
+      shiftedBounds+=audioRegistrationEnv.removed&&Load<uint8_t*>(expected.reference,0x38)!=Load<uint8_t*>(before.reference,0x38);
+      expandedBounds+=count<4&&audioRegistrationEnv.removed==4;
+    }
+    audioRegistrationHeap=before;manager=beforeManager;clear();uint32_t got=0;
+    if(mode==0)got=RemoveAudioRegistrationReference(std::span<uint8_t,0x11>(rows,0x11),reference);
+    else if(mode==1)got=RemoveAudioRegistrationSource(std::span<uint8_t,0x3a>(source,0x3a),reference,audioRegistrationEnv);
+    else if(mode==2)DrainAudioRegistrations(std::span<uint8_t,0x44>(object,0x44),manager,audioRegistrationEnv);
+    else FinishAudioRegistrations(std::span<uint8_t,0xc4>(object,0xc4),manager,audioRegistrationEnv);
+    check(want==got,n,"native status");
+    check(std::memcmp(&audioRegistrationHeap,&expected,sizeof expected)==0&&manager==expectedManager,n,"whole reference rows/source lists/IDs/states/globals/guards");
+    check(calls==audioRegistrationEnv.calls,n,"actual registered-manager/ID/reference and heap order/snapshots");
+    check(!boundary&&!audioRegistrationEnv.badBoundary,n,"required registration/heap bindings");
+  }
+  check(found&&missing&&duplicates&&nulls&&inlineNodes&&heapNodes&&deferredNodes&&removals&&liveManagers&&shiftedBounds&&expandedBounds&&lateCounts&&empty,cases,"coverage");
+  std::printf("audio-registration:%u original row/source/drain/finalizer roots/%zu found/%zu missing/%zu duplicates/%zu nulls/%zu inline/%zu heap/%zu deferred/%zu removals/%zu liveManagers/%zu shifted/%zu expanded/%zu latecounts/%zu empty/%zu added checks/%zu mismatches\n",
+    cases,found,missing,duplicates,nulls,inlineNodes,heapNodes,deferredNodes,removals,liveManagers,shiftedBounds,expandedBounds,lateCounts,empty,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
 struct CallbackHeap {
   std::array<uint64_t,1024> bitmap;
   msm2::audio::SourceInstanceRecord instance;
@@ -3809,6 +3918,7 @@ int main() {
   bad+=SubscriptionProperties(o,checks);
   bad+=SubscriptionValues(o,checks);
   bad+=SubscriptionTrees(o,checks);
+  bad+=AudioRegistrations(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

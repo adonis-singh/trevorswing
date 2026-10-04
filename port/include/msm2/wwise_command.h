@@ -298,6 +298,18 @@ bool RemoveAudioSubscriptionContext(std::span<uint8_t,24>,std::span<uint8_t,48> 
 bool RemoveAudioSubscriptionTree(std::span<uint8_t,24> active,std::span<uint8_t,48> deferred,
   std::span<const uint8_t,48> info,std::span<uint8_t,48> scratch,std::span<uint8_t,48> removed,
   const void* observerVtable,AudioSubscriptionLifetimeEnv&);
+//4e06b50: first matching reference in16B rows, preserving remaining order and native flag10 recode.
+uint32_t RemoveAudioRegistrationReference(std::span<uint8_t,0x11> rows,const void* reference);
+//4d8d380: actual source list head10/tail18/free20/owned28/counts30,34/deferred38,39.
+uint32_t RemoveAudioRegistrationSource(std::span<uint8_t,0x3a> source,const void* reference,AudioSubscriptionLifetimeEnv&);
+struct AudioRegistrationDrainEnv {
+  virtual uint32_t RemoveRegistration(const void* actualManager,uint64_t observer,uint8_t* reference)=0; //required4da3730
+  virtual ~AudioRegistrationDrainEnv()=default;
+};
+//4dac6e0: live pointer-array38/count40 bounds; actualc2e9cd0 is reread for each ID, then count40 cleared.
+void DrainAudioRegistrations(std::span<uint8_t,0x44> reference,const void*& actualManager,AudioRegistrationDrainEnv&);
+//4e15b10: statec0=3 before drain, state98=0 after; other caller fields retain their bytes.
+void FinishAudioRegistrations(std::span<uint8_t,0xc4> reference,const void*& actualManager,AudioRegistrationDrainEnv&);
 struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
   //4e19060: the same initialized 48B empty descriptor is passed as native fourth AND fifth argument.
   virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,

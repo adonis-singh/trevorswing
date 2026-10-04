@@ -2450,3 +2450,26 @@ The complete typed removal bundle6d266380c publishedf4006796c Linux/
 Windows; its shared audio checks will run with this consumer change on
 one published pin. Actual Actor/source/observer registration/thread/
 normal consumer/positioned PCM are still required; no audible Game claim.
+
+### 2026-10-04 16:46 native registration cleanup
+
+Ported complete4e06b50 first exact-pointer match in16B rows, preserving
+remaining order and flag10 recode; complete4d8d380 source list removes all
+matches, defers while iterating, returns inline nodes to the actual free
+list and decrements live count after external frees. Complete4dac6e0
+drains observer IDs using live data38/count40 and currentc2e9cd0 per ID;
+4e15b10 sets statec0=3 before drain and state98=0 after. Mandatory4da3730
+registration routing remains explicit; no invented registry/defaults.
+
+Same native oracle retains all prior15,088,398 cases/checks. Added80k
+four-root cases/320001 checks0 per native/portable:17111 found,2889
+missing,8467 duplicate rows,11429 null references,1294 inline nodes,
+15588 heap frees,16803 deferred nodes,99660 registration calls,14984
+manager changes,15883 shifted/5917 expanded bounds,5417 late count
+reloads,8106 empty drains. Wholeheap/globals/result/service order0;
+only4da3730 and pool0 free boundary controlled, original parents intact.
+Independent RNG/storage preserve older inputs. Total15,408,399checks0
+each; registration-cleanup-{oracle,portable}.log, compiles clean.
+Priorce8f2399c combined shared8/8PASS83.22s includes typed removal,
+actual264 suit looks and source/position regressions. No Game/PCM claim.
+Actor/registry creation/thread/normal consumer/positioned mix stay open.

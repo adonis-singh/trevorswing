@@ -988,6 +988,52 @@ bool RemoveAudioSubscriptionTree(std::span<uint8_t,24> active,std::span<uint8_t,
   const void* vtable,AudioSubscriptionLifetimeEnv& heap) {
   SubscriptionTreeEnv env(vtable,heap);return RemoveAudioSubscriptions(active,deferred,info,scratch,removed,vtable,env);
 }
+uint32_t RemoveAudioRegistrationReference(std::span<uint8_t,0x11> rows,const void* reference) {
+  auto* record=rows.data();auto* current=Get<uint8_t*>(record,0);const uint32_t count=Get<uint32_t>(record,8);
+  auto* end=SubscriptionAt(current,count,16);
+  while(current!=end) {
+    if(Get<const void*>(current,0)==reference) {
+      auto* last=SubscriptionAt(Get<uint8_t*>(record,0),uint64_t(count-1u),16);
+      if(current<last)std::memmove(current,current+16,uint32_t(reinterpret_cast<uintptr_t>(last)-reinterpret_cast<uintptr_t>(current))&0xfffffff0u);
+      Put(rows,8,Get<uint32_t>(record,8)-1u);
+      const uint8_t flags=rows[0x10];rows[0x10]=(flags&0xfe)|uint8_t((flags&0xfc)!=0);return 1;
+    }
+    current+=16;
+  }
+  return 2;
+}
+uint32_t RemoveAudioRegistrationSource(std::span<uint8_t,0x3a> source,const void* reference,AudioSubscriptionLifetimeEnv& env) {
+  auto* record=source.data();auto* current=Get<uint8_t*>(record,0x10);uint8_t* prior=nullptr;
+  while(current) {
+    if(Get<const void*>(current,8)==reference) {
+      auto* next=Get<uint8_t*>(current,0);
+      if(source[0x38]) {Put(std::span<uint8_t>(current,16),8,static_cast<const void*>(nullptr));prior=current;source[0x39]=1;}
+      else {
+        if(current==Get<uint8_t*>(record,0x10))Put(source,0x10,next);
+        else Put(std::span<uint8_t>(prior,8),0,next);
+        if(current==Get<uint8_t*>(record,0x18))Put(source,0x18,prior);
+        auto* owned=Get<uint8_t*>(record,0x28);
+        const auto start=reinterpret_cast<uintptr_t>(owned),address=reinterpret_cast<uintptr_t>(current);
+        if(address>=start&&address<reinterpret_cast<uintptr_t>(SubscriptionAt(owned,Get<uint32_t>(record,0x30),24))) {
+          Put(std::span<uint8_t>(current,8),0,Get<uint8_t*>(record,0x20));
+          Put(source,0x34,Get<uint32_t>(record,0x34)-1u);Put(source,0x20,current);
+        } else {env.FreeSubscriptionResource(0,current);Put(source,0x34,Get<uint32_t>(record,0x34)-1u);}
+      }
+      current=next;
+    } else {prior=current;current=Get<uint8_t*>(current,0);}
+  }
+  return 1;
+}
+void DrainAudioRegistrations(std::span<uint8_t,0x44> reference,const void*& actualManager,AudioRegistrationDrainEnv& env) {
+  auto* record=reference.data();auto* current=Get<uint8_t*>(record,0x38);
+  while(current!=SubscriptionAt(Get<uint8_t*>(record,0x38),Get<uint32_t>(record,0x40),8)) {
+    env.RemoveRegistration(actualManager,Get<uint64_t>(current,0),record);current+=8;
+  }
+  Put(reference,0x40,0u);
+}
+void FinishAudioRegistrations(std::span<uint8_t,0xc4> reference,const void*& actualManager,AudioRegistrationDrainEnv& env) {
+  Put(reference,0xc0,3u);DrainAudioRegistrations(reference.first<0x44>(),actualManager,env);Put(reference,0x98,0u);
+}
 void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
                                        AudioPlayingObserverEnv& env) {
   std::array<uint8_t,48> empty{};empty[0x18]=empty[0x20]=0xff;
