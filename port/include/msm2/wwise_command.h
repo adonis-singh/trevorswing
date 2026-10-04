@@ -15,18 +15,24 @@ struct AudioCommandRing {
   int32_t& pendingWrites;
   uint32_t& capacity;            //actual queue+30; slow path guard after each failed retry
 };
+struct AudioCommandPending {
+  AudioCommandPending* next;uint64_t reserved08;uint8_t* action;
+};
+struct AudioCommandPendingList {
+  AudioCommandPending* head;AudioCommandPending* tail;AudioCommandPending* free;AudioCommandPending* owned;
+  uint32_t capacity,live;
+};
+static_assert(sizeof(AudioCommandPending)==24&&sizeof(AudioCommandPendingList)==40);
 //Native0xd0 queue record4d7e6e0/4d80b50. Fields outside constructor writes retain caller bytes.
 struct AudioCommandQueue {
   std::array<uint8_t,0x10> reserved00;
   uint8_t* read;uint8_t* write;uint8_t* begin;uint8_t* end;
   uint32_t capacity,reserved34;
-  uint64_t head38,tail40;
-  uint8_t* free48;uint8_t* owned50;uint32_t count58,live5c;
-  uint64_t head60,tail68;
-  uint8_t* free70;uint8_t* owned78;uint32_t count80,live84,count88,frameMarkers;
+  AudioCommandPendingList list38,list60;
+  uint32_t count88,frameMarkers;
   uint64_t stamp90;uint8_t flag98;std::array<uint8_t,7> reserved99;
   int64_t countera0;uint64_t valuea8;uint32_t valueb0;int32_t pendingWrites;uint32_t valueb8;
-  uint8_t flagbc;std::array<uint8_t,3> reservedbd;uint64_t valuec0,valuec8;
+  uint8_t flagbc;std::array<uint8_t,3> reservedbd;uint8_t* history;uint32_t historyCount,historyCapacity;
   AudioCommandRing Ring() {return {read,write,begin,end,pendingWrites,capacity};}
 };
 static_assert(sizeof(AudioCommandQueue)==0xd0&&offsetof(AudioCommandQueue,read)==0x10&&
@@ -39,6 +45,18 @@ struct AudioCommandQueueEnv {
 };
 //4d80b50: configured c2e9d1c capacity, pool16 ring and two pool0 32x24-byte free lists; no failure cleanup here.
 uint32_t InitializeAudioCommandQueue(AudioCommandQueue&,uint32_t configuredCapacity,AudioCommandQueueEnv&);
+struct AudioCommandQueueReleaseEnv {
+  virtual void DrainPending(AudioCommandQueue&) = 0; //4d85670; required native action/queue processing
+  virtual void PrepareActionContext(uint8_t*) = 0;  //4dfef70 for native kind503
+  virtual void ResetActionContext(uint8_t*,uint32_t& state) = 0; //actual context vf10 for kind403/503
+  virtual void CancelPlaying(uint32_t playing) = 0; //4d747d0 on actual current c2e9cd8
+  virtual void DestroyActionContext(uint8_t*) = 0;  //actual context vf3 when refcount+14 was1
+  virtual void DestroyPendingAction(uint8_t*,uint32_t flags) = 0; //actual pending-action vf1
+  virtual void Free(uint32_t pool,void*) = 0;
+};
+void ReleaseAudioCommandPendingList(AudioCommandPendingList&,AudioCommandQueueReleaseEnv&); //4d87a50
+void ReleaseAudioCommandQueue(AudioCommandQueue&,AudioCommandQueueReleaseEnv&); //4d87b40; drain/cancel then free storage
+void DestroyAudioCommandQueue(AudioCommandQueue&,AudioCommandQueueReleaseEnv&); //4d7e820; only history, record free is caller's
 //4d85d50: rounds the requested size, reserves with native four-byte guard and wrap marker63.
 //Success retains one pending writer for the caller to publish; failure rolls it back. No wait/drain substitute.
 uint8_t* TryReserveAudioCommand(AudioCommandRing&,uint32_t& bytes);

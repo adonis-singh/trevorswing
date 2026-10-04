@@ -273,3 +273,14 @@ failure/status2/52 and unconditional Counter exact. Native+portable100000 cases/
 500000 whole record/heap/order checks0;62106 failures/8730 zero sizes/14286
 non-writing Counter calls. Combined command3060002 checks0 per build.
 Actual parent4d5bba0 engine startup, teardown/consume/thread/registry still open.
+
+Queue teardown4d87b40 ports actual drain/cancel/context-ref/action destruction
+order, then ring/list storage release. Required action-processing, native
+context vf10/vf3, action vf1 and allocator services stay external. Pending list
+4d87a50 frees only out-of-pool nodes individually, retains native live-count
+wrap/partial resets. History4d7e820 clears count before Free and pointer/capacity
+after, preserving callback effects/null no-write. Native+portable120000 cases/
+360000 whole memory/refcount/callback-order checks0;69536 context destroys/17144
+outside frees/32000 history frees. Combined command3420002 checks0 per build.
+Queue discard4d85670 COMPLETEread next, distinct from unported normal4d82b80
+consumer. Actual parent quiescence/startup/registry/thread still required.

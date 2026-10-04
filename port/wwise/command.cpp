@@ -10,6 +10,9 @@ namespace {
 template<class T> void Put(std::span<uint8_t> record,size_t at,const T& value) {
   std::memcpy(record.data()+at,&value,sizeof value);
 }
+template<class T> T Get(const uint8_t* record,size_t at) {
+  T value;std::memcpy(&value,record+at,sizeof value);return value;
+}
 std::span<uint8_t> Reserve(AudioCommandState& state,uint32_t kind,uint16_t bytes,AudioCommandEnv& env) {
   auto record=env.Reserve(state.queue,kind,bytes);
   if(record.size()<bytes)throw std::invalid_argument("incomplete native audio command reservation");
@@ -22,11 +25,10 @@ void Publish(AudioCommandState& state) {
 }
 AudioCommandQueue* ConstructAudioCommandQueue(AudioCommandQueue& queue,uint64_t actualStamp) {
   queue.read=queue.write=queue.begin=queue.end=nullptr;
-  queue.head38=queue.tail40=0;queue.free48=queue.owned50=nullptr;queue.count58=queue.live5c=0;
-  queue.head60=queue.tail68=0;queue.free70=queue.owned78=nullptr;queue.count80=queue.live84=0;
+  queue.list38={nullptr,nullptr,nullptr,nullptr,0,0};queue.list60={nullptr,nullptr,nullptr,nullptr,0,0};
   queue.count88=queue.frameMarkers=0;queue.stamp90=actualStamp;queue.flag98=0;
   queue.countera0=0;queue.valuea8=0;queue.valueb0=0;queue.pendingWrites=0;queue.valueb8=0;
-  queue.flagbc=0;queue.valuec0=queue.valuec8=0;
+  queue.flagbc=0;queue.history=nullptr;queue.historyCount=queue.historyCapacity=0;
   return &queue;
 }
 uint32_t InitializeAudioCommandQueue(AudioCommandQueue& queue,uint32_t configuredCapacity,AudioCommandQueueEnv& env) {
@@ -35,27 +37,76 @@ uint32_t InitializeAudioCommandQueue(AudioCommandQueue& queue,uint32_t configure
   if(queue.begin) {
     queue.read=queue.begin;queue.write=queue.begin;queue.capacity=configuredCapacity;
     queue.end=reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(queue.begin)+configuredCapacity);
-    queue.owned50=env.Allocate(0,0x300);
-    if(queue.owned50) {
-      queue.count58=32;queue.free48=queue.owned50;
-      auto* row=queue.owned50;
-      for(uint32_t n=0;n<queue.count58;++n,row+=24) {
-        auto* next=n+1<queue.count58?row+24:nullptr;
-        std::memcpy(row,&next,sizeof next);
+    queue.list38.owned=reinterpret_cast<AudioCommandPending*>(env.Allocate(0,0x300));
+    if(queue.list38.owned) {
+      queue.list38.capacity=32;queue.list38.free=queue.list38.owned;
+      auto* row=queue.list38.owned;
+      for(uint32_t n=0;n<queue.list38.capacity;++n,++row) {
+        row->next=row+1;
       }
-      queue.owned78=env.Allocate(0,0x300);
-      if(queue.owned78) {
-        queue.count80=32;queue.free70=queue.owned78;row=queue.owned78;
-        for(uint32_t n=0;n<queue.count80;++n,row+=24) {
-          auto* next=n+1<queue.count80?row+24:nullptr;
-          std::memcpy(row,&next,sizeof next);
+      (row-1)->next=nullptr;
+      queue.list60.owned=reinterpret_cast<AudioCommandPending*>(env.Allocate(0,0x300));
+      if(queue.list60.owned) {
+        queue.list60.capacity=32;queue.list60.free=queue.list60.owned;row=queue.list60.owned;
+        for(uint32_t n=0;n<queue.list60.capacity;++n,++row) {
+          row->next=row+1;
         }
+        (row-1)->next=nullptr;
         status=1;
       } else status=52;
     } else status=52;
   }
   env.Counter(queue.countera0);
   return status;
+}
+void ReleaseAudioCommandPendingList(AudioCommandPendingList& list,AudioCommandQueueReleaseEnv& env) {
+  while(list.head) {
+    auto* node=list.head;list.head=node->next;
+    if(node==list.tail)list.tail=nullptr;
+    node->next=list.free;--list.live;list.free=node;
+  }
+  for(auto* node=list.free;node;) {
+    auto* next=node->next;
+    const auto address=reinterpret_cast<uintptr_t>(node),begin=reinterpret_cast<uintptr_t>(list.owned);
+    const auto end=begin+uint64_t(list.capacity)*24;
+    if(address<begin||address>=end)env.Free(0,node);
+    node=next;
+  }
+  if(list.owned) {env.Free(0,list.owned);list.owned=nullptr;}
+  list.head=list.tail=list.free=nullptr;list.capacity=0;
+}
+namespace {
+void CancelPendingList(AudioCommandPendingList& list,AudioCommandQueueReleaseEnv& env) {
+  for(auto* node=list.head;node;) {
+    auto* action=node->action;
+    auto* context=Get<uint8_t*>(action,8);const auto kind=Get<uint16_t>(context,0x34);
+    uint32_t state=0;
+    if(kind==0x503)env.PrepareActionContext(context);
+    if(kind==0x403||kind==0x503)env.ResetActionContext(Get<uint8_t*>(action,8),state);
+    env.CancelPlaying(Get<uint32_t>(action,0x30));
+    auto* next=node->next;
+    if(node!=list.head)throw std::invalid_argument("native queued audio action lost its list head");
+    list.head=next;if(node==list.tail)list.tail=nullptr;
+    node->next=list.free;--list.live;list.free=node;
+    context=Get<uint8_t*>(action,8);
+    const auto prior=std::atomic_ref<int32_t>(*reinterpret_cast<int32_t*>(context+0x14)).fetch_sub(1,std::memory_order_seq_cst);
+    if(prior==1)env.DestroyActionContext(context);
+    env.DestroyPendingAction(action,0);env.Free(0,action);
+    node=next;
+  }
+}
+}
+void ReleaseAudioCommandQueue(AudioCommandQueue& queue,AudioCommandQueueReleaseEnv& env) {
+  env.DrainPending(queue);
+  CancelPendingList(queue.list60,env);CancelPendingList(queue.list38,env);
+  if(queue.begin) {env.Free(16,queue.begin);queue.begin=nullptr;}
+  ReleaseAudioCommandPendingList(queue.list38,env);ReleaseAudioCommandPendingList(queue.list60,env);
+}
+void DestroyAudioCommandQueue(AudioCommandQueue& queue,AudioCommandQueueReleaseEnv& env) {
+  if(queue.history) {
+    auto* history=queue.history;queue.historyCount=0;env.Free(0,history);
+    queue.history=nullptr;queue.historyCapacity=0;
+  }
 }
 uint8_t* TryReserveAudioCommand(AudioCommandRing& ring,uint32_t& bytes) {
   std::atomic_ref<int32_t> pending(ring.pendingWrites);

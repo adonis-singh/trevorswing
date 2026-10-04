@@ -175,6 +175,46 @@ struct QueueEnv : AudioCommandQueueEnv {
 } queueEnv;
 MSABI uint8_t* Allocate(uint32_t pool,uint32_t bytes) {return queueEnv.Allocate(pool,bytes);}
 MSABI uint32_t QueueCounter(int64_t* out) {queueEnv.Counter(*out);return queueEnv.writeClock;}
+struct ReleaseEnv : AudioCommandQueueReleaseEnv {
+  alignas(16) std::array<std::array<uint8_t,96>,16> actions,contexts;
+  alignas(16) std::array<AudioCommandPending,4> outside;
+  alignas(16) std::array<uint8_t,128> history;
+  const void* manager=nullptr;
+  AudioCommandQueue* queue=nullptr;
+  std::vector<std::array<uint64_t,5>> calls;
+  uint64_t mutations=0;
+  void Record(uint64_t kind,const void* object,uint64_t argument=0) {
+    calls.push_back({kind,reinterpret_cast<uintptr_t>(object),argument,
+                     Hash({reinterpret_cast<uint8_t*>(queue),sizeof *queue}),
+                     Hash({reinterpret_cast<uint8_t*>(actions.data()),sizeof actions})^
+                     Hash({reinterpret_cast<uint8_t*>(contexts.data()),sizeof contexts})});
+  }
+  void DrainPending(AudioCommandQueue& actual) override {
+    if(&actual!=queue)std::abort();Record(0,queue);
+    queue->reserved00[3]^=uint8_t(mutations);queue->valueb0^=uint32_t(mutations);
+  }
+  void PrepareActionContext(uint8_t* context) override {Record(1,context);context[0x3e]^=0x67;}
+  void ResetActionContext(uint8_t* context,uint32_t& state) override {
+    Record(2,context,state);state=uint32_t(mutations);context[0x3d]^=0x81;
+  }
+  void CancelPlaying(uint32_t playing) override {Record(3,manager,playing);queue->reserved00[4]+=uint8_t(playing);}
+  void DestroyActionContext(uint8_t* context) override {Record(4,context);context[0x3c]^=0x31;}
+  void DestroyPendingAction(uint8_t* action,uint32_t flags) override {Record(5,action,flags);action[0x3c]^=0x97;}
+  void Free(uint32_t pool,void* object) override {
+    Record(6,object,pool);
+    if(object==queue->begin)queue->capacity^=uint32_t(mutations);
+    if(object==queue->history) {queue->historyCount+=uint32_t(mutations);queue->historyCapacity^=uint32_t(mutations);}
+  }
+} releaseEnv;
+MSABI void Drain(AudioCommandQueue* queue) {releaseEnv.DrainPending(*queue);}
+MSABI void Prepare(uint8_t* context) {releaseEnv.PrepareActionContext(context);}
+MSABI void Reset(uint8_t* context,uint32_t* state) {releaseEnv.ResetActionContext(context,*state);}
+MSABI void Cancel(const void* manager,uint32_t playing) {
+  if(manager!=releaseEnv.manager)std::abort();releaseEnv.CancelPlaying(playing);
+}
+MSABI void DestroyContext(uint8_t* context) {releaseEnv.DestroyActionContext(context);}
+MSABI void DestroyAction(uint8_t* action,uint32_t flags) {releaseEnv.DestroyPendingAction(action,flags);}
+MSABI void Free(uint32_t pool,void* object) {releaseEnv.Free(pool,object);}
 }
 int main() {
   auto& o=ts::Oracle::get();env.oracle=&o;
@@ -410,5 +450,82 @@ int main() {
   }
   std::printf("command-queue:%zu cases/%zu actual allocations/%zu allocation failures/%zu zero capacities/%zu omitted clock writes;%zu checks/%zu mismatches\n",
               queueCases,allocations,allocationFailures,zeroCapacities,omittedClockWrites,checks,bad);
+
+  o.exe.patch_jump(0x4d85670,(const void*)&Drain);
+  o.exe.patch_jump(0x4dfef70,(const void*)&Prepare);
+  o.exe.patch_jump(0x4d747d0,(const void*)&Cancel);
+  o.exe.patch_jump(0x4cec920,(const void*)&Free);
+  const auto release=o.fn<MSABI void (*)(AudioCommandQueue*)>(0x4d87b40);
+  const auto releaseList=o.fn<MSABI void (*)(AudioCommandPendingList*)>(0x4d87a50);
+  const auto destroy=o.fn<MSABI void (*)(AudioCommandQueue*)>(0x4d7e820);
+  std::array<uint64_t,11> contextVtable{};contextVtable[3]=reinterpret_cast<uintptr_t>(&DestroyContext);
+  contextVtable[10]=reinterpret_cast<uintptr_t>(&Reset);
+  std::array<uint64_t,2> actionVtable{};actionVtable[1]=reinterpret_cast<uintptr_t>(&DestroyAction);
+  const auto* contextTable=contextVtable.data();const auto* actionTable=actionVtable.data();
+  releaseEnv.queue=queueEnv.queue;releaseEnv.manager=&releaseEnv;
+  o.exe.ref<const void*>(0xc2e9cd8)=releaseEnv.manager;
+  size_t releaseCases=0,activeNodes=0,outsideFrees=0,contextDestroys=0,historyFrees=0;
+  constexpr uint16_t kinds[]={0x403,0x503,0,0x513};
+  constexpr uint32_t refs[]={1,2,0,UINT32_MAX};
+  for(unsigned n=0;n<120000;++n) {
+    for(auto& b:env.queues[0])b=uint8_t(rng());
+    for(auto& block:queueEnv.memory)for(auto& b:block)b=uint8_t(rng());
+    for(auto& block:releaseEnv.actions)for(auto& b:block)b=uint8_t(rng());
+    for(auto& block:releaseEnv.contexts)for(auto& b:block)b=uint8_t(rng());
+    for(auto& b:releaseEnv.history)b=uint8_t(rng());
+    std::array<uint8_t,sizeof releaseEnv.outside> outsideBytes;
+    for(auto& b:outsideBytes)b=uint8_t(rng());std::memcpy(releaseEnv.outside.data(),outsideBytes.data(),outsideBytes.size());
+    o.exe.ref<uint64_t>(0xc2ea780)=rng();construct(queueEnv.queue);
+    o.exe.ref<uint32_t>(0xc2e9d1c)=rng()%769;
+    queueEnv.allocation=0;queueEnv.failAt=0;queueEnv.writeClock=n%5!=0;queueEnv.calls.clear();
+    if(initialize(queueEnv.queue)!=1)std::abort();
+    releaseEnv.mutations=rng();
+    releaseEnv.queue->history=n%5?releaseEnv.history.data()+16:nullptr;
+    releaseEnv.queue->historyCount=uint32_t(rng());releaseEnv.queue->historyCapacity=uint32_t(rng());
+    const unsigned operation=n%3;
+    unsigned row=0;
+    for(unsigned side=0;side<2;++side) {
+      auto& list=side?queueEnv.queue->list60:queueEnv.queue->list38;
+      const unsigned nodes=rng()%8;
+      for(unsigned i=0;i<nodes;++i,++row) {
+        auto* node=list.free;list.free=node->next;
+        auto* action=releaseEnv.actions[row].data()+16;auto* context=releaseEnv.contexts[row].data()+16;
+        Store(action,0,actionTable);Store(action,8,context);Store(action,0x30,uint32_t(rng()));
+        Store(context,0,contextTable);Store(context,0x14,refs[rng()%std::size(refs)]);Store(context,0x34,kinds[rng()%std::size(kinds)]);
+        node->action=action;node->next=nullptr;
+        if(list.tail)list.tail->next=node;else list.head=node;
+        list.tail=node;++list.live;
+      }
+      if(n%7==0) {auto* node=&releaseEnv.outside[side];node->next=list.free;list.free=node;}
+      if(n%11==0)list.live=uint32_t(rng()); //Native decrement wrap is independent of list length.
+    }
+    activeNodes+=row;
+    const auto beforeQueue=env.queues[0];const auto beforeMemory=queueEnv.memory;
+    const auto beforeActions=releaseEnv.actions;const auto beforeContexts=releaseEnv.contexts;const auto beforeOutside=releaseEnv.outside;
+    const auto beforeHistory=releaseEnv.history;
+    releaseEnv.calls.clear();
+    if(operation==0)release(releaseEnv.queue);
+    else if(operation==1)releaseList(n&1?&releaseEnv.queue->list60:&releaseEnv.queue->list38);
+    else destroy(releaseEnv.queue);
+    const auto expectedQueue=env.queues[0];const auto expectedMemory=queueEnv.memory;
+    const auto expectedActions=releaseEnv.actions;const auto expectedContexts=releaseEnv.contexts;const auto expectedOutside=releaseEnv.outside;
+    const auto expectedHistory=releaseEnv.history;const auto expectedCalls=releaseEnv.calls;
+    env.queues[0]=beforeQueue;queueEnv.memory=beforeMemory;releaseEnv.actions=beforeActions;releaseEnv.contexts=beforeContexts;
+    releaseEnv.outside=beforeOutside;releaseEnv.history=beforeHistory;releaseEnv.calls.clear();
+    if(operation==0)ReleaseAudioCommandQueue(*releaseEnv.queue,releaseEnv);
+    else if(operation==1)ReleaseAudioCommandPendingList(n&1?releaseEnv.queue->list60:releaseEnv.queue->list38,releaseEnv);
+    else DestroyAudioCommandQueue(*releaseEnv.queue,releaseEnv);
+    check(env.queues[0]==expectedQueue&&queueEnv.memory==expectedMemory,n,"queue teardown entire record/pools/guards/partial resets");
+    check(releaseEnv.actions==expectedActions&&releaseEnv.contexts==expectedContexts&&releaseEnv.history==expectedHistory&&
+          std::memcmp(releaseEnv.outside.data(),expectedOutside.data(),sizeof expectedOutside)==0,n,"queue teardown action/context/refcount/links/history");
+    check(releaseEnv.calls==expectedCalls,n,"queue teardown exact drain/prepare/reset/cancel/release/destroy/free order and input state");
+    for(const auto& call:expectedCalls) {
+      outsideFrees+=call[0]==6&&(call[1]==reinterpret_cast<uintptr_t>(&releaseEnv.outside[0])||call[1]==reinterpret_cast<uintptr_t>(&releaseEnv.outside[1]));
+      contextDestroys+=call[0]==4;historyFrees+=call[0]==6&&call[1]==reinterpret_cast<uintptr_t>(releaseEnv.history.data()+16);
+    }
+    ++releaseCases;
+  }
+  std::printf("command-release:%zu cases/%zu active nodes/%zu outside pool frees/%zu context destroys/%zu history frees;%zu checks/%zu mismatches\n",
+              releaseCases,activeNodes,outsideFrees,contextDestroys,historyFrees,checks,bad);
   return bad?1:0;
 }

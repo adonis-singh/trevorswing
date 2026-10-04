@@ -803,3 +803,42 @@ completely read for next owned lifecycle milestone. Consume4d82b80 still only
 partially read/unported. Actual actor/resource/event services remain lead/
 anim-blend dependencies; registry/voice/listener/PCM/HDR thread not bound.
 No audible/Feel claim and no game or detached job owned.
+
+## 2026-10-04 02:34 — Native queue teardown and pending/history lifetime
+
+ReleaseAudioCommandQueue ports COMPLETE4d87b40: required actual4d85670 drain
+first; list60 actions then list38; actual kind503 prepare and403/503 context vf10;
+playing cancellation on current manager, unlink/free-list restoration, live-count
+decrement, atomic context+14 release with vf3 only for prior1, then action vf1
+flags0 and pool0 Free. Ring pool16 Free precedes exact native list38/list60
+release. Context and action services are actual mandatory boundaries, not stubs
+in the port. Caller frees the0xd0 queue record separately as native does.
+
+ReleaseAudioCommandPendingList ports COMPLETE4d87a50: active heads return to
+free list, live count decrements without a final reset, nodes outside owned
+capacity*24 range free separately, owned pool frees once and only native fields
+reset. DestroyAudioCommandQueue ports COMPLETE4d7e820: historyCount clears BEFORE
+pool0 Free, pointer and historyCapacity clear AFTER, leaving callback changes to
+the count. Null history is a complete no-write branch. The native queue record
+now names its two40B lists and24B nodes; layout remains0xd0. Ring accesses stay
+borrowed. No actual bank/context, playing manager, allocation or thread invented.
+
+SAME original-root command oracle: native+portable120000 cases,40000 each full
+teardown/list release/history destruction;838911 INPUT active nodes,17144 actual
+outside-pool frees,69536 actual context destroys and32000 history frees. Whole
+record/pools/guards/action/context/refcount/links/history and exact ordered
+callback input-state checks360000/0. Raw refcount/live decrement wraps, contextual
+action kinds, first/last/free nodes, null history and Free-callback partial-reset
+effects included. The native full teardown/list/history bodies run unmodified;
+only required external processing/destructor/allocator services controlled.
+Combined command fixture3420002 checks0 per build, retaining all earlier roots.
+Logs command-release{,-portable}.log. Shared queue-storage check is pending.
+
+COMPLETE native4d85670 queued-command discard read (command-pending-drain.asm):
+separate from normal4d82b80 message execution. Handles reference cancellation,
+owned payload release, native history callback table and gap/record cursor
+advancement. Actual queue thread must be quiesced by its parent before teardown;
+this leaf does not invent a writer wait. Next port this existing required drain
+with original two-level switch tables. Engine Init/term/normal consumer and
+registry/positioned Player remain open. Lead confirms actual live actor identity
+still unavailable; graph delivery remains animator-owned. No audible/Feel claim.
