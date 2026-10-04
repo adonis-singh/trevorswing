@@ -51,7 +51,7 @@ struct InputProcessServices {
     std::function<uint64_t()> allocateProcess;
     std::function<uint32_t(uint64_t process,uint64_t descriptor,uint32_t access)> setSecurity;
     std::function<uint64_t(int32_t fd,uint64_t process,uint32_t flags)> createProcessFd;
-    std::function<uint64_t(uint64_t process,uint64_t parent)> allocateHandleTable;
+    std::function<uint64_t(uint64_t process,int32_t initialSize)> allocateHandleTable;
     std::function<uint64_t(uint64_t process,uint64_t parent,uint64_t handles,uint32_t count,
                            const std::array<uint8_t,12>& standardHandles)> copyHandleTable;
     // Native argument slots retained exactly; token/security internals remain
@@ -69,4 +69,44 @@ struct InputProcessServices {
 uint64_t createInputProcess(int32_t fd,uint64_t parent,uint32_t flags,uint64_t startupInfo,
                             uint64_t securityDescriptor,uint64_t handles,uint32_t handleCount,uint64_t token,
                             InputKernelState&,const InputProcessState&,InputThreadServices&,InputProcessServices&);
+
+// Installed server28d40/31aa0/2a4b0/2ce50. Actual ops identities come from
+// InputObjectTypes; allocator/release use the canonical object provider.
+struct InputKernelObjectOps {uint64_t eventSync,handleTable,fd;};
+struct InputFdState {
+    uint64_t& freeList;
+    uint32_t &capacity,&active,&used;
+    uint64_t &pollDescriptors,&pollUsers;
+    int32_t& pollFd;
+};
+struct InputKernelObjectServices {
+    std::function<uint64_t(uint64_t ops)> allocateObject;
+    std::function<uint64_t(uint64_t bytes)> allocateMemory;
+    std::function<void(uint64_t)> releaseObject;
+    // Real device/support query. A negative result is never a default provider.
+    std::function<int32_t()> inProcessDeviceFd;
+    std::function<uint64_t(uint32_t type,uint32_t signaled)> inProcessSync;
+    std::function<uint64_t(uint64_t old,uint64_t bytes)> reallocate;
+    std::function<void(uint64_t)> freeMemory;
+    std::function<int32_t(int32_t size)> createPoll;
+    std::function<void(int32_t fd)> close;
+};
+uint64_t createInputSync(uint32_t type,uint32_t signaled,const InputKernelObjectOps&,InputKernelObjectServices&);
+uint64_t allocateInputHandleTable(uint64_t process,int32_t initialSize,const InputKernelObjectOps&,InputKernelObjectServices&);
+uint64_t allocateInputFd(const InputKernelObjectOps&,InputFdState&,InputKernelObjectServices&);
+uint64_t createInputAnonymousFd(uint64_t fdOps,int32_t fd,uint64_t user,uint32_t options,
+                               const InputKernelObjectOps&,InputFdState&,InputKernelObjectServices&);
+// Only the native cold poll-registry globals are owned here. Object/type/FD and
+// synchronization providers remain required and preserve their native lifetime.
+class InputFdStorage {
+public:
+    InputFdStorage()=default;
+    InputFdStorage(const InputFdStorage&)=delete;
+    InputFdStorage& operator=(const InputFdStorage&)=delete;
+    InputFdState state(){return {freeList_,capacity_,active_,used_,descriptors_,users_,pollFd_};}
+private:
+    uint64_t freeList_=0,descriptors_=0,users_=0;
+    uint32_t capacity_=0,active_=0,used_=0;
+    int32_t pollFd_=-1;
+};
 }

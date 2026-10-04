@@ -83,7 +83,7 @@ uint64_t processFd(uint64_t ops,int32_t fd,uint64_t owner,uint32_t flags){
     if(ops!=(uint64_t)imageBase+0xaf460)return threadFd(ops,fd,owner,flags);
     event(19,{uint32_t(fd),owner,flags});return trial%37?pointer(0x900):0;
 }
-uint64_t handleTable(uint64_t process,uint64_t parent){event(20,{process,parent});return trial%53?pointer(0x940):0;}
+uint64_t handleTable(uint64_t process,int32_t initialSize){event(20,{process,uint32_t(initialSize)});return trial%53?pointer(0x940):0;}
 uint64_t copyTable(uint64_t process,uint64_t parent,uint64_t handles,uint32_t count,const void* standard){
     event(21,{process,parent,handles,count});std::memcpy(reinterpret_cast<void*>(process+0x1e0),standard,12);
     return trial%53?pointer(0x940):0;

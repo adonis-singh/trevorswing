@@ -1,4 +1,6 @@
 #include "input_kernel.h"
+#include <algorithm>
+#include <bit>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
@@ -124,14 +126,14 @@ uint64_t createInputProcess(int32_t fd,uint64_t parent,uint32_t flags,uint64_t s
             write(process,0x60,parentId);
             table=call(services.copyHandleTable,process,parent,handles,handleCount,standard);
         }else{
-            write(process,0x60,parentId);table=call(services.allocateHandleTable,process,uint64_t(0));
+            write(process,0x60,parentId);table=call(services.allocateHandleTable,process,int32_t(0));
         }
         write(process,0x88,table);
         if(!token)token=read<uint64_t>(parent,0x170);
         const auto duplicate=call(services.duplicateToken,token,uint32_t(1),uint32_t(0),uint64_t(0),uint64_t(0),uint64_t(0),uint64_t(0),uint64_t(0));
         write(process,0x170,duplicate);write(process,0xd8,read<uint64_t>(parent,0xd8));
     }else{
-        const auto table=call(services.allocateHandleTable,process,uint64_t(0));write(process,0x88,table);
+        const auto table=call(services.allocateHandleTable,process,int32_t(0));write(process,0x88,table);
         const auto admin=call(services.createAdminToken,uint32_t(1),UINT32_MAX,uint32_t(3),uint32_t(1));
         write(process,0xd8,~uint64_t(0));write(process,0x170,admin);
     }
@@ -154,5 +156,74 @@ uint64_t createInputProcess(int32_t fd,uint64_t parent,uint32_t flags,uint64_t s
         }
     }
     return process;
+}
+uint64_t createInputSync(uint32_t type,uint32_t signaled,const InputKernelObjectOps& ops,InputKernelObjectServices& services){
+    if(call(services.inProcessDeviceFd)>=0)return call(services.inProcessSync,type,signaled);
+    const auto object=call(services.allocateObject,ops.eventSync);
+    if(object)write(object,0x48,uint8_t((read<uint8_t>(object,0x48)&0xfcu)|(type&1u)|((signaled&1u)<<1)));
+    return object;
+}
+uint64_t allocateInputHandleTable(uint64_t process,int32_t initialSize,const InputKernelObjectOps& ops,InputKernelObjectServices& services){
+    const auto count=std::max(int32_t(32),initialSize);
+    const auto table=call(services.allocateObject,ops.handleTable);if(!table)return 0;
+    write(table,0x48,process);write(table,0x50,uint32_t(count));write(table,0x54,uint64_t(UINT32_MAX));
+    const auto entries=call(services.allocateMemory,uint64_t(int64_t(count))<<4);write(table,0x60,entries);
+    if(!entries){call(services.releaseObject,table);return 0;}
+    return table;
+}
+uint64_t allocateInputFd(const InputKernelObjectOps& ops,InputFdState& state,InputKernelObjectServices& services){
+    const auto fd=call(services.allocateObject,ops.fd);if(!fd)return 0;
+    write(fd,0x58,uint64_t(0));
+    for(unsigned off:{0x48,0x70,0x90,0xb0})pair(fd,off,0);
+    write(fd,0xa0,uint64_t(0));write(fd,0xa8,uint32_t(0));write(fd,0xc0,uint64_t(0xffffffff00000000));
+    write(fd,0xd0,UINT32_MAX);write(fd,0x108,uint64_t(0));write(fd,0x118,uint32_t(0));
+    write(fd,0xcc,uint8_t((read<uint8_t>(fd,0xcc)&0xfcu)|2u));
+    for(unsigned off:{0xd8,0xe8,0xf8,0x60,0x80})pair(fd,off,fd+off);
+    const auto sync=createInputSync(1,1,ops,services);write(fd,0x50,sync);
+    auto failure=[&]{call(services.releaseObject,fd);return uint64_t(0);};
+    if(!sync)return failure();
+    uint32_t index;
+    if(state.freeList){
+        // Native SAR64, truncate32, then signed index into both 8-byte arrays.
+        index=uint32_t(std::bit_cast<int64_t>(state.freeList-state.pollUsers)>>3);
+        const auto slot=state.pollUsers+uint64_t(int64_t(std::bit_cast<int32_t>(index)))*8;
+        state.freeList=read<uint64_t>(slot);
+    }else{
+        index=state.used;
+        if(index==state.capacity){
+            const auto oldCapacity=state.capacity;
+            uint32_t next=16;
+            if(index){
+                const auto half=std::bit_cast<int32_t>(index+(index>>31))>>1;
+                next=index+uint32_t(half);
+            }
+            const auto bytes=uint64_t(int64_t(std::bit_cast<int32_t>(next)))<<3;
+            const auto users=call(services.reallocate,state.pollUsers,bytes);
+            if(!users){write(fd,0xd0,UINT32_MAX);return failure();}
+            const auto descriptors=call(services.reallocate,state.pollDescriptors,bytes);
+            if(!descriptors){
+                if(oldCapacity)state.pollUsers=users;else call(services.freeMemory,users);
+                write(fd,0xd0,UINT32_MAX);return failure();
+            }
+            state.pollUsers=users;state.pollDescriptors=descriptors;
+            if(!oldCapacity)state.pollFd=call(services.createPoll,int32_t(128));
+            state.capacity=next;
+        }
+        state.used=index+1u;
+    }
+    ++state.active;
+    const auto offset=uint64_t(int64_t(std::bit_cast<int32_t>(index)))*8;
+    write(state.pollDescriptors+offset,0,uint64_t(UINT32_MAX));write(state.pollUsers+offset,0,fd);
+    write(fd,0xd0,index);
+    if(index==UINT32_MAX)return failure();
+    return fd;
+}
+uint64_t createInputAnonymousFd(uint64_t fdOps,int32_t rawFd,uint64_t user,uint32_t options,
+                               const InputKernelObjectOps& ops,InputFdState& state,InputKernelObjectServices& services){
+    const auto fd=allocateInputFd(ops,state,services);
+    if(!fd){call(services.close,rawFd);return 0;}
+    if(read<uint64_t>(fd,0x48))throw std::logic_error("input kernel native FD-user assertion");
+    write(fd,0x48,fdOps);write(fd,0x78,user);write(fd,0xc4,rawFd);write(fd,0xa4,options);
+    return fd;
 }
 }
