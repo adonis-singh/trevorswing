@@ -12,6 +12,13 @@ void Empty(uint8_t* list) {
   Write<uint64_t>(list,0); Write<uint64_t>(list+8,0); Write<uint32_t>(list+0x10,0);
 }
 }
+void Construct(void* object,const void* componentVtable) {
+  auto* component=static_cast<uint8_t*>(object);
+  Write<uint32_t>(component+0x1c,0);
+  Write(component,componentVtable);
+  Write<uint32_t>(component+0x20,0xffffffff);  // 2d695d0, only this word is written.
+  Write<uint32_t>(component+0x44,0);
+}
 bool InitPointers(void* header,const void* entries,const void* const* payloads,
                   int32_t count,const void* backing,Services& services) {
   auto* list=static_cast<uint8_t*>(header);

@@ -291,4 +291,16 @@ int main() {
   std::printf("original five-class -> registry -> permanent allocator:10000 roots/%llu added state/order/log checks0;ready%llu failures%llu commits%llu rejectedCommits%llu mutatingCommits%llu failureCallbacks%llu; prior1108568 checks unchanged, scratch/OS commit required\n",
     (unsigned long long)permanentChecks,(unsigned long long)permanentReady,(unsigned long long)permanentFailures,(unsigned long long)commits,
     (unsigned long long)failedCommits,(unsigned long long)mutatingCommits,(unsigned long long)failureCallbacks);
+  const auto nativeConstruct=reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x29ba280));
+  const void* componentVtable=relative(0x29ba286);
+  alignas(16) std::array<uint8_t,128> component;
+  uint64_t componentChecks=0;
+  for(unsigned trial=0;trial<50000;++trial) {
+    Dirty(component.data(),component.size());const auto before=component;
+    auto* object=component.data()+trial%16;
+    nativeConstruct(object);const auto expected=component;component=before;
+    msm2::components::Construct(object,componentVtable);++componentChecks;
+    if(component!=expected) {std::printf("FAIL base Component constructor%u offset%u\n",trial,trial%16);return 1;}
+  }
+  std::printf("original base Component constructor +original handle leaf:50000 roots/%llu full-object/guard/retained-byte checks0; supplied callable vtable required\n",(unsigned long long)componentChecks);
 }

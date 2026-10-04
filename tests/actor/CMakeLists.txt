@@ -172,7 +172,8 @@ target_include_directories(component_static_oracle PRIVATE ${PROJECT_SOURCE_DIR}
 target_link_libraries(component_static_oracle PRIVATE msm2port)
 add_test(NAME component_static_oracle COMMAND component_static_oracle)
 add_executable(component_static_portable component_static_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
-    ${PROJECT_SOURCE_DIR}/port/actor/types.cpp ${PROJECT_SOURCE_DIR}/port/settings/heap.cpp)
+    ${PROJECT_SOURCE_DIR}/port/actor/types.cpp ${PROJECT_SOURCE_DIR}/port/actor/components.cpp
+    ${PROJECT_SOURCE_DIR}/port/settings/heap.cpp)
 target_include_directories(component_static_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_compile_definitions(component_static_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(component_static_portable PRIVATE msm2port)

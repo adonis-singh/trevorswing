@@ -3,6 +3,9 @@
 #include "msm2/settings.h"
 
 namespace msm2::components {
+// 29ba280 +2d695d0: caller supplies its actual callable Component vtable;
+// actor/owner and other retained bytes are not initialized by this constructor.
+void Construct(void* component,const void* componentVtable);
 // ComponentPriusList: borrowed source +0, owned allocation +8, u16 count/+0x10
 // and allocation bytes/+0x12. Authored entries and allocated rows are 0x20 bytes.
 // Init callers supply a nonnegative count and readable entry/payload extents.
