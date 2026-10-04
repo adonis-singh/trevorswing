@@ -1042,3 +1042,24 @@ writesfield descriptors; actual configuredprofile/source remainsunlocated. Metad
 field audit underactor-scene-* and installed DAG pathaudit findsno namedmemorybudget
 asset. Do notbootstrap empty/defaultcapacity or invent a live sender. Actorresource
 38/40 placement/componentstartup/release remain required before Game actorhosting.
+
+## 2026-10-04 02:21 — Fall Dive replay caller coverage
+
+`tests/abilities/dive_test.cpp` selected native Jump's DiveButton return sites while replaying
+Fall12d3750, which inlines the input calls at3811,383c,3867,3878. The reader now requires both
+Held sites and counts actual requested/checked queries. Missing caller coverage fails once at
+the first reached query; never-reached optional queries do not invent a failure. Runtime Dive
+and frozen daily/pinned run14 are unchanged. Shared e782240d7 Linux/WindowsPASS. Saved fresh
+peter_wallcrawl:119 Fall updates,149 TransitionAirDive,119/119 Pressed checks;238 missing Held
+calls explicitly unavailable,0 HoldTime calls reached.1163 checks/1 coverage mismatch; the old
+reader's119 per-frame order failures are not port evidence. First38d3 shared compile stop from
+missing diagnostic frame arguments retained; fixed by labeling first actual query frames.
+Evidence data/scratch/lead/dive-reader, pinned daily testset.1004-0159; no retake/Feel promotion.
+
+Native actor Scene storage RE: installed settings bootstrap322dfa0 decrypts91265 bytes from
+RVAa0282f0 with mutable32B keya0282d0,then registers Windows/final/nixxes/prod/game/i30 profiles
+through30f7ef0 before3154060 parses. Scratch decoder vs actual original322e077..d0 slice:
+201 original/random cases,18,350,697 output+key bytes0. Installed i30 Scene.ActorMax=110K is
+located,units/profile application not yet differential checked. Scene constructor zeros0x70;
+there is no authored capacity default there. No reduced runtime pool/resource pointer created.
+Evidence data/scratch/lead/game-loop/actor-{embedded-settings.txt,settings-decode.*}.
