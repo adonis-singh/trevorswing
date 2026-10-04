@@ -2712,3 +2712,22 @@ EngineWorld static ray/capsule/overlap, native mover contact and landing state.
 Game currently uses cache collision; GTA physicsFrame/BootWorldFrame are not
 connected. Actual Actor creation stays lead/anim-owned. No new player ragdoll
 choice, capture or runtime initialization is supplied by this fixture.
+
+### 2026-10-04 18:40 — unseeded landing delivery audit
+
+Ran the lead's existing unseeded Peter command on shared d87d856fa, with own
+playable-landing output and no render/GTA/capture. Game returns0/1160 frames;
+logged motion/state/contact cells equal the previous1160-row source. Actual
+mover contact begins754, JumpLandIdle755 becomesIdle788 and remains grounded
+throughRun920. All667 targeted cache ground rays hit; landing origin offset
+0.577→1.0004m settles by770. Decimal CSV/ray geometry is a diagnostic, not
+bit-exact original proof, a live render or Feel acceptance. Native Actor
+creation remains absent, the current first standalone gate owned bylead/anim.
+
+No observed collision abort requires a new physics helper. Offered a narrow
+reached PhysicsComponent/Actor/input provider transfer; authored Physics rows
+Peter28/Miles10 reuse already-checked ConstructPhysics/static266820. Further
+explosion/passenger/ragdoll work deferred under DELIVERY. No own jobs remain.
+Evidence playable-landing/{invocation,check,ground-ray-invocation}.json,
+frames.csv/native_pose.csv and ground-ray input/hits/log; no contact sheet
+because this command renders nothing. Player ragdoll choice remains open.
