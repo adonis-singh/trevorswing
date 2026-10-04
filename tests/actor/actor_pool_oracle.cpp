@@ -146,6 +146,8 @@ void run(ts::PeImage& exe,unsigned kind,unsigned index,unsigned alias,bool nativ
 int main() {
     const std::string path=std::string(std::getenv("HOME"))+"/Games/MSM2/Spider-Man2.exe";
     auto exe=ts::PeImage::load(path);
+    const auto ucrt=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+    exe.set_import("vcruntime140.dll!memset",reinterpret_cast<const void*>(ucrt.export_va("memset")));
     exe.patch_jump(0x2af3ee0,reinterpret_cast<void*>(sceneDelete));
     exe.patch_jump(0x29bf510,reinterpret_cast<void*>(ownedDelete));
     exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(generationWarning));
