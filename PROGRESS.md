@@ -2680,6 +2680,14 @@ only, not a runtime conversion. Real posted-source/clock binding stillrequired,
 boot never returned. Evidence probe/key-clock-correspondence.json and
 boot/packed-key-shared.log.
 
+Canonical a91950 retain shared e2da58a93 native+portable each300k originals/
+1,800,001 CPU-stack-object checks0 +8workers/200k atomic increments perpath;
+6/6CTest PASS10.60s. Stream insertion95b00726e60k retained originals/300k
+CPU-stack-header-heap-order0;9335 grows/30k source aliases/18655 allocator
+calls. Seven boot CTests PASS16.14s; existing registry/phase/callback retained.
+Both Linux/Windows builds PASS. Full startup/collectors/platform source remain
+required. Evidence boot/atomic-ref-shared.log and boot/array-insert-shared.log.
+
 
 2026-10-04 06:18 — anim-blend: native tag fingerprint28f3a60 and binding lifecycle28d2b60 shared3b4373ef8 Linux/Windows+1/1PASS;100k tag sets+50k retained cases250000 checks0,25764 actual original clones/4330 allocation failures. Both new hero captures match128 tag sets and125 phase-only updates;3 binding-stage missing inputs remain rc1. Required registry/Ready/pool/insertion services and native actor-clock aging remain open for the owned Graph adapter. Live metadata1133Peter/1269Miles extents published atomically with actualab/a3 endpoint proof;frozenRun14 unchanged. No wholegraph/Feel promotion. docs/log/anim-blend.md.
 

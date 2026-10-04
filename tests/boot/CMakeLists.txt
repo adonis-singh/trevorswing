@@ -40,6 +40,8 @@ target_link_libraries(boot_buffered_flag_test PRIVATE tse_boot tse_ambient)
 add_test(NAME boot_buffered_flag_test COMMAND boot_buffered_flag_test ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 add_executable(boot_clock_test clock.cpp)
 target_link_libraries(boot_clock_test PRIVATE tse_boot tse_render)
+add_test(NAME boot_clock_conversion_test COMMAND boot_clock_test --conversion
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/winex11.so)
 add_executable(boot_startup_registration_test startup_registration.cpp ../math/pe.cpp)
 target_link_libraries(boot_startup_registration_test PRIVATE tse_boot)
 add_test(NAME boot_startup_registration_test COMMAND boot_startup_registration_test ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe $ENV{HOME}/Games/prefixes/gta5/pfx/drive_c/windows/system32/ucrtbase.dll)

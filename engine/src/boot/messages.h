@@ -15,4 +15,22 @@ struct WindowMessage {
 static_assert(sizeof(WindowMessage)==48);
 static_assert(offsetof(WindowMessage,wparam)==0x10&&offsetof(WindowMessage,time)==0x20);
 
+// Installed GE-Proton11-3 winex11.so EVENT_x11_time_to_win32_time (1d380):
+// retain adjustment76b68 and supply the actual uptime sampled for this event.
+// Event timestamp0 is not a request for the current/frame time.
+struct WindowMessageClock {
+    uint32_t adjustment=0;
+    uint32_t convert(uint64_t serverTime,uint32_t uptime) {
+        if(!adjustment){
+            if(!serverTime)return 0;
+            adjustment=uint32_t(serverTime)-uptime;return uptime;
+        }
+        const uint32_t mapped=uint32_t(serverTime)-adjustment;
+        if(uptime>=mapped||!serverTime)return mapped;
+        const uint32_t ahead=mapped-uptime;
+        if(ahead>9999)return mapped;
+        adjustment+=ahead;return uptime;
+    }
+};
+
 } // namespace tse::boot

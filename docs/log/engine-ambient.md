@@ -1065,3 +1065,30 @@ actual CALL return slots preserved by fullCPU provider. Original count/capacity
 legal, null storage onlycapacity0; caller TEB/TLS restored before later checks.
 Generator complete2159902lines; existing LOCK INC/DEC sites also regenerated
 from newly committed portable emitter. Source syntax/shared numerical pending.
+
+2026-10-04 07:26: canonical sound retain986cd50f4 publishede2da58a93
+Linux/Windows. Native+portable each300k retained original roots/1,800,001
+CPU-stack-object checks0,50k caller-stack aliases,8-worker/200k native/ported
+increments each. Six callback/buffered/atomic128/audio/entity CTests PASS10.60s.
+Physics owner received retainSound API and will compose its actual queue calls.
+No production audio/boot claim; boot/atomic-ref-shared.log.
+
+Stream insertion97d250583 published95b00726e Linux/Windows. Original60k
+retained roots/300k wholeCPU-stack-header-16KiBheap-order checks0;9335grows/
+30k value-source aliases/18655 required allocator calls. Actual18b0/16b0/18d0
+bodies and TLS/vtable dispatch reused. Seven boot CTests PASS16.14s, phase/
+registry/registration/callbacks retained. Entire canonical boot regeneration
+now210 locked INC/DEC sites from the one portable helper(194DWORD/12WORD/
+2BYTE/2QWORD); no claim each site executed. Collector bodies/platform-message
+source/full3030 startup stillrequired; boot/array-insert-shared.log.
+
+Native clock conversion source read in installed GE-Proton11-3 winex11.so:
+EVENT_x11_time_to_win32_time1d380(size93),adjust.1 DWORD76b68,
+NtGetTickCount GOT758c8. Portable WindowMessageClock preserves coldzero,
+firstnonzero calibration,32bitwrap/unsigned ordering and native<=9999 future
+recalibration. It requires actual event time and actualuptime,not hard-coded
+5090ms or retrieval timestamp. OriginalELF-only clock fixture maps installed
+segments and binds this one controlled clock import; production never executes
+ELF or has an executable dependency. Extended existing boot_clock_test with
+500k retained original calls/result-state-guard comparisons; syntaxPASS,
+shared verdict pending. Physical live source/initial event order stillunbound.
