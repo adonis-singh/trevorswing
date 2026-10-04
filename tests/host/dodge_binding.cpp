@@ -869,6 +869,8 @@ struct MessageFixture final : st::DodgeMessageEnv {
     uint32_t parameter = 0, resolved = 0, recipient = 0, resetCount = 0, linkActor = 0, linkPartner = 0;
     uint64_t reaction = 0;
     bool parameterFound = false, acceptFirst = false, actorFound = false, componentFound = false;
+    bool native = false;
+    std::array<uint64_t, 4> paths{};  //Actual native indexed/list/create/recovery calls, not case labels.
     uint32_t additions = 0;
     MessageFixture(st::DodgeManager& m, uint64_t i) : manager(m), image(i) {}
     template<class T> void record(T value) {
@@ -906,6 +908,7 @@ struct MessageFixture final : st::DodgeMessageEnv {
         check(cls == 0xad6ec60 && list == actors[recipient].data() + (indexed ? 0x80 : 0x58) &&
               indexed == bool(get<uint16_t>(actors[recipient].data(), 0x88)), "message live indexed/list lookup");
         record(uint32_t(indexed ? 0x29bd860 : 0x29bea20)); record(cls);
+        if (native) ++paths[indexed ? 0 : 1];
         return componentFound ? component.data() : nullptr;
     }
     uint64_t ReactionHandle(uint8_t* object) override {
@@ -923,6 +926,7 @@ struct MessageFixture final : st::DodgeMessageEnv {
     void CreateComponent(uint8_t* actor, uint32_t cls, std::span<const uint8_t, 0x10> prius) override {
         check(actorRole(actor) == recipient && cls == 0xad8d420, "message retained recipient/component metadata");
         record(uint32_t(0x28a42c0)); record(recipient); record(cls);
+        if (native) ++paths[2];
         calls.insert(calls.end(), prius.begin(), prius.end()); actor[0x3c] ^= 0x92;
     }
     void ResetTargets(st::DodgeManager& self) override {
@@ -932,6 +936,7 @@ struct MessageFixture final : st::DodgeMessageEnv {
     void SetRecoveryMode(st::DodgeManager& self, uint8_t mode) override {
         check(&self == &manager && mode == 0, "message recovery mode");
         record(uint32_t(0x108a940)); record(mode); manager.b[0x1d97] ^= 0x2c;
+        if (native) ++paths[3];
     }
 };
 MessageFixture* messages = nullptr;
@@ -984,6 +989,7 @@ void originalManagerMessages() {
     for (size_t i = 0; i < 50000; ++i) {
         for (size_t off = 0; off < sizeof manager; off += 4) put(manager.b, off, random());
         for (auto& actor : fixture.actors) for (auto& v : actor) v = uint8_t(random());
+        for (auto& actor : fixture.actors) put(actor.data(), 0x88, uint16_t(i & 32 ? 0 : 13));
         for (auto& v : fixture.message) v = uint8_t(random());
         for (auto& v : fixture.component) v = uint8_t(random());
         put(manager.b, 0x10, uintptr_t(fixture.actors[0].data()));
@@ -1017,6 +1023,7 @@ void originalManagerMessages() {
             const auto preActors = fixture.actors;
             const auto preComponent = fixture.component;
             fixture.calls.clear(); fixture.additions = 0;
+            fixture.native = true;
             original.fn<__attribute__((ms_abi)) void (*)(void*, void*)>(rva)(&manager, fixture.message.data());
             const auto nativeManager = manager;
             const auto nativeMessage = fixture.message;
@@ -1025,6 +1032,7 @@ void originalManagerMessages() {
             const auto nativeCalls = fixture.calls;
             manager = pre; fixture.message = preMessage; fixture.actors = preActors; fixture.component = preComponent;
             fixture.calls.clear(); fixture.additions = 0;
+            fixture.native = false;
             st::DodgeManagerMessage(manager, rva, fixture.message, fixture);
             check(std::memcmp(&manager, &nativeManager, sizeof manager) == 0, "message whole manager/target links");
             check(fixture.message == nativeMessage && fixture.actors == nativeActors && fixture.component == nativeComponent,
@@ -1038,9 +1046,13 @@ void originalManagerMessages() {
     check(std::memcmp(&manager, &before, sizeof manager) == 0 && fixture.calls.empty(), "native no-read inactive message edge");
     rejects([&] { st::DodgeManagerMessage(manager, 0, {}, fixture); }, "unknown delegate accepted");
     rejects([&] { st::DodgeManagerMessage(manager, 0x1087ee0, {}, fixture); }, "missing native event input accepted");
+    for (auto count : fixture.paths) check(count > 1000, "native message branch coverage");
     messages = nullptr;
     std::printf("Dodge delegates: 50000 retained cases/200000 original callers/%llu checks0; controlled required services\n",
                 static_cast<unsigned long long>(checks - beforeChecks));
+    std::printf("Dodge native delegate paths: indexed%llu/list%llu/create%llu/recovery%llu\n",
+                static_cast<unsigned long long>(fixture.paths[0]), static_cast<unsigned long long>(fixture.paths[1]),
+                static_cast<unsigned long long>(fixture.paths[2]), static_cast<unsigned long long>(fixture.paths[3]));
 }
 
 struct World final : msm2host::World {
