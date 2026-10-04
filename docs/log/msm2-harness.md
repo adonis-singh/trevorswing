@@ -47,6 +47,33 @@
   handed to host-integration; no matched reference/READY. Original raw/native return
   failures remain useful in dated sections below and ignored per-owner handoff.
 
+## 2026-10-04 03:44 — Distinguish view inputs and retain pinned failures
+
+Untouched native2c61a80 takes the view-uniform destination in RCX, context in RDX,
+render object in R8 and optional view in R9. For positive projection dimensions,
+2c61e8f..2c61e9c copies R9's first64 bytes directly to uniform0..3f. The context
+view at RDX+650 separately supplies history, including subobject+530. Nine original
+instruction-byte checks pass; exact assembly and proof are in
+scratch/msm2-harness/native-view-writer{.asm,-proof.json}. This establishes consumed
+inputs, not the main displayed pass. Existing render_world captures context view
+only, and its QPC precedes same-label Follow on another thread. No nearest-eye,
+frame-shift or final-camera substitution; no new hook or renderer rerun.
+
+The owned PENDING exit-evidence row now distinguishes the earlier rendered pitch
+failure from594145003's later headless58-row camera pass. Frozen1064f4be6 retains
+all105 common motion/graph/camera CSV columns and native poses, velocity27/57 and
+path3/58 failures, max0.507m, plus all3 missing real video reference rows. No
+acceptance or numeric gate changed.
+
+Run14's newly completed Miles zip_fan and point_launch expose additional graph,
+Run and controller failures. Original counters/log hashes were handed to domain
+owners in d52d622/additional-failure-handoff.json without reruns. The latest
+6345/9442-job artifact audit has0 consistency errors,3097 pending jobs and all228
+once checks pending:5104 PASS/1079 EMPTY/118 FAIL/44 PART,13524248565 recognized
+checks/90648 mismatches. Immutable verifier1949743 and exact-pidfd completion
+watcher2114179 stay active. Physics requested future natural ordinary-contact
+1dc1f50 inputs; exact held layout/consumer handoff remains pending. No game take.
+
 ## 2026-10-04 01:20 — Capture and comparison timing fidelity
 
 Five completed new-nightly source videos have4456 packets/4456 paired-clock CSV rows, with
