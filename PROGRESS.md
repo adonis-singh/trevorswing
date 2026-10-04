@@ -2322,6 +2322,10 @@ two-map/cross-process/growth/lifetime/actual errors36979checks0,shared
 platform_file_test1/1PASS0.01s. Linux/Windows build positive; Windows
 positionedwrite explicitly unsupported,no seek/write replacement. Native
 session/fd-object/temp-file producers+live bootstrap still required.
+Physical memfd/close557a→bb54:actual wine-mapping/flags10/name/OSerrors and
+two sharedviews afterfdclose4108new/41087totalchecks0,old36979retained;
+sharedplatform_file_test1/1PASS. Native temporaryFile36650 parent/fallback
+and FD-object/runtime binding remain ambient/world-owned,not boot return.
 
 
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
