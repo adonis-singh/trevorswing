@@ -4707,3 +4707,15 @@ playable or Feel claim. Evidence docs/log/character-audio.md23:37 and
   relevant regression proof retained. World/ambient actualroot/link/startup
   binding remains required, no playable/boot-return promotion. Evidence
   docs/log/anim-blend.md and input-names/82463f33b/test.log.
+
+## 2026-10-04 23:42 — physics-runtime reached Model GPU allocation/cache
+
+Final18e21500c Linux/Windows+nativeportable2/2PASS0.84s; each40000 original
+31d26a0/31d34e0 roots/208000 whole-state/payload/order/result/fault checks0,
+225792000 bytes,141 nativeDIV. Live pool counts/descriptor callback mutations,
+lock failure/rawAL, budget wrapping/custom heap selection and fallbacks retained.
+First262cd cached marker failure fixed by original loop-index shift, old inputs
+unchanged/log saved. API/actual persistent layout delivered Renderer; lower
+31cf450/31d1c90/31d17a0 resource/lock services remain mandatory. No runtimeActor/
+GPU/Feel claim. Evidence scratch/physics-runtime/gpu-allocation/{build.json,
+allocation.log,runtime-contract.json}; docs/log/physics-runtime.md23:42.

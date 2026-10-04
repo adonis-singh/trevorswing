@@ -3105,3 +3105,60 @@ must be bound. Evidence `data/scratch/physics-runtime/resource-completion/
 {source.json,build.json,complete.json,completion.log,runtime-contract.json}`.
 No own jobs/game/input/GPU locks. Euphoria/explosion WIP preserved and
 player ragdoll OPEN; next work only a concretely reached provider failure.
+
+
+## 2026-10-04 23:42 — reached Model GPU allocation/cache parent
+
+Lead23:24/renderer23:22 transferred the CPU parent31d26a0 reached by native
+buffer realization2cd0b70 during actual BODY Model startup. New canonical
+`msm2/gpu_allocation.h` and `port/actor/gpu_allocation.cpp` expose
+AllocateGpuResource and its complete31d34e0 SelectPoolClass. Renderer retains
+native buffer/view lifecycle, descriptors, physical Vulkan resources and
+Msm2GraphicsResources; no direct storage allocation replaces pool policy.
+
+Entry order is owner, optional20B heap properties, heapFlags inR8,
+56B resource descriptor inR9, initialState in stack argument5, clear in6,
+explicit class in7 and options in8. The parent captures descriptor with
+clone Alignment0, preserves default/actual heap properties, invokes actual
+device vf25 allocationInfo for textures and consumes its returned pointer.
+Buffers use original width and64KiB alignment. Native unsigned rounding/DIV
+fault and wrapping budget arithmetic remain in order. The19 native class
+counts and pointer rows stay live in the actual owner; no fixture seed,
+empty-cache initialization or default provider is part of the API.
+
+Pool scan skips null/unsupported mode/class, compares actual live20B heap
+properties, and for mode1 tests clear/state/heap flags and original relevant
+descriptor fields. Capacity/alignment and allocator vf2(rawAL) follow native
+order; rejected callbacks can change descriptors and loop counts. A matched
+pool uses TryEnter or Enter according to options.bit0; failed try returnsNULL.
+31cf450 failure unlocks then returnsNULL without retrying or falling back.
+Cached success marks allocation+6a using pool loop index, not resource state.
+If no pool is admitted, native budget gates may change heap type1 to custom4
+with CPUPageProperty/MemoryPoolPreference1, then31d1c90 followed by31d17a0 only
+onNULL. Second child sees mutations to the local descriptor/heap from first.
+
+All lower children31cf450/31d1c90/31d17a0, device allocation-info/allocator
+queries, real locks and actual owner/cache initialization remain mandatory
+services. Proof controls these boundaries only; no actual Vulkan/loadedActor/
+playable/Feel claim. Source/signatures and persistent layouts are recorded in
+`data/scratch/physics-runtime/gpu-allocation/runtime-contract.json`.
+
+First published262cd2fa6 trial2 matched callback order/return but differed
+allocation marker. Original31d2aae shifts by loop R14d; corrected actual port,
+kept all fixture inputs/RNG and failed log/source pin. Updated288b72c45
+native/portable2PASS, then semantic ABI labels corrected without argument or
+behavior change. Final18e21500cb681aa45480ce009c5277432007081f Linux/Windows
+headcheck +shared2/2PASS0.84s. Each variant40000 original roots (16000 selector,
+24000 fullparent),208000 whole-state/payload/order/result/fault checks0,
+225792000 state bytes,21739 successful returns and141 native DIV faults. Two
+full original bodies guarded unchanged; paired boundary call counts include
+36000 info/49162 allocator queries/29568 pooled attempts/18150 placed and
+13698 committed fallback calls. Live count growth, original descriptor changes,
+nonzero rawAL/lock returns, inherited allocation marker bits and budget wrap
+cases compare. Full final source hashes/pin in build.json, results allocation.log;
+failed-cache-bit-262cd.{log,json} retained. No own jobs/game/input/GPU locks.
+
+The API removes this parent translation gap for Renderer binding. Normal lower
+allocation/resource services remain next required calls; defer any descendant
+until the integrated owner names it. Euphoria/explosion WIP preserved, player
+ragdoll OPEN.
