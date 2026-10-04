@@ -331,3 +331,11 @@ reader; common C++ LoadConduit remains reader-owner work. Native29d20a0 creates
 32 actual Conduit Sound Proxy actors/SoundSources, requiring actual actor
 factory. Native Sound response29cc9a0 located/complete-read, generic selector
 29cd590 partly read; runtime filter/response override execution remains open.
+
+Playback signature clarification: native2d51bf0 s20 and control2d53b40 R8
+are event-name C strings, not output flags. SourceEventEnv now names/types them
+constchar*eventName. Complete2d37b10 deliberately supplies a local empty name
+while preserving EventInitiator separately; no name inferred from the ID.
+Existing full caller oracle240k/960001checks0 native+portable includes exact
+nonnull/empty-name and ordered argument checks. Conduit Sound response supplies
+its authored148 name to the same native backend. Prior flag naming is superseded.

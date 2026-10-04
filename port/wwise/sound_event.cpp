@@ -208,9 +208,9 @@ SourceEventResult DispatchSourceEvent(SourceEventContext& context, const SourceS
     source = env.AcquireEventSource(event.locator,event.locatorName);
     acquired = true;
   }
-  uint8_t flag = 0;
+  const char emptyEventName[] = {0}; //native caller passes a local empty C string, not an output flag.
   if (event.action >= 1 && event.action <= 3) {
-    result.status = uint32_t(env.ControlEvent(event.action,source,id,flag,event.initiator,0,0xffff)) ^ 1;
+    result.status = uint32_t(env.ControlEvent(event.action,source,id,emptyEventName,event.initiator,0,0xffff)) ^ 1;
     return result;
   }
   if (event.action != 0 || id == 0) return result;
@@ -244,6 +244,6 @@ SourceEventResult DispatchSourceEvent(SourceEventContext& context, const SourceS
   }
   const uint64_t metadata = special ? 0x1274b991 : asset ? asset->identity : 0;
   const uint32_t flags = ((uint32_t(context.flags) & 0x20) << 6) | (uint32_t(postFlag) << 5);
-  return env.PostEvent(source,metadata,id,flag,event.initiator,callback,user,0xffff,flags);
+  return env.PostEvent(source,metadata,id,emptyEventName,event.initiator,callback,user,0xffff,flags);
 }
 }  // namespace msm2::audio

@@ -975,3 +975,22 @@ retained conduit-wwise-initial-fixture.log. Final logs conduit-wwise-{oracle,
 portable}.log. Actual native Sound response29cc9a0 complete read, not ported;
 Conduit generic event selector29cd590 generated but only initial and audio
 branches read. No audible/Feel claim.
+
+Conduit response10b7028e7 publishede22f373a02f1bb079bbfff2543794b6e3c85c43d
+Linux/WindowsPASS; sharedsound_event_oracle1/1PASS1660001/0 in1.64s,
+shared-conduit-wwise.log.
+
+## 2026-10-04 03:34 — Playback event-name contract
+
+Native2d51bf0 fifth argument and control2d53b40 third argument are constchar*
+event names, as their original guards/diagnostics show. Native2d37b10 passes
+a local one-byte empty C string, deliberately, alongside EventInitiator.
+Previous SourceEventEnv called this pointer an output flag byte and the fixture
+mutated it. Corrected owned API to constchar*eventName; caller preserves native
+empty string and all numerical arguments. Updated SAME source_event_oracle
+records actual name contents/nonnull+empty guard and removes invented output
+flag writes. Original caller remains unchanged and external backend controlled.
+Native+portable240k retained dispatches/345044 calls/22042 posts/16049 position
+queries/9140 removals/960001checks0, unchanged previous state/results/order.
+source-event-name-{oracle,portable}.log. Native backend itself still required;
+Conduit Sound29cc9a0 passes authored response148 event name, not an empty flag.

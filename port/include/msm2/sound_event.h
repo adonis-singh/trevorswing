@@ -110,9 +110,9 @@ struct SourceEventEnv {
   virtual const std::array<float, 3>* SourcePosition(uint32_t source) = 0; //2d4c6e0
   virtual void ClearSourceSwitches(uint32_t source) = 0; //2d38220
   virtual void DestroySource(uint32_t source) = 0; //2d4eff0
-  virtual bool ControlEvent(uint32_t action, uint32_t source, uint32_t event, uint8_t& flag,
+  virtual bool ControlEvent(uint32_t action, uint32_t source, uint32_t event, const char* eventName,
                             const char* initiator, float time, uint16_t token) = 0;
-  virtual SourceEventResult PostEvent(uint32_t source, uint64_t metadata, uint32_t event, uint8_t& flag,
+  virtual SourceEventResult PostEvent(uint32_t source, uint64_t metadata, uint32_t event, const char* eventName,
                                      const char* initiator, uint64_t callback, uint64_t user,
                                      uint16_t token, uint32_t flags) = 0; //2d51bf0
 };

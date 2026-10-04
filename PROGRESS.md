@@ -1297,6 +1297,16 @@ Conduit filter/Sound response execution and Player playback remain open.
 Evidence docs/log/character-audio.md, conduit-wwise-{oracle,portable}.log.
 No audible runtime/Feel claim.
 
+## 2026-10-04 03:34 — Audio playback name contract (character-audio)
+
+Corrected SourceEventEnv playback/control name pointer from output-byte flag
+to constchar*eventName using original backend guards/diagnostics. Native Sound
+caller deliberately supplies an empty C string; Conduit supplies authoredname.
+Existing original caller oracle240k retained dispatches/960001checks0 native
+and portable, including name contents/ordered arguments. No numeric changes;
+actual playback backend remains mandatory. source-event-name-*.log.
+Conduit WWise response e22f373a0 sharedsound-event1/1PASS1660001/0.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

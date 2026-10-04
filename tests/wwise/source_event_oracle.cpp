@@ -19,6 +19,7 @@ struct Call {
   uint32_t kind, source, event, flag, time, token, count;
   uint64_t metadata, callback, user;
   std::string name;
+  std::string eventName{};
   bool operator==(const Call&) const = default;
 };
 struct Tables {
@@ -39,6 +40,7 @@ struct Env : SourceEventEnv, SourceLocatorEnv {
   bool hero, positionAvailable, controlResult;
   std::array<float,3> position;
   std::vector<Call> calls;
+  size_t nameErrors=0;
   uint32_t ActorId() override { return actor; }
   bool IsHero(uint32_t id) override {
     calls.push_back({0,id,0,0,0,0,locators->count,0,0,0,{}}); return hero;
@@ -72,14 +74,16 @@ struct Env : SourceEventEnv, SourceLocatorEnv {
   void DestroySource(uint32_t source) override {
     calls.push_back({6,source,0,0,0,0,locators->count,0,0,0,{}});
   }
-  bool ControlEvent(uint32_t action,uint32_t source,uint32_t event,uint8_t& flag,const char* name,float time,uint16_t tok) override {
-    calls.push_back({7+action,source,event,flag,std::bit_cast<uint32_t>(time),tok,locators->count,0,0,0,name});
-    flag=0xf1; return controlResult;
+  bool ControlEvent(uint32_t action,uint32_t source,uint32_t event,const char* eventName,const char* name,float time,uint16_t tok) override {
+    nameErrors+=!eventName||(eventName&&eventName[0]);
+    Call call{7+action,source,event,0,std::bit_cast<uint32_t>(time),tok,locators->count,0,0,0,name};
+    call.eventName=eventName?eventName:"<null>";calls.push_back(call);return controlResult;
   }
-  SourceEventResult PostEvent(uint32_t source,uint64_t meta,uint32_t event,uint8_t& flag,const char* name,
+  SourceEventResult PostEvent(uint32_t source,uint64_t meta,uint32_t event,const char* eventName,const char* name,
                              uint64_t callback,uint64_t user,uint16_t tok,uint32_t flags) override {
-    calls.push_back({11,source,event,flag,flags,tok,locators->count,meta,callback,user,name});
-    flag=0x37; return {status,token};
+    nameErrors+=!eventName||(eventName&&eventName[0]);
+    Call call{11,source,event,0,flags,tok,locators->count,meta,callback,user,name};
+    call.eventName=eventName?eventName:"<null>";calls.push_back(call);return {status,token};
   }
 };
 Env* nativeEnv;
@@ -109,11 +113,11 @@ MSABI void Clear(void* component,uint32_t source) { badBoundary += component!=na
 MSABI void Destroy(void* manager,uint32_t source) {
   badBoundary += uint64_t(manager)!=nativeBase+0xc0de040; Sync();nativeEnv->DestroySource(source);
 }
-MSABI bool Pause(uint32_t s,uint32_t e,uint8_t* f,const char* n,float t,uint16_t tok) { Sync();return nativeEnv->ControlEvent(1,s,e,*f,n,t,tok); }
-MSABI bool Resume(uint32_t s,uint32_t e,uint8_t* f,const char* n,float t,uint16_t tok) { Sync();return nativeEnv->ControlEvent(2,s,e,*f,n,t,tok); }
-MSABI bool Stop(uint32_t s,uint32_t e,uint8_t* f,const char* n,float t,uint16_t tok) { Sync();return nativeEnv->ControlEvent(3,s,e,*f,n,t,tok); }
-MSABI void* Post(void* out,uint32_t s,uint64_t meta,uint32_t e,uint8_t* f,const char* name,uint64_t cb,uint64_t u,uint16_t tok,uint32_t flags) {
-  Sync();const auto result=nativeEnv->PostEvent(s,meta,e,*f,name,cb,u,tok,flags);
+MSABI bool Pause(uint32_t s,uint32_t e,const char* eventName,const char* n,float t,uint16_t tok) { Sync();return nativeEnv->ControlEvent(1,s,e,eventName,n,t,tok); }
+MSABI bool Resume(uint32_t s,uint32_t e,const char* eventName,const char* n,float t,uint16_t tok) { Sync();return nativeEnv->ControlEvent(2,s,e,eventName,n,t,tok); }
+MSABI bool Stop(uint32_t s,uint32_t e,const char* eventName,const char* n,float t,uint16_t tok) { Sync();return nativeEnv->ControlEvent(3,s,e,eventName,n,t,tok); }
+MSABI void* Post(void* out,uint32_t s,uint64_t meta,uint32_t e,const char* eventName,const char* name,uint64_t cb,uint64_t u,uint16_t tok,uint32_t flags) {
+  Sync();const auto result=nativeEnv->PostEvent(s,meta,e,eventName,name,cb,u,tok,flags);
   Put(out,0,result.status); Put(out,4,result.token);Put(out,6,uint16_t(0x8193)); return out;
 }
 }
@@ -232,7 +236,7 @@ int main() {
         Put(b.data(),0x154,sb.count);Put(b.data(),0x18c,sharedSlot);
         check(result==output.data() && output[0]==actual.status && uint16_t(output[1])==actual.token && output[2]==0x99aabbcc && output[3]==0xddeeff00,n,step,"return/status/token/guards");
         check(a==b,n,step,"complete component/locator rows/guards");
-        check(na.calls==nb.calls,n,step,"ordered native services");
+        check(na.calls==nb.calls&&!na.nameErrors&&!nb.nameErrors,n,step,"ordered native services/empty event-name C string");
         check(nativeEvent==beforeEvent && tables.metadata==beforeMetadata && tables.nativeRows==beforeRows && tables.nativeAssets==beforeAssets,n,step,"event/metadata immutability");
         calls+=na.calls.size();for(const auto& c:na.calls){posts+=c.kind==11;positions+=c.kind==4;removals+=c.kind==6;}
       }
