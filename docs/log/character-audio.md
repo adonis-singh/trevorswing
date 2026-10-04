@@ -1054,3 +1054,35 @@ build. conduit-cache-{oracle,portable}.log.
 Previous Conduit Sound f46ccabee published 1d470c75fd710616bc4d28061ed8f6f52055afc9
 Linux/Windows PASS; shared sound_event_oracle and source_event_oracle 2/2 PASS
 in 2.63s, shared-conduit-sound.log. Positioned Player and Conduit selectors remain open.
+
+
+## 2026-10-04 04:09 — Native source RTPC backend to command writer
+
+Complete SetSourceRtpc (original 2d53300) and policy query 2d32f90 now use the
+checked source pool and Wwise QueueRtpcValue writer, rather than leaving the
+lower set-parameter boundary unanswered. Actual runtime flags/log level, installed
+metadata and interpolation-name table, live SourcePool and initialized command
+state are borrowed. A missing name is rejected before the native bit20 bypass;
+an empty name is accepted. Source lookup occurs before metadata flag20 validation.
+Missing source/ID diagnostics and verbosity gates preserve the original order.
+Fade seconds multiply by1000, native roundf then CVTT signed integer bits; only
+curve1 maps to5, all others4. Commands use the actual live SourceRecord address,
+playing0 and bypass0; only writer status1 succeeds. Diagnostics and reservation
+remain mandatory services, and normal audio-thread consumption is still open.
+
+Extended the existing wwise_command_oracle, retaining original backend, metadata
+binary search, pool lookup and full RTPC command writer. Only external diagnostics
+and actual queue reservation are controlled. Native+portable120000 retained calls
+/480001 added status, whole command/counters/state, ordered diagnostic/reservation,
+source-slot-metadata guards and coverage checks each pass. 2665 posts use2665
+actual SourceRecord keys;45759 diagnostics/53427 native suppressed calls. Covers
+raw float values, fade rounding/overflow/nonfinite/negative/signedzero, duplicate
+policy IDs, byte/flag aliases, pending source generations, empty/null names,
+unknown IDs, readiness, current-queue changes and diagnostic mutation. Existing
+command suite3720002 checks0 retained;combined4200003 checks0 each. Portable
+run includes the actual command.cpp unit. Logs source-rtpc-{oracle,portable}.log.
+
+Conduit cache bff875992 published315757b059ab2678844ec4aea8cf480950fc2839
+Linux/Windows/sharedsound-event1/1PASS2260003/0 (1.74s), shared-conduit-cache.log.
+Actual scene/actor/source creation, native registry/thread, subscriptions and
+positioned PCM remain open. No audible runtime or Feel claim.

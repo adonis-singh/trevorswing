@@ -1331,6 +1331,17 @@ Conduit Sound shared 1d470c75f Linux/Windows and 2/2 audio CTest PASS.
 Evidence conduit-cache-{oracle,portable}.log and docs/log/character-audio.md.
 No audible Player or Conduit selector claim.
 
+## 2026-10-04 04:09 — Native source RTPC command binding (character-audio)
+
+Complete2d53300+2d32f90 now bind checked source lookup and RTPC command writer
+with actual SourceRecord pointer keys, native policy/name gates and fade conversion.
+Runtime flags/metadata/source pool/queue and diagnostic/reservation services required.
+Original full backend+lookup+pool+writer native+portable120k calls/480001 checks0,
+2665 actual source keys/45759 diagnostics/53427 suppressed; combined command
+4200003 checks0 each. Logs source-rtpc-{oracle,portable}.log.
+Conduit cache315757b05 sharedsound-event1/1PASS2260003/0,Linux/WindowsPASS.
+Actual actor/registry/subscription/thread and positioned PCM remain open.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

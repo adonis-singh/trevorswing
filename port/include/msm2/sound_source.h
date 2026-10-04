@@ -4,6 +4,7 @@
 #include <array>
 #include <span>
 
+namespace msm2::wwise { struct AudioCommandState; struct AudioCommandEnv; }
 namespace msm2::audio {
 
 uint32_t NameHash(const char* name);  // 0x307b760; native C-locale tolower then FNV1, null/empty=>0
@@ -76,5 +77,27 @@ uint32_t AcquireLocator(SourceLocators&, uint32_t locator, SourceLocatorEnv&);
 void InitializeCachedSwitches(const SoundSource&, uint32_t source, const char* ownerName, SourceSwitchEnv&);
 void InitializeCachedParameters(const SoundSource&, uint32_t source, const char* ownerName, SourceParameterEnv&);
 void ClearCachedSwitches(const SoundSource&, uint32_t source, const char* ownerName, SourceSwitchEnv&); //2d38220
+
+struct SourcePool;
+struct SourceRtpcContext {
+  uint8_t& flags; //actual9f6a5c0, bit20 suppresses backend work after name validation
+  int32_t& logLevel; //actual9f6a5c4
+  const std::byte*& metadata; //actual9f6aed8->metadata; native policy rows50/count3a
+  std::span<const char* const> curveNames; //actual9f73fb8 diagnostic name table
+  SourcePool& sources;
+  wwise::AudioCommandState& commands;
+};
+enum class SourceRtpcDiagnosticKind { MissingName, InvalidSource, InvalidId, Set };
+struct SourceRtpcDiagnostic {
+  SourceRtpcDiagnosticKind kind;
+  uint32_t source,id;float value,time;uint32_t curve;
+  const char* name;const char* context;const char* sourceName=nullptr;const char* curveName=nullptr;
+};
+struct SourceRtpcDiagnosticEnv {
+  virtual void Diagnostic(const SourceRtpcDiagnostic&) = 0; //actual2d2d430/2d2f1a0 diagnostics
+};
+//Complete2d53300 plus2d32f90 policy query, checked source pool and4d63b20 writer; actual SourceRecord address is key.
+bool SetSourceRtpc(uint32_t source,uint32_t id,float value,const char* name,const char* context,
+                   float time,uint32_t curve,SourceRtpcContext&,SourceRtpcDiagnosticEnv&,wwise::AudioCommandEnv&);
 
 }  // namespace msm2::audio

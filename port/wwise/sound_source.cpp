@@ -1,5 +1,11 @@
 #include "msm2/sound_source.h"
+#include "msm2/source_pool.h"
+#include "msm2/wwise_command.h"
+#include "event_search.h"
 #include <atomic>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
 #include "tse/simd.h"
 
 namespace msm2::audio {
@@ -86,5 +92,39 @@ void SetSwitch(SoundSource& s, uint32_t group, uint32_t value, const char* group
   }
   for (uint32_t i = 0; i < s.sources.size(); ++i)
     env.SetSwitchSource(s.sources[i], group, value, groupName, valueName, context);
+}
+namespace {
+template<class T> T RtpcValue(const void* p,size_t offset) {
+  T result;std::memcpy(&result,static_cast<const std::byte*>(p)+offset,sizeof result);return result;
+}
+bool KnownRtpc(const std::byte* metadata,uint32_t id) {
+  if(!metadata)return false;
+  const auto* rows=RtpcValue<const uint8_t*>(metadata,0x50);
+  const auto index=FindEventKey(rows,RtpcValue<uint16_t>(metadata,0x3a),16,id);
+  return index>=0&&(RtpcValue<uint16_t>(rows,size_t(index)*16+6)&0x20);
+}
+}
+bool SetSourceRtpc(uint32_t handle,uint32_t id,float value,const char* name,const char* context,
+                   float time,uint32_t curve,SourceRtpcContext& runtime,
+                   SourceRtpcDiagnosticEnv& diagnostics,wwise::AudioCommandEnv& commands) {
+  SourceRtpcDiagnostic detail{SourceRtpcDiagnosticKind::MissingName,handle,id,value,time,curve,name,context};
+  if(!name) {diagnostics.Diagnostic(detail);return false;}
+  if(runtime.flags&0x20)return true;
+  auto* source=FindPoolSource(runtime.sources,handle);
+  if(!KnownRtpc(runtime.metadata,id)) {
+    if(runtime.logLevel>=1) {detail.kind=SourceRtpcDiagnosticKind::InvalidId;diagnostics.Diagnostic(detail);}
+    return false;
+  }
+  if(!source) {detail.kind=SourceRtpcDiagnosticKind::InvalidSource;diagnostics.Diagnostic(detail);return false;}
+  const auto milliseconds=uint32_t(simd::cvttss_si32(simd::set_ss(std::round(simd::mul_ss(time,1000.0f)))));
+  const uint32_t interpolation=curve==1?5:4;
+  if(runtime.logLevel>=2) {
+    if(curve>=runtime.curveNames.size())throw std::invalid_argument("native RTPC diagnostic curve name is unavailable");
+    detail.kind=SourceRtpcDiagnosticKind::Set;
+    detail.sourceName=RtpcValue<const char*>(source->bytes.data(),0x40);
+    detail.curveName=runtime.curveNames[curve];
+    diagnostics.Diagnostic(detail);
+  }
+  return wwise::QueueRtpcValue(runtime.commands,id,value,uint64_t(source),0,milliseconds,interpolation,0,commands)==1;
 }
 }  // namespace msm2::audio

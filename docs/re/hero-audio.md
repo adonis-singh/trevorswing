@@ -366,3 +366,14 @@ source bit0 follows component260 and source1c updates the cached generation hand
 The native actor/config/registry/type/factory/DDL/locator services are required.
 Native+portable 100000 retained cases / 300001 full-state/order/boundary checks0
 include 34434 fast cached returns and 1517 failed factory lifetimes.
+
+
+Lower RTPC backend 2d53300 now calls the checked source-pool and Wwise writer
+ports. It validates the name before bit20 suppression, resolves the source before
+sorted16B metadata flags20, and retains native diagnostics/read order. Fade uses
+roundf(seconds*1000) then signed CVTT bits; curve1 becomes5, others4. Actual
+SourceRecord pointer is the Wwise key, not actorID68. Original backend+policy+pool+
+writer oracle120000 calls/480001 checks0 in each SIMD mode, including2665 exact
+source keys; current command suite combined4200003/0. Runtime metadata, source
+allocations, queue/readiness, diagnostics, reservation and normal consumer are
+required. Source reset/switch/state/trigger backends are not claimed by this port.

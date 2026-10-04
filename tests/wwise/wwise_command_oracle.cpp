@@ -1,5 +1,8 @@
 //Complete original command writers/size getters; only actual queue reservation is controlled.
 #include "msm2/wwise_command.h"
+#include "msm2/sound_source.h"
+#include "msm2/source_pool.h"
+#include <string>
 #include "oracle.h"
 #include "tse/simd.h"
 #include <array>
@@ -246,6 +249,47 @@ MSABI void DrainFree(uint32_t pool,void* object) {drainEnv.Free(pool,object);}
 MSABI void Cookie(uint8_t* cookie) {drainEnv.ReleaseCookie(cookie);}
 MSABI void HistoryCallback(uint8_t* payload,uint32_t bytes,uint8_t* state) {
   drainEnv.HistoryCallback(drainEnv.callback,payload,bytes,state);
+}
+struct SourceRtpcCall {
+  msm2::audio::SourceRtpcDiagnosticKind kind;
+  uint32_t source,id,curve;
+  uint64_t value,time,sourceName,curveName;
+  std::string name,context;
+  bool operator==(const SourceRtpcCall&) const = default;
+};
+struct SourceRtpcEnv : msm2::audio::SourceRtpcDiagnosticEnv {
+  std::vector<SourceRtpcCall> calls;
+  uint32_t handle=0,id=0,curve=0;
+  float value=0,time=0;
+  uint8_t* flags=nullptr;int32_t* logLevel=nullptr;
+  AudioCommandState* commands=nullptr;
+  bool native=false;
+  uint32_t mutation=0;
+  void Diagnostic(const msm2::audio::SourceRtpcDiagnostic& d) override {
+    calls.push_back({d.kind,d.source,d.id,d.curve,std::bit_cast<uint64_t>(double(d.value)),std::bit_cast<uint64_t>(double(d.time)),
+      uint64_t(d.sourceName),uint64_t(d.curveName),d.name?d.name:"<null>",d.context?d.context:"<null>"});
+    if(mutation&1)*flags^=0x20;
+    if(mutation&2)*logLevel^=3;
+    if(mutation&4) {
+      commands->ready^=1;
+      if(native)env.oracle->exe.ref<uint8_t>(0xc2e9c5c)=commands->ready;
+    }
+  }
+} sourceRtpcEnv;
+MSABI void SourceRtpcWarning(const char*,uint32_t line,const char*,const char* context,uint64_t a,uint64_t b,uint64_t c) {
+  using namespace msm2::audio;
+  SourceRtpcDiagnostic d{SourceRtpcDiagnosticKind::MissingName,sourceRtpcEnv.handle,sourceRtpcEnv.id,
+    sourceRtpcEnv.value,sourceRtpcEnv.time,sourceRtpcEnv.curve,nullptr,context};
+  if(line==0x52c) {d.id=uint32_t(a);d.value=float(std::bit_cast<double>(b));d.time=float(std::bit_cast<double>(c));}
+  else if(line==0x54d) {d.kind=SourceRtpcDiagnosticKind::InvalidSource;d.name=reinterpret_cast<const char*>(a);d.source=uint32_t(b);}
+  else if(line==0x553) {d.kind=SourceRtpcDiagnosticKind::InvalidId;d.name=reinterpret_cast<const char*>(a);d.id=uint32_t(b);}
+  else std::abort();
+  sourceRtpcEnv.Diagnostic(d);
+}
+MSABI void SourceRtpcSetLog(const char*,const char* context,const char* name,double value,double time,const char* source,const char* curve) {
+  using namespace msm2::audio;
+  SourceRtpcDiagnostic d{SourceRtpcDiagnosticKind::Set,sourceRtpcEnv.handle,sourceRtpcEnv.id,float(value),float(time),sourceRtpcEnv.curve,name,context,source,curve};
+  sourceRtpcEnv.Diagnostic(d);
 }
 }
 int main() {
@@ -625,5 +669,86 @@ int main() {
   }
   std::printf("command-discard:%zu cases/%zu records/%zu wraps/%zu callbacks/%zu cookies/%zu cancels/%zu payload frees;%zu checks/%zu mismatches\n",
               drainCases,drainRecords,drainWraps,callbacks,cookies,cancels,payloadFrees,checks,bad);
+  o.exe.patch_jump(0x4d85e40,(const void*)&Reserve);
+  o.exe.patch_jump(0x2d2d430,(const void*)&SourceRtpcWarning);
+  o.exe.patch_jump(0x2d2f1a0,(const void*)&SourceRtpcSetLog);
+  const auto sourceRtpc=o.fn<MSABI bool (*)(uint32_t,uint32_t,float,const char*,const char*,float,uint32_t)>(0x2d53300);
+  std::array<msm2::audio::SourceRecord,8> sources;
+  std::array<msm2::audio::SourceSlot,8> sourceSlots;
+  msm2::audio::SourcePool sourcePool{sources,sourceSlots,nullptr,8,{},0,0,{}};
+  o.exe.ref<msm2::audio::SourceSlot*>(0xc0de080)=sourceSlots.data();o.exe.ref<uint32_t>(0xc0de074)=sourceSlots.size();
+  alignas(8) std::array<uint8_t,0x68> metadata;
+  std::array<std::array<uint8_t,16>,16> policies;
+  const char* curveNames[]={"Linear","Exponential","Sine","Logarithmic","unknown4","unknown5","unknown6","unknown7"};
+  for(unsigned i=0;i<std::size(curveNames);++i)o.exe.ref<const char*>(0x9f73fb8+i*8)=curveNames[i];
+  size_t backendPosts=0,backendLogs=0,backendSkip=0,sourceKeys=0,backendAliases=0;
+  constexpr uint32_t fadeBits[]={0,0x80000000,1,0x80000001,0x3a03126f,0xba03126f,0x3a449ba6,0xba449ba6,
+    0x3f800000,0xbf800000,0x7f800000,0xff800000,0x7fc23456,0x7fa34567,0x49ffffff,0xc9ffffff};
+  for(unsigned n=0;n<120000;++n) {
+    simd::setcsr(n<60000?0x1f80:0x9fc0);
+    for(auto& record:sources)for(auto& b:record.bytes)b=uint8_t(rng());
+    for(auto& b:metadata)b=uint8_t(rng());
+    for(auto& row:policies)for(auto& b:row)b=uint8_t(rng());
+    for(unsigned i=0;i<sources.size();++i) {
+      Store(sources[i].bytes.data(),0x40,curveNames[i]);
+      sourceSlots[i].source=&sources[i];sourceSlots[i].index=uint16_t(i);sourceSlots[i].generation=uint16_t(1+rng()%0x7fff);
+      sourceSlots[i].reserved=uint32_t(rng());
+      Store(policies[i*2].data(),0,uint32_t(i));Store(policies[i*2+1].data(),0,uint32_t(i));
+      Store(policies[i*2].data(),6,uint16_t(rng()));Store(policies[i*2+1].data(),6,uint16_t(rng()));
+    }
+    uint32_t handle=(uint32_t(sourceSlots[n%8].generation)<<16)|(n%8);
+    switch(n%7) {case 0:handle=0;break;case 1:handle=0x8001;break;case 2:handle^=0x10000;break;case 3:handle|=0x80000000;break;default:break;}
+    if(n%11==0)sourceSlots[n%8].generation|=0x8000;
+    const uint32_t id=rng()%10,curve=rng()%8;
+    const float value=std::bit_cast<float>(n%3?values[rng()%std::size(values)]:uint32_t(rng()));
+    const float time=std::bit_cast<float>(n%3?fadeBits[rng()%std::size(fadeBits)]:uint32_t(rng()));
+    const char* name=n%9==0?nullptr:n%5==0?"":"LandVelocity";
+    const char* context=n%13==0?nullptr:"Conduit RTPC";
+    auto* rows=policies.data();
+    if(n%17==0)rows=reinterpret_cast<std::array<uint8_t,16>*>(sources.data()),++backendAliases;
+    Store(metadata.data(),0x50,rows);Store(metadata.data(),0x3a,uint16_t(n%17==0?0:rng()%17));
+    const auto* metadataPointer=n%9==0?nullptr:reinterpret_cast<const std::byte*>(metadata.data());
+    o.exe.ref<const std::byte*>(0x9f6aed8)=metadataPointer;
+    auto& flags=o.exe.ref<uint8_t>(0x9f6a5c0);auto& level=o.exe.ref<int32_t>(0x9f6a5c4);
+    flags=uint8_t(rng());level=int32_t(rng()%5)-1;
+    AudioCommandState state{uint8_t(rng()%3),env.queues[0].data(),reinterpret_cast<int32_t*>(env.queues[0].data()+0xb4)};
+    env.state=&state;env.replace=n%11==0;env.alias=n%13==0;
+    for(auto& b:env.record)b=uint8_t(rng());
+    for(auto& queue:env.queues)for(auto& b:queue)b=uint8_t(rng());
+    const auto beforeRecord=env.record;const auto beforeQueues=env.queues;const auto beforeState=state;
+    const auto beforeSources=sources;const auto beforeSlots=sourceSlots;const auto beforeMetadata=metadata;const auto beforeRows=policies;
+    const auto beforeFlags=flags;const auto beforeLevel=level;
+    sourceRtpcEnv.handle=handle;sourceRtpcEnv.id=id;sourceRtpcEnv.curve=curve;sourceRtpcEnv.value=value;sourceRtpcEnv.time=time;
+    sourceRtpcEnv.flags=&flags;sourceRtpcEnv.logLevel=&level;sourceRtpcEnv.commands=&state;sourceRtpcEnv.mutation=rng()%8;
+    sourceRtpcEnv.native=true;sourceRtpcEnv.calls.clear();env.calls.clear();env.native=true;
+    o.exe.ref<uint8_t>(0xc2e9c5c)=state.ready;o.exe.ref<const void*>(0xc2e9cf8)=state.queue;
+    const bool expected=sourceRtpc(handle,id,value,name,context,time,curve);
+    const auto expectedRecord=env.record;const auto expectedQueues=env.queues;const auto expectedState=state;
+    const auto expectedCalls=env.calls;const auto expectedLogs=sourceRtpcEnv.calls;
+    const auto expectedFlags=flags;const auto expectedLevel=level;
+    env.record=beforeRecord;env.queues=beforeQueues;state=beforeState;flags=beforeFlags;level=beforeLevel;
+    env.calls.clear();env.native=false;sourceRtpcEnv.calls.clear();sourceRtpcEnv.native=false;
+    msm2::audio::SourceRtpcContext runtime{flags,level,o.exe.ref<const std::byte*>(0x9f6aed8),curveNames,sourcePool,state};
+    const bool actual=msm2::audio::SetSourceRtpc(handle,id,value,name,context,time,curve,runtime,sourceRtpcEnv,env);
+    check(actual==expected,n,"source RTPC status/policy/name/skip gates");
+    check(env.record==expectedRecord&&env.queues==expectedQueues&&state.queue==expectedState.queue&&state.ready==expectedState.ready&&
+      state.pendingWrites==expectedState.pendingWrites&&flags==expectedFlags&&level==expectedLevel,n,"source RTPC entire command/counters/current queue/state");
+    check(env.calls==expectedCalls&&sourceRtpcEnv.calls==expectedLogs,n,"source RTPC diagnostic and reservation args/order");
+    check(std::memcmp(sources.data(),beforeSources.data(),sizeof sources)==0&&std::memcmp(sourceSlots.data(),beforeSlots.data(),sizeof sourceSlots)==0&&
+      metadata==beforeMetadata&&policies==beforeRows,n,"source RTPC actual borrowed source/slot/metadata/guards unchanged");
+    backendPosts+=!expectedCalls.empty();backendLogs+=expectedLogs.size();backendSkip+=name&&(beforeFlags&0x20);
+    if(!expectedCalls.empty()) {
+      const auto& call=expectedCalls.back();
+      const auto* record=env.alias?expectedQueues[0].data()+0xa0:expectedRecord.data()+8;
+      const uint64_t key=Load<uint64_t>(record,call.kind==10?8:4);
+      bool actualKey=false;for(auto& source:sources)actualKey|=key==uint64_t(&source);
+      sourceKeys+=actualKey;
+    }
+  }
+  check(backendPosts>1000&&backendLogs>10000&&backendSkip>10000&&sourceKeys==backendPosts&&backendAliases>1000,
+    0,"source RTPC actual SourceRecord key and branch coverage");
+  simd::setcsr(0x1f80);
+  std::printf("source-rtpc:120000 retained calls/%zu posts/%zu diagnostics/%zu suppressed/%zu actual source keys/%zu aliases;480001 added checks/%zu combined checks/%zu mismatches\n",
+    backendPosts,backendLogs,backendSkip,sourceKeys,backendAliases,checks,bad);
   return bad?1:0;
 }
