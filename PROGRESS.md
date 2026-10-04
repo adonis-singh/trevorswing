@@ -1851,6 +1851,14 @@ Shared11037351e wholegraphless2ae8f20 caller200k/1.2M state-cache-result0
 native+portable;11765 post-raster rereads,12212 nativeextra-clears,168416Fx/
 219372skip cases;entry103.2M/Fx-clear38.4M0 and2 pre-service guards.
 Actual2adfea0/3133b60 andFx body unpatched;services/frame producers required.
+Shared1fd6f8c7c fur b1 parent composition200k/12.4M storage/source/order0
+native+portable;25k original type2 clears and25k type5 source writes.
+Resolved collector2b4961e..49902 composes original parameters+LoD:50k branches/
+29,243,748 arena/cursor/queue/source checks0 each;43,748 queues/49,576 overflow
+calls/1,888 null overrides/12,500 template aliases across4FTZ/DAZ modes.
+Override subset ID is the separate resource descriptor,not LoD ModelSubsetData.
+Three fixture failures/firstlogs retained;actual2b45460 parent packet/Actor/
+overflow and queue ownership remain required. No unchanged GPU rerun/no Feel.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
