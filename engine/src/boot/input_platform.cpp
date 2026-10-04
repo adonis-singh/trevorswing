@@ -1,0 +1,35 @@
+#include "input_platform.h"
+#include <bit>
+#include <cstdio>
+#include <cstdlib>
+#include <utility>
+
+namespace tse::boot {
+InputSyncServices inputSyncPlatformServices(PlatformFile& file,
+    std::function<int32_t(uint32_t,uint32_t)> allocateFsync,
+    std::function<void(uint32_t)> freeFsync){
+    return {
+        [](std::string_view name){return std::getenv(name.data());},
+        // Installed Linux strtol is signed64; use the same width on LLP64 too.
+        [](const char* value,int32_t base){return int64_t(std::strtoll(value,nullptr,base));},
+        [&](std::string_view path,uint32_t flags){return file.openDevice(path.data(),flags).fd;},
+        [](std::string_view message){std::fwrite(message.data(),1,message.size(),stderr);},
+        [&]{file.probeFutexWait();},[&]{return file.errorNumber();},
+        [&](int32_t fd,uint32_t request,const std::array<uint32_t,2>& packet){return file.ioctlEvent(fd,request,packet).fd;},
+        std::move(allocateFsync),std::move(freeFsync)
+    };
+}
+InputFdEventServices inputFdPlatformServices(PlatformFile& file){
+    return {
+        [&](int32_t poll,uint32_t operation,int32_t fd,const std::array<uint32_t,3>& packet){
+            return int32_t(file.controlPoll(poll,std::bit_cast<int32_t>(operation),fd,packet).value);
+        },[&]{return file.errorNumber();},
+        [](std::string_view name){std::perror(name.data());},
+        [&](int32_t fd){file.closeDescriptor(fd);}
+    };
+}
+void bindInputKernelPlatform(InputKernelObjectServices& services,PlatformFile& file){
+    services.createPoll=[&](int32_t size){return file.createPoll(size).fd;};
+    services.close=[&](int32_t fd){file.closeDescriptor(fd);};
+}
+}
