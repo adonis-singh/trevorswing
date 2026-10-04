@@ -27,10 +27,11 @@ VkFormat textureFormat(uint32_t format) {
     }
 }
 void reference(Programs& gpu,Msm2Mesh& mesh,const FurGpu& material,const Msm2FurGpu& batch,
-               const Msm2FurState& state,HeroFrame& frame,Programs::Targets& targets,uint32_t index) {
+               const Msm2FurState& state,HeroFrame& frame,Programs::Targets& targets,uint32_t index,uint32_t objectIndex) {
     using K=Programs::BufferKind;
     auto resources=frame.globals;
-    std::vector<uint32_t> draw{0,0,index<<18,0,0,0,0,0},model(20),constants(16);
+    // Independent full-opacity native packet, including a nonzero scene identity.
+    std::vector<uint32_t> draw{0,objectIndex,index<<18,0x10001000,0,0,0,0},model(20),constants(16);
     std::copy(batch.model.begin(),batch.model.end(),model.begin());
     std::copy(batch.material.begin(),batch.material.end(),constants.begin());
     resources.buffers.insert(resources.buffers.end(),{{{0,1},K::Uniform,&draw},{{0,4},K::Uniform,&model},
@@ -185,6 +186,8 @@ int main(int argc,char** argv) {
         Msm2HeroObject object{{},identity};msm2InitSceneObject(object.placed,identity);object.placed[0xa0]=1;
         const auto scene=msm2HeroScene(hero,{&object,1},Msm2MaterialSettings::Defaults(),dither);
         HeroFrame frame{w,h,{},scene.materials,scene.objects,scene.dynamics,{}};frame.reversedDepth=true;
+        frame.objects.insert(frame.objects.end(),scene.objects.begin(),scene.objects.end());
+        frame.dynamics.insert(frame.dynamics.end(),scene.dynamics.begin(),scene.dynamics.end());
         std::array<float,3> low{1e9,1e9,1e9},high{-1e9,-1e9,-1e9};
         for(size_t v=0;v<input.verts.size()/16;++v)for(size_t c=0;c<3;++c) {
             int16_t packed;std::memcpy(&packed,input.verts.data()+16*v+2*c,2);const float p=packed*input.positionScale;
@@ -224,10 +227,17 @@ int main(int argc,char** argv) {
             // Native default material is double-sided; alternate the actual selector's force input.
             std::array<uint8_t,0x100> placedMaterial{};placedMaterial[0x60]=uint8_t(f&1);
             const auto state=msm2FurState(entry,placedMaterial,f==2);
+            put(placedMaterial,0x6c,uint16_t(input.material));put(placedMaterial,0x70,1.f);
+            std::array<uint8_t,0x80> placedSubset{};
+            std::array<uint32_t,4> prefix{};
+            const Msm2DrawPrefixInput prefixInput{placedMaterial,placedSubset,{},f&1,0,{1,1,0,0}};
+            msm2DrawPrefix({reinterpret_cast<uint8_t*>(prefix.data()),sizeof prefix},prefixInput);
+            if(prefix!=std::array<uint32_t,4>{0,f&1,uint32_t(input.material)<<18,0x10001000})
+                throw std::runtime_error("native full-opacity draw packet composition differs");
             const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);
             gpu.clearTargets(*actual,true,0,37);skinHeroMesh(gpu,skin,mesh,frame.skinMatrices[0],false,&resident.parts[0].meshes[meshIndex]);
             HeroTargets targetGpu{{},{},actual.get()};
-            if(drawHeroFurMesh(gpu,mesh,fur,batch,state,frame,targetGpu,input.material,0,&resident.parts[0].meshes[meshIndex])!=1)
+            if(drawHeroFurMesh(gpu,mesh,fur,batch,state,prefix,frame,targetGpu,&resident.parts[0].meshes[meshIndex])!=1)
                 throw std::runtime_error("resident native fur draw omitted");
             auto retained=gpu.endBatch();context.submitWait(cb);retained.reset();
             if(gpu.stats().imageUploads!=before.imageUploads || gpu.stats().imageReadbacks!=before.imageReadbacks || gpu.stats().submissions!=before.submissions)
@@ -243,7 +253,7 @@ int main(int argc,char** argv) {
                     for(size_t u=0;u<2;++u) {const size_t stride=input.uv[u].size()/(input.verts.size()/16);
                         std::copy_n(input.uv[u].begin()+vertex*stride,stride,expanded.uv[u].begin()+i*stride);}
                 }
-                Msm2Mesh packed(expanded);reference(gpu,packed,fur,batch,state,frame,*expected,input.material);
+                Msm2Mesh packed(expanded);reference(gpu,packed,fur,batch,state,frame,*expected,input.material,f&1);
             }
             gpu.endBatch();HeroTargets a,b;gpu.readTargets(*actual,a.colour,a.depth);gpu.readTargets(*expected,b.colour,b.depth);
             size_t diff=0,covered=0;for(size_t t=0;t<5;++t)for(size_t word=0;word<a.colour[t].size();++word)++checks,diff+=a.colour[t][word]!=b.colour[t][word];
@@ -257,11 +267,20 @@ int main(int argc,char** argv) {
                         extent,frames,casterChecks,casterGuards,argc>1?argv[1]:"");
             if(f==0) {
                 auto reject=[&](auto change) {auto invalid=batch;auto invalidState=state;auto invalidFrame=frame;HeroTargets destination{{},{},actual.get()};change(invalid,invalidState,invalidFrame,destination);
-                    bool threw=false;try{drawHeroFurMesh(gpu,mesh,fur,invalid,invalidState,invalidFrame,destination,input.material);}catch(const std::invalid_argument&){threw=true;}
+                    bool threw=false;try{drawHeroFurMesh(gpu,mesh,fur,invalid,invalidState,prefix,invalidFrame,destination);}catch(const std::invalid_argument&){threw=true;}
                     if(!threw)throw std::runtime_error("fur unsupported input accepted");++guards;};
                 reject([](auto& b,auto&,auto&,auto&){b.instances=-1;});reject([](auto& b,auto&,auto&,auto&){b.instances=int64_t(UINT32_MAX)+1;});
                 reject([](auto&,auto& s,auto&,auto&){s.raster=4;});reject([](auto&,auto& s,auto&,auto&){s.depth=1;});
                 reject([](auto&,auto&,auto& f,auto&){f.reversedDepth=false;});reject([](auto&,auto&,auto&,auto& t){t.resident=nullptr;});
+                for(size_t missing=0;missing<3;++missing) {
+                    auto invalid=prefix;
+                    if(missing==0)invalid[2]|=0x3ffff;
+                    if(missing==1)invalid[1]=UINT32_MAX;
+                    if(missing==2)invalid[2]=0xfffc0000;
+                    bool threw=false;try{drawHeroFurMesh(gpu,mesh,fur,batch,state,invalid,frame,targetGpu);}
+                    catch(const std::invalid_argument&){threw=true;}
+                    if(!threw)throw std::runtime_error("native fur missing packet identity accepted");++guards;
+                }
             }
         }
     }

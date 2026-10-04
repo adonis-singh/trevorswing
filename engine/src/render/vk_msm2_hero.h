@@ -74,8 +74,8 @@ struct FurGpu {
 // Explicit native batch/state output, with the caller's actual per-mesh LoD/wind
 // inputs already resolved. No layer count, wind selection or scene state is inferred.
 uint32_t drawHeroFurMesh(Programs& gpu,Msm2Mesh& mesh,const FurGpu& material,
-                        const Msm2FurGpu& batch,const Msm2FurState& state,HeroFrame& frame,
-                        HeroTargets& targets,uint32_t materialIndex,uint32_t objectIndex=0,
+                        const Msm2FurGpu& batch,const Msm2FurState& state,const std::array<uint32_t,4>& drawEntry,
+                        HeroFrame& frame,HeroTargets& targets,
                         HeroGpu::Mesh* resident=nullptr);
 
 // CS_ModelSkinning on the mesh's own records. Input matrices are the model's skin matrices in row-vector order.

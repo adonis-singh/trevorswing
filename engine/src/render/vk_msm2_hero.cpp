@@ -178,13 +178,15 @@ namespace {
 void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame& frame,
               uint32_t materialIndex,uint32_t objectIndex,HeroGpu::Mesh* resident,
               const DrawGpu::Material* material,const DrawGpu* residency,const Programs::Draw& d,
-              const Programs::Resources* special=nullptr,std::span<const uint32_t> caster={}) {
+              const Programs::Resources* special=nullptr,std::span<const uint32_t> caster={},
+              std::span<const uint32_t> nativePrefix={}) {
     if ((frame.materials.size() < 24 * size_t(materialIndex + 1) && !(caster.size()&&materialIndex==0x3fff)) ||
         frame.objects.size() < 32 * size_t(objectIndex + 1) ||
         (caster.empty()&&frame.dynamics.size() < 12 * size_t(objectIndex + 1))) throw std::runtime_error("MSM2 hero scene records missing");
     // MatDrawCB entry 0, MultiCustomMaterialCB, and BindlessDescriptorHeapCB (same graph texture/sampler units).
     std::vector<uint32_t> draw{0, objectIndex, materialIndex << 18, 0, 0, 0, 0, 0};
     if(!caster.empty())std::copy(caster.begin(),caster.end(),draw.begin());
+    if(!nativePrefix.empty())std::copy(nativePrefix.begin(),nativePrefix.end(),draw.begin());
     auto materialConstants = residency || special ? std::vector<uint32_t>{} : constants(mat);
     auto heapWords = residency || special ? std::vector<uint32_t>{} : heap();
     // Eye-lens graph RDEF: MatBuilderLoDHintCBuffer b12, 16 B, m_LoDHintZero +0 and padding +4.
@@ -258,14 +260,19 @@ void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame&
 }
 }
 uint32_t drawHeroFurMesh(Programs& gpu,Msm2Mesh& mesh,const FurGpu& material,
-                        const Msm2FurGpu& batch,const Msm2FurState& state,HeroFrame& frame,
-                        HeroTargets& targets,uint32_t materialIndex,uint32_t objectIndex,HeroGpu::Mesh* resident) {
+                        const Msm2FurGpu& batch,const Msm2FurState& state,const std::array<uint32_t,4>& entry,
+                        HeroFrame& frame,HeroTargets& targets,HeroGpu::Mesh* resident) {
     if(!frame.reversedDepth)throw std::invalid_argument("native fur requires its GREATER_EQUAL viewport depth");
     if(state.blend!=0 || state.raster>3 || (state.depth!=0 && state.depth!=12))
         throw std::invalid_argument("native fur fixed state index unsupported");
     if(batch.instances<0 || uint64_t(batch.instances)>UINT32_MAX)
         throw std::invalid_argument("native fur instance count unsupported");
     if(!targets.resident)throw std::invalid_argument("native fur requires retained GPU targets");
+    const uint32_t materialIndex=entry[2]>>18,objectIndex=entry[1];
+    if(size_t(entry[2]&0x3ffff)*16>=mesh.subsets.size() ||
+       frame.materials.size()<24*(size_t(materialIndex)+1) ||
+       frame.objects.size()<32*(size_t(objectIndex)+1) || frame.dynamics.size()<12*(size_t(objectIndex)+1))
+        throw std::invalid_argument("native fur draw packet source record absent");
     if(!batch.instances)return 0;
     const auto& source=*material.source;
     if(!source.fur || source.fur->vs[batch.windShader].empty() || source.fur->ps.empty())
@@ -298,7 +305,7 @@ uint32_t drawHeroFurMesh(Programs& gpu,Msm2Mesh& mesh,const FurGpu& material,
     // Vulkan viewport reproduces that framebuffer winding without changing the flag.
     draw.frontFace=(state.raster&1)?VK_FRONT_FACE_CLOCKWISE:VK_FRONT_FACE_COUNTER_CLOCKWISE;
     if(state.depth==12)draw.stencilReference=state.stencilReference;
-    drawMesh(gpu,mesh,source,frame,materialIndex,objectIndex,resident,nullptr,nullptr,draw,&resources);
+    drawMesh(gpu,mesh,source,frame,materialIndex,objectIndex,resident,nullptr,nullptr,draw,&resources,{},entry);
     return 1;
 }
 void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, HeroFrame& frame,
