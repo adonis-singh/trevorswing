@@ -30,6 +30,7 @@ uint32_t ProfileHash(const char* name, uint32_t length);  // 3154650 prefix
 uint32_t NameHash(const char* name,uint32_t length);  //307b020; case-sensitive, signed length gate
 bool ProfileActive(const char* name, uint32_t length, std::span<const uint32_t> sortedProfiles);
 void AddProfile(const char* name, uint8_t enabled, uint8_t initialized, int32_t& count, uint32_t* hashes);  //3154000
+void RegisterContainer(Container*,uint8_t enabled,uint8_t initialized,int32_t& count,Container*& head);  //3154750
 Binding* FindContainer(Binding* out, uint32_t hash, const int32_t& count,
                        const ContainerEntry* const& table);  //31546e0; retained/aliased globals
 bool InitializeReader(Reader&, const char* text, uint64_t bytes, const char* filename,

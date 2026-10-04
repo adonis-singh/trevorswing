@@ -583,6 +583,31 @@ int main() {
         }
         ++typeQueries;typeHits+=got!=nullptr;typeDivisions+=divisionFault;typeGates+=!ready || !hash || !keys;
     }
+    using RegisterCall=void(MSABI*)(Container*);
+    const auto nativeRegister=reinterpret_cast<RegisterCall>(exe.at(0x3154750));
+    auto*& containerHead=exe.ref<Container*>(0xc1c3d68);
+    auto* containerGlobals=exe.at(0xc1c3d40);
+    std::array<uint8_t,0x50> registrationSaved,registrationExpected;
+    uint64_t registrations=0,registrationGates=0,registrationAliases=0;
+    for(unsigned c=0;c<60000;++c) {
+        Dirty(containers.data(),sizeof containers);Dirty(containerGlobals,registrationSaved.size());
+        const uint8_t enabled=c%11==0?0:uint8_t(1+Random()%255);
+        const uint8_t initialized=c%17==0?uint8_t(1+Random()%255):0;
+        exe.ref<uint8_t>(0xa022340)=enabled;exe.ref<uint8_t>(0xc1b3d58)=initialized;
+        *registryCount=c%19==0?INT32_MAX:int32_t(Random());containerHead=&containers[c%64];
+        Container* node=c%3==0?reinterpret_cast<Container*>(exe.at(0xc1c3d48)):
+            c%3==1?reinterpret_cast<Container*>(exe.at(0xc1c3d50)):&containers[(c+1)%64];
+        if(!enabled || initialized)node=reinterpret_cast<Container*>(1);
+        containerSaved=containers;
+        std::memcpy(registrationSaved.data(),containerGlobals,registrationSaved.size());
+        nativeRegister(node);containerExpected=containers;
+        std::memcpy(registrationExpected.data(),containerGlobals,registrationExpected.size());
+        containers=containerSaved;std::memcpy(containerGlobals,registrationSaved.data(),registrationSaved.size());
+        RegisterContainer(node,enabled,initialized,*registryCount,containerHead);checks+=2;
+        if(std::memcmp(containers.data(),containerExpected.data(),sizeof containers) ||
+           std::memcmp(containerGlobals,registrationExpected.data(),registrationExpected.size())) {std::printf("FAIL container registration%u\n",c);return 1;}
+        ++registrations;registrationGates+=!enabled || initialized;registrationAliases+=enabled && !initialized && c%3<2;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -605,4 +630,6 @@ int main() {
         sceneFields,(unsigned long long)installedSceneSelectors);
     std::printf("settings type registry original: %llu queries/%llu hits/%llu DIV faults/%llu ready-key-null gates; retained reader/registry/keys/rows/return checks0\n",
         (unsigned long long)typeQueries,(unsigned long long)typeHits,(unsigned long long)typeDivisions,(unsigned long long)typeGates);
+    std::printf("settings container registration original: %llu/%llu gates/%llu count-head aliases, retained node/global checks0\n",
+        (unsigned long long)registrations,(unsigned long long)registrationGates,(unsigned long long)registrationAliases);
 }

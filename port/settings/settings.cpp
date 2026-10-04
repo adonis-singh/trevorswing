@@ -63,6 +63,13 @@ void AddProfile(const char* name,uint8_t enabled,uint8_t initialized,int32_t& co
     hashes[int64_t(saved)]=hash;
     count=std::bit_cast<int32_t>(uint32_t(saved)+1);
 }
+void RegisterContainer(Container* container,uint8_t enabled,uint8_t initialized,int32_t& count,Container*& head) {
+    if(!enabled || initialized) return;
+    Container* saved=Read<Container*>(&head);
+    Write<uint32_t>(&count,Read<uint32_t>(&count)+1);
+    Write(reinterpret_cast<uint8_t*>(container)+0x18,saved);
+    Write(&head,container);
+}
 Binding* FindContainer(Binding* out,uint32_t hash,const int32_t& count,const ContainerEntry* const& table) {
     //31546e6 captures count before zeroing the output; table is loaded afterwards and reread on hit.
     uint32_t remaining=uint32_t(count);
