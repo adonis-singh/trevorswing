@@ -685,3 +685,12 @@ add_executable(msm2_heap_test tests/msm2_heap_test.cpp ${PROJECT_SOURCE_DIR}/tes
 target_include_directories(msm2_heap_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(msm2_heap_test PRIVATE tse_msm2_heap tse_platform_sync)
 add_test(NAME msm2_heap_test COMMAND msm2_heap_test)
+
+# Actual InitAllocator/DynamicHeap stage required by the Actor resource consumer.
+add_library(tse_msm2_actor_heaps STATIC src/game/msm2_actor_heaps.cpp)
+target_include_directories(tse_msm2_actor_heaps PUBLIC src/game)
+target_link_libraries(tse_msm2_actor_heaps PUBLIC tse_msm2_settings_host tse_msm2_permanent tse_msm2_heap)
+add_executable(msm2_actor_heaps_test tests/msm2_actor_heaps_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(msm2_actor_heaps_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(msm2_actor_heaps_test PRIVATE tse_msm2_actor_heaps)
+add_test(NAME msm2_actor_heaps_test COMMAND msm2_actor_heaps_test)

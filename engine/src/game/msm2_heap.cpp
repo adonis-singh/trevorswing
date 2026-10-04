@@ -23,6 +23,7 @@ struct Msm2Heap::Impl {
     uint8_t failed;
     std::string unknown;
     std::function<uint64_t(const char*)> budget;
+    Msm2HeapPoolServices* pools=nullptr;
     Impl(msm2::assets::InstalledImage& source,Msm2Memory& backing,Msm2HeapServices& required)
         :memory(backing),services(required),imageBase(source.imageBase()) {
         //312cc30/312d3b0 index the original837c688 table, retaining opaque VAs.
@@ -48,6 +49,14 @@ msm2::settings::HeapState Msm2Heap::heapState() const {return {impl_->types.data
 msm2::settings::HeapAllocationState Msm2Heap::allocationState() {return {impl_->failed,impl_->unknown.c_str()};}
 uint32_t& Msm2Heap::limitedMode() {return impl_->limited;}
 void Msm2Heap::setBudgetProvider(std::function<uint64_t(const char*)> provider) {impl_->budget=std::move(provider);}
+void Msm2Heap::bindPools(Msm2HeapPoolServices& pools) {
+    if(impl_->pools)throw std::logic_error("MSM2 heap pool provider is already bound");
+    impl_->pools=&pools;
+}
+void Msm2Heap::unbindPools(Msm2HeapPoolServices& pools) {
+    if(impl_->pools!=&pools)throw std::logic_error("MSM2 heap pool provider owner differs");
+    impl_->pools=nullptr;
+}
 void Msm2Heap::construct(msm2::settings::Heap& heap) {
     //312bc80 clears the30830c0 critical-section prefix, then the whole native object.
     std::memset(heap.b+8,0,0x28);std::memset(heap.b,0,sizeof heap.b);
@@ -102,7 +111,10 @@ uint64_t Msm2Heap::Budget(const char* name) {
     return impl_->budget(name);
 }
 void* Msm2Heap::AllocateBookkeeping(void* callback,uint64_t bytes,uint32_t alignment,const char* name) {return impl_->services.AllocateBookkeeping(callback,bytes,alignment,name);}
-void Msm2Heap::InitializePool(void* pool,uint64_t bytes,const uint16_t* sizes,int64_t count,uint32_t exponent,const char* name,uint32_t flags) {impl_->services.InitializePool(pool,bytes,sizes,count,exponent,name,flags);}
+void Msm2Heap::InitializePool(void* pool,uint64_t bytes,const uint16_t* sizes,int64_t count,uint32_t exponent,const char* name,uint32_t flags) {
+    if(impl_->pools)impl_->pools->InitializePool(pool,bytes,sizes,count,exponent,name,flags);
+    else impl_->services.InitializePool(pool,bytes,sizes,count,exponent,name,flags);
+}
 void Msm2Heap::Lock(void* section) {impl_->services.Lock(section);}
 void Msm2Heap::Unlock(void* section) {impl_->services.Unlock(section);}
 void* Msm2Heap::BackendAllocate(void* callback,msm2::settings::Heap& heap,uint64_t bytes,const char*,uint64_t alignment) {
@@ -121,9 +133,9 @@ uint64_t Msm2Heap::BackendSize(void* callback,msm2::settings::Heap&,void* alloca
 bool Msm2Heap::BackendContains(void* callback,msm2::settings::Heap& heap,void* allocation) {
     impl_->require(callback,0x31312a0);return msm2::settings::ContainsTlsfHeap(heap,allocation);
 }
-void* Msm2Heap::PoolAllocate(void* pool,uint64_t bytes) {return impl_->services.PoolAllocate(pool,bytes);}
-bool Msm2Heap::PoolFree(void* pool,void* allocation) {return impl_->services.PoolFree(pool,allocation);}
-uint64_t Msm2Heap::PoolSize(void* pool,void* allocation) {return impl_->services.PoolSize(pool,allocation);}
+void* Msm2Heap::PoolAllocate(void* pool,uint64_t bytes) {return impl_->pools?impl_->pools->PoolAllocate(pool,bytes):impl_->services.PoolAllocate(pool,bytes);}
+bool Msm2Heap::PoolFree(void* pool,void* allocation) {return impl_->pools?impl_->pools->PoolFree(pool,allocation):impl_->services.PoolFree(pool,allocation);}
+uint64_t Msm2Heap::PoolSize(void* pool,void* allocation) {return impl_->pools?impl_->pools->PoolSize(pool,allocation):impl_->services.PoolSize(pool,allocation);}
 uint32_t Msm2Heap::Random() {return impl_->services.Random();}
 void Msm2Heap::Pattern(void* allocation,uint64_t bytes) {impl_->services.Pattern(allocation,bytes);}
 void Msm2Heap::Failure(msm2::settings::Heap& heap,uint32_t flags) {impl_->services.Failure(heap,flags);}

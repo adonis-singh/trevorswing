@@ -6,6 +6,14 @@
 #include <memory>
 
 namespace tse {
+// Borrowed native pool binding; its storage remains owned by the startup producer.
+struct Msm2HeapPoolServices {
+    virtual ~Msm2HeapPoolServices()=default;
+    virtual void InitializePool(void*,uint64_t,const uint16_t*,int64_t,uint32_t,const char*,uint32_t)=0;
+    virtual void* PoolAllocate(void*,uint64_t)=0;
+    virtual bool PoolFree(void*,void*)=0;
+    virtual uint64_t PoolSize(void*,void*)=0;
+};
 // Actual platform, pool and diagnostics remain owned by the runtime using the heap.
 struct Msm2HeapServices {
     virtual ~Msm2HeapServices()=default;
@@ -35,6 +43,8 @@ public:
     msm2::settings::HeapAllocationState allocationState();
     uint32_t& limitedMode();  // Actual live a019448, initialized from installed data.
     void setBudgetProvider(std::function<uint64_t(const char*)>);
+    void bindPools(Msm2HeapPoolServices&); // One live startup owner, released after its heaps/pools.
+    void unbindPools(Msm2HeapPoolServices&);
     void construct(msm2::settings::Heap&);  // Complete312bc80/30830c0; no allocation or provider call.
     void destroy(msm2::settings::Heap&);  //312c1b0/312c230; deferred frees, child, section, backend, clear.
     void destroyBackend(msm2::settings::Heap&);  // Backend vf1 only; caller retains outer heap lifecycle.

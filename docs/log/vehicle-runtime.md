@@ -2016,3 +2016,28 @@ headcheck and the changed msm2_heap_test1/1 in0.36s:14631 comparisons0,
 source hashes exact, actor-heap/lifecycle-shared/exit.status0. Both owned heap
 jobs are finished. Lead received the runtime destruction API for its actual
 settings consumer; no Game Actor/playable behavior is claimed from this check.
+
+## 2026-10-04 21:10 — actual Actor DynamicHeap startup
+
+Lead's observed Actor resource-manager acquisition requires2af3e10 allocations
+from DynamicHeap. Msm2ActorHeaps now composes the existing InitAllocator,
+configured-heap and canonical small-pool services over Msm2SettingsHost's actual
+installed settings and physical backing. Its borrowed pool binding preserves
+the existing HeapServices ABI and unbound required-provider stops. It owns heap,
+pool and permanent storage in dependency order; later2af3fa0 startup stages are
+outside this selected stage. Missing limited-profile default-template context
+remains an explicit required service.
+
+Changed-unit development uses one published5f3a1709f archive pin. The actual
+profile selects mode1/flags420/budget513802240, producing385351680 TLSF bytes
+and128425984 pool bytes. Independent original2af3fa0 prefix and runtime stage,
+original2af3e10 allocations/native TLSF/pool parents,16 allocations and frees
+match230 whole-state/offset/size checks across16954713600 backing bytes:
+10 pool allocations,6 TLSF allocations,131650 payload bytes. Only owned address
+ranges and installed metadata/name pointers are normalized. The original stage
+changes only its return boundary; page imports use real OS backing/thread IDs.
+The first fixture encoded a live array pointer as an offset and faulted in
+original30f7d30; the corrected positive absolute pointer leaves production
+unchanged. Failed GDB/log evidence remains in dynamic-heap/dev. Shared changed
+Actor-heaps check and retained heap regression follow the merge queue. No actual
+Actor, Game integration, rendered session or Feel claim from this component proof.
