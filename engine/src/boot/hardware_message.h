@@ -24,4 +24,31 @@ void updateHardwareKeyState(std::span<uint8_t,256> state,uint32_t message,uint64
 // kind+10/window+14/message+18/result-lock+50. Borrowed actual live records.
 uint64_t findHardwareMouseMessage(uint64_t threadInput,uint64_t incoming);
 uint32_t mergeHardwareMessage(uint64_t threadInput,uint32_t message,uint64_t incoming);
+
+// Installed queue_hardware_message45700 globals are live server-owned state.
+// Cached monotonicTime differs from the fresh counter used for lastInputTime.
+struct HardwareQueueState {
+    int64_t& monotonicTime;
+    uint32_t& lastInputTime;
+    uint32_t& cursorHistoryLatest;
+    std::span<uint8_t,1536> cursorHistory; // 64 native24B entries; padding retained
+};
+struct HardwareQueueServices {
+    std::function<int64_t()> monotonicCounter;
+    std::function<uint32_t(uint64_t desktop,uint32_t window,uint32_t x,uint32_t y)> updateCursor;
+    std::function<uint64_t(uint32_t window)> windowThread;
+    std::function<void(uint64_t object)> releaseObject;
+    // The native finder writes both output slots; its return is the target HWND.
+    std::function<uint32_t(uint64_t desktop,uint64_t input,uint64_t message,
+                           uint32_t& detail,uint64_t& thread)> findWindow;
+    std::function<void(uint64_t sharedKeys,uint32_t message,uint64_t wparam)> updateThreadKeys;
+    std::function<void(uint64_t sharedKeys)> lockKeys;
+    std::function<void(uint64_t result,uint64_t value,uint32_t status)> storeResult;
+    std::function<void(uint64_t memory)> releaseMemory;
+    std::function<void(uint64_t sync)> signal;
+};
+// Caller serializes actual desktop, thread/queue/input records and message
+// lifetime. Required services remain explicit on each used native branch.
+void queueHardwareMessage(uint64_t desktop,uint64_t message,uint32_t flags,
+                          HardwareQueueState&,HardwareQueueServices&);
 }
