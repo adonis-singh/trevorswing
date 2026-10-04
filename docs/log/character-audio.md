@@ -1414,3 +1414,29 @@ This is controlled-services/retained-state evidence, not recorded-set verificati
 or audible gameplay acceptance. Actual Actor/Scene/source/bank/playing registry,
 normal consumer/thread and positioned Player producers remain open. Instance
 callback2d52560 complete source located; callback/delay consumers next.
+
+## 2026-10-04 06:31 — Actual external event metadata policy
+
+ReadExternalEventPlayPolicy ports complete2d2bc80 in existing event_lookup files.
+Requires actual lookup9f740e8 byte0==4, checked native ID search/36B record,
+external mask22 bit1, actual9f6aad0 distance and stable empty resource name. Special
+rows write kind2/resource/distance/distanceFlags0/sourceType1 only; outputflags and
+padding stay untouched. Native order loads distance AFTER kind8 but BEFORE
+resource0 write; output-distance aliases retain it. Normal rows require nonzero
+actual asset identity and asset registry3093c20; actual bankBase/stride reread
+after Resolve, then existing bank policy used. Missing/unready/unknown paths
+preserve output; resolved disabled rows retain native partial output.
+
+Same event_lookup_oracle retains original2d2bc80/2d54400/2d331e0; only actual asset
+registry service controlled. Native+portable120k retained entries/360001 added
+whole metadata/bank/policy/output/alias/liveglobals/argument/order/guard checks0
+perbuild:41315 successful,30783 special,30552 actual asset resolutions,5218
+output-distance aliases. FTZ/DAZ/rawfloats and callback root/stride/distance writes
+included. Installed115005 events/3567 banks/138 NPC +50k initializer cases265148/0
+unchanged, combined625149/0. external-policy-{oracle,portable}.log. Actual asset
+registry/readiness/banks still required; no captured-set/audible claim.
+
+SourcePosta834b1fcc shared sound_event/source_event/source_release/command4/4PASS
+30.17s,8700009 command checks0 and prior readers/lifetimes retained. Evidence
+shared-source-post.log. Callback2d52560 complete body audited; float conversion
+3079ae0 already private in webmesh, ownership requested engine-render06:25.

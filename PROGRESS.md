@@ -1439,6 +1439,17 @@ sharedcommand result follows.
 - Actual delay/dialog/callback consumers/Actor/source/registry/thread/positioned
   Player startup remain open. Controlled evidence, no recorded-set/Feel claim.
 
+## 2026-10-04 06:31 (character-audio) Actual external event metadata policy
+
+- Complete2d2bc80 uses actual ready lookup/36B record and asset registry, live
+  bankBase/stride then checked bank policy. Special-row flags/padding preserved;
+  native kind/distance-load/resource-store order retained on output aliases.
+- Original lookup/policy intact; native+portable120k/360001 added checks0 each,
+  41315 successful/30783 special/30552 asset resolutions/5218 aliases. Existing
+  installed metadata265148 retained,combined625149/0. external-policy-*.log.
+- SourcePosta834b1fcc shared4/4PASS30.17s,command8700009/0. Actual Actor/registry/
+  bank/consumer/thread/positioned Player remain open; no recorded-set/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

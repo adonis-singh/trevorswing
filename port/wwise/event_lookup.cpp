@@ -45,6 +45,29 @@ bool ReadBankEventMetadata(const assets::Dat1& d, BankEventMetadataView& out) {
   out.payloadSize=payload ? Get<uint32_t>(payload+8) : 0;
   return true;
 }
+bool ReadExternalEventPlayPolicy(uint32_t event,EventPlayPolicy& output,ExternalEventPolicyContext& context,
+                                 ExternalEventPolicyEnv& env) {
+  const auto* lookup=reinterpret_cast<const uint8_t*>(context.lookup);
+  if(!lookup||lookup[0]!=4)return false;
+  const auto* ids=Get<const uint8_t*>(lookup+0x30);
+  const int64_t index=FindEventKey(ids,Get<uint32_t>(lookup+0x48),4,event);
+  if(index<0)return false;
+  const auto* row=Get<const uint8_t*>(lookup+0x40)+uint64_t(index)*36;
+  if(row[0x22]&1) {
+    output.kind=2;const float distance=context.maxDistance;output.resource=context.emptyResource;output.maxDistance=distance;
+    output.distanceFlags=0;output.sourceType=1;return true;
+  }
+  const uint64_t asset=Get<uint64_t>(row);
+  if(!asset)return false;
+  const auto* resolved=env.ResolveBank(asset);
+  if(!resolved)return false;
+  const auto* bank=reinterpret_cast<const uint8_t*>(uintptr_t(context.banks)+uint64_t(*resolved)*context.bankStride);
+  if(!bank)return false;
+  const auto* policies=Get<const EventPolicyRow*>(bank+0x50);
+  return ReadEventPlayPolicy({policies,size_t(policies?Get<uint16_t>(bank+0x3a):0)},
+                             reinterpret_cast<const std::byte*>(Get<const uint8_t*>(bank+0x48)),event,output);
+}
+
 EventLookup::EventLookup(const assets::Archives& archives)
     : EventLookup(archives.Extract("sound/banks/Events.wwiselookup")) {}
 EventLookup::EventLookup(std::vector<uint8_t> asset) : asset_(std::move(asset)) {

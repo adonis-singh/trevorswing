@@ -488,3 +488,11 @@ index rejects explicitly,delay padding undefined. Native+portable60k retained/
 240001 checks0,originalparent+allcheckedchildren intact,combinedcommands8700009/0.
 Propertymask0 composition here; fullproperty sweeps retained in instanceoracle.
 Actor/source/registry/thread/normal consumer+positioned PCM remain required.
+
+
+External policy2d2bc80 now uses actual lookup/asset registry/bankBase+stride and
+existing bank policy. Special rows write kind2/resource/globaldistance/0+1 only,
+flags/padding unchanged; kind→distance-load→resource-store alias order preserved.
+Native+portable120k/360001 checks0,30552 registry calls/5218 output-distancealiases;
+installed265148 retained,combinedlookup625149/0. Registry/bank producers mandatory.
+SourcePosta834b1fcc shared sound/source/release/command4/4PASS30.17s.

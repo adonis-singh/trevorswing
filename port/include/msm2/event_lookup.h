@@ -32,6 +32,18 @@ static_assert(sizeof(BankEventMetadataView) == 64);
 // DAT1type66350fbb, required4765351a header; missing optional sections produce native null/count0.
 bool ReadBankEventMetadata(const assets::Dat1&, BankEventMetadataView&);
 
+struct ExternalEventPolicyContext {
+  const std::byte*& lookup; //actual9f740e8, ready byte0==4
+  const float& maxDistance; //actual9f6aad0
+  const std::byte* emptyResource; //actual initialized empty resource name52fa863,borrowed lifetime
+  const std::byte*& banks;const uint64_t& bankStride; //actual9f6ae00/08, reread after Resolve
+};
+struct ExternalEventPolicyEnv {
+  virtual const uint32_t* ResolveBank(uint64_t asset) = 0; //3093c20(actual9f6adc8), actual retained asset index
+};
+//Complete2d2bc80: special external rows preserve unwritten flags/padding; other rows use checked bank policy.
+bool ReadExternalEventPlayPolicy(uint32_t event,EventPlayPolicy&,ExternalEventPolicyContext&,ExternalEventPolicyEnv&);
+
 class EventLookup {
  public:
   explicit EventLookup(const assets::Archives&);
