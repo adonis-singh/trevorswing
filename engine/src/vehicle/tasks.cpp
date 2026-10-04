@@ -56,6 +56,12 @@ uint64_t constructDrivingAATask(uint64_t rsp, uint64_t task, uint64_t vehicle, u
 uint64_t constructDrivingADTask(uint64_t rsp, uint64_t task) {
     return f1647000::constructDrivingADTask(rsp, reinterpret_cast<const void*>(task));
 }
+void destroyDrivingAATask(uint64_t rsp, uint64_t task) {
+    f165c0a0::destroyDrivingAATask(rsp, reinterpret_cast<const void*>(task));
+}
+void destroyDrivingADTask(uint64_t rsp, uint64_t task) {
+    f165c0a0::destroyDrivingADTask(rsp, reinterpret_cast<const void*>(task));
+}
 uint32_t enterPre(uint64_t rsp, uint64_t task) {
     return f165d590::enterPre(rsp, reinterpret_cast<const void*>(task));
 }

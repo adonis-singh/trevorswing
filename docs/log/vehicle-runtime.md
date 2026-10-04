@@ -644,3 +644,24 @@ Seated construction published115f4e6cb;shared existing entry/control/driving/mod
 paths remain exact. No live scheduler/vehicle/player/pose/IK/Feel claim. Teardown
 base1642ab0 and15d5590 routing is transferred to world-population03:27, reusing
 its existing f7a350 bodies. Evidence driving/{player-1004/shared,construction/shared}.
+
+## 2026-10-04 03:34 — seated task release boundaries
+
+Native AA16d6ea0 and AD16d4200 destructors plus their previously absent common
+18efed0 body extend the existing cleanup translation. The world owner's
+TaskReleaseCall1642ab0/15d5590 routes reuse existing f7a350 bodies. Reference
+unregister, actual allocator, collision submit/release and last-owner virtual
+destruction remain mandatory services. Caller retains the task allocation and
+must remove it from the actual scheduler before teardown. Registered bindings
+increase from33 to35 fullCPU roots; no task scheduler or world state is created.
+
+One published e22f373a0 pin with three owned changed units: native and portable
+each100k cases/1.4M direct+actualboot whole guarded task/reference-registry/stack
+checks0. Construction1.8M0 and old enter/exit lifecycle1.6M0 remain exact. AD
+tests acquire four real registered reference slots and retained resource counts.
+AA uses freshly constructed state; active clip task+40, allocated AA helper+250,
+last-owner deletion and pending collision owners are not covered. In particular
+the shared1642ab0 active-clip branch still fails explicitly, as world owner
+reported; no end-to-end lifetime/pose/IK/DRIVING1 claim is made. Original code
+remains unpatched. Shared existing four native oracles follow publication.
+Evidence driving/construction/teardown/{dev-build.txt,dev.log,portable/dev.log}.

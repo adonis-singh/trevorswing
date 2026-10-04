@@ -37,6 +37,11 @@ uint64_t destroyExitTask(uint64_t rsp, uint64_t task);
 // handle defaults and reference registration remain required services. No owning ped/scheduler is supplied.
 uint64_t constructDrivingAATask(uint64_t rsp, uint64_t task, uint64_t vehicle, uint64_t moveHelper);
 uint64_t constructDrivingADTask(uint64_t rsp, uint64_t task);
+// Native16d6ea0/16d4200 release actual references, resources and pending physics owners.
+// Caller retains the task allocation; remove the task from its scheduler before release.
+// Live allocator/physics and last-owner virtual deletion remain required native services.
+void destroyDrivingAATask(uint64_t rsp, uint64_t task);
+void destroyDrivingADTask(uint64_t rsp, uint64_t task);
 // Enter-task callbacks with the actual owning ped at+10 and native world/task/TLS inputs.
 // Only captured branches are translated; missing services, targets and branches fail explicitly.
 uint32_t enterPre(uint64_t rsp, uint64_t task);      // 165d590, vf+a8

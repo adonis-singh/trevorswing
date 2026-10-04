@@ -61,6 +61,8 @@ int main(int argc, char** argv) {
     using NativeAD = void*(__attribute__((ms_abi)) *)(void*);
     const auto nativeAA = reinterpret_cast<NativeAA>(image.va(0x16d6950));
     const auto nativeAD = reinterpret_cast<NativeAD>(image.va(0x16d4100));
+    const auto nativeDestroyAA = reinterpret_cast<NativeDestroy>(image.va(0x16d6ea0));
+    const auto nativeDestroyAD = reinterpret_cast<NativeDestroy>(image.va(0x16d4200));
     tse::traffic::BootTrafficServices services;
     tse::traffic::TrafficServiceScope serviceScope(services);
     tse::veh::BootVehicleBindings vehicleBindings(services);
@@ -81,6 +83,35 @@ int main(int argc, char** argv) {
     std::mt19937_64 rng(0x164b4b0);
     uint64_t checks = 0;
     uint64_t drivingChecks = 0;
+    uint64_t drivingReleaseChecks = 0;
+    auto releaseDriving = [&](auto& storage, uint64_t address, NativeDestroy original,
+                              auto portRelease, uint64_t routine, uint64_t caseIndex) {
+        const auto before = storage;
+        const auto referencesBefore = references;
+        original(reinterpret_cast<void*>(address));
+        const auto after = storage;
+        const auto referencesAfter = references;
+        for (bool boot : {false, true}) {
+            storage = before;
+            references = referencesBefore;
+            if (boot) {
+                tse::boot::CallbackRegisters registers{};
+                registers.gpr[1] = address;
+                tse::boot::runCallback(rsp, G(routine), registers);
+                ++drivingReleaseChecks;
+                if (registers.gpr[4] != rsp) return false;
+            } else portRelease(rsp, address);
+            drivingReleaseChecks += 3;
+            if (storage != after || references != referencesAfter ||
+                std::memcmp(storage.data(), before.data(), 16) ||
+                std::memcmp(storage.data() + storage.size() - 16, before.data() + before.size() - 16, 16)) {
+                std::fprintf(stderr, "driving release%llx case%llu %s task/guards/registry differs\n",
+                             (unsigned long long)routine, (unsigned long long)caseIndex, boot ? "boot" : "direct");
+                return false;
+            }
+        }
+        return true;
+    };
     for (uint64_t i = 0; i < cases; ++i) {
         for (auto& byte : allocation) byte = uint8_t(rng());
         initial = allocation;
@@ -297,6 +328,8 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
+        if (!releaseDriving(aaAllocation, aaTask, nativeDestroyAA, tse::veh::destroyDrivingAATask, 0x16d6ea0, i))
+            return 1;
         beforeReferences = references;
         const auto adResult = reinterpret_cast<uint64_t>(nativeAD(reinterpret_cast<void*>(adTask)));
         expectedAD = adAllocation;
@@ -323,9 +356,26 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
+        // Acquired seated-task references are registered by the native function before teardown.
+        // Retained resource counts deliberately keep last-owner allocation/deletion outside this oracle.
+        for (unsigned slot : {0x120u, 0x128u, 0x158u, 0x1a0u}) {
+            if (rng() & 1) {
+                const auto entity = reinterpret_cast<uint64_t>((rng() & 1) ? references.vehicle.data()
+                                                                         : references.reference.data());
+                put(reinterpret_cast<void*>(adTask + slot), entity);
+                nativeRegister(reinterpret_cast<void*>(entity), reinterpret_cast<void*>(adTask + slot));
+            }
+        }
+        put(references.resource.data() + 0x210, uint32_t(2 + rng() % 100));
+        put(reinterpret_cast<void*>(adTask + 0x148), resourcePresent
+            ? reinterpret_cast<uint64_t>(references.resource.data()) : uint64_t(0));
+        if (!releaseDriving(adAllocation, adTask, nativeDestroyAD, tse::veh::destroyDrivingADTask, 0x16d4200, i))
+            return 1;
     }
     std::printf("vehicle_entry_oracle:%llu native-reference enter/release/exit/release cases/%llu return+guarded-task+input+registry+config checks/0\n",
                 (unsigned long long)cases, (unsigned long long)checks);
     std::printf("seated AA/AD construction:%llu cases/%llu direct+boot return+guarded-task+registry+stack checks/0\n",
                 (unsigned long long)cases, (unsigned long long)drivingChecks);
+    std::printf("seated AA/AD release:%llu cases/%llu direct+boot guarded-task+registry+stack checks/0; last-owner/physics services required\n",
+                (unsigned long long)cases, (unsigned long long)drivingReleaseChecks);
 }
