@@ -3289,3 +3289,5 @@ Unavailable higher-XI2 observer removed; restored601562b56 passes88/528 with
 identical runtime/header/test blobs. Higher-bit proof, actual input→MSG/first-
 clock/lifecycle and full startup remain required. Evidence:
 data/scratch/engine-ambient/boot/mouse-packet-restored-shared.log.
+
+2026-10-04 10:37 — world-population: actualguard-selected5906b63 controller f12f3d14b Linux/Windows+66/66PASS45.59s;direct+boot50keach/250kfullCPU-state-order0,12500firstinit/6250resources/2474schedules/2263zones/1923liveheader switches. Original25/588B intact,old64inputs retained;callee terminals controlled,actualguard/platformtime/fullstartup/liveworld remainrequired,noFeel. Logs population-phase-shared-*.
