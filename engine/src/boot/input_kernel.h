@@ -126,11 +126,14 @@ struct InputSyncServices {
     std::function<int32_t()> errorNumber;
     std::function<int32_t(int32_t fd,uint32_t request,const std::array<uint32_t,2>&)> ioctlEvent;
     std::function<int32_t(uint32_t signaled,uint32_t value)> allocateFsync;
+    std::function<void(uint32_t index)> freeFsync;
 };
 int32_t inputFsyncSupported(InputSyncServices&);
 int32_t inputSyncDevice(InputSyncState&,InputSyncServices&);
 uint64_t createInputInProcessSync(uint32_t type,uint32_t signaled,const InputKernelObjectOps&,
                                 InputSyncState&,InputKernelObjectServices&,InputSyncServices&);
+void destroyInputInProcessSync(uint64_t object,const InputKernelObjectOps&,InputSyncState&,
+                               InputKernelObjectServices&,InputSyncServices&);
 class InputSyncStorage {
 public:
     InputSyncState state(uint64_t& currentThread,uint32_t& error){return {fd_,fsync_,currentThread,error};}

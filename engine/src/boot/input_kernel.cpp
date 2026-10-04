@@ -268,4 +268,13 @@ uint64_t createInputInProcessSync(uint32_t type,uint32_t signaled,const InputKer
     }
     return object;
 }
+void destroyInputInProcessSync(uint64_t object,const InputKernelObjectOps& ops,InputSyncState& state,
+                               InputKernelObjectServices& objects,InputSyncServices& services){
+    if(read<uint64_t>(object,8)!=ops.inProcessSync)throw std::logic_error("input kernel native in-process sync type assertion");
+    const auto next=read<uint64_t>(object,0x50),previous=read<uint64_t>(object,0x58);
+    write(next,8,previous);write(previous,0,read<uint64_t>(object,0x50));
+    if(state.fsync==-1)state.fsync=inputFsyncSupported(services);
+    const auto index=read<uint32_t>(object,0x4c);
+    if(state.fsync)call(services.freeFsync,index);else call(objects.close,std::bit_cast<int32_t>(index));
+}
 }

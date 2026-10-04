@@ -102,6 +102,7 @@ int32_t fsyncAllocate(uint32_t signaled,uint32_t value){
     if(value!=0xdeadbeef)throw std::runtime_error("sync fixture fsync value");
     event(15,{signaled,value});return trial%17?int32_t(109):int32_t(-1);
 }
+void fsyncFree(uint32_t index){event(16,{index});}
 }
 int main(int argc,char** argv)try{
     if(argc!=2)throw std::runtime_error("installed wineserver path required");
@@ -174,14 +175,15 @@ int main(int argc,char** argv)try{
         throw std::runtime_error("native FD/object root modified");}
     // Separate original image keeps the earlier12k providers/inputs unchanged.
     NativeElf syncImage(argv[1]);imageBase=syncImage.memory;
-    const std::array<std::pair<unsigned,unsigned>,6> syncRoots{{{0x30d30,0x7e},{0x34940,0x108},{0x34a60,0xec},
-        {0x28d40,0x56},{0x3d500,0xd1},{0x3d3d0,0x57}}};
+    const std::array<std::pair<unsigned,unsigned>,8> syncRoots{{{0x30d30,0x7e},{0x34940,0x108},{0x34a60,0xec},
+        {0x28d40,0x56},{0x3d500,0xd1},{0x3d3d0,0x57},{0x348d0,0x6d},{0x16d6a,0x1f}}};
     std::array<std::vector<uint8_t>,syncRoots.size()> syncBodies;
     for(unsigned k=0;k<syncRoots.size();++k)syncBodies[k]={imageBase+syncRoots[k].first,imageBase+syncRoots[k].first+syncRoots[k].second};
     ops={(uint64_t)imageBase+0xb3ae0,(uint64_t)imageBase+0xb3fc0,(uint64_t)imageBase+0xb3de0,(uint64_t)imageBase+0xb4140};
     for(auto p:{ops.eventSync,ops.handleTable,ops.fd,ops.inProcessSync})write(p,8,(uint64_t)imageBase+0xb79c0);
     global<FILE*>(0xb7dc0)=stderr;
     bindLeaf(syncImage,"release_object",(uint64_t)&release);bindLeaf(syncImage,"fsync_alloc_shm",(uint64_t)&fsyncAllocate);
+    bindLeaf(syncImage,"fsync_free_shm_idx",(uint64_t)&fsyncFree);syncImage.bind("close",&closeFd);
     syncImage.bind("malloc",&allocate);syncImage.bind("memset",&std::memset);syncImage.bind("getenv",&environment);
     syncImage.bind("__isoc23_strtol",&parseSigned);syncImage.bind("open",&openDevice);syncImage.bind("fwrite",&diagnostic);
     syncImage.bind("syscall",&futexProbe);syncImage.bind("__errno_location",&errorNumber);syncImage.bind("ioctl",&ioctlEvent);
@@ -190,12 +192,13 @@ int main(int argc,char** argv)try{
         [](std::string_view name,uint32_t flags){return openDevice(name.data(),int32_t(flags));},
         [](std::string_view text){diagnostic(text.data(),1,text.size(),stderr);},
         []{futexProbe(449,0,0,0,0,0);},[]{return *errorNumber();},
-        [](int32_t fd,uint32_t request,const auto& input){return ioctlEvent(fd,request,input.data());},fsyncAllocate};
+        [](int32_t fd,uint32_t request,const auto& input){return ioctlEvent(fd,request,input.data());},fsyncAllocate,fsyncFree};
     services.inProcessDeviceFd=[&]{auto s=syncState();return inputSyncDevice(s,syncServices);};
     services.inProcessSync=[&](uint32_t type,uint32_t signaled){auto s=syncState();return createInputInProcessSync(type,signaled,ops,s,services,syncServices);};
     auto nativeSupport=reinterpret_cast<int32_t(*)()>(imageBase+0x30d30);
     auto nativeDevice=reinterpret_cast<int32_t(*)()>(imageBase+0x34940);
     auto nativeInproc=reinterpret_cast<uint64_t(*)(uint32_t,uint32_t)>(imageBase+0x34a60);
+    auto nativeDestroy=reinterpret_cast<void(*)(uint64_t)>(imageBase+0x348d0);
     nativeSync=reinterpret_cast<uint64_t(*)(uint32_t,uint32_t)>(imageBase+0x28d40);
     uint64_t syncChecks=0,deviceOpens=0,ioctls=0,fsyncCalls=0;
     constexpr unsigned syncTrials=8000;
@@ -221,6 +224,32 @@ int main(int argc,char** argv)try{
             std::fprintf(stderr,"input_sync trial%u kind%u result%d memory%d globals%d order%d\n",trial,kind,
                 actual==expected,arena==expectedArena,globals()==expectedGlobals,order==expectedOrder);return 1;}
     }
+    uint64_t destroyChecks=0,released=0,closed=0;
+    constexpr unsigned lifetimes=2000;
+    for(unsigned n=0;n<lifetimes;++n){
+        trial=n+1;for(auto& b:arena)b=uint8_t(rng());const auto head=(uint64_t)imageBase+0xb7920;
+        globals({0,0,0,trial%2?pointer(0xe00):0,0,0,0,uint32_t(rng()),uint32_t(rng()),uint32_t(rng()),-1,{head,head},0,0,
+            trial%2?int32_t(97):int32_t(-2),trial%3?int32_t(0):int32_t(1),22});
+        const auto type=uint32_t(rng()),signaled=uint32_t(rng());
+        const auto before=arena;const auto beforeGlobals=globals();order.clear();
+        auto run=[&](bool native){
+            auto s=syncState();const auto object=native?nativeInproc(type,signaled):createInputInProcessSync(type,signaled,ops,s,services,syncServices);
+            if(object){
+                // Actual constructor supplies the header; retained live link
+                // neighbors exercise both reads after the unlink write.
+                if(trial%2){write(object,0x50,pointer(0x900));write(object,0x58,pointer(0x940));}
+                if(trial%5==0)global<int32_t>(0xb7778)=-1;
+                if(native)nativeDestroy(object);else destroyInputInProcessSync(object,ops,s,services,syncServices);
+            }
+            return object;
+        };
+        const auto expected=run(true);const auto expectedArena=arena;const auto expectedGlobals=globals();const auto expectedOrder=order;
+        released+=expected!=0;for(const auto& e:order)closed+=e.kind==7;
+        arena=before;globals(beforeGlobals);order.clear();const auto actual=run(false);destroyChecks+=4;
+        if(actual!=expected||arena!=expectedArena||globals()!=expectedGlobals||order!=expectedOrder){
+            std::fprintf(stderr,"input_sync lifetime%u result%d memory%d globals%d order%d\n",trial,actual==expected,
+                arena==expectedArena,globals()==expectedGlobals,order==expectedOrder);return 1;}
+    }
     InputSyncStorage coldSync;auto coldSyncState=coldSync.state(global<uint64_t>(0xb8b18),global<uint32_t>(0xb8b10));
     syncChecks+=2;if(coldSyncState.deviceFd!=-2||coldSyncState.fsync!=-1)throw std::runtime_error("native cold sync state");
     for(unsigned k=0;k<syncRoots.size();++k){++syncChecks;if(std::memcmp(syncBodies[k].data(),imageBase+syncRoots[k].first,syncRoots[k].second))
@@ -230,5 +259,7 @@ int main(int argc,char** argv)try{
         (unsigned long long)epollFailure,(unsigned long long)inproc,(unsigned long long)checks);
     std::printf("input_sync:%u native support/device/inproc/composed roots;%llu opens/%llu ioctls/%llu fsync calls;%llu whole-arena+globals+order checks/0; prior12000 inputs retained,actual environment/kernel/IO/fsync/storage services required\n",syncTrials,
         (unsigned long long)deviceOpens,(unsigned long long)ioctls,(unsigned long long)fsyncCalls,(unsigned long long)syncChecks);
+    std::printf("input_sync_lifetime:%u intact create-to-destroy roots/%llu released/%llu close calls;%llu whole-arena+globals+order checks/0; actual destructor/type assertion retained\n",lifetimes,
+        (unsigned long long)released,(unsigned long long)closed,(unsigned long long)destroyChecks);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"input_fd:%s\n",e.what());return 2;}
