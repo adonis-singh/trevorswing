@@ -2300,3 +2300,14 @@ while actual startup is bound. Engine-render PlatformMemory actual backing
 b8bacba69 positive independently; next adapter owns guest flags/diagnostics
 and canonical heap calls, platform owner retains OS implementation. Actual
 configured manager/resource/Actor/time/Game remains required; no live/Feel.
+
+2026-10-04 17:24 — Dodge reuses canonical Component constructor
+
+Anim-blend's published Construct29ba280/2d695d0 now replaces four duplicated
+base-prefix writes in DodgeManagerConstruct1084130. Native metadata validation
+and remaining manager writes untouched; no component implementation copy.
+Shared175f8f0fbce33ca77070ac67c63823eca6f6bd25 Linux/Windows+dodge_binding
+1/1PASS2.03s:8072266 checks0,including original100000 full manager+100000 packed
+target constructor guards/4000030. Existing initialization/lifecycle/mutable
+terminal-service cases retained. Actual Actor/cache/metadata providers remain
+required. Evidence game-loop/dodge-component/{headcheck,checks}.log.
