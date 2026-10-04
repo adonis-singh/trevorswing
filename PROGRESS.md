@@ -2370,3 +2370,12 @@ nativeportable2/2PASS24.96s;each100k tables/23.63M entries,whole padding/ties0,
 7827 no-read gates/69130 unaligned. Initializer20k lifetimes now use ported
 Sort;combined10.289M checks0 per path. Native heap/profile grammar and Game
 actor/resource startup remain open. Evidence settings-sort;no Feel claim.
+
+2026-10-04 05:51 — lead: settings statement3151dc0/ParseAll18fc12652 shared
+Linux/Windows+nativeportable2/2PASS25.51s;each40k roots/15284 fatal prefixes,
+6122 alias allocations/2180 mutated lifetimes,whole reader/heap/map/chains+
+order0;combined10.609M0. Real lexer/profiles/maps;selectors/assignment/heap
+remain required providers. Native Actor/full settings startup stillopen.
+Run14 completed9442 planned jobs with0 artifact-consistency errors; recognized
+75,829,271,896 checks/191187 mismatches per harness audit-final. Numerical and
+missing-input failures remain explicit;no traversal verification/Feel promotion.

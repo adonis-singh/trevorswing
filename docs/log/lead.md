@@ -1421,3 +1421,24 @@ actual original comparison path. Combined10,289,455 checks0 per SIMD path.
 Actual heap/profile/statement/resource/component startup remains required;
 this supplies sorting,not a live Game Actor. Evidence settings-sort logs
 and published CTest LastTest.log.
+
+2026-10-04 05:51 — Native Settings statement grammar
+
+18fc12652 ports3151dc0 and314ec40:active/inverted profile prefixes,skipped
+filters,nested statement scopes,selector unwind and command alias chains.
+Original reader skip byte is restored only on native normal return. Alias
+hash/source pointers and record40-byte layout retain padding;two allocations
+reload the heap and recompute path copy length after callback mutations.
+Generic3093b20 map lookup is shared with existing type lookup;map insertion
+retains its actual checked implementation. SelectExpression/Assignment and
+alias heap remain mandatory services,so this is not full buffer parsing.
+
+Shared Linux/Windows+nativeportable2/2PASS25.51s. Each40k direct/whole-parser
+roots,46860 selector calls/31860 assignments,15284 fatal prefixes,6122 alias
+allocations/2180 callback-mutated lifetimes and30000 retained-map cases match
+original whole reader/heap/map/alias chains/service order. Original3151dc0,
+real lexer/profile queries/hash/copier/map bodies are unchanged;selectors,
+assignment and heap are explicit controlled boundaries. Combined10,609,455
+checks0 per SIMD path. Actual profile startup/remaining grammar+assignments,
+heap/resource/component/Game Actor producer remain open.
+Evidence scratch/lead/game-loop/settings-statements and shared LastTest.log.
