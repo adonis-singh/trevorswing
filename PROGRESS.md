@@ -1686,19 +1686,25 @@ hooded Peter cape folds behind raised-arm crouch; no runtime controls/Feel claim
 Lead owns actual per-step Game producer.
 
 2026-10-04 native fur state/sampler prerequisites: original172 state creations +
-200k ordered state choices1,005,355 checks0; primary texture sampler factory
-200k/2.6M raw words0, nine original defaults retained. Shared60e55bb37 assets
+200k ordered state choices1,005,355 checks0; all five texture sampler descriptors
+200k/13M raw words0 (63d2f1f3e), nine original defaults retained. Shared60e55bb37 assets
 checks32 authored32B headers exact; generated headers absent. Initial fixture
 home-space/source failures retained. Actual Vulkan culling4.805M colour/depth0
 and equal-depth3003120;12 current/prior native scene images byte-identical,
 Vulkan clean. Viewed fur/sampler-raster/scene-sheet.jpg:raised-arm crouches/
 rolled roofs/whitepink cone fans. Final sampler view/update, native per-frame
-LoD/wind, full fur GPU draw/stencil/shadow pass26 remain open; diagnostic/noFeel.
+LoD/wind, full fur GPU draw/resource bindings/shadow pass26 remain open; diagnostic/noFeel.
 Complete GPU sampler fields b7ee69716:780 volume address/filter/border/bias/LOD
 cases199680 exact channels0; cache restore sampler/pipeline builds0,5 preGPU
 guards.12 native scene PNGs exact,Vulkan clean;viewed sampler-gpu sheets show
 colour grids and raised-arm Peter/Miles rooftop crouches. Final view selection
 and runtime fur producer/draw remain required.
+Retained D32+S8 boundary63ff10821:160 native EQUAL/disabled/reference/reversed
+cases566618 colour/depth/stencil checks0,copy/LOAD/borrowed preservation,
+6 preGPU guards/cache restore0.12 scene PNGs exact,Vulkan clean;viewed stencil
+sheets show white/black gates and rooftop crouches. CTest source-root d8a7b6dc2
+routes published caches correctly; current renderer+hero2/2PASS,frozenRun14
+fixture/old clip-Y failures stay retained. Native fur draws remain unhosted.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
@@ -2464,4 +2470,3 @@ Linux/Windows+nativeportable2/2PASS29.70s;each100k calls/77477 fatal edges,
 combined12.689M0. Required array/context/DDL/string services explicit. Native
 profile/assignment/heap/resource/component/Game Actor startup remains open.
 Evidence settings-named-index;no Feel claim.
-
