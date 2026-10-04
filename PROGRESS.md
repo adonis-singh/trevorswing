@@ -1641,6 +1641,16 @@ installed PhysicsConfig+ModelsPlaced gravity only. Viewed suit-cloth/sheet.jpg:
 hooded Peter cape folds behind raised-arm crouch; no runtime controls/Feel claim.
 Lead owns actual per-step Game producer.
 
+2026-10-04 native fur state/sampler prerequisites: original172 state creations +
+200k ordered state choices1,005,355 checks0; primary texture sampler factory
+200k/2.6M raw words0, nine original defaults retained. Shared60e55bb37 assets
+checks32 authored32B headers exact; generated headers absent. Initial fixture
+home-space/source failures retained. Actual Vulkan culling4.805M colour/depth0
+and equal-depth3003120;12 current/prior native scene images byte-identical,
+Vulkan clean. Viewed fur/sampler-raster/scene-sheet.jpg:raised-arm crouches/
+rolled roofs/whitepink cone fans. Final sampler view/update, native per-frame
+LoD/wind, full fur GPU draw/stencil/shadow pass26 remain open; diagnostic/noFeel.
+
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
 cache/rebuild/prior/release/hero-swap counters pass, warm driver allocations0.
