@@ -1950,3 +1950,42 @@ helper. Total300000 checks0, including the prior250k parent/tag checks. Shared
 2551f4bd4 Linux/all-targets+Windows plugin PASS; graph_binding_oracle1/1 PASS3.99s.
 Logs binding-refresh/clock-{headcheck,shared-test}.log. Native insertion, registry,
 Ready and ownership services remain required; no live graph refresh/Feel claim.
+
+### 2026-10-04 07:00 — Portable native binding defaults
+
+CloneNativeInstance ports every chunk of28d9290. It zeros the allocated header,
+relocates28/30/40 pointers using signed32-bit offsets, copies the exact partial
+header/tag/pin/sync fields, retains borrowed48/50 pointers and clears438. The
+3133720 node copy writes floor(blobSize/16)*16 bytes; trailing bytes stay untouched.
+Native flag4 skips blob copy/ref retention; flag26 skips ref retention alone.
+Clip-kind1 retains through a required real registry service; the loop retains its
+blob pointer and re-reads the live node count after callbacks. NodeSizes is shared
+with existing Graph construction, checked against all13 original table bytes.
+50k direct clones include37881 retain calls,10000 no-copy branches,7143 no-ref
+branches and46875 partial-block lengths;150013 checks0. Initial fixture incorrectly
+placed a later node over a zero-stride node; corrected legal ordering, failed log
+clone-initial-node-fixture.log retained. Sharedb9eba8f7b3/3PASS19.02s.
+
+StartBlendIn/Out is the single arithmetic body used by Graph and raw BindingEnv
+defaults. Raw wrappers retain native dirty writes. Plain C++ multiplication let
+LLVM reverse NaN payload operands; strict ordered SIMD wrapper fixes it. The
+original oracle's restart argument is correctly32-bit (28dabb1 testsR8D, notR8B).
+Initial diagnostic failures remain blend-initial.log/blend-diagnostic.log.400k raw
+blends across allfour FTZ/DAZ modes include signed zeros, subnormals, infinities,
+quiet/signaling NaNs, threshold neighbors and random words;0 differences on native
+and portable SIMD. Owned crossfade behavior is also checked by graph_blend_oracle.
+
+MergeNativePinnedTags ports complete28f3970, reused by portable FreezePins28dae00.
+It merges sorted inherited tags with terminated overrides, retaining only inherited
+keys, the96-entry cap, hash-cache shortcut, flags, CRC and terminator writes.
+20k whole-memory direct merges plus20k freeze calls include same-source/destination
+sets, empty/no-pin/no-write gates and truncation. The50k parent now uses allportable
+clone/clock/blend/pin helpers, including nonempty pins; actual registry, Ready,
+allocation, insertion and clip-retain callbacks remain controlled/required.
+
+Shared9feca630e Linux/all-targets+Windows plugin PASS; binding/query/blend3/3PASS
+15.88s; native and portable binding oracle each890013 checks0. Evidence
+binding-refresh/defaults-{headcheck,shared-test,portable}.log. No owned Graph
+binding adapter/live graph refresh/whole-graph or Feel claim. Complete insertion
+28cff60 source includes actual actor-clock aging and initial-clock flag1 gate;
+those services still need an adapter rather than an ordinary Request substitution.

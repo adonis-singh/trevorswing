@@ -2589,6 +2589,8 @@ data/scratch/engine-ambient/boot/startup-ordinary-shared.log.
 
 
 2026-10-04 06:18 — anim-blend: native tag fingerprint28f3a60 and binding lifecycle28d2b60 shared3b4373ef8 Linux/Windows+1/1PASS;100k tag sets+50k retained cases250000 checks0,25764 actual original clones/4330 allocation failures. Both new hero captures match128 tag sets and125 phase-only updates;3 binding-stage missing inputs remain rc1. Required registry/Ready/pool/insertion services and native actor-clock aging remain open for the owned Graph adapter. Live metadata1133Peter/1269Miles extents published atomically with actualab/a3 endpoint proof;frozenRun14 unchanged. No wholegraph/Feel promotion. docs/log/anim-blend.md.
+
+2026-10-04 07:00 — anim-blend: native binding clone/clock/crossfade/pin defaults shared9feca630e Linux/Windows+3/3PASS15.88s;890013 checks0 each native/portable,400k raw blends across4FTZ/DAZ modes. Original clone trailing-byte behavior and callback order retained; one crossfade implementation replaces duplicated arithmetic. Required registry/Ready/pool/clip-retain/insertion and owned adapter remain open; no live graph/Feel. docs/log/anim-blend.md.
 2026-10-04 06:30 — lead: native DDL local/default context lookupc9aed30af,
 shared70a01665e Linux/Windows+nativeportable2/2PASS30.56s; each200k queries/
 whole live tables+objects+identity order0, combined14.489M0. Fixture protected
