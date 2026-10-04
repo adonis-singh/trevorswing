@@ -29,6 +29,8 @@ thread_local const uint8_t* entityTeb=nullptr;
 #include "contact_lookup.inc"
 #include "contact_allocate.inc"
 #include "contact_configure.inc"
+#include "contact_destroy.inc"
+#include "contact_destroy_global.inc"
 #include "contact_model_history.inc"
 #include "contact_model_slot.inc"
 #include "contact_record_flags.inc"
@@ -134,6 +136,16 @@ void initializeContactManager(LiftCpu& cpu,uint64_t teb) {
     boot::runCallback(cpu.g[4],G(0x1db8850),registers);
     std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
     std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+}
+void destroyContactManager(LiftCpu& cpu,uint64_t teb) {
+    NativeTebScope thread(reinterpret_cast<const uint8_t*>(teb));
+    ThreadScope scope(teb);
+    f1db9290::lift_1db9290(cpu);
+}
+void destroyGlobalContactManager(LiftCpu& cpu,uint64_t teb) {
+    NativeTebScope thread(reinterpret_cast<const uint8_t*>(teb));
+    ThreadScope scope(teb);
+    f1db94b0::lift_1db94b0(cpu);
 }
 void configureContactManager(LiftCpu& cpu,uint64_t teb) {
     NativeTebScope thread(reinterpret_cast<const uint8_t*>(teb));

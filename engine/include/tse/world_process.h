@@ -100,6 +100,8 @@ void PopulationResourceList(LiftCpu& cpu,uint64_t target);
 // 93b6e0 reads the constructed resource registry's three native chained hash tables and active slots.
 // c10830 resolves authored model keys through the native unsigned tree into A8 descriptor records.
 // 1109390 queries the native embedded type5 component, retaining both required model-vf78 calls.
+// 20e7a30 tears down an actual registered GameObject: deferred queue/capacity scan,
+// both native handles, base vtable and protected stack writes; registry/audio services required.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 
 // Native entity vf78 getters4831d0/f33740/1b849c0 from installed c1ea70 vtables (e.g.26cf240).

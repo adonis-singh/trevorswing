@@ -161,4 +161,13 @@ void initializeContactManager(LiftCpu& cpu, uint64_t teb);
 // Retains caller storage, globals, actual thread state and native entry stack.
 void configureContactManager(LiftCpu& cpu, uint64_t teb);
 
+// Native1db9290 releases all seven owner/reference tables and optional source+20,
+// then calls the actual base destructor20e7a30. RCX remains constructed caller
+// storage; no storage allocation/free occurs here. Bind mandatory fullCPU
+// registry/source/base services through TrafficServiceScope until return.
+void destroyContactManager(LiftCpu& cpu, uint64_t teb);
+// CRT1db94b0 selects the actual embedded499e3e0 manager, preserving entry stack.
+void destroyGlobalContactManager(LiftCpu& cpu, uint64_t teb);
+
+
 } // namespace tse::physics

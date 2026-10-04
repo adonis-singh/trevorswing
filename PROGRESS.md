@@ -2764,6 +2764,13 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 09:47 physics-runtime: constructed contact manager→configure→pool
+  shared3f0df3462 Linux/Windows+8checksPASS. Constructor2/2 in1.35s each
+  1200roots/400configs/4674allocations+13exhaustions/245993wholeCPU-stack-
+  TLS-state0;heap/global owner retained. SixphysicsPASS312.20s,each1.34M/
+  36.72Mstate0. Earlier45eca missinghoststack fixture fault kept/repaired,
+  bodies/thresholds/guards unchanged. contact-constructed-pool-fixed;actual
+  resource/TLS/world producers stillrequired,no runtime/Feel promotion.
 - 2026-10-04 09:32 physics-runtime: canonicalcontact construction API shared
   677019b51 Linux/Windows +8checksPASS;constructor2/2 in0.72s each1200 actual
   boot roots/46800 wholeCPU-stack-TLS-state0,800cold/400warm. Six physics

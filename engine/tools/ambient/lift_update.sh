@@ -77,6 +77,8 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
                           (0x1dbecb0,'liftedFindContactRecord','rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->rax','contact_lookup.inc'),
                           (0x1dbefc0,'liftedAllocateContactRecord','rcx:ptr,rdx:ptr->rax','contact_allocate.inc'),
                           (0x1db9580,'liftedConfigureContactManager','rcx:ptr->void','contact_configure.inc'),
+                          (0x1db9290,'liftedDestroyContactManager','rcx:ptr->void','contact_destroy.inc'),
+                          (0x1db94b0,'liftedDestroyGlobalContactManager','->void','contact_destroy_global.inc'),
                           (0x1dbed40,'liftedModelContactHistory','rcx:ptr,rdx:ptr->void','contact_model_history.inc'),
                           (0x1dbedb0,'liftedModelContactSlot','rcx:ptr,rdx:ptr->rax','contact_model_slot.inc'),
                           (0x1dc1eb0,'liftedContactRecordFlags','rcx:ptr,rdx:ptr->al','contact_record_flags.inc'),
