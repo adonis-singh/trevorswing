@@ -62,6 +62,9 @@ int64_t ProtectionTimeSource::monotonicCounter()const {
 int64_t ProtectionTimeSource::cachedMonotonicTime()const {
     impl_->requireReady();return impl_->state.monotonicTime;
 }
+int64_t ProtectionTimeSource::cachedCurrentTime()const {
+    impl_->requireReady();return impl_->state.currentTime;
+}
 uint64_t ProtectionTimeSource::timestampCounter()const {
     impl_->requireReady();const auto sample=simd::hardwareTimestampCounter();
     if(!sample)throw std::logic_error("boot: physical RDTSC is unavailable");return *sample;

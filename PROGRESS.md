@@ -4482,3 +4482,13 @@ A4070B70 maps native manager9F16630 and needs its real resource load producer.
 No loaded status/Actor identity or captured manager seed. No images/Feel claim.
 Evidence data/scratch/lead/game-loop/actor-scratch/{header-fix,game} and
 actor-ref-inventory.log. Next actual resource completion→Place→Actor creation.
+
+
+2026-10-04 22:45 engine-ambient: shared9e6800540 native thread/process association
+new2+retained kernel2 PASS0.56s, each12000/48003 new checks0; two original parents
+intact, previous12000/64004 checks0 unchanged. Actual cold bootstrap now creates
+and returns processID32/threadID36 using own heap/metadata, real UNIX endpoints,
+poll/device/sync/token/security and actual clock samples; canonical Admin release
+restores heap/list/type. Next actual Desktop lookup fails INVALID_HANDLE because
+native client WinStation/Desktop initialization/assignment is still absent.
+Full boot/first Expose/live input/playability remain open. Logs engine-ambient/boot.

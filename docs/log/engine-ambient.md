@@ -1814,3 +1814,43 @@ Same real platform probe at a1f8630ae binds World4babf0653 common cleanup, origi
 Complete2a160/19f20 CPU source ports528238c7b published1a648b04432ab9ee0109e26b6154c8b1dc306aef. Native/Windows build and new lifetime2+retained kernel2 CTests PASS1.59s. Each path retains12000 original roots/36003 whole-arena, poll-global and lower-call-order comparisons0;93334 lower callbacks,6818 poll-index cases and5000 inode cases. Original FD/async/cold bodies remain intact; map/free/completion/locks/inode lower behavior is controlled only in the differential fixture and mandatory in the API. Native DEL's undefined event bytes are not consumed; actual epoll_ctl ignores them. Saved poll slots are retained across callbacks, unlike set_fd_events' reload. No change to the older kernel inputs/RNG.
 
 Same real shared bootstrap now releases FD→real sync→poll slot through the canonical object parent; owned poll backing remains until owner cleanup. Actual FILE machine-id read + native InitSID + actualUID1000 reaches Admin688f0 SDvalidation. That required source is transferred to character-audio; no successful security answer is installed. Evidence input-platform-token-shared.log. New physical FD-lifetime factory only binds actual DEL/close and caller-supplied canonical release/free; remaining lower services stay explicit. Full boot still stops first real Expose driver/message consumer714988; no unchanged fullboot rerun, playable/Actor/acceptance claim.
+
+
+## 2026-10-04 22:45 — actual cold process/thread constructors return
+
+Published token/session3750192af removed the actual69cd0 stop. The one canonical
+input-platform probe now reads machine-id/UID through actual FILE/PlatformFile,
+creates Admin with the checked SD merger, and releases it through canonical
+26a10/68290/68370, restoring heap/list/type counts. create_process returns its
+own allocator-produced ID32/session1 with real connected UNIX FD, poll registration,
+handle table and synchronization. No original ELF, recorded header or OS-PID seed
+is used in this runtime probe; client init requests remain unbound.
+
+The next actually reached call was create_thread's final3fe50 association.
+Published48186937b→9e6800540 adds only that complete parent and native cold
+process-list/running/user/timeout storage. Shared native/portable association2
+plus retained kernel2 PASS0.56s: each12000 new roots/48003 whole-memory, global,
+order and return checks0,6000 first/6000 retained chains/3200 cancellations;
+original3fe50/grab3d670 intact. Previous12000 kernel roots/64004 checks0 and
+inputs/RNG unchanged. Test/production are input_process_threads.cpp/input_kernel.
+
+Same actual probe on9e6800540 returns threadID36, actual current-thread object,
+clock time from checked refreshSharedTime and actual OS wall/monotonic leaves,
+owned process/thread lists and active counts. Its next actual lookup returns
+native INVALID_HANDLE: create_thread wrote desktop handle0 and no client
+WinStation/Desktop assignment has occurred. Source audit located complete
+win32u winstation_init16a500; it consumes actual process DesktopInfo/ImagePath
+and native namespace/client request services. Full boot still first Expose;
+no fake PEB/default Desktop/window/message is supplied. World owns independently
+reached process cleanup; its3e870/3f5d0/31a70/3f570 provider is published6c6138171.
+
+Runtime binding also needs full retained current_time, so ProtectionTimeSource
+now exposes cachedCurrentTime without a refresh/truncation. Existing physical
+clock test adds independent full64-bit wall brackets, retained-cache/no-UI-query
+checks and uninitialized rejection; its shared verdict is pending publication.
+Actual connected socket-pair backend ownership requested from renderer22:42.
+
+Evidence: data/scratch/engine-ambient/boot/input-platform-token-process-shared.log,
+input-platform-thread-association-shared.log, input-process-threads-shared.log
+and shared pin9e680054087340faf240a7218debf091d9a7413d. All earlier failed named
+service logs stay intact. Association watcher COMPLETE0; no own game/quiet locks.

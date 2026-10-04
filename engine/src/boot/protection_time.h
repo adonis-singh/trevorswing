@@ -24,6 +24,9 @@ public:
     // recency reads the retained native monotonic_time. Neither refreshes cache.
     int64_t monotonicCounter()const;
     int64_t cachedMonotonicTime()const;
+    // create_thread63ad0/Desktop assignment read retained server current_time.
+    // This returns the full100ns value; it never refreshes or truncates the cache.
+    int64_t cachedCurrentTime()const;
     uint64_t timestampCounter()const;
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
