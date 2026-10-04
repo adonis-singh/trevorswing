@@ -257,6 +257,36 @@ void msm2FurVoxelize(std::span<const std::span<uint8_t>> entries,int32_t count,M
     }
     services.texture({});services.clearPass();services.end();
 }
+bool msm2BufferReady(std::span<uint8_t> buffer,Msm2BufferReadyServices& services) {
+    if(buffer.size()<0x30)throw std::invalid_argument("native streamed buffer too short");
+    const auto read=[]<class T>(std::span<const uint8_t> source,size_t offset){T value;
+        std::memcpy(&value,source.data()+offset,sizeof value);return value;};
+    const uint8_t initial=buffer[4];
+    if(!(initial&1)){services.synchronize();return true;}
+    if(!(initial&0x10))return false;
+    if(!(buffer[4]&0x20)) {
+        const auto slot=read.operator()<int16_t>(buffer,0x2e);
+        if(slot>=0) {
+            const auto state=services.waitState();
+            if(size_t(slot)>=state.fences.size())throw std::invalid_argument("native buffer wait slot unresolved");
+            services.wait(state.fences[size_t(slot)],state.count,state.owner);
+        }else while(!(buffer[4]&0x20))services.progress();
+    }
+    const uint8_t flags=buffer[4];
+    if(!(flags&0x40)) {
+        const uint32_t source=read.operator()<uint32_t>(buffer,0x18),destination=read.operator()<uint32_t>(buffer,0x10);
+        buffer[4]=flags|0x40;
+        const auto allocation=services.allocation(read.operator()<uint64_t>(buffer,8));
+        if(allocation.size()<8)throw std::invalid_argument("native buffer allocation unresolved");
+        services.copy(destination,std::bit_cast<int32_t>(source),read.operator()<uint32_t>(allocation,4)*16u);
+    }
+    return true;
+}
+Msm2BufferCopyGpu msm2BufferCopyGpu(std::span<const uint8_t> registry,uint32_t destination,int32_t source,uint32_t bytes) {
+    if(registry.size()<0x50)throw std::invalid_argument("native buffer copy registry unresolved");
+    uint64_t resource,base;std::memcpy(&resource,registry.data()+0x40,8);std::memcpy(&base,registry.data()+0x48,8);
+    return {resource,base+uint64_t(int64_t(source)),{destination,0,0,destination+bytes,1,1}};
+}
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> projection) {
     const auto dimension=[](int32_t v) { return simd::cvtss_f32(simd::cvtsi32_ss(simd::setzero_ps(),v)); };
     return {std::bit_cast<uint32_t>(simd::div_ss(1.f,dimension(width))),

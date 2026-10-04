@@ -314,6 +314,27 @@ struct Msm2FurVoxelServices {
 // Complete2b08dc0. Entries borrow actual pointer-list sources; no Actor, buffer,
 // material, descriptor or environment state is inferred. Signed nonpositive counts still clean up.
 void msm2FurVoxelize(std::span<const std::span<uint8_t>> entries,int32_t count,Msm2FurVoxelServices& services);
+struct Msm2BufferWaitState {
+    std::span<const uint64_t> fences; //actual bd56528 table
+    uint32_t count;uint64_t owner; //actual bd56538/9f16be0
+};
+struct Msm2BufferReadyServices {
+    virtual void synchronize()=0; //2c7dd60 global GPU synchronization, not buffer allocation
+    virtual Msm2BufferWaitState waitState()=0;
+    virtual void wait(uint64_t fence,uint32_t count,uint64_t owner)=0; //2ccb310
+    virtual void progress()=0; //3083450 native20-pause progress boundary
+    virtual std::span<const uint8_t> allocation(uint64_t handle)=0; //buffer+8 owner's block count+4
+    virtual void copy(uint32_t destinationOffset,int32_t sourceOffset,uint32_t bytes)=0; //2c901e0
+    virtual ~Msm2BufferReadyServices()=default;
+};
+//Complete2b3e450: actual buffer/streaming flags stay borrowed and are reread after
+// required waits. No completion, allocation, fence or device source is invented.
+bool msm2BufferReady(std::span<uint8_t> buffer,Msm2BufferReadyServices& services);
+struct Msm2BufferCopyGpu {uint64_t resource,source;std::array<uint32_t,6> box;};
+//Complete2c901e0 packet: native resource/mapped base at+40/+48, signed source
+// offset, wrapped destination limit. Required2c572b0 uses flag1/subresource0/pitches0.
+Msm2BufferCopyGpu msm2BufferCopyGpu(std::span<const uint8_t> registry,uint32_t destinationOffset,
+                                  int32_t sourceOffset,uint32_t bytes);
 
 using Msm2SceneObject = std::array<uint8_t, 320>;
 // 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.

@@ -337,6 +337,61 @@ void jump(const pe::Image& image,uint32_t rva,void* target) {
     const auto address=reinterpret_cast<uint64_t>(target);std::memcpy(p+2,&address,8);p[10]=0xff;p[11]=0xe0;
 }
 template<class T> void put(void* p,size_t offset,T value) {std::memcpy(static_cast<uint8_t*>(p)+offset,&value,sizeof(value));}
+template<class T>T get(std::span<const uint8_t> source,size_t offset){T value;std::memcpy(&value,source.data()+offset,sizeof value);return value;}
+std::span<uint8_t> readyNative;
+uint32_t readyCase,readyProgress,readyThreshold,readyWaitCount;
+std::array<uint64_t,4> readyFences{};
+std::array<uint64_t,2> readyAllocations{};
+uint64_t readyWaitOwner;
+size_t readyAliasCopies=0;
+std::vector<tse::Msm2BufferCopyGpu> readyPackets;
+void readyMutation(std::span<uint8_t> buffer,bool progress) {
+    buffer[4]=(buffer[4]&~0x40u)|(readyCase%3==0?0x40u:0u);
+    if(progress||readyCase%5)buffer[4]|=0x20;else buffer[4]&=~0x20u;
+    if(readyCase%3==2)put(buffer.data(),8,readyAllocations[(readyCase/2)%2]);
+    put(buffer.data(),0x10,get<uint32_t>(buffer,0x10)^0xa5712345u);
+    put(buffer.data(),0x18,get<uint32_t>(buffer,0x18)+0x923489abu);
+}
+MSABI void readySynchronize() {
+    calls.push_back(40);if(readyCase%7==0)readyNative[4]|=0x11;
+}
+MSABI void readyWait(void* source,uint64_t fence,uint32_t count,uint64_t owner,uint64_t extra) {
+    const auto slot=get<int16_t>(readyNative,0x2e);
+    if(reinterpret_cast<uint64_t>(source)!=context||slot<0||fence!=readyFences[size_t(slot)]||count!=readyWaitCount||owner!=readyWaitOwner||extra)
+        std::abort();
+    calls.push_back(41);readyMutation(readyNative,false);
+}
+MSABI void readyAdvance() {
+    calls.push_back(42);if(++readyProgress>=readyThreshold)readyMutation(readyNative,true);
+}
+MSABI void readyCopy(uint64_t resource,uint8_t flag,uint32_t subresource,const uint32_t* box,uint64_t source,uint32_t rowPitch,uint32_t slicePitch) {
+    if(!(readyNative[4]&0x40)||flag!=1||subresource||rowPitch||slicePitch)std::abort();
+    readyAliasCopies+=get<uint64_t>(readyNative,8)==reinterpret_cast<uint64_t>(readyNative.data());
+    tse::Msm2BufferCopyGpu packet{resource,source,{}};std::copy_n(box,6,packet.box.begin());readyPackets.push_back(packet);calls.push_back(44);
+    if(readyCase%13==0)readyNative[4]&=~0x40u;
+}
+struct BufferReadyServices final:tse::Msm2BufferReadyServices {
+    std::span<uint8_t> buffer;std::span<const uint8_t> registry;
+    std::vector<uint32_t> order;std::vector<tse::Msm2BufferCopyGpu> packets;
+    uint32_t progresses=0;size_t fenceCount=4,allocationBytes=8;
+    void synchronize()override {order.push_back(40);if(readyCase%7==0)buffer[4]|=0x11;}
+    tse::Msm2BufferWaitState waitState()override {return {{readyFences.data(),fenceCount},readyWaitCount,readyWaitOwner};}
+    void wait(uint64_t fence,uint32_t count,uint64_t owner)override {
+        const auto slot=get<int16_t>(buffer,0x2e);
+        if(slot<0||fence!=readyFences[size_t(slot)]||count!=readyWaitCount||owner!=readyWaitOwner)std::abort();
+        order.push_back(41);readyMutation(buffer,false);
+    }
+    void progress()override {order.push_back(42);if(++progresses>=readyThreshold)readyMutation(buffer,true);}
+    std::span<const uint8_t> allocation(uint64_t handle)override {
+        if(handle==reinterpret_cast<uint64_t>(readyNative.data()))return buffer.first(allocationBytes);
+        if(std::find(readyAllocations.begin(),readyAllocations.end(),handle)==readyAllocations.end())std::abort();
+        return {reinterpret_cast<const uint8_t*>(handle),allocationBytes};
+    }
+    void copy(uint32_t destination,int32_t source,uint32_t bytes)override {
+        if(!(buffer[4]&0x40))std::abort();packets.push_back(tse::msm2BufferCopyGpu(registry,destination,source,bytes));order.push_back(44);
+        if(readyCase%13==0)buffer[4]&=~0x40u;
+    }
+};
 }
 int main() {
     const auto image=pe::map(std::string(std::getenv("HOME"))+"/Games/MSM2/Spider-Man2.exe");
@@ -684,6 +739,7 @@ int main() {
     // buffer owners/material fields and late subset state to test native ordering.
     reinterpret_cast<Initialize>(image.va(0x271d80))();
     jump(image,0x2cc5990,reinterpret_cast<void*>(&batchBegin));
+    std::array<uint8_t,12> bufferReadyCode;std::memcpy(bufferReadyCode.data(),reinterpret_cast<void*>(image.va(0x2b3e450)),12);
     jump(image,0x2b3e450,reinterpret_cast<void*>(&batchBufferReady));
     jump(image,0x2c64680,reinterpret_cast<void*>(&batchFlush));
     jump(image,0x29785f0,reinterpret_cast<void*>(&batchClear));
@@ -797,5 +853,68 @@ int main() {
     std::printf("native fur voxel batch:100000 whole2b08dc0 roots/%zu storage+source+order+draw checks/%zu differences;"
         "%zu entries/%zu draws/%zu nonpositive/%zu repeated/%zu ready calls/%zu late subsets/%zu null tables;guards%zu/4\n%s\n",
         batchChecks,batchDifferences,batchEntries,batchDrawCount,batchEmpty,batchRepeats,batchReadyCalls,batchLate,batchNoTable,batchGuards,batchDifferences?"FAIL":"PASS");
+    std::fflush(stdout);
+    // Original2b3e450 and2c901e0 execute together, including the published40
+    // flag observed through an aliased block-count owner. Actual synchronization,
+    // wait/progress and terminal upload remain explicit controlled services.
+    std::memcpy(reinterpret_cast<void*>(image.va(0x2b3e450)),bufferReadyCode.data(),bufferReadyCode.size());
+    jump(image,0x2c7dd60,reinterpret_cast<void*>(&readySynchronize));
+    jump(image,0x2ccb310,reinterpret_cast<void*>(&readyWait));
+    jump(image,0x3083450,reinterpret_cast<void*>(&readyAdvance));
+    jump(image,0x2c572b0,reinterpret_cast<void*>(&readyCopy));
+    using BufferReady=bool(MSABI*)(void*);const auto bufferReady=reinterpret_cast<BufferReady>(image.va(0x2b3e450));
+    std::array<uint8_t,0x80> nativeBuffer{},portableBuffer{};
+    std::array<std::array<uint8_t,0x20>,2> allocations{};
+    const std::span<uint8_t> registry(reinterpret_cast<uint8_t*>(image.va(0xc0b5030)),0x50);
+    size_t readyChecks=0,readyDifferences=0,readyImmediate=0,readyWaits=0,readySpins=0,readyCopies=0,readyAliases=0,readyFalse=0;
+    for(uint32_t n=0;n<200000;++n) {
+        readyCase=n;readyNative=nativeBuffer;readyProgress=0;readyThreshold=1+n%5;
+        for(auto& byte:nativeBuffer)byte=uint8_t(rng());nativeBuffer[4]=uint8_t(n);
+        for(auto& allocation:allocations)for(auto& byte:allocation)byte=uint8_t(rng());
+        for(size_t i=0;i<2;++i)readyAllocations[i]=reinterpret_cast<uint64_t>(allocations[i].data());
+        const bool alias=n%4==1||n%11==0;put(nativeBuffer.data(),8,alias?reinterpret_cast<uint64_t>(nativeBuffer.data()):readyAllocations[n%2]);
+        const int16_t slot=n%7?int16_t(n%4):int16_t(n%2?-1:INT16_MIN);
+        put(nativeBuffer.data(),0x2e,slot);portableBuffer=nativeBuffer;
+        for(auto& fence:readyFences)fence=(uint64_t(rng())<<32)|rng();
+        readyWaitCount=rng();readyWaitOwner=(uint64_t(rng())<<32)|rng();
+        put(reinterpret_cast<void*>(image.va(0xbd56528)),0,reinterpret_cast<uint64_t>(readyFences.data()));
+        put(reinterpret_cast<void*>(image.va(0xbd56538)),0,readyWaitCount);put(reinterpret_cast<void*>(image.va(0x9f16be0)),0,readyWaitOwner);
+        const uint8_t active=uint8_t(n%4);put(reinterpret_cast<void*>(image.va(0xc0bcd40)),0,active);put(reinterpret_cast<void*>(context),8*active,device);
+        for(auto& byte:registry)byte=uint8_t(rng());
+        const auto beforeAllocations=allocations;std::array<uint8_t,0x50> beforeRegistry;std::copy(registry.begin(),registry.end(),beforeRegistry.begin());
+        calls.clear();readyPackets.clear();BufferReadyServices services;services.buffer=portableBuffer;services.registry=registry;
+        for(size_t step=0;step<3;++step) {
+            const bool a=bufferReady(nativeBuffer.data()),e=tse::msm2BufferReady(portableBuffer,services);
+            ++readyChecks;readyDifferences+=a!=e;readyFalse+=!a;
+            for(size_t off=0;off<nativeBuffer.size();off+=4) {
+                ++readyChecks;const auto av=get<uint32_t>(nativeBuffer,off),ev=get<uint32_t>(portableBuffer,off);
+                if(av!=ev&&readyDifferences++<12)std::printf("buffer ready n%u step%zu +%zx:%08x/%08x\n",n,step,off,av,ev);
+            }
+            readyChecks+=2;readyDifferences+=calls!=services.order||readyPackets.size()!=services.packets.size();
+            for(size_t i=0;i<std::min(readyPackets.size(),services.packets.size());++i) {
+                const auto& a=readyPackets[i];const auto& e=services.packets[i];readyChecks+=10;
+                readyDifferences+=a.resource!=e.resource||a.source!=e.source||a.box!=e.box;
+            }
+        }
+        readyChecks+=2;readyDifferences+=allocations!=beforeAllocations||!std::equal(registry.begin(),registry.end(),beforeRegistry.begin());
+        readyAliases+=alias;readyImmediate+=std::count(calls.begin(),calls.end(),40);readyWaits+=std::count(calls.begin(),calls.end(),41);
+        readySpins+=std::count(calls.begin(),calls.end(),42);readyCopies+=readyPackets.size();
+        if(readyDifferences){std::printf("buffer first failure n%u calls%zu/%zu copies%zu/%zu\n",n,calls.size(),services.order.size(),readyPackets.size(),services.packets.size());break;}
+    }
+    size_t readyGuards=0;BufferReadyServices invalidBufferServices;invalidBufferServices.buffer=portableBuffer;invalidBufferServices.registry=registry;
+    auto rejectReady=[&](auto operation){try{operation();}catch(const std::invalid_argument&){++readyGuards;}};
+    rejectReady([&]{tse::msm2BufferReady(std::span<uint8_t>(portableBuffer).first(0x2f),invalidBufferServices);});
+    portableBuffer[4]=0x11;put(portableBuffer.data(),0x2e,int16_t(0));invalidBufferServices.fenceCount=0;
+    rejectReady([&]{tse::msm2BufferReady(portableBuffer,invalidBufferServices);});
+    readyDifferences+=!invalidBufferServices.order.empty();
+    portableBuffer[4]=0x31;put(portableBuffer.data(),8,readyAllocations[0]);invalidBufferServices.allocationBytes=7;
+    rejectReady([&]{tse::msm2BufferReady(portableBuffer,invalidBufferServices);});
+    readyDifferences+=!(portableBuffer[4]&0x40)||!invalidBufferServices.order.empty();
+    rejectReady([&]{tse::msm2BufferCopyGpu(registry.first(0x4f),0,0,0);});
+    readyDifferences+=readyGuards!=4||!readyAliasCopies;
+    std::printf("native streamed buffer readiness:200000 retained chains/600000 original2b3e450 calls/%zu state+copy+order checks/%zu differences;"
+        "%zu sync/%zu waits/%zu progress/%zu copies/%zu alias sources/%zu alias copies/%zu false;guards%zu/4\n%s\n",
+        readyChecks,readyDifferences,readyImmediate,readyWaits,readySpins,readyCopies,readyAliases,readyAliasCopies,readyFalse,readyGuards,readyDifferences?"FAIL":"PASS");
+    differences+=readyDifferences;
     return differences?1:0;
 }
