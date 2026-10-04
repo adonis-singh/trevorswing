@@ -1107,3 +1107,19 @@ constructor/queue dependencies; original asm/audits retained for owner
 coordination. Native20e8370 early paths write its output slot even when
 rejecting hash/owner state; legal callers must retain that slot. No null
 output substitute or guard was added.
+
+### 2026-10-04 05:57 — native material-limit predicates
+
+Complete1dc3bc0 and1dc3c10 each have26 original instructions and no callees.
+They admit native vehicle-type4 owners or compare caller XMM2 against the
+nonnull material60/6c threshold, retaining UCOMISS NaN behavior and partial
+AL/raw upper-RAX output. Both were absent from retained trees, now exported
+by the existing slice API and generated from unchanged original source.
+Direct20k cases each use legal nullable owner/material records, all12 owner
+types, both sides, exact equality and raw NaN/Inf/subnormal/signedzero bits,
+with independent SIMD upper lanes. FullCPU/heap/globals/stack comparison and
+positive/negative/upper-RAX coverage required. Parent835 still controls these
+providers until its full legal input closure is available; no fake resources
+or native-null workaround. Native/portable syntax PASS after fixture RNG
+result was explicitly typed uint32_t for its raw float-bit conversion.
+Shared comparison pending,37 slice roots ported/35 checked.

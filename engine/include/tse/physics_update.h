@@ -133,6 +133,7 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // Native pool/entity/registry/handle services remain mandatory; no source body is fabricated.
 // 1dbfa30 retains native two-owner contact reactions, material limits, history and event payloads.
 // Initialized material state and remaining FX/threshold/virtual services are required.
+// 1dc3bc0/1dc3c10 preserve native vehicle/material60/6c limits for the caller XMM2 input.
 // a31cf0 writes actual G2e97268 clock to source+4c;97e250 returns the native unsigned cooldown query.
 // 1dbbff0 reclaims contact slots and advances model/owner histories; source/FX/math services required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);

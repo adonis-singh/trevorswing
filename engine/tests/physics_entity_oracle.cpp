@@ -781,6 +781,21 @@ void setupLeaf(LiftCpu& input) {
             constexpr uint16_t codes[]={0,3,6,0x23,0xffff};
             wr<uint16_t>(record+0x9c+j*2,codes[(scenario+j)%std::size(codes)]);
         }
+    } else if(currentRoot==0x1dc3bc0||currentRoot==0x1dc3c10) {
+        std::mt19937 random(scenario^currentRoot);auto record=ptr(heap.manager)+0x80;
+        for(unsigned byte=0;byte<0xb0;byte+=4)wr<uint32_t>(record+byte,random());
+        input.g[2]=record;
+        constexpr uint32_t edges[]={0,0x80000000,1,0x80000001,0x00800000,0x80800000,0x3f800000,0xbf800000,0x7f800000,0xff800000,0x7fc00000,0x7fa12345};
+        const uint32_t threshold=scenario%19<std::size(edges)?edges[scenario%19]:uint32_t(random());
+        input.x[2]=simd::move_ss(input.x[2],simd::set_ss(std::bit_cast<float>(threshold)));
+        for(unsigned side=0;side<2;++side) {
+            auto owner=ptr(heap.entities[side]),material=ptr(heap.models[side]);
+            wr<uint64_t>(record+0x20+side*8,(scenario+side)%7?owner:0);
+            wr<uint8_t>(owner+0x28,uint8_t((scenario/3+side)%12));
+            wr<uint64_t>(record+0x80+side*8,(scenario+side)%5?material:0);
+            const auto value=scenario%3==0?threshold:scenario%19<std::size(edges)?edges[(scenario+side+1)%std::size(edges)]:random();
+            wr<uint32_t>(material+(currentRoot==0x1dc3bc0?0x60:0x6c),value);
+        }
     } else if(currentRoot==0xa31cf0||currentRoot==0x97e250) {
         std::mt19937 random(scenario^currentRoot);auto source=ptr(heap.entities[0]);
         for(unsigned byte=0;byte<0x500;byte+=4)wr<uint32_t>(source+byte,random());
@@ -1132,7 +1147,7 @@ int main(int argc,char** argv) {
     auto image=pe::map(argv[1]);base=image.base;
     if(argc==4)return contactManagerSnapshots(argv[3]);
     constexpr uint32_t roots[]={0x1047ef0,0x1049b30,0x2116df0,0x2116fc0,0x10485c0,0x1079b40,0x1034b90,
-        0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80,0x1071d60,0x1071e10,0x104bc10,0x104c0b0,0x104bf30,0x1dbeee0,0x1dc1f50,0x1dbecb0,0x1dbefc0,0x1db9580,0x1dbed40,0x1dbedb0,0x1dc1eb0,0x1dc1de0,0x1dc3c60,0x98c610,0x1dbddb0,0x1dbce10,0x1dc33a0,0x1dbe8f0,0x97f9f0,0x1dbe4f0,0x966a80,0x1dc1d10,0x1dbc870,0x1dbfa30,0x1dbbff0,0xa31cf0,0x97e250};
+        0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80,0x1071d60,0x1071e10,0x104bc10,0x104c0b0,0x104bf30,0x1dbeee0,0x1dc1f50,0x1dbecb0,0x1dbefc0,0x1db9580,0x1dbed40,0x1dbedb0,0x1dc1eb0,0x1dc1de0,0x1dc3c60,0x98c610,0x1dbddb0,0x1dbce10,0x1dc33a0,0x1dbe8f0,0x97f9f0,0x1dbe4f0,0x966a80,0x1dc1d10,0x1dbc870,0x1dbfa30,0x1dbbff0,0xa31cf0,0x97e250,0x1dc3bc0,0x1dc3c10};
     std::array<std::array<uint8_t,14>,std::size(roots)-4> leafBytes{};
     for(unsigned i=0;i<leafBytes.size();++i)std::memcpy(leafBytes[i].data(),reinterpret_cast<void*>(base+roots[i+4]),14);
     for(auto s:sites)if(s.target!=0xa31cf0&&s.target!=0x97e250&&s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x98c610&&s.target!=0x1dbddb0&&s.target!=0x1dbce10&&s.target!=0x966a80&&s.target!=0x1dc1d10&&s.target!=0x1dbe4f0&&s.target!=0x1dbe8f0&&s.target!=0x97f9f0&&s.target!=0x51226d4&&s.target!=0x51226fc) {
@@ -1146,7 +1161,7 @@ int main(int argc,char** argv) {
     alignas(16) static std::array<uint8_t,0x10000> stack{},hostStack{};
     entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;rootRsp=ptr(stack)+stack.size()-0x108;
     tse::traffic::TrafficServiceScope scope(services);std::mt19937_64 rng(0x1047ef01049b30);
-    uint64_t checks=0,bad=0,totalCalls=0,classTrue=0,contactActive=0,contactQueued=0,packetCallbacks=0,entryCalls=0,historyWrites=0,responseUpdates=0,responseTails=0,poolHits=0,poolAllocations=0,configAllocations=0,configFallbacks=0,configTables=0,modelReferences=0,modelSlots=0,recordFlags=0,recordReleases=0,eligibleFlags=0,ownerHashes=0,nullMetadata=0,fragmentQueries=0,ownerClasses=0,childLookups=0,childNulls=0,childFallbacks=0,childProperties=0,recordMaterialQueries=0,recordUpdateFlags=0,severityCurves=0,componentFlags=0,reactionSources=0,predicateTails=0,sourceAllocations=0,sourceBindings=0,sourceTails=0,reactionEvents=0,reactionAllocations=0,maintenanceFreed=0,maintenanceCleared=0,maintenanceSources=0,maintenanceReleases=0,maintenanceUpdates=0,maintenanceOwners=0,sourceTimestamps=0,sourceCooldownYes=0,sourceCooldownNo=0,sourceCooldownUpper=0;
+    uint64_t checks=0,bad=0,totalCalls=0,classTrue=0,contactActive=0,contactQueued=0,packetCallbacks=0,entryCalls=0,historyWrites=0,responseUpdates=0,responseTails=0,poolHits=0,poolAllocations=0,configAllocations=0,configFallbacks=0,configTables=0,modelReferences=0,modelSlots=0,recordFlags=0,recordReleases=0,eligibleFlags=0,ownerHashes=0,nullMetadata=0,fragmentQueries=0,ownerClasses=0,childLookups=0,childNulls=0,childFallbacks=0,childProperties=0,recordMaterialQueries=0,recordUpdateFlags=0,severityCurves=0,componentFlags=0,reactionSources=0,predicateTails=0,sourceAllocations=0,sourceBindings=0,sourceTails=0,reactionEvents=0,reactionAllocations=0,maintenanceFreed=0,maintenanceCleared=0,maintenanceSources=0,maintenanceReleases=0,maintenanceUpdates=0,maintenanceOwners=0,sourceTimestamps=0,sourceCooldownYes=0,sourceCooldownNo=0,sourceCooldownUpper=0,materialLimitYes=0,materialLimitNo=0,materialLimitUpper=0;
     std::array<uint8_t,0x60> teb{};tse::NativeTebScope actualThread(teb.data());
     for(unsigned kind=0;kind<std::size(roots);++kind)for(unsigned i=0;i<20000;++i) {
         currentRoot=roots[kind];
@@ -1201,6 +1216,7 @@ int main(int argc,char** argv) {
         auto check=[&](bool pass,const char* what){++checks;if(!pass&&bad++<8)std::printf("entity %u case%u %s differs\n",kind,i,what);};
         check(heap==expected,"heap");check(saveGlobals()==expectedGlobals,"globals");check(events==expectedEvents,"callback registers/order");check(stack==expectedStack,"whole guest stack");
         for(unsigned r=0;r<16;++r){check(actual.g[r]==entityOutput.g[r],("g"+std::to_string(r)).c_str());check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());}
+        if(currentRoot==0x1dc3bc0||currentRoot==0x1dc3c10) {materialLimitYes+=(actual.g[0]&0xff)!=0;materialLimitNo+=(actual.g[0]&0xff)==0;materialLimitUpper+=(actual.g[0]&~0xffull)!=0;}
         sourceTimestamps+=currentRoot==0xa31cf0;
         if(currentRoot==0x97e250) {sourceCooldownYes+=(actual.g[0]&0xff)!=0;sourceCooldownNo+=(actual.g[0]&0xff)==0;sourceCooldownUpper+=(actual.g[0]&~0xffull)!=0;}
         if(currentRoot==0x1dbbff0) {
@@ -1265,6 +1281,8 @@ int main(int argc,char** argv) {
     std::printf("contact history: %llu retained reference writes across20000 two-frame owners\n",(unsigned long long)historyWrites);
     std::printf("contact packet: %llu eligible owner callbacks (threshold/FX callees controlled)\n",(unsigned long long)packetCallbacks);
     std::printf("contact response: %llu active/%llu queued cases (downstream bodies controlled)\n",(unsigned long long)contactActive,(unsigned long long)contactQueued);
+    if(!materialLimitYes||!materialLimitNo||!materialLimitUpper)return 1;
+    std::printf("contact material limits: %llu positive/%llu negative/%llu native upper-RAX results across two26-ins predicates (NaN/Inf/subnormal/zero/raw inputs)\n",(unsigned long long)materialLimitYes,(unsigned long long)materialLimitNo,(unsigned long long)materialLimitUpper);
     if(!sourceTimestamps||!sourceCooldownYes||!sourceCooldownNo||!sourceCooldownUpper)return 1;
     std::printf("contact source clocks: %llu raw timestamp writes/%llu positive cooldowns/%llu negative cooldowns/%llu native upper-EAX returns (actual helpers also composed within710)\n",(unsigned long long)sourceTimestamps,(unsigned long long)sourceCooldownYes,(unsigned long long)sourceCooldownNo,(unsigned long long)sourceCooldownUpper);
     if(!maintenanceFreed||!maintenanceCleared||!maintenanceSources||!maintenanceReleases||!maintenanceUpdates||!maintenanceOwners) {
