@@ -589,10 +589,14 @@ def msm2_export(sdir: Path) -> tuple[Path, int]:
 
 def msm2_side(sdir: Path) -> tuple[dict, dict]:
     """script frame -> video frame, and script frame -> (state, speed, camera distance) from the recording."""
-    vmap = {}
-    for r in csv.DictReader(open(sdir / "video_map.csv")):
-        if r["script_frame"]:
-            vmap.setdefault(int(r["script_frame"]), int(r["video_frame"]))
+    sys.path.insert(0, str(ROOT / "harness"))
+    from presentation import native_video_map
+    vmap = native_video_map(sdir)
+    if vmap is None:
+        vmap = {}
+        for r in csv.DictReader(open(sdir / "video_map.csv")):
+            if r["script_frame"]:
+                vmap.setdefault(int(r["script_frame"]), int(r["video_frame"]))
     export, s0 = msm2_export(sdir)
     camf = msm2_rec(sdir)[0]
     cam = {int(r["frame"]): float(r["dist"]) for r in csv.DictReader(open(camf))}

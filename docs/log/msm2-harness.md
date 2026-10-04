@@ -99,6 +99,15 @@ this is no traversal verdict or camera-runtime change. Python syntax/diff pass;
 queued normally and published6e0ea1340. Next confirming run uses the same actual
 PADs after the phase audit; no pacing reconfirmation/full suite/READY.
 
+The SBS reader can now prefer a `video_present_map.json` companion carrying
+explicit per-image native tick/PAD frame, complete encoded sequence and Primary
+basis. Four frozen source hashes and three proof identities are mandatory; a
+stale/unproved companion rejects without falling back to the timestamp map.
+Two controlled positive cases preserve a real gap, repeated images and a
+nonconstant native/PAD relation; fourteen missing/stale/ambiguous proof cases
+reject. Existing recordings without this companion keep their existing map.
+No companion is installed until the actual PAD phase proof passes.
+
 Evidence: `delivery-fall/present-remap/{native-image-join,native-image-packets,
 check,host-input}.json`, `sheet.jpg`; independent source proof in
 `scratch/host-integration/camera/peter_fall_present_remap_1004-view-clock.json`.
