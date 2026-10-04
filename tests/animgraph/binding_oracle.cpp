@@ -513,11 +513,12 @@ struct InsertServices : InsertionEnv {
   void *Actor(void *runtime) override {
     const bool found = binding.mode % 3 != 0;
     event(20, binding.id(runtime), found);
-    return found ? state.current[0].data() : nullptr;
+    return found ? state.instances[10].data() : nullptr;
   }
   double Time(void *actor) override {
-    const double value = binding.mode % 31 ? double(binding.mode) * .125
-                                          : std::bit_cast<double>(uint64_t(0x7ff812345678abcd));
+    const double value = binding.originalSide
+        ? binding.oracle.fn<MSABI double (*)(void *)>(0x28a5340)(actor)
+        : InsertionEnv::Time(actor);
     event(21, binding.id(actor), std::bit_cast<uint64_t>(value));
     return value;
   }
@@ -846,6 +847,36 @@ void composedBindings(ts::Oracle &o, ts::Checker &k) {
               (unsigned long long)children, (unsigned long long)clocks);
   fullInsertion = nullptr;
 }
+void actorTimes(ts::Oracle &o, ts::Checker &k) {
+  const auto native = o.fn<MSABI double (*)(const void *)>(0x28a5340);
+  constexpr uint64_t doubles[] = {0, 0x8000000000000000, 1, 0x000fffffffffffff,
+      0x0010000000000000, 0x3ff0000000000000, 0x7ff0000000000000,
+      0xfff0000000000000, 0x7ff812345678abcd, 0x7ff012345678abcd};
+  constexpr uint32_t floats[] = {0, 0x80000000, 1, 0x007fffff, 0x00800000,
+      0x3f800000, 0x7f800000, 0xff800000, 0x7fc12345, 0x7f812345};
+  uint64_t frame = 0;
+  for (const uint32_t mode : {0x1f80u, 0x1fc0u, 0x9f80u, 0x9fc0u}) {
+    simd::setcsr(mode);
+    for (uint64_t n = 0; n != 25000; ++n) {
+      std::array<uint8_t, 0xa8> actor;
+      fill(actor.data(), actor.size());
+      const auto word = [&] { return (uint64_t(random()) << 32) | random(); };
+      const uint64_t clock = n % 2 ? word() : doubles[n % std::size(doubles)];
+      put(actor.data(), 0x90, n % 3 ? random() : floats[(n / 3) % std::size(floats)]);
+      put(actor.data(), 0x98, n % 5 ? word() : doubles[(n / 5) % std::size(doubles)]);
+      put(actor.data(), 0xa0, n % 7 ? word() : doubles[(n / 7) % std::size(doubles)]);
+      put(o.exe.at(0xc10e6e0), 0, clock);
+      const auto before = actor;
+      const double expected = native(actor.data());
+      const double actual = NativeActorTime(actor.data(), std::bit_cast<double>(clock));
+      k.eq_bytes({reinterpret_cast<const uint8_t *>(&actual), sizeof actual},
+                 {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
+                 "native actor scaled-clock raw-double result", frame);
+      k.eq_bytes(actor, before, "actor clock leaves borrowed actor bytes unchanged", frame++);
+    }
+  }
+  ts::set_game_mxcsr();
+}
 } // namespace
 int main() {
   auto &o = ts::Oracle::get();
@@ -861,6 +892,7 @@ int main() {
   blends(o, k);
   pinnedTags(o, k);
   lifecycle(o, k);
+  actorTimes(o, k);
   insertions(o, k);
   composedBindings(o, k);
   return k.report();
