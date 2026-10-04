@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "air.h"
+#include "aim.h"
 #include "camera.h"
 #include "msm2/webline.h"
 #include "recording.h"
@@ -195,6 +196,21 @@ struct Camera final : CameraTargetCalls {
     float height() override { return 1; }
     Vec3 last() override { return {}; }
 };
+struct Input final : TmInputHost {
+    msm2::Mat3 camera() override { return {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}; }
+    Vec3 up() override { return {0, 1, 0}; }
+    uint32_t macroFlags() override { return 0x420; }
+    bool macroF82() override { return false; }
+    void lockMask(uint32_t out[4]) override { std::memset(out, 0, 16); }
+    void addLock(uint32_t, uint32_t, float) override {}
+    bool localF134Clear() override { return true; }
+    bool cacheF1c0() override { return false; }
+    bool gate() override { return true; }
+    bool wingsuitInputTest() override { return false; }
+    bool abilityBusy(uint32_t) override { return false; }
+    int32_t moverMode() override { return 2; }
+    bool inAirTrick() override { return false; }
+};
 struct Lines final : msm2::webline::StateLineCalls {
     Trace& trace;
     explicit Lines(Trace& t) : trace(t) {}
@@ -269,6 +285,10 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     msm2::abilitylock::Lock lock{};
     HostTmInput input(buttons);
     input.frame({}, input.startTime() + 1, 1.0 / 30);
+    Input inputHost;
+    HostAim aim(anim);
+    msm2::camera::CameraTargetBlender blender{};
+    uint8_t swingConfig[0x10a0]{};
     HostSurfaces surfaces;
     HostStickLock stickLock;
     Camera camera;
@@ -282,6 +302,7 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     f.mover = mover; f.tracker = &tracker; f.trackerHost = &trackerHost; f.momentum = &momentumConfig;
     f.lock = &lock; f.input = &input; f.world = &world; f.platform = &surfaces; f.camTarget = &camera;
     f.lines = &lines; f.stickLock = &stickLock; f.zipManager = &zip;
+    f.aim = &aim; f.inputHost = &inputHost; f.blender = &blender; f.swingCfg = swingConfig;
     rejects([&] { driver.enterDodge(captured, f); }, "unbound Dodge entered");
     check(trace.calls.empty(), "unbound entry changed services");
     f.dodge = &binding;
