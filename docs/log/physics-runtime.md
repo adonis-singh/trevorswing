@@ -1690,3 +1690,35 @@ occurs earlier and remains positive. Changed only legal owner flags so both
 can clear bit0, retaining set-bit cases. Strict coverage guards unchanged.
 Mode49aedf1 address correction remains; no numerical body/input-register
 patch or further unchanged diagnostic retry. Changed-source suite next.
+
+
+### 2026-10-04 08:53 — actual material-response parent proof
+
+Published fbef5ef671b63443aed686cc5fb586eec272d56d passes all six checks
+in299.68s. Each native/portable build matches1.34M entries,19,475,446
+services and36.72M wholeCPU-stack-state-order comparisons. Parent835
+executes1,346 actual373-ins calls:507 positive/839 zero output classes,
+1,536 required curve calls and264 ped tails. Native original373 and its
+parent return slots remain unpatched. The first failed322.26s suite and
+bounded hardware-watch transcript remain; only legal owner exclusion flags
+and the correct mode input changed. Every numerical/coverage guard remains.
+Both retained426/182/166/predicate and direct373/maintenance regressions pass.
+Evidence contact-response-material-fixed/{physics.log,build.json,expected.json}.
+Curve/metadata/ped services remain controlled; actual boot state/Game/Feel open.
+
+### 2026-10-04 08:53 — actual embedded contact-source query composition
+
+World owner a03f94537 query proof (47 shared checks plus45 held/225 engine
+comparisons) received; complete1109390 source reread. Parent835 fixture now
+reuses WorldEntityHelper fullCPU API and stages the unpatched native getter
+only at that parent phase. It initializes the actual returned owner+450
+motion source, preserving direct source cases/RNG. Native574 status gate,
+nullable560/busyB0 and model68/data160/count8/dword list guards get legal
+inputs including absent levels, zero counts and active first/later entries.
+The remaining model-vf78 service is explicit and selected by11093c4/11093d2
+return slots; it does not share the parent's separate virtual-body response.
+Native/portable tests must show positive and missing query results, successful
+parent motion IDs/queue advances and all earlier caller proofs. The owned
+portable entity target compiles the existing world_entity.cpp with portable
+SIMD; no world body, boot, publicAPI or sharedSIMD change. All three syntax
+checks pass. A fingerprint-pinned shared check follows, no queryparent proof.

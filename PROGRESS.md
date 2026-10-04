@@ -2674,6 +2674,13 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 08:53 physics-runtime: actual373 material response inside835
+  sharedfbef5ef67 sixPASS299.68s,eachnativeportable1.34Mentries/19,475,446
+  services/36.72MwholeCPU-stack-state-order0;1346calls/507positive+839zero/
+  1536curves/264pedtails. First322s coveragefailure +hardwarewatch retained;
+  legal ownerflags/mode corrected,strictguards/originalbodies unchanged.
+  material-fixed logs;actualembedded sourcequery next,providers/bootstate
+  remain required,no live/Feel.
 - 2026-10-04 08:33 physics-runtime: actual426 record updater inside835 shared
   eb9c0aa91 sixPASS307.14s,eachnativeportable1.34Mentries/19,473,486services/
   36.72MwholeCPU-stack-state-order0;17302calls/3763classification changes.
