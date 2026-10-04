@@ -13,7 +13,7 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   unchanged old-suite rerun or changed-build resume. Root/primary-ownerSTOP aware.
 - Read-only scratch/testset-verify/audit_run14.py --partial checks source/manifest
   hashes, expected job grid, completed counters/statuses against the frozen parser and
-  all existing logs;6345-job checkpoint0 consistency errors/3097 remaining. No tests
+  all existing logs;6852-job checkpoint0 consistency errors/2590 remaining. No tests
   rerun or verification promotion. At completion run without --partial; it refuses
   missing planned jobs. Preserve audit-input-results.json for exact checkpoint SHA.
 - Nonpass evidence now retains saved rc/counters/log first-lines separately for high/
@@ -40,6 +40,27 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - tools/verify_run.sh freezes runner and guarded hashes; checkpoints save completion
   order. Existing interruption recovery4/4 and real snapshot/resume/rc/hash4/4 PASS.
   Shared heavy/quiet scheduling stays current-main policy; no duplicate required job.
+
+## 2026-10-04 03:57 — Continued immutable run and original failures
+
+The6852/9442-job checkpoint has0 artifact consistency errors and2590 jobs pending,
+including all228 once checks.5531 PASS/1144 EMPTY/129 FAIL/48 PART retain
+14845411117 recognized checks/109329 mismatches. Verifier1949743 and the exact-PID
+completion watcher2114179 remain active; no replay, result, pin or source change.
+
+Fifteen newly completed nonpass logs are added to additional-failure-handoff.json,
+with original rc/counters/first lines and exact log hashes. Corners_turns graph:
+entity1608/1632,fall59/79,46 unsupported updates;zip_wall graph:entity149/248,
+fall48/48,4 unsupported updates. Native dt inputs5560/6285 include1858/2709 values
+different from frame dt. First reported zip_wall entity differences5290 and5538
+use classes81a73172 and42991cb0; the animator received the original evidence.
+
+Corners_turns Run14451/209 starts push-motion/message differences5660/5666 with
+driver258;falls_landings79276/421 retains driver148/108. Both logs report exact
+call order. Camera-host corners_turns172895/8846 andzip_wall166751/8312 retain
+controller8/38 pointer/numeric differences. These go to the lead, while missing
+Dive inputs, zero-entry DodgeConfig and PART coverage keep their original labels.
+No domain-cause inference, whole-set verification or Feel promotion.
 
 ## 2026-10-04 03:44 — New pinned-session evidence
 
