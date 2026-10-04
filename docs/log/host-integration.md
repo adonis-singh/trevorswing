@@ -1058,7 +1058,7 @@ recorded per-frame world answers, camera smoothing or physics/tuning edits.
 
 390422aeb publishes actual camera query answer Kind9,596B: from/direction,
 margin/minDistance,radii,returned distances,enabled/platform/offset,and complete
-native CollisionLine samples at+44. Query output is copied after the original
+native CollisionLine samples at+0x44. Query output is copied after the original
 port call. Only Traversal installs the optional observer; camera-only consumers
 have none. Lead21:06 approved the ctor-only ported.cpp handoff. Initial5c0 build
 link failure is retained; optional observer fixes the missing answers dependency.
@@ -1132,3 +1132,56 @@ confirming run: sole harness native Present+assigned view clock+actual collision
 query, then matching-input full host/SBS. Keep the old numerical failures and
 image holes; no READY/Feel claim. Local offline capture is authorized despite
 VPN disconnection (user21:03/04); no network changes.
+
+
+## 2026-10-04 22:18 — Native camera and displayed-image identity now measured
+
+The previous reference-image gap is removed for a new frozen diagnostic. Harness
+recorded dev/peter_fall_present_remap_1004 with the existing31 hooks, the same
+seven-control game-time script, and installed NVAPI/vkd3d logging. The original
+rec SHA is15ab1061cec47a96a9e2d545ceec7c6573f55085740cf7db7780e31ec1966bc8.
+It has862 actual PAD/f64 rows, not the old872 or intermediate875. No old row
+phase or geometry split is carried over.
+
+Harness's measured chain is1510 actual native Present/marker4/5/S_OK scopes →
+3654 actual same-Windows-TID NVAPI application-ID/device-ID/OK scopes → real
+Vulkan queue/Wayland commit/selected-layer/GPU-fence/SPA-sequence →1052 encoded
+images. No offset or nearest-time mapping. The source/image hashes and explicit
+unencoded EOS buffer remain in delivery-fall/present-remap/native-image-join.json.
+Rows0..860 have continuous actual reference images; last captured neutral
+row861 has an unencoded EOS buffer and stays unavailable. Old arrival-map holes
+and older failing evidence are retained.
+
+Own read-only audit validates the frozen rec SHA, actual source pointers/roles,
+parent/child call ordering and whole copied bytes. All1510 Present packet IDs
+match one actual Primary RenderContext+0x790 counter and one camera basis.
+All4904 selected Primary-source0x530-byte copies and their B5 first64 bytes
+match exactly. The observed recorder-frame bucket contains one actual stored
+context counter and the same source owner/basis; no guessed frame shift. The
+upload runs outside render_world, so the audit retains that source scope rather
+than claiming an enclosing world call. Missing dumps are exactly196 NULL world
+view pointers and10746 NULL source branches; no selected Primary input is absent
+or ambiguous. Source code2c65d60's NULL branch does not upload a supplied view.
+
+Artifacts in scratch/host-integration/camera: native-present-view-clock.py,
+peter_fall_present_remap_1004-view-clock.json and native-present-view-clock-remap.log.
+The first audit's missing-NULL scope assertion is retained in the initial log;
+classification corrected only the offline audit, no runtime or original inputs.
+The actual QPC frequency is10MHz; NVAPI log timestamps have millisecond precision,
+Windows PID/TID are hex, and joins use actual synchronous entry/device-marker/OK
+nesting. NVAPI remaps IDs, so native ID equals device ID is never assumed.
+
+The same new reference supplies1199 exact Follow outer-query/line pairs with
+zero TID/owner/order errors. All862 script rows use enabled1, radii0.25/0.15,
+margin0.13 and minDistance0. Query data is in the matching query-lineage.json.
+This gives direct native collision settings and output provenance for comparison
+with the next actual GTA Kind9 packets; the old wall-light query is not a split
+for this different capture.
+
+Viewed the new9-frame present-remap/sheet.jpg: Peter perches, jumps, swings,
+dives, crouch-lands beside a van, then stands upright. No acceptance claim.
+The next integrated check is harness's exact862-row matching host on published
+dc8a5b22a using entry118, followed by native camera/transition/physics/animation
+and full upright-tail gates. Same runnable pipeline as the20:38 entry, with the
+new frozen source/PAD; no pacing reconfirmation or unrelated Actor dependency.
+No traversal/camera tuning, collision filter or per-frame answers changed here.

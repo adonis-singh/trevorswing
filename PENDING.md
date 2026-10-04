@@ -55,7 +55,7 @@ Details:`docs/log/{msm2-harness,testset-verify}.md`.
 
 ## Phase 1 — MSM2 traversal ported, GTA V as host
 
-Current finishing target (host-integration+harness, Oct4 21:42): Peter Fall→Swing→release→upright landing. Actual872-row d5d camera-query host retains5.249s upright tail and428/438 playing; actual query168 contracts4.479→2.139m on a cached wall light, four GTA queries replay bitwise. Native query settings/no-hit still need the existing coll_query/cq_line capture before any geometry split. Neutral241 image/commit/SPA joins pass; actual native→NVAPI-deviceID→worker-presentID→selected-commit→SPA-sequence identity remains unproved. Harness owns the next native metadata reference and matching host/SBS. Old camera169/attach186 numerical failures retained; no inherited split, smoothing, pacing reconfirmation or READY.
+Current finishing target (host-integration+harness, Oct4 22:18): Peter Fall→Swing→release→upright landing. NEW frozen15ab1061 reference has862 actual PAD/f64 rows. Actual1510 Present→NVAPI remap→Vulkan/selected commit→1052 encoded-image joins and4904 Primary source/copy/B5 checks close the image/camera-clock gap;0..860 reference rows continuous,last861 unencodedEOS retained. Native1199 exact Follow query pairs prove enabled1/radii0.25/0.15/margin0.13 on all862 rows. Harness now owns one exact862-row matching GTA host on publisheddc8a5b22a/entry118 and the ensuing SBS/Feel gates. Old872-row camera169/attach186 failures and actual wall-light hit remain preserved, but no old phase or geometry split is reused. No smoothing, pacing reconfirmation, tuning/filter changes or READY.
 
 ### Step 1–2: harness and reverse engineering
 

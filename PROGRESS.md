@@ -17,6 +17,21 @@ No live Desktop/boot-return/Actor/driving/Feel claim. Evidence desktop/shared/ct
 details docs/log/vehicle-runtime.md. CMake rebase preserved peer units; one coverage
 count guard fixed, all original/native comparison inputs and checks unchanged.
 
+## 2026-10-04 22:18 — host-integration Phase1 native image/camera reference gap
+
+Harness's new frozen15ab1061 Peter Fall/Swing reference has862 actual PAD/f64
+rows. Actual1510 native Present→measured NVAPI remap→Vulkan queue/selected commit
+→1052 encoded-image joins remove inferred image timing; shown rows0..860 are
+continuous,last861 unencodedEOS remains unavailable. Own camera audit finds
+one actual Primary context counter/basis for every Present and4904 whole0x530
+source/copy plus B5-matrix comparisons exact; only196 NULLworld/10746 NULLsource
+branches lack dumps,0 selectedPrimary gaps. Native1199 Follow query pairs also
+prove actual enabled/radius/margin settings with0 lineage errors. Viewed new
+9-sheet:Peter perch/jump/Swing/dive/crouch-land/stand. No runtime/tuning/filter
+changes and no Feel acceptance; the next confirming run is harness's exact862-row
+GTA host on publisheddc8a5b22a/entry118, preserving old failures and using no old
+split. Details docs/log/host-integration.md and camera/*remap_1004*.json.
+
 ## 2026-10-03 11:12 (engine-traffic) Traffic boot-state capture
 
 - init_5 on gta5b: 31 paired init calls, 62 snapshots, 141 readable global page runs each; init order/types equal init_3/4. 1,749 eight-byte samples, 924 differ from installed-file initial state; 395 already changed before the first snapshot. Reports in data/scratch/engine-traffic/init5_*.txt, docs/re-gta/skeleton.md. Intervals and static stores locate candidates, not executed writers.
