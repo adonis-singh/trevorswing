@@ -3610,6 +3610,13 @@ Actual64 wall/raw/mono brackets+64worker waits+1024physicalRDTSC/1670checks0,
 138UIcalls; cache changes only on explicit refresh. Oldguard1539 each+conversion
 1M0 unchanged. Runtime refresh scheduling/zone PEB/first input/window lifecycle
 and boot return stillrequired; no liveworld/Feel. protection-time-shared.log.
+2026-10-04 12:23 — lead: installed AssetManager settings source/defaults
+shared67815c319 Linux/Windows+4/4PASS48.01s. Nativeportable each60k/300k0
++16 full91265B parses/6266 notices0;actual Actor.MaxCount3072 from nested
+metadata distinct Scene.ActorMax112640. Original parser/registry/enum bodies
+intact;actual metadata/heap/startup/Game hosting required,no live/Feel.
+Evidence asset-settings/source-linked;docs/log/lead.md.
+
 2026-10-04 11:59 — lead: resource storage2960ce0 +Actor manager28a7220
 sharedee527b2c5 Linux/Windows+6/6PASS6.70s. Nativeportable each50k/320k
 whole-manager/default/records/backing/result/order0;original parents+UID+bitmap

@@ -2125,3 +2125,39 @@ initialization publishes registered managerbaa0dd0[index], class+7a and metadata
 Actual registered capacity/allocator/metadata/loader/component lifecycle remains
 required before live Game Actor. Anim owner continues component29bf5a0/720/510.
 No live frame/reference/Feel claim.
+
+
+2026-10-04 12:23 — installed AssetManager configuration and Actor resource capacity
+
+Native AssetTypeSettings constructor/default callbacks2fdfe30/2fdfd30/2fdfd10
+and full AssetManagerSettings2fdfe50/2fe0880/2fdfe80 now preserve partial
+writes, context+168 and two owned string clears. ClearScalarString30c9170
+shares canonical string lifetime30986a0. Required context/heap remain explicit;
+callbacks may mutate the retained context or second string. No chosen capacity.
+
+SettingsSource now owns actual AssetManager9ffca60 and AssetType9ffc910 selector
+data as well as Scene. It rebases nested type hashes and each enum wrapper/hash
+table, validates native kinds/groups/field extents, and reads Actor.MaxCount
+through both metadata field lookups. These selector prefixes are not callable
+runtime DDL or a replacement for actual registered metadata initialization.
+Startup295dae0's capacity pointerc143118 matches installed global AssetManager
+c143090 +native Actor field offset; Scene.ActorMax configures a separate pool.
+
+Shared67815c319a32bd9440ed155ec97ed40ae02826a1 Linux/all-targets and Windows
+plugin PASS; four tests PASS48.01s. Native and portable each:60000 settings
+roots/300000 whole-state/result/context/free-order checks0;8075 context calls/
+7796 owned frees/10000 retained initialization/12000 NULL context cases. Each
+settings input path adds16 full unedited91265B AssetManager parses, all0x170
+bytes/result/6266 notices/fatal outcomes exact0 using original full parser,
+nested registry/map and selector/enum/numeric bodies. Actual parsed Actor
+resource count3072 differs from Scene.ActorMax112640. Prior16 full Scene parses
+and whole settings regression remain positive22.16M checks0 per path. Only
+required registry/context providers in this fixture; real Game hosting remains
+required. Initial4d3846c20 build lacked defaults unit in portable oracle only;
+CMake corrected, production unchanged. Failed build and new proof retained in
+asset-settings/source and asset-settings/source-linked; no tolerance changes.
+
+Next actual initialized resource manager→record→placement→creation→Actor pool
+composition, with canonical bitmap/components rather than answer stubs. Actual
+metadata class-table/factory, heap/reference providers, startup and clock still
+required before native Game Actor; no live frame/Feel claim.
