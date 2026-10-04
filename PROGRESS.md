@@ -4818,3 +4818,4 @@ First collision fixture misread MassConfig+8 as text; source proves integer,
 only fixture corrected and failed log kept. Evidence/runtime recipe under
 data/scratch/vehicle-runtime/model-defaults. No render/Actor/Feel promotion;
 driving/task/seat WIP preserved, sole shared job finished0 and no own games/locks.
+- 2026-10-05 lead: native manager update295e1e0→25 intact2961410 gathers→requiredFileSystem submit81acc Linux/Windows+4/4PASS3.17s; each5000 roots/496529 state/order/request checks0. RealScratch+installed identity owner consumer34a4 Linux/Windows+4/4PASS2.79s, resources4820/Scratch970. Actual2 BODY records retain pending2/coldadmission0, zero requests twice, manager unchanged and physicalscope restored. Same GamePeter/Miles1160eachrc0/playing1160/13motion-state columns0diff. Loader observer explicitly controlled; actual worker/commit/time/admission+Model GPU/defaults remain required before loadedActor/Feel. Evidence docs/log/lead.md00:21.

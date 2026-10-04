@@ -2694,3 +2694,43 @@ invocation/check JSON}. Current native graph/render is diagnostic, not a loaded
 resource-backed Actor or Feel acceptance. Next bind actual identity producers,
 queue/FileSystem load jobs and canonical Place/completion; Model manager's real
 GPU/default geometry services remain assigned to Renderer/Vehicle.
+
+
+## 2026-10-05 00:21 — actual manager update and physical runtime consumer
+
+Full295e1e0 now counts the25 live registered managers before scratch begins,
+allocates native byte extents, rereads the registry during2961410 gathers,
+initializes the exact loader request fields and submits before scope teardown.
+Native loader return is ignored. Intact parent+intact queue composition oracle
+keeps scratch/identity/loader boundaries explicit, including callback registry
+mutations and request/array ordering. Shared81acc9257e0c86ec2cdd9cee819748e85eb5e270
+Linux/Windows+newupdate2/oldqueue2=4/4PASS3.17s. Each5000 original parents/
+496529 whole-state/order/typed-request checks0,10000 submissions/324 empty/2340
+registry changes/375292 identity calls. Both native source hashes retained.
+
+Msm2ActorResources now owns actual installed queue identities and cold admission
+byte and delegates update through caller-owned real Msm2ActorScratch scopes.
+The loader is a required submission service. Existing component scratch scopes
+delegate to the same overloads; no second allocator. First73bc shared link
+failed because the resource library lacked its new scratch dependency; corrected
+CMake link only, failed log retained. Shared34a4ca8c9a10f552fdf0705fafd974275de563ed
+Linux/Windows+update2/resources/Scratch=4/4PASS2.79s; eachupdate4965290, resource
+482 checks0, intact actual Scratch startup97 checks0. Two actual BODY Acquire
+records remain pending2 under real cold admission0, submit0 requests twice,
+preserve manager bytes and restore physical scratch front/scope counters. This
+uses a labeled loader observer, no loaded buffers/results/Actor substitution.
+Same unseeded1160-row Peter/Miles Game eachrc0/playing1160/all13motion-state
+columns0diff after installed identity owner lifetime change. No new images.
+Evidence asset-update/{headcheck,tests}.log, runtime/linked/{headcheck,tests}.log
+and game/{checks.log,per-hero invocation/check JSON}.
+
+Cold admission producer2961d80 has no confirmed E8/E9/RIP reference or absolute
+VA64/RVA32 literal in any installed section; only its8B writer and queue reader
+reference baa0ee4. Data-reference scan of the flag is also empty. Preserve0,
+never choose1. Source audits saved actor-admission-{references,data-references}
+logs and actor-loader-request-source.asm. Fullnormal frame295f010 calls
+295e540→2966760 priority query before this submission, then canonical29606f0
+completion; sources saved actor-blocking-{loader,startup-caller}-source.asm.
+Normal loader/worker/commit/time and Model GPU/default services remain required.
+Physics2a42210 parent proof delivered55bed216k0 each; runtime binding follows
+actual provider initialization. No loadedActor or Feel promotion.
