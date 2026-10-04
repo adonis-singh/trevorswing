@@ -471,6 +471,16 @@ hook JumpLocal_vf27 12e9f30
   pre  drv    rcx 0x3c0
   post regs
   post drv    @rcx 0x3c0
+# After native119f3f0 lookup: RAX is the actual processor, RBX driver,
+# RDI hero graph and RBP mover; captures TTL/flags before vf27 queries.
+hook JumpLocal_vf27_inputs 12e9fa4
+  within JumpLocal_vf27
+  pre regs
+  pre proc rax 0x4e8
+  pre drv rbx 0x3c0
+  pre graph rdi 0x470
+  pre mover rbp 0x780
+  pre clock img+0xc10e6e0 0x30
 hook JumpLocal_vf28 12ea100
   pre  regs
   pre  drv    rcx 0x3c0
@@ -1139,6 +1149,14 @@ hook HeroStateJump_UpdateA 12df410
   post proc   @rcx 0x4e8
   post mover  [[@rcx+0xf0]+0xf8] 0x780
   post g5df8  img+0xb245df8 8
+# Native vf30 tail-jumps SetRate28ce590. PRE only retains that caller and
+# reads the actual processor/predictor before its rate decision in batch A.
+hook HeroStateJump_vf30_inputs 12dd030
+  within HeroStateJump_UpdateA
+  pre regs
+  pre proc rcx 0x4e8
+  pre graph [[rcx+0xf0]+0x50] 0x470
+  pre clock img+0xc10e6e0 0x30
 hook HeroStateFall_UpdateB 12df970
   pre  regs
   pre  proc   rcx 0x4e8
@@ -1241,6 +1259,8 @@ hook anim_instance 28b6720
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
   post inst   rax 0x20
+  # Jump vf30 directly reads this resolved instance's phase/duration/rate.
+  post clock rax+0x3f4 0x14
 hook anim_request 28c7080
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1251,16 +1271,19 @@ hook anim_request 28c7080
   post g74    @rcx+0x74 4
 hook anim_ltime 28cc750
   callers 12d1540-12d2d80 12db620-12dfcb0
+  callers 12e9fb1-12e9fb2
   pre  ret    rsp 8
   pre  regs
   post regs
 hook anim_ldur 28cc330
   callers 12d1540-12d2d80 12db620-12dfcb0
+  callers 12ea031-12ea032
   pre  ret    rsp 8
   pre  regs
   post regs
 hook anim_nearend 28cb900
   callers 12d1540-12d2d80 12db620-12dfcb0
+  callers 12ea0c7-12ea0c8
   pre  ret    rsp 8
   pre  regs
   post regs

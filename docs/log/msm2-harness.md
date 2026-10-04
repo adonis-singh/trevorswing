@@ -68,6 +68,33 @@
   still requires selected compositor commit/present ID→PipeWire SPA sequence.
 
 
+### 10-04 23:54 — Exact Jump rate and exit inputs for the observed phase failure
+
+Host's deferred-entry experiment leaves all 168 prefix rows unchanged; the
+remaining phase mismatch starts at native command123 and affects Fall145/146.
+The current37-hook source has no Jump processor/predictor snapshots. Existing
+hero or graph output cannot provide its missing TTL, flags or resolved instance.
+Native119f3f0 obtains the processor through an Actor registry, so no guessed
+pointer chain is used.
+
+Two narrow PRE boundaries now capture actual call-time state: vf27 at12e9fa4,
+immediately after native lookup returns RAX (processor4e8, RBX driver3c0, RDI
+hero graph470, RBP mover780, actual clock30), and processor vf30 entry12dd030
+inside the actual batch-A call (processor/predictor, graph and clock). Vf30 is
+PRE only so its native SetRate tail/caller remains intact. Existing anim_instance
+also captures the returned instance's phase/duration/rate bytes; exact vf27
+caller returns were added to existing time/duration/NearEnd queries.
+
+Fourteen original-byte checks and57-spec/2783-hook union pass. A single curated
+48-hook future spec preserves all37 original blocks and adds existing Jump
+enter/batch/predictor/vf27/SetRate/instance/queries plus those two PRE boundaries.
+No runtime change, captured output injection, offset, current-record mutation or
+new game yet. Host owns Kind10/11 live-input telemetry; Lead owns answer_diff.
+Future comparison must use the new take's actual input and independent image/
+Primary/PAD proof. Evidence jump-phase-{source.asm,spec-check.json,
+query-spec-check.json,reference.spec} under delivery-fall.
+
+
 ### 10-04 23:47 — Missing answer families captured; EOS stays unavailable
 
 One bounded native take, `dev/peter_fall_answer_1004` (rec SHA256
