@@ -1087,3 +1087,48 @@ command/config is in the20:38 entry. Next confirming run is one changed metadata
 capture after harness proves its compositor bridge with numbered images. User
 21:03/21:04 removed VPN disconnection from local run/capture prerequisites; no
 network settings changed. Fresh SBS/Feel gates remain open; noREADY.
+
+## 2026-10-04 21:42 — Camera distance failure reproduced from actual world queries
+
+The changed GTA run on d5d521bda/corefd12d4268756c81950737acdb6dc2c12b2caad77
+is data/gta/sessions/phase1-fall-camera-query-20261004-212618. It preserves
+all872 actual controls/dt with zero telemetry differences. The published Kind9
+observer returned440 full596-byte camera queries. The first compressed query
+is168: requested4.479241m,target2.138515m;169 target/limit2.188989/2.193345m,
+enabled1/platform0/no soft samples. Native reference Follow scale remains~1
+at168..170; its collision-query inputs still need direct recording.
+
+A source-pinned offline run on bb54ba311 with the exact saved125d standalone
+argv/PAD reproduces all872×118 shared CSV fields exactly and supplies438 new
+query packets. Four actual GTA queries167..170 were then replayed using the
+unchanged port query and cached CollisionWorld:12 returned-distance/count checks
+zero differences. The solid forward hit at168 is prop_wall_light_02a, cache
+entity94083, METAL_HOLLOW_MEDIUM, point(276.432648,-52.327053,83.490135); the
+reverse cast hits concrete hw1_07_0.ybn. The headless camera166..186 is within
+about5mm of old GTA telemetry, including the measured origin-height difference.
+This isolates the observed contraction to a real cached map hit. It does not
+prove a native query setting, authorize collision filtering, or complete SBS.
+
+Artifacts: scratch/host-integration/camera/fall-query-headless/{invocation.json,
+query-audit.json,run.log}; fall-query-actual.json; map-query-{actual-}witness.csv
+and logs. Scratch witness invokes the same actual query/collider bodies, adds
+no runtime answers, and changes no corpus/config. The new host's handback556
+continues through full2s at677 and5.249s tail upright/onfoot,0fall/ragdoll.
+Playing428/438/rootmax18.7deg;raw2camera failures retained, separate actual
+next-rendered-stage diagnostic passes unchanged limits. Viewed9-frame
+delivery-sheet.jpg:Trevor jumps from roof,swings/releases,crouch-lands,stands.
+
+Harness neutral observation bridge passes241 Vulkan/NV OOB→QueuePresent→
+Waylandcommit→selectedlayer→GPUfence→SPAseq→encoded binary-image checks,all240
+nonzero images/0missing. Viewed6-sheet:changing binary bars/complements,no
+character. SPAsequence resets onPAUSED require ordered producer-row identity.
+Actual native game IDs still need the measured NVAPI remap and camera-clock
+join. Requested existing coll_query334a440/cq_line334bcd0 in the planned native
+Present reference to distinguish no-hit from disabled/native query settings
+before proposing split168. No oldsplit131 or per-frame answer replacement.
+
+No traversal/camera behavior change is justified by this evidence. Remaining
+confirming run: sole harness native Present+assigned view clock+actual collision
+query, then matching-input full host/SBS. Keep the old numerical failures and
+image holes; no READY/Feel claim. Local offline capture is authorized despite
+VPN disconnection (user21:03/04); no network changes.

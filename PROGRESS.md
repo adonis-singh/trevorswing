@@ -4281,3 +4281,15 @@ callback mutations/aliases compared. Required Cancel/Remove/free responses
 controlled only in proof. Lead real Actor resource manager consumer can now
 use the checked lifecycle API; actual creation/live Game remains next gate.
 No physics/Feel promotion. Evidence actor-manager-lifecycle/lifecycle.log.
+
+
+2026-10-04 21:42 — host-integration Phase1 camera failure now has actualquery
+evidence: d5d/corefd12d changed872-row host records440queries; first solid
+compression168 is4.479→2.139m. Four actual167..170 queries replay bitwise12/0
+against unchanged cached collision; wall-light prop is the forward hit.
+Exact prior standalone argv/PAD872×118CSV fields unchanged. Viewed9sheet:
+Trevorroofjump→Swing/release→crouchland→uprightstand;handback556/full2s677,
+5.249stail0fall/ragdoll,428/438playing. Raw2cameraFAIL retained,separate
+shown-stage diagnosticPASS. Native query settings +actual gameimage identity
+remain required despite neutral241commit/SPA/image proof; no behaviorfix,
+geometrysplit or READY. docs/log/host-integration.md21:42.
