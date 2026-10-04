@@ -4,6 +4,9 @@
 
 - Current ten-owner Sol/xhigh scope: sole hooks/specs/game-capture writer; pinned
   validation and native Peter/Miles SBS. No domain port duplication or extra agents.
+- Next-natural Run SendUpdate3678e20 now retains PRE packet438B/type2c8B/clock8B;
+  player exit164fa10 retains direct PRE nativeTLS640B. Existing filters/caps unchanged,
+  no retake or frozen-corpus mutation. Full MSM2 union57/2772 passes conflict validation.
 - Daily `testset.1004-0159` published34/34 state+metadataPASS,78340 frames/208.27GB,
   frozen57 specs/2769 hooks. Current next-natural57/2772 differs; no frozen-set mutation.
   Source9-sheet viewed;4443 actual video holes retained. No Feel claim.
@@ -1435,3 +1438,23 @@ A3407-job partial checkpoint has0 artifact consistency errors,6035 still missing
 partial; audit-input-results.json preserves the exact observed checkpoint SHA. Missing
 jobs are not verification failures while the pin is running; final mode refuses a
 missing job. This audit performs no test run and changes no logs/results/tolerances.
+
+## 2026-10-04 02:55 — Next-natural Run clock and exit TLS inputs
+
+Lead's native Run SendUpdate3678e20 audit needs the message/type gate and current
+clock before driver+108 is written. Existing rn_sendupd now dumps PRE rdx438B,
+[rdx]2c8B and img+c10e6e0 eight bytes; the caller range stays12ff6f0–130a500.
+The complete57-spec/2772-hook MSM2 union merges with exactly those three added labels.
+Evidence: scratch/msm2-harness/run-sendupdate-spec-check.json. No output feeds replay.
+
+Vehicle owner's fresh exit164fa10 snapshot stops on strict same-TID TLS bracketing.
+Added direct PRE nativeTLS640B using the identical expression already present on
+the other driving callbacks; actual player filter and per-frame cap8 are unchanged.
+The completed1374-frame vehicle take and34-session nightly remain frozen. These
+inputs are next-natural only; no game retry or domain implementation edits.
+
+Run14's4170/9442-job checkpoint passes artifact consistency with0 errors,5272 jobs
+still outstanding and all228 once tests pending. Its8249484688 recognized checks/
+28302 mismatches are partial. The same1949743 verifier remains active; final audit
+and domain failure handoffs are still required. Both inherited log refreshes merged
+5810a111b; all source worktree WIP was preserved.

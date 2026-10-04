@@ -7,6 +7,7 @@
 hook drv_exit_decision 164fa10
   when rdx == [[img+0x434a958]+8]
   pre regs
+  pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
   pre task rcx 0x160
   pre ped rdx 0x1a00
   # 164fa10 native exit reads component +81c/+be4 before nested input queries.

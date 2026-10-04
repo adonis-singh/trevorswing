@@ -324,6 +324,10 @@ hook rn_send 3678bf0
 hook rn_sendupd 3678e20
   callers 12ff6f0-130a500
   pre  regs
+  # Native gate reads type+1c1/packet+434 before clock-dependent driver+108 writes.
+  pre  packet rdx 0x438
+  pre  type   [rdx] 0x2c8
+  pre  clock  img+0xc10e6e0 8
 hook rn_trav 107e070
   callers 12ff6f0-130a500
   post mom    rax+0x1cc0 0x10
