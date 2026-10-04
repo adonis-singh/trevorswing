@@ -112,6 +112,7 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
         vkGetPhysicalDeviceFeatures2(phys,&query);
         if(!available.shaderOutputLayer)fatal("native MSM2 vertex-layer output is unavailable");
         f12.shaderOutputLayer=VK_TRUE;
+        f12.shaderOutputViewportIndex=available.shaderOutputViewportIndex;
         f12.bufferDeviceAddress = VK_TRUE;
         // Original CS_GenerateUberBrdfWorkQueues indexes its eight append UAV/counter texel buffers.
         f12.shaderStorageTexelBufferArrayDynamicIndexing = VK_TRUE;

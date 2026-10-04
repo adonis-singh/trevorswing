@@ -82,6 +82,54 @@ uint32_t PassCount(const assets::Dat1& data) {
   if(passes.size()%0x120||passes.size()/0x120>255)Fail("invalid graph pass records");
   return uint32_t(passes.size()/0x120);
 }
+// dxil-spirv emits the combined pre-1.5 viewport/layer capability. Promote
+// only those modules to core SPIR-V declarations; all shader operations stay
+// unchanged. SPIR-V1.4+ entry interfaces include every global storage class.
+std::vector<uint32_t> CoreLayerOutput(const std::vector<uint32_t>& source) {
+  bool legacy=false,layer=false,viewport=false;
+  std::vector<uint32_t> globals;
+  for(size_t i=5;i<source.size();) {
+    const uint32_t count=source[i]>>16,op=source[i]&0xffff;
+    if(!count||count>source.size()-i)Fail("invalid translated SPIR-V instruction");
+    legacy|=op==17&&count==2&&source[i+1]==5254;
+    const size_t builtin=op==71&&count==4&&source[i+2]==11?i+3:
+                         op==72&&count==5&&source[i+3]==11?i+4:0;
+    if(builtin){layer|=source[builtin]==9;viewport|=source[builtin]==10;}
+    if(op==59&&count>=4&&source[i+3]!=7)globals.push_back(source[i+2]);
+    i+=count;
+  }
+  if(!legacy)return source;
+  if(!layer&&!viewport)Fail("legacy layer capability without a built-in");
+  std::vector<uint32_t> out(source.begin(),source.begin()+5);
+  out[1]=std::max(out[1],0x10500u);
+  for(size_t i=5;i<source.size();) {
+    const uint32_t count=source[i]>>16,op=source[i]&0xffff;
+    if(op==17&&count==2&&source[i+1]==5254) {
+      if(layer)out.insert(out.end(),{(2u<<16)|17u,69});
+      if(viewport)out.insert(out.end(),{(2u<<16)|17u,70});
+    }else if(op==10&&count>1&&[&] {
+      const std::string_view name(reinterpret_cast<const char*>(&source[i+1]),(count-1)*4);
+      return name.substr(0,name.find('\0'))=="SPV_EXT_shader_viewport_index_layer";
+    }()) {
+      // The corresponding capability is core above; no legacy extension remains.
+    }else if(op==15) {
+      if(count<4)Fail("invalid SPIR-V entry declaration");
+      size_t first=i+3;bool terminated=false;
+      while(first<i+count) {
+        const uint32_t word=source[first++];
+        if(!(word&0xff)||!(word&0xff00)||!(word&0xff0000)||!(word&0xff000000)){terminated=true;break;}
+      }
+      if(!terminated)Fail("unterminated SPIR-V entry name");
+      const size_t start=out.size();out.insert(out.end(),source.begin()+i,source.begin()+i+count);
+      for(uint32_t id:globals)if(std::find(source.begin()+first,source.begin()+i+count,id)==source.begin()+i+count)
+        out.push_back(id);
+      if(out.size()-start>0xffff)Fail("SPIR-V entry interface too large");
+      out[start]=uint32_t(out.size()-start)<<16|15u;
+    }else out.insert(out.end(),source.begin()+i,source.begin()+i+count);
+    i+=count;
+  }
+  return out;
+}
 std::span<const uint8_t> PassSlots(const assets::Dat1& data,uint32_t index) {
   const uint32_t count=PassCount(data);
   if(!count)return {};
@@ -218,12 +266,12 @@ std::vector<uint32_t> Translate(const std::vector<uint8_t>& dxil) {
   std::memcpy(out.data(), spv.data, spv.size);
   dxil_spv_converter_free(conv);
   dxil_spv_parsed_blob_free(blob);
-  return out;
+  return CoreLayerOutput(out);
 }
 
 std::vector<uint32_t> CachedTranslate(const std::string& dir, const std::vector<uint8_t>& dxil) {
   // Bump when the remappers or options in Translate change.
-  constexpr uint32_t kLayout = 2;
+  constexpr uint32_t kLayout = 3;
   unsigned version[3];
   dxil_spv_get_version(&version[0], &version[1], &version[2]);
   uint64_t h = 0xCBF29CE484222325ull;

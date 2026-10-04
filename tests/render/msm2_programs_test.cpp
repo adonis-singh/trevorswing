@@ -11,6 +11,7 @@
 #include <chrono>
 #include <fstream>
 #include <stdexcept>
+#include <cstring>
 
 #include "msm2/assets.h"
 #include "msm2/programs.h"
@@ -61,11 +62,42 @@ int exe(const std::string& install,const std::filesystem::path& reference) {
               files.size(),bytes,std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count());
   return 0;
 }
+// Independent pre-promotion translation is retained in data, not committed.
+// Compare every executable/resource/type instruction; only capability, extension
+// and entry-interface metadata may change for core layer-output declarations.
+int layer(const std::string& install,const std::filesystem::path& reference) {
+  const auto bytes=read(reference);
+  if(bytes.size()%4)throw std::runtime_error("layer reference word alignment");
+  std::vector<uint32_t> original(bytes.size()/4);std::memcpy(original.data(),bytes.data(),bytes.size());
+  const auto dxil=msm2::programs::ExeProgram(install,"VS_DefaultMaterialForward");
+  const auto actual=msm2::programs::Translate(dxil);
+  auto body=[](const auto& module){std::vector<uint32_t> instructions;
+    for(size_t i=5;i<module.size();){const uint32_t n=module[i]>>16,op=module[i]&0xffff;
+      if(!n||n>module.size()-i)throw std::runtime_error("invalid module word count");
+      if(op!=17&&op!=10&&op!=15)instructions.insert(instructions.end(),module.begin()+i,module.begin()+i+n);
+      i+=n;}return instructions;};
+  auto caps=[](const auto& module){std::set<uint32_t> out;
+    for(size_t i=5;i<module.size();i+=module[i]>>16) {
+      if((module[i]&0xffff)==17)out.insert(module[i+1]);
+    }return out;};
+  if(original.size()<5||actual.size()<5||original[0]!=actual[0]||original[2]!=actual[2]||original[3]!=actual[3]||
+     original[4]!=actual[4]||actual[1]<0x10500||body(original)!=body(actual))
+    throw std::runtime_error("core layer promotion changed original shader instructions");
+  auto expected=caps(original);if(!expected.erase(5254))throw std::runtime_error("reference has no legacy layer capability");
+  expected.insert(69);if(expected!=caps(actual))throw std::runtime_error("core layer capability differs");
+  const std::string cache="data/scratch/engine-render/programs/layer-cache";
+  if(msm2::programs::CachedTranslate(cache,dxil)!=actual||msm2::programs::CachedTranslate(cache,dxil)!=actual)
+    throw std::runtime_error("core layer cache differs");
+  std::printf("native core layer: %zu original shader instruction words0,coreLayer69/legacy5254 absent,cache MISS/HIT exact\n",body(actual).size());
+  return 0;
+}
+
 }
 
 int main(int argc,char** argv) {
   const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
   if(argc==3&&std::string(argv[1])=="--exe")return exe(install,argv[2]);
+  if(argc==3&&std::string(argv[1])=="--layer")return layer(install,argv[2]);
   const msm2::assets::Archives a(install);
   if(argc==4&&std::string(argv[1])=="--graph-lighting") {
     const auto actual=msm2::programs::GraphLightingProgram(a,argv[2]),expected=read(argv[3]);
