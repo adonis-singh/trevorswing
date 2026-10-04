@@ -1861,3 +1861,43 @@ Linux/Windows; sharedaudio4 checks run on that exact pin in
 shared-playing-observer.log. Next normal-consumer complete source audit and
 required subscription backends. Actual Actor/banks/registry startup/thread/
 positioned PCM remain open; no audible Game/recorded-set/Feel claim.
+
+
+## 2026-10-04 09:28 — Native object/emitter/listener position update
+
+Ported complete native registry parent4ddc440, emitter4df0f30 and listener
+wrapper4dbbb40/raw transform4dbbbf0 in existing wwise_position.h/position.cpp.
+Registry uses actual buckets28/count30, low32 modulo/full64 key comparison,
+flags1 emitter/2 listener/4 lazy acquire, live entry-object reread between
+callbacks and count0 listener suppression. Actual source address is the Wwise
+key; ActorID is not substituted. Component acquisition remains a required
+provider until its native parent is checked.
+
+Emitter retains actual position pointer20/u16 count38, 56B row stride, three
+ordered16B chunks+channel mask4B, untouched row padding34, authored low3 type
+bits and dirty7c bit1. Native allocation failure still refreshes active spatial
+subscriptions and writes flags/dirty state. Listener raw transform copies in
+three ordered chunks then caches source scalars and rebuilds basis with native
+SIMD order; overlapping source/basis inputs remain exact. Existing typed ray
+geometry and mixer code are reused unchanged. Actual pool5 and manager spatial
+refresh4defb10/4d869d0 remain required services.
+
+Same position oracle: native/portable120k retained direct emitter/listener/
+registry calls,360001 added whole-heap/status/provider-order checks0 each;
+39412 allocations/43787 frees/26731 emitter refresh/47539 listener refresh/
+8310 emitter acquire/7591 listener acquire/48000 aliases/33566 found/6434 missing.
+All4 rounding and both FTZ modes, retained component/registry callback mutations
+and raw float inputs. Combined prior geometry/selection/frame tests4,663,580/0.
+Original native parents/setter intact; only required providers controlled.
+Initial unresolved memset import fixed to actual Wine UCRT; portable setcsr
+rounding abort fixed only fixture to existing fesetround convention. Failure
+logs/core/backtrace retained. Logs scratch/character-audio/object-position-
+{oracle,portable}.log and object-position-portable-crash.log. No new recorded
+set, actual Game audio or positioned PCM claim.
+
+Previous observer6ac2 sharedaudio4/4PASS47.26s; actual Release->Drain->Router
+ffa4fe6f9 published e33bbe61d Linux/Windows+sharedaudio4/4PASS47.61s,
+13,088,390 command comparisons0 (shared-playing-observer-lifetime.log).
+Normal consumer4d82b80 complete functional source now read through4d851d6;
+66-kind and7-action tables decoded, no consumer port claim. Actual Actor/
+banks/registry startup/thread/normal consumer/positioned PCM remain open.

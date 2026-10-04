@@ -8,6 +8,17 @@
 
 namespace msm2::wwise {
 namespace {
+template<class T> T Get(const uint8_t* record, size_t at) {
+  T value; std::memcpy(&value, record + at, sizeof value); return value;
+}
+template<class T> void Put(uint8_t* record, size_t at, T value) {
+  std::memcpy(record + at, &value, sizeof value);
+}
+void CopyPositionChunk(uint8_t* destination, const uint8_t* source) {
+  std::array<uint8_t, 16> chunk;
+  std::memcpy(chunk.data(), source, chunk.size());
+  std::memcpy(destination, chunk.data(), chunk.size());
+}
 using simd::add_ss;
 using simd::sub_ss;
 using simd::mul_ss;
@@ -59,6 +70,91 @@ void SetListenerPosition(AudioListener& listener, const SoundPosition& position)
   listener.basis[0] = {sub_ss(mul_ss(f[2], u[1]), mul_ss(f[1], u[2])),
                        sub_ss(mul_ss(f[0], u[2]), mul_ss(u[0], f[2])),
                        sub_ss(mul_ss(u[0], f[1]), mul_ss(f[0], u[1]))};
+}
+
+void UpdateEmitterPositions(std::span<uint8_t, 0x80> emitter, const uint8_t* positions,
+                            uint32_t count, uint8_t type, AudioObjectPositionEnv& env) {
+  auto* record = emitter.data();
+  bool copy = true;
+  if (count != Get<uint16_t>(record, 0x38)) {
+    if (auto* old = Get<uint8_t*>(record, 0x20)) {
+      Put(record, 0x38, uint16_t(0));
+      env.FreePositions(old);
+      Put(record, 0x20, static_cast<uint8_t*>(nullptr));
+    }
+    if (count) {
+      const uint64_t bytes = uint64_t(count) * 0x38;
+      auto* allocation = env.AllocatePositions(bytes);
+      if (!allocation) copy = false;
+      else {
+        std::memset(allocation, 0, size_t(bytes));
+        Put(record, 0x20, allocation);
+        Put(record, 0x38, uint16_t(count));
+      }
+    }
+  }
+  if (copy) {
+    for (uint32_t i = 0; i < Get<uint16_t>(record, 0x38); ++i) {
+      const size_t offset = size_t(i) * 0x38;
+      auto* output = Get<uint8_t*>(record, 0x20) + offset;
+      CopyPositionChunk(output, positions + offset);
+      CopyPositionChunk(output + 0x10, positions + offset + 0x10);
+      CopyPositionChunk(output + 0x20, positions + offset + 0x20);
+      Put(Get<uint8_t*>(record, 0x20), offset + 0x30, Get<uint32_t>(positions, offset + 0x30));
+    }
+  }
+  record[0x3a] ^= (record[0x3a] ^ type) & 7;
+  if (Get<uint32_t>(record, 0x68)) env.RefreshEmitter(record + 0x50);
+  Put(record, 0x7c, Get<uint32_t>(record, 0x7c) | 1u);
+}
+
+uint32_t UpdateListenerPosition(std::span<uint8_t, 0xa0> listener, const SoundPosition* position,
+                                AudioObjectPositionEnv& env) {
+  auto* record = listener.data();
+  auto* source = reinterpret_cast<const uint8_t*>(position);
+  CopyPositionChunk(record + 0x60, source);
+  CopyPositionChunk(record + 0x70, source + 0x10);
+  CopyPositionChunk(record + 0x80, source + 0x20);
+  const uint32_t upX = Get<uint32_t>(record, 0x6c);
+  const float fy = Get<float>(source, 4), fz = Get<float>(source, 8);
+  const float fx = Get<float>(source, 0), ux = Get<float>(source, 0xc);
+  const float uy = Get<float>(source, 0x10), uz = Get<float>(source, 0x14);
+  Put(record, 0x48, upX);
+  Put(record, 0x4c, Get<uint32_t>(record, 0x70));
+  Put(record, 0x50, Get<uint32_t>(record, 0x74));
+  Put(record, 0x54, Get<uint32_t>(record, 0x60));
+  Put(record, 0x58, Get<uint32_t>(record, 0x64));
+  Put(record, 0x5c, Get<uint32_t>(record, 0x68));
+  Put(record, 0x3c, sub_ss(mul_ss(fz, uy), mul_ss(fy, uz)));
+  Put(record, 0x44, sub_ss(mul_ss(ux, fy), mul_ss(fx, uy)));
+  Put(record, 0x40, sub_ss(mul_ss(fx, uz), mul_ss(ux, fz)));
+  auto* owner = Get<uint8_t*>(record, 8);
+  env.RefreshListener(Get<uint64_t>(owner, 0x58));
+  return 1;
+}
+
+uint32_t UpdateAudioObjectPositions(std::span<uint8_t, 0x38> registry, uint64_t object,
+                                   const uint8_t* positions, uint32_t count, uint8_t type,
+                                   uint8_t flags, AudioObjectPositionEnv& env) {
+  const uint32_t buckets = Get<uint32_t>(registry.data(), 0x30);
+  if (!buckets) return 2;
+  auto* table = Get<uint8_t* const*>(registry.data(), 0x28);
+  auto* node = table[uint32_t(object) % buckets];
+  while (node && Get<uint64_t>(node, 8) != object) node = Get<uint8_t*>(node, 0);
+  if (!node) return 2;
+  // The entry's object pointer remains live across required acquire/refresh callbacks.
+  if (flags & 1) {
+    auto* owner = Get<uint8_t*>(node, 0x10);
+    auto* emitter = flags & 4 ? env.AcquireEmitter(owner) : Get<uint8_t*>(owner, 8);
+    if (emitter) UpdateEmitterPositions(std::span<uint8_t, 0x80>(emitter, 0x80), positions, count, type, env);
+  }
+  if ((flags & 2) && count) {
+    auto* owner = Get<uint8_t*>(node, 0x10);
+    auto* listener = flags & 4 ? env.AcquireListener(owner) : Get<uint8_t*>(owner, 0x20);
+    if (listener) UpdateListenerPosition(std::span<uint8_t, 0xa0>(listener, 0xa0),
+                                        reinterpret_cast<const SoundPosition*>(positions), env);
+  }
+  return 1;
 }
 
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray) {

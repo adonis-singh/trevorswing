@@ -27,6 +27,28 @@ struct AudioListener {
 // Listener transform setter0x4dbbbf0; copies front/up and forms up-cross-front without normalization.
 void SetListenerPosition(AudioListener& listener, const SoundPosition& position);
 
+// Actual object registry/components, not SourceRecord ActorID or an invented listener key.
+struct AudioObjectPositionEnv {
+  virtual uint8_t* AcquireEmitter(uint8_t* object) = 0;   // 0x4dda470, native lazy component
+  virtual uint8_t* AcquireListener(uint8_t* object) = 0;  // 0x4dda510
+  virtual uint8_t* AllocatePositions(uint64_t bytes) = 0;  // native pool5
+  virtual void FreePositions(uint8_t* positions) = 0;
+  virtual void RefreshEmitter(uint8_t* subscriptions) = 0;  // 0x4defb10, component+0x50
+  virtual void RefreshListener(uint64_t object) = 0;        // 0x4d869d0, actual owner+0x58
+  virtual ~AudioObjectPositionEnv() = default;
+};
+// Native +0x20 position pointer/+0x38 u16 count; 56B rows contain transform+channel mask.
+// Allocation failure still updates type bits, subscription refresh and the dirty flag.
+void UpdateEmitterPositions(std::span<uint8_t, 0x80> emitter, const uint8_t* positions,
+                            uint32_t count, uint8_t type, AudioObjectPositionEnv& env);
+// Native 0x4dbbb40/0x4dbbbf0; retains raw transform copy order, including overlapping input.
+uint32_t UpdateListenerPosition(std::span<uint8_t, 0xa0> listener, const SoundPosition* position,
+                                AudioObjectPositionEnv& env);
+// Native 0x4ddc440, registry buckets+0x28/count+0x30. Flags1 emitter,2 listener,4 acquire.
+uint32_t UpdateAudioObjectPositions(std::span<uint8_t, 0x38> registry, uint64_t object,
+                                   const uint8_t* positions, uint32_t count, uint8_t type,
+                                   uint8_t flags, AudioObjectPositionEnv& env);
+
 // Changes only distance/+0x30, emitter angle/+0x34, listener angle/+0x38 and scale/+0x60.
 // Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray);

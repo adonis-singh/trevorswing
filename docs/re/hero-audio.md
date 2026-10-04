@@ -627,3 +627,15 @@ replaces oldfixture answers onlynewmode;undefinednative scratch padding/
 stackaddresses excluded,definedfields+wholeheaps/global/order compared.
 Originalparents intact,13088390commands0;actualsubscription/metadata/Actor/
 thread/normalconsumer/positioned PCM remainrequired.
+
+
+Native object position4ddc440/emitter4df0f30/listener4dbbb40+raw setter4dbbbf0
+ported: actual low32 bucket/full64 key, live owner reload, flags1/2/4 and
+count0 gates. Emitter u16 count/native56B rows preserve padding/copy alias
+order, failure refresh/type/dirty writes; listener raw source reload/basis
+order exact. Required lazy component, pool5 and spatial manager providers
+explicit. Nativeportable120k/360001 new0 each,48k aliases/39412 allocations/
+26731 emitterrefresh/47539 listenerrefresh; combined position4,663,580/0.
+Original parents intact; actual Game source/Actor/startup/normalconsumer/
+positioned PCM integration remains open. Observer6ac2 sharedaudio4/4PASS47.26s;
+actualRelease->Router e33bbe61d sharedaudio4/4PASS47.61s,commands13,088,390/0.

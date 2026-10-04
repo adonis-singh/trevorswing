@@ -1558,6 +1558,20 @@ sharedcommand result follows.
 - Original Release->Drain->typed/event Router->entry/leaf30k lifetimes native+portable120001 new whole-heaps/live-globals/cross-stage order checks0 each:30000releases/46453typed/13893event/19298cleanup/6948contextdestroy/10884End/8491cookie frees. Prior proofinputs retained,13088390 combinedcommands0;logs data/scratch/character-audio/playing-observer-lifetime-{oracle,portable}.log. Defined native descriptor fields only,originalparents intact.
 - Observerrouters6ac2ab16c Linux/Windows published;actualsubscription/metadata/platform/heap/voice/startup services stillrequired. Actor/thread/normalconsumer/positionedPCM integration open,no audible runtime/recorded-set/Feel claim.
 
+## 2026-10-04 09:28 (character-audio) Native object position updates
+
+Complete4ddc440/4df0f30/4dbbb40+raw listener transform ported in existing
+position APIs. Nativeportable120k/360001 added whole-state/status/order checks0
+each,48k overlapping inputs/39412 allocations/26731 emitterrefresh/47539
+listenerrefresh; combined position4,663,580/0. Actual registry keys/live
+component ownership/u16 rows/type/dirty/failure ordering retained; native
+parents intact, required acquire/pool/spatial refresh providers controlled.
+Initial CRT import and portable rounding fixture stops retained/fixed,
+production unchanged. object-position-{oracle,portable}.log.
+Prior observer6ac2 audio4/4PASS47.26s; actualRelease->Router e33bbe61d
+Linux/Windows+audio4/4PASS47.61s,13,088,390commands0. Actual Actor/startup/
+normalconsumer/positioned PCM remain open; no recorded-set/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

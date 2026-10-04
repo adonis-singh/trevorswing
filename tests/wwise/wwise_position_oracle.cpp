@@ -1,8 +1,10 @@
 // Entire native ray bytes, spherical angles and ordered built-in subscriptions vs 4db82a0/4dba790/4df7d60.
 #include <array>
 #include <bit>
+#include <cfenv>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <random>
 #include <vector>
 
@@ -35,6 +37,162 @@ MSABI void SetBuiltin(void*, uint32_t id, const void* key, float value) {
   if (Get<uint32_t>(key, 8) || Get<uint32_t>(key, 16) || Get<uint64_t>(key, 40) ||
       Get<uint8_t>(key, 24) != 255 || Get<uint8_t>(key, 32) != 255) std::abort();
   nativeEnv.Set(Get<uint64_t>(key, 0), id, value);
+}
+
+struct PositionHeap {
+  alignas(16) uint8_t registry[0x40], owners[3][0x80], emitters[3][0x80], listeners[3][0xa0];
+  uint8_t nodes[6][0x20]; uint8_t* buckets[7];
+  alignas(16) uint8_t input[0x480], storage[3][0x480];
+} positionHeap;
+uint64_t Hash(const void* bytes, size_t size) {
+  uint64_t hash = 1469598103934665603ull;
+  for (size_t i=0;i<size;++i) hash=(hash ^ static_cast<const uint8_t*>(bytes)[i])*1099511628211ull;
+  return hash;
+}
+struct PositionCall {
+  uint32_t kind; uint64_t argument, state;
+  bool operator==(const PositionCall&) const = default;
+};
+struct PositionEnv : AudioObjectPositionEnv {
+  std::vector<PositionCall> calls;
+  uint32_t mutation=0, allocation=0;
+  bool fail=false;
+  uint8_t* emitter=nullptr;
+  size_t allocs=0, frees=0, emitterRefresh=0, listenerRefresh=0, acquireEmitter=0, acquireListener=0;
+  void Log(uint32_t kind,uint64_t argument) {calls.push_back({kind,argument,Hash(&positionHeap,sizeof positionHeap)});}
+  uint8_t* AcquireEmitter(uint8_t* owner) override {
+    ++acquireEmitter; Log(1,reinterpret_cast<uint64_t>(owner));
+    const size_t index=(owner-positionHeap.owners[0])/0x80;
+    if(mutation&1) Put(positionHeap.nodes[1],0x10,positionHeap.owners[(index+1)%3]);
+    if(mutation&2) return nullptr;
+    Put(owner,8,positionHeap.emitters[index]);
+    return positionHeap.emitters[index];
+  }
+  uint8_t* AcquireListener(uint8_t* owner) override {
+    ++acquireListener; Log(2,reinterpret_cast<uint64_t>(owner));
+    const size_t index=(owner-positionHeap.owners[0])/0x80;
+    if(mutation&4) return nullptr;
+    Put(owner,0x20,positionHeap.listeners[index]);
+    return positionHeap.listeners[index];
+  }
+  uint8_t* AllocatePositions(uint64_t bytes) override {
+    ++allocs; Log(3,bytes);
+    if(bytes>sizeof positionHeap.storage[0]) std::abort();
+    if(mutation&8) emitter[0x3a]^=0x80;
+    return fail?nullptr:positionHeap.storage[allocation%3];
+  }
+  void FreePositions(uint8_t* positions) override {
+    ++frees; Log(4,reinterpret_cast<uint64_t>(positions));
+    if(mutation&16) Put(emitter,0x68,Get<uint32_t>(emitter,0x68)^1u);
+  }
+  void RefreshEmitter(uint8_t* subscriptions) override {
+    ++emitterRefresh; Log(5,reinterpret_cast<uint64_t>(subscriptions));
+    auto* component=subscriptions-0x50;
+    if(mutation&32) Put(component,0x7c,Get<uint32_t>(component,0x7c)^0x80000003u);
+    if(mutation&64) Put(positionHeap.nodes[1],0x10,positionHeap.owners[2]);
+  }
+  void RefreshListener(uint64_t object) override {
+    ++listenerRefresh; Log(6,object);
+    if(mutation&128) positionHeap.registry[0x31]^=0x80;
+  }
+} positionEnv;
+MSABI uint8_t* AcquireEmitter(uint8_t* owner) {return positionEnv.AcquireEmitter(owner);}
+MSABI uint8_t* AcquireListener(uint8_t* owner) {return positionEnv.AcquireListener(owner);}
+MSABI uint8_t* AllocatePositions(uint32_t pool,uint64_t bytes) {
+  if(pool!=5) std::abort(); return positionEnv.AllocatePositions(bytes);
+}
+MSABI void FreePositions(uint32_t pool,uint8_t* positions) {
+  if(pool!=5) std::abort(); positionEnv.FreePositions(positions);
+}
+MSABI void RefreshEmitter(void* manager,uint8_t* subscriptions) {
+  if(manager!=reinterpret_cast<void*>(ts::Oracle::get().exe.base+0xc2ea560)) std::abort();
+  positionEnv.RefreshEmitter(subscriptions);
+}
+MSABI void RefreshListener(void* manager,uint64_t object,void*) {
+  if(manager!=reinterpret_cast<void*>(ts::Oracle::get().exe.base+0xc2ea560)) std::abort();
+  positionEnv.RefreshListener(object);
+}
+std::pair<size_t,size_t> ObjectPositions(ts::Oracle& o) {
+  o.exe.set_import("vcruntime140.dll!memset",o.crt<const void*>("memset"));
+  const auto emitter=o.fn<MSABI void(*)(void*,const void*,uint32_t,uint8_t)>(0x4df0f30);
+  const auto listener=o.fn<MSABI uint32_t(*)(void*,const SoundPosition*)>(0x4dbbb40);
+  const auto object=o.fn<MSABI uint32_t(*)(void*,uint64_t,const void*,uint32_t,uint8_t,uint8_t)>(0x4ddc440);
+  o.exe.patch_jump(0x4dda470,reinterpret_cast<void*>(&AcquireEmitter));
+  o.exe.patch_jump(0x4dda510,reinterpret_cast<void*>(&AcquireListener));
+  o.exe.patch_jump(0x4cec980,reinterpret_cast<void*>(&AllocatePositions));
+  o.exe.patch_jump(0x4cec920,reinterpret_cast<void*>(&FreePositions));
+  o.exe.patch_jump(0x4defb10,reinterpret_cast<void*>(&RefreshEmitter));
+  o.exe.patch_jump(0x4d869d0,reinterpret_cast<void*>(&RefreshListener));
+  std::mt19937_64 rng(0xddc440);
+  size_t checks=0,bad=0,aliases=0,found=0,missing=0;
+  size_t allocs=0,frees=0,er=0,lr=0,ae=0,al=0;
+  const auto check=[&](bool equal,unsigned n,const char* label) {
+    ++checks; if(!equal&&bad++<12) std::printf("position-update case%u %s differs\n",n,label);
+  };
+  constexpr int rounding[]{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
+  for(unsigned n=0;n<120000;++n) {
+    simd::setcsr(0x1f80 | ((n&4)?0x8040:0));
+    std::fesetround(rounding[n&3]);
+    auto* raw=reinterpret_cast<uint8_t*>(&positionHeap);
+    for(size_t j=0;j<sizeof positionHeap;++j) raw[j]=uint8_t(rng());
+    for(auto& bucket:positionHeap.buckets) bucket=nullptr;
+    const uint64_t key=rng();
+    const uint32_t bucketCount=n%13?7:0;
+    Put(positionHeap.registry,0x28,positionHeap.buckets);
+    Put(positionHeap.registry,0x30,bucketCount);
+    for(unsigned i=0;i<3;++i) {
+      Put(positionHeap.owners[i],8,(n&8)?positionHeap.emitters[i]:nullptr);
+      Put(positionHeap.owners[i],0x20,(n&16)?positionHeap.listeners[i]:nullptr);
+      Put(positionHeap.owners[i],0x58,key+i);
+      Put(positionHeap.emitters[i],8,positionHeap.owners[i]);
+      Put(positionHeap.listeners[i],8,positionHeap.owners[i]);
+      Put(positionHeap.emitters[i],0x20,positionHeap.storage[i]);
+      Put(positionHeap.emitters[i],0x38,uint16_t(rng()%10));
+      Put(positionHeap.emitters[i],0x68,uint32_t(n%3));
+      Put(positionHeap.nodes[i],0,static_cast<uint8_t*>(nullptr));
+      Put(positionHeap.nodes[i],8,key+i);
+      Put(positionHeap.nodes[i],0x10,positionHeap.owners[i]);
+    }
+    // Real collision chain, full64-bit key comparison and zero-count/missing gates.
+    Put(positionHeap.nodes[0],8,key^0x100000000ull);
+    Put(positionHeap.nodes[0],0,positionHeap.nodes[1]);
+    Put(positionHeap.nodes[1],8,n%11?key:key^0x200000000ull);
+    Put(positionHeap.nodes[1],0,positionHeap.nodes[2]);
+    positionHeap.buckets[uint32_t(key)%7]=positionHeap.nodes[0];
+    const uint32_t count=uint32_t(rng()%10);
+    const uint8_t type=uint8_t(rng()),flags=uint8_t(rng());
+    const uint32_t route=n%3;
+    auto* component=positionHeap.emitters[route==2?1:0];
+    auto* positions=positionHeap.input;
+    // Same-storage/moved storage emitter overlap; listener source overlaps raw transform/basis.
+    if(n%5==0) {positions=positionHeap.storage[1]+(n%2?4:0);++aliases;}
+    if(route==1&&n%5<3) {positions=positionHeap.listeners[0]+(n%3)*0x18; ++aliases;}
+    const auto before=positionHeap;
+    positionEnv.calls.clear();positionEnv.mutation=uint32_t(rng())&255;
+    positionEnv.fail=n%7==0;positionEnv.allocation=uint32_t(rng()%3);positionEnv.emitter=component;
+    positionEnv.allocs=positionEnv.frees=positionEnv.emitterRefresh=positionEnv.listenerRefresh=0;
+    positionEnv.acquireEmitter=positionEnv.acquireListener=0;
+    uint32_t want=0,got=0;
+    if(route==0) emitter(component,positions,count,type);
+    else if(route==1) want=listener(positionHeap.listeners[0],reinterpret_cast<const SoundPosition*>(positions));
+    else want=object(positionHeap.registry,key,positions,count,type,flags);
+    const auto expected=positionHeap; const auto calls=positionEnv.calls;
+    allocs+=positionEnv.allocs;frees+=positionEnv.frees;er+=positionEnv.emitterRefresh;lr+=positionEnv.listenerRefresh;
+    ae+=positionEnv.acquireEmitter;al+=positionEnv.acquireListener;
+    if(route==2) {if(want==1) ++found;else ++missing;}
+    positionHeap=before;positionEnv.calls.clear();
+    if(route==0) UpdateEmitterPositions(std::span<uint8_t,0x80>(component,0x80),positions,count,type,positionEnv);
+    else if(route==1) got=UpdateListenerPosition(std::span<uint8_t,0xa0>(positionHeap.listeners[0],0xa0),
+                                               reinterpret_cast<const SoundPosition*>(positions),positionEnv);
+    else got=UpdateAudioObjectPositions(std::span<uint8_t,0x38>(positionHeap.registry,0x38),key,positions,count,type,flags,positionEnv);
+    check(want==got,n,"status");check(std::memcmp(&positionHeap,&expected,sizeof expected)==0,n,"whole heap");
+    check(positionEnv.calls==calls,n,"required services/order");
+  }
+  check(allocs&&frees&&er&&lr&&ae&&al&&aliases&&found&&missing,120000,"coverage");
+  std::printf("position-update:120000 retained emitter/listener/registry calls/%zu allocs/%zu frees/%zu emitterrefresh/%zu listenerrefresh/%zu emitteracquire/%zu listeneracquire/%zu aliases/%zu found/%zu missing/%zu added checks/%zu mismatches\n",
+              allocs,frees,er,lr,ae,al,aliases,found,missing,checks,bad);
+  std::fesetround(FE_TONEAREST);
+  return {checks,bad};
 }
 }
 int main() {
@@ -269,6 +427,8 @@ int main() {
       check(nativeFocus.data() + 0x10, &portFocus.segment, 4, n, "focus cursor");
     }
   }
+  const auto [addedChecks,addedBad]=ObjectPositions(o);
+  checks+=addedChecks;bad+=addedBad;
   simd::setcsr(oldCsr);
   std::printf("wwise position: 400000 geometry + 200000 selection + 100000 spatial cases, %zu checks, %zu mismatches\n", checks, bad);
   return bad ? 1 : 0;
