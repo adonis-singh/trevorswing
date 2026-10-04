@@ -119,6 +119,15 @@ target_compile_definitions(boot_hardware_server_portable_test PRIVATE TSE_SIMD_P
 target_link_libraries(boot_hardware_server_portable_test PRIVATE tse_boot)
 add_test(NAME boot_hardware_server_portable_test COMMAND boot_hardware_server_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_hardware_creation_test hardware_creation.cpp)
+target_link_libraries(boot_hardware_creation_test PRIVATE tse_boot)
+add_test(NAME boot_hardware_creation_test COMMAND boot_hardware_creation_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_hardware_creation_portable_test hardware_creation.cpp ../../engine/src/boot/hardware_creation.cpp)
+target_compile_definitions(boot_hardware_creation_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_hardware_creation_portable_test PRIVATE tse_boot)
+add_test(NAME boot_hardware_creation_portable_test COMMAND boot_hardware_creation_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
 add_executable(boot_messages_test messages.cpp)
 target_link_libraries(boot_messages_test PRIVATE tse_boot)
 add_executable(boot_startup_registry_test startup_registry.cpp ../math/pe.cpp)

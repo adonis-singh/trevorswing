@@ -86,4 +86,19 @@ struct HardwareMouseServerServices {
 void sendServerMouse(std::span<const uint8_t,68> request,std::span<uint8_t,28> reply,
                      HardwareMouseServerState&,HardwareMouseServerServices&,
                      HardwareMessageHeap&,HardwareQueueState&,HardwareQueueServices&);
+enum class HardwareObjectKind {ThreadInput,MessageQueue};
+struct HardwareQueueCreationServices {
+    std::function<uint64_t(HardwareObjectKind)> allocateObject;
+    std::function<uint64_t(uint32_t bytes)> allocateShared;
+    std::function<uint64_t(uint64_t thread,uint32_t access)> threadDesktop;
+    std::function<uint64_t(uint64_t object)> grabObject;
+    std::function<void(uint64_t object)> releaseObject;
+    std::function<uint64_t(uint32_t type,uint32_t signaled)> createSync;
+    std::function<void(uint64_t desktop,uint64_t thread,uint32_t amount)> addDesktopHooks;
+};
+// Installed constructors44600/44840, actual provider-owned object/shared memory.
+// Supplied input is borrowed; input0 runs the complete native input constructor.
+uint64_t createHardwareThreadInput(uint64_t thread,HardwareQueueCreationServices&);
+uint64_t createHardwareQueue(uint64_t thread,uint64_t input,int64_t& cachedMonotonicTime,
+                             HardwareQueueCreationServices&);
 }
