@@ -949,11 +949,6 @@ struct FrameIn {
     in.frameDt = st::load<double>(n.pre_dump("ft"));
     if (avoid) {
       in.avoid.count = st::load<int32_t>(*avoid, 0x10);
-      if (in.avoid.count > 16) {
-        std::fprintf(stderr, "frame %llu: %d avoid points, the dump holds 16\n", (unsigned long long)n.frame,
-                     in.avoid.count);
-        std::abort();
-      }
       if (in.avoid.count > 0) in.avoid.points = reinterpret_cast<const AvoidPoint*>(n.pre_dump("points").data());
     }
     in.avoid.tuning = st::load<RunAvoidTuning>(tuning, 4);
@@ -1019,10 +1014,33 @@ int main(int argc, char** argv) {
     const auto run = [&](const char* hook, auto&& body) {
       for (const st::Node* on : tree.calls(hook)) {
         Count& c = counts[hook];
-        if ((on->name() == "run_dmotion" || on->name() == "run_denter") && !has_dump(*on, 0, "cache")) {
-          chk.eq_u32(0, 1, "recording lacks frame input dumps", on->frame);
-          c.skipped++;
-          continue;
+        if (on->name() == "run_dmotion" || on->name() == "run_denter") {
+          if (!has_dump(*on, 0, "cache")) {
+            chk.eq_u32(0, 1, "recording lacks frame input dumps", on->frame);
+            c.skipped++;
+            continue;
+          }
+          const auto avoid = opt_dump(*on, "avoid");
+          if ((avoid && avoid->size() < 0x14) ||
+              (!avoid && (!has_dump(*on, 0, "avoid") || on->dump_addr(0, "avoid") != 0))) {
+            chk.eq_u32(0, 1, "recording lacks avoidance header", on->frame);
+            c.skipped++;
+            continue;
+          }
+          // 0x1306c60 uses the recorded count at +0x184 and 0x24-byte entries, not the capture's old bound.
+          const int32_t count = avoid ? st::load<int32_t>(*avoid, 0x10) : 0;
+          if (count > 0) {
+            const auto points = opt_dump(*on, "points");
+            const uint64_t required = uint64_t(count) * sizeof(AvoidPoint);
+            if (!points || points->size() < required) {
+              std::fprintf(stderr, "%s frame %llu: %d avoidance points require %llu bytes, recording has %zu\n",
+                           hook, (unsigned long long)on->frame, count, (unsigned long long)required,
+                           points ? points->size() : 0);
+              chk.eq_u32(0, 1, "recording lacks avoidance points", on->frame);
+              c.skipped++;
+              continue;
+            }
+          }
         }
         body(*on) ? c.n++ : c.skipped++;
       }
