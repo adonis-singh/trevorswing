@@ -1824,3 +1824,16 @@ dev-verdict.json}. Shared21modes88.7M/five/full45held+34player+16physics on
 one pin next;3304/6206 original-recorded gaps remain separate. Actual vehicle,
 model,metadata,profile,player,heap,frame andcold-mode producers; seats/clips/
 hand-footIK/Game remain open. No full driving/Feel claim.
+
+2026-10-04 18:07 — mode66 full player-task replay complete
+
+Same frozen2eb06bbd08f36f256242c7d7fccd49f3c30728cf all34 direct/actualboot
+player task routes complete:23550calls/88704native comparisons0. Actual
+AApre800calls/3200native0 repairs seat3 baseline45uncovered16d391f and
+90differences. Original-recorded75724checks/3304failures unchanged; controlled
+service/captured-state limitations remain, no live driving or whole-recordPASS.
+Recording/memory/snapshot hashes exact, outerexit0; mode66 watcher finished
+with no need to restart. Evidence construction/mode-query/recorded-shared/
+{verdict.json,aggregate.log,recording-check.log}. Profile3 published86e52ae66
+newpin watcher275549 continues;21mode88.7M/fiveCTests5.97s alreadypositive,
+whole45held then34player/16physics remain; results stayseparate bysourcepin.

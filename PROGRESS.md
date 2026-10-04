@@ -4024,3 +4024,9 @@ Linux/Windows+new nativeportable and old settings4/4PASS48.00s;each100k roots/
 600k whole-state/order0,19958 pool calls. Original parents intact; required
 backend/bookkeeping/pool/profile services controlled. Actual multiheap startup,
 registered Actor/Game providers remain open,no live/Feel. Logs configured-heap.
+
+2026-10-04 18:07 — vehicle-runtime: mode66 same2eb06bbd0 all34player task
+routes23550calls/88704native0, recording/memory/snapshotSHA exact,exit0.
+Previous45uncovered16d391f/90AApre differences repaired. Original-recorded
+75724checks/3304failures remain unchanged; no full driving/Feel.
+Evidence construction/mode-query/recorded-shared/verdict.json.
