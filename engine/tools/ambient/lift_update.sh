@@ -89,7 +89,9 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
                           (0x1dbe8f0,'liftedContactSeverity','rcx:ptr,rdx:ptr,r8:u32,r9:ptr->void','contact_severity.inc'),
                           (0x97f9f0,'liftedContactOwnerComponentFlag','rcx:ptr->al','contact_owner_component.inc'),
                           (0x1dbe4f0,'liftedContactReactionSource','rcx:ptr,rdx:ptr->rax','contact_reaction_source.inc'),
-                          (0x966a80,'liftedContactReactionPredicate','rcx:ptr,rdx:u32,r8:u32,r9:u32->al','contact_reaction_predicate.inc')]:
+                          (0x966a80,'liftedContactReactionPredicate','rcx:ptr,rdx:u32,r8:u32,r9:u32->al','contact_reaction_predicate.inc'),
+                          (0x1dc1d10,'liftedContactSourceBinding','rcx:ptr,rdx:u32->void','contact_source_binding.inc'),
+                          (0x1dbc870,'liftedContactSourceLifetime','rcx:ptr,rdx:ptr,r8:ptr,r9:u32->rax','contact_source_lifetime.inc')]:
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
     # Native resource-format helpers retain these caller .rdata pointers in their CPU inputs.

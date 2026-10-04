@@ -878,3 +878,26 @@ public import into the current ped tree remain owner-coordinated next steps.
 Evidence fragment-child/{native.cpp,native.log,trace.py,trace.log,proof.json,
 all-branches.trace}; sharedcd31aa135 unchangedPE-loader object linked only for
 this narrow native diagnosis.
+
+
+### 2026-10-04 04:42 — native source allocation and retained material binding
+
+Reaction source1dbc870159 original instructions now retains type3/4 virtualC8
+tails, type5 andtype8 allocation/constructor writes, null/unavailable returns,
+actual input position, handle translation and material assignment. Jump table
+3..8 decoded from original1dbcbbc, preserved as original target addresses.
+Native1da2f30(72),a917e0(39),c1eab0(19),93f540(2) are completeboot services,
+not copied. Missing c6fd40/c67000 are mandatory entity/handle providers.
+
+1dc1d10 has40 original instructions: source118bit80/4Dbit4/F4 handle andactual
+3f4afe0 table lookup; positive paired results copy B4/B8/BC rawfloats andF8/100
+references, absent table/result keeps original no-write fields. 93f560 and1e1e800
+remain required. Native40body executes inside159 during the oracle; fixture
+providers allocate only controlled storage. Direct20k two-call lifetimes per
+newroot compare wholeCPU/gueststack/heap/globals and orderedfullCPU services,
+with all12 owner types, nullowners, child0..31, dirty source state, independent
+upperR9/RDX bits, rawposition/resourcefloatbits and missing allocation/lookup.
+Virtualtail spy retains native callerRSP/arguments. Native+portable syntaxPASS;
+shared comparison pending,31publicslice rootsported/29checked. No liveworld/
+reaction/FX claim and no player ragdoll choice. Generator+canonicalAPI owned;
+shared SIMD/lifter unchanged. Source audit contact-response/source-services.json.

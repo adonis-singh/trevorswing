@@ -128,6 +128,9 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // 1dbe4f0 selects actual reaction owners/components before optional volume queries.
 // Its966a80 predicate retains native global override/tail inputs; entity/component,
 // player/camera query and actual434a958 registry context remain required services.
+// 1dbc870 retains native type-specific reaction source allocation/initialization/virtual tails;
+// 1dc1d10 binds actual material entries and preserves absent-resource no-write fields.
+// Native pool/entity/registry/handle services remain mandatory; no source body is fabricated.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
