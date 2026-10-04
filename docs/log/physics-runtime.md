@@ -747,3 +747,23 @@ Audit correction:ff1b00 is not absent: traffic/f03890.inc and ped/1b67620.inc ea
 contain a31-instruction partial body with6unreached sites. Removed newly generated
 third copy before commit. Canonical traffic reuse/exposure requested from world
 owner; existing ped partial is ours. No other owner's files edited.
+
+### 2026-10-04 03:57 — bounded ordinary-contact capture contract
+
+Existingtse_physics_completion_replay discovery consumer now also accepts
+contact_response at1dc1f50; it keeps --missing/--fetch/--trace/--serial through
+existingheld_step.h and its400-byte recorded context. Native heldEnter already
+loads every recorded GPR/XMM on the original guest stack. No new replay binary
+or recorder/spec edit. It explicitly has no full reaction translation yet;
+ordinary live state/callee coverage must come from the next natural held take.
+
+Bounded initial dumps: RCX manager[0,10a10),RDXpacketD0,R8manifold100,
+entryRSP+28 byte flag,actualTEB60,actual selected TLS slot8 +TLS block4000,
+clockG3fa02a0 DWORD. Manager bound follows19 last resource descriptors of stride
+30 through109e0 in constructor1db8850 (359instructions); a84e90 writes actual
+last descriptor+2a. Heap oracle11000 is allocation capacity, not a runtime dump
+contract;10a10 ends49aedf0 before independentbyte49aedf1. Never seed/zero/copy
+this data into runtime. Additional indirect owner/body/resource/material pages
+come only from native bounded --missing/--fetch, retaining unreadable/timeout
+results. Initial explicit globals and provenance are in ignored
+contact-response/capture-layout.json; harness owns the recording spec.
