@@ -1195,6 +1195,34 @@ static int windowClockAnchor(const char* gate) {
     return windowMouseClock(TRUE);
 }
 
+static int threadContext(void) {
+    SetLastError(0xdeadbeef);HANDLE current=GetCurrentThread();DWORD identityError=GetLastError();
+    const unsigned char* peb;
+    __asm__ volatile("movq %%gs:0x60,%0":"=r"(peb)); // Native Win64 PEB, isolated oracle only.
+    printf("ThreadIdentity handle%llx id%lu error%lu contextSize%llu alignment%llu flagsOffset%llu\n",
+        (unsigned long long)(UINT_PTR)current,GetCurrentThreadId(),identityError,
+        (unsigned long long)sizeof(CONTEXT),(unsigned long long)_Alignof(CONTEXT),
+        (unsigned long long)offsetof(CONTEXT,ContextFlags));
+    printf("ProcessEnvironment bytes");bytes(peb,4);printf(" debugger%d\n",IsDebuggerPresent());
+    HANDLE duplicate;
+    if(!DuplicateHandle(GetCurrentProcess(),current,GetCurrentProcess(),&duplicate,0,FALSE,DUPLICATE_SAME_ACCESS))return 2;
+    const HANDLE handles[]={current,duplicate,0,GetCurrentProcess(),duplicate};
+    for(unsigned kind=0;kind<5;++kind) {
+        if(kind==4&&!CloseHandle(duplicate))return 3;
+        for(unsigned fill=0;fill<3;++fill) {
+            CONTEXT context;memset(&context,fill==0?0:fill==1?0xcd:0xa5,sizeof context);
+            context.ContextFlags=CONTEXT_DEBUG_REGISTERS;
+            for(unsigned retained=0;retained<4;++retained) {
+                printf("ThreadContext kind%u fill%u retained%u before",kind,fill,retained);bytes(&context,sizeof context);puts("");
+                SetLastError(0xdeadbeef);BOOL result=GetThreadContext(handles[kind],&context);DWORD error=GetLastError();
+                printf("ThreadContext kind%u fill%u retained%u result%d error%lu after",kind,fill,retained,result,error);
+                bytes(&context,sizeof context);puts("");
+            }
+        }
+    }
+    puts("COMPLETE");return 0;
+}
+
 static int keyboardLayout(void) {
     const DWORD threads[]={0,GetCurrentThreadId()};
     for(unsigned i=0;i<2;++i){SetLastError(0xdeadbeef);HKL layout=GetKeyboardLayout(threads[i]);
@@ -1208,6 +1236,10 @@ static int keyboardLayout(void) {
 }
 
 int main(int argc, char** argv) {
+    if(argc==3&&!strcmp(argv[1],"--thread-context")){
+        if(!freopen(argv[2],"wb",stdout))return 4;
+        setvbuf(stdout,0,_IOLBF,0);return threadContext();
+    }
     if(argc==4&&!strcmp(argv[1],"--window-clock-anchor")){
         if(!freopen(argv[2],"wb",stdout))return 4;
         setvbuf(stdout,0,_IOLBF,0);return windowClockAnchor(argv[3]);
