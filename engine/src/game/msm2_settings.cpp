@@ -37,14 +37,15 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
     EngineAllocatorSettings allocator;
     SystemMemorySettings memory;
     EngineSettings engine;
+    RenderSettings render;
     Heap settingsHeap;
     alignas(16) std::array<uint8_t,0x10000> arena; //31543f0 borrows c1b3d60/65536.
     TypeRegistry registry;
     alignas(16) std::array<uint8_t,0x4b000> registryStorage; //30bc4c0 c14e4f0.
     Reader lookupReader;
     uint8_t enabled,initialized,complete;
-    std::array<Container,5> nodes;
-    std::array<std::string,5> names;
+    std::array<Container,6> nodes;
+    std::array<std::string,6> names;
     bool heapInitialized=false;
     int32_t result=1;
     uint64_t warnings=0;
@@ -62,12 +63,12 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
         Installed(image,0xc14e4b0,registry);Installed(image,0xc14e4f0,registryStorage);
         // Native static containers select these objects/metadata. Rebase only
         // their owned data pointers; no installed callback is executed.
-        const std::array<uint32_t,5> records{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88,0x9ffc058};
-        const std::array<uint32_t,5> types{0xa003090,0x9ffca60,0x9ffbdc0,0xa025c30,0x9ffbc70};
-        const std::array<void*,5> objects{&scene,&assetManager,&allocator,&memory,&engine};
-        const std::array<uint32_t,5> sizes{sizeof scene,sizeof assetManager,sizeof allocator,sizeof memory,sizeof engine};
-        const std::array<const void*,5> metadata{source.sceneSelectorMetadata(),source.assetManagerSelectorMetadata(),
-            source.engineAllocatorSelectorMetadata(),source.systemMemorySelectorMetadata(),source.engineSelectorMetadata()};
+        const std::array<uint32_t,6> records{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88,0x9ffc058,0xa002608};
+        const std::array<uint32_t,6> types{0xa003090,0x9ffca60,0x9ffbdc0,0xa025c30,0x9ffbc70,0xa000690};
+        const std::array<void*,6> objects{&scene,&assetManager,&allocator,&memory,&engine,&render};
+        const std::array<uint32_t,6> sizes{sizeof scene,sizeof assetManager,sizeof allocator,sizeof memory,sizeof engine,sizeof render};
+        const std::array<const void*,6> metadata{source.sceneSelectorMetadata(),source.assetManagerSelectorMetadata(),
+            source.engineAllocatorSelectorMetadata(),source.systemMemorySelectorMetadata(),source.engineSelectorMetadata(),source.renderSelectorMetadata()};
         for(size_t i=0;i<nodes.size();++i) {
             const auto record=image.bytes(records[i],32);
             if(Read<uint64_t>(record.data()+0x10)!=image.imageBase()+types[i] || Read<uint64_t>(record.data()+0x18))
@@ -84,14 +85,17 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
         ConstructSceneSettings(scene);ConstructAssetManagerSettings(assetManager);
         ConstructEngineAllocatorSettings(allocator);ConstructSystemMemorySettings(memory);
         ConstructEngineSettings(engine);
+        ConstructRenderSettings(render);
         for(const void* metadata:{source.sceneSelectorMetadata(),source.assetManagerSelectorMetadata(),source.assetTypeSelectorMetadata(),
             source.engineAllocatorSelectorMetadata(),source.heapTemplateSelectorMetadata(),source.systemMemorySelectorMetadata(),source.allocationLimitSelectorMetadata(),
-            source.engineSelectorMetadata(),source.engineEventSelectorMetadata()})
+            source.engineSelectorMetadata(),source.engineEventSelectorMetadata(),source.renderSelectorMetadata(),
+            source.renderVector2SelectorMetadata(),source.renderVector3SelectorMetadata()})
             RegisterStruct(registry,registryStorage.data(),const_cast<void*>(metadata),lookupReader,static_cast<AssetSettingsEnv&>(*this));
         for(auto& node:nodes)RegisterContainer(&node,enabled,initialized,containerCount,containers);
     }
     ~Impl() {
         if(heapInitialized) {
+            ClearRenderSettings(render,*this);
             ClearEngineSettings(engine,*this);
             ClearSystemMemorySettings(memory,*this);
             for(unsigned i=0;i<7;++i)ClearHeapTemplate(*reinterpret_cast<HeapTemplate*>(allocator.b+i*0x60),*this);
@@ -132,6 +136,7 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
     void Initialize(void* address,void* object,void* context) override {
         switch(callback(address)) {
         case 0x2fdaf70:InitializeEngineSettings(*static_cast<EngineSettings*>(object),context,source.engineDefaults(),*this);break;
+        case 0x2fedbe0:InitializeRenderSettings(*static_cast<RenderSettings*>(object),context,source.renderDefaults(),*this);break;
         case 0x2fdfe80:InitializeAssetManagerSettings(*static_cast<AssetManagerSettings*>(object),context,*this);break;
         case 0x2fdafa0:InitializeEngineAllocatorSettings(*static_cast<EngineAllocatorSettings*>(object),context,*this);break;
         case 0x3169bf0:InitializeHeapTemplate(*static_cast<HeapTemplate*>(object),context,*this);break;
@@ -143,6 +148,7 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
     void Reset(void* address,void* object) override {
         switch(callback(address)) {
         case 0x2ff7460:ResetSceneSettings(*static_cast<SceneSettings*>(object));break;
+        case 0x2fec560:ResetRenderSettings(*static_cast<RenderSettings*>(object),source.renderDefaults(),*this);break;
         default:Required("checked DDL reset callback");
         }
     }
@@ -207,6 +213,9 @@ const msm2::settings::AssetManagerSettings& Msm2Settings::assetManager() const {
 const msm2::settings::EngineAllocatorSettings& Msm2Settings::allocator() const {impl_->ready();return impl_->allocator;}
 const msm2::settings::SystemMemorySettings& Msm2Settings::memory() const {impl_->ready();return impl_->memory;}
 const msm2::settings::EngineSettings& Msm2Settings::engine() const {impl_->ready();return impl_->engine;}
+const msm2::settings::RenderSettings& Msm2Settings::render() const {impl_->ready();return impl_->render;}
+uint8_t Msm2Settings::renderEnable() const {return impl_->source.renderEnable(render());}
+int32_t Msm2Settings::modelSubsetGpuRegistrySize() const {return impl_->source.modelSubsetGpuRegistrySize(render());}
 int32_t Msm2Settings::actorCapacity() const {return impl_->source.actorMax(scene());}
 int32_t Msm2Settings::actorAssetCapacity() const {return impl_->source.actorAssetMax(assetManager());}
 uint64_t Msm2Settings::budget(const char* name) const {return msm2::settings::MemoryBudget(memory().b,name);}
