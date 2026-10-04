@@ -2610,3 +2610,53 @@ in component-registry/{785f143f0,8756d7f91}. Final headcheck.log, test.log and
 regression.log preserved. No owned jobs/game locks. Next actual consumer
 confirmation belongs lead after EngineSettings/normalScratch producer binding;
 no live Actor, whole-graph verification or Feel claim.
+
+
+## 2026-10-04 23:06 — authored Render settings for reached ModelManager startup
+
+Lead22:56 assigned the actual ModelManager startup dependency: native Render
+container a002608/name811d470/objectc144400/typea000690, size0x2d8/178 fields.
+It must supply real RenderEnable and signed ModelSubsetGpuRegistrySize; installed
+cold values or disabling the GPU table cannot substitute. Lead owns the sixth
+Msm2Settings container/bootstrap consumer; engine-render owns actual Model
+GPU/default geometry providers. Narrow additive settings.h/SettingsSource APIs
+were announced22:58/59, leaving the Settings consumer untouched.
+
+RenderSettings lifecycle reimplements complete Construct2fece80, Clear2fed0f0,
+Default2fedb10→2ff3760, Reset2fec560→2ff2370 and Init2fedbe0→2ff2370. Actual
+bootstrap Init is metadata+100, not field-default+e8 or copy/reset callback+e0.
+Numeric stores preserve the two parents' original order and untouched padding;
+Reset alone zeros title ownership before SetString. Title comes from the
+installed2ff28c0 source operand8363550 (28 bytes plus NUL), with native context
+rereads and managed string allocator/release boundaries. Native3046fb0/3047930
+vector headers and masks are initialized in the same order, including both
+presence masks. No new SIMD/platform assumptions or synthetic callback results.
+
+SettingsSource owns Render and the required DDLVector2(a00ba90/0x28)/
+DDLVector3(a00bd30/0x30) metadata through the canonical DdlMetadata owner.
+Register all three in the actual Settings DDL registry. Callback identities and
+annotations remain opaque; real providers are required. Public renderDefaults,
+renderSelectorMetadata, renderVector{2,3}SelectorMetadata, renderEnable and
+modelSubsetGpuRegistrySize read actual owned selectors/live objects.
+
+Source4ab58ab86 Linux/alltargets+Windows PASS. render_settings_oracle/portable
+2/2PASS4.41s, each30000 original lifecycle roots/210351 whole-object/arena/
+callback-order/result/metadata/parser/body-guard checks0. Each16 complete
+91265B authored parses/6064 notices match the intact native parser/registries;
+RenderEnable1 and game-profile subset count131072 (81920 with that profile
+omitted) are independently compared through native fields. Original parents,
+canonical string routines, vector helpers and map/parser remain unpatched;
+required heap/context/locale/diagnostics hosted only in the proof. Callback
+mutations of context, storage and mask fields are retained.
+
+Relevant unchanged Engine oracle/portable +real msm2_settings_host_test3/3
+PASS4.82s on the same immutable4ab58 pin: Engine210222 checks0 each, real
+SettingsHost213 checks/93964 bytes/38 strings0. Sharedsource addition retains
+all five prior containers. Earlier fixture adaptation syntax miss was corrected
+before commit; no failed native numeric run or tolerance change. Final logs
+data/scratch/anim-blend/render-settings/4ab58ab86c8ad35ccf7d5d02ed0081c353bb436f/
+{headcheck,test,regression}.log. Mechanical source audit under render-settings/
+emit.py is scratch only; original sources are renderer/model-manager/
+render-settings-*.asm. Next confirming run belongs lead: actual sixth-container
+initialization→ModelManager startup with actual enabled GPU/device/default
+providers. No loaded Actor, live animation or Feel promotion.

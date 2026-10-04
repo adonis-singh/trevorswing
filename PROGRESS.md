@@ -4562,3 +4562,13 @@ Proof virtual/diagnostic services controlled only; actual loader/Place/Game
 lead-owned, real AssetHeap backing vehicle-owned, no loadedActor/Feel claim.
 Evidence `data/scratch/physics-runtime/resource-loading/loading.log`; details
 and exact ABI in `docs/log/physics-runtime.md`. Ragdoll OPEN.
+2026-10-04 23:06 — anim-blend reached ModelManager dependency: authored Render
+settings lifecycle/owned metadata. Shared4ab58ab86 Linux/Windows+new2PASS4.41s,
+each30000 original roots/210351 whole-object/heap/order/metadata/parser checks0
+and16 complete91265B parses/6064 notices0; RenderEnable1/subset count131072
+comes from actual authored game profile. Original parents/string/vector/map/
+parser intact, required heap/context hosted only in proof. Existing Engine2
++real SettingsHost1 regressions3PASS4.82s on same pin; fifth-container inputs
+retained. Lead owns sixth-container integration/actual Actor/Model run, renderer
+actual GPU/default geometry; no cold disable/loaded Actor/live/Feel claim.
+Evidence data/scratch/anim-blend/render-settings/4ab58ab86*/{test,regression}.log.
