@@ -116,6 +116,36 @@ void* AcquireAssetRecord(void* manager,uint64_t assetId,void* consumer,const cha
 }
 void SetOwnedAssetName(void* record,char* name,AssetNameServices& services) {SetName(static_cast<uint8_t*>(record),name,true,services);}
 void SetBorrowedAssetName(void* record,const char* name,AssetNameServices& services) {SetName(static_cast<uint8_t*>(record),name,false,services);}
+uint64_t AssetNameIndex(const void* keys,uint32_t stride,uint32_t count,uint64_t key,UidMapServices& services) {
+    if(!count)return UINT64_MAX;
+    const uintptr_t base=uintptr_t(keys);
+    uintptr_t middle=base+uint64_t(int64_t(std::bit_cast<int32_t>((count>>1)*stride)));
+    for(;;) {
+        const uint64_t found=Read<uint64_t>(reinterpret_cast<void*>(middle));
+        if(found>key) {count>>=1;middle-=uint32_t((count-(count>>1))*stride);}
+        else if(found<key) {count=(count-1)>>1;middle+=uint32_t(((count>>1)+1)*stride);}
+        else {
+            if(!stride)services.DivisionFault();
+            return uint64_t(middle-base)/stride;
+        }
+        if(!count)return UINT64_MAX;
+    }
+}
+const char* CatalogueAssetName(const AssetCatalogue& catalogue,uint64_t assetId,UidMapServices& services) {
+    const uint32_t count=catalogue.count;
+    if(!count || !catalogue.strings)return nullptr;
+    const uint64_t index=AssetNameIndex(catalogue.keys,8,count,assetId,services);
+    if(index==UINT64_MAX)return nullptr;
+    return reinterpret_cast<const char*>(uintptr_t(catalogue.strings)+Read<uint32_t>(reinterpret_cast<const uint8_t*>(catalogue.offsets)+index*4));
+}
+char* CopyAssetName(const char* text,const char* purpose,void* heap,AssetNameAllocationServices& services) {
+    if(!text || !*text)return nullptr;
+    const uint64_t bytes=std::strlen(text)+1;
+    auto* out=static_cast<char*>(services.AllocateName(heap,bytes,purpose,0));
+    if(out)std::memcpy(out,text,size_t(bytes));
+    return out;
+}
+void DeleteAssetName(void* allocation,void* heap,AssetNameAllocationServices& services) {services.FreeName(heap,allocation);}
 AssetResult* CreateAssetRecord(void* manager,AssetResult& out,uint64_t assetId,const char* description,
                               void* parent,void* origin,void* const& createdCallback,AssetCreateServices& services) {
     Write<uint64_t>(out.b,0);out.b[8]=0;

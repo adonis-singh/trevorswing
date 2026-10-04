@@ -97,6 +97,18 @@ struct AssetNameServices {
     virtual ~AssetNameServices()=default;
     virtual void DeleteName(void* allocation)=0;  //2af3ee0;actual record-owned name heap
 };
+struct AssetCatalogue {
+    const uint32_t& count;const void* const& keys;const uint32_t* const& offsets;const char* const& strings;
+};  //badd160/badd168/badd190/badd198; actual retained installed name catalogue
+uint64_t AssetNameIndex(const void* keys,uint32_t stride,uint32_t count,uint64_t key,UidMapServices&);  //308dd70
+const char* CatalogueAssetName(const AssetCatalogue&,uint64_t assetId,UidMapServices&);  //29673b0
+struct AssetNameAllocationServices {
+    virtual ~AssetNameAllocationServices()=default;
+    virtual void* AllocateName(void* heap,uint64_t bytes,const char* purpose,uint32_t alignment)=0;  //312bd60
+    virtual void FreeName(void* heap,void* allocation)=0;  //312c2f0
+};
+char* CopyAssetName(const char* text,const char* purpose,void* actualNameHeap,AssetNameAllocationServices&);  //2af3e60;bd523b0 heap
+void DeleteAssetName(void* allocation,void* actualNameHeap,AssetNameAllocationServices&);  //2af3ee0
 void SetOwnedAssetName(void* record,char* name,AssetNameServices&);  //295bd70
 void SetBorrowedAssetName(void* record,const char* name,AssetNameServices&);  //295bdf0
 struct alignas(8) AssetResult {uint8_t b[16];};  //295f800 writes pointer+0,byte+8; final7 bytes retained
