@@ -2165,7 +2165,7 @@ required before native Game Actor; no live frame/Feel claim.
 
 2026-10-04 15:50 — Actor asset reference placement/lifetime, resumed saved proof
 
-Complete2964f50/2964de0 (87/46 instructions) in actor/references.cpp. Ordinary
+Complete2964f50/2964de0 (79/48 instructions) in actor/references.cpp. Ordinary
 references require high bit, actual ManagerByKind295d6f0, and exclusion of native
 manager identities9f9ace0/9f103f0. Success retains manager, acquired record and
 its live ID after publication; failure clears id/record/manager in native order.
