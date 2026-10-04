@@ -11,8 +11,13 @@
 #include <unistd.h>
 
 int main(int argc, char** argv) {
-    if (argc != 2) return 2;
+    if (argc != 3) return 2;
     auto image = pe::map(argv[1]);
+    auto library = pe::map(argv[2], 0x5e0000000000);
+    // Both original sorting roots retain their actual installed UCRT tail thunks.
+    const uint64_t strcmpImport = library.export_va("strcmp"), moveImport = library.export_va("memmove");
+    std::memcpy(reinterpret_cast<void*>(image.va(0x512285c)), &strcmpImport, 8);
+    std::memcpy(reinterpret_cast<void*>(image.va(0x51223c4)), &moveImport, 8);
     using Start = void (__attribute__((ms_abi)) *)();
     const auto start = reinterpret_cast<Start>(image.va(0xaa52f0));
     useTls(reinterpret_cast<uint64_t>(gTlsBlock));
@@ -87,8 +92,49 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+    using Sort = void (__attribute__((ms_abi)) *)(uint64_t*, uint64_t*, int64_t);
+    alignas(16) std::array<std::array<uint8_t, 64>, 96> records{};
+    unsigned sortChecks = 0;
+    for (unsigned trial = 0; trial != 6000; ++trial) {
+        for (auto& record : records) {
+            for (auto& byte : record) byte = uint8_t(random());
+            // Names end before the native explicit flag/priority bytes at30/31.
+            const unsigned nameLength = unsigned(random() % 27);
+            for (unsigned j = 0; j != nameLength; ++j) record[0x14 + j] = uint8_t(1 + random() % 255);
+            record[0x14 + nameLength] = 0;
+            record[0x30] = uint8_t(random() % 3);
+            const uint32_t key = trial % 4 ? uint32_t(random()) : uint32_t(random() % 5);
+            std::memcpy(record.data() + 0xc, &key, 4);
+        }
+        const auto originalRecords = records;
+        const unsigned length = trial % 97;
+        const int64_t depth = trial % 3 == 0 ? 0 : trial % 3 == 1 ? -1 : int64_t(length);
+        std::array<uint64_t, 100> pointers{};
+        for (auto& pointer : pointers) pointer = random();
+        for (unsigned j = 0; j != length; ++j)
+            pointers[j + 2] = reinterpret_cast<uint64_t>(records[random() % records.size()].data());
+        for (uint64_t target : {uint64_t(0xabf290), uint64_t(0xabfde0)}) {
+            auto nativePointers = pointers, actualPointers = pointers;
+            reinterpret_cast<Sort>(image.va(target))(nativePointers.data() + 2,
+                                                     nativePointers.data() + 2 + length, depth);
+            const auto callerStack = stack;
+            tse::boot::runCallback(rsp, image.va(target), reinterpret_cast<uint64_t>(actualPointers.data() + 2),
+                                  reinterpret_cast<uint64_t>(actualPointers.data() + 2 + length), uint64_t(depth));
+            const auto callerOffset = size_t(rsp - reinterpret_cast<uint64_t>(stack.data()));
+            const bool callerIntact = !std::memcmp(stack.data() + callerOffset, callerStack.data() + callerOffset,
+                                                 stack.size() - callerOffset);
+            sortChecks += 3;
+            if (actualPointers != nativePointers || records != originalRecords || !callerIntact) {
+                std::fprintf(stderr, "startup registry sort %llx case %u\n",
+                             static_cast<unsigned long long>(target), trial);
+                return 1;
+            }
+        }
+    }
     if (syscall(SYS_arch_prctl, ARCH_SET_GS, oldGs)) return 2;
     std::printf("boot_startup_registry_test:100000 retained pairs/200000 native calls/%u checks/0;"
                 " prepared visits %u/counter wraps %u; cold allocation/sort paths not exercised\n",
                 checks, preparedVisits, overflowEdges);
+    std::printf("startup group sorts:12000 native roots/%u pointer-order/record/caller checks/0;"
+                " insertion/partition/heap branches; allocation remains unchecked\n", sortChecks);
 }
