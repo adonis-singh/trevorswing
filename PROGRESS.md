@@ -2425,3 +2425,10 @@ Linux/Windows+nativeportable2/2PASS27.30s;each120k raw/escaped hash queries+
 Real Select/lexer/map bodies;named-index/expected-token services stillrequired.
 Actual profile/heap/assignment/resource/component/Game actor startup open.
 Evidence settings-expressions;no Feel claim.
+
+- 2026-10-04 06:06 physics-runtime: shared63d2f1f3e native material-limit
+  predicates plus4 retained physics checks6/6PASS242.09s. Native+portable
+  each1.12M entries/32.4M wholeCPU-stack-state checks0;17604positive/
+  22396negative/34884upperRAX outputs.37publicslice roots checked,actual
+  parent/source/factory closure remains required. Logs
+  data/scratch/physics-runtime/contact-material-limits-shared;no live/Feel.

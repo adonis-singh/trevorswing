@@ -1123,3 +1123,17 @@ providers until its full legal input closure is available; no fake resources
 or native-null workaround. Native/portable syntax PASS after fixture RNG
 result was explicitly typed uint32_t for its raw float-bit conversion.
 Shared comparison pending,37 slice roots ported/35 checked.
+
+### 2026-10-04 06:06 — native material-limit proof
+
+Published63d2f1f3ebb67e7e4b45cbb699b00cee1acf140b passes6/6 physics tests
+in242.09s. Native and portable each1120000 entries/19912869 required-service
+calls/32400000 wholeCPU-stack-heap-global-order checks0. The two26-ins
+material predicates produce17604 positive/22396 negative/34884 native
+upper-RAX results across40000 direct calls. Raw NaN/Inf/subnormal/signedzero,
+nullable materials, all12 owner types and exact equality are retained.
+Public37 slice roots checked. Parent835 still controls these predicates
+until its full legal input closure is available; no runtime guard or fake
+resource was added. Evidence contact-material-limits-shared/{physics.log,
+build.json,expected.json}. Actual source/factory/world/Game integration and
+player ragdoll policy remain pending; no live/Feel claim.
