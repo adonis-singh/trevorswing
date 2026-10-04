@@ -550,8 +550,8 @@ uint32_t RegisterAudioPlayingRecord(AudioPlayingRegistry registry,std::span<cons
   const uint64_t key=Get<uint64_t>(data.data(),0);const uint32_t playing=Get<uint32_t>(data.data(),8);
   return RegisterAudioPlaying(registry,playing,key,data.subspan<16,20>(),callback,user,flags,event,env);
 }
-void DrainAudioPlayingObservers(std::span<uint8_t,112> row,std::span<const uint8_t,48> info,
-                                const void*& manager,AudioPlayingLifetimeEnv& env) {
+void DrainAudioObservers(std::span<uint8_t,0xc> row,std::span<const uint8_t,48> info,
+                          const void*& manager,AudioObserverDrainEnv& env) {
   int32_t index=0;
   while(index<Get<int32_t>(row.data(),8)) {
     const auto* observers=Get<uint8_t*>(row.data(),0);
@@ -559,6 +559,14 @@ void DrainAudioPlayingObservers(std::span<uint8_t,112> row,std::span<const uint8
     index=std::bit_cast<int32_t>(uint32_t(index)+1);
   }
   Put(row,8,uint32_t(0));
+}
+void DestroyAudioVoiceContext(std::span<uint8_t,0x68> context,const void* vtable,AudioVoiceContextDestroyEnv& env) {
+  Put(context,0,vtable);
+  for(size_t slot=8;slot<0x58;slot+=8)
+    if(auto* component=Get<uint8_t*>(context.data(),slot)) {
+      env.DestroyVoiceComponent(component,0);env.FreeVoiceComponent(component);
+      Put(context,slot,static_cast<uint8_t*>(nullptr));
+    }
 }
 void ReleaseAudioVoiceContext(std::span<uint8_t,0x68> context,AudioVoiceContextReleaseEnv& env) {
   auto* voice=context.data();
@@ -594,7 +602,7 @@ void ReleaseAudioPlaying(AudioPlayingLifetimeContext& context,uint32_t playing,s
   std::array<uint8_t,48> observerInfo{};
   Put(observerInfo,0,Get<uint8_t*>(r,0x30));Put(observerInfo,8,Get<uint32_t>(r,0x4c));Put(observerInfo,0x10,uint32_t(0));
   Put(observerInfo,0x18,uint8_t(0xff));Put(observerInfo,0x20,uint8_t(0xff));Put(observerInfo,0x28,uint64_t(0));
-  DrainAudioPlayingObservers(row,observerInfo,context.observerManager,env);
+  DrainAudioObservers(row.first<0xc>(),observerInfo,context.observerManager,env);
   if(auto* voice=Get<uint8_t*>(r,0x30))ReleaseAudioVoiceContext(std::span<uint8_t,0x68>(voice,0x68),env);
   if(auto* cookie=Get<uint8_t*>(r,0x38))ReleaseExternalAudioCookie(cookie,cookies);
   if(auto* observers=Get<uint8_t*>(r,0)) {

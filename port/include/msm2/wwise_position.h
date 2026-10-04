@@ -111,6 +111,12 @@ struct AudioObjectRegistrationContext {
 };
 uint32_t GrowAudioObjectRegistry(std::span<uint8_t,0x10> buckets,uint32_t minimum,AudioObjectRegistryEnv& env); //4ddb760
 uint32_t RegisterAudioObject(AudioObjectRegistrationContext&,uint64_t object,AudioObjectRegistryEnv& env); //4ddb2d0
+struct AudioObjectLifetimeEnv : AudioObserverDrainEnv,AudioVoiceContextDestroyEnv {
+  virtual void FreeObjectObserverList(uint8_t*) = 0; //pool0
+};
+//Complete4df0340: actual descriptor/drain, live observer storage, then shared base teardown.
+void DestroyAudioObject(std::span<uint8_t,0x78>,const void* objectVtable,const void* voiceVtable,
+                         const void*& actualObserverManager,AudioObjectLifetimeEnv&);
 
 // Changes only distance/+0x30, emitter angle/+0x34, listener angle/+0x38 and scale/+0x60.
 // Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.

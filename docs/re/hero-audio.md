@@ -684,3 +684,15 @@ class roots/default padding/result/service order exact;combinedposition
 5,663,585/0. Complete object destruction remains a required provider; actual
 Actor/startup/normal consumer/thread/positionedPCM remain open. Prior teardown
 sharedaudio6/6PASS56.77s,commands13,088,390/0.
+
+
+Complete object4df0340/base4d8b850 teardown ported: native six-field descriptor,
+shared12B observer drain, current storage free/clear, ten cached component
+vf0/free4/current-slot clears. Required metadata/observer/heap/virtual services
+explicit. Nativeportable60k original callers/180001 new0 each,109048 observers/
+211090 component frees/13333 lists/5455 aliases. Another100k actualRegister→
+unpatched object/base→real positioned component destruction/400001 new0 each,
+2037 cleanups/20987 frees,zero controlled destructor/VF answers. Fullheap/
+globals/defaultpadding/order exact;combinedposition6,243,587/0. Existing
+playing release uses the same narrow drain;registryc3b2e sharedaudio6/6PASS
+58.43s. ActualActor/startup/normalconsumer/positionedPCM remainopen.

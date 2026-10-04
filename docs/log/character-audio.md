@@ -2026,3 +2026,46 @@ Linux/Windows+audio6/6PASS56.77s,shared-position-lifetime.log. Existing command
 Actual Actor/Scene/time/settings, banks/class registry initialization, thread,
 normal consumer and positioned Player PCM remain open. This is CPU boundary
 proof, not captured-set verification, audible gameplay or Feel acceptance.
+
+
+## 2026-10-04 10:34 — Native audio-object teardown and registration composition
+
+Ported complete object4df0340/base voice4d8b850 destruction. Object teardown
+builds the native six-field48B observer descriptor, drains the actual object
++68 list, reloads its storage, clears count before pool0 free and clears
+pointer/capacity after the callback, then invokes shared base destruction.
+Base sets supplied native metadata, visits ten current component slots,
+caches each component for vf0(flags0) and pool4 free, then clears the current
+slot even if callbacks changed it. Actual metadata/observer/virtual/heap
+providers remain explicit.
+
+One DrainAudioObservers API now borrows the actual12B native read extent
+and only RemoveObserver service. Both playing rows and object tails use it;
+ReleasePlaying uses first12B and retains the original loop, manager rereads
+and signed count behavior. No duplicate observer drain or unsafe112B extent
+cast for a16B object tail remains.
+
+Same position oracle60k original object/base/drain callers:180001 added
+checks0 each nativeportable,109048 observer removals/211090 component
+free pairs/13333 list frees/5455 aliases. Whole heap, actual observer-manager
+and service order retained, including negative/zero counts, list growth/
+shrink/storage+manager replacement, current/future component-slot changes
+and observer-free count/capacity mutations. Six defined descriptor fields
+checked; native undefined padding is not compared.
+
+Another100k exact registry inputs now compose original registration through
+unpatched object/base/drain and real emitter/listener destruction, replacing
+the former controlled object-destructor boundary only in this new mode.
+400001 added checks0 each nativeportable:2037 actual cleanup/20987 free
+calls/16580 registrations/3420 failures. Actual class roots/default row/heap/
+result/order checked; no controlled destructor or component VF answer in
+this composition. Empty actual initialized observer lists in registration
+are distinct from the positive removal proof above. Combinedposition
+6,243,587/0. Logs object-{lifetime,registry-lifetime}-{oracle,portable}.log.
+
+Initial compile-only helper argument errors were corrected to existing
+pointer APIs; no numerical failure or native/input patch. Registryc3b2e729d
+Linux/Windows+audio6/6PASS58.43s,shared-object-registry.log. Shared command
+lifetimes remain required after drain interface factoring. Actual Actor/time/
+Scene/settings, initialized banks/class registries, thread/normal consumer
+and positioned Player PCM remain open; no captured-set/Game/Feel claim.

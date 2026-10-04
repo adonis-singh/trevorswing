@@ -66,6 +66,10 @@ void FreePositionLifetimeResource(uint32_t pool,uint8_t* resource);
 bool objectRegistryFixture=false;
 uint8_t* AllocateObjectResource(uint32_t pool,uint64_t bytes);
 void FreeObjectResource(uint32_t pool,uint8_t* resource);
+bool objectLifetimeFixture=false;
+void FreeObjectLifetimeResource(uint32_t pool,uint8_t* resource);
+std::array<uint8_t,12> objectDestroyOriginal;
+void DestroyRegisteredObject(uint8_t* object);
 MSABI void DestroyPositionComponent(uint8_t* component,uint32_t flags);
 MSABI uint32_t InitializePositionComponent(uint8_t* component,uint64_t object);
 uint32_t InitializeCheckedPositionComponent(uint8_t* component,bool listener);
@@ -194,6 +198,7 @@ MSABI uint8_t* AllocatePositions(uint32_t pool,uint64_t bytes) {
   if(pool!=5) std::abort(); return positionEnv.AllocatePositions(bytes);
 }
 MSABI void FreePositions(uint32_t pool,uint8_t* positions) {
+  if(objectLifetimeFixture) {FreeObjectLifetimeResource(pool,positions);return;}
   if(objectRegistryFixture) {FreeObjectResource(pool,positions);return;}
   if(positionLifetime) {FreePositionLifetimeResource(pool,positions);return;}
   if(pool==4&&componentAcquisition) {componentEnv.FreeComponent(positions);return;}
@@ -537,6 +542,7 @@ struct ObjectRegistryEnv : AudioObjectRegistryEnv {
   ts::Oracle* oracle=nullptr;
   std::vector<PositionCall> calls;
   bool failObject=false,failNode=false,failBuckets=false;
+  bool actualObjectDestruction=false;
   uint32_t mutation=0;
   size_t objects=0,nodes=0,buckets=0,frees=0,destroyed=0,usedListeners=0;
   uint64_t State() {
@@ -582,10 +588,13 @@ struct ObjectRegistryEnv : AudioObjectRegistryEnv {
   }
   void FreeObjectResource(uint32_t pool,uint8_t* resource) override {
     Log(43+pool,reinterpret_cast<uint64_t>(resource));++frees;
+    if(actualObjectDestruction&&pool==4)
+      for(auto& owner:positionHeap.owners)if(resource==owner)++destroyed;
     if(pool==5&&(mutation&4))positionHeap.emitters[2][0x3a]^=0x80;
     if(pool==0&&(mutation&8))Put(positionHeap.registry,0x38,Get<uint32_t>(positionHeap.registry,0x38)+1u);
   }
   void DestroyObject(uint8_t* owner) override {
+    if(actualObjectDestruction) {DestroyRegisteredObject(owner);return;}
     Log(50,reinterpret_cast<uint64_t>(owner));++destroyed;
     if(mutation&16)Put(positionHeap.registry,0x38,Get<uint32_t>(positionHeap.registry,0x38)^0x80000000u);
   }
@@ -602,9 +611,11 @@ MSABI uint8_t* AllocateObjectBuckets(uint32_t pool,uint32_t flags,uint64_t bytes
   if(pool||flags)std::abort();return objectRegistryEnv.AllocateObjectBuckets(bytes);
 }
 MSABI void DestroyObject(uint8_t* owner) {objectRegistryEnv.DestroyObject(owner);}
-std::pair<size_t,size_t> ObjectRegistries(ts::Oracle& o) {
+std::pair<size_t,size_t> ObjectRegistries(ts::Oracle& o,bool actualDestruction=false) {
+  if(actualDestruction)std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4df0340),objectDestroyOriginal.data(),12);
+  else std::memcpy(objectDestroyOriginal.data(),reinterpret_cast<void*>(o.exe.base+0x4df0340),12);
   o.exe.patch_jump(0x4cec990,reinterpret_cast<void*>(&AllocateObjectBuckets));
-  o.exe.patch_jump(0x4df0340,reinterpret_cast<void*>(&DestroyObject));
+  if(!actualDestruction)o.exe.patch_jump(0x4df0340,reinterpret_cast<void*>(&DestroyObject));
   o.exe.patch_jump(0x4d869d0,reinterpret_cast<void*>(&RefreshListener));
   o.exe.patch_jump(0x4defb10,reinterpret_cast<void*>(&RefreshEmitter));
   const auto grow=o.fn<MSABI uint32_t(*)(void*,uint32_t)>(0x4ddb760);
@@ -616,7 +627,8 @@ std::pair<size_t,size_t> ObjectRegistries(ts::Oracle& o) {
   const auto* objectVtable=reinterpret_cast<void*>(o.exe.base+0x8c1e280);
   auto* defaultRow=reinterpret_cast<uint8_t*>(o.exe.base+0xc2ea070);
   auto& contexts=o.exe.ref<uint8_t*>(0xc2e8d28);
-  objectRegistryEnv.oracle=&o;objectRegistryFixture=true;componentAcquisition=true;checkedPositionConstruction=true;
+  objectRegistryEnv.oracle=&o;objectRegistryEnv.actualObjectDestruction=actualDestruction;
+  objectRegistryFixture=true;componentAcquisition=true;checkedPositionConstruction=true;
   std::mt19937_64 rng(0xddb2d0);
   std::vector<PositionCall> trace;
   size_t checks=0,bad=0,objects=0,nodes=0,buckets=0,frees=0,destroyed=0,success=0,failed=0;
@@ -707,9 +719,143 @@ std::pair<size_t,size_t> ObjectRegistries(ts::Oracle& o) {
   }
   positionTrace=nullptr;objectRegistryFixture=false;componentAcquisition=false;checkedPositionConstruction=false;
   check(objects&&nodes&&buckets&&frees&&destroyed&&success&&failed,100000,"coverage");
-  std::printf("object-registry:100000 original lookup/listenerkey/voicector/grow/register calls/%zu objectallocs/%zu nodeallocs/%zu bucketallocs/%zu frees/%zu cleanup/%zu registered/%zu failed/%zu added checks/%zu mismatches\n",
-              objects,nodes,buckets,frees,destroyed,success,failed,checks,bad);
+  std::printf("%s:100000 original lookup/listenerkey/voicector/grow/register calls/%zu objectallocs/%zu nodeallocs/%zu bucketallocs/%zu frees/%zu cleanup/%zu registered/%zu failed/%zu added checks/%zu mismatches\n",
+              actualDestruction?"object-registry-lifetime":"object-registry",objects,nodes,buckets,frees,destroyed,success,failed,checks,bad);
   return {checks,bad};
+}
+struct ObjectLifetimeEnv : AudioObjectLifetimeEnv {
+  ts::Oracle* oracle=nullptr;
+  std::vector<PositionCall> calls;
+  uint32_t mutation=0;
+  size_t observers=0,components=0,frees=0,lists=0;
+  const void*& Manager() {return oracle->exe.ref<const void*>(0xc2e9cd0);}
+  void Log(uint32_t kind,uint64_t argument,uint64_t descriptor=0) {
+    calls.push_back({kind,argument,Hash(&positionHeap,sizeof positionHeap)^reinterpret_cast<uint64_t>(Manager())^descriptor});
+  }
+  void RemoveObserver(const void* manager,uint64_t observer,std::span<const uint8_t,48> info) override {
+    if(Get<uint8_t*>(info.data(),0)!=positionHeap.owners[0]||Get<uint32_t>(info.data(),8)||
+       Get<uint32_t>(info.data(),0x10)||Get<uint8_t>(info.data(),0x18)!=255||
+       Get<uint8_t>(info.data(),0x20)!=255||Get<uint64_t>(info.data(),0x28))std::abort();
+    Log(60,observer,reinterpret_cast<uint64_t>(manager));++observers;
+    auto* owner=positionHeap.owners[0];
+    if(observers==1) {
+      if(mutation&1)Put(owner,0x70,0u);
+      if(mutation&2)Put(owner,0x70,6u);
+      if(mutation&4)Manager()=positionHeap.owners[2];
+      if(mutation&8)Put(owner,0x68,positionHeap.storage[1]);
+      if(mutation&16)Put(owner,0x50,positionHeap.input+9*0x40);
+    }
+  }
+  void DestroyVoiceComponent(uint8_t* component,uint32_t argument) override {
+    if(argument)std::abort();Log(61,reinterpret_cast<uint64_t>(component));++components;
+    component[0x18]^=0x80;
+    if(mutation&32)Put(positionHeap.owners[0],8,positionHeap.input+8*0x40);
+  }
+  void FreeVoiceComponent(uint8_t* component) override {
+    Log(62,reinterpret_cast<uint64_t>(component));++frees;
+    if((mutation&64)&&Get<uint32_t>(component,8)==0)Put(positionHeap.owners[0],0x10,positionHeap.input+9*0x40);
+  }
+  void FreeObjectObserverList(uint8_t* list) override {
+    Log(63,reinterpret_cast<uint64_t>(list));++lists;
+    if(mutation&128) {
+      Put(positionHeap.owners[0],0x68,positionHeap.storage[2]);
+      Put(positionHeap.owners[0],0x70,0xfedcba98u);Put(positionHeap.owners[0],0x74,0x76543210u);
+    }
+  }
+} objectLifetimeEnv;
+void FreeObjectLifetimeResource(uint32_t pool,uint8_t* resource) {
+  if(pool==0)objectLifetimeEnv.FreeObjectObserverList(resource);
+  else if(pool==4)objectLifetimeEnv.FreeVoiceComponent(resource);
+  else std::abort();
+}
+MSABI void RemoveObjectObserver(const void* manager,uint64_t observer,const uint8_t* info) {
+  objectLifetimeEnv.RemoveObserver(manager,observer,std::span<const uint8_t,48>(info,48));
+}
+MSABI void DestroyObjectComponent(uint8_t* component,uint32_t flags) {objectLifetimeEnv.DestroyVoiceComponent(component,flags);}
+std::pair<size_t,size_t> ObjectLifetimes(ts::Oracle& o) {
+  std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4df0340),objectDestroyOriginal.data(),12);
+  o.exe.patch_jump(0x4da3ab0,reinterpret_cast<void*>(&RemoveObjectObserver));
+  const auto object=o.fn<MSABI void(*)(void*)>(0x4df0340);
+  const auto voice=o.fn<MSABI void(*)(void*)>(0x4d8b850);
+  const auto drain=o.fn<MSABI void(*)(void*,const void*)>(0x4df88d0);
+  const auto* objectVtable=reinterpret_cast<void*>(o.exe.base+0x8c1e280);
+  const auto* voiceVtable=reinterpret_cast<void*>(o.exe.base+0x8c194e0);
+  const std::array<uint64_t,1> vtable{reinterpret_cast<uint64_t>(&DestroyObjectComponent)};
+  std::mt19937_64 rng(0xdf0340);
+  objectLifetimeEnv.oracle=&o;objectLifetimeFixture=true;
+  size_t checks=0,bad=0,observers=0,components=0,frees=0,lists=0,aliases=0;
+  const auto check=[&](bool equal,unsigned n,const char* label) {
+    ++checks;if(!equal&&bad++<12)std::printf("object-lifetime case%u %s differs\n",n,label);
+  };
+  for(unsigned n=0;n<60000;++n) {
+    auto* raw=reinterpret_cast<uint8_t*>(&positionHeap);
+    for(size_t i=0;i<sizeof positionHeap;++i)raw[i]=uint8_t(rng());
+    auto* owner=positionHeap.owners[0];const unsigned route=n%3;
+    for(unsigned i=0;i<10;++i) {
+      auto* component=positionHeap.input+i*0x40;
+      Put(component,0,vtable.data());Put(component,8,i);
+      Put(owner,8+i*8,n&(1u<<(i%10))?component:nullptr);
+    }
+    if(n%11==0) {Put(owner,0x18,positionHeap.input);Put(owner,0x38,positionHeap.input);++aliases;}
+    for(unsigned j=0;j<2;++j)for(unsigned i=0;i<6;++i)Put(positionHeap.storage[j],i*8,rng());
+    const uint32_t count=n%13==0?0x80000000u:n%7;
+    Put(owner,0x68,n%9?positionHeap.storage[0]:nullptr);
+    Put(owner,0x70,n%9?count:0u);Put(owner,0x74,6u);
+    auto& manager=objectLifetimeEnv.Manager();manager=positionHeap.owners[1];
+    std::array<uint8_t,48> info{};
+    Put(info.data(),0,owner);Put(info.data(),0x18,uint8_t(255));Put(info.data(),0x20,uint8_t(255));
+    objectLifetimeEnv.mutation=uint32_t(rng())&255;
+    const auto before=positionHeap;const auto beforeManager=manager;
+    objectLifetimeEnv.calls.clear();objectLifetimeEnv.observers=objectLifetimeEnv.components=objectLifetimeEnv.frees=objectLifetimeEnv.lists=0;
+    if(route==0)object(owner);else if(route==1)voice(owner);else drain(owner+0x68,info.data());
+    const auto expected=positionHeap;const auto expectedManager=manager;const auto calls=objectLifetimeEnv.calls;
+    observers+=objectLifetimeEnv.observers;components+=objectLifetimeEnv.components;frees+=objectLifetimeEnv.frees;lists+=objectLifetimeEnv.lists;
+    positionHeap=before;manager=beforeManager;objectLifetimeEnv.calls.clear();
+    objectLifetimeEnv.observers=objectLifetimeEnv.components=objectLifetimeEnv.frees=objectLifetimeEnv.lists=0;
+    auto row=std::span<uint8_t,0x78>(owner,0x78);
+    if(route==0)DestroyAudioObject(row,objectVtable,voiceVtable,manager,objectLifetimeEnv);
+    else if(route==1)DestroyAudioVoiceContext(row.first<0x68>(),voiceVtable,objectLifetimeEnv);
+    else DrainAudioObservers(row.subspan<0x68,0xc>(),info,manager,objectLifetimeEnv);
+    check(std::memcmp(&positionHeap,&expected,sizeof expected)==0,n,"whole heap");
+    check(manager==expectedManager,n,"actual manager");
+    check(objectLifetimeEnv.calls==calls,n,"required services/order");
+  }
+  objectLifetimeFixture=false;
+  check(observers&&components&&components==frees&&lists&&aliases,60000,"coverage");
+  std::printf("object-lifetime:60000 original object/base/drain callers/%zu observers/%zu components/%zu frees/%zu lists/%zu aliases/%zu added checks/%zu mismatches\n",
+              observers,components,frees,lists,aliases,checks,bad);
+  return {checks,bad};
+}
+struct RegisteredComponentLifetimeEnv : AudioPositionLifetimeEnv {
+  void FreePositionResource(uint32_t pool,uint8_t* resource) override {FreeObjectResource(pool,resource);}
+  void RemoveDistanceProbe(uint8_t* owner,uint64_t listener) override {positionLifetimeEnv.RemoveDistanceProbe(owner,listener);}
+  void RefreshRemovedListener(uint64_t listener) override {positionEnv.RefreshListener(listener);}
+  void DeleteListenerAllocation(uint8_t*,uint64_t) override {std::abort();} //native flags0 composition
+  void RetireVoiceContext(uint8_t* context) override {positionLifetimeEnv.RetireVoiceContext(context);}
+  void DestroyVoiceContext(uint8_t* context,uint32_t flags) override {positionLifetimeEnv.DestroyVoiceContext(context,flags);}
+  void FreeVoiceContext(uint8_t* context) override {FreeObjectResource(4,context);}
+} registeredComponentLifetimeEnv;
+struct RegisteredObjectLifetimeEnv : AudioObjectLifetimeEnv {
+  void RemoveObserver(const void*,uint64_t,std::span<const uint8_t,48>) override {std::abort();} //registered rows have empty actual observer list
+  void FreeObjectObserverList(uint8_t* list) override {FreeObjectResource(0,list);}
+  void DestroyVoiceComponent(uint8_t* component,uint32_t flags) override {
+    if(flags)std::abort();
+    positionLifetimeEnv.component=component;positionLifetimeEnv.mutation=0;
+    const auto* destroyedVtable=reinterpret_cast<void*>(objectRegistryEnv.oracle->exe.base+0x8c182a0);
+    const auto* vtable=Get<const void*>(component,0);
+    if(vtable==positionClasses[0]->vtable)
+      DestroyEmitterPositionComponent(std::span<uint8_t,0x80>(component,0x80),*positionClasses[0],destroyedVtable,registeredComponentLifetimeEnv);
+    else if(vtable==positionClasses[1]->vtable)
+      DestroyListenerPositionComponent(std::span<uint8_t,0xa0>(component,0xa0),0,*positionClasses[1],destroyedVtable,registeredComponentLifetimeEnv);
+    else std::abort();
+  }
+  void FreeVoiceComponent(uint8_t* component) override {FreeObjectResource(4,component);}
+} registeredObjectLifetimeEnv;
+void DestroyRegisteredObject(uint8_t* object) {
+  const auto& o=*objectRegistryEnv.oracle;
+  auto& manager=objectRegistryEnv.oracle->exe.ref<const void*>(0xc2e9cd0);
+  DestroyAudioObject(std::span<uint8_t,0x78>(object,0x78),reinterpret_cast<void*>(o.exe.base+0x8c1e280),
+                     reinterpret_cast<void*>(o.exe.base+0x8c194e0),manager,registeredObjectLifetimeEnv);
 }
 }
 int main() {
@@ -954,6 +1100,10 @@ int main() {
   checks+=lifetimeChecks;bad+=lifetimeBad;
   const auto [registryChecks,registryBad]=ObjectRegistries(o);
   checks+=registryChecks;bad+=registryBad;
+  const auto [objectLifetimeChecks,objectLifetimeBad]=ObjectLifetimes(o);
+  checks+=objectLifetimeChecks;bad+=objectLifetimeBad;
+  const auto [registryLifetimeChecks,registryLifetimeBad]=ObjectRegistries(o,true);
+  checks+=registryLifetimeChecks;bad+=registryLifetimeBad;
   simd::setcsr(oldCsr);
   std::printf("wwise position: 400000 geometry + 200000 selection + 100000 spatial cases, %zu checks, %zu mismatches\n", checks, bad);
   return bad ? 1 : 0;

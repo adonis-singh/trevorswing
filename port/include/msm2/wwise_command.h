@@ -202,15 +202,26 @@ struct AudioVoiceContextReleaseEnv {
 };
 // Shared native count60/deferred64 release path in4d73540 and4db7710; live count reread after retirement.
 void ReleaseAudioVoiceContext(std::span<uint8_t,0x68>,AudioVoiceContextReleaseEnv&);
-struct AudioPlayingLifetimeEnv : AudioPlayingRegistryEnv,AudioVoiceContextReleaseEnv {
-  virtual void FinishVoice(const void* actualManager,uint32_t playing) = 0; //4db0f60
+struct AudioObserverDrainEnv {
   virtual void RemoveObserver(const void* actualManager,uint64_t observer,std::span<const uint8_t,48> info) = 0; //4da3ab0
+  virtual ~AudioObserverDrainEnv() = default;
+};
+//Complete4df88d0: only12B are read, shared by playing rows and object+68 tails.
+void DrainAudioObservers(std::span<uint8_t,0xc> row,std::span<const uint8_t,48> info,
+                          const void*& actualObserverManager,AudioObserverDrainEnv&);
+struct AudioVoiceContextDestroyEnv {
+  virtual void DestroyVoiceComponent(uint8_t*,uint32_t argument) = 0; //actual component vf0
+  virtual void FreeVoiceComponent(uint8_t*) = 0; //pool4
+  virtual ~AudioVoiceContextDestroyEnv() = default;
+};
+//Complete4d8b850:10 cached component slots, actual vf0/free4, then clear the current slot.
+void DestroyAudioVoiceContext(std::span<uint8_t,0x68>,const void* vtable,AudioVoiceContextDestroyEnv&);
+struct AudioPlayingLifetimeEnv : AudioPlayingRegistryEnv,AudioVoiceContextReleaseEnv,AudioObserverDrainEnv {
+  virtual void FinishVoice(const void* actualManager,uint32_t playing) = 0; //4db0f60
   virtual void ResetCompletionEvent(const void*) = 0; //actualResetEvent, return ignored
   virtual void SetCompletionEvent(const void*) = 0; //actualSetEvent, return ignored
   virtual void EndCallback(uint64_t callback,uint32_t type,std::span<const uint8_t,24> info) = 0;
 };
-void DrainAudioPlayingObservers(std::span<uint8_t,112> row,std::span<const uint8_t,48> info,
-                                const void*& actualObserverManager,AudioPlayingLifetimeEnv&); //complete4df88d0
 //Complete4d73540: caller already holds the actual playing critical section; every return releases it.
 void ReleaseAudioPlaying(AudioPlayingLifetimeContext&,uint32_t playing,std::span<uint8_t,112> row,
                           AudioPlayingLifetimeEnv&,ExternalAudioCookieEnv&);

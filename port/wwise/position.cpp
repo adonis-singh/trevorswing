@@ -427,6 +427,20 @@ uint32_t RegisterAudioObject(AudioObjectRegistrationContext& context,uint64_t ob
   return 2;
 }
 
+void DestroyAudioObject(std::span<uint8_t,0x78> object,const void* objectVtable,const void* voiceVtable,
+                         const void*& observerManager,AudioObjectLifetimeEnv& env) {
+  auto* record=object.data();Put(record,0,objectVtable);
+  std::array<uint8_t,48> info{};
+  Put(info.data(),0,record);Put(info.data(),8,0u);Put(info.data(),0x10,0u);
+  Put(info.data(),0x18,uint8_t(0xff));Put(info.data(),0x20,uint8_t(0xff));Put(info.data(),0x28,uint64_t(0));
+  DrainAudioObservers(object.subspan<0x68,0xc>(),info,observerManager,env);
+  if(auto* observers=Get<uint8_t*>(object.data(),0x68)) {
+    Put(record,0x70,0u);env.FreeObjectObserverList(observers);
+    Put(record,0x68,static_cast<uint8_t*>(nullptr));Put(record,0x74,0u);
+  }
+  DestroyAudioVoiceContext(object.first<0x68>(),voiceVtable,env);
+}
+
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray) {
   const auto emitter = Position(ray);
   const auto delta = Delta(emitter.position, listener.position);
