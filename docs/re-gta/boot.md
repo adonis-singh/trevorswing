@@ -824,3 +824,31 @@ CPU-stack-state-order-handle checks0; enqueue30,000 retained calls/150,0000.
 The oracle supplies controlled native API/task boundaries and ready fixture
 objects; runtime uses registered boot handles and existing services. This proves
 CPU code under those boundaries, not actual worker startup, contention or boot return.
+
+### Native file line service
+
+The canonical boot tree now includes the complete49-instruction4f92a0 wrapper.
+Call it through `boot::runCallback` with RCX=the actual open buffered file,
+RDX=the caller's output buffer and R8D=its capacity. It calls existing103bd0
+with capacity minus1; that reader includes LF in its returned bytes and writes
+a terminator. The wrapper replaces CR/LF with zero, stops scanning at an embedded
+NUL and retains native partial-AL return semantics. A zero-length read calls
+103ad0 and101460: signed32-bit current position versus device size determines
+whether an empty line is still available. Read errors retain the original branch.
+
+The required file is the existing device-owned object, not a replacement stream:
+device pointer+0, device handle+8, buffer+10, absolute buffer base+18, signed32
+buffer position+20, buffered length+24 and refill capacity+28. Existing1037e0
+uses device vf+30 read, vf+128 write and vf+80 flush;101460 tail-calls vf+70 size.
+Optional read observer2bc4d48 still receives the actual handle/request size.
+The existing opener4f8450 and closer4f85d0 remain canonical. Population schedule
+parsing supplies these services through the same fullCPU dispatch; it must use
+the boot-created installed-data device and retain actual file/allocator lifecycle.
+
+Shared d710b4ddc passes 54,000 retained original roots and 486,000 complete
+CPU/stack/file/buffer/data/output/device/order checks with zero differences.
+The fixture includes 143 output aliases, 64,600 EOF reads, 1,930 device errors
+and 1,042 buffered write/flush calls across both sides. Device leaves are
+controlled services; the original readers and native UCRT memcpy remain intact.
+The five callback/startup/collector/file tests pass in 13.74 seconds. This does
+not prove installed schedule consumption or successful startup.

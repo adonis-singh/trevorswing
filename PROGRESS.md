@@ -3128,3 +3128,13 @@ port-native45/0+engine225/0,13sharedSHAexact. Actualunpatched startup/helpers/
 bool+float writers produce117672/171428 command appends.48vehicle roots,
 explicitoverride only2knownboot roots;actualproviders/seats/IK/Game remainopen.
 Evidence construction/commands/shared/verdict.json;docs/log/vehicle-runtime.md.
+
+
+2026-10-04 09:48 engine-ambient: canonical native file line wrapper4f92a0
+published d710b4ddc (Linux/Windows pass). Original wrapper+existing buffered
+reader/refill: 54,000 retained roots/486,000 full CPU-stack-file-buffer-data-
+device-order checks, zero differences; EOF/errors/CR/LF/NUL/pending writes and
+143 aliases covered. All 9,515 prior boot bodies unchanged; five targeted boot
+tests pass in13.74s. Device leaves controlled, original readers/UCRT intact.
+Installed population schedule loading and successful startup remain required.
+Evidence: data/scratch/engine-ambient/boot/file-lines-shared.log.

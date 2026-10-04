@@ -1301,3 +1301,29 @@ canonical;12e9a0 six-ins queue teardown closessem/deleteslock. Barrier+10/18/
 20 andenableflags requireactual registration/worker lifecycle; do not setflags
 or injectreadywaits inproduction fromthefixture. 12eb00 isdispatch/control,
 notthisconstructor. Nextworld requested4f92a0 native line-read service.
+
+## 2026-10-04 09:48 — native file line service for population schedules
+
+84c90a99c merged d710b4ddc; Linux/Windows shared builds pass. Added canonical
+4f92a0 only: all 9,515 prior generated function bodies are byte-identical
+(file-line-body-audit.json). Full original wrapper 49 instructions, existing
+103bd0 48, refill 1037e0 107, tell 103ad0 3 and device-size 101460 6 were read
+before editing. No copied file parser or replacement stream. Population owner
+uses runCallback with its actual device-owned file; its schedule parser remains
+in its own unit. Existing 4f8450 open and 4f85d0 close stay canonical.
+
+boot_file_lines_test compares 54,000 retained original wrapper/byte-reader/refill
+roots and 486,000 complete CPU, 16KiB stack, file, device, buffer, backing data,
+output, cursor and callback order checks: zero differences. 143 output aliases,
+28,560 zero results, 343 negative results; both sides perform 244,018 reads,
+19,192 size calls, 1,042 pending writes/flushes, 92,664 trace callbacks, 64,600 EOF
+reads and 1,930 injected errors. Native UCRT memcpy and original readers remain
+unpatched; required device leaf services are controlled, retaining native ABI
+spills/volatile outputs on both sides. No installed-data or boot-return claim.
+
+Five shared tests pass in 13.74s: native/portable callback fixtures,
+startup_phase, stream_collectors and file_lines. Evidence:
+data/scratch/engine-ambient/boot/file-lines-shared.log.
+The next claim is same-packet mouse button/modifier metadata, transferred by
+engine-render at09:46; touch only platform_window header/backend and existing
+window_events observer. Voxel/device edits remain renderer-owned.
