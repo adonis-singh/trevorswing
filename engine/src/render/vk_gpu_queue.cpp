@@ -94,7 +94,7 @@ public:
         require(dst.device==storage->device&&src.device==storage->device,"GPU copy: another device");
         require(bytes&&destinationOffset<=dst.size&&bytes<=dst.size-destinationOffset&&
                 sourceOffset<=src.size&&bytes<=src.size-sourceOffset,"GPU copy: invalid buffer range");
-        require(dst.buffer!=src.buffer||destinationOffset+bytes<=sourceOffset||sourceOffset+bytes<=destinationOffset,
+        require(dst.buffer!=src.buffer||dst.offset+destinationOffset+bytes<=src.offset+sourceOffset||src.offset+sourceOffset+bytes<=dst.offset+destinationOffset,
                 "GPU copy: overlapping ranges");
         // Buffer resources have no Vulkan image layout. Serialize preceding host,
         // shader and copy writes with this transfer, then expose its result to all consumers.

@@ -30,8 +30,21 @@ public:
     virtual void* map(uint32_t subresource, const GpuRange* readRange) = 0;
     virtual void unmap(uint32_t subresource, const GpuRange* writtenRange) = 0;
 };
+class GpuHeap {
+public:
+    virtual ~GpuHeap()=default;
+    virtual uint64_t size() const=0;
+};
 // Device must have bufferDeviceAddress enabled and outlive the resource. Destruction
 // requires completed GPU work. Unsupported descriptors/heaps fail explicitly.
 std::unique_ptr<GpuBuffer> createGpuBuffer(const RenderDevice&, const GpuHeapProperties&,
                                          uint32_t heapFlags, const GpuBufferDescription&, uint32_t initialState);
+//31d1c90's buffer-only placed allocation boundary. Heap offsets/capacity are chosen
+//by the native pool; overlapping placed buffers refer to the same real storage.
+//Placed buffers retain storage after the heap wrapper dies. Device and pending
+//GPU work retain the same lifetime requirements as committed resources above.
+std::unique_ptr<GpuHeap> createGpuBufferHeap(const RenderDevice&,const GpuHeapProperties&,
+                                           uint32_t heapFlags,uint64_t bytes,uint64_t alignment);
+std::unique_ptr<GpuBuffer> createPlacedGpuBuffer(GpuHeap&,uint64_t heapOffset,
+                                               const GpuBufferDescription&,uint32_t initialState);
 } // namespace tse

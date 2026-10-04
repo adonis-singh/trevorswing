@@ -38,6 +38,16 @@ MemoryChoice memoryChoice(const GpuHeapProperties& h,uint32_t state) {
     default:throw std::invalid_argument("GPU buffer: unsupported heap type");
     }
 }
+void validateDescription(const GpuBufferDescription& desc,uint32_t state) {
+    require(desc.dimension==1 && (desc.alignment==0 || desc.alignment==65536) && desc.width>0 &&
+            desc.width<=std::numeric_limits<uint64_t>::max()-65535 && desc.height==1 &&
+            desc.depthOrArraySize==1 && desc.mipLevels==1 && desc.format==0 && desc.sampleCount==1 &&
+            desc.sampleQuality==0 && desc.layout==1 && (desc.flags&~4u)==0,
+            "GPU buffer: unsupported resource descriptor");
+    constexpr uint32_t reads=0xac3; // vertex/constant, index, shader, indirect, copy source
+    require(state==0 || state==8 || state==0x400 || (state&~reads)==0,"GPU buffer: unsupported buffer state");
+    require(state!=8 || (desc.flags&4),"GPU buffer: UAV state requires UAV flag");
+}
 class Buffer final : public GpuBuffer {
 public:
     Buffer(const RenderDevice& rd,const GpuHeapProperties& heap,uint32_t heapFlags,
@@ -46,14 +56,7 @@ public:
         //2cd17e0's upload uses DENY_RT_DS_TEXTURES|DENY_NON_RT_DS_TEXTURES.
         //These restrictions admit this buffer; no image allocation shares its memory.
         require((heapFlags&~0xc0u)==0,"GPU buffer: unsupported heap flags");
-        require(desc.dimension==1 && (desc.alignment==0 || desc.alignment==65536) && desc.width>0 &&
-                desc.width<=std::numeric_limits<uint64_t>::max()-65535 && desc.height==1 &&
-                desc.depthOrArraySize==1 && desc.mipLevels==1 && desc.format==0 && desc.sampleCount==1 &&
-                desc.sampleQuality==0 && desc.layout==1 && (desc.flags&~4u)==0,
-                "GPU buffer: unsupported resource descriptor");
-        constexpr uint32_t reads=0xac3; // vertex/constant, index, shader, indirect, copy source
-        require(state==0 || state==8 || state==0x400 || (state&~reads)==0,"GPU buffer: unsupported buffer state");
-        require(state!=8 || (desc.flags&4),"GPU buffer: UAV state requires UAV flag");
+        validateDescription(desc,state);
         const auto choice=memoryChoice(heap,state);cpu=choice.cpu;
         VkPhysicalDeviceMemoryProperties properties;
         vkGetPhysicalDeviceMemoryProperties(static_cast<VkPhysicalDevice>(rd.physicalDevice),&properties);
@@ -147,16 +150,70 @@ private:
     uint64_t maps=0;
     std::mutex mutex;
 };
+class PlacedBuffer final : public GpuBuffer {
+public:
+    PlacedBuffer(std::shared_ptr<Buffer> backing,uint64_t heapOffset,uint64_t bytes)
+        : storage(std::move(backing)),offset(heapOffset),length(bytes) {}
+    ~PlacedBuffer()override {while(maps){const GpuRange range{offset,offset+length};storage->unmap(0,&range);--maps;}}
+    uint64_t size()const override{return length;}
+    uint64_t gpuAddress()const override{return storage->gpuAddress()+offset;}
+    void* map(uint32_t subresource,const GpuRange* range)override {
+        std::lock_guard lock(mutex);validate(subresource,range);
+        const GpuRange actual{offset+(range?range->begin:0),offset+(range?range->end:length)};
+        void* base=storage->map(0,&actual);++maps;return static_cast<char*>(base)+offset;
+    }
+    void unmap(uint32_t subresource,const GpuRange* range)override {
+        std::lock_guard lock(mutex);validate(subresource,range);require(maps>0,"GPU buffer: unbalanced Unmap");
+        const GpuRange actual{offset+(range?range->begin:0),offset+(range?range->end:length)};
+        storage->unmap(0,&actual);--maps;
+    }
+    vk::BufferView view()const {auto v=storage->view();v.offset+=offset;v.size=length;return v;}
+private:
+    void validate(uint32_t subresource,const GpuRange* range)const {
+        require(subresource==0,"GPU buffer: invalid subresource");
+        require(!range||(range->begin<=length&&range->end<=length),"GPU buffer: range outside resource");
+    }
+    std::shared_ptr<Buffer> storage;uint64_t offset,length,maps=0;std::mutex mutex;
+};
+class BufferHeap final : public GpuHeap {
+public:
+    BufferHeap(const RenderDevice& device,const GpuHeapProperties& properties,uint32_t flags,uint64_t bytes,uint64_t alignment)
+        : heap(properties) {
+        require(bytes&&!(bytes&65535)&&(alignment==0||alignment==65536),"GPU heap: unsupported size/alignment");
+        const GpuBufferDescription description{1,0,bytes,1,1,1,0,1,0,1,0};
+        const uint32_t state=heap.type==2?0xac3:heap.type==3?0x400:0;
+        storage=std::make_shared<Buffer>(device,heap,flags,description,state);
+    }
+    uint64_t size()const override{return storage->size();}
+    std::unique_ptr<GpuBuffer> place(uint64_t offset,const GpuBufferDescription& desc,uint32_t state) {
+        validateDescription(desc,state);(void)memoryChoice(heap,state);
+        const uint64_t allocationBytes=(desc.width+65535)&~uint64_t(65535);
+        require(!(offset&65535)&&offset<=size()&&allocationBytes<=size()-offset,"GPU heap: placed buffer outside heap/alignment");
+        return std::make_unique<PlacedBuffer>(storage,offset,desc.width);
+    }
+private:
+    GpuHeapProperties heap;std::shared_ptr<Buffer> storage;
+};
 }
 std::unique_ptr<GpuBuffer> createGpuBuffer(const RenderDevice& device,const GpuHeapProperties& heap,
                                          uint32_t heapFlags,const GpuBufferDescription& desc,uint32_t state) {
     return std::make_unique<Buffer>(device,heap,heapFlags,desc,state);
 }
+std::unique_ptr<GpuHeap> createGpuBufferHeap(const RenderDevice& device,const GpuHeapProperties& heap,
+                                           uint32_t flags,uint64_t bytes,uint64_t alignment) {
+    return std::make_unique<BufferHeap>(device,heap,flags,bytes,alignment);
+}
+std::unique_ptr<GpuBuffer> createPlacedGpuBuffer(GpuHeap& heap,uint64_t offset,const GpuBufferDescription& description,uint32_t state) {
+    auto* storage=dynamic_cast<BufferHeap*>(&heap);
+    require(storage,"GPU heap: another backend");return storage->place(offset,description,state);
+}
 namespace vk {
 BufferView bufferView(const GpuBuffer& resource) {
     const auto* buffer=dynamic_cast<const Buffer*>(&resource);
-    if(!buffer)throw std::invalid_argument("GPU buffer: resource belongs to another backend");
-    return buffer->view();
+    if(buffer)return buffer->view();
+    const auto* placed=dynamic_cast<const PlacedBuffer*>(&resource);
+    if(placed)return placed->view();
+    throw std::invalid_argument("GPU buffer: resource belongs to another backend");
 }
 }
 }
