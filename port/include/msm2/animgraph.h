@@ -142,6 +142,28 @@ using SyncRecord = pose::SyncRecord;
 void ClipPhaseRecord(SyncRecord& out, const ClipDef& clip, float time);
 bool FindSyncTime(float& out, const ClipDef& clip, const SyncRecord* source, bool wrap, float phase);
 
+// 28f3a60: actual inline native tag set, including dirty/empty flags and terminator.
+// Caller supplies the header plus count*8 entries and one writable terminator (offset +0xc).
+void FingerprintTags(void* tags);
+
+// 28d2b60: native retained graph binding lifecycle. Caller owns runtime (0x470 bytes), linked layer slots,
+// current-handle table and registry/pool. Services are required; allocation may return null.
+// Graph's owned-instance adapter does not yet host this stage.
+struct BindingEnv {
+  virtual ~BindingEnv() = default;
+  virtual void* Lookup(uint32_t handle) = 0;                       //28b6720
+  virtual uint32_t Ready(void* instance, bool resolve) = 0;         //28d7b40
+  virtual void* Allocate(size_t size) = 0;                         //28b3cd0
+  virtual void Clone(void* out, void* blob, void* source) = 0;      //28d9290
+  virtual void CopyClock(void* out, void* source) = 0;              //28dae90
+  virtual void Insert(void* runtime, uint32_t* result, void* instance, float blend,
+                      std::span<const uint8_t, 0x28> options) = 0; //28cff60
+  virtual void BlendOut(void* instance, float seconds, bool restart) = 0; //28daba0
+  virtual void BlendIn(void* instance, float seconds) = 0;          //28dab40
+  virtual void FreezePins(void* instance) = 0;                     //28dae00
+};
+void RefreshNativeBindings(void* runtime, BindingEnv& env);
+
 // One requested class (0x470-byte engine instance). Comments give the engine offsets.
 struct Instance {
   const ClassDef* cls;

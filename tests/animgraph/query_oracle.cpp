@@ -541,7 +541,10 @@ void recordedRetained(ts::Oracle& o, ts::Checker& k, const char* graphDir, const
       const auto count = get<uint16_t>(rt->data.data(), 0xea);
       if (0xf4u + 8u * (uint32_t(count) + 1) > 0x3fcu) { ++missing; continue; }
       auto refreshed = std::vector<uint8_t>(rt->data.begin(), rt->data.end());
+      auto portFingerprint = refreshed;
       tagHash(refreshed.data() + 0xe8);
+      FingerprintTags(portFingerprint.data() + 0xe8);
+      k.eq_bytes(portFingerprint, refreshed, "recorded retained tag fingerprint", pre.frame);
       const auto old = get<uint32_t>(refreshed.data(), 0x3fc);
       if (old && old != get<uint32_t>(refreshed.data(), 0xec)) {
         if (changedBindings < 4) std::fprintf(stderr, "retained frame%llu changed tag fingerprint %08x -> %08x; binding-stage input unavailable\n",

@@ -11,3 +11,6 @@ add_test(NAME graph_query_oracle COMMAND graph_query_oracle ${PROJECT_SOURCE_DIR
 add_executable(graph_blend_oracle blend_oracle.cpp)
 target_link_libraries(graph_blend_oracle PRIVATE swingoracle)
 add_test(NAME graph_blend_oracle COMMAND graph_blend_oracle)
+add_executable(graph_binding_oracle binding_oracle.cpp)
+target_link_libraries(graph_binding_oracle PRIVATE swingoracle)
+add_test(NAME graph_binding_oracle COMMAND graph_binding_oracle)
