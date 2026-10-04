@@ -1883,3 +1883,10 @@ legacy integrator stops; new articulated-capture coverage remainsrequired.
 Evidence physics-runtime/{simulator-api/results.json,bounds/results.json,
 contact-history-fixed/physics.log,articulated/body-audit.json} underdata/scratch.
 No worldliveframe,bootreturn,player ragdoll orFeel claim.
+
+2026-10-04 02:53 anim-blend: native command-event executor200k trees/2.34M comparisons0 and8000 full
+pose/event trees4.67M0 across Peter/Miles and native/portable SIMD; retained scratch is an explicit
+caller input. Graph delivery metadata64000 emitted commands per path exact. Missing-class original
+public request200k cases/1.2M added checks0; fresh fall_rt100 rejection2/2 retains base layer and
+restores160 query comparisons0. Entity128/130 and fall8/12 still fail, no whole-graph/Feel promotion.
+Shared8d27f42bf Linux/Windows+11 CTests PASS; request-change shared check pending. docs/log/anim-blend.md.

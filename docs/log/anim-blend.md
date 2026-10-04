@@ -1693,3 +1693,8 @@ Logs command-events/rejected-request and corner-{class,request}-audit.{json,log}
 
 Changed recorded-reader and final shared checks follow. Entity4302-4303 and four fall-event differences
 remain unresolved; the immutable run14 pin is unchanged. No whole-graph or Feel verification.
+
+Changed graph_test reader on frozen run14 fall_rt100 checks both recorded rejections2/2, reduces
+unknown-layer queries161 to1 and restores160 additional approximate comparisons, all160 exact.
+Expected nonzero replay exit1 is retained for entity128/130 and fall8/12 failures. Other exact
+queries326/326, events4/4 and locators13/13 unchanged. Logs command-events/rejected-reader.
