@@ -261,7 +261,7 @@ void FallOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, Fall
   p.procFlags |= 0x20;  // 0x119e120
 }
 
-void FallOnExit(FallProc& p, uint64_t next, const uint8_t* nextData, FallGlobals& g, FallProcEnv& env) {
+void JumpOnExit(FallProc& p, uint64_t next, const uint8_t* nextData, FallGlobals& g, FallProcEnv& env) {
   // 0x12dfb20 HeroStateJumpBase::vf13: StateProcessorBase::vf13 0x3674a80 calls vf18 (+0x90, empty).
   if (env.CacheA8()) env.MacroClear();
   FallMover& m = env.Mover();
@@ -311,6 +311,10 @@ void FallOnExit(FallProc& p, uint64_t next, const uint8_t* nextData, FallGlobals
   }
   if (!next || next != env.ClassInfo(0xb244c70))  // vf38 0x12de0f0
     if (env.Cache168()) env.DodgeEnd();
+}
+
+void FallOnExit(FallProc& p, uint64_t next, const uint8_t* nextData, FallGlobals& g, FallProcEnv& env) {
+  JumpOnExit(p, next, nextData, g, env);
   if (p.b4d5) env.Event({0x54595073, 1, 0, 0.0f, 0.0f}, env.ActorHandle());
 }
 

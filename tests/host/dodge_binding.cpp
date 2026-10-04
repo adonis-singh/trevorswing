@@ -1,6 +1,7 @@
 // Borrowed TraversalDodge adapter lifecycle with an actual captured c4 request and installed Peter/Miles graphs.
 // Terminal actor services are controlled fixtures; this does not create a Game Actor or replay missing manager PRE.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include "camera.h"
 #include "msm2/webline.h"
 #include "recording.h"
+#include "oracle.h"
 #include "swing_anim_graph.h"
 #include "zip.h"
 
@@ -90,12 +92,15 @@ struct Base final : st::FallProcEnv {
     Trace& trace;
     uint32_t graphFlags = 0x101;
     uint8_t event[0x180]{};
+    st::FallMover* oracleMover = nullptr;
+    msm2::webline::StateLineCalls* oracleLines = nullptr;
+    uint64_t oracleImage = 0;
     Base(st::DodgeManager& m, Manager& s, Trace& t) : manager(m), managerServices(s), trace(t) {}
     void FarEnd(Vec3*, uint32_t*) override { unused(); }
     const Mat4& Transform() override { unused(); }
     float TransformScale() override { return 1; }
     float TransformScaleZ() override { return 1; }
-    st::FallMover& Mover() override { unused(); }
+    st::FallMover& Mover() override { if (oracleMover) return *oracleMover; unused(); }
     float TimeInState() override { unused(); }
     float TimeInPhase() override { unused(); }
     double FrameDt() override { unused(); }
@@ -142,10 +147,13 @@ struct Base final : st::FallProcEnv {
     uint64_t Platform() override { unused(); }
     void PlatformRelease(uint64_t) override { unused(); }
     Vec3 PlatformDir(uint64_t, const Vec3&, const Vec3&) override { unused(); }
-    msm2::webline::StateLineCalls& Lines() override { unused(); }
-    uint64_t ClassInfo(uint32_t) override { unused(); }
+    msm2::webline::StateLineCalls& Lines() override { if (oracleLines) return *oracleLines; unused(); }
+    uint64_t ClassInfo(uint32_t rva) override { if (oracleImage) return oracleImage + rva; unused(); }
     uint32_t TrackerHandle(uint64_t) override { unused(); }
-    uint64_t FindComponent(uint32_t) override { return 0; }
+    uint64_t FindComponent(uint32_t rva) override {
+        if (oracleImage) trace.calls.emplace_back("component" + std::to_string(rva));
+        return 0;
+    }
     uint32_t ComponentHandle(uint64_t) override { unused(); }
     float ComponentF60(uint64_t) override { unused(); }
     void CreateStatsComponent(uint8_t t) override { check(t == 0x2c || t == 0x11, "base stats type"); trace.add("stats"); }
@@ -184,8 +192,17 @@ struct Base final : st::FallProcEnv {
     uint64_t ConfigLookup(uint64_t) override { unused(); }
     uint64_t CacheA8() override { return 1; }
     void MacroClear() override { trace.add("baseMacroClear"); }
-    bool IsA(uint64_t, uint32_t) override { unused(); }
-    const st::FallAnimInstance* AnimFindLayer(uint32_t) override { unused(); }
+    bool IsA(uint64_t cls, uint32_t base) override {
+        if (!oracleImage) unused();
+        check(base == kStateJump || base == 0xb2464b0 || base == kStateFall || base == 0xb24b330, "oracle class base");
+        trace.calls.emplace_back("isA" + std::to_string(base));
+        return cls == oracleImage + kStateJump && base == kStateJump;
+    }
+    const st::FallAnimInstance* AnimFindLayer(uint32_t hash) override {
+        if (!oracleImage) unused();
+        trace.calls.emplace_back("animFind" + std::to_string(hash));
+        return nullptr;
+    }
     void AnimRemove(uint32_t) override { unused(); }
     void SoundDeinit(uint64_t, uint32_t) override {}
     void Component29ba570(uint64_t) override { unused(); }
@@ -193,7 +210,7 @@ struct Base final : st::FallProcEnv {
     uint64_t Cache108() override { return 0; }
     void Camera105c6b0(uint64_t, uint32_t) override { unused(); }
     uint64_t Cache168() override { return 1; }
-    void DodgeEnd() override { st::DodgeManagerContinue(manager, 100, managerServices); }
+    void DodgeEnd() override { if (oracleImage) trace.add("baseContinue"); else st::DodgeManagerContinue(manager, 100, managerServices); }
     uint64_t HeroPointerCache() override { trace.add("baseCache"); return 0x12345678; }  // controlled fixture only
     void MacroSet(uint32_t bits) override { check(bits == 0x20, "base activation macro"); trace.add("baseMacroSet"); }
 };
@@ -339,6 +356,137 @@ struct Lines final : msm2::webline::StateLineCalls {
     void TakeDelayed(uint32_t*, uint32_t*) override {}
     void ReleaseDelayed() override { trace.add("baseExit"); }
 };
+// Independent original12dc930 caller check. Component/platform resources are absent;
+// manager completion and event allocation are explicit controlled terminal services.
+// Its base deactivation, land classification, camera-release and DodgeEnd virtual bodies stay original.
+struct NativeBase {
+    Base& services;
+    std::array<uint8_t, 0x330> cache{};
+    std::array<uint8_t, 0x90> actor{};
+    std::array<uint8_t, 0x80> graph{};
+    std::array<uint64_t, 12> macroVtable{};
+    uint64_t macro = 0;
+    std::array<uint64_t, 44> procVtable{};
+    explicit NativeBase(Base& s) : services(s) {}
+};
+NativeBase* nativeBase = nullptr;
+#define MSABI __attribute__((ms_abi))
+MSABI void baseEmpty(void*) {}
+MSABI void baseMacro(void* macro, uint32_t flags) {
+    check(macro == &nativeBase->macro && flags == 0x20, "original base macro arguments");
+    nativeBase->services.MacroClear();
+}
+MSABI void* baseComponent(void*, const void* info) {
+    const auto rva = uintptr_t(info) - nativeBase->services.oracleImage;
+    return reinterpret_cast<void*>(nativeBase->services.FindComponent(uint32_t(rva)));
+}
+MSABI bool baseIsA(const void* info, const void* base) {
+    return nativeBase->services.IsA(uintptr_t(info), uint32_t(uintptr_t(base) - nativeBase->services.oracleImage));
+}
+MSABI void* baseAnimFind(void*, uint32_t hash) {
+    return const_cast<st::FallAnimInstance*>(nativeBase->services.AnimFindLayer(hash));
+}
+MSABI uint32_t* baseHandle(void*, uint32_t* out) { *out = nativeBase->services.ActorHandle(); return out; }
+MSABI void* baseEvent(void*, uint32_t hash, uint32_t actor, const uint32_t* sameActor) {
+    check(hash == 0x37356b17 && actor == 17 && *sameActor == 17, "original base event arguments");
+    return nativeBase->services.Event({hash, 1, 0, 0, 0}, actor);
+}
+MSABI void baseLines(void*) { nativeBase->services.Lines().ReleaseDelayed(); }
+MSABI void baseContinue(void*) { nativeBase->services.DodgeEnd(); }
+
+void originalBaseExit(const char* assets) {
+    auto& original = ts::Oracle::get();
+    msm2::assets::Archives archives(assets);
+    const auto config = st::LoadDodgeConfig(archives);
+    st::DodgeManager manager{};
+    Trace trace;
+    Manager managerServices(manager, config, trace);
+    Base base(manager, managerServices, trace);
+    Lines lines(trace);
+    st::FallMover mover{};
+    st::FallProc proc{};
+    st::FallGlobals globals{0, 0, 0, .01f, {}};
+    base.oracleImage = uintptr_t(original.exe.base);
+    base.oracleMover = &mover;
+    base.oracleLines = &lines;
+    NativeBase native(base);
+    nativeBase = &native;
+    native.macroVtable[0x58 / 8] = uintptr_t(&baseMacro);
+    native.macro = uintptr_t(native.macroVtable.data());
+    native.procVtable[0x90 / 8] = uintptr_t(&baseEmpty);
+    native.procVtable[0xa8 / 8] = base.oracleImage + 0x12dfbc0;
+    native.procVtable[0x130 / 8] = base.oracleImage + 0x12de0f0;
+    native.procVtable[0x158 / 8] = base.oracleImage + 0x12de710;
+    put(native.cache.data(), 0xa8, uintptr_t(&native.macro));
+    put(native.cache.data(), 0xf8, uintptr_t(&mover));
+    put(native.cache.data(), 0x50, uintptr_t(native.graph.data()));
+    put(native.cache.data(), 0x168, uintptr_t(&manager));
+    put(native.cache.data(), 0x2e8, uintptr_t(&lines));
+    const std::pair<uint32_t, const void*> terminals[] = {
+        {0x29bd860, reinterpret_cast<const void*>(&baseComponent)},
+        {0x29bea20, reinterpret_cast<const void*>(&baseComponent)},
+        {0x29ba530, reinterpret_cast<const void*>(&baseIsA)},
+        {0x28cc1a0, reinterpret_cast<const void*>(&baseAnimFind)},
+        {0x29ba730, reinterpret_cast<const void*>(&baseHandle)},
+        {0x2a3eea0, reinterpret_cast<const void*>(&baseEvent)},
+        {0x10ebec0, reinterpret_cast<const void*>(&baseLines)},
+        {0x1089220, reinterpret_cast<const void*>(&baseContinue)},
+    };
+    for (const auto& [rva, fn] : terminals) original.exe.patch_jump(rva, fn);
+    auto callOriginal = original.fn<MSABI void (*)(void*, const void*, const void*)>(0x12dc930);
+    uint64_t rng = 0x569e120000ull;
+    auto random = [&] { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return uint32_t(rng); };
+    const auto beforeChecks = checks;
+    for (size_t i = 0; i < 100000; ++i) {
+        auto* bytes = reinterpret_cast<uint8_t*>(&proc);
+        for (size_t off = 0; off < sizeof proc; off += 4) put(bytes, off, random());
+        put(bytes, 0, uintptr_t(native.procVtable.data()));
+        put(bytes, 0x10, uintptr_t(native.actor.data()));
+        put(bytes, 0xf0, uintptr_t(native.cache.data()));
+        proc.flags475 &= 0xb0;  // no platform/weapon resource input; those branches remain unsupported here
+        proc.landSent = random() & 1;
+        proc.vy = float(int(random() % 40) - 20);
+        proc.f3d4 = float(int(random() % 4) - 1);
+        proc.f3d8 = float(int(random() % 4) - 1);
+        mover.flags77c = random();
+        mover.f460 = random() & 1;
+        mover.f440 = float(int(random() % 100) - 50) * .03f;
+        mover.f444 = float(int(random() % 100) - 10) * .001f;
+        globals.groundEps = random() & 1 ? .01f : .05f;
+        original.exe.ref<float>(0x993a5ec) = globals.groundEps;
+        put(native.actor.data(), 0x88, uint16_t(random() & 1));
+        base.graphFlags = random();
+        const auto initialGraphFlags = base.graphFlags;
+        const auto initialProc = proc;
+        const auto initialMover = mover;
+        const uint64_t next = i % 3 == 0 ? 0 : base.oracleImage + (i % 3 == 1 ? kStateJump : 0xb244c70);
+        std::memset(base.event, 0xa7, sizeof base.event);
+        trace.calls.clear();
+        st::JumpOnExit(proc, next, nullptr, globals, base);
+        const auto portProc = proc;
+        const auto portMover = mover;
+        const auto portGraphFlags = base.graphFlags;
+        const auto portCalls = trace.calls;
+        std::array<uint8_t, sizeof base.event> portEvent;
+        std::memcpy(portEvent.data(), base.event, portEvent.size());
+        proc = initialProc;
+        mover = initialMover;
+        put(native.graph.data(), 0x74, initialGraphFlags);
+        std::memset(base.event, 0xa7, sizeof base.event);
+        trace.calls.clear();
+        callOriginal(&proc, reinterpret_cast<const void*>(next), nullptr);
+        check(std::memcmp(&proc, &portProc, sizeof proc) == 0, "original base exit whole processor");
+        check(std::memcmp(&mover, &portMover, sizeof mover) == 0, "original base exit whole mover");
+        check(get<uint32_t>(native.graph.data(), 0x74) == portGraphFlags, "original base exit graph flags");
+        check(std::memcmp(base.event, portEvent.data(), portEvent.size()) == 0, "original base exit event buffer");
+        check(trace.calls == portCalls, "original base exit ordered terminal calls");
+    }
+    nativeBase = nullptr;
+    std::printf("base Jump exit: 100000 original calls/%llu checks, 0 differences; absent resource edges remain open\n",
+                static_cast<unsigned long long>(checks - beforeChecks));
+}
+#undef MSABI
+
 struct World final : msm2host::World {
     void gather(Vec3, float, std::vector<Volume>&) override {}
     bool ray(Vec3, Vec3, RayHit&) override { return false; }
@@ -460,8 +608,10 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     check(!driver.dodging() && get<uint32_t>(manager.b, 0x1d30) == 0, "native Dodge exit retained state");
     check(trace.count("baseEvent") == 1 && trace.count("stats") == 1 && trace.count("baseCamera") == 1,
           "ordinary Jump did not use Dodge base services");
+    check(base.graphFlags == 0x105 && trace.count("baseMacroClear") == 1, "native base exit graph/macro services");
     check(trace.at("hintClear") < trace.at("baseExit") && trace.at("baseExit") < trace.at("release") &&
-          trace.at("release") < trace.at("continue") && trace.at("continue") < trace.at("macroClear") &&
+          trace.at("baseExit") < trace.at("continue") && trace.at("continue") < trace.at("release") &&
+          trace.at("release") < trace.at("macroClear") &&
           trace.at("unignore") < trace.at("channel0") && trace.at("channel1") < trace.at("exitSound"), "native exit order");
     check(trace.count("release") == 1 && trace.count("continue") == 1, "native exit exactly once");
     // New requests must pass1105420/1106930; the original arguments and actual manager eligibility remain required.
@@ -501,6 +651,7 @@ int main(int argc, char** argv) {
         check(found == 1 && captured.jump[4] == 0xc4 && captured.jump[0x91] == 0x2c, "native request source");
         const auto air = loadAirTuning(argv[3]);
         for (const char* hero : {"peter", "miles"}) lifecycle(argv[1], argv[2], *air, argv[4], captured, hero);
+        originalBaseExit(argv[2]);
         std::printf("dodge_binding: %llu checks, 0 failures; controlled terminal services, no live Actor claim\n",
                     static_cast<unsigned long long>(checks));
     } catch (const std::exception& e) { std::fprintf(stderr, "dodge_binding: %s\n", e.what()); return 1; }

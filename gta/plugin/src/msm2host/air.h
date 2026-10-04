@@ -409,7 +409,8 @@ private:
     const msm2::state::AirDriver& drv() const { return *reinterpret_cast<const msm2::state::AirDriver*>(drv_); }
     template <class T>
     T& as() { return *reinterpret_cast<T*>(drv_); }
-    void begin(uint32_t type, bool fall, const AirFrame& f, uint32_t nextDriver = 0, uint32_t nextProc = 0);
+    void begin(uint32_t type, bool fall, const AirFrame& f, uint32_t nextDriver = 0, uint32_t nextProc = 0,
+               const msm2::state::FallData* nextData = nullptr);
     void driverEnter(const msm2::state::FallData& d, const AirFrame& f);
     void onEnter(const msm2::state::FallData& d, const AirFrame& f);
     // The processor's vf30 in batch A 0x12df410: HeroStateAirTrick2 0x12c2760 sets layer 0's rate to 1,

@@ -1359,8 +1359,12 @@ const msm2::state::JumpClass& jumpProcClass(uint32_t type) {
 void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFrame& f) {
     if (inJump_) {
         const auto baseExit = [&] {
-            moverFlags(f.mover, 0xefffff5f, 0);  // HeroStateJumpBase vf13 (HeroStateJump_OnExit 0x12dc930)
-            f.lines->ReleaseDelayed();
+            if (dodge_)
+                fallProc_.jumpExit(*reinterpret_cast<FallProc*>(proc_), next, nextData, f, tm_, dodge_->processorServices);
+            else {
+                moverFlags(f.mover, 0xefffff5f, 0);  // Existing unbound Jump vf13 adapter.
+                f.lines->ReleaseDelayed();
+            }
             inJump_ = false;
         };
         if (dodge_) {
@@ -1428,10 +1432,11 @@ uint32_t AirDriver::resultClass(Result r, bool sling) const {
     throw std::logic_error("air: no state for result None");
 }
 
-void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f, uint32_t nextDriver, uint32_t nextProc) {
+void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f, uint32_t nextDriver, uint32_t nextProc,
+                      const FallData* nextData) {
     exitDriver(nextDriver ? nextDriver : fall ? kClassFallLocal : jumpLocalClass(type), f);
     f.camTarget->stateChange();
-    if (!fall) leaveFall(nextProc ? nextProc : jumpClass(type), nullptr, f);
+    if (!fall) leaveFall(nextProc ? nextProc : jumpClass(type), nextData, f);
     kind_ = &t_.kind(type);
     std::memcpy(drv_, kind_->drv, sizeof kind_->drv);
     std::memcpy(proc_, fall ? fallImage_ : kind_->proc, sizeof proc_);
@@ -1473,7 +1478,7 @@ void AirDriver::enterDodge(const DodgeRequest& request, const AirFrame& f) {
     FallData data;
     std::memcpy(&data, &request, sizeof data);
     // Preserve the actual request memory for base readers; both Dodge tails consume the complete c4 request.
-    begin(data.type, false, f, kClassTraversalDodgeLocal, 0xb2547a0);
+    begin(data.type, false, f, kClassTraversalDodgeLocal, kStateTraversalDodge, &data);
     kind_ = &f.dodge->air;
     std::memcpy(drv_, kind_->drv, sizeof kind_->drv);
     std::memcpy(proc_, kind_->proc, 0x498);
@@ -1507,9 +1512,8 @@ void AirDriver::jumpProcEnter(const FallData& d, const AirFrame& f) {
 }
 
 void AirDriver::enterSwingJump(const SwingJumpRequest& r, const AirFrame& f) {
-    begin(r.type, false, f);
     FallData d;
-    std::memcpy(&d, kind_->data, sizeof d);
+    std::memcpy(&d, t_.kind(r.type).data, sizeof d);
     d.anim = r.anim;
     d.f30 = r.hash30;
     d.dir = r.dir;
@@ -1526,6 +1530,7 @@ void AirDriver::enterSwingJump(const SwingJumpRequest& r, const AirFrame& f) {
     d.flags = r.flags;
     d.trk97 = r.trk97;
     d.fa0 = r.fa0;
+    begin(r.type, false, f, 0, 0, &d);
     onEnter(d, f);
 }
 
@@ -1536,7 +1541,7 @@ FallData AirDriver::jumpTemplate(uint32_t type) const {
 }
 
 void AirDriver::enterJumpData(uint32_t type, const FallData& d, const AirFrame& f) {
-    begin(type, false, f);
+    begin(type, false, f, 0, 0, &d);
     onEnter(d, f);
 }
 
@@ -1545,7 +1550,7 @@ void AirDriver::enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2:
     const msm2::state::OverLedgeData& req = ol.request();
     FallData d;
     std::memcpy(&d, &req, sizeof d);
-    begin(d.type, false, f);
+    begin(d.type, false, f, 0, 0, &d);
     onEnter(d, f);
     OverLedgeEnter calls(ledges, camera, *f.camTarget, camMgr, f.now);
     msm2::state::OverLedgeEnterTail(as<FallDriver>(), overLedgeTail(), req, calls);
@@ -1580,7 +1585,7 @@ void AirDriver::jumpLines(const AirFrame& f) {
 }
 
 void AirDriver::enterDismount(const FallData& req, const AirFrame& f, msm2::abilitylock::Lock& lock) {
-    begin(req.type, false, f);
+    begin(req.type, false, f, 0, 0, &req);
     putJumpEnter(req, f);
     JumpEnterGlobals eg{obj_.carry, ag_.airTime};
     EnterEnv env(tm_, f, obj_, eg, ag_.facingBlend);
@@ -1615,9 +1620,9 @@ void AirDriver::enterFall(const AirFrame& f, const FallRequest* req) {
 
 void AirDriver::enterTrick(const AirFrame& f) {
     const msm2::abilities::AirTrickData req = trick_.request();
-    begin(kJumpAirTrick, false, f);
     FallData d{};
     std::memcpy(&d, &req, offsetof(msm2::abilities::AirTrickData, fa0));
+    begin(kJumpAirTrick, false, f, 0, 0, &d);
     onEnter(d, f);
     TrickEnterEnv env(f, obj_);
     msm2::abilities::AirTrickEnterTail(as<msm2::abilities::AirTrickLocal>(), req, env);
@@ -1629,9 +1634,9 @@ void AirDriver::enterTrick(const AirFrame& f) {
 // move (targets, move window +0x3e0). STAND-IN: the tail is not set up and the motion is the Jump's, without the
 // vf56 0x1245250 / vf57 0x1245be0 overrides (the move's anim root motion and target warp).
 void AirDriver::enterWindup(const AirFrame& f) {
-    begin(kJumpMeleeAir, false, f);
     FallData d;
-    std::memcpy(&d, kind_->data, sizeof d);
+    std::memcpy(&d, t_.kind(kJumpMeleeAir).data, sizeof d);
+    begin(kJumpMeleeAir, false, f, 0, 0, &d);
     onEnter(d, f);
     windup_ = true;
 }

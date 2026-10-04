@@ -34,7 +34,8 @@ bool isA(uint64_t cls, uint32_t base) {
         throw std::logic_error("fall processor: IsA of an untabled base");
     if (cls == base) return true;
     return base == kStateJump && (cls == kStateFall || cls == kStateSwingJump || cls == kStateJumpOverLedge ||
-                                  cls == kStateJumpDismount || cls == kStateAirTrick2 || cls == kStateMeleeAir);
+                                  cls == kStateJumpDismount || cls == kStateAirTrick2 || cls == kStateMeleeAir ||
+                                  cls == kStateTraversalDodge);
 }
 
 // 0xf3c960
@@ -326,6 +327,15 @@ void HostFallProc::update(st::FallProc& p, const AirFrame& f, const st::Transiti
     Env env(*this, p, f, tm);
     st::FallUpdateA(p, f.dt * p.dtScale, g_, env);
     st::FallUpdateB(p, env);
+}
+
+void HostFallProc::jumpExit(st::FallProc& p, uint32_t next, const st::FallData* nextData,
+                          const AirFrame& f, const st::TransitionManager& tm, JumpServices& services) {
+    // Existing port reads nextData+2c/+94 on these branches. No transition-data substitute is supplied.
+    if (next && !nextData && ((p.flags475 & 8) || ((p.flags475 & 0x20) && isA(next, kStateFall))))
+        unreached("Jump exit next transition data");
+    Env env(*this, p, f, tm, {}, &services.calls);
+    st::JumpOnExit(p, next, reinterpret_cast<const uint8_t*>(nextData), services.globals, env);
 }
 
 void HostFallProc::exit(st::FallProc& p, uint32_t next, const st::FallData* nextData, const AirFrame& f,

@@ -27,6 +27,7 @@ enum : uint32_t {
     kStateAirTrick2 = 0xb242f10,
     kStateMeleeAir = 0xb23ada0,
     kStateAirDive = 0xb2427f0,
+    kStateTraversalDodge = 0xb2547a0,
     kStateOther = 1,  // the host's states outside the air driver (swing, zip, glide, ground), none Jump-derived
 };
 
@@ -49,6 +50,9 @@ public:
     void jumpEnter(msm2::state::FallProc& p, const msm2::state::FallData& d, const AirFrame& f,
                    const msm2::state::TransitionManager& tm, const msm2::state::JumpClass& c,
                    std::function<void()> vf37 = {}, JumpServices* services = nullptr);
+    // Full native Jump exit for the bound Dodge processor, before its derived modifier/component tail.
+    void jumpExit(msm2::state::FallProc& p, uint32_t next, const msm2::state::FallData* nextData,
+                  const AirFrame& f, const msm2::state::TransitionManager& tm, JumpServices& services);
     // One Fall frame after the driver's Motion: batch A (dt = frame dt x +0x18), then batch B.
     void update(msm2::state::FallProc& p, const AirFrame& f, const msm2::state::TransitionManager& tm);
     // next: a ClassInfo above; nextData: the next Fall's transition data (read only when next is Fall).

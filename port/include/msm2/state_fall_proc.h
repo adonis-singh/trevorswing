@@ -386,6 +386,7 @@ constexpr JumpClass kHeroStateAirTrick2{AirTrickVf40, false, false};
 constexpr JumpClass kHeroStateMeleeAir{MeleeAirVf40, true, true};
 // HeroStateJump_OnEnter 0x12db620 (with State::OnEnter 0x3673ab0), which every Jump state's vf11 calls first.
 void JumpOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, FallProcEnv& env, const JumpClass& c);
+void JumpOnExit(FallProc& p, uint64_t next, const uint8_t* nextData, FallGlobals& g, FallProcEnv& env);  // 0x12dc930
 void FallOnExit(FallProc& p, uint64_t next, const uint8_t* nextData, FallGlobals& g, FallProcEnv& env);
 void JumpBaseVf20(FallProc& p, const FallGlobals& g, FallProcEnv& env);  // 0x12dfb60
 

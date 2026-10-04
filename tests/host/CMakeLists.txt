@@ -85,7 +85,7 @@ if(NOT CMAKE_CROSSCOMPILING)
                                                ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_mover.tmv
                                                ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst)
   add_executable(dodge_binding dodge_binding.cpp)
-  target_link_libraries(dodge_binding PRIVATE tse_traversal tsrec)
+  target_link_libraries(dodge_binding PRIVATE tse_traversal tsrec swingoracle)
   add_test(NAME dodge_binding COMMAND dodge_binding ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                             ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair15
                             ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
