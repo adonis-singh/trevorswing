@@ -13,8 +13,8 @@ File (little-endian), format "TSAG0003":
   u32 clip count, per clip-lookup key referenced by a clip node: u32 key, u32 kind (0 clip, 1 group), then
       clip:  u32 flags, f32 fps, f32 duration, u32 segments (built header 0x9DF23F77 words 2, 3, 4, byte 0x14),
              u32 frames (built u16 +0x22, runtime clip +0x34), u32 motion frames (motion section 0xE08AA35F
-             u16 +0x44, 0 without one), u32 sync count, sync count x i8 padded to 4 bytes (the motion records'
-             scalar channel, the phase sync track 0x28b9760 / 0x28b9c30 read; only with flags 0x100), then
+             u16 +0x44, 0 without one), u32 sync count, sync count x i8 padded to 4 bytes (the scalar read extent
+             of 0x28b9760 / 0x28b9c30, including their endpoint read into the installed DAT1; flags 0x100), then
              u32 event count, per event of a payload type in EVENT_TYPES (in clip order, sorted by time):
              u32 payload type, u32 group, u16 time (clip fraction x 65535), u16 kind, u32 field count,
              field count x {u32 name hash, u32 value} (f32 bits, integer, or the crc32 of a string; the fields
@@ -237,7 +237,11 @@ def clip_header(t, asset_id):
             assert tflags & 1, "sync flag without a scalar channel"
             stride, at = (32, 0x14) if packing else (16, 0xF)
             start = mo + 0x7C + struct.unpack_from("<i", d, mo + 0x3C)[0]
-            scalars = bytes(d[start + i * stride + at] for i in range(records))
+            # 28b9d7f starts at motionFrames when phase==1; 28b88a8 reads frame+1 on loop clips.
+            # These reads can cross the declared motion section into real DAT1 padding/sections.
+            count = max(records, motion_frames + 1, frames + bool(flags & 0x20))
+            assert 0 <= start and start + (count - 1) * stride + at < len(d), "sync read outside installed DAT1"
+            scalars = bytes(d[start + i * stride + at] for i in range(count))
     return flags, fps, dur, d[o + 0x14], frames, motion_frames, scalars, clip_events(d, secs)
 
 

@@ -64,7 +64,7 @@ struct ClipDef {
   uint32_t segments = 1;        // runtime clip +0x48 byte
   uint32_t frames = 0;          // runtime clip +0x34
   uint32_t motionFrames = 0;    // motion section u16 +0x44 (0 without one)
-  std::vector<int8_t> sync;     // phase sync track per motion record (flags 0x100), raw i8
+  std::vector<int8_t> sync;     // native scalar read extent, including the phase==1 endpoint; raw DAT1 i8
   std::vector<ClipEvent> events;  // sorted by time
   uint32_t defaultEntry = 0xffff;
   std::vector<GroupEntry> group;
@@ -137,6 +137,10 @@ enum : uint32_t {
 // A phase sync record (node +0x14, instance +0x3d0): the clip phase t / duration (negative: the clip has no sync
 // track), the track's values at the frames i, j around t (0x28b9760) and the fraction between them.
 using SyncRecord = pose::SyncRecord;
+
+// Native28b8830/28b9c30 clip phase records and directional sync search; sync includes the native endpoint read.
+void ClipPhaseRecord(SyncRecord& out, const ClipDef& clip, float time);
+bool FindSyncTime(float& out, const ClipDef& clip, const SyncRecord* source, bool wrap, float phase);
 
 // One requested class (0x470-byte engine instance). Comments give the engine offsets.
 struct Instance {

@@ -65,8 +65,10 @@ float TrackValue(const ClipDef& c, uint32_t i) {
   return (float(c.sync.at(i)) * 0.0078125f + 1.0f) * Bits(0x3f808081u) - 1.0f;
 }
 
+}  // namespace
+
 // 0x28b8830: clip c's record at clip time t. Without a sync track only the phase is written (-1).
-void ClipRecord(SyncRecord& r, const ClipDef& c, float t) {
+void ClipPhaseRecord(SyncRecord& r, const ClipDef& c, float t) {
   if (c.sync.empty() || !(c.flags & 0x100)) {
     r.phase = -1.0f;
     return;
@@ -92,7 +94,7 @@ void ClipRecord(SyncRecord& r, const ClipDef& c, float t) {
 // 0x28b9c30: the clip time at which clip c's sync track crosses src's value in src's direction, scanning the motion
 // frames from start phase p (when the clip and its motion have the same frame count, else from frame 0); wrap: the
 // scan and the time wrap around the clip. False (time 0) without a valid src or a sync track.
-bool SyncSearch(float& out, const ClipDef& c, const SyncRecord* src, bool wrap, float p) {
+bool FindSyncTime(float& out, const ClipDef& c, const SyncRecord* src, bool wrap, float p) {
   out = 0.0f;
   if (!src || src->phase < 0.0f || (c.flags & 0x300) != 0x100) return false;
   float lo = src->lo, hi = src->hi;
@@ -128,6 +130,8 @@ bool SyncSearch(float& out, const ClipDef& c, const SyncRecord* src, bool wrap, 
   }
   return false;
 }
+
+namespace {
 
 // 0x28dd730: both valid: every float interpolated by w and the frames cleared; else only the phase is written (-1).
 void Combine(SyncRecord& out, const SyncRecord& a, const SyncRecord& b, float w) {
@@ -545,7 +549,7 @@ void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord*
   bool hit = false;
   if (sync & 1) {
     in.synced = true;
-    hit = SyncSearch(At<float>(b, off + 0x60), *clip, src, in.flags & kLoop, in.updates == 0 ? 0.0f : in.phase);
+    hit = FindSyncTime(At<float>(b, off + 0x60), *clip, src, in.flags & kLoop, in.updates == 0 ? 0.0f : in.phase);
     At<float>(b, off + 0x5c) = hit ? in.phase : 0.0f;
   }
   float seg = clip->duration / float(clip->segments);
@@ -562,7 +566,7 @@ void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord*
     dur = Scaled(in.duration, At<float>(b, off + kSpeed));
   else if (setDur)
     dur = Scaled(len, At<float>(b, off + kSpeed));
-  ClipRecord(Rec(b, off), *clip, ClipTime(in, off, *clip, in.phase, in.loops));
+  ClipPhaseRecord(Rec(b, off), *clip, ClipTime(in, off, *clip, in.phase, in.loops));
   if (hit && in.updates != 0 && !(sync & 2)) At<float>(b, off + 0x60) -= in.step;
 }
 
@@ -773,7 +777,7 @@ void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit, uint32_t* cli
             put(0x30, in.flags);
           }
         }
-        ClipRecord(Rec(b, off), *c, t);
+        ClipPhaseRecord(Rec(b, off), *c, t);
         if (clipHash)
           for (uint32_t shift = 0; shift != 32; shift += 8)
             *clipHash = (*clipHash * 0x01000193u) ^ ((c->key >> shift) & 0xffu);  // 28de27a..28de2e8

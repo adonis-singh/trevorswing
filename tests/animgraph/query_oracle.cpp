@@ -478,6 +478,60 @@ void clipMetadata(ts::Oracle& o, ts::Checker& k, const char* dir) {
 }
 
 MSABI void missingClass(void*, void** cls, void** set, uint32_t) { *cls = nullptr; *set = nullptr; }
+void clipSync(ts::Oracle& o, ts::Checker& k, const char* dir) {
+  const auto record = o.fn<MSABI void (*)(SyncRecord*, const void*, float)>(0x28b8830);
+  const auto search = o.fn<MSABI bool (*)(float*, const void*, const SyncRecord*, bool, float)>(0x28b9c30);
+  const assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
+  uint64_t calls = 0, clipsChecked = 0, endpointReads = 0, hits = 0;
+  for (const char* hero : {"peter", "miles"}) {
+    const auto data = Data::Load(std::string(dir) + "/" + hero + ".tsag");
+    const pose::Rig rig(archives.Extract(HeroModel(hero)));
+    const Clips clips(archives, Animsets(archives, hero), rig);
+    for (const auto& [key, def] : data->clips) {
+      if (def.kind != ClipDef::Clip || def.sync.empty()) continue;
+      const auto& actual = clips.Get(key);
+      const auto motion = actual.clip.Motion(), asset = actual.clip.Asset();
+      const size_t start = size_t(motion.data() - asset.data()) + 0x7c + get<int32_t>(motion.data(), 0x3c);
+      const size_t stride = motion[0] ? 32 : 16, scalar = motion[0] ? 0x14 : 0xf;
+      const size_t required = std::max({size_t(get<uint16_t>(motion.data(), 2)), size_t(def.motionFrames) + 1,
+                                     size_t(def.frames) + bool(def.flags & 0x20)});
+      k.eq_u32(def.sync.size() == required, 1, "installed scalar read extent", key);
+      if (def.sync.size() != required) continue;  // old metadata is a failed prerequisite, not a query pass
+      for (size_t j = 0; j != required; ++j) {
+        k.eq_u32(start + j * stride + scalar < asset.size(), 1, "installed scalar source bound", key);
+        k.eq_u32(uint8_t(def.sync[j]), asset[start + j * stride + scalar], "installed raw scalar byte", key);
+      }
+      for (uint32_t j = 0; j != 64; ++j) {
+        const float t = j % 4 == 0 ? def.duration : float(draw() % 10001) * .0001f * def.duration;
+        SyncRecord expected;
+        for (auto* p = reinterpret_cast<uint8_t*>(&expected); p != reinterpret_cast<uint8_t*>(&expected) + sizeof expected; ++p)
+          *p = uint8_t(draw());
+        SyncRecord port = expected;
+        record(&expected, actual.record, t);
+        ClipPhaseRecord(port, def, t);
+        k.eq_bytes({reinterpret_cast<const uint8_t*>(&port), sizeof port},
+                   {reinterpret_cast<const uint8_t*>(&expected), sizeof expected}, "native clip sync record", calls);
+        if (j % 3 == 0) std::swap(expected.lo, expected.hi);
+        if (j % 5 == 0) expected.hi = expected.lo;
+        for (bool wrap : {false, true}) {
+          const float phase = j % 4 == 0 ? 1.f : float(draw() % 10001) * .0001f;
+          float nativeTime = number(), portTime = nativeTime;
+          const auto* source = j % 7 == 0 ? nullptr : &expected;
+          const bool nativeHit = search(&nativeTime, actual.record, source, wrap, phase);
+          const bool portHit = FindSyncTime(portTime, def, source, wrap, phase);
+          k.eq_u32(portHit, nativeHit, "native clip sync hit", calls);
+          k.eq_f32(portTime, nativeTime, "native clip sync time", calls++);
+          endpointReads += phase == 1.f && def.frames == def.motionFrames;
+          hits += nativeHit;
+        }
+      }
+      ++clipsChecked;
+    }
+  }
+  std::printf("native installed clip sync %llu clips/%llu searches/%llu hits/%llu phase-one searches\n",
+              (unsigned long long)clipsChecked, (unsigned long long)calls,
+              (unsigned long long)hits, (unsigned long long)endpointReads);
+}
 void rejectedRequests(ts::Oracle& o, ts::Checker& k) {
   o.exe.patch_jump(0x28f8cb0, reinterpret_cast<const void*>(&missingClass));
   const auto native = o.fn<MSABI void* (*)(void*, void*, uint32_t, uint32_t, float, uint64_t)>(0x28c7080);
@@ -523,6 +577,7 @@ int main(int argc, char** argv) {
   ts::Checker k{"graph_query_oracle"};
   clock(o, k);
   ts::set_game_mxcsr();
+  clipSync(o, k, argv[1]);
   retained(o, k, argv[1]);
   masks(o, k);
   instanceEvents(o, k, argv[1]);
