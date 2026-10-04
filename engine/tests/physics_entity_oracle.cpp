@@ -349,6 +349,7 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
             if(import)std::abort();
             if(r==0xa9a910){tse::traffic::WorldEntityHelper(c,target);return;}
             if(r==0x12c140) {
+                Event event{};event.target=r;std::memcpy(event.g.data(),c.g,sizeof c.g);std::memcpy(event.x.data(),c.x,sizeof c.x);events.push_back(event);
                 // The already-checked canonical lock initializer/provider is shared by both parent wrappers.
                 tse::boot::CallbackRegisters registers;
                 std::memcpy(registers.xmm.data(),c.x,sizeof c.x);std::memcpy(registers.gpr.data(),c.g,sizeof c.g);
@@ -2281,7 +2282,7 @@ int contactRegistryBanks() {
         std::memcpy(saved[index].data(),reinterpret_cast<void*>(base+boundaries[index]),14);
         patch(base+boundaries[index],reinterpret_cast<uint64_t>(&entityNativeCall));
     }
-    uint64_t checks=0,bad=0,calls=0,bankCount=0,zeroBanks=0,allocations=0;
+    uint64_t checks=0,bad=0,calls=0,bankCount=0,zeroBanks=0,allocations=0,criticalInitializations=0;
     constexpr std::array<uint32_t,8> sourceCounts{1,2,31,32,33,63,64,128},recordCounts{1,2,3,7,16,32,64,128};
     constexpr std::array<uint32_t,5> sourceSizes{0x90,0x91,0x18f,0x190,0x191},recordSizes{0x1ab,0x1ac,0x1af,0x1b0,0x1b1};
     for(unsigned caseIndex=0;caseIndex<500;++caseIndex)for(auto routine:std::array<uint32_t,2>{0x1fab540,0xa9a910}) {
@@ -2319,14 +2320,16 @@ int contactRegistryBanks() {
             check(std::memcmp(gd::g_tls_block,expectedTls.data(),expectedTls.size())==0,"actual TLS");
             for(unsigned r=0;r<16;++r) {check(actual.g[r]==entityOutput.g[r],("g"+std::to_string(r)).c_str());check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());}
             check(state.allocations==std::array<uint32_t,2>{2,1},"native two aligned blocks plus lock array");
+            const auto initialized=std::count_if(events.begin(),events.end(),[](const auto& event){return event.target==0x12c140;});
+            check(initialized==banks,"native one required lock initialization per bank");criticalInitializations+=initialized;
             allocations+=state.allocations[0]+state.allocations[1];bankCount+=banks;zeroBanks+=banks==0;entityInput=actual;++calls;
         }
     }
     services.registryBanks=false;
     for(unsigned index=0;index<boundaries.size();++index)std::memcpy(reinterpret_cast<void*>(base+boundaries[index]),saved[index].data(),14);
-    std::printf("native bank producer: %llu retained roots/%llu initialized banks/%llu zero-bank inputs/%llu allocations/%llu wholeCPU-stack-TLS-state-order checks/%llu differences%s (original producer+CRT intact; allocator backing explicit; canonical lock constructor shared)\n",
-        (unsigned long long)calls,(unsigned long long)bankCount,(unsigned long long)zeroBanks,(unsigned long long)allocations,(unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
-    return bad||calls!=2000||!bankCount||!zeroBanks||allocations!=6000?1:0;
+    std::printf("native bank producer: %llu retained roots/%llu initialized banks/%llu zero-bank inputs/%llu allocations/%llu lock callbacks/%llu wholeCPU-stack-TLS-state-order checks/%llu differences%s (original producer+CRT intact; allocator backing explicit; canonical lock constructor shared)\n",
+        (unsigned long long)calls,(unsigned long long)bankCount,(unsigned long long)zeroBanks,(unsigned long long)allocations,(unsigned long long)criticalInitializations,(unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
+    return bad||calls!=2000||!bankCount||!zeroBanks||allocations!=6000||criticalInitializations!=bankCount?1:0;
 }
 
 int contactRegistryUpdate() {

@@ -2494,3 +2494,26 @@ Simulator TrafficServiceScope supplies fullCPU boundary; native held/NM
 fixtures lack a vehicle provider. Asked Vehicle for exact callable/pointer
 contract; do not introduce broad strongvehicle link across all simulator
 consumers. No simulator changes yet; bank work remains separate.
+
+
+### 2026-10-04 16:30 — bank construction shared proof and lock-order coverage
+
+Completed26d694ea137a44291188caad4e1ecc1d857b8be9 all40 CTests,
+full45 held/225 engine checks0, all45 sourceSHA exact. Bank2/2 2.15s;
+eachnativeportable2000 retained roots/3000 initialized banks/500zero-bank
+inputs/6000 allocations/76000wholeCPU-stack-TLS-state-order comparisons0.
+All38 earlier checks retained/pass. Original wrapper/generic producer and
+UCRT intact; explicit bounded allocator backing, canonical boot lock stage
+shared. Cold globalheader random bytes and nonzero wrapperflag included
+before first tests; generic privateheader randomized. No seeded freeIDs,
+strides or actual game heap claim. Evidence registry-banks-shared complete/
+verdict/build/hashproof/jobs/boot-query and banks+earlier8groups logs.
+
+Test audit found the lock-stage fullCPU callbacks were not in the event
+log (their complete memory/stack/register results were compared). Added
+recording before canonical12c140 and native one-lock-per-bank count,
+keeping all2000 inputs/body/allocator logic unchanged. New78000 check
+variant will verify3000 required lock-call order/inputs. Two changedbank
+tests only; prior40/full45 proof remains separately preserved. No repeated
+production or held sweep required for this fixture-only order addition.
+Actual allocator/backing/resource/owner/startup/Game remain mandatory.
