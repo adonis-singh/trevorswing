@@ -97,8 +97,8 @@ int main() try {
     desc.width=6000;
     const GpuHeapProperties standard{1,0,0,1,1};
     rejects([&]{createGpuBuffer(device,standard,1,desc,0);});
-    rejects([&]{createGpuBuffer(device,standard,0x20,desc,0);});  //DENY_BUFFERS
-    rejects([&]{createGpuBuffer(device,standard,0xe0,desc,0);});
+    rejects([&]{createGpuBuffer(device,standard,4,desc,0);});  //DENY_BUFFERS
+    rejects([&]{createGpuBuffer(device,standard,0xc4,desc,0);});
     rejects([&]{createGpuBuffer(device,{4,0,0,1,1},0,desc,0);});
     rejects([&]{createGpuBuffer(device,{2,0,0,1,1},0,desc,0);});
     rejects([&]{createGpuBuffer(device,{3,0,0,1,1},0,desc,0);});
