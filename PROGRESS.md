@@ -3222,3 +3222,16 @@ Game remainopen,no Feel. construction/selection/shared/verdict.json.
 2026-10-04 10:03 — world-population: schedule→zone+resource parent1cf27ed4f Linux/Windows+62/62PASS44.33s,direct+boot each5000/30k wholeCPU-bank-stack-zone-order0;4182 application/3346 parentchanged zones+indices,actualschedulebank+IEEE/packedwrites. All18prior bodiesexact,139CPU routes;old58 countsretained. Requiredterminalmetadata/context/cleanup/file/heap/model producers+protectedstartup/liveworld open,noFeel. Evidence population-zone-shared-suite.log;docs/log/world-population.md.
 
 2026-10-04 10:22 — world-population: actualfile reader→schedule a98873841 Linux/Windows+64/64PASS47.08s;direct+boot each1000/6000wholeCPU-bank-stack-file-globals-order0,3.14MB/58456device reads/1000EOF+sizequeries,1558actualgroups/585grows. Canonicalreader unpatched+nativeUCRT memcpy,old62 retained. Terminaldevice/file/heap providers+protectedstartup/liveworld required,noFeel. Evidence population-file-shared-suite.log.
+
+2026-10-04 10:19 — lead: Actor Scene copy/place/creation sharedf8719a90b
+Linux/Windows+4/4PASS4.70s. Native+portable each180k roots/360k whole-state+
+allocation-order checks0;157500 aliases/42799 allocations/6115 failures/12000
+retained/24342 type2. Canonical matrix classifier reused; resourceScene+40 and
+allocator mandatory. Actual loader/components/Game Actor remainopen,noFeel.
+Evidence game-loop/actor-scene;docs/log/lead.md.
+
+2026-10-04 10:20 — lead: shared installed PE data reader0fbda009b
+Linux/Windows+Settings nativeportable2/2PASS48.24s; six actualranges/92065B
+match plus4badaddress/section rejects. Narrow renderer-reader transfer ACK,
+no renderer logic/voxel edits. Portable target source dependency corrected;
+actual Settings/runtime registry/Actor stillopen. settings-installed-image.

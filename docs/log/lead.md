@@ -1837,3 +1837,45 @@ data reader/runtime registration/actual Actor resource and components remain
 open. Requested shared InstalledRenderData reader transfer from engine-render
 to avoid duplicating PE readers; no renderer hunk edited before ACK. Evidence
 settings-installed-scene/{checks.log,canonical}; no Game Actor/Feel claim.
+
+
+2026-10-04 10:19 — Actor Scene creation and placement
+
+Port f8719a90b adds native2cf4380 CopyScene,28a8cf0 PlaceScene and28a8c00
+SetCreationTransform. Creation's actual retained record+40 supplies its Scene
+and source+7c supplies the cached allocation extent. The required allocator
+receives the native purpose/alignment; existing scenes skip allocation. Copy
+clears ownership bit31, placement reuses canonical3116f10 MatrixClass and
+preserves the original two ordered32-byte load/store pairs. Type2 Scene bit5
+clear follows the native reread. No Actor asset ID is cast into a pointer.
+
+Shared f8719a90b2543707654ff400bb1f4833abf92493 Linux/Windows headcheck and
+actor_pool/storage/scene native+portable4/4PASS4.70s. Each Scene implementation
+runs180k roots/360k whole-state+allocation-order checks0:60k each copy/place/
+create,157500 alias cases,42799 allocators,6115 allocation failures,12000
+retained scenes and24342 type2 outcomes. Original Scene bodies/classifier and
+installed UCRT copy stay intact; only allocator controlled. Source/template/
+allocator changes inside callbacks and partial overlap/FP controls covered.
+Actual resource loader/placed Scene provider/component startup remain required;
+no live Game Actor or Feel claim. Evidence game-loop/actor-scene.
+
+
+2026-10-04 10:20 — Shared data-only installed PE reader
+
+Renderer ACK10:04 authorized only its private InstalledRenderData class,
+include and three caller-name substitutions. Original class SHA256
+1cdf0d85be17952ccb98d9809388218d51ecd452e760811cbfe4326252593bd2 identical in
+both source trees. 93d968484 moves it to public msm2::assets::InstalledImage;
+requested bytes/raw-section bounds unchanged. Added actual PE base and checked
+VA-to-RVA conversion for placed data pointers. No executable mapping, native
+execution or renderer algorithm changes. Renderer voxel-selector WIP untouched.
+
+First headcheck found portable Settings target missing the new source unit;
+0fbda009b corrects only that target dependency. Shared
+0fbda009b3160f19975869d666656316593270a6 Linux/Windows +Settings2/2PASS48.24s.
+Each implementation compares six actual installed ranges/92065 bytes (Scene
+DDL,dither,BRDF,encrypted Settings,key,profile caller), actual base/address
+conversion and four bad address/section rejections. Existing native Settings
+whole-state suites retained. Initial failed build retained. Evidence
+settings-installed-image/portable-link; actual Settings producer/registry/
+Actor still pending. Data-only move needs no new visual acceptance claim.
