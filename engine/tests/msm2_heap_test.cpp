@@ -37,6 +37,12 @@ struct Services final : tse::Msm2HeapServices {
         events.push_back({0,uintptr_t(p),spin,name});
         if(auto error=sync.initialize(p,spin))throw std::system_error(error,"heap critical section");
     }
+    void DeleteCriticalSection(void* p) override {
+        const auto* heap=static_cast<const uint8_t*>(p)-8;
+        Require(Read<void*>(heap+0xd8)&&Read<void*>(heap+0xe0),"section deletion was reordered after backend destruction");
+        Require(!Read<void*>(heap+0x98)&&!Read<void*>(heap+0xa0)&&!Read<void*>(heap+0xa8)&&!Read<void*>(heap+0x50),"section deletion preceded deferred/child cleanup");
+        events.push_back({5,uintptr_t(p),0,{}});sync.destroy(p);
+    }
     uint32_t ThreadId() override {events.push_back({1,0,0,{}});return tse::PlatformSync::threadId();}
     void Lock(void* p) override {events.push_back({2,uintptr_t(p),0,{}});sync.lock(p);}
     void Unlock(void* p) override {events.push_back({3,uintptr_t(p),0,{}});sync.unlock(p);}
@@ -53,6 +59,7 @@ void MSABI Critical(void* p,uint32_t spin,const char* name,bool tracked) {servic
 uint32_t MSABI ThreadId() {return services.ThreadId();}
 void MSABI Lock(void* p) {services.Lock(p);}
 void MSABI Unlock(void* p) {services.Unlock(p);}
+void MSABI DeleteCritical(void* p) {services.DeleteCriticalSection(p);}
 void MSABI Failure(Heap* h,uint32_t flags) {services.Failure(*h,flags);}
 void SameHeap(const Heap& expected,const Heap& got,uint64_t& checks) {
     auto copy=expected;
@@ -82,9 +89,11 @@ int main() {
     for(const auto& [name,slot]:exe.iat) {
         if(slot==exe.base+0x529a6c8) {exe.set_import(name,reinterpret_cast<void*>(&Lock));++imports;}
         if(slot==exe.base+0x529a6c0) {exe.set_import(name,reinterpret_cast<void*>(&Unlock));++imports;}
+        if(slot==exe.base+0x529a6a0) {exe.set_import(name,reinterpret_cast<void*>(&DeleteCritical));++imports;}
     }
-    Require(imports==2,"missing native critical-section imports");
+    Require(imports==3,"missing native critical-section imports");
     const auto construct=reinterpret_cast<Heap*(MSABI*)(Heap*)>(exe.at(0x312bc80));
+    const auto destroy=reinterpret_cast<void(MSABI*)(Heap*)>(exe.at(0x312c1b0));
     const auto initialize=reinterpret_cast<bool(MSABI*)(Heap*,void*,uint64_t,const char*,uint32_t,uint64_t,void*,int32_t)>(exe.at(0x312cc30));
     const auto allocate=reinterpret_cast<void*(MSABI*)(Heap*,uint64_t,const char*,uint64_t)>(exe.at(0x312bd60));
     const auto reallocate=reinterpret_cast<void*(MSABI*)(Heap*,uint64_t,const char*,uint64_t,void*)>(exe.at(0x312d1a0));
@@ -156,6 +165,15 @@ int main() {
             ++reallocations;
         }
         Require(!previous,"reallocation zero-size cleanup missing");
+        saved=heap;const auto arenaSaved=arena;services.events.clear();
+        destroy(&heap);expected=heap;const auto arenaDestroyed=arena;const auto destructionOrder=services.events;
+        heap=saved;arena=arenaSaved;services.events.clear();
+        if(flags&0x40)Require(!services.sync.initialize(heap.b+8,0x50),"runtime section restore failed");
+        runtime.destroy(heap);SameHeap(expected,heap,checks);
+        const Heap clear{};
+        Require(arena==arenaDestroyed&&services.events==destructionOrder&&std::memcmp(heap.b,clear.b,sizeof heap.b)==0,"original parent heap teardown differs");checks+=3;
+        heap=saved;arena=arenaSaved; // Retain the earlier backend-only destruction check.
+        if(flags&0x40)Require(!services.sync.initialize(heap.b+8,0x50),"backend check section restore failed");
         runtime.destroyBackend(heap); // Static backing is borrowed and remains valid.
         if(flags&0x40)services.sync.destroy(heap.b+8);
     }
@@ -168,5 +186,5 @@ int main() {
     runtime.setBudgetProvider([](const char* name){Require(std::strcmp(name,"DDLHeap")==0,"budget name changed");return uint64_t(123456);});
     Require(runtime.Budget("DDLHeap")==123456,"bound budget provider was not consumed");++checks;
     Require(allocations&&failures&&reallocationFailures==32,"allocation/reallocation/failure coverage missing");
-    std::printf("runtime SettingsHeap:32 original constructor/init +2048 allocation/free +%llu native reallocation operations/%llu whole-state/order/payload checks0; %llu allocations/%llu failures/%llu retained-old reallocation failures; actual platform locks/thread; diagnostic service controlled; no Game claim\n",(unsigned long long)reallocations,(unsigned long long)checks,(unsigned long long)allocations,(unsigned long long)failures,(unsigned long long)reallocationFailures);
+    std::printf("runtime SettingsHeap:32 original constructor/init/parent teardown +2048 allocation/free +%llu native reallocation operations/%llu whole-state/order/payload checks0; %llu allocations/%llu failures/%llu retained-old reallocation failures; actual platform locks/thread; diagnostic service controlled; no Game claim\n",(unsigned long long)reallocations,(unsigned long long)checks,(unsigned long long)allocations,(unsigned long long)failures,(unsigned long long)reallocationFailures);
 }

@@ -8,6 +8,7 @@
 namespace tse {
 namespace {
 template<class T> T Read(const void* p) {T value;std::memcpy(&value,p,sizeof value);return value;}
+template<class T> void Write(void* p,T value) {std::memcpy(p,&value,sizeof value);}
 [[noreturn]] void Unported(uint64_t callback) {
     throw std::logic_error("MSM2 runtime heap: unported installed backend callback "+std::to_string(callback));
 }
@@ -50,6 +51,32 @@ void Msm2Heap::setBudgetProvider(std::function<uint64_t(const char*)> provider) 
 void Msm2Heap::construct(msm2::settings::Heap& heap) {
     //312bc80 clears the30830c0 critical-section prefix, then the whole native object.
     std::memset(heap.b+8,0,0x28);std::memset(heap.b,0,sizeof heap.b);
+}
+void Msm2Heap::destroy(msm2::settings::Heap& heap) {
+    //312c230: two deferred lists; node count+0, allocations+8, next+1fe8.
+    for(unsigned offset:{0xa0u,0xa8u}) {
+        auto* node=Read<uint8_t*>(heap.b+offset);
+        while(node) {
+            const auto count=Read<uint64_t>(node);
+            auto* next=Read<uint8_t*>(node+0x1fe8);
+            for(uint64_t i=0;i<count;++i)
+                msm2::settings::FreeHeap(heap,Read<void*>(node+8+i*8),*this);
+            // Original rereads the deferred-storage owner after each list node.
+            msm2::settings::FreeHeap(*Read<msm2::settings::Heap*>(heap.b+0x98),node,*this);
+            node=next;
+        }
+        Write<uint64_t>(heap.b+offset,0);
+    }
+    std::memset(heap.b+0x98,0,24);
+    if(auto* child=Read<msm2::settings::Heap*>(heap.b+0x50)) {
+        destroy(*child);Write<uint64_t>(heap.b+0x50,0);
+    }
+    if(Read<uint32_t>(heap.b+0x64)&0x40) {
+        impl_->services.DeleteCriticalSection(heap.b+8);
+        std::memset(heap.b+8,0,0x28); //3083120 after the actual platform deletion.
+    }
+    if(Read<void*>(heap.b))destroyBackend(heap);
+    std::memset(heap.b,0,sizeof heap.b);
 }
 void Msm2Heap::destroyBackend(msm2::settings::Heap& heap) {
     const auto* type=Read<const uint8_t*>(heap.b);

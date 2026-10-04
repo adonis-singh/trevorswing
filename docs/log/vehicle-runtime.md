@@ -1969,3 +1969,44 @@ PlatformSync supplies recursive locks and native OS thread identity; failure
 diagnostic is controlled. Logs actor-heap/reallocate/dev-{build,test}.log and
 dev-support-check.log. Final shared new-target check follows the merge queue;
 actual Actor/Game creation and other backend modes remain unproven.
+
+## 2026-10-04 19:32 — preserved driving proofs finished; live gate unchanged
+
+The two preexisting pinned jobs are complete, with no rerun or changed inputs.
+Profile3 frozen86e52ae664300ac9395d6526ae28e84f77fb184d retains21 modes88.7M0;
+cold-player/table frozen153aa3adb6c22206f5cfad433e427ecb1b580f14 retains22 modes
+97.1M0. Each completes five CTests,45 held routes/225 engine checks0, all34
+player-task routes88704 native comparisons0 and all16 physics routes46270 calls/
+140716 native comparisons0. Final source/recording/snapshot SHA checks and outer
+shared/exit.status are positive. Original-recorded3304 task and6206 physics
+failures remain unchanged. Both tmux jobs are gone; do not relaunch them.
+Verdicts: driving/construction/{profile-queries,player-mode}/{shared,
+recorded-shared,physics-shared}/verdict.json. No live vehicle/session behavior
+became possible; actual world/player/seat/IK and Game providers remain required.
+
+SettingsHeap runtime dispatcher meanwhile published90f92698a: Linux/Windows
+headcheck and msm2_heap_test1/1 PASS0.36s,14503 state/order/payload comparisons0,
+source hashes exact. The next observed lead startup dependency is normal
+first SettingsHeap teardown312c1b0, assigned19:22; constructor/allocation proof
+is retained while its native lifecycle/order check runs.
+
+## 2026-10-04 19:33 — normal first SettingsHeap teardown
+
+Lead19:22 identified the missing normal Settings consumer teardown. Complete
+312c1b0/312c230/3083120 sources were read (actor-heap/destroy-source.asm).
+Msm2Heap::destroy preserves deferred-list freeing through canonical FreeHeap,
+live node-storage owner rereads, recursive child teardown, actual DeleteCS,
+the native40B section clear, backend vf1 and final whole0x4e8 header clear.
+DeleteCriticalSection is a required Msm2HeapServices provider; unknown backend
+destruction still stops. This is not a replacement OS-lock or allocator body.
+
+32 original first-SettingsHeap parent teardowns now run with actual PlatformSync
+deletion, retaining every prior constructor/allocation/reallocation input and
+backend-only destruction check. Native parent/3083120 remain intact. Provider
+observations require deferred/child clear before deletion and actual TLSF arena
+fields intact until after deletion. Whole header, arena and ordered calls agree:
+14631 checks0, prior864 allocations/32 failures/224 reallocations unchanged.
+One matched90f92698a development pin and support hashes retained under
+actor-heap/lifecycle. Only the normal first static mode1 lifetime is demonstrated;
+nonempty deferred/child states, other backend modes and actual Actor/Game are
+not claimed. Changed shared lifecycle check follows the merge queue.

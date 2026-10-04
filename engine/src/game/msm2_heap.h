@@ -10,6 +10,7 @@ namespace tse {
 struct Msm2HeapServices {
     virtual ~Msm2HeapServices()=default;
     virtual void CriticalSection(void*,uint32_t,const char*,bool)=0;
+    virtual void DeleteCriticalSection(void*)=0;
     virtual uint32_t ThreadId()=0;
     virtual void Lock(void*)=0;
     virtual void Unlock(void*)=0;
@@ -35,6 +36,7 @@ public:
     uint32_t& limitedMode();  // Actual live a019448, initialized from installed data.
     void setBudgetProvider(std::function<uint64_t(const char*)>);
     void construct(msm2::settings::Heap&);  // Complete312bc80/30830c0; no allocation or provider call.
+    void destroy(msm2::settings::Heap&);  //312c1b0/312c230; deferred frees, child, section, backend, clear.
     void destroyBackend(msm2::settings::Heap&);  // Backend vf1 only; caller retains outer heap lifecycle.
     uint64_t Reserve(void*,void*) override;
     void CriticalSection(void*,uint32_t,const char*,bool) override;
