@@ -41,22 +41,23 @@ uint64_t openInputFile(const InputIntlOpenRequest& r,InputFileState& s,InputFile
     uint32_t flags=r.flags;
     const auto writeAccess=r.access&0x116u;
     auto physicalFlags=[&](uint32_t value){value&=~0x200u;if(writeAccess){const auto both=value|2u;value|=1u;if(r.access&0x89u)value=both;}return value;};
-    if(optionDirectory&&(flags&0x40u)){
+    const bool createdDirectory=optionDirectory&&(flags&0x40u);
+    if(createdDirectory){
         if(call(v.makeDirectory,"input file actual mkdir provider required",r.path,r.mode)==-1){
             if(call(v.errorNumber,"input file actual errno required")!=17||(flags&0x80u)){
                 call(v.fileError,"input file errno/status provider required");return cleanup();
             }
         }
-        flags&=~0x240u;
+        flags&=~0x2c0u;
     }
-    auto raw=call(v.open,"input file actual open provider required",r.path,physicalFlags(flags),r.mode);write(fd,0xc4,raw);
+    auto raw=call(v.open,"input file actual open provider required",r.path,createdDirectory?flags:physicalFlags(flags),r.mode);write(fd,0xc4,raw);
     InputFileStat info;
     bool haveInfo=false,allowMissingSocket=false;
     if(raw==-1){
         auto err=call(v.errorNumber,"input file actual errno required");
         if(err==21){
             if((flags&0x40u)||writeAccess){
-                raw=call(v.open,"input file actual open provider required",r.path,flags&~0x240u,r.mode);write(fd,0xc4,raw);
+                raw=call(v.open,"input file actual open provider required",r.path,flags&~0x2c0u,r.mode);write(fd,0xc4,raw);
                 err=call(v.errorNumber,"input file actual errno required");
             }else{
                 if(optionDirectory||err!=20){call(v.fileError,"input file errno/status provider required");return cleanup();}

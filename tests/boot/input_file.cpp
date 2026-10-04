@@ -96,7 +96,8 @@ int main(int argc,char** argv)try{
   const InputIntlOpenRequest request{thisRoot,path,{(uint64_t)nt,sizeof nt},thisFlags,mode,thisAccess,trial%8,thisOptions};
   const auto result=openInputFile(request,state,v);
   auto check=[&](bool ok,const char* label){++checks;if(!ok){std::fprintf(stderr,"trial%u %s flags%x access%x options%x\n",trial,label,thisFlags,thisAccess,thisOptions);
-   for(const auto& e:expectedEvents)std::fprintf(stderr,"native%s %s\n",e.name.c_str(),e.text.c_str());for(const auto& e:events)std::fprintf(stderr,"port%s %s\n",e.name.c_str(),e.text.c_str());throw std::runtime_error("input file whole-parent mismatch");}};
+   auto dump=[](const char* prefix,const auto& es){for(const auto& e:es){std::fprintf(stderr,"%s%s %s",prefix,e.name.c_str(),e.text.c_str());for(auto a:e.args)std::fprintf(stderr," %llx",(unsigned long long)a);std::fprintf(stderr,"\n");}};
+   dump("native",expectedEvents);dump("port",events);throw std::runtime_error("input file whole-parent mismatch");}};
   check(result==expected,"result");check(fd==expectedFd&&root==expectedRoot&&thread==expectedThread&&inode==expectedInode&&device==expectedDevice&&heap==expectedHeap,"whole storage");
   check(error==expectedError&&current==expectedCurrent&&mode==expectedMode&&nextByte==expectedNext,"globals/mode/allocation");check(events==expectedEvents,"call order/arguments/ownership");
   if(trial%5==0){
