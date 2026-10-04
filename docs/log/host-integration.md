@@ -535,3 +535,48 @@ actorxf[[rcx+10]]:64, aimrcx+d4:28; POST aim@rcx+d4:28. Do not guess the movemen
 start a duplicate game/hook. The earlier matching PeterA140 charged-camera/callback dependency
 also remains open. Lead received explicit narrow run.cpp MotionClipLookup transfer ACK03:27;
 there is no host-integration WIP in that file.
+
+## 2026-10-04 05:30 — Native Zip aim during the movement batch
+
+Harness supplied the unchanged `dev/peter_retained_graph_1004` capture: one Zip entry at4106 and
+12 subsequent aim calls through4117. The exact11618c0 caller1393eb8 has readable PRE target,
+actor matrix, registers and40B aim state plus POST40B state for all13 calls. Entry dt is0;
+the12 frame dt values come from actual xmm1 and match their preceding motion xmm2 exactly.
+Native35145b0 applies FacingTurn and queues the displacement through3509a00. All12 recorded
+aim matrices have a changed facing basis and translation identical to motionPRE, while queued
+displacement is nonzero. Their selected world attachment also matches the processor input.
+
+Lead ACK05:12 transferred the narrow ported.cpp Zip/Sling batch caller. `zipMotion()` now calls
+HostZip::updateAim after moverFacing and before lines, using its current actor matrix. The later
+mover job applies queued translation. The entry and frame paths share UpdateAim's native world
+target selection and yaw limits; only entry sets the native reset bit. The same live spring state
+persists across frame calls. Entity/joint world resolution retains its existing explicit boundary.
+No recorded target, aim output, camera, movement or per-frame state is seeded into production.
+
+Runtime commitfc10f7246 mergedf1197ad33; reader coverage correction6f1ebfa6d merged9e808be7c.
+Both shared Linux/Windows headchecks PASS. Final source pin9e808be7c067bf7b8c9a6ce9a8e6f50b8c9861c6:
+
+| Check | Result |
+|---|---|
+| Actual helper PRE→POST |13 complete40B comparisons,0 differences|
+| Host retained chain and graph variables |102 comparisons,0 differences; entry1/frame12|
+| New session Zip query/start/motion/target plus aim |52049 checks,0 differences|
+| New session processor/class/rate/helper |51 checks,0 differences|
+| Ground/crawl/crest/native Zip oracle |4/4PASS; aim oracle300k whole-state/ordered-write cases0|
+| Four prior Peter/Swing/air-dodge/Miles recordings |654022 numerical checks0; new aim coverage unavailable|
+
+Initial old-session readers aborted because zip_aim_upd was not in their hook definitions.
+The corrected reader completes their existing checks and explicitly reports missing aim inputs;
+the zero-check aim group remains coverageFAIL/rc1. No old recording is retrofilled or relabeled
+as a full pass. Initial abort logs remain under aim-shared-initial-*. This bounded regression
+does not replace frozen Run14 or verify the entire current set. No render/Feel/READY claim.
+
+Evidence: data/scratch/host-integration/zip/aim-shared-{inputs-host,inputs-helper,fresh-host,
+miles-host,tests}.log and aim-shared-verdict.json. aim-captured-inputs.json preserves exact
+matrix/target/dt/state rows plus source/spec/script/session fingerprints; rec.bin SHA256
+bbc360a26431f08b311570e0e4bd2c97b6c93972302eab4afbc6d1bfb114b384.
+
+Harness received a request for matching Zip/Sling side-by-side prerequisites from the frozen
+Peter4106..4117 source, with authored inputs/dt and complete camera/pose/landing gates.
+No independent game, hook or image run was started. Current-set aim coverage, live matching
+images and user acceptance remain pending; the charged-camera A140 dependency is unchanged.
