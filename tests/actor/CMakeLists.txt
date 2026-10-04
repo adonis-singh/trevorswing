@@ -97,6 +97,11 @@ target_include_directories(allocator_settings_source_portable PRIVATE ${PROJECT_
 target_compile_definitions(allocator_settings_source_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(allocator_settings_source_portable PRIVATE msm2port)
 add_test(NAME allocator_settings_source_portable COMMAND allocator_settings_source_portable)
+
+add_executable(ddl_source_oracle ddl_source_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(ddl_source_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(ddl_source_oracle PRIVATE msm2port)
+add_test(NAME ddl_source_oracle COMMAND ddl_source_oracle)
 add_executable(actor_uid_oracle actor_uid_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
 target_include_directories(actor_uid_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(actor_uid_oracle PRIVATE msm2port)
