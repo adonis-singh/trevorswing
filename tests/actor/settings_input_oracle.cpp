@@ -652,6 +652,100 @@ struct TlsfServices final : HeapEnv {
         if(callback!=tlsfSnapshotCallback)std::abort();SnapshotTlsfHeap(heap,out);
     }
 } tlsfServices;
+struct AllocationCall {
+    unsigned kind;Heap* heap;void* pointer;uint64_t bytes,alignment;const char* name;
+    std::array<uint8_t,0x100> prefix;
+    bool operator==(const AllocationCall&) const = default;
+};
+std::vector<AllocationCall> allocationCalls;
+Heap* allocatingHeap;
+bool actualAllocationBackend,allocationBackendFails,allocationPoolSucceeds,allocationMember;
+void* allocationResult;uint64_t allocationSizeValue;uint32_t allocationRandomValue;
+using ActualBackendAllocate=void*(MSABI*)(Heap*,uint64_t,const char*,uint64_t);
+using ActualBackendFree=void(MSABI*)(Heap*,void*);
+ActualBackendAllocate originalBackendAllocate;ActualBackendFree originalBackendFree;
+AllocationCall AllocationEvent(unsigned kind,Heap* heap,void* pointer,uint64_t bytes=0,uint64_t alignment=0,const char* name=nullptr) {
+    AllocationCall call{kind,heap,pointer,bytes,alignment,name,{}};
+    std::memcpy(call.prefix.data(),heap->b,call.prefix.size());return call;
+}
+void* MSABI NativeAllocationBackend(Heap*,uint64_t,const char*,uint64_t);
+void MSABI NativeFreeBackend(Heap*,void*);
+uint64_t MSABI NativeSizeBackend(Heap*,void*);
+bool MSABI NativeContainsBackend(Heap*,void*);
+struct AllocationServices final : HeapAllocationEnv {
+    void Lock(void* section) override {
+        auto* heap=reinterpret_cast<Heap*>(static_cast<uint8_t*>(section)-8);
+        allocationCalls.push_back(AllocationEvent(0,heap,section));
+    }
+    void Unlock(void* section) override {
+        auto* heap=reinterpret_cast<Heap*>(static_cast<uint8_t*>(section)-8);
+        allocationCalls.push_back(AllocationEvent(1,heap,section));
+    }
+    void* BackendAllocate(void* callback,Heap& heap,uint64_t bytes,const char* name,uint64_t alignment) override {
+        if(callback!=reinterpret_cast<void*>(&NativeAllocationBackend))std::abort();
+        allocationCalls.push_back(AllocationEvent(2,&heap,nullptr,bytes,alignment,name));
+        return actualAllocationBackend?AllocateTlsfHeap(heap,bytes,alignment):allocationBackendFails?nullptr:allocationResult;
+    }
+    void BackendFree(void* callback,Heap& heap,void* allocation) override {
+        if(callback!=reinterpret_cast<void*>(&NativeFreeBackend))std::abort();
+        allocationCalls.push_back(AllocationEvent(3,&heap,allocation));
+        if(actualAllocationBackend)FreeTlsfHeap(heap,allocation);
+    }
+    uint64_t BackendSize(void* callback,Heap& heap,void* allocation) override {
+        if(callback!=reinterpret_cast<void*>(&NativeSizeBackend))std::abort();
+        allocationCalls.push_back(AllocationEvent(4,&heap,allocation));
+        return actualAllocationBackend?ArenaSize(allocation):allocationSizeValue;
+    }
+    bool BackendContains(void* callback,Heap& heap,void* allocation) override {
+        if(callback!=reinterpret_cast<void*>(&NativeContainsBackend))std::abort();
+        allocationCalls.push_back(AllocationEvent(5,&heap,allocation));
+        return actualAllocationBackend?ContainsTlsfHeap(heap,allocation):allocationMember;
+    }
+    void* PoolAllocate(void* pool,uint64_t bytes) override {
+        allocationCalls.push_back(AllocationEvent(6,allocatingHeap,pool,bytes));
+        return allocationPoolSucceeds?allocationResult:nullptr;
+    }
+    bool PoolFree(void* pool,void* allocation) override {
+        allocationCalls.push_back(AllocationEvent(7,allocatingHeap,pool,reinterpret_cast<uintptr_t>(allocation)));
+        return allocationPoolSucceeds;
+    }
+    uint64_t PoolSize(void* pool,void* allocation) override {
+        allocationCalls.push_back(AllocationEvent(8,allocatingHeap,pool,reinterpret_cast<uintptr_t>(allocation)));
+        return allocationPoolSucceeds?allocationSizeValue:0;
+    }
+    uint32_t Random() override {
+        allocationCalls.push_back(AllocationEvent(9,allocatingHeap,nullptr));return allocationRandomValue;
+    }
+    void Pattern(void* allocation,uint64_t bytes) override {
+        allocationCalls.push_back(AllocationEvent(10,allocatingHeap,allocation,bytes));
+        std::memset(allocation,0x73,size_t(bytes));  //required3133850 service,not its claimed implementation
+    }
+    void Failure(Heap& heap,uint32_t flags) override {
+        allocationCalls.push_back(AllocationEvent(11,&heap,nullptr,flags));
+    }
+} allocationServices;
+void MSABI NativeAllocationLock(void* section) {allocationServices.Lock(section);}
+void MSABI NativeAllocationUnlock(void* section) {allocationServices.Unlock(section);}
+void* MSABI NativeAllocationBackend(Heap* heap,uint64_t bytes,const char* name,uint64_t alignment) {
+    allocationCalls.push_back(AllocationEvent(2,heap,nullptr,bytes,alignment,name));
+    return actualAllocationBackend?originalBackendAllocate(heap,bytes,name,alignment):allocationBackendFails?nullptr:allocationResult;
+}
+void MSABI NativeFreeBackend(Heap* heap,void* allocation) {
+    allocationCalls.push_back(AllocationEvent(3,heap,allocation));
+    if(actualAllocationBackend)originalBackendFree(heap,allocation);
+}
+uint64_t MSABI NativeSizeBackend(Heap* heap,void* allocation) {
+    return allocationServices.BackendSize(reinterpret_cast<void*>(&NativeSizeBackend),*heap,allocation);
+}
+bool MSABI NativeContainsBackend(Heap* heap,void* allocation) {
+    return allocationServices.BackendContains(reinterpret_cast<void*>(&NativeContainsBackend),*heap,allocation);
+}
+void* MSABI NativePoolAllocate(void* pool,uint64_t bytes) {return allocationServices.PoolAllocate(pool,bytes);}
+bool MSABI NativePoolFree(void* pool,void* allocation) {return allocationServices.PoolFree(pool,allocation);}
+uint64_t MSABI NativePoolSize(void* pool,void* allocation) {return allocationServices.PoolSize(pool,allocation);}
+uint32_t MSABI NativeAllocationRandom() {return allocationServices.Random();}
+void MSABI NativeAllocationPattern(void* allocation,uint64_t bytes) {allocationServices.Pattern(allocation,bytes);}
+void MSABI NativeAllocationFailure(Heap* heap,uint32_t flags) {allocationServices.Failure(*heap,flags);}
 uint64_t lexerCalls=0,stringCalls=0,numberCalls=0,checks=0,unitCalls=0,filterCalls=0;
 std::array<uint64_t,25> kinds{};
 
@@ -1217,6 +1311,9 @@ int main() {
     const auto nativeMapSetup=reinterpret_cast<MapSetupCall>(exe.at(0x3095330));
     const auto nativeMapSlot=reinterpret_cast<MapSlotCall>(exe.at(0x3093cf0));
     const auto nativeMapInsert=reinterpret_cast<MapInsertCall>(exe.at(0x3093350));
+    std::array<uint8_t,12> originalAllocateHeap,originalFreeHeap;
+    std::memcpy(originalAllocateHeap.data(),exe.at(0x312bd60),originalAllocateHeap.size());
+    std::memcpy(originalFreeHeap.data(),exe.at(0x312c2f0),originalFreeHeap.size());
     exe.patch_jump(0x312bd60,reinterpret_cast<void*>(&NativeMapAllocate));
     exe.patch_jump(0x312c2f0,reinterpret_cast<void*>(&NativeMapFree));
     HashMap map,mapSaved,mapExpected;
@@ -2403,6 +2500,134 @@ int main() {
         }
         if(!live.empty()) {std::puts("FAIL TLSF backend release coverage");return 1;}
     }
+    std::memcpy(exe.at(0x312bd60),originalAllocateHeap.data(),originalAllocateHeap.size());
+    std::memcpy(exe.at(0x312c2f0),originalFreeHeap.data(),originalFreeHeap.size());
+    unsigned allocationImports=0;
+    for(const auto& [name,address]:exe.iat) {
+        if(address==exe.base+0x529a6c8) {exe.set_import(name,reinterpret_cast<void*>(&NativeAllocationLock));++allocationImports;}
+        if(address==exe.base+0x529a6c0) {exe.set_import(name,reinterpret_cast<void*>(&NativeAllocationUnlock));++allocationImports;}
+    }
+    if(allocationImports!=2) {std::puts("FAIL native allocation lock imports");return 1;}
+    exe.patch_jump(0x3132850,reinterpret_cast<void*>(&NativePoolAllocate));
+    exe.patch_jump(0x31329a0,reinterpret_cast<void*>(&NativePoolFree));
+    exe.patch_jump(0x31322f0,reinterpret_cast<void*>(&NativePoolSize));
+    exe.patch_jump(0x307ec20,reinterpret_cast<void*>(&NativeAllocationRandom));
+    exe.patch_jump(0x3133850,reinterpret_cast<void*>(&NativeAllocationPattern));
+    exe.patch_jump(0x312c060,reinterpret_cast<void*>(&NativeAllocationFailure));
+    using AllocateHeapFn=void*(MSABI*)(Heap*,uint64_t,const char*,uint64_t);
+    using HeapSizeFn=uint64_t(MSABI*)(Heap*,void*);
+    using HeapContainsFn=bool(MSABI*)(Heap*,void*);
+    const auto nativeAllocateHeap=reinterpret_cast<AllocateHeapFn>(exe.at(0x312bd60));
+    const auto nativeFreeHeap=reinterpret_cast<BackendFreeFn>(exe.at(0x312c2f0));
+    const auto nativeHeapSize=reinterpret_cast<HeapSizeFn>(exe.at(0x312c640));
+    const auto nativeHeapContains=reinterpret_cast<HeapContainsFn>(exe.at(0x312ce60));
+    originalBackendAllocate=nativeBackendAllocate;originalBackendFree=nativeBackendFree;
+    alignas(8) std::array<uint8_t,0x80> allocationType;
+    std::memcpy(allocationType.data(),exe.at(0xa019d10),allocationType.size());
+    Write(allocationType.data()+0x18,reinterpret_cast<void*>(&NativeAllocationBackend));
+    Write(allocationType.data()+0x20,reinterpret_cast<void*>(&NativeFreeBackend));
+    Write(allocationType.data()+0x30,reinterpret_cast<void*>(&NativeContainsBackend));
+    Write(allocationType.data()+0x38,reinterpret_cast<void*>(&NativeSizeBackend));
+    const HeapAllocationState allocationState{exe.ref<uint8_t>(0xc1b1290),reinterpret_cast<const char*>(exe.at(0x837c6d0))};
+    uint64_t heapAllocationRoots=0,heapAllocationReleases=0,heapAllocationNulls=0,heapAllocationQueries=0,heapAllocationControlled=0;
+    constexpr uint32_t allocationFlags[]={0,0x40,0x2040,0x800,0x1000,0x1800,1,2,4,8,3,5,9,0x204b,0x1847,0x180f};
+    actualAllocationBackend=true;
+    for(unsigned c=0;c<1000;++c) {
+        Dirty(&heapFixture,sizeof heapFixture);Dirty(arenaBytes.data(),arenaBytes.size());
+        allocatingHeap=&heapFixture.heap;
+        void* memory=arenaBytes.data()+32+(c%4)*8;
+        InitializeTlsfHeap(*allocatingHeap,memory,0x10000,backingServices);
+        Write(allocatingHeap->b,allocationType.data());Write<uint64_t>(allocatingHeap->b+0x40,8);
+        Write<void*>(allocatingHeap->b+0x48,nullptr);Write<void*>(allocatingHeap->b+0x50,nullptr);
+        Write(allocatingHeap->b+0x64,allocationFlags[c%std::size(allocationFlags)]);
+        Write<int32_t>(allocatingHeap->b+0x60,c%7==0?4:1);
+        Write<uint32_t>(allocatingHeap->b+0xb0,0);Write<uint64_t>(allocatingHeap->b+0xc8,0);
+        allocationState.failed=uint8_t(Random());allocationRandomValue=uint32_t(Random());
+        std::vector<void*> live;
+        for(unsigned step=0;step<64;++step) {
+            const bool release=step>40 || step%3==2;
+            heapSaved=heapFixture;arenaSaved=arenaBytes;const uint8_t savedFailure=allocationState.failed;
+            allocationCalls.clear();
+            if(release) {
+                const size_t index=live.empty()?0:Random()%live.size();void* allocation=live.empty()?nullptr:live[index];
+                nativeFreeHeap(allocatingHeap,allocation);heapExpected=heapFixture;arenaExpected=arenaBytes;
+                const auto expectedCalls=allocationCalls;const uint8_t expectedFailure=allocationState.failed;
+                heapFixture=heapSaved;arenaBytes=arenaSaved;allocationState.failed=savedFailure;allocationCalls.clear();
+                FreeHeap(*allocatingHeap,allocation,allocationServices);checks+=3;
+                if(std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || arenaBytes!=arenaExpected ||
+                   allocationCalls!=expectedCalls || allocationState.failed!=expectedFailure) {
+                    std::printf("FAIL whole heap free%u/%u flags%x calls%zu/%zu heap+%zx arena+%zx\n",c,step,allocationFlags[c%16],
+                        allocationCalls.size(),expectedCalls.size(),Difference(reinterpret_cast<uint8_t*>(&heapFixture),reinterpret_cast<uint8_t*>(&heapExpected),sizeof heapFixture),
+                        Difference(arenaBytes.data(),arenaExpected.data(),arenaBytes.size()));return 1;
+                }
+                ++heapAllocationReleases;if(allocation)live.erase(live.begin()+index);
+            } else {
+                const uint64_t bytes=step%13==0?0:1+Random()%4096;
+                const uint64_t alignment=step%5==0?0:uint64_t(1)<<(3+Random()%6);
+                const char* name=step%7==0?nullptr:"Settings allocation";
+                void* expected=nativeAllocateHeap(allocatingHeap,bytes,name,alignment);
+                const uint64_t expectedSize=nativeHeapSize(allocatingHeap,expected);
+                heapExpected=heapFixture;arenaExpected=arenaBytes;const auto expectedCalls=allocationCalls;
+                const uint8_t expectedFailure=allocationState.failed;
+                heapFixture=heapSaved;arenaBytes=arenaSaved;allocationState.failed=savedFailure;allocationCalls.clear();
+                void* got=AllocateHeap(*allocatingHeap,bytes,name,alignment,allocationState,allocationServices);
+                const uint64_t gotSize=HeapAllocationSize(*allocatingHeap,got,allocationServices);checks+=5;
+                if(got!=expected || gotSize!=expectedSize || std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || arenaBytes!=arenaExpected ||
+                   allocationCalls!=expectedCalls || allocationState.failed!=expectedFailure) {
+                    std::printf("FAIL whole heap allocation%u/%u flags%x bytes%llu alignment%llu pointer%p/%p size%llu/%llu heap+%zx arena+%zx calls%zu/%zu\n",
+                        c,step,allocationFlags[c%16],(unsigned long long)bytes,(unsigned long long)alignment,got,expected,
+                        (unsigned long long)gotSize,(unsigned long long)expectedSize,
+                        Difference(reinterpret_cast<uint8_t*>(&heapFixture),reinterpret_cast<uint8_t*>(&heapExpected),sizeof heapFixture),
+                        Difference(arenaBytes.data(),arenaExpected.data(),arenaBytes.size()),allocationCalls.size(),expectedCalls.size());return 1;
+                }
+                ++heapAllocationRoots;++heapAllocationQueries;heapAllocationNulls+=!got;
+                if(got) {live.push_back(got);std::memset(got,uint8_t(step),std::min<uint64_t>(gotSize,128));}
+            }
+        }
+        if(!live.empty()) {std::puts("FAIL whole heap release coverage");return 1;}
+    }
+    std::array<Heap,2> routingHeaps,routingSaved,routingExpected;
+    actualAllocationBackend=false;allocationResult=arenaBytes.data()+512;allocationSizeValue=0x900;
+    for(unsigned c=0;c<20000;++c) {
+        Dirty(routingHeaps.data(),sizeof routingHeaps);Dirty(arenaBytes.data(),arenaBytes.size());
+        allocatingHeap=&routingHeaps[0];
+        for(auto& heap:routingHeaps) {
+            Write(heap.b,allocationType.data());Write<uint64_t>(heap.b+0x40,8);
+            Write<void*>(heap.b+0x48,c%5==0?arenaBytes.data()+16:nullptr);Write<void*>(heap.b+0x50,nullptr);
+            Write(heap.b+0x64,uint32_t((c%2?0x40:0)|(c%3?0x200:0)));
+            Write<uint64_t>(heap.b+0x58,(c/7)%3==0?0:0x2000);
+            Write(heap.b+0xb0,uint32_t(c%4));Write<uint64_t>(heap.b+0xc8,0);
+        }
+        if(c%7==0)Write(routingHeaps[0].b+0x50,&routingHeaps[1]);
+        allocationBackendFails=(c/4)%2;allocationPoolSucceeds=(c/11)%2;allocationMember=(c/13)%2;
+        void* allocation=c%17==0?nullptr:allocationResult;
+        const uint64_t bytes=c%19==0?0:64+(c%257);const char* name=c%23==0?nullptr:"Routed DDL";
+        const uint64_t alignment=c%13==0?0:16;
+        allocationState.failed=uint8_t(Random());const uint8_t savedFailure=allocationState.failed;
+        routingSaved=routingHeaps;arenaSaved=arenaBytes;allocationCalls.clear();uint64_t expected=0;
+        switch(c%4) {
+            case 0:expected=reinterpret_cast<uintptr_t>(nativeAllocateHeap(allocatingHeap,bytes,name,alignment));break;
+            case 1:nativeFreeHeap(allocatingHeap,allocation);break;
+            case 2:expected=nativeHeapSize(allocatingHeap,allocation);break;
+            default:expected=nativeHeapContains(allocatingHeap,allocation);break;
+        }
+        routingExpected=routingHeaps;arenaExpected=arenaBytes;const auto expectedCalls=allocationCalls;
+        const uint8_t expectedFailure=allocationState.failed;
+        routingHeaps=routingSaved;arenaBytes=arenaSaved;allocationState.failed=savedFailure;allocationCalls.clear();uint64_t got=0;
+        switch(c%4) {
+            case 0:got=reinterpret_cast<uintptr_t>(AllocateHeap(*allocatingHeap,bytes,name,alignment,allocationState,allocationServices));break;
+            case 1:FreeHeap(*allocatingHeap,allocation,allocationServices);break;
+            case 2:got=HeapAllocationSize(*allocatingHeap,allocation,allocationServices);break;
+            default:got=HeapContains(*allocatingHeap,allocation,allocationServices);break;
+        }
+        checks+=5;++heapAllocationControlled;
+        if(got!=expected || std::memcmp(routingHeaps.data(),routingExpected.data(),sizeof routingHeaps) || arenaBytes!=arenaExpected ||
+           allocationCalls!=expectedCalls || allocationState.failed!=expectedFailure) {
+            std::printf("FAIL whole heap routing%u operation%u return%llx/%llx calls%zu/%zu heaps+%zx\n",c,c%4,
+                (unsigned long long)got,(unsigned long long)expected,allocationCalls.size(),expectedCalls.size(),
+                Difference(reinterpret_cast<uint8_t*>(routingHeaps.data()),reinterpret_cast<uint8_t*>(routingExpected.data()),sizeof routingHeaps));return 1;
+        }
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -2479,4 +2704,7 @@ int main() {
         (unsigned long long)backendResets,(unsigned long long)backendDestroys,(unsigned long long)backendBackings,
         (unsigned long long)backendBackingFrees,(unsigned long long)backendSnapshots,(unsigned long long)backendSnapshotAliases,
         (unsigned long long)backendOperations,(unsigned long long)backendRecords);
+    std::printf("settings whole heap original: %llu allocations/%llu releases/%llu null returns/%llu real size queries/%llu child-pool-backend routing cases;whole heap+arena+guards+platform order0\n",
+        (unsigned long long)heapAllocationRoots,(unsigned long long)heapAllocationReleases,(unsigned long long)heapAllocationNulls,
+        (unsigned long long)heapAllocationQueries,(unsigned long long)heapAllocationControlled);
 }

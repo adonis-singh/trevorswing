@@ -106,4 +106,105 @@ void FreeTlsfHeap(Heap& heap,void* allocation) {
     RecordHeapFree(heap,ArenaSize(allocation));
     FreeArena(Read<void*>(heap.b+0xd8),allocation);
 }
+bool ContainsTlsfHeap(Heap& heap,void* allocation) {
+    const uint64_t pointer=reinterpret_cast<uintptr_t>(allocation),start=Read<uint64_t>(heap.b+0xe0);
+    return pointer>=start && pointer<start+Read<uint64_t>(heap.b+0xf0);
+}
+uint64_t HeapAllocationSize(Heap& heap,void* allocation,HeapAllocationEnv& env) {
+    if(!allocation)return 0;
+    const uint32_t flags=Read<uint32_t>(heap.b+0x64);
+    if(flags&0x800)allocation=reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(allocation)-0x100);
+    if(flags&0x40)env.Lock(heap.b+8);
+    uint64_t size=0;
+    Heap* child=Read<Heap*>(heap.b+0x50);
+    if(child) {
+        if(HeapContains(*child,allocation,env))size=HeapAllocationSize(*child,allocation,env);
+        else size=env.BackendSize(Read<void*>(Read<const uint8_t*>(heap.b)+0x38),heap,allocation);
+    } else {
+        void* pool=Read<void*>(heap.b+0x48);
+        if(pool)size=env.PoolSize(pool,allocation);
+        if(!size)size=env.BackendSize(Read<void*>(Read<const uint8_t*>(heap.b)+0x38),heap,allocation);
+    }
+    if(Read<uint32_t>(heap.b+0x64)&0x40)env.Unlock(heap.b+8);
+    if(Read<uint32_t>(heap.b+0x64)&0x800)size-=0x100;
+    if(Read<uint32_t>(heap.b+0x64)&0x1000)size-=0x100;
+    return size;
+}
+bool HeapContains(Heap& heap,void* allocation,HeapAllocationEnv& env) {
+    const uint32_t flags=Read<uint32_t>(heap.b+0x64);
+    if(flags&0x800)allocation=reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(allocation)-0x100);
+    if(flags&0x40)env.Lock(heap.b+8);
+    Heap* child=Read<Heap*>(heap.b+0x50);
+    //312ceee: native successful child/pool lookups return before the parent's unlock.
+    if(child) {if(HeapContains(*child,allocation,env))return true;}
+    else if(void* pool=Read<void*>(heap.b+0x48))if(env.PoolSize(pool,allocation))return true;
+    const bool result=env.BackendContains(Read<void*>(Read<const uint8_t*>(heap.b)+0x30),heap,allocation);
+    if(Read<uint32_t>(heap.b+0x64)&0x40)env.Unlock(heap.b+8);
+    return result;
+}
+void* AllocateHeap(Heap& heap,uint64_t bytes,const char* name,uint64_t alignment,
+                    const HeapAllocationState& state,HeapAllocationEnv& env) {
+    const uint32_t flags=Read<uint32_t>(heap.b+0x64);
+    if(!Read<void*>(heap.b) || !bytes)return nullptr;
+    if(!alignment)alignment=Read<uint64_t>(heap.b+0x40);
+    uint64_t actual=bytes;
+    if(flags&0x800)actual+=0x100;
+    if(flags&0x1000)actual+=0x100;
+    if(flags&0x40)env.Lock(heap.b+8);
+    void* allocation=nullptr;
+    if(actual<=Read<uint64_t>(heap.b+0x58)) {
+        if(Heap* child=Read<Heap*>(heap.b+0x50))allocation=AllocateHeap(*child,actual,name,alignment,state,env);
+        else if(void* pool=Read<void*>(heap.b+0x48))
+            allocation=env.PoolAllocate(pool,(actual-1+alignment)&~(alignment-1));
+    }
+    if(!allocation) {
+        allocation=env.BackendAllocate(Read<void*>(Read<const uint8_t*>(heap.b)+0x18),heap,actual,name,alignment);
+        if(!allocation)if(Heap* child=Read<Heap*>(heap.b+0x50))
+            if(actual>Read<uint64_t>(heap.b+0x58))allocation=AllocateHeap(*child,actual,name,alignment,state,env);
+    }
+    if(Read<uint32_t>(heap.b+0x64)&0x40)env.Unlock(heap.b+8);
+    if(!allocation) {
+        Write(heap.b+0xb0,Read<uint32_t>(heap.b+0xb0)+1);
+        Write(heap.b+0xb8,Read<uint64_t>(heap.b+0xb8)+bytes);
+        if(bytes>Read<uint64_t>(heap.b+0xc8)) {
+            Write(heap.b+0xc8,bytes);Write(heap.b+0xc0,name?name:state.unknownName);
+        }
+        if(!(flags&0x200)) {
+            state.failed=1;
+            if(Read<uint32_t>(heap.b+0xb0)==1)env.Failure(heap,0);
+        }
+        return nullptr;
+    }
+    if(Read<uint32_t>(heap.b+0x64)) {
+        if(Read<uint32_t>(heap.b+0x64)&0x800) {
+            std::memset(allocation,0xef,0x100);
+            allocation=reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(allocation)+0x100);
+        }
+        if(flags&0x100e) {
+            const uint64_t size=HeapAllocationSize(heap,allocation,env);
+            if(flags&8)std::memset(allocation,int(env.Random()),size_t(size));
+            else if(flags&4)env.Pattern(allocation,size);
+            else if(Read<int32_t>(heap.b+0x60)!=4 && (flags&2))std::memset(allocation,0,size_t(size));
+            if(Read<uint32_t>(heap.b+0x64)&0x1000)
+                std::memset(reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(allocation)+size),0xef,0x100);
+        }
+    }
+    return allocation;
+}
+void FreeHeap(Heap& heap,void* allocation,HeapAllocationEnv& env) {
+    if(!allocation)return;
+    const uint32_t flags=Read<uint32_t>(heap.b+0x64);
+    if(flags) {
+        if(flags&0x1000)HeapAllocationSize(heap,allocation,env);
+        if(Read<uint32_t>(heap.b+0x64)&1)std::memset(allocation,0xcd,size_t(HeapAllocationSize(heap,allocation,env)));
+        if(Read<uint32_t>(heap.b+0x64)&0x800)allocation=reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(allocation)-0x100);
+    }
+    if(Read<uint32_t>(heap.b+0x64)&0x40)env.Lock(heap.b+8);
+    bool freed=false;
+    if(Heap* child=Read<Heap*>(heap.b+0x50)) {
+        if(HeapContains(*child,allocation,env)) {FreeHeap(*child,allocation,env);freed=true;}
+    } else if(void* pool=Read<void*>(heap.b+0x48))freed=env.PoolFree(pool,allocation);
+    if(!freed)if(const uint8_t* type=Read<const uint8_t*>(heap.b))env.BackendFree(Read<void*>(type+0x20),heap,allocation);
+    if(Read<uint32_t>(heap.b+0x64)&0x40)env.Unlock(heap.b+8);
+}
 }  //namespace msm2::settings

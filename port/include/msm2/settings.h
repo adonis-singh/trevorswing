@@ -40,6 +40,22 @@ struct HeapBackingEnv : ArenaEnv {
                          uint64_t requested,const char* name) = 0;  //312bfa0;actual page/platform provider
     virtual void FreeBacking(uint32_t flags,void* memory) = 0;  //312c3e0
 };
+struct HeapAllocationState {uint8_t& failed;const char* unknownName;};  //c1b1290/[UNKNOWN] metadata
+struct HeapAllocationEnv {
+    virtual ~HeapAllocationEnv() = default;
+    virtual void Lock(void* section) = 0;  //3083150;actual recursive platform critical section
+    virtual void Unlock(void* section) = 0;  //3083340
+    virtual void* BackendAllocate(void* callback,Heap&,uint64_t bytes,const char* name,uint64_t alignment) = 0;
+    virtual void BackendFree(void* callback,Heap&,void* allocation) = 0;
+    virtual uint64_t BackendSize(void* callback,Heap&,void* allocation) = 0;
+    virtual bool BackendContains(void* callback,Heap&,void* allocation) = 0;
+    virtual void* PoolAllocate(void* pool,uint64_t bytes) = 0;  //3132850
+    virtual bool PoolFree(void* pool,void* allocation) = 0;  //31329a0
+    virtual uint64_t PoolSize(void* pool,void* allocation) = 0;  //31322f0
+    virtual uint32_t Random() = 0;  //307ec20
+    virtual void Pattern(void* allocation,uint64_t bytes) = 0;  //3133850
+    virtual void Failure(Heap&,uint32_t flags) = 0;  //312c060
+};
 struct Errors {
     virtual ~Errors() = default;
     [[noreturn]] virtual void Fatal(Reader&, const char* message) = 0;  // 3151b60
@@ -165,6 +181,12 @@ void RecordHeapAllocation(Heap&,void* allocation,uint64_t bytes,bool skipCount);
 void RecordHeapFree(Heap&,uint64_t bytes);  //312c170
 void* AllocateTlsfHeap(Heap&,uint64_t bytes,uint64_t alignment);  //3131210
 void FreeTlsfHeap(Heap&,void* allocation);  //3131260
+bool ContainsTlsfHeap(Heap&,void* allocation);  //31312a0;unsigned range,wrapped end
+void* AllocateHeap(Heap&,uint64_t bytes,const char* name,uint64_t alignment,
+                    const HeapAllocationState&,HeapAllocationEnv&);  //312bd60
+void FreeHeap(Heap&,void* allocation,HeapAllocationEnv&);  //312c2f0
+uint64_t HeapAllocationSize(Heap&,void* allocation,HeapAllocationEnv&);  //312c640
+bool HeapContains(Heap&,void* allocation,HeapAllocationEnv&);  //312ce60
 void ParseAssignment(Reader&,AssignmentEnv&);  //31525b0;literal/argument routing and retained parser restoration
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0
