@@ -169,6 +169,7 @@ MSABI void* s_alloc(int size) { return trackedAlloc(uint32_t(size)); }
 MSABI void s_free(void* p, int) { trackedFree(p); }
 MSABI void s_namedFree(void* p) { trackedFree(p); }
 MSABI void s_poolRemove(uint32_t* map, uint32_t) { map[0] = 0; }
+MSABI uint8_t s_clothSystemAvailable(void*) { return 1; }  // Controlled owned-system availability.
 // Single-threaded: the world's critical sections are no-ops.
 MSABI int s_initCs(void*, uint32_t) { return 1; }
 MSABI void s_cs(void*) {}
@@ -272,10 +273,12 @@ Mat rootAt(int f) {
 }
 
 // The exe's calls behind msm2::cloth::Rig.
+void* g_nativeSystem = nullptr;
 msm2::cloth::Calls exeCalls() {
   msm2::cloth::Calls c;
   c.worldCtor = [](void* w, const void* ci) { exe<void(MSABI*)(void*, const void*)>(kWorldCtor, w, ci); };
   c.setup = [](void* s, uint32_t h, void* m, void* container) {
+    g_nativeSystem = s;
     g_scratchUsed = 0;
     g_modelInstance = m;
     g_container = container;
@@ -311,6 +314,7 @@ struct Suit {
   std::vector<float> bind, joints, input;  // input: the joints before the frame's step
   const ClothTake* take;
   bool gravityCycles;
+  void* nativeSystem = nullptr;
   std::unique_ptr<msm2::cloth::Rig> rig;
   std::unique_ptr<RootWind> wind;
   Suit(const msm2::cloth::Calls& calls, const msm2::assets::Dat1& d, const std::vector<float>& bindJoints,
@@ -327,6 +331,7 @@ struct Suit {
     if (overrideConfig) config = *overrideConfig;
     rig = std::make_unique<msm2::cloth::Rig>(calls, d, joints.data(), joints.size() / 16,
                                           take ? takeRoot(0) : r0.data(), config);
+    if (cycles && calls.setup == exeCalls().setup) nativeSystem = g_nativeSystem;
     wind = std::make_unique<RootWind>(take ? takeRoot(0) : r0.data());
   }
   static std::array<float, 16> root(const Mat& m) {
@@ -335,6 +340,19 @@ struct Suit {
     return f;
   }
   const float* takeRoot(int f) const { return reinterpret_cast<const float*>(take->calls[f].pre_dump("minst").data()); }
+  void gravity(const msm2::Vec3& source, uint32_t joint, bool jointSpace) {
+    if (!nativeSystem) {
+      rig->setGravity(source, joint, jointSpace);
+      return;
+    }
+    // Actual reference setters, including original bitmap and simulation calls.
+    // System availability and the existing single-record map remain controlled.
+    ts::Oracle::get().exe.ref<void*>(0x9f57530) = nativeSystem;
+    if (jointSpace)
+      exe<void(MSABI*)(void*, uint32_t, const void*, uint32_t)>(0x2bdf650, nativeSystem, 0, &source, joint);
+    else
+      exe<void(MSABI*)(void*, uint32_t, const void*)>(0x2bdf5a0, nativeSystem, 0, &source);
+  }
   size_t step(int f) {
     if (!take) {
       std::copy(bind.begin(), bind.end(), joints.begin());
@@ -342,10 +360,10 @@ struct Suit {
       const std::array<float, 16> r = root(rootAt(f));
       if (gravityCycles) {
         switch ((f % 80) / 20) {
-          case 0: rig->setGravity({-0.f, -9.8f, -0.f}, 0xb11bab9, true); break;
-          case 1: rig->setGravity({-0.f, -9.8f, -0.f}, 0, false); break;
-          case 2: rig->setGravity({3, 0, -7}, 0, false); break;
-          case 3: rig->setGravity({0, 0, 9.8f}, 0xb11bab9, true); break;
+          case 0: gravity({-0.f, -9.8f, -0.f}, 0xb11bab9, true); break;
+          case 1: gravity({-0.f, -9.8f, -0.f}, 0, false); break;
+          case 2: gravity({3, 0, -7}, 0, false); break;
+          case 3: gravity({0, 0, 9.8f}, 0xb11bab9, true); break;
         }
       }
       if (wind) wind->apply(*rig, r.data(), 1.f / 60);
@@ -502,6 +520,7 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(kScratch, (const void*)&s_scratch);
   o.exe.patch_jump(kModelInstance, (const void*)&s_modelInstance);
   o.exe.patch_jump(kPoolFind, (const void*)&s_poolFind);
+  o.exe.patch_jump(0x2bfb8f0, (const void*)&s_clothSystemAvailable);
   o.exe.patch_jump(kPoolInsert, (const void*)&s_poolInsert);
   o.exe.patch_jump(kThreads, (const void*)&s_threads);
   o.exe.patch_jump(kStep, (const void*)&s_step);

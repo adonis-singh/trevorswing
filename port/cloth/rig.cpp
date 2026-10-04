@@ -166,19 +166,23 @@ void Rig::setGravity(const Vec3& source, uint32_t joint, bool enabled) {
     calls_.worldGravity(record_, &source);
     return;
   }
-  std::memcpy(record_ + 0xa4, &source, sizeof source);
-  std::memcpy(record_ + 0xb0, &joint, sizeof joint);
   record_[0xbb] |= 2;
-  uint8_t* bitset = system_.data() + kGravityRecords;
-  bitsetWords_[2][2] = 1ull << 63;
-  *reinterpret_cast<uint32_t*>(bitset + 0x1c) = 1;
-  *reinterpret_cast<uint32_t*>(bitset + 0x24) = 1;
+  std::memcpy(record_ + 0xb0, &joint, sizeof joint);
+  uint64_t head;
+  std::memcpy(&head, &source, 8);
+  std::memcpy(record_ + 0xa4, &head, 8);
+  uint32_t tail;
+  std::memcpy(&tail, reinterpret_cast<const uint8_t*>(&source) + 8, 4);
+  std::memcpy(record_ + 0xac, &tail, 4);
+  // 2bdf6d4/6db tracks record+c2 through the shared bitmap setter.
+  bitmap::Set(system_.data() + kGravityRecords, *reinterpret_cast<uint16_t*>(record_ + 0xc2));
 }
 
 void Rig::clearJointGravity() {
+  if (!(record_[0xbb] & 2)) return;
   record_[0xbb] &= uint8_t(~2);
-  bitsetWords_[2][2] = 0;
-  *reinterpret_cast<uint32_t*>(system_.data() + kGravityRecords + 0x1c) = 0;
+  // 2bdf5fa..2bdf61b clears tracking only when flag2 was present.
+  bitmap::Clear(system_.data() + kGravityRecords, *reinterpret_cast<uint16_t*>(record_ + 0xc2));
 }
 
 }  // namespace msm2::cloth
