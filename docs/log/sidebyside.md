@@ -8,6 +8,10 @@
   retains1126 render calls/64 Follow posts/71 owners, including probes. Render QPC
   precedes same-label Follow; view+30 is a proven consumed eye, not a proven final
   basis/main role. Native view-uniform writer is2c61a80 with separate R8/R9 sources.
+  Native bytes prove positive-projection R9 basis0..3f copied to b5 uniform0..3f;
+  context+650 separately supplies history+530. Current render_world does not record
+  that R9; main displayed pass/phase still need proof. Nine byte checks PASS in
+  msm2-harness/native-view-writer-proof.json, no new hook or image rerun.
   Keep current Follow reference labeled; no nearest-eye/frame-shift substitution or
   new render until the camera/physics evidence justifies it. Data: msm2-harness/
   daily-final-view-census.json and native-viewport-source.asm under shared scratch.
