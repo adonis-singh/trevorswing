@@ -68,6 +68,15 @@ void EntityRegionIndex(LiftCpu& cpu) {ff03890::f791610(cpu);}
 
 void WorldComponentQuery(LiftCpu& cpu) {ff03890::fc1ea30(cpu);}
 
+void EntityModelInfo(LiftCpu& cpu,uint64_t target) {
+    switch(liftCode(target)) {
+    case 0x4831d0:ff03890::f4831d0(cpu);return;
+    case 0xf33740:ff03890::ff33740(cpu);return;
+    case 0x1b849c0:ff03890::f1b849c0(cpu);return;
+    default:liftBadTarget(0x11093c1,liftCode(target));
+    }
+}
+
 void PopulationJob(LiftCpu& cpu,uint64_t routine) {
     switch(liftCode(routine)) {
     case 0xf02a30: ff02a30::lift_f02a30(cpu); return;

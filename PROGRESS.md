@@ -2941,3 +2941,5 @@ Whole globals/entries/GS TLS/heap/guards/ordered services0;20.632M combined0/pat
 Initial portc0/c8 layout error fixed in production; failed logs retained. Actual
 OS/CRT/fallback heap/profile/Actor startup remainsopen. settings-context-lifecycle;
 no live/Feel promotion.
+
+2026-10-04 08:35 — world-population: active1109390 +actualc1ea30 parent a03f94537 Linux/Windows+47/47PASS36.21s,direct+boot each100k/400k wholeCPU-state-stack-order0;168750 requiredmodel calls,6250 count/flag/vtable mutations each. Samepin full45heldtraffic45/0+engine225/0,all45SHAs retained. 126CPU/all43Slice routes;canonical query/native80atomic upgrades retained. Realmodel/pool/boot/Game producers remain required,no live/Feel. Evidence component-active-shared-suite.log,component-traffic/summary.json;docs/log/world-population.md.

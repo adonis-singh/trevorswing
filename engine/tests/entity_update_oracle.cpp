@@ -3059,12 +3059,71 @@ int worldComponentOracle() {
         (unsigned long long)absent,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
+// Installed entity vtables bind these existing model-info getters; compare every CPU lane and byte.
+int worldEntityModelOracle() {
+    constexpr uint32_t roots[]={0x4831d0,0xf33740,0x1b849c0};
+    constexpr size_t lengths[]={17,8,8};
+    std::array<std::vector<uint8_t>,3> original;
+    for(unsigned i=0;i<3;++i) {original[i].resize(lengths[i]);std::memcpy(original[i].data(),(void*)G(roots[i]),lengths[i]);}
+    alignas(16) std::array<uint8_t,0x1460> entity{};
+    alignas(16) std::array<uint8_t,4096> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+    std::mt19937_64 random(0x4831d0f33740ull);
+    auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
+    uint64_t checks=0,bad=0,nulls=0,upper=0,unaligned=0;
+    for(unsigned root=0;root<3;++root)for(unsigned trial=0;trial<100000;++trial) {
+        fill(entity);fill(stack);fill(entityInputCpu);
+        const auto owner=reinterpret_cast<uint64_t>(entity.data())+trial%8;
+        const uint64_t value=trial%7?random():0;
+        const unsigned offset=root==0?0x30:root==1?0x9c0:0x1430;
+        wr<uint64_t>(owner+offset,value);
+        const uint8_t flag=uint8_t(random());wr<uint8_t>(owner+0xc0,trial&1?flag|0x40:flag&~0x40);
+        entityInputCpu.g[1]=owner;entityInputCpu.g[4]=rsp;entityNativeTarget=G(roots[root]);
+        const auto beforeEntity=entity;const auto beforeStack=stack;
+        entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        const auto expectedCpu=entityOutputCpu;const auto expectedEntity=entity;const auto expectedStack=stack;
+        nulls+=expectedCpu.g[0]==0;upper+=uint32_t(expectedCpu.g[0]>>32)!=0;unaligned+=(owner&7)!=0;
+        entity=beforeEntity;stack=beforeStack;
+        std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
+        LiftCpu cpu=entityInputCpu;
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters r;
+        std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,r);
+        std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::EntityModelInfo(cpu,entityNativeTarget);
+#endif
+        const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),stateSame=entity==expectedEntity,stackSame=stack==expectedStack;
+        checks+=3;if((!cpuSame||!stateSame||!stackSame)&&bad++<8)
+            std::printf("entity model root%x trial%u CPU%d state%d stack%d\n",roots[root],trial,cpuSame,stateSame,stackSame);
+    }
+    for(unsigned i=0;i<3;++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
+    std::printf("%sentity model300000 cases/%llu null/%llu upper results/%llu unaligned owners/%llu wholeCPU+state+stack checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)nulls,(unsigned long long)upper,(unsigned long long)unaligned,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");
+    return bad?1:0;
+}
+
 // Native1109390 reads the model twice and scans its authored flags; no component is allocated here.
-int worldActiveComponentOracle(bool parent=false) {
+int worldActiveComponentOracle(bool parent=false,bool actualModel=false) {
     constexpr uint32_t roots[]={0x1109390,0xc1ea30,0xc1ea70,0x53eef0,0x975500};
     constexpr size_t lengths[]={152,52,58,5,176};
     std::array<std::vector<uint8_t>,5> original;
     for(unsigned i=0;i<5;++i) {original[i].resize(lengths[i]);std::memcpy(original[i].data(),(void*)G(roots[i]),lengths[i]);}
+    std::array<uint8_t,17> modelOriginal{};
+    std::array<uint8_t,0xd0> tableOriginal{};
+    if(actualModel) {
+        if(rd<uint64_t>(G(0x26cf240+0x78))!=G(0x4831d0)||rd<uint64_t>(G(0x26cf240+0xc8))!=G(0xc1ea70))return 2;
+        std::memcpy(modelOriginal.data(),(void*)G(0x4831d0),modelOriginal.size());
+        std::memcpy(tableOriginal.data(),(void*)G(0x26cf240),tableOriginal.size());
+    }
     struct alignas(16) Heap {
         std::array<uint8_t,0xc00> entity{};
         std::array<uint8_t,0xc0> fragment{};
@@ -3090,9 +3149,10 @@ int worldActiveComponentOracle(bool parent=false) {
     entityLeafTouch=reinterpret_cast<uint64_t>(heap.effect.data());
     entityLeafCountTag=firstGetter;entityLeafCountAt=entityLeafLinkAt=1;
     struct Service final:tse::traffic::TrafficServices {
-        std::vector<EntityLeafEvent> events;uint64_t queries=0;
+        std::vector<EntityLeafEvent> events;uint64_t queries=0,models=0;
         void call(LiftCpu& cpu,uint64_t target,bool import) final {
             const auto rva=liftCode(target);if(import)std::abort();
+            if(rva==0x4831d0) {++models;tse::traffic::EntityModelInfo(cpu,target);return;}
             if(rva==0x1109390) {
                 ++queries;
 #ifdef TSE_BOOT_WORLD_FRAME
@@ -3143,6 +3203,12 @@ int worldActiveComponentOracle(bool parent=false) {
         wr<uint64_t>(entity,table);wr<uint8_t>(entity+0x574,kind==0?0:uint8_t(random()|1));
         wr<uint64_t>(entity+0x560,kind==1?0:fragment);wr<uint64_t>(fragment+0xb0,kind==2?random()|1:0);
         wr<uint64_t>(table+0x78,G(firstGetter));wr<uint64_t>(changedTable+0x78,G(secondGetter));
+        if(actualModel) {
+            wr<uint64_t>(entity,G(0x26cf240));
+            wr<uint64_t>(table+0x78,G(0x4831d0));wr<uint64_t>(changedTable+0x78,G(0x4831d0));
+            wr<uint64_t>(entity+0x30,kind==3?0:secondModel);
+            wr<uint8_t>(entity+0xc0,trial%9?rd<uint8_t>(entity+0xc0)|0x40:rd<uint8_t>(entity+0xc0)&~0x40);
+        }
         wr<uint64_t>(table+0xc8,G(0xc1ea70));wr<uint64_t>(changedTable+0xc8,G(0xc1ea70));
         wr<uint8_t>(entity+0x28,5);wr<uint8_t>(entity+0x2f8,rd<uint8_t>(entity+0x2f8)|2);
         wr<uint64_t>(component,componentTable);wr<uint64_t>(componentTable+0xc8,G(trial&1?0x975500:0x53eef0));
@@ -3160,6 +3226,7 @@ int worldActiveComponentOracle(bool parent=false) {
         entityLeafCount=kind==13?flags+4*(count/2):kind==14?header+8:0;
         entityLeafCountWidth=kind==14?2:4;entityLeafNewCount=kind==14?uint16_t(trial%66):uint32_t(random())|1;
         entityLeafLink=kind==15?entity:0;entityLeafNewLink=changedTable;
+        if(actualModel)entityLeafCount=entityLeafLink=0;
         for(auto& lane:entityLeafVector)lane=uint32_t(random());
         entityInputCpu.g[1]=entity;entityInputCpu.g[2]=random()&0xffffffffffffff00ull;entityInputCpu.g[4]=rsp;
         entityLeafCalls=0;entityLeafEvents={};entityLeafCursor=reinterpret_cast<uint64_t>(entityLeafEvents.data());
@@ -3170,7 +3237,7 @@ int worldActiveComponentOracle(bool parent=false) {
         if(expectedCalls>2)return 2;
         nulls+=expectedCpu.g[0]==0;present+=expectedCpu.g[0]!=0;calls+=expectedCalls;
         countWrites+=expectedCalls&&kind==14;flagWrites+=expectedCalls&&kind==13;tableWrites+=expectedCalls&&kind==15;
-        if(parent&&expectedCalls) {getters+=!(trial&1)&&expectedCpu.g[0]!=0;readOnly+=(trial&1)&&expectedCpu.g[0]!=0;}
+        if(parent&&(expectedCalls||actualModel)) {getters+=!(trial&1)&&expectedCpu.g[0]!=0;readOnly+=(trial&1)&&expectedCpu.g[0]!=0;}
         heap=beforeHeap;stack=beforeStack;
         std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
         LiftCpu cpu=entityInputCpu;service.events.clear();
@@ -3192,7 +3259,12 @@ int worldActiveComponentOracle(bool parent=false) {
     }
     entityLeafCount=entityLeafLink=entityLeafReturns=0;
     for(unsigned i=0;i<5;++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
-    if(!calls||!nulls||!present||!countWrites||!flagWrites||!tableWrites||(parent&&(!getters||!readOnly||service.queries!=100000)))return 2;
+    if(actualModel&&(std::memcmp(modelOriginal.data(),(void*)G(0x4831d0),modelOriginal.size())||
+        std::memcmp(tableOriginal.data(),(void*)G(0x26cf240),tableOriginal.size())))return 2;
+    if(actualModel) {
+        if(!service.models||calls||!nulls||!present||(parent&&(!getters||!readOnly||service.queries!=100000)))return 2;
+        std::printf("actual model getter%llu calls;zero controlled model answers,original17B unchanged\n",(unsigned long long)service.models);
+    } else if(!calls||!nulls||!present||!countWrites||!flagWrites||!tableWrites||(parent&&(!getters||!readOnly||service.queries!=100000)))return 2;
     std::printf("%sactive component parent%d100000 cases/%llu getter calls/%llu null/%llu present/%llu count writes/%llu flag writes/%llu table writes/%llu positive value tails/%llu positive readonly tails/%llu wholeCPU+heap+stack+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
@@ -3442,9 +3514,12 @@ int main(int argc,char** argv) {
     const bool component=argc==3&&!std::strcmp(argv[2],"component");
     const bool activeComponent=argc==3&&!std::strcmp(argv[2],"component-active");
     const bool activeComponentParent=argc==3&&!std::strcmp(argv[2],"component-active-parent");
+    const bool entityModel=argc==3&&!std::strcmp(argv[2],"entity-model");
+    const bool componentModel=argc==3&&!std::strcmp(argv[2],"component-model");
+    const bool componentModelParent=argc==3&&!std::strcmp(argv[2],"component-model-parent");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -3472,6 +3547,8 @@ int main(int argc,char** argv) {
     if(enabled)return worldPopulationEntryOracle();
     if(component)return worldComponentOracle();
     if(activeComponent||activeComponentParent)return worldActiveComponentOracle(activeComponentParent);
+    if(entityModel)return worldEntityModelOracle();
+    if(componentModel||componentModelParent)return worldActiveComponentOracle(componentModelParent,true);
     if(handles||nativeWriters)return worldHandlesOracle(nativeWriters);
     if(resourceLookup||resourceParent)return worldResourceLookupOracle(resourceParent);
     entityNativeTarget=G(0xfed690);

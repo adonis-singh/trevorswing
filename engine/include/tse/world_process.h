@@ -94,7 +94,12 @@ void PopulationResourceList(LiftCpu& cpu,uint64_t target);
 // c6fd40/c67000 resolve/build native entity resource handles; encoded pools and handle services remain required.
 // 93b6e0 reads the constructed resource registry's three native chained hash tables and active slots.
 // c10830 resolves authored model keys through the native unsigned tree into A8 descriptor records.
+// 1109390 queries the native embedded type5 component, retaining both required model-vf78 calls.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
+
+// Native entity vf78 getters4831d0/f33740/1b849c0 from installed c1ea70 vtables (e.g.26cf240).
+// Existing canonical population bodies read live model fields; no model pointer/table is constructed.
+void EntityModelInfo(LiftCpu& cpu,uint64_t target);
 
 // Existing traced791610 selector; actual encoded model/entity pools are caller-owned.
 void EntityRegionIndex(LiftCpu& cpu);
