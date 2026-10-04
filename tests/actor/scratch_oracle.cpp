@@ -147,7 +147,7 @@ int main() {
             {0x2af35f0,0x38},{0x2af3660,0x39},{0x2af4490,0x4f},{0x3134020,0x6e},{0x3133f50,0x5e}};
         std::vector<std::vector<uint8_t>> source;
         for(auto root:originals)source.emplace_back(exe.at(root.rva),exe.at(root.rva)+root.bytes);
-        exe.patch_jump(0x30838d0,reinterpret_cast<void*>(&IsMainThread));
+        exe.patch_jump(0x30838d0,reinterpret_cast<void*>(static_cast<bool(MSABI*)()>(&IsMainThread)));
         exe.patch_jump(0x2a6c730,reinterpret_cast<void*>(&WorkerScratch));
         exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Diagnostic));
         exe.set_import("kernel32.dll!VirtualAlloc",reinterpret_cast<void*>(&AllocateVirtual));
