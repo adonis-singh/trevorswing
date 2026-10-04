@@ -1470,3 +1470,15 @@ and corrected run remain recorded separately.43 checked slices unchanged;
 other835 subtrees/source/event/metadata/heap/virtual services remain required.
 Evidence contact-response-receiver-{shared,checked}/{physics.log,build.json}.
 No full response replay/runtime/Feel promotion.
+
+### 2026-10-04 07:46 — metadata native-entry staging repair
+
+Firstddb09b403 metadata suite completed4PASS/2SEGFAULT, before an actual
+metadata verdict. Unpatchinga80f50 globally also exposed earlier controlled
+configuration callers, whose legal external-provider fixture is not an actual
+metadata-manager fixture. The native21-ins entry is now restored only when
+the direct deferred18 test starts, after the earlier controlled stages. The
+ported fullCPU API and actual deferred fixture are unchanged. Both syntax
+checks pass. A single pinned originalGDB fault audit is running; no native
+body, guard, count, threshold or numerical tolerance was altered. Initial
+failedsuite retained separately; corrected shared check follows publication.

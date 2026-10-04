@@ -1413,10 +1413,11 @@ int main(int argc,char** argv) {
     constexpr uint32_t roots[]={0x1047ef0,0x1049b30,0x2116df0,0x2116fc0,0x10485c0,0x1079b40,0x1034b90,
         0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80,0x1071d60,0x1071e10,0x104bc10,0x104c0b0,0x104bf30,0x1dbeee0,0x1dc1f50,0x1dbecb0,0x1dbefc0,0x1db9580,0x1dbed40,0x1dbedb0,0x1dc1eb0,0x1dc1de0,0x1dc3c60,0x98c610,0x1dbddb0,0x1dbce10,0x1dc33a0,0x1dbe8f0,0x97f9f0,0x1dbe4f0,0x966a80,0x1dc1d10,0x1dbc870,0x1dbfa30,0x1dbbff0,0xa31cf0,0x97e250,0x1dc3bc0,0x1dc3c10,0x1dbdec0,0x1dc2d40,0x1dc2ff0,0x20e8370,0x20e84f0,0x20e84a0};
     std::array<std::array<uint8_t,14>,std::size(roots)-4> leafBytes{};
+    std::array<uint8_t,14> metadataBytes{};std::memcpy(metadataBytes.data(),reinterpret_cast<void*>(base+0xa80f50),14);
     std::array<uint8_t,14> receiverBytes{};std::memcpy(receiverBytes.data(),reinterpret_cast<void*>(base+0x1dc2d40),14);
     std::array<uint8_t,14> curveBytes{};std::memcpy(curveBytes.data(),reinterpret_cast<void*>(base+0xa85280),14);
     for(unsigned i=0;i<leafBytes.size();++i)std::memcpy(leafBytes[i].data(),reinterpret_cast<void*>(base+roots[i+4]),14);
-    for(auto s:sites)if(s.target!=0xa80f50&&s.target!=0xa91950&&s.target!=0xa9b510&&s.target!=0x20e84f0&&s.target!=0xa859e0&&s.target!=0xa9ccc0&&s.target!=0xa31cf0&&s.target!=0x97e250&&s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x98c610&&s.target!=0x1dbddb0&&s.target!=0x1dbce10&&s.target!=0x966a80&&s.target!=0x1dc1d10&&s.target!=0x1dbe4f0&&s.target!=0x1dbe8f0&&s.target!=0x97f9f0&&s.target!=0x51226a4&&s.target!=0x51226d4&&s.target!=0x51226fc) {
+    for(auto s:sites)if(s.target!=0xa91950&&s.target!=0xa9b510&&s.target!=0x20e84f0&&s.target!=0xa859e0&&s.target!=0xa9ccc0&&s.target!=0xa31cf0&&s.target!=0x97e250&&s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x98c610&&s.target!=0x1dbddb0&&s.target!=0x1dbce10&&s.target!=0x966a80&&s.target!=0x1dc1d10&&s.target!=0x1dbe4f0&&s.target!=0x1dbe8f0&&s.target!=0x97f9f0&&s.target!=0x51226a4&&s.target!=0x51226d4&&s.target!=0x51226fc) {
         auto entry=s.target==0x33e90?&entityNativeReference:s.target==0x1dc2d40?&entityNativeResponseTailA:s.target==0x1dc2ff0?&entityNativeResponseTailB:&entityNativeCall;
         patch(base+bodyTarget(s.target),reinterpret_cast<uint64_t>(entry));
     }
@@ -1436,6 +1437,7 @@ int main(int argc,char** argv) {
         currentRoot=roots[kind];
         if(kind>=4&&i==0) {
             std::memcpy(reinterpret_cast<void*>(base+currentRoot),leafBytes[kind-4].data(),14);
+            if(currentRoot==0x20e84a0)std::memcpy(reinterpret_cast<void*>(base+0xa80f50),metadataBytes.data(),14);
             if(currentRoot==0x1dc1f50)std::memcpy(reinterpret_cast<void*>(base+0x1dc2d40),receiverBytes.data(),14);
             // The710 caller oracle controls source allocation; its159 direct-root proof is separate.
             if(currentRoot==0x1dbfa30)patch(base+0x1dbc870,reinterpret_cast<uint64_t>(&entityNativeCall));
