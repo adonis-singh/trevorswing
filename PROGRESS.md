@@ -2811,3 +2811,9 @@ driver/resource lifecycle and Game/current-set/SBS/Feel remain open. Evidence
 scratch/host-integration/dodge/initialize-summary.json and docs/log/host-integration.md.
 
 2026-10-04 07:50 — world-population: canonical bootreset+actual warmTLS free shared2cb7dfa17 Linux/Windows+33/33PASS20.77s,100k/600k wholeCPU-state-stack-TLS-order0,995863 allocator calls/69614 live allocator switches. Actual lifetime in4 application/list roots sharedb0220855a direct+boot each100k/600k0,35/35PASS24.47s;391901 actualfrees/25k resets/61899 nestedhelpers/62815 switches. Original bodies unchanged;heap/lookup/virtual services mandatory,coldinit explicitstop,no boot/live/Feel. Evidence population-reset-shared-suite.log and population-lifetime-shared-suite.log;docs/log/world-population.md.
+
+2026-10-04 07:56 — lead: actual TLSF arena793007be6 sharedabb380238 Linux/Windows+
+2/2PASS39.81s;each10k initialization cases+2k160-step retained chains,320k alloc/
+free calls,whole arena/guards/free-lists/user data0;19.397M total checks0/path.
+Original malformed aligned-size fixture crash retained/fixed,port unchanged.
+Real mode1 backend/platform/Actor producer remainsopen,no Feel. settings-arena.

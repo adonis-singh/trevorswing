@@ -1604,3 +1604,30 @@ controlled. Combined18,719,455 checks0/path. Actual installed mode1 backend is
 These bodies are now located; full allocator source is read. No live heap/Actor
 startup claim. Evidence settings-heap-init/{headcheck,checks}.log and shared
 LastTest.log; job ended. Array3150510 entire524lines now read, no port yet.
+
+2026-10-04 07:56 — Actual Settings mode1 TLSF arena
+
+793007be6 ports whole3136100 initialization,3136430 aligned allocation,
+3136300 free and3135cd0 size with actual3135790/3135830/3135a20/3135ac0 bin
+insertion/search/split/removal.25x32 retained bins,bit masks,ordered block tags,
+signed32 search rounding and coalescing match original; no generic allocator.
+Only diagnostic741160 is controlled, all native allocator bodies stay intact.
+
+Initial shared793 native/portable bothSEGFAULT in original3135a20. GDB shows
+its size header replaced with its own previous-block pointer. Fixture sent
+zero/oversize requests through alignment>8 despite the positive adjusted-size
+precondition (outer312bd60 rejects0). A zero split aliases those two fields.
+abb380238 only sets alignment8 for these malformed-size no-allocation probes;
+port/source/ordinary lifetime inputs unchanged. Failed logs+GDB retained;
+second GDB input breakpoint attempt preceded image mapping and did not observe
+its requested argument boundary. The causal corrected test is the evidence.
+
+Shared abb380238 Linux/Windows+nativeportable2/2PASS39.81s. Each10k dirty init
+cases/18174 diagnostics+2k retained160-step chains,320k allocation/free calls,
+whole arena/guards/free-lists/user data/returned pointers/sizes0. Native161703
+allocations/67001 failures/158297 frees; portable161532/66734/158468. Address-
+dependent alignments and conditional live-slot RNG consumption explain distinct
+path totals:19,396,861 native/19,396,519 portable comparisons0. Both variants
+compare original and port at the same retained addresses inside their process.
+No live heap/Actor claim; mode1 backend wrappers and real platform/registry/
+profiles/resources/components stillneeded. Logs settings-arena/{initial,recheck}.
