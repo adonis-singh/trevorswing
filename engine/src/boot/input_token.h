@@ -52,4 +52,7 @@ void initializeInputUserSid(InputTokenState&,InputTokenServices&);
 int32_t validInputSecurityDescriptor(uint64_t descriptor,uint32_t bytes);
 int32_t setInputSecurityDefaults(uint64_t object,uint64_t descriptor,uint32_t information,uint64_t token,
                                  InputObjectState&,InputObjectServices&);
+// Token ops+90/+a0:68290 returns the real intrusive head;68370 frees token payload only.
+uint64_t inputTokenKernelObjectList(uint64_t token);
+void destroyInputToken(uint64_t token,uint64_t actualTokenOps,InputObjectServices&);
 }

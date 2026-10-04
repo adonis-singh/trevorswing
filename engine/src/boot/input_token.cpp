@@ -235,4 +235,17 @@ int32_t setInputSecurityDefaults(uint64_t object,uint64_t descriptor,uint32_t in
     const auto result=mergeDescriptor(descriptor,read<uint64_t>(object,0x28),information,token,state,services);if(!result)return 0;
     call(services.free,read<uint64_t>(object,0x28));write(object,0x28,result);return 1;
 }
+uint64_t inputTokenKernelObjectList(uint64_t token){return token+0x48;}
+void destroyInputToken(uint64_t token,uint64_t ops,InputObjectServices& services){
+    if(read<uint64_t>(token,8)!=ops)throw std::logic_error("input token obj->ops == &token_ops");
+    call(services.free,read<uint64_t>(token,0x88));
+    for(const auto offset:{0x68u,0x78u}){
+        const auto head=token+offset;auto p=read<uint64_t>(head),next=read<uint64_t>(p);
+        while(p!=head){
+            const auto previous=read<uint64_t>(p,8);write(next,8,previous);write(previous,0,read<uint64_t>(p));
+            call(services.free,p);p=next;next=read<uint64_t>(next);
+        }
+    }
+    call(services.free,read<uint64_t>(token,0xa8));
+}
 }

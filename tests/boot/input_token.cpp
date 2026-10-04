@@ -126,7 +126,9 @@ int main(int argc,char** argv)try{
     if(security)for(auto root:{std::pair{"sd_is_valid",size_t(0x11a)},std::pair{"acl_is_valid",size_t(0x7b)},
         std::pair{"set_sd_defaults_from_token",size_t(0x4a)},std::pair{"set_sd_from_token_internal",size_t(0x5cf)},
         std::pair{"replace_security_labels",size_t(0x308)},std::pair{"token_get_default_dacl",size_t(8)},
-        std::pair{"token_get_owner",size_t(8)},std::pair{"token_get_primary_group",size_t(8)}})roots.push_back(root);
+        std::pair{"token_get_owner",size_t(8)},std::pair{"token_get_primary_group",size_t(8)},
+        std::pair{"token_get_kernel_obj_list",size_t(5)},std::pair{"free_kernel_objects",size_t(0x12e)},
+        std::pair{"unlink_named_object",size_t(0x4e)}})roots.push_back(root);
     std::vector<std::vector<uint8_t>> bodies;
     for(const auto& [name,size]:roots){auto* p=image.memory+image.symbol(name);bodies.emplace_back(p,p+size);}
     parseNative=reinterpret_cast<decltype(parseNative)>(dlsym(RTLD_DEFAULT,"__isoc23_strtoull"));
@@ -135,10 +137,11 @@ int main(int argc,char** argv)try{
     image.bind("getuid",&userId);image.bind("fopen",&openFile);image.bind("fread",&readFile);image.bind("fclose",&closeFile);
     image.bind("__isoc23_strtoull",&parse);image.bind("__errno_location",&errorNumber);image.bind("strerror",&errorString);
     image.bind("fprintf",&print);image.bind("__assert_fail",&assertion);
-    bindLeaf(image,"free_kernel_objects",reinterpret_cast<uint64_t>(&freeKernel));bindLeaf(image,"unlink_named_object",reinterpret_cast<uint64_t>(&unlinkName));
+    if(!security){bindLeaf(image,"free_kernel_objects",reinterpret_cast<uint64_t>(&freeKernel));bindLeaf(image,"unlink_named_object",reinterpret_cast<uint64_t>(&unlinkName));}
     if(!security){bindLeaf(image,"sd_is_valid",reinterpret_cast<uint64_t>(&validDescriptor));bindLeaf(image,"set_sd_defaults_from_token",reinterpret_cast<uint64_t>(&setDescriptor));}
     // Only actual native metadata pointers are relocated; token parents and destructor remain intact.
     write(base(),0xb6ae8,base()+0xb7c20);write(base(),0xb6b80,base()+0x68370);write(base(),0xb7dc0,reinterpret_cast<uint64_t>(stderr));
+    if(security)write(base(),0xb6b70,base()+0x68290);
     const auto coldSid=localSid();const auto coldLuid=luid();
     InputObjectStorage objectStorage;uint64_t coldCurrent=0;uint32_t coldError=0;InputTokenStorage tokenStorage;
     auto cold=tokenStorage.state(base()+0xb6ae0,objectStorage.objects(coldCurrent,coldError));
@@ -163,13 +166,23 @@ int main(int argc,char** argv)try{
     services.closeFile=[](auto f){return closeFile(reinterpret_cast<FILE*>(f));};services.parseUnsigned=parse;
     services.errorNumber=[](){return *errorNumber();};services.errorString=errorString;
     services.logError=[](auto fmt,auto msg){print(stderr,fmt,msg);};
+    InputObjectCleanupServices cleanup;
     if(security){
+        cleanup.kernelList=[](auto code,auto object){
+            if(code!=base()+0x68290)throw std::runtime_error("token actual kernel-list identity");return inputTokenKernelObjectList(object);
+        };
+        services.objects.freeKernelObjects=[&](auto p){freeInputKernelObjects(p,cleanup);};
+        services.objects.unlinkNamedObject=[&](auto p){unlinkInputNamedObject(p,cleanup);};
+        services.objects.destroy=[&](auto code,auto p){
+            if(code!=base()+0x68370)throw std::runtime_error("token actual destroy identity");destroyInputToken(p,base()+0xb6ae0,services.objects);
+        };
         services.validDescriptor=validInputSecurityDescriptor;
         services.setDescriptor=[&](auto object,auto descriptor,auto info,auto token){
             auto s=state();return setInputSecurityDefaults(object,descriptor,info,token,s.objects,services.objects);
         };
         const auto nativeValid=reinterpret_cast<int32_t(*)(uint64_t,uint32_t)>(image.memory+image.symbol("sd_is_valid"));
         const auto nativeSet=reinterpret_cast<int32_t(*)(uint64_t,uint64_t,uint32_t,uint64_t)>(image.memory+image.symbol("set_sd_defaults_from_token"));
+        const auto nativeKernelList=reinterpret_cast<uint64_t(*)(uint64_t)>(image.memory+image.symbol("token_get_kernel_obj_list"));
         std::signal(SIGSEGV,fault);std::mt19937_64 rng(0x688f03e530);uint64_t checks=0,bad=0,positives=0,zero=0,invalid=0,overflow=0,files=0;
         auto check=[&](bool value,const char* what){++checks;if(!value){++bad;if(bad<8)std::fprintf(stderr,"security trial%u mode%u %s\n",trial,mode,what);}};
         auto acl=[&](uint64_t p,uint32_t seed){
@@ -226,7 +239,10 @@ int main(int argc,char** argv)try{
                 if(sigsetjmp(escape,1)==0){
                     try{
                         auto s=state();
-                        if(mode==0)result=original?nativeValid(at(0xd000),bytes):validInputSecurityDescriptor(at(0xd000),bytes);
+                        if(mode==0){
+                            if(trial%211==0){if(original)destroy(at(0x1000));else destroyInputToken(at(0x1000),base()+0xb6ae0,services.objects);}
+                            else result=original?nativeValid(at(0xd000),bytes):validInputSecurityDescriptor(at(0xd000),bytes);
+                        }
                         else if(mode==1)result=original?nativeSet(at(0x1000),at(0xd000),information,token):
                             setInputSecurityDefaults(at(0x1000),at(0xd000),information,token,s.objects,services.objects);
                         else if(mode==2)result=original?label(at(0x1000),at(0x400)):assignInputTokenLabel(at(0x1000),at(0x400),s,services);
@@ -237,6 +253,7 @@ int main(int argc,char** argv)try{
                         }
                     }catch(const std::logic_error& e){
                         if(std::string(e.what()).find("sd_is_valid")!=std::string::npos){event(14,{0x2fb},"sd_is_valid( sd, sd_size )");escaped=0x2fb;}
+                        else if(std::string(e.what()).find("obj->ops")!=std::string::npos){event(14,{0x1e2},"obj->ops == &token_ops");escaped=0x1e2;}
                         else throw;
                     }
                 }
@@ -246,6 +263,8 @@ int main(int argc,char** argv)try{
             arena=initial;restore(g);const auto ported=run(false);
             check(result==ported,"return");check(escaped==expectedEscape,"fault");check(arena==expectedMemory,"whole arena");
             check(globals()==expectedGlobals,"globals");check(events==expectedEvents,"service state/order");
+            const auto query=trial%2?at(0x1000):uint64_t(-1);
+            check(nativeKernelList(query)==inputTokenKernelObjectList(query),"kernel getter");
             positives+=result!=0;zero+=result==0;invalid+=mode==0&&result==0;overflow+=expectedGlobals.error==0xc0000077;
             if(bad){
                 for(size_t k=0;k<std::min(events.size(),expectedEvents.size());++k)if(!(events[k]==expectedEvents[k])){
