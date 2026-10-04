@@ -30,3 +30,42 @@ hook sim_response 1828490
   pre regs
   pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   post regs
+
+# Ordinary contact104bc00->1dc1f50;1db8850 constructs manager through109e0+30.
+# Held discovery uses these actual inputs and missing-page fetches; no reaction replay claim.
+hook contact_response 1dc1f50
+  callers 104bc05-104bc06
+  when rcx == img+0x499e3e0
+  max_calls_per_frame 1
+  keep step_thread [teb+0x48]
+  pre regs
+  pre manager rcx 0x10a10
+  pre packet rdx 0xd0
+  pre manifold r8 0x100
+  pre flag rsp+0x28 1
+  pre teb teb 0x60
+  pre tls_index img+0x2e97518 4
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
+  pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x4000
+  pre clock img+0x3fa02a0 4
+  pre g2943c50 img+0x2943c50 2
+  pre g49aedf1 img+0x49aedf1 1
+  pre g499df10 img+0x499df10 8
+  pre g2943dd4 img+0x2943dd4 1
+  pre g2943dcc img+0x2943dcc 4
+  pre g2943de8 img+0x2943de8 4
+  post regs
+  post manager @rcx 0x10a10
+  post packet @rdx 0xd0
+  post manifold @r8 0x100
+  post teb teb 0x60
+  post tls_index img+0x2e97518 4
+  post tls_block [teb+0x58]+8*w[img+0x2e97518] 8
+  post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x4000
+  post clock img+0x3fa02a0 4
+  post g2943c50 img+0x2943c50 2
+  post g49aedf1 img+0x49aedf1 1
+  post g499df10 img+0x499df10 8
+  post g2943dd4 img+0x2943dd4 1
+  post g2943dcc img+0x2943dcc 4
+  post g2943de8 img+0x2943de8 4

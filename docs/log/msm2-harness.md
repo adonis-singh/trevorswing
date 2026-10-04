@@ -4,6 +4,10 @@
 
 - Current ten-owner Sol/xhigh scope: sole hooks/specs/game-capture writer; pinned
   validation and native Peter/Miles SBS. No domain port duplication or extra agents.
+- Next-natural ordinary contact1dc1f50 now has exact caller/manager gates and one
+  call/frame. PRE/POST manager68112B, packet208B/manifold256B, actual TEB96B/TLS16KiB
+  and seven separate globals match physics's bounded contract. Existing published
+  completion consumer supports native discovery only; no held contact/game yet.
 - Next-natural Run SendUpdate3678e20 now retains PRE packet438B/type2c8B/clock8B;
   player exit164fa10 retains direct PRE nativeTLS640B. Existing filters/caps unchanged,
   no retake or frozen-corpus mutation. Full MSM2 union57/2773 passes conflict validation.
@@ -46,6 +50,31 @@
 - Existing frozen mixed input/lifecycle evidence and Peter charged camera counterexample
   handed to host-integration; no matched reference/READY. Original raw/native return
   failures remain useful in dated sections below and ignored per-owner handoff.
+
+## 2026-10-04 04:05 — Bounded ordinary-contact inputs
+
+The existing simulator spec adds contact_response1dc1f50, restricted to return
+104bc05 and RCX=img+499e3e0, capped at one call/frame. It retains full400B contexts,
+PRE flagRSP28 and paired manager10a10/packetD0/manifold100, actualTEB60, selected
+TLS slot/block and seven exact root globals. Manager end49aedf0 is exclusive;
+adjacent49aedf1 is a separate byte, never included by widening the manager range.
+The held thread also joins the existing step_thread counter recorder set.
+
+Ten original instruction-byte checks prove the call, argument/stack layout and
+last109e0 descriptor/native+2a write. Five natural-driving specs combine to54
+distinct hooks without duplicate addresses or dump labels. A Wine fixture using
+the production recorder checks29 address expressions,25 entry/post/TEB/global
+addresses and the exact68112B read, adjacent sentinels, protected-page and null
+rejection. Evidence: scratch/msm2-harness/contact-spec/{check.json,production.log}.
+No hook C++ change, game take, pointer repair or frozen-corpus mutation.
+
+Physics's published e83df7d58 existing completion consumer accepts contact_response
+for native --missing/fetch/trace/serial discovery only. Indirect pages come from
+that path; no blanket heap capture or reaction-translation claim. Actual DWORD
+TLS index is retained beside the existing low16 selected-slot expression; a future
+capture must check upper16 availability rather than infer an alternate slot.
+One bounded hold is reserved for a future natural GTA contact, not another empty
+explosion take. Current Run14 remains pinned and continues independently.
 
 ## 2026-10-04 03:44 — Distinguish view inputs and retain pinned failures
 
