@@ -778,3 +778,43 @@ neither allocator-null INT3 nor live task creation is claimed. The vehicle bindi
 now has36 tested roots. World's transferred recipe/header edits are complete.
 Evidence driving/construction/factory/shared/{build.txt,state.log,ctest.log,
 traffic_22.log,traffic_23.log,traffic_24.log,verdict.json,source-check-final.log,status}.
+
+## 2026-10-04 05:40 — repaired driving inputs and newly reached task branches
+
+Harness confirmed ordinary vehicle-contact-inputs-1004 complete and frozen;
+the serializer failure applies only to its separate incomplete contact hold.
+Ordinary source has1,386 frames,413,545,596 recording bytes and4,398,744,072
+memory bytes with0 skipped regions. Inspected its nine-frame sheet: Trevor
+enters the Sultan, drives into the wall, exits upright and re-enters. All803
+AD child pointers/flags and753 outer exit TLS blocks are actual readable PRE
+inputs. TLS is0x640/1,600 bytes; an initial scratch audit used decimal640 and
+was corrected without changing capture data. Existing fetch_snapshot extracts
+297 late-memory pages0 unreadable; two native passes have0 missing pages.
+
+Pinned bb8a6e9106 baseline finishes all36 direct/actualboot routes:25,306 calls,
+89,460 port-native checks/6,224 failures, confined to ADpre and ExitDecision;
+79,702 original-record checks/122 failures remain. Six actual original calls
+extend only the existing frames/exit-decision trace unions. The already complete
+133ced0 seat lookup in driving.inc is exported unchanged; both affected trees
+import it, retiring their local copies. Its three existing function bodies keep
+exact hashes. No controller, task input, return or post-state is substituted.
+
+Development links only the two affected vehicle objects against that one pin.
+AD first2+remaining802 calls (one overlap)3216 port-native checks0; ExitDecision
+all753 calls3012/0 after tracing both contact paths at1402/1414. The first exit
+attempt retained e8ff72 in those two calls (4 failures). Portable affected objects
+run both complete boundaries through direct and actualboot:3,112 calls/12,448
+port-native checks0. Native original exit is recorded-exact1506/0 per route;
+AD802/803 calls are recorded-exact, first664 retains2 record differences.
+At that first PRE, task+120 isNULL, ped+1530 is c0ccbf0, and the vehicle dump
+based on task+120 is unreadable; initial vehicle state is therefore not recorded
+at call time. AApre55 and signals4 MoVE-state differences per route persist.
+No recorded whole-set, IK, seat placement, runtime lifecycle or Feel claim.
+
+Portable launcher initially placed its compiler define before an env wrapper,
+which rejected it before compilation. Only argument placement was corrected;
+failure log retained. A board update initially named1100 instead of1402 and
+counted overlapped AD calls as unique; actual logs and correction are preserved.
+Shared whole-set replay follows normal publication.
+Evidence driving/contact-1004/{pre-input-audit.json,first-vehicle-provenance.json,
+source.sha256,snapshot.log,verdict.json,body-audit.json,trace,dev,portable}.
