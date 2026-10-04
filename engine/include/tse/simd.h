@@ -25,6 +25,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <mutex>
+#include <type_traits>
 #include <utility>
 
 #if defined(__x86_64__) && !defined(TSE_SIMD_PORTABLE)
@@ -38,6 +40,19 @@ namespace tse::simd {
 
 // The streamer's full memory barrier (GTA 0x127987f); C++ keeps it portable across host architectures.
 inline void mfence() { std::atomic_thread_fence(std::memory_order_seq_cst); }
+// LOCK INC/DEC (GTA a91950): serialize the complete update, including packed
+// unaligned storage. One mutex across widths preserves overlapping updates.
+inline std::mutex& lockedScalarMutex() { static std::mutex mutex;return mutex; }
+template<class T>
+inline T lockedAdd(void* memory,T delta) {
+  static_assert(std::is_unsigned_v<T>);
+  std::lock_guard lock(lockedScalarMutex());
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+  T before;std::memcpy(&before,memory,sizeof before);
+  const T after=T(before+delta);std::memcpy(memory,&after,sizeof after);
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+  return before;
+}
 // GTA 0x1279890 flushes completed read buffers before their callback; portable hosts use coherent RAM.
 inline void clflush(const void* p) {
 #if TSE_SIMD_NATIVE

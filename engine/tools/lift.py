@@ -744,7 +744,7 @@ class Lifter:
             else:
                 E(f"simd::store_ss(reinterpret_cast<float*>(P({self.addr(i, d)})), {self.xreg(s)});")
             return
-        if m.startswith("lock "):  # translations run single-threaded
+        if m.startswith("lock "):
             m = m[5:]
         if m == "movsd":
             d, s = ops
@@ -1267,7 +1267,16 @@ class Lifter:
             (d,) = ops
             bits = d.size * 8
             expr = {"inc": "a + 1", "dec": "a - 1", "neg": "0 - a", "not": "~a"}[m]
-            E(f"{{ uint64_t a = {self.iread(i, d)}, r = ({expr}) & {MASK[bits]};")
+            locked = i.mnemonic.startswith("lock ") and m in ("inc", "dec")
+            if locked:
+                if d.type != x86.X86_OP_MEM:
+                    raise SystemExit(f"LOCK {m} requires memory at 0x{rva:x}")
+                delta = "1" if m == "inc" else MASK[bits]
+                before = (f"simd::lockedAdd<{UTYPE[bits]}>(reinterpret_cast<void*>(P({self.addr(i, d)}, {d.size})), "
+                          f"static_cast<{UTYPE[bits]}>({delta}))")
+            else:
+                before = self.iread(i, d)
+            E(f"{{ uint64_t a = {before}, r = ({expr}) & {MASK[bits]};")
             if m != "not":
                 E(f"  {self.flags_logic('r', bits)}")
                 if m == "neg":
@@ -1276,7 +1285,8 @@ class Lifter:
                     E(f"  of = r == (1ull << {bits - 1});")
                 else:
                     E(f"  of = a == (1ull << {bits - 1});")
-            E("  " + self.iwrite(i, d, "r"))
+            if not locked:
+                E("  " + self.iwrite(i, d, "r"))
             E("}")
             return
         if m in ("shl", "shr", "sar"):

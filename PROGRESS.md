@@ -2608,6 +2608,15 @@ registration retained. Actual first-registration schema232 entries and phases
 separate. No actual domain startup or boot return. Evidence
 data/scratch/engine-ambient/boot/startup-ordinary-shared.log.
 
+Canonical packed-key a9b510 sharedd4f4c0587 native+portable each100k roots/
+400k wholeCPU-stack-table-object checks0; five retained CTests PASS11.30s.
+Actual GUI physical-key source probe finishes with six matched Win32/X11
+events,three extra unpaired X11 releases retained. MSG clock preserves462..
+487ms queue delay and LastError; measured5090ms clock difference is evidence
+only, not a runtime conversion. Real posted-source/clock binding stillrequired,
+boot never returned. Evidence probe/key-clock-correspondence.json and
+boot/packed-key-shared.log.
+
 
 2026-10-04 06:18 — anim-blend: native tag fingerprint28f3a60 and binding lifecycle28d2b60 shared3b4373ef8 Linux/Windows+1/1PASS;100k tag sets+50k retained cases250000 checks0,25764 actual original clones/4330 allocation failures. Both new hero captures match128 tag sets and125 phase-only updates;3 binding-stage missing inputs remain rc1. Required registry/Ready/pool/insertion services and native actor-clock aging remain open for the owned Graph adapter. Live metadata1133Peter/1269Miles extents published atomically with actualab/a3 endpoint proof;frozenRun14 unchanged. No wholegraph/Feel promotion. docs/log/anim-blend.md.
 

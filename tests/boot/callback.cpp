@@ -174,10 +174,71 @@ static bool checkPackedKeys(const pe::Image& image) {
     std::printf("packed-key callback:100000 original roots/%u wholeCPU-stack-table-object checks/0; %u hits/%u null-empty-negative/%u output aliases\n",checks,hits,missing,aliases);
     return true;
 }
+// a91950 owns only its atomic count; stack aliases and every register remain caller-owned.
+static bool checkSoundRetain(const pe::Image& image) {
+    tse::boot::setExternalCallback(image.va(0xa91950),[](auto& registers){
+        LiftCpu cpu;std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+        tse::audio::retainSound({cpu.x,cpu.g});
+        std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+    });
+    std::mt19937_64 random(0xa91950);
+    alignas(16)std::array<uint8_t,160> object;
+    alignas(16)std::array<uint8_t,1024> stack;
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-128)+8;
+    unsigned checks=0,aliases=0;
+    {
+        site::Patch finish(image.va(0xa91954));
+        for(unsigned trial=0;trial<100000;++trial) {
+            for(auto& byte:object)byte=uint8_t(random());for(auto& byte:stack)byte=uint8_t(random());
+            site::Ctx input{},expected{};
+            for(auto& x:input.xmm)for(auto& word:x){const auto bits=uint32_t(random());std::memcpy(&word,&bits,4);}
+            for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;
+            input.gpr[site::RCX]=trial%2?reinterpret_cast<uint64_t>(object.data())+16+(trial%4):rsp+0x28+(trial%4)-0x50;
+            aliases+=trial%2==0;
+            const uint32_t count=trial%5==0?UINT32_MAX:trial%5==1?0x7fffffffu:uint32_t(random());
+            std::memcpy(reinterpret_cast<void*>(input.gpr[site::RCX]+0x50),&count,4);
+            for(unsigned retained=0;retained<3;++retained){
+                const auto beforeObject=object;const auto beforeStack=stack;
+                site::run(image.va(0xa91950),input,expected);
+                const auto wantedObject=object;const auto wantedStack=stack;
+                object=beforeObject;stack=beforeStack;
+                LiftCpu direct;std::memcpy(&direct,&input,sizeof direct);tse::audio::retainSound({direct.x,direct.g});checks+=3;
+                if(std::memcmp(&direct,&expected,sizeof direct)||object!=wantedObject||stack!=wantedStack)
+                    return std::fprintf(stderr,"sound retain direct trial%u retained%u\n",trial,retained),false;
+                object=beforeObject;stack=beforeStack;
+                tse::boot::CallbackRegisters actual;
+                std::memcpy(actual.xmm.data(),input.xmm,sizeof input.xmm);std::memcpy(actual.gpr.data(),input.gpr,sizeof input.gpr);
+                tse::boot::runCallback(rsp,image.va(0xa91950),actual);checks+=3;
+                if(std::memcmp(actual.xmm.data(),expected.xmm,sizeof expected.xmm)||std::memcmp(actual.gpr.data(),expected.gpr,sizeof expected.gpr)||
+                   object!=wantedObject||stack!=wantedStack)
+                    return std::fprintf(stderr,"sound retain hosted trial%u retained%u\n",trial,retained),false;
+            }
+        }
+    }
+    tse::boot::setExternalCallback(image.va(0xa91950),{});
+    for(auto& byte:object)byte=uint8_t(random());
+    const auto before=object;
+    auto concurrent=[&](bool original){
+        object=before;std::vector<std::thread> workers;
+        for(unsigned k=0;k<8;++k)workers.emplace_back([&]{
+            alignas(16)std::array<uint8_t,256> workerStack{};
+            LiftCpu cpu{};cpu.g[1]=reinterpret_cast<uint64_t>(object.data())+16;cpu.g[4]=reinterpret_cast<uint64_t>(workerStack.data())+232;
+            for(unsigned call=0;call<25000;++call){
+                if(original)reinterpret_cast<void(__attribute__((ms_abi)) *)(void*)>(image.va(0xa91950))(object.data()+16);
+                else tse::audio::retainSound({cpu.x,cpu.g});
+            }
+        });
+        for(auto& worker:workers)worker.join();return object;
+    };
+    const auto native=concurrent(true),portable=concurrent(false);++checks;
+    if(native!=portable)return std::fprintf(stderr,"sound retain concurrent count/guards\n"),false;
+    std::printf("sound retain:300000 original roots/%u direct+hosted wholeCPU-stack-object checks/0; %u caller-stack aliases; 8-worker/200000 native+ported atomic updates each\n",checks,aliases);
+    return true;
+}
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
     gd::load_images(argv[1]);const auto& image=gd::g_exe;
-    if(!checkAmbientMath(image)||!checkPackedKeys(image))return 1;
+    if(!checkAmbientMath(image)||!checkPackedKeys(image)||!checkSoundRetain(image))return 1;
     using Set=void(__attribute__((ms_abi)) *)(void*,float);
     using Within=uint8_t(__attribute__((ms_abi)) *)(void*,void*,float);
     using Point=void*(__attribute__((ms_abi)) *)(void*,void*,void*);

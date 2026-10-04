@@ -1025,3 +1025,32 @@ Domain membership handoff:c4f210 phases2/8,d90a30 phases2/4,d8c8c0 phases4/8,
 f64070 phase8,e1f230 phases2/4,f2f4a0 phase2,10478d0 phases2/8. Source-only
 callback RVAs/order schema, no init callback execution/snapshot runtime seed.
 Artifacts boot/startup-phase-schema.json and startup-phase-schema-cold.log.
+
+2026-10-04 07:10: packed-key a9b510 already canonical boot body; new original
+fixture published d4f4c0587 Linux/Windows, native+portable each100k roots/400k
+wholeCPU-stack-table-object checks0;20448 hits,35065 null/empty/negative edges,
+50000 table/output aliases. Five retained callback/buffered/audio/entity CTests
+PASS11.30s. ABI is RCX pointer-to-packed-table,RDX outputDWORD,R8d unsigned key;
+RAX remains output pointer. No copied body or physics scalar ABI substitute.
+Evidence boot/packed-key-shared.log.
+
+Actual GUI physical-key probe now finishes under reference gamescope WM after
+-mwindows removes competing conhost. Both native probe/owned-focus observer
+COMPLETE/rc0; outer gamescope teardown139 remains separate. Six key MSGs match
+six X11 events by type/rootpoint;three extra unpaired X11 releases retained,
+not silently paired. Three native mouse-move MSGs retained. Successful actual
+window Peeks preserve DEAD LastError, original48B padding/tail copied; native
+GetMessageTime equals MSG.time. Events were462..487ms old at retrieval. X11
+minusWin32 timestamp5090ms only in this capture; it is NOT a production offset
+or clock provider. Runtime posted source/clock conversion remain unbound; no
+boot retry/return. Artifacts probe/key-clock-correspondence.json +raw capture
+window-key-clock.out/key-clock-observer.out/key-clock-gui-unfiltered.launch.log.
+
+Physics requests canonical a91950 fullCPU retain helper. Exposed unchanged
+existing body through AmbientRegisters; actual offset+50, not guessed+8.
+Lifter LOCK INC/DEC now emits one portable mutex-serialized unsigned RMW,
+including unaligned storage, preserving existing flags from the prior value.
+Canonical1df37d0 recipe regenerated only its two lock leaves; source syntax
+PASS. Extended existing callback oracle300k retained roots/direct+hosted CPU,
+stack/object,overflow and caller-stack aliases, plus8-worker native/ported
+200k increments each. Shared numerical check pending; no atomic/boot claim yet.

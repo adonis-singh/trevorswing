@@ -238,6 +238,9 @@ void interpolateCurve(AmbientRegisters registers,AmbientMathServices* math) {
 void updateLinearRamp(AmbientRegisters registers) {
     runFullCpu(registers,fa31ea0::fa9ccc0);
 }
+void retainSound(AmbientRegisters registers) {
+    runFullCpu(registers,f1df37d0::fa91950);
+}
 
 uint64_t metadataObject(uint32_t managerRva, uint32_t hash, uint32_t type) {
     return fa97770::liftedObject(reinterpret_cast<const void*>(gtaAddr(managerRva)), hash, type);

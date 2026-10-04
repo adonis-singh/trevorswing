@@ -5545,10 +5545,9 @@ static void fa91960(Cpu& c) {
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // a91960: lock dec dword ptr [rcx + 0x50]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[1] + 0x50ull))), r = (a - 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[1] + 0x50ull), 4)), static_cast<uint32_t>(0xffffffffull)), r = (a - 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = a == (1ull << 31);
-      wr<uint32_t>((g[1] + 0x50ull), static_cast<uint32_t>(r));
     }
     // a91964: ret
     goto Lret;
@@ -5571,10 +5570,9 @@ static void fa91950(Cpu& c) {
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // a91950: lock inc dword ptr [rcx + 0x50]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[1] + 0x50ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[1] + 0x50ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[1] + 0x50ull), static_cast<uint32_t>(r));
     }
     // a91954: ret
     goto Lret;

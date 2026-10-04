@@ -125,6 +125,8 @@ struct AmbientMathServices {
 void interpolateCurve(AmbientRegisters registers,AmbientMathServices* math = nullptr);
 // a9ccc0 uses RCX retained ramp, XMM1 target and R8d time; no imported services.
 void updateLinearRamp(AmbientRegisters registers);
+// a91950: LOCK INC DWORD[RCX+50], preserving all registers and native entry RSP.
+void retainSound(AmbientRegisters registers);
 
 
 // 0x1df8970 audAmbientZone update: zone (0x1a0), time ms, listener position, rain (rules with flag 0xc = 4 do not
