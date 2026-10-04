@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
+#include "msm2/settings.h"
 
-namespace msm2::settings { struct HashMap; struct Reader; struct Errors; }
 namespace msm2::components {
 // ComponentPriusList: borrowed source +0, owned allocation +8, u16 count/+0x10
 // and allocation bytes/+0x12. Authored entries and allocated rows are 0x20 bytes.
@@ -27,4 +27,13 @@ struct ReferenceServices {
   virtual void FreeReference(void* reference) = 0;  // 0x2af3ee0.
 };
 void ReleaseReference(void* reference, ReferenceServices&);  // 0x29ba8f0, plain u32 decrement.
+struct RegistryState {
+  void* const* const& types; const int32_t& count; uint8_t& initialized;  // BAE4930/38/BAE4928.
+};
+struct RegistryServices : settings::MapEnv {
+  virtual bool BuildTypes() = 0;  // 0x29bfdf0, actual registered type graph.
+  virtual void* AllocatePermanent(uint64_t bytes,uint32_t alignment,const char* label) = 0;  // 0x2af4460.
+  virtual void DuplicateType(const char* previous,const char* current) = 0;  // 0x307e3b0.
+};
+bool InitializeRegistry(settings::HashMap&,const RegistryState&,settings::Reader&,RegistryServices&);  // 0x29bfcc0.
 }  // namespace msm2::components

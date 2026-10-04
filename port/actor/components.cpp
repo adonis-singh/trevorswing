@@ -1,5 +1,6 @@
 #include "msm2/components.h"
 #include "msm2/settings.h"
+#include <bit>
 #include <cstring>
 #include <vector>
 
@@ -86,5 +87,28 @@ void ReleaseReference(void* reference,ReferenceServices& services) {
   services.DeleteObject(Read<void*>(record),Read<void*>(record+0x10));
   Write<uint64_t>(record,0);Write<uint64_t>(record+0x10,0);
   services.FreeReference(reference);
+}
+bool InitializeRegistry(settings::HashMap& map,const RegistryState& state,
+                        settings::Reader& reader,RegistryServices& services) {
+  if(!state.count)return true;
+  if(!services.BuildTypes())return false;
+  const int32_t doubled=std::bit_cast<int32_t>(uint32_t(state.count)*2);
+  const uint64_t bytes=uint64_t(doubled<8?8:doubled)*8;
+  void* storage=services.AllocatePermanent(bytes,128,"ComponentRegistry");
+  if(!storage)return false;
+  settings::SetupMap(map,storage,bytes,4,reader,services);
+  uint32_t index=0;
+  while(std::bit_cast<int32_t>(index)<state.count) {
+    const auto* type=static_cast<const uint8_t*>(state.types[index]);
+    const uint32_t hash=settings::NameHash(Read<const char*>(type+0x60));
+    if(const void* slot=settings::FindMap(map,hash,reader,services)) {
+      const auto* current=static_cast<const uint8_t*>(state.types[index]);
+      const auto* previous=static_cast<const uint8_t*>(state.types[Read<uint32_t>(slot)]);
+      services.DuplicateType(Read<const char*>(previous+0x60),Read<const char*>(current+0x60));
+    } else if(void* inserted=settings::InsertMap(map,hash,reader,services))Write(inserted,index);
+    ++index;
+  }
+  state.initialized=1;
+  return true;
 }
 }  // namespace msm2::components
