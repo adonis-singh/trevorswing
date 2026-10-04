@@ -14,6 +14,19 @@
 #include "lights.h"
 
 namespace tse {
+Msm2ShadowPassGpu msm2ShadowPassGpu(std::span<const uint8_t> passes,uint32_t passIndex,uint32_t renderMode) {
+    constexpr size_t stride=0x280;
+    if(passes.empty()||passes.size()%stride||passes.size()/stride>255)
+        throw std::invalid_argument("MSM2 shadow pass requires placed graph passes");
+    const auto pass=passes.subspan(std::min(size_t(passIndex),passes.size()/stride-1)*stride,stride);
+    auto read=[&]<class T>(size_t offset) { T value;std::memcpy(&value,pass.data()+offset,sizeof(value));return value; };
+    const bool displaced=(read.template operator()<uint64_t>(0x38)&0xc0)!=0;
+    return {{{read.template operator()<uint64_t>(0x1a0),read.template operator()<uint64_t>(0x1d0),
+              read.template operator()<uint64_t>(0x1b8),0,uint64_t(displaced?0x23u:4u)<<32}},
+            read.template operator()<uint64_t>(renderMode==27?0x50:0x188),
+            uint32_t((read.template operator()<uint64_t>(0x20)>>32)&3),
+            displaced?read.template operator()<uint32_t>(0x44):0};
+}
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> projection) {
     const auto dimension=[](int32_t v) { return simd::cvtss_f32(simd::cvtsi32_ss(simd::setzero_ps(),v)); };
     return {std::bit_cast<uint32_t>(simd::div_ss(1.f,dimension(width))),

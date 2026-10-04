@@ -102,6 +102,16 @@ struct Msm2MaterialSettings {
 // Asset initialization (0x2ae5dc0), relevant ready-graph fields (0x2ae5160), and BRDF mask merge (0x2ae6f70).
 std::array<uint32_t, 24> msm2MaterialGpu(const msm2::assets::Material& asset, const Msm2MaterialSettings& settings);
 
+// Native material shadow pass 2ae8830(pass4), including 2ae8150/2ae7ef0/2ae80b0.
+// Each source is an actual placed 0x280-byte graph pass; program/state handles remain caller-owned identities.
+struct Msm2ShadowPassGpu {
+    std::array<uint64_t,5> pipeline; // exact 40-byte 2c64e90 packet, including stage mask/flags
+    uint64_t pixelState;
+    uint32_t resourceMask; // native t32/t33 writes, in that order; actual source views are required by the caller
+    uint32_t displacementBits;
+};
+Msm2ShadowPassGpu msm2ShadowPassGpu(std::span<const uint8_t> passes,uint32_t passIndex,uint32_t renderMode);
+
 using Msm2SceneObject = std::array<uint8_t, 320>;
 // 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.
 void msm2InitSceneObject(Msm2SceneObject& object, const Msm2Matrix& world);
