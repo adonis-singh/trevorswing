@@ -51,6 +51,7 @@ namespace {
 #include "lifted/vehicle_intelligence_init.inc"
 #include "lifted/population_lod.inc"
 #include "lifted/world_entity.inc"
+#include "lifted/population_tuning.inc"
 
 #include "lifted/dd2140.inc"
 #include "lifted/f7a350.inc"
@@ -83,6 +84,8 @@ void WorldEntityCallback(LiftCpu& cpu,uint64_t target) {
     }
 }
 
+
+void PopulationTuning(LiftCpu& cpu) {fd8cd20::lift_d8cd20(cpu);}
 
 void PopulationJob(LiftCpu& cpu,uint64_t routine) {
     switch(liftCode(routine)) {

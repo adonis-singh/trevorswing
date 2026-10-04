@@ -39,3 +39,12 @@ python3 engine/tools/lift.py d93a80 liftedPedLodResize 'rcx:ptr,rdx:u32->void' -
 # d8d160 scans the native encoded CPed pool every2000ms; no initializer or replacement registry.
 python3 engine/tools/lift.py d8d160 liftedPopulationPedCount '->rax' --rdata-global --rsp-arg \
   --export d8d160 > engine/src/traffic/lifted/population_count.inc
+
+# d8cd20 derives live spawn budgets from authored zone/density and existing quality interpolation.
+python3 engine/tools/lift.py d8cd20 liftedPopulationTuning '->void' --rdata-global --rsp-arg \
+  --export d8cd20 \
+  --call '13b9040=CallTrafficService(c,G(0x13b9040),{entry_rsp});' \
+  --call '13d37b0=CallTrafficService(c,G(0x13d37b0),{entry_rsp});' \
+  --call '1332470=CallTrafficService(c,G(0x1332470),{entry_rsp});' \
+  --call 'c3ed60=CallTrafficService(c,G(0xc3ed60),{entry_rsp});' \
+  --icall '51226fc=CallTrafficService(c,G(0x51226fc),{entry_rsp},true);' > engine/src/traffic/lifted/population_tuning.inc

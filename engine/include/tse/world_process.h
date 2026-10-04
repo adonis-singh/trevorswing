@@ -46,6 +46,10 @@ void RegisterEntityCallback(LiftCpu& cpu);
 // Requires the initialized pool; cached calls retain its native clock/return/register behavior.
 void PopulationPedCount(LiftCpu& cpu);
 
+// d8cd20: live zone/density/quality spawn budgets4352900..08. Existing interpolation/getter,
+// model/player queries and sqrt import require TrafficServiceScope; no resident state is initialized.
+void PopulationTuning(LiftCpu& cpu);
+
 // All12 native c7f entity registry callbacks registered by CGameWorld c4f210. Domain/reference
 // calls and virtual queries/tails require TrafficServiceScope with actual entity/context/stack inputs.
 void WorldEntityCallback(LiftCpu& cpu,uint64_t target);
