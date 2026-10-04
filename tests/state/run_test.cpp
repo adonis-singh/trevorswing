@@ -18,6 +18,7 @@
 
 #include "msm2/state_run.h"
 #include "msm2/state_jump_land.h"
+#include "tse/simd.h"
 #include "tree.h"
 
 using namespace msm2;
@@ -550,11 +551,29 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
     arg(init->dump(0, "dir").has_value(), u.startDir != nullptr, "update start dir");
     if (u.startDir) argv(init->pre_dump("dir"), *u.startDir, "update start dir");
     const Message m = message();
-    if (!kid("rn_sendupd")) return;
+    const st::Node* send = kid("rn_sendupd");
+    if (!send) return;
     member(m, 0x3cb31d7d, u.yaw), member(m, 0x3ecc7218, u.pitch), member(m, 0x8011f4c8, u.gait);
     if (u.hasF1e8) member(m, 0xc9a08f92, u.f1e8);
     member(m, 0xbcb74ebf, u.direction);
     arg(m.size(), u.hasF1e8 ? 5 : 4, "update members");
+    const auto packet = opt_dump(*send, "packet"), type = opt_dump(*send, "type");
+    if (!packet || packet->size() < 0x438 || !type || type->size() < 0x1c2) {
+      fail("recording lacks update packet/type inputs");
+      return;
+    }
+    // 0x3678e20 timestamps the driver only after the native unsigned serialized-size gate succeeds.
+    const uint32_t size = uint32_t((*type)[0x1c1]) + st::load<uint32_t>(*packet, 0x434);
+    if (size > 0x7d) return;
+    const auto clock = opt_dump(*send, "clock");
+    if (!clock || clock->size() < 8 || !driver) {
+      fail("recording lacks update timestamp input");
+      return;
+    }
+    arg(send->pre_regs().rcx, on.pre_regs().rcx, "update driver address");
+    float timestamp;
+    tse::simd::store_ss(&timestamp, tse::simd::cvtpd_ps(tse::simd::set_sd(st::load<double>(*clock))));
+    std::memcpy(driver->base100 + 8, &timestamp, sizeof timestamp);
   }
 
   // RunGroundEnv
@@ -1067,6 +1086,7 @@ int main(int argc, char** argv) {
       Mover mv(on.pre_dump("mover"));
       Replay env(on, chk, rec.image_base, true);
       env.mover = mv.b;
+      env.driver = &d;
       const FrameIn fin(on);
       RunFrame(d, on.pre_regs().xmm_f(1), mv.m(), fin.in, env);
       if (!env.done()) return false;
@@ -1079,6 +1099,7 @@ int main(int argc, char** argv) {
       Mover mv(on.pre_dump("mover"));
       Replay env(on, chk, rec.image_base, true);
       env.mover = mv.b;
+      env.driver = &d;
       const bool got = RunTransitions(d, env);
       if (!env.done()) return false;
       chk.eq_u32(got, uint8_t(on.post_regs().rax), "transitions result", on.frame);
