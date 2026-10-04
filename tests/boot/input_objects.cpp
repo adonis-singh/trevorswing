@@ -219,8 +219,8 @@ int main(int argc,char** argv)try{
     check(coldShared.blocks[0]==reinterpret_cast<uint64_t>(coldShared.blocks.data())&&coldShared.blocks[1]==coldShared.blocks[0]);
     check(coldShared.freeBlocks[0]==reinterpret_cast<uint64_t>(coldShared.freeBlocks.data())&&coldShared.freeBlocks[1]==coldShared.freeBlocks[0]&&coldShared.nextId==0);
     InputObjectTypes definitions;
-    const uint64_t opsAddresses[]={0xb5340,0xb67e0,0xb6ba0,0xb6c60,0xb4680,0xb3ae0,0xb3de0,0xb3fc0};
-    for(unsigned i=0;i<8;++i){
+    const uint64_t opsAddresses[]={0xb5340,0xb67e0,0xb6ba0,0xb6c60,0xb4680,0xb3ae0,0xb3de0,0xb3fc0,0xb4140,0xb2340};
+    for(unsigned i=0;i<10;++i){
         const auto owned=definitions.ops(InputObjectKind(i));const auto installed=base()+opsAddresses[i];
         for(unsigned word=0;word<21;++word)if(word!=1)check(read<uint64_t>(owned,word*8)==read<uint64_t>(installed,word*8));
         const auto expectedType=base()+read<uint64_t>(installed,8),actualType=read<uint64_t>(owned,8);
@@ -228,7 +228,7 @@ int main(int argc,char** argv)try{
         const auto nameBytes=read<uint32_t>(expectedType,8);
         check(nameBytes==0||std::memcmp(reinterpret_cast<void*>(base()+read<uint64_t>(expectedType)),reinterpret_cast<void*>(read<uint64_t>(actualType)),nameBytes)==0);
     }
-    for(unsigned i=5;i<8;++i)check(read<uint64_t>(definitions.ops(InputObjectKind(i)),8)==read<uint64_t>(definitions.ops(InputObjectKind::Window),8));
+    for(unsigned i=5;i<10;++i)check(read<uint64_t>(definitions.ops(InputObjectKind(i)),8)==read<uint64_t>(definitions.ops(InputObjectKind::Window),8));
     std::printf("input_objects trials%u sessions%llu existing%llu checks%llu mismatches%llu allocations%llu destructors%llu reuse%llu growth%llu failures%llu\n",trials,
         (unsigned long long)sessions,(unsigned long long)existing,
         (unsigned long long)checks,(unsigned long long)bad,(unsigned long long)allocations,(unsigned long long)destructions,
