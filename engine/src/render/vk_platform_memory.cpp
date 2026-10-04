@@ -79,6 +79,10 @@ struct PlatformMemory::Impl {
 PlatformMemory::PlatformMemory():impl_(std::make_unique<Impl>()){}
 PlatformMemory::~PlatformMemory()=default;
 uint64_t PlatformMemory::pageSize() const{return impl_->page;}
+std::optional<uint64_t> PlatformMemory::reservationBytes(const void* base) const {
+    std::lock_guard lock(impl_->mutex);const auto it=impl_->owned.find(reinterpret_cast<uintptr_t>(base));
+    return it==impl_->owned.end()?std::nullopt:std::optional<uint64_t>(it->second);
+}
 MemoryReservation PlatformMemory::reserve(uint64_t bytes,MemoryAccess access) {
     std::lock_guard lock(impl_->mutex);uint64_t rounded;
     if(!impl_->round(bytes,rounded))return {nullptr,0,invalid()};

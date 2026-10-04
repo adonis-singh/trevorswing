@@ -3,6 +3,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <system_error>
 
 namespace tse {
@@ -15,6 +16,9 @@ public:
     PlatformMemory(const PlatformMemory&)=delete;
     PlatformMemory& operator=(const PlatformMemory&)=delete;
     uint64_t pageSize() const;
+    // Actual rounded extent of an owned original base; foreign/interior/released
+    // addresses are absent. Native VirtualFree(base,0,MEM_DECOMMIT) uses this.
+    std::optional<uint64_t> reservationBytes(const void* base) const;
     // Reserve rounds bytes up to host pages and grants no access. WriteCombine
     // fails explicitly on hosts without that memory protection.
     MemoryReservation reserve(uint64_t bytes,MemoryAccess=MemoryAccess::ReadWrite);

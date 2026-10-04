@@ -69,6 +69,8 @@ int main() {
     require(memory.reserve(0).error&&memory.reserve(UINT64_MAX).error,"invalid extent reserved");checks+=3;
     const auto reservation=memory.reserve(page*4-1);require(reservation.address&&!reservation.error&&reservation.bytes==page*4,"real reservation/rounding failed");
     auto* p=static_cast<uint8_t*>(reservation.address);
+    require(memory.reservationBytes(p)==reservation.bytes&&!memory.reservationBytes(p+1)&&
+            !memory.reservationBytes(p+page)&&!memory.reservationBytes(nullptr),"owned whole-reservation query differs");checks+=4;
     require(!accessible(p,false)&&!accessible(p+page*3,false),"reserved pages accessible");checks+=3;
     require(!memory.commit(p,page*2),"first commit failed");
     for(uint64_t i=0;i<page*2;++i){require(p[i]==0,"fresh committed page not zero");p[i]=uint8_t(i*17+3);++checks;}
@@ -84,12 +86,14 @@ int main() {
     for(uint64_t i=0;i<page;++i){require(p[page+i]==0,"recommitted page did not return zero");++checks;}
     require(memory.decommit(p+1,page)&&memory.commit(p+page*4,1)&&memory.release(p+page),"invalid owner/range accepted");checks+=3;
     PlatformMemory other;require(other.commit(p,page)&&other.release(p),"foreign owner accepted");checks+=2;
+    require(!other.reservationBytes(p)&&memory.reservationBytes(p)==reservation.bytes,"foreign query or retained extent differs");checks+=2;
 #if !defined(_WIN32)
     require(memory.reserve(page,MemoryAccess::WriteCombine).error==std::errc::operation_not_supported&&
             memory.commit(p,page,MemoryAccess::WriteCombine)==std::errc::operation_not_supported&&p[0]==3,
             "write-combine silently replaced");++checks;
 #endif
     require(!memory.release(p)&&!accessible(p,false)&&memory.release(p)&&!memory.release(nullptr),"release/lifetime gates differ");checks+=4;
+    require(!memory.reservationBytes(p),"released reservation query still present");++checks;
     void* ended;
     {PlatformMemory scoped;auto block=scoped.reserve(page);ended=block.address;require(ended&&!block.error&&!scoped.commit(ended,page),"scoped backing failed");}
     require(!accessible(ended,false),"owned backing outlived owner");++checks;
