@@ -10,6 +10,28 @@ void* BufferDescription(void* output,const void* resourceDescription);  //2c52af
 void* BufferResourceDescription(void* output,const void* bufferDescription);  //2cb0410
 void* HeapProperties(void* output,const uint32_t* actualHeapType);  //2cb01c0
 uint32_t BufferHeapType(uint32_t actualUsage);  //2cb09c0
+struct BufferRealizationServices {
+    virtual ~BufferRealizationServices()=default;
+    virtual void* GpuDevice()=0;  //3175fe0, actual owned device context
+    virtual void* AllocateGpu(void* device,std::span<const uint8_t,20> heap,uint32_t flags,
+                              std::span<const uint8_t,56> description,uint32_t state,
+                              const void* clear,int32_t kind,uint32_t userFlags)=0;  //31d26a0
+    virtual int32_t Map(void* resource,uint32_t subresource,const void* range,void** output)=0;  //resource vf8
+    virtual int32_t QueryResidencyDevice(void* graphics,void** output)=0;  //graphics+188 QueryInterface81216a0
+    virtual int32_t ResidencyPriority(void* device,void* pageable,uint32_t priority)=0;  //device vf46
+    virtual void LogResidencyFailure(int32_t result)=0;  //3175fd0 -> logger vf9
+    virtual void NotifyDeviceFailure(int32_t result)=0;  //3175f20 -> vf49
+    virtual void ReleaseResidencyDevice(void* device)=0;  //device vf2
+    virtual void RegisterGpu(void* device,void* allocation,void* owner)=0;  //31e12d0
+    virtual void UpdateGpu(void* device,void* allocation)=0;  //31dcb50
+    virtual void CopyInitialResource(void* graphics,void* object,void* upload)=0;  //graphics+288 ->2cd9800
+};
+void RealizeBufferObject(void* resourceInterface,BufferRealizationServices&);  //2cd0b70
+struct BufferReferenceServices {
+    virtual ~BufferReferenceServices()=default;
+    virtual void Destroy(void* object,uint32_t flags)=0;  //actual object vf11
+};
+uint32_t ReleaseBufferObject(void* object,BufferReferenceServices&);  //28f5380
 struct BufferObjectTypes {
     void* deviceChild;void* resource;void* buffer;void* resourceInterface;void* bufferInterface;
 };  //Installed vtable metadata, not executable function pointers.

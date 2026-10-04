@@ -1,6 +1,7 @@
 #include "msm2/gpu_resources.h"
 #include <cstring>
 #include <array>
+#include <atomic>
 
 namespace msm2::gpu {
 namespace {
@@ -67,6 +68,62 @@ void* HeapProperties(void* output,const uint32_t* type){
     Write(out,actual);Write<uint64_t>(out+4,0);Write<uint32_t>(out+0xc,1);Write<uint32_t>(out+0x10,1);return output;
 }
 uint32_t BufferHeapType(uint32_t usage){return ((usage&0x20000)|0x10000)>>16;}
+void RealizeBufferObject(void* resourceInterface,BufferRealizationServices& services){
+    auto* interface=static_cast<uint8_t*>(resourceInterface);
+    const uint32_t heapType=BufferHeapType(Read<uint32_t>(interface+0x84));
+    const uint32_t bindFlags=Read<uint32_t>(interface+0x80);
+    uint32_t state=0;int32_t kind;
+    if(bindFlags&0x4000000){state=0x400000;kind=5;}
+    else{
+        if(Read<uint32_t>(interface+0x84)&0x20000)kind=4;
+        else if(bindFlags&0x80)kind=2;
+        else if(bindFlags&8)kind=3;
+        else if(bindFlags&7)kind=0;
+        else kind=6;
+        if(heapType==3)state=0x400;
+        else if((bindFlags&0x80)&&!Read<void*>(interface+0x28))state=8;
+    }
+    void* const initialUpload=Read<void*>(interface+0x28);
+    std::array<uint8_t,56> description;BufferResourceDescription(description.data(),interface+0x78);
+    std::array<uint8_t,20> heap;HeapProperties(heap.data(),&heapType);
+    const uint32_t heapFlags=uint32_t(kind-4)<=1?0xc0:0;
+    auto* allocation=static_cast<uint8_t*>(services.AllocateGpu(services.GpuDevice(),heap,heapFlags,description,state,nullptr,kind,initialUpload?2:0));
+    if(!allocation)return;
+    if(heapType==3){
+        const uint32_t width=Read<uint32_t>(interface+0x78);Write(interface+0x38,width);Write(interface+0x3c,width);
+        const int32_t result=services.Map(Read<void*>(allocation+8),0,nullptr,reinterpret_cast<void**>(interface+0x30));
+        const uint64_t offset=Read<uint64_t>(allocation+0x20);
+        if(offset&&result>=0)Write(interface+0x30,Read<uint64_t>(interface+0x30)+offset);
+        ++allocation[0x91];
+    }
+    //The native parent rereads binding flags after allocation/map callbacks.
+    if(Read<uint32_t>(interface+0x80)&0x4000000){
+        void* residencyDevice=nullptr;
+        const int32_t result=services.QueryResidencyDevice(Read<void*>(interface-0x10),&residencyDevice);
+        if(result==0){
+            auto* heapObject=Read<uint8_t*>(allocation+0x10);
+            void* pageable=heapObject?Read<void*>(heapObject):nullptr;
+            if(!pageable)pageable=Read<void*>(allocation+8);
+            const int32_t priorityResult=services.ResidencyPriority(residencyDevice,pageable,0xa001ffff);
+            if(priorityResult<0){services.LogResidencyFailure(priorityResult);services.NotifyDeviceFailure(priorityResult);}
+        }
+        if(residencyDevice)services.ReleaseResidencyDevice(residencyDevice);
+    }
+    Write(interface+0x20,allocation);
+    services.RegisterGpu(services.GpuDevice(),allocation,interface-0x18);
+    services.UpdateGpu(services.GpuDevice(),allocation);
+    if(initialUpload){
+        void* const graphics=Read<void*>(interface-0x10);
+        void* const upload=Read<void*>(interface+0x28);Write<void*>(interface+0x28,nullptr);
+        services.CopyInitialResource(graphics,interface-0x18,upload);
+    }else interface[0x70]=1;
+}
+uint32_t ReleaseBufferObject(void* object,BufferReferenceServices& services){
+    auto* bytes=static_cast<uint8_t*>(object);
+    const uint32_t remaining=std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(bytes+0x10)).fetch_sub(1)-1;
+    if(!remaining&&object)services.Destroy(object,1);
+    return remaining;
+}
 int32_t CreateBufferObject(void* graphics,const void* description,const void* initialData,
                            void** output,void* reuse,const BufferObjectTypes& types,BufferObjectServices& services){
     auto* object=static_cast<uint8_t*>(services.AllocateObject(0xb0));
