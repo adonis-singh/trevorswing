@@ -1480,3 +1480,21 @@ lexer/hash stay unchanged;required external services controlled explicitly.
 Combined12,689,455 checks0/path. Actual DDL context/array allocation/string
 writer and full assignments/profile/heap/Actor resources still required.
 Evidence scratch/lead/game-loop/settings-named-index and shared LastTest.log.
+
+2026-10-04 06:30 — Native DDL context lookup
+
+c9aed30af ports30bc7d0 struct-local context and30a47d0 default context with
+original308e490 four-key search. Actual thread identity30836f0 and live
+c14df68/70/7c/80 tables/fallback are required; local nonnull context avoids
+the identity call, matched null context is returned without fallback, and
+callback mutations are read in native order. No fabricated heap/context.
+
+Shared70a01665e Linux/Windows+nativeportable2/2PASS30.56s. Each100k default+
+100k struct queries,13333 local shortcuts/112294 table hits/74373 fallback
+returns/160000 callback-mutated states; whole globals/metadata/objects/tables/
+returns and identity call order0. Combined14,489,455 checks0/path. Initial
+original SIGSEGV was fixture c0: count1 retained protected key pointer from
+count0 branch.70a01665e corrects only fixture pointer, port unchanged; failed
+logs/GDB preserved. Actual context table/heap/bootstrap, assignment services,
+Actor resources/components/Game identity remain required. Evidence
+scratch/lead/game-loop/settings-context/recheck and shared LastTest.log.
