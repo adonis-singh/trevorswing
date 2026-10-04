@@ -29,6 +29,7 @@ void runCpu(LiftCpu& cpu, uint64_t target) {
     case 0x1080ae0: f1080ae0::f1080ae0(cpu); return;
     case 0x1ec8f30: f1080ae0::f1ec8f30(cpu); return;
     case 0x1b44430: f1080ae0::f1b44430(cpu); return;
+    case 0x1b849c0: f1080ae0::f1b849c0(cpu); return;
     case 0x1077ec0: f1080ae0::lift_1077ec0(cpu); return;
     case 0x10768f0: f1080ae0::lift_10768f0(cpu); return;
     case 0x10767e0: f1080ae0::lift_10767e0(cpu); return;

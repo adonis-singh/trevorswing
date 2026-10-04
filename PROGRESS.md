@@ -3940,6 +3940,17 @@ Original parents/CRT intact,47 instructions/all26 prior helpers exact;
 backing inputs controlled,actual heap/resource/startup/Game required.
 Earlier40/full45+19lives retained separately. registry-startup-singletons.
 
+2026-10-04 18:10 — physics-runtime explosion-wave queue producer
+
+Shared678e45b54 new2+existing entity/update4PASS. Eachnativeportable
+48,000 retained calls/1,824,000 wholeCPU-stack-TLS-state-order checks0;
+16,380 queued pairs/276 damage events/all8 service branches positive.
+Original322 source instructions and canonical queries intact; damage/event/
+reference services controlled. First fixture RSP0 and coverage-correlation
+failures retained. Existing19-life/14-rag proof reused, no Game/Feel claim.
+Evidence scratch/physics-runtime/explosion-wave-coverage/complete.json.
+
+
 2026-10-04 16:35 — vehicle-runtime: canonical model lookup13662f0 and
 predicatesde87f0/df5670 publishedfdebee66b, shared37925a9b Linux/Windows+
 5/5PASS5.85s. New100k original roots/6.8M wholeCPU/stack/metadata0; all18

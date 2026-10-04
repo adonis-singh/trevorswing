@@ -2641,3 +2641,28 @@ queue+metadata+adjacent guards, stack, TLS, CPU outputs and service payload/
 order compare across 48,000 retained calls; numerical verdict pending.
 Four source syntax checks pass. No captured state, runtime metadata source,
 player ragdoll body choice or Game/Feel acceptance claim.
+
+The first source family is now positive on shared678e45b54: new2 tests
+PASS2.23s, each48,000 retained roots/1,824,000 wholeCPU-stack-TLS-state-order
+comparisons0;16,380 queue appends,276 damage events,380 reference/release
+pairs and all8 required service branches positive. Existing entity+update
+regressions4/4PASS: each entity wrapper1.34M calls/36.72M comparisons0,
+completion50k retains source sort/prune/group behavior. Full19-lives/14-rag
+fc97 proof retained separately; no repeated captures or held replays.
+
+First native failure310204313 was the fixture's omitted service host stack
+(RSP0), before comparison. Corrected9706d940f passed all numerical checks
+but rejected its own coverage guard because the type5/override selectors
+were correlated. Only those fixture inputs changed; the322 source
+instructions remained exact. All failed logs/GDB retained beside the final
+explosion-wave-coverage/{build,complete}.json and producer/regression.log.
+
+Next adjacent queue writers1827ad0(114 instructions)/1827c80(93) are now
+ported in the same normal translation, preserving all prior322 instructions
+except required internal-call routing. Their passenger arrays, actual CPed
+ragdoll-instance queries and queue-capacity checks run unchanged. Existing
+complete simulator1b849c0 getter is reused via one API switch case; no new
+getter body. Original12cd100 passenger query stays canonical boot.
+Expanded96,000 retained-root oracle prepared; numerical verdict pending.
+Only damage/reference/event/vehicle-policy providers are controlled; actual
+passenger/instance producer queries are not mocked. No Game body selection.

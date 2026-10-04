@@ -111,14 +111,19 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
     # Native explosion enqueue1827580 owns the same persistent queue; keep its ordinary CALL body.
-    if rva==0x1827650:args+=['--follow','--root','1827580','--export','1827580','--rdata-global']
+    if rva==0x1827650:
+        args+=['--follow','--rdata-global']
+        for member in ['1827580','1827ad0','1827c80']:args+=['--root',member,'--export',member]
+        for member in [0x1827ad0,0x1827c80]:
+            part,_,partSkip,partTails=lift.function_insns(im,md,member,open_sites=True)
+            ins+=part;skip|=partSkip;tails|=partTails
     # Native resource-format helpers retain these caller .rdata pointers in their CPU inputs.
     if rva in (0x1db9290,0x1db9580,0x1dc33a0,0x1dc2ff0):args+=['--rdata-global']
     for i in ins:
         site=i.address-BASE
         if site in skip or (i.mnemonic!='call' and site not in tails):continue
         op=i.operands[0];is_import=False
-        if rva==0x1827650 and op.type==capstone.x86.X86_OP_IMM and op.imm-BASE==0x1827580:continue
+        if rva==0x1827650 and op.type==capstone.x86.X86_OP_IMM and op.imm-BASE in (0x1827580,0x1827ad0,0x1827c80):continue
         # Native1dc3357 copies155-byte config through checked Wine UCRT, retaining full register/stack effects.
         if (rva,site) in ((0x1dc2ff0,0x1dc3357),(0x20e84f0,0x20e8588)):
             args+=['--site',f'{site:x}=wr<uint64_t>(g[4]-8,G(0x{site+i.size:x})); liftCrtMemmove(c,g[4]-8);']

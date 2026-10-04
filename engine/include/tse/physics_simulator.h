@@ -17,6 +17,8 @@ namespace tse::physics {
 // entries accept nullptr. Any counter read without a host fails; no clock is substituted.
 // Nested calls restore the previous timer/TEB.
 // 1b44430 requires a real GTA CPed and its authored body; Peter/Miles body choice is open.
+// Also routes the existing CPed vf78 1b849c0 reader (actual ped+1430 ragdoll instance).
+// Reuses this tree's canonical body; no instance allocation or player body choice.
 void runSimulatorPhysics(LiftCpu& cpu, uint64_t target, uint64_t actualTeb, timer::TimerHost* timer);
 
 // Defined-argument boundaries used by NativeUpdateServices. The enclosing native runtime
