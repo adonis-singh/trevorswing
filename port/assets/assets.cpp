@@ -285,9 +285,12 @@ size_t MipBytes(uint32_t dxgi, uint32_t w, uint32_t h, std::string_view path) {
 Texture LoadTexture(const Archives& a, std::string_view path) {
   std::vector<uint8_t> b = a.Extract(path);
   Dat1 d(b);
-  const uint8_t* h = d.Section(0x4EDE3593).data();
+  const auto section=d.Section(0x4EDE3593);
+  if(section.size()<32)Fail("texture header too short:",path);
+  const uint8_t* h = section.data();
   const uint32_t sdLen = Get<uint32_t>(h), hdLen = Get<uint32_t>(h + 4), hdMips = h[27];
   Texture t{Get<uint16_t>(h + 8), Get<uint16_t>(h + 10), Get<uint16_t>(h + 16), uint32_t(h[26]) + hdMips, h[24], {}};
+  t.header.emplace();std::memcpy(t.header->data(),h,t.header->size());
   const uint8_t* sd = d.base + d.size;
   if (sd + sdLen != b.data() + b.size()) Fail("texture size mismatch:", path);
   size_t hdLayer = 0, sdLayer = 0;

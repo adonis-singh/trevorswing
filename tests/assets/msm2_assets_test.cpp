@@ -161,13 +161,26 @@ int main() {
     {"characters/hero/hero_spiderman_miles_theend/materials/hero_spiderman_miles_theend_hood_fur.material", 0xad6f79240b16aeefull},
     {"material/characters/hero/hero_spiderman_miles_streetwear/hero_spiderman_miles_streetwear_hood_fur.material", 0xc4ec382738d8f4ebull},
   };
+  std::vector<uint8_t> textureHeaders;
   for (const auto& [path, fingerprint] : furMaterials) {
     const auto material = LoadMaterial(a, path);
     Check(bool(material.fur), "installed fur parameters");
     Check(material.graph.empty() && material.constants.empty() && material.slots.empty(), "fur has no authored graph");
-    if (material.fur) Check(FurHash(*material.fur) == fingerprint, path);
+    if (material.fur) {
+      Check(FurHash(*material.fur) == fingerprint, path);
+      for (const auto& path : material.fur->textures) {
+        Check(bool(path), "installed fur texture path");
+        if (!path) continue;
+        const auto texture = LoadTexture(a, *path);
+        Check(bool(texture.header), "authored texture header");
+        if (texture.header) textureHeaders.insert(textureHeaders.end(), texture.header->begin(), texture.header->end());
+      }
+    }
   }
   std::printf("fur: 8 installed materials/72 raw words/32 authored textures match independent DAT1 fingerprints\n");
+  // Independent Python DAT1 sections in the eight material/texture orders above (2026-10-04).
+  Check(textureHeaders.size() == 1024 && Fnv(textureHeaders) == 0x11c9af25c7acc2ecull, "32 authored texture headers");
+  Check(!Texture{1, 1, 1, 1, 61, {255}}.header, "generated texture has no authored header");
 
   Texture t = LoadTexture(a, m.slots[1].texture);
   Check(t.width == 1024 && t.height == 512 && t.mips == 7 && t.dxgiFormat == 80 && t.data.size() == 349504, "height texture");

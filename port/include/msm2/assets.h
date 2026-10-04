@@ -78,6 +78,7 @@ struct Texture {
   uint32_t width, height, layers, mips, dxgiFormat;
   // Tightly packed blocks, layer 0's mips (mip 0 first), then layer 1's, ... (D3D subresource order).
   std::vector<uint8_t> data;
+  std::optional<std::array<uint8_t, 32>> header = std::nullopt; // authored4EDE3593; absent for generated/native default textures
 };
 Texture LoadTexture(const Archives& a, std::string_view path);
 
