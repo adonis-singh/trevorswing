@@ -530,3 +530,14 @@ target_include_directories(asset_update_portable PRIVATE ${PROJECT_SOURCE_DIR}/t
 target_compile_definitions(asset_update_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(asset_update_portable PRIVATE msm2port)
 add_test(NAME asset_update_portable COMMAND asset_update_portable)
+
+add_executable(object_allocation_oracle object_allocation_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(object_allocation_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(object_allocation_oracle PRIVATE msm2port)
+add_test(NAME object_allocation_oracle COMMAND object_allocation_oracle)
+add_executable(object_allocation_portable object_allocation_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/settings/object_allocation.cpp)
+target_include_directories(object_allocation_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(object_allocation_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(object_allocation_portable PRIVATE msm2port)
+add_test(NAME object_allocation_portable COMMAND object_allocation_portable)
