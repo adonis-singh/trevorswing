@@ -2314,3 +2314,20 @@ and Game actor/resource startup remain open. settings-system logs;no Feel claim.
   oracle consumes canonicalTSREC,opaque owner keys unchanged. Evidence
   data/scratch/physics-runtime/contact-manager-snapshots-shared; snapshot
   leaves only,no captured reaction POST,live boot/Game or Feel claim.
+
+
+### 2026-10-04 05:34 — Native Zip entry and movement-batch aim (host-integration)
+
+Native web-shooter aim now runs before Zip/Sling Request and in BatchA after
+facing, before queued translation and web lines. Shared9e808be7c Linux/Windows
+PASS; actual Peter4106..4117 helper13/13 complete40B outputs plus102 retained
+state/graph/phase checks0. New Zip session52049/0 and entry/helper51/0; native
+aim300k whole-state/ordered-write cases0, ground/crawl/crest/oracle4/4PASS.
+Four prior Peter/Swing/air-dodge/Miles sessions retain654022 numerical checks0
+after43 previous differences were removed by native entry aim and three typed
+Dodge manager inputs. Those old captures lack the new per-frame aim hook:
+reader now completes with explicit aimcoverageFAIL/rc1, rather than abort134;
+no whole-current-set verification. FrozenRun14 and raw recordings unchanged.
+Harness owns matching Zip/Sling SBS prerequisite audit; no images/Feel/READY.
+Evidence docs/log/host-integration.md05:30 and scratch/host-integration/zip/
+aim-shared-verdict.json, aim-shared-*.log, aim-captured-inputs.json.
