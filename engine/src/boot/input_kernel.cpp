@@ -17,6 +17,7 @@ void error(InputKernelState& state,uint32_t value){state.error=value;if(state.cu
 }
 InputKernelStorage::InputKernelStorage(){
     const auto head=reinterpret_cast<uint64_t>(threads_.data());threads_={head,head};
+    const auto processHead=reinterpret_cast<uint64_t>(processes_.data());processes_={processHead,processHead};
 }
 InputKernelState InputKernelStorage::state(uint64_t& current,uint32_t& error,int64_t& time){
     return {current,error,threads_,time,{freeCount_,lastFree_,nextFree_,capacity_,used_,entries_}};
@@ -94,6 +95,28 @@ uint64_t createInputThread(int32_t fd,uint64_t process,uint64_t descriptor,
     }
     call(services.setFdEvents,read<uint64_t>(thread,0x1d8),uint32_t(1));
     call(services.addProcessThread,read<uint64_t>(thread,0x88),thread);return thread;
+}
+uint64_t addInputProcessThread(uint64_t process,uint64_t thread,
+                               InputProcessThreadState& state,InputProcessThreadServices& services){
+    write(thread,0x68,process+0x68);
+    const auto tail=read<uint64_t>(process,0x70);
+    write(thread,0x70,tail);write(tail,0,thread+0x68);write(process,0x70,thread+0x68);
+    const auto count=read<uint32_t>(process,0xc4);write(process,0xc4,count+1u);
+    if(!count){
+        const auto processTail=state.processes[1];
+        const auto head=reinterpret_cast<uint64_t>(state.processes.data());
+        ++state.runningProcesses;
+        write(process,0x50,std::array<uint64_t,2>{head,processTail});
+        write(processTail,0,process+0x50);state.processes[1]=process+0x50;
+        if(!(read<uint8_t>(process,0xf0)&1u)){
+            const auto users=state.userProcesses;++state.userProcesses;
+            if(!users){
+                const auto timeout=state.shutdownTimeout;
+                if(timeout){call(services.removeTimeout,timeout);state.shutdownTimeout=0;}
+            }
+        }
+    }
+    return call(services.grabObject,thread);
 }
 uint64_t createInputProcess(int32_t fd,uint64_t parent,uint32_t flags,uint64_t startupInfo,
                             uint64_t descriptor,uint64_t handles,uint32_t handleCount,uint64_t token,

@@ -17,6 +17,13 @@ struct InputKernelState {
     int64_t& currentTime; // actual server clock provider, not a frame/time default
     InputProcessIds ids;
 };
+// Installed process_list b7a80/running_processes b8434/user_processes b8430/
+// shutdown_timeout b8420. The first associated thread activates its process.
+struct InputProcessThreadState {
+    std::array<uint64_t,2>& processes;
+    uint32_t &runningProcesses,&userProcesses;
+    uint64_t& shutdownTimeout;
+};
 // Native b83f8..b8410 BSS and relocated thread_list b7b80. Table allocation
 // and object shutdown remain with the required allocator/lifetime providers.
 class InputKernelStorage {
@@ -25,10 +32,13 @@ public:
     InputKernelStorage(const InputKernelStorage&)=delete;
     InputKernelStorage& operator=(const InputKernelStorage&)=delete;
     InputKernelState state(uint64_t& currentThread,uint32_t& error,int64_t& currentTime);
+    InputProcessThreadState processThreads(){return {processes_,running_,users_,shutdown_};}
 private:
-    std::array<uint64_t,2> threads_;
+    std::array<uint64_t,2> threads_,processes_;
     uint32_t freeCount_=0,lastFree_=0,nextFree_=0,capacity_=0,used_=0;
     uint64_t entries_=0;
+    uint32_t running_=0,users_=0;
+    uint64_t shutdown_=0;
 };
 // Installed immutable process_fd_ops af460/thread_fd_ops af700. Callback slots
 // hold source identities for typed dispatch, never callable host pointers.
@@ -62,6 +72,14 @@ uint32_t allocateInputProcessId(uint64_t object,InputKernelState&,InputThreadSer
 // FD, OS-ID substitution, prefilled header or captured process state is accepted.
 uint64_t createInputThread(int32_t fd,uint64_t process,uint64_t securityDescriptor,
                            InputKernelState&,InputThreadServices&);
+struct InputProcessThreadServices {
+    std::function<uint64_t(uint64_t)> grabObject;
+    std::function<void(uint64_t timeout)> removeTimeout;
+};
+// Complete add_process_thread3fe50. Actual timer cancellation stays required;
+// this does not replace init_process/native-machine/client-request production.
+uint64_t addInputProcessThread(uint64_t process,uint64_t thread,
+                               InputProcessThreadState&,InputProcessThreadServices&);
 struct InputProcessState {
     const uint16_t& nativeMachine;
     const uint32_t& runningProcesses;
