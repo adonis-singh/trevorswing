@@ -117,6 +117,7 @@ bool startupCpuService(LiftCpu& cpu,uint64_t target) {
     if(target==0xac30e0){f10460e0::fac30e0(cpu);return true;}
     if(target==0xac27b0){f10460e0::fac27b0(cpu);return true;}
     if(target==0xce16b0){f10460e0::fce16b0(cpu);return true;}
+    if(target==0x12f8e0){f10460e0::f12f8e0(cpu);return true;}
     return false;
 }
 

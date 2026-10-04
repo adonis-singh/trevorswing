@@ -1238,3 +1238,33 @@ Cleanup: successful88/88 source records allcamefromRECORD, so removedunused
 XI2 observer anditsXi linkdependency in SAMEreplacementcommit. Runtimebackend
 stillhandlesactualXI2 cookies; testnowonepre-routingserver-record observer.
 Changedfixture syntax/sharedproof next;existingbackend/API proofs unchanged.
+
+2026-10-04 09:06: explicit vehicle callback override8591dff30 published
+1e90ebfdd612fb953cde578ba8f51e89749e21bc Linux/Windows. setCallbackOverride
+accepts only original image VAs162d430/162d380; runCallback selects that retained
+provider before its known boot copy. Ordinary setExternalCallback stays fallback
+only. Direct internal generated calls are unchanged, not intercepted by this API.
+Shared callback native/portable fixtures each6144 API calls/18432 wholeCPU-stack-
+object checks/0; eight parallel workers, nested existing1082320 dispatch,10
+invalid/duplicate/active-removal/exception guards. Ordinary provider on known
+1c39f90 never runs during100k original-body comparisons. Exact DD/native body
+proof belongs to vehicle-runtime, not this controlled ownership fixture.
+Callback native/portable +startup_phase+stream_collectors4/4 PASS12.90s; prior
+1.7M native callback roots per fixture/300k retained sound/350k ordinary/60k
+array/150k poll/60k phase/60k collectors retained, all0differences.
+Evidence data/scratch/engine-ambient/boot/callback-overrides-shared.log.
+No boot-return/frameStack or actual vehicle integration claim.
+
+2026-10-04 09:15: startupdebug12f8e0/12f6e0/12f930/12f620 full397
+instructions translated in canonicalboot tree;9511 existingfunction bodies
+byte-identical, only4 added. Eight register-held API calls retain actualCALL
+returnslots explicitly; same existing Wait/Semaphore/critical/QPC services.
+StartupCPU default now calls actualdebug closure; controlledphase oracle may
+still bind its measured boundary first. No realworker/handle creation implied.
+Enqueue fixture composes50 originalinstructions with32-entry full/wrap/repeated
+head/slot/source aliases andactualregistered boot semaphore on runtime side.
+NativeReleaseSemaphore fixture onlycontrolled ABI(no originalOS claim). Full
+CPU/stack/header/source/semantics sharedverdict pending. Existingphase guard
+now removes dynamicdomain target, rejects in isolated child withoutcoredump;
+oldunbound-debug negative expired asdebug got a defaultbody. Whole drain/barrier
+root differential coverage pending; not verified.

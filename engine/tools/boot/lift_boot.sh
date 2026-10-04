@@ -497,6 +497,17 @@ roots+=(--root 6ebec0 --root 4d9a80 --root fe60f0 --root ff0080 --root ff0040)
 roots+=(--root ac2d70 --root ac30e0 --root ac27b0)
 # Native phase156e00 timing poll: actual QPC service + registered callback, no frame-clock shortcut.
 roots+=(--root ce16b0)
+# Native phase156e00 debug drain/barrier and its32-entry message enqueue.
+# Register-held imports retain their actual API identity; callback pointers stay dynamic.
+roots+=(--root 12f8e0 --root 12f620
+  --site '12f794=wr<uint64_t>(g[4]-8,G(0x12f796));g[0]=hostWaitForSingleObject(g[1],g[2]);'
+  --site '12fa88=wr<uint64_t>(g[4]-8,G(0x12fa8a));g[0]=hostWaitForSingleObject(g[1],g[2]);'
+  --site '12fa9f=wr<uint64_t>(g[4]-8,G(0x12faa1));g[0]=hostReleaseSemaphore(g[1],g[2],g[8]);'
+  --site '12fab1=wr<uint64_t>(g[4]-8,G(0x12fab3));g[0]=hostWaitForSingleObject(g[1],g[2]);'
+  --site '12fac6=wr<uint64_t>(g[4]-8,G(0x12fac8));g[0]=hostWaitForSingleObject(g[1],g[2]);'
+  --site '12fad4=wr<uint64_t>(g[4]-8,G(0x12fad6));g[0]=hostReleaseSemaphore(g[1],g[2],g[8]);'
+  --site '12fadf=wr<uint64_t>(g[4]-8,G(0x12fae1));g[0]=hostWaitForSingleObject(g[1],g[2]);'
+  --site '12fc69=wr<uint64_t>(g[4]-8,G(0x12fc6b));g[0]=hostReleaseSemaphore(g[1],g[2],g[8]);')
 for f in $config_taken; do roots+=(--taken "$f"); done
 # the routines of the threads the tree creates (the first argument of 0x12c930 and 0x138370, which the thread
 # wrapper 0x138660 calls): the streaming init 0x1276b90's (0x1279090 RageHddStreamer, 0x127a6b0 the request queue's),

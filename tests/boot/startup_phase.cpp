@@ -15,12 +15,16 @@
 #include <asm/prctl.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <csignal>
+#include <sys/wait.h>
 
 // Controlled native QPC service preserves the ABI represented by the existing
 // boot import. It writes the sampled counter and returns BOOL1, no guest spills.
 extern "C" {
 uint64_t bootPollCounter=0,bootPollCounterCalls=0;
 void nativePollCounter();
+uint64_t bootDebugReleases=0,bootDebugReleaseHandle=0,bootDebugReleaseCount=0;
+void nativeDebugRelease();
 }
 __asm__(R"(
 .text
@@ -31,6 +35,14 @@ nativePollCounter:
     movq %rax,(%rcx)
     incq bootPollCounter(%rip)
     incq bootPollCounterCalls(%rip)
+    movl $1,%eax
+    ret
+.globl nativeDebugRelease
+.type nativeDebugRelease,@function
+nativeDebugRelease:
+    incq bootDebugReleases(%rip)
+    movq %rcx,bootDebugReleaseHandle(%rip)
+    movq %rdx,bootDebugReleaseCount(%rip)
     movl $1,%eax
     ret
 )");
@@ -329,6 +341,65 @@ bool checkCoreLeaves(const pe::Image& image,uint64_t returned) {
         (unsigned long long)calls,(unsigned long long)comparisons);
     return true;
 }
+
+// Actual50-instruction debug enqueue12f620. Native semaphore API is controlled
+// here; the production path uses a real registered boot semaphore. Lock/wait
+// composition and debug worker initialization need their separate proof.
+bool checkDebugEnqueue(const pe::Image& image,uint64_t returned) {
+    struct Counter final:tse::timer::TimerHost{uint64_t counter()override{return 0;}} counter;
+    tse::boot::host::init("data/scratch/engine-ambient/boot/startup-debug-cache","",counter,10000000);
+    const auto slot=image.va(0x5121654),beforeSlot=read<uint64_t>(slot);
+    write(slot,address(nativeDebugRelease));
+    struct RestoreSlot{uint64_t slot,value;~RestoreSlot(){write(slot,value);}} restoreSlot{slot,beforeSlot};
+    alignas(16)std::array<uint8_t,0x280> owner;
+    alignas(16)std::array<uint8_t,32> message;
+    alignas(16)std::array<uint8_t,8192> stack;
+    const auto rsp=address(stack)+stack.size()-512+8;
+    std::mt19937_64 random(0x12f620);
+    uint64_t calls=0,checks=0,appends=0,full=0,wraps=0,aliases=0;
+    for(unsigned trial=0;trial<10000;++trial) {
+        for(auto& byte:owner)byte=uint8_t(random());for(auto& byte:message)byte=uint8_t(random());
+        const auto initialHead=trial%32,initialCount=trial%3==0?32u:trial%3==1?31u:0u;
+        write(address(owner)+0x200,uint64_t(0)); // Explicit native no-lock branch.
+        write(address(owner)+0x228,uint32_t(initialHead));write(address(owner)+0x230,uint32_t(initialCount));
+        const auto semaphore=tse::boot::host::hostCreateSemaphore(0,65535,0);
+        write(address(owner)+0x238,semaphore);
+        for(unsigned retained=0;retained<3;++retained) {
+            for(auto& byte:stack)byte=uint8_t(random());write(rsp,returned);
+            const std::array<uint64_t,5> sources{address(message),address(owner)+16*(trial%32),
+                                               address(owner)+0x220,address(owner)+0x228,rsp+0x30};
+            const auto source=sources[(trial+retained)%sources.size()];aliases+=source!=address(message);
+            site::Ctx input{},expected{};
+            for(auto& x:input.xmm)for(auto& word:x)write(address(word),uint32_t(random()));
+            for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;
+            input.gpr[site::RCX]=address(owner);input.gpr[site::RDX]=source;
+            const auto beforeOwner=owner;const auto beforeMessage=message;const auto beforeStack=stack;
+            bootDebugReleases=0;bootDebugReleaseHandle=0;bootDebugReleaseCount=0;
+            site::run(image.va(0x12f620),input,expected);expected.gpr[site::RSP]-=8;
+            const auto wantedOwner=owner;const auto wantedMessage=message;const auto wantedStack=stack;
+            const auto releases=bootDebugReleases;
+            if(releases>1||(releases&&(bootDebugReleaseHandle!=semaphore||bootDebugReleaseCount!=1)))return false;
+            appends+=releases;full+=!releases;wraps+=releases&&read<uint32_t>(address(owner)+0x228)==0;
+            owner=beforeOwner;message=beforeMessage;stack=beforeStack;
+            tse::boot::CallbackRegisters actual;
+            std::memcpy(actual.xmm.data(),input.xmm,sizeof input.xmm);std::memcpy(actual.gpr.data(),input.gpr,sizeof input.gpr);
+            tse::boot::runCallback(rsp,image.va(0x12f620),actual);++calls;checks+=5;
+            if(std::memcmp(actual.xmm.data(),expected.xmm,sizeof expected.xmm)||std::memcmp(actual.gpr.data(),expected.gpr,sizeof expected.gpr)||
+               owner!=wantedOwner||message!=wantedMessage||stack!=wantedStack||
+               tse::boot::host::hostWaitForSingleObject(semaphore,0)!=(releases?0u:0x102u)||
+               tse::boot::host::hostWaitForSingleObject(semaphore,0)!=0x102u) {
+                std::fprintf(stderr,"debug enqueue trial%u retained%u release%llu CPU%d owner%d message%d stack%d\n",trial,retained,
+                    (unsigned long long)releases,!std::memcmp(actual.gpr.data(),expected.gpr,sizeof expected.gpr),
+                    owner==wantedOwner,message==wantedMessage,stack==wantedStack);return false;
+            }
+        }
+        tse::boot::host::hostCloseHandle(semaphore);
+    }
+    std::printf("startup debug enqueue:%llu retained original roots/%llu wholeCPU-stack-owner-message-semaphore checks/0; %llu appends/%llu full/%llu wraps/%llu source aliases; native semaphore boundary controlled, production real registered handle\n",
+        (unsigned long long)calls,(unsigned long long)checks,(unsigned long long)appends,(unsigned long long)full,
+        (unsigned long long)wraps,(unsigned long long)aliases);
+    return calls&&appends&&full&&wraps&&aliases;
+}
 }
 
 int main(int argc,char** argv) {
@@ -341,7 +412,7 @@ int main(int argc,char** argv) {
                                           address(f570f000),address(f570f020),address(f570f040),address(f570f060)};
     const auto returned=image.va(0x570f200);
     site::Patch finish(returned); // Return outside the91-instruction body; its156e95 RET overlaps a live branch.
-    if(!checkCoreLeaves(image,returned)||!checkArrayInsert(image,returned)||!checkPoll(image,returned))return 1;
+    if(!checkCoreLeaves(image,returned)||!checkArrayInsert(image,returned)||!checkPoll(image,returned)||!checkDebugEnqueue(image,returned))return 1;
     std::vector<LeafPatch> patches;patches.reserve(targets.size());
     for(unsigned k=0;k<targets.size();++k)patches.emplace_back(image.va(targets[k]),functions[k]);
     uint64_t serviceCalls=0,stackChecks=0;
@@ -419,16 +490,25 @@ int main(int argc,char** argv) {
             managerChanges+=before.manager!=wanted.manager;
         }
     }
-    // Collectors now have actual default bodies. Keep their controlled phase
-    // providers and remove only the still-required debug service for this guard.
-    tse::boot::setExternalCallback(image.va(0x12f8e0),{});
+    // Collectors/poll/debug now have actual default bodies. Keep the controlled
+    // phase boundaries and require an absent dynamic domain callback instead.
+    tse::boot::setExternalCallback(image.va(0x570f000),{});mode=0;
     write(address(state.owner)+0x130,address(state.phases[0]));
-    write(address(state.phases[0]),uint32_t(13));
+    write(address(state.owner)+0x18,address(state.entries));write(address(state.owner)+0x20,uint16_t(1));
+    write(address(state.phases[0]),uint32_t(1));
     write(address(state.phases[0])+8,address(state.groups[0]));
-    bool rejected=false;
-    try{tse::boot::runCallback(rsp,image.va(0x156e00),address(state.owner),13);}catch(const std::logic_error&){rejected=true;}
+    write(address(state.groups[0])+8,address(state.indices[0]));write(address(state.groups[0])+0x10,uint16_t(1));
+    write(address(state.groups[0])+0x18,uint64_t(0));state.indices[0][0]=0;
+    write(address(state.entries[0]),image.va(0x570f000));
+    const auto child=fork();if(child<0)return 1;
+    if(child==0){
+        std::signal(SIGABRT,[](int){_exit(123);}); // Required target rejects; avoid a game-image-sized core dump.
+        tse::boot::runCallback(rsp,image.va(0x156e00),address(state.owner),1);_exit(0);
+    }
+    int status=0;if(waitpid(child,&status,0)!=child)return 1;
+    const bool rejected=WIFEXITED(status)&&WEXITSTATUS(status)==123;
     ++checks;if(!rejected)return 1;
-    for(auto target:targets)if(target!=0x12f8e0)tse::boot::setExternalCallback(image.va(target),{});
+    for(auto target:targets)if(target!=0x570f000)tse::boot::setExternalCallback(image.va(target),{});
     std::printf("boot_startup_phase_test:%llu retained original roots/%llu wholeCPU-stack-state-order checks/0; %llu service calls/%llu native return slots/%llu domain callbacks/%llu flushes/%llu manager changes; unbound rejected\n",
         (unsigned long long)roots,(unsigned long long)checks,(unsigned long long)serviceCalls,(unsigned long long)stackChecks,
         (unsigned long long)domainCalls,(unsigned long long)flushCalls,(unsigned long long)managerChanges);
