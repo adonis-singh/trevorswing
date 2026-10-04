@@ -91,6 +91,21 @@ void savePresented(const tse::Renderer& renderer,uint64_t handle,const tse::Came
     vkUnmapMemory(dev,memory);vkDestroyCommandPool(dev,pool,nullptr);vkDestroyBuffer(dev,buffer,nullptr);vkFreeMemory(dev,memory,nullptr);
     if(!saved)throw std::runtime_error("native renderer test: PNG write failed");
 }
+std::optional<uint64_t> deviceLocalUsage(const tse::Renderer& renderer) {
+    const auto physical=static_cast<VkPhysicalDevice>(renderer.device().physicalDevice);
+    uint32_t count=0;check(vkEnumerateDeviceExtensionProperties(physical,nullptr,&count,nullptr));
+    std::vector<VkExtensionProperties> extensions(count);check(vkEnumerateDeviceExtensionProperties(physical,nullptr,&count,extensions.data()));
+    if(std::none_of(extensions.begin(),extensions.end(),[](const auto& e) {
+        return std::string_view(e.extensionName)==VK_EXT_MEMORY_BUDGET_EXTENSION_NAME;
+    }))return std::nullopt;
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+    VkPhysicalDeviceMemoryProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2,&budget};
+    vkGetPhysicalDeviceMemoryProperties2(physical,&properties);
+    uint64_t used=0;for(uint32_t i=0;i<properties.memoryProperties.memoryHeapCount;++i)
+        if(properties.memoryProperties.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)used+=budget.heapUsage[i];
+    return used; // physical driver estimate across the device, not a per-renderer allocation ledger
+}
+
 }
 
 int main(int argc,char** argv) {
@@ -117,6 +132,17 @@ int main(int argc,char** argv) {
     const auto device=owner.handle();
     Renderer renderer(cache,readIplGroups("data/engine/ipl_active.txt"),{},install,&device);
     if(renderer.device().device!=device.device)throw std::runtime_error("native renderer did not reuse supplied device");
+    struct Saved {
+        std::unique_ptr<msm2::pose::Rig> rig;
+        msm2::SuitLook look;
+        msm2::pose::Pose current,previous;
+        std::array<float,16> actor,priorActor;
+        std::unique_ptr<msm2::pose::SuitPose> parts;
+        Camera camera{};
+        Conditions conditions{};
+        std::vector<uint8_t> rgb;
+    };
+    std::array<Saved,2> saved;
     size_t frames=0;
     for(const auto hero:{msm2::Hero::Peter,msm2::Hero::Miles}) {
         const char* name=hero==msm2::Hero::Peter?"peter":"miles";
@@ -126,7 +152,9 @@ int main(int argc,char** argv) {
         if(suit==catalogue.end())throw std::runtime_error("native renderer: hero missing from installed catalogue");
         const auto look=msm2::ResolveSuit(archives,*suit,nullptr);
         const std::string model=msm2::animgraph::HeroModel(name);
-        const msm2::pose::Rig rig(archives.Extract(model),msm2::assets::AssetId(model));
+        auto ownedRig=std::make_unique<msm2::pose::Rig>(archives.Extract(model),msm2::assets::AssetId(model));
+        const auto& rig=*ownedRig;
+        auto& retained=saved[hero==msm2::Hero::Peter?0:1];
         const auto animsets=msm2::animgraph::Animsets(archives,name);
         const msm2::animgraph::Clips clips(archives,animsets,rig);
         msm2::animgraph::Graph graph(msm2::animgraph::Data::Load(std::string("data/anim/graph/")+name+".tsag"),
@@ -223,7 +251,14 @@ int main(int argc,char** argv) {
                 if(!presented)throw std::runtime_error("native renderer: no presented image");
                 stats=renderer.lastStats();
             } else {
-                if(output.empty()) {
+                if(frame==5&&!liveFrames) {
+                    stats=renderer.render(camera,conditions,retained.rgb,{},&character);
+                    retained.look=look;retained.current=current;retained.previous=previous;
+                    retained.actor=actor;retained.priorActor=priorActor;retained.camera=camera;retained.conditions=conditions;
+                    if(!output.empty()&&!stbi_write_png((output+"/"+name+"_5.png").c_str(),camera.width,camera.height,3,
+                                                       retained.rgb.data(),camera.width*3))
+                        throw std::runtime_error("native suit cache baseline PNG write");
+                }else if(output.empty()) {
                     std::vector<uint8_t> rgb;stats=renderer.render(camera,conditions,rgb,{},&character);
                     if(rgb.size()!=size_t(camera.width)*camera.height*3)throw std::runtime_error("native renderer: output size");
                 } else stats=renderer.render(camera,conditions,output+"/"+name+"_"+std::to_string(frame)+".png",{},&character);
@@ -253,12 +288,13 @@ int main(int argc,char** argv) {
             if(presented&&!output.empty())savePresented(renderer,presented,camera,output+"/"+name+"_"+std::to_string(frame)+".png");
         }
         if(cones) {
-            const auto current=graph.InstancePose(*instance,instance->duration*.4f,clips,rig);
-            const auto previous=graph.InstancePose(*instance,instance->duration*.38f,clips,rig);
+            const auto current=liveFrames?graph.InstancePose(*instance,instance->duration*.4f,clips,rig):retained.current;
+            const auto previous=liveFrames?graph.InstancePose(*instance,instance->duration*.38f,clips,rig):retained.previous;
             std::array<float,16> actor{};for(size_t i=0;i<4;++i)actor[i*5]=1;
             actor[12]=116;actor[13]=94;actor[14]=942;
+            if(!liveFrames)actor=retained.actor;
             msm2::pose::Matrix placement;std::memcpy(&placement,actor.data(),64);
-            parts->Advance(current.model,placement,1/60.f,std::nullopt,{},&placement);
+            if(liveFrames)parts->Advance(current.model,placement,1/60.f,std::nullopt,{},&placement);
             const auto now=conePose(*webLook,1.4f),prior=conePose(*webLook,1.3f);
             Msm2SceneObject placed{};msm2InitSceneObject(placed,actor);placed[0xa0]=1;
             const NativeWebCone cone{0x30003,webLook->coneAssetId,now,prior,actor,actor,placed};
@@ -299,6 +335,83 @@ int main(int argc,char** argv) {
             const auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
             std::printf("%s live1280x720: %d completed frames, %.2f ms/frame (3 warmups excluded)\n",name,liveFrames,elapsed/liveFrames);
         }
+        retained.parts=std::move(parts);retained.rig=std::move(ownedRig);
+    }
+    if(!liveFrames) {
+        const auto character=[](const Saved& s) {return NativeCharacter{s.rig.get(),&s.current,&s.previous,s.actor,
+                                              s.priorActor,&s.look,1/60.f,{},s.parts.get()};};
+        uint64_t checked=0;
+        for(uint32_t frame=0;frame<6;++frame) {
+            const auto& s=saved[frame%2];const auto source=character(s);std::vector<uint8_t> rgb;
+            const auto start=std::chrono::steady_clock::now();
+            const auto stats=renderer.render(s.camera,s.conditions,rgb,{},&source);
+            const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            if(rgb!=s.rgb||stats.nativeSuitCacheEntries!=2||stats.nativeSuitCacheHit!=1||
+               stats.nativePipelineBuilds||stats.nativeTextureUploads||!stats.nativeCharacterDraws)
+                throw std::runtime_error("native cached hero replacement changed pixels/assets/cache ownership");
+            checked+=rgb.size();
+            if(!output.empty()&&!stbi_write_png((output+"/cached"+std::to_string(frame)+".png").c_str(),s.camera.width,
+                s.camera.height,3,rgb.data(),s.camera.width*3))throw std::runtime_error("native cached hero PNG write");
+            std::printf("cached hero%u: %u meshes/entries%u/hit%u/pipelines0/textures0, %.2f completed snapshot ms\n",
+                frame,stats.nativeCharacterDraws,stats.nativeSuitCacheEntries,stats.nativeSuitCacheHit,ms);
+        }
+        const auto usage=deviceLocalUsage(renderer);
+        if(usage)std::printf("two-suit physical device-local usage:%llu bytes (driver estimate)\n",(unsigned long long)*usage);
+        else std::printf("two-suit physical device-local usage unavailable\n");
+        check(vkQueueWaitIdle(queue(renderer)));
+        for(uint32_t frame=0;frame<6;++frame) {
+            const auto& s=saved[frame%2];const auto source=character(s);
+            const auto start=std::chrono::steady_clock::now();
+            renderer.present(s.camera,s.conditions,{},&source);check(vkQueueWaitIdle(queue(renderer)));
+            const auto stats=renderer.lastStats();
+            if(stats.nativeSuitCacheHit!=1||stats.nativePipelineBuilds||stats.nativeTextureUploads||
+               stats.nativeBufferAllocations||stats.sceneSamples!=1||stats.obscuranceSteps!=1||!stats.nativeCharacterDraws)
+                throw std::runtime_error("native cached live hero replacement rebuilt resources or omitted draw");
+            const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            std::printf("cached live hero%u: %dx%d completed frame %.2f ms, pipelines/textures/buffer allocations0\n",
+                        frame,s.camera.width,s.camera.height,ms);
+        }
+        QueueGate gate(static_cast<VkDevice>(renderer.device().device),queue(renderer));
+        for(const auto& s:saved) {
+            const auto source=character(s);renderer.present(s.camera,s.conditions,{},&source);
+            if(renderer.lastStats().nativeSuitCacheHit!=1||renderer.lastStats().nativeTextureUploads||
+               renderer.lastStats().nativePipelineBuilds)throw std::runtime_error("held cached hero rebuilt static assets");
+        }
+        gate.requirePending();gate.release();check(vkQueueWaitIdle(queue(renderer)));
+        std::printf("native two-suit cache: 6 alternating replacements/%llu exact RGB bytes0; two held switch submissions PASS\n",
+                    (unsigned long long)checked);
+        // A third authored style of this tested Peter suit exercises real LRU
+        // eviction. Never invent a model/key or substitute another material.
+        const auto base=std::find_if(catalogue.begin(),catalogue.end(),[&](const auto& s) {
+            return s.hero==msm2::Hero::Peter&&(!cloth||s.item.find("arachknight")!=std::string::npos);
+        });
+        std::optional<msm2::SuitLook> style;
+        for(const auto& v:base->variants) {
+            auto candidate=msm2::ResolveSuit(archives,*base,&v);
+            const auto same=[](const auto& a,const auto& b){return a.slot==b.slot&&a.material==b.material;};
+            if(candidate.materials.size()!=saved[0].look.materials.size()||
+               !std::equal(candidate.materials.begin(),candidate.materials.end(),saved[0].look.materials.begin(),same)) {
+                style=std::move(candidate);break;
+            }
+        }
+        if(style) {
+            auto& s=saved[0];msm2::pose::Matrix placement;std::memcpy(&placement,s.actor.data(),64);
+            const auto physics=msm2::cloth::LoadPhysicsConfig(archives,msm2::animgraph::HeroActor("peter"));
+            msm2::pose::SuitPose parts(archives,*s.rig,*style,s.previous.model,placement,physics,msm2::cloth::HeroGravityModelsPlaced());
+            parts.Advance(s.current.model,placement,1/60.f,std::nullopt,{},&placement);
+            auto source=character(s);source.look=&*style;source.suit=&parts;std::vector<uint8_t> rgb;
+            auto stats=renderer.render(s.camera,s.conditions,rgb,{},&source);
+            if(stats.nativeSuitCacheEntries!=2||stats.nativeSuitCacheHit||!stats.nativeCharacterDraws)
+                throw std::runtime_error("third authored style did not evict least-recently-used suit");
+            for(uint32_t hero:{1u,0u}) {
+                const auto& original=saved[hero];const auto input=character(original);
+                stats=renderer.render(original.camera,original.conditions,rgb,{},&input);
+                if(rgb!=original.rgb||stats.nativeSuitCacheEntries!=2||stats.nativeSuitCacheHit!=(hero==1))
+                    throw std::runtime_error("native suit LRU hit/reload or restored image differs");
+            }
+            std::printf("native suit LRU: actual third authored style evictsPeter;Miles hit/Peter reload,restored RGB exact;entries2\n");
+        }else std::printf("native suit LRU eviction uncovered:no distinct authored style on selected suit\n");
+
     }
     std::printf("native persistent renderer: %zu current/prior graph frames, presentation/resize/hero replacement PASS\n",frames);
 }

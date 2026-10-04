@@ -358,11 +358,18 @@ struct Renderer::Impl {
     std::unique_ptr<msm2::assets::Archives> msm2Assets;
     std::unique_ptr<vk::Programs> nativePrograms;
     std::unique_ptr<vk::HeroScene> nativeScene;
-    std::unique_ptr<Msm2Hero> nativeHero;
-    std::unique_ptr<vk::HeroFrameGpu> nativeFrame;
+    struct NativeSuit {
+        std::unique_ptr<Msm2Hero> hero;
+        std::unique_ptr<vk::HeroFrameGpu> frame; // destroyed before its CPU source
+        uint64_t used=0;
+    };
+    std::map<std::string,NativeSuit> nativeSuits;
+    Msm2Hero* nativeHero=nullptr;
+    vk::HeroFrameGpu* nativeFrame=nullptr;
+    uint64_t nativeSuitUse=0;
+    bool nativeSuitCacheHit=false;
     std::unique_ptr<vk::HeroEnvironment> nativeEnvironment;
     std::unique_ptr<vk::HeroLightLookup> nativeLightLookup;
-    std::string nativeSuitKey;
     std::array<uint16_t,256> nativeDither{};
     vk::HeroFrame nativeInput{};
     std::unique_ptr<msm2::WebLook> nativeWebLook;
@@ -541,7 +548,7 @@ struct Renderer::Impl {
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
         for(auto& slot:slots) { slot.nativeRecorded.clear();slot.nativeConeAssets.clear(); }
-        nativeFrame.reset();nativeLightLookup.reset();nativeEnvironment.reset();
+        nativeSuits.clear();nativeLightLookup.reset();nativeEnvironment.reset();
         for (VkPipeline p : {pGbuffer, pDecal, pDecalEmissive, pLighting, pSky, pFog, pFogRays, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
                              pBloom, pLensAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale,
                              pTaa, pTaaResolve, pSkyCube, pReflectionParab, pReflectionBlur, pReflectionGbuffer, pReflectionGbufferTwoSided,
@@ -1288,18 +1295,33 @@ struct Renderer::Impl {
                std::memcmp(cone.sceneObject.data(),cone.actor.data(),64))
                 throw std::invalid_argument("native cone published scene object/placement differs");
         }
-        if(!nativeHero||key!=nativeSuitKey) {
-            vkDeviceWaitIdle(ctx.dev);
-            for(auto& slot:slots) { slot.nativeRecorded.clear();slot.nativeConeAssets.clear(); }
-            nativeFrame.reset();
-            nativeHero=std::make_unique<Msm2Hero>(*msm2Assets,*character.look,programCache,msm2Dir);
-            nativeSuitKey=std::move(key);
+        auto selected=nativeSuits.find(key);nativeSuitCacheHit=selected!=nativeSuits.end();
+        if(selected==nativeSuits.end()) {
+            auto hero=std::make_unique<Msm2Hero>(*msm2Assets,*character.look,programCache,msm2Dir);
+            if(character.suit->Parts()!=hero->parts.size())throw std::invalid_argument("native suit part count differs");
+            for(const auto& part:hero->parts)for(const auto& material:part.materials)if(material.fur)
+                throw std::invalid_argument("native fur per-mesh LoD/wind and graphless caster inputs are not hosted: "+material.path);
+            // Two most recently selected suits retain independent mesh/texture/pose
+            // buffers. Their source Models are owned, never borrowed Game Rigs.
+            if(nativeSuits.size()==2) {
+                vkDeviceWaitIdle(ctx.dev);
+                for(auto& slot:slots) {slot.nativeRecorded.clear();slot.nativeConeAssets.clear();}
+                const auto oldest=std::min_element(nativeSuits.begin(),nativeSuits.end(),[](const auto& a,const auto& b) {
+                    return a.second.used<b.second.used;
+                });
+                nativeSuits.erase(oldest);
+            }
+            selected=nativeSuits.try_emplace(std::move(key)).first;selected->second.hero=std::move(hero);
         }
+        auto& suit=selected->second;suit.used=++nativeSuitUse;nativeHero=suit.hero.get();nativeFrame=suit.frame.get();
         if(character.suit->Parts()!=nativeHero->parts.size())throw std::invalid_argument("native suit part count differs");
         for(const auto& part:nativeHero->parts)for(const auto& material:part.materials)if(material.fur)
             throw std::invalid_argument("native fur per-mesh LoD/wind and graphless caster inputs are not hosted: "+material.path);
-        if(!nativeFrame)nativeFrame=std::make_unique<vk::HeroFrameGpu>(*nativePrograms,*nativeHero,
-                                    uint32_t(cam.width),uint32_t(cam.height),msm2Dir,programCache);
+        if(!nativeFrame) {
+            suit.frame=std::make_unique<vk::HeroFrameGpu>(*nativePrograms,*nativeHero,
+                                               uint32_t(cam.width),uint32_t(cam.height),msm2Dir,programCache);
+            nativeFrame=suit.frame.get();
+        }
         else nativeFrame->resize(*nativePrograms,uint32_t(cam.width),uint32_t(cam.height));
         nativeFrame->loadCasters(*msm2Assets,msm2Dir,programCache);
         // Reject unsupported source requirements while the frame fence remains signalled, before recording.
@@ -2715,7 +2737,8 @@ struct Renderer::Impl {
                 (nativePrograms?nativePrograms->stats().imageUploads:0)-nativeTexturesBefore,
                 (nativePrograms?nativePrograms->stats().hostBufferAllocations:0)-nativeBuffersBefore,
                 sceneSamples,obscuranceSteps,character?uint32_t(nativeWebDraws.size())-nativeConeDraws:0,
-                character?nativeWebRebuilds:0,character?nativeWebHistoryDraws:0,character?nativeConeDraws:0,nativeShadowDraws};
+                character?nativeWebRebuilds:0,character?nativeWebHistoryDraws:0,character?nativeConeDraws:0,nativeShadowDraws,
+                uint32_t(nativeSuits.size()),uint32_t(character&&nativeSuitCacheHit)};
         return lastStats;
     }
 };
