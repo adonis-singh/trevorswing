@@ -22,6 +22,8 @@
 #include "tse/heightmap.h"
 #include "tse/renderer.h"
 #include "tse/wind.h"
+#include "msm2_settings_host.h"
+#include "msm2_settings.h"
 
 namespace tse {
 
@@ -98,6 +100,7 @@ msm2::SuitLook defaultLook(const msm2::assets::Archives& archives, const std::st
 struct Game::Impl {
     explicit Impl(const GameSetup& s)
         : boot(s.gtaDir, s.nativeInput),
+          nativeSettings(s.msm2Dir),
           cache(s.cache),
           ambient(cache.timecycle, ambient::kPeekedSettings, {}, s.cond),
           cond(s.cond),
@@ -114,6 +117,8 @@ struct Game::Impl {
           hero(s.hero), animGraph(s.animGraph), msm2Dir(s.msm2Dir), tuning(s.tuning), initAnimRng(s.initAnimRng),
           cameraIdle(s.cameraIdle) {
         if (hero != "peter" && hero != "miles") fatal("hero must be peter or miles");
+        if (!nativeSettings.initializeSettings())
+            fatal("native Actor settings: " + nativeSettings.settings().parseFailure());
         wind::gWindHost = &windHost;
         wind::windInit(ambient.weather);
         if (s.render) {
@@ -131,6 +136,8 @@ struct Game::Impl {
     }
 
     Boot boot;
+    // Actual authored capacities and heap budgets for native Actor creation.
+    Msm2SettingsHost nativeSettings;
     FrameCounter frameCounter;
     Cache cache;
     ambient::Ambient ambient;
