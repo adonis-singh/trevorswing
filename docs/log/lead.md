@@ -2404,3 +2404,20 @@ allocation offsets/sizes/payloads match. Original UCRT memset remains native.
 Prior64 InitAllocator physical chains7039447/7008256 bytes unchanged. Logs
 heap-backing/{headcheck,checks}.log. Actual authored profile/pool/settings/type/
 component/Actor/time/Game startup remains open; no live Actor or Feel claim.
+
+2026-10-04 19:17 — actual Actor settings synchronization
+
+PlatformSync supplies native3083310/3083150/3083340/30836f0 with real
+recursive OS locks and actual range-checked native32 thread identities. Section
+addresses key provider-owned opaque OS state. No sampled or synthetic ID is
+used. This enables the actual SettingsHeap adapter; it does not create an Actor.
+
+Shared619ac7aa33e895a620e58cc86f20a2f25566ead0 Linux/Windows builds PASS;
+platform_sync_test1/1PASS0.39s. Original four game thunks retain their bodies and
+call the provider through OS imports. Four real workers perform48000 protected
+updates/checksum120000; recursive exclusion, distinct kernel IDs, held-section
+delete rejection and address reuse pass. Initial failed test used uppercase DLL
+keys despite PeImage's lowercase map and stopped before comparison; the fixture
+lookup alone was corrected. Failed evidence runtime-sync retained; changed
+proof game-loop/runtime-sync-import. Msm2Heap runtime consumer stays vehicle-owned;
+lead next binds settings bootstrap/registered inputs to real allocations.
