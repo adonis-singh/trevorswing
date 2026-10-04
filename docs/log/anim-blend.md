@@ -1698,3 +1698,7 @@ Changed graph_test reader on frozen run14 fall_rt100 checks both recorded reject
 unknown-layer queries161 to1 and restores160 additional approximate comparisons, all160 exact.
 Expected nonzero replay exit1 is retained for entity128/130 and fall8/12 failures. Other exact
 queries326/326, events4/4 and locators13/13 unchanged. Logs command-events/rejected-reader.
+
+Final functional0d06bdaac shared Linux/all-targets+Windows plugin PASS; graph_query_oracle, facing_oracle,
+run_host and ground_host4/4 PASS3.90s. Final logs command-events/final/{headcheck,shared-tests}.log.
+The earlier11 event/pose/time/host checks remain valid; no additional pose/interpreter edits since them.

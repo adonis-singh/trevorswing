@@ -1889,4 +1889,4 @@ pose/event trees4.67M0 across Peter/Miles and native/portable SIMD; retained scr
 caller input. Graph delivery metadata64000 emitted commands per path exact. Missing-class original
 public request200k cases/1.2M added checks0; fresh fall_rt100 rejection2/2 retains base layer and
 restores160 query comparisons0. Entity128/130 and fall8/12 still fail, no whole-graph/Feel promotion.
-Shared8d27f42bf Linux/Windows+11 CTests PASS; request-change shared check pending. docs/log/anim-blend.md.
+Shared8d27f42bf Linux/Windows+11 CTests PASS; final0d06bdaac Linux/Windows+query/facing/Run/Ground4/4PASS. docs/log/anim-blend.md.
