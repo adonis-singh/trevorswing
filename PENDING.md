@@ -23,7 +23,7 @@ For non-port items: **not started**, **in progress**, **done** (with evidence).
 Current test set: `tests/testset.txt`,34 sessions (`testset.1004-0159`, recorded10-04 01:59),19 Miles
 and15 Peter (hero recorded in each session.json). All34 capture-state checks pass,78340 native frames;
 no exclusions. Run14 pins explicit paths and published `d52d622541ff7578c022eb55d6d9bd7f49e731b3`,
-with all replays+once checks running to end. Source audits retain4443 mapped video gaps,288 uncalled
+with all9442 replays+once jobs completed. Source audits retain4443 mapped video gaps,288 uncalled
 hooks and44 never-readable dump labels; native nulls/uncaptured edges remain explicit.
 
 Historical32-session `testset.1003-0354` had17 Miles/15 Peter and excluded failed `air_tricks`.
@@ -42,10 +42,15 @@ table/logs:`data/scratch/testset-verify/112749e`; audits:`evidence-labels` and `
 under `data/scratch/testset-verify` (original results SHA unchanged; no replay).
 Animation/old-schema/Zip failures remain explicit; no Feel acceptance. That older set lacks repaired
 late ground/mover/audio/graph-entry inputs now present in the Oct4 daily frozen57-spec/2769-hook union.
-Run14 is in progress at `data/scratch/testset-verify/d52d622`; no numerical or full-suite conclusion yet.
+Run14 completed9214 replays+228 once jobs in13764s at `data/scratch/testset-verify/d52d622`:
+75,829,271,896 recognized checks/191,187 mismatches;179 DIFFPASS/71 PARTIAL/9 FAIL/108 ZERO/132 ONCE.
+Final artifact audit has0 missing jobs/0 consistency errors. ZERO means no recognized counter;
+once-only assertions can use other output formats. Complete positive coverage and failing/partial
+tests stay distinct; no blanket domain verification or traversal/Feel promotion.
 Paired source-clock CSV matches54012 actual video packets in21 sessions;13 earlier videos retain
 legacy clocks. Source-clock pairing does not establish game-row/display latency or video acceptance.
-The latest next-natural2772-hook union adds three Jump camera callback hooks absent from this pin.
+The latest next-natural57-spec/2776-hook union adds inputs absent from this frozen2769-hook pin,
+including direct R9 view/uniform fields not yet captured; displayed final-pass role remains unknown.
 Details:`docs/log/{msm2-harness,testset-verify}.md`.
 
 ## Phase 1 — MSM2 traversal ported, GTA V as host
@@ -56,7 +61,7 @@ Details:`docs/log/{msm2-harness,testset-verify}.md`.
 |---|---|---|
 | MSM2 headless harness (boot ~52 s, consistent start), hook DLL, pad injection, recorder, locks + queue | done | `docs/log/msm2-harness.md`, `harness/`; checked expression/range/frame-dt reads preserve TSREC001; production7012 pointer posts +1004 changing-memory call pairs/frame ticks,zero wrong bytes/native returns. Freed/protected/guarded reads explicitly absent. |
 | Caller filters (`callers`), `max_calls_per_frame`, selected-parent scopes (`within`), video capture, `sidebyside.py` | done | `harness/hook/README.md`, `harness/SIDEBYSIDE.md`; production-hook fixture7012 posts/0 plus6 capped parents/12 nested helpers, foreign-thread/outside calls excluded, four invalid scopes rejected. Bounded Wwise ray inputs add about11KB/gameframe; exact short-dev data retained. |
-| Differential test set, union of all testset specs, pads played by game time | done (34/34 captured; run14 running) | `tests/testset.txt` = testset.1004-0159 (34 passing captures,78340 frames,208.27GB,57 specs/2769 hooks). All expected states and original magic/size/union/map metadata pass;4443 mapped video holes remain. Run14 uses explicit immutable paths/build/runner+data snapshots, all replays+once checks to end. Current union57 specs/2776 hooks includes inputs absent from the frozen daily; new direct R9 view fields remain uncaptured and their displayed pass role unknown. Two repaired Peter/Miles dev takes sample2527 retained PRE trees/128 instance blobs and Run/Zip inputs; missing Miles target emission and nonempty avoidance coverage remain explicit. `docs/log/msm2-harness.md`; no traversal/Feel verification promotion. |
+| Differential test set, union of all testset specs, pads played by game time | done (34/34 captured; run14 complete) | `tests/testset.txt` = testset.1004-0159 (34 passing captures,78340 frames,208.27GB,57 specs/2769 hooks). All expected states and original magic/size/union/map metadata pass;4443 mapped video holes remain. Run14 explicit immutable paths/build/runner+data snapshots completed9442 jobs; final artifact audit0 errors retains75.829B recognized checks/191187 mismatches and all failures/coverage gaps. Current union57 specs/2776 hooks includes inputs absent from the frozen daily; new direct R9 view fields remain uncaptured and their displayed pass role unknown. Two repaired Peter/Miles dev takes sample2527 retained PRE trees/128 instance blobs and Run/Zip inputs; missing Miles target emission and nonempty avoidance coverage remain explicit. `docs/log/{msm2-harness,testset-verify}.md`; no traversal/Feel verification promotion. |
 | Caller filter drops tail calls from hooked functions (returns to `ts_exit`) | done | faffed4: `callers` uses the real return address from the shadow stack; dev/harness-stick2: 637 anim_setvar tail calls from anim_swing_bend recorded (were dropped). Recordings start at a frame boundary (ce071b7) |
 | StickWorldDirection 0x144e060 (stick -> world direction, magnitude, angle) | verified | msm2-harness, `docs/re/stick.md`: `input_stick_oracle` 20M inputs x 5 helpers vs the exe, 0 mismatches; `input_stick` on the 10-02 15:07 test set (27 sessions in tests/testset.txt): 2,793,385 checks, 0 mismatches (19:57 set: 2,447,631, 0). Input_Axis 0x348aad0 is an input of the port |
 | Pad -> Input_Axis (XInput stick 0x3221970, x negation 0x2a28e90, shaper 0x2a263f0/0x2a25780, history average in 0x348aad0) | verified | msm2-harness, `docs/re/input.md`: `input_stick_oracle` XInputStick + ShapeStick 2M inputs each vs the exe, 0 mismatches; `input_pad` on the 10-02 15:07 test set (27 sessions): 5,123,250 checks, 0 mismatches (19:57 set: 4,497,734, 0); the counts below are from the 09:5x set (3,040 stick + 3,040 trigger conversions, 137,096 shaper calls + camera stick callbacks, 1,047,006 averaged Input_Axis reads, 1,303,580 host-model reads from raw shorts + frame dt) |

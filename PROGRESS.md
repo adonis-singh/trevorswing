@@ -1884,6 +1884,14 @@ Miles16 Run packet inputs/71 count0 arrays readable; target6eb97095 emission rem
 window. Viewed8/9 sheets:Peter crouch/leap/Swing/Dodge,Miles drop/Swing/wallcling/Run;19/62 video holes
 retained. Games/quiet released; inputs handed to existing owners. Run14 immutable, no Feel claim.
 
+2026-10-04 05:59 msm2-harness: full immutable Run14 d52d62254 finished all34 sessions/271 replays
++228 once=9442 jobs in13764s. Final exact-pidfd artifact audit0 missing/0 consistency errors;
+75,829,271,896 recognized checks/191,187 mismatches,179 DIFFPASS/71 PARTIAL/9 FAIL/108 ZERO/132 ONCE.
+ZERO means no recognized counter; native assertions may use other output formats. Original logs,
+input/build/runner snapshots and failures unchanged;95 additional original failure cases handed to
+owners. Units inactive/MainPID0; no replay, blanket verification or Feel promotion. Evidence
+scratch/testset-verify/d52d622/{table.txt,audit-final.json,additional-failure-handoff.json}.
+
 2026-10-04 01:23 anim-blend: native retained Graph phase-only wrapper and emitted subtree offsets ported.
 Original28d4560 bit4 native+portable each40k updates/59,984 active clocks0; query3.282M0 each, emitted-offset
 blend2.073M0 each. Shared build pending; actual retained pose/event replay consumer still pending.

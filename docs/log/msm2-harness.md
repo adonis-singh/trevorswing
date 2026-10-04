@@ -40,14 +40,14 @@
 - Daily `testset.1004-0159` published34/34 state+metadataPASS,78340 frames/208.27GB,
   frozen57 specs/2769 hooks. Current next-natural57/2776 differs; no frozen-set mutation.
   Source9-sheet viewed;4443 actual video holes retained. No Feel claim.
-- Run14 is ACTIVE on immutable d52d62254/34 explicit sessions,271 replays+228 once,
-  9442 planned jobs. Owner unit1652002/verifier1949743; daily610260 waits next day00:05.
-  STOP/DONE-aware; do not duplicate or retire this owner while verification is required.
-  scratch/testset-verify/audit_run14.py --partial checks completed artifact counters/hash
-  and missing job-grid without replays. At completion run without --partial; final
-  numerical/coverage classification and owner handoffs remain required. The existing
-  completion unit2114179 already waits exact verifier1949743 via pidfd and performs
-  the final audit automatically; do not start another watcher or suite.
+- Run14 finished on immutable d52d62254/34 explicit sessions:9214 replays+228 once,
+  9442 jobs/13764s. Final audit0 missing/0 consistency errors,75,829,271,896 recognized
+  checks/191,187 mismatches;179 DIFFPASS/71 PARTIAL/9 FAIL/108 ZERO/132 ONCE.
+  ZERO means no recognized counter, not a claim that once-only assertions did no work.
+  Verifier1949743 exited; owner1652002/exact-pidfd watcher2114179 units inactive,
+  MainPID0/ExecMainStatus0. Final classification/owner handoffs preserved in
+  docs/log/testset-verify.md and scratch/testset-verify/d52d622/audit-final.json/txt.
+  No duplicate watcher/replay or verification/Feel promotion. Daily610260 waits00:05.
 - `vehicle-player-inputs-1004` finished1374 frames/6397 paired8-task calls,0 non-null
   unreadables/pointer errors. Native NULLs/first AD null vehicle retained;4.40GB memory,
   no skipped pages. Viewed9-sheet:Trevor enters,steers into plaza wall,exits/re-enters.
