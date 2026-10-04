@@ -513,3 +513,24 @@ controlledidentically,not runtime. Manager fixture expanded toactual d720
 fields; no captured runtime memory. SyntaxPASS;sharednative+portable6/6 next.
 Vehicle-owner request1cadf30/1cae5b0/1caebb0 existingbody exports next;1cadef0
 lookup requiredboundary,do not recreatefinishedped/solver bodies.
+
+## 2026-10-04 02:18 — Actual embedded history state and articulated API
+
+Firstshared contacthistory d07644d16159ca8c9dbb7f9ebf17b0c9ab71f047:
+fourupdate/frame checksPASS,twoentitychecksFAIL parent104af80 case1 R10 only,
+heap equal. Diagnostic showed the parent passes G499e3e0 by LEA104b866,
+not G3d73d58's pointer. Native allocatedslot0,then portable accidentally read
+native's un-restored embedded globalhistory and updated that slot. The fixture
+nowinitializes/saves/restores actual499e3e0 object's0xf000 bytes too. Runtime
+history body unchanged;failedoriginal+diagnostic retained contact-history.
+Scratchrunner mistakenly reused priorcontact-packet-fixed directory;newfailure
+was copied tocontact-history/first-*. Prior3b18 LastTest.log recovered original
+physics log; originalfull19summary remained intact. Fixedrunner usesnewout.
+
+Exposeexistingped collider articulated entries1cadf30/1cae5b0/1caebb0 through
+runPedPhysics fullCPU+actualTeb. Exactly13/166/137 existinginstructions,
+no unreached statements inthese three bodies; required virtualcalls/callee
+coverage remain the existing80-function tree. No relift/newbody/Cexportcopy.
+1cadef0 is already inboot.inc and remains a required caller service;vehicle
+owner removes legacyintegrator unreached overrides separately. SyntaxPASS;
+newarticulated entrycorpus still needed, ordinarycollider regression next.
