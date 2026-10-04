@@ -81,6 +81,10 @@ void Msm2Heap::Unlock(void* section) {impl_->services.Unlock(section);}
 void* Msm2Heap::BackendAllocate(void* callback,msm2::settings::Heap& heap,uint64_t bytes,const char*,uint64_t alignment) {
     impl_->require(callback,0x3131210);return msm2::settings::AllocateTlsfHeap(heap,bytes,alignment);
 }
+void* Msm2Heap::BackendReallocate(void* callback,msm2::settings::Heap&,void*,uint64_t,const char*,uint64_t) {
+    // Actual mode1 table+28 is NULL: canonical312d1a0 uses allocate/copy/free.
+    Unported(reinterpret_cast<uintptr_t>(callback));
+}
 void Msm2Heap::BackendFree(void* callback,msm2::settings::Heap& heap,void* allocation) {
     impl_->require(callback,0x3131260);msm2::settings::FreeTlsfHeap(heap,allocation);
 }

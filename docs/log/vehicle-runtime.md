@@ -1949,3 +1949,23 @@ Physics19:04 owns newly required312d1a0 ReallocateHeap canonical port for audio
 SystemMemory.Limits append30c1450; Msm2Heap will consume its checked fallback
 without duplicating the body. Final shared backend regression waits matching
 PE/sync/reallocate dependencies; lead consumes production API in actual Game.
+
+## 2026-10-04 19:20 — required Limits reallocation through the runtime heap
+
+Msm2Heap now derives the published HeapReallocationEnv and consumes canonical
+ReallocateHeap312d1a0; no reallocation body is copied. Installed mode1 table+28
+is NULL, so the actual parent routes allocation/size/copy/free through the
+existing checked dispatcher. Unknown native backend-reallocation identities
+remain explicit stops. This supplies the missing backend for the observed
+SystemMemory.Limits reserve30c1450, not a new allocator or selected budget.
+
+Changed-unit development uses one matched published94363d15e build, retaining
+support hashes and every prior32 constructor/init +2048 allocation/free input.
+224 original312d1a0 calls append actual reserve alignment0, NULL-old allocation,
+growth/shrink, zero-size free and32 capacity failures preserving old payload.
+Whole64KiB arena, heap, metadata contents, ordered platform services and failed
+byte agree:14503 checks0,864 prior allocations/32 prior failures. Required real
+PlatformSync supplies recursive locks and native OS thread identity; failure
+diagnostic is controlled. Logs actor-heap/reallocate/dev-{build,test}.log and
+dev-support-check.log. Final shared new-target check follows the merge queue;
+actual Actor/Game creation and other backend modes remain unproven.

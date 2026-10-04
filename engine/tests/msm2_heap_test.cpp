@@ -74,6 +74,7 @@ int main() {
     auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
     auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
     exe.set_import("vcruntime140.dll!memset",reinterpret_cast<void*>(crt.export_va("memset")));
+    exe.set_import("vcruntime140.dll!memcpy",reinterpret_cast<void*>(crt.export_va("memcpy")));
     exe.patch_jump(0x3083310,reinterpret_cast<void*>(&Critical));
     exe.patch_jump(0x30836f0,reinterpret_cast<void*>(&ThreadId));
     exe.patch_jump(0x312c060,reinterpret_cast<void*>(&Failure));
@@ -86,6 +87,7 @@ int main() {
     const auto construct=reinterpret_cast<Heap*(MSABI*)(Heap*)>(exe.at(0x312bc80));
     const auto initialize=reinterpret_cast<bool(MSABI*)(Heap*,void*,uint64_t,const char*,uint32_t,uint64_t,void*,int32_t)>(exe.at(0x312cc30));
     const auto allocate=reinterpret_cast<void*(MSABI*)(Heap*,uint64_t,const char*,uint64_t)>(exe.at(0x312bd60));
+    const auto reallocate=reinterpret_cast<void*(MSABI*)(Heap*,uint64_t,const char*,uint64_t,void*)>(exe.at(0x312d1a0));
     const auto release=reinterpret_cast<void(MSABI*)(Heap*,void*)>(exe.at(0x312c2f0));
     const auto size=reinterpret_cast<uint64_t(MSABI*)(Heap*,void*)>(exe.at(0x312c640));
     const auto contains=reinterpret_cast<bool(MSABI*)(Heap*,void*)>(exe.at(0x312ce60));
@@ -93,7 +95,7 @@ int main() {
     alignas(16) std::array<uint8_t,0x10000> arena;
     // Actual31543f0 static SettingsHeap input, not a selected dynamic budget.
     const auto initialArena=source.bytes(0xc1b3d60,arena.size());
-    Heap heap;uint64_t checks=0,allocations=0,failures=0;
+    Heap heap;uint64_t checks=0,allocations=0,failures=0,reallocations=0,reallocationFailures=0;
     const auto state=runtime.heapState();auto allocationState=runtime.allocationState();
     Require(runtime.limitedMode()==exe.ref<uint32_t>(0xa019448)&&allocationState.failed==exe.ref<uint8_t>(0xc1b1290),"installed initial heap globals differ");checks+=2;
     Require(std::strcmp(allocationState.unknownName,reinterpret_cast<const char*>(exe.at(0x837c6d0)))==0,"installed failure text differs");++checks;
@@ -135,6 +137,25 @@ int main() {
         std::array<uint8_t,72> nativeSnapshot,portSnapshot;nativeSnapshot.fill(0x67);portSnapshot=nativeSnapshot;
         snapshot(&heap,nativeSnapshot.data());runtime.Snapshot(Read<void*>(Read<const uint8_t*>(heap.b)+0x58),heap,portSnapshot);
         Require(nativeSnapshot==portSnapshot,"runtime partial snapshot differs");++checks;
+        Require(Read<void*>(Read<const uint8_t*>(heap.b)+0x28)==nullptr,"mode1 reallocation callback is not NULL");++checks;
+        void* previous=nullptr;
+        // Actual30c1450 Limits reserve arguments, including alignment0; retain old proof inputs above.
+        for(const uint64_t bytes:std::array<uint64_t,7>{128,512,48,4096,arena.size(),16,0}) {
+            if(previous)std::memset(previous,0x30+trial,HeapAllocationSize(heap,previous,runtime));
+            saved=heap;const auto arenaSaved=arena;const auto failedSaved=allocationState.failed;
+            exe.ref<uint8_t>(0xc1b1290)=failedSaved;services.events.clear();
+            void* expectedPointer=reallocate(&heap,bytes,"Dynamic Array Struct Reserve",0,previous);
+            expected=heap;const auto arenaExpected=arena;const auto eventsExpected=services.events;
+            const auto failureExpected=exe.ref<uint8_t>(0xc1b1290);
+            heap=saved;arena=arenaSaved;allocationState.failed=failedSaved;services.events.clear();
+            Require(ReallocateHeap(heap,bytes,"Dynamic Array Struct Reserve",0,previous,allocationState,runtime)==expectedPointer,"runtime reallocation offset differs");++checks;
+            SameHeap(expected,heap,checks);
+            Require(arena==arenaExpected&&services.events==eventsExpected&&allocationState.failed==failureExpected,"whole reallocation payload/state/order/failure differs");checks+=3;
+            if(bytes&&!expectedPointer)++reallocationFailures;
+            if(!bytes||expectedPointer)previous=expectedPointer;
+            ++reallocations;
+        }
+        Require(!previous,"reallocation zero-size cleanup missing");
         runtime.destroyBackend(heap); // Static backing is borrowed and remains valid.
         if(flags&0x40)services.sync.destroy(heap.b+8);
     }
@@ -142,8 +163,10 @@ int main() {
     Require(rejected,"unbound configured budget returned a default");++checks;
     rejected=false;try {runtime.Reserve(reinterpret_cast<void*>(source.imageBase()+0x3131530),nullptr);}catch(const std::logic_error&) {rejected=true;}
     Require(rejected,"unported backend reserve returned a default");++checks;
+    rejected=false;try {runtime.BackendReallocate(reinterpret_cast<void*>(source.imageBase()+0x3131500),heap,nullptr,32,"Dynamic Array Struct Reserve",0);}catch(const std::logic_error&) {rejected=true;}
+    Require(rejected,"unported backend reallocation returned a default");++checks;
     runtime.setBudgetProvider([](const char* name){Require(std::strcmp(name,"DDLHeap")==0,"budget name changed");return uint64_t(123456);});
     Require(runtime.Budget("DDLHeap")==123456,"bound budget provider was not consumed");++checks;
-    Require(allocations&&failures,"allocation/failure coverage missing");
-    std::printf("runtime SettingsHeap:32 original constructor/init +2048 allocation/free operations/%llu whole-state/order checks0; %llu allocations/%llu failures; actual platform locks/thread; diagnostic service controlled; no Game claim\n",(unsigned long long)checks,(unsigned long long)allocations,(unsigned long long)failures);
+    Require(allocations&&failures&&reallocationFailures==32,"allocation/reallocation/failure coverage missing");
+    std::printf("runtime SettingsHeap:32 original constructor/init +2048 allocation/free +%llu native reallocation operations/%llu whole-state/order/payload checks0; %llu allocations/%llu failures/%llu retained-old reallocation failures; actual platform locks/thread; diagnostic service controlled; no Game claim\n",(unsigned long long)reallocations,(unsigned long long)checks,(unsigned long long)allocations,(unsigned long long)failures,(unsigned long long)reallocationFailures);
 }

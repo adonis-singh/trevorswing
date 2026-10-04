@@ -22,7 +22,7 @@ struct Msm2HeapServices {
     virtual void Pattern(void*,uint64_t)=0;
     virtual void Failure(msm2::settings::Heap&,uint32_t)=0;
 };
-class Msm2Heap final : public msm2::settings::ConfiguredHeapEnv,public msm2::settings::HeapAllocationEnv {
+class Msm2Heap final : public msm2::settings::ConfiguredHeapEnv,public msm2::settings::HeapReallocationEnv {
 public:
     // Copies only installed metadata/static initial state. Borrowed backing and
     // services, and this owned callback table, must outlive every initialized heap.
@@ -48,6 +48,7 @@ public:
     void Lock(void*) override;
     void Unlock(void*) override;
     void* BackendAllocate(void*,msm2::settings::Heap&,uint64_t,const char*,uint64_t) override;
+    void* BackendReallocate(void*,msm2::settings::Heap&,void*,uint64_t,const char*,uint64_t) override;
     void BackendFree(void*,msm2::settings::Heap&,void*) override;
     uint64_t BackendSize(void*,msm2::settings::Heap&,void*) override;
     bool BackendContains(void*,msm2::settings::Heap&,void*) override;
