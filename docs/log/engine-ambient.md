@@ -1491,3 +1491,43 @@ no bootreturn. Probe/workerPID verifieddead,no game/prefix jobs. Test57622ended0
 Renderer clockgettertransfer returned52; sharedprotectionzone extension handed
 World49(requiredactualgs60PEB+2,no zero default). Nextfirstinputanchor SDKreads
 actualwinex11adjustment acrosscreation/pump+earlyindependentX11events;no gamehook.
+
+## 2026-10-04 15:45 — cold input clock and actual cached tick
+
+Preserved the five owned WIP paths across shutdown; no own old job/PID survived.
+Cached reader5626c28eb→a42322d2d Linux/WindowsPASS; protection_time test1/1PASS3.31s,
+2824 actual wall/raw/monotonic/cache/RDTSC checks0 and138 UI calls. Added a cached
+shared-page+320 read, pre-init guard, unchanged-through-worker-wait checks and
+independent raw-monotonic refresh brackets. Existing SystemTime.LowPart and
+physical RDTSC behavior retained. Original ntdll.so NtGetTickCount5c410 reads+320;
+GetTickCount64 uses the same cache, while kernel32 timeGetTime2d9d0 computes
+fresh QPC*1000/frequency. Earlier commentary describing GetTickCount64 as fresh
+was wrong; runtime code uses the cached source explicitly.
+
+SDK --window-clock-anchor loads the actual X11 backend, reports a static memory
+marker, and waits for its read-only adjustment address. Independent RECORD
+starts first and retains crossing/property plus device/delivered packets. Owned
+launcher descendants +marker memory identify the live SDK; actual ELF mapping/
+symbol schema validates adjust.1. Failed PID/argv/image/marker attempts inspected
+processes after the readiness buffer flushed at gate timeout. Explicit fflush
+fixes this; unsuccessful setup logs retained pending cleanup. One scratch link
+command omitted the SDK's documented libs, and one observer exception-handler
+edit failed; both stopped before useful input and were corrected. No game hook,
+code/state patch, native input injection or focus-repeat retry.
+
+Completed before shutdown: NATIVE0/OBSERVER0,1692 adjustment/cache snapshots,
+256 recorded packets,12 native physical messages (initial Enter→Motion plus11
+real actions),15 total observed MSGs,8 Translate calls. Audit5188 checks0 includes
+first output352948775 equal to pre-Peek cached read,0→5368 adjustment then5369/
+5370,all physical time/root/type/parameters and Translate whole48/error. Internal
+converter sampling is bracketed only; no first-call hook, fixed offset or full
+runtime producer claim. GetTickCount64/cache read intervals all agree. Scratch
+probe/clock-anchor-audit.json and audit-clock-anchor.py retain exact pairs.
+
+Renderer15:48 transfers only existing MouseEnter packet metadata header/backend/
+window_events observer hunks. Queued2bc6ef1b1→6d1ebfffa Linux/WindowsPASS; shared
+observer88 prior motion/button/wheel+8 real enters/576 independent checks0,
+10 UI/worker synthetic +1 actual relative event unavailable. Packet source stays
+exact across25ms delay/modifier state/later moves. Both SDL enter and motion can
+carry one original crossing packet; this metadata does not authorize duplicate
+Win32 output. Full posted queue/lifecycle/keyboard hosting still open.

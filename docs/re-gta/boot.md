@@ -1009,3 +1009,33 @@ return; no gameplay/render acceptance follows. Evidence:
 boot/physical-rdtsc-shared.log,physical-clock-boot.log. The next input work reads
 the installed X11 converter's adjustment during actual native window events,
 rather than using a measured clock offset as a production constant.
+
+### First physical input clock anchor (2026-10-04 15:45)
+
+Installed winex11.so EVENT_x11_time_to_win32_time calls ntdll.so NtGetTickCount
+5c410, which reads the retained shared-page dword+320. GetTickCount64 also reads
+that cache through its high1/low/high2 consistency loop. WinMM timeGetTime is a
+separate fresh QPC/frequency calculation; sharing an epoch does not make these
+samples interchangeable. ProtectionTimeSource::tickCountLow exposes the actual
+checked cache without querying UI or refreshing it. Published a42322d2d passes
+2824 actual-source/cache/physical-counter checks0,1/1PASS3.31s.
+
+The isolated --window-clock-anchor SDK reads the installed adjustment symbol
+without writing it or hooking code. Its independent X11 RECORD observer starts
+before native window creation. The actual live process is identified by an SDK
+memory marker within the owned launch tree, then the installed ELF mapping and
+symbol table supply the read address. Explicit readiness flushing is required:
+MSVCRT did not publish the line before the previous gate waits expired.
+
+Before window creation and the first PeekMessage the adjustment is0. The first
+original EnterNotify becomes WM_MOUSEMOVE with the independently sampled cached
+tick352948775 and root512,384. Its adjustment becomes5368; later original events
+move it to5369 and5370. These are observations, never runtime constants. The
+converter's first output equals the pre-Peek cached read; its internal read is
+bracketed, not intercepted. All12 delivered crossing/key/mouse packets match
+native message time/root/type/parameters.1692 read-only snapshots and8 Translate
+calls give5188 field/clock checks0,SDK/observer both COMPLETE/rc0. Full48-byte
+Translate input preservation is checked; message padding is not inferred.
+Evidence: probe/clock-anchor.out,clock-anchor-audit.json,clock-anchor-observer.out.
+Runtime input delivery, actual refresh scheduling, keyboard layout and sent
+window lifecycle remain required. Full startup has never returned.

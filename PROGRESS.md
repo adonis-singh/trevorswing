@@ -3676,3 +3676,11 @@ Miles8placements/64checks0. Initialfixture NULLrefs unload correctedviaactual
 constructor,productionunchanged. Threeinstalledreader regressionsPASS4fba.
 Actualcomponent/ref/heap providers+manager/loader/Game Actor remainrequired;
 no live/Feel. Evidence actor-assets/constructed;docs/log/lead.md.
+
+2026-10-04 15:54 — engine-ambient: cached input tick a42322d2d Linux/Windows+
+1/1PASS3.31s,2824 actual clock/cache/counter checks0. Readonly original SDK cold
+Enter→firstMSG1692reads/12physical/5188field checks0,SDK/RECORDrc0; internal tick
+read bracketed only,observed adjustments never constants. MouseEnter retention
+6d1ebfffa shared88prior+8crossings/576 independent checks0;10synthetic+1relative
+remain unavailable. Input/lifecycle/runtime refresh/boot return stillrequired;
+no gameplay/Feel. Logs input-cache-shared,enter-metadata-shared,clock-anchor-audit.
