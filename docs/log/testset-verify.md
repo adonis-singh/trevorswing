@@ -7,22 +7,21 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 ## Handoff
 
 - Current owner msm2-harness continues this preserved worktree; ten-owner Sol/xhigh roster.
-- Run14 is ACTIVE: immutable published d52d62254 and34 explicit repaired1004-0159
-  sessions,271 replay tests x34 +228 once=9442 planned jobs. Unit1652002/verifier1949743
-  started01:59:43; all source/build/generated data and session manifests frozen. No
-  unchanged old-suite rerun or changed-build resume. Root/primary-ownerSTOP aware.
-- Read-only scratch/testset-verify/audit_run14.py --partial checks source/manifest
-  hashes, expected job grid, completed counters/statuses against the frozen parser and
-  all existing logs;9180-job checkpoint0 consistency errors/262 remaining. No tests
-  rerun or verification promotion. At completion run without --partial; it refuses
-  missing planned jobs. Preserve audit-input-results.json for exact checkpoint SHA.
+- Run14 finished all9442 jobs in13764s: immutable published d52d62254 and34 explicit
+  repaired1004-0159 sessions,271 replay tests x34 +228 once. Final audit has0 missing
+  jobs/0 consistency errors,75,829,271,896 recognized checks/191,187 mismatches.
+  Labels179 DIFFPASS/71 PARTIAL/9 FAIL/108 ZERO/132 ONCE preserve coverage limits.
+  ZERO means no counter recognized by this parser; it does not establish that a
+  successful once-only program performed no assertions. No blanket verification/Feel.
+- audit-final.json/txt,table.txt,results.json and original logs remain under
+  scratch/testset-verify/d52d622. Final resultsSHA75bfd556862320a8222b94829c93395bd0f2fa3b8f37528dada61deebc7778ea.
+  Source/build/data/session snapshot remains frozen; no new replay or changed resume.
 - Nonpass evidence now retains saved rc/counters/log first-lines separately for high/
   signal exits, recognized counter mismatches, explicit unsupported failures and PART.
   Those labels do not establish domain causality; missing inputs can increment counters.
-- Completion unit harness-verify14-evidence PID2114179 waits on the verified1949743
-  pidfd, with root/owner STOP/DONE guards. It runs the same read-only final audit after
-  that exact verifier exits, refuses missing jobs and publishes artifact counts only.
-  Output audit-final.json/txt and run14-evidence.log; no second verification suite.
+- Verifier1949743 exited; harness-verify14 and exact-pidfd completion watcher2114179
+  are inactive/MainPID0/ExecMainStatus0. The watcher already performed the required
+  full grid/hash/counter audit; do not start another watcher or unchanged suite.
 - Beam launch_proc original139/emptylog reproduced exactly once under GDB: null
   Replay::froot on native Fly13a29a0. Lead owns reader guard/coverage; next-natural
   gvel capture merged9a63e5d13. Original result/pin stays unchanged.
@@ -31,7 +30,7 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   typed input guard. Original errors remain in Run14, never replaced by current fixes.
 - Early fresh failures handed to owners: Dive inlineFall caller capture/reader gap,
   camera recording-local controller roles, Zip byte58, Miles Run4336 clip/rate and
-  actual graph events/joints. Lead/animator own fixes; run14 stays unchanged to end.
+  actual graph events/joints. Lead/animator own fixes; original run14 stays unchanged.
   scratch/testset-verify/d52d622/partial-failure-handoff.json is explicitly partial.
 - Daily610260 has completed34/34 state+metadataPASS/78340 frames and waits next day.
   Current primary tests/testset.txt is already committed/merged; no active recorder.
@@ -43,6 +42,36 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - tools/verify_run.sh freezes runner and guarded hashes; checkpoints save completion
   order. Existing interruption recovery4/4 and real snapshot/resume/rc/hash4/4 PASS.
   Shared heavy/quiet scheduling stays current-main policy; no duplicate required job.
+
+## 2026-10-04 05:59 — Run14 complete on its immutable repaired-corpus pin
+
+All9214 replays and228 once jobs completed in13764s on d52d62254. Final saved
+statuses7793PASS/1413EMPTY/179FAIL/57PART retain75,829,271,896 recognized checks/
+191,187 mismatches. The complete499-test table labels179 DIFFPASS,71 PARTIAL,
+9 FAIL,108 ZERO and132 ONCE. DIFFPASS requires positive complete34-session
+coverage; ZERO reports an unrecognized counter, not an inferred absence of native
+work or assertions. Neither collection exit0 nor once-only coverage accepts Feel.
+
+Failing tests:abilities_dive95001/7790,animgraph52310/1800,camera_host3662771/
+175942,launch_proc1378712/0 plus original139,state_dodge_config2499/33,
+state_run845075/5242 plus original134,zip_host5761645/380,msm2_hero_test134 and
+msm2_renderer_test134. Captured-input gaps,unsupported updates and original numeric
+failures remain distinct in the saved logs. Renderer once lacks its relative world
+cache under registered CTest cwd; hero once throws the viewport exception. The
+renderer owner received both original failures; no test was retried or repaired here.
+
+Exact-pidfd final audit completed with0 missing jobs/0 consistency errors. Both
+verification units are inactive/MainPID0; final resultsSHA is
+75bfd556862320a8222b94829c93395bd0f2fa3b8f37528dada61deebc7778ea. All34 actual
+recording roots still route graph metadata to10 independent copied files; owner
+live metadata publication cannot change this pin. graph-snapshot-routing.json and
+renderer-once-input-routing.json retain the routing proof.
+
+Final additional-failure handoff retains95 unique original cases. Its separate
+final source snapshot exactly preserves every9180-checkpoint job before adding
+SwingHang Zip262543/7(first9561 byte59),Zip driver34/0 PART and two once aborts.
+Owners received these cases and final classifications. Original logs/results/parser
+unchanged; no replay, domain-cause shortcut, row promotion or READY post.
 
 ## 2026-10-04 05:42 — Late original replay evidence
 
