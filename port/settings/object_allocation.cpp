@@ -26,6 +26,14 @@ void Add(ObjectStatistics& s,uint32_t index,uint64_t bytes) {
     std::atomic_ref<uint64_t>(*current).fetch_add(bytes,std::memory_order_seq_cst);
     std::atomic_ref<uint64_t>(*total).fetch_add(bytes,std::memory_order_seq_cst);
 }
+int32_t CompareSection(const char* a,const char* b,uint64_t count,ObjectStatisticsStartup& env) {
+    for(uint64_t i=0;i<count;++i) {
+        const int32_t first=env.LowerCase(int8_t(a[i])),second=env.LowerCase(int8_t(b[i]));
+        if(first!=second)return std::bit_cast<int32_t>(uint32_t(first)-uint32_t(second));
+        if(!first)break;
+    }
+    return 0;
+}
 uint64_t Peak(ObjectStatistics& s,uint32_t index) {
     const uint64_t offset=uint64_t(index)*8;
     const uint64_t current=Read<uint64_t>(s.b,0x18+offset),old=Read<uint64_t>(s.b,0x120+offset);
@@ -91,7 +99,7 @@ void InitializeObjectStatistics(void* callback,const ObjectAllocationState& s,Ob
         uint32_t raw=Read<uint32_t>(section,0x10),virtualBytes=Read<uint32_t>(section,8);
         if(raw)RecordObjectAllocation(env.exeName,raw,s,env);
         if(virtualBytes>raw)RecordObjectAllocation(env.exeName,uint32_t(virtualBytes-raw),s,env);
-        if(std::strncmp(reinterpret_cast<const char*>(section),".tls",5)==0) {
+        if(CompareSection(reinterpret_cast<const char*>(section),".tls",5,env)==0) {
             const uint64_t threads=uint64_t(int64_t(Read<int32_t>(s.statistics.b,0x230)));
             RecordObjectAllocation(env.threadsName,threads*Read<uint64_t>(s.statistics.b,0x238),s,env);
             if(virtualBytes>raw)raw=virtualBytes;

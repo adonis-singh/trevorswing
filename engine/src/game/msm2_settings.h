@@ -32,6 +32,7 @@ public:
     const msm2::settings::AssetManagerSettings& assetManager() const;
     const msm2::settings::EngineAllocatorSettings& allocator() const;
     const msm2::settings::SystemMemorySettings& memory() const;
+    const msm2::settings::SystemMemorySettings& memoryState() const; //Borrow actual c1c4858 during pre-parse statistics startup too.
     const msm2::settings::EngineSettings& engine() const; //Actual ScratchSize/stream settings container.
     const msm2::settings::RenderSettings& render() const; //Actual Model GPU startup settings.
     uint8_t renderEnable() const;

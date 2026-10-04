@@ -56,6 +56,10 @@ add_executable(msm2_settings_host_test tests/msm2_settings_host_test.cpp ${PROJE
 target_include_directories(msm2_settings_host_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(msm2_settings_host_test PRIVATE tse_msm2_settings_host)
 add_test(NAME msm2_settings_host_test COMMAND msm2_settings_host_test)
+add_executable(msm2_object_allocation_test tests/msm2_object_allocation_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(msm2_object_allocation_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(msm2_object_allocation_test PRIVATE tse_msm2_settings_host)
+add_test(NAME msm2_object_allocation_test COMMAND msm2_object_allocation_test)
 
 add_library(tse_msm2_actor_resources STATIC src/game/msm2_actor_resources.cpp)
 target_link_libraries(tse_msm2_actor_resources PUBLIC tse_msm2_actor_scratch)
