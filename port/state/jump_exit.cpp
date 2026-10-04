@@ -3,6 +3,30 @@
 
 namespace msm2::state {
 
+void JumpAction(FallProc& p, JumpActionEnv& env) {
+  float scale = 1.0f;
+  Vec3 disp{}, facing{};
+  env.ReadField(0x71e819a6, &scale, 4);
+  env.ReadField(0xcb86ef8f, &disp, 12);
+  env.ReadField(0xb37847ee, &facing, 12);
+  const bool direction = env.ReadField(0xd2e3b6dc, &p.f418, 12);
+  p.flags474 = (p.flags474 & 0xf7) | (uint8_t(direction) << 3);
+  env.ReadField(0xfcf6daa4, p.pad424, 12);
+  float gravity = 0.0f;
+  if (env.ReadField(0x5bf7469f, &gravity, 4)) p.f3b8 = gravity;
+  env.FacingRates(scale, facing);
+  uint8_t turn = 0;
+  env.ReadField(0x7a248ff0, &turn, 1);
+  const sf dt = env.StateDt();
+  const sf inverse = sf(1.0f) / dt;
+  const sf halfGravity = (dt * p.f3b8) * 0.5f;
+  const sf vy = inverse * disp.y, vz = inverse * disp.z;
+  p.vy = float(vy - halfGravity);
+  p.vel = {float(inverse * disp.x), float(vy), float(vz)};
+  env.Move(disp, facing, turn, false);
+  p.flags474 &= 0xfd;
+}
+
 bool JumpVf26(const JumpLocal& d, const AirEntity* clip, uint8_t processorFlags,
               float surfaceNormalY, float contactTime) {
   const float clipTime = clip ? float(sf(clip->f400) * clip->f3f4) : 5.0f;

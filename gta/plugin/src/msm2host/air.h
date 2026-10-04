@@ -238,9 +238,10 @@ struct AirEnterObjects {
 // host gets from GTA (stick, camera, mover) and the anim from a recording.
 class HostAirMotionEnv : public msm2::state::AirMotionEnv {
 public:
+    enum class Processor { Jump, Fall, MeleeAir };
     HostAirMotionEnv(const AirTuning& t, const AirTuning::Kind& k, const AirFrame& f, const msm2::state::TransitionManager& tm,
-                     const uint8_t* proc, double enterTime, SwingAnim& anim)
-        : t_(t), k_(k), f_(f), tm_(tm), proc_(proc), enterTime_(enterTime), anim_(anim) {}
+                     uint8_t* proc, double enterTime, SwingAnim& anim, Processor processor = Processor::Jump)
+        : t_(t), k_(k), f_(f), tm_(tm), proc_(proc), enterTime_(enterTime), processor_(processor), anim_(anim) {}
 
     Vec3 res{}, facing{};  // message 0xcb86ef8f (displacement this frame) and 0xb37847ee
     uint8_t turn = 0;      // message 0x7a248ff0: MoverStandard_Move's turn (the facing at once)
@@ -280,7 +281,7 @@ public:
     void FacingUpdate(const Vec3&, Vec3*, bool) override {}  // 0xf31e30: unchanged outside MSM2's traversal volumes
     bool FacingOverride() override { return false; }
     void MsgSet(uint32_t key, const void* v, uint32_t size) override;
-    void MsgSend() override {}
+    void MsgSend() override;
     Vec3 MoverDisp() override;
     msm2::Quat PlatformRot() override { return f_.platform->yaw(); }
     bool JumpButton() override { return f_.jumpHeld; }
@@ -316,8 +317,11 @@ protected:
     const AirTuning::Kind& k_;
     const AirFrame& f_;
     const msm2::state::TransitionManager& tm_;
-    const uint8_t* proc_;
+    uint8_t* proc_;
     double enterTime_;
+    float messageGravity_ = 0.0f;
+    uint8_t messageFields_ = 0;
+    Processor processor_;
     SwingAnim& anim_;
 };
 

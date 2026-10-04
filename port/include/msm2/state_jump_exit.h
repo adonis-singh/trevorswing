@@ -10,6 +10,16 @@
 
 namespace msm2::state {
 
+// HeroStateJump vf15 0x12dc5e0, HeroStateJumpAction branch only. The caller resolves the real message type;
+// HeroStateJumpAimAction uses a separate vf32. Retain the entry mover before any field/service callbacks.
+struct JumpActionEnv {
+  virtual bool ReadField(uint32_t hash, void* out, uint32_t size) = 0;  // 0x3093b20 + 0x35051c0; missing leaves out
+  virtual void FacingRates(float scale, const Vec3& facing) = 0;      // processor vf41 (+0x148)
+  virtual float StateDt() = 0;                                      // 0x29ba820, actual scaled actor dt
+  virtual void Move(const Vec3& disp, const Vec3& facing, uint8_t turn, bool flag) = 0;  // 0x35145b0(entry mover)
+};
+void JumpAction(FallProc& p, JumpActionEnv& env);
+
 // JumpLocal vf26 0x12e9dc0: clip/landing-animation gates followed by MoverStandard +0x6dc >= 0.
 // surfaceNormalY is mover +0x604; processorFlags is HeroStateJump +0x474.
 bool JumpVf26(const JumpLocal& d, const AirEntity* clip, uint8_t processorFlags,

@@ -1292,10 +1292,59 @@ float HostAirMotionEnv::TrackerGravity() {
 bool HostAirMotionEnv::TmAssist() { return !(0.0001f >= TmGet<float>(tm_, 0xaf8)) || TmGet<uint8_t>(tm_, 0xb00) != 0; }
 
 void HostAirMotionEnv::MsgSet(uint32_t key, const void* v, uint32_t size) {
-    if (key == 0xcb86ef8f) std::memcpy(&res, v, size);
-    if (key == 0xb37847ee) std::memcpy(&facing, v, size);
-    if (key == 0x7a248ff0) std::memcpy(&turn, v, size);
-    if (key == 0x71e819a6) std::memcpy(&rateScale, v, size);
+    auto field = [&](void* out, uint32_t expected, uint8_t bit) {
+        if (size != expected) throw std::logic_error("air: wrong JumpAction field size");
+        std::memcpy(out, v, size);
+        messageFields_ |= bit;
+    };
+    if (key == 0xcb86ef8f) field(&res, 12, 1);
+    if (key == 0xb37847ee) field(&facing, 12, 2);
+    if (key == 0x7a248ff0) field(&turn, 1, 4);
+    if (key == 0x71e819a6) field(&rateScale, 4, 8);
+    if (key == 0x5bf7469f) field(&messageGravity_, 4, 16);
+}
+
+void HostAirMotionEnv::MsgSend() {
+    if (!proc_) throw std::logic_error("air: JumpAction without processor");
+    auto& p = *reinterpret_cast<FallProc*>(proc_);
+    // Motion's real emitted fields are consumed synchronously. Ported::step applies the resulting mover
+    // displacement once after driver/processor updates; no second physical mover step is introduced here.
+    struct Calls final : JumpActionEnv {
+        HostAirMotionEnv& host;
+        FallProc& p;
+        uint8_t* mover;
+        Calls(HostAirMotionEnv& h, FallProc& p, uint8_t* m) : host(h), p(p), mover(m) {}
+        bool ReadField(uint32_t key, void* out, uint32_t size) override {
+            const void* source = nullptr;
+            uint8_t bit = 0;
+            uint32_t expected = 0;
+            switch (key) {
+                case 0xcb86ef8f: source = &host.res; bit = 1; expected = 12; break;
+                case 0xb37847ee: source = &host.facing; bit = 2; expected = 12; break;
+                case 0x7a248ff0: source = &host.turn; bit = 4; expected = 1; break;
+                case 0x71e819a6: source = &host.rateScale; bit = 8; expected = 4; break;
+                case 0x5bf7469f: source = &host.messageGravity_; bit = 16; expected = 4; break;
+                default: return false;  // no direction/tilt field in this actual motion message
+            }
+            if (!(host.messageFields_ & bit)) return false;
+            if (size != expected) throw std::logic_error("air: wrong JumpAction read size");
+            std::memcpy(out, source, size);
+            return true;
+        }
+        void FacingRates(float scale, const Vec3&) override {
+            const Vec3 rates = host.processor_ == Processor::MeleeAir ? MeleeAirFacingRates() :
+                host.processor_ == Processor::Fall ? FallFacingRates(p, scale) : JumpFacingRates(p);
+            std::memcpy(mover + 0x5c8, &rates, sizeof rates);
+        }
+        float StateDt() override { return float(msm2::sf(float(host.f_.dt)) * p.dtScale); }
+        void Move(const Vec3& disp, const Vec3& facing, uint8_t turn, bool flag) override {
+            if (flag) throw std::logic_error("air: unexpected JumpAction mover flag");
+            host.res = disp;
+            host.facing = facing;
+            host.turn = turn;
+        }
+    } calls(*this, p, const_cast<uint8_t*>(f_.mover));
+    JumpAction(p, calls);
 }
 
 Vec3 HostAirMotionEnv::MoverDisp() {
@@ -2020,7 +2069,8 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     ag_.frameDt = f.dt;
     auto& d = as<msm2::state::AirDriver>();
     float dt = BatchDt(d, f.dt);
-    HostAirMotionEnv air(t_, cfgKind(), f, tm_, proc_, d.enterTime, anim_);
+    HostAirMotionEnv air(t_, cfgKind(), f, tm_, proc_, d.enterTime, anim_, windup_ ? HostAirMotionEnv::Processor::MeleeAir :
+                         fall_ ? HostAirMotionEnv::Processor::Fall : HostAirMotionEnv::Processor::Jump);
     FrameEnv env(d, fall_, f, tm_, proc_, ag_, air, momentum_, t_.dive, anim_.heroGraph());
     OverLedgeMotionCalls crest(row(f.xf, 3), camMgr_);
     if (overLedge_) env.crest = &crest;
