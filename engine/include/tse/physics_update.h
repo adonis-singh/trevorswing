@@ -141,6 +141,9 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // The initialized level generation table, registered-reference and spatial query services are required.
 // 1dc2ff0 retains native motion-event cooldown and192xD0 deferred records; source/event services required.
 // It uses actual initialized event queue/reference state and the canonical UCRT config-copy helper.
+// 20e8370/20e84a0 retain contact source creation/deferred metadata calls; real registries required.
+// 20e84f0 retains256xC0 queued source records and config/reference lifetime; source services required.
+// Creation output slot must exist even on native early-rejection paths; null output is illegal.
 // 1dbbff0 reclaims contact slots and advances model/owner histories; source/FX/math services required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 

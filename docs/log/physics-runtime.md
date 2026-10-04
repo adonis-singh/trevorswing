@@ -1290,3 +1290,31 @@ and573 call sites; it is not an ordinary init leaf and is not ported from
 that unobserved VM graph. Existing ordered physics-init notes and preserved
 traces must be used before implementation. Source/audit retained under
 initialization/. No shared boot or lifter edit was made.
+
+### 2026-10-04 07:02 — transferred contact source creation
+
+Ambient authorized20e8370/20e84a0 and their20e84f0 queue. Complete50/18/78
+original instructions were read before editing; no complete native bodies
+existed. Three new bodies export through the existing slice API. Existing
+20e7ef0 property and a80f50 metadata bodies stay canonical external services,
+not duplicated. The native creator output slot must exist even on rejection;
+a null slot would fault in the original, so no guard or fake slot was added.
+
+The 18-ins deferred caller invokes the actual78-ins queue on both sides.
+The queue retains256 native0xc0 records atG4f33f20, countG4f3ff20, owner+b0,
+metadata+b8, exact default fields and155-byte config. Canonical UCRT copy
+retains native stack and registers. Config+50 holds a resource whose u16
+reference at+8 wraps natively; config+68 requiresa91950 retained reference.
+Ambient owns its existing2-ins body and atomic fullCPU export; that provider
+is controlled here until its owner proof publishes. Native raw EAX is kept,
+including partialDIL behavior at the last slot; no bool normalization.
+
+Each new root has20k two-call records. Creator cases include native hash/
+owner rejects, required output slots and caller-stack aliases, optional
+config, exact default bytes and fullCPU provider effects. Direct/deferred
+queue cases include invalid metadata IDs, skip/full/last slot, dirty record
+surroundings, nullable config/resources and16/32-bit reference wrap. Callback
+config payloads and whole CPU/stack/heap/global/order are compared. Native
+and portable syntax pass; shared check pending:43 ported/40 checked slices.
+Actual source registry, property service, boot-created queues and consumer
+remain required. No Game/Feel/player ragdoll choice.

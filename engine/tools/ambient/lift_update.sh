@@ -100,7 +100,10 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
                           (0x1dc3c10,'liftedContactMaterialLimit6c','rdx:ptr,xmm2:f32->al','contact_material_limit_6c.inc'),
                           (0x1dbdec0,'liftedContactMaterialResponse','rcx:ptr,rdx:ptr,r8:u32,r9:ptr->void','contact_material_response.inc'),
                           (0x1dc2d40,'liftedContactReceiverHistory','rcx:ptr,rdx:ptr,xmm2:f32,r9:ptr->void','contact_receiver_history.inc'),
-                          (0x1dc2ff0,'liftedContactMotionEvent','rcx:ptr,rdx:ptr,r8:ptr->void','contact_motion_event.inc')]:
+                          (0x1dc2ff0,'liftedContactMotionEvent','rcx:ptr,rdx:ptr,r8:ptr->void','contact_motion_event.inc'),
+                          (0x20e8370,'liftedContactSourceCreate','rcx:ptr,rdx:u32,r8:ptr,r9:ptr->void','contact_source_create.inc'),
+                          (0x20e84f0,'liftedContactSourceQueue','rcx:ptr,rdx:u32,r8:ptr->eax','contact_source_queue.inc'),
+                          (0x20e84a0,'liftedContactSourceDeferred','rcx:ptr,rdx:u32,r8:ptr->eax','contact_source_deferred.inc')]:
     if len(sys.argv)>1 and f'{rva:x}' not in sys.argv[1:]:continue
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
@@ -111,8 +114,8 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
         if site in skip or (i.mnemonic!='call' and site not in tails):continue
         op=i.operands[0];is_import=False
         # Native1dc3357 copies155-byte config through checked Wine UCRT, retaining full register/stack effects.
-        if rva==0x1dc2ff0 and site==0x1dc3357:
-            args+=['--site',f'{site:x}=wr<uint64_t>(g[4]-8,G(0x1dc335c)); liftCrtMemmove(c,g[4]-8);']
+        if (rva,site) in ((0x1dc2ff0,0x1dc3357),(0x20e84f0,0x20e8588)):
+            args+=['--site',f'{site:x}=wr<uint64_t>(g[4]-8,G(0x{site+i.size:x})); liftCrtMemmove(c,g[4]-8);']
             continue
         if op.type==capstone.x86.X86_OP_IMM:
             target=f'G(0x{op.imm-BASE:x})'
