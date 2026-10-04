@@ -70,6 +70,28 @@ uint32_t hostXInputSetState(uint64_t user,uint64_t input) {
     return nativeXInputSetState(*binding->services,uint32_t(user),reinterpret_cast<const void*>(input));
 }
 
+std::mutex gThreadContextMutex;
+struct ThreadContextBinding { ThreadContextServices* services; };
+std::shared_ptr<ThreadContextBinding> gThreadContextBinding;
+uint64_t hostGetCurrentThread() {
+    // Installed KernelBase GetCurrentThread83e40: mov RAX,-2;ret.
+    return uint64_t(-2);
+}
+uint32_t hostGetThreadContext(uint64_t handle,uint64_t context) {
+    std::shared_ptr<ThreadContextBinding> binding;
+    {
+        std::lock_guard lock(gThreadContextMutex);
+        if(!gThreadContextBinding)
+            throw std::logic_error("boot: actual NT thread-context services are not bound");
+        binding=gThreadContextBinding;
+    }
+    // Installed KernelBase GetThreadContext311c0: exact zero status succeeds;
+    // every nonzero status maps LastError, including positive/warning values.
+    const auto status=binding->services->getContext(handle,context);
+    if(status)hostSetLastError(binding->services->statusToError(status));
+    return status==0;
+}
+
 uint64_t hostCounter() { return gTimer->counter(); }
 uint64_t hostFrequency() { return gFrequency; }
 // cpuid: the recording machine's answers (AMD Ryzen 9 9950X3D; Wine passes the instruction through), captured on its
@@ -3354,6 +3376,15 @@ void setXInputServices(NativeXInputServices* services) {
     if(host::gXInputBinding&&host::gXInputBinding.use_count()!=1)
         throw std::logic_error("boot: XInput service has an active import");
     host::gXInputBinding=services?std::make_shared<host::XInputBinding>(host::XInputBinding{services}):nullptr;
+}
+void setThreadContextServices(ThreadContextServices* services) {
+    if(services&&(!services->getContext||!services->statusToError))
+        throw std::invalid_argument("boot: both NT thread-context services are required");
+    std::lock_guard lock(host::gThreadContextMutex);
+    if(host::gThreadContextBinding&&host::gThreadContextBinding.use_count()!=1)
+        throw std::logic_error("boot: thread-context service has an active import");
+    host::gThreadContextBinding=services?
+        std::make_shared<host::ThreadContextBinding>(host::ThreadContextBinding{services}):nullptr;
 }
 void setBufferFactory(BufferFactory factory) {
     if(!host::gResources.empty()) fatal("boot: cannot replace GPU service with live resources");

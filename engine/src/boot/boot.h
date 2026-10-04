@@ -55,6 +55,18 @@ void setWindowServices(PlatformVideo* video, UiInvoke invoke = {}, WindowPaint p
 // it during an active import fails, and an unbound import stops explicitly.
 void setXInputServices(NativeXInputServices* services);
 
+// GetThreadContext's installed KernelBase wrapper delegates all CONTEXT writes
+// to NtGetContextThread. Bind the actual guest thread/context and NT-status
+// mapping services before workers start; neither zero debug registers nor a
+// captured PEB constitute a provider. Addresses and NTSTATUS bits stay raw.
+struct ThreadContextServices {
+    std::function<uint32_t(uint64_t handle, uint64_t context)> getContext;
+    std::function<uint32_t(uint32_t status)> statusToError;
+};
+// Borrowed services must outlive imports; replacement during a call fails.
+// Passing nullptr unbinds. Missing either required leaf is rejected.
+void setThreadContextServices(ThreadContextServices* services);
+
 // Required posted-message source, called only on a serialized guest turn.
 // Marshal actual UI/event collection to its owner; never dispatch a guest WndProc
 // from UI. Supply the actual MSG time/point and guest owner (no frame-clock guess).

@@ -56,6 +56,7 @@ host=(
   --icall '51225c4=hostUnportedImport("abort",g[4]);' --icall '283d7f8=hostUnportedImport("_purecall",g[4]);'
   --icall '5122384=hostUnportedImport("__std_exception_destroy",g[4]);' --icall '5121c34=hostUnportedImport("?_Xbad_function_call@std@@YAXXZ",g[4]);'
   --icall '512140c=g[0]=hostGetCurrentThreadId();' --icall '51214fc=hostSystemInfo(g[1]);' --icall '5121604=g[0]=hostHandle();'
+  --icall '5121404=g[0]=hostGetCurrentThread();' --icall '5122974=g[0]=hostGetThreadContext(g[1],g[2]);'
   --icall '5121674=g[0]=hostResumeThread(g[1]);' --icall '283c7e0=hostUnportedImport("ExitProcess",g[4]);'
   --icall '512249c=hostUnportedImport("fflush",g[4]);'
   --icall '5122804=g[0]=hostStrnicmp(g[1],g[2],g[8]);'

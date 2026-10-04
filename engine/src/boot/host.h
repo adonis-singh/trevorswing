@@ -58,6 +58,8 @@ uint64_t hostTime64(uint64_t out);
 uint64_t hostCreateThread(uint64_t stackSize, uint64_t routine, uint64_t parameter, uint64_t rsp);
 uint64_t hostResumeThread(uint64_t h);
 uint64_t hostGetCurrentThreadId();
+uint64_t hostGetCurrentThread();
+uint32_t hostGetThreadContext(uint64_t handle, uint64_t context);
 uint64_t hostWaitForSingleObject(uint64_t h, uint64_t milliseconds);
 void hostSleep(uint64_t milliseconds);
 void hostYield();
