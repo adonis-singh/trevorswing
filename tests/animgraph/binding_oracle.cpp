@@ -1,5 +1,5 @@
-// Complete original28d2b60 vs portable lifecycle; actual clone/clock/blend
-// helpers, controlled registry/pool/insert.
+// Complete original28d2b60 and native-layout helpers vs portable lifecycle;
+// required registry/Ready/pool/insertion/clip-retain services are controlled.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -11,6 +11,7 @@
 
 #include "msm2/animgraph.h"
 #include "oracle.h"
+#include "tse/simd.h"
 #define MSABI __attribute__((ms_abi))
 namespace {
 using namespace msm2::animgraph;
@@ -142,16 +143,25 @@ struct Env : BindingEnv {
   void BlendOut(void *in, float seconds, bool restart) override {
     events.push_back({8, id(in), std::bit_cast<uint32_t>(seconds), restart,
                       get<uint32_t>(in, 4)});
-    oracle.fn<MSABI void (*)(void *, float, bool)>(0x28daba0)(in, seconds,
-                                                              restart);
+    if (originalSide)
+      oracle.fn<MSABI void (*)(void *, float, uint32_t)>(0x28daba0)(in, seconds,
+                                                                 uint32_t(restart));
+    else
+      BindingEnv::BlendOut(in, seconds, restart);
   }
   void BlendIn(void *in, float seconds) override {
     events.push_back({9, id(in), std::bit_cast<uint32_t>(seconds)});
-    oracle.fn<MSABI void (*)(void *, float)>(0x28dab40)(in, seconds);
+    if (originalSide)
+      oracle.fn<MSABI void (*)(void *, float)>(0x28dab40)(in, seconds);
+    else
+      BindingEnv::BlendIn(in, seconds);
   }
   void FreezePins(void *in) override {
     events.push_back({10, id(in)});
-    oracle.fn<MSABI void (*)(void *)>(0x28dae00)(in);
+    if (originalSide)
+      oracle.fn<MSABI void (*)(void *)>(0x28dae00)(in);
+    else
+      BindingEnv::FreezePins(in);
     if (mode & 16) {
       put(in, 0x1e, uint8_t((get<uint8_t>(in, 0x1e) + 1) % 24));
       put(state.runtime.data(), 0xe0, state.current[1].data());
@@ -243,6 +253,9 @@ void lifecycle(ts::Oracle &o, ts::Checker &k) {
     put(runtime, 0xe0, state.current[0].data());
     put(runtime, 0xe8, uint16_t(n % 4));
     put(runtime, 0xea, uint16_t(n % 31));
+    for (uint32_t j = 0; j != n % 31; ++j)
+      put(runtime, 0xf4 + j * 8, uint32_t(4 * j + 1));
+    put(runtime, 0xf4 + size_t(n % 31) * 8, uint64_t(-1));
     const auto held = state.runtime;
     nativeHash(runtime + 0xe8);
     const auto hash = get<uint32_t>(runtime, 0xec);
@@ -269,7 +282,13 @@ void lifecycle(ts::Oracle &o, ts::Checker &k) {
       put(in, 0x28, blob + 0x10);
       put(in, 0x30, blob + 0x20);
       put(in, 0x40, blob + 0x30);
-      put(in, 0x36c, uint8_t(0));
+      put(in, 0x50, runtime + 0xe8);
+      const uint8_t pins = uint8_t((n + j) % 9);
+      put(in, 0x36c, pins);
+      for (uint32_t p = 0; p != pins; ++p)
+        put(in, 0x370 + p * 8, uint64_t(uint32_t(8 * p + 1)) |
+                                  (uint64_t(random()) << 32));
+      put(in, 0x370 + size_t(pins) * 8, uint64_t(-1));
       put(in, 0x3e4, uint32_t((n + j) % 3));
       put(in, 0x42c, j + 1);
       put(in, 0x1e, uint8_t(j % 24));
@@ -393,6 +412,83 @@ void clones(ts::Oracle &o, ts::Checker &k) {
               (unsigned long long)references, (unsigned long long)skippedCopy,
               (unsigned long long)skippedRefs, (unsigned long long)partial);
 }
+void blends(ts::Oracle &o, ts::Checker &k) {
+  constexpr uint32_t special[] = {0, 0x80000000, 1, 0x80000001, 0x007fffff,
+                                  0x00800000, 0x3f800000, 0x7f800000,
+                                  0xff800000, 0x7fc12345, 0xffc12345,
+                                  0x7f812345, 0x38d1b716, 0x38d1b717,
+                                  0x38d1b718};
+  const auto nativeIn = o.fn<MSABI void (*)(void *, float)>(0x28dab40);
+  const auto nativeOut = o.fn<MSABI void (*)(void *, float, uint32_t)>(0x28daba0);
+  Env services(o);
+  uint64_t frame = 0;
+  for (const uint32_t mode : {0x1f80u, 0x1fc0u, 0x9f80u, 0x9fc0u}) {
+    simd::setcsr(mode);
+    for (uint64_t n = 0; n != 100000; ++n) {
+      std::array<uint8_t, 0x470> a, b;
+      fill(a.data(), a.size());
+      const float seconds = std::bit_cast<float>(
+          n % 2 ? random() : special[n % std::size(special)]);
+      put(a.data(), 0x40c, n % 3 == 0 ? special[(n / 3) % std::size(special)] : random());
+      put(a.data(), 0x410, n % 5 == 0 ? special[(n / 5) % std::size(special)] : random());
+      b = a;
+      if (n % 3 == 0) {
+        nativeIn(a.data(), seconds);
+        services.BindingEnv::BlendIn(b.data(), seconds);
+      } else {
+        nativeOut(a.data(), seconds, n % 2);
+        services.BindingEnv::BlendOut(b.data(), seconds, n % 2);
+      }
+      k.eq_bytes(a, b, "native blend helpers/special raw floats", frame++);
+    }
+    std::printf("native blend 100000 raw cases/MXCSR=%04x\n", mode);
+  }
+  ts::set_game_mxcsr();
+}
+void pinnedTags(ts::Oracle &o, ts::Checker &k) {
+  const auto native = o.fn<MSABI void (*)(void *, const void *, const void *)>(0x28f3970);
+  const auto freeze = o.fn<MSABI void (*)(void *)>(0x28dae00);
+  const auto fingerprint = o.fn<MSABI void (*)(void *)>(0x28f3a60);
+  Env services(o);
+  for (uint64_t n = 0; n != 20000; ++n) {
+    fill(&state, sizeof state);
+    auto *in = state.instances[0].data();
+    auto *out = in + 0x58;
+    auto *source = n % 17 == 0 ? out : state.runtime.data();
+    auto *pins = in + 0x370;
+    const uint16_t count = uint16_t(source == out ? n % 97 : n % 100);
+    put(source, 0, uint16_t(n % 2 ? 0 : 2));
+    put(source, 2, count);
+    for (uint32_t j = 0; j != count; ++j)
+      put(source, 0xc + j * 8, uint64_t(4 * j + 1) | (uint64_t(random()) << 32));
+    put(source, 0xc + size_t(count) * 8, uint64_t(-1));
+    fingerprint(source);
+    put(in, 0x50, source);
+    const uint8_t pinCount = uint8_t(n % 9);
+    put(in, 0x36c, pinCount);
+    for (uint32_t j = 0; j != pinCount; ++j)
+      put(pins, j * 8, uint64_t(8 * j + 1) | (uint64_t(random()) << 32));
+    put(pins, size_t(pinCount) * 8, uint64_t(-1));
+    put(out, 8, n % 5 == 0 ? get<uint32_t>(source, 4)
+                            : get<uint32_t>(source, 4) ^ 0x713489);
+    const State before = state;
+    native(out, source, pins);
+    const State expected = state;
+    state = before;
+    MergeNativePinnedTags(out, source, pins);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
+               {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
+               "native sorted pinned tags/cache/96-entry bound", n);
+    state = before;
+    freeze(in);
+    const State expectedFreeze = state;
+    state = before;
+    services.BindingEnv::FreezePins(in);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
+               {reinterpret_cast<const uint8_t *>(&expectedFreeze), sizeof expectedFreeze},
+               "native pin-freeze whole state/no-write edge", n);
+  }
+}
 } // namespace
 int main() {
   auto &o = ts::Oracle::get();
@@ -405,6 +501,8 @@ int main() {
   fingerprints(o, k);
   clockCopies(o, k);
   clones(o, k);
+  blends(o, k);
+  pinnedTags(o, k);
   lifecycle(o, k);
   return k.report();
 }

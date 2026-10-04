@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "msm2/animgraph.h"
+#include "tse/simd.h"
 
 namespace msm2::animgraph {
 namespace {
@@ -27,7 +28,55 @@ uint32_t tagCrc(const uint8_t *bytes, uint32_t size) {
   }
   return value;
 }
+BlendState blendState(const void *instance) {
+  return {read<uint32_t>(instance, 4), read<float>(instance, 0x40c),
+          read<float>(instance, 0x410), read<float>(instance, 0x414),
+          read<float>(instance, 0x418)};
+}
+void storeBlend(void *instance, const BlendState &state) {
+  write(instance, 0x40c, state.elapsed);
+  write(instance, 0x414, state.seconds);
+  write(instance, 4, state.flags);
+  write(instance, 8, read<uint32_t>(instance, 8) | 1);
+  write(instance, 0x418, state.inverse);
+}
 } // namespace
+
+void StartBlendIn(BlendState &state, float seconds) {
+  const auto comparison = simd::comi_ss(simd::set_ss(seconds), simd::set_ss(1e-4f));
+  state.elapsed = 0.0f;
+  state.seconds = comparison.cf && !comparison.pf ? 0.0f : seconds;
+  state.flags = (state.flags & ~kBlendOut) | kBlendIn;
+  state.inverse = !comparison.cf ? simd::div_ss(1.0f, seconds) : 0.0f;
+}
+
+void StartBlendOut(BlendState &state, float seconds, bool restart) {
+  float elapsed = seconds;
+  if (!(state.flags & kBlendIn)) {
+    if (state.flags & kBlendOut)
+      elapsed = simd::mul_ss(seconds, state.weight);
+  } else if (restart) {
+    //Native minss chooses its second operand when unordered.
+    elapsed = simd::cvtss_f32(simd::min_ss(simd::set_ss(state.elapsed), simd::set_ss(seconds)));
+  }
+  state.elapsed = elapsed;
+  const auto comparison = simd::comi_ss(simd::set_ss(seconds), simd::set_ss(1e-4f));
+  state.seconds = comparison.cf && !comparison.pf ? 0.0f : seconds;
+  state.flags = (state.flags & ~kBlendIn) | kBlendOut;
+  state.inverse = !comparison.cf ? simd::div_ss(1.0f, seconds) : 0.0f;
+}
+
+void BindingEnv::BlendIn(void *instance, float seconds) {
+  auto state = blendState(instance);
+  StartBlendIn(state, seconds);
+  storeBlend(instance, state);
+}
+
+void BindingEnv::BlendOut(void *instance, float seconds, bool restart) {
+  auto state = blendState(instance);
+  StartBlendOut(state, seconds, restart);
+  storeBlend(instance, state);
+}
 
 void FingerprintTags(void *tags) {
   uint16_t flags = read<uint16_t>(tags, 0);
@@ -47,6 +96,47 @@ void FingerprintTags(void *tags) {
   write(tags, 4, hash);
   write(tags, 0, uint16_t(read<uint16_t>(tags, 0) | 1));
   write(tags, 8, uint32_t(0));
+}
+
+void MergeNativePinnedTags(void *out, const void *inherited, const void *pins) {
+  if (read<uint32_t>(out, 8) == read<uint32_t>(inherited, 4))
+    return;
+  auto *tags = static_cast<const uint8_t *>(inherited) + 0xc;
+  auto *pin = static_cast<const uint8_t *>(pins);
+  size_t count = 0;
+  for (;;) {
+    const uint32_t key = read<uint32_t>(tags, 0),
+                   overrideKey = read<uint32_t>(pin, 0);
+    if (key == overrideKey) {
+      if (key == uint32_t(-1) || count == 96)
+        break;
+      write(out, 0xc + count++ * 8, read<uint64_t>(pin, 0));
+      tags += 8;
+      pin += 8;
+    } else if (key > overrideKey) {
+      pin += 8;
+    } else {
+      if (count == 96)
+        break;
+      write(out, 0xc + count++ * 8, read<uint64_t>(tags, 0));
+      tags += 8;
+    }
+  }
+  write(out, 0xc + count * 8, uint64_t(-1));
+  write(out, 0, uint16_t(read<uint16_t>(out, 0) & ~uint16_t(1)));
+  write(out, 2, uint16_t(count));
+  FingerprintTags(out);
+  write(out, 8, read<uint32_t>(inherited, 4));
+}
+
+void BindingEnv::FreezePins(void *instance) {
+  if (!read<uint8_t>(instance, 0x36c))
+    return;
+  auto *out = static_cast<uint8_t *>(instance) + 0x58;
+  const void *inherited = read<void *>(instance, 0x50);
+  write(out, 8, uint32_t(0));
+  MergeNativePinnedTags(out, inherited,
+                        static_cast<uint8_t *>(instance) + 0x370);
 }
 
 void CopyNativeClock(void *out, const void *source) {

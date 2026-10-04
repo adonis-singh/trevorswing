@@ -1256,23 +1256,21 @@ std::string HeroModel(std::string_view hero) {
 namespace {
 
 void BlendIn(Instance& in, float secs) {  // 0x28dab40
-  in.blendElapsed = 0;
-  in.blendSecs = secs < 1e-4f ? 0.0f : secs;
-  in.flags = (in.flags & ~kBlendOut) | kBlendIn;
-  in.blendInv = 0.0001f <= secs ? 1.0f / secs : 0.0f;
+  BlendState state{in.flags, in.blendElapsed, in.weight, in.blendSecs, in.blendInv};
+  StartBlendIn(state, secs);
+  in.flags = state.flags;
+  in.blendElapsed = state.elapsed;
+  in.blendSecs = state.seconds;
+  in.blendInv = state.inverse;
 }
 
 void BlendOut(Instance& in, float secs, bool keepIn) {  // 0x28daba0
-  float e = secs;
-  if (!(in.flags & kBlendIn)) {
-    if (in.flags & kBlendOut) e = secs * in.weight;
-  } else if (keepIn) {
-    e = MinSS(in.blendElapsed, secs);
-  }
-  in.blendElapsed = e;
-  in.blendSecs = secs < 1e-4f ? 0.0f : secs;
-  in.flags = (in.flags & ~kBlendIn) | kBlendOut;
-  in.blendInv = 0.0001f <= secs ? 1.0f / secs : 0.0f;
+  BlendState state{in.flags, in.blendElapsed, in.weight, in.blendSecs, in.blendInv};
+  StartBlendOut(state, secs, keepIn);
+  in.flags = state.flags;
+  in.blendElapsed = state.elapsed;
+  in.blendSecs = state.seconds;
+  in.blendInv = state.inverse;
 }
 
 void StepBlend(Instance& in, float d) {  // 0x28db420

@@ -145,10 +145,19 @@ bool FindSyncTime(float& out, const ClipDef& clip, const SyncRecord* source, boo
 // 28f3a60: actual inline native tag set, including dirty/empty flags and terminator.
 // Caller supplies the header plus count*8 entries and one writable terminator (offset +0xc).
 void FingerprintTags(void* tags);
+//28f3970: sorted inherited tag set plus terminated pin overrides, native 96-entry output limit.
+void MergeNativePinnedTags(void* out, const void* inherited, const void* pins);
 //28dae90: copy the native phase/cache fields in instruction order, retaining aliasing and +8 dirty bit.
 void CopyNativeClock(void* out, const void* source);
 //9efc4c0: native node-type strides shared by construction, binding clones and the graph reader.
 inline constexpr std::array<uint8_t, 13> NodeSizes{0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};
+//28dab40/28daba0: common crossfade arithmetic for owned and native-layout instances.
+struct BlendState {
+  uint32_t flags;
+  float elapsed, weight, seconds, inverse;
+};
+void StartBlendIn(BlendState& state, float seconds);
+void StartBlendOut(BlendState& state, float seconds, bool restart);
 
 // 28d2b60: native retained graph binding lifecycle. Caller owns runtime (0x470 bytes), linked layer slots,
 // current-handle table and registry/pool. Services are required; allocation may return null.
@@ -163,9 +172,9 @@ struct BindingEnv {
   virtual void CopyClock(void* out, void* source);                 //28dae90, portable default
   virtual void Insert(void* runtime, uint32_t* result, void* instance, float blend,
                       std::span<const uint8_t, 0x28> options) = 0; //28cff60
-  virtual void BlendOut(void* instance, float seconds, bool restart) = 0; //28daba0
-  virtual void BlendIn(void* instance, float seconds) = 0;          //28dab40
-  virtual void FreezePins(void* instance) = 0;                     //28dae00
+  virtual void BlendOut(void* instance, float seconds, bool restart); //28daba0, portable default
+  virtual void BlendIn(void* instance, float seconds);             //28dab40, portable default
+  virtual void FreezePins(void* instance);                        //28dae00, portable default
 };
 //28d9290: distinct allocated 0x470-byte header and blob; source pins have a trailing entry.
 //Node bytes are copied in 16-byte blocks only; registry retains remain required through env.
