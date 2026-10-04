@@ -874,3 +874,79 @@ timing and closes the sped-up diagnostic complaint. It does not clear retained
 camera/reference failures or grant full charged-jump SBS/Feel acceptance. No
 further capture is needed solely to reconfirm this approved pacing. The harness
 owns the video artifact; normal wall-time capture and encoding were preserved.
+
+
+## 2026-10-04 19:01 — Phase1 delivery: reproduce handover camera gate
+
+Delivery priority selects the existing Peter fall_rt140 Fall→Swing→release
+pipeline with the sole harness. Current confirming run was published8bac3bf3e,
+core SHA1 72f00693e7311199716888b7a5940196b00e9f49:
+`session.py --owner msm2-harness --name phase1-fall-delivery sbs_host.py run
+sbs/peter_fall_rt140.json` (existing GTA harness, unchanged captured controls,
+spot and takeoff seed). Run rc0, current420 video rows captured, latency72.69ms.
+Source directory data/gta/sessions/phase1-fall-delivery-20261004-184057.
+Viewed its nine-frame delivery-sheet.jpg: Trevor jumps off the roof, swings
+above downtown, releases the line and falls beside a facade.
+
+Existing full-window Feel fails two camera cuts, first row93 GTA→Jump0.445286m
+against0.24m. Animation318/327 and root24.4deg pass; invalid fall speech, landing
+fall and Swing facing counts0. Native channel comparison passes under the
+unchanged documented city split131; this is not a new acceptance result.
+
+Cause isolation: camera_pose mixes the previous GTA displayed camera with
+hcam_* raw FollowCameraMover before the native CameraBlend on entry. At row93
+raw eye moves0.695590m while the actual next-row GET_FINAL_RENDERED camera moves
+0.000632m. Rechecking only the camera source on the frozen420 rows, using actual
+next-row rendered fields everywhere, gives0 camera over/cuts; entry cut excess
+-0.249671m at the same limits. CSV remains unchanged. Diagnostic is explicitly
+not acceptance: existing native limits are pre-effect Follow, matching final
+native view role/provenance and full landing coverage remain required. Evidence
+with source SHA: camera/fall-entry-current.json and fall-entry-rendered-stage.json.
+No native Follow smoothing, physics, clock, tuning or tolerance change is justified.
+
+Production telemetry1c5feb0a5 published9eb0ddee8 after Linux/Windows headcheck:
+Host::Frame cameraWritten resets every tick and is set only after actual
+SET_CAM_COORD/ROT/FOV. Appended camera_written/host_cam_* records exact Output
+camera after native blend/effects, including the final hosted step before
+handback; no stale output on inactive frames. Raw hcam_*/cam_* and prior columns
+stay intact. Next harness paired host run must verify this against actual
+GET_FINAL_RENDERED rows before selecting the correct camera stage. No runtime
+camera/math behavior changed.
+
+Reference is the remaining concrete delivery blocker. All four saved rt140
+maps have genuine missing rows; old source silently encoded399/420. Landing
+starts477 outside the old window, and even its available2.653s477→560 tail has
+missing507. Harness owns strict paired-row rejection and same actual-dt output
+cadence (old420 source8.983814s vs fixed60Hz7.0s). Requested one bounded repaired
+reference, original seven controls with durations derived from actual old f64dt;
+current game-time hook requires these durations, so fresh PAD/dt becomes the
+host replay source, not a promised560-frame clone. Preserve old failures.
+Native final-view discriminator handoff is renderer-owned; no nearest-eye fill.
+Then extend the matched host through actual landing plus2s upright GTA handback,
+run existing Feel/diff with every paired row and review SBS. No READY yet.
+Accepted charge pacing stays closed; standalone Actor startup is independent.
+
+At19:11 the repaired reference peter_fall_reference_1004 still has17/856
+mapped video holes. Its769 script rows span12.854245 native seconds and
+12.853945 QPC seconds; all seven actual controls match. Harness owns the
+capture cadence correction:15 holes occur near16–19ms source-arrival gaps,
+two near33ms. Preserve this failed take; no duplicate host run or READY.
+
+Read-only native camera provenance now reaches the render context. CameraSystem
+2988e40 obtains the occupied pool slot from2c97530 (stride0x1e20), converts its
+selected camera and publishes the0x440 prefix through2c8f860/2c8f150. Native
+2cfd370 allocates safe_view_ctx0x1e20 and copies the whole original view at
+2cfd49c;2cfd4fa stores the clone at context+650, and2cfd751 queues command85
+ViewContextInit. Handler2c7be70 copies0x11e0 bytes intoC0B1150, including that
+view pointer. The whole-view copy retains the native role at+f94; renderer
+independently located role0's PrimaryView label in2af6620. Source hashes and
+exact copy/binding sites are in camera/final-view-chain.json.
+
+Offline census of the new untouched recording (SHA256 bd79f0562b5a5f7fbfa03faf24b97eb010dff442ca8193ece90ef1b690a7b18f)
+finds25027 primary-role render_world PRE calls over1725 frames, mostly16
+passes/frame, and100209 render_view PRE calls. This is coverage, not a final
+display verdict. Generic C0B1150+650 also appears while B5's R9 may use another
+per-pass copy;2c65d60's actual source/owner binding and capture phase must be
+proved. Renderer owns pass discrimination, harness owns narrow PRE/POST capture
+and reader changes. No nearest-eye match, guessed frame shift or camera math
+change. Evidence camera/reference-view-roles.json and final-view-command-build.asm.
