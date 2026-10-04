@@ -880,3 +880,16 @@ live X11-domain failure stays probe/time-clock-*.x11-domain-fail; independent
 raw-clock run stays probe/time-clock-*.raw-domain-before-fix. Original physical
 posted-key/MSG conversion still unproved; this clock test creates no window and
 sends no keys. No game lock taken or original game launched.
+
+2026-10-04 05:08: native78e0 phase registration direct closure regenerated
+whole after full scattered119-instruction entry read. Added14 registration
+builders, core list helpers and existing hash helper through normal --follow;
+20,277 generated lines added, two dispatch-order lines replaced. lift_boot.sh
+check completes with no unsupported instruction/import. The phase retains its
+original init/exit callback addresses as data; it does not run those domain
+initializers or bypass3030 ordering. New canonical startup_registration fixture
+compares process table, whole controlled heap, allocation/free order and caller
+frame across cold/warm pairs, using actual18a0/18b0/18d0 dispatch and controlled
+allocator vf8/vf10. Syntax passed; shared original execution pending. Native
+feature29cb211 varies0/1; process table starts empty, not a recorded snapshot.
+No fullboot/source-state integration claim.
