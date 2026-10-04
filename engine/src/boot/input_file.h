@@ -39,4 +39,12 @@ void setInputFileError(InputFileState&,InputFileServices&);
 uint64_t duplicateInputFileNtName(uint64_t root,InputUnicodeString,uint32_t& outputBytes,
                                    InputFileState&,InputFileServices&);
 uint64_t duplicateInputFileName(uint64_t root,const char* path,InputFileServices&);
+struct InputFileInodeServices {
+    uint64_t inodeOps=0; // actual canonical inode_ops metadata, required on allocation
+    std::function<uint64_t(uint64_t device,int32_t fd)> getDevice;
+    std::function<uint64_t(uint64_t ops)> allocateObject;
+    std::function<void(uint64_t)> releaseObject;
+    std::function<uint64_t(uint64_t)> grabObject;
+};
+uint64_t inputFileInode(uint64_t device,uint64_t inode,int32_t fd,InputFileInodeServices&);
 }

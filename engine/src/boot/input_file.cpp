@@ -81,6 +81,25 @@ uint64_t duplicateInputFileName(uint64_t root,const char* path,InputFileServices
     if(*path&&*path!='/'){p[bytes]='/';p[bytes+1]=0;}
     std::strcat(p,path);return output;
 }
+uint64_t inputFileInode(uint64_t dev,uint64_t key,int32_t fd,InputFileInodeServices& v){
+    // Complete native2a980: key modulo17, actual per-device intrusive cache/ref ownership.
+    const auto device=call(v.getDevice,"input file native device producer required",dev,fd);if(!device)return 0;
+    const auto head=device+0x68+(key%17u)*16;
+    for(auto link=read<uint64_t>(head);link!=head;link=read<uint64_t>(link)){
+        const auto inode=link-0x48;
+        if(read<uint64_t>(inode,0x60)==key){
+            call(v.releaseObject,"input file device reference release required",device);
+            return call(v.grabObject,"input file inode reference acquisition required",inode);
+        }
+    }
+    if(!v.inodeOps)throw std::logic_error("input file canonical inode metadata required");
+    const auto inode=call(v.allocateObject,"input file canonical inode allocator required",v.inodeOps);
+    if(!inode){call(v.releaseObject,"input file device reference release required",device);return 0;}
+    write(inode,0x58,device);write(inode,0x60,key);
+    for(unsigned off:{0x68,0x78,0x88})write(inode,off,std::array<uint64_t,2>{inode+off,inode+off});
+    const auto next=read<uint64_t>(head);write(inode,0x48,std::array<uint64_t,2>{next,head});write(next,8,inode+0x48);write(head,0,inode+0x48);
+    return inode;
+}
 uint64_t openInputFile(const InputIntlOpenRequest& r,InputFileState& s,InputFileServices& v){
     const auto optionDelete=r.options&0x1000u,optionDirectory=r.options&1u;
     if((optionDelete&&!(r.access&0x10000u))||(optionDirectory&&(r.flags&0x200u))){error(s,0xc000000d);return 0;}
