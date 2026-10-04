@@ -2066,3 +2066,21 @@ binding-refresh/variable-binding-*.
 Actor/globalclock/registry/Ready/aging/initial-pose providers and owned binding
 adapter remain required; three recorded binding PRE gaps stay explicit failures.
 No live graph, whole-set verification or Feel claim.
+
+### 2026-10-04 08:22 — Native crossfade clock
+
+AdvanceBlend ports leaf28db420 and replaces Graph::StepBlend's duplicate
+arithmetic. Native scalar SIMD preserves operand order, DAZ/FTZ and unordered
+comparison flags. For blend-in, unordered elapsed/seconds select multiplication
+and then clear BlendIn via native CMOVBE; the former ordered C++ comparison kept
+it. Blend-out clears active/out flags on unordered/nonpositive elapsed; a nonblend
+keeps elapsed and resets weight.400k raw cases acrossfour FTZ/DAZ modes compare
+whole native instance bytes, including40426 unordered blend-in completions.
+
+Shared84c5052e9 Linux/all-targets+Windows plugin PASS; graph query/blend/binding and
+actor pool/storage5/5PASS49.67s. Exact published native/portable binding each
+2155013 checks0. Existing50000 owned Graph crossfade/mixer scenarios pass with the
+single shared arithmetic body. Evidence binding-refresh/blend-clock-* and
+retained-snapshots/blend-step.asm. Native Actor/time/registry/initial-pose providers,
+owned binding integration and the three captured binding PRE gaps stay required;
+no whole-set/Feel promotion or unchanged corpus rerun.
