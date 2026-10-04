@@ -2271,6 +2271,13 @@ Peter/Miles raised-arm rooftop crouches/rolledviews. No new simulation/Actor/Fee
 Reservation extentc2f651eb9:sole original-base owner-map query,foreign/interior/
 released absent;changed shared04cb platform_memory_test1/1PASS2.09s.
 
+2026-10-04 original pointer packet e3ded8ff1:shared default8core/89XI2 +core-only97
+packet checks0,old576 state/time/root checks retained each,window relocation +
+synthetic/relative absence PASS. Window/brush12PNGs1.156608MRGB exact,Vulkan clean;
+viewed packet-checked/sheet.jpg colour/UI/brush fields,nocharacter. XI2clientXY
+checked via recordedroot/originalorigin;serial upper bits unexercised. Ambient
+actual input/server producers remain required.
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
