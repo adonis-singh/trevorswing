@@ -84,13 +84,37 @@ int main(int argc, char** argv) {
     uint64_t checks = 0;
     uint64_t drivingChecks = 0;
     uint64_t drivingReleaseChecks = 0;
+    uint64_t activeClipCases = 0, parentClipCases = 0, releasedClips = 0;
+    auto attachRetainedClip = [&](uint64_t taskAddress, uint64_t caseIndex) {
+        put(references.clip.data() + 0x48, uint32_t(10 + rng() % 100));
+        put(references.clip.data() + 0x28, caseIndex & 1
+            ? reinterpret_cast<uint64_t>(references.clipParent.data()) : uint64_t(0));
+        put(references.clipParent.data() + 0x10, uint32_t(10 + rng() % 100));
+        put(reinterpret_cast<void*>(taskAddress + 0x40), caseIndex & 2
+            ? reinterpret_cast<uint64_t>(references.clip.data()) : uint64_t(0));
+        put(reinterpret_cast<void*>(taskAddress + 0x60), uint32_t(caseIndex % 5));
+        put(reinterpret_cast<void*>(taskAddress + 0x64), uint32_t(caseIndex & 4
+            ? *reinterpret_cast<const uint32_t*>(image.va(0x2e97268)) + 1
+            : *reinterpret_cast<const uint32_t*>(image.va(0x2e97268))));
+        put(reinterpret_cast<void*>(taskAddress + 0x70), reinterpret_cast<uint64_t>(references.clipManager.data()));
+        put(reinterpret_cast<void*>(taskAddress + 0x7a), uint8_t(0x40));
+        for (unsigned slot : {0x20u, 0x28u, 0x30u}) put(references.clipManager.data() + slot, uint64_t(0));
+        put(references.clipManager.data() + 0x20 + (caseIndex % 3) * 8, taskAddress + 0x40);
+    };
     auto releaseDriving = [&](auto& storage, uint64_t address, NativeDestroy original,
                               auto portRelease, uint64_t routine, uint64_t caseIndex) {
         const auto before = storage;
         const auto referencesBefore = references;
+        const bool active = *reinterpret_cast<const uint64_t*>(storage.data() + 16 + 0x40) != 0;
+        if (active) {
+            ++activeClipCases;
+            parentClipCases += *reinterpret_cast<const uint64_t*>(references.clip.data() + 0x28) != 0;
+        }
         original(reinterpret_cast<void*>(address));
         const auto after = storage;
         const auto referencesAfter = references;
+        if (active && *reinterpret_cast<const uint32_t*>(referencesAfter.clip.data() + 0x48)
+                      < *reinterpret_cast<const uint32_t*>(referencesBefore.clip.data() + 0x48)) ++releasedClips;
         for (bool boot : {false, true}) {
             storage = before;
             references = referencesBefore;
@@ -328,6 +352,7 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
+        attachRetainedClip(aaTask, i);
         if (!releaseDriving(aaAllocation, aaTask, nativeDestroyAA, tse::veh::destroyDrivingAATask, 0x16d6ea0, i))
             return 1;
         beforeReferences = references;
@@ -369,6 +394,7 @@ int main(int argc, char** argv) {
         put(references.resource.data() + 0x210, uint32_t(2 + rng() % 100));
         put(reinterpret_cast<void*>(adTask + 0x148), resourcePresent
             ? reinterpret_cast<uint64_t>(references.resource.data()) : uint64_t(0));
+        attachRetainedClip(adTask, i);
         if (!releaseDriving(adAllocation, adTask, nativeDestroyAD, tse::veh::destroyDrivingADTask, 0x16d4200, i))
             return 1;
     }
@@ -378,4 +404,7 @@ int main(int argc, char** argv) {
                 (unsigned long long)cases, (unsigned long long)drivingChecks);
     std::printf("seated AA/AD release:%llu cases/%llu direct+boot guarded-task+registry+stack checks/0; last-owner/physics services required\n",
                 (unsigned long long)cases, (unsigned long long)drivingReleaseChecks);
+    std::printf("seated clip release:%llu active/%llu parents/%llu native count decreases; residual base+40 branch not reached\n",
+                (unsigned long long)activeClipCases, (unsigned long long)parentClipCases, (unsigned long long)releasedClips);
+    if (cases >= 4 && (!activeClipCases || !parentClipCases || releasedClips != activeClipCases)) return 1;
 }

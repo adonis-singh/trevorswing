@@ -665,3 +665,21 @@ the shared1642ab0 active-clip branch still fails explicitly, as world owner
 reported; no end-to-end lifetime/pose/IK/DRIVING1 claim is made. Original code
 remains unpatched. Shared existing four native oracles follow publication.
 Evidence driving/construction/teardown/{dev-build.txt,dev.log,portable/dev.log}.
+
+## 2026-10-04 03:52 — active seated clip release coverage
+
+Seated teardown published85424c064: existing entry/control/driving/model4/4PASS,
+Linux/WindowsPASS,100k cases/1.4M release checks0. Bindings now35 fullCPU roots.
+The existing entry oracle additionally covers retained task+40 clips, optional
+parent references, five task modes, current/next timer branches and native
+manager slots. Unmodified native1642ab0 calls162b9d0 before its residual+40
+branch: all100k active clips are released, including50k parent clips. That
+residual branch is not reached by these fixtures; the earlier claim that active
+clips necessarily fail there was too broad. No shared task-base body changed.
+
+Native and portable development each retain100k cases/4.8M direct+actualboot
+whole task/registry/input/stack checks0, with100k native clip-count decreases.
+Allocated AA helper+250, last-owner destruction, pending physics owners and
+actual scheduler removal remain required. No end-to-end lifetime/IK/driving
+claim. Shared fixture publication follows the normal merge path.
+Evidence driving/construction/active-clip/{dev-counted.log,portable/dev.log}.
