@@ -77,6 +77,14 @@ void ParsePopulationResource(LiftCpu& cpu);
 // Native TLS initialization and1bb0 thread service remain mandatory.
 void CreatePopulationParserContext(LiftCpu& cpu);
 
+// d8c030 merges authored model resources into the retained three-list bank.
+// Existing ac68a0 lookup/d8bf00 reset, heap and resource lifetime services remain required.
+void ApplyPopulationModelResource(LiftCpu& cpu);
+
+// dadfa0 grows32B resource records; dae240 copies their nested16B references;
+// d8a890 releases the three-list bank. Native heap and virtual clone/release are mandatory.
+void PopulationResourceList(LiftCpu& cpu,uint64_t target);
+
 // Native region/reaction wrappers787030/c1f7a0/15c6d30/e153e0, plus the existing traced791610
 // selector. Live region tables/pools and reaction callees are required; unseen selector paths stop.
 // c6fd40/c67000 resolve/build native entity resource handles; encoded pools and handle services remain required.

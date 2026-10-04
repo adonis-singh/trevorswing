@@ -39,6 +39,15 @@ void InitializePopulationResource(LiftCpu& cpu) {fd8cd20::lift_d8cb20(cpu);}
 void ResetPopulationModelFlags(LiftCpu& cpu) {fd8cd20::lift_d90100(cpu);}
 void ParsePopulationResource(LiftCpu& cpu) {fd8cd20::lift_9398e0(cpu);}
 void CreatePopulationParserContext(LiftCpu& cpu) {fd8cd20::lift_939940(cpu);}
+void ApplyPopulationModelResource(LiftCpu& cpu) {fd8cd20::lift_d8c030(cpu);}
+void PopulationResourceList(LiftCpu& cpu,uint64_t target) {
+    switch(liftCode(target)) {
+    case 0xdadfa0:fd8cd20::lift_dadfa0(cpu);return;
+    case 0xdae240:fd8cd20::lift_dae240(cpu);return;
+    case 0xd8a890:fd8cd20::lift_d8a890(cpu);return;
+    default:liftBadTarget(0xd8c030,liftCode(target));
+    }
+}
 void WorldList(LiftCpu& cpu,uint64_t target) {
     switch(liftCode(target)) {
     case 0x9412e0:f9412e0::lift_9412e0(cpu);return;

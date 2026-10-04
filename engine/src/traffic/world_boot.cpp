@@ -13,10 +13,10 @@ namespace tse::traffic {
 namespace {
 constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
     0xd6a9d0,0xf7a350,0xf03510,0xf03640,0xf4ff60,0xd8cc60,0xc7fa50};
-enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning, PopulationFlags, WorldInit, PopulationResource, PopulationModelFlags, PopulationParser, PopulationParserContext, WorldEntityHelper, WorldList, AmbientList, PoolSlot, FragmentEnabled };
+enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning, PopulationFlags, WorldInit, PopulationResource, PopulationModelFlags, PopulationParser, PopulationParserContext, PopulationModelResource, PopulationResourceList, WorldEntityHelper, WorldList, AmbientList, PoolSlot, FragmentEnabled };
 struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<RuntimeCallback,114> runtimeCallbacks{{
+constexpr std::array<RuntimeCallback,118> runtimeCallbacks{{
     {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
     {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
     {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
@@ -32,6 +32,7 @@ constexpr std::array<RuntimeCallback,114> runtimeCallbacks{{
     {0xfed200,RuntimeEntry::EntityClear},{0xfed280,RuntimeEntry::EntityRegister},
     {0xc4f210,RuntimeEntry::WorldInit},
     {0xd8cb20,RuntimeEntry::PopulationResource},{0xd90100,RuntimeEntry::PopulationModelFlags},{0x9398e0,RuntimeEntry::PopulationParser},{0x939940,RuntimeEntry::PopulationParserContext},
+    {0xd8c030,RuntimeEntry::PopulationModelResource},{0xdadfa0,RuntimeEntry::PopulationResourceList},{0xdae240,RuntimeEntry::PopulationResourceList},{0xd8a890,RuntimeEntry::PopulationResourceList},
     {0x9412e0,RuntimeEntry::WorldList},{0x940940,RuntimeEntry::WorldList},
     {0x1597e0,RuntimeEntry::WorldList},{0x93e670,RuntimeEntry::WorldList},{0x159880,RuntimeEntry::WorldList},
     {0x15a180,RuntimeEntry::WorldList},{0x159a90,RuntimeEntry::WorldList},{0x15d270,RuntimeEntry::WorldList},{0xdae3e0,RuntimeEntry::WorldList},{0xdae510,RuntimeEntry::WorldList},
@@ -113,6 +114,8 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
             case RuntimeEntry::PopulationModelFlags: ResetPopulationModelFlags(cpu);break;
             case RuntimeEntry::PopulationParser: ParsePopulationResource(cpu);break;
             case RuntimeEntry::PopulationParserContext: CreatePopulationParserContext(cpu);break;
+            case RuntimeEntry::PopulationModelResource: ApplyPopulationModelResource(cpu);break;
+            case RuntimeEntry::PopulationResourceList: PopulationResourceList(cpu,target);break;
             case RuntimeEntry::WorldList: WorldList(cpu,target);break;
             case RuntimeEntry::AmbientList: {
                 struct Free final:audio::AmbientListServices {
