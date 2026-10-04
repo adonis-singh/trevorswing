@@ -3440,3 +3440,11 @@ Linux/Windows+4/4PASS3.57s;nativeportable each90k/630k state+order0,57849growth/
 40737free/1765DIV/30000retained. Original insert/setup/slot/UCRT intact; heap
 provider mandatory. Existingcloth owner resumedfor canonical full312af80 pool;
 actual resource/Actor/Game stillopen,noFeel. actor-insert/release-name logs.
+
+2026-10-04 11:24 — vehicle-runtime: group52 shared659255571 all13modes
+30.5M checks0,5/5 tests6.32s,full45held/225engine0,14 source hashes exact.
+Actual group→clip→pool→residency chain+camera getter reuses4 unchanged boot
+bodies;one47-ins body added/all1292 previous DD bodies exact. Direct100k
+chains600k0,14787hits/5477parenthits/11695cachewrites. Fixture-owned registry
+inputs;actual resource/camera/player/frame providers,seats/IK/Game remainopen,
+no live/Feel. construction/groups/shared/verdict.json.

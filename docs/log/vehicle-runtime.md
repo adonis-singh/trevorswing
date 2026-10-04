@@ -1399,3 +1399,22 @@ native.log,portable.log,native-corrected.log,portable-corrected.log,
 names.status,names.exit};original mislabeled first logs retained explicitly.
 Shared14-mode/full45 regression follows publication. Actual camera/player/
 resource/profile/frame providers,seats,IK and Game remain required,no Feel.
+
+## 2026-10-04 11:24 — published group composition shared regression
+
+Shared6592555715fcb7f1e80488b336c181c53cea86f3 finished all13 modes30.5M
+checks0,5/5 CTests6.32s,and full45 held/225 engine checks0 acrosstraffic22/23/24.
+All14 snapshot source hashes match before/after (nowincludesactualboot.inc);
+all9 required source hashes match the queued root. AggregationPASS/jobexit0.
+Direct100k groupchains600k comparisons0 include14787hits/85213missing/
+11695cachewrites/11147aliases/5477positiveparenthits. Four existingboot
+bodies remain unchanged;fixture inputs are not a live loaded registry.
+
+The15ed40 virtual camera object/query providers were previously called
+controller services in development labels;current corrected source uses
+camera names. The separate startup controller providers are unchanged.
+No actual cinematic/current-camera lifecycle or instance creation is claimed.
+Seated frame/profile/player/resource producers,entry/seats/IK/Game and full
+original-record/Feel verification remain open. Evidence construction/groups/
+shared/{verdict.json,aa-groups.log,ctest.log,traffic_22.log,traffic_23.log,
+traffic_24.log,source-check-final.log,owned-source-check-final.log}.
