@@ -22,6 +22,9 @@
   PRE resident header/tree/slots and same-thread nested lookup instance/blob are
   bounded8192/4096B. Native-null/oversize/cold-start gaps remain unavailable. No new
   fields have been captured or replayed; original Run14 and anim_emit unchanged.
+- Next-natural Run avoidance arrays use native countDWORD+184/stride36, bounded
+ 64 entries. Frozen Mileschain6476 count17 needs612B but the old dump holds576B;
+  this remains a missing-input abort in Run14. Reader guard is lead-owned.
 - Daily `testset.1004-0159` published34/34 state+metadataPASS,78340 frames/208.27GB,
   frozen57 specs/2769 hooks. Current next-natural57/2775 differs; no frozen-set mutation.
   Source9-sheet viewed;4443 actual video holes retained. No Feel claim.
@@ -64,7 +67,24 @@
   handed to host-integration; no matched reference/READY. Original raw/native return
   failures remain useful in dated sections below and ignored per-owner handoff.
 
-## 2026-10-04 04:49 — Bounded retained graph inputs for a future natural take
+## 2026-10-04 04:53 — Original avoidance extent gap
+
+Frozen Run14 Miles swing_jump_chain state_run aborts at6476 because actual count17
+requires612B, while the old readable dump holds16x36=576B. Actual run_dmotion seq54
+header/pointer5cee900 and input bytes are retained in run-avoid-gap.json; no replay.
+The separate low_swings graph134 was reproduced once on the exact d52d62254 binary:
+ClipNode→Node→Clock→Advance throws vector index164/size164. Exact SHA/argv/backtrace
+remain in scratch/testset-verify/crash-debug/animgraph-low_swings; animator/lead own
+diagnosis. GDB unit success only means reproduction finished, not test PASS.
+
+Two existing Run PRE points dumps now use actualDWORD count+184/36B stride, bounded
+64 entries (observed raw header+180=64). Six original count/pointer/stride byte
+checks PASS; production recorder fixture7 count patterns plus exact612B and adjacent
+guards PASS. Negative/oversize/unreadable inputs remain incomplete; raw headers stay
+available. Full57/2775 union and diff PASS. No reader, runtime, frozen recording or
+old abort is changed; these fields await a future natural take.
+
+## 2026-10-04 04:46 — Bounded retained graph inputs for a future natural take
 
 Animator's retained-capture.md identifies native28d4560 PRE resident header at
 runtime+408 and nested28b6720 lookup return28d46ce. HeroLocal f02225 reads its
