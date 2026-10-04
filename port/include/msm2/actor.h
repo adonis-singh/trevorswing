@@ -175,6 +175,33 @@ void* DetachOwnedAssetName(void* record);  //295be70;clear ownership only, borro
 void FreeAssetBase(void* manager,void* record,uint64_t allocation,AssetRecordLifecycleServices&);  //295fea0
 void CancelAssetRecord(void* manager,void* record,AssetRecordLifecycleServices&);  //29619e0;callerforce unused
 void RemoveAssetRecord(void* manager,void* record,AssetRecordLifecycleServices&);  //295fc40;callerforce unused
+//3099e70 mutates the owned DAT1 header/tables and resolves its native pointer fixups.
+bool PrepareAssetData(void* buffer);
+struct AssetLoadServices {
+    virtual ~AssetLoadServices()=default;
+    virtual uint8_t PlaceLoaded(void* callback,void* manager,void* record,void* data)=0;  //vf22(+b0), raw AL
+    virtual void ActivateLoaded(void* callback,void* manager,void* record,uint32_t result)=0;  //vf23(+b8), raw byte widened
+};
+uint8_t LoadAssetRecord(void* manager,void* record,const void* loadContext,AssetLoadServices&);  //295f9e0, context+28 -> buffer table[0]
+void QueueAssetRecord(void* manager,void* record,UidMapServices&);  //295f4f0, native c0/d0 lists
+void* ParentAssetRecord(const void* record);  //295bb30, live parent generation/name gate
+const char* AssetOriginDescription(const void* record);  //295bb70, negative parent index returnsnull
+struct AssetFailureState {const uint8_t& forceDiagnostic;const uint8_t& warnMissing;};  //c142f4a/c1431c1
+struct AssetFailureConstants {
+    const char *unknownName,*buildFormat,*missingFormat,*loadFormat,*parentFormat,*originFormat;
+};  //installed5d29e38/ec0/e48/e80/f20/f48
+struct AssetFailureServices {
+    virtual ~AssetFailureServices()=default;
+    virtual void BeginFailure(void* callback,void* manager,void* record,uint32_t index)=0;  //vf17(+88), incoming R8 forwarded
+    virtual void BuildFailure(void* callback,void* manager,void* record)=0;  //vf29(+e8)
+    virtual void LoadFailure(void* callback,void* manager,void* record)=0;  //vf28(+e0)
+    virtual void ReportFailure(void* manager,void* record,uint32_t missing,const char* format,
+                               const char* name,uint64_t assetId)=0;  //2961da0, native diagnostic/lifetime
+    virtual void LogFailure(const char* format,const char* name,uint64_t assetId)=0;  //307e3b0
+    virtual void LogOrigin(const char* format,const char* origin)=0;  //307e3b0, only one authored argument
+};
+void FailAssetRecord(void* manager,void* record,uint32_t index,uint32_t reason,
+                     const AssetFailureState&,const AssetFailureConstants&,AssetFailureServices&);  //2960500, restores48B after providers
 struct ActorAssetServices : AssetNameServices {
     virtual void PlaceComponents(void* destination,void* entries,uint32_t count,void* dat1,void* ownerName)=0;  //29bf5a0
     virtual void* AllocateReferences(uint64_t bytes,const char* purpose,int32_t alignment)=0;  //2af3e10

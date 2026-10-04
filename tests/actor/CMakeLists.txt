@@ -360,3 +360,14 @@ target_include_directories(scratch_thread_portable PRIVATE ${PROJECT_SOURCE_DIR}
 target_compile_definitions(scratch_thread_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(scratch_thread_portable PRIVATE msm2port)
 add_test(NAME scratch_thread_portable COMMAND scratch_thread_portable)
+
+add_executable(asset_load_oracle asset_load_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(asset_load_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(asset_load_oracle PRIVATE msm2port)
+add_test(NAME asset_load_oracle COMMAND asset_load_oracle)
+add_executable(asset_load_portable asset_load_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/resource_loading.cpp)
+target_include_directories(asset_load_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(asset_load_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(asset_load_portable PRIVATE msm2port)
+add_test(NAME asset_load_portable COMMAND asset_load_portable)
