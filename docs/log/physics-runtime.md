@@ -558,3 +558,28 @@ Response oracle also retains two real calls oneach of20000 owners/manifolds,
 with32-bit clock progression including0/ffff/10000/fffffffe/ffffffff edges.
 Only definedRCX/RDX/R8/R9 request arguments restoredbefore secondcall; native
 written heap/record/manifold/CPU andgueststack carrythrough unchanged.
+
+## 2026-10-04 02:45 — Contact response proof and actual record allocation
+
+Shareda1e7fcee46b08b333b75520a40bcb1f21f264e5f sixphysicschecksPASS:
+eachnative+portable460000 entries/3603804 services/15120000 wholeCPU-stack-
+statechecks0;21174 controlledreaction updates/8834 specialtails. Original835-
+instructionresponse runsinside104af80anddirectly,20000retained two-callrecords
+with32-bitclock wraps. No fullruntime reaction claim:remaininglookup/alloc/
+owner/damage/event services mandatory. FullsimulatorAPI19NM completed1064:
+6644/6644,30920984writtenwords0 translation/game/carried,recordingsunchanged.
+
+New native1dbecb0 lookup38instructions and1dbefc0 allocation24instructions
+operateactual300-record B0 pool,bitmap+50/freeheadCEC0/nextCEC2,zero-based
+indices with300sentinel. They were absentfromboot/solver/ped; no duplicates.
+runSlicePhysics16draftroots. Oracle removesboth controlledallocator answers,
+invokesactualhelpers fromparentresponse, andusesnativefreechains/occupied
+recordstates. Twenty-thousand directlookup+retainedtwo-allocation cases include
+empty/full/random300-bit occupancy,duplicate/null/swapped owner filters and
+nulloutput index pointer. Helpers don'tinitialize orreplacepersistent runtime
+state. Constructor1db8850 ALREADYcompleteboot359instructions, handedambient;
+configproducer1db9580 is335instructions stillabsent. It touches109xx object
+words andrequiresactualmaterialresource tables;not declaredinitialized.
+Native1dbfa30 is710instructions ofreactions, not a simpledeallocator. Reuseboot
+complete33e90/1dbcf10/a4b5b0; corresponding solver/ped bodies aretrace-limited.
+Body/constructor audit contact-response/{existing-callees,constructor-writers}.

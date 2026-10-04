@@ -107,6 +107,9 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // 1dc1f50 consumes the native packet in RDX and manifold in R8, with R9B and
 // entry RSP+0x28 reaction flags. Keeps persistent native records and their clocks;
 // allocation, owner, damage/event reactions and special tails remain mandatory.
+// 1dbecb0 searches300 retained B0 records using the bitmap+50;1dbefc0 allocates
+// from the native CEC0/CEC2 free list (sentinel300). Both return the actual record
+// in RAX; output indices are zero-based. Initialize via native1db8850, not here.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
