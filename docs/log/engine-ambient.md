@@ -1157,3 +1157,14 @@ fixture observes real XTest requests on independent XI2 connection, delays UI
 pump then changes pointer twice; UI/worker synthetic +actual relative negatives.
 Syntax only at commit; numerical shared proof +existing rendererwindow regression
 pending. Actual native guest MSG conversion/postedsource remain required.
+
+Mouse shared1fd6f8c7c existingwindow regression passes:6presented566784RGB +
+6paint589824RGB0,27clockbrackets/key/executor negatives intact. Viewed
+boot/mouse-window/sheet.png:colour fields+whiteUI,nocharacter. FIRSTnewfixture
+fails independentobserver, pinnedGDBunsymbolized. Addedfailure-specific source
+records only;shared79d8fd1f2 proves exact missing XI_ButtonRelease1 atlocal19,31,
+zeroobserverevents after first down metadata passed. SDLautomaticcapture holds
+pointergrab for down→up so separate nonraw observer loses release. Fixture
+now explicitlydisables automaticcapture; actualcapture service test unchanged,
+production metadata unchanged. Native captured-event provenance remains outside
+this independentpaired fixture. Firstlogs retained; changedfixture proof pending.
