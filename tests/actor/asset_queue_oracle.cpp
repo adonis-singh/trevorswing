@@ -90,7 +90,7 @@ int main(){
    Write<uint16_t>(consumerCount,0,uint16_t(trial%4));
    if(trial%37==0){requests=ids;++aliases;}
    if(trial%41==0){consumers=ids;++aliases;}
-   if(trial%43==0){ids=owner+0x90;++aliases;}
+   if(trial%43==0){ids=table+0x280;++aliases;}
    const State saved=state;
    services.Start(trial);original(owner,outputCount,ids,requests,consumerCount,indices,consumers);services.Sync();
    const State expected=state;const auto expectedEvents=services.events;
