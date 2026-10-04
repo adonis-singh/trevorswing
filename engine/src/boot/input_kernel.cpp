@@ -79,8 +79,8 @@ uint64_t createInputThread(int32_t fd,uint64_t process,uint64_t descriptor,
         const auto inProcess=call(services.createInProcessSync,uint32_t(1),uint32_t(0));write(thread,0x50,inProcess);
         if(!inProcess){call(services.releaseObject,thread);return 0;}
     }
-    if(read<uint32_t>(process,0x16c)){
-        const auto desktop=call(services.desktopObject,process,uint32_t(0));
+    if(const auto handle=read<uint32_t>(process,0x16c)){
+        const auto desktop=call(services.desktopObject,process,handle,uint32_t(0));
         if(desktop){call(services.defaultDesktop,thread,desktop,read<uint32_t>(process,0x16c));call(services.releaseObject,desktop);}
         else error(state,0);
     }

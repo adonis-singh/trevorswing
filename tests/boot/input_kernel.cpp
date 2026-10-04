@@ -66,7 +66,7 @@ int32_t inProcess(){event(11);return trial%2?67:-1;}
 uint64_t inProcessSync(uint32_t type,uint32_t signaled){event(12,{type,signaled});return trial%43?pointer(0x980):0;}
 void fdEvents(uint64_t fd,uint32_t events){event(13,{fd,events});}
 void addThread(uint64_t process,uint64_t thread){event(14,{process,thread});write(process,0x68,thread+0x68);}
-uint64_t desktopObject(uint64_t process,uint32_t access){event(15,{process,access});return trial%47?pointer(0xa00):0;}
+uint64_t desktopObject(uint64_t process,uint32_t handle,uint32_t access){event(15,{process,handle,access});return trial%47?pointer(0xa00):0;}
 void defaultDesktop(uint64_t thread,uint64_t desktop,uint32_t handle){event(16,{thread,desktop,handle});write(thread,0x240,handle);}
 void bindLeaf(NativeElf& image,const char* name,uint64_t target){
     const uint8_t jump[6]={0xff,0x25,0,0,0,0};auto* address=image.memory+image.symbol(name);
@@ -127,6 +127,17 @@ int main(int argc,char** argv)try{
             std::fprintf(stderr,"input_kernel trial%u thread%d result%d memory%d IDs%d globals%d order%d\n",trial,isThread,result,memory,ids,global,ordered);
             if(!memory)for(unsigned off=0;off<arena.size();++off)if(arena[off]!=expectedArena[off]){
                 std::fprintf(stderr," byte%x expected%02x actual%02x\n",off,expectedArena[off],arena[off]);break;}
+            if(!ordered){
+                std::fprintf(stderr," events expected%zu actual%zu\n",expectedOrder.size(),order.size());
+                for(unsigned k=0;k<std::min(expectedOrder.size(),order.size());++k)if(order[k]!=expectedOrder[k]){
+                    const auto& a=order[k];const auto& e=expectedOrder[k];
+                    std::fprintf(stderr," event%u kind%u/%u args%d globals%d memory%d\n",k,e.kind,a.kind,e.args==a.args,e.state==a.state,e.memory==a.memory);
+                    for(unsigned off=0;off<arena.size();++off)if(a.memory[off]!=e.memory[off]){
+                        std::fprintf(stderr," event byte%x expected%02x actual%02x\n",off,e.memory[off],a.memory[off]);break;}
+                    for(unsigned j=0;j<4;++j)if(e.args[j]!=a.args[j])std::fprintf(stderr," arg%u expected%llx actual%llx\n",j,(unsigned long long)e.args[j],(unsigned long long)a.args[j]);
+                    break;
+                }
+            }
             return 1;
         }
     }

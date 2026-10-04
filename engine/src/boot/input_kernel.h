@@ -32,7 +32,7 @@ struct InputThreadServices {
     std::function<int32_t()> inProcessDeviceFd;
     std::function<void(uint64_t fd,uint32_t events)> setFdEvents;
     std::function<void(uint64_t process,uint64_t thread)> addProcessThread;
-    std::function<uint64_t(uint64_t process,uint32_t access)> desktopObject;
+    std::function<uint64_t(uint64_t process,uint32_t handle,uint32_t access)> desktopObject;
     std::function<void(uint64_t thread,uint64_t desktop,uint32_t handle)> defaultDesktop;
 };
 uint32_t allocateInputProcessId(uint64_t object,InputKernelState&,InputThreadServices&);
