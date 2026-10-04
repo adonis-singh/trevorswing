@@ -179,7 +179,10 @@ int main() {
     }
     bool rejected=false;try {runtime.Budget("DynamicHeap");}catch(const std::logic_error&) {rejected=true;}
     Require(rejected,"unbound configured budget returned a default");++checks;
-    rejected=false;try {runtime.Reserve(reinterpret_cast<void*>(source.imageBase()+0x3131530),nullptr);}catch(const std::logic_error&) {rejected=true;}
+    //Mode4's3131530 is now checked. Probe actual unported mode2 table+48 instead.
+    void* unportedReserve=Read<void*>(runtime.heapState().types[2]+0x48);
+    Require(unportedReserve,"installed mode2 reserve callback missing");
+    rejected=false;try {runtime.Reserve(unportedReserve,nullptr);}catch(const std::logic_error&) {rejected=true;}
     Require(rejected,"unported backend reserve returned a default");++checks;
     rejected=false;try {runtime.BackendReallocate(reinterpret_cast<void*>(source.imageBase()+0x3131500),heap,nullptr,32,"Dynamic Array Struct Reserve",0);}catch(const std::logic_error&) {rejected=true;}
     Require(rejected,"unported backend reallocation returned a default");++checks;
