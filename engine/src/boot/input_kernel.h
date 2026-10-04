@@ -41,4 +41,32 @@ uint32_t allocateInputProcessId(uint64_t object,InputKernelState&,InputThreadSer
 // FD, OS-ID substitution, prefilled header or captured process state is accepted.
 uint64_t createInputThread(int32_t fd,uint64_t process,uint64_t securityDescriptor,
                            InputKernelState&,InputThreadServices&);
+struct InputProcessState {
+    const uint16_t& nativeMachine;
+    const uint32_t& runningProcesses;
+    const int64_t& masterSocketTimeout;
+};
+struct InputProcessServices {
+    // alloc_object(process_ops), including the canonical header/type/list.
+    std::function<uint64_t()> allocateProcess;
+    std::function<uint32_t(uint64_t process,uint64_t descriptor,uint32_t access)> setSecurity;
+    std::function<uint64_t(int32_t fd,uint64_t process,uint32_t flags)> createProcessFd;
+    std::function<uint64_t(uint64_t process,uint64_t parent)> allocateHandleTable;
+    std::function<uint64_t(uint64_t process,uint64_t parent,uint64_t handles,uint32_t count,
+                           const std::array<uint8_t,12>& standardHandles)> copyHandleTable;
+    // Native argument slots retained exactly; token/security internals remain
+    // separate required producers, not guessed structures or host identities.
+    std::function<uint64_t(uint64_t token,uint32_t a2,uint32_t a3,uint64_t a4,
+                           uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8)> duplicateToken;
+    std::function<uint64_t(uint32_t a1,uint32_t a2,uint32_t a3,uint32_t a4)> createAdminToken;
+    std::function<uint32_t(uint64_t token)> tokenSession;
+    std::function<void(uint64_t job,uint64_t process)> addJobProcess;
+    std::function<void(uint32_t)> closeMasterSocket;
+};
+// Complete create_process3f850 caller inputs. startupInfo's+0xc..17 supplies
+// the12B standard-handle tuple only on the native inheritance path. Parent,
+// token/security/handle table and machine/profile state are actual providers.
+uint64_t createInputProcess(int32_t fd,uint64_t parent,uint32_t flags,uint64_t startupInfo,
+                            uint64_t securityDescriptor,uint64_t handles,uint32_t handleCount,uint64_t token,
+                            InputKernelState&,const InputProcessState&,InputThreadServices&,InputProcessServices&);
 }

@@ -87,4 +87,72 @@ uint64_t createInputThread(int32_t fd,uint64_t process,uint64_t descriptor,
     call(services.setFdEvents,read<uint64_t>(thread,0x1d8),uint32_t(1));
     call(services.addProcessThread,read<uint64_t>(thread,0x88),thread);return thread;
 }
+uint64_t createInputProcess(int32_t fd,uint64_t parent,uint32_t flags,uint64_t startupInfo,
+                            uint64_t descriptor,uint64_t handles,uint32_t handleCount,uint64_t token,
+                            InputKernelState& state,const InputProcessState& processState,
+                            InputThreadServices& common,InputProcessServices& services){
+    const auto process=call(services.allocateProcess);
+    auto finishFailure=[&]{
+        if(!processState.runningProcesses&&processState.masterSocketTimeout!=INT64_MAX)
+            call(services.closeMasterSocket,uint32_t(0));
+        return uint64_t(0);
+    };
+    if(!process){call(common.close,fd);return finishFailure();}
+    pair(process,0x78,0);pair(process,0x88,0);write(process,0x48,uint64_t(0));write(process,0x60,uint32_t(0));
+    write(process,0xa8,uint64_t(0));write(process,0xb0,uint64_t(0x2625a));
+    // Installed immutable941e8/94630 words, not runtime machine/token defaults.
+    write(process,0xe0,std::array<uint32_t,4>{2,8,0,0});write(process,0xb8,processState.nativeMachine);
+    write(process,0xbc,uint64_t(0x103ffffffff));pair(process,0xf8,0);pair(process,0x158,0);pair(process,0x1b0,0);
+    write(process,0xf0,uint8_t((read<uint8_t>(process,0xf0)&0xf8u)|2u));
+    for(unsigned off:{0xc4,0xf4,0x150,0x198,0x1a8,0x240})write(process,off,uint32_t(0));
+    for(unsigned off:{0x148,0x188,0x190,0x168,0x170,0x1a0,0xd0})write(process,off,uint64_t(0));
+    for(unsigned off=0x1e0;off<0x240;off+=8)write(process,off,uint64_t(0));
+    for(unsigned off:{0x1c0,0x1d0,0x68,0x118,0x138,0x128,0x178})pair(process,off,process+off);
+    auto releaseFailure=[&]{call(common.releaseObject,process);return finishFailure();};
+    auto closeFailure=[&]{call(common.close,fd);return releaseFailure();};
+    if(descriptor&&!call(services.setSecurity,process,descriptor,uint32_t(0xf)))return closeFailure();
+    const auto id=allocateInputProcessId(process,state,common);
+    write(process,0x98,std::array<uint32_t,2>{id,id});if(!id)return closeFailure();
+    const auto nativeFd=call(services.createProcessFd,fd,process,uint32_t(0));write(process,0x90,nativeFd);
+    if(!nativeFd)return releaseFailure();
+    const auto sync=call(common.createSync,uint32_t(1),uint32_t(0));write(process,0x48,sync);if(!sync)return releaseFailure();
+    if(parent){
+        const auto parentId=read<uint32_t>(parent,0x98);
+        uint64_t table;
+        if(flags&4u){
+            const auto standard=read<std::array<uint8_t,12>>(startupInfo,0xc);
+            write(process,0x60,parentId);
+            table=call(services.copyHandleTable,process,parent,handles,handleCount,standard);
+        }else{
+            write(process,0x60,parentId);table=call(services.allocateHandleTable,process,uint64_t(0));
+        }
+        write(process,0x88,table);
+        if(!token)token=read<uint64_t>(parent,0x170);
+        const auto duplicate=call(services.duplicateToken,token,uint32_t(1),uint32_t(0),uint64_t(0),uint64_t(0),uint64_t(0),uint64_t(0),uint64_t(0));
+        write(process,0x170,duplicate);write(process,0xd8,read<uint64_t>(parent,0xd8));
+    }else{
+        const auto table=call(services.allocateHandleTable,process,uint64_t(0));write(process,0x88,table);
+        const auto admin=call(services.createAdminToken,uint32_t(1),UINT32_MAX,uint32_t(3),uint32_t(1));
+        write(process,0xd8,~uint64_t(0));write(process,0x170,admin);
+    }
+    if(!read<uint64_t>(process,0x88))return releaseFailure();
+    const auto processToken=read<uint64_t>(process,0x170);if(!processToken)return releaseFailure();
+    const auto session=call(services.tokenSession,processToken);
+    const auto processFd=read<uint64_t>(process,0x90);write(process,0xa0,session);
+    call(common.setFdEvents,processFd,uint32_t(1));
+    if(parent){
+        auto job=read<uint64_t>(parent,0x100);
+        while(job){
+            const auto jobFlags=read<uint32_t>(job,0x68);
+            if(!(jobFlags&0x1000u)&&(!(flags&1u)||!(jobFlags&0x800u))){
+                call(services.addJobProcess,job,process);
+                const auto status=state.currentThread?read<uint32_t>(state.currentThread,0x170):state.error;
+                if(status)throw std::logic_error("input kernel native job-attachment assertion");
+                break;
+            }
+            job=read<uint64_t>(job,0x80);
+        }
+    }
+    return process;
+}
 }
