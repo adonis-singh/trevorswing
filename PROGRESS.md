@@ -2344,8 +2344,10 @@ helpers remain explicit. First failed name fixture retained; production384B
 parent unchanged. Physicalkernel ab1c→a29a3a8ac Linux/Windows+2/2PASS:
 actual/dev/ntsync+CLOEXEC/4eventFDs,epoll128 packed12B ADD/MOD/DEL/readiness,
 futex5zeros(-1/EINVAL),requesting-thread errno61new+41087retained checks0.
-APIs handed ambient/world for sameExpose boot; actual session/FD/object/kernel
-binding and live process/Desktop/Actor remain required,not boot return.
+Actual UNIX UID leaf da3c→26f619f2a Linux/Windows+changedkernel1PASS:
+uid1000 matches actualprocess/proc+getuid,4errno states preserved,7new+61old
+checks0. API handed ambient for InitSID/Admin. SameExpose session/FD/object/
+kernel binding and live process/Desktop/Actor remain required,not boot return.
 
 
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
