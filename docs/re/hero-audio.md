@@ -755,3 +755,16 @@ Update→unpatched queues/find/grow90001new0 each;wholeheap/actualglobal32/order
 exact. 22936 globalchanges/zero controlledqueue answers;position7,353,593/0.
 Requiredheap/registry/Actor/consumer/thread/positionedPCM remainopen.
 Prior emitter898c63063 sharedposition/matrix2/2PASS25.96s.
+
+
+Observer subscription4e1c560/4e1c920/4e1c2d0 cache teardown ported: four24B
+array levels/backward cached counts/live pointers,flag-before/after-free
+ordering,two40B-row passes/current metadata+unregister,pool0+16 storage
+and free-list headffff exact. 40k original nativeportable callers120001
+added0 each,151138 pool0/17731 pool16/9937 unregisters/1655 second-pass
+observers;wholeheap/provider order0,command13,208,391/0. Fixture-only
+raw-array/pointer Store correction retained allcases;failedlogs/core kept.
+Required actual observer registry/metadata/heap services remain explicit.
+Native subscription matching4e19060/4e18940 and actual producers remain
+open;normal consumer/Actor/thread/positionedPCM not claimed.
+Dirty0c9149bbd sharedposition/matrix2/2PASS29.25s,position7,353,593/0.

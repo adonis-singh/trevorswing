@@ -2232,3 +2232,33 @@ Prior emitter898c63063 Linux/Windows+position/matrix2/2PASS25.96s,
 shared-emitter-allocation.log. ActualActor/settings/Scene/banks/audio-thread/
 normalconsumer/positioned Player PCM remain required. These are CPU original
 boundary/composition checks,not captured-set verification or audible Game/Feel.
+
+
+## 2026-10-04 11:50 — Observer subscription cache lifetime
+
+Complete4e1c560 nested-entry teardown,4e1c920 state reset and4e1c2d0
+deferred release ported. One depth-bounded helper preserves four24B array
+levels/cached signed(count−1) backwards loops/live pointer reloads,leaf flag4
+before free,parent flag4/6 after free and conditional pointer/count/cap clears.
+State reset keeps first live40B-row pass/observer vtable+actual registry
+unregister,flag recoding,second cached pass including repopulated observers,
+owned buffer frees and final free-list headffff. Deferred release keeps32B
+entries/current buffer/flag1c/reset ordering. Metadata/pool0+16/observer
+registration services remain explicit actual-runtime inputs.
+
+Same command oracle40k original entry/reset/deferred callers120001 added0
+each nativeportable:151138 pool0 frees/17731 pool16/9937 unregisters/13272
+empty tables/3455 negative signed-count branches/1655 second-pass observers.
+Whole nested heap/actual metadata+registry argument/provider order exact,
+all old inputs retained,command13,208,391/0. Original parents/tree bodies
+unpatched;only required heap/registry terminals controlled. Source/input
+providers for observer creation/removal matching remain required.
+
+First original4e1c9ed crash proved fixture Store template copied48B observer
+array into a row instead of a pointer. Corrected only callback argument
+decay,all40k inputs retained,production unchanged. Failedlogs/core and
+subscription-lifetime-core.log kept;passing subscription-lifetime-
+{oracle,portable}.log. Prior dirty0c9149bbd Linux/Windows+position/matrix
+2/2PASS29.25s,shared-position-dirty-keys.log,position7,353,593/0.
+ActualActor/settings/Scene/banks/thread/normal consumer/positioned Player
+PCM remain required;no captured-set/audible Game/Feel claim.

@@ -227,6 +227,17 @@ void ReleaseAudioPlaying(AudioPlayingLifetimeContext&,uint32_t playing,std::span
                           AudioPlayingLifetimeEnv&,ExternalAudioCookieEnv&);
 void CancelAudioPlaying(AudioPlayingLifetimeContext&,uint32_t playing,AudioPlayingLifetimeEnv&,
                          ExternalAudioCookieEnv&); //complete4d747d0, decrements native ref before release
+struct AudioSubscriptionLifetimeEnv {
+  virtual void FreeSubscriptionResource(uint32_t pool,uint8_t* resource)=0; //actual pool0/16
+  virtual void UnregisterSubscriptionObject(uint8_t* reference,uint8_t* object)=0; //4d8a300,actual c2e9cc0
+  virtual ~AudioSubscriptionLifetimeEnv()=default;
+};
+//4e1c560: four nested24B arrays, cached reverse counts/live storage pointers and native flag clears.
+void DestroyAudioSubscriptionEntry(std::span<uint8_t,0x20>,AudioSubscriptionLifetimeEnv&);
+//4e1c920: two live/cached40B-row passes,actual observer metadata,then owned buffers/free-list sentinel.
+void ResetAudioSubscriptionState(std::span<uint8_t,0x18>,const void* observerVtable,AudioSubscriptionLifetimeEnv&);
+//4e1c2d0: reverse32B deferred entries,current buffer free,flag1c clear and native state reset.
+void ReleaseAudioSubscriptions(std::span<uint8_t,0x30>,const void* observerVtable,AudioSubscriptionLifetimeEnv&);
 struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
   //4e19060: the same initialized 48B empty descriptor is passed as native fourth AND fifth argument.
   virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,
