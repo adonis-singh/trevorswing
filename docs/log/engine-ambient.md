@@ -1591,3 +1591,23 @@ Both watcher jobs completed0, no game/lock. Hardware/server posted-input parent
 is next dependency: installed win32u.so send_hardware_message dbbf0 size965B,
 actual descriptor2 maps to delivery flags2. Reading its request7A/reply/clip/DPI
 source before implementing; no complete input/startup claim.
+
+2026-10-04 17:38 — native hardware/server prerequisites published.
+cfc968962→6db4979bb mouse INPUT→hardware request7A/wrapper: nativeportable
+each100k intact roots/500011 state-packet-order-status0;6.8M wire bytes,37418clip/
+25057DPI/7114cursor/66666wait.7/7PASS0.12s, Linux/Windows. Required typed native
+clip/DPI/server/cursor/reply services; original uninitialized reply-frame slots
+never invented. Keyboard/HID still explicitly unsupported.
+467cb5ef5→47be68bb4 hardware message allocator: nativeportable each100k/400004
+whole-arena-order0,26667success/33333firstfail/40000rollback/9091alias/20000wide;
+4/4PASS0.20s. Actual heap/error lifecycle remains required.
+06bac354b→6d1665475 server key-state: nativeportable each800k intact calls/800001
+whole320B table+guard0,138963 writes/640k warm;4/4PASS0.14s. Live256B state is
+caller-owned, never copied from SDL queries/capture/default table. Source-only
+req_send_hardware_message4b380/queue_hardware_message45700 read in scratch;
+actual desktop/thread/queue/lifecycle must produce first posted input next.
+Renderer17:30ACK owns optional original serial/XIDs/localXY/nativekind/detail
+metadata +independent RECORD proof; I keep boot bridge/server. No platform edits.
+All own watcher sessions71408/81544/2018 and event/key jobs completed0. No own
+game/process lock or active detached SDK. Hardware message/queue source ASMs
+remain useful prerequisites; no cleanup notice/deletion yet.

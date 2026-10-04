@@ -3973,3 +3973,11 @@ to sole PlatformMemory backing. Shared7b83d6145 Linux/Windows+2/2PASS2.42s:
 thread paths checked; actual configured manager/Actor/Game still pending.
 Dodge canonical Component prefix shared175f8f0fb dodge_binding8,072,266/0.
 Evidence physical-memory,dodge-component;docs/log/lead.md.
+
+2026-10-04 17:38 — engine-ambient: mouse hardware wrapper/request7A
+6db4979bb Linux/Windows+7/7PASS0.12s; each native/portable100k roots/500011
+state-packet-order-status0. Server allocator47be68bb4 each100k/4000040; live
+key-state6d1665475 each800k/800001 whole table+guard0,4/4PASS0.14s. Original
+parents intact; actual heap/desktop/thread/server/queue/input lifecycle still
+required. Startup has not returned. Evidence boot/{mouse-hardware,hardware-
+message,hardware-keys}-shared.log; packet metadata retention renderer-owned.

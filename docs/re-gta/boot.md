@@ -1132,3 +1132,52 @@ bytes without padding/output masks. Existing clock1M0/send800k0 remain positive;
 Linux/Windows headcheck and5/5 tests PASS0.10s. Evidence boot/mouse-{input,events}
 -shared.log, full installed sources probe/native-mouse-*-source.asm. Runtime
 posted-input/server delivery and full startup return remain open.
+
+
+### Hardware delivery and native message storage (2026-10-04 17:38)
+
+The same mouse CPU module now ports installed win32u.so
+send_hardware_message dbbf0's INPUT_MOUSE branch and NtUserCallHwndParam
+15ccc0 case1a. The latter sign-extends the NTSTATUS result. The send parent
+preserves clip-before-field-copy, point-rectangle DPI conversion, complete
+initialized68-byte request7A, saved status/wait gates, and driver cursor then
+wait/reply ordering. Keyboard/HID branches remain explicit unsupported edges.
+The reply service receives only the original initialized context fields: type7,
+window, zero packed buffer and zero reply-buffer size. Uninitialized native
+message/parameter/padding fields are not supplied as fabricated zeros.
+
+MouseHardwareServices requires the actual fullscreen-clip, thread DPI, raw/
+virtual rectangle conversion, hardware-server, driver cursor and reply wait/
+retrieval operations. Server reply wait+8, oldXY+c/+10 and newXY+14/+18 are
+required outputs. No queued MSG, desktop state or server reply is synthesized.
+Shared6db4979bb retains original wrapper and send parent intact, binding only
+these declared leaves. Each native/portable100k retained roots/500011 complete
+input-packet-order-error-status checks0;6.8M initialized wire bytes,37418 clips,
+25057 DPI paths,7114 cursor calls,66666 waits. Linux/Windows+7/7PASS0.12s,
+prior mouse-event/send/clock results retained. Evidence mouse-hardware-shared.log.
+
+boot/hardware_message.{h,cpp} ports installed wineserver
+alloc_hardware_message444f0 and update_key_state451c0. The allocator requires
+actual mem_alloc/free storage/error lifecycle, initializes the native88-byte
+message and48+extra payload in original order, and rolls back only the first
+allocation on second failure. Requested size widens extra before adding48;
+stored payload size has native DWORD wrap. Shared47be68bb4 each native/portable
+100k parents/400004 whole-arena-order-guard checks0,26667 successes,33333
+first-allocation failures,40000 rollbacks,9091 aliases and20000 wide lengths.
+
+The key-state helper updates a caller-owned live256-byte table. Down toggles
+bit0 only from released state; asynchronous mode setsC0, synchronous80; up
+clears80 only. Modifier side keys recompute their generic Shift/Control/Alt
+state. X-button dispatch compares the entire64-bit wParam>>16 to1/2. Double
+click/wheel/no-op edges preserve native table bytes. Shared6d1665475 each
+native/portable800k original calls/800001 whole320-byte table+guard checks0,
+138963 writes and640k warm calls; allocator results unchanged. Linux/Windows
++4/4PASS0.14s. No captured/default keyboard state, real server/queue or successful
+startup claim. Evidence hardware-{message,keys}-shared.log.
+
+Renderer owns retention of original event serial, native window/root XIDs,
+local XY, native core/XI2 event kind and button detail (ACK17:30), supplementing
+existing packet clock/root/modifier/button fields. The runtime bridge must
+consume that proof before calling event CPU code; later SDL/current-state
+queries cannot reconstruct a missing packet. Desktop/thread registration,
+hardware queue construction, actual posted-input and lifecycle remain open.
