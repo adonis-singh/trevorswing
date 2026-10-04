@@ -3348,3 +3348,10 @@ Evidence actor-resource;docs/log/lead.md.
 2026-10-04 10:47 — world-population: canonicalregistry lifetime boot routes7955fb5ad Linux/Windows+6/6PASS3.02s,145CPU/45Slices. Two fullCPU entriesreusephysics actual15k/6308120 each+full45held/225engine0;no copied helperbody. Guardedstartup,actualmanager/pools/lock services andGame/liveworld remainrequired,noFeel. Evidence world-registry-routes-shared-*.
 
 2026-10-04 10:54 — world-population: d90c50 groupedzones3c1b55048 Linux/Windows+68/68PASS46.78s,direct+boot100keach/400kCPU-state0;3031empty/14286aliases/899392negativecenters/1.2Mlarge+.4Msmall flags. Complete542B intact,all20prior bodiesexact,146CPU/45Slices. Actualzone arrays/count/guard/platform/installeddata required,no live/Feel. Logs population-bound-shared-*.
+2026-10-04 10:56 — vehicle-runtime: native vehicle mode gate shared429c7d4b0
+all12 modes24.4M checks0,5/5 tests6.22s,full45 held/225 engine checks0,
+13 source hashes exact. One new151-instruction body;all1291 prior bodies
+unchanged. Actual callerTLS/guard path and rawEAX preserved;100k directgate
+800k checks0,53056 positive AL,3244 cold guard callbacks. Terminal player,
+controller and guard outputs controlled. Vehicle/player production,seats,IK
+and Game remain open;no live driving/Feel. construction/gate/shared/verdict.json.

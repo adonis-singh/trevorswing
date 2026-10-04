@@ -1315,3 +1315,19 @@ dev.status,dev.exit,native.log,portable.log,native-edges.log,portable-edges.log,
 edges.status,edges.exit,native-*.log,portable-*.log}. Sharedfullregression
 follows publication. Actualboot-created profiles/heap/player/TEB/guard/
 controller/frame producers,seats/IK/Game and original-record/Feel remainopen.
+
+## 2026-10-04 10:56 — published vehicle gate shared regression
+
+Shared429c7d4b0bcf3e1d949aec9370ec291150224b3e finished the complete pinned
+regression:all12 modes24.4M checks0,5/5 CTests6.22s,and all45 held calls
+from traffic22/23/24 plus225 engine-memory checks0. All13 source hashes
+match before/after;the9 owned source hashes match the queued gate commit.
+The100k directgate calls compare800k return/stack/TLS/global/state/order
+values,53056 positive AL results and3244 controlled cold guard cycles.
+Native+portable development checks remain5.5M0 each. The one added canonical
+151-instruction body leaves all1291 prior DD bodies byte-identical.
+Player/controller/guard services remain required controlled terminals;these
+results do not establish actual boot-produced vehicle/player objects,seat
+placement,IK,Game driving or Feel. Evidence construction/gate/shared/
+{verdict.json,aa-gate.log,ctest.log,traffic_22.log,traffic_23.log,traffic_24.log,
+source-check-final.log,owned-source-check-final.log};job exit0.
