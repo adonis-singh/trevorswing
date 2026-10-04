@@ -204,7 +204,7 @@ int main() {
             for(size_t i=0;i<actual.size();++i){++stateChecks;stateDifferences+=actual[i]!=expected[i];}
         };
         compare(blendStates[0],fixed.blend);
-        for(size_t i=0;i<4;++i)compare(rasterStates[i],fixed.raster[i]);
+        for(size_t i=0;i<fixed.raster.size();++i)compare(rasterStates[i],fixed.raster[i]);
         compare(depthStates[0],fixed.depth[0]);compare(depthStates[12],fixed.depth[1]);
         auto all=[&](const auto& states,uint32_t source,uint32_t output,uint64_t first) {
             for(size_t i=0;i<states.size();++i) {

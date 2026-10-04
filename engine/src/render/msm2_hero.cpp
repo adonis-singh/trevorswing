@@ -92,6 +92,32 @@ uint32_t msm2CasterEntries(std::span<uint8_t> output,std::span<const std::span<u
     }
     return flags;
 }
+void msm2BindCasterEntries(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> first,
+                           uint8_t shaderType,uint32_t flags,Msm2CasterServices& services) {
+    if(entries.size()>UINT32_MAX/16 || first.size()<16 || (!entries.empty()&&first.data()!=entries[0].data()))
+        throw std::invalid_argument("native caster pointer list unsupported");
+    for(auto source:entries)if(source.size()<16)
+        throw std::invalid_argument("native caster entry extent unsupported");
+    services.bindFx(first,flags);
+    if(services.aligned()&&(flags&0x1f))flags=(flags&0xffffffe1u)|1;
+    const auto output=services.uniform(uint32_t(entries.size()*16),1,flags,2);
+    msm2CasterEntries(output,entries,shaderType,flags,false);
+}
+Msm2CasterState msm2CasterState(std::span<const uint8_t> entry,std::span<const uint8_t> material,
+                               bool forceDoubleSided,uint32_t renderMode) {
+    if(entry.size()<0x35 || material.size()<0x68)
+        throw std::invalid_argument("native caster state sources too short");
+    uint64_t flags,materialFlags;std::memcpy(&flags,entry.data()+0x28,8);std::memcpy(&materialFlags,material.data()+0x60,8);
+    const uint32_t index=((forceDoubleSided||(materialFlags&1))?2u:0u)+uint32_t((flags>>59)&1);
+    uint32_t blend=uint32_t((flags>>40)&0x7f);
+    if(blend==24) {
+        if(materialFlags&8)blend=0;
+        else if(materialFlags&0x40)blend=2;
+        else if(materialFlags&0x100)blend=16;
+        else blend=(materialFlags&0x80)||(entry[0x34]&2)?1:0;
+    }
+    return {(renderMode==41?7u:4u)+std::min(index,2u),blend};
+}
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> projection) {
     const auto dimension=[](int32_t v) { return simd::cvtss_f32(simd::cvtsi32_ss(simd::setzero_ps(),v)); };
     return {std::bit_cast<uint32_t>(simd::div_ss(1.f,dimension(width))),

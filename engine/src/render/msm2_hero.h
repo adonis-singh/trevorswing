@@ -82,7 +82,7 @@ Msm2FurState msm2FurState(std::span<const uint8_t> entry,std::span<const uint8_t
                          bool forceDoubleSided);
 struct Msm2FurFixedStates {
     std::array<uint32_t,66> blend;
-    std::array<std::array<uint32_t,12>,4> raster;
+    std::array<std::array<uint32_t,12>,10> raster; //0..3 shell;4..9 native graphless caster
     std::array<std::array<uint32_t,13>,2> depth; // native indices 0 and 12
     std::array<std::array<uint32_t,13>,9> samplers; // 2c884a0's native default sampler table
     explicit Msm2FurFixedStates(const std::string& gameDir);
@@ -186,11 +186,28 @@ Msm2ShadowProgram msm2ShadowProgram(const msm2::assets::Archives& archives,const
 Msm2ShadowPassGpu msm2GraphlessCasterPass(uint32_t runtimeFlags,bool forceDefault,
                                         uint64_t vertexState,uint64_t pixelState);
 Msm2ShadowProgram msm2GraphlessCasterProgram(const std::string& install,const std::string& cache);
-// Pass4 of2ae7db0 copies each native16B ModelCaster entry in order, after its
+// Numeric2ae7e34..ebc of2ae7db0 copies each native16B ModelCaster entry in order, after its
 // shader-type5 source-bit write. Entry spans are borrowed and may alias output.
 // Return the actual allocator binding flags after its alignment-service query.
 uint32_t msm2CasterEntries(std::span<uint8_t> output,std::span<const std::span<uint8_t>> entries,
                            uint8_t graphShaderType,uint32_t bindingFlags,bool aligned);
+struct Msm2CasterServices {
+    // Actual2dd61e0 uses the first entry's extended Fx state and the material.
+    // This service owns those resolved sources; the prefix copy cannot replace it.
+    virtual void bindFx(std::span<uint8_t> firstEntry,uint32_t bindingFlags)=0;
+    virtual bool aligned()=0;
+    virtual std::span<uint8_t> uniform(uint32_t bytes,uint32_t slot,uint32_t flags,uint32_t stages)=0;
+    virtual ~Msm2CasterServices()=default;
+};
+// Whole pass4 orchestration, including required Fx binding BEFORE alignment and
+// allocation. firstEntry is the pointer-list's first slot even when count is zero.
+void msm2BindCasterEntries(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> firstEntry,
+                           uint8_t graphShaderType,uint32_t bindingFlags,Msm2CasterServices& services);
+struct Msm2CasterState {uint32_t raster,blend;};
+//2aea600's installed5d43f80/90 raster choices and special blend24 material/entry
+// classification. The caller binds these native identities and caches blend.
+Msm2CasterState msm2CasterState(std::span<const uint8_t> firstEntry,std::span<const uint8_t> material,
+                               bool forceDoubleSided,uint32_t renderMode);
 
 using Msm2SceneObject = std::array<uint8_t, 320>;
 // 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.
