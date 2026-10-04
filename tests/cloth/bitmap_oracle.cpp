@@ -173,4 +173,85 @@ int main() {
               (unsigned long long)aliasCases, (unsigned long long)guarded,
               (unsigned long long)topChanges, (unsigned long long)middleChanges,
               (unsigned long long)checks);
+
+  // Retain the original input batches/counters above. Add the actual set,
+  // release and reset parents; no controlled summary or memory-fill answers.
+  oracle.exe.set_import("vcruntime140.dll!memset", reinterpret_cast<const void*>(oracle.ucrt.exports.at("memset")));
+  auto nativeSet = oracle.fn<MSABI uint8_t (*)(void*, int32_t)>(0x312b110);
+  auto nativeClear = oracle.fn<MSABI void (*)(void*, int32_t)>(0x312b540);
+  auto nativeReset = oracle.fn<MSABI void (*)(void*)>(0x312b810);
+  const uint64_t priorChecks = checks;
+  uint64_t sets = 0, clears = 0, resets = 0, backwardScans = 0, clearWrites = 0, resetAliases = 0;
+  auto set = [&](int32_t index) {
+    ++sets;
+    return compare([&] { return nativeSet(fixture.header.data(), index); },
+                   [&] { return msm2::bitmap::Set(fixture.header.data(), index); }, "set");
+  };
+  auto clear = [&](int32_t index) {
+    const uint32_t beforeCount = get<uint32_t>(fixture.header.data(), 0x1c);
+    const int32_t beforeHighest = get<int32_t>(fixture.header.data(), 0x20);
+    ++clears;
+    compare([&] { nativeClear(fixture.header.data(), index); return 0; },
+            [&] { msm2::bitmap::Clear(fixture.header.data(), index); return 0; }, "clear");
+    const bool changed = beforeCount != get<uint32_t>(fixture.header.data(), 0x1c);
+    clearWrites += changed;
+    backwardScans += changed && index == beforeHighest;
+  };
+  auto reset = [&] {
+    ++resets;
+    compare([&] { nativeReset(fixture.header.data()); return 0; },
+            [&] { msm2::bitmap::Reset(fixture.header.data()); return 0; }, "reset");
+  };
+  for (uint32_t trial = 0; trial != 30000; ++trial) {
+    const uint32_t cap = capacities[trial % std::size(capacities)];
+    fixture.init(cap, trial / std::size(capacities));
+    reset();
+    set(-1); set(int32_t(cap)); clear(-1); clear(int32_t(cap));
+    if (cap) {
+      set(0); set(int32_t(cap - 1)); set(int32_t(cap - 1));
+      clear(int32_t(cap - 1)); clear(int32_t(cap - 1)); clear(0);
+      // New set crosses the raw signed count/peak edge; a repeated set keeps it.
+      put(fixture.header.data(), 0x1c, random32());
+      put(fixture.header.data(), 0x24, random32());
+      set(int32_t(random32() % cap));
+      reset();
+    }
+  }
+  constexpr uint32_t cycleCaps[] = {65, 4097, 112640, 262145};
+  for (uint32_t trial = 0; trial != 2000; ++trial) {
+    const uint32_t cap = cycleCaps[trial % std::size(cycleCaps)];
+    fixture.init(cap, 1);
+    put(fixture.header.data(), 0x20, cap - 1);
+    // Full-to-free-to-reused: actual clearing opens middle/top summary bits.
+    const int32_t j = int32_t((trial * 677ull) % cap);
+    clear(j); clear(j);
+    if (allocate() != uint32_t(j)) std::abort();
+    ++checks;
+    reset();
+    for (uint32_t step = 0; step != 96; ++step) {
+      const int32_t index = int32_t((uint64_t(random32()) * (step + 1)) % cap);
+      if (step % 3 == 0) set(index);
+      else if (step % 3 == 1) clear(get<int32_t>(fixture.header.data(), 0x20));
+      else allocate();
+    }
+    reset();
+  }
+  for (uint32_t trial = 0; trial != 10000; ++trial) {
+    fixture.init(128, trial);
+    // Overlapping borrowed arrays keep the original three memset call order.
+    for (size_t off : {0u, 8u}) put(fixture.header.data(), off, fixture.words.data() + fixture.leaf);
+    reset(); ++resetAliases;
+    set(0); clear(0);
+    fixture.words[fixture.leaf] = UINT64_MAX;
+    put(fixture.header.data(), 0x20, uint32_t(63));
+    put(fixture.header.data(), 0x1c, uint32_t(64));
+    clear(63);
+  }
+  if (!sets || !clearWrites || !backwardScans || !resetAliases) std::abort();
+  std::printf("bitmap lifecycle: %llu set/%llu clear/%llu reset calls, %llu releases, "
+              "%llu backward scans, %llu reset aliases, %llu added/%llu total checks, 0 mismatches\n",
+              (unsigned long long)sets, (unsigned long long)clears, (unsigned long long)resets,
+              (unsigned long long)clearWrites, (unsigned long long)backwardScans,
+              (unsigned long long)resetAliases, (unsigned long long)(checks - priorChecks),
+              (unsigned long long)checks);
 }

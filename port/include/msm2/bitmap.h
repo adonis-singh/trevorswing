@@ -8,4 +8,7 @@ namespace msm2::bitmap {
 // Storage and initialization belong to the caller; these functions own no heap.
 uint32_t Allocate(void* header);                  // 0x312af80, UINT32_MAX if exhausted.
 void UpdateSummary(void* header, int32_t word);  // 0x312b8b0, a newly occupied leaf word.
+bool Set(void* header, int32_t index);           // 0x312b110, true also if already set.
+void Clear(void* header, int32_t index);         // 0x312b540, preserves peak count.
+void Reset(void* header);                       // 0x312b810, zero all levels, preserve peak.
 }  // namespace msm2::bitmap

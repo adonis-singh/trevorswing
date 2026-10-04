@@ -16,6 +16,15 @@ template<class T> void write(void* p, size_t offset, T v) {
 }
 int32_t signed32(uint32_t v) { return std::bit_cast<int32_t>(v); }
 constexpr uint64_t kFirst = uint64_t(1) << 63;
+void Occupy(void* header, uint32_t index, uint8_t* leaf, size_t offset, uint64_t value) {
+  write(leaf, offset, value);
+  UpdateSummary(header, int32_t(index >> 6));
+  const uint32_t count = read<uint32_t>(header, 0x1c) + 1;
+  const int32_t peak = read<int32_t>(header, 0x24);
+  write(header, 0x1c, count);
+  write(header, 0x24, signed32(count) < peak ? uint32_t(peak) : count);
+  if (signed32(index) > read<int32_t>(header, 0x20)) write(header, 0x20, index);
+}
 }  // namespace
 
 // 312b8b0..312b91e: propagate only a full leaf, then a full middle word.
@@ -52,17 +61,67 @@ uint32_t Allocate(void* header) {
     if (signed32(index) < 0 || signed32(index) >= capacity) continue;
     const size_t offset = (size_t(index) >> 6) * 8;
     const uint64_t before = read<uint64_t>(leaf, offset), bit = kFirst >> (index & 63);
-    if (!(before & bit)) {
-      write(leaf, offset, before | bit);
-      UpdateSummary(header, int32_t(index >> 6));
-      const uint32_t count = read<uint32_t>(header, 0x1c) + 1;
-      const int32_t peak = read<int32_t>(header, 0x24);
-      write(header, 0x1c, count);
-      write(header, 0x24, signed32(count) < peak ? uint32_t(peak) : count);
-      if (signed32(index) > read<int32_t>(header, 0x20)) write(header, 0x20, index);
-    }
+    if (!(before & bit)) Occupy(header, index, leaf, offset, before | bit);
     return index;
   }
   return UINT32_MAX;
+}
+
+// 312b110..312b198: repeated sets succeed without changing counts or summaries.
+bool Set(void* header, int32_t index) {
+  if (index < 0 || index >= read<int32_t>(header, 0x18)) return false;
+  auto* leaf = read<uint8_t*>(header, 0x10);
+  const size_t offset = (size_t(index) >> 6) * 8;
+  const uint64_t before = read<uint64_t>(leaf, offset), bit = kFirst >> (uint32_t(index) & 63);
+  if (!(before & bit)) Occupy(header, uint32_t(index), leaf, offset, before | bit);
+  return true;
+}
+
+// Complete 312b540..312b644: clear full-word summaries, then scan backwards
+// only when removing the published highest bit. Native guard uses highest, not capacity.
+void Clear(void* header, int32_t index) {
+  if (index < 0 || index > read<int32_t>(header, 0x20)) return;
+  auto* leaf = read<uint8_t*>(header, 0x10);
+  const size_t offset = (size_t(index) >> 6) * 8;
+  const uint64_t before = read<uint64_t>(leaf, offset), bit = kFirst >> (uint32_t(index) & 63);
+  if (!(before & bit)) return;
+  write(leaf, offset, before & ~bit);
+  if (before == UINT64_MAX) {
+    auto* middle = read<uint8_t*>(header, 8);
+    const size_t middleOffset = (size_t(index) >> 12) * 8;
+    const uint64_t middleBefore = read<uint64_t>(middle, middleOffset);
+    write(middle, middleOffset, middleBefore & ~(kFirst >> ((uint32_t(index) >> 6) & 63)));
+    if (middleBefore == UINT64_MAX) {
+      auto* top = read<uint8_t*>(header, 0);
+      const size_t topOffset = (size_t(index) >> 18) * 8;
+      write(top, topOffset, read<uint64_t>(top, topOffset) & ~(kFirst >> ((uint32_t(index) >> 12) & 63)));
+    }
+  }
+  write(header, 0x1c, read<uint32_t>(header, 0x1c) - 1);
+  if (index != read<int32_t>(header, 0x20)) return;
+  uint32_t highest = uint32_t(index) | 63;
+  write(header, 0x20, highest);
+  leaf = read<uint8_t*>(header, 0x10);
+  while (signed32(highest) >= 0) {
+    const uint64_t occupied = read<uint64_t>(leaf, (size_t(highest) >> 6) * 8);
+    if (occupied) {
+      highest -= uint32_t(std::countr_zero(occupied));
+      write(header, 0x20, highest);
+      break;
+    }
+    highest -= 64;
+    write(header, 0x20, highest);
+  }
+}
+
+// Complete 312b810..312b8a6: capacity is held across all three ordered fills.
+void Reset(void* header) {
+  const uint64_t capacity = uint64_t(int64_t(read<int32_t>(header, 0x18)));
+  write(header, 0x1c, uint32_t(0));
+  write(header, 0x20, UINT32_MAX);
+  if (!capacity) return;
+  std::memset(read<void*>(header, 0), 0, ((capacity + 0x3ffff) >> 15) & 0x1fffffffffff8ull);
+  std::memset(read<void*>(header, 8), 0, ((capacity + 0xfff) >> 9) & 0x7ffffffffffff8ull);
+  std::memset(read<void*>(header, 0x10), 0, ((capacity + 0x3f) >> 3) & 0x1ffffffffffffff8ull);
 }
 }  // namespace msm2::bitmap
