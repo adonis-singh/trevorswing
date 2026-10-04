@@ -1547,14 +1547,87 @@ int contactManagerSnapshots(const char* session) {
         (unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
     return bad?1:0;
 }
+int contactConstruction() {
+    alignas(16) static std::array<uint8_t,0x10000> stack{};
+    rootRsp=ptr(stack)+stack.size()-0x108;
+    std::mt19937_64 random(0x1db885020e7a10);
+    uint64_t checks=0,bad=0,calls=0,cold=0,warm=0;
+    for(unsigned caseIndex=0;caseIndex<400;++caseIndex) {
+        scenario=caseIndex;setup();
+        for(unsigned offset=0;offset<heap.manager.size();offset+=4)
+            wr<uint32_t>(ptr(heap.manager)+offset,uint32_t(random()));
+        for(unsigned phase=0;phase<3;++phase) {
+            // Initialized native TLS is an input. Warm construction preserves these live header words.
+            gd::g_tls_block[0x638]=uint8_t(1+(caseIndex%255));
+            wr<uint64_t>(reinterpret_cast<uint64_t>(gd::g_tls_block)+0x7c0,phase==1?ptr(heap.entities[31]):0);
+            if(phase==1) {
+                for(unsigned offset=0x50;offset<0x78;offset+=4)
+                    wr<uint32_t>(ptr(heap.manager)+offset,uint32_t(random()));
+                wr<uint32_t>(ptr(heap.manager)+0xd11c,uint32_t(random()));
+                wr<uint32_t>(ptr(heap.manager)+0xd764,uint32_t(random()));
+            }
+            for(auto& byte:stack)byte=uint8_t(random());
+            for(auto& g:entityInput.g)g=random();
+            for(auto& x:entityInput.x) {
+                std::array<uint32_t,4> words;for(auto& word:words)word=uint32_t(random());
+                std::memcpy(&x,words.data(),16);
+            }
+            entityInput.g[1]=ptr(heap.manager);entityInput.g[4]=rootRsp;
+            const auto input=entityInput;const auto before=heap;
+            const auto beforeStack=stack;const auto beforeGlobals=saveGlobals();
+            std::array<uint8_t,sizeof gd::g_tls_block> beforeTls{};
+            std::memcpy(beforeTls.data(),gd::g_tls_block,beforeTls.size());
+            simd::setcsr(caseIndex&1?0x9f80:0x1f80);
+            entityTarget=base+0x1db8850;entityNativeInvoke();entityOutput.g[4]-=8;
+            const auto expected=heap;const auto expectedStack=stack;const auto expectedGlobals=saveGlobals();
+            std::array<uint8_t,sizeof gd::g_tls_block> expectedTls{};
+            std::memcpy(expectedTls.data(),gd::g_tls_block,expectedTls.size());
+            heap=before;stack=beforeStack;restoreGlobals(beforeGlobals);
+            std::memcpy(gd::g_tls_block,beforeTls.data(),beforeTls.size());
+            wr<uint64_t>(rootRsp,rd<uint64_t>(reinterpret_cast<uint64_t>(expectedStack.data())+stack.size()-0x108));
+            auto actual=input;simd::setcsr(caseIndex&1?0x9f80:0x1f80);
+            tse::physics::initializeContactManager(actual,reinterpret_cast<uint64_t>(gd::g_teb));
+            auto check=[&](bool pass,const char* what) {
+                ++checks;if(!pass&&bad++<8)std::printf("contact construction case%u phase%u %s differs\n",caseIndex,phase,what);
+            };
+            check(heap==expected,"whole state/padding");check(stack==expectedStack,"whole guest stack");
+            check(saveGlobals()==expectedGlobals,"globals");
+            check(std::memcmp(gd::g_tls_block,expectedTls.data(),expectedTls.size())==0,"actual TLS");
+            for(unsigned r=0;r<16;++r) {
+                check(actual.g[r]==entityOutput.g[r],("g"+std::to_string(r)).c_str());
+                check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());
+            }
+            check(actual.g[0]==ptr(heap.manager),"native returned owner");
+            check(rd<uint16_t>(ptr(heap.manager)+0xcec0)==0,"constructed contact pool");
+            if(phase==1) {
+                const auto retained=std::memcmp(heap.manager.data()+0x50,before.manager.data()+0x50,0x28)==0&&
+                    rd<uint32_t>(ptr(heap.manager)+0xd11c)==rd<uint32_t>(ptr(before.manager)+0xd11c)&&
+                    rd<uint32_t>(ptr(heap.manager)+0xd764)==rd<uint32_t>(ptr(before.manager)+0xd764);
+                check(retained,"warm preserved headers");warm+=retained;
+            }else {
+                const std::array<uint8_t,0x28> zero{};
+                const auto cleared=std::memcmp(heap.manager.data()+0x50,zero.data(),zero.size())==0&&
+                    rd<uint32_t>(ptr(heap.manager)+0xd11c)==0&&rd<uint32_t>(ptr(heap.manager)+0xd764)==0;
+                check(cleared,"cold cleared headers");cold+=cleared;
+            }
+            ++calls;
+        }
+    }
+    std::printf("contact construction: %llu canonical boot calls/%llu cold clears+%llu warm preserves/%llu wholeCPU-stack-TLS-state checks/%llu differences%s (initialized TLS input; boot library SIMD)\n",
+        (unsigned long long)calls,(unsigned long long)cold,(unsigned long long)warm,
+        (unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
+    return bad||calls!=1200||cold!=800||warm!=400?1:0;
+}
 }
 int main(int argc,char** argv) {
-    if(argc!=2&&!(argc==4&&std::string(argv[2])=="--contact-manager"))return 2;
+    const bool construction=argc==3&&std::string(argv[2])=="--contact-construction";
+    if(argc!=2&&!construction&&!(argc==4&&std::string(argv[2])=="--contact-manager"))return 2;
     gd::load_images(argv[1]);const auto& image=gd::g_exe;base=image.base;
     if(argc==4)return contactManagerSnapshots(argv[3]);
     uint64_t priorGs=0;if(syscall(SYS_arch_prctl,ARCH_GET_GS,&priorGs))return 2;
     struct RestoreGs {uint64_t prior;~RestoreGs(){if(syscall(SYS_arch_prctl,ARCH_SET_GS,prior))std::abort();}} restoreGs{priorGs};
     gd::thread_setup();
+    if(construction)return contactConstruction();
     constexpr uint32_t roots[]={0x1047ef0,0x1049b30,0x2116df0,0x2116fc0,0x10485c0,0x1079b40,0x1034b90,
         0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80,0x1071d60,0x1071e10,0x104bc10,0x104c0b0,0x104bf30,0x1dbeee0,0x1dc1f50,0x1dbecb0,0x1dbefc0,0x1db9580,0x1dbed40,0x1dbedb0,0x1dc1eb0,0x1dc1de0,0x1dc3c60,0x98c610,0x1dbddb0,0x1dbce10,0x1dc33a0,0x1dbe8f0,0x97f9f0,0x1dbe4f0,0x966a80,0x1dc1d10,0x1dbc870,0x1dbfa30,0x1dbbff0,0xa31cf0,0x97e250,0x1dc3bc0,0x1dc3c10,0x1dbdec0,0x1dc2d40,0x1dc2ff0,0x20e8370,0x20e84f0,0x20e84a0};
     std::array<std::array<uint8_t,14>,std::size(roots)-4> leafBytes{};

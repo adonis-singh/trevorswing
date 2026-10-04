@@ -3,6 +3,7 @@
 #include "tse/traffic.h"
 #include "tse/native_teb.h"
 #include "../../core/lifted/runtime.h"
+#include "../../boot/boot.h"
 namespace tse::physics {
 namespace {
 thread_local const uint8_t* entityTeb=nullptr;
@@ -124,6 +125,15 @@ void runSlicePhysics(LiftCpu& cpu,uint64_t target,uint64_t teb) {
     case 0x20e84a0:f20e84a0::lift_20e84a0(cpu);return;
     default:liftBadTarget(0,liftCode(target));
     }
+}
+void initializeContactManager(LiftCpu& cpu,uint64_t teb) {
+    NativeTebScope thread(reinterpret_cast<const uint8_t*>(teb));
+    boot::CallbackRegisters registers;
+    std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
+    std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+    boot::runCallback(cpu.g[4],G(0x1db8850),registers);
+    std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
+    std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
 }
 void configureContactManager(LiftCpu& cpu,uint64_t teb) {
     NativeTebScope thread(reinterpret_cast<const uint8_t*>(teb));

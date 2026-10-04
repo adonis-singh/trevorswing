@@ -147,6 +147,13 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // 1dbbff0 reclaims contact slots and advances model/owner histories; source/FX/math services required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
+// Reuse boot's canonical1db8850 constructor, retaining the full caller CPU/stack.
+// RCX supplies caller-owned16-byte-aligned storage through10a10; its lifetime
+// must cover every contact/FX callback. The actual TLS block must be initialized:
+// +638 is the native guard and +7c0 selects cold clearing or warm preservation.
+// This neither allocates a substitute manager nor supplies TLS/resource services.
+void initializeContactManager(LiftCpu& cpu, uint64_t teb);
+
 // 1db9580 resets the constructed contact manager's300-slot pool and resolves its
 // native material/event resources. RCX is an actual1db8850-constructed manager;
 // its configuration fields extend through109e0. All helpers/registry queries are

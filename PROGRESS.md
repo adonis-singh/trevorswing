@@ -2689,6 +2689,12 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 09:15 physics-runtime: actual835→710 reaction shared1d6091794
+  sixPASS315.89s;eachnativeportable1.34Mentries/19,527,130services/36.72M
+  wholeCPU-stack-state0.8439calls/98positive+8341negative/98payloads+87list
+  allocations;all8439ownerpairs retained. Canonicalbody reused,allpriorguards
+  PASS. reaction-parent-shared logs;FX/audio/heap services andactualbootstate
+  remainrequired. Canonical constructor API checking next,no Game/live/Feel.
 - 2026-10-04 09:03 physics-runtime: actual835→1109390 embedded-source query
   shared51fc876cc sixPASS301.30s;eachnativeportable1.34Mentries/19,501,097
   services/36.72M wholeCPU-stack-state0.2528queries/1620 embedded hits/908

@@ -1755,3 +1755,38 @@ list allocations and retained owner pairs, plus every prior guard. Direct
 reaction fixture/RNG remain unchanged. Source creation/curve/backend
 providers are explicit; no new runtime factory/FX/PCM or Game claim.
 Shared numerical parent check follows; no710-parent verdict yet.
+
+
+### 2026-10-04 09:15 — actual reaction parent proof
+
+Published1d609179497c4bf65b5f42ceb438c58ab17a637a passes all six checks
+in315.89s. Each native/portable matches1.34M entries,19,527,130 services
+and36.72M whole CPU/stack/state/order comparisons. Parent835 makes8,439
+actual710 reaction calls:98 positive/8,341 negative returns,98 native
+payload events and87 list allocations. Every8,439 input owner pair stays
+retained exactly as the original reaction body specifies. Required source
+creation, curve, FX/audio and heap answers remain controlled; no engine
+producer or PCM claim. Direct710 fixtures/RNG and all earlier835 subtrees
+remain checked. Evidence contact-response-reaction-parent-shared/{physics.log,
+build.json,expected.json}; no boot-created world/Game/Feel claim.
+
+### 2026-10-04 09:15 — canonical contact-manager initialization API
+
+Complete1db8850 native constructor and all called20e7a10/a4b5b0/a9cbf0/
+a9cc10/a84e90/33e90 sources read. The existing boot translation owns
+the sole constructor body. initializeContactManager accepts the actual full
+CPU/TEB and reuses boot::runCallback; caller owns16-byte-aligned storage
+through10a10 and its lifetime. Native TLS638 guard and7c0 cold/warm branch
+remain intact. No pool metadata, material resource, clock or body is fabricated
+in the runtime wrapper. tse_simulator and the standalone portable update
+fixture now declare their existing boot dependency. No boot/TEB/lifter edit.
+
+The existing physics oracle gains --contact-construction:400 retained
+cold→warm→cold lifetimes,random fullCPU/stack/padding,actual initialized
+TLS and warm header inputs. Original constructor/helpers execute untouched;
+all registers,whole heap/globals/TLS/stack and cold/warm branches are compared.
+Both physics wrappers call the same canonical boot-library SIMD body; this
+is explicitly not a separate portable-constructor proof. Five syntax checks
+pass; two new construction CTests plus six retained physics regressions are
+queued next. No numerical construction verdict yet. Configuration/resource
+services and protectedCPhysics10478d0 startup remain prerequisites.
