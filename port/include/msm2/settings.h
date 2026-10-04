@@ -37,6 +37,19 @@ struct LinearHeapBackingEnv : LinearHeapEnv {
     virtual bool Decommit(void* address,uint64_t pageSize,uint64_t pages,const char* name)=0;  //3134020
     virtual void Release(void* address,uint64_t pageSize,const char* name)=0;  //3134190
 };
+struct PageMemoryEnv {
+    virtual ~PageMemoryEnv()=default;
+    virtual void* AllocateVirtual(void* address,uint64_t bytes,uint32_t allocationType,uint32_t protection)=0;  //IAT529a4b0
+    virtual int32_t FreeVirtual(void* address,uint64_t bytes,uint32_t freeType)=0;  //IAT529a4a0
+    virtual uint32_t LastError()=0;  //IAT529a7b8, only after native failure
+    virtual void ReserveFailure(uint32_t bytes,const char* name,uint32_t error)=0;  //307e3b0/837c950
+    virtual void DecommitFailure(void* address,uint32_t bytes,uint32_t error)=0;  //307e3b0/837c9d8
+    virtual void ReleaseFailure(void* address,uint32_t error)=0;  //307e3b0/837c998
+};
+void* ReserveMemoryPages(uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name,PageMemoryEnv&);  //31341e0
+bool CommitMemoryPages(void* address,uint64_t pageSize,uint64_t pages,uint32_t flags,PageMemoryEnv&);  //3133f50, exact returned-address equality
+bool DecommitMemoryPages(void* address,uint64_t pageSize,uint64_t pages,PageMemoryEnv&);  //3134020, name argument unused
+bool ReleaseMemoryPages(void* address,PageMemoryEnv&);  //3134190, page/name arguments unused
 struct HeapState {
     const uint8_t* const* types;const uint32_t& limitedMode;  //837c688/a019448;live native providers
 };

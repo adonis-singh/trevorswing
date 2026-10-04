@@ -10,6 +10,35 @@ void ClearLinearHeap(LinearHeap& heap) {
     for(unsigned offset:{0u,8u,0x10u,0x18u,0x34u,0x20u,0x28u})Write<uint64_t>(heap.b+offset,0);
     Write<uint32_t>(heap.b+0x30,0);
 }
+uint32_t PageProtection(uint32_t flags) {
+    switch(flags) {
+    case 0:case 2:case 4:return 4;
+    case 1:return 2;
+    case 3:return 0x404;
+    default:return 0;
+    }
+}
+}
+
+void* ReserveMemoryPages(uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name,PageMemoryEnv& env) {
+    const uint64_t bytes=pageSize*pages;
+    if(void* memory=env.AllocateVirtual(nullptr,bytes,0x2000,PageProtection(flags)))return memory;
+    const uint32_t error=env.LastError();
+    env.ReserveFailure(uint32_t(bytes),name?name:"(unnamed)",error);
+    return nullptr;
+}
+bool CommitMemoryPages(void* address,uint64_t pageSize,uint64_t pages,uint32_t flags,PageMemoryEnv& env) {
+    return env.AllocateVirtual(address,pageSize*pages,0x1000,PageProtection(flags))==address;
+}
+bool DecommitMemoryPages(void* address,uint64_t pageSize,uint64_t pages,PageMemoryEnv& env) {
+    const uint64_t bytes=pageSize*pages;
+    if(env.FreeVirtual(address,bytes,0x4000))return true;
+    const uint32_t error=env.LastError();env.DecommitFailure(address,uint32_t(bytes),error);return false;
+}
+bool ReleaseMemoryPages(void* address,PageMemoryEnv& env) {
+    if(!address)return true;
+    if(env.FreeVirtual(address,0,0x8000))return true;
+    const uint32_t error=env.LastError();env.ReleaseFailure(address,error);return false;
 }
 
 void DestroyLinearHeap(LinearHeap& heap,const LinearHeapState& state,LinearHeapBackingEnv& env) {
