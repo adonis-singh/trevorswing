@@ -2419,3 +2419,9 @@ boot/startup-registration-initialized-shared.log.
   returns. Native payloads7094/0 after actual clock semantics;35slice roots
   checked. Evidence data/scratch/physics-runtime/contact-source-clocks-shared;
   source/FX/world/Game construction stillpending,no Feel/playerpolicy claim.
+2026-10-04 06:03 — lead: settings selector expression/hash644c70ed1 shared
+Linux/Windows+nativeportable2/2PASS27.30s;each120k raw/escaped hash queries+
+60k expression roots/35214 fatal edges,combined11.389M retained-state/order0.
+Real Select/lexer/map bodies;named-index/expected-token services stillrequired.
+Actual profile/heap/assignment/resource/component/Game actor startup open.
+Evidence settings-expressions;no Feel claim.

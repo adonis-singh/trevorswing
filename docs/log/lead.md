@@ -1442,3 +1442,22 @@ assignment and heap are explicit controlled boundaries. Combined10,609,455
 checks0 per SIMD path. Actual profile startup/remaining grammar+assignments,
 heap/resource/component/Game Actor producer remain open.
 Evidence scratch/lead/game-loop/settings-statements and shared LastTest.log.
+
+2026-10-04 06:03 — Native selector expressions and string keys
+
+644c70ed1 ports3152290 expression selection and314f8c0 token hash:actual
+Name/dot Select,quoted/raw string map keys,native cache copying/push count,
+bracket path offsets and skipped map no-read branches. Escaped hash preserves
+the native decoded-length accounting,including unknown escapes and raw signed
+length gates. Named index3152fe0 and expected-token3151c00 remain mandatory
+providers;native map insertion is reused. No placeholder selector values.
+
+Shared Linux/Windows+nativeportable2/2PASS27.30s. Each120k hash queries with
+14466 null-empty gates/23151 raw strings,60k retained expression roots with
+35214 fatal edges/13332 named-index calls/7635 expected-token errors/12988
+notices match original hash and3152290 caller,real3153360/lexer/map bodies.
+Whole reader/token/input/map/return and ordered service/error state compared;
+named-index and expected-token services are explicitly controlled in oracle.
+Combined11,389,455 checks0/path. Actual indexed allocation/other assignments,
+profile/heap/resources/components/Game actor startup remain required.
+Evidence scratch/lead/game-loop/settings-expressions and shared LastTest.log.
