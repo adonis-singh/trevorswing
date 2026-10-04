@@ -27,11 +27,13 @@ private:
     physics::NativePhysicsServices physics_;
 };
 
-// d8c8c0's guard reads cached SystemTime.LowPart at7ffe0014 and physical RDTSC.
+// Population guards read cached SystemTime.LowPart/physical RDTSC; zone also reads GS:60 and guest FLAGS.
 // Providers retain those actual clock domains and must outlive all guest jobs.
 struct PopulationProtectionClocks {
     std::function<uint32_t()> systemTimeLow;
     std::function<uint64_t()> timestampCounter;
+    std::function<uint64_t()> processEnvironmentBlock;
+    std::function<uint64_t()> processorFlags;
 };
 
 // Construct before boot starts workers and retain through every frame/job. Caller supplies the actual
