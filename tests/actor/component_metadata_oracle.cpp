@@ -36,6 +36,7 @@ struct Errors final : msm2::settings::Errors {
 } errors;
 }
 int main() {
+  std::setvbuf(stdout,nullptr,_IOLBF,0);
   const std::string home=std::getenv("HOME");auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
   const auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
   exe.set_import("vcruntime140.dll!memcpy",reinterpret_cast<void*>(crt.export_va("memcpy")));
@@ -54,7 +55,7 @@ int main() {
     const uint64_t bound=trial%513;
     const uint64_t expectedLength=nativeLength(input,bound),actualLength=msm2::BoundedLength(input,bound);
     Dirty(destination.data(),destination.size());const auto before=destination;
-    const uint64_t capacity=input?1+trial%512:trial%513;
+    const uint64_t capacity=input?1+(trial*71)%512:trial%513;
     const uint64_t expected=nativeCopy(destination.data(),capacity,input);const auto expectedBytes=destination;
     destination=before;const uint64_t actual=msm2::CopyBounded(destination.data(),capacity,input);checks+=3;
     if(actualLength!=expectedLength || actual!=expected || destination!=expectedBytes) {
@@ -134,8 +135,8 @@ int main() {
       own+=bool(ownSchema);fallback+=result && !ownSchema;
     }
   }
-  if(!empty || !nulls || !truncated || !own || !fallback || !absent || !skipped || !divisions)std::abort();
   std::printf("component metadata original:100000 string pairs+2 read-bound guards+60000 schemas/%llu buffer-registry-result-fault checks0;empty%llu null%llu truncated%llu own%llu fallback%llu absent%llu baseSkipped%llu DIV%llu\n",
     (unsigned long long)checks,(unsigned long long)empty,(unsigned long long)nulls,(unsigned long long)truncated,
     (unsigned long long)own,(unsigned long long)fallback,(unsigned long long)absent,(unsigned long long)skipped,(unsigned long long)divisions);
+  if(!empty || !nulls || !truncated || !own || !fallback || !absent || !skipped || !divisions)std::abort();
 }
