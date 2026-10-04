@@ -116,7 +116,7 @@ PY
     factory=(--extern 16d5790 --extern 16d8e20)
   fi
   if [[ "$rva" == f03890 ]]; then
-    # Originalff1b00 all tables and c1ea30/70 absent component gates: native query oracles.
+    # Originalff1b00 tables and c1ea30/70 gates; active type5 reuses canonical1109390.
     exec {vehicle_clip_coverage_fd}< <(python3 - <<'FF_NATIVE'
 import sys
 sys.path.insert(0, 'gta-re')
@@ -126,11 +126,11 @@ im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 for routine, size in ((0xff1b00,105),(0xc1ea30,52),(0xc1ea70,58)):
     for ins in md.disasm(im.bytes(routine, size), BASE + routine):
-        if ins.address - BASE != 0xc1eaa5:  # Active type5 creation remains required, not covered by this fixture.
-            print(f'{ins.address - BASE:x}')
+        print(f'{ins.address - BASE:x}')
 FF_NATIVE
 )
     complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
+    factory+=(--call '1109390=CallTrafficService(c,G(0x1109390),{entry_rsp});')
   fi
   python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --rdata-global --gs gTeb --rsp-arg \
     "${EXECUTED[@]}" "${complete[@]}" "${factory[@]}" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > "$output"

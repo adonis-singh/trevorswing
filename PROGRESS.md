@@ -2909,3 +2909,5 @@ metadata/provider and driver lifecycle still open, as lead08:20 confirms.
 No Game/current-set/SBS/Feel. Exact logs/sourceSHA in
 scratch/host-integration/dodge/lifetime-delegates-summary.json and
 lifetime-delegates-check.log;details docs/log/host-integration.md.
+
+2026-10-04 08:19 — world-population: canonical metadatahash cache0f5bdf80b Linux/Windows+39/39PASS26.95s,direct+boot each100k/500k wholeCPU-state-stack-order0,100k getter answers removed. Full initializer30829f08e Linux/Windows+41/41PASS29.68s,each100k/600k0,739274 applications/842800 list helpers/839274 resets/3696370 free wrappers,max161;all original bytes intact. Actual table init/streams/lookup/backend/warmTEB and fullboot remain required,no live/Feel. Evidence population-cache-hash-shared-suite.log,population-resource-hash-shared-suite.log;docs/log/world-population.md.

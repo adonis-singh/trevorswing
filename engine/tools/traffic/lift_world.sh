@@ -33,13 +33,14 @@ python3 engine/tools/lift.py c4f210 liftedInitializeWorld 'rcx:u32->rax' --rdata
   > engine/src/traffic/lifted/world_init.inc
 
 # Native entity region/reaction wrappers reuse the existing entity-to-region selector791610.
-python3 engine/tools/lift.py 787030 liftedWorldEntityQuery 'rcx:ptr->rax' --follow --rdata-global --rsp-arg \
-  --export 787030 --export c1f7a0 --export 15c6d30 --export e153e0 --export c6fd40 --export c67000 --export 93b6e0 --export c10830 \
+python3 engine/tools/lift.py 787030 liftedWorldEntityQuery 'rcx:ptr->rax' --follow --rdata-global --rsp-arg --open-sites \
+  --export 787030 --export c1f7a0 --export 15c6d30 --export e153e0 --export c6fd40 --export c67000 --export 93b6e0 --export c10830 --export 1109390 \
   --call '791610=CallTrafficService(c,G(0x791610),{entry_rsp});' \
   --call 'e14fa0=CallTrafficService(c,G(0xe14fa0),{entry_rsp});' \
   --call '93b6e0=CallTrafficService(c,G(0x93b6e0),{entry_rsp});' \
   --call '15a9c0=CallTrafficService(c,G(0x15a9c0),{entry_rsp});' \
   --call '93f550=CallTrafficService(c,G(0x93f550),{entry_rsp});' \
+  --dispatch-fallback '(CallTrafficService(c,G(target),c.g[4]),true)' \
   > engine/src/traffic/lifted/world_helpers.inc
 
 # Native world-list object creation and replacement; pool/lock/allocator services remain required.
