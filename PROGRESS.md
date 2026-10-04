@@ -2054,6 +2054,10 @@ Resource parent and absent components: e634e95c7 query8/8PASS,c6fd40 actual93b6e
 
 2026-10-04 05:49 world-population:cd9f3dd5d Linux/Windows+8/8PASS. Native population resource d8cb20 direct+actualboot each100k/500k CPUheapstackglobalsorder0;70588 first typeB/29412defaults/20000disabledtails,626647 modelcallbacks,40002 count/12548 list/12547 registry mutations. Original313B unchanged;previousbudget/flags bodiesSHAexact. Parser/reset/model services mandatory;104CPU worldroots,no live/Feel. Evidence population-resource-shared-suite.log and docs/log/world-population.md.
 
+2026-10-04 06:08 world-population:dd11487f6 model+worldinit14/14PASS;unsigned upper-half keys/sentinels100k/300k0 each.649e9f0fe flags16/16PASS each100k/500k0/9267aliases/15384livecountchanges.808464123 actualresource18/18PASS each100k/500k0,100krealflag resets+626647realmodelqueries,remainingservicesmandatory. Linux/WindowsPASS;110CPUworldroots/35owner-checked slices,actualstartup/registry/heap/streams stillrequired. Evidence population-{model,model-state,resource-state}-shared-suite.log and docs/log/world-population.md.
+
+2026-10-04 06:11 world-population:2e2d8393a parser wrapper Linux/Windows+20/20PASS. Native9398e0 direct+actualboot each100k/400k CPUheapstackorder0,200k required builder/parser calls,66667true/33333false+100k upper-return preservation. Original92B unchanged;previous4bodiesSHAexact.111CPU roots;actualstreams/boot/frame stillrequired. Evidence population-parser-shared-suite.log and docs/log/world-population.md.
+
 
 
 
