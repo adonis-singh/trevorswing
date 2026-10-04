@@ -1869,6 +1869,14 @@ calls/1,888 null overrides/12,500 template aliases across4FTZ/DAZ modes.
 Override subset ID is the separate resource descriptor,not LoD ModelSubsetData.
 Three fixture failures/firstlogs retained;actual2b45460 parent packet/Actor/
 overflow and queue ownership remain required. No unchanged GPU rerun/no Feel.
+Shared2a801e8b5 native MatDraw prefix200k/38.4M storage words0/16 rounding-FTZ
+modes; portable50k/9.6M0/four nearest-only modes. Explicit actual IDs/flags/alpha,
+ordered source aliases/signbit4096-CVTT; directed-portable guard preserved.
+Shared4ea3a0480 resident fur requires actual four-word packet,27 source-ID guards.
+GPU/hero/scene3/3PASS:14.7456M fur+1.47456M caster words0,all36 PNGs exact,
+Vulkan clean. Viewed packet-gpu sheets:hood/gloves rotate,raised-arm rooftop
+Peter/Miles crouches. Actual Game packet/Actor/LoD-wind and frame services remain
+required;controlled diagnostics only,no full-catalogue/runtime/Feel claim.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
