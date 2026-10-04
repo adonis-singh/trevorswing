@@ -188,6 +188,10 @@ void retainNativeEvent(const XEvent& source) {
             out.geometry={e.x,e.y,e.width,e.height};out.border=e.border_width;out.child=e.above;
             out.overrideRedirect=e.override_redirect!=0;break;
         }
+        case PropertyNotify: {
+            const auto& e=source.xproperty;out.payload=P::Property;out.atom=e.atom;
+            out.state=e.state;out.time=e.time;break;
+        }
         case GenericEvent:
             // The cookie may contain pointer-owned variable data. Retain only
             // its actual header and force the client to require its decoder.

@@ -2,6 +2,7 @@
 #include "tse/platform_window.h"
 #include <SDL3/SDL.h>
 #include <X11/Xlib.h>
+#include <X11/Xatom.h>
 #include <X11/Xproto.h>
 #include <X11/keysym.h>
 #include <X11/extensions/XTest.h>
@@ -88,7 +89,7 @@ struct Observer {
                     }
                     offset+=size;continue;
                 }
-                if(data->id_base&&(type==Expose||type==FocusIn||type==FocusOut||type==MapNotify||type==ConfigureNotify)) {
+                if(data->id_base&&(type==Expose||type==FocusIn||type==FocusOut||type==MapNotify||type==ConfigureNotify||type==PropertyNotify)) {
                     WindowX11Event p;p.type=type;p.serial=event.u.u.sequenceNumber;p.sent=bool(event.u.u.type&0x80);
                     using P=WindowX11Payload;
                     if(type==Expose){const auto& w=event.u.expose;p.payload=P::Exposure;p.window=w.window;
@@ -100,6 +101,8 @@ struct Observer {
                     if(type==ConfigureNotify){const auto& w=event.u.configureNotify;p.payload=P::Configure;p.window=w.window;
                         p.event=w.event;p.geometry={w.x,w.y,w.width,w.height};p.border=w.borderWidth;
                         p.child=w.aboveSibling;p.overrideRedirect=w.override;}
+                    if(type==PropertyNotify){const auto& w=event.u.property;p.payload=P::Property;p.window=w.window;
+                        p.atom=w.atom;p.time=w.time;p.state=w.state;}
                     if(p.window==self.window)self.lifecycle.push_back(p);
                 }
                 const auto& p=event.u.keyButtonPointer;
@@ -376,6 +379,32 @@ int main() try {
         if(matched<4)SDL_Delay(1);
     }while(matched<4&&SDL_GetTicks()<deadline);
     demand(matched==4,"original lifecycle packets differ from independent RECORD");
+    // Property timestamps belong to the actual change/delete server packet,
+    // unlike the lifecycle packets above. Observe them through RECORD rather
+    // than assigning a later native-clock query or SDL notification time.
+    const auto property=XInternAtom(observer.display,"TSE_BOOT_PROPERTY_PACKET",False);
+    demand(property,"independent property atom");
+    const unsigned char value=0x6d;
+    demand(XChangeProperty(observer.display,nativeWindow,property,XA_STRING,8,PropModeReplace,&value,1),"actual property change");
+    demand(XDeleteProperty(observer.display,nativeWindow,property),"actual property delete");
+    XSync(observer.display,False);
+    unsigned propertyMatched=0;const auto propertyDeadline=SDL_GetTicks()+1000;
+    std::vector<WindowX11Event> propertyPackets;
+    do {
+        while(auto packet=originalPackets.poll())if(packet->type==PropertyNotify&&packet->window==nativeWindow&&packet->atom==property)
+            propertyPackets.push_back(*packet);
+        observer.drain();propertyMatched=0;
+        for(const auto& p:propertyPackets)for(const auto& wire:observer.lifecycle) {
+            if(wire.type==PropertyNotify&&p.payload==wire.payload&&p.sent==wire.sent&&(p.serial&0xffff)==wire.serial&&
+               p.window==wire.window&&p.atom==wire.atom&&p.state==wire.state&&p.time==wire.time) {
+                demand(p.time&&*p.time!=0,"property server timestamp absent");++propertyMatched;break;
+            }
+        }
+        if(propertyMatched<2)SDL_Delay(1);
+    }while(propertyMatched<2&&SDL_GetTicks()<propertyDeadline);
+    demand(propertyMatched==2&&propertyPackets.size()==2,"original property packets differ from independent RECORD");
+    demand(propertyPackets[0].state==PropertyNewValue&&propertyPackets[1].state==PropertyDelete,"property packet order/state changed");
+    std::puts("original property: change/delete atom/state/time/serial exact against 2 independent RECORD packets");
     // A poll/wait leaves existing SDL notifications and synthetic application
     // events in their queue. Retained old SDL events must not cause a busy wait.
     while(originalPackets.poll()){};

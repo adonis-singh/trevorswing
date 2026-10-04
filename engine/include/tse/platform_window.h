@@ -47,7 +47,7 @@ struct WindowX11Packet {
 // Original platform packets are independent of SDL's reduced/synthetic window
 // notifications. Only fields selected by payload are valid; no timestamp is
 // assigned to X11 lifecycle events, which do not carry one.
-enum class WindowX11Payload { Unsupported,Key,Button,Motion,Crossing,Focus,Exposure,Map,Configure };
+enum class WindowX11Payload { Unsupported,Key,Button,Motion,Crossing,Focus,Exposure,Map,Configure,Property };
 struct WindowX11Event {
     WindowX11Payload payload=WindowX11Payload::Unsupported;
     uint32_t type=0;
@@ -60,6 +60,7 @@ struct WindowX11Event {
     int32_t count=0,border=0;
     bool sameScreen=false,focus=false,overrideRedirect=false;
     uint32_t extension=0,subtype=0; // GenericEvent header; payload remains unsupported
+    uint64_t atom=0; // Property: actual native atom; state/time are from the same packet
 };
 struct WindowX11Identity {uint64_t window,root;};
 struct WindowNativeEvent {
