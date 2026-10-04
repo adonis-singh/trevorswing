@@ -1064,8 +1064,10 @@ return error6 and preserve all1232 context bytes. Flags100010 select Dr slots
 SDK process and never provide standalone defaults.
 
 The guard's resolved `ntdll!NtQueryInformationProcess` export has native RVAed20;
-its slow request is class31/length4 with thread pseudo-handle−2. The native SDK
-returns `STATUS_OBJECT_TYPE_MISMATCH` (c0000024) while writing the output DWORD0,
+its corrected slow request is class31/length4 with process pseudo-handle−1,
+from IAT51213f4. The earlier source probe missed that import and incorrectly
+reported−2. The native SDK's separate thread-handle edge returns
+`STATUS_OBJECT_TYPE_MISMATCH` (c0000024) while writing the output DWORD0,
 then returnLength4, and preserving LastError. The first audit incorrectly assumed
 failure left the output untouched; all16 output bytes are now checked. Across
 five handle kinds/four lengths/three pointer combinations/two retained calls,

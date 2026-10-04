@@ -1882,7 +1882,8 @@ void checkTarget(uint64_t target, const char* module, const char* name) {
     if (target != procAddress(moduleNamed(module), name)) fatal(std::string("boot: call meant for ") + name);
 }
 void hostCheckProcessQueryTarget(uint64_t target) {
-    checkTarget(target,"ntdll.dll","NtQueryInformationProcess");
+    if(target!=procAddress(moduleNamed("ntdll.dll"),"NtQueryInformationProcess"))
+        throw std::invalid_argument("boot: export callback requires NtQueryInformationProcess identity");
 }
 // 23a6630 private IDs: DXVK-NVAPI0.9.2 reports three absent; Initialize resolves to DLL RVA43e80.
 uint64_t hostNvQueryInterface(uint64_t target, uint64_t id) {

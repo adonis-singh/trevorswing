@@ -1559,3 +1559,12 @@ variant; complete image/output/order and overlapping/unaligned returnLength,
 status variants, callback registers and active binding tested. Shared watcher
 session2386/PID125932 waits exact queued hash; no numerical verdict yet. Backend
 platform hunk ownership returned renderer; protection/lifter optins World-owned.
+
+First shared9e7583b86 process tests both aborted at the deliberate wrong-export
+identity gate: inherited checkTarget uses fatal/abort, while the new public API
+fixture expected an exception. No numerical verdict was printed. Changed only
+this new public identity checker to invalid_argument before register mutation;
+existing internal checkTarget policy and NT CPU body stay unchanged. Failed
+shared log retained as process-debug-shared-first-failed.log. World16:34 corrected
+its source probe: the actual query gets process−1 from IAT51213f4, not thread−2;
+both cases are covered by SDK. Current doc reflects corrected source input.
