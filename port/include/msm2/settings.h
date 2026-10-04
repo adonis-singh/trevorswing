@@ -160,6 +160,15 @@ struct StringAssignmentEnv : NameAssignmentEnv {
     virtual uint64_t AssetHash(const char* text) = 0;  //3075160;actual installed asset identity
     virtual void AssetField(void* field,const char* text,uint32_t bytes,uint64_t hash,void* context) = 0;  //30c8730
 };
+struct ArrayEnv : StringAssignmentEnv {
+    virtual void ResetArray(uint8_t type,void* storage,uint32_t* count,void* context) = 0;  //315060b..3150732 typed reset calls
+    virtual void ClearStrings(void* storage,uint32_t count,void* context) = 0;  //30c4910
+    virtual uint32_t AppendArray(uint8_t type,void* array,uint32_t* count,uint32_t* capacity,void* context) = 0;  //3150b00..3150bab
+    virtual void ArrayWarning(Reader&,const char* format,uint64_t first,uint64_t second) = 0;  //314fc00
+    [[noreturn]] virtual void ArrayArgumentError(Reader&,int32_t index,const char* alias,int32_t count) = 0;
+    [[noreturn]] virtual void ArrayRangeError(Reader&,uint64_t value,uint8_t type) = 0;
+    [[noreturn]] virtual void ArrayLiteralError(Reader&,uint32_t kind) = 0;
+};
 struct AssignmentEnv : StringAssignmentEnv {
     [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
     [[noreturn]] virtual void ArgumentError(Reader&,int32_t index,const char* alias,int32_t count) = 0;
@@ -200,6 +209,7 @@ char* CopyString(char* destination,const char* source,uint64_t bytes,bool raw); 
 void AssignString(Reader&,uint32_t operation,const Token&,StringAssignmentEnv&);  //31511a0
 void SetArrayElement(void* array,int32_t index,const Token&,uint8_t type,void* context,
                      StringAssignmentEnv&);  //314f9c0;unsupported token/type pairs preserve storage
+void AssignArray(Reader&,uint32_t operation,ArrayEnv&);  //3150510;actual selected array required
 void ClearString(void* field,void* heap,MapEnv&);  //30986a0;owned vs high-bit borrowed pointer
 void SetString(void* field,const char* text,uint32_t length,uint32_t hash,
                void* heap,bool raw,MapEnv&);  //30c9440;clear then allocate/copy in native order

@@ -602,6 +602,83 @@ void MSABI NativeAssignArray(Reader* r,uint32_t operation) {assignmentServices.A
         assignmentServices.UnexpectedArrayToken(*r,Read<uint32_t>(r->b+0x118));
     assignmentServices.Fatal(*r,text);
 }
+struct ArrayCall {
+    unsigned kind;uint8_t type;void* first;void* second;void* context;uint64_t value;uint64_t extra;std::string format;
+    bool operator==(const ArrayCall&) const = default;
+};
+std::vector<ArrayCall> arrayCalls;
+uint8_t* arrayCache;uint8_t* arrayAlternative;void* arrayContext;
+unsigned arrayMutation;
+struct ArrayServices final : ArrayEnv {
+    [[noreturn]] void Fatal(Reader& r,const char* text) override {errors.Fatal(r,text);}
+    [[noreturn]] void DivisionFault(Reader& r) override {errors.DivisionFault(r);}
+    [[noreturn]] void ExpectedToken(Reader&,uint32_t) override {std::abort();}
+    [[noreturn]] void FatalName(Reader&,const char*,uint32_t,const char*) override {std::abort();}
+    [[noreturn]] void StringArgumentError(Reader&,int32_t,int32_t) override {std::abort();}
+    uint64_t AssetHash(const char*) override {std::abort();}
+    void AssetField(void*,const char*,uint32_t,uint64_t,void*) override {std::abort();}
+    void* StructContext(void* object,void* metadata) override {
+        arrayCalls.push_back({0,0,object,metadata,nullptr,0,0,""});
+        if(arrayMutation==1)Write<uint32_t>(arrayCache+4,2);
+        if(arrayMutation==2)arrayCache[0]=9;
+        if(arrayMutation==3)Write<int32_t>(reader.b+0x144,1);
+        return arrayContext;
+    }
+    void ResetArray(uint8_t type,void* storage,uint32_t* count,void* context) override {
+        arrayCalls.push_back({1,type,storage,count,context,*count,0,""});
+        if(*count>16)std::abort();std::memset(storage,0,uint64_t(*count)*16);*count=0;
+        if(arrayMutation==4)Write(Read<uint8_t*>(arrayCache+0x10),arrayAlternative);
+    }
+    void ClearStrings(void* storage,uint32_t count,void* context) override {
+        arrayCalls.push_back({3,10,storage,nullptr,context,count,0,""});
+        if(count>16)std::abort();std::memset(storage,0,uint64_t(count)*16);
+        if(arrayMutation==4)Write(arrayCache+0x10,arrayAlternative);
+    }
+    uint32_t AppendArray(uint8_t type,void* array,uint32_t* count,uint32_t* capacity,void* context) override {
+        arrayCalls.push_back({2,type,array,count,context,*count,*capacity,""});
+        const uint32_t index=(*count)++;++*capacity;
+        if(arrayMutation==5)Write(array,arrayAlternative);
+        if(arrayMutation==6)arrayCache[0]=0;
+        if(arrayMutation==7)arrayCache[1]=0;
+        return arrayMutation==8?UINT32_MAX:index;
+    }
+    void StringField(void* field,const char* text,uint32_t length,uint32_t hash,void* context,bool raw) override {
+        arrayCalls.push_back({4,10,field,const_cast<char*>(text),context,length,hash,raw?"raw":"escaped"});
+        Write(field,hash);if(arrayMutation==9)reader.b[0x14]^=0x20;
+    }
+    void ArrayWarning(Reader&,const char* format,uint64_t first,uint64_t second) override {
+        arrayCalls.push_back({5,0,nullptr,nullptr,nullptr,first,second,format});
+        if(arrayMutation==9)reader.b[0x14]^=0x20;
+    }
+    [[noreturn]] void ArrayArgumentError(Reader& r,int32_t index,const char* alias,int32_t count) override {
+        arrayCalls.push_back({6,0,const_cast<char*>(alias),nullptr,nullptr,uint32_t(index),uint32_t(count),""});
+        Fatal(r,"Insufficient arguments provided to satisfy $%d when processing command alias \"--%s\". %d were provided.");
+    }
+    [[noreturn]] void ArrayRangeError(Reader& r,uint64_t value,uint8_t type) override {
+        arrayCalls.push_back({7,type,nullptr,nullptr,nullptr,value,0,""});Fatal(r,"Value %d is out of range for DDL::Type %d");
+    }
+    [[noreturn]] void ArrayLiteralError(Reader& r,uint32_t kind) override {
+        arrayCalls.push_back({8,0,nullptr,nullptr,nullptr,kind,0,""});Fatal(r,"Literal of type %s was unexpected");
+    }
+} arrayServices;
+void* MSABI NativeArrayContext(void* object,void* metadata) {return arrayServices.StructContext(object,metadata);}
+template<uint8_t Type> void MSABI NativeArrayReset(void* storage,uint32_t* count,void* context) {
+    arrayServices.ResetArray(Type,Type==15?storage:Read<void*>(storage),count,context);
+}
+template<uint8_t Type> uint32_t MSABI NativeArrayAppend(void* array,uint32_t* count,uint32_t* capacity,void* context) {
+    return arrayServices.AppendArray(Type,array,count,capacity,context);
+}
+void MSABI NativeArrayClearStrings(void* storage,uint32_t count,void* context) {arrayServices.ClearStrings(storage,count,context);}
+void MSABI NativeArrayString(void* field,const char* text,uint32_t length,uint32_t hash,void* context,void* copy) {
+    arrayServices.StringField(field,text,length,hash,context,copy==indexRawCopy);
+}
+void MSABI NativeArrayWarning(Reader* r,const char* format,uint64_t first,uint64_t second) {arrayServices.ArrayWarning(*r,format,first,second);}
+[[noreturn]] void MSABI NativeArrayFatal(Reader* r,const char* text,uint64_t first,uint64_t second,int32_t count) {
+    if(std::strstr(text,"Insufficient arguments"))arrayServices.ArrayArgumentError(*r,int32_t(first),reinterpret_cast<const char*>(second),count);
+    if(std::strstr(text,"out of range"))arrayServices.ArrayRangeError(*r,first,uint8_t(second));
+    if(std::strstr(text,"Literal of type"))arrayServices.ArrayLiteralError(*r,Read<uint32_t>(r->b+0x118));
+    arrayServices.Fatal(*r,text);
+}
 struct StringStorageCall {
     unsigned kind;void* heap;void* allocation;uint64_t bytes;uint32_t alignment;
     std::string name;uint64_t fieldPointer;uint32_t fieldLength,fieldHash;
@@ -2055,6 +2132,7 @@ int main() {
     exe.patch_jump(0x2af3ee0,reinterpret_cast<void*>(&NativeSettingsAssetHash));
     if(*exe.at(0x31513ea)!=0xe8) {std::puts("FAIL native string hash CALL site");return 1;}
     Write<int32_t>(exe.at(0x31513eb),int32_t(0x2af3ee0-0x31513ef));
+    std::array<uint8_t,12> originalArrayCode;std::memcpy(originalArrayCode.data(),exe.at(0x3150510),originalArrayCode.size());
     exe.patch_jump(0x3150510,reinterpret_cast<void*>(&NativeAssignArray));
     exe.patch_jump(0x3151c00,reinterpret_cast<void*>(&NativeAssignExpected));
     exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&NativeAssignFatal));
@@ -2341,6 +2419,80 @@ int main() {
         ++arrayElements;arrayElementStrings+=kind==5 && type==10;arrayElementAliases+=c%5==0;arrayElementNoWrites+=!supported;
     }
     assignmentDestination=assignData.data();tse::simd::setcsr(savedCsr);
+    //3150510+314f9c0 remain original; only mandatory context/typed backing/string/error services are boundaries.
+    std::memcpy(exe.at(0x3150510),originalArrayCode.data(),originalArrayCode.size());
+    exe.patch_jump(0x30bc7d0,reinterpret_cast<void*>(&NativeArrayContext));
+    exe.patch_jump(0x30c9440,reinterpret_cast<void*>(&NativeArrayString));
+    exe.patch_jump(0x30c4910,reinterpret_cast<void*>(&NativeArrayClearStrings));
+    exe.patch_jump(0x314fc00,reinterpret_cast<void*>(&NativeArrayWarning));
+    exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&NativeArrayFatal));
+    constexpr uint32_t resetRvas[]{0x30c2550,0x30c1a60,0x30c1dd0,0x30c21e0,0x30c0380,0x30bf890,
+        0x30bfc00,0x30c0010,0x30bf520,0x30be9c0,0x30c0f60,0x30be570};
+    const void* resetFunctions[]{reinterpret_cast<void*>(&NativeArrayReset<0>),reinterpret_cast<void*>(&NativeArrayReset<1>),
+        reinterpret_cast<void*>(&NativeArrayReset<2>),reinterpret_cast<void*>(&NativeArrayReset<3>),reinterpret_cast<void*>(&NativeArrayReset<4>),
+        reinterpret_cast<void*>(&NativeArrayReset<5>),reinterpret_cast<void*>(&NativeArrayReset<6>),reinterpret_cast<void*>(&NativeArrayReset<7>),
+        reinterpret_cast<void*>(&NativeArrayReset<8>),reinterpret_cast<void*>(&NativeArrayReset<9>),reinterpret_cast<void*>(&NativeArrayReset<10>),
+        reinterpret_cast<void*>(&NativeArrayReset<15>)};
+    constexpr uint32_t appendRvas[]{0x30c2270,0x30c1780,0x30c1af0,0x30c1e60,0x30c00a0,0x30bf5b0,
+        0x30bf920,0x30bfc90,0x30bf210,0x30be6b0,0x30c0ae0,0x30be190,0x30c0410};
+    const void* appendFunctions[]{reinterpret_cast<void*>(&NativeArrayAppend<0>),reinterpret_cast<void*>(&NativeArrayAppend<1>),
+        reinterpret_cast<void*>(&NativeArrayAppend<2>),reinterpret_cast<void*>(&NativeArrayAppend<3>),reinterpret_cast<void*>(&NativeArrayAppend<4>),
+        reinterpret_cast<void*>(&NativeArrayAppend<5>),reinterpret_cast<void*>(&NativeArrayAppend<6>),reinterpret_cast<void*>(&NativeArrayAppend<7>),
+        reinterpret_cast<void*>(&NativeArrayAppend<8>),reinterpret_cast<void*>(&NativeArrayAppend<9>),reinterpret_cast<void*>(&NativeArrayAppend<10>),
+        reinterpret_cast<void*>(&NativeArrayAppend<15>),reinterpret_cast<void*>(&NativeArrayAppend<18>)};
+    for(unsigned i=0;i<std::size(resetRvas);++i)exe.patch_jump(resetRvas[i],resetFunctions[i]);
+    for(unsigned i=0;i<std::size(appendRvas);++i)exe.patch_jump(appendRvas[i],appendFunctions[i]);
+    using AssignArrayFn=void(MSABI*)(Reader*,uint32_t);
+    const auto nativeAssignArray=reinterpret_cast<AssignArrayFn>(exe.at(0x3150510));
+    constexpr const char* arrayTexts[]={"] next","1,2,3] tail","1 K,2 MB,3 GB]","-1,128,65536]","0xFFFFFFFFFFFFFFFF]",
+        "1.5,2.75,-3.5]","\"first\",||raw\\n||]","$1,$2] tail","$9]","true,false]","bare]","1.5,]",
+        "1 M 2 KB 3 G]","16777217,9007199254740993]","1 unknown]","1,2","1,,2]","$1,4]","[1]",
+        "-9223372036854775808,0]","1 k]","1\n2\n3]","$3]","\"unterminated"};
+    constexpr const char* arrayArguments[]{"7 KB","1.5","\"arg\"","1,2","true","","9 MB"};
+    alignas(8) std::array<uint8_t,32> arrayOwner,arrayOwnerSaved,arrayOwnerExpected;
+    alignas(8) std::array<uint8_t,768> alternateData,arrayAlternateSaved,arrayAlternateExpected;
+    std::array<const char*,3> arrayArgs;
+    uint64_t arrayRoots=0,arrayFatals=0,arrayResets=0,arrayAppends=0,arrayWarnings=0,arraySubstitutions=0,arrayStringWrites=0;
+    for(unsigned c=0;c<30000;++c) {
+        const char* text=arrayTexts[c%std::size(arrayTexts)];
+        InitializeReader(reader,text,std::strlen(text),"native-array-input",uint8_t(c%2),nullptr);
+        const int32_t depth=c%37==0?int32_t(c%2):2;Write(reader.b+0x144,depth);
+        arrayCache=reader.b+int64_t(depth)*32+0x128;
+        const uint8_t type=uint8_t((c/std::size(arrayTexts))%21),group=uint8_t((c/7)%5);
+        arrayCache[0]=type;arrayCache[1]=group;Write<uint32_t>(arrayCache+4,c%9);
+        Dirty(arrayData.data(),arrayData.size());Dirty(alternateData.data(),alternateData.size());Dirty(arrayOwner.data(),arrayOwner.size());
+        Write(arrayOwner.data(),arrayData.data()+256);Write<uint32_t>(arrayOwner.data()+8,c%5);Write<uint32_t>(arrayOwner.data()+12,12);
+        Write<void*>(arrayCache+0x10,group==2?static_cast<void*>(arrayOwner.data()):static_cast<void*>(arrayData.data()+256));
+        Write<void*>(arrayCache+0x18,alternateData.data()+64);
+        reader.b[0x148]=13;Write(reader.b+0x158,arrayData.data()+512);Write(reader.b+0x160,alternateData.data()+512);
+        Write(reader.b+0x144,depth);
+        for(unsigned i=0;i<arrayArgs.size();++i)arrayArgs[i]=arrayArguments[(c/5+i)%std::size(arrayArguments)];
+        Write<int32_t>(reader.b+0xd68,int32_t(c%4));Write(reader.b+0xd70,arrayArgs.data());Write<int32_t>(reader.b+0xd78,-3);
+        Write(reader.b+0xd80,"ArrayAlias");arrayAlternative=alternateData.data()+256;arrayContext=alternateData.data()+640;
+        arrayMutation=(c/11)%10;const uint32_t operation=(c/13)%5;
+        arraySaved=arrayData;arrayAlternateSaved=alternateData;arrayOwnerSaved=arrayOwner;savedReader=reader;
+        arrayCalls.clear();fatal=false;fatalText.clear();tse::simd::setcsr(0x1f80);
+        if(!sigsetjmp(failureJump,1))nativeAssignArray(&reader,operation);
+        arrayExpected=arrayData;arrayAlternateExpected=alternateData;arrayOwnerExpected=arrayOwner;expectedReader=reader;
+        const auto expectedCalls=arrayCalls;const bool expectedFatal=fatal;const auto expectedFatalText=fatalText;
+        arrayData=arraySaved;alternateData=arrayAlternateSaved;arrayOwner=arrayOwnerSaved;reader=savedReader;
+        arrayCalls.clear();fatal=false;fatalText.clear();tse::simd::setcsr(0x1f80);
+        if(!sigsetjmp(failureJump,1))AssignArray(reader,operation,arrayServices);
+        checks+=6;
+        if(arrayData!=arrayExpected || alternateData!=arrayAlternateExpected || arrayOwner!=arrayOwnerExpected ||
+           std::memcmp(&reader,&expectedReader,sizeof reader) || fatal!=expectedFatal || fatalText!=expectedFatalText || arrayCalls!=expectedCalls) {
+            std::printf("FAIL array root%u type%u group%u op%u mutation%u depth%d reader+%zx data+%zx alt+%zx owner+%zx calls%zu/%zu fatal%d/%d %s/%s\n",
+                c,type,group,operation,arrayMutation,depth,Difference(reader.b,expectedReader.b,sizeof reader),
+                Difference(arrayData.data(),arrayExpected.data(),arrayData.size()),Difference(alternateData.data(),arrayAlternateExpected.data(),alternateData.size()),
+                Difference(arrayOwner.data(),arrayOwnerExpected.data(),arrayOwner.size()),arrayCalls.size(),expectedCalls.size(),fatal,expectedFatal,
+                fatalText.c_str(),expectedFatalText.c_str());return 1;
+        }
+        ++arrayRoots;arrayFatals+=fatal;arraySubstitutions+=Read<int32_t>(reader.b+0xd78)!=Read<int32_t>(savedReader.b+0xd78);
+        for(const auto& call:arrayCalls) {arrayResets+=call.kind==1;arrayAppends+=call.kind==2;arrayWarnings+=call.kind==5;arrayStringWrites+=call.kind==4;}
+    }
+    if(!arrayResets || !arrayAppends || !arrayWarnings || !arraySubstitutions || !arrayStringWrites) {std::puts("FAIL array root coverage");return 1;}
+    exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&NativeAssignFatal));
+    exe.patch_jump(0x314fc00,reinterpret_cast<void*>(&NativeWarning));
     //Original storage/clear/copy bodies; only actual heap allocation/free are required providers.
     std::memcpy(exe.at(0x30c9440),originalStringFieldCode.data(),originalStringFieldCode.size());
     exe.patch_jump(0x312bd60,reinterpret_cast<void*>(&NativeStringStorageAllocate));
@@ -3019,6 +3171,9 @@ int main() {
         }
         ++embeddedBootstrapRoots;embeddedBootstrapBytes+=embeddedInput.size()+embeddedKey.size();
     }
+    std::printf("settings array root original: %llu calls/%llu fatals/%llu resets/%llu appends/%llu warnings/%llu substitutions/%llu strings;whole reader+array+owner+ordered typed services0\n",
+        (unsigned long long)arrayRoots,(unsigned long long)arrayFatals,(unsigned long long)arrayResets,(unsigned long long)arrayAppends,
+        (unsigned long long)arrayWarnings,(unsigned long long)arraySubstitutions,(unsigned long long)arrayStringWrites);
     std::printf("settings array element original: %llu calls/%llu strings/%llu aliased tokens/%llu unsupported pairs;whole array+token+reader+ordered context/string services0\n",
         (unsigned long long)arrayElements,(unsigned long long)arrayElementStrings,(unsigned long long)arrayElementAliases,
         (unsigned long long)arrayElementNoWrites);

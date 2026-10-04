@@ -261,6 +261,93 @@ void SetArrayElement(void* array,int32_t index,const Token& token,uint8_t type,v
         }
     }
 }
+void AssignArray(Reader& reader,uint32_t operation,ArrayEnv& env) {
+    const int32_t depth=Read<int32_t>(reader.b+0x144);
+    if(depth<2)env.Fatal(reader,"Can't apply a setting without an object");
+    auto* selected=reader.b+int64_t(depth)*32+0x128;
+    //3150558/599: the assignment router excludes absent arrays; unsupported present modes fail first.
+    if(Read<void*>(selected+0x10) && selected[1]>=3)env.Fatal(reader,"Unknown or unsupported assignment");
+    if(!Read<void*>(selected+0x10))selected=nullptr;
+    const auto* parent=reader.b+int64_t(depth-1)*32+0x128;
+    void* context=env.StructContext(Read<void*>(parent+0x10),Read<void*>(parent+0x18));
+    if(selected[1]==1 && operation)env.Fatal(reader,"Only direct assignment is supported for fixed arrays");
+    if(selected[1]==2 && operation>1)env.Fatal(reader,"Only = and += (append) are supported for dynamic arrays");
+    if(selected[0]>15 || (selected[0]>=11 && selected[0]<=14))env.Fatal(reader,"Unsupported array element type");
+    uint8_t* array=nullptr;
+    int32_t index=0;
+    if(selected[1]==2) {
+        array=Read<uint8_t*>(selected+0x10);
+        if(!operation)env.ResetArray(selected[0],Read<void*>(array),reinterpret_cast<uint32_t*>(array+8),context);
+    } else if(selected[1]==1) {
+        void* storage=Read<void*>(selected+0x10);
+        const uint32_t count=Read<uint32_t>(selected+4);
+        const uint8_t type=selected[0];
+        if(type==10)env.ClearStrings(storage,count,context);
+        else {
+            constexpr uint8_t strides[]{1,2,4,8,1,2,4,8,4,8};
+            std::memset(storage,0,uint64_t(count)*(type==15?1:strides[type]));
+        }
+    }
+    auto* current=reader.b+0x118;
+    for(;;) {
+        if(Read<uint32_t>(current)==16) {
+            NextToken(reader,current);
+            if(selected[1]==1 && index>Read<int32_t>(selected+4))
+                env.ArrayWarning(reader,"Cannot store %d elements in a fixed array of size %d. The excess element(s) have been ignored.",
+                                 uint32_t(index),Read<uint32_t>(selected+4));
+            return;
+        }
+        bool substituted=false;
+        InputState saved;
+        if(Read<uint32_t>(current)==17) {
+            Token argument;std::memcpy(argument.b,current,sizeof argument.b);
+            NextToken(reader,current);
+            const int32_t argumentIndex=Read<int32_t>(argument.b+0x10),count=Read<int32_t>(reader.b+0xd68);
+            if(argumentIndex>count)env.ArrayArgumentError(reader,argumentIndex,Read<const char*>(reader.b+0xd80),count);
+            Write<int32_t>(reader.b+0xd78,std::max(argumentIndex,Read<int32_t>(reader.b+0xd78)));
+            const char* text=Read<const char*>(Read<const uint8_t*>(reader.b+0xd70)+int64_t(argumentIndex)*8-8);
+            SubstituteInput(reader,saved,text,int32_t(std::strlen(text)));substituted=true;
+        }
+        Token value;const uint32_t kind=Read<uint32_t>(current);
+        if(kind==8) {
+            std::memcpy(value.b,current,sizeof value.b);NextToken(reader,current);ReadUnit(reader,value.b);
+            const uint64_t number=Read<uint64_t>(value.b+0x10);
+            const uint8_t type=selected[0];uint64_t converted=number;
+            switch(type) {
+                case 0:converted=uint8_t(number);break;
+                case 1:converted=uint16_t(number);break;
+                case 2:converted=uint32_t(number);break;
+                case 3:case 7:break;
+                case 4:converted=uint64_t(int64_t(std::bit_cast<int8_t>(uint8_t(number))));break;
+                case 5:converted=uint64_t(int64_t(std::bit_cast<int16_t>(uint16_t(number))));break;
+                case 6:converted=uint64_t(int64_t(std::bit_cast<int32_t>(uint32_t(number))));break;
+                case 8:converted=uint64_t(tse::simd::cvttss_si64(tse::simd::cvtsi64_ss(tse::simd::setzero_ps(),std::bit_cast<int64_t>(number))));break;
+                case 9:converted=uint64_t(tse::simd::cvttsd_si64(tse::simd::cvtsi64_sd(tse::simd::setzero_pd(),std::bit_cast<int64_t>(number))));break;
+                default:converted=~number;break;
+            }
+            if(number!=converted) {
+                if(type==8)env.ArrayWarning(reader,"Insufficient precision available to store integral value %lli in f32 field. %lli will be stored.",number,converted);
+                else if(type==9)env.ArrayWarning(reader,"Insufficient precision available to store integral value %lli in f64 field. %lli will be stored.",number,converted);
+                else env.ArrayRangeError(reader,number,type);
+            }
+        } else {
+            if(kind!=5 && kind!=9)env.ArrayLiteralError(reader,kind);
+            std::memcpy(value.b,current,sizeof value.b);NextToken(reader,current);
+        }
+        if(selected[1]==2) {
+            const uint8_t type=selected[0];
+            const uint32_t appended=(type<=10 || type==15 || type==17 || type==18 || type==20)?
+                env.AppendArray(type,array,reinterpret_cast<uint32_t*>(array+8),reinterpret_cast<uint32_t*>(array+12),context):UINT32_MAX;
+            index=std::bit_cast<int32_t>(appended);
+            SetArrayElement(Read<void*>(array),index,value,selected[0],context,env);
+        } else if(selected[1]==1) {
+            if(index<Read<int32_t>(selected+4))SetArrayElement(Read<void*>(selected+0x10),index,value,selected[0],context,env);
+            index=std::bit_cast<int32_t>(uint32_t(index)+1);
+        }
+        if(substituted)std::memcpy(reader.b,saved.b,sizeof saved.b);
+        if(Read<uint32_t>(current)==21)NextToken(reader,current);
+    }
+}
 void ClearString(void* field,void* heap,MapEnv& env) {
     void* allocation=Read<void*>(field);
     if(allocation && !(uint64_t(uintptr_t(allocation))>>63))env.Free(heap,allocation);
