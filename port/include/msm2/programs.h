@@ -12,13 +12,27 @@
 
 namespace msm2::programs {
 
-// A material graph's pass slots (section 0x8C049CCA, 24 bytes each: {u32 mask, u32, u64 program hash, u32 pass flags,
-// u32 IGSH record offset in the programs section 0xBBFC8900}); the slot numbers are the same in every graph.
-enum class Slot : uint32_t { ForwardPs = 1, ForwardVs = 3, GBufferPs = 8, GBufferVs = 10 };
+// A material graph's pass slots (section 0x8C049CCA, 24 bytes each: resource mask,
+// program descriptor at+8 (native availability word+12), flags+16, IGSH record
+// offset+20 in 0xBBFC8900); the slot numbers are the same in every graph.
+enum class Slot : uint32_t {
+  ForwardPs = 1, ForwardVs = 3, GBufferPs = 8, GBufferVs = 10,
+  ShadowPs = 11, ShadowDs = 12, ShadowVs = 13
+};
+// 2aeedc0 reads the count from BC93FB5E's 0x120-byte records; each pass
+// has eighteen 24-byte program descriptors (2aef2e0). Selection clamps as
+// 2ae8830 does. These source values do not fabricate placed GPU state handles.
+struct GraphPass {
+  uint64_t flags;
+  uint32_t displacementBits;
+  uint32_t shadowResources; // t32/t33 bits from the native OR of slots11/12/13
+};
+uint32_t GraphPassCount(const assets::Archives& a,std::string_view graph);
+GraphPass GraphPassSource(const assets::Archives& a,std::string_view graph,uint32_t passIndex=0);
 
-bool HasProgram(const assets::Archives& a, std::string_view graph, Slot slot);
+bool HasProgram(const assets::Archives& a, std::string_view graph, Slot slot,uint32_t passIndex=0);
 // The DXIL container of a graph's program in that slot (the IGSH record's second container).
-std::vector<uint8_t> GraphProgram(const assets::Archives& a, std::string_view graph, Slot slot);
+std::vector<uint8_t> GraphProgram(const assets::Archives& a, std::string_view graph, Slot slot,uint32_t passIndex=0);
 // Native graph +80 compute program: 2427efc4 / 6b98165f / 3974047d's 24-byte program descriptor
 // (2aeffaf..2af0086). Empty means the native null program, handled by the generic Uber lighting shader.
 std::vector<uint8_t> GraphLightingProgram(const assets::Archives& a, std::string_view graph);

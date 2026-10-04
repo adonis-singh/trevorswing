@@ -9,6 +9,7 @@
 #include <mutex>
 #include <limits>
 #include <span>
+#include <algorithm>
 
 #include "dxil_spirv_c.h"
 
@@ -73,20 +74,45 @@ dxil_spv_bool RemapUav(void*, const dxil_spv_uav_d3d_binding* d, dxil_spv_uav_vu
 
 bool Filled(std::span<const uint8_t> slots, Slot slot) {
   const size_t s = 24 * size_t(slot);
-  return s + 24 <= slots.size() && At<uint64_t>(slots, s + 8) != 0;
+  // Native constructors test descriptor+12, not the low hash word at+8.
+  return s + 24 <= slots.size() && At<uint32_t>(slots, s + 12) != 0;
+}
+uint32_t PassCount(const assets::Dat1& data) {
+  const auto passes=data.Find(0xbc93fb5e);
+  if(passes.size()%0x120||passes.size()/0x120>255)Fail("invalid graph pass records");
+  return uint32_t(passes.size()/0x120);
+}
+std::span<const uint8_t> PassSlots(const assets::Dat1& data,uint32_t index) {
+  const uint32_t count=PassCount(data);
+  if(!count)return {};
+  const auto slots=data.Section(0x8c049cca);
+  if(slots.size()!=size_t(count)*18*24)Fail("graph program/pass counts differ");
+  return slots.subspan(size_t(std::min(index,count-1))*18*24,18*24);
 }
 
 }  // namespace
 
-bool HasProgram(const assets::Archives& a, std::string_view graph, Slot slot) {
+uint32_t GraphPassCount(const assets::Archives& a,std::string_view graph) {
+  const auto bytes=a.Extract(graph);return PassCount(assets::Dat1(bytes));
+}
+GraphPass GraphPassSource(const assets::Archives& a,std::string_view graph,uint32_t index) {
+  const auto bytes=a.Extract(graph);const assets::Dat1 data(bytes);
+  const uint32_t count=PassCount(data);
+  if(!count)Fail("no graph pass records",graph);
+  const auto pass=data.Section(0xbc93fb5e).subspan(size_t(std::min(index,count-1))*0x120,0x120);
+  const auto slots=PassSlots(data,index);
+  return {At<uint64_t>(pass,0x108),At<uint32_t>(pass,0x114),uint32_t(
+      (At<uint64_t>(slots,11*24)|At<uint64_t>(slots,12*24)|At<uint64_t>(slots,13*24))>>32)&3};
+}
+bool HasProgram(const assets::Archives& a, std::string_view graph, Slot slot,uint32_t index) {
   const std::vector<uint8_t> g = a.Extract(graph);
-  return Filled(assets::Dat1(g).Section(0x8C049CCA), slot);
+  return Filled(PassSlots(assets::Dat1(g),index), slot);
 }
 
-std::vector<uint8_t> GraphProgram(const assets::Archives& a, std::string_view graph, Slot slot) {
+std::vector<uint8_t> GraphProgram(const assets::Archives& a, std::string_view graph, Slot slot,uint32_t index) {
   const std::vector<uint8_t> g = a.Extract(graph);
   const assets::Dat1 d(g);
-  const std::span<const uint8_t> slots = d.Section(0x8C049CCA);
+  const std::span<const uint8_t> slots = PassSlots(d,index);
   if (!Filled(slots, slot)) Fail("no program in that pass slot of", graph);
   return IgshDxil(d.Section(0xBBFC8900), At<uint32_t>(slots, 24 * size_t(slot) + 20));
 }

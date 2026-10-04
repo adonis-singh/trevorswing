@@ -114,10 +114,11 @@ int main(int argc,char** argv) {
     }
   }
   const std::pair<Slot, const char*> slots[] = {
-      {Slot::GBufferVs, "gbuffer-vs"}, {Slot::GBufferPs, "gbuffer-ps"}, {Slot::ForwardVs, "forward-vs"}, {Slot::ForwardPs, "forward-ps"}};
+      {Slot::GBufferVs, "gbuffer-vs"}, {Slot::GBufferPs, "gbuffer-ps"}, {Slot::ForwardVs, "forward-vs"}, {Slot::ForwardPs, "forward-ps"},
+      {Slot::ShadowVs,"shadow-vs"},{Slot::ShadowPs,"shadow-ps"},{Slot::ShadowDs,"shadow-ds"}};
   const std::string cache = "data/scratch/engine-render/programs/translation-check";
   std::filesystem::remove_all(cache);
-  size_t translated = 0, gbuffer = 0;
+  size_t translated = 0, gbuffer = 0,passes=0,displaced=0,shadowPrograms=0;
   for (const auto& [graph, users] : graphLooks) {
     std::string filled;
     const auto lighting=msm2::programs::GraphLightingProgram(a,graph);
@@ -127,21 +128,34 @@ int main(int argc,char** argv) {
         throw std::runtime_error("cached graph lighting differs: "+graph);
       filled+=" lighting-cs";++translated;
     }
-    for (const auto& [slot, name] : slots) {
-      if (!msm2::programs::HasProgram(a, graph, slot)) continue;
-      const std::vector<uint8_t> dxil = msm2::programs::GraphProgram(a, graph, slot);
-      const std::vector<uint32_t> spv = msm2::programs::Translate(dxil);
-      if (spv.size() < 5 || spv[0] != 0x07230203) {
-        std::printf("FAIL %s %s: not SPIR-V\n", graph.c_str(), name);
-        return 1;
+    const uint32_t count=msm2::programs::GraphPassCount(a,graph);passes+=count;
+    for(uint32_t pass=0;pass<count;++pass) {
+      const auto source=msm2::programs::GraphPassSource(a,graph,pass);
+      displaced+=(source.flags&0xc0)!=0;
+      if(pass==count-1) {
+        const auto last=msm2::programs::GraphPassSource(a,graph,UINT32_MAX);
+        if(last.flags!=source.flags||last.displacementBits!=source.displacementBits||last.shadowResources!=source.shadowResources)
+          throw std::runtime_error("graph source pass clamp differs: "+graph);
       }
-      // The first call writes the cache entry (or reads one another graph wrote for the same program), the second reads.
-      if (msm2::programs::CachedTranslate(cache, dxil) != spv || msm2::programs::CachedTranslate(cache, dxil) != spv) {
-        std::printf("FAIL %s %s: cached translation differs\n", graph.c_str(), name);
-        return 1;
+      for (const auto& [slot, name] : slots) {
+        if (!msm2::programs::HasProgram(a, graph, slot,pass)) continue;
+        const std::vector<uint8_t> dxil = msm2::programs::GraphProgram(a, graph, slot,pass);
+        if(pass==count-1 && msm2::programs::GraphProgram(a,graph,slot,UINT32_MAX)!=dxil)
+          throw std::runtime_error("graph program pass clamp differs: "+graph);
+        const std::vector<uint32_t> spv = msm2::programs::Translate(dxil);
+        if (spv.size() < 5 || spv[0] != 0x07230203) {
+          std::printf("FAIL %s %s: not SPIR-V\n", graph.c_str(), name);
+          return 1;
+        }
+        // The first call writes the cache entry (or reads one another graph wrote for the same program), the second reads.
+        if (msm2::programs::CachedTranslate(cache, dxil) != spv || msm2::programs::CachedTranslate(cache, dxil) != spv) {
+          std::printf("FAIL %s %s: cached translation differs\n", graph.c_str(), name);
+          return 1;
+        }
+        filled += std::string(" ") + name;
+        ++translated;
+        shadowPrograms+=slot==Slot::ShadowVs||slot==Slot::ShadowPs||slot==Slot::ShadowDs;
       }
-      filled += std::string(" ") + name;
-      ++translated;
     }
     gbuffer += msm2::programs::HasProgram(a, graph, Slot::GBufferPs);
     std::printf("%4zu looks  %-110s%s\n", users.size(), graph.c_str(), filled.c_str());
@@ -150,4 +164,6 @@ int main(int argc,char** argv) {
   std::printf("%zu looks, %zu materials, %zu graphs (%zu with a G-buffer pass), %zu programs translated\nPASS\n", looks,
               materialGraph.size(), graphLooks.size(), gbuffer, translated);
   if (!graphless.empty()) std::printf("%zu materials without a graph\n", graphless.size());
+  std::printf("native indexed passes:%zu/%zu displaced,%zu shadow programs; source/program last-pass clamps PASS\n",
+              passes,displaced,shadowPrograms);
 }
