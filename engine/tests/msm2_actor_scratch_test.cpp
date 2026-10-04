@@ -6,6 +6,7 @@
 #include "msm2_heap.h"
 #include "msm2/component_source.h"
 #include "msm2/installed_image.h"
+#include "msm2/strings.h"
 #include "pe.h"
 #include <array>
 #include <cstdio>
