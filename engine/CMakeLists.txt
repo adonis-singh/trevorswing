@@ -343,6 +343,8 @@ add_test(NAME population_zone_phase_hash_oracle COMMAND tse_entity_update_oracle
 add_test(NAME population_zone_phase_hash_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe zone-phase-hash)
 add_test(NAME population_zone_guard_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe zone-guard)
 add_test(NAME population_zone_guard_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe zone-guard)
+add_test(NAME population_zone_registration_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe zone-registration)
+add_test(NAME population_zone_registration_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe zone-registration)
 add_test(NAME population_file_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-file)
 add_test(NAME population_file_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-file)
 add_test(NAME population_zone_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-zone)

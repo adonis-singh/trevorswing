@@ -124,6 +124,8 @@ public:
         }catch(...){cleanup();throw;}
     }
     ~NativeZoneImports() {cleanup();}
+    // Fixture-only: bind the caller-owned native TLS slots for composed registry parents.
+    void setTlsSlots(uint64_t slots) {std::memcpy(teb_.data()+0x58,&slots,8);}
     static void invoke() {
         if(!active_)std::abort();
         auto& cpu=protectionImportCpu;uint64_t after;
