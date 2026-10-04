@@ -324,10 +324,16 @@ int main(int argc,char** argv) {
             managerChanges+=before.manager!=wanted.manager;
         }
     }
-    for(auto target:targets)tse::boot::setExternalCallback(image.va(target),{});
+    // Collectors now have actual default bodies. Keep their controlled phase
+    // providers and remove only the still-required debug service for this guard.
+    tse::boot::setExternalCallback(image.va(0x12f8e0),{});
+    write(address(state.owner)+0x130,address(state.phases[0]));
+    write(address(state.phases[0]),uint32_t(13));
+    write(address(state.phases[0])+8,address(state.groups[0]));
     bool rejected=false;
     try{tse::boot::runCallback(rsp,image.va(0x156e00),address(state.owner),13);}catch(const std::logic_error&){rejected=true;}
     ++checks;if(!rejected)return 1;
+    for(auto target:targets)if(target!=0x12f8e0)tse::boot::setExternalCallback(image.va(target),{});
     std::printf("boot_startup_phase_test:%llu retained original roots/%llu wholeCPU-stack-state-order checks/0; %llu service calls/%llu native return slots/%llu domain callbacks/%llu flushes/%llu manager changes; unbound rejected\n",
         (unsigned long long)roots,(unsigned long long)checks,(unsigned long long)serviceCalls,(unsigned long long)stackChecks,
         (unsigned long long)domainCalls,(unsigned long long)flushCalls,(unsigned long long)managerChanges);

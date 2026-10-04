@@ -1111,3 +1111,13 @@ heap+manager+TLS+globalguards+execution/free order; only allocator/task vtables
 controlled. Native DebugInfo0 lock branch, worker0/allready for blocking drain
 remain bounded; real lock/wait services not proved by this fixture. Numerical
 shared proof pending, no actual startup/streaming or boot-return claim.
+
+2026-10-04 07:56: first shared984479667 collector proof60k/420k0 passes3.80s,
+but old startup_phase final guard SEGV. GDB proves all retained phase comparisons
+finished; final guard removed ALL service providers and then called newly
+available actualac27b0 on deliberately random/uninitialized controlled-manager
+storage, without a process context. Corrected ONLY this fixture: keep controlled
+collectors and unbind remaining mandatory debug12f8e0 on explicit phase13/group.
+All9508 prior generatedbody hashes exact; two newcollector bodies only.
+First17.12s suite/GDB retained in boot/stream-collectors-shared.log and
+stream-phase-first-fault.log. Corrected shared check next; no port/guard bypass.
