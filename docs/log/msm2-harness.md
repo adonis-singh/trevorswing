@@ -2,62 +2,41 @@
 
 ## Handoff
 
-- Oct4/02:24 continuation: repaired daily `testset.1004-0159` is published (34 sessions,
-  78340 frames), and run14 is active on immutable d52d62254 (9442 planned jobs).
-  PID1949743/owner unit1652002; daily610260 waits next day. Historical notes below
-  retain prior failures; no full-suite or Feel promotion.
-- Completed `vehicle-player-inputs-1004`: natural entry/steer/brake/exit/re-entry,
-  1374 frames/6397 paired eight-task calls; non-null helper/network/exit-child snapshots
-  all readable and pointer-correct. GTA free. Held player job63 pages/12342 original
-  written words/0 lift differences; two expressions and no solver command. All native
-  NULLs and14 outside game writes retained; no pose/IK/driving/Feel promotion.
-- Next-natural exact vehicle output-query caller filter fix is pending commit; this
-  capture stays frozen, no empty solver retry.
-- Capture carries the already merged
-  helper/network/exit-child snapshots. Existing player-filtered compose hooks now retain
-  director owner, emitted frame-state and actual job-record bytes; the existing held
-  helper permits an optional frozen-entry identity audit. No task forcing/NPC solver hold.
-  Syntax/diff checks pass; actual capture/held solver coverage is still pending.
-
-- Ten Sol/xhigh owners; msm2-harness alone writes hooks/specs/captures and owns native Peter/Miles
-  comparisons/pinned verification. No domain implementation duplication. Source trees remain intact.
-- Repaired daily record started Oct4/00:05 (scheduler610260, child1698001), currently msm2b.
-  One STOP-aware harness-verify14 waiter1652002 audits/pins the new completed set only.
-  Both GTA calibration and frozen mixed lifecycle finished; GTA locks free and units
-  inactive. The next camera fix/relevant capture request remains host-integration-owned. Verify exact PIDs/locks before starting duplicates. Commit the daily
-  resulting tests/testset.txt through this branch/merge.sh when it publishes.
-- The active nightly has its frozen57-spec/2769-hook union including same-call Jump vf26 inputs.
-  The latest next-natural union has2772 hooks; its three new Jump camera callbacks are not in this
-  nightly and remain uncaptured. Installed bounded-emission DLL passes7012 pointer/alignment posts,
-  1004 changing-memory pairs plus24 owned emissions/restart reset. anim_emit owner budget12 per
-  Swing OnEnter, dynamic entries/commands fail closed above bounds. Next natural Swing only.
-- Native Swing image diagnostic completed58 PNGs; no accepted video. Latest594145003 once-only
-  follower+camera history headless668/91.2 keeps allcamera58within, but velocity27/57/path3/58 fail;
-  native building avoidance starts686 and LS is clear. No per-frame answers/new geometry search.
-- Fresh native actor-facing668 is9.6427deg versus old corpus cap4.1; original violates old cap too.
-  Host still differs up to2.15deg. Baseline generator precision fix merged; global limits untouched.
-- explosion-completion-1003 actual grenade:completion54 readable pre/post pages,count1->0,
-  same-seq actual return. Response377pre pages/r8=1 stops at unsupported native wait handle13f0;
-  no post. Nine-sheet viewed:Trevor idleplaza,explosion off-camera. Physics owner has exact data.
-- Native Y/throttle diagnostic continuous+restarted both drive21.6/21.0m/s, Y exit fails both.
-  Actual inputs/seat/engine and both viewed nine-sheets handed to host-integration,now resumed.
-- Source comparison now proves software SETNEXT75 reaches current1 but leaves all64 history rows0;
-  actual XInput12Y/release fills history and performs unforced native enter/exit. Frozen captures
-  exit-history-1003 and exit-device-history-1003 handed to host-integration/vehicle-runtime.
-  Games stopped/locks free; no production input repair or acceptance claim.
-- Charge handback capture charge-camera-1003 uses existing frame/camera watches and saved cancel/unwind pads.
-  Both camera snapshot streams are fully readable; native +494 drops three degrees at handback,
-  while +440/+444 remain -pi/+pi. Raw fields and rotation/relative-pitch queries are handed to
-  host-integration; no field-default interpretation or camera implementation change.
-- Published db9620a6a handback regression charge-camera-fixed-1003 removes the three-degree
-  drop;576/575 snapshots readable. Cancel117/unwind2 smaller camera rows still fail under
-  unchanged limits. Both nine-sheets viewed:crouch/stand. Owner notified; no unchanged retry.
-- Native reference export carries a recorded pre-script locomotion entry only for the actual script
-  hero. Peter ground-outputs59 and Miles ground-boundaries15 initial rows are proven BeamIdle,
-  not ground Idle; all positions/velocities and later states stay exact. Missing prior stays unknown.
-- Run13 complete immutable112749e5/all32 pinned1003-0354:244 differentialPASS,15 zero-check,7FAIL,
-  20.381B checks/29650 mismatches. Next full pin follows daily repaired captures,not unchanged old run.
-- Exact commands/hashes/source evidence below and in ignored .agent/swarm/msm2-harness/handoff.md.
+- Current ten-owner Sol/xhigh scope: sole hooks/specs/game-capture writer; pinned
+  validation and native Peter/Miles SBS. No domain port duplication or extra agents.
+- Daily `testset.1004-0159` published34/34 state+metadataPASS,78340 frames/208.27GB,
+  frozen57 specs/2769 hooks. Current next-natural57/2772 differs; no frozen-set mutation.
+  Source9-sheet viewed;4443 actual video holes retained. No Feel claim.
+- Run14 is ACTIVE on immutable d52d62254/34 explicit sessions,271 replays+228 once,
+  9442 planned jobs. Owner unit1652002/verifier1949743; daily610260 waits next day00:05.
+  STOP/DONE-aware; do not duplicate or retire this owner while verification is required.
+  scratch/testset-verify/audit_run14.py --partial checks completed artifact counters/hash
+  and missing job-grid without replays. At completion run without --partial; final
+  numerical/coverage classification and owner handoffs remain required.
+- `vehicle-player-inputs-1004` finished1374 frames/6397 paired8-task calls,0 non-null
+  unreadables/pointer errors. Native NULLs/first AD null vehicle retained;4.40GB memory,
+  no skipped pages. Viewed9-sheet:Trevor enters,steers into plaza wall,exits/re-enters.
+  GTA locks free; both capture/check units finished. Exact pad/spec/DLL hashes saved.
+- `compose_job_vehicle_player_1004`: native player director/emission root/state link
+  to held job; frozen AA/AD both still own the actual player.63 pages/12342 written
+  words native/lift0;14 outside game writes retained. Actual block2expressions/0solver
+  records. No NPC solver hold, replacement IK or unchanged retry. Owners ACKed data.
+- Main vehicle804/804 raw input rows exact, native consumerN+1 rows all present,
+  0fall/ragdoll. CSV has quantized controls/dt;180 intermediate steering rows yield
+  plugin readPad±.370 versus raw±.366222. Keep this observed proxy discrepancy, never
+  claim bit-exact plugin device recovery. Host/vehicle owners received the audit.
+- Next-natural mv_getflag/getfloat exact vehicle return ranges and existing nps owner
+  predicate merged a1e7fcee4; five native CALL byte/target/return proofs PASS. Completed
+  capture frozen. Fall inline-query filter also merged44c7b1831; old missing inputs
+  remain unavailable in run14, lead owns reader/schema labels.
+- Frozen Swing668/91.2 image diagnostic complete;58 native PNGs, no accepted MP4 due
+  real reference holes692/705/717. Changed-code root-cache1064f4be6 recheck726 rows/
+  105 common columns+native pose byte-identical to594145003;camera58within but
+  velocity27/57 and path3/58FAIL(max.507m). Geometry split686/native facing baseline
+  remain explicit. No identical render/search/per-frame native answers or gate changes.
+- Existing frozen mixed input/lifecycle evidence and Peter charged camera counterexample
+  handed to host-integration; no matched reference/READY. Original raw/native return
+  failures remain useful in dated sections below and ignored per-owner handoff.
 
 ## 2026-10-04 01:20 — Capture and comparison timing fidelity
 
@@ -1438,3 +1417,21 @@ Run14 remains immutable d52d62254/all34+once. A partial2419-job checkpoint (02:2
 retains40 failures, including newly handed-off Miles Run4336 wrong clip/rate and
 fall_rt100 graph joint/event mismatches. No changed-source rerun or final verification
 claim; original logs/results stay frozen. Daily610260 waits next day00:05.
+
+## 2026-10-04 02:40 — Raw vehicle clock and artifact consistency audit
+
+The new capture preserves all804 raw controller rows exactly at their recorded native
+frame indices. All804 plugin consumer rows exist at explicitN+1, with0fall/ragdoll.
+Buttons/triggers/authored dt match the CSV's original quantized precision.180 intermediate
+steering rows differ:plugin readPad reports±.370 versus raw12000/32767=±.366222. Its
+existing GTA deadzone inversion is observable; this does not change the actual raw
+GTA driving inputs and is not silently normalized away. Owner handoff and exact rows:
+scratch/msm2-harness/vehicle-input-clock-audit.json. No plugin dt bit-parity claim.
+
+Read-only audit_run14.py validates pinned runner/manifest hashes, planned9442 job grid,
+all completed saved counters/statuses against the frozen parser and existing log files.
+A3407-job partial checkpoint has0 artifact consistency errors,6035 still missing and
+228 once tests not started. Its6,581,433,457 checks/18,398 mismatches remain explicitly
+partial; audit-input-results.json preserves the exact observed checkpoint SHA. Missing
+jobs are not verification failures while the pin is running; final mode refuses a
+missing job. This audit performs no test run and changes no logs/results/tolerances.
