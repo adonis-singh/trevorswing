@@ -1,0 +1,353 @@
+// Borrowed TraversalDodge adapter lifecycle with an actual captured c4 request and installed Peter/Miles graphs.
+// Terminal actor services are controlled fixtures; this does not create a Game Actor or replay missing manager PRE.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "air.h"
+#include "camera.h"
+#include "msm2/webline.h"
+#include "recording.h"
+#include "swing_anim_graph.h"
+#include "zip.h"
+
+using namespace msm2host;
+namespace st = msm2::state;
+
+namespace {
+uint64_t checks = 0;
+void check(bool value, const char* message) {
+    ++checks;
+    if (!value) throw std::runtime_error(message);
+}
+template<class F> void rejects(F&& f, const char* message) {
+    bool caught = false;
+    try { f(); } catch (const std::logic_error&) { caught = true; } catch (const std::runtime_error&) { caught = true; }
+    check(caught, message);
+}
+[[noreturn]] void unused() { throw std::logic_error("unexpected controlled Dodge service"); }
+template<class T> T get(const uint8_t* b, size_t offset) { T v; std::memcpy(&v, b + offset, sizeof v); return v; }
+template<class T> void put(uint8_t* b, size_t offset, T v) { std::memcpy(b + offset, &v, sizeof v); }
+
+struct Trace {
+    std::vector<std::string> calls;
+    void add(const char* name) { calls.emplace_back(name); }
+    size_t count(const char* name) const { return std::count(calls.begin(), calls.end(), name); }
+    size_t at(const char* name) const {
+        const auto i = std::find(calls.begin(), calls.end(), name);
+        check(i != calls.end(), name);
+        return size_t(i - calls.begin());
+    }
+};
+
+struct Manager final : st::DodgeStartEnv {
+    st::DodgeManager& manager;
+    const st::DodgeConfig& config;
+    Trace& trace;
+    Manager(st::DodgeManager& m, const st::DodgeConfig& c, Trace& t) : manager(m), config(c), trace(t) {}
+    void ClearDebugValue() override { trace.add("continue"); }
+    float RecoveryCap() override { return config.manager.recoveryCap; }
+    bool HasFx() override { return false; }
+    void StopFx(uint32_t) override { unused(); }
+    uint32_t ActorId() override { return 17; }  // controlled fixture identity, never a runtime provider
+    void SendEvent(uint32_t h, uint32_t actor) override {
+        check(actor == 17 && (h == 0xeedb2021 || h == 0x23727292), "manager event/actor");
+        trace.add(h == 0xeedb2021 ? "startEvent" : "continueEvent");
+    }
+    Vec3 TargetDirection(std::span<const uint8_t>, const Vec3&, float) override { unused(); }
+    const st::DodgeStartConfig& StartConfig() override { return config.manager.start; }
+    void ClearWamFlags(uint32_t f) override { check(f == 0x10, "start WAM flags"); trace.add("start"); }
+    void SetWamFlags(uint32_t) override { unused(); }
+    st::DodgeStartDecision Decision(uint32_t target) override {
+        check(target == 0 && get<uint32_t>(manager.b, 0x1d30) == 9, "start type before decision");
+        trace.add("decision"); return {};
+    }
+    Vec3 ActorForward() override { return {0, 0, 1}; }
+    void NotifyDirection(uint32_t target, const Vec3&, uint32_t type, uint32_t mode) override {
+        check(target == 0 && type == 9 && mode == 0, "direction notification"); trace.add("notify");
+    }
+    void DamageImmunity(uint32_t, uint32_t, float) override { unused(); }
+    float ActorRecoveryTime() override { unused(); }
+    void SetRecoveryMode(uint8_t) override { unused(); }
+    const void* ResolveTarget(uint32_t) override { unused(); }
+    void NotifyTarget(uint32_t, const void*) override { unused(); }
+    bool HasSelector() override { return false; }
+    int32_t SelectorMode() override { unused(); }
+    bool FindCooldown() override { unused(); }
+    bool HasCooldown(uint32_t) override { unused(); }
+    void RemoveCooldown(uint32_t) override { unused(); }
+    void SetCooldown(const char*, uint32_t, float) override { unused(); }
+};
+
+struct Actor final : st::DodgeProcCalls, st::DodgeProcExitCalls, st::DodgeLeaveCalls, st::TraversalDodgeCalls {
+    st::DodgeManager& manager;
+    const st::DodgeConfig& config;
+    Trace& trace;
+    uint32_t entity = 0;
+    Vec3 hint{};
+    Actor(st::DodgeManager& m, const st::DodgeConfig& c, Trace& t) : manager(m), config(c), trace(t) {}
+    msm2::Mat3 ActorRows() override { unused(); }
+    void SetTag(uint32_t, uint32_t) override { unused(); }
+    void JumpOnEnter() override { unused(); }
+    uint64_t DodgeDataOf(uint8_t) override { unused(); }
+    void MacroSet(uint32_t flags) override { check(flags == 0x400, "Dodge macro"); trace.add("macro"); }
+    void ProcFlags(uint32_t) override { unused(); }
+    uint32_t DamageModifier(float a, float b, float duration) override {
+        check(get<uint32_t>(manager.b, 0x1d30) == 9, "DodgeStart precedes damage");
+        const auto& d = config.entry(0x2c);
+        check(a == d.invulnerableTime && b == d.knockbackImmuneTime && duration == -1, "authored damage values");
+        trace.add("damage"); return 73;
+    }
+    uint32_t HandleId(const uint8_t* h) override { entity = get<uint32_t>(h, 0); trace.add("handle"); return entity; }
+    bool EntityExists(uint32_t h) override { check(h == entity, "collision entity"); return true; }
+    bool CollisionObject() override { return true; }
+    void Ignore(uint32_t h) override { check(h == entity, "ignore actual request entity"); trace.add("ignore"); }
+    bool HasGraph() override { return true; }
+    void PinTag(uint32_t) override { unused(); }
+    void Sound(uint32_t h) override {
+        check(h == 0xb92f03ed || h == 0xfefa7741, "Dodge sound");
+        trace.add(h == 0xb92f03ed ? "enterSound" : "exitSound");
+    }
+    void JumpOnExit() override { unused(); }
+    void Release(uint32_t h) override { check(h == 73, "release actual modifier"); trace.add("release"); }
+    bool HasDodgeManager() override { unused(); }
+    void DodgeContinue() override { unused(); }
+    bool HasMacro() override { return true; }
+    void MacroClear(uint32_t f) override { check(f == 0x400, "clear Dodge macro"); trace.add("macroClear"); }
+    void Unignore(uint32_t h) override { check(h == entity, "unignore actual entity"); trace.add("unignore"); }
+    bool HasRope() override { return true; }
+    void ExitChannel(uint32_t channel, uint32_t slot) override {
+        check(channel == 7 && slot < 2, "Dodge rope exit"); trace.add(slot ? "channel1" : "channel0");
+    }
+    void CameraHintClear() override { hint = {}; trace.add("hintClear"); }
+    void HunterVelocityOverride() override { trace.add("hunterOverride"); }
+    void CameraVelHint(const Vec3& v) override { hint = v; trace.add("hint"); }
+    void Push(const Vec3&) override { trace.add("push"); }
+    Vec3 FloorClamp(const Vec3& r) override { trace.add("clamp"); return r; }
+};
+
+// All surrounding transition answers are required providers; the native adapter owns selection/direction/request.
+struct Jump final : st::TransitionJumpEnv, st::DodgeTransitionCalls {
+    const st::DodgeConfig& config;
+    const st::DodgeTuning& tuning;
+    Trace& trace;
+    bool pressed = true;
+    st::DodgeRequest accepted{};
+    Jump(const st::DodgeConfig& c, const st::DodgeTuning& t, Trace& tr) : config(c), tuning(t), trace(tr) {}
+    st::JumpMotionConfig MotionConfig(uint32_t t) override {
+        const auto& e = config.entry(t); return {e.jumpHeight, e.timeToPeak, e.timeToFall};
+    }
+    float StickInput() override { return 0; }
+    uint32_t TraversalAnim(uint32_t) override { return 0xbf687ec9; }
+    bool OverrideAnim(uint32_t*) override { return false; }
+    float HeroGravity() override { return 24; }
+    int32_t DodgeType(uint8_t k, const st::SwingJumpData* d, float, bool bit) override {
+        check(k == 0 && d && d->f0c == 0x11 && !bit, "native Jump argument convention"); return 0x24;
+    }
+    bool TrackerTarget() override { return false; }
+    int32_t TrackerMode() override { return 0; }
+    bool RequestTrackerJump(const st::TrackerJumpRequest&) override { unused(); }
+    bool PressedAlt(uint32_t b, float w) override { check(b == 0x5f911068 && w == .2f, "native press window"); return pressed; }
+    bool Held(uint32_t) override { return false; }
+    bool ActionDown(uint32_t) override { return false; }
+    bool Pressed(uint32_t, float) override { unused(); }
+    bool InputQueued() override { return false; }
+    const st::DodgeEntry& Entry(int32_t) override { unused(); }
+    Vec3 DirectionHint() override { unused(); }
+    uint64_t VolumeHandle() override { return 0; }
+    const void* Resolve(uint64_t) override { unused(); }
+    Vec3 EntityPos(const void*) override { unused(); }
+    int32_t TargetKind(const void*, const Vec3&) override { unused(); }
+    Vec3 DodgeDirection(const Vec3&) override { unused(); }
+    uint32_t EntryClass(const st::DodgeEntry&) override { unused(); }
+    bool LedgeTangent(Vec3&) override { unused(); }
+    bool AssistMode() override { return false; }
+    bool JumpOffTarget(uint32_t&) override { unused(); }
+    Vec3 MoverVelocity() override { return {0, 1, 12}; }
+    bool AirDodgeBlocked() override { return false; }
+    bool TraversalDodge(const void*) override { unused(); }
+    uint64_t EntityHandle(const void*) override { unused(); }
+    bool Request(uint32_t, const st::JumpDodgeRequest&) override { unused(); }
+    bool InputHeld() override { return false; }
+    void Consume() override { pressed = false; trace.add("consume"); }
+    float JumpGravity() override { return 24; }
+    void TrackerSpeedLimit() override { unused(); }
+    uint64_t HeroHandle() override { return 0x12345; }
+    const st::DodgeTuning& Tuning() override { unused(); }
+    bool Request(const st::DodgeRequest& r) override { accepted = r; trace.add("request"); return true; }
+};
+
+struct Tracker final : msm2::tracker::TrackerHost {
+    void FallModeTag(uint32_t) override {}
+    void ReleaseEvent() override {}
+    float BonusSum(uint32_t) override { return 0; }
+};
+struct Camera final : CameraTargetCalls {
+    msm2::camera::HeroCameraTarget target{};
+    msm2::camera::HeroCameraTarget& state() override { return target; }
+    void stateChange() override {}
+    void at(const Vec3&, uint32_t) override {}
+    Mat4 matrix() override { return msm2::BasisFromDirPos({0, 30, 0}, {0, 0, 1}, {0, 1, 0}); }
+    float height() override { return 1; }
+    Vec3 last() override { return {}; }
+};
+struct Lines final : msm2::webline::StateLineCalls {
+    Trace& trace;
+    explicit Lines(Trace& t) : trace(t) {}
+    bool Entity(uint32_t) override { return false; }
+    uint64_t RopeAsset(uint64_t) override { unused(); }
+    bool Acquire(uint32_t*, int32_t, int32_t, uint64_t, uint32_t, uint32_t) override { unused(); }
+    void FarJoint(uint32_t, uint32_t, uint32_t) override { unused(); }
+    void FarEntity(uint32_t, uint32_t, const Vec3&, bool) override { unused(); }
+    void FarPoint(uint32_t, const Vec3&) override { unused(); }
+    void Release(uint32_t* h) override { *h = 0; }
+    void DropTogether(uint32_t, uint32_t, float) override {}
+    void TakeDelayed(uint32_t*, uint32_t*) override {}
+    void ReleaseDelayed() override { trace.add("baseExit"); }
+};
+struct World final : msm2host::World {
+    void gather(Vec3, float, std::vector<Volume>&) override {}
+    bool ray(Vec3, Vec3, RayHit&) override { return false; }
+    bool sweep(Vec3, Vec3, float, RayHit&) override { return false; }
+    bool capsuleCast(Vec3, Vec3, float, Vec3, RayHit&) override { return false; }
+    void overlap(Vec3, float, std::vector<RayHit>& out) override { out.clear(); }
+    Mat4 entityTransform(int) override { unused(); }
+    void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
+};
+struct Hooks final : AirHooks {
+    bool hunterPoint() override { return false; }
+    void startSwing(const st::SwingStartData&) override { unused(); }
+    bool grounded() override { return false; }
+    float groundHeight() override { return 30; }
+    WebZipResult webZip(uint32_t, uint32_t) override { return WebZipResult::None; }
+    bool wingsuitGlide(uint32_t, const float*, uint32_t) override { return false; }
+    bool pointLaunch(uint32_t) override { return false; }
+    Crest ledgeCrest() override { return Crest::None; }
+    bool wallRun(uint32_t) override { return false; }
+    bool wallCrawl(const Vec3&) override { return false; }
+    GraspResult wallGrasp(float) override { return GraspResult::None; }
+    bool freeRun(const Vec3&, bool) override { return false; }
+    bool perch(bool) override { return false; }
+    void cameraSettle(const msm2::camera::CameraSettleDesc&) override { unused(); }
+    bool ledgeGrab(uint32_t) override { return false; }
+    bool meleeWindup() override { return false; }
+    bool meleeHeld() override { return false; }
+};
+
+void lifecycle(const char* graph, const char* assets, const AirTuning& air, const char* buttons,
+               const st::DodgeRequest& captured, const char* hero) {
+    GraphSwingAnim anim(graph, assets, hero);
+    msm2::assets::Archives archives(assets);
+    const auto config = st::LoadDodgeConfig(archives);
+    const st::DodgeTuning tuning{2, 3, 4, 15, 6};  // controlled actor traversal settings
+    st::DodgeManager manager{};  // controlled oracle workspace, not a runtime-created component
+    Trace trace;
+    Manager managerServices(manager, config, trace);
+    Actor actor(manager, config, trace);
+    Jump jump(config, tuning, trace);
+    AirDodgeBinding binding{manager, config, tuning, managerServices, managerServices, jump, jump, actor, actor,
+                           actor, actor, air.pointLaunchJump, get<uint32_t>(captured.jump, 0),
+                           [](const AirFrame& f) { st::TransitionJumpWorld w{}; w.frameTime = uint32_t(f.now);
+                             w.moverDt = f.dt; w.moverF6e0 = 30; w.stickMin = .1f; return w; }, [] { return false; }};
+    const st::FallMomentumConfig momentum{};
+    const TrickTuning trick{};
+    uint32_t vars[64]{};
+    vars[0] = 0x2236b6d6;  // captured kIndexOne, read by JumpOnEnter's +0x6db5aa73 tag
+    AirDriver driver(air, 24, momentum, trick, anim, anim, vars);
+    alignas(16) uint8_t mover[0x780]{};
+    std::memcpy(mover, air.mover, sizeof air.mover);
+    put(mover, 0x6dc, -1.0f);
+    put(mover, 0x6e0, 30.0f);
+    msm2::tracker::Tracker tracker{};
+    tracker.fallMode = -1;
+    Tracker trackerHost;
+    msm2::tracker::MomentumConfig momentumConfig{};
+    msm2::abilitylock::Lock lock{};
+    HostTmInput input(buttons);
+    input.frame({}, input.startTime() + 1, 1.0 / 30);
+    HostSurfaces surfaces;
+    HostStickLock stickLock;
+    Camera camera;
+    Lines lines(trace);
+    World world;
+    msm2::zip::WebZipManager zip{};
+    zip.reset = zip.reset_b = -1;
+    AirFrame f{};
+    f.now = 100; f.dt = 1.0f / 30; f.xf = camera.matrix(); f.camera = camera.matrix();
+    f.vel = {0, 1, 12}; f.camForward = f.stickDir = {0, 0, 1};
+    f.mover = mover; f.tracker = &tracker; f.trackerHost = &trackerHost; f.momentum = &momentumConfig;
+    f.lock = &lock; f.input = &input; f.world = &world; f.platform = &surfaces; f.camTarget = &camera;
+    f.lines = &lines; f.stickLock = &stickLock; f.zipManager = &zip;
+    rejects([&] { driver.enterDodge(captured, f); }, "unbound Dodge entered");
+    check(trace.calls.empty(), "unbound entry changed services");
+    f.dodge = &binding;
+    auto refresh = std::move(binding.world);
+    binding.world = {};
+    rejects([&] { driver.enterDodge(captured, f); }, "partial binding entered");
+    check(trace.calls.empty(), "partial entry changed services");
+    binding.world = std::move(refresh);
+    driver.enterDodge(captured, f);
+    check(driver.dodging() && driver.type() == 0x2c, "Dodge type/state");
+    check(std::memcmp(driver.image() + 0x3a0, reinterpret_cast<const uint8_t*>(&captured) + 0xa4, 0x20) == 0,
+          "captured request tail");
+    check(get<Vec3>(driver.image(), 0x3c0).x == 0 && get<uint8_t>(driver.image(), 0x3cd) == 1,
+          "Dodge native initial velocity/stage");
+    check(zip.c4c == 1 && tracker.fallMode == 0, "Dodge zip/tracker entry");
+    check(trace.at("start") < trace.at("damage") && trace.at("damage") < trace.at("enterSound"), "native entry order");
+    check(trace.count("start") == 1 && trace.count("ignore") == 1, "native entry count");
+    check(anim.heroGraph().Current(0) && anim.heroGraph().Current(0)->cls->hash() == 0xbf687ec9, "native Dodge graph class");
+    rejects([&] { driver.reset(); }, "active Dodge reset without native exit");
+    anim.frameStart(f.dt);
+    f.now += f.dt;
+    const auto motion = driver.motion(f);
+    check(std::isfinite(motion.disp.x) && std::isfinite(motion.disp.y) && std::isfinite(motion.disp.z), "Dodge displacement");
+    check(trace.count("hint") && trace.count("push") && trace.count("clamp"), "native Dodge motion providers");
+    check(anim.heroGraph().Current(0)->rate == 1, "Dodge rate override");
+    check(get<uint8_t>(driver.image(), 0x3cc) == 1, "Dodge facing updated once");
+    const auto normal = driver.jumpTemplate(kJumpSwing);
+    driver.enterJumpData(kJumpSwing, normal, f);
+    check(!driver.dodging() && get<uint32_t>(manager.b, 0x1d30) == 0, "native Dodge exit retained state");
+    check(trace.at("hintClear") < trace.at("baseExit") && trace.at("baseExit") < trace.at("release") &&
+          trace.at("release") < trace.at("continue") && trace.at("continue") < trace.at("macroClear") &&
+          trace.at("unignore") < trace.at("channel0") && trace.at("channel1") < trace.at("exitSound"), "native exit order");
+    check(trace.count("release") == 1 && trace.count("continue") == 1, "native exit exactly once");
+    // New requests must pass1105420/1106930; the original arguments and actual manager eligibility remain required.
+    driver.tm().f802 |= 4;
+    driver.tm().cam = f.camera;
+    driver.tm().facing = driver.tm().dodgeInput = {0, 0, 1};
+    Hooks hooks;
+    trace.calls.clear();
+    driver.check(f, hooks);
+    check(driver.dodging() && trace.count("request") == 1 && trace.count("consume") == 1,
+          "native Jump transition route");
+    check(zip.c4c == 2 && zip.lockout >= .6f, "retained rezip counter");
+    driver.enterJumpData(kJumpSwing, normal, f);
+    driver.reset();
+    std::printf("%s: captured request + native transition/motion/ordered lifecycle checks PASS\n", hero);
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 6) return 2;
+    ts::set_game_mxcsr();
+    try {
+        auto rec = ts::Recording::load(argv[5], {"SSM_RequestState"});
+        st::DodgeRequest captured{};
+        size_t found = 0;
+        for (const auto& c : rec.calls("SSM_RequestState")) {
+            if (c.pre_dump("ret").size() != 8 || ts::at<uint64_t>(c.pre_dump("ret"), 0) != rec.image_base + 0x1107046) continue;
+            check(c.pre_dump("data").size() >= sizeof captured, "captured c4 request incomplete");
+            std::memcpy(&captured, c.pre_dump("data").data(), sizeof captured);
+            ++found;
+        }
+        check(found == 1 && captured.jump[4] == 0xc4 && captured.jump[0x91] == 0x2c, "native request source");
+        const auto air = loadAirTuning(argv[3]);
+        for (const char* hero : {"peter", "miles"}) lifecycle(argv[1], argv[2], *air, argv[4], captured, hero);
+        std::printf("dodge_binding: %llu checks, 0 failures; controlled terminal services, no live Actor claim\n",
+                    static_cast<unsigned long long>(checks));
+    } catch (const std::exception& e) { std::fprintf(stderr, "dodge_binding: %s\n", e.what()); return 1; }
+}

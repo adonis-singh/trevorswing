@@ -554,6 +554,7 @@ void HostZip::stateChanged(ZipState s) {
     m.stickLock.stateChanged();
     switch (s) {
         case ZipState::Jump: m.rva = z::kCiHeroStateJump, m.base = z::kCiHeroStateJump; break;
+        case ZipState::TraversalDodge: m.rva = 0xb2547a0, m.base = z::kCiHeroStateJump; break;
         case ZipState::Fall: m.rva = 0xb244ea0, m.base = z::kCiHeroStateJump; break;
         case ZipState::SwingJump: m.rva = 0xb2544a0, m.base = z::kCiHeroStateJump; break;
         case ZipState::Swing: m.rva = z::kCiHeroStateSwing, m.base = 0; break;

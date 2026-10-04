@@ -338,6 +338,11 @@ public:
     }
 
     const char* name() const override { return "msm2swing+msm2air"; }
+    void setDodgeBinding(AirDodgeBinding* binding) override {
+        if (air_.dodging()) throw std::logic_error("cannot rebind the active native Dodge");
+        if (binding) binding->validate();
+        dodgeBinding_ = binding;
+    }
     PerchLock perchLock() override {
         const msm2::launch::PerchTargeting& t = perch_.targeting();
         return {t.Lock != 0, t.LockReady != 0, t.Found != 0, t.Count};
@@ -1205,12 +1210,16 @@ private:
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), st::TmGet<uint32_t>(tm(), 0xae0) != 0, &lock_, input_.get(), world_,
                 &camera_.blender(), tun_->cfg, &zip_.stickLock(), &surfaces_, &camTarget_,
-                &stateLines_, &aim_, this};
+                &stateLines_, &aim_, this, dodgeBinding_, &zip_.manager()};
     }
 
     void airFrame(float dt) {
-        const bool diving = air_.diving(), tricking = air_.tricking(), fall = air_.fall();
+        const bool diving = air_.diving(), tricking = air_.tricking(), fall = air_.fall(), dodge = air_.dodging();
         AirDriver::Result r = air_.check(airFrame(), *this);
+        if (!dodge && air_.dodging()) {
+            move_ = Move::Jump;
+            stateChange(ZipState::TraversalDodge);
+        }
         if (!diving && air_.diving()) stateChange(ZipState::AirDive);
         // HeroStateAirTrick2 is a HeroStateJump, the only class test the zip manager makes for it.
         if (!tricking && air_.tricking()) stateChange(ZipState::Jump);
@@ -1499,6 +1508,7 @@ private:
         if (move_ == Move::Ground) return ground_->macro();
         // ground() frames are MSM2's Run/Idle: macro 0 (dev/dropoff-1, docs/re/dropoff-hunter.md).
         if (onGround_) return 0;
+        if (air_.dodging()) return 0x420;  // Jump base20 +native Dodge processor400
         switch (move_) {
             case Move::Swing: return 0x1000;
             case Move::Zip: return 0x2000;
@@ -3625,6 +3635,7 @@ private:
             if (ground_->state() == HostGround::State::RollLand) return "roll_land";
             return "idle";
         }
+        if (air_.dodging()) return "traversal_dodge";
         if (air_.diving()) return "airdive";
         if (air_.tricking()) return "air_trick";
         if (air_.windup()) return "melee_air";
@@ -4605,6 +4616,7 @@ private:
     bool grounded_ = false, steep_ = false, landReq_ = false;
     bool onGround_ = false;  // ground() or standalone Idle/Run: ground macro and transition queries
     bool nativeGround_ = false;
+    AirDodgeBinding* dodgeBinding_ = nullptr;
     bool groundChargeReq_ = false, groundChargePrev_ = false;
     bool groundChargeCancelled_ = false;
     std::unique_ptr<HostRun> run_;

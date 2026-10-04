@@ -209,6 +209,7 @@ struct PerchLock {
     uint32_t count;
 };
 
+struct AirDodgeBinding;
 class Traversal {
 public:
     virtual ~Traversal() = default;
@@ -220,6 +221,8 @@ public:
     virtual void enter(const Seed& seed, World& world) = 0;
     virtual Output step(float dt, const Pad& pad, const Observed& obs, World& world) = 0;
     virtual PerchLock perchLock() = 0;
+    // Borrowed actor binding must outlive this traversal; rebind only after its Dodge has exited.
+    virtual void setDodgeBinding(AirDodgeBinding* binding) = 0;
 };
 
 }  // namespace msm2host

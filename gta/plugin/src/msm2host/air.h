@@ -11,6 +11,7 @@
 // stand-ins (marked STAND-IN).
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,6 +21,8 @@
 #include "msm2/ability_lock.h"
 #include "msm2/state_air.h"
 #include "msm2/state_air_motion.h"
+#include "msm2/dodge_config.h"
+#include "msm2/state_dodge.h"
 #include "msm2/state_fall.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/state_ground_jump.h"
@@ -113,6 +116,7 @@ msm2::state::FallRequest airDiveFallRequest(const msm2::abilities::AirDiveFall& 
 
 class HostAim;
 class HostStickLock;
+struct AirDodgeBinding;
 
 // What the host knows each airborne frame.
 struct AirFrame {
@@ -145,6 +149,32 @@ struct AirFrame {
     msm2::webline::StateLineCalls* lines;  // the state web line calls on the hero's rope manager [cache+0x2e8]
     HostAim* aim;                          // [cache+0x118] AimAngleGeneratorLocal
     TmInputHost* inputHost;                // the aim update's stick
+    AirDodgeBinding* dodge = nullptr;     // borrowed native component/services; absent until actor creation
+    msm2::zip::WebZipManager* zipManager = nullptr;
+};
+
+// Required native actor boundary, borrowed for the traversal's lifetime. A real HeroDodgeManager must be
+// constructed/updated by its component owner; recordings and a zero-filled manager are not runtime providers.
+// The ported functions retain manager/config/state, while actor allocation, damage, collision, sound and
+// event services remain the caller's responsibility. Refresh world inputs from the current native frame.
+struct AirDodgeBinding {
+    msm2::state::DodgeManager& manager;
+    const msm2::state::DodgeConfig& config;
+    const msm2::state::DodgeTuning& tuning;
+    msm2::state::DodgeManagerEnv& managerEnv;
+    msm2::state::DodgeStartEnv& startEnv;
+    msm2::state::TransitionJumpEnv& jumpEnv;
+    msm2::state::DodgeTransitionCalls& transitionEnv;
+    msm2::state::DodgeProcCalls& actorEnter;
+    msm2::state::DodgeProcExitCalls& actorExit;
+    msm2::state::TraversalDodgeCalls& motionEnv;
+    msm2::state::DodgeLeaveCalls& leaveEnv;
+    const AirTuning::Kind& air;
+    uint32_t typeId;  // native global b25481c, not a clip or class hash
+    std::function<msm2::state::TransitionJumpWorld(const AirFrame&)> world;
+    std::function<bool()> animDone;  // native3673dc0 on the active driver's graph
+
+    void validate() const;
 };
 
 // What the swing side provides to the checks.
@@ -322,6 +352,7 @@ public:
     msm2::state::FallData jumpTemplate(uint32_t type) const;
     // HeroStateJump OnEnter with jump data `d` of jump type `type`.
     void enterJumpData(uint32_t type, const msm2::state::FallData& d, const AirFrame& f);
+    void enterDodge(const msm2::state::DodgeRequest& request, const AirFrame& f);
     // HeroStateJumpOverLedge / HeroStateWallRunTopCrest from `ol`'s last request: JumpOnEnter, then the OverLedge
     // OnEnter tail (TopCrest: and its own). camMgr: the HeroCameraManager bytes, kept until the state is left.
     void enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2::ledge::RefLookup& ledges, HostCamera& camera,
@@ -354,6 +385,7 @@ public:
     bool overLedge() const { return overLedge_; }
     bool dismount() const { return dismountLock_ != nullptr; }
     bool windup() const { return windup_; }
+    bool dodging() const { return dodge_ != nullptr; }
 
     uint32_t type() const { return drv().type; }
     float vy() const { return drv().vy; }
@@ -375,7 +407,8 @@ private:
     const msm2::state::AirDriver& drv() const { return *reinterpret_cast<const msm2::state::AirDriver*>(drv_); }
     template <class T>
     T& as() { return *reinterpret_cast<T*>(drv_); }
-    void begin(uint32_t type, bool fall, const AirFrame& f);
+    void begin(uint32_t type, bool fall, const AirFrame& f, uint32_t nextDriver = 0, uint32_t nextProc = 0);
+    void driverEnter(const msm2::state::FallData& d, const AirFrame& f);
     void onEnter(const msm2::state::FallData& d, const AirFrame& f);
     // The processor's vf30 in batch A 0x12df410: HeroStateAirTrick2 0x12c2760 sets layer 0's rate to 1,
     // HeroStateMeleeAir 0x1243be0 does nothing, the jump processors run HeroStateJump's 0x12dd030.
@@ -439,6 +472,7 @@ private:
     uint8_t* camMgr_ = nullptr;
     msm2::ledge::RefLookup* ledges_ = nullptr;  // enterOverLedge's, for the OverLedge far end
     bool windup_ = false;
+    AirDodgeBinding* dodge_ = nullptr;  // retained until native driver and processor exits both complete
     HostFallProc fallProc_;
     // The HeroStateFall processor between Fall entries; proc_ while in Fall.
     alignas(16) uint8_t fallImage_[0x4e8];

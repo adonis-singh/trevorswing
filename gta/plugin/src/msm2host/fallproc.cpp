@@ -51,8 +51,9 @@ bool typeF3c920(uint32_t t) { return t >= 0x20 && t <= 0x27 && t != 0x23; }
 
 class HostFallProc::Env final : public st::FallProcEnv {
 public:
-    Env(HostFallProc& o, st::FallProc& p, const AirFrame& f, const st::TransitionManager& tm)
-        : o_(o), p_(p), f_(f), tm_(tm), mover_(*reinterpret_cast<st::FallMover*>(f.mover)) {}
+    Env(HostFallProc& o, st::FallProc& p, const AirFrame& f, const st::TransitionManager& tm,
+        std::function<void()> vf37 = {})
+        : o_(o), p_(p), f_(f), tm_(tm), mover_(*reinterpret_cast<st::FallMover*>(f.mover)), vf37_(std::move(vf37)) {}
 
     const Mat4& Transform() override { return f_.xf; }
     // The hero actor is unscaled.
@@ -223,7 +224,7 @@ public:
         const uint32_t* v = cfgEvent_->ev->Field(kBlendInTime);
         return v ? __builtin_bit_cast(float, *v) : 0.0f;
     }
-    void JumpVf37() override {}
+    void JumpVf37() override { if (vf37_) vf37_(); }
     void JumpVf42(st::FallProc&) override {}
     void ResetPredictor(st::FallProc& p) override {
         o_.predict_.reset(true);
@@ -292,6 +293,8 @@ private:
     const AirFrame& f_;
     const st::TransitionManager& tm_;
     st::FallMover& mover_;
+    // HeroStateJump_OnEnter12db620 dispatches the derived vf37 before its caller's damage/sound tail.
+    std::function<void()> vf37_;
     std::deque<std::pair<FallAnimInstance, uint32_t>> views_;
     const ag::Instance* cfg_ = nullptr;
     std::optional<ag::Graph::Event> cfgEvent_;
@@ -308,8 +311,8 @@ void HostFallProc::enter(st::FallProc& p, const st::FallData& d, const AirFrame&
 }
 
 void HostFallProc::jumpEnter(st::FallProc& p, const st::FallData& d, const AirFrame& f,
-                             const st::TransitionManager& tm, const st::JumpClass& c) {
-    Env env(*this, p, f, tm);
+                             const st::TransitionManager& tm, const st::JumpClass& c, std::function<void()> vf37) {
+    Env env(*this, p, f, tm, std::move(vf37));
     p.enterTime = f.now;
     st::JumpOnEnter(p, reinterpret_cast<const st::FallEnterData&>(d), g_, env, c);
 }
