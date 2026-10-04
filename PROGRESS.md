@@ -2540,6 +2540,9 @@ video indices only. Exact native-row/display-latency correspondence remains unpr
 
 Verifier a0392b829 pins runner source/hash with the build and propagates exceptions through tee;
 four shell/reflink snapshot/resume/failure checks pass, preserving shared heavy scheduling.
+2026-10-04 22:29 — msm2-harness closes native presentation identity, keeps input-phase gap explicit.
+Changed15ab1061 native reference:1510 captured Present scopes and3654 actual installed NVAPI application→device scopes link1052 encoded images through Vulkan/commit/fence/PipeWire with0 identity errors; one unencoded EOS suffix remains. Independent4904 Primary source/B5 checks and1510 clock/basis matches pass. Viewed9sheet:Peter perches/jumps/swings/dives/lands/stands. Matchinghost dc8a stopped before PAD on camera-easing preparation;900-frame bounded wait preserves its0.02deg stability threshold, published6e0. Strict map reader cfacd (2 controlled positives/14 negatives) refuses unproved phase;627 native consumed-row positions match,234 ground/setup rows still require host-owner source proof. Original failures/maps untouched; no new playable/Feel verdict. Evidence delivery-fall/present-remap and docs/log/msm2-harness.md.
+
 SBS814f1c5bc retains recorded dt precision: original504 f64 samples and429 production pad-parser
 rows have0 byte/float32-button differences; five cache cases pass. Daily recording remains active
 with frozen2769 hooks, run14 waits for the completed audited corpus, and the prior32-session pin
