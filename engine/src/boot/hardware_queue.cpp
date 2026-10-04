@@ -41,7 +41,7 @@ void wakeQueue(uint64_t queue,uint32_t bits,HardwareQueueServices& services){
     if(bits&5){
         if(!read<uint32_t>(queue,0xf8)){
             const auto input=read<uint64_t>(queue,0xe8);
-            call(services.lockKeys,read<uint64_t>(input,0x188));
+            lockHardwareKeyState(read<uint64_t>(input,0x188));
         }
         write(queue,0xf8,uint32_t(1));
     }
@@ -53,6 +53,16 @@ void wakeQueue(uint64_t queue,uint32_t bits,HardwareQueueServices& services){
     // Native rereads the queue's shared pointer after the writer ends.
     if(queueSignaled(read<uint64_t>(queue,0x100)))call(services.signal,read<uint64_t>(queue,0x50));
 }
+}
+void updateThreadHardwareKeyState(uint64_t shared,uint32_t message,uint64_t wparam){
+    const auto seq=beginWrite(shared);
+    updateHardwareKeyState(std::span<uint8_t,256>(reinterpret_cast<uint8_t*>(shared+0x34),256),message,wparam,0);
+    endWrite(shared,seq);
+}
+void lockHardwareKeyState(uint64_t shared){
+    const auto seq=beginWrite(shared);
+    write(shared,0x134,read<uint32_t>(shared,0x134)+1);
+    endWrite(shared,seq);
 }
 void queueHardwareMessage(uint64_t desktop,uint64_t message,uint32_t flags,
                           HardwareQueueState& state,HardwareQueueServices& services){
@@ -157,14 +167,14 @@ void queueHardwareMessage(uint64_t desktop,uint64_t message,uint32_t flags,
         if(!window||rawFlags&0x30){dispose();return;}
     }else if(uint32_t(id-0x245)<=5||uint32_t(id-0xfe)<=1){
         if(!thread||!window){
-            call(services.updateThreadKeys,read<uint64_t>(input,0x188),id,read<uint64_t>(message,0x20));
+            updateThreadHardwareKeyState(read<uint64_t>(input,0x188),id,read<uint64_t>(message,0x20));
             dispose();return;
         }
     }else if(id!=0x200&&id!=0xa0&&uint32_t(id+0x7ffff000)>0xfff){
         write(input,0x68,uint64_t(state.monotonicTime));
     }
     if(!thread||!window){
-        if(input&&!rawFlags)call(services.updateThreadKeys,read<uint64_t>(input,0x188),id,read<uint64_t>(message,0x20));
+        if(input&&!rawFlags)updateThreadHardwareKeyState(read<uint64_t>(input,0x188),id,read<uint64_t>(message,0x20));
         dispose();return;
     }
     if(rawFlags){dispose();return;}

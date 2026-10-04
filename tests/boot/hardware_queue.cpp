@@ -48,9 +48,6 @@ uint32_t findWindow(uint64_t d,uint64_t input,uint64_t m,uint32_t* detail,uint64
     if(mode%11==0)write(message,0x38,read<uint32_t>(message,0x38)+1);
     return targetWindow;
 }
-void updateKeys(uint64_t k,uint32_t id,uint64_t param){++threadKeys;record(5,{k,id,param});
-    write(k,0x10,read<uint32_t>(k,0x10)^uint32_t(param)^id);padding();}
-void lockKeys(uint64_t k){++locks;record(6,{k});write(k,0x14,read<uint32_t>(k,0x14)+1);padding();}
 void store(uint64_t p,uint64_t value,uint32_t status){++stores;record(7,{p,value,status});
     write(p,0x30,status);padding();}
 void releaseMemory(uint64_t p){record(8,{p});padding();}
@@ -73,8 +70,6 @@ int main(int argc,char** argv)try{
     bindLeaf(image,"get_window_thread",(uint64_t)&windowThread);
     bindLeaf(image,"release_object",(uint64_t)&releaseObject);
     bindLeaf(image,"find_hardware_message_window",(uint64_t)&findWindow);
-    bindLeaf(image,"update_thread_input_key_state.isra.0",(uint64_t)&updateKeys);
-    bindLeaf(image,"lock_input_keystate.isra.0",(uint64_t)&lockKeys);
     bindLeaf(image,"store_message_result",(uint64_t)&store);
     bindLeaf(image,"signal_sync",(uint64_t)&signal);image.bind("free",&releaseMemory);
     const std::vector<uint8_t> savedImage(image.memory,image.memory+image.extent);
@@ -83,7 +78,7 @@ int main(int argc,char** argv)try{
     const auto native=reinterpret_cast<Native>(image.memory+image.symbol("queue_hardware_message"));
     tse::boot::HardwareQueueServices services{counter,cursor,windowThread,releaseObject,
         [](uint64_t d,uint64_t i,uint64_t m,uint32_t& detail,uint64_t& t){return findWindow(d,i,m,&detail,&t);},
-        updateKeys,lockKeys,store,releaseMemory,signal};
+        store,releaseMemory,signal};
     tse::boot::HardwareQueueState state{*reinterpret_cast<int64_t*>(imageBase+0xb8320),
         *reinterpret_cast<uint32_t*>(imageBase+0xb8a60),*reinterpret_cast<uint32_t*>(imageBase+0xb8458),
         std::span<uint8_t,1536>(imageBase+0xb8460,1536)};
@@ -112,6 +107,7 @@ int main(int argc,char** argv)try{
             write(queues[i],0x50,base+0x3800+i*32);write(queues[i],0xf8,uint32_t(mode%2));
             write(queueShared[i]-16,0,uint64_t(rng()&~1ull));write(queueShared[i],0x18,uint32_t(mode%3?0:0xc0000000));
             write(inputs[i],0x188,keys[i]);
+            write(keys[i]-16,0,uint64_t(rng()&~1ull));
             write(processes[i],0x1b0,mode%3?base+0x2300:0);write(processes[i],0x1b8,mode%4?base+0x2340:0);
             write(base+0x2300,4,uint32_t((mode%5)*0x10));write(base+0x2340,4,uint32_t((mode%5)*0x10));
             std::vector<uint64_t> nodes;
@@ -144,6 +140,11 @@ int main(int argc,char** argv)try{
         const auto before=arena;const auto beforeGlobal=global();events.clear();
         native(desktop,message,mode%4);
         const auto expected=arena;const auto expectedGlobal=global();const auto expectedEvents=events;
+        for(unsigned i=0;i<2;++i){
+            const uint32_t lockDelta=read<uint32_t>(keys[i],0x134)-read<uint32_t>((uint64_t)before.data()+keys[i]-base,0x134);
+            const auto sequenceDelta=read<uint64_t>(keys[i]-16)-read<uint64_t>((uint64_t)before.data()+keys[i]-base-16);
+            locks+=lockDelta;threadKeys+=sequenceDelta/2-lockDelta;
+        }
         hotkeys+=read<uint32_t>(message,0x18)==0x312;
         queued+=read<uint64_t>(inputs[0],0x60)==message||read<uint64_t>(inputs[1],0x60)==message;
         merged+=events.size()&&events.back().operation==3&&std::any_of(events.begin(),events.end(),[](const Event& e){return e.operation==8;});
