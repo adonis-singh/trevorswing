@@ -1,11 +1,13 @@
 // Installed audio event payloads vs msm2lib.config.Reader's independent ordered digests.
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include "msm2/animgraph.h"
+#include "swing_anim_graph.h"
 
 using namespace msm2;
 namespace {
@@ -100,6 +102,52 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
     if(++classes==50)break;
   }
   Check(classes==50,"leaf event clock coverage");std::printf("%s: %zu leaf classes/%zu clock frames preserve traversal events\n",hero.c_str(),classes,frames);
+
+  // Exercise the actual character constructor/reset; its borrowed reader must belong to each new Graph.
+  msm2host::GraphSwingAnim actor(dir, std::string(std::getenv("HOME"))+"/Games/MSM2", hero);
+  const animgraph::ClipDef* authored = nullptr;
+  uint32_t lifecycleClass = 0;
+  for (auto key : classKeys) {
+    const auto& c = data->classes.at(key);
+    if (c.layer()!=0 || c.blob.size()<c.root()+0x68 || c.blob[c.root()+4]!=1) continue;
+    uint32_t clipKey; std::memcpy(&clipKey,c.blob.data()+c.root()+0x2c,4);
+    const auto it = data->clips.find(clipKey);
+    if (it==data->clips.end() || it->second.kind!=animgraph::ClipDef::Clip ||
+        it->second.duration<=0 || it->second.duration>3) continue;
+    const auto events = clips.Events(it->second);
+    if (std::none_of(events.begin(),events.end(),[](const auto& e) {
+          return e.authored && e.type==0x3609711f && e.time>0 && e.time<60000;
+        })) continue;
+    lifecycleClass=key; authored=&it->second; break;
+  }
+  Check(authored!=nullptr,"installed audio class for character lifetime");
+  size_t lifetimeAudio=0;
+  for (int cycle=0;cycle<3;++cycle) {
+    if (cycle) actor.reset();
+    Check(actor.events().empty(),"reset retained stale events");
+    actor.heroGraph().Request(lifecycleClass,0);
+    const auto expected=clips.Events(*authored);
+    size_t emitted=0;
+    for (int frame=0;frame<int(std::ceil(authored->duration*60));++frame) {
+      actor.frameStart(1.f/60);
+      for (const auto& e : actor.events()) if (e.ev->authored) {
+        const auto& source=*e.ev->authored;
+        const auto match=std::find_if(expected.begin(),expected.end(),[&](const auto& want) {
+          return want.authored && want.type==e.ev->type && want.group==e.ev->group &&
+                 want.time==e.ev->time && want.kind==e.ev->kind;
+        });
+        Check(match!=expected.end(),"character event absent from installed table");
+        Digest actualPayload,expectedPayload;
+        actualPayload.Node(source.payload); expectedPayload.Node(match->authored->payload);
+        Check(actualPayload.h==expectedPayload.h,"character altered authored payload");
+        ++emitted;
+      }
+    }
+    Check(emitted>0,"character reset dropped authored event reader");
+    lifetimeAudio+=emitted;
+  }
+  std::printf("%s: character class%08x/3 lifetimes/%zu authored outputs retain installed payloads\n",
+              hero.c_str(),lifecycleClass,lifetimeAudio);
 }
 }
 int main(int argc,char** argv) {

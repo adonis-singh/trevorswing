@@ -16,7 +16,7 @@
 // Root deltas (RootDelta 0x28cbdd0, anim_root) of hero classes are compared with Graph::RootMotion on the
 // dumped instance (class, tags, node blob), 28 bytes bit-exact; the dumped instance's sync window (+0x3d0) is
 // compared with the port's live instance of that class on its layer.
-// Anim events: the port's LayerEvents of each advance against the handler calls of the next frame. The trick
+// Anim events: the native command executor's outputs against the handler calls of the next frame. The trick
 // processor's (at_evon/at_evoff/at_evfall, in its at_check frames) are keyed by type, generation frame (event
 // +0x28), class (+0x38) and time (+0x40); the tracker's fme_event dumps only the payload and is compared by count
 // per frame.
@@ -298,11 +298,12 @@ int main(int, char** argv) {
     uint64_t frame = 0, swingFrame = 0;  // swingFrame: last frame with a swing processor call
     uint32_t newHandle = 0;  // the request made earlier in this frame (target of the next instance flags)
     std::map<uint64_t, std::pair<const ts::CallRecord*, uint64_t>> pending;  // seq -> (pre record, return rva)
-    // Anim events (with the anim_advance marker only): the port's LayerEvents of every layer after each advance,
-    // against the handler calls of the next frame.
+    // Anim events (with the anim_advance marker only): emitted commands run through2938e10, against the
+    // handler calls of the next frame. The recording does not capture the initial native scratch contents.
     std::multiset<EventKey> recTrick, portTrick;
     std::map<uint64_t, int> recFme, portFme;  // generation frame -> count
     std::set<uint64_t> trickFrames;            // frames the trick processor checks (receives events)
+    std::vector<uint8_t> eventScratch(1u << 20);  // owned initial workspace; retained unchanged between calls
     // The entity's pose (entity+0xd8) is the one of the advance before the latest; nextPose the latest.
     std::optional<pose::Pose> nextPose, prevPose;
     std::vector<uint64_t> jointFailFrames;
@@ -329,10 +330,12 @@ int main(int, char** argv) {
         prevPose = std::move(nextPose);
         nextPose = pose::Run(cmds, rig, identity);
       }
-      if (emitPose) for (const Graph::Event& e : g.Events()) {
-        if (e.ev->type == kFallModeEvent) ++portFme[f];
+      if (emitPose && cmds.Nodes()) for (const auto& e : pose::Events(cmds, rig, eventScratch)) {
+        uint32_t payloadType;
+        std::memcpy(&payloadType, reinterpret_cast<const uint8_t*>(e.payload & ~uint64_t(1)) + 4, 4);
+        if (payloadType == kFallModeEvent) ++portFme[f];
         for (auto& [h, type] : kTrickHandlers)
-          if (e.ev->type == type) portTrick.insert({type, f, e.in->cls->hash(), bits(e.time)});
+          if (payloadType == type) portTrick.insert({type, f, e.metadata[2], bits(e.time)});
       }
     };
     // With the anim_advance marker the graph advances where the game's does (0x28d4560 on the hero graph), after
@@ -600,8 +603,8 @@ int main(int, char** argv) {
       if (auto pe = probeEvent.find(r.seq); pe != probeEvent.end()) {
         const uint32_t type = pe->second;
         probeEvent.erase(pe);
-        const auto ev = g.FirstEvent(*probe, type);
-        const uint32_t got = ev ? bits(ev->time) : bits(-1.0f), want = R->xmm_u(0);
+        const auto ev = g.InstanceEvents(*probe, type, heroClips, rig, eventScratch, 1);
+        const uint32_t got = ev.empty() ? bits(-1.0f) : bits(ev.front().time), want = R->xmm_u(0);
         ++s.instanceTag.checked;
         if (got != want) {
           ++s.instanceTag.failed;
@@ -640,8 +643,8 @@ int main(int, char** argv) {
           ++s.eventUnknown;
           continue;
         }
-        auto ev = g.FirstEvent(*in, type);
-        uint32_t got = ev ? bits(ev->time) : bits(-1.0f), want = R->xmm_u(0);
+        const auto ev = g.InstanceEvents(*in, type, heroClips, rig, eventScratch, 1);
+        uint32_t got = ev.empty() ? bits(-1.0f) : bits(ev.front().time), want = R->xmm_u(0);
         bool approx = in->picked || in->subClass || bits(in->duration) != recDur;
         Count& c = approx ? s.eventApprox : s.event;
         ++c.checked;
@@ -822,6 +825,7 @@ int main(int, char** argv) {
               (unsigned long long)total.advanceUnsupported);
   std::printf("animgraph: missing-class request rejections %s (%llu failed)\n",
               total.rejectedRequests.str().c_str(), (unsigned long long)total.rejectedRequests.failed);
+  std::printf("animgraph: native command event selection uses retained owned scratch; initial recorded workspace unavailable\n");
   std::printf("animgraph: current of class (0x28cc1a0) %s match (%llu failed, %llu on unknown layers); retagged "
               "instance (0x28f3b50 + 0x28d7b40) %s (%llu failed)\n",
               total.findLayer.str().c_str(), (unsigned long long)total.findLayer.failed,

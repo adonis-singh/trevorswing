@@ -1745,3 +1745,26 @@ Existing msm2_assets_test gains four independent config.py typed-reader fingerpr
 vanity defaults and base hero audio roots.397208 serialized bytes,12964 nodes,215592 canonical bytes;
 whole field order/kind/type/text/exact scalar bits compared. Python reference and root ends:
 data/scratch/anim-blend/conduit-reader/reference.{py,json}. Shareded787df5b Linux/all-targets and Windows plugin PASS; assets/suits/part binding/clip events/native event queries7/7 PASS39.53s. Logs conduit-reader/{headcheck,shared-tests}.log. No authored response or runtime audio claim.
+
+## 2026-10-04 03:37 — Native event reader consumption and character reset
+
+The recorded graph reader now obtains frame selection/time/class from pose::Events on the actual
+emitted command buffer, and range/retag queries from Graph::InstanceEvents with the living hero rig
+and clips. It removes the reader's manual Graph::Events/FirstEvent selection. Caller scratch is owned
+and retained; its initial recorded native contents are unavailable and explicitly reported. Existing
+phase-only updates remain unsupported, counted and failing; no frozen input or pin changes.
+
+Changed-reader checks on frozen run14 fall_rt100, peter_swing_launch and air_dodge: exact event
+queries31/31, entity508/510, fall37/42, roots129/129, locators64/64, rejected requests4/4. Entity4302-4303,
+four fall_rt100 event differences, air_dodge5133 and49 unsupported updates stay visible. Swing687/687;
+other6699/6843 failures unchanged. This is a changed event consumer, not whole-graph verification.
+Logs command-events/reader/{compile,fall_rt100,peter_swing_launch,air_dodge}.log.
+
+GraphSwingAnim's constructor bound the authored event reader before reset replaced the graph, dropping
+the binding immediately and after every traversal reset. Binding now belongs to reset after replacement;
+the ineffective constructor binding is removed. Existing clip_events_test exercises real character
+construction and two subsequent resets for both heroes against installed authored payloads. Peter
+class0026247a/27 outputs and Miles00055a92/9 outputs over three lifetimes each retain exact authored
+payload fingerprints. Development170154 checks0, previous170068 clip-table/clock proof retained.
+Original unbound lifetime negative and final shared checks follow; actor/audio handlers remain outside
+this graph binding fix. Logs command-events/lifetime.

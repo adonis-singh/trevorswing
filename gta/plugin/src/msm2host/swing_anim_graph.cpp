@@ -117,7 +117,6 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
       clips_(archives_, ag::Animsets(archives_, hero), rig_),
       character_(hero == "peter" ? kPeter : kMiles),
       list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())) {
-    graph_.BindEvents(clips_);
     reset();
 }
 
@@ -154,6 +153,7 @@ void GraphSwingAnim::loadBaked() const {
 
 void GraphSwingAnim::reset() {
     graph_ = ag::Graph(data_, picker());
+    graph_.BindEvents(clips_);
     events_.clear();
     pose_.reset();
     next_.reset();
