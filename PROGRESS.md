@@ -3857,6 +3857,9 @@ located38modelpath/40Scene,not synthesized. No live/Feel. actor-names logs.
 
 2026-10-04 18:15 — world-population: actualAAregistratione3ded8ff1 Linux/Windows+new2/old90/routing6PASS;each256wholeTLS/local/global/arena0,300heapvf8/128nodes,2816direct+2560boot fullstate-order0. ActualCRTaa2f70→aa3b40→protectedzone b4a0ec3bf Linux/Windows+new2PASS9.90s/old92PASS101.99s/routing6PASS2.90s;each512cold-warm constructor fullCPU0+256wholeimage/TLS/1MiBarena0/1152heapvf8/6912roles,3328direct+3072boot state-order0. Originalmetadata/AA/guard/controller/hash/arrays/bounds intact;descriptor/hash/globalheaders now actualinitializer writes in newmode. Thread/localheader/heap/PEB/kernel/clock/guestFLAGS/fullboot/Game providers remainrequired,no runtime snapshot orFeel claim. Logs population-zone-{registration-fixed,metadata}-shared-*;docs/log/world-population.md.
 
+2026-10-04 18:28 — world-population: NULL-cache actualCRT→globalregistratione91a335e1 Linux/Windows+new2PASS13.92s/old94PASS130.60s/routing6PASS2.89s;each512cold-warm fullCPU0+256wholeimage/TLS/1MiBarena0/960heapvf8/6912roles,3328direct+3072boot state-order0. InstalledrawTLS7d0/7d8 authored0,allocator/threadstartup stillrequired. Fourwave/passenger worldroutesd83e252a2 Linux/Windows+sixPASS2.88s,168CPU/49Slice/all164prior exact;peer67df96k/3.648M0 each sourceproof reused,no newwholeframe claim. Deliveryaudit:GameBoot onlymapsdata/timers,worldframe stilloracle-only;actualbootreturn/TEB/heap/input→firstpopulationframe andGame NPCs is nextplayablegate,not moreleaf families. Logs population-zone-metadata-global-shared-*,world-explosion-routes-shared-*;docs/log/world-population.md.
+
+
 2026-10-04 11:40 — vehicle-runtime: cinematic getter53 shared5fdeab802
 all14modes36.6M0,5/5 tests6.31s,full45held/225engine0,14 source hashes exact.
 Native15f0a0 reads camCinematicDirector,not input controller;labels corrected
