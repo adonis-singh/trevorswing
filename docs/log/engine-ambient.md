@@ -893,3 +893,21 @@ frame across cold/warm pairs, using actual18a0/18b0/18d0 dispatch and controlled
 allocator vf8/vf10. Syntax passed; shared original execution pending. Native
 feature29cb211 varies0/1; process table starts empty, not a recorded snapshot.
 No fullboot/source-state integration claim.
+
+2026-10-04 05:13: clock correction0e9e1fa4d Linux/Windows PASS. Canonical32 live
+original WinMM/GetTickCount64 pairs and independent raw time +actual production
+nativeUptime match160/160; host/native rc0 and originalCOMPLETE. ActualSDL
+window20creates/2paints/2649contracts0, including nine uptime IAT brackets and
+unbound rejection. X11 nativeClock API unchanged. Evidence boot/clock-domain-
+published.log and window-uptime-published.log. Both failed X11-domain and
+pre-correction raw-domain traces retained; no numeric epoch subtraction.
+
+2026-10-04 05:19: registration3f28869e5 published Linux/Windows. First original
+execution faults1565d3 following old pointerG29c7c50 from dump. Fixture had only
+cleared first64B of its owned object and omitted its actual CRT constructor.
+Native36e70 calls1561f0 with G29c7b10; complete29-ins ctor already in boot clears
++130/+138/+140 and allocates/initializes the native0x1400-byte phase table. Fixture
+now runs that actual ctor in both original and boot paths before cold/warm78e0;
+compares complete0x148-byte object plus guards and controlled heap. No translation
+changed. First SIGSEGV/GDB retained boot/startup-registration-{shared,gdb}.log.
+Shared corrected test pending; no phase-state/startup success claim.

@@ -2277,3 +2277,12 @@ Repaired Miles packet/clock reader ae1497b82 passes8637/0 across9Run counters
 with0desync;only changed targeted inputs,Run14 immutable. Evidence
 scratch/lead/{game-loop/settings-registry,run-avoid-coverage,run-boundaries/send-inputs}.
 No new Feel acceptance or live-actor hosting claim.
+
+### 2026-10-04 05:13 — Original WinMM uptime correction (engine-ambient)
+
+Published0e9e1fa4d Linux/Windows PASS:32 actual Wine WinMM/GetTickCount64 pairs
+match independent raw-monotonic and production nativeUptime brackets,160 checks0.
+Canonical actual SDL window regression20creates/2devicepaints/2649 contracts0.
+No constant offset; original X11-domain64-failure logs retained. X11 event time
+remains separate. Physical Win32 MSG conversion/posted producer still required;
+fullboot neverreturned. Evidence boot/{clock-domain,window-uptime}-published.log.
