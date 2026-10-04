@@ -1804,3 +1804,13 @@ fe696 allows local offline work without changing network settings.
 Evidence boot/input-fd-shared.log,input-sync-shared.log,
 input-sync-lifetime-shared.log,input-fd-events-shared.log,
 input-platform-shared.log; intact full source dumps under probe/native-server-*.
+
+## 2026-10-04 22:10 — actual cold ownership composition
+
+Published token physical factory85c73f15a→a1f8630ae supplies actual standard FILE/unsigned parser/errno diagnostics; actualUID was requested and renderer26f619f2a supplied PlatformFile::userId (68 physical checks0). Security/object/lifetime providers remain mandatory. No machine-ID or OS-ID is used as a native process/thread ID.
+
+Same real platform probe at a1f8630ae binds World4babf0653 common cleanup, original-source25370 null-kernel dispatch and unnamed branch, then native348d0 destructor. Actual deviceFD3/eventFD4 creation and canonical last-reference release restore heap/object list/type count and close the eventFD; no original image or recorded header is used. Evidence data/scratch/engine-ambient/boot/input-platform-release-shared.log. Extending the actual create_process FD allocation exposed fd_destroy2a160 as the next required ownership parent (input-platform-fd-shared.log).
+
+Complete2a160/19f20 CPU source ports528238c7b published1a648b04432ab9ee0109e26b6154c8b1dc306aef. Native/Windows build and new lifetime2+retained kernel2 CTests PASS1.59s. Each path retains12000 original roots/36003 whole-arena, poll-global and lower-call-order comparisons0;93334 lower callbacks,6818 poll-index cases and5000 inode cases. Original FD/async/cold bodies remain intact; map/free/completion/locks/inode lower behavior is controlled only in the differential fixture and mandatory in the API. Native DEL's undefined event bytes are not consumed; actual epoll_ctl ignores them. Saved poll slots are retained across callbacks, unlike set_fd_events' reload. No change to the older kernel inputs/RNG.
+
+Same real shared bootstrap now releases FD→real sync→poll slot through the canonical object parent; owned poll backing remains until owner cleanup. Actual FILE machine-id read + native InitSID + actualUID1000 reaches Admin688f0 SDvalidation. That required source is transferred to character-audio; no successful security answer is installed. Evidence input-platform-token-shared.log. New physical FD-lifetime factory only binds actual DEL/close and caller-supplied canonical release/free; remaining lower services stay explicit. Full boot still stops first real Expose driver/message consumer714988; no unchanged fullboot rerun, playable/Actor/acceptance claim.

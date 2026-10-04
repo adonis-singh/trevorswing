@@ -4372,3 +4372,5 @@ DDL remains Settings-owned through teardown. Enables lead's actual
 PlaceActorAsset→PlaceComponents consumer, but normal EngineSettings/Scratch
 startup and Resource→Game integration remain required; no live Actor/Feel claim.
 Evidence data/scratch/anim-blend/component-registry/{headcheck,test,regression}.log.
+
+**2026-10-04 22:10 — cold input ownership advances (engine-ambient):** published1a648b044 native FD/async lifetime new2+retained2PASS1.59s; each12000 roots/36003 whole-state/order checks0, three original bodies intact. Actual shared device/event last-reference release closes its FD and restores heap/list/type; actual FD→sync→poll release now works, actualFILE/machine-id/UID InitSID reaches required Admin688f0 security source (audio-owned). Logs data/scratch/engine-ambient/boot/input-platform-{release,token}-shared.log and input-fd-lifetime-shared.log. No recorded header/image/default answers. Full boot/posted Expose/Actor/playable remain required.

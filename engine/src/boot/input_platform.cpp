@@ -30,6 +30,15 @@ InputFdEventServices inputFdPlatformServices(PlatformFile& file){
         [&](int32_t fd){file.closeDescriptor(fd);}
     };
 }
+InputFdLifetimeServices inputFdLifetimePlatformServices(PlatformFile& file,
+    std::function<void(uint64_t)> releaseObject,std::function<void(uint64_t)> freeMemory){
+    InputFdLifetimeServices result;
+    // Native2a3a0 ignores the DEL result and its undefined event packet.
+    result.removePoll=[&](int32_t poll,int32_t fd){file.controlPoll(poll,2,fd,{});};
+    result.close=[&](int32_t fd){file.closeDescriptor(fd);};
+    result.releaseObject=std::move(releaseObject);result.freeMemory=std::move(freeMemory);
+    return result;
+}
 void bindInputKernelPlatform(InputKernelObjectServices& services,PlatformFile& file){
     services.createPoll=[&](int32_t size){return file.createPoll(size).fd;};
     services.close=[&](int32_t fd){file.closeDescriptor(fd);};
