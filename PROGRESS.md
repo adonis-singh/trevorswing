@@ -1849,6 +1849,9 @@ No fullboot/liveworld/Feel. Evidence world-lifecycle-suite.log and docs/log/worl
 
 2026-10-04 03:22 world-population: c78c306f7 flags/budget4/4PASS; native1332470 direct+boot each100k/300k0,actual flags replace budget stand-in,bodySHA unchanged. Manager1597e0 published62db24edd direct+boot each50k/200k fullCPU-heap-stack-order0;init/list/manager6/6PASS,Linux/WindowsPASS. Allocator/free/list-tail services controlled and mandatory;11void+72CPU roots,no fullboot/liveframe/Feel. Evidence population-flags-suite.log,world-manager-suite.log and docs/log/world-population.md.
 
+2026-10-04 03:30 world-population:21a6bfada Linux/Windows+11/11PASS. Existingambientccca30 nowcanonicalfullCPU service/API+boot route,onebody;direct+boot each50k/200k0 inclmutatedheads,399979 frees. Manager actualtail each50k/200k0/734701 frees;controlledtailanswer removed. Ambient setup/entity/metadata3/3PASS aftercurrentlifterregen. 11void+73CPU roots,no fullboot/liveframe/Feel. Evidence world-linked-suite.log and docs/log/world-population.md.
+
+
 
 
 ## 2026-10-04 01:42 — vehicle handling/input/task boot boundaries
