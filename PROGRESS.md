@@ -4,6 +4,19 @@ Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when G
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
+## 2026-10-04 21:50 — vehicle-runtime native Desktop startup prerequisite
+
+Published22c7b062a Linux/Windows and6/6 shared testsPASS7.30s: each native/portable
+Desktop20k roots/160020 whole-state/order/assertion checks0;845 actual original
+create→default attachment→thread lookup chains,3028 allocations/3738 attachments,
+115 assertions. All16 original bodies intact; canonical object and kernel4 tests
+retained. Explicit name/security/shared/heap/hook/raw-input/clock providers remain
+required. Same firstExpose bootstrap now has typed Desktop/handle APIs for Ambient;
+its current actual sync probe still stops at World-owned common release26a10.
+No live Desktop/boot-return/Actor/driving/Feel claim. Evidence desktop/shared/ctest.log,
+details docs/log/vehicle-runtime.md. CMake rebase preserved peer units; one coverage
+count guard fixed, all original/native comparison inputs and checks unchanged.
+
 ## 2026-10-03 11:12 (engine-traffic) Traffic boot-state capture
 
 - init_5 on gta5b: 31 paired init calls, 62 snapshots, 141 readable global page runs each; init order/types equal init_3/4. 1,749 eight-byte samples, 924 differ from installed-file initial state; 395 already changed before the first snapshot. Reports in data/scratch/engine-traffic/init5_*.txt, docs/re-gta/skeleton.md. Intervals and static stores locate candidates, not executed writers.
@@ -4344,3 +4357,4 @@ Create/discard/shared dab1e81c7 1/1PASS checks16 real lifetimes,UID removal,
 name allocation/free,bitmap reuse and shutdown. Native status2 retained.
 Real Actor placement/activation/Pool/live binding is still open; no Feel/READY.
 Evidence docs/log/lead.md and game-loop/actor-resources-{game,create}.
+

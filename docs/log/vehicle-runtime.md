@@ -2049,3 +2049,43 @@ whole-state/offset/size checks and16954713600 bytes0; msm2_heap_test retains all
 logs dynamic-heap/shared/{pin,source-hashes.json,ctest.log,exit.status}. Lead
 received initialize/allocate/release/permanent API for its actual resource
 consumer; the next confirming run is lead's actual Actor acquisition.
+
+## 2026-10-04 21:50 — native Desktop/handle prerequisite for first Expose
+
+Lead21:21 and World21:19 transferred the missing kernel-handle/Desktop producer
+for the same firstExpose thread/window startup. New input_desktop.h/.cpp ports
+complete installed get_handle31630/get_handle_obj31ec0, alloc_entry31740 /
+alloc_handle_entry31870 /alloc_handle31bc0 and Desktop87a30..88c60 roots. Existing
+kernel handle-table constructor31aa0 and canonical object references stay with
+their owners. The user-window handle bank is not reused. State borrows actual
+current/error/global kernel table/server clock; actual WinStation/Desktop ops,
+name/security/storage/hook/raw-input/timeout/assertion services remain required.
+No captured header, replacement handle or implicit process Desktop assignment.
+createInputDesktop returns the native request handle; the actual caller assigns
+it through the separate native process/thread default functions.
+
+Sourcebcbbda516 published22c7b062a2894423e0dfc4fab67ef476cf415b3b passes
+Linux/Windows headcheck and6/6 relevant shared CTests7.30s. Each native/portable
+Desktop check retains20k original roots/160020 whole-arena/global/order/result/
+assertion comparisons0,3028 allocations,3738 thread attachments,845 successful
+create→process attachment→thread Desktop lookup chains and115 native assertions.
+All16 original roots/helpers including canonical grab/release remain unchanged.
+Required lower name/security/shared/heap/hook providers are controlled only in
+this component comparison. Existing object/session and kernel FD/sync checks
+also pass on the same pin. Both portable and normal tests use installed ELF
+parents and native access/pseudo-handle/error paths; no GUI run was made.
+
+Initial native run already had0 numerical differences. A new coverage guard
+incorrectly expected>1000 successful composed chains despite deliberate callback
+access mutation;845 succeed. Only that guard was corrected to>700, with the
+same inputs and all numeric comparisons unchanged. First guard failure is saved
+in desktop/dev/native-composed.log. CMake rebase preserves peer atom/temp/input
+units. Shared watcher completed0; source hashes/pin/ctest/exit in desktop/shared.
+
+Ambient received the concrete InputThreadServices/window API bindings. Its
+current real platform/object/sync probe stops at required common release26a10,
+owned World; next confirming run is the same actual startup after these providers
+are bound. Actual named-object/WinStation/security/default attachment and full
+boot return remain open. This component result supplies no live Actor, driving,
+render or Feel acceptance. Prior driving/task/seat WIP and all finished proofs
+remain preserved; no new query family, game, hook or private wholebuild.
