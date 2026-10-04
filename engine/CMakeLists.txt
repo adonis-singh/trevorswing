@@ -310,6 +310,8 @@ add_test(NAME population_parser_context_oracle COMMAND tse_entity_update_oracle 
 add_test(NAME population_parser_context_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-context)
 add_test(NAME population_resource_context_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-resource-context)
 add_test(NAME population_resource_context_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-resource-context)
+add_test(NAME population_resource_hash_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-resource-hash)
+add_test(NAME population_resource_hash_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-resource-hash)
 add_test(NAME population_resource_application_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-resource-application)
 add_test(NAME population_resource_application_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-resource-application)
 add_test(NAME population_resource_cache_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-resource-cache)
