@@ -50,6 +50,16 @@ target_include_directories(msm2_fur_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/sr
 target_link_libraries(msm2_fur_oracle PRIVATE tse_render)
 add_test(NAME msm2_fur_oracle COMMAND msm2_fur_oracle)
 
+# Compile the owned numeric writer with portable SIMD as well; the same original
+# PE executes on x86, with portable setcsr updating its actual host FTZ/DAZ too.
+add_executable(msm2_fur_oracle_portable msm2_fur_oracle.cpp ${CMAKE_SOURCE_DIR}/tests/math/pe.cpp
+               ${CMAKE_SOURCE_DIR}/engine/src/render/msm2_hero.cpp)
+target_include_directories(msm2_fur_oracle_portable PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
+target_compile_definitions(msm2_fur_oracle_portable PRIVATE TSE_SIMD_PORTABLE)
+target_compile_options(msm2_fur_oracle_portable PRIVATE -ffp-contract=off)
+target_link_libraries(msm2_fur_oracle_portable PRIVATE tse_render)
+add_test(NAME msm2_fur_oracle_portable COMMAND msm2_fur_oracle_portable)
+
 add_executable(msm2_fur_test msm2_fur_test.cpp)
 target_include_directories(msm2_fur_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
 target_include_directories(msm2_fur_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)

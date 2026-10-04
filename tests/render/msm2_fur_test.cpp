@@ -133,8 +133,15 @@ int main(int argc,char** argv) {
             const auto pose=msm2::pose::Run(commands,rig,parent);setHeroPose(frame,hero,pose,&pose);
             // Read skin output once solely for the independent expanded reference.
             skinHeroMesh(gpu,skin,mesh,frame.skinMatrices[0]);
-            std::array<uint8_t,0x50> placed{};std::memcpy(placed.data(),material.data.fur->words.data(),36);
-            const float wind=(f&1)?.4f:0;std::memcpy(placed.data()+0x24,&wind,4);const float turbulence=.25f;std::memcpy(placed.data()+0x28,&turbulence,4);
+            std::array<uint8_t,0x50> base{},placed{};std::memcpy(base.data(),material.data.fur->words.data(),36);
+            std::array<uint8_t,0x60> parameters{};
+            auto put=[]<class T>(auto& data,size_t offset,T value){std::memcpy(data.data()+offset,&value,sizeof(value));};
+            put(parameters,8,int16_t(2));
+            put(parameters,0x20,input.material);put(parameters,0x24,msm2::assets::NameHash("Fur_WindStrength"));
+            put(parameters,0x30,(f&1)?.4f:0.f);
+            put(parameters,0x40,input.material);put(parameters,0x44,msm2::assets::NameHash("Fur_WindTurbulence"));
+            put(parameters,0x50,.25f);
+            msm2FurParameters(placed,base,parameters,{},input.material);
             Msm2FurGpu batch;batch.material[6]=0x12345678;batch.material[7]=0x76543210;
             msm2FurGpu(batch,placed,float(f==0?1:material.data.fur->words[0]),material.data.fur->words[2],.75f);
             std::array<uint8_t,0x80> entry{};if(f>=2)entry[0x2e]=4;entry[0x37]=37;

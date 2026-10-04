@@ -1756,6 +1756,10 @@ triangles/resource packets,18 guards,no resident uploads/readbacks/submissions.
 Ordinary hero PASS and12 scene PNGs exact,Vulkan clean;viewed fur/draw sheets
 show isolated hood/blue-purple gloves and rooftop crouches/cones. Actual live
 fur per-mesh LoD/wind, native voxel pass0x26 and graphless caster selection still required;diagnostic/noFeel.
+Native parameter placement09005e05f:200k original warm-TLS roots/9.6M raw
+words0,171428 base/output aliases,33572 null blocks,26256 negative counts,
+5 guards;actual original name hash/order/subset filters retained. Actual Actor
+parameter buffers remain required;portable and GPU composition checks pending.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
