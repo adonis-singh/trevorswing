@@ -44,6 +44,8 @@ void open(const std::string& path) {
 
 void close() { out.close(); }
 
+bool enabled() { return out.is_open(); }
+
 void frame(uint32_t scriptFrame) { current = scriptFrame; }
 
 void put(Kind kind, const void* data, uint32_t size) {
