@@ -1,6 +1,7 @@
 // Original settings bootstrap decoder, profile matcher, lexer, units and filters.
 // Imported character/string operations use the installed Wine UCRT; its locale provider is controlled.
 #include "msm2/settings.h"
+#include "msm2/installed_image.h"
 #include "tse/simd.h"
 #include "pe.h"
 #include <algorithm>
@@ -1052,6 +1053,24 @@ int main() {
     if(sigaction(SIGFPE,&action,nullptr))return 1;
     const std::string home=std::getenv("HOME");
     auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
+    msm2::assets::InstalledImage sourceImage(home+"/Games/MSM2");
+    constexpr std::pair<uint32_t,uint32_t> installedRanges[]={{0xa003090,0xb0},{0xa018890,512},{0x5d43fc0,64},
+        {0xa0282f0,0x16481},{0xa0282d0,32},{0x37329f,16}};
+    uint64_t installedRangeBytes=0;
+    if(sourceImage.imageBase()!=exe.base) {std::puts("FAIL installed PE base");return 1;}
+    for(const auto& [rva,bytes]:installedRanges) {
+        const auto actual=sourceImage.bytes(rva,bytes);
+        if(std::memcmp(actual.data(),exe.at(rva),bytes) || sourceImage.rva(exe.base+rva)!=rva) {
+            std::printf("FAIL installed PE range%x/%u\n",rva,bytes);return 1;
+        }
+        installedRangeBytes+=bytes;
+    }
+    unsigned installedRangeRejects=0;
+    for(uint64_t address:{exe.base-1,exe.base+uint64_t(UINT32_MAX)+1})
+        try {sourceImage.rva(address);}catch(const std::runtime_error&) {++installedRangeRejects;}
+    for(const auto& [rva,bytes]:{std::pair<uint32_t,uint32_t>{0xfffffff0,256},{0,1}})
+        try {sourceImage.bytes(rva,bytes);}catch(const std::runtime_error&) {++installedRangeRejects;}
+    if(installedRangeRejects!=4) {std::puts("FAIL installed PE section/address rejection");return 1;}
     const auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
     // Wine59660 obtains locinfo through a Windows TLS thread. Supply the C-locale provider only;
     // original_isctype_l and the installed classification table still calculate every answer.
@@ -3331,6 +3350,8 @@ int main() {
         (unsigned long long)parseFailures,(unsigned long long)parseRestoreCalls);
     std::printf("settings installed Scene original: %llu complete-buffer parses/%llu missing-container notices0;actual profile ActorMax%d\n",
         (unsigned long long)sceneParses,(unsigned long long)sceneParseWarnings,installedActorMax);
+    std::printf("settings installed PE data: %zu native ranges/%llu bytes0;address/section rejects%u\n",std::size(installedRanges),
+        (unsigned long long)installedRangeBytes,installedRangeRejects);
     std::printf("settings array root original: %llu calls/%llu fatals/%llu resets/%llu appends/%llu warnings/%llu substitutions/%llu strings;whole reader+array+owner+ordered typed services0\n",
         (unsigned long long)arrayRoots,(unsigned long long)arrayFatals,(unsigned long long)arrayResets,(unsigned long long)arrayAppends,
         (unsigned long long)arrayWarnings,(unsigned long long)arraySubstitutions,(unsigned long long)arrayStringWrites);
