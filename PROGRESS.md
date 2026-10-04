@@ -2381,3 +2381,14 @@ remain required providers. Native Actor/full settings startup stillopen.
 Run14 completed9442 planned jobs with0 artifact-consistency errors; recognized
 75,829,271,896 checks/191187 mismatches per harness audit-final. Numerical and
 missing-input failures remain explicit;no traversal verification/Feel promotion.
+
+### 2026-10-04 05:39 — Native startup phase registration (engine-ambient)
+
+Shared97ae74522 Linux/Windows+2startup CTests PASS. Registration78e0 runs after
+actual metadata initializer aa2f70 and CRT phase-table constructor1561f0:
+1000 cold/warm pairs/5000 original roots/7000 wholemetadata-phase-heap-order-
+caller comparisons0;591000 controlled allocator services. Existing registry
+224k original roots/572k checks0 retained. Both original omitted-prerequisite
+SEGV traces retained; translation unchanged by fixture repairs. Complete3030
+ordering/domain initializers and fullboot return remain open. Evidence
+boot/startup-registration-initialized-shared.log.

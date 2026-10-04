@@ -924,3 +924,19 @@ heap/ordered allocator services/cursor/caller frame. Development fixture-only
 link against published99377f3cc libs passes1000 pairs/5000 original roots/7000
 checks0 with591000 allocator service calls. Canonical publication remains
 pending. This proves neither3030 orchestration nor full boot return.
+
+2026-10-04 05:39: corrected fixture03adf9af8 merged97ae74522 Linux/Windows.
+Canonical startup_registration1000 initialized cold/warm pairs/5000 original
+roots/7000 metadata-state-heap-order-caller checks0,591000 allocator services;
+startup_registry retains224k original calls/572k checks0. CTest2/2PASS3.72s,
+authoritative boot/startup-registration-initialized-shared.log. No domain init
+callbacks were invoked;78e0 registers their addresses as data. Full3030 and
+complete CPU/window/posted-message startup remain incomplete.
+
+World protected reuse audit: d90a30/d8c8c0/f64070 plus all9/3/3 emulator candidate
+continuations are absent as boot dispatcher entries or internal labels. Their
+first guard-call targets1bde755/3c36f6/1822b16 are absent too. Ordinary4c1c0 and
+e2f040 already translated+dispatchable, handed off for fullCPU reuse; ee63f0 is
+absent. Static function_insns yields8/19/722 instructions, not complete protected
+execution. Artifact boot/world-protected-boot-reuse.json; world retains domain
+closures and I retain boot recipe/caller. No duplicate guard code added.
