@@ -1185,3 +1185,65 @@ dc8a5b22a using entry118, followed by native camera/transition/physics/animation
 and full upright-tail gates. Same runnable pipeline as the20:38 entry, with the
 new frozen source/PAD; no pacing reconfirmation or unrelated Actor dependency.
 No traversal/camera tuning, collision filter or per-frame answers changed here.
+
+## 2026-10-04 22:45 — Consumed-input phase proved; preparation is next failure
+
+The remaining nativeTick→PAD association for the frozen15ab1061 source is closed
+without equating Follow and final-camera poses. Original primary submit2cfbc60
+reads CURRENT C10E708 at2cfc32c and stores handler+790 at2cfc332; it also snapshots
+native dt/time at+798/+7a0. Native2dad7a5 increments this counter unconditionally.
+The exact safe-view clone+650 and ViewContextInit opcode85 retain those clock
+fields in the0x11e0 render handler copy. Complete source files/hashes are retained
+in camera/peter_fall_present_remap_1004-pad-clock-contract.json.
+
+New read-only native-pad-clock-contract.py checks1722 consecutive Primary ticks,
+1721 available dt casts with zero differences, and ALL861 script f64 time
+recurrences against previous native time + actual Frame(native_tick) f64 dt.
+Six available original Jump/Swing entry clock blocks independently match that
+native counter, PAD frame, elapsed time and dt. The earlier seven-anchor board
+count was corrected. One initial out-of-window Frame is unavailable; no script
+row is missing. The earlier audit assertion on that unrecorded prefix Frame is
+preserved in native-pad-clock-contract.initial.log; classification only changed
+the offline audit. No native inputs or corpus bytes changed.
+
+All861 rows additionally prove injection→Hero(dt exact)→FollowPOST→earliest
+Primary source order;227 Swing_motion POSTs precedeFollow.627 final camera
+positions uniquely match the same completed Follow row.234 residuals are only
+ground/setup0..146 and Idle774..860, about0.24micrometres..1.43mm; every active
+traversal row147..773 is exact. The residuals remain in camera comparisons and
+do not supply a guessed phase, relaxed equality or cropped acceptance window.
+The native clock/time contract independently covers those234 rows.
+
+Harness22:42 installed the explicit per-image native_tick/pad_frame companion
+using this861-row proof and the existing Primary/Present/image proof.1052 actual
+encoded images include continuous script rows0..860; last861 is an unencoded EOS
+buffer and stays unavailable. The old17 arrival-map holes remain untouched.
+Viewed present-remap/sheet.jpg nine frames:Peter crouches on a perch, jumps,
+swings, dives, lands crouched beside a van, then stands upright. No READY.
+
+The first exact matching host on dc8a5b22a/core0a958e99a89c56e87fe06ac717158aa18fc3f52a
+aborted BEFORE PAD at settled_yaw, data/gta/sessions/phase1-fall-present-matched-20261004-221610.
+Measured0.172deg/10frames exceeds the unchanged0.02deg settling threshold. The
+published900-frame wait preserves that threshold but remains unverified; waiting
+longer is not a native camera fix. Failed CSV eye/ped are fixed while final Euler
+rotation oscillates. Those CSV fields use GET_FINAL_RENDERED_CAM_ROT, whereas
+settled_yaw queries GET_GAMEPLAY_CAM_ROT. They are distinct sources.
+
+Complete scattered getter source is camera/gta-preparation-getters-traced.asm:
+1be01d0 reads gameplayDirector+1f0 matrix, calls13d4e00(order2), returns degrees;
+1be02e0 calls1c2100 active camera director+3c0, selects camera+100/+20 by220bit0,
+subtracts its actual vf7 target yaw, then returns degrees. IS_GAMEPLAY_CAM_SHAKING
+1be0650→160850 tests director+2d0. The initial all-pdata disassembler failed on
+unrelated corrupt chained unwind metadata; its log is retained and the complete
+scattered trace terminates original return paths. No helper/runtime port added.
+Sole harness owns30 neutral samples of relative heading/pitch, gameplay/final
+rotation, shake flag and ped heading before any preparation source change.
+
+Next runnable confirming path remains the existing session.py→sbs_host.py run
+with frozen scratch/msm2-harness/delivery-fall/present-remap/peter_fall_landing.json
+(862 actual rows,entry118). After preparation, require the actual full host and
+native camera/physics/animation/landing/Feel gates. New native1199 Follow query
+pairs first compress at177; next actual GTA Kind9 must establish its own solid
+hit/divergence. Old wall-light168 evidence is preserved, never retimed as a split.
+No independent capture, shake removal, smoothing, tuning/filter edits or pacing
+reconfirmation. Standalone Actor creation is not this Phase1 dependency.

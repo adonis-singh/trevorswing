@@ -4492,3 +4492,27 @@ poll/device/sync/token/security and actual clock samples; canonical Admin releas
 restores heap/list/type. Next actual Desktop lookup fails INVALID_HANDLE because
 native client WinStation/Desktop initialization/assignment is still absent.
 Full boot/first Expose/live input/playability remain open. Logs engine-ambient/boot.
+
+2026-10-04 22:45 — Phase 1 reference input/image association closed
+
+The changed15ab1061 native reference now has an explicit consumed-input map for
+every encoded script row0..860. Original Primary handler clock writes at
+2cfc32c/332 read C10E708 into context+790. All861 f64 elapsed-time recurrences
+use actual Frame(native_tick) dt bit-for-bit;1721 available Primary dt casts
+and6 original Jump/Swing entry clock/time/dt anchors match exactly. No pose
+proximity or fixed render-frame shift supplies this association. The234 ground
+final-view/Follow position residuals remain separate source-stage evidence.
+
+Harness installed the measured map22:42:1052 real images,861 script rows with
+no internal holes; final neutral861 unencodedEOS and old17 arrival-map holes
+stay retained. Viewed9-sheet:Peter perches, jumps, swings, dives, lands crouched
+beside a van and stands upright. This removes a reference proof blocker, not a
+playable/Feel verdict. First matching host dc8a5b22a stopped before PAD because
+camera preparation did not settle. Native getter audit distinguishes actual
+gameplayDirector+1f0 rotation from active-camera relative heading and final
+rendered CSV rotation; sole harness owns the bounded neutral comparison before
+changing preparation. Next confirming run remains exact862 PAD/f64 rows plus
+full upright landing tail and unchanged SBS/Feel gates. No native physics,
+camera tuning, collision filters, encoded timing or original recordings changed.
+Evidence scratch/host-integration/camera/peter_fall_present_remap_1004-pad-clock-contract.json
+and gta-preparation-getters-traced.asm; details docs/log/host-integration.md22:45.
