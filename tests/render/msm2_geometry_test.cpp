@@ -5,6 +5,7 @@
 #include "tse/render_device.h"
 #include "msm2/programs.h"
 #include "stb_image_write.h"
+#include "capture_inputs.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -13,6 +14,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <set>
 #include <stdexcept>
 using namespace tse::vk;
 namespace {
@@ -195,6 +198,121 @@ void checkFragmentVolumes(Context& context,Programs& gpu,const std::vector<uint3
                 "%u paired/%u single planes;%u conservative/%u ordinary;warm pipelines/volume allocations/GPU roundtrips0\n",
         fixed?" +original material/state binder":"",(unsigned long long)checks,(unsigned long long)depthChecks,paired,single,conservative,ordinary);
 }
+// Real captured global views/CBs, installed samplers and the regular voxel PS.
+// Geometry, primary selection and voxel viewport are controlled: no captured voxel draw is claimed.
+void checkVoxelEnvironment(Context& context,Programs& gpu,const std::vector<uint32_t>& geometry,
+                           const tse::Msm2FixedStates& fixed,const std::string& install,
+                           const std::filesystem::path& inputs,const std::filesystem::path& output) {
+    uint32_t guards=0;
+    if(output.empty())throw std::invalid_argument("environment fixture requires its diagnostic output directory");
+    {std::ofstream file(output/"reject-zero.txt");file<<"1 65 0 zero texture2D\n";}
+    bool rejected=false;
+    try{test::CaptureDispatch bad;test::LoadBindings(output.string(),"reject-zero.txt",bad,bad.ours,true);}
+    catch(const std::runtime_error&){rejected=true;}
+    if(!rejected)throw std::runtime_error("strict environment reader accepted an undumped zero placeholder");
+    ++guards;
+    {std::ofstream file(output/"reject-bytes.bin",std::ios::binary);file.write("bad",3);}
+    rejected=false;
+    try{test::ReadFile<uint32_t>((output/"reject-bytes.bin").string());}catch(const std::runtime_error&){rejected=true;}
+    if(!rejected)throw std::runtime_error("captured buffer reader truncated an incomplete word");
+    ++guards;
+    test::CaptureDispatch capture;test::LoadBindings(inputs.string(),"bindings.txt",capture,capture.ours,true);
+    auto resources=capture.ours.resources;
+    constexpr uint32_t size=8;
+    constexpr std::array<uint32_t,19> globals{58,59,60,61,62,63,64,65,69,71,72,73,74,75,76,80,99,105,107};
+    std::set<uint32_t> present;
+    auto add=[&](Programs::At at){if(at.set!=1||at.element||!present.insert(at.binding).second)
+        throw std::runtime_error("captured voxel global duplicate/layout differs");};
+    std::vector<uint32_t>* viewport=nullptr;
+    for(const auto& b:resources.buffers){
+        if(b.at.set==1)add(b.at);
+        else if(b.at.set!=0||b.at.element||(b.at.binding!=0&&b.at.binding!=6)||
+                !b.data||b.kind!=Programs::BufferKind::Uniform||b.data->size()<(b.at.binding==0?152:296))
+            throw std::runtime_error("captured voxel constant layout/data missing");
+        else if(b.at.binding==0)viewport=b.data;
+    }
+    for(const auto& i:resources.images)add(i.at);
+    if(resources.nullSampledImages.size()!=1||resources.nullSampledImages[0].set!=1||
+       resources.nullSampledImages[0].binding!=99||resources.nullSampledImages[0].element)
+        throw std::runtime_error("only the recorded actual-null global99 is allowed");
+    add(resources.nullSampledImages[0]);
+    if(!viewport||present!=std::set<uint32_t>(globals.begin(),globals.end())||resources.buffers.size()!=9||
+       resources.images.size()!=11||!resources.samplers.empty()||!resources.storageImages.empty()||!resources.residentImages.empty())
+        throw std::runtime_error("full captured voxel environment is incomplete");
+    // Native b0 voxel dimensions are a separate controlled viewport, not the lighting capture's1920x1080 target.
+    (*viewport)[33*4]=(*viewport)[33*4+1]=(*viewport)[33*4+2]=bits(float(size));
+    (*viewport)[34*4]=(*viewport)[34*4+1]=bits(1.f/size);
+    std::vector<std::unique_ptr<Programs::DeviceBuffer>> buffers;
+    std::vector<std::unique_ptr<Programs::Texture>> textures;
+    for(auto& b:resources.buffers){buffers.push_back(gpu.createBuffer(*b.data));b.resident=buffers.back().get();}
+    for(auto& i:resources.images){textures.push_back(gpu.createTexture(i));i.resident=textures.back().get();}
+    const auto primary=std::find_if(resources.images.begin(),resources.images.end(),[](const auto& i){return i.at.binding==65;});
+    if(primary==resources.images.end())throw std::runtime_error("captured primary fixture view absent");
+    auto primaryView=*primary;primaryView.at={1,0};resources.images.push_back(primaryView);
+    for(uint32_t index:{2u,4u,5u})resources.samplers.push_back(msm2Sampler({3,index},fixed.samplers[index]));
+    const auto pixel=msm2::programs::CachedTranslate("data/engine/cache/msm2_programs",
+        msm2::programs::ExeProgram(install,"PS_BaseMapMaterialVoxel"));
+    std::array<std::unique_ptr<Programs::Volume>,6> actual,expected;
+    for(size_t v=0;v<6;++v){actual[v]=gpu.createVolume(size,size,size,VK_FORMAT_R32G32_UINT);
+        expected[v]=gpu.createVolume(size,size,size,VK_FORMAT_R32G32_UINT);gpu.clearVolume(*actual[v]);gpu.clearVolume(*expected[v]);}
+    auto a=gpu.createTargets(size,size,{}),b=gpu.createTargets(size,size,{});
+    std::vector<uint32_t> constants(8),input;resources.buffers.push_back({{0,7},Programs::BufferKind::Uniform,&input});
+    resources.buffers.push_back({{0,8},Programs::BufferKind::Uniform,&constants});
+    uint64_t checks=0,changed=0,warmBuilds=0;std::set<uint32_t> written;
+    for(uint32_t frame=0;frame<12;++frame){
+        const uint32_t axis=frame%3;const bool negative=(frame/3)%2;
+        std::array<std::array<float,2>,3> xy{{{-.5f,-.375f},{.5f,-.375f},{-.5f,.625f}}};
+        if(negative)std::swap(xy[1],xy[2]);
+        Source source{};
+        for(uint32_t i=0;i<3;++i){const auto[x,y]=xy[i];
+            source.original[i]=axis==0?Point{.375f,x,(y+1)*.5f,1}:axis==1?Point{x,.375f,(y+1)*.5f,1}:Point{x,y,.375f,1};
+            source.projected[i]={x,y,.5f,1};
+            source.attributes[i*5]={.5f,.5f,.25f,0};
+        }
+        std::array<uint8_t,0x30> entry{};const uint64_t header=uint64_t(frame%3)<<40;
+        std::memcpy(entry.data()+0x28,&header,8);std::array<std::span<uint8_t>,1> entries{{entry}};
+        VoxelServices services(constants,frame%2);tse::msm2BindVoxelMaterial(entries,entry,0,6,0x11,services);
+        source.normal[axis]=(negative?-1.f:1.f)*(axis==1?-1.f:1.f)*std::bit_cast<float>(constants[1]);input=words(source);
+        auto ar=resources,br=resources;
+        for(uint32_t v=0;v<6;++v){ar.residentImages.push_back({{5,v},&actual[v]->surface,VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
+            br.residentImages.push_back({{5,v},&expected[v]->surface,VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});}
+        Programs::Draw native{&vertex,&pixel,3,size,size,{},nullptr,nullptr,a.get()};native.gs=&geometry;native.nativeClipY=true;
+        msm2VoxelRasterDepth(native,fixed,services.selectedRaster);
+        auto reference=native;reference.vs=&referenceVertex;reference.gs=nullptr;reference.resident=b.get();
+        const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);
+        for(size_t v=0;v<6;++v){gpu.clearVolume(*actual[v]);gpu.clearVolume(*expected[v]);}
+        gpu.clearTargets(*a);gpu.clearTargets(*b);gpu.draw(native,ar);gpu.draw(reference,br);auto owner=gpu.endBatch();
+        const auto after=gpu.stats();
+        if(after.imageUploads!=before.imageUploads||after.imageReadbacks!=before.imageReadbacks||
+           after.volumeAllocations!=before.volumeAllocations||after.submissions!=before.submissions)
+            throw std::runtime_error("regular voxel environment left resident resources");
+        if(frame>=2)warmBuilds+=after.pipelineBuilds-before.pipelineBuilds;
+        context.submitWait(cb);owner.reset();
+        std::vector<uint8_t> image(size*size*size*6*3,8);
+        uint64_t frameChanged=0;
+        for(uint32_t v=0;v<6;++v){std::vector<uint8_t> x,y;gpu.readVolume(*actual[v],x);gpu.readVolume(*expected[v],y);
+            if(x!=y)throw std::runtime_error("regular voxel PS native GS differs from independent projected inputs");
+            checks+=x.size()/4;
+            for(size_t p=0;p<x.size()/8;++p){uint32_t packed[2];std::memcpy(packed,x.data()+p*8,8);
+                if(packed[0]||packed[1]){++frameChanged;written.insert(v);
+                    const size_t x=p%size,y=p/size;
+                    const size_t at=(y*size*6+v*size+x)*3;
+                    image[at]=uint8_t(32+(packed[0]>>24));image[at+1]=uint8_t(32+(packed[0]>>8));image[at+2]=uint8_t(32+(packed[1]>>24));}}
+        }
+        if(!frameChanged)throw std::runtime_error("regular captured-environment voxel PS wrote no cells");
+        changed+=frameChanged;
+        std::vector<uint32_t> az,bz;gpu.readTargets(*a,{},az);gpu.readTargets(*b,{},bz);
+        if(az!=bz||!std::all_of(az.begin(),az.end(),[](auto x){return x==bits(1);}))
+            throw std::runtime_error("native regular voxel depth/no-write state differs");
+        checks+=az.size();
+        if(!output.empty()&&!stbi_write_png((output/("environment"+std::to_string(frame)+".png")).c_str(),size*6,size*size,3,image.data(),size*6*3))
+            throw std::runtime_error("regular voxel environment PNG write");
+    }
+    if(warmBuilds||written.size()!=6)throw std::runtime_error("regular voxel warm pipeline/axis coverage incomplete");
+    std::printf("regular PS_BaseMapMaterialVoxel:12 controlled frames/%llu six-volume+depth words0;19 actual captured globalviews/null99;"
+                "%llu written cells/all6 directions;%u input guards;installed samplers/native pass3 binder;warm pipelines0;no captured voxel draw\n",
+        (unsigned long long)checks,(unsigned long long)changed,guards);
+}
 void checkConservative(Context& context,Programs& gpu,const tse::Msm2FixedStates& fixed) {
     constexpr uint32_t size=8;
     auto target=gpu.createTargets(size,size,{});
@@ -242,7 +360,7 @@ int main(int argc,char** argv) {
     const auto& voxel=voxelPrograms.gs;
     const auto caster=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"GS_ModelShadowCaster"));
     const auto diagnosticPixel=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"PS_InvalidMaterialVoxel"));
-    const std::filesystem::path output=argc==2?argv[1]:"";
+    const std::filesystem::path output=argc>=2?argv[1]:"";
     if(!output.empty())std::filesystem::create_directories(output);
     tse::GraphicsDevice device;const auto handle=device.handle();Context context({},true,&handle);Programs gpu(context);
     if(!handle.conservativeRasterization||context.conservativeRasterization!=handle.conservativeRasterization)
@@ -327,4 +445,5 @@ int main(int argc,char** argv) {
     checkFragmentVolumes(context,gpu,voxel,diagnosticPixel,output);
     checkFragmentVolumes(context,gpu,voxel,diagnosticPixel,output,&fixed);
     checkConservative(context,gpu,fixed);
+    if(argc==3)checkVoxelEnvironment(context,gpu,voxel,fixed,install,argv[2],output);
 }
