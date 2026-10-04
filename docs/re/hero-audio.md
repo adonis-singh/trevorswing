@@ -575,3 +575,12 @@ Post registration payload is actual36B, including20B external data at+16;
 previous12B view corrected,sole owned provider updated. SourceControl0f5b shared
 audio4/4PASS33.29s. ComposedPost+registration and cancel/release next;actual
 registry startup/Actor/thread/normalconsumer/positionedPCM remainrequired.
+
+
+Post->actualplayingregistry composition now checked50k originalparents/200001
+new whole-state/order checks0 nativeportable;29146registrations/4140allocfails/
+13871grows/25006cookies/1278zero-IDwraps/2252aliases. Controlled registration
+answer removed onlynewmode;all original bodies and old proofinputs unchanged,
+commands12018386/0. Playingregistrybe5f sharedaudio4/4PASS41.56s. Native token
+cancel/release next;completion imports are actualResetEvent/SetEvent,not
+semaphores. Registry startup/Actor/thread/normalconsumer/positionedPCM remainopen.

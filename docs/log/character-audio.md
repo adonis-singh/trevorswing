@@ -1693,3 +1693,27 @@ RegisterPlaying result; then native cancel/release4d747d0/4d73540, whose full
 sources are read in playing-{cancel,release}.asm. Actual Actor/banks/registry
 startup/thread/normalconsumer/positionedPCM remain required; no recorded-set
 verification or audible runtime/Feel claim.
+
+## 2026-10-04 08:22 — Post composed with actual playing registry
+
+Same command oracle now has50k complete original4d5d700 ->4d730f0 ->4d73130
+->4d74860 compositions. Required heap/critical-section/reservation callbacks
+only; controlled numeric RegisterPlaying result removed in this newmode, old
+300k Post+200k action+200k playing fixture inputs/counters unchanged. Port
+Post provider forwards the actual36B native payload to checked registration.
+Actual playing-manager pointer is reread after reservation; its borrowed
+registry and event registry have separate native locks and ordered callbacks.
+Whole both registries/rows/cookies/records/queues/global counter/live manager
+and cross-stage order compared native+portable200001 newchecks0 each:
+29146actualregistrations/4140allocationfails/13871grows/25006cookies/1278
+zero-ID wraps/2252recordaliases. Original Post/core/wrapper/grow all unpatched.
+Combinedcommands12018386/0;playing-post-{oracle,portable}.log. No new production
+implementation or fixture/CMake.
+
+Playingregistryd0eab7818 publishedbe5f66f262fe15ec2eb31eb346eb129d65b91494
+Linux/Windows+sharedaudio4/4PASS41.56s,shared-playing-registry.log. Native
+cancel4d747d0 +release4d73540 fullsources read;actual imports529a888/529a880
+are ResetEvent/SetEvent (not semaphore calls), manager event handle at40.
+Observation drain4df88d0 and route4da3ab0 complete sources read. Native
+registered-token lifetime next; actualActor/banks/registry startup/thread/
+normalconsumer/positionedPCM remainopen. No audible/captured-set/Feel claim.
