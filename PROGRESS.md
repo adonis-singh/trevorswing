@@ -3030,3 +3030,10 @@ Malformed64-bit extent fixed fixtureonly after original GDB proof. Actual
 array orchestration/backends/Actor startup remainsopen. settings-array-element.
 
 2026-10-04 09:03 — world-population: complete9755009af286090 Linux/Windows+55/55PASS37.02s,direct+boot each100k/500k wholeCPU-state-stack-globals-order0;62500creates/50000physics-init/37438responses/12500fail+aliases/20834 scalar mutations. Samepin full45heldtraffic45/0+engine225/0,45captureSHAs retained.130CPU/all43Slice routes,2114 otherf038bodies exact;actual creation/model/physics/boot/frame producers remainmandatory,no live/Feel. Evidence component-creation-shared-suite.log,component-creation-traffic/summary.json;docs/log/world-population.md.
+
+2026-10-04 08:50 — vehicle-runtime: sharedca3d9c112 native seated animation
+helpers16e3610/16e36a0 complete;100k startup900k+200k helper1.2M checks0,
+9148 command appends/4453 required growth calls. All7 modes6.5M0,5/5CTests
+6.69s+full45held traffic22/23/24 port-native45/0+engine225/0,11SHAexact.
+46boot routes;1288 prior body hashes retained. Runtime providers/seats/IK/Game
+remain open,no Feel. construction/role-helpers/shared;docs/log/vehicle-runtime.md.
