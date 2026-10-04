@@ -315,3 +315,19 @@ entries/180k full-memory/ordered-service checks0;20997 parameter calls. Actual
 registry, resource rows and parameter backend still required. Batch gate25&3==1
 and callback-mutated config/count/material/handles preserved. Combined existing
 sound-event fixture1.3Mchecks0 per build; no material-response sound invented.
+
+Native Conduit WWise response29cc5b0 is now ported around mandatory actor,
+source-component, DDL string/field and lower audio services. Kind1 RTPC/2 state/
+3 switch/4 trigger; kind0 native2d53110 no-op. Switch only accepts the component
+actor's actual packed ID; dynamic bit18 reads response180 and uses checked
+NameHash. Parameters/triggers use native8004 only when actor resolution fails.
+Actual locator count/handles/names/IDs reload around services; no synthetic
+source/actor/cache. Native+portable120k retained entries/360001 state/order/
+coverage checks0 in existing sound-event fixture;combined1660001 checks0.
+
+Authored footstep routing lives in installed suit Conduits: serializedCEB30E68/
+refs2F4056CE. Four hero/default-suit roots parsed exactly with existing Python
+reader; common C++ LoadConduit remains reader-owner work. Native29d20a0 creates
+32 actual Conduit Sound Proxy actors/SoundSources, requiring actual actor
+factory. Native Sound response29cc9a0 located/complete-read, generic selector
+29cd590 partly read; runtime filter/response override execution remains open.

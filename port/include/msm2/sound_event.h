@@ -50,6 +50,28 @@ void ApplyGroundMaterialLoudness(GroundMaterialLoudnessRecord,GroundMaterialLoud
 void UpdateGroundMaterialLoudness(GroundMaterialLoudnessRecord,GroundMaterialLoudnessEnv&); //3c94d0
 void UpdateGroundMaterialLoudnessBatch(std::span<std::byte*> records,GroundMaterialLoudnessEnv&); //3c96d0
 
+//Native ConduitComponent and WWiseResponseEvent; selectors/overrides have already populated this event.
+using ConduitComponentRecord = std::span<std::byte,0x268>;
+using ConduitWwiseResponseRecord = std::span<std::byte,0x198>;
+struct ConduitWwiseResponseEnv {
+  virtual std::byte* ResolveActor(uint32_t actor) = 0; //28a8970, actual actor registry
+  virtual std::byte* ConduitSoundComponent(ConduitComponentRecord) = 0; //29cd3f0, actual lookup/create/cache
+  virtual std::byte* ActorSoundComponent(std::byte* actor,bool indexed) = 0; //29bd860(actor+80)/29bea20(actor+58)
+  virtual const char* String(std::span<const std::byte,16> field) = 0; //3098730, actual borrowed DDL string
+  virtual bool HasField(ConduitWwiseResponseRecord,uint32_t bit) = 0; //event vf15; dynamic switch value bit18
+  virtual void Parameter(uint32_t source,uint32_t hash,float value,const char* name,
+                         const char* context,float time,uint32_t curve) = 0; //2d53300
+  virtual void State(uint32_t group,uint32_t value,const char* groupName,
+                     const char* valueName,const char* context) = 0; //2d53550
+  virtual void Switch(uint32_t source,uint32_t group,uint32_t value,const char* groupName,
+                      const char* valueName,const char* context) = 0; //2d536a0
+  virtual void Trigger(uint32_t source,uint32_t hash,const char* name,const char* context) = 0; //2d53810
+};
+//Complete29cc5b0. Kind0 calls native2d53110's no-op; unknown kinds preserve all state.
+//Missing actors use native global source8004 for parameters/triggers. Switches require the component's actor ID.
+void DispatchConduitWwiseResponse(ConduitComponentRecord,ConduitWwiseResponseRecord,
+                                 const char* context,ConduitWwiseResponseEnv&);
+
 enum class SourceEventKind : uint8_t { Other, Sound, Dialog };
 struct SourceSoundEvent {
   SourceEventKind kind = SourceEventKind::Sound;

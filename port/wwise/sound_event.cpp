@@ -78,6 +78,65 @@ void UpdateGroundMaterialLoudnessBatch(std::span<std::byte*> records,GroundMater
   }
 }
 
+void DispatchConduitWwiseResponse(ConduitComponentRecord component,ConduitWwiseResponseRecord response,
+                                 const char* context,ConduitWwiseResponseEnv& env) {
+  auto* p=response.data();
+  auto* c=component.data();
+  const uint32_t kind=EventValue<uint32_t>(p,0x148);
+  if(kind==0||kind>4)return; //2d53110 is a complete no-op returning true.
+  if(kind==2) {
+    const char* groupName=env.String(std::span<const std::byte,16>(p+0x168,16));
+    const char* valueName=env.String(std::span<const std::byte,16>(p+0x158,16));
+    const uint32_t value=EventValue<uint32_t>(p,0x14c);
+    const uint32_t group=EventValue<uint32_t>(p,0x150);
+    env.State(group,value,groupName,valueName,context);
+    return;
+  }
+  const uint32_t target=EventValue<uint32_t>(p,0x140);
+  if(kind==3) {
+    const auto* owner=EventValue<const std::byte*>(c,0x10);
+    const uint32_t ownerId=(uint32_t(EventValue<uint16_t>(owner,8)&0x7ff)<<20)|
+                           (EventValue<uint32_t>(owner,0xc)&0xfffff);
+    if(target!=ownerId)return;
+  }
+  auto* actor=env.ResolveActor(target);
+  uint32_t value=0;
+  const char* valueName=nullptr;
+  if(kind==3) {
+    value=EventValue<uint32_t>(p,0x14c);
+    valueName=env.String(std::span<const std::byte,16>(p+0x158,16));
+    if(env.HasField(response,0x12)) {
+      valueName=env.String(std::span<const std::byte,16>(p+0x180,16));
+      value=NameHash(valueName);
+    }
+  }
+  if(!actor) {
+    if(kind==3)return;
+    const uint32_t idBeforeString=kind==4?EventValue<uint32_t>(p,0x14c):0;
+    const char* name=env.String(std::span<const std::byte,16>(p+0x158,16));
+    if(kind==4)env.Trigger(0x8004,idBeforeString,name,context);
+    else env.Parameter(0x8004,EventValue<uint32_t>(p,0x14c),EventValue<float>(p,0x178),name,context,0,0);
+    return;
+  }
+  auto* source=actor==EventValue<std::byte*>(c,0x10)?env.ConduitSoundComponent(component):
+    env.ActorSoundComponent(actor,EventValue<uint16_t>(actor,0x88)!=0);
+  if(!source)return;
+  for(uint32_t i=0;i<EventValue<uint32_t>(source,0x154);++i) {
+    if(kind==3) {
+      const uint32_t group=EventValue<uint32_t>(p,0x150);
+      const uint32_t handle=EventValue<uint32_t>(source,0x48+size_t(i)*12);
+      const char* groupName=env.String(std::span<const std::byte,16>(p+0x168,16));
+      env.Switch(handle,group,value,groupName,valueName,context);
+    } else {
+      const char* name=env.String(std::span<const std::byte,16>(p+0x158,16));
+      const uint32_t id=EventValue<uint32_t>(p,0x14c);
+      const uint32_t handle=EventValue<uint32_t>(source,0x48+size_t(i)*12);
+      if(kind==4)env.Trigger(handle,id,name,context);
+      else env.Parameter(handle,id,EventValue<float>(p,0x178),name,context,0,0);
+    }
+  }
+}
+
 std::optional<SourceSoundEvent> BindAuthoredSoundEvent(const assets::AnimEvent& authored) {
   const auto fields=authored.Sound();
   if(!fields)return {};

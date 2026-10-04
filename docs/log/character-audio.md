@@ -940,3 +940,38 @@ Footstep preparation03a890d8c published321e47f0bb36c7f635c54b265b201c444c0c80bd
 Linux/WindowsPASS; shared sound_event_oracle1/1PASS1120000/0,
 shared-footstep-prequeue.log. Next actual material response-to-sound dispatch
 trace; full GroundEvent collision roots only located, not implicitly ported.
+
+## 2026-10-04 03:30 — Authored Conduit Wwise responses
+
+Installed hero/suit audio uses authored Conduits. Existing Python ConfigReader
+parses serializedCEB30E68 (native DAT1 type35f7afa5), refs2F4056CE; four exact
+roots/section ends saved in ignored conduit-authored.json. Peter default suit
+has3 Footstep filters, Miles6; event fields drive strength/speed switches and
+material on authored sound IDs. Native runtime selectors/scope/continue/cooldown
+still require their execution port: no hand-written replacement evaluation.
+Common LoadConduit reader is anim-blend-owned (ACK03:19,ed787df5b pending shared).
+Native29d20a0 startup creates32 actual actor/SoundSource proxies; lead actual
+actor factory/resource dependency retained, no manufactured actors/IDs.
+
+Complete WWise response29cc5b0 now ports in existing sound_event files. Kind1
+parameter,2 state,3 switch,4 trigger;0 native2d53110 no-op and unknown kinds
+preserve state. Switch requires the component actor's actual packed ID; bit18
+can choose dynamically overridden value-name via checked native NameHash.
+Parameter/trigger missing actor uses actual native global handle8004; existing
+actor with missing source does not fall back. Actual actor registry, Conduit
+source lookup/create/cache29cd3f0, actor component lookup, DDL strings/query and
+lower audio backends stay mandatory. Names/IDs/values/counts/handles reload in
+native order, including callback mutation. No Player/graph/common reader edits.
+
+Original full29cc5b0 unmodified; only required external services controlled;
+original307b760 and actual UCRT tolower retained. Native+portable120000 retained
+entries/360000 full component/event/actors/sources/guards/ordered-calls checks
+plus positive branch guard; combined fixture1660001checks0 per build. Raw float
+payloads/null and high-byte strings/dynamic names/foreign or missing actors,
+missing components/zero sources/multiple sources and service mutations covered.
+First fixture guard failures came from reading byte0 as image base rather than
+using PeImage.base; outputs/call order already matched, original failure log
+retained conduit-wwise-initial-fixture.log. Final logs conduit-wwise-{oracle,
+portable}.log. Actual native Sound response29cc9a0 complete read, not ported;
+Conduit generic event selector29cd590 generated but only initial and audio
+branches read. No audible/Feel claim.

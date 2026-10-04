@@ -1285,6 +1285,18 @@ Evidence docs/log/character-audio.md and command-discard*.log.
 - Native+portable60000 entries/180000 whole-state/service-order checks0;55605 resolves/97219 row reads/20997 parameters, including callback-mutated handles/config/count/material/later batch flags. Combined policy/footstep/loudness fixture1300000checks0 per build. Logs data/scratch/character-audio/footstep-loudness{,-portable}.log.
 - Prior Footstep preparation published321e47f0b Linux/WindowsPASS; shared sound-event1/1PASS1120000/0, shared-footstep-prequeue.log. No audible/Feel claim.
 
+## 2026-10-04 03:30 — Native Conduit Wwise responses (character-audio)
+
+Complete29cc5b0 now ports RTPC/state/switch/trigger response execution using
+actual actor/source/DDL/backend service boundaries. Native switch owner gate,
+dynamic value-name hashing and missing-actor global8004 handling preserved.
+Original unchanged function plus native UCRT hash:120k retained entries/360001
+whole records/guards/ordered calls/coverage checks0 native+portable; combined
+existing sound-event fixture1660001checks0 per build. Actual actor creation,
+Conduit filter/Sound response execution and Player playback remain open.
+Evidence docs/log/character-audio.md, conduit-wwise-{oracle,portable}.log.
+No audible runtime/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
