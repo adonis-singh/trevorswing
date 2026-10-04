@@ -46,6 +46,22 @@ struct DodgeLifecycleEnv {
 };
 void DodgeManagerDeactivate(DodgeManager& manager, DodgeLifecycleEnv& env);  //1083d30, Component vf8
 void DodgeManagerDetach(DodgeManager& manager, DodgeLifecycleEnv& env);  //1083dc0, Component vf3
+//Required services of the four delegates installed by10839d0; no synthetic Actor or registry.
+struct DodgeMessageEnv {
+  virtual ~DodgeMessageEnv() = default;
+  virtual bool Parameter(std::span<uint8_t> message, uint32_t kind, uint32_t name, uint32_t& out) = 0;  //3426610
+  virtual uint32_t ResolveParameter(uint32_t value) = 0;  //3742d10(a34eca0,&out,value), native low word
+  virtual bool AddAttacker(DodgeManager& manager, uint32_t actor, std::span<uint8_t> message) = 0;  //1085e30
+  virtual uint8_t* FindActor(uint32_t id) = 0;  //28a8970, canonical actual registry
+  virtual uint8_t* FindComponent(uint8_t* list, uint32_t classInfoRva, bool indexed) = 0;  //29bd860/29bea20
+  virtual uint64_t ReactionHandle(uint8_t* component) = 0;  //3ef650(component,&out), actual raw8-byte result
+  virtual uint32_t ActorId(DodgeManager& manager) = 0;  //29ba730, reread actual Actor
+  virtual void CreateComponent(uint8_t* actor, uint32_t classInfoRva, std::span<const uint8_t, 0x10> prius) = 0;  //28a42c0
+  virtual void ResetTargets(DodgeManager& manager) = 0;  //1089ba0, called before reading message/count
+  virtual void SetRecoveryMode(DodgeManager& manager, uint8_t mode) = 0;  //108a940(manager,0)
+};
+//Only1087ee0/1087cc0/1087e20/1087da0 are accepted; each preserves native conditional message reads.
+void DodgeManagerMessage(DodgeManager& manager, uint32_t routineRva, std::span<uint8_t> message, DodgeMessageEnv& env);
 struct DodgeManagerEnv {
   virtual ~DodgeManagerEnv() = default;
   virtual void ClearDebugValue() = 0;  // 2db0240(9f97420,10,0)

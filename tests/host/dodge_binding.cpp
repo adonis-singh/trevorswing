@@ -859,6 +859,190 @@ void originalManagerLifetime() {
                 static_cast<unsigned long long>(checks - beforeChecks));
 }
 
+struct MessageFixture final : st::DodgeMessageEnv {
+    st::DodgeManager& manager;
+    uint64_t image;
+    std::array<uint8_t, 0x300> message{};
+    std::array<std::array<uint8_t, 0xc0>, 2> actors{};
+    std::array<uint8_t, 0x80> component{};
+    std::vector<uint8_t> calls;
+    uint32_t parameter = 0, resolved = 0, recipient = 0, resetCount = 0, linkActor = 0, linkPartner = 0;
+    uint64_t reaction = 0;
+    bool parameterFound = false, acceptFirst = false, actorFound = false, componentFound = false;
+    uint32_t additions = 0;
+    MessageFixture(st::DodgeManager& m, uint64_t i) : manager(m), image(i) {}
+    template<class T> void record(T value) {
+        const auto* b = reinterpret_cast<const uint8_t*>(&value); calls.insert(calls.end(), b, b + sizeof value);
+    }
+    uint32_t actorRole(const uint8_t* actor) {
+        for (uint32_t i = 0; i < actors.size(); ++i) if (actor == actors[i].data()) return i;
+        throw std::logic_error("message used undeclared Actor");
+    }
+    void actual(std::span<uint8_t> msg) { check(msg.data() == message.data() && msg.size() == message.size(), "actual message lifetime"); }
+    bool Parameter(std::span<uint8_t> msg, uint32_t kind, uint32_t name, uint32_t& out) override {
+        actual(msg); check(kind == 4 && name == 0xd91c3262, "native parameter arguments");
+        record(uint32_t(0x3426610)); record(kind); record(name);
+        message[0x138] ^= 0x51;
+        if (parameterFound) out = parameter;
+        return parameterFound;
+    }
+    uint32_t ResolveParameter(uint32_t value) override {
+        check(value == parameter, "native parameter result"); record(uint32_t(0x3742d10)); record(value);
+        message[0x138] ^= 0x87; return resolved;
+    }
+    bool AddAttacker(st::DodgeManager& self, uint32_t actor, std::span<uint8_t> msg) override {
+        actual(msg); check(&self == &manager, "attacker actual manager");
+        record(uint32_t(0x1085e30)); record(actor); record(get<uint32_t>(message.data(), 0x138));
+        message[0x138] ^= 0x63; manager.b[0x1d90] ^= uint8_t(actor);
+        return additions++ == 0 && acceptFirst;
+    }
+    uint8_t* FindActor(uint32_t id) override {
+        record(uint32_t(0x28a8970)); record(id);
+        auto& actor = actors[recipient];
+        put(actor.data(), 0x88, uint16_t(get<uint16_t>(actor.data(), 0x88) ? 0 : 1));
+        return actorFound ? actor.data() : nullptr;
+    }
+    uint8_t* FindComponent(uint8_t* list, uint32_t cls, bool indexed) override {
+        check(cls == 0xad6ec60 && list == actors[recipient].data() + (indexed ? 0x80 : 0x58) &&
+              indexed == bool(get<uint16_t>(actors[recipient].data(), 0x88)), "message live indexed/list lookup");
+        record(uint32_t(indexed ? 0x29bd860 : 0x29bea20)); record(cls);
+        return componentFound ? component.data() : nullptr;
+    }
+    uint64_t ReactionHandle(uint8_t* object) override {
+        check(object == component.data(), "message reaction component");
+        record(uint32_t(0x3ef650)); record(reaction); component[0x38] ^= 0x25;
+        put(manager.b, 0x10, uintptr_t(actors[recipient ^ 1].data()));
+        return reaction;
+    }
+    uint32_t ActorId(st::DodgeManager& self) override {
+        check(&self == &manager, "message owner component");
+        const auto role = actorRole(reinterpret_cast<uint8_t*>(get<uint64_t>(manager.b, 0x10)));
+        const auto id = get<uint32_t>(actors[role].data(), 0x68);
+        record(uint32_t(0x29ba730)); record(role); record(id); return id;
+    }
+    void CreateComponent(uint8_t* actor, uint32_t cls, std::span<const uint8_t, 0x10> prius) override {
+        check(actorRole(actor) == recipient && cls == 0xad8d420, "message retained recipient/component metadata");
+        record(uint32_t(0x28a42c0)); record(recipient); record(cls);
+        calls.insert(calls.end(), prius.begin(), prius.end()); actor[0x3c] ^= 0x92;
+    }
+    void ResetTargets(st::DodgeManager& self) override {
+        check(&self == &manager, "message target reset manager"); record(uint32_t(0x1089ba0));
+        put(manager.b, 0xa58, resetCount); put(message.data(), 0x2c, linkActor); put(message.data(), 0x138, linkPartner);
+    }
+    void SetRecoveryMode(st::DodgeManager& self, uint8_t mode) override {
+        check(&self == &manager && mode == 0, "message recovery mode");
+        record(uint32_t(0x108a940)); record(mode); manager.b[0x1d97] ^= 0x2c;
+    }
+};
+MessageFixture* messages = nullptr;
+#define MSABI __attribute__((ms_abi))
+MSABI bool msgParameter(uint32_t* out, uint32_t kind, uint8_t* msg, uint32_t name) {
+    return messages->Parameter({msg, messages->message.size()}, kind, name, *out);
+}
+MSABI uint32_t* msgResolve(void* registry, uint32_t* out, uint32_t value) {
+    check(uintptr_t(registry) == messages->image + 0xa34eca0, "message native parameter registry");
+    *out = messages->ResolveParameter(value); return out;
+}
+MSABI bool msgAttacker(void* self, uint32_t actor, uint8_t* msg) {
+    return messages->AddAttacker(*static_cast<st::DodgeManager*>(self), actor, {msg, messages->message.size()});
+}
+MSABI void* msgActor(uint32_t* id) { return messages->FindActor(*id); }
+template<bool Indexed> MSABI void* msgComponent(void* list, void* cls) {
+    return messages->FindComponent(static_cast<uint8_t*>(list), uint32_t(uintptr_t(cls) - messages->image), Indexed);
+}
+MSABI uint64_t* msgReaction(void* component, uint64_t* out) {
+    *out = messages->ReactionHandle(static_cast<uint8_t*>(component)); return out;
+}
+MSABI uint32_t* msgActorId(void* self, uint32_t* out) {
+    *out = messages->ActorId(*static_cast<st::DodgeManager*>(self)); return out;
+}
+MSABI void* msgCreate(uint8_t* actor, void* cls, uint8_t* prius) {
+    messages->CreateComponent(actor, uint32_t(uintptr_t(cls) - messages->image), std::span<const uint8_t, 0x10>(prius, 0x10));
+    return nullptr;
+}
+MSABI void msgReset(void* self) { messages->ResetTargets(*static_cast<st::DodgeManager*>(self)); }
+MSABI void msgRecovery(void* self, uint32_t mode) {
+    check(mode == 0, "message native full recovery argument"); messages->SetRecoveryMode(*static_cast<st::DodgeManager*>(self), uint8_t(mode));
+}
+#undef MSABI
+void originalManagerMessages() {
+    auto& original = ts::Oracle::get();
+    const auto image = uintptr_t(original.exe.base);
+    for (const auto& [rva, fn] : std::initializer_list<std::pair<uint32_t, const void*>>{
+             {0x3426610, reinterpret_cast<const void*>(&msgParameter)}, {0x3742d10, reinterpret_cast<const void*>(&msgResolve)},
+             {0x1085e30, reinterpret_cast<const void*>(&msgAttacker)}, {0x28a8970, reinterpret_cast<const void*>(&msgActor)},
+             {0x29bd860, reinterpret_cast<const void*>(&msgComponent<true>)}, {0x29bea20, reinterpret_cast<const void*>(&msgComponent<false>)},
+             {0x3ef650, reinterpret_cast<const void*>(&msgReaction)}, {0x29ba730, reinterpret_cast<const void*>(&msgActorId)},
+             {0x28a42c0, reinterpret_cast<const void*>(&msgCreate)}, {0x1089ba0, reinterpret_cast<const void*>(&msgReset)},
+             {0x108a940, reinterpret_cast<const void*>(&msgRecovery)}}) original.exe.patch_jump(rva, fn);
+    st::DodgeManager manager;
+    MessageFixture fixture(manager, image);
+    messages = &fixture;
+    uint64_t rng = 0x7ee07cc07e207da0ull;
+    auto random = [&] { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return uint32_t(rng); };
+    const auto beforeChecks = checks;
+    for (size_t i = 0; i < 50000; ++i) {
+        for (size_t off = 0; off < sizeof manager; off += 4) put(manager.b, off, random());
+        for (auto& actor : fixture.actors) for (auto& v : actor) v = uint8_t(random());
+        for (auto& v : fixture.message) v = uint8_t(random());
+        for (auto& v : fixture.component) v = uint8_t(random());
+        put(manager.b, 0x10, uintptr_t(fixture.actors[0].data()));
+        put(manager.b, 0xa58, random() % 17);
+        for (size_t slot = 0; slot < 16; ++slot) {
+            put(manager.b, 0x60 + slot * 0xa0, uint32_t(slot % 9 + 1));
+            manager.b[0x90 + slot * 0xa0] = uint8_t(slot % 4);
+            manager.b[0xe0 + slot * 0xa0] = uint8_t(slot & 1);
+        }
+        fixture.parameter = random(); fixture.resolved = i & 1 ? random() : 0;
+        fixture.parameterFound = i & 2; fixture.acceptFirst = i & 4;
+        fixture.actorFound = i & 8; fixture.componentFound = i & 16; fixture.recipient = i & 1;
+        fixture.reaction = (uint64_t(random()) << 32) | random();
+        fixture.linkActor = random() % 12; fixture.linkPartner = i % 3 ? random() % 12 : fixture.linkActor;
+        fixture.resetCount = random() % 17;
+        for (uint32_t rva : {0x1087ee0u, 0x1087cc0u, 0x1087e20u, 0x1087da0u}) {
+            if (rva == 0x1087ee0) fixture.message[0x288] = uint8_t(i % 3 ? i & 0xf : 0x10);
+            if (rva == 0x1087cc0) {
+                put(fixture.message.data(), 0x144, uint32_t(i % 4 ? 26 : 27));
+                put(fixture.message.data(), 0x138, uint32_t(i % 3 == 0 ? 0 : i % 3 == 1 ? 5 : 6));
+            }
+            if (rva == 0x1087da0) {
+                manager.b[0x1d97] = uint8_t(i & 1 ? 0xe4 : 0x44);
+                put(fixture.message.data(), 0x2c, uint32_t(i % 12));
+                if ((i % 5 == 0) && get<uint32_t>(manager.b, 0xa58)) {
+                    put(manager.b, 0x60, uint32_t(i % 12)); manager.b[0x90] = 2; manager.b[0xe0] |= 1;
+                }
+            }
+            const auto pre = manager;
+            const auto preMessage = fixture.message;
+            const auto preActors = fixture.actors;
+            const auto preComponent = fixture.component;
+            fixture.calls.clear(); fixture.additions = 0;
+            original.fn<__attribute__((ms_abi)) void (*)(void*, void*)>(rva)(&manager, fixture.message.data());
+            const auto nativeManager = manager;
+            const auto nativeMessage = fixture.message;
+            const auto nativeActors = fixture.actors;
+            const auto nativeComponent = fixture.component;
+            const auto nativeCalls = fixture.calls;
+            manager = pre; fixture.message = preMessage; fixture.actors = preActors; fixture.component = preComponent;
+            fixture.calls.clear(); fixture.additions = 0;
+            st::DodgeManagerMessage(manager, rva, fixture.message, fixture);
+            check(std::memcmp(&manager, &nativeManager, sizeof manager) == 0, "message whole manager/target links");
+            check(fixture.message == nativeMessage && fixture.actors == nativeActors && fixture.component == nativeComponent,
+                  "message whole event/Actor/component state");
+            check(fixture.calls == nativeCalls, "message conditional/fallback/registry/scoped argument order");
+        }
+    }
+    fixture.calls.clear(); manager.b[0x1d97] = 0;
+    const auto before = manager;
+    st::DodgeManagerMessage(manager, 0x1087da0, {}, fixture);
+    check(std::memcmp(&manager, &before, sizeof manager) == 0 && fixture.calls.empty(), "native no-read inactive message edge");
+    rejects([&] { st::DodgeManagerMessage(manager, 0, {}, fixture); }, "unknown delegate accepted");
+    rejects([&] { st::DodgeManagerMessage(manager, 0x1087ee0, {}, fixture); }, "missing native event input accepted");
+    messages = nullptr;
+    std::printf("Dodge delegates: 50000 retained cases/200000 original callers/%llu checks0; controlled required services\n",
+                static_cast<unsigned long long>(checks - beforeChecks));
+}
+
 struct World final : msm2host::World {
     void gather(Vec3, float, std::vector<Volume>&) override {}
     bool ray(Vec3, Vec3, RayHit&) override { return false; }
@@ -1027,6 +1211,7 @@ int main(int argc, char** argv) {
         originalManagerConstructor();
         originalManagerInitialize();
         originalManagerLifetime();
+        originalManagerMessages();
         std::printf("dodge_binding: %llu checks, 0 failures; controlled terminal services, no live Actor claim\n",
                     static_cast<unsigned long long>(checks));
     } catch (const std::exception& e) { std::fprintf(stderr, "dodge_binding: %s\n", e.what()); return 1; }

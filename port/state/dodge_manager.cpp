@@ -10,6 +10,13 @@ template<class T> T get(const DodgeManager& m, size_t off) {
   return value;
 }
 template<class T> void set(DodgeManager& m, size_t off, T value) { std::memcpy(m.b + off, &value, sizeof value); }
+template<class T> T field(std::span<uint8_t> message, size_t off) {
+  if (off > message.size() || sizeof(T) > message.size() - off)
+    throw std::logic_error("Dodge handler requires its complete native message input");
+  T value;
+  std::memcpy(&value, message.data() + off, sizeof value);
+  return value;
+}
 }  // namespace
 
 void DodgeTargetConstruct(std::span<uint8_t, 0x80> t) {
@@ -148,6 +155,77 @@ void DodgeManagerDetach(DodgeManager& m, DodgeLifecycleEnv& env) {
   if (cache) {
     const uint64_t zero = 0;
     std::memcpy(cache + 0x168, &zero, sizeof zero);
+  }
+}
+
+void DodgeManagerMessage(DodgeManager& m, uint32_t routine, std::span<uint8_t> message, DodgeMessageEnv& env) {
+  switch (routine) {
+    case 0x1087ee0: {
+      if (field<uint8_t>(message, 0x288) & 0xf0) return;
+      uint32_t value;
+      if (env.Parameter(message, 4, 0xd91c3262, value)) {
+        const uint32_t actor = env.ResolveParameter(value);
+        if (actor && env.AddAttacker(m, actor, message)) return;
+      }
+      env.AddAttacker(m, field<uint32_t>(message, 0x138), message);
+      return;
+    }
+    case 0x1087cc0: {
+      if (field<uint32_t>(message, 0x144) != 0x1a) return;
+      const uint32_t mode = field<uint32_t>(message, 0x138);
+      if (mode != 0 && mode != 5) return;
+      uint8_t* actor = env.FindActor(field<uint32_t>(message, 0x2c));
+      if (!actor) return;
+      uint16_t count;
+      std::memcpy(&count, actor + 0x88, sizeof count);
+      const bool indexed = count != 0;
+      uint8_t* component = env.FindComponent(actor + (indexed ? 0x80 : 0x58), 0xad6ec60, indexed);
+      if (!component) return;
+      uint8_t prius[0x10];
+      const uint32_t two = 0x40000000;  //Native52f9598, float2 at scoped record+8.
+      std::memcpy(prius + 8, &two, sizeof two);
+      const uint64_t handle = env.ReactionHandle(component);
+      std::memcpy(prius, &handle, sizeof handle);
+      const uint32_t owner = env.ActorId(m);
+      std::memcpy(prius + 0xc, &owner, sizeof owner);
+      if (handle & (uint64_t{1} << 63))
+        env.CreateComponent(actor, 0xad8d420, std::span<const uint8_t, 0x10>(prius, 0x10));
+      return;
+    }
+    case 0x1087e20: {
+      env.ResetTargets(m);
+      const uint32_t count = get<uint32_t>(m, 0xa58);
+      const uint32_t actor = field<uint32_t>(message, 0x2c);
+      const uint32_t partner = field<uint32_t>(message, 0x138);
+      const auto find = [&](uint32_t id) -> uint8_t* {
+        for (uint32_t i = 0; i < count; ++i)
+          if (get<uint32_t>(m, 0x60 + size_t(i) * 0xa0) == id) return m.b + 0x58 + size_t(i) * 0xa0;
+        return nullptr;
+      };
+      uint8_t* first = find(partner);
+      if (!first) return;
+      uint8_t* second = find(actor);
+      if (!second) return;
+      std::memcpy(first + 0x10, &actor, sizeof actor);
+      std::memcpy(second + 0x14, &partner, sizeof partner);
+      return;
+    }
+    case 0x1087da0: {
+      if (!(m.b[0x1d97] & 0x80)) return;
+      const uint32_t count = get<uint32_t>(m, 0xa58);
+      const uint32_t actor = field<uint32_t>(message, 0x2c);
+      for (uint32_t i = 0; i < count; ++i) {
+        const size_t off = 0x58 + size_t(i) * 0xa0;
+        if (get<uint32_t>(m, off + 8) != actor) continue;
+        if (m.b[off + 0x38] == 2 && (m.b[off + 0x88] & 1)) {
+          env.SetRecoveryMode(m, 0);
+          m.b[0x1d97] &= 0x7f;
+        }
+        return;
+      }
+      return;
+    }
+    default: throw std::logic_error("unknown native Dodge message delegate");
   }
 }
 
