@@ -3818,3 +3818,14 @@ modes66.5M0,full45held/225engine0,31SHAexact. Three matchingpartial copies
 retired; actualmetadata/vehicle/frame creators and seats/IK/Game required.
 Samepin16physics routes ongoing,original-recorded failures remain separate.
 Evidence construction/model-predicates/shared; no live driving/Feel.
+
+### 2026-10-04 16:42 engine-ambient — checked process/thread CPU boundaries
+
+Published720d6ccaa ordinary thread/context imports: original KernelBase100k/
+1,200,005 state/buffer/order/import/lifetime checks0; SDK60/74,3950;3/3PASS0.41s.
+Publishedf493f3b8e class31 query/named export: nativeportable each100k/600,012
+image/buffer/order/register/lifetime0,39,561 server/4947 close calls;SDK120/27050;
+3/3PASS1.49s, Linux/Windows.9517 original boot CPU bodies unchanged. Actual NT
+thread/debug-object state, PEB and posted/lifecycle providers remain required;
+full startup has never returned. Evidence scratch/engine-ambient/boot/{thread-
+context,process-debug}-shared.log, ordinary SDK captures under probe/.

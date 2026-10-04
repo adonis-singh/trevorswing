@@ -1086,6 +1086,12 @@ status; c0000353 normalizes to success without closing. Other classes reject.
 `runExportCallback` validates the resolved identity, consumes normal Windows
 entry RSP (mod16=8) and the fifth argument at+28, and retains the supplied CPU
 registers except its RAX result/RSP entry. It executes no installed library.
-Its original-parent numerical tests are pending the shared build. Actual PEB,
+Sharedf493f3b8e Linux/Windows and3/3 tests pass in1.49s. Native and portable
+original NT parent tests each have100k retained roots/600,012 whole-image,
+buffer, order, export-register and lifetime checks0;39,561 server queries/4947
+closes/2,413,221 request-field checks0. NT server/close leaves are controlled.
+The first tests aborted at the deliberate invalid identity gate; the new public
+API now rejects that identity before register mutation, while the NT CPU port
+and existing internal fatal policy remain unchanged. Actual PEB,
 guest initial processor flags, thread-context provider, posted-message producer
 and lifecycle remain required. Full boot has never returned.

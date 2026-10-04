@@ -1568,3 +1568,11 @@ existing internal checkTarget policy and NT CPU body stay unchanged. Failed
 shared log retained as process-debug-shared-first-failed.log. World16:34 corrected
 its source probe: the actual query gets process−1 from IAT51213f4, not thread−2;
 both cases are covered by SDK. Current doc reflects corrected source input.
+
+Corrected sharedf493f3b8e Linux/Windows+3/3PASS1.49s. Nativeportable each100k/
+600,012 wholeimage-buffer-order-callback-lifetime0,39,561 required server calls,
+4947 closes,2,413,221 native initialized-request fields0. All original NT parent
+instructions remain intact; only declared server/NtClose leaves bound. The same
+threadcontext100k/1,200,0050 retained. No change to CPU query body after first
+failed identity-gate fixture. World ordinary/native named-export integration may
+reuse these APIs now; actual process/thread/PEB/kernel state still required.
