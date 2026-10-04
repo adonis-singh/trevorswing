@@ -478,6 +478,190 @@ void clipMetadata(ts::Oracle& o, ts::Checker& k, const char* dir) {
 }
 
 MSABI void missingClass(void*, void** cls, void** set, uint32_t) { *cls = nullptr; *set = nullptr; }
+// Retained-only28d4560 needs the actual PRE tree and lookup-return instance, not a fabricated predecessor.
+std::map<uint32_t, std::array<uint8_t, 0x470>> capturedInstances;
+MSABI void* capturedLookup(void*, uint32_t h) {
+  const auto it = capturedInstances.find(h);
+  return it == capturedInstances.end() ? nullptr : it->second.data();
+}
+const ts::Dump* capturedDump(const ts::Recording& rec, const ts::CallRecord& r, const char* label) {
+  for (const auto& def : rec.hooks.at(r.hook).dumps)
+    if (def.phase == r.phase && def.label == label)
+      for (const auto& d : r.dumps) if (d.id == def.id) return d.ok ? &d : nullptr;
+  return nullptr;
+}
+void recordedRetained(ts::Oracle& o, ts::Checker& k, const char* graphDir, const char* session) {
+  const auto rec = ts::Recording::load(session, {"anim_retained", "anim_retained_instance"});
+  const auto hero = ts::session_hero(session);
+  const auto data = Data::Load(std::string(graphDir) + "/" + hero + ".tsag");
+  const assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
+  const pose::Rig rig(archives.Extract(HeroModel(hero)));
+  const Clips clips(archives, Animsets(archives, hero), rig);
+  o.exe.patch_jump(0x28b6720, reinterpret_cast<const void*>(&capturedLookup));
+  const auto advance = o.fn<MSABI void* (*)(void*, float, uint16_t)>(0x28d4560);
+  struct Parent { const ts::CallRecord* pre; std::vector<const ts::CallRecord*> children; };
+  std::map<uint32_t, std::vector<Parent>> parents;
+  uint64_t cases = 0, missing = 0, full = 0, clipLeaves = 0, changedBindings = 0;
+  const auto tagHash = o.fn<MSABI void (*)(void*)>(0x28f3a60);
+  for (const auto& r : rec.records) {
+    const auto& hook = rec.hooks.at(r.hook);
+    auto& stack = parents[r.tid];
+    if (hook.name == "anim_retained_instance") {
+      if (r.phase == 1 && !stack.empty()) stack.back().children.push_back(&r);
+      continue;
+    }
+    if (r.phase == 0) { stack.push_back({&r, {}}); continue; }
+    if (stack.empty() || stack.back().pre->seq != r.seq) { ++missing; continue; }
+    auto parent = std::move(stack.back()); stack.pop_back();
+    const auto& pre = *parent.pre;
+    const auto* regs = capturedDump(rec, pre, "regs");
+    if (!regs || regs->data.size() != sizeof(ts::Regs)) { ++missing; continue; }
+    ts::Regs input; std::memcpy(&input, regs->data.data(), sizeof input);
+    if (input.r8 & 3) { ++full; continue; }
+    if (!(input.r8 & 4)) { ++missing; continue; }
+    const auto* rt = capturedDump(rec, pre, "runtime");
+    const auto* header = capturedDump(rec, pre, "commands_header");
+    const auto* tree = capturedDump(rec, pre, "commands");
+    const auto* slot = capturedDump(rec, pre, "slots");
+    auto complete = [&] {
+      if (!rt || rt->data.size() != 0x470 || rt->addr != input.rcx || !header || header->data.size() != 0x40 ||
+          !tree || !slot || slot->data.size() != 0x40) return false;
+      const auto used = get<uint16_t>(header->data.data(), 4), cap = get<uint16_t>(header->data.data(), 6);
+      const auto dataPtr = get<uint64_t>(header->data.data(), 0x10);
+      const auto stackPtr = get<uint64_t>(header->data.data(), 8);
+      return slot->data[1] <= 6 && used == tree->data.size() && used <= cap && get<uint64_t>(rt->data.data(), 0x408) == header->addr &&
+             slot->addr == get<uint64_t>(rt->data.data(), 0x50) &&
+             dataPtr == tree->addr && dataPtr >= header->addr + 0x40 && dataPtr - header->addr + cap <= 0x4000 &&
+             stackPtr >= header->addr + 0x40 && stackPtr < dataPtr &&
+             get<uint64_t>(slot->data.data(), 0x38) == 0 && slot->data[1] == parent.children.size();
+    };
+    if (!complete()) { ++missing; continue; }
+    if (get<uint32_t>(rt->data.data(), 4) & 0x200) {
+      // 28d2b60 first fingerprints the inline tag set. Its equal-hash/zero-cache branches do not bind instances.
+      const auto count = get<uint16_t>(rt->data.data(), 0xea);
+      if (0xf4u + 8u * (uint32_t(count) + 1) > 0x3fcu) { ++missing; continue; }
+      auto refreshed = std::vector<uint8_t>(rt->data.begin(), rt->data.end());
+      tagHash(refreshed.data() + 0xe8);
+      const auto old = get<uint32_t>(refreshed.data(), 0x3fc);
+      if (old && old != get<uint32_t>(refreshed.data(), 0xec)) {
+        if (changedBindings < 4) std::fprintf(stderr, "retained frame%llu changed tag fingerprint %08x -> %08x; binding-stage input unavailable\n",
+            (unsigned long long)pre.frame, old, get<uint32_t>(refreshed.data(), 0xec));
+        ++changedBindings; ++missing; continue;
+      }
+    }
+    capturedInstances.clear();
+    std::map<uint64_t, const pose::Clip*> referenced;
+    bool readable = true;
+    constexpr uint8_t sizes[] = {0,104,56,56,0,60,80,56,76,52,44,44,68};
+    for (size_t j = 0; j != parent.children.size(); ++j) {
+      const auto& child = *parent.children[j];
+      const auto* inst = capturedDump(rec, child, "inst");
+      const auto* blob = capturedDump(rec, child, "blob");
+      const uint32_t handle = get<uint32_t>(slot->data.data(), 4 + 4 * j);
+      if (!inst || inst->data.size() != 0x470 || !blob || blob->data.size() != get<uint16_t>(inst->data.data(), 0xe) ||
+          blob->addr != get<uint64_t>(inst->data.data(), 0x20) || handle != get<uint32_t>(inst->data.data(), 0x42c)) {
+        readable = false; break;
+      }
+      const auto classIt = data->classes.find(get<uint32_t>(inst->data.data(), 0));
+      if (classIt == data->classes.end()) { readable = false; break; }
+      auto& entry = capturedInstances[handle]; std::memcpy(entry.data(), inst->data.data(), entry.size());
+      for (uint32_t n = 0, off = 0; n != classIt->second.nodes(); ++n) {
+        if (off + 5 > blob->data.size()) { readable = false; break; }
+        const uint8_t type = blob->data[off + 4];
+        if (type >= std::size(sizes) || !sizes[type] || off + sizes[type] > blob->data.size()) { readable = false; break; }
+        if (type == 1) {
+          const auto ptr = get<uint64_t>(blob->data.data(), off + 0x40);
+          if (ptr) {
+            // 28dc055..58 caches the actual resolved clip's +38 key at node+34, even for a group.
+            const auto key = get<uint32_t>(blob->data.data(), off + 0x34);
+            const auto def = data->clips.find(key);
+            if (def == data->clips.end() || def->second.kind != ClipDef::Clip) { readable = false; break; }
+            const auto* source = &clips.Get(key);
+            auto [it, inserted] = referenced.emplace(ptr, source);
+            if (!inserted && it->second != source) { readable = false; break; }
+          }
+        }
+        off += sizes[type];
+      }
+    }
+    if (!readable) { if(missing < 8) std::fprintf(stderr,"retained frame%llu instance/clip lineage gap\n",(unsigned long long)pre.frame); ++missing; continue; }
+    pose::Commands commands(0x4000, get<uint16_t>(header->data.data(), 0x2c), 0);
+    auto* bytes = const_cast<uint8_t*>(commands.Data());
+    std::memcpy(bytes, header->data.data(), 0x40);
+    const size_t dataOffset = tree->addr - header->addr, stackOffset = get<uint64_t>(bytes, 8) - header->addr;
+    put(bytes, 8, uint64_t(bytes + stackOffset)); put(bytes, 0x10, uint64_t(bytes + dataOffset));
+    std::memcpy(bytes + dataOffset, tree->data.data(), tree->data.size());
+    uint32_t nodeCount = 0;
+    for (size_t off = 0; off < tree->data.size();) {
+      auto* node = bytes + dataOffset + off;
+      const auto type = node[0]; const size_t size = type == 1 || type == 8 ? 72 : type == 3 ? 24 :
+                                                    type == 2 || type == 4 || type == 7 ? 12 : 0;
+      if (!size || off + size > tree->data.size()) { readable = false; break; }
+      if (type == 1) {
+        const auto ptr = get<uint64_t>(node, 0x38); const auto source = referenced.find(ptr);
+        if (source == referenced.end()) { readable = false; break; }
+        put(node, 0x38, uint64_t(source->second->record)); ++clipLeaves;
+      } else if (type == 8) { readable = false; break; } // callback command dependencies are not captured
+      off += size; ++nodeCount;
+    }
+    if (!readable || nodeCount != get<uint16_t>(bytes, 0x18)) { if(missing < 8)std::fprintf(stderr,"retained frame%llu command/clip lineage gap nodes%u/%u\n",(unsigned long long)pre.frame,nodeCount,get<uint16_t>(bytes,0x18));++missing;continue; }
+    alignas(16) std::array<uint8_t, 0x4000> nativeCommands;
+    std::memcpy(nativeCommands.data(), bytes, nativeCommands.size());
+    put(nativeCommands.data(), 8, uint64_t(nativeCommands.data() + stackOffset));
+    put(nativeCommands.data(), 0x10, uint64_t(nativeCommands.data() + dataOffset));
+    alignas(16) std::array<uint8_t, 0x470> runtime;
+    std::memcpy(runtime.data(), rt->data.data(), runtime.size());
+    std::array<uint8_t, 0x40> nativeSlot;
+    std::memcpy(nativeSlot.data(), slot->data.data(), nativeSlot.size());
+    put(runtime.data(), 0x50, uint64_t(nativeSlot.data())); put(runtime.data(), 0x408, uint64_t(nativeCommands.data()));
+    const auto initialInstances = capturedInstances;
+    const float dt = input.xmm_f(1);
+    const auto result = advance(runtime.data(), dt, uint16_t(input.r8));
+    k.eq_u32(result == nativeCommands.data(), 1, "recorded retained native return", pre.frame);
+    SyncRecord portRecord; std::memcpy(&portRecord, slot->data.data() + 0x1c, sizeof portRecord);
+    struct { uint64_t ended = 0, settled = 0; } masks;
+    for (uint32_t j = 0; j != slot->data[1]; ++j) {
+      const uint32_t handle = get<uint32_t>(slot->data.data(), 4 + 4 * j);
+      auto port = initialInstances.at(handle);
+      if (get<uint32_t>(port.data(), 4) & kActive) {
+        Instance clock{};
+        clock.flags = get<uint32_t>(port.data(), 4); clock.stepPhase = get<float>(port.data(), 0x3ec);
+        clock.prevPhase = get<float>(port.data(), 0x3f0); clock.phase = get<float>(port.data(), 0x3f4);
+        clock.loops = get<uint16_t>(port.data(), 0x3fc); clock.prevLoops = get<uint16_t>(port.data(), 0x3fe);
+        clock.duration = get<float>(port.data(), 0x400); clock.rate = get<float>(port.data(), 0x404);
+        AdvancePhase(clock, dt, clock.duration); packClock(port.data(), clock);
+        commands.Advance(get<uint16_t>(port.data(), 0x3cc), float(sf(dt) * sf(clock.rate)), portRecord);
+        std::memcpy(port.data() + 0x3d0, &portRecord, sizeof portRecord);
+      }
+      const auto flags = get<uint32_t>(port.data(), 4);
+      if ((flags & (kActive | kLoop | kEnded)) == (kActive | kEnded)) {
+        const uint64_t bit = uint64_t(1) << (port[0x1e] & 63);
+        masks.ended |= bit;
+        if (!(flags & (kBlendIn | kBlendOut))) masks.settled |= bit;
+      }
+      k.eq_bytes(port, capturedInstances.at(handle), "recorded retained whole instance", pre.frame);
+    }
+    commands.ResumeRetained();
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&masks), sizeof masks}, {runtime.data() + 0x38, sizeof masks},
+               "recorded retained completion masks", pre.frame);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&portRecord), sizeof portRecord},
+               {nativeSlot.data() + 0x1c, sizeof portRecord}, "recorded retained slot phase", pre.frame);
+    // The native stack bytes are not captured or read on this path; only the captured header/tree are claimed.
+    put(nativeCommands.data(), 8, uint64_t(bytes + stackOffset)); put(nativeCommands.data(), 0x10, uint64_t(bytes + dataOffset));
+    k.eq_bytes({bytes, 0x40}, {nativeCommands.data(), 0x40}, "recorded retained header", pre.frame);
+    k.eq_bytes({bytes + dataOffset, tree->data.size()}, {nativeCommands.data() + dataOffset, tree->data.size()},
+               "recorded retained command bytes", pre.frame);
+    ++cases;
+  }
+  for (const auto& [tid, stack] : parents) missing += stack.size();
+  std::printf("recorded retained changed-binding inputs missing %llu\n", (unsigned long long)changedBindings);
+  k.eq_u32(cases != 0, 1, "actual retained path coverage", 0);
+  k.eq_u32(missing, 0, "actual retained input coverage gaps", 0);
+  std::printf("%s: recorded retained %llu calls/%llu referenced clip leaves/%llu full calls outside scope/%llu gaps\n",
+              session, (unsigned long long)cases, (unsigned long long)clipLeaves,
+              (unsigned long long)full, (unsigned long long)missing);
+}
+
 void clipSync(ts::Oracle& o, ts::Checker& k, const char* dir) {
   const auto record = o.fn<MSABI void (*)(SyncRecord*, const void*, float)>(0x28b8830);
   const auto search = o.fn<MSABI bool (*)(float*, const void*, const SyncRecord*, bool, float)>(0x28b9c30);
@@ -572,9 +756,14 @@ void rejectedRequests(ts::Oracle& o, ts::Checker& k) {
 }
 }
 int main(int argc, char** argv) {
-  if (argc != 2) { std::fprintf(stderr, "usage: graph_query_oracle <graph dir>\n"); return 2; }
+  if (argc != 2 && (argc < 4 || std::string(argv[2]) != "--retained")) { std::fprintf(stderr, "usage: graph_query_oracle <graph dir> [--retained session...]\n"); return 2; }
   auto& o = ts::Oracle::get();
   ts::Checker k{"graph_query_oracle"};
+  if (argc > 2) {
+    ts::set_game_mxcsr();
+    for (int j = 3; j != argc; ++j) recordedRetained(o, k, argv[1], argv[j]);
+    return k.report();
+  }
   clock(o, k);
   ts::set_game_mxcsr();
   clipSync(o, k, argv[1]);
