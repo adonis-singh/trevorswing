@@ -1010,3 +1010,25 @@ manager state, not captured1dc1f50 reaction POST results or boot initialization.
 Evidence contact-manager-snapshots-shared/{native.log,portable.log,build.json,
 recording.json,expected.json,summary.json}. Default6-test reaction proof is
 retained separately on9a1b4ee690; no further default replay was requested.
+
+### 2026-10-04 05:28 — retained contact-manager maintenance
+
+Full native1dbbff0 has327 original instructions and17 required call sites;
+it was absent from all retained trees. The existing slice API now exposes
+its300-slot reclamation loop,32 model histories,32 owner histories and source
+parameter updates. Original stack, raw log/sqrt/math operations and native
+source/FX interfaces remain intact. Complete boot a4b5b0/132ff90/a9cc10/
+1fabcc0 helpers remain required, no copies. The original field graph includes
+4f1c920 source banks,4f1c8fc stride, native source62 bank/80 child index and
+83d0 bank size; world factories must supply actual initialized state.
+
+Oracle adds20k two-frame managers with retained slot/history bitmaps, null
+resources/owners, four live-reference fields that inhibit recycling, dirty
+manager bytes, clock wrap/age, native velocity NaN/Inf/subnormal/zero bits and
+three source banks/four child rows. Required heap/FX/math/virtual providers
+are controlled only for caller comparison. Positive reclamation/model-clear/
+source-create/release/update/owner-expiry coverage is required. Native and
+portable syntax PASS; full shared comparison pending,33 slice roots ported/
+32 checked. Narrow selected-root regeneration preserves existing bodies.
+Service audit contact-response/maintenance-services.json. No runtime seeds
+or player ragdoll choice.

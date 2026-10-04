@@ -133,6 +133,7 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // Native pool/entity/registry/handle services remain mandatory; no source body is fabricated.
 // 1dbfa30 retains native two-owner contact reactions, material limits, history and event payloads.
 // Initialized material state and remaining FX/threshold/virtual services are required.
+// 1dbbff0 reclaims contact slots and advances model/owner histories; source/FX/math services required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
 // 1db9580 resets the constructed contact manager's300-slot pool and resolves its

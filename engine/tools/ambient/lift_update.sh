@@ -46,7 +46,7 @@ python3 engine/tools/lift.py 1049720 liftedPhysicsFrame '->void' --follow --open
   --call '241a624=g[0]=frameHost->call(g[4]-8,G(0x241a624),g[1]);' \
   > engine/src/physics/simulator/frame.inc
 # Entity passes keep their own control flow and native stack; all called systems retain full CPU effects.
-python3 - <<'PY'
+python3 - "$@" <<'PY'
 import importlib.util,sys,subprocess
 from pathlib import Path
 sys.path.insert(0,'gta-re')
@@ -92,7 +92,9 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
                           (0x966a80,'liftedContactReactionPredicate','rcx:ptr,rdx:u32,r8:u32,r9:u32->al','contact_reaction_predicate.inc'),
                           (0x1dc1d10,'liftedContactSourceBinding','rcx:ptr,rdx:u32->void','contact_source_binding.inc'),
                           (0x1dbc870,'liftedContactSourceLifetime','rcx:ptr,rdx:ptr,r8:ptr,r9:u32->rax','contact_source_lifetime.inc'),
-                          (0x1dbfa30,'liftedContactReactions','rcx:ptr,rdx:ptr,r8:u32->al','contact_reactions.inc')]:
+                          (0x1dbfa30,'liftedContactReactions','rcx:ptr,rdx:ptr,r8:u32->al','contact_reactions.inc'),
+                          (0x1dbbff0,'liftedContactMaintenance','rcx:ptr->void','contact_maintenance.inc')]:
+    if len(sys.argv)>1 and f'{rva:x}' not in sys.argv[1:]:continue
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
     # Native resource-format helpers retain these caller .rdata pointers in their CPU inputs.
