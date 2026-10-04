@@ -1,5 +1,6 @@
 #include "msm2/installed_image.h"
 #include <array>
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -23,12 +24,17 @@ InstalledImage::InstalledImage(const std::string& dir):file_(dir+"/Spider-Man2.e
     const uint16_t count=Read<uint16_t>(head.data()+6),optional=Read<uint16_t>(head.data()+20);
     for(uint32_t i=0;i<count;++i) {
         std::array<uint32_t,10> s;read(uint64_t(nt)+24+optional+40*i,s.data(),40);
-        sections_.push_back({s[3],s[4],s[5]});
+        sections_.push_back({s[3],s[2],s[4],s[5]});
     }
 }
 std::vector<uint8_t> InstalledImage::bytes(uint32_t rva,uint32_t count) {
-    for(const auto& s:sections_)if(rva>=s.rva && uint64_t(rva)+count<=uint64_t(s.rva)+s.bytes) {
-        std::vector<uint8_t> data(count);read(uint64_t(s.offset)+rva-s.rva,data.data(),count);return data;
+    for(const auto& s:sections_)if(rva>=s.rva && uint64_t(rva)+count<=uint64_t(s.rva)+s.virtualBytes) {
+        // PE loader semantics: the declared section tail has no file bytes and
+        // is zero-filled. Cold static ClassInfo storage lives in this tail.
+        std::vector<uint8_t> data(count);
+        const uint32_t offset=rva-s.rva;
+        if(offset<s.rawBytes)read(uint64_t(s.offset)+offset,data.data(),std::min(count,s.rawBytes-offset));
+        return data;
     }
     throw std::runtime_error("MSM2 installed data: table absent from installed PE sections");
 }

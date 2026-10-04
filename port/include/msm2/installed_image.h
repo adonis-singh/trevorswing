@@ -15,7 +15,7 @@ public:
 private:
     void read(uint64_t offset,void* out,size_t bytes);
     std::ifstream file_;
-    struct Section {uint32_t rva,bytes,offset;};
+    struct Section {uint32_t rva,virtualBytes,rawBytes,offset;};
     std::vector<Section> sections_;
     uint64_t imageBase_=0;
 };
