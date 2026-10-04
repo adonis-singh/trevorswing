@@ -2132,3 +2132,56 @@ Desktop22c7 proof/docs6c0a remains delivered to Ambient; driving/task/seat WIP a
 all finished proofs remain preserved, with no extra query family or capture.
 
 22:31 consumer confirmation (lead6bf557): actual fifth Engine container → module TLS/main → normal Scratch → 29-class registry passes 4 shared checks/new97 comparisons0. Peter/Miles Game each1160 rows rc0/playing1160 and13 motion/state columns unchanged; actual loaded Actor/Place remains open. Returned narrow settings/source hunks to lead; no further driving query expansion or unchanged proof rerun.
+
+## 2026-10-04 23:32 — actual AssetHeap backing for the Actor load consumer
+
+Lead22:33 observed pending→loaded Actor/Place needs nonzero asset allocation/free.
+Lead22:48/51 transferred the selected2af4356..441b startup stage and Msm2Heap mode4
+CPU adapters; Character owns the physical PlatformHeap backend and its Wine OS
+contract. Msm2ActorHeaps::initializeAssets reads the actual AssetHeap selector at
+allocator.b+0xc0, native budget and percentages0 then100, borrowing Dynamic tracking.
+Authored mode0/flags4660/budget1623195648 resolves through the existing limited
+policy to backend4. No selected mode/budget or copied captured heap state. Native
+mode4 snapshot/range remains0..0; runtime does not invent an arena range.
+
+Owned typed private-heap services port eight complete mode4 wrappers and retain
+raw flags, null/error returns, ignored alignment, actual host page size and
+Snapshot+3c untouched padding. Missing providers still stop explicitly. Actual
+PlatformHeap supplies opaque handles/backing/lifetime; no physical source copied.
+ActorHeaps exposes allocateAsset/releaseAsset/assetAllocationSize and destroys
+Small→Large→Dynamic while borrowed tracking/pool remain live. Lead retains manager,
+loader, Place and Game ownership; Renderer/Physics supply the GPU allocation pair.
+
+Sourcef057c8957 published17a3890f0; guard-only correction2be41650a published
+fba9355ae8caa2224b71cde2e72d9457c848123e. Linux/Windows headcheck and8/8 relevant
+shared CTests pass3.25s. msm2_asset_heaps_test retains the original197B selected
+stage and17 helper bodies, comparing independent real OS private heaps:288
+whole-state/range/size/payload checks/1195555 bytes0,6 direct Small+6 selected Large
+allocations and frees,2 OS sections/36 paired locks. Component/DDL/Scratch boundaries
+are explicit in this selected-stage oracle and retain separate integrated proofs;
+this is not a comparison of the entire2af3fa0 root. msm2_private_heap_test keeps
+8 original wrappers/20k inputs/400009 state/order/result/padding checks0, including
+5000 null creates/6667 null allocations/2500 raw size errors. Those OS responses
+are controlled; the physical contract and real prefix test above are separate.
+
+Retained msm2_heap_test14631 checks0 includes32 original constructor/init/teardown,
+2048 allocation/free and224 reallocation operations. msm2_actor_heaps_test preserves
+230 checks/16954713600 bytes0,10 pool/6 TLSF allocations. SettingsHost, Resources,
+ComponentRegistry and Scratch checks all pass on the same source-matching pin.
+First shared17a3890f0 passed7/8: an old negative guard incorrectly expected newly
+ported Reserve3131530 to throw. Only that probe changed to actual unported mode2
+callback312f0d0; prior inputs/RNG/numerical comparisons unchanged. Failed logs/pin/
+hashes retained in asset-heaps/shared/failed-17a3890f0. First dev HeapCreate failure
+also retained; corrected TLSF-only fixture assumptions did not change runtime
+policy or authored input. No widened tolerance or hidden numeric failure.
+
+Lead931c then consumes actual Asset/private heaps after normal Scratch, owns the
+shared GraphicsDevice before Resources and removes its cold heap copies. Peter
+and Miles each1160 rows/rc0/playing1160 with13 motion/state columns unchanged.
+Lead's eight-PNG sheet actor-asset-device/game/sheet.jpg was viewed by that owner:
+stand→charge crouch→high jump→land/stand, draw10/13/source gates and Vulkan clean.
+This remains diagnostic: actual loaded Actor/Place, live driving/IK and Feel
+acceptance are open. Sole shared watcher finished0, no own jobs/locks/private
+wholebuild. Final logs/pin/hashes/complete.json and runtime API handoff are under
+data/scratch/vehicle-runtime/asset-heaps. Driving/task/seat WIP remains preserved;
+next task requires a concrete observed session failure or narrow lead transfer.

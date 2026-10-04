@@ -4,6 +4,23 @@ Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when G
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
+## 2026-10-04 23:32 — vehicle-runtime actual AssetHeap backing
+
+Lead's reached pending→loaded Actor load needs real AssetHeap allocation/free.
+Authored2af4356..441b startup+mode4 adapters published17a3890f0; guard correction
+fba9355ae Linux/Windows+8/8 shared CTestsPASS3.25s. Original selected stage+17
+helpers:288 state/range/size/payload checks/1195555 bytes0 on independent real OS
+heaps,6 Small+6 Large alloc/free. Eight original mode4 wrappers20k/4000090 with
+controlled OS responses; retained heap146310 and Dynamic230/16.95GB0 unchanged.
+Actual installed mode0→4/flags4660/budget1623195648 and zero native range preserved;
+Character's physical PlatformHeap reused. First7/8 stale negative guard failure
+saved; only unported-callback probe changed, numeric inputs/checks unchanged.
+Lead931c consumes backing after Scratch/sharedDevice; Peter/Miles1160 rows each
+rc0/playing1160/13 motion columns0diff. Lead viewed eight-PNG sheet: stand→charge
+crouch→high jump→land/stand, Vulkan clean. Actual loaded Actor/Place, driving/IK
+and Feel remain open. Evidence asset-heaps/shared/{ctest.log,complete.json}, lead
+actor-asset-device/game/sheet.jpg and docs/log/vehicle-runtime.md.
+
 ## 2026-10-04 22:25 — vehicle-runtime authored Engine/Scratch settings input
 
 Observed normalScratch2af3fa0 needs Engine.ScratchSize/Persistent; the prior host
