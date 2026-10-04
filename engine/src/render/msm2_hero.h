@@ -38,6 +38,17 @@ std::array<uint32_t,152> msm2ShadowViewport(std::array<uint32_t,152> viewport,
 // SkinSSSCBuffer setup 2ab739f..2ab740f: reciprocal mask dimensions, half reciprocal camera projection.
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> viewToScreen);
 
+// Fur batch 2b08850: b4/b2 numeric writes and VS/count selection. The first0x24
+// bytes are the placed authored nine words; +24/+28 are actual runtime wind controls.
+struct Msm2FurGpu {
+    std::array<uint32_t,8> model{},material{};
+    int64_t instances=0;
+    bool windShader=false;
+};
+// Preserves b2's final eight bytes, which the native writer does not initialize.
+void msm2FurGpu(Msm2FurGpu& output,std::span<const uint8_t> placedFur,float drawLayers,
+               uint32_t drawLengthBits,float viewWindScale);
+
 // Global noise t107, skin profiles t88 and default BRDF t63. The textures come from installed assets;
 // TextureDefaultsInit 0x2d9f630 assembles BRDF layers from installed PE data. No graphics API dependency.
 struct Msm2LightingLookups {

@@ -1041,9 +1041,9 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       const VkBuffer indices = d->residentIndices ? d->residentIndices->buffer :
                                  bound.HostBuffer(d->indices->data(), d->indices->size() * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
       vkCmdBindIndexBuffer(cb, indices, 0, VK_INDEX_TYPE_UINT16);
-      vkCmdDrawIndexed(cb, uint32_t(d->indices->size()), 1, 0, 0, 0);
+      vkCmdDrawIndexed(cb, uint32_t(d->indices->size()), d->instances, 0, 0, d->firstInstance);
     } else {
-      vkCmdDraw(cb, d->vertices, 1, 0, 0);
+      vkCmdDraw(cb, d->vertices, d->instances, 0, d->firstInstance);
     }
     vkCmdEndRendering(cb);
     if (d->depth) {

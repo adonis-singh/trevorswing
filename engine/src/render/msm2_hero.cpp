@@ -66,6 +66,19 @@ std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<fl
             std::bit_cast<uint32_t>(simd::div_ss(.5f,projection[0])),
             std::bit_cast<uint32_t>(simd::div_ss(.5f,projection[1]))};
 }
+void msm2FurGpu(Msm2FurGpu& out,std::span<const uint8_t> fur,float layers,uint32_t length,float windScale) {
+    if(fur.size()<0x2c)throw std::invalid_argument("native fur requires placed parameters and wind controls");
+    const auto word=[&](size_t offset) {uint32_t value;std::memcpy(&value,fur.data()+offset,4);return value;};
+    const float strength=std::bit_cast<float>(word(0x24));
+    const auto clamp=[](float value) {return msm2::fmin_sse(msm2::fmax_sse(value,0.f),1.f);};
+    out.model={word(0x10),std::bit_cast<uint32_t>(simd::div_ss(1.f,layers)),length,
+               std::bit_cast<uint32_t>(clamp(simd::mul_ss(strength,windScale))),
+               std::bit_cast<uint32_t>(clamp(std::bit_cast<float>(word(0x28)))),0,0,0};
+    constexpr size_t fields[]{0xc,8,0x14,0x18,0x1c,0x20};
+    for(size_t i=0;i<std::size(fields);++i)out.material[i]=word(fields[i]);
+    out.instances=simd::cvttss_si64(simd::set_ss(layers));
+    out.windShader=!(strength<=0.f); // native VCOMISS(0,strength)/CMOVB also selects wind for unordered
+}
 namespace {
 
 // Fixed game-owned tables used by native render setup. Read only the requested PE section bytes; no PE code

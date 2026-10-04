@@ -68,7 +68,7 @@ void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& outp
             const VkRect2D regions[]={{{3,2},{121,91}},{{7,99},{113,91}},{{11,196},{105,91}},{{29,51},{67,173}}};
             draw.region=regions[pass];draw.fs=pass==3?&fs:nullptr;
             const float vertexDepth=.125f*float(pass+1),fragmentDepth=.75f;
-            Programs::Resources r;r.pushConstants={std::bit_cast<uint32_t>(vertexDepth),std::bit_cast<uint32_t>(fragmentDepth)};
+            Programs::Resources r;r.pushConstants={std::bit_cast<uint32_t>(vertexDepth),std::bit_cast<uint32_t>(fragmentDepth),0};
             gpu.draw(draw,r);
             const float value=draw.fs?fragmentDepth:vertexDepth;
             const auto& region=*draw.region;
@@ -105,7 +105,7 @@ void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& outp
     for(size_t step=0;step<factors.size();++step) {
         draw.depthBias=factors[step]?std::optional<std::array<float,2>>{{factors[step],0}}:std::nullopt;
         gpu.clearTargets(*atlas);
-        Programs::Resources r;r.pushConstants={std::bit_cast<uint32_t>(.25f),0};gpu.draw(draw,r);
+        Programs::Resources r;r.pushConstants={std::bit_cast<uint32_t>(.25f),0,0};gpu.draw(draw,r);
         std::vector<uint32_t> actual;gpu.readTargets(*atlas,{},actual);
         if(!std::all_of(actual.begin(),actual.end(),[&](uint32_t z){return z==actual[0];}))
             throw std::runtime_error("constant atlas triangle acquired nonuniform hardware bias");
@@ -119,6 +119,30 @@ void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& outp
     std::printf("Borrowed depth atlas: %llu exact pixel checks/0, %llu guards, warm pipeline builds0; 6 external GPU frames, nullable fragment stage distinct\n",
                 (unsigned long long)checks,(unsigned long long)guards);
     std::printf("Actual D32 hardware bias: %.9g / %.9g / %.9g, %llu uniform/restored pixel checks, increasing and restored state PASS\n",biasDepth[0],biasDepth[1],biasDepth[2],(unsigned long long)biasChecks);
+    draw.depthBias.reset();draw.region=VkRect2D{{7,11},{W-15,H-23}};
+    std::vector<uint16_t> indices{0,1,2};auto residentIndices=gpu.createBuffer(std::array<uint32_t,2>{0x10000,2});
+    uint64_t instanceChecks=0;const auto builds=gpu.stats().pipelineBuilds;
+    for(uint32_t frame=0;frame<12;++frame) {
+        draw.instances=frame%4;draw.firstInstance=frame%3;draw.reversedDepth=frame%2;
+        draw.indices=frame%3?&indices:nullptr;draw.residentIndices=frame%3==2?residentIndices.get():nullptr;
+        const float far=draw.reversedDepth?0.f:1.f;gpu.clearTargets(*atlas,true,far);
+        Programs::Resources r;r.pushConstants={std::bit_cast<uint32_t>(.125f),0,std::bit_cast<uint32_t>(.125f)};
+        gpu.draw(draw,r);std::vector<uint32_t> actual;gpu.readTargets(*atlas,{},actual);
+        std::vector<uint32_t> expected(W*H,std::bit_cast<uint32_t>(far));
+        const auto& region=*draw.region;
+        for(uint32_t i=0;i<draw.instances;++i) {
+            const float sample=.125f+.125f*float(draw.firstInstance+i);
+            for(uint32_t y=uint32_t(region.offset.y);y<uint32_t(region.offset.y)+region.extent.height;++y)
+                for(uint32_t x=uint32_t(region.offset.x);x<uint32_t(region.offset.x)+region.extent.width;++x) {
+                    auto& z=expected[y*W+x];const float old=std::bit_cast<float>(z);
+                    z=std::bit_cast<uint32_t>(draw.reversedDepth?std::max(old,sample):std::min(old,sample));
+                }
+        }
+        if(actual!=expected)throw std::runtime_error("actual indexed/nonindexed instance ID/count/base differs");
+        instanceChecks+=actual.size();
+        if(frame>=2&&gpu.stats().pipelineBuilds!=builds)throw std::runtime_error("instance count/base/index source rebuilt pipeline");
+    }
+    std::printf("Actual instance draw:12 indexed/resident/nonindexed/count0..3/base0..2/reverse frames/%llu independent depth words0, pipeline reuse PASS\n",(unsigned long long)instanceChecks);
 }
 }
 int main(int argc,char** argv) {

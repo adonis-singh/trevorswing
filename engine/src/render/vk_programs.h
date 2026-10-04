@@ -140,6 +140,7 @@ class Programs {
     std::optional<VkRect2D> region; // viewport/scissor within the full attachment; dynamic pipeline state
     std::optional<std::array<float,2>> depthBias; // constant and slope factors, supplied by the atlas owner
     bool inclusiveDepth = false;
+    uint32_t instances = 1,firstInstance = 0; // native fur shells use SV_InstanceID
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs
