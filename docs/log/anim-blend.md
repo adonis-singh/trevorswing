@@ -2177,3 +2177,33 @@ and Actor pool/storage regressions pass. Evidence bitmap/{lifecycle-*,complete-*
 and exact published CTest LastTest.log. Actual Actor/backing/component producer,
 retained graph input gaps and Miles6eb97095 emission remain required; no live
 Actor, whole-graph or Feel promotion.
+
+### 2026-10-04 11:54 — Native bitmap backing initialization and cloth controls
+
+Init312b720 partitions actual caller-owned contiguous backing into top/middle/
+leaf arrays, publishes capacity/count/highest/peak, then runs three ordered
+zero fills. Nonpositive capacity or null backing clears the native header;
+no allocation/default extent is invented. API is bitmap::Init(header,capacity,
+backing). Lead owns actual2960ce0 resource storage and28a7220 parent composition.
+Cloth Rig now uses this initializer instead of manually constructing four
+bitmap headers around its existing64-slot backing.
+
+Native Init starts highest=-1, exposing Rig's manual gravity tracking (leaf/
+count/peak only). Replaced it with Set/Clear(record+c2), exactly as2bdf650 and
+2bdf5a0 call them. Clearing retains the native flag2 gate; joint setter keeps
+flag/joint/8-byte+4-byte source write order. Removed old direct bitmap writes.
+Gravity-cycle reference now executes the unpatched original joint/world
+setters, bitmap helpers and simulation update; owned-system availability and
+existing single-record map remain controlled required services. Reference no
+longer shares Rig::setGravity with the tested side.
+
+Shared83e5a26b5 initializer Linux/Windows+9/9PASS; finala9d50f6d5 Linux/all-targets+
+Windows plugin+9/9PASS24.27s. Each native/portable bitmap oracle adds47275
+initializer roots/2731 invalid inputs/17272 actual Init→Allocate→Set→Clear→Reset
+chains/10000 header-backing aliases;435449 new/3900501 total state/output/result
+checks0. All prior allocation/lifetime/enumeration inputs and counters remain.
+Strengthened300-frame native joint/world gravity cycles16058400 floats0;
+two3600-frame YoungPeter task lifetimes321120000 floats0,teardown baseline
+and other Actor/cloth checks pass. Evidence bitmap/{init-*,gravity-*} plus exact
+published CTest LastTest.log. Actual Actor/components/owned backing providers
+remain required; no wholegraph,live Actor or Feel claim.

@@ -3461,6 +3461,14 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+2026-10-04 11:54 — anim-blend: bitmapInit312b720+clothnative gravitytracking
+a9d50f6d5 Linux/Windows+9/9PASS24.27s;nativeportable each47275Init roots/17272
+actual Init-lifetime chains/10000 backingaliases,435449new/3900501total checks0.
+Rig manual header/bitmap writes removed;native joint/world reference setters
+compose original bitmap/simulation300frames16058400floats0. Existing3600frame
+tasklifetimes321.12M0+Actor/cloth checks pass. Actualbacking/resources/components
+remain mandatory,no live/wholegraph/Feel. Evidence bitmap/gravity-*.
+
 2026-10-04 11:40 — anim-blend: completecommon bitmap Set/Clear/Reset/List
 762b30602 Linux/Windows+9/9PASS24.45s;nativeportable each3465052 whole-state/
 output/result checks0,141500 releases/139508 backward scans/410545415 entries/
