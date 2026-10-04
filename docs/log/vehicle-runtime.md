@@ -1643,3 +1643,21 @@ model-predicates/{native-source.json,before-bodies.json,body-audit.json,
 native.log,portable.log,native-initial.log,portable-initial.log,dev-verdict.json}.
 Actualmetadata/frame/vehicle/player creators,seats/IK/Game andrecordedlifecycle
 gaps remainopen;no fullDRIVING1/runtime/Feel verification.
+
+2026-10-04 16:35 — canonical62 shared COMPLETE
+
+Published fdebee66b, frozen shared37925a9b0062b326253c9b7b16f76d4f29823332.
+All18 modes66.5M comparisons0 and5/5 focusedCTests5.85s; fullheld45
+port-native comparisons0 plus225 engine checks0,31 source hashes exact.
+New model branch/alias/nullable coverage counts equaldevelopment log.
+Sourcepredicate/body/API claim is complete for these controlled inputs;
+actual metadata/table/residency/frame/vehicle creators remainrequired.
+
+First scratchrunner failed126 after state output because editing the running
+Bash script shifted its read offset. Preserved state-runner-failed.log and
+runner-failed.exit; production/numerical code unchanged. Resumed onlystate
+and the remaining45 replays on the same frozenpin;17 completedmodes/five
+CTests not rerun. Sharedverdict.json/aggregate.log/source checks COMPLETE.
+Samepin16-route eight-hook direct/actualboot physics replay is stillrunning.
+Original-recorded6206 baseline failures remain separate; no fullrecord/live
+vehicle/DRIVING1/Feel claim.

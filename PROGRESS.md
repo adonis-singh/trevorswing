@@ -3810,3 +3810,11 @@ lock callbacks/78000 whole CPU-stack-TLS-state-order checks0. Earlier
 26d694ea1 all40+45held/225engine0/45SHAexact retained separately; runtime
 producer173 instructions unchanged. Actual allocator/backing/resource/
 startup/Game required;no live/Feel. registry-bank-lock-order-shared.
+
+2026-10-04 16:35 — vehicle-runtime: canonical model lookup13662f0 and
+predicatesde87f0/df5670 publishedfdebee66b, shared37925a9b Linux/Windows+
+5/5PASS5.85s. New100k original roots/6.8M wholeCPU/stack/metadata0; all18
+modes66.5M0,full45held/225engine0,31SHAexact. Three matchingpartial copies
+retired; actualmetadata/vehicle/frame creators and seats/IK/Game required.
+Samepin16physics routes ongoing,original-recorded failures remain separate.
+Evidence construction/model-predicates/shared; no live driving/Feel.
