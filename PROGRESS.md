@@ -2994,3 +2994,9 @@ bootreturn claim. Evidence boot/mouse-msg-shared.log; previousbackend12frame
 sheet viewed withallpaintframes:colours/whiteUI thenblack/solidbrushes,nocharacter.
 
 2026-10-04 08:47 — world-population: actualmodel getters+installedvtable queryclosure d234169a4 Linux/Windows+53/53PASS36.39s,direct+boot getters each300k/900k0/query+actualparent each100k/400k0;159722 actualmodelcalls,zero controlledanswers. Native17/8/8B +D0B installedtable intact/all2115 f038bodies unchanged.129CPU/all43Slice routes;actualfield producers/modelresidency/boot/creation remainrequired,no live/Feel. Evidence component-model-shared-suite.log;docs/log/world-population.md.
+2026-10-04 09:04 — lead: embedded Settings caller322e066..ea shared4ab7f77dd
+Linux/Windows+nativeportable2/2PASS46.70s;201 caller slices/18.35M decoded
+text+key bytes/profile/flags/service order0,21.054M combined0/path. Original
+slice shadow-frame fault fixed in fixture only; actual decoder/bootstrap
+unchanged. Native source37329f supplies installed profile; parser/SystemInit/
+Actor providers still required. settings-embedded-bootstrap;no live/Feel.

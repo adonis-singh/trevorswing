@@ -1707,3 +1707,26 @@ array/flags/completion/ordered services0. Combined21,052,117 native/21,052,389
 portable comparisons0. Logs settings-module-bootstrap and shared LastTest.log.
 Native Settings initialization/LoadBuffer and actual Actor resources/component
 startup still require concrete providers; no Game/live/Feel promotion.
+
+
+2026-10-04 09:04 — Native embedded Settings caller
+
+b1746d2ff composes322e066..322e0ea via BootstrapEmbedded: original mutable
+91265-byte decode and32-byte key, then actual30f7ef0 with game/installed profile.
+The sole322dfa0 caller37329f supplies the installed i30 label52f48e8; this is
+source-derived input, not a chosen ActorMax/profile. Required module/system/
+parser services remain explicit; whole322dfa0/372ef0 startup is not claimed.
+
+Initial Linux/Windows build passed; both original oracle variants faulted. GDB
+RIPa03e771 equaled the decoder end pointer saved by30f7ef0 into caller shadow
+[rsp]. My artificial CALL into the middle slice placed its return there.
+Fixture-only4ab7f77dd uses an aligned native shadow frame and JMP entry/exit,
+patching only the return boundary. Decoder and bootstrap bodies unchanged.
+Failed logs and GDB retained under settings-embedded-bootstrap/diagnostic.
+
+Final shared4ab7f77dde061d025df486c906a4ebac3b07b524 Linux/Windows and native/
+portable2/2PASS46.70s. Each201 caller slices/18,350,697 text+key bytes/whole
+profile table/flags/ordered required services0; combined21,053,926 comparisons
+0 in both variants. Actual Settings parsing/type registration/resource/Actor
+startup remains open; no Game/live/Feel claim. Evidence recheck/checks.log and
+shared LastTest.log.
