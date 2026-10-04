@@ -2145,3 +2145,35 @@ shared-tests.log}, exact CTest LastTest.log under the published SHA.
 Actor bitmap API is ready for the lead. Actual Actor resource/pool/component
 producer, graph binding PRE gaps and Miles6eb97095 emission remain required;
 no whole-graph or live Actor/Feel claim.
+
+### 2026-10-04 11:40 — Complete common bitmap lifetime and enumeration
+
+Set312b110, Clear312b540, Reset312b810 and List312b1a0 now share the same
+bitmap module. Set of an occupied slot still succeeds without counter writes.
+Clear checks the native highest index (not capacity), updates summaries only
+for formerly full words and scans backwards only after clearing the highest.
+Reset holds signed capacity across three ordered zero fills, resets count/highest
+and preserves peak. List holds highest/source pointer and each current word,
+observes later words after output writes and deliberately truncates indices to
+u16 without consulting capacity/count. Array/storage lifetimes remain borrowed.
+
+The normal cloth generator now calls the common API for all six bitmap bodies;
+none remain in hcl.inc. Complete regeneration audit:388→382 functions,377
+unrelated bodies byte-exact; only five original cloth callers change. No program
+constants or captured trace inputs changed. Allocation and Set share one ordered
+occupancy/counter publication body. Lead retains Actor parent integration.
+
+Sharedd4bc1f22e Linux/Windows+9/9PASS19.54s for lifetime; final762b30602
+Linux/all-targets+Windows plugin+same9/9PASS24.45s adds original enumeration.
+Native and portable each preserve the original40004 allocation chains/1549052
+checks0, then248000 Set/233500 Clear/72500 Reset calls with141500 releases,
+139508 backward scans and10000 reset aliases add1862000 checks0. List16000
+roots emits410545415 u16 entries (325015506 above65535),10000 output/source
+aliases add54000 checks0. Combined each3465052 whole-state/output/result
+comparisons0; original parents/helpers unpatched and native reset uses installed
+Wine UCRT memset. Source/operator contexts and complete old counters retained.
+Cloth creation/teardown,3600-frame YoungPeter task lifetime,gravity,finish-load
+and Actor pool/storage regressions pass. Evidence bitmap/{lifecycle-*,complete-*}
+and exact published CTest LastTest.log. Actual Actor/backing/component producer,
+retained graph input gaps and Miles6eb97095 emission remain required; no live
+Actor, whole-graph or Feel promotion.

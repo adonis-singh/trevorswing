@@ -3450,6 +3450,14 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+2026-10-04 11:40 — anim-blend: completecommon bitmap Set/Clear/Reset/List
+762b30602 Linux/Windows+9/9PASS24.45s;nativeportable each3465052 whole-state/
+output/result checks0,141500 releases/139508 backward scans/410545415 entries/
+325015506 u16 wraps/10000 output aliases. Normal cloth regeneration removes
+all6 duplicated bitmap bodies,377 others exact;Actor pool/storage+cloth
+creation/lifetime/task/gravity/post-load pass. Actualbacking/Actor integration
+remain caller-owned,no live/wholegraph/Feel. Evidence bitmap/complete-*.
+
 2026-10-04 11:25 — anim-blend: shared Actor/cloth bitmap312af80/312b8b0
 36c754729 Linux/Windows+9/9PASS16.71s; nativeportable each40004 retained chains/
 1549052 whole-header/storage/result checks0,175310 allocated/164954 exhausted/
