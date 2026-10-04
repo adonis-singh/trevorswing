@@ -385,33 +385,33 @@ uint32_t BuildExternalAudioCookie(uint32_t count,std::span<const uint8_t> source
   return 1;
 }
 namespace {
-//Shared original event lookup+retention/reader-lock sequence4d5d700 and4d59e80.
-uint8_t* RetainAudioEventContext(uint8_t* registry,uint32_t event,AudioEventRegistryEnv& env) {
+//Original reader-lock/retention sequence shared by4d5d700/4d59e80(108) and4dbd1c0(268).
+uint8_t* RetainAudioRegistryContext(uint8_t* registry,uint32_t event,size_t readerOffset,AudioRegistryLockEnv& env) {
   if(!registry)throw std::invalid_argument("audio event registry has no native binding");
-  auto readers=std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(registry+0x108));
+  auto readers=std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(registry+readerOffset));
   uint32_t value=readers.load(std::memory_order_seq_cst);
   for(;;) {
     if(std::bit_cast<int32_t>(value)>=0) {
       if(readers.compare_exchange_strong(value,value+1,std::memory_order_seq_cst))break;
     } else {
-      env.EnterRegistry(registry+0x110);value=readers.load(std::memory_order_seq_cst);
+      env.EnterRegistry(registry+readerOffset+8);value=readers.load(std::memory_order_seq_cst);
       if(std::bit_cast<int32_t>(value)<0)break;
-      env.LeaveRegistry(registry+0x110);value=readers.load(std::memory_order_seq_cst);
+      env.LeaveRegistry(registry+readerOffset+8);value=readers.load(std::memory_order_seq_cst);
     }
   }
   uint8_t* eventContext=nullptr;
-  const uint32_t buckets=Get<uint32_t>(registry,0x150);
+  const uint32_t buckets=Get<uint32_t>(registry,readerOffset+0x48);
   if(buckets) {
-    eventContext=Get<uint8_t**>(registry,0x148)[event%buckets];
+    eventContext=Get<uint8_t**>(registry,readerOffset+0x40)[event%buckets];
     while(eventContext && Get<uint32_t>(eventContext,0x10)!=event)eventContext=Get<uint8_t*>(eventContext,8);
     if(eventContext)std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(eventContext+0x14)).fetch_add(1,std::memory_order_seq_cst);
   }
   value=readers.load(std::memory_order_seq_cst);
   for(;;) {
-    if(std::bit_cast<int32_t>(value)<0) {env.LeaveRegistry(registry+0x110);break;}
+    if(std::bit_cast<int32_t>(value)<0) {env.LeaveRegistry(registry+readerOffset+8);break;}
     const uint32_t next=value-1;
     if(!readers.compare_exchange_strong(value,next,std::memory_order_seq_cst))continue;
-    if(!next && Get<int32_t>(registry,0x138)>0)env.SignalRegistry(Get<const void*>(registry,0x140));
+    if(!next && Get<int32_t>(registry,readerOffset+0x30)>0)env.SignalRegistry(Get<const void*>(registry,readerOffset+0x38));
     break;
   }
   return eventContext;
@@ -421,7 +421,7 @@ uint32_t QueueAudioEvent(AudioEventPostContext& context,uint32_t event,uint64_t 
                         uint64_t callback,uint64_t user,const std::array<uint8_t,20>* external,
                         uint32_t playingScope,AudioEventPostEnv& env) {
   if(!context.commands.ready)return 0;
-  auto* eventContext=RetainAudioEventContext(context.eventRegistry,event,env);
+  auto* eventContext=RetainAudioRegistryContext(context.eventRegistry,event,0x108,env);
   if(!eventContext)return 0;
   auto record=Reserve(context.commands,1,52,env);
   Put(record,0x28,eventContext);Put(record,0x30,event);
@@ -457,7 +457,7 @@ uint32_t PostAudioEvent(AudioEventPostContext& context,uint32_t event,uint64_t k
 uint32_t QueueAudioEventAction(uint8_t*& registry,AudioCommandState& commands,uint32_t event,uint32_t action,
                               uint64_t key,uint32_t milliseconds,uint32_t curve,uint32_t playing,AudioEventRegistryEnv& env) {
   if(!commands.ready)return 102;
-  auto* eventContext=RetainAudioEventContext(registry,event,env);
+  auto* eventContext=RetainAudioRegistryContext(registry,event,0x108,env);
   if(!eventContext)return 15;
   auto record=Reserve(commands,34,40,env);
   Put(record,0x20,curve);Put(record,0x24,playing);Put(record,0xc,eventContext);Put(record,0x14,event);
@@ -609,5 +609,38 @@ void CancelAudioPlaying(AudioPlayingLifetimeContext& context,uint32_t playing,Au
     }
   }
   env.LeavePlaying(p+0x18);
+}
+void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
+                                       AudioPlayingObserverEnv& env) {
+  std::array<uint8_t,48> empty{};empty[0x18]=empty[0x20]=0xff;
+  env.RemoveSubscriptions(node.data()+0x48,node.data()+0x30,info,std::span<uint8_t,48>(empty));
+  if(!node[0x4c]&&!Get<uint32_t>(node.data(),0x58))env.ReleaseSubscriptions(node.data()+0x30);
+}
+void RemoveAudioEventObserver(uint8_t*& registry,uint32_t event,std::span<const uint8_t,48> info,
+                               AudioPlayingObserverEnv& env) {
+  auto* node=RetainAudioRegistryContext(registry,event,0x268,env);
+  if(!node)return;
+  //4e04d10 is a four-instruction leaf: active=node+58, object=null, info forwarded unchanged.
+  env.RemoveEventSubscriptions(node+0x58,nullptr,info);
+  const auto prior=std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(node+0x14)).fetch_sub(1,std::memory_order_seq_cst);
+  if(prior==1)env.DestroyObserverContext(node);
+}
+void RemoveAudioPlayingObserver(std::span<uint8_t> manager,uint64_t observer,std::span<const uint8_t,48> info,
+                                 uint8_t*& registry,AudioPlayingObserverEnv& env) {
+  const uint8_t type=uint8_t(observer>>32);
+  if(type==4) {RemoveAudioEventObserver(registry,uint32_t(observer),info,env);return;}
+  if(manager.size()<0x4a)throw std::invalid_argument("native audio observer manager guard is unbound");
+  const uint16_t guard=Get<uint16_t>(manager.data(),0x48);
+  if(std::bit_cast<int16_t>(guard)>0)return;
+  const size_t at=size_t(type)*24;
+  if(at+12>manager.size())throw std::invalid_argument("native audio observer type table is unbound");
+  Put(manager,0x48,uint16_t(guard+1));
+  const uint32_t buckets=Get<uint32_t>(manager.data(),at+8);
+  if(buckets) {
+    auto* node=Get<uint8_t**>(manager.data(),at)[uint32_t(observer)%buckets];
+    while(node&&Get<uint32_t>(node,0xc)!=uint32_t(observer))node=Get<uint8_t*>(node,0);
+    if(node)RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60>(node,0x60),info,env);
+  }
+  Put(manager,0x48,uint16_t(Get<uint16_t>(manager.data(),0x48)-1));
 }
 }  // namespace msm2::wwise

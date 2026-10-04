@@ -1793,3 +1793,43 @@ native observer routing4da3ab0/4e1d230/4dbd1c0 (complete source read), with
 actual subscription/metadata services still mandatory. Actual Actor/banks/
 registry startup/thread/normal consumer/positioned PCM remain open; no
 recorded-set verification, audible Game or Feel claim.
+
+
+## 2026-10-04 09:01 — Native playing observer removal routes
+
+Complete RemoveAudioPlayingObserver4da3ab0, entry cleanup4e1d230, event
+registry4dbd1c0 and four-instruction leaf4e04d10 now reuse one canonical
+private registry reader/retain sequence. Native Post/action use reader108;
+event observers use268, with identical relative lock/notification/table
+fields. Public lock callbacks are a narrow AudioRegistryLockEnv base; no
+Actor/asset/common reader edits. Old Post/action proofinputs are unchanged.
+
+Typed route uses byte32..39 of the actual observer ID, native signed16
+recursion guard48, plain increment/decrement including wrap and live guard
+reread after callback, then its authored24B hash table and actual node0
+chain/idc. Entry passes active=node48/deferred=node30 and the SAME native
+48B empty descriptor as fourth+fifth arguments; its six defined fields are
+checked, undefined stack padding excluded. Actual fields4c/58 after the
+subscription callback control cleanup. Type4 bypasses the typed manager AND
+recursion guard; event registry268 reader/retain, node58+null/info arguments,
+atomicref14 decrement and actual vf3 last-owner destruction are preserved.
+Registry pointer is cached across signal callbacks that change the global.
+Actual subscription4e19060, cleanup4e1c2d0 and metadata4e01dd0 providers are
+still required; no synthetic registry or subscriptions. Full child sources
+4e19060(154lines)/4e1c2d0(33) read, not ported by this change.
+
+Same command oracle150k typed/entry/event cases native+portable450001 new
+wholeheap/live-registry/ordered-service checks0 each:73409typed,52447event,
+36642cleanups,26257context destroys,9515recursive guard returns,12500locks,
+4072signals and8824input aliases. Original routers/entry/four-instruction
+leaf remain intact; only required backend/platform services controlled.
+All prior command proofs retained,12968389 combined checks0 each. Logs
+data/scratch/character-audio/playing-observer-{oracle,portable}.log. Initial
+compile found only an extraneous header brace, fixed before numeric tests.
+
+Posted-token40382db64 publisheda9ea8b448e925c94ea46f8e0b5eca9b8aa8e90e3
+Linux/Windows+audio4/4PASS44.78s,shared-playing-token.log. Next compose the
+original playing Release and observer drain with these actual routers, then
+subscription/backend prerequisites. Actual Actor/banks/registry startup/
+thread/normal consumer/positioned PCM still open; no recorded-set or audible
+Game/Feel claim.

@@ -630,6 +630,7 @@ size_t ExternalCookies(ts::Oracle& o,const std::array<uint8_t,16>& originalRelea
 std::vector<std::array<uint64_t,2>>* sourcePostTrace=nullptr;
 std::array<uint8_t,12> playingRegisterOriginal;
 std::array<uint8_t,12> playingCancelOriginal;
+std::array<uint8_t,12> playingObserverOriginal;
 bool playingComposition=false;
 bool playingTokenComposition=false;
 uint8_t* ActualPlayingManager();
@@ -1970,6 +1971,128 @@ size_t PlayingTokenPosts(ts::Oracle& o,size_t& totalChecks) {
   totalChecks+=checks;return bad;
 }
 
+struct alignas(16) ObserverHeap {
+  std::array<uint8_t,0x50> manager;
+  std::array<std::array<uint8_t,0x2c0>,2> registries;
+  std::array<std::array<uint8_t,0x80>,3> typedNodes,eventNodes;
+  std::array<std::array<uint8_t*,7>,3> typedBuckets;
+  std::array<uint8_t*,7> eventBuckets;
+  std::array<uint8_t,48> info;
+  std::array<uint8_t,16> event,guard;
+} observerHeap;
+struct ObserverEnv : AudioPlayingObserverEnv {
+  uint32_t mutation=0,enters=0;bool retry=false;size_t badBoundary=0;
+  std::vector<std::array<uint64_t,10>> calls;
+  void Log(uint32_t kind,const void* object,uint64_t a=0,uint64_t b=0,uint64_t c=0,uint64_t d=0,uint64_t e=0) {
+    calls.push_back({kind,uint64_t(object),a,b,c,d,e,
+      Hash({reinterpret_cast<const uint8_t*>(&observerHeap),sizeof observerHeap}),
+      uint64_t(ts::Oracle::get().exe.ref<uint8_t*>(0xc2e9cc8)),0});
+  }
+  void EnterRegistry(const void* critical) override {
+    badBoundary+=critical!=observerHeap.registries[0].data()+0x270;Log(0,critical);
+    if(retry&&!enters++)Store(observerHeap.registries[0].data(),0x268,uint32_t(0));
+  }
+  void LeaveRegistry(const void* critical) override {
+    badBoundary+=critical!=observerHeap.registries[0].data()+0x270;Log(1,critical);
+    if(mutation&1)Store(observerHeap.registries[0].data(),0x268,uint32_t(0));
+  }
+  void SignalRegistry(const void* event) override {
+    badBoundary+=event!=observerHeap.event.data();Log(2,event);
+    if(mutation&2)ts::Oracle::get().exe.ref<uint8_t*>(0xc2e9cc8)=observerHeap.registries[1].data();
+  }
+  void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,std::span<uint8_t,48> empty) override {
+    uint8_t* node=active-0x48;badBoundary+=deferred!=node+0x30;
+    bool bound=false;for(auto& row:observerHeap.typedNodes)bound|=row.data()+8==node;badBoundary+=!bound;
+    Log(3,node,uint64_t(info.data()),Load<uint64_t>(empty.data(),0),Load<uint32_t>(empty.data(),8),Load<uint32_t>(empty.data(),0x10),
+      uint64_t(empty[0x18])|(uint64_t(empty[0x20])<<8));badBoundary+=Load<uint64_t>(empty.data(),0x28)!=0;
+    //Required service may update the fields subsequently tested by its actual caller.
+    if(mutation&4)node[0x4c]=0;if(mutation&8)Store(node,0x58,uint32_t(0));
+    if(mutation&16)Store(observerHeap.manager.data(),0x48,uint16_t(0x8000));
+    empty[0x18]=0x31;
+  }
+  void ReleaseSubscriptions(uint8_t* deferred) override {Log(4,deferred);deferred[0x1c]^=0x52;}
+  void RemoveEventSubscriptions(uint8_t* active,uint8_t* object,std::span<const uint8_t,48> info) override {
+    auto* node=active-0x58;bool bound=false;for(auto& row:observerHeap.eventNodes)bound|=row.data()+8==node;
+    badBoundary+=!bound||object!=nullptr;Log(5,node,uint64_t(object),uint64_t(info.data()),Hash(info));
+    if(mutation&32)Store(node,0x14,uint32_t(1));if(mutation&64)Store(node,0x10,Load<uint32_t>(node,0x10)^0x317ce126u);
+  }
+  void DestroyObserverContext(uint8_t* node) override {Log(6,node);node[0x70]^=0x73;}
+} observerEnv;
+MSABI void ObserverEnter(const void* critical) {observerEnv.EnterRegistry(critical);}
+MSABI void ObserverLeave(const void* critical) {observerEnv.LeaveRegistry(critical);}
+MSABI uint32_t ObserverSignal(const void* event) {observerEnv.SignalRegistry(event);return 1;}
+MSABI bool ObserverSubscriptions(uint8_t* active,uint8_t* deferred,const uint8_t* info,uint8_t* empty,uint8_t* other) {
+  observerEnv.badBoundary+=empty!=other;
+  observerEnv.RemoveSubscriptions(active,deferred,std::span<const uint8_t,48>(info,48),std::span<uint8_t,48>(empty,48));return false;
+}
+MSABI void ObserverRelease(uint8_t* deferred) {observerEnv.ReleaseSubscriptions(deferred);}
+MSABI void ObserverEvent(uint8_t* active,uint8_t* object,const uint8_t* info) {
+  observerEnv.RemoveEventSubscriptions(active,object,std::span<const uint8_t,48>(info,48));
+}
+MSABI void ObserverDestroy(uint8_t* node) {observerEnv.DestroyObserverContext(node);}
+size_t ObserverRemovals(ts::Oracle& o,size_t& totalChecks) {
+  //Original typed/event routers, entry cleanup and leaf argument forwarding remain unpatched.
+  o.exe.ref<std::array<uint8_t,12>>(0x4da3ab0)=playingObserverOriginal;
+  o.exe.patch_jump(0x4e19060,reinterpret_cast<const void*>(&ObserverSubscriptions));
+  o.exe.patch_jump(0x4e1c2d0,reinterpret_cast<const void*>(&ObserverRelease));
+  o.exe.patch_jump(0x4e01dd0,reinterpret_cast<const void*>(&ObserverEvent));
+  o.exe.set_import("kernel32.dll!EnterCriticalSection",reinterpret_cast<const void*>(&ObserverEnter));
+  o.exe.set_import("kernel32.dll!LeaveCriticalSection",reinterpret_cast<const void*>(&ObserverLeave));
+  o.exe.set_import("kernel32.dll!SetEvent",reinterpret_cast<const void*>(&ObserverSignal));
+  const auto remove=o.fn<MSABI void (*)(uint8_t*,uint64_t,const uint8_t*)>(0x4da3ab0);
+  const auto entry=o.fn<MSABI void (*)(uint8_t*,const uint8_t*)>(0x4e1d230);
+  const auto event=o.fn<MSABI void (*)(const void*,uint32_t,const uint8_t*)>(0x4dbd1c0);
+  auto& registry=o.exe.ref<uint8_t*>(0xc2e9cc8);std::array<void*,4> vtable{};vtable[3]=reinterpret_cast<void*>(&ObserverDestroy);
+  std::mt19937 rng(0x4da3ab0);size_t checks=0,bad=0,typed=0,events=0,cleanups=0,destroys=0,guarded=0,locks=0,signals=0,aliases=0;
+  const auto check=[&](bool good,unsigned n,const char* what) {++checks;if(!good&&bad++<12)std::printf("observer-removal case%u %s differs\n",n,what);};
+  for(unsigned n=0;n<150000;++n) {
+    auto* bytes=reinterpret_cast<uint8_t*>(&observerHeap);for(size_t i=0;i<sizeof observerHeap;++i)bytes[i]=uint8_t(rng());
+    for(auto& buckets:observerHeap.typedBuckets)buckets.fill(nullptr);observerHeap.eventBuckets.fill(nullptr);
+    const uint32_t id=rng(),kind=n%4==3?4:n%4;
+    for(size_t type=0;type<3;++type) {
+      Store(observerHeap.manager.data(),type*24,observerHeap.typedBuckets[type].data());
+      Store(observerHeap.manager.data(),type*24+8,uint32_t(n%13?7:0));
+    }
+    constexpr uint16_t guards[]={0,0,0,1,0xffff,0x8000,0x7fff,0x8001};
+    Store(observerHeap.manager.data(),0x48,guards[rng()%std::size(guards)]);
+    for(size_t i=0;i<3;++i) {
+      auto* node=observerHeap.typedNodes[i].data()+8;Store(node,0,i<2?observerHeap.typedNodes[i+1].data()+8:static_cast<uint8_t*>(nullptr));
+      Store(node,0xc,i==n%3?id:id+7*uint32_t(i+1));node[0x4c]=uint8_t(rng()%2);Store(node,0x58,uint32_t(rng()%3));
+      auto* eventNode=observerHeap.eventNodes[i].data()+8;Store(eventNode,0,vtable.data());
+      Store(eventNode,8,i<2?observerHeap.eventNodes[i+1].data()+8:static_cast<uint8_t*>(nullptr));
+      Store(eventNode,0x10,i==n%3?id:id+7*uint32_t(i+1));Store(eventNode,0x14,uint32_t(rng()));
+    }
+    if(n%11) {for(auto& table:observerHeap.typedBuckets)table[id%7]=observerHeap.typedNodes[0].data()+8;observerHeap.eventBuckets[id%7]=observerHeap.eventNodes[0].data()+8;}
+    observerHeap.registries[0].fill(0);observerHeap.registries[1].fill(0);
+    Store(observerHeap.registries[0].data(),0x268,n%3?uint32_t(rng()%5):uint32_t(-1));
+    Store(observerHeap.registries[0].data(),0x298,int32_t(rng()%3)-1);Store(observerHeap.registries[0].data(),0x2a0,observerHeap.event.data());
+    Store(observerHeap.registries[0].data(),0x2a8,observerHeap.eventBuckets.data());Store(observerHeap.registries[0].data(),0x2b0,uint32_t(n%13?7:0));
+    const uint64_t key=uint64_t(rng())<<40|uint64_t(kind)<<32|id;
+    auto* info=n%17?observerHeap.info.data():observerHeap.typedNodes[2].data()+0x40;aliases+=n%17==0;
+    observerEnv.mutation=rng()%128;observerEnv.retry=n%7==0;registry=observerHeap.registries[0].data();
+    const auto before=observerHeap;const unsigned route=n%3;
+    const auto reset=[&] {observerEnv.calls.clear();observerEnv.enters=0;observerEnv.badBoundary=0;};
+    reset();
+    if(route==0)remove(kind==4?nullptr:observerHeap.manager.data(),key,info);
+    else if(route==1)entry(observerHeap.typedNodes[n%3].data()+8,info);
+    else event(playingLifetimeHeap.observerManagers[0].data(),id,info);
+    const auto after=observerHeap;const auto afterRegistry=registry;const auto calls=observerEnv.calls;const auto nativeBad=observerEnv.badBoundary;
+    observerHeap=before;registry=observerHeap.registries[0].data();reset();const auto descriptor=std::span<const uint8_t,48>(info,48);
+    if(route==0)RemoveAudioPlayingObserver(kind==4?std::span<uint8_t>():std::span<uint8_t>(observerHeap.manager),key,descriptor,registry,observerEnv);
+    else if(route==1)RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60>(observerHeap.typedNodes[n%3].data()+8,0x60),descriptor,observerEnv);
+    else RemoveAudioEventObserver(registry,id,descriptor,observerEnv);
+    check(std::memcmp(&observerHeap,&after,sizeof after)==0,n,"whole typed/event registry/nodes/descriptors/guards");
+    check(registry==afterRegistry,n,"cached actual registry across signal callback global mutation");
+    check(calls==observerEnv.calls&&nativeBad==0&&observerEnv.badBoundary==0,n,"actual lock/reader/table/release/destruction order and defined descriptors");
+    for(const auto& call:calls) {typed+=call[0]==3;events+=call[0]==5;cleanups+=call[0]==4;destroys+=call[0]==6;locks+=call[0]==0;signals+=call[0]==2;}
+    guarded+=route==0&&kind!=4&&std::bit_cast<int16_t>(Load<uint16_t>(before.manager.data(),0x48))>0;
+  }
+  check(typed>50000&&events>30000&&cleanups>20000&&destroys>10000&&guarded>5000&&locks>5000&&signals>1000&&aliases>5000,0,"typed/event/null-manager/recursion/cleanup/refwrap/lock/signal/alias coverage");
+  std::printf("observer-removal:150000 typed/entry/event calls/%zu typed/%zu event/%zu cleanup/%zu destroy/%zu recursionguard/%zu locks/%zu signals/%zu aliases/%zu added checks/%zu mismatches\n",
+    typed,events,cleanups,destroys,guarded,locks,signals,aliases,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
 struct CallbackHeap {
   std::array<uint64_t,1024> bitmap;
   msm2::audio::SourceInstanceRecord instance;
@@ -2050,6 +2173,7 @@ int main() {
   sourceControlOriginal=o.exe.ref<std::array<uint8_t,12>>(0x2d50640);
   playingRegisterOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4d730f0);
   playingCancelOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4d747d0);
+  playingObserverOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4da3ab0);
   const auto originalReserve=o.exe.ref<std::array<uint8_t,16>>(0x4d85e40);
   const auto originalWait=o.exe.ref<std::array<uint8_t,16>>(0x4d7ed90);
   const auto originalDrain=o.exe.ref<std::array<uint8_t,16>>(0x4d85670);
@@ -2779,6 +2903,7 @@ int main() {
   bad+=PlayingPosts(o,checks);
   bad+=PlayingLifetimes(o,checks);
   bad+=PlayingTokenPosts(o,checks);
+  bad+=ObserverRemovals(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

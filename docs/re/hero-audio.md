@@ -607,3 +607,14 @@ crash corrected only illegal mock voice mutation; original production
 unchanged, failure/core retained. Lifetime55d681 sharedaudio4/4PASS45.19s.
 Observer routing/metadata backend next;Actor/thread/normalconsumer/positioned
 PCM integration remain open.
+
+
+Observer removal4da3ab0/entry4e1d230/event4dbd1c0+leaf4e04d10 ported;single
+private reader-lock/retain layout supports108 Post/action and268observer.
+Native signed16 recursion/wrap/live guard,actual typed hash/chain,forwarded
+same empty descriptor alias/live entrycleanup,kind4 null-manager bypass,
+cached eventregistry+atomicref14/vf3 retained. Required subscription/metadata
+services explicit. Nativeportable150k/450001 new0 each:73409typed/52447event/
+36642cleanup/26257destroy/9515recursionguard/12500locks/4072signals/8824aliases.
+Original parents intact,12968389commands0. ActualPostTokensa9ea sharedaudio
+4/4PASS44.78s;actual Actor/thread/normalconsumer/positioned PCM remainopen.

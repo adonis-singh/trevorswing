@@ -148,11 +148,12 @@ struct AudioEventPostContext {
   const void*& playingManager; //actual c2e9cd8, reread before registration
   AudioCommandState& commands;
 };
-struct AudioEventRegistryEnv : AudioCommandEnv {
+struct AudioRegistryLockEnv {
   virtual void EnterRegistry(const void* actualCriticalSection) = 0;
   virtual void LeaveRegistry(const void* actualCriticalSection) = 0;
   virtual void SignalRegistry(const void* actualEvent) = 0;
 };
+struct AudioEventRegistryEnv : AudioCommandEnv,AudioRegistryLockEnv {};
 struct AudioEventPostEnv : AudioEventRegistryEnv {
   virtual uint32_t RegisterPlaying(const void* actualManager,std::span<uint8_t,36> keyPlayingAndExternal,
                                   uint64_t callback,uint64_t user,uint32_t flags,uint32_t event) = 0; //4d730f0
@@ -206,4 +207,19 @@ void ReleaseAudioPlaying(AudioPlayingLifetimeContext&,uint32_t playing,std::span
                           AudioPlayingLifetimeEnv&,ExternalAudioCookieEnv&);
 void CancelAudioPlaying(AudioPlayingLifetimeContext&,uint32_t playing,AudioPlayingLifetimeEnv&,
                          ExternalAudioCookieEnv&); //complete4d747d0, decrements native ref before release
+struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
+  //4e19060: the same initialized 48B empty descriptor is passed as native fourth AND fifth argument.
+  virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,
+                                    std::span<uint8_t,48> empty) = 0;
+  virtual void ReleaseSubscriptions(uint8_t* deferred) = 0; //4e1c2d0
+  virtual void RemoveEventSubscriptions(uint8_t* active,uint8_t* object,std::span<const uint8_t,48> info) = 0; //4e01dd0
+  virtual void DestroyObserverContext(uint8_t*) = 0; //actual event context vf3
+};
+void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
+                                       AudioPlayingObserverEnv&); //complete4e1d230
+void RemoveAudioEventObserver(uint8_t*& actualEventRegistry,uint32_t event,std::span<const uint8_t,48> info,
+                               AudioPlayingObserverEnv&); //complete4dbd1c0 +leaf4e04d10
+//4da3ab0: actual typed manager extent/registry required; type4 does not read the typed manager or recursion guard.
+void RemoveAudioPlayingObserver(std::span<uint8_t> actualManager,uint64_t observer,std::span<const uint8_t,48> info,
+                                 uint8_t*& actualEventRegistry,AudioPlayingObserverEnv&);
 }  // namespace msm2::wwise

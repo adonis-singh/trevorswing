@@ -1548,6 +1548,11 @@ sharedcommand result follows.
 - Original Post->Register->Cancel->Release50k lifetimes native+portable200001 new whole-state/global/ordered-service checks0 each:24884 registered/released,8361End callbacks,2774cookie frees,1087successful zero-ID wraps,2265command aliases;all previous proofinputs retained,commands12518388/0. Logs data/scratch/character-audio/playing-token-{oracle,portable}.log. First null-End fixture crash preserved and illegal mock voice mutation fixed only;production unchanged.
 - Lifetime55d681 shared Linux/Windows+audio4/4PASS45.19s. Native observer routing next;actual subscription/metadata/Actor/banks/startup/thread/normalconsumer/positionedPCM still required. No recorded-set/audible runtime/Feel claim.
 
+## 2026-10-04 09:01 (character-audio) Native playing observer removal
+
+- Complete typed4da3ab0/entry4e1d230/event4dbd1c0+leaf4e04d10 ports reuse one private108/268 registryreader. Native+portable150k/450001 new whole-state/global/ordered-service checks0 each:73409typed/52447event/36642cleanup/26257contextdestroy/9515recursionguards/12500locks/4072signals/8824aliases,12968389 combinedcommands0. Originalparents intact,defined scratch fields only;required subscriptions/metadata remain explicit. Logs data/scratch/character-audio/playing-observer-{oracle,portable}.log.
+- Posted-tokena9ea8b448 shared Linux/Windows+audio4/4PASS44.78s. ActualRelease->observerrouter composition next;Actor/banks/startup/thread/normalconsumer/positionedPCM still required,no audible runtime/recorded-set/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
