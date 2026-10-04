@@ -4177,3 +4177,13 @@ checks and four retained settings/asset checks. Actual authored configuration
 and native budget lookup composition are positive; lead runtime consumer still
 must initialize real heap/Actor. No playable/Feel claim. Shared log
  data/scratch/character-audio/allocator-settings-shared.log.
+
+2026-10-04 19:55 — anim-blend: actual BODY/Settings DDL registry input now
+shares one installed metadata owner. Source CRT leaves select71 requested
+types+struct dependencies; full headers/tables/strings/enums/masks2248/0,
+936 original field and213 actual registry queries0,29 intact component Prius
+parents. efff2f72d Linux/Windows+changed-reader5/5PASS48.78s; original Settings
+generators retained,16 authored allocator parses208/0 each. Raw callbacks and
+annotations remain required checked-provider identities. No live Actor or
+playable change; lead's actual startup/heap/component binding is next. Evidence
+components/ddl-source-complete logs;docs/log/anim-blend.md.

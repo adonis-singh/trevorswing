@@ -2510,3 +2510,58 @@ is invented for that authored row; the actual native lookup must still be
 queried and its absence reported. Full registered Prius DDL ownership, real
 permanent/scratch/limit providers and Game integration remain open. This is
 component input proof, not a live Actor, playable change or Feel acceptance.
+
+
+## 2026-10-04 19:43 — Common installed Prius DDL source for actual Actor registry
+
+Lead's live Actor placement still needs the constructed DDL registry behind
+InitializeType29baad0. Character-audio transferred its private Selector reader
+after published8fd5922fc, preserving its four allocator getters and complete
+authored parser proof. DdlMetadata is now the single rebasing owner for BODY
+and Settings: complete0x110-byte installed header, primitive/struct/string
+field tables, map-key kinds, name/description strings, enum wrappers and bitmask
+tables. Callback slots through+108 and annotation identities+a0/+a8 remain
+exact opaque installed identities. Callers must dispatch callbacks/annotations
+to checked C++ providers; these addresses are never executed by the runtime
+reader. No property backend or DDL defaults are fabricated. Settings retains
+its existing stricter supported layout validation, not a second table owner.
+
+DdlSource reads the actual CRT _initterm table chosen at5067e45..58, recognizes
+only exact descriptor/registry/RegisterStruct registration leaves and resolves
+the native last registration per hash. It owns only requested types plus their
+actual kind13 struct dependency closure. registerLoaded uses canonical
+RegisterStruct30bc4c0 with caller-owned storage/Reader/MapEnv, in original CRT
+order. RuntimeSettings can equivalently consume types() in that order.
+Metadata and class sources must live as long as their registered pointers.
+
+This discovers zero-field Prius records absent from reflect.tsv: actual
+SimpleLocatorFXCrawlManager317670, BreathIntensityTracker1dea40 and
+SkinManagerBase319d80. AnimListener has no registration leaf; canonical
+InitializeType retains its missing own-schema/fallback behavior. The authored
+SimpleEnterVolume Prius is real while its component class remains absent;
+those two facts are kept separate. No TSV/cache or captured registry is used
+as production input. Full CRT source/inventory saved components/ddl-*.
+
+Shared4cbf10b92 Linux/alltargets+Windows PASS; ddl_source_oracle1/1PASS0.37s:
+71 BODY/Settings closure types,2248 full-table/header/string checks0,936 actual
+native field queries,1602 string comparisons,31 enums/3 masks,213 original
+registry queries,29 intact original component metadata parents. Actual
+RegisterStruct/lookup/metadata parents stay unpatched. Original Wine UCRT
+memcpy/memset imports are bound in the oracle; first unresolved import and
+missing portable standalone link failures remain retained in ddl-source-* logs.
+
+Authored allocator settings native/portable2/2PASS on af614091d: each16 complete
+91265B parses/208 state-order-budget checks0,368 Limits rows/6016 notices/96
+nonzero budgets. Existing settings_input native/portable initially failed at
+the old line1505 guard requiring replaced selector fields to be zero. Narrow
+common-reader fixture ownership was coordinated on the board19:40/47/51, with
+lead/physics having no overlapping test hunk. The guard now compares exact
+owned strings/auxiliary tables and their distinct pointer placement. Original
+generators/counts/counters and all other test behavior remain unchanged.
+
+Final shared efff2f72d Linux/alltargets+Windows PASS; combined5/5PASS48.78s:
+ddl_source_oracle, allocator_settings_source/portable, settings_input_oracle/
+portable. Original failure logs remain ddl-source-{linked,crt}; final logs
+components/ddl-source-complete-{headcheck,tests}.log and exit0. No live Actor/
+Game or Feel claim; actual heap/startup/component callback providers remain
+lead's required consumer inputs.
