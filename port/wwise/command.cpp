@@ -628,6 +628,19 @@ void CancelAudioPlaying(AudioPlayingLifetimeContext& context,uint32_t playing,Au
   }
   env.LeavePlaying(p+0x18);
 }
+uint32_t UnregisterAudioSubscriptionObject(std::span<uint8_t,0x34> reference,const void* object) {
+  auto* record=reference.data();auto* current=Get<uint8_t*>(record,0x28);
+  const auto end=reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(current)+uint64_t(Get<uint32_t>(record,0x30))*8);
+  while(current!=end) {
+    if(Get<const void*>(current,0)==object) {
+      auto* last=end-8;
+      if(current<last)Put(std::span<uint8_t>(current,8),0,Get<const void*>(last,0));
+      Put(reference,0x30,Get<uint32_t>(record,0x30)-1u);return 1;
+    }
+    current+=8;
+  }
+  return 2;
+}
 namespace {
 void FreeSubscriptionBuffer(uint8_t* node,size_t pointer,AudioSubscriptionLifetimeEnv& env) {
   if(auto* data=Get<uint8_t*>(node,pointer)) {

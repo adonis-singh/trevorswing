@@ -227,6 +227,8 @@ void ReleaseAudioPlaying(AudioPlayingLifetimeContext&,uint32_t playing,std::span
                           AudioPlayingLifetimeEnv&,ExternalAudioCookieEnv&);
 void CancelAudioPlaying(AudioPlayingLifetimeContext&,uint32_t playing,AudioPlayingLifetimeEnv&,
                          ExternalAudioCookieEnv&); //complete4d747d0, decrements native ref before release
+//4d8a300: actual reference+28 pointer array/+30 count; manager argument unused by native.
+uint32_t UnregisterAudioSubscriptionObject(std::span<uint8_t,0x34> reference,const void* object);
 struct AudioSubscriptionLifetimeEnv {
   virtual void FreeSubscriptionResource(uint32_t pool,uint8_t* resource)=0; //actual pool0/16
   virtual void UnregisterSubscriptionObject(uint8_t* reference,uint8_t* object)=0; //4d8a300,actual c2e9cc0

@@ -1682,6 +1682,11 @@ no Game/captured-set/Feel claim.
 - Ported complete4e1c560/4e1c920/4e1c2d0: four nested24B arrays,cached backward counts/live pointers,ordered flags/frees,two40B-row passes and free-list reset. Same original nativeportable40k roots120001added0 each,151138 pool0/17731 pool16/9937 unregisters/1655 second-pass observers;wholeheap/metadata/registry arguments/provider order exact,commands13,208,391/0. Original parents intact;required heap/registry terminals controlled.
 - Initial raw-array/pointer fixture Store fault corrected onlycallback,all cases retained,failedlogs/core kept. Logs data/scratch/character-audio/subscription-lifetime-{oracle,portable}.log. Dirty0c9149bbd Linux/Windows+position/matrix2/2PASS29.25s. Actualsubscription matching/metadata/Actor/thread/normalconsumer/positionedPCM required;no captured-set/Game/Feel claim.
 
+## 2026-10-04 11:56 (character-audio) Actual subscription unregistration
+
+- Ported complete4d8a300 pointer-list leaf:actual reference/identity/swap-last/preserved tail/live count/status1/2. Original nativeportable100k direct roots200001new0 each plus40k cache lifetime→unpatched unregistration120001new0 each;3499 actual removals/zero controlled unregister answers. Wholeheap/reference/slot/provider order exact,commands13,528,393/0. Required heap/reference creation/metadata remain explicit;old lifetime cases retained.
+- Logs data/scratch/character-audio/subscription-unregister-{oracle,portable}.log;previous teardown5cc1676f6 Linux/Windows+audio6/6PASS76.07s,position7,353,593/0. Actualmatching/Actor/thread/normalconsumer/positionedPCM required;no captured-set/Game/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

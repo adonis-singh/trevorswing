@@ -2198,12 +2198,19 @@ struct alignas(16) SubscriptionHeap {
   uint8_t head[16],state[0x30],rows[3][40],objects[4][48],rowData[3][32];
   uint8_t entries[2][32],levels[2][4][16][24],leaves[2][16][16],registry[32],tail[16];
 } subscriptionHeap;
+struct alignas(16) SubscriptionReferenceHeap {
+  uint8_t references[4][0x40];
+  uint8_t* observers[4][5];
+} subscriptionReferenceHeap;
+std::array<uint8_t,12> subscriptionUnregisterOriginal;
 struct SubscriptionLifetimeEnv : AudioSubscriptionLifetimeEnv {
   std::vector<std::array<uint64_t,4>> calls;
+  bool actualUnregister=false;
   uint32_t mutation=0;
   size_t p0=0,p16=0,unregisters=0,badBoundary=0;
   void Log(uint32_t kind,uint64_t a,uint64_t b=0) {
-    calls.push_back({kind,a,b,Hash({reinterpret_cast<const uint8_t*>(&subscriptionHeap),sizeof subscriptionHeap})});
+    calls.push_back({kind,a,b,Hash({reinterpret_cast<const uint8_t*>(&subscriptionHeap),sizeof subscriptionHeap})^
+      (actualUnregister?Hash({reinterpret_cast<const uint8_t*>(&subscriptionReferenceHeap),sizeof subscriptionReferenceHeap}):0)});
   }
   void FreeSubscriptionResource(uint32_t pool,uint8_t* resource) override {
     badBoundary+=pool!=0&&pool!=16;Log(pool,uint64_t(resource));
@@ -2213,6 +2220,7 @@ struct SubscriptionLifetimeEnv : AudioSubscriptionLifetimeEnv {
     if((mutation&16)&&resource==subscriptionHeap.objects[1])Store(subscriptionHeap.rows[0],0,subscriptionHeap.objects[3]+0);
   }
   void UnregisterSubscriptionObject(uint8_t* reference,uint8_t* object) override {
+    if(actualUnregister) {UnregisterAudioSubscriptionObject(std::span<uint8_t,0x34>(reference,0x34),object);return;}
     ++unregisters;Log(32,uint64_t(reference),uint64_t(object));
     badBoundary+=Load<const void*>(object,0)!=reinterpret_cast<void*>(ts::Oracle::get().exe.base+0x8c20d30);
     if(mutation&4)Store(subscriptionHeap.state,8,3u);
@@ -2224,17 +2232,20 @@ MSABI void UnregisterSubscriptionObject(const void* registry,uint8_t* reference,
   subscriptionLifetimeEnv.badBoundary+=registry!=subscriptionHeap.registry;
   subscriptionLifetimeEnv.UnregisterSubscriptionObject(reference,object);
 }
-size_t SubscriptionLifetimes(ts::Oracle& o,size_t& totalChecks) {
+size_t SubscriptionLifetimes(ts::Oracle& o,size_t& totalChecks,bool actualUnregister=false) {
   o.exe.ref<std::array<uint8_t,12>>(0x4e1c2d0)=subscriptionReleaseOriginal;
   o.exe.patch_jump(0x4cec920,reinterpret_cast<const void*>(&FreeSubscriptionResource));
-  o.exe.patch_jump(0x4d8a300,reinterpret_cast<const void*>(&UnregisterSubscriptionObject));
+  if(actualUnregister)o.exe.ref<std::array<uint8_t,12>>(0x4d8a300)=subscriptionUnregisterOriginal;
+  else {subscriptionUnregisterOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4d8a300);
+    o.exe.patch_jump(0x4d8a300,reinterpret_cast<const void*>(&UnregisterSubscriptionObject));}
+  subscriptionLifetimeEnv.actualUnregister=actualUnregister;
   o.exe.ref<const void*>(0xc2e9cc0)=subscriptionHeap.registry;
   const auto destroy=o.fn<MSABI void(*)(void*)>(0x4e1c560);
   const auto reset=o.fn<MSABI void(*)(void*)>(0x4e1c920);
   const auto release=o.fn<MSABI void(*)(void*)>(0x4e1c2d0);
   const auto* vtable=reinterpret_cast<const void*>(o.exe.base+0x8c20d30);
-  std::mt19937_64 rng(0xe1c2d0);
-  size_t checks=0,bad=0,p0=0,p16=0,unregisters=0,empty=0,negative=0,repopulated=0;
+  std::mt19937_64 rng(0xe1c2d0),referenceRng(0xd8a300);
+  size_t checks=0,bad=0,p0=0,p16=0,unregisters=0,empty=0,negative=0,repopulated=0,actualRemoved=0;
   const auto check=[&](bool equal,unsigned n,const char* label) {
     ++checks;if(!equal&&bad++<12)std::printf("subscription-lifetime case%u %s differs\n",n,label);
   };
@@ -2262,26 +2273,73 @@ size_t SubscriptionLifetimes(ts::Oracle& o,size_t& totalChecks) {
       Store(subscriptionHeap.rows[i],0x10,uint32_t(rng()%4));Store(subscriptionHeap.rows[i],0x14,3u);
     }
     for(unsigned i=0;i<4;++i)Store(subscriptionHeap.objects[i],0x10,n&32?subscriptionHeap.registry+i*8:nullptr);
+    if(actualUnregister) {
+      auto* referenceRaw=reinterpret_cast<uint8_t*>(&subscriptionReferenceHeap);
+      for(size_t i=0;i<sizeof subscriptionReferenceHeap;++i)referenceRaw[i]=uint8_t(referenceRng());
+      for(unsigned i=0;i<4;++i) {
+        auto* reference=subscriptionReferenceHeap.references[i];
+        Store(reference,0x28,static_cast<uint8_t**>(subscriptionReferenceHeap.observers[i]));
+        Store(reference,0x30,uint32_t(referenceRng()%6));
+        for(auto& observer:subscriptionReferenceHeap.observers[i])observer=subscriptionHeap.objects[referenceRng()%4];
+        Store(subscriptionHeap.objects[i],0x10,n&32?reference:nullptr);
+      }
+    }
     subscriptionLifetimeEnv.mutation=uint32_t(rng())&31;
     //A growth callback needs a real nonnull row table; absent tables remain native no-write inputs.
     if(!Load<uint8_t*>(subscriptionHeap.state,0))subscriptionLifetimeEnv.mutation&=~4u;
     subscriptionLifetimeEnv.calls.clear();subscriptionLifetimeEnv.p0=subscriptionLifetimeEnv.p16=subscriptionLifetimeEnv.unregisters=subscriptionLifetimeEnv.badBoundary=0;
-    const auto before=subscriptionHeap;const unsigned mode=n%3;
+    const auto before=subscriptionHeap;const auto beforeReferences=subscriptionReferenceHeap;const unsigned mode=n%3;
     if(mode==0)destroy(subscriptionHeap.entries[n%2]);else if(mode==1)reset(subscriptionHeap.state);else release(subscriptionHeap.state);
-    const auto expected=subscriptionHeap;const auto calls=subscriptionLifetimeEnv.calls;const auto nativeBoundary=subscriptionLifetimeEnv.badBoundary;
+    const auto expected=subscriptionHeap;const auto expectedReferences=subscriptionReferenceHeap;const auto calls=subscriptionLifetimeEnv.calls;const auto nativeBoundary=subscriptionLifetimeEnv.badBoundary;
+    if(actualUnregister)for(unsigned i=0;i<4;++i)actualRemoved+=Load<uint32_t>(beforeReferences.references[i],0x30)-Load<uint32_t>(expectedReferences.references[i],0x30);
     p0+=subscriptionLifetimeEnv.p0;p16+=subscriptionLifetimeEnv.p16;unregisters+=subscriptionLifetimeEnv.unregisters;
     repopulated+=(subscriptionLifetimeEnv.mutation&16)&&subscriptionLifetimeEnv.p16>count;
-    subscriptionHeap=before;subscriptionLifetimeEnv.calls.clear();subscriptionLifetimeEnv.badBoundary=0;
+    subscriptionHeap=before;subscriptionReferenceHeap=beforeReferences;subscriptionLifetimeEnv.calls.clear();subscriptionLifetimeEnv.badBoundary=0;
     if(mode==0)DestroyAudioSubscriptionEntry(std::span<uint8_t,0x20>(subscriptionHeap.entries[n%2],0x20),subscriptionLifetimeEnv);
     else if(mode==1)ResetAudioSubscriptionState(std::span<uint8_t,0x18>(subscriptionHeap.state,0x18),vtable,subscriptionLifetimeEnv);
     else ReleaseAudioSubscriptions(std::span<uint8_t,0x30>(subscriptionHeap.state,0x30),vtable,subscriptionLifetimeEnv);
-    check(std::memcmp(&subscriptionHeap,&expected,sizeof expected)==0,n,"whole nested heap/state/rows");
+    check(std::memcmp(&subscriptionHeap,&expected,sizeof expected)==0&&
+      std::memcmp(&subscriptionReferenceHeap,&expectedReferences,sizeof expectedReferences)==0,n,"whole nested heap/state/rows/references");
     check(subscriptionLifetimeEnv.calls==calls,n,"heap/registry service args/order");
     check(!nativeBoundary&&!subscriptionLifetimeEnv.badBoundary,n,"actual metadata/registry/pool bindings");
   }
-  check(p0&&p16&&unregisters&&empty&&negative&&repopulated,40000,"coverage");
-  std::printf("subscription-lifetime:40000 original entry/reset/deferred roots/%zu pool0/%zu pool16/%zu unregisters/%zu empty/%zu negativecounts/%zu secondpassobjects/%zu added checks/%zu mismatches\n",
-              p0,p16,unregisters,empty,negative,repopulated,checks,bad);
+  check(p0&&p16&&(actualUnregister?actualRemoved:unregisters)&&empty&&negative&&repopulated,40000,"coverage");
+  std::printf("subscription-lifetime%s:40000 original entry/reset/deferred roots/%zu pool0/%zu pool16/%zu unregisters/%zu empty/%zu negativecounts/%zu secondpassobjects/%zu added checks/%zu mismatches\n",
+              actualUnregister?"-actual-registry":"",p0,p16,unregisters,empty,negative,repopulated,checks,bad);
+  if(actualUnregister)std::printf("subscription-lifetime-actual-registry:%zu original observer removals/zero controlled registry answers\n",actualRemoved);
+  subscriptionLifetimeEnv.actualUnregister=false;
+  totalChecks+=checks;return bad;
+}
+
+size_t SubscriptionUnregisters(ts::Oracle& o,size_t& totalChecks) {
+  const auto native=o.fn<MSABI uint32_t(*)(const void*,void*,const void*)>(0x4d8a300);
+  std::mt19937_64 rng(0xd8a300);
+  size_t checks=0,bad=0,found=0,missing=0,last=0,duplicates=0,nullObjects=0,empty=0;
+  const auto check=[&](bool equal,unsigned n,const char* label) {
+    ++checks;if(!equal&&bad++<12)std::printf("subscription-unregister case%u %s differs\n",n,label);
+  };
+  for(unsigned n=0;n<100000;++n) {
+    auto* raw=reinterpret_cast<uint8_t*>(&subscriptionReferenceHeap);
+    for(size_t i=0;i<sizeof subscriptionReferenceHeap;++i)raw[i]=uint8_t(rng());
+    auto* reference=subscriptionReferenceHeap.references[0];const uint32_t count=n%6;
+    auto* data=count||n&1?subscriptionReferenceHeap.observers[0]:nullptr;
+    Store(reference,0x28,data);Store(reference,0x30,count);empty+=!count;
+    const void* object=n%7?subscriptionHeap.objects[n%4]:nullptr;nullObjects+=!object;
+    unsigned matches=0;
+    for(unsigned i=0;i<5;++i) {
+      const unsigned choice=unsigned(rng()%5);auto* observer=choice==4?nullptr:subscriptionHeap.objects[choice];
+      subscriptionReferenceHeap.observers[0][i]=observer;matches+=i<count&&observer==object;
+    }
+    duplicates+=matches>1;last+=count&&data[count-1]==object;
+    const auto before=subscriptionReferenceHeap;
+    const uint32_t want=native(subscriptionHeap.registry,reference,object);const auto expected=subscriptionReferenceHeap;
+    found+=want==1;missing+=want==2;subscriptionReferenceHeap=before;
+    const uint32_t got=UnregisterAudioSubscriptionObject(std::span<uint8_t,0x34>(reference,0x34),object);
+    check(want==got,n,"status");check(std::memcmp(&subscriptionReferenceHeap,&expected,sizeof expected)==0,n,"entire references/slots/unusedtail");
+  }
+  check(found&&missing&&last&&duplicates&&nullObjects&&empty,100000,"coverage");
+  std::printf("subscription-unregister:100000 original pointer-list roots/%zu found/%zu missing/%zu lastmatches/%zu duplicates/%zu nullobjects/%zu empty/%zu added checks/%zu mismatches\n",
+              found,missing,last,duplicates,nullObjects,empty,checks,bad);
   totalChecks+=checks;return bad;
 }
 
@@ -3098,6 +3156,8 @@ int main() {
   bad+=ObserverRemovals(o,checks);
   bad+=PlayingObserverLifetimes(o,checks);
   bad+=SubscriptionLifetimes(o,checks);
+  bad+=SubscriptionLifetimes(o,checks,true);
+  bad+=SubscriptionUnregisters(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

@@ -2262,3 +2262,30 @@ subscription-lifetime-core.log kept;passing subscription-lifetime-
 2/2PASS29.25s,shared-position-dirty-keys.log,position7,353,593/0.
 ActualActor/settings/Scene/banks/thread/normal consumer/positioned Player
 PCM remain required;no captured-set/audible Game/Feel claim.
+
+
+## 2026-10-04 11:56 — Actual subscription observer unregistration
+
+Complete leaf4d8a300 ported. Native manager argument is unused;actual
+reference+28 pointer array/count30 are borrowed. Linear pointer identity
+search swaps last element into a non-last removed slot,keeps unused tail,
+decrements live count and returns1 found/2 missing. No allocator/Actor key
+or registry lookup substituted. This is the cache owner's exact operation.
+
+Another40k ORIGINAL subscription entry/reset/deferred roots through unpatched
+4d8a300+all actual cache destruction bodies120001 added0 each nativeportable.
+3499 actual observer removals/149199 pool0 frees/15496 pool16/1075 second-pass
+objects,zero controlled unregister answers. Required heap only controlled;
+actual references/observer slots supplied by fixture,creation remains a
+runtime prerequisite. Existing40k controlled-unregister cases/PRNG retained;
+extra reference inputs use an independent generator. Entire original heap
+and reference heap/service order exact.
+
+Another100k original pointer-list roots200001 added0 each:38415 found/61585
+missing/16634 last matches/9731 duplicate lists/14286 null-object tests/16667
+empty. Status/whole references/slots/unused tail exact. Combined commands
+13,528,393/0;subscription-unregister-{oracle,portable}.log. No new numeric
+failure or original body patch. Previous teardown5cc1676f6 Linux/Windows+
+audio6/6PASS76.07s,shared-subscription-lifetime.log;position7,353,593/0.
+Subscription match/removal metadata,actualActor/thread/banks/normalconsumer/
+positioned Player PCM remain required;no captured-set/audible Game/Feel claim.

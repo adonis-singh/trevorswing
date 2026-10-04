@@ -768,3 +768,14 @@ Required actual observer registry/metadata/heap services remain explicit.
 Native subscription matching4e19060/4e18940 and actual producers remain
 open;normal consumer/Actor/thread/positionedPCM not claimed.
 Dirty0c9149bbd sharedposition/matrix2/2PASS29.25s,position7,353,593/0.
+
+
+Native4d8a300 observer unregistration leaf ported: borrowed actualreference
++28 pointer array/count30,exact identity/swap-last/no-tail-clear/livecount--,
+status1/2;manager argument unused. 100k original nativeportable roots200001
+new0 each,38415 found/61585 missing/9731 duplicate lists. Another40k actual
+cache lifetime→original unregistration120001new0 each,3499 actual removals/
+zero controlled unregister answers. Fullheap/reference/slots/order exact,
+commands13,528,393/0;requiredheap+reference creation/metadata remain explicit.
+Old40k mock-registry lifetime inputs retained;teardown5cc1676f6 sharedaudio
+6/6PASS76.07s. Actor/thread/consumer/positionedPCM remainopen.
