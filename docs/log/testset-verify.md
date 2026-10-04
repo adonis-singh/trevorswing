@@ -13,7 +13,7 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   unchanged old-suite rerun or changed-build resume. Root/primary-ownerSTOP aware.
 - Read-only scratch/testset-verify/audit_run14.py --partial checks source/manifest
   hashes, expected job grid, completed counters/statuses against the frozen parser and
-  all existing logs;4628-job checkpoint0 consistency errors/4814 remaining. No tests
+  all existing logs;6345-job checkpoint0 consistency errors/3097 remaining. No tests
   rerun or verification promotion. At completion run without --partial; it refuses
   missing planned jobs. Preserve audit-input-results.json for exact checkpoint SHA.
 - Nonpass evidence now retains saved rc/counters/log first-lines separately for high/
@@ -40,6 +40,24 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - tools/verify_run.sh freezes runner and guarded hashes; checkpoints save completion
   order. Existing interruption recovery4/4 and real snapshot/resume/rc/hash4/4 PASS.
   Shared heavy/quiet scheduling stays current-main policy; no duplicate required job.
+
+## 2026-10-04 03:44 — New pinned-session evidence
+
+The6345/9442-job checkpoint passes artifact consistency, including original-log
+counters/statuses and frozen source/corpus hashes.3097 jobs remain, including all
+228 once checks;5104 PASS/1079 EMPTY/118 FAIL/44 PART retain13524248565 recognized
+checks/90648 mismatches. No full-set verdict or Feel promotion. Verifier1949743
+and completion watcher2114179 remain active; the pin and replay results are unchanged.
+
+Original zip_fan graph log reports window220/264, entity1099/1312, fall60/79 and
+retag4/6;5235 native dt inputs/1976 differing from frame dt,0 unsupported updates.
+Point_launch reports entity230/266 and fall42/46,0 unsupported updates. These
+counter/failure ranges and log hashes were handed to anim-blend without replaying.
+Run zip_fan18275/244 includes push-motion first5983; point_launch37787/363 retains
+driver148. Camera-host first failures remain pointer+numeric controller fields8/38
+(zip_fan167911/8965, point_launch132947/5895); the lead received original logs.
+Missing Dive inline queries and DodgeConfig zero-entry coverage remain separate.
+Artifact: d52d622/additional-failure-handoff.json; no domain-cause inference.
 
 ## 2026-10-04 03:07 — Partial artifacts and exact crash reproduction
 
