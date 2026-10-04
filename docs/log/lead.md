@@ -1124,3 +1124,23 @@ Authored i30 Scene ActorMax110K becomes112640; no hardcoded allocation/default.
 Embedded decode201cases/18.35M bytes0 retained. Profile application and actual
 asset manager resource38/40 producer remain unhosted; no live actor/sender claim.
 Evidence game-loop/actor-settings-{decode,units}.{cpp,log} under lead scratch.
+
+2026-10-04 03:07 — Launch Fly replay input coverage
+
+Inherited launch-port full372-line handoff read before editing tests/launch.
+Harness reproduced run14 d52d622 beam_launch rc139 once: GraphRootVelocity
+dereferenced null froot at first Fly4594. Native13a29a0 reads graph+54c directly;
+it does not call FollowRoot13a4310, the sole old recorded source. No runtime port
+or host change follows from that missing schema.
+
+ba06661c4 shared Linux/WindowsPASS. Replay retains nested FollowRoot input,
+supports direct pr_motion PRE gvel when captured, and rejects missing/unreadable
+input with a typed per-call coverage failure. Motion loop continues independently
+from each actual PRE state; no zero vector/post-state substitute or numerical mask.
+Fresh beam121 motion calls now finish:89 checked,32 explicit input failures;
+505093checks/32FAIL. FreshPeter_swing_launch188674/0 andpoint_launch931920/0,
+old1003-0354 swing_launch223821/0 retained. All4 total1849508checks/32FAIL.
+Old pinnedrc139 is preserved; no full34 rerun/recording mutation/Feel claim.
+Harness requested next-natural pr_motion PRE gvel[[rcx+f0]+50]+54c12 only.
+Evidence data/scratch/lead/launch-root-inputs/{check.sh,revision.txt,headcheck.log,
+regression.log}; original audit data/scratch/testset-verify/launch-proc-crash.
