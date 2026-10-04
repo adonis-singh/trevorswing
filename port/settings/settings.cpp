@@ -1,4 +1,5 @@
 #include "msm2/settings.h"
+#include "msm2/strings.h"
 #include "tse/simd.h"
 #include <algorithm>
 #include <atomic>
@@ -732,11 +733,7 @@ void Bootstrap(const char* const* profiles,int32_t count,const char* text,uint64
             if(*p=='.')extension=p;
         }
         if(extension)*extension=0;
-        char* basename=module.data();bool afterSlash=true;
-        for(char* p=module.data();*p;++p) {
-            if(*p=='/' || *p=='\\')afterSlash=true;
-            else {if(afterSlash)basename=p;afterSlash=false;}
-        }
+        char* basename=const_cast<char*>(msm2::PathBasename(module.data()));
         const uint64_t length=std::strlen(basename);
         for(uint64_t i=0;i<length;++i)basename[i]=char(uint8_t(env.LowerCase(int8_t(basename[i]))));
         add(basename);

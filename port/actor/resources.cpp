@@ -1,4 +1,5 @@
 #include "msm2/actor.h"
+#include "msm2/strings.h"
 #include <atomic>
 #include <bit>
 #include <cstring>
@@ -20,6 +21,18 @@ int32_t RecordIndex(const uint8_t* manager,const void* record,UidMapServices& se
 void AcquireReference(uint8_t* record) {
     std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(record+4)).fetch_add(1);
     record[3]&=0xfa;  //this path increments even if activation changed the validity byte
+}
+void SetName(uint8_t* record,const char* name,bool owned,AssetNameServices& services) {
+    if(record[3]&8)services.DeleteName(Read<void*>(record+0x10));
+    record[3]=owned?record[3]|8:record[3]&0xf7;
+    constexpr uint64_t mask=0xffffffffffff003f;
+    Write(record+0x18,Read<uint64_t>(record+0x18)&mask);
+    Write(record+0x10,name);
+    if(const char* basename=msm2::PathBasename(name)) {
+        const uint64_t offset=uint64_t(uint16_t(uintptr_t(basename)-uintptr_t(name)))<<6;
+        Write(record+0x18,((offset^Read<uint64_t>(record+0x18))&mask)^offset);
+    }
+    Write<uint64_t>(record+0x20,0);Write<uint64_t>(record+0x28,0);
 }
 }
 void* LookupAssetRecord(const void* manager,uint64_t assetId,UidMapServices& services) {
@@ -100,5 +113,42 @@ void* AcquireAssetRecord(void* manager,uint64_t assetId,void* consumer,const cha
         services.BeginLoad(manager,record,uint32_t(index),1);
     }
     return record;
+}
+void SetOwnedAssetName(void* record,char* name,AssetNameServices& services) {SetName(static_cast<uint8_t*>(record),name,true,services);}
+void SetBorrowedAssetName(void* record,const char* name,AssetNameServices& services) {SetName(static_cast<uint8_t*>(record),name,false,services);}
+AssetResult* CreateAssetRecord(void* manager,AssetResult& out,uint64_t assetId,const char* description,
+                              void* parent,void* origin,void* const& createdCallback,AssetCreateServices& services) {
+    Write<uint64_t>(out.b,0);out.b[8]=0;
+    if(!(assetId>>63))return &out;
+    auto* owner=static_cast<uint8_t*>(manager);
+    const char* name=services.Name(assetId);
+    const int32_t slot=services.FreeSlot(owner+0x50);
+    if(slot<0)return &out;
+    char* copied=nullptr;
+    if(!name) {
+        if(description)copied=services.CopyName(description,"Asset Name String");
+        if(!copied) {
+            std::array<char,64> formatted;
+            services.FormatId(formatted,assetId);
+            copied=services.CopyName(formatted.data(),"Asset Name String");
+        }
+    }
+    const int64_t count=Read<int32_t>(owner+0x6c);
+    const uint16_t high=Read<uint16_t>(owner+0x102);
+    Write<uint16_t>(owner+0x102,int64_t(high)>count?high:uint16_t(count));
+    auto* record=reinterpret_cast<uint8_t*>(uintptr_t(Read<void*>(owner+0x40))+uint64_t(int64_t(slot))*Read<uint64_t>(owner+0x48));
+    Write(record+0x18,Read<uint64_t>(record+0x18)&0xffc0);
+    record[1]=0;Write<uint32_t>(record+4,1);Write(record+8,assetId);record[3]=0;
+    if(copied)SetOwnedAssetName(record,copied,services);
+    else SetBorrowedAssetName(record,name,services);
+    if(parent) {Write(record+0x20,parent);Write(record+0x28,Read<uint64_t>(static_cast<const uint8_t*>(parent)+8));}
+    else {Write(record+0x20,origin);Write<uint64_t>(record+0x28,0);}
+    uint8_t status=2;
+    if((owner[0x78]&0x40) && services.Immediate(Read<void*>(owner+0x108),Read<void*>(owner+0x110),record))status=1;
+    record[0]=status;
+    if(void* row=services.Insert(owner+8,assetId))Write<uint32_t>(row,uint32_t(slot));
+    Write(out.b,record);
+    if(void* callback=createdCallback)services.Created(callback,record);
+    return &out;
 }
 }  //namespace msm2::actor

@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include "msm2/math.h"
+#include <span>
 
 namespace msm2::actor {
 struct Actor { alignas(16) uint8_t b[0xc0]; };
@@ -86,4 +87,22 @@ struct AssetAcquireServices : UidMapServices {
 };
 void* AcquireAssetRecord(void* manager,uint64_t assetId,void* consumer,const char* description,
                          void* parent,void* origin,int32_t policy,AssetAcquireState&,AssetAcquireServices&);  //2961000
+struct AssetNameServices {
+    virtual ~AssetNameServices()=default;
+    virtual void DeleteName(void* allocation)=0;  //2af3ee0;actual record-owned name heap
+};
+void SetOwnedAssetName(void* record,char* name,AssetNameServices&);  //295bd70
+void SetBorrowedAssetName(void* record,const char* name,AssetNameServices&);  //295bdf0
+struct alignas(8) AssetResult {uint8_t b[16];};  //295f800 writes pointer+0,byte+8; final7 bytes retained
+struct AssetCreateServices : AssetNameServices {
+    virtual const char* Name(uint64_t assetId)=0;  //29673b0;actual installed catalogue
+    virtual int32_t FreeSlot(void* pool)=0;  //312af80;native manager+50 retained allocation state
+    virtual char* CopyName(const char* text,const char* purpose)=0;  //2af3e60
+    virtual void FormatId(std::span<char,64> destination,uint64_t assetId)=0;  //3085f70;native5d29f74 format
+    virtual bool Immediate(void* callback,void* context,void* record)=0;  //manager+108/+110
+    virtual void* Insert(void* map,uint64_t assetId)=0;  //3093650;real manager UID storage
+    virtual void Created(void* callback,void* record)=0;  //baa0ed8 callback, after output publication
+};
+AssetResult* CreateAssetRecord(void* manager,AssetResult&,uint64_t assetId,const char* description,
+                              void* parent,void* origin,void* const& createdCallback,AssetCreateServices&);  //295f800
 }  // namespace msm2::actor
