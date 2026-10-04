@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     if (!tracePath.empty()) {
         trace.reset(std::fopen(tracePath.c_str(), "w"));
         if (!trace) fatal("live trace: " + std::string(std::strerror(errno)));
-        std::fputs("display_frame,simulation_frame,simulation_steps,stepped,menu_open,focus,native_connected,native_packet,buttons,lt,rt,lx,ly,rx,ry,hero,host,state,grounded,x,y,z,vx,vy,vz,cam_x,cam_y,cam_z,cam_fx,cam_fy,cam_fz,cam_ux,cam_uy,cam_uz,fov,anim_playing,graph_class,native_playback_class,native_playback_handle,native_playback_weight,native_character_draws,pose_source,pose_joints,prior_pose_joints,frame_ms\n", trace.get());
+        std::fputs("display_frame,simulation_frame,simulation_steps,stepped,menu_open,focus,native_connected,native_packet,buttons,lt,rt,lx,ly,rx,ry,hero,host,state,grounded,x,y,z,vx,vy,vz,cam_x,cam_y,cam_z,cam_fx,cam_fy,cam_fz,cam_ux,cam_uy,cam_uz,fov,anim_playing,graph_class,native_playback_class,native_playback_handle,native_playback_weight,native_character_draws,pose_source,pose_joints,prior_pose_joints,frame_ms,gameplay_buttons\n", trace.get());
     }
 
     PlatformWindow window({"trevorswing",1280,720,{}, {}});
@@ -94,6 +94,9 @@ int main(int argc, char** argv) {
     auto t1 = t0;
     long n = 0;
     uint32_t simulationFrame = 0;
+    uint32_t menuHeld = 0;
+    constexpr uint32_t menuButtons = mh::Pad::Start | mh::Pad::LB | mh::Pad::RB | mh::Pad::Up | mh::Pad::Down |
+                                    mh::Pad::Left | mh::Pad::Right | mh::Pad::A | mh::Pad::B;
     for (bool quit = false; !quit && n != frames; n++) {
         const auto frameStart = std::chrono::steady_clock::now();
         while (const auto event = PlatformWindow::pollEvent())
@@ -105,6 +108,10 @@ int main(int argc, char** argv) {
         if (pad.buttons & mh::Pad::Back) quit = true;
         const bool menuWasOpen = menu.open();
         menu.input(pad);
+        // A held menu confirmation must be released before it can become a gameplay press.
+        menuHeld &= pad.buttons;
+        if (menuWasOpen || menu.open()) menuHeld |= pad.buttons & menuButtons;
+        pad.buttons &= ~menuHeld;
         game.selectHero(menu.choice().hero == msm2::Hero::Peter ? "peter" : "miles");
         const auto choiceIndex = int(menu.choice().hero);
         if (worn != menu.choice().suit[choiceIndex] || colour != menu.choice().variant[choiceIndex]) {
@@ -128,20 +135,22 @@ int main(int argc, char** argv) {
             const auto playback = game.playback();
             const auto character = game.characterFrame();
             const auto& ped = game.ped();
+            const char* host = game.host();
+            const char* state = game.state();
             const Vec3 eye = game.cameraEye(), forward = game.cameraForward(), up = game.cameraUp();
             const double elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStart).count();
             // Menu frames present the retained image; they have no new simulation or character draw.
             std::fprintf(trace.get(), "%ld,%lld,%u,%d,%d,%d,%d,%u,%u,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%s,%s,%s,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g",
                          n, stepped ? static_cast<long long>(observedFrame) : -1ll, simulationFrame, stepped, menu.open(), window.state().keyboardFocus,
                          input.connected, input.state.packet, observedPad.buttons, observedPad.lt, observedPad.rt, observedPad.lx, observedPad.ly, observedPad.rx, observedPad.ry,
-                         game.hero().c_str(), game.host(), game.state(), ped.grounded, ped.pos.x, ped.pos.y, ped.pos.z, ped.vel.x, ped.vel.y, ped.vel.z);
+                         game.hero().c_str(), host ? host : "", state ? state : "", ped.grounded, ped.pos.x, ped.pos.y, ped.pos.z, ped.vel.x, ped.vel.y, ped.vel.z);
             std::fprintf(trace.get(), ",%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g",
                          eye.x, eye.y, eye.z, forward.x, forward.y, forward.z, up.x, up.y, up.z, game.fov());
-            std::fprintf(trace.get(), ",%d,0x%08x,0x%08x,%u,%.9g,%u,%s,%zu,%zu,%.9g\n",
+            std::fprintf(trace.get(), ",%d,0x%08x,0x%08x,%u,%.9g,%u,%s,%zu,%zu,%.9g,%u\n",
                          stepped && playback.playing, game.graphClass(), stepped ? playback.nativePlaybackClass : 0u,
                          stepped ? playback.nativePlaybackHandle : 0u, stepped ? playback.nativePlaybackWeight : 0.0f,
                          stepped ? playback.nativeCharacterDraws : 0u, stepped ? playback.poseSource : "retained_image",
-                         character.current ? character.current->model.size() : 0, character.previous ? character.previous->model.size() : 0, elapsed);
+                         character.current ? character.current->model.size() : 0, character.previous ? character.previous->model.size() : 0, elapsed, stepped ? pad.buttons : 0u);
             if (std::fflush(trace.get()) != 0) fatal("live trace: " + std::string(std::strerror(errno)));
         }
         if (n == 0) t1 = std::chrono::steady_clock::now();
