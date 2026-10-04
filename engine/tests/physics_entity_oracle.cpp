@@ -284,6 +284,8 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     uint64_t responseMaterialCalls=0,responseMaterialPositive=0,responseMaterialZero=0;
     uint64_t responseMaterialCurves=0,responseMaterialTails=0;
     uint64_t responseSourceQueries=0,responseSourceHits=0,responseSourceMissing=0;
+    uint64_t responseReactionCalls=0,responseReactionYes=0,responseReactionNo=0;
+    uint64_t responseReactionEvents=0,responseReactionAllocations=0,responseReactionRetained=0;
     std::array<uint64_t,2> responseLimitCalls{},responseLimitYes{},responseLimitNo{};
     uint64_t motionQueries=0,motionReferences=0,motionEvents=0,motionMathImports=0;
     uint64_t motionQueryHits=0,motionQueryMisses=0;
@@ -338,6 +340,17 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
         if(currentRoot==0x1dc1f50&&r==0x1109390) {
             ++responseSourceQueries;tse::traffic::WorldEntityHelper(c,target);
             if(c.g[0])++responseSourceHits;else ++responseSourceMissing;return;
+        }
+        if(currentRoot==0x1dc1f50&&r==0x1dbfa30) {
+            ++responseReactionCalls;const auto record=c.g[2];
+            const auto first=rd<uint64_t>(record+0x20),second=rd<uint64_t>(record+0x28);
+            const auto priorEvents=reactionEvents,priorAllocations=reactionAllocations;
+            tse::physics::runSlicePhysics(c,target,reinterpret_cast<uint64_t>(tse::nativeTeb()));
+            if(c.g[0]&0xff)++responseReactionYes;else ++responseReactionNo;
+            responseReactionEvents+=reactionEvents-priorEvents;
+            responseReactionAllocations+=reactionAllocations-priorAllocations;
+            responseReactionRetained+=(first||second)&&first==rd<uint64_t>(record+0x20)&&second==rd<uint64_t>(record+0x28);
+            return;
         }
         if((currentRoot==0x20e84a0||currentRoot==0x20e84f0)&&r==0xa91950) {
             ++contactSourceReferences;tse::audio::retainSound({c.x,c.g});return;
@@ -546,7 +559,7 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
             }
             std::fprintf(stderr,"unhandled severity service%x\n",r);std::abort();
         }
-        if(currentRoot==0x1dbfa30) {
+        if(currentRoot==0x1dbfa30||(currentRoot==0x1dc1f50&&after>=0x1dbfaf8&&after<=0x1dc0624)) {
             if(r==0x7220) {c.g[0]=scenario%3;return;}
             if(r==0x9777c0||r==0x1b38870||r==0x2a9ab0) {c.g[0]=scenario%3!=0;return;}
             if(r==0x9728f0||r==0x9fffb0) {wr<uint32_t>(a+0x10,uint32_t(scenario)^uint32_t(b));return;}
@@ -955,6 +968,11 @@ void setupLeaf(LiftCpu& input) {
         wr<uint32_t>(base+0x2e97268,scenario*0x40000013u);
         // Native 1dc2b9f/1dc2c32 use mode49aedf1 before the per-owner D24 age gate.
         wr<uint8_t>(base+0x49aedf1,uint8_t(scenario%3));
+        // Native710 reaction controls are independent of the parent material-response mode.
+        wr<uint32_t>(base+0x2943de4,scenario%7);wr<uint8_t>(base+0x49aedf0,uint8_t(scenario%2));
+        wr<uint8_t>(base+0x2943df8,uint8_t(scenario%2));wr<uint64_t>(base+0x49aef08,0);
+        wr<float>(base+0x2943df0,0.25f);wr<float>(base+0x49aedf4,float(int(scenario%5)-2));
+        wr<float>(base+0x2943e10,0.25f);wr<float>(base+0x2943e14,0.1f);
         constexpr uint32_t clockEdges[]={0,0xffff,0x10000,0xfffffffe,0xffffffff};
         wr<uint32_t>(base+0x3fa02a0,scenario%7<std::size(clockEdges)?clockEdges[scenario%7]:scenario*0x40000013u);
         input.g[1]=base+0x499e3e0;input.g[2]=packet;input.g[8]=m;input.g[9]=scenario%7==0;
@@ -986,6 +1004,15 @@ void setupLeaf(LiftCpu& input) {
             wr<uint64_t>(ptr(heap.animation[j])+0x48,(scenario+j)%3?ptr(heap.components[j]):0);
             wr<uint64_t>(ptr(heap.components[j]),ptr(heap.entities[1-j]));wr<uint8_t>(ptr(heap.components[j])+0x5c,uint8_t(scenario%3?0:0xe));
             wr<uint64_t>(e+0x998,ptr(heap.entities[j+2]));wr<uint32_t>(ptr(heap.entities[j+2])+0x794,scenario%4);
+            wr<float>(ptr(heap.entities[j+2])+0x7b0,float(scenario%7));
+            const auto child=ptr(heap.components[16+j]);
+            wr<uint64_t>(e+0x320,(scenario/5+j)%3?child:0);
+            wr<uint8_t>(child+0xcf,uint8_t((scenario/7+j)%2));
+            wr<uint32_t>(child+0xb4,rd<uint32_t>(base+0x2e97268)-(scenario/11+j)%11);
+            wr<uint8_t>(e+0x2e,uint8_t((scenario/13+j)%2?2:0));
+            // Native97f9f0 receives owner+880; its558 field is the owner'sDD8 pointer.
+            wr<uint64_t>(e+0xdd8,(scenario/17+j)%3?ptr(heap.components[30+j]):0);
+            wr<uint8_t>(ptr(heap.components[30+j])+0x188,uint8_t((scenario/19+j)%2));
             wr<uint64_t>(ptr(heap.entities[j+2])+0x6d8,scenario%4?ptr(heap.entities[j+4]):0);
             wr<uint64_t>(ptr(heap.entities[j+4])+0x20,ptr(heap.models[j]));wr<uint32_t>(ptr(heap.models[j])+0x18,scenario%3?uint32_t(scenario):0x3329757e);
             wr<float>(e+0x280,scenario%3?0.0f:1.0f);
@@ -1010,6 +1037,24 @@ void setupLeaf(LiftCpu& input) {
             for(unsigned k=0;k<16;++k)heap.contactMatrices[j][k]=float(int((scenario+j+k)%19)-9)/4.0f;
         }
         setupMotionQueue(random);
+        constexpr uint32_t reactionHistoryMasks[]={0,1,3,0xffffffff};
+        wr<uint32_t>(input.g[1]+0xd11c,reactionHistoryMasks[(scenario/5)%std::size(reactionHistoryMasks)]);
+        for(unsigned slot=0;slot<32;++slot) {
+            const auto history=input.g[1]+0xd120+slot*0x30;
+            wr<uint64_t>(history+0x10,(scenario+slot)%3?ptr(heap.entities[slot%2]):0);
+            wr<uint32_t>(history+0x18,rd<uint32_t>(base+0x3fa02a0)-slot);
+            wr<float>(history+0x1c,float(slot%7));wr<uint8_t>(history+0x22,uint8_t((scenario+slot)%2));
+        }
+        for(unsigned slot=0;slot<heap.models.size();++slot) {
+            const auto material=ptr(heap.models[slot]);
+            constexpr uint32_t flags[]={0,1,0x4000,0xc000};
+            wr<uint32_t>(material+4,flags[(scenario/3+slot)%std::size(flags)]);
+            wr<float>(material+0x4c,float((scenario/5+slot)%7)/4.0f);
+            wr<float>(material+0x50,float((scenario/7+slot)%5));
+            wr<uint16_t>(material+0x54,uint16_t((scenario+slot)%80+1));
+            wr<uint32_t>(material+0xf8,(scenario+slot)%3);
+            wr<uint32_t>(material+0xfc,(scenario/11+slot)%4+1);wr<float>(material+0x100,-0.25f);
+        }
         for(unsigned k=0x30;k<0x80;k+=4)wr<float>(packet+k,float(int((scenario+k)%25)-12)/4.0f);
         wr<float>(packet+0xc0,scenario%4?0.25f:2.0f);wr<float>(packet+0xc4,float(scenario%5)/2.0f);
         for(unsigned k=0;k<4;++k)wr<float>(packet+0xb0+k*4,float(scenario%5)/3.0f);
@@ -1520,6 +1565,7 @@ int main(int argc,char** argv) {
     std::array<uint8_t,14> recordBytes{};std::memcpy(recordBytes.data(),reinterpret_cast<void*>(base+0x1dc33a0),14);
     std::array<uint8_t,14> materialResponseBytes{};std::memcpy(materialResponseBytes.data(),reinterpret_cast<void*>(base+0x1dbdec0),14);
     std::array<uint8_t,14> sourceQueryBytes{};std::memcpy(sourceQueryBytes.data(),reinterpret_cast<void*>(base+0x1109390),14);
+    std::array<uint8_t,14> reactionBytes{};std::memcpy(reactionBytes.data(),reinterpret_cast<void*>(base+0x1dbfa30),14);
     std::array<uint8_t,14> motionBytes{};std::memcpy(motionBytes.data(),reinterpret_cast<void*>(base+0x1dc2ff0),14);
     std::array<uint8_t,14> receiverBytes{};std::memcpy(receiverBytes.data(),reinterpret_cast<void*>(base+0x1dc2d40),14);
     std::array<uint8_t,14> curveBytes{};std::memcpy(curveBytes.data(),reinterpret_cast<void*>(base+0xa85280),14);
@@ -1551,6 +1597,7 @@ int main(int argc,char** argv) {
                 std::memcpy(reinterpret_cast<void*>(base+0x1dc33a0),recordBytes.data(),14);
                 std::memcpy(reinterpret_cast<void*>(base+0x1dbdec0),materialResponseBytes.data(),14);
                 std::memcpy(reinterpret_cast<void*>(base+0x1109390),sourceQueryBytes.data(),14);
+                std::memcpy(reinterpret_cast<void*>(base+0x1dbfa30),reactionBytes.data(),14);
                 for(unsigned index=0;index<2;++index)std::memcpy(reinterpret_cast<void*>(base+materialLimitRoots[index]),materialLimitBytes[index].data(),14);
             }
             // The710 caller oracle controls source allocation; its159 direct-root proof is separate.
@@ -1798,6 +1845,17 @@ int main(int argc,char** argv) {
         (unsigned long long)services.responseMaterialTails);
     std::printf("contact response receiver: %llu actual166-ins early tails within835/native global history compared\n",
         (unsigned long long)services.responseReceiverCalls);
+    if(!services.responseReactionCalls||!services.responseReactionYes||!services.responseReactionNo||
+       !services.responseReactionEvents||!services.responseReactionAllocations||!services.responseReactionRetained) {
+        std::fprintf(stderr,"contact response actual reaction coverage missing calls%llu/yes%llu/no%llu/events%llu/allocations%llu/retained%llu\n",
+            (unsigned long long)services.responseReactionCalls,(unsigned long long)services.responseReactionYes,
+            (unsigned long long)services.responseReactionNo,(unsigned long long)services.responseReactionEvents,
+            (unsigned long long)services.responseReactionAllocations,(unsigned long long)services.responseReactionRetained);return 1;
+    }
+    std::printf("contact response reaction: %llu actual710-ins calls/%llu positive+%llu negative results/%llu payload events+%llu list allocations/%llu retained owner pairs within835 (required FX/audio/heap services controlled)\n",
+        (unsigned long long)services.responseReactionCalls,(unsigned long long)services.responseReactionYes,
+        (unsigned long long)services.responseReactionNo,(unsigned long long)services.responseReactionEvents,
+        (unsigned long long)services.responseReactionAllocations,(unsigned long long)services.responseReactionRetained);
     std::printf("contact receiver history: %llu spatial queries/%llu retained reference writes/%llu count advances+%llu unchanged across20000 two-frame receivers (services controlled)\n",
         (unsigned long long)services.receiverQueries,(unsigned long long)services.receiverReferences,(unsigned long long)receiverCountChanges,(unsigned long long)receiverRetained);
     if(!services.materialResponseCurves||!services.materialResponseMetadata||!services.materialResponseTails||!materialResponseNonzero||!materialResponseZero) {

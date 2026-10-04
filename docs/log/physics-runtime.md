@@ -1722,3 +1722,36 @@ parent motion IDs/queue advances and all earlier caller proofs. The owned
 portable entity target compiles the existing world_entity.cpp with portable
 SIMD; no world body, boot, publicAPI or sharedSIMD change. All three syntax
 checks pass. A fingerprint-pinned shared check follows, no queryparent proof.
+
+
+### 2026-10-04 09:03 — actual embedded-source parent proof
+
+Published 51fc876cc94badcdb7fd09f2999072d2413c1df6 passes all six checks
+in 301.30s. Each native/portable build matches 1.34M entries, 19,501,097
+services and 36.72M whole CPU/stack/state/order comparisons. Parent835
+executes 2,528 actual1109390 queries: 1,620 embedded-source hits and 908
+missing results. Actual182 motion remains positive: 810 calls, 106 valid
+IDs/313 missing and 91 queue advances. Both material limits, actual426
+updater (18,126 calls/3,931 changed flags), actual373 (1,788 calls/2,216
+curves/264 ped tails) and all earlier direct/caller proofs still pass.
+Portable world helper is compiled with portable SIMD; no synthetic getter
+answer remains. Model-vf78 is still a controlled required provider, and
+actual boot-created state is still open. Evidence contact-response-source-
+shared/{physics.log,build.json,expected.json}; no live/Feel claim.
+
+### 2026-10-04 09:03 — actual710 reaction inside contact response
+
+Complete710 native source read. Parent835 now routes1dbfa30 through the
+existing public slice body and restores its original entry only for that
+parent stage. Required FX/audio/allocator services are selected by actual
+return RVAs inside710; existing source-selection, severity, predicate and
+clock bodies remain reused. Legal inputs cover mover components, embedded
+owner DD8 flags, material thresholds/counts, independent mode flags and
+32-slot native D120 histories. Native710 retains owner references; the
+previous controlled callback cleared them. Both test frames now preserve
+that actual lifetime and compare the full state and emitted payload order.
+Mandatory coverage includes positive/negative returns, payload events,
+list allocations and retained owner pairs, plus every prior guard. Direct
+reaction fixture/RNG remain unchanged. Source creation/curve/backend
+providers are explicit; no new runtime factory/FX/PCM or Game claim.
+Shared numerical parent check follows; no710-parent verdict yet.
