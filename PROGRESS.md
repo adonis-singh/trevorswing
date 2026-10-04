@@ -2564,6 +2564,14 @@ Real Select/lexer/map bodies;named-index/expected-token services stillrequired.
 Actual profile/heap/assignment/resource/component/Game actor startup open.
 Evidence settings-expressions;no Feel claim.
 
+- 2026-10-04 07:28 physics-runtime: canonical packed-key within182 shared
+  95b00726e sixPASS321.63s and atomicretain within78/direct+18deferred shared
+  d451b1a03 sixPASS299.31s. Each native+portable1.34Mentries/36.72M wholeCPU-
+  stack-state0. Actualquery15609/2720hits/12889missing,atomic20006 retains/
+  fourbytealignments+wrap; native originals unpatched, canonical owner bodies
+  reused and controlledanswers deleted. Registry/property/reference-event
+  services and boot-created producers stillrequired.43checked slices unchanged;
+  actual835 receiver-tail proofpending. Logs contact-{motion-query,source-retain}-shared.
 - 2026-10-04 07:10 physics-runtime: transferred source creators50/18 +queue78
   shared4405cad9d physics6/6PASS305.22s. Native+portable each1.34M calls/
   19,489,810 services/36.72M CPU-stack-state0;80000 metadata lookups/

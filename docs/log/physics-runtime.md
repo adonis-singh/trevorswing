@@ -1396,3 +1396,24 @@ Read-only init_5 audit used the existing recording.py reader: no10478d0,
 10478e3,10460e0,1c90d16 or156e00 hook/PRE exists. Its other31 paired init
 calls and page changes cannot prove the protected physics callback's path.
 Evidence initialization/init5-hook-audit.json. No runtime snapshot seed.
+
+### 2026-10-04 07:28 — actual query and atomic caller proofs
+
+Published95b00726e01677d1d8a050ca682cf37bf3c0fac6 packed-query caller
+passes6/6 in321.63 seconds. Each native and portable oracle matches1.34M
+entries,19,458,569 services and36.72M wholeCPU-stack-state-order checks.
+The translated caller executes15,609 actual queries:2720 returned nonmissing
+IDs/12,889 missing IDs. Native calls its unpatched original. Query-dependent
+branches now produce3420 reference writes/4530 events/1472 queued+18,528
+unchanged; the earlier controlled-answer counts remain separate evidence.
+
+Publishedd451b1a03b7ca1b7c4c88b8244973da1ed446f91 composes the actual
+canonical atomic retain as well. SixPASS299.31 seconds; each oracle retains
+1.34M entries/19,438,563 services/36.72M wholeCPU-stack-state-order0,including
+20,006 actual translated retains. The original retain now executes directly,
+so its calls are no longer counted as controlled-provider events. All four
+byte alignments,32-bit wrap and surrounding objects match. Registry/property
+lookups still controlled; deferred reference/event services still required.
+The43 root count is unchanged; this closes tested caller dependencies only.
+Evidence contact-{motion-query,source-retain}-shared/{physics.log,build.json,
+expected.json,boot-query.json,cmake-target.json}. No runtime/Feel promotion.
