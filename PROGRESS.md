@@ -4352,6 +4352,34 @@ not seeded Sessions/1 records. No boot-return/live-frame/playable claim.
 Evidence input-directory-shared logs; docs/log/world-population.md23:21.
 
 
+2026-10-04 23:46 — world-population: real process32/thread36/current/requestf4
+on6cc97c15c reaches mandatory directory-root startup27f80. Complete original
+27f80/27b10/3db40 orchestration plus22 live type schemas and42 UTF16 policy names
+publisheda1ccefc1c; finalcold registry link/guard6e8bda3a0 Linux/Windows+new2
+PASS0.48s, each3600 roots/29211 state/type/order/fault checks0,600 fulloriginal
+startup roots/5829 namespace allocations/214 existing/1173 failureinputs.
+Six originalparents intact; old13 ops/8 descriptors preserved with live aliases,
+not copied counters. Related names/directory/atoms6 PASS2.76s. Root and typesDir
+writes retain originalorder; required device/session/link/mapping/atom services
+are controlled only in the proof. Ambient must supply actualload_intl_file7e700
+FD before the same startup; no partial Sessions tree/root or header seed.
+Current namespace/firstExpose/fullboot/live frame/playable session remain open.
+Evidence input-directory-{startup,storage}-shared logs and runtime-handoff JSON;
+docs/log/world-population.md23:46.
+
+
+2026-10-05 00:04 — world-population: reached NLS file producer now reuses one
+publicreadInputCaseMap, preserving three headers→allocation→live pointer write
+before payloadread/fatal; existing byte constructor delegates, actual decoded
+words retain indexvalidation. Published77a937463 Linux/Windows+changed2 PASS0.59s,
+each153576 checks0,eleven complete original NLS parser cases/80 new order/fault
+checks; prior atom600/5000/65536 inputs and16 original bodies unchanged. Actual
+2694B map exact, no hash/atom edits. Ambient duplicate parser hunks dropped;
+full1067B opener/path/FD parent remains theirs1516122cc, separate proof pending.
+Next same real7e700→27f80 startup must name first required child. Fullboot/live
+frame/playable session remain open; input-case-map-shared logs.
+
+
 ## 2026-10-04 20:08 — physics-runtime: actual Actor settings host
 
 Lead's required four-container settings consumer now has Msm2SettingsHost over
