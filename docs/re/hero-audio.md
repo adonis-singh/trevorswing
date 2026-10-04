@@ -355,3 +355,14 @@ but its argument construction still reads the name before bank resolution.
 Required runtime services have no default answers. Native+portable 100000 retained
 cases / 300001 complete-state/order/boundary/coverage checks each pass. This
 is a response execution port, not a completed Conduit selector or audible Player.
+
+
+Conduit source cache 29cd3f0 now ports the complete parent. A live cached
+component with actual SoundSource class returns immediately. Missing/wrong-type
+cache falls back to actual owner lookup; creation is allowed only by component264
+and owner flag400, with the native scoped Prius lifetime, config24-to-Prius15
+copy and owner reload. First default locator match skips acquisition. Current
+source bit0 follows component260 and source1c updates the cached generation handle258.
+The native actor/config/registry/type/factory/DDL/locator services are required.
+Native+portable 100000 retained cases / 300001 full-state/order/boundary checks0
+include 34434 fast cached returns and 1517 failed factory lifetimes.

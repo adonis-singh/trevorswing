@@ -356,6 +356,133 @@ MSABI void* ConduitPost(void* out,uint32_t handle,uint64_t bank,uint32_t event,c
   const auto result=conduitSound->PostEvent(handle,bank,event,name,context,callback,user,token,flags);
   Put(out,0,result.status);Put(out,4,result.token);return out;
 }
+struct ConduitCacheState {
+  ConduitState objects;
+  std::array<std::array<std::byte,0x30>,3> configs,settings,classes;
+  bool operator==(const ConduitCacheState&) const = default;
+};
+struct ConduitCacheEnv : ConduitSourceCacheEnv {
+  ConduitCacheState state;
+  std::vector<ConduitCall> calls;
+  uint32_t mutation=0,tick=0;
+  size_t boundaryErrors=0;
+  unsigned Actor(const std::byte* actor) {
+    for(unsigned i=0;i<3;++i)if(actor==state.objects.actors[i].data())return i;
+    ++boundaryErrors;return 0;
+  }
+  unsigned Sound(const std::byte* sound) {
+    for(unsigned i=0;i<3;++i)if(sound==state.objects.sounds[i].data())return i;
+    ++boundaryErrors;return 0;
+  }
+  void Effect(unsigned kind) {
+    ++tick;auto* c=state.objects.Component();
+    if((kind==0&&(mutation&1))||(kind==4&&(mutation&8))||(kind==5&&(mutation&16))) {
+      Put<std::byte*>(c,0x10,state.objects.actors[tick%3].data());
+      Put<uintptr_t>(c,8,uintptr_t(state.configs[tick%3].data())|(tick&1));
+    }
+    if(kind==1&&(mutation&2))Put<uint32_t>(c,0x258,tick%4);
+    if(kind==3&&(mutation&4)) {
+      Put<uint8_t>(c,0x264,uint8_t(tick&1));
+      auto* owner=Get<std::byte*>(c,0x10);
+      Put<uint32_t>(owner,0x10,Get<uint32_t>(owner,0x10)^0x400);
+    }
+    if(kind==6&&(mutation&32)) {
+      Put<uint32_t>(c,0x25c,tick%7);Put<uint8_t>(c,0x260,uint8_t(tick));
+    }
+    if(kind==7&&(mutation&64)) {
+      Put<uint32_t>(c,0x25c,(tick+1)%7);
+      for(auto& sound:state.objects.sounds)Put<uint16_t>(sound.data(),0x160,uint16_t(tick));
+    }
+    if(kind==9&&(mutation&128)) {
+      Put<uint8_t>(c,0x260,uint8_t(tick&1));
+      for(auto& sound:state.objects.sounds)Put<uint32_t>(sound.data(),0x1c,tick^0xf1234567);
+    }
+  }
+  std::byte* ResolveComponent(std::span<std::byte,4> field) override {
+    boundaryErrors+=field.data()!=state.objects.Component()+0x258;
+    const uint32_t handle=Get<uint32_t>(field.data(),0);
+    calls.push_back({0,handle,0,0,0,0,0,uint64_t(field.data()),{},{},{}});
+    Effect(0);return handle<3?state.objects.sounds[handle].data():nullptr;
+  }
+  const std::byte* ComponentClass(std::byte* component) override {
+    const unsigned i=Sound(component);
+    calls.push_back({1,i,0,0,0,0,0,uint64_t(component),{},{},{}});
+    Effect(1);return state.classes[i].data();
+  }
+  bool IsSoundSourceClass(const std::byte* info) override {
+    unsigned i=0;while(i<3&&info!=state.classes[i].data())++i;
+    boundaryErrors+=i==3;if(i==3)i=0;
+    const uint8_t match=Get<uint8_t>(info,0);
+    calls.push_back({2,i,match,0,0,0,0,uint64_t(info),{},{},{}});
+    Effect(2);return match!=0;
+  }
+  std::byte* ActorSoundComponent(std::byte* actor,bool indexed) override {
+    const unsigned i=Actor(actor);const uint8_t target=Get<uint8_t>(actor,0xc0);
+    calls.push_back({3,i,uint32_t(indexed),target,0,0,0,uint64_t(actor),{},{},{}});
+    Effect(3);return target<3?state.objects.sounds[target].data():nullptr;
+  }
+  void ConstructPrius(ConduitSoundPrius prius) override {
+    for(unsigned i=0;i<prius.size();++i)prius[i]=std::byte(i*11+mutation);
+    calls.push_back({4,0,0,0,0,0,0,0,{},{},{}});Effect(4);
+  }
+  void InitializePrius(ConduitSoundPrius prius) override {
+    Put<uint32_t>(prius.data(),0x40,12);Put<uint16_t>(prius.data(),0x14,1);
+    calls.push_back({5,0,0,0,0,0,0,0,std::string(reinterpret_cast<const char*>(prius.data()),prius.size()),{},{}});Effect(5);
+  }
+  std::byte* CreateSoundComponent(std::byte* actor,ConduitSoundPrius prius) override {
+    const unsigned i=Actor(actor);const uint8_t target=Get<uint8_t>(actor,0xc1);
+    calls.push_back({6,i,target,0,0,0,0,uint64_t(actor),std::string(reinterpret_cast<const char*>(prius.data()),prius.size()),{},{}});
+    Effect(6);return target<3?state.objects.sounds[target].data():nullptr;
+  }
+  void ReleasePrius(ConduitSoundPrius prius) override {
+    calls.push_back({7,0,0,0,0,0,0,0,std::string(reinterpret_cast<const char*>(prius.data()),prius.size()),{},{}});
+    Put<uint32_t>(prius.data(),0x28,0);Put<uint32_t>(prius.data(),0x38,0);Effect(7);
+  }
+  void DestroyPrius(ConduitSoundPrius prius) override {
+    calls.push_back({8,0,0,0,0,0,0,0,std::string(reinterpret_cast<const char*>(prius.data()),prius.size()),{},{}});Effect(8);
+  }
+  void AcquireLocator(std::byte* component,uint32_t locator,const char* name) override {
+    const unsigned i=Sound(component);const uint32_t count=Get<uint32_t>(component,0x154);
+    boundaryErrors+=name!=nullptr;
+    calls.push_back({9,i,locator,count,0,0,0,uint64_t(component),{},{},{}});
+    if(count<16) {
+      Put<uint32_t>(component,0x48+count*12,tick^0x8e001);Put<uint32_t>(component,0x4c+count*12,locator);
+      Put<uint32_t>(component,0x154,count+1);
+    }
+    Effect(9);
+  }
+};
+ConduitCacheEnv* conduitCache;
+MSABI std::byte* CacheResolve(void* field) { return conduitCache->ResolveComponent(std::span<std::byte,4>(static_cast<std::byte*>(field),4)); }
+MSABI const std::byte* CacheClass(void* component) { return conduitCache->ComponentClass(static_cast<std::byte*>(component)); }
+MSABI bool CacheIsSound(const std::byte* info,const void* type) {
+  extern uint64_t conduitNativeBase;
+  conduitCache->boundaryErrors+=uint64_t(type)!=conduitNativeBase+0xc0db720;
+  return conduitCache->IsSoundSourceClass(info);
+}
+MSABI std::byte* CacheFindSound(void* list,const void* type) {
+  extern uint64_t conduitNativeBase;
+  conduitCache->boundaryErrors+=uint64_t(type)!=conduitNativeBase+0xc0db720;
+  return conduitCache->ActorSoundComponent(static_cast<std::byte*>(list)-0x80,true);
+}
+MSABI std::byte* CacheFindSoundList(void* list,const void* type) {
+  extern uint64_t conduitNativeBase;
+  conduitCache->boundaryErrors+=uint64_t(type)!=conduitNativeBase+0xc0db720;
+  return conduitCache->ActorSoundComponent(static_cast<std::byte*>(list)-0x58,false);
+}
+MSABI void* CacheConstruct(std::byte* prius) { conduitCache->ConstructPrius(ConduitSoundPrius(prius,0x60));return prius; }
+MSABI bool CacheInitialize(std::byte* prius) { conduitCache->InitializePrius(ConduitSoundPrius(prius,0x60));return true; }
+MSABI std::byte* CacheCreate(std::byte* actor,const void* type,std::byte* prius) {
+  extern uint64_t conduitNativeBase;
+  conduitCache->boundaryErrors+=uint64_t(type)!=conduitNativeBase+0xc0db720;
+  return conduitCache->CreateSoundComponent(actor,ConduitSoundPrius(prius,0x60));
+}
+MSABI void CacheRelease(std::byte* prius) { conduitCache->ReleasePrius(ConduitSoundPrius(prius,0x60)); }
+MSABI void CacheDestroy(std::byte* prius) { conduitCache->DestroyPrius(ConduitSoundPrius(prius,0x60)); }
+MSABI uint32_t* CacheAcquire(std::byte* component,uint32_t* out,uint32_t locator,const char* name) {
+  conduitCache->AcquireLocator(component,locator,name);*out=0x8e001;return out;
+}
+
 ConduitEnv* conduit;
 uint64_t conduitNativeBase;
 MSABI std::byte* ConduitActor(uint32_t* id) { return conduit->ResolveActor(*id); }
@@ -583,6 +710,7 @@ int main() {
   std::array<const void*,16> responseVtable{};responseVtable[15]=(const void*)&ConduitHasField;
   o.exe.set_import("api-ms-win-crt-string-l1-1-0.dll!tolower",o.crt<const void*>("tolower"));
   o.exe.patch_jump(0x28a8970,(const void*)&ConduitActor);
+  std::array<std::byte,12> cacheBody;std::memcpy(cacheBody.data(),o.exe.at(0x29cd3f0),cacheBody.size());
   o.exe.patch_jump(0x29cd3f0,(const void*)&ConduitSource);
   o.exe.patch_jump(0x29bd860,(const void*)&ConduitFindSound);
   o.exe.patch_jump(0x29bea20,(const void*)&ConduitFindSoundList);
@@ -741,6 +869,66 @@ int main() {
     0,5,"Conduit Sound positive branch/alias coverage");
   std::printf("conduit-sound:100000 retained entries/%zu actor resolves/%zu source lookups/%zu strings/%zu position queries/%zu material switches/%zu position queues/%zu locator finds/%zu locator acquires/%zu bank resolves/%zu posts/%zu matrix aliases/%zu source-event aliases/300001 checks\n",
     soundCalls[0],soundCalls[1],soundCalls[2],soundCalls[3],soundCalls[6],soundCalls[8],soundCalls[13],soundCalls[14],soundCalls[11],soundCalls[16],aliasedMatrices,aliasedEvents);
+  ConduitCacheEnv cacheEnvironment;conduitCache=&cacheEnvironment;
+  std::memcpy(o.exe.at(0x29cd3f0),cacheBody.data(),cacheBody.size());
+  o.exe.patch_jump(0x29bd7b0,(const void*)&CacheResolve);
+  o.exe.patch_jump(0x29ba530,(const void*)&CacheIsSound);
+  o.exe.patch_jump(0x29bd860,(const void*)&CacheFindSound);
+  o.exe.patch_jump(0x29bea20,(const void*)&CacheFindSoundList);
+  o.exe.patch_jump(0x2f2b630,(const void*)&CacheConstruct);
+  o.exe.patch_jump(0x2f2ff50,(const void*)&CacheInitialize);
+  o.exe.patch_jump(0x28a42c0,(const void*)&CacheCreate);
+  o.exe.patch_jump(0x2f2ebb0,(const void*)&CacheRelease);
+  o.exe.patch_jump(0x2f2b830,(const void*)&CacheDestroy);
+  o.exe.patch_jump(0x2d370d0,(const void*)&CacheAcquire);
+  const auto sourceCache=o.fn<MSABI std::byte* (*)(void*)>(0x29cd3f0);
+  std::array<uintptr_t,10> cacheVtable{};cacheVtable[9]=uintptr_t(&CacheClass);
+  std::array<size_t,10> cacheCalls{};size_t fastCached=0,failedCreates=0,configAliases=0;
+  for(unsigned n=0;n<100000;++n) {
+    simd::setcsr(n<50000?0x1f80:0x9fc0);
+    auto& state=conduitCache->state;auto& objects=state.objects;
+    if(n%5==0) {
+      for(auto& b:objects.component)b=std::byte(rng());
+      for(auto& actor:objects.actors)for(auto& b:actor)b=std::byte(rng());
+      for(auto& sound:objects.sounds)for(auto& b:sound)b=std::byte(rng());
+      for(auto& record:state.configs)for(auto& b:record)b=std::byte(rng());
+      for(auto& record:state.settings)for(auto& b:record)b=std::byte(rng());
+      for(auto& record:state.classes)for(auto& b:record)b=std::byte(rng());
+    }
+    auto* c=objects.Component();
+    for(unsigned i=0;i<3;++i) {
+      Put<uint16_t>(objects.actors[i].data(),0x88,uint16_t(rng()%2));
+      Put<uint8_t>(objects.actors[i].data(),0xc0,uint8_t(rng()%5));
+      Put<uint8_t>(objects.actors[i].data(),0xc1,uint8_t(rng()%5));
+      Put<uint8_t>(state.classes[i].data(),0,uint8_t(rng()%2));
+      Put<uintptr_t>(objects.sounds[i].data(),0,uintptr_t(cacheVtable.data()));
+      Put<uint32_t>(objects.sounds[i].data(),0x154,rng()%17);
+      for(unsigned j=0;j<16;++j)Put<uint32_t>(objects.sounds[i].data(),0x4c+j*12,rng()%7);
+      const std::byte* settings=state.settings[i].data();
+      if((n+i)%11==0)settings=c+0x240,++configAliases;
+      Put<const std::byte*>(state.configs[i].data(),0x10,settings);
+    }
+    Put<std::byte*>(c,0x10,objects.actors[rng()%3].data());
+    Put<uintptr_t>(c,8,uintptr_t(state.configs[rng()%3].data())|(rng()&1));
+    Put<uint32_t>(c,0x258,rng()%7);Put<uint32_t>(c,0x25c,rng()%7);
+    Put<uint8_t>(c,0x260,uint8_t(rng()));Put<uint8_t>(c,0x264,uint8_t(rng()%2));
+    conduitCache->mutation=rng()%256;conduitCache->tick=0;conduitCache->calls.clear();conduitCache->boundaryErrors=0;
+    const auto before=state;
+    auto* expectedResult=sourceCache(c);const auto expected=state;
+    const auto expectedCalls=conduitCache->calls;const auto expectedTick=conduitCache->tick;
+    const auto expectedErrors=conduitCache->boundaryErrors;
+    for(const auto& call:expectedCalls)++cacheCalls[call.kind];
+    fastCached+=expectedCalls.size()==3;failedCreates+=!expectedResult&&expectedCalls.size()>5;
+    state=before;conduitCache->tick=0;conduitCache->calls.clear();conduitCache->boundaryErrors=0;
+    auto* actual=FindConduitSoundComponent(ConduitComponentRecord(c,0x268),*conduitCache);
+    check(state==expected&&actual==expectedResult,n,6,"Conduit cache whole records/returned component/guards");
+    check(conduitCache->calls==expectedCalls&&conduitCache->tick==expectedTick,n,6,"Conduit cache registry/DDL/factory/locator order");
+    check(!expectedErrors&&!conduitCache->boundaryErrors,n,6,"Conduit cache actual handle/class/config/DDL boundaries");
+  }
+  check(fastCached>10000&&failedCreates>500&&configAliases>1000&&cacheCalls[9]>1000&&cacheCalls[6]>1000,
+    0,6,"Conduit source cache cached/create/failure/locator/alias coverage");
+  std::printf("conduit-cache:100000 retained entries/%zu fast cached/%zu component queries/%zu factory calls/%zu failed creates/%zu locator acquires/%zu config aliases/300001 checks\n",
+    fastCached,cacheCalls[3],cacheCalls[6],failedCreates,cacheCalls[9],configAliases);
   simd::setcsr(oldCsr);
   std::printf("sound-event-policy+footstep:400000 policy queries/120000 footstep records/60000 loudness entries/%zu matching policies/%zu enabled policies/%zu combined checks/%zu mismatches\n",found,enabled,checks,bad);
   return bad ? 1 : 0;

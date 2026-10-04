@@ -53,6 +53,21 @@ void UpdateGroundMaterialLoudnessBatch(std::span<std::byte*> records,GroundMater
 //Native ConduitComponent and WWiseResponseEvent; selectors/overrides have already populated this event.
 using ConduitComponentRecord = std::span<std::byte,0x268>;
 using ConduitWwiseResponseRecord = std::span<std::byte,0x198>;
+using ConduitSoundPrius = std::span<std::byte,0x60>;
+struct ConduitSourceCacheEnv {
+  virtual std::byte* ResolveComponent(std::span<std::byte,4> handle) = 0; //29bd7b0, actual generation registry
+  virtual const std::byte* ComponentClass(std::byte* component) = 0; //component vf9
+  virtual bool IsSoundSourceClass(const std::byte* info) = 0; //29ba530(info,actual c0db720)
+  virtual std::byte* ActorSoundComponent(std::byte* actor,bool indexed) = 0; //29bd860/29bea20
+  virtual void ConstructPrius(ConduitSoundPrius) = 0; //2f2b630, actual DDL storage/allocator
+  virtual void InitializePrius(ConduitSoundPrius) = 0; //2f2ff50, actual authored metadata/defaults
+  virtual std::byte* CreateSoundComponent(std::byte* actor,ConduitSoundPrius) = 0; //28a42c0(actual c0db720)
+  virtual void ReleasePrius(ConduitSoundPrius) = 0; //2f2ebb0, actual scoped DDL storage release
+  virtual void DestroyPrius(ConduitSoundPrius) = 0; //2f2b830, actual scoped DDL vtable
+  virtual void AcquireLocator(std::byte* component,uint32_t locator,const char* name) = 0; //checked2d370d0
+};
+//Complete29cd3f0; borrows actual component/actor/config and caches only a live native generation handle.
+std::byte* FindConduitSoundComponent(ConduitComponentRecord,ConduitSourceCacheEnv&);
 struct ConduitAudioEnv {
   virtual std::byte* ResolveActor(uint32_t actor) = 0; //28a8970, actual actor registry
   virtual std::byte* ConduitSoundComponent(ConduitComponentRecord) = 0; //29cd3f0, actual lookup/create/cache

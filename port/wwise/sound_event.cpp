@@ -139,6 +139,42 @@ void DispatchConduitWwiseResponse(ConduitComponentRecord component,ConduitWwiseR
   }
 }
 
+std::byte* FindConduitSoundComponent(ConduitComponentRecord component,ConduitSourceCacheEnv& env) {
+  auto* c=component.data();
+  auto* cached=env.ResolveComponent(std::span<std::byte,4>(c+0x258,4));
+  if(cached&&env.IsSoundSourceClass(env.ComponentClass(cached)))return cached;
+  auto* owner=EventValue<std::byte*>(c,0x10);
+  auto* sound=env.ActorSoundComponent(owner,EventValue<uint16_t>(owner,0x88)!=0);
+  if(!sound) {
+    if(!EventValue<uint8_t>(c,0x264))return nullptr;
+    owner=EventValue<std::byte*>(c,0x10);
+    if(EventValue<uint32_t>(owner,0x10)&0x400)return nullptr;
+    EventValue<uint8_t>(c,0x265,1);
+    std::array<std::byte,0x60> storage;
+    ConduitSoundPrius prius(storage);
+    env.ConstructPrius(prius);
+    env.InitializePrius(prius);
+    const auto* config=EventValue<const std::byte*>(c,8);
+    config=reinterpret_cast<const std::byte*>(uintptr_t(config)&~uintptr_t(1));
+    const auto* settings=config?EventValue<const std::byte*>(config,0x10):nullptr;
+    if(!settings)throw std::invalid_argument("native Conduit source creation requires its owning config");
+    EventValue<uint8_t>(prius.data(),0x15,EventValue<uint8_t>(settings,0x24));
+    sound=env.CreateSoundComponent(EventValue<std::byte*>(c,0x10),prius);
+    env.ReleasePrius(prius);
+    env.DestroyPrius(prius);
+    if(!sound)return nullptr;
+  }
+  const uint32_t locator=EventValue<uint32_t>(c,0x25c);
+  const uint32_t count=EventValue<uint32_t>(sound,0x154);
+  uint32_t i=0;
+  while(i<count&&EventValue<uint32_t>(sound,0x4c+size_t(i)*12)!=locator)++i;
+  if(i==count)env.AcquireLocator(sound,locator,nullptr);
+  const uint16_t flags=EventValue<uint16_t>(sound,0x160);
+  EventValue<uint16_t>(sound,0x160,EventValue<uint8_t>(c,0x260)?flags|1:flags&0xfffe);
+  EventValue(c,0x258,EventValue<uint32_t>(sound,0x1c));
+  return sound;
+}
+
 void DispatchConduitSoundResponse(ConduitComponentRecord component,std::span<const std::byte> sourceEvent,
                                  ConduitSoundResponseRecord response,const char* context,
                                  ConduitSoundResponseContext& runtime,ConduitSoundResponseEnv& env) {

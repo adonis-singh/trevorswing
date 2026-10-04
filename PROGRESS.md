@@ -1319,6 +1319,18 @@ fixture 1960002 checks0 per build. conduit-sound-{oracle,portable}.log.
 SourceEvent name correction 85424c064 shared source-event 1/1 PASS.
 Conduit selectors and audible positioned Player remain open; no Feel claim.
 
+## 2026-10-04 04:00 — Native Conduit source cache (character-audio)
+
+Complete 29cd3f0 preserves cached actual generation/type checks, owner lookup,
+scoped DDL factory lifetime, default locator, source flags and final cached handle.
+Registry/class/actor/factory/DDL/locator services remain mandatory. Native+portable
+100000 retained entries / 300001 complete-state/order/boundary checks0 each;
+34434 cached returns, 3891 factory calls, 1517 failed creates, 18737 locator acquires
+and 27272 config aliases. Combined existing sound-event 2260003 checks0 each.
+Conduit Sound shared 1d470c75f Linux/Windows and 2/2 audio CTest PASS.
+Evidence conduit-cache-{oracle,portable}.log and docs/log/character-audio.md.
+No audible Player or Conduit selector claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

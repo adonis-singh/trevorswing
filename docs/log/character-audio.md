@@ -1024,3 +1024,33 @@ SourceEvent name correction ff1133e65 published 85424c0642448012ecc156b04006e322
 Linux/Windows PASS; shared source_event_oracle 1/1 PASS in 0.63s,
 shared-event-name.log. Player remains centered diagnostic; authored Conduit
 selectors, real actor/source bindings and native playback runtime are still open.
+
+
+## 2026-10-04 04:00 — Native Conduit source cache
+
+Complete 29cd3f0 now ports through FindConduitSoundComponent in the existing
+sound_event files. Actual generation-registry lookup and virtual class/type
+check can return the cached SoundSource immediately; that path deliberately
+skips locator/flag updates. Otherwise the owner supplies its actual component
+lookup; allowed creation requires owner flag400 clear and sets component265
+before scoped DDL construction/default initialization. It reloads actual config
+and owner around callbacks, copies config24 into Prius15, invokes the required
+actor/component factory and always releases/destroys the temporary after normal
+factory return, including failed creation. First matching default locator is
+retained; missing locator uses the existing checked acquisition service. Native
+source flag bit0 and actual component generation handle are cached last.
+
+Registry, class metadata, actor lookup/factory, DDL storage/defaults and locator
+backend are mandatory services. This does not implement the factory or invent
+actors, IDs, DDL values or source allocations. Original complete parent is
+restored in the existing sound-event fixture; only these services are controlled.
+Native+portable 100000 retained cases / 300001 complete state/result/order/boundary
+checks each pass: 34434 early cached returns, 78520 owner lookups, 3891 factory
+calls, 1517 failed creations, 18737 locator acquisitions and 27272 config aliases.
+Callback-mutated owner/config/flags/default locator/handles and temporary DDL
+lifetime/bytes are compared. Combined fixture 2260003 checks / 0 mismatches per
+build. conduit-cache-{oracle,portable}.log.
+
+Previous Conduit Sound f46ccabee published 1d470c75fd710616bc4d28061ed8f6f52055afc9
+Linux/Windows PASS; shared sound_event_oracle and source_event_oracle 2/2 PASS
+in 2.63s, shared-conduit-sound.log. Positioned Player and Conduit selectors remain open.
