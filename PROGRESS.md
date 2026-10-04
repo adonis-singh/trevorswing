@@ -4336,3 +4336,11 @@ all0, earlier inputs retained. Published b7c3629 actual platform composition
 opens real ntsyncFD and creates canonical event/object without image/headerseed;
 first required release26a10 handedWorld. Token/Desktop/whole-client/redraw remain
 unbound; fullboot unchanged, no playable completion. Logs engine-ambient/boot.
+2026-10-04 21:50 — lead actual Game resource startup and pending lifetime.
+Shared3db86c3b7 Linux/Windows PASS; same unseeded1160 rows per Peter/Miles,rc0,
+playing1160,13 motion/state columns0diff. Real authored Dynamic/permanent
+heaps and3072-slot Actor resource manager now run in Game. New pending-record
+Create/discard/shared dab1e81c7 1/1PASS checks16 real lifetimes,UID removal,
+name allocation/free,bitmap reuse and shutdown. Native status2 retained.
+Real Actor placement/activation/Pool/live binding is still open; no Feel/READY.
+Evidence docs/log/lead.md and game-loop/actor-resources-{game,create}.

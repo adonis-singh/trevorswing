@@ -2491,3 +2491,33 @@ Evidence game-loop/actor-manager-register{-rbp}; no unchanged fullsuite repeat.
 Vehicle owns actual DynamicHeap stage; physics owns required native pool. Lead
 continues real manager/Create/Place/BuildCreation/Pool consumer after those
 providers publish. No captured manager, chosen capacity/budget or Actor ID.
+
+2026-10-04 21:50 — actual registered resource storage and pending records
+
+Game now constructs real authored SettingsHost→ActorHeaps→ActorResources.
+The actual installed Actor descriptor supplies capacity3072, kind2, native
+manager vtable and retained initializer/destructor identities. Heap storage
+is produced by the checked Dynamic/permanent startup, not a captured manager
+or chosen capacity. Shared3db86c3b7 Linux/Windows passed; unchanged unseeded
+Peter and Miles1160-row inputs each rc0/playing1160 and all13 motion/state
+columns exactly match the saved settings-game run. No images rerun.
+
+New Create/record/discard methods consume canonical295f800/UID/bitmap/name
+ports and physics98fd active Cancel/Remove/FreeBase. Actual path names allocate
+from DynamicHeap. The native status2 remains pending; no loaded flags,
+Actor ID or activation are fabricated. PE TLS directory8ce1380/90639f0..9063b55
+provides actual profile defaults, owned per host thread with native null
+substitutions. Pending records have no asset backing allocation, so canonical
+FreeHeap's null path precedes backend reads; nonzero backing/loaded release
+still require the actual asset heaps/unload providers. Cold missing name
+catalogue preserves native description fallback; a populated catalogue
+requires its real loader. No alternate resource path or ID-pointer cast.
+
+Shared dab1e81c7 Linux/Windows +msm2_actor_resources_test1/1PASS0.03s verifies
+actual installed Peter/Miles DAT1 version/components,16 Create/discard cycles,
+manager-backed identity/ref/status/name bytes,UID removal,bitmap slot reuse
+and manager shutdown with a final owned pending record. This is runtime
+resource proof, not a real Actor/playable/Feel result. ComponentRegistry normal
+scratch startup/placement, loaded asset completion, Actor Pool activation and
+live graph binding remain next. Source6a97c9511 queued. Evidence
+data/scratch/lead/game-loop/actor-resources-{game,create}/{headcheck,checks}.log.
