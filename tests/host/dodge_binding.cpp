@@ -720,6 +720,145 @@ void originalManagerInitialize() {
                 static_cast<unsigned long long>(checks - beforeChecks));
 }
 
+//1083d30/1083dc0 are original; target clear, hit reaction, WAM and registry services are controlled.
+struct LifecycleFixture final : st::DodgeLifecycleEnv {
+    st::DodgeManager& manager;
+    uint64_t image;
+    std::array<std::array<uint8_t, 0xc0>, 2> actors{};
+    std::array<std::array<uint8_t, 0x330>, 2> caches{};
+    std::array<uint8_t, 0x400> hit{};
+    std::vector<uint8_t> calls;
+    uint32_t countMode = 0, clears = 0;
+    bool changeActor = false, changeFlag = false, toggleLookup = false, cacheFound = false;
+    LifecycleFixture(st::DodgeManager& m, uint64_t i) : manager(m), image(i) {}
+    template<class T> void record(T v) {
+        const auto* b = reinterpret_cast<const uint8_t*>(&v); calls.insert(calls.end(), b, b + sizeof v);
+    }
+    uint32_t actorRole(uint64_t actor) {
+        for (uint32_t i = 0; i < actors.size(); ++i) if (actor == uintptr_t(actors[i].data())) return i;
+        throw std::logic_error("lifecycle used undeclared Actor");
+    }
+    void ClearTarget(st::DodgeManager& self, std::span<uint8_t, 0xa0> target) override {
+        check(&self == &manager, "deactivate actual manager");
+        const auto offset = target.data() - (manager.b + 0x58);
+        check(offset >= 0 && offset % 0xa0 == 0 && offset / 0xa0 < 16, "deactivate native target slot");
+        record(uint32_t(0x10859b0)); record(uint32_t(offset / 0xa0));
+        calls.insert(calls.end(), target.begin(), target.end());
+        target[0x8c] ^= 0x93;
+        if (clears++ == 0) {
+            const auto count = get<uint32_t>(manager.b, 0xa58);
+            if (countMode == 1) put(manager.b, 0xa58, uint32_t{0});
+            if (countMode == 2 && count < 16) put(manager.b, 0xa58, count + 1);
+            put(manager.b, 0x48, uintptr_t(caches[1].data()));
+            if (changeActor) put(manager.b, 0x10, uintptr_t(actors[1].data()));
+            if (changeFlag) manager.b[0x1d96] ^= 4;
+        }
+        calls.insert(calls.end(), target.begin(), target.end());
+    }
+    void ReleaseHitReaction(uint8_t* component) override {
+        check(component == hit.data() && !(manager.b[0x1d96] & 4), "hit reaction after native flag clear");
+        record(uint32_t(0x10f4b90));
+        const auto value = get<uint32_t>(hit.data(), 0x38c) - 1u;
+        put(hit.data(), 0x38c, value & 0x80000000u ? 0u : value);
+        if (changeActor) put(manager.b, 0x10, uintptr_t(actors[0].data()));
+    }
+    void ClearWamFlags(uint64_t actor, uint32_t flags) override {
+        check(flags == 0x10 && get<uint32_t>(manager.b, 0x1cf0) == 0, "WAM after native timer clear");
+        const auto role = actorRole(actor);
+        record(uint32_t(0xfbb030)); record(role); record(flags);
+        actors[role][0x70] ^= uint8_t(flags);
+    }
+    void ClearDebugValue(uint32_t key) override {
+        check(key == 3, "detach actual debug key"); record(uint32_t(0x2db0240)); record(key);
+        auto role = actorRole(get<uint64_t>(manager.b, 0x10));
+        if (changeActor) role ^= 1;
+        put(manager.b, 0x10, uintptr_t(actors[role].data()));
+        if (toggleLookup) put(actors[role].data(), 0x88, uint16_t(get<uint16_t>(actors[role].data(), 0x88) ? 0 : 1));
+    }
+    uint8_t* FindComponent(uint8_t* list, uint32_t cls, bool indexed) override {
+        const auto role = actorRole(get<uint64_t>(manager.b, 0x10));
+        check(cls == 0xb1f26d0 && list == actors[role].data() + (indexed ? 0x80 : 0x58) &&
+              indexed == bool(get<uint16_t>(actors[role].data(), 0x88)), "detach fresh Actor/list/indexed lookup");
+        record(uint32_t(indexed ? 0x29bd860 : 0x29bea20)); record(role); record(cls);
+        list[0] ^= 0x78;
+        return cacheFound ? caches[role].data() : nullptr;
+    }
+};
+LifecycleFixture* lifetime = nullptr;
+#define MSABI __attribute__((ms_abi))
+MSABI void lifeTarget(void* self, void* target) {
+    lifetime->ClearTarget(*static_cast<st::DodgeManager*>(self),
+                          std::span<uint8_t, 0xa0>(static_cast<uint8_t*>(target), 0xa0));
+}
+MSABI void lifeHit(void* component, uint32_t entity) {
+    check(entity == 0, "deactivate hit reaction entity"); lifetime->ReleaseHitReaction(static_cast<uint8_t*>(component));
+}
+MSABI void lifeWam(void* actor, uint32_t flags) { lifetime->ClearWamFlags(uintptr_t(actor), flags); }
+MSABI void lifeDebug(void* object, uint32_t key, uint64_t value) {
+    check(uintptr_t(object) == lifetime->image + 0x9f97420 && value == 0, "detach native debug arguments");
+    lifetime->ClearDebugValue(key);
+}
+template<bool Indexed> MSABI void* lifeFind(void* list, void* cls) {
+    return lifetime->FindComponent(static_cast<uint8_t*>(list), uint32_t(uintptr_t(cls) - lifetime->image), Indexed);
+}
+#undef MSABI
+void originalManagerLifetime() {
+    auto& original = ts::Oracle::get();
+    const auto image = uintptr_t(original.exe.base);
+    for (const auto& [rva, fn] : std::initializer_list<std::pair<uint32_t, const void*>>{
+             {0x10859b0, reinterpret_cast<const void*>(&lifeTarget)}, {0x10f4b90, reinterpret_cast<const void*>(&lifeHit)},
+             {0xfbb030, reinterpret_cast<const void*>(&lifeWam)}, {0x2db0240, reinterpret_cast<const void*>(&lifeDebug)},
+             {0x29bd860, reinterpret_cast<const void*>(&lifeFind<true>)}, {0x29bea20, reinterpret_cast<const void*>(&lifeFind<false>)}})
+        original.exe.patch_jump(rva, fn);
+    const auto deactivate = original.fn<__attribute__((ms_abi)) void (*)(void*)>(0x1083d30);
+    const auto detach = original.fn<__attribute__((ms_abi)) void (*)(void*)>(0x1083dc0);
+    st::DodgeManager manager;
+    LifecycleFixture fixture(manager, image);
+    lifetime = &fixture;
+    uint64_t rng = 0x3dc03d30ull;
+    auto random = [&] { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return uint32_t(rng); };
+    const auto beforeChecks = checks;
+    for (size_t i = 0; i < 50000; ++i) {
+        for (size_t off = 0; off < sizeof manager; off += 4) put(manager.b, off, random());
+        for (auto& actor : fixture.actors) for (auto& v : actor) v = uint8_t(random());
+        for (auto& cache : fixture.caches) for (auto& v : cache) v = uint8_t(random());
+        for (auto& v : fixture.hit) v = uint8_t(random());
+        for (size_t role = 0; role < 2; ++role) {
+            put(fixture.actors[role].data(), 0x88, uint16_t((i + role) & 1 ? random() % 65535 + 1 : 0));
+            put(fixture.caches[role].data(), 0x198, uint64_t(i & 4 ? uintptr_t(fixture.hit.data()) : 0));
+        }
+        put(manager.b, 0x10, uintptr_t(fixture.actors[0].data()));
+        put(manager.b, 0x48, uintptr_t(fixture.caches[0].data()));
+        put(manager.b, 0xa58, random() % 16);
+        fixture.countMode = i % 3; fixture.changeActor = i & 8; fixture.changeFlag = i & 16;
+        fixture.toggleLookup = i & 32; fixture.cacheFound = i & 64;
+        for (size_t step = 0; step < 4; ++step) {
+            const auto before = manager;
+            const auto actors = fixture.actors;
+            const auto caches = fixture.caches;
+            const auto hit = fixture.hit;
+            fixture.calls.clear(); fixture.clears = 0;
+            (step < 2 ? deactivate : detach)(&manager);
+            const auto nativeManager = manager;
+            const auto nativeActors = fixture.actors;
+            const auto nativeCaches = fixture.caches;
+            const auto nativeHit = fixture.hit;
+            const auto nativeCalls = fixture.calls;
+            manager = before; fixture.actors = actors; fixture.caches = caches; fixture.hit = hit;
+            fixture.calls.clear(); fixture.clears = 0;
+            if (step < 2) st::DodgeManagerDeactivate(manager, fixture);
+            else st::DodgeManagerDetach(manager, fixture);
+            check(std::memcmp(&manager, &nativeManager, sizeof manager) == 0, "lifecycle whole manager/retained bytes");
+            check(fixture.actors == nativeActors && fixture.caches == nativeCaches && fixture.hit == nativeHit,
+                  "lifecycle whole Actor/cache/hit state");
+            check(fixture.calls == nativeCalls, "lifecycle exact target/registry/WAM order/arguments");
+        }
+    }
+    lifetime = nullptr;
+    std::printf("Dodge lifetime: 50000 retained cases/200000 original callers/%llu checks0; controlled terminal services\n",
+                static_cast<unsigned long long>(checks - beforeChecks));
+}
+
 struct World final : msm2host::World {
     void gather(Vec3, float, std::vector<Volume>&) override {}
     bool ray(Vec3, Vec3, RayHit&) override { return false; }
@@ -887,6 +1026,7 @@ int main(int argc, char** argv) {
         originalBaseExit(argv[2]);
         originalManagerConstructor();
         originalManagerInitialize();
+        originalManagerLifetime();
         std::printf("dodge_binding: %llu checks, 0 failures; controlled terminal services, no live Actor claim\n",
                     static_cast<unsigned long long>(checks));
     } catch (const std::exception& e) { std::fprintf(stderr, "dodge_binding: %s\n", e.what()); return 1; }

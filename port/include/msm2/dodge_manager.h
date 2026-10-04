@@ -35,6 +35,17 @@ struct DodgeInitializeEnv {
 };
 //Component vf0 only; actual Actor+10, component/DDL registry and message services must already exist.
 void DodgeManagerInitialize(DodgeManager& manager, DodgeInitializeWorkspace& workspace, DodgeInitializeEnv& env);
+struct DodgeLifecycleEnv {
+  virtual ~DodgeLifecycleEnv() = default;
+  virtual void ClearTarget(DodgeManager& manager, std::span<uint8_t, 0xa0> target) = 0;  //10859b0, may change live count/cache
+  virtual void ReleaseHitReaction(uint8_t* component) = 0;  //10f4b90(component,0)
+  virtual void ClearWamFlags(uint64_t actor, uint32_t flags) = 0;  //fbb030(actor,0x10)
+  virtual void ClearDebugValue(uint32_t key) = 0;  //2db0240(9f97420,3,0)
+  //29bd860(actor+80) or29bea20(actor+58), b1f26d0. Lookup only; never create a missing cache.
+  virtual uint8_t* FindComponent(uint8_t* list, uint32_t classInfoRva, bool indexed) = 0;
+};
+void DodgeManagerDeactivate(DodgeManager& manager, DodgeLifecycleEnv& env);  //1083d30, Component vf8
+void DodgeManagerDetach(DodgeManager& manager, DodgeLifecycleEnv& env);  //1083dc0, Component vf3
 struct DodgeManagerEnv {
   virtual ~DodgeManagerEnv() = default;
   virtual void ClearDebugValue() = 0;  // 2db0240(9f97420,10,0)

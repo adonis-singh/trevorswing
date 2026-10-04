@@ -121,6 +121,36 @@ void DodgeManagerInitialize(DodgeManager& m, DodgeInitializeWorkspace& w, DodgeI
   env.PriusCall(0x3b2e740, w.incoming);
 }
 
+void DodgeManagerDeactivate(DodgeManager& m, DodgeLifecycleEnv& env) {
+  for (uint32_t i = 0; i < get<uint32_t>(m, 0xa58); ++i)
+    env.ClearTarget(m, std::span<uint8_t, 0xa0>(m.b + 0x58 + size_t(i) * 0xa0, 0xa0));
+  if (m.b[0x1d96] & 4) {
+    m.b[0x1d96] &= 0xfb;
+    const auto* cache = reinterpret_cast<const uint8_t*>(get<uint64_t>(m, 0x48));
+    if (!cache) throw std::logic_error("Dodge deactivate requires its live cache on the hit-reaction branch");
+    uint64_t component;
+    std::memcpy(&component, cache + 0x198, sizeof component);
+    if (component) env.ReleaseHitReaction(reinterpret_cast<uint8_t*>(component));
+  }
+  set(m, 0x1cf0, uint32_t{0});
+  env.ClearWamFlags(get<uint64_t>(m, 0x10), 0x10);
+}
+
+void DodgeManagerDetach(DodgeManager& m, DodgeLifecycleEnv& env) {
+  //Native base29b9e30 is the complete empty RET0 leaf.
+  env.ClearDebugValue(3);
+  auto* actor = reinterpret_cast<uint8_t*>(get<uint64_t>(m, 0x10));
+  if (!actor) throw std::logic_error("Dodge detach requires its actual Actor");
+  uint16_t count;
+  std::memcpy(&count, actor + 0x88, sizeof count);
+  const bool indexed = count != 0;
+  uint8_t* cache = env.FindComponent(actor + (indexed ? 0x80 : 0x58), 0xb1f26d0, indexed);
+  if (cache) {
+    const uint64_t zero = 0;
+    std::memcpy(cache + 0x168, &zero, sizeof zero);
+  }
+}
+
 void DodgeManagerContinue(DodgeManager& m, double now, DodgeManagerEnv& env) {
   if (get<uint32_t>(m, 0x1d30) == 0) return;
   if (get<uint32_t>(m, 0x1d34) >= 2) set(m, 0x1d08, now);
