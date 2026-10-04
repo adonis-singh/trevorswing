@@ -79,7 +79,12 @@ int main(int argc,char** argv)try{
     patch("NtUserSetProcessWindowStation",&setStation);patch("NtUserSetThreadDesktop",&setDesktop);patch("NtUserSetObjectInformation",&objectInfo);
     patch("reg_open_hkcu_key",&openUser);patch("reg_open_key",&openKey);patch("query_reg_ascii_value",&query);
     image.bind("NtCurrentTeb",&currentTeb);image.bind("snprintf",&std::snprintf);image.bind("NtOpenDirectoryObject",&nativeDirectory);
-    image.bind("malloc",&allocate);image.bind("free",&freeMemory);image.bind("memcpy",&std::memcpy);
+    image.bind("malloc",&allocate);image.bind("memcpy",&std::memcpy);
+    // Installed free@plt.got2f950 uses R_X86_64_GLOB_DAT1ddfc8, not JUMP_SLOT.
+    const auto freeAddress=reinterpret_cast<uint64_t>(&freeMemory);const auto freePlt=image.memory+0x2f950;
+    if(freePlt[0]!=0xff||freePlt[1]!=0x25||uint64_t(0x2f956+read<int32_t>(reinterpret_cast<uint64_t>(freePlt),2))!=0x1ddfc8)
+        throw std::runtime_error("native free relocation changed");
+    std::memcpy(image.memory+0x1ddfc8,&freeAddress,8);
     image.bind("NtClose",&close);image.bind("ntdll_wcsicmp",&compare);
     InputNamespaceServices ns{[]{currentTeb();return read<uint32_t>(reinterpret_cast<uint64_t>(peb.data()),0x2c0);},directory};
     InputClientWindowServices s;
