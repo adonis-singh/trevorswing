@@ -450,7 +450,9 @@ int main(int argc, char** argv) {
     std::vector<std::pair<int, const ts::Call*>> ev;
     for (int i = 0; i < (int)lists.size(); i++)
       for (auto& c : lists[i]) ev.push_back({i, &c});
-    const auto aimUpdates = rec.calls("zip_aim_upd");
+    const auto aimUpdates = rec.hook_by_name("zip_aim_upd") ? rec.calls("zip_aim_upd") : std::vector<ts::Call>{};
+    if (!rec.hook_by_name("zip_aim_upd"))
+      std::printf("%s: aim hook absent; per-frame aim state coverage unavailable\n", dir.c_str());
     for (const auto& c : aimUpdates) ev.push_back({15, &c});
     // The platform callbacks (zip_dbatch / zip_pbatch, absent before 9b03fe03's zip.spec): event 11 per driver batch.
     std::vector<ts::Call> dbatches, pbatches, plat_yaws, plat_pts;

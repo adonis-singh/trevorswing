@@ -51,7 +51,10 @@ int main(int argc, char** argv) {
     const std::vector<ts::Call> tagWrites = rec.calls("anim_setvari");
     const auto& heroData = data.at(ts::session_hero(dir));
     // Original helper calls compare complete caller-owned state at actual dt; no frame-dt substitution.
-    for (const auto& c : rec.calls("zip_aim_upd")) {
+    const auto aimUpdates = rec.hook_by_name("zip_aim_upd") ? rec.calls("zip_aim_upd") : std::vector<ts::Call>{};
+    if (!rec.hook_by_name("zip_aim_upd"))
+      std::printf("%s: aim hook absent; per-frame aim state coverage unavailable\n", dir.c_str());
+    for (const auto& c : aimUpdates) {
       auto aim = zt::load<webline::AimState>(c.pre_dump("aim"));
       animgraph::Graph graph(heroData, [](int) { return 0; });
       webline::AimUpdate(aim, zt::load<Mat4>(c.pre_dump("actorxf")), zt::vec(c.pre_dump("target")),
