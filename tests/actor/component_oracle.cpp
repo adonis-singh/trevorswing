@@ -1,0 +1,186 @@
+// Original 29bf5a0 -> 29bf720 and 29bf510; registry/heap/references controlled,
+// original parents, temporary stack arrays and installed UCRT copies retained.
+#include "msm2/components.h"
+#include "pe.h"
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#define MSABI __attribute__((ms_abi))
+namespace {
+template<class T> T Read(const void* p) {T v;std::memcpy(&v,p,sizeof v);return v;}
+template<class T> void Write(void* p,T v) {std::memcpy(p,&v,sizeof v);}
+uint64_t seed=0x436f6d706f6e656e;
+uint64_t Random() {seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;return seed;}
+void Dirty(void* p,size_t n) {auto* b=static_cast<uint8_t*>(p);while(n>=8){Write(b,Random());b+=8;n-=8;}while(n--)*b++=uint8_t(Random());}
+alignas(16) std::array<uint8_t,64> list;
+alignas(16) std::array<uint8_t,128*32> entries;
+alignas(16) std::array<uint8_t,262144> memory;
+std::array<const void*,128> payloads;
+uint8_t *allocation,*activeEntry;
+size_t allocationExtent;
+void* registry;
+uint32_t mutation,lookupIndex,releaseIndex;
+bool failed,missingAll;
+struct Event {
+  uint32_t kind;uint64_t value;uint32_t alignment;std::string label;
+  std::array<uint8_t,64> list;
+  std::array<uint8_t,32> entry;
+  bool operator==(const Event&) const=default;
+};
+std::vector<Event> events;
+struct Services final : msm2::components::Services {
+  void Log(uint32_t kind,uint64_t value,const char* label="",uint32_t alignment=0) {
+    Event e{kind,value,alignment,label,list,{}};
+    if(activeEntry)std::copy_n(activeEntry,32,e.entry.begin());
+    events.push_back(e);
+  }
+  void* LookupType(uint32_t hash) override {
+    activeEntry=entries.data()+size_t(lookupIndex++)*32;
+    Log(0,hash);
+    if(mutation&1)Write<uint32_t>(activeEntry+0x18,Read<uint32_t>(activeEntry+0x18)&~1u);
+    if(mutation&2)Write<uint32_t>(activeEntry+0x10,Read<uint32_t>(activeEntry+0x10)^0x17123456);
+    if(mutation&4)Write<uint64_t>(list.data()+0x20,RandomMutation());
+    return missingAll || (hash%5==0)?nullptr:reinterpret_cast<void*>(uintptr_t(0x12340000)+uint64_t(hash)*16);
+  }
+  static uint64_t RandomMutation() {return 0x7abcdef012345678;}  // identical callback state, no oracle-dependent RNG
+  void* Allocate(uint64_t bytes,const char* label,uint32_t alignment) override {
+    activeEntry=nullptr;Log(1,bytes,label,alignment);
+    if(bytes>allocationExtent || alignment!=16 ||
+       std::strcmp(label,"ComponentPriusList Init"))std::abort();
+    if(mutation&8) {
+      Write<uint64_t>(entries.data(),Read<uint64_t>(entries.data())^0xc123);
+      // Keep payload extent safe; the original reads it after allocation.
+      Write<uint32_t>(entries.data()+0x18,Read<uint32_t>(entries.data()+0x18)&~15u);
+    }
+    return failed?nullptr:allocation;
+  }
+  void ReleaseReference(void* object) override {
+    activeEntry=nullptr;Log(2,uintptr_t(object));++releaseIndex;
+    if(mutation&1)Write(list.data()+8,memory.data()+196608);
+    if(mutation&2)Write<uint16_t>(list.data()+0x10,0);
+    if(mutation&4)Write<uint16_t>(list.data()+0x12,0);
+    if(mutation&8)Write<uint16_t>(list.data()+0x12,73);
+    if(mutation&16)memory[250000]^=uint8_t(releaseIndex);
+  }
+  void Free(void* p) override {
+    activeEntry=nullptr;Log(3,uintptr_t(p));
+    if(mutation&32)Write<uint64_t>(list.data()+0x20,0x9988776655443322);
+  }
+} services;
+void* MSABI Lookup(void* owner,uint32_t hash) {if(owner!=registry)std::abort();return services.LookupType(hash);}
+void* MSABI Allocate(uint64_t bytes,const char* label,uint32_t alignment) {return services.Allocate(bytes,label,alignment);}
+void MSABI Release(void* object) {services.ReleaseReference(object);}
+void MSABI Free(void* p) {services.Free(p);}
+uint64_t checks=0,roots=0,lookups=0,allocations=0,failures=0,empty=0,releases=0,frees=0,
+         liveRereads=0,extentWraps=0,aliasCases=0;
+template<class Native,class Port> bool Compare(Native native,Port port,const char* label,unsigned trial) {
+  const auto beforeList=list;const auto beforeEntries=entries;const auto beforeMemory=memory;
+  lookupIndex=releaseIndex=0;activeEntry=nullptr;events.clear();
+  const bool expected=native();
+  const auto expectedList=list;const auto expectedEntries=entries;const auto expectedMemory=memory;
+  const auto expectedEvents=events;
+  list=beforeList;entries=beforeEntries;memory=beforeMemory;
+  lookupIndex=releaseIndex=0;activeEntry=nullptr;events.clear();
+  const bool actual=port();checks+=5;++roots;
+  if(actual!=expected || list!=expectedList || entries!=expectedEntries || memory!=expectedMemory || events!=expectedEvents) {
+    std::printf("FAIL component %s trial%u result%d/%d list%d entries%d memory%d events%zu/%zu\n",label,trial,
+        actual,expected,list!=expectedList,entries!=expectedEntries,memory!=expectedMemory,events.size(),expectedEvents.size());
+    for(size_t i=0;i<list.size();++i)if(list[i]!=expectedList[i]) {
+      std::printf("list+%zx native%02x port%02x\n",i,expectedList[i],list[i]);break;
+    }
+    for(size_t i=0;i<memory.size();++i)if(memory[i]!=expectedMemory[i]) {
+      std::printf("heap+%zx native%02x port%02x\n",i,expectedMemory[i],memory[i]);break;
+    }
+    for(size_t i=0;i<std::min(events.size(),expectedEvents.size());++i)if(events[i]!=expectedEvents[i]) {
+      std::printf("event%zu kind%u/%u value%llu/%llu header%d entry%d\n",i,events[i].kind,expectedEvents[i].kind,
+        (unsigned long long)events[i].value,(unsigned long long)expectedEvents[i].value,
+        events[i].list!=expectedEvents[i].list,events[i].entry!=expectedEvents[i].entry);break;
+    }
+    std::exit(1);
+  }
+  for(const auto& e:events) {lookups+=e.kind==0;allocations+=e.kind==1;releases+=e.kind==2;frees+=e.kind==3;}
+  failures+=!actual;empty+=Read<uint16_t>(list.data()+0x10)==0;
+  return actual;
+}
+}
+int main() {
+  const std::string home=std::getenv("HOME");auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
+  const auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+  exe.set_import("vcruntime140.dll!memcpy",reinterpret_cast<void*>(crt.export_va("memcpy")));
+  exe.set_import("vcruntime140.dll!memset",reinterpret_cast<void*>(crt.export_va("memset")));
+  registry=exe.at(0xbae4948);
+  exe.patch_jump(0x29bfbe0,reinterpret_cast<void*>(&Lookup));
+  exe.patch_jump(0x2af3e10,reinterpret_cast<void*>(&Allocate));
+  exe.patch_jump(0x29ba8f0,reinterpret_cast<void*>(&Release));
+  exe.patch_jump(0x2af3ee0,reinterpret_cast<void*>(&Free));
+  const auto nativeInit=reinterpret_cast<bool(MSABI*)(void*,const void*,int32_t,const void*)>(exe.at(0x29bf5a0));
+  const auto nativePointers=reinterpret_cast<bool(MSABI*)(void*,const void*,const void*const*,int32_t,const void*)>(exe.at(0x29bf720));
+  const auto nativeDestroy=reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x29bf510));
+  for(unsigned trial=0;trial<30000;++trial) {
+    Dirty(list.data(),list.size());Dirty(entries.data(),entries.size());Dirty(memory.data(),memory.size());
+    const int32_t count=int32_t(trial%34);mutation=trial%64;failed=trial%17==0;missingAll=trial%19==0;
+    allocation=memory.data()+65536;allocationExtent=memory.size()-65536;
+    for(int32_t i=0;i<count;++i) {
+      auto* e=entries.data()+i*32;
+      Write<uint32_t>(e+0xc,uint32_t(Random()));Write<uint32_t>(e+0x14,uint32_t(i)*512);
+      Write<uint32_t>(e+0x18,i%7==0?0:uint32_t(Random()%257));payloads[i]=memory.data()+i*512;
+      // The native pointer initializer receives caller-owned sources independent of offsets.
+      if(trial%2)payloads[i]=memory.data()+((i+3)%34)*512;
+    }
+    const bool ok=Compare([&] {return trial%2?nativePointers(list.data(),entries.data(),payloads.data(),count,memory.data()):
+        nativeInit(list.data(),entries.data(),count,memory.data());},[&] {return trial%2?
+        msm2::components::InitPointers(list.data(),entries.data(),payloads.data(),count,memory.data(),services):
+        msm2::components::Init(list.data(),entries.data(),count,memory.data(),services);},"init",trial);
+    if(ok) {
+      const uint16_t rows=Read<uint16_t>(list.data()+0x10);
+      for(uint32_t i=0;i<rows;++i) {
+        const uintptr_t object=(i+trial)%3?0x11110000+uintptr_t(i)*64:0;
+        Write<uint64_t>(allocation+i*32+0x18,object);
+        Write<uint64_t>(memory.data()+196608+i*32+0x18,object?object+0x10000:0);
+      }
+      liveRereads+=rows>1 && (mutation&1);
+      Compare([&] {nativeDestroy(list.data());return true;},[&] {msm2::components::Destroy(list.data(),services);return true;},"destroy",trial);
+    }
+  }
+  // u16 allocation size and signed-u16 destruction count are native truncations.
+  for(unsigned trial=0;trial<16;++trial) {
+    Dirty(list.data(),list.size());Dirty(entries.data(),entries.size());Dirty(memory.data(),memory.size());
+    allocation=memory.data()+65536;allocationExtent=memory.size()-65536;failed=missingAll=false;mutation=0;
+    constexpr int32_t count=64;
+    for(int32_t i=0;i<count;++i) {
+      auto* e=entries.data()+i*32;Write<uint32_t>(e+0xc,1+trial*5);Write<uint32_t>(e+0x18,2048);
+      payloads[i]=memory.data()+i*512;
+    }
+    Compare([&] {return nativePointers(list.data(),entries.data(),payloads.data(),count,memory.data());},
+      [&] {return msm2::components::InitPointers(list.data(),entries.data(),payloads.data(),count,memory.data(),services);},"u16 extent",trial);
+    extentWraps+=1;
+    // Skip signed-negative counts but still free if the live byte-size is nonzero.
+    Write<uint16_t>(list.data()+0x10,uint16_t(0x8000+trial));
+    Compare([&] {nativeDestroy(list.data());return true;},[&] {msm2::components::Destroy(list.data(),services);return true;},"signed destroy",trial);
+  }
+  // memcpy may overwrite authored entry fields. Use disjoint source/target ranges;
+  // the second-stage size/identifier/metadata reads must observe the copied bytes.
+  for(unsigned trial=0;trial<1000;++trial) {
+    Dirty(list.data(),list.size());Dirty(entries.data(),entries.size());Dirty(memory.data(),memory.size());
+    mutation=0;failed=missingAll=false;allocation=entries.data();allocationExtent=entries.size();
+    for(int32_t i=0;i<4;++i) {
+      auto* e=entries.data()+i*32;Write<uint32_t>(e+0xc,1);Write<uint32_t>(e+0x18,32);
+      payloads[i]=memory.data()+i*64;
+    }
+    // Only payload writes to rows 4+, leaving input rows 0..3 intact. Rows replace
+    // entries in order; aliased identifier/metadata reads retain native publication.
+    Compare([&] {return nativePointers(list.data(),entries.data(),payloads.data(),4,memory.data());},
+      [&] {return msm2::components::InitPointers(list.data(),entries.data(),payloads.data(),4,memory.data(),services);},"entry alias",trial);
+    ++aliasCases;
+  }
+  if(!lookups || !allocations || !failures || !releases || !frees || !liveRereads || !extentWraps || !aliasCases)std::abort();
+  std::printf("component list: %llu roots/%llu state-result-heap-entry-order checks0;lookup%llu alloc%llu failed%llu empty%llu release%llu free%llu live-reread%llu extent-wrap%llu aliases%llu\n",
+      (unsigned long long)roots,(unsigned long long)checks,(unsigned long long)lookups,(unsigned long long)allocations,
+      (unsigned long long)failures,(unsigned long long)empty,(unsigned long long)releases,(unsigned long long)frees,
+      (unsigned long long)liveRereads,(unsigned long long)extentWraps,(unsigned long long)aliasCases);
+}

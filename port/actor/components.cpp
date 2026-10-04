@@ -1,0 +1,75 @@
+#include "msm2/components.h"
+#include <cstring>
+#include <vector>
+
+namespace msm2::components {
+namespace {
+template<class T> T Read(const void* p) { T v; std::memcpy(&v,p,sizeof v); return v; }
+template<class T> void Write(void* p,T v) { std::memcpy(p,&v,sizeof v); }
+void Empty(uint8_t* list) {
+  Write<uint64_t>(list,0); Write<uint64_t>(list+8,0); Write<uint32_t>(list+0x10,0);
+}
+}
+bool InitPointers(void* header,const void* entries,const void* const* payloads,
+                  int32_t count,const void* backing,Services& services) {
+  auto* list=static_cast<uint8_t*>(header);
+  const auto* input=static_cast<const uint8_t*>(entries);
+  Empty(list);
+  std::vector<void*> types(static_cast<size_t>(count));
+  uint64_t dataBytes=0;
+  int32_t accepted=0;
+  for(int32_t i=0;i<count;++i) {
+    const auto* entry=input+int64_t(i)*0x20;
+    types[i]=services.LookupType(Read<uint32_t>(entry+0xc));
+    if(types[i]) {
+      // 0x29bf7c7: read size after the registry callback, align the held sum.
+      dataBytes=(dataBytes+Read<uint32_t>(entry+0x18)+15)&~uint64_t(15);
+      ++accepted;
+    }
+  }
+  if(!accepted)return true;
+  uint64_t cursor=uint64_t(accepted)*0x20;
+  const uint64_t bytes=cursor+dataBytes;
+  auto* allocation=static_cast<uint8_t*>(services.Allocate(bytes,"ComponentPriusList Init",16));
+  if(!allocation)return false;
+  Write(list+8,allocation); Write<uint16_t>(list+0x10,0); Write(list+0x12,uint16_t(bytes));
+  auto* row=allocation;
+  for(int32_t i=0;i<count;++i) {
+    if(!types[i])continue;
+    const auto* entry=input+int64_t(i)*0x20;
+    uint64_t offset=0;
+    if(const uint32_t size=Read<uint32_t>(entry+0x18)) {
+      offset=cursor;
+      std::memcpy(allocation+cursor,payloads[i],size);
+      cursor+=(uint64_t(Read<uint32_t>(entry+0x18))+15)&~uint64_t(15);
+    }
+    Write(row,Read<uint64_t>(entry)); Write(row+8,types[i]);
+    Write(row+0x10,uint16_t(offset)); Write(row+0x12,Read<uint16_t>(entry+0x18));
+    Write(row+0x14,Read<uint32_t>(entry+0x10)); Write<uint64_t>(row+0x18,0);
+    row+=0x20;
+    Write(list+0x10,uint16_t(Read<uint16_t>(list+0x10)+1));
+  }
+  Write(list,backing);
+  return true;
+}
+bool Init(void* list,const void* entries,int32_t count,const void* backing,Services& services) {
+  const auto* input=static_cast<const uint8_t*>(entries);
+  std::vector<const void*> payloads(static_cast<size_t>(count),nullptr);
+  for(int32_t i=0;i<count;++i) {
+    const auto* entry=input+int64_t(i)*0x20;
+    if(Read<uint32_t>(entry+0x18))
+      payloads[i]=reinterpret_cast<const void*>(uintptr_t(backing)+Read<uint32_t>(entry+0x14));
+  }
+  return InitPointers(list,entries,payloads.data(),count,backing,services);
+}
+void Destroy(void* header,Services& services) {
+  auto* list=static_cast<uint8_t*>(header);
+  const int32_t count=Read<int16_t>(list+0x10);
+  for(int32_t i=0;i<count;++i) {
+    const auto* row=Read<const uint8_t*>(list+8)+int64_t(i)*0x20;
+    if(void* object=Read<void*>(row+0x18))services.ReleaseReference(object);
+  }
+  if(Read<uint16_t>(list+0x12))services.Free(Read<void*>(list+8));
+  Empty(list);
+}
+}  // namespace msm2::components

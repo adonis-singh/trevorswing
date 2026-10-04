@@ -1,0 +1,19 @@
+#pragma once
+#include <cstdint>
+
+namespace msm2::components {
+// ComponentPriusList: borrowed source +0, owned allocation +8, u16 count/+0x10
+// and allocation bytes/+0x12. Authored entries and allocated rows are 0x20 bytes.
+// Init callers supply a nonnegative count and readable entry/payload extents.
+struct Services {
+  virtual ~Services() = default;
+  virtual void* LookupType(uint32_t hash) = 0;  // 0x29bfbe0, actual registry.
+  virtual void* Allocate(uint64_t bytes, const char* label, uint32_t alignment) = 0;  // 0x2af3e10.
+  virtual void ReleaseReference(void* object) = 0;  // 0x29ba8f0.
+  virtual void Free(void* allocation) = 0;  // 0x2af3ee0.
+};
+bool Init(void* list, const void* entries, int32_t count, const void* backing, Services&);  // 0x29bf5a0.
+bool InitPointers(void* list, const void* entries, const void* const* payloads,
+                  int32_t count, const void* backing, Services&);  // 0x29bf720.
+void Destroy(void* list, Services&);  // 0x29bf510, held signed count, live allocation/free fields.
+}  // namespace msm2::components
