@@ -4,6 +4,19 @@ Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when G
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
+## 2026-10-04 22:25 — vehicle-runtime authored Engine/Scratch settings input
+
+Observed normalScratch2af3fa0 needs Engine.ScratchSize/Persistent; the prior host
+had no Engine container. Native defaults/lifecycle+owned Engine/Event selector
+source58572 published8b66; source-matching sharedbf8b62fd8 Linux/Windows+4/4PASS5.18s.
+Each nativeportable30k/210222 whole-state/heap/order/metadata/body checks0 +16
+whole91265B original/owned parses/6078 notices exact;65fields/11 original bodies
+retained. Actual Scratch sizes read through metadata, no selected budget/profile.
+Retained allocatorSource2 checks also0. Lead owns fifth runtime container/parser/
+backing and its next Actor placement run; no live Actor/Scratch/Feel claim. Logs
+engine-settings/shared/ctest.log and docs/log/vehicle-runtime.md. Desktop22c7
+remains complete; no repeat tests or new driving query family.
+
 ## 2026-10-04 21:50 — vehicle-runtime native Desktop startup prerequisite
 
 Published22c7b062a Linux/Windows and6/6 shared testsPASS7.30s: each native/portable

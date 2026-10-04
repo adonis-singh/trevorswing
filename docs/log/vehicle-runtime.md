@@ -2089,3 +2089,44 @@ are bound. Actual named-object/WinStation/security/default attachment and full
 boot return remain open. This component result supplies no live Actor, driving,
 render or Feel acceptance. Prior driving/task/seat WIP and all finished proofs
 remain preserved; no new query family, game, hook or private wholebuild.
+
+## 2026-10-04 22:25 — authored Engine settings unblock normal Scratch input
+
+Lead21:56 observed2af3fa0 reads Engine.ScratchSize/Persistent fromc142b78/80;
+EngineSettings9ffbc70/c142b40 was missing from its four-container settings host.
+Lead21:58 transferred only native Engine defaults/owned selectors and proof;
+lead keeps the fifth runtime container/parser/Scratch backing, physics its normal
+Scratch allocator/selector. New port/settings/engine_settings.cpp ports complete
+constructor2fdae50, Clear2fdc620, direct defaults2fdce20, Reset2fdc8e0 and
+Initialize2fdaf70, preserving all five string lifetimes, context callback mutation
+and native padding writes. Existing SetString/ClearScalarString/parser/registry/
+DdlMetadata are reused. Source owns60 Engine fields+five Event9ffbb20 fields,
+JobWakeup enum, actual default string operands and Scratch field selectors.
+No selected profile/size/capacity or second DDL registry is introduced. Copy's
+opaque callback remains a required future dispatch if actually reached.
+
+Source58572efae published8b66dbf85. Relevant tests pinbf8b62fd8f5d3bf1cc7c0fe468bb15a612f5c28d
+matches all five owned source/header/test hashes and passes Linux/Windows headcheck
+and4/4 CTests5.18s: engine_settings_oracle/portable each30k lifecycle roots/
+210222 whole-object/arena/result/order/metadata/body checks0;16 whole91265B
+installed-text original/owned parses and6078 notices exact. Each retains45657
+context calls,45000 frees,36000 allocations,65 actual fields and11 complete
+original parent/string/parser/registry bodies. Required context/heap/diagnostic
+leaves are controlled only in this component oracle. The current fixture profiles
+produce actual native8MiB/15MiB defaults; the getter reads native fields and does
+not select these values for runtime. Retained allocator_settings_source and
+portable keep16 whole-text parses/208 state/order/budget checks0,368 rows/6016
+notices/96 nonzero budgets. No existing checks or inputs were removed.
+
+Native and portable changed-unit development against one shared archive pin also
+passes; final shared oracle adds full parser/registry/string-helper byte guards
+from actual PE exception boundaries. The first source scan included a noncanonical
+CRT leaf with no descriptor and failed before edits/proof; filtered exact canonical
+registry/RegisterStruct leaves as existing DdlSource does. No numeric failures.
+CMake rebase preserves physics scratch.cpp. Watcher completed0/tmuxgone, no jobs,
+games/locks/private wholebuild. Shared pin/source-hashes/ctest/exit and complete.json
+under engine-settings/shared. Runtime API/callback IDs in runtime-handoff.md.
+Lead's next confirming run is its actual fifth-container settings→Scratch→Actor
+placement. This removes an absent settings input, not a live Actor/boot/Feel gate.
+Desktop22c7 proof/docs6c0a remains delivered to Ambient; driving/task/seat WIP and
+all finished proofs remain preserved, with no extra query family or capture.
