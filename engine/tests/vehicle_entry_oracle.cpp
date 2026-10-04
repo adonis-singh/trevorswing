@@ -409,19 +409,19 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         alignas(16) std::array<uint8_t,0x1700> ped{};
         alignas(16) std::array<uint8_t,0x1600> vehicle{};
         alignas(16) std::array<uint8_t,0x80> physics{},auxiliary{};
-        alignas(16) std::array<uint8_t,0x40> descriptor{},control{},pedModel{};
+        alignas(16) std::array<uint8_t,0x40> descriptor{},control{},pedModel{},role{},move{},graph{},parameters{},roleManager{};
         alignas(16) std::array<uint8_t,0x600> vehicleModel{};
         ReferenceState references;
-        std::array<uint64_t,16> calls{};
+        std::array<uint64_t,28> calls{};
         uint32_t random{};
-        bool contactAllowed{},controlAllowed{},profileAllowed{};
+        bool contactAllowed{},controlAllowed{},profileAllowed{},roleAvailable{},roleActive{},roleStart{},roleHelper{};
         bool operator==(const State&) const=default;
     } state;
     tse::traffic::BootTrafficServices boot;
     std::vector<Event> events;
     uint64_t task() {return reinterpret_cast<uint64_t>(state.task.data()+16);}
     uint64_t auxiliary() {return reinterpret_cast<uint64_t>(state.auxiliary.data()+16);}
-    uint64_t invoke(uint64_t target,uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t rsp) {
+    uint64_t invoke(uint64_t target,uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t rsp,uint32_t xmm0) {
         Event event{target,a,0,0,0,*reinterpret_cast<const uint64_t*>(rsp)};
         unsigned slot;
         switch(target) {
@@ -444,6 +444,26 @@ struct StartupFixture final : tse::traffic::TrafficServices {
             break;
         case 0x1a7060:slot=14;event.a=uint32_t(a);break;
         case 0xd616b0:slot=15;event.b=uint32_t(b);event.c=c&255;break;
+        case 0x4d7570:slot=16;event.b=uint32_t(b);event.c=*reinterpret_cast<const uint32_t*>(c);event.d=uint32_t(d);
+            if(*reinterpret_cast<const uint32_t*>(rsp+0x28)!=0xbf800000 ||
+               *reinterpret_cast<const uint8_t*>(rsp+0x30)!=1)liftBadTarget(0x16d9749,target);
+            break;
+        case 0x4d6cf0:slot=17;event.b=uint32_t(b);event.c=*reinterpret_cast<const uint32_t*>(c);break;
+        case 0xe8de40:slot=18;event.b=b;break;
+        case 0x16e3310:slot=19;event.b=b;break;
+        case 0x15c95c0:slot=20;event.c=*reinterpret_cast<const uint32_t*>(c);break;
+        case 0x15d7850:slot=21;event.b=*reinterpret_cast<const uint32_t*>(b);event.c=*reinterpret_cast<const uint32_t*>(c);break;
+        case 0xdfbec0:slot=22;break;
+        case 0x16e3610:slot=23;event.b=uint32_t(b);break;
+        case 0x16e36a0:slot=24;break;
+        case 0x16e39e0:slot=25;event.b=b;event.c=c;break;
+        case 0x16d26b0:slot=26;event.a=0;event.b=b;event.c=c;event.d=xmm0;
+            if(xmm0!=*reinterpret_cast<const uint32_t*>(G(0x42f3950)) ||
+               *reinterpret_cast<const uint32_t*>(*reinterpret_cast<const uint64_t*>(rsp+0x28))!=0xbf800000 ||
+               *reinterpret_cast<const uint8_t*>(rsp+0x30)!=0 || *reinterpret_cast<const uint8_t*>(rsp+0x38)!=0 ||
+               *reinterpret_cast<const uint32_t*>(rsp+0x40)!=0xbf800000)liftBadTarget(0x16d9920,target);
+            break;
+        case 0x16e3120:slot=27;event.b=b;event.c=c;break;
         default:liftBadTarget(0x16d9240,target);
         }
         ++state.calls[slot];events.push_back(event);
@@ -458,7 +478,8 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0xdec150:return reinterpret_cast<uint64_t>(state.descriptor.data());
         case 0x1b38870:return 0;
         case 0xcd4070:
-            if(uint32_t(b)!=1)liftBadTarget(0x16d96e4,b);
+            if(uint32_t(b)!=1 && uint32_t(b)!=2 && uint32_t(b)!=5 && uint32_t(b)!=10 && uint32_t(b)!=16)
+                liftBadTarget(0x16d96e4,b);
             put(reinterpret_cast<void*>(a+0x38),uint32_t(b));break;
         case 0x512292c:return state.random;
         case 0xd61d80:put(reinterpret_cast<void*>(a+0x18),uint32_t(b));break;
@@ -468,6 +489,19 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0x1b5f3d0:return (state.random>>1)&1;
         case 0x1a7060:return state.profileAllowed?4:0;
         case 0xd616b0:put(reinterpret_cast<void*>(a+0x18),uint32_t(b));break;
+        case 0x4d7570:return state.roleAvailable;
+        case 0x4d6cf0:return state.roleActive;
+        case 0xe8de40:return state.random%13?reinterpret_cast<uint64_t>(state.descriptor.data()):0;
+        case 0x16e3310:return state.roleStart;
+        case 0x15c95c0:put(reinterpret_cast<void*>(b),*reinterpret_cast<const uint32_t*>(state.graph.data()+0x18));break;
+        case 0x15d7850:put(state.graph.data()+0x18,uint32_t(event.b));break;
+        case 0xdfbec0:return reinterpret_cast<uint64_t>(state.parameters.data());
+        case 0x16e3610:put(state.graph.data()+0x28,uint32_t(b));break;
+        case 0x16e36a0: // Controlled required callee output, not an implementation of the helper.
+            put(reinterpret_cast<void*>(a+0x276),uint8_t((*reinterpret_cast<const uint8_t*>(a+0x276)&~2u)|(state.roleHelper?2:0)));break;
+        case 0x16e39e0:return (state.random>>2)&1;
+        case 0x16d26b0:return (state.random>>3)&1;
+        case 0x16e3120:put(reinterpret_cast<void*>(a+0x1f4),state.random);break;
         }
         return state.calls[slot];
     }
@@ -478,31 +512,38 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0xdec150:case 0x1b38870:case 0xcd4070:case 0x512292c:
         case 0xd61d80:case 0xd61cb0:case 0xd618f0:case 0x1b60c10:case 0x1b5f3d0:
         case 0x1a7060:case 0xd616b0:
+        case 0x4d7570:case 0x4d6cf0:case 0xe8de40:case 0x16e3310:case 0x15c95c0:case 0x15d7850:
+        case 0xdfbec0:case 0x16e3610:case 0x16e36a0:case 0x16e39e0:case 0x16d26b0:case 0x16e3120:
             if(imported!=(rva==0x512292c))liftBadTarget(0x16d9240,rva);
-            cpu.g[0]=invoke(rva,cpu.g[1],cpu.g[2],cpu.g[8],cpu.g[9],cpu.g[4]);return;
+            cpu.g[0]=invoke(rva,cpu.g[1],cpu.g[2],cpu.g[8],cpu.g[9],cpu.g[4],std::bit_cast<uint32_t>(simd::cvtss_f32(cpu.x[0])));return;
         default:boot.call(cpu,target,imported);
         }
     }
 };
 extern "C" {
 uint64_t startupLeafTarget{},startupLeafRsp{};
+uint32_t startupLeafXmm0{};
 StartupFixture* startupFixture{};
 void startupNativeLeaf();
 uint64_t __attribute__((ms_abi)) startupNativeBody(uint64_t a,uint64_t b,uint64_t c,uint64_t d) {
-    return startupFixture->invoke(startupLeafTarget,a,b,c,d,startupLeafRsp);
+    return startupFixture->invoke(startupLeafTarget,a,b,c,d,startupLeafRsp,startupLeafXmm0);
 }
 }
 asm(".text\n.global startupNativeLeaf\nstartupNativeLeaf:\n"
-    "mov %r11,startupLeafTarget(%rip)\nmov %rsp,startupLeafRsp(%rip)\njmp startupNativeBody\n");
-int startupChecks(pe::Image& image,uint64_t cases) {
+    "mov %r11,startupLeafTarget(%rip)\nmov %rsp,startupLeafRsp(%rip)\nmovd %xmm0,startupLeafXmm0(%rip)\njmp startupNativeBody\n");
+int startupChecks(pe::Image& image,uint64_t cases,bool roles=false) {
     // Controller query and transition inputs are explicit. Actual ctor, seat lookup and registry are unmodified.
-    constexpr std::array<std::pair<uint32_t,uint32_t>,20> callees{{
+    constexpr std::array<std::pair<uint32_t,uint32_t>,34> callees{{
         {0x16d92e3,0xe939c0},{0x16d931c,0xdec150},{0x16d936e,0x18a0},{0x16d93d3,0xe0b060},
         {0x16d9413,0x165a480},{0x16d94a0,0x165a480},{0x16d9607,0xd62460},
         {0x16d969c,0xdec150},{0x16d96b0,0x1b38870},{0x16d96e4,0xcd4070},{0,0x512292c},
         {0x16d947d,0xd61d80},{0x16d94f6,0xd61d80},{0x16d954c,0xd61d80},{0x16d955d,0xd61cb0},
         {0x16d9565,0xd618f0},{0x16d957a,0x1b60c10},{0x16d959a,0x1b5f3d0},
-        {0x16d95c4,0x1a7060},{0x16d95f6,0xd616b0}}};
+        {0x16d95c4,0x1a7060},{0x16d95f6,0xd616b0},
+        {0x16d9339,0x16e3120},{0x16d9749,0x4d7570},{0x16d9772,0x4d6cf0},{0x16d9789,0xe8de40},
+        {0x16d9797,0x16e3310},{0x16d97e0,0x15c95c0},{0x16d980d,0x15d7850},{0x16d9819,0xdfbec0},
+        {0x16d982a,0x16e3610},{0x16d9837,0x1b60c10},{0x16d9859,0x1b5f3d0},{0x16d9876,0x16e36a0},
+        {0x16d98ab,0x16e39e0},{0x16d9920,0x16d26b0}}};
     auto* thunks=static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base+image.size+0x100000),
         4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0));
     if(thunks==MAP_FAILED)return 2;
@@ -534,6 +575,7 @@ int startupChecks(pe::Image& image,uint64_t cases) {
     std::mt19937_64 random(0x16d9240);
     uint64_t checks=0,allocations=0,prior=0,early=0,drivers=0,timers=0,baseTransitions=0;
     std::array<uint64_t,7> controllerCalls{};
+    std::array<uint64_t,12> roleCalls{};
     for(uint64_t i=0;i<cases;++i) {
         fixture.state={};
         for(auto& byte:fixture.state.task)byte=uint8_t(random());
@@ -569,6 +611,30 @@ int startupChecks(pe::Image& image,uint64_t cases) {
         fixture.state.profileAllowed=(i/37)%2;
         put(fixture.state.descriptor.data()+0x24,uint32_t(random()));
         fixture.state.random=uint32_t(random()&0x7fff);fixture.state.contactAllowed=i%7;
+        if(roles) {
+            // Explicit role/resource/graph inputs; these are not runtime defaults or recorded snapshots.
+            put(reinterpret_cast<void*>(image.va(0x47b5970)),uint8_t(i%11==0));
+            put(reinterpret_cast<void*>(image.va(0x47b4fe9)),uint8_t(i%29==0));
+            put(reinterpret_cast<void*>(image.va(0x29cb211)),uint8_t(i%31==0));
+            put(reinterpret_cast<void*>(image.va(0x3d7a2e8)),reinterpret_cast<uint64_t>(fixture.state.roleManager.data()));
+            const auto defaultRole=*reinterpret_cast<const uint32_t*>(image.va(0x47a0698));
+            put(fixture.state.descriptor.data()+0x24,i%17?uint32_t(0x7a3158c2):defaultRole);
+            fixture.state.descriptor[0x3d]=uint8_t(i%5?2:0);
+            fixture.state.descriptor[0x3f]=uint8_t(i%7?0:2);
+            put(fixture.state.descriptor.data()+0x10,i%3?reinterpret_cast<uint64_t>(fixture.state.role.data()):uint64_t(0));
+            put(fixture.state.role.data()+8,reinterpret_cast<uint64_t>(fixture.state.descriptor.data()+0x24));
+            put(reinterpret_cast<void*>(task+0x1a0),reinterpret_cast<uint64_t>(fixture.state.move.data()));
+            put(fixture.state.move.data()+0x10,i%7?reinterpret_cast<uint64_t>(fixture.state.graph.data()):uint64_t(0));
+            put(fixture.state.graph.data()+0x18,i%3?defaultRole:uint32_t(0x617298bf));
+            put(fixture.state.parameters.data()+0x28,uint32_t((i%2)<<13));
+            fixture.state.ped[0x1090]=uint8_t(i%4);
+            constexpr std::array<uint32_t,5> heights{0,0x3f800000,0xbf800000,0x7fc00001,0x7f800000};
+            put(fixture.state.ped.data()+0x280,heights[(i/13)%heights.size()]);
+            fixture.state.roleAvailable=(i/41)%2;
+            fixture.state.roleActive=(i/43)%2;
+            fixture.state.roleStart=(i/47)%2;
+            fixture.state.roleHelper=(i/53)%2;
+        }
         put(reinterpret_cast<void*>(image.va(0x2e97268)),uint32_t(random()));
         if(i%4==0) {
             ++prior;
@@ -582,6 +648,7 @@ int startupChecks(pe::Image& image,uint64_t cases) {
         allocations+=after.calls[1];early+=!after.calls[7];baseTransitions+=after.calls[7];
         timers+=after.calls[8];drivers+=after.vehicle[0xae8]!=before.vehicle[0xae8];
         for(size_t n=0;n<controllerCalls.size();++n)controllerCalls[n]+=after.calls[n+9];
+        for(size_t n=0;n<roleCalls.size();++n)roleCalls[n]+=after.calls[n+16];
         for(unsigned route=0;route<3;++route) {
             fixture.state=before;fixture.events.clear();uint32_t got;
             if(route==0)got=tse::veh::initializeDrivingAA(rsp,task);
@@ -609,8 +676,14 @@ int startupChecks(pe::Image& image,uint64_t cases) {
         (unsigned long long)controllerCalls[2],(unsigned long long)controllerCalls[3],
         (unsigned long long)controllerCalls[4],(unsigned long long)controllerCalls[5],
         (unsigned long long)controllerCalls[6]);
+    if(roles) {
+        std::printf("startup role calls:");
+        for(auto count:roleCalls)std::printf("%llu/",(unsigned long long)count);
+        std::printf(" (required services controlled)\n");
+    }
     return allocations&&prior&&early&&timers&&baseTransitions &&
-        std::all_of(controllerCalls.begin(),controllerCalls.end(),[](auto count){return count!=0;})?0:1;
+        std::all_of(controllerCalls.begin(),controllerCalls.end(),[](auto count){return count!=0;}) &&
+        (!roles || std::all_of(roleCalls.begin(),roleCalls.end(),[](auto count){return count!=0;}))?0:1;
 }
 
 struct ChildFixture final : tse::traffic::TrafficServices {
@@ -755,14 +828,15 @@ int main(int argc, char** argv) {
     const bool carOnly = argc == 4 && std::strcmp(argv[3], "--car") == 0;
     const bool seatedOnly = argc == 4 && std::strcmp(argv[3], "--aa-state") == 0;
     const bool startupOnly = argc == 4 && std::strcmp(argv[3], "--aa-startup") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly) return 2;
+    const bool rolesOnly = argc == 4 && std::strcmp(argv[3], "--aa-roles") == 0;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
     imageBase = image.base;
     if (factoryOnly) return factoryChecks(image, cases);
     if (seatedOnly) return seatedStateChecks(image, cases);
-    if (startupOnly) return startupChecks(image, cases);
+    if (startupOnly || rolesOnly) return startupChecks(image, cases,rolesOnly);
     if (childOnly || carOnly) return childChecks(image,cases,carOnly);
     using Native = void*(__attribute__((ms_abi)) *)(void*, void*, int32_t, int32_t,
                                                    const void*, float, float, void*, const void*);

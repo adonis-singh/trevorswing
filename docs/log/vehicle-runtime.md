@@ -1064,3 +1064,34 @@ Evidence construction/controller/{build.txt,dev.status,dev-build*.log,
 native.log,portable.log}. Shared startup/5-CTest check follows publication;
 full45-held production regression remains the ongoing984479667 job, not repeated
 for this oracle-only extension.
+
+## 2026-10-04 08:17 — shared startup regression and role caller coverage
+
+Shared984479667 (sourcebf0ac496b) completes startup900k,AAstate800k,child/car/state
+600k each (3.5M total0),five CTests9.71s and full45held traffic22/23/24:
+port-native45checks0+engine225checks0. All11 source fingerprints exact before/
+after; earlier95b00726e missing-adapter abort remains retained. ActualAA/aux
+constructors,seat lookup and registry compose;heap/base/role/runtime providers
+remain required. Evidence construction/startup/shared/{verdict.json,status,
+exit.status,source-check-final.log,ctest.log,traffic_22.log,traffic_23.log,
+traffic_24.log}. Controller-only oracle source9275f1651 publishede3bdac122:
+100k/900k0,5/5CTests6.30s,allseven service counts positive;production fingerprints
+unchanged. No repeated45 replay for this oracle-only extension.
+
+Extend the same startup oracle with --aa-roles:explicit resource/graph/descriptor
+inputs permit native47b5970=0 expansion,role availability/inactive/start failures,
+null nested descriptors/graphs and default/different role tags. All34 replaced
+CALL/IAT boundaries controlled equally;actualAA/aux constructors,seat lookup and
+registry remain unpatched. Defined resource-query scalar/stack inputs and the
+final profile query XMM0/fifth-eighth arguments are checked;stack pointers are
+normalized to their defined values. Native helper outputs remain controlled,
+not implementations of16e3610/16e36a0. No production body/API/provider change.
+
+One oracle object links against fulle3bdac122 shared libraries with exact source
+dependencies. Native+portable each100k/900k0:21006 actualaux constructors,25000
+prioraux,9782 early returns,6915 driver resets,74049 timers,90218 transitions.
+Twelve role-service counts46221/23154/11578/11578/4818/4818/5368/5368/5368/
+2605/1864/5952 are all positive. Prior --aa-startup counts remain exactly900k0.
+Evidence construction/roles/{build.txt,dev.status,dev.exit,native.log,portable.log,
+native-startup.log,portable-startup.log,dev-build*.log}. Shared pin follows;
+actual role providers,seats/hand-foot IK/Game/current-set/Feel remain open.
