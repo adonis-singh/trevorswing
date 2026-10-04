@@ -821,15 +821,14 @@ std::array<uint16_t,256> msm2ObjectDither(const std::string& dir) {
     std::array<uint16_t,256> out;std::memcpy(out.data(),data.data(),data.size());return out;
 }
 
-Msm2FurFixedStates::Msm2FurFixedStates(const std::string& dir) {
+Msm2FixedStates::Msm2FixedStates(const std::string& dir,bool conservativeRasterization) {
     // Original state initialization 2c88630: blend stride108, raster30, depth34.
     InstalledRenderData native(dir);
     const auto b=native.bytes(0x9f5c7c0,sizeof blend),r=native.bytes(0x9f5e080,sizeof raster);
     std::memcpy(blend.data(),b.data(),b.size());std::memcpy(raster.data(),r.data(),r.size());
-    for(size_t i=0;i<depth.size();++i) {
-        const auto d=native.bytes(0x9f5e530+(i?12:0)*0x34,sizeof depth[i]);
-        std::memcpy(depth[i].data(),d.data(),d.size());
-    }
+    const auto d=native.bytes(0x9f5e530,sizeof depth);std::memcpy(depth.data(),d.data(),d.size());
+    // Original2c88630 disables the conservative flag in every raster record when unavailable.
+    if(!conservativeRasterization)for(auto& state:raster)state.back()=0;
     const auto s=native.bytes(0x9f5ed20,sizeof samplers);std::memcpy(samplers.data(),s.data(),s.size());
 }
 

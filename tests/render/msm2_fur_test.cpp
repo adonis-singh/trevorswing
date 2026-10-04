@@ -148,7 +148,7 @@ int main(int argc,char** argv) {
     const std::string install=std::string(std::getenv("HOME"))+"/Games/MSM2",cache="data/engine/cache/msm2_programs";
     const msm2::assets::Archives archives(install);
     const auto catalogue=msm2::LoadSuitCatalogue(archives);
-    const Msm2FurFixedStates fixed(install);const auto map=msm2FurLayerMap();
+    const Msm2FixedStates fixed(install);const auto map=msm2FurLayerMap();
     const Msm2LightingLookups lookups(archives,install);
     const auto skin=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"CS_ModelSkinning"));
     const auto caster=msm2GraphlessCasterProgram(install,cache);

@@ -129,6 +129,7 @@ Programs::Stats Programs::stats() const {
 Programs::Programs() : owned_(std::make_unique<Context>(std::vector<const char*>{}, true)) { init(*owned_); }
 Programs::Programs(Context& context) { init(context); }
 void Programs::init(Context& context) {
+  conservativeRasterization_=context.conservativeRasterization;
   instance_ = context.instance;
   gpu_ = context.phys;
   device_ = context.dev;
@@ -722,6 +723,10 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     if((d->cull&~VkCullModeFlags(VK_CULL_MODE_FRONT_AND_BACK))||
        (d->frontFace!=VK_FRONT_FACE_COUNTER_CLOCKWISE&&d->frontFace!=VK_FRONT_FACE_CLOCKWISE))
       throw std::invalid_argument("invalid draw culling state");
+    if(d->depthCompare&&(*d->depthCompare<VK_COMPARE_OP_NEVER||*d->depthCompare>VK_COMPARE_OP_ALWAYS))
+      throw std::invalid_argument("invalid draw depth comparison");
+    if(d->conservativeRaster&&!conservativeRasterization_)
+      throw std::invalid_argument("native conservative rasterization is not enabled on this device");
   }
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
   if (d && d->residentIndices && (!d->indices || d->residentIndices->device_ != device_ ||
@@ -778,6 +783,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     else for (const auto& t : d->targets) key.push_back(uint32_t(t.format));
     key.push_back(d->reversedDepth);
     key.push_back(d->inclusiveDepth);key.push_back(bool(d->depthBias));
+    key.push_back(bool(d->depthCompare));if(d->depthCompare)key.push_back(uint32_t(*d->depthCompare));
+    key.push_back(d->depthWrite);key.push_back(d->conservativeRaster);
     key.push_back(d->cull);key.push_back(uint32_t(d->frontFace));
     const Surface* depth=d->resident?&d->resident->depth:d->borrowedDepth;
     key.push_back(depth?uint32_t(depth->format):uint32_t(VK_FORMAT_D32_SFLOAT));
@@ -1040,6 +1047,11 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     dynamic.dynamicStateCount = 2;
     dynamic.pDynamicStates = dynamicStates;
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    VkPipelineRasterizationConservativeStateCreateInfoEXT conservative{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_CONSERVATIVE_STATE_CREATE_INFO_EXT};
+    if(d->conservativeRaster) {
+      conservative.conservativeRasterizationMode=VK_CONSERVATIVE_RASTERIZATION_MODE_OVERESTIMATE_EXT;
+      rs.pNext=&conservative;
+    }
     rs.cullMode = d->cull;rs.frontFace=d->frontFace;
     rs.lineWidth = 1;
     if(d->depthBias) {
@@ -1049,9 +1061,9 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-    ds.depthTestEnable = ds.depthWriteEnable = VK_TRUE;
-    ds.depthCompareOp = d->reversedDepth ? (d->inclusiveDepth?VK_COMPARE_OP_GREATER_OR_EQUAL:VK_COMPARE_OP_GREATER) :
-                                         (d->inclusiveDepth?VK_COMPARE_OP_LESS_OR_EQUAL:VK_COMPARE_OP_LESS);
+    ds.depthTestEnable=VK_TRUE;ds.depthWriteEnable=d->depthWrite;
+    ds.depthCompareOp=d->depthCompare.value_or(d->reversedDepth ? (d->inclusiveDepth?VK_COMPARE_OP_GREATER_OR_EQUAL:VK_COMPARE_OP_GREATER) :
+                                                               (d->inclusiveDepth?VK_COMPARE_OP_LESS_OR_EQUAL:VK_COMPARE_OP_LESS));
     if(d->stencilReference) {
       ds.stencilTestEnable=VK_TRUE;
       ds.front=ds.back={VK_STENCIL_OP_KEEP,VK_STENCIL_OP_KEEP,VK_STENCIL_OP_KEEP,VK_COMPARE_OP_EQUAL,255,255,*d->stencilReference};

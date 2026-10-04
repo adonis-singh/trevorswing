@@ -68,7 +68,7 @@ struct FurGpu {
     std::unique_ptr<Programs::Texture> layers;
     msm2::assets::Texture layerMap;
     std::array<Programs::Sampler,6> samplers;
-    FurGpu(Programs& gpu,const Msm2Hero::Material& source,const Msm2FurFixedStates& fixed,
+    FurGpu(Programs& gpu,const Msm2Hero::Material& source,const Msm2FixedStates& fixed,
            const msm2::assets::Texture& layerMap);
 };
 // Explicit native batch/state output, with the caller's actual per-mesh LoD/wind
@@ -82,6 +82,8 @@ uint32_t drawHeroFurMesh(Programs& gpu,Msm2Mesh& mesh,const FurGpu& material,
 void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& mesh, std::span<const Msm2Matrix> matrices,
                   bool previous = false, HeroGpu::Mesh* resident = nullptr, Programs::DeviceBuffer* matrixBuffer = nullptr);
 void setHeroPose(HeroFrame& frame, const Msm2Hero& hero, const msm2::pose::Pose& current, const msm2::pose::Pose* previous);
+// Native2aea880's depth1 and raster2/23, decoded from the installed fixed-state tables.
+void msm2VoxelRasterDepth(Programs::Draw& draw,const Msm2FixedStates& fixed,uint32_t rasterIndex);
 // Prepare once before shadow casting; the later colour samples reuse these same current/prior GPU outputs.
 void skinHero(Programs& gpu,const std::vector<uint32_t>& skinProgram,Msm2Hero& hero,HeroFrame& frame,
               HeroGpu* resident = nullptr);

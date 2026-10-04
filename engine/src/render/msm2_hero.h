@@ -112,12 +112,13 @@ msm2::assets::Texture msm2FurLayerMap();
 struct Msm2FurState { uint32_t blend,raster,depth,stencilReference; };
 Msm2FurState msm2FurState(std::span<const uint8_t> entry,std::span<const uint8_t> material,
                          bool forceDoubleSided);
-struct Msm2FurFixedStates {
-    std::array<uint32_t,66> blend;
-    std::array<std::array<uint32_t,12>,10> raster; //0..3 shell;4..9 native graphless caster
-    std::array<std::array<uint32_t,13>,2> depth; // native indices 0 and 12
+struct Msm2FixedStates {
+    // Complete installed2c88630 blend/raster/depth tables, indexed by native state identity.
+    std::array<std::array<uint32_t,66>,24> blend;
+    std::array<std::array<uint32_t,12>,25> raster;
+    std::array<std::array<uint32_t,13>,39> depth;
     std::array<std::array<uint32_t,13>,9> samplers; // 2c884a0's native default sampler table
-    explicit Msm2FurFixedStates(const std::string& gameDir);
+    explicit Msm2FixedStates(const std::string& gameDir,bool conservativeRasterization=true);
 };
 // Authored texture-header setup2d984e5..598 followed by2d9ad70's primary and four
 // quality descriptors, including native streamed bias and resource-kind anisotropy.

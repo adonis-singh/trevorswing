@@ -8,6 +8,6 @@ struct GraphicsDevice::Impl {
 GraphicsDevice::GraphicsDevice(const std::vector<const char*>& extensions):impl_(std::make_unique<Impl>(extensions)){}
 GraphicsDevice::~GraphicsDevice()=default;
 RenderDevice GraphicsDevice::handle() const {
-    const auto& c=impl_->context;return {c.instance,c.phys,c.dev,c.queueFamily};
+    const auto& c=impl_->context;return {c.instance,c.phys,c.dev,c.queueFamily,c.conservativeRasterization};
 }
 }

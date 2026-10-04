@@ -1,6 +1,8 @@
 // Installed voxel/caster geometry stages on controlled stage inputs. Compare all
 // voxel outputs and depth against independently projected/expanded source vertices.
 #include "vk_programs.h"
+#include "vk_msm2_hero.h"
+#include "tse/render_device.h"
 #include "msm2/programs.h"
 #include "stb_image_write.h"
 #include <algorithm>
@@ -66,8 +68,36 @@ void recordPair(Context& context,Programs& gpu,Programs::Draw actual,Programs::D
     if(warm)builds+=after.pipelineBuilds-before.pipelineBuilds;
     context.submitWait(cb);retained.reset();
 }
+struct VoxelServices final:tse::Msm2VoxelServices {
+    std::vector<uint32_t>& constants;
+    std::array<uint32_t,4> entry{};
+    uint32_t selectedRaster=UINT32_MAX,cached=UINT32_MAX;
+    bool alignment;
+    std::vector<uint32_t> order;
+    VoxelServices(std::vector<uint32_t>& values,bool aligned):constants(values),alignment(aligned){}
+    void depth(uint32_t index,uint32_t reference)override {
+        if(index!=1||reference!=255)throw std::runtime_error("native voxel depth binding differs");order.push_back(19);
+    }
+    void cacheBlend(uint32_t index)override{cached=index;}
+    void blend(uint32_t index,const std::array<uint32_t,4>& factor,uint32_t mask)override {
+        if(index!=12||cached!=index||mask!=UINT32_MAX||factor!=std::array<uint32_t,4>{bits(1),bits(1),bits(1),bits(1)})
+            throw std::runtime_error("native voxel blend/cache binding differs");
+        order.push_back(17);
+    }
+    void raster(uint32_t index)override{selectedRaster=index;order.push_back(16);}
+    bool aligned()override{order.push_back(13);return alignment;}
+    std::span<uint8_t> uniform(uint32_t bytes,uint32_t slot,uint32_t flags,uint32_t stages)override {
+        if(stages!=2||flags!=uint32_t(alignment?1:slot==8?31:0x11))
+            throw std::runtime_error("native voxel allocation flags differ");
+        if(bytes==32&&slot==8){order.push_back(20);return {reinterpret_cast<uint8_t*>(constants.data()),32};}
+        if(bytes==16&&slot==1){order.push_back(14);return {reinterpret_cast<uint8_t*>(entry.data()),16};}
+        throw std::runtime_error("unexpected native voxel uniform allocation");
+    }
+    void bindFx(std::span<uint8_t>,uint32_t)override{throw std::runtime_error("unexpected voxel fixture Fx input");}
+};
 void checkFragmentVolumes(Context& context,Programs& gpu,const std::vector<uint32_t>& geometry,
-                         const std::vector<uint32_t>& pixel,const std::filesystem::path& output) {
+                         const std::vector<uint32_t>& pixel,const std::filesystem::path& output,
+                         const tse::Msm2FixedStates* fixed=nullptr) {
     constexpr uint32_t size=8;
     std::array<std::unique_ptr<Programs::Volume>,6> volumes;
     std::array<std::vector<uint32_t>,6> expected;
@@ -86,7 +116,9 @@ void checkFragmentVolumes(Context& context,Programs& gpu,const std::vector<uint3
     Source source;
     constexpr std::array<std::array<float,2>,12> limits{{{0,1},{.5f,1.5f},{1.25f,2},{-1,.25f},
         {2,3},{4,4},{-2,-1},{1,1},{.75f,.75f},{2.5f,1.25f},{0,2},{-.5f,.5f}}};
-    uint64_t checks=0,depthChecks=0,warmBuilds=0;uint32_t paired=0,single=0;
+    uint64_t checks=0,depthChecks=0,warmBuilds=0;uint32_t paired=0,single=0,conservative=0,ordinary=0;
+    constexpr std::array<uint64_t,6> headers{0,uint64_t(1)<<40,uint64_t(0x80)<<48,
+        uint64_t(0x250)<<48,(uint64_t(12)<<40)|(uint64_t(0x800)<<48),uint64_t(0x810)<<48};
     for(uint32_t frame=0;frame<12;++frame) {
         const float z=.5f+.0625f*float(frame%4);
         source.original[0]={-1,-1,z,1};source.original[1]={3,-1,z,1};source.original[2]={-1,3,z,1};
@@ -94,8 +126,24 @@ void checkFragmentVolumes(Context& context,Programs& gpu,const std::vector<uint3
         input=words(source);
         constants[1]=bits(.25f*float(frame+1));constants[4]=bits(limits[frame][0]);constants[5]=bits(limits[frame][1]);
         constants[6]=0x80000001u|((frame+1)<<16);
-        const float clamped=std::min(std::max(std::min(std::max(1.f,limits[frame][0]),limits[frame][1]),0.f),2.f);
-        const uint32_t payload=(uint32_t(clamped*127)<<8)|constants[6];
+        uint32_t payload;
+        uint32_t raster=UINT32_MAX;
+        if(fixed) {
+            std::array<uint8_t,0x30> entry{};const uint64_t header=headers[frame%headers.size()];
+            std::memcpy(entry.data()+0x28,&header,8);std::array<std::span<uint8_t>,1> entries{{entry}};
+            VoxelServices services(constants,frame%2);
+            tse::msm2BindVoxelMaterial(entries,entry,0,6,0x11,services);
+            if(services.order!=std::vector<uint32_t>{19,17,16,13,20,13,14})
+                throw std::runtime_error("native voxel GPU composition order differs");
+            raster=services.selectedRaster;
+            // Independent packing from the controlled native header, not the generated b8 bytes.
+            const uint32_t high=uint32_t(header>>48);
+            const uint32_t multiplier=!(header&(uint64_t(127)<<40))&&!(high&0x80)?2:1;
+            payload=(127*multiplier<<8)|((high&0x40)?4:0)|((high&0x200)?3:0);
+        }else {
+            const float clamped=std::min(std::max(std::min(std::max(1.f,limits[frame][0]),limits[frame][1]),0.f),2.f);
+            payload=(uint32_t(clamped*127)<<8)|constants[6];
+        }
         // Actual PS offsets are +/-1/sqrt(3)*.001 in volume-cell coordinates.
         // Pixel centres are x+.5,y+.5. Integer Z planes write both adjacent cells.
         const float cell=float(size)*(1-z);constexpr float epsilon=.0005773502634838223457f;
@@ -106,12 +154,15 @@ void checkFragmentVolumes(Context& context,Programs& gpu,const std::vector<uint3
         }
         Programs::Draw draw{&vertex,&pixel,3,size,size,{},nullptr,nullptr,targets.get()};
         draw.gs=&geometry;draw.nativeClipY=true;
-        const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);gpu.clearTargets(*targets);
+        if(fixed)tse::vk::msm2VoxelRasterDepth(draw,*fixed,raster);
+        conservative+=draw.conservativeRaster;ordinary+=!draw.conservativeRaster;
+        const float farDepth=fixed?(frame%2?.75f:.25f):1.f;
+        const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);gpu.clearTargets(*targets,true,farDepth);
         gpu.draw(draw,resources);auto retained=gpu.endBatch();const auto after=gpu.stats();
         if(after.imageUploads!=before.imageUploads||after.imageReadbacks!=before.imageReadbacks||
            after.submissions!=before.submissions||after.volumeAllocations!=before.volumeAllocations)
             throw std::runtime_error("native fragment voxel pass left resident GPU storage");
-        if(frame)warmBuilds+=after.pipelineBuilds-before.pipelineBuilds;
+        if(frame>=uint32_t(fixed?2:1))warmBuilds+=after.pipelineBuilds-before.pipelineBuilds;
         context.submitWait(cb);retained.reset();
         std::vector<uint8_t> first;
         for(size_t v=0;v<6;++v) {
@@ -121,7 +172,7 @@ void checkFragmentVolumes(Context& context,Programs& gpu,const std::vector<uint3
             checks+=expected[v].size();if(!v)first=std::move(actual);
         }
         std::vector<uint32_t> depth;gpu.readTargets(*targets,{},depth);
-        if(!std::all_of(depth.begin(),depth.end(),[](uint32_t value){return value==bits(.5f);}))
+        if(!std::all_of(depth.begin(),depth.end(),[&](uint32_t value){return value==bits(fixed?farDepth:.5f);}))
             throw std::runtime_error("native voxel GS/PS coverage or depth differs");
         depthChecks+=depth.size();
         if(!output.empty()) {
@@ -133,15 +184,52 @@ void checkFragmentVolumes(Context& context,Programs& gpu,const std::vector<uint3
                     rgb[at]=uint8_t(value[1]>>8);rgb[at+1]=uint8_t((value[1]>>16)*16);rgb[at+2]=192;
                 }
             }
-            const auto path=output/("fragment"+std::to_string(frame)+".png");
+            const auto path=output/((fixed?"native-fragment":"fragment")+std::to_string(frame)+".png");
             if(!stbi_write_png(path.c_str(),size*size,size,3,rgb.data(),size*size*3))
                 throw std::runtime_error("fragment volume PNG write");
         }
     }
     if(warmBuilds||!paired||!single)throw std::runtime_error("voxel fragment cache/two-cell coverage missing");
-    std::printf("native diagnostic voxel GS/PS:12 frames/%llu six-volume payload words/0 +%llu exact depth words/0;"
-                "%u paired/%u single planes;warm pipelines/volume allocations/GPU roundtrips0\n",
-        (unsigned long long)checks,(unsigned long long)depthChecks,paired,single);
+    if(fixed&&(!conservative||!ordinary))throw std::runtime_error("native voxel raster variants not both exercised");
+    std::printf("native diagnostic voxel GS/PS%s:12 frames/%llu six-volume payload words/0 +%llu exact depth words/0;"
+                "%u paired/%u single planes;%u conservative/%u ordinary;warm pipelines/volume allocations/GPU roundtrips0\n",
+        fixed?" +original material/state binder":"",(unsigned long long)checks,(unsigned long long)depthChecks,paired,single,conservative,ordinary);
+}
+void checkConservative(Context& context,Programs& gpu,const tse::Msm2FixedStates& fixed) {
+    constexpr uint32_t size=8;
+    auto target=gpu.createTargets(size,size,{});
+    Source source;
+    constexpr std::array<std::array<float,2>,3> points{{{1.15f,1.15f},{1.35f,1.15f},{1.15f,1.35f}}};
+    for(size_t i=0;i<3;++i)source.projected[i]={points[i][0]*2/size-1,1-points[i][1]*2/size,.5f,1};
+    auto input=words(source);Programs::Resources resources;
+    resources.buffers={{{0,7},Programs::BufferKind::Uniform,&input}};
+    uint32_t guards=0;
+    Programs::Draw draw{&referenceVertex,nullptr,3,size,size,{},nullptr,nullptr,target.get()};draw.nativeClipY=true;
+    const auto reject=[&](auto operation){try{operation();}catch(const std::invalid_argument&){++guards;}};
+    reject([&]{msm2VoxelRasterDepth(draw,fixed,0);});
+    auto malformed=fixed;malformed.depth[1][1]=1;
+    reject([&]{msm2VoxelRasterDepth(draw,malformed,23);});
+    auto invalid=draw;invalid.depthCompare=VK_COMPARE_OP_MAX_ENUM;
+    const auto beforeGuards=gpu.stats();reject([&]{gpu.draw(invalid,resources);});
+    if(guards!=3||gpu.stats().pipelineBuilds!=beforeGuards.pipelineBuilds||gpu.stats().submissions!=beforeGuards.submissions)
+        throw std::runtime_error("native voxel state guards did not reject before GPU work");
+    uint64_t checks=0;
+    for(uint32_t pass=0;pass<4;++pass) {
+        draw.conservativeRaster=pass%2;
+        const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);gpu.clearTargets(*target);
+        gpu.draw(draw,resources);auto retained=gpu.endBatch();const auto after=gpu.stats();
+        if((pass>=2&&after.pipelineBuilds!=before.pipelineBuilds)||after.imageUploads!=before.imageUploads||
+           after.imageReadbacks!=before.imageReadbacks||after.submissions!=before.submissions)
+            throw std::runtime_error("conservative pipeline restore rebuilt or left the GPU");
+        context.submitWait(cb);retained.reset();
+        std::vector<uint32_t> depth;gpu.readTargets(*target,{},depth);
+        for(size_t p=0;p<depth.size();++p) {
+            const uint32_t expected=bits(draw.conservativeRaster&&p==size+1?.5f:1.f);++checks;
+            if(depth[p]!=expected)throw std::runtime_error("conservative subpixel-triangle coverage differs");
+        }
+    }
+    std::printf("native conservative coverage:4 ordinary/overestimate/restore frames/%llu exact depth words/0;"
+                "subpixel triangle ordinary0/conservative1pixel;guards%u/3,warm pipelines0\n",(unsigned long long)checks,guards);
 }
 }
 int main(int argc,char** argv) {
@@ -152,7 +240,10 @@ int main(int argc,char** argv) {
     const auto diagnosticPixel=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"PS_InvalidMaterialVoxel"));
     const std::filesystem::path output=argc==2?argv[1]:"";
     if(!output.empty())std::filesystem::create_directories(output);
-    Context context({},true);Programs gpu(context);
+    tse::GraphicsDevice device;const auto handle=device.handle();Context context({},true,&handle);Programs gpu(context);
+    if(!handle.conservativeRasterization||context.conservativeRasterization!=handle.conservativeRasterization)
+        throw std::runtime_error("shared conservative raster device capability unavailable or lost");
+    const tse::Msm2FixedStates fixed(install,context.conservativeRasterization);
     constexpr uint32_t W=129,H=131;
     std::array<VkFormat,7> formats;formats.fill(VK_FORMAT_R32G32B32A32_SFLOAT);
     auto a=gpu.createTargets(W,H,formats),b=gpu.createTargets(W,H,formats);
@@ -230,4 +321,6 @@ int main(int argc,char** argv) {
                 "6 caster/voxel/absent stage frames/%llu depth words/0;%u guard;warm pipelines0\n",
         (unsigned long long)checks,(unsigned long long)depthChecks,guards);
     checkFragmentVolumes(context,gpu,voxel,diagnosticPixel,output);
+    checkFragmentVolumes(context,gpu,voxel,diagnosticPixel,output,&fixed);
+    checkConservative(context,gpu,fixed);
 }

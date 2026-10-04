@@ -296,7 +296,7 @@ int main() {
     jump(image,0x2cdbfb0,reinterpret_cast<void*>(&createRaster));
     jump(image,0x3085f70,reinterpret_cast<void*>(&nothing));jump(image,0x2c6c020,reinterpret_cast<void*>(&nothing));
     nativeFurStates=image.va(0x2c8867f);*reinterpret_cast<uint8_t*>(image.va(0x2c888ec))=0xc3;
-    const tse::Msm2FurFixedStates fixed(std::string(std::getenv("HOME"))+"/Games/MSM2");
+    const tse::Msm2FixedStates fixed(std::string(std::getenv("HOME"))+"/Games/MSM2");
     size_t stateChecks=0,stateDifferences=0;
     for(uint32_t rva:{0x3134290u,0x31342b0u,0x31342d0u})jump(image,rva,reinterpret_cast<void*>(&nothing));
     reinterpret_cast<void(MSABI*)()>(image.va(0x2c884a0))();
@@ -309,9 +309,10 @@ int main() {
         auto compare=[&](const auto& actual,const auto& expected) {
             for(size_t i=0;i<actual.size();++i){++stateChecks;stateDifferences+=actual[i]!=expected[i];}
         };
-        compare(blendStates[0],fixed.blend);
-        for(size_t i=0;i<fixed.raster.size();++i)compare(rasterStates[i],fixed.raster[i]);
-        compare(depthStates[0],fixed.depth[0]);compare(depthStates[12],fixed.depth[1]);
+        const tse::Msm2FixedStates selected(std::string(std::getenv("HOME"))+"/Games/MSM2",feature);
+        for(size_t i=0;i<selected.blend.size();++i)compare(blendStates[i],selected.blend[i]);
+        for(size_t i=0;i<selected.raster.size();++i)compare(rasterStates[i],selected.raster[i]);
+        for(size_t i=0;i<selected.depth.size();++i)compare(depthStates[i],selected.depth[i]);
         auto all=[&](const auto& states,uint32_t source,uint32_t output,uint64_t first) {
             for(size_t i=0;i<states.size();++i) {
                 uint64_t handle;std::memcpy(&handle,reinterpret_cast<const void*>(image.va(output)+8*i),8);

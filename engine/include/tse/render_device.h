@@ -11,6 +11,7 @@ struct RenderDevice {
     void* physicalDevice;
     void* device;
     uint32_t queueFamily;
+    bool conservativeRasterization=false; // capability actually enabled on this device
 };
 // Actual device lifetime, independent of scene loading. Enables the native shader
 // features including buffer device addresses and timeline semaphores. Pass window-required instance

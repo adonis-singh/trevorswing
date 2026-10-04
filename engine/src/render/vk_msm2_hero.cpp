@@ -78,8 +78,19 @@ std::vector<uint32_t> heap() {
 std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t width, uint32_t height,VkFormat depthFormat) {
     return gpu.createTargets(width, height, kFormats,depthFormat);
 }
+void msm2VoxelRasterDepth(Programs::Draw& draw,const Msm2FixedStates& fixed,uint32_t index) {
+    if(index!=2&&index!=23)throw std::invalid_argument("native voxel raster identity unsupported");
+    const auto& raster=fixed.raster[index];const auto& depth=fixed.depth[1];
+    if(raster[0]!=3||raster[1]!=1||raster[2]!=1||raster[3]||raster[4]||raster[5]||raster[6]!=1||
+       raster[7]!=1||raster[8]||raster[9]||raster[10]||raster[11]>1||
+       depth!=std::array<uint32_t,13>{1,0,8,0,65535,1,1,1,8,1,1,1,8})
+        throw std::invalid_argument("native voxel raster/depth descriptor unsupported");
+    draw.cull=VK_CULL_MODE_NONE;draw.frontFace=VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    draw.conservativeRaster=bool(raster[11]);draw.depthCompare=VkCompareOp(depth[2]-1);draw.depthWrite=bool(depth[1]);
+    draw.stencilReference.reset();draw.depthBias.reset();
+}
 
-FurGpu::FurGpu(Programs& gpu,const Msm2Hero::Material& material,const Msm2FurFixedStates& fixed,
+FurGpu::FurGpu(Programs& gpu,const Msm2Hero::Material& material,const Msm2FixedStates& fixed,
                const msm2::assets::Texture& map):source(&material),layerMap(map) {
     if(!material.fur)throw std::invalid_argument("native fur material absent");
     constexpr std::array<uint32_t,4> slots{0,1,3,4};

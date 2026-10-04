@@ -65,6 +65,7 @@ public:
     uint32_t queueFamily = 0;
     VkCommandPool pool = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties memProps{};
+    bool conservativeRasterization=false;
 
 private:
     void createPool();

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 #include <vector>
 
 namespace tse::vk {
@@ -14,6 +15,7 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
         phys=static_cast<VkPhysicalDevice>(sharedDevice->physicalDevice);
         dev=static_cast<VkDevice>(sharedDevice->device);
         queueFamily=sharedDevice->queueFamily;
+        conservativeRasterization=sharedDevice->conservativeRasterization;
         if(!instance||!phys||!dev)fatal("missing shared render device");
         ownsDevice_=false;
         vkGetPhysicalDeviceMemoryProperties(phys,&memProps);
@@ -133,6 +135,13 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
     if (msm2Programs) {
         extensions.insert(extensions.end(), {VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,
                                            VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME, VK_EXT_IMAGE_VIEW_MIN_LOD_EXTENSION_NAME});
+        uint32_t count=0;VK(vkEnumerateDeviceExtensionProperties(phys,nullptr,&count,nullptr));
+        std::vector<VkExtensionProperties> supported(count);
+        VK(vkEnumerateDeviceExtensionProperties(phys,nullptr,&count,supported.data()));
+        conservativeRasterization=std::any_of(supported.begin(),supported.end(),[](const auto& extension) {
+            return std::string_view(extension.extensionName)==VK_EXT_CONSERVATIVE_RASTERIZATION_EXTENSION_NAME;
+        });
+        if(conservativeRasterization)extensions.push_back(VK_EXT_CONSERVATIVE_RASTERIZATION_EXTENSION_NAME);
     }
     dci.enabledExtensionCount = uint32_t(extensions.size());
     dci.ppEnabledExtensionNames = extensions.data();

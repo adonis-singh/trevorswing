@@ -166,6 +166,9 @@ class Programs {
     VkFrontFace frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; // framebuffer winding, after viewport transform
     std::optional<uint32_t> stencilReference; // native fur depth12: KEEP operations, EQUAL, read/write masks255
     const std::vector<uint32_t>* gs = nullptr; // actual optional geometry program, before the fragment stage
+    std::optional<VkCompareOp> depthCompare={}; // explicit native comparison, otherwise the existing reversed/inclusive state
+    bool depthWrite=true;
+    bool conservativeRaster=false; // native raster23: hardware overestimate, no extra dilation
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs
@@ -215,6 +218,7 @@ class Programs {
  private:
   std::unique_ptr<Context> owned_;
   void init(Context& context);
+  bool conservativeRasterization_=false;
   struct BufferPool;
   std::shared_ptr<BufferPool> hostBuffers_;
   struct Bound;
