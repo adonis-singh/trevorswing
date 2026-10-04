@@ -12,17 +12,19 @@ namespace tse::traffic {
 namespace {
 constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
     0xd6a9d0,0xf7a350,0xf03510,0xf03640,0xf4ff60,0xd8cc60,0xc7fa50};
-enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds };
+enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator };
 struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<RuntimeCallback,51> runtimeCallbacks{{
+constexpr std::array<RuntimeCallback,56> runtimeCallbacks{{
     {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
     {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
     {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
     {0x2116df0,RuntimeEntry::Euphoria},{0x2116fc0,RuntimeEntry::Euphoria},
     {0x1b67620,RuntimeEntry::Ped},{0x1b42d00,RuntimeEntry::Ped},{0x1b50640,RuntimeEntry::Ped},
     {0x1b53480,RuntimeEntry::Ped},{0x1b49250,RuntimeEntry::Ped},
-    {0x106f530,RuntimeEntry::Ped},{0x1077ec0,RuntimeEntry::Ped},
+    {0x106f530,RuntimeEntry::Ped},
+    {0x1080ae0,RuntimeEntry::Simulator},{0x1ec8f30,RuntimeEntry::Simulator},{0x1b44430,RuntimeEntry::Simulator},
+    {0x1077ec0,RuntimeEntry::Simulator},{0x10768f0,RuntimeEntry::Simulator},{0x10767e0,RuntimeEntry::Simulator},
     {0x1047ef0,RuntimeEntry::Entity},{0x1049b30,RuntimeEntry::Entity},
     {0x10485c0,RuntimeEntry::Entity},{0x1079b40,RuntimeEntry::Entity},{0x1034b90,RuntimeEntry::Entity},
     {0xfed200,RuntimeEntry::EntityClear},{0xfed280,RuntimeEntry::EntityRegister},
@@ -64,7 +66,7 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
     }
     for(const auto& callback:runtimeCallbacks) {
         const auto target=G(callback.rva);
-        boot::setExternalCallback(target,[target,entry=callback.entry](boot::CallbackRegisters& registers) {
+        boot::setExternalCallback(target,[target,entry=callback.entry,timerHost=&timer](boot::CallbackRegisters& registers) {
             LiftCpu cpu;
             static_assert(sizeof cpu.x==sizeof registers.xmm && sizeof cpu.g==sizeof registers.gpr);
             std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
@@ -85,6 +87,8 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
                 physics::runSlicePhysics(cpu,target,reinterpret_cast<uint64_t>(nativeTeb()));break;
             case RuntimeEntry::Bounds:
                 bounds::runBounds(cpu,target,reinterpret_cast<uint64_t>(nativeTeb()));break;
+            case RuntimeEntry::Simulator:
+                physics::runSimulatorPhysics(cpu,target,reinterpret_cast<uint64_t>(nativeTeb()),timerHost);break;
             }
             std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
             std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
