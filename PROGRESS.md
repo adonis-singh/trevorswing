@@ -3542,6 +3542,15 @@ and narrow owner transfers acknowledged. Only2 native instructions added,all
 1293 previous DD bodies exact. Actual camera/player/profile/frame providers,
 seats/IK/Game remainopen,no live/Feel. cinematic-getter/shared/verdict.json.
 
+2026-10-04 12:01 — vehicle-runtime: native cinematic query54 sharede195f8412
+all15modes43.5M checks0,5/5 tests6.19s,full45held/225engine0,14 source hashes
+exact. Actual query/getters/group/clip/pool chain preserves native class
+identities and raw returns;4903 positives/79558 type calls/13366 activity calls/
+2292 callback index changes/407 cold guards. Two test-only coverage faults
+retained with corrections;native/port code unchanged. Actual camera/player/
+resource/frame providers,seats/IK/Game remainopen,no live/Feel.
+Evidence construction/cinematic-query/shared/verdict.json.
+
 
 2026-10-04 11:46 — engine-ambient: actual protected clock sources4d2c990c4
 Linux/Windows+5/5PASS11.50s. Shared writer native20k/15kretained/80002wholeELF-

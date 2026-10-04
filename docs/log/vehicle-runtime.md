@@ -1465,3 +1465,20 @@ native-first.log,dev-first.exit,native-identities.log,dev-identities.exit,
 native.log,portable.log,native-*.log,portable-*.log}. Shared15-mode43.5M/full45
 regression follows publication. Actual camera/player/resource/profile/frame/
 vehicle producers,seat/IK/Game and recorded driving/Feel remain open.
+
+2026-10-04 12:01 — native cinematic query54 shared regression complete
+
+Source31b120a7a publishede195f84120979536aa270e1441efb8f68d804362. The single
+shared watcher pinned that exact build, all15 modes43.5M controlled comparisons
+0, five focused CTests6.19s, all45 held traffic22/23/24 translation/original and
+225 engine-memory checks0;14 source SHA256 hashes plus9 owned checks unchanged.
+Original query/getter/gate/group/clip/pool bodies compose with explicit terminal
+virtual outputs;query100k/800k0,4903positives/79558types/13366activities/2292
+callback selection changes.407 cold guard cycles remain covered. Initial wrong
+RIP fixture keys and correlated cold-input coverage failures preserved;only test
+inputs corrected,installed immutable classes and native/portable code untouched.
+Evidence data/scratch/vehicle-runtime/driving/construction/cinematic-query/shared/
+{verdict.json,aa-camera.log,ctest.log,traffic_22.log,traffic_23.log,traffic_24.log,
+source.sha256,source-check-final.log,owned-source-check-final.log,status,exit.status}.
+Actual camera/player/profile/resource/frame producers,seat placement/IK/Game and
+original-record failures remain open. No live driving or Feel verification.
