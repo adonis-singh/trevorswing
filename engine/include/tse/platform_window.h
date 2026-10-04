@@ -32,10 +32,15 @@ struct WindowClockSample {
     WindowEventClock clock;
     uint32_t timestampMs; // same wrapping domain as native event timestamps
 };
+// X11 packet state, before interpreting button edges as Win32 input. Button N
+// occupies bit N-1; core packets know only1..5, XI2 may report more. Consumers
+// must check knownButtons rather than treating an absent higher bit as released.
+struct WindowPointerPacket {uint32_t modifiers,buttons,knownButtons;};
 struct WindowNativeEvent {
     WindowEventClock clock;
     uint32_t timestampMs; // original native clock, wraps; not SDL ticks or a frame clock
     std::array<int32_t,2> globalPointer; // position carried by this native event
+    std::optional<WindowPointerPacket> pointer={}; // same packet; never a later SDL state query
 };
 struct WindowEvent {
     WindowEventKind kind=WindowEventKind::Other;

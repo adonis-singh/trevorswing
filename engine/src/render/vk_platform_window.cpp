@@ -112,27 +112,42 @@ thread_local std::optional<XKeyEvent> nativeKey;
 struct NativeMouse {
     int type;uint64_t window;uint32_t time;unsigned button;
     float x,y;std::array<int32_t,2> point;
+    std::optional<WindowPointerPacket> pointer;
     bool motionUsed=false,actionUsed=false;
 };
 thread_local std::optional<NativeMouse> nativeMouse;
-void mouseSource(int type,uint64_t window,uint64_t time,unsigned button,double x,double y,double rootX,double rootY) {
+void mouseSource(int type,uint64_t window,uint64_t time,unsigned button,double x,double y,double rootX,double rootY,
+                 std::optional<WindowPointerPacket> pointer) {
     // Fractional/out-of-range roots cannot satisfy the current integer pixel contract.
     // Retain unavailability instead of inventing a rounded point or querying later.
     if(!(rootX>=INT32_MIN&&rootX<=INT32_MAX&&rootY>=INT32_MIN&&rootY<=INT32_MAX)||
        std::floor(rootX)!=rootX||std::floor(rootY)!=rootY)return;
-    nativeMouse=NativeMouse{type,window,uint32_t(time),button,float(x),float(y),{int32_t(rootX),int32_t(rootY)}};
+    nativeMouse=NativeMouse{type,window,uint32_t(time),button,float(x),float(y),{int32_t(rootX),int32_t(rootY)},pointer};
 }
+WindowPointerPacket corePointer(unsigned state) {return {state&0xffu,(state>>8)&0x1fu,0x1fu};}
+#ifdef TSE_XI2_EVENT_METADATA
+std::optional<WindowPointerPacket> xiPointer(const XIDeviceEvent& event) {
+    if(event.buttons.mask_len<0||(event.buttons.mask_len&&!event.buttons.mask))return {};
+    WindowPointerPacket result{uint32_t(event.mods.effective),0,0};
+    const uint64_t bits=uint64_t(event.buttons.mask_len)*8;
+    for(unsigned button=1;button<=32&&button<bits;++button) {
+        const auto bit=uint32_t(1)<<(button-1);result.knownButtons|=bit;
+        if(event.buttons.mask[button/8]&(1u<<(button%8)))result.buttons|=bit;
+    }
+    return result;
+}
+#endif
 bool SDLCALL nativeEvent(void*,XEvent* event) {
     nativeKey.reset();nativeMouse.reset();
     if(pumpingNativeEvents&&(event->type==KeyPress||event->type==KeyRelease)&&event->xkey.same_screen)
         nativeKey=event->xkey;
     if(!pumpingNativeEvents)return true;
     if(event->type==MotionNotify&&event->xmotion.same_screen) {
-        const auto& m=event->xmotion;mouseSource(MotionNotify,m.window,m.time,0,m.x,m.y,m.x_root,m.y_root);
+        const auto& m=event->xmotion;mouseSource(MotionNotify,m.window,m.time,0,m.x,m.y,m.x_root,m.y_root,corePointer(m.state));
     }else if((event->type==ButtonPress||event->type==ButtonRelease)&&event->xbutton.same_screen) {
-        const auto& m=event->xbutton;mouseSource(event->type,m.window,m.time,m.button,m.x,m.y,m.x_root,m.y_root);
+        const auto& m=event->xbutton;mouseSource(event->type,m.window,m.time,m.button,m.x,m.y,m.x_root,m.y_root,corePointer(m.state));
     }else if((event->type==EnterNotify||event->type==LeaveNotify)&&event->xcrossing.same_screen) {
-        const auto& m=event->xcrossing;mouseSource(MotionNotify,m.window,m.time,0,m.x,m.y,m.x_root,m.y_root);
+        const auto& m=event->xcrossing;mouseSource(MotionNotify,m.window,m.time,0,m.x,m.y,m.x_root,m.y_root,corePointer(m.state));
     }
 #ifdef TSE_XI2_EVENT_METADATA
     else if(event->type==GenericEvent&&serverClock&&serverClock->xInputOpcode&&
@@ -141,7 +156,7 @@ bool SDLCALL nativeEvent(void*,XEvent* event) {
         // SDL3.4.16 X11_HandleGenericEvent invokes the hook while the XI2 cookie is live.
         const auto& m=*static_cast<const XIDeviceEvent*>(event->xcookie.data);
         const int type=m.evtype==XI_Motion?MotionNotify:m.evtype==XI_ButtonPress?ButtonPress:ButtonRelease;
-        mouseSource(type,m.event,m.time,unsigned(m.detail),m.event_x,m.event_y,m.root_x,m.root_y);
+        mouseSource(type,m.event,m.time,unsigned(m.detail),m.event_x,m.event_y,m.root_x,m.root_y,xiPointer(m));
     }
 #endif
     return true;
@@ -187,7 +202,7 @@ bool SDLCALL enqueuedEvent(void*,SDL_Event* event) {
                       (m.type==ButtonRelease&&event->type==SDL_EVENT_MOUSE_BUTTON_UP));
                 m.actionUsed=same;
             }
-            if(same)record.native=WindowNativeEvent{WindowEventClock::X11ServerMilliseconds,m.time,m.point};
+            if(same)record.native=WindowNativeEvent{WindowEventClock::X11ServerMilliseconds,m.time,m.point,m.pointer};
         }
 #endif
         try {if(queuedMouse.size()==65535)queuedMouse.pop_front();queuedMouse.push_back(record);}

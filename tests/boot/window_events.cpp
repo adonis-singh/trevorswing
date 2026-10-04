@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 #include <X11/Xlib.h>
 #include <X11/Xproto.h>
+#include <X11/keysym.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/record.h>
 #include <array>
@@ -21,6 +22,7 @@ void demand(bool condition,const char* message) {
 struct Source {
     int type;unsigned button;uint32_t time;
     double x,y,rootX,rootY;
+    unsigned state;
 };
 struct Observer {
     Display* display=XOpenDisplay(nullptr);
@@ -58,7 +60,7 @@ struct Observer {
                 if(type==ButtonPress||type==ButtonRelease||type==MotionNotify)
                     self.sources.push_back({type,
                         type==MotionNotify?0u:unsigned(event.u.u.detail),p.time,double(p.rootX-self.origin[0]),double(p.rootY-self.origin[1]),
-                        double(p.rootX),double(p.rootY)});
+                        double(p.rootX),double(p.rootY),p.state});
             }
         }catch(...){self.recordFailed=true;}
         XRecordFreeData(data);
@@ -78,6 +80,10 @@ struct Observer {
     }
     void button(unsigned button,bool down) {
         demand(XTestFakeButtonEvent(display,button,down,CurrentTime),"actual server button");XSync(display,False);
+    }
+    void key(KeySym symbol,bool down) {
+        const auto code=XKeysymToKeycode(display,symbol);demand(code,"actual modifier keycode");
+        demand(XTestFakeKeyEvent(display,code,down,CurrentTime),"actual server modifier");XSync(display,False);
     }
     Source observe(int type,unsigned button,int x,int y) {
         const auto deadline=SDL_GetTicks()+1000;
@@ -110,6 +116,9 @@ int main() try {
     // before the UI pump, and a second move occurs before the retained queue is read.
     for(unsigned trial=0;trial<8;++trial)for(unsigned action=0;action<11;++action) {
         const int x=19+int(trial)*3,y=23+int(action)*4;
+        if(trial&1)observer.key(XK_Shift_L,true);
+        if(trial&2)observer.key(XK_Control_L,true);
+        if(trial&4)observer.button(2,true);
         observer.motion(x-1,y-1);drain();
         const bool isMotion=action==0;
         const unsigned button=action<=2?1:action<=4?3:action<=8?action-1:8;
@@ -119,6 +128,11 @@ int main() try {
         const auto original=observer.observe(isMotion?MotionNotify:down?ButtonPress:ButtonRelease,isMotion?0:button,x,y);
         demand(original.time!=0,"original timestamp unavailable");
         SDL_Delay(25);
+        // Actual modifiers/buttons change after the original packet and before
+        // SDL pumps it. A late current-state query cannot recover this record.
+        if(trial&1)observer.key(XK_Shift_L,false);
+        if(trial&2)observer.key(XK_Control_L,false);
+        if(trial&4)observer.button(2,false);
         observer.motion(170+int(trial),130+int(action));
         video.pumpEvents(); // nonconsuming capture, on UI owner
         observer.motion(210+int(trial),180+int(action));observer.drain();
@@ -145,7 +159,11 @@ int main() try {
                     event->native->timestampMs==original.time&&
                     event->native->globalPointer==std::array<int32_t,2>{int32_t(original.rootX),int32_t(original.rootY)},
                     "queued mouse provenance changed after later pointer moves");
-                demand(event->timestampNs!=0,"SDL queue timestamp missing");++retained;sourceChecks+=3;matched=true;
+                demand(event->native->pointer.has_value(),"actual mouse packet state missing");
+                const auto& packet=*event->native->pointer;
+                demand((packet.knownButtons&0x1f)==0x1f&&packet.modifiers==(original.state&0xff)&&
+                    (packet.buttons&0x1f)==((original.state>>8)&0x1f),"retained mouse state differs from independent RECORD packet");
+                demand(event->timestampNs!=0,"SDL queue timestamp missing");++retained;sourceChecks+=6;matched=true;
             }
             if(!matched)SDL_Delay(1);
         }while(!matched&&SDL_GetTicks()<deadline);
@@ -186,7 +204,7 @@ int main() try {
     }while(!relative&&SDL_GetTicks()<deadline);
     demand(relative!=0,"actual relative mouse movement missing");
     demand(SDL_SetWindowRelativeMouseMode(sdl,false),"release relative mode");
-    std::printf("boot_window_events_test: %llu actual RECORD motion/button/wheel events/%llu independent timestamp-root-clock checks/0 through pointer grabs; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives two later pointer moves\n",
+    std::printf("boot_window_events_test: %llu actual RECORD motion/button/wheel events/%llu independent timestamp-root-clock-modifier-button-coverage checks/0 through pointer grabs; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives later modifier/middle-button releases and two pointer moves; higher XI2 buttons not independently covered\n",
         (unsigned long long)retained,(unsigned long long)sourceChecks,synthetic,relative,oldest);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_events_test: %s\n",e.what());return 1;}
