@@ -129,6 +129,9 @@ template<class T> void write(uint64_t p,T v) { std::memcpy(reinterpret_cast<void
 template<class T> uint64_t address(T& v) { return reinterpret_cast<uint64_t>(&v); }
 uint64_t base;
 unsigned mode;
+struct StartupCounter final:tse::timer::TimerHost {
+    uint64_t counter()override{++bootPollCounterCalls;return bootPollCounter++;}
+};
 struct State {
     alignas(16) std::array<uint8_t,0x170> owner;
     std::array<std::array<uint8_t,0xc0>,2> managers;
@@ -198,10 +201,6 @@ __attribute__((ms_abi)) void pollCallback(){
     ++pollCallbackCalls;
 }
 bool checkPoll(const pe::Image& image,uint64_t returned){
-    struct Counter final:tse::timer::TimerHost{
-        uint64_t counter()override{++bootPollCounterCalls;return bootPollCounter++;}
-    } counter;
-    tse::boot::host::init("data/scratch/engine-ambient/boot/startup-poll-cache","",counter,10000000);
     const auto slot=image.va(0x512162c),savedSlot=read<uint64_t>(slot);
     write(slot,address(nativePollCounter));
     struct RestoreSlot{uint64_t slot,value;~RestoreSlot(){write(slot,value);}} restoreSlot{slot,savedSlot};
@@ -422,8 +421,6 @@ bool checkCoreLeaves(const pe::Image& image,uint64_t returned) {
 // here; the production path uses a real registered boot semaphore. Lock/wait
 // composition and debug worker initialization need their separate proof.
 bool checkDebugEnqueue(const pe::Image& image,uint64_t returned) {
-    struct Counter final:tse::timer::TimerHost{uint64_t counter()override{return 0;}} counter;
-    tse::boot::host::init("data/scratch/engine-ambient/boot/startup-debug-cache","",counter,10000000);
     const auto slot=image.va(0x5121654),beforeSlot=read<uint64_t>(slot);
     write(slot,address(nativeDebugRelease));
     struct RestoreSlot{uint64_t slot,value;~RestoreSlot(){write(slot,value);}} restoreSlot{slot,beforeSlot};
@@ -508,8 +505,6 @@ __attribute__((ms_abi)) void debugTaskUnbound(uint64_t begin) {
 }
 
 bool checkDebugDrain(const pe::Image& image,uint64_t returned) {
-    struct Counter final:tse::timer::TimerHost{uint64_t counter()override{++bootPollCounterCalls;return bootPollCounter++;}} counter;
-    tse::boot::host::init("data/scratch/engine-ambient/boot/startup-debug-cache","",counter,10000000);
     bootDebugThread=tse::boot::host::hostGetCurrentThreadId();
     constexpr std::array<uint32_t,6> imports{0x5121784,0x5121654,0x51216ac,0x5121374,0x51215ac,0x512162c};
     const std::array<uint64_t,6> nativeImports{address(nativeDebugWait),address(nativeDebugRelease),address(nativeDebugSet),
@@ -635,6 +630,10 @@ bool checkDebugDrain(const pe::Image& image,uint64_t returned) {
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
+    // One actual process guest; creating another per fixture leaves duplicate
+    // ready process threads, invalid for PAUSE's cooperative worker scheduling.
+    StartupCounter counter;
+    tse::boot::host::init("data/scratch/engine-ambient/boot/startup-cache","",counter,10000000);
     events.reserve(128); // Equal leaf paths in original/ported calls; event storage never grows on a guest stack.
     constexpr std::array<uint32_t,8> targets{0xac30e0,0xac27b0,0x12f8e0,0xce16b0,
                                            0x570f000,0x570f020,0x570f040,0x570f060};
