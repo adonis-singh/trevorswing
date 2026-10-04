@@ -1509,6 +1509,20 @@ sharedcommand result follows.
   playingregistry/thread/normalconsumer/positionedPCM still open. No rendered
   session or recorded-set/audible acceptance.
 
+## 2026-10-04 07:47 (character-audio) Native event control command writer
+
+- Complete4d59e80/size4d86b60 now queues retained event action kind34/40B.
+  Shares existing Post registry lookup/retain/lock body;102/15/1 statuses,
+  ordered writes and currentqueue publication preserved. Actual registry,
+  platform and reservation providers remain required.
+- Same oracle native+portable200k/600001 added whole state/order checks0 each,
+  90470writes/59530missing/50000unready/7033aliases. Previous Post/outer and
+  source/consumer proofs retained,combined10718383/0. Logs
+  scratch/character-audio/event-action-writer-{oracle,portable}.log.
+- Delayedconsumerd34fec1b8 Linux/Windows+shared4/4PASS28.99s. SourcePause/control
+  enclosing backend next; actual Actor/registry/thread/normalconsumer/positioned
+  PCM remain open. No rendered or audible acceptance.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

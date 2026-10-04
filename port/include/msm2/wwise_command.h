@@ -148,10 +148,12 @@ struct AudioEventPostContext {
   const void*& playingManager; //actual c2e9cd8, reread before registration
   AudioCommandState& commands;
 };
-struct AudioEventPostEnv : AudioCommandEnv {
+struct AudioEventRegistryEnv : AudioCommandEnv {
   virtual void EnterRegistry(const void* actualCriticalSection) = 0;
   virtual void LeaveRegistry(const void* actualCriticalSection) = 0;
   virtual void SignalRegistry(const void* actualEvent) = 0;
+};
+struct AudioEventPostEnv : AudioEventRegistryEnv {
   virtual uint32_t RegisterPlaying(const void* actualManager,std::span<uint8_t,12> keyAndPlaying,
                                   uint64_t callback,uint64_t user,uint32_t flags,uint32_t event) = 0; //4d730f0
   virtual void DestroyEventContext(uint8_t*) = 0; //actual event context vf3
@@ -164,4 +166,7 @@ uint32_t QueueAudioEvent(AudioEventPostContext&,uint32_t event,uint64_t key,uint
 uint32_t PostAudioEvent(AudioEventPostContext&,uint32_t event,uint64_t key,uint32_t flags,
                        uint64_t callback,uint64_t user,uint32_t externalCount,std::span<const uint8_t> externalSources,
                        uint32_t playingScope,AudioEventPostEnv&,ExternalAudioCookieEnv&);
+//Complete4d59e80/size4d86b60: kind34 event action, actual retained registry context; status102/15/1.
+uint32_t QueueAudioEventAction(uint8_t*& actualRegistry,AudioCommandState&,uint32_t event,uint32_t action,
+                              uint64_t key,uint32_t milliseconds,uint32_t curve,uint32_t playing,AudioEventRegistryEnv&);
 }  // namespace msm2::wwise

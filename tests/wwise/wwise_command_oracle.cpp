@@ -662,7 +662,7 @@ struct EventPostEnv : AudioEventPostEnv {
   }
   std::span<uint8_t> Reserve(const void* queue,uint32_t kind,uint16_t bytes) override {
     Log(3,queue,kind,bytes);auto result=env.Reserve(queue,kind,bytes);
-    badBoundary+=kind!=1 || bytes!=52 || !node;
+    badBoundary+=!((kind==1&&bytes==52)||(kind==34&&bytes==40))||!node;
     if(mutation&4)Store(node,0x10,Load<uint32_t>(node,0x10)^0x016173a1u);
     context->playingManager=eventPostHeap.registries[1].data();
     return result;
@@ -737,6 +737,7 @@ size_t EventPosts(ts::Oracle& o,size_t& totalChecks) {
   o.exe.patch_jump(0x4d85e40,(const void*)&EventReserve);o.exe.patch_jump(0x4d730f0,(const void*)&EventRegister);
   const auto post=o.fn<MSABI uint32_t (*)(uint32_t,uint64_t,uint32_t,uint64_t,uint64_t,const std::array<uint8_t,20>*,uint32_t)>(0x4d5d700);
   const auto outer=o.fn<MSABI uint32_t (*)(uint32_t,uint64_t,uint32_t,uint64_t,uint64_t,uint32_t,const uint8_t*,uint32_t)>(0x4d5d620);
+  const auto action=o.fn<MSABI uint32_t (*)(uint32_t,uint32_t,uint64_t,uint32_t,uint32_t,uint32_t)>(0x4d59e80);
   o.exe.patch_jump(0x4cec980,(const void*)&PostCookieAllocate);o.exe.patch_jump(0x4cec920,(const void*)&PostCookieFree);
   o.exe.patch_jump(0x4daf740,(const void*)&PostCookieInspect);
   std::array<void*,4> vtable{};vtable[3]=reinterpret_cast<void*>(&EventDestroy);
@@ -744,6 +745,7 @@ size_t EventPosts(ts::Oracle& o,size_t& totalChecks) {
   auto& manager=o.exe.ref<const void*>(0xc2e9cd8);
   std::mt19937 rng(0x4d5d700),cookieRng(0x4d5d620);size_t checks=0,bad=0,reservations=0,failures=0,destroys=0,locks=0,signals=0,aliases=0,wrapped=0;
   size_t cookieAllocations=0,cookieFrees=0,cookieInspections=0,cookieTransfers=0;
+  size_t actionChecks=0,actionWrites=0,actionMissing=0,actionUnready=0,actionLocks=0,actionSignals=0,actionAliases=0;
   const auto check=[&](bool good,unsigned n,const char* label) {
     ++checks;if(!good && bad++<12)std::printf("event-post case%u %s differs\n",n,label);
   };
@@ -813,12 +815,40 @@ size_t EventPosts(ts::Oracle& o,size_t& totalChecks) {
     reservations+=!queueCalls.empty();failures+=!queueCalls.empty()&&eventPostEnv.status!=1;
     aliases+=!queueCalls.empty()&&env.alias;wrapped+=!queueCalls.empty()&&beforeCounter==UINT32_MAX;
     for(const auto& call:expectedCalls) {destroys+=call[0]==5;locks+=call[0]==0;signals+=call[0]==2;}
+    if(n<200000) {
+      const auto resetAction=[&](bool native) {
+        eventPostHeap=before;env.record=beforeRecord;env.queues=beforeQueues;state=beforeState;
+        registry=beforeRegistry;counter=beforeCounter;manager=beforeManager;
+        eventPostEnv.calls.clear();eventPostEnv.badBoundary=0;eventPostEnv.enters=0;eventPostEnv.native=env.native=native;env.calls.clear();
+        o.exe.ref<uint8_t>(0xc2e9c5c)=state.ready;o.exe.ref<const void*>(0xc2e9cf8)=state.queue;
+      };
+      resetAction(true);
+      const uint32_t actionResult=action(event,flags,key,scope,uint32_t(callback),uint32_t(user));
+      const auto actionAfter=eventPostHeap;const auto actionRecord=env.record;const auto actionQueues=env.queues;const auto actionState=state;
+      const auto actionRegistry=registry;const auto actionCounter=counter;const auto actionManager=manager;
+      const auto actionCalls=eventPostEnv.calls;const auto actionQueueCalls=env.calls;const auto actionBad=eventPostEnv.badBoundary;
+      resetAction(false);
+      const uint32_t actualAction=QueueAudioEventAction(registry,state,event,flags,key,scope,uint32_t(callback),uint32_t(user),eventPostEnv);
+      check(actualAction==actionResult,n,"action writer actual102/15/1 status gates");
+      check(std::memcmp(&eventPostHeap,&actionAfter,sizeof actionAfter)==0&&env.record==actionRecord&&env.queues==actionQueues&&
+        state.ready==actionState.ready&&state.queue==actionState.queue&&state.pendingWrites==actionState.pendingWrites&&
+        registry==actionRegistry&&counter==actionCounter&&manager==actionManager,n,"action writer whole registry/ref/record/counter/guards");
+      check(eventPostEnv.calls==actionCalls&&env.calls==actionQueueCalls&&actionBad==0&&eventPostEnv.badBoundary==0,
+            n,"action writer ordered retained-registry/reserve/publication arguments");
+      actionChecks+=3;actionWrites+=actionResult==1;actionMissing+=actionResult==15;actionUnready+=actionResult==102;
+      actionAliases+=actionResult==1&&env.alias;
+      for(const auto& call:actionCalls) {actionLocks+=call[0]==0;actionSignals+=call[0]==2;}
+    }
   }
   check(reservations>50000 && failures>30000 && destroys>5000 && locks>10000 && signals>10000 && aliases>3000 && wrapped>2000&&
         cookieTransfers>3000&&cookieAllocations>50000&&cookieFrees>30000&&cookieInspections>10000,0,"event registry/writer/outer native branch coverage");
   std::printf("event-post:200000 direct/100000 full outer entries/%zu reservations/%zu registration failures/%zu context destructions/%zu locks/%zu signals/%zu record aliases/%zu playing counter wraps/%zu added checks/%zu mismatches\n",
-              reservations,failures,destroys,locks,signals,aliases,wrapped,checks,bad);
+              reservations,failures,destroys,locks,signals,aliases,wrapped,checks-actionChecks,bad);
   std::printf("event-post-outer:%zu cookie allocations/%zu frees/%zu memory inspections/%zu cookie ownership transfers\n",cookieAllocations,cookieFrees,cookieInspections,cookieTransfers);
+  check(actionWrites>50000&&actionMissing>30000&&actionUnready==50000&&actionLocks>10000&&actionSignals>10000&&actionAliases>3000,
+        0,"action writer actual registry/ready/ref/live queue branch coverage");++actionChecks;
+  std::printf("event-action:200000 entries/%zu writes/%zu missing/%zu unready/%zu locks/%zu signals/%zu recordaliases/%zu added checks/%zu mismatches\n",
+              actionWrites,actionMissing,actionUnready,actionLocks,actionSignals,actionAliases,actionChecks,bad);
   totalChecks+=checks;return bad;
 }
 

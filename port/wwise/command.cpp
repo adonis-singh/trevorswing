@@ -384,11 +384,9 @@ uint32_t BuildExternalAudioCookie(uint32_t count,std::span<const uint8_t> source
   }
   return 1;
 }
-uint32_t QueueAudioEvent(AudioEventPostContext& context,uint32_t event,uint64_t key,uint32_t flags,
-                        uint64_t callback,uint64_t user,const std::array<uint8_t,20>* external,
-                        uint32_t playingScope,AudioEventPostEnv& env) {
-  if(!context.commands.ready)return 0;
-  auto* registry=context.eventRegistry;
+namespace {
+//Shared original event lookup+retention/reader-lock sequence4d5d700 and4d59e80.
+uint8_t* RetainAudioEventContext(uint8_t* registry,uint32_t event,AudioEventRegistryEnv& env) {
   if(!registry)throw std::invalid_argument("audio event registry has no native binding");
   auto readers=std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(registry+0x108));
   uint32_t value=readers.load(std::memory_order_seq_cst);
@@ -416,6 +414,14 @@ uint32_t QueueAudioEvent(AudioEventPostContext& context,uint32_t event,uint64_t 
     if(!next && Get<int32_t>(registry,0x138)>0)env.SignalRegistry(Get<const void*>(registry,0x140));
     break;
   }
+  return eventContext;
+}
+}
+uint32_t QueueAudioEvent(AudioEventPostContext& context,uint32_t event,uint64_t key,uint32_t flags,
+                        uint64_t callback,uint64_t user,const std::array<uint8_t,20>* external,
+                        uint32_t playingScope,AudioEventPostEnv& env) {
+  if(!context.commands.ready)return 0;
+  auto* eventContext=RetainAudioEventContext(context.eventRegistry,event,env);
   if(!eventContext)return 0;
   auto record=Reserve(context.commands,1,52,env);
   Put(record,0x28,eventContext);Put(record,0x30,event);
@@ -447,5 +453,15 @@ uint32_t PostAudioEvent(AudioEventPostContext& context,uint32_t event,uint64_t k
   const uint32_t playing=QueueAudioEvent(context,event,key,flags,callback,user,&external,playingScope,env);
   if(!playing)ReleaseExternalAudioCookie(cookie,externalEnv);
   return playing;
+}
+uint32_t QueueAudioEventAction(uint8_t*& registry,AudioCommandState& commands,uint32_t event,uint32_t action,
+                              uint64_t key,uint32_t milliseconds,uint32_t curve,uint32_t playing,AudioEventRegistryEnv& env) {
+  if(!commands.ready)return 102;
+  auto* eventContext=RetainAudioEventContext(registry,event,env);
+  if(!eventContext)return 15;
+  auto record=Reserve(commands,34,40,env);
+  Put(record,0x20,curve);Put(record,0x24,playing);Put(record,0xc,eventContext);Put(record,0x14,event);
+  Put(record,4,key);Put(record,0x18,action);Put(record,0x1c,milliseconds);
+  Publish(commands);return 1;
 }
 }  // namespace msm2::wwise

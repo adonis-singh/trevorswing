@@ -540,4 +540,14 @@ requests/8508 checks0,889 waits/961 errors/277ready/515pauses;original consumer+
 queues+checked children intact,controlled actual engine services. Combined
 commands10118382/0. Allocated delayed instances have kind0; source+4!=ffff is
 the fixture live gate. Actual Actor/banks/registry/thread/normalconsumer/
-positionedPCM remain required. Queued451b1a03 shared4/4PASS29.25s.
+positionedPCM remain required. Queue d451b1a03 shared4/4PASS29.25s.
+
+
+Complete actionwriter4d59e80/size4d86b60 now emits kind34/40B around actual
+retained eventregistry. Ready102/missing15/success1 and native ordered field
+stores/currentqueue publication preserved. Shares ONE private registry lookup/
+retain/lock body with QueueAudioEvent; actual platform/reservation services
+mandatory. Native+portable200k/600001 whole state/order checks0 each,90470writes/
+59530missing/50000unready/7033aliases; priorPost/outer unchanged,combinedcommands
+10718383/0. SourcePause2d50640 enclosing backend next; no normalconsumer/Actor/
+thread/positioned PCM claim. Delayedconsumerd34fec1b8 shared4/4PASS28.99s.

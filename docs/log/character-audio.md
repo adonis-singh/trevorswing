@@ -1588,3 +1588,32 @@ failure retained in source-delayed-consumer-kind-gate.log; production unchanged.
 Queue d451b1a03 shared sound/source/release/command4/4PASS29.25s,Linux/Windows;
 combined10109617/0. Actual Actor/asset+banks/playingregistry/thread/normalWwise
 consumer/positioned Player remain open; shared delayed checks follow publish.
+
+## 2026-10-04 07:47 — Native event action writer
+
+QueueAudioEventAction ports complete4d59e80 +size4d86b60=40 in existing command
+files. Borrows actual c2e9cc8 registry and initialized command state. Readyfalse
+returns102; missing eventcontext15; retained context1. Kind34 record retains
+ordered writes curve20/playing24/contextc/event14/key4/action18/milliseconds1c
+then currentqueue publication. No new playing ID, registration or context release
+on success. Actual retained registry locks/context/storage/serialization remain
+required. Existing QueueAudioEvent lookup/retain/reader-lock body factored into
+one private RetainAudioEventContext, shared with action writer; no duplicate
+registry implementation. Narrow AudioEventRegistryEnv supplies required reserve/
+criticalsection/signal boundaries; PostEnv derives it without new virtual slots.
+
+Same command oracle adds200k original action entries on pristine retained
+EventPosts inputs, no new fixture/CMake. Native+portable600001 added whole
+registry/context/ref/record/counter/livequeue/guards/arguments/order checks0 each:
+90470writes/59530missing/50000unready/50000locks/19366signals/7033recordaliases.
+Original action+size and original existing Post parents unchanged; reservation/
+platform services controlled. All300k previous Post/outer inputs/counters exact
+and old consumer/source proofs retained,combinedcommands10718383/0 perbuild.
+event-action-writer-{oracle,portable}.log. Initial output grouped600k newchecks
+under EventPosts print; formatter now separates retained1000001 and added600001.
+No test behavior changed. SourcePause/control2d50640 enclosing backend next;
+actual Actor/banks/playingregistry/thread/normalconsumer/positionedPCM remainopen.
+
+Delayedconsumerd34fec1b8 shared sound/source/release/command4/4PASS28.99s,
+Linux/Windows;2127 retained two-step lifetimes/8508 composed0,10118382commands0.
+No rendered/audio session or captured-set/Feel acceptance claim.
