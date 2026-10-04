@@ -655,7 +655,7 @@ void InitializeContexts(void* const* fallback,ContextLifecycleState& s,ContextLi
         auto* entry=entries+uint64_t(i)*0xf8;
         //30a412f..418c writes every entry byte;30f9700 installs the actual heap allocator.
         std::memset(entry,0,0xf8);
-        Write<uint64_t>(entry+0xa0,8);Write(entry+0xc0,s.linearType);Write(entry+0xe0,s.heapType);
+        Write<uint64_t>(entry+0xa0,8);Write(entry+0xc8,s.linearType);Write(entry+0xe0,s.heapType);
     }
     auto* identities=reinterpret_cast<uint64_t*>(uintptr_t(entries)+entryBytes);
     std::memset(identities,0,size_t(identityBytes));
