@@ -97,6 +97,9 @@ struct Env final:msm2::settings::MapEnv,msm2::components::StaticTypeServices {
 int main() {
     const std::string dir=std::string(std::getenv("HOME"))+"/Games/MSM2";
     auto exe=ts::PeImage::load(dir+"/Spider-Man2.exe");
+    auto crt=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+    for(const char* name:{"memcpy","memset"})
+        exe.set_import(std::string("vcruntime140.dll!")+name,reinterpret_cast<void*>(crt.export_va(name)));
     msm2::assets::InstalledImage installed(dir);msm2::assets::DdlSource ddl(installed);
     msm2::components::InstalledComponentTypes classes(installed);
     Env env;msm2::settings::Reader reader{};
