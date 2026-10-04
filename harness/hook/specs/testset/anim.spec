@@ -31,6 +31,31 @@ hook anim_retained_instance 28b6720
   post regs
   post inst rax 0x470
   post blob [rax+0x20] bytes:w[rax+0xe] 0x1000
+# Native28d463b retains the post-binding resident header in R15 through lookup28d46c9.
+  post commands_header @r15 0x40
+  post commands [@r15+0x10] bytes:w[@r15+4] capacity:w[@r15+6] 0x2000
+# Binding refresh28d2b60 resolves handles at28d2c19 before Ready; preserve that actual old instance.
+hook anim_binding_instance 28b6720
+  callers 28d2c1e-28d2c1f
+  within anim_retained
+  max_calls_per_frame 96
+  pre regs
+  pre ret rsp 8
+  post regs
+  post inst rax 0x470
+  post blob [rax+0x20] bytes:w[rax+0xe] 0x1000
+# Native28d2c57 Ready may re-resolve/clone bindings; POST keeps the original entry instance.
+hook anim_binding_ready 28d7b40
+  callers 28d2c5c-28d2c5d
+  within anim_retained
+  max_calls_per_frame 96
+  pre regs
+  pre ret rsp 8
+  pre inst rcx 0x470
+  pre blob [rcx+0x20] bytes:w[rcx+0xe] 0x1000
+  post regs
+  post inst @rcx 0x470
+  post blob [@rcx+0x20] bytes:w[@rcx+0xe] 0x1000
 # 28d4b80 uses the actual HeroLocal graph each tick; later classes outlive Swing entry's first12 calls.
 hook anim_emit 28d4b80
   when rcx in hero_emit_runtime

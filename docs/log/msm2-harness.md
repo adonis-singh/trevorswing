@@ -38,7 +38,7 @@
   production-fixture checked, not captured. Frozen Mileschain6476 needs612B/holds576B;
   this remains a missing-input abort in Run14. Reader guard is lead-owned.
 - Daily `testset.1004-0159` published34/34 state+metadataPASS,78340 frames/208.27GB,
-  frozen57 specs/2769 hooks. Current next-natural57/2776 differs; no frozen-set mutation.
+  frozen57 specs/2769 hooks. Current next-natural57/2778 differs; no frozen-set mutation.
   Source9-sheet viewed;4443 actual video holes retained. No Feel claim.
 - Run14 finished on immutable d52d62254/34 explicit sessions:9214 replays+228 once,
   9442 jobs/13764s. Final audit0 missing/0 consistency errors,75,829,271,896 recognized
@@ -78,6 +78,33 @@
 - Existing frozen mixed input/lifecycle evidence and Peter charged camera counterexample
   handed to host-integration; no matched reference/READY. Original raw/native return
   failures remain useful in dated sections below and ignored per-owner handoff.
+
+## 2026-10-04 06:05 — Next-natural native binding-refresh inputs
+
+Read the animator's complete retained-snapshots/binding-capture.md handoff before
+editing the sole-writer anim.spec. Native28d4560 binding refresh28d2b60 performs
+lookup CALL28d2c19/return28d2c1e, then Ready CALL28d2c57/return28d2c5c. New child
+hooks retain actual pre/post registers/return,lookup instance and Ready entry
+instance/blob before and after resolution. Ready POST uses saved entryRCX, not a
+possibly clobbered current register or a replacement clone inferred from outputs.
+
+Existing phase lookup28d46ce gains the post-refresh resident header/data from its
+actual savedR15 (loaded28d463b). It is distinct from the enclosing pre-refresh
+tree. Every child stays within the same-thread selected hero anim_retained parent,
+cap96/frame; existing HeroLocal owner/twelve-call budget unchanged. Native blob
+length is retained with4096-byte maximum; tree used/cap has8192-byte maximum.
+Null/protected pointers and used>cap/oversize remain unavailable, never complete.
+
+Ten original native byte checks and the full57-spec/2778-hook union pass. Existing
+production hooks.cpp fixture adds47 meaningful binding identity/length/bounds/
+saved-register/adjacent/null/protected/caller/parent/cap checks, all PASS. Existing
+123 owner/31 dynamic extent/Run7/view guards remain PASS. Initial fixture consumed
+the input stream twice; corrected only its parser and retained failed log. Narrow
+fixture links existing hook objects; no runtime/DLL or private whole-tree rebuild.
+
+Evidence: scratch/msm2-harness/retained-spec/{binding-spec-check.json,binding-union.spec,
+binding-production.log,binding-production-failed.log}. Future natural hero capture
+only; no game, third retained take, frozen capture/replay change or whole-graph/Feel claim.
 
 ## 2026-10-04 05:29 — Capture the actual view-uniform source
 
