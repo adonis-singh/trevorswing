@@ -534,3 +534,22 @@ coverage remain the existing80-function tree. No relift/newbody/Cexportcopy.
 1cadef0 is already inboot.inc and remains a required caller service;vehicle
 owner removes legacyintegrator unreached overrides separately. SyntaxPASS;
 newarticulated entrycorpus still needed, ordinarycollider regression next.
+
+## 2026-10-04 02:29 — Contact history proof and ordinary reaction boundary
+
+Sharedb43370702eed1557e734ca33e309705ac93fbfa4 history6/6PASS:eachnative/
+portable420000 entries/3206414services/14400000 wholeCPU-stack-state0;
+36572 referencewrites in20000 retainedtwo-frameowner histories. Nativeembedded
+499e3e0 fixture restoration was causal; firstFAIL remainscontact-history/first-*.
+Articulated APIthreeexistingbodies published; no newarticulated capture claim.
+
+New1dc1f50 ordinary contactresponse835instructions retainedwithoutfollow;
+all53 nativecalls/specialtails required fullCPU services. PacketRDX/manifoldR8,
+R9B andstack+28flags preserve owner/type/control filters, body/velocity energy,
+materialconfig lookup, retained record selection andnative clocks. Native53-site
+oracle usesordered controlled allocation/owner/reaction leaves; normalrootand
+104af80parent invokeactualbody. Two native tail spies identifyactual2d40/2ff0
+without register/stack mutation. GeneratedAPIrunSlice14roots nowdraft,fullCPU/
+actualTEB;syntaxPASS, sharedcomparison next. No runtime initializedstate or
+replacement reactions, no helper/boot duplicate. RE nativeasm/services in
+scratch/physics-runtime/contact-response. Peter/Miles body choice stillOPEN.

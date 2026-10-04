@@ -104,6 +104,9 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // callbacks;104c0b0/104bf30 retain native eligibility/material-table thresholds.
 // 1dbeee0 retains32 owner-reference history slots/free-list/bitmap/native timestamp;
 // its33e90 reference tail remains a required service on the same caller return slot.
+// 1dc1f50 consumes the native packet in RDX and manifold in R8, with R9B and
+// entry RSP+0x28 reaction flags. Keeps persistent native records and their clocks;
+// allocation, owner, damage/event reactions and special tails remain mandatory.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 

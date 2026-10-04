@@ -1803,3 +1803,28 @@ Published28c3a3017 Linux/WindowsPASS:originalcallback1,600,000 calls/1,600,000 s
 
 Published a0392b829 binds actualXInput provider throughoriginalIAT2/3; vehicle/lead own originaladapter and actualSDLproducer. Published efa75021d nativeposted queue/guestWait/Peek passes61 originalMSG48+outputguards/newness/productionGPR/XMM/stack/error/lifetime checks0; a peekedoldmessage cannotwake, a reallaterpost wakes theparkedguest. TheactualSDL/nativepostedmessage producer remainsmandatory; sourceclock/point are not synthesized, system/key/timer/paint and lifecycle conversions remainrequired. Evidence scratch/engine-ambient/boot/{window-flags,message}-shared.log,boot-flags-shared.log and originalprobe/window-messages.out.
 
+
+## 2026-10-04 02:29 physics-runtime: public native state boundaries
+
+Shared1064f4be62137b7c057dcdffcce96dd723e9c9c3 public simulator fullCPU/
+actualTEB API passes13 heldsteps+NPCswitch14/14,178764 nativewrittenwords0/
+carried0; one captured outsidewrite retained. World owner binds6 canonical
+roots with retained TimerHost and callerTEB; Peter/Miles ragdoll choice OPEN.
+Newfull19NM API-consumer replay stillrunning; prior3b18 full19/6644/30.92M0 retained.
+
+Bounds public9513d0/93a450 shared8c9e52f0f fivechecksPASS:83raw resources
+2784256words0 andfourheldcalls863words0/outside0. Names resolve through actual
+originalmemory identity to current821-resource catalogue. Old76source was
+overwritten anditsimagebase mismatches the recording;no new159 proof claimed.
+
+Sharedb43370702eed1557e734ca33e309705ac93fbfa4 contact history sixchecksPASS:
+eachnative+portable420000 entries/3206414 controlledservice calls/14400000
+wholeCPU-stack-statechecks0;36572 referencewrites across20000 retainedtwo-frame
+owners. Firstparent R10FAIL camefrom un-restored embedded499e3e0 (native LEA),
+fixture nowclones that actualstate;runtime unchanged. Failedlog retained.
+Existing13/166/137instruction articulatedbody entries1cadf30/1cae5b0/1caebb0
+exposed through fullCPU runPedPhysics,not relifted/copied. Vehicle owner removes
+legacy integrator stops; new articulated-capture coverage remainsrequired.
+Evidence physics-runtime/{simulator-api/results.json,bounds/results.json,
+contact-history-fixed/physics.log,articulated/body-audit.json} underdata/scratch.
+No worldliveframe,bootreturn,player ragdoll orFeel claim.

@@ -72,7 +72,8 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
                           (0x104bc10,'liftedContactPacket','rcx:ptr,rdx:u32->void','contact_packet.inc'),
                           (0x104c0b0,'liftedContactEligibility','rcx:ptr->al','contact_eligibility.inc'),
                           (0x104bf30,'liftedContactThreshold','rcx:ptr->al','contact_threshold.inc'),
-                          (0x1dbeee0,'liftedContactHistory','rcx:ptr,rdx:ptr->void','contact_history.inc')]:
+                          (0x1dbeee0,'liftedContactHistory','rcx:ptr,rdx:ptr->void','contact_history.inc'),
+                          (0x1dc1f50,'liftedContactResponse','rcx:ptr,rdx:ptr,r8:ptr,r9:u32->void','contact_response.inc')]:
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
     for i in ins:
