@@ -131,6 +131,7 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // 1dbc870 retains native type-specific reaction source allocation/initialization/virtual tails;
 // 1dc1d10 binds actual material entries and preserves absent-resource no-write fields.
 // Native pool/entity/registry/handle services remain mandatory; no source body is fabricated.
+// 1dbfa30 retains native two-owner contact reactions, material limits, history and event payloads.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 

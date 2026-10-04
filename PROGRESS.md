@@ -2188,3 +2188,12 @@ Evidence contact-source-shared/physics.log and contact-response/actual-pairs/aud
 under data/scratch/physics-runtime. No liveworld/Feel acceptance claim.
 
 2026-10-04 04:39 anim-blend: Material/LoadMaterial preserve native suit fur D9B12454's nine raw words/four optional authored paths; sceneHeader+8bit28 bypasses absent graph. Independent8installed catalogue materials/72words/32paths/3102bytes match exact fingerprints. Shared6ff5d2227 Linux/Windows+5/5 asset/material CTests PASS12.43s. Original LoD fixture2b497e2 crash retained, renderer6e081 corrected it before final pin. No authored texture fallback or runtime wind inferred; actual fur draw/visual acceptance remains renderer-owned. fur-reader/final/shared-tests.log.
+
+
+2026-10-04 04:52 — physics-runtime: shared57189171e source lifecycle159/material
+binding40 instructions passes6/6 physics tests. Eachnative+portable960kentries/
+18,217,453 required-service calls/28.08M wholeCPU-stack-state checks0,11540pool
+allocations/64924binding queries/12312virtual tails. Actualbinding runs inside
+source lifetime;31slice roots checked. Nativepool/registry/entity/handle and
+world/Game producers remain required. contact-lifetime-shared/physics.log and
+fingerprints underdata/scratch/physics-runtime. No liveFX/world/Feel claim.

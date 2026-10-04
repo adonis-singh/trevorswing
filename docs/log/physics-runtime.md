@@ -901,3 +901,30 @@ Virtualtail spy retains native callerRSP/arguments. Native+portable syntaxPASS;
 shared comparison pending,31publicslice rootsported/29checked. No liveworld/
 reaction/FX claim and no player ragdoll choice. Generator+canonicalAPI owned;
 shared SIMD/lifter unchanged. Source audit contact-response/source-services.json.
+
+
+### 2026-10-04 04:52 — source lifetime proof and full reaction caller
+
+Published57189171e4b438e8d1c9543ec5339bbe5a5b9730 passes all6 physics tests.
+Native and portable each960000 entries/18217453 required-service calls/28080000
+wholeCPU-stack-heap-global-order checks0;11540 controlled pool allocations,
+64924 binding queries and12312 actual virtual tails across retained cases.
+Actual40 material-binding body runs inside159. Public31 slice roots checked.
+Evidence contact-lifetime-shared/{physics.log,build.json,expected.json}.
+Actual pool/entity/handle/registry producers remain mandatory;no liveFX/Feel.
+
+Full contact reactions1dbfa30 native710 instructions/24 call sites now exposed
+as32nd slice root. Original two-owner selection/material intensity and limits,
+owner history timestamps/positions, source fields, reaction packet construction,
+optional event list insertion and materialF8 counters retained. Required FX/audio/
+heap/virtual calls keep fullCPU/nativecallerRSP. Oracle20k retained two-call records
+runs checked original selector/severity/component/classifier bodies, controls the
+remaining providers identically, and stores wholeC0 reaction payloads with each
+783ef0 event before temporary caller memory is reused. Actual31c state remains
+caller-owned; no source/world initialization or user ragdoll-policy choice.
+Fixtures retain nullable owners/resources with original legality: material implies
+its owner, and the unguarded first-material flag2/4 overrides require material0
+(native1dbffd8 and1dc01b9/e2). Dirty numeric fields, thresholds, cooldowns and
+history state remain inputs; no runtime guard. Syntax passes; shared comparison
+pending. Native710 complete source and existing-service audit retained under
+contact-response/{1dbfa30.asm,reaction-services.json}.
