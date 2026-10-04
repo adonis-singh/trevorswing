@@ -2628,6 +2628,12 @@ Evidence settings-expressions;no Feel claim.
   originaloptional-lock absentbranch only;source/property/initializedlocks
   remainrequired. TwofixtureSEGV suites+GDB kept;staging/address corrected,
   bodies/thresholds unchanged. source-metadata-address evidence;no live/Feel.
+- 2026-10-04 08:07 physics-runtime: actual835→182 shared3d5af4f6c sixPASS302.79s,
+  eachnativeportable1.34Mentries/36.72MwholeCPU-stack-state-order0;1718actual
+  motiontails+8834receivertails,originalbodies reused. Added875parentqueries
+  allmissing;successfulparent queue/source coverage next,notclaimed. Actual
+  source/registry/event and bootstate required;contact-response-motion-shared.
+
 
 - 2026-10-04 07:28 physics-runtime: canonical packed-key within182 shared
   95b00726e sixPASS321.63s and atomicretain within78/direct+18deferred shared

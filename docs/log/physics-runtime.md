@@ -1550,3 +1550,33 @@ GDB traces are preserved under source-metadata-shared/-checked and source-
 metadata/fault*.log; only fixture staging/address changed. No runtime/Feel
 promotion, and43 slice APIs remain unchanged. Evidence source-metadata-address/
 physics.log,build.json,expected.json,boot-query.json,cmake-target.json.
+
+
+### 2026-10-04 08:07 — actual835→182 bounded caller proof
+
+Published3d5af4f6c2becb4e9b385bd7c633311a52a073d1 passes6/6 in302.79s.
+Each native/portable build matches1.34M entries/19,374,315 services/36.72M
+wholeCPU-stack-state-order comparisons. Parent835 executes1,718 actual182-ins
+motion tails and8,834 actual166-ins receiver tails; 16,484 canonical packed
+queries and11,448 actualCRT sqrt calls total. Parent added875 queries, all
+missing: its source-type/flag selection correlated with short/empty tables.
+Direct-root positive queue/reference/event coverage remains exact, but this
+first parent proof does not establish a successful parent event. Source table
+counts now vary independently by legal source index/scenario; separate parent
+hits/misses/queue-advance counters are mandatory in the next numerical suite.
+No original registers/branches or runtime sources are patched or faked.
+Evidence contact-response-motion-shared/{physics.log,build.json,expected.json}.
+
+### 2026-10-04 08:07 — actual835 material-limit predicates
+
+Original1dc3bc0/1dc3c10 complete26-ins sources reread. Within the835 oracle,
+required predicate answers are replaced by existing Slice bodies; original
+entries are restored at that stage. Actual record80/88 material pointers,
+nullable materials and raw60/6c thresholds retain all surrounding state.
+Native AL/upperRAX/wholeCPU and caller follow-up branches remain compared.
+Earlier separate packet-fixture provider stays explicit until its caller
+closure has legal inputs; the new835 path always selects actual predicates.
+Each predicate's actual calls/positive/negative counts are printed, with
+positive invocation coverage mandatory. Together with the independent parent
+source table counts above, both syntax checks pass. Published numerical proof
+pending; no production bodies/API or world producer changes.
