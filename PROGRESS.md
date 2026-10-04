@@ -3711,6 +3711,17 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+### 2026-10-04 18:18 — Native AnimControllerComponent construction
+
+anim-blend shared0963aee3d Linux/Windows+nativeportable2/2PASS1.24s: each
+80000 new roots/258104 whole-record/guard/retained-byte/order checks0. Original
+class250380→constructor28cac10→graph-header/RNG leaves intact; six actual
+classes→Build/Prius/registry resolve BODY typeeff0c38f8104 times. Old1468568
+inputs/checks unchanged. ConstructAnimController and common ResetXorshift128
+exposed; static callbacks30..50/raw58 modeled. Actual callable vtables/DDL/
+heap/Actor/graph/startup remain required, no wholegraph/Game/Feel claim.
+Evidence components/anim-controller-{headcheck,tests}.log.
+
 ### 2026-10-04 16:54 — Native component object constructors
 
 anim-blend sharedd3d13e0ee Linux/Windows+nativeportable2/2PASS1.07s:each

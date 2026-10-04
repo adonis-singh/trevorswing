@@ -2432,3 +2432,39 @@ and real Actor/heap/class callback hosting. Actual virtual methods/destruction,
 DDL/platform/startup and the missing graph binding clocks/emission remain open.
 Authoritative components/object-family-{headcheck,tests}.log +exit0 and exact
 published CTest log. No Game Actor, wholegraph, render or Feel claim.
+
+
+## 2026-10-04 18:18 — AnimControllerComponent BODY startup dependency
+
+Lead's installed BODY inventory contains eff0c38f (AnimControllerComponent)
+in both Peter and Miles. Full native250380 static record producer and
+28cac10 constructor sources were read, along with complete28f8670 graph-header
+and307eba0 private RNG leaves. No clock or allocator service is called by this
+constructor. ConstructAnimController reuses canonical Construct, resets the
+exact embedded header words and private random state, then writes the native
+trailing pointer/count fields. Most of the0xe08 object, including Actor/graph/
+clock bindings, remains untouched. Actual callable base/controller vtables
+are caller-supplied. ResetXorshift128 is now a public common helper; renderer
+ACKed consuming it for the existing fur generator after publication.
+
+InitializeStaticType now models the five additional native callbacks at+30..50
+and raw+58 value0x80. Earlier board identification of BA9E3F8 as+f8 was wrong:
+BA9E3F8−BA9E3A0=+58; corrected before the native comparison. +f8 remains retained.
+Existing five-class records continue to clear30..58 exactly, preserving all
+previous generated inputs/RNG/counters. No existing static callback is replaced
+with a native executable pointer in production.
+
+Shared0963aee3d Linux/alltargets+Windows plugin PASS; native+portable tests
+2/2PASS1.24s. Each adds20000 original static roots/120000 full-record/globals/
+order checks0 (3334disabled/2381duplicates/14285created),50000 class+d0→complete
+object+embedded helper/guard/retained-byte checks0, and10000 six-class→original
+Build/Prius/registry chains/88104 checks0. The actual generated registry resolves
+eff0c38f8104 times;986 allocation failures and910 disabled chains remain exact.
+Combined258104 new comparisons0/path; old1468568 inputs/checks unchanged,
+combined1726672/path. Original static/constructor/header/RNG/metadata/map parents
+are intact. DDL/scratch/permanent heaps and actual runtime class/vtable/lifecycle
+bindings remain required; no Game Actor/wholegraph/Feel verification claim.
+
+Evidence components/anim-controller-{headcheck,tests}.log, exit0 and exact
+published CTest log. Sources lead/game-loop/anim-controller-{source,constructor}.asm
+and components/anim-controller-helpers.asm. No game/render/capture jobs launched.
