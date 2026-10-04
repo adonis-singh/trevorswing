@@ -174,7 +174,9 @@ InputObjectTypes::InputObjectTypes(){
         {0x20178,0,0x1b290,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3e580,0x3d1f0,0x3e590,0,0x3d080,0x25370,0x3d0b0,0x1b240},
         // Native WindowStation b6d20 and Token b6ae0 keep their distinct type counters.
         {0xa8,0,0x87930,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3d0e0,0x87890,0x27ee0,0x3d060,0x3d080,0x25370,0x877d0,0x87830},
-        {0xb8,0,0x68330,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x68320,0x3e580,0x3d1f0,0x3e590,0,0x3d080,0x68290,0x3d0b0,0x68370}}};
+        {0xb8,0,0x68330,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x68320,0x3e580,0x3d1f0,0x3e590,0,0x3d080,0x68290,0x3d0b0,0x68370},
+        // Installed directory_ops b37e0/directory_type b7600, separate live counters.
+        {0x50,0,0x27ad0,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3d0e0,0x279b0,0x27ee0,0x3d060,0x3d080,0x25370,0x3d0b0,0x27f40}}};
     types_={{
         {0,0,14,0,2097151,132112,134122,1183745,2097151,0,0,0,0,0},
         {0,0,12,0,2097151,131144,132151,1185792,2097151,0,0,0,0,0},
@@ -182,12 +184,13 @@ InputObjectTypes::InputObjectTypes(){
         {0,0,14,0,983551,131137,131262,131328,983551,0,0,0,0,0},
         {0,0,14,0,2031647,131077,131074,131080,983071,0,0,0,0,0},
         {0,0,26,0,983935,131843,131100,131168,983935,0,0,0,0,0},
-        {0,0,10,0,2032127,131098,131552,131077,983551,0,0,0,0,0}}};
-    const char16_t* names[]={u"Process",u"Thread",nullptr,u"Desktop",u"Section",u"WindowStation",u"Token"};
+        {0,0,10,0,2032127,131098,131552,131077,983551,0,0,0,0,0},
+        {0,0,18,0,983055,131075,131084,131075,983055,0,0,0,0,0}}};
+    const char16_t* names[]={u"Process",u"Thread",nullptr,u"Desktop",u"Section",u"WindowStation",u"Token",u"Directory"};
     for(unsigned i=0;i<types_.size();++i){
         const auto name=reinterpret_cast<uint64_t>(names[i]);std::memcpy(types_[i].data(),&name,8);
     }
-    constexpr unsigned typeIndex[]={0,1,2,3,4,2,2,2,2,2,5,6};
+    constexpr unsigned typeIndex[]={0,1,2,3,4,2,2,2,2,2,5,6,7};
     for(unsigned i=0;i<ops_.size();++i)ops_[i][1]=reinterpret_cast<uint64_t>(types_[typeIndex[i]].data());
 }
 uint64_t InputObjectTypes::ops(InputObjectKind kind){return reinterpret_cast<uint64_t>(ops_.at(unsigned(kind)).data());}

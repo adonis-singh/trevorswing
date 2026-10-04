@@ -244,6 +244,15 @@ add_test(NAME boot_input_classes_portable_test COMMAND boot_input_classes_portab
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
 add_executable(boot_input_object_cleanup_test input_object_cleanup.cpp)
 add_executable(boot_input_process_test input_process.cpp)
+add_executable(boot_input_directory_test input_directory.cpp)
+target_link_libraries(boot_input_directory_test PRIVATE tse_boot)
+add_test(NAME boot_input_directory_test COMMAND boot_input_directory_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_input_directory_portable_test input_directory.cpp ../../engine/src/boot/input_directory.cpp ../../engine/src/boot/input_desktop.cpp ../../engine/src/boot/input_objects.cpp)
+target_compile_definitions(boot_input_directory_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_input_directory_portable_test PRIVATE tse_boot)
+add_test(NAME boot_input_directory_portable_test COMMAND boot_input_directory_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
 target_link_libraries(boot_input_process_test PRIVATE tse_boot)
 add_test(NAME boot_input_process_test COMMAND boot_input_process_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
