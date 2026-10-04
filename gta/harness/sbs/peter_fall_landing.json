@@ -1,0 +1,28 @@
+{
+  "msm2": "data/recordings/dev/peter_fall_answer_1004",
+  "pad": "harness/pads/testset/peter_fall_rt140.pad",
+  "hero": "peter",
+  "spot": {
+    "x": 274.5,
+    "y": -49.5,
+    "z": 83.27,
+    "heading": 222.5
+  },
+  "spot_source": "sbs_spot.py --top 150 then heading refinement: 225 turned -2.5 deg; tse_game height 1.21 m mean from Peter's over 0-420 (path 3.6 m), height at 310 24.5 vs 24.1, release 314 vs 312; GTA collision clear (probe-20261002-083437)",
+  "clock": [
+    14,
+    0
+  ],
+  "weather": "EXTRASUNNY",
+  "window": [
+    0,
+    874
+  ],
+  "seed_takeoff": true,
+  "recorded_tail": true,
+  "comparison_scope": "Actual769 scripted controls +105 observed source0 tail rows; 873 proved encoded script rows plus explicitly unavailable final EOS row. Native image identity measured synchronously, camera phase independently audited. No inherited geometry split or nearest-time native frame selection.",
+  "split": {
+    "row": 168,
+    "why": "the camera's Follow query first meets GTA's prop_wall_light_02a (entity 94083) on hw1_07 at 168 while Peter's in Manhattan is clear until 176 (native direction over the GTA map hits it too; all 491 host queries replay bit-exact, scratch/claude-camera/split-168-evidence.json, phase1-fall-gravity-20261005-003511); the swing attach at 186 then picks the line end from GTA's buildings (rope 43.4 vs 48.1 m)"
+  }
+}
