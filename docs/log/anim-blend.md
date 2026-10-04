@@ -2340,3 +2340,37 @@ never truncated. Independent capacities fix coverage without changing outputs.
 Initial GDB in metadata-bound-abort.log is retained. Authoritative positive
 logs components/metadata-complete-{headcheck,tests,regression}.log and exact
 published CTest LastTest.log. No game/capture/render was launched.
+
+
+## 2026-10-04 16:17 — Native static class record producer
+
+InitializeStaticType in the existing components API shares the complete
+Component25ce60, HeroLocal102e00, PhysicsComponent266820, HeroCharacterf4060
+and HeroBase2d4530 record construction. Original9F017B8 startup gate and
+case-sensitive name hash precede all writes. A repeated hash emits only the
+required duplicate diagnostic; new records preserve native+68 temporary pointer,
++c8 schema,+dc index and tail bytes, while setting the exact callback/name/size/
+parent/flag fields and registering through the shared writer. Actual caller-owned
+class storage, names, callable C++ bindings and parent identities remain required;
+no native executable pointer is supplied by production code.
+
+Complete five constructor sources read before the family extension; native
+original parents/CRC/registration unchanged. Shared32ab3381f Linux/Windows+
+8/8PASS6.27s first proof: three constructors60000roots+42857 retained/617142
+whole-record/globals/order checks0 eachnativeportable. Shared5929e536d
+Linux/Windows+two changed tests2/2PASS0.86s: all five100000 roots+71428 retained/
+1028568 checks0;16667 disabled,11905 duplicate,71428 newly constructed records
+and4202 count wraps. All earlier three-class fixture inputs/RNG retained.
+
+New10000 retained five-class→fulloriginalBuild→originalPrius/CRC/DDL query→
+fulloriginalRegistry chains add80000 checks0 each,combined1108568/path.
+8104 ready,986 permanent-allocation failures,910 disabled no-write chains;
+9090 actual Component constructors produce BAE48AC base UID, consumed by the
+original metadata fallback. Original metadata is never a controlled answer.
+Required permanent/scratch allocations are hosted; actual constructed DDL
+registry storage is explicit, opaque schema payloads are not parsed by this
+fixture. Actual callbacks, DDL/heap/startup and Game lifecycle hosting remain
+open. No Actor identity, wholegraph or Feel verification.
+
+Authoritative components/static-{headcheck,tests}.log and static-composed-*
+plus each exact published CTest LastTest.log. No game/render/input capture.

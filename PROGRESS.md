@@ -3584,6 +3584,16 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+### 2026-10-04 16:17 — Native hero class record producer
+
+anim-blend shared InitializeStaticType preserves full native gate/hash/field/
+duplicate/registration writes for Component/HeroBase/HeroCharacter/HeroLocal/
+PhysicsComponent. Shared5929e536d Linux/Windows+nativeportable2/2PASS0.86s:each
+100k constructors+71428 retained/1028568 checks0 plus10000 full original class→
+Build→metadata→registry chains/80000 checks0;actual Component produces baseUID
+9090 times. Prior8/8PASS32ab6.27s. Callback bindings/class/DDL/heap/startup remain
+required; no Game Actor/Feel. components/static-composed-*.log.
+
 ### 2026-10-04 16:01 — Native component type graph and metadata
 
 anim-blend ports full29bfdf0, Prius metadata29baad0 and shared static type/
