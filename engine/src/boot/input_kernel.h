@@ -17,6 +17,26 @@ struct InputKernelState {
     int64_t& currentTime; // actual server clock provider, not a frame/time default
     InputProcessIds ids;
 };
+// Native b83f8..b8410 BSS and relocated thread_list b7b80. Table allocation
+// and object shutdown remain with the required allocator/lifetime providers.
+class InputKernelStorage {
+public:
+    InputKernelStorage();
+    InputKernelStorage(const InputKernelStorage&)=delete;
+    InputKernelStorage& operator=(const InputKernelStorage&)=delete;
+    InputKernelState state(uint64_t& currentThread,uint32_t& error,int64_t& currentTime);
+private:
+    std::array<uint64_t,2> threads_;
+    uint32_t freeCount_=0,lastFree_=0,nextFree_=0,capacity_=0,used_=0;
+    uint64_t entries_=0;
+};
+// Installed immutable process_fd_ops af460/thread_fd_ops af700. Callback slots
+// hold source identities for typed dispatch, never callable host pointers.
+struct InputClientFdOps {
+    const std::array<uint64_t,12> process{0,0x402a0},thread{0,0x64b40};
+    uint64_t processOps()const{return reinterpret_cast<uint64_t>(process.data());}
+    uint64_t threadOps()const{return reinterpret_cast<uint64_t>(thread.data());}
+};
 struct InputThreadServices {
     std::function<uint64_t(uint64_t old,uint64_t bytes)> reallocateIds;
     std::function<int32_t(std::array<int32_t,2>&)> pipe;

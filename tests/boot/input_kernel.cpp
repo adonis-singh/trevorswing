@@ -103,6 +103,10 @@ void bindLeaf(NativeElf& image,const char* name,uint64_t target){
 }
 int main(int argc,char** argv)try{
     if(argc!=2)return 2;NativeElf image(argv[1]);imageBase=image.memory;
+    const InputClientFdOps clientOps;
+    if(std::memcmp(image.memory+image.symbol("process_fd_ops"),clientOps.process.data(),sizeof clientOps.process)||
+       std::memcmp(image.memory+image.symbol("thread_fd_ops"),clientOps.thread.data(),sizeof clientOps.thread))
+        throw std::runtime_error("installed client FD callback schemas changed");
     if(image.symbol("create_thread")!=0x63ad0||image.symbol("alloc_ptid")!=0x3f450||
        image.symbol("thread_ops")!=0xb67e0||read<uint64_t>(reinterpret_cast<uint64_t>(imageBase),0xb67e0)!=0x298)
         throw std::runtime_error("installed thread source changed");

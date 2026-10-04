@@ -15,6 +15,12 @@ template<class F,class... A>decltype(auto) call(F& f,A&&... a){
 void pair(uint64_t p,unsigned off,uint64_t value){write(p,off,std::array<uint64_t,2>{value,value});}
 void error(InputKernelState& state,uint32_t value){state.error=value;if(state.currentThread)write(state.currentThread,0x170,value);}
 }
+InputKernelStorage::InputKernelStorage(){
+    const auto head=reinterpret_cast<uint64_t>(threads_.data());threads_={head,head};
+}
+InputKernelState InputKernelStorage::state(uint64_t& current,uint32_t& error,int64_t& time){
+    return {current,error,threads_,time,{freeCount_,lastFree_,nextFree_,capacity_,used_,entries_}};
+}
 uint32_t allocateInputProcessId(uint64_t object,InputKernelState& state,InputThreadServices& services){
     auto& ids=state.ids;
     const auto used=ids.used,capacity=ids.capacity;
