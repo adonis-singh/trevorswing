@@ -63,7 +63,7 @@ PY
     complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
   fi
   if [[ "$rva" == dd2140 ]]; then
-    # Native16d5790 state/factory, existing16d5b00 helper, cd45e0 child link and16d8e20 AA state: canonical bodies, required calls.
+    # Native seated task state/startup and16e3610/16e36a0 animation helpers: canonical bodies, required calls.
     exec {vehicle_clip_coverage_fd}< <(python3 - <<'PY'
 import sys
 sys.path.insert(0, 'gta-re')
@@ -71,7 +71,7 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         print(f'{ins.address - BASE:x}')
@@ -80,7 +80,9 @@ PY
     complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
     factory=(--export 16d5790 --export cd45e0 --export 16d8e20
              --export 16d9b20 --export 16db300 --export 16db600
-             --entry '16d9240=initializeSeatedTask=rcx:ptr->eax' --export 16d9240)
+             --entry '16d9240=initializeSeatedTask=rcx:ptr->eax' --export 16d9240
+             --entry '16e3610=controlSeatedAnimation=rcx:ptr,rdx:u32->void' --export 16e3610
+             --entry '16e36a0=synchronizeSeatedAnimation=rcx:ptr->void' --export 16e36a0)
     local factory_sites=()
     mapfile -t factory_sites < <(python3 - <<'PY'
 import sys
@@ -90,9 +92,12 @@ from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 md.detail = True
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
+        if ins.address - BASE == 0x16e3691:
+            print('16e3691=CallTrafficService(c,G(0x162d430),g[4]);')
+            continue  # Native tail JMP keeps the caller's existing return slot.
         if ins.mnemonic != 'call' or ins.address - BASE in (0x16d5a71, 0x16d5b1d):
             continue  # Retain the existing helper and168cca0 query bodies.
         if ins.address - BASE == 0xcd4601:

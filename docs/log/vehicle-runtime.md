@@ -1095,3 +1095,45 @@ Twelve role-service counts46221/23154/11578/11578/4818/4818/5368/5368/5368/
 Evidence construction/roles/{build.txt,dev.status,dev.exit,native.log,portable.log,
 native-startup.log,portable-startup.log,dev-build*.log}. Shared pin follows;
 actual role providers,seats/hand-foot IK/Game/current-set/Feel remain open.
+
+Shared role-caller142f8f4a4 (source2164cc34d) now completes --aa-roles and retained
+--aa-startup each100k/900k0,5/5CTests7.64s,all11 source fingerprints exact before/
+after. New twelve role-service counts remain identical to development. No
+production change or repeat45 regression. Evidence construction/roles/shared.
+
+## 2026-10-04 08:31 — canonical seated animation helpers
+
+World transferred16e3610/16e36a0 at08:18. Complete39+197 native instructions as
+two new canonicalDD bodies;all1288 prior body hashes exact,no prior-body edits.
+Existing SeatedTaskCall and vehicle boot bind them (46 roots);no new copy of
+MoVE/player/profile/resource operations. Driver/vehicle predicate,task274 bit
+write,task276 flags/native role-tag updates and actual type8/0.25 command packet
+append follow original operation order. The bool-tag tail162d430 preserves its
+caller's existing return slot. All20 call/tail boundaries remain mandatory
+fullCPU services,including real player/profile/role/MoVE/growth providers.
+
+Existing startup oracle adds --aa-helpers:the two original helper bodies remain
+unpatched,called both through original full startup and directly. Explicit live
+fixture player/vehicle/role/graph/segment/block inputs exercise null/mismatched
+player,driver/passenger,missing graph,raw0/1/2/3/ffffffff/80000000 control values,
+two command segments,current packet indices and growth/no-growth. Only required
+callee boundaries controlled equally;actualconstructors/seatlookup/registry
+still unmodified. Root native tail returns outside the mapped image normalize
+to0;all actual in-image CALL/tail return slots stay exact. Defined XMM2/stack
+inputs checked;whole guarded task/ped/player/vehicle/aux/graph/block/reference
+state and ordered services compared. Actual helper output mocks are bypassed.
+
+One four-owned-object development build pins142f8f4a4 and asserts every unchanged
+source dependency. Native+portable each100k startup900k0+200k original direct
+helper callers/1.2M direct+boot checks0;9148 actual command appends,4453 controlled
+overflow calls. Nine new service counts117703/51948/47205/23587/23587/14439/
+97963/23587/4453 are positive. Earlier role/startup900k each,AAstate800k and
+child/car/state600k each remain0;total6.5M checks0 per build. Initial relift
+missing ->void declaration failure retained;recipe fixed before compiling,
+no generated header hand edit. Shared full45+225 and5CTests follow publication.
+Evidence construction/role-helpers/{body-audit.json,relift.status,relift.exit,
+relift-signature.log,dev.status,dev.exit,native.log,portable.log,native-*.log,
+portable-*.log,dev-build*.log}. Actual MoVE bool producer162d430 retains18 old
+unobserved guards;float producer162d380 is already complete but its allocation
+service needs explicit composition. Neither body copied or edited in this
+change. Actual runtime owningped/scheduler/seats/IK/Game and Feel remain open.
