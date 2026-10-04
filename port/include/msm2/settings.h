@@ -258,6 +258,7 @@ void ClearString(void* field,void* heap,MapEnv&);  //30986a0;owned vs high-bit b
 void ClearScalarString(void* field,void* heap,MapEnv&);  //30c9170;clear then zero full16-byte record
 void SetString(void* field,const char* text,uint32_t length,uint32_t hash,
                void* heap,bool raw,MapEnv&);  //30c9440;clear then allocate/copy in native order
+//312cc30;memory==nullptr also implements312cb60→312d3b0 without duplicating its constructor.
 bool InitializeHeap(Heap&,void* memory,uint64_t bytes,const char* name,uint32_t flags,
                     uint64_t alignment,void* parent,int32_t mode,const HeapState&,HeapEnv&);  //312cc30
 void* InitializeArena(void* memory,uint64_t bytes,ArenaEnv&);  //3136100;actual mode1 TLSF storage

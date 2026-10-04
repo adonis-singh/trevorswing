@@ -2719,6 +2719,63 @@ int main() {
     if(!heapMode4 || !heapSnapshots || !heapFailures || !heapCriticalSections || !heapReserves) {
         std::puts("FAIL heap initializer branch coverage");return 1;
     }
+    uint64_t configuredHeaps=0,configuredHeapChecks=0,configuredHeapFailures=0,configuredHeapReserves=0;
+    {
+        //312cb60 is the DDL fallback heap path. Reuse312cc30 with null backing, retaining both original312cb60/312d3b0 bodies.
+        const auto beforeFixture=heapFixture;const auto beforeMemory=heapMemory;const auto beforeMetadata=heapMetadata;
+        const auto beforeCalls=heapCalls;const uint32_t beforeLimit=*heapLimit;const uint64_t beforeRng=state;
+        std::array<const uint8_t*,5> beforeTypes;std::copy_n(heapTypes,5,beforeTypes.begin());
+        const auto beforeReserve=heapReserve,beforeThread=heapThreadValue;const auto beforeSnapshot=heapSnapshotBase;
+        const auto beforeReserveMutation=heapReserveMutation,beforePlatformMutation=heapPlatformMutation;
+        const auto beforeBackendMutation=heapBackendMutation,beforeSnapshotMutation=heapSnapshotMutation;
+        const bool beforeSuccess=heapBackendSuccess;
+        using ConfigureFn=bool(MSABI*)(Heap*,uint64_t,const char*,uint32_t,uint64_t,void*,int32_t);
+        const auto configure=reinterpret_cast<ConfigureFn>(exe.at(0x312cb60));
+        for(unsigned c=0;c<20000;++c) {
+            Dirty(&heapFixture,sizeof heapFixture);Dirty(heapMemory.data(),heapMemory.size());Dirty(heapMetadata.data(),sizeof heapMetadata);
+            for(unsigned i=0;i<heapMetadata.size();++i) {
+                Write(heapMetadata[i].data(),i==6?reinterpret_cast<void*>(&NativeHeapAlternateInitialize):reinterpret_cast<void*>(&NativeHeapInitialize));
+                Write(heapMetadata[i].data()+0x48,c%7==0?nullptr:reinterpret_cast<void*>(&NativeHeapReserve));
+                Write(heapMetadata[i].data()+0x58,i==5?nullptr:i==6?reinterpret_cast<void*>(&NativeHeapAlternateSnapshot):reinterpret_cast<void*>(&NativeHeapSnapshot));
+            }
+            for(unsigned i=0;i<5;++i)heapTypes[i]=heapMetadata[i].data();
+            const int32_t mode=c%5;*heapLimit=(c/5)%3;
+            const uint64_t bytes=heapSizes[(c/3)%std::size(heapSizes)],alignment=heapAlignments[(c/7)%std::size(heapAlignments)];
+            const uint32_t flags=uint32_t(Random());
+            const char* name=c%11==0?reinterpret_cast<const char*>(heapFixture.heap.b+0xd8):"DDL Default Fallback Heap";
+            void* parent=c%13==0?static_cast<void*>(heapFixture.heap.b+0x48):static_cast<void*>(heapMemory.data()+8);
+            heapReserve=c%23==0?UINT64_MAX:c%29==0?0xffff:c%31==0?0x10000:Random();
+            heapThreadValue=Random();heapReserveMutation=(c/17)%5;heapPlatformMutation=(c/23)%4;
+            heapBackendMutation=(c/31)%7;heapSnapshotMutation=(c/37)%8;heapBackendSuccess=(c/3)%4!=0;
+            heapSnapshotBase=c%17==0?nullptr:c%17==1?static_cast<void*>(heapFixture.heap.b+0x38):static_cast<void*>(heapMemory.data()+7);
+            if(!mode && *heapLimit && c%19==0)heapTypes[1]=nullptr;
+            heapSaved=heapFixture;heapMemorySaved=heapMemory;savedHeapMetadata=heapMetadata;const uint32_t savedLimit=*heapLimit;
+            std::copy_n(heapTypes,5,savedHeapTypes.begin());heapCalls.clear();
+            const bool expected=configure(&heapFixture.heap,bytes,name,flags,alignment,parent,mode);
+            heapExpected=heapFixture;heapMemoryExpected=heapMemory;expectedHeapMetadata=heapMetadata;const uint32_t expectedLimit=*heapLimit;
+            std::copy_n(heapTypes,5,expectedHeapTypes.begin());const auto expectedCalls=heapCalls;
+            heapFixture=heapSaved;heapMemory=heapMemorySaved;heapMetadata=savedHeapMetadata;*heapLimit=savedLimit;
+            std::copy(savedHeapTypes.begin(),savedHeapTypes.end(),heapTypes);heapCalls.clear();
+            const bool got=InitializeHeap(heapFixture.heap,nullptr,bytes,name,flags,alignment,parent,mode,heapState,heapServices);
+            configuredHeapChecks+=7;
+            if(got!=expected || std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || heapMemory!=heapMemoryExpected ||
+               heapMetadata!=expectedHeapMetadata || *heapLimit!=expectedLimit ||
+               !std::equal(expectedHeapTypes.begin(),expectedHeapTypes.end(),heapTypes) || heapCalls!=expectedCalls) {
+                std::printf("FAIL DDL heap configure%u mode%d bytes%llx align%llx flags%x result%d/%d heap+%zx calls%zu/%zu\n",
+                    c,mode,(unsigned long long)bytes,(unsigned long long)alignment,flags,got,expected,
+                    Difference(reinterpret_cast<uint8_t*>(&heapFixture),reinterpret_cast<uint8_t*>(&heapExpected),sizeof heapFixture),
+                    heapCalls.size(),expectedCalls.size());return 1;
+            }
+            ++configuredHeaps;configuredHeapFailures+=!got;
+            for(const auto& call:heapCalls)configuredHeapReserves+=call.kind==0;
+        }
+        heapFixture=beforeFixture;heapMemory=beforeMemory;heapMetadata=beforeMetadata;heapCalls=beforeCalls;*heapLimit=beforeLimit;
+        std::copy(beforeTypes.begin(),beforeTypes.end(),heapTypes);state=beforeRng;
+        heapReserve=beforeReserve;heapThreadValue=beforeThread;heapSnapshotBase=beforeSnapshot;
+        heapReserveMutation=beforeReserveMutation;heapPlatformMutation=beforePlatformMutation;
+        heapBackendMutation=beforeBackendMutation;heapSnapshotMutation=beforeSnapshotMutation;heapBackendSuccess=beforeSuccess;
+    }
+    if(!configuredHeapFailures || !configuredHeapReserves)return 1;
     //Actual retained TLSF roots and all seven free-list helpers execute unchanged in the original.
     exe.patch_jump(0x741160,reinterpret_cast<void*>(&NativeArenaDiagnostic));
     using ArenaInitFn=void*(MSABI*)(void*,uint64_t);
@@ -3558,6 +3615,9 @@ int main() {
     std::printf("settings TLSF original: %llu inits/%llu diagnostics/%llu retained chains/%llu allocations/%llu allocation failures/%llu frees/%llu null frees;whole arena+guards+free-lists+user data+returns+size0\n",
         (unsigned long long)arenaInits,(unsigned long long)arenaErrors,(unsigned long long)arenaChains,
         (unsigned long long)arenaAllocations,(unsigned long long)arenaAllocationFailures,(unsigned long long)arenaFrees,(unsigned long long)arenaNullFrees);
+    std::printf("settings DDL configure original: %llu roots/%llu state/order checks0/%llu failures/%llu reserves;312cb60→312d3b0 equals canonical null-memory InitializeHeap,prior inputs/RNG retained\n",
+        (unsigned long long)configuredHeaps,(unsigned long long)configuredHeapChecks,(unsigned long long)configuredHeapFailures,
+        (unsigned long long)configuredHeapReserves);
     std::printf("settings TLSF backend original: %llu initializes/%llu whole heap roots/%llu failed backing/%llu resets/%llu destroys/%llu OS backings/%llu backing frees/%llu snapshots/%llu output aliases/%llu retained operations/%llu accounting;whole heap+arena+guards+ordered platform calls0\n",
         (unsigned long long)backendInits,(unsigned long long)backendRootInits,(unsigned long long)backendFailures,
         (unsigned long long)backendResets,(unsigned long long)backendDestroys,(unsigned long long)backendBackings,
