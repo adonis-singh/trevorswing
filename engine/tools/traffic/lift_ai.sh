@@ -71,7 +71,7 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x162d430, 0x162d380):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x162d430, 0x162d380):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         print(f'{ins.address - BASE:x}')
@@ -83,7 +83,9 @@ PY
              --entry '16d9240=initializeSeatedTask=rcx:ptr->eax' --export 16d9240
              --entry '16e3610=controlSeatedAnimation=rcx:ptr,rdx:u32->void' --export 16e3610
              --entry '16e36a0=synchronizeSeatedAnimation=rcx:ptr->void' --export 16e36a0
-             --export 16e7d50 --export 162d430 --export 162d380
+             --export 16e7d50
+             --entry '16e3310=initializeSeatedGraph=rcx:ptr,rdx:ptr->eax' --export 16e3310
+             --export 162d430 --export 162d380
              --root 1fc2c70)  # Retain the existing allocation tree after its callers acquire required services.
     local factory_sites=()
     mapfile -t factory_sites < <(python3 - <<'PY'
@@ -94,14 +96,20 @@ from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 md.detail = True
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x162d430, 0x162d380):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x162d430, 0x162d380):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         if ins.address - BASE == 0x16e3691:
             print('16e3691=CallTrafficService(c,G(0x162d430),g[4]);')
             continue  # Native tail JMP keeps the caller's existing return slot.
-        if ins.mnemonic != 'call' or ins.address - BASE in (0x16d5a71, 0x16d5b1d):
-            continue  # Retain the existing helper and168cca0 query bodies.
+        if ins.mnemonic != 'call' or ins.address - BASE in (0x16d5a71, 0x16d5b1d, 0x16e3340):
+            continue  # Retain the existing helper,168cca0 query and12280 group-query bodies.
+        if ins.address - BASE in (0x16e34cd, 0x16e35d1):
+            site = ins.address - BASE
+            field = '' if site == 0x16e34cd else '+0x118'
+            print(f'{site:x}=wr<uint64_t>(g[4]-8,G(0x{ins.address+ins.size-BASE:x})); '
+                  f'CallTrafficService(c,rd<uint64_t>(g[0]{field}),g[4]-8);')
+            continue
         if ins.address - BASE == 0xcd4601:
             print('cd4601=wr<uint64_t>(g[4]-8,G(0xcd4604)); '
                   'CallTrafficService(c,rd<uint64_t>(g[0]+0x30),g[4]-8);')

@@ -1233,3 +1233,39 @@ Sharedc248ff92a selection49 completes all10focused modes14.2M checks0,
 asserts positive coverage/counts and identity. Directgetter42198validations/
 16908cached/83092fallbacks unchanged. Onlyone canonicalbody changed,49routes.
 Livegraph/resource/player/heap/seats/IK/Game remainrequired,no Feel.
+
+## 2026-10-04 10:10 — native seated graph initialization
+
+World transferred16e3310 new canonical body/export09:57. Full182-instruction
+source now adds exactlyone body to DD1290→1291;all1290 prior body hashes exact.
+Existingactual12280 group query staysinsidecanonical DD;nativebool writers
+use checked162d430 via mandatory services. All20 CALLsites preserve source
+order/arguments/returnslots,including graph destructor and AA vf118 indirect
+calls. SeatedTaskCall/nativebinder50th root consumes actual task/ped/MoVE/
+profile state,without creating graph/heap/profile/frame service providers.
+Warm reuse emits its scalar/resource commands; cold lookup/release/bind sets
+authored bit tags then calls native frame service. Known2 command overrides
+unchanged;newroot ordinaryfallback because no known boot body.
+
+Initialdevelopment originalfaultdd0710 was a fixture boundary error. Actual
+AA vtable26b05e0+118 is16e0140 (frame),not16d7130(vfa8). GDB saved exact table/
+callsite; corrected ONLYrequiredframe service in oracle,production unchanged.
+Nativeinit/query/startup/helpers/writers/getter and constructors stayunpatched;
+requiredprofile/resource/frame outputs controlled equally. Existing16e0140
+production body reused/unmodified,not exercised by this controlled-frame test.
+No dummy vehicle vtable or actual frame/graph-resource provider claimed.
+
+Existing --aa-initialize fixture retains full guarded state/order/RSP/return,
+raw scalar rates and authored flag combinations,cold→warm callbacks,resource
+callback graph-pointer reload and nonlastowner reference2→1. Last-owner graph
+virtual destructor remains mandatory/outside this fixture. Native+portable
+each100k startup900k+200khelpers1.2M+200kwriters1.2M+100kgetters800k+100k
+initializers600k=4.7M checks0. Directinitializers66241 successes/260202 command
+appends/28572 controlledframe callbacks;all7 newprofile service countspositive
+66241/66241/66241/28572/10806/5449/57144. Prior10modes14.2M0 retained each.
+Threeowned units on one sharedc248 snapshot,unchanged dependencies asserted.
+Evidence construction/initialize/{body-audit.json,dev.status,dev.exit,
+native.log,portable.log,native-*.log,portable-*.log,native-first.log,
+dev-first.exit,native-fault.log,native-callback.log}. Sharedregression follows
+publication;actualboot-created profiles/owningped/heap/frame/scheduler/seats/
+IK/Game remainrequired and original-record/Feel gates unchanged.
