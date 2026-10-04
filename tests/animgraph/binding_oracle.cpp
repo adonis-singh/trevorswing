@@ -60,8 +60,14 @@ struct Env : BindingEnv {
   uint32_t retainCount = 0;
   bool insertionRoot = false;
   bool queryMutations = false;
+  std::array<uint8_t, 0x2a8> registry{};
+  std::vector<std::array<uint8_t, 16>> registrySlots;
   std::vector<Event> events;
-  explicit Env(ts::Oracle &o) : oracle(o) {}
+  explicit Env(ts::Oracle &o) : oracle(o), registrySlots(0x4000) {
+    put(registry.data(), 0x2a0, registrySlots.data());
+    for (size_t j = 0; j != state.instances.size(); ++j)
+      put(registrySlots[j + 1].data(), 0, state.instances[j].data());
+  }
   uint64_t id(const void *p) { return uint64_t(p) - uint64_t(&state); }
   void reset(uint32_t m, bool native = true) {
     mode = m;
@@ -82,13 +88,13 @@ struct Env : BindingEnv {
         put(state.slots[0].data(), 0x38, state.slots[2].data());
       put(state.runtime.data(), 4, get<uint32_t>(state.runtime.data(), 4) ^ 0x80);
     }
-    if (fullInsertion && handle >= 30 && handle < 30 + state.allocated.size())
-      return state.allocated[handle - 30].data();
-    if (insertionRoot && handle == 30)
-      return state.allocated[0].data();
-    return handle && handle <= state.instances.size()
-               ? state.instances[handle - 1].data()
-               : nullptr;
+    //Required registry ownership is controlled; the borrowed lookup itself is original/ported.
+    for (size_t j = 0; j != state.allocated.size(); ++j)
+      put(registrySlots[30 + j].data(), 0,
+          fullInsertion || (insertionRoot && !j) ? state.allocated[j].data() : nullptr);
+    return originalSide
+        ? oracle.fn<MSABI void *(*)(const void *, uint32_t)>(0x28b6720)(registry.data(), handle)
+        : LookupNativeInstance(registry.data(), handle);
   }
   uint32_t Ready(void *in, bool resolve) override {
     events.push_back({1, id(in), resolve});
@@ -1096,6 +1102,46 @@ void variableWrites(ts::Oracle &o, ts::Checker &k) {
   std::printf("native variable writer 100000 cases/%llu changes/%llu ramp targets/%llu aliased sources; Prepare 40000 cases\n",
               (unsigned long long)changes, (unsigned long long)rampTargets, (unsigned long long)sourceAliases);
 }
+void instanceLookups(ts::Oracle &o, ts::Checker &k) {
+  const auto native = o.fn<MSABI void *(*)(const void *, uint32_t)>(0x28b6720);
+  std::array<uint8_t, 0x2a8> registry;
+  std::vector<std::array<uint8_t, 16>> slots(0x4000);
+  fill(registry.data(), registry.size());
+  fill(slots.data(), slots.size() * sizeof slots[0]);
+  put(registry.data(), 0x2a0, slots.data());
+  for (size_t j = 0; j != slots.size(); ++j) {
+    put(slots[j].data(), 0, j % 11 ? uint64_t(random()) << 32 | random() : 0);
+    put(slots[j].data(), 0xa, uint16_t(random()));
+  }
+  const auto savedRegistry = registry;
+  const auto savedSlots = slots;
+  uint64_t resolved = 0, bit30Aliases = 0;
+  for (uint64_t n = 0; n != 500000; ++n) {
+    const uint32_t index = random() & 0x3fff;
+    uint32_t handle = (uint32_t(get<uint16_t>(slots[index].data(), 0xa)) << 14) | index;
+    switch (n % 7) {
+      case 0: handle = 0; break;
+      case 1: handle |= 0x80000000; break;
+      case 2: handle ^= 1u << 14; break;
+      case 3: handle |= 0x40000000; ++bit30Aliases; break;
+      case 4: handle = random(); break;
+    }
+    const void *expected = native(registry.data(), handle);
+    const void *actual = LookupNativeInstance(registry.data(), handle);
+    resolved += expected != nullptr;
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&actual), sizeof actual},
+               {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
+               "native instance lookup/index14/generation16/sign/bit30/null", n);
+    if (n % 1024 == 1023 || n + 1 == 500000) {
+      k.eq_bytes(registry, savedRegistry, "instance lookup leaves borrowed registry untouched", n);
+      k.eq_bytes({reinterpret_cast<const uint8_t *>(slots.data()), slots.size() * sizeof slots[0]},
+                 {reinterpret_cast<const uint8_t *>(savedSlots.data()), savedSlots.size() * sizeof savedSlots[0]},
+                 "instance lookup leaves full borrowed table untouched", n);
+    }
+  }
+  std::printf("native instance registry 500000 lookups/%llu resolved/%llu bit30-alias handles\n",
+              (unsigned long long)resolved, (unsigned long long)bit30Aliases);
+}
 void insertionLeaves(ts::Oracle &o, ts::Checker &k) {
   const auto nativeReturn = o.fn<MSABI void (*)(void *, void *)>(0x28d20a0);
   const auto nativeTransition = o.fn<MSABI const void *(*)(void *, uint32_t)>(0x28d7da0);
@@ -1217,6 +1263,7 @@ int main() {
   insertionLeaves(o, k);
   admissions(o, k);
   variableWrites(o, k);
+  instanceLookups(o, k);
   insertions(o, k);
   composedBindings(o, k);
   return k.report();

@@ -105,6 +105,15 @@ void BindingEnv::BlendOut(void *instance, float seconds, bool restart) {
   storeBlend(instance, state);
 }
 
+void *LookupNativeInstance(const void *registry, uint32_t handle) {
+  if (!handle || (handle & 0x80000000))
+    return nullptr;
+  const auto *table = read<const uint8_t *>(registry, 0x2a0);
+  const auto *slot = table + size_t(handle & 0x3fff) * 16;
+  return read<uint16_t>(slot, 0xa) == uint16_t(handle >> 14)
+      ? read<void *>(slot, 0) : nullptr;
+}
+
 double InsertionEnv::Time(void *value) {
   return actor::Time(*static_cast<const actor::Actor *>(value), FallbackTime());
 }

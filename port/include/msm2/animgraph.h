@@ -177,6 +177,9 @@ struct BindingEnv {
   virtual void BlendIn(void* instance, float seconds);             //28dab40, portable default
   virtual void FreezePins(void* instance);                        //28dae00, portable default
 };
+//28b6720: borrowed graph-instance registry (+2a0 points to 16384 native 16-byte slots).
+//Zero/negative handles reject; low14 selects the slot and bits14..29 match its generation at+a.
+void* LookupNativeInstance(const void* registry, uint32_t handle);
 //28d9290: distinct allocated 0x470-byte header and blob; source pins have a trailing entry.
 //Node bytes are copied in 16-byte blocks only; registry retains remain required through env.
 bool CloneNativeInstance(void* out, void* blob, const void* source, BindingEnv& env);
