@@ -617,3 +617,32 @@ arrays). The same original/port heap, globals and stack match through that case.
 Owned recipe now uses existing `--rdata-global` for this boundary, preserving
 actual installed-image pointers and removing copied literals. Shared lifter and
 boot helper bodies unchanged; matching rerun pending.
+
+### 2026-10-04 03:13 — model-contact state and corrected configuration fixture
+
+The first `--rdata-global` rerun321e47f0bb36c7f635c54b265b201c444c0c80bd
+finished every native/portable case without a state/CPU/order mismatch but failed
+the new coverage guard. The fixture had swapped capacity499df1a (read1db9847,
+write1db9854) and length499df18 (write1db9887); capacity was random/nonzero,
+so allocation coverage was zero and length checks read the wrong field.
+Corrected config-only diagnostic, same unmodified published runtime body,
+compares20k retained cases without differences:20k tables/4444 allocations/
+19797 missing-resource fallbacks. Its unrelated full-suite guard is deliberately
+retained and returns1; this is a diagnostic, not a shared CTest pass. Both source
+versions and logs retained under contact-configure-fixed/coverage-diagnostic.
+The corrected fixture enters the next full shared suite.
+
+New owned boundaries1dbed40(36 instructions)/1dbedb0(79) retain a separate
+32-slot model-contact history:bitmapD764,30-byte recordsD768 with reference+8,
+timestamp+10,index+18,smoothing+1c;freeheadDD68/linksDD6a,sentinel32.
+The history caller checks real model properties before allocating/reusing a
+record and passes its same native return slot to33e90 reference handling.
+1dc1eb0(20 instructions) returns AL from actual owner types/resources and sets
+record A5 bit10 when required. All three are absent from existing domain trees;
+model properties132ff90/resource release1fabcc0/smoothinga9cc10/reference33e90
+already have complete boot bodies and remain required services, with no copies.
+Public runSlicePhysics now exposes19 roots pending shared comparison. Tests
+remove the three former controlled parent answers, exercise direct fullCPU roots
+and retained model history, and preserve native reference-tail identity through
+an asm spy that changes no registers/stack. Syntax PASS; full shared result pending.
+No constructed runtime world or player ragdoll choice claimed.

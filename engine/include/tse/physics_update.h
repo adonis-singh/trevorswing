@@ -110,6 +110,10 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // 1dbecb0 searches300 retained B0 records using the bitmap+50;1dbefc0 allocates
 // from the native CEC0/CEC2 free list (sentinel300). Both return the actual record
 // in RAX; output indices are zero-based. Initialize via native1db8850, not here.
+// 1dbed40/1dbedb0 retain a separate32-slot model-contact history at D768,
+// including native reference/timestamp and free-list state. Model properties,
+// resource release and smoothing initialization remain required boot services.
+// 1dc1eb0 updates contact record A5 bit10/returns AL from actual owner types.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
