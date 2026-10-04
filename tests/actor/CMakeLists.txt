@@ -402,3 +402,14 @@ target_include_directories(asset_completion_portable PRIVATE ${PROJECT_SOURCE_DI
 target_compile_definitions(asset_completion_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(asset_completion_portable PRIVATE msm2port)
 add_test(NAME asset_completion_portable COMMAND asset_completion_portable)
+
+add_executable(gpu_description_oracle gpu_description_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(gpu_description_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(gpu_description_oracle PRIVATE msm2port)
+add_test(NAME gpu_description_oracle COMMAND gpu_description_oracle)
+add_executable(gpu_description_portable gpu_description_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/gpu_resources.cpp)
+target_include_directories(gpu_description_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(gpu_description_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(gpu_description_portable PRIVATE msm2port)
+add_test(NAME gpu_description_portable COMMAND gpu_description_portable)

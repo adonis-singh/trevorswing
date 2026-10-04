@@ -22,6 +22,9 @@ public:
                                uint32_t subresource=UINT32_MAX,uint32_t flags=0)=0;
     virtual void copyBuffer(GpuBuffer& destination,uint64_t destinationOffset,
                             const GpuBuffer& source,uint64_t sourceOffset,uint64_t bytes)=0;
+    //Physical32-bit clear for native ModelManager's zero UAV initialization.
+    //Length must be nonzero; offset/length align to4. Caller owns view decoding.
+    virtual void fillBuffer(GpuBuffer&,uint64_t offset,uint64_t bytes,uint32_t value)=0;
     virtual void close()=0;
     // Rejects reset while a submitted command buffer remains in use by the GPU.
     virtual void reset()=0;

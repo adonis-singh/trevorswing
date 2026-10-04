@@ -111,6 +111,24 @@ public:
         barrier.dstAccessMask=VK_ACCESS_2_MEMORY_READ_BIT|VK_ACCESS_2_MEMORY_WRITE_BIT|VK_ACCESS_2_HOST_READ_BIT;
         vkCmdPipelineBarrier2(storage->command,&dependency);
     }
+    void fillBuffer(GpuBuffer& resource,uint64_t offset,uint64_t bytes,uint32_t value) override {
+        if(storage->closed)throw std::logic_error("GPU command list closed");
+        const auto view=vk::bufferView(resource);
+        require(view.device==storage->device,"GPU fill: another device");
+        require(bytes&&!(offset&3)&&!(bytes&3)&&offset<=view.size&&bytes<=view.size-offset,
+                "GPU fill: invalid buffer range");
+        VkMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        barrier.srcStageMask=VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT|VK_PIPELINE_STAGE_2_HOST_BIT;
+        barrier.srcAccessMask=VK_ACCESS_2_MEMORY_WRITE_BIT|VK_ACCESS_2_HOST_WRITE_BIT;
+        barrier.dstStageMask=VK_PIPELINE_STAGE_2_CLEAR_BIT;barrier.dstAccessMask=VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};dependency.memoryBarrierCount=1;dependency.pMemoryBarriers=&barrier;
+        vkCmdPipelineBarrier2(storage->command,&dependency);
+        vkCmdFillBuffer(storage->command,view.buffer,view.offset+offset,bytes,value);
+        barrier.srcStageMask=VK_PIPELINE_STAGE_2_CLEAR_BIT;barrier.srcAccessMask=VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        barrier.dstStageMask=VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT|VK_PIPELINE_STAGE_2_HOST_BIT;
+        barrier.dstAccessMask=VK_ACCESS_2_MEMORY_READ_BIT|VK_ACCESS_2_MEMORY_WRITE_BIT|VK_ACCESS_2_HOST_READ_BIT;
+        vkCmdPipelineBarrier2(storage->command,&dependency);
+    }
     void close() override {
         if(storage->closed)throw std::logic_error("GPU command list already closed");
         check(vkEndCommandBuffer(storage->command),"GPU command close");storage->closed=true;
