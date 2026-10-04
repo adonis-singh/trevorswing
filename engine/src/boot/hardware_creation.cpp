@@ -33,7 +33,7 @@ uint64_t createHardwareThreadInput(uint64_t thread,HardwareQueueCreationServices
     if(!shared){call(services.releaseObject,input);return 0;}
     const auto seq=begin(shared);
     for(unsigned off:{0,4,8,0xc,0x10,0x14,0x1c,0x20,0x24,0x28,0x18})write(shared,off,uint32_t(0));
-    write(input,0x150,uint64_t(1));write(shared,0x2c,uint32_t(0));write(shared,0x30,uint32_t(0));
+    write(input,0x50,uint64_t(1));write(shared,0x2c,uint32_t(0));write(shared,0x30,uint32_t(0));
     std::memset(reinterpret_cast<void*>(shared+0x34),0,256);
     write(shared,0x134,uint32_t(0));write(shared,0x138,uint64_t(1));end(shared,seq);
     return input;
