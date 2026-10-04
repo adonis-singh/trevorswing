@@ -296,17 +296,23 @@ int main() try {
         }
         demand(got,"synthetic event lost");
     }
-    demand(SDL_SetWindowRelativeMouseMode(sdl,true),"actual relative mouse mode");drain();
-    demand(XTestFakeRelativeMotionEvent(observer.display,7,-9,CurrentTime),"actual server relative movement");
-    XSync(observer.display,False);unsigned relative=0;const auto deadline=SDL_GetTicks()+1000;
-    do {
-        while(auto event=PlatformWindow::pollEvent())if(event->kind==WindowEventKind::MouseMove) {
-            demand(!event->native,"relative mouse event invented a global point");++relative;
-        }
-        if(!relative)SDL_Delay(1);
-    }while(!relative&&SDL_GetTicks()<deadline);
-    demand(relative!=0,"actual relative mouse movement missing");
-    demand(SDL_SetWindowRelativeMouseMode(sdl,false),"release relative mode");
+    unsigned relative=0;
+    if(SDL_SetWindowRelativeMouseMode(sdl,true)) {
+        drain();demand(XTestFakeRelativeMotionEvent(observer.display,7,-9,CurrentTime),"actual server relative movement");
+        XSync(observer.display,False);const auto deadline=SDL_GetTicks()+1000;
+        do {
+            while(auto event=PlatformWindow::pollEvent())if(event->kind==WindowEventKind::MouseMove) {
+                demand(!event->native,"relative mouse event invented a global point");++relative;
+            }
+            if(!relative)SDL_Delay(1);
+        }while(!relative&&SDL_GetTicks()<deadline);
+        demand(relative!=0,"actual relative mouse movement missing");
+        demand(SDL_SetWindowRelativeMouseMode(sdl,false),"release relative mode");
+    }else {
+        demand(!SDL_GetHintBoolean("SDL_VIDEO_X11_XINPUT2",true)&&observer.xiChecks==0,
+            "actual relative mouse mode unexpectedly unsupported");
+        std::puts("core-only X11 backend reports relative mode unsupported; relative provenance check unavailable");
+    }
     std::printf("boot_window_events_test: %llu actual RECORD motion/button/wheel events+%u enters/%llu independent timestamp-root-clock-modifier-button-coverage checks/0 through pointer grabs; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives later modifier/middle-button releases and two pointer moves; higher XI2 buttons not independently covered\n",
         (unsigned long long)retained,enters,(unsigned long long)sourceChecks,synthetic,relative,oldest);
     std::printf("delivered packet checks: %llu core/%llu XI2 records, serial low16/window/root/kind/subtype/detail exact; core localXY from wire, XI2 localXY from RECORD root minus independent fixed origin; upper serial bits retained, not independently checked\n",
