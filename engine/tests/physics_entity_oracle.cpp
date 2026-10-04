@@ -279,6 +279,7 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     uint64_t receiverQueries=0,receiverReferences=0;
     uint64_t responseReceiverCalls=0,responseMotionCalls=0;
     uint64_t responseMotionHits=0,responseMotionMisses=0,responseMotionQueued=0;
+    uint64_t responseRecordCalls=0,responseRecordFlags=0;
     std::array<uint64_t,2> responseLimitCalls{},responseLimitYes{},responseLimitNo{};
     uint64_t motionQueries=0,motionReferences=0,motionEvents=0,motionMathImports=0;
     uint64_t motionQueryHits=0,motionQueryMisses=0;
@@ -319,6 +320,11 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
             const unsigned index=r==0x1dc3c10;++responseLimitCalls[index];
             tse::physics::runSlicePhysics(c,target,reinterpret_cast<uint64_t>(tse::nativeTeb()));
             if(c.g[0]&0xff)++responseLimitYes[index];else ++responseLimitNo[index];return;
+        }
+        if(currentRoot==0x1dc1f50&&r==0x1dc33a0) {
+            ++responseRecordCalls;const auto record=c.g[2];const auto flags=rd<uint8_t>(record+0xa6);
+            tse::physics::runSlicePhysics(c,target,reinterpret_cast<uint64_t>(tse::nativeTeb()));
+            responseRecordFlags+=rd<uint8_t>(record+0xa6)!=flags;return;
         }
         if((currentRoot==0x20e84a0||currentRoot==0x20e84f0)&&r==0xa91950) {
             ++contactSourceReferences;tse::audio::retainSound({c.x,c.g});return;
@@ -530,8 +536,8 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
             if(r==0x18a0) {++reactionAllocations;c.g[0]=ptr(heap.groups[16+events.size()%16]);return;}
             std::fprintf(stderr,"unhandled contact reaction service%x\n",r);std::abort();
         }
-        if(currentRoot==0x1dc33a0) {
-            // Only direct legal-owner record calls; the broad835 fixture still controls its update answer.
+        if(currentRoot==0x1dc33a0||(currentRoot==0x1dc1f50&&after>=0x1dc33f0&&after<=0x1dc3a74)) {
+            // Actual record body calls are selected by their return RVA inside either legal-owner caller.
             if(r==0x6120) {c.g[0]=scenario%8;return;}
             if(r==0x97e1a0||r==0x2a9ab0) {c.g[0]=scenario&1;return;}
             if(r==0x97e160||r==0x1dbcf10) {c.g[0]=scenario%4?ptr(heap.models[(scenario+index)%32]):0;return;}
@@ -759,6 +765,16 @@ void setupMotionQueue(std::mt19937& random) {
     wr<uint32_t>(base+0x289c230,motionSpeeds[(scenario/5)%std::size(motionSpeeds)]);
     wr<uint32_t>(base+0x289c234,motionSpeeds[(scenario/7)%std::size(motionSpeeds)]);
 }
+constexpr uint32_t recordModelHashes[]={0,0x9563221d,0x97207223,0xb11bab56,0xc3b52966,0xdfb55c81,0xfcfa9e1e,0x1250d7ba,0x573201b8,0x644ac75e,0x6d362854,0xad7844bb};
+void setupRecordModels() {
+    for(unsigned j=0;j<32;++j) {
+        auto model=ptr(heap.models[j]);
+        wr<uint32_t>(model+0x3c,scenario+j);wr<uint32_t>(model+0x78,scenario+j+1);
+        wr<uint32_t>(model+0x98,scenario+j+2);wr<uint32_t>(model+0xc4,scenario+j+3);wr<uint32_t>(model+0xc8,scenario+j+4);
+        wr<uint32_t>(model+0xd4,(scenario+j)%7?scenario:0xe38fcf16);
+        wr<uint32_t>(model+0xd8,scenario+j+5);wr<uint32_t>(model+0xdc,scenario+j+6);
+    }
+}
 void setupLeaf(LiftCpu& input) {
     if(currentRoot==0x10485c0) {
         const auto index=scenario%32;
@@ -896,6 +912,7 @@ void setupLeaf(LiftCpu& input) {
         wr<float>(packet+0xc0,float(scenario%7)-2.0f);wr<float>(packet+0xc4,float(scenario%9)-2.0f);
     } else if(currentRoot==0x1dc1f50) {
         auto packet=ptr(heap.contactPacket),m=ptr(heap.manifolds[0]);
+        setupRecordModels();
         // The native early tail writes this retained global, not the contact-record manager.
         const auto receiver=base+0x49aef30;std::mt19937 random(scenario^currentRoot);
         for(unsigned off=0;off<0x1e20;off+=4)wr<uint32_t>(receiver+off,random());
@@ -923,6 +940,12 @@ void setupLeaf(LiftCpu& input) {
             wr<uint16_t>(e+0x18,uint16_t(j));wr<uint16_t>(ptr(heap.instances[j])+0x18,uint16_t(j));
             wr<uint64_t>(packet+j*8,(scenario+j)%19?e:0);wr<uint8_t>(e+0x28,uint8_t(2+(scenario+j)%5));
             wr<uint64_t>(e+0x30,body);wr<uint64_t>(e+0x1430,scenario%9?ptr(heap.instances[j]):body);
+            wr<uint64_t>(body,ptr(heap.vtable));wr<uint64_t>(e+0x1298,ptr(heap.instances[j]));
+            wr<uint8_t>(ptr(heap.instances[j])+0xc,uint8_t((scenario/6+j)%6));
+            wr<uint32_t>(e+0x1098,scenario%3?0x70000:0);
+            const auto model=ptr(heap.models[j]);
+            wr<uint8_t>(model+0x9d,uint8_t(scenario%5?5:0));wr<uint32_t>(model+0x340,(scenario/6+j)%17);
+            wr<uint32_t>(model+0x4e4,scenario%4?0:scenario);wr<uint32_t>(model+0x18,recordModelHashes[(scenario/6+j)%std::size(recordModelHashes)]);
             wr<uint16_t>(body+0x18,uint16_t((scenario+j)%13?j:0xffff));
             wr<float>(body+0x68,float((scenario+j)%7));
             wr<uint64_t>(e+0x50,(scenario+j)%5?ptr(heap.animation[j]):0);
@@ -1223,14 +1246,7 @@ void setupLeaf(LiftCpu& input) {
         wr<float>(input.g[4]+0x28,float(int(rng()%100)-50)/16.0f);
         wr<float>(input.g[4]+0x30,float(int(rng()%100)-50)/16.0f);wr<uint8_t>(input.g[4]+0x38,uint8_t(scenario%2));
         wr<uint8_t>(record+0xa4,uint8_t(scenario%4));
-        constexpr uint32_t hashes[]={0,0x9563221d,0x97207223,0xb11bab56,0xc3b52966,0xdfb55c81,0xfcfa9e1e,0x1250d7ba,0x573201b8,0x644ac75e,0x6d362854,0xad7844bb};
-        for(unsigned j=0;j<32;++j) {
-            auto model=ptr(heap.models[j]);
-            wr<uint32_t>(model+0x3c,scenario+j);wr<uint32_t>(model+0x78,scenario+j+1);
-            wr<uint32_t>(model+0x98,scenario+j+2);wr<uint32_t>(model+0xc4,scenario+j+3);wr<uint32_t>(model+0xc8,scenario+j+4);
-            wr<uint32_t>(model+0xd4,(scenario+j)%7?scenario:0xe38fcf16);
-            wr<uint32_t>(model+0xd8,scenario+j+5);wr<uint32_t>(model+0xdc,scenario+j+6);
-        }
+        setupRecordModels();
         for(unsigned j=0;j<2;++j) {
             auto owner=ptr(heap.entities[j]),model=ptr(heap.models[j]),body=ptr(heap.bodies[j]);
             // The original1dc3840 dereferences each owner before its late null test.
@@ -1240,7 +1256,7 @@ void setupLeaf(LiftCpu& input) {
             wr<uint32_t>(owner+0x1098,scenario%3?0x70000:0);wr<float>(owner+0x280,float(int(scenario%9)-4));
             wr<uint32_t>(owner+0x2f8,uint32_t((scenario+j)%2)<<24);
             wr<uint8_t>(model+0x9d,uint8_t(scenario%5?5:0));wr<uint32_t>(model+0x340,(scenario/6+j)%17);
-            wr<uint32_t>(model+0x4e4,scenario%4?0:scenario);wr<uint32_t>(model+0x18,hashes[(scenario/6+j)%std::size(hashes)]);
+            wr<uint32_t>(model+0x4e4,scenario%4?0:scenario);wr<uint32_t>(model+0x18,recordModelHashes[(scenario/6+j)%std::size(recordModelHashes)]);
             // Native compares both retained material refs before the second side is refreshed.
             wr<uint64_t>(record+0x80+j*8,(scenario+j)%5?ptr(heap.models[j+2]):0);
             wr<uint16_t>(record+0x9c+j*2,uint16_t((scenario+j)%16));
@@ -1454,6 +1470,7 @@ int main(int argc,char** argv) {
     constexpr uint32_t materialLimitRoots[]={0x1dc3bc0,0x1dc3c10};
     std::array<std::array<uint8_t,14>,2> materialLimitBytes{};
     for(unsigned index=0;index<2;++index)std::memcpy(materialLimitBytes[index].data(),reinterpret_cast<void*>(base+materialLimitRoots[index]),14);
+    std::array<uint8_t,14> recordBytes{};std::memcpy(recordBytes.data(),reinterpret_cast<void*>(base+0x1dc33a0),14);
     std::array<uint8_t,14> motionBytes{};std::memcpy(motionBytes.data(),reinterpret_cast<void*>(base+0x1dc2ff0),14);
     std::array<uint8_t,14> receiverBytes{};std::memcpy(receiverBytes.data(),reinterpret_cast<void*>(base+0x1dc2d40),14);
     std::array<uint8_t,14> curveBytes{};std::memcpy(curveBytes.data(),reinterpret_cast<void*>(base+0xa85280),14);
@@ -1482,6 +1499,7 @@ int main(int argc,char** argv) {
             if(currentRoot==0x1dc1f50) {
                 std::memcpy(reinterpret_cast<void*>(base+0x1dc2d40),receiverBytes.data(),14);
                 std::memcpy(reinterpret_cast<void*>(base+0x1dc2ff0),motionBytes.data(),14);
+                std::memcpy(reinterpret_cast<void*>(base+0x1dc33a0),recordBytes.data(),14);
                 for(unsigned index=0;index<2;++index)std::memcpy(reinterpret_cast<void*>(base+materialLimitRoots[index]),materialLimitBytes[index].data(),14);
             }
             // The710 caller oracle controls source allocation; its159 direct-root proof is separate.
@@ -1705,6 +1723,9 @@ int main(int argc,char** argv) {
         std::printf("contact response materiallimit%u: %llu actual26-ins calls/%llu positive+%llu negative within835 (unpatched originals)\n",
             index,(unsigned long long)services.responseLimitCalls[index],(unsigned long long)services.responseLimitYes[index],(unsigned long long)services.responseLimitNo[index]);
     }
+    if(!services.responseRecordCalls||!services.responseRecordFlags) {std::fprintf(stderr,"contact response actual record-update coverage missing\n");return 1;}
+    std::printf("contact response record update: %llu actual426-ins calls/%llu changed classification flags within835 (material/resource services required)\n",
+        (unsigned long long)services.responseRecordCalls,(unsigned long long)services.responseRecordFlags);
     std::printf("contact response receiver: %llu actual166-ins early tails within835/native global history compared\n",
         (unsigned long long)services.responseReceiverCalls);
     std::printf("contact receiver history: %llu spatial queries/%llu retained reference writes/%llu count advances+%llu unchanged across20000 two-frame receivers (services controlled)\n",
