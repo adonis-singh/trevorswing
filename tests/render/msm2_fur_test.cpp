@@ -1,0 +1,185 @@
+// Original fur programs/resources on authored suit meshes: resident indexed shells
+// versus independently expanded packed triangles and independently assembled bindings.
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <numeric>
+#include "tse/renderer.h"
+#include "msm2/programs.h"
+#include "vk_msm2_hero.h"
+#include "stb_image_write.h"
+using namespace tse;
+using namespace tse::vk;
+namespace {
+uint32_t bits(float f) {return std::bit_cast<uint32_t>(f);}
+VkFormat textureFormat(uint32_t format) {
+    switch(format) {
+        case 28:return VK_FORMAT_R8G8B8A8_UNORM;case 29:return VK_FORMAT_R8G8B8A8_SRGB;
+        case 61:return VK_FORMAT_R8_UNORM;case 71:return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+        case 72:return VK_FORMAT_BC1_RGBA_SRGB_BLOCK;case 80:return VK_FORMAT_BC4_UNORM_BLOCK;
+        case 83:return VK_FORMAT_BC5_UNORM_BLOCK;case 98:return VK_FORMAT_BC7_UNORM_BLOCK;
+        case 99:return VK_FORMAT_BC7_SRGB_BLOCK;
+        default:throw std::runtime_error("reference texture format "+std::to_string(format));
+    }
+}
+void reference(Programs& gpu,Msm2Mesh& mesh,const FurGpu& material,const Msm2FurGpu& batch,
+               const Msm2FurState& state,HeroFrame& frame,Programs::Targets& targets,uint32_t index) {
+    using K=Programs::BufferKind;
+    auto resources=frame.globals;
+    std::vector<uint32_t> draw{0,0,index<<18,0,0,0,0,0},model(20),constants(16);
+    std::copy(batch.model.begin(),batch.model.end(),model.begin());
+    std::copy(batch.material.begin(),batch.material.end(),constants.begin());
+    resources.buffers.insert(resources.buffers.end(),{{{0,1},K::Uniform,&draw},{{0,4},K::Uniform,&model},
+        {{0,2},K::Uniform,&constants},{{1,97},K::UniformTexel,&mesh.raw},{{1,101},K::UniformTexel,&mesh.subsets},
+        {{1,102},K::UniformTexel,&frame.materials},{{1,103},K::UniformTexel,&frame.objects},
+        {{1,104},K::UniformTexel,&frame.dynamics},
+        {{1,78},K::UniformTexel,&mesh.vertices,VK_FORMAT_A2B10G10R10_UNORM_PACK32},
+        {{1,79},K::UniformTexel,&mesh.vertices,VK_FORMAT_R16G16B16A16_SINT}});
+    constexpr std::array<uint32_t,4> slots{0,1,3,4};
+    const auto& source=*material.source->fur;
+    for(size_t i=0;i<slots.size();++i) {
+        const auto& texture=*source.textures[i];
+        resources.images.push_back({{1,slots[i]},textureFormat(texture.dxgiFormat),VK_IMAGE_VIEW_TYPE_2D,
+            texture.width,texture.height,1,1,texture.mips,&texture.data});
+        resources.images.back().resident=material.textures[i].get();
+    }
+    const auto& map=material.layerMap;
+    resources.images.push_back({{1,2},VK_FORMAT_R8_UNORM,VK_IMAGE_VIEW_TYPE_2D_ARRAY,128,128,1,32,4,&map.data});
+    resources.images.back().resident=material.layers.get();
+    resources.samplers.assign(material.samplers.begin(),material.samplers.end());
+    Programs::Draw d{&source.vs[batch.windShader],&source.ps,0,frame.width,frame.height,{},&mesh.indices,nullptr,&targets,true};
+    d.nativeClipY=true;d.inclusiveDepth=true;d.instances=uint32_t(batch.instances);
+    d.cull=state.raster<2?VK_CULL_MODE_BACK_BIT:VK_CULL_MODE_NONE;
+    d.frontFace=(state.raster&1)?VK_FRONT_FACE_CLOCKWISE:VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    if(state.depth==12)d.stencilReference=state.stencilReference;
+    gpu.draw(d,resources);
+}
+void save(const HeroTargets& image,uint32_t w,uint32_t h,const std::string& path) {
+    std::vector<uint8_t> rgb(size_t(w)*h*3);
+    for(size_t p=0;p<size_t(w)*h;++p)for(uint32_t c=0;c<3;++c) {
+        const float q=float((image.colour[3][2*p]>>(8*c))&(c==2?127:255))/(c==2?127:255);
+        const float x=q*q,s=x<=.0031308f?12.92f*x:1.055f*std::pow(x,1/2.4f)-.055f;
+        rgb[p*3+c]=uint8_t(std::clamp(std::lround(s*255),0l,255l));
+    }
+    if(!stbi_write_png(path.c_str(),int(w),int(h),3,rgb.data(),int(w*3)))throw std::runtime_error("fur PNG write");
+}
+}
+int main(int argc,char** argv) {
+    const std::string install=std::string(std::getenv("HOME"))+"/Games/MSM2",cache="data/engine/cache/msm2_programs";
+    const msm2::assets::Archives archives(install);
+    const auto catalogue=msm2::LoadSuitCatalogue(archives);
+    const Msm2FurFixedStates fixed(install);const auto map=msm2FurLayerMap();
+    const Msm2LightingLookups lookups(archives,install);
+    const auto skin=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"CS_ModelSkinning"));
+    Context context({},true);Programs gpu(context);
+    constexpr uint32_t w=320,h=384;
+    const auto dither=msm2ObjectDither(install);
+    uint64_t checks=0,differences=0;uint32_t frames=0,guards=0;
+    for(const std::string family:{"hero_spiderman_miles_theend","hero_spiderman_flyfresh","hero_spiderman_miles_flyfresh"}) {
+        std::optional<msm2::SuitLook> selected;
+        for(const auto& suit:catalogue) {
+            auto look=msm2::ResolveSuit(archives,suit,nullptr);
+            for(const auto& part:look.parts)if(part.model.find(family)!=std::string::npos) {
+                const auto path=part.model.ends_with(".actor")?msm2::assets::ActorModel(archives,part.model):part.model;
+                const auto model=msm2::assets::LoadModel(archives,path);
+                bool fur=false;
+                for(size_t m=0;m<model.materials.size();++m) {
+                    auto material=model.materials[m];
+                    for(const auto& override:look.materials)if(override.slot==model.materialNames[m])material=override.material;
+                    if(!material.empty())fur|=msm2::assets::LoadMaterial(archives,material).fur.has_value();
+                }
+                if(fur) {look.parts={part};selected=std::move(look);break;}
+            }
+            if(selected)break;
+        }
+        if(!selected)throw std::runtime_error("authored fur suit absent: "+family);
+        Msm2Hero hero(archives,*selected,cache,install);auto& part=hero.parts.at(0);
+        size_t meshIndex=part.meshes.size(),largest=0;
+        for(size_t i=0;i<part.meshes.size();++i)if(part.materials[part.model.meshes[i].material].fur && part.meshes[i].indices.size()>largest)
+            meshIndex=i,largest=part.meshes[i].indices.size();
+        if(meshIndex==part.meshes.size())throw std::runtime_error("authored fur mesh absent");
+        auto& input=part.model.meshes[meshIndex];auto& mesh=part.meshes[meshIndex];auto& material=part.materials[input.material];
+        FurGpu fur(gpu,material,fixed,map);HeroGpu resident(gpu,hero);
+        const msm2::pose::Rig rig(archives.Extract(part.path));
+        const Msm2Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        Msm2HeroObject object{{},identity};msm2InitSceneObject(object.placed,identity);object.placed[0xa0]=1;
+        const auto scene=msm2HeroScene(hero,{&object,1},Msm2MaterialSettings::Defaults(),dither);
+        HeroFrame frame{w,h,{},scene.materials,scene.objects,scene.dynamics,{}};frame.reversedDepth=true;
+        std::array<float,3> low{1e9,1e9,1e9},high{-1e9,-1e9,-1e9};
+        for(size_t v=0;v<input.verts.size()/16;++v)for(size_t c=0;c<3;++c) {
+            int16_t packed;std::memcpy(&packed,input.verts.data()+16*v+2*c,2);const float p=packed*input.positionScale;
+            low[c]=std::min(low[c],p);high[c]=std::max(high[c],p);
+        }
+        const Vec3 target{(low[0]+high[0])/2,-(low[2]+high[2])/2,(low[1]+high[1])/2};
+        const float extent=std::max({high[0]-low[0],high[1]-low[1],high[2]-low[2],.1f});
+        Camera camera{{target.x,target.y-extent*2.2f,target.z},target,45,int(w),int(h)};
+        const auto viewport=msm2Viewport(camera,camera,{.01f,1000});
+        std::vector<uint32_t> vp(viewport.begin(),viewport.end()),world(296);world[1]=bits(1);world[230]=bits(1);
+        world[4]=bits(.2f);world[6]=bits(.1f);world[257]=bits(.18f);
+        frame.globals.buffers={{{0,0},Programs::BufferKind::Uniform,&vp},{{0,6},Programs::BufferKind::Uniform,&world}};
+        frame.globals.images={{{1,107},VK_FORMAT_R8_UNORM,VK_IMAGE_VIEW_TYPE_2D_ARRAY,lookups.noise.width,
+            lookups.noise.height,1,lookups.noise.layers,lookups.noise.mips,&lookups.noise.data}};
+        auto noise=gpu.createTexture(frame.globals.images[0]);frame.globals.images[0].resident=noise.get();
+        auto actual=createHeroTargets(gpu,w,h,VK_FORMAT_D32_SFLOAT_S8_UINT),expected=createHeroTargets(gpu,w,h,VK_FORMAT_D32_SFLOAT_S8_UINT);
+        std::printf("authored %s mesh%zu: %s, %zu triangles, extent%.4f\n",part.path.c_str(),meshIndex,material.path.c_str(),input.idx.size()/3,extent);
+        for(uint32_t f=0;f<4;++f,++frames) {
+            const float angle=(float(f)-1.5f)*.06f,c=std::cos(angle),s=std::sin(angle);
+            msm2::pose::Matrix parent{};parent.m[0][0]=c;parent.m[0][2]=s;parent.m[1][1]=1;parent.m[2][0]=-s;parent.m[2][2]=c;parent.m[3][3]=1;
+            msm2::pose::Commands commands(0x2000,0x32,0);commands.Empty(0,0);commands.Finish();
+            const auto pose=msm2::pose::Run(commands,rig,parent);setHeroPose(frame,hero,pose,&pose);
+            // Read skin output once solely for the independent expanded reference.
+            skinHeroMesh(gpu,skin,mesh,frame.skinMatrices[0]);
+            std::array<uint8_t,0x50> placed{};std::memcpy(placed.data(),material.data.fur->words.data(),36);
+            const float wind=(f&1)?.4f:0;std::memcpy(placed.data()+0x24,&wind,4);const float turbulence=.25f;std::memcpy(placed.data()+0x28,&turbulence,4);
+            Msm2FurGpu batch;batch.material[6]=0x12345678;batch.material[7]=0x76543210;
+            msm2FurGpu(batch,placed,float(f==0?1:material.data.fur->words[0]),material.data.fur->words[2],.75f);
+            std::array<uint8_t,0x80> entry{};if(f>=2)entry[0x2e]=4;entry[0x37]=37;
+            // Native default material is double-sided; alternate the actual selector's force input.
+            std::array<uint8_t,0x100> placedMaterial{};placedMaterial[0x60]=uint8_t(f&1);
+            const auto state=msm2FurState(entry,placedMaterial,f==2);
+            const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);
+            gpu.clearTargets(*actual,true,0,37);skinHeroMesh(gpu,skin,mesh,frame.skinMatrices[0],false,&resident.parts[0].meshes[meshIndex]);
+            HeroTargets targetGpu{{},{},actual.get()};
+            if(drawHeroFurMesh(gpu,mesh,fur,batch,state,frame,targetGpu,input.material,0,&resident.parts[0].meshes[meshIndex])!=1)
+                throw std::runtime_error("resident native fur draw omitted");
+            auto retained=gpu.endBatch();context.submitWait(cb);retained.reset();
+            if(gpu.stats().imageUploads!=before.imageUploads || gpu.stats().imageReadbacks!=before.imageReadbacks || gpu.stats().submissions!=before.submissions)
+                throw std::runtime_error("resident fur performed a CPU roundtrip");
+            gpu.beginBatch();gpu.clearTargets(*expected,true,0,37);
+            for(size_t first=0;first<input.idx.size();first+=60000) {
+                const size_t count=std::min<size_t>(60000,input.idx.size()-first);auto expanded=input;
+                expanded.skin.clear();expanded.skinClusters=0;expanded.verts.resize(count*16);expanded.idx.resize(count);
+                std::iota(expanded.idx.begin(),expanded.idx.end(),uint16_t(0));
+                for(size_t u=0;u<2;++u)expanded.uv[u].resize(count*input.uv[u].size()/(input.verts.size()/16));
+                for(size_t i=0;i<count;++i) {
+                    const auto vertex=input.idx[first+i];std::memcpy(expanded.verts.data()+i*16,mesh.vertices.data()+vertex*4,16);
+                    for(size_t u=0;u<2;++u) {const size_t stride=input.uv[u].size()/(input.verts.size()/16);
+                        std::copy_n(input.uv[u].begin()+vertex*stride,stride,expanded.uv[u].begin()+i*stride);}
+                }
+                Msm2Mesh packed(expanded);reference(gpu,packed,fur,batch,state,frame,*expected,input.material);
+            }
+            gpu.endBatch();HeroTargets a,b;gpu.readTargets(*actual,a.colour,a.depth);gpu.readTargets(*expected,b.colour,b.depth);
+            size_t diff=0,covered=0;for(size_t t=0;t<5;++t)for(size_t word=0;word<a.colour[t].size();++word)++checks,diff+=a.colour[t][word]!=b.colour[t][word];
+            for(size_t word=0;word<a.depth.size();++word)++checks,diff+=a.depth[word]!=b.depth[word],covered+=a.depth[word]!=0;
+            std::vector<uint8_t> stencil;gpu.readStencil(*actual,stencil);
+            for(auto value:stencil)++checks,diff+=value!=37;
+            differences+=diff;std::printf("frame%u wind%d shells%lld raster%u depth%u: coverage%zu, %zu differences\n",frames,batch.windShader,(long long)batch.instances,state.raster,state.depth,covered,diff);
+            if(diff || !covered)throw std::runtime_error("fur expanded/resident mismatch or empty coverage");
+            if(argc>1) {std::filesystem::create_directories(argv[1]);save(a,w,h,std::string(argv[1])+"/frame"+std::to_string(frames)+".png");}
+            if(f==0) {
+                auto reject=[&](auto change) {auto invalid=batch;auto invalidState=state;auto invalidFrame=frame;HeroTargets destination{{},{},actual.get()};change(invalid,invalidState,invalidFrame,destination);
+                    bool threw=false;try{drawHeroFurMesh(gpu,mesh,fur,invalid,invalidState,invalidFrame,destination,input.material);}catch(const std::invalid_argument&){threw=true;}
+                    if(!threw)throw std::runtime_error("fur unsupported input accepted");++guards;};
+                reject([](auto& b,auto&,auto&,auto&){b.instances=-1;});reject([](auto& b,auto&,auto&,auto&){b.instances=int64_t(UINT32_MAX)+1;});
+                reject([](auto&,auto& s,auto&,auto&){s.raster=4;});reject([](auto&,auto& s,auto&,auto&){s.depth=1;});
+                reject([](auto&,auto&,auto& f,auto&){f.reversedDepth=false;});reject([](auto&,auto&,auto&,auto& t){t.resident=nullptr;});
+            }
+        }
+    }
+    std::printf("native fur:%u frames/%llu colour-depth-stencil words/%llu differences/%u guards\n",frames,(unsigned long long)checks,(unsigned long long)differences,guards);
+    return differences?1:0;
+}

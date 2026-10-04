@@ -5,6 +5,7 @@
 #include <array>
 #include <span>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -233,11 +234,17 @@ struct Msm2Mesh {
 
 struct Msm2Hero {
     struct Material {
+        struct Fur {
+            std::array<std::vector<uint32_t>,2> vs; // original ordinary and wind shell programs
+            std::vector<uint32_t> ps;
+            std::array<std::optional<msm2::assets::Texture>,4> textures; // native slots0/1/3/4; absent needs real default service
+        };
         std::string path;
         msm2::assets::Material data;
         std::vector<uint32_t> vs, ps;
         std::vector<uint32_t> lighting; // original graph +80 compute program; empty is native generic Uber
         std::vector<msm2::assets::Texture> textures;  // parallel to data.slots
+        std::optional<Fur> fur;
     };
     struct Part {
         std::string path;
@@ -249,18 +256,20 @@ struct Msm2Hero {
     std::vector<Part> parts;
     // Resolves an actor's primary model and the suit's material mapping overrides. Programs/textures are read
     // from the user's install; modules come through the disk cache. A forward-only material keeps vs/ps empty.
-    Msm2Hero(const msm2::assets::Archives& archives, const msm2::SuitLook& look, const std::string& programCache);
+    Msm2Hero(const msm2::assets::Archives& archives, const msm2::SuitLook& look, const std::string& programCache,
+             const std::string& installation = {});
 };
 
 // Shared suit/procedural material loading. Graph programs are translated once per graph;
 // native null material slots remain empty. No graphics device is needed here.
 class Msm2MaterialLoader {
     const msm2::assets::Archives& archives_;
-    std::string cache_;
+    std::string cache_,installation_;
     std::map<std::string,std::array<std::vector<uint32_t>,3>> programs_;
+    std::optional<std::array<std::vector<uint32_t>,3>> furPrograms_;
 public:
-    Msm2MaterialLoader(const msm2::assets::Archives& archives,std::string cache)
-        :archives_(archives),cache_(std::move(cache)) {}
+    Msm2MaterialLoader(const msm2::assets::Archives& archives,std::string cache,std::string installation = {})
+        :archives_(archives),cache_(std::move(cache)),installation_(std::move(installation)) {}
     Msm2Hero::Material load(const std::string& path);
 };
 

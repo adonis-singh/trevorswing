@@ -50,6 +50,13 @@ target_include_directories(msm2_fur_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/sr
 target_link_libraries(msm2_fur_oracle PRIVATE tse_render)
 add_test(NAME msm2_fur_oracle COMMAND msm2_fur_oracle)
 
+add_executable(msm2_fur_test msm2_fur_test.cpp)
+target_include_directories(msm2_fur_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
+target_include_directories(msm2_fur_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)
+target_compile_options(msm2_fur_test PRIVATE -Wno-missing-field-initializers)
+target_link_libraries(msm2_fur_test PRIVATE tse_render msm2programs)
+add_test(NAME msm2_fur_test COMMAND msm2_fur_test)
+
 add_executable(msm2_shadow_oracle msm2_shadow_oracle.cpp ${CMAKE_SOURCE_DIR}/tests/math/pe.cpp)
 target_include_directories(msm2_shadow_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
 target_link_libraries(msm2_shadow_oracle PRIVATE tse_render)

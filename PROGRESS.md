@@ -1742,6 +1742,12 @@ cases566618 colour/depth/stencil checks0,copy/LOAD/borrowed preservation,
 sheets show white/black gates and rooftop crouches. CTest source-root d8a7b6dc2
 routes published caches correctly; current renderer+hero2/2PASS,frozenRun14
 fixture/old clip-Y failures stay retained. Native fur draws remain unhosted.
+Native device shim1a0fc0f22 resolves the streamed bias marker:original whole
+2cd43e0 retains raw GetDesc words but subtracts50 before D3D12 creation only
+for >25/unordered. Four FTZ/DAZ modes200k/8.4M words0,70195 marker paths;
+GPU788 cases/201728 exact channels0,decoded/restored caches0,5 guards.12 scene
+PNGs exact,Vulkan clean;viewed device-sampler sheets show rooftop crouches/
+cones and six brown sampling grids. No guessed clamp or live streaming proof.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame

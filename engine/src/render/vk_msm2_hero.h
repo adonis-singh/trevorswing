@@ -56,7 +56,27 @@ struct HeroGpu : DrawGpu {
     HeroGpu(Programs& gpu, const Msm2Hero& hero);
 };
 
-std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t width, uint32_t height);
+std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t width, uint32_t height,
+                                                  VkFormat depthFormat=VK_FORMAT_D32_SFLOAT);
+
+// Native shell resources from 2b08850: four authored 2D views, original FurLayerMap,
+// fixed point/linear-wrap samplers and each texture view's retained primary sampler.
+// The source material and Programs device outlive this resident object.
+struct FurGpu {
+    const Msm2Hero::Material* source;
+    std::array<std::unique_ptr<Programs::Texture>,4> textures;
+    std::unique_ptr<Programs::Texture> layers;
+    msm2::assets::Texture layerMap;
+    std::array<Programs::Sampler,6> samplers;
+    FurGpu(Programs& gpu,const Msm2Hero::Material& source,const Msm2FurFixedStates& fixed,
+           const msm2::assets::Texture& layerMap);
+};
+// Explicit native batch/state output, with the caller's actual per-mesh LoD/wind
+// inputs already resolved. No layer count, wind selection or scene state is inferred.
+uint32_t drawHeroFurMesh(Programs& gpu,Msm2Mesh& mesh,const FurGpu& material,
+                        const Msm2FurGpu& batch,const Msm2FurState& state,HeroFrame& frame,
+                        HeroTargets& targets,uint32_t materialIndex,uint32_t objectIndex=0,
+                        HeroGpu::Mesh* resident=nullptr);
 
 // CS_ModelSkinning on the mesh's own records. Input matrices are the model's skin matrices in row-vector order.
 void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& mesh, std::span<const Msm2Matrix> matrices,

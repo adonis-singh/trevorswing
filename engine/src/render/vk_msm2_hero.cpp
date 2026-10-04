@@ -75,8 +75,30 @@ std::vector<uint32_t> heap() {
 
 }
 
-std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t width, uint32_t height) {
-    return gpu.createTargets(width, height, kFormats);
+std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t width, uint32_t height,VkFormat depthFormat) {
+    return gpu.createTargets(width, height, kFormats,depthFormat);
+}
+
+FurGpu::FurGpu(Programs& gpu,const Msm2Hero::Material& material,const Msm2FurFixedStates& fixed,
+               const msm2::assets::Texture& map):source(&material),layerMap(map) {
+    if(!material.fur)throw std::invalid_argument("native fur material absent");
+    constexpr std::array<uint32_t,4> slots{0,1,3,4};
+    for(size_t i=0;i<textures.size();++i) {
+        const auto& texture=material.fur->textures[i];
+        if(!texture)throw std::invalid_argument("native fur default texture service required: "+material.path);
+        if(texture->layers!=1)throw std::invalid_argument("native fur authored view must be 2D");
+        if(!texture->header)throw std::invalid_argument("native fur authored sampler header absent");
+        textures[i]=gpu.createTexture({{1,slots[i]},format(texture->dxgiFormat),VK_IMAGE_VIEW_TYPE_2D,
+                         texture->width,texture->height,1,1,texture->mips,&texture->data});
+        samplers[2+i]=msm2Sampler({3,5+slots[i]},msm2TextureSamplers(*texture->header)[0]);
+    }
+    if(layerMap.layers!=32 || layerMap.dxgiFormat!=61 || layerMap.mips!=4 ||
+       layerMap.width!=128 || layerMap.height!=128)
+        throw std::invalid_argument("native FurLayerMap layout differs");
+    layers=gpu.createTexture({{1,2},format(layerMap.dxgiFormat),VK_IMAGE_VIEW_TYPE_2D_ARRAY,
+                             layerMap.width,layerMap.height,1,layerMap.layers,layerMap.mips,&layerMap.data});
+    samplers[0]=msm2Sampler({3,1},fixed.samplers[1]);
+    samplers[1]=msm2Sampler({3,3},fixed.samplers[3]);
 }
 
 DrawGpu::DrawGpu(Programs& gpu) {
@@ -155,28 +177,31 @@ void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh&
 namespace {
 void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame& frame,
               uint32_t materialIndex,uint32_t objectIndex,HeroGpu::Mesh* resident,
-              const DrawGpu::Material* material,const DrawGpu* residency,const Programs::Draw& d) {
+              const DrawGpu::Material* material,const DrawGpu* residency,const Programs::Draw& d,
+              const Programs::Resources* fur=nullptr) {
     if (frame.materials.size() < 24 * size_t(materialIndex + 1) || frame.objects.size() < 32 * size_t(objectIndex + 1) ||
         frame.dynamics.size() < 12 * size_t(objectIndex + 1)) throw std::runtime_error("MSM2 hero scene records missing");
     // MatDrawCB entry 0, MultiCustomMaterialCB, and BindlessDescriptorHeapCB (same graph texture/sampler units).
     std::vector<uint32_t> draw{0, objectIndex, materialIndex << 18, 0, 0, 0, 0, 0};
-    auto materialConstants = residency ? std::vector<uint32_t>{} : constants(mat);
-    auto heapWords = residency ? std::vector<uint32_t>{} : heap();
+    auto materialConstants = residency || fur ? std::vector<uint32_t>{} : constants(mat);
+    auto heapWords = residency || fur ? std::vector<uint32_t>{} : heap();
     // Eye-lens graph RDEF: MatBuilderLoDHintCBuffer b12, 16 B, m_LoDHintZero +0 and padding +4.
     std::vector<uint32_t> lodHint(4);
     using K = Programs::BufferKind;
     Programs::Resources r = frame.globals;
     // Native per-draw records replace optional scene bindings at their actual CBV/SRV slots.
-    const auto drawSlot=[](const auto& resource) {
+    const auto drawSlot=[fur](const auto& resource) {
         const auto set=resource.at.set,binding=resource.at.binding;
-        return (set==0&&(binding==1||binding==12||binding==13||binding==15))||
+        return (fur&&((set==0&&(binding==2||binding==4))||(set==1&&binding<=4)))||
+               (set==0&&(binding==1||binding==12||binding==13||binding==15))||
                (set==1&&(binding==77||binding==78||binding==79||binding==94||binding==96||binding==97||
                          binding==101||binding==102||binding==103||binding==104));
     };
     std::erase_if(r.buffers,drawSlot);std::erase_if(r.images,drawSlot);
     std::erase_if(r.residentImages,drawSlot);std::erase_if(r.storageImages,drawSlot);
-    r.buffers.insert(r.buffers.end(), {{{0, 1}, K::Uniform, &draw}, {{0, 12}, K::Uniform, &lodHint},
-                                     {{0, 13}, K::Uniform, &materialConstants}, {{0, 15}, K::Uniform, &heapWords},
+    if(!fur)r.buffers.insert(r.buffers.end(), {{{0, 12}, K::Uniform, &lodHint},
+                                     {{0, 13}, K::Uniform, &materialConstants}, {{0, 15}, K::Uniform, &heapWords}});
+    r.buffers.insert(r.buffers.end(), {{{0, 1}, K::Uniform, &draw},
                                      {{1, 77}, K::UniformTexel, &m.raw, VK_FORMAT_R8G8B8A8_UNORM},
                                      {{1, 96}, K::UniformTexel, &m.raw, VK_FORMAT_R16G16B16A16_SFLOAT},
                                      {{1, 78}, K::UniformTexel, &m.vertices, VK_FORMAT_A2B10G10R10_UNORM_PACK32},
@@ -201,7 +226,7 @@ void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame&
             case 101: buffer.resident = resident->subsets.get(); break;
         }
     }
-    for (size_t i = 0; i < mat.data.slots.size(); ++i) {
+    if(!fur)for (size_t i = 0; i < mat.data.slots.size(); ++i) {
         const auto& tex = mat.textures.at(i);
         r.images.push_back({{2, 0, mat.data.slots[i].unit}, format(tex.dxgiFormat), VK_IMAGE_VIEW_TYPE_2D_ARRAY,
                             tex.width, tex.height, 1, tex.layers, tex.mips, &tex.data});
@@ -211,7 +236,7 @@ void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame&
     std::erase_if(r.samplers,[](const auto& sampler) {
         return (sampler.at.set==3&&sampler.at.binding<16)||(sampler.at.set==4&&sampler.at.binding==0);
     });
-    for (uint32_t i = 0; i < 16; ++i) {
+    if(!fur)for (uint32_t i = 0; i < 16; ++i) {
         Programs::Sampler s{{3, i}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR,
                             VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_COMPARE_OP_NEVER, i % 2 ? 8.f : 0.f};
         if (i == 0) s.filter = VK_FILTER_NEAREST, s.mipmap = VK_SAMPLER_MIPMAP_MODE_NEAREST,
@@ -222,8 +247,57 @@ void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame&
         s.at = {4, 0, i};
         r.samplers.push_back(s);
     }
+    if(fur) {
+        r.buffers.insert(r.buffers.end(),fur->buffers.begin(),fur->buffers.end());
+        r.images.insert(r.images.end(),fur->images.begin(),fur->images.end());
+        r.samplers.insert(r.samplers.end(),fur->samplers.begin(),fur->samplers.end());
+    }
     gpu.draw(d,r);
 }
+}
+uint32_t drawHeroFurMesh(Programs& gpu,Msm2Mesh& mesh,const FurGpu& material,
+                        const Msm2FurGpu& batch,const Msm2FurState& state,HeroFrame& frame,
+                        HeroTargets& targets,uint32_t materialIndex,uint32_t objectIndex,HeroGpu::Mesh* resident) {
+    if(!frame.reversedDepth)throw std::invalid_argument("native fur requires its GREATER_EQUAL viewport depth");
+    if(state.blend!=0 || state.raster>3 || (state.depth!=0 && state.depth!=12))
+        throw std::invalid_argument("native fur fixed state index unsupported");
+    if(batch.instances<0 || uint64_t(batch.instances)>UINT32_MAX)
+        throw std::invalid_argument("native fur instance count unsupported");
+    if(!targets.resident)throw std::invalid_argument("native fur requires retained GPU targets");
+    if(!batch.instances)return 0;
+    const auto& source=*material.source;
+    if(!source.fur || source.fur->vs[batch.windShader].empty() || source.fur->ps.empty())
+        throw std::invalid_argument("native fur programs absent");
+    // Shader RDEF sizes80/64; original writer defines32/24 bytes respectively.
+    // Caller-preserved material words6/7 are copied; unreferenced trailing padding stays zero.
+    std::vector<uint32_t> modelWords(20),materialWords(16);
+    std::copy(batch.model.begin(),batch.model.end(),modelWords.begin());
+    std::copy(batch.material.begin(),batch.material.end(),materialWords.begin());
+    Programs::Resources resources;
+    resources.buffers={{{0,4},Programs::BufferKind::Uniform,&modelWords},
+                       {{0,2},Programs::BufferKind::Uniform,&materialWords}};
+    constexpr std::array<uint32_t,4> slots{0,1,3,4};
+    for(size_t i=0;i<slots.size();++i) {
+        const auto& texture=*source.fur->textures[i];
+        resources.images.push_back({{1,slots[i]},format(texture.dxgiFormat),VK_IMAGE_VIEW_TYPE_2D,
+                                   texture.width,texture.height,1,1,texture.mips,&texture.data});
+        resources.images.back().resident=material.textures[i].get();
+    }
+    const auto& layers=material.layerMap;
+    resources.images.push_back({{1,2},format(layers.dxgiFormat),VK_IMAGE_VIEW_TYPE_2D_ARRAY,
+                               layers.width,layers.height,1,layers.layers,layers.mips,&layers.data});
+    resources.images.back().resident=material.layers.get();
+    resources.samplers.assign(material.samplers.begin(),material.samplers.end());
+    Programs::Draw draw{&source.fur->vs[batch.windShader],&source.fur->ps,0,frame.width,frame.height,{},
+                         &mesh.indices,nullptr,targets.resident,true,resident?resident->indices.get():nullptr};
+    draw.nativeClipY=true;draw.inclusiveDepth=true;draw.instances=uint32_t(batch.instances);
+    draw.cull=state.raster<2?VK_CULL_MODE_BACK_BIT:VK_CULL_MODE_NONE;
+    // Native D3D FrontCounterClockwise applies after its viewport Y flip; negative
+    // Vulkan viewport reproduces that framebuffer winding without changing the flag.
+    draw.frontFace=(state.raster&1)?VK_FRONT_FACE_CLOCKWISE:VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    if(state.depth==12)draw.stencilReference=state.stencilReference;
+    drawMesh(gpu,mesh,source,frame,materialIndex,objectIndex,resident,nullptr,nullptr,draw,&resources);
+    return 1;
 }
 void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, HeroFrame& frame,
                   HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex,
@@ -290,6 +364,8 @@ void skinHero(Programs& gpu,const std::vector<uint32_t>& skinProgram,Msm2Hero& h
 }
 uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
                   HeroGpu* residency,bool skinPrepared) {
+    for(const auto& part:hero.parts)for(const auto& material:part.materials)if(material.fur)
+        throw std::invalid_argument("native fur requires explicit per-mesh batch/state and shadow26 inputs: "+material.path);
     if (residency && (residency->hero != &hero || !targets.resident)) throw std::runtime_error("resident hero/target set differs");
     auto* resident = targets.resident;
     const bool preserveDepth = targets.preserveDepth;

@@ -1012,6 +1012,20 @@ Msm2Hero::Material Msm2MaterialLoader::load(const std::string& path) {
     m.path=path;
     if(path.empty())return m;
     m.data=msm2::assets::LoadMaterial(archives_,path);
+    if(m.data.fur) {
+        if(installation_.empty())throw std::invalid_argument("native fur programs require the actual game installation");
+        if(!furPrograms_) {
+            std::array<std::vector<uint32_t>,3> programs;
+            const std::array names{"VS_ModelFurShellGBufferDeferred","VS_ModelFurShellGBufferDeferredWind","PS_FurShellGBufferDeferred"};
+            for(size_t i=0;i<names.size();++i)
+                programs[i]=msm2::programs::CachedTranslate(cache_,msm2::programs::ExeProgram(installation_,names[i]));
+            furPrograms_=std::move(programs);
+        }
+        m.fur.emplace();m.fur->vs={(*furPrograms_)[0],(*furPrograms_)[1]};m.fur->ps=(*furPrograms_)[2];
+        for(size_t i=0;i<m.fur->textures.size();++i)
+            if(const auto& texture=m.data.fur->textures[i])m.fur->textures[i]=msm2::assets::LoadTexture(archives_,*texture);
+        return m;
+    }
     using msm2::programs::Slot;
     if(msm2::programs::HasProgram(archives_,m.data.graph,Slot::GBufferVs)&&
        msm2::programs::HasProgram(archives_,m.data.graph,Slot::GBufferPs)) {
@@ -1028,8 +1042,8 @@ Msm2Hero::Material Msm2MaterialLoader::load(const std::string& path) {
     return m;
 }
 
-Msm2Hero::Msm2Hero(const msm2::assets::Archives& a, const msm2::SuitLook& look, const std::string& cache) {
-    Msm2MaterialLoader materials(a,cache);
+Msm2Hero::Msm2Hero(const msm2::assets::Archives& a, const msm2::SuitLook& look, const std::string& cache,const std::string& installation) {
+    Msm2MaterialLoader materials(a,cache,installation);
     for (const auto& part : look.parts) {
         if (part.model.empty()) continue;
         Part p;
