@@ -2421,3 +2421,16 @@ keys despite PeImage's lowercase map and stopped before comparison; the fixture
 lookup alone was corrected. Failed evidence runtime-sync retained; changed
 proof game-loop/runtime-sync-import. Msm2Heap runtime consumer stays vehicle-owned;
 lead next binds settings bootstrap/registered inputs to real allocations.
+
+2026-10-04 19:44 — Actor settings runtime consumer
+
+Msm2Settings composes checked installed4-container registration,7-type registry,
+InitializeSystem/Bootstrap/fullstream Parser and mutable Limits allocation
+over Msm2Heap. All native descriptor object/metadata/name pointers are owned
+and rebased from installed data; callback identities dispatch only to checked
+C++defaults. Actual capacities/budgets come from parsed metadata, no literals.
+This Actor-only scope preserves parser notices for other settings containers;
+it is not the whole engine settings registry. Runtime Context/alias/copy/module/
+teardown services remain required. Shared4828a864b Linux/Windows build PASS;
+actual real-backing startup/original comparison transferredphysics-runtime.
+No live Actor/playable promotion. Lead continues resource/creation/pool consumer.
