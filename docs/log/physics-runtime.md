@@ -1482,3 +1482,10 @@ ported fullCPU API and actual deferred fixture are unchanged. Both syntax
 checks pass. A single pinned originalGDB fault audit is running; no native
 body, guard, count, threshold or numerical tolerance was altered. Initial
 failedsuite retained separately; corrected shared check follows publication.
+
+PinnedGDB confirms the initial fault at nativea96ee0, reading chunk+1c from
+R10=de91f50. RCXoffset960 and RSI3f3de80/count21 identify the earlier
+GameObjects caller, not the new deferred3fa3180 fixture. This stale original
+metadata pointer was never a legal input for actual lookup in that controlled
+stage. Evidence contact-source-metadata/fault.log. Restoration is scoped to
+its actual deferred test; production native body and tolerance unchanged.
