@@ -2858,6 +2858,12 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 11:26 physics-runtime: complete registry updates a839b0/
+  a83ae0 ported75/128ins, all14 previous bodies exact; World transfer11:13.
+  New retained enable/disable/owner/reference/queue/clock oracle uses actual
+  producers as setup, source/virtual terminals controlled and mandatory.
+  Four syntaxchecksPASS, shared numeric28+sixphysics+full45 held pending.
+  Metadata/resources/initializedlocks/startup/Game required; no live/Feel.
 - 2026-10-04 11:14 physics-runtime: actual produced registry lifetime
   shared01f849e4f all26PASS; each4922 boot-prepared managers/51622native
   base ctors/51616 registrations+removals,6full2048+6rejects/39,536,412

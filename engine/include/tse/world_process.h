@@ -119,6 +119,9 @@ void PopulationResourceList(LiftCpu& cpu,uint64_t target);
 // a87520 activates constructed registry storage, initializes cold free lists and publishes3fa3278.
 // Actual metadata a87810/update a839b0/a83ae0 services and the20B stack descriptor at RSP+28 are required.
 // Canonical boot a834c0/a84190 constructor/registration remain the producers for their existing stages.
+// a839b0 updates live registered owners, preserving filter gates and active-counter transitions;
+// a83ae0 retires inactive reference objects and updates their source lists with the native clock descriptor.
+// Actual source-list a83720/a83d40, owner/reference virtual calls and lock services remain mandatory.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 
 // Native entity vf78 getters4831d0/f33740/1b849c0 from installed c1ea70 vtables (e.g.26cf240).

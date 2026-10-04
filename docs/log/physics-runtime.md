@@ -2160,3 +2160,32 @@ Recovery provenance is registry-produced-lifetime-shared/failure.json.
 No result or tolerance changed. World11:13 transferred only complete
 registry update a839b0/a83ae0 body/recipe/API; final boot routes remain its
 scope. Actual metadata/resource callbacks stay mandatory.
+
+
+### 2026-10-04 11:26 — native retained registry frame updates
+
+World11:13 transferred only complete a839b0/a83ae0 World helper body,
+recipe and API hunks. Added their75/128 original instructions to canonical
+WorldEntityHelper; all14 previous helper bodies byte-identical. Existing
+a87520 still calls required update services, permitting the runtime router
+to bind these complete implementations without changing activation logic.
+Locks and actual source-list a83720/a83d40 and object/backend virtual calls
+remain mandatory. Both source-list bodies are absent from canonical boot;
+no copied guarded implementation or terminal no-op has been introduced.
+
+New --contact-registry-update reuses boot manager/object constructors and
+registration plus the checked activation as fixture preparation. Four
+original update calls retain the same manager, objects, references and
+backend queue per case. Cases cover initialized/active gates, real byte
+switch transitions and atomic enable counter, filtering, signed/raw refcounts
+and retained references,511/512 queue edges, null backend, both owner lists,
+callback-mutated clock inputs and the16B source descriptor, four rounding
+and FTZ modes. Only terminal source/virtual services are controlled and
+mutating; original parents and actual native NULL-lock guards are unpatched.
+Original installed vtable targets identify the virtual boundaries. Whole
+CPU, guest stack, actual TLS, globals and all storage/padding/order compared
+after each root; no state snapshot used by production. Canonical boot
+preparation SIMD is shared, explicitly. Four actual-source native/portable
+syntax checks pass. New two numeric checks and prior26+six physics+full45
+held regression are queued on one shared build, not claimed yet. Metadata,
+resource/source processors, initialized locks, boot return and Game open.
