@@ -1432,3 +1432,24 @@ and LastTest evidence retained, not a caller proof. The attempted GDB source
 breakpoint found no oracle source/debug symbols; its diagnostic completed
 with the same rc1 before the explicit termination attempt (PID already absent).
 No current test was interrupted. No production code was changed.
+
+### 2026-10-04 07:38 — actual source metadata lookup caller
+
+The deferred18-ins source queue's controlleda80f50 answer was removed.
+It now calls boot's canonical21-ins wrapper,95-insa96e60 lookup and native
+optional-lock guards through the fullCPU API. Native functions are unpatched.
+Complete original sources were read; no implementation copies or relifts.
+The fixture uses actual embedded metadata3fa3180 (not a pointer slot), up to
+three78-byte chunks, sorted unsigned indexes and per-low-byte bucket spans,
+last-enabled-chunk precedence, missing/zero hashes, signed counts and packed
+24-bit offset outputs. Surrounding chunk/index/bucket/manager storage retained.
+All current cases use native debug-info+40=0, which returns through the actual
+optional-lock guards. Initialized locks and their host service are still
+required; no lock behavior was replaced or claimed. Native/portable syntax
+passes; shared proof pending. No runtime data initialized by this oracle.
+Source inspection script initially omitted Capstone detail and unpacked three
+instead of four function_insns results; both stopped before writing source.
+Corrected scratch assembler audits only. Evidence contact-source-metadata/.
+
+World owner published074fa5c51 all43 checked slice callbacks through its
+existing fullCPU/TEB world router,6checksPASS, without duplicate body ports.
