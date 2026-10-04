@@ -2765,3 +2765,9 @@ provider remains required;asset-reference caller extent,arrays/profiles/Actor
 startup stillopen. Evidence settings-string-storage;no Game/Feel promotion.
 
 2026-10-04 07:40 — world-population: actual initializer/context/parser/cache/getter/flags/query sharedcf43a5f0d Linux/Windows+32/32PASS18.73s, direct+boot each100k/500k wholeCPU-state-stack-order0;690173 actualcaches/getters,790173 flag resets. Initial64-event fixture overflow diagnosed/fixed with256+prewrite bounds(max79),failedsuite retained. Application/allocator/stream/model providers remain required. World125CPU+11void routes/all43checked Slice APIs shared9e598a24e6/6constructor/entity/initPASS2.99s;canonical bodies/fullCPU/currentTEB reused,no live startup/Feel. Evidence population-resource-cache-shared-suite.log and world-contact-routes-shared-suite.log;docs/log/world-population.md.
+
+2026-10-04 07:43 — lead: heapInitialize312cc30 shared9f6b06916 Linux/Windows+
+nativeportable2/2PASS36.60s;200k lifetimes/171428reserve/32036snapshots/50001fail/
+76923aliases,whole heap/guards/metadata/globals/service order0;combined18.719M0.
+Real OS/backend providers required,mode1 free-list allocator located next.
+No Game Actor/bootstrap/Feel claim. Evidence settings-heap-init.

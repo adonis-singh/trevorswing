@@ -1584,3 +1584,23 @@ ScalarFile30c8730 source is located but not ported: copies input length+1 after
 allocating length+1;31511a0 passes capped text capacity rather than raw token
 length. Its exact caller buffer extent/padding must be proved before integration.
 Do not silently replace the extra source byte or invent native caller spill data.
+
+2026-10-04 07:43 — Native heap initialization312cc30
+
+9f6b06916 ports the complete heap initializer. Optional reserve callbacks run
+before the live mode0 limit; mode4 uses signed64 cap then unconditional signed32
+extension. Alignment is retained full64 at4d8 but +40 follows native signed32
+truncation. Onlyd8..4d7 is zeroed. OS critical-section/thread identity and
+backend initialize/snapshot remain required providers; callbacks can replace
+the backend before each native reload. Failed initialization leaves70/78 alone.
+
+Shared Linux/Windows+nativeportable2/2PASS36.60s. Each200k lifetimes/171428 reserve
+calls/99056 critical sections/100944 actual identity boundaries/200k backend
+initializes/32036 snapshots/50001 failed inits/2017 mode4/76923 aliases/199813
+mutated chains; whole heap+guards+memory+metadata+globals+ordered services0.
+Original312cc30 and platform wrappers are unchanged, required OS/backend services
+controlled. Combined18,719,455 checks0/path. Actual installed mode1 backend is
+31310e0/3131310/3131320 over allocator3136100/3136430/3136300, not a generic heap.
+These bodies are now located; full allocator source is read. No live heap/Actor
+startup claim. Evidence settings-heap-init/{headcheck,checks}.log and shared
+LastTest.log; job ended. Array3150510 entire524lines now read, no port yet.
