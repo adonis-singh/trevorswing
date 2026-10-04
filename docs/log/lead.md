@@ -2616,3 +2616,49 @@ and answer files untouched. Unreadable/size/schema errors still fail normally.
 Evidence scratch/lead/game-loop/actor-acquire-runtime and answer-coverage
 {headcheck,host,standalone,controls,captured-zero-launch}.log. No game/render
 rerun. Returned available first differences to Harness/Host owners.
+
+
+## 2026-10-04 23:27 — actual sixth settings container and Asset/device startup
+
+Game's reached Model manager needs Render's authored GPU inputs before any BODY
+load. Msm2Settings now registers the actual Render container a002608/metadata
+a000690 plus owned Vector2/3 selectors; constructor/init/reset/clear use canonical
+ported callbacks and retain title/context/mask lifetime. Public render(),
+renderEnable() and modelSubsetGpuRegistrySize() read the real parsed object.
+No enabled/capacity replacement is supplied. Shared d6581b66f7b9eedd1d7ee8b6ac2bdc421c9301f6
+Linux/all targets + Windows plugin PASS. Original embedded Bootstrap, registered
+initializer/parser and independent physical TLSF heaps remain intact in the
+runtime test: 221 whole-state/string/budget checks, 94696 bytes, 39 strings,
+0 differences; prior five containers retained. Settings/Scratch/registry/resources
+4/4 PASS1.13s. Same 1160-row Peter and Miles scripts each rc0/playing1160,
+13 motion/state columns identical to actor-resources-game. Logs
+`data/scratch/lead/game-loop/actor-render-settings/{headcheck,tests}.log`,
+`game/checks.log` and per-hero invocation/check JSON.
+
+Game now calls the published actual Small/Large AssetHeap startup immediately
+after Scratch, then owns GraphicsDevice before resource managers/scene, including
+headless simulation. Renderer borrows this same physical device and dies before
+it. Resource FreeBase delegates to initialized ActorHeaps::releaseAsset; the
+old copied cold heap/range twins are removed. Shared
+931c4d936e5f71c0aaec4e84014f98e4af643e32 Linux/Windows PASS, affected
+Settings/AssetHeap/resources3/3 PASS0.72s. Vehicle's broader retained suite first
+failed its obsolete negative guard for now-ported mode4 Size, not a numerical
+difference; Vehicle preserves/fixes that guard separately.
+
+Actual Game Peter/Miles1160 frames each rc0/playing1160 and the same13 numerical
+columns0 differences, now using real private Asset heaps plus the shared device.
+Four PNGs per hero at rows0/300/600/900; same-frame native draw10/13, native pose
+source and positive actual played class/weight pass. Viewed eight-frame
+`data/scratch/lead/game-loop/actor-asset-device/game/sheet.jpg`: both heroes stand,
+crouch for charge, jump high over the plaza, then stand on the pavement after
+landing. No Vulkan errors in run logs. Initial scratch sheet assertion used
+`msm2_native` instead of the documented CSV value `msm2_native_pose`; corrected
+only the scratch reader, outputs untouched. All logs, invocations and checks in
+`actor-asset-device/`. This is diagnostic integration, not matched-reference or
+Feel acceptance. Game still has no loaded resource-backed Actor.
+
+Next actual blockers remain Model GPU resource/cache/default geometry services
+(renderer + narrowly transferred Physics CPU allocation), authored archive
+language setters (character-audio transfer), and normal load-job/Place/completion
+consumer. Completion17a389's canonical state4 writer is delivered; no manual
+loaded status, captured Actor identity, disabled GPU or cold locale substitute.
