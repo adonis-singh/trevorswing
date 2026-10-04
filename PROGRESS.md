@@ -3220,3 +3220,5 @@ complete:actualstartup/helpers/commandwriters/getter4.1M checks0,all10modes
 Game remainopen,no Feel. construction/selection/shared/verdict.json.
 
 2026-10-04 10:03 — world-population: schedule→zone+resource parent1cf27ed4f Linux/Windows+62/62PASS44.33s,direct+boot each5000/30k wholeCPU-bank-stack-zone-order0;4182 application/3346 parentchanged zones+indices,actualschedulebank+IEEE/packedwrites. All18prior bodiesexact,139CPU routes;old58 countsretained. Requiredterminalmetadata/context/cleanup/file/heap/model producers+protectedstartup/liveworld open,noFeel. Evidence population-zone-shared-suite.log;docs/log/world-population.md.
+
+2026-10-04 10:22 — world-population: actualfile reader→schedule a98873841 Linux/Windows+64/64PASS47.08s;direct+boot each1000/6000wholeCPU-bank-stack-file-globals-order0,3.14MB/58456device reads/1000EOF+sizequeries,1558actualgroups/585grows. Canonicalreader unpatched+nativeUCRT memcpy,old62 retained. Terminaldevice/file/heap providers+protectedstartup/liveworld required,noFeel. Evidence population-file-shared-suite.log.
