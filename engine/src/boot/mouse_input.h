@@ -1,5 +1,7 @@
 // Installed GE-Proton11-3 winex11.so send_mouse_input2a980; native INPUT40.
 #pragma once
+#include "messages.h"
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -27,4 +29,28 @@ struct MouseInputServices {
 // Leaves padding and all other fields unchanged except writes by required
 // services. Even a rejected window/capture first gets the native type=0 store.
 void sendMouseInput(uint64_t window,uint64_t xWindow,uint32_t state,MouseInput&,MouseInputServices&);
+
+struct MouseGeometry {
+    // Actual winex11 root_window7ae10 and clip_rect76e70 origin, supplied by
+    // the window/capture lifecycle. These are not inferred from frame size.
+    uint64_t rootWindow;
+    std::array<uint32_t,2> clipOrigin;
+};
+struct MouseEventServices {
+    MouseInputServices input;
+    // NtGetTickCount, reading the retained shared page before conversion.
+    std::function<uint32_t()> cachedTick;
+    std::function<std::array<uint32_t,2>(uint32_t x,uint32_t y)> rootToVirtual;
+    std::function<void(uint64_t data,uint64_t xTime,uint32_t force)> windowUserTime;
+};
+// Installed map_event_coords2d0e0. windowData must return its actual driver
+// record: whole XID+60, whole origin+78 and client origin+88.
+void mapMouseCoordinates(uint64_t window,uint64_t xWindow,MouseInput&,const MouseGeometry&,MouseEventServices&);
+enum class MouseEventKind { Motion,Enter,ButtonPress,ButtonRelease };
+// Installed XEvent fields: serial+8/window+20/time+38/xy+40/state+50/button+54;
+// Enter uses state+60. rawEvent remains caller-owned/readable through+63.
+// input is caller-owned native stack storage; unwritten bytes are preserved.
+// Native diagnostic logging is disabled, matching the isolated SDK policy.
+uint32_t handleMouseEvent(MouseEventKind,uint64_t window,const void* rawEvent,MouseInput&,
+                         WindowMessageClock&,const MouseGeometry&,MouseEventServices&);
 }
