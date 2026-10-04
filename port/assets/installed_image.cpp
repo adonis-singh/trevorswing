@@ -22,6 +22,8 @@ InstalledImage::InstalledImage(const std::string& dir):file_(dir+"/Spider-Man2.e
         throw std::runtime_error("MSM2 installed data: invalid PE32+ header");
     imageBase_=Read<uint64_t>(head.data()+48);
     const uint16_t count=Read<uint16_t>(head.data()+6),optional=Read<uint16_t>(head.data()+20);
+    headers_.resize(size_t(uint64_t(nt)+24+optional+uint64_t(count)*40));
+    read(0,headers_.data(),headers_.size());
     for(uint32_t i=0;i<count;++i) {
         std::array<uint32_t,10> s;read(uint64_t(nt)+24+optional+40*i,s.data(),40);
         sections_.push_back({s[3],s[2],s[4],s[5]});
