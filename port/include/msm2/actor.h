@@ -88,10 +88,10 @@ struct AssetAcquireServices : UidMapServices {
     virtual void Activate(void* manager,void* record,uint8_t immediate)=0;  //manager vf23(+b8)
     virtual void* Create(void* manager,uint64_t assetId,const char* description,void* parent,
                          void* origin,int32_t policy)=0;  //295f800;actual loader/record producer
-    virtual bool Deferred(uint64_t assetId,uint32_t flags)=0;  //2a41c50
+    virtual bool CanLoad(uint64_t assetId,uint32_t flags)=0;  //2a41c50;actual selected FileSystem vf13
     virtual void Missing(uint64_t assetId,const char* description,const char* ownerName)=0;  //307e3b0;native diagnostic provider
-    virtual void BeginLoad(void* manager,void* record,uint32_t recordIndex,uint32_t force)=0;  //2960500;native R12d from new-record index
-    virtual void Failed(void* manager,void* record)=0;  //295f4f0
+    virtual void LoadFailure(void* manager,void* record,uint32_t recordIndex,uint32_t reason)=0;  //2960500;R8 preserved into vf17,R9 reason
+    virtual void QueueLoad(void* manager,void* record)=0;  //295f4f0;retained pending/immediate queue
 };
 void* AcquireAssetRecord(void* manager,uint64_t assetId,void* consumer,const char* description,
                          void* parent,void* origin,int32_t policy,AssetAcquireState&,AssetAcquireServices&);  //2961000

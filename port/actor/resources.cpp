@@ -189,11 +189,11 @@ void* AcquireAssetRecord(void* manager,uint64_t assetId,void* consumer,const cha
         Write<uint16_t>(owner+0x78,Read<uint16_t>(owner+0x78)|0x20);
     }
     if(description && description[0]=='*')return record;
-    if(services.Deferred(assetId,0))services.Failed(manager,record);
+    if(services.CanLoad(assetId,0))services.QueueLoad(manager,record);
     else {
         if(state.warnMissing)services.Missing(assetId,description?description:"(null)",parent?
             Read<const char*>(static_cast<const uint8_t*>(parent)+0x10):"(nowhere)");
-        services.BeginLoad(manager,record,uint32_t(index),1);
+        services.LoadFailure(manager,record,uint32_t(index),1);
     }
     return record;
 }

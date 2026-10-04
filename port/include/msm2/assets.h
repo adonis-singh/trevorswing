@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 #include <variant>
+#include "msm2/archive_lookup.h"
 
 namespace msm2::assets {
 
@@ -26,6 +27,7 @@ class Archives {
   ~Archives();
   std::vector<uint8_t> Extract(std::string_view path, uint32_t nth = 0) const;
   std::vector<uint8_t> Extract(uint64_t id, uint32_t nth = 0) const;  // assets named by id only (streamed .wem)
+  bool CanLoad(uint64_t id,int32_t flags,const ArchiveLanguageState&,actor::UidMapServices&) const;
   struct Stats {
     uint64_t budgetBytes,retainedBytes,peakRetainedBytes,largestBlockBytes;
     uint64_t blocksDecoded,cacheHits,evictedBlocks,decodedBytes;

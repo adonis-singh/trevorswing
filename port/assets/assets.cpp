@@ -219,6 +219,12 @@ const Archives::Entry* Archives::Locate(uint64_t id, uint32_t nth) const {
   return nullptr;
 }
 
+bool Archives::CanLoad(uint64_t id,int32_t flags,const ArchiveLanguageState& language,
+                       actor::UidMapServices& services) const {
+  const ArchiveLookupTable table{spans_.data(),ids_.data(),entries_.data()};
+  return CanLoadArchiveAsset(table,id,flags,language,services);
+}
+
 std::vector<uint8_t> Archives::Read(const Entry& e) const {
   // The archive streams and owning cache share one lock; an active decoded block
   // stays owned until its bytes have been copied into the extraction result.

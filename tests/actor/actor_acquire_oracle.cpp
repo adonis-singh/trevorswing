@@ -65,7 +65,7 @@ struct Services final : AssetAcquireServices,AssetServices {
         if(mutation&1)Write(manager.data()+0x40,memory.data()+768);
         return createFails?nullptr:createdRecord;
     }
-    bool Deferred(uint64_t id,uint32_t flags) override {
+    bool CanLoad(uint64_t id,uint32_t flags) override {
         Log(4,id,flags);
         if(mutation&2)const_cast<uint8_t&>(state->warnMissing)^=1;
         if(mutation&4)Write(memory.data()+4352+0x10,"mutated parent");
@@ -75,11 +75,11 @@ struct Services final : AssetAcquireServices,AssetServices {
         Log(5,id,0,0,0,description,ownerName);
         if(mutation&1)++state->sequence;
     }
-    void BeginLoad(void* owner,void* record,uint32_t recordIndex,uint32_t force) override {
+    void LoadFailure(void* owner,void* record,uint32_t recordIndex,uint32_t force) override {
         Log(6,recordIndex,reinterpret_cast<uintptr_t>(owner),reinterpret_cast<uintptr_t>(record),force);
         static_cast<uint8_t*>(record)[3]^=0x42;
     }
-    void Failed(void* owner,void* record) override {
+    void QueueLoad(void* owner,void* record) override {
         Log(7,0,reinterpret_cast<uintptr_t>(owner),reinterpret_cast<uintptr_t>(record));
         static_cast<uint8_t*>(record)[0]=3;
     }
@@ -109,10 +109,10 @@ void MSABI Activate(void* owner,void* record,uint8_t immediate) {services.Activa
 void* MSABI Create(void* owner,void** out,uint64_t id,const char* description,void* parent,void* origin,int32_t policy) {
     *out=services.Create(owner,id,description,parent,origin,policy);return out;
 }
-bool MSABI Deferred(uint64_t id,uint32_t flags) {return services.Deferred(id,flags);}
+bool MSABI CanLoad(uint64_t id,uint32_t flags) {return services.CanLoad(id,flags);}
 void MSABI Missing(const char*,uint64_t id,const char* description,const char* ownerName) {services.Missing(id,description,ownerName);}
-void MSABI BeginLoad(void* owner,void* record,uint32_t flags,uint32_t force) {services.BeginLoad(owner,record,flags,force);}
-void MSABI Failed(void* owner,void* record) {services.Failed(owner,record);}
+void MSABI LoadFailure(void* owner,void* record,uint32_t flags,uint32_t force) {services.LoadFailure(owner,record,flags,force);}
+void MSABI QueueLoad(void* owner,void* record) {services.QueueLoad(owner,record);}
 void* MSABI ReferenceManager(uint32_t kind) {return referenceEnv.ManagerByKind(kind);}
 void MSABI ReferenceLastOwner(void* owner,void* record) {services.LastOwner(owner,record);}
 void MSABI ReferenceFinishRelease(void* owner,void* record) {services.FinishRelease(owner,record);}
@@ -124,8 +124,8 @@ int main() {
     std::array<uint64_t,27> vtable{};vtable[23]=reinterpret_cast<uint64_t>(&Activate);
     vtable[26]=reinterpret_cast<uint64_t>(&ReferenceLastOwner);
     exe.patch_jump(0x295d8b0,reinterpret_cast<void*>(&Manager));exe.patch_jump(0x295f800,reinterpret_cast<void*>(&Create));
-    exe.patch_jump(0x2a41c50,reinterpret_cast<void*>(&Deferred));exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Missing));
-    exe.patch_jump(0x2960500,reinterpret_cast<void*>(&BeginLoad));exe.patch_jump(0x295f4f0,reinterpret_cast<void*>(&Failed));
+    exe.patch_jump(0x2a41c50,reinterpret_cast<void*>(&CanLoad));exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Missing));
+    exe.patch_jump(0x2960500,reinterpret_cast<void*>(&LoadFailure));exe.patch_jump(0x295f4f0,reinterpret_cast<void*>(&QueueLoad));
     exe.patch_jump(0x295d6f0,reinterpret_cast<void*>(&ReferenceManager));
     exe.patch_jump(0x295f610,reinterpret_cast<void*>(&ReferenceFinishRelease));
     referenceDebug=&exe.ref<uint32_t>(0xc1b108c);
