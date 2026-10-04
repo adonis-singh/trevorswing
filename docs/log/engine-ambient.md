@@ -1405,3 +1405,15 @@ Isolated installed OS512 shared-page samples completed;34 updates, repeated
 highwords/LastError512/0, fresh API lag up to16.0497ms. Launcher124 after native
 COMPLETE retained; no unchanged retry. No game/harness/capture hooks. Evidence
 probe/shared-time-{launch.log,audit.json},shared-system-time.out.
+
+First shared e12d2d017 native+portable trials fail atcase0: fullCPU exact, stack/
+image/RDTSC count differ; four existing boot tests pass12.42s. Cause1: original
+mapped54fac bytes48230424 are self-decrypted beforeexecution into90900f31 or
+0f319090. Generic static decoder emitted the encrypted AND, omitting RDTSC.
+Owned generator is now lift_protection.py: validates the four original bytes,
+changes only its private decoder image toNOPNOP/RDTSC, with runtime checking
+of either actual decrypted layout before required timestamp read. Original
+oracle guard code remains unpatched. Cause2: SIGSEGV clock handler used guest
+stack; alternate signal stack prevents unrelated Linux signal-frame writes.
+The full16KiB/whole-image comparison remains unchanged. Two syntax checks pass;
+changed-source shared rerun pending; failed protection-shared.log retained.

@@ -17,7 +17,12 @@ uint64_t liftCode(uint64_t pointer) {return pointer-kGtaImageBase;}
 [[noreturn]] void liftUnreached(uint64_t rva) {
     throw std::logic_error("boot: protection instruction "+std::to_string(rva)+" is not covered");
 }
-uint64_t liftRdtsc() {return services->timestampCounter();}
+uint64_t liftRdtsc() {
+    const auto slot=rd<uint32_t>(G(0x54fac));
+    if(slot!=0x310f9090&&slot!=0x9090310f)
+        throw std::logic_error("boot: protection RDTSC slot is not decrypted");
+    return services->timestampCounter();
+}
 template<class T>T protectionRead(uint64_t address) {
     if(address>=0x7ffe0000&&address<0x7ffe1000) {
         if constexpr(sizeof(T)==4)if(address==0x7ffe0014)return T(services->systemTimeLow());

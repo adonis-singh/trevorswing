@@ -40,8 +40,13 @@ void hardwareRead(int,siginfo_t* info,void* context) {
 int main(int argc,char** argv)try {
     if(argc!=2)return 2;
     const auto image=pe::map(argv[1]);nativeBase=image.base;
+    // Hardware faults must not put a Linux signal frame into the guest stack.
+    alignas(16)std::array<uint8_t,65536> signalStorage{};
+    stack_t alternate{signalStorage.data(),0,signalStorage.size()},oldAlternate{};
+    if(sigaltstack(&alternate,&oldAlternate))throw std::runtime_error("native clock signal stack");
+    struct RestoreStack {stack_t prior;~RestoreStack(){sigaltstack(&prior,nullptr);}} restoreStack{oldAlternate};
     struct sigaction action{},prior{};action.sa_sigaction=hardwareRead;
-    action.sa_flags=SA_SIGINFO|SA_NODEFER;sigemptyset(&action.sa_mask);
+    action.sa_flags=SA_SIGINFO|SA_NODEFER|SA_ONSTACK;sigemptyset(&action.sa_mask);
     if(sigaction(SIGSEGV,&action,&prior))throw std::runtime_error("native clock fault provider");
     struct RestoreSignal {struct sigaction prior;~RestoreSignal(){sigaction(SIGSEGV,&prior,nullptr);}} signal{prior};
     // Boundary is the actual guard-selected controller, before its first instruction.
