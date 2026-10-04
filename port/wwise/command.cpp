@@ -1034,6 +1034,93 @@ void DrainAudioRegistrations(std::span<uint8_t,0x44> reference,const void*& actu
 void FinishAudioRegistrations(std::span<uint8_t,0xc4> reference,const void*& actualManager,AudioRegistrationDrainEnv& env) {
   Put(reference,0xc0,3u);DrainAudioRegistrations(reference.first<0x44>(),actualManager,env);Put(reference,0x98,0u);
 }
+namespace {
+template<class Key> uint8_t* FindEventSubscription(std::span<uint8_t,16> rows,Key key) {
+  const auto found=detail::FindSortedAudioKey(Get<uint8_t*>(rows.data(),0),Get<uint32_t>(rows.data(),8),40,key);
+  return found.found?const_cast<uint8_t*>(found.slot):nullptr;
+}
+bool EmptyRegistrationDescriptor(std::span<const uint8_t> info) {
+  return (info.size()!=48||!Get<uint64_t>(info.data(),0))&&
+    (info.size()<40||!Get<uint32_t>(info.data(),info.size()-40))&&
+    (info.size()<32||!Get<uint32_t>(info.data(),info.size()-32))&&
+    info[info.size()-24]==0xff&&info[info.size()-16]==0xff&&!Get<uint64_t>(info.data(),info.size()-8);
+}
+void ResetRegistrationDescriptor(std::span<uint8_t> info) {
+  if(info.size()==48)Put(info,0,uint64_t(0));
+  if(info.size()>=40)Put(info,info.size()-40,0u);
+  if(info.size()>=32)Put(info,info.size()-32,0u);
+  info[info.size()-24]=info[info.size()-16]=0xff;Put(info,info.size()-8,uint64_t(0));
+}
+template<bool Event> uint8_t* SelectRegistrationValue(uint8_t* record,std::span<uint8_t,24> info) {
+  constexpr size_t data=Event?0x18:8,childOwner=Event?8:2,childFlag=Event?0x10:4,owner=Event?8:4,flag=Event?0x10:6;
+  const auto find=[&](uint8_t* node,uint8_t key) {
+    const auto rows=std::span<uint8_t,16>(node+data,16);
+    if constexpr(Event)return FindAudioEventSubscriptionKind(rows,key);else return FindAudioSubscriptionKind(rows,key);
+  };
+  if(!EmptyRegistrationDescriptor(info)) {
+    const uint8_t key=info[0];auto* first=find(record,key);
+    if(!first&&key!=0xff) {info[0]=0xff;first=find(record,0xff);}
+    if(first) {
+      if(info[8]!=0xff||Get<uint64_t>(info.data(),16)) {
+        const uint8_t kind=info[8];auto* second=find(first,kind);
+        if(!second&&kind!=0xff) {info[8]=0xff;second=find(first,0xff);}
+        if(second) {
+          const uint64_t context=Get<uint64_t>(info.data(),16);
+          if(context)if(auto* row=FindAudioSubscriptionContext(std::span<uint8_t,16>(second+data,16),context))return row+8;
+          Put(info,16,uint64_t(0));if(second[childFlag])return second+childOwner;
+        }
+      }
+      info[8]=0xff;Put(info,16,uint64_t(0));if(first[childFlag])return first+childOwner;
+    }
+  }
+  ResetRegistrationDescriptor(info);return record[flag]?record+owner:nullptr;
+}
+template<bool Event> uint8_t* SelectRegistrationEntry(uint8_t* record,std::span<uint8_t,40> info) {
+  constexpr size_t data=Event?0x18:0x10,childData=Event?0x18:8,childOwner=Event?8:4,childFlag=Event?0x10:6,flag=Event?0x10:0xa;
+  const auto find=[&](uint8_t* node,size_t at,uint32_t key) {
+    const auto rows=std::span<uint8_t,16>(node+at,16);
+    if constexpr(Event)return FindAudioEventSubscriptionProperty(rows,key);else return FindAudioSubscriptionProperty(rows,key);
+  };
+  if(!EmptyRegistrationDescriptor(info)) {
+    const uint32_t key=Get<uint32_t>(info.data(),0);auto* first=find(record,data,key);
+    if(!first&&key) {Put(info,0,0u);first=find(record,data,0);}
+    if(first) {
+      if(!EmptyRegistrationDescriptor(info.subspan<8,32>())) {
+        const uint32_t value=Get<uint32_t>(info.data(),8);auto* second=find(first,childData,value);
+        if(!second&&value) {Put(info,8,0u);second=find(first,childData,0);}
+        if(second)if(auto* owner=SelectRegistrationValue<Event>(second,info.subspan<16,24>()))return owner;
+      }
+      Put(info,8,0u);info[16]=info[24]=0xff;Put(info,32,uint64_t(0));if(first[childFlag])return first+childOwner;
+    }
+  }
+  ResetRegistrationDescriptor(info);return record[flag]?record+8:nullptr;
+}
+}
+uint8_t* FindAudioEventSubscriptionEntry(std::span<uint8_t,16> rows,uint64_t key) {return FindEventSubscription(rows,key);}
+uint8_t* FindAudioEventSubscriptionProperty(std::span<uint8_t,16> rows,uint32_t key) {return FindEventSubscription(rows,key);}
+uint8_t* FindAudioEventSubscriptionKind(std::span<uint8_t,16> rows,uint8_t key) {return FindEventSubscription(rows,key);}
+uint8_t* SelectAudioRegistrationValue(std::span<uint8_t,24> record,std::span<uint8_t,24> info) {return SelectRegistrationValue<false>(record.data(),info);}
+uint8_t* SelectAudioRegistrationEntry(std::span<uint8_t,32> record,std::span<uint8_t,40> info) {return SelectRegistrationEntry<false>(record.data(),info);}
+uint8_t* SelectAudioEventRegistrationValue(std::span<uint8_t,40> record,std::span<uint8_t,24> info) {return SelectRegistrationValue<true>(record.data(),info);}
+uint8_t* SelectAudioEventRegistrationEntry(std::span<uint8_t,40> record,std::span<uint8_t,40> info) {return SelectRegistrationEntry<true>(record.data(),info);}
+uint8_t* SelectAudioTypedRegistration(std::span<uint8_t,48> record,std::span<uint8_t,48> info) {
+  uint8_t* owner=nullptr;
+  if(!EmptyRegistrationDescriptor(info)) {
+    const uint64_t key=Get<uint64_t>(info.data(),0);auto* entry=FindAudioSubscriptionEntry(record.subspan<0x20,16>(),key);
+    if(!entry&&key) {Put(info,0,uint64_t(0));entry=FindAudioSubscriptionEntry(record.subspan<0x20,16>(),0);}
+    if(entry)owner=SelectAudioRegistrationEntry(std::span<uint8_t,32>(entry,32),info.subspan<8,40>());
+  }
+  if(!owner) {ResetRegistrationDescriptor(info);if(record[0x1c])owner=record.data()+0x1a;}
+  return owner?SubscriptionAt(Get<uint8_t*>(record.data(),0),Get<uint16_t>(owner,0),40):nullptr;
+}
+uint8_t* SelectAudioEventRegistration(std::span<uint8_t,40> record,std::span<uint8_t,48> info) {
+  if(!EmptyRegistrationDescriptor(info)) {
+    const uint64_t key=Get<uint64_t>(info.data(),0);auto* entry=FindAudioEventSubscriptionEntry(record.subspan<0x18,16>(),key);
+    if(!entry&&key) {Put(info,0,uint64_t(0));entry=FindAudioEventSubscriptionEntry(record.subspan<0x18,16>(),0);}
+    if(entry)if(auto* owner=SelectAudioEventRegistrationEntry(std::span<uint8_t,40>(entry,40),info.subspan<8,40>()))return owner;
+  }
+  ResetRegistrationDescriptor(info);return record[0x10]?record.data()+8:nullptr;
+}
 uint32_t RemoveAudioTypedRegistration(std::span<uint8_t,0x71> node,uint8_t* reference,AudioRegistrationRemovalEnv& env) {
   const auto info=env.RegistrationDescriptor(reference);std::array<uint8_t,48> descriptor;
   std::memcpy(descriptor.data(),info.data(),48);

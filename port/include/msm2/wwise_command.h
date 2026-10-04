@@ -310,10 +310,21 @@ struct AudioRegistrationDrainEnv {
 void DrainAudioRegistrations(std::span<uint8_t,0x44> reference,const void*& actualManager,AudioRegistrationDrainEnv&);
 //4e15b10: statec0=3 before drain, state98=0 after; other caller fields retain their bytes.
 void FinishAudioRegistrations(std::span<uint8_t,0xc4> reference,const void*& actualManager,AudioRegistrationDrainEnv&);
+//40B event branches4e04660/4510/4460/43b0/4300; terminal16B query reuses FindAudioSubscriptionContext.
+uint8_t* FindAudioEventSubscriptionEntry(std::span<uint8_t,16>,uint64_t key);
+uint8_t* FindAudioEventSubscriptionProperty(std::span<uint8_t,16>,uint32_t key);
+uint8_t* FindAudioEventSubscriptionKind(std::span<uint8_t,16>,uint8_t key);
+//4e1a520/6a0/420 and4e04710/4890/4a10: descriptor padding is unspecified after native reset.
+uint8_t* SelectAudioRegistrationValue(std::span<uint8_t,24>,std::span<uint8_t,24> descriptor);
+uint8_t* SelectAudioRegistrationEntry(std::span<uint8_t,32>,std::span<uint8_t,40> descriptor);
+uint8_t* SelectAudioTypedRegistration(std::span<uint8_t,48>,std::span<uint8_t,48> descriptor);
+uint8_t* SelectAudioEventRegistrationValue(std::span<uint8_t,40>,std::span<uint8_t,24> descriptor);
+uint8_t* SelectAudioEventRegistrationEntry(std::span<uint8_t,40>,std::span<uint8_t,40> descriptor);
+uint8_t* SelectAudioEventRegistration(std::span<uint8_t,40>,std::span<uint8_t,48> descriptor);
 struct AudioRegistrationRemovalEnv : AudioSubscriptionLifetimeEnv,AudioRegistryLockEnv {
   virtual std::span<const uint8_t,48> RegistrationDescriptor(uint8_t* reference)=0; //actual reference vf0
-  virtual uint8_t* SelectTypedRegistrationRows(std::span<uint8_t,48> state,std::span<uint8_t,48> descriptor)=0; //required4e1a420
-  virtual uint8_t* SelectEventRegistrationRows(std::span<uint8_t,40> state,std::span<uint8_t,48> descriptor)=0; //required4e04a10
+  virtual uint8_t* SelectTypedRegistrationRows(std::span<uint8_t,48> state,std::span<uint8_t,48> descriptor) {return SelectAudioTypedRegistration(state,descriptor);}
+  virtual uint8_t* SelectEventRegistrationRows(std::span<uint8_t,40> state,std::span<uint8_t,48> descriptor) {return SelectAudioEventRegistration(state,descriptor);}
   virtual void DestroyRegistrationContext(uint8_t*)=0; //actual event context vf3
 };
 uint32_t RemoveAudioTypedRegistration(std::span<uint8_t,0x71> node,uint8_t* reference,AudioRegistrationRemovalEnv&); //4e1b040

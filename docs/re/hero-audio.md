@@ -864,3 +864,15 @@ ported. Checked retention/ordered16B remove reused. Actual vf0 descriptor,
 source changes. Original parents intact,wholeheap/global/result/order0;
 combined15,808,400commands0. Prior5fe8ce75a sharedaudio6/6PASS85.71s.
 Actual registry creation/Actor/thread/normal consumer/positioned PCM open.
+
+
+Native typed/event descriptor selectors4e1a420/6a0/520 +4e04a10/4890/
+4710 ported,40B sorted event branches reuse checked key reader. Real
+zero/ff fallback and cache index→40B owner mapping/event context-pointer
+slot retained. Native reset padding unspecified, defined descriptor fields
+checked separately; whole heap/tree/globals exact. Nativeportable120k
+selector roots/360001new0 and30k actual finalizer→original selectors→
+reference/registry chains/120001new0 each;17811 owner rows/5409 destroys.
+No controlled selector answers. Combined16,288,402commands0;priorf8b
+sharedaudio6/6PASS84.41s. Actual metadata/heap/OS/vf3/registry creation/
+Actor/thread/normal consumer/positioned PCM remain required.

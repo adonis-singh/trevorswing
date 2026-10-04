@@ -1766,6 +1766,21 @@ Wholeheap/globals/result/order0;combined15,808,400commands0. Logs
 registration-routing-{oracle,portable}.log. Prior5fe8ce75a Linux/Windows
 +audio6/6PASS85.71s. Actual Actor/registry/thread/normal consumer/PCM open.
 
+
+## 2026-10-04 17:16 (character-audio) Native registration selection and full finalizer tree
+
+Six selectors4e1a420/6a0/520 and4e04a10/4890/4710 +40B sorted queries
+ported; checked reader/queries reused. Nativeportable120k original roots/
+360001 new0 each:85127 selected/34873 missed/116515 fallbacks/3461
+context hits. Defined descriptor fields checked separately because original
+reset copies uninitialized stack padding; whole tree bytes retained.
+Actual finalizer→drain→router→original selectors→reference/registry
+chain30k/120001 new0 each:64264 descriptors/5409 destroys/17811 row
+removals/2736 locks/505 signals. No controlled selector answers; actual
+metadata/OS/heap/vf3 required. Combined16,288,402commands0; logs
+registration-tree-lifetime-*. Priorf8b4404e8 Linux/Windows+audio6/6
+PASS84.41s. Registry creation/Actor/thread/normal consumer/PCM open.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

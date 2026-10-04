@@ -2497,3 +2497,33 @@ heap/RNG preserve old15,408,399 inputs. Nativeportable each400001 new0:
 service order0;combined15,808,400checks0. registration-routing-*.log.
 Prior5fe8ce75a Linux/Windows+audio6/6PASS85.71s, cleanup80k/3200010.
 Actual registry creation/Actor/thread/normal consumer/positioned PCM open.
+
+### 2026-10-04 17:16 native descriptor selection and complete finalizer tree
+
+Six selectors4e1a520/6a0/420 typed and4e04710/4890/4a10 event ported.
+Shared templates preserve distinct24B typed vs40B event row strides,
+zero uint32/uint64 keys andff byte fallbacks. Typed returns native cached
+uint16 index mapped to actual40B owner row; event returns native context
+pointer slot. Existing byte/u32/u64 query reused; event40B query uses sole
+sorted-key reader. AudioRegistrationRemovalEnv selector defaults now call
+these actual native ports; prior oracle boundary overrides stay explicit.
+Actual metadata/vf0, heap, locks and context destruction still required.
+
+Original resets copy uninitialized stack padding into descriptor output.
+API declares reset padding unspecified; tests compare actual semantic
+key64/u32/u32/byte/byte/context fields separately and compare whole tree,
+owner rows, globals and guard bytes without exclusions. No numerical
+limits/masks changed. Nativeportable120k six original selectors/360001
+new0 each:85127 selected/34873 missed/116515 fallback changes/3461
+context hits. Independent storage/RNG retain old15,808,400 inputs.
+
+Added actual30k finalizer→drain→router→ORIGINAL selectors→reference/
+registry chains/120001 new0 each:64264 actual descriptors/5409 last-owner
+destroys/2736 locks/505 signals/17811 owner rows/1765 metadata aliases.
+Only metadata/OS/heap/vf3 boundaries controlled; zero selector answers.
+Per-service snapshots include whole actual tree and heap. All original
+parents/queries intact; wholeheap/globals/result/order0. Combined
+16,288,402 checks0 each nativeportable. registration-tree-lifetime-*.log;
+earlier pure-only registration-selectors-*.log16,168,4010 also retained.
+Priorf8b4404e8 Linux/Windows+audio6/6PASS84.41s. Actual registry creation/
+Actor/thread/normal consumer/positioned PCM stay open; no Game/Feel claim.

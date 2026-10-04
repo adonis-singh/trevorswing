@@ -3106,11 +3106,13 @@ struct alignas(16) AudioRegistrationRouterHeap {
   uint8_t reference[0xc4],descriptor[48],typedRow[40],eventRow[16],context[0x80],rows[4][6][16];
   uint8_t sources[2][64],sourceNodes[8][24],event[16],guard[16];uint64_t observers[6];
 } audioRegistrationRouterHeap;
+uint64_t RegistrationSelectorHash();
 struct RegistrationRouterEnv : AudioRegistrationRemovalEnv,AudioRegistrationDrainEnv {
-  uint32_t mutation=0,enters=0;bool retry=false,selected=false,alias=false;size_t badBoundary=0;
+  uint32_t mutation=0,enters=0;bool retry=false,selected=false,alias=false,fullSelectors=false;size_t badBoundary=0;
   std::vector<std::array<uint64_t,8>> calls;
   void Log(uint32_t kind,const void* object,uint64_t a=0,uint64_t b=0) {
     auto& exe=ts::Oracle::get().exe;
+    if(fullSelectors)b=RegistrationSelectorHash();
     calls.push_back({kind,uint64_t(object),a,b,Hash({reinterpret_cast<const uint8_t*>(&audioRegistrationRouterHeap),sizeof audioRegistrationRouterHeap}),
       uint64_t(exe.ref<const void*>(0xc2e9cd0)),uint64_t(exe.ref<uint8_t*>(0xc2e9cc8)),uint64_t(exe.ref<uint8_t*>(0xc2e9c80))});
   }
@@ -3121,6 +3123,7 @@ struct RegistrationRouterEnv : AudioRegistrationRemovalEnv,AudioRegistrationDrai
     return std::span<const uint8_t,48>(info,48);
   }
   uint8_t* SelectTypedRegistrationRows(std::span<uint8_t,48> state,std::span<uint8_t,48> descriptor) override {
+    if(fullSelectors)return SelectAudioTypedRegistration(state,descriptor);
     bool bound=false;for(auto& node:audioRegistrationRouterHeap.typedNodes)bound|=state.data()==node+0x30;
     badBoundary+=!bound;Log(1,state.data(),Hash(descriptor));
     if(mutation&2) {Store(descriptor.data(),0,uint64_t(0));descriptor[0x18]=0xff;}
@@ -3128,6 +3131,7 @@ struct RegistrationRouterEnv : AudioRegistrationRemovalEnv,AudioRegistrationDrai
     ChangeManager();return selected?audioRegistrationRouterHeap.typedRow:nullptr;
   }
   uint8_t* SelectEventRegistrationRows(std::span<uint8_t,40> state,std::span<uint8_t,48> descriptor) override {
+    if(fullSelectors)return SelectAudioEventRegistration(state,descriptor);
     bool bound=false;for(auto& node:audioRegistrationRouterHeap.eventNodes)bound|=state.data()==node+0x58;
     badBoundary+=!bound;Log(2,state.data(),Hash(descriptor));
     if(mutation&2) {Store(descriptor.data(),0,uint64_t(0));descriptor[0x20]=0xff;}
@@ -3180,9 +3184,12 @@ MSABI void RegistrationRouterLeave(const void* critical) {registrationRouterEnv.
 MSABI uint32_t RegistrationRouterSignal(const void* event) {registrationRouterEnv.SignalRegistry(event);return 1;}
 MSABI void RegistrationRouterDestroy(uint8_t* node) {registrationRouterEnv.DestroyRegistrationContext(node);}
 MSABI void RegistrationRouterFree(uint32_t pool,uint8_t* resource) {registrationRouterEnv.FreeSubscriptionResource(pool,resource);}
+std::array<uint8_t,12> registrationTypedSelectOriginal,registrationEventSelectOriginal;
 size_t AudioRegistrationRouting(ts::Oracle& o,size_t& totalChecks) {
   //All original routing, retention, reference/source removal and drain/finalizer parents remain intact.
   o.exe.ref<std::array<uint8_t,12>>(0x4da3730)=registrationRemovalOriginal;
+  registrationTypedSelectOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e1a420);
+  registrationEventSelectOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e04a10);
   o.exe.patch_jump(0x4e1a420,reinterpret_cast<const void*>(&RegistrationTypedRows));
   o.exe.patch_jump(0x4e04a10,reinterpret_cast<const void*>(&RegistrationEventRows));
   o.exe.patch_jump(0x4cec920,reinterpret_cast<const void*>(&RegistrationRouterFree));
@@ -3260,6 +3267,152 @@ size_t AudioRegistrationRouting(ts::Oracle& o,size_t& totalChecks) {
   check(found&&missing&&unregistered&&typedCalls&&eventCalls&&destroys&&locks&&signals&&heapFrees&&managerChanges&&sourceChanges&&aliases&&finalizers,cases,"coverage");
   std::printf("registration-router:%u original node/event/router/finalizer roots/%zu found/%zu missing/%zu unregistered/%zu typed/%zu event/%zu destroys/%zu locks/%zu signals/%zu heap/%zu managerchanges/%zu sourcechanges/%zu aliases/%zu finalizers/%zu added checks/%zu mismatches\n",
     cases,found,missing,unregistered,typedCalls,eventCalls,destroys,locks,signals,heapFrees,managerChanges,sourceChanges,aliases,finalizers,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
+struct alignas(16) RegistrationSelectorHeap {
+  uint8_t typedRoot[48],typedEntries[2][32],typedProperties[4][24],typedValues[8][24],typedKinds[16][24],typedContextKinds[32][24],typedContexts[64][16];
+  uint8_t eventRoot[40],eventEntries[2][40],eventProperties[4][40],eventValues[8][40],eventKinds[16][40],eventContextKinds[32][40],eventContexts[64][16];
+  uint8_t owners[8][40],contexts[8][0x80],guard[16];
+} registrationSelectorHeap;
+uint64_t RegistrationSelectorHash() {return Hash({reinterpret_cast<const uint8_t*>(&registrationSelectorHeap),sizeof registrationSelectorHeap});}
+void InitRegistrationSelectors(std::mt19937_64& rng) {
+  auto* bytes=reinterpret_cast<uint8_t*>(&registrationSelectorHeap);
+  for(size_t i=0;i<sizeof registrationSelectorHeap;++i)bytes[i]=uint8_t(rng());
+  auto& h=registrationSelectorHeap;
+  const auto rows=[&](uint8_t* record,size_t at,uint8_t* data) {Store(record,at,data);Store(record,at+8,uint32_t(rng()%3));Store(record,at+12,uint32_t(2));};
+  const auto typedOwner=[&](uint8_t* record,size_t at) {Store(record,at,uint16_t(rng()%8));record[at+2]=uint8_t(rng()%2);};
+  const auto eventOwner=[&](uint8_t* record) {Store(record,8,rng()%5?h.contexts[rng()%8]:nullptr);record[0x10]=uint8_t(rng()%2);};
+  Store(h.typedRoot,0,h.owners+0);typedOwner(h.typedRoot,0x1a);rows(h.typedRoot,0x20,h.typedEntries[0]);
+  eventOwner(h.eventRoot);rows(h.eventRoot,0x18,h.eventEntries[0]);
+  for(unsigned i=0;i<2;++i) {
+    Store(h.typedEntries[i],0,uint64_t(i?0xabc:0));typedOwner(h.typedEntries[i],8);rows(h.typedEntries[i],0x10,h.typedProperties[i*2]);
+    Store(h.eventEntries[i],0,uint64_t(i?0xabc:0));eventOwner(h.eventEntries[i]);rows(h.eventEntries[i],0x18,h.eventProperties[i*2]);
+  }
+  for(unsigned i=0;i<4;++i) {
+    Store(h.typedProperties[i],0,uint32_t(i%2?0x123:0));typedOwner(h.typedProperties[i],4);rows(h.typedProperties[i],8,h.typedValues[i*2]);
+    Store(h.eventProperties[i],0,uint32_t(i%2?0x123:0));eventOwner(h.eventProperties[i]);rows(h.eventProperties[i],0x18,h.eventValues[i*2]);
+  }
+  for(unsigned i=0;i<8;++i) {
+    Store(h.typedValues[i],0,uint32_t(i%2?0x456:0));typedOwner(h.typedValues[i],4);rows(h.typedValues[i],8,h.typedKinds[i*2]);
+    Store(h.eventValues[i],0,uint32_t(i%2?0x456:0));eventOwner(h.eventValues[i]);rows(h.eventValues[i],0x18,h.eventKinds[i*2]);
+  }
+  //Each value's first-byte branch leads to a second-byte branch, then two64-bit context rows.
+  for(unsigned i=0;i<16;++i) {
+    h.typedKinds[i][0]=h.eventKinds[i][0]=uint8_t(i%2?0xff:4);
+    typedOwner(h.typedKinds[i],2);eventOwner(h.eventKinds[i]);
+    rows(h.typedKinds[i],8,h.typedContextKinds[i*2]);rows(h.eventKinds[i],0x18,h.eventContextKinds[i*2]);
+  }
+  for(unsigned i=0;i<32;++i) {
+    h.typedContextKinds[i][0]=h.eventContextKinds[i][0]=uint8_t(i%2?0xff:4);
+    typedOwner(h.typedContextKinds[i],2);eventOwner(h.eventContextKinds[i]);
+    rows(h.typedContextKinds[i],8,h.typedContexts[i*2]);rows(h.eventContextKinds[i],0x18,h.eventContexts[i*2]);
+  }
+  for(unsigned i=0;i<64;++i) {
+    Store(h.typedContexts[i],0,uint64_t(i%2?0xeeee:0x111));Store(h.typedContexts[i],8,uint16_t(rng()%8));
+    Store(h.eventContexts[i],0,uint64_t(i%2?0xeeee:0x111));Store(h.eventContexts[i],8,rng()%5?h.contexts[rng()%8]:nullptr);
+  }
+}
+uint64_t DefinedRegistrationDescriptor(const uint8_t* info,size_t size) {
+  std::array<uint8_t,48> full{};full[0x18]=full[0x20]=0xff;
+  std::memcpy(full.data()+48-size,info,size);return DefinedObserverInfo(full);
+}
+size_t AudioRegistrationSelectors(ts::Oracle& o,size_t& totalChecks) {
+  o.exe.ref<std::array<uint8_t,12>>(0x4e1a420)=registrationTypedSelectOriginal;
+  o.exe.ref<std::array<uint8_t,12>>(0x4e04a10)=registrationEventSelectOriginal;
+  using Native=MSABI uint8_t*(*)(uint8_t*,uint8_t*);
+  constexpr uint32_t addresses[]={0x4e1a520,0x4e1a6a0,0x4e1a420,0x4e04710,0x4e04890,0x4e04a10};
+  std::array<Native,6> native;for(unsigned i=0;i<6;++i)native[i]=o.fn<Native>(addresses[i]);
+  std::mt19937_64 rng(0x4e1a420);size_t checks=0,bad=0,selected=0,missed=0,fallbacks=0,contextHits=0;
+  const auto check=[&](bool good,unsigned n,const char* label) {++checks;if(!good&&bad++<12)std::printf("registration-select case%u %s differs\n",n,label);};
+  constexpr unsigned cases=120000;
+  for(unsigned n=0;n<cases;++n) {
+    InitRegistrationSelectors(rng);auto& h=registrationSelectorHeap;const unsigned mode=n%6;
+    std::array<uint8_t,48> info;for(auto& b:info)b=uint8_t(rng());
+    constexpr uint64_t keys64[]={0,0xabc,UINT64_MAX};constexpr uint32_t properties[]={0,0x123,0xffffffff},values[]={0,0x456,0xffffffff};
+    constexpr uint8_t kinds[]={4,0xff,37};constexpr uint64_t contexts[]={0,0x111,0xeeee,UINT64_MAX};
+    Store(info.data(),0,keys64[rng()%3]);Store(info.data(),8,properties[rng()%3]);Store(info.data(),0x10,values[rng()%3]);
+    info[0x18]=kinds[rng()%3];info[0x20]=kinds[rng()%3];Store(info.data(),0x28,contexts[rng()%4]);
+    uint8_t* records[]={h.typedValues[rng()%8],h.typedEntries[rng()%2],h.typedRoot,h.eventValues[rng()%8],h.eventEntries[rng()%2],h.eventRoot};
+    constexpr unsigned sizes[]={24,40,48,24,40,48};const size_t size=sizes[mode];auto* work=info.data()+48-size;
+    const auto before=h;const auto beforeInfo=info;auto* want=native[mode](records[mode],work);const auto expected=h;const auto expectedInfo=info;
+    selected+=want!=nullptr;missed+=!want;fallbacks+=DefinedRegistrationDescriptor(work,size)!=DefinedRegistrationDescriptor(beforeInfo.data()+48-size,size);
+    contextHits+=Load<uint64_t>(expectedInfo.data(),0x28)!=0&&want!=nullptr;
+    h=before;info=beforeInfo;uint8_t* got=nullptr;
+    switch(mode) {
+      case 0:got=SelectAudioRegistrationValue(std::span<uint8_t,24>(records[mode],24),std::span<uint8_t,24>(work,24));break;
+      case 1:got=SelectAudioRegistrationEntry(std::span<uint8_t,32>(records[mode],32),std::span<uint8_t,40>(work,40));break;
+      case 2:got=SelectAudioTypedRegistration(std::span<uint8_t,48>(records[mode],48),info);break;
+      case 3:got=SelectAudioEventRegistrationValue(std::span<uint8_t,40>(records[mode],40),std::span<uint8_t,24>(work,24));break;
+      case 4:got=SelectAudioEventRegistrationEntry(std::span<uint8_t,40>(records[mode],40),std::span<uint8_t,40>(work,40));break;
+      case 5:got=SelectAudioEventRegistration(std::span<uint8_t,40>(records[mode],40),info);break;
+    }
+    check(got==want,n,"actual native selected row/index address");
+    check(DefinedRegistrationDescriptor(work,size)==DefinedRegistrationDescriptor(expectedInfo.data()+48-size,size),n,"defined descriptor fields (native stack padding unspecified)");
+    check(std::memcmp(&h,&expected,sizeof expected)==0,n,"whole tree/owner/guards");
+  }
+  check(selected&&missed&&fallbacks&&contextHits,cases,"coverage");
+  std::printf("registration-select:%u original six-selector roots/%zu selected/%zu missed/%zu fallbacks/%zu contextHits/%zu added checks/%zu mismatches\n",cases,selected,missed,fallbacks,contextHits,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
+size_t AudioRegistrationTreeLifetimes(ts::Oracle& o,size_t& totalChecks) {
+  //Original finalizer/drain/router/descriptor selection/reference/registry/source functions all remain intact.
+  const auto finish=o.fn<MSABI void(*)(uint8_t*)>(0x4e15b10);
+  auto& manager=o.exe.ref<const void*>(0xc2e9cd0);auto& registry=o.exe.ref<uint8_t*>(0xc2e9cc8);auto& source=o.exe.ref<uint8_t*>(0xc2e9c80);
+  std::array<void*,4> vtable{};vtable[0]=reinterpret_cast<void*>(&RegistrationDescriptor);vtable[3]=reinterpret_cast<void*>(&RegistrationRouterDestroy);
+  std::mt19937_64 rng(0x4e1b040);size_t checks=0,bad=0,descriptors=0,destroys=0,locks=0,signals=0,rowsRemoved=0,aliases=0;
+  const auto check=[&](bool good,unsigned n,const char* label) {++checks;if(!good&&bad++<12)std::printf("registration-tree-lifetime case%u %s differs\n",n,label);};
+  constexpr unsigned cases=30000;registrationRouterEnv.fullSelectors=true;
+  for(unsigned n=0;n<cases;++n) {
+    InitRegistrationSelectors(rng);auto& trees=registrationSelectorHeap;auto& heap=audioRegistrationRouterHeap;
+    auto* bytes=reinterpret_cast<uint8_t*>(&heap);for(size_t i=0;i<sizeof heap;++i)bytes[i]=uint8_t(rng());
+    const uint32_t id=uint32_t(rng());auto* reference=heap.reference;Store(reference,0,vtable.data());
+    for(auto& table:heap.typedBuckets)std::fill(std::begin(table),std::end(table),nullptr);std::fill(std::begin(heap.eventBuckets),std::end(heap.eventBuckets),nullptr);
+    for(unsigned type=0;type<3;++type) {
+      for(auto& actual:heap.managers) {Store(actual,type*24,heap.typedBuckets[type]+0);Store(actual,type*24+8,uint32_t(n%13?7:0));}
+      if(n%11)heap.typedBuckets[type][id%7]=heap.typedNodes[0];
+    }
+    const auto rows=[&](uint8_t* header,unsigned index) {Store(header,0,heap.rows[index][0]+0);Store(header,8,uint32_t(6));Store(header,0xc,uint32_t(6));};
+    for(unsigned i=0;i<8;++i) {rows(trees.owners[i]+8,i%4);rows(trees.contexts[i]+0x48,i%4);}
+    for(auto& table:heap.rows)for(unsigned i=0;i<6;++i)Store(table[i],0,n%9&&i%3==0?reference:heap.guard);
+    for(unsigned i=0;i<3;++i) {
+      auto* node=heap.typedNodes[i];Store(node,0,i<2?heap.typedNodes[i+1]:nullptr);Store(node,0xc,i==n%3?id:id+7*(i+1));
+      std::memcpy(node+0x30,trees.typedRoot,48);rows(node+0x60,0);
+      node=heap.eventNodes[i];Store(node,0,vtable.data());Store(node,8,i<2?heap.eventNodes[i+1]:nullptr);Store(node,0x10,i==n%3?id:id+7*(i+1));
+      Store(node,0x14,uint32_t(n%3?0:rng()%4));rows(node+0x18,2);std::memcpy(node+0x58,trees.eventRoot,40);
+    }
+    if(n%11)heap.eventBuckets[id%7]=heap.eventNodes[0];
+    for(auto& actual:heap.registries) {
+      Store(actual,0x268,n%3?uint32_t(rng()%5):uint32_t(-1));Store(actual,0x298,int32_t(rng()%3)-1);
+      Store(actual,0x2a0,heap.event+0);Store(actual,0x2a8,heap.eventBuckets+0);Store(actual,0x2b0,uint32_t(n%13?7:0));
+    }
+    Store(heap.sources[0],0x10,static_cast<uint8_t*>(nullptr));
+    for(unsigned i=0;i<6;++i)heap.observers[i]=(rng()&0xffffff0000000000ull)|(uint64_t(i%5)<<32)|id;
+    Store(reference,0x38,heap.observers+0);Store(reference,0x40,uint32_t(rng()%7));
+    constexpr uint64_t keys64[]={0,0xabc,UINT64_MAX},contexts[]={0,0x111,0xeeee,UINT64_MAX};
+    constexpr uint32_t properties[]={0,0x123,0xffffffff},values[]={0,0x456,0xffffffff};constexpr uint8_t kinds[]={4,0xff,37};
+    Store(heap.descriptor,0,keys64[rng()%3]);Store(heap.descriptor,8,properties[rng()%3]);Store(heap.descriptor,0x10,values[rng()%3]);
+    heap.descriptor[0x18]=kinds[rng()%3];heap.descriptor[0x20]=kinds[rng()%3];Store(heap.descriptor,0x28,contexts[rng()%4]);
+    registrationRouterEnv.alias=n%17==0;aliases+=registrationRouterEnv.alias;
+    if(registrationRouterEnv.alias)std::memcpy(reference+0x78,heap.descriptor,48);
+    registrationRouterEnv.mutation=uint32_t(rng())&511;registrationRouterEnv.retry=n%7==0;
+    manager=heap.managers[0];registry=heap.registries[0];source=heap.sources[0];const auto before=heap;const auto beforeTrees=trees;
+    const auto clear=[&] {registrationRouterEnv.calls.clear();registrationRouterEnv.enters=0;registrationRouterEnv.badBoundary=0;};
+    clear();finish(reference);const auto expected=heap;const auto expectedTrees=trees;const auto calls=registrationRouterEnv.calls;
+    const auto nativeBad=registrationRouterEnv.badBoundary;const auto wantManager=manager;auto* wantRegistry=registry;auto* wantSource=source;
+    for(const auto& call:calls) {descriptors+=call[0]==0;destroys+=call[0]==6;locks+=call[0]==3;signals+=call[0]==5;}
+    for(unsigned i=0;i<8;++i)rowsRemoved+=Load<uint32_t>(expectedTrees.owners[i]+8,8)<6||Load<uint32_t>(expectedTrees.contexts[i]+0x48,8)<6;
+    heap=before;trees=beforeTrees;manager=heap.managers[0];registry=heap.registries[0];source=heap.sources[0];clear();
+    FinishAudioRegistrations(std::span<uint8_t,0xc4>(reference,0xc4),manager,registrationRouterEnv);
+    check(std::memcmp(&heap,&expected,sizeof expected)==0&&std::memcmp(&trees,&expectedTrees,sizeof expectedTrees)==0,n,"whole native manager/registry/tree/reference/row/guards");
+    check(manager==wantManager&&registry==wantRegistry&&source==wantSource,n,"actual globals after native callbacks");
+    check(calls==registrationRouterEnv.calls,n,"actual descriptor/lock/signal/destruction full state/order snapshots");
+    check(!nativeBad&&!registrationRouterEnv.badBoundary,n,"required metadata/OS/heap/vtable bindings");
+  }
+  registrationRouterEnv.fullSelectors=false;
+  check(descriptors&&destroys&&locks&&signals&&rowsRemoved&&aliases,cases,"coverage");
+  std::printf("registration-tree-lifetime:%u original finalizer-to-native-selector roots/%zu descriptors/%zu destroys/%zu locks/%zu signals/%zu rowsremoved/%zu aliases/%zu added checks/%zu mismatches\n",cases,descriptors,destroys,locks,signals,rowsRemoved,aliases,checks,bad);
   totalChecks+=checks;return bad;
 }
 
@@ -4085,6 +4238,8 @@ int main() {
   bad+=SubscriptionTrees(o,checks);
   bad+=AudioRegistrations(o,checks);
   bad+=AudioRegistrationRouting(o,checks);
+  bad+=AudioRegistrationSelectors(o,checks);
+  bad+=AudioRegistrationTreeLifetimes(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }
