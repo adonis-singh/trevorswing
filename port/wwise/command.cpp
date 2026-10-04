@@ -219,6 +219,53 @@ void DiscardAudioCommands(AudioCommandQueue& queue,AudioCommandDrainEnv& env) {
     read.store(next>=reinterpret_cast<uintptr_t>(queue.end)?queue.begin:reinterpret_cast<uint8_t*>(next),std::memory_order_release);
   }
 }
+bool ConsumeAudioCommands(AudioCommandConsumerContext& context,uint8_t halfBuffer,uint8_t& notification,AudioCommandExecutionEnv& env) {
+  notification=0;auto& queue=context.queue;
+  auto read=std::atomic_ref<uint8_t*>(queue.read);
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+  uint32_t available=uint32_t(reinterpret_cast<uintptr_t>(std::atomic_ref<uint8_t*>(queue.write).load(std::memory_order_acquire)))-
+    uint32_t(reinterpret_cast<uintptr_t>(read.load(std::memory_order_acquire)));
+  if(std::bit_cast<int32_t>(available)<0)available+=queue.capacity;
+  if(!available)return false;
+  if(halfBuffer) {if(available<=queue.capacity/2u)return false;}
+  else if(!std::atomic_ref<uint32_t>(queue.frameMarkers).load(std::memory_order_acquire))return false;
+  const uint32_t budget=available/2u;uint32_t processed=0;bool stop=false;
+  for(;;) {
+    auto* record=read.load(std::memory_order_acquire);const uint16_t bytes=Get<uint16_t>(record,0);
+    const auto advance=[&](uint32_t amount) {
+      const auto next=reinterpret_cast<uintptr_t>(read.load(std::memory_order_acquire))+amount;
+      read.store(next>=reinterpret_cast<uintptr_t>(queue.end)?queue.begin:reinterpret_cast<uint8_t*>(next),std::memory_order_release);
+    };
+    if(reinterpret_cast<uintptr_t>(record)+4>reinterpret_cast<uintptr_t>(queue.end)) {advance((queue.capacity+3u)&~3u);continue;}
+    const uint16_t kind=Get<uint16_t>(record,2);
+    switch(kind) {
+      case 0: {
+        auto markers=std::atomic_ref<uint32_t>(queue.frameMarkers);
+        if(!markers.load(std::memory_order_acquire))return true; //native stop before advancing/counting this record
+        stop=markers.fetch_sub(1,std::memory_order_seq_cst)==1;break;
+      }
+      case 4:case 9:case 15:case 50:case 51:case 63:case 64:break; //actual two-level table no-op targets
+      case 30:env.ResetOutput(Get<uint8_t*>(record,4),1);break;
+      case 31:
+        if(env.ConfigureOutput(record+4,Get<uint8_t*>(record,0x14))==1)env.Counter(queue.countera0);
+        notification=1;break;
+      case 65: {
+        bool changed=false;
+        for(size_t at=4;at<0x18;at+=4)changed|=Get<uint32_t>(record,at)!=Get<uint32_t>(context.listenerCache.data(),at);
+        if(changed) {
+          for(size_t at=4;at<0x18;at+=4)Put(context.listenerCache,at,Get<uint32_t>(record,at));
+          context.listenerCache[0]=1;
+        }
+        Put(context.listenerCache,0x18,Get<uint32_t>(record,0x18));break;
+      }
+      default:if(kind<=65)env.Execute(context,kind,record,bytes,notification);break;
+    }
+    advance((uint32_t(bytes)+3u)&~3u);
+    if(halfBuffer) {processed+=bytes;stop=stop||processed>=budget;}
+    ++context.processedCommands;
+    if(stop)return true;
+  }
+}
 uint8_t* TryReserveAudioCommand(AudioCommandRing& ring,uint32_t& bytes) {
   std::atomic_ref<int32_t> pending(ring.pendingWrites);
   pending.fetch_add(1,std::memory_order_seq_cst);

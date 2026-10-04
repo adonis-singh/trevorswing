@@ -2643,3 +2643,33 @@ prior command proof retained. Combined17,128,407checks0 each; observer-backend-
 {oracle,portable}. Prior3e47c3a9e Linux/Windows+audio6/6PASS90.52s.
 Actual source/metadata/registry startup/Actor/time/thread/normal consumer/
 positioned PCM still required; no audible Game or Feel claim.
+
+## 2026-10-04 18:28 normal audio consumer control boundary
+
+ConsumeAudioCommands ports4d82b80 control loop, inline marker0/output30,31/
+listenercache65 and actual no-op table cases4/9/15/50/51/63/64 plus unknown>65.
+Other authored execution is mandatory AudioCommandExecutionEnv::Execute, never
+discarded/defaulted. Actual queue/countc2eaa58/listenercachec2ea1dc borrowed.
+Signed low32 available-byte gates/half threshold, cached unrounded-header byte
+budget, live read/end/begin after services, truncated wrap/roundcapacity,
+markerzero stop BEFORE advance/count, sticky cache-change+currentword preserved.
+This is a checked control boundary, not complete command execution or PCM.
+
+Intact original normal root100k/400001 new0 each nativeportable:67204 entered/
+32796 skipped/38602 wrapping/51876 markerchanges/15466 output configurations/
+5105 actualclock callbacks/15596 resets/16084 output aliases/27043 cachechanges/
+37904 markerstops. Whole queue/ring/out/cache/globalcount/guards and service
+arguments/order/snapshots exact; all prior17,128,407 checks retained. Combined
+17,528,408checks0 each; command-consumer-control-{oracle,portable}.
+
+First abort was an older Reserve fixture Consume mock still patched at original
+root. Saved original head before old patch/restored for new test; production and
+new100k inputs unchanged. Both failedlogs and core/stack retained in
+command-consumer-control-*-first-failed.log and command-consumer-control-crash.log.
+Prior e0810ad4f Linux/Windows+audio6/6PASS93.62s.
+
+User18:25 delivery priority received: preserve checked work, pause next parameter
+helper port, coordinate concrete playable/host integration contract with lead.
+Game inspection shows GTA ambient event CSV only, no MSM2 hero audio sink; actual
+Actor/source identity/time/banks/registry/thread/full execution/positioned PCM
+remain required. No live/audible/Feel claim or Phase1 helper expansion.

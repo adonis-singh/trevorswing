@@ -1820,6 +1820,10 @@ Original observer/leaf/outer/lower/query/finalizer/drain/router/source all intac
 
 AudioPlayingObserverBackend composes checked trees/cache/finalizer with mandatory actual vtable/heap/manager/drain/lock/vf3 providers. Nativeportable20k intact typed observer roots/80001 new0 each,3020 last-row releases/3682 unregisters/415342 storage relocations. Existing40k full event chain unchanged and now uses backend; whole-state/order exact. Commands17,128,407/0. Prior3e47c3a9e Linux/Windows+audio6/6PASS90.52s. Logs data/scratch/character-audio/observer-backend-*. Actual startup/Actor/thread/consumer/positioned PCM open.
 
+## 2026-10-04 18:28 (character-audio) Native normal audio consumer control boundary
+
+Original4d82b80 control/inline cases100k/400001 new0 each nativeportable,38602 wrapping/51876 markerchanges/15466 configurations/5105 clocks/16084 aliases. Whole queue/cache/count/order exact; other authored execution remains mandatory. Commands17,528,408/0. Older Reserve fixture mock was restored to original head; first failed logs/core retained. Prior e0810ad4f Linux/Windows+audio6/6PASS93.62s. Logs data/scratch/character-audio/command-consumer-control-*. User delivery priority received; next helper expansion paused for live audio contract. Actual Actor/thread/full consumer/positioned PCM open.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

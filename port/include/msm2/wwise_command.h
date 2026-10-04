@@ -87,6 +87,22 @@ struct AudioCommandDrainEnv : AudioCommandResourceEnv {
 //4d85670: discard queued records during teardown, releasing their ownership; distinct from normal command execution.
 //The caller supplies an initialized, published queue with quiesced producers, as the native parent does.
 void DiscardAudioCommands(AudioCommandQueue&,AudioCommandDrainEnv&);
+struct AudioCommandConsumerContext {
+  AudioCommandQueue& queue;
+  uint32_t& processedCommands; //actualc2eaa58 wrapping per-record count
+  std::span<uint8_t,0x1c> listenerCache; //actualc2ea1dc changed byte, five words+4, current word+18
+};
+struct AudioCommandExecutionEnv {
+  virtual void ResetOutput(uint8_t* object,uint8_t flag)=0; //required4dcfa60, kind30
+  virtual uint32_t ConfigureOutput(uint8_t* descriptor,uint8_t* target)=0; //required4dcfba0, kind31
+  virtual void Counter(int64_t&)=0; //actual QueryPerformanceCounter, return ignored
+  //Other authored0..65 cases require their actual execution backend; no discard/no-op fallback.
+  virtual void Execute(AudioCommandConsumerContext&,uint16_t kind,uint8_t* record,uint16_t bytes,uint8_t& notification)=0;
+  virtual ~AudioCommandExecutionEnv()=default;
+};
+//4d82b80 control loop +inline kinds0/30/31/65 and native no-op table cases. Other execution remains required.
+//Borrowed initialized queue/cache/global count; producers and storage lifetime belong to caller.
+bool ConsumeAudioCommands(AudioCommandConsumerContext&,uint8_t halfBuffer,uint8_t& notification,AudioCommandExecutionEnv&);
 //4d85d50: rounds the requested size, reserves with native four-byte guard and wrap marker63.
 //Success retains one pending writer for the caller to publish; failure rolls it back. No wait/drain substitute.
 uint8_t* TryReserveAudioCommand(AudioCommandRing&,uint32_t& bytes);

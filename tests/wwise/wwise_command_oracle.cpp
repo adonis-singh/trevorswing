@@ -3652,6 +3652,94 @@ size_t EventObserverSubscriptionLifetimes(ts::Oracle& o,size_t& totalChecks) {
   totalChecks+=checks;return bad;
 }
 
+
+std::array<uint8_t,12> commandConsumerOriginal;
+struct alignas(16) CommandConsumerHeap {
+  AudioCommandQueue queue;uint8_t storage[544],object[32],target[32],notification,guard[15];
+} commandConsumerHeap;
+struct CommandConsumerEnv : AudioCommandExecutionEnv {
+  uint8_t* cache=nullptr;uint32_t* processed=nullptr;uint32_t mutation=0,status=0;size_t badBoundary=0;
+  std::vector<std::array<uint64_t,5>> calls;
+  void Log(uint32_t kind,const void* object,uint64_t value=0) {
+    calls.push_back({kind,uint64_t(object),value,Hash({reinterpret_cast<const uint8_t*>(&commandConsumerHeap),sizeof commandConsumerHeap}),
+      Hash({cache,0x1c})^uint64_t(*processed)});
+  }
+  void Change() {
+    auto& h=commandConsumerHeap;
+    if(mutation&1)h.queue.frameMarkers=0;
+    if(mutation&2)cache[0]^=0x49;
+    if(mutation&4)*processed+=0x317u;
+    if(mutation&8)h.queue.begin=h.storage+32;
+    if(mutation&16)h.queue.read+=32;
+  }
+  void ResetOutput(uint8_t* object,uint8_t flag) override {
+    badBoundary+=object!=commandConsumerHeap.object||flag!=1;Log(0,object,flag);
+    commandConsumerHeap.object[7]^=0x31;Change();
+  }
+  uint32_t ConfigureOutput(uint8_t* descriptor,uint8_t* target) override {
+    badBoundary+=target!=commandConsumerHeap.target||descriptor<commandConsumerHeap.storage+4||descriptor>=commandConsumerHeap.storage+512;
+    Log(1,descriptor,uint64_t(target));descriptor[0xc]^=0x83;Change();return status;
+  }
+  void Counter(int64_t& value) override {
+    badBoundary+=&value!=&commandConsumerHeap.queue.countera0;Log(2,&value);value=std::bit_cast<int64_t>(uint64_t(value)^0x34121572983764ull);
+  }
+  void Execute(AudioCommandConsumerContext&,uint16_t kind,uint8_t*,uint16_t,uint8_t&) override {
+    ++badBoundary;std::printf("unbound normal command kind%u\n",kind);std::abort(); //required backend, never a discard path
+  }
+} commandConsumerEnv;
+MSABI void ConsumerResetOutput(uint8_t* object,uint8_t flag) {commandConsumerEnv.ResetOutput(object,flag);}
+MSABI uint32_t ConsumerConfigureOutput(uint8_t* descriptor,uint8_t* target) {return commandConsumerEnv.ConfigureOutput(descriptor,target);}
+MSABI uint32_t ConsumerClock(int64_t* value) {commandConsumerEnv.Counter(*value);return 1;}
+size_t CommandConsumerControl(ts::Oracle& o,size_t& totalChecks) {
+  //Intact normal4d82b80 switch/loop. Only required output/reset/clock primitives controlled.
+  o.exe.ref<std::array<uint8_t,12>>(0x4d82b80)=commandConsumerOriginal;
+  o.exe.patch_jump(0x4dcfa60,reinterpret_cast<const void*>(&ConsumerResetOutput));
+  o.exe.patch_jump(0x4dcfba0,reinterpret_cast<const void*>(&ConsumerConfigureOutput));
+  o.exe.set_import("kernel32.dll!QueryPerformanceCounter",reinterpret_cast<const void*>(&ConsumerClock));
+  const auto native=o.fn<MSABI bool(*)(AudioCommandQueue*,uint8_t,uint8_t*)>(0x4d82b80);
+  auto cache=std::span<uint8_t,0x1c>(reinterpret_cast<uint8_t*>(o.exe.base+0xc2ea1dc),0x1c);auto& count=o.exe.ref<uint32_t>(0xc2eaa58);
+  commandConsumerEnv.cache=cache.data();commandConsumerEnv.processed=&count;
+  std::mt19937_64 rng(0x4d82b80);size_t checks=0,bad=0,entered=0,skipped=0,wrapped=0,markers=0,configured=0,clocks=0,resets=0,aliases=0,cacheChanges=0,stoppedBeforeMarker=0;
+  const auto check=[&](bool good,unsigned n,const char* label) {++checks;if(!good&&bad++<12)std::printf("normal-command-control case%u %s differs\n",n,label);};
+  constexpr unsigned cases=100000;
+  for(unsigned n=0;n<cases;++n) {
+    auto& h=commandConsumerHeap;auto* bytes=reinterpret_cast<uint8_t*>(&h);for(size_t i=0;i<sizeof h;++i)bytes[i]=uint8_t(rng());
+    for(auto& byte:cache)byte=uint8_t(rng());count=uint32_t(rng());
+    constexpr uint16_t kinds[]={4,9,15,30,31,50,51,63,64,65,66,0xffff};
+    for(unsigned i=0;i<16;++i) {
+      auto* record=h.storage+i*32;Store(record,0,uint16_t(29+rng()%4));uint16_t kind=kinds[rng()%std::size(kinds)];
+      if(i==3||i==14||i==15)kind=0;Store(record,2,kind);
+      if(kind==30)Store(record,4,h.object+0);else if(kind==31)Store(record,0x14,h.target+0);
+    }
+    h.queue.begin=h.storage;h.queue.end=h.storage+512;h.queue.capacity=512;
+    const unsigned shape=n%5;
+    h.queue.read=h.storage+(shape==1?448:shape==2?510:0);
+    h.queue.write=shape==3?h.queue.read:h.storage+(shape==4?128:320);
+    h.queue.frameMarkers=n%4==0?0:n%7==0?2:1;
+    const uint8_t half=uint8_t(n%2?0:1+(rng()%255));
+    auto* notification=n%11==0?cache.data():n%13==0?reinterpret_cast<uint8_t*>(&h.queue.frameMarkers):&h.notification;aliases+=notification!=&h.notification;
+    //Each callback may change live read/begin, marker count, listener cache or wrapped process counter.
+    commandConsumerEnv.mutation=uint32_t(rng())&31;commandConsumerEnv.status=n%3?uint32_t(rng()):1;
+    if(n%17==0) {std::memcpy(cache.data()+4,h.storage+4,24);h.storage[2]=65;h.storage[3]=0;}
+    const auto before=h;const std::array<uint8_t,0x1c> beforeCache=o.exe.ref<std::array<uint8_t,0x1c>>(0xc2ea1dc);const auto beforeCount=count;
+    const auto clear=[&] {commandConsumerEnv.calls.clear();commandConsumerEnv.badBoundary=0;};
+    clear();const bool want=native(&h.queue,half,notification);const auto after=h;
+    const auto afterCache=o.exe.ref<std::array<uint8_t,0x1c>>(0xc2ea1dc);const auto afterCount=count;const auto calls=commandConsumerEnv.calls;const auto nativeBad=commandConsumerEnv.badBoundary;
+    entered+=want;skipped+=!want;wrapped+=want&&(shape==1||shape==2);cacheChanges+=afterCache!=beforeCache;
+    markers+=want&&h.queue.frameMarkers!=before.queue.frameMarkers;stoppedBeforeMarker+=want&&h.queue.read&&Load<uint16_t>(h.queue.read,2)==0;
+    for(const auto& call:calls) {resets+=call[0]==0;configured+=call[0]==1;clocks+=call[0]==2;}
+    h=before;o.exe.ref<std::array<uint8_t,0x1c>>(0xc2ea1dc)=beforeCache;count=beforeCount;clear();
+    AudioCommandConsumerContext context{h.queue,count,cache};const bool got=ConsumeAudioCommands(context,half,*notification,commandConsumerEnv);
+    check(want==got,n,"native entry/half-buffer/marker result");
+    check(std::memcmp(&h,&after,sizeof h)==0&&o.exe.ref<std::array<uint8_t,0x1c>>(0xc2ea1dc)==afterCache&&count==afterCount,n,"whole queue/storage/notification/cache/processed-count/guards");
+    check(calls==commandConsumerEnv.calls,n,"actual output/reset/clock arguments/order/whole-state snapshots");
+    check(!nativeBad&&!commandConsumerEnv.badBoundary,n,"required execution/output/clock boundaries");
+  }
+  check(entered&&skipped&&wrapped&&markers&&configured&&clocks&&resets&&aliases&&cacheChanges&&stoppedBeforeMarker,cases,"coverage");
+  std::printf("normal-command-control:%u intact roots/%zu entered/%zu skipped/%zu wrapping/%zu markerchanges/%zu configurations/%zu clocks/%zu resets/%zu aliases/%zu cachechanges/%zu markerstops/%zu added checks/%zu mismatches\n",cases,entered,skipped,wrapped,markers,configured,clocks,resets,aliases,cacheChanges,stoppedBeforeMarker,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
 struct CallbackHeap {
   std::array<uint64_t,1024> bitmap;
   msm2::audio::SourceInstanceRecord instance;
@@ -3857,6 +3945,7 @@ int main() {
   o.exe.set_import("kernel32.dll!EnterCriticalSection",(const void*)&Enter);
   o.exe.set_import("kernel32.dll!LeaveCriticalSection",(const void*)&Leave);
   o.exe.patch_jump(0x4d7ed90,(const void*)&Wait);
+  commandConsumerOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4d82b80);
   o.exe.patch_jump(0x4d82b80,(const void*)&Consume);
   const auto reserve=o.fn<MSABI uint8_t* (*)(void*,uint16_t,uint32_t)>(0x4d85e40);
   ringEnv.nativeQueue=env.queues[0].data();ringEnv.bytes=ringBytes;
@@ -4481,6 +4570,7 @@ int main() {
   bad+=EventSubscriptionBranches(o,checks);
   bad+=EventSubscriptionBranches(o,checks,true);
   bad+=EventObserverSubscriptionLifetimes(o,checks);
+  bad+=CommandConsumerControl(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }
