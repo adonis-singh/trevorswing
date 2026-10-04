@@ -1989,3 +1989,43 @@ binding-refresh/defaults-{headcheck,shared-test,portable}.log. No owned Graph
 binding adapter/live graph refresh/whole-graph or Feel claim. Complete insertion
 28cff60 source includes actual actor-clock aging and initial-clock flag1 gate;
 those services still need an adapter rather than an ordinary Request substitution.
+
+### 2026-10-04 08:00 — Complete native insertion and canonical actor clock
+
+InsertNativeInstance ports all chunks of28cff60. Native request options, sorted
+six-handle slots, unordered lowest-weight eviction, current-handle tables,
+registration errors, new-slot cleanup, sync selection and callback rereads retain
+the original order. Its result handle is distinct from its return value (whether
+it allocated a slot). Binding refresh uses request flag1, which skips initial
+Prepare/Clock; ordinary requests still require both. No Request substitution.
+
+The oracle compares20k original callers against the port:14703 successful
+handles,1429 full slots,1690 returned slots and8402 initial clocks. Another5k
+retained binding calls compose the complete original insertion,6494 registrations
+and0 initial clocks. Registry/Ready/allocation/admission/blend aging/initial-pose
+services remain controlled; their live providers are required.
+
+actor::Time ports28a5340 as (actualClock-actor98)*widenedFloat(actor90)+actorA0,
+using ordered double SIMD. The temporary animation helper was removed after lead's
+07:38 transfer ACK. Existing actor::Lookup28a8970 remains the sole handle lookup;
+the insertion oracle executes its unmodified original body against the canonical
+port with actual generation/index/table semantics.100k raw time fixtures across
+four FTZ/DAZ modes add200k result/read-only comparisons0. Sharede680697c0
+Linux/all-targets+Windows plugin PASS; actor pool/storage and graph query/blend/
+binding5/5PASS33.29s. Native and portable binding total1185013 checks0.
+
+Insertion defaults additionally port slot return28d20a0, transition lookup28d7da0
+with the original308def0 unsigned midpoint search, and active-loop query28d1d20.
+Slot return writes the free/live links, presence mask, last-slot graph flag,
+layer-index ff and current-handle80000001. AllActiveLooping requires at least one
+active instance and every active instance's loop flag. It holds each count across
+registry callbacks and reads live next links.20k slot returns,30k transition
+queries (duplicate/unsigned keys),20k callback-mutating loop queries add170k whole
+state/order/no-write checks0, composed into the full insertion parent.
+
+Shared1c899b533 Linux/all-targets+Windows plugin PASS; graph/actor5/5PASS34.26s.
+Native and portable binding oracle each1355013 checks0 on that exact published source. Evidence binding-refresh/{canonical-actor,insertion-defaults}-*.log and
+retained-snapshots/{binding-insert,actor-time,insertion-services,insertion-queries}.asm.
+Actual actor pool/global clock/registry/Ready/blend aging/initial-pose providers and
+owned Graph adapter remain open; the three captured binding-stage input gaps stay
+explicit failed coverage. No live graph, whole-graph verification or Feel claim.
