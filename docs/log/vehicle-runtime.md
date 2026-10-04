@@ -1528,3 +1528,28 @@ Logs data/scratch/vehicle-runtime/driving/construction/eligibility/{source.txt,
 source.json,before-bodies.json,body-audit.json,body-diff.txt,dev-verdict.json,
 native.log,portable.log,old-*.log}. Actualnative providers/registry/TLS/vehicle/
 frame,seats/IK/Game andrecord4158 failures remainopen;no live/Feel claim.
+
+2026-10-04 12:18 — existing personality getter composition;query55 held regression failure
+
+Query55 published9bc2522d9f0c24594df6e26e824ef50781f798ea. Shared all16 modes
+51.2M/0+5 focused tests6.19s pass, but fullheld traffic22 ped_ai aborts at
+unbounde8de40,exit134. Existingcanonical body is available butnewrequiredservice
+route did not export/bind it;no fullshared55 claim. Preservefailure/core and
+traffic log ineligibility/shared. Requestednarrowfive existing DD helper aliases
+(e8de40,e89bb0,16d3980,16d3750,de87f0),allbodies unchanged/guarded edges explicit.
+Boot already contains1b60c10/1bb0;absentdf5670 remainsrequired,not synthesized.
+AwaitworldACKbefore shared edits;finalfull45 after correctedshared publication.
+
+Fixture-only --aa-personality usesexisting completeboot1b38870(7 instructions/
+34 bytes),notnewcode/export/provider. Originalnativegetter unpatched atstartup,
+cachedrole/gate anddirect getter;actualboot body reused. Explicit authored-model
+index0..7 andtyped8-row personality table strideb8/+7c. Eight rawbyte values
+0/1/2/7f/80/fe/ff/42 are allcovered;no boolean normalization. Nativeleaf expects
+valid model/table inputs,invalid indices/pointers not fabricated into a runtime.
+Onlytestoracle compiledagainst shared9bc libraries,two test build variants;
+production6sourceSHA unchanged,not independentportableproduction recompilation.
+Eachnewmode8.5M state/return/order0,100k directgetters800k0,zero controlled
+personality answers;old16 native modes51.2M0 retained. Mainfixturemodel expanded
+toactualindexoffset14a,oldRNGseeds/inputcases retained. Native metadata startup,
+CPed/frame/Game producers remain required. Evidence personality/{getter-body.json,
+production.sha256,production-check-final.log,native.log,portable.log,dev-verdict.json}.
