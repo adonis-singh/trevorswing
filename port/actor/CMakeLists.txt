@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE lifecycle.cpp storage.cpp)
+target_sources(msm2port PRIVATE lifecycle.cpp storage.cpp scene.cpp)

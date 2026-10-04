@@ -1,6 +1,7 @@
 // MSM2 actor0xc0 and EntityManager pool fields from28a48a0/28a5a40/2ce5240/2ce9260.
 #pragma once
 #include <cstdint>
+#include "msm2/math.h"
 
 namespace msm2::actor {
 struct Actor { alignas(16) uint8_t b[0xc0]; };
@@ -18,6 +19,13 @@ struct Services {
     virtual void DestroyActor(Actor& actor)=0;  //28a4ea0 actual components/asset/creation teardown
     virtual void ClearUidMap(void* map)=0;  //3096df0 on manager+79e8
 };
+struct SceneServices {
+    virtual ~SceneServices()=default;
+    virtual void* AllocateScene(uint32_t bytes,const char* purpose,uint32_t alignment)=0;  //2af3e10
+};
+void CopyScene(void* destination,const void* source,uint32_t bytes);  //2cf4380;clear copied+7c ownership bit
+void PlaceScene(void* destination,const Mat4& transform);  //28a8cf0;actual source matrix may alias destination
+void SetCreationTransform(Creation&,const Mat4&,SceneServices&);  //28a8c00;actual retained record+40 scene template
 Creation* BuildCreation(void* assetRecord, Creation* out);  //28a7060; final4bytes untouched
 void DestroyCreation(Creation& creation, Services& services);  //28a8a60, not asset release
 void RetainAsset(void* assetRecord);  //2960c60, actual record valid/refcount/flags
