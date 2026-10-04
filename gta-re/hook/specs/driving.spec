@@ -156,6 +156,9 @@ hook drv_ad_16d43c0 16d43c0
   # Native AD task+168 is its live network player (vehicle-runtime replay audit).
   pre np [rcx+0x168] 0x240
   pre ped [rcx+0x10] 0x1a00
+  # Native 16d4437/4449/4456 reads ped+50 -> child+48 -> flags+5c before AD updates.
+  pre ped50 [[rcx+0x10]+0x50] 0x100
+  pre child [[[rcx+0x10]+0x50]+0x48] 0x100
   pre timer img+0x2e97240 0x40
   pre vehicle [rcx+0x120] 0x2000
   pre xform [[rcx+0x120]+0x40] 0x40

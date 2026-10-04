@@ -1481,3 +1481,19 @@ The lead owns the reader guard and coverage classification. Existing complete57/
 2772 union conflict check passes with this added label. Evidence: scratch/testset-verify/
 launch-proc-crash/{gdb.log,reproduction.json,recorded-nesting.json,native-motion.asm,
 native-fly.asm}; debug unit finished successfully, original139 remains a failure.
+
+## 2026-10-04 03:18 — Preserve AD pre-update child inputs
+
+The vehicle owner's800 ADpre16d43c0 calls currently obtain ped+50's child+48
+from a late snapshot, where it is NULL; that snapshot is not a call-time input.
+Native16d4437/4449/4456 reads ped+50, child+48, then child flags+5c before AD
+updates. Existing player-filtered ADpre now captures PRE ped50 and child,256B
+each, with no other hook/filter/cap change. Native entry's RBX is task+10's ped;
+the original mapped instruction bytes independently confirm the pointer chain.
+
+The four existing selected GTA specs retain unique hook addresses and phase-label
+pairs. Diff/byte checks confirm only those two PRE ranges were added; NULL and
+unreadable children retain the recorder's absent-input behavior. Evidence:
+scratch/msm2-harness/ad-pre-child-spec-check.json. Completed vehicle/nightly
+captures remain frozen. These inputs are next-natural only; no retake or runtime
+implementation change, and the ongoing Run14 pin is untouched.
