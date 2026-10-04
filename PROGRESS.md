@@ -3896,6 +3896,13 @@ corrected by published lifter/shared SIMD. Only replay consumers bind
 vehicle; runtime fullCPU service remains required. Actual heap/world/
 NPC state/Game providers pending,no live/Feel. simulator-canonical-vehicle.
 
+2026-10-04 17:20 — physics-runtime singleton native initialization
+9a74fd4cf Linux/Windows+two new checksPASS1.49s; each8000 retained roots/
+8000 actual allocation calls/320000 whole CPU-stack-TLS-state-order0.
+Original parents/CRT intact,47 instructions/all26 prior helpers exact;
+backing inputs controlled,actual heap/resource/startup/Game required.
+Earlier40/full45+19lives retained separately. registry-startup-singletons.
+
 2026-10-04 16:35 — vehicle-runtime: canonical model lookup13662f0 and
 predicatesde87f0/df5670 publishedfdebee66b, shared37925a9b Linux/Windows+
 5/5PASS5.85s. New100k original roots/6.8M wholeCPU/stack/metadata0; all18

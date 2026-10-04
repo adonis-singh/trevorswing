@@ -2594,3 +2594,28 @@ Four source syntax checks/bodyaudit positive; newtwo sharedchecks next.
 Earlier40/full45 and full19 simulator proof retained separately. Actual
 allocator/resource/backing/startup/Game still required,no runtime/Feel.
 Evidence registry-startup-singletons/{plan,body-audit,syntax}.json/txt.
+
+
+### 2026-10-04 17:20 — singleton native initialization proof
+
+Shared9a74fd4cf1ba6767cdccd2b59a96a3563e1d6909 Linux/Windows build
+positive; two new native/portable startup checksPASS1.49s. Each8000
+retained roots/8000 allocator callbacks/320000 whole CPU-stack-TLS-state-
+order comparisons0. Original a76ed0/20e7970 and native UCRT untouched;
+declared guarded backing only controlled provider. All26 prior helper
+bodies exact,existing snapshots/RNG/fixtures unchanged. Prior bank40/
+full45held225engine0 plus lock-order2 and19lives6644/6644+14ragdoll
+proof preserved separately; no unrelated sweep repeated on this pin.
+APIs publish actual initialized tables/counts/backing references to World,
+whose final routes/resource parent remain owned there. Actual heap/backing/
+resource/startup/Game still required,no live or Feel claim. Evidence
+registry-startup-singletons/{complete,build,route-query,shared-boundaries,
+body-audit}.json and startup.log.
+
+Followup audit avoids existing boot duplicates:1fab840 is already the
+complete72-instruction pose updater; a9e060 and five similar240-instruction
+parents are conditional source destructors/free-list returns, not allocators.
+Their1faf9c0 child releases two source references before the base teardown.
+Complete source saved/read,existing boot bodies0unreached. No body/API
+implementation edits for this inventory; actual allocation/lifetime
+producer lineage needs explicit source audit before a standalone claim.
