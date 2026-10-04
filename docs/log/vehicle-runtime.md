@@ -525,3 +525,24 @@ The existing veh-traffic-1 car corpus does not prove articulated vehicle
 execution. A committed shared direct+boot integrator regression follows; native
 articulated inputs/seat/IK and actual world startup remain explicit gaps.
 Evidence control/native-physics/articulated-{compile.log,build.txt,lift.log}.
+
+## 2026-10-04 02:39 — required fragment placement services
+
+Inherited fragment placement now uses the existing mandatory TrafficServices
+for native stack probing, lock imports and the two .data placement callbacks.
+The callback slots are read as real function pointers, not mistaken for IAT
+slots. Serialized profiling/lock behavior remains only in the recording
+oracle's BoundsFixture. The borrowed GPU address provider now restores the
+previous provider on normal and exceptional exit. Regeneration also adopts
+the published lifter's actual NativeTebScope GS access; resource algorithms
+and observed trace union remain unchanged.
+
+The two owned units compile/link with one shared797775952 pin. The first
+original Sultan placement stops at1e7defa on unrecorded graphics-ring backing
+page7f23df1f2000 BEFORE translation, so no resource-placement PASS is claimed
+and the second fixture is not retried. The source dump includes MEM_PRIVATE
+and game MEM_IMAGE only; the missing page's original mapping type is unknown.
+No memory is fabricated to continue. Existing native GPU-address leaf still
+uses the installed d3d12core DLL at its recorded base. The preserved native
+stop log and disassembly are fragment/{dev-sultan.log,native-stop.asm}; source
+fixtures SHA is recorded. Runtime GPU storage/complete boot remains required.

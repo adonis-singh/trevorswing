@@ -6,6 +6,7 @@
 #include "tse/simd.h"
 #include "../src/core/lifted/teb.h"
 #include "tse/physics_bounds.h"
+#include "bounds_fixture.h"
 
 namespace {
 gd::run::GameMemory memory;
@@ -125,6 +126,15 @@ int main(int argc, char** argv) {
         // The original calls the mapped DLL; the translation hosts this renderer service on its recorded object.
         uint64_t gpuAddress(uint64_t buffer) const override { return word(reinterpret_cast<const uint8_t*>(buffer + 0x158)); }
     } buffers;
+    struct FragmentFixture final : tse::traffic::TrafficServices {
+        void call(LiftCpu& cpu,uint64_t target,bool import) final {
+            // The original's two placement profiling callbacks are controlled identically below.
+            if(!import && target==reinterpret_cast<uint64_t>(&gd::stub_void))return;
+            common.call(cpu,target,import);
+        }
+        BoundsFixture common;
+    } fixture;
+    tse::traffic::TrafficServiceScope services(fixture);
     memory.open(argv[1]);
     if (memory.image_base != imageBase) {
         std::fprintf(stderr, "fixture and dump image bases differ\n");

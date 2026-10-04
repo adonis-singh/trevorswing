@@ -11,8 +11,9 @@ struct FragmentBuffers {
 };
 
 // Map built by bounds::buildResourceMap from the .yft's raw RSC7 pages. Returns the placed root.
-// Caller owns the stack at entry rsp (at least 0x10000 below, 0x1000 above); useTls first.
-// The translated boot supplies GTA's physics/render managers through G(rva).
+// Caller owns the stack at entry rsp (at least 0x10000 below, 0x1000 above), actual TEB/TLS and
+// TrafficServiceScope. The translated boot supplies GTA's physics/render managers through G(rva).
+// The borrowed GPU provider is restored on normal and exceptional exits.
 uint64_t placeFragment(uint64_t rsp, uint64_t map, const FragmentBuffers& buffers);
 
 }  // namespace tse::veh
