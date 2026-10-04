@@ -200,6 +200,17 @@ target_compile_definitions(boot_input_classes_portable_test PRIVATE TSE_SIMD_POR
 target_link_libraries(boot_input_classes_portable_test PRIVATE tse_boot)
 add_test(NAME boot_input_classes_portable_test COMMAND boot_input_classes_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_input_atoms_test input_atoms.cpp)
+target_link_libraries(boot_input_atoms_test PRIVATE tse_boot)
+add_test(NAME boot_input_atoms_test COMMAND boot_input_atoms_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver
+  $ENV{HOME}/Games/prefixes/gta5/pfx/drive_c/windows/system32/l_intl.nls)
+add_executable(boot_input_atoms_portable_test input_atoms.cpp ../../engine/src/boot/input_atoms.cpp)
+target_compile_definitions(boot_input_atoms_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_input_atoms_portable_test PRIVATE tse_boot)
+add_test(NAME boot_input_atoms_portable_test COMMAND boot_input_atoms_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver
+  $ENV{HOME}/Games/prefixes/gta5/pfx/drive_c/windows/system32/l_intl.nls)
 add_executable(boot_input_temporary_file_test input_temporary_file.cpp)
 target_link_libraries(boot_input_temporary_file_test PRIVATE tse_boot tse_platform_file)
 add_test(NAME boot_input_temporary_file_test COMMAND boot_input_temporary_file_test
