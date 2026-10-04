@@ -387,12 +387,123 @@ MSABI void SourceGamesyncLog(const char*,const char* context,const char* group,c
   sourceGamesyncEnv.Diagnostic({msm2::audio::SourceGamesyncDiagnosticKind::SetState,true,0,
     sourceGamesyncEnv.group,sourceGamesyncEnv.value,group,value,context});
 }
+struct ExternalCookieHeap {
+  alignas(16) std::array<std::array<uint8_t,320>,10> memory;
+  alignas(16) std::array<std::array<uint8_t,32>,8> sources;
+  std::array<std::array<uint16_t,24>,8> names;
+  alignas(8) std::array<uint8_t,32> outputs;
+} externalHeap;
+struct ExternalCookieEnv : ExternalAudioCookieEnv {
+  uint8_t** cookie=nullptr;
+  uint32_t* flags=nullptr;
+  const uint8_t* sources=nullptr;
+  uint32_t count=0,failAt=0,allocations=0,mutation=0,status=1;
+  size_t badBoundary=0;
+  std::vector<std::array<uint64_t,9>> calls;
+  void Log(uint32_t kind,const uint8_t* object,uint32_t bytes) {
+    calls.push_back({kind,uint64_t(object),bytes,allocations,*flags,uint64_t(*cookie),
+                    Hash({reinterpret_cast<const uint8_t*>(&externalHeap),sizeof externalHeap}),mutation,status});
+  }
+  uint8_t* Allocate(uint32_t bytes) override {
+    if(allocations>=externalHeap.memory.size())std::abort();
+    auto* result=++allocations==failAt?nullptr:externalHeap.memory[allocations-1].data()+16;
+    Log(0,result,bytes);badBoundary+=bytes>288;
+    if((mutation&1) && allocations>1 && count) {
+      auto* source=const_cast<uint8_t*>(sources)+((allocations-2)%count)*32;
+      Store(source,8,externalHeap.names[(allocations+1)%8].data());
+    }
+    return result;
+  }
+  void Free(uint8_t* object) override {
+    Log(1,object,0);
+    if(mutation&2)Store(externalHeap.memory[0].data()+16,4,uint32_t(0));
+    if(mutation&4)Store(externalHeap.memory[0].data()+16,0,uint32_t(7));
+    if(object) object[0x3f]^=0x91; //retained allocator-owned bytes, no actual deallocation in fixture
+  }
+  uint32_t InspectMemory(const uint8_t* memory,uint32_t bytes) override {
+    Log(2,memory,bytes);badBoundary+=!memory || !bytes;
+    if(mutation&8)*flags^=0x39a12077;
+    return status;
+  }
+} externalEnv;
+MSABI uint8_t* ExternalAllocate(uint32_t pool,uint32_t bytes) {
+  externalEnv.badBoundary+=pool!=0;return externalEnv.Allocate(bytes);
+}
+MSABI void ExternalFree(uint32_t pool,uint8_t* object) {
+  externalEnv.badBoundary+=pool!=0;externalEnv.Free(object);
+}
+MSABI uint32_t ExternalInspect(const uint8_t* memory,uint32_t bytes,uint8_t* a,uint32_t zero,
+                              uint8_t* b,uint8_t* c,uint8_t* d,uint8_t* e,uint64_t f,uint64_t g,uint8_t h) {
+  externalEnv.badBoundary+=!a||!b||!c||!d||!e||zero||f||g||h;
+  return externalEnv.InspectMemory(memory,bytes);
+}
+size_t ExternalCookies(ts::Oracle& o,const std::array<uint8_t,16>& originalRelease,size_t& totalChecks) {
+  o.exe.patch_jump(0x4cec980,(const void*)&ExternalAllocate);o.exe.patch_jump(0x4cec920,(const void*)&ExternalFree);
+  o.exe.patch_jump(0x4daf740,(const void*)&ExternalInspect);
+  o.exe.ref<std::array<uint8_t,16>>(0x4d607f0)=originalRelease;
+  o.exe.set_import("vcruntime140.dll!memcpy",o.crt<const void*>("memcpy"));
+  const auto build=o.fn<MSABI uint32_t (*)(uint32_t,const uint8_t*,uint8_t**,uint32_t*)>(0x4d59710);
+  const auto release=o.fn<MSABI void (*)(uint8_t*)>(0x4d607f0);
+  std::mt19937 rng(0x4d59710);size_t checks=0,bad=0,built=0,failures=0,inspections=0,frees=0,aliases=0,lastOwners=0;
+  const auto check=[&](bool good,unsigned n,const char* label) {
+    ++checks;if(!good && bad++<12)std::printf("external case%u %s differs\n",n,label);
+  };
+  for(unsigned n=0;n<100000;++n) {
+    auto* bytes=reinterpret_cast<uint8_t*>(&externalHeap);for(size_t i=0;i<sizeof externalHeap;++i)bytes[i]=uint8_t(rng());
+    const uint32_t count=n%9;const bool alias=n%17==0;
+    const auto* sources=alias?externalHeap.memory[0].data()+24:externalHeap.sources[0].data();
+    for(size_t i=0;i<8;++i) {
+      externalHeap.names[i][rng()%23]=0;externalHeap.names[i][23]=0;
+      auto* row=const_cast<uint8_t*>(sources)+i*32;
+      Store(row,8,n%4==0?nullptr:n%4==1?externalHeap.names[i].data():static_cast<uint16_t*>(nullptr));
+      Store(row,16,n%4==2?externalHeap.names[(i+1)%8].data():static_cast<uint16_t*>(nullptr));
+      Store(row,24,uint32_t(rng()%3?1+rng()%128:0));
+    }
+    auto** cookie=reinterpret_cast<uint8_t**>(n%19==0?externalHeap.sources[0].data()+16:externalHeap.outputs.data()+8);
+    auto* flags=reinterpret_cast<uint32_t*>(n%13==0?externalHeap.sources[0].data():externalHeap.outputs.data()+20);
+    externalEnv.cookie=cookie;externalEnv.flags=flags;externalEnv.sources=sources;externalEnv.count=count;
+    externalEnv.failAt=n%5==0?1+rng()%9:0;externalEnv.mutation=rng()%16;externalEnv.status=uint32_t(int32_t(rng()%5)-1);
+    externalEnv.allocations=0;externalEnv.calls.clear();externalEnv.badBoundary=0;
+    const auto before=externalHeap;
+    const uint32_t expected=build(count,sources,cookie,flags);
+    const auto after=externalHeap;const auto expectedCalls=externalEnv.calls;const size_t nativeBad=externalEnv.badBoundary;
+    externalHeap=before;externalEnv.allocations=0;externalEnv.calls.clear();externalEnv.badBoundary=0;
+    const uint32_t actual=BuildExternalAudioCookie(count,{sources,size_t(count)*32},*cookie,*flags,externalEnv);
+    if(bad<4 && std::memcmp(&externalHeap,&after,sizeof externalHeap)) {
+      const auto* a=reinterpret_cast<const uint8_t*>(&externalHeap),*b=reinterpret_cast<const uint8_t*>(&after);unsigned shown=0;
+      for(size_t i=0;i<sizeof externalHeap && shown<6;++i)if(a[i]!=b[i]) { std::printf("  external+%zx native%02x port%02x\n",i,b[i],a[i]);++shown; }
+    }
+    check(actual==expected,n,"allocation/filename/memory status");
+    check(std::memcmp(&externalHeap,&after,sizeof externalHeap)==0,n,"whole cookie/source/name/output/guards");
+    check(externalEnv.calls==expectedCalls && nativeBad==0 && externalEnv.badBoundary==0,n,"ordered allocator/memory arguments");
+    built+=expected==1;failures+=expected!=1;aliases+=alias;
+    for(const auto& call:expectedCalls) {inspections+=call[0]==2;frees+=call[0]==1;}
+    //Independent retained release checks live count changes and every non-last-owner no-free edge.
+    auto* owned=externalHeap.memory[0].data()+16;const uint32_t references=rng()%5;
+    Store(owned,0,references);Store(owned,4,uint32_t(rng()%9));
+    for(size_t i=0;i<8;++i)Store(owned,0x10+i*32,n%3?externalHeap.memory[i+1].data()+16:static_cast<uint8_t*>(nullptr));
+    externalEnv.calls.clear();externalEnv.badBoundary=0;const auto releaseBefore=externalHeap;
+    release(owned);const auto releaseAfter=externalHeap;const auto releaseCalls=externalEnv.calls;const auto releaseBad=externalEnv.badBoundary;
+    externalHeap=releaseBefore;externalEnv.calls.clear();externalEnv.badBoundary=0;
+    ReleaseExternalAudioCookie(owned,externalEnv);
+    check(std::memcmp(&externalHeap,&releaseAfter,sizeof externalHeap)==0,n,"retained references/live count/release guards");
+    check(externalEnv.calls==releaseCalls,n,"ordered owned filename/cookie frees");
+    check(releaseBad==0 && externalEnv.badBoundary==0,n,"release actual allocator arguments");
+    lastOwners+=references==1;for(const auto& call:releaseCalls)frees+=call[0]==1;
+  }
+  check(built>50000 && failures>10000 && inspections>20000 && frees>30000 && aliases>5000 && lastOwners>10000,0,"external cookie branch coverage");
+  std::printf("external-cookies:100000 builds/100000 retained releases/%zu built/%zu failures/%zu memory inspections/%zu frees/%zu input aliases/%zu last owners/%zu added checks/%zu mismatches\n",
+              built,failures,inspections,frees,aliases,lastOwners,checks,bad);
+  totalChecks+=checks;
+  return bad;
+}
 }
 int main() {
   auto& o=ts::Oracle::get();env.oracle=&o;
   const auto originalReserve=o.exe.ref<std::array<uint8_t,16>>(0x4d85e40);
   const auto originalWait=o.exe.ref<std::array<uint8_t,16>>(0x4d7ed90);
   const auto originalDrain=o.exe.ref<std::array<uint8_t,16>>(0x4d85670);
+  const auto originalCookieRelease=o.exe.ref<std::array<uint8_t,16>>(0x4d607f0);
   o.exe.patch_jump(0x4d85e40,(const void*)&Reserve);
   const auto registerObject=o.fn<MSABI uint32_t (*)(uint64_t,const char*)>(0x4d60390);
   const auto unregisterObject=o.fn<MSABI uint32_t (*)(uint64_t)>(0x4d65e60);
@@ -1108,5 +1219,7 @@ int main() {
   simd::setcsr(0x1f80);
   std::printf("source-trigger:120000 retained calls/%zu posts/%zu diagnostics/%zu posts with bit20/%zu actual source keys/%zu aliases/%zu InitBank unavailable;480001 added checks/%zu combined checks/%zu mismatches\n",
     triggerPosts,triggerLogs,triggerNoBypass,triggerKeys,triggerAliases,triggerNoBank,checks,bad);
+  bad+=ExternalCookies(o,originalCookieRelease,checks);
+  std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

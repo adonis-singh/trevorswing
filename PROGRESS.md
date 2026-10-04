@@ -1393,6 +1393,16 @@ full post/consumer/positioned PCM startup still pending. Controlled-original
 proof only, no recorded-set/Feel claim. Logs scratch/character-audio/source-instance*.
 Triggere634e95c7 sharedsource+command2/2PASS16.99s;Linux/WindowsPASS.
 
+## 2026-10-04 05:46 (character-audio) External audio cookie lifecycle
+
+Complete4d59710/4d607f0 owned external source rows/UTF-16 filenames/failure
+cleanup ported in command files+existing oracle. Native+portable100k builds/
+100k retained releases600001 added checks0 each;5883 aliases/21567 failures/
+34377 memory inspections,combinedcommands7460007/0. Actual allocator/memory
+services required;post writer/consumer/positioned PCM remains open. Logs scratch/
+character-audio/external-cookie*. Source-instance97ae74522 Linux/Windows+
+sharedpool/release/actor3/3PASS6.46s; no runtime/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

@@ -1294,3 +1294,31 @@ not recorded-set verification, runtime audio consumer, positioned PCM or Feel.
 Trigger c4b464733 published e634e95c77359eef61c58cfda21937777dd280ce:
 Linux/Windows +sharedsound_source/wwise_command2/2PASS16.99s,
 shared-source-trigger.log. All development/shared jobs completed before queue.
+
+## 2026-10-04 05:46 — Owned external source cookie lifecycle
+
+Complete4d59710 allocation and4d607f0 release now port in existing command
+files and same command oracle. Borrowed32B external rows produce pool0-owned
+cookie (reference/count header8B); filenames are copied as native UTF-16 including
+terminator. First/second16B descriptor copies remain ordered, source filename is
+reread after allocation and actual output references may alias source fields.
+Filename allocation failure returns52; memory with zero bytes setsflags97/status31
+and reclaims only completed rows. Required actual4daf740 memory inspection
+returns!=1 setflags16 while creation continues. Auxiliary inspection outputs
+are ignored by the native caller. No filename/memory fallback is supplied.
+Release is native non-atomic decrement; non-last owners preserve storage, and
+last-owner frees reload count after each allocator callback. Full failure cleanup
+reuses the same release body. Allocator and memory service remain mandatory.
+
+Native+portable100k builds +100k retained releases add600001 full heap/guard/
+output/status/order/argument/coverage checks0 each:78433 builds,21567 failures,
+34377 memory inspections,75485 frees,5883 source/cookie aliases and20008 last
+owners. Original allocator parent/release execute intact with controlled actual
+pool0 allocator/memory boundaries and actual Wine CRT memcpy. Filename/flag/count/
+reference callback changes and output-source aliases are retained; all prior
+6860006 command checks0 unchanged,combined7460007/0. Logs external-cookie-
+{oracle,portable}.log. No normal consumer/real cookie allocator/PCM claim.
+
+Source instances ecef8510b published97ae745227123d170a369129e247a35b0997a4c7
+Linux/Windows +sharedsource_pool/source_release/actor_source3/3PASS6.46s,
+shared-source-instance.log. Prior queued status superseded.

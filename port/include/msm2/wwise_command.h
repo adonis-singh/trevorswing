@@ -115,4 +115,14 @@ uint32_t QueueAudioSwitch(AudioCommandState&,uint32_t group,uint32_t value,uint6
 uint32_t QueueResetRtpc(AudioCommandState&,uint32_t id,uint64_t key,uint32_t milliseconds,uint32_t curve,
                         uint8_t bypass,AudioCommandEnv&); //complete4d60c40, native kinds5/6
 uint32_t QueueAudioTrigger(AudioCommandState&,uint32_t id,uint64_t key,AudioCommandEnv&); //complete4d5e450, kind10
+
+struct ExternalAudioCookieEnv {
+  virtual uint8_t* Allocate(uint32_t bytes) = 0; //4cec980, pool0
+  virtual void Free(uint8_t*) = 0; //4cec920, pool0
+  virtual uint32_t InspectMemory(const uint8_t* memory,uint32_t bytes) = 0; //4daf740, actual memory service; auxiliary outputs ignored by caller
+};
+//4d59710:32B authored external-source rows, owned cookie+copied UTF-16 filenames. Actual allocator/memory services required.
+uint32_t BuildExternalAudioCookie(uint32_t count,std::span<const uint8_t> sources,uint8_t*& cookie,
+                                 uint32_t& flags,ExternalAudioCookieEnv&);
+void ReleaseExternalAudioCookie(uint8_t* cookie,ExternalAudioCookieEnv&); //4d607f0; reload live count after each free
 }  // namespace msm2::wwise

@@ -447,3 +447,13 @@ rollback is retained in guarded fixture, not normalized into a new state.
 Property bitmap count>64 is explicitly unsupported (inline380 word,388 actual
 object table). Actual pools/Actor/property/position services and full event-post,
 normal consumer/voice/thread startup remain open; no positioned Player claim.
+
+
+External source cookie4d59710/4d607f0 allocation/release now ported in command
+files: owned8B header+32B rows and copied UTF-16 filenames, memory inspection
+required. Native52allocation/31zero-size errors and flags97/16 retained. Last
+owner reloads live count between frees; creation failure releases only completed
+rows via same body. Native+portable100k builds/100k releases600001 addedchecks0
+perpath,5883 aliases/21567 failures;combinedcommands7460007/0. Full event-post
+4d5d620/4d5d700 registry/refcount/playing-ID/callback writer next; normal consumer
+and actual cookie/source/voice/thread startup remain open.

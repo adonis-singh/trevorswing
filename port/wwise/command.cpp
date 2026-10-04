@@ -277,4 +277,46 @@ uint32_t QueueAudioTrigger(AudioCommandState& state,uint32_t id,uint64_t key,Aud
   Put(record,4,key);Put(record,0x0c,id);
   Publish(state);return 1;
 }
+void ReleaseExternalAudioCookie(uint8_t* cookie,ExternalAudioCookieEnv& env) {
+  const uint32_t remaining=Get<uint32_t>(cookie,0)-1;
+  Put(std::span<uint8_t>(cookie,4),0,remaining);
+  if(remaining)return;
+  for(uint32_t index=0;index<Get<uint32_t>(cookie,4);++index) {
+    auto* filename=Get<uint8_t*>(cookie,0x10+size_t(index)*32);
+    if(filename)env.Free(filename);
+  }
+  env.Free(cookie);
+}
+uint32_t BuildExternalAudioCookie(uint32_t count,std::span<const uint8_t> sources,uint8_t*& cookie,
+                                 uint32_t& flags,ExternalAudioCookieEnv& env) {
+  if(uint64_t(count)*32>sources.size())throw std::invalid_argument("incomplete native external source rows");
+  flags=0;cookie=env.Allocate((count-1u)*32u+40u);
+  if(!cookie)return 52;
+  Put(std::span<uint8_t>(cookie,8),0,uint32_t(1));Put(std::span<uint8_t>(cookie,8),4,count);
+  for(uint32_t index=0;index<count;++index) {
+    const auto* source=sources.data()+size_t(index)*32;
+    auto* row=cookie+size_t(index)*32;
+    std::array<uint8_t,16> part;
+    std::memcpy(part.data(),source,16);std::memcpy(row+8,part.data(),16);
+    std::memcpy(part.data(),source+16,16);std::memcpy(row+24,part.data(),16);
+    const auto* filename=Get<const uint8_t*>(source,8);
+    uint32_t status=1;
+    if(filename) {
+      size_t length=0;while(Get<uint16_t>(filename,length*2))++length;
+      const uint32_t bytes=uint32_t(length*2+2);
+      auto* owned=env.Allocate(bytes);Put(std::span<uint8_t>(row,24),0x10,owned);
+      if(!owned)status=52;
+      else std::memcpy(owned,Get<const uint8_t*>(source,8),bytes);
+    } else if(const auto* memory=Get<const uint8_t*>(row,0x18)) {
+      const uint32_t bytes=Get<uint32_t>(row,0x20);
+      if(!bytes) {flags=97;status=31;}
+      else if(env.InspectMemory(memory,bytes)!=1)flags=16;
+    }
+    if(status!=1) {
+      Put(std::span<uint8_t>(cookie,8),4,index);
+      ReleaseExternalAudioCookie(cookie,env);cookie=nullptr;return status;
+    }
+  }
+  return 1;
+}
 }  // namespace msm2::wwise
