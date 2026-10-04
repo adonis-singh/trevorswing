@@ -65,7 +65,7 @@ int main() {
             else if(c%17==0) {bytes=uint64_t(0x80000008)*(stride+8);map=header.data();}
         } else if(family==1) {
             Write(map,c%11==0?nullptr:storage);Write(map+8,c%13==0?nullptr:memory.data()+8192);
-            Write<uint32_t>(map+0x10,c%9==0?0:1+uint32_t(Random()));
+            Write<uint32_t>(map+0x10,(c/3)%9==0?0:1+uint32_t(Random()));
             Write<uint32_t>(map+0x14,slots);Write<uint32_t>(map+0x20,uint32_t(stride));
             if(c%19==0) {Write<uint32_t>(map+0x14,8);Write<uint32_t>(map+0x20,0x40000001);}  //native32-bit byte multiplication wraps to8
             zeroGates+=Read<uint32_t>(map+0x10)==0;
@@ -91,7 +91,10 @@ int main() {
         }
         faults+=actualFault;failures+=family==0&&!actualResult;
     }
-    if(!aliases || !faults || !failures || !zeroGates)return 1;
+    if(!aliases || !faults || !failures || !zeroGates) {
+        std::printf("FAIL UID fixture coverage aliases%llu DIV%llu failedsetups%llu count0%llu\n",
+            (unsigned long long)aliases,(unsigned long long)faults,(unsigned long long)failures,(unsigned long long)zeroGates);return 1;
+    }
     std::printf("actor UID original: 60000 size/100000 retained setup-clear-marker roots/%llu whole-state-result-fault checks0;aliases%llu DIV%llu failedsetups%llu count0%llu\n",
         (unsigned long long)checks,(unsigned long long)aliases,(unsigned long long)faults,(unsigned long long)failures,(unsigned long long)zeroGates);
 }
