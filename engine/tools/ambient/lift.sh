@@ -116,20 +116,24 @@ loader=(--stack 0x40000 --call '6ebdb0=(void)0;' --call '101e00=g[0]=1;' --call 
         --call '10e60=__builtin_trap();' --call '101460=__builtin_trap();' --call 'a96610=__builtin_trap();'
         --icall '5122924=std::qsort(reinterpret_cast<void*>(g[1]),g[2],g[8],metadataRefOrder);')
 lift() { python3 engine/tools/lift.py "$@" --follow "${host[@]}"; }
+# The two query users share the wind tree's native2a9ab0 body, including replay context.
+weather=(--site '1fac5b3=hostSoundSetVariable(g[1],g[2],lane0(x[2]));' --call '4e95f0=(void)0;')
+for vt in 2618380 2713730 272d5f0; do weather+=(--global "$vt=reinterpret_cast<const uint64_t*>(G(0x$vt))"); done
+liftQueryUsers() {
+  lift 1df37d0 liftedEntityUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" --extern 2a9ab0 > engine/src/ambient/lifted/1df37d0.inc
+  lift a31ea0 liftedWeatherAudioUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" "${weather[@]}" --extern 2a9ab0 > engine/src/ambient/lifted/a31ea0.inc
+}
 if [ "${1:-}" = check ]; then lift "$2" x "$3" "${frame[@]}" --check | tail -40; exit; fi
+if [ "${1:-}" = buffered-flag ]; then liftQueryUsers; exit; fi
 lift 1df8970 liftedZoneUpdate 'rcx:ptr,rdx:u32,r8:ptr,r9:u32,s28:f32,s30:u64->void' "${frame[@]}" \
   > engine/src/ambient/lifted/1df8970.inc
-lift 1df37d0 liftedEntityUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" > engine/src/ambient/lifted/1df37d0.inc
+liftQueryUsers
 # the weather audio entity 0x3f58fe0: constructor 0xa31d00 (from the audio init 0xa51980), Init (vf 0x38, from
 # 0x958800) and update (vf 0x50). Its sound variable by name tail-calls the sound's vf 1; thunder shakes the pad
 # (0x4e95f0), which the engine does not have; the vtables the constructor stores are the game's addresses
-weather=(--site '1fac5b3=hostSoundSetVariable(g[1],g[2],lane0(x[2]));' --call '4e95f0=(void)0;')
-for vt in 2618380 2713730 272d5f0; do weather+=(--global "$vt=reinterpret_cast<const uint64_t*>(G(0x$vt))"); done
 lift a31d00 liftedWeatherAudioConstruct 'rcx:ptr->void' "${frame[@]}" "${weather[@]}" \
   > engine/src/ambient/lifted/a31d00.inc
 lift 958ee0 liftedWeatherAudioInit 'rcx:ptr->void' "${frame[@]}" "${weather[@]}" > engine/src/ambient/lifted/958ee0.inc
-lift a31ea0 liftedWeatherAudioUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" "${weather[@]}" \
-  > engine/src/ambient/lifted/a31ea0.inc
 lift 1e09d50 liftedStaticSetup '->void' "${setup[@]}" > engine/src/ambient/lifted/1e09d50.inc
 # ccca30 remains the single canonical body; its free call can carry full native registers.
 init=(--site 'ccca53=wr<uint64_t>(g[4]-8,G(0xccca58));hostListFree(c,g[4]-8);')

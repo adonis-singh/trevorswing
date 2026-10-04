@@ -16,6 +16,11 @@
 #include "tse/cache.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"
+#include "tse/wind.h"
+
+#ifdef TSE_LIFT_REPLAY
+namespace tse::wind { extern uint64_t liftImageBase; }
+#endif
 
 namespace tse::audio {
 
@@ -33,6 +38,18 @@ uint64_t liftImageBase = 0;
 uint64_t liftMap(uint64_t a, size_t n) { return ::liftMap(a, n); }
 void liftHostRange(const void* p, size_t n) { ::liftHostRange(p, n); }
 #endif
+
+// Canonical2a9ab0 lives in the wind tree; callers keep the native entry RSP/full CPU.
+extern "C" void lift_2a9ab0(LiftCpu& cpu) {
+#ifdef TSE_LIFT_REPLAY
+    struct Scope {
+        uint64_t prior;
+        ~Scope() { wind::liftImageBase = prior; }
+    } scope{wind::liftImageBase};
+    wind::liftImageBase = liftImageBase;
+#endif
+    wind::queryBufferedFlag({cpu.x, cpu.g});
+}
 
 uint64_t hostObject(uint64_t manager, uint64_t hash, uint64_t type) {
     if (manager == G(0x3fa0028)) {

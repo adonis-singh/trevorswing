@@ -829,3 +829,21 @@ factory stores 30d8/30f4; canonical intelligence constructors remain world-owned
 Native registry-start aa52f0 and full group preparation aa5a60 are being translated
 as the first dependency. Initial differential scope is ready groups/empty registry
 and retained counter wraparound; cold allocation/sort paths remain unchecked.
+
+2026-10-04 04:20: native startup registry aa52f0 and its complete aa5a60 preparation
+closure published cbda20e71. The canonical test compares 100,000 retained pairs /
+200,000 original registry calls / 500,000 guarded state checks, including 533,317
+prepared-group visits and 33,333 counter wrap edges. Both original enum sort roots
+abf290/abfde0 use the installed UCRT strcmp/memmove: 12,000 native roots / 36,000
+pointer-order, record and caller-frame checks. Six thousand cold/warm preparation
+pairs add 12,000 original roots / 36,000 group, member, allocation, TLS and frame
+checks. Existing18a0/16b0 dispatch remains real; only its vf8 allocation service is
+controlled, once per cold pair. Total224,000 original calls/572,000 checks/0.
+
+The first sorting fixture permitted equal names for distinct records, which the
+unmodified original rejects at abfc09. Unique generated identities fixed that
+fixture without changing the port; first native trap/GDB logs remain. Static
+registry cold-guard initialization, duplicate-name error behavior and actual
+runtime allocator construction are outside this result.3030 itself remains
+unwired, and its protected78e0 registration/core initialization ordering still
+requires translation. No boot-return, live-world or Feel claim.

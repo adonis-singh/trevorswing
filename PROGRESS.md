@@ -2038,6 +2038,18 @@ posted-key clock conversion remain unproved. Full boot has never returned.
 Evidence `data/scratch/engine-ambient/boot/window-clock-shared.log` and
 `boot-clock-shared.log`; no runtime or Feel acceptance claim.
 
+### 2026-10-04 04:20 — Native startup registry dependency (engine-ambient)
+
+Published cbda20e71 passes Linux/Windows builds and 224,000 original-code calls /
+572,000 state, ordering, TLS and caller-frame checks, zero differences. This covers
+100,000 retained registry-start pairs, both enum sorting routines, and 6,000 cold /
+warm group pairs through the existing native allocator dispatch. Only allocator
+vf8 is controlled. The original duplicate-name trap exposed invalid generated
+names; the fixture was corrected and its first trap/GDB logs retained. Registry
+static cold initialization remains unchecked. Complete3030 startup and factory
+stores remain unwired; boot has never returned. Evidence
+`data/scratch/engine-ambient/boot/startup-registry-cold-shared.log`.
+
 ## 2026-10-04 02:29 physics-runtime: public native state boundaries
 
 Shared1064f4be62137b7c057dcdffcce96dd723e9c9c3 public simulator fullCPU/

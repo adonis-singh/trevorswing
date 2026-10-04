@@ -12,6 +12,7 @@
 #include "tse/gta_image.h"
 #include "tse/simd.h"
 #include "tse/weather.h"
+#include "tse/ambient_audio.h"
 
 namespace tse::wind {
 
@@ -46,6 +47,15 @@ void windInit(ambient::Weather& w) {
 void windUpdate(ambient::Weather& w) {
     liftHostTeb();
     f12d1690::liftedWindUpdate(w.windField, w.windSpeed);
+}
+
+void queryBufferedFlag(audio::AmbientRegisters registers) {
+    f12d1690::Cpu cpu;
+    std::memcpy(cpu.x, registers.x, sizeof cpu.x);
+    std::memcpy(cpu.g, registers.g, sizeof cpu.g);
+    f12d1690::f2a9ab0(cpu);
+    std::memcpy(registers.x, cpu.x, sizeof cpu.x);
+    std::memcpy(registers.g, cpu.g, sizeof cpu.g);
 }
 
 }  // namespace tse::wind

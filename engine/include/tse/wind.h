@@ -8,6 +8,7 @@
 namespace tse::ambient {
 struct Weather;
 }
+namespace tse::audio { struct AmbientRegisters; }
 
 namespace tse::wind {
 
@@ -28,5 +29,9 @@ extern WindHost* gWindHost;
 void windInit(ambient::Weather& w);
 // 0x12d1690, the tail of the weather update: the weather's wind speed into the field, and the field's update.
 void windUpdate(ambient::Weather& w);
+
+// Native2a9ab0 selects a buffered flag from the live image and current TEB/TLS.
+// Reuses the wind translation's existing body; preserves its full register result.
+void queryBufferedFlag(audio::AmbientRegisters registers);
 
 }  // namespace tse::wind
