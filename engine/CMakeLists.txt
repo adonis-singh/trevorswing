@@ -42,6 +42,10 @@ add_library(tse_msm2_permanent STATIC src/game/msm2_permanent.cpp)
 target_link_libraries(tse_msm2_permanent PUBLIC tse_msm2_memory)
 target_link_libraries(msm2_memory_test PRIVATE tse_msm2_permanent)
 
+add_library(tse_msm2_settings STATIC src/game/msm2_settings.cpp)
+target_include_directories(tse_msm2_settings PUBLIC src/game)
+target_link_libraries(tse_msm2_settings PUBLIC tse_msm2_heap msm2port)
+
 set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
 set(TSE_SHADER_INCS)
