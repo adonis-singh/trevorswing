@@ -1,9 +1,11 @@
 #include "msm2_actor_resources.h"
 #include "msm2_actor_heaps.h"
 #include "msm2_permanent.h"
+#include "msm2_heap.h"
 #include "msm2_settings.h"
 #include "msm2_settings_host.h"
 #include "msm2/actor.h"
+#include "msm2/bitmap.h"
 #include "msm2/installed_image.h"
 #include <array>
 #include <bit>
@@ -27,11 +29,43 @@ std::string InstalledName(msm2::assets::InstalledImage& image,uint32_t rva) {
     return {reinterpret_cast<const char*>(bytes.data()),size_t(end-bytes.data())};
 }
 [[noreturn]] void Required(const char* service) {throw std::logic_error(std::string("MSM2 Actor resource requires ")+service);}
+struct RuntimeProfiles {
+    std::string defaultName,defaultPurpose;
+    const char *name,*purpose;
+    explicit RuntimeProfiles(msm2::assets::InstalledImage& image) {
+        //Installed PE TLS directory8ce1380 supplies the module's real initial
+        //thread data. 3134290/2b0 read+c8/+c0; no zero/default TLS answers.
+        const auto directory=Installed<std::array<uint64_t,5>>(image,0x8ce1380);
+        if(directory[1]<directory[0]||directory[1]-directory[0]<0xd0)
+            Required("installed module TLS profile extent");
+        const auto fields=Installed<std::array<uint64_t,2>>(image,image.rva(directory[0])+0xc0);
+        defaultName=InstalledName(image,image.rva(fields[1]));
+        defaultPurpose=InstalledName(image,image.rva(fields[0]));
+        if(defaultName!=InstalledName(image,0x5d470f4)||defaultPurpose!=InstalledName(image,0x52fa863))
+            Required("native TLS profile null-substitution strings");
+        name=defaultName.c_str();purpose=defaultPurpose.c_str();
+    }
+    void set(const char* nextName,const char* nextPurpose) {
+        //31342d0 replaces each null independently with its installed string.
+        name=nextName?nextName:defaultName.c_str();
+        purpose=nextPurpose?nextPurpose:defaultPurpose.c_str();
+    }
+};
+RuntimeProfiles& Profiles(msm2::assets::InstalledImage& image) {
+    //One module profile state per actual host thread, as the PE TLS loader
+    //provides; the installed default strings outlive individual resource owners.
+    thread_local std::unique_ptr<RuntimeProfiles> profiles;
+    if(!profiles)profiles=std::make_unique<RuntimeProfiles>(image);
+    return *profiles;
+}
 }
 struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
                                       msm2::actor::ActorAssetManagerStaticServices,
                                       msm2::actor::AssetManagerRegistrationServices,
-                                      msm2::actor::AssetManagerLifecycleServices {
+                                      msm2::actor::AssetManagerLifecycleServices,
+                                      msm2::actor::AssetCreateServices,
+                                      msm2::actor::AssetNameAllocationServices,
+                                      msm2::actor::AssetRecordLifecycleServices {
     Msm2SettingsHost& host;
     Msm2ActorHeaps& heaps;
     alignas(16) std::array<uint8_t,0x140> owner;
@@ -43,6 +77,13 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     std::string defaultName;
     uint64_t initializerSlot=0;
     uint32_t actorMask=0;
+    uint32_t catalogueCount;
+    const void* catalogueKeys;
+    const uint32_t* catalogueOffsets;
+    const char* catalogueStrings;
+    void* createdCallback;
+    msm2::settings::Heap smallAssets,largeAssets;
+    uint64_t assetBegin,assetEnd;
     bool attempted=false,ready=false;
     struct Registration {void* callback;void* manager;};
     std::vector<Registration> destructors;
@@ -55,7 +96,16 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
          descriptions(Installed<decltype(descriptions)>(host.image(),0x5d28df0)),
          registered(Installed<decltype(registered)>(host.image(),0xbaa0dd0)),
          vtable(Installed<decltype(vtable)>(host.image(),0x5d20f70)),
-         defaultName(InstalledName(host.image(),0x5d20f50)) {
+         defaultName(InstalledName(host.image(),0x5d20f50)),
+         catalogueCount(Installed<uint32_t>(host.image(),0xbadd160)),
+         catalogueKeys(Installed<const void*>(host.image(),0xbadd168)),
+         catalogueOffsets(Installed<const uint32_t*>(host.image(),0xbadd190)),
+         catalogueStrings(Installed<const char*>(host.image(),0xbadd198)),
+         createdCallback(Installed<void*>(host.image(),0xbaa0ed8)),
+         smallAssets(Installed<msm2::settings::Heap>(host.image(),0xbd519d0)),
+         largeAssets(Installed<msm2::settings::Heap>(host.image(),0xbd51ec0)),
+         assetBegin(Installed<uint64_t>(host.image(),0xbd52898)),
+         assetEnd(Installed<uint64_t>(host.image(),0xbd52d88)) {
         host.settings().assetManager(); //Parsed native storage must already exist.
         for(auto* manager:registered)if(manager)Required("live existing resource manager producer");
         //Only the Actor descriptor is selected. Every other installed descriptor
@@ -103,6 +153,32 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     }
     void* AllocateReplacement(uint64_t bytes,const char* purpose,uint32_t alignment) override {return heaps.allocate(bytes,purpose,alignment);}
     void DeleteName(void* allocation) override {heaps.release(allocation);}
+    const char* Name(uint64_t id) override {
+        //The installed cold catalogue legitimately has no entries. A loaded
+        //catalogue must come from its real producer, not dereferenced PE VAs.
+        if(catalogueCount)Required("live name catalogue producer29673b0");
+        const msm2::actor::AssetCatalogue catalogue{catalogueCount,catalogueKeys,catalogueOffsets,catalogueStrings};
+        return msm2::actor::CatalogueAssetName(catalogue,id,static_cast<msm2::actor::UidInsertServices&>(*this));
+    }
+    int32_t FreeSlot(void* bitmap) override {return std::bit_cast<int32_t>(msm2::bitmap::Allocate(bitmap));}
+    char* CopyName(const char* name,const char* purpose) override {
+        return msm2::actor::CopyAssetName(name,purpose,&heaps.dynamic(),*this);
+    }
+    void FormatId(std::span<char,64>,uint64_t) override {Required("native AssetId formatter3085f70 after name allocation failure");}
+    bool Immediate(void* callback,void*,void*) override {
+        if(callback!=reinterpret_cast<void*>(host.image().imageBase()+0x28a74a0))Required("actual Actor immediate callback");
+        return msm2::actor::ActorAssetImmediate();
+    }
+    void* Insert(void* map,uint64_t id) override {return msm2::actor::InsertUidMap(map,id,*this);}
+    void Created(void*,void*) override {Required("live asset-created callback");}
+    void* AllocateName(void* heap,uint64_t bytes,const char* purpose,uint32_t alignment) override {
+        if(heap!=&heaps.dynamic())Required("actual owned asset-name heap");
+        return heaps.allocate(bytes,purpose,alignment);
+    }
+    void FreeName(void* heap,void* allocation) override {
+        if(heap!=&heaps.dynamic())Required("actual owned asset-name heap");
+        heaps.release(allocation);
+    }
     void* AllocateUid(void* heap,uint64_t bytes,const char* purpose,uint32_t alignment) override {
         if(heap!=&heaps.dynamic())Required("actual owned UID heap");
         return heaps.allocate(bytes,purpose,alignment);
@@ -112,8 +188,27 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
         heaps.release(allocation);
     }
     [[noreturn]] void DivisionFault() override {Required("valid native Actor resource map division");}
-    void Cancel(void*,void*,uint8_t) override {Required("active record cancellation29619e0");}
-    void Remove(void*,void*,uint8_t) override {Required("active record removal295fc40");}
+    void Cancel(void* manager,void* record,uint8_t) override {msm2::actor::CancelAssetRecord(manager,record,*this);}
+    void Remove(void* manager,void* record,uint8_t) override {msm2::actor::RemoveAssetRecord(manager,record,*this);}
+    void FinishRelease(void*,void*) override {Required("loaded record deferred release295f610");}
+    void CancelVirtual(void* callback,void*,void*) override {
+        if(callback!=reinterpret_cast<void*>(host.image().imageBase()+0x295fe00))
+            Required("Actor resource cancel vf25");
+        //295fe00 is a complete RET0; Actor's vf25 does no record work.
+    }
+    void RemoveVirtual(void*,void*,void*,uint32_t) override {Required("loaded Actor resource vf24/unload");}
+    void FreeBaseVirtual(void* callback,void*,uint64_t allocation) override {
+        if(callback!=reinterpret_cast<void*>(host.image().imageBase()+0x2960070))
+            Required("Actor resource vf6 allocation release");
+        //2960070→2af3820 selects the actual asset heap pair. Pending records
+        //have no backing allocation; canonical312c2f0 returns before heap reads.
+        if(allocation)Required("initialized asset backing heaps2af3820");
+        auto& heap=allocation>=assetBegin&&allocation<assetEnd?smallAssets:largeAssets;
+        msm2::settings::FreeHeap(heap,reinterpret_cast<void*>(allocation),host.heap());
+    }
+    const char* ProfileName() override {return Profiles(host.image()).name;}
+    const char* ProfilePurpose() override {return Profiles(host.image()).purpose;}
+    void SetProfile(const char* name,const char* purpose) override {Profiles(host.image()).set(name,purpose);}
 };
 Msm2ActorResources::Msm2ActorResources(Msm2SettingsHost& host,Msm2ActorHeaps& heaps)
     :impl_(std::make_unique<Impl>(host,heaps)) {}
@@ -135,5 +230,19 @@ bool Msm2ActorResources::initialize() {
 void* Msm2ActorResources::manager() {
     if(!impl_->ready)throw std::logic_error("MSM2 Actor resource manager is not initialized");
     return impl_->owner.data();
+}
+void* Msm2ActorResources::create(uint64_t id,const char* description) {
+    msm2::actor::AssetResult result;
+    msm2::actor::CreateAssetRecord(manager(),result,id,description,nullptr,nullptr,impl_->createdCallback,*impl_);
+    return Read<void*>(result.b);
+}
+void* Msm2ActorResources::record(uint64_t id) {
+    return msm2::actor::LookupAssetRecord(manager(),id,static_cast<msm2::actor::UidInsertServices&>(*impl_));
+}
+bool Msm2ActorResources::discard(uint64_t id) {
+    auto* resource=record(id);
+    if(!resource)return false;
+    impl_->Cancel(manager(),resource,1);impl_->Remove(manager(),resource,1);
+    return true;
 }
 } //namespace tse

@@ -57,6 +57,9 @@ add_test(NAME msm2_settings_host_test COMMAND msm2_settings_host_test)
 
 add_library(tse_msm2_actor_resources STATIC src/game/msm2_actor_resources.cpp)
 target_link_libraries(tse_msm2_actor_resources PUBLIC tse_msm2_actor_heaps)
+add_executable(msm2_actor_resources_test tests/msm2_actor_resources_test.cpp)
+target_link_libraries(msm2_actor_resources_test PRIVATE tse_msm2_actor_resources)
+add_test(NAME msm2_actor_resources_test COMMAND msm2_actor_resources_test)
 
 set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
