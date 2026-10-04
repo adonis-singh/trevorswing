@@ -3475,7 +3475,7 @@ int populationZoneBoundsOracle() {
 }
 
 // Original1a6db12 consumes the real outer frame; bridge only supplies its caller's return slot.
-int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bool actualHash=false,bool guarded=false,size_t imageSize=0,bool actualRegistration=false,bool actualMetadataInit=false) {
+int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bool actualHash=false,bool guarded=false,size_t imageSize=0,bool actualRegistration=false,bool actualMetadataInit=false,bool localCache=true) {
     constexpr uint32_t roots[]={0x1a6db12,0xd90a45,0xd90c50,0xdae3e0,0xdae510,0xaa4680,0xaa3e60,0x11a530,0xaa4460,0xaa4470,0xabf060,0xaa2f70,0xaa3b40};constexpr size_t lengths[]={14,511,542,304,322,25,15,139,5,528,556,3016,786};
     std::array<std::vector<uint8_t>,13> original;
     for(unsigned i=0;i<(actualMetadataInit?13:actualRegistration?11:actualHash?8:actualArrays?5:3);++i){original[i].resize(lengths[i]);std::memcpy(original[i].data(),(void*)G(roots[i]),lengths[i]);}
@@ -3660,7 +3660,8 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
             if(actualMetadataInit){metadata.vtable[12]=G(allocatorGroup);for(auto& byte:startupArena)byte=uint8_t(random());}
             wr<uint8_t>((uint64_t)metadata.tls.data()+0x638,1);
             for(unsigned offset:{0x5c0,0x5c8,0x5d0})wr<uint64_t>((uint64_t)metadata.tls.data()+offset,(uint64_t)metadata.allocator.data());
-            wr<uint64_t>((uint64_t)metadata.tls.data()+0x7d0,(uint64_t)metadata.local.data());
+            // Native aa44b8/aa4529 permit absent thread-local caching; global registration still runs.
+            wr<uint64_t>((uint64_t)metadata.tls.data()+0x7d0,localCache?(uint64_t)metadata.local.data():0);
             wr<uint32_t>(G(0x2e97518),0);
             if(actualMetadataInit) {
                 // Native CRT's zero-initialized storage, before aa2f70 produces all27 type descriptors/headers.
@@ -3705,7 +3706,7 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
         std::array<uint8_t,0xe0> expectedGlobals{};std::memcpy(expectedGlobals.data(),(void*)G(0x4353980),expectedGlobals.size());
         const bool initialize=phase==2;initializations+=initialize;
         groups+=phase==4;if(actualBounds&&phase==4)changed+=std::memcmp(&heap,&beforeHeap,sizeof heap)!=0;
-        freeCalls+=heap.effects[0];registrations+=actualRegistration?uint16_t(rd<uint16_t>((uint64_t)metadata.local.data()+26)-rd<uint16_t>((uint64_t)beforeMetadata.local.data()+26)):heap.effects[2];grows+=heap.effects[3];boundsAppends+=heap.effects[4];calls+=service.events.size();maxCalls=std::max(maxCalls,uint64_t(service.events.size()));
+        freeCalls+=heap.effects[0];registrations+=actualRegistration?(localCache?uint16_t(rd<uint16_t>((uint64_t)metadata.local.data()+26)-rd<uint16_t>((uint64_t)beforeMetadata.local.data()+26)):rd<uint16_t>(rd<uint64_t>(G(0x4152138))+26)):heap.effects[2];grows+=heap.effects[3];boundsAppends+=heap.effects[4];calls+=service.events.size();maxCalls=std::max(maxCalls,uint64_t(service.events.size()));
         allocations+=std::count_if(service.events.begin(),service.events.end(),[](const auto& event){return event.target==0x18b0;});
         metadata=beforeMetadata;heap=beforeHeap;stack=beforeStack;service.events.clear();service.arrayCalls=service.hashCalls=0;std::memcpy((void*)G(0x4353980),beforeGlobals.data(),beforeGlobals.size());
         if(actualMetadataInit)startupArena=beforeArena;
@@ -3790,7 +3791,7 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
     }
     if(actualMetadataInit) {
         if(startupChecks!=512||!metadataGroups)return 2;
-        std::printf("actual CRT metadata aa2f70→aa3b40:512 cold/warm fullCPU checks/%llu required allocator roles/whole1MiB arena;3016+786B unpatched\n",(unsigned long long)metadataGroups);
+        std::printf("actual CRT metadata aa2f70→aa3b40:512 cold/warm fullCPU checks/%llu required allocator roles/whole1MiB arena/local-cache%d;3016+786B unpatched\n",(unsigned long long)metadataGroups,localCache);
     }
     if(guarded) {
         if(retained!=192||!ticks)return 2;
@@ -4633,6 +4634,7 @@ int main(int argc,char** argv) {
     const bool zoneGuard=argc==3&&!std::strcmp(argv[2],"zone-guard");
     const bool zoneRegistration=argc==3&&!std::strcmp(argv[2],"zone-registration");
     const bool zoneMetadata=argc==3&&!std::strcmp(argv[2],"zone-metadata");
+    const bool zoneMetadataGlobal=argc==3&&!std::strcmp(argv[2],"zone-metadata-global");
     const bool zoneSchedule=argc==3&&!std::strcmp(argv[2],"cycle-zone");
     const bool zoneResource=argc==3&&!std::strcmp(argv[2],"cycle-zone-resource");
     const bool scheduleZoneBounds=argc==3&&!std::strcmp(argv[2],"cycle-zone-bounds");
@@ -4643,9 +4645,9 @@ int main(int argc,char** argv) {
     const bool componentModelParent=argc==3&&!std::strcmp(argv[2],"component-model-parent");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent&&!componentCreation&&!cycleReset&&!cycleSchedule&&!zoneSchedule&&!zoneResource&&!scheduleFile&&!cyclePhase&&!cycleGuard&&!zoneBounds&&!zonePhase&&!zonePhaseBounds&&!zonePhaseArrays&&!zonePhaseHash&&!zoneGuard&&!zoneRegistration&&!zoneMetadata&&!scheduleZoneBounds&&!scheduleZoneResourceBounds)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent&&!componentCreation&&!cycleReset&&!cycleSchedule&&!zoneSchedule&&!zoneResource&&!scheduleFile&&!cyclePhase&&!cycleGuard&&!zoneBounds&&!zonePhase&&!zonePhaseBounds&&!zonePhaseArrays&&!zonePhaseHash&&!zoneGuard&&!zoneRegistration&&!zoneMetadata&&!zoneMetadataGlobal&&!scheduleZoneBounds&&!scheduleZoneResourceBounds)return 2;
     const auto image=[&] {if(scheduleFile||scheduleZoneBounds||scheduleZoneResourceBounds) {gd::load_images(argv[1]);return gd::g_exe;}return pe::map(argv[1]);}();base=image.base;
-    if(zoneMetadata) {
+    if(zoneMetadata||zoneMetadataGlobal) {
         // Same installed original CRT export as startup_registration.cpp; no host shim/import defaults.
         const auto crt=pe::map(std::string(std::getenv("HOME"))+"/Games/prefixes/gta5/pfx/drive_c/windows/system32/ucrtbase.dll",0x5e0000000000);
         wr<uint64_t>(G(0x51223cc),crt.export_va("memset"));
@@ -4682,7 +4684,7 @@ int main(int argc,char** argv) {
     if(cyclePhase||cycleGuard)return populationCyclePhaseOracle(cycleGuard,image.size);
     if(zoneBounds)return populationZoneBoundsOracle();
     if(zoneRegistration)return populationZonePhaseOracle(true,true,true,true,image.size,true);
-    if(zoneMetadata)return populationZonePhaseOracle(true,true,true,true,image.size,true,true);
+    if(zoneMetadata||zoneMetadataGlobal)return populationZonePhaseOracle(true,true,true,true,image.size,true,true,!zoneMetadataGlobal);
     if(zoneGuard)return populationZonePhaseOracle(true,true,true,true,image.size);
     if(zonePhase||zonePhaseBounds||zonePhaseArrays||zonePhaseHash)return populationZonePhaseOracle(zonePhaseBounds||zonePhaseArrays||zonePhaseHash,zonePhaseArrays||zonePhaseHash,zonePhaseHash);
     if(cycleSchedule)return populationScheduleOracle();
