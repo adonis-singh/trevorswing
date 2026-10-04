@@ -658,16 +658,28 @@ static int windowGeometry(void) {
     WNDCLASSW wc={0};wc.lpfnWndProc=geometryWindow;wc.hInstance=GetModuleHandleW(0);
     wc.lpszClassName=L"TrevorSwingNativeGeometryProbe";
     if(!RegisterClassW(&wc))return 2;
-    const DWORD styles[]={0x00cf0000,0x80000000};
+    const DWORD styles[]={0x00cf0000,0x80000000,0x10cf0000,0x90000000};
     const UINT flags[]={0,1,2,3,0x800,0x1000,0x1800};
-    for(unsigned i=0;i<8;++i){
-        int x=(i&2)?-120:40,y=(i&2)?-90:50,width=(i&4)?641:640,height=(i&4)?359:360;
-        DWORD style=styles[i&1];geometryPhase="create";
+    for(unsigned i=0;i<16;++i){
+        int x=(i&4)?-120:40,y=(i&4)?-90:50,width=(i&8)?641:640,height=(i&8)?359:360;
+        DWORD style=styles[i&3];geometryPhase="create";
         printf("GeometryBegin index%u style%lx x%d y%d width%d height%d\n",i,style,x,y,width,height);
         HWND window=CreateWindowExW(0,wc.lpszClassName,L"Native Geometry CPU Probe",style,x,y,width,height,0,0,wc.hInstance,0);
         if(!window)return 3;
         RECT client={0};POINT origin={0};GetClientRect(window,&client);ClientToScreen(window,&origin);
         printf("GeometryBounds width%ld height%ld x%ld y%ld\n",client.right,client.bottom,origin.x,origin.y);
+        RECT outer={0};GetWindowRect(window,&outer);
+        const POINT points[]={{0,40},{1,-120},{-1,0x7fffffff},{40,(LONG)0x80000000},{-120,640},
+            {0x7fffffff,360},{(LONG)0x80000000,0},{640,1},{360,-1},{outer.left,outer.top},
+            {(outer.left+outer.right)/2,(outer.top+outer.bottom)/2},{outer.right,outer.bottom},
+            {outer.right-1,outer.bottom-1},{outer.left-1,outer.top},{outer.left,outer.top-1},
+            {outer.right,outer.top},{outer.left,outer.bottom}};
+        for(unsigned p=0;p<sizeof(points)/sizeof(points[0]);++p){
+            struct{DWORD pre;POINT point;DWORD post;} data={0x11223344,points[p],0xaabbccdd};
+            SetLastError(0xdeadbeef);BOOL ok=LogicalToPhysicalPointForPerMonitorDPI(window,&data.point);DWORD error=GetLastError();
+            printf("GeometryPoint x%ld y%ld result%d error%lu bytes",points[p].x,points[p].y,ok,error);
+            bytes(&data,sizeof data);puts("");
+        }
         for(unsigned j=0;j<sizeof(flags)/sizeof(flags[0]);++j){
             WINDOWPOS position={window,0,123,456,789,1011,flags[j]};geometryPhase="position";
             printf("GeometryPosition flags%x\n",flags[j]);SetLastError(0xdeadbeef);
@@ -676,6 +688,9 @@ static int windowGeometry(void) {
         }
         geometryPhase="destroy";DestroyWindow(window);puts("GeometryEnd");
     }
+    struct{DWORD pre;POINT point;DWORD post;} invalid={0x11223344,{-120,50},0xaabbccdd};
+    SetLastError(0xdeadbeef);BOOL ok=LogicalToPhysicalPointForPerMonitorDPI(0,&invalid.point);DWORD error=GetLastError();
+    printf("GeometryInvalidPoint result%d error%lu bytes",ok,error);bytes(&invalid,sizeof invalid);puts("");
     UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
 }
 

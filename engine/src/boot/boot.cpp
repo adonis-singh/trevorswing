@@ -1498,6 +1498,17 @@ uint64_t hostGetWindowRect(uint64_t handle,uint64_t output) {
     wr<uint32_t>(output+8,uint32_t(origin[0])+uint32_t(rect.width)+uint32_t(borders.right));
     wr<uint32_t>(output+12,uint32_t(origin[1])+uint32_t(rect.height)+uint32_t(borders.bottom));return 1;
 }
+uint32_t hostLogicalToPhysicalPoint(uint64_t handle,uint64_t point) {
+    auto* window=windowOf(handle);if(!window)return 0;
+    if(!point)fatal("boot: unmeasured null DPI point request");
+    WindowDisplay display{};gWindowInvoke([&]{display=window->platform->display();});
+    if(display.contentScale!=1)fatal("boot: non-unit DPI point conversion remains required");
+    std::array<int32_t,4> bounds{};hostGetWindowRect(handle,(uint64_t)bounds.data());
+    const auto x=rd<int32_t>(point),y=rd<int32_t>(point+4);
+    // Original user32 --window-geometry: unchanged POINT at DPI96; inclusive
+    // right/bottom bounds decide BOOL, and both valid edges preserve LastError.
+    return x>=bounds[0]&&x<=bounds[2]&&y>=bounds[1]&&y<=bounds[3];
+}
 uint64_t hostGetWindowLongPtrA(uint64_t handle,uint64_t field) {
     auto* window=windowOf(handle);if(!window)return 0;
     if(int32_t(field)==-16)return window->style;
@@ -1664,7 +1675,10 @@ uint64_t hostCreateWindowExW(uint64_t extended,uint64_t className,uint64_t title
         // Native creation without WS_THICKFRAME delivers Size then Move before
         // showing the window. Later WINDOWPOSCHANGED defaults have a different order.
         if(!(requested&0x40000)){windowGeometry(handle,true);windowGeometry(handle,false);}
-        if(requested&0x10000000)gWindowInvoke([&]{gWindows.at(handle)->platform->show();});
+        if(requested&0x10000000){
+            gWindowInvoke([&]{gWindows.at(handle)->platform->show();});
+            if(requested&0x40000){windowGeometry(handle,true);windowGeometry(handle,false);}
+        }
         hostSetLastError(0);return handle;
     }catch(...){releaseWindow(handle);throw;}
 }

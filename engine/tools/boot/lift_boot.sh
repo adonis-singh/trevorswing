@@ -331,7 +331,7 @@ entries=(
   --icall '283cd10=hostUnportedImport("GetSystemMetrics",g[4]);'
   --icall '51221f4=hostUnportedImport("GetProcessDpiAwareness",g[4]);'
   --icall '5121884=g[0]=hostGetKeyboardLayout(g[1]);'
-  --icall '51218f4=hostUnportedImport("LogicalToPhysicalPointForPerMonitorDPI",g[4]);'
+  --icall '51218f4=g[0]=hostLogicalToPhysicalPoint(g[1],g[2]);'
   --icall '51218a4=hostUnportedImport("GetRawInputData",g[4]);'
   --icall '512187c=hostUnportedImport("GetKeyState",g[4]);'
   --icall '5121854=hostUnportedImport("GetCursorPos",g[4]);'

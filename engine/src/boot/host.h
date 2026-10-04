@@ -126,6 +126,7 @@ uint64_t hostDispatchMessage(uint64_t input);
 uint64_t hostCreateWindowExW(uint64_t extended,uint64_t className,uint64_t title,uint64_t style,uint64_t rsp);
 uint64_t hostGetClientRect(uint64_t handle,uint64_t output);
 uint64_t hostGetWindowRect(uint64_t handle,uint64_t output);
+uint32_t hostLogicalToPhysicalPoint(uint64_t handle,uint64_t point);
 uint64_t hostGetWindowLongPtrA(uint64_t handle,uint64_t field);
 uint64_t hostShowWindow(uint64_t handle,uint64_t command);
 uint64_t hostSetWindowPos(uint64_t handle,uint64_t after,uint64_t x,uint64_t y,uint64_t rsp);
