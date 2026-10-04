@@ -253,6 +253,34 @@ void msm2FurParameters(std::span<uint8_t> output,std::span<const uint8_t> base,
         }
     }
 }
+void msm2DrawPrefix(std::span<uint8_t> output,const Msm2DrawPrefixInput& input) {
+    if(output.size()<16 || input.material.size()<0x74 || input.subset.size()<0x14 ||
+       (input.objectIndex==UINT32_MAX&&input.object.size()<0x94))
+        throw std::invalid_argument("native draw prefix sources too short");
+    const auto alpha=input.alpha;const auto flags=input.flags;
+    uint32_t object=input.objectIndex,subset;uint16_t material;
+    if(object==UINT32_MAX)std::memcpy(&object,input.object.data()+0x90,4);
+    std::memcpy(&material,input.material.data()+0x6c,2);std::memcpy(&subset,input.subset.data()+0x10,4);
+    const uint32_t packed=(uint32_t(material)<<18)|subset,zero=0;
+    // Original stores flags/subset/object/zero before reading material70, which
+    // matters when the borrowed packet aliases the placed material.
+    std::memcpy(output.data(),&flags,4);std::memcpy(output.data()+8,&packed,4);
+    std::memcpy(output.data()+4,&object,4);std::memcpy(output.data()+12,&zero,4);
+    const auto negate=[](float f){return std::bit_cast<float>(std::bit_cast<uint32_t>(f)^0x80000000u);};
+    float upper=alpha[0];
+    if(!simd::comi_ss(simd::set_ss(alpha[2]),simd::setzero_ps()).zf)upper=negate(upper);
+    float scale;std::memcpy(&scale,input.material.data()+0x70,4);
+    float lower=simd::mul_ss(alpha[1],scale);
+    const auto mix=simd::comi_ss(simd::set_ss(alpha[3]),simd::setzero_ps());
+    if(!mix.cf&&!mix.zf) {
+        const float negative=negate(lower);
+        lower=simd::sub_ss(negative,simd::mul_ss(simd::add_ss(negative,2.f),alpha[3]));
+    }
+    // Original constants52f8d60=-0,52f9598=2,5d30dac=4096; no clamp or rounded conversion.
+    const uint32_t hi=uint32_t(simd::cvttss_si32(simd::set_ss(simd::mul_ss(upper,4096.f)))),
+                   lo=uint32_t(simd::cvttss_si32(simd::set_ss(simd::mul_ss(lower,4096.f))));
+    const uint32_t value=(hi<<16)|(lo&0xffffu);std::memcpy(output.data()+12,&value,4);
+}
 Msm2FurLodSettings Msm2FurLodSettings::Defaults() {
     return {true,1,1,20,40,-1,1}; // installed 9f5c22c/250/230/238/23c/700/334
 }

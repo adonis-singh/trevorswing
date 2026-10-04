@@ -16,6 +16,22 @@
 // The following pass-queue append is replaced by RET; no LoD instruction is replaced.
 extern "C" {uint64_t nativeFurLod=0;}
 extern "C" {uint64_t nativeFurCollect=0;}
+extern "C" {uint64_t nativeDrawPrefix=0;}
+extern "C" void runDrawPrefixEnd();
+// Source pointers and live scalar registers of the exact numeric packet slice.
+struct DrawPrefixArgs {const void* state;const void* material;const void* subset;uint32_t flags;std::array<uint32_t,4> alpha;};
+static_assert(offsetof(DrawPrefixArgs,alpha)==28);
+extern "C" __attribute__((naked,noinline)) void runDrawPrefix(const DrawPrefixArgs*) {
+    __asm__ volatile(
+        "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x208,%rsp\n"
+        "lea 0x40(%rsp),%rbp\n mov (%rdi),%r15\n mov 8(%rdi),%r13\n"
+        "mov 16(%rdi),%rax\n mov %rax,0x180(%rbp)\n mov 24(%rdi),%ebx\n"
+        "vmovss 28(%rdi),%xmm10\n vmovss 32(%rdi),%xmm8\n"
+        "vmovss 36(%rdi),%xmm11\n vmovss 40(%rdi),%xmm9\n"
+        "xor %r12d,%r12d\n vxorps %xmm15,%xmm15,%xmm15\n jmp *nativeDrawPrefix(%rip)\n"
+        ".globl runDrawPrefixEnd\n runDrawPrefixEnd:\n add $0x208,%rsp\n"
+        "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
+}
 extern "C" void runFurCollectEnd();
 // Enter only the resolved fur branch. A jump preserves its actual RSP0 home
 // space for allocator/parameter/queue calls; the original block exits to our restore.
@@ -751,5 +767,47 @@ int main() {
     differences+=collectDifferences;
     std::printf("native fur collector:50000 original resolved branches/%zu arena/cursor/queue/source checks/%zu differences,%zu queued/%zu overflows/%zu null overrides/%zu template aliases\n%s\n",
                 collectChecks,collectDifferences,queued,overflows,nullOverrides,templateAliases,collectDifferences?"FAIL":"PASS");
+    nativeDrawPrefix=image.va(0x2b4613d);
+    jump(image,0x2b461f3,reinterpret_cast<void*>(&runDrawPrefixEnd));
+    std::array<uint8_t,0x170> prefixState{};
+    size_t packetChecks=0,packetDifferences=0,packetAliases=0,inherited=0;
+    constexpr std::array<size_t,7> packetOffsets{0,64,144,164,172,176,400};
+    for(uint32_t mode:{0u,0x40u,0x8000u,0x8040u})for(uint32_t rounding:{0u,0x2000u,0x4000u,0x6000u}) {
+        simd::setcsr((savedCsr&~0xe040u)|mode|rounding);
+        for(uint32_t n=0;n<12500;++n) {
+            const auto bits=[&] {return n<256?special[random()%std::size(special)]:uint32_t(random());};
+            std::array<uint8_t,0x300> native;for(size_t offset=0;offset<native.size();offset+=4)put(native.data(),offset,bits());
+            auto port=native;
+            const size_t output=packetOffsets[n%packetOffsets.size()];packetAliases+=output!=0;
+            uint64_t cursor=reinterpret_cast<uint64_t>(native.data()+output);
+            const uint64_t object=reinterpret_cast<uint64_t>(native.data()+256);
+            const uint32_t objectIndex=n%4?uint32_t(random()):UINT32_MAX;inherited+=objectIndex==UINT32_MAX;
+            put(prefixState.data(),0xf0,reinterpret_cast<uint64_t>(&cursor));
+            put(prefixState.data(),0x10,reinterpret_cast<uint64_t>(&object));
+            put(prefixState.data(),0x168,reinterpret_cast<uint64_t>(&objectIndex));
+            DrawPrefixArgs arguments{prefixState.data(),native.data()+64,native.data()+128,uint32_t(random()),{bits(),bits(),bits(),bits()}};
+            std::array<float,4> alpha;for(size_t i=0;i<4;++i)alpha[i]=std::bit_cast<float>(arguments.alpha[i]);
+            const tse::Msm2DrawPrefixInput input{{port.data()+64,0x80},{port.data()+128,0x80},
+                                                {port.data()+256,0xa0},objectIndex,arguments.flags,alpha};
+            runDrawPrefix(&arguments);tse::msm2DrawPrefix({port.data()+output,16},input);
+            for(size_t offset=0;offset<native.size();offset+=4) {
+                uint32_t a,e;std::memcpy(&a,native.data()+offset,4);std::memcpy(&e,port.data()+offset,4);++packetChecks;
+                if(a!=e&&packetDifferences++<12)
+                    std::printf("draw prefix mode%x round%x case%u out%zu word%zu: %08x/%08x\n",mode,rounding,n,output,offset/4,a,e);
+            }
+        }
+    }
+    simd::setcsr(savedCsr);
+    size_t packetGuards=0;std::array<uint8_t,0xa0> packetGuard{};
+    for(size_t missing=0;missing<4;++missing) {
+        const tse::Msm2DrawPrefixInput input{{packetGuard.data(),missing==1?0x73u:packetGuard.size()},
+            {packetGuard.data(),missing==2?0x13u:packetGuard.size()},
+            {packetGuard.data(),missing==3?0x93u:packetGuard.size()},UINT32_MAX,0,{}};
+        try {tse::msm2DrawPrefix({packetGuard.data(),missing==0?15u:16u},input);}
+        catch(const std::invalid_argument&){++packetGuards;}
+    }
+    packetDifferences+=packetGuards!=4;differences+=packetDifferences;
+    std::printf("native draw prefix:200000 original slices/16 FTZ-DAZ-rounding modes/%zu storage words/%zu differences,%zu source aliases/%zu inherited objects,guards%zu/4\n%s\n",
+                packetChecks,packetDifferences,packetAliases,inherited,packetGuards,packetDifferences?"FAIL":"PASS");
     return differences?1:0;
 }

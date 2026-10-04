@@ -56,6 +56,14 @@ void msm2FurGpu(Msm2FurGpu& output,std::span<const uint8_t> placedFur,float draw
 // records; texture identities remain caller-owned and are copied without lookup.
 void msm2FurParameters(std::span<uint8_t> output,std::span<const uint8_t> base,
                        std::span<const uint8_t> first,std::span<const uint8_t> second,uint32_t subsetId);
+struct Msm2DrawPrefixInput {
+    std::span<const uint8_t> material,subset,object; // placed material6c/70,ModelSubsetData10,SceneObject90
+    uint32_t objectIndex,flags; // collector+168 override(UINT32_MAX inherits object90),resolved native EBX flags
+    std::array<float,4> alpha; // actual XMM10/XMM8/XMM11/XMM9 at2b4613d, supplied by the parent
+};
+// Native2b4613d..1f3: four-word MatDraw prefix, including ordered source reads,
+// sign-bit and CVTT4096 alpha packing. Preserves output tails and source aliases.
+void msm2DrawPrefix(std::span<uint8_t> output,const Msm2DrawPrefixInput& input);
 
 struct Msm2FurLodSettings {
     bool adaptive;
