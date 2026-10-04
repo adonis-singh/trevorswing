@@ -4,6 +4,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xproto.h>
 #include <X11/extensions/XInput2.h>
+#include <X11/extensions/XI2proto.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/record.h>
 #include <array>
@@ -41,11 +42,11 @@ struct Observer {
         demand(XISelectEvents(display,window,&mask,1)==Success,"independent XI2 selection");
         XSetInputFocus(display,window,RevertToParent,CurrentTime);XSync(display,False);
         // Pointer grabs hide releases from a second event-selection client.
-        // RECORD observes the actual core packet delivered to SDL, including its
+        // RECORD observes the actual core/XGE packet delivered to SDL, including its
         // original time/point, without competing for the grab or querying later.
         int recordMajor,recordMinor;demand(XRecordQueryVersion(display,&recordMajor,&recordMinor),"RECORD extension");
         auto* range=XRecordAllocRange();demand(range,"RECORD range");
-        range->delivered_events.first=ButtonPress;range->delivered_events.last=MotionNotify;
+        range->delivered_events.first=ButtonPress;range->delivered_events.last=GenericEvent;
         XRecordClientSpec clients=XRecordAllClients;
         context=XRecordCreateContext(display,0,&clients,1,&range,1);XFree(range);demand(context,"RECORD context");
         XSync(display,False);recording=XOpenDisplay(nullptr);demand(recording,"independent RECORD connection");
@@ -59,12 +60,25 @@ struct Observer {
     static void record(XPointer opaque,XRecordInterceptData* data) {
         auto& self=*reinterpret_cast<Observer*>(opaque);
         try {
-            if(data->category==XRecordFromServer&&!data->client_swapped)for(size_t offset=0;offset+sizeof(xEvent)<=data->data_len*4;offset+=sizeof(xEvent)) {
+            if(data->category==XRecordFromServer&&!data->client_swapped)for(size_t offset=0;offset+sizeof(xEvent)<=data->data_len*4;) {
                 xEvent event;std::memcpy(&event,data->data+offset,sizeof event);const auto type=event.u.u.type&0x7f;
+                size_t size=sizeof(xEvent);
+                if(type==GenericEvent) {
+                    uint32_t length;std::memcpy(&length,data->data+offset+4,sizeof length);
+                    size+=uint64_t(length)*4;
+                    if(size>data->data_len*4-offset){self.recordFailed=true;break;}
+                    if(size>=sizeof(xXIDeviceEvent)&&event.u.u.detail==self.opcode) {
+                        xXIDeviceEvent p;std::memcpy(&p,data->data+offset,sizeof p);
+                        if(p.event==self.window&&(p.evtype==XI_Motion||p.evtype==XI_ButtonPress||p.evtype==XI_ButtonRelease))
+                            self.sources.push_back({p.evtype,p.evtype==XI_Motion?0u:p.detail,p.time,
+                                double(p.event_x)/65536.,double(p.event_y)/65536.,double(p.root_x)/65536.,double(p.root_y)/65536.,true});
+                    }
+                }
                 const auto& p=event.u.keyButtonPointer;
                 if((type==ButtonPress||type==ButtonRelease||type==MotionNotify)&&p.event==self.window&&p.sameScreen)
                     self.sources.push_back({type==MotionNotify?XI_Motion:type==ButtonPress?XI_ButtonPress:XI_ButtonRelease,
                         type==MotionNotify?0u:unsigned(event.u.u.detail),p.time,double(p.eventX),double(p.eventY),double(p.rootX),double(p.rootY),true});
+                offset+=size;
             }
         }catch(...){self.recordFailed=true;}
         XRecordFreeData(data);
