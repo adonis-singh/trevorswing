@@ -2816,3 +2816,55 @@ Its same actual SID/Admin/release→process probe is the next confirming run;
 no firstExpose/boot-return/Actor/Feel claim. Actual heap/UID/file/live object
 providers still required. No own running jobs/game/input/GPU locks; existing
 audio and voice/event WIP preserved, exhaustive refinement remains deferred.
+
+
+## 2026-10-04 23:12 — physical private heap for reached Asset mode4
+
+Lead22:51 transferred the platform-only blocker from actual authored Asset heap
+startup: backend4 first calls HeapCreate(0,min(bytes,1MiB),0). Vehicle retains
+3131440/1480/14c0/14e0/1510/1540 wrappers, native page/range/dispatch and actual
+ActorHeaps consumer. New PlatformHeap in tse/platform_heap.h and
+render/vk_platform_heap.cpp owns raw opaque heaps and allocation lifetimes.
+Create flags0/max0, Alloc0/8, Free/Size0 are the reached checked policies;
+unproved policies require a provider. Windows calls real Heap* APIs; other
+hosts use checked PlatformMemory for committed initial storage and growth,
+owned requested-size records and reusable/coalesced spans. No malloc-usable-size
+inference, picked heap mode, selected capacity or captured heap. Valid zero-byte
+allocation reports0, pointers16-aligned/nonmoving, zero-flag allocation cleared,
+Destroy and owner teardown release outstanding physical backing. Free-span map
+nodes are retained with allocations, so Free needs no new bookkeeping allocation.
+
+[Microsoft HeapSize](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsize)
+documents requested byte counts; the installed GE-Proton11-3 Win32 calls are the
+actual contract oracle. Successful native calls preserve thread LastError;
+failed oversized allocations returnNULL/error8 in this installed Wine. Initial
+invalid HeapSize(NULL) probe stopped, as source unsafe block inspection explains;
+its logs are preserved rather than inventing a failure result. Valid rerun
+completed. Uninitialized bytes and foreign/released allocation behavior are not
+native defined payload contracts; explicit ownership/provider guards prevent
+fabricated size/free success.
+
+Source8dfbfaa05 publishedfc64f6317, Linux/Windows shared buildsPASS. One related
+shared batch platform_heap_test+retainedplatform_memory_test2/2PASS2.17s.
+Private heap364 original Win32 events/1092 name-value-error fields0; full payload
+stability under growth/reuse, requested sizes0..4MiB, overflow, zeroing, alignment,
+three independent heaps and outstanding-allocation Destroy checked. Independent
+OS access probes verify real mapping release; owner teardown and8x500serialized
+allocation/size/free/thread-error casesPASS. Retained physical memory28770checks0
+plus64 original LinearHeap/backing chains/4222allocations unchanged.
+
+An additional actual Windows backend run found C++ mutex bookkeeping changed
+GetLastError under contention. Production-only fix33cd64fd7 preserves the
+requesting thread's error before lock and retains actual Heap* errors after the
+native call, restoring after unlock/bookkeeping. Publishedd369e56f9 as31b27775f;
+shared changedheap1PASS0.10s, actualWine Windows backend364/1092fields0 plus
+4000thread/storage/lifetime casesPASS. First Windows failure remains saved.
+No unchanged memory rerun after this Windows-only fix.
+
+Evidence data/scratch/character-audio/private-heap/{manifest.json,reference.txt,
+reference.log,windows-backend.log,shared.log,windows-fix-shared.log,*comparison.log,
+runtime-handoff.md}. Native oracle executes only OS Heap* APIs in an isolated
+owned prefix; runtime uses no Wine/game executable. Vehicle received published
+API for its same actual Asset startup confirming run. Loaded Actor and actual
+Resource/Game behavior remain lead/vehicle responsibilities, no playable/Feel
+claim. Clean tree/no own jobs/locks; preserved voice/event/audio WIP unchanged.

@@ -4592,3 +4592,18 @@ at CSV precision;47 raw Follow rows differ after nativeBlend. Handback keeps GTA
 actual rendered view. Harness owns source-aware same-capture comparison next;
 lead owns absent-hook coverage handling. Old failures/referenceEOS remain intact.
 Details docs/log/host-integration.md23:07 and scratch/host-integration/camera/.
+
+
+## 2026-10-04 23:12 — character-audio reached Asset private heap backend
+
+Actual Asset startup selected mode4 and stopped firstHeapCreate; transferred
+platform backend now31b27775f, Linux/Windows shared buildsPASS. PlatformHeap
+supplies real owned backing and opaque handle/size/zero/alignment/lifetime APIs;
+Vehicle retains six MSM2 wrappers and same configured prefix binding. Actual
+installed Wine364events/1092 fields0, Linux+Windows backend4000serialized cases
+and physical Destroy/owner unmapPASS. Initial shared heap+retainedmemory2PASS
+2.17s; Windows mutex/error fix changedheap1PASS0.10s and actualWine rerunPASS,
+first failure logs preserved. No mode1/size/pointer fallback or loaded Actor
+claim. Next confirmingrun is Vehicle's same authored Asset prefix before Lead
+normal Resource/Model Acquire. Details docs/log/character-audio.md23:12,
+evidence data/scratch/character-audio/private-heap/{manifest.json,*comparison.log}.
