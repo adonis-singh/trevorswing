@@ -321,14 +321,16 @@ def run(cfg_path: Path) -> None:
         return float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[2])
 
     def settled_yaw() -> float:
-        """Wait for actual GTA easing before the script; long teleports can exceed 300 frames."""
+        """Wait for GTA easing and transient shake to finish before calibrating the script."""
         y = cam_yaw()
         for _ in range(90):  # 221610 still moved 0.172 degrees/10 frames at the former limit.
             frames(10)
             y, last = cam_yaw(), y
-            if abs((y - last + 540) % 360 - 180) < 0.02:
+            # 224659: three small yaw steps occurred during native shake; it ended without intervention.
+            shaking = send("native IS_GAMEPLAY_CAM_SHAKING b")
+            if shaking == "0" and abs((y - last + 540) % 360 - 180) < 0.02:
                 return y
-        raise RuntimeError(f"camera yaw still moving at {y:.3f} deg ({last:.3f} 10 frames before), Trevor heading "
+        raise RuntimeError(f"camera not settled: shake={shaking}, yaw {y:.3f} deg ({last:.3f} 10 frames before), Trevor heading "
                            f"{parse(send('state'))['heading']}")
 
     def ahead(d: float) -> dict:

@@ -68,6 +68,31 @@
   still requires selected compositor commit/present ID→PipeWire SPA sequence.
 
 
+### 10-04 22:54 — Native preparation shake measured; wait preserves its completion
+
+Session `phase1-fall-preparation-getters-20261004-224659` on published5c777d32c
+and actual loaded core5cb01935000737003002a9528453290986861a47 executes no traversal
+PAD.31 same-plugin-frame/QPC-bracketed packets show relative heading73.023079,
+relative pitch−2.999997 and camera eye fixed, but gameplay rotation equals the
+shaking final rotation. Native shake is present in26 packets, then ends naturally
+at4030; all five final packets have exact yaw−137.5/pitch−3.554 CSV rows retain
+zero buttons/triggers/sticks/velocity and fixed ped position. Viewed seven-frame
+sheet:Trevor stands and looks about on the roof, with a temporary camera tilt.
+
+Three yaw steps below0.02deg occur during the shake. Preparation now requires
+the actual `IS_GAMEPLAY_CAM_SHAKING` query to be0 before accepting that same yaw
+threshold, retaining the900-frame bound and existing gameplay rotation getter.
+It neither stops the shake nor changes traversal/camera/filter/tuning behavior.
+Replay of the31 saved native packets through the production wait rejects those
+three false stable samples and accepts4042; a continuing-shake case rejects at
+900 frames, and a stationary unshaken camera returns after10. Python/diff pass.
+One matching862-row host confirmation follows publication; original failures
+remain, and this preparation evidence is no traversal/Feel verdict.
+
+Evidence: `delivery-fall/present-remap/preparation-getters/{getter-summary,
+preparation-wait-check}.json`, `sheet.jpg`; original getter packets/control replies,
+CSV and session provenance remain in the named GTA session.
+
 ### 10-04 22:19 — Measured native image identity and matching-host preparation
 
 The changed native reference `dev/peter_fall_present_remap_1004` preserves the
