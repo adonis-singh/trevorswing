@@ -2549,3 +2549,34 @@ A4070B70 maps native manager9F16630 and needs its real resource load producer.
 No loaded status/Actor identity or captured manager seed. No images/Feel claim.
 Evidence data/scratch/lead/game-loop/actor-scratch/{header-fix,game} and
 actor-ref-inventory.log. Next actual resource completion→Place→Actor creation.
+
+
+2026-10-04 22:58 — actual archive availability for native Acquire
+
+Source24b25007b/42fc26a91 published9366e7698/946763996. Shared17fd0a447
+Linux/Windows +archive_lookup native/portable and retained actor_acquire
+native/portable4/4PASS2.64s. Each archive path210373 checks0 across60000
+signed-span/independent installedTOC trials,2543 positive/57547 absent and90
+actual BODY+hero positives (88 authored references,2 Actor assets). Original
+2a43bb0/2a40e10/308dd70 plus both language getters retain whole-body guards.
+Canonical signed-stride name search is shared, not copied. Lookup language/
+flags3 order and live primary/secondary/localizedID reads match the parent.
+
+Existing Acquire inputs unchanged: each50000 roots/400000 whole-manager,
+memory/globals/result/order checks0 plus20000 actual reference→acquire chains/
+160000 checks0 including2284 lastowners/2858 stale references/doubleDestroy.
+Only misleading service names were corrected to CanLoad/QueueLoad/LoadFailure;
+LoadFailure retains native R8 record index into vf17. No fixture/schema relaxed.
+First a50b hot-header actor-namespace exposure broke an existing graph fixture
+name. Owned archive fault interface was isolated in assets namespace; no peer
+fixture/source edits. Failed build/syntax evidence retained.
+
+Actual runtime languages/locale, queue/completion, asset backing heaps and
+Model manager defaults/GPU providers remain required before real Actor loading.
+This removes an archive lookup prerequisite; Game still has no loaded Actor or
+native Actor identity. No images/Feel claim. Evidence
+ data/scratch/lead/game-loop/archive-lookup/header-fix/{headcheck,tests}.log
+and shared17fd Testing/Temporary/LastTest.log. Concrete next blockers transferred:
+Vehicle actual mode4 AssetHeap wrappers, Character physical private-heap,
+Physics actual DAT1/load/queue/failure, Renderer Model default/GPU producers,
+Anim actual RenderSettings source; lead owns their runtime composition.

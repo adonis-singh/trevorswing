@@ -4527,3 +4527,11 @@ full upright landing tail and unchanged SBS/Feel gates. No native physics,
 camera tuning, collision filters, encoded timing or original recordings changed.
 Evidence scratch/host-integration/camera/peter_fall_present_remap_1004-pad-clock-contract.json
 and gta-preparation-getters-traced.asm; details docs/log/host-integration.md22:45.
+
+
+2026-10-04 22:58 lead: native archive availability published946763996, shared17fd
+Linux/Windows+4/4PASS2.64s. Nativeportable each210373 checks0, independent
+installedTOC resolves all88 authored BODY references+both Actor assets; retained
+Acquire/reference50000+20000 roots560000 checks0 each. Runtime language, loading,
+asset mode4 backing and Model providers remain required: no loaded Actor/Feel.
+Evidence docs/log/lead.md and scratch/lead/game-loop/archive-lookup/header-fix.
