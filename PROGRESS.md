@@ -4387,3 +4387,13 @@ TLS/runtime binding and Actor placement remain Lead's next confirming run.
 No realActor/Feel change. Failed diagnostic-word/ambiguous fixture logs retained;
 production allocator exact. Evidence scratch-thread/thread.log, details
 [physics-runtime log](docs/log/physics-runtime.md).
+
+
+2026-10-04 22:16 — character-audio reached token security dependency
+publisheddc8a5b22a; changednative/portable2PASS12.44s +retainedtoken2PASS4.02s.
+Each6000 new/30020 checks0 +24000 prior/120013 checks0;19 original bodies
+intact. Actual Admin label now composes original SD validation/default/merge/
+label replacement without controlled SD answers. 4810 positive/1190 zero/965
+invalid/6 overflow/15 actual file cases. Ambient realSID/token consumer next;
+actual heap/UID/file/object/destructor remain required. No bootreturn/Actor/
+audio/Feel claim. Evidence character-audio/token-sd/shared.log+comparison logs.

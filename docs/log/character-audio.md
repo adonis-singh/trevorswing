@@ -2747,3 +2747,33 @@ the failed log remains input-token-cold-failed.log. Current shared log/pin and
 runtime API contract are under data/scratch/character-audio/input-token-*.
 Ambient receives the checked API for actual process binding; its same bootstrap
 must report the next reached missing service. No forced token/UID/SD success.
+
+## 2026-10-04 22:16 — required token security closure
+
+Ambient21:53/21:59 took the narrow SD/default transfer: actual Admin69380 label
+68e50 requires688f0 validation and3e530 application. The complete lower closure
+is682a0 ACL validation,3dbe0 descriptor merge,68b20 label replacement and three
+native token getters; all sources read, no prior ports found. Owned input_token
+APIs validInputSecurityDescriptor/setInputSecurityDefaults now supply these
+exact providers. Object+28 owned descriptor replacement, raw layout/control
+bits, label-size limit, cached lengths/revision, live input reloads after label
+allocation and temporary-free order are preserved. Actual raw heap and live
+current-thread/error references remain canonical required providers.
+
+Publisheddc8a5b22a8a3fcb0f7cc5f9c157c875d9fde7e06 after shared builds. One
+pin changed security native/portable2/2PASS12.44s plus retained token2/2PASS4.02s.
+Each security run6000 cases/30020 whole-arena/global/callback/fault/body checks0:
+4810 positive,1190 zero,965 invalid descriptors,6 label-size overflows,15 actual
+machine-id/UID cases. Nineteen original parents/getters/ownership bodies remain
+intact; SD/default answers are not controlled in this new composition. Covers
+all information bits, owner/input alias, callback mutations, malformed bounds,
+failure cleanup and original InitSID→Admin→actual SD→release. Prior24000 cases/
+120013 checks0 each retained. No new renders/games or actual boot-return claim.
+
+API handoff22:16 to ambient: validDescriptor=validInputSecurityDescriptor;
+setDescriptor forwards to setInputSecurityDefaults with actual object state/
+heap. Their real SID/token bootstrap is the confirming run. Actual UID/file/
+object cleanup/typed destructor remain required. Offered narrow token68290/
+68370 lifetime virtuals if that real probe reaches them; no peer edits without
+scope ACK. Evidence data/scratch/character-audio/token-sd/{shared.log,shared-pin.txt,
+security-comparison.log,retained-comparison.log}; earlier firstcold log retained.
