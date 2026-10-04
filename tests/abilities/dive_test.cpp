@@ -204,6 +204,7 @@ int main(int argc, char** argv) {
     const bool probe = pressed || held || holdTime;
     int nPressed = 0, nHeld = 0, nHoldTime = 0;
     int askedPressed = 0, askedHeld = 0, askedHoldTime = 0;
+    uint64_t pressedFrame = 0, heldFrame = 0, holdTimeFrame = 0;
     int nFall = 0, nDiveFrames = 0, nAuto = 0, nTm = 0, nTmOk = 0, nEnter = 0, nCheck = 0, nExit = 0;
 
     for (auto* c : tree.calls("dv_fall")) {
@@ -225,6 +226,9 @@ int main(int argc, char** argv) {
       nFall++;
       nDiveFrames += env.nSetDive;
       nPressed += env.nPressed; nHeld += env.nHeld; nHoldTime += env.nHoldTime;
+      if (env.askedPressed && !askedPressed) pressedFrame = c->frame;
+      if (env.askedHeld && !askedHeld) heldFrame = c->frame;
+      if (env.askedHoldTime && !askedHoldTime) holdTimeFrame = c->frame;
       askedPressed += env.askedPressed; askedHeld += env.askedHeld; askedHoldTime += env.askedHoldTime;
     }
 
@@ -270,9 +274,9 @@ int main(int argc, char** argv) {
                 st::session_name(dir).c_str(), nFall, nDiveFrames, nAuto, nTm, nTmOk, nEnter, nCheck, nExit,
                 probe ? ", captured input queries checked" : "");
     // Keep unavailable schemas failed only when this session actually reaches that query.
-    if (askedPressed) chk.eq_u32(pressed != nullptr, 1, "coverage: Fall Pressed caller3811 unavailable");
-    if (askedHeld) chk.eq_u32(held != nullptr, 1, "coverage: Fall Held callers383c/3867 unavailable");
-    if (askedHoldTime) chk.eq_u32(holdTime != nullptr, 1, "coverage: Fall HoldTime caller3878 unavailable");
+    if (askedPressed) chk.eq_u32(pressed != nullptr, 1, "coverage: Fall Pressed caller3811 unavailable", pressedFrame);
+    if (askedHeld) chk.eq_u32(held != nullptr, 1, "coverage: Fall Held callers383c/3867 unavailable", heldFrame);
+    if (askedHoldTime) chk.eq_u32(holdTime != nullptr, 1, "coverage: Fall HoldTime caller3878 unavailable", holdTimeFrame);
     std::printf("  input coverage: Pressed%s %d/%d, Held%s %d/%d, HoldTime%s %d/%d checked/requested\n",
                 pressed ? "" : " unavailable", nPressed, askedPressed,
                 held ? "" : " unavailable", nHeld, askedHeld,
