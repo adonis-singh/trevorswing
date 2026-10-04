@@ -748,7 +748,7 @@ contain a31-instruction partial body with6unreached sites. Removed newly generat
 third copy before commit. Canonical traffic reuse/exposure requested from world
 owner; existing ped partial is ours. No other owner's files edited.
 
-### 2026-10-04 03:57 — bounded ordinary-contact capture contract
+### 2026-10-04 03:55 — bounded ordinary-contact capture contract
 
 Existingtse_physics_completion_replay discovery consumer now also accepts
 contact_response at1dc1f50; it keeps --missing/--fetch/--trace/--serial through
@@ -767,3 +767,23 @@ this data into runtime. Additional indirect owner/body/resource/material pages
 come only from native bounded --missing/--fetch, retaining unreadable/timeout
 results. Initial explicit globals and provenance are in ignored
 contact-response/capture-layout.json; harness owns the recording spec.
+
+### 2026-10-04 04:01 — checked child property and direct record update
+
+Sharedf7113b015c6ffd035369f3947bec6866257a98e7 sixphysicsPASS:
+eachnative+portable760,000 entries/17,748,108 required-service calls/23,040,000
+wholeCPU-stack-heap-global-order checks0. Child-property selection8406 registry
+lookups,8768 null results,9090 original-model fallbacks,2142 distinct properties.
+Actual child selection runs inside classifier too;24publicrunSlice roots checked.
+Evidencecontact-child-shared/{physics.log,expected.json,build.json}. Registry/
+fragment/reaction providers and constructed runtime world remain mandatory.
+
+New1dc33a0 complete426-instruction record updater retains owner-category scaling,
+A6 flags, ped/vehicle-specific material/resource selection and repeated record
+state. Public25throot ported, direct20k retained two-call owner fixtures prepared.
+Existing native1dbddb0 classification executes inside it; remaining20call sites
+(including virtuals) keep fullCPU required services. Native literal identities
+retained through existing--rdata-global. Both owner references are required by
+original1dc3840 before its late null check. Broad835caller fixture still controls
+its update answer until a legal recorded call is available; no runtime null guard
+or fake owner was introduced. Native+portable syntaxPASS, shared proof pending.

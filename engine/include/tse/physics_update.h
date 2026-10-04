@@ -120,6 +120,8 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // 1dbddb0 classifies actual owner types/model categories;1dbce10 selects
 // child properties with native fallback. Fragment-instance/child-bit queries,
 // initialized resource arrays and the registry remain required native services.
+// 1dc33a0 retains record category scaling/flags/material selection on actual owners.
+// It requires both native owner references: the original dereferences them before its late null test.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
