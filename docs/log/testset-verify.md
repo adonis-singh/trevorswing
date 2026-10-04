@@ -7,25 +7,29 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 ## Handoff
 
 - Current owner msm2-harness continues this preserved worktree; ten-owner Sol/xhigh roster.
-- Run13 DONE immutable112749e5,all32 pinned1003-0354,266 replay tests/8512 jobs/13648s:
-  244 differentialPASS,15 zero-check,7FAIL (118 session results),20.381Bchecks/29650mismatches.
-  Complete table/results/session manifest/reflink snapshot in scratch/testset-verify/112749e.
-  All former run13 PIDs/services are finished; do not start duplicates based on old log entries.
-- Old-schema Idle/JLI/Run/modifier plus animation/Zip failures retain original reasons/logs and
-  were sent to lead/anim-blend. Unchanged once-oracles skipped; no tolerance changes/suppression.
-- One prepared run14 waiter is live: user unit harness-verify14, MainPID1652002 at00:23.
-  It waits for the completed repaired daily corpus, audits capture metadata/exclusions, writes
-  explicit sessions.json/testset.txt, pins one published head and calls tools/verify_run.sh with
-  all replays plus once checks,j4. Prior1003-0354 is never rerun by this waiter. Root/primary-owner
-  STOP/DONE stop only its own descendants. Config scratch/testset-verify/run14-wait.json.
-- Daily recorder bash610260/child1698001 startedOct4/00:05 in the primary worktree; completed
-  ground,dodge,air_tricks captures pass state checks. Corpus remains unpublished/testset.new.
-  After publication audit final results, notify owners and commit primary tests/testset.txt;
-  the run's explicit manifest does not depend on when the main list is committed.
-- tools/verify_run.sh reflinks the build/generated inputs; verify_sessions.py checkpoints in
-  completion order and resume runs only unfinished tests. Existing interruption recovery4/4PASS.
-- Existing run12/ec091726 and freerun/AirTrick/SwingKick results remain evidence below. Old ledge
- 1507 abilities_ground10244 failure remains; frozen limits were added for next natural capture.
+- Run14 is ACTIVE: immutable published d52d62254 and34 explicit repaired1004-0159
+  sessions,271 replay tests x34 +228 once=9442 planned jobs. Unit1652002/verifier1949743
+  started01:59:43; all source/build/generated data and session manifests frozen. No
+  unchanged old-suite rerun or changed-build resume. Root/primary-ownerSTOP aware.
+- Read-only scratch/testset-verify/audit_run14.py --partial checks source/manifest
+  hashes, expected job grid, completed counters/statuses against the frozen parser and
+  all existing logs;3407-job checkpoint0 consistency errors/6035 remaining. No tests
+  rerun or verification promotion. At completion run without --partial; it refuses
+  missing planned jobs. Preserve audit-input-results.json for exact checkpoint SHA.
+- Early fresh failures handed to owners: Dive inlineFall caller capture/reader gap,
+  camera recording-local controller roles, Zip byte58, Miles Run4336 clip/rate and
+  actual graph events/joints. Lead/animator own fixes; run14 stays unchanged to end.
+  scratch/testset-verify/d52d622/partial-failure-handoff.json is explicitly partial.
+- Daily610260 has completed34/34 state+metadataPASS/78340 frames and waits next day.
+  Current primary tests/testset.txt is already committed/merged; no active recorder.
+- Run13 remains immutable112749e5,32 sessions/8512 jobs/13648s. Original20.381Bchecks/
+  29650mismatches unchanged. Saved-log parser correction recognizes63210 graphchecks/
+  2746differences and unsupported updates: combined20,381,071,621checks/32396mismatches,
+  172complete/72partial/14zero/8FAIL tests (145 failed session results). Original
+  logs/results unchanged; historical labels below do not grant Feel or verification.
+- tools/verify_run.sh freezes runner and guarded hashes; checkpoints save completion
+  order. Existing interruption recovery4/4 and real snapshot/resume/rc/hash4/4 PASS.
+  Shared heavy/quiet scheduling stays current-main policy; no duplicate required job.
 
 ## Verdicts
 
