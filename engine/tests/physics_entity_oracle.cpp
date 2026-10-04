@@ -7,6 +7,7 @@
 #include <random>
 #include <vector>
 #include "../../tests/math/pe.h"
+#include "../../tests/common/recording.h"
 #include "tse/physics_update.h"
 #include "tse/traffic.h"
 #include "tse/euphoria.h"
@@ -988,8 +989,92 @@ extern "C" void entityServiceBody() {
 uint64_t G(uint64_t r){return base+r;}uint64_t liftCode(uint64_t p){return p-base;}
 [[noreturn]] void liftBadTarget(uint64_t s,uint64_t t){std::fprintf(stderr,"bad target%llx site%llx\n",(unsigned long long)t,(unsigned long long)s);std::abort();}
 [[noreturn]] void liftUnreached(uint64_t r){liftBadTarget(r,r);}
+// Uses ordinary call-time manager snapshots as inputs to the two complete pool leaves.
+// Owner keys stay opaque: this does not replay1dc1f50 or dereference uncaptured owners.
+namespace {
+int contactManagerSnapshots(const char* session) {
+    auto recording=ts::Recording::load(session,{"contact_response"});
+    const auto calls=recording.calls("contact_response");
+    if(calls.empty()) {std::fprintf(stderr,"contact manager: no paired input calls\n");return 2;}
+    alignas(16) static std::array<uint8_t,0x10a10> manager{};
+    alignas(16) static std::array<uint8_t,0x10000> stack{};
+    rootRsp=ptr(stack)+stack.size()-0x108;
+    uint16_t output{};
+    uint64_t snapshots=0,lookups=0,hits=0,allocations=0,selected=0,checks=0,bad=0;
+    std::mt19937_64 random(0x1dbecb01dbefc0);
+    auto dump=[&](const ts::Call& call,const ts::CallRecord* phase,const char* label,size_t size)->const ts::Dump& {
+        for(const auto& definition:call.hook->dumps)if(definition.label==label&&definition.phase==phase->phase)
+            for(const auto& value:phase->dumps)if(value.id==definition.id) {
+                if(!value.ok||value.kind!=0||value.data.size()!=size) {
+                    std::fprintf(stderr,"contact manager seq%llu phase%u missing %s/%zu bytes\n",
+                                 (unsigned long long)call.seq,phase->phase,label,size);std::abort();
+                }
+                return value;
+            }
+        std::fprintf(stderr,"contact manager: required dump %s absent\n",label);std::abort();
+    };
+    for(const auto& call:calls)for(const auto* phase:{call.pre,call.post}) {
+        const auto& source=dump(call,phase,"manager",manager.size());
+        const auto& teb=dump(call,phase,"teb",0x60);
+        if(source.addr!=recording.image_base+0x499e3e0||call.pre_regs().rcx!=source.addr) {
+            std::fprintf(stderr,"contact manager seq%llu: native input pointer mismatch\n",(unsigned long long)call.seq);return 2;
+        }
+        std::memcpy(manager.data(),source.data.data(),manager.size());++snapshots;
+        tse::NativeTebScope thread(teb.data.data());
+        LiftCpu context{};static_assert(sizeof context==384);
+        std::memcpy(&context,&call.pre_regs(),sizeof context);
+        auto run=[&](uint32_t root,uint64_t keyA,uint64_t keyB) {
+            for(auto& byte:stack)byte=uint8_t(random());
+            output=uint16_t(random());
+            entityInput=context;entityInput.g[1]=ptr(manager);entityInput.g[4]=rootRsp;
+            if(root==0x1dbecb0) {entityInput.g[2]=keyA;entityInput.g[8]=keyB;entityInput.g[9]=ptr(output);}
+            else entityInput.g[2]=ptr(output);
+            const auto before=manager;const auto stackBefore=stack;
+            const auto indexBefore=output;const auto input=entityInput;const auto globalBefore=saveGlobals();
+            entityTarget=base+root;entityNativeInvoke();entityOutput.g[4]-=8;
+            const auto expected=manager;const auto expectedStack=stack;
+            const auto indexExpected=output;const auto globalExpected=saveGlobals();
+            manager=before;stack=stackBefore;output=indexBefore;restoreGlobals(globalBefore);
+            // CALL writes its real return slot; both bodies use the same guest stack afterward.
+            wr<uint64_t>(rootRsp,rd<uint64_t>(ptr(expectedStack)+stack.size()-0x108));
+            auto actual=input;
+            tse::physics::runSlicePhysics(actual,entityTarget,reinterpret_cast<uint64_t>(teb.data.data()));
+            auto check=[&](bool pass,const char* what) {
+                ++checks;if(!pass&&bad++<8)std::printf("contact manager seq%llu phase%u root%x %s differs\n",
+                    (unsigned long long)call.seq,phase->phase,root,what);
+            };
+            check(manager==expected,"whole object");check(output==indexExpected,"index output");
+            check(stack==expectedStack,"whole guest stack");check(saveGlobals()==globalExpected,"globals");
+            for(unsigned lane=0;lane<16;++lane) {
+                check(actual.g[lane]==entityOutput.g[lane],("g"+std::to_string(lane)).c_str());
+                check(std::memcmp(&actual.x[lane],&entityOutput.x[lane],16)==0,("x"+std::to_string(lane)).c_str());
+            }
+            if(root==0x1dbecb0) {++lookups;hits+=actual.g[0]!=0;}
+            else {++allocations;selected+=actual.g[0]!=0;}
+            context=actual;
+        };
+        // Every occupied key pair comes from this actual snapshot, including null keys.
+        for(unsigned slot=0;slot<300;++slot)if(rd<uint32_t>(ptr(manager)+0x50+slot/32*4)&(1u<<(slot%32))) {
+            const auto record=ptr(manager)+0x80+slot*0xb0;
+            const auto ownerA=rd<uint64_t>(record+0x20),ownerB=rd<uint64_t>(record+0x28);
+            run(0x1dbecb0,ownerA,ownerB);run(0x1dbecb0,ownerB,ownerA);
+        }
+        const auto& packet=dump(call,phase,"packet",0xd0);
+        run(0x1dbecb0,ts::at<uint64_t>(packet.data,0),ts::at<uint64_t>(packet.data,8));
+        // Two allocations keep the first operation's actual manager writes and returned CPU.
+        run(0x1dbefc0,0,0);run(0x1dbefc0,0,0);
+    }
+    std::printf("actual contact manager leaves: %llu paired calls/%llu snapshots/%llu lookups/%llu hits/%llu retained allocations/%llu selected/%llu wholeCPU-stack-object-global checks/%llu differences%s; no captured reaction replay\n",
+        (unsigned long long)calls.size(),(unsigned long long)snapshots,(unsigned long long)lookups,
+        (unsigned long long)hits,(unsigned long long)allocations,(unsigned long long)selected,
+        (unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
+    return bad?1:0;
+}
+}
 int main(int argc,char** argv) {
-    if(argc!=2)return 2;auto image=pe::map(argv[1]);base=image.base;
+    if(argc!=2&&!(argc==4&&std::string(argv[2])=="--contact-manager"))return 2;
+    auto image=pe::map(argv[1]);base=image.base;
+    if(argc==4)return contactManagerSnapshots(argv[3]);
     constexpr uint32_t roots[]={0x1047ef0,0x1049b30,0x2116df0,0x2116fc0,0x10485c0,0x1079b40,0x1034b90,
         0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80,0x1071d60,0x1071e10,0x104bc10,0x104c0b0,0x104bf30,0x1dbeee0,0x1dc1f50,0x1dbecb0,0x1dbefc0,0x1db9580,0x1dbed40,0x1dbedb0,0x1dc1eb0,0x1dc1de0,0x1dc3c60,0x98c610,0x1dbddb0,0x1dbce10,0x1dc33a0,0x1dbe8f0,0x97f9f0,0x1dbe4f0,0x966a80,0x1dc1d10,0x1dbc870,0x1dbfa30};
     std::array<std::array<uint8_t,14>,std::size(roots)-4> leafBytes{};

@@ -979,3 +979,20 @@ provider fixture correction remain retained; runtime710 is unchanged.
 Evidence contact-reactions-fixed/{physics.log,build.json,expected.json}.
 World may now compose1dbfa30 through runSlicePhysics with actual CPU/TEB.
 This does not initialize live owners, pools, registries or Game physics.
+
+### 2026-10-04 05:20 — real manager snapshot leaf consumer
+
+The existing entity oracle now accepts --contact-manager SESSION via the
+canonical TSREC reader. It requires complete paired contact_response manager,
+packet, actual TEB and input-register records; manager address must match the
+recording image's499e3e0 and actual input RCX. Both10a10 PRE/POST objects are
+used verbatim. Lookup tests use every occupied actual owner pair in both
+orders plus that snapshot's actual packet pair. Two subsequent allocations
+retain the previous operation's returned CPU and manager writes. Original
+and port compare allCPU lanes, whole object, index output, whole guest stack
+and globals. Opaque owner keys are preserved; no owner is dereferenced or
+fabricated. No reaction-call replay or game POST-state verdict is claimed.
+The own CMake oracle target only adds existing tsrec; native syntax PASS and
+shared actual-data comparison pending. Default controlled caller test remains
+unchanged. Actual frozen session vehicle-contact-inputs-1004; harness's held
+seq344 still lacks serialized pages/POST and is not consumed.
