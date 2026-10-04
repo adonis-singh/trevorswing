@@ -102,6 +102,9 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // instance pairs to47ca660/47cb660 using installed explosion metadata. It does not
 // replace ordinary contact response. Owner/reference/event/damage services and live
 // level collision masks remain mandatory; the queue persists until1828060 consumes it.
+// 1827c80/1827ad0 append actual linked/array vehicle passengers, retaining capacity,
+// owner health/metadata gates and native vehicle policies. Instance vfs stay required;
+// existing runSimulatorPhysics1b849c0 reads an initialized CPed+1430 pointer.
 //1071d60 transforms a point through both actual instance matrices;1071e10 computes
 // relative velocity from actual body/instance state. The solver imports this same
 // velocity body; articulated/virtual velocity queries remain mandatory services.

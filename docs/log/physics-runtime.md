@@ -2666,3 +2666,25 @@ getter body. Original12cd100 passenger query stays canonical boot.
 Expanded96,000 retained-root oracle prepared; numerical verdict pending.
 Only damage/reference/event/vehicle-policy providers are controlled; actual
 passenger/instance producer queries are not mocked. No Game body selection.
+
+Shared67df6712a native/portable family2PASS4.05s: each96,000 retained
+roots/3,648,000 wholeCPU-stack-TLS-state-order comparisons0;75,122 queue
+appends/20,894 retained appends/487 damage events/701 reference-release
+pairs. Original4 producers,12cd100 and CPed vf78 reader run unchanged;
+117,560 actual passenger queries/147,056 actual instance reads, including
+null instances. All8 remaining services positive, including4,116 vehicle
+policy/2,062 role checks. Existing completion/update2PASS; previous678
+entity2/full19lives/14rag proofs retained separately.
+
+The first passenger fixture faultb4a0ec3bf was native1827c37 dereferencing
+a missing vehicle model: an illegal direct-helper input. Corrected fixture
+supplies an actual vehicle/model for those two entries and mandatory model
+for type3 parent cases. Production529 instructions unchanged. Failed
+logs/GDB retained in explosion-wave-passengers; complete proof now in
+explosion-wave-vehicle/{build,complete}.json and producer/regression.log.
+
+World final routing handoff: runSlicePhysics fullCPU entries1827650,
+1827580,1827ad0,1827c80; runSimulatorPhysics fullCPU1b849c0 reuses the
+already-existing scalar getter. Actual level/mask/metadata, e90c30/e7f760
+vehicle policy, damage/event/reference and initialization providers remain
+required. No body choice, heap allocation, recorded reaction or Game claim.

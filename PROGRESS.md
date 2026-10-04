@@ -3957,6 +3957,17 @@ reference services controlled. First fixture RSP0 and coverage-correlation
 failures retained. Existing19-life/14-rag proof reused, no Game/Feel claim.
 Evidence scratch/physics-runtime/explosion-wave-coverage/complete.json.
 
+2026-10-04 18:17 — physics-runtime native passenger queue production
+
+Shared67df6712a new2+completion2PASS: each96,000 retained roots/3,648,000
+wholeCPU-stack-TLS-state-order comparisons0,75,122 queued pairs and147,056
+actual CPed instance reads. Original4 producers/passenger/getter queries
+intact; vehicle-policy/damage/event/reference services controlled.529 source
+instructions; existing getter body reused without copy. Native NULL-model
+fixture failure retained. Actual initialization/resources/Game remain required.
+Evidence scratch/physics-runtime/explosion-wave-vehicle/complete.json.
+
+
 
 2026-10-04 16:35 — vehicle-runtime: canonical model lookup13662f0 and
 predicatesde87f0/df5670 publishedfdebee66b, shared37925a9b Linux/Windows+
