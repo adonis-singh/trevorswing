@@ -790,7 +790,17 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   const uint32_t nsets = layout.empty() ? 0 : layout.rbegin()->first + 1;
   // Pipeline compatibility depends on the declared layout, attachments and programs, never on resource
   // addresses. Program IDs refer to owned, whole-content-checked code, never just a hash or borrowed address.
-  std::vector<uint32_t> key{d ? 1u : 0u, uint32_t(r.pushConstants.size()), nsets};
+  // Different programs usually share a large layout. Compare owned program
+  // identities first; retain the complete layout/state as exact key fields.
+  std::vector<uint32_t> key{d ? 1u : 0u};
+  auto programKey = [&](const std::vector<uint32_t>& program) {
+    key.push_back(programId(program));
+  };
+  if(d) {
+    programKey(*d->vs);key.push_back(bool(d->gs));if(d->gs)programKey(*d->gs);
+    key.push_back(bool(d->fs));if(d->fs)programKey(*d->fs);
+  }else programKey(*cs);
+  key.insert(key.end(),{uint32_t(r.pushConstants.size()),nsets});
   for (const auto& [s, bs] : layout) {
     key.insert(key.end(), {s, uint32_t(bs.size())});
     for (const auto& [binding, tc] : bs) {
@@ -798,9 +808,6 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       for (VkDescriptorType type : tc.first) key.push_back(uint32_t(type));
     }
   }
-  auto programKey = [&](const std::vector<uint32_t>& program) {
-    key.push_back(programId(program));
-  };
   if (d) {
     key.push_back(uint32_t(d->resident ? d->resident->colour.size() : d->targets.size()));
     if (d->resident) for (const auto& s : d->resident->colour) key.push_back(uint32_t(s.format));
@@ -814,9 +821,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     key.push_back(depth?uint32_t(depth->format):uint32_t(VK_FORMAT_D32_SFLOAT));
     key.push_back(bool(d->stencilReference));if(d->stencilReference)key.push_back(*d->stencilReference);
     if(d->depthBias)for(float factor:*d->depthBias)key.push_back(std::bit_cast<uint32_t>(factor));
-    programKey(*d->vs);key.push_back(bool(d->gs));if(d->gs)programKey(*d->gs);
-    key.push_back(bool(d->fs));if(d->fs)programKey(*d->fs);
-  } else programKey(*cs);
+  }
   auto [cached, fresh] = pipelines_.try_emplace(std::move(key));
   if (fresh) {
     cached->second = std::make_unique<Pipeline>();
