@@ -2185,3 +2185,38 @@ acceptance are open. Sole shared watcher finished0, no own jobs/locks/private
 wholebuild. Final logs/pin/hashes/complete.json and runtime API handoff are under
 data/scratch/vehicle-runtime/asset-heaps. Driving/task/seat WIP remains preserved;
 next task requires a concrete observed session failure or narrow lead transfer.
+
+## 2026-10-05 00:18 — required native Model default geometry delivered
+
+Lead23:42 transferred Renderer23:38 five ModelDefault builders required by actual
+ModelManager2b20140→2b04250 before first BODY load. Source0ccc4955f is published
+0e9469900; Linux/Windows and6/6 shared CTests PASS3.49s. New original/native and
+portable checks each compare240 complete builders,3840 whole-state/buffer/order/
+result checks0 and14910900 active payload bytes0. Old ModelManager/ModelRegistry
+four checks retained. Native Plane/Sphere/Torus/Cube/Decal and nine CPU packing/
+subdivision/subset-init helpers have34 complete chunks, all original bytes intact.
+Plane signed zero, negative, subnormal, infinity and NaN sizes; previous owned
+name release; render branches; mesh allocation failures; mutated upload offsets/
+live flags and subset records all compare. Ten positive Sphere collision roots
+execute325 required child calls with exact CPU state/order. Raw AL205 success/
+35 failure returns preserved. This proof controls external Havok/GPU/heap services;
+it does not supply runtime providers, a world or a loaded Actor.
+
+Canonical Name/CopyBounded/SinCos/AxisAngleToMat/BasisFromDirPos/Norm reused.
+New msm2/model_defaults.h and port/actor/model_defaults.cpp/.inc own only CPU
+builders; regeneration is lift_model_defaults.sh. Renderer retains GPU/context/
+buffer/view/cache/lifetime and model_resources files. Borrowed448B records are
+actual rayPlane bd55640/plane bd55b80/sphere bd55800/torus bd559c0/cube bd55d40/
+decal bd55f00; actual default material/managed managers and installed operand
+storage remain caller inputs. The collision getter2bfb6a0 is MOVZX livebe28211/
+RET; do not force false. Its23 named Sphere child operations are explicit required
+services with only declared arguments, not register snapshots.
+
+First collision fixture fault physics-first-fault.gdb.log is retained: it treated
+MassConfig+8 as a string, but original source writes an integer. Only fixture
+logging changed; source/input/production remained unchanged. Evidence, immutable
+source hashes/pin/exit status/whole logs and runtime/operand contract are in
+data/scratch/vehicle-runtime/model-defaults. Sole shared watcher finished0;
+no own jobs/game/input/quiet locks/private wholebuild. Renderer/lead next bind
+actual Model/queued BODY→Place; no rendered/loadedActor/Feel result from this task.
+Driving/task/seat WIP preserved; no additional query coverage was started.
