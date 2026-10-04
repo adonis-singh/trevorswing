@@ -150,6 +150,10 @@ FF_NATIVE
               --site '975572=wr<uint64_t>(g[4]-8,G(0x975577)); CallTrafficService(c,G(0x1dc1b70),g[4]-8);'
               --site '9755a1=wr<uint64_t>(g[4]-8,G(0x9755a6)); CallTrafficService(c,G(0x1dd2c10),g[4]-8);')
   fi
+  if [[ "$rva" == f7a350 || "$rva" == d6a9d0 || "$rva" == f03890 ]]; then
+    # Complete base teardown is exported once by world_helpers; historical guarded copies retire here.
+    factory+=(--extern 20e7a30)
+  fi
   python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --rdata-global --gs gTeb --rsp-arg \
     "${EXECUTED[@]}" "${complete[@]}" "${factory[@]}" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > "$output"
   [[ -z "${vehicle_clip_coverage_fd:-}" ]] || exec {vehicle_clip_coverage_fd}<&-

@@ -2764,6 +2764,13 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 10:13 physics-runtime: constructed native manager teardown shared
+  2a573069f all8PASS;two lifecycle checks1.70s,each400managers/263680refs/
+  266sources/266registry+300handles/200queued+66capacity scans/2805aliases/
+  602707wholeCPU-stack-TLS-state-order0,protected tail actual stack exact.
+  Sixphysics301.81s/1.34Mentries+36.72Mstate0 each;failed675 local-vtable
+  pointer logs retained,actual addresses fixed. Terminal registry/resources
+  required,no live/Feel. contact-teardown-address-fixed evidence.
 - 2026-10-04 09:47 physics-runtime: constructed contact manager→configure→pool
   shared3f0df3462 Linux/Windows+8checksPASS. Constructor2/2 in1.35s each
   1200roots/400configs/4674allocations+13exhaustions/245993wholeCPU-stack-

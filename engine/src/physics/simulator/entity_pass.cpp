@@ -98,6 +98,8 @@ void runSlicePhysics(LiftCpu& cpu,uint64_t target,uint64_t teb) {
     case 0x1dc1f50:f1dc1f50::lift_1dc1f50(cpu);return;
     case 0x1dbecb0:f1dbecb0::lift_1dbecb0(cpu);return;
     case 0x1dbefc0:f1dbefc0::lift_1dbefc0(cpu);return;
+    case 0x1db9290:f1db9290::lift_1db9290(cpu);return;
+    case 0x1db94b0:f1db94b0::lift_1db94b0(cpu);return;
     case 0x1dbed40:f1dbed40::lift_1dbed40(cpu);return;
     case 0x1dbedb0:f1dbedb0::lift_1dbedb0(cpu);return;
     case 0x1dc1eb0:f1dc1eb0::lift_1dc1eb0(cpu);return;

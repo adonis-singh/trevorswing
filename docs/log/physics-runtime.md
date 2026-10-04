@@ -1928,3 +1928,42 @@ answer. Five syntax checks pass; changed-source shared check follows. A
 single bounded pinned GDB attempt could not set its source breakpoint
 (shared executable has no usable source listing); no event/register trace
 from it is claimed. Failed suite and teardown-events.{gdb,sh,log} retained.
+
+
+### 2026-10-04 10:13 — actual teardown/guard proof and traffic consolidation
+
+Published2a573069f781a376edbdd47885d3e3168e818c0d passes all eight
+checks: construction/teardown2/2 in1.70s, six physics regressions in301.81s.
+Each constructor/lifecycle wrapper compares602,707 wholeCPU/stack/TLS/
+storage/global/service-order values with zero differences. The400 retained
+manager lifetimes release263,680 nullable/aliased references,266 optional
+sources,266 registry handles and300 second handles;200 deferred appends
+and66 capacity scans clear2,805 source aliases. The actual protected
+1f90 chain preserves all registers and its final below-stack write. Six
+regressions retain1.34M entries/19,527,130 services/36.72M state checks0
+per native/portable path. Native manager/base/guard bodies are unpatched;
+terminal registry/source/allocator/resource answers remain controlled.
+Both construction wrappers still share boot's constructor SIMD body.
+Evidence contact-teardown-address-fixed/{construction.log,physics.log,
+build.json,expected.json}; failed675 observer logs retained.
+
+After the native proof, regenerated only f7a350/d6a9d0/f03890 with
+--extern20e7a30 using their normal recipe, retiring the three guarded
+base copies and the now-dead d6a9d0-local a84250. Counts1228→1227,
+1951→1949 and2115→2114. The current already-published lifter e2da58a93
+also emits actual LOCK operations at166 old sites in125 copied functions;
+a full native-instruction block audit proves every other instruction and
+guard unchanged. No DD/task-tree edits. Preparation first hit transient
+/dev/fd coverage from recipe headers; rebuilding those exact instruction
+sets retained all trace inputs. Actual generated body audit is retained
+in contact-manager-construction/traffic-base-relift-audit.json.
+
+The five preliminary syntax commands earlier resolved compile_commands'
+stable headcheck source path rather than this worktree. Fixed the local
+syntax runner to remap its actual source/include root and save each exact
+command, then reran all five against this worktree with zero errors, plus
+the complete traffic translation syntax check. Published Linux/Windows
+builds and numeric evidence above had always compiled the queued sources;
+no numeric result changes. Shared traffic/held replay follows. Actual boot,
+installed-data registry producers and Game integration remain open; player
+Peter/Miles ragdoll policy remains undecided.
