@@ -2943,3 +2943,14 @@ OS/CRT/fallback heap/profile/Actor startup remainsopen. settings-context-lifecyc
 no live/Feel promotion.
 
 2026-10-04 08:35 — world-population: active1109390 +actualc1ea30 parent a03f94537 Linux/Windows+47/47PASS36.21s,direct+boot each100k/400k wholeCPU-state-stack-order0;168750 requiredmodel calls,6250 count/flag/vtable mutations each. Samepin full45heldtraffic45/0+engine225/0,all45SHAs retained. 126CPU/all43Slice routes;canonical query/native80atomic upgrades retained. Realmodel/pool/boot/Game producers remain required,no live/Feel. Evidence component-active-shared-suite.log,component-traffic/summary.json;docs/log/world-population.md.
+
+2026-10-04 08:35 engine-ambient: native startup timing poll c690ed1ef
+150k retained original calls/750k CPU-stack-object-clock checks0,
+156660QPCqueries/6660callbacks;phase+collectors2/2PASS16.45s. Actual X11
+mouse provenance ca3d9c112 88motion/button/wheel events/264 independent
+server-record time/root/clock0 throughpointergrabs;8synthetic+relative
+unavailable. Linux/WindowsPASS. Runtime/header identical to1fd6f8c7c's
+12windowframe1.156608M RGB0 regression; viewed boot/mouse-window/sheet.png:
+colourfields+whiteUI,nocharacter. Production postedMSGsource and complete
+CPU startup remain required; boot has never returned. Logs under
+scratch/engine-ambient/boot/{startup-poll,mouse-observer-device-records}-shared.log.

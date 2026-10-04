@@ -1186,3 +1186,22 @@ packets expose the exact same event to independentserverinstrumentation.
 XRecordProcessReplies is bounded/nonblocking per officialrecordlib; callback
 reads native-order32B Xproto events and leaves unsupported/swapped packets out.
 Syntaxinitialclosurecast corrected; sharedproof pending, runtimeunchanged.
+
+2026-10-04 08:35: platformmouse proofca3d9c112 Linux/WindowsPASS:
+88 actual motion/button/wheel roots/264 independent native time/root/clock
+checks0;all88 pre-routing RECORD coredevice packets. Original source survives
+25ms UI delay and two later pointermoves;8UI/worker synthetic +1 actual relative
+movement remainunavailable. Defaultcapture restored. InstalledXvfb RECORD
+reportsfixed32B forGenericEvent, so failedXGEheader proofretained; finalfixture
+uses actualcoredevice events beforegrab routing, root/time copieddirectly.
+Localfixturecoords derivedfromfixedindependentlyobserved windoworigin; neither
+runtime norreference substituteslaterpointerqueries. Allfailurelogs kept.
+
+Backend+header fingerprints1fd6f8c7c/ca3d9c112 identical; existingwindowproof
+12frames1.156608M RGB0 +clock/key/executor/capture/icon lifetime retained.
+Viewed boot/mouse-window/sheet.png colourfields+whiteUI/nocharacter. Evidence
+mouse-observer-device-records-shared.log. No MSGproducer/fullbootreturn claim.
+Engine-render receivesactualWindowEvent.native withclockX11ServerMilliseconds,
+originaluint32time/int32rootpoint; unavailableabsent onsynthetic/rawrelative/
+fractionalroot/otherbackend. NativeWindowsconversion/owner/messageproduction
+isboot-owned and remainsopen. Nextnative non-keymouse Translate/Dispatch.
