@@ -2708,6 +2708,12 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 09:32 physics-runtime: canonicalcontact construction API shared
+  677019b51 Linux/Windows +8checksPASS;constructor2/2 in0.72s each1200 actual
+  boot roots/46800 wholeCPU-stack-TLS-state0,800cold/400warm. Six physics
+  regressionsPASS306.64s;1.34Mentries/36.72Mstate0 each. Singleboot SIMD body
+  explicit;originalhelpers unpatched. contact-construction-shared evidence;
+  initializedTLS/profile/resources/boot return still required,no live/Feel.
 - 2026-10-04 09:15 physics-runtime: actual835→710 reaction shared1d6091794
   sixPASS315.89s;eachnativeportable1.34Mentries/19,527,130services/36.72M
   wholeCPU-stack-state0.8439calls/98positive+8341negative/98payloads+87list

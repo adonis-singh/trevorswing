@@ -275,6 +275,7 @@ struct Event {
 };
 std::vector<Event> events;
 struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
+    bool constructedManager=false;
     uint64_t maintenanceCurves=0,maintenanceRamps=0,maintenanceMathImports=0;
     uint64_t materialResponseCurves=0,materialResponseMetadata=0,materialResponseTails=0;
     uint64_t receiverQueries=0,receiverReferences=0;
@@ -302,6 +303,13 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
         if(import&&r!=0x51226fc&&r!=0x51226d4&&r!=0x51226e4&&r!=0x51226a4)std::abort();
         if(r==0xa859e0) {++maintenanceCurves;tse::audio::interpolateCurve({c.x,c.g},this);return;}
         if(r==0xa9ccc0) {++maintenanceRamps;tse::audio::updateLinearRamp({c.x,c.g});return;}
+        if(constructedManager&&currentRoot==0x1db9580&&r==0xa4b5b0) {
+            // The constructed-manager test reuses boot's actual record initializer, including NULL reference guards.
+            tse::boot::CallbackRegisters registers;
+            std::memcpy(registers.xmm.data(),c.x,sizeof c.x);std::memcpy(registers.gpr.data(),c.g,sizeof c.g);
+            tse::boot::runCallback(sp,target,registers);
+            std::memcpy(c.x,registers.xmm.data(),sizeof c.x);std::memcpy(c.g,registers.gpr.data(),sizeof c.g);return;
+        }
         if(currentRoot==0x20e84a0&&r==0x20e84f0) {
             tse::physics::runSlicePhysics(c,target,reinterpret_cast<uint64_t>(tse::nativeTeb()));return;
         }
@@ -1551,20 +1559,26 @@ int contactConstruction() {
     alignas(16) static std::array<uint8_t,0x10000> stack{};
     rootRsp=ptr(stack)+stack.size()-0x108;
     std::mt19937_64 random(0x1db885020e7a10);
-    uint64_t checks=0,bad=0,calls=0,cold=0,warm=0;
+    tse::traffic::TrafficServiceScope scope(services);
+    uint64_t checks=0,bad=0,calls=0,cold=0,warm=0,configured=0,allocated=0,exhausted=0;
+    auto storageCopy=[](uint64_t owner) {
+        std::array<uint8_t,0x10a10> storage{};
+        std::memcpy(storage.data(),reinterpret_cast<void*>(owner),storage.size());return storage;
+    };
     for(unsigned caseIndex=0;caseIndex<400;++caseIndex) {
         scenario=caseIndex;setup();
-        for(unsigned offset=0;offset<heap.manager.size();offset+=4)
-            wr<uint32_t>(ptr(heap.manager)+offset,uint32_t(random()));
+        // CRT1e3ae59 constructs the embedded global; caller-owned storage is also legal for the fullCPU API.
+        const auto owner=caseIndex%2?base+0x499e3e0:ptr(heap.manager);
+        for(unsigned offset=0;offset<0x10a10;offset+=4)wr<uint32_t>(owner+offset,uint32_t(random()));
         for(unsigned phase=0;phase<3;++phase) {
             // Initialized native TLS is an input. Warm construction preserves these live header words.
             gd::g_tls_block[0x638]=uint8_t(1+(caseIndex%255));
             wr<uint64_t>(reinterpret_cast<uint64_t>(gd::g_tls_block)+0x7c0,phase==1?ptr(heap.entities[31]):0);
             if(phase==1) {
                 for(unsigned offset=0x50;offset<0x78;offset+=4)
-                    wr<uint32_t>(ptr(heap.manager)+offset,uint32_t(random()));
-                wr<uint32_t>(ptr(heap.manager)+0xd11c,uint32_t(random()));
-                wr<uint32_t>(ptr(heap.manager)+0xd764,uint32_t(random()));
+                    wr<uint32_t>(owner+offset,uint32_t(random()));
+                wr<uint32_t>(owner+0xd11c,uint32_t(random()));
+                wr<uint32_t>(owner+0xd764,uint32_t(random()));
             }
             for(auto& byte:stack)byte=uint8_t(random());
             for(auto& g:entityInput.g)g=random();
@@ -1572,17 +1586,20 @@ int contactConstruction() {
                 std::array<uint32_t,4> words;for(auto& word:words)word=uint32_t(random());
                 std::memcpy(&x,words.data(),16);
             }
-            entityInput.g[1]=ptr(heap.manager);entityInput.g[4]=rootRsp;
+            entityInput.g[1]=owner;entityInput.g[4]=rootRsp;
             const auto input=entityInput;const auto before=heap;
+            const auto beforeStorage=storageCopy(owner);
             const auto beforeStack=stack;const auto beforeGlobals=saveGlobals();
             std::array<uint8_t,sizeof gd::g_tls_block> beforeTls{};
             std::memcpy(beforeTls.data(),gd::g_tls_block,beforeTls.size());
             simd::setcsr(caseIndex&1?0x9f80:0x1f80);
             entityTarget=base+0x1db8850;entityNativeInvoke();entityOutput.g[4]-=8;
             const auto expected=heap;const auto expectedStack=stack;const auto expectedGlobals=saveGlobals();
+            const auto expectedStorage=storageCopy(owner);
             std::array<uint8_t,sizeof gd::g_tls_block> expectedTls{};
             std::memcpy(expectedTls.data(),gd::g_tls_block,expectedTls.size());
             heap=before;stack=beforeStack;restoreGlobals(beforeGlobals);
+            std::memcpy(reinterpret_cast<void*>(owner),beforeStorage.data(),beforeStorage.size());
             std::memcpy(gd::g_tls_block,beforeTls.data(),beforeTls.size());
             wr<uint64_t>(rootRsp,rd<uint64_t>(reinterpret_cast<uint64_t>(expectedStack.data())+stack.size()-0x108));
             auto actual=input;simd::setcsr(caseIndex&1?0x9f80:0x1f80);
@@ -1591,32 +1608,90 @@ int contactConstruction() {
                 ++checks;if(!pass&&bad++<8)std::printf("contact construction case%u phase%u %s differs\n",caseIndex,phase,what);
             };
             check(heap==expected,"whole state/padding");check(stack==expectedStack,"whole guest stack");
+            check(storageCopy(owner)==expectedStorage,"whole caller storage");
             check(saveGlobals()==expectedGlobals,"globals");
             check(std::memcmp(gd::g_tls_block,expectedTls.data(),expectedTls.size())==0,"actual TLS");
             for(unsigned r=0;r<16;++r) {
                 check(actual.g[r]==entityOutput.g[r],("g"+std::to_string(r)).c_str());
                 check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());
             }
-            check(actual.g[0]==ptr(heap.manager),"native returned owner");
-            check(rd<uint16_t>(ptr(heap.manager)+0xcec0)==0,"constructed contact pool");
+            check(actual.g[0]==owner,"native returned owner");
+            check(rd<uint16_t>(owner+0xcec0)==0,"constructed contact pool");
             if(phase==1) {
-                const auto retained=std::memcmp(heap.manager.data()+0x50,before.manager.data()+0x50,0x28)==0&&
-                    rd<uint32_t>(ptr(heap.manager)+0xd11c)==rd<uint32_t>(ptr(before.manager)+0xd11c)&&
-                    rd<uint32_t>(ptr(heap.manager)+0xd764)==rd<uint32_t>(ptr(before.manager)+0xd764);
+                const auto retained=std::memcmp(reinterpret_cast<void*>(owner+0x50),beforeStorage.data()+0x50,0x28)==0&&
+                    rd<uint32_t>(owner+0xd11c)==rd<uint32_t>(ptr(beforeStorage)+0xd11c)&&
+                    rd<uint32_t>(owner+0xd764)==rd<uint32_t>(ptr(beforeStorage)+0xd764);
                 check(retained,"warm preserved headers");warm+=retained;
             }else {
                 const std::array<uint8_t,0x28> zero{};
-                const auto cleared=std::memcmp(heap.manager.data()+0x50,zero.data(),zero.size())==0&&
-                    rd<uint32_t>(ptr(heap.manager)+0xd11c)==0&&rd<uint32_t>(ptr(heap.manager)+0xd764)==0;
+                const auto cleared=std::memcmp(reinterpret_cast<void*>(owner+0x50),zero.data(),zero.size())==0&&
+                    rd<uint32_t>(owner+0xd11c)==0&&rd<uint32_t>(owner+0xd764)==0;
                 check(cleared,"cold cleared headers");cold+=cleared;
             }
             ++calls;
         }
+        // Configure actual constructed state. Only authored resource/backend services are controlled.
+        const auto materials=ptr(heap.materialManager);wr<uint64_t>(materials,ptr(heap.vtable));
+        wr<uint32_t>(materials+0x18,caseIndex%9);wr<uint64_t>(materials+0x10,caseIndex%3?7:0xffff);
+        for(unsigned j=0;j<8;++j) {
+            wr<uint64_t>(ptr(heap.materialRows[j])+0x10,ptr(heap.models[j]));
+            wr<uint32_t>(ptr(heap.materialRows[j])+0x30,(caseIndex+j)%4?20+j:0x40|(caseIndex&3));
+        }
+        wr<uint16_t>(base+0x499df1a,uint16_t(caseIndex%3?8:0));wr<uint16_t>(base+0x499df18,uint16_t(random()));
+        std::vector<std::pair<uint32_t,std::array<uint8_t,14>>> patched;
+        for(auto site:sites)if(site.after>=0x1db95cf&&site.after<=0x1db9bed&&site.target!=0xa4b5b0) {
+            const auto target=bodyTarget(site.target);
+            if(std::find_if(patched.begin(),patched.end(),[&](const auto& entry){return entry.first==target;})!=patched.end())continue;
+            std::array<uint8_t,14> original{};std::memcpy(original.data(),reinterpret_cast<void*>(base+target),original.size());
+            patched.emplace_back(target,original);patch(base+target,reinterpret_cast<uint64_t>(&entityNativeCall));
+        }
+        services.constructedManager=true;
+        auto exercise=[&](uint32_t target,LiftCpu input) {
+            currentRoot=target;input.g[1]=owner;input.g[4]=rootRsp;
+            const auto before=heap;const auto beforeStorage=storageCopy(owner);const auto beforeStack=stack;
+            const auto beforeGlobals=saveGlobals();
+            std::array<uint8_t,sizeof gd::g_tls_block> beforeTls{};std::memcpy(beforeTls.data(),gd::g_tls_block,beforeTls.size());
+            events.clear();entityInput=input;entityTarget=base+target;entityNativeInvoke();entityOutput.g[4]-=8;
+            const auto expected=heap;const auto expectedStorage=storageCopy(owner);const auto expectedStack=stack;
+            const auto expectedGlobals=saveGlobals();const auto expectedEvents=events;
+            std::array<uint8_t,sizeof gd::g_tls_block> expectedTls{};std::memcpy(expectedTls.data(),gd::g_tls_block,expectedTls.size());
+            heap=before;stack=beforeStack;restoreGlobals(beforeGlobals);
+            std::memcpy(reinterpret_cast<void*>(owner),beforeStorage.data(),beforeStorage.size());
+            std::memcpy(gd::g_tls_block,beforeTls.data(),beforeTls.size());
+            wr<uint64_t>(rootRsp,rd<uint64_t>(reinterpret_cast<uint64_t>(expectedStack.data())+stack.size()-0x108));
+            events.clear();auto actual=input;
+            if(target==0x1db9580)tse::physics::configureContactManager(actual,reinterpret_cast<uint64_t>(gd::g_teb));
+            else tse::physics::runSlicePhysics(actual,base+target,reinterpret_cast<uint64_t>(gd::g_teb));
+            auto check=[&](bool pass,const char* what) {
+                ++checks;if(!pass&&bad++<8)std::printf("constructed contact case%u root%x %s differs\n",caseIndex,target,what);
+            };
+            check(heap==expected,"whole state");check(storageCopy(owner)==expectedStorage,"whole caller storage");
+            check(stack==expectedStack,"whole guest stack");check(saveGlobals()==expectedGlobals,"globals");
+            check(events==expectedEvents,"required service CPU/payload/order");
+            check(std::memcmp(gd::g_tls_block,expectedTls.data(),expectedTls.size())==0,"actual TLS");
+            for(unsigned r=0;r<16;++r) {
+                check(actual.g[r]==entityOutput.g[r],("g"+std::to_string(r)).c_str());
+                check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());
+            }
+            return actual;
+        };
+        auto input=entityOutput;exercise(0x1db9580,input);++configured;
+        const unsigned allocations=caseIndex%31==0?301:2;
+        for(unsigned index=0;index<allocations;++index) {
+            input=entityOutput;input.g[2]=ptr(heap.contactHeader);const auto actual=exercise(0x1dbefc0,input);
+            const auto correct=index<300?actual.g[0]==owner+0x80+index*0xb0&&rd<uint16_t>(owner+0xcec0)==index+1:
+                actual.g[0]==0&&rd<uint16_t>(owner+0xcec0)==300;
+            ++checks;if(!correct&&bad++<8)std::printf("constructed contact case%u pool index%u differs\n",caseIndex,index);
+            if(actual.g[0])++allocated;else ++exhausted;
+        }
+        services.constructedManager=false;
+        for(const auto& [target,original]:patched)std::memcpy(reinterpret_cast<void*>(base+target),original.data(),original.size());
     }
-    std::printf("contact construction: %llu canonical boot calls/%llu cold clears+%llu warm preserves/%llu wholeCPU-stack-TLS-state checks/%llu differences%s (initialized TLS input; boot library SIMD)\n",
+    std::printf("contact construction: %llu canonical boot calls/%llu cold clears+%llu warm preserves/%llu configurations/%llu actual allocations+%llu exhausted/%llu wholeCPU-stack-TLS-state checks/%llu differences%s (initialized TLS/resource inputs; boot constructor SIMD)\n",
         (unsigned long long)calls,(unsigned long long)cold,(unsigned long long)warm,
+        (unsigned long long)configured,(unsigned long long)allocated,(unsigned long long)exhausted,
         (unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
-    return bad||calls!=1200||cold!=800||warm!=400?1:0;
+    return bad||calls!=1200||cold!=800||warm!=400||configured!=400||!allocated||exhausted!=13?1:0;
 }
 }
 int main(int argc,char** argv) {

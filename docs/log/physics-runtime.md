@@ -1790,3 +1790,42 @@ is explicitly not a separate portable-constructor proof. Five syntax checks
 pass; two new construction CTests plus six retained physics regressions are
 queued next. No numerical construction verdict yet. Configuration/resource
 services and protectedCPhysics10478d0 startup remain prerequisites.
+
+
+### 2026-10-04 09:32 — canonical construction proof
+
+Published677019b51693e9018d6dcc83ac8bce93da42807b passes both
+construction CTests in0.72s and all six physics regressions in306.64s.
+Each wrapper matches1,200 actual boot constructor roots,800 cold clears
+and400 warm preservations across46,800 whole CPU/stack/TLS/state checks.
+The boot library owns the single constructor SIMD body; no separate
+portable constructor-body proof is claimed. Existing native/portable
+entity checks retain1.34M entries/19,527,130 services/36.72M checks0.
+All original constructor/helpers remain unpatched. initializeContactManager
+is published; actual initialized TLS/profile/resource producers remain
+required. Evidence contact-construction-shared/{construction.log,physics.log,
+build.json,expected.json}. Initial watcher never pinned: ambient added
+only the12f8e0 debug-startup fallback. Old dependency manifests retained,
+diff reviewed, own unpinned watcher stopped and clean tree rebased once
+before pinning the exact published dependency. No numerical retry.
+
+### 2026-10-04 09:32 — constructed configuration and native pool state
+
+Extended the same existing construction test to include the actual CRT
+owner499e3e0 as well as caller-owned storage. Whole10a10 owner bytes are
+compared separately from global/heap/TLS/stack state. Following the actual
+cold constructor,335-ins configure runs on that retained allocation. Its
+300 record initializers reuse the actual boot a4b5b0 body; native initializer
+and NULL-reference guards stay unpatched. Authored material/event registry
+and backend services remain controlled by actual configuration return RVAs.
+Native helpers are restored before the next constructor lifetime.
+
+The native allocation body then consumes the constructor/configuration's
+actual free list without fabricated bitmaps/indices:two successive contacts
+per lifetime,plus all300 slots and exhaustion on13 lifetimes. Actual RAX
+owner pointers and successive native free-head changes must match, along
+with full state/registers/service order. Both wrappers use the same boot
+constructor body; configuration/allocation are separately native/portable
+physics translations. Five syntax checks pass. Shared numerical chain
+checks are next; no constructed configuration/pool verdict yet. Runtime
+asset/registry/TLS producers and boot return remain open.
