@@ -1596,3 +1596,50 @@ traffic_22.log,traffic_23.log,traffic_24.log,traffic_22.interrupted.log,
 traffic-interrupted,exit.interrupted.status}. Actual vehicle/player/frame,
 seat placement/IK/Peter+Miles Game and original-record gaps remain open;
 no live driving,ragdoll or Feel claim.
+
+2026-10-04 16:06 — complete model lookup/predicates; canonical62 queued
+
+Complete sources read13662f0(225ins/933B),de87f0(22ins/83B),df5670(19ins/73B).
+13662f0 stays in existing vehicle db8a00 translation;202unobserved stops
+replaced by original operations,rawAL plusR9 byte writes,config andsigned-index
+metadata selection,8-row integerSIMD/byte wrapping/scalar tails. Global root
+is actual471d920;immutablepacked byte seed266fe00 staysoriginal. No inferred
+metadata field defaults or loader/model source; nativevalid buffers remain
+required. Complete predicates preserve model flag order,nullable lookup-model,
+config lookup4/1b and rawhighRAX prefix. Both call original13662f0 identically
+on native side; portable uses requiredfullCPU boundary bound to itscanonical
+export.62 bootroutes,onlyexisting2 MoVE overrides unchanged.
+
+World15:47/physics15:46 narrow canonicalbody/API/recipe ownership ACK;lead15:53
+ACK two recording-executable CMake link hunks. RequiredVehicleCall pointer
+exists only in recordingfixtures toinvoke thecanonical archive;unassigned
+lookup boundary stops explicitly,otherped/NM/bounds fixtures gain no default
+vehicle service. Existing targets retained;no new binary/test target.
+
+Normalrecipes regenerate DD1295→1296 (df5670 added,de87f0 completed;other1294
+exact),vehicle db465→464 (de87f0 duplicate retired,13662f0 completed;461 other
+bodies exact,onlydd3e30 normalCALL→canonicalexport andddbd17 nativeLOCK update).
+Drivingpre111→110 andpedAI1435→1434 eachretire onlyde87f0,all110/1434 other
+bodies exact. Source/body audits retained,alltrace unions unchanged;no manually
+edited generated code. Additional simulator13662f0 partial found in1080ae0;
+retirement requested fromphysicsowner before anysimulator edit.
+
+Native+portable fivechanged-unit development build each100k original roots/
+6.8M direct+actualboot comparisons0:all16 GPR+16 XMM lanes,wholeguest stack,
+metadata/objects/output bytes. NativeCPU branch evidence4553 generalSIMD,
+1851 smallSIMD,3394config;24992 output/input aliases,18236 missing,37107positive.
+Validnative authoredindex/256-row metadata inputs,byte0..254/ff,config0..12/
+13/127/128/255 fallback,nullable model and descriptor table,scalar/SIMDtails,
+hash/type distinctions andrawbyte returns covered. Originalparents/leaves and
+immutableconstants unpatched. Test-onlyfirstcoverage counters were derived
+frominitial selection;replaced withactual native XMM/DL effects andaddednull
+model cases,then reranonly newfixture. InitialPASSlogs retained;production
+unchanged. Old17modes59.7M/0 retained without unnecessary repeatedrun.
+Developmentpin2112cc1f6afc1ae65276b546d0892597c03fbbb3 replaces onlyphysics,
+trafficlifted,driving,vehicleboot andoracle objects;actualboot library remains
+sharednative,not independentportableboot claim. Shared18mode66.5M +focused
+5tests/full45held/225engine watcher followspublication. Evidence construction/
+model-predicates/{native-source.json,before-bodies.json,body-audit.json,
+native.log,portable.log,native-initial.log,portable-initial.log,dev-verdict.json}.
+Actualmetadata/frame/vehicle/player creators,seats/IK/Game andrecordedlifecycle
+gaps remainopen;no fullDRIVING1/runtime/Feel verification.

@@ -71,7 +71,7 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x16e40e0, 0x15d1e30, 0x15f0a0, 0x164e20, 0x16e64a0, 0x162d430, 0x162d380):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x16e40e0, 0x15d1e30, 0x15f0a0, 0x164e20, 0x16e64a0, 0x162d430, 0x162d380, 0xde87f0, 0xdf5670):
     begin, end = (routine,routine+8) if routine==0x15f0a0 else im.func_of(routine, root=False)  #Two native instructions, no unwind record.
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         print(f'{ins.address - BASE:x}')
@@ -89,6 +89,8 @@ PY
              --export 15d1e30 --export 15f0a0 --export 164e20 --export 16e64a0
              --export 162d430 --export 162d380
              --export e8de40 --export e89bb0 --export 16d3980 --export 16d3750 --export de87f0
+             --export df5670 --root df5670
+             --call '13662f0=CallTrafficService(c,G(0x13662f0),{entry_rsp});'
              --export 1b60c10 --export 1bb0
              --root 1fc2c70 --root de87f0)  # Retain the existing allocation tree after its callers acquire required services.
     local factory_sites=()
@@ -144,7 +146,7 @@ PY
   elif [[ "$rva" == f03890 || "$rva" == 1b64bf0 ]]; then
     factory=(--extern 16d5790 --extern 16d8e20)
   fi
-  if [[ "$rva" == 1b64bf0 ]]; then factory+=(--extern 16e64a0 --root 16d3750 --root 16d3980 --root de87f0); fi
+  if [[ "$rva" == 1b64bf0 ]]; then factory+=(--extern 16e64a0 --extern de87f0 --root 16d3750 --root 16d3980); fi
   if [[ "$rva" == f03890 ]]; then
     # Originalff1b00 tables and c1ea30/70 gates; active type5 reuses canonical1109390.
     exec {vehicle_clip_coverage_fd}< <(python3 - <<'FF_NATIVE'

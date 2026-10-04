@@ -1,11 +1,12 @@
 // Serialized vehicle-recording services, identically controlled in the native recording oracle.
 #pragma once
 #include "traffic_fixture.h"
+#include "tse/vehicle_boot.h"
 #include <vector>
 
 struct VehicleFixture final : tse::traffic::TrafficServices {
     VehicleFixture(uint64_t (*allocate)(uint64_t),std::vector<uint64_t>& jobs)
-        : common(allocate),jobs(jobs) {}
+        : common(allocate,tse::veh::runVehicleTask),jobs(jobs) {}
     void call(LiftCpu& cpu,uint64_t target,bool import) final {
         auto* g=cpu.g;
         const auto rva=liftCode(target);

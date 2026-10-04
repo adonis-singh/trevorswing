@@ -1768,7 +1768,222 @@ int childChecks(pe::Image& image,uint64_t cases,bool carFactory) {
     return 0;
 }
 
+// Native-only oracle trampoline: unchanged 13662f0/de87f0/df5670 on every register lane.
+extern "C" {
+LiftCpu vehicleLookupInput{},vehicleLookupOutput{};
+uint64_t vehicleLookupHostRsp{},vehicleLookupTarget{};
+void vehicleLookupInvoke();
+}
+static_assert(sizeof(LiftCpu)==384 && offsetof(LiftCpu,g)==256);
+asm(R"ASM(
+.text
+.global vehicleLookupInvoke
+vehicleLookupInvoke:
+push %rbx
+push %rbp
+push %r12
+push %r13
+push %r14
+push %r15
+mov %rsp,vehicleLookupHostRsp(%rip)
+movdqu vehicleLookupInput+0(%rip),%xmm0
+movdqu vehicleLookupInput+16(%rip),%xmm1
+movdqu vehicleLookupInput+32(%rip),%xmm2
+movdqu vehicleLookupInput+48(%rip),%xmm3
+movdqu vehicleLookupInput+64(%rip),%xmm4
+movdqu vehicleLookupInput+80(%rip),%xmm5
+movdqu vehicleLookupInput+96(%rip),%xmm6
+movdqu vehicleLookupInput+112(%rip),%xmm7
+movdqu vehicleLookupInput+128(%rip),%xmm8
+movdqu vehicleLookupInput+144(%rip),%xmm9
+movdqu vehicleLookupInput+160(%rip),%xmm10
+movdqu vehicleLookupInput+176(%rip),%xmm11
+movdqu vehicleLookupInput+192(%rip),%xmm12
+movdqu vehicleLookupInput+208(%rip),%xmm13
+movdqu vehicleLookupInput+224(%rip),%xmm14
+movdqu vehicleLookupInput+240(%rip),%xmm15
+mov vehicleLookupInput+256(%rip),%rax
+mov vehicleLookupInput+264(%rip),%rcx
+mov vehicleLookupInput+272(%rip),%rdx
+mov vehicleLookupInput+280(%rip),%rbx
+mov vehicleLookupInput+288(%rip),%rsp
+mov vehicleLookupInput+296(%rip),%rbp
+mov vehicleLookupInput+304(%rip),%rsi
+mov vehicleLookupInput+312(%rip),%rdi
+mov vehicleLookupInput+320(%rip),%r8
+mov vehicleLookupInput+328(%rip),%r9
+mov vehicleLookupInput+336(%rip),%r10
+mov vehicleLookupInput+344(%rip),%r11
+mov vehicleLookupInput+352(%rip),%r12
+mov vehicleLookupInput+360(%rip),%r13
+mov vehicleLookupInput+368(%rip),%r14
+mov vehicleLookupInput+376(%rip),%r15
+add $8,%rsp
+call *vehicleLookupTarget(%rip)
+mov %rax,vehicleLookupOutput+256(%rip)
+mov %rcx,vehicleLookupOutput+264(%rip)
+mov %rdx,vehicleLookupOutput+272(%rip)
+mov %rbx,vehicleLookupOutput+280(%rip)
+mov %rsp,vehicleLookupOutput+288(%rip)
+mov %rbp,vehicleLookupOutput+296(%rip)
+mov %rsi,vehicleLookupOutput+304(%rip)
+mov %rdi,vehicleLookupOutput+312(%rip)
+mov %r8,vehicleLookupOutput+320(%rip)
+mov %r9,vehicleLookupOutput+328(%rip)
+mov %r10,vehicleLookupOutput+336(%rip)
+mov %r11,vehicleLookupOutput+344(%rip)
+mov %r12,vehicleLookupOutput+352(%rip)
+mov %r13,vehicleLookupOutput+360(%rip)
+mov %r14,vehicleLookupOutput+368(%rip)
+mov %r15,vehicleLookupOutput+376(%rip)
+movdqu %xmm0,vehicleLookupOutput+0(%rip)
+movdqu %xmm1,vehicleLookupOutput+16(%rip)
+movdqu %xmm2,vehicleLookupOutput+32(%rip)
+movdqu %xmm3,vehicleLookupOutput+48(%rip)
+movdqu %xmm4,vehicleLookupOutput+64(%rip)
+movdqu %xmm5,vehicleLookupOutput+80(%rip)
+movdqu %xmm6,vehicleLookupOutput+96(%rip)
+movdqu %xmm7,vehicleLookupOutput+112(%rip)
+movdqu %xmm8,vehicleLookupOutput+128(%rip)
+movdqu %xmm9,vehicleLookupOutput+144(%rip)
+movdqu %xmm10,vehicleLookupOutput+160(%rip)
+movdqu %xmm11,vehicleLookupOutput+176(%rip)
+movdqu %xmm12,vehicleLookupOutput+192(%rip)
+movdqu %xmm13,vehicleLookupOutput+208(%rip)
+movdqu %xmm14,vehicleLookupOutput+224(%rip)
+movdqu %xmm15,vehicleLookupOutput+240(%rip)
+mov vehicleLookupHostRsp(%rip),%rsp
+pop %r15
+pop %r14
+pop %r13
+pop %r12
+pop %rbp
+pop %rbx
+ret
+)ASM");
+
+struct VehicleModelState {
+    alignas(16) std::array<uint8_t,0xc40> vehicle{};
+    alignas(16) std::array<uint8_t,0x620> model{};
+    alignas(16) std::array<uint8_t,0x610> parts{};
+    alignas(16) std::array<uint8_t,0x150> metadata{};
+    std::array<std::array<uint8_t,0x70>,2> descriptors{};
+    std::array<std::array<uint8_t,0x38>,256> config{};
+    std::array<std::array<uint8_t,0x68>,256> general{};
+    std::array<std::array<uint8_t,0x14>,256> small{};
+    std::array<uint8_t,32> output{};
+    bool operator==(const VehicleModelState&) const=default;
+};
+int vehicleModelChecks(pe::Image& image,uint64_t cases) {
+    struct Services final:tse::traffic::TrafficServices {
+        void call(LiftCpu& cpu,uint64_t target,bool imported) final {
+            if(imported || liftCode(target)!=0x13662f0)liftBadTarget(0,target);
+            tse::veh::runVehicleTask(cpu,target);
+        }
+    } services;
+    tse::veh::BootVehicleBindings vehicleBindings(services);
+    VehicleModelState state{},before{},expected{};
+    alignas(16) std::array<uint8_t,0x1000> stack{},stackBefore{},stackExpected{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+0x808);
+    const auto vehicle=reinterpret_cast<uint64_t>(state.vehicle.data());
+    const auto model=reinterpret_cast<uint64_t>(state.model.data());
+    const auto parts=reinterpret_cast<uint64_t>(state.parts.data());
+    const auto metadata=reinterpret_cast<uint64_t>(state.metadata.data());
+    constexpr std::array<int32_t,16> indices{-1,0,4,0x1b,0x23,0x24,0x29,0x2a,0x2f,0x30,0x31,0x32,0x3f,0x7f,0x80,0xff};
+    constexpr std::array<uint8_t,14> selected{0xff,0,1,2,6,7,8,9,14,15,16,127,253,254};
+    constexpr std::array<uint8_t,8> configIndices{0,1,11,12,13,127,128,255};
+    constexpr std::array<uint32_t,6> hashes{0x9472cd24,0x9804f4c7,0x3c26bd0c,0xa31cb573,0,0xa31cb572};
+    std::mt19937_64 random(0x13662f0de87f0ull);
+    uint64_t checks=0,aliases=0,missing=0,positive=0,vectorGeneral=0,vectorSmall=0,configPaths=0;
+    std::array<uint64_t,3> roots{};
+    auto fill=[&](auto& value) {
+        static_assert(sizeof(value)%8==0);
+        for(size_t offset=0;offset<sizeof(value);offset+=8)put(reinterpret_cast<uint8_t*>(&value)+offset,random());
+    };
+    tse::simd::setcsr(0x9f80);
+    for(uint64_t i=0;i<cases;++i) {
+        fill(state);fill(stack);fill(vehicleLookupInput);
+        put(state.vehicle.data()+0x20,model);put(state.vehicle.data()+0x48,parts);
+        state.vehicle[0x888]=uint8_t(i%3);state.model[0x58b]=uint8_t(i/3);
+        state.model[0x58e]=uint8_t(i/17);state.model[0x591]=uint8_t(i/29);
+        put(state.model.data()+0x18,hashes[(i/13)%hashes.size()]);
+        put(state.model.data()+0x34c,uint32_t((i/37)%14));
+        put(state.vehicle.data()+0xc28,uint32_t((i/41)%17));
+        auto* lookup=state.parts.data()+0x180;
+        const auto index=indices[i%indices.size()];
+        const auto chosen=selected[(i/indices.size())%selected.size()];
+        lookup[0x372+index]=chosen;lookup[0x372+4]=selected[(i/5)%selected.size()];
+        lookup[0x372+0x1b]=selected[(i/7)%selected.size()];
+        lookup[0x3c0]=configIndices[(i/11)%configIndices.size()];
+        put(lookup+0x3b4,i%19?uint16_t(i%2):uint16_t(0xffff));
+        // The original table root has both config rows (+68/+70) and the descriptor pointer (+58).
+        put(state.metadata.data()+0x58,i%23?reinterpret_cast<uint64_t>(state.descriptors.data()):uint64_t(0));
+        for(unsigned row=0;row<14;++row) {
+            put(state.metadata.data()+0x68+row*16,reinterpret_cast<uint64_t>(state.config.data()));
+            put(state.metadata.data()+0x70+row*16,uint16_t((i+row)%257));
+        }
+        for(auto& row:state.descriptors) {
+            put(row.data()+0x10,reinterpret_cast<uint64_t>(state.general.data()));
+            put(row.data()+0x30,reinterpret_cast<uint64_t>(state.small.data()));
+        }
+        for(unsigned n=0;n<256;++n) {
+            state.config[n][0x34]=uint8_t((i+n)%3==0?0:1);
+            put(state.general[n].data()+0x30,(i+n)%5?uint32_t(index):uint32_t(index+1));
+            put(state.small[n].data()+4,(i+n)%7?uint32_t(index):uint32_t(index-1));
+        }
+        const uint32_t root=i%3==0?0x13662f0:i%3==1?0xde87f0:0xdf5670;
+        ++roots[i%3];vehicleLookupTarget=image.va(root);
+        vehicleLookupInput.g[4]=rsp;
+        vehicleLookupInput.g[1]=root==0x13662f0?parts+0x180:vehicle;
+        vehicleLookupInput.g[2]=uint32_t(index);vehicleLookupInput.g[8]=vehicle;
+        std::array<uint64_t,4> outputs{reinterpret_cast<uint64_t>(state.output.data()+16),parts+0x180+0x370,
+            parts+0x180+0x372+uint64_t(int64_t(index)),model+0x58b};
+        vehicleLookupInput.g[9]=outputs[(i/43)%outputs.size()];
+        aliases+=root==0x13662f0 && vehicleLookupInput.g[9]!=outputs[0];
+        if(root==0x13662f0 && i%59==0 && lookup[0x3c0]<=12)
+            put(state.vehicle.data()+0x20,uint64_t(0)); // Native nullable model; config fallback still requires it.
+        put(reinterpret_cast<void*>(image.va(0x471d920)),metadata);
+        const auto input=vehicleLookupInput;before=state;stackBefore=stack;
+        vehicleLookupInvoke();vehicleLookupOutput.g[4]-=8;expected=state;stackExpected=stack;
+        if(root==0x13662f0) {
+            const bool vector=std::memcmp(input.x,vehicleLookupOutput.x,sizeof input.x)!=0;
+            vectorGeneral+=vector && index<=0x23;vectorSmall+=vector && index>0x23;
+            configPaths+=vehicleLookupOutput.g[2]!=input.g[2]; // Native config branch adds d0 to DL.
+        }
+        missing+=(vehicleLookupOutput.g[0]&255)==255;positive+=(vehicleLookupOutput.g[0]&255)!=0 && (vehicleLookupOutput.g[0]&255)!=255;
+        for(bool boot:{false,true}) {
+            state=before;stack=stackBefore;
+            // Native CALL owns this top return word; all below-entry writes must still match.
+            std::memcpy(reinterpret_cast<void*>(rsp),stackExpected.data()+0x808,8);
+            LiftCpu cpu=input;
+            if(boot) {
+                tse::boot::CallbackRegisters regs;
+                std::memcpy(regs.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(regs.gpr.data(),cpu.g,sizeof cpu.g);
+                tse::boot::runCallback(rsp,image.va(root),regs);
+                std::memcpy(cpu.x,regs.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,regs.gpr.data(),sizeof cpu.g);
+            }else tse::veh::runVehicleTask(cpu,image.va(root));
+            checks+=34;
+            if(state!=expected || stack!=stackExpected || std::memcmp(&cpu,&vehicleLookupOutput,sizeof cpu)) {
+                std::fprintf(stderr,"vehicle model case%llu root%x %s index%d raw-CPU/stack/metadata/output differs\n",
+                    (unsigned long long)i,root,boot?"boot":"direct",index);
+                for(unsigned n=0;n<16;++n)if(cpu.g[n]!=vehicleLookupOutput.g[n])
+                    std::fprintf(stderr,"g%u:%llx/%llx\n",n,(unsigned long long)cpu.g[n],(unsigned long long)vehicleLookupOutput.g[n]);
+                return 1;
+            }
+        }
+    }
+    if(!aliases || !missing || !positive || !vectorGeneral || !vectorSmall || !configPaths ||
+       std::any_of(roots.begin(),roots.end(),[](auto n){return !n;}))return 1;
+    std::printf("vehicle model:%llu original roots/%llu direct+boot whole-CPU/stack/metadata/output checks/0; "
+        "roots%llu/%llu/%llu aliases%llu missing%llu positive%llu generalSIMD%llu smallSIMD%llu config%llu; actual tables required\n",
+        (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)roots[0],(unsigned long long)roots[1],(unsigned long long)roots[2],
+        (unsigned long long)aliases,(unsigned long long)missing,(unsigned long long)positive,(unsigned long long)vectorGeneral,
+        (unsigned long long)vectorSmall,(unsigned long long)configPaths);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    const bool vehicleModelOnly = argc == 4 && std::strcmp(argv[3], "--vehicle-model") == 0;
     const bool factoryOnly = argc == 4 && std::strcmp(argv[3], "--state") == 0;
     const bool childOnly = argc == 4 && std::strcmp(argv[3], "--child") == 0;
     const bool carOnly = argc == 4 && std::strcmp(argv[3], "--car") == 0;
@@ -1786,12 +2001,13 @@ int main(int argc, char** argv) {
     const bool groupsOnly = argc == 4 && std::strcmp(argv[3], "--aa-groups") == 0;
     const bool gateOnly = argc == 4 && std::strcmp(argv[3], "--aa-gate") == 0;
     const bool tagsOnly = argc == 4 && std::strcmp(argv[3], "--move-tags") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !cameraOnly && !seatRoleOnly && !personalityOnly && !tagsOnly) return 2;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !cameraOnly && !seatRoleOnly && !personalityOnly && !vehicleModelOnly && !tagsOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
     imageBase = image.base;
     imageEnd = image.base+image.size;
+    if(vehicleModelOnly)return vehicleModelChecks(image,cases);
     if(tagsOnly)return animationTagChecks(image,cases);
     if (factoryOnly) return factoryChecks(image, cases);
     if (seatedOnly) return seatedStateChecks(image, cases);

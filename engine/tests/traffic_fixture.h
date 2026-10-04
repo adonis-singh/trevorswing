@@ -5,7 +5,8 @@
 #include "../src/core/lifted/runtime.h"
 
 struct TrafficFixture final : tse::traffic::TrafficServices {
-    explicit TrafficFixture(uint64_t (*allocate)(uint64_t)) : allocate(allocate) {}
+    using VehicleCall=void (*)(LiftCpu&,uint64_t);
+    explicit TrafficFixture(uint64_t (*allocate)(uint64_t),VehicleCall vehicle=nullptr) : allocate(allocate),vehicle(vehicle) {}
     void call(LiftCpu& cpu,uint64_t target,bool import) final {
         auto* g=cpu.g;
         const auto rva=liftCode(target);
@@ -21,9 +22,12 @@ struct TrafficFixture final : tse::traffic::TrafficServices {
         switch(rva) {
         // Native AA state callees retain their canonical bodies and entry CPU/stack/TLS.
         case 0x16d9b20:case 0x16db300:case 0x16db600:
-        case 0xe8de40:case 0xe89bb0:case 0x16d3980:case 0x16d3750:case 0xde87f0:
+        case 0xe8de40:case 0xe89bb0:case 0x16d3980:case 0x16d3750:case 0xde87f0:case 0xdf5670:
         case 0x1b60c10:case 0x1bb0:case 0x15d1e30:
             tse::traffic::SeatedTaskCall(cpu,target);return;
+        case 0x13662f0:
+            if(!vehicle)liftBadTarget(0,rva);
+            vehicle(cpu,target);return;
         // Canonical GameObject lifetime helpers run on the recorded native manager/pool state.
         case 0xa84250:case 0xa9c120:
             tse::traffic::WorldEntityHelper(cpu,target);return;
@@ -44,4 +48,5 @@ struct TrafficFixture final : tse::traffic::TrafficServices {
         }
     }
     uint64_t (*allocate)(uint64_t);
+    VehicleCall vehicle;
 };

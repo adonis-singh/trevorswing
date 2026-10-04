@@ -52,6 +52,7 @@
 #include "tse/paths.h"
 #include "tse/traffic.h"
 #include "traffic_fixture.h"
+#include "tse/vehicle_boot.h"
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/teb.h"
 #ifdef TSE_BOOT_POPULATION_JOBS
@@ -440,7 +441,7 @@ int main(int argc, char** argv) {
   BootJobFixture trafficFixture(arena_alloc);
   tse::traffic::BootPopulationBindings populationJobs(trafficFixture);
 #else
-  TrafficFixture trafficFixture(arena_alloc);
+  TrafficFixture trafficFixture(arena_alloc,tse::veh::runVehicleTask);
 #endif
   tse::traffic::TrafficServiceScope trafficScope(trafficFixture);
   const uint64_t rand_fn = (uint64_t)&exe_rand;

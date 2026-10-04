@@ -118,6 +118,7 @@ void SeatedTaskCall(LiftCpu& cpu,uint64_t routine) {
     case 0x16d3980: fdd2140::lift_16d3980(cpu);return;
     case 0x16d3750: fdd2140::lift_16d3750(cpu);return;
     case 0xde87f0: fdd2140::lift_de87f0(cpu);return;
+    case 0xdf5670: fdd2140::lift_df5670(cpu);return;
     case 0x1b60c10: fdd2140::lift_1b60c10(cpu);return;
     case 0x1bb0: fdd2140::lift_1bb0(cpu);return;
     case 0x162d430: fdd2140::lift_162d430(cpu);return;

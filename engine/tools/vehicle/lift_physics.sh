@@ -28,10 +28,25 @@ args=(db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' --follo
   --entry 'e0ad80=liftedWriteBackMatrix=rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
   --entry 'df1920=liftedVf378=rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
   --export db8a00 --export dbbf90 --export ddd700 --export ddd050 --export ea58a0 --export e0ad80 --export df1920
+  --export 13662f0 --extern de87f0
   --entry '1077ec0=liftedColliderJob=rcx:ptr->void' --entry '10768f0=liftedColliderVelocity=rcx:ptr,rdx:ptr->void'
   --entry '10767e0=liftedColliderLastMatrix=rcx:ptr,rdx:u64->void'
   --extern 1077ec0 --extern 10768f0 --extern 10767e0
   --executed $T/exec_db8a00.txt)
+# Native13662f0 (933B): complete metadata lookup; the vehicle predicate reuses its DD canonical body.
+exec {vehicle_lookup_coverage_fd}< <(python3 - <<'PY'
+import sys
+sys.path.insert(0, 'gta-re')
+import capstone
+from gta5 import BASE, img
+im = img()
+begin, end = im.func_of(0x13662f0, root=False)
+md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
+    print(f'{ins.address - BASE:x}')
+PY
+)
+args+=(--executed "/dev/fd/$vehicle_lookup_coverage_fd")
 for routine in 33e90 8ba40 33580 33f90 141f70 701cb0 dd2140; do
   args+=(--call "$routine=tse::traffic::CallTrafficService(c,G(0x$routine),{entry_rsp});")
 done
