@@ -1873,3 +1873,38 @@ dev-verdict.json}. Profile3 older86e52 pin21modes88.7M0/five5.97s/full45held
 Actual world/player/model/metadata/table/property/heap/frame providers,
 seat placement/clips/IK/Game remain open; original-record3304/6206 gaps
 unchanged. No full driving/Feel.
+
+## 2026-10-04 18:40 — actual delivery boundary, no playable change
+
+The user's delivery direction supersedes further query-family work. Read main
+`swarm/DELIVERY.md`; preserve and finish the two current frozen regressions.
+The new701cb0/12f3b0 request is deferred with no production edit or test job.
+
+`engine/src/game/game.cpp:77` Boot currently performs only mapGtaImage, timerInit
+and optional XInput binding. Impl owns a StandInPed and GraphSwingAnim; no real
+CPed, vehicle, seat, driving task, native pool or owning scheduler is created.
+Production never invokes boot::boot or constructs BootWorldFrame. The checked
+`engine/include/tse/world_boot.h` adapter already retains BootVehicleBindings;
+`engine/src/vehicle/boot.cpp` supplies full native CPU dispatch and mandatory
+services without constructing player state. A second bridge would duplicate it.
+
+DRIVING1 therefore cannot yet be exercised as a live Game session. Actual
+boot/world/player creation and metadata/frame/TLS/heap/property providers are
+required for vehicle entry→seated control/physics→native GTA composed pose→
+Peter/Miles retarget/current-prior suit draw→upright exit. Seat placement and
+hand/foot IK remain unproven; fixtures and captured pointers cannot supply them.
+
+The immediate runnable target belongs to lead: unseeded Peter walk→jump/fall→
+upright landing, then Swing/Miles. Its named Actor placement failure is
+Place28a6e30→components::Init29bf5a0→LookupType29bfbe0 on installed Peter29/
+Miles11 authored rows. Anim owns registry/typefactory startup; lead owns actual
+manager/heap/Actor/Game, audio offered authored allocator settings, physics
+audited the current landing/collision loop, renderer owns live tse_play.
+Vehicle-runtime offered a narrow reached ctor/vf or startup provider transfer;
+no shared source is edited without ACK. The full GTA boot probe independently
+stops at actual posted-message source boot.cpp335 after native paint (ambient
+8bac3bf3e,11.5s,rc134); ambient/world own that integration, not a guessed seed.
+
+No playable-session behavior became possible from this documentation update.
+PENDING now summarizes these live blockers and points to preserved detailed
+source/oracle evidence rather than listing every completed helper as progress.
