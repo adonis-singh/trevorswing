@@ -13,9 +13,15 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   unchanged old-suite rerun or changed-build resume. Root/primary-ownerSTOP aware.
 - Read-only scratch/testset-verify/audit_run14.py --partial checks source/manifest
   hashes, expected job grid, completed counters/statuses against the frozen parser and
-  all existing logs;3407-job checkpoint0 consistency errors/6035 remaining. No tests
+  all existing logs;4628-job checkpoint0 consistency errors/4814 remaining. No tests
   rerun or verification promotion. At completion run without --partial; it refuses
   missing planned jobs. Preserve audit-input-results.json for exact checkpoint SHA.
+- Nonpass evidence now retains saved rc/counters/log first-lines separately for high/
+  signal exits, recognized counter mismatches, explicit unsupported failures and PART.
+  Those labels do not establish domain causality; missing inputs can increment counters.
+- Beam launch_proc original139/emptylog reproduced exactly once under GDB: null
+  Replay::froot on native Fly13a29a0. Lead owns reader guard/coverage; next-natural
+  gvel capture merged9a63e5d13. Original result/pin stays unchanged.
 - Early fresh failures handed to owners: Dive inlineFall caller capture/reader gap,
   camera recording-local controller roles, Zip byte58, Miles Run4336 clip/rate and
   actual graph events/joints. Lead/animator own fixes; run14 stays unchanged to end.
@@ -30,6 +36,24 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - tools/verify_run.sh freezes runner and guarded hashes; checkpoints save completion
   order. Existing interruption recovery4/4 and real snapshot/resume/rc/hash4/4 PASS.
   Shared heavy/quiet scheduling stays current-main policy; no duplicate required job.
+
+## 2026-10-04 03:07 — Partial artifacts and exact crash reproduction
+
+The read-only audit's4628/9442-job checkpoint has0 saved-counter/status/hash/grid
+consistency errors.3628 PASS/878 EMPTY/81 FAIL/41 PART retain9400375995 recognized
+checks and35259 mismatches;4814 jobs remain, including all228 once checks. This is
+partial evidence only. Existing rc/counter/first-line metadata now accompanies each
+nonpass result; it never rewrites verdicts or infers whether a mismatch is a port,
+schema or missing-input failure. Additional completed graph/Zip cases were handed
+to their current owners without unchanged replays.
+
+One exact pinned beam_launch launch_proc command reproduced the original139 under
+GDB. Replay::GraphRootVelocity dereferences null froot; actual121 motion pairs have
+0 FollowRoot calls, and native Fly reads graph velocity directly in13a29a0. The
+lead owns a typed missing-input reader guard. Harness's exact next-natural graph
+velocity dump merged9a63e5d13; it is absent from the frozen nightly. Debug unit
+success means the backtrace completed, not test PASS. Original log/result retained.
+Evidence: scratch/testset-verify/launch-proc-crash and d52d622/additional-failure-handoff.json.
 
 ## Verdicts
 
