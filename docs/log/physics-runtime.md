@@ -688,3 +688,25 @@ controlled eligibility answer and uses real chained native-layout objects in
 both the parent and direct cases (null child, aliased child, all32-bit hash bits).
 No model loading/init fallback, helper copy or runtime snapshot. Native+portable
 syntax PASS; matching shared comparison pending.
+
+### 2026-10-04 03:32 — native owner-hash proof and classifier boundary
+
+Shared115f4e6cbf85ecd04b125206ba1b9ed7007e0922 passes6/6 physics tests.
+Native+portable entity suites each720,000 entries/17,733,313 required-service
+calls/21,600,000 wholeCPU-stack-heap-global-order checks0. Getter98c610 executes
+17,142 actual model-hash reads and2858 null-child paths; parent contact
+eligibility also runs it. Previously checked pool/configuration/model-history/
+reference-release state retained. Evidence contact-owner-hash-shared/physics.log
+and matching source/build fingerprints. runSlice22 checked; actual world object,
+model and reference producers still mandatory, no snapshot runtime initializer.
+
+Next1dbddb0 contact owner classification is85 native instructions, previously
+absent. Public runSlice23rd root retains actual type3/4/5 branches, model-property
+fallbacks, fragment-child scans/maxcategories and fullCPU/stack. Existing complete
+boot132ff90/10079e0 helpers remain required; owner virtual78,ff1b00 and1dbce10
+also required, not substituted in runtime. Oracle removes the controlled parent
+classifier answer and supplies valid100-byte physics-model objects (old40-byte
+material rows remain material rows), fragment/resource headers and child results.
+Direct cases include null owner/model, category/count/instance mismatch, signed
+count edges and skipped/missing child resources. Native+portable syntax PASS;
+matching shared differential test pending. No boot-created world/Game/Feel claim.

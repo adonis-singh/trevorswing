@@ -117,6 +117,8 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // 1dc1de0 similarly handles A5 bit8;98c610 reads the owner's actual model hash
 // through initialized object+6d8/child+20/model+18 (null child returns EAX0).
 // 1dc3c60 removes both actual owner references in native order through33580.
+// 1dbddb0 classifies actual owner types/model categories;fragment-instance,
+// fragment-child and model-property queries remain required native services.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
