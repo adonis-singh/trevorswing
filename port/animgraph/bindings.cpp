@@ -2,6 +2,7 @@
 // orchestration.
 #include <array>
 #include <cstring>
+#include <stdexcept>
 
 #include "msm2/animgraph.h"
 
@@ -67,6 +68,73 @@ void CopyNativeClock(void *out, const void *source) {
 
 void BindingEnv::CopyClock(void *out, void *source) {
   CopyNativeClock(out, source);
+}
+
+bool CloneNativeInstance(void *out, void *blob, const void *source,
+                         BindingEnv &env) {
+  std::memset(out, 0, 0x470);
+  const uintptr_t base = read<uintptr_t>(source, 0x20);
+  const int32_t varOffset = int32_t(read<uintptr_t>(source, 0x28) - base),
+                nodeOffset = int32_t(read<uintptr_t>(source, 0x30) - base),
+                eventOffset = int32_t(read<uintptr_t>(source, 0x40) - base);
+  for (size_t offset : {0u, 0x43cu, 0x440u})
+    write(out, offset, read<uint32_t>(source, offset));
+  write(out, 0x448, read<uint64_t>(source, 0x448));
+  write(out, 4, read<uint32_t>(source, 4));
+  for (size_t offset = 0xe; offset <= 0x1c; offset += 2)
+    write(out, offset, read<uint16_t>(source, offset));
+  write(out, 0x1e, read<uint8_t>(source, 0x1e));
+  const uintptr_t placed = reinterpret_cast<uintptr_t>(blob);
+  write(out, 0x20, placed);
+  write(out, 0x28, placed + intptr_t(varOffset));
+  write(out, 0x30, placed + intptr_t(nodeOffset));
+  write(out, 0x40, placed + intptr_t(eventOffset));
+  write(out, 0x48, read<uint64_t>(source, 0x48));
+  write(out, 0x50, read<uint64_t>(source, 0x50));
+  //28d9390..9405: inline tag set, six 128-byte blocks then 20 bytes.
+  std::memcpy(static_cast<uint8_t *>(out) + 0x58,
+              static_cast<const uint8_t *>(source) + 0x58, 0x314);
+  const uint8_t pins = read<uint8_t>(source, 0x36c);
+  write(out, 0x36c, pins);
+  write(out, 0x3b8, read<uint64_t>(source, 0x3b8));
+  for (size_t offset : {0x3e4u, 0x404u, 0x408u, 0x41cu, 0x420u, 0x424u,
+                        0x428u, 0x3c8u})
+    write(out, offset, read<uint32_t>(source, offset));
+  write(out, 0x3cc, read<uint16_t>(source, 0x3cc));
+  std::memcpy(static_cast<uint8_t *>(out) + 0x3d0,
+              static_cast<const uint8_t *>(source) + 0x3d0, 0x14);
+  //28d94bc copies pins plus the terminator entry; even an empty set copies 8 bytes.
+  std::memcpy(static_cast<uint8_t *>(out) + 0x370,
+              static_cast<const uint8_t *>(source) + 0x370,
+              size_t(pins) * 8 + 8);
+  if (!(read<uint32_t>(out, 4) & 0x10)) {
+    //3133720 is an ordered 16-byte loop: native leaves size%16 trailing bytes untouched.
+    const size_t bytes = read<uint16_t>(out, 0xe) & ~size_t(15);
+    auto *from = read<const uint8_t *>(source, 0x20);
+    auto *to = read<uint8_t *>(out, 0x20);
+    for (size_t j = 0; j != bytes; j += 16) {
+      std::array<uint8_t, 16> value;
+      std::memcpy(value.data(), from + j, value.size());
+      std::memcpy(to + j, value.data(), value.size());
+    }
+    if (!(read<uint32_t>(out, 4) & 0x4000000)) {
+      int32_t offset = 0;
+      for (uint32_t j = 0; j < read<uint16_t>(out, 0x14); ++j) {
+        const uint8_t type = read<uint8_t>(to, offset + 4);
+        if (type >= NodeSizes.size())
+          throw std::out_of_range("native clone node type");
+        if (type == 1)
+          env.RetainClip(read<void *>(to, offset + 0x40));
+        offset += NodeSizes[type];
+      }
+    }
+  }
+  write(out, 0x438, uint32_t(0));
+  return true;
+}
+
+void BindingEnv::Clone(void *out, void *blob, void *source) {
+  CloneNativeInstance(out, blob, source, *this);
 }
 
 void RefreshNativeBindings(void *runtime, BindingEnv &env) {

@@ -48,6 +48,8 @@ struct Env : BindingEnv {
   ts::Oracle &oracle;
   uint32_t mode = 0, allocations = 0;
   bool originalSide = true;
+  uint8_t *cloneTarget = nullptr;
+  uint32_t retainCount = 0;
   std::vector<Event> events;
   explicit Env(ts::Oracle &o) : oracle(o) {}
   uint64_t id(const void *p) { return uint64_t(p) - uint64_t(&state); }
@@ -55,6 +57,8 @@ struct Env : BindingEnv {
     mode = m;
     originalSide = native;
     allocations = 0;
+    retainCount = 0;
+    cloneTarget = nullptr;
     events.clear();
   }
   void *Lookup(uint32_t handle) override {
@@ -83,8 +87,23 @@ struct Env : BindingEnv {
   }
   void Clone(void *out, void *blob, void *source) override {
     events.push_back({3, id(out), id(blob), id(source)});
-    oracle.fn<MSABI void (*)(void *, void *, void *)>(0x28d9290)(out, blob,
-                                                                 source);
+    if (originalSide)
+      oracle.fn<MSABI void (*)(void *, void *, void *)>(0x28d9290)(out, blob,
+                                                               source);
+    else
+      BindingEnv::Clone(out, blob, source);
+  }
+  void RetainClip(void *clip) override {
+    events.push_back({11, uint64_t(clip), retainCount++});
+    if (cloneTarget && retainCount == 1) {
+      //28d953a re-reads the instance count after the required registry call.
+      if (mode % 11 == 0)
+        put(cloneTarget, 0x14, uint16_t(0));
+      if (mode % 13 == 0)
+        put(cloneTarget, 0x438, uint32_t(0x12345678));
+      if (mode % 17 == 0)
+        put(cloneTarget, 0x20, state.instances[2].data() + 0x470);
+    }
   }
   void CopyClock(void *out, void *source) override {
     events.push_back({4, id(out), id(source)});
@@ -157,6 +176,11 @@ MSABI void blendOut(void *in, float seconds, bool restart) {
 }
 MSABI void blendIn(void *in, float seconds) { env->BlendIn(in, seconds); }
 MSABI void freezePins(void *in) { env->FreezePins(in); }
+MSABI void retainClip(void *owner, void *clip) {
+  if (owner != env->oracle.exe.at(0x9efc1f0))
+    std::abort();
+  env->RetainClip(clip);
+}
 void patchCall(ts::Oracle &o, uint64_t rva, const void *target) {
   // Test-only near trampoline; patch exactly one CALL, leaving original helper
   // bodies executable.
@@ -301,6 +325,74 @@ void clockCopies(ts::Oracle &o, ts::Checker &k) {
     k.eq_bytes(a, b, "native ordered clock copy/aliases", n);
   }
 }
+void clones(ts::Oracle &o, ts::Checker &k) {
+  patchCall(o, 0x28d952b, reinterpret_cast<const void *>(&retainClip));
+  const auto native = o.fn<MSABI bool (*)(void *, void *, const void *)>(0x28d9290);
+  for (uint8_t type = 0; type != NodeSizes.size(); ++type)
+    k.eq_u32(NodeSizes[type], o.exe.at(0x9efc4c0)[type], "native node stride", type);
+  Env services(o);
+  env = &services;
+  uint64_t references = 0, skippedCopy = 0, skippedRefs = 0, partial = 0;
+  for (uint64_t n = 0; n != 50000; ++n) {
+    fill(&state, sizeof state);
+    auto *source = state.instances[0].data();
+    auto *out = state.allocated[0].data();
+    auto *blob = source + 0x470;
+    auto *placed = out + 0x470;
+    const uint16_t bytes = uint16_t(0x180 + n % 0x80);
+    const uint32_t flags = (n % 5 == 0 ? 0x10u : 0u) |
+                           (n % 7 == 0 ? 0x4000000u : 0u) |
+                           (random() & ~(0x10u | 0x4000000u));
+    put(source, 4, flags);
+    put(source, 0xe, bytes);
+    put(source, 0x14, uint16_t(n % 5));
+    put(source, 0x20, blob);
+    //Relocation truncates to signed32 bits, even for otherwise unused pointers.
+    const auto base = uint64_t(blob);
+    put(source, 0x28, base + uint64_t(int64_t(int32_t(random()))));
+    put(source, 0x30, base + (uint64_t(random()) << 32) + uint32_t(random()));
+    put(source, 0x40, base - uint64_t(uint32_t(random())));
+    put(source, 0x36c, uint8_t(n % 9));
+    uint32_t offset = 0;
+    for (uint32_t j = 0; j != n % 5; ++j) {
+      //All authored kinds, including native zero-stride kinds, plus repeated clips.
+      uint8_t type = j == 0 ? 1 : uint8_t((n + j) % NodeSizes.size());
+      if (!NodeSizes[type] && j + 1 != n % 5)
+        type = 2;
+      put(blob, offset + 4, type);
+      if (type == 1)
+        put(blob, offset + 0x40, uint64_t(0x71000000u + 8 * (n + j)));
+      offset += NodeSizes[type];
+    }
+    const State before = state;
+    services.reset(uint32_t(n));
+    services.cloneTarget = out;
+    const bool expectedResult = native(out, placed, source);
+    const State expected = state;
+    const auto events = services.events;
+    references += services.retainCount;
+    skippedCopy += (flags & 0x10) != 0;
+    skippedRefs += (flags & 0x4000000) != 0;
+    partial += (bytes & 15) != 0;
+    state = before;
+    services.reset(uint32_t(n), false);
+    services.cloneTarget = out;
+    const bool result = CloneNativeInstance(out, placed, source, services);
+    k.eq_u32(result, expectedResult, "native clone return", n);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
+               {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
+               "native clone header/blob whole state", n);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(services.events.data()),
+                services.events.size() * sizeof(Event)},
+               {reinterpret_cast<const uint8_t *>(events.data()),
+                events.size() * sizeof(Event)},
+               "native clone registry order/args", n);
+  }
+  std::printf("native clone 50000 cases/%llu retain calls/%llu copy skips/%llu "
+              "reference skips/%llu partial16-byte blobs\n",
+              (unsigned long long)references, (unsigned long long)skippedCopy,
+              (unsigned long long)skippedRefs, (unsigned long long)partial);
+}
 } // namespace
 int main() {
   auto &o = ts::Oracle::get();
@@ -312,6 +404,7 @@ int main() {
   ts::Checker k{"graph_binding_oracle"};
   fingerprints(o, k);
   clockCopies(o, k);
+  clones(o, k);
   lifecycle(o, k);
   return k.report();
 }

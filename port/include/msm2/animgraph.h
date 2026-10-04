@@ -147,6 +147,8 @@ bool FindSyncTime(float& out, const ClipDef& clip, const SyncRecord* source, boo
 void FingerprintTags(void* tags);
 //28dae90: copy the native phase/cache fields in instruction order, retaining aliasing and +8 dirty bit.
 void CopyNativeClock(void* out, const void* source);
+//9efc4c0: native node-type strides shared by construction, binding clones and the graph reader.
+inline constexpr std::array<uint8_t, 13> NodeSizes{0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};
 
 // 28d2b60: native retained graph binding lifecycle. Caller owns runtime (0x470 bytes), linked layer slots,
 // current-handle table and registry/pool. Services are required; allocation may return null.
@@ -156,7 +158,8 @@ struct BindingEnv {
   virtual void* Lookup(uint32_t handle) = 0;                       //28b6720
   virtual uint32_t Ready(void* instance, bool resolve) = 0;         //28d7b40
   virtual void* Allocate(size_t size) = 0;                         //28b3cd0
-  virtual void Clone(void* out, void* blob, void* source) = 0;      //28d9290
+  virtual void RetainClip(void* clip) = 0;                        //28bff50, actual clip registry owner
+  virtual void Clone(void* out, void* blob, void* source);        //28d9290, portable default
   virtual void CopyClock(void* out, void* source);                 //28dae90, portable default
   virtual void Insert(void* runtime, uint32_t* result, void* instance, float blend,
                       std::span<const uint8_t, 0x28> options) = 0; //28cff60
@@ -164,6 +167,9 @@ struct BindingEnv {
   virtual void BlendIn(void* instance, float seconds) = 0;          //28dab40
   virtual void FreezePins(void* instance) = 0;                     //28dae00
 };
+//28d9290: distinct allocated 0x470-byte header and blob; source pins have a trailing entry.
+//Node bytes are copied in 16-byte blocks only; registry retains remain required through env.
+bool CloneNativeInstance(void* out, void* blob, const void* source, BindingEnv& env);
 void RefreshNativeBindings(void* runtime, BindingEnv& env);
 
 // One requested class (0x470-byte engine instance). Comments give the engine offsets.

@@ -162,7 +162,6 @@ void BlendRecord(std::vector<uint8_t>& b, uint32_t off, uint16_t a, uint16_t c, 
   Rec(b, off) = r;
 }
 constexpr uint16_t kNone = 0xffff;
-constexpr uint8_t kNodeSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};  // by type, .data 0x9efc4c0
 
 struct Reader {
   std::vector<uint8_t> d;
@@ -1488,8 +1487,8 @@ void Graph::Remove(uint32_t cls) {
 }
 
 static uint32_t NodeSize(uint8_t type) {
-  if (type >= sizeof kNodeSize || !kNodeSize[type]) Fail("bad node type", type);
-  return kNodeSize[type];
+  if (type >= NodeSizes.size() || !NodeSizes[type]) Fail("bad node type", type);
+  return NodeSizes[type];
 }
 
 std::unique_ptr<Instance> Graph::Make(const ClassDef& cls) {
