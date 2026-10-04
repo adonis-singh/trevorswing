@@ -42,6 +42,7 @@ struct alignas(16) State {
   std::array<std::array<uint8_t, 0x670>, 18> allocated;
   std::array<std::array<uint32_t, 64>, 2> current;
   std::array<uint8_t, 0x28> options;
+  std::array<uint8_t, 0x400> variables;
   msm2::actor::Pool actorPool;
   std::array<msm2::actor::Actor, 8> actors;
 };
@@ -518,6 +519,7 @@ void pinnedTags(ts::Oracle &o, ts::Checker &k) {
 }
 struct InsertServices : InsertionEnv {
   Env &binding;
+  bool nativeAdmission = false;
   explicit InsertServices(Env &b) : binding(b) {}
   void event(uint64_t kind, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0) {
     binding.events.push_back({kind, a, b, c});
@@ -547,6 +549,10 @@ struct InsertServices : InsertionEnv {
   }
   bool Admit(void *runtime, void *instance) override {
     event(23, binding.id(runtime), binding.id(instance));
+    if (nativeAdmission)
+      return binding.originalSide
+          ? binding.oracle.fn<MSABI bool (*)(void *, void *, uint32_t)>(0x28d1060)(runtime, instance, 0)
+          : InsertionEnv::Admit(runtime, instance);
     auto *slot = get<uint8_t *>(runtime, 0x50);
     while (slot && slot[0] != get<uint8_t>(instance, 0x1e))
       slot = get<uint8_t *>(slot, 0x38);
@@ -661,6 +667,36 @@ void setupTransitions(void *instance, uint32_t mode) {
     put(table, j * 8 + 4, uint32_t(0x3e000000 + (mode & 0xffff)));
   }
 }
+void setupAdmission(void *runtime, void *instance, uint32_t mode) {
+  const uint16_t previous = uint16_t(mode % 13), count = uint16_t((mode / 7) % 9);
+  put(runtime, 0x20, state.variables.data());
+  put(runtime, 0x28, previous);
+  put(runtime, 0x2a, uint16_t(previous + (mode / 3) % 12));
+  const uint32_t prefix = mode % 2 ? 0x80000000u : 0;
+  for (uint32_t j = 0; j != previous; ++j) {
+    put(state.variables.data(), j * 16, prefix + j * 4);
+    state.variables[j * 16 + 6] = uint8_t(mode + j);
+  }
+  auto *blob = static_cast<uint8_t *>(instance) + 0x470;
+  put(instance, 0x20, blob);
+  put(instance, 0x28, blob);
+  put(instance, 0x16, count);
+  for (uint32_t j = 0; j != count; ++j) {
+    auto *variable = blob + j * 12;
+    //Keep duplicates adjacent and hashes unsigned-sorted.
+    put(variable, 0, prefix + (mode / 9) % 3 + (j / 2) * 3);
+    variable[8] = uint8_t((mode + j) % 2);
+    variable[9] = uint8_t((mode + j) % 5);
+    const uint16_t target = uint16_t((0x100 + j * 8) / 4) | uint16_t(mode % 3 == 0 ? 0x8000 : 0);
+    if (variable[8] & 1) {
+      const uint16_t list = uint16_t((0xe0 + j * 4) / 4);
+      put(variable, 6, list);
+      put(blob, size_t(list) * 4, target);
+    } else {
+      put(variable, 6, target);
+    }
+  }
+}
 void insertions(ts::Oracle &o, ts::Checker &k) {
   patchCall(o, 0x28d000f, reinterpret_cast<const void *>(&ready));
   patchCall(o, 0x28d0038, reinterpret_cast<const void *>(&insertActor));
@@ -686,7 +722,7 @@ void insertions(ts::Oracle &o, ts::Checker &k) {
   uint64_t returnedSlots = 0, initialClocks = 0, fullSlots = 0, successes = 0;
   constexpr uint32_t special[] = {0, 0x80000000, 1, 0x3f000000, 0x3f800000,
                                   0x7fc12345, 0x7f812345, 0x7f800000, 0xff800000};
-  for (uint64_t n = 0; n != 20000; ++n) {
+  for (uint64_t n = 0; n != 40000; ++n) {
     fill(&state, sizeof state);
     auto *runtime = state.runtime.data();
     auto *in = state.allocated[0].data();
@@ -750,6 +786,9 @@ void insertions(ts::Oracle &o, ts::Checker &k) {
     setupActorLookup(o, n, runtime);
     const float blend = std::bit_cast<float>(special[n % std::size(special)]);
     const void *options = suppliedOptions ? state.options.data() : nullptr;
+    extra.nativeAdmission = n >= 20000;
+    if (extra.nativeAdmission)
+      setupAdmission(runtime, in, uint32_t(n));
     const State before = state;
     services.reset(uint32_t(n));
     services.insertionRoot = true;
@@ -777,7 +816,7 @@ void insertions(ts::Oracle &o, ts::Checker &k) {
                {reinterpret_cast<const uint8_t *>(events.data()), events.size() * sizeof(Event)},
                "native insert service order/args", n);
   }
-  std::printf("native insertion 20000 cases/%llu successes/%llu full slots/%llu "
+  std::printf("native insertion 40000 cases (20000 original variable admissions)/%llu successes/%llu full slots/%llu "
               "returned new slots/%llu initial clocks\n",
               (unsigned long long)successes, (unsigned long long)fullSlots,
               (unsigned long long)returnedSlots, (unsigned long long)initialClocks);
@@ -912,6 +951,31 @@ void actorTimes(ts::Oracle &o, ts::Checker &k) {
   }
   ts::set_game_mxcsr();
 }
+void admissions(ts::Oracle &o, ts::Checker &k) {
+  const auto native = o.fn<MSABI bool (*)(void *, void *, uint32_t)>(0x28d1060);
+  Env services(o);
+  InsertServices extra(services);
+  uint64_t failures = 0, noBindings = 0;
+  for (uint64_t n = 0; n != 40000; ++n) {
+    fill(&state, sizeof state);
+    auto *runtime = state.runtime.data();
+    auto *instance = state.instances[0].data();
+    setupAdmission(runtime, instance, uint32_t(n));
+    const State before = state;
+    const bool expected = native(runtime, instance, 0);
+    const State expectedState = state;
+    state = before;
+    const bool actual = extra.InsertionEnv::Admit(runtime, instance);
+    failures += !expected;
+    noBindings += !get<uint16_t>(instance, 0x16);
+    k.eq_u32(actual, expected, "native admission fixed-capacity result", n);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
+               {reinterpret_cast<const uint8_t *>(&expectedState), sizeof expectedState},
+               "native variable admission/cache sort/refcount/partial failure", n);
+  }
+  std::printf("native variable admission 40000 cases/%llu capacity failures/%llu no-bindings gates\n",
+              (unsigned long long)failures, (unsigned long long)noBindings);
+}
 void insertionLeaves(ts::Oracle &o, ts::Checker &k) {
   const auto nativeReturn = o.fn<MSABI void (*)(void *, void *)>(0x28d20a0);
   const auto nativeTransition = o.fn<MSABI const void *(*)(void *, uint32_t)>(0x28d7da0);
@@ -1030,6 +1094,7 @@ int main() {
   lifecycle(o, k);
   actorTimes(o, k);
   insertionLeaves(o, k);
+  admissions(o, k);
   insertions(o, k);
   composedBindings(o, k);
   return k.report();

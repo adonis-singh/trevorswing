@@ -6,6 +6,7 @@
 
 #include "msm2/animgraph.h"
 #include "msm2/actor.h"
+#include "msm2/qsort.h"
 #include "tse/simd.h"
 
 namespace msm2::animgraph {
@@ -81,6 +82,71 @@ void BindingEnv::BlendOut(void *instance, float seconds, bool restart) {
 
 double InsertionEnv::Time(void *value) {
   return actor::Time(*static_cast<const actor::Actor *>(value), FallbackTime());
+}
+
+bool InsertionEnv::Admit(void *runtime, void *instance) {
+  //28d1060/28d8c20: sorted 12-byte instance bindings admitted into the 16-byte runtime cache.
+  const uint16_t count = read<uint16_t>(instance, 0x16);
+  if (!count)
+    return true;
+  auto *graph = static_cast<uint8_t *>(runtime);
+  auto *entry = read<uint8_t *>(instance, 0x28);
+  auto *end = entry + size_t(count) * 12;
+  auto *existing = read<uint8_t *>(graph, 0x20);
+  auto *oldEnd = existing + size_t(read<uint16_t>(graph, 0x28)) * 16;
+  auto *append = oldEnd;
+  while (entry != end) {
+    if (existing != oldEnd) {
+      const uint32_t key = read<uint32_t>(existing, 0);
+      if (key == read<uint32_t>(entry, 0)) {
+        do {
+          ++existing[6];
+          entry += 12;
+        } while (entry != end && read<uint32_t>(entry, 0) == key);
+        existing += 16;
+        continue;
+      }
+      if (key < read<uint32_t>(entry, 0)) {
+        existing += 16;
+        continue;
+      }
+    }
+    const auto base = read<uint8_t *>(graph, 0x20);
+    const uint32_t index = uint32_t((reinterpret_cast<uintptr_t>(append) -
+                                    reinterpret_cast<uintptr_t>(base)) >> 4);
+    if (index >= read<uint16_t>(graph, 0x2a))
+      return false; //Native retains partial refcount/cache writes, without sorting or publishing the count.
+    const uint8_t kind = entry[9];
+    const auto *blob = read<const uint8_t *>(instance, 0x20);
+    const auto *target = entry + 6;
+    if (entry[8] & 1)
+      target = blob + size_t(read<uint16_t>(target, 0)) * 4;
+    const auto *value = blob + size_t(read<uint16_t>(target, 0) & 0x7fff) * 4;
+    const uint32_t key = read<uint32_t>(entry, 0);
+    write(append, 0, key);
+    append[4] = kind;
+    write(append, 5, uint16_t(0x100));
+    if (kind <= 2) {
+      write(append, 8, read<uint32_t>(value, 0));
+      if (kind == 2)
+        write(append, 0xc, read<uint32_t>(value, 4));
+    }
+    entry += 12;
+    while (entry != end && read<uint32_t>(entry, 0) == key) {
+      ++append[6];
+      entry += 12;
+    }
+    append += 16;
+  }
+  auto *base = read<uint8_t *>(graph, 0x20);
+  const uint32_t size = uint32_t((reinterpret_cast<uintptr_t>(append) -
+                                 reinterpret_cast<uintptr_t>(base)) >> 4);
+  Qsort(base, size, 16, [](const void *a, const void *b) {
+    const uint32_t x = read<uint32_t>(a, 0), y = read<uint32_t>(b, 0);
+    return (x > y) - (x < y);
+  });
+  write(graph, 0x28, uint16_t(size));
+  return true;
 }
 
 void InsertionEnv::ReturnSlot(void *runtime, void *value) {

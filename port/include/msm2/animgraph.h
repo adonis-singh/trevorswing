@@ -189,7 +189,7 @@ struct InsertionEnv {
   virtual double Time(void* actor);                              //28a5340, portable default
   virtual double FallbackTime() = 0;                             //c10e6e0
   virtual void UpdateBlends(void* runtime, float seconds) = 0;    //28d5050, selector/output zero
-  virtual bool Admit(void* runtime, void* instance) = 0;          //28d1060, mode zero
+  virtual bool Admit(void* runtime, void* instance);             //28d1060, portable default
   virtual void ReturnSlot(void* runtime, void* slot);             //28d20a0, portable default
   virtual const void* Transition(void* predecessor, uint32_t cls); //28d7da0, portable default
   virtual uint32_t Register(void* instance) = 0;                 //28b3700, ba9da60 registry, flags zero
