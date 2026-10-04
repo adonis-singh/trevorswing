@@ -51,7 +51,7 @@ extern uint8_t g_teb[0x60];
 const uint8_t* pedTeb();
 const uint8_t* setPedTeb(const uint8_t* teb);
 void moverCall(LiftCpu& cpu);
-void colliderCall(LiftCpu& cpu);
+void colliderCall(LiftCpu& cpu, uint64_t target);
 void tebOnce();  // sets up g_teb on first use (it registers host ranges, so not at static init)
 // The game thread's TLS block (the exe's .tls layout, 0x15ce8 bytes) for every TLS slot of g_teb; ProcessPhysics
 // reads and writes it (+0x5c0..+0x638, +0x13098..+0x130a0, +0x15cd0).

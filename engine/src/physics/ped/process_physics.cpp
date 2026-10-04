@@ -56,7 +56,10 @@ void runPedPhysics(LiftCpu& cpu,uint64_t target,uint64_t teb) {
     case 0x1b53480:f1b53480::lift_1b53480(cpu);return;
     case 0x106f530:f106f530::lift_106f530(cpu);return;
     case 0x1b49250:moverCall(cpu);return;
-    case 0x1077ec0:colliderCall(cpu);return;
+    case 0x1077ec0:
+    case 0x1cadf30:
+    case 0x1cae5b0:
+    case 0x1caebb0:colliderCall(cpu,target);return;
     default:liftBadTarget(0,liftCode(target));
     }
 }
