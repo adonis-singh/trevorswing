@@ -30,7 +30,9 @@ struct Observer {
         int major=2,minor=2;demand(XIQueryVersion(display,&major,&minor)==Success,"XI2 version");
         std::array<unsigned char,XIMaskLen(XI_LASTEVENT)> bits{};
         XISetMask(bits.data(),XI_Motion);XISetMask(bits.data(),XI_ButtonPress);XISetMask(bits.data(),XI_ButtonRelease);
-        XIEventMask mask{XIAllMasterDevices,int(bits.size()),bits.data()};
+        // SDL receives source-device button events while the master pointer is
+        // grabbed. Observe both device classes; master-only selection loses up.
+        XIEventMask mask{XIAllDevices,int(bits.size()),bits.data()};
         demand(XISelectEvents(display,window,&mask,1)==Success,"independent XI2 selection");
         XSetInputFocus(display,window,RevertToParent,CurrentTime);XSync(display,False);
     }
@@ -77,10 +79,6 @@ struct Observer {
 }
 int main() try {
     if(!std::getenv("DISPLAY")){std::puts("boot_window_events_test requires actual X11 (e.g. xvfb-run)");return 77;}
-    // An active SDL pointer grab prevents a second client observing the same
-    // non-raw release. This proof uses uncaptured events; capture control has
-    // its independent regression in platform_window_test.
-    demand(SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE,"0"),"observer-compatible noncapturing mouse");
     PlatformVideo video;
     PlatformWindow window({"native mouse provenance",320,240,64,64,false,false,false,false});
     auto* sdl=static_cast<SDL_Window*>(window.handle());
@@ -171,7 +169,7 @@ int main() try {
     }while(!relative&&SDL_GetTicks()<deadline);
     demand(relative!=0,"actual relative mouse movement missing");
     demand(SDL_SetWindowRelativeMouseMode(sdl,false),"release relative mode");
-    std::printf("boot_window_events_test: %llu actual uncaptured XI2 motion/button/wheel events/%llu independent timestamp-root-clock checks/0; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives two later pointer moves\n",
+    std::printf("boot_window_events_test: %llu actual XI2 motion/button/wheel events/%llu independent timestamp-root-clock checks/0; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives two later pointer moves\n",
         (unsigned long long)retained,(unsigned long long)sourceChecks,synthetic,relative,oldest);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_events_test: %s\n",e.what());return 1;}

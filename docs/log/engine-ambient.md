@@ -1168,3 +1168,11 @@ pointergrab for down→up so separate nonraw observer loses release. Fixture
 now explicitlydisables automaticcapture; actualcapture service test unchanged,
 production metadata unchanged. Native captured-event provenance remains outside
 this independentpaired fixture. Firstlogs retained; changedfixture proof pending.
+
+Observerfixture7de1c205f still misses same buttonrelease with autoCapture0;
+first causal claim was incomplete: server implicitmaster grab persists independent
+ofSDLcapture. Installed SDL XI2handler receives source-device events duringthat
+grab. Primary SDL commit0fc9db9b82c318b44562778cd4709e9638a57087 documents
+source-device delivery independent ofmastergrab. Observer nowselectsXIAllDevices
+rather thanmasteronly; restoresactualdefault autoCapture. No runtime edits.
+All failurelogs preserved. Numerical sharedproof follows changedfixture.
