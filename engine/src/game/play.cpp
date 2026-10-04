@@ -1,6 +1,6 @@
 // tse_play: the standalone engine played live, the player's gamepad (tse::LivePad) driving tse::Game in an SDL window.
 //   tse_play <cache> <ipl_active.txt> <volumes.tsvol> x y z heading --gta <GTA dir> --msm2 <MSM2 dir> --tuning <.tst>
-//            --anim-graph <data/anim/graph> [--cond 1300_EXTRASUNNY] [--audio <export dir>] [--frames N]
+//            --anim-graph <data/anim/graph> [--cond 1300_EXTRASUNNY] [--audio <export dir>] [--frames N] [--trace <csv>]
 // --msm2 is the player's Marvel's Spider-Man 2 install: the suit menu (tse::SuitMenu, Start) reads its catalogue and
 // keeps the choice in SDL's per-user folder (SDL_GetPrefPath), suit.txt; the game pauses while the menu is open.
 // The renderer draws into its own output image, which SDL's Vulkan renderer (on the renderer's device and queue)
@@ -10,13 +10,17 @@
 #include <SDL3/SDL.h>
 
 #include <chrono>
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "game.h"
 #include "live_pad.h"
 #include "suit_menu.h"
+#include "msm2/pose.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"
 #include "tse/platform_window.h"
@@ -28,7 +32,7 @@ int main(int argc, char** argv) {
     simd::setcsr(kGtaMxcsr);
     if (argc < 14)
         fatal("usage: tse_play <cache> <ipl_active.txt> <volumes.tsvol> x y z heading --gta <dir> --tuning <.tst> "
-              "--anim-graph <dir> [--cond HHMM_WEATHER] [--audio <export dir>] [--frames N]");
+              "--anim-graph <dir> [--cond HHMM_WEATHER] [--audio <export dir>] [--frames N] [--trace <csv>]");
     GameSetup setup;
     setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
     setup.pos = {std::stof(argv[4]), std::stof(argv[5]), std::stof(argv[6])};
@@ -37,6 +41,7 @@ int main(int argc, char** argv) {
     setup.render = true;
     setup.nativeGround = true;
     long frames = -1;
+    std::string tracePath;
     for (int i = 8; i + 1 < argc; i += 2) {
         const std::string k = argv[i], v = argv[i + 1];
         if (k == "--gta") setup.gtaDir = v;
@@ -45,6 +50,7 @@ int main(int argc, char** argv) {
         else if (k == "--anim-graph") setup.animGraph = v;
         else if (k == "--audio") setup.audioDir = v;
         else if (k == "--frames") frames = std::stol(v);
+        else if (k == "--trace") tracePath = v;
         else if (k == "--cond") setup.cond.hour = std::stoi(v.substr(0, 2)), setup.cond.minute = std::stoi(v.substr(2, 2)), setup.cond.weather = v.substr(5);
         else fatal("unknown option " + k);
     }
@@ -52,6 +58,12 @@ int main(int argc, char** argv) {
     if (setup.msm2Dir.empty()) fatal("--msm2 is required");
     if (setup.tuning.empty()) fatal("--tuning is required");
     if (setup.animGraph.empty()) fatal("--anim-graph is required");
+    std::unique_ptr<FILE, decltype(&std::fclose)> trace(nullptr, &std::fclose);
+    if (!tracePath.empty()) {
+        trace.reset(std::fopen(tracePath.c_str(), "w"));
+        if (!trace) fatal("live trace: " + std::string(std::strerror(errno)));
+        std::fputs("display_frame,simulation_frame,simulation_steps,stepped,menu_open,focus,native_connected,native_packet,buttons,lt,rt,lx,ly,rx,ry,hero,host,state,grounded,x,y,z,vx,vy,vz,cam_x,cam_y,cam_z,cam_fx,cam_fy,cam_fz,cam_ux,cam_uy,cam_uz,fov,anim_playing,graph_class,native_playback_class,native_playback_handle,native_playback_weight,native_character_draws,pose_source,pose_joints,prior_pose_joints,frame_ms\n", trace.get());
+    }
 
     PlatformWindow window({"trevorswing",1280,720,{}, {}});
     setup.instanceExtensions = window.instanceExtensions();
@@ -83,11 +95,13 @@ int main(int argc, char** argv) {
     long n = 0;
     uint32_t simulationFrame = 0;
     for (bool quit = false; !quit && n != frames; n++) {
+        const auto frameStart = std::chrono::steady_clock::now();
         while (const auto event = PlatformWindow::pollEvent())
             if (event->kind == WindowEventKind::Quit ||
                 (event->kind == WindowEventKind::Close && event->window == window.handle())) quit = true;
         live.inputAllowed(window.state().keyboardFocus);
         mh::Pad pad = live.read();
+        const mh::Pad observedPad = pad;
         if (pad.buttons & mh::Pad::Back) quit = true;
         const bool menuWasOpen = menu.open();
         menu.input(pad);
@@ -98,7 +112,9 @@ int main(int argc, char** argv) {
             colour = menu.choice().variant[choiceIndex];
             game.wear(msm2::ResolveSuit(msm2, *worn, colour));
         }
-        if (!menuWasOpen && !menu.open()) {
+        const uint32_t observedFrame = simulationFrame;
+        const bool stepped = !menuWasOpen && !menu.open();
+        if (stepped) {
             pad.buttons &= ~mh::Pad::Start;
             // Game's translated timer uses this frame as QPC; menu presentation must not advance it.
             game.step(simulationFrame++, pad, 1.0f / 60.0f, nullptr, false);
@@ -107,6 +123,27 @@ int main(int argc, char** argv) {
         presenter.draw(image,1280,720);
         menu.draw(static_cast<SDL_Renderer*>(presenter.uiRenderer()));
         presenter.present();
+        if (trace) {
+            const auto input = live.snapshot(0);
+            const auto playback = game.playback();
+            const auto character = game.characterFrame();
+            const auto& ped = game.ped();
+            const Vec3 eye = game.cameraEye(), forward = game.cameraForward(), up = game.cameraUp();
+            const double elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStart).count();
+            // Menu frames present the retained image; they have no new simulation or character draw.
+            std::fprintf(trace.get(), "%ld,%lld,%u,%d,%d,%d,%d,%u,%u,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%s,%s,%s,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g",
+                         n, stepped ? static_cast<long long>(observedFrame) : -1ll, simulationFrame, stepped, menu.open(), window.state().keyboardFocus,
+                         input.connected, input.state.packet, observedPad.buttons, observedPad.lt, observedPad.rt, observedPad.lx, observedPad.ly, observedPad.rx, observedPad.ry,
+                         game.hero().c_str(), game.host(), game.state(), ped.grounded, ped.pos.x, ped.pos.y, ped.pos.z, ped.vel.x, ped.vel.y, ped.vel.z);
+            std::fprintf(trace.get(), ",%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g",
+                         eye.x, eye.y, eye.z, forward.x, forward.y, forward.z, up.x, up.y, up.z, game.fov());
+            std::fprintf(trace.get(), ",%d,0x%08x,0x%08x,%u,%.9g,%u,%s,%zu,%zu,%.9g\n",
+                         stepped && playback.playing, game.graphClass(), stepped ? playback.nativePlaybackClass : 0u,
+                         stepped ? playback.nativePlaybackHandle : 0u, stepped ? playback.nativePlaybackWeight : 0.0f,
+                         stepped ? playback.nativeCharacterDraws : 0u, stepped ? playback.poseSource : "retained_image",
+                         character.current ? character.current->model.size() : 0, character.previous ? character.previous->model.size() : 0, elapsed);
+            if (std::fflush(trace.get()) != 0) fatal("live trace: " + std::string(std::strerror(errno)));
+        }
         if (n == 0) t1 = std::chrono::steady_clock::now();
     }
     const auto t2 = std::chrono::steady_clock::now();
