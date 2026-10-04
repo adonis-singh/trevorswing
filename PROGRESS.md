@@ -2141,6 +2141,8 @@ Resource parent and absent components: e634e95c7 query8/8PASS,c6fd40 actual93b6e
 
 2026-10-04 06:52 world-population:sharedc2518815d Linux/Windows+26/26PASS11.53s. Resourceparentactual939940/9398/d901/c108 direct+boot each100k/500k0,80k contexts/80k parsers/100k flags/626647 model queries. Original bodies unchanged;actual cold/warm TLS included. Required stream/thread/heap/model providers and fullstartup remain open. Evidence population-resource-context-shared-suite.log;docs/log/world-population.md.
 
+2026-10-04 07:11 world-population:shared74a4ee0b6 Linux/Windows+28/28PASS18.45s. Application/list resize/copy/release4roots25k cases eachperroute/500k wholeCPU-heap-stack-global-order0,61899 actual nestedhelpers/3743 aliases. Original4byte ranges unchanged,6 previous bodiesSHAexact. Boot118CPU routes;lookup/reset/heap/virtual providers remainrequired. Evidence population-application-shared-suite.log anddocs/log/world-population.md.
+
 
 
 

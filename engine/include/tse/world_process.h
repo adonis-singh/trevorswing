@@ -81,6 +81,10 @@ void CreatePopulationParserContext(LiftCpu& cpu);
 // Existing ac68a0 lookup/d8bf00 reset, heap and resource lifetime services remain required.
 void ApplyPopulationModelResource(LiftCpu& cpu);
 
+// d902b0 retains the native model-ID cache, applies its resource even for duplicate IDs,
+// then resets model flags. Getter/table, heap, resource application and flag services are required.
+void CachePopulationModelResource(LiftCpu& cpu);
+
 // dadfa0 grows32B resource records; dae240 copies their nested16B references;
 // d8a890 releases the three-list bank. Native heap and virtual clone/release are mandatory.
 void PopulationResourceList(LiftCpu& cpu,uint64_t target);

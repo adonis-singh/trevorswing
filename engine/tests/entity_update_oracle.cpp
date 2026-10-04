@@ -312,6 +312,8 @@ jne entityNativeHeapReturn
 entityNativeReturnTable:
 cmp $0x3201240,%eax
 je entityNativeDefaultReturn
+cmp $0x3201280,%eax
+je entityNativeDefaultReturn
 cmp $0xac68a0,%eax
 jne entityNativeReturnTableLoad
 mov entityLeafPopulationStatus(%rip),%rax
@@ -991,6 +993,107 @@ int populationResourceOracle(bool actualQuery=false,bool actualFlags=false,bool 
         (unsigned long long)service.contexts,(unsigned long long)service.parsers,(unsigned long long)service.flags,(unsigned long long)service.queries,(unsigned long long)matched,(unsigned long long)fallback,(unsigned long long)invalid,(unsigned long long)assertions,
         (unsigned long long)modelCalls,(unsigned long long)countWrites,(unsigned long long)listWrites,(unsigned long long)registryWrites,
         (unsigned long long)calls,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+}
+
+// Original model cache caller plus canonical bootaa4680; the actual getter-table target remains a service.
+int populationModelCacheOracle() {
+    std::array<uint8_t,623> original{};std::memcpy(original.data(),(void*)G(0xd902b0),original.size());
+    std::array<uint8_t,25> getterOriginal{};std::memcpy(getterOriginal.data(),(void*)G(0xaa4680),getterOriginal.size());
+    struct alignas(16) Heap {std::array<uint8_t,416> ids{},allocated{};std::array<uint8_t,128> model{};std::array<uint8_t,16> effect{};} heap;
+    alignas(16) std::array<uint8_t,4096> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+    constexpr uint32_t getter=0x3201280;
+    const std::array<uint32_t,5> leaves{0x18b0,0x18d0,0xd8c030,0xd90100,getter};
+    entityLeafTagAddress=G(0x3200ff0);entityLeafZeroTag=0xffffffff;
+    for(const auto tag:leaves) {
+        const auto at=G(tag);wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(entityLeafTagAddress-(at+10)));
+        wr<uint32_t>(at+6,tag);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);
+        wr<uint64_t>(at+16,reinterpret_cast<uint64_t>(&entityNativeLeaf));
+    }
+    wr<uint64_t>(G(0x41518d8),G(getter));entityLeafTouch=reinterpret_cast<uint64_t>(heap.effect.data());
+    entityLeafReturns=entityLeafLink=entityLeafHeapNode=0;entityLeafCountWidth=2;entityLeafCountTag=0x18d0;
+    struct Service final:tse::traffic::TrafficServices {
+        std::vector<EntityLeafEvent> events;uint64_t queries=0;
+        void call(LiftCpu& cpu,uint64_t target,bool import) final {
+            const auto rva=liftCode(target);if(import)std::abort();
+            if(rva==0xaa4680) {
+                ++queries;tse::boot::CallbackRegisters r;
+                std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+                tse::boot::runCallback(cpu.g[4],target,r);std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);return;
+            }
+            if(rva!=0x18b0&&rva!=0x18d0&&rva!=0xd8c030&&rva!=0xd90100&&rva!=getter)std::abort();
+            events.push_back({cpu,rva});wr<uint8_t>(entityLeafTouch,0x3e);
+            if(entityLeafCount&&rva==entityLeafCountTag&&events.size()==entityLeafCountAt)wr<uint16_t>(entityLeafCount,uint16_t(entityLeafNewCount));
+            cpu.g[0]=rva==0x18b0?entityLeafHeapHeader:entityLeafReturn;std::memcpy(&cpu.x[0],entityLeafVector.data(),16);
+        }
+    } service;
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+    tse::traffic::TrafficServiceScope services(service);
+    for(const auto rva:leaves) {
+        tse::boot::setExternalCallback(G(rva),{});
+        tse::boot::setExternalCallback(G(rva),[&service,rva](tse::boot::CallbackRegisters& r) {
+            LiftCpu cpu;std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+            service.call(cpu,G(rva),false);std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        });
+    }
+    std::mt19937_64 random(0xd902b0aa4680ull);
+    auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
+    std::array<uint8_t,88> beforeGlobals{},expectedGlobals{};
+    uint64_t bad=0,checks=0,calls=0,duplicates=0,growth=0,aliases=0,countChanges=0,upper=0;
+    entityNativeTarget=G(0xd902b0);
+    for(unsigned trial=0;trial<100000;++trial) {
+        fill(heap);fill(stack);fill(entityInputCpu);fill(beforeGlobals);
+        std::memcpy((void*)G(0x4352908),beforeGlobals.data(),beforeGlobals.size());
+        const unsigned count=trial%65;const bool duplicate=count&&trial%3==0,resize=trial%2==0;
+        const auto list=reinterpret_cast<uint64_t>(heap.ids.data())+(trial%5==0?3:trial%7==0?1:0);
+        for(unsigned i=0;i<65;++i)wr<uint32_t>(list+4*i,i*7+trial/65);
+        const unsigned selected=(trial/3)%3==0?0:(trial/3)%3==1?count/2:count?count-1:0;
+        const auto key=duplicate?rd<uint32_t>(list+4*selected):uint32_t(0xf0000000u+trial);
+        entityLeafReturn=(random()&0xffffffff00000000ull)|key;upper+=uint32_t(entityLeafReturn>>32)!=0;
+        wr<uint64_t>(G(0x4352940),count||trial%4?list:0);wr<uint16_t>(G(0x4352948),uint16_t(count));
+        wr<uint16_t>(G(0x435294a),uint16_t(resize?count:count+16));
+        unsigned offset=trial%4;const bool alias=!duplicate&&resize&&trial%11==0;
+        entityLeafHeapHeader=alias?list+offset:reinterpret_cast<uint64_t>(heap.allocated.data())+offset;
+        aliases+=alias;duplicates+=duplicate;growth+=!duplicate&&resize;
+        entityLeafCount=!duplicate&&resize&&count&&trial%13==0?G(0x4352948):0;
+        entityLeafCountAt=3;entityLeafNewCount=count?uint16_t(trial%(count+16)):0;countChanges+=entityLeafCount!=0;
+        for(auto& lane:entityLeafVector)lane=uint32_t(random());
+        entityInputCpu.g[1]=reinterpret_cast<uint64_t>(heap.model.data());entityInputCpu.g[4]=rsp;
+        std::memcpy(beforeGlobals.data(),(void*)G(0x4352908),beforeGlobals.size());
+        const auto beforeHeap=heap;const auto beforeStack=stack;
+        entityLeafCalls=0;entityLeafEvents={};entityLeafCursor=reinterpret_cast<uint64_t>(entityLeafEvents.data());
+        entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        const auto expectedCpu=entityOutputCpu;const auto expectedHeap=heap;const auto expectedStack=stack;
+        const auto expectedEvents=entityLeafEvents;const auto expectedCalls=entityLeafCalls;
+        if(expectedCalls>expectedEvents.size())return 2;
+        std::memcpy(expectedGlobals.data(),(void*)G(0x4352908),expectedGlobals.size());std::memcpy((void*)G(0x4352908),beforeGlobals.data(),beforeGlobals.size());
+        heap=beforeHeap;stack=beforeStack;std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
+        LiftCpu cpu=entityInputCpu;service.events.clear();
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters r;std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,r);std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::CachePopulationModelResource(cpu);
+#endif
+        const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap),stackSame=stack==expectedStack;
+        const bool globalsSame=!std::memcmp(expectedGlobals.data(),(void*)G(0x4352908),expectedGlobals.size())&&rd<uint64_t>(G(0x41518d8))==G(getter);
+        bool eventsSame=service.events.size()==expectedCalls;
+        for(unsigned i=0;i<service.events.size()&&i<expectedCalls;++i)
+            eventsSame&=service.events[i].target==expectedEvents[i].target&&!std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
+        checks+=5;calls+=expectedCalls;
+        if((!cpuSame||!heapSame||!stackSame||!globalsSame||!eventsSame)&&bad++<8)
+            std::printf("population cache%u CPU%d heap%d stack%d globals%d events%d native%llu port%zu\n",trial,cpuSame,heapSame,stackSame,globalsSame,eventsSame,(unsigned long long)expectedCalls,service.events.size());
+    }
+    entityLeafCount=0;
+    if(std::memcmp(original.data(),(void*)G(0xd902b0),original.size())||std::memcmp(getterOriginal.data(),(void*)G(0xaa4680),getterOriginal.size()))return 2;
+    std::printf("%spopulation cache100000 cases/%llu actual getter wrappers/%llu duplicates/%llu growths/%llu aliases/%llu live count changes/%llu upper return words/%llu controlled calls/%llu CPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)service.queries,(unsigned long long)duplicates,(unsigned long long)growth,(unsigned long long)aliases,(unsigned long long)countChanges,(unsigned long long)upper,(unsigned long long)calls,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
 // Complete d8c030/dadfa0/dae240/d8a890, retaining actual nested list bodies and required lifetime services.
@@ -2986,6 +3089,7 @@ int main(int argc,char** argv) {
     const bool populationResourceState=argc==3&&!std::strcmp(argv[2],"population-resource-state");
     const bool populationParser=argc==3&&!std::strcmp(argv[2],"population-parser");
     const bool populationContext=argc==3&&!std::strcmp(argv[2],"population-context");
+    const bool populationCache=argc==3&&!std::strcmp(argv[2],"population-cache");
     const bool populationApplication=argc==3&&!std::strcmp(argv[2],"population-application");
     const bool populationResourceContext=argc==3&&!std::strcmp(argv[2],"population-resource-context");
     const bool populationResourceParser=argc==3&&!std::strcmp(argv[2],"population-resource-parser");
@@ -3012,13 +3116,14 @@ int main(int argc,char** argv) {
     const bool component=argc==3&&!std::strcmp(argv[2],"component");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
     if(proxies)return worldCallbacksOracle();
     if(vehicleAi)return vehicleAiRegistersOracle();
     if(tuning)return populationTuningOracle();
+    if(populationCache)return populationModelCacheOracle();
     if(populationApplication)return populationApplicationOracle();
     if(populationResource||populationModels||populationResourceState||populationResourceParser||populationResourceContext)return populationResourceOracle(populationModels||populationResourceState||populationResourceParser||populationResourceContext,populationResourceState||populationResourceParser||populationResourceContext,populationResourceParser||populationResourceContext,populationResourceContext);
     if(populationModel)return worldModelQueryOracle();

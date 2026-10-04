@@ -40,6 +40,7 @@ void ResetPopulationModelFlags(LiftCpu& cpu) {fd8cd20::lift_d90100(cpu);}
 void ParsePopulationResource(LiftCpu& cpu) {fd8cd20::lift_9398e0(cpu);}
 void CreatePopulationParserContext(LiftCpu& cpu) {fd8cd20::lift_939940(cpu);}
 void ApplyPopulationModelResource(LiftCpu& cpu) {fd8cd20::lift_d8c030(cpu);}
+void CachePopulationModelResource(LiftCpu& cpu) {fd8cd20::lift_d902b0(cpu);}
 void PopulationResourceList(LiftCpu& cpu,uint64_t target) {
     switch(liftCode(target)) {
     case 0xdadfa0:fd8cd20::lift_dadfa0(cpu);return;
