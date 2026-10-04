@@ -1862,3 +1862,39 @@ finishes rc1 rather than abort:Swing874/874,root106/106,instancePose91/91; entit
 (239fail),fall59/65(6fail),other4055/4099 remain. No skipped calls, tolerance changes or
 whole-graph/Feel pass. Logs sync-boundary/{native.log,query.log,repaired-low_swings.log,
 metadata-diff.json}. Actual retainedPRE Peter/Miles inputs are the next reader task.
+
+### 2026-10-04 05:49 — Actual retained graph inputs and binding coverage
+
+Optional graph_query_oracle --retained consumes the two repaired dev captures,
+peter_retained_graph_1004 and miles_retained_graph_1004. It pairs scoped lookup
+returns with their actual thread/parent update, validates resident header/tree
+extents, slot handle order, instance/blob bounds and each native resolved clip key.
+Only referenced clip pointers are relocated into owned installed records. Native
+28d4560 and binding refresh28d2b60 run unchanged; lookup returns the captured
+instances. Portable phase/command advancement is compared against whole native
+instance470, completion masks, slot phase record, header40 and command bytes.
+Uncaptured emission-stack bytes are neither read by this path nor claimed.
+
+Shared c60f24f71 Linux/all-targets+Windows plugin PASS. Peter63 retained updates,
+504 referenced leaves/380 checks; Miles62 updates,248 leaves/374 checks. All125
+supported updates match. Both commands return1 because Peter3375 and Miles3352/
+3353 change the inline tag fingerprint before phase lookup; those three missing
+binding-stage inputs are explicit failed coverage. Full-emission calls1184/1215
+are counted outside this fixture's scope, not treated as passes. Logs retained-
+snapshots/{headcheck,shared-peter,shared-miles}.log preserve failures.
+
+Original28d2b60 hashes inline runtime+e8 using28f3a60 and compares runtime+3fc.
+Cache0/equal hashes naturally leave bindings unchanged; changed hashes may probe
+Ready, allocate/clone an instance, replace a live handle and update its clock.
+The captured phase lookup is after this stage, so its snapshot cannot serve as
+that stage's PRE. No recorded flags, query result, clock or POST pose is fabricated.
+The native branch proof is retained-snapshots/binding-refresh.asm; next-natural
+capture handoff adds this stage without requesting an unchanged replay/take.
+
+Lead's independent sync publication review found two nonzero added bytes per
+hero. Independent installed DAT1 extraction confirms key9ed982b2/asset88a35371
+d939ff79 at offset11664=ab and keydc4c0c1e/asset9098917556d6bbc2 at40315=a3.
+Both are actual adjacent DAT1 bytes, not padding invented by the extractor.
+Source hashes/offsets are sync-boundary/endpoint-source.json; the original query
+oracle also checks every scalar byte for2685 clips. Frozen Run14 roots retain
+their independently copied metadata. No whole-graph or Feel promotion.
