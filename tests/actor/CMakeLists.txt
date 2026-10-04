@@ -413,3 +413,13 @@ target_include_directories(gpu_description_portable PRIVATE ${PROJECT_SOURCE_DIR
 target_compile_definitions(gpu_description_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(gpu_description_portable PRIVATE msm2port)
 add_test(NAME gpu_description_portable COMMAND gpu_description_portable)
+add_executable(gpu_buffer_object_oracle gpu_buffer_object_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(gpu_buffer_object_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(gpu_buffer_object_oracle PRIVATE msm2port)
+add_test(NAME gpu_buffer_object_oracle COMMAND gpu_buffer_object_oracle)
+add_executable(gpu_buffer_object_portable gpu_buffer_object_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/gpu_resources.cpp)
+target_include_directories(gpu_buffer_object_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(gpu_buffer_object_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(gpu_buffer_object_portable PRIVATE msm2port)
+add_test(NAME gpu_buffer_object_portable COMMAND gpu_buffer_object_portable)
