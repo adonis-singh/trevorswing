@@ -70,6 +70,7 @@ struct TypeMetadataState {
 void InitializeType(void* type,const TypeMetadataState&,settings::Reader&,settings::Errors&);
 struct TypeRegistrationState {
   void*& types; int32_t& count; void*& dependencies; const uint8_t& dependencyEnabled;
+  uint16_t* propertySequence=nullptr;  // BAE4924, live wrapping counter used by 29ba870.
 };  // actual BAE4930/38/40 and 9F017B8 startup gate.
 void RegisterType(void* type,TypeRegistrationState&);  // identical 29bfb00/29bfb60.
 void RegisterDependency(void* relation,TypeRegistrationState&);  // identical 29bfb30/29bfb90.
@@ -79,6 +80,9 @@ struct StaticTypeDefinition {
   uint32_t size,capacityFlags; uint16_t parentFlags;
   std::array<void*,5> methods30{};  // Native class callbacks at +30..50; AnimController250380.
   uint64_t value58=0;  // 250380 writes 0x80 at +58; the five base/hero classes clear it.
+  std::array<void*,4> methods08{};  // Additional +08/+10/+20/+28 slots in installed BODY classes.
+  uint32_t propertyBytes=0;  // +d8, e.g. SkinManager's separate 0xb0-byte state.
+  bool allocatePropertyId=false;  // Dialog/MapElement/SkinManager call 29ba870 for +e0.
 };  // Actual class callbacks/parent; +d0 constructs an object, +50 teardown is separate.
 struct StaticTypeServices {
   virtual ~StaticTypeServices() = default;

@@ -3,6 +3,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
+#include <stdexcept>
 
 namespace msm2::components {
 namespace {
@@ -184,15 +185,16 @@ void InitializeStaticType(void* object,const StaticTypeDefinition& definition,
     return;
   }
   Write(type+0x7c,hash);
-  Write<uint64_t>(type+8,0);
+  Write(type+8,definition.methods08[0]);
   Write(type+0xd0,definition.constructor);
   Write(type,definition.updateA);
   Write<uint64_t>(type+0xc0,0);
   std::memset(type+0x80,0,0x20);
   Write(type+0x18,definition.updateB);
   Write(type+0x80,definition.parent);
-  Write<uint64_t>(type+0x10,0);
+  Write(type+0x10,definition.methods08[1]);
   std::memset(type+0x20,0,0x40);
+  Write(type+0x20,definition.methods08[2]);Write(type+0x28,definition.methods08[3]);
   for(size_t i=0;i<definition.methods30.size();++i)Write(type+0x30+i*8,definition.methods30[i]);
   Write(type+0x58,definition.value58);
   Write(type+0x60,definition.name);
@@ -200,7 +202,13 @@ void InitializeStaticType(void* object,const StaticTypeDefinition& definition,
   Write(type+0x78,definition.size);
   Write<uint32_t>(type+0xde,0xffffffff);
   Write(type+0xe2,definition.capacityFlags);
-  Write<uint32_t>(type+0xd8,0);
+  if(definition.allocatePropertyId) {
+    if(!state.propertySequence)throw std::runtime_error("MSM2 component static type: property sequence provider required");
+    const uint16_t id=*state.propertySequence;
+    *state.propertySequence=uint16_t(id+1);
+    Write(type+0xe0,id);
+  }
+  Write(type+0xd8,definition.propertyBytes);
   Write(type+0xe6,definition.parentFlags);
   std::memset(type+0xa0,0,0x20);
   RegisterType(type,state);
