@@ -55,6 +55,8 @@ void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& outp
     bad=draw;bad.borrowedDepth=&unavailable;invalid(bad);
     bad=draw;bad.depthBias=std::array<float,2>{std::numeric_limits<float>::infinity(),0};invalid(bad);
     bad=draw;bad.depthBias=std::array<float,2>{0,std::numeric_limits<float>::quiet_NaN()};invalid(bad);
+    bad=draw;bad.cull=8;invalid(bad);
+    bad=draw;bad.frontFace=VkFrontFace(2);invalid(bad);
     uint64_t warm=0;
     for(uint32_t frame=0;frame<6;++frame) {
         draw.reversedDepth=frame%2;draw.nativeClipY=frame%2;
@@ -143,6 +145,53 @@ void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& outp
         if(frame>=2&&gpu.stats().pipelineBuilds!=builds)throw std::runtime_error("instance count/base/index source rebuilt pipeline");
     }
     std::printf("Actual instance draw:12 indexed/resident/nonindexed/count0..3/base0..2/reverse frames/%llu independent depth words0, pipeline reuse PASS\n",(unsigned long long)instanceChecks);
+    const std::vector<uint32_t> rasterFs={
+#include "msm2_raster_test.frag.inc"
+    };
+    const VkFormat colourFormat=VK_FORMAT_R32_SFLOAT;
+    auto raster=gpu.createTargets(W,H,{&colourFormat,1});
+    draw.borrowedDepth=nullptr;draw.resident=raster.get();draw.indices=&indices;draw.residentIndices=nullptr;
+    draw.instances=1;draw.firstInstance=0;draw.fs=&rasterFs;draw.region.reset();draw.reversedDepth=false;
+    uint64_t rasterChecks=0,equalityChecks=0;
+    for(size_t repeat=0;repeat<2;++repeat) {
+        const auto before=gpu.stats().pipelineBuilds;
+        for(uint32_t flipped=0;flipped<2;++flipped)for(uint32_t winding=0;winding<2;++winding)
+            for(uint32_t front=0;front<2;++front)for(uint32_t cull=0;cull<4;++cull) {
+                draw.nativeClipY=flipped;draw.frontFace=VkFrontFace(front);draw.cull=cull;
+                indices=winding?std::vector<uint16_t>{0,2,1}:std::vector<uint16_t>{0,1,2};
+                gpu.clearTargets(*raster);
+                Programs::Resources r;r.pushConstants={std::bit_cast<uint32_t>(.25f),std::bit_cast<uint32_t>(.25f),0};
+                gpu.draw(draw,r);std::array<std::vector<uint32_t>,1> actualColour;std::vector<uint32_t> actualDepth;
+                gpu.readTargets(*raster,actualColour,actualDepth);
+                // Vulkan Basic Polygon Rasterization: -1/2 shoelace in framebuffer coordinates.
+                // The fixture's original triangle has negative area with positive viewport height.
+                const bool positiveArea=bool(flipped)^bool(winding);
+                const bool frontFacing=positiveArea==(front==uint32_t(VK_FRONT_FACE_COUNTER_CLOCKWISE));
+                const bool culled=cull&(frontFacing?VK_CULL_MODE_FRONT_BIT:VK_CULL_MODE_BACK_BIT);
+                for(size_t pixel=0;pixel<size_t(W)*H;++pixel) {
+                    if(actualColour[0][pixel]!=std::bit_cast<uint32_t>(culled?0.f:.5f)||
+                       actualDepth[pixel]!=std::bit_cast<uint32_t>(culled?1.f:.25f))
+                        throw std::runtime_error("native draw culling/front-face/viewport/index winding differs");
+                    rasterChecks+=2;
+                }
+            }
+        if(repeat&&gpu.stats().pipelineBuilds!=before)throw std::runtime_error("restored culling state rebuilt pipelines");
+    }
+    draw.cull=VK_CULL_MODE_NONE;draw.frontFace=VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    for(uint32_t reversed=0;reversed<2;++reversed)for(uint32_t inclusive=0;inclusive<2;++inclusive) {
+        draw.reversedDepth=reversed;draw.inclusiveDepth=inclusive;
+        gpu.clearTargets(*raster,true,.25f);
+        Programs::Resources r;r.pushConstants={std::bit_cast<uint32_t>(.25f),std::bit_cast<uint32_t>(.25f),0};
+        gpu.draw(draw,r);std::array<std::vector<uint32_t>,1> actualColour;std::vector<uint32_t> actualDepth;
+        gpu.readTargets(*raster,actualColour,actualDepth);
+        for(size_t pixel=0;pixel<size_t(W)*H;++pixel) {
+            if(actualColour[0][pixel]!=std::bit_cast<uint32_t>(inclusive?.5f:0.f)||actualDepth[pixel]!=std::bit_cast<uint32_t>(.25f))
+                throw std::runtime_error("strict/inclusive hardware depth equality differs");
+            equalityChecks+=2;
+        }
+    }
+    std::printf("Actual culling:64 viewport/winding/front/cull cases/%llu independent colour+depth words0, restored pipeline reuse; depth equality4 cases/%llu words0\n",
+                (unsigned long long)rasterChecks,(unsigned long long)equalityChecks);
 }
 }
 int main(int argc,char** argv) {

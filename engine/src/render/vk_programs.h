@@ -141,6 +141,8 @@ class Programs {
     std::optional<std::array<float,2>> depthBias; // constant and slope factors, supplied by the atlas owner
     bool inclusiveDepth = false;
     uint32_t instances = 1,firstInstance = 0; // native fur shells use SV_InstanceID
+    VkCullModeFlags cull = VK_CULL_MODE_NONE;
+    VkFrontFace frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; // framebuffer winding, after viewport transform
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs

@@ -603,6 +603,9 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     }
     if(d->depthBias)for(float factor:*d->depthBias)
       if(!std::isfinite(factor))throw std::invalid_argument("nonfinite draw depth bias");
+    if((d->cull&~VkCullModeFlags(VK_CULL_MODE_FRONT_AND_BACK))||
+       (d->frontFace!=VK_FRONT_FACE_COUNTER_CLOCKWISE&&d->frontFace!=VK_FRONT_FACE_CLOCKWISE))
+      throw std::invalid_argument("invalid draw culling state");
   }
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
   if (d && d->residentIndices && (!d->indices || d->residentIndices->device_ != device_ ||
@@ -659,6 +662,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     else for (const auto& t : d->targets) key.push_back(uint32_t(t.format));
     key.push_back(d->reversedDepth);
     key.push_back(d->inclusiveDepth);key.push_back(bool(d->depthBias));
+    key.push_back(d->cull);key.push_back(uint32_t(d->frontFace));
     if(d->depthBias)for(float factor:*d->depthBias)key.push_back(std::bit_cast<uint32_t>(factor));
     programKey(*d->vs);key.push_back(bool(d->fs));if(d->fs)programKey(*d->fs);
   } else programKey(*cs);
@@ -911,7 +915,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     dynamic.dynamicStateCount = 2;
     dynamic.pDynamicStates = dynamicStates;
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.cullMode = d->cull;rs.frontFace=d->frontFace;
     rs.lineWidth = 1;
     if(d->depthBias) {
       rs.depthBiasEnable=VK_TRUE;
