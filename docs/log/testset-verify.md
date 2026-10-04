@@ -13,7 +13,7 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   unchanged old-suite rerun or changed-build resume. Root/primary-ownerSTOP aware.
 - Read-only scratch/testset-verify/audit_run14.py --partial checks source/manifest
   hashes, expected job grid, completed counters/statuses against the frozen parser and
-  all existing logs;8477-job checkpoint0 consistency errors/965 remaining. No tests
+  all existing logs;9180-job checkpoint0 consistency errors/262 remaining. No tests
   rerun or verification promotion. At completion run without --partial; it refuses
   missing planned jobs. Preserve audit-input-results.json for exact checkpoint SHA.
 - Nonpass evidence now retains saved rc/counters/log first-lines separately for high/
@@ -43,6 +43,25 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - tools/verify_run.sh freezes runner and guarded hashes; checkpoints save completion
   order. Existing interruption recovery4/4 and real snapshot/resume/rc/hash4/4 PASS.
   Shared heavy/quiet scheduling stays current-main policy; no duplicate required job.
+
+## 2026-10-04 05:42 — Late original replay evidence
+
+Saved9180/9442 jobs have0 artifact consistency errors:7543PASS/1405EMPTY/
+176FAIL/56PART,20,985,910,603 recognized checks/191,180 mismatches. Remaining262
+jobs include all228 once checks. Exact verifier1949743 and completion watcher2114179
+remain active; immutable source/build/data/corpus and original failures unchanged.
+
+Seventeen newly completed nonpass cases bring additional-failure-handoff.json to91
+unique cases. The9180 snapshot has its own preserved source/hash; all earlier completed
+job records are exactly equal to the8477 snapshot before adding anything. New Dive
+inline-input gaps, three zero-entry DodgeConfig checks and partial Zip coverage stay
+explicit. Original swing_dive graph entity1163/1234+fall50/71 and swing_hang
+entity1312/1490+fall46/50 retain92/183 total differences; animator received these logs.
+
+Run abilities_ground51940/372,swing_dive114893/549,swing_hang102721/522 retain
+driver148/138/258. Camera dive226589/10601 and hang310645/14384 retain ctrl8/38;
+Zip ground269232/6 starts8047 byte59. Lead and host received exact original log/SHA
+handoffs. No new replay or current-code verdict, domain-cause inference or Feel claim.
 
 ## 2026-10-04 05:15 — Additional original aborts and coverage
 
