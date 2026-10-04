@@ -3226,7 +3226,7 @@ int main() {
         std::puts("FAIL source installed profile pointer");return 1;
     }
     const char* sourceProfiles[]={"windows","final","nixxes","prod","spider-man2","game",installedProfile};
-    uint64_t sceneParses=0,sceneParseWarnings=0;int32_t installedActorMax=0;
+    uint64_t sceneParses=0,sceneParseWarnings=0,sourceNoticePointers=0;int32_t installedActorMax=0;
     for(unsigned c=0;c<16;++c) {
         profiles.clear();
         for(unsigned p=0;p<std::size(sourceProfiles);++p)if(c%8!=p+1)profiles.push_back(ProfileHash(sourceProfiles[p],std::strlen(sourceProfiles[p])));
@@ -3242,8 +3242,20 @@ int main() {
         parsedScene=sceneSaved;fatal=false;fatalText.clear();notices.clear();parserRunMode=2;tse::simd::setcsr(0x1f80);
         sceneContainer.metadata=const_cast<void*>(installedSettings.sceneSelectorMetadata());
         const int32_t got=LoadBuffer(reinterpret_cast<const char*>(installedSettings.text().data()),installedSettings.text().size(),"embedded",nullptr,nullptr,c/8,nullptr,sceneParser);
+        auto sourceNotices=notices;
+        for(auto& notice:sourceNotices) {
+            //The loader owns a different allocation: compare exact source offset/extent/content, not its address.
+            const uintptr_t begin=reinterpret_cast<uintptr_t>(installedSettings.text().data()),address=reinterpret_cast<uintptr_t>(notice.name);
+            if(address>=begin && address-begin<installedSettings.text().size()) {
+                const uint64_t offset=address-begin;
+                if(notice.length>installedSettings.text().size()-offset || std::memcmp(notice.name,decoded.data()+offset,notice.length)) {
+                    std::puts("FAIL installed Scene notice source extent/content");return 1;
+                }
+                notice.name=reinterpret_cast<const char*>(decoded.data()+offset);++sourceNoticePointers;
+            }
+        }
         checks+=6;
-        if(got!=expected || std::memcmp(&parsedScene,&sceneExpected,sizeof parsedScene) || notices!=expectedNotices || fatal!=expectedFatal || fatalText!=expectedText ||
+        if(got!=expected || std::memcmp(&parsedScene,&sceneExpected,sizeof parsedScene) || sourceNotices!=expectedNotices || fatal!=expectedFatal || fatalText!=expectedText ||
            installedSettings.actorMax(parsedScene)!=Read<int32_t>(actorMaxField)) {
             std::printf("FAIL installed Scene parse%u result%d/%d scene+%zx warnings%zu/%zu fatal%d/%d\n",c,got,expected,
                 Difference(parsedScene.b,sceneExpected.b,sizeof parsedScene),notices.size(),expectedNotices.size(),fatal,expectedFatal);return 1;
@@ -3380,8 +3392,8 @@ int main() {
         (unsigned long long)sceneParses,(unsigned long long)sceneParseWarnings,installedActorMax);
     std::printf("settings installed PE data: %zu native ranges/%llu bytes0;address/section rejects%u\n",std::size(installedRanges),
         (unsigned long long)installedRangeBytes,installedRangeRejects);
-    std::printf("settings installed owned source: %zu decoded bytes/5 rebased tables/%u fields/64 bootstrap roots;16 full Scene outputs+notices+ActorMax0,moved lifetimes preserved\n",
-        installedSettings.text().size(),sceneFields);
+    std::printf("settings installed owned source: %zu decoded bytes/5 rebased tables/%u fields/64 bootstrap roots;16 full Scene outputs+%llu exact notice source offsets+ActorMax0,moved lifetimes preserved\n",
+        installedSettings.text().size(),sceneFields,(unsigned long long)sourceNoticePointers);
     std::printf("settings array root original: %llu calls/%llu fatals/%llu resets/%llu appends/%llu warnings/%llu substitutions/%llu strings;whole reader+array+owner+ordered typed services0\n",
         (unsigned long long)arrayRoots,(unsigned long long)arrayFatals,(unsigned long long)arrayResets,(unsigned long long)arrayAppends,
         (unsigned long long)arrayWarnings,(unsigned long long)arraySubstitutions,(unsigned long long)arrayStringWrites);
