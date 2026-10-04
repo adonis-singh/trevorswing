@@ -1785,5 +1785,4 @@ Extended original28d7820 oracle native+portable each6144 queries/5656 full32B re
 known descriptors and1330 types outside the traversal/audio reader. Every known type/group/table identity
 matches; wrong original hash or group produces no descriptor. Total4004059 checks0 perpath, original
 emitter/executor intact and controlled clip/tag resolution only. command-events/bridge/oracle-{native,
-portable}.log. Development actual character6lifetimes/36 authored outputs retain installed fields;
-shared Linux/Windows+frame/graph/host checks follow. Actor dispatch remains owner-input gated, no Feel claim.
+portable}.log. Actual character6lifetimes/36 authored outputs retain installed fields and correlate hash/group/class/handle/time with raw native outputs; final clip_events170196/0. Shared5284c5f26 Linux/all-targets+Windows plugin PASS;11 executed event/query/assets/Run/Ground/Perch/Launch/Crawl/Crest CTests PASS. Wallrun fixture/host could not start in CTest because ignored volumes/.venv is absent from published sources; exact published fixture script/host arguments using the existing installed interpreter PASS118/0. Original not-run log retained; no source or tolerance change. Logs bridge/{headcheck,shared-tests,wallrun-fixture,wallrun-host}. Actor dispatch remains owner-input gated, no Feel claim.
