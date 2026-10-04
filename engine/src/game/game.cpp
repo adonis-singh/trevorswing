@@ -26,6 +26,8 @@
 #include "msm2_settings.h"
 #include "msm2_actor_heaps.h"
 #include "msm2_actor_resources.h"
+#include "msm2_actor_scratch.h"
+#include "msm2_component_registry.h"
 
 namespace tse {
 
@@ -123,6 +125,11 @@ struct Game::Impl {
             fatal("native Actor settings: " + nativeSettings.settings().parseFailure());
         actorHeaps=std::make_unique<Msm2ActorHeaps>(nativeSettings);
         if(!actorHeaps->initialize())fatal("native Actor heap startup failed");
+        nativeSettings.registerMainThread();
+        actorScratch=std::make_unique<Msm2ActorScratch>(nativeSettings,*actorHeaps);
+        if(!actorScratch->initialize())fatal("native Actor Scratch startup failed");
+        actorRegistry=std::make_unique<Msm2ComponentRegistry>(nativeSettings,*actorHeaps,*actorScratch);
+        if(!actorRegistry->initialize())fatal("native Actor component registry startup failed");
         actorResources=std::make_unique<Msm2ActorResources>(nativeSettings,*actorHeaps);
         if(!actorResources->initialize())fatal("native Actor resource manager startup failed");
         wind::gWindHost = &windHost;
@@ -145,6 +152,8 @@ struct Game::Impl {
     // Actual authored capacities and heap budgets for native Actor creation.
     Msm2SettingsHost nativeSettings;
     std::unique_ptr<Msm2ActorHeaps> actorHeaps;
+    std::unique_ptr<Msm2ActorScratch> actorScratch;
+    std::unique_ptr<Msm2ComponentRegistry> actorRegistry;
     std::unique_ptr<Msm2ActorResources> actorResources;
     FrameCounter frameCounter;
     Cache cache;

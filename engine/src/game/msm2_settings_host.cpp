@@ -1,12 +1,15 @@
 #include "msm2_settings_host.h"
 #include "msm2_settings.h"
 #include "msm2_heap.h"
+#include "msm2/scratch.h"
 #include "tse/platform_sync.h"
+#include <array>
 #include <cstring>
 #include <filesystem>
 #include <locale>
 #include <stdexcept>
 #include <system_error>
+#include <vector>
 
 namespace tse {
 namespace {
@@ -18,6 +21,31 @@ template<class T> T Installed(msm2::assets::InstalledImage& image,uint32_t rva) 
 }
 [[noreturn]] void MemoryFailure(const char* service,uint64_t bytes,uint32_t error) {
     throw std::runtime_error(std::string("MSM2 settings ")+service+" bytes="+std::to_string(bytes)+" error="+std::to_string(error));
+}
+struct ModuleThreads {
+    uint32_t nextIndex,mainIndex,initialCurrent;
+    explicit ModuleThreads(msm2::assets::InstalledImage& image)
+        :nextIndex(Installed<uint32_t>(image,0xa018c94)),mainIndex(Installed<uint32_t>(image,0xa018c98)) {
+        //The PE loader copies the installed TLS template for every real thread.
+        //Only the native+b0 slot is consumed here; no OS TID is used as its value.
+        const auto bounds=Installed<std::array<uint64_t,2>>(image,0x8ce1380);
+        if(bounds[1]<bounds[0] || bounds[1]-bounds[0]<0xb4)Required("installed module TLS thread-index extent");
+        initialCurrent=Installed<uint32_t>(image,image.rva(bounds[0])+0xb0);
+    }
+};
+uint32_t& CurrentThread(const std::shared_ptr<ModuleThreads>& module) {
+    struct Slot {std::weak_ptr<ModuleThreads> module;uint32_t index;};
+    //Real C++ TLS dies with its host thread. Weak module ownership prevents a
+    //later SettingsHost at a reused address from inheriting an old thread slot.
+    thread_local std::vector<std::unique_ptr<Slot>> slots;
+    for(auto i=slots.begin();i!=slots.end();) {
+        const auto owner=(*i)->module.lock();
+        if(!owner)i=slots.erase(i);
+        else if(owner==module)return (*i)->index;
+        else ++i;
+    }
+    slots.push_back(std::make_unique<Slot>(Slot{module,module->initialCurrent}));
+    return slots.back()->index;
 }
 }
 struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2MemoryDiagnostics {
@@ -31,6 +59,7 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
     int32_t contextCount;
     void* fallback;
     std::string module;
+    std::shared_ptr<ModuleThreads> threads;
     std::unique_ptr<Msm2Settings> owner; // Released before every borrowed service/state above.
 
     explicit Impl(const std::string& gameDir)
@@ -39,7 +68,8 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
          dispatch(installed,backing,*this),
          entries(Installed<const uint8_t*>(installed,0xc14df68)),ids(Installed<const uint64_t*>(installed,0xc14df70)),
          contextCount(Installed<int32_t>(installed,0xc14df7c)),fallback(Installed<void*>(installed,0xc14df80)),
-         module((std::filesystem::path(gameDir)/"Spider-Man2.exe").string()) {
+         module((std::filesystem::path(gameDir)/"Spider-Man2.exe").string()),
+         threads(std::make_shared<ModuleThreads>(installed)) {
         // Actual cold PE state is valid. Non-cold native VAs need their live producer;
         // they cannot be replaced by a selected default context or captured table.
         if(entries || ids || contextCount || fallback)Required("live initialized DDL context producer");
@@ -90,6 +120,16 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
 Msm2SettingsHost::Msm2SettingsHost(const std::string& gameDir):impl_(std::make_unique<Impl>(gameDir)) {}
 Msm2SettingsHost::~Msm2SettingsHost()=default;
 bool Msm2SettingsHost::initializeSettings() {return impl_->owner->initialize();}
+uint32_t Msm2SettingsHost::registerMainThread() {
+    auto& module=*impl_->threads;
+    msm2::scratch::MainThreadState state{module.nextIndex,module.mainIndex,CurrentThread(impl_->threads)};
+    return msm2::scratch::RegisterMainThread(state);
+}
+bool Msm2SettingsHost::isMainThread() {
+    auto& module=*impl_->threads;
+    const msm2::scratch::MainThreadState state{module.nextIndex,module.mainIndex,CurrentThread(impl_->threads)};
+    return msm2::scratch::IsMainThread(state);
+}
 msm2::assets::InstalledImage& Msm2SettingsHost::image() {return impl_->installed;}
 Msm2Memory& Msm2SettingsHost::memory() {return impl_->backing;}
 Msm2Heap& Msm2SettingsHost::heap() {return impl_->dispatch;}

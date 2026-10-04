@@ -68,6 +68,13 @@ target_include_directories(msm2_component_registry_test PRIVATE ${PROJECT_SOURCE
 target_link_libraries(msm2_component_registry_test PRIVATE tse_msm2_component_registry)
 add_test(NAME msm2_component_registry_test COMMAND msm2_component_registry_test)
 
+add_library(tse_msm2_actor_scratch STATIC src/game/msm2_actor_scratch.cpp)
+target_link_libraries(tse_msm2_actor_scratch PUBLIC tse_msm2_component_registry)
+add_executable(msm2_actor_scratch_test tests/msm2_actor_scratch_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(msm2_actor_scratch_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(msm2_actor_scratch_test PRIVATE tse_msm2_actor_scratch)
+add_test(NAME msm2_actor_scratch_test COMMAND msm2_actor_scratch_test)
+
 set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
 set(TSE_SHADER_INCS)
@@ -493,7 +500,7 @@ target_link_libraries(tse_traffic_job_replay tse_traffic_boot tsrec)
 # Runs once at startup: -O1 keeps the compile of the 60 MB translation in minutes.
 target_compile_options(tse_boot PRIVATE -g -O1)
 add_executable(tse_game src/game/main.cpp src/game/game.cpp src/game/ped.cpp)
-target_link_libraries(tse_game tse_traversal tse_render tse_ambient tse_ambient_audio tse_boot tse_msm2_settings_host tse_msm2_actor_resources)
+target_link_libraries(tse_game tse_traversal tse_render tse_ambient tse_ambient_audio tse_boot tse_msm2_settings_host tse_msm2_actor_resources tse_msm2_actor_scratch)
 
 # The player's gamepad (SDL3) as the traversal's pad.
 find_package(SDL3 REQUIRED CONFIG)
@@ -505,7 +512,7 @@ add_executable(tse_live_pad_test tests/live_pad_test.cpp)
 target_link_libraries(tse_live_pad_test tse_live_pad tse_boot)
 add_test(NAME live_pad COMMAND tse_live_pad_test)
 add_executable(tse_play src/game/play.cpp src/game/game.cpp src/game/ped.cpp src/game/suit_menu.cpp)
-target_link_libraries(tse_play tse_live_pad tse_render tse_ambient tse_ambient_audio tse_boot tse_msm2_settings_host tse_msm2_actor_resources)
+target_link_libraries(tse_play tse_live_pad tse_render tse_ambient tse_ambient_audio tse_boot tse_msm2_settings_host tse_msm2_actor_resources tse_msm2_actor_scratch)
 target_include_directories(tse_play SYSTEM PRIVATE third_party)
 add_executable(tse_suit_menu_test tests/suit_menu_test.cpp src/game/suit_menu.cpp)
 target_link_libraries(tse_suit_menu_test tse_live_pad)

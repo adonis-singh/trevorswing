@@ -110,14 +110,14 @@ int main() {
         exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&Fatal));
         auto* nativeHeap=reinterpret_cast<msm2::settings::Heap*>(exe.at(0xc1b3870));
         reinterpret_cast<void*(MSABI*)(void*)>(exe.at(0x312bc80))(nativeHeap);
-        const std::array<uint32_t,4> descriptors{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88};
-        const std::array<uint32_t,4> constructors{0x2ff7490,0x2fdfe50,0x2fdb0c0,0x316aa90};
-        std::array<msm2::settings::Container*,4> containers;
+        const std::array<uint32_t,5> descriptors{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88,0x9ffc058};
+        const std::array<uint32_t,5> constructors{0x2ff7490,0x2fdfe50,0x2fdb0c0,0x316aa90,0x2fdae50};
+        std::array<msm2::settings::Container*,5> containers;
         for(size_t i=0;i<containers.size();++i) {
             containers[i]=reinterpret_cast<msm2::settings::Container*>(exe.at(descriptors[i]));
             reinterpret_cast<void*(MSABI*)(void*)>(exe.at(constructors[i]))(containers[i]->object);
         }
-        for(uint32_t rva:{0xa003090,0x9ffca60,0x9ffc910,0x9ffbdc0,0xa024ee0,0xa025c30,0xa025ae0})
+        for(uint32_t rva:{0xa003090,0x9ffca60,0x9ffc910,0x9ffbdc0,0xa024ee0,0xa025c30,0xa025ae0,0x9ffbc70,0x9ffbb20})
             reinterpret_cast<void(MSABI*)(void*,void*)>(exe.at(0x30bc4c0))(nullptr,exe.at(rva));
         for(auto* container:containers)
             reinterpret_cast<void(MSABI*)(msm2::settings::Container*)>(exe.at(0x3154750))(container);
@@ -159,6 +159,11 @@ int main() {
         Write(expectedMemory.b,Read<uint64_t>(actual.memory().b));
         comparison.Context(expectedMemory.b,actual.memory().b,0x30);
         comparison.Same("SystemMemory",expectedMemory.b,actual.memory().b,sizeof expectedMemory);
+        auto expectedEngine=Read<msm2::settings::EngineSettings>(containers[4]->object);
+        for(unsigned offset:{0x58u,0x68u,0x80u,0xc0u,0xf0u})
+            comparison.String(expectedEngine.b,actual.engine().b,offset,containers[4]->object);
+        comparison.Context(expectedEngine.b,actual.engine().b,0x110);
+        comparison.Same("Engine",expectedEngine.b,actual.engine().b,sizeof expectedEngine);
         Require(notices==actual.warningCount(),"full startup warning count differs");++comparison.checks;
         const std::array<const char*,7> fields{"DynamicHeapTemplate","DDLHeapTemplate","AssetHeapTemplate","PhysicsHeapTemplate",
             "ComponentHeapTemplate","SoundBanksHeapTemplate","SoundHeapTemplate"};
@@ -170,6 +175,7 @@ int main() {
             Require(expected==actual.budget(name),"actual configured budget differs");++comparison.checks;budgets+=expected!=0;
         }
         Require(actual.actorCapacity()>0 && actual.actorAssetCapacity()>0 && budgets,"actual Actor settings contain no usable capacities/budgets");
+        reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x2fdc620))(containers[4]->object);
         reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x316cab0))(containers[3]->object);
         for(unsigned i=0;i<7;++i)
             reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x316a080))(static_cast<uint8_t*>(containers[2]->object)+i*0x60);

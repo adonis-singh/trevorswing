@@ -22,7 +22,7 @@ struct Msm2SettingsServices {
 class Msm2Settings {
 public:
     // Borrowed image, heap dispatch and services outlive this owner. This is the
-    // four-container startup needed by Actor creation, not all engine settings.
+    // registered startup needed by Actor creation, not all engine settings.
     Msm2Settings(msm2::assets::InstalledImage&,Msm2Heap&,Msm2SettingsServices&);
     ~Msm2Settings();
     Msm2Settings(const Msm2Settings&)=delete;
@@ -32,6 +32,7 @@ public:
     const msm2::settings::AssetManagerSettings& assetManager() const;
     const msm2::settings::EngineAllocatorSettings& allocator() const;
     const msm2::settings::SystemMemorySettings& memory() const;
+    const msm2::settings::EngineSettings& engine() const; //Actual ScratchSize/stream settings container.
     int32_t actorCapacity() const;
     int32_t actorAssetCapacity() const;
     uint64_t budget(const char*) const;
