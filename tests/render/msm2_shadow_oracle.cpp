@@ -741,7 +741,8 @@ int main() {
         put(reinterpret_cast<void*>(image.va(0x9f167c0)),0,missingTable?uint64_t(0):reinterpret_cast<uint64_t>(subsets.data()));
         put(reinterpret_cast<void*>(image.va(0xc0b12ba)),0,uint8_t(force));
         put(reinterpret_cast<void*>(image.va(0xbd56460)),0,(uint64_t(rng())<<32)|rng());
-        const uint8_t active=uint8_t(n%8);put(reinterpret_cast<void*>(image.va(0xc0bcd40)),0,active);
+        // c0bc790 is the adjacent blend cache, not a fifth device pointer.
+        const uint8_t active=uint8_t(n%4);put(reinterpret_cast<void*>(image.va(0xc0bcd40)),0,active);
         put(reinterpret_cast<void*>(context),8*active,device);
         casterVertex=(uint64_t(rng())<<32)|rng();voxelGeometry=(uint64_t(rng())<<32)|rng();casterPixel=(uint64_t(rng())<<32)|rng();
         voxelBaseMapPixel=(uint64_t(rng())<<32)|rng();
