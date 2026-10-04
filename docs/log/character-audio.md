@@ -2369,3 +2369,32 @@ depth logs/core are retained alongside passing subscription-property-
 PASS77.27s,shared-subscription-removal.log;position7,353,593/0.
 Actual metadata creation, Actor, banks, thread, normal consumer and
 positioned Player PCM remain required; no captured-set/audible Game/Feel.
+
+
+### 2026-10-04 15:56 subscription value parent and three-level cache
+
+Complete4e18d10 property parent and4e1c380 cache teardown ported.
+The two original uint32-key24B query/erase copies4e1a010/4e1cfa0
+reuse checked4e1a0c0/4e1d010. Property free-index4/flag6/data8/count10
+and lower24B descriptor remain actual borrowed inputs. Destruction uses
+depth2, distinct from the earlier four-level property cache. Cached
+matching pointers/reverse bounds, live storage/count/key reloads and
+row/free-list/flag ordering are retained. Required4e18400 remains explicit.
+
+Original query/erase/cache/property/entry/outer roots100k/400001 new
+checks0 each native/portable:4754 finds/4768 erases/27693 lower calls/
+10712 free-list changes/109198 pool0/4400 pool16/38462 descriptor aliases/
+9785 storage relocations/140 signed-negative counts/2234 actual unregisters/
+3333 post-free counts. Whole parents, values, descriptors, cache, rows,
+reference slots, guards, result and ordered provider-state snapshots match.
+Only4e18400 and heap are controlled; original outer/entry/property/query/
+erase/cache/row/unregistration bodies remain intact. All prior14,448,396
+inputs/checks retain0; combined14,848,397/0. Same oracle, separate new
+fixture/PRNG. Compile first rejected missing derived registry override;
+fixture binding corrected before execution, no source/body/input exclusion.
+
+Passing subscription-value-{oracle,portable}.log and saved compile logs.
+Prior94861ec1a Linux/Windows+audio6/6PASS77.10s,
+shared-subscription-property.log;position7,353,593/0. Actual metadata,
+Actor, banks, thread, normal consumer and positioned Player PCM remain
+required; no recorded-set/audible Game/Feel claim.

@@ -1707,6 +1707,17 @@ corrections checked;failedlogs/core retained. Prior76638 audio6/6PASS77.27s.
 Logs subscription-property-*. ActualActor/thread/normalconsumer/positioned
 Player PCM remainopen;no captured-set/audible Game/Feel.
 
+## 2026-10-04 15:56 (character-audio) Native subscription value parent
+
+Complete4e18d10+4e1c380, identical32-bit query/erase reused. Same oracle:
+native/portable100k original query/erase/cache/property/entry/outer roots,
+400001 new checks0 each;27693 lower calls/2234 actual unregisters/
+3333 post-free counts. Original parent chain intact,4e18400+heap only
+controlled. Whole state/result/order0;combined14,848,397commands0.
+Logs scratch/character-audio/subscription-value-{oracle,portable}.log.
+Prior94861ec1a Linux/Windows+audio6/6PASS77.10s;position7,353,593/0.
+Required lower matching/Actor/thread/normalconsumer/positionedPCM remainopen.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

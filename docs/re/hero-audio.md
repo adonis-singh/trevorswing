@@ -808,3 +808,15 @@ counts. Wholeheap/result/order0,combined14,448,396commands0. Required
 new depth reuse corrected;failedlogs/core retained. Pre-shutdown passing
 outputs recovered after explicit resume. Prior76638d audio6/6PASS77.27s;
 Actor/thread/normalconsumer/positionedPCM remainopen.
+
+
+Subscription property4e18d10/value cache4e1c380 ported. Actual24B
+property free-index4/flag6,data8/count10; required lower4e18400 consumes
+24B descriptor tail. Three cache levels(depth2) reuse checked destruction;
+identical uint32-key queries/erases4e1a010/4e1cfa0 reuse4e1a0c0/4e1d010.
+Nativeportable100k query/erase/cache/property/entry/outer roots400001 new0
+each;27693 lower calls/2234 actual unregisters/3333 live post-free counts,
+wholeheap/result/order0. Original parent chain retained, only lower matcher
+and heap controlled. Combined14,848,397commands0;prior94861ec audio6/6
+PASS77.10s. Lower byte/context matching, metadata, Actor, thread,
+normal consumer and positioned PCM still required.
