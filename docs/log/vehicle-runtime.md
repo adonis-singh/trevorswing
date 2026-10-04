@@ -2130,3 +2130,5 @@ Lead's next confirming run is its actual fifth-container settings→Scratch→Ac
 placement. This removes an absent settings input, not a live Actor/boot/Feel gate.
 Desktop22c7 proof/docs6c0a remains delivered to Ambient; driving/task/seat WIP and
 all finished proofs remain preserved, with no extra query family or capture.
+
+22:31 consumer confirmation (lead6bf557): actual fifth Engine container → module TLS/main → normal Scratch → 29-class registry passes 4 shared checks/new97 comparisons0. Peter/Miles Game each1160 rows rc0/playing1160 and13 motion/state columns unchanged; actual loaded Actor/Place remains open. Returned narrow settings/source hunks to lead; no further driving query expansion or unchanged proof rerun.

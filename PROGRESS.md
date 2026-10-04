@@ -12,9 +12,11 @@ source58572 published8b66; source-matching sharedbf8b62fd8 Linux/Windows+4/4PASS
 Each nativeportable30k/210222 whole-state/heap/order/metadata/body checks0 +16
 whole91265B original/owned parses/6078 notices exact;65fields/11 original bodies
 retained. Actual Scratch sizes read through metadata, no selected budget/profile.
-Retained allocatorSource2 checks also0. Lead owns fifth runtime container/parser/
-backing and its next Actor placement run; no live Actor/Scratch/Feel claim. Logs
-engine-settings/shared/ctest.log and docs/log/vehicle-runtime.md. Desktop22c7
+Retained allocatorSource2 checks also0. Lead6bf557 then confirms actual Engine
+container→moduleTLS/main→normalScratch→29-class registry: shared4PASS1.13s/new97
+checks0; Peter/Miles1160rows each rc0/playing1160,13motion/state columns unchanged.
+Actual loaded Actor/Place and Feel remain open. Logs engine-settings/shared/ctest.log,
+lead actor-scratch/game/checks.log and docs/log/vehicle-runtime.md. Desktop22c7
 remains complete; no repeat tests or new driving query family.
 
 ## 2026-10-04 21:50 — vehicle-runtime native Desktop startup prerequisite
