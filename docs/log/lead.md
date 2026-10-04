@@ -1384,3 +1384,25 @@ Miles dev/miles_retained_graph_1004 passes8637checks/0 across all9populated
 counters,69frame/8phaseB calls and0desync. All16native packet sizes33 and clocks
 are readable;69count-sized point captures complete (counts0). No full-suite
 repeat/render/Feel claim. Evidence scratch/lead/run-boundaries/send-inputs.
+
+2026-10-04 05:30 — Native Settings initialization caller
+
+f7f5f9a5f ports whole31543f0 settings initializer plus actual307b620 NUL
+container-name hash. Initialized byte is set before HeapInitialize;allocation
+uses signed native container count,then head/table/count are read in native
+order. Table padding remains retained;container/profile Sort receives exact
+count,stride,and comparator role. Callback traversal retains its count while
+reloading the table and native metadata+100/custom or+d8/default callbacks.
+Heap initialization/allocation,exact sorting and metadata callbacks remain
+mandatory providers;no Scene-only table or final capacity is manufactured.
+
+Shared Linux/Windows+settings native/portable2/2PASS21.55s. Each20k retained
+lifetimes/2625 empty-or-negative callback lists,41805 custom+106041 default
+calls,14479 callback-mutated lifetimes,10,189,455 combined checks0. Oracle
+compares whole64KiB global/heap memory,table,profiles,nodes,metadata,objects
+and service order. Original307f6a0 sorting and3153fe0/ff0 comparators remain
+real;3080580 service boundary reconstructs its two native context records.
+Actual Scene metadata uses original2ff7500 defaults under the callback
+boundary. Actual heap/sort production providers,profile discovery/full
+statement/assignment/resource/component startup remain required in Game.
+Evidence scratch/lead/game-loop/settings-system and published LastTest.log.

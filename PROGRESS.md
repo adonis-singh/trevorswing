@@ -2299,3 +2299,10 @@ No constant offset; original X11-domain64-failure logs retained. X11 event time
 remains separate. Physical Win32 MSG conversion/posted producer still required;
 fullboot neverreturned. Evidence boot/{clock-domain,window-uptime}-published.log.
 2026-10-04 05:25 anim-blend: native sync endpoint DAT1 extent8e91252d2 Linux/WindowsPASS;2685 installed clips/343680 searches,whole graph query oracle5152221/0. Separate metadata extends1133Peter/1269Miles entries with other fields/classes/scalar prefixes exact. Frozen low_swings now finishes instead of index164/164 abort:Swing874/0,root106/0,instancePose91/0;239entity+6fall failures retained. FrozenRun14/global metadata unchanged;no wholegraph/Feel. sync-boundary/{query,repaired-low_swings}.log.
+
+2026-10-04 05:30 — lead: native Settings31543f0 initialization f7f5f9a5f
+Linux/Windows+nativeportable2/2PASS21.55s;each20k retained lifetimes/147846
+custom+default callbacks/14479 callback-mutated lists,combined10.189M
+whole-global/table/profile/object/service-order0. Native original sort and
+Scene defaults retained. Required heap/sort/metadata providers,profile grammar
+and Game actor/resource startup remain open. settings-system logs;no Feel claim.
