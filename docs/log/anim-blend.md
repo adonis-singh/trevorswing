@@ -1834,3 +1834,31 @@ Clean rebase6ff5d2227 Linux/all-targets+Windows plugin PASS; all5 assets/suits/b
 fur CTests PASS12.43s. Logs fur-reader/{reference.json,initial-gdb.log,shared-tests.log} and
 final/{headcheck,shared-tests}.log. Renderer owns native LoD/length/layer texture/default handles
 and actual mesh integration. No runtime fur draw, visual match, whole-set or Feel claim.
+
+
+2026-10-04 05:25 — Native sync endpoint read extent (8e91252d2).
+
+Harness froze/reproduced Run14 low_swings exit134 on d52d622; original logs remain in
+scratch/testset-verify/crash-debug/animgraph-low_swings. A changed-unit diagnostic against
+shared9a1b4ee690 identifies SyncSearch clip0d842f25,phase1,nonloop: scalar index164 versus
+metadata size164. Original28b9d7f computes the same first index; it does not clamp it.
+The installed clip's motion section has164 declared records/2752bytes, while native scalar
+164 is at asset offset26083 in101816 installed bytes (value0). Original search executes
+against the actual placed clip record. No copied last value or zero sentinel is invented.
+
+The extractor now keeps max(records,motionFrames+1,frames+loopFrame) actual signed scalar
+bytes, with a DAT1 source bound. TSAG0003 format is unchanged. Separate regenerated files
+in sync-boundary/graph extend1133Peter/1269Miles entries; all class bytes, lookup entries,
+other clip fields/events/groups and existing scalar prefixes are exact. Global metadata
+and immutable Run14 inputs were not changed during the check. ClipPhaseRecord/FindSyncTime
+expose the existing native arithmetic for an original-function oracle; graph semantics
+and index rules are unchanged.
+
+Shared8e91252d2 Linux/all-targets+Windows plugin PASS. graph_query_oracle checks2685 actual
+installed clips,343680 directional searches (85937 phase-one cases,152079 native hits),
+raw source bytes/whole phase records/hit/time, plus all existing graph suites:5152221
+checks/0 differences. Frozen low_swings recording replay with separately repaired metadata
+finishes rc1 rather than abort:Swing874/874,root106/106,instancePose91/91; entity639/878
+(239fail),fall59/65(6fail),other4055/4099 remain. No skipped calls, tolerance changes or
+whole-graph/Feel pass. Logs sync-boundary/{native.log,query.log,repaired-low_swings.log,
+metadata-diff.json}. Actual retainedPRE Peter/Miles inputs are the next reader task.
