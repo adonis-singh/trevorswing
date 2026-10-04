@@ -871,6 +871,36 @@ struct SourcePostCall {
   std::array<std::string,7> names;
   bool operator==(const SourcePostCall&) const=default;
 };
+std::array<uint8_t,12> sourceControlOriginal;
+bool sourceActionActive=false;
+struct SourceActionHeap {
+  std::array<uint8_t,0x50> lookup;
+  std::array<uint32_t,8> keys;
+  std::array<std::array<uint8_t,36>,8> rows;
+} sourceActionHeap;
+struct SourceActionEnv : msm2::audio::SourceActionEnv {
+  uint8_t* manager=nullptr;
+  AudioCommandState* commands=nullptr;
+  msm2::audio::SourceActionContext* context=nullptr;
+  uint32_t mutation=0;
+  bool native=false;
+  std::vector<SourcePostCall> calls;
+  std::vector<std::array<uint64_t,2>> trace;
+  void Diagnostic(const msm2::audio::SourceActionDiagnostic& info) override {
+    trace.push_back({3,info.line});
+    SourcePostCall call{{info.line,info.value,Hash({reinterpret_cast<const uint8_t*>(&sourcePostHeap),sizeof sourcePostHeap}),
+      Hash({manager,0x398}),Hash({reinterpret_cast<const uint8_t*>(&sourceActionHeap),sizeof sourceActionHeap}),
+      uint64_t(context->eventLookup),context->externalEvent,commands->ready},{}};
+    call.names[0]=info.context?info.context:"<null>";call.names[1]=info.operation?info.operation:"<null>";
+    call.names[2]=info.eventName?info.eventName:"<null>";calls.push_back(std::move(call));
+    if(info.line==0) {
+      if(mutation&1)commands->ready^=1;
+      if(mutation&2)ts::Oracle::get().exe.ref<uint32_t>(0x9f6aae8)^=0x18437u;
+      if(mutation&4)Store(sourcePostHeap.instances[1].bytes.data(),0xc,uint32_t(0x87514u));
+      if(native)ts::Oracle::get().exe.ref<uint8_t>(0xc2e9c5c)=commands->ready;
+    }
+  }
+} sourceActionEnv;
 struct SourcePostEnv : msm2::audio::SourcePostEnv,msm2::audio::SourceInstanceEnv {
   uint8_t* manager=nullptr;
   msm2::audio::SourcePostContext* runtime=nullptr;
@@ -1073,6 +1103,13 @@ MSABI void SourceWarning(const char*,uint32_t line,const char* format,...) {
   using namespace msm2::audio;
   __builtin_ms_va_list args;__builtin_ms_va_start(args,format);
   const char* context=__builtin_va_arg(args,const char*);
+  if(sourceActionActive) {
+    const char* operation=__builtin_va_arg(args,const char*);
+    const char* name=nullptr;
+    if(line!=0x37a)name=__builtin_va_arg(args,const char*);
+    const uint32_t value=__builtin_va_arg(args,uint32_t);
+    __builtin_ms_va_end(args);sourceActionEnv.Diagnostic({line,context,operation,name,value});return;
+  }
   if(line==0x34b||line==0x364) {
     const uint32_t maximum=__builtin_va_arg(args,uint32_t);const char* source=__builtin_va_arg(args,const char*);
     sourcePostEnv.AllocationFailed(line,context,maximum,source);__builtin_ms_va_end(args);return;
@@ -1102,6 +1139,12 @@ MSABI void SourceWarning(const char*,uint32_t line,const char* format,...) {
 MSABI void SourceNotice(const char* format,...) {
   using namespace msm2::audio;
   __builtin_ms_va_list args;__builtin_ms_va_start(args,format);
+  if(sourceActionActive) {
+    const char* context=__builtin_va_arg(args,const char*);
+    const char* operation=__builtin_va_arg(args,const char*);
+    const char* name=__builtin_va_arg(args,const char*);
+    __builtin_ms_va_end(args);sourceActionEnv.Diagnostic({0,context,operation,name,0});return;
+  }
   SourcePostDiagnostic info{SourcePostNotice::Posting,0,nullptr,nullptr};
   if(std::strstr(format,"pause frame")) {info.kind=SourcePostNotice::Pause;info.context=sourcePostEnv.caller;info.eventName=__builtin_va_arg(args,const char*);}
   else {
@@ -1338,6 +1381,123 @@ size_t SourcePosts(ts::Oracle& o,size_t& totalChecks) {
   totalChecks+=checks+consumerChecks+delayedChecks;return bad;
 }
 
+size_t SourceActions(ts::Oracle& o,size_t& totalChecks) {
+  using namespace msm2::audio;
+  //Restore the unchanged source-control parent; instance search/external query/roundf/action writer stay original.
+  o.exe.ref<std::array<uint8_t,12>>(0x2d50640)=sourceControlOriginal;
+  o.exe.set_import("api-ms-win-crt-math-l1-1-0.dll!roundf",o.crt<const void*>("roundf"));
+  const auto control=o.fn<MSABI bool (*)(uint32_t,uint32_t,const char*,const char*,uint32_t,float,uint16_t)>(0x2d50640);
+  const auto find=o.fn<MSABI SourceInstanceRecord* (*)(uint8_t*,const SourceRecord*,uint16_t)>(0x2d4d980);
+  auto* nativeManager=reinterpret_cast<uint8_t*>(o.exe.base+0xc0de040);
+  auto& base=o.exe.ref<const SourceRecord*>(0xc0de078);
+  auto& registry=o.exe.ref<uint8_t*>(0xc2e9cc8);auto& counter=o.exe.ref<uint32_t>(0xc2e9c58);
+  auto& manager=o.exe.ref<const void*>(0xc2e9cd8);auto& lookup=o.exe.ref<const std::byte*>(0x9f740e8);
+  auto& externalEvent=o.exe.ref<uint32_t>(0x9f6aae8);
+  const auto* names=reinterpret_cast<const char* const*>(o.exe.base+0x9f73fa0);
+  const char* eventNames[]={"Peter effort","Miles effort","",nullptr};
+  constexpr uint16_t targets[]={1,3,7,5,0xffff};
+  constexpr uint32_t rawTimes[]={0,1,0x80000000,0x3f800000,0xbf800000,0x3a03126f,0xba03126f,
+    0x3ac49ba6,0xbac49ba6,0x7f7fffff,0x7f800000,0xff800000,0x7fc163a1,0x7fa263b1};
+  constexpr int rounding[]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
+  std::mt19937 rng(0x2d50640);size_t checks=0,bad=0,writes=0,missingNames=0,missingSources=0,
+    missingInstances=0,failures=0,external=0,specific=0,empty=0,lookupGates=0,aliases=0;
+  const auto check=[&](bool good,unsigned n,const char* what) {++checks;if(!good&&bad++<12)std::printf("source-action case%u %s differs\n",n,what);};
+  const uint32_t csr=simd::getcsr();sourceActionActive=true;sourcePostTrace=&sourceActionEnv.trace;
+  for(unsigned n=0;n<120000;++n) {
+    simd::setcsr(n&1?0x9fc0:0x1f80);std::fesetround(rounding[(n/2)%4]);
+    auto* heap=reinterpret_cast<uint8_t*>(&sourcePostHeap);for(size_t i=0;i<sizeof sourcePostHeap;++i)heap[i]=uint8_t(rng());
+    for(auto& b:sourceActionHeap.lookup)b=uint8_t(rng());for(auto& row:sourceActionHeap.rows)for(auto& b:row)b=uint8_t(rng());
+    std::memset(nativeManager,0,0x398);
+    for(size_t i=0;i<4;++i) {
+      sourcePostHeap.slots[i].source=&sourcePostHeap.sources[i];sourcePostHeap.slots[i].generation=uint16_t(i+1);
+      Store(sourcePostHeap.sources[i].bytes.data(),0x6c,uint16_t(0xffff));
+    }
+    Store(nativeManager,0x34,uint32_t(4));Store(nativeManager,0x38,sourcePostHeap.sources.data());
+    Store(nativeManager,0x40,sourcePostHeap.slots.data());Store(nativeManager,0x340,uint32_t(16));
+    Store(nativeManager,0x348,sourcePostHeap.instances.data());
+    Store(sourcePostHeap.sources[1].bytes.data(),0x6c,uint16_t(n%13?3:0xffff));
+    Store(sourcePostHeap.instances[3].bytes.data(),0x1e,uint16_t(1));
+    Store(sourcePostHeap.instances[1].bytes.data(),0x1e,uint16_t(7));
+    Store(sourcePostHeap.instances[7].bytes.data(),0x1e,uint16_t(0xffff));
+    uint16_t instance=targets[rng()%std::size(targets)];
+    if(n%29==0) {Store(sourcePostHeap.sources[1].bytes.data(),0x6c,uint16_t(17));instance=17;}
+    SourceInstanceContext instances{SourceInstanceManager(nativeManager,0x398),base};
+    const auto* query=n%17?&sourcePostHeap.sources[1]:nullptr;
+    check(find(nativeManager,query,instance)==FindSourceInstance(instances,query,instance),n,"unchanged native bounded instance-chain query");
+    const uint32_t event=rng()%11,type=n%3;
+    const char* name=eventNames[n%4],*caller=eventNames[(n+1)%3];
+    const float time=std::bit_cast<float>(n%2?rawTimes[rng()%std::size(rawTimes)]:uint32_t(rng()));
+    const uint32_t handle=n%19==0?0x8001:n%23==0?0x30001:0x20001;
+    for(size_t i=0;i<8;++i)sourceActionHeap.keys[i]=uint32_t(n%5?i+1:i/2+1);
+    Store(sourceActionHeap.lookup.data(),0,uint8_t(n%7?4:3));
+    Store(sourceActionHeap.lookup.data(),0x30,sourceActionHeap.keys.data());
+    Store(sourceActionHeap.lookup.data(),0x40,sourceActionHeap.rows.data());Store(sourceActionHeap.lookup.data(),0x48,uint32_t(n%9));
+    lookup=n%11?reinterpret_cast<const std::byte*>(sourceActionHeap.lookup.data()):nullptr;externalEvent=uint32_t(1+rng()%8);
+    for(auto& b:env.record)b=uint8_t(rng());for(auto& queue:env.queues)for(auto& b:queue)b=uint8_t(rng());
+    for(auto& row:eventPostHeap.nodes)for(auto& b:row)b=uint8_t(rng());eventPostHeap.buckets[0].fill(nullptr);
+    for(size_t i=8;i-->0;) {
+      auto* row=eventPostHeap.nodes[i].data();const uint32_t id=uint32_t(i+1);
+      Store(row,8,eventPostHeap.buckets[0][id%4]);Store(row,0x10,id);Store(row,0x14,uint32_t(rng()%5));eventPostHeap.buckets[0][id%4]=row;
+    }
+    eventPostHeap.registries[0].fill(0);eventPostHeap.registries[1].fill(0);
+    Store(eventPostHeap.registries[0].data(),0x148,eventPostHeap.buckets[0].data());Store(eventPostHeap.registries[0].data(),0x150,uint32_t(4));
+    Store(eventPostHeap.registries[0].data(),0x108,n%3==0?uint32_t(-1):0u);Store(eventPostHeap.registries[0].data(),0x138,int32_t(1));
+    Store(eventPostHeap.registries[0].data(),0x140,eventPostHeap.registries[0].data()+0x158);
+    AudioCommandState state{uint8_t(n%5?1:0),env.queues[0].data(),reinterpret_cast<int32_t*>(env.queues[0].data()+0xb4)};
+    registry=eventPostHeap.registries[0].data();counter=rng();manager=eventPostHeap.registries[0].data();
+    AudioEventPostContext audio{registry,counter,manager,state};eventPostEnv.context=&audio;eventPostEnv.node=eventPostHeap.nodes[0].data();
+    eventPostEnv.mutation=rng()%8;eventPostEnv.retryLock=n%7==0;env.state=&state;env.alias=n%13==0;env.replace=n%7==0;
+    SourcePool pool{sourcePostHeap.sources,sourcePostHeap.slots,nullptr,4,{},0,0,{}};
+    SourceActionContext context{pool,instances,lookup,externalEvent,{names,3},registry,state};
+    sourceActionEnv.context=&context;sourceActionEnv.commands=&state;sourceActionEnv.manager=nativeManager;sourceActionEnv.mutation=rng()%8;
+    const auto before=sourcePostHeap;std::array<uint8_t,0x398> beforeManager;std::memcpy(beforeManager.data(),nativeManager,beforeManager.size());
+    const auto beforeAction=sourceActionHeap;const auto beforeEvent=eventPostHeap;const auto beforeRecord=env.record;const auto beforeQueues=env.queues;
+    const auto beforeState=state;const auto beforeExternal=externalEvent;const auto beforeLookup=lookup;const auto beforeCounter=counter;
+    const auto reset=[&](bool native) {
+      sourceActionEnv.native=eventPostEnv.native=env.native=native;sourceActionEnv.calls.clear();sourceActionEnv.trace.clear();
+      eventPostEnv.calls.clear();eventPostEnv.badBoundary=0;eventPostEnv.enters=0;env.calls.clear();
+      o.exe.ref<uint8_t>(0xc2e9c5c)=state.ready;o.exe.ref<const void*>(0xc2e9cf8)=state.queue;
+    };
+    reset(true);const bool expected=control(handle,event,name,caller,type,time,instance);
+    const auto after=sourcePostHeap;std::array<uint8_t,0x398> afterManager;std::memcpy(afterManager.data(),nativeManager,afterManager.size());
+    const auto afterAction=sourceActionHeap;const auto afterEvent=eventPostHeap;const auto afterRecord=env.record;const auto afterQueues=env.queues;
+    const auto afterState=state;const auto afterRegistry=registry;const auto afterManagerPointer=manager;const auto afterCounter=counter;
+    const auto afterExternal=externalEvent;const auto afterLookup=lookup;const auto calls=sourceActionEnv.calls;const auto eventCalls=eventPostEnv.calls;
+    const auto queueCalls=env.calls;const auto trace=sourceActionEnv.trace;const auto nativeBad=eventPostEnv.badBoundary;
+    sourcePostHeap=before;std::memcpy(nativeManager,beforeManager.data(),beforeManager.size());sourceActionHeap=beforeAction;
+    eventPostHeap=beforeEvent;env.record=beforeRecord;env.queues=beforeQueues;state=beforeState;externalEvent=beforeExternal;lookup=beforeLookup;counter=beforeCounter;
+    registry=eventPostHeap.registries[0].data();manager=eventPostHeap.registries[0].data();
+    reset(false);const bool actual=ControlSourceEvent(handle,event,name,caller,type,time,instance,context,sourceActionEnv,eventPostEnv);
+    if(bad<3&&env.record!=afterRecord) {
+      std::printf("  action duration=%08x rounding=%u FTZ=%u instance=%u\n",std::bit_cast<uint32_t>(time),(n/2)%4,n&1,instance);
+      for(size_t i=0;i<env.record.size();++i)if(env.record[i]!=afterRecord[i])
+        std::printf("  action record+%zx native%02x port%02x\n",i,afterRecord[i],env.record[i]);
+    }
+    check(expected==actual,n,"source control boolean status");
+    check(std::memcmp(&sourcePostHeap,&after,sizeof after)==0&&std::memcmp(nativeManager,afterManager.data(),afterManager.size())==0&&
+      std::memcmp(&sourceActionHeap,&afterAction,sizeof afterAction)==0&&std::memcmp(&eventPostHeap,&afterEvent,sizeof afterEvent)==0&&
+      env.record==afterRecord&&env.queues==afterQueues,n,"whole source/instance/metadata/registry/command guards and raw milliseconds");
+    check(state.ready==afterState.ready&&state.queue==afterState.queue&&state.pendingWrites==afterState.pendingWrites&&registry==afterRegistry&&
+      manager==afterManagerPointer&&counter==afterCounter&&externalEvent==afterExternal&&lookup==afterLookup,n,"actual live globals/counter/queue references");
+    check(calls==sourceActionEnv.calls&&eventCalls==eventPostEnv.calls&&queueCalls==env.calls&&trace==sourceActionEnv.trace&&
+      nativeBad==0&&eventPostEnv.badBoundary==0,n,"ordered diagnostics/locks/reservation snapshots and arguments");
+    writes+=!queueCalls.empty();missingInstances+=calls.empty();empty+=name&&!*name;lookupGates+=!beforeLookup||beforeAction.lookup[0]!=4;
+    aliases+=!queueCalls.empty()&&env.alias;
+    for(const auto& call:calls) {missingNames+=call.data[0]==0x37a;missingSources+=call.data[0]==0x385;failures+=call.data[0]==0x3b2;}
+    if(!queueCalls.empty()) {
+      const uint8_t* record=env.reserved;
+      external+=Load<uint32_t>(record,0x14)!=event;specific+=Load<uint32_t>(record,0x24)!=0;
+    }
+  }
+  std::fesetround(FE_TONEAREST);simd::setcsr(csr);sourceActionActive=false;sourcePostTrace=nullptr;
+  o.exe.patch_jump(0x2d50640,(const void*)&SourcePause);
+  check(writes>10000&&missingNames==30000&&missingSources>5000&&missingInstances>5000&&failures>5000&&
+    external>5000&&specific>3000&&empty==30000&&lookupGates>10000&&aliases>500,0,"pause/resume/stop/external/specific/missing/raw-time branch coverage");
+  std::printf("source-action:120000 entries/%zu writes/%zu nullnames/%zu invalidsources/%zu missinginstances/%zu Wwisefails/%zu externalevents/%zu specificplaying/%zu empty/%zu lookupgates/%zu recordaliases/%zu added checks/%zu mismatches\n",
+    writes,missingNames,missingSources,missingInstances,failures,external,specific,empty,lookupGates,aliases,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
 struct CallbackHeap {
   std::array<uint64_t,1024> bitmap;
   msm2::audio::SourceInstanceRecord instance;
@@ -1415,6 +1575,7 @@ size_t InstanceCallbacks(ts::Oracle& o,size_t& totalChecks) {
 }
 int main() {
   auto& o=ts::Oracle::get();env.oracle=&o;
+  sourceControlOriginal=o.exe.ref<std::array<uint8_t,12>>(0x2d50640);
   const auto originalReserve=o.exe.ref<std::array<uint8_t,16>>(0x4d85e40);
   const auto originalWait=o.exe.ref<std::array<uint8_t,16>>(0x4d7ed90);
   const auto originalDrain=o.exe.ref<std::array<uint8_t,16>>(0x4d85670);
@@ -2138,6 +2299,7 @@ int main() {
   bad+=EventPosts(o,checks);
   bad+=SourceMessages(o,checks);
   bad+=SourcePosts(o,checks);
+  bad+=SourceActions(o,checks);
   bad+=InstanceCallbacks(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;

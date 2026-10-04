@@ -551,3 +551,15 @@ mandatory. Native+portable200k/600001 whole state/order checks0 each,90470writes
 59530missing/50000unready/7033aliases; priorPost/outer unchanged,combinedcommands
 10718383/0. SourcePause2d50640 enclosing backend next; no normalconsumer/Actor/
 thread/positioned PCM claim. Delayedconsumerd34fec1b8 shared4/4PASS28.99s.
+
+
+Complete source controls2d50640 now use actual SourceRecord address, retained
+instance playing token and authored external-event22bit1; native null/blank/
+missing gates, action1/2/0, curve4 and original Wine roundf milliseconds retained.
+FindSourceInstance2d4d980 shares existing manager/rows; no fake playing IDs.
+Native+portable120k controls+queries/600001 new whole-state/order checks0 each,
+26201writes/13662external/16199specificplaying/772aliases,commands11318384/0.
+First811 host-round differences preserved; private complete Wine6e2f0 sequence
+fixes them across raw/FTZ/all4 caller modes. Actual playing registry registration
+4d730f0/4d73130 next; Actor/thread/normalconsumer/positionedPCM stillrequired.
+Actionwriter b022 sharedaudio4/4PASS30.11s; controlled-native proof only.

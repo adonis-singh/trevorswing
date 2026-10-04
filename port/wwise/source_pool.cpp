@@ -158,6 +158,18 @@ void ClearActiveBuffer(const void* manager,int32_t index) {
   std::memcpy(Get<uint8_t*>(manager,0x330)+intptr_t(index)*0x108,zero.data(),zero.size());
 }
 }
+SourceInstanceRecord* FindSourceInstance(SourceInstanceContext& context,const SourceRecord* source,uint16_t target) {
+  if(!source)return nullptr;
+  const auto* manager=context.manager.data();
+  uint16_t index=Get<uint16_t>(source->bytes.data(),0x6c);
+  while(index!=0xffff) {
+    const bool valid=index<Get<uint32_t>(manager,0x340);
+    if(index==target)return valid?Instance(manager,index):nullptr;
+    if(!valid)throw std::invalid_argument("source instance chain is outside native storage");
+    index=Get<uint16_t>(Instance(manager,index)->bytes.data(),0x1e);
+  }
+  return nullptr;
+}
 SourceInstanceRecord* AcquireSourceInstance(SourceInstanceContext& context,SourceRecord& source,uint32_t flags,
                                           const char* caller,SourceInstanceEnv& env) {
   auto* manager=context.manager.data();auto* p=source.bytes.data();

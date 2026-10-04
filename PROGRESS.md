@@ -1523,6 +1523,11 @@ sharedcommand result follows.
   enclosing backend next; actual Actor/registry/thread/normalconsumer/positioned
   PCM remain open. No rendered or audible acceptance.
 
+## 2026-10-04 08:03 (character-audio) Native source event controls
+
+- Complete source pause/resume/stop2d50640 +instance search2d4d980 reuse actual pools, metadata, playing token and checked action writer. Native+portable120k controls+queries/600001 new whole-state/order checks0 each:26201writes/13662external/16199specificplaying/772aliases;previous commands retained,11318384/0 total. Original parents/roundf/queries/writer unpatched; required backend services controlled. Logs data/scratch/character-audio/source-control-{oracle,portable}.log.
+- Native duration conversion preserved across raw/FTZ/all4 caller rounding modes. Initial811 host-round failures retained; complete private Wine roundf6e2f0 sequence fixes them without fixture restriction or FPU mode override. Native actionwriter b0220855a shared Linux/Windows+audio4/4PASS30.11s. Playing registration next;actual Actor/banks/registry/thread/normalconsumer/positionedPCM remain open. No recorded-set/Feel acceptance or audible runtime claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

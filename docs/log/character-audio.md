@@ -1617,3 +1617,40 @@ actual Actor/banks/playingregistry/thread/normalconsumer/positionedPCM remainope
 Delayedconsumerd34fec1b8 shared sound/source/release/command4/4PASS28.99s,
 Linux/Windows;2127 retained two-step lifetimes/8508 composed0,10118382commands0.
 No rendered/audio session or captured-set/Feel acceptance claim.
+
+## 2026-10-04 08:03 — Native source pause, resume and stop
+
+ControlSourceEvent ports complete2d50640 through actual SourcePool, instance
+manager, loaded event metadata9f740e8, external event9f6aae8, operation table
+9f73fa0, event registry and command state. Type0/1/2 maps pause/resume/stop to
+action1/2/0. Nullname37a and invalid source385 diagnose; blank name remains
+valid. Complete FindSourceInstance2d4d980 walks source6c/instance1e and returns
+null on a matched out-of-capacity index; a malformed unmatched chain is an
+explicit invalid binding instead of native NULL dereference. External query
+2d543b0 uses canonical FindEventKey and authored36B row22bit1. External events
+use global event+playing0; specific instances retain actual playing+c and their
+external flag. Log then checked QueueAudioEventAction with source ADDRESS key,
+curve4 and cached native fields; Wwise non1 diagnoses3b2. No fabricated identity.
+
+Native millisecond conversion is SIMD seconds*1000, installed Wine roundf6e2f0
+and CVTTSS2SI. First stdround port differed811 full-body cases; scratch1M raw
+probe found9693 converted-integer differences under caller rounding, including
+large integer floats. Replaced only the private audio round helper with the
+complete installed 2^23 add/sub sequence, comparison order and sign behavior.
+No commonmath edits, FPU mode override or fixture restriction. Failure preserved
+in source-control-host-round-failed.log, microprobe in roundf-probe.log and
+complete original helper in wine-roundf.asm.
+
+Same command oracle adds120k unchanged original source-control callers plus
+120k native instance queries, all raw float/4 caller-rounding/FTZ modes, null/
+blank/invalid/missing/duplicate metadata/external/specific-token cases and
+logging/reservation mutations. Native+portable600001 added whole source/
+instance/lookup/registry/queue/state/guards/order checks0 each:26201writes,
+30000nullnames,8443invalidsources,19256missinginstances,36100Wwisefails,
+13662externalevents,16199specificplaying,26494lookupgates,772recordaliases.
+Original parent+instance search+external query+Wine roundf+action writer remain
+unpatched; allocator/reservation/platform/logging boundaries controlled. All
+previous proofs retained,combinedcommands11318384/0 perbuild. Logs source-control-
+{oracle,portable}.log. No new fixture/CMake. Event action writer b0220855a shared
+audio4/4PASS30.11s,Linux/Windows. Native playing-token registration4d730f0/4d73130
+next; actual Actor/banks/registry/thread/normalconsumer/positioned PCM remainopen.

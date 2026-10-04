@@ -159,6 +159,23 @@ void PostSourceEvent(SourceEventResult&,uint32_t source,const std::byte* bank,ui
                      const char* eventName,const char* context,uint64_t callback,uint64_t user,
                      uint16_t instance,uint32_t flags,SourcePostContext&,SourcePostEnv&,
                      SourceInstanceEnv&,wwise::AudioEventPostEnv&,wwise::ExternalAudioCookieEnv&);
+struct SourceActionContext {
+  SourcePool& sources;SourceInstanceContext& instances;
+  const std::byte*& eventLookup;const uint32_t& externalEvent; //actual9f740e8/9f6aae8
+  std::span<const char* const> operationNames; //actual9f73fa0, Pausing/Resuming/Stopping
+  uint8_t*& eventRegistry;wwise::AudioCommandState& commands;
+};
+struct SourceActionDiagnostic {
+  uint32_t line;const char* context;const char* operation;const char* eventName;
+  uint32_t value; //event at37a, source handle at385, Wwise status at3b2; line0 is notice
+};
+struct SourceActionEnv {
+  virtual void Diagnostic(const SourceActionDiagnostic&) = 0; //actual2d2d430/2d2f1a0
+};
+//Complete2d50640: type0 pauses/type1 resumes/type2 stops; actual instance token/source address/registry required.
+bool ControlSourceEvent(uint32_t source,uint32_t event,const char* eventName,const char* context,
+                        uint32_t type,float seconds,uint16_t instance,SourceActionContext&,
+                        SourceActionEnv&,wwise::AudioEventRegistryEnv&);
 struct SourceInstanceCallbackContext { uint64_t*& callbackMask; }; //actual9f6a608,high-bit-first
 struct SourceInstanceCallbackEnv {
   virtual uint16_t EncodeDuration(float) = 0; //canonical3079ae0 RNE half conversion, existing webmesh helper

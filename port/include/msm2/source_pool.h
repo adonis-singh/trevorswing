@@ -80,6 +80,7 @@ struct SourceInstanceEnv {
 SourceInstanceRecord* AcquireSourceInstance(SourceInstanceContext&,SourceRecord&,uint32_t flags,
                                           const char* context,SourceInstanceEnv&);
 void ReleaseSourceInstance(SourceInstanceContext&,uint32_t index,SourceInstanceEnv&);
+SourceInstanceRecord* FindSourceInstance(SourceInstanceContext&,const SourceRecord*,uint16_t index); //complete2d4d980
 void SetSourceRadius(SourceInstanceManager,SourceRecord&,float radius,SourceInstanceEnv&); //2d4f8c0
 
 struct SourceActorTransform { std::array<float,16> matrix; bool normalized; }; //actual root matrix,+5f flag

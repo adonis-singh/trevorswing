@@ -16,6 +16,55 @@ template<class T> T EventValue(const void* p,size_t at) {
 template<class T> void EventValue(void* p,size_t at,T value) {
   std::memcpy(static_cast<std::byte*>(p)+at,&value,sizeof value);
 }
+float SourceFadeRound(float input) {
+  //Installed Wine ucrtbase roundf6e2f0: its 2^23 add/sub sequence preserves caller rounding behavior.
+  const uint32_t bits=std::bit_cast<uint32_t>(input),exponent=(bits>>23)&0xff;
+  if(exponent>149)return input;
+  const float magnitude=std::bit_cast<float>(bits&0x7fffffff);
+  const float added=simd::add_ss(magnitude,8388608.f);
+  if(exponent<=125)return simd::mul_ss(0.f,input);
+  const float delta=simd::sub_ss(simd::sub_ss(added,8388608.f),magnitude);
+  const auto greater=simd::comi_ss(simd::set_ss(delta),simd::set_ss(.5f));
+  float result=simd::add_ss(magnitude,delta);
+  if(!greater.cf&&!greater.zf)result=simd::sub_ss(result,1.f);
+  else if(!simd::comi_ss(simd::set_ss(-.5f),simd::set_ss(delta)).cf)result=simd::add_ss(result,1.f);
+  return std::bit_cast<float>(std::bit_cast<uint32_t>(result)^(bits&0x80000000));
+}
+}
+bool ControlSourceEvent(uint32_t handle,uint32_t event,const char* name,const char* caller,uint32_t type,
+                        float seconds,uint16_t instance,SourceActionContext& context,SourceActionEnv& env,
+                        wwise::AudioEventRegistryEnv& audio) {
+  if(type>=context.operationNames.size())throw std::invalid_argument("unbound native source operation name");
+  const char* operation=context.operationNames[type];
+  if(!name) {env.Diagnostic({0x37a,caller,operation,nullptr,event});return false;}
+  auto* source=FindPoolSource(context.sources,handle);
+  if(!source) {env.Diagnostic({0x385,caller,operation,name,handle});return false;}
+  const uint32_t action=type==0?1:type==1?2:0;
+  const float rounded=SourceFadeRound(simd::mul_ss(seconds,1000.f));
+  const uint32_t milliseconds=uint32_t(simd::cvttss_si32(simd::set_ss(rounded)));
+  uint32_t playing=0;
+  const auto* lookup=context.eventLookup;
+  bool external=false;
+  if(lookup&&EventValue<uint8_t>(lookup,0)==4) {
+    const uint32_t count=EventValue<uint32_t>(lookup,0x48);
+    const auto* keys=EventValue<const uint8_t*>(lookup,0x30);
+    const int64_t index=FindEventKey(keys,count,4,event); //complete2d543b0 uses canonical308def0 search
+    if(index!=-1)external=(EventValue<uint8_t>(EventValue<const std::byte*>(lookup,0x40),size_t(index)*36+0x22)&1)!=0;
+  }
+  if(external)event=context.externalEvent;
+  else if(instance!=0xffff) {
+    auto* row=FindSourceInstance(context.instances,source,instance);
+    if(!row)return false;
+    const auto* p=row->bytes.data();
+    const bool instanceExternal=(EventValue<uint8_t>(p,0x10)&4)!=0;
+    playing=EventValue<uint32_t>(p,0xc);
+    if(instanceExternal)event=context.externalEvent;
+  }
+  env.Diagnostic({0,caller,operation,name,0});
+  const uint32_t status=wwise::QueueAudioEventAction(context.eventRegistry,context.commands,event,action,
+    reinterpret_cast<uint64_t>(source),milliseconds,4,playing,audio);
+  if(status!=1)env.Diagnostic({0x3b2,caller,operation,name,status});
+  return status==1;
 }
 void InitializeFootstepAudioFields(FootstepEventRecord event) {
   auto* p=event.data();
