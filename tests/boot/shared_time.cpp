@@ -124,6 +124,9 @@ int main(int argc,char** argv)try {
     std::mt19937_64 random(0x2af4058370);
     unsigned checks=0,retained=0,noPage=0,raw=0,ordinary=0,fallback=0,timezone=0,daylight=0,writeCount=0;
     SharedTimeState state;
+    std::memcpy(before.data(),elf.memory,elf.extent);fields.write(before.data(),state);
+    if(std::memcmp(before.data(),elf.memory,elf.extent))throw std::runtime_error("native cold shared-clock sentinels differ");
+    ++checks;
     for(unsigned trial=0;trial<20000;++trial) {
         if(trial%4==0) {
             state.currentTime=std::bit_cast<int64_t>(random());state.monotonicTime=std::bit_cast<int64_t>(random());

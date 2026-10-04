@@ -9,8 +9,8 @@ namespace tse::boot {
 struct ClockSample {int64_t seconds,subseconds;};
 struct SharedTimeState {
     int64_t currentTime=0,monotonicTime=0,serverStartTime=0;
-    int64_t lastTimezoneUpdate=0,adjustedTimezoneBias=0,lastTimezoneBias=0;
-    int32_t currentYear=0;
+    int64_t lastTimezoneUpdate=0,adjustedTimezoneBias=0,lastTimezoneBias=65535;
+    int32_t currentYear=-1; // Native .data b76f8/b7700 sentinels; other fields are .bss zero.
 };
 class SharedTimeServices {
 public:
