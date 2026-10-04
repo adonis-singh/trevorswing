@@ -724,13 +724,17 @@ bool EraseAudioSubscriptionEntry(std::span<uint8_t,16> entries,uint64_t key) {
   Put(entries,8,Get<uint32_t>(entries.data(),8)-1u);return true;
 }
 namespace {
-void ReturnSubscriptionRow(uint8_t* owner,size_t indexOffset,size_t flagOffset,std::span<uint8_t,48> deferred,
+void ReturnSubscriptionRowIndex(uint16_t index,std::span<uint8_t,48> deferred,
     const void* vtable,AudioSubscriptionLifetimeEnv& env) {
-  const uint16_t index=Get<uint16_t>(owner,indexOffset);
   auto* row=SubscriptionAt(Get<uint8_t*>(deferred.data(),0),index,40);
   ResetAudioSubscriptionRow(std::span<uint8_t,40>(row,40),vtable,env);
   Put(std::span<uint8_t,40>(row,40),0x20,Get<uint16_t>(deferred.data(),0x10));
-  Put(deferred,0x10,index);owner[flagOffset]=0;
+  Put(deferred,0x10,index);
+}
+void ReturnSubscriptionRow(uint8_t* owner,size_t indexOffset,size_t flagOffset,std::span<uint8_t,48> deferred,
+    const void* vtable,AudioSubscriptionLifetimeEnv& env) {
+  const uint16_t index=Get<uint16_t>(owner,indexOffset);
+  ReturnSubscriptionRowIndex(index,deferred,vtable,env);owner[flagOffset]=0;
 }
 }
 bool RemoveAudioSubscriptions(std::span<uint8_t,24> active,std::span<uint8_t,48> deferred,
@@ -855,6 +859,134 @@ bool RemoveAudioSubscriptionProperty(std::span<uint8_t,24> property,std::span<ui
     ReturnSubscriptionRow(property.data(),4,6,deferred,vtable,env);
   if(!Get<uint32_t>(property.data(),0x10))FreeSubscriptionBuffer(property.data(),8,env);
   return !property[6]&&!Get<uint32_t>(property.data(),0x10);
+}
+uint8_t* FindAudioSubscriptionKind(std::span<uint8_t,16> kinds,uint8_t key) {
+  const auto result=detail::FindSortedAudioKey(Get<const uint8_t*>(kinds.data(),0),Get<uint32_t>(kinds.data(),8),24,key);
+  return result.found?const_cast<uint8_t*>(result.slot):nullptr;
+}
+bool EraseAudioSubscriptionKind(std::span<uint8_t,16> kinds,uint8_t key) {
+  auto* slot=FindAudioSubscriptionKind(kinds,key);
+  if(!slot)return false;
+  auto* last=SubscriptionAt(Get<uint8_t*>(kinds.data(),0),uint64_t(Get<uint32_t>(kinds.data(),8)-1u),24);
+  if(slot<last) {
+    const int64_t bytes=std::bit_cast<int64_t>(uint64_t(reinterpret_cast<uintptr_t>(last)-reinterpret_cast<uintptr_t>(slot)));
+    std::memmove(slot,slot+24,uint32_t(bytes/24)*24u);
+  }
+  Put(kinds,8,Get<uint32_t>(kinds.data(),8)-1u);return true;
+}
+uint8_t* FindAudioSubscriptionContext(std::span<uint8_t,16> contexts,uint64_t key) {
+  const auto result=detail::FindSortedAudioKey(Get<const uint8_t*>(contexts.data(),0),Get<uint32_t>(contexts.data(),8),16,key);
+  return result.found?const_cast<uint8_t*>(result.slot):nullptr;
+}
+bool EraseAudioSubscriptionContext(std::span<uint8_t,16> contexts,uint64_t key) {
+  auto* slot=FindAudioSubscriptionContext(contexts,key);
+  if(!slot)return false;
+  auto* last=SubscriptionAt(Get<uint8_t*>(contexts.data(),0),uint64_t(Get<uint32_t>(contexts.data(),8)-1u),16);
+  if(slot<last)std::memmove(slot,slot+16,uint32_t(reinterpret_cast<uintptr_t>(last)-reinterpret_cast<uintptr_t>(slot))&0xfffffff0u);
+  Put(contexts,8,Get<uint32_t>(contexts.data(),8)-1u);return true;
+}
+void DestroyAudioSubscriptionKind(std::span<uint8_t,24> kind,AudioSubscriptionLifetimeEnv& env) {
+  DestroySubscriptionBranch(kind.data(),1,env);
+}
+void DestroyAudioSubscriptionContext(std::span<uint8_t,24> context,AudioSubscriptionLifetimeEnv& env) {
+  DestroySubscriptionBranch(context.data(),0,env);
+}
+bool RemoveAudioSubscriptionContext(std::span<uint8_t,24> context,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,8> info,std::span<uint8_t,48> scratch,std::span<uint8_t,8> removed,
+  const void* vtable,AudioSubscriptionLifetimeEnv& env) {
+  if(context[4]&&Get<uint64_t>(scratch.data(),0))ReturnSubscriptionRow(context.data(),2,4,deferred,vtable,env);
+  //4e18289 reads the context key after the observer-row callbacks, including descriptor aliases.
+  const uint64_t key=Get<uint64_t>(info.data(),0);auto rows=context.subspan<8,16>();
+  if(!key) {
+    for(int64_t index=SubscriptionLast(Get<uint32_t>(context.data(),0x10));index>=0;--index) {
+      auto* row=SubscriptionAt(Get<uint8_t*>(context.data(),8),index,16);Put(removed,0,Get<uint64_t>(row,0));
+      if(Get<uint64_t>(scratch.data(),0)) {
+        ReturnSubscriptionRowIndex(Get<uint16_t>(row,8),deferred,vtable,env);
+        auto* slot=SubscriptionAt(Get<uint8_t*>(context.data(),8),index,16);
+        const uint32_t count=Get<uint32_t>(context.data(),0x10);
+        if(uint32_t(index)+1<count)std::memmove(slot,slot+16,uint32_t((count-uint32_t(index)-1u)*16));
+        Put(context,0x10,Get<uint32_t>(context.data(),0x10)-1u);
+      }
+    }
+    if(!Get<uint32_t>(context.data(),0x10))FreeSubscriptionBuffer(context.data(),8,env);
+  } else if(auto* row=FindAudioSubscriptionContext(rows,key)) {
+    Put(removed,0,key);
+    if(Get<uint64_t>(scratch.data(),0)) {
+      ReturnSubscriptionRowIndex(Get<uint16_t>(row,8),deferred,vtable,env);
+      EraseAudioSubscriptionContext(rows,Get<uint64_t>(info.data(),0));
+    }
+  }
+  Put(removed,0,uint64_t(0));return !context[4]&&!Get<uint32_t>(context.data(),0x10);
+}
+namespace {
+template<size_t N> bool RemoveSubscriptionByteBranches(std::span<uint8_t,24> root,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,N> info,std::span<uint8_t,48> scratch,std::span<uint8_t,N> removed,
+  const void* vtable,AudioSubscriptionLifetimeEnv& env) {
+  //4e18400/4e18700 have the same byte-key24B removal; the owned depth and free-index/flag differ.
+  constexpr unsigned depth=N==24?1:0;constexpr size_t indexOffset=N==24?4:2,flagOffset=N==24?6:4;
+  const uint8_t key=info[0];auto kinds=root.subspan<8,16>();
+  const auto remove=[&](uint8_t* kind) {
+    if constexpr(N==24)return RemoveAudioSubscriptionKind(std::span<uint8_t,24>(kind,24),deferred,
+      info.template subspan<8,16>(),scratch,removed.template subspan<8,16>(),vtable,env);
+    else return RemoveAudioSubscriptionContext(std::span<uint8_t,24>(kind,24),deferred,
+      info.template subspan<8,8>(),scratch,removed.template subspan<8,8>(),vtable,env);
+  };
+  if(key==0xff) {
+    for(int64_t index=SubscriptionLast(Get<uint32_t>(root.data(),0x10));index>=0;--index) {
+      auto* kind=SubscriptionAt(Get<uint8_t*>(root.data(),8),index,24);removed[0]=kind[0];
+      if(remove(kind)) {
+        DestroySubscriptionBranch(kind,depth,env);
+        auto* slot=SubscriptionAt(Get<uint8_t*>(root.data(),8),index,24);
+        const uint32_t count=Get<uint32_t>(root.data(),0x10);
+        if(uint32_t(index)+1<count)std::memmove(slot,slot+24,uint32_t((count-uint32_t(index)-1u)*24));
+        Put(root,0x10,Get<uint32_t>(root.data(),0x10)-1u);
+      }
+    }
+  } else if(auto* kind=FindAudioSubscriptionKind(kinds,key)) {
+    removed[0]=key;
+    if(remove(kind)) {DestroySubscriptionBranch(kind,depth,env);EraseAudioSubscriptionKind(kinds,info[0]);}
+  }
+  removed[0]=0xff;
+  bool empty=info[0]==0xff&&!Get<uint64_t>(info.data(),N-8);
+  if constexpr(N==24)empty=empty&&info[8]==0xff;
+  if(empty&&root[flagOffset]&&Get<uint64_t>(scratch.data(),0))
+    ReturnSubscriptionRow(root.data(),indexOffset,flagOffset,deferred,vtable,env);
+  if(!Get<uint32_t>(root.data(),0x10))FreeSubscriptionBuffer(root.data(),8,env);
+  return !root[flagOffset]&&!Get<uint32_t>(root.data(),0x10);
+}
+struct SubscriptionTreeEnv final : AudioSubscriptionRemovalEnv,AudioSubscriptionPropertyRemovalEnv,AudioSubscriptionValueRemovalEnv {
+  const void* vtable;AudioSubscriptionLifetimeEnv& heap;
+  SubscriptionTreeEnv(const void* vtable,AudioSubscriptionLifetimeEnv& heap):vtable(vtable),heap(heap) {}
+  void FreeSubscriptionResource(uint32_t pool,uint8_t* resource) override {heap.FreeSubscriptionResource(pool,resource);}
+  void UnregisterSubscriptionObject(uint8_t* reference,uint8_t* object) override {heap.UnregisterSubscriptionObject(reference,object);}
+  bool RemoveSubscriptionEntry(std::span<uint8_t,32> entry,std::span<uint8_t,48> deferred,
+    std::span<const uint8_t,40> info,std::span<uint8_t,48> scratch,std::span<uint8_t,40> removed) override {
+    return RemoveAudioSubscriptionEntry(entry,deferred,info,scratch,removed,vtable,*this);
+  }
+  bool RemoveSubscriptionProperty(std::span<uint8_t,24> property,std::span<uint8_t,48> deferred,
+    std::span<const uint8_t,32> info,std::span<uint8_t,48> scratch,std::span<uint8_t,32> removed) override {
+    return RemoveAudioSubscriptionProperty(property,deferred,info,scratch,removed,vtable,*this);
+  }
+  bool RemoveSubscriptionValue(std::span<uint8_t,24> value,std::span<uint8_t,48> deferred,
+    std::span<const uint8_t,24> info,std::span<uint8_t,48> scratch,std::span<uint8_t,24> removed) override {
+    return RemoveAudioSubscriptionValue(value,deferred,info,scratch,removed,vtable,heap);
+  }
+};
+}
+bool RemoveAudioSubscriptionValue(std::span<uint8_t,24> value,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,24> info,std::span<uint8_t,48> scratch,std::span<uint8_t,24> removed,
+  const void* vtable,AudioSubscriptionLifetimeEnv& env) {
+  return RemoveSubscriptionByteBranches(value,deferred,info,scratch,removed,vtable,env);
+}
+bool RemoveAudioSubscriptionKind(std::span<uint8_t,24> kind,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,16> info,std::span<uint8_t,48> scratch,std::span<uint8_t,16> removed,
+  const void* vtable,AudioSubscriptionLifetimeEnv& env) {
+  return RemoveSubscriptionByteBranches(kind,deferred,info,scratch,removed,vtable,env);
+}
+bool RemoveAudioSubscriptionTree(std::span<uint8_t,24> active,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,48> info,std::span<uint8_t,48> scratch,std::span<uint8_t,48> removed,
+  const void* vtable,AudioSubscriptionLifetimeEnv& heap) {
+  SubscriptionTreeEnv env(vtable,heap);return RemoveAudioSubscriptions(active,deferred,info,scratch,removed,vtable,env);
 }
 void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
                                        AudioPlayingObserverEnv& env) {

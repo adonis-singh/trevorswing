@@ -276,6 +276,28 @@ struct AudioSubscriptionValueRemovalEnv : AudioSubscriptionLifetimeEnv {
 bool RemoveAudioSubscriptionProperty(std::span<uint8_t,24> property,std::span<uint8_t,48> deferred,
   std::span<const uint8_t,32> infoTail,std::span<uint8_t,48> scratch,std::span<uint8_t,32> removedTail,
   const void* observerVtable,AudioSubscriptionValueRemovalEnv&);
+//4e19f60/4e19eb0 and4e1cf30/4e1cec0: identical unsigned-byte24B queries/erases.
+uint8_t* FindAudioSubscriptionKind(std::span<uint8_t,16> kinds,uint8_t key);
+bool EraseAudioSubscriptionKind(std::span<uint8_t,16> kinds,uint8_t key);
+//4e1a170/4e1d080: unsigned64-key16B rows, each holding an actual deferred free-index8.
+uint8_t* FindAudioSubscriptionContext(std::span<uint8_t,16> contexts,uint64_t key);
+bool EraseAudioSubscriptionContext(std::span<uint8_t,16> contexts,uint64_t key);
+void DestroyAudioSubscriptionKind(std::span<uint8_t,24>,AudioSubscriptionLifetimeEnv&); //4e1c4b0,depth1
+void DestroyAudioSubscriptionContext(std::span<uint8_t,24>,AudioSubscriptionLifetimeEnv&); //4e1c340,depth0
+//Complete4e18400/4e18700/4e18210; all lower matching/cache/row bodies are owned here.
+bool RemoveAudioSubscriptionValue(std::span<uint8_t,24>,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,24> infoTail,std::span<uint8_t,48> scratch,std::span<uint8_t,24> removedTail,
+  const void* observerVtable,AudioSubscriptionLifetimeEnv&);
+bool RemoveAudioSubscriptionKind(std::span<uint8_t,24>,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,16> infoTail,std::span<uint8_t,48> scratch,std::span<uint8_t,16> removedTail,
+  const void* observerVtable,AudioSubscriptionLifetimeEnv&);
+bool RemoveAudioSubscriptionContext(std::span<uint8_t,24>,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,8> contextKey,std::span<uint8_t,48> scratch,std::span<uint8_t,8> removedKey,
+  const void* observerVtable,AudioSubscriptionLifetimeEnv&);
+//4e19060 through4e18210: complete typed subscription tree; actual metadata/heap/registry remain required.
+bool RemoveAudioSubscriptionTree(std::span<uint8_t,24> active,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,48> info,std::span<uint8_t,48> scratch,std::span<uint8_t,48> removed,
+  const void* observerVtable,AudioSubscriptionLifetimeEnv&);
 struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
   //4e19060: the same initialized 48B empty descriptor is passed as native fourth AND fifth argument.
   virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,

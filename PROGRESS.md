@@ -1718,6 +1718,17 @@ Logs scratch/character-audio/subscription-value-{oracle,portable}.log.
 Prior94861ec1a Linux/Windows+audio6/6PASS77.10s;position7,353,593/0.
 Required lower matching/Actor/thread/normalconsumer/positionedPCM remainopen.
 
+## 2026-10-04 16:15 (character-audio) Complete typed subscription removal chain
+
+4e18400/4e18700/4e18210+byte24B/uint64-key16B queries/erases and
+cache depth1/0 compose all original4e19060 parents. Nativeportable60k
+roots/240001 new0 each,2880 actual unregisters/353 keyed empty buffers
+retained. Full five heaps/result/provider order0;onlyheap controlled,
+combined15,088,398commands0. Fixture NULL-growth fault fixed,port unchanged;
+failedlogs/core saved. subscription-tree-{oracle,portable}.log. Prior2112cc
+Linux/Windows+audio6/6PASS78.66s;position7,353,593/0. Separate event family,
+registry creation/Actor/thread/normalconsumer/positionedPCM remain required.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

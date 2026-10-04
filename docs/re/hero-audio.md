@@ -820,3 +820,17 @@ wholeheap/result/order0. Original parent chain retained, only lower matcher
 and heap controlled. Combined14,848,397commands0;prior94861ec audio6/6
 PASS77.10s. Lower byte/context matching, metadata, Actor, thread,
 normal consumer and positioned PCM still required.
+
+
+Typed subscription removal backend4e19060→4e18940→4e18d10→4e18400
+→4e18700→4e18210 is composed via RemoveAudioSubscriptionTree. Lower
+byte-key24B and uint64-key16B queries/erases reuse the sorted reader;
+cache depth1/0 reuse native teardown. Terminal owner row returns BEFORE
+key read; keyed removal keeps an empty buffer, all-key removal conditionally
+frees it. Actual observer metadata/heap/reference registry required; no
+lower-matcher placeholder in this full path. Nativeportable60k original
+roots/240001 new0 each,2880 actual unregisters/353 keyed buffers retained,
+wholeheap/result/order0. Only heap controlled;combined15,088,398commands0.
+First invalid NULL-growth fixture corrected,failedlogs/core retained.
+Prior2112cc audio6/6PASS78.66s. Separate event family4e01dd0, registry
+creation, Actor, thread, normal consumer and positioned PCM remain open.

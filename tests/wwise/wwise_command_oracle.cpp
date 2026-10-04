@@ -2057,13 +2057,15 @@ MSABI void ObserverLifetimeLeave(const void* critical) {
 MSABI uint32_t ObserverLifetimeSet(const void* event) {
   return event==observerHeap.event.data()?ObserverSignal(event):LifetimeSet(event);
 }
-std::array<uint8_t,12> subscriptionReleaseOriginal,subscriptionRemovalOriginal,subscriptionEntryRemovalOriginal,subscriptionPropertyRemovalOriginal;
+std::array<uint8_t,12> subscriptionReleaseOriginal,subscriptionRemovalOriginal,subscriptionEntryRemovalOriginal,
+  subscriptionPropertyRemovalOriginal,subscriptionValueRemovalOriginal;
 size_t ObserverRemovals(ts::Oracle& o,size_t& totalChecks) {
   //Original typed/event routers, entry cleanup and leaf argument forwarding remain unpatched.
   o.exe.ref<std::array<uint8_t,12>>(0x4da3ab0)=playingObserverOriginal;
   subscriptionRemovalOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e19060);
   subscriptionEntryRemovalOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e18940);
   subscriptionPropertyRemovalOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e18d10);
+  subscriptionValueRemovalOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e18400);
   o.exe.patch_jump(0x4e19060,reinterpret_cast<const void*>(&ObserverSubscriptions));
   subscriptionReleaseOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e1c2d0);
   o.exe.patch_jump(0x4e1c2d0,reinterpret_cast<const void*>(&ObserverRelease));
@@ -2820,6 +2822,170 @@ size_t SubscriptionValues(ts::Oracle& o,size_t& totalChecks) {
   check(finds&&erases&&values&&freelist&&p0&&p16&&aliases&&relocations&&negative&&actualRemoved&&liveFreeCounts,100000,"coverage");
   std::printf("subscription-value:100000 original query/erase/cache/property/entry/parent roots/%zu finds/%zu erases/%zu lowercalls/%zu freelists/%zu pool0/%zu pool16/%zu aliases/%zu relocations/%zu negativecounts/%zu actualunregisters/%zu livefreecounts/%zu added checks/%zu mismatches\n",
     finds,erases,values,freelist,p0,p16,aliases,relocations,negative,actualRemoved,liveFreeCounts,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
+struct alignas(16) SubscriptionTreeHeap {
+  uint8_t guard[16],contexts[2][4][4][2][2][2][4][16],tail[16];
+} subscriptionTreeHeap;
+struct SubscriptionTreeHeapEnv : AudioSubscriptionLifetimeEnv {
+  uint8_t* info=nullptr;uint8_t* scratch=nullptr;uint8_t* target=nullptr;uint8_t* targetData=nullptr;uint32_t mutation=0;
+  size_t badBoundary=0,p0=0,p16=0,relocations=0;
+  std::vector<std::array<uint64_t,4>> calls;
+  void FreeSubscriptionResource(uint32_t pool,uint8_t* resource) override {
+    badBoundary+=pool!=0&&pool!=16;
+    calls.push_back({pool,uint64_t(resource),
+      Hash({reinterpret_cast<const uint8_t*>(&subscriptionTreeHeap),sizeof subscriptionTreeHeap})^
+      Hash({reinterpret_cast<const uint8_t*>(&subscriptionValueHeap),sizeof subscriptionValueHeap})^
+      Hash({reinterpret_cast<const uint8_t*>(&subscriptionPropertyHeap),sizeof subscriptionPropertyHeap}),
+      Hash({reinterpret_cast<const uint8_t*>(&subscriptionHeap),sizeof subscriptionHeap})^
+      Hash({reinterpret_cast<const uint8_t*>(&subscriptionReferenceHeap),sizeof subscriptionReferenceHeap})});
+    if(pool==0)++p0;else ++p16;
+    if(mutation&1)Store(subscriptionHeap.state,0x10,uint16_t(0x736b));
+    if(pool==16) {
+      if(mutation&2)Store(info,0x28,uint64_t(30));
+      if(mutation&4)Store(scratch,0,uint64_t(0));
+      if(mutation&8)for(unsigned e=0;e<2;++e)for(unsigned p=0;p<4;++p)for(unsigned v=0;v<4;++v)for(unsigned b=0;b<2;++b)for(unsigned l=0;l<2;++l) {
+        auto* leaf=subscriptionValueHeap.leaves[e][p][v][b][l];auto* data=Load<uint8_t*>(leaf,8);if(!data)continue;
+        auto* next=data==subscriptionTreeHeap.contexts[e][p][v][b][l][0][0]?subscriptionTreeHeap.contexts[e][p][v][b][l][1][0]:subscriptionTreeHeap.contexts[e][p][v][b][l][0][0];
+        std::memcpy(next,data,sizeof subscriptionTreeHeap.contexts[0][0][0][0][0][0]);Store(leaf,8,next);++relocations;
+      }
+      if(mutation&16) {
+        if(!Load<uint8_t*>(target,8))Store(target,8,targetData);
+        Store(target,0x10,uint32_t(4));
+      }
+      if(mutation&32)Store(target,2,uint16_t(2));
+    }
+    if(pool==0&&(mutation&64)&&resource==Load<uint8_t*>(target,8))Store(target,0x10,uint32_t(2));
+  }
+  void UnregisterSubscriptionObject(uint8_t* reference,uint8_t* object) override {
+    UnregisterAudioSubscriptionObject(std::span<uint8_t,0x34>(reference,0x34),object);
+  }
+} subscriptionTreeEnv;
+MSABI void FreeSubscriptionTreeResource(uint32_t pool,uint8_t* resource) {subscriptionTreeEnv.FreeSubscriptionResource(pool,resource);}
+size_t SubscriptionTrees(ts::Oracle& o,size_t& totalChecks) {
+  //Every native typed matcher/cache/row/registry body is original. Only the real heap boundary is controlled.
+  o.exe.ref<std::array<uint8_t,12>>(0x4e18400)=subscriptionValueRemovalOriginal;
+  o.exe.patch_jump(0x4cec920,reinterpret_cast<const void*>(&FreeSubscriptionTreeResource));
+  const auto findKind=o.fn<MSABI uint8_t*(*)(uint8_t*,uint8_t)>(0x4e19f60);
+  const auto findLeaf=o.fn<MSABI uint8_t*(*)(uint8_t*,uint8_t)>(0x4e19eb0);
+  const auto eraseKind=o.fn<MSABI bool(*)(uint8_t*,uint8_t)>(0x4e1cf30);
+  const auto eraseLeaf=o.fn<MSABI bool(*)(uint8_t*,uint8_t)>(0x4e1cec0);
+  const auto findContext=o.fn<MSABI uint8_t*(*)(uint8_t*,uint64_t)>(0x4e1a170);
+  const auto eraseContext=o.fn<MSABI bool(*)(uint8_t*,uint64_t)>(0x4e1d080);
+  const auto destroyKind=o.fn<MSABI void(*)(uint8_t*)>(0x4e1c4b0);
+  const auto destroyLeaf=o.fn<MSABI void(*)(uint8_t*)>(0x4e1c340);
+  const auto removeLeaf=o.fn<MSABI bool(*)(uint8_t*,uint8_t*,const uint8_t*,uint8_t*,uint8_t*)>(0x4e18210);
+  const auto removeKind=o.fn<MSABI bool(*)(uint8_t*,uint8_t*,const uint8_t*,uint8_t*,uint8_t*)>(0x4e18700);
+  const auto removeValue=o.fn<MSABI bool(*)(uint8_t*,uint8_t*,const uint8_t*,uint8_t*,uint8_t*)>(0x4e18400);
+  const auto removeTree=o.fn<MSABI bool(*)(uint8_t*,uint8_t*,const uint8_t*,uint8_t*,uint8_t*)>(0x4e19060);
+  const auto* vtable=reinterpret_cast<const void*>(o.exe.base+0x8c20d30);
+  std::mt19937_64 rng(0xe18210);
+  size_t checks=0,bad=0,finds=0,erases=0,freelist=0,p0=0,p16=0,aliases=0,relocations=0,negative=0,actualRemoved=0,liveFreeCounts=0,retainedKeyedBuffers=0;
+  const auto check=[&](bool equal,unsigned n,const char* label) {++checks;if(!equal&&bad++<12)std::printf("subscription-tree case%u %s differs\n",n,label);};
+  constexpr unsigned cases=60000;
+  for(unsigned n=0;n<cases;++n) {
+    auto fill=[&](auto& heap) {auto* bytes=reinterpret_cast<uint8_t*>(&heap);for(size_t i=0;i<sizeof heap;i+=8) {const auto word=rng();std::memcpy(bytes+i,&word,std::min(size_t(8),sizeof heap-i));}};
+    fill(subscriptionTreeHeap);fill(subscriptionValueHeap);fill(subscriptionPropertyHeap);fill(subscriptionHeap);fill(subscriptionReferenceHeap);
+    const unsigned mode=n%12,pattern=n/12,owner=pattern%2,p=pattern%4,v=(pattern/4)%4,b=(pattern/16)%2,l=(pattern/32)%2;
+    auto* active=subscriptionPropertyHeap.active;auto* value=subscriptionValueHeap.values[owner][p][0][v];
+    auto* kind=subscriptionValueHeap.branches[owner][p][v][b];auto* leaf=subscriptionValueHeap.leaves[owner][p][v][b][l];
+    Store(active,2,uint16_t(rng()%3));active[4]=uint8_t(pattern%3!=0);Store(active,8,subscriptionPropertyHeap.entries[0]+0);
+    Store(active,0x10,uint32_t(rng()%3));Store(active,0x14,uint32_t(2));
+    for(unsigned e=0;e<2;++e) {
+      auto* root=subscriptionPropertyHeap.entries[e];Store(root,0,uint64_t((e+1)*40));Store(root,8,uint16_t(rng()%3));root[0xa]=uint8_t(pattern%3!=0);
+      const uint32_t count=uint32_t(rng()%5);Store(root,0x10,count||pattern&8?subscriptionPropertyHeap.properties[e][0][0]:nullptr);
+      Store(root,0x18,count);Store(root,0x1c,uint32_t(4));
+      for(unsigned pi=0;pi<4;++pi) {
+        auto* row=subscriptionPropertyHeap.properties[e][0][pi];Store(row,0,uint32_t((pi+1)*10));Store(row,4,uint16_t(rng()%3));row[6]=uint8_t(pattern%4!=0);
+        const uint32_t count=uint32_t(rng()%5);Store(row,8,count||pattern&16?subscriptionValueHeap.values[e][pi][0][0]:nullptr);
+        Store(row,0x10,count);Store(row,0x14,uint32_t(4));
+        for(unsigned vi=0;vi<4;++vi) {
+          auto* value=subscriptionValueHeap.values[e][pi][0][vi];Store(value,0,uint32_t((vi+1)*10));Store(value,4,uint16_t(rng()%3));value[6]=uint8_t(pattern%3!=0);
+          const uint32_t count=uint32_t(rng()%3);Store(value,8,count||pattern&16?subscriptionValueHeap.branches[e][pi][vi][0]:nullptr);
+          Store(value,0x10,count);Store(value,0x14,uint32_t(2));
+          for(unsigned bi=0;bi<2;++bi) {
+            auto* branch=subscriptionValueHeap.branches[e][pi][vi][bi];branch[0]=uint8_t((bi+1)*10);Store(branch,2,uint16_t(rng()%3));branch[4]=uint8_t(pattern%3!=0);
+            const uint32_t count=uint32_t(rng()%3);Store(branch,8,count||pattern&16?subscriptionValueHeap.leaves[e][pi][vi][bi][0]:nullptr);
+            Store(branch,0x10,count);Store(branch,0x14,uint32_t(2));
+            for(unsigned li=0;li<2;++li) {
+              auto* leaf=subscriptionValueHeap.leaves[e][pi][vi][bi][li];leaf[0]=uint8_t((li+1)*10);Store(leaf,2,uint16_t(rng()%3));leaf[4]=uint8_t(pattern%4!=0);
+              const uint32_t count=uint32_t(rng()%5);Store(leaf,8,count||pattern&16?subscriptionTreeHeap.contexts[e][pi][vi][bi][li][0][0]:nullptr);
+              Store(leaf,0x10,count);Store(leaf,0x14,uint32_t(4));
+              for(unsigned c=0;c<4;++c) {
+                auto* context=subscriptionTreeHeap.contexts[e][pi][vi][bi][li][0][c];Store(context,0,uint64_t((c+1)*10));Store(context,8,uint16_t(rng()%3));
+              }
+              std::memcpy(subscriptionTreeHeap.contexts[e][pi][vi][bi][li][1],subscriptionTreeHeap.contexts[e][pi][vi][bi][li][0],sizeof subscriptionTreeHeap.contexts[0][0][0][0][0][0]);
+            }
+          }
+        }
+        std::memcpy(subscriptionValueHeap.values[e][pi][1],subscriptionValueHeap.values[e][pi][0],sizeof subscriptionValueHeap.values[e][pi][0]);
+      }
+      std::memcpy(subscriptionPropertyHeap.properties[e][1],subscriptionPropertyHeap.properties[e][0],sizeof subscriptionPropertyHeap.properties[e][0]);
+    }
+    Store(subscriptionHeap.state,0,subscriptionHeap.rows[0]+0);Store(subscriptionHeap.state,8,uint32_t(3));Store(subscriptionHeap.state,0xc,uint32_t(3));
+    Store(subscriptionHeap.state,0x10,uint16_t(rng()));
+    for(unsigned i=0;i<3;++i) {
+      Store(subscriptionHeap.rows[i],0,pattern&(1u<<i)?subscriptionHeap.objects[i]:nullptr);
+      Store(subscriptionHeap.rows[i],8,subscriptionHeap.rowData[i]+0);Store(subscriptionHeap.rows[i],0x10,uint32_t(rng()%4));Store(subscriptionHeap.rows[i],0x14,uint32_t(4));
+      auto* reference=subscriptionReferenceHeap.references[i];Store(reference,0x28,static_cast<uint8_t**>(subscriptionReferenceHeap.observers[i]));Store(reference,0x30,uint32_t(3));
+      for(unsigned k=0;k<5;++k)subscriptionReferenceHeap.observers[i][k]=subscriptionHeap.objects[(i+k)%4];
+      Store(subscriptionHeap.objects[i],0x10,pattern&32?reference:nullptr);
+    }
+    const bool all=pattern%5==0;const uint8_t byteKey=all?uint8_t(0xff):pattern%5==1?uint8_t(25):uint8_t((rng()%2+1)*10);
+    const uint64_t contextKey=all?0:pattern%5==1?UINT64_MAX:pattern%5==2?25:uint64_t((rng()%4+1)*10);
+    auto* info=subscriptionPropertyHeap.info;auto* scratch=subscriptionPropertyHeap.scratch;auto* removed=pattern%3?subscriptionPropertyHeap.removed:scratch;
+    if(pattern%13==0)info=removed;aliases+=removed==scratch||info==removed;
+    Store(scratch,0,pattern%7?uint64_t(0x12345678):uint64_t(0));
+    Store(info,0,all?uint64_t(0):uint64_t((owner+1)*40));Store(info,8,all?uint32_t(0):uint32_t((p+1)*10));
+    Store(info,0x10,all?uint32_t(0):uint32_t((v+1)*10));info[0x18]=byteKey;info[0x20]=byteKey;Store(info,0x28,contextKey);
+    if(mode==8&&!contextKey&&pattern%17==0) {Store(leaf,0x10,UINT32_MAX);leaf[4]=0;++negative;}
+    subscriptionTreeEnv.info=info;subscriptionTreeEnv.scratch=scratch;subscriptionTreeEnv.target=leaf;
+    subscriptionTreeEnv.targetData=subscriptionTreeHeap.contexts[owner][p][v][b][l][0][0];subscriptionTreeEnv.mutation=uint32_t(rng())&127u;
+    const auto before=subscriptionPropertyHeap;const auto beforeValues=subscriptionValueHeap;const auto beforeTree=subscriptionTreeHeap;
+    const auto beforeHeap=subscriptionHeap;const auto beforeReferences=subscriptionReferenceHeap;
+    const auto clear=[&] {subscriptionTreeEnv.calls.clear();subscriptionTreeEnv.badBoundary=subscriptionTreeEnv.p0=subscriptionTreeEnv.p16=subscriptionTreeEnv.relocations=0;};
+    clear();uint64_t want=0;
+    if(mode==0)want=uint64_t(findKind(value+8,byteKey));else if(mode==1)want=uint64_t(findLeaf(kind+8,byteKey));
+    else if(mode==2)want=eraseKind(value+8,byteKey);else if(mode==3)want=eraseLeaf(kind+8,byteKey);
+    else if(mode==4)want=uint64_t(findContext(leaf+8,contextKey));else if(mode==5)want=eraseContext(leaf+8,contextKey);
+    else if(mode==6)destroyKind(kind);else if(mode==7)destroyLeaf(leaf);
+    else if(mode==8)want=removeLeaf(leaf,subscriptionHeap.state,info+40,scratch,removed+40);
+    else if(mode==9)want=removeKind(kind,subscriptionHeap.state,info+32,scratch,removed+32);
+    else if(mode==10)want=removeValue(value,subscriptionHeap.state,info+24,scratch,removed+24);
+    else want=removeTree(active,subscriptionHeap.state,info,scratch,removed);
+    const auto expected=subscriptionPropertyHeap;const auto expectedValues=subscriptionValueHeap;const auto expectedTree=subscriptionTreeHeap;
+    const auto expectedHeap=subscriptionHeap;const auto expectedReferences=subscriptionReferenceHeap;
+    const auto calls=subscriptionTreeEnv.calls;const auto boundary=subscriptionTreeEnv.badBoundary;
+    finds+=mode<2&&want;finds+=mode==4&&want;erases+=(mode==2||mode==3||mode==5)&&want;
+    p0+=subscriptionTreeEnv.p0;p16+=subscriptionTreeEnv.p16;relocations+=subscriptionTreeEnv.relocations;
+    freelist+=Load<uint16_t>(beforeHeap.state,0x10)!=Load<uint16_t>(expectedHeap.state,0x10);
+    const auto* expectedLeaf=expectedValues.leaves[owner][p][v][b][l];
+    liveFreeCounts+=(subscriptionTreeEnv.mutation&64)&&Load<uint32_t>(expectedLeaf,0x10)==2&&!Load<uint8_t*>(expectedLeaf,8);
+    retainedKeyedBuffers+=mode==8&&contextKey&&Load<uint32_t>(leaf,0x10)==0&&Load<uint8_t*>(leaf,8)!=nullptr;
+    for(unsigned i=0;i<3;++i)actualRemoved+=Load<uint32_t>(beforeReferences.references[i],0x30)-Load<uint32_t>(expectedReferences.references[i],0x30);
+    subscriptionPropertyHeap=before;subscriptionValueHeap=beforeValues;subscriptionTreeHeap=beforeTree;subscriptionHeap=beforeHeap;subscriptionReferenceHeap=beforeReferences;clear();uint64_t got=0;
+    auto deferred=std::span<uint8_t,48>(subscriptionHeap.state,48);auto work=std::span<uint8_t,48>(scratch,48);
+    if(mode<2)got=uint64_t(FindAudioSubscriptionKind(std::span<uint8_t,16>((mode?kind:value)+8,16),byteKey));
+    else if(mode==2||mode==3)got=EraseAudioSubscriptionKind(std::span<uint8_t,16>((mode==3?kind:value)+8,16),byteKey);
+    else if(mode==4)got=uint64_t(FindAudioSubscriptionContext(std::span<uint8_t,16>(leaf+8,16),contextKey));
+    else if(mode==5)got=EraseAudioSubscriptionContext(std::span<uint8_t,16>(leaf+8,16),contextKey);
+    else if(mode==6)DestroyAudioSubscriptionKind(std::span<uint8_t,24>(kind,24),subscriptionTreeEnv);
+    else if(mode==7)DestroyAudioSubscriptionContext(std::span<uint8_t,24>(leaf,24),subscriptionTreeEnv);
+    else if(mode==8)got=RemoveAudioSubscriptionContext(std::span<uint8_t,24>(leaf,24),deferred,std::span<const uint8_t,8>(info+40,8),work,std::span<uint8_t,8>(removed+40,8),vtable,subscriptionTreeEnv);
+    else if(mode==9)got=RemoveAudioSubscriptionKind(std::span<uint8_t,24>(kind,24),deferred,std::span<const uint8_t,16>(info+32,16),work,std::span<uint8_t,16>(removed+32,16),vtable,subscriptionTreeEnv);
+    else if(mode==10)got=RemoveAudioSubscriptionValue(std::span<uint8_t,24>(value,24),deferred,std::span<const uint8_t,24>(info+24,24),work,std::span<uint8_t,24>(removed+24,24),vtable,subscriptionTreeEnv);
+    else got=RemoveAudioSubscriptionTree(std::span<uint8_t,24>(active,24),deferred,std::span<const uint8_t,48>(info,48),work,std::span<uint8_t,48>(removed,48),vtable,subscriptionTreeEnv);
+    check(want==got,n,"native result/pointer");
+    check(std::memcmp(&subscriptionPropertyHeap,&expected,sizeof expected)==0&&std::memcmp(&subscriptionValueHeap,&expectedValues,sizeof expectedValues)==0&&
+      std::memcmp(&subscriptionTreeHeap,&expectedTree,sizeof expectedTree)==0&&std::memcmp(&subscriptionHeap,&expectedHeap,sizeof expectedHeap)==0&&
+      std::memcmp(&subscriptionReferenceHeap,&expectedReferences,sizeof expectedReferences)==0,n,"whole typed tree/descriptors/row/free-list/registry/guards");
+    check(calls==subscriptionTreeEnv.calls,n,"actual heap args/order/whole-state snapshots");
+    check(!boundary&&!subscriptionTreeEnv.badBoundary,n,"actual heap/metadata bindings");
+  }
+  check(finds&&erases&&freelist&&p0&&p16&&aliases&&relocations&&negative&&actualRemoved&&liveFreeCounts&&retainedKeyedBuffers,cases,"coverage");
+  std::printf("subscription-tree:%u original query/erase/cache/context/kind/value/whole-tree roots/%zu finds/%zu erases/%zu freelists/%zu pool0/%zu pool16/%zu aliases/%zu relocations/%zu negativecounts/%zu actualunregisters/%zu livefreecounts/%zu keyedbuffersretained/%zu added checks/%zu mismatches\n",
+    cases,finds,erases,freelist,p0,p16,aliases,relocations,negative,actualRemoved,liveFreeCounts,retainedKeyedBuffers,checks,bad);
   totalChecks+=checks;return bad;
 }
 
@@ -3642,6 +3808,7 @@ int main() {
   bad+=SubscriptionRemovals(o,checks,true);
   bad+=SubscriptionProperties(o,checks);
   bad+=SubscriptionValues(o,checks);
+  bad+=SubscriptionTrees(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

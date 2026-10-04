@@ -2398,3 +2398,39 @@ Prior94861ec1a Linux/Windows+audio6/6PASS77.10s,
 shared-subscription-property.log;position7,353,593/0. Actual metadata,
 Actor, banks, thread, normal consumer and positioned Player PCM remain
 required; no recorded-set/audible Game/Feel claim.
+
+
+### 2026-10-04 16:15 complete typed subscription removal backend
+
+Complete4e18400/4e18700/4e18210 +4e19f60/4e19eb0 byte24B
+query/erase4e1cf30/4e1cec0 +4e1a170/4e1d080 uint64-key16B query/
+erase +4e1c4b0/4e1c340 depth1/0 destruction are ported. Owned sorted
+reader and cache teardown are reused; byte-parent template retains native
+index4/flag6 versus index2/flag4. Final context first returns its owner
+row before reading the key. All-key iteration caches reverse bounds but
+rereads storage/count/work-key; keyed removal intentionally keeps an
+empty buffer. Row-index helper preserves cached index/live free-list head
+and before/after callback flag ordering. RemoveAudioSubscriptionTree
+composes4e19060→4e18940→4e18d10→4e18400→4e18700→4e18210,
+with supplied actual metadata and required heap/reference registry only.
+Event-context subscriptions4e01dd0 are a separate unported family.
+
+Same oracle60k/12 original query/erase/cache/context/kind/value/whole-tree
+routes/240001 new checks0 each native/portable:4029 finds/4037 erases/
+13756 free-list changes/26470 pool0/5777 pool16/23076 descriptor aliases/
+328909 storage relocations/59 signed-negative counts/2880 actual unregisters/
+3661 post-free counts/353 keyed empty buffers retained. Every native typed
+matcher/cache/row/registry/parent body is original; only the heap boundary
+is controlled. Full five heaps, guards, descriptor aliases, result and
+ordered provider snapshots match. All prior14,848,397 inputs/checks retain0;
+combined15,088,398/0. New fixture and PRNG leave the prior proofs unchanged.
+
+First original4e1a1b2 crash: controlled heap callback grew a NULL context
+array to count4 without supplying storage. Fixture growth now installs
+its initialized four-row buffer before the count; production untouched.
+Failed subscription-tree-{oracle,portable}-first-failed.log and85489 core/
+core.log retained. Corrected subscription-tree-{oracle,portable}.log pass.
+Prior2112cc1f6 Linux/Windows+audio6/6PASS78.66s,
+shared-subscription-value.log;position7,353,593/0. Actual registry creation,
+Actor, banks, thread, normal consumer and positioned Player PCM stay required;
+no captured-set/audible Game/Feel claim.
