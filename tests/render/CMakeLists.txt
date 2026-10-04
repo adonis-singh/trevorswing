@@ -9,6 +9,10 @@ add_executable(platform_memory_test platform_memory_test.cpp)
 target_link_libraries(platform_memory_test PRIVATE tse_platform_memory msm2port)
 add_test(NAME platform_memory_test COMMAND platform_memory_test)
 
+add_executable(platform_heap_test platform_heap_test.cpp)
+target_link_libraries(platform_heap_test PRIVATE tse_platform_heap)
+add_test(NAME platform_heap_test COMMAND platform_heap_test "${PROJECT_SOURCE_DIR}/data/scratch/character-audio/private-heap/reference.txt")
+
 add_executable(platform_file_test platform_file_test.cpp)
 target_link_libraries(platform_file_test PRIVATE tse_platform_file)
 add_test(NAME platform_file_test COMMAND platform_file_test "${PROJECT_SOURCE_DIR}/data/scratch/engine-render/platform-file")
