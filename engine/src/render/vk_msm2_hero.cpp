@@ -210,7 +210,7 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
 void drawHeroShadowMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2Hero::Material& material,
                         const Msm2ShadowProgram& program,HeroFrame& frame,Programs::Surface& depth,
                         VkRect2D region,uint32_t materialIndex,uint32_t objectIndex,
-                        HeroGpu::Mesh* resident,const DrawGpu::Material* gpuMaterial,const DrawGpu* residency) {
+                        HeroGpu::Mesh* resident,const DrawGpu::Material* gpuMaterial,const DrawGpu* residency,HeroCasterRaster raster) {
     if((program.flags&0xc0)||!program.ds.empty())throw std::invalid_argument("MSM2 displaced shadow pipeline is not hosted");
     const auto bound=[&](uint32_t slot) {
         const auto at=[&](const auto& resource){return resource.at.set==1&&resource.at.binding==slot;};
@@ -223,6 +223,7 @@ void drawHeroShadowMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2Hero::Material& m
     Programs::Draw draw{&program.vs,program.ps.empty()?nullptr:&program.ps,0,depth.width,depth.height,{},&mesh.indices};
     draw.residentIndices=resident?resident->indices.get():nullptr;
     draw.borrowedDepth=&depth;draw.region=region;
+    draw.depthBias=raster.depthBias;draw.inclusiveDepth=raster.inclusiveDepth;
     drawMesh(gpu,mesh,material,frame,materialIndex,objectIndex,resident,gpuMaterial,residency,draw);
 }
 
@@ -314,7 +315,7 @@ void HeroFrameGpu::loadCasters(const msm2::assets::Archives& archives,const std:
     }
 }
 uint32_t drawHeroCasters(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
-                         Programs::Surface& depth,VkRect2D region,uint32_t graphPassIndex) {
+                         Programs::Surface& depth,VkRect2D region,uint32_t graphPassIndex,HeroCasterRaster raster) {
     if(resident.suit.hero!=&hero)throw std::invalid_argument("native caster residency differs");
     uint32_t drawn=0,materialBase=0;
     for(size_t p=0;p<hero.parts.size();++p) {
@@ -326,7 +327,7 @@ uint32_t drawHeroCasters(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrame
             const auto& passes=resident.casters.at(material.data.graph);
             const auto& program=passes.at(std::min(size_t(graphPassIndex),passes.size()-1));
             drawHeroShadowMesh(gpu,part.meshes[mesh],material,program,frame,depth,region,materialBase+materialIndex,
-                               uint32_t(p),&gpuPart.meshes.at(mesh),&gpuPart.materials.at(materialIndex),&resident.suit);
+                               uint32_t(p),&gpuPart.meshes.at(mesh),&gpuPart.materials.at(materialIndex),&resident.suit,raster);
             ++drawn;
         }
         materialBase+=uint32_t(part.materials.size());

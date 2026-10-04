@@ -94,8 +94,28 @@ void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& outp
         }
     }
     if(warm)throw std::runtime_error("atlas region change rebuilt shader pipelines");
+    // Hardware bias must move the actual D32 samples, survive pipeline lookup
+    // and restore the original state. No driver-specific numeric bias scale is assumed.
+    std::array<float,3> biasDepth{};
+    const std::array<float,5> factors{0,1000,2000,1000,0};
+    draw.region.reset();draw.reversedDepth=false;draw.nativeClipY=false;draw.fs=nullptr;
+    for(size_t step=0;step<factors.size();++step) {
+        draw.depthBias=factors[step]?std::optional<std::array<float,2>>{{factors[step],0}}:std::nullopt;
+        gpu.clearTargets(*atlas);
+        Programs::Resources r;r.pushConstants={std::bit_cast<uint32_t>(.25f),0};gpu.draw(draw,r);
+        std::vector<uint32_t> actual;gpu.readTargets(*atlas,{},actual);
+        if(!std::all_of(actual.begin(),actual.end(),[&](uint32_t z){return z==actual[0];}))
+            throw std::runtime_error("constant atlas triangle acquired nonuniform hardware bias");
+        const float depth=std::bit_cast<float>(actual[0]);
+        if(step<3)biasDepth[step]=depth;
+        else if(depth!=biasDepth[step==3?1:0])throw std::runtime_error("restored atlas hardware bias reused wrong pipeline");
+        checks+=actual.size();
+    }
+    if(biasDepth[0]!=.25f || !(biasDepth[1]>biasDepth[0]&&biasDepth[2]>biasDepth[1]&&biasDepth[2]<1.f))
+        throw std::runtime_error("actual atlas hardware depth bias missing or reversed");
     std::printf("Borrowed depth atlas: %llu exact pixel checks/0, %llu guards, warm pipeline builds0; 6 external GPU frames, nullable fragment stage distinct\n",
                 (unsigned long long)checks,(unsigned long long)guards);
+    std::printf("Actual D32 hardware bias: %.9g / %.9g / %.9g, increasing and restored state PASS\n",biasDepth[0],biasDepth[1],biasDepth[2]);
 }
 }
 int main(int argc,char** argv) {

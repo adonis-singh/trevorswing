@@ -10,6 +10,7 @@
 #include <set>
 #include <stdexcept>
 #include <limits>
+#include <cmath>
 
 namespace tse::vk {
 
@@ -600,6 +601,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
          uint64_t(region.offset.x)+region.extent.width>d->width ||
          uint64_t(region.offset.y)+region.extent.height>d->height)throw std::invalid_argument("draw region outside attachment");
     }
+    if(d->depthBias)for(float factor:*d->depthBias)
+      if(!std::isfinite(factor))throw std::invalid_argument("nonfinite draw depth bias");
   }
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
   if (d && d->residentIndices && (!d->indices || d->residentIndices->device_ != device_ ||
@@ -655,6 +658,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     if (d->resident) for (const auto& s : d->resident->colour) key.push_back(uint32_t(s.format));
     else for (const auto& t : d->targets) key.push_back(uint32_t(t.format));
     key.push_back(d->reversedDepth);
+    key.push_back(d->inclusiveDepth);key.push_back(bool(d->depthBias));
+    if(d->depthBias)for(float factor:*d->depthBias)key.push_back(std::bit_cast<uint32_t>(factor));
     programKey(*d->vs);key.push_back(bool(d->fs));if(d->fs)programKey(*d->fs);
   } else programKey(*cs);
   auto [cached, fresh] = pipelines_.try_emplace(std::move(key));
@@ -908,11 +913,16 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     rs.cullMode = VK_CULL_MODE_NONE;
     rs.lineWidth = 1;
+    if(d->depthBias) {
+      rs.depthBiasEnable=VK_TRUE;
+      rs.depthBiasConstantFactor=(*d->depthBias)[0];rs.depthBiasSlopeFactor=(*d->depthBias)[1];
+    }
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     ds.depthTestEnable = ds.depthWriteEnable = VK_TRUE;
-    ds.depthCompareOp = d->reversedDepth ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_LESS;
+    ds.depthCompareOp = d->reversedDepth ? (d->inclusiveDepth?VK_COMPARE_OP_GREATER_OR_EQUAL:VK_COMPARE_OP_GREATER) :
+                                         (d->inclusiveDepth?VK_COMPARE_OP_LESS_OR_EQUAL:VK_COMPARE_OP_LESS);
     std::vector<VkFormat> formats;
     if (d->resident) for (const Surface& s : d->resident->colour) formats.push_back(s.format);
     else for (const Target& t : d->targets) formats.push_back(t.format);

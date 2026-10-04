@@ -1299,6 +1299,13 @@ struct Renderer::Impl {
         if(!nativeFrame)nativeFrame=std::make_unique<vk::HeroFrameGpu>(*nativePrograms,*nativeHero,
                                     uint32_t(cam.width),uint32_t(cam.height),msm2Dir,programCache);
         else nativeFrame->resize(*nativePrograms,uint32_t(cam.width),uint32_t(cam.height));
+        nativeFrame->loadCasters(*msm2Assets,msm2Dir,programCache);
+        // Reject unsupported source requirements while the frame fence remains signalled, before recording.
+        for(const auto& [graph,passes]:nativeFrame->casters) {
+            const auto& pass=passes.front();
+            if((pass.flags&0xc0)||!pass.ds.empty())throw std::invalid_argument("native suit displaced shadow pipeline is not hosted: "+graph);
+            if(pass.resources)throw std::invalid_argument("native suit shadow t32/t33 source is unavailable: "+graph);
+        }
         if(!nativeEnvironment)nativeEnvironment=std::make_unique<vk::HeroEnvironment>(ctx,reflection.s,reflection.mips);
         if(!nativeLightLookup)nativeLightLookup=std::make_unique<vk::HeroLightLookup>(ctx,uint32_t(cam.width),uint32_t(cam.height),
             uint32_t(SceneLights::kMaxLights)+SceneLights::kMaxLodLights[0]+SceneLights::kMaxLodLights[1]+SceneLights::kMaxLodLights[2]);
@@ -2124,6 +2131,18 @@ struct Renderer::Impl {
             if (!l.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, first * cmdSize, static_cast<uint32_t>(l.size()), cmdSize);
         };
 
+        auto borrowed=[](const vk::Image& image,VkImageLayout imageLayout) {
+            return vk::Programs::Surface{image.img,image.view,VK_NULL_HANDLE,image.format,imageLayout,image.width,image.height};
+        };
+        auto restoreGta=[&] {
+            vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,3,sets,0,nullptr);
+            vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,3,sets,0,nullptr);
+            vkCmdSetViewport(cb,0,1,&vpt);vkCmdSetScissor(cb,0,1,&sc);
+            const VkDeviceSize offset=0;const auto vertices=streamer.vertexBuffer();
+            vkCmdBindVertexBuffers(cb,0,1,&vertices,&offset);
+            vkCmdBindIndexBuffer(cb,streamer.indexBuffer(),0,VK_INDEX_TYPE_UINT16);
+        };
+
         // sun shadow atlas: one viewport per cascade
         Target atlas{shadowAtlas, VK_IMAGE_LAYOUT_UNDEFINED};
         layoutTo(cb, atlas, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, DEPTH_STAGES, DEPTH_RW);
@@ -2148,6 +2167,29 @@ struct Renderer::Impl {
             drawList(shadowBillboardFirst[i], shadowBillboard[i]);
         }
         vkCmdEndRendering(cb);
+        uint32_t nativeShadowDraws=0;
+        if(character) {
+            auto nativeAtlas=borrowed(shadowAtlas,atlas.layout);
+            const auto before=nativePrograms->stats();
+            nativePrograms->beginBatch(cb);
+            vk::skinHero(*nativePrograms,nativeFrame->skinProgram,*nativeHero,nativeInput,&nativeFrame->suit);
+            Msm2ViewportSettings settings{.25f,10000};settings.temporalIndex=uint32_t(frameCount);
+            const auto viewport=msm2Viewport(cam,previousCamera.value_or(cam),settings);
+            for(uint32_t cascade=0;cascade<kCascades;++cascade) {
+                std::array<float,16> projection;std::copy_n(g.shadowMat[cascade],16,projection.begin());
+                nativeInput.globals=nativeScene->casterBindings(msm2ShadowViewport(viewport,projection));
+                const VkRect2D region{{0,int32_t(cascade*kShadowRes)},{kShadowRes,kShadowRes}};
+                // Match the atlas owner's existing GTA shadow raster state (graphics(sd)).
+                nativeShadowDraws+=vk::drawHeroCasters(*nativePrograms,*nativeHero,nativeInput,*nativeFrame,
+                                                      nativeAtlas,region,0,{{{1000.f,2.f}},true});
+            }
+            nativeRecorded.push_back(nativePrograms->endBatch());atlas.layout=nativeAtlas.layout;
+            restoreGta();
+            const auto after=nativePrograms->stats();
+            if(after.imageReadbacks!=before.imageReadbacks || after.imageUploads!=before.imageUploads ||
+               after.bufferReadbacks!=before.bufferReadbacks || after.submissions!=before.submissions)
+                throw std::logic_error("native shadow caster left frame GPU batch");
+        }
         layoutTo(cb, atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG, SAMPLED);
 
         // PERLIN_NOISE_MAP for the sky clouds
@@ -2282,17 +2324,6 @@ struct Renderer::Impl {
         vkCmdSetViewport(cb, 0, 1, &vpt);
         vkCmdSetScissor(cb, 0, 1, &sc);
 
-        auto borrowed=[](const vk::Image& image,VkImageLayout imageLayout) {
-            return vk::Programs::Surface{image.img,image.view,VK_NULL_HANDLE,image.format,imageLayout,image.width,image.height};
-        };
-        auto restoreGta=[&] {
-            vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,3,sets,0,nullptr);
-            vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,3,sets,0,nullptr);
-            vkCmdSetViewport(cb,0,1,&vpt);vkCmdSetScissor(cb,0,1,&sc);
-            const VkDeviceSize offset=0;const auto vertices=streamer.vertexBuffer();
-            vkCmdBindVertexBuffers(cb,0,1,&vertices,&offset);
-            vkCmdBindIndexBuffer(cb,streamer.indexBuffer(),0,VK_INDEX_TYPE_UINT16);
-        };
         if(character) {
             auto reflection=borrowed(reflMap.img,reflMap.layout);
             nativePrograms->beginBatch(cb);
@@ -2470,7 +2501,7 @@ struct Renderer::Impl {
                 const auto beforeNative=nativePrograms->stats();
                 nativePrograms->beginBatch(cb);
                 const auto drawn=vk::recordHeroFrame(*nativePrograms,*nativeHero,nativeInput,*nativeFrame,
-                                                    shadows,atlas,cloud,worldHdr,worldDepth,true,nativeWebDraws);
+                                                    shadows,atlas,cloud,worldHdr,worldDepth,true,nativeWebDraws,true);
                 nativeRecorded.push_back(nativePrograms->endBatch());
                 if(nativePrograms->stats().imageUploads!=beforeNative.imageUploads||
                    nativePrograms->stats().imageReadbacks!=beforeNative.imageReadbacks||
@@ -2682,7 +2713,7 @@ struct Renderer::Impl {
                 (nativePrograms?nativePrograms->stats().imageUploads:0)-nativeTexturesBefore,
                 (nativePrograms?nativePrograms->stats().hostBufferAllocations:0)-nativeBuffersBefore,
                 sceneSamples,obscuranceSteps,character?uint32_t(nativeWebDraws.size())-nativeConeDraws:0,
-                character?nativeWebRebuilds:0,character?nativeWebHistoryDraws:0,character?nativeConeDraws:0};
+                character?nativeWebRebuilds:0,character?nativeWebHistoryDraws:0,character?nativeConeDraws:0,nativeShadowDraws};
         return lastStats;
     }
 };

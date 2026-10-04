@@ -65,11 +65,15 @@ void skinHero(Programs& gpu,const std::vector<uint32_t>& skinProgram,Msm2Hero& h
 void drawHeroMesh(Programs& gpu, Msm2Mesh& mesh, const Msm2Hero::Material& material, HeroFrame& frame,
                   HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex = 0,
                   HeroGpu::Mesh* resident = nullptr, const DrawGpu::Material* gpuMaterial = nullptr, const DrawGpu* residency = nullptr);
+struct HeroCasterRaster {
+    std::optional<std::array<float,2>> depthBias;
+    bool inclusiveDepth = false;
+};
 void drawHeroShadowMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2Hero::Material& material,
                        const Msm2ShadowProgram& program,HeroFrame& frame,Programs::Surface& depth,
                        VkRect2D region,uint32_t materialIndex,uint32_t objectIndex=0,
                        HeroGpu::Mesh* resident=nullptr,const DrawGpu::Material* gpuMaterial=nullptr,
-                       const DrawGpu* residency=nullptr);
+                       const DrawGpu* residency=nullptr,HeroCasterRaster raster={});
 // All parts of the chosen suit through their runtime-translated G-buffer programs. Returns the number of drawn
 // meshes; forward-only materials await the forward pass and are not included in that count.
 uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
@@ -92,7 +96,7 @@ struct HeroFrameGpu {
 // LOD0 suit meshes into one cascade region of the caller's initialized atlas. skinHero must already have
 // recorded this frame's skin outputs; no upload, readback or submission occurs here.
 uint32_t drawHeroCasters(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
-                         Programs::Surface& depth,VkRect2D region,uint32_t graphPassIndex=0);
+                         Programs::Surface& depth,VkRect2D region,uint32_t graphPassIndex=0,HeroCasterRaster raster={});
 // Additional native G-buffer meshes (e.g. procedural rope cores) in the same
 // scene registry and lighting pass. Dynamic geometry uses the fence-owned
 // Programs host-buffer pool; material constants/textures stay resident.

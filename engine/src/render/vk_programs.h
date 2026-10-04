@@ -138,6 +138,8 @@ class Programs {
     // fence; Programs never frees them. Mutually exclusive with resident, targets and CPU depth.
     Surface* borrowedDepth = nullptr;
     std::optional<VkRect2D> region; // viewport/scissor within the full attachment; dynamic pipeline state
+    std::optional<std::array<float,2>> depthBias; // constant and slope factors, supplied by the atlas owner
+    bool inclusiveDepth = false;
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs

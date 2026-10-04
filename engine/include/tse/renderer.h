@@ -41,6 +41,7 @@ struct RenderStats {
     uint32_t nativeWebDraws = 0;  // native procedural core meshes actually recorded this frame
     uint32_t nativeWebRebuilds = 0, nativeWebHistoryDraws = 0;  // native key misses/prior streams this draw
     uint32_t nativeConeDraws = 0;  // installed cone meshes skinned from the supplied native joint snapshot
+    uint32_t nativeShadowDraws = 0; // suit mesh/cascade draws into the GTA atlas, once per scene frame
 };
 
 // Immutable native rope snapshot for this frame (MSM2 world axes). Identity is

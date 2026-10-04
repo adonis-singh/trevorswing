@@ -260,6 +260,8 @@ int main(int argc,char** argv) {
                 } else stats=renderer.render(camera,conditions,output+"/"+name+"_"+std::to_string(frame)+".png",{},&character);
             }
             if(!stats.nativeCharacterDraws)throw std::runtime_error("native renderer: native meshes not recorded");
+            if(stats.nativeShadowDraws!=4*stats.nativeCharacterDraws)
+                throw std::runtime_error("native renderer: suit meshes absent from atlas cascades");
             if(stats.nativeConeDraws!=coneCount*(webLook?webLook->cone.meshes.size():0))
                 throw std::runtime_error("native renderer: independent cone draw/release count");
             if(knots?(frame==5?stats.nativeWebDraws!=0:stats.nativeWebDraws<2):
@@ -273,7 +275,7 @@ int main(int argc,char** argv) {
             if(stats.sceneSamples!=(presented?1u:8u)||stats.obscuranceSteps!=(presented?1u:32u))
                 throw std::runtime_error("native renderer: live/snapshot sampling policy");
             ++frames;
-            std::printf("%s frame%u: native meshes%u/webs%u/rebuilds%u/prior%u/cones%u, world lights%u+%u, native pipeline builds%llu/textures%llu, buffers%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,stats.nativeWebDraws,stats.nativeWebRebuilds,stats.nativeWebHistoryDraws,stats.nativeConeDraws,
+            std::printf("%s frame%u: native meshes%u/webs%u/rebuilds%u/prior%u/cones%u/shadows%u, world lights%u+%u, native pipeline builds%llu/textures%llu, buffers%llu, samples%u/AO%u, %.1f ms\n",name,frame,stats.nativeCharacterDraws,stats.nativeWebDraws,stats.nativeWebRebuilds,stats.nativeWebHistoryDraws,stats.nativeConeDraws,stats.nativeShadowDraws,
                         stats.lights,stats.lodLights,static_cast<unsigned long long>(stats.nativePipelineBuilds),
                         static_cast<unsigned long long>(stats.nativeTextureUploads),
                         static_cast<unsigned long long>(stats.nativeBufferAllocations),stats.sceneSamples,stats.obscuranceSteps,
