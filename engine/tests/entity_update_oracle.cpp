@@ -1453,16 +1453,19 @@ int worldStorageOracle() {
 
 
 // Original compaction/reinsert/array insertion closure; only allocation/free are controlled.
-int worldStorageHelpersOracle() {
-    constexpr uint32_t roots[]={0x15a180,0x159a90,0x15d270};
-    constexpr size_t lengths[]={353,895,1163};
+int worldStorageHelpersOracle(bool zones=false) {
+    const std::array<uint32_t,3> roots=zones?std::array<uint32_t,3>{0xdae3e0,0xdae510,0}:std::array<uint32_t,3>{0x15a180,0x159a90,0x15d270};
+    const unsigned rootCount=zones?2:3;
+    const std::array<size_t,3> lengths=zones?std::array<size_t,3>{304,322,0}:std::array<size_t,3>{353,895,1163};
     std::array<std::vector<uint8_t>,3> original;
-    for(unsigned i=0;i<3;++i) {
+    for(unsigned i=0;i<rootCount;++i) {
         original[i].resize(lengths[i]);std::memcpy(original[i].data(),(void*)G(roots[i]),lengths[i]);
     }
     // Installed Wine UCRT export enters directly from the game's untouched2479f20 IAT jump.
-    const auto ucrt=pe::map(std::string(std::getenv("HOME"))+"/Games/prefixes/gta5/pfx/drive_c/windows/system32/ucrtbase.dll",0x5e0000000000);
-    wr<uint64_t>(G(0x51223c4),ucrt.exports.at("memmove"));
+    if(!zones) {
+        const auto ucrt=pe::map(std::string(std::getenv("HOME"))+"/Games/prefixes/gta5/pfx/drive_c/windows/system32/ucrtbase.dll",0x5e0000000000);
+        wr<uint64_t>(G(0x51223c4),ucrt.exports.at("memmove"));
+    }
     struct alignas(16) Heap {
         std::array<uint8_t,0x60> manager{};
         std::array<uint64_t,512> blocks{},arena{};
@@ -1512,13 +1515,22 @@ int worldStorageHelpersOracle() {
     std::mt19937_64 random(0x15a180159a90ull);
     auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
     uint64_t checks=0,bad=0,calls=0,allocations=0,frees=0,grows=0,overlaps=0,noInsert=0;
-    for(unsigned routine=0;routine<3;++routine)for(unsigned trial=0;trial<50000;++trial) {
+    for(unsigned routine=0;routine<rootCount;++routine)for(unsigned trial=0;trial<50000;++trial) {
         fill(heap);fill(stack);fill(entityInputCpu);
         entityLeafHeapHeader=reinterpret_cast<uint64_t>(heap.arena.data());
         wr<uint32_t>(manager,256);wr<uint64_t>(manager+8,data);
         wr<uint64_t>(manager+0x10,blocks);wr<uint16_t>(manager+0x1a,512);
         entityInputCpu.g[1]=manager;entityInputCpu.g[4]=rsp;entityNativeTarget=G(roots[routine]);
-        if(routine==0) {
+        if(zones) {
+            const uint16_t count=trial%13==0?0:uint16_t(trial%(routine?65:49));
+            const bool grow=routine==0||trial%3==0;const uint32_t amount=trial%17;
+            wr<uint16_t>(manager+0x18,count);wr<uint16_t>(manager+0x1a,grow?count:512);
+            if(!count&&(trial&1)&&grow)wr<uint64_t>(manager+0x10,0);
+            if(grow&&count&&trial%5==0) {entityLeafHeapHeader=blocks+8*(trial%4);++overlaps;}
+            grows+=grow;entityInputCpu.g[1]=manager+0x10;
+            entityInputCpu.g[2]=(random()&0xffffffff00000000ull)|(routine?amount:count+amount);
+            if(routine==0)entityInputCpu.g[8]=(random()&0xffffffff00000000ull)|count;
+        } else if(routine==0) {
             const auto kind=trial%7;const uint16_t count=kind==0?0:1+trial%17;
             wr<uint16_t>(manager+0x18,count);wr<uint64_t>(manager+0x20,kind==1?0:reinterpret_cast<uint64_t>(heap.nodes[0].data()));
             for(unsigned i=0;i<count;++i) {
@@ -1593,13 +1605,14 @@ int worldStorageHelpersOracle() {
             std::printf("world storage helper%x case%u CPU%d heap%d stack%d events%d\n",roots[routine],trial,cpuSame,heapSame,stackSame,eventsSame);
     }
     entityLeafHeapHeader=0;
-    for(unsigned i=0;i<3;++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
-    std::printf("%sworld storage helpers150000 cases/%llu allocation-free calls/%llu allocations/%llu frees/%llu actual memmoves/%llu actual nested inserts/%llu growth inputs/%llu allocation overlaps/%llu nonpositive inserts/%llu fullCPU+heap+stack+order checks/%llu mismatches: %s\n",
+    for(unsigned i=0;i<rootCount;++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
+    std::printf("%sworld %s%u cases/%llu allocation-free calls/%llu allocations/%llu frees/%llu actual memmoves/%llu actual nested inserts/%llu growth inputs/%llu allocation overlaps/%llu nonpositive inserts/%llu fullCPU+heap+stack+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
         "direct export: ",
 #endif
+        zones?"zone arrays":"storage helpers",50000*rootCount,
         (unsigned long long)calls,(unsigned long long)allocations,(unsigned long long)frees,
         (unsigned long long)service.moves,(unsigned long long)service.insertions,(unsigned long long)grows,
         (unsigned long long)overlaps,(unsigned long long)noInsert,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");
@@ -1944,11 +1957,12 @@ int main(int argc,char** argv) {
     const bool initialized=argc==3&&!std::strcmp(argv[2],"initialized");
     const bool storage=argc==3&&!std::strcmp(argv[2],"storage");
     const bool storageHelpers=argc==3&&!std::strcmp(argv[2],"storage-helpers");
+    const bool zoneArrays=argc==3&&!std::strcmp(argv[2],"zone-arrays");
     const bool enabled=argc==3&&!std::strcmp(argv[2],"entry-enabled");
     const bool component=argc==3&&!std::strcmp(argv[2],"component");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!enabled&&!component)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -1962,7 +1976,7 @@ int main(int argc,char** argv) {
     if(manager||linked)return worldManagerOracle(linked);
     if(reference||referenceStorage||construction||initialized)return worldReferenceConstructorOracle(referenceStorage||construction||initialized,construction||initialized,initialized);
     if(storage)return worldStorageOracle();
-    if(storageHelpers)return worldStorageHelpersOracle();
+    if(storageHelpers||zoneArrays)return worldStorageHelpersOracle(zoneArrays);
     if(enabled)return worldPopulationEntryOracle();
     if(component)return worldComponentOracle();
     entityNativeTarget=G(0xfed690);

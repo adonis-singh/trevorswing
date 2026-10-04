@@ -76,7 +76,8 @@ void WorldComponentQuery(LiftCpu& cpu);
 // reset,93e670 reference-store construction and159880 retained storage allocation. Pool/coalescing/
 // allocation/list services and live storage are required.15a180 compacts64B storage,159a90
 // reinserts/joins/grows free ranges;15d270 inserts retained8B cells. Encoded managers and headers
-// are never initialized here.
+// are never initialized here. dae3e0/dae510 grow native56B/20B population-zone record arrays,
+// preserving unwritten fields and requiring actual heap allocation/free services.
 void WorldList(LiftCpu& cpu,uint64_t target);
 
 // fed690/fed6e0: update registered entities whose flags match mask. The callback table and registry are live
