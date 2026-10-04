@@ -56,8 +56,8 @@ uint64_t createInputToken(InputTokenRequest a,InputTokenState& state,InputTokenS
     write(token,0xa8,uint64_t(0));write(token,0x68,std::array<uint64_t,2>{token+0x68,token+0x68});
     write(token,0x78,std::array<uint64_t,2>{token+0x78,token+0x78});write(token,0x98,uint64_t(0));
     write(token,0x48,std::array<uint64_t,2>{token+0x48,token+0x48});
-    write(token,0xa0,a.primary);write(token,0xa4,a.impersonation);
-    write(token,0xb0,a.primary?uint32_t(-1):a.session);write(token,0xb4,a.elevation);
+    write(token,0xa0,a.primary);write(token,0xa4,a.session);
+    write(token,0xb0,a.primary?uint32_t(-1):a.impersonation);write(token,0xb4,a.elevation);
     const auto user=duplicate(a.userSid,sidBytes(a.userSid),state,services);write(token,0x88,user);
     if(!user){releaseInputObject(token,services.objects);return 0;}
     for(uint32_t i=0;i<a.groupCount;++i,a.groups+=16){
@@ -93,7 +93,7 @@ int32_t assignInputTokenLabel(uint64_t token,uint64_t source,InputTokenState& st
     if(!call(services.validDescriptor,p,uint32_t(bytes)))throw std::logic_error("input token sd_is_valid( sd, sd_size )");
     const auto result=call(services.setDescriptor,token,p,uint32_t(0x10),token);call(services.objects.free,p);return result;
 }
-uint64_t createInputAdminToken(uint32_t primary,uint32_t session,uint32_t elevation,uint32_t impersonation,
+uint64_t createInputAdminToken(uint32_t primary,uint32_t impersonation,uint32_t elevation,uint32_t session,
                               InputTokenState& state,InputTokenServices& services){
     auto administrators=sid(5,std::array<uint32_t,2>{32,544}),users=sid(5,std::array<uint32_t,2>{32,545});
     auto logon=sid(5,std::array<uint32_t,3>{5,0,0});
@@ -108,7 +108,7 @@ uint64_t createInputAdminToken(uint32_t primary,uint32_t session,uint32_t elevat
     constexpr uint32_t ids[]={23,7,8,17,18,12,19,24,9,20,22,11,13,14,10,15,5,25,28,29,30};
     std::array<Privilege,21> privileges;
     for(unsigned i=0;i<privileges.size();++i)privileges[i]={ids[i],0,(ids[i]==23||ids[i]==10||ids[i]==29||ids[i]==30)?2u:0u};
-    const auto token=createInputToken({primary,impersonation,user,address(groups),8,address(privileges),21,dacl,0,4,session,elevation},state,services);
+    const auto token=createInputToken({primary,session,user,address(groups),8,address(privileges),21,dacl,0,4,impersonation,elevation},state,services);
     // Native69715 dereferences the returned token even on allocation failure.
     if(!read<uint64_t>(token,0x98))throw std::logic_error("input token token->primary_group");
     if(!assignInputTokenLabel(token,address(highSid),state,services)){releaseInputObject(token,services.objects);return 0;}
@@ -236,6 +236,7 @@ int32_t setInputSecurityDefaults(uint64_t object,uint64_t descriptor,uint32_t in
     call(services.free,read<uint64_t>(object,0x28));write(object,0x28,result);return 1;
 }
 uint64_t inputTokenKernelObjectList(uint64_t token){return token+0x48;}
+uint32_t inputTokenSessionId(uint64_t token){return read<uint32_t>(token,0xa4);}
 void destroyInputToken(uint64_t token,uint64_t ops,InputObjectServices& services){
     if(read<uint64_t>(token,8)!=ops)throw std::logic_error("input token obj->ops == &token_ops");
     call(services.free,read<uint64_t>(token,0x88));

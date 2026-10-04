@@ -128,7 +128,7 @@ int main(int argc,char** argv)try{
         std::pair{"replace_security_labels",size_t(0x308)},std::pair{"token_get_default_dacl",size_t(8)},
         std::pair{"token_get_owner",size_t(8)},std::pair{"token_get_primary_group",size_t(8)},
         std::pair{"token_get_kernel_obj_list",size_t(5)},std::pair{"free_kernel_objects",size_t(0x12e)},
-        std::pair{"unlink_named_object",size_t(0x4e)}})roots.push_back(root);
+        std::pair{"unlink_named_object",size_t(0x4e)},std::pair{"token_get_session_id",size_t(7)}})roots.push_back(root);
     std::vector<std::vector<uint8_t>> bodies;
     for(const auto& [name,size]:roots){auto* p=image.memory+image.symbol(name);bodies.emplace_back(p,p+size);}
     parseNative=reinterpret_cast<decltype(parseNative)>(dlsym(RTLD_DEFAULT,"__isoc23_strtoull"));
@@ -183,6 +183,7 @@ int main(int argc,char** argv)try{
         const auto nativeValid=reinterpret_cast<int32_t(*)(uint64_t,uint32_t)>(image.memory+image.symbol("sd_is_valid"));
         const auto nativeSet=reinterpret_cast<int32_t(*)(uint64_t,uint64_t,uint32_t,uint64_t)>(image.memory+image.symbol("set_sd_defaults_from_token"));
         const auto nativeKernelList=reinterpret_cast<uint64_t(*)(uint64_t)>(image.memory+image.symbol("token_get_kernel_obj_list"));
+        const auto nativeSession=reinterpret_cast<uint32_t(*)(uint64_t)>(image.memory+image.symbol("token_get_session_id"));
         std::signal(SIGSEGV,fault);std::mt19937_64 rng(0x688f03e530);uint64_t checks=0,bad=0,positives=0,zero=0,invalid=0,overflow=0,files=0;
         auto check=[&](bool value,const char* what){++checks;if(!value){++bad;if(bad<8)std::fprintf(stderr,"security trial%u mode%u %s\n",trial,mode,what);}};
         auto acl=[&](uint64_t p,uint32_t seed){
@@ -265,6 +266,7 @@ int main(int argc,char** argv)try{
             check(globals()==expectedGlobals,"globals");check(events==expectedEvents,"service state/order");
             const auto query=trial%2?at(0x1000):uint64_t(-1);
             check(nativeKernelList(query)==inputTokenKernelObjectList(query),"kernel getter");
+            check(nativeSession(at(0x1000))==inputTokenSessionId(at(0x1000)),"session getter");
             positives+=result!=0;zero+=result==0;invalid+=mode==0&&result==0;overflow+=expectedGlobals.error==0xc0000077;
             if(bad){
                 for(size_t k=0;k<std::min(events.size(),expectedEvents.size());++k)if(!(events[k]==expectedEvents[k])){
@@ -307,16 +309,16 @@ int main(int argc,char** argv)try{
                 try{
                     auto s=state();
                     if(mode==0){
-                        result=original?admin(a.primary,a.session,a.elevation,a.impersonation):createInputAdminToken(a.primary,a.session,a.elevation,a.impersonation,s,services);
+                        result=original?admin(a.primary,a.impersonation,a.elevation,a.session):createInputAdminToken(a.primary,a.impersonation,a.elevation,a.session,s,services);
                     }else if(mode<=2){
-                        result=original?token(a.primary,a.impersonation,a.userSid,a.groups,a.groupCount,a.privileges,a.privilegeCount,
-                            a.defaultDacl,a.modifiedId,a.primaryGroup,a.session,a.elevation):createInputToken(a,s,services);
+                        result=original?token(a.primary,a.session,a.userSid,a.groups,a.groupCount,a.privileges,a.privilegeCount,
+                            a.defaultDacl,a.modifiedId,a.primaryGroup,a.impersonation,a.elevation):createInputToken(a,s,services);
                     }else if(mode<=4){result=uint32_t(original?label(at(0x1000),at(0x400)):assignInputTokenLabel(at(0x1000),at(0x400),s,services));}
                     else if(mode==5)result=original?dacl():createInputDefaultDacl(s,services);
                     else{
                         if(original)init();else initializeInputUserSid(s,services);
-                        if(mode==7)result=original?admin(a.primary,a.session,a.elevation,a.impersonation):
-                            createInputAdminToken(a.primary,a.session,a.elevation,a.impersonation,s,services);
+                        if(mode==7)result=original?admin(a.primary,a.impersonation,a.elevation,a.session):
+                            createInputAdminToken(a.primary,a.impersonation,a.elevation,a.session,s,services);
                     }
                     if(result&&(mode<=2||mode==7)&&trial%2){if(original)release(result);else releaseInputObject(result,services.objects);}
                 }catch(const std::logic_error& e){
