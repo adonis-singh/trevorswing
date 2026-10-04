@@ -262,7 +262,8 @@ bool msm2BufferReady(std::span<uint8_t> buffer,Msm2BufferReadyServices& services
     const auto read=[]<class T>(std::span<const uint8_t> source,size_t offset){T value;
         std::memcpy(&value,source.data()+offset,sizeof value);return value;};
     const uint8_t initial=buffer[4];
-    if(!(initial&1)){services.synchronize();return true;}
+    // Installed2c7dd60's feature query2c836a0 is xor al,al; no synchronization side effects.
+    if(!(initial&1))return true;
     if(!(initial&0x10))return false;
     if(!(buffer[4]&0x20)) {
         const auto slot=read.operator()<int16_t>(buffer,0x2e);

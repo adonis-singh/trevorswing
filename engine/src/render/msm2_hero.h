@@ -319,7 +319,6 @@ struct Msm2BufferWaitState {
     uint32_t count;uint64_t owner; //actual bd56538/9f16be0
 };
 struct Msm2BufferReadyServices {
-    virtual void synchronize()=0; //2c7dd60 global GPU synchronization, not buffer allocation
     virtual Msm2BufferWaitState waitState()=0;
     virtual void wait(uint64_t fence,uint32_t count,uint64_t owner)=0; //2ccb310
     virtual void progress()=0; //3083450 native20-pause progress boundary
@@ -328,7 +327,8 @@ struct Msm2BufferReadyServices {
     virtual ~Msm2BufferReadyServices()=default;
 };
 //Complete2b3e450: actual buffer/streaming flags stay borrowed and are reread after
-// required waits. No completion, allocation, fence or device source is invented.
+// required waits. Native immediate2c7dd60 exits through literal-false2c836a0.
+// No completion, allocation, fence or device source is invented.
 bool msm2BufferReady(std::span<uint8_t> buffer,Msm2BufferReadyServices& services);
 struct Msm2BufferCopyGpu {uint64_t resource,source;std::array<uint32_t,6> box;};
 //Complete2c901e0 packet: native resource/mapped base at+40/+48, signed source

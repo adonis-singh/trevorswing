@@ -352,9 +352,6 @@ void readyMutation(std::span<uint8_t> buffer,bool progress) {
     put(buffer.data(),0x10,get<uint32_t>(buffer,0x10)^0xa5712345u);
     put(buffer.data(),0x18,get<uint32_t>(buffer,0x18)+0x923489abu);
 }
-MSABI void readySynchronize() {
-    calls.push_back(40);if(readyCase%7==0)readyNative[4]|=0x11;
-}
 MSABI void readyWait(void* source,uint64_t fence,uint32_t count,uint64_t owner,uint64_t extra) {
     const auto slot=get<int16_t>(readyNative,0x2e);
     if(reinterpret_cast<uint64_t>(source)!=context||slot<0||fence!=readyFences[size_t(slot)]||count!=readyWaitCount||owner!=readyWaitOwner||extra)
@@ -374,7 +371,6 @@ struct BufferReadyServices final:tse::Msm2BufferReadyServices {
     std::span<uint8_t> buffer;std::span<const uint8_t> registry;
     std::vector<uint32_t> order;std::vector<tse::Msm2BufferCopyGpu> packets;
     uint32_t progresses=0;size_t fenceCount=4,allocationBytes=8;
-    void synchronize()override {order.push_back(40);if(readyCase%7==0)buffer[4]|=0x11;}
     tse::Msm2BufferWaitState waitState()override {return {{readyFences.data(),fenceCount},readyWaitCount,readyWaitOwner};}
     void wait(uint64_t fence,uint32_t count,uint64_t owner)override {
         const auto slot=get<int16_t>(buffer,0x2e);
@@ -855,10 +851,9 @@ int main() {
         batchChecks,batchDifferences,batchEntries,batchDrawCount,batchEmpty,batchRepeats,batchReadyCalls,batchLate,batchNoTable,batchGuards,batchDifferences?"FAIL":"PASS");
     std::fflush(stdout);
     // Original2b3e450 and2c901e0 execute together, including the published40
-    // flag observed through an aliased block-count owner. Actual synchronization,
-    // wait/progress and terminal upload remain explicit controlled services.
+    // flag observed through an aliased block-count owner. Original2c7dd60 and its
+    // literal-false2c836a0 execute; wait/progress/upload are controlled services.
     std::memcpy(reinterpret_cast<void*>(image.va(0x2b3e450)),bufferReadyCode.data(),bufferReadyCode.size());
-    jump(image,0x2c7dd60,reinterpret_cast<void*>(&readySynchronize));
     jump(image,0x2ccb310,reinterpret_cast<void*>(&readyWait));
     jump(image,0x3083450,reinterpret_cast<void*>(&readyAdvance));
     jump(image,0x2c572b0,reinterpret_cast<void*>(&readyCopy));
@@ -879,11 +874,14 @@ int main() {
         readyWaitCount=rng();readyWaitOwner=(uint64_t(rng())<<32)|rng();
         put(reinterpret_cast<void*>(image.va(0xbd56528)),0,reinterpret_cast<uint64_t>(readyFences.data()));
         put(reinterpret_cast<void*>(image.va(0xbd56538)),0,readyWaitCount);put(reinterpret_cast<void*>(image.va(0x9f16be0)),0,readyWaitOwner);
+        const uint8_t syncDisabled=uint8_t(n%3),syncState=uint8_t(n%4);
+        put(reinterpret_cast<void*>(image.va(0xc0b12b9)),0,syncDisabled);put(reinterpret_cast<void*>(image.va(0xc0b1aed)),0,syncState);
         const uint8_t active=uint8_t(n%4);put(reinterpret_cast<void*>(image.va(0xc0bcd40)),0,active);put(reinterpret_cast<void*>(context),8*active,device);
         for(auto& byte:registry)byte=uint8_t(rng());
         const auto beforeAllocations=allocations;std::array<uint8_t,0x50> beforeRegistry;std::copy(registry.begin(),registry.end(),beforeRegistry.begin());
         calls.clear();readyPackets.clear();BufferReadyServices services;services.buffer=portableBuffer;services.registry=registry;
         for(size_t step=0;step<3;++step) {
+            readyImmediate+=!(nativeBuffer[4]&1);
             const bool a=bufferReady(nativeBuffer.data()),e=tse::msm2BufferReady(portableBuffer,services);
             ++readyChecks;readyDifferences+=a!=e;readyFalse+=!a;
             for(size_t off=0;off<nativeBuffer.size();off+=4) {
@@ -897,7 +895,9 @@ int main() {
             }
         }
         readyChecks+=2;readyDifferences+=allocations!=beforeAllocations||!std::equal(registry.begin(),registry.end(),beforeRegistry.begin());
-        readyAliases+=alias;readyImmediate+=std::count(calls.begin(),calls.end(),40);readyWaits+=std::count(calls.begin(),calls.end(),41);
+        readyChecks+=2;readyDifferences+=*reinterpret_cast<const uint8_t*>(image.va(0xc0b12b9))!=syncDisabled||
+            *reinterpret_cast<const uint8_t*>(image.va(0xc0b1aed))!=syncState;
+        readyAliases+=alias;readyWaits+=std::count(calls.begin(),calls.end(),41);
         readySpins+=std::count(calls.begin(),calls.end(),42);readyCopies+=readyPackets.size();
         if(readyDifferences){std::printf("buffer first failure n%u calls%zu/%zu copies%zu/%zu\n",n,calls.size(),services.order.size(),readyPackets.size(),services.packets.size());break;}
     }
@@ -913,7 +913,7 @@ int main() {
     rejectReady([&]{tse::msm2BufferCopyGpu(registry.first(0x4f),0,0,0);});
     readyDifferences+=readyGuards!=4||!readyAliasCopies;
     std::printf("native streamed buffer readiness:200000 retained chains/600000 original2b3e450 calls/%zu state+copy+order checks/%zu differences;"
-        "%zu sync/%zu waits/%zu progress/%zu copies/%zu alias sources/%zu alias copies/%zu false;guards%zu/4\n%s\n",
+        "%zu immediate/%zu waits/%zu progress/%zu copies/%zu alias sources/%zu alias copies/%zu false;guards%zu/4\n%s\n",
         readyChecks,readyDifferences,readyImmediate,readyWaits,readySpins,readyCopies,readyAliases,readyAliasCopies,readyFalse,readyGuards,readyDifferences?"FAIL":"PASS");
     differences+=readyDifferences;
     return differences?1:0;
