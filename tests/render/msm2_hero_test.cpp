@@ -188,6 +188,8 @@ int main(int argc, char** argv) {
     }
     auto resident = createHeroTargets(gpu, width, height);
     auto caster = gpu.createTargets(width,height,{});
+    auto expandedCaster = gpu.createTargets(width,height,{});
+    auto positionCaster = gpu.createTargets(width,height,{});
     std::map<std::string,Msm2ShadowProgram> casterPrograms;
     for(const auto& material:hero.parts[0].materials)if(!material.vs.empty())
         casterPrograms.try_emplace(material.data.graph,msm2ShadowProgram(archives,material.data.graph,install,cache));
@@ -275,11 +277,28 @@ int main(int argc, char** argv) {
         if(gpu.stats().imageReadbacks!=casterBefore.imageReadbacks || gpu.stats().imageUploads!=casterBefore.imageUploads ||
            gpu.stats().submissions!=casterBefore.submissions)throw std::runtime_error("native shadow caster performed a CPU round trip");
         std::vector<uint32_t> casterDepth;gpu.readTargets(*caster,{},casterDepth);
-        size_t casterDifferences=0;
-        for(uint32_t y=0;y<height;++y)for(uint32_t x=0;x<width;++x)
-            casterDifferences+=casterDepth[y*width+x]!=actual.depth[(height-1-y)*width+x];
-        std::printf("native shadow frame%d: %zu independently shaded depth words/%zu differences\n",f,casterDepth.size(),casterDifferences);
-        if(casterDifferences)throw std::runtime_error("native graph shadow position differs from independent G-buffer position");
+        size_t rasterDifferences=0,coverageDifferences=0;uint32_t maxRasterUlp=0;
+        for(uint32_t y=0;y<height;++y)for(uint32_t x=0;x<width;++x) {
+            const auto a=casterDepth[y*width+x],b=actual.depth[(height-1-y)*width+x];
+            rasterDifferences+=a!=b;coverageDifferences+=(a!=bits(1))!=(b!=bits(1));
+            maxRasterUlp=std::max(maxRasterUlp,a>b?a-b:b-a);
+        }
+        // Isolate opposite-viewport raster interpolation from the two installed vertex programs.
+        gpu.beginBatch();gpu.clearTargets(*positionCaster);
+        for(size_t m=0;m<hero.parts[0].meshes.size();++m) {
+            auto& part=hero.parts[0];const uint32_t material=part.model.meshes[m].material;
+            if(part.materials[material].vs.empty())continue;
+            const Msm2ShadowProgram position{0,0,part.materials[material].vs,{},{}};
+            drawHeroShadowMesh(gpu,part.meshes[m],part.materials[material],position,frame,positionCaster->depth,
+                               {{0,0},{width,height}},material,0,&residentHero.parts[0].meshes[m],
+                               &residentHero.parts[0].materials[material],&residentHero);
+        }
+        gpu.endBatch();std::vector<uint32_t> positionDepth;gpu.readTargets(*positionCaster,{},positionDepth);
+        if(positionDepth!=casterDepth)throw std::runtime_error("installed G-buffer/shadow VS positions differ with the same atlas raster state");
+        std::printf("native shadow frame%d: G-buffer VS/same positive viewport exact; opposite viewport %zu depth differences(max%uULP)/%zu coverage differences\n",
+                    f,rasterDifferences,maxRasterUlp,coverageDifferences);
+        if(coverageDifferences)throw std::runtime_error("G-buffer/shadow viewports differ in coverage");
+        gpu.clearTargets(*expandedCaster);
         // Expand posed positions/normal/tangent/UV0 and each extra stream in the original triangle order. Separate
         // chunks keep local indices in u16; neither the original index array nor its vertex sharing survives.
         const auto& part = hero.parts[0];
@@ -307,8 +326,13 @@ int main(int argc, char** argv) {
                 for (size_t i = 0; i < count; ++i)
                     std::memcpy(data.previousVertices.data() + i * 4, posed.previousVertices.data() + input.idx[first + i] * 4, 16);
                 drawHeroMesh(gpu, data, mat, frame, expected, input.material);
+                drawHeroShadowMesh(gpu,data,mat,casterPrograms.at(mat.data.graph),frame,expandedCaster->depth,
+                                   {{0,0},{width,height}},input.material);
             }
         }
+        std::vector<uint32_t> expandedCasterDepth;gpu.readTargets(*expandedCaster,{},expandedCasterDepth);
+        if(expandedCasterDepth!=casterDepth)throw std::runtime_error("native indexed/resident shadow differs from independent expanded packed triangles");
+        std::printf("native shadow frame%d: %zu independent expanded/resident depth words/0\n",f,casterDepth.size());
         size_t covered = 0, different = 0;
         for (size_t p = 0; p < size_t(width) * height; ++p) covered += actual.colour[2][p * 2 + 1] != 0;
         for (size_t t = 0; t < 5; ++t)
