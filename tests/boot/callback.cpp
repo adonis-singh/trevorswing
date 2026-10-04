@@ -7,6 +7,7 @@
 #include "tse/ambient_audio.h"
 #include "../math/pe.h"
 #include "../math/site.h"
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdio>
@@ -126,10 +127,57 @@ static bool checkAmbientMath(const pe::Image& image) {
     std::printf("ambient math callbacks:150000 native roots/%u direct+hosted wholeCPU-stack-object checks/0; %u required originalCRT service calls; unbound rejected\n",checks,math.calls);
     return true;
 }
+
+// a9b510: packed unsigned-key lookup; caller supplies output pointer, not a scalar-return ABI.
+static bool checkPackedKeys(const pe::Image& image) {
+    std::mt19937_64 random(0xa9b510);
+    alignas(16)std::array<uint8_t,32> object;
+    alignas(16)std::array<uint8_t,320> table;
+    alignas(16)std::array<uint8_t,1024> stack;
+    const auto address=[](auto& value){return reinterpret_cast<uint64_t>(&value);};
+    const auto put=[](uint64_t pointer,auto value){std::memcpy(reinterpret_cast<void*>(pointer),&value,sizeof value);};
+    const auto rsp=address(stack)+stack.size()-128+8;
+    site::Patch finish(image.va(0xa9b56b)); // Only this leaf's return is reached; no overlapping live entry.
+    unsigned checks=0,hits=0,aliases=0,missing=0;
+    for(unsigned trial=0;trial<100000;++trial) {
+        for(auto& byte:object)byte=uint8_t(random());for(auto& byte:table)byte=uint8_t(random());
+        for(auto& byte:stack)byte=uint8_t(random());
+        const auto data=address(table)+3;
+        const int32_t count=trial%7==0?-1:trial%7==1?INT32_MIN:int32_t(trial%33);
+        put(data+5,count);
+        std::array<uint32_t,32> keys{};
+        for(unsigned k=0;k<keys.size();++k)keys[k]=uint32_t(random()%1024);
+        std::sort(keys.begin(),keys.end());
+        for(unsigned k=0;k<keys.size();++k){put(data+9+k*8,keys[k]);put(data+0xd+k*8,uint32_t(random()));}
+        const uint64_t pointer=trial%11?data:0;put(address(object)+8,pointer);
+        site::Ctx input{},expected{};
+        for(auto& x:input.xmm)for(auto& word:x)put(address(word),uint32_t(random()));
+        for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;input.gpr[site::RCX]=address(object)+8;
+        input.gpr[site::RDX]=trial%4==0?address(table)+8:trial%4==1?address(table)+12+8*(trial%32):
+                             trial%4==2?address(object)+24:rsp+0x28;
+        const uint32_t key=trial%5==0?UINT32_MAX:trial%5==1?0:keys[trial%keys.size()];
+        input.gpr[site::R8]=(random()&0xffffffff00000000ull)|key;
+        const auto beforeObject=object;const auto beforeTable=table;const auto beforeStack=stack;
+        site::run(image.va(0xa9b510),input,expected);
+        const auto wantedObject=object;const auto wantedTable=table;const auto wantedStack=stack;
+        uint32_t value;std::memcpy(&value,reinterpret_cast<void*>(input.gpr[site::RDX]),4);
+        hits+=value!=UINT32_MAX;missing+=pointer==0||count<=0;aliases+=trial%4<2;
+        object=beforeObject;table=beforeTable;stack=beforeStack;
+        tse::boot::CallbackRegisters actual;
+        std::memcpy(actual.xmm.data(),input.xmm,sizeof input.xmm);std::memcpy(actual.gpr.data(),input.gpr,sizeof input.gpr);
+        tse::boot::runCallback(rsp,image.va(0xa9b510),actual);checks+=4;
+        if(std::memcmp(actual.xmm.data(),expected.xmm,sizeof expected.xmm)||std::memcmp(actual.gpr.data(),expected.gpr,sizeof expected.gpr)||
+           object!=wantedObject||table!=wantedTable||stack!=wantedStack){
+            std::fprintf(stderr,"packed key trial%u count%d key%x\n",trial,count,key);return false;
+        }
+    }
+    std::printf("packed-key callback:100000 original roots/%u wholeCPU-stack-table-object checks/0; %u hits/%u null-empty-negative/%u output aliases\n",checks,hits,missing,aliases);
+    return true;
+}
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
     gd::load_images(argv[1]);const auto& image=gd::g_exe;
-    if(!checkAmbientMath(image))return 1;
+    if(!checkAmbientMath(image)||!checkPackedKeys(image))return 1;
     using Set=void(__attribute__((ms_abi)) *)(void*,float);
     using Within=uint8_t(__attribute__((ms_abi)) *)(void*,void*,float);
     using Point=void*(__attribute__((ms_abi)) *)(void*,void*,void*);

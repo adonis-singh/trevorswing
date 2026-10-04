@@ -1,7 +1,8 @@
 // Prints what Wine answers to the Win32 calls of GTA's startup that boot.cpp hosts with fixed values: the registry
 // keys, the game directory's final path, volume and storage query, the processor topology and affinity, the DLL
 // and function addresses GetProcAddress returns, the administrator check and the local AppData folder.
-// Build: x86_64-w64-mingw32-gcc -O1 -o wine_probe.exe wine_probe.c -lshell32 -lole32 -luuid -ladvapi32 -lcfgmgr32 -ldxguid
+// GUI subsystem avoids a conhost window taking focus from the native window/key fixture (GTA is GUI too).
+// Build: x86_64-w64-mingw32-gcc -O1 -mwindows -o wine_probe.exe wine_probe.c -lshell32 -lole32 -luuid -ladvapi32 -lcfgmgr32 -ldxguid
 // Run in a prefix with the reference's drive letters (dosdevices x: -> the home directory, as in the GTA prefix):
 //   WINEPREFIX=<prefix> <GE-Proton11-3>/files/bin/wine wine_probe.exe
 #define WIN32_LEAN_AND_MEAN
@@ -1010,9 +1011,13 @@ static int windowKeyClock(void) {
     printf("KeyClockReady display%s auth%s tick%llu\n",display,auth,(unsigned long long)GetTickCount64());fflush(stdout);
     Sleep(500);unsigned count=0;ULONGLONG start=GetTickCount64();
     while(count<6&&GetTickCount64()-start<12000){
-        ULONGLONG before=GetTickCount64();SetLastError(0xdeadbeef);
-        if(!PeekMessageW(&message,0,WM_KEYFIRST,WM_KEYLAST,PM_REMOVE)){Sleep(1);continue;}
+        ULONGLONG before=GetTickCount64();memset(&message,0xcd,sizeof message);SetLastError(0xdeadbeef);
+        if(!PeekMessageW(&message,0,0,0,PM_REMOVE)){Sleep(1);continue;}
         DWORD error=GetLastError();ULONGLONG after=GetTickCount64();
+        if(message.message<WM_KEYFIRST||message.message>WM_KEYLAST){
+            printf("KeyClockOther message%x error%lu bytes",message.message,error);bytes(&message,sizeof message);puts("");
+            DispatchMessageW(&message);continue;
+        }
         printf("KeyClockMessage index%u sameWindow%u tickBefore%llu tickAfter%llu getMessageTime%lu error%lu bytes",count++,
             message.hwnd==window,(unsigned long long)before,(unsigned long long)after,(DWORD)GetMessageTime(),error);
         bytes(&message,sizeof message);puts("");fflush(stdout);
