@@ -1631,3 +1631,31 @@ path totals:19,396,861 native/19,396,519 portable comparisons0. Both variants
 compare original and port at the same retained addresses inside their process.
 No live heap/Actor claim; mode1 backend wrappers and real platform/registry/
 profiles/resources/components stillneeded. Logs settings-arena/{initial,recheck}.
+
+
+2026-10-04 08:21 — Native mode1 backend and complete heap allocation
+
+1aebcc4f6 composes31310e0 initialize,31311e0 reset,3131190 teardown,
+3131320 snapshot,3131210 allocate and3131260 free with the actual TLSF core.
+312c720/312c170 accounting preserves wrapped counters and signed peaks.
+The original backend/core bodies remain intact. Required OS backing is
+controlled at312bfa0/312c3e0 only. Shared Linux/Windows and native/portable
+2/2PASS44.23s: each10k initializes/5k whole312cc30 roots/304 backing failures/
+9696 resets/10k destroys/3334 OS backings/3958 releases/10k snapshots/7500
+output aliases/64k retained operations/100k accounting cases,whole state and
+ordered services0. Evidence settings-tlsf-backend and its shared LastTest.log.
+
+111d9cfdf ports whole312bd60/312c2f0/312c640/312ce60 allocation/free/size/
+contains,including native child/pool priority,live flags,ordered critical
+sections,debug prefix/footer fills and failure reporting. Successful child/
+pool Contains returns before parent unlock in the original; that behavior
+is preserved. OS locks,pool operations,RNG,pattern and failure reporting
+remain required providers. The oracle uses unchanged outer heap bodies and
+unchanged TLSF backend/core; only those provider boundaries are controlled.
+Shared Linux/Windows and native/portable2/2PASS45.25s: each28k allocations/
+36k frees/3k NULL returns/28k real size queries/20k routing cases,whole heap/
+arena/user bytes/guards/returns/ordered services0. Combined20,091,787 native
+and20,092,027 portable comparisons0; address-dependent arena paths account
+for differing totals. Logs settings-heap-allocation and shared LastTest.log.
+No live Actor/system initialization claim: actual OS/context/profile/array/
+resource/component providers remain required. Game still has no native Actor.

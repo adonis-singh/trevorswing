@@ -2884,3 +2884,11 @@ port-native45/0+engine225/0,11source hashes exact. Controller-onlye3bdac122
 native100k/900k0+5/5PASS6.30s,seven service branches positive. Actualctor/seat/
 registry retained;heap/animation providers remain required,no live driving/Feel.
 Evidence construction/{startup,controller}/shared;docs/log/vehicle-runtime.md.
+
+2026-10-04 08:21 — lead: mode1 TLSF backend1aebcc4f6 Linux/Windows+native/
+portable2/2PASS44.23s,10k initialize/5k wholeheap roots/64k retained operations/
+100k accounting0. Complete heap111d9cfdf Linux/Windows+2/2PASS45.25s,each28k
+allocations/36k frees/28k size queries/20k child-pool routing,whole heap/arena/
+guards/ordered services0;20.092M combined checks0/path. OS/pool/RNG/failure
+providers remain mandatory;native context/profile/Actor startup stillopen.
+Evidence settings-{tlsf-backend,heap-allocation};docs/log/lead.md. No live/Feel.
