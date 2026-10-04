@@ -2010,3 +2010,9 @@ One matched90f92698a development pin and support hashes retained under
 actor-heap/lifecycle. Only the normal first static mode1 lifetime is demonstrated;
 nonempty deferred/child states, other backend modes and actual Actor/Game are
 not claimed. Changed shared lifecycle check follows the merge queue.
+
+Published f050a7c6557155bc2ad8969fd3982f82de2177dc now passes Linux/Windows
+headcheck and the changed msm2_heap_test1/1 in0.36s:14631 comparisons0,
+source hashes exact, actor-heap/lifecycle-shared/exit.status0. Both owned heap
+jobs are finished. Lead received the runtime destruction API for its actual
+settings consumer; no Game Actor/playable behavior is claimed from this check.
