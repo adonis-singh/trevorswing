@@ -65,6 +65,10 @@ void InitializeWorld(LiftCpu& cpu);
 // Parser/reset/model services and the live registry are required; no resource table is initialized here.
 void InitializePopulationResource(LiftCpu& cpu);
 
+// d90100 reallocates/clears retained population model flags and resolves authored b98b07d0 indices.
+// Native heap services and constructed32B model records remain mandatory.
+void ResetPopulationModelFlags(LiftCpu& cpu);
+
 // Native region/reaction wrappers787030/c1f7a0/15c6d30/e153e0, plus the existing traced791610
 // selector. Live region tables/pools and reaction callees are required; unseen selector paths stop.
 // c6fd40/c67000 resolve/build native entity resource handles; encoded pools and handle services remain required.
