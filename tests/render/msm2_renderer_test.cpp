@@ -254,10 +254,10 @@ int main(int argc,char** argv) {
                 if(!presented)throw std::runtime_error("native renderer: no presented image");
                 stats=renderer.lastStats();
             } else {
-                if(frame==5&&!liveFrames) {
-                    stats=renderer.render(camera,conditions,retained.rgb,{},&character);
+                if(frame==5) {
                     retained.look=look;retained.current=current;retained.previous=previous;
                     retained.actor=actor;retained.priorActor=priorActor;retained.camera=camera;retained.conditions=conditions;
+                    stats=renderer.render(camera,conditions,retained.rgb,{},&character);
                     if(!output.empty()&&!stbi_write_png((output+"/"+name+"_5.png").c_str(),camera.width,camera.height,3,
                                                        retained.rgb.data(),camera.width*3))
                         throw std::runtime_error("native suit cache baseline PNG write");
@@ -327,6 +327,10 @@ int main(int argc,char** argv) {
                 parts->Advance(current.model,placement,1/60.f,std::nullopt,{},&placement);
                 const NativeCharacter character{&rig,&current,&previous,actor,actor,&look,1/60.f,{},parts.get()};
                 conditions.timerMs=2000+(frame+3)*17;
+                if(frame==liveFrames-1) {
+                    retained.current=current;retained.previous=previous;retained.actor=actor;retained.priorActor=actor;
+                    retained.camera=camera;retained.conditions=conditions;
+                }
                 if(frame==0) { check(vkQueueWaitIdle(queue(renderer)));start=std::chrono::steady_clock::now(); }
                 if(!renderer.present(camera,conditions,{},&character)||renderer.lastStats().sceneSamples!=1||
                     renderer.lastStats().obscuranceSteps!=1||!renderer.lastStats().nativeCharacterDraws||
@@ -339,6 +343,25 @@ int main(int argc,char** argv) {
             std::printf("%s live1280x720: %d completed frames, %.2f ms/frame (3 warmups excluded)\n",name,liveFrames,elapsed/liveFrames);
         }
         retained.parts=std::move(parts);retained.rig=std::move(ownedRig);
+    }
+    if(liveFrames) {
+        // Switch already-warm1280x720 suit owners using their actual last model-space
+        // poses. This isolates completed renderer cost; no new simulation step.
+        const auto start=std::chrono::steady_clock::now();
+        for(int frame=0;frame<liveFrames;++frame) {
+            const auto& s=saved[frame%2];const NativeCharacter source{s.rig.get(),&s.current,&s.previous,s.actor,
+                s.priorActor,&s.look,1/60.f,{},s.parts.get()};
+            renderer.present(s.camera,s.conditions,{},&source);
+            const auto stats=renderer.lastStats();
+            if(stats.nativeSuitCacheEntries!=2||stats.nativeSuitCacheHit!=1||stats.nativePipelineBuilds||
+               stats.nativeTextureUploads||stats.nativeBufferAllocations||!stats.nativeCharacterDraws||
+               stats.sceneSamples!=1||stats.obscuranceSteps!=1)
+                throw std::runtime_error("native completed warm suit switch rebuilt or omitted resources");
+        }
+        check(vkQueueWaitIdle(queue(renderer)));
+        const double elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+        std::printf("cached alternating1280x720:%d completed render-only frames,%.2f ms/frame,static builds/uploads/host allocations0\n",
+                    liveFrames,elapsed/liveFrames);
     }
     if(!liveFrames) {
         const auto character=[](const Saved& s) {return NativeCharacter{s.rig.get(),&s.current,&s.previous,s.actor,
