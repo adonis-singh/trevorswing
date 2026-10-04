@@ -42,8 +42,8 @@ InputDirectoryResult directory(uint32_t access,const InputDirectoryAttributes& a
 }
 uint32_t nativeDirectory(uint64_t output,uint32_t access,uint64_t a){const auto r=directory(access,nativeAttributes(a));write(output,0,r.handle);return r.status;}
 uint64_t createStation(const InputDirectoryAttributes& a,uint32_t access){attributeEvent("createStation",a,access);return trial%3==0?0u:0x3300u;}
-uint64_t nativeCreateStation(uint64_t a,uint32_t access,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t h){
-    if(c||d||e||f||g||h)throw std::runtime_error("native station nonzero option");return createStation(nativeAttributes(a),access);
+uint64_t nativeCreateStation(uint64_t a,uint32_t access,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g){
+    if(c||d||e||f||g)throw std::runtime_error("native station nonzero option");return createStation(nativeAttributes(a),access);
 }
 uint64_t createDesktop(const InputDirectoryAttributes& a,uint32_t access){attributeEvent("createDesktop",a,access);return trial%6==0?0u:0x7700u;}
 uint64_t nativeCreateDesktop(uint64_t a,uint64_t device,uint64_t mode,uint32_t flags,uint32_t access,uint64_t layout){
