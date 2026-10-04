@@ -86,8 +86,11 @@ Primary context clock/basis;4904 native source/copy/B5 checks are exact. Raw
 nonprimary/null-view dump gaps remain explicitly counted. Actual761 scripted
 PADs plus101 observed source-0 tail rows provide862 native f64 dt rows,14.536883s.
 Candidate displayed rows0..860 are contiguous; row861 has no encoded image.
-PAD→hero/camera consumption phase is still being audited before this candidate
-becomes the SBS map. Viewed nine-frame sheet:Peter perches, jumps, swings,
+Host's original native counter/submit/publish source and1721 Primary dt casts,
+861 actual f64 time recurrences and six state-entry clocks close the consumed
+PAD phase independently. The installed measured map covers script rows0..860;
+191 setup images retain native identity/basis with no inferred PAD frame.
+Viewed nine-frame sheet:Peter perches, jumps, swings,
 releases/dives, lands and stands upright. Capture exited0 and released its locks.
 
 The first matching GTA confirmation on dc8a5b22a/core0a958e99a89c56e87fe06ac717158aa18fc3f52a
@@ -97,7 +100,11 @@ per10frames at the300-frame preparation deadline. The preparation wait now allow
 limits. Failed session `phase1-fall-present-matched-20261004-221610` is preserved;
 this is no traversal verdict or camera-runtime change. Python syntax/diff pass;
 queued normally and published6e0ea1340. Next confirming run uses the same actual
-PADs after the phase audit; no pacing reconfirmation/full suite/READY.
+PADs after preparation-source diagnosis; no pacing reconfirmation/full suite/READY.
+The900-frame wait remains unproved. Failed CSV final-camera rotations oscillate
+with a fixed eye, but the preparation getter reads gameplay-camera rotation.
+Host-integration requests a bounded actual relative/gameplay/final getter
+comparison before any source change; no shake/filter/acceptance changes.
 
 The SBS reader can now prefer a `video_present_map.json` companion carrying
 explicit per-image native tick/PAD frame, complete encoded sequence and Primary
@@ -106,7 +113,9 @@ stale/unproved companion rejects without falling back to the timestamp map.
 Two controlled positive cases preserve a real gap, repeated images and a
 nonconstant native/PAD relation; fourteen missing/stale/ambiguous proof cases
 reject. Existing recordings without this companion keep their existing map.
-No companion is installed until the actual PAD phase proof passes.
+Actual1052-image validation now passes, including191 pre-script images; four
+new negatives reject hidden in-script rows, partial setup identities, wrong
+source hashes and missing phase proof. Companion SHA5343e33d0389f353de69de8da4542feaad3bcda00212ace0fb9dc3c9f480cb7b.
 
 Evidence: `delivery-fall/present-remap/{native-image-join,native-image-packets,
 check,host-input}.json`, `sheet.jpg`; independent source proof in
