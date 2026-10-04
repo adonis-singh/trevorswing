@@ -4009,3 +4009,11 @@ shared RelativeData3098730. Shared785fdbc57 Linux/Windows+4/4PASS1.78s; each
 nativeportable100k whole-table/300k0 +100k raw references0, original helpers
 intact. Actual initialized MemoryConfig/profile producer and configured
 manager/Actor/Game remain open. Evidence heap-budget;docs/log/lead.md.
+
+2026-10-04 18:00 — vehicle-runtime: canonical mode16d3750+speed e2c940
+source66f9d8e7f merged2eb06bbd0;shared20modes80.3M0+fiveCTests5.99s,
+full45held/225engine0,38sourceSHA exact. Two partialparent copies retire;
+original CDtask-list helper reused. Samepin34player routes continue; previous
+seat3 AApre uncovered16d391f failure retained until recordedproof completes.
+Actual vehicle/player/profile/frame providers,seats/IK/Game remain required.
+Evidence construction/mode-query/shared; no live driving/Feel.

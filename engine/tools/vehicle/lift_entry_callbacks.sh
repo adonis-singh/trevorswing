@@ -12,7 +12,7 @@ args=(165d590 enterPre 'rcx:ptr->eax'
       --entry '168e950=exitPre=rcx:ptr->eax'
       --entry '16952f0=exitPost=rcx:ptr->eax'
       --entry '1695d20=exitSignals=rcx:ptr->eax'
-      --export 1b806f0 --export 4f0c30 --export 1634bd0
+      --extern 1b806f0 --export 4f0c30 --export 1634bd0
       --export 165d590 --export 166e2f0 --export 1670b10 --export 1670bd0
       --export 168e950 --export 16952f0 --export 1695d20 --follow --open-sites --rsp-arg --gs gTeb --vtables-global --extern 16156b0 --extern 16157e0 --extern 6d6340 --extern 6d74d0)
 for routine in 1392b0 139650 33580 33f90 33e90 8ba40 701cb0 138150 1381b0; do

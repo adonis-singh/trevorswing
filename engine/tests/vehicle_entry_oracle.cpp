@@ -2275,8 +2275,96 @@ int vehicleModeChecks(pe::Image& image,uint64_t cases) {
     return covered?0:1;
 }
 
+// Native baa430/e1eae0, 1b806f0/4f0c30 and6d80e0; explicit native fixture state, no Game provider.
+struct VehicleProfileState {
+    alignas(16) std::array<uint8_t,0xa00> vehicle{};
+    alignas(16) std::array<uint8_t,0x180> fragment{};
+    std::array<std::array<uint8_t,0x80>,4> parts{};
+    std::array<uint64_t,4> partPointers{};
+    std::array<std::array<uint64_t,4>,2> types{};
+    alignas(16) std::array<uint8_t,0x40> profile{};
+    std::array<uint32_t,2> packet{};
+    std::array<uint64_t,2> playerManager{};
+    alignas(16) std::array<uint8_t,0x1100> ped{};
+    alignas(16) std::array<uint8_t,0x280> pending{};
+    bool operator==(const VehicleProfileState&) const=default;
+};
+int vehicleProfileChecks(pe::Image& image,uint64_t cases) {
+    struct Services final:tse::traffic::TrafficServices {
+        void call(LiftCpu&,uint64_t target,bool) final {liftBadTarget(0,target);}
+    } services;
+    tse::veh::BootVehicleBindings bindings(services);
+    VehicleProfileState state{},before{},expected{};
+    alignas(16) std::array<uint8_t,0x1000> stack{},stackBefore{},stackExpected{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+0x808);
+    constexpr std::array<uint32_t,16> values{0,0x80000000,1,0x80000001,0x3e800000,0x3f000000,0x3f800000,0xbf800000,
+        0x40000000,0xc0000000,0x40800000,0x7f800000,0xff800000,0x7fc12345,0x7f812345,0x3eaaaaab};
+    constexpr std::array<uint32_t,8> kinds{0,1,2,6,7,24,25,0xffffffff};
+    std::mt19937_64 random(0xbaa4306d80e0ull);
+    uint64_t checks=0,changedSpeed=0,playerHits=0,profileChanges=0,finitePositive=0;
+    std::array<uint64_t,3> roots{};
+    auto fill=[&](auto& value) {
+        static_assert(sizeof(value)%8==0);
+        for(size_t offset=0;offset<sizeof(value);offset+=8)put(reinterpret_cast<uint8_t*>(&value)+offset,random());
+    };
+    tse::simd::setcsr(0x9f80);
+    for(uint64_t i=0;i<cases;++i) {
+        fill(state);fill(stack);fill(vehicleLookupInput);
+        put(state.vehicle.data()+0x960,reinterpret_cast<uint64_t>(state.fragment.data()));
+        put(state.vehicle.data()+0x9e4,values[(i/7)%values.size()]);put(state.vehicle.data()+0x9dc,values[(i/11)%values.size()]);
+        state.types[0][2]=image.va(0x323d0);state.types[1][2]=image.va(0x33060);
+        for(unsigned n=0;n<4;++n) {
+            state.partPointers[n]=(i+n)%7?reinterpret_cast<uint64_t>(state.parts[n].data()):uint64_t(0);
+            put(state.parts[n].data(),reinterpret_cast<uint64_t>(state.types[(i+n)%3==0?0:1].data()));
+            state.parts[n][0x3e]=uint8_t((i+n)%2?0x80:0);
+        }
+        put(state.fragment.data()+0x158,reinterpret_cast<uint64_t>(state.partPointers.data()));
+        put(state.fragment.data()+0x160,uint16_t((i/13)%5));
+        put(state.profile.data(),values[(i/17)%values.size()]);put(state.profile.data()+4,values[(i/19)%values.size()]);
+        put(state.profile.data()+0x10,kinds[(i/23)%kinds.size()]);state.profile[0x3a]=uint8_t((i/29)%4);state.profile[0x3c]=uint8_t((i/31)%4);
+        state.packet={values[(i/37)%values.size()],uint32_t((i/41)%32)};
+        state.ped[0x1090]=uint8_t((i/43)%256);state.playerManager[1]=reinterpret_cast<uint64_t>(state.ped.data());
+        put(state.ped.data()+0x10a8,reinterpret_cast<uint64_t>(state.pending.data()));
+        // Original4f0c30's warm mode uses its live manager/ped/pending and authored global profile address.
+        // Cold world/input producers are outside this leaf fixture and remain required, not controlled answers.
+        put(reinterpret_cast<void*>(image.va(0x434a958)),reinterpret_cast<uint64_t>(state.playerManager.data()));
+        put(reinterpret_cast<void*>(image.va(0x3dfea1f)),uint8_t(1));put(reinterpret_cast<void*>(image.va(0x3dfea22)),uint8_t(0));
+        const auto slot=unsigned(i%3);const uint32_t root=slot==0?0xbaa430:slot==1?0x1b806f0:0x6d80e0;
+        ++roots[slot];vehicleLookupTarget=image.va(root);vehicleLookupInput.g[4]=rsp;
+        vehicleLookupInput.g[1]=reinterpret_cast<uint64_t>(slot==0?state.vehicle.data():slot==1?state.ped.data():state.profile.data());
+        vehicleLookupInput.g[2]=reinterpret_cast<uint64_t>(state.packet.data());
+        const auto input=vehicleLookupInput;before=state;stackBefore=stack;
+        vehicleLookupInvoke();vehicleLookupOutput.g[4]-=8;expected=state;stackExpected=stack;
+        uint32_t outputBits{};std::memcpy(&outputBits,&vehicleLookupOutput.x[0],4);
+        uint32_t sourceSpeed{};std::memcpy(&sourceSpeed,state.vehicle.data()+0x9e4,4);
+        changedSpeed+=slot==0 && outputBits!=sourceSpeed;
+        playerHits+=slot==1 && vehicleLookupOutput.g[0]!=0;
+        profileChanges+=slot==2 && std::memcmp(input.x,vehicleLookupOutput.x,sizeof input.x)!=0;
+        const float scalar=std::bit_cast<float>(outputBits);finitePositive+=slot!=1 && std::isfinite(scalar) && scalar>0;
+        for(bool boot:{false,true}) {
+            state=before;stack=stackBefore;std::memcpy(reinterpret_cast<void*>(rsp),stackExpected.data()+0x808,8);
+            LiftCpu cpu=input;
+            if(boot) {
+                tse::boot::CallbackRegisters regs;std::memcpy(regs.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(regs.gpr.data(),cpu.g,sizeof cpu.g);
+                tse::boot::runCallback(rsp,image.va(root),regs);std::memcpy(cpu.x,regs.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,regs.gpr.data(),sizeof cpu.g);
+            }else tse::veh::runVehicleTask(cpu,image.va(root));
+            checks+=35;
+            if(state!=expected || stack!=stackExpected || std::memcmp(&cpu,&vehicleLookupOutput,sizeof cpu)) {
+                std::fprintf(stderr,"vehicle profile case%llu root%x %s CPU/stack/state differs\n",(unsigned long long)i,root,boot?"boot":"direct");
+                for(unsigned n=0;n<16;++n)if(cpu.g[n]!=vehicleLookupOutput.g[n])std::fprintf(stderr,"g%u:%llx/%llx\n",n,(unsigned long long)cpu.g[n],(unsigned long long)vehicleLookupOutput.g[n]);
+                return 1;
+            }
+        }
+    }
+    std::printf("vehicle profile:%llu original roots/%llu direct+boot CPU/stack/state checks/0;roots%llu/%llu/%llu changedSpeed%llu playerHits%llu profileChanges%llu finitePositive%llu; original parents/e1eae0/4f0c30/type helpers intact; explicit warm native fixture inputs\n",
+        (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)roots[0],(unsigned long long)roots[1],(unsigned long long)roots[2],
+        (unsigned long long)changedSpeed,(unsigned long long)playerHits,(unsigned long long)profileChanges,(unsigned long long)finitePositive);
+    return changedSpeed && playerHits && profileChanges && finitePositive?0:1;
+}
+
 int main(int argc, char** argv) {
     const bool vehicleSeatsOnly = argc == 4 && std::strcmp(argv[3], "--vehicle-seats") == 0;
+    const bool vehicleProfileOnly = argc == 4 && std::strcmp(argv[3], "--vehicle-profile") == 0;
     const bool vehicleModeOnly = argc == 4 && std::strcmp(argv[3], "--vehicle-mode") == 0;
     const bool vehicleModelOnly = argc == 4 && std::strcmp(argv[3], "--vehicle-model") == 0;
     const bool factoryOnly = argc == 4 && std::strcmp(argv[3], "--state") == 0;
@@ -2296,7 +2384,7 @@ int main(int argc, char** argv) {
     const bool groupsOnly = argc == 4 && std::strcmp(argv[3], "--aa-groups") == 0;
     const bool gateOnly = argc == 4 && std::strcmp(argv[3], "--aa-gate") == 0;
     const bool tagsOnly = argc == 4 && std::strcmp(argv[3], "--move-tags") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !cameraOnly && !seatRoleOnly && !personalityOnly && !vehicleModelOnly && !vehicleSeatsOnly && !vehicleModeOnly && !tagsOnly) return 2;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !cameraOnly && !seatRoleOnly && !personalityOnly && !vehicleModelOnly && !vehicleSeatsOnly && !vehicleModeOnly && !vehicleProfileOnly && !tagsOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
@@ -2304,6 +2392,7 @@ int main(int argc, char** argv) {
     imageEnd = image.base+image.size;
     if(vehicleSeatsOnly)return vehicleSeatChecks(image,cases);
     if(vehicleModeOnly)return vehicleModeChecks(image,cases);
+    if(vehicleProfileOnly)return vehicleProfileChecks(image,cases);
     if(vehicleModelOnly)return vehicleModelChecks(image,cases);
     if(tagsOnly)return animationTagChecks(image,cases);
     if (factoryOnly) return factoryChecks(image, cases);

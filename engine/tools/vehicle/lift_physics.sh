@@ -28,7 +28,7 @@ args=(db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' --follo
   --entry 'e0ad80=liftedWriteBackMatrix=rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
   --entry 'df1920=liftedVf378=rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
   --export db8a00 --export dbbf90 --export ddd700 --export ddd050 --export ea58a0 --export e0ad80 --export df1920
-  --export 13662f0 --extern de87f0
+  --export 13662f0 --extern de87f0 --extern baa430 --extern 1b806f0
   --entry '1077ec0=liftedColliderJob=rcx:ptr->void' --entry '10768f0=liftedColliderVelocity=rcx:ptr,rdx:ptr->void'
   --entry '10767e0=liftedColliderLastMatrix=rcx:ptr,rdx:u64->void'
   --extern 1077ec0 --extern 10768f0 --extern 10767e0

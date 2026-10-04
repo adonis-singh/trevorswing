@@ -1777,3 +1777,50 @@ differences stays a failed baseline until the new recorded path completes.
 Original-recorded3304 task gaps remain independently reported. Actual vehicle,
 model, metadata, profile, player, heap and frame providers; seat placement,
 entry/exit runtime, clips, hand/foot IK and Game remain open. No driving/Feel.
+
+2026-10-04 18:00 — mode66 shared controls and held traffic complete
+
+Source66f9d8e7f merged2eb06bbd0, frozen2eb06bbd08f36f256242c7d7fccd49f3c
+30728cf. All20modes80.3M0/fiveCTests5.99s;full45held/225engine0,38sourceSHA
+exact. New mode100k/7M and exact branch/service counts unchanged. Actual
+34player-task replay continues on SAMEpin; no repeat of completedgroups.
+Earlier seat3 AApre16d391f failure retained; no full34/driving claim yet.
+Evidence construction/mode-query/shared/verdict.json and source-check-final.
+
+2026-10-04 18:00 — three canonical profile/player callees, shared pending
+
+World17:50 transferred baa430(40ins/168B),1b806f0(8ins/23B),6d80e0
+(61ins/206B) complete source/API/recipes and matchedpartial retirement.
+Three DD bodies complete with no remaining instruction stops;1294 other
+DD bodies exact. Existing e1eae0 fragment/type lookup and4f0c30 player mode
+helpers remain unchanged. Full sources, native immutable float constants and
+raw AL/high RAX, scalar/vector lanes, CALL/tail return slots preserved.
+
+Thirteen partialcopies retire: AI/population three each, vehiclephysics/pre
+two each, entry/frame/signals one each. Existing1b806f0 Cexport moves from
+entry toDD once; no duplicateexport. All noncanonical surviving arithmetic
+is byte-identical after only canonical CALL/tail name normalization. Auto
+pruning also removes helper copies now unreachable from retiredparents;
+canonical helpers and required cold world/input boundaries remain. Counts
+DD1297 unchanged,AI1430→1427,pop2111→2108,DB464→461,pre107→102,
+entry146→145,frames52→49,signals42→38. Bodyaudit records every changed
+caller/removal, no new policy/default or trace/input union.
+
+Nativeportable each120k original roots/8.4M CPU/stack/state0; roots40k each,
+5208modified speed/10000player hits/40000profile changes/24262finitepositive
+scalar outputs. Original parents, e1eae0/4f0c30, installed323d0/33060 type
+helpers intact; zero controlled callee answers. The4f warm mode uses explicit
+nativefixture manager/ped/pending and mode globals, not Game startup or a
+current-player provider. Cold world/input producers and existing4f guarded
+null-world edge still required. Full integer/flag and16 float bit patterns
+include signedzero/subnormals/Inf/NaN; whole register lanes and stack compared.
+
+Five changed production/test units vsfrozen2eb shared libraries; nativeboot
+archive remains shared, not independentportableboot proof. First6d source
+coverage omitted the non-unwind leaf; explicit206B fullsource extent fixes
+only recipe coverage before numerical run. All relift/dev logs retained.
+Evidence construction/profile-queries/{body-audit.json,native.log,portable.log,
+dev-verdict.json}. Shared21modes88.7M/five/full45held+34player+16physics on
+one pin next;3304/6206 original-recorded gaps remain separate. Actual vehicle,
+model,metadata,profile,player,heap,frame andcold-mode producers; seats/clips/
+hand-footIK/Game remain open. No full driving/Feel claim.
