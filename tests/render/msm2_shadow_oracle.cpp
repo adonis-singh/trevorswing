@@ -30,8 +30,8 @@ MSABI const void* hullLookup(void* source,uint32_t index) {
     return missingHull?nullptr:reinterpret_cast<void*>(record);
 }
 MSABI void hullDescriptor(void* destination,const void* data,uint64_t owner,uint64_t flags,
-                         uint64_t extra,uint64_t link,uint64_t unused) {
-    if(owner!=0x5544||flags!=hullFlags||extra||link!=0x1234||unused||
+                         uint64_t extra,uint64_t link) {
+    if(owner!=0x5544||flags!=hullFlags||extra||link!=0x1234||
        std::memcmp(data,reinterpret_cast<void*>(hullData),16))std::abort();
     std::memcpy(destination,data,16);calls.push_back(3);
 }
@@ -103,6 +103,7 @@ int main() {
     differences+=rejected!=3;
     std::printf("native material shadow:200000 cases/%zu checks/%zu differences,%zu ordered bindings,%zu clamped,%zu debug,%zu displaced,guards%zu/3\n%s\n",
                 checks,differences,bindings,clamped,debug,displaced,rejected,differences?"FAIL":"PASS");
+    std::fflush(stdout);
     // Execute the installed static initializers to populate the actual HS table,
     // then run the original full selection helper with terminal GPU services only.
     using Initialize=void(MSABI*)();
