@@ -101,6 +101,9 @@ void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 // Existing canonical population bodies read live model fields; no model pointer/table is constructed.
 void EntityModelInfo(LiftCpu& cpu,uint64_t target);
 
+// Native975500 queries/requests the component's physical resource; creation/physics services are required.
+void WorldComponentResource(LiftCpu& cpu);
+
 // Existing traced791610 selector; actual encoded model/entity pools are caller-owned.
 void EntityRegionIndex(LiftCpu& cpu);
 

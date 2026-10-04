@@ -129,13 +129,16 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-for routine, size in ((0xff1b00,105),(0xc1ea30,52),(0xc1ea70,58)):
+for routine, size in ((0xff1b00,105),(0xc1ea30,52),(0xc1ea70,58),(0x975500,176)):
     for ins in md.disasm(im.bytes(routine, size), BASE + routine):
         print(f'{ins.address - BASE:x}')
 FF_NATIVE
 )
     complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
     factory+=(--call '1109390=CallTrafficService(c,G(0x1109390),{entry_rsp});')
+    factory+=(--site '97553a=wr<uint64_t>(g[4]-8,G(0x975540)); CallTrafficService(c,rd<uint64_t>(g[0]+0xb8),g[4]-8);'
+              --site '975572=wr<uint64_t>(g[4]-8,G(0x975577)); CallTrafficService(c,G(0x1dc1b70),g[4]-8);'
+              --site '9755a1=wr<uint64_t>(g[4]-8,G(0x9755a6)); CallTrafficService(c,G(0x1dd2c10),g[4]-8);')
   fi
   python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --rdata-global --gs gTeb --rsp-arg \
     "${EXECUTED[@]}" "${complete[@]}" "${factory[@]}" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > "$output"
