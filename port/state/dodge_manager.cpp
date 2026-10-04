@@ -1,4 +1,5 @@
 #include "msm2/dodge_manager.h"
+#include "msm2/components.h"
 #include <cstring>
 #include <stdexcept>
 
@@ -43,10 +44,7 @@ void DodgeTargetConstruct(std::span<uint8_t, 0x80> t) {
 
 void DodgeManagerConstruct(DodgeManager& m, uint64_t componentVtable, uint64_t managerVtable) {
   if (!componentVtable || !managerVtable) throw std::logic_error("Dodge constructor requires native component metadata");
-  set(m, 0, componentVtable);
-  set(m, 0x1c, uint32_t{0});
-  set(m, 0x20, uint32_t{0xffffffff});  //2d695d0, complete leaf writes this word only
-  set(m, 0x44, uint32_t{0});
+  components::Construct(m.b, reinterpret_cast<const void*>(uintptr_t(componentVtable)));
   set(m, 0, managerVtable);
   set(m, 0x50, uint32_t{0});
   for (size_t slot = 0; slot < 16; ++slot)
