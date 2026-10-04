@@ -3162,3 +3162,54 @@ The API removes this parent translation gap for Renderer binding. Normal lower
 allocation/resource services remain next required calls; defer any descendant
 until the integrated owner names it. Euphoria/explosion WIP preserved, player
 ragdoll OPEN.
+
+
+## 2026-10-05 00:06 — reached pending Actor file-request producer
+
+Lead23:51 transferred FileSystem2a42210 after the normal Actor manager submit
+reached this request boundary. Target is actual pending queue→loaded bytes→
+Place/completion→real Actor in the standalone session. New canonical
+`msm2/asset_load_request.h` and `port/actor/resource_request.cpp` own this
+complete1209B CPU parent only; Lead retains manager/worker/runtime consumers.
+Existing ArchiveLanguageState primary/secondary references are borrowed,
+with separate actual request localization identity bb8ef60 (not BD0EF80).
+Scratch scopes/allocator, commit buffer, cached clock and live workers remain
+mandatory services, without loaded-state/result/admission defaults.
+
+The56B caller request carries five pointers, three u16 counts, priority and
+flags. Parent counts/groups then allocates and packs transient IDs/8B requests/
+consumer indices/consumers; live counts and pointers are reread after external
+allocation calls. Original initializes exactly one bucket and submits exactly
+one bucket; nonzero worker selector accesses uninitialized native local storage,
+so the port reports an explicit stop when it reaches that access. It does not
+choose worker0. Source2a42499 tests bucket+3, the high byte of initialized type2,
+not primary-language byte+1. Therefore its optional metadata pointer staysNULL
+and its copy length stays0 even when actual language is odd. All six Copy calls,
+including NULL/0, retain original order.
+
+Reservation takes saved payload/extra byte sizes, Copy precedes sequence and
+priority reads, signed QPC conversion precedes cached frequency lookup, and
+header extra count/flags are reread after clock callbacks. Commit uses held
+reservation size; worker pointer/vf19 callback are read after Commit. Actual
+callback identities, source zero-copy behavior, wrapping sequence and raw
+seconds are preserved. Native return1 means submitted, not loaded/completed;
+real worker/backing/Place providers are still required.
+
+Published55bed2d782b6685c5aab0fdb5fb205767e7afc2a Linux/Windows headcheck and new
+asset_load_request_oracle/asset_load_request_portable2/2PASS1.45s. Each variant
+24000 intact calls/216000 state-payload-order-result checks0/498048000 compared
+state bytes;728 empty requests and11944 odd primary-language inputs. Paired
+calls46544 submissions/notifications,62362 zero-length copies,21568 actual
+cached-frequency queries,5309 alias cases and47074 callback mutations. Five
+full original body guards (request/two language leaves/frequency/CRT jump)
+stay intact. Wine memcpy and original cached frequency execute independently;
+only declared Scratch/OS counter-frequency/commit/worker boundaries are controlled.
+Negative nonzero-bucket stop also passes. Actual provider binding and loaded
+Actor/Feel remain unproven; player ragdoll OPEN and Euphoria/explosion WIP preserved.
+
+Evidence `data/scratch/physics-runtime/asset-load-request/{source.json,build.json,
+request.log,complete.json,runtime-contract.json}`. New checker initially retained
+the previous output directory string: new result metadata were moved to the
+correct directory, prior GPU log stayed intact and its original18e215 source/pin
+metadata were restored. Corrected checker recorded; no numerical rerun.
+API/mandatory-boundary handoff posted to Lead00:05. No own jobs/game/input/GPU locks.

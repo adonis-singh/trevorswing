@@ -4776,3 +4776,22 @@ Place/completion remain required. No loaded Actor, playable or Feel claim.
 Prior audio/voice/locale/SD/private-heap proof preserved, no extra unchanged run.
 Evidence docs/log/character-audio.md23:55 and
 `data/scratch/character-audio/queue-identities/{manifest.json,fixed-shared*.log}`.
+
+
+## 2026-10-05 00:06 — physics-runtime: pending Actor file-request parent
+
+Published55bed2d78 canonical FileSystem2a42210 CPU/API on the reached standalone
+pending queue→load→Place path. Shared Linux/Windows build and native/portable
+asset_load_request2/2PASS1.45s: each24000 intact calls/216000 whole-state,
+payload, callback order and result checks0/498048000 compared bytes. Original
+request/language/frequency/CRT five bodies intact; actual Wine memcpy and cached
+frequency used. Live count/pointer/extra/timing/commit/worker mutations and aliases
+compare; NULL/zero-length copies and empty/odd-language requests retained.
+
+Actual primary-language parity does not enable metadata: native reads the
+high byte of type2. Nonzero worker selector uses uninitialized original local
+storage and remains an explicit stop. API borrows actual state and mandatory
+Scratch/QPC/Reserve/Commit/vf19 services; submission return never supplies loaded
+state4. Lead owns normal manager/runtime consumer. Evidence and service recipe
+in data/scratch/physics-runtime/asset-load-request and docs/log/physics-runtime.md.
+No loadedActor, playable physics, Feel or ragdoll promotion; inherited WIP preserved.
