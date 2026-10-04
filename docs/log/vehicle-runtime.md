@@ -569,3 +569,36 @@ under the unchanged bracket guard. The harness has the next-natural directPRE
 request; no new direct-TLS numeric coverage or unchanged retake is claimed.
 Evidence driving/player-1004/tls-reader-*; the17 independent fresh boundaries
 continue on their original a1e7fcee4 pin, after221 actual pages/0unreadable.
+
+## 2026-10-04 03:20 — fresh player task branch coverage
+
+The complete frozen1374-frame player take's34 baseline routes completed on one
+published a1e7fcee4 pin. Fourteen of17 direct/actual-boot boundary pairs matched
+the original; entryFrame1670b10, AAPre16d7130 and AASignals16e0140 reached new
+native branches. Baseline82,280 port-native checks had6,424 differences;
+75,724 original-recorded checks had3,304 differences. ExitDecision remains
+separate because its missing stable TLS input fails the existing guard.
+
+Short original traces at the first failing calls extend the existing entry,
+driving-pre and driving-signals unions. They cover entry reference lookup,
+actual allocator virtual target27d670, variable lookup misses, queue growth,
+signal flags and final signal processing. No return/query/pose input substitutes
+were added. The reader reports the first failing frame for each uncovered
+instruction/target, allowing precise native traces instead of whole-take tracing.
+
+Development links only the three owned changed units with ONE baseline shared
+build. The complete187 entry,800 pre and801 signal calls now give7,152 port-native
+checks/0 differences. Original-recorded9,552 checks still have54 differences
+(pre network50, signals4); entry748/0 is recorded-exact. This is development
+boundary evidence, not shared verification or playable DRIVING1. Frozen source
+and221-page snapshot remain unchanged. Shared direct/boot full34 routes follow
+normal publication. Logs driving/player-1004/entry-branch/{dev-*.log,first/}.
+
+Read-only ADpre input audit finds all800 ped+50 child pointers at+48 sourced
+from the late snapshot, where they are NULL. Native16d4449/16d4456 reads that
+pointer then child+5c before the early-return path. The current originals differ
+from recorded return/task+130; this is missing call-time input evidence, not a
+proof of its exact historical value. Next-natural PRE ped50/child capture is
+handed to the harness; no fabricated value or unchanged retake. Evidence
+driving/player-1004/ad-input-audit.json. Held player compose remains12,342
+native/lifted written words0 with0 solver commands, so hand/foot IK is unproven.

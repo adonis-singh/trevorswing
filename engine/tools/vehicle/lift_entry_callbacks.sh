@@ -34,6 +34,8 @@ args+=(--executed "$T/drv_exit_decision_exit-history-1003.txt"
        --executed "$T/drv_exit_decision_exit-device-history-1003.txt"
        --executed "$T/drv_exit_decision_exit-device-history-1003_nested.txt")
 traces+=("$T/drv_exit_decision_exit-device-history-1003_nested.txt.icalls")
+args+=(--executed "$T/drv_enter_frame_vehicle-player-inputs-1004.txt")
+traces+=("$T/drv_enter_frame_vehicle-player-inputs-1004.txt.icalls")
 args+=($(python3 engine/tools/traffic/icall_sites.py "${traces[@]}"))
 python3 engine/tools/lift.py "${args[@]}" > "$vehicle_callbacks_out"
 mv "$vehicle_callbacks_out" engine/src/vehicle/entry_callbacks.inc

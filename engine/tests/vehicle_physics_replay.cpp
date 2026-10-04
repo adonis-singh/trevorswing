@@ -1255,8 +1255,15 @@ int main(int argc, char** argv) {
         _exit(2);
       }
       port_calls++;
-      if (unreached && g_port_bad_target) port_bad_targets[{g_port_unreached, *g_port_bad_target}]++;
-      else if (unreached) port_unreached[g_port_unreached]++;
+      if (unreached && g_port_bad_target) {
+        if (port_bad_targets[{g_port_unreached, *g_port_bad_target}]++ == 0)
+          std::printf("    first untranslated target %#lx at %#lx: frame %lu\n",
+                      (unsigned long)*g_port_bad_target, (unsigned long)g_port_unreached, (unsigned long)c.frame);
+      } else if (unreached) {
+        if (port_unreached[g_port_unreached]++ == 0)
+          std::printf("    first untranslated instruction %#lx: frame %lu\n",
+                      (unsigned long)g_port_unreached, (unsigned long)c.frame);
+      }
       if (port_faulted) port_faults[g_fault_addr]++;
       g_unresolved = nullptr;
       bool same = !unreached && !port_faulted;

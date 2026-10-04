@@ -15,6 +15,11 @@ args=(16d7130 drivingAAPre 'rcx:ptr->eax' --export 16d7130 --follow --open-sites
     --icall '5121374=tse::traffic::CallTrafficService(c,G(0x5121374),{entry_rsp},true);'
     --icall '51215ac=tse::traffic::CallTrafficService(c,G(0x51215ac),{entry_rsp},true);'
     --executed "$T/exec_16d7130.txt" --executed "$T/exec_16d7130_exit-history-1003.txt")
-args+=($(python3 engine/tools/traffic/icall_sites.py "$T/exec_16d7130.txt.icalls" "$T/exec_16d7130_exit-history-1003.txt.icalls"))
+traces=("$T/exec_16d7130.txt.icalls" "$T/exec_16d7130_exit-history-1003.txt.icalls")
+for branch in drv_aa_vfa8 drv_aa_vfa8-miss-2 drv_aa_vfa8-lookup-374 drv_aa_vfa8-growth-419 drv_aa_vfa8-growth-420; do
+    args+=(--executed "$T/${branch}_vehicle-player-inputs-1004.txt")
+    traces+=("$T/${branch}_vehicle-player-inputs-1004.txt.icalls")
+done
+args+=($(python3 engine/tools/traffic/icall_sites.py "${traces[@]}"))
 python3 engine/tools/lift.py "${args[@]}" > "$vehicle_pre_out"
 mv "$vehicle_pre_out" engine/src/vehicle/driving_pre.inc
