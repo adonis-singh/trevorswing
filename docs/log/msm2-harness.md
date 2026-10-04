@@ -1367,3 +1367,24 @@ Output scratch/testset-verify/d52d622; full run not yet complete/no Feel conclus
 
 Audits: scratch/msm2-harness/daily-1004-{publication,hook-coverage}.json,
 daily-clock-audit/final-check.json and daily-1004-review/{sheet.jpg,frames.json}.
+
+## 2026-10-04 02:07 — Locate the fresh Dive input coverage failure
+
+Early pinned run14 Dive reports119/78 missing dv_held children on Peter wallcrawl/
+swinglaunch. Original wallcrawl does contain84 readable pre/post dv_held pairs, but
+all return to Jump's helper12d4a10 at12d4ab3/12d4add; none occur in119 Fall vf45 calls.
+Untouched native12d3750 inlines the same query sequence: Held returns12d383c/12d3867,
+HoldTime returns12d3878. My caller filter only covered the separate Jump helper, so
+these actual Fall inputs were not captured. The port call order is present in the
+original function; no domain implementation change is justified by these missing
+query failures. The existing Dive reader also selects coverage using Jump's ranges;
+lead owns that reader correction/explicit legacy coverage labels.
+
+The next-natural dv_held filter adds12d383c-12d3868 and dv_holdtime adds12d3878-12d3879,
+retaining Jump ranges and existing native register/stack schema. Current57-spec/2772
+hook union merges successfully; no new hooks or runtime/DLL changes. Frozen nightly
+and full run14 remain untouched and run to end. No unchanged game take or numerical
+verification promotion. Native disassembly and84 native caller/sequence/frame proofs
+are scratch/msm2-harness/daily-{fall-native-boundaries,dive-input-continuation}.asm
+and daily-dive-recorded-query.json. Caller ranges now distinguish actual missing
+capture edges from port failures rather than treating presence of any alias as coverage.

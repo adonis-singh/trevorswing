@@ -15,14 +15,14 @@ hook dv_fall 12d3750
   pre  input  [[rcx+0x110]+0x60] 0x2840
   post drv    @rcx 0x3c0
 
-# Fall input helper 0x12d4a70's native Held/HoldTime boundaries; swing-corner in_held excludes these callers.
+# Fall vf45 0x12d3750 inlines the same queries as DiveButton 0x12d4a10; native returns are in both ranges.
 hook dv_held 1056430
-  callers 12d4ab3-12d4ade
+  callers 12d383c-12d3868 12d4ab3-12d4ade
   pre regs
   pre stk rsp 0x38
   post regs
 hook dv_holdtime 1056290
-  callers 12d4aee-12d4aef
+  callers 12d3878-12d3879 12d4aee-12d4aef
   pre regs
   post regs
 
