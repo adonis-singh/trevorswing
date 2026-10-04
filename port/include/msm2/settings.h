@@ -36,4 +36,5 @@ bool ReadFilter(Reader&, std::span<const uint32_t> sortedProfiles, Errors&);  //
 SceneSettings* ConstructSceneSettings(SceneSettings&);  //2ff7490; zeros full type
 bool ResetSceneSettings(SceneSettings&);  //2ff7460; native defaults preserve tail padding
 void AssignInteger(Reader&, uint32_t operation, uint64_t value, Errors&);  //314f240; current typed selector
+void AssignDouble(Reader&, uint32_t operation, double value, Errors&);  //314ec70
 }  // namespace msm2::settings

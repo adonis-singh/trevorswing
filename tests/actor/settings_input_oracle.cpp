@@ -5,6 +5,7 @@
 #include "pe.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <csetjmp>
 #include <csignal>
 #include <cstdio>
@@ -334,6 +335,8 @@ int main() {
     //314f240 retains the current selector and its destination; count/type/target can alias.
     using Assign=void(MSABI*)(Reader*,uint32_t,uint64_t);
     const auto nativeAssign=reinterpret_cast<Assign>(exe.at(0x314f240));
+    using DoubleAssign=void(MSABI*)(Reader*,uint32_t,double);
+    const auto nativeDoubleAssign=reinterpret_cast<DoubleAssign>(exe.at(0x314ec70));
     std::array<uint8_t,64> destination,destinationSaved,destinationExpected;
     constexpr uint64_t operands[]={0,1,UINT64_MAX,0x80,0x8000,0x80000000,0x8000000000000000ULL,
         0x7fffffffffffffffULL,0xff,0xffff,0xffffffff,0x100,0x10000,0x100000000ULL,
@@ -341,10 +344,12 @@ int main() {
     constexpr uint64_t specialBits[]={0,0x8000000000000000ULL,0x7ff0000000000000ULL,
         0xfff0000000000000ULL,0x7ff8000000001234ULL,0x7ff0000000001234ULL,
         1,0x8000000000000001ULL,0x7fc12345,0x7f800123,0x7f800000,0xff800000};
-    uint64_t assignmentCalls=0,assignmentFatals=0,assignmentDivisions=0,assignmentNulls=0,assignmentAliases=0;
-    std::array<uint64_t,16> assignmentKinds{};
+    std::array<uint64_t,2> assignmentCalls{},assignmentFatals{},assignmentDivisions{},assignmentNulls{},assignmentAliases{};
+    std::array<std::array<uint64_t,16>,2> assignmentKinds{};
+    constexpr double doubleOperands[]={0.0,-0.0,1.0,-1.0,0.125,0.025,127.9,-128.0,32767.9,-32768.0,
+        2147483647.9,-2147483648.0,-2147483649.0,0x1p32-1,0x1p63,0x1p64,-0x1p63,0x1p63-0x1p10,0x1p64-0x1p11};
     const uint32_t savedCsr=tse::simd::getcsr();
-    for(unsigned c=0;c<300000;++c) {
+    for(unsigned family=0;family<2;++family) for(unsigned c=0;c<300000;++c) {
         Dirty(&reader,sizeof reader);Dirty(destination.data(),destination.size());
         const int32_t depth=c%31==0?int32_t(c%5)-3:2+int32_t(Random()%7);
         Write<int32_t>(reader.b+0x144,depth);
@@ -370,29 +375,38 @@ int main() {
             const uint64_t minimum=uint64_t(1)<<(8*(uint64_t(1)<<(selector[0]-4))-1);
             Write<uint64_t>(target,minimum);
         }
+        double doubleOperand=c%3==0?std::bit_cast<double>(specialBits[(c/3)%std::size(specialBits)]):
+            c%3==1?doubleOperands[(c/3)%std::size(doubleOperands)]:std::bit_cast<double>(Random());
+        if(c%101==0)doubleOperand=-1.0;
         const uint32_t effectiveOperation=c%101==0?4:operation;
         const uint32_t csr=c&2?0x9fc0:0x1f80;
         savedReader=reader;destinationSaved=destination;
         fatal=false;divisionFault=0;fatalText.clear();tse::simd::setcsr(csr);
-        if(!sigsetjmp(failureJump,1))nativeAssign(&reader,effectiveOperation,operand);
+        if(!sigsetjmp(failureJump,1)) {
+            if(family)nativeDoubleAssign(&reader,effectiveOperation,doubleOperand);
+            else nativeAssign(&reader,effectiveOperation,operand);
+        }
         const bool expectedFatal=fatal,expectedDivision=divisionFault;
         const std::string expectedText=fatalText;expectedReader=reader;destinationExpected=destination;
         reader=savedReader;destination=destinationSaved;
         fatal=false;divisionFault=0;fatalText.clear();tse::simd::setcsr(csr);
-        if(!sigsetjmp(failureJump,1))AssignInteger(reader,effectiveOperation,operand,errors);
+        if(!sigsetjmp(failureJump,1)) {
+            if(family)AssignDouble(reader,effectiveOperation,doubleOperand,errors);
+            else AssignInteger(reader,effectiveOperation,operand,errors);
+        }
         checks+=5;
         if(std::memcmp(&reader,&expectedReader,sizeof reader) || destination!=destinationExpected ||
            fatal!=expectedFatal || bool(divisionFault)!=expectedDivision || fatalText!=expectedText) {
-            std::printf("FAIL assign%u depth%d kind%u group%u op%u operand%llx reader+%zx dst+%zx fatal%d/%d div%d/%d\n",
-                c,depth,savedReader.b[std::max<int32_t>(depth,2)*32+0x128],savedReader.b[std::max<int32_t>(depth,2)*32+0x129],
-                effectiveOperation,(unsigned long long)operand,Difference(reader.b,expectedReader.b,sizeof reader),
+            std::printf("FAIL assign%u family%u depth%d kind%u group%u op%u operand%llx reader+%zx dst+%zx fatal%d/%d div%d/%d\n",
+                c,family,depth,savedReader.b[std::max<int32_t>(depth,2)*32+0x128],savedReader.b[std::max<int32_t>(depth,2)*32+0x129],
+                effectiveOperation,(unsigned long long)(family?std::bit_cast<uint64_t>(doubleOperand):operand),Difference(reader.b,expectedReader.b,sizeof reader),
                 Difference(destination.data(),destinationExpected.data(),destination.size()),fatal,expectedFatal,int(divisionFault),expectedDivision);
             return 1;
         }
-        ++assignmentCalls;assignmentFatals+=fatal;assignmentDivisions+=divisionFault;
-        assignmentNulls+=!target;assignmentAliases+=target && c%11<4;
+        ++assignmentCalls[family];assignmentFatals[family]+=fatal;assignmentDivisions[family]+=divisionFault;
+        assignmentNulls[family]+=!target;assignmentAliases[family]+=target && c%11<4;
         const auto actualKind=savedReader.b[std::max<int32_t>(depth,2)*32+0x128];
-        if(actualKind<assignmentKinds.size())++assignmentKinds[actualKind];
+        if(actualKind<assignmentKinds[family].size())++assignmentKinds[family][actualKind];
     }
     tse::simd::setcsr(savedCsr);
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
@@ -404,8 +418,11 @@ int main() {
         (unsigned long long)profileAdds,(unsigned long long)gatedAdds,(unsigned long long)duplicateAdds,
         (unsigned long long)lookups,(unsigned long long)containerAliases,(unsigned long long)countAliases,(unsigned long long)hits);
     std::printf("lexer observed kinds:");for(unsigned i=0;i<kinds.size();++i)if(kinds[i])std::printf(" %u:%llu",i,(unsigned long long)kinds[i]);std::puts("");
-    std::printf("settings assignment original: Scene%llu calls; integer%llu/%llu fatals/%llu DIV faults/%llu null/%llu aliased destinations; all retained-buffer/error comparisons0 SIMD%s\n",
-        (unsigned long long)sceneCalls,(unsigned long long)assignmentCalls,(unsigned long long)assignmentFatals,
-        (unsigned long long)assignmentDivisions,(unsigned long long)assignmentNulls,(unsigned long long)assignmentAliases,TSE_SIMD_NATIVE?"native":"portable");
-    std::printf("assignment observed kinds:");for(unsigned i=0;i<assignmentKinds.size();++i)if(assignmentKinds[i])std::printf(" %u:%llu",i,(unsigned long long)assignmentKinds[i]);std::puts("");
+    std::printf("settings Scene original: %llu calls0\n",(unsigned long long)sceneCalls);
+    for(unsigned family=0;family<2;++family) {
+        std::printf("settings assignment original: %s%llu/%llu fatals/%llu DIV faults/%llu null/%llu aliased destinations; all retained-buffer/error comparisons0 SIMD%s\n",
+            family?"double":"integer",(unsigned long long)assignmentCalls[family],(unsigned long long)assignmentFatals[family],
+            (unsigned long long)assignmentDivisions[family],(unsigned long long)assignmentNulls[family],(unsigned long long)assignmentAliases[family],TSE_SIMD_NATIVE?"native":"portable");
+        std::printf("assignment observed kinds:");for(unsigned i=0;i<assignmentKinds[family].size();++i)if(assignmentKinds[family][i])std::printf(" %u:%llu",i,(unsigned long long)assignmentKinds[family][i]);std::puts("");
+    }
 }
