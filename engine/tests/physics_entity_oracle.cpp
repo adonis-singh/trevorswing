@@ -1896,7 +1896,8 @@ int contactRegistryUpdate() {
                 const auto before=state;const auto beforeStack=stack;const auto beforeGlobals=saveGlobals();
                 std::array<uint8_t,sizeof gd::g_tls_block> beforeTls{};std::memcpy(beforeTls.data(),gd::g_tls_block,beforeTls.size());
                 events.clear();entityInput=input;entityTarget=base+routine;
-                const auto csr=0x1f80u|((caseIndex&3)<<13)|(caseIndex&4?0x8040:0);simd::setcsr(csr);
+                // These native updates use only integer SIMD. Portable setcsr requires GTA's nearest mode.
+                const auto csr=0x1f80u|(caseIndex&4?0x8040:0);simd::setcsr(csr);
                 entityNativeInvoke();entityOutput.g[4]-=8;
                 const auto expected=state;const auto expectedStack=stack;const auto expectedGlobals=saveGlobals();const auto expectedEvents=events;
                 std::array<uint8_t,sizeof gd::g_tls_block> expectedTls{};std::memcpy(expectedTls.data(),gd::g_tls_block,expectedTls.size());

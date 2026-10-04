@@ -2189,3 +2189,36 @@ preparation SIMD is shared, explicitly. Four actual-source native/portable
 syntax checks pass. New two numeric checks and prior26+six physics+full45
 held regression are queued on one shared build, not claimed yet. Metadata,
 resource/source processors, initialized locks, boot return and Game open.
+
+
+### 2026-10-04 11:33 — update native proof and portable fixture profile
+
+First watcher refused publication before numeric tests: World added only
+PopulationZonePhase's include/function and header declaration. Reviewed
+exact additions, every registry route/body and other frozen source matched.
+A second watcher pinned the same published9baed1a83561c8847bc019fef485c20c0350d2ec,
+validating those exact peer additions; no moving-head retarget. Review is
+registry-update-published-shared/reviewed-peer-additions.json. Original
+publication-audit.json records zero started numerical checks.
+
+Native update oracle passes40,000 retained roots/1,480,000 comparisons0:
+6,000 enable+6,000 disable transitions,32,000 filters+53,334 owner updates,
+54,000 source drains+72,000 updates,22,856 reference releases,14,284 queue
+appends,10,286 full-queue releases,4,571 backend updates. Portable aborts
+case1 before its comparison, so combined2/2 proof is not achieved and
+old26/full45/six physics were not started. Full failed update.log retained.
+One bounded pinned GDB, followed by offline ELF branch inspection, locates
+abort at portable simd::setcsr's documented non-nearest rejection
+(simd.h:129), inlined into fixture. Registers/source branches confirm this
+is the test's CSR request, not a native update mismatch. Logs registry-
+update-portable-fault.{gdb,sh,log}; no other runtime diagnostic launched.
+
+Fixture now selects nearest with/without FTZ+DAZ, both supported profiles.
+These routines contain only integer SIMD; no floating arithmetic or native
+rounding behavior removed from the production code. All10,000 cases,
+retained CPU/storage/clock/queue inputs and counters remain unchanged.
+Initial native four-rounding result is retained separately; correction to
+previous pending narrative: the portable header supports only nearest.
+No shared SIMD change, relaxed comparison or tolerance. Changed shared
+34-check/full45 pin follows; source/virtual/resource/metadata/initialized
+locks and boot return/Game remain required.

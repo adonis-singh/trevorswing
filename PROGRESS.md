@@ -2858,6 +2858,11 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 11:33 physics-runtime: registryupdates9ba native40000/1.48M
+  checks0; portable fixture aborts at documented setcsr non-nearest guard,
+  pinnedGDB+ELF branch proof. Uses supported nearest+FTZ/DAZ now; native
+  integer-SIMD bodies/10000 cases/thresholds unchanged. Old26/full45/six
+  did not start; changed34-check pin pending. Failedlogs/GDB preserved.
 - 2026-10-04 11:26 physics-runtime: complete registry updates a839b0/
   a83ae0 ported75/128ins, all14 previous bodies exact; World transfer11:13.
   New retained enable/disable/owner/reference/queue/clock oracle uses actual
