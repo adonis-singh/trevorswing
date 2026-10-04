@@ -1137,3 +1137,23 @@ until its full legal input closure is available; no runtime guard or fake
 resource was added. Evidence contact-material-limits-shared/{physics.log,
 build.json,expected.json}. Actual source/factory/world/Game integration and
 player ragdoll policy remain pending; no live/Feel claim.
+
+### 2026-10-04 06:15 — canonical maintenance curve/ramp composition
+
+The existing327-ins maintenance oracle now invokes canonical ambient
+interpolateCurve(a859e0) and updateLinearRamp(a9ccc0). The two controlled
+curve/ramp answers are deleted. Caller-owned107d0 curve storage retains
+valid authored-style knots/fields and16 evaluator types;32B model histories
+retain native ramp flags/rate/value/time. No extra math body or executable
+runtime dependency was introduced. Remaining source/reference/virtual/heap
+services stay mandatory and controlled in this caller test.
+
+Native innera85280 was previously patched for the separate severity caller
+oracle. Its original bytes are restored only for327, matching the actual
+composed port; the earlier severity boundary is unchanged. Actual installed
+CRT sinf/powf is a required oracle-only fullCPU service using the existing
+site runner, including volatile registers and guest-stack writes. Both
+sides use this service at actual native CALL sites; production cannot invoke
+that DLL through this test adapter. Portable target compiles the same
+canonical ambient source under TSE_SIMD_PORTABLE. Native/portable syntax
+PASS; full shared wholeCPU/state/order/stack comparison pending.

@@ -7,6 +7,9 @@
 #include <random>
 #include <vector>
 #include "../../tests/math/pe.h"
+#include "../../tests/math/site.h"
+#include "gta_dump.h"
+#include "tse/ambient_audio.h"
 #include "../../tests/common/recording.h"
 #include "tse/physics_update.h"
 #include "tse/traffic.h"
@@ -18,6 +21,7 @@ LiftCpu entityInput{},entityOutput{},entityCallCpu{};
 uint64_t entityHostRsp{},entityTarget{},entityServiceRsp{};
 uint32_t entityNativeServiceTarget{};
 void entityNativeInvoke();void entityNativeCall();void entityServiceBody();
+void entityNativeMathPow();void entityNativeMathSin();
 void entityNativePredicateTail();void entityNativeSourceTail();
 void entityNativeResponseTailA();void entityNativeResponseTailB();void entityNativeReference();
 }
@@ -126,6 +130,14 @@ jmp entityNativeCall
 entityNativeResponseTailB:
 movl $0x1dc2ff0,entityNativeServiceTarget(%rip)
 jmp entityNativeCall
+.global entityNativeMathPow
+entityNativeMathPow:
+movl $0x51226d4,entityNativeServiceTarget(%rip)
+jmp entityNativeCall
+.global entityNativeMathSin
+entityNativeMathSin:
+movl $0x51226e4,entityNativeServiceTarget(%rip)
+jmp entityNativeCall
 .global entityNativeCall
 entityNativeCall:
 movdqu %xmm0,entityCallCpu+0(%rip)
@@ -202,7 +214,7 @@ uint32_t bodyTarget(uint32_t r) {return r==0x2116df0?0x2116e00:r==0x2116fc0?0x21
 struct Site {uint32_t after,target;};
 constexpr Site sites[]={{0x1dbc0bf,0xa4b5b0},{0x1dbc16d,0xa9cc10},{0x1dbc1d7,0x132ff90},{0x1dbc1e7,0x6280},{0x1dbc21e,0x51226fc},{0x1dbc250,0xa859e0},{0x1dbc267,0xa9cc30},{0x1dbc279,0xa9ccc0},{0x1dbc3ba,0xc1ea30},{0x1dbc3d7,0x20e8370},{0x1dbc413,0xa9c320},{0x1dbc458,0xa9c290},{0x1dbc473,0x62a0},{0x1dbc494,0x1fab960},{0x1dbc4b3,0x1fabcc0},{0x1dbc54a,0x6280},{0x1dbc5ba,0x55e0a0},{0x1dbfaf8,0x1dbe4f0},{0x1dbfbc9,0x7220},{0x1dbfc0d,0xa31cf0},{0x1dbfc37,0x7220},{0x1dbfc82,0xa31cf0},{0x1dbfdd4,0x97f9f0},{0x1dbfde9,0x9777c0},{0x1dbfe3f,0x1b38870},{0x1dbfe9a,0x1dbe8f0},{0x1dbffb7,0x9728f0},{0x1dbffbf,0x97e250},{0x1dc000b,0x2a9ab0},{0x1dc0039,0x9fffb0},{0x1dc014a,0x1dbddb0},{0x1dc0240,0x966a80},{0x1dc03a2,0x966a80},{0x1dc03dd,0xa821c0},{0x1dc04ac,0x20e84a0},{0x1dc04c9,0x783ef0},{0x1dc04e7,0x20e84a0},{0x1dc0507,0x783ef0},{0x1dc05c2,0x51226d4},{0x1dc060e,0xcccb10},{0x1dc0624,0x18a0},{0x1dbc8f5,0x1da2f30},{0x1dbc90b,0xa917e0},{0x1dbc9e9,0x93f540},{0x1dbca24,0xc1eab0},{0x1dbca48,0xc6fd40},{0x1dbca59,0x1da2f30},{0x1dbca75,0xc67000},{0x1dbca7f,0xa917e0},{0x1dbcb5d,0x93f540},{0x1dbcb97,0x1dc1d10},{0x1dc1d46,0x93f560},{0x1dc1d7a,0x1e1e800},{0x966aa2,0x1b5f3d0},{0x1dbe54e,0x966a80},{0x1dbe56a,0xc1ea30},{0x1dbe580,0xc1ea30},{0x1dbe5a8,0x1dbc870},{0x1dbe5cb,0x1dbc870},{0x1dbe98e,0xa84e90},{0x1dbe99c,0xa84ed0},{0x1dbe9b7,0xa85280},{0x1dbe9f3,0xa84e90},{0x1dbea01,0xa84ed0},{0x1dbea36,0xa85280},{0x1dc33f0,0x1dbddb0},{0x1dc3402,0x1dbddb0},{0x1dc35fb,0x97e1a0},{0x1dc3653,0x97e160},{0x1dc36c3,0xa97770},{0x1dc3703,0xa97770},{0x1dc370b,0x2a9ab0},{0x1dc3757,0xa97770},{0x1dc377b,0xa97770},{0x1dc379f,0xa97770},{0x1dc37c2,0xa97770},{0x1dc37ee,0xa97770},{0x1dc3838,0x1dbcf10},{0x1dc3a04,0x72120},{0x1dc3a0e,0x11a530},{0x1dc3a22,0xa97770},{0x1dc3a3e,0xa97770},{0x1dc3a74,0xa97770},{0x1dc33f0,0x1dbddb0},{0x1dc3402,0x1dbddb0},{0x1dc35fb,0x97e1a0},{0x1dc3653,0x97e160},{0x1dc36c3,0xa97770},{0x1dc3703,0xa97770},{0x1dc370b,0x2a9ab0},{0x1dc3757,0xa97770},{0x1dc377b,0xa97770},{0x1dc379f,0xa97770},{0x1dc37c2,0xa97770},{0x1dc37ee,0xa97770},{0x1dc3838,0x1dbcf10},{0x1dc3a04,0x72120},{0x1dc3a0e,0x11a530},{0x1dc3a22,0xa97770},{0x1dc3a3e,0xa97770},{0x1dc3a74,0xa97770},{0x1dc344b,0x6120},{0x1dc347d,0x6120},{0x1dbce4f,0xa977d0},{0x1dbddfc,0x132ff90},{0x1dbde1a,0x61e0},{0x1dbde2f,0x61e0},{0x1dbde50,0x10079e0},{0x1dbde8a,0xff1b00},{0x1dbde9b,0x1dbce10},{0x1dc1e4b,0x98c610},{0x1dc1e77,0x98c610},{0x1dc3c7a,0x33580},{0x1dc3c97,0x33580},{0x1dbed5f,0x132ff90},{0x1dbed6d,0x132ff90},{0x1dbed7e,0x1dbedb0},{0x1dbee7c,0x1fabcc0},{0x1dbeea9,0xa9cc10},{0x1db95cf,0xcd1a60},{0x1db9749,0xa4b5b0},{0x1db976b,0xa84ed0},{0x1db977d,0xa84ed0},{0x1db97a0,0x6120},{0x1db97ac,0x6180},{0x1db97cb,0x6120},{0x1db97d7,0x6180},{0x1db97f6,0x6120},{0x1db9802,0x6180},{0x1db9821,0x6120},{0x1db982d,0x6180},{0x1db9869,0x18b0},{0x1db98fd,0x47b70},{0x1db9907,0x11a530},{0x1db9917,0xa97770},{0x1db99e9,0xa97770},{0x1db9a02,0xa84ed0},{0x1db9a14,0xa84ed0},{0x1db9a26,0xa84ed0},{0x1db9a38,0xa84ed0},{0x1db9a4a,0xa84ed0},{0x1db9a5c,0xa84ed0},{0x1db9a6e,0xa84ed0},{0x1db9a80,0xa84ed0},{0x1db9a92,0xa84ed0},{0x1db9aa4,0xa84ed0},{0x1db9ab6,0xa84ed0},{0x1db9ac8,0xa84ed0},{0x1db9ada,0xa84ed0},{0x1db9aec,0xa84ed0},{0x1db9afe,0xa84ed0},{0x1db9b10,0xa84ed0},{0x1db9b22,0xa84ed0},{0x1db9b34,0xa84ed0},{0x1db9b46,0xa84ed0},{0x1db9b5d,0xa821c0},{0x1db9b71,0xa821c0},{0x1db9b85,0xa821c0},{0x1db9b9f,0xa97770},{0x1db9bb9,0xa97770},{0x1db9bd3,0xa97770},{0x1db9bed,0xa80f50},{0x1dc2031,0x51226fc},{0x1dc208c,0x51226fc},{0x1dc20f2,0x1dc2d40},{0x1dc21cd,0x1dbcf10},{0x1dc21e7,0x1dbcf10},{0x1dc21ff,0x1b660c0},{0x1dc2241,0x1b660c0},{0x1dc2280,0xd45050},{0x1dc228e,0x2e4210},{0x1dc22e1,0x97e880},{0x1dc2302,0x1109390},{0x1dc230f,0x1109390},{0x1dc233a,0xd45050},{0x1dc2348,0x2e4210},{0x1dc23a1,0x97e880},{0x1dc23c5,0x61e0},{0x1dc23d1,0x61e0},{0x1dc24e9,0xa12360},{0x1dc24f1,0x1dbddb0},{0x1dc2512,0x1dbed40},{0x1dc251d,0x1dbed40},{0x1dc253f,0x6e60},{0x1dc25b4,0x6e60},{0x1dc26d3,0xa4b5b0},{0x1dc26e0,0xa4b5b0},{0x1dc2734,0x1dbcf10},{0x1dc274e,0x1dbcf10},{0x1dc27c9,0x33e90},{0x1dc27d9,0x33e90},{0x1dc28b5,0xa12360},{0x1dc28bd,0x1dbddb0},{0x1dc28dd,0x1109390},{0x1dc28ee,0x1109390},{0x1dc2953,0x1dc2ff0},{0x1dc29cf,0x1dbecb0},{0x1dc2a25,0x1dbefc0},{0x1dc2a50,0x33e90},{0x1dc2a5f,0x33e90},{0x1dc2ac2,0x1dc33a0},{0x1dc2af9,0x1dbfa30},{0x1dc2b12,0x1dc3c10},{0x1dc2b54,0x1dbfa30},{0x1dc2b61,0x1dc1eb0},{0x1dc2bfd,0x1dbdec0},{0x1dc2c0b,0x97f5b0},{0x1dc2c13,0x97f5a0},{0x1dc2c90,0x1dbdec0},{0x1dc2c9e,0x97f5b0},{0x1dc2ca6,0x97f5a0},{0x1dc2cb3,0x1dc3bc0},{0x1dc2cf5,0x1dbfa30},{0x1dc2d1a,0x1dc1de0},{0x1dc2d33,0x1dc3c60},{0x1dbefbe,0x33e90},{0x104bc38,0x104c0b0},{0x104bdd4,0xc45f10},{0x104be39,0xb5ba80},{0x104be45,0x104bf30},{0x104be58,0x69c0},{0x104be92,0xb5ba80},{0x104beb4,0x104bf30},{0x104bf21,0x69c0},{0x104c148,0xc1c460},{0x104c181,0xc1c460},{0x104bfc0,0xb9e900},{0x104c06f,0xb9e970},{0x1071e7a,0x1caf430},{0x1071f17,0x6160},{0x1071f44,0x6160},{0x1071f67,0x61a0},{0x1071f95,0x1caf430},{0x1071fc5,0x61a0},{0x104b3b7,0x71a0},{0x104b3de,0x71a0},{0x104b471,0x1071d60},{0x104b573,0x6f40},{0x104b62b,0x6f40},{0x104b6a8,0x1035640},{0x104b6fc,0x1035640},{0x104b727,0x6120},{0x104b73a,0x2e4210},{0x104b77e,0x6120},{0x104b79b,0x2e4210},{0x104b872,0x1dbeee0},{0x104b8c6,0x1dbeee0},{0x104b8e6,0x6120},{0x104b91d,0x6120},{0x104b9a7,0x6120},{0x104b9d0,0x6120},{0x104baad,0x1071e10},{0x104bbe9,0x104bc10},{0x104bc05,0x1dc1f50},{0x104ad0e,0x1074260},{0x104ad24,0x104af80},{0x104ad9a,0x1074260},{0x104adb5,0x104af80},{0x1079bc4,0x6160},{0x1003fba,0x1ef7b50},{0x13bf545,0x13bd360},{0x13bf552,0x13bd360},{0x13bf55f,0x13bd360},{0x13bf56c,0x13bd360},{0x13bf579,0x13bd360},{0x13bf586,0x13bd360},{0x13bf593,0x13bd360},{0x13bf5a0,0x13bd360},{0x13bf5ad,0x13bd360},{0x13bf5ba,0x13bd360},{0x13bf5c7,0x13bd360},{0x13bf5d4,0x13bd360},{0x13bf5e1,0x13bd360},{0x13bf5ee,0x13bd360},{0x13bf5fb,0x13bd360},{0x13bf608,0x13bd360},{0x13bf615,0x13bd360},{0x13bf622,0x13bd360},{0x13bf62f,0x13bd360},{0x13bf63c,0x13bd360},{0x13bf649,0x13bd360},{0x13bf656,0x13bd360},{0x13bf663,0x13bd360},{0x10485da,0xc1c3b0},{0x10485eb,0xc1c3b0},{0x1079b74,0x6140},{0x1034ba5,0x1ec9220},{0x1034bcc,0x1ec9250},{0x1047f25,0x1047d90},{0x1047f44,0x13bf4f0},{0x1047f88,0xebb710},{0x1047f9f,0x241aa30},{0x1047fb5,0xebb710},{0x1047fcc,0x241aa30},{0x1047feb,0xfed690},{0x104807b,0x10485c0},{0x10480b2,0x7142e0},{0x10480cd,0x66e0},{0x10480e1,0x7142e0},{0x10480f2,0x60c0},{0x1048119,0x6ee0},{0x1048166,0x7142e0},{0x1048185,0x66e0},{0x104819d,0x7142e0},{0x10481ae,0x60c0},{0x104821b,0x6f00},{0x1048230,0x10485c0},{0x104826c,0x7142e0},{0x1048287,0x66e0},{0x104829f,0x7142e0},{0x10482b0,0x60c0},{0x1048303,0x6f20},{0x1048319,0x10485c0},{0x1048357,0x7142e0},{0x1048373,0x66e0},{0x104838b,0x7142e0},{0x104839c,0x60c0},{0x10483ed,0x6ee0},{0x104841e,0x7142e0},{0x1048439,0x66e0},{0x1048451,0x7142e0},{0x1048462,0x60c0},{0x104847e,0x2116df0},{0x1048495,0x1079b40},{0x10484fc,0x105e610},{0x1048553,0x33580},{0x1048572,0x1034b90},{0x10485a0,0x1448b0},{0x1049b46,0x241aa30},{0x1049bb9,0x1ec9220},{0x1049c40,0x1ec9250},{0x1049d2e,0xe869a0},{0x1049d43,0xdb2000},{0x1049d6a,0x76a0},{0x1049d88,0x7220},{0x1049e49,0xd45110},{0x1049ec6,0xe08af0},{0x1049f16,0xde5620},{0x1049f79,0xa15340},{0x1049fc1,0xdd2960},{0x1049ff2,0xc1c460},{0x104a003,0x61c0},{0x104a07e,0x12cd100},{0x104a0cd,0xd47b80},{0x104a16d,0xe1eae0},{0x104a19c,0xc1c3b0},{0x104a1c6,0xc1c3b0},{0x104a239,0x6120},{0x104a250,0x6120},{0x104a2f9,0x66c0},{0x104a31a,0x66c0},{0x104a397,0x61a0},{0x104a3ac,0x6180},{0x104a3e0,0xd45110},{0x104a435,0xa000},{0x104a4f2,0xe1eae0},{0x104a522,0xe1eae0},{0x104a537,0xc1c460},{0x104a548,0x61c0},{0x104a583,0xc45300},{0x104a5bd,0xc1c3b0},{0x104a5d2,0xc1c3b0},{0x104a61f,0xc45300},{0x104a65c,0xff8440},{0x104a689,0xdce9d0},{0x104a6c3,0xe1eae0},{0x104a762,0x1b450c0},{0x104a791,0x6320},{0x104a7b2,0x21187d0},{0x104a7cc,0x21134c0},{0x104a7ea,0x2112c50},{0x104a815,0x7300},{0x104a83d,0x241aa30},{0x104a99d,0x7142e0},{0x104a9b9,0x66e0},{0x104a9cd,0x7142e0},{0x104a9de,0x6160},{0x104aa0a,0x6dc0},{0x104aa47,0x6de0},{0x104aa8a,0x33e90},{0x104aaa2,0xc1c140},{0x104aaba,0x1115a50},{0x104aad7,0x2116fc0},{0x104aae0,0x1831730},{0x104aaf0,0xe53fd0},{0x104ab32,0x1b42350}};
 struct Global {uint32_t rva,size;};
-constexpr Global globals[]={{0x4f1c920,8},{0x4f1c8fc,4},{0x2943de4,4},{0x2943df0,4},{0x2943df8,1},{0x2943e10,4},{0x2943e14,4},{0x49aedf0,1},{0x49aedf4,4},{0x49aef08,8},{0x51226d4,8},{0x3f4afe0,8},{0x434a958,8},{0x3e31f28,1},{0x2943c50,2},{0x2943e40,8},{0x2943e48,8},{0x2943e50,8},{0x2943e58,8},{0x2943e60,8},{0x3f3de80,8},{0x3f9fee0,8},{0x499df18,2},{0x499df1a,2},{0x49aee08,8},{0x49aee10,8},{0x49aee18,8},{0x49aee20,8},{0x49aee28,4},{0x49aef10,8},{0x49aef18,8},{0x49aef20,8},{0x499df10,8},{0x2943dc8,4},{0x2943dcc,4},{0x2943dd4,1},{0x2943de8,4},{0x49aedf1,1},{0x499e3e0,0xf000},{0x3fa02a0,4},{0x4ef0ac0,8},{0x3d73d58,8},{0x3d73d60,8},{0x4454660,8},{0x4efab50,16},{0x4efaba4,8},{0x3e31acc,4},{0x2e97268,4},{0x2e97270,4},{0x4469f18,8},{0x4714314,4},{0x47143b4,4},{0x47148e4,4},{0x4714944,4},{0x4714014,4},{0x47140b4,4},{0x4714824,4},{0x2e9726c,1},{0x4ef0468,8},{0x4f45dd8,8},{0x28d4b60,4},{0x28efec8,1},{0x2926200,8},{0x2927080,8},{0x2e977e0,8},{0x2e9829c,4},{0x4359a30,8},{0x4455ef0,384},{0x4468af0,4},{0x4468b00,4},{0x4468c90,32},{0x4468dd0,4},{0x44696b8,8},{0x44696c0,8},{0x44696f0,8},{0x446971d,1},{0x4469720,1},{0x4469724,4},{0x4728790,1},{0x481dd50,8},{0x481dd50,16},{0x4ef0ab8,8},{0x4f45e08,8},{0x51226fc,8}};
+constexpr Global globals[]={{0x51226e4,8},{0x4f1c920,8},{0x4f1c8fc,4},{0x2943de4,4},{0x2943df0,4},{0x2943df8,1},{0x2943e10,4},{0x2943e14,4},{0x49aedf0,1},{0x49aedf4,4},{0x49aef08,8},{0x51226d4,8},{0x3f4afe0,8},{0x434a958,8},{0x3e31f28,1},{0x2943c50,2},{0x2943e40,8},{0x2943e48,8},{0x2943e50,8},{0x2943e58,8},{0x2943e60,8},{0x3f3de80,8},{0x3f9fee0,8},{0x499df18,2},{0x499df1a,2},{0x49aee08,8},{0x49aee10,8},{0x49aee18,8},{0x49aee20,8},{0x49aee28,4},{0x49aef10,8},{0x49aef18,8},{0x49aef20,8},{0x499df10,8},{0x2943dc8,4},{0x2943dcc,4},{0x2943dd4,1},{0x2943de8,4},{0x49aedf1,1},{0x499e3e0,0xf000},{0x3fa02a0,4},{0x4ef0ac0,8},{0x3d73d58,8},{0x3d73d60,8},{0x4454660,8},{0x4efab50,16},{0x4efaba4,8},{0x3e31acc,4},{0x2e97268,4},{0x2e97270,4},{0x4469f18,8},{0x4714314,4},{0x47143b4,4},{0x47148e4,4},{0x4714944,4},{0x4714014,4},{0x47140b4,4},{0x4714824,4},{0x2e9726c,1},{0x4ef0468,8},{0x4f45dd8,8},{0x28d4b60,4},{0x28efec8,1},{0x2926200,8},{0x2927080,8},{0x2e977e0,8},{0x2e9829c,4},{0x4359a30,8},{0x4455ef0,384},{0x4468af0,4},{0x4468b00,4},{0x4468c90,32},{0x4468dd0,4},{0x44696b8,8},{0x44696c0,8},{0x44696f0,8},{0x446971d,1},{0x4469720,1},{0x4469724,4},{0x4728790,1},{0x481dd50,8},{0x481dd50,16},{0x4ef0ab8,8},{0x4f45e08,8},{0x51226fc,8}};
 struct Heap {
     alignas(16) std::array<std::array<uint8_t,0x1800>,32> entities{};
     alignas(16) std::array<std::array<uint8_t,0x200>,32> components{};
@@ -244,6 +256,7 @@ struct Heap {
     std::array<uint64_t,32> sourceVtable{};
     alignas(16) std::array<std::array<uint8_t,0x83d0>,3> reactionSourceTable{};
     alignas(16) std::array<std::array<uint8_t,0x100>,3> reactionParameters{};
+    alignas(16) std::array<uint8_t,0xa0> contactCurveKnots{};
     bool operator==(const Heap& other) const {return std::memcmp(this,&other,sizeof *this)==0;}
 } heap;
 template<class T> uint64_t ptr(T& v) {return reinterpret_cast<uint64_t>(&v);}
@@ -252,11 +265,29 @@ struct Event {
     bool operator==(const Event&) const=default;
 };
 std::vector<Event> events;
-struct Services:tse::traffic::TrafficServices {
+struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
+    uint64_t maintenanceCurves=0,maintenanceRamps=0,maintenanceMathImports=0;
+    void call(tse::audio::AmbientRegisters registers,uint32_t importRva) override {
+        LiftCpu cpu;std::memcpy(cpu.x,registers.x,sizeof cpu.x);std::memcpy(cpu.g,registers.g,sizeof cpu.g);
+        call(cpu,base+importRva,true);
+        std::memcpy(registers.x,cpu.x,sizeof cpu.x);std::memcpy(registers.g,cpu.g,sizeof cpu.g);
+    }
     uint64_t checks=0,responseUpdates=0,responseTails=0,configAllocations=0,configFallbacks=0,modelReferences=0,recordReleases=0,childLookups=0,recordMaterialQueries=0,severityCurves=0,reactionSources=0,predicateTails=0,sourceAllocations=0,sourceBindings=0,sourceTails=0,reactionEvents=0,reactionAllocations=0;
     void call(LiftCpu& c,uint64_t target,bool import) override {
         const auto r=uint32_t(target-base);const auto sp=c.g[4];
-        if(import&&r!=0x51226fc&&r!=0x51226d4)std::abort();
+        if(import&&r!=0x51226fc&&r!=0x51226d4&&r!=0x51226e4)std::abort();
+        if(r==0xa859e0) {++maintenanceCurves;tse::audio::interpolateCurve({c.x,c.g},this);return;}
+        if(r==0xa9ccc0) {++maintenanceRamps;tse::audio::updateLinearRamp({c.x,c.g});return;}
+        const auto continuation=rd<uint64_t>(sp),returnRva=continuation-base;
+        if((r==0x51226d4||r==0x51226e4)&&returnRva>=0xa85280&&returnRva<0xa8599c) {
+            Event event{};event.target=r;std::memcpy(event.g.data(),c.g,sizeof c.g);std::memcpy(event.x.data(),c.x,sizeof c.x);events.push_back(event);
+            // Actual installed CRT is an oracle dependency; production must supply its full CALL effects.
+            site::Ctx input{},output{};std::memcpy(input.xmm,c.x,sizeof c.x);std::memcpy(input.gpr,c.g,sizeof c.g);
+            site::Patch returned(continuation);site::run(gd::g_ucrt.export_va(r==0x51226d4?"powf":"sinf"),input,output);
+            if(output.gpr[site::RSP]!=sp+8)std::abort();output.gpr[site::RSP]-=8;
+            std::memcpy(c.x,output.xmm,sizeof c.x);std::memcpy(c.g,output.gpr,sizeof c.g);
+            ++checks;++maintenanceMathImports;return;
+        }
         if(r==0x1074260||r==0x1ef7b50||r==0x1071d60||r==0x1071e10||r==0x104bc10||r==0x104c0b0||r==0x104bf30||r==0x1dbeee0||r==0x1dc1f50||r==0x1dbecb0||r==0x1dbefc0||r==0x1dbed40||r==0x1dbedb0||r==0x1dc1eb0||r==0x1dc1de0||r==0x1dc3c60||r==0x98c610||r==0x1dbddb0||r==0x1dbce10||r==0x966a80||r==0x1dc1d10||r==0x1dbe4f0||r==0x1dbe8f0||r==0x97f9f0||r==0xa31cf0||r==0x97e250) {
             tse::physics::runSlicePhysics(c,target,reinterpret_cast<uint64_t>(tse::nativeTeb()));return;
         }
@@ -285,9 +316,7 @@ struct Services:tse::traffic::TrafficServices {
             if(r==0x132ff90) {c.g[0]=ptr(heap.models[31]);return;}
             if(r==0x6280) {c.g[0]=ptr(heap.contactVelocity);return;}
             if(r==0x51226fc) {c.x[0]=simd::set_ss(scenario%3?0.5f:0.0f);return;}
-            if(r==0xa859e0) {c.x[0]=simd::set_ss(float(scenario%7));return;}
             if(r==0xa9cc30) {wr<uint32_t>(a+4,scenario);return;}
-            if(r==0xa9ccc0) {wr<uint32_t>(a+8,uint32_t(c.g[8]));c.x[0]=simd::set_ss(scenario%3?10000.0f:0.0001f);return;}
             if(r==0xc1ea30) {c.g[0]=scenario%3?ptr(heap.components[0]):0;return;}
             if(r==0x20e8370) {wr<uint64_t>(c.g[8],scenario%4?ptr(heap.components[30]):0);return;}
             if(r==0xa9c320) {wr<float>(a,simd::cvtss_f32(c.x[1]));return;}
@@ -809,6 +838,14 @@ void setupLeaf(LiftCpu& input) {
         std::mt19937 random(scenario^currentRoot);auto manager=ptr(heap.manager);
         input.g[1]=manager;
         for(unsigned byte=0;byte<0x10a10;byte+=4)wr<uint32_t>(manager+byte,random());
+        // Native327 supplies this retained authored curve to the canonical ambient evaluator.
+        const auto curve=manager+0x107d0,knots=ptr(heap.contactCurveKnots);
+        wr<uint64_t>(curve,scenario%5?knots:0);wr<uint32_t>(knots+0x10,2+scenario%14);
+        for(unsigned k=0;k<16;++k) {wr<float>(knots+0x14+k*8,float(k)/4);wr<float>(knots+0x18+k*8,float(1+(scenario+k)%9)/4);}
+        for(unsigned offset=8;offset<0x20;offset+=4)wr<float>(curve+offset,float(1+(scenario+offset)%9)/4);
+        wr<float>(curve+0x20,-0.5f);wr<float>(curve+0x24,1.5f);
+        wr<uint8_t>(curve+0x28,uint8_t(scenario%16));wr<uint8_t>(curve+0x29,uint8_t((scenario>>4)&1));wr<uint8_t>(curve+0x2a,uint8_t((scenario>>5)&1));
+        wr<float>(ptr(heap.models[31])+0x28,float(1+scenario%7));wr<float>(ptr(heap.models[31])+0x2c,float(1+scenario%9));
         for(unsigned word=0;word<10;++word)wr<uint32_t>(manager+0x50+word*4,word?0:0xffff);
         wr<uint16_t>(manager+0xcec0,16);
         for(unsigned slot=0;slot<300;++slot)wr<uint16_t>(manager+0xcec2+slot*2,uint16_t(slot+1));
@@ -829,6 +866,8 @@ void setupLeaf(LiftCpu& input) {
             wr<uint64_t>(actor,ptr(heap.vtable));wr<uint64_t>(actor+0x20,ptr(heap.models[slot]));wr<uint8_t>(actor+0x28,uint8_t(2+(scenario+slot)%6));
             wr<uint64_t>(model,(scenario+slot)%3?source:0);wr<uint64_t>(model+8,(scenario+slot)%5?actor:0);
             wr<uint32_t>(model+0x10,rd<uint32_t>(base+0x3fa02a0)-slot);wr<uint32_t>(model+0x14,rd<uint32_t>(base+0x3fa02a0)-scenario%13);
+            wr<float>(model+0x1c,float(1+(scenario+slot)%4)/16);wr<float>(model+0x20,float((scenario+slot)%7)/4);
+            wr<uint32_t>(model+0x24,uint32_t((scenario+slot)%13));wr<uint8_t>(model+0x28,uint8_t((scenario+slot)%8));
             wr<uint64_t>(owner+0x10,(scenario+slot)%5?actor:0);wr<uint32_t>(owner+0x18,rd<uint32_t>(base+0x3fa02a0)-scenario*0x40000013u);
             wr<uint8_t>(owner+0x22,uint8_t(scenario%2));wr<float>(owner+0x1c,float(scenario%7));
         }
@@ -1144,20 +1183,25 @@ int contactManagerSnapshots(const char* session) {
 }
 int main(int argc,char** argv) {
     if(argc!=2&&!(argc==4&&std::string(argv[2])=="--contact-manager"))return 2;
-    auto image=pe::map(argv[1]);base=image.base;
+    gd::load_images(argv[1]);const auto& image=gd::g_exe;base=image.base;
     if(argc==4)return contactManagerSnapshots(argv[3]);
+    uint64_t priorGs=0;if(syscall(SYS_arch_prctl,ARCH_GET_GS,&priorGs))return 2;
+    struct RestoreGs {uint64_t prior;~RestoreGs(){if(syscall(SYS_arch_prctl,ARCH_SET_GS,prior))std::abort();}} restoreGs{priorGs};
+    gd::thread_setup();
     constexpr uint32_t roots[]={0x1047ef0,0x1049b30,0x2116df0,0x2116fc0,0x10485c0,0x1079b40,0x1034b90,
         0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80,0x1071d60,0x1071e10,0x104bc10,0x104c0b0,0x104bf30,0x1dbeee0,0x1dc1f50,0x1dbecb0,0x1dbefc0,0x1db9580,0x1dbed40,0x1dbedb0,0x1dc1eb0,0x1dc1de0,0x1dc3c60,0x98c610,0x1dbddb0,0x1dbce10,0x1dc33a0,0x1dbe8f0,0x97f9f0,0x1dbe4f0,0x966a80,0x1dc1d10,0x1dbc870,0x1dbfa30,0x1dbbff0,0xa31cf0,0x97e250,0x1dc3bc0,0x1dc3c10};
     std::array<std::array<uint8_t,14>,std::size(roots)-4> leafBytes{};
+    std::array<uint8_t,14> curveBytes{};std::memcpy(curveBytes.data(),reinterpret_cast<void*>(base+0xa85280),14);
     for(unsigned i=0;i<leafBytes.size();++i)std::memcpy(leafBytes[i].data(),reinterpret_cast<void*>(base+roots[i+4]),14);
-    for(auto s:sites)if(s.target!=0xa31cf0&&s.target!=0x97e250&&s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x98c610&&s.target!=0x1dbddb0&&s.target!=0x1dbce10&&s.target!=0x966a80&&s.target!=0x1dc1d10&&s.target!=0x1dbe4f0&&s.target!=0x1dbe8f0&&s.target!=0x97f9f0&&s.target!=0x51226d4&&s.target!=0x51226fc) {
+    for(auto s:sites)if(s.target!=0xa859e0&&s.target!=0xa9ccc0&&s.target!=0xa31cf0&&s.target!=0x97e250&&s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x98c610&&s.target!=0x1dbddb0&&s.target!=0x1dbce10&&s.target!=0x966a80&&s.target!=0x1dc1d10&&s.target!=0x1dbe4f0&&s.target!=0x1dbe8f0&&s.target!=0x97f9f0&&s.target!=0x51226d4&&s.target!=0x51226fc) {
         auto entry=s.target==0x33e90?&entityNativeReference:s.target==0x1dc2d40?&entityNativeResponseTailA:s.target==0x1dc2ff0?&entityNativeResponseTailB:&entityNativeCall;
         patch(base+bodyTarget(s.target),reinterpret_cast<uint64_t>(entry));
     }
     patch(base+0x6260,reinterpret_cast<uint64_t>(&entityNativeSourceTail));
     patch(base+0x15efa0,reinterpret_cast<uint64_t>(&entityNativePredicateTail));
-    wr<uint64_t>(base+0x51226d4,reinterpret_cast<uint64_t>(&entityNativeCall));
+    wr<uint64_t>(base+0x51226d4,reinterpret_cast<uint64_t>(&entityNativeMathPow));
     wr<uint64_t>(base+0x51226fc,reinterpret_cast<uint64_t>(&entityNativeCall));
+    wr<uint64_t>(base+0x51226e4,reinterpret_cast<uint64_t>(&entityNativeMathSin));
     alignas(16) static std::array<uint8_t,0x10000> stack{},hostStack{};
     entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;rootRsp=ptr(stack)+stack.size()-0x108;
     tse::traffic::TrafficServiceScope scope(services);std::mt19937_64 rng(0x1047ef01049b30);
@@ -1169,6 +1213,7 @@ int main(int argc,char** argv) {
             std::memcpy(reinterpret_cast<void*>(base+currentRoot),leafBytes[kind-4].data(),14);
             // The710 caller oracle controls source allocation; its159 direct-root proof is separate.
             if(currentRoot==0x1dbfa30)patch(base+0x1dbc870,reinterpret_cast<uint64_t>(&entityNativeCall));
+            if(currentRoot==0x1dbbff0)std::memcpy(reinterpret_cast<void*>(base+0xa85280),curveBytes.data(),14);
         }
         scenario=i;setup();for(auto& b:stack)b=uint8_t(rng());
         for(auto& g:entityInput.g)g=rng();for(auto& x:entityInput.x){std::array<uint32_t,4> v;for(auto& w:v)w=uint32_t(rng());std::memcpy(&x,v.data(),16);}
@@ -1288,6 +1333,11 @@ int main(int argc,char** argv) {
     if(!maintenanceFreed||!maintenanceCleared||!maintenanceSources||!maintenanceReleases||!maintenanceUpdates||!maintenanceOwners) {
         std::fprintf(stderr,"maintenance coverage missing %llu/%llu/%llu/%llu/%llu/%llu\n",(unsigned long long)maintenanceFreed,(unsigned long long)maintenanceCleared,(unsigned long long)maintenanceSources,(unsigned long long)maintenanceReleases,(unsigned long long)maintenanceUpdates,(unsigned long long)maintenanceOwners);return 1;
     }
+    if(!services.maintenanceCurves||!services.maintenanceRamps||!services.maintenanceMathImports) {
+        std::fprintf(stderr,"canonical maintenance math coverage missing\n");return 1;
+    }
+    std::printf("canonical maintenance math: %llu actual curves/%llu actual ramps/%llu required originalCRT imports (no controlled curve/ramp answers)\n",
+        (unsigned long long)services.maintenanceCurves,(unsigned long long)services.maintenanceRamps,(unsigned long long)services.maintenanceMathImports);
     std::printf("contact maintenance: %llu reclaimed slots/%llu cleared model histories/%llu required source creations/%llu releases/%llu updates/%llu removed owner histories over20000 two-frame managers (services controlled)\n",(unsigned long long)maintenanceFreed,(unsigned long long)maintenanceCleared,(unsigned long long)maintenanceSources,(unsigned long long)maintenanceReleases,(unsigned long long)maintenanceUpdates,(unsigned long long)maintenanceOwners);
     std::printf("entity/slice passes+NM frame aliases:%llu calls/%llu service calls/%llu register-stack-state checks/%llu positive classifications/0 differences PASS (reaction callees controlled)\n",(unsigned long long)entryCalls,(unsigned long long)totalCalls,(unsigned long long)checks,(unsigned long long)classTrue);return 0;
 }
