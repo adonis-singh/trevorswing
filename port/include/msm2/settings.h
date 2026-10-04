@@ -66,7 +66,7 @@ struct IndexEnv : SelectorEnv {
     virtual void Construct(void* callback,void* object) = 0;  //DDL+c8
     virtual void Initialize(void* callback,void* object,void* context) = 0;  //DDL+100
     virtual void String(void* field,const char* text,uint32_t length,uint32_t hash,
-                        void* context,bool raw) = 0;  //30c9440;3153ee0/raw or3153f40/escaped copy
+                        void* context,bool raw) = 0;  //30c9440;3153ed0/raw or3153f40/escaped copy
 };
 struct ContextState {
     const uint8_t* const& entries;const uint64_t* const& threadIds;
@@ -80,11 +80,19 @@ struct NameAssignmentEnv : Errors {
     [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
     [[noreturn]] virtual void FatalName(Reader&,const char* format,uint32_t length,const char* name) = 0;
 };
-struct AssignmentEnv : NameAssignmentEnv {
+struct StringAssignmentEnv : NameAssignmentEnv {
+    virtual void* StructContext(void* object,void* metadata) = 0;  //30bc7d0;actual parent context
+    [[noreturn]] virtual void StringArgumentError(Reader&,int32_t index,int32_t count) = 0;
+    virtual void StringField(void* field,const char* text,uint32_t length,uint32_t hash,
+                             void* context,bool raw) = 0;  //30c9440
+    virtual uint64_t AssetHash(const char* text) = 0;  //3075160;actual installed asset identity
+    virtual void AssetField(void* field,const char* text,uint32_t bytes,uint64_t hash,void* context) = 0;  //30c8730
+};
+struct AssignmentEnv : StringAssignmentEnv {
     [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
     [[noreturn]] virtual void ArgumentError(Reader&,int32_t index,const char* alias,int32_t count) = 0;
     [[noreturn]] virtual void UnexpectedArrayToken(Reader&,uint32_t kind) = 0;
-    virtual void String(Reader&,uint32_t operation,const Token&) = 0;  //31511a0
+    virtual void String(Reader&,uint32_t operation,const Token&);  //31511a0;native default
     virtual void SelectName(Reader&,uint32_t operation,const char* name,uint32_t length);  //3150f70;native default
     virtual void Array(Reader&,uint32_t operation) = 0;  //3150510
 };
@@ -116,6 +124,8 @@ void AssignDouble(Reader&, uint32_t operation, double value, Errors&);  //314ec7
 int32_t FindSelectValue(const void* metadata,uint32_t hash);  //30bcfd0;first matching enum index
 bool FindBitMask(const void* metadata,uint32_t hash,uint32_t* out);  //30bc9a0;write only on match
 void AssignName(Reader&,uint32_t operation,const char* name,uint32_t length,NameAssignmentEnv&);  //3150f70
+char* CopyString(char* destination,const char* source,uint64_t bytes,bool raw);  //3153ed0/3153f40
+void AssignString(Reader&,uint32_t operation,const Token&,StringAssignmentEnv&);  //31511a0
 void ParseAssignment(Reader&,AssignmentEnv&);  //31525b0;literal/argument routing and retained parser restoration
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0

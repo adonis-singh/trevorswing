@@ -393,11 +393,14 @@ struct ContextServices final : ContextEnv {
 uint32_t MSABI NativeContextThreadId() {return contextServices.ThreadId();}
 struct AssignmentCall {
     uint32_t kind,operation,length;uint64_t value;const char* text;
+    std::string copied;void* field{};void* context{};bool raw{};
     bool operator==(const AssignmentCall&) const = default;
 };
 std::vector<AssignmentCall> assignmentServiceCalls;
 unsigned assignmentMutation,assignmentServiceCount;
 uint8_t* assignmentDestination;
+using AssetHashFn=uint64_t*(MSABI*)(uint64_t*,const char*);
+AssetHashFn originalSettingsAssetHash;
 void MutateAssignment(Reader& r) {
     ++assignmentServiceCount;
     if(assignmentMutation==1)Write<uint32_t>(r.b+0x144,1);
@@ -423,12 +426,27 @@ struct AssignmentServices final : AssignmentEnv {
     [[noreturn]] void UnexpectedArrayToken(Reader& r,uint32_t kind) override {
         assignmentServiceCalls.push_back({2,kind,0,0,nullptr});Fatal(r,"Unexpected %s token while skipping array");
     }
-    void String(Reader& r,uint32_t op,const Token& value) override {
-        const uint32_t kind=Read<uint32_t>(value.b);
-        assignmentServiceCalls.push_back({3,op,kind==5?Read<uint32_t>(value.b+0x18):0,
-            kind==5?TokenHash(value):Read<uint32_t>(value.b+0x10),kind==5?Read<const char*>(value.b+0x10):nullptr});
-        assignmentDestination[9]^=uint8_t(op+kind);
-        MutateAssignment(r);
+    void* StructContext(void* object,void* metadata) override {
+        AssignmentCall call{7,0,0,0,nullptr};call.field=object;call.context=metadata;
+        assignmentServiceCalls.push_back(call);MutateAssignment(reader);
+        return assignmentDestination+48;
+    }
+    [[noreturn]] void StringArgumentError(Reader& r,int32_t index,int32_t count) override {
+        assignmentServiceCalls.push_back({8,uint32_t(index),uint32_t(count),0,nullptr});
+        Fatal(r,"There are not enough arguments to satisfy $%d - only %d are available");
+    }
+    void StringField(void* field,const char* text,uint32_t length,uint32_t hash,void* context,bool raw) override {
+        AssignmentCall call{9,0,length,hash,text};call.field=field;call.context=context;call.raw=raw;
+        assignmentServiceCalls.push_back(call);Write(field,hash);MutateAssignment(reader);
+    }
+    uint64_t AssetHash(const char* text) override {
+        uint64_t hash;originalSettingsAssetHash(&hash,text);
+        AssignmentCall call{10,0,0,hash,nullptr};call.copied=text;
+        assignmentServiceCalls.push_back(call);MutateAssignment(reader);return hash;
+    }
+    void AssetField(void* field,const char* text,uint32_t bytes,uint64_t hash,void* context) override {
+        AssignmentCall call{11,0,bytes,hash,nullptr};call.copied=text;call.field=field;call.context=context;
+        assignmentServiceCalls.push_back(call);Write(field,hash);MutateAssignment(reader);
     }
     void Array(Reader& r,uint32_t op) override {
         assignmentServiceCalls.push_back({5,op,0,0,nullptr});
@@ -440,11 +458,19 @@ struct AssignmentServices final : AssignmentEnv {
         MutateAssignment(r);
     }
 } assignmentServices;
-void MSABI NativeAssignString(Reader* r,uint32_t operation,const Token* value) {assignmentServices.String(*r,operation,*value);}
+void* MSABI NativeSettingsStringContext(void* object,void* metadata) {return assignmentServices.StructContext(object,metadata);}
+void MSABI NativeSettingsStringField(void* field,const char* text,uint32_t length,uint32_t hash,void* context,void* copy) {
+    assignmentServices.StringField(field,text,length,hash,context,copy==indexRawCopy);
+}
+uint64_t* MSABI NativeSettingsAssetHash(uint64_t* out,const char* text) {*out=assignmentServices.AssetHash(text);return out;}
+void MSABI NativeSettingsAssetField(void* field,const char* text,uint32_t bytes,uint64_t hash,void* context) {
+    assignmentServices.AssetField(field,text,bytes,hash,context);
+}
 void MSABI NativeAssignArray(Reader* r,uint32_t operation) {assignmentServices.Array(*r,operation);}
 [[noreturn]] void MSABI NativeAssignExpected(Reader* r,uint32_t kind) {assignmentServices.ExpectedToken(*r,kind);}
 [[noreturn]] void MSABI NativeAssignFatal(Reader* r,const char* text,uint64_t first,const char* alias,uint32_t count) {
     if(std::strstr(text,"Insufficient arguments"))assignmentServices.ArgumentError(*r,int32_t(first),alias,int32_t(count));
+    if(std::strstr(text,"There are not enough arguments"))assignmentServices.StringArgumentError(*r,int32_t(first),int32_t(uintptr_t(alias)));
     if(std::strstr(text,"%.*s"))assignmentServices.FatalName(*r,text,uint32_t(first),alias);
     if(std::strstr(text,"Unexpected %s token while skipping array"))
         assignmentServices.UnexpectedArrayToken(*r,Read<uint32_t>(r->b+0x118));
@@ -1417,7 +1443,7 @@ int main() {
     std::memcpy(originalStructContextCode.data(),exe.at(0x30bc7d0),originalStructContextCode.size());
     exe.patch_jump(0x30bc7d0,reinterpret_cast<void*>(&NativeIndexContext));
     exe.patch_jump(0x30c1280,reinterpret_cast<void*>(&NativeIndexAppend));
-    exe.patch_jump(0x30c9440,reinterpret_cast<void*>(&NativeIndexString));indexRawCopy=exe.at(0x3153ee0);
+    exe.patch_jump(0x30c9440,reinterpret_cast<void*>(&NativeIndexString));indexRawCopy=exe.at(0x3153ed0);
     alignas(8) std::array<uint8_t,0x110> indexType,indexTypeSaved,indexTypeExpected,indexAltType,indexAltTypeSaved,indexAltTypeExpected;
     alignas(8) std::array<uint8_t,16> indexHeader,indexHeaderSaved,indexHeaderExpected;
     alignas(8) std::array<uint8_t,4096> indexData,indexDataSaved,indexDataExpected,indexAltData,indexAltDataSaved,indexAltDataExpected;
@@ -1426,7 +1452,7 @@ int main() {
     Token indexName,indexNameSaved,indexNameExpected;
     indexMetadata=indexType.data();indexAlternateMetadata=indexAltType.data();
     indexOffsets=indexFieldOffsets.data();indexAlternateData=indexAltData.data()+128;
-    uint64_t namedIndices=0,namedIndexFatals=0,namedIndexWarnings=0,namedIndexAppends=0,namedIndexFound=0,namedIndexSkipped=0;
+    uint64_t namedIndices=0,namedIndexFatals=0,namedIndexWarnings=0,namedIndexAppends=0,namedIndexFound=0,namedIndexSkipped=0,namedIndexRawWrites=0;
     constexpr const char* indexInputs[]={"\"foo\"", "\"a\\n\\q\"", "||RawKey||", "name", "12", ""};
     constexpr const char* indexNames[]={"name","Other","missing",""};
     for(unsigned c=0;c<100000;++c) {
@@ -1450,7 +1476,7 @@ int main() {
             Write<uint32_t>(indexData.data()+128+i*64+12,0);
             Write<uint32_t>(indexData.data()+128+i*64+28,0);
         }
-        if(c%3 && c%12 && Read<uint32_t>(reader.b+0x118)==5) {
+        if((c/6)%3 && c%12 && Read<uint32_t>(reader.b+0x118)==5) {
             Token search;std::memcpy(search.b,reader.b+0x118,sizeof search.b);
             Write(indexData.data()+128+(c%7)%unsigned(c%12)*64+12,TokenHash(search));
             Write(indexData.data()+128+(c%5)%unsigned(c%12)*64+28,TokenHash(search));
@@ -1499,7 +1525,9 @@ int main() {
         unsigned appended=0;for(const auto& call:indexCalls)appended+=call.kind==1;
         namedIndexAppends+=appended;namedIndexFound+=indexContexts && !appended;
         namedIndexSkipped+=reader.b[0x140]!=0;
+        for(const auto& call:indexCalls)namedIndexRawWrites+=call.kind==4 && call.raw;
     }
+    if(!namedIndexRawWrites) {std::puts("FAIL named index raw-copy write coverage");return 1;}
     //Original local/default lookup and four-key search remain intact; only platform identity is supplied.
     std::memcpy(exe.at(0x30bc7d0),originalStructContextCode.data(),originalStructContextCode.size());
     unsigned threadImports=0;
@@ -1608,7 +1636,14 @@ int main() {
         inputSubstitutions+=substitute;inputRestarts+=!substitute;
     }
     std::memcpy(exe.at(0x31525b0),originalAssignmentCode.data(),originalAssignmentCode.size());
-    exe.patch_jump(0x31511a0,reinterpret_cast<void*>(&NativeAssignString));
+    originalSettingsAssetHash=reinterpret_cast<AssetHashFn>(exe.at(0x3075160));
+    exe.patch_jump(0x30bc7d0,reinterpret_cast<void*>(&NativeSettingsStringContext));
+    exe.patch_jump(0x30c9440,reinterpret_cast<void*>(&NativeSettingsStringField));
+    exe.patch_jump(0x30c8730,reinterpret_cast<void*>(&NativeSettingsAssetField));
+    //Only this writer CALL is observed; original3075160/307b1e0 hashing remains unchanged.
+    exe.patch_jump(0x2af3ee0,reinterpret_cast<void*>(&NativeSettingsAssetHash));
+    if(*exe.at(0x31513ea)!=0xe8) {std::puts("FAIL native string hash CALL site");return 1;}
+    Write<int32_t>(exe.at(0x31513eb),int32_t(0x2af3ee0-0x31513ef));
     exe.patch_jump(0x3150510,reinterpret_cast<void*>(&NativeAssignArray));
     exe.patch_jump(0x3151c00,reinterpret_cast<void*>(&NativeAssignExpected));
     exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&NativeAssignFatal));
@@ -1641,6 +1676,7 @@ int main() {
         const int32_t level=c%17==0?int32_t(c%2):2;
         Write(reader.b+0x144,level);
         auto* selected=reader.b+int64_t(level)*32+0x128;
+        reader.b[0x148]=13;Write(reader.b+0x158,assignData.data()+48);Write(reader.b+0x160,assignNameType.data());
         const uint8_t group=uint8_t((c/3)%5),type=uint8_t((c/5)%17);
         selected[0]=type;selected[1]=group;
         //Unknown type/group guards precede operator/literal dispatch; null skips those guards.
@@ -1765,6 +1801,87 @@ int main() {
         }
         ++nameAssignments;nameAssignmentFatals+=fatal;
     }
+    using CopyFn=char*(MSABI*)(char*,const char*,uint64_t);
+    using AssignStringFn=void(MSABI*)(Reader*,uint32_t,const Token*);
+    const auto nativeRawCopy=reinterpret_cast<CopyFn>(exe.at(0x3153ed0));
+    const auto nativeEscapedCopy=reinterpret_cast<CopyFn>(exe.at(0x3153f40));
+    const auto nativeAssignString=reinterpret_cast<AssignStringFn>(exe.at(0x31511a0));
+    std::array<uint8_t,8192> copyData,copySaved,copyExpected;
+    uint64_t stringCopies=0,stringCopyGates=0,stringCopyAliases=0,stringAssignments=0,stringAssignmentFatals=0,stringServiceCalls=0;
+    for(unsigned c=0;c<100000;++c) {
+        Dirty(copyData.data(),copyData.size());
+        const bool raw=c&1;
+        uint64_t bytes=c%601;
+        if(raw && !bytes)bytes=1;
+        auto* destination=reinterpret_cast<char*>(copyData.data()+64);
+        const auto* source=reinterpret_cast<const char*>(copyData.data()+2048);
+        if(c%5==0)for(unsigned i=0;i<2048;++i) {
+            constexpr char pattern[]="\\n\\r\\t\\q\\\"\\\\";
+            copyData[2048+i]=uint8_t(pattern[i%(sizeof(pattern)-1)]);
+        }
+        if(!raw) {
+            if(c%7==0)destination=const_cast<char*>(source)+int((c/7)%7)-3;
+            if(c%23==0)source=nullptr;
+            if(c%29==0)destination=nullptr;
+        } else if(bytes==1)source=reinterpret_cast<const char*>(1);
+        copySaved=copyData;
+        char* expected=raw?nativeRawCopy(destination,source,bytes):nativeEscapedCopy(destination,source,bytes);
+        copyExpected=copyData;copyData=copySaved;
+        char* got=CopyString(destination,source,bytes,raw);checks+=2;
+        if(got!=expected || copyData!=copyExpected) {
+            std::printf("FAIL string copy%u raw%d bytes%llu result%p/%p data+%zx\n",c,raw,(unsigned long long)bytes,got,expected,
+                Difference(copyData.data(),copyExpected.data(),copyData.size()));return 1;
+        }
+        ++stringCopies;stringCopyGates+=!raw && (!source || !destination || !bytes);
+        stringCopyAliases+=!raw && source && destination && c%7==0;
+    }
+    std::array<std::string,8> stringInputs={"\"alpha\"", "\"a\\n\\q\\\"\\\\\"", "||raw\\n\\q||", "\"\"",
+        "\""+std::string(511,'a')+"\"", "\""+std::string(512,'b')+"\"", "\""+std::string(1024,'c')+"\"", "||line\ntext||"};
+    Token stringValue,stringValueSaved,stringValueExpected;
+    for(unsigned c=0;c<80000;++c) {
+        const char* text=stringInputs[c%stringInputs.size()].c_str();
+        InitializeReader(reader,text,std::strlen(text),"actual-string-input",1,nullptr);
+        std::memcpy(stringValue.b,reader.b+0x118,sizeof stringValue.b);NextToken(reader,reader.b+0x118);
+        const int32_t level=c%17==0?int32_t(c%2):int32_t(2+c%4);
+        for(int32_t i=1;i<=level;++i) {
+            auto* cache=reader.b+int64_t(i)*32+0x128;cache[0]=0;
+            Write(cache+0x10,assignData.data()+32);Write(cache+0x18,assignNameType.data());
+        }
+        if(level>=2 && c%7)reader.b[0x128+32*(1+c%uint32_t(level-1))]=13;
+        auto* selected=reader.b+int64_t(level)*32+0x128;
+        constexpr uint8_t types[]={10,16,20,10,16,20,9,0};
+        selected[0]=types[(c/3)%std::size(types)];selected[1]=uint8_t((c/7)%5);
+        void* target=c%13==0?nullptr:c%19==0?static_cast<void*>(stringValue.b+0x10):static_cast<void*>(assignData.data());
+        Write(selected+0x10,target);Write(selected+0x18,assignNameType.data());
+        Write(reader.b+0x144,level);
+        const uint32_t kind=c%3==0?5:c%3==1?6:7;
+        Write(stringValue.b,kind);
+        if(kind!=5)Write<int32_t>(stringValue.b+0x10,1+(c/3)%3);
+        Write<int32_t>(reader.b+0xd68,c%4);Write<int32_t>(reader.b+0xd78,int32_t(c%7)-3);
+        for(unsigned i=0;i<arguments.size();++i)arguments[i]=argumentTexts[(c/7+i)%std::size(argumentTexts)];
+        Write(reader.b+0xd70,arguments.data());
+        assignmentMutation=(c/11)%7;
+        const uint32_t operation=(c/5)%4;
+        Dirty(assignData.data(),assignData.size());assignSaved=assignData;savedReader=reader;stringValueSaved=stringValue;
+        assignmentServiceCalls.clear();assignmentServiceCount=0;fatal=false;fatalText.clear();
+        if(!sigsetjmp(failureJump,1))nativeAssignString(&reader,operation,&stringValue);
+        const bool expectedFatal=fatal;const auto expectedFatalText=fatalText;const auto expectedCalls=assignmentServiceCalls;
+        const unsigned expectedServiceCount=assignmentServiceCount;
+        expectedReader=reader;assignExpected=assignData;stringValueExpected=stringValue;
+        reader=savedReader;assignData=assignSaved;stringValue=stringValueSaved;
+        assignmentServiceCalls.clear();assignmentServiceCount=0;fatal=false;fatalText.clear();
+        if(!sigsetjmp(failureJump,1))AssignString(reader,operation,stringValue,assignmentServices);
+        checks+=4;
+        if(fatal!=expectedFatal || fatalText!=expectedFatalText || assignmentServiceCalls!=expectedCalls ||
+           assignmentServiceCount!=expectedServiceCount || std::memcmp(&reader,&expectedReader,sizeof reader) ||
+           std::memcmp(&stringValue,&stringValueExpected,sizeof stringValue) || assignData!=assignExpected) {
+            std::printf("FAIL string assignment%u type%u group%u kind%u op%u depth%d reader+%zx token+%zx value+%zx fatal%d/%d %s/%s calls%zu/%zu\n",
+                c,selected[0],selected[1],kind,operation,level,Difference(reader.b,expectedReader.b,sizeof reader.b),
+                Difference(stringValue.b,stringValueExpected.b,sizeof stringValue.b),Difference(assignData.data(),assignExpected.data(),assignData.size()),
+                fatal,expectedFatal,fatalText.c_str(),expectedFatalText.c_str(),assignmentServiceCalls.size(),expectedCalls.size());return 1;
+        }
+        ++stringAssignments;stringAssignmentFatals+=fatal;stringServiceCalls+=assignmentServiceCount;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -1810,9 +1927,9 @@ int main() {
     std::printf("settings expression original: %llu roots/%llu fatals/%llu named indices/%llu expected-token errors/%llu notices, whole reader+map+ordered-calls0\n",
         (unsigned long long)expressionRoots,(unsigned long long)expressionFatals,(unsigned long long)expressionIndices,
         (unsigned long long)expressionExpectedTokens,(unsigned long long)expressionWarnings);
-    std::printf("settings named index original: %llu calls/%llu fatals/%llu notices/%llu appends/%llu found/%llu skipped, retained reader+array+DDL+ordered lifecycle0\n",
+    std::printf("settings named index original: %llu calls/%llu fatals/%llu notices/%llu appends/%llu found/%llu skipped/%llu raw writes, retained reader+array+DDL+ordered lifecycle0\n",
         (unsigned long long)namedIndices,(unsigned long long)namedIndexFatals,(unsigned long long)namedIndexWarnings,
-        (unsigned long long)namedIndexAppends,(unsigned long long)namedIndexFound,(unsigned long long)namedIndexSkipped);
+        (unsigned long long)namedIndexAppends,(unsigned long long)namedIndexFound,(unsigned long long)namedIndexSkipped,(unsigned long long)namedIndexRawWrites);
     std::printf("settings context original: %llu default/%llu struct/%llu local shortcuts/%llu table hits/%llu fallbacks/%llu callback-mutated states, whole tables+objects+identity order0\n",
         (unsigned long long)defaultContexts,(unsigned long long)structContexts,(unsigned long long)contextShortcuts,
         (unsigned long long)contextHits,(unsigned long long)contextFallbacks,(unsigned long long)contextMutations);
@@ -1823,4 +1940,7 @@ int main() {
     std::printf("settings enum/bitfield original: %llu lookups/%llu hits/%llu output aliases;%llu assignments/%llu fatal edges;whole metadata+hashes+masks+Reader+destination+errors0\n",
         (unsigned long long)nameLookups,(unsigned long long)nameLookupHits,(unsigned long long)nameLookupAliases,
         (unsigned long long)nameAssignments,(unsigned long long)nameAssignmentFatals);
+    std::printf("settings string original: %llu copies/%llu nullable gates/%llu ordered aliases;%llu writers/%llu fatal edges/%llu terminal calls;whole buffers+Reader+token+destination+order0\n",
+        (unsigned long long)stringCopies,(unsigned long long)stringCopyGates,(unsigned long long)stringCopyAliases,
+        (unsigned long long)stringAssignments,(unsigned long long)stringAssignmentFatals,(unsigned long long)stringServiceCalls);
 }

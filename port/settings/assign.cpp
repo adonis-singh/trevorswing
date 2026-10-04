@@ -144,6 +144,84 @@ void AssignName(Reader& reader,uint32_t operation,const char* name,uint32_t leng
 void AssignmentEnv::SelectName(Reader& reader,uint32_t operation,const char* name,uint32_t length) {
     AssignName(reader,operation,name,length,*this);
 }
+char* CopyString(char* destination,const char* source,uint64_t bytes,bool raw) {
+    if(raw) {
+        std::memcpy(destination,source,size_t(bytes-1));
+        destination[bytes-1]=0;
+        return destination;
+    }
+    if(!destination || !source || !bytes)return destination;
+    char* out=destination;
+    uint8_t previous=0;
+    while(bytes>1) {
+        uint8_t c=uint8_t(*source++);
+        const uint64_t prior=bytes--;
+        if(c=='\\' && previous!='\\') {previous=c;bytes=prior;continue;}
+        if(previous=='\\') {
+            if(c=='n')c='\n';
+            else if(c=='r')c='\r';
+            else if(c=='t')c='\t';
+            else if(c!='"' && c!='\\') {*out++=char(previous);--bytes;}
+            previous=0;
+        }
+        *out++=char(c);
+    }
+    *out=0;
+    return destination;
+}
+void AssignString(Reader& reader,uint32_t operation,const Token& input,StringAssignmentEnv& env) {
+    const int32_t depth=Read<int32_t>(reader.b+0x144);
+    if(depth<2)env.Fatal(reader,"Can't apply a setting without an object");
+    const auto* selected=reader.b+int64_t(depth)*32+0x128;
+    if(!Read<void*>(selected+0x10))return;
+    if(selected[1]>=3)env.Fatal(reader,"Unknown or unsupported assignment");
+    if(operation)env.Fatal(reader,"Only basic assignment makes sense for strings");
+    const uint8_t type=selected[0];
+    if(type>20 || !(0x110400u&(1u<<type)))env.Fatal(reader,"Attempt to assign string to non-string");
+    int32_t level=depth-1;
+    const uint8_t* parent=nullptr;
+    for(;level>=1;--level) {
+        parent=reader.b+int64_t(level)*32+0x128;
+        if(parent[0]==13)break;
+    }
+    if(level<1)env.Fatal(reader,"Could not find a parent struct");
+    void* context=env.StructContext(Read<void*>(parent+0x10),Read<void*>(parent+0x18));
+    const Token* value=nullptr;
+    Token argument;
+    const uint32_t kind=Read<uint32_t>(input.b);
+    if(kind==5)value=&input;
+    else if(kind==6 || kind==7) {
+        const int32_t index=Read<int32_t>(input.b+0x10),count=Read<int32_t>(reader.b+0xd68);
+        if(index>count)env.StringArgumentError(reader,index,count);
+        Write<int32_t>(reader.b+0xd78,std::max(index,Read<int32_t>(reader.b+0xd78)));
+        const char* text=Read<const char*>(Read<const uint8_t*>(reader.b+0xd70)+int64_t(index)*8-8);
+        Reader source;
+        Write(source.b,text);Write(source.b+8,text+std::strlen(text));Write<uint32_t>(source.b+0x10,1);
+        const size_t filenameBytes=std::min<size_t>(std::strlen(reinterpret_cast<const char*>(reader.b+0x14)),255);
+        std::memcpy(source.b+0x14,reader.b+0x14,filenameBytes);source.b[0x14+filenameBytes]=0;
+        ReadString(source,argument.b,kind==7?2:0);
+        argument.b[0x20]=kind==7;
+        value=&argument;
+    }
+    //315133b intentionally assumes one of the three supported token kinds.
+    if(selected[0]==10) {
+        void* field=Read<void*>(selected+0x10);
+        const uint32_t hash=TokenHash(*value);
+        env.StringField(field,Read<const char*>(value->b+0x10),Read<uint32_t>(value->b+0x18),hash,context,value->b[0x20]!=0);
+    } else {
+        const uint64_t extent=Read<uint64_t>(value->b+0x18)+1;
+        const uint32_t bytes=std::bit_cast<int64_t>(extent)>512?512:uint32_t(extent);
+        std::array<char,512> text;
+        CopyString(text.data(),Read<const char*>(value->b+0x10),bytes,value->b[0x20]!=0);
+        const uint64_t hash=env.AssetHash(text.data());
+        void* field=Read<void*>(selected+0x10);
+        if(selected[0]==16)env.AssetField(field,text.data(),bytes,hash,context);
+        else Write(field,hash);
+    }
+}
+void AssignmentEnv::String(Reader& reader,uint32_t operation,const Token& value) {
+    AssignString(reader,operation,value,*this);
+}
 
 void ParseAssignment(Reader& reader,AssignmentEnv& env) {
     auto* current=reader.b+0x118;
