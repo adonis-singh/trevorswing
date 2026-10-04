@@ -1406,3 +1406,18 @@ Actual Scene metadata uses original2ff7500 defaults under the callback
 boundary. Actual heap/sort production providers,profile discovery/full
 statement/assignment/resource/component startup remain required in Game.
 Evidence scratch/lead/game-loop/settings-system and published LastTest.log.
+
+2026-10-04 05:38 — Native Settings hash sort
+
+913806d6b implements3080580/307f6a0 for the native4/16-byte tables with
+exact median/pseudomedian pivots,equal-key partitioning,insertion fallback,
+swap order and signed64 key comparison. Nonpositive counts perform no reads;
+aligned DWORD and unaligned byte swaps preserve full entry padding.
+Shared Linux/Windows+settings native/portable2/2PASS24.96s. Each100k tables/
+23,631,754 entries,7827 gated calls/69130 unaligned tables match unchanged
+original code byte-for-byte,including duplicates and UINT_MAX keys.
+The20k initializer lifetimes now use this ported sort provider,retaining the
+actual original comparison path. Combined10,289,455 checks0 per SIMD path.
+Actual heap/profile/statement/resource/component startup remains required;
+this supplies sorting,not a live Game Actor. Evidence settings-sort logs
+and published CTest LastTest.log.

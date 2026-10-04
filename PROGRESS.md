@@ -2350,3 +2350,8 @@ aim-shared-verdict.json, aim-shared-*.log, aim-captured-inputs.json.
   histories.33publicslice roots checked. Actual source/FX/math/reference
   providers remain required,canonical existing helpers reused. Logs
   data/scratch/physics-runtime/contact-maintenance-shared;no liveGame/Feel.
+2026-10-04 05:38 — lead: settings hash sort913806d6b shared Linux/Windows+
+nativeportable2/2PASS24.96s;each100k tables/23.63M entries,whole padding/ties0,
+7827 no-read gates/69130 unaligned. Initializer20k lifetimes now use ported
+Sort;combined10.289M checks0 per path. Native heap/profile grammar and Game
+actor/resource startup remain open. Evidence settings-sort;no Feel claim.
