@@ -641,6 +641,44 @@ static int windowCreate(void) {
     UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
 }
 
+// DefWindowProc's geometry notification protocol uses the live client rectangle,
+// not WINDOWPOS's proposed dimensions or a replay of a creation trace.
+static const char* geometryPhase="create";
+static LRESULT CALLBACK geometryWindow(HWND window,UINT message,WPARAM wparam,LPARAM lparam) {
+    if(message==WM_SIZE||message==WM_MOVE){
+        LRESULT result=DefWindowProcW(window,message,wparam,lparam);
+        printf("GeometryMessage %s message%u w%llu l%llu result%lld\n",geometryPhase,message,
+            (unsigned long long)wparam,(unsigned long long)lparam,(long long)result);
+        return result;
+    }
+    return DefWindowProcW(window,message,wparam,lparam);
+}
+static int windowGeometry(void) {
+    SetProcessDpiAwarenessContext((HANDLE)-4);
+    WNDCLASSW wc={0};wc.lpfnWndProc=geometryWindow;wc.hInstance=GetModuleHandleW(0);
+    wc.lpszClassName=L"TrevorSwingNativeGeometryProbe";
+    if(!RegisterClassW(&wc))return 2;
+    const DWORD styles[]={0x00cf0000,0x80000000};
+    const UINT flags[]={0,1,2,3,0x800,0x1000,0x1800};
+    for(unsigned i=0;i<8;++i){
+        int x=(i&2)?-120:40,y=(i&2)?-90:50,width=(i&4)?641:640,height=(i&4)?359:360;
+        DWORD style=styles[i&1];geometryPhase="create";
+        printf("GeometryBegin index%u style%lx x%d y%d width%d height%d\n",i,style,x,y,width,height);
+        HWND window=CreateWindowExW(0,wc.lpszClassName,L"Native Geometry CPU Probe",style,x,y,width,height,0,0,wc.hInstance,0);
+        if(!window)return 3;
+        RECT client={0};POINT origin={0};GetClientRect(window,&client);ClientToScreen(window,&origin);
+        printf("GeometryBounds width%ld height%ld x%ld y%ld\n",client.right,client.bottom,origin.x,origin.y);
+        for(unsigned j=0;j<sizeof(flags)/sizeof(flags[0]);++j){
+            WINDOWPOS position={window,0,123,456,789,1011,flags[j]};geometryPhase="position";
+            printf("GeometryPosition flags%x\n",flags[j]);SetLastError(0xdeadbeef);
+            LRESULT result=SendMessageW(window,WM_WINDOWPOSCHANGED,0,(LPARAM)&position);DWORD error=GetLastError();
+            printf("GeometryResult result%lld error%lu\n",(long long)result,error);
+        }
+        geometryPhase="destroy";DestroyWindow(window);puts("GeometryEnd");
+    }
+    UnregisterClassW(wc.lpszClassName,wc.hInstance);puts("COMPLETE");return 0;
+}
+
 // The device-window virtual1c39a90 issues MAXIMIZE3 or RESTORE9 before the
 // startup's final NORMAL1/MINIMIZED2/MAXIMIZED3 request. Measure real user32.
 static int windowShow(void) {
@@ -861,6 +899,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--window-metadata")) return windowMetadata();
     if (argc >= 2 && !strcmp(argv[1], "--window-dpi")) return windowDpi();
     if (argc >= 2 && !strcmp(argv[1], "--window-create")) return windowCreate();
+    if (argc >= 2 && !strcmp(argv[1], "--window-geometry")) return windowGeometry();
     if (argc >= 2 && !strcmp(argv[1], "--window-show")) return windowShow();
     if (argc >= 2 && !strcmp(argv[1], "--window-position")) return windowPosition();
     if (argc >= 2 && !strcmp(argv[1], "--keyboard-layout")) return keyboardLayout();

@@ -1564,11 +1564,26 @@ uint64_t hostEnableNonClientDpiScaling(uint64_t handle) {
     if(!windowOf(handle))return 0;
     hostSetLastError(120);return 0; // Reference user32 on PER_MONITOR_V2 windows, window-create probe.
 }
+uint64_t geometryParameter(int32_t first,int32_t second) {
+    // Native MAKELONG is a signed LONG before widening to LPARAM. Preserve the
+    // high32 sign for negative client origins, not merely the low16 coordinates.
+    return uint64_t(int64_t(int32_t((uint32_t(first)&0xffffu)|(uint32_t(second)<<16))));
+}
+void windowGeometry(uint64_t handle,bool size) {
+    auto* window=windowOf(handle);if(!window)return;
+    WindowRect client{};std::array<int,2> origin{};
+    gWindowInvoke([&]{client=window->platform->rectangle();origin=window->platform->clientToScreen(0,0);});
+    if(size){
+        if(window->style&0x21000000)fatal("boot: minimized/maximized geometry notification remains required");
+        windowMessage(handle,5,0,geometryParameter(client.width,client.height));
+    }else windowMessage(handle,3,0,geometryParameter(origin[0],origin[1]));
+}
 uint64_t hostDefWindowProcW(uint64_t handle,uint64_t message,uint64_t wparam,uint64_t lparam) {
     if(!windowOf(handle))return 0;
     switch(uint32_t(message)) {
     case 0x81:return 1; // WM_NCCREATE accepts the construction.
     case 0x1:case 0x2:case 0x82:return 0; // WM_CREATE / WM_DESTROY / WM_NCDESTROY.
+    case 0x3:case 0x5:return 0; // Original user32 --window-geometry WM_MOVE/WM_SIZE defaults.
     case 0xf: { // WM_PAINT: no GDI/window substitute; actual device/window backend is required.
         if(wparam||lparam)fatal("boot: unported default paint parameters");
         if(!gWindowPaint)fatal("boot: actual native window paint service is not bound");
@@ -1576,9 +1591,15 @@ uint64_t hostDefWindowProcW(uint64_t handle,uint64_t message,uint64_t wparam,uin
         gWindowInvoke([&]{gWindowPaint(*window->platform,0);});
         window->paintPending=false;return 0;
     }
-    case 0x46:case 0x47: // Native unchanged geometry; no recursive WM_MOVE/WM_SIZE.
+    case 0x46: // Native unchanged geometry request.
         if((rd<uint32_t>(lparam+0x20)&3)!=3)fatal("boot: unported position default geometry change");
         return 0;
+    case 0x47: { // Original user32: client-change bits, not SWP_NOMOVE/NOSIZE.
+        const auto flags=rd<uint32_t>(lparam+0x20);
+        if(!(flags&0x1000))windowGeometry(handle,false);
+        if(!(flags&0x800))windowGeometry(handle,true);
+        return 0;
+    }
     case 0x83: { // WM_NCCALCSIZE: retain actual platform client bounds inside the outer rectangle.
         if(wparam)fatal("boot: unported NCCALCSIZE extended request");
         auto& window=*windowOf(handle);WindowBorders borders{};
@@ -1640,6 +1661,9 @@ uint64_t hostCreateWindowExW(uint64_t extended,uint64_t className,uint64_t title
         if(accepted){alignas(16)std::array<uint8_t,16> rect{};hostGetWindowRect(handle,(uint64_t)rect.data());
             windowMessage(handle,0x83,0,(uint64_t)rect.data());accepted=windowMessage(handle,1,0,cs)!=uint64_t(-1);}
         if(!accepted){windowMessage(handle,0x82,0,0);releaseWindow(handle);hostSetLastError(1400);return 0;}
+        // Native creation without WS_THICKFRAME delivers Size then Move before
+        // showing the window. Later WINDOWPOSCHANGED defaults have a different order.
+        if(!(requested&0x40000)){windowGeometry(handle,true);windowGeometry(handle,false);}
         if(requested&0x10000000)gWindowInvoke([&]{gWindows.at(handle)->platform->show();});
         hostSetLastError(0);return handle;
     }catch(...){releaseWindow(handle);throw;}

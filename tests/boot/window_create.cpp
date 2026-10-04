@@ -15,10 +15,57 @@
 #include <sstream>
 #include <vector>
 struct Counter : tse::timer::TimerHost {uint64_t counter()override{return 0;}};
+struct GeometryNotification {
+    uint32_t message;uint64_t wparam,lparam,result;
+    bool operator==(const GeometryNotification&)const=default;
+};
+struct GeometryPosition {
+    uint32_t flags;uint64_t result=~0ull;uint32_t error=0;
+    std::vector<GeometryNotification> notifications;
+};
+struct GeometryCase {
+    uint32_t style;int x,y,width,height,clientWidth=0,clientHeight=0,clientX=0,clientY=0;
+    std::vector<GeometryNotification> creation;
+    std::vector<GeometryPosition> positions;
+};
+std::vector<GeometryCase> readGeometry(const char* path){
+    std::ifstream input(path);std::vector<GeometryCase> cases;GeometryCase* current=nullptr;bool complete=false;
+    for(std::string line;std::getline(input,line);){
+        unsigned index=0,style=0,flags=0,message=0,error=0;int x=0,y=0,width=0,height=0;
+        unsigned long long wparam=0,lparam=0;long long result=0;char phase[16]{};
+        if(std::sscanf(line.c_str(),"GeometryBegin index%u style%x x%d y%d width%d height%d",&index,&style,&x,&y,&width,&height)==6){
+            if(current||index!=cases.size())throw std::runtime_error("native geometry case order");
+            cases.push_back({style,x,y,width,height});current=&cases.back();
+        }else if(std::sscanf(line.c_str(),"GeometryBounds width%d height%d x%d y%d",&width,&height,&x,&y)==4){
+            if(!current)throw std::runtime_error("native geometry bounds without case");
+            current->clientWidth=width;current->clientHeight=height;current->clientX=x;current->clientY=y;
+        }else if(std::sscanf(line.c_str(),"GeometryPosition flags%x",&flags)==1){
+            if(!current)throw std::runtime_error("native geometry position without case");
+            current->positions.push_back({flags});
+        }else if(std::sscanf(line.c_str(),"GeometryMessage %15s message%u w%llu l%llu result%lld",phase,&message,&wparam,&lparam,&result)==5){
+            if(!current)throw std::runtime_error("native geometry notification without case");
+            GeometryNotification notification{message,wparam,lparam,uint64_t(result)};
+            if(!std::strcmp(phase,"create"))current->creation.push_back(notification);
+            else if(!std::strcmp(phase,"position")&&!current->positions.empty())current->positions.back().notifications.push_back(notification);
+            else if(std::strcmp(phase,"destroy"))throw std::runtime_error("native geometry notification phase");
+        }else if(std::sscanf(line.c_str(),"GeometryResult result%lld error%u",&result,&error)==2){
+            if(!current||current->positions.empty())throw std::runtime_error("native geometry result without position");
+            current->positions.back().result=uint64_t(result);current->positions.back().error=error;
+        }else if(line=="GeometryEnd")current=nullptr;
+        else if(line=="COMPLETE")complete=true;
+    }
+    if(!complete||current||cases.size()!=8)throw std::runtime_error("incomplete native geometry probe");
+    for(const auto& test:cases){
+        if(test.positions.size()!=7||test.clientWidth<=0||test.clientHeight<=0)throw std::runtime_error("incomplete native geometry case");
+        for(const auto& position:test.positions)if(position.result!=0||position.error!=0xdeadbeef)throw std::runtime_error("unexpected native geometry result");
+    }
+    return cases;
+}
 int main(int argc,char** argv) try {
-    if(argc!=3&&argc!=4)return 2;
+    if(argc<3||argc>5)return 2;
+    const auto geometry=argc==5?readGeometry(argv[4]):std::vector<GeometryCase>{};
     tse::boot::WindowMessage postedReference{};bool havePostedReference=false;
-    if(argc==4){
+    if(argc>=4){
         std::ifstream input(argv[3]);
         for(std::string line;std::getline(input,line);)if(line.starts_with("WindowPostedPeek found1 error3735928559 sameWindow1 bytes ")){
             std::istringstream bytes(line.substr(line.find("bytes ")+6));unsigned value=0;
@@ -34,7 +81,7 @@ int main(int argc,char** argv) try {
         if(std::this_thread::get_id()!=uiThread||color)throw std::runtime_error("native paint service context/colour");
         tse::paintWindow(window,device,{uint8_t(color),uint8_t(color>>8),uint8_t(color>>16)});++paints;
     });
-    std::atomic<bool> done=false;std::exception_ptr failure;unsigned checks=0,creates=0;
+    std::atomic<bool> done=false;std::exception_ptr failure;unsigned checks=0,creates=0,geometryCalls=0;
     Counter counter;
     std::thread worker([&]{try {
         auto check=[&](bool ok){++checks;if(!ok)throw std::runtime_error("window-create check"+std::to_string(checks));};
@@ -70,10 +117,16 @@ int main(int argc,char** argv) try {
             check(timeout==0);auto ready=std::move(posted);posted.clear();return ready;
         });
         std::vector<uint32_t> messages;
+        bool geometryMode=false;std::vector<GeometryNotification> geometryNotifications;
         const auto requestingThread=std::this_thread::get_id();
         tse::boot::setExternalCallback(callback,[&](auto& r){
             check(std::this_thread::get_id()==requestingThread);check((r.gpr[4]&15)==8);
             const auto handle=r.gpr[1],data=r.gpr[9];const auto message=uint32_t(r.gpr[2]);messages.push_back(message);
+            if(geometryMode){
+                r.gpr[0]=hostDefWindowProcW(handle,message,r.gpr[8],data);
+                if(message==3||message==5)geometryNotifications.push_back({message,r.gpr[8],data,r.gpr[0]});
+                return;
+            }
             if(message==0x8017){++postedDispatches;r.gpr[0]=r.gpr[8]^r.gpr[9];return;}
             if(message==0x81||message==1) {
                 check(read.template operator()<uint32_t>(data,48)==requested);
@@ -117,7 +170,7 @@ int main(int argc,char** argv) try {
                 const std::vector<uint32_t> expected=reject==1?std::vector<uint32_t>{0x81,0x82}:std::vector<uint32_t>{0x81,0x83,1,0x82};
                 check(messages==expected);continue;
             }
-            check(handle!=0);check(messages==((i==0)?std::vector<uint32_t>{0x24,0x81,0x83,1}:std::vector<uint32_t>{0x81,0x83,1}));
+            check(handle!=0);check(messages==((i==0)?std::vector<uint32_t>{0x24,0x81,0x83,1}:std::vector<uint32_t>{0x81,0x83,1,5,3}));
             hostSetLastError(0xdeadbeef);std::array<int32_t,8> rect{};rect.fill(int32_t(0xcdcdcdcd));
             check(invoke(0x51218d4,handle,(uint64_t)(rect.data()+2))==1&&hostGetLastError()==0xdeadbeef);
             check(rect==std::array<int32_t,8>{int32_t(0xcdcdcdcd),int32_t(0xcdcdcdcd),40,50,680,410,int32_t(0xcdcdcdcd),int32_t(0xcdcdcdcd)});
@@ -180,11 +233,38 @@ int main(int argc,char** argv) try {
             check(invoke(0x5121964,handle)==0&&hostGetLastError()==1400);
             check(invoke(0x51219c4,handle)==0&&hostGetLastError()==1400);
         }
+        geometryMode=true;reject=0;
+        for(const auto& test:geometry){
+            requested=test.style;geometryNotifications.clear();
+            put((void*)rsp,0x28,int32_t(test.x));put((void*)rsp,0x30,int32_t(test.y));
+            put((void*)rsp,0x38,int32_t(test.width));put((void*)rsp,0x40,int32_t(test.height));
+            put((void*)rsp,0x48,uint64_t(0));put((void*)rsp,0x50,uint64_t(0));
+            put((void*)rsp,0x58,tse::kGtaImageBase);put((void*)rsp,0x60,uint64_t(0));
+            const auto guarded=stack;
+            const auto handle=invoke(0x51217fc,0,(uint64_t)name,(uint64_t)title,requested);++creates;
+            check(handle&&stack==guarded&&geometryNotifications==test.creation);
+            std::array<int32_t,4> client{};
+            check(hostGetClientRect(handle,(uint64_t)client.data())==1&&client==std::array<int32_t,4>{0,0,test.clientWidth,test.clientHeight});
+            // WINDOWPOS dimensions deliberately disagree with the real window.
+            // Compare original notification order/full-width LPARAM and error,
+            // while guarding the caller's whole input record and entry stack.
+            for(const auto& position:test.positions){
+                alignas(16)std::array<uint8_t,56> storage{};storage.fill(0xcd);
+                auto* input=storage.data()+8;put(input,0,handle);put(input,8,uint64_t(0));
+                put(input,16,int32_t(123));put(input,20,int32_t(456));put(input,24,int32_t(789));put(input,28,int32_t(1011));
+                put(input,32,position.flags);const auto before=storage;geometryNotifications.clear();
+                hostSetLastError(0xdeadbeef);
+                check(invoke(0x5121804,handle,0x47,0,(uint64_t)input)==position.result);++geometryCalls;
+                check(hostGetLastError()==position.error&&storage==before&&stack==guarded);
+                check(geometryNotifications==position.notifications);
+            }
+            check(invoke(0x512180c,handle)==1);
+        }
         tse::boot::setExternalCallback(callback,{});
         if(havePostedReference)tse::boot::setMessageSource({});
     }catch(...){failure=std::current_exception();}done=true;});
     while(!done)executor.pump(10);
     worker.join();if(failure)std::rethrow_exception(failure);
     tse::boot::setWindowServices(nullptr);executor.close();
-    std::printf("boot_window_create_test:%u actual creations/%u actual device paints/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,paints,checks);
+    std::printf("boot_window_create_test:%u actual creations/%u actual device paints/%u native geometry routes/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,paints,geometryCalls,checks);
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_create_test:%s\n",e.what());return 1;}
