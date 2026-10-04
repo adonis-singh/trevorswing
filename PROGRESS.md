@@ -3831,7 +3831,8 @@ predicatesde87f0/df5670 publishedfdebee66b, shared37925a9b Linux/Windows+
 5/5PASS5.85s. New100k original roots/6.8M wholeCPU/stack/metadata0; all18
 modes66.5M0,full45held/225engine0,31SHAexact. Three matchingpartial copies
 retired; actualmetadata/vehicle/frame creators and seats/IK/Game required.
-Samepin16physics routes ongoing,original-recorded failures remain separate.
+Samepin16physics routes46270 calls/140716native0;original-recorded6206
+failures remain separate.
 Evidence construction/model-predicates/shared; no live driving/Feel.
 
 ### 2026-10-04 16:42 engine-ambient — checked process/thread CPU boundaries

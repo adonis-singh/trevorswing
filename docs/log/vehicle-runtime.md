@@ -1699,3 +1699,14 @@ Evidence construction/task-queries/{native-source.json,before-bodies.json,
 body-audit.json,unchanged-dependencies.json,native.log,portable.log,dev-verdict.json}.
 Actual vehicle/model/player/frame/allocator providers, seats/entry/exit runtime
 placement, clips/hand-foot IK and Game remain open; no DRIVING1/Feel claim.
+
+2026-10-04 16:51 — canonical62 physics regression complete
+
+Same frozen37925a9b16physics routes(each8direct+actualboot) complete with
+46270 calls/140716 nativecomparisons0. Original-recorded6206 mismatches
+unchanged from71383c487 baseline; all16routes nonempty, exactsnapshot SHA
+before/after,source379pin unchanged. Parent/model lookup canonicalservice
+therefore preserves allheld physics callbacks; no whole-session/native driving
+acceptance. Evidence model-predicates/physics-shared/{verdict.json,aggregate.log,
+snapshot.sha256,snapshot-check.log}. Outer watcherexit0/shared+physics statuses
+COMPLETE; safe to retire this finishedjob, not relaunch it.
