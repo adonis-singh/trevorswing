@@ -602,3 +602,26 @@ proof of its exact historical value. Next-natural PRE ped50/child capture is
 handed to the harness; no fabricated value or unchanged retake. Evidence
 driving/player-1004/ad-input-audit.json. Held player compose remains12,342
 native/lifted written words0 with0 solver commands, so hand/foot IK is unproven.
+
+## 2026-10-04 03:25 — seated AA/AD construction
+
+Native vtable references locate AA constructor16d6950 and AD constructor16d4100.
+AA caller16d5790 allocates0x330; the AD factory16f9080 allocates0x1c0 and inlines
+the same constructor. The existing vehicle construction translation now owns
+these two full roots and their previously missing common18efde0 body, with
+required existing boot15fb1f0 task base,15d55a0 handle defaults and actual native
+reference/lock services. No existing helper is copied. BootVehicleBindings
+registers33 roots. Typed APIs consume caller-owned aligned allocations, vehicle
+and existing MoVE helper; owning ped, scheduling, vehicle/actor creation and
+network execution are not supplied by construction.
+
+Development links three owned changed units to ONE published build. The
+unpatched original constructors vs direct/actual-boot on each native and portable
+SIMD path give100k cases/1.8M return,whole guarded task,reference-registry and
+stack checks0; the existing enter/release/exit/release1.6M0 remains. Null/present
+vehicle and helper branches retain real reference-list insertion. No placement,
+pose, IK, runtime lifecycle or Feel verification is claimed. Publication and the
+shared existing entry/control/driving/model checks follow normal merge.
+Evidence driving/construction/{vtable-xrefs.json,constructor-callers.json,
+dev-build.txt,dev.log,portable/dev.log}. Teardown audit requires reuse of the
+existing traffic task base1642ab0 before publishing an end-to-end lifetime.

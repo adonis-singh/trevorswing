@@ -49,6 +49,13 @@ uint64_t constructExitTask(uint64_t rsp, uint64_t task, const ExitTaskInput& inp
 uint64_t destroyExitTask(uint64_t rsp, uint64_t task) {
     return f165c0a0::destroyExitTask(rsp, reinterpret_cast<const void*>(task), 0);
 }
+uint64_t constructDrivingAATask(uint64_t rsp, uint64_t task, uint64_t vehicle, uint64_t moveHelper) {
+    return f1647000::constructDrivingAATask(rsp, reinterpret_cast<const void*>(task),
+        reinterpret_cast<const void*>(vehicle), reinterpret_cast<const void*>(moveHelper));
+}
+uint64_t constructDrivingADTask(uint64_t rsp, uint64_t task) {
+    return f1647000::constructDrivingADTask(rsp, reinterpret_cast<const void*>(task));
+}
 uint32_t enterPre(uint64_t rsp, uint64_t task) {
     return f165d590::enterPre(rsp, reinterpret_cast<const void*>(task));
 }

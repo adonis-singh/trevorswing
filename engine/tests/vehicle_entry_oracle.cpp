@@ -1,7 +1,9 @@
 // Native164b4b0 construction with actual33f90 reference registration and1e700f0 pool allocation.
 // The controlled pool uses native layouts; the game constructor and all its callees remain unmodified.
 #include "tse/vehicle_tasks.h"
+#include "tse/vehicle_boot.h"
 #include "tse/traffic_boot.h"
+#include "boot.h"
 #include "../../tests/math/pe.h"
 #include <array>
 #include <bit>
@@ -55,8 +57,13 @@ int main(int argc, char** argv) {
     const auto nativeExit = reinterpret_cast<NativeExit>(image.va(0x1647000));
     using NativeDestroyExit = void*(__attribute__((ms_abi)) *)(void*, uint32_t);
     const auto nativeDestroyExit = reinterpret_cast<NativeDestroyExit>(image.va(0x16f7b50));
+    using NativeAA = void*(__attribute__((ms_abi)) *)(void*, void*, void*);
+    using NativeAD = void*(__attribute__((ms_abi)) *)(void*);
+    const auto nativeAA = reinterpret_cast<NativeAA>(image.va(0x16d6950));
+    const auto nativeAD = reinterpret_cast<NativeAD>(image.va(0x16d4100));
     tse::traffic::BootTrafficServices services;
     tse::traffic::TrafficServiceScope serviceScope(services);
+    tse::veh::BootVehicleBindings vehicleBindings(services);
     alignas(16) std::array<uint8_t, 0x2a0> allocation{}, initial{}, expected{};
     alignas(16) std::array<uint8_t, 0x10000> stack{};
     const uint64_t rsp = reinterpret_cast<uint64_t>(stack.data() + stack.size() - 0x100 + 8);
@@ -65,10 +72,15 @@ int main(int argc, char** argv) {
     ExitConfigState config{}, beforeConfig{};
     alignas(16) std::array<uint8_t, 0x210> exitAllocation{}, initialExit{}, expectedExit{};
     const uint64_t exitTask = reinterpret_cast<uint64_t>(exitAllocation.data() + 16);
+    alignas(16) std::array<uint8_t, 0x350> aaAllocation{}, initialAA{}, expectedAA{};
+    alignas(16) std::array<uint8_t, 0x1e0> adAllocation{}, initialAD{}, expectedAD{};
+    const auto aaTask = reinterpret_cast<uint64_t>(aaAllocation.data() + 16);
+    const auto adTask = reinterpret_cast<uint64_t>(adAllocation.data() + 16);
     // Native1388f0/138920 skip the OS critical section when its header is zero.
     put(reinterpret_cast<void*>(image.va(0x2e97430)), uint64_t(0));
     std::mt19937_64 rng(0x164b4b0);
     uint64_t checks = 0;
+    uint64_t drivingChecks = 0;
     for (uint64_t i = 0; i < cases; ++i) {
         for (auto& byte : allocation) byte = uint8_t(rng());
         initial = allocation;
@@ -249,7 +261,71 @@ int main(int argc, char** argv) {
                          (unsigned long long)i);
             return 1;
         }
+        // Native seated task storage: AA330 bytes, AD1c0 bytes. Preserve constructor-unwritten
+        // bytes and both guards; reuse the same real reference registry as the enter/exit roots.
+        for (auto& byte : aaAllocation) byte = uint8_t(rng());
+        for (auto& byte : adAllocation) byte = uint8_t(rng());
+        initialAA = aaAllocation;
+        initialAD = adAllocation;
+        const auto helper = i & 2 ? reinterpret_cast<uint64_t>(references.clipManager.data()) : uint64_t(0);
+        beforeReferences = references;
+        const auto aaResult = reinterpret_cast<uint64_t>(nativeAA(reinterpret_cast<void*>(aaTask),
+            reinterpret_cast<void*>(input.vehicle), reinterpret_cast<void*>(helper)));
+        expectedAA = aaAllocation;
+        expectedReferences = references;
+        for (bool boot : {false, true}) {
+            aaAllocation = initialAA;
+            references = beforeReferences;
+            uint64_t result;
+            if (boot) {
+                tse::boot::CallbackRegisters registers{};
+                registers.gpr[1] = aaTask;
+                registers.gpr[2] = input.vehicle;
+                registers.gpr[8] = helper;
+                tse::boot::runCallback(rsp, G(0x16d6950), registers);
+                result = registers.gpr[0];
+                ++drivingChecks;
+                if (registers.gpr[4] != rsp) return 1;
+            } else result = tse::veh::constructDrivingAATask(rsp, aaTask, input.vehicle, helper);
+            drivingChecks += 4;
+            if (aaResult != aaTask || result != aaResult || aaAllocation != expectedAA ||
+                std::memcmp(aaAllocation.data(), initialAA.data(), 16) ||
+                std::memcmp(aaAllocation.data() + 0x340, initialAA.data() + 0x340, 16) ||
+                references != expectedReferences) {
+                std::fprintf(stderr, "AA constructor case%llu %s return/task/guards/registry differs\n",
+                             (unsigned long long)i, boot ? "boot" : "direct");
+                return 1;
+            }
+        }
+        beforeReferences = references;
+        const auto adResult = reinterpret_cast<uint64_t>(nativeAD(reinterpret_cast<void*>(adTask)));
+        expectedAD = adAllocation;
+        expectedReferences = references;
+        for (bool boot : {false, true}) {
+            adAllocation = initialAD;
+            references = beforeReferences;
+            uint64_t result;
+            if (boot) {
+                tse::boot::CallbackRegisters registers{};
+                registers.gpr[1] = adTask;
+                tse::boot::runCallback(rsp, G(0x16d4100), registers);
+                result = registers.gpr[0];
+                ++drivingChecks;
+                if (registers.gpr[4] != rsp) return 1;
+            } else result = tse::veh::constructDrivingADTask(rsp, adTask);
+            drivingChecks += 4;
+            if (adResult != adTask || result != adResult || adAllocation != expectedAD ||
+                std::memcmp(adAllocation.data(), initialAD.data(), 16) ||
+                std::memcmp(adAllocation.data() + 0x1d0, initialAD.data() + 0x1d0, 16) ||
+                references != expectedReferences) {
+                std::fprintf(stderr, "AD constructor case%llu %s return/task/guards/registry differs\n",
+                             (unsigned long long)i, boot ? "boot" : "direct");
+                return 1;
+            }
+        }
     }
     std::printf("vehicle_entry_oracle:%llu native-reference enter/release/exit/release cases/%llu return+guarded-task+input+registry+config checks/0\n",
                 (unsigned long long)cases, (unsigned long long)checks);
+    std::printf("seated AA/AD construction:%llu cases/%llu direct+boot return+guarded-task+registry+stack checks/0\n",
+                (unsigned long long)cases, (unsigned long long)drivingChecks);
 }

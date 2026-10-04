@@ -16,6 +16,8 @@ void lift_164fa10(LiftCpu&);
 void lift_165c0a0(LiftCpu&);
 void lift_16f7b50(LiftCpu&);
 void lift_1647000(LiftCpu&);
+void lift_16d6950(LiftCpu&);
+void lift_16d4100(LiftCpu&);
 void lift_16d7130(LiftCpu&);
 void lift_16e0140(LiftCpu&);
 void lift_16d5c20(LiftCpu&);
@@ -39,7 +41,7 @@ void lift_f27cf0(LiftCpu&);
 }
 namespace tse::veh {
 namespace {
-constexpr std::array<uint32_t,31> roots{0x165d590,0x166e2f0,0x1670b10,0x1670bd0,0x168e950,0x16952f0,0x1695d20,0x164fa10,0x165c0a0,0x16f7b50,0x1647000,0x16d7130,0x16e0140,0x16d5c20,0x16df820,0x16d5bf0,0x16d43c0,0x16df240,0x16d5ba0,0x6d58b0,0x6d6340,0x1337d50,0x134b400,0xdb8a00,0xdbbf90,0xddd700,0xddd050,0xea58a0,0xe0ad80,0xdf1920,0xf27cf0};
+constexpr std::array<uint32_t,33> roots{0x165d590,0x166e2f0,0x1670b10,0x1670bd0,0x168e950,0x16952f0,0x1695d20,0x164fa10,0x165c0a0,0x16f7b50,0x1647000,0x16d6950,0x16d4100,0x16d7130,0x16e0140,0x16d5c20,0x16df820,0x16d5bf0,0x16d43c0,0x16df240,0x16d5ba0,0x6d58b0,0x6d6340,0x1337d50,0x134b400,0xdb8a00,0xdbbf90,0xddd700,0xddd050,0xea58a0,0xe0ad80,0xdf1920,0xf27cf0};
 }
 bool hasVehicleTask(uint64_t routine) {
     for(auto rva:roots)if(liftCode(routine)==rva)return true;
@@ -58,6 +60,8 @@ void runVehicleTask(LiftCpu& cpu,uint64_t routine) {
     case 0x165c0a0: lift_165c0a0(cpu);return;
     case 0x16f7b50: lift_16f7b50(cpu);return;
     case 0x1647000: lift_1647000(cpu);return;
+    case 0x16d6950: lift_16d6950(cpu);return;
+    case 0x16d4100: lift_16d4100(cpu);return;
     case 0x16d7130: lift_16d7130(cpu);return;
     case 0x16e0140: lift_16e0140(cpu);return;
     case 0x16d5c20: lift_16d5c20(cpu);return;

@@ -32,6 +32,11 @@ struct ExitTaskInput {
 uint64_t constructExitTask(uint64_t rsp, uint64_t task, const ExitTaskInput& input);
 // Native16f7b50 with flags0: releases exit-task references/owners, retains the caller-owned allocation.
 uint64_t destroyExitTask(uint64_t rsp, uint64_t task);
+// Native seated-driving constructors16d6950/16d4100. Caller owns aligned0x330/0x1c0
+// allocations; AA takes the actual vehicle and existing MoVE helper. Boot-created task bases,
+// handle defaults and reference registration remain required services. No owning ped/scheduler is supplied.
+uint64_t constructDrivingAATask(uint64_t rsp, uint64_t task, uint64_t vehicle, uint64_t moveHelper);
+uint64_t constructDrivingADTask(uint64_t rsp, uint64_t task);
 // Enter-task callbacks with the actual owning ped at+10 and native world/task/TLS inputs.
 // Only captured branches are translated; missing services, targets and branches fail explicitly.
 uint32_t enterPre(uint64_t rsp, uint64_t task);      // 165d590, vf+a8
