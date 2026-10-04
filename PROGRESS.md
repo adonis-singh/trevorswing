@@ -1814,6 +1814,14 @@ reused; no runtime lifetime substitute. Three articulated+13th slice bindings992
 subset3/3PASS;11void+62fullCPU roots. Native startup/caller/residency pending,no liveframe/Feel.
 Evidence scratch/world-population/world-init-suite.log and docs/log/world-population.md.
 
+2026-10-04 03:00 world-population:f8a5e9257 Linux/WindowsPASS,20/20 shared testsPASS.
+Region/reaction wrappers direct+boot each80k/400k fullCPU-heap-stack-global-order0,17620 mutated
+list counts;world-list ctor/replacement each40k/200k0,159964 removed nodes/13333 appends. Original
+roots unchanged,selector reused;required manager/pool/allocator/leaf services controlled. Corrected
+init callback TABLE+guards5810 each100k/500k0;first omitted-table/duplicate-fixture logs retained.
+Four world generated bodies SHAexact after compile split;14th physics slice composed,11void+70CPU.
+No fullboot/liveworld/Feel. Evidence world-lifecycle-suite.log and docs/log/world-population.md.
+
 
 ## 2026-10-04 01:42 — vehicle handling/input/task boot boundaries
 

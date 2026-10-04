@@ -403,3 +403,35 @@
 - Logs world-init-{pin.txt,suite.log,syntax.log,regenerate.log} and articulated-bindings-{pin.txt,
   suite.log,syntax.log}. Initial syntax-command/fixture errors retained in first logs; no runtime
   correction or numerical tolerance change. Full startup/world handles/residency and Feel remain open.
+
+## 2026-10-04 03:00 — Native world-region and list lifecycle boundaries
+
+- Publishedf8a5e92573b6a5da0315567cc1175d51696b3065 Linux/WindowsPASS;20/20 shared entity,
+  registration,counter,callbacks,AI,budget,world-init,region-helper and list testsPASS. Exact pin/logs
+  world-lifecycle-{pin.txt,suite.log}. Complete world/frame gameplay is still unverified.
+- New15c6d30/c1f7a0/787030/e153e0 direct+actualboot each80000 cases/179184 controlled calls/
+  400000 CPU,heap,guest-stack,globals,ordered-call checks0. Native signed region index/count/null/
+  active/epoch and entity type/component/model gates retained;actual region count is word2e9e7e2.
+  33333 queries,17620 callback-mutated list counts,1190 empty lists. The existing791610 selector is
+  exported from f03890 without copying or expanding its traced coverage; unseen type5/pool paths stop.
+  Selector791610 and reactione14fa0 are controlled in this wrapper oracle and mandatory at runtime.
+- Native9412e0 constructor and940940 node replacement direct+actualboot each40000 cases/233297
+  controlled calls/200000 CPU,heap,stack,globals,order checks0;159964 removed nodes,13333 appends,
+  1177 empty lists,10000 invalid-manager gates. Actual encoded manager operations,object header,
+  retained head/tail clearing,per-node decrement,next clearing and nullable append match original
+  unchanged152/141B roots. Allocation and manager/pool/reference-construction services remain required.
+  Native1597e0 is manager reset,not a lock; its exact body is the next producer dependency.
+- The first9e267b853 helper suite retained directC71.2M0 but three fixtures aborted on duplicate
+  bindings:the newly-created frame already owned the controlled helper target. The fixture now clears
+  its own binding before installing the same native/ported leaf;production strict ownership guards
+  remain unchanged. world-helpers-suite-first.log/pin retained; no tolerance/skip or root-body change.
+- Corrected world-init callback-table span4454460..445459f and guards pass5810 direct+boot2/2,
+  each100k/500k0. Earlier50cb suite omitted actual callback-table state by comparing entity registry;
+  first logs retained. Full20-test suite retains this correction and all12 C7 roots1.2M0 per route.
+- Four generated world bodies moved byte-identically to world_entity.cpp inside tse_traffic;
+  world-split-body-check.json records their unchanged SHAs. The existingselector has one thin CPU
+  export;small world ports now compile separately from the2M-line traffic tree. Full20-test regression
+  exercises canonical direct/boot ABI and provider lifetimes after this source split.
+- Canonical1dc1f50 fourteenth physics slice additionally composed using owner's currentTEB/fullCPU
+  API;owner15.12M0 proof stays separate. BootWorldFrame11void+70fullCPU roots. Native startup has
+  never returned;world caller,live handles,pools/residency,actor and reference producers remain open.
