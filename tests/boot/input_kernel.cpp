@@ -56,7 +56,7 @@ void closeFd(int32_t fd){event(3,{uint32_t(fd)});}
 void fileError(){event(4);auto s=state();s.error=0xc0000001;if(s.currentThread)write(s.currentThread,0x170,s.error);}
 uint64_t allocateThread(uint64_t ops){
     if(ops==reinterpret_cast<uint64_t>(imageBase)+0xb5340){
-        event(17);if(trial%29==0)return 0;std::memset(arena.data(),0x55,0x248);return pointer(0);
+        event(17);if(trial%29==0)return 0;std::memset(arena.data(),0x55,0x2c8);return pointer(0);
     }
     if(ops!=reinterpret_cast<uint64_t>(imageBase)+0xb67e0)throw std::runtime_error("fixture thread type");
     event(5);if(trial%29==0)return 0;const auto out=pointer(processTrials?0x1000:0);
@@ -110,7 +110,7 @@ int main(int argc,char** argv)try{
     std::array<std::vector<uint8_t>,4> bodies;
     for(unsigned k=0;k<sources.size();++k)bodies[k]={image.memory+sources[k].first,image.memory+sources[k].first+sources[k].second};
     if(image.symbol("create_process")!=0x3f850||image.symbol("process_ops")!=0xb5340||
-       read<uint64_t>((uint64_t)imageBase,0xb5340)!=0x248||
+       read<uint64_t>((uint64_t)imageBase,0xb5340)!=0x2c8||
        read<uint64_t>((uint64_t)imageBase,0x941e8)!=0x103ffffffff||
        read<std::array<uint32_t,4>>((uint64_t)imageBase,0x94630)!=std::array<uint32_t,4>{2,8,0,0})
         throw std::runtime_error("installed process source/defaults changed");
@@ -146,7 +146,7 @@ int main(int argc,char** argv)try{
         const uint32_t capacity=mode?16:0,used=mode==1?8:capacity;
         globals({trial%3?pointer(0xc00):0,capacity?reinterpret_cast<uint64_t>(idTable.data()):0,
             uint32_t(rng()),mode==3?512u:mode==4?255u:0u,mode>=3?uint32_t(8+trial%16):0,
-            mode>=3?uint32_t(8+trial%16):0,capacity,used,{head,head},int64_t(rng())});
+            mode>=3?uint32_t(8+trial%16):0,capacity,used,{head,head},int64_t(rng()),0,0,0});
         if(mode>=3)idTable[trial%16][1]=trial%2?0:uint32_t(8+(trial+1)%16);
         write(pointer(0x400),0xf0,uint8_t(trial%13?2:6));
         write(pointer(0x400),0x16c,trial%2?uint32_t(rng()):0);
