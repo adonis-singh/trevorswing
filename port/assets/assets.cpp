@@ -245,18 +245,24 @@ Dat1::Dat1(std::span<const uint8_t> a) : asset(a) {
   size = Get<uint32_t>(base + 8);
 }
 
-bool Dat1::Has(uint32_t tag) const {
-  for (uint16_t i = 0, n = Get<uint16_t>(base + 12); i < n; ++i)
-    if (Get<uint32_t>(base + 16 + 12 * i) == tag) return true;
-  return false;
+const uint8_t* FindSectionHeader(const void* dat1,uint32_t tag) {
+  const auto* base=static_cast<const uint8_t*>(dat1);
+  uint32_t count=Get<uint16_t>(base+12);
+  if(!count)return nullptr;
+  const uint8_t* middle=base+16+(count>>1)*12;
+  for(;;) {
+    const uint32_t found=Get<uint32_t>(middle);
+    if(found>tag) {count>>=1;middle-=(count-(count>>1))*12;}
+    else if(found<tag) {count=(count-1)>>1;middle+=((count>>1)+1)*12;}
+    else return middle;
+    if(!count)return nullptr;
+  }
 }
+bool Dat1::Has(uint32_t tag) const {return FindSectionHeader(base,tag)!=nullptr;}
 
 std::span<const uint8_t> Dat1::Find(uint32_t tag) const {
-  const uint16_t n = Get<uint16_t>(base + 12);
-  for (uint16_t i = 0; i < n; ++i) {
-    const uint8_t* s = base + 16 + 12 * i;
-    if (Get<uint32_t>(s) == tag) return {base + Get<uint32_t>(s + 4), Get<uint32_t>(s + 8)};
-  }
+  if(const uint8_t* s=FindSectionHeader(base,tag))
+    return {base+Get<uint32_t>(s+4),Get<uint32_t>(s+8)};
   return {};
 }
 

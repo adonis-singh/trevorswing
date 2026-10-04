@@ -1,5 +1,6 @@
 #include "msm2/actor.h"
 #include "msm2/strings.h"
+#include "msm2/assets.h"
 #include <atomic>
 #include <bit>
 #include <cstring>
@@ -180,5 +181,66 @@ AssetResult* CreateAssetRecord(void* manager,AssetResult& out,uint64_t assetId,c
     Write(out.b,record);
     if(void* callback=createdCallback)services.Created(callback,record);
     return &out;
+}
+void InitializeActorAsset(void* record,const ActorAssetConstants& constants,AssetNameServices& services) {
+    auto* out=static_cast<uint8_t*>(record);
+    SetBorrowedAssetName(out,constants.defaultName,services);
+    for(unsigned offset=0x30;offset<=0x50;offset+=8)Write<uint64_t>(out+offset,0);
+    Write<uint32_t>(out+0x58,0);Write<uint64_t>(out+0x80,0);Write<uint32_t>(out+0x88,0);
+}
+bool PlaceActorAsset(void* record,void* dat1,uint32_t flags,const ActorAssetConstants& constants,ActorAssetServices& services) {
+    auto* out=static_cast<uint8_t*>(record);auto* data=static_cast<uint8_t*>(dat1);
+    if(Read<uint32_t>(data+4)!=0x521beeb8)return false;
+    const auto* model=assets::FindSectionHeader(data,0x32fac8e0);
+    const auto* scene=assets::FindSectionHeader(data,0x364a6c7c);
+    if(!model)return false;
+    Write(out+0x30,dat1);
+    if(scene) {
+        const char* modelName=reinterpret_cast<const char*>(data+Read<uint32_t>(data+Read<uint32_t>(model+4)));
+        Write(out+0x38,*modelName?modelName:nullptr);
+        Write(out+0x40,data+Read<uint32_t>(scene+4));
+    } else {Write<uint64_t>(out+0x38,0);Write<uint64_t>(out+0x40,0);}
+    const auto* componentHeader=assets::FindSectionHeader(data,0x135832c8);
+    uint32_t componentCount=0;void* entries=nullptr;
+    if(componentHeader) {
+        entries=data+Read<uint32_t>(componentHeader+4);componentCount=Read<uint32_t>(componentHeader+8)>>5;
+        services.PlaceComponents(out+0x48,entries,componentCount,dat1,Read<void*>(out+0x10));
+    }
+    Write(out+0x60,componentCount);Write(out+0x68,entries);Write<uint64_t>(out+0x70,0);out[0x78]=0;
+    if(!(flags&2)) {
+        const int32_t count=Read<int16_t>(out+0x58);const auto* components=Read<const uint8_t*>(out+0x50);
+        for(int32_t i=0;i<count;++i) {
+            const auto* component=components+int64_t(i)*32;
+            if(Read<const void*>(component+8)==constants.physicsComponent) {
+                if(Read<uint16_t>(component+0x12))out[0x78]=1;
+                break;
+            }
+        }
+    }
+    if(flags&1) {Write<uint64_t>(out+0x80,0);Write<uint32_t>(out+0x88,0);return true;}
+    const auto* refs=assets::FindSectionHeader(data,0x3ab204b9);
+    if(!refs)return true;
+    const uint32_t count=Read<uint32_t>(refs+8)>>4;
+    void* allocation=services.AllocateReferences(uint64_t(count)*24,"Actor Asset Refs",0);
+    Write(out+0x80,allocation);
+    if(!allocation)return true;
+    Write(out+0x88,count);
+    const auto* reference=data+Read<uint32_t>(refs+4);
+    for(uint64_t i=0;i<count;++i,reference+=16) {
+        const char* name=reinterpret_cast<const char*>(data+Read<uint32_t>(reference+8));
+        services.PlaceReference(Read<uint8_t*>(out+0x80)+i*24,Read<uint64_t>(reference),name,Read<uint32_t>(reference+12),record);
+    }
+    return true;
+}
+void DestroyActorAsset(void* record,const ActorAssetConstants& constants,ActorAssetServices& services) {
+    auto* out=static_cast<uint8_t*>(record);
+    services.DestroyComponents(out+0x48);
+    if(void* compiled=Read<void*>(out+0x70)) {services.DestroyCompiled(compiled);Write<uint64_t>(out+0x70,0);}
+    if(Read<int32_t>(out+0x88)) {
+        for(int32_t i=0;Read<int32_t>(out+0x88)>i;++i)
+            services.ReleaseReference(Read<uint8_t*>(out+0x80)+int64_t(i)*24);
+        services.FreeReferences(Read<void*>(out+0x80));Write<uint64_t>(out+0x80,0);Write<uint32_t>(out+0x88,0);
+    }
+    InitializeActorAsset(record,constants,services);
 }
 }  //namespace msm2::actor

@@ -59,6 +59,8 @@ class Dag {
   std::span<const int32_t> depIndex_, deps_;
 };
 
+//3099fa0: sorted serialized {tag,offset,bytes} header; input is the actual DAT1 base.
+const uint8_t* FindSectionHeader(const void* dat1,uint32_t tag);
 // A DAT1 container inside an asset (located by its magic).
 struct Dat1 {
   explicit Dat1(std::span<const uint8_t> asset);

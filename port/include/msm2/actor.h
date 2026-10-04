@@ -123,4 +123,19 @@ struct AssetCreateServices : AssetNameServices {
 };
 AssetResult* CreateAssetRecord(void* manager,AssetResult&,uint64_t assetId,const char* description,
                               void* parent,void* origin,void* const& createdCallback,AssetCreateServices&);  //295f800
+struct ActorAssetConstants {
+    const char* defaultName;const void* physicsComponent;  //5d20f50 text,bae5410 registered metadata identity
+};
+struct ActorAssetServices : AssetNameServices {
+    virtual void PlaceComponents(void* destination,void* entries,uint32_t count,void* dat1,void* ownerName)=0;  //29bf5a0
+    virtual void* AllocateReferences(uint64_t bytes,const char* purpose,int32_t alignment)=0;  //2af3e10
+    virtual void PlaceReference(void* destination,uint64_t assetId,const char* name,uint32_t kind,void* origin)=0;  //2964f50;last two args0
+    virtual void DestroyComponents(void* destination)=0;  //29bf510
+    virtual void DestroyCompiled(void* compiled)=0;  //29ca630
+    virtual void ReleaseReference(void* reference)=0;  //2964de0
+    virtual void FreeReferences(void* allocation)=0;  //2af3ee0
+};
+void InitializeActorAsset(void* record,const ActorAssetConstants&,AssetNameServices&);  //28a7150;retained0x90-byte record
+bool PlaceActorAsset(void* record,void* dat1,uint32_t flags,const ActorAssetConstants&,ActorAssetServices&);  //28a6e30
+void DestroyActorAsset(void* record,const ActorAssetConstants&,ActorAssetServices&);  //28a7080
 }  // namespace msm2::actor
