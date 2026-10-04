@@ -17,6 +17,10 @@ struct alignas(8) Binding { uint8_t b[16]{}; };
 struct alignas(4) SceneSettings { uint8_t b[0x70]{}; };
 struct alignas(4) AssetTypeSettings {uint8_t b[8]{};};  //9ffc910,MaxCount+0/AutoReloadEnable+4
 struct alignas(8) AssetManagerSettings {uint8_t b[0x170]{};};  //9ffca60, actual context+168
+struct alignas(8) HeapTemplate {uint8_t b[0x60]{};};  //a024ee0, name+0/context+58
+struct alignas(8) EngineAllocatorSettings {uint8_t b[0x2d8]{};};  //9ffbdc0, seven templates/context+2d0
+struct alignas(8) AllocationLimit {uint8_t b[0x20]{};};  //a025ae0, name+0/size+10/context+18
+struct alignas(8) SystemMemorySettings {uint8_t b[0x38]{};};  //a025c30, Limits array+0/context+30
 //3093290/3095330 map;30bc4c0 owns the ready byte and map at registry+0x10.
 struct alignas(8) HashMap { uint8_t b[0x30]{}; };
 struct alignas(8) TypeRegistry { uint8_t b[0x40]{}; };
@@ -132,6 +136,15 @@ struct MapEnv : Errors {
 struct AssetSettingsEnv : MapEnv {
     virtual void* DefaultContext()=0;  //30a47d0;actual platform/thread-backed settings context
 };
+struct StructArrayEnv : MapEnv {
+    virtual void* Reallocate(void* context,uint64_t bytes,const char* name,uint32_t alignment,void* old)=0;  //312d1a0
+    virtual void Construct(void* callback,void* object)=0;  //actual DDL+c8 identity, never a callable installed VA
+    virtual void Copy(void* callback,void* object,const void* source)=0;  //actual DDL+d0
+};
+void ReserveStructArray(void* array,uint32_t count,uint32_t* capacity,uint32_t stride,uint32_t requested,
+                        void* metadata,void* context,StructArrayEnv&);  //30c1450;owned reallocation vs borrowed row copy
+uint32_t AppendStructArray(void* array,uint32_t* count,uint32_t* capacity,uint32_t stride,
+                           void* metadata,void* context,StructArrayEnv&);  //30c1280;zero new row then increment live count
 struct SystemState {
     uint8_t& initialized;void* heap;void* memory;
     int32_t& containerCount;Container*& containers;ContainerEntry*& table;
@@ -283,6 +296,20 @@ void DefaultAssetTypeField(AssetTypeSettings&,int32_t index);  //2fdfd10
 AssetManagerSettings* ConstructAssetManagerSettings(AssetManagerSettings&);  //2fdfe50;only strings/context zeroed
 bool ResetAssetManagerSettings(AssetManagerSettings&,AssetSettingsEnv&);  //2fe0880
 bool InitializeAssetManagerSettings(AssetManagerSettings&,void* context,AssetSettingsEnv&);  //2fdfe80
+HeapTemplate* ConstructHeapTemplate(HeapTemplate&);  //3169c50; partial native constructor
+void ClearHeapTemplate(HeapTemplate&,AssetSettingsEnv&);  //316a080; actual name lifetime
+bool ResetHeapTemplate(HeapTemplate&,AssetSettingsEnv&);  //316a0b0; preserves padding+54
+bool InitializeHeapTemplate(HeapTemplate&,void* context,AssetSettingsEnv&);  //316a380
+EngineAllocatorSettings* ConstructEngineAllocatorSettings(EngineAllocatorSettings&);  //2fdb0c0
+bool ResetEngineAllocatorSettings(EngineAllocatorSettings&,AssetSettingsEnv&);  //2fdc6d0; ordered native child defaults
+bool InitializeEngineAllocatorSettings(EngineAllocatorSettings&,void* context,AssetSettingsEnv&);  //2fdbd80
+AllocationLimit* ConstructAllocationLimit(AllocationLimit&);  //316aa60
+bool ResetAllocationLimit(AllocationLimit&,AssetSettingsEnv&);  //316a5b0; cached selected context
+void InitializeAllocationLimit(AllocationLimit&,void* context,AssetSettingsEnv&);  //316ac20;native result unspecified
+SystemMemorySettings* ConstructSystemMemorySettings(SystemMemorySettings&);  //316aa90
+void ClearSystemMemorySettings(SystemMemorySettings&,AssetSettingsEnv&);  //316cab0; borrowed arrays retain storage/capacity
+bool ResetSystemMemorySettings(SystemMemorySettings&,AssetSettingsEnv&);  //316d040
+bool InitializeSystemMemorySettings(SystemMemorySettings&,void* context,AssetSettingsEnv&);  //316aca0
 void AssignInteger(Reader&, uint32_t operation, uint64_t value, Errors&);  //314f240; current typed selector
 void AssignDouble(Reader&, uint32_t operation, double value, Errors&);  //314ec70
 int32_t FindSelectValue(const void* metadata,uint32_t hash);  //30bcfd0;first matching enum index

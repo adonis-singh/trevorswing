@@ -4141,3 +4141,16 @@ f7af18453→23bf19d27 Linux/Windows+shared memory1/1PASS0.43s. Exact first
 7039447 and64 TLSF10560 checks retained. No captured manager/default capacity.
 Lead received API for ActorPool/ActorAsset storage; actual manager/Actor/Game
 integration remains required, no live/Feel. permanent-runtime/complete.json.
+
+
+## 2026-10-04 19:13 (character-audio) Actual Actor heap settings input
+
+Lead delivery transfer removes missing authored settings input for configured
+Actor heap312c7b0/MemoryBudget30f7cc0. Native lifecycle/array parents:90k roots,
+520000 whole-state/order checks0 each ordinary/portable. Complete installed91265B
+parser:16 profile/mode variants,208 state/order/budget checks0,368 actual Limits
+rows/6016 exact notices/96 nonzero native budget comparisons each implementation.
+SettingsSource owns enum/bitmask/fixed/dynamic tables and opaque0x108-byte callback prefix.
+Heap/context/DDL services remain required; lead runtime consumer and physical
+reallocation backend integration remain open. No live Actor or playable claim.
+Details docs/log/character-audio.md; allocator-settings-*.log. Shared batch pending.

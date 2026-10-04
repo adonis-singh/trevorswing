@@ -2673,3 +2673,39 @@ helper port, coordinate concrete playable/host integration contract with lead.
 Game inspection shows GTA ambient event CSV only, no MSM2 hero audio sink; actual
 Actor/source identity/time/banks/registry/thread/full execution/positioned PCM
 remain required. No live/audible/Feel claim or Phase1 helper expansion.
+
+
+## 2026-10-04 19:13 — Authored Actor heap configuration (lead delivery transfer)
+
+Observed blocker: Game Actor configured heap312c7b0 requires MemoryBudget30f7cc0,
+but actual SystemMemory.Limits storage and EngineAllocator settings were missing.
+Transfer source: data/scratch/lead/game-loop/allocator-settings-transfer.md.
+Owned allocator_settings.cpp reuses canonical strings/context and ports complete
+HeapTemplate/EngineAllocator/AllocationLimit/SystemMemory lifecycle parents.
+ReserveStructArray30c1450 and AppendStructArray30c1280 preserve owned reallocation,
+borrowed row construction/copy/poison, native32-bit sizes and live count reloads.
+Heap allocation/reallocation/context and DDL copy callbacks remain required.
+SettingsSource now owns four actual selector tables, enum wrappers, direct bitmask
+headers, fixed16-element size arrays, dynamic Limits metadata and native opaque
+callback identities through+108. Installed callbacks are never executed by runtime.
+
+Changed direct original/ported and portable proofs:42k Heap/Engine roots252000
+whole-state/storage/string/context/order checks0,28k System/row roots1680000
+(including7000 borrowed arrays and16000 frees),20k array roots1000000
+(3333 borrowed allocations,6667 reallocations,6666 actual callback copies).
+Existing42k input RNG unchanged; new families use independent retained inputs.
+Full installed91265B original/owned parser composition:16 profile/mode variants,
+208 state/order/native budget checks0,368 authored rows (19–24 per parse),6016
+exact notices,96 nonzero native budget results. Both ordinary and portable
+canonical lexer/selector/assignment/array bodies pass; no budget literals.
+Required heap/context backend in this oracle is controlled, not a live Actor.
+Logs data/scratch/character-audio/allocator-settings-{oracle-array,portable-array,
+source,source-portable}.log. First test import failure (unbound installed Wine
+UCRT memcpy) retained in allocator-settings-*-first-failed.log; fixture binding
+corrected, original parents untouched. Shared relevant batch follows publication.
+
+Runtime consumer remains lead; checked ReallocateHeap backend transfer physics,
+Msm2Heap routing vehicle. Common DDL owner transfer agreed with anim-blend after
+this bundle publishes; preserve the complete authored parser check on that move.
+No playable/Actor/audio/Feel claim. Normal audio consumer control earlier published
+a54444b0b with audio6/6PASS94.74s; later audio refinement remains deferred.
