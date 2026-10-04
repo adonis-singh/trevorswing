@@ -1,0 +1,175 @@
+// Native3030 calls156e00 with the retained registry; stream/debug/poll and domain init services remain required.
+#include "boot.h"
+#include "../math/pe.h"
+#include "../math/site.h"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+template<class T> T read(uint64_t p) { T v;std::memcpy(&v,reinterpret_cast<void*>(p),sizeof v);return v; }
+template<class T> void write(uint64_t p,T v) { std::memcpy(reinterpret_cast<void*>(p),&v,sizeof v); }
+template<class T> uint64_t address(T& v) { return reinterpret_cast<uint64_t>(&v); }
+uint64_t base;
+unsigned mode;
+struct State {
+    alignas(16) std::array<uint8_t,0x170> owner;
+    std::array<std::array<uint8_t,0xc0>,2> managers;
+    std::array<std::array<uint8_t,0x20>,3> phases;
+    std::array<std::array<uint8_t,0x30>,4> groups;
+    std::array<std::array<uint32_t,6>,4> indices;
+    std::array<std::array<uint8_t,40>,8> entries;
+    uint64_t manager;
+    bool operator==(const State&) const=default;
+} state;
+struct Event {
+    uint32_t kind,count0,count1,entries;
+    uint64_t argument,manager;
+    bool operator==(const Event&) const=default;
+};
+std::vector<Event> events;
+
+State snapshot() { state.manager=read<uint64_t>(base+0x4152170);return state; }
+void restore(const State& value) { state=value;write(base+0x4152170,value.manager);events.clear(); }
+uint64_t service(uint32_t kind,uint64_t argument) {
+    const auto first=address(state.managers[0]),second=address(state.managers[1]);
+    const auto manager=read<uint64_t>(base+0x4152170);
+    events.push_back({kind,read<uint32_t>(first+0xac),read<uint32_t>(second+0xac),
+                     read<uint16_t>(address(state.owner)+0x20),argument,manager});
+    if(kind==0xac30e0||kind==0xac27b0) {
+        if(argument!=first&&argument!=second)std::abort();
+        // Controlled services deliberately change counters; native cached counts must win at the same sites.
+        write(argument+0xac,read<uint32_t>(argument+0xac)^0xa57b31u);
+        state.managers[argument==second][0x80]^=uint8_t(kind);
+    }else if(kind==0x12f8e0) {
+        if(argument!=base+0x2e1d398)std::abort();
+        // The current group's count was already read; subsequent retained calls see this mutation.
+        if(mode&1)write(address(state.groups[0])+0x10,uint16_t(mode%7));
+        if(mode&2)write(address(state.owner)+0x20,uint16_t(mode%9));
+    }else if(kind==0xce16b0) {
+        if(argument!=base+0x4308030)std::abort();
+        state.owner[0x24]^=uint8_t(events.size());
+    }else {
+        if(kind<0x570f000||kind>=0x570f080||argument>UINT32_MAX)std::abort();
+        const auto next=(mode&4)?(manager==first?second:first):manager;
+        write(base+0x4152170,next);
+        if(mode&8)write(next+0xac,mode%3==0?uint32_t(0):mode%3==1?uint32_t(1):UINT32_MAX);
+        state.owner[0x25]^=uint8_t(kind>>5);
+        if(mode&16)write(address(state.owner)+0x20,uint16_t((mode+events.size())%9));
+    }
+    return (argument^kind)+0x123456789ull;
+}
+#define SERVICE(N) uint64_t __attribute__((ms_abi)) f##N(uint64_t a) { return service(0x##N,a); }
+SERVICE(ac30e0) SERVICE(ac27b0) SERVICE(12f8e0) SERVICE(ce16b0)
+SERVICE(570f000) SERVICE(570f020) SERVICE(570f040) SERVICE(570f060)
+#undef SERVICE
+struct LeafPatch {
+    uint64_t target;std::array<uint8_t,14> saved;
+    LeafPatch(uint64_t p,uint64_t function):target(p) {
+        std::memcpy(saved.data(),reinterpret_cast<void*>(p),saved.size());
+        std::array<uint8_t,14> jump{0xff,0x25,0,0,0,0};std::memcpy(jump.data()+6,&function,8);
+        std::memcpy(reinterpret_cast<void*>(p),jump.data(),jump.size());
+    }
+    ~LeafPatch(){std::memcpy(reinterpret_cast<void*>(target),saved.data(),saved.size());}
+};
+}
+
+int main(int argc,char** argv) {
+    if(argc!=2)return 2;
+    const auto image=pe::map(argv[1]);base=image.base;
+    events.reserve(128); // Equal leaf paths in original/ported calls; event storage never grows on a guest stack.
+    constexpr std::array<uint32_t,8> targets{0xac30e0,0xac27b0,0x12f8e0,0xce16b0,
+                                           0x570f000,0x570f020,0x570f040,0x570f060};
+    const std::array<uint64_t,8> functions{address(fac30e0),address(fac27b0),address(f12f8e0),address(fce16b0),
+                                          address(f570f000),address(f570f020),address(f570f040),address(f570f060)};
+    std::vector<LeafPatch> patches;patches.reserve(targets.size());
+    for(unsigned k=0;k<targets.size();++k)patches.emplace_back(image.va(targets[k]),functions[k]);
+    const auto returned=image.va(0x570f200);
+    site::Patch finish(returned); // Return outside the91-instruction body; its156e95 RET overlaps a live branch.
+    uint64_t serviceCalls=0,stackChecks=0;
+    for(auto target:targets)tse::boot::setExternalCallback(image.va(target),[&,target](auto& registers) {
+        site::Ctx input{},output{};
+        std::memcpy(input.xmm,registers.xmm.data(),sizeof input.xmm);
+        std::memcpy(input.gpr,registers.gpr.data(),sizeof input.gpr);
+        const auto entry=input.gpr[site::RSP],continuation=read<uint64_t>(entry);
+        constexpr std::array<uint32_t,8> continuations{0x156e2f,0x156e73,0x156e7f,0x156eba,
+                                                     0x156edc,0x156ef1,0x156f07,0x156f44};
+        bool found=false;for(auto rva:continuations)found|=continuation==image.va(rva);
+        found|=continuation==image.va(0x156f4e);
+        if((entry&15)!=8||!found)std::abort();
+        ++stackChecks;
+        site::Patch leafReturned(continuation);
+        // Original controlled oracle leaf only. Production providers must supply translated CPU effects.
+        site::run(image.va(target),input,output);
+        if(output.gpr[site::RSP]!=entry+8)std::abort();output.gpr[site::RSP]-=8;
+        std::memcpy(registers.xmm.data(),output.xmm,sizeof output.xmm);
+        std::memcpy(registers.gpr.data(),output.gpr,sizeof output.gpr);++serviceCalls;
+    });
+    std::mt19937_64 random(0x156e00);
+    alignas(16)std::array<uint8_t,0x10000> stack{};
+    const uint64_t rsp=address(stack)+stack.size()-0x1000+8;
+    uint64_t roots=0,checks=0,domainCalls=0,flushCalls=0,managerChanges=0;
+    for(unsigned trial=0;trial<20000;++trial) {
+        mode=trial;
+        for(auto& byte:state.owner)byte=uint8_t(random());
+        for(auto& object:state.managers)for(auto& byte:object)byte=uint8_t(random());
+        for(auto& object:state.phases)for(auto& byte:object)byte=uint8_t(random());
+        for(auto& object:state.groups)for(auto& byte:object)byte=uint8_t(random());
+        for(auto& object:state.entries)for(auto& byte:object)byte=uint8_t(random());
+        write(address(state.owner)+0x18,address(state.entries));
+        write(address(state.owner)+0x20,uint16_t(trial%9));
+        write(address(state.owner)+0x130,trial%5?address(state.phases):uint64_t(0));
+        for(unsigned p=0;p<state.phases.size();++p) {
+            write(address(state.phases[p]),uint32_t(1+p*4));
+            write(address(state.phases[p])+8,trial%6?address(state.groups[p]):uint64_t(0));
+            write(address(state.phases[p])+0x10,p+1<state.phases.size()?address(state.phases[p+1]):uint64_t(0));
+        }
+        for(unsigned g=0;g<state.groups.size();++g) {
+            write(address(state.groups[g])+8,address(state.indices[g]));
+            write(address(state.groups[g])+0x10,uint16_t((trial+g)%7));
+            write(address(state.groups[g])+0x18,g+1<state.groups.size()?address(state.groups[g+1]):uint64_t(0));
+            for(unsigned k=0;k<state.indices[g].size();++k)
+                state.indices[g][k]=k%3==0?UINT32_MAX:uint32_t((trial+g+k)%10);
+        }
+        for(unsigned k=0;k<state.entries.size();++k)write(address(state.entries[k]),image.va(targets[4+k%4]));
+        constexpr std::array<uint32_t,6> counters{0,UINT32_MAX,1,2,0xfffffffe,0x12345678};
+        for(unsigned k=0;k<state.managers.size();++k)write(address(state.managers[k])+0xac,counters[(trial+k)%counters.size()]);
+        state.manager=address(state.managers[trial&1]);restore(state);
+        for(unsigned retained=0;retained<3;++retained) {
+            const auto before=snapshot();
+            for(auto& byte:stack)byte=uint8_t(random());write(rsp,returned);
+            const auto beforeStack=stack;
+            site::Ctx input{},expected{};
+            for(auto& x:input.xmm)for(auto& word:x)write(address(word),uint32_t(random()));
+            for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;input.gpr[site::RCX]=address(state.owner);
+            input.gpr[site::RDX]=(trial+retained)%4==3?13:uint32_t(1+((trial+retained)%3)*4);
+            events.clear();site::run(image.va(0x156e00),input,expected);expected.gpr[site::RSP]-=8;
+            const auto wanted=snapshot();const auto wantedStack=stack;const auto wantedEvents=events;
+            restore(before);stack=beforeStack;
+            tse::boot::CallbackRegisters actual;
+            std::memcpy(actual.xmm.data(),input.xmm,sizeof input.xmm);std::memcpy(actual.gpr.data(),input.gpr,sizeof input.gpr);
+            tse::boot::runCallback(rsp,image.va(0x156e00),actual);++roots;checks+=4;
+            const bool cpuEqual=!std::memcmp(actual.xmm.data(),expected.xmm,sizeof expected.xmm)&&
+                                !std::memcmp(actual.gpr.data(),expected.gpr,sizeof expected.gpr);
+            if(!cpuEqual||snapshot()!=wanted||stack!=wantedStack||events!=wantedEvents) {
+                std::fprintf(stderr,"phase trial%u retained%u CPU%d state%d stack%d order%d sizes%zu/%zu\n",
+                    trial,retained,cpuEqual,snapshot()==wanted,stack==wantedStack,events==wantedEvents,events.size(),wantedEvents.size());
+                for(unsigned k=0;k<16;++k)if(actual.gpr[k]!=expected.gpr[k])std::fprintf(stderr," GPR%u %llx/%llx\n",k,(unsigned long long)actual.gpr[k],(unsigned long long)expected.gpr[k]);
+                return 1;
+            }
+            for(const auto& event:events){domainCalls+=event.kind>=0x570f000;flushCalls+=event.kind==0xac30e0;}
+            managerChanges+=before.manager!=wanted.manager;
+        }
+    }
+    for(auto target:targets)tse::boot::setExternalCallback(image.va(target),{});
+    bool rejected=false;
+    try{tse::boot::runCallback(rsp,image.va(0x156e00),address(state.owner),13);}catch(const std::logic_error&){rejected=true;}
+    ++checks;if(!rejected)return 1;
+    std::printf("boot_startup_phase_test:%llu retained original roots/%llu wholeCPU-stack-state-order checks/0; %llu service calls/%llu native return slots/%llu domain callbacks/%llu flushes/%llu manager changes; unbound rejected\n",
+        (unsigned long long)roots,(unsigned long long)checks,(unsigned long long)serviceCalls,(unsigned long long)stackChecks,
+        (unsigned long long)domainCalls,(unsigned long long)flushCalls,(unsigned long long)managerChanges);
+}

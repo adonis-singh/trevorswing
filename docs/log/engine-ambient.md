@@ -960,3 +960,22 @@ service runs installed code only in tests and retains its actual CPU/stack
 outputs. Development shared-library link passes150k roots/900001checks0,
 45000 required originalCRT service calls +unbound rejection; existing1.7M callback
 checks0 retained. Native/portable shared publication and audio regressions next.
+
+2026-10-04 06:12: ambient math d65c5cd7c published808464123 Linux/Windows.
+Shared boot_callback native+portable each150k original roots/900001 wholeCPU-
+stack-object comparisons0,45000 actual installed CRT oracle calls; unbound
+fullCPU math rejects. Existing1.7M callback checks0 each, buffered100k/600k0,
+audio83140 zone updates/entity3053 updates retained. CTest5/5PASS5.94s;
+authoritative boot/ambient-math-shared.log. Production CRT provider remains
+required; no production DLL execution, audio-host math replacement or fullboot.
+
+2026-10-04 06:19: startup phase executor156e00 whole91-instruction entry
+translated through existing boot recipe. Its stream collectorac30e0/ac27b0,
+debug pump12f8e0 and callback pollce16b0 remain required fullCPU providers at
+actual CALL entry; missing provider rejects. Native phase chains, group count
+caching, index bounds, callback order and manager counter wrap/reloads retained.
+New canonical startup_phase fixture varies legal phase/group/record tables and
+compares retained original caller CPU/stack/state/order with controlled external
+services, including service counter/table writes and global manager replacement.
+No runtime domain initializer,3030 order or boot-return claim. Generation adds
+255 body lines plus provenance/dispatch; shared original check pending.

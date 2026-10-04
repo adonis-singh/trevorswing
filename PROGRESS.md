@@ -2470,3 +2470,12 @@ Linux/Windows+nativeportable2/2PASS29.70s;each100k calls/77477 fatal edges,
 combined12.689M0. Required array/context/DDL/string services explicit. Native
 profile/assignment/heap/resource/component/Game Actor startup remains open.
 Evidence settings-named-index;no Feel claim.
+
+### 2026-10-04 06:12 — Required ambient math CPU services (engine-ambient)
+
+Shared808464123 Linux/Windows+5CTest PASS5.94s. Existing curve/ramp exports
+a859e0/a9ccc0 native+portable each150k original roots/900001 CPU-stack-object
+checks0;45000 original CRT oracle calls, unbound rejection. Existing1.7M
+callback checks0 each, buffered600k/audio83140/entity3053 retained. Production
+fullCPU CRT provider remains required; boot never returned. Evidence
+data/scratch/engine-ambient/boot/ambient-math-shared.log.

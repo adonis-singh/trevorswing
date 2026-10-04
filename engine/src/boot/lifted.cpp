@@ -49,6 +49,17 @@ bool dispatchExternal(LiftCpu& cpu,uint64_t target) {
     return true;
 }
 
+// Startup156e00 owns CALL/RET; absent stream/debug/poll bodies require a full CPU provider.
+void requiredExternal(LiftCpu& cpu,uint64_t target,uint64_t entryRsp) {
+    const auto callerRsp=cpu.g[4];
+    struct Restore { uint64_t& rsp;uint64_t value;~Restore(){rsp=value;} } restore{cpu.g[4],callerRsp};
+    cpu.g[4]=entryRsp;
+    if(!dispatchExternal(cpu,target))
+        throw std::logic_error("boot: required startup callback " + std::to_string(target) + " is not bound");
+    if(cpu.g[4]!=entryRsp)
+        throw std::logic_error("boot: startup callback changed its entry stack");
+}
+
 // The CRT's startup 0x2478f88 runs _initterm_e over the C initializers [0x283abb8, 0x283abd8) (the UCRT's setup,
 // the thread-safe statics 0x241a4ec; each returns 0 or fails fast), then _initterm over the C++ initializers
 // [0x28386f8, 0x283aba0) (the CRT's 0x2478f6c, then GTA's 1171), skipping nulls; lift_boot.sh reads the same tables

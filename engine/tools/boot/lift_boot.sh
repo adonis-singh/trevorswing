@@ -485,6 +485,12 @@ roots+=(--root 1eccd90)
 roots+=(--root aa52f0)
 # Native3030 then registers the system init phases through this scattered whole closure.
 roots+=(--root 78e0)
+# Native3030 executes its registered core phase here; remaining services retain actual CALL-entry CPU state.
+roots+=(--root 156e00
+  --call 'ac30e0=requiredExternal(c,0xac30e0,{entry_rsp});'
+  --call 'ac27b0=requiredExternal(c,0xac27b0,{entry_rsp});'
+  --call '12f8e0=requiredExternal(c,0x12f8e0,{entry_rsp});'
+  --call 'ce16b0=requiredExternal(c,0xce16b0,{entry_rsp});')
 for f in $config_taken; do roots+=(--taken "$f"); done
 # the routines of the threads the tree creates (the first argument of 0x12c930 and 0x138370, which the thread
 # wrapper 0x138660 calls): the streaming init 0x1276b90's (0x1279090 RageHddStreamer, 0x127a6b0 the request queue's),
