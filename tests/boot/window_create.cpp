@@ -94,10 +94,33 @@ std::vector<WindowDefaultReference> readDefaults(const char* path){
     if(!complete||cases.size()!=10)throw std::runtime_error("incomplete native default-window probe");
     return cases;
 }
+struct CharacterReference {tse::boot::WindowMessage message{};uint64_t result=0;uint32_t error=0;};
+std::vector<CharacterReference> readCharacters(const char* path){
+    std::ifstream input(path);std::vector<CharacterReference> cases;unsigned dispatches=0;bool complete=false,dead=false;
+    for(std::string line;std::getline(input,line);){
+        unsigned index=0,error=0,calls=0;unsigned long long result=0;
+        if(std::sscanf(line.c_str(),"CharMessage index%u found1 error3735928559 sameWindow1 bytes",&index)==1&&line.starts_with("CharMessage ")){
+            if(index!=cases.size())throw std::runtime_error("native character message order");
+            CharacterReference test;std::istringstream bytes(line.substr(line.find("bytes ")+6));unsigned value=0;
+            auto* out=reinterpret_cast<uint8_t*>(&test.message);
+            for(unsigned i=0;i<sizeof test.message;++i){if(!(bytes>>std::hex>>value)||value>255)throw std::runtime_error("native character MSG bytes");out[i]=uint8_t(value);}
+            if(test.message.message!=0x102||!test.message.window)throw std::runtime_error("native character MSG identity");
+            cases.push_back(test);
+        }else if(std::sscanf(line.c_str(),"CharDispatch index%u result%llu error%u calls%u",&index,&result,&error,&calls)==4){
+            if(index!=dispatches++||index>=cases.size()||calls!=index+1)throw std::runtime_error("native character dispatch order");
+            cases[index].result=result;cases[index].error=error;
+        }else if(std::sscanf(line.c_str(),"DeadCharDispatch result%llu error%u calls%u",&result,&error,&calls)==3){
+            if(result||error!=1400||calls!=4)throw std::runtime_error("native stale character dispatch");dead=true;
+        }else if(line=="COMPLETE")complete=true;
+    }
+    if(!complete||!dead||cases.size()!=4||dispatches!=4)throw std::runtime_error("incomplete native character dispatch probe");
+    return cases;
+}
 int main(int argc,char** argv) try {
-    if(argc<3||argc>6)return 2;
+    if(argc<3||argc>7)return 2;
     const auto geometry=argc>=5?readGeometry(argv[4]):GeometryReference{};
-    const auto defaults=argc==6?readDefaults(argv[5]):std::vector<WindowDefaultReference>{};
+    const auto defaults=argc>=6?readDefaults(argv[5]):std::vector<WindowDefaultReference>{};
+    const auto characters=argc==7?readCharacters(argv[6]):std::vector<CharacterReference>{};
     tse::boot::WindowMessage postedReference{};bool havePostedReference=false;
     if(argc>=4){
         std::ifstream input(argv[3]);
@@ -115,7 +138,7 @@ int main(int argc,char** argv) try {
         if(std::this_thread::get_id()!=uiThread||color)throw std::runtime_error("native paint service context/colour");
         tse::paintWindow(window,device,{uint8_t(color),uint8_t(color>>8),uint8_t(color>>16)});++paints;
     });
-    std::atomic<bool> done=false;std::exception_ptr failure;unsigned checks=0,creates=0,geometryCalls=0,pointCalls=0,monitorCalls=0,defaultCalls=0;
+    std::atomic<bool> done=false;std::exception_ptr failure;unsigned checks=0,creates=0,geometryCalls=0,pointCalls=0,monitorCalls=0,defaultCalls=0,characterCalls=0;
     Counter counter;
     std::thread worker([&]{try {
         auto check=[&](bool ok){++checks;if(!ok)throw std::runtime_error("window-create check"+std::to_string(checks));};
@@ -161,7 +184,7 @@ int main(int argc,char** argv) try {
                 if(message==3||message==5)geometryNotifications.push_back({message,r.gpr[8],data,r.gpr[0]});
                 return;
             }
-            if(message==0x8017){++postedDispatches;r.gpr[0]=r.gpr[8]^r.gpr[9];return;}
+            if(message==0x8017||message==0x102){++postedDispatches;r.gpr[0]=r.gpr[8]^r.gpr[9];return;}
             if(message==0x81||message==1) {
                 check(read.template operator()<uint32_t>(data,48)==requested);
                 check(read.template operator()<uint32_t>(data,72)==((requested&0xc00000)?0x100u:0));
@@ -264,7 +287,22 @@ int main(int argc,char** argv) try {
                 outputMessage.window=0;
                 check(invoke(0x5121814,(uint64_t)&outputMessage)==0&&hostGetLastError()==0xdeadbeef&&postedDispatches==beforeDispatches+1);
             }
+            for(const auto& test:characters){
+                auto message=test.message;message.window=handle;const auto input=message;
+                const auto guarded=stack;const auto beforeDispatches=postedDispatches;
+                hostSetLastError(0xdeadbeef);
+                check(invoke(0x5121814,(uint64_t)&message)==test.result);++characterCalls;
+                check(hostGetLastError()==test.error&&postedDispatches==beforeDispatches+1&&stack==guarded);
+                check(!std::memcmp(&message,&input,sizeof message));
+            }
             check(invoke(0x512180c,handle)==1);check(messages[messages.size()-2]==2&&messages.back()==0x82);
+            if(!characters.empty()){
+                auto message=characters.back().message;message.window=handle;const auto input=message;
+                const auto guarded=stack;const auto beforeDispatches=postedDispatches;
+                hostSetLastError(0xdeadbeef);
+                check(invoke(0x5121814,(uint64_t)&message)==0&&hostGetLastError()==1400);++characterCalls;
+                check(postedDispatches==beforeDispatches&&stack==guarded&&!std::memcmp(&message,&input,sizeof message));
+            }
             if(havePostedReference){
                 hostSetLastError(0xdeadbeef);const auto beforeDispatches=postedDispatches;
                 check(invoke(0x5121814,(uint64_t)&postedMessage)==0&&hostGetLastError()==1400&&postedDispatches==beforeDispatches);
@@ -321,5 +359,5 @@ int main(int argc,char** argv) try {
     while(!done)executor.pump(10);
     worker.join();if(failure)std::rethrow_exception(failure);
     tse::boot::setWindowServices(nullptr);executor.close();
-    std::printf("boot_window_create_test:%u actual creations/%u actual device paints/%u native geometry routes/%u native DPI point routes/%u native monitor routes/%u native default routes/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,paints,geometryCalls,pointCalls,monitorCalls,defaultCalls,checks);
+    std::printf("boot_window_create_test:%u actual creations/%u actual device paints/%u native geometry routes/%u native DPI point routes/%u native monitor routes/%u native default routes/%u native character routes/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,paints,geometryCalls,pointCalls,monitorCalls,defaultCalls,characterCalls,checks);
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_create_test:%s\n",e.what());return 1;}

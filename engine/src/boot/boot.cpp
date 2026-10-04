@@ -1475,7 +1475,8 @@ uint32_t hostTranslateMessage(uint64_t input) {
 }
 uint64_t hostDispatchMessage(uint64_t input) {
     const auto message=rd<WindowMessage>(input);
-    if(message.message<0x8000)throw std::logic_error("boot: system/timer/paint message dispatch remains required");
+    if(message.message<0x8000&&message.message!=0x102)
+        throw std::logic_error("boot: system/timer/paint message dispatch remains required");
     if(!message.window)return 0; // Measured thread-message edge, no callback/error mutation.
     auto* window=windowOf(message.window);if(!window)return 0;
     validateMessageWindow(message.window);

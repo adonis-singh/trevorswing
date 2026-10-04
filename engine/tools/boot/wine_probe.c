@@ -856,7 +856,7 @@ static int windowMetadata(void) {
 struct MessagePost {DWORD thread;HANDLE go;UINT message;};
 static unsigned messageDispatches;
 static LRESULT CALLBACK postedWindow(HWND window,UINT message,WPARAM wparam,LPARAM lparam) {
-    if(message==WM_APP+23){++messageDispatches;return (LRESULT)(wparam^(UINT_PTR)lparam);}
+    if(message==WM_APP+23||message==WM_CHAR){++messageDispatches;return (LRESULT)(wparam^(UINT_PTR)lparam);}
     return DefWindowProcW(window,message,wparam,lparam);
 }
 static DWORD WINAPI delayedMessage(void* argument) {
@@ -920,7 +920,7 @@ static int windowMessages(void) {
 // Real user32 translation/dispatch with explicit queue and keyboard-state inputs.
 // Posted keys are controlled API fixtures, not evidence of physical key delivery.
 static int windowKeyMessages(void) {
-    WNDCLASSW wc={0};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=GetModuleHandleW(0);
+    WNDCLASSW wc={0};wc.lpfnWndProc=postedWindow;wc.hInstance=GetModuleHandleW(0);
     wc.lpszClassName=L"TrevorSwingKeyMessageProbe";
     if(!RegisterClassW(&wc))return 2;
     HWND window=CreateWindowExW(0,wc.lpszClassName,L"Key message API probe",0x90000000,40,50,640,360,0,0,wc.hInstance,0);
@@ -944,8 +944,47 @@ static int windowKeyMessages(void) {
         bytes(&message,sizeof message);puts("");if(!found)return 7;
         SetLastError(0xdeadbeef);translated=TranslateMessage(&message);error=GetLastError();
         printf("CharTranslate index%u result%d error%lu\n",test,translated,error);
+        SetLastError(0xdeadbeef);result=DispatchMessageW(&message);error=GetLastError();
+        printf("CharDispatch index%u result%llu error%lu calls%u\n",test,(unsigned long long)result,error,messageDispatches);
     }
-    SetKeyboardState(before);DestroyWindow(window);UnregisterClassW(wc.lpszClassName,wc.hInstance);
+    SetKeyboardState(before);DestroyWindow(window);
+    SetLastError(0xdeadbeef);LRESULT dead=DispatchMessageW(&message);DWORD deadError=GetLastError();
+    printf("DeadCharDispatch result%llu error%lu calls%u\n",(unsigned long long)dead,deadError,messageDispatches);
+    UnregisterClassW(wc.lpszClassName,wc.hInstance);
+    puts("COMPLETE");return 0;
+}
+
+// Physical X11/XTest key fixture: an independent native X11 observer records
+// original event clock/root coordinates, then this delayed queue is compared.
+static LRESULT CALLBACK keyClockWindow(HWND window,UINT message,WPARAM wparam,LPARAM lparam){
+    printf("KeyClockCallback message%x w%llu l%llu\n",message,(unsigned long long)wparam,(unsigned long long)lparam);
+    fflush(stdout);return DefWindowProcW(window,message,wparam,lparam);
+}
+static int windowKeyClock(void) {
+    WNDCLASSW wc={0};wc.lpfnWndProc=keyClockWindow;wc.hInstance=GetModuleHandleW(0);
+    wc.lpszClassName=L"TrevorSwingKeyClockProbe";
+    if(!RegisterClassW(&wc))return 2;
+    HWND window=CreateWindowExW(0,wc.lpszClassName,L"TrevorSwing physical key clock",0x90000000,40,50,640,360,0,0,wc.hInstance,0);
+    if(!window)return 3;
+    SetForegroundWindow(window);SetFocus(window);
+    MSG message;while(PeekMessageW(&message,0,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
+    printf("KeyClockNativeFocus same%u activeSame%u\n",GetFocus()==window,GetActiveWindow()==window);
+    char display[128]={0},auth[256]={0};GetEnvironmentVariableA("DISPLAY",display,sizeof display);
+    GetEnvironmentVariableA("XAUTHORITY",auth,sizeof auth);
+    printf("KeyClockReady display%s auth%s tick%llu\n",display,auth,(unsigned long long)GetTickCount64());fflush(stdout);
+    Sleep(500);unsigned count=0;ULONGLONG start=GetTickCount64();
+    while(count<6&&GetTickCount64()-start<12000){
+        ULONGLONG before=GetTickCount64();SetLastError(0xdeadbeef);
+        if(!PeekMessageW(&message,0,WM_KEYFIRST,WM_KEYLAST,PM_REMOVE)){Sleep(1);continue;}
+        DWORD error=GetLastError();ULONGLONG after=GetTickCount64();
+        printf("KeyClockMessage index%u sameWindow%u tickBefore%llu tickAfter%llu getMessageTime%lu error%lu bytes",count++,
+            message.hwnd==window,(unsigned long long)before,(unsigned long long)after,(DWORD)GetMessageTime(),error);
+        bytes(&message,sizeof message);puts("");fflush(stdout);
+        DispatchMessageW(&message);
+    }
+    DestroyWindow(window);UnregisterClassW(wc.lpszClassName,wc.hInstance);
+    printf("KeyClockEnd count%u tick%llu\n",count,(unsigned long long)GetTickCount64());
+    if(count!=6)return 4;
     puts("COMPLETE");return 0;
 }
 
@@ -975,6 +1014,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--keyboard-layout")) return keyboardLayout();
     if (argc >= 2 && !strcmp(argv[1], "--window-messages")) return windowMessages();
     if (argc >= 2 && !strcmp(argv[1], "--window-key-messages")) return windowKeyMessages();
+    if (argc >= 2 && !strcmp(argv[1], "--window-key-clock")) return windowKeyClock();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
     if (argc >= 2 && !strcmp(argv[1], "--streamline")) return streamline();
