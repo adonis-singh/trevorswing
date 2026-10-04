@@ -1,5 +1,6 @@
 // Native3030 calls156e00 with the retained registry; stream/debug/poll and domain init services remain required.
 #include "boot.h"
+#include "../../engine/src/core/lifted/teb.h"
 #include "../math/pe.h"
 #include "../math/site.h"
 #include <array>
@@ -9,6 +10,9 @@
 #include <random>
 #include <stdexcept>
 #include <vector>
+#include <asm/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 namespace {
 template<class T> T read(uint64_t p) { T v;std::memcpy(&v,reinterpret_cast<void*>(p),sizeof v);return v; }
@@ -77,6 +81,106 @@ struct LeafPatch {
     ~LeafPatch(){std::memcpy(reinterpret_cast<void*>(target),saved.data(),saved.size());}
 };
 
+alignas(16) std::array<uint8_t,16384> arrayHeap;
+size_t arrayCursor;
+uint64_t arrayAllocator;
+struct ArrayCall {uint64_t kind,size,align;bool operator==(const ArrayCall&)const=default;};
+std::vector<ArrayCall> arrayCalls;
+__attribute__((ms_abi)) uint64_t allocateArray(uint64_t owner,uint64_t size,uint64_t align,uint64_t flags) {
+    if(owner!=arrayAllocator||align!=8||flags||size>2048)std::abort();
+    arrayCursor=(arrayCursor+7)&~size_t(7);
+    if(size+32>arrayHeap.size()-arrayCursor)std::abort();
+    const auto result=address(arrayHeap)+arrayCursor;arrayCursor+=size+32;
+    arrayCalls.push_back({0,size,align});return result;
+}
+__attribute__((ms_abi)) void releaseArray(uint64_t owner,uint64_t pointer) {
+    if(owner!=arrayAllocator||pointer<address(arrayHeap)||pointer>=address(arrayHeap)+arrayHeap.size())std::abort();
+    arrayCalls.push_back({1,pointer-address(arrayHeap),0});
+}
+bool checkArrayInsert(const pe::Image& image,uint64_t returned) {
+    uint64_t oldGs=0;if(syscall(SYS_arch_prctl,ARCH_GET_GS,&oldGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,gTeb))return false;
+    struct RestoreGs {
+        uint64_t value,base;uint32_t index;
+        std::array<uint8_t,sizeof gTeb> teb;
+        std::array<uint64_t,1024> slots;
+        std::array<uint8_t,sizeof gTlsBlock> block;
+        ~RestoreGs(){
+            write(base+0x2e97518,index);std::memcpy(gTeb,teb.data(),teb.size());
+            std::memcpy(gTlsSlots,slots.data(),sizeof gTlsSlots);std::memcpy(gTlsBlock,block.data(),block.size());
+            if(syscall(SYS_arch_prctl,ARCH_SET_GS,value))std::abort();
+        }
+    } restoreGs{oldGs,image.base,read<uint32_t>(image.va(0x2e97518)),{},{},{}};
+    std::memcpy(restoreGs.teb.data(),gTeb,sizeof gTeb);std::memcpy(restoreGs.slots.data(),gTlsSlots,sizeof gTlsSlots);
+    std::memcpy(restoreGs.block.data(),gTlsBlock,sizeof gTlsBlock);
+    const uint32_t tlsIndex=0;write(image.va(0x2e97518),tlsIndex);
+    useTls(address(gTlsBlock));gTlsBlock[0x638]=1;
+    alignas(16)std::array<uint8_t,128> allocator{};
+    std::array<uint64_t,16> vtable{};
+    arrayAllocator=address(allocator);write(arrayAllocator,address(vtable));
+    for(unsigned offset:{0x5c0u,0x5c8u,0x5d0u})write(address(gTlsBlock)+offset,arrayAllocator);
+    constexpr std::array<uint32_t,2> tokens{0x570f300,0x570f320};
+    const std::array<uint64_t,2> functions{address(allocateArray),address(releaseArray)};
+    std::vector<LeafPatch> patches;patches.reserve(2);
+    vtable[8]=image.va(tokens[0]);vtable[10]=image.va(tokens[1]);arrayCalls.reserve(16);
+    uint64_t serviceCalls=0;
+    for(unsigned k=0;k<2;++k){
+        patches.emplace_back(image.va(tokens[k]),functions[k]);
+        tse::boot::setExternalCallback(image.va(tokens[k]),[&,k](auto& registers){
+            site::Ctx input{},output{};
+            std::memcpy(input.xmm,registers.xmm.data(),sizeof input.xmm);std::memcpy(input.gpr,registers.gpr.data(),sizeof input.gpr);
+            const auto entry=input.gpr[site::RSP],continuation=read<uint64_t>(entry);
+            if((entry&15)!=8||(continuation!=image.va(0xac2daf)&&continuation!=image.va(0xac2fe2)))std::abort();
+            site::Patch leafReturned(continuation);
+            // Same controlled native allocator leaf on both sides; production supplies a translated allocator.
+            site::run(image.va(tokens[k]),input,output);
+            if(output.gpr[site::RSP]!=entry+8)std::abort();output.gpr[site::RSP]-=8;
+            std::memcpy(registers.xmm.data(),output.xmm,sizeof output.xmm);std::memcpy(registers.gpr.data(),output.gpr,sizeof output.gpr);
+            ++serviceCalls;
+        });
+    }
+    alignas(16)std::array<uint8_t,64> object;
+    alignas(16)std::array<uint8_t,8192> stack;
+    const auto rsp=address(stack)+stack.size()-512+8;
+    std::mt19937_64 random(0xac2d70);
+    uint64_t roots=0,comparisons=0,grows=0,aliases=0;
+    for(unsigned trial=0;trial<20000;++trial){
+        for(auto& byte:arrayHeap)byte=uint8_t(random());for(auto& byte:object)byte=uint8_t(random());
+        const uint16_t count=uint16_t(trial%65),capacity=uint16_t(count+(trial%3?4:0));
+        write(address(object)+8,trial%7||capacity?address(arrayHeap)+32:uint64_t(0));
+        write(address(object)+16,count);write(address(object)+18,capacity);arrayCursor=1024;arrayCalls.clear();
+        for(unsigned retained=0;retained<3;++retained){
+            const auto header=address(object)+8;
+            const auto length=read<uint16_t>(header+8);
+            for(auto& byte:stack)byte=uint8_t(random());write(rsp,returned);
+            site::Ctx input{},expected{};
+            for(auto& x:input.xmm)for(auto& word:x)write(address(word),uint32_t(random()));
+            for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;input.gpr[site::RCX]=header;
+            input.gpr[site::RDX]=(random()&0xffffffff00000000ull)|uint32_t(random()%(length+1));
+            const auto source=read<uint64_t>(header);
+            input.gpr[site::R8]=trial%4==0?header+8:trial%4==1&&source&&length?source+8*(trial%length):
+                                trial%4==2?rsp+0x28:address(object)+32;
+            aliases+=trial%4<2;
+            input.gpr[site::R9]=(random()&~uint64_t(0xffff))|uint64_t(trial%5?16:1);
+            const auto beforeObject=object;const auto beforeHeap=arrayHeap;const auto beforeStack=stack;const auto beforeCursor=arrayCursor;
+            arrayCalls.clear();site::run(image.va(0xac2d70),input,expected);expected.gpr[site::RSP]-=8;
+            const auto wantedObject=object;const auto wantedHeap=arrayHeap;const auto wantedStack=stack;const auto wantedCalls=arrayCalls;const auto wantedCursor=arrayCursor;
+            grows+=!arrayCalls.empty();object=beforeObject;arrayHeap=beforeHeap;stack=beforeStack;arrayCursor=beforeCursor;arrayCalls.clear();
+            tse::boot::CallbackRegisters actual;
+            std::memcpy(actual.xmm.data(),input.xmm,sizeof input.xmm);std::memcpy(actual.gpr.data(),input.gpr,sizeof input.gpr);
+            tse::boot::runCallback(rsp,image.va(0xac2d70),actual);++roots;comparisons+=5;
+            const bool sameCpu=!std::memcmp(actual.xmm.data(),expected.xmm,sizeof expected.xmm)&&!std::memcmp(actual.gpr.data(),expected.gpr,sizeof expected.gpr);
+            if(!sameCpu||object!=wantedObject||arrayHeap!=wantedHeap||stack!=wantedStack||arrayCalls!=wantedCalls||arrayCursor!=wantedCursor){
+                std::fprintf(stderr,"array insert trial%u retained%u CPU%d object%d heap%d stack%d calls%d cursor%d\n",trial,retained,sameCpu,
+                    object==wantedObject,arrayHeap==wantedHeap,stack==wantedStack,arrayCalls==wantedCalls,arrayCursor==wantedCursor);return false;
+            }
+        }
+    }
+    for(auto token:tokens)tse::boot::setExternalCallback(image.va(token),{});
+    std::printf("startup stream insertion:%llu retained original roots/%llu CPU-stack-header-heap-order checks/0; %llu grows/%llu source aliases/%llu required allocator calls\n",
+        (unsigned long long)roots,(unsigned long long)comparisons,(unsigned long long)grows,(unsigned long long)aliases,(unsigned long long)serviceCalls);
+    return true;
+}
+
 bool checkCoreLeaves(const pe::Image& image,uint64_t returned) {
     constexpr std::array<uint32_t,5> roots{0x6ebec0,0x4d9a80,0xfe60f0,0xff0080,0xff0040};
     // Native RIP-relative field regions, including guards around each write and the complete list header.
@@ -144,7 +248,7 @@ int main(int argc,char** argv) {
     for(unsigned k=0;k<targets.size();++k)patches.emplace_back(image.va(targets[k]),functions[k]);
     const auto returned=image.va(0x570f200);
     site::Patch finish(returned); // Return outside the91-instruction body; its156e95 RET overlaps a live branch.
-    if(!checkCoreLeaves(image,returned))return 1;
+    if(!checkCoreLeaves(image,returned)||!checkArrayInsert(image,returned))return 1;
     uint64_t serviceCalls=0,stackChecks=0;
     for(auto target:targets)tse::boot::setExternalCallback(image.va(target),[&,target](auto& registers) {
         site::Ctx input{},output{};

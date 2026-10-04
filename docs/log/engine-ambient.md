@@ -1054,3 +1054,14 @@ Canonical1df37d0 recipe regenerated only its two lock leaves; source syntax
 PASS. Extended existing callback oracle300k retained roots/direct+hosted CPU,
 stack/object,overflow and caller-stack aliases, plus8-worker native/ported
 200k increments each. Shared numerical check pending; no atomic/boot claim yet.
+
+2026-10-04 07:15: complete stream array insertionac2d70(227ins) added through
+existing boot recipe; collector phase boundaries remain mandatory. Existing
+18b0/16b0/18d0 TLS/allocator bodies reused, no heap leaf copies. Canonical
+startup_phase fixture now60k retained original insertions/fullCPU+8192B stack+
+64B header+16KiB heap+allocation order, grow/in-place prefix/suffix SIMD paths,
+source/header/stack aliases. Controlled native allocator vtable only in oracle,
+actual CALL return slots preserved by fullCPU provider. Original count/capacity
+legal, null storage onlycapacity0; caller TEB/TLS restored before later checks.
+Generator complete2159902lines; existing LOCK INC/DEC sites also regenerated
+from newly committed portable emitter. Source syntax/shared numerical pending.
