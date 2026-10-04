@@ -22,12 +22,19 @@ uint64_t AssetId(std::string_view path);
 class Archives {
  public:
   explicit Archives(const std::string& gameDir);
+  Archives(const std::string& gameDir,uint64_t retainedBlockBytes);
   ~Archives();
   std::vector<uint8_t> Extract(std::string_view path, uint32_t nth = 0) const;
   std::vector<uint8_t> Extract(uint64_t id, uint32_t nth = 0) const;  // assets named by id only (streamed .wem)
+  struct Stats {
+    uint64_t budgetBytes,retainedBytes,peakRetainedBytes,largestBlockBytes;
+    uint64_t blocksDecoded,cacheHits,evictedBlocks,decodedBytes;
+  };
+  Stats stats() const; // decoded payload capacity only; excludes extracted copies and transient reads
 
  private:
   struct Archive;
+  struct BlockCache;
   struct Entry {
     uint32_t size, archive, offset;
     int32_t header;
@@ -41,6 +48,7 @@ class Archives {
   std::span<const std::array<uint32_t, 2>> spans_;
   const uint8_t* headers_ = nullptr;
   std::vector<std::string> archiveNames_;
+  std::unique_ptr<BlockCache> blockCache_;
   mutable std::vector<std::unique_ptr<Archive>> archives_;
 };
 

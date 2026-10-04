@@ -120,6 +120,34 @@ int main() {
     Check(b.size() == e.size && Fnv(b) == e.fnv, e.path);
   }
 
+  // Exact installed bytes through the same decoder with bounded, evicted and
+  // zero-retention ownership; independent extraction fingerprints stay above.
+  const int cacheFailuresBefore=failures;const auto initial=a.stats();
+  Check(initial.largestBlockBytes>1,"actual DSAR decoded block capacity");
+  Archives limited(std::string(std::getenv("HOME"))+"/Games/MSM2",initial.largestBlockBytes);
+  Archives fresh(std::string(std::getenv("HOME"))+"/Games/MSM2",0);
+  Archives bypass(std::string(std::getenv("HOME"))+"/Games/MSM2",1);
+  uint64_t compared=0;
+  for(unsigned i:{0u,0u,1u,2u,3u,0u,2u,1u,0u,0u,3u}) {
+    const auto expected=a.Extract(assets[i].path);
+    for(const Archives* reader:{&limited,&fresh,&bypass}) {
+      const auto bytes=reader->Extract(assets[i].path);
+      Check(bytes==expected,"whole DSAR extraction across cache ownership/eviction");compared+=bytes.size();
+      const auto state=reader->stats();
+      Check(state.retainedBytes<=state.budgetBytes&&state.peakRetainedBytes<=state.budgetBytes,"actual retained block capacity bound");
+    }
+  }
+  const auto cached=limited.stats(),uncached=fresh.stats(),oversize=bypass.stats();
+  Check(cached.cacheHits>0&&cached.evictedBlocks>0,"actual DSAR hit and LRU eviction");
+  Check(!uncached.cacheHits&&!uncached.retainedBytes&&!uncached.peakRetainedBytes&&uncached.blocksDecoded>0,
+        "zero-retention decode owns no cached block");
+  Check(!oversize.cacheHits&&!oversize.retainedBytes&&!oversize.peakRetainedBytes&&oversize.blocksDecoded>0,
+        "oversize decoded blocks bypass retention");
+  std::printf("archive cache: %llu whole extracted bytes/%d failed assertions; budget%llu/peak%llu, hits%llu/evictions%llu; zero-retention/oversize paths decode%llu/%llu blocks\n",
+      (unsigned long long)compared,failures-cacheFailuresBefore,(unsigned long long)cached.budgetBytes,(unsigned long long)cached.peakRetainedBytes,
+      (unsigned long long)cached.cacheHits,(unsigned long long)cached.evictedBlocks,
+      (unsigned long long)uncached.blocksDecoded,(unsigned long long)oversize.blocksDecoded);
+
   // Four installed Conduit roots, parsed independently by config.py on 2026-10-04.
   for (const auto& expected : {
            std::tuple{"conduit/characters/hero/hero_aud_vanity_spim_default/hero_aud_vanity_spip_default.conduit",

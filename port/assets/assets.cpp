@@ -3,6 +3,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <list>
+#include <map>
+#include <mutex>
 #include <type_traits>
 
 #include "gdeflate.h"
@@ -87,6 +90,35 @@ uint64_t AssetId(std::string_view path) {
   return v >> 2 | 1ull << 63;
 }
 
+struct Archives::BlockCache {
+  using Key=std::pair<uint32_t,size_t>;
+  struct Retained {Key key;std::shared_ptr<const std::vector<uint8_t>> data;};
+  std::mutex mutex;
+  Stats state{};
+  std::list<Retained> recent;
+  std::map<Key,std::list<Retained>::iterator> entries;
+  explicit BlockCache(uint64_t bytes) {state.budgetBytes=bytes;}
+  std::shared_ptr<const std::vector<uint8_t>> find(Key key) {
+    const auto found=entries.find(key);
+    if(found==entries.end())return {};
+    recent.splice(recent.begin(),recent,found->second);++state.cacheHits;
+    return found->second->data;
+  }
+  void retain(Key key,const std::shared_ptr<const std::vector<uint8_t>>& data) {
+    const uint64_t bytes=data->capacity();
+    ++state.blocksDecoded;state.decodedBytes+=data->size();
+    state.largestBlockBytes=std::max(state.largestBlockBytes,bytes);
+    if(bytes>state.budgetBytes||!state.budgetBytes)return;
+    while(bytes>state.budgetBytes-state.retainedBytes) {
+      const auto& oldest=recent.back();state.retainedBytes-=oldest.data->capacity();
+      entries.erase(oldest.key);recent.pop_back();++state.evictedBlocks;
+    }
+    recent.push_front({key,data});
+    try {entries.emplace(key,recent.begin());}catch(...) {recent.pop_front();throw;}
+    state.retainedBytes+=bytes;state.peakRetainedBytes=std::max(state.peakRetainedBytes,state.retainedBytes);
+  }
+};
+
 // A DSAR archive: 32-byte header (block count +8, header end +12), then 32-byte blocks {u64 real offset, u64 file
 // offset, u32 real size, u32 stored size, u8 type (3 = LZ4, 2 = GDeflate)}. Archives without the DSAR magic are stored raw.
 struct Archives::Archive {
@@ -98,10 +130,11 @@ struct Archives::Archive {
   std::ifstream f;
   std::string path;
   std::vector<Block> blocks;
-  size_t cached = SIZE_MAX;
-  std::vector<uint8_t> cache;
+  uint32_t index;
+  BlockCache& cache;
 
-  explicit Archive(std::string p) : f(p, std::ios::binary), path(std::move(p)) {
+  Archive(std::string p,uint32_t archiveIndex,BlockCache& owner)
+      : f(p, std::ios::binary), path(std::move(p)),index(archiveIndex),cache(owner) {
     if (!f) Fail("cannot open", path);
     uint8_t head[32];
     ReadRaw(0, head, 32);
@@ -115,27 +148,27 @@ struct Archives::Archive {
     if (!f.read(reinterpret_cast<char*>(out), std::streamsize(n))) Fail("short read", path);
   }
 
-  const std::vector<uint8_t>& BlockData(size_t i) {
-    if (cached == i) return cache;
+  std::shared_ptr<const std::vector<uint8_t>> BlockData(size_t i) {
+    if(auto retained=cache.find({index,i}))return retained;
     const Block& b = blocks[i];
     std::vector<uint8_t> comp(b.compSize);
     ReadRaw(b.compOff, comp.data(), comp.size());
-    cache.resize(b.realSize);
+    auto data=std::make_shared<std::vector<uint8_t>>(b.realSize);
     if (b.type == 3)
-      Lz4Block(comp.data(), comp.size(), cache.data(), cache.size());
+      Lz4Block(comp.data(), comp.size(), data->data(), data->size());
     else if (b.type == 2)
-      GDeflate(comp.data(), comp.size(), cache.data(), cache.size());
+      GDeflate(comp.data(), comp.size(), data->data(), data->size());
     else
       Fail("DSAR block type is neither LZ4 nor GDeflate in", path);
-    cached = i;
-    return cache;
+    cache.retain({index,i},data);
+    return data;
   }
 
   void Read(uint64_t off, uint8_t* out, size_t n) {
     if (blocks.empty()) return ReadRaw(off, out, n);
     auto it = std::upper_bound(blocks.begin(), blocks.end(), off, [](uint64_t o, const Block& b) { return o < b.realOff; });
     for (size_t i = size_t(it - blocks.begin()) - 1; n; ++i) {
-      const std::vector<uint8_t>& d = BlockData(i);
+      const auto data = BlockData(i);const auto& d=*data;
       size_t at = size_t(off - blocks[i].realOff);
       size_t take = std::min(n, d.size() - at);
       std::memcpy(out, d.data() + at, take);
@@ -149,7 +182,9 @@ struct Archives::Archive {
 // toc: u32 magic 0x34E89035, u32 size, then a DAT1 with the sorted asset ids per span (0x506D7B8A), the entries
 // (0x65BCF461: size, archive, offset, header), the spans (0xEDE8ADA9: start, count), the asset headers (0x654BDED9)
 // and the archive names (0x398ABFF0, 66 bytes each, name in the first 40).
-Archives::Archives(const std::string& gameDir) : dir_(gameDir) {
+Archives::Archives(const std::string& gameDir) : Archives(gameDir,64ull*1024*1024) {}
+Archives::Archives(const std::string& gameDir,uint64_t retainedBlockBytes)
+    : dir_(gameDir),blockCache_(std::make_unique<BlockCache>(retainedBlockBytes)) {
   toc_ = ReadFile(dir_ + "/toc");
   if (Get<uint32_t>(toc_.data()) != 0x34E89035) Fail("bad toc magic in", dir_);
   toc_.erase(toc_.begin(), toc_.begin() + 8);
@@ -170,6 +205,9 @@ Archives::Archives(const std::string& gameDir) : dir_(gameDir) {
 }
 
 Archives::~Archives() = default;
+Archives::Stats Archives::stats() const {
+  std::lock_guard lock(blockCache_->mutex);return blockCache_->state;
+}
 
 const Archives::Entry* Archives::Locate(uint64_t id, uint32_t nth) const {
   for (const auto& [start, count] : spans_) {
@@ -182,6 +220,9 @@ const Archives::Entry* Archives::Locate(uint64_t id, uint32_t nth) const {
 }
 
 std::vector<uint8_t> Archives::Read(const Entry& e) const {
+  // The archive streams and owning cache share one lock; an active decoded block
+  // stays owned until its bytes have been copied into the extraction result.
+  std::lock_guard lock(blockCache_->mutex);
   std::vector<uint8_t> out;
   if (e.header != -1) {
     const uint8_t* h = headers_ + e.header;
@@ -190,7 +231,7 @@ std::vector<uint8_t> Archives::Read(const Entry& e) const {
   size_t at = out.size();
   out.resize(at + e.size);
   auto& ar = archives_[e.archive];
-  if (!ar) ar = std::make_unique<Archive>(dir_ + "/" + archiveNames_[e.archive]);
+  if (!ar) ar = std::make_unique<Archive>(dir_ + "/" + archiveNames_[e.archive],e.archive,*blockCache_);
   ar->Read(e.offset, out.data() + at, e.size);
   return out;
 }
