@@ -14,6 +14,7 @@
 #include <string_view>
 #if defined(SDL_PLATFORM_LINUX) && __has_include(<X11/Xlib.h>)
 #include <X11/Xlib.h>
+#include <X11/Xatom.h>
 #define TSE_X11_EVENT_METADATA 1
 #endif
 
@@ -39,6 +40,56 @@ std::deque<KeyMetadata> queuedKeys;
 unsigned metadataOwners=0;
 thread_local bool pumpingNativeEvents=false;
 #ifdef TSE_X11_EVENT_METADATA
+// PropertyNotify carries the server's current time. A separate owned connection
+// and unmapped InputOnly window keep the query out of SDL's event stream.
+struct ServerClock {
+    SDL_SharedObject* library=nullptr;
+    Display* display=nullptr;
+    ::Window window=0;
+    Atom property=0;
+    decltype(&XOpenDisplay) open=nullptr;
+    decltype(&XCloseDisplay) close=nullptr;
+    decltype(&XCreateWindow) create=nullptr;
+    decltype(&XDestroyWindow) destroy=nullptr;
+    decltype(&XInternAtom) atom=nullptr;
+    decltype(&XSelectInput) select=nullptr;
+    decltype(&XChangeProperty) change=nullptr;
+    decltype(&XSync) sync=nullptr;
+    decltype(&XCheckTypedWindowEvent) event=nullptr;
+    template<class T> T function(const char* name) {
+        const auto value=SDL_LoadFunction(library,name);checked(value,"X11 clock function");
+        return reinterpret_cast<T>(value);
+    }
+    void release() {
+        if(display){if(window)destroy(display,window);close(display);}
+        if(library)SDL_UnloadObject(library);
+    }
+    ServerClock() {
+        try {
+            library=SDL_LoadObject("libX11.so.6");checked(library,"X11 clock library");
+            open=function<decltype(open)>("XOpenDisplay");close=function<decltype(close)>("XCloseDisplay");
+            create=function<decltype(create)>("XCreateWindow");destroy=function<decltype(destroy)>("XDestroyWindow");
+            atom=function<decltype(atom)>("XInternAtom");select=function<decltype(select)>("XSelectInput");
+            change=function<decltype(change)>("XChangeProperty");sync=function<decltype(sync)>("XSync");
+            event=function<decltype(event)>("XCheckTypedWindowEvent");
+            display=open(nullptr);if(!display)throw std::runtime_error("X11 clock display unavailable");
+            window=create(display,DefaultRootWindow(display),0,0,1,1,0,0,InputOnly,nullptr,0,nullptr);
+            if(!window)throw std::runtime_error("X11 clock window unavailable");
+            property=atom(display,"_TSE_SERVER_CLOCK",False);select(display,window,PropertyChangeMask);
+        }catch(...) {release();throw;}
+    }
+    ~ServerClock(){release();}
+    WindowClockSample sample() {
+        const unsigned char value=0;
+        change(display,window,property,XA_INTEGER,8,PropModeReplace,&value,1);sync(display,False);
+        XEvent message;
+        while(event(display,window,PropertyNotify,&message))
+            if(message.xproperty.atom==property && message.xproperty.state==PropertyNewValue)
+                return {WindowEventClock::X11ServerMilliseconds,uint32_t(message.xproperty.time)};
+        throw std::runtime_error("X11 server clock response unavailable");
+    }
+};
+std::unique_ptr<ServerClock> serverClock;
 thread_local std::optional<XKeyEvent> nativeKey;
 bool SDLCALL nativeEvent(void*,XEvent* event) {
     nativeKey.reset();
@@ -100,6 +151,7 @@ void installEventMetadata() {
 void releaseEventMetadata() {
     if(--metadataOwners!=0)return;
 #ifdef TSE_X11_EVENT_METADATA
+    serverClock.reset();
     if(std::string_view(SDL_GetCurrentVideoDriver())=="x11")SDL_SetX11EventHook(nullptr,nullptr);
     nativeKey.reset();
 #endif
@@ -220,6 +272,16 @@ std::vector<WindowDisplay> PlatformVideo::displays() const {
     SDL_free(ids);return result;
 }
 void PlatformVideo::pumpEvents() {mainThread();NativePump scope;SDL_PumpEvents();}
+std::optional<WindowClockSample> PlatformVideo::nativeClock() const {
+    mainThread();
+#ifdef TSE_X11_EVENT_METADATA
+    if(std::string_view(SDL_GetCurrentVideoDriver())=="x11") {
+        if(!serverClock)serverClock=std::make_unique<ServerClock>();
+        return serverClock->sample();
+    }
+#endif
+    return {};
+}
 void* PlatformVideo::defaultCursor() const {mainThread();auto* cursor=SDL_GetDefaultCursor();checked(cursor,"SDL default cursor");return cursor;}
 void PlatformVideo::setCursor(void* cursor) {mainThread();checked(SDL_SetCursor(static_cast<SDL_Cursor*>(cursor)),"SDL cursor");}
 bool PlatformVideo::cursorVisible() const {mainThread();return SDL_CursorVisible();}

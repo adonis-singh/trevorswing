@@ -28,6 +28,10 @@ enum class WindowEventKind {
     FocusGained,FocusLost,MouseEnter,MouseLeave,KeyDown,KeyUp,MouseMove,MouseDown,MouseUp,MouseWheel,Text,KeymapChanged
 };
 enum class WindowEventClock { X11ServerMilliseconds };
+struct WindowClockSample {
+    WindowEventClock clock;
+    uint32_t timestampMs; // same wrapping domain as native event timestamps
+};
 struct WindowNativeEvent {
     WindowEventClock clock;
     uint32_t timestampMs; // original native clock, wraps; not SDL ticks or a frame clock
@@ -79,6 +83,9 @@ public:
     std::vector<WindowDisplay> displays() const;
     // UI-thread device/window state refresh; retains all SDL events for the caller's queue bridge.
     void pumpEvents();
+    // Actual server timestamp, available before a window exists. UI-thread only;
+    // unsupported backends return no value, never an SDL/frame-clock substitute.
+    std::optional<WindowClockSample> nativeClock() const;
     void* defaultCursor() const; // borrowed actual SDL cursor, valid while video remains initialized
     void setCursor(void* cursor);
     bool cursorVisible() const;

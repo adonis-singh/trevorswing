@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/Xatom.h>
 #include <X11/extensions/XTest.h>
 #include <X11/keysym.h>
 #include <bit>
@@ -29,6 +30,45 @@ int main(int argc,char** argv) try {
     std::filesystem::create_directories(output);
     PlatformVideo video;
     PlatformExecutor executor;
+    // Independent requests bracket the backend's query in the actual server
+    // clock domain, including before the application has any SDL window.
+    auto* clockObserver=XOpenDisplay(nullptr);demand(clockObserver,"server clock observer");
+    const auto clockWindow=XCreateWindow(clockObserver,DefaultRootWindow(clockObserver),0,0,1,1,0,0,InputOnly,nullptr,0,nullptr);
+    const auto clockProperty=XInternAtom(clockObserver,"_TSE_CLOCK_OBSERVER",False);
+    XSelectInput(clockObserver,clockWindow,PropertyChangeMask);
+    const auto observedClock=[&] {
+        const unsigned char value=0;
+        XChangeProperty(clockObserver,clockWindow,clockProperty,XA_INTEGER,8,PropModeReplace,&value,1);
+        XSync(clockObserver,False);XEvent event;
+        demand(XCheckTypedWindowEvent(clockObserver,clockWindow,PropertyNotify,&event),"observer clock response");
+        demand(event.xproperty.atom==clockProperty&&event.xproperty.state==PropertyNewValue,"observer clock provenance");
+        return uint32_t(event.xproperty.time);
+    };
+    const auto bracketClock=[&] {
+        const auto before=observedClock();const auto actual=video.nativeClock();const auto after=observedClock();
+        demand(actual&&actual->clock==WindowEventClock::X11ServerMilliseconds,"server clock unavailable");
+        demand(uint32_t(actual->timestampMs-before)<=uint32_t(after-before),"native clock outside independent server bracket");
+        return actual->timestampMs;
+    };
+    const auto firstClock=bracketClock();
+    for(int i=0;i<24;++i){SDL_Delay(1);bracketClock();}
+    const auto lastClock=bracketClock();
+    demand(uint32_t(lastClock-firstClock)>0&&uint32_t(lastClock-firstClock)<10000,"server clock did not advance");
+    {
+        PlatformVideo second;const auto a=second.nativeClock();const auto b=video.nativeClock();
+        demand(a&&b&&uint32_t(b->timestampMs-a->timestampMs)<10000,"shared server clock owner");
+    }
+    bracketClock(); // destroying one video owner must preserve the other's clock connection
+    auto clockWorker=std::async(std::launch::async,[&] {
+        bool rejected=false;try{video.nativeClock();}catch(const std::runtime_error&){rejected=true;}
+        demand(rejected,"direct worker clock query accepted");
+        std::optional<WindowClockSample> result;executor.invoke([&]{result=video.nativeClock();});
+        demand(result&&result->clock==WindowEventClock::X11ServerMilliseconds,"marshalled server clock missing");
+    });
+    while(clockWorker.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)executor.pump(10);
+    clockWorker.get();
+    XDestroyWindow(clockObserver,clockWindow);XCloseDisplay(clockObserver);
+    std::printf("native server clock: 27 independent brackets, pre-window/shared-owner/worker contracts, elapsed%u ms PASS\n",uint32_t(lastClock-firstClock));
     demand(!video.displays().empty(),"display enumeration before native window creation");
     GraphicsDevice owner(video.instanceExtensions());
     const auto device=owner.handle();
@@ -192,6 +232,9 @@ int main(int argc,char** argv) try {
             if(!observed)SDL_Delay(1);
         }
         demand(observed&&original.time!=0,"independent native key event missing");
+        const auto currentClock=video.nativeClock();
+        demand(currentClock&&uint32_t(currentClock->timestampMs-uint32_t(original.time))<10000,
+               "current clock and original key use different domains");
         window.warpPointer(45,41);XSync(xDisplay,False);
         video.pumpEvents(); // captures the native event while leaving its SDL queue entry
         window.warpPointer(65,61);XSync(xDisplay,False);
