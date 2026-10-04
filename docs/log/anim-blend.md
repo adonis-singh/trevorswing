@@ -2702,3 +2702,33 @@ and lookup279b0; actual root/type/heap/token/name provider startup stays require
 Next confirming run: World root27f80 composition and ambient's same namespace
 preflight after real startup binding. This is component proof only: no namespace
 boot return, loaded Actor, playable locomotion or Feel promotion.
+
+
+### 23:40 — original named parent with canonical security merge
+
+Character's mergeInputSecurityDescriptor exportfc0893030 was already checked;
+new fixture-only source82463f33bb533e2fdefc9d03592ee37ca08214d5 composes it with
+createInputNamedObject. The corresponding original create_named_object→3dbe0
+parents remain unpatched in the new3000-case mode. Original owner/group/DACL
+lengths and control fields are explicit fixture inputs, not an initialized
+namespace or token output. Real descriptor allocation, copy, replacement and
+failed-allocation rollback execute through canonical object services; required
+link virtual stays controlled in this proof and World-owned at runtime.
+
+All earlier30000 creation inputs/RNG/counters remain unchanged. Shared Linux/
+alltargets+Windows PASS; changednative/portable2/2PASS2.86s, each33000 calls/
+165017 whole-state/order/result/cold/body checks0,2454/3000 composed successes,
+37224 allocator calls/35419 frees/6099 links/28 original assertions. Eleven
+source bodies intact,2337 actual existing-object returns. Old6/6PASS7.08s from
+c9ab pin retained without unchanged rerun. Finalverbose test.log and LastTest
+under data/scratch/anim-blend/input-names/82463f33b/ preserve exact counters;
+exit0. No numerical failures or production-body changes during this extension.
+
+Runtime setSecurity binding should call mergeInputSecurityDescriptor(desc,
+previous,mask,token,actualInputObjectState,actualInputObjectServices). Returned
+storage becomes the new object's descriptor only after native previous free;
+parent rollback retains that ownership order. Borrow actual currentThread,
+process+88/token+170, root/type tables, error and recursion state. Directory
+link receives the actual ops+78 identity; no synthetic link result or namespace
+root. World/ambient next confirming run remains the same startup27f80→requestf4
+preflight. Named helper published/queued; no own runtime/boot/Actor/Feel claim.

@@ -4698,3 +4698,12 @@ native/portable security2PASS17.01s,1500direct roots retaining6000inputs/49525
 whole-state/ownership/order checks0 each,23 originalbodies intact. No firstExpose,
 playable or Feel claim. Evidence docs/log/character-audio.md23:37 and
 `data/scratch/character-audio/archive-language/{shared,descriptor-shared}*.log`.
+
+
+- 2026-10-04 23:40 anim-blend: changed named-parent oracle composes actual checked
+  security merge, source82463f33b Linux/Windows+2/2PASS2.86s. Each33000 calls/
+  165017 whole-state/order checks0; 3000 intact3e210→3dbe0 chains/2454 successes,
+  all30k prior inputs retained. Eleven original bodies intact; previous6/6
+  relevant regression proof retained. World/ambient actualroot/link/startup
+  binding remains required, no playable/boot-return promotion. Evidence
+  docs/log/anim-blend.md and input-names/82463f33b/test.log.
