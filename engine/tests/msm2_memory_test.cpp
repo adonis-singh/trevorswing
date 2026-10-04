@@ -62,6 +62,7 @@ int main() {
     const auto allocate=reinterpret_cast<void*(MSABI*)(LinearHeap*,uint64_t,uint64_t,const char*)>(exe.at(0x3131670));
     const auto destroy=reinterpret_cast<void(MSABI*)(LinearHeap*)>(exe.at(0x3131960));
     const auto reserve=reinterpret_cast<void*(MSABI*)(uint64_t,uint64_t,uint32_t,const char*)>(exe.at(0x31341e0));
+    const auto decommit=reinterpret_cast<bool(MSABI*)(void*,uint64_t,uint64_t,const char*)>(exe.at(0x3134020));
     uint64_t checks=0,payloads=0;
     constexpr const char* purpose="InitAllocator";
     constexpr uint64_t reserved=0x7fc00000; // actual first2af3fa0→3131ab0 call arguments
@@ -104,9 +105,17 @@ int main() {
     Require(memory.hostError()==oldError,"successful calls discarded actual last error");++checks;
     std::memset(p,0xa5,page*2);Require(memory.Decommit(p,page,2,purpose)&&memory.Commit(p,page,2,0,purpose),"actual decommit/recommit failed");++checks;
     for(uint64_t i=0;i<page*2;++i) {Require(static_cast<uint8_t*>(p)[i]==0,"real recommit did not discard data");++checks;}
+    std::memset(p,0x31,page*2);
+    Require(decommit(p,page,0,reinterpret_cast<const char*>(1))&&memory.Commit(p,page,2,0,purpose),"original whole-reservation decommit failed");++checks;
+    for(uint64_t i=0;i<page*2;++i) {Require(static_cast<uint8_t*>(p)[i]==0,"original whole-reservation recommit not zero");++checks;}
+    std::memset(p,0x42,page*2);
+    Require(memory.Decommit(p,page,0,purpose)&&memory.Commit(p,page,2,0,purpose),"runtime whole-reservation decommit failed");++checks;
+    for(uint64_t i=0;i<page*2;++i) {Require(static_cast<uint8_t*>(p)[i]==0,"runtime whole-reservation recommit not zero");++checks;}
+    Require(!memory.FreeVirtual(static_cast<uint8_t*>(p)+page,0,0x4000),"interior whole-reservation decommit accepted");++checks;
+    const auto afterInteriorError=memory.hostError();
     memory.Release(p,page,purpose);
     bool threadClean=false;std::thread worker([&] {threadClean=!memory.hostError();Require(!memory.AllocateVirtual(nullptr,0,0x2000,4),"worker zero reservation succeeded");Require(bool(memory.hostError()),"worker actual error missing");});worker.join();
-    Require(threadClean&&memory.hostError()==oldError,"platform error leaked across threads");++checks;
+    Require(threadClean&&memory.hostError()==afterInteriorError,"platform error leaked across threads");++checks;
     Require(nativeAllocations&&nativeFrees&&nativeErrors,"original OS service paths missing");++checks;
     std::printf("MSM2 real memory:64 original/runtime InitAllocator chains/%llu field-offset-payload/error checks0, %llu actual payload bytes; nativeOS alloc%llu free%llu error%llu; base-only normalization, actual host page%llu\n",
         (unsigned long long)checks,(unsigned long long)payloads,(unsigned long long)nativeAllocations,

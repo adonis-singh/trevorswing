@@ -49,12 +49,16 @@ void* Msm2Memory::AllocateVirtual(void* address,uint64_t bytes,uint32_t type,uin
 int32_t Msm2Memory::FreeVirtual(void* address,uint64_t bytes,uint32_t type) {
     std::error_code error;
     if(type==0x4000) {
-        if(!bytes)throw std::logic_error("MSM2 whole-reservation decommit requires the owned reservation query");
-        const auto offset=uintptr_t(address)&uintptr_t(nativePage_-1);
-        if(bytes>std::numeric_limits<uint64_t>::max()-offset)error=Invalid();
-        else error=memory_.decommit(reinterpret_cast<void*>(uintptr_t(address)-offset),bytes+offset);
+        if(!bytes) {
+            const auto extent=memory_.reservationBytes(address);
+            error=extent?memory_.decommit(address,*extent):Invalid();
+        } else {
+            const auto offset=uintptr_t(address)&uintptr_t(nativePage_-1);
+            if(bytes>std::numeric_limits<uint64_t>::max()-offset)error=Invalid();
+            else error=memory_.decommit(reinterpret_cast<void*>(uintptr_t(address)-offset),bytes+offset);
+        }
     } else if(type==0x8000) {
-        if(bytes)error=Invalid();else error=memory_.release(address);
+        if(!address||bytes)error=Invalid();else error=memory_.release(address);
     } else throw std::logic_error("unported MSM2 virtual free type");
     if(error) {memoryError=error;return 0;}
     return 1;
