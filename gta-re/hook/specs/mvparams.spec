@@ -125,9 +125,11 @@ hook mv_trig 1615400
 # GetFlag(helper, &id) -> al: the network's bool output (state entry/exit params, clip events), read from the
 # output buffer [net+0x110]; the on-foot motion task (helper task+0x130) and CTaskMotionPed (task+0x160)
 hook mv_getflag 16156b0
-  callers 1906000-1920000
+  # Native drivingAAPre/Signals helper reads (16d8971/89ee,16e01aa/0a9a).
+  callers 1906000-1920000 16d8976-16d8977 16d89f3-16d89f4 16e01af-16e01b0 16e0a9f-16e0aa0
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
+  when [rcx+0x10] in nps
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -135,9 +137,11 @@ hook mv_getflag 16156b0
   max_calls_per_frame 64
 # GetFloat(helper, &id) -> xmm0: float output, -1 when absent
 hook mv_getfloat 16157e0
-  callers 1906000-1920000
+  # Native drivingAASignals 16e0aab; helper comes from the current vehicle task.
+  callers 1906000-1920000 16e0ab0-16e0ab1
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
+  when [rcx+0x10] in nps
   pre regs
   pre ret rsp 8
   pre id rdx 4

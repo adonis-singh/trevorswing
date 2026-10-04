@@ -6,7 +6,14 @@
   78340 frames), and run14 is active on immutable d52d62254 (9442 planned jobs).
   PID1949743/owner unit1652002; daily610260 waits next day. Historical notes below
   retain prior failures; no full-suite or Feel promotion.
-- Preparing one natural GTA vehicle entry/steer/exit take carrying the already merged
+- Completed `vehicle-player-inputs-1004`: natural entry/steer/brake/exit/re-entry,
+  1374 frames/6397 paired eight-task calls; non-null helper/network/exit-child snapshots
+  all readable and pointer-correct. GTA free. Held player job63 pages/12342 original
+  written words/0 lift differences; two expressions and no solver command. All native
+  NULLs and14 outside game writes retained; no pose/IK/driving/Feel promotion.
+- Next-natural exact vehicle output-query caller filter fix is pending commit; this
+  capture stays frozen, no empty solver retry.
+- Capture carries the already merged
   helper/network/exit-child snapshots. Existing player-filtered compose hooks now retain
   director owner, emitted frame-state and actual job-record bytes; the existing held
   helper permits an optional frozen-entry identity audit. No task forcing/NPC solver hold.
@@ -1398,3 +1405,36 @@ verification promotion. Native disassembly and84 native caller/sequence/frame pr
 are scratch/msm2-harness/daily-{fall-native-boundaries,dive-input-continuation}.asm
 and daily-dive-recorded-query.json. Caller ranges now distinguish actual missing
 capture edges from port failures rather than treating presence of any alias as coverage.
+
+## 2026-10-04 02:34 — Natural vehicle inputs and player-owned compose job
+
+`vehicle-player-inputs-1004` completed without forced tasks, using explicit rawN/pluginN+1
+native controller consumption. Natural Y enters, RT/left-stick steers, LT brakes, Y exits,
+then Y re-enters for the held player job. Viewed9-sheet:Trevor enters the Sultan, drives
+into the plaza wall, exits upright and re-enters. This is a diagnostic oracle capture,
+not a matched driving/Feel demo. Source plugin df466b627/loadedSHA1 and exact spec/pad
+hashes are in session.json. Captured1374 frames/417156543 recording bytes, full memory
+4401734088 bytes/0 skipped. All8 task boundaries6397 paired calls/0 incomplete; current
+AA helper/network pointers and exit child pointers have0 errors and0 non-null unreadables.
+The6402 absent ranges are exact native NULL networks(6398) and the first AD vehicle and
+its three children(4); they remain absent. Native AD network+168 is0 throughout, no repair.
+
+Existing player-filtered `ab_job` held at2089/seq2057. Recorded director owner + emitter
+root/state exactly lead to held job; frozen AA8556c10/AD853dbe0 both still own ped736e18c0.
+Original/lifted compose chain12342 written words0 differences;14 game changes outside
+original writes remain reported. Actual63 pages captured; block has2 expression commands
+and0 solver records, so no hand/foot solver coverage claim or unowned NPC solver hold.
+Data: recordings/gta/compose_job_vehicle_player_1004, owner-audit.json;
+evidence scratch/msm2-harness/vehicle-{player-audit,compose-owner-chain,compose-inventory}.json
+and vehicle-compose-check.log. Vehicle/animation owners received both captures.
+
+Native CALL bytes prove missing output-query returns16d8976/16d89f3/16e01af/16e0a9f
+(GetFlag) and16e0ab0(GetFloat). Existing mvparams hooks now include only these exact
+ranges alongside on-foot callers, plus the existing player-created nps set. The completed
+capture remains unchanged; this is next-natural input coverage, not a retake/port fix.
+Proof:vehicle-output-calls-native.asm and vehicle-output-filter-proof.json. Syntax/diff PASS.
+
+Run14 remains immutable d52d62254/all34+once. A partial2419-job checkpoint (02:25)
+retains40 failures, including newly handed-off Miles Run4336 wrong clip/rate and
+fall_rt100 graph joint/event mismatches. No changed-source rerun or final verification
+claim; original logs/results stay frozen. Daily610260 waits next day00:05.
