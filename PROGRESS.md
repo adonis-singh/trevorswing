@@ -2091,6 +2091,14 @@ edge/domain cases1,198,221 calls plus200k number/string/unit/filter calls,
 is explicit; dirty token bytes/null/alias/overflow/fatal boundaries retained.
 Actual profile discovery/container/DDL assignment/resource startup still required;
 no actual Game actor or wind/audio producer claim. scratch/lead/game-loop/settings-input.
+2026-10-04 04:17 lead: native Scene zero/default +typed integer settings
+assignment3a4d48d22 Linux/WindowsPASS; native/portable2/2PASS. Each100k Scene
+calls and300k assignments,combined6,383,175 reader/destination/error checks0;
+2462 real division faults/82090 aliased destinations retained. Actual profiles/
+DDL selectors/other assignment kinds and actor resource/component producer remain
+required; no Game actor/wind/audio/Feel claim. Wallrun interpreterb858e2fba
+Linux/Windows+fixture/host2/2PASS; shared snapshot now uses installed provider.
+
 2026-10-04 04:00 anim-blend: live GraphSwingAnim frame events now use native commands/executor, replacing manual selection. Actual clip payload pointer/table index/hash/group maps authored fields; class/handle checked on living graph. Original-wrapper12288 queries/11312 whole32B outputs0,8652 known descriptors0,2660 outside typed reader retained raw; mismatched hashes/groups reject. Actual Peter/Miles6lifetimes/36 authored outputs retain fields and raw class/handle/time. Shared5284c5f26 Linux/Windows+11 executed CTests PASS; wallrun118/0 after exact published fixture with installed interpreter (CTest snapshot missing ignored venv retained). Actor dispatch/initial native workspace/retained replay gaps remain; no whole-graph or Feel claim. command-events/bridge; docs/log/anim-blend.md.
 
 2026-10-04 04:13 — physics-runtime: shared10b6e8eec native contact record updater

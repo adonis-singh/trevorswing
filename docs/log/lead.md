@@ -1235,3 +1235,30 @@ merely its zero-storage constructor: SettingsInit calls native reset2ff7460,
 which jumps2ff7500. No shipped capacity or synthetic Game identity installed.
 Evidence data/scratch/lead/game-loop/settings-bootstrap/{revision.txt,
 headcheck.log,checks.log}; published Testing/Temporary/LastTest.log has counts.
+
+2026-10-04 04:17 — Native Scene defaults and typed integer assignment
+
+3a4d48d22 shared Linux/WindowsPASS; settings_input_oracle and
+settings_input_portable2/2PASS. Original Scene zeroctor2ff7490 and registered
+default callback2ff7460 ->2ff7500 compared100k calls; ActorMax default16384,
+not the authored110K override. Full70-byte constructor and retained default
+padding preserved.314f240 assignment covers eight integer widths/signs,
+float/double conversion from signed64, zero-only bitfields and unsupported types.
+Each native/portable path300k assignments/6,383,175 combined whole-reader,
+destination,return and error checks0, including124756 fatal paths,2462 actual
+DIV/IDIV faults,27002 null targets and82090 alias destinations. Byte/word min/-1
+division widens32bits; DWORD/QWORD overflow requires an explicit fault service.
+Float NaN/order,DAZ/FTZ and conversions use shared simd.h; exception flags are not
+part of the portable SIMD contract. Profiles/selector/statement/other assignment
+kinds, actual registry/allocator/resource/component startup still required.
+Game still has no native actor identity or wind/audio producer.
+Evidence data/scratch/lead/game-loop/settings-assignment/{revision.txt,
+headcheck.log,checks.log}; authoritative counts in published LastTest.log.
+
+b858e2fba fixes wallrun fixture interpreter: shared source snapshots omit the
+ignored volumes/.venv. CMake resolves the existing installed interpreter through
+the common git repository, permits a configured interpreter and keeps the same
+fixture writer. PATH Python failed importing contourpy; installed provider
+generated all three fixtures. Shared Linux/WindowsPASS, wallrun_box_ledge +
+wallrun_host2/2PASS. No interpreter/package installation or fixture encoder copy.
+Evidence data/scratch/lead/wallrun-fixture/shared; not a traversal Feel claim.
