@@ -77,6 +77,59 @@ FollowController ctrl_of(const ts::Call& c, bool post) {
   return k;
 }
 
+// The tuning keeps authored bytes; native heap addresses are recording-local. Match them through the
+// recorded selector roles (cam_sel/mv_sel and ms_b's holder), never through numerical output or a heap delta.
+std::unique_ptr<msm2host::CameraTuning> session_tuning(const msm2host::CameraTuning& source,
+                                                     const ts::Recording& rec) {
+  auto t = std::make_unique<msm2host::CameraTuning>(source);
+  std::map<uint64_t, uint64_t> addresses;
+  auto match = [&](uint64_t from, uint64_t to) {
+    if (!from || !to) {
+      if (from != to) throw std::runtime_error("camera tuning: selector role presence changed");
+      return;
+    }
+    auto [it, inserted] = addresses.emplace(from, to);
+    if (!inserted && it->second != to)
+      throw std::runtime_error("camera tuning: selector role address changed within this session");
+  };
+  for (auto& c : camtest::calls_if(rec, "cam_sel")) {
+    const auto& r = c.pre_regs();
+    const auto refs = c.pre_dump("refs");
+    auto ref = [&](size_t off) { return ts::at<uint64_t>(refs, off - 0x140); };
+    const uint64_t roles[] = {ref(0x140), ref(0x160), ref(0x260), r.r15, r.r12, r.r14, r.r13, r.rbx};
+    for (size_t i = 0; i < std::size(roles); ++i) match(source.asset_addr[i], roles[i]);
+  }
+  for (auto& c : camtest::calls_if(rec, "mv_sel")) {
+    const auto refs = c.pre_dump("refs");
+    constexpr size_t offsets[] = {0x280, 0x2a0, 0x2e0, 0x320, 0x340, 0x360, 0x380};
+    for (size_t i = 0; i < std::size(offsets); ++i)
+      match(source.stick_addr[i], ts::at<uint64_t>(refs, offsets[i] - 0x280));
+  }
+  for (auto& c : camtest::calls_if(rec, "ms_b")) {
+    const auto holder = c.pre_dump("h");
+    for (size_t i = 0; i < source.n_configs; ++i) {
+      if (source.config_addr[i] == msm2host::CameraTuning::kDefaultConfig) continue;
+      for (size_t o = 0; o < std::size(source.holder); ++o)
+        if (source.holder[o] == source.config_addr[i])
+          match(source.config_addr[i], ts::at<uint64_t>(holder, o * 8));
+    }
+  }
+  auto move = [&](uint64_t& a) {
+    if (auto it = addresses.find(a); it != addresses.end()) a = it->second;
+  };
+  for (auto& a : t->asset_addr) move(a);
+  for (auto& a : t->stick_addr) move(a);
+  for (auto& a : t->holder) move(a);
+  for (uint32_t i = 0; i < t->n_configs; ++i) move(t->config_addr[i]);
+  move(t->ctrl.cfg);
+  move(t->mv.src_cfg);
+  size_t moved = 0;
+  for (auto [from, to] : addresses) moved += from != to;
+  std::printf("  selector identities: %zu native addresses, %zu relocated; tuning bytes retained\n",
+              addresses.size(), moved);
+  return t;
+}
+
 // GTA pass: a recorded controller pre-state keeps the GTA world's engine handles, which its calls look up.
 void keep_handles(FollowController& pre, const FollowController& host) {
   pre.m1_h = host.m1_h;
@@ -467,7 +520,7 @@ int main(int argc, char** argv) {
   const uint64_t free_from = run_free ? std::strtoull(argv[5], nullptr, 10) : UINT64_MAX;
   ts::set_game_mxcsr();
   std::string curves = std::string(argv[1]) + "/../msm2/configs/configs/followcamerastickconfig";
-  const auto tun = std::make_unique<msm2host::CameraTuning>(msm2host::loadCameraTuning(argv[3]));
+  const auto source_tun = std::make_unique<msm2host::CameraTuning>(msm2host::loadCameraTuning(argv[3]));
   const char* names[] = {"ctrl",  "out_fov", "a_mv",   "a_cam",  "a_fov",         "b_mv",  "b_cam", "b_fov",
                          "b_mods", "b_coll", "camq", "follow_active", "apply", "target", "stick", "fx", "upcheck", "pivot"};
   constexpr size_t N = std::size(names);
@@ -487,6 +540,7 @@ int main(int argc, char** argv) {
     for (int pass = 0; pass < 2; pass++) {
     const bool gta = pass == 1;
     std::printf("  -- %s\n", gta ? "GTA world (states it does not host: recorded world, not counted)" : "recorded world");
+    auto tun = gta ? session_tuning(*source_tun, rec) : std::make_unique<msm2host::CameraTuning>(*source_tun);
     camtest::MoverInputs in(rec, curves);
     RecordedWorld w(rec, ci, in);
     if (gta) w.tun = tun.get();
