@@ -50,6 +50,9 @@ uint64_t createInputAdminToken(uint32_t primary,uint32_t impersonation,uint32_t 
 void initializeInputUserSid(InputTokenState&,InputTokenServices&);
 // Installed688f0/682a0 and3e530→3dbe0/68b20; bind these exact providers in InputTokenServices.
 int32_t validInputSecurityDescriptor(uint64_t descriptor,uint32_t bytes);
+//3dbe0 returns a newly owned descriptor; the caller retains previous ownership.
+uint64_t mergeInputSecurityDescriptor(uint64_t descriptor,uint64_t previous,uint32_t information,uint64_t token,
+                                     InputObjectState&,InputObjectServices&);
 int32_t setInputSecurityDefaults(uint64_t object,uint64_t descriptor,uint32_t information,uint64_t token,
                                  InputObjectState&,InputObjectServices&);
 // Token ops+90/+a0:68290 returns the real intrusive head;68370 frees token payload only.

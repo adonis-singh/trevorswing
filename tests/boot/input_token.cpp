@@ -182,9 +182,11 @@ int main(int argc,char** argv)try{
         };
         const auto nativeValid=reinterpret_cast<int32_t(*)(uint64_t,uint32_t)>(image.memory+image.symbol("sd_is_valid"));
         const auto nativeSet=reinterpret_cast<int32_t(*)(uint64_t,uint64_t,uint32_t,uint64_t)>(image.memory+image.symbol("set_sd_defaults_from_token"));
+        const auto nativeMerge=reinterpret_cast<uint64_t(*)(uint64_t,uint64_t,uint32_t,uint64_t)>(image.memory+image.symbol("set_sd_from_token_internal"));
         const auto nativeKernelList=reinterpret_cast<uint64_t(*)(uint64_t)>(image.memory+image.symbol("token_get_kernel_obj_list"));
         const auto nativeSession=reinterpret_cast<uint32_t(*)(uint64_t)>(image.memory+image.symbol("token_get_session_id"));
-        std::signal(SIGSEGV,fault);std::mt19937_64 rng(0x688f03e530);uint64_t checks=0,bad=0,positives=0,zero=0,invalid=0,overflow=0,files=0;
+        std::signal(SIGSEGV,fault);std::mt19937_64 rng(0x688f03e530);uint64_t checks=0,bad=0,positives=0,zero=0,invalid=0,overflow=0,files=0,direct=0;
+        bool mergeOnly=false;
         auto check=[&](bool value,const char* what){++checks;if(!value){++bad;if(bad<8)std::fprintf(stderr,"security trial%u mode%u %s\n",trial,mode,what);}};
         auto acl=[&](uint64_t p,uint32_t seed){
             const auto count=seed%5;write(p,0,uint8_t(2+seed%4));write(p,4,uint16_t(count));uint32_t bytes=8;auto entry=p+8;
@@ -244,8 +246,12 @@ int main(int argc,char** argv)try{
                             if(trial%211==0){if(original)destroy(at(0x1000));else destroyInputToken(at(0x1000),base()+0xb6ae0,services.objects);}
                             else result=original?nativeValid(at(0xd000),bytes):validInputSecurityDescriptor(at(0xd000),bytes);
                         }
-                        else if(mode==1)result=original?nativeSet(at(0x1000),at(0xd000),information,token):
-                            setInputSecurityDefaults(at(0x1000),at(0xd000),information,token,s.objects,services.objects);
+                        else if(mode==1){
+                            if(mergeOnly)result=original?nativeMerge(at(0xd000),read<uint64_t>(at(0x1000),0x28),information,token):
+                                mergeInputSecurityDescriptor(at(0xd000),read<uint64_t>(at(0x1000),0x28),information,token,s.objects,services.objects);
+                            else result=original?nativeSet(at(0x1000),at(0xd000),information,token):
+                                setInputSecurityDefaults(at(0x1000),at(0xd000),information,token,s.objects,services.objects);
+                        }
                         else if(mode==2)result=original?label(at(0x1000),at(0x400)):assignInputTokenLabel(at(0x1000),at(0x400),s,services);
                         else{
                             if(original)init();else initializeInputUserSid(s,services);
@@ -268,6 +274,14 @@ int main(int argc,char** argv)try{
             check(nativeKernelList(query)==inputTokenKernelObjectList(query),"kernel getter");
             check(nativeSession(at(0x1000))==inputTokenSessionId(at(0x1000)),"session getter");
             positives+=result!=0;zero+=result==0;invalid+=mode==0&&result==0;overflow+=expectedGlobals.error==0xc0000077;
+            if(mode==1&&!bad){
+                mergeOnly=true;arena=initial;restore(g);
+                const auto native=run(true);const auto nativeMemory=arena;const auto nativeGlobals=globals();const auto nativeEvents=events;const auto nativeEscape=escaped;
+                arena=initial;restore(g);const auto actual=run(false);
+                check(native==actual,"direct descriptor ownership return");check(nativeEscape==escaped,"direct descriptor fault");
+                check(arena==nativeMemory,"direct descriptor whole arena");check(globals()==nativeGlobals,"direct descriptor globals");
+                check(events==nativeEvents,"direct descriptor service state/order");++direct;mergeOnly=false;
+            }
             if(bad){
                 for(size_t k=0;k<std::min(events.size(),expectedEvents.size());++k)if(!(events[k]==expectedEvents[k])){
                     std::fprintf(stderr,"first event%zu native%u port%u\n",k,expectedEvents[k].kind,events[k].kind);break;}
@@ -277,6 +291,8 @@ int main(int argc,char** argv)try{
         }
         for(unsigned k=0;k<roots.size();++k)check(std::memcmp(image.memory+image.symbol(roots[k].first),bodies[k].data(),bodies[k].size())==0,"original body");
         check(positives>3000&&zero>500&&invalid>500&&overflow>0&&files>5,"coverage");
+        check(direct==1500,"direct descriptor merge coverage");
+        std::printf("descriptor direct %llu roots retain prior6000 inputs; return/ownership/whole-state/order compared\n",(unsigned long long)direct);
         std::printf("security %u cases/%llu whole-state/order checks/%llu mismatches; %llu positive/%llu zero/%llu invalid/%llu overflow/%llu actual files; %zu original bodies intact\n",
             trial,(unsigned long long)checks,(unsigned long long)bad,(unsigned long long)positives,(unsigned long long)zero,
             (unsigned long long)invalid,(unsigned long long)overflow,(unsigned long long)files,roots.size());return bad?1:0;

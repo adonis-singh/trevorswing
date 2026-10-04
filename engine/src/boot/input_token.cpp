@@ -215,6 +215,10 @@ uint64_t mergeDescriptor(uint64_t input,uint64_t old,uint32_t information,uint64
     call(services.free,temporary);return result;
 }
 }
+uint64_t mergeInputSecurityDescriptor(uint64_t descriptor,uint64_t previous,uint32_t information,uint64_t token,
+                                     InputObjectState& state,InputObjectServices& services){
+    return mergeDescriptor(descriptor,previous,information,token,state,services);
+}
 int32_t validInputSecurityDescriptor(uint64_t p,uint32_t bytes){
     if(bytes<=0x13)return 0;
     const auto owner=read<uint32_t>(p,4);if(owner>0x403)return 0;
