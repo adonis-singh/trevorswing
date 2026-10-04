@@ -277,7 +277,9 @@ public:
           zip_(zipPath, rng_, tracker(), trackerHost_, momentumCfg(), zipCamera_, anim),
           wings_(wingsPath),
           camTun_(std::make_unique<CameraTuning>(loadCameraTuning(cameraPath))),
-          camWorld_(*camTun_, 0x140000000, camSweeps_),
+          camWorld_(*camTun_, 0x140000000, camSweeps_, [](const answers::CameraCollision& answer) {
+              answers::put(answers::Kind::CameraCollision, &answer, sizeof answer);
+          }),
           camera_(GtaCameraWorld::start(*camTun_)),
           ledges_(loadLedgeWorld(ledgePath, ledgeFile_)),
           perch_(perchPath, *ledges_),

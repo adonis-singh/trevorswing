@@ -45,8 +45,9 @@ void saveCameraTuning(const CameraTuning& t, const std::string& path) {
     if (!f.write(reinterpret_cast<const char*>(&t), sizeof t)) throw std::runtime_error("cannot write " + path);
 }
 
-GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQueries& world)
-    : t_(t), defaultCfg_(image + t.default_rva), query_(t.line, world) {
+GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQueries& world,
+                               WorldCollisionQuery::Observer observer)
+    : t_(t), defaultCfg_(image + t.default_rva), query_(t.line, world, observer) {
     m6Cfg_ = &config(t.holder[(0xc80 - 0xb00) / 8]);
     upChecks_.world = &world;
     upChecks_.hero = &h_;

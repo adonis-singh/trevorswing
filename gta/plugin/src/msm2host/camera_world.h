@@ -221,7 +221,8 @@ private:
 class GtaCameraWorld final : public CameraWorld, private cam::CameraConfigs {
 public:
     // image: the game image base default_cfg is relative to (the recording's in tests; any fixed value on the host).
-    GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQueries& world);
+    GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQueries& world,
+                   WorldCollisionQuery::Observer observer = nullptr);
     const cam::CamBlockConfig& config(uint64_t addr) const override;
 
     // The hero values of this frame and the camera they drive; before the frame's first camera call.

@@ -82,14 +82,18 @@ public:
 // points g.pos.cg.query at it.
 class WorldCollisionQuery final : public cam::CollisionQuery {
 public:
-    WorldCollisionQuery(const cam::CollisionLineCfg& cfg, cam::CollisionSweeps& sweeps) : cfg_(cfg), sweeps_(sweeps) {}
+    using Observer = void (*)(const answers::CameraCollision&);
+    WorldCollisionQuery(const cam::CollisionLineCfg& cfg, cam::CollisionSweeps& sweeps, Observer observer = nullptr)
+        : cfg_(cfg), sweeps_(sweeps), observer_(observer) {}
     const cam::CollisionLine& query(const msm2::Vec3& from, const msm2::Vec3& dir, float margin, float min_dist,
                                     float& d_target, float& d_limit) override {
         cam::CameraCollision_Query(line_, cfg_, game_, from, dir, margin, min_dist, d_target, d_limit, sweeps_);
-        const answers::CameraCollision answer{from, dir, margin, min_dist, cfg_.r_target, cfg_.r_limit,
-                                               d_target, d_limit, uint32_t(cfg_.enabled), uint32_t(game_.platform),
-                                               game_.offset, line_};
-        answers::put(answers::Kind::CameraCollision, &answer, sizeof answer);
+        if (observer_) {
+            const answers::CameraCollision answer{from, dir, margin, min_dist, cfg_.r_target, cfg_.r_limit,
+                                                   d_target, d_limit, uint32_t(cfg_.enabled), uint32_t(game_.platform),
+                                                   game_.offset, line_};
+            observer_(answer);
+        }
         return line_;
     }
     void enable(bool on) { cfg_.enabled = on; }
@@ -99,6 +103,7 @@ private:
     cam::CollisionLineCfg cfg_;
     cam::CollisionQueryGame game_;
     cam::CollisionSweeps& sweeps_;
+    Observer observer_;
     cam::CollisionLine line_{};
 };
 
