@@ -27,6 +27,7 @@
 #include "msm2/state.h"
 #include "msm2/tracker.h"
 #include "msm2/zip.h"
+#include "msm2/zip_manager.h"
 #include "msm2/zip_ledge_crest.h"
 #include "msm2/zip_near_ledge.h"
 #include "msm2/zip_perch.h"
@@ -333,6 +334,8 @@ public:
     const msm2::zip::ZipEntry* entry() const;
     // 0x1161fd0: the re-zip count (manager +0x50 + +0x4c + +0x48), read by the air states' motion.
     uint32_t speedStacks() const;
+    // The same live manager consumed by native traversal-DodgeOnEnter's 0x11620e0 boundary.
+    msm2::zip::WebZipManager& manager();
     // SwingAnim::heroGraph() of the constructor's anim.
     msm2::animgraph::Graph& heroGraph();
 

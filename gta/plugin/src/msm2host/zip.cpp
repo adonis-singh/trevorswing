@@ -855,6 +855,7 @@ const z::WebZipProc& HostZip::processor() const { return m_->p; }
 Vec3 HostZip::facingRates() const { return m_->rates; }
 const z::ZipEntry* HostZip::entry() const { return m_->entry.valid ? &m_->entry : nullptr; }
 uint32_t HostZip::speedStacks() const { return m_->mgr.c50 + m_->mgr.c4c + m_->mgr.c48; }
+z::WebZipManager& HostZip::manager() { return m_->mgr; }
 
 msm2::animgraph::Graph& HostZip::heroGraph() { return m_->anim->heroGraph(); }
 

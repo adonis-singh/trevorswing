@@ -343,7 +343,7 @@ int main(int argc, char** argv) {
   ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
   const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
   uint64_t nattach = 0, nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0,
-           rc_records = 0, nplatform = 0, graphInputs = 0, entryGraphs = 0, legacyEntryGraphs = 0;
+           rc_records = 0, nplatform = 0, graphInputs = 0, entryGraphs = 0, legacyEntryGraphs = 0, dodgeEntries = 0;
   Unmodelled um;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, q, st, zp, tg);
@@ -358,7 +358,7 @@ int main(int argc, char** argv) {
                                          "zip_lc_handle", "zip_mgr_isa", "zip_mgr_state", "zip_mgr_update",
                                          "zip_motion", "zip_p_enter", "zip_pbatch", "zip_plat_pt", "zip_plat_yaw", "zip_probes", "zip_setup", "zip_sling_check", "zip_sling_enter",
                                          "zip_target_query", "zip_td_point", "zip_tm_down", "zip_tm_press",
-                                         "zip_tm_webzip", "zip_volh", "zip_anim_restart"};
+                                         "zip_tm_webzip", "zip_volh", "zip_anim_restart", "state_enter"};
     // The union can name the same graph setter differently in each spec; discover aliases by RVA.
     {
       auto defs = ts::Recording::load(dir, {"hook definitions only"});
@@ -481,6 +481,18 @@ int main(int argc, char** argv) {
       }
     }
     for (const auto& c : graphWrites) ev.push_back({13, &c});
+    // TraversalDodgeLocal 0x1388420 calls base State::OnEnter via JumpLocal, then native ManagerDodge.
+    // Exact captured driver vtable and actor distinguish it from the processor entry and NPC state entries.
+    // There are no zip-manager reads between this base entry and the original 0x11620e0 call.
+    std::vector<ts::Call> dodgeEnters;
+    if (rec.hook_by_name("state_enter")) {
+      std::set<uint64_t> heroActors;
+      for (const auto& c : d_enters) heroActors.insert(ts::at<uint64_t>(c.pre_dump("drv"), 0x10));
+      for (const auto& c : rec.calls("state_enter"))
+        if (ts::at<uint64_t>(c.pre_dump("vt"), 0) == rec.image_base + 0x5463180 &&
+            heroActors.contains(ts::at<uint64_t>(c.pre_dump("actor"), 0))) dodgeEnters.push_back(c);
+      for (const auto& c : dodgeEnters) ev.push_back({14, &c});
+    }
     std::sort(ev.begin(), ev.end(),
               [&](auto& x, auto& y) { return zt::idx(rec, x.second->pre) < zt::idx(rec, y.second->pre); });
 
@@ -537,6 +549,10 @@ int main(int argc, char** argv) {
       const ts::Call& c = *cp;
       w.frame = host.frame = c.frame;
       switch (kind) {
+        case 14:
+          ManagerDodge(z.manager());
+          ++dodgeEntries;
+          break;
         case 13: {  // Graph inputs written by preceding states, not the zip processor under test.
           const auto& r = c.pre_regs();
           if (c.hook->rva == 0x28cebc0) anim.heroGraph().SetVar(uint32_t(r.rdx), r.xmm_f(2));
@@ -937,6 +953,7 @@ int main(int argc, char** argv) {
   std::printf("camera re-aims %llu, camera exits %llu, stick locks %llu\n", (unsigned long long)RecCamera::reaims,
               (unsigned long long)RecCamera::exits, (unsigned long long)RecHost::nlocks);
   std::printf("recorded predecessor graph writes %llu\n", (unsigned long long)graphInputs);
+  std::printf("captured traversal dodge driver entries %llu\n", (unsigned long long)dodgeEntries);
   std::printf("entry graph snapshots %llu, legacy entries without snapshots %llu (mismatches retained)\n",
               (unsigned long long)entryGraphs, (unsigned long long)legacyEntryGraphs);
   std::printf("vf129 calls %llu (perch records %llu, slings %llu, perch zip points %llu); slings started from the "
