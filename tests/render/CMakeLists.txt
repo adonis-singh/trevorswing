@@ -67,6 +67,34 @@ target_compile_options(msm2_fur_test PRIVATE -Wno-missing-field-initializers)
 target_link_libraries(msm2_fur_test PRIVATE tse_render msm2programs)
 add_test(NAME msm2_fur_test COMMAND msm2_fur_test)
 
+add_executable(msm2_geometry_test msm2_geometry_test.cpp)
+foreach(reference 0 1)
+  if(reference)
+    set(geometry_name msm2_geometry_reference)
+  else()
+    set(geometry_name msm2_geometry_test)
+  endif()
+  add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${geometry_name}.vert.inc
+    COMMAND ${GLSLC} --target-env=vulkan1.3 -O -DREFERENCE=${reference} -mfmt=num
+            -o ${CMAKE_CURRENT_BINARY_DIR}/${geometry_name}.vert.inc
+            ${CMAKE_CURRENT_SOURCE_DIR}/msm2_geometry_test.vert
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/msm2_geometry_test.vert)
+  target_sources(msm2_geometry_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/${geometry_name}.vert.inc)
+endforeach()
+add_custom_command(
+  OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/msm2_geometry_test.frag.inc
+  COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num
+          -o ${CMAKE_CURRENT_BINARY_DIR}/msm2_geometry_test.frag.inc
+          ${CMAKE_CURRENT_SOURCE_DIR}/msm2_geometry_test.frag
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/msm2_geometry_test.frag)
+target_sources(msm2_geometry_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/msm2_geometry_test.frag.inc)
+target_include_directories(msm2_geometry_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render ${CMAKE_CURRENT_BINARY_DIR})
+target_include_directories(msm2_geometry_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)
+target_compile_options(msm2_geometry_test PRIVATE -Wno-missing-field-initializers)
+target_link_libraries(msm2_geometry_test PRIVATE tse_render msm2programs)
+add_test(NAME msm2_geometry_test COMMAND msm2_geometry_test)
+
 add_executable(msm2_shadow_oracle msm2_shadow_oracle.cpp ${CMAKE_SOURCE_DIR}/tests/math/pe.cpp)
 target_include_directories(msm2_shadow_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
 target_link_libraries(msm2_shadow_oracle PRIVATE tse_render)

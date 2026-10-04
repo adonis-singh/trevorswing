@@ -637,7 +637,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       throw std::invalid_argument("retained depth/stencil attachment view missing");
     if(d->stencilReference&&(*d->stencilReference>255||!depth||depth->format!=VK_FORMAT_D32_SFLOAT_S8_UINT||!depth->attachmentView))
       throw std::invalid_argument("draw stencil requires an8-bit retained stencil attachment");
-    if(!d->vs || d->vs->empty() || (d->fs&&d->fs->empty()) || !d->width || !d->height)
+    if(!d->vs || d->vs->empty() || (d->fs&&d->fs->empty()) || (d->gs&&d->gs->empty()) || !d->width || !d->height)
       throw std::invalid_argument("draw program/dimensions missing");
     const size_t colours=d->resident?d->resident->colour.size():d->targets.size();
     if(!d->fs&&colours)throw std::invalid_argument("a draw without a fragment stage must be depth-only");
@@ -719,7 +719,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     key.push_back(depth?uint32_t(depth->format):uint32_t(VK_FORMAT_D32_SFLOAT));
     key.push_back(bool(d->stencilReference));if(d->stencilReference)key.push_back(*d->stencilReference);
     if(d->depthBias)for(float factor:*d->depthBias)key.push_back(std::bit_cast<uint32_t>(factor));
-    programKey(*d->vs);key.push_back(bool(d->fs));if(d->fs)programKey(*d->fs);
+    programKey(*d->vs);key.push_back(bool(d->gs));if(d->gs)programKey(*d->gs);
+    key.push_back(bool(d->fs));if(d->fs)programKey(*d->fs);
   } else programKey(*cs);
   auto [cached, fresh] = pipelines_.try_emplace(std::move(key));
   if (fresh) {
@@ -952,13 +953,16 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       vkCmdCopyImageToBuffer(cb, storageImages[k], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.back(), 1, &region);
     }
   } else {
-    if (fresh) {
-      modules.push_back(module(*d->vs));
-      if(d->fs)modules.push_back(module(*d->fs));
-    }
-    const VkPipelineShaderStageCreateInfo stages[2] = {
-        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, fresh ? modules[0] : VK_NULL_HANDLE, "main", nullptr},
-        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fresh&&d->fs ? modules[1] : VK_NULL_HANDLE, "main", nullptr}};
+    std::vector<VkPipelineShaderStageCreateInfo> stages;
+    auto stage = [&](VkShaderStageFlagBits kind, const std::vector<uint32_t>* code) {
+      if (!code) return;
+      VkShaderModule handle=VK_NULL_HANDLE;
+      if (fresh) {handle=module(*code);modules.push_back(handle);}
+      stages.push_back({VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,nullptr,0,kind,handle,"main",nullptr});
+    };
+    stage(VK_SHADER_STAGE_VERTEX_BIT,d->vs);
+    stage(VK_SHADER_STAGE_GEOMETRY_BIT,d->gs);
+    stage(VK_SHADER_STAGE_FRAGMENT_BIT,d->fs);
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -1004,8 +1008,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     const bool stencil=rci.depthAttachmentFormat==VK_FORMAT_D32_SFLOAT_S8_UINT;
     if(stencil)rci.stencilAttachmentFormat=rci.depthAttachmentFormat;
     VkGraphicsPipelineCreateInfo gpci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rci};
-    gpci.stageCount = d->fs?2:1;
-    gpci.pStages = stages;
+    gpci.stageCount = uint32_t(stages.size());
+    gpci.pStages = stages.data();
     gpci.pVertexInputState = &vi;
     gpci.pInputAssemblyState = &ia;
     gpci.pViewportState = &vp;

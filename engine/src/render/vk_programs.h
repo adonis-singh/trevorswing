@@ -150,6 +150,7 @@ class Programs {
     VkCullModeFlags cull = VK_CULL_MODE_NONE;
     VkFrontFace frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; // framebuffer winding, after viewport transform
     std::optional<uint32_t> stencilReference; // native fur depth12: KEEP operations, EQUAL, read/write masks255
+    const std::vector<uint32_t>* gs = nullptr; // actual optional geometry program, before the fragment stage
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs
