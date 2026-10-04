@@ -406,6 +406,7 @@ uint8_t* contextLifeGlobals;
 alignas(64) std::array<uint8_t,16*0xf8+16*8+64> contextLifeMemory;
 alignas(64) std::array<uint8_t,512> contextLifeThread;
 unsigned contextLifeMutation,contextLifeBegins;
+bool contextLifeAlreadyInitialized;
 void ContextLifeLog(unsigned kind,void* pointer=nullptr,uint64_t first=0,uint64_t second=0,
                     uint32_t flags=0,const char* name="") {
     ContextLifeCall call{kind,pointer,first,second,flags,name,{}};
@@ -429,7 +430,7 @@ struct ContextLifeServices final : ContextLifecycleEnv {
     int32_t ThreadEpoch() override {return Read<int32_t>(contextLifeThread.data()+0x160);}
     void BeginStatic(int32_t& guard) override {
         ContextLifeLog(2,&guard,0,0,0);++contextLifeBegins;
-        guard=contextLifeMutation==6?13:-1;
+        guard=contextLifeAlreadyInitialized?13:-1;
     }
     void EndStatic(int32_t& guard) override {ContextLifeLog(3,&guard);guard=7;}
     void RegisterDestructor(void* callback) override {ContextLifeLog(4,callback);}
@@ -2752,7 +2753,7 @@ int main() {
         Write(contextLifeThread.data()+0x160,staticGuards[(c/7)%std::size(staticGuards)]);
         void* provided=c%5==0?contextForeign.data()+32:nullptr;
         void* const* argument=c%11==0?&contextLifecycle.fallback:&provided;
-        const bool initialize=(c&1)==0;contextLifeMutation=(c/2)%10;
+        const bool initialize=(c&1)==0;contextLifeMutation=(c/2)%10;contextLifeAlreadyInitialized=c%7==0;
         std::memcpy(contextLifeSaved.data(),contextLifeGlobals,contextLifeSaved.size());
         std::memcpy(contextConfigSaved.data(),contextLifeConfig,contextConfigSaved.size());
         const auto memorySaved=contextLifeMemory;contextForeignSaved=contextForeign;
@@ -2787,7 +2788,7 @@ int main() {
         for(const auto& call:expectedCalls) {contextConstructs+=call.kind==5;contextFallbackConfigurations+=call.kind==6;contextOwnedReleases+=call.kind==8;}
     }
     exe.ref<uint32_t>(0xc349cf0)=oldTlsIndex;
-    if(!contextConstructs || !contextStaticBegins || !contextFallbackConfigurations || !contextOwnedReleases) {
+    if(!contextConstructs || contextStaticBegins<=contextConstructs || !contextFallbackConfigurations || !contextOwnedReleases) {
         std::puts("FAIL context lifecycle coverage");return 1;
     }
     std::printf("settings context lifecycle original: %llu initializes/%llu destroys/%llu DIV faults/%llu static begins/%llu constructors/%llu fallback configurations/%llu owned releases/%llu argument aliases;whole globals+entries+TLS+heap+guards+ordered platform calls0\n",
