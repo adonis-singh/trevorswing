@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE settings.cpp assign.cpp select.cpp heap.cpp arena.cpp asset_settings.cpp allocator_settings.cpp pool.cpp)
+target_sources(msm2port PRIVATE settings.cpp assign.cpp select.cpp heap.cpp arena.cpp asset_settings.cpp allocator_settings.cpp pool.cpp scratch.cpp)

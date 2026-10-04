@@ -308,3 +308,14 @@ target_include_directories(actor_resource_lifecycle_portable PRIVATE ${PROJECT_S
 target_compile_definitions(actor_resource_lifecycle_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(actor_resource_lifecycle_portable PRIVATE msm2port)
 add_test(NAME actor_resource_lifecycle_portable COMMAND actor_resource_lifecycle_portable)
+
+add_executable(scratch_oracle scratch_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(scratch_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(scratch_oracle PRIVATE msm2port)
+add_test(NAME scratch_oracle COMMAND scratch_oracle)
+add_executable(scratch_portable scratch_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/settings/scratch.cpp ${PROJECT_SOURCE_DIR}/port/settings/heap.cpp)
+target_include_directories(scratch_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(scratch_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(scratch_portable PRIVATE msm2port)
+add_test(NAME scratch_portable COMMAND scratch_portable)
