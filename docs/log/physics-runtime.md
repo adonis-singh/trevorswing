@@ -824,3 +824,26 @@ resources and output aliasing. 97f9f0 native8ins reads object558 nullable child/
 child188bit0, with direct aliased/null child cases. Both truly absent roots are
 ported as26/27; native+portable syntaxPASS, shared comparison pending. Full710
 reaction still required, no runtime/Game/Feel promotion.
+
+
+### 2026-10-04 04:28 — severity outputs and reaction source ordering
+
+Published148d4d12600a16fc02693a3ffe6756b83f0ee506 passes all6 physics tests.
+Native and portable each840000 entries/18020966 service calls/25200000 whole
+CPU-stack-heap-global-order checks0;30724 controlled curve samples and8503
+actual owner-component flags. Public27slice roots checked; actual curve/material/
+world providers remain mandatory. Evidence contact-severity-shared/{physics.log,
+build.json,expected.json}. Runtime world/Game integration remains pending.
+
+Reaction selector1dbe4f0 has66 original instructions and uses actual recordA5bit40,
+nullable20/28 owners, first-owner type4/1090lowbits, actual434a958 registry/context,
+selected and alternate component queries, then the original positioned source
+query. Nested966a80 has15 original instructions: null owner returns0; otherwise
+it forwards full arguments and caller28/30 lowbytes to1b5f3d0 and optionally
+performs15efa0 at the original caller stack when3e31f28bit0 is set. Providers
+c1ea30(existing world partial),1dbc870,1b5f3d0 and15efa0 remain mandatory; no
+replacement component or player ragdoll choice. Oracle invokes actual966a80
+inside selector, spies the tail without changing registers, and compares full
+CPU/stack/retained state/service order across20k direct cases per root. Native
+and portable syntaxPASS; shared comparison pending. Two new canonical roots
+only, no existing-body copy. PublicrunSlice now29ported/27checked.

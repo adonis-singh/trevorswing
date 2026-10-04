@@ -125,6 +125,9 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // 1dbe8f0 writes native severity/curve outputs through R9 and entryRSP+28 pointers,
 // preserving the original scalar/log approximation and entryRSP+30 curve-choice flag.
 // 97f9f0 reads actual owner+558 nullable component/+188 bit0. Curve/resource services are required.
+// 1dbe4f0 selects actual reaction owners/components before optional volume queries.
+// Its966a80 predicate retains native global override/tail inputs; entity/component,
+// player/camera query and actual434a958 registry context remain required services.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
