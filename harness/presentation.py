@@ -10,7 +10,7 @@ SOURCE_FILES = ('rec.bin', 'session.json', 'video.mp4', 'video_frames.csv')
 def validate_map(data: dict, hashes: dict) -> dict[int, int]:
     """Validate the frozen source and complete encoded sequence; gaps stay gaps."""
     version = data.get('version')
-    if version not in (1, 2):
+    if version not in (1, 2, 3):
         raise RuntimeError('unsupported native presentation map')
     if any(data.get('source_hashes', {}).get(name) != hashes[name] for name in SOURCE_FILES):
         raise RuntimeError('native presentation map belongs to a different recording/video')
@@ -45,6 +45,8 @@ def validate_map(data: dict, hashes: dict) -> dict[int, int]:
             continue
         if frame != row['pad_frame'] - start:
             raise RuntimeError('native presentation script phase differs from its audited clock')
+        if version == 3 and row['native_tick'] != data['native_script_start_tick'] + frame:
+            raise RuntimeError('native presentation clock differs from its audited input phase')
         if 0 <= frame < count:
             if frame in basis and basis[frame] != pose:
                 raise RuntimeError('native presentation has ambiguous camera bases')
@@ -58,21 +60,38 @@ def validate_map(data: dict, hashes: dict) -> dict[int, int]:
         # unavailable suffixes, never as a fabricated final camera/PAD sample.
         end = data.get('recording_end', {})
         last_tick = data['native_script_start_tick'] + count - 1
+        first_missing = missing[0] if missing else count
+        suffix_tick = data['native_script_start_tick'] + first_missing if version == 3 else last_tick
+        expected_missing = list(range(first_missing, count)) if version == 3 else [count - 1]
         if (end.get('qpc', 0) <= 0 or end.get('file_size', 0) <= 0 or
                 end.get('complete_bytes') != end['file_size'] or
                 end.get('final_pad_frame') != start + count - 1 or
-                end.get('final_captured_present_tick') != last_tick - 1 or
-                max(r['native_tick'] for r in images) != last_tick - 1 or
-                missing != [count - 1]):
+                end.get('final_captured_present_tick') != suffix_tick - 1 or
+                max(r['native_tick'] for r in images) != suffix_tick - 1 or
+                not missing or missing != expected_missing):
             raise RuntimeError('unavailable native suffix lacks its complete recording boundary')
         for row in unavailable:
             if (row.get('reason') != 'Present after hook recording ended' or
-                    row.get('native_tick', -1) < last_tick or
+                    row.get('native_tick', -1) < suffix_tick or
                     row.get('observed_qpc_low', 0) <= end['qpc'] or
                     row.get('observed_qpc_high', 0) <= row['observed_qpc_low'] or
                     row.get('device_id', 0) <= 0 or row.get('present_tid', 0) <= 0 or
                     any(row.get(k) is not None for k in ('basis_hex', 'pad_frame', 'script_frame', 'present_seq'))):
                 raise RuntimeError('unavailable native suffix contains an inferred camera/PAD identity')
+        if version == 3:
+            # The 7399 capture ends two inputs before video EOS. Every missing
+            # input needs its own measured later Present; a range alone is no proof.
+            ticks = [r['native_tick'] for r in unavailable]
+            qpcs = [r['observed_qpc_low'] for r in unavailable]
+            devices = [r['device_id'] for r in images + unavailable]
+            threads = {r['present_tid'] for r in images}
+            if (not set(range(suffix_tick, last_tick + 1)).issubset(ticks) or
+                    ticks != sorted(ticks) or qpcs != sorted(qpcs) or
+                    len(set(devices)) != len(devices) or
+                    any(r['present_tid'] not in threads for r in unavailable)):
+                raise RuntimeError('unavailable native suffix lacks measured ordered input Presents')
+    elif version == 3:
+        raise RuntimeError('native suffix map lacks its unavailable Present evidence')
     return vmap
 
 

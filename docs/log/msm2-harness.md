@@ -16,18 +16,49 @@
 - One changed48-hook diagnostic `dev/peter_fall_jump_gate_1005` supplies missing
   native Jump processor/predictor/TTL/flags/instance queries. It records no Swing,
   so it is not the acceptance reference. FirstJump117/type28 differs from prior
-  takeoff118; no shift is inferred. Its strict image map fails two EOS inputs.
+  takeoff118; no shift is inferred. Original image-map failure is retained;
+  measured terminal Present evidence now joins1067 images, with two EOS input
+  rows explicitly unavailable. Independent Primary/PAD proof is still required.
   Raw98Vf27/106Vf30 inputs and132 exact queries have proven parent/TID/pointer
   lineage. Viewed9sheet:Peter perches, jumps onto roof, leaps and lands.
 - Host owns the observed gravity-message consumer and shared Kind10/11 telemetry;
   Lead owns the matching answer reader. Native proc3b8 changes while the host
-  discards the actual JumpAction gravity field. No paired GTA until the causal
-  change passes native and integrated checks. Existing225539/743-row failures,
+  discarded the actual JumpAction gravity field. The changed consumer passes
+  native200k handler/order checks and restores the old27-frame graph-time/rate
+  prefix and Fall145. Next confirming run is the same valid6484 full874-row host
+  session on its published build; newKind10/11 native coverage remains absent
+  from that37-hook reference and must stay an explicit failure. Existing225539/743-row failures,
   18027/18305 answer differences and old reference gaps remain frozen.
 - Capture and audit units are finished; games/quiet locks are free. All current
   source contracts/raw checks live in delivery-fall/{answer-reference,
   jump-gate-reference}. Standalone real Actor loading remains lead-owned and
   unready for a live capture. Preserve inherited worktrees and current WIP.
+
+### 10-05 00:32 — Measured two-input EOS boundary preserves missing cameras
+
+The saved7399 diagnostic consumes inputs through native3730, but its complete
+954720921-byte recording ends after Present3728. Actual same-thread synchronous
+NVAPI/device scopes prove native3729/3730 after QPC393204596613. The version-2
+reader supports only one missing final input and rejected this measured ending;
+its original failed audit, all1069 images and source hashes remain intact.
+
+Version3 requires a contiguous missing suffix and a measured post-recording
+Present for every missing input. It rejects unmeasured or reordered clocks,
+wrong/torn recording boundaries, changed sources, guessed camera/PAD/sequence,
+unknown threads and absent independent Primary/PAD proof. All39 saved/controlled
+checks pass; saved version1/2 bytes and mappings remain exact. Available fields
+still need the audited input clock; unavailable basis/PAD/sequence fields stay
+null. There is no camera fill, tolerance change or automatic acceptance.
+
+One read-only join of the existing7399 evidence proves1067 encoded native image
+identities and876 candidate input images. Inputs876/877 and their two encoded
+images remain unavailable. The new derived proof is separate from the original
+failed audit, and no video map is installed without independent Primary/PAD
+proof. This remains a no-Swing diagnostic. Previously viewed9sheet shows Peter
+perching, jumping onto the roof, later leaping and landing; no game/render rerun.
+Evidence delivery-fall/jump-gate-reference/terminal-reader-check.json and
+terminal-images/native-image-join.json. Python/diff checks pass. Host's published
+gravity consumer is the next changed full-host confirmation, not a native retake.
 
 ### 10-05 00:19 — Jump-gate diagnostic supplies the missing call-time inputs
 
