@@ -1126,8 +1126,9 @@ void instanceLookups(ts::Oracle &o, ts::Checker &k) {
       case 3: handle |= 0x40000000; ++bit30Aliases; break;
       case 4: handle = random(); break;
     }
-    const void *expected = native(registry.data(), handle);
-    const void *actual = LookupNativeInstance(registry.data(), handle);
+    const void *owner = n % 7 < 2 ? nullptr : registry.data();
+    const void *expected = native(owner, handle);
+    const void *actual = LookupNativeInstance(owner, handle);
     resolved += expected != nullptr;
     k.eq_bytes({reinterpret_cast<const uint8_t *>(&actual), sizeof actual},
                {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
