@@ -2718,3 +2718,9 @@ Constructor does not supply Actor/cache/components/handlers; native10839d0
 initialize is next. Tests remain controlled terminal-service proof, no Game/Feel.
 Logs in scratch/host-integration/dodge and docs/log/host-integration.md.
 
+
+2026-10-04 07:24 — lead: scalar string clear/set827433ca2 shared Linux/Windows
++nativeportable2/2PASS35.80s;200k lifetimes/120kfrees/100kallocs/80kaliases/
+1031wrapping lengths,whole field+source+heap order0;combined17.319M0. Real heap
+provider remains required;asset-reference caller extent,arrays/profiles/Actor
+startup stillopen. Evidence settings-string-storage;no Game/Feel promotion.

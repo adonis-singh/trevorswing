@@ -1563,3 +1563,24 @@ appends/4528 found/848 raw writes,whole reader/array/lifecycle0. Added explicit
 nonzero raw-write coverage guard. This changes oracle coverage/API comment,
 not native selector runtime behavior. Source+logs settings-string-writer and
 actor-settings-string-{writer,copy,copy-hash}.asm under scratch/lead/game-loop.
+
+2026-10-04 07:24 — Native scalar string storage lifecycle
+
+827433ca2 ports30986a0 clear and30c9440 SetString. Clear frees positive owned
+pointers,skips high-bit borrowed/null pointers,and writes pointer0 after Free
+returns. Set then allocates signed32(length+1),writes pointer/length/hash and
+uses the exact checked raw/escape copy; length0 still writes the allocation's
+first byte. No allocation-failure or wrapping-size substitution was added.
+
+Shared Linux/Windows+nativeportable2/2PASS35.80s. Each100k clears+100k sets/
+120k frees/100k allocations/80k aliases/1031 wrapping lengths; whole scalar
+field/source/allocation and ordered heap calls0. Original clear/set/copy intact;
+only heap allocate/free are controlled required services. Combined17,319,455
+checks0/path. Actual heap/profile/array/asset-reference storage/resources/Actor
+startup remain required; no Game identity/Feel claim. Evidence
+scratch/lead/game-loop/settings-string-storage and shared LastTest.log.
+
+ScalarFile30c8730 source is located but not ported: copies input length+1 after
+allocating length+1;31511a0 passes capped text capacity rather than raw token
+length. Its exact caller buffer extent/padding must be proved before integration.
+Do not silently replace the extra source byte or invent native caller spill data.
