@@ -35,7 +35,7 @@ int main(){
   const std::string gameDir=std::string(std::getenv("HOME"))+"/Games/MSM2";
   auto exe=ts::PeImage::load(gameDir+"/Spider-Man2.exe");Guard(exe);
   auto crt=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
-  exe.set_import("api-ms-win-crt-string-l1-1-0.dll!memcpy",reinterpret_cast<void*>(crt.export_va("memcpy")));
+  exe.set_import("vcruntime140.dll!memcpy",reinterpret_cast<void*>(crt.export_va("memcpy")));
   const auto nativeEvent=reinterpret_cast<void*(MSABI*)(void*)>(exe.at(0x2d54730));
   const auto nativeLocalization=reinterpret_cast<void*(MSABI*)(void*)>(exe.at(0x2adc1e0));
   const auto nativePath=reinterpret_cast<const char*(MSABI*)()>(exe.at(0x2adc210));
