@@ -1173,3 +1173,23 @@ Actual curve/ramp code and complete CPU/guest-stack import effects compose;
 remaining services/source factory/boot world/Game remain pending. No new
 runtime/Feel/player ragdoll claim. Evidence contact-maintenance-math-shared/
 {physics.log,expected.json,build.json}.
+
+### 2026-10-04 06:22 — complete per-side material response
+
+Native1dbdec0 is373 instructions,18 CALL sites and one nativea12ae0 ped tail.
+The full source was read and absent across retained trees; now the existing
+slice API exports it. It retains per-side material58/5c scaling, owner188/
+vehicle1090 modes, recordA6 side selection, metadata fallback, quantization
+and native scalar/log outputs through R9 and entryRSP+28/+30. The opposite
+owner is immediately dereferenced in the original; the public caller
+contract preserves this prerequisite instead of adding a guard.
+
+Direct20k legal two-owner records cover both sides, all12 owner types,
+nullable selected owner/material references, vehicle modes, property flags,
+raw NaN/Inf/subnormal/signedzero and valid three output slots. Curve/metadata/
+quantization/ped-tail services remain mandatory controlled dependencies for
+this caller proof. The nativea85280 boundary is restored to the controlled
+provider for this root only; prior327 actualmath proof remains unchanged.
+Native/portable syntax PASS. Shared comparison pending,38 slice roots
+ported/37 checked; parent835 remains controlled until its legal closure is
+available. No runtime-created resource or player ragdoll choice.

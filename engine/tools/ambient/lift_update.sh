@@ -97,7 +97,8 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
                           (0xa31cf0,'liftedContactSourceTimestamp','rcx:ptr->void','contact_source_timestamp.inc'),
                           (0x97e250,'liftedContactSourceCooldown','rcx:ptr->al','contact_source_cooldown.inc'),
                           (0x1dc3bc0,'liftedContactMaterialLimit60','rdx:ptr,xmm2:f32->al','contact_material_limit_60.inc'),
-                          (0x1dc3c10,'liftedContactMaterialLimit6c','rdx:ptr,xmm2:f32->al','contact_material_limit_6c.inc')]:
+                          (0x1dc3c10,'liftedContactMaterialLimit6c','rdx:ptr,xmm2:f32->al','contact_material_limit_6c.inc'),
+                          (0x1dbdec0,'liftedContactMaterialResponse','rcx:ptr,rdx:ptr,r8:u32,r9:ptr->void','contact_material_response.inc')]:
     if len(sys.argv)>1 and f'{rva:x}' not in sys.argv[1:]:continue
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']

@@ -135,6 +135,8 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // Initialized material state and remaining FX/threshold/virtual services are required.
 // 1dc3bc0/1dc3c10 preserve native vehicle/material60/6c limits for the caller XMM2 input.
 // a31cf0 writes actual G2e97268 clock to source+4c;97e250 returns the native unsigned cooldown query.
+// 1dbdec0 retains native per-side material severity/limit outputs through R9 and entryRSP+28/+30.
+// The opposite owner must exist; material/curve/metadata/ped-tail services remain mandatory.
 // 1dbbff0 reclaims contact slots and advances model/owner histories; source/FX/math services required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
