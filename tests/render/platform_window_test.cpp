@@ -141,7 +141,8 @@ int main(int argc,char** argv) try {
     bool got=false;
     for(int i=0;i<50&&!got;++i)if(auto event=PlatformWindow::waitEvent(10)) {
         if(event->kind==WindowEventKind::KeyDown) {
-            demand(event->window==window.handle()&&event->a==SDLK_A&&event->b==SDL_SCANCODE_A&&event->c==SDL_KMOD_LSHIFT&&event->d==1,"key event fields");got=true;
+            demand(event->window==window.handle()&&event->a==SDLK_A&&event->b==SDL_SCANCODE_A&&event->c==SDL_KMOD_LSHIFT&&event->d==1,"key event fields");
+            demand(event->timestampNs!=0&&!event->native,"synthetic key acquired native provenance");got=true;
         }
     }
     demand(got,"event wait lost queued key");
@@ -172,6 +173,67 @@ int main(int argc,char** argv) try {
     demand(XTestFakeKeyEvent(xDisplay,keycode,False,CurrentTime),"X11 key up");XSync(xDisplay,False);
     for(int i=0;i<100&&down;++i){down=video.keyDown(SDL_SCANCODE_A);if(down)SDL_Delay(1);}
     demand(!down,"actual keyboard release missing");
+    // Observe the very same server key event on an independent connection.
+    // Move the pointer before SDL pumps, then again before the queued key is
+    // consumed: neither later location may replace XKeyEvent's root position.
+    {
+        auto* observer=XOpenDisplay(DisplayString(xDisplay));demand(observer,"native event observer");
+        XSelectInput(observer,xWindow,KeyPressMask|KeyReleaseMask);XSync(observer,False);
+        while(PlatformWindow::pollEvent()){}
+        window.warpPointer(19,23);XSync(xDisplay,False);
+        demand(XTestFakeKeyEvent(xDisplay,keycode,True,CurrentTime),"delayed native key press");XSync(xDisplay,False);
+        XKeyEvent original{};bool observed=false;
+        const auto deadline=SDL_GetTicks()+1000;
+        while(!observed&&SDL_GetTicks()<deadline) {
+            while(XPending(observer)) {
+                XEvent event;XNextEvent(observer,&event);
+                if(event.type==KeyPress&&event.xkey.keycode==keycode){original=event.xkey;observed=true;}
+            }
+            if(!observed)SDL_Delay(1);
+        }
+        demand(observed&&original.time!=0,"independent native key event missing");
+        window.warpPointer(45,41);XSync(xDisplay,False);
+        video.pumpEvents(); // captures the native event while leaving its SDL queue entry
+        window.warpPointer(65,61);XSync(xDisplay,False);
+        bool matched=false;
+        for(int i=0;i<100&&!matched;++i) {
+            while(auto event=PlatformWindow::pollEvent()) {
+                if(event->kind!=WindowEventKind::KeyDown||event->b!=SDL_SCANCODE_A)continue;
+                demand(event->native&&event->native->clock==WindowEventClock::X11ServerMilliseconds,
+                       "actual queued key lacks native provenance");
+                demand(event->native->timestampMs==uint32_t(original.time)&&
+                       event->native->globalPointer==std::array<int32_t,2>{original.x_root,original.y_root},
+                       "queued native time/pointer changed after later warps");
+                demand(event->timestampNs!=0,"SDL processing timestamp missing");matched=true;
+                std::printf("native queued key: X11 time=%u point=%d,%d SDL processing=%llu ns\n",
+                    event->native->timestampMs,original.x_root,original.y_root,
+                    static_cast<unsigned long long>(event->timestampNs));
+            }
+            if(!matched)SDL_Delay(1);
+        }
+        demand(XTestFakeKeyEvent(xDisplay,keycode,False,CurrentTime),"delayed key release");XSync(xDisplay,False);
+        bool held=true;for(int i=0;i<100&&held;++i){held=video.keyDown(SDL_SCANCODE_A);if(held)SDL_Delay(1);}
+        XCloseDisplay(observer);
+        demand(!held,"delayed native key release missing");
+        demand(matched,"delayed native key was not consumed");
+        // A worker-posted key has no native OS event, even with a real window.
+        SDL_Event synthetic=key;synthetic.key.timestamp=0;
+        auto post=std::async(std::launch::async,[&]{return SDL_PushEvent(&synthetic);});
+        demand(post.get(),"worker synthetic key queue");
+        matched=false;
+        while(const auto event=PlatformWindow::pollEvent())if(event->kind==WindowEventKind::KeyDown) {
+            demand(!event->native,"worker synthetic key inherited native pointer/time");matched=true;
+        }
+        demand(matched,"worker synthetic key missing");
+        SDL_Event focus{};focus.type=SDL_EVENT_WINDOW_FOCUS_GAINED;
+        focus.window.windowID=key.key.windowID;demand(SDL_PushEvent(&focus),"focus metadata queue");
+        matched=false;
+        while(const auto event=PlatformWindow::pollEvent())if(event->kind==WindowEventKind::FocusGained) {
+            demand(!event->native,"focus event acquired an invented native point");matched=true;
+        }
+        demand(matched,"focus metadata event missing");
+        std::puts("native key ingress time/pointer, delayed queue, worker/focus unavailability PASS");
+    }
     XKeyEvent lookup{};lookup.display=xDisplay;lookup.keycode=keycode;
     demand(video.keycode(SDL_SCANCODE_A)==uint32_t(XLookupKeysym(&lookup,0)),"server keycode mapping");
     demand(video.keycode(SDL_SCANCODE_A,SDL_KMOD_SHIFT)==uint32_t(XLookupKeysym(&lookup,1)),"server shifted mapping");

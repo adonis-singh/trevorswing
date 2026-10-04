@@ -27,14 +27,24 @@ enum class WindowEventKind {
     Other,Quit,Close,Moved,Resized,PixelSize,Shown,Hidden,Exposed,Minimized,Maximized,Restored,
     FocusGained,FocusLost,MouseEnter,MouseLeave,KeyDown,KeyUp,MouseMove,MouseDown,MouseUp,MouseWheel,Text,KeymapChanged
 };
+enum class WindowEventClock { X11ServerMilliseconds };
+struct WindowNativeEvent {
+    WindowEventClock clock;
+    uint32_t timestampMs; // original native clock, wraps; not SDL ticks or a frame clock
+    std::array<int32_t,2> globalPointer; // position carried by this native event
+};
 struct WindowEvent {
     WindowEventKind kind=WindowEventKind::Other;
     uint32_t platformType=0;
-    uint64_t timestampNs=0;
+    uint64_t timestampNs=0; // SDL event clock; some backends stamp during OS queue processing
     void* window=nullptr; // actual SDL window, not a guest HWND or fabricated handle
     int32_t a=0,b=0,c=0,d=0;
     float x=0,y=0;
     std::string text;
+    // Present only when the backend captured and correlated the original event.
+    // X11 keyboard events carry time/root coordinates; focus and synthetic SDL
+    // events do not. An absent value must not become a later cursor query.
+    std::optional<WindowNativeEvent> native;
 };
 // Construct on the application's UI thread. Native boot workers invoke synchronous
 // requests while retaining their guest turn; the UI pumps without taking guest locks

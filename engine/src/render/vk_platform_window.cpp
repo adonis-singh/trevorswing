@@ -10,6 +10,12 @@
 #include <future>
 #include <mutex>
 #include <thread>
+#include <algorithm>
+#include <string_view>
+#if defined(SDL_PLATFORM_LINUX) && __has_include(<X11/Xlib.h>)
+#include <X11/Xlib.h>
+#define TSE_X11_EVENT_METADATA 1
+#endif
 
 namespace tse {
 namespace {
@@ -21,6 +27,83 @@ int coordinate(int64_t value) {
     if(value<std::numeric_limits<int>::min()||value>std::numeric_limits<int>::max())
         throw std::invalid_argument("window coordinate overflow");
     return int(value);
+}
+// SDL 3.4.16 X11_HandleKeyEvent keeps the raw keycode, but
+// X11_GetEventTimestamp stamps processing time. Retain the original XKeyEvent
+// while its corresponding SDL event passes through the enqueue watcher.
+struct KeyMetadata {
+    SDL_KeyboardEvent key;
+    std::optional<WindowNativeEvent> native;
+};
+std::deque<KeyMetadata> queuedKeys;
+unsigned metadataOwners=0;
+thread_local bool pumpingNativeEvents=false;
+#ifdef TSE_X11_EVENT_METADATA
+thread_local std::optional<XKeyEvent> nativeKey;
+bool SDLCALL nativeEvent(void*,XEvent* event) {
+    nativeKey.reset();
+    if(pumpingNativeEvents&&(event->type==KeyPress||event->type==KeyRelease)&&event->xkey.same_screen)
+        nativeKey=event->xkey;
+    return true;
+}
+#endif
+struct NativePump {
+    const bool prior=pumpingNativeEvents;
+    NativePump(){pumpingNativeEvents=true;}
+    ~NativePump(){pumpingNativeEvents=prior;
+#ifdef TSE_X11_EVENT_METADATA
+        nativeKey.reset();
+#endif
+    }
+};
+bool SDLCALL enqueuedEvent(void*,SDL_Event* event) {
+    // Watchers may run on posting workers; they have no native OS provenance.
+    // Their events remain unavailable and never touch this UI-owned side queue.
+    if(!SDL_IsMainThread()||(event->type!=SDL_EVENT_KEY_DOWN&&event->type!=SDL_EVENT_KEY_UP))return true;
+    KeyMetadata record{event->key,{}};
+#ifdef TSE_X11_EVENT_METADATA
+    if(nativeKey&&pumpingNativeEvents&&event->key.raw==nativeKey->keycode&&
+       event->key.down==(nativeKey->type==KeyPress)) {
+        auto* window=SDL_GetWindowFromID(event->key.windowID);
+        if(window&&uint64_t(SDL_GetNumberProperty(SDL_GetWindowProperties(window),
+                SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0))==nativeKey->window)
+            record.native=WindowNativeEvent{WindowEventClock::X11ServerMilliseconds,
+                uint32_t(nativeKey->time),{nativeKey->x_root,nativeKey->y_root}};
+        nativeKey.reset(); // a native key can identify only one queued key
+    }
+#endif
+    // SDL itself caps its event queue at 65535. External SDL consumers/flushes
+    // can leave side records; dropping oldest metadata means unavailable, never
+    // a guessed cursor position. No exception escapes the SDL callback.
+    try {if(queuedKeys.size()==65535)queuedKeys.pop_front();queuedKeys.push_back(record);}
+    catch(...) {queuedKeys.clear();}
+    return true;
+}
+std::optional<WindowNativeEvent> takeKeyMetadata(const SDL_KeyboardEvent& key) {
+    const auto same=[&](const KeyMetadata& r) {
+        const auto& k=r.key;
+        return k.type==key.type&&k.timestamp==key.timestamp&&k.windowID==key.windowID&&
+            k.which==key.which&&k.raw==key.raw&&k.scancode==key.scancode&&k.key==key.key&&
+            k.mod==key.mod&&k.down==key.down&&k.repeat==key.repeat;
+    };
+    const auto found=std::find_if(queuedKeys.begin(),queuedKeys.end(),same);
+    if(found==queuedKeys.end())return {};
+    const auto result=found->native;queuedKeys.erase(found);return result;
+}
+void installEventMetadata() {
+    if(metadataOwners++!=0)return;
+    if(!SDL_AddEventWatch(enqueuedEvent,nullptr)){--metadataOwners;checked(false,"SDL event metadata watch");}
+#ifdef TSE_X11_EVENT_METADATA
+    if(std::string_view(SDL_GetCurrentVideoDriver())=="x11")SDL_SetX11EventHook(nativeEvent,nullptr);
+#endif
+}
+void releaseEventMetadata() {
+    if(--metadataOwners!=0)return;
+#ifdef TSE_X11_EVENT_METADATA
+    if(std::string_view(SDL_GetCurrentVideoDriver())=="x11")SDL_SetX11EventHook(nullptr,nullptr);
+    nativeKey.reset();
+#endif
+    SDL_RemoveEventWatch(enqueuedEvent,nullptr);queuedKeys.clear();
 }
 WindowEvent convert(const SDL_Event& event) {
     WindowEvent out;out.platformType=event.type;out.timestampNs=event.common.timestamp;
@@ -45,7 +128,8 @@ WindowEvent convert(const SDL_Event& event) {
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:out.kind=K::MouseLeave;break;
     case SDL_EVENT_KEY_DOWN:case SDL_EVENT_KEY_UP:
         out.kind=event.type==SDL_EVENT_KEY_DOWN?K::KeyDown:K::KeyUp;
-        out.a=event.key.key;out.b=event.key.scancode;out.c=event.key.mod;out.d=event.key.repeat;break;
+        out.a=event.key.key;out.b=event.key.scancode;out.c=event.key.mod;out.d=event.key.repeat;
+        out.native=takeKeyMetadata(event.key);break;
     case SDL_EVENT_MOUSE_MOTION:
         out.kind=K::MouseMove;out.a=event.motion.state;out.x=event.motion.x;out.y=event.motion.y;break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -111,10 +195,11 @@ void PlatformExecutor::close() {
 }
 PlatformVideo::PlatformVideo() {
     checked(SDL_InitSubSystem(SDL_INIT_VIDEO),"SDL video");
-    try {mainThread();checked(SDL_Vulkan_LoadLibrary(nullptr),"SDL Vulkan loader");}
+    try {mainThread();checked(SDL_Vulkan_LoadLibrary(nullptr),"SDL Vulkan loader");
+        try {installEventMetadata();}catch(...) {SDL_Vulkan_UnloadLibrary();throw;}}
     catch(...) {SDL_QuitSubSystem(SDL_INIT_VIDEO);throw;}
 }
-PlatformVideo::~PlatformVideo(){SDL_Vulkan_UnloadLibrary();SDL_QuitSubSystem(SDL_INIT_VIDEO);}
+PlatformVideo::~PlatformVideo(){releaseEventMetadata();SDL_Vulkan_UnloadLibrary();SDL_QuitSubSystem(SDL_INIT_VIDEO);}
 std::vector<const char*> PlatformVideo::instanceExtensions() const {
     mainThread();Uint32 count=0;const auto* values=SDL_Vulkan_GetInstanceExtensions(&count);
     checked(values,"SDL Vulkan extensions");return {values,values+count};
@@ -134,7 +219,7 @@ std::vector<WindowDisplay> PlatformVideo::displays() const {
     catch(...) {SDL_free(ids);throw;}
     SDL_free(ids);return result;
 }
-void PlatformVideo::pumpEvents() {mainThread();SDL_PumpEvents();}
+void PlatformVideo::pumpEvents() {mainThread();NativePump scope;SDL_PumpEvents();}
 void* PlatformVideo::defaultCursor() const {mainThread();auto* cursor=SDL_GetDefaultCursor();checked(cursor,"SDL default cursor");return cursor;}
 void PlatformVideo::setCursor(void* cursor) {mainThread();checked(SDL_SetCursor(static_cast<SDL_Cursor*>(cursor)),"SDL cursor");}
 bool PlatformVideo::cursorVisible() const {mainThread();return SDL_CursorVisible();}
@@ -143,12 +228,12 @@ void PlatformVideo::captureMouse(bool captured) {mainThread();checked(SDL_Captur
 void* PlatformVideo::keyboardFocus() const {mainThread();return SDL_GetKeyboardFocus();}
 void* PlatformVideo::mouseFocus() const {mainThread();return SDL_GetMouseFocus();}
 bool PlatformVideo::keyDown(uint32_t scancode) const {
-    mainThread();SDL_PumpEvents();int count=0;const bool* keys=SDL_GetKeyboardState(&count);
+    mainThread();NativePump scope;SDL_PumpEvents();int count=0;const bool* keys=SDL_GetKeyboardState(&count);
     if(scancode>=uint32_t(count))throw std::invalid_argument("invalid SDL scancode");
     return keys[scancode];
 }
 uint32_t PlatformVideo::keycode(uint32_t scancode,uint16_t modifiers,bool keyEvent) const {
-    mainThread();SDL_PumpEvents();
+    mainThread();NativePump scope;SDL_PumpEvents();
     if(scancode>=SDL_SCANCODE_COUNT)throw std::invalid_argument("invalid SDL scancode");
     return SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(scancode),static_cast<SDL_Keymod>(modifiers),keyEvent);
 }
@@ -236,11 +321,11 @@ void PlatformWindow::topmost(bool on){mainThread();checked(SDL_SetWindowAlwaysOn
 void PlatformWindow::position(int x,int y){mainThread();checked(SDL_SetWindowPosition(impl_->window,x,y),"SDL position");}
 void PlatformWindow::size(int w,int h){mainThread();checked(SDL_SetWindowSize(impl_->window,w,h),"SDL size");}
 std::optional<WindowEvent> PlatformWindow::pollEvent() {
-    mainThread();SDL_Event e;if(SDL_PollEvent(&e))return convert(e);return std::nullopt;
+    mainThread();NativePump scope;SDL_Event e;if(SDL_PollEvent(&e))return convert(e);return std::nullopt;
 }
 std::optional<WindowEvent> PlatformWindow::waitEvent(int timeoutMs) {
     mainThread();if(timeoutMs<0)throw std::invalid_argument("window wait requires bounded timeout");
-    SDL_Event e;if(SDL_WaitEventTimeout(&e,timeoutMs))return convert(e);return std::nullopt;
+    NativePump scope;SDL_Event e;if(SDL_WaitEventTimeout(&e,timeoutMs))return convert(e);return std::nullopt;
 }
 struct WindowPresenter::Impl {
     RenderDevice device;
