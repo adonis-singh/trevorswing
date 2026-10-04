@@ -225,7 +225,22 @@ std::vector<const ts::Dump*> nestedControlInputs(const ts::Recording& rec, const
     std::fprintf(stderr, "frame %lu: no captured nested controller inputs\n", (unsigned long)outer.frame);
     std::exit(2);
   }
-  // ExitDecision has no TLS dump. Accept the closest same-frame/thread snapshots only when
+  // A directly captured outer PRE is authoritative; never borrow its POST or a later TLS value.
+  for (const auto& definition : outer.hook->dumps) {
+    if (definition.label != "tls" || definition.phase) continue;
+    auto found = std::find_if(outer.pre->dumps.begin(), outer.pre->dumps.end(),
+                             [&](const auto& d) { return d.id == definition.id; });
+    if (found == outer.pre->dumps.end() || !found->ok || found->kind ||
+        !found->addr || found->data.size() != 0x640) {
+      std::fprintf(stderr, "frame %lu: unreadable/incomplete exit PRE TLS input\n",
+                   (unsigned long)outer.frame);
+      std::exit(2);
+    }
+    tls = &*found;
+    inputs.push_back(tls);
+    return inputs;
+  }
+  // Older ExitDecision captures have no TLS dump. Accept same-frame/thread snapshots only when
   // they bracket the complete call and the entire recorded TLS block stayed byte-identical.
   const ts::Dump *before = nullptr, *after = nullptr;
   uint64_t beforeTime = 0, afterTime = UINT64_MAX;

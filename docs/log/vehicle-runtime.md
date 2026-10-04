@@ -511,6 +511,13 @@ to extract ASCII counters. Full committed shared eight-hook replays on both
 routes follow. Evidence control/native-physics/{dev-verdict.json,dev-link-build.txt,
 dev-veh*.log}. No world boot/live driving/composed pose/IK/Feel claim.
 
+Shared71383c487 completes all eight veh-traffic-1 hooks on direct+actualboot:
+16 routes/46,270 successful calls/140,716 port-original checks0; five selected
+CTests and Linux/Windows headcheck pass. The 3008-page source snapshot SHA
+stays exact. Original-recorded6206 failures remain, so this is the required
+service/dispatch regression, not whole driving or physics verification. Both
+verdicts and successful-call counts are recorded in shared/verdict.json.
+
 ## 2026-10-04 02:24 — canonical articulated integrator services
 
 The four legacy cars-only stops at1cadef0/1cadf30/1cae5b0/1caebb0 now
@@ -546,3 +553,19 @@ No memory is fabricated to continue. Existing native GPU-address leaf still
 uses the installed d3d12core DLL at its recorded base. The preserved native
 stop log and disassembly are fragment/{dev-sultan.log,native-stop.asm}; source
 fixtures SHA is recorded. Runtime GPU storage/complete boot remains required.
+
+## 2026-10-04 02:52 — directly captured exit PRE TLS reader
+
+The existing nested control-input reader accepts an outer exit-decision PRE
+TLS block when the hook explicitly captures its complete0x640 bytes. Missing,
+unreadable, null or short declared PRE TLS fails; neither POST nor a later
+value may substitute. Older captures retain the same strict whole-call
+same-frame/thread byte-identical TLS bracketing. Runtime/task logic is unchanged.
+
+Development one changed owned reader links published libraries;25 retained
+physical exit calls give100 port-native and50 native-recorded checks0. The new
+vehicle-player-inputs-1004 take still lacks this direct field and stops atframe800
+under the unchanged bracket guard. The harness has the next-natural directPRE
+request; no new direct-TLS numeric coverage or unchanged retake is claimed.
+Evidence driving/player-1004/tls-reader-*; the17 independent fresh boundaries
+continue on their original a1e7fcee4 pin, after221 actual pages/0unreadable.

@@ -1829,6 +1829,21 @@ task158/currentdt at existingMoVE boundary, controlledcallee only. Physical180
 mode2 native+recorded checks remain exact on both routes. No native model/world
 startup, composed driving pose/IK, live driving or Feel claim.
 Evidence docs/log/vehicle-runtime.md and data/scratch/vehicle-runtime/handling/boot/shared.
+
+2026-10-04 02:52 vehicle-runtime: required native job/reference/lock/module/search/init
+services now replace production fixtures; eight existing physics/integrator fullCPU
+exports bring the canonical binding to31roots. Shared71383c487 fullveh-traffic-1
+16direct+actualboot routes/46,270successfulcalls/140,716port-native checks0,5CTests
+and Linux/WindowsPASS;3008pages SHAunchanged. Original-recorded6206FAIL retained.
+Four articulated stops now call canonical physics/boot services (800749265),
+with articulated capture coverage still unavailable. Fragment services/exception
+cleanup merged84fd37996; original placement stops on an uncaptured graphics-ring
+page BEFORE translation, so no placement proof. Fresh player input/task corpus
+1374frames,held player compose12342writtenwords0 but0solverrecords;34task routes
+remain active,exit-decision PRE TLS unavailable. Five fresh entry cases expose
+unported4d6fae and are being traced. No fullboot/live driving/IK/Feel claim.
+Evidence control/native-physics/shared/verdict.json and docs/log/vehicle-runtime.md.
+
 2026-10-04 01:35 anim-blend: native marked root-from-start5b0 now exposed alongside frame538 from the same
 2938e10 pass; GraphFacing replaces its interval reconstruction. Original native+portable Peter/Miles400k
 command trees/2.8M checks0; shared build/regression pending, no Feel claim. docs/log/anim-blend.md.
