@@ -1556,8 +1556,9 @@ int contactManagerSnapshots(const char* session) {
     return bad?1:0;
 }
 int contactConstruction() {
-    alignas(16) static std::array<uint8_t,0x10000> stack{};
+    alignas(16) static std::array<uint8_t,0x10000> stack{},hostStack{};
     rootRsp=ptr(stack)+stack.size()-0x108;
+    entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;
     std::mt19937_64 random(0x1db885020e7a10);
     tse::traffic::TrafficServiceScope scope(services);
     uint64_t checks=0,bad=0,calls=0,cold=0,warm=0,configured=0,allocated=0,exhausted=0;

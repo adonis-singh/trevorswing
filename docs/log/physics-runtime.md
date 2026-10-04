@@ -1829,3 +1829,20 @@ constructor body; configuration/allocation are separately native/portable
 physics translations. Five syntax checks pass. Shared numerical chain
 checks are next; no constructed configuration/pool verdict yet. Runtime
 asset/registry/TLS producers and boot return remain open.
+
+
+### 2026-10-04 09:38 — constructed-chain service-stack fixture repair
+
+First published45eca1d6eb9f601cc9e85311d2c72db084f2aaba constructed-
+chain suite fails both construction CTests withSIGSEGV in1.00s; the six
+regressions were not started. The earlier677 constructor/API proof remains
+valid; no constructed configure/pool proof is claimed. One bounded pinned
+native GDB run locates the fault at host entityNativeCall+255: its RSP is
+zero before CALL entityServiceBody. The new construction option had no
+service calls before configuration, so it omitted entityServiceRsp setup.
+The existing main physics oracle already provides an aligned dedicated
+hostStack. Added that same hostStack/entry slot only to the new option.
+Original/lifted bodies, input data, control branches, thresholds and coverage
+guards remain unchanged. Five syntax checks pass. Failed shared logs and
+contact-manager-construction/pool-fault.{gdb,sh,log} retained; changed-source
+check follows, no unchanged retry.
