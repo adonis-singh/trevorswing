@@ -298,4 +298,46 @@ int main() {
               (unsigned long long)lists, (unsigned long long)listed,
               (unsigned long long)wrappedIndices, (unsigned long long)outputAliases,
               (unsigned long long)(checks - beforeListChecks), (unsigned long long)checks);
+
+  auto nativeInit = oracle.fn<MSABI void (*)(void*, int32_t, void*)>(0x312b720);
+  const uint64_t beforeInitChecks = checks;
+  uint64_t initializations = 0, invalidInit = 0, composedInit = 0, initAliases = 0;
+  auto init = [&](int32_t cap, void* backing) {
+    compare([&] { nativeInit(fixture.header.data(), cap, backing); return 0; },
+            [&] { msm2::bitmap::Init(fixture.header.data(), cap, backing); return 0; }, "init");
+    ++initializations;
+    invalidInit += cap <= 0 || !backing;
+  };
+  for (uint32_t trial = 0; trial != 20000; ++trial) {
+    const uint32_t cap = capacities[trial % std::size(capacities)];
+    fixture.init(cap, trial);
+    void* backing = trial % 11 ? fixture.words.data() + fixture.top : nullptr;
+    init(int32_t(cap), backing);
+    if (cap && backing) {
+      ++composedInit;
+      if (allocate() != 0) std::abort();
+      ++checks;
+      set(int32_t(cap - 1)); clear(int32_t(cap - 1));
+      reset();
+      if (allocate() != 0) std::abort();
+      ++checks;
+      init(int32_t(cap), backing);
+    }
+  }
+  for (int32_t cap : {-1, INT32_MIN, -262144}) {
+    fixture.init(0, 0);
+    init(cap, fixture.words.data() + fixture.top);
+  }
+  for (uint32_t trial = 0; trial != 10000; ++trial) {
+    fixture.init(64, trial);
+    // Native initialization can write a borrowed backing overlapping its own
+    // pointer fields. Compare the single call; that header cannot be used again.
+    init(64, fixture.header.data() + (trial % 2 ? 0 : 40));
+    ++initAliases;
+  }
+  std::printf("bitmap init: %llu roots/%llu invalid/%llu actual init-lifecycle chains/%llu aliases, "
+              "%llu added/%llu total checks, 0 mismatches\n",
+              (unsigned long long)initializations, (unsigned long long)invalidInit,
+              (unsigned long long)composedInit, (unsigned long long)initAliases,
+              (unsigned long long)(checks - beforeInitChecks), (unsigned long long)checks);
 }

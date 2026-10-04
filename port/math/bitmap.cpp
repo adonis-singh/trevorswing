@@ -142,4 +142,30 @@ uint32_t List(uint16_t* output, const void* header) {
   }
   return count;
 }
+
+// Complete 312b720..312b801: no backing allocation or bounds invented here.
+void Init(void* header, int32_t capacity, void* backing) {
+  if (capacity <= 0 || !backing) {
+    write(header, 0x20, UINT32_MAX);
+    write(header, 0x18, uint64_t(0));
+    write(header, 0x24, uint32_t(0));
+    write(header, 0, uint64_t(0));
+    write(header, 8, uint64_t(0));
+    write(header, 0x10, uint64_t(0));
+    return;
+  }
+  write(header, 0, backing);
+  write(header, 0x18, capacity);
+  write(header, 0x24, uint32_t(0));
+  write(header, 0x1c, uint32_t(0));
+  write(header, 0x20, UINT32_MAX);
+  const uint64_t heldCapacity = uint64_t(capacity), topBytes = ((heldCapacity + 0x3ffff) >> 18) * 8,
+                 middleBytes = ((heldCapacity + 0xfff) >> 12) * 8;
+  const uintptr_t middle = reinterpret_cast<uintptr_t>(backing) + topBytes;
+  write(header, 8, reinterpret_cast<void*>(middle));
+  write(header, 0x10, reinterpret_cast<void*>(middle + middleBytes));
+  std::memset(backing, 0, topBytes);
+  std::memset(read<void*>(header, 8), 0, middleBytes);
+  std::memset(read<void*>(header, 0x10), 0, ((heldCapacity + 0x3f) >> 3) & 0x1ffffffffffffff8ull);
+}
 }  // namespace msm2::bitmap

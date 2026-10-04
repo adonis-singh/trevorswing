@@ -14,4 +14,7 @@ void Reset(void* header);                       // 0x312b810, zero all levels, p
 // 0x312b1a0: caller supplies enough u16 entries for every bit through highest;
 // output indices deliberately truncate above 65535. No count/capacity clamp.
 uint32_t List(uint16_t* output, const void* header);
+// 0x312b720: partition caller-owned contiguous storage into top/middle/leaf
+// arrays and clear them. Nonpositive capacity/null backing clears the header.
+void Init(void* header, int32_t capacity, void* backing);
 }  // namespace msm2::bitmap

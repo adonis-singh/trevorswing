@@ -6,6 +6,7 @@
 
 #include "msm2/cloth.h"
 #include "msm2/cloth_hcl.h"
+#include "msm2/bitmap.h"
 
 namespace msm2::cloth {
 namespace {
@@ -56,10 +57,7 @@ Rig::Rig(const Calls& calls, const assets::Dat1& model, float* joints, size_t jo
   system_.assign(kSystemBytes, 0);
   put(system_.data() + kRecordPool, record_);
   put(system_.data() + kWorld, world_);
-  for (int k = 0; k < 4; k++) {
-    for (int level = 0; level < 3; level++) put(system_.data() + kBitsets[k] + 8 * level, &bitsetWords_[k][level]);
-    *reinterpret_cast<uint32_t*>(system_.data() + kBitsets[k] + 0x18) = 64;
-  }
+  for (int k = 0; k < 4; k++) bitmap::Init(system_.data() + kBitsets[k], 64, bitsetWords_[k]);
   std::memcpy(minst_, root, 0x40);
   std::memcpy(minst_ + 0x88, &kHeroModelFlags, 8);
   *reinterpret_cast<uint16_t*>(minst_ + 0x94) = 0xffff;
