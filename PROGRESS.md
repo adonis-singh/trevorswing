@@ -2403,3 +2403,11 @@ caller comparisons0;591000 controlled allocator services. Existing registry
 SEGV traces retained; translation unchanged by fixture repairs. Complete3030
 ordering/domain initializers and fullboot return remain open. Evidence
 boot/startup-registration-initialized-shared.log.
+
+- 2026-10-04 05:52 physics-runtime: shared77b8ad31a actual source clock
+  helpers now execute inside full710 reaction caller;native+portable and4
+  retained physics checks6/6PASS240.82s. Each1.08M entries/30.96M wholeCPU-
+  stack-state checks0,10771positive/9229negative cooldowns/18153 rawupperEAX
+  returns. Native payloads7094/0 after actual clock semantics;35slice roots
+  checked. Evidence data/scratch/physics-runtime/contact-source-clocks-shared;
+  source/FX/world/Game construction stillpending,no Feel/playerpolicy claim.

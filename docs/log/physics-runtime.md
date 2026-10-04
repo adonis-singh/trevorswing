@@ -1084,3 +1084,26 @@ gueststack comparison retains high EAX bytes. Native and portable syntax
 PASS; full shared comparison pending,35 slice roots ported/33 checked.
 No time normalization, synthetic global progression or runtime actor creation.
 Remaining FX/audio/material/virtual services mandatory.
+
+### 2026-10-04 05:52 — native contact clock composition proof
+
+Published77b8ad31aca9768f1fb0d20b904d92964357e94d passes6/6 physics checks
+in240.82s. Native and portable each1080000 entries/19912869 required-service
+calls/30960000 wholeCPU-stack-heap-global-order comparisons0. Direct actual
+clock helpers:20000 timestamp writes/10771 positive+9229 negative cooldowns/
+18153 native upper-EAX returns. Both complete helpers also execute inside
+710; actual original semantics change its diagnostic event count7444→7094
+and controlled list allocations1508→1418, with native/port payloads exact.
+The remaining providers are unchanged. Public35 slice roots checked.
+Evidence contact-source-clocks-shared/{physics.log,build.json,expected.json}.
+Actual clock production, source/FX factories, boot NPC/level creation and
+Game physics integration remain pending. No new Feel or player ragdoll choice.
+
+Source-creator audit confirms20e8370(50ins) required a84dd0/20e7ef0 and
+20e84a0(18ins) required a80f50/20e84f0; actual GTA ambient ownership redirected
+by character-audio to engine-ambient. Existing boot20e7ef0/a80f50 must be
+audited/reused rather than copied. 783ef0 has82ins and four effect/event
+constructor/queue dependencies; original asm/audits retained for owner
+coordination. Native20e8370 early paths write its output slot even when
+rejecting hash/owner state; legal callers must retain that slot. No null
+output substitute or guard was added.
