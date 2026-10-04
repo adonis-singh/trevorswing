@@ -1964,6 +1964,11 @@ Whole state tables1,009,857checks0 eachnative/portable.12 binder-fed frames
 sixframes384depth0/3guards/cache0. All60priorPNGs exact,Vulkan clean.
 Viewed state-final payloadplanes +state-checked Peter/Miles roofcrouches.
 Regularvoxelprogram/environment/Actor/frame remainsrequired,no Feel.
+Sharedec5686572 voxelprogram/primary-view originalnative+portable200k/
+49.6Mchecks0 each,threeviewpaths/26666aliases/4guards;GS regressionPASS,
+36PNGs exact/Vulkan clean. Viewed selection-checked packedplanes,nocharacter.
+Actualfur2b08dc0 overridespixel withPS_BaseMapMaterialVoxel;that shader also
+requiresfull lighting/volumehierarchy. Actualbatch/environment/Actor staysopen.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
