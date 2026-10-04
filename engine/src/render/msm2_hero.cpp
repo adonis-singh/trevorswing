@@ -179,6 +179,37 @@ uint64_t msm2BindGraphlessCaster(std::span<const std::span<uint8_t>> entries,std
     msm2BindCasterEntries(entries,first,shaderType,0x11,services,entryMode);
     return 0;
 }
+void msm2BindVoxelMaterial(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> first,
+                           uint8_t shaderType,uint32_t entryMode,uint32_t flags,Msm2VoxelServices& services) {
+    if(entries.size()>UINT32_MAX/16 || first.size()<0x30 || (!entries.empty()&&first.data()!=entries[0].data()))
+        throw std::invalid_argument("native voxel pointer list unsupported");
+    for(auto source:entries)if(source.size()<16)
+        throw std::invalid_argument("native voxel entry extent unsupported");
+    uint64_t header;std::memcpy(&header,first.data()+0x28,8);
+    const uint32_t high=uint32_t(header>>48),classification=uint32_t(header>>40)&127;
+    const bool flag80=high&0x80,flag40=high&0x40,flag10=high&0x10,flag200=high&0x200,flag800=high&0x800;
+    services.depth(1,255);
+    services.cacheBlend(12);services.blend(12,{0x3f800000,0x3f800000,0x3f800000,0x3f800000},UINT32_MAX);
+    services.raster(((!classification&&!flag80)||flag200)?23:2);
+    // Installed constants52f5cb8/52f5cbc/52f9598 are +1/-1/2, represented as raw bits.
+    const uint32_t x7=flag10?0xbf800000:0x3f800000,x6=flag10?0x3f800000:0xbf800000;
+    const uint32_t x8=(!classification&&!flag80)?0x40000000:0x3f800000,x9=classification?0:x8;
+    const auto output=services.uniform(32,8,services.aligned()?1:31,2);
+    if(output.size()<32)throw std::invalid_argument("native voxel material uniform too short");
+    const auto write=[&](size_t offset,uint32_t word){std::memcpy(output.data()+offset,&word,4);};
+    std::memset(output.data()+8,0,8);write(0x1c,0);write(0,x7);write(0x10,x9);write(0x14,x8);
+    write(4,flag800?x6:x7);write(0x18,(flag40?4u:0u)|(flag200?3u:0u));
+    msm2BindCasterEntries(entries,first,shaderType,flags,services,entryMode);
+}
+uint64_t msm2BindGraphlessVoxel(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> first,
+                                std::span<const uint8_t> material,uint8_t shaderType,uint32_t entryMode,
+                                bool forceDefault,Msm2VoxelServices& services) {
+    if(material.size()<0x6c)throw std::invalid_argument("native graphless voxel material too short");
+    uint32_t runtime;std::memcpy(&runtime,material.data()+0x68,4);
+    if((runtime&0x80)&&!forceDefault)throw std::invalid_argument("native ready graph needs its graph binding caller");
+    msm2BindVoxelMaterial(entries,first,shaderType,entryMode,0x11,services);
+    return 0;
+}
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> projection) {
     const auto dimension=[](int32_t v) { return simd::cvtss_f32(simd::cvtsi32_ss(simd::setzero_ps(),v)); };
     return {std::bit_cast<uint32_t>(simd::div_ss(1.f,dimension(width))),

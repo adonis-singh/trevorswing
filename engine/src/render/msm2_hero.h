@@ -259,6 +259,18 @@ void msm2BindCasterFx(const Msm2CasterFxInput& input,uint32_t bindingFlags,bool 
 uint64_t msm2BindGraphlessCaster(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> firstEntry,
                                  std::span<const uint8_t> material,uint8_t graphShaderType,uint32_t entryMode,
                                  bool forceDefault,bool forceDoubleSided,uint32_t renderMode,Msm2CasterServices& services);
+struct Msm2VoxelServices: Msm2CasterServices {
+    // Native2aea880 binds depth table index1 with stencil reference255.
+    virtual void depth(uint32_t index,uint32_t stencilReference)=0;
+};
+// Whole2aea880: snapshot the first entry header before state callbacks, write b8
+// in native order, then reuse2ae7db0. Actual source spans and GPU services are required.
+void msm2BindVoxelMaterial(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> firstEntry,
+                           uint8_t graphShaderType,uint32_t entryMode,uint32_t bindingFlags,Msm2VoxelServices& services);
+//2ae8f20's graphless pipeline-pass3 caller selects binding flags0x11 and returns null.
+uint64_t msm2BindGraphlessVoxel(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> firstEntry,
+                                std::span<const uint8_t> material,uint8_t graphShaderType,uint32_t entryMode,
+                                bool forceDefault,Msm2VoxelServices& services);
 
 using Msm2SceneObject = std::array<uint8_t, 320>;
 // 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.
