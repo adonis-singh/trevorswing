@@ -57,6 +57,7 @@ struct Env : BindingEnv {
   uint8_t *cloneTarget = nullptr;
   uint32_t retainCount = 0;
   bool insertionRoot = false;
+  bool queryMutations = false;
   std::vector<Event> events;
   explicit Env(ts::Oracle &o) : oracle(o) {}
   uint64_t id(const void *p) { return uint64_t(p) - uint64_t(&state); }
@@ -67,10 +68,18 @@ struct Env : BindingEnv {
     retainCount = 0;
     cloneTarget = nullptr;
     insertionRoot = false;
+    queryMutations = false;
     events.clear();
   }
   void *Lookup(uint32_t handle) override {
     events.push_back({0, handle});
+    if (queryMutations && events.size() == 1) {
+      //The native query holds count but observes the next link after registry callbacks.
+      state.slots[0][1] = 0;
+      if (mode % 2)
+        put(state.slots[0].data(), 0x38, state.slots[2].data());
+      put(state.runtime.data(), 4, get<uint32_t>(state.runtime.data(), 4) ^ 0x80);
+    }
     if (fullInsertion && handle >= 30 && handle < 30 + state.allocated.size())
       return state.allocated[handle - 30].data();
     if (insertionRoot && handle == 30)
@@ -547,24 +556,16 @@ struct InsertServices : InsertionEnv {
   }
   void ReturnSlot(void *runtime, void *slot) override {
     event(24, binding.id(runtime), binding.id(slot));
-    auto *at = get<uint8_t *>(runtime, 0x50);
-    if (at == slot)
-      put(runtime, 0x50, get<uint8_t *>(slot, 0x38));
-    else {
-      while (at && get<uint8_t *>(at, 0x38) != slot)
-        at = get<uint8_t *>(at, 0x38);
-      if (!at)
-        std::abort();
-      put(at, 0x38, get<uint8_t *>(slot, 0x38));
-    }
-    put(slot, 0x38, get<uint8_t *>(runtime, 0x58));
-    put(runtime, 0x58, slot);
-    put(runtime, 0x30, get<uint64_t>(runtime, 0x30) &
-                           ~(uint64_t(1) << get<uint8_t>(slot, 0)));
+    if (binding.originalSide)
+      binding.oracle.fn<MSABI void (*)(void *, void *)>(0x28d20a0)(runtime, slot);
+    else
+      InsertionEnv::ReturnSlot(runtime, slot);
   }
   const void *Transition(void *predecessor, uint32_t cls) override {
     event(25, binding.id(predecessor), cls);
-    return binding.mode % 2 ? nullptr : state.instances[10].data();
+    return binding.originalSide
+        ? binding.oracle.fn<MSABI const void *(*)(void *, uint32_t)>(0x28d7da0)(predecessor, cls)
+        : InsertionEnv::Transition(predecessor, cls);
   }
   uint32_t Register(void *instance) override {
     uint32_t fresh = 30;
@@ -592,11 +593,13 @@ struct InsertServices : InsertionEnv {
     std::memcpy(static_cast<uint8_t *>(instance) + 0x3d0, source, sizeof *source);
     put(instance, 4, get<uint32_t>(instance, 4) | kPushed);
   }
-  bool HasLayers(void *runtime) override {
+  bool AllActiveLooping(void *runtime, BindingEnv &registry) override {
     event(29, binding.id(runtime));
-    put(runtime, 4, get<uint32_t>(runtime, 4) ^ 0x80);
-    return binding.mode % 2 != 0;
+    return binding.originalSide
+        ? binding.oracle.fn<MSABI bool (*)(void *)>(0x28d1d20)(runtime)
+        : InsertionEnv::AllActiveLooping(runtime, registry);
   }
+
 };
 InsertServices *insertion;
 MSABI void *insertActor(void *runtime) { return insertion->Actor(runtime); }
@@ -636,7 +639,7 @@ MSABI void *insertClock(void *instance, void *output, void *modifier, float dt,
   insertion->Clock(instance, source, noSync);
   return static_cast<uint8_t *>(instance) + 0x3d0;
 }
-MSABI bool insertHasLayers(void *runtime) { return insertion->HasLayers(runtime); }
+MSABI bool insertAllActiveLooping(void *runtime) { return insertion->AllActiveLooping(runtime, *env); }
 void setupActorLookup(ts::Oracle &o, uint64_t n, void *runtime) {
   const uint32_t count = uint32_t(n % 9), index = uint32_t(n % 8);
   const uint16_t generation = n % 3 == 0 ? 0 : uint16_t(1 + n % 0x7ff);
@@ -647,6 +650,16 @@ void setupActorLookup(ts::Oracle &o, uint64_t n, void *runtime) {
   put(state.actors[index].b, 8, uint16_t(n % 11 == 0 ? generation ^ 1 : generation));
   put(o.exe.at(0xc0bec50), 0, state.actors.data());
   put(o.exe.at(0xc0bec6c), 0, count);
+}
+void setupTransitions(void *instance, uint32_t mode) {
+  const uint16_t count = uint16_t(mode % 6);
+  auto *table = static_cast<uint8_t *>(instance) + 0x4a0;
+  put(instance, 0x1c, count);
+  put(instance, 0x40, table);
+  for (uint32_t j = 0; j != count; ++j) {
+    put(table, j * 8, uint32_t(100 + j));
+    put(table, j * 8 + 4, uint32_t(0x3e000000 + (mode & 0xffff)));
+  }
 }
 void insertions(ts::Oracle &o, ts::Checker &k) {
   patchCall(o, 0x28d000f, reinterpret_cast<const void *>(&ready));
@@ -663,7 +676,8 @@ void insertions(ts::Oracle &o, ts::Checker &k) {
   patchCall(o, 0x28d034d, reinterpret_cast<const void *>(&insertRegister));
   patchCall(o, 0x28d04cb, reinterpret_cast<const void *>(&insertPrepare));
   patchCall(o, 0x28d0536, reinterpret_cast<const void *>(&insertClock));
-  patchCall(o, 0x28d0548, reinterpret_cast<const void *>(&insertHasLayers));
+  patchCall(o, 0x28d0548, reinterpret_cast<const void *>(&insertAllActiveLooping));
+  patchCall(o, 0x28d1d69, reinterpret_cast<const void *>(&lookup));
   const auto native = o.fn<MSABI uint8_t (*)(void *, uint32_t *, void *, float, const void *)>(0x28cff60);
   Env services(o);
   InsertServices extra(services);
@@ -709,6 +723,7 @@ void insertions(ts::Oracle &o, ts::Checker &k) {
         put(old, 0x404, special[(n + q) % std::size(special)]);
         put(old, 0x410, special[(n + 2 * q) % std::size(special)]);
         put(old, 0x42c, handle);
+        setupTransitions(old, uint32_t(n + q));
         if (!q)
           for (auto &table : state.current)
             table[slot[0]] = handle;
@@ -829,6 +844,7 @@ void composedBindings(ts::Oracle &o, ts::Checker &k) {
         put(in, 0x424, .25f);
         put(in, 0x428, .25f);
         put(in, 0x42c, handle);
+        setupTransitions(in, uint32_t(n + q));
         if (!q)
           for (auto &table : state.current)
             table[layer] = handle;
@@ -896,6 +912,107 @@ void actorTimes(ts::Oracle &o, ts::Checker &k) {
   }
   ts::set_game_mxcsr();
 }
+void insertionLeaves(ts::Oracle &o, ts::Checker &k) {
+  const auto nativeReturn = o.fn<MSABI void (*)(void *, void *)>(0x28d20a0);
+  const auto nativeTransition = o.fn<MSABI const void *(*)(void *, uint32_t)>(0x28d7da0);
+  const auto nativeMode = o.fn<MSABI bool (*)(void *)>(0x28d1d20);
+  patchCall(o, 0x28d1d69, reinterpret_cast<const void *>(&lookup));
+  Env services(o);
+  InsertServices extra(services);
+  env = &services;
+  for (uint64_t n = 0; n != 20000; ++n) {
+    fill(&state, sizeof state);
+    auto *runtime = state.runtime.data();
+    const uint32_t count = 1 + uint32_t(n % state.slots.size());
+    uint64_t presence = 0;
+    for (uint32_t j = 0; j != count; ++j) {
+      auto *slot = state.slots[j].data();
+      slot[0] = uint8_t((10 * j + n % 10) & 63);
+      presence |= uint64_t(1) << slot[0];
+      put(slot, 0x38, j + 1 == count ? nullptr : state.slots[j + 1].data());
+    }
+    put(runtime, 0x50, state.slots[0].data());
+    put(runtime, 0x58, count == state.slots.size() ? nullptr : state.slots[count].data());
+    put(runtime, 0x30, presence);
+    put(runtime, 0xe0, state.current[0].data());
+    auto *slot = state.slots[(n / 6) % count].data();
+    const State before = state;
+    nativeReturn(runtime, slot);
+    const State expected = state;
+    state = before;
+    extra.InsertionEnv::ReturnSlot(runtime, slot);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
+               {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
+               "native slot return/current/index/presence/unwritten bytes", n);
+  }
+  for (uint64_t n = 0; n != 30000; ++n) {
+    std::array<uint8_t, 0x470> instance;
+    std::array<std::array<uint32_t, 2>, 128> table;
+    fill(instance.data(), instance.size());
+    fill(table.data(), sizeof table);
+    const uint16_t count = uint16_t(n % (table.size() + 1));
+    put(instance.data(), 0x1c, count);
+    put(instance.data(), 0x40, table.data());
+    for (uint32_t j = 0; j != count; ++j)
+      table[j][0] = uint32_t(n % 2 ? 0x80000000u + j / 2 : j / 2);
+    const uint32_t key = n % 5 == 0 ? 0xffffffffu
+                       : n % 3 == 0 ? random()
+                       : (n % 2 ? 0x80000000u : 0u) + uint32_t(n / 5) % 65;
+    const auto savedInstance = instance;
+    const auto savedTable = table;
+    const void *expected = nativeTransition(instance.data(), key);
+    const void *actual = extra.InsertionEnv::Transition(instance.data(), key);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&actual), sizeof actual},
+               {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
+               "native unsigned transition lookup/midpoint duplicates", n);
+    k.eq_bytes(instance, savedInstance, "transition lookup leaves instance untouched", n);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(table.data()), sizeof table},
+               {reinterpret_cast<const uint8_t *>(savedTable.data()), sizeof savedTable},
+               "transition lookup leaves table untouched", n);
+  }
+  uint64_t marked = 0, empty = 0;
+  for (uint64_t n = 0; n != 20000; ++n) {
+    fill(&state, sizeof state);
+    auto *runtime = state.runtime.data();
+    put(runtime, 0x50, n % 7 == 0 ? nullptr : state.slots[0].data());
+    for (uint32_t j = 0; j != state.slots.size(); ++j) {
+      auto *slot = state.slots[j].data();
+      slot[1] = uint8_t((n + j) % 7);
+      put(slot, 0x38, j + 1 == state.slots.size() ? nullptr : state.slots[j + 1].data());
+      for (uint32_t q = 0; q != slot[1]; ++q)
+        put(slot, 4 + 4 * q, uint32_t((n + 2 * j + q) % 15));
+    }
+    for (uint32_t j = 0; j != state.instances.size(); ++j) {
+      uint32_t flags = random() & ~(kActive | 4u);
+      if (n % 11 && (n % 3 || j % 2))
+        flags |= kActive;
+      if (n % 2 || j % 3)
+        flags |= 4;
+      put(state.instances[j].data(), 4, flags);
+    }
+    const State before = state;
+    services.reset(uint32_t(n));
+    services.queryMutations = n % 5 == 0;
+    const bool expected = nativeMode(runtime);
+    const State expectedState = state;
+    const auto events = services.events;
+    state = before;
+    services.reset(uint32_t(n), false);
+    services.queryMutations = n % 5 == 0;
+    const bool actual = extra.InsertionEnv::AllActiveLooping(runtime, services);
+    marked += expected;
+    empty += events.empty();
+    k.eq_u32(actual, expected, "native active mode ignores null/inactive and requires all marked", n);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
+               {reinterpret_cast<const uint8_t *>(&expectedState), sizeof expectedState},
+               "native active mode holds count/reads live next link", n);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(services.events.data()), services.events.size() * sizeof(Event)},
+               {reinterpret_cast<const uint8_t *>(events.data()), events.size() * sizeof(Event)},
+               "native active mode registry lookup order", n);
+  }
+  std::printf("native insertion helpers 20000 slot returns/30000 transitions/20000 active queries/%llu all marked/%llu no lookups\n",
+              (unsigned long long)marked, (unsigned long long)empty);
+}
 } // namespace
 int main() {
   auto &o = ts::Oracle::get();
@@ -912,6 +1029,7 @@ int main() {
   pinnedTags(o, k);
   lifecycle(o, k);
   actorTimes(o, k);
+  insertionLeaves(o, k);
   insertions(o, k);
   composedBindings(o, k);
   return k.report();

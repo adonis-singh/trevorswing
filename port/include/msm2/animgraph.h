@@ -190,12 +190,13 @@ struct InsertionEnv {
   virtual double FallbackTime() = 0;                             //c10e6e0
   virtual void UpdateBlends(void* runtime, float seconds) = 0;    //28d5050, selector/output zero
   virtual bool Admit(void* runtime, void* instance) = 0;          //28d1060, mode zero
-  virtual void ReturnSlot(void* runtime, void* slot) = 0;         //28d20a0
-  virtual const void* Transition(void* predecessor, uint32_t cls) = 0; //28d7da0
+  virtual void ReturnSlot(void* runtime, void* slot);             //28d20a0, portable default
+  virtual const void* Transition(void* predecessor, uint32_t cls); //28d7da0, portable default
   virtual uint32_t Register(void* instance) = 0;                 //28b3700, ba9da60 registry, flags zero
   virtual void Prepare(void* runtime, void* instance) = 0;        //28d4ac0, mode zero
   virtual void Clock(void* instance, const SyncRecord* source, uint8_t noSync) = 0; //28db140, output/modifier/dt zero
-  virtual bool HasLayers(void* runtime) = 0;                     //28d1d20
+  //28d1d20: true only when at least one active instance exists and all loop.
+  virtual bool AllActiveLooping(void* runtime, BindingEnv& binding);
 };
 //28cff60: options may be null, otherwise the native 0x28-byte request record.
 //Return is whether a new slot was allocated; result/instance+42c carry the actual registry/error handle.

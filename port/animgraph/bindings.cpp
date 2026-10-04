@@ -83,6 +83,72 @@ double InsertionEnv::Time(void *value) {
   return actor::Time(*static_cast<const actor::Actor *>(value), FallbackTime());
 }
 
+void InsertionEnv::ReturnSlot(void *runtime, void *value) {
+  auto *graph = static_cast<uint8_t *>(runtime);
+  auto *slot = static_cast<uint8_t *>(value);
+  auto *previous = read<uint8_t *>(graph, 0x50);
+  if (previous == slot) {
+    write(graph, 0x50, read<uint8_t *>(slot, 0x38));
+  } else {
+    while (previous && read<uint8_t *>(previous, 0x38) != slot)
+      previous = read<uint8_t *>(previous, 0x38);
+    if (!previous)
+      throw std::runtime_error("native returned slot is not live");
+    write(previous, 0x38, read<uint8_t *>(slot, 0x38));
+  }
+  write(slot, 0x38, read<uint8_t *>(graph, 0x58));
+  write(graph, 0x58, slot);
+  const uint8_t layer = slot[0];
+  const uint64_t presence = read<uint64_t>(graph, 0x30) &
+                            ~(uint64_t(1) << (layer & 63));
+  write(graph, 0x30, presence);
+  if (!presence)
+    write(graph, 4, read<uint32_t>(graph, 4) & ~uint32_t(0x40));
+  graph[0x60 + layer] = 0xff;
+  write(read<uint32_t *>(graph, 0xe0), size_t(layer) * 4, uint32_t(0x80000001));
+}
+
+const void *InsertionEnv::Transition(void *predecessor, uint32_t cls) {
+  //28d7da0/308def0: unsigned binary search; duplicate keys retain the native midpoint choice.
+  uint32_t count = read<uint16_t>(predecessor, 0x1c), begin = 0;
+  const auto *table = read<const uint8_t *>(predecessor, 0x40);
+  while (count) {
+    const uint32_t middle = count >> 1;
+    const auto *record = table + size_t(begin + middle) * 8;
+    const uint32_t key = read<uint32_t>(record, 0);
+    if (key == cls)
+      return record;
+    if (key > cls)
+      count = middle;
+    else {
+      begin += middle + 1;
+      count = (count - 1) >> 1;
+    }
+  }
+  return nullptr;
+}
+
+bool InsertionEnv::AllActiveLooping(void *runtime, BindingEnv &binding) {
+  //28d1d20 holds each slot count across lookups, then reads the live next link.
+  uint32_t active = 0, marked = 0;
+  auto *slot = read<uint8_t *>(runtime, 0x50);
+  while (slot) {
+    const uint8_t count = slot[1];
+    for (uint32_t j = 0; j != count; ++j) {
+      const void *instance = binding.Lookup(read<uint32_t>(slot, 4 + j * 4));
+      if (!instance)
+        continue;
+      const uint32_t flags = read<uint32_t>(instance, 4);
+      if (flags & kActive) {
+        ++active;
+        marked += (flags >> 2) & 1;
+      }
+    }
+    slot = read<uint8_t *>(slot, 0x38);
+  }
+  return active && active == marked;
+}
+
 void FingerprintTags(void *tags) {
   uint16_t flags = read<uint16_t>(tags, 0);
   if (flags & 1)
@@ -464,7 +530,7 @@ bool InsertNativeInstance(void *runtime, uint32_t *result, void *instance,
     env.Clock(in, reinterpret_cast<const SyncRecord *>(source), synchronize ^ 1);
   }
   //The native query may mutate runtime flags; read them after the callback.
-  const bool hasLayers = env.HasLayers(graph);
+  const bool hasLayers = env.AllActiveLooping(graph, binding);
   flags = read<uint32_t>(graph, 4);
   write(graph, 4, ((hasLayers ? flags | 0x40 : flags & ~uint32_t(0x40)) | 0x24));
   write(graph, 0xc, read<uint32_t>(graph, 0xc) | read<uint32_t>(in, 8));
