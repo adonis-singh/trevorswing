@@ -42,7 +42,14 @@ python3 engine/tools/lift.py d8d160 liftedPopulationPedCount '->rax' --rdata-glo
 
 # d8cd20 derives live spawn budgets from authored zone/density and existing quality interpolation.
 python3 engine/tools/lift.py d8cd20 liftedPopulationTuning '->void' --rdata-global --rsp-arg \
-  --export d8cd20 --export 1332470 \
+  --export d8cd20 --export 1332470 --export d8cb20 \
+  --call '4d50b0=CallTrafficService(c,G(0x4d50b0),{entry_rsp});' \
+  --call 'd8bf00=CallTrafficService(c,G(0xd8bf00),{entry_rsp});' \
+  --call '939940=CallTrafficService(c,G(0x939940),{entry_rsp});' \
+  --call '9398e0=CallTrafficService(c,G(0x9398e0),{entry_rsp});' \
+  --call 'd90100=CallTrafficService(c,G(0xd90100),{entry_rsp});' \
+  --call 'c10830=CallTrafficService(c,G(0xc10830),{entry_rsp});' \
+  --call 'd902b0=CallTrafficService(c,G(0xd902b0),{entry_rsp});' \
   --call '13b9040=CallTrafficService(c,G(0x13b9040),{entry_rsp});' \
   --call '13d37b0=CallTrafficService(c,G(0x13d37b0),{entry_rsp});' \
   --call '1332470=CallTrafficService(c,G(0x1332470),{entry_rsp});' \

@@ -61,6 +61,10 @@ void WorldEntityCallback(LiftCpu& cpu,uint64_t target);
 // construction/attachment and existing fed200/fed280 require fullCPU services on the caller stack.
 void InitializeWorld(LiftCpu& cpu);
 
+// d8cb20 initializes population resources from the authored typeB/default descriptor and retained model list.
+// Parser/reset/model services and the live registry are required; no resource table is initialized here.
+void InitializePopulationResource(LiftCpu& cpu);
+
 // Native region/reaction wrappers787030/c1f7a0/15c6d30/e153e0, plus the existing traced791610
 // selector. Live region tables/pools and reaction callees are required; unseen selector paths stop.
 // c6fd40/c67000 resolve/build native entity resource handles; encoded pools and handle services remain required.

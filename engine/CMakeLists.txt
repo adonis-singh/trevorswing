@@ -292,6 +292,8 @@ add_test(NAME world_vehicle_ai_registers_oracle COMMAND tse_entity_update_oracle
 add_test(NAME world_vehicle_ai_boot_registers_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe vehicle-ai)
 add_test(NAME population_tuning_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe tuning)
 add_test(NAME population_tuning_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe tuning)
+add_test(NAME population_resource_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-resource)
+add_test(NAME population_resource_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-resource)
 add_test(NAME population_entry_flags_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe entry-flags)
 add_test(NAME population_entry_flags_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe entry-flags)
 add_test(NAME world_fragment_child_enabled_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe entry-enabled)
