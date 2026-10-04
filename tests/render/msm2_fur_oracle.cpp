@@ -772,7 +772,14 @@ int main() {
     std::array<uint8_t,0x170> prefixState{};
     size_t packetChecks=0,packetDifferences=0,packetAliases=0,inherited=0;
     constexpr std::array<size_t,7> packetOffsets{0,64,144,164,172,176,400};
-    for(uint32_t mode:{0u,0x40u,0x8000u,0x8040u})for(uint32_t rounding:{0u,0x2000u,0x4000u,0x6000u}) {
+    // Shared portable SIMD explicitly supports nearest MXCSR only. Keep the
+    // native directed-rounding extension separate; never bypass that contract.
+#if TSE_SIMD_NATIVE
+    constexpr std::array<uint32_t,4> roundingModes{0,0x2000,0x4000,0x6000};
+#else
+    constexpr std::array<uint32_t,1> roundingModes{0};
+#endif
+    for(uint32_t mode:{0u,0x40u,0x8000u,0x8040u})for(uint32_t rounding:roundingModes) {
         simd::setcsr((savedCsr&~0xe040u)|mode|rounding);
         for(uint32_t n=0;n<12500;++n) {
             const auto bits=[&] {return n<256?special[random()%std::size(special)]:uint32_t(random());};
@@ -807,7 +814,7 @@ int main() {
         catch(const std::invalid_argument&){++packetGuards;}
     }
     packetDifferences+=packetGuards!=4;differences+=packetDifferences;
-    std::printf("native draw prefix:200000 original slices/16 FTZ-DAZ-rounding modes/%zu storage words/%zu differences,%zu source aliases/%zu inherited objects,guards%zu/4\n%s\n",
-                packetChecks,packetDifferences,packetAliases,inherited,packetGuards,packetDifferences?"FAIL":"PASS");
+    std::printf("native draw prefix:%zu original slices/%zu FTZ-DAZ-rounding modes/%zu storage words/%zu differences,%zu source aliases/%zu inherited objects,guards%zu/4\n%s\n",
+                50000*roundingModes.size(),4*roundingModes.size(),packetChecks,packetDifferences,packetAliases,inherited,packetGuards,packetDifferences?"FAIL":"PASS");
     return differences?1:0;
 }
