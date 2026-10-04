@@ -3081,6 +3081,12 @@ int main() {
     parserNativeJump=reinterpret_cast<NativeJumpFn>(ntdll.export_va("longjmp"));
     parserNativeRestore=reinterpret_cast<NativeJumpFn>(ntdll.at(0x10d70));parserJumpBuffer=exe.at(0xc1b3770);
     parserNativeBody=nativeParseAll;
+    using SaveRegistersFn=int64_t(MSABI*)(void*,void*);
+    const auto saveRegisters=reinterpret_cast<SaveRegistersFn>(ntdll.export_va("_setjmp"));
+    const auto hardwareControl=[&] {
+        alignas(16) uint8_t saved[0x100];saveRegisters(saved,nullptr);
+        return Read<uint32_t>(saved+0x58)&0xffc0;  //Native longjmp does not update portable SIMD's control shadow.
+    };
     exe.patch_jump(0x3152290,reinterpret_cast<void*>(&NativeStatementSelect));
     exe.patch_jump(0x31525b0,reinterpret_cast<void*>(&NativeStatementAssignment));
     exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&NativeFatal));
@@ -3112,15 +3118,16 @@ int main() {
         else expected=nativeLoadBuffer(text,std::strlen(text),filename,map,heap,mode,context);
         expectedReader=reader;const auto expectedCalls=statementCalls;const bool expectedFatal=fatal;
         const auto expectedFatalText=fatalText;const unsigned expectedUnwinds=parserUnwinds;
-        const uint32_t expectedCsr=tse::simd::getcsr()&0xffc0;
+        const uint32_t expectedCsr=hardwareControl();
         reader=savedReader;statementCalls.clear();fatal=false;fatalText.clear();parserUnwinds=0;parserRunMode=2;tse::simd::setcsr(csr);
         int32_t got;
         if(family==0)got=RunParser(&PortRunBody,reader,&statementServices);
         else if(family==1)got=ParseBuffer(reader,map,heap,statementServices);
         else got=LoadBuffer(text,std::strlen(text),filename,map,heap,mode,context,statementServices);
-        checks+=6;
+        checks+=7;
         if(got!=expected || fatal!=expectedFatal || fatalText!=expectedFatalText || statementCalls!=expectedCalls ||
            (family!=2 && std::memcmp(&reader,&expectedReader,sizeof reader)) || (tse::simd::getcsr()&0xffc0)!=expectedCsr ||
+           hardwareControl()!=expectedCsr ||
            expectedUnwinds!=unsigned(expectedFatal)) {
             std::printf("FAIL parser boundary%u family%u return%d/%d fatal%d/%d reader+%zx calls%zu/%zu csr%x/%x unwinds%u\n",
                 c,family,got,expected,fatal,expectedFatal,Difference(reader.b,expectedReader.b,sizeof reader),
