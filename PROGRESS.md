@@ -4626,3 +4626,17 @@ explicit archive/locale, no loaded Actor. Harness-transferred answer_diff reader
 now preserves available frozen15ab comparisons and fails6 missing hooks instead
 of abort;18027/18305 numeric differences remain. No traversal/Feel acceptance.
 Evidence docs/log/lead.md and scratch/lead/game-loop/answer-coverage.
+
+## 2026-10-04 23:19 — physics-runtime: full resource completion/state4 producer
+
+Lead22:59 completion→Place dependency delivered17a3890f0: complete native
+29606f0 HandleLoad,2960330 state4/generation/notify producer and ordered
+295f260 job copy, reusing checked load/DAT1/failure APIs. Linux/Windows
++sharednew2/retainedload2 =4/4PASS2.81s. Eachnew36k original calls/360012
+whole-state/payload/order/profile checks0 (1.38GB);1509 originalLoad chains,
+3107 loaded/972 pending/6213 failed,10034 notify. Eleven source bodies+Actor
+vtable intact; callbacks/profile controlled only in proof, actual runtime
+providers mandatory. Old482576 loading checks0 each retained. Lead real
+completion/Place/Game consumer next; no loadedActor/live physics/Feel claim.
+Evidence `data/scratch/physics-runtime/resource-completion/completion.log`;
+exact API/provider contract in owned log/runtime-contract.json. Ragdoll OPEN.

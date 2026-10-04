@@ -3049,3 +3049,59 @@ live physics or Feel claim and player ragdoll remains OPEN. Evidence:
 `data/scratch/physics-runtime/resource-loading/{source.json,build.json,
 complete.json,loading.log,runtime-contract.json}`; no own jobs/game/input
 locks. Offer only next concrete reached initializer/physics/provider gap.
+
+## 2026-10-04 23:19 — actual completion parent and persistent loaded-state producer
+
+Lead22:59 observed next dependency after the loaded-buffer proof: successful
+vf21 returns4 but real persistent status4 is written by29606f0 HandleLoad
+through2960330, not LoadAssetRecord. New `port/actor/resource_completion.cpp`
+plus additive `msm2/actor.h` APIs HandleAssetLoad, CompleteAssetRecord and
+CopyAssetLoadJob295f260 preserve the complete native parent. Original source
+295f260 is a field-by-field0xb0 copy, with untouched byte23 and four ordered
+16+8-byte chunks; caller can alias source/destination, so no whole memcpy.
+
+HandleAssetLoad computes record from actual signed job+1c/manager stride,
+holds/reloads names/profile state, checks job+22 special handling and actual
+asset IDs, preserves already-loaded reloading return0, and saturates active
+u16 count. Stale/disabled-reload paths retain actual job-release virtuals and
+priority/flags order. Reload saves48 bytes, clears owned-name bit before
+vf24(force1), tests actual vf32 to restore the record conditionally, releases
+current packed backing via vf6, then resets the native fields. Successful
+load holds job+21 flags before vf21, updates only packed low6 bits, routes
+result4 to actual completion, result3 to pending queue or failure when full,
+and other result bytes to vf17+job release. Pending copy preserves queue
+metadata, borrowed stream rows/live count and source/destination aliasing.
+Unsuccessful load invokes the checked FailAssetRecord with original index
+and reason, then releases the job. Final flag/profile restoration retains
+callback mutation and no-write edges.
+
+CompleteAssetRecord is the actual2960330 producer: increments generation
+byte, writes state4, appends finished u16 index when admitted, invokes actual
+manager+b0 callback only when requested, then rereads priority pointer and
+updates native flags. It does not supply a loader/job answer. New services
+require actual vf5/8/19/21/24/32/6 and notify identities, actual profile TLS,
+existing failure diagnostics, live c142f49/c142f4a/c1431c1 and six installed
+profile purposes5d29cb0/cd0/d10/d60/d98/dc8. Lead retains normal Acquire,
+archive/backing/Place/runtime orchestration; all providers remain explicit.
+
+c5f5067d8 published17a3890f0eb4d19208ca06bbe58125926d50e388. Linux/Windows
+headcheck +new native/portable2 and retained load2 shared4/4PASS2.81s. Each
+new variant36000 intact original calls/360012 whole-header, records, jobs,
+backing, payload, names, flags, profile and ordered-callback checks0,
+1376064000 bytes;11737 consumed/263 deferred,3107 loaded/972 pending/6213
+failed,10034 notifications,1509 original loaded-buffer chains and140272
+profile/virtual events. Eleven original source bodies plus actual Actor
+vtable guarded unchanged. Original29606f0→2960330/295f260 and
+vf21→295f9e0→3099e70 plus2960500→2960290 are retained; only declared virtual,
+profile and diagnostic providers controlled. Direct copy overlap and
+completion counter aliases also compare; native pending third row mutates
+its own count, conditional reload restoration and callback-switched pointers
+are included. Old loading482576 checks0 per variant and actual twoBODY
+34032-byte checks retained unchanged. CMake peer model targets preserved.
+
+No actual loadedActor/live physics/Feel claim. The source/API is ready for
+lead's real completion→Place consumer; actual jobs, vf callbacks and backing
+must be bound. Evidence `data/scratch/physics-runtime/resource-completion/
+{source.json,build.json,complete.json,completion.log,runtime-contract.json}`.
+No own jobs/game/input/GPU locks. Euphoria/explosion WIP preserved and
+player ragdoll OPEN; next work only a concretely reached provider failure.
