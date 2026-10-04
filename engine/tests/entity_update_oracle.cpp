@@ -3399,6 +3399,59 @@ int populationScheduleOracle(bool zone=false,bool resource=false,bool actualLine
         trials,(unsigned long long)parsed,(unsigned long long)weighted,(unsigned long long)growth,(unsigned long long)allocations,(unsigned long long)frees,(unsigned long long)hashes,(unsigned long long)reads,(unsigned long long)maxCalls,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
+// Native d90c50 reads constructed56B zones and20B bounds; no terminal service runs for typed coordinates.
+int populationZoneBoundsOracle() {
+    std::array<uint8_t,542> original{};std::memcpy(original.data(),(void*)G(0xd90c50),original.size());
+    struct alignas(16) Heap {std::array<uint8_t,32*0x38> zones{};std::array<uint8_t,32*0x14> bounds{};} heap;
+    alignas(16)std::array<uint8_t,4096> stack{};const auto rsp=(uint64_t)stack.data()+stack.size()-0x108;
+    const auto oldRegions=rd<uint64_t>(G(0x4353980)),oldBounds=rd<uint64_t>(G(0x4353a18));
+    const auto oldCount=rd<uint64_t>(G(0x4353988));
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    struct Service final:tse::traffic::TrafficServices {void call(LiftCpu&,uint64_t,bool) final {std::abort();}} service;
+    tse::traffic::BootWorldFrame frame(clock,(uint64_t)gTeb);tse::traffic::TrafficServiceScope services(service);
+    std::mt19937_64 random(0xd90c50);auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
+    uint64_t bad=0,checks=0,empty=0,aliases=0,negative=0,large=0,small=0;entityNativeTarget=G(0xd90c50);
+    for(unsigned trial=0;trial<100000;++trial) {
+        fill(heap);fill(stack);fill(entityInputCpu);const unsigned count=trial%33;
+        const auto zones=(uint64_t)heap.zones.data(),bounds=trial%7==0?zones:(uint64_t)heap.bounds.data();aliases+=bounds==zones;empty+=!count;
+        wr<uint64_t>(G(0x4353980),zones);wr<uint64_t>(G(0x4353a18),bounds);wr<uint64_t>(G(0x4353988),random());wr<uint16_t>(G(0x4353988),uint16_t(count));
+        for(unsigned i=0;i<count;++i) {
+            // Distinct Z widths within a group preserve native use of the outer record's Z in every distance.
+            for(unsigned offset:{8,10,12,14,16,18}) {
+                const int16_t coordinate=trial%4?int16_t(random()):int16_t(0);
+                wr<int16_t>(bounds+i*0x14+offset,coordinate);
+            }
+        }
+        for(unsigned i=0;i<count;++i)wr<uint32_t>(zones+i*0x38+4,trial%3==0?7:trial%3==1?i:uint32_t(random()%8));
+        entityInputCpu.g[4]=rsp;const auto input=entityInputCpu;
+        const auto beforeHeap=heap;const auto beforeStack=stack;const auto countInput=rd<uint64_t>(G(0x4353988));
+        entityCpuInvoke();entityOutputCpu.g[4]-=8;const auto expectedCpu=entityOutputCpu;const auto expectedHeap=heap;const auto expectedStack=stack;
+        for(unsigned i=0;i<count;++i) {
+            negative+=rd<int16_t>(zones+i*0x38+0x24)<0||rd<int16_t>(zones+i*0x38+0x26)<0;
+            const bool radius=(rd<uint8_t>(zones+i*0x38+0x35)&8)!=0;large+=radius;small+=!radius;
+        }
+        heap=beforeHeap;stack=beforeStack;std::memcpy((void*)rsp,expectedStack.data()+stack.size()-0x108,8);auto cpu=input;
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters registers;std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,registers);std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::PopulationZoneBounds(cpu);
+#endif
+        const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap),stackSame=stack==expectedStack;
+        const bool globalsSame=rd<uint64_t>(G(0x4353980))==zones&&rd<uint64_t>(G(0x4353a18))==bounds&&rd<uint64_t>(G(0x4353988))==countInput;
+        checks+=4;if((!cpuSame||!heapSame||!stackSame||!globalsSame)&&bad++<8)std::printf("zone bounds%u CPU%d heap%d stack%d globals%d\n",trial,cpuSame,heapSame,stackSame,globalsSame);
+    }
+    wr<uint64_t>(G(0x4353980),oldRegions);wr<uint64_t>(G(0x4353a18),oldBounds);wr<uint64_t>(G(0x4353988),oldCount);
+    if(std::memcmp(original.data(),(void*)G(0xd90c50),original.size())||!empty||!aliases||!negative||!large||!small)return 2;
+    std::printf("%spopulation zone bounds100000 cases/%llu empty/%llu aliased banks/%llu negative centers/%llu large/%llu small radiusflags/%llu wholeCPU-heap-stack-global checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)empty,(unsigned long long)aliases,(unsigned long long)negative,(unsigned long long)large,(unsigned long long)small,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+}
+
 // Native5906b63 is the actual guard-selected controller; its guards remain a separate required dependency.
 int populationCyclePhaseOracle() {
     constexpr uint32_t roots[]={0x5906b63,0xd8c8d0};constexpr size_t lengths[]={25,588};
@@ -4158,6 +4211,7 @@ int main(int argc,char** argv) {
     const bool componentCreation=argc==3&&!std::strcmp(argv[2],"component-create");
     const bool scheduleFile=argc==3&&!std::strcmp(argv[2],"cycle-file");
     const bool cyclePhase=argc==3&&!std::strcmp(argv[2],"cycle-phase");
+    const bool zoneBounds=argc==3&&!std::strcmp(argv[2],"zone-bounds");
     const bool zoneSchedule=argc==3&&!std::strcmp(argv[2],"cycle-zone");
     const bool zoneResource=argc==3&&!std::strcmp(argv[2],"cycle-zone-resource");
     const bool cycleSchedule=argc==3&&!std::strcmp(argv[2],"cycle-schedule");
@@ -4166,7 +4220,7 @@ int main(int argc,char** argv) {
     const bool componentModelParent=argc==3&&!std::strcmp(argv[2],"component-model-parent");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent&&!componentCreation&&!cycleReset&&!cycleSchedule&&!zoneSchedule&&!zoneResource&&!scheduleFile&&!cyclePhase)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent&&!componentCreation&&!cycleReset&&!cycleSchedule&&!zoneSchedule&&!zoneResource&&!scheduleFile&&!cyclePhase&&!zoneBounds)return 2;
     const auto image=[&] {if(scheduleFile) {gd::load_images(argv[1]);return gd::g_exe;}return pe::map(argv[1]);}();base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -4198,6 +4252,7 @@ int main(int argc,char** argv) {
     if(componentCreation)return worldComponentCreationOracle();
     if(cycleReset)return populationCycleResetOracle();
     if(cyclePhase)return populationCyclePhaseOracle();
+    if(zoneBounds)return populationZoneBoundsOracle();
     if(cycleSchedule)return populationScheduleOracle();
     if(scheduleFile)return populationScheduleOracle(false,false,true);
     if(zoneSchedule||zoneResource)return populationScheduleOracle(true,zoneResource);

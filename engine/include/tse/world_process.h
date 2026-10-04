@@ -94,6 +94,10 @@ void PopulationSchedule(LiftCpu& cpu,uint64_t target);
 // Mode/resource/schedule/zone order and live file-list rereads; guard/platform services stay required.
 void PopulationCyclePhase(LiftCpu& cpu);
 
+// Native d90c50 groups live zone56B records by type, averaging signed20B bounds and radius.
+// Actual zone/bounds arrays and count remain caller-created; sqrt import stays mandatory.
+void PopulationZoneBounds(LiftCpu& cpu);
+
 // dadfa0 grows32B resource records; dae240 copies their nested16B references;
 // d8a890 releases the three-list bank. Native heap and virtual clone/release are mandatory.
 void PopulationResourceList(LiftCpu& cpu,uint64_t target);

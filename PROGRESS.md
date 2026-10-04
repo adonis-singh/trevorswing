@@ -3326,3 +3326,5 @@ Linux/Windows+Actor9/9PASS9.07s; nativeportable each200k roots/880k whole-
 state/result/fault/order checks0 incl7095lastowners/7872DIV. No AssetId casts;
 loader/residency/last-owner services/components/Game Actor stillrequired.
 Evidence actor-resource;docs/log/lead.md.
+
+2026-10-04 10:47 — world-population: canonicalregistry lifetime boot routes7955fb5ad Linux/Windows+6/6PASS3.02s,145CPU/45Slices. Two fullCPU entriesreusephysics actual15k/6308120 each+full45held/225engine0;no copied helperbody. Guardedstartup,actualmanager/pools/lock services andGame/liveworld remainrequired,noFeel. Evidence world-registry-routes-shared-*.
