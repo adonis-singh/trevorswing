@@ -28,13 +28,15 @@ const pe::Image* casterImage;
 MSABI void casterReset() {calls.push_back(10);}
 MSABI uint64_t casterVertexState(uint32_t index) {
     if(index!=9)std::abort();
-    uint64_t name;std::memcpy(&name,reinterpret_cast<void*>(casterImage->va(0xc0bbc18)+8*index),8);
+    uint64_t record,name;std::memcpy(&record,reinterpret_cast<void*>(casterImage->va(0xc0bbc18)+8*index),8);
+    std::memcpy(&name,reinterpret_cast<void*>(record+16),8);
     if(std::string_view(reinterpret_cast<const char*>(name))!="VertexShaders/VS_ModelShadowCaster")std::abort();
     calls.push_back(11);return casterVertex;
 }
 MSABI uint64_t casterPixelState(uint32_t index) {
     if(index!=13)std::abort();
-    uint64_t name;std::memcpy(&name,reinterpret_cast<void*>(casterImage->va(0xc0b9628)+8*index),8);
+    uint64_t record,name;std::memcpy(&record,reinterpret_cast<void*>(casterImage->va(0xc0b9628)+8*index),8);
+    std::memcpy(&name,reinterpret_cast<void*>(record+16),8);
     if(std::string_view(reinterpret_cast<const char*>(name))!="PixelShaders/PS_ShadowCaster")std::abort();
     calls.push_back(12);return casterPixel;
 }
