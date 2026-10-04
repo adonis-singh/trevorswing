@@ -1495,7 +1495,10 @@ class Lifter:
             E("goto Lret;")
             return
         if m == "rdtsc":
-            E("{ const uint64_t t = liftRdtsc(); g[0] = t & 0xffffffffull; g[2] = t >> 32; }")
+            if rva in self.sites:
+                E(self.sites[rva])
+            else:
+                E("{ const uint64_t t = liftRdtsc(); g[0] = t & 0xffffffffull; g[2] = t >> 32; }")
             return
         if m == "cpuid":
             E("liftCpuid(g);")
