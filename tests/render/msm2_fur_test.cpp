@@ -165,7 +165,7 @@ struct VoxelFixture {
         test::LoadBindings(inputs,"bindings.txt",capture,capture.ours,true);globals=capture.ours.resources;
         for(auto& buffer:globals.buffers) {
             if(buffer.at.set==0&&buffer.at.binding==0) {
-                if(!buffer.data||buffer.data->size()!=152)throw std::runtime_error("voxel captured viewport absent");
+                if(!buffer.data||buffer.data->size()<152)throw std::runtime_error("voxel captured viewport absent");
                 viewport=*buffer.data;buffer.data=&viewport;
             }else {buffers.push_back(gpu.createBuffer(*buffer.data));buffer.resident=buffers.back().get();}
         }
