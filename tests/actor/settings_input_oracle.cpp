@@ -2293,6 +2293,54 @@ int main() {
         }
         ++stringAssignments;stringAssignmentFatals+=fatal;stringServiceCalls+=assignmentServiceCount;
     }
+    //314f9c0 remains intact; only its string storage provider is controlled as above.
+    using ArrayElementFn=void(MSABI*)(void*,int32_t,const Token*,uint8_t,void*);
+    const auto nativeArrayElement=reinterpret_cast<ArrayElementFn>(exe.at(0x314f9c0));
+    alignas(8) std::array<uint8_t,768> arrayData,arraySaved,arrayExpected;
+    Token arrayToken,arrayTokenSaved,arrayTokenExpected;
+    constexpr uint32_t arrayKinds[]={8,9,5,10,8,9,0,6,7,17,24};
+    constexpr uint64_t arrayValues[]={0,1,0xffffffffffffffffull,0x8000000000000000ull,0x7fffffffffffffffull,
+        0x0000000100000001ull,0x3ff8000000000000ull,0x8000000000000001ull,0x0000000000000001ull,
+        0x7ff0000000000000ull,0xfff0000000000000ull,0x7ff8000000000001ull,0x41e0000000000000ull,
+        0x43e0000000000000ull,0x43f0000000000000ull,0xc3e0000000000000ull};
+    constexpr char arrayText[]="a\\n\\q\\\\text";
+    uint64_t arrayElements=0,arrayElementStrings=0,arrayElementAliases=0,arrayElementNoWrites=0;
+    for(unsigned c=0;c<120000;++c) {
+        Dirty(arrayData.data(),arrayData.size());Dirty(&arrayToken,sizeof arrayToken);Dirty(&reader,sizeof reader);
+        Write<int32_t>(reader.b+0x144,2);assignmentDestination=arrayData.data()+512;
+        const uint32_t kind=arrayKinds[c%std::size(arrayKinds)];const uint8_t type=uint8_t((c/std::size(arrayKinds))%24);
+        Token* input=c%5==0?reinterpret_cast<Token*>(arrayData.data()+256):&arrayToken;
+        Write(input->b,kind);
+        Write(input->b+0x10,c%3?arrayValues[(c/3)%std::size(arrayValues)]:Random());
+        if(kind==5) {Write(input->b+0x10,arrayText);Write<uint32_t>(input->b+0x18,sizeof(arrayText)-1);input->b[0x20]=uint8_t(c%2);}
+        const int32_t index=int32_t((c/7)%7)-3;
+        void* target=arrayData.data()+256;
+        //Unsupported pairs never dereference the array, even for an invalid provider pointer.
+        const bool supported=((kind==8 || kind==9) && type<=9) || (kind==5 && type==10) || (kind==10 && type==15);
+        if(!supported && c%11==0)target=reinterpret_cast<void*>(1);
+        void* context=c%13==0?nullptr:arrayData.data()+600;
+        const uint32_t csr=0x1f80|((c/13)%2?0x40:0)|((c/17)%2?0x8000:0);
+        assignmentMutation=(c/19)%7;arraySaved=arrayData;arrayTokenSaved=arrayToken;savedReader=reader;
+        assignmentServiceCalls.clear();assignmentServiceCount=0;fatal=false;fatalText.clear();tse::simd::setcsr(csr);
+        if(!sigsetjmp(failureJump,1))nativeArrayElement(target,index,input,type,context);
+        arrayExpected=arrayData;arrayTokenExpected=arrayToken;expectedReader=reader;
+        const auto expectedCalls=assignmentServiceCalls;const auto expectedFatalText=fatalText;
+        const bool expectedFatal=fatal;const unsigned expectedServiceCount=assignmentServiceCount;
+        arrayData=arraySaved;arrayToken=arrayTokenSaved;reader=savedReader;
+        assignmentServiceCalls.clear();assignmentServiceCount=0;fatal=false;fatalText.clear();tse::simd::setcsr(csr);
+        if(!sigsetjmp(failureJump,1))SetArrayElement(target,index,*input,type,context,assignmentServices);
+        checks+=6;
+        if(arrayData!=arrayExpected || std::memcmp(&arrayToken,&arrayTokenExpected,sizeof arrayToken) ||
+           std::memcmp(&reader,&expectedReader,sizeof reader) || fatal!=expectedFatal || fatalText!=expectedFatalText ||
+           assignmentServiceCalls!=expectedCalls || assignmentServiceCount!=expectedServiceCount) {
+            std::printf("FAIL array element%u kind%u type%u index%d alias%d csr%x data+%zx token+%zx reader+%zx calls%zu/%zu fatal%d/%d\n",
+                c,kind,type,index,c%5==0,csr,Difference(arrayData.data(),arrayExpected.data(),arrayData.size()),
+                Difference(arrayToken.b,arrayTokenExpected.b,sizeof arrayToken),Difference(reader.b,expectedReader.b,sizeof reader),
+                assignmentServiceCalls.size(),expectedCalls.size(),fatal,expectedFatal);return 1;
+        }
+        ++arrayElements;arrayElementStrings+=kind==5 && type==10;arrayElementAliases+=c%5==0;arrayElementNoWrites+=!supported;
+    }
+    assignmentDestination=assignData.data();tse::simd::setcsr(savedCsr);
     //Original storage/clear/copy bodies; only actual heap allocation/free are required providers.
     std::memcpy(exe.at(0x30c9440),originalStringFieldCode.data(),originalStringFieldCode.size());
     exe.patch_jump(0x312bd60,reinterpret_cast<void*>(&NativeStringStorageAllocate));
@@ -2971,6 +3019,9 @@ int main() {
         }
         ++embeddedBootstrapRoots;embeddedBootstrapBytes+=embeddedInput.size()+embeddedKey.size();
     }
+    std::printf("settings array element original: %llu calls/%llu strings/%llu aliased tokens/%llu unsupported pairs;whole array+token+reader+ordered context/string services0\n",
+        (unsigned long long)arrayElements,(unsigned long long)arrayElementStrings,(unsigned long long)arrayElementAliases,
+        (unsigned long long)arrayElementNoWrites);
     std::printf("settings embedded bootstrap original: %llu caller slices/%llu decoded text+key bytes;actual mutable decoder+profiles+flags+ordered module/system/parser services0\n",
         (unsigned long long)embeddedBootstrapRoots,(unsigned long long)embeddedBootstrapBytes);
     std::printf("settings module bootstrap original: %llu roots/%llu failed filenames/%llu native UCRT lowercase bytes/%llu supplied profiles/%llu initialgates;whole profile table+caller array+enabled/completion+ordered services0\n",

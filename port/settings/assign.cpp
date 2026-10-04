@@ -222,6 +222,45 @@ void AssignString(Reader& reader,uint32_t operation,const Token& input,StringAss
 void AssignmentEnv::String(Reader& reader,uint32_t operation,const Token& value) {
     AssignString(reader,operation,value,*this);
 }
+void SetArrayElement(void* array,int32_t index,const Token& token,uint8_t type,void* context,
+                     StringAssignmentEnv& env) {
+    const uint32_t kind=Read<uint32_t>(token.b);
+    auto* data=static_cast<uint8_t*>(array);
+    const int64_t offset=index;
+    if(kind==8 && type<=9) {
+        const uint64_t value=Read<uint64_t>(token.b+0x10);
+        switch(type) {
+            case 0:case 4:Write<uint8_t>(data+offset,uint8_t(value));break;
+            case 1:case 5:Write<uint16_t>(data+offset*2,uint16_t(value));break;
+            case 2:case 6:Write<uint32_t>(data+offset*4,uint32_t(value));break;
+            case 3:case 7:Write(data+offset*8,value);break;
+            case 8:tse::simd::store_ss(reinterpret_cast<float*>(data+offset*4),
+                       tse::simd::cvtsi64_ss(tse::simd::zero_ps(),std::bit_cast<int64_t>(value)));break;
+            case 9:tse::simd::store_sd(reinterpret_cast<double*>(data+offset*8),
+                       tse::simd::cvtsi64_sd(tse::simd::zero_pd(),std::bit_cast<int64_t>(value)));break;
+        }
+    } else if(kind==5 && type==10) {
+        void* field=data+offset*16;
+        const uint32_t hash=TokenHash(token);
+        env.StringField(field,Read<const char*>(token.b+0x10),Read<uint32_t>(token.b+0x18),
+                        hash,context,token.b[0x20]!=0);
+    } else if(kind==10 && type==15) {
+        Write(data+offset,Read<uint8_t>(token.b+0x10));
+    } else if(kind==9 && type<=9) {
+        const auto value=tse::simd::load_sd(reinterpret_cast<const double*>(token.b+0x10));
+        switch(type) {
+            case 0:case 4:Write<uint8_t>(data+offset,uint8_t(tse::simd::cvttsd_si32(value)));break;
+            case 1:case 5:Write<uint16_t>(data+offset*2,uint16_t(tse::simd::cvttsd_si32(value)));break;
+            case 2:Write<uint32_t>(data+offset*4,uint32_t(tse::simd::cvttsd_si64(value)));break;
+            case 3:Write(data+offset*8,Unsigned64(value));break;
+            case 6:Write<uint32_t>(data+offset*4,uint32_t(tse::simd::cvttsd_si32(value)));break;
+            case 7:Write<uint64_t>(data+offset*8,uint64_t(tse::simd::cvttsd_si64(value)));break;
+            case 8:tse::simd::store_ss(reinterpret_cast<float*>(data+offset*4),
+                       tse::simd::cvtsd_ss(tse::simd::zero_ps(),value));break;
+            case 9:tse::simd::store_sd(reinterpret_cast<double*>(data+offset*8),value);break;
+        }
+    }
+}
 void ClearString(void* field,void* heap,MapEnv& env) {
     void* allocation=Read<void*>(field);
     if(allocation && !(uint64_t(uintptr_t(allocation))>>63))env.Free(heap,allocation);
