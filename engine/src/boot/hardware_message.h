@@ -20,4 +20,8 @@ uint64_t allocateHardwareMessage(uint64_t extraInfo,uint64_t rawInputFlags,uint3
 // Down toggles bit0 only from released state; asynchronous mode also sets40.
 // Mouse X-button selection compares the entire64-bit wParam>>16 to1/2.
 void updateHardwareKeyState(std::span<uint8_t,256> state,uint32_t message,uint64_t wparam,uint32_t asynchronous);
+// Native thread-input hardware list sentinel+58/tail+60. Message links+0/+8,
+// kind+10/window+14/message+18/result-lock+50. Borrowed actual live records.
+uint64_t findHardwareMouseMessage(uint64_t threadInput,uint64_t incoming);
+uint32_t mergeHardwareMessage(uint64_t threadInput,uint32_t message,uint64_t incoming);
 }

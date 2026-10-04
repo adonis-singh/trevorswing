@@ -3,6 +3,7 @@
 #include <stdexcept>
 namespace tse::boot {
 namespace {
+template<class T>T read(uint64_t address,uint32_t offset){T value;std::memcpy(&value,reinterpret_cast<const void*>(address+offset),sizeof value);return value;}
 template<class T>void write(uint64_t address,uint32_t offset,T value){std::memcpy(reinterpret_cast<void*>(address+offset),&value,sizeof value);}
 }
 uint64_t allocateHardwareMessage(uint64_t extraInfo,uint64_t flags,uint32_t time,uint32_t extraSize,HardwareMessageHeap& heap){
@@ -54,5 +55,42 @@ void updateHardwareKeyState(std::span<uint8_t,256> state,uint32_t message,uint64
     if(key<0xa0||key>0xa5)return;
     const unsigned left=key&~1u,generic=0x10+(key-0xa0)/2;
     if((state[left]|state[left+1])&0x80)down(generic,0x80);else up(generic);
+}
+}
+
+namespace tse::boot {
+uint64_t findHardwareMouseMessage(uint64_t input,uint64_t incoming){
+    const auto sentinel=input+0x58;
+    auto candidate=read<uint64_t>(input,0x60);
+    while(candidate!=sentinel&&candidate){
+        const auto message=read<uint32_t>(candidate,0x18);
+        if((message&0x80000000)||message==0xff){candidate=read<uint64_t>(candidate,8);continue;}
+        if(read<uint64_t>(candidate,0x50))return 0;
+        const auto window=read<uint32_t>(candidate,0x14),wantedWindow=read<uint32_t>(incoming,0x14);
+        if(window&&window!=wantedWindow&&wantedWindow)return 0;
+        if(message!=read<uint32_t>(incoming,0x18)||read<uint32_t>(candidate,0x10)!=read<uint32_t>(incoming,0x10))return 0;
+        return candidate;
+    }
+    return 0;
+}
+uint32_t mergeHardwareMessage(uint64_t input,uint32_t message,uint64_t incoming){
+    const auto sentinel=input+0x58;
+    auto candidate=read<uint64_t>(input,0x60);
+    while(candidate!=sentinel){
+        if(read<uint32_t>(candidate,0x18)==message)break;
+        candidate=read<uint64_t>(candidate,8);
+    }
+    if(candidate==sentinel||read<uint64_t>(candidate,0x50))return 0;
+    if(read<uint32_t>(incoming,0x14)!=read<uint32_t>(candidate,0x14)||
+       read<uint32_t>(incoming,0x10)!=read<uint32_t>(candidate,0x10))return 0;
+    write(candidate,0x20,read<uint64_t>(incoming,0x20));write(candidate,0x28,read<uint64_t>(incoming,0x28));
+    write(candidate,0x30,read<uint32_t>(incoming,0x30));write(candidate,0x34,read<uint32_t>(incoming,0x34));
+    const auto time=read<uint32_t>(incoming,0x38);
+    const auto next=read<uint64_t>(candidate,0),previous=read<uint64_t>(candidate,8);
+    write(candidate,0x38,time);write(next,8,previous);write(previous,0,read<uint64_t>(candidate,0));
+    write(candidate,0,sentinel);
+    const auto tail=read<uint64_t>(input,0x60);
+    write(candidate,8,tail);write(tail,0,candidate);write(input,0x60,candidate);
+    return 1;
 }
 }
