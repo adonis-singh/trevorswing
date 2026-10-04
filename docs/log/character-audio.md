@@ -1440,3 +1440,33 @@ SourcePosta834b1fcc shared sound_event/source_event/source_release/command4/4PAS
 30.17s,8700009 command checks0 and prior readers/lifetimes retained. Evidence
 shared-source-post.log. Callback2d52560 complete body audited; float conversion
 3079ae0 already private in webmesh, ownership requested engine-render06:25.
+
+## 2026-10-04 06:44 — Native instance callback and canonical half conversion
+
+Complete2d52560 +enum gate2d42d00 port in existing sound_event files and same
+command oracle. SourceInstanceCallbackContext borrows actual high-bit bitmap
+9f6a608. Types1/80/8 read actual info0 instance pointer/+6 callback index; null/
+ffff/unoccupied exits preserve storage. Queue exact4B index plus1000 for80,
+plus2000+native half of info18 for8. Other types route only native enum100/200/
+400/800/1000/2000/4000, combined flags reject. No synchronous instance/source
+release; actual queue3097bf0(9f6a620) and dialog2d42930(c0dd150) required. Callback
+payload/bitmap guards explicitly reject unbound native inputs.
+
+Engine-render06:35 handed off ONLY existing ToHalf in spline_tube.cpp+its public
+webmesh_tube.h declaration. Kept one implementation, moved only this function
+outside anonymous linkage; no other tube/renderer functions changed. Native
+3079ae0 is6 instructions, VCVTPS2PH immediate0 fixedRNE. Existing tiny-value
+nearbyint branch incorrectly used caller rounding:100k raw cases exposed10447
+failures,instance-callback-half-original.log. Replaced ONLY tiny branch with exact
+integerRNE, signed zero and min-half/2 tie preserved. No x86 intrinsic/alternate
+conversion implementation added. Original native helper remains unmodified.
+
+Native+portable100k retained callbacks+enum gate+raw half values under all4 caller
+rounding modes/FTZ/DAZ:400001 added whole payload/instance/bitmap/queue/dialog/
+argument/guard and half-bit checks0 each. 5190 four-byte queues/1783 durations/
+31078 dialogs/1356 sentinels. All prior8700009 commands/SourcePost retained,
+combined9100010/0. instance-callback-{oracle,portable}.log. Portable fixture sets
+host modes through Cfesetround after SIMDRNE config; shared SIMD unchanged.
+FP exception/status bits not an assertion here. Actual normal callback consumer
+2d51090 complete151 instructions located/read, next; no Actor/audio-thread/PCM
+claim. ExternalPolicy89a57a824 shared lookup+sound2/2PASS2.51s,625149/0.

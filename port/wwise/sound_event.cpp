@@ -447,6 +447,31 @@ void PostSourceEvent(SourceEventResult& result,uint32_t handle,const std::byte* 
   result.status=0;result.token=index;
 }
 
+bool IsSourceDialogCallback(uint32_t type) {
+  return type==0x100||type==0x200||type==0x400||type==0x800||type==0x1000||type==0x2000||type==0x4000;
+}
+void DispatchSourceInstanceCallback(uint32_t type,std::span<const uint8_t> info,
+                                    SourceInstanceCallbackContext& context,SourceInstanceCallbackEnv& env) {
+  if(type!=1&&type!=0x80&&type!=8) {
+    if(IsSourceDialogCallback(type))env.DialogCallback(type,info);
+    return;
+  }
+  if(info.size()<8)throw std::invalid_argument("native instance callback requires its actual payload");
+  const auto* instance=EventValue<const uint8_t*>(info.data(),0);
+  if(!instance)return;
+  const uint16_t index=EventValue<uint16_t>(instance,6);
+  if(index==0xffff)return;
+  if(!context.callbackMask)throw std::invalid_argument("native callback bitmap is unbound");
+  if(!(context.callbackMask[index>>6]&(UINT64_C(0x8000000000000000)>>(index&63))))return;
+  std::array<uint16_t,2> message{index,0};
+  if(type==0x80)message[0]|=0x1000;
+  else if(type==8) {
+    if(info.size()<0x1c)throw std::invalid_argument("native duration callback requires its actual duration");
+    message[0]|=0x2000;message[1]=env.EncodeDuration(EventValue<float>(info.data(),0x18));
+  }
+  env.QueueCallback(message);
+}
+
 SourceEventResult DispatchSourceEvent(SourceEventContext& context, const SourceSoundEvent& event,
                                       uint64_t callback, uint64_t user, uint8_t postFlag, SourceEventEnv& env) {
   SourceEventResult result;

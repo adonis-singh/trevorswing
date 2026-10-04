@@ -159,6 +159,17 @@ void PostSourceEvent(SourceEventResult&,uint32_t source,const std::byte* bank,ui
                      const char* eventName,const char* context,uint64_t callback,uint64_t user,
                      uint16_t instance,uint32_t flags,SourcePostContext&,SourcePostEnv&,
                      SourceInstanceEnv&,wwise::AudioEventPostEnv&,wwise::ExternalAudioCookieEnv&);
+struct SourceInstanceCallbackContext { uint64_t*& callbackMask; }; //actual9f6a608,high-bit-first
+struct SourceInstanceCallbackEnv {
+  virtual uint16_t EncodeDuration(float) = 0; //canonical3079ae0 RNE half conversion, existing webmesh helper
+  virtual void QueueCallback(const std::array<uint16_t,2>&) = 0; //3097bf0(actual9f6a620),exact4B borrowed until copied
+  virtual void DialogCallback(uint32_t type,std::span<const uint8_t> payload) = 0; //2d42930(actualc0dd150)
+};
+bool IsSourceDialogCallback(uint32_t type); //complete2d42d00 enum gate, not a bitmask
+//Complete2d52560: queue occupied instance callback index; no synchronous source/instance teardown.
+void DispatchSourceInstanceCallback(uint32_t type,std::span<const uint8_t> payload,
+                                    SourceInstanceCallbackContext&,SourceInstanceCallbackEnv&);
+
 using ConduitSoundResponseRecord = std::span<std::byte,0x190>;
 struct ConduitSoundResponseContext {
   const std::byte*& eventLookup; //actual9f740e8 runtime object, byte0==4, ID table30/count48/36B rows40

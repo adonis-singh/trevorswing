@@ -192,6 +192,8 @@ uint16_t UvBits(float v) {
   return b;
 }
 
+}  // namespace
+
 // 0x3079ae0: vcvtps2ph, round to nearest even.
 uint16_t ToHalf(float f) {
   uint32_t x;
@@ -200,13 +202,17 @@ uint16_t ToHalf(float f) {
   if (ax > 0x7f800000u) return uint16_t(sign | 0x7e00u | (ax >> 13 & 0x3ffu));
   if (ax >= 0x477ff000u) return uint16_t(sign | 0x7c00u);
   if (ax < 0x38800000u) {
-    float a;
-    std::memcpy(&a, &ax, 4);
-    return uint16_t(sign | uint32_t(std::nearbyint(a * 0x1p24f)));
+    if (ax <= 0x33000000u) return uint16_t(sign); //half-min/2 ties to even zero
+    const uint32_t shift = 126u - (ax >> 23), mantissa = (ax & 0x7fffffu) | 0x800000u;
+    const uint32_t rounded = mantissa >> shift, remainder = mantissa & ((1u << shift) - 1u);
+    const uint32_t halfway = 1u << (shift - 1u);
+    return uint16_t(sign | (rounded + uint32_t(remainder > halfway || (remainder == halfway && (rounded & 1u)))));
   }
   const uint32_t h = ax - 0x38000000u;
   return uint16_t(sign | (h + 0x0fffu + (h >> 13 & 1u)) >> 13);
 }
+
+namespace {
 
 // 0x2b5b350: packs position (scaled, rounded), normal and tangent into 16 bytes (words 6, 7 left to the caller).
 i32x4 PackVertex(f32x4 p, f32x4 n, f32x4 t, f32x4 scale) {

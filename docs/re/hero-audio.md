@@ -496,3 +496,12 @@ flags/padding unchanged; kind→distance-load→resource-store alias order prese
 Native+portable120k/360001 checks0,30552 registry calls/5218 output-distancealiases;
 installed265148 retained,combinedlookup625149/0. Registry/bank producers mandatory.
 SourcePosta834b1fcc shared sound/source/release/command4/4PASS30.17s.
+
+
+Callback2d52560 +enum2d42d00 now queue actual occupied instance indices/durations
+with native4B flags (80=>1000,8=>2000+RNEhalf),or route specific dialog enum;no
+synchronous teardown. Actual queue/dialog/payload/bitmap required. Reuses single
+public ToHalf3079ae0 fromwebmesh (render06:35 handoff). Tiny branch fixed integer
+RNE independent of caller mode (10447 initial failures). Native+portable100k/
+400001 payload/order/half-bit checks0,combinedcommands9100010/0;FPUstatus not
+compared. Actual callbackconsumer2d51090 andnormalconsumer/thread/Actor/PCM open.

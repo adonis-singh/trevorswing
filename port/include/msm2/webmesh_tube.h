@@ -10,6 +10,8 @@
 #include "msm2/math.h"
 
 namespace msm2 {
+//3079ae0: scalar VCVTPS2PH with explicit round-to-nearest-even, independent of caller rounding mode.
+uint16_t ToHalf(float);
 
 // 0x2b1c760's descriptor (aaca50 fills it): points, count, radius (+0xc), four vertex scales (+0x10, as halves
 // per vertex), u tiling (+0x20: > 0 metres per u, else u = t), second tiling (+0x24, -1 for ropes), sides (+0x28),

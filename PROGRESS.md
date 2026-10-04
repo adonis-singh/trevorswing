@@ -1450,6 +1450,19 @@ sharedcommand result follows.
 - SourcePosta834b1fcc shared4/4PASS30.17s,command8700009/0. Actual Actor/registry/
   bank/consumer/thread/positioned Player remain open; no recorded-set/Feel claim.
 
+## 2026-10-04 06:44 (character-audio) Native instance callback and canonical half
+
+- Complete2d52560+enum gate use actual instance/bitmap and exact4B queue message;
+  retain duration/completion/dialog paths. Queue/dialog consumers still required.
+- Existing ToHalf public boundary handed off engine-render06:35. Single tiny
+  branch now integerRNE as original3079ae0 immediate0;10447 raw-mode failures
+  removed. No other tube/renderer functions changed or conversion duplicated.
+- Native+portable100k callbacks/gate/rawhalf modes400001 checks0 each;5190 queues/
+  1783 durations/31078 dialogs. Combined9100010/0,instance-callback-*.log. FPU
+  status bits excluded. Whole shared tube regression follows publication.
+- ExternalPolicy89a57a824 lookup+sound2/2PASS2.51s. Actual Actor/registry/thread/
+  callback+normal consumer/positioned Player open; no recorded-set/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

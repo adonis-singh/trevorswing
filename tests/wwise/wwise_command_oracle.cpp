@@ -2,12 +2,14 @@
 #include "msm2/wwise_command.h"
 #include "msm2/sound_source.h"
 #include "msm2/sound_event.h"
+#include "msm2/webmesh_tube.h"
 #include "msm2/source_pool.h"
 #include <string>
 #include "oracle.h"
 #include "tse/simd.h"
 #include <array>
 #include <atomic>
+#include <cfenv>
 #include <bit>
 #include <cstdio>
 #include <cstring>
@@ -973,6 +975,81 @@ size_t SourcePosts(ts::Oracle& o,size_t& totalChecks) {
   std::printf("source-post:60000 retained entries/%zu successes/%zu delays/%zu suppressed/%zu earlycallbacks/%zu positions/%zu external/%zu preallocated/%zu added checks/%zu mismatches\n",
     success,delays,suppressed,callbacks,positions,external,preallocated,checks,bad);totalChecks+=checks;return bad;
 }
+
+struct CallbackHeap {
+  std::array<uint64_t,1024> bitmap;
+  msm2::audio::SourceInstanceRecord instance;
+  alignas(8) std::array<uint8_t,40> info;
+} callbackHeap;
+struct InstanceCallbackEnv : msm2::audio::SourceInstanceCallbackEnv {
+  MSABI uint16_t (*encode)(float)=nullptr;
+  uint32_t mutation=0;
+  const uint8_t* info=nullptr;
+  std::vector<std::array<uint64_t,4>> calls;
+  size_t badBoundary=0;
+  uint16_t EncodeDuration(float value) override {return msm2::ToHalf(value);} //single canonical3079ae0 implementation
+  void QueueCallback(const std::array<uint16_t,2>& message) override {
+    calls.push_back({0,uint64_t(message[0])|(uint64_t(message[1])<<16),Hash({reinterpret_cast<const uint8_t*>(&callbackHeap),sizeof callbackHeap}),0});
+    if(mutation&1)callbackHeap.info[0x20]^=0x52;
+    if(mutation&2)Store(callbackHeap.instance.bytes.data(),6,uint16_t(0xffff));
+  }
+  void DialogCallback(uint32_t type,std::span<const uint8_t> payload) override {
+    badBoundary+=payload.data()!=info;
+    calls.push_back({1,type,Hash({reinterpret_cast<const uint8_t*>(&callbackHeap),sizeof callbackHeap}),uint64_t(payload.data())});
+    if(mutation&4)callbackHeap.bitmap[0]^=0x528a1732u;
+  }
+} instanceCallbackEnv;
+MSABI bool QueueInstanceCallback(const void* queue,const std::array<uint16_t,2>** message,uint64_t* bytes,uint32_t count) {
+  instanceCallbackEnv.badBoundary+=uint64_t(queue)!=ts::Oracle::get().exe.base+0x9f6a620||*bytes!=4||count!=1;
+  instanceCallbackEnv.QueueCallback(**message);return false;
+}
+MSABI void InstanceDialogCallback(const void* owner,uint32_t type,const uint8_t* payload) {
+  instanceCallbackEnv.badBoundary+=uint64_t(owner)!=ts::Oracle::get().exe.base+0xc0dd150;
+  instanceCallbackEnv.DialogCallback(type,{payload,payload?callbackHeap.info.size():0});
+}
+size_t InstanceCallbacks(ts::Oracle& o,size_t& totalChecks) {
+  o.exe.patch_jump(0x3097bf0,(const void*)&QueueInstanceCallback);o.exe.patch_jump(0x2d42930,(const void*)&InstanceDialogCallback);
+  const auto callback=o.fn<MSABI void (*)(uint32_t,const uint8_t*)>(0x2d52560);
+  const auto gate=o.fn<MSABI bool (*)(uint32_t)>(0x2d42d00);
+  instanceCallbackEnv.encode=o.fn<MSABI uint16_t (*)(float)>(0x3079ae0); //original six-ins conversion never patched
+  auto& bitmap=o.exe.ref<uint64_t*>(0x9f6a608);msm2::audio::SourceInstanceCallbackContext context{bitmap};
+  constexpr uint32_t types[]={1,8,0x80,0,0x100,0x200,0x400,0x800,0x1000,0x2000,0x4000,0x3000,0x101,0x80000000,0xffffffff};
+  constexpr uint16_t indexes[]={0,1,63,64,4095,4096,8191,8192,65534,0xffff};
+  constexpr uint32_t floats[]={0,1,0x80000000,0x3f800000,0xbf800000,0x477fe000,0x477ff000,0x7f800000,0xff800000,0x7fa163b2,0xffc263b2};
+  std::mt19937 rng(0x2d52560);size_t bad=0,checks=0,queued=0,duration=0,dialogs=0,sentinels=0;
+  const auto check=[&](bool good,unsigned n,const char* label){++checks;if(!good&&bad++<12)std::printf("instance-callback case%u %s differs\n",n,label);};
+  const uint32_t csr=simd::getcsr();
+  for(unsigned n=0;n<100000;++n) {
+    simd::setcsr(n&1?0x9fc0:0x1f80);
+    constexpr int rounding[]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
+    std::fesetround(rounding[n%4]);
+    const uint32_t type=n%3?types[rng()%std::size(types)]:uint32_t(rng());
+    const uint16_t index=n%3?indexes[rng()%std::size(indexes)]:uint16_t(rng());
+    for(auto& b:callbackHeap.info)b=uint8_t(rng());for(auto& b:callbackHeap.instance.bytes)b=uint8_t(rng());
+    const bool special=type==1||type==8||type==0x80;
+    const auto* info=n%11||special?callbackHeap.info.data():nullptr;
+    Store(callbackHeap.info.data(),0,n%7?callbackHeap.instance.bytes.data():static_cast<uint8_t*>(nullptr));
+    Store(callbackHeap.instance.bytes.data(),6,index);
+    Store(callbackHeap.info.data(),0x18,std::bit_cast<float>(n%2?floats[rng()%std::size(floats)]:uint32_t(rng())));
+    const float input=Load<float>(callbackHeap.info.data(),0x18);
+    check(instanceCallbackEnv.encode(input)==msm2::ToHalf(input),n,"canonical half raw specials/all caller rounding modes");
+    callbackHeap.bitmap[index>>6]=n%3?uint64_t(rng())<<32|rng():0;
+    bitmap=callbackHeap.bitmap.data();instanceCallbackEnv.info=info;instanceCallbackEnv.mutation=rng()%8;
+    instanceCallbackEnv.calls.clear();instanceCallbackEnv.badBoundary=0;
+    const auto before=callbackHeap;callback(type,info);const auto after=callbackHeap;
+    const auto expectedCalls=instanceCallbackEnv.calls;const auto nativeBad=instanceCallbackEnv.badBoundary;
+    callbackHeap=before;instanceCallbackEnv.calls.clear();instanceCallbackEnv.badBoundary=0;
+    msm2::audio::DispatchSourceInstanceCallback(type,{info,info?callbackHeap.info.size():0},context,instanceCallbackEnv);
+    check(std::memcmp(&callbackHeap,&after,sizeof after)==0,n,"whole callback/instance/bitmap/guards and no direct teardown");
+    check(instanceCallbackEnv.calls==expectedCalls&&nativeBad==0&&instanceCallbackEnv.badBoundary==0,n,"exact four-byte queue/dialog arguments/order");
+    check(gate(type)==msm2::audio::IsSourceDialogCallback(type),n,"actual signed enum gate, combined flags rejected");
+    for(const auto& call:expectedCalls) {queued+=call[0]==0;duration+=call[0]==0&&type==8;dialogs+=call[0]==1;}
+    sentinels+=special&&index==0xffff;
+  }
+  std::fesetround(FE_TONEAREST);simd::setcsr(csr);check(queued>3000&&duration>1000&&dialogs>20000&&sentinels>1000,0,"instance callback enum/occupied/duration branch coverage");
+  std::printf("instance-callback:100000 retained entries/%zu four-byte queues/%zu durations/%zu dialogs/%zu sentinels/canonical half raw modes checked/%zu added checks/%zu mismatches\n",
+    queued,duration,dialogs,sentinels,checks,bad);totalChecks+=checks;return bad;
+}
 }
 int main() {
   auto& o=ts::Oracle::get();env.oracle=&o;
@@ -1698,6 +1775,7 @@ int main() {
   bad+=ExternalCookies(o,originalCookieRelease,checks);
   bad+=EventPosts(o,checks);
   bad+=SourcePosts(o,checks);
+  bad+=InstanceCallbacks(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }
