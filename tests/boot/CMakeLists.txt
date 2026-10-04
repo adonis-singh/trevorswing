@@ -191,6 +191,15 @@ target_compile_definitions(boot_input_objects_portable_test PRIVATE TSE_SIMD_POR
 target_link_libraries(boot_input_objects_portable_test PRIVATE tse_boot)
 add_test(NAME boot_input_objects_portable_test COMMAND boot_input_objects_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_input_classes_test input_classes.cpp)
+target_link_libraries(boot_input_classes_test PRIVATE tse_boot)
+add_test(NAME boot_input_classes_test COMMAND boot_input_classes_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_input_classes_portable_test input_classes.cpp ../../engine/src/boot/input_classes.cpp)
+target_compile_definitions(boot_input_classes_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_input_classes_portable_test PRIVATE tse_boot)
+add_test(NAME boot_input_classes_portable_test COMMAND boot_input_classes_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
 add_executable(boot_messages_test messages.cpp)
 target_link_libraries(boot_messages_test PRIVATE tse_boot)
 add_executable(boot_startup_registry_test startup_registry.cpp ../math/pe.cpp)
