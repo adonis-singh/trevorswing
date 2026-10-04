@@ -1538,3 +1538,28 @@ metadata placement overlaps140/144, leaving ASLR-dependent uncontrolled depth.
 Failed/GDB logs retained in settings-name-writer,passing recheck separately.
 Actual string/array/heap/profile startup and Actor resources/components still
 required; no Game identity/Feel claim.
+
+2026-10-04 07:08 — Native string/asset assignment and raw/escaped copy
+
+e12880387 ports whole31511a0:parent struct search,context before argument
+resolution,raw/quoted alias values,string CRC or capped asset text,actual
+asset hash and string/reference writes.3153ed0 raw copy and3153f40 escape
+copy preserve byte order/nullable gates/unknown escape expansion. AssignmentEnv
+now defaults to the actual writer; controlled String substitute removed.
+Context/storage/reference/hash services remain mandatory,not heap adapters.
+Original3075160/307b1e0 hashing is intact; only writer CALL31513ea is observed.
+
+Shared Linux/Windows+nativeportable2/2PASS33.31s. Each100k raw/escaped copies/
+3902 no-write nullable gates/6596 overlapping-buffer cases plus80k writers/
+70823 fatal edges/11355 ordered terminal calls; whole buffer/Reader/token/
+destination/services0. Full120k assignment composes real string and enum
+writers,89210 native errors/371 DIV faults/18730 required callbacks,all0.
+Combined16,319,455 checks0/path. No runtime Actor or heap/bootstrap claim.
+
+Raw-key oracle audit found wrong raw callback address3153ee0(interior) and
+correlated input/existing-key choices that never appended raw keys. Corrected
+entry3153ed0 and decoupled presence from token kind; named-index100k now3083
+appends/4528 found/848 raw writes,whole reader/array/lifecycle0. Added explicit
+nonzero raw-write coverage guard. This changes oracle coverage/API comment,
+not native selector runtime behavior. Source+logs settings-string-writer and
+actor-settings-string-{writer,copy,copy-hash}.asm under scratch/lead/game-loop.

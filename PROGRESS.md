@@ -2666,3 +2666,10 @@ This is controlled terminal-service proof, not a live Actor or manager replay.
 Full base exit, driver/config resource edges, actual Actor/manager production,
 current-set and user Feel remain open. No render/READY. Details in
 docs/log/host-integration.md.
+
+2026-10-04 07:08 — lead: native string/asset writer+copye12880387 shared
+Linux/Windows+nativeportable2/2PASS33.31s;each100kcopies/6596aliases+80kwriters/
+70823fatal,whole buffer/Reader/value/order0,combined16.319M0. Fullassignment
+uses real string+name bodies;actual context/storage/asset-hash services remain
+required. Named-index raw-write test repaired(848 actual raw writes). Native
+heap/profile/array/resource/component/Game startup stillopen,noFeel.
