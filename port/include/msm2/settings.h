@@ -67,6 +67,14 @@ struct IndexEnv : SelectorEnv {
     virtual void String(void* field,const char* text,uint32_t length,uint32_t hash,
                         void* context,bool raw) = 0;  //30c9440;3153ee0/raw or3153f40/escaped copy
 };
+struct ContextState {
+    const uint8_t* const& entries;const uint64_t* const& threadIds;
+    const int32_t& count;void* const& fallback;  //c14df68/70/7c/80;entry stridef8,context+f0
+};
+struct ContextEnv {
+    virtual ~ContextEnv() = default;
+    virtual uint32_t ThreadId() = 0;  //30836f0;actual platform thread identity
+};
 
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
 uint32_t ProfileHash(const char* name, uint32_t length);  // 3154650 prefix
@@ -108,4 +116,6 @@ void Select(Reader&,const char* name,uint32_t length,const int32_t& containerCou
 int32_t SelectExpression(Reader&,const int32_t& containerCount,
                          const ContainerEntry* const& table,ExpressionEnv&);  //3152290
 void SelectNamedIndex(Reader&,const Token& name,IndexEnv&);  //3152fe0
+void* DefaultContext(const ContextState&,ContextEnv&);  //30a47d0 ->308e490
+void* StructContext(void* object,const void* metadata,const ContextState&,ContextEnv&);  //30bc7d0
 }  // namespace msm2::settings

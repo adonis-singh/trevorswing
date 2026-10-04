@@ -8,6 +8,50 @@ namespace {
 template<class T> T Read(const void* p) { T v; std::memcpy(&v,p,sizeof v); return v; }
 template<class T> void Write(void* p,T v) { std::memcpy(p,&v,sizeof v); }
 const uint8_t* Bytes(const void* p) { return static_cast<const uint8_t*>(p); }
+//308e490 reads four descending keys, then scans the first matching group/tail in order.
+int64_t ContextIndex(uint64_t id,const uint64_t* ids,int64_t count) {
+    const uintptr_t base=reinterpret_cast<uintptr_t>(ids);
+    uintptr_t current=base,end=base+uint64_t(count)*8;
+    const int64_t groups=count>>2;
+    const uintptr_t groupedEnd=base+uint64_t(groups)*32;
+    if(groups) {
+        for(;;) {
+            const uint64_t last=Read<uint64_t>(reinterpret_cast<void*>(current+24));
+            const uint64_t third=Read<uint64_t>(reinterpret_cast<void*>(current+16));
+            const uint64_t second=Read<uint64_t>(reinterpret_cast<void*>(current+8));
+            const uint64_t first=Read<uint64_t>(reinterpret_cast<void*>(current));
+            const uintptr_t prior=current;current+=32;
+            if(first==id || second==id || third==id || last==id) {end=current;current=prior;break;}
+            if(current==groupedEnd) break;
+        }
+    }
+    while(current!=end) {
+        if(Read<uint64_t>(reinterpret_cast<void*>(current))==id)
+            return std::bit_cast<int64_t>(uint64_t(current-base))>>3;
+        current+=8;
+    }
+    return -1;
+}
+}
+
+void* DefaultContext(const ContextState& state,ContextEnv& env) {
+    const uint64_t id=env.ThreadId();
+    const int64_t count=state.count;
+    const uint64_t* ids=state.threadIds;
+    const int64_t index=ContextIndex(id,ids,count);
+    if(index>=0) {
+        const uintptr_t entry=reinterpret_cast<uintptr_t>(state.entries)+uint64_t(index)*0xf8;
+        if(entry) return Read<void*>(reinterpret_cast<void*>(entry+0xf0));
+    }
+    return state.fallback;
+}
+void* StructContext(void* object,const void* metadata,const ContextState& state,ContextEnv& env) {
+    const int32_t offset=Read<int32_t>(Bytes(metadata)+0x48);
+    if(offset>=0) {
+        void* context=Read<void*>(reinterpret_cast<void*>(uintptr_t(object)+uint64_t(offset)));
+        if(context) return context;
+    }
+    return DefaultContext(state,env);
 }
 
 int32_t FieldIndex(const void* metadata,uint32_t hash) {

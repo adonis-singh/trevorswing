@@ -369,6 +369,28 @@ void* indexRawCopy;
 void MSABI NativeIndexString(void* field,const char* text,uint32_t length,uint32_t hash,void* context,void* copy) {
     indexServices.String(field,text,length,hash,context,copy==indexRawCopy);
 }
+ContextState* queryingContext;
+uint32_t contextThread;
+unsigned contextMutation,contextThreadCalls;
+const uint64_t* contextAlternateIds;
+const uint8_t* contextAlternateEntries;
+uint8_t* contextObject;
+struct ContextServices final : ContextEnv {
+    uint32_t ThreadId() override {
+        ++contextThreadCalls;
+        if(contextMutation==1 && queryingContext->count>0)--const_cast<int32_t&>(queryingContext->count);
+        if(contextMutation==2)const_cast<const uint64_t*&>(queryingContext->threadIds)=contextAlternateIds;
+        if(contextMutation==3)const_cast<const uint8_t*&>(queryingContext->entries)=contextAlternateEntries;
+        if(contextMutation==4)const_cast<void*&>(queryingContext->fallback)=contextObject+7;
+        if(contextMutation==5)Write(contextObject,contextObject+24);
+        if(contextMutation==6) {
+            const_cast<int32_t&>(queryingContext->count)=0;
+            const_cast<const uint64_t*&>(queryingContext->threadIds)=reinterpret_cast<const uint64_t*>(1);
+        }
+        return contextThread;
+    }
+} contextServices;
+uint32_t MSABI NativeContextThreadId() {return contextServices.ThreadId();}
 uint64_t lexerCalls=0,stringCalls=0,numberCalls=0,checks=0,unitCalls=0,filterCalls=0;
 std::array<uint64_t,25> kinds{};
 
@@ -1330,6 +1352,8 @@ int main() {
     std::memcpy(exe.at(0x3152fe0),originalNamedIndexCode.data(),originalNamedIndexCode.size());
     using NamedIndexFn=void(MSABI*)(Reader*,const Token*);
     const auto nativeNamedIndex=reinterpret_cast<NamedIndexFn>(exe.at(0x3152fe0));
+    std::array<uint8_t,12> originalStructContextCode;
+    std::memcpy(originalStructContextCode.data(),exe.at(0x30bc7d0),originalStructContextCode.size());
     exe.patch_jump(0x30bc7d0,reinterpret_cast<void*>(&NativeIndexContext));
     exe.patch_jump(0x30c1280,reinterpret_cast<void*>(&NativeIndexAppend));
     exe.patch_jump(0x30c9440,reinterpret_cast<void*>(&NativeIndexString));indexRawCopy=exe.at(0x3153ee0);
@@ -1415,6 +1439,77 @@ int main() {
         namedIndexAppends+=appended;namedIndexFound+=indexContexts && !appended;
         namedIndexSkipped+=reader.b[0x140]!=0;
     }
+    //Original local/default lookup and four-key search remain intact; only platform identity is supplied.
+    std::memcpy(exe.at(0x30bc7d0),originalStructContextCode.data(),originalStructContextCode.size());
+    unsigned threadImports=0;
+    for(const auto& [name,address]:exe.iat)if(address==exe.base+0x529a928) {
+        exe.set_import(name,reinterpret_cast<void*>(&NativeContextThreadId));++threadImports;
+    }
+    if(threadImports!=1) {std::puts("FAIL native context thread import");return 1;}
+    using DefaultContextFn=void*(MSABI*)();using StructContextFn=void*(MSABI*)(void*,const void*);
+    const auto nativeDefaultContext=reinterpret_cast<DefaultContextFn>(exe.at(0x30a47d0));
+    const auto nativeStructContext=reinterpret_cast<StructContextFn>(exe.at(0x30bc7d0));
+    auto* contextGlobals=exe.at(0xc14df60);
+    std::array<uint8_t,0x30> contextGlobalsSaved,contextGlobalsExpected;
+    alignas(8) std::array<uint8_t,0x70> contextType,contextTypeSaved,contextTypeExpected;
+    alignas(8) std::array<uint8_t,128> contextData,contextDataSaved,contextDataExpected;
+    std::array<uint64_t,32> contextIds,contextAltIds,contextIdsSaved,contextAltIdsSaved;
+    alignas(8) std::array<uint8_t,0xf8*32> contextEntries,contextAltEntries,contextEntriesSaved,contextAltEntriesSaved;
+    ContextState contextState{exe.ref<const uint8_t*>(0xc14df68),exe.ref<const uint64_t*>(0xc14df70),
+        exe.ref<int32_t>(0xc14df7c),exe.ref<void*>(0xc14df80)};
+    queryingContext=&contextState;contextObject=contextData.data();contextAlternateIds=contextAltIds.data();
+    contextAlternateEntries=contextAltEntries.data();
+    Dirty(contextEntries.data(),contextEntries.size());Dirty(contextAltEntries.data(),contextAltEntries.size());
+    uint64_t defaultContexts=0,structContexts=0,contextShortcuts=0,contextHits=0,contextFallbacks=0,contextMutations=0;
+    for(unsigned c=0;c<200000;++c) {
+        Dirty(contextGlobals,contextGlobalsSaved.size());Dirty(contextType.data(),contextType.size());Dirty(contextData.data(),contextData.size());
+        contextThread=c%41==0?UINT32_MAX:c%37==0?0:uint32_t(Random());
+        const uint32_t count=c%33;
+        for(unsigned i=0;i<contextIds.size();++i) {
+            contextIds[i]=Random();contextAltIds[i]=Random();
+            Write(contextEntries.data()+uint64_t(i)*0xf8+0xf0,c%17==0?nullptr:contextData.data()+i);
+            Write(contextAltEntries.data()+uint64_t(i)*0xf8+0xf0,c%19==0?nullptr:contextData.data()+i+32);
+        }
+        if(count && c%3)contextIds[c%count]=contextThread;
+        if(count && c%7==0)contextIds[0]=contextThread;
+        if(count && c%5)contextAltIds[(c+3)%count]=contextThread;
+        Write(contextGlobals+8,contextEntries.data());Write(contextGlobals+0x10,contextIds.data());
+        Write<uint32_t>(contextGlobals+0x1c,count);Write(contextGlobals+0x20,contextData.data()+100);
+        if(!count)Write<void*>(contextGlobals+0x10,reinterpret_cast<void*>(1));
+        if(c%53==0) { //Native entry address zero has its own fallback, before reading +f0.
+            Write<uint32_t>(contextGlobals+0x1c,1);contextIds[0]=contextThread;Write<void*>(contextGlobals+8,nullptr);
+        }
+        const int32_t offset=c%3==0?-1:int32_t(c%16)*8;
+        Write(contextType.data()+0x48,offset);
+        if(offset>=0)Write<void*>(contextData.data()+offset,c%5==0?contextData.data()+120:nullptr);
+        void* object=offset<0?reinterpret_cast<void*>(1):contextData.data();
+        const bool structure=c&1;contextMutation=c%7;
+        std::memcpy(contextGlobalsSaved.data(),contextGlobals,contextGlobalsSaved.size());
+        contextTypeSaved=contextType;contextDataSaved=contextData;contextIdsSaved=contextIds;contextAltIdsSaved=contextAltIds;
+        contextEntriesSaved=contextEntries;contextAltEntriesSaved=contextAltEntries;
+        contextThreadCalls=0;
+        void* expected=structure?nativeStructContext(object,contextType.data()):nativeDefaultContext();
+        const unsigned expectedCalls=contextThreadCalls;
+        std::memcpy(contextGlobalsExpected.data(),contextGlobals,contextGlobalsExpected.size());
+        contextTypeExpected=contextType;contextDataExpected=contextData;
+        const auto contextIdsExpected=contextIds,contextAltIdsExpected=contextAltIds;
+        const auto contextEntriesExpected=contextEntries,contextAltEntriesExpected=contextAltEntries;
+        std::memcpy(contextGlobals,contextGlobalsSaved.data(),contextGlobalsSaved.size());
+        contextType=contextTypeSaved;contextData=contextDataSaved;contextIds=contextIdsSaved;contextAltIds=contextAltIdsSaved;
+        contextEntries=contextEntriesSaved;contextAltEntries=contextAltEntriesSaved;
+        contextThreadCalls=0;
+        void* got=structure?StructContext(object,contextType.data(),contextState,contextServices):DefaultContext(contextState,contextServices);
+        checks+=9;
+        if(got!=expected || contextThreadCalls!=expectedCalls || std::memcmp(contextGlobals,contextGlobalsExpected.data(),contextGlobalsExpected.size()) ||
+           contextType!=contextTypeExpected || contextData!=contextDataExpected || contextIds!=contextIdsExpected || contextAltIds!=contextAltIdsExpected ||
+           contextEntries!=contextEntriesExpected || contextAltEntries!=contextAltEntriesExpected) {
+            std::printf("FAIL context%u structure%d mutation%u count%u result%p/%p calls%u/%u\n",c,structure,contextMutation,
+                count,got,expected,contextThreadCalls,expectedCalls);return 1;
+        }
+        defaultContexts+=!structure;structContexts+=structure;contextShortcuts+=!contextThreadCalls;
+        contextHits+=contextThreadCalls && got!=contextState.fallback;contextFallbacks+=contextThreadCalls && got==contextState.fallback;
+        contextMutations+=contextThreadCalls && contextMutation;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -1463,4 +1558,7 @@ int main() {
     std::printf("settings named index original: %llu calls/%llu fatals/%llu notices/%llu appends/%llu found/%llu skipped, retained reader+array+DDL+ordered lifecycle0\n",
         (unsigned long long)namedIndices,(unsigned long long)namedIndexFatals,(unsigned long long)namedIndexWarnings,
         (unsigned long long)namedIndexAppends,(unsigned long long)namedIndexFound,(unsigned long long)namedIndexSkipped);
+    std::printf("settings context original: %llu default/%llu struct/%llu local shortcuts/%llu table hits/%llu fallbacks/%llu callback-mutated states, whole tables+objects+identity order0\n",
+        (unsigned long long)defaultContexts,(unsigned long long)structContexts,(unsigned long long)contextShortcuts,
+        (unsigned long long)contextHits,(unsigned long long)contextFallbacks,(unsigned long long)contextMutations);
 }
