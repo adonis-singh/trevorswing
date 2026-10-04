@@ -15,7 +15,7 @@ constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf0
 enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning };
 struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<RuntimeCallback,57> runtimeCallbacks{{
+constexpr std::array<RuntimeCallback,61> runtimeCallbacks{{
     {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
     {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
     {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
@@ -23,6 +23,7 @@ constexpr std::array<RuntimeCallback,57> runtimeCallbacks{{
     {0x1b67620,RuntimeEntry::Ped},{0x1b42d00,RuntimeEntry::Ped},{0x1b50640,RuntimeEntry::Ped},
     {0x1b53480,RuntimeEntry::Ped},{0x1b49250,RuntimeEntry::Ped},
     {0x106f530,RuntimeEntry::Ped},
+    {0x1cadf30,RuntimeEntry::Ped},{0x1cae5b0,RuntimeEntry::Ped},{0x1caebb0,RuntimeEntry::Ped},
     {0x1080ae0,RuntimeEntry::Simulator},{0x1ec8f30,RuntimeEntry::Simulator},{0x1b44430,RuntimeEntry::Simulator},
     {0x1077ec0,RuntimeEntry::Simulator},{0x10768f0,RuntimeEntry::Simulator},{0x10767e0,RuntimeEntry::Simulator},
     {0x1047ef0,RuntimeEntry::Entity},{0x1049b30,RuntimeEntry::Entity},
@@ -33,6 +34,7 @@ constexpr std::array<RuntimeCallback,57> runtimeCallbacks{{
     {0x13bf4f0,RuntimeEntry::Slice},{0x1074260,RuntimeEntry::Slice},{0x1ef7b50,RuntimeEntry::Slice},
     {0x104af80,RuntimeEntry::Slice},{0x1071d60,RuntimeEntry::Slice},{0x1071e10,RuntimeEntry::Slice},
     {0x104bc10,RuntimeEntry::Slice},{0x104c0b0,RuntimeEntry::Slice},{0x104bf30,RuntimeEntry::Slice},
+    {0x1dbeee0,RuntimeEntry::Slice},
     {0x9513d0,RuntimeEntry::Bounds},{0x93a450,RuntimeEntry::Bounds},
     {0xc7f350,RuntimeEntry::WorldEntity},{0xc7f560,RuntimeEntry::WorldEntity},{0xc7f580,RuntimeEntry::WorldEntity},{0xc7f5a0,RuntimeEntry::WorldEntity},
     {0xc7f6b0,RuntimeEntry::WorldEntity},{0xc7f780,RuntimeEntry::WorldEntity},{0xc7f7a0,RuntimeEntry::WorldEntity},
