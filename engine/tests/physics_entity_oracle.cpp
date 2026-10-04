@@ -2291,6 +2291,9 @@ int contactRegistryBanks() {
         for(auto& x:entityInput.x) {std::array<uint64_t,2> words{random(),random()};std::memcpy(&x,words.data(),16);}
         const uint32_t banks=caseIndex%4,sources=sourceCounts[(caseIndex/4)%sourceCounts.size()],records=recordCounts[(caseIndex/3)%recordCounts.size()];
         const uint32_t sourceSize=sourceSizes[(caseIndex/7)%sourceSizes.size()],recordSize=recordSizes[(caseIndex/11)%recordSizes.size()],reserved=caseIndex%(banks+1);
+        for(unsigned offset=0;offset<0x50;++offset)wr<uint8_t>(base+0x4f1c8e8+offset,uint8_t(random()));
+        wr<uint8_t>(base+0x2947200,caseIndex%4?0xff:1);
+
         state.allocatorVtable[8]=base+0x6700;wr<uint64_t>(ptr(state.allocator),ptr(state.allocatorVtable));wr<uint64_t>(base+0x3fa05a8,ptr(state.allocator));
         for(unsigned phase=0;phase<2;++phase) {
             state.allocations={};auto input=entityInput;input.g[4]=rootRsp;
