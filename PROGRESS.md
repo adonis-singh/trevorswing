@@ -1960,6 +1960,8 @@ No fullboot/liveworld/Feel. Evidence world-lifecycle-suite.log and docs/log/worl
 
 2026-10-04 04:26 world-population:cd31aa135 Linux/Windows8/8PASS; existingff1b00 FragmentChildEnabled query direct+boot each100k/300k wholeCPU-heap-stack0,6unrecordedstops retained;world90CPUroots. Actual9412 world ctor each2k/12k0/5.248Mrecords,boot15a7c0 reused. Completec4f210 mode1 shared37db1599a Linux/Windows8/8PASS;actual15registration→9412/93/storage→940listattach each2k/12k0/5.248Mrecords/12000heapcalls. No controlledconstructor/attach/storage/pool answers in composed mode;liveheapservices remainrequired. Fullboot/Gameworld/handles/residency/Feel pending. Evidence world-{construction,initialized}-suite.log and docs/log/world-population.md.
 
+World component query and ordinary zone arrays: shared bd1423bbe component/region/fragment6/6PASS, original c1ea30 direct/boot each100k/300k0 using actual type3/4 getter/read-only tails; shared019bddb2c zone/storage/construction/init8/8PASS, dae3e0/dae510 each100k/400k CPU-heap-stack-order0 with12118 allocator overlaps. Previous8 world bodies unchanged. BootWorldFrame11void+96CPU routes; protected initializers and actual runtime heap/world handles remain required, fullboot neverreturned. Evidence world-{component,zone-arrays}-suite.log and docs/log/world-population.md.
+
 
 
 
