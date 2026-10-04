@@ -58,4 +58,9 @@ struct TypeMetadataState {
 // 29baad0: className + "Prius", then first non-base ancestor schema if own schema is absent.
 // Native names must leave room for the suffix in the 256-byte scratch buffer.
 void InitializeType(void* type,const TypeMetadataState&,settings::Reader&,settings::Errors&);
+struct TypeRegistrationState {
+  void*& types; int32_t& count; void*& dependencies; const uint8_t& dependencyEnabled;
+};  // actual BAE4930/38/40 and 9F017B8 startup gate.
+void RegisterType(void* type,TypeRegistrationState&);  // identical 29bfb00/29bfb60.
+void RegisterDependency(void* relation,TypeRegistrationState&);  // identical 29bfb30/29bfb90.
 }  // namespace msm2::components

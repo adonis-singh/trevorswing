@@ -146,6 +146,40 @@ int main() {
   dependencies=&exe.ref<void*>(0xbae4940);limit=&exe.ref<int32_t>(0xc144c08);
   msm2::components::TypeBuildState state{*types,*count,*dependencies,*limit};
   const auto native=reinterpret_cast<bool(MSABI*)()>(exe.at(0x29bfdf0));
+  auto& gate=exe.ref<uint8_t>(0x9f017b8);
+  msm2::components::TypeRegistrationState registration{*types,*count,*dependencies,gate};
+  const auto nativeRegister=reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x29bfb60));
+  const auto nativeRegisterTwo=reinterpret_cast<void(MSABI*)(void*,void*)>(exe.at(0x29bfb00));
+  const auto nativeDependency=reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x29bfb90));
+  const auto nativeDependencyTwo=reinterpret_cast<void(MSABI*)(void*,void*)>(exe.at(0x29bfb30));
+  uint64_t registrations=0,dependencyRegistrations=0,gateStops=0,countWraps=0,linkNoWrites=0;
+  for(unsigned id=0;id<60000;++id) {
+    Dirty(memory.data(),memory.size());*count=std::bit_cast<int32_t>(uint32_t(Random()));
+    if(id%17==0)*count=-1;
+    *types=id%3?memory.data()+256:nullptr;*dependencies=id%5?memory.data()+6144:nullptr;
+    gate=id%7?uint8_t(Random()|1):0;
+    void* type=id%13?memory.data():memory.data()+256;
+    void* relation=memory.data()+6168;
+    const auto before=memory;auto* beforeTypes=*types;auto* beforeDependencies=*dependencies;
+    const int32_t beforeCount=*count;
+    const unsigned kind=id%4;
+    if(kind==0)nativeRegister(type);
+    else if(kind==1)nativeRegisterTwo(reinterpret_cast<void*>(1),type);
+    else if(kind==2)nativeDependency(relation);
+    else nativeDependencyTwo(reinterpret_cast<void*>(1),relation);
+    const auto expected=memory;auto* expectedTypes=*types;auto* expectedDependencies=*dependencies;
+    const int32_t expectedCount=*count;
+    memory=before;*types=beforeTypes;*dependencies=beforeDependencies;*count=beforeCount;
+    if(kind<2)msm2::components::RegisterType(type,registration);
+    else msm2::components::RegisterDependency(relation,registration);
+    checks+=4;
+    if(memory!=expected || *types!=expectedTypes || *dependencies!=expectedDependencies || *count!=expectedCount) {
+      std::printf("FAIL component registration%u kind%u heap%d types%d deps%d count%d/%d\n",id,kind,
+        memory!=expected,*types!=expectedTypes,*dependencies!=expectedDependencies,*count,expectedCount);return 1;
+    }
+    registrations+=kind<2;dependencyRegistrations+=kind>=2;gateStops+=kind>=2 && !gate;
+    countWraps+=kind<2 && beforeCount==-1;linkNoWrites+=kind<2?!beforeTypes:!beforeDependencies;
+  }
   std::signal(SIGFPE,DivisionSignal);
   std::array<unsigned,24> order,depth;
   for(trial=0;trial<20000;++trial) {
@@ -212,7 +246,15 @@ int main() {
     registry[2]=trial%17?1:0;
     Write(registry+0x10,metadataKeys.data());Write(registry+0x18,metadataRows.data());
     Write<uint32_t>(registry+0x24,64);Write<uint32_t>(registry+0x2c,8);
-    *types=memory.data();*dependencies=nullptr;
+    // Feed the builder from the original static-registration writers, then
+    // independently compare the port producer chain before advancing either.
+    const auto unregistered=memory;*types=nullptr;*dependencies=nullptr;*count=0;
+    for(unsigned i=n;i>0;--i)nativeRegister(memory.data()+(i-1)*256);
+    const auto registered=memory;auto* registeredHead=*types;const int32_t registeredCount=*count;
+    memory=unregistered;*types=nullptr;*count=0;
+    for(unsigned i=n;i>0;--i)msm2::components::RegisterType(memory.data()+(i-1)*256,registration);
+    checks+=3;
+    if(memory!=registered || *types!=registeredHead || *count!=registeredCount)std::abort();
     if(!Compare(native,state,trial))return 1;++composed;
     for(unsigned i=0;i<n;++i)schemas+=Read<void*>(memory.data()+i*256+0xc8)!=nullptr;
   }
@@ -223,4 +265,7 @@ int main() {
     (unsigned long long)initializers,(unsigned long long)notices,(unsigned long long)faults,(unsigned long long)retained);
   std::printf("original builder -> original names/CRC/registry metadata:%llu roots/%llu retained schema pointers; no controlled metadata answers\n",
     (unsigned long long)composed,(unsigned long long)schemas);
+  std::printf("original static type/dependency registration:%llu/%llu roots/%llu gate stops/%llu count wraps/%llu empty-head retained-link cases\n",
+    (unsigned long long)registrations,(unsigned long long)dependencyRegistrations,(unsigned long long)gateStops,
+    (unsigned long long)countWraps,(unsigned long long)linkNoWrites);
 }

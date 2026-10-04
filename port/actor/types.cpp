@@ -164,4 +164,14 @@ void InitializeType(void* object,const TypeMetadataState& state,settings::Reader
   }
   if(!Read<void*>(type+0xc8))Write(type+0xc8,fallback);
 }
+void RegisterType(void* type,TypeRegistrationState& state) {
+  if(state.types)Write(static_cast<uint8_t*>(type)+0x88,state.types);
+  state.count=std::bit_cast<int32_t>(uint32_t(state.count)+1);
+  state.types=type;
+}
+void RegisterDependency(void* relation,TypeRegistrationState& state) {
+  if(!state.dependencyEnabled)return;
+  if(state.dependencies)Write(relation,state.dependencies);
+  state.dependencies=relation;
+}
 }  // namespace msm2::components
