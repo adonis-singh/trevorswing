@@ -40,7 +40,7 @@ struct Services final:AssetQueueServices {
   if(trial%11==0)Write<uint64_t>(state.records.data(),8,Read<uint64_t>(state.records.data(),8)^0x100000002);
   if(trial%13==0)Write(state.owner.data(),0xb8,state.tables.data()+0x20);
   if(trial%17==0)Write(state.owner.data(),0x98,state.tables.data()+0x2c0);
-  if(trial%19==0)Write<uint16_t>(state.owner.data(),0xc0,uint16_t(Read<uint16_t>(state.owner.data(),0xc0)/2));
+  if(trial%19==0)Write<uint16_t>(state.owner.data(),0xc0,uint16_t(Read<uint16_t>(state.owner.data(),0xc0)>1?Read<uint16_t>(state.owner.data(),0xc0)/2:1));
   if(trial%23==0)Write<uint8_t>(state.owner.data(),0x7a,uint8_t(trial+calls));
   Sync();
   if(trial%5==0)return kind==1?static_cast<void*>(&state.eventId):static_cast<void*>(&state.localizationId);
