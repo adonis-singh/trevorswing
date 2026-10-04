@@ -185,7 +185,7 @@ void InitializeStaticType(void* object,const StaticTypeDefinition& definition,
   }
   Write(type+0x7c,hash);
   Write<uint64_t>(type+8,0);
-  Write(type+0xd0,definition.destructor);
+  Write(type+0xd0,definition.constructor);
   Write(type,definition.updateA);
   Write<uint64_t>(type+0xc0,0);
   std::memset(type+0x80,0,0x20);

@@ -291,7 +291,13 @@ int main() {
   std::printf("original five-class -> registry -> permanent allocator:10000 roots/%llu added state/order/log checks0;ready%llu failures%llu commits%llu rejectedCommits%llu mutatingCommits%llu failureCallbacks%llu; prior1108568 checks unchanged, scratch/OS commit required\n",
     (unsigned long long)permanentChecks,(unsigned long long)permanentReady,(unsigned long long)permanentFailures,(unsigned long long)commits,
     (unsigned long long)failedCommits,(unsigned long long)mutatingCommits,(unsigned long long)failureCallbacks);
-  const auto nativeConstruct=reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x29ba280));
+  // Original class registration supplies its real +d0 constructor, rather
+  // than a controlled callback or a fabricated runtime class binding.
+  *gate=1;*head=nullptr;*count=0;*dependencies=nullptr;
+  Write<uint32_t>(exe.at(inputs[0].record)+0x7c,0);
+  reinterpret_cast<void(MSABI*)()>(exe.at(inputs[0].root))();
+  const auto nativeConstruct=reinterpret_cast<void(MSABI*)(void*)>(Read<void*>(exe.at(inputs[0].record)+0xd0));
+  if(reinterpret_cast<void*>(nativeConstruct)!=exe.at(0x29ba280))std::abort();
   const void* componentVtable=relative(0x29ba286);
   alignas(16) std::array<uint8_t,128> component;
   uint64_t componentChecks=0;

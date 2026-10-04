@@ -68,9 +68,9 @@ void RegisterType(void* type,TypeRegistrationState&);  // identical 29bfb00/29bf
 void RegisterDependency(void* relation,TypeRegistrationState&);  // identical 29bfb30/29bfb90.
 struct StaticTypeDefinition {
   const char* name;
-  void *updateA,*updateB,*destructor,*parent;
+  void *updateA,*updateB,*constructor,*parent;
   uint32_t size,capacityFlags; uint16_t parentFlags;
-};  // Actual static-class callbacks/parent; no default factory or executable address is supplied.
+};  // Actual class callbacks/parent; +d0 constructs an object, +50 teardown is separate.
 struct StaticTypeServices {
   virtual ~StaticTypeServices() = default;
   virtual void DuplicateClass(const char* previousName) = 0;  // 307e3b0, native duplicate-constructor diagnostic.
