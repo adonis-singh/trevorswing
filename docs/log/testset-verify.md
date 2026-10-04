@@ -19,6 +19,10 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - Nonpass evidence now retains saved rc/counters/log first-lines separately for high/
   signal exits, recognized counter mismatches, explicit unsupported failures and PART.
   Those labels do not establish domain causality; missing inputs can increment counters.
+- Completion unit harness-verify14-evidence PID2114179 waits on the verified1949743
+  pidfd, with root/owner STOP/DONE guards. It runs the same read-only final audit after
+  that exact verifier exits, refuses missing jobs and publishes artifact counts only.
+  Output audit-final.json/txt and run14-evidence.log; no second verification suite.
 - Beam launch_proc original139/emptylog reproduced exactly once under GDB: null
   Replay::froot on native Fly13a29a0. Lead owns reader guard/coverage; next-natural
   gvel capture merged9a63e5d13. Original result/pin stays unchanged.
@@ -54,6 +58,17 @@ lead owns a typed missing-input reader guard. Harness's exact next-natural graph
 velocity dump merged9a63e5d13; it is absent from the frozen nightly. Debug unit
 success means the backtrace completed, not test PASS. Original log/result retained.
 Evidence: scratch/testset-verify/launch-proc-crash and d52d622/additional-failure-handoff.json.
+
+The existing audit helper now has an exact-PID wait mode, independently retained in
+harness-verify14-evidence.service. It verifies this pinned verifier's command line,
+waits on its pidfd without repeated result polling, and observes STOP/DONE every30s.
+After exit, final mode refuses any missing planned job or artifact inconsistency;
+only a complete artifact audit posts its recognized counts to the board. Domain
+failures remain failures; no automatic verification or Feel acceptance. The same
+helper still passes a5030-job partial audit with0 consistency errors,4412 remaining,
+10278931460 checks/49572 mismatches and all228 once checks pending. No frozen runner,
+replay result or recording is edited. This unit must not be duplicated or retired
+while the required verifier is active.
 
 ## Verdicts
 
