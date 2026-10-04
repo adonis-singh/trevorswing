@@ -2962,6 +2962,12 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 16:21 physics-runtime: nativebank producer1fab540/a9a910
+  173ins ported/all24 previous helpers exact. Original2000 retained
+  creation inputs construct native strides/pointers/freeIDs, declared
+  aligned allocator backing and existing lock constructor; fullCPU
+  state/order compared. Syntax4PASS;new2+old38/full45 pending, actual
+  allocator/resource/startup/Game stillrequired. No runtime pool seed.
 - 2026-10-04 15:58 physics-runtime: record providers dd49ae980 all38CTests
   +full45held/225engine0/45SHAexact. Eachnativeportable direct20k/740k0
   (7093clock/1169wait), originalpose→actualref/packet20k/760k0. Required

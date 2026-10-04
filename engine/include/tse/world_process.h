@@ -131,6 +131,10 @@ void PopulationResourceList(LiftCpu& cpu,uint64_t target);
 // Packeta9be90 uses RCX record, EDX tick, R8 four-u32 ring descriptor with valid indices0..3;
 // caller supplies live3fa37bc/3fa37b9/controller3f89650 and3fa02a4 timestep inputs.
 // Existing12c880 clock/12c870 wait and actual owner/resource virtual providers remain mandatory.
+// Bank producer1fab540 uses ECX source size, EDX source count, R8D record size, R9D record count,
+// stack+28 bank count/+30 reserved count. a9a910 uses RCX header, EDX source size, R8D source count,
+// R9D record size, stack+28 record count/+30 bank count/+38 reserved count. Counts/divisors/backing must be valid.
+// It produces native aligned strides, bank pointers/free lists and locks via required allocator/18a0/12c140/CRT services.
 // No metadata/pool input is synthesized.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 

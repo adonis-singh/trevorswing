@@ -2457,3 +2457,40 @@ not found in currentboot/ambient/world. Broad a87c40 owns resource lookup/
 allocation/clock stages; cannot report actual bank state until those inputs
 and allocators are real. Existing source fixture pools remain declared
 inputs. No startup/Game/Euphoria/Feel proof from the CPU record milestone.
+
+
+### 2026-10-04 16:21 — native bank producer and original creation oracle
+
+World16:04/character16:02 transfer consumed:1fab540(15ins)→a9a910(158)
+actual bank/header/free-list producer. Header is4f1c8e8, not guessed8f0:
++10/+14 native aligned source/record strides,+38 bank pointer=4f1c920,
++0 lock array,+48 combined backing. Actual raw input sizes/counts/reserved
+count supplied through native registers/stack, integer rounding/division
+retained. Normal helperrecipe adds exactly2 bodies, all24 prior bodies
+identical. Existing internal2479f30 wrapper reused. An initial explicit
+--call2479f30 override removed that wrapper/changed a prior caller; body
+audit rejected it before tests, override removed and all24 now exact.
+No CRT/lifter/SIMD implementation edits.
+
+Native bank fixture leaves original wrapper/generic parents and UCRT
+memset intact. Declared allocator vf40 and18a0 provide real-sized fixture
+backing/banks/lock storage, retaining requests/order/state; canonical
+boot12c140 initialized-lock constructor/provider reused by both wrappers
+(shared boot CPU/helper proof, not independent native lock constructor).
+500 cases/two roots/two retained calls=2000; bank counts0..3, source/
+record counts1..128, source sizes90/91/18f/190/191 andrecord1ab/1ac/1af/
+1b0/1b1, valid reserved counts. No seeded IDs/strides/used bitmaps: native
+producer constructs them in128-aligned backing and bank83d0 rows. Compare
+complete buffers/header/locks/padding, allocation state, callback fullCPU
+order, native globals, stack/TLS/GPR/XMM. Boundschecked controlled backing
+are fixture service inputs, not runtime heap implementation. Four actual
+source syntaxchecks PASS; bodyaudit registry-bank-body-audit.json positive.
+New2+old38/full45 sharedpin next. Actual allocator/resource/owner/startup/
+Game remain required; final World binding peer-owned after proof.
+
+Parallel scope acknowledged Vehicle16:06: retire partial13662f0 from
+simulator1080ae0 only after complete vehicle62 published. Existing
+Simulator TrafficServiceScope supplies fullCPU boundary; native held/NM
+fixtures lack a vehicle provider. Asked Vehicle for exact callable/pointer
+contract; do not introduce broad strongvehicle link across all simulator
+consumers. No simulator changes yet; bank work remains separate.
