@@ -202,6 +202,27 @@ struct AssetFailureServices {
 };
 void FailAssetRecord(void* manager,void* record,uint32_t index,uint32_t reason,
                      const AssetFailureState&,const AssetFailureConstants&,AssetFailureServices&);  //2960500, restores48B after providers
+struct AssetCompletionState {const uint8_t& forceLoadFailure;AssetFailureState failure;};
+struct AssetCompletionConstants {
+    const char *handleLoad,*changedAsset,*alreadyLoaded,*loadedRecord,*successfulLoad,*unsuccessfulLoad;
+    AssetFailureConstants failure;
+};
+struct AssetCompletionServices : AssetFailureServices,UidMapServices {
+    virtual const char* ProfileName()=0;
+    virtual const char* ProfilePurpose()=0;
+    virtual void SetProfile(const char* name,const char* purpose)=0;
+    virtual void SpecialLoad(void* callback,void* manager,void* job)=0;  //vf8 stale /vf19 matched
+    virtual void ReleaseLoadJob(void* callback,void* manager,void* job)=0;  //vf5
+    virtual void RemoveForReload(void* callback,void* manager,void* record,uint8_t force)=0;  //vf24 force1
+    virtual bool RetainReloadRecord(void* callback,void* manager)=0;  //vf32
+    virtual void ReleaseLoadBacking(void* callback,void* manager,uint64_t allocation)=0;  //vf6
+    virtual uint8_t PlaceLoadJob(void* callback,void* manager,void* record,void* job)=0;  //vf21
+    virtual void LoadedNotify(void* callback,void* record)=0;  //manager+b0, recordRCX
+};
+void* CopyAssetLoadJob(void* destination,const void* source);  //295f260, ordered0xb0-byte fields
+void CompleteAssetRecord(void* manager,void* record,uint32_t index,uint8_t notify,AssetCompletionServices&);  //2960330
+uint8_t HandleAssetLoad(void* manager,void* job,uint8_t forceReload,uint8_t reloadingEnabled,
+                       const AssetCompletionState&,const AssetCompletionConstants&,AssetCompletionServices&);  //29606f0
 struct ActorAssetServices : AssetNameServices {
     virtual void PlaceComponents(void* destination,void* entries,uint32_t count,void* dat1,void* ownerName)=0;  //29bf5a0
     virtual void* AllocateReferences(uint64_t bytes,const char* purpose,int32_t alignment)=0;  //2af3e10

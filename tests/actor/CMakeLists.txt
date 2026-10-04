@@ -392,3 +392,13 @@ target_include_directories(render_settings_portable PRIVATE ${PROJECT_SOURCE_DIR
 target_compile_definitions(render_settings_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(render_settings_portable PRIVATE msm2port)
 add_test(NAME render_settings_portable COMMAND render_settings_portable)
+add_executable(asset_completion_oracle asset_completion_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(asset_completion_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(asset_completion_oracle PRIVATE msm2port)
+add_test(NAME asset_completion_oracle COMMAND asset_completion_oracle)
+add_executable(asset_completion_portable asset_completion_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/resource_completion.cpp ${PROJECT_SOURCE_DIR}/port/actor/resource_loading.cpp)
+target_include_directories(asset_completion_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(asset_completion_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(asset_completion_portable PRIVATE msm2port)
+add_test(NAME asset_completion_portable COMMAND asset_completion_portable)
