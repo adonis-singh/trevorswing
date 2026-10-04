@@ -4218,3 +4218,13 @@ Only owned pointer bases/contexts normalized. Scope teardown succeeds. Removes
 the runtime settings-service gap; lead still owns actual Actor/Game creation.
 No playable/Feel promotion. Evidence data/scratch/physics-runtime/settings-host/
 original/startup.log and startup-result.json; no own jobs/locks remain.
+
+
+2026-10-04 20:50 — engine-ambient required boot input providers: actual X11
+context/visual296131384 Linux/Windows+6/6PASS3.33s,128 native cycles/1047checks0.
+Canonical process/thread/ID ce5d12ef6 each4000 process/1575 process→thread+old8000
+roots/64004 whole-state-order0,changed2/2PASS0.23s;thread prior6/6positive.
+Failed signature/fixture-size guards retained. World actual class/Desktop/shared
+owner resumed; kernel token/fd/sync and live record/redraw binding still required.
+No playable change or fullboot return. Evidence boot/{window-context,input-thread,
+input-process}-shared.log;docs/log/engine-ambient.md.

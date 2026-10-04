@@ -1710,3 +1710,44 @@ thread/desktop/shared/class producers. Requested narrow renderer backend context
 owner transfer before editing; World sends constructor API, Ambient wires boot.
 No unchanged boot rerun while these providers are missing. All own observers/
 watchers and boot probes completed; no game/SDK locks or detached tests remain.
+
+
+2026-10-04 20:50 — required first-Expose platform and kernel prerequisites.
+WindowX11Context3503919bd→296131384 owns a real XOpenDisplay connection and
+XrmUniqueQuark, exposes named default XVisualInfo/root fields, and delegates
+Save/Find/DeleteContext to actual Xlib. UI-only; PlatformExecutor marshals
+worker calls. Borrowed visual/data outlive driver records, closing the connection
+releases its associations. No generated guest identities or missing-backend
+fallback. Independent128 bidirectional native context cycles/1047 checks0,
+actual connection teardown, worker rejection and UI marshaling positive;
+new+retained packet/driver/Expose6/6PASS3.33s, Linux/Windows. Header/backend
+hunks returned to renderer. No frame rendered by these service checks.
+
+input_kernel.h/.cpp now ports whole native alloc_ptid3f450, create_thread63ad0
+and create_process3f850. Actual16B ID table handles cold growth/reuse/failure;
+process+98/thread+90 IDs originate from this canonical table. Native process
+size2c8, thread298. Actual native process/thread/class/Desktop/fd/sync/token/
+object providers remain required; neither OS IDs nor fixture headers fill them.
+Thread API published626da1992: each8000 original roots/40002 whole-state/order0,
+4614 created/1386 rollback/2203 Desktop/1358 reused, related6/6PASS6.67s.
+First signature failure preserved: get_desktop_obj(process,handle,access),
+not the initially mislabeled two-argument callback.
+
+Process composition publishedce5d12ef6: each4000 original process roots/3273
+created/1575 intact original process→thread chains plus prior8000 inputs/RNG
+retained,64004 whole-arena/ID-bank/globals/return/service-order checks0.
+Linux/Windows+changed2/2PASS0.23s. First fixture size guard stopped before
+comparison, preserved in input-process-first-failed.log; corrected to installed
+process_ops size2c8 with no production/body change. Native parent bytes remain
+unpatched; external token/fd/handle/object/clock services controlled. Native job
+attachment assertion edge is explicit/uncovered. No production bootstrap seed.
+
+World resumed its existing owner for class/Desktop/object/shared providers;
+Ambient retains native kernel/fd/token/sync/bootstrap and boot created/removal
+hooks. APIs on main are input_kernel.h, input_server.h and input_driver.h.
+The actual fullboot has not been rerun unchanged: its first Expose still needs
+live driver/server records, whole/client/window geometry and surface/redraw.
+No boot return, frameStack, live-world or playable completion claimed.
+Evidence scratch/engine-ambient/boot/window-context-shared.log,
+input-thread-shared.log,input-process-shared.log; original complete source ASMs
+under scratch/engine-ambient/probe/native-server-*-source.asm.
