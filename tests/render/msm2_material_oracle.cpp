@@ -19,7 +19,13 @@ std::array<uint32_t,64*24> records;
 std::vector<std::unique_ptr<uint8_t[]>> allocations;
 void* graph = nullptr;
 uint64_t readyAddress = 0;
+size_t furTextureCalls=0;
 MSABI void* graphOf() { return graph; }
+// Terminal texture lookup: native fallback handle is returned, and the original four authored lookups still run.
+// These handles are not read by MaterialGpu's numeric writer; texture pixels are checked separately.
+MSABI void* textureOf(void*,const char* path,void* fallback,void*,const char*) {
+    if(!path||!fallback)std::abort();++furTextureCalls;return fallback;
+}
 MSABI void* assetAllocate(uint32_t bytes) {
     allocations.push_back(std::make_unique<uint8_t[]>(bytes));
     return allocations.back().get();
@@ -116,6 +122,7 @@ int main() {
     jump(exe,0x30bcfd0,reinterpret_cast<void*>(&zero));
     jump(exe,0x2af3750,reinterpret_cast<void*>(&assetAllocate));
     jump(exe,0x2ae6a50,reinterpret_cast<void*>(&ready));
+    jump(exe,0x2da2d50,reinterpret_cast<void*>(&textureOf));
     jump(exe,0x506fbf9,reinterpret_cast<void*>(&copy));
     msm2::assets::Archives archives(std::string(std::getenv("HOME"))+"/Games/MSM2");
     const msm2::assets::Dag dag(std::string(std::getenv("HOME"))+"/Games/MSM2");
@@ -135,7 +142,7 @@ int main() {
         add(nullptr);
         for(const auto& variant:suit.variants) add(&variant);
     }
-    size_t assetCases=0,assetWords=0,specialized=0,defaultGraphs=0;
+    size_t assetCases=0,assetWords=0,specialized=0,defaultGraphs=0,furCases=0,furWords=0;
     std::vector<std::string> names;
     for(const auto& [id,name]:paths) names.push_back(name);
     const auto load=reinterpret_cast<uint8_t(MSABI*)(void*,const void*)>(exe.va(0x2ae5dc0));
@@ -170,11 +177,11 @@ int main() {
                 std::memcpy(&sectionCount,dat.base+12,2),std::memcpy(&extraCount,dat.base+14,2);
                 const char* built=dat.String(16+12*sectionCount+8*extraCount);
                 uint64_t flags;std::memcpy(&flags,dat.Section(0xE1275683).data()+8,8);
-                if(flags&0x18000000) {
+                if(flags&0x08000000) {
                     if(specialized++<12) std::printf("specialized material family flags %llx: %s\n",static_cast<unsigned long long>(flags),name.c_str());
                     materials[i].fill(0);continue;
                 }
-                if(!dat.Has(0xBBFC8900) && built[std::strlen(built)+1]==0) {
+                if(!(flags&0x10000000)&&!dat.Has(0xBBFC8900) && built[std::strlen(built)+1]==0) {
                     ++defaultGraphs;
                     std::printf("unresolved standard material graph dependency: %s\n",name.c_str());
                     ++failures;materials[i].fill(0);continue;
@@ -200,6 +207,15 @@ int main() {
                 graph=graphs[i].data();
                 if(!load(materials[i].data(),dat.base)) { std::fprintf(stderr,"native asset initialization failed: %s\n",name.c_str());return 1; }
                 present[i]=start+i<names.size();
+                if(present[i]&&material.fur) {
+                    ++furCases;
+                    const auto* placed=reinterpret_cast<const uint8_t*>(*reinterpret_cast<const uint64_t*>(materials[i].data()+0x58));
+                    if(!placed)std::abort();
+                    for(size_t word=0;word<9;++word) {
+                        uint32_t actual;std::memcpy(&actual,placed+word*4,4);++furWords;failures+=actual!=material.fur->words[word];
+                    }
+                    uint64_t wind;std::memcpy(&wind,placed+0x24,8);++furWords;failures+=wind!=0;
+                }
             }
             list.count=64;
             run(input);
@@ -215,5 +231,7 @@ int main() {
     }
     std::printf("suit assets: %zu unique materials, %zu cases, %zu words, %zu specialized / %zu unresolved standard graph dependencies\n%s\n",
                 names.size(),assetCases,assetWords,specialized,defaultGraphs,failures?"FAIL":"PASS");
+    std::printf("native fur initialization:%zu cases/%zu authored+wind words/%zu original texture lookups\n",
+                furCases,furWords,furTextureCalls);
     return failures?1:0;
 }

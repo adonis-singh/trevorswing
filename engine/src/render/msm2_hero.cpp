@@ -15,6 +15,10 @@
 #include "lights.h"
 
 namespace tse {
+namespace {
+// 2ae35c0's default BRDF input block (5d43fc0/5d43fa0), also used by graphless fur initialization.
+constexpr std::array<uint32_t,16> defaultMaterialBrdf{0,0,0,0,0,0,0,0,0xffffff00,0x00ff0033,0,0,0x00ffffff,0,0,0};
+}
 std::array<uint32_t,152> msm2ShadowViewport(std::array<uint32_t,152> viewport,
                                           const std::array<float,16>& matrix) {
     for(size_t prior=0;prior<2;++prior) {
@@ -754,8 +758,7 @@ std::array<uint32_t, 24> msm2MaterialGpu(const Msm2MaterialGpuInput& m) {
     out[6] = m.valueB8;
     out[7] = half(pass0) | (uint32_t(half(pass1)) << 16);
     // 0x2ae7736..0x2ae77f0: 0x2ae35c0's default BRDF input block (0x5d43fc0/0x5d43fa0), not a suit override.
-    constexpr std::array<uint32_t, 16> defaultBrdf{0,0,0,0,0,0,0,0,0xffffff00,0x00ff0033,0,0,0x00ffffff,0,0,0};
-    const auto& brdf = m.brdf ? *m.brdf : defaultBrdf;
+    const auto& brdf = m.brdf ? *m.brdf : defaultMaterialBrdf;
     std::copy(brdf.begin(), brdf.end(), out.begin() + 8);
     return out;
 }
@@ -768,7 +771,7 @@ std::array<uint32_t, 24> msm2MaterialGpu(const msm2::assets::Material& a, const 
     auto read = [&]<class T>(size_t offset) { T value; std::memcpy(&value, a.sceneHeader.data()+offset, sizeof value); return value; };
     Msm2MaterialGpuInput m;
     m.flags = read.operator()<uint64_t>(8);
-    if (m.flags & 0x18000000) throw std::runtime_error("MSM2 specialized material scene initialization is not ported");
+    if (m.flags & 0x08000000) throw std::runtime_error("MSM2 specialized material scene initialization is not ported");
     m.value70 = read.operator()<float>(0x30), m.value74 = read.operator()<float>(0x34);
     if (!(m.flags & 8) && (m.flags & 0x1c0) && m.value74 == 0) m.value74 = std::bit_cast<float>(0x3b008081u);
     m.value78 = read.operator()<float>(0x38);
@@ -808,9 +811,10 @@ std::array<uint32_t, 24> msm2MaterialGpu(const msm2::assets::Material& a, const 
     std::array<uint32_t,16> brdf;
     if (!a.brdfOverride.empty()) {
         if (a.brdfOverride.size()!=32) throw std::runtime_error("MSM2 material BRDF override needs values and mask");
+        const auto& base=(m.flags&0x10000000)?defaultMaterialBrdf:a.graphBrdfDefaults;
         for (size_t i=0;i<brdf.size();++i) {
             const uint32_t mask=a.brdfOverride[16+i];
-            brdf[i]=(a.graphBrdfDefaults[i]&~mask)|(a.brdfOverride[i]&mask);
+            brdf[i]=(base[i]&~mask)|(a.brdfOverride[i]&mask);
         }
         m.brdf=&brdf;
     }
