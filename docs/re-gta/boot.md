@@ -673,6 +673,22 @@ The lifter routes `--gs gTeb` through the accessor when regenerating a translati
 
 ### Window construction adapter stage
 
+The original `wine_probe --window-geometry` measures eight hidden real windows
+(overlapped/popup, positive/negative origins, even/odd dimensions) and56
+`WM_WINDOWPOSCHANGED` default-handler calls. The default handler tests the
+NOCLIENTMOVE1000/NOCLIENTSIZE800 bits, independently of SWP_NOMOVE2/NOSIZE1;
+it sends Move then Size using actual client bounds/origin, ignoring the proposed
+WINDOWPOS dimensions. Popup creation sends Size then Move before showing it.
+MAKELONG widens through signed LONG: negative Y sign-extends LPARAM to64bits.
+The adapter queries actual PlatformWindow geometry on the UI executor and
+delivers guest callbacks on the requesting guest/TLS. Minimized/maximized
+geometry cases remain required, as does the complete Show/focus/paint protocol.
+On published7db7656a0 the canonical window_create test compares the original
+probe notifications and passes12 actual creations/2 device paints/56 geometry
+routes/1034 guarded contracts0. Source output is
+data/scratch/engine-ambient/probe/window-geometry.out (COMPLETE,outer139 separate),
+shared result boot/window-geometry-shared.log. This is no boot-return claim.
+
 Native `--window-create` additionally checks `CREATESTRUCTW`: style+0x30 retains the requested style, exStyle+0x48 is normalized (overlapped10cf0000→ex100; popup90000000→ex0), width+0x24/height+0x20 are640/360 and xy40/50. Live `GWL_STYLE` includes CLIPSIBLINGS04000000. Window DPI context18, default hosting0 and EnableNonClientDpiScaling0/error120 come from the installed user32. Callback rejection at either WM_NCCREATE or WM_CREATE destroys the nonclient state and returnsnull/error1400. Success LastError varies with internal native focus/callback history; callers must inspect it only on failure.
 
 The adapter owns the actual PlatformWindow and decoded installed icon. Construction queries/callbacks operate while its identity is registered. SDL operations marshal to the UI executor; translated WndProc runs on the requesting guest/TLS. Initial construction messages are generated from the request and actual geometry, never replayed from the57-message probe. Unsupported default messages, child/default-size creation, focus/position and event queue remain explicit gaps at this stage.
