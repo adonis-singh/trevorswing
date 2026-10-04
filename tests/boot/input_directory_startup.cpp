@@ -166,6 +166,13 @@ int main(int argc,char** argv)try{
     }
     for(unsigned i=0;i<bodies.size();++i)check(std::memcmp(image.memory+image.symbol(roots[i]),bodies[i].data(),bodies[i].size())==0);
     check(initialized==600);check(existing>100);check(failed>500);check(allocations>4000);
+    auto hs=InputDesktopState{{*reinterpret_cast<std::array<uint64_t,2>*>(imageBase+0xb7920),current(),error()},globalTable(),time()};
+    InputDirectoryStorage cold;auto directory=cold.state(hs,ownTypes.ops(InputObjectKind::Directory));
+    auto startup=InputDirectoryStartupState{directory,cold.typesDirectory()};
+    check(directory.rootDirectory==0&&cold.typesDirectory()==0&&directory.recursion==0);
+    InputDirectoryCreationServices missing{objects,{}};InputDirectoryStartupServices incomplete{missing};bool stopped=false;
+    try{initializeInputDirectories(at(0x1400),defs,startup,incomplete);}catch(const std::logic_error& e){stopped=std::string_view(e.what())=="input directory named-object producer required";}
+    check(stopped);check(directory.rootDirectory==0&&cold.typesDirectory()==0);
     std::printf("input_directory_startup roots3600 checks%llu mismatches%llu full%llu namespaces%llu existing%llu failed%llu originals6\n",(unsigned long long)checks,(unsigned long long)bad,(unsigned long long)initialized,(unsigned long long)allocations,(unsigned long long)existing,(unsigned long long)failed);
     return bad?1:0;
 }catch(const std::exception& e){std::fprintf(stderr,"input directory startup: %s\n",e.what());return 2;}

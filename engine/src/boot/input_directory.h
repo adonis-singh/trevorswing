@@ -27,8 +27,10 @@ void openInputDirectory(uint64_t request,uint64_t reply,InputDirectoryState&,Inp
 class InputDirectoryStorage {
 public:
     InputDirectoryState state(InputDesktopState& handles,uint64_t directoryOps){return {handles,root_,recursion_,directoryOps};}
+    uint64_t& typesDirectory(){return typesDirectory_;} // native cold b8208, written by27f80
 private:
     uint64_t root_=0;
+    uint64_t typesDirectory_=0;
     int32_t recursion_=0;
 };
 }
