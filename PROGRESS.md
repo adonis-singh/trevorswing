@@ -2920,6 +2920,12 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 15:54 physics-runtime: complete12+112-ins reference/packet
+  providers addedcanonicalWorldhelper/all22 prior bodies exact. Required
+  existingclock/wait remain explicit; no duplicate/runtimeclock defaults.
+  Direct+original1fac130 retained20k recordfixtures, unsignedtick/timestep/
+  ring/backpressure cases prepared,nativeportable syntax4PASS;shared38
+  checks+held45 pending. Actual source/metadata/resource/lock/Game open.
 - 2026-10-04 15:41 physics-runtime: saved pre-shutdown5b5bef745 complete34
   CTests+full45held/225engine0/45SHAexact; no numeric rerun after reboot.
   Pose2/2 6.03s,eachnativeportable20k/740k wholeCPU-stack-TLS-state-order0;

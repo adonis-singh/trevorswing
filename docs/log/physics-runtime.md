@@ -2400,3 +2400,33 @@ World ACK awaited. Reuse existingclock/wait providers; no clock/body
 duplication. Actual owned source/metadata/owner/resource/initializedlock/
 startup/Game/Euphoria live state remains open. Peter/Miles ragdoll remains
 undecided; no player choice reached or silently selected.
+
+
+### 2026-10-04 15:54 — complete record providers and retained composition
+
+World15:40/character12:30 ACK only124 source instructions:a9c140(12)
+reference posecopy and a9be90(112) packet/ring/velocity/backpressure. Normal
+Worldhelper recipe adds exactly2 bodies, all22 previous bodies identical;
+registry-record-body-audit.json. Fullsource/provider audit saved before
+edits. PublicAPI preserves RCXrecord/EDXtick/R8four-u32 descriptor0..3
+with actual3fa37bc/3fa37b9/controller3f89650 and3fa02a4 timestep. Clock
+12c880 and wait12c870 already canonicalboot bodies, remain required
+fullCPU services; no duplicate/default clock or source provider added.
+Final runtime routes stay World-owned. Four actual-source native/portable
+syntaxchecks PASS(oracle+helper).
+
+New direct records oracle retains20k roots across2 calls for each native
+parent:whole record/reference/controller/clockfixture/descriptor/padding,
+stack/TLS/globals/GPR/XMM/order. Nullable/aligned reference poses, all4
+ring slots, unsignedtickedges0/1/7fffffff/80000000/fffffffe/ffffffff,
+packet previous tickzero/equal/wrap, timestep1/1000/-1/0/minnormal/+inf/
+qNaN/subnormal, nearest rounding with FTZ/DAZ off/on. Required clock/wait
+inputs supplied as independent bounded sequences, including deadline wrap,
+exactdeadline and scheduler ring change; not runtimeclock implementation.
+Second newmode composes original1fac130→canonicalsetter→actualref+packet
+with original flagtail and declared virtuals intact, retaining20k roots.
+Earlier pose/source generators unchanged; extra recordfixture applies only
+to newmode. Whole clock-provider fixture state compared, no discarded
+callee writes or timing tolerance. Numeric4new+old34/full45 next sharedpin.
+Actual pool/metadata/owner/resource/initializedlock/startup/Game providers
+still required; no Euphoria/player/Game/Feel promotion.

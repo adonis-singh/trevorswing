@@ -127,7 +127,10 @@ void PopulationResourceList(LiftCpu& cpu,uint64_t target);
 // Actual4f1c920 banks/4f1c8f8 source stride/4f1c8fc record stride, source owners and initialized locks are required.
 // Lower source entries1fabd50/1fac130/1f9ce90/1fabc80 retain native owner refs/pose/parent chain/ring flags.
 // Ring3fa37c0 must be initialized0..3; pose settera9c290 reuses canonical boot through required fullCPU services.
-// Pose refresha9c140, packet updatea9be90 and actual owner/resource virtual calls remain mandatory.
+// Record refresha9c140 uses RCX record with nullable +198 aligned reference pose.
+// Packeta9be90 uses RCX record, EDX tick, R8 four-u32 ring descriptor with valid indices0..3;
+// caller supplies live3fa37bc/3fa37b9/controller3f89650 and3fa02a4 timestep inputs.
+// Existing12c880 clock/12c870 wait and actual owner/resource virtual providers remain mandatory.
 // No metadata/pool input is synthesized.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 
