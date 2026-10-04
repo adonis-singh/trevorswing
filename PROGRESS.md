@@ -2491,6 +2491,13 @@ Real Select/lexer/map bodies;named-index/expected-token services stillrequired.
 Actual profile/heap/assignment/resource/component/Game actor startup open.
 Evidence settings-expressions;no Feel claim.
 
+- 2026-10-04 06:40 physics-runtime: per-side material response1dbdec0
+  sharedfaefadff8 passes6/6 checks253.12s. Native+portable each1.14M calls/
+  19,287,690 services/33.12M CPU-stack-state comparisons0;37324 curve calls/
+  380 metadata lookups/3336 ped tails,9823 positive+10177 zero outputs.
+  Public38 slices checked;required services controlled,actual world/Game
+  integration remains open. Evidence contact-material-response-shared;no Feel.
+
 - 2026-10-04 06:21 physics-runtime: sharedcd0655291 canonical ambient
   curve/ramp inside retained327 maintenance,physics6/6PASS244.77s. Each
   native+portable1.12M entries/32.4M wholeCPU-stack-state0;112714actualcurves/

@@ -1193,3 +1193,39 @@ provider for this root only; prior327 actualmath proof remains unchanged.
 Native/portable syntax PASS. Shared comparison pending,38 slice roots
 ported/37 checked; parent835 remains controlled until its legal closure is
 available. No runtime-created resource or player ragdoll choice.
+
+### 2026-10-04 06:40 — material response proof and receiver history port
+
+Published faefadff8378885aa4ee04c8e4ab09e2fc5c27dd passes six physics checks
+in 253.12 seconds. Native and portable each match 1,140,000 entries,
+19,287,690 required-service calls and 33,120,000 whole CPU, stack, heap,
+global and order comparisons. Material response exercises 37,324 curve
+calls, 380 metadata lookups, 3,336 ped tails and 9,823 positive versus
+10,177 zero output classes. Required curve, metadata, quantization and
+ped services are controlled for this caller proof; no live runtime claim.
+The public API has 38 checked slices.
+
+The original waiting runner incorrectly fingerprinted the whole CMake file;
+two unrelated population test lines changed while the owned physics target
+was identical. Stopped only its owned waiting PID before any numeric test
+started. Retained waiting-whole-cmake-runner.py and expected.json, then
+pinned all actual source hashes plus the exact owned entity-oracle target
+block. Evidence contact-material-response-shared/{physics.log,build.json,
+expected.json,cmake-target.json}; no failed numerical result was discarded.
+
+Complete 1dc2d40 is 166 original instructions with three call sites. The
+existing slice API now exposes its ten 24-byte receiver slots. It uses the
+actual instance index and initialized level generation table to form the
+handle, preserves the native empty-slot selection and count saturation,
+and updates registered references, scalar values and actual timestamps.
+This is collision receiver history, not a player ragdoll policy. Required
+spatial query a8cbf0 and reference registration 33e90 remain external.
+
+The direct oracle retains 20,000 two-frame receivers, all ten matching slots,
+no-match/free/full cases, count edges, nullable owner references, raw scalar
+specials and independent SIMD lanes. Actual initialized generation storage
+and the same clock increment are supplied to both native and port. Native
+and portable syntax pass; shared comparisons pending. The API has 39 ported
+slices and 38 checked. Parent 835 still controls this tail until its complete
+legal caller closure is available; no fixture initializer enters runtime.
+Peter/Miles ragdoll choice remains open.
