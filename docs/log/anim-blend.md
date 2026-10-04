@@ -2565,3 +2565,48 @@ portable. Original failure logs remain ddl-source-{linked,crt}; final logs
 components/ddl-source-complete-{headcheck,tests}.log and exit0. No live Actor/
 Game or Feel claim; actual heap/startup/component callback providers remain
 lead's required consumer inputs.
+
+
+## 2026-10-04 22:00 — real component registry and BODY placement consumer
+
+Observed standalone blocker: lead's actual PlaceActorAsset28a6e30 delegates
+PlaceComponents29bf5a0, which needs the registered native component ClassInfo
+and Prius metadata plus normal scratch/permanent/Dynamic services. Narrow
+consumer ownership ACK21:37; Settings registry accessor/lifetime ACK21:43/47.
+Resource/Game orchestration remains lead-owned.
+
+Msm2ComponentRegistry(host,ActorHeaps,requiredScratch) initializes the installed
+29-class static registration, lazy actual class+Prius DDL dependency closure,
+canonical BuildTypes/InitializeRegistry/LookupType and Init/InitPointers/Destroy.
+It reads actual cold image state and the parsed Scene ComponentBlockSizeMax
+field through the installed DDL selector; no literal class pointers/capacities
+or captured registry inputs. Permanent and Dynamic storage use real checked
+ActorHeaps. Actual type callbacks remain opaque identities with mandatory
+providers. SimpleEnterVolume class stays genuinely absent; missing own schema
+retains native ancestor fallback.
+
+Shared DDL is retained by Settings through its teardown, so borrowed registered
+metadata survives destruction of the component-registry owner. All placed
+Actor/list users must be destroyed before the registry/Actor heaps. Caller owns
+actual scratch startup/TLS selector and component reference vf10/heap release.
+Scope/selector contracts are documented in
+data/scratch/anim-blend/component-registry/scratch-contract.md.
+
+Source25cab1abc Linux/alltargets+Windows PASS. New original-vs-runtime check
+PASS0.41s; batched registry+existing Settings regression2/2PASS0.81s. Registry
+209 state/order/lookup/payload checks0:29 complete0xe8 ClassInfo records,39 BODY
+rows/18868 copied bytes across installed Peter/Miles,4 absent classes, native
+teardown and registered-metadata lifetime. Settings201 checks/93671 bytes/33
+strings0 retains the original real heap/authored startup proof. Native static
+writers, builder, metadata/map, placement/teardown, __chkstk and scratch
+Initialize/Begin/End/Allocate parents are intact. Only scratch main selector is
+controlled in the oracle; runtime never calls mapped executable functions.
+
+Initial785f test fixture incorrectly combined reserve+commit (unsupported
+allocation type); fixed native separate calls. Next8756 original Lookup fault
+at3093b2f was fixture ABI missing RCX map; corrected map/hash arguments,
+production consumer unchanged. First failed logs and one pinned GDB remain
+in component-registry/{785f143f0,8756d7f91}. Final headcheck.log, test.log and
+regression.log preserved. No owned jobs/game locks. Next actual consumer
+confirmation belongs lead after EngineSettings/normalScratch producer binding;
+no live Actor, whole-graph verification or Feel claim.

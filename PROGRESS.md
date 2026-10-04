@@ -4358,3 +4358,15 @@ name allocation/free,bitmap reuse and shutdown. Native status2 retained.
 Real Actor placement/activation/Pool/live binding is still open; no Feel/READY.
 Evidence docs/log/lead.md and game-loop/actor-resources-{game,create}.
 
+2026-10-04 22:00 — anim-blend delivery prerequisite: installed component
+registry/placement consumer on real Settings and Actor heaps. Shared25cab1abc
+Linux/alltargets+Windows PASS; msm2_component_registry_test +
+msm2_settings_host_test2/2PASS0.81s. Registry209 state/order/lookup/payload
+checks0 covers29 complete ClassInfo records and39 Peter/Miles BODY rows/18868
+payload bytes; Settings201 checks/93671 bytes/33 strings0 retained. Original
+static classes, metadata/map, placement, native scratch scopes/allocator and
+teardown stay intact; scratch selector controlled only in this proof. Registered
+DDL remains Settings-owned through teardown. Enables lead's actual
+PlaceActorAsset→PlaceComponents consumer, but normal EngineSettings/Scratch
+startup and Resource→Game integration remain required; no live Actor/Feel claim.
+Evidence data/scratch/anim-blend/component-registry/{headcheck,test,regression}.log.
