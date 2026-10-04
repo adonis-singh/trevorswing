@@ -23,7 +23,7 @@ struct Services final : msm2::components::StaticTypeServices {
   void DuplicateClass(const char* name) override {duplicates.emplace_back(name);}
 } services;
 void MSABI Duplicate(const char*,const char* name) {services.DuplicateClass(name);}
-bool Same(const std::array<uint8_t,256>& expected,const void* record,
+bool Same(const std::array<uint8_t,0xe8>& expected,const void* record,
           const msm2::components::InstalledComponentTypes::Class& input,
           std::span<const msm2::components::InstalledComponentTypes::Class> classes,ts::PeImage& exe) {
   auto actual=expected;std::memcpy(actual.data(),record,actual.size());
@@ -56,21 +56,21 @@ int main() {
   for(size_t index=0;index<classes.size();++index) {
     const auto& input=classes[index];
     for(unsigned trial=0;trial<1000;++trial) {
-      Dirty(input.record,256);
+      Dirty(input.record,0xe8);
       // Cold PE class names are NULL. Duplicate cases supply the actual installed
       // declaration name, preserving original diagnostics and untouched bytes.
       const auto instruction=installed.bytes(input.initializerRva+0x1b,7);
       const uint32_t nameRva=input.initializerRva+0x22+Read<int32_t>(instruction.data()+3);
       Write(static_cast<uint8_t*>(input.record)+0x60,exe.at(nameRva));
       if(trial%5==1)Write(static_cast<uint8_t*>(input.record)+0x7c,msm2::settings::NameHash(input.name.data()));
-      std::array<uint8_t,256> initial;std::memcpy(initial.data(),input.record,256);
-      std::memcpy(exe.at(input.recordRva),initial.data(),256);
+      std::array<uint8_t,0xe8> initial;std::memcpy(initial.data(),input.record,initial.size());
+      std::memcpy(exe.at(input.recordRva),initial.data(),initial.size());
       gate=trial%5?uint8_t(Random()|1):0;
       const uint16_t sequence=uint16_t(Random());nativeSequence=sequence;
       nativeHead=nullptr;dependencies=nullptr;nativeCount=int32_t(Random());const int32_t count=nativeCount;
       duplicates.clear();reinterpret_cast<void(MSABI*)()>(exe.at(input.initializerRva))();
       const auto expectedDuplicates=duplicates;
-      std::array<uint8_t,256> expected;std::memcpy(expected.data(),exe.at(input.recordRva),256);
+      std::array<uint8_t,0xe8> expected;std::memcpy(expected.data(),exe.at(input.recordRva),expected.size());
       const int32_t expectedCount=nativeCount;const uint16_t expectedSequence=nativeSequence;
       const bool expectedHead=nativeHead==exe.at(input.recordRva);
       void* head=nullptr;void* deps=nullptr;int32_t portCount=count;uint16_t portSequence=sequence;
@@ -88,7 +88,7 @@ int main() {
   msm2::components::InstalledComponentTypes cold(installed);
   nativeHead=nullptr;nativeCount=0;dependencies=nullptr;nativeSequence=0;gate=1;
   for(const auto& c:cold.classes()) {
-    const auto original=installed.bytes(c.recordRva,256);std::memcpy(exe.at(c.recordRva),original.data(),256);
+    const auto original=installed.bytes(c.recordRva,0xe8);std::memcpy(exe.at(c.recordRva),original.data(),original.size());
   }
   for(const auto& c:cold.classes())reinterpret_cast<void(MSABI*)()>(exe.at(c.initializerRva))();
   void* head=nullptr;void* deps=nullptr;int32_t count=0;uint16_t sequence=0;
@@ -96,8 +96,8 @@ int main() {
   cold.initialize(state,services);
   if(count!=nativeCount || sequence!=nativeSequence)return 1;
   for(const auto& c:cold.classes()) {
-    std::array<uint8_t,256> expected;std::memcpy(expected.data(),exe.at(c.recordRva),256);
-    auto actual=expected;std::memcpy(actual.data(),c.record,256);
+    std::array<uint8_t,0xe8> expected;std::memcpy(expected.data(),exe.at(c.recordRva),expected.size());
+    auto actual=expected;std::memcpy(actual.data(),c.record,actual.size());
     const void* next=Read<void*>(actual.data()+0x88);
     for(const auto& other:cold.classes())if(next==other.record)Write(actual.data()+0x88,exe.at(other.recordRva));
     if(!Same(expected,actual.data(),c,cold.classes(),exe))return 1;

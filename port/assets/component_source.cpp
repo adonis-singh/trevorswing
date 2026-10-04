@@ -22,7 +22,7 @@ constexpr uint32_t Initializers[]{0x25ce60,0x280b70,0x11d1a0,0x25ee40,0x2c08c0,0
 struct Input {
   uint32_t root=0,recordRva=0,parentRva=0;
   std::string name;
-  alignas(8) std::array<uint8_t,0x100> record{};
+  alignas(8) std::array<uint8_t,0xe8> record{};  // Native ClassInfo extent; adjacent globals are separate.
   StaticTypeDefinition definition{};
 };
 // A bounded metadata decoder for the straight-line initializer store schema.
