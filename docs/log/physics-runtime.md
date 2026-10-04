@@ -2869,3 +2869,35 @@ ThreadId/DIV boundary handed back immediately. Lead actual Actor resource/
 Create/Place consumer remains next. No player ragdoll decision/live/Feel claim.
 Evidence data/scratch/physics-runtime/pool/{source.json,build.json,complete.json,
 pool.log}; sole checker finished, no own games/input/GPU locks.
+
+
+## 2026-10-04 21:19 — actual Actor manager lifecycle prerequisite
+
+Lead transferred only the independent original proof needed by its real Actor
+resource consumer; ports/header/consumer stayed lead-owned. New
+`tests/actor/actor_manager_lifecycle_oracle.cpp` compares all five complete
+roots295f230/28a7360/2961cc0/2961ef0/3093aa0. Original UID clear3096d90,
+bitmap reset312b810/empty-clear312b440 and no-op3093330 also remain intact;
+installed UCRT memset supplies the original import. Native base vtable5d21080
+is passed through unchanged. Only mandatory Cancel29619e0, Remove295fc40 and
+FreeUid312c2f0 responses are controlled; no lifecycle/helper is replaced.
+
+373c69eb4 mergeda0660589f, Linux/Windows headcheck positive. Pinned new
+native+portable2/2PASS1.19s, each30000 original roots/180009 reported state,
+payload and callback-order checks0,1,484,160,000 full-storage bytes compared.
+Each covers50136 cancellations,50136 removals,9000 heap-release boundaries
+and14882 paths without callbacks. Independent saved/restored whole140-byte
+manager,4000-byte records and8000-byte backing preserve every untouched byte.
+Callbacks republish base/highest/stride and UID/bitmap counts, including a
+first-call shrink from signedINT_MAX, negative/zero highest, wrapping strides,
+manager/backing alias fills, null owned allocations and invalid retained
+identities on native zero-count no-read branches. Ordered callbacks retain
+whole manager snapshots and record payloads; free-provider mutations precede
+the original clear. All nine original bodies are checked unchanged at exit.
+
+This removes the lifecycle proof prerequisite for lead's manager acquisition
+and teardown. Cancellation/removal/heap runtime services and actual resource
+creation remain lead-owned; no realActor/live/physics/Feel promotion. Existing
+pool/SettingsHost/Euphoria evidence stays unchanged, player ragdoll OPEN.
+Evidence data/scratch/physics-runtime/actor-manager-lifecycle/{source.json,
+build.json,complete.json,lifecycle.log}. No duplicate suite/game/capture run.

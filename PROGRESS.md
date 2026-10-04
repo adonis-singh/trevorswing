@@ -4263,3 +4263,14 @@ Installed presentation source shows NVAPI remaps native frame IDs before vkd3d;
 explicit native/device/worker/compositor/image joins remain required. Harness
 owns numbered-image proof and next changed capture; no new video/READY.
 Evidence docs/log/host-integration.md21:16 and scratch/host-integration/camera.
+
+
+2026-10-04 21:19 — physics-runtime delivery prerequisite: Actor manager
+lifecycle original proofa0660589f Linux/Windows +native/portable2/2PASS1.19s.
+Each30000 complete original roots/180009 reported state-payload-order checks0;
+50136 Cancel/Remove each,9000 heap-release boundaries and nine original
+manager/UID/bitmap bodies intact, actual UCRT. Full manager/records/backing and
+callback mutations/aliases compared. Required Cancel/Remove/free responses
+controlled only in proof. Lead real Actor resource manager consumer can now
+use the checked lifecycle API; actual creation/live Game remains next gate.
+No physics/Feel promotion. Evidence actor-manager-lifecycle/lifecycle.log.
