@@ -136,7 +136,10 @@ public:
     bool CollisionObject() override { return b_.actorEnter.CollisionObject(); }
     void Ignore(uint32_t h) override { b_.actorEnter.Ignore(h); }
     bool HasGraph() override { return b_.actorEnter.HasGraph(); }
-    void PinTag(uint32_t v) override { graph_.PinTag(v, true); }
+    void PinTag(uint32_t v) override {
+        //1387fce resolves layer0's actual instance before28daca0; a graph with no instance does not pin.
+        if (graph_.LayerInstance(0)) graph_.PinTag(v, true);
+    }
     void Sound(uint32_t h) override { b_.actorEnter.Sound(h); }
 private:
     AirDodgeBinding& b_;
