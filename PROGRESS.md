@@ -3205,3 +3205,9 @@ shared8fdff91ac Linux/Windows+nativeportable2/2PASS48.37s;16 full91265B parses
 perpath,112B Scene+6354 diagnostic notices+result0. Metadata-derived ActorMax
 112640,without installed i30 profile16384. Six public ParserEnv defaults reuse
 canonical bodies;actual runtime PE/registry/Actor resource hosting remainsopen.
+2026-10-04 10:08 — vehicle-runtime: cachedrole16e7d50 sharedc248ff92a
+complete:actualstartup/helpers/commandwriters/getter4.1M checks0,all10modes
+14.2M0+5/5CTests7.98s+full45held/225engine0,13SHAexact.100k directgetters
+42198 validations/16908 cached/83092 fallbacks,six output aliases;only1 of
+1290 DD bodies changed,49vehicle routes. Requirednative providers/seats/IK/
+Game remainopen,no Feel. construction/selection/shared/verdict.json.

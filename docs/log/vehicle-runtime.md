@@ -1226,3 +1226,10 @@ fingerprints asserted;construction/selection/{body-audit.json,dev.status,
 dev.exit,native.log,portable.log,native-*.log,portable-*.log}. Shared regression
 pending publication. Live native providers/heap/owningped/seats/IK/Game remain
 required;oldoriginal-record discrepancies and MoVE PRE gaps unchanged.
+
+Sharedc248ff92a selection49 completes all10focused modes14.2M checks0,
+5/5CTests7.98s and FULL45held traffic22/23/24 port-native45/0+engine225/0;
+13source SHA exact before/after. construction/selection/shared/verdict.json
+asserts positive coverage/counts and identity. Directgetter42198validations/
+16908cached/83092fallbacks unchanged. Onlyone canonicalbody changed,49routes.
+Livegraph/resource/player/heap/seats/IK/Game remainrequired,no Feel.
