@@ -2260,6 +2260,13 @@ canonical LinearHeap→OS chains/4222allocations/3970capacity failures/1408commi
 stable addresses/zero-recommit/readonly/teardown PASS. Raw flags/diagnostics and
 Actor startup remain lead-owned; Windows runtime/ARM not yet tested.
 
+2026-10-04 cached1280 timing8271fad57:300 completed alternating-owner renderer-only
+frames7.20ms,0builds/uploads/hostallocs;perhero CPUpose+render6.66/7.81ms.
+12startupPNGs/4.718592MRGB exact toprior5090timeline;viewedcache-timing/sheet.jpg
+Peter/Miles raised-arm rooftop crouches/rolledviews. No new simulation/Actor/Feel.
+Reservation extentc2f651eb9:sole original-base owner-map query,foreign/interior/
+released absent;changed shared04cb platform_memory_test1/1PASS2.09s.
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
