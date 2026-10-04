@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "msm2/state_run.h"
+#include "msm2/state_jump_land.h"
 #include "tree.h"
 
 using namespace msm2;
@@ -36,7 +37,7 @@ std::optional<Span> opt_dump(const st::Node& n, const char* label) {
 }
 
 const std::set<std::string> kInline = {"run_speed", "run_facing", "run_motion", "run_daction", "run_dupdate",
-                                        "run_plean"};
+                                        "run_plean", "jl_pvf25"};
 
 // The message members 0x3093b20 resolves and 0x3505730 writes, by crc32 key, up to the send.
 using Message = std::map<uint32_t, std::vector<uint8_t>>;
@@ -146,7 +147,7 @@ struct Seq {
 
 struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   using Seq::Seq;
-  const RunDriver* driver = nullptr;  // RunSyncProc builds its local Action before the entry subscriptions.
+  RunDriver* driver = nullptr;  // Base lifecycle callees write the same driver Run receives.
   const st::Node* updateInit = nullptr;
   bool jumpLand() const { return st::load<uint64_t>(on.pre_dump("drv")) - base == 0x544a738; }
 
@@ -436,7 +437,15 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   void GraphJumpFlag(bool) override {}
   bool MoverPinned() override { std::abort(); }
   void SubscribeUpdate() override { std::abort(); }
-  void BaseEnter() override { calls("rn_baseenter"); }
+  void BaseEnter() override {
+    calls("rn_baseenter");
+    // 0x3678b70 calls 0x3673ab0, then copies request+0x21 to driver+0x100.
+    if (!driver) std::abort();
+    const uint8_t flags = st::load<uint8_t>(on.pre_dump("data"), 0x21);
+    driver->base[0xe8] |= 4;
+    driver->base[0xe9] = flags;
+    driver->base100[0] = flags;
+  }
   void ForcedGaitStarted() override {}
   void TimersStarted() override { calls("rn_timerson"), calls("rn_timerson2"); }
   void TimerTag() override {
@@ -466,7 +475,11 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
     }
   }
   void BaseExit() override { calls("rn_baseexit"); }
-  void ReleaseDrift() override { calls("rn_releasedrift"); }
+  void ReleaseDrift() override {
+    calls("rn_releasedrift");
+    if (!driver) std::abort();
+    driver->driftHandle = 0;  // 0x29bd730 clears the borrowed handle on every branch.
+  }
   void AimExit() override {}
   void SprintToJump() override {
     if (slot(0x250)) calls("rn_htt1"), calls("rn_htt2"), calls("rn_htt3"), calls("rn_htt4");
@@ -613,8 +626,31 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
 
 // The processor's env. Graph instances are copies of their recorded dumps; the port hands them back by pointer, and
 // the calls taking them must get the recorded address.
+// Reuse the checked JumpLand vf25 wrapper with Run's actual rate calculation; other override services
+// are outside this invocation and reject if reached.
+struct JumpLandRate final : JumpLandProcEnv {
+  RunProc& p;
+  RunProcGraphEnv& env;
+  JumpLandRate(RunProc& proc, RunProcGraphEnv& e) : p(proc), env(e) {}
+  bool RunVf25(float* out) override { return RunProcStopRate(p, out, env); }
+  void RunOnEnter(const JumpLandData&) override { std::abort(); }
+  void RunReset() override { std::abort(); }
+  void RunOnExit() override { std::abort(); }
+  uint32_t RunAnim() override { std::abort(); }
+  int32_t Mode2a8() override { std::abort(); }
+  bool Flag(uint32_t) override { std::abort(); }
+  void SetFlag(uint32_t) override { std::abort(); }
+  void ClearFlag(uint32_t) override { std::abort(); }
+  bool Combat() override { std::abort(); }
+  void RunLandLimits(float*, float*) override { std::abort(); }
+  void SetGraphVar(uint32_t, uint32_t) override { std::abort(); }
+  bool GraphHas(uint32_t) override { std::abort(); }
+  void Clear2d8() override { std::abort(); }
+};
+
 struct ProcReplay final : Seq, RunProcEnv {
   using Seq::Seq;
+  RunProc* processor = nullptr;
   std::map<const void*, uint64_t> insts;
   std::vector<std::unique_ptr<uint8_t[]>> owned;
 
@@ -632,6 +668,20 @@ struct ProcReplay final : Seq, RunProcEnv {
     auto it = insts.find(p);
     if (it == insts.end()) std::abort();
     return it->second;
+  }
+
+  bool jumpLand() const { return st::load<uint64_t>(on.pre_dump("proc")) - base == 0x544a000; }
+  uint32_t IdleAnim(const RunProc& p) override {
+    if (!jumpLand()) return RunProcIdleAnim(p, AvoidFlags());
+    const st::Node* k = kid("jl_panim");  // checked separately by state_jump_land_oracle
+    if (!k) return 0;
+    arg(k->pre_regs().rcx, on.pre_regs().rcx, "JumpLand anim processor");
+    return uint32_t(k->post_regs().rax);
+  }
+  bool StopRate(RunProc& p, float* out) override {
+    if (!jumpLand()) return RunProcStopRate(p, out, *this);
+    JumpLandRate env(p, *this);
+    return JumpLandProcVf25(out, env);
   }
 
   bool HasGraph() override { return slot(0x50) != 0; }
@@ -840,6 +890,9 @@ struct ProcReplay final : Seq, RunProcEnv {
   void Subscribe() override { std::abort(); }
   void BaseOnEnter() override {
     calls("rn_baseonenter"), calls("rn_baseonenter2");
+    if (!processor) std::abort();
+    processor->base[0xe8] |= 4;  // 0x3673ab0 State::OnEnter
+    processor->base[0xe9] = st::load<uint8_t>(on.pre_dump("data"), 0x21);
     // State_EnterData (0x3673f60) checks the data's state type; the typed port already has RunEnterData.
     if (peek() && peek()->name() == "rn_isa") calls("rn_isa");
   }
@@ -941,7 +994,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   st::SessionChecks all{"state_run"};
   std::set<std::string> keep = {"run_motion", "run_dmotion", "run_dcheck", "run_dphaseb", "run_denter", "run_dexit",
-                                "run_paction", "run_penter", "run_pexit",
+                                "run_paction", "run_penter", "run_pexit", "jl_panim",
                                 "gm_speedcfg", "gm_walkcfg", "gm_sprintcfg", "gm_steercfg", "gm_steerwalk",
                                 "gm_steersprint", "gm_timestate", "gm_timephase", "gm_graphphase", "gm_goto", "gm_push"};
   keep.insert(kInline.begin(), kInline.end());
@@ -1010,6 +1063,7 @@ int main(int argc, char** argv) {
       Replay env(on, chk, rec.image_base, true);
       env.mover = mv.b;
       const RunPhaseBIn in{st::load<double>(on.pre_dump("clock")), st::load<float>(on.pre_dump("interval"))};
+      env.driver = &d;
       RunPhaseB(d, in, env);
       if (!env.done()) return false;
       chk.eq_bytes(bytes(d), on.post_dump("drv"), "phase B driver", on.frame);
@@ -1047,6 +1101,7 @@ int main(int argc, char** argv) {
       ProcReplay env(on, chk, rec.image_base, true);
       env.mover = mv.b;
       const Vec3 dir = take_enter_dir(env.kids);
+      env.processor = &p;
       RunProcEnter(p, mv.m(), st::load<double>(on.pre_dump("clock")), enter_data(on.pre_dump("data"), dir), env);
       if (!env.done()) return false;
       chk.eq_bytes({reinterpret_cast<const uint8_t*>(&p), sizeof p}, on.post_dump("proc"), "processor enter", on.frame);
@@ -1064,6 +1119,7 @@ int main(int argc, char** argv) {
     run("run_dexit", [&](const st::Node& on) {
       RunDriver d = st::load<RunDriver>(on.pre_dump("drv"));
       Replay env(on, chk, rec.image_base, true);
+      env.driver = &d;
       const uint64_t cls = on.pre_regs().rdx;
       RunNext next = !cls ? RunNext::kNone : cls == rec.image_base + 0xb247140 ? RunNext::kJump : RunNext::kOther;
       for (size_t i = 0; i < env.kids.size(); ++i)
