@@ -1039,3 +1039,51 @@ Translate input preservation is checked; message padding is not inferred.
 Evidence: probe/clock-anchor.out,clock-anchor-audit.json,clock-anchor-observer.out.
 Runtime input delivery, actual refresh scheduling, keyboard layout and sent
 window lifecycle remain required. Full startup has never returned.
+
+### Required process/thread context boundaries (2026-10-04)
+
+The installed KernelBase `GetCurrentThread` at83e40 returns pseudo-handle−2.
+`GetThreadContext` at311c0 calls `NtGetContextThread`; exact NTSTATUS0 succeeds
+and retains LastError, while every nonzero status calls the actual status mapper
+and writes LastError. Positive and warning statuses also return BOOL0.
+`ThreadContextServices` retains both required leaves across each import, rejects
+incomplete bindings and replacement during a call, and leaves CONTEXT writes to
+the actual thread-state provider. Ordinary IAT5121404/5122974 routes use this
+boundary. Regeneration retained9517 complete CPU bodies byte-for-byte; only the
+import dispatcher changed.
+
+Shared720d6ccaa Linux/Windows and3/3 tests pass in0.41s. The intact installed
+KernelBase parents have100k retained context calls and1,200,005 complete-buffer,
+error, order, import-register and lifetime checks with zero differences under
+controlled NT services. Existing CRT13,985,522 and TEB4,803,325 checks remain
+positive. These are wrapper/provider contracts, not a complete native kernel
+register proof. The isolated SDK separately has60 actual calls/74,395 checks0:
+current/duplicate24 successes preserve error; null/process/closed36 failures
+return error6 and preserve all1232 context bytes. Flags100010 select Dr slots
+72..119. The observed zero debug registers and PEB byte2 belong only to that
+SDK process and never provide standalone defaults.
+
+The guard's resolved `ntdll!NtQueryInformationProcess` export has native RVAed20;
+its slow request is class31/length4 with thread pseudo-handle−2. The native SDK
+returns `STATUS_OBJECT_TYPE_MISMATCH` (c0000024) while writing the output DWORD0,
+then returnLength4, and preserving LastError. The first audit incorrectly assumed
+failure left the output untouched; all16 output bytes are now checked. Across
+five handle kinds/four lengths/three pointer combinations/two retained calls,
+120 actual calls/2705 checks pass. Current/duplicate process handles succeed;
+null/closed handles fail c0000008. Wrong lengths fail c0000004; null output at
+length4 fails c0000005. This evidence does not authorize a constant query result
+or a process debugger state copied from the SDK.
+
+The class31 CPU port follows the complete installed Unix branch3aa30→3aee2 and
+its native return paths. Required get_process_debug_info request10 receives the
+actual server handle, with non-sign-extended LONG handles mapped tofffffff0.
+The returned flags DWORD is stored even on failure. Success closes the returned
+sign-extended debug object before the return-length store, discarding close
+status; c0000353 normalizes to success without closing. Other classes reject.
+`ProcessDebugServices` must supply live process/debug-object state and release.
+`runExportCallback` validates the resolved identity, consumes normal Windows
+entry RSP (mod16=8) and the fifth argument at+28, and retains the supplied CPU
+registers except its RAX result/RSP entry. It executes no installed library.
+Its original-parent numerical tests are pending the shared build. Actual PEB,
+guest initial processor flags, thread-context provider, posted-message producer
+and lifecycle remain required. Full boot has never returned.

@@ -1531,3 +1531,31 @@ observer88 prior motion/button/wheel+8 real enters/576 independent checks0,
 exact across25ms delay/modifier state/later moves. Both SDL enter and motion can
 carry one original crossing packet; this metadata does not authorize duplicate
 Win32 output. Full posted queue/lifecycle/keyboard hosting still open.
+
+## 2026-10-04 16:35 — actual thread context and NT query
+
+Published720d6ccaa wraps original KernelBase83e40/311c0 contracts, ordinary
+IAT5121404/5122974 and mandatory NT leaf/status mapping. Native parent100k/
+1,200,005 state-buffer-order-import-lifetime0; rand13.99M0/TEB4.80M0;3/3PASS0.41s,
+Linux/Windows. All9517 CPU bodies exact; only import dispatcher differs.
+SDK60/74395 checks0,24 valid-thread successes/36 invalid-handle failures. Actual
+PEB/debug registers are observations, never runtime defaults. Evidence under
+scratch/engine-ambient/boot/thread-context-* and probe/thread-context-*.
+
+SDK --process-debug-query uses actual LoadLibrary/GetProcAddress, then120 retained
+class31 calls. SDK+runnerCOMPLETE0;2705 full-buffer/status/error/length checks0.
+−2 has c0000024 and DWORD0 written before returnLength4; processes succeed with
+actual flags1, null/closed c0000008, length errors c0000004, null output c0000005.
+First checker assumed no failure write and caught24 byte differences; corrected
+against full source, failed JSON retained. No unchanged native rerun. Files
+probe/process-debug-query*,audit-process-debug-query.py,process-query-source.asm.
+
+Queued014a8efde adds class31 pure CPU port +actual named-export identity and
+required info/close services. Both handle sign-extension rules and return-order
+preserved; success closes object, PORT_NOT_SET normalizes without close, close
+status discarded. No captured/debugger/PEB zero answers. Original Unix NT parent
+with only server/NtClose leaves bound has100k retained oracle pernative/portable
+variant; complete image/output/order and overlapping/unaligned returnLength,
+status variants, callback registers and active binding tested. Shared watcher
+session2386/PID125932 waits exact queued hash; no numerical verdict yet. Backend
+platform hunk ownership returned renderer; protection/lifter optins World-owned.
